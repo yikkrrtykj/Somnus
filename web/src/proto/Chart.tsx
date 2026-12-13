@@ -146,7 +146,9 @@ export function Chart({
               grid: { stroke: "#1E2533", width: 1 },
               ticks: { show: false },
               font: `${axisPx}px system-ui`,
-              size: axisPx * 4.6,
+              // Width from the drawn labels ("100 ms" or "500 Mbps"), never less
+              // than the short label width, so a label is never cut.
+              size: (_u: uPlot, values: string[] | null) => Math.max(axisPx * 4.6, Math.ceil(Math.max(0, ...(values ?? []).map((v) => String(v).length)) * axisPx * 0.62) + 6),
               gap: 2,
               space: axisPx * 2.4,
               values: axisValues(unit),

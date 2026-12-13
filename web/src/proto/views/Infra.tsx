@@ -392,13 +392,18 @@ function useReasons(v: InfraBody, rows: DeviceRow[]) {
     const dk = `proto.infra.domain.${d.domain}`;
     out.push({
       code: `${d.domain}:${d.state}${d.reason ? `:${d.reason}` : ""}`,
-      text: `${i18n.exists(dk) ? t(dk as "proto.infra.domain.wan") : d.domain} · ${en("reason", d.reason ?? d.state)}`,
+      // Without a reason code the state itself is the explanation (in words).
+      text: `${i18n.exists(dk) ? t(dk as "proto.infra.domain.wan") : d.domain} · ${d.reason ? en("reason", d.reason) : t(`status.${verdictState(d.state)}` as "status.normal")}`,
       state: verdictState(d.state),
       anchor: d.domain === "wan" ? "infra-wan-lines" : d.domain === "ha" ? "infra-firewall" : d.domain === "gateway" ? "infra-core" : d.domain === "remote_ob" ? "infra-tunnels" : d.domain === "business_vlan" ? "infra-vlans" : undefined,
     });
   }
   for (const a of s.summary.device_anomalies ?? []) {
-    const [code, id] = a.split(":", 2) as [string, string | undefined];
+    // Only the first colon separates the code: device IDs contain colons
+    // (e.g. res:core-1).
+    const cut = a.indexOf(":");
+    const code = cut < 0 ? a : a.slice(0, cut);
+    const id = cut < 0 ? undefined : a.slice(cut + 1);
     const k = `proto.infra.anomaly.${code}`;
     out.push({ code: a, text: i18n.exists(k) ? t(k as "proto.infra.anomaly.gateway_down", { name: id ? nameOf(id) : "" }) : a, state: code.endsWith("_down") || code === "vip_unreachable" ? "critical" : "degraded" });
   }
@@ -431,6 +436,12 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
   const srcPartial = sources.filter((x) => x.state === "partial").length;
   const lines = s.wan.lines ?? [];
   const units = s.ha.units ?? [];
+  // Firewall ICMP targets that are the VIP or a unit merge into those rows.
+  const fwRows = rows.filter((d) => d.tier === "firewall");
+  const fwKnown = new Set([s.ha.vip, ...units.map((u) => u.address)].filter(Boolean));
+  const fwPing = (addr?: string | null) => (addr ? fwRows.find((d) => d.address === addr)?.ping : undefined);
+  const fwExtra = fwRows.filter((d) => !fwKnown.has(d.address));
+  const lossPct = (p?: { loss: number | null } | null) => (p && p.loss !== null ? p.loss * 100 : null);
   const ispGw = (s.gateways ?? []).filter((g) => g.kind === "isp_gateway");
   const tier = (x: DeviceRow["tier"][]) => rows.filter((d) => x.includes(d.tier));
   const offModules = [
@@ -517,7 +528,10 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
           <Panel testId="infra-firewall" title={t("proto.infra.firewall")} extra={s.ha.mode ? <span data-mode={s.ha.mode}>{en("haMode", s.ha.mode)}</span> : null} state={reachState(s.ha.vip_reachability.state) === "critical" ? "critical" : undefined}>
             <div className="mb-1 flex items-center justify-between gap-2 text-xs">
               <span className="text-slate-400">{t("proto.infra.vip")}</span>
-              <span className="tabular-nums text-slate-200">{dash(s.ha.vip)}</span>
+              <span className="tabular-nums text-slate-200">
+                {dash(s.ha.vip)}
+                {fwPing(s.ha.vip) ? <span className="ml-2 text-slate-400">{`${fmtMs(fwPing(s.ha.vip)?.rtt_ms ?? null)} · ${fmtPct(lossPct(fwPing(s.ha.vip)), 1)}`}</span> : null}
+              </span>
               <StatePill state={reachState(s.ha.vip_reachability.state)} testId="fw-vip-state" />
             </div>
             <p className="mb-1 text-[0.6875rem] text-slate-400" data-testid="fw-redundancy">
@@ -530,13 +544,17 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
                   <span className="font-medium text-slate-100">{u.name}</span>
                   <span className="text-slate-400" data-role={u.role}>{en("role", u.role)}</span>
                   <span className="tabular-nums text-slate-400">{dash(u.address)}</span>
+                  {/* The unit's own ICMP target is shown here, not as a second tile (VB-15). */}
+                  <span className="tabular-nums text-slate-300" data-testid={`fw-unit-${u.name}-rtt`}>
+                    {fwPing(u.address) ? `${fmtMs(fwPing(u.address)?.rtt_ms ?? null)} · ${fmtPct(lossPct(fwPing(u.address)), 1)}` : "—"}
+                  </span>
                   <StatePill state={reachState(u.reachability.state)} testId={`fw-unit-${u.name}-reach`} />
                 </li>
               ))}
             </ul>
-            {tier(["firewall"]).length ? (
+            {fwExtra.length ? (
               <ul className="mt-1 grid gap-1">
-                {tier(["firewall"]).map((d) => (
+                {fwExtra.map((d) => (
                   <DeviceTile key={d.key} d={d} />
                 ))}
               </ul>

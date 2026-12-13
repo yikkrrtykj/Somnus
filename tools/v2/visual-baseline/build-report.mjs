@@ -52,6 +52,30 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const sev = { P0: "#ef4444", P1: "#f97316", P2: "#eab308", P3: "#64748b" };
 const verifiedN = cov.filter((c) => c.status === "VERIFIED").length;
 
+// UI-R3 qualification (ui-r3.spec.ts): measured facts of the event screens
+// and, with VB_BEFORE (an earlier VB_OUT), before/after pairs of the same
+// captures. Both are optional.
+const r3File = join(out, "ui-r3.jsonl");
+const r3 = existsSync(r3File) ? readFileSync(r3File, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+const before = process.env.VB_BEFORE ?? "";
+const beforeShots = before && existsSync(join(before, "manifest.jsonl")) ? readFileSync(join(before, "manifest.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+const beforeByFile = new Map(beforeShots.filter((b) => b.ok).map((b) => [b.file, b]));
+const pairs = ok.filter((s) => beforeByFile.has(s.file));
+const num = (v) => (typeof v === "number" ? v : v === undefined || v === null ? "" : String(v));
+const r3Section = !r3.length
+  ? ""
+  : `<h2 id="uir3">UI-R3 赛事大屏资格（实测）</h2>
+<p>${r3.length} 次截图；横向溢出 ${r3.filter((r) => r.overflowX > 0).length}，全屏纵向溢出（桌面）${r3.filter((r) => r.view === "screen" && r.size !== "mobile" && r.overflowY > 0).length}，截断 ${r3.filter((r) => (r.clipped ?? []).length).length}，图表重叠 ${r3.filter((r) => r.overlaps > 0).length}，登录后 IP 不完整 ${r3.filter((r) => r.user === "admin" && r.bound !== undefined && r.ipVisible !== r.bound).length}，Kiosk 出现 IP 或链接 ${r3.filter((r) => r.user === "kiosk" && (r.ips > 0 || r.links > 0)).length}，页面错误 ${r3.filter((r) => (r.errors ?? []).length).length}。</p>
+<div style="overflow:auto"><table><tr><th>布局</th><th>视图</th><th>分辨率</th><th>语言</th><th>用户</th><th>绑定/可见 IP</th><th>图表高度 px</th><th>选手字号 px</th><th>内容底部 %</th><th>纵轴上限</th><th>步长 s</th><th>溢出 X/Y</th><th>截断</th><th>重叠</th><th>链接</th><th>截图</th></tr>
+${r3.map((r) => `<tr><td>${esc(r.stage ?? "")}</td><td>${esc(r.view ?? "")}</td><td>${esc(r.size ?? "")}</td><td>${esc(r.lang ?? "")}</td><td>${esc(r.user ?? "")}</td><td>${num(r.bound)}/${num(r.ipVisible)}</td><td>${r.chartH ? `${r.chartH.n}× ${r.chartH.min}–${r.chartH.max}` : ""}</td><td>${r.seatFontPx ? Math.round(r.seatFontPx * 10) / 10 : ""}</td><td>${num(r.contentBottomPct)}</td><td>${esc(r.ymax ?? "")}</td><td>${esc(r.step ?? "")}</td><td>${num(r.overflowX)}/${num(r.overflowY)}</td><td>${(r.clipped ?? []).length}</td><td>${num(r.overlaps)}</td><td>${num(r.links)}</td><td>${r.file ? `<a href="ui-r3/${esc(r.file)}" target="_blank" style="color:#7dd3fc">查看</a>` : ""}</td></tr>`).join("\n")}
+</table></div>
+<div class="grid" style="margin-top:12px">${r3.filter((r) => r.file).map((r) => `<div class="card"><img loading="lazy" src="ui-r3/${esc(r.file)}" data-full="ui-r3/${esc(r.file)}"><div class="m"><b>${esc(r.stage)} / ${esc(r.view)}</b><br><span class="muted">${esc(r.size)} · ${esc(r.lang)} · ${esc(r.user ?? "")}</span></div></div>`).join("\n")}</div>`;
+const pairSection = !pairs.length
+  ? ""
+  : `<h2 id="pairs">修改前后对照（同一截图位置）</h2>
+<p class="muted">左：修改前（${esc(before)}）；右：修改后。共 ${pairs.length} 对。</p>
+${pairs.map((s) => `<div class="finding"><b>${esc(s.scenario)} / ${esc(s.view)}</b> <span class="muted">${esc(s.size)} · ${esc(s.lang)} · ${esc(s.user)}</span><div class="ev"><img loading="lazy" style="height:260px" src="before/${esc(s.file)}" data-full="before/${esc(s.file)}" title="修改前"><img loading="lazy" style="height:260px" src="shots/${esc(s.file)}" data-full="shots/${esc(s.file)}" title="修改后"></div></div>`).join("\n")}`;
+
 const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Monitor V2.0 RC.3 视觉基线审查册</title>
 <style>
@@ -69,7 +93,7 @@ select{background:#111827;color:#e2e8f0;border:1px solid #334155;border-radius:4
 code{color:#fda4af}
 </style></head><body>
 <header><b>Monitor V2.0 RC.3 视觉基线审查册</b><span class="muted">已验收基线 ${esc(baseline)} · 截图提交 ${esc(head)} · 生成于 ${esc(new Date().toISOString())}</span>
-<nav><a href="#summary">概要</a><a href="#findings">问题报告</a><a href="#coverage">覆盖与 NOT VERIFIED</a><a href="#matrix">覆盖矩阵</a><a href="#inventory">页面清单</a><a href="#gallery">截图</a></nav></header>
+<nav><a href="#summary">概要</a><a href="#findings">问题报告</a><a href="#coverage">覆盖与 NOT VERIFIED</a><a href="#matrix">覆盖矩阵</a><a href="#inventory">页面清单</a><a href="#gallery">截图</a>${r3.length ? `<a href="#uir3">UI-R3</a>` : ""}${pairs.length ? `<a href="#pairs">修改前后</a>` : ""}</nav></header>
 <main>
 <h2 id="summary">概要</h2>
 <p>真实 Go 二进制 + SQLite + 内嵌 React 构建，确定性模拟 Prometheus（Blackbox ICMP 与 SNMP 原始样本）、模拟 Cisco IOS（Telnet / SSH）。共 <b>${shots.length}</b> 次截图，成功 <b class="ok">${ok.length}</b>，失败 <b class="${failed.length ? "nv" : "ok"}">${failed.length}</b>；验收项 VERIFIED ${verifiedN} / ${cov.length}。问题 ${findings.issues.length} 条：${["P0", "P1", "P2", "P3"].map((p) => `${p} ${findings.issues.filter((f) => f.severity === p).length}`).join(" · ")}。</p>
@@ -97,6 +121,8 @@ ${inventory.pages.map((p) => `<tr><td>${esc(p.id)}</td><td><code>${esc(p.route)}
 <label><input type="checkbox" id="fw"> 只看有布局告警的</label></p>
 <div class="grid" id="g">${shots.map((s) => `<div class="card" data-s="${esc(s.scenario)}" data-z="${esc(s.size)}" data-l="${esc(s.lang)}" data-w="${s.overflowX > 0 || (s.console ?? []).length ? 1 : 0}">${s.ok ? `<img loading="lazy" src="shots/${esc(s.file)}" data-full="shots/${esc(s.file)}">` : `<div class="m nv" style="height:170px">截图失败<br>${esc(s.error)}</div>`}
 <div class="m"><b>${esc(s.scenario)} / ${esc(s.view)}</b><br><span class="muted">${esc(s.size)} · ${esc(s.lang)} · ${esc(s.user)} · <code>${esc(s.url ?? s.route ?? "")}</code></span>${s.overflowX > 0 ? `<br><span class="warn">横向溢出 ${s.overflowX}px</span>` : ""}${(s.console ?? []).length ? `<br><span class="warn">控制台 ${s.console.length} 条：${esc(s.console[0])}</span>` : ""}${s.note ? `<br>${esc(s.note)}` : ""}</div></div>`).join("\n")}</div>
+${r3Section}
+${pairSection}
 </main>
 <div id="lb"><p></p><img></div>
 <script>
