@@ -15,6 +15,11 @@ on:
         required: false
         type: boolean
         default: false
+      before_ref:
+        description: "Optional earlier ref (e.g. main): capture it first and add before/after pairs to the review book"
+        required: false
+        type: string
+        default: ""
   pull_request:
     paths:
       - "web/visual-baseline/**"
@@ -32,7 +37,7 @@ jobs:
   baseline:
     name: Full visual baseline and offline review book
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       VB_OUT: /tmp/visual-baseline-out
@@ -56,6 +61,23 @@ jobs:
       - name: Browser
         working-directory: web
         run: npx playwright install --with-deps chromium
+      - name: Earlier ref for before/after pairs (dispatch only)
+        if: inputs.before_ref != ''
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.before_ref }}
+          path: before-src
+      - name: Before screenshots (same scenarios, earlier ref)
+        if: inputs.before_ref != ''
+        working-directory: before-src/web
+        env:
+          VB_QUICK: ${{ inputs.quick && '1' || '' }}
+        run: |
+          npm ci --no-audit --no-fund && npx vite build
+          VB_OUT=/tmp/visual-baseline-before npx playwright test -c visual-baseline/playwright.config.ts --trace off || echo "::warning::before run had failures; pairs cover the captures it made"
+          mkdir -p "$VB_OUT/before"
+          cp -r /tmp/visual-baseline-before/shots/. "$VB_OUT/before/"
       - name: Screenshots (real binary, scenario Prometheus, simulated Cisco switch)
         working-directory: web
         env:
@@ -63,6 +85,8 @@ jobs:
         run: npx playwright test -c visual-baseline/playwright.config.ts --trace off
       - name: Offline review book, coverage matrix and NOT VERIFIED list
         if: always()
+        env:
+          VB_BEFORE: ${{ inputs.before_ref != '' && '/tmp/visual-baseline-before' || '' }}
         run: node tools/v2/visual-baseline/build-report.mjs "$VB_OUT" 6b8e268 "${HEAD_SHA::12}"
       - name: Upload the review book
         if: always()
