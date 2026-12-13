@@ -57,6 +57,12 @@ type DiscoverResult struct {
 	// Occupied are discovered addresses the occupancy check refused (held
 	// by another Workspace or domain): never probed, never bound.
 	Occupied map[string]string
+	// Incomplete: a seat port, ARP or FDB lookup failed, so a player
+	// missing from Wired/Wireless may only be unread, not gone.
+	Incomplete bool
+	// Carried counts players kept from an earlier complete discovery
+	// because this one was incomplete.
+	Carried int
 }
 
 // Seat port origins: an operator-configured seat port, or a candidate
@@ -123,6 +129,7 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 		dspList, err := seats.LookupDeviceSeatPorts(ctx, ws)
 		if err != nil {
 			res.Warnings = append(res.Warnings, "seat_port_lookup_failed")
+			res.Incomplete = true
 		} else {
 			for _, dsp := range dspList {
 				k := SeatKey{Team: dsp.Team, Seat: dsp.Seat}
@@ -160,6 +167,7 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 	arpRows, err := arp.LookupARPEvidence(ctx, ws, now)
 	if err != nil {
 		res.Warnings = append(res.Warnings, "arp_lookup_failed")
+		res.Incomplete = true
 		return res
 	}
 
@@ -270,6 +278,7 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 			locs, err := fdb.LookupFDBEvidence(ctx, ws, cand.mac, pol, now)
 			if err != nil {
 				res.Warnings = append(res.Warnings, "fdb_lookup_failed")
+				res.Incomplete = true
 				break
 			}
 			confirmedSeats := map[SeatKey]time.Time{}
