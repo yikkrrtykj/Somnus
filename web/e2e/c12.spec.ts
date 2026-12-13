@@ -45,6 +45,7 @@ test("the language preference is stored on the server; switching keeps Workspace
   await signIn(page, "oper");
   await expect(page.getByTestId("nav-config")).toHaveText(/配置管理/);
   await page.getByTestId("new-draft").click();
+  await page.getByTestId("config-mod-json").click();
   const body = page.getByTestId("draft-body");
   await expect(body).toBeVisible();
   const edited = (await body.inputValue()).replace(/"event_name": "[^"]*"/, '"event_name": "Language Switch Cup"');
@@ -74,6 +75,7 @@ test("configuration transaction through the UI: draft, redacted diff, pre-flight
     await signIn(page, "oper");
     await chooseLanguage(page, lang);
     await page.getByTestId("new-draft").click();
+    await page.getByTestId("config-mod-json").click();
     const body = page.getByTestId("draft-body");
     await expect(body).toBeVisible();
     await body.fill((await body.inputValue()).replace(/"event_name": "[^"]*"/, `"event_name": "E2E ${lang}"`));
@@ -84,7 +86,9 @@ test("configuration transaction through the UI: draft, redacted diff, pre-flight
     await shot(page, `config-preflight-${lang}`);
     const [applied] = await Promise.all([page.waitForResponse((r) => r.url().endsWith("/config/apply") && r.status() === 202), page.getByTestId("apply").click()]);
     const opId = (await applied.json()).data.operation.id as string;
-    // This operation (not an earlier one) reaches Applied.
+    // This operation (not an earlier one) reaches Applied (operations are
+    // listed in the History module, UI-R2-F).
+    await page.getByTestId("config-mod-history").click();
     await expect(page.locator(`[data-testid="operation"][data-op-id="${opId}"]`)).toHaveAttribute("data-state", "applied", { timeout: 30_000 });
     await shot(page, `config-applied-${lang}`);
     const ws = await (await page.request.get("/api/v2/workspaces/demo")).json();

@@ -260,7 +260,7 @@ test("other layouts: 64 two-layer, 64 3-3-2, 5v5, six teams", async ({ browser }
 const COOLDOWN = 31_000;
 async function dhcpPanel(c: Ctx, scenario: string, actions = ["dhcp-refresh", "dhcp-leases", "dhcp-test", "dhcp-probe-hostkey"]) {
   // Opened right after the previous device action: may show the cooldown.
-  await shot(c, scenario, "diag-dhcp-first-open", { route: "/#/diag" });
+  await shot(c, scenario, "diag-dhcp-first-open", { route: "/#/diag?tool=dhcp" });
   await c.page.waitForTimeout(COOLDOWN);
   await c.page.reload();
   await shot(c, scenario, "diag-dhcp-idle");
@@ -274,7 +274,7 @@ async function dhcpPanel(c: Ctx, scenario: string, actions = ["dhcp-refresh", "d
 }
 
 async function dhcpForm(c: Ctx, scenario: string, kind: string) {
-  await c.page.goto("/#/admin?tab=config");
+  await c.page.goto("/#/admin?tab=config&mod=dhcp");
   await c.page.waitForTimeout(1200);
   if (await c.page.getByTestId("new-draft").count()) await c.page.getByTestId("new-draft").click();
   await c.page.getByTestId("dhcp-kind").click();

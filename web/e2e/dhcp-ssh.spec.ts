@@ -2,8 +2,17 @@ import { createServer } from "node:net";
 import { expect, test, type Page } from "@playwright/test";
 import { PASSWORD } from "./server";
 
+// UI-R2-F: the JSON editor is the Advanced JSON module; reading it switches
+// there and back (the draft text is kept across modules).
+async function draftText(page: Page, back: string): Promise<string> {
+  await page.getByTestId("config-mod-json").click();
+  const v = await page.getByTestId("draft-body").inputValue();
+  await page.getByTestId(`config-mod-${back}`).click();
+  return v;
+}
+
 async function signInAdminConfig(page: Page) {
-  await page.goto("/#/admin?tab=config");
+  await page.goto("/#/admin?tab=config&mod=dhcp");
   await page.locator('input[name="username"]').fill("oper");
   await page.locator('input[name="password"]').fill(PASSWORD);
   const prefs = page.waitForResponse((r) => r.url().endsWith("/api/v2/me/preferences") && r.request().method() === "GET");
@@ -80,13 +89,13 @@ test("Config DHCP SSH conditional form, write-only secrets, preflight/apply, and
     await page.getByTestId("dhcp-ssh-host-key").fill(hostKey);
 
     // Plaintext secret is write-only and must never enter the JSON draft editor or redacted diff.
-    const bodyTextBeforeSave = await page.getByTestId("draft-body").inputValue();
+    const bodyTextBeforeSave = await draftText(page, "dhcp");
     expect(bodyTextBeforeSave).not.toContain(secretPw);
 
     await page.getByTestId("save-draft").click();
     await expect(page.getByTestId("draft-dirty")).toHaveCount(0);
     await expect(page.getByTestId("dhcp-password")).toHaveValue("");
-    const bodyTextAfterSave = await page.getByTestId("draft-body").inputValue();
+    const bodyTextAfterSave = await draftText(page, "dhcp");
     expect(bodyTextAfterSave).not.toContain(secretPw);
     expect(bodyTextAfterSave).toContain('"kind": "cisco_ssh"');
     const diffText = await page.getByTestId("diff-table").innerText();
@@ -98,7 +107,7 @@ test("Config DHCP SSH conditional form, write-only secrets, preflight/apply, and
     await expect(page.getByTestId("tracked-operation")).toHaveAttribute("data-state", "applied");
 
     // Verify Diagnostics panel renders Cisco SSH + trusted Host Key badge in en-US and zh-CN.
-    await page.goto("/#/diag");
+    await page.goto("/#/diag?tool=dhcp");
     await expect(page.getByTestId("dhcp-kind")).toContainText("Cisco IOS (SSH)");
     await expect(page.getByTestId("dhcp-ssh-hostkey-status")).toHaveAttribute("data-status", "trusted");
 
@@ -108,7 +117,7 @@ test("Config DHCP SSH conditional form, write-only secrets, preflight/apply, and
     await expect(page.getByTestId("dhcp-ssh-hostkey-status")).toContainText("主机公钥已信任");
   } finally {
     // Restore demo workspace DHCP back to unconfigured so other E2E specs see clean fixture defaults.
-    await page.goto("/#/admin?tab=config");
+    await page.goto("/#/admin?tab=config&mod=dhcp");
     if ((await page.getByTestId("new-draft").count()) > 0) {
       await page.getByTestId("new-draft").click();
       await selectDhcpKind(page, "disabled");

@@ -49,7 +49,13 @@ func TestReviewDecisionOverHTTP(t *testing.T) {
 	if detail["revision"].(float64) != 1 || detail["evidence"].(map[string]any)["hostname"] != "edge-199-b" {
 		t.Fatalf("detail: %v", detail)
 	}
-	op.do("POST", path+"/decisions", body, 403) // no CSRF token
+	// No CSRF token: refused with a stable reason (VB-27), a wrong token too.
+	for _, h := range [][]string{nil, {"X-CSRF-Token", "not-the-token"}} {
+		refused := op.do("POST", path+"/decisions", body, 403, h...)
+		if er, _ := refused["error"].(map[string]any); er == nil || er["reason"] != httpapi.ReasonCSRFInvalid {
+			t.Fatalf("csrf refusal: %v", refused)
+		}
+	}
 	stale := map[string]any{"decision": "confirmed_same", "expected_revision": 2, "target_device_id": first.Decision.DeviceID, "request_key": "http-req-0002"}
 	op.do("POST", path+"/decisions", stale, 409, "X-CSRF-Token", op.csrf)
 	res := data(op.do("POST", path+"/decisions", body, 200, "X-CSRF-Token", op.csrf))

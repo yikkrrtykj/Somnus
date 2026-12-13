@@ -5,8 +5,17 @@ import { PASSWORD } from "./server";
 // the alerts panel and the shadow-mode hard ban (the E2E server runs with
 // the default shadow_mode true: nothing can leave the process).
 
+// UI-R2-F: the JSON editor is the Advanced JSON module; reading it switches
+// there and back (the draft text is kept across modules).
+async function draftText(page: Page, back: string): Promise<string> {
+  await page.getByTestId("config-mod-json").click();
+  const v = await page.getByTestId("draft-body").inputValue();
+  await page.getByTestId(`config-mod-${back}`).click();
+  return v;
+}
+
 async function signIn(page: Page) {
-  await page.goto("/#/admin?tab=config");
+  await page.goto("/#/admin?tab=config&mod=feishu");
   await page.locator('input[name="username"]').fill("oper");
   await page.locator('input[name="password"]').fill(PASSWORD);
   const prefs = page.waitForResponse((r) => r.url().endsWith("/api/v2/me/preferences") && r.request().method() === "GET");
@@ -38,16 +47,16 @@ test("Feishu channel form, alerts panel and shadow-mode test notification", asyn
     await page.getByTestId("notify-sign").fill("E2E-SIGN-SECRET");
     await expect(page.getByTestId("notify-category-player_ping")).not.toBeChecked();
     await expect(page.getByTestId("notify-category-infra")).toBeChecked();
-    expect(await page.getByTestId("draft-body").inputValue()).not.toContain(token);
+    expect(await draftText(page, "feishu")).not.toContain(token);
     await page.getByTestId("save-draft").click();
     await expect(page.getByTestId("draft-dirty")).toHaveCount(0);
     // Saved: the body carries only {"$secret":{"set":true}}, the input is cleared.
-    expect(await page.getByTestId("draft-body").inputValue()).not.toContain(token);
-    expect(await page.getByTestId("draft-body").inputValue()).toContain('"set": true');
+    expect(await draftText(page, "feishu")).not.toContain(token);
+    expect(await draftText(page, "feishu")).toContain('"set": true');
     await expect(page.getByTestId("notify-webhook")).toHaveValue("");
     await applyDraft(page);
 
-    await page.goto("/#/diag");
+    await page.goto("/#/diag?tool=alerts");
     await expect(page.getByTestId("alerts-panel")).toBeVisible();
     await expect(page.getByTestId("alerts-shadow")).toBeVisible();
     await page.getByTestId("notify-test").click();
@@ -66,7 +75,7 @@ test("Feishu channel form, alerts panel and shadow-mode test notification", asyn
     // A viewer sees the panel without the test action.
     const viewer = await browser.newContext({ locale: "en-US" });
     const vp = await viewer.newPage();
-    await vp.goto("/#/diag");
+    await vp.goto("/#/diag?tool=alerts");
     await vp.locator('input[name="username"]').fill("view");
     await vp.locator('input[name="password"]').fill(PASSWORD);
     await vp.getByTestId("login-submit").click();
@@ -75,7 +84,7 @@ test("Feishu channel form, alerts panel and shadow-mode test notification", asyn
     await expect(vp.getByTestId("notify-test")).toHaveCount(0);
     await viewer.close();
   } finally {
-    await page.goto("/#/admin?tab=config");
+    await page.goto("/#/admin?tab=config&mod=feishu");
     if ((await page.getByTestId("new-draft").count()) > 0) {
       await page.getByTestId("new-draft").click();
       await page.getByTestId("notify-enabled").uncheck();

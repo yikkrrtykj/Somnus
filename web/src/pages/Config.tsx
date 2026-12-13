@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FilePlus2, KeyRound, Play, RefreshCw, ShieldCheck, Undo2 } from "lucide-react";
+import { ExternalLink, FilePlus2, KeyRound, ListChecks, Play, RefreshCw, Save, ShieldCheck, Undo2 } from "lucide-react";
 import { api, ApiError, loadJSON, requestKey, storeJSON } from "@/lib/api";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,28 @@ import { useDHCPActions } from "@/live/diagnostics";
 import { NotifyForm, parseDraftFeishu, patchFeishu } from "./NotifyForm";
 import { useEnum } from "@/proto/enum";
 import { fmtStampDateTime } from "@/proto/format";
+import { setParam, useHashRoute } from "@/proto/time";
+import { cn } from "@/lib/utils";
+import {
+  BasicsForm,
+  CredentialsForm,
+  FirewallForm,
+  ISPForm,
+  MODULES,
+  PingForm,
+  PlayersForm,
+  RemoteOBForm,
+  SwitchesForm,
+  VLANForm,
+  WIZARD,
+  WirelessForm,
+  getAt,
+  moduleOfCheck,
+  setAt,
+  type Module,
+  type Obj,
+  type Path,
+} from "./ConfigForms";
 
 interface Revision { revision: number; source: string; actor: string; created_at: string }
 interface Runtime { module: string; applied_revision: number; verified_at?: string }
@@ -263,7 +285,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
     }
   };
 
-  const onSave = () => {
+  const prepareSave = (): Record<string, unknown> | undefined => {
     try {
       let body = JSON.parse(text) as Record<string, unknown>;
       if ((notifyWebhook !== "" || notifySign !== "") && body && typeof body === "object") {
@@ -283,19 +305,98 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
       setDhcpEnablePassword("");
       setNotifyWebhook("");
       setNotifySign("");
-      save.mutate(body);
+      return body;
     } catch {
       setJsonError(true);
+      return undefined;
     }
   };
+  const onSave = () => {
+    const body = prepareSave();
+    if (body !== undefined) save.mutate(body);
+  };
+
+  const route = useHashRoute();
+  const wantMod = route.params.get("mod") as Module | null;
+  const mod: Module = wantMod && (MODULES as readonly string[]).includes(wantMod) ? wantMod : "basics";
+  const goModule = (m: Module) => setParam("mod", m);
+  const goTab = (tab: string) => {
+    if (dirty && !window.confirm(t("config.leaveUnsaved"))) return;
+    setParam("mod", undefined);
+    setParam("tab", tab);
+  };
+  // Forms read the draft being edited; without one they show the active
+  // configuration read-only (a draft must be created before any edit).
+  let parsed: Obj | null = null;
+  try {
+    const v = JSON.parse(text) as unknown;
+    if (v && typeof v === "object" && !Array.isArray(v)) parsed = v as Obj;
+  } catch {
+    parsed = null;
+  }
+  const formBody: Obj = (draft ? parsed : (active.data?.config as Obj | undefined)) ?? {};
+  const formDisabled = !draft || !parsed;
+  const patch = (path: Path, value: unknown) => {
+    if (!draft || !parsed) return;
+    setText(JSON.stringify(setAt(parsed, path, value), null, 2));
+    setJsonError(false);
+  };
+  const form = { body: formBody, patch, disabled: formDisabled };
+  const saveThenPreflight = () => {
+    const body = prepareSave();
+    if (body === undefined) return;
+    save.mutate(body, { onSuccess: (d) => runPreflight.mutate(d) });
+  };
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const firstDeploy = !!active.data && !(active.data.config as Obj | null)?.basics;
+  const showWizard = wizardOpen || (firstDeploy && route.params.get("wizard") !== "0");
+  const failedChecks = preflight ? preflight.checks.filter((c) => c.status === "fail").length : 0;
+  const state: { tone: Tone; text: string } = !draft
+    ? { tone: "unconfigured", text: t("config.bar.noDraft") }
+    : dirty
+      ? { tone: "degraded", text: t("config.bar.unsaved") }
+      : runPreflight.isPending
+        ? { tone: "unknown", text: t("config.bar.checking") }
+        : preflight
+          ? preflight.ok
+            ? { tone: "normal", text: t("config.bar.ready") }
+            : { tone: "critical", text: t("config.bar.failed", { n: failedChecks }) }
+          : stalePreflight
+            ? { tone: "degraded", text: t("config.bar.stale") }
+            : { tone: "unknown", text: t("config.bar.saved") };
+  const needDraft = (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border border-dashed border-bg-3 px-3 py-2 text-xs text-slate-400" data-testid="config-need-draft">
+      <span>{draft ? null : t("config.needDraft")}</span>
+    </div>
+  );
+  const linkCard = (title: string, note: string, tab: string, testId: string) => (
+    <section className="space-y-2 rounded-md border border-bg-3 bg-bg-1 p-3" data-testid={testId}>
+      <h3 className="text-sm font-semibold text-slate-100">{title}</h3>
+      <p className="max-w-2xl text-xs text-slate-400">{note}</p>
+      <Button size="sm" variant="outline" onClick={() => goTab(tab)}>
+        <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+        {t("config.openPage")}
+      </Button>
+    </section>
+  );
+  const groups: [string, Module[]][] = [
+    ["event", ["basics", "layout", "players"]],
+    ["network", ["isp", "firewall", "switches", "vlan", "remote_ob", "wireless", "ping"]],
+    ["services", ["dhcp", "feishu", "credentials"]],
+    ["manage", ["identity", "import", "history", "json"]],
+  ];
 
   return (
-    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2" data-testid="config-page">
-      <Card className="lg:col-span-2">
+    <div className="space-y-3 pb-2" data-testid="config-page" data-module={mod}>
+      <Card>
         <CardHeader>
           <CardTitle>{t("config.title")}</CardTitle>
           <div className="flex flex-wrap items-center gap-2">
             {active.data ? <Badge testId="active-revision">{t("config.activeRevision", { rev: active.data.revision.revision })}</Badge> : null}
+            <Button size="sm" variant="ghost" onClick={() => setWizardOpen((v) => !v)} data-testid="config-wizard-toggle" aria-expanded={showWizard}>
+              <ListChecks className="h-3.5 w-3.5" aria-hidden />
+              {t("config.wizard.title")}
+            </Button>
             <Button size="sm" variant="outline" onClick={refreshAll}>
               <RefreshCw className="h-3.5 w-3.5" aria-hidden />
               {t("common.refresh")}
@@ -308,53 +409,94 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
         </CardHeader>
         <CardBody className="space-y-2">
           <ErrorText error={active.error ?? create.error} />
-          {active.data && active.data.runtime.length === 0 ? <p className="text-xs text-slate-500">{t("common.empty")}</p> : null}
-          {active.data && active.data.runtime.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="text-slate-400">
-                  <tr>
-                    <th className="py-1 font-normal">{t("config.module")}</th>
-                    <th className="py-1 font-normal">{t("config.appliedRevision")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {active.data.runtime.map((r) => (
-                    <tr key={r.module} className="border-t border-bg-3">
-                      <td className="py-1 font-mono">{r.module}</td>
-                      <td className="py-1 font-mono">r{r.applied_revision}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+          <div className="flex flex-wrap items-center gap-1 text-xs">
+            <span className="mr-1 text-slate-400">{t("config.drafts")}</span>
+            {(drafts.data ?? []).map((d) => (
+              <Button key={d.id} size="sm" variant={d.id === draftId ? "outline" : "ghost"} data-testid="draft-item" onClick={() => selectDraft(d.id)} title={d.id} className={cn(d.id === draftId && "border-sky-500/60")}>
+                <span>{t("config.draftName", { rev: d.base_revision, version: d.version })}</span>
+                <span className="tabular-nums text-slate-500">{fmtStampDateTime(d.updated_at, i18n.language)}</span>
+              </Button>
+            ))}
+            {drafts.data?.length === 0 ? <span className="text-slate-500">{t("config.noDrafts")}</span> : null}
+            {draft ? (
+              <span className="ml-auto text-slate-400">
+                {t("config.draftVersion", { version: draft.version })} · {t("config.baseRevision", { rev: draft.base_revision })}
+              </span>
+            ) : null}
+          </div>
+          {showWizard ? (
+            <ol className="flex flex-wrap gap-1 border-t border-bg-3 pt-2 text-xs" data-testid="config-wizard">
+              {WIZARD.map((s, i) => {
+                const done = s.module ? s.done(formBody) : s.id === "preflight" ? !!preflight?.ok : s.id === "apply" ? !!tracked.data && tracked.data.state === "applied" : false;
+                return (
+                  <li key={s.id}>
+                    <button
+                      type="button"
+                      className={cn("inline-flex h-7 items-center gap-1 rounded border px-2", s.module && s.module === mod ? "border-sky-500/60 text-slate-100" : "border-bg-3 text-slate-300 hover:bg-bg-2")}
+                      onClick={() => (s.module ? goModule(s.module) : s.id === "monitor" ? (window.location.hash = "#/event") : goModule("history"))}
+                      data-testid={`wizard-${s.id}`}
+                      data-done={done}
+                    >
+                      <span className={cn("tabular-nums", done ? "text-state-normal" : "text-slate-500")}>{done ? "\u2713" : i + 1}</span>
+                      {t(`config.wizard.step.${s.id}` as "config.wizard.step.basics")}
+                    </button>
+                  </li>
+                );
+              })}
+              <li className="basis-full text-[11px] text-slate-500">{t("config.wizard.note")}</li>
+            </ol>
           ) : null}
         </CardBody>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("config.drafts")}</CardTitle>
-          {draft ? (
-            <span className="text-xs text-slate-400">
-              {t("config.draftVersion", { version: draft.version })} · {t("config.baseRevision", { rev: draft.base_revision })}
-            </span>
-          ) : null}
-        </CardHeader>
-        <CardBody className="space-y-2">
-          <div className="flex flex-wrap gap-1">
-            {(drafts.data ?? []).map((d) => (
-              <Button key={d.id} size="sm" variant={d.id === draftId ? "outline" : "ghost"} data-testid="draft-item" onClick={() => selectDraft(d.id)}>
-                <span className="font-mono">{d.id.slice(0, 8)}</span>
-              </Button>
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[11rem_minmax(0,1fr)] 2xl:grid-cols-[11rem_minmax(0,1fr)_minmax(22rem,30rem)]">
+        <nav aria-label={t("config.modules")} className="lg:sticky lg:top-2 lg:self-start" data-testid="config-modules">
+          <select className="h-8 w-full rounded border border-bg-3 bg-bg-0 px-2 text-xs text-slate-200 lg:hidden" value={mod} onChange={(e) => goModule(e.target.value as Module)} aria-label={t("config.modules")} data-testid="config-module-select">
+            {MODULES.map((m) => (
+              <option key={m} value={m}>
+                {t(`config.mod.${m}`)}
+              </option>
             ))}
-            {drafts.data?.length === 0 ? <span className="text-xs text-slate-500">{t("common.empty")}</span> : null}
+          </select>
+          <div className="hidden space-y-2 lg:block">
+            {groups.map(([g, ms]) => (
+              <div key={g}>
+                <div className="px-2 pb-0.5 text-[11px] text-slate-500">{t(`config.modGroup.${g}` as "config.modGroup.event")}</div>
+                {ms.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={cn("block w-full rounded px-2 py-1 text-left text-xs", m === mod ? "bg-bg-2 text-slate-100" : "text-slate-300 hover:bg-bg-2/60")}
+                    aria-current={m === mod ? "page" : undefined}
+                    onClick={() => goModule(m)}
+                    data-testid={`config-mod-${m}`}
+                  >
+                    {t(`config.mod.${m}`)}
+                  </button>
+                ))}
+              </div>
+            ))}
           </div>
-          {draft ? (
+        </nav>
+
+        <main className="min-w-0 space-y-3" data-testid={`config-module-${mod}`}>
+          {!draft && mod !== "history" && mod !== "identity" && mod !== "import" && mod !== "layout" ? needDraft : null}
+          {mod === "basics" ? <BasicsForm {...form} /> : null}
+          {mod === "isp" ? <ISPForm {...form} /> : null}
+          {mod === "firewall" ? <FirewallForm {...form} /> : null}
+          {mod === "switches" ? <SwitchesForm {...form} /> : null}
+          {mod === "vlan" ? <VLANForm {...form} /> : null}
+          {mod === "remote_ob" ? <RemoteOBForm {...form} /> : null}
+          {mod === "wireless" ? <WirelessForm {...form} /> : null}
+          {mod === "ping" ? <PingForm {...form} /> : null}
+          {mod === "players" ? <PlayersForm {...form} /> : null}
+          {mod === "credentials" ? <CredentialsForm body={formBody} /> : null}
+          {mod === "layout" ? linkCard(t("config.mod.layout"), t("config.form.layoutNote", { layout: String(getAt(formBody, ["bigscreen", "layout"]) || t("config.form.notSet")) }), "stage", "config-layout-link") : null}
+          {mod === "identity" ? linkCard(t("config.mod.identity"), t("config.form.identityNote"), "identity", "config-identity-link") : null}
+          {mod === "import" ? linkCard(t("config.mod.import"), t("config.form.importNote"), "import", "config-import-link") : null}
+          {draft && mod === "feishu" && feishuDraft ? <NotifyForm draft={feishuDraft} onPatch={updateFeishu} webhook={notifyWebhook} setWebhook={setNotifyWebhook} sign={notifySign} setSign={setNotifySign} /> : null}
+          {draft && mod === "dhcp" ? (
             <>
-              {feishuDraft ? (
-                <NotifyForm draft={feishuDraft} onPatch={updateFeishu} webhook={notifyWebhook} setWebhook={setNotifyWebhook} sign={notifySign} setSign={setNotifySign} />
-              ) : null}
               {dhcpDraft ? (
                 <div className="space-y-2 rounded border border-bg-3 bg-bg-0/40 p-2.5 text-xs" data-testid="config-dhcp-section">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -549,131 +691,49 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
                   ) : null}
                 </div>
               ) : null}
-              <label className="block space-y-1 text-xs text-slate-400">
-                <span>{t("config.draftBody")}</span>
-                <Textarea data-testid="draft-body" rows={16} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
-              </label>
-              {jsonError ? <p className="text-xs text-state-critical">{t("config.invalidJson")}</p> : null}
-              {dirty ? (
-                <p className="text-xs text-state-degraded" data-testid="draft-dirty">
-                  {t("config.unsavedChanges")}
-                </p>
-              ) : null}
-              <ErrorText error={save.error} />
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" data-testid="save-draft" onClick={onSave} disabled={save.isPending}>
-                  {t("common.save")}
-                </Button>
-                <Button size="sm" variant="outline" data-testid="run-preflight" onClick={() => runPreflight.mutate(draft)} disabled={runPreflight.isPending || dirty}>
-                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
-                  {t("config.preflight")}
-                </Button>
-                <Button size="sm" data-testid="apply" onClick={startApply} disabled={!preflight?.ok || apply.isPending || !!pending}>
-                  <Play className="h-3.5 w-3.5" aria-hidden />
-                  {apply.isPending ? t("config.applying") : t("config.apply")}
-                </Button>
-              </div>
-              <ErrorText error={runPreflight.error ?? apply.error} />
             </>
           ) : null}
-          {pending && !apply.isPending ? (
-            <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="apply-pending" data-request-key={pending.request_key}>
-              <span className="text-state-degraded">{t("config.applyPending")}</span>
-              <Button size="sm" variant="outline" data-testid="apply-retry" onClick={() => apply.mutate(pending)}>
-                {t("config.retryApply")}
-              </Button>
-            </div>
+          {mod === "json" ? (
+            <section className="space-y-1 rounded-md border border-bg-3 bg-bg-1 p-3">
+              <h3 className="text-sm font-semibold text-slate-100">{t("config.mod.json")}</h3>
+              <p className="text-[11px] text-slate-500">{t("config.jsonNote")}</p>
+              {draft ? (
+                <label className="block space-y-1 text-xs text-slate-400">
+                  <span>{t("config.draftBody")}</span>
+                  <Textarea data-testid="draft-body" rows={24} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
+                </label>
+              ) : null}
+            </section>
           ) : null}
-        </CardBody>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("config.diff")}</CardTitle>
-          {(diff.data?.changed_since_base?.total ?? 0) > 0 ? <Badge tone="degraded">{t("config.changedSinceBase")}</Badge> : null}
-        </CardHeader>
-        <CardBody className="space-y-2">
-          <ErrorText error={diff.error} />
-          {diff.data && (diff.data.diff?.changes.length ?? 0) === 0 ? <p className="text-xs text-slate-500">{t("config.noChanges")}</p> : null}
-          {diff.data?.diff && diff.data.diff.changes.length > 0 ? (
-            <table className="w-full table-fixed text-left text-xs" data-testid="diff-table">
-              <thead className="text-slate-400">
-                <tr>
-                  <th className="w-20 py-1 font-normal">{t("config.operation")}</th>
-                  <th className="py-1 font-normal">{t("config.path")}</th>
-                  <th className="py-1 font-normal">{t("config.before")}</th>
-                  <th className="py-1 font-normal">{t("config.after")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {diff.data.diff.changes.map((c) => (
-                  <tr key={c.path} className="border-t border-bg-3 align-top">
-                    <td className="py-1">{t(`config.changeOp.${c.op}`)}</td>
-                    <td className="break-all py-1 font-mono">{c.path}</td>
-                    <td className="break-all py-1 font-mono text-slate-400">{show(c.before, c.secret, c.before_set, t)}</td>
-                    <td className="break-all py-1 font-mono">{show(c.after, c.secret, c.after_set, t)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : null}
-          {stalePreflight ? (
-            <p className="text-xs text-state-degraded" data-testid="preflight-stale">
-              {t("config.preflightStale")}
-            </p>
-          ) : null}
-          {preflight ? (
-            <div className="space-y-2" data-testid="preflight-result" data-ok={preflight.ok}>
-              <Badge tone={preflight.ok ? "normal" : "critical"}>{preflight.ok ? t("config.preflightOk") : t("config.preflightFailed")}</Badge>
-              <p className="text-xs text-slate-400">
-                {t("config.impact")}: {t("config.riskLabel")} {t(`config.risk.${preflight.impact.risk}`)}
-                {preflight.impact.reasons.map((r) => ` · ${t(`config.impactReason.${r}` as "config.impactReason.runtime_reload")}`).join("")}
-              </p>
+          {mod === "history" ? (
+            <>
+              <section className="space-y-2 rounded-md border border-bg-3 bg-bg-1 p-3">
+                <h3 className="text-sm font-semibold text-slate-100">{t("config.runtimeTitle")}</h3>
+          {active.data && active.data.runtime.length === 0 ? <p className="text-xs text-slate-500">{t("common.empty")}</p> : null}
+          {active.data && active.data.runtime.length > 0 ? (
+            <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="text-slate-400">
                   <tr>
-                    <th className="py-1 font-normal">{t("config.check")}</th>
-                    <th className="py-1 font-normal">{t("config.result")}</th>
-                    <th className="py-1 font-normal">{t("config.reasonLabel")}</th>
+                    <th className="py-1 font-normal">{t("config.module")}</th>
+                    <th className="py-1 font-normal">{t("config.appliedRevision")}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {preflight.checks.map((c, i) => (
-                    <tr key={`${c.id}-${i}`} className="border-t border-bg-3">
-                      <td className="py-1 font-mono">{c.id}</td>
-                      <td className="py-1">
-                        <Badge tone={checkTone(c.status)}>{t(`config.checkStatus.${c.status}`)}</Badge>
-                      </td>
-                      <td className="py-1">{c.reason ? t(`config.checkReason.${c.reason}` as "config.checkReason.monitor_invalid", { ...(c.params ?? {}), interpolation: { escapeValue: false } }) : ""}</td>
+                  {active.data.runtime.map((r) => (
+                    <tr key={r.module} className="border-t border-bg-3">
+                      <td className="py-1 font-mono">{r.module}</td>
+                      <td className="py-1 font-mono">r{r.applied_revision}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           ) : null}
-        </CardBody>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("config.operations")}</CardTitle>
-        </CardHeader>
-        <CardBody className="space-y-3">
-          <ErrorText error={ops.error ?? recheck.error ?? tracked.error} />
-          {tracked.data ? (
-            <div className="flex flex-wrap items-center gap-2 rounded border border-bg-3 p-2 text-xs" data-testid="tracked-operation" data-op-id={tracked.data.id} data-state={tracked.data.state}>
-              <span className="text-slate-400">{t("config.trackedOperation")}</span>
-              <Badge tone={opTone(tracked.data.state)}>{t(`config.opState.${tracked.data.state}` as "config.opState.pending")}</Badge>
-              <span className="font-mono text-slate-400">
-                r{tracked.data.from_revision} → r{tracked.data.to_revision}
-              </span>
-              {TERMINAL.has(tracked.data.state) ? (
-                <Button size="sm" variant="ghost" onClick={() => track(null)}>
-                  {t("config.dismiss")}
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
+              </section>
+              <section className="space-y-2 rounded-md border border-bg-3 bg-bg-1 p-3">
+                <h3 className="text-sm font-semibold text-slate-100">{t("config.operations")}</h3>
+          <ErrorText error={ops.error ?? recheck.error} />
           {(ops.data ?? []).map((o) => (
             <div key={o.id} className="space-y-1 rounded border border-bg-3 p-2" data-testid="operation" data-op-id={o.id} data-state={o.state}>
               <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -724,14 +784,9 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
               </table>
             </div>
           ))}
-        </CardBody>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("config.revisions")}</CardTitle>
-        </CardHeader>
-        <CardBody>
+              </section>
+              <section className="space-y-2 rounded-md border border-bg-3 bg-bg-1 p-3">
+                <h3 className="text-sm font-semibold text-slate-100">{t("config.revisions")}</h3>
           <ErrorText error={restore.error} />
           <table className="w-full text-left text-xs">
             <tbody>
@@ -750,8 +805,146 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
               ))}
             </tbody>
           </table>
-        </CardBody>
-      </Card>
+              </section>
+            </>
+          ) : null}
+        </main>
+
+        <aside className="min-w-0 space-y-3 lg:col-start-2 2xl:col-start-auto" data-testid="config-review">
+          <Card>
+            <CardHeader>
+              <CardTitle>{t("config.diff")}</CardTitle>
+              {(diff.data?.changed_since_base?.total ?? 0) > 0 ? <Badge tone="degraded">{t("config.changedSinceBase")}</Badge> : null}
+            </CardHeader>
+            <CardBody className="space-y-2">
+          <ErrorText error={diff.error} />
+          {diff.data && (diff.data.diff?.changes.length ?? 0) === 0 ? <p className="text-xs text-slate-500">{t("config.noChanges")}</p> : null}
+          {diff.data?.diff && diff.data.diff.changes.length > 0 ? (
+            <table className="w-full table-fixed text-left text-xs" data-testid="diff-table">
+              <thead className="text-slate-400">
+                <tr>
+                  <th className="w-20 py-1 font-normal">{t("config.operation")}</th>
+                  <th className="py-1 font-normal">{t("config.path")}</th>
+                  <th className="py-1 font-normal">{t("config.before")}</th>
+                  <th className="py-1 font-normal">{t("config.after")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {diff.data.diff.changes.map((c) => (
+                  <tr key={c.path} className="border-t border-bg-3 align-top">
+                    <td className="py-1">{t(`config.changeOp.${c.op}`)}</td>
+                    <td className="break-all py-1 font-mono">{c.path}</td>
+                    <td className="break-all py-1 font-mono text-slate-400">{show(c.before, c.secret, c.before_set, t)}</td>
+                    <td className="break-all py-1 font-mono">{show(c.after, c.secret, c.after_set, t)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : null}
+          {stalePreflight ? (
+            <p className="text-xs text-state-degraded" data-testid="preflight-stale">
+              {t("config.preflightStale")}
+            </p>
+          ) : null}
+          {preflight ? (
+            <div className="space-y-2" data-testid="preflight-result" data-ok={preflight.ok}>
+              <Badge tone={preflight.ok ? "normal" : "critical"}>{preflight.ok ? t("config.preflightOk") : t("config.preflightFailed")}</Badge>
+              <p className="text-xs text-slate-400">
+                {t("config.impact")}: {t("config.riskLabel")} {t(`config.risk.${preflight.impact.risk}`)}
+                {preflight.impact.reasons.map((r) => ` · ${t(`config.impactReason.${r}` as "config.impactReason.runtime_reload")}`).join("")}
+              </p>
+              <table className="w-full text-left text-xs">
+                <thead className="text-slate-400">
+                  <tr>
+                    <th className="py-1 font-normal">{t("config.check")}</th>
+                    <th className="py-1 font-normal">{t("config.result")}</th>
+                    <th className="py-1 font-normal">{t("config.reasonLabel")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {preflight.checks.map((c, i) => (
+                    <tr key={`${c.id}-${i}`} className="border-t border-bg-3">
+                      <td className="py-1 font-mono">
+                        {c.id}
+                        {c.status === "fail" || c.status === "warn" ? (() => {
+                          const m = moduleOfCheck(c.id);
+                          return m && m !== mod ? (
+                            <button type="button" className="ml-1 font-sans text-sky-300 underline-offset-2 hover:underline" onClick={() => goModule(m)} data-testid={`check-goto-${c.id}`}>
+                              {t("config.gotoModule", { module: t(`config.mod.${m}`) })}
+                            </button>
+                          ) : null;
+                        })() : null}
+                      </td>
+                      <td className="py-1">
+                        <Badge tone={checkTone(c.status)}>{t(`config.checkStatus.${c.status}`)}</Badge>
+                      </td>
+                      <td className="py-1">{c.reason ? t(`config.checkReason.${c.reason}` as "config.checkReason.monitor_invalid", { ...(c.params ?? {}), interpolation: { escapeValue: false } }) : ""}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+            </CardBody>
+          </Card>
+        </aside>
+      </div>
+
+      <div className="sticky bottom-0 z-20 -mx-1 rounded-md border border-bg-3 bg-bg-1/95 px-3 py-2 shadow-lg backdrop-blur" data-testid="config-change-bar" data-state={state.text}>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <Badge tone={state.tone} testId="config-bar-state">{state.text}</Badge>
+          {dirty ? (
+            <span className="text-state-degraded" data-testid="draft-dirty">
+              {t("config.unsavedChanges")}
+            </span>
+          ) : null}
+          {jsonError ? <span className="text-state-critical">{t("config.invalidJson")}</span> : null}
+          <span className="ml-auto" />
+          {draft ? (
+            <>
+              <Button size="sm" variant="outline" data-testid="save-draft" onClick={onSave} disabled={save.isPending}>
+                <Save className="h-3.5 w-3.5" aria-hidden />
+                {t("common.save")}
+              </Button>
+              <Button size="sm" variant="outline" data-testid="save-preflight" onClick={saveThenPreflight} disabled={save.isPending || runPreflight.isPending || !dirty}>
+                {t("config.savePreflight")}
+              </Button>
+              <Button size="sm" variant="outline" data-testid="run-preflight" onClick={() => runPreflight.mutate(draft)} disabled={runPreflight.isPending || dirty}>
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
+                {t("config.preflight")}
+              </Button>
+              <Button size="sm" data-testid="apply" onClick={startApply} disabled={!preflight?.ok || apply.isPending || !!pending}>
+                <Play className="h-3.5 w-3.5" aria-hidden />
+                {apply.isPending ? t("config.applying") : t("config.apply")}
+              </Button>
+            </>
+          ) : null}
+        </div>
+        <ErrorText error={save.error ?? runPreflight.error ?? apply.error} />
+        {pending && !apply.isPending ? (
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs" data-testid="apply-pending" data-request-key={pending.request_key}>
+            <span className="text-state-degraded">{t("config.applyPending")}</span>
+            <Button size="sm" variant="outline" data-testid="apply-retry" onClick={() => apply.mutate(pending)}>
+              {t("config.retryApply")}
+            </Button>
+          </div>
+        ) : null}
+        <ErrorText error={tracked.error} />
+          {tracked.data ? (
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs" data-testid="tracked-operation" data-op-id={tracked.data.id} data-state={tracked.data.state}>
+              <span className="text-slate-400">{t("config.trackedOperation")}</span>
+              <Badge tone={opTone(tracked.data.state)}>{t(`config.opState.${tracked.data.state}` as "config.opState.pending")}</Badge>
+              <span className="font-mono text-slate-400">
+                r{tracked.data.from_revision} → r{tracked.data.to_revision}
+              </span>
+              {TERMINAL.has(tracked.data.state) ? (
+                <Button size="sm" variant="ghost" onClick={() => track(null)}>
+                  {t("config.dismiss")}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+      </div>
     </div>
   );
 }
