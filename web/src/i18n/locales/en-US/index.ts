@@ -192,6 +192,7 @@ const enUS: Messages = {
       verification_failed: "Verification failed",
       verification_timeout: "Verification timed out",
       verification_unconfirmed: "Effect not confirmed",
+      superseded_unconfirmed: "Not confirmed, replaced by a newer apply",
       recovery_load_failed: "Recovery load failed",
       recovery_verification_failed: "Recovery verification failed",
       lifecycle_changed: "Workspace lifecycle changed",
