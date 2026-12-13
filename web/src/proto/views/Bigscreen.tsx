@@ -178,11 +178,11 @@ const THRESHOLDS = [
 const fontOf: Record<TeamProps["density"], string> = {
   match: "text-[clamp(13px,min(0.95vw,1.7vh),64px)]",
   six: "text-[clamp(12px,min(0.82vw,1.48vh),56px)]",
-  large: "text-[clamp(11px,min(0.66vw,1.18vh),44px)]",
+  large: "text-[clamp(11px,min(0.68vw,1.21vh),44px)]",
 };
 
 function fontPx(density: TeamProps["density"], vw: number, vh: number): number {
-  const f = density === "match" ? Math.min(vw * 0.0095, vh * 0.017) : density === "six" ? Math.min(vw * 0.0082, vh * 0.0148) : Math.min(vw * 0.0066, vh * 0.0118);
+  const f = density === "match" ? Math.min(vw * 0.0095, vh * 0.017) : density === "six" ? Math.min(vw * 0.0082, vh * 0.0148) : Math.min(vw * 0.0068, vh * 0.0121);
   return Math.max(density === "large" ? 11 : density === "six" ? 12 : 13, f);
 }
 
