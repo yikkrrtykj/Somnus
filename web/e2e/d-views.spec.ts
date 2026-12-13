@@ -270,6 +270,18 @@ async function tournamentLayouts(browser: Browser, sess: Awaited<ReturnType<type
         const normal = Number(await page.getByTestId("screen-player-health").getAttribute("data-normal"));
         expect(normal).toBeGreaterThanOrEqual(3);
         expect(normal).toBeLessThanOrEqual(4);
+        // UX-03: with Prometheus answering, the badge states a live source.
+        await expect(page.getByTestId("screen-source")).toHaveAttribute("data-source", "ok", { timeout: 45_000 });
+        // UX-02: the header infrastructure counts are those of the
+        // infrastructure snapshot (the infrastructure view), not the
+        // fixture-only collection table.
+        const infraSum = (await (await page.request.get("/api/v2/workspaces/demo/live")).json()).data.domains.infra.body.snapshot.summary;
+        expect(infraSum.infra_up).toBeGreaterThan(0);
+        await expect(page.getByTestId("screen-infra-health")).toHaveAttribute("data-normal", String(infraSum.infra_up), { timeout: 45_000 });
+        // UX-05: the seat text scales with the screen (it was capped at 18px).
+        const seatPx = await page.getByTestId("seat-1-1").locator("a, div").first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+        if (size === "4k") expect(seatPx).toBeGreaterThan(24);
+        if (size === "1080p") expect(seatPx).toBeGreaterThanOrEqual(13);
         await expect(screen.getByTestId("infra-device-ping")).toHaveCount(0);
         await noOverflow(page, true);
         await noTruncation(page, "[data-testid=screen-title], [data-testid$=-ip]");
@@ -606,6 +618,9 @@ test("system health on real metrics, N/A for what is not measured; control keeps
   await expect(page.getByTestId("health-mem")).not.toContainText("N/A");
   await expect(page.getByTestId("health-comp-ping")).toHaveAttribute("data-state", "ok");
   await expect(page.getByTestId("health-comp-players")).toHaveAttribute("data-state", "ok");
+  // UX-04: Prometheus is a component of its own; answering, it is ok.
+  await expect(page.getByTestId("health-comp-prometheus")).toHaveAttribute("data-state", "ok");
+  await expect(page.getByTestId("health-prometheus")).toHaveAttribute("data-state", "normal");
   for (const id of ["disk", "apPing", "syslog"]) await expect(page.getByTestId(`health-${id}`)).toContainText("N/A");
   await page.goto("/#/admin");
   await expect(page.getByTestId("nav-config")).toBeVisible();

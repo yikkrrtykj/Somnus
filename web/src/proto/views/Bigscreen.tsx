@@ -118,7 +118,7 @@ function Team({ team, data, t: times, perSeat, narrow, kiosk, ws }: { team: numb
       data-state={worst}
     >
       <header className="flex items-center justify-between gap-1 border-b border-bg-3 px-2 py-0.5">
-        <h3 className="truncate text-[clamp(12px,0.9vw,22px)] font-semibold text-slate-100">{teamName(team)}</h3>
+        <h3 className="truncate text-[clamp(12px,min(0.9vw,1.6vh),48px)] font-semibold text-slate-100">{teamName(team)}</h3>
         <StatePill state={worst} hideText={worst === "normal"} />
       </header>
       <ul className="grid gap-px px-1 py-0.5">
@@ -127,7 +127,7 @@ function Team({ team, data, t: times, perSeat, narrow, kiosk, ws }: { team: numb
           const reading = d.status === undefined || d.health === "unconfigured" ? t("proto.screen.unbound") : d.status === "offline" ? t("proto.ping.reading.lost") : fmtMs(d.rtt);
           const cells = (
             <>
-              <span className="h-2 w-2 rounded-full" style={{ background: SEAT_COLORS[i] }} aria-hidden />
+              <span className="h-[0.55em] w-[0.55em] rounded-full" style={{ background: SEAT_COLORS[i] }} aria-hidden />
               <span className="text-slate-500">{d.seat}</span>
               <span className="truncate leading-tight text-slate-200">{label(d)}</span>
               <span className={cn("text-right font-semibold", stateText[state])}>{reading}</span>
@@ -140,7 +140,7 @@ function Team({ team, data, t: times, perSeat, narrow, kiosk, ws }: { team: numb
             </>
           );
           const cls = cn(
-            "grid grid-cols-[auto_auto_minmax(0,1fr)_auto_auto] items-center gap-x-1.5 gap-y-0 rounded px-1 text-[clamp(11px,0.72vw,18px)] tabular-nums",
+            "grid grid-cols-[auto_auto_minmax(0,1fr)_auto_auto] items-center gap-x-1.5 gap-y-0 rounded px-1 text-[clamp(11px,min(0.72vw,1.28vh),40px)] tabular-nums",
             d.health === "critical" ? "bg-state-critical/15" : d.health === "degraded" ? "bg-state-degraded/10" : "",
           );
           const title = t("proto.screen.openLatency", { player: label(d), ip: d.address ?? "" });
@@ -192,6 +192,10 @@ export interface EventWAN {
   total_tx_bps: number | null;
   complete: boolean;
   built_at: string;
+  // UX-02: infrastructure counts of the snapshot the infrastructure view
+  // reads; UX-03: its Prometheus source state.
+  infra_health?: { total: number; normal: number; down: number; unknown: number; valid_until?: string };
+  source?: "ok" | "partial" | "error" | "unconfigured";
 }
 
 function WanStrip({ line, index }: { line: EventWANLine; index: number }) {
@@ -201,7 +205,7 @@ function WanStrip({ line, index }: { line: EventWANLine; index: number }) {
   const times = rx.map((p) => Math.floor(Date.parse(p.t) / 1000));
   return (
     <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 rounded-md border border-bg-3 bg-bg-1 px-2 py-0.5" data-testid={`screen-wan-${index}`} data-state={line.state}>
-      <div className="text-[clamp(11px,0.72vw,18px)] tabular-nums">
+      <div className="text-[clamp(11px,min(0.72vw,1.28vh),40px)] tabular-nums">
         <div className="font-semibold text-slate-100">{line.name}</div>
         <div className={line.state === "ok" ? "text-slate-300" : "text-state-stale"}>
           <span className="text-sky-400">{t("proto.infra.rx")}</span> {fmtBps(line.rx_bps)} <span className="text-pink-400">{t("proto.infra.tx")}</span> {fmtBps(line.tx_bps)}
@@ -227,7 +231,7 @@ export function DataState({ status, testId, children }: { status: DataStatus | "
 function Counts({ label, c, testId }: { label: string; c: HealthCounts; testId: string }) {
   const { t } = useTranslation();
   return (
-    <span className="text-[clamp(11px,0.75vw,18px)] text-slate-400" data-testid={testId} data-normal={c.normal} data-degraded={c.degraded} data-critical={c.critical} data-unknown={c.unknown}>
+    <span className="text-[clamp(11px,min(0.75vw,1.33vh),40px)] text-slate-400" data-testid={testId} data-normal={c.normal} data-degraded={c.degraded} data-critical={c.critical} data-unknown={c.unknown}>
       {label} <span className="text-state-normal" title={t("status.normal")}>{c.normal}</span>
       {" / "}
       <span className="text-state-degraded" title={t("status.degraded")}>{c.degraded}</span>
@@ -238,6 +242,45 @@ function Counts({ label, c, testId }: { label: string; c: HealthCounts; testId: 
     </span>
   );
 }
+
+// UX-02: the header counts come from the infrastructure snapshot (the
+// event_wan projection carries its counts, Kiosk-safe), the same source as
+// the infrastructure view. Past the gateway verdict's validity nothing
+// counts as healthy. The stage projection's counts are the fallback
+// without an infrastructure runtime.
+export function screenInfraCounts(
+  ih: EventWAN["infra_health"] | undefined,
+  nowMs: number,
+  stage?: { infra_up: number; infra_down: number; infra_unknown: number },
+): HealthCounts {
+  if (ih) {
+    const until = ih.valid_until ? Date.parse(ih.valid_until) : NaN;
+    if (Number.isFinite(until) && nowMs > until) return { normal: 0, degraded: 0, critical: 0, unknown: ih.total, unconfigured: 0 };
+    return { normal: ih.normal, degraded: 0, critical: ih.down, unknown: ih.unknown, unconfigured: 0 };
+  }
+  return { normal: stage?.infra_up ?? 0, degraded: 0, critical: stage?.infra_down ?? 0, unknown: stage?.infra_unknown ?? 0, unconfigured: 0 };
+}
+
+// UX-03: the header badge states the data source instead of a constant
+// "live": a failed query (players or infrastructure) is "disconnected",
+// a player source without current samples "no live data", a partly failed
+// infrastructure source "partial". While the seat projection itself is not
+// valid, its own status badge is shown instead (null here).
+export type ScreenSource = "ok" | "error" | "no_samples" | "partial";
+export function screenSource(seats: DataStatus, players?: string, infra?: string): ScreenSource | null {
+  if (seats !== "valid") return null;
+  if (players === "error" || infra === "error") return "error";
+  if (players === "no_samples") return "no_samples";
+  if (infra === "partial") return "partial";
+  return "ok";
+}
+
+const sourceTone: Record<ScreenSource, string> = {
+  ok: "border-state-normal/50 text-state-normal",
+  error: "border-state-critical/70 bg-state-critical/15 font-semibold text-state-critical",
+  no_samples: "border-state-stale/60 text-state-stale",
+  partial: "border-state-degraded/60 text-state-degraded",
+};
 
 export interface PreviewStage {
   layoutId: string;
@@ -303,7 +346,8 @@ export function TournamentScreen({ ws, kiosk, actions, preview }: { ws?: string;
   }, [layout, tour.body, tour.status, players?.body, trend.data]);
 
   const seatCounts = countHealth([...data.map.values()].flat().map((d) => d.health));
-  const infraCounts: HealthCounts = { normal: stage.data?.infra_up ?? 0, degraded: 0, critical: stage.data?.infra_down ?? 0, unknown: stage.data?.infra_unknown ?? 0, unconfigured: 0 };
+  const infraCounts = screenInfraCounts(eventWAN.body?.infra_health, now, stage.data);
+  const source = screenSource(tour.status, tour.body?.source, eventWAN.body?.source);
   const clock = new Date(time.now * 1000).toLocaleTimeString(i18n.language, { hour12: false });
 
   const stageStatus = preview ? "valid" : statusOf(stage);
@@ -324,7 +368,7 @@ export function TournamentScreen({ ws, kiosk, actions, preview }: { ws?: string;
   return (
     <div className="flex h-full min-h-0 flex-col gap-1 p-1.5" data-testid="tournament-screen" data-layout={layout.id} data-kiosk={kiosk ? "true" : "false"} data-seats={tour.status} data-trend={statusOf(trend)}>
       <header className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-bg-3 bg-bg-1 px-3 py-1">
-        <h1 className="text-[clamp(14px,1.1vw,30px)] font-semibold text-slate-100" data-testid="screen-title">
+        <h1 className="text-[clamp(14px,min(1.1vw,1.96vh),64px)] font-semibold text-slate-100" data-testid="screen-title">
           {t(`proto.layouts.${layout.id}` as "proto.layouts.match-5v5")}
         </h1>
         {preview ? (
@@ -339,12 +383,16 @@ export function TournamentScreen({ ws, kiosk, actions, preview }: { ws?: string;
         )}
         <span className="ml-auto inline-flex items-center gap-2">
           {!preview && tour.status !== "valid" ? (
-            <span className="rounded border border-state-stale/60 px-1.5 text-[clamp(11px,0.7vw,16px)] text-state-stale" data-testid="screen-seats-status" data-status={tour.status}>
+            <span className="rounded border border-state-stale/60 px-1.5 text-[clamp(11px,min(0.7vw,1.24vh),36px)] text-state-stale" data-testid="screen-seats-status" data-status={tour.status}>
               {t(`live.status.${tour.status}`)}
             </span>
           ) : null}
-          {!preview ? <span className="rounded border border-state-normal/50 px-1.5 text-[clamp(11px,0.7vw,16px)] text-state-normal">{t("proto.time.live")}</span> : null}
-          <span className="text-[clamp(13px,1vw,26px)] font-semibold tabular-nums text-slate-100" data-testid="screen-clock">
+          {!preview && source ? (
+            <span className={cn("rounded border px-1.5 text-[clamp(11px,min(0.7vw,1.24vh),36px)]", sourceTone[source])} data-testid="screen-source" data-source={source}>
+              {source === "ok" ? t("proto.time.live") : t(`proto.screen.source.${source}`)}
+            </span>
+          ) : null}
+          <span className="text-[clamp(13px,min(1vw,1.78vh),56px)] font-semibold tabular-nums text-slate-100" data-testid="screen-clock">
             {clock}
           </span>
           {actions}

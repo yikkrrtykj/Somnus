@@ -38,6 +38,9 @@ export interface TournamentProjection {
   team_size: number;
   rows: number[][];
   teams: { team: number; seats: ProjectionSeat[] }[];
+  // UX-03: player-ping data source: ok, error (query failed) or
+  // no_samples (no probed seat has a current sample).
+  source?: "ok" | "error" | "no_samples";
   counts: Record<string, number>;
 }
 

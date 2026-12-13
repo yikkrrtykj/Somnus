@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/live"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
@@ -237,7 +239,7 @@ type healthBody struct {
 }
 
 type componentState struct {
-	State  string `json:"state"` // ok, degraded, stale, unknown, disabled
+	State  string `json:"state"` // ok, degraded, down, stale, unknown, disabled
 	Reason string `json:"reason,omitempty"`
 }
 
@@ -476,6 +478,46 @@ func (a *App) computeHealth(ws string, now time.Time, sh sharedHealth) healthBod
 	if a.Topology != nil && a.Topology.LastError(ws) != "" {
 		hb.ComponentStates[live.DomainTopology] = componentState{State: "degraded", Reason: "last_refresh_failed"}
 	}
+	// UX-04: the Prometheus source itself. A failed query degrades the
+	// components that read it and is reported as its own component, so an
+	// unreachable Prometheus never reads as "all normal".
+	var pe promEvidence
+	if a.Ping != nil {
+		pe.pingOn = true
+		if v, ok := a.Ping.Get(ws); ok {
+			pe.pingPublished = true
+			pe.pingErrs = v.SourceErrors
+			pe.pingJobs = map[string]bool{}
+			for _, t := range v.Targets {
+				if t.Scope == "ok" {
+					pe.pingJobs[t.Job] = true
+				}
+			}
+		}
+	}
+	if a.Infra != nil {
+		pe.infraOn = true
+		if v, ok := a.Infra.Get(ws, true); ok && v.Snapshot != nil {
+			pe.infraPublished = true
+			pe.infraSources = v.Snapshot.Sources
+		}
+	}
+	prom := pe.state()
+	hb.ComponentStates["prometheus"] = prom
+	if prom.State == "down" || prom.State == "degraded" {
+		if len(pe.failedPing()) > 0 {
+			for _, d := range []string{live.DomainPing, live.DomainPlayers} {
+				if cs, ok := hb.ComponentStates[d]; ok && cs.State == "ok" {
+					hb.ComponentStates[d] = componentState{State: "degraded", Reason: "prometheus_query_failed"}
+				}
+			}
+		}
+		if len(pe.failedInfra()) > 0 {
+			if cs, ok := hb.ComponentStates[live.DomainInfra]; ok && cs.State == "ok" {
+				hb.ComponentStates[live.DomainInfra] = componentState{State: "degraded", Reason: "prometheus_query_failed"}
+			}
+		}
+	}
 
 	// Capabilities: what this process actually runs, nothing aspirational.
 	playerDiscovery := "static_only"
@@ -528,4 +570,78 @@ func componentStates(domains map[string]latency, enabled map[string]bool, store 
 		out["sqlite"] = componentState{State: "degraded", Reason: "wal_" + wal}
 	}
 	return out
+}
+
+// promEvidence is what one health computation knows about the Prometheus
+// source: the Ping runtime's per-job query errors and the infrastructure
+// snapshot's per-domain source states.
+type promEvidence struct {
+	pingOn, pingPublished   bool
+	pingJobs                map[string]bool // jobs queried (targets in scope)
+	pingErrs                map[string]string
+	infraOn, infraPublished bool
+	infraSources            map[string]infra.SourceStatus
+}
+
+// pingNonProm are Ping source errors that are not Prometheus queries.
+var pingNonProm = map[string]bool{"custom-ping": true, "attribution": true}
+
+func (p promEvidence) failedPing() []string {
+	var out []string
+	for job, e := range p.pingErrs {
+		if e != "" && !pingNonProm[job] {
+			out = append(out, "ping:"+job)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (p promEvidence) failedInfra() []string {
+	var out []string
+	for d, st := range p.infraSources {
+		if st.Error != "" && (st.State == "error" || st.State == "partial") {
+			out = append(out, "infra:"+d)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// state: disabled when nothing reads Prometheus; unknown before any
+// publication or when nothing was asked; down when every query that ran
+// failed; degraded when some failed; ok otherwise. The reason names the
+// failed sources (job or domain names only).
+func (p promEvidence) state() componentState {
+	if !p.pingOn && !p.infraOn {
+		return componentState{State: "disabled"}
+	}
+	if !p.pingPublished && !p.infraPublished {
+		return componentState{State: "unknown", Reason: "not_yet_published"}
+	}
+	failed := append(p.failedPing(), p.failedInfra()...)
+	ok := 0
+	for job := range p.pingJobs {
+		if p.pingErrs[job] == "" {
+			ok++
+		}
+	}
+	for _, st := range p.infraSources {
+		if st.State == "ok" {
+			ok++
+		}
+	}
+	reason := strings.Join(failed, ",")
+	if len(reason) > 200 {
+		reason = reason[:200]
+	}
+	switch {
+	case len(failed) > 0 && ok == 0:
+		return componentState{State: "down", Reason: "query_failed:" + reason}
+	case len(failed) > 0:
+		return componentState{State: "degraded", Reason: "query_failed:" + reason}
+	case ok == 0:
+		return componentState{State: "unknown", Reason: "no_queries"}
+	}
+	return componentState{State: "ok"}
 }

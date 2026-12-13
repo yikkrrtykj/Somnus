@@ -46,7 +46,13 @@ export interface HealthMetric {
 }
 
 const compState = (s?: string): State =>
-  s === "ok" ? "normal" : s === "degraded" ? "degraded" : s === "stale" ? "stale" : s === "disabled" ? "unconfigured" : "unknown";
+  s === "ok" ? "normal" : s === "down" ? "critical" : s === "degraded" ? "degraded" : s === "stale" ? "stale" : s === "disabled" ? "unconfigured" : "unknown";
+
+function promState(source: string | undefined, rejected: number): State {
+  const s = compState(source);
+  if (s === "critical" || s === "degraded" || s === "unknown" || s === "stale") return s;
+  return rejected > 0 ? "degraded" : "normal";
+}
 
 // A missing or non-finite value is "no sample" (unknown), never zero.
 function measured(id: string, v: number | null | undefined, unit: Unit, state: State = "normal"): HealthMetric {
@@ -72,7 +78,9 @@ export function healthMetrics(b: HealthBody): HealthMetric[] {
     measured("sampleAge", sec(ping?.source_lag_ms), "s", lagState(ping)),
     measured("collectLag", sec(infra?.source_lag_ms), "s", lagState(infra)),
     measured("snmp", b.components.snmp_collection?.targets, "count"),
-    measured("prometheus", prom?.prometheus_requests, "count", rejected > 0 ? "degraded" : "normal"),
+    // UX-04: the card follows the Prometheus source state (failed queries
+    // of the runtimes), not only the template query counters.
+    measured("prometheus", prom?.prometheus_requests, "count", promState(b.component_states.prometheus?.state, rejected)),
     measured("sse", b.delivery?.open, "count"),
     measured("walBytes", b.components.sqlite?.wal?.wal_bytes, "bytes", compState(b.component_states.sqlite?.state)),
     measured("writesFailed", failed, "count", failed ? "degraded" : "normal"),
@@ -189,10 +197,11 @@ export function HealthView({ ws }: { ws?: string }) {
             {reasons.map(([id, c]) => {
               const s = compState(c.state);
               return (
-                <li key={id} className="flex flex-wrap items-center gap-2">
+                <li key={id} className="flex flex-wrap items-center gap-2" data-testid={`health-reason-${id}`} data-state={c.state}>
                   <StatePill state={s} />
                   <span className="font-mono text-slate-200">{id}</span>
-                  <span className="text-slate-400">{t(`proto.health.reason.${s === "degraded" || s === "stale" ? s : "unknown"}` as "proto.health.reason.critical")}</span>
+                  <span className="text-slate-400">{t(`proto.health.reason.${s === "degraded" || s === "stale" || s === "critical" ? s : "unknown"}` as "proto.health.reason.critical")}</span>
+                  {c.reason ? <span className="font-mono text-[11px] text-slate-500">{c.reason}</span> : null}
                 </li>
               );
             })}

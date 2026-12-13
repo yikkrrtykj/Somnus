@@ -34,6 +34,46 @@ type KioskWAN struct {
 	Complete   bool     `json:"complete"`
 	BuiltAt    string   `json:"built_at"`
 	ValidUntil string   `json:"valid_until,omitempty"`
+	// Infra is the infrastructure health of the same snapshot the
+	// infrastructure view reads (key targets only, never APs or players),
+	// so the event screen header and that view agree (UX-02). Counts
+	// only: no target names or addresses.
+	Infra KioskInfra `json:"infra_health"`
+	// Source is the Prometheus source state of the snapshot: ok, partial
+	// (some requests failed), error (a domain could not be read) or
+	// unconfigured (nothing asked). The screen shows it instead of a
+	// constant "live" badge (UX-03).
+	Source string `json:"source"`
+}
+
+// KioskInfra is the infrastructure health counts of the event screen.
+type KioskInfra struct {
+	Total   int `json:"total"`
+	Normal  int `json:"normal"`
+	Down    int `json:"down"`
+	Unknown int `json:"unknown"`
+	// ValidUntil is the gateway verdict's expiry (the WAN panel has its
+	// own): after it the screen counts nothing as healthy.
+	ValidUntil string `json:"valid_until,omitempty"`
+}
+
+// sourceOf folds the per-domain source states of s: any error wins, then
+// partial; ok when at least one domain was read; unconfigured otherwise.
+func sourceOf(s *Snapshot) string {
+	out := "unconfigured"
+	for _, st := range s.Sources {
+		switch st.State {
+		case "error":
+			return "error"
+		case "partial":
+			out = "partial"
+		case "ok":
+			if out == "unconfigured" {
+				out = "ok"
+			}
+		}
+	}
+	return out
 }
 
 func kioskState(q string) string {
@@ -56,10 +96,14 @@ func kioskShown(l Line) bool {
 
 // KioskWANOf projects the event-screen WAN lines of s.
 func KioskWANOf(s *Snapshot) KioskWAN {
-	out := KioskWAN{Lines: []KioskWANLine{}, BuiltAt: s.BuiltAt}
+	out := KioskWAN{Lines: []KioskWANLine{}, BuiltAt: s.BuiltAt, Source: sourceOf(s),
+		Infra: KioskInfra{Total: s.Summary.InfraTotal, Normal: s.Summary.InfraUp, Down: s.Summary.InfraDown, Unknown: s.Summary.InfraUnknown}}
 	for _, d := range s.Summary.Domains {
-		if d.Domain == "wan" {
+		switch d.Domain {
+		case "wan":
 			out.ValidUntil = d.ValidUntil
+		case "gateway":
+			out.Infra.ValidUntil = d.ValidUntil
 		}
 	}
 	for _, l := range s.WAN.Lines {

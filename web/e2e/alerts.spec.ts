@@ -54,6 +54,12 @@ test("Feishu channel form, alerts panel and shadow-mode test notification", asyn
     await expect(page.getByTestId("notify-test-result")).toHaveAttribute("data-state", "suppressed_shadow");
     await expect(page.locator('[data-testid^="delivery-"][data-state="suppressed_shadow"]').first()).toBeVisible();
     await expect(page.locator('[data-testid^="delivery-"][data-state="sent"]')).toHaveCount(0);
+    // UX-01: the delivery time is today's date (the API stamp is RFC 3339;
+    // reading Date.parse milliseconds as seconds showed a date months off).
+    const sent = page.locator('[data-testid^="delivery-"][data-state="suppressed_shadow"]').first();
+    const id = (await sent.getAttribute("data-testid"))?.slice("delivery-".length);
+    const today = await page.evaluate(() => new Date().toLocaleString("zh-CN", { month: "2-digit", day: "2-digit" }));
+    await expect(page.getByTestId(`delivery-${id}-time`)).toContainText(today);
     const html = await page.content();
     expect(html).not.toContain(token);
 
