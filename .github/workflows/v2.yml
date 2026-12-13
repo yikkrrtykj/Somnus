@@ -594,9 +594,12 @@ jobs:
             --next-package "$RUNNER_TEMP/next/monitor-v2-$v.next-linux-amd64.tar.gz" \
             --snmpsim "$RUNNER_TEMP/snmpsim/bin/snmpsim-command-responder" \
             --work "$RUNNER_TEMP/acceptance" --shots "$RUNNER_TEMP/acceptance/shots" \
-            --cut-network --soak 180s
+            --cut-network --soak 600s --soak-warmup 5m
           grep -F '"check":"acceptance.complete","ok":true' "$RUNNER_TEMP/acceptance/report.jsonl"
           if grep -F '"ok":false' "$RUNNER_TEMP/acceptance/report.jsonl"; then exit 1; fi
+      - name: Make the acceptance evidence readable (written as root)
+        if: always()
+        run: sudo chmod -R a+rX "$RUNNER_TEMP/acceptance" || true
       - name: Upload acceptance evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

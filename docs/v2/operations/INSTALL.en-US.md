@@ -185,6 +185,7 @@ Key checks:
 
 - `/proc/<pid>/stat` start-time and cmdline tracking (`pid_restarts`), `max_sample_gap_seconds`, explicit `db_read_errors`;
 - Prometheus freshness is judged per target against its own scrape interval (`lastScrape` and `scrapeInterval` from `/api/v1/targets`; more than `-max-prom-stale` (default 30s) beyond its own interval fails, so a 600s SNMP job is not stale at 290s). Any `up=0` target fails unless `-expect-down job/instance,...` names it individually; the report lists `prom_expected_down` and `prom_unexpected_down` separately, and there is no blanket allowance.
+- RSS, heap, FD and goroutine growth is judged after `-warmup` (default 10m) by window maxima (the first and last tenth of the post-warm-up samples, reported as `resource_window_samples`), so a GC sawtooth is not read as growth; memory settles about four minutes after a cold start, so never use a shorter warm-up;
 - Authenticated `/live`, `/stream` SSE, and Prometheus probes (plus `-v1-parity-file` verification in `-mode shadow`);
 - `passed_72h` requires full 72-hour evidence with zero threshold or shadow violations; use `-mode self-test` for synthetic smoke tests.
 

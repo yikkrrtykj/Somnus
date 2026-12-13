@@ -194,6 +194,7 @@ MONITOR_SOAK_PASS='...' /opt/monitor-v2/current/bin/v2soak \
 - 通过 `/proc/<pid>/stat` 启动时间与命令行检测进程重启（`pid_restarts`）；
 - 记录最大采样间隔（`max_sample_gap_seconds`）及显式 SQLite 读取错误（`db_read_errors`）；
 - Prometheus 新鲜度按每个目标自身的采集间隔判断（`/api/v1/targets` 的 `lastScrape` 与 `scrapeInterval`；超出自身间隔 `-max-prom-stale`（默认 30s）即失败，600s 的 SNMP 任务在 290s 时不算过期）；任何 `up=0` 目标都判失败，除非用 `-expect-down job/instance,...` 逐个点名（报告分别列出 `prom_expected_down` 与 `prom_unexpected_down`，不提供笼统豁免）；
+- RSS、Heap、FD、Goroutine 的增长在 `-warmup`（默认 10m）之后判断，并以窗口最大值比较（各取预热后样本的前后各 1/10，报告字段 `resource_window_samples`），避免 GC 锯齿把单点读数误判为增长；冷启动后内存约 4 分钟才稳定，预热不得短于此；
 - Shadow 模式额外可传入 `-v1-parity-file` 进行基线对等比较，若出现外部通知外发即判失败；
 - 结论取值：`passed_72h`（仅 standalone/shadow 且连续满 `-require` ≥72h）、`short_run_passed`（时长不足但证据齐全，**不构成** 72h 验收）、`self_test_passed`（仅证明工具本身，永不作为验收结论）、`incomplete_evidence`、`failed`、`no_samples`；后三者 CLI 返回非零退出码；
 - 空载 `/readyz` 连续通过不构成影子验收：standalone 必须同时取得 Prometheus 目标与新鲜样本、`/live` 各域及 SSE 事件证据；shadow 还须提供 `-v1-parity-file` 语义对比输入并证明零外发。

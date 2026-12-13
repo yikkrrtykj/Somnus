@@ -7,7 +7,7 @@
 #   sudo tools/v2/acceptance/standalone.sh --package monitor-v2-<v>-linux-amd64.tar.gz \
 #        --work DIR --snmpsim /path/to/snmpsim-command-responder \
 #        [--next-package monitor-v2-<v2>-linux-amd64.tar.gz] [--cut-network] \
-#        [--soak 180s] [--shots DIR]
+#        [--soak 600s] [--soak-warmup 5m] [--shots DIR]
 #
 # Runs only on a disposable machine (CI runner or lab VM): it installs into
 # /opt, /etc and /var/lib, adds iptables rules with --cut-network, and starts
@@ -18,7 +18,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "${here}/../../.." && pwd)"
-PKG_TGZ="" NEXT_TGZ="" WORK="" SNMPSIM="" CUT=0 SOAK="180s" SHOTS=""
+PKG_TGZ="" NEXT_TGZ="" WORK="" SNMPSIM="" CUT=0 SOAK="600s" SOAK_WARMUP="5m" SHOTS=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --package) PKG_TGZ="$2"; shift 2 ;;
@@ -27,6 +27,7 @@ while [ $# -gt 0 ]; do
     --snmpsim) SNMPSIM="$2"; shift 2 ;;
     --cut-network) CUT=1; shift ;;
     --soak) SOAK="$2"; shift 2 ;;
+    --soak-warmup) SOAK_WARMUP="$2"; shift 2 ;;
     --shots) SHOTS="$2"; shift 2 ;;
     *) printf 'unknown option: %s\n' "$1" >&2; exit 2 ;;
   esac
@@ -223,9 +224,12 @@ MAINPID="$(systemctl show -p MainPID --value monitor-v2)"
 # firewall unit 127.0.0.2 has no agent, and the gateway's SNMP job polls
 # 127.0.0.12:161 while the simulated core switch answers on :1161 only.
 EXPECT_DOWN="firewall-snmp/127.0.0.2,infra-fw-ha-snmp/fw-a,infra-fw-snmp/fw-a,infra-switch-snmp/core-gw"
+# The soak starts right after a cold start: heap and RSS fill for about
+# four minutes (measured), so the resource baseline is taken after a 5m
+# warm-up; a shorter warm-up reports the fill as growth.
 "${BIN}/v2soak" -mode standalone -expect-down "$EXPECT_DOWN" -url http://127.0.0.1:8080 -pid "$MAINPID" -data-dir "$DATA" -workspace acc \
   -username admin -password-file "${WORK}/admin.pw" -prom-url http://127.0.0.1:19090 -config "${ETC}/config.json" \
-  -binary-version "$("${BIN}/monitor" version)" -duration "$SOAK" -require "$SOAK" -interval 5s -warmup 30s \
+  -binary-version "$("${BIN}/monitor" version)" -duration "$SOAK" -require "$SOAK" -interval 5s -warmup "$SOAK_WARMUP" \
   -out "${WORK}/soak" 2>&1 | tee "${WORK}/soak.log"
 grep -q '"verdict": *"short_run_passed"' "${WORK}/soak/report.json" || rec soak.short_run 0 "$(jstr "$(head -c 600 "${WORK}/soak/report.json")")"
 rec soak.short_run 1 "$(jstr "$(node -e 'const r=require(process.argv[1]);console.log(JSON.stringify({verdict:r.verdict,samples:r.samples??r.sample_count}))' "${WORK}/soak/report.json")")"

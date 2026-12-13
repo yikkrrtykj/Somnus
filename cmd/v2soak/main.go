@@ -159,33 +159,37 @@ type Report struct {
 	RSSEnd              int64   `json:"rss_end_bytes"`
 	FDBaseline          int     `json:"open_files_baseline"`
 	FDMax               int     `json:"open_files_max"`
-	WALMax              int64   `json:"wal_max_bytes"`
-	Sent                int64   `json:"deliveries_sent_during_run"`
-	DBReadErrors        int     `json:"db_read_errors"`
-	Restarts            int     `json:"process_gaps"`
-	LiveAvailability    float64 `json:"live_availability"`
-	SSEChecksPassed     int     `json:"sse_checks_passed"`
-	PromAvailability    float64 `json:"prom_availability"`
-	V1ParityPassed      bool    `json:"v1_parity_passed"`
-	V1ParitySHA256      string  `json:"v1_parity_sha256,omitempty"`
-	V1ParitySummary     string  `json:"v1_parity_summary,omitempty"`
-	BinarySHA256        string  `json:"binary_sha256,omitempty"`
-	BinaryPath          string  `json:"binary_path,omitempty"`
-	SamplesSHA256       string  `json:"samples_sha256,omitempty"`
-	SendAttempts        int64   `json:"deliveries_with_attempts"`
-	CPUAvgPercent       float64 `json:"cpu_avg_percent"`
-	HeapBaseline        uint64  `json:"heap_baseline_bytes"`
-	HeapMax             uint64  `json:"heap_max_bytes"`
-	HeapEnd             uint64  `json:"heap_end_bytes"`
-	GoroutinesBaseline  int     `json:"goroutines_baseline"`
-	GoroutinesMax       int     `json:"goroutines_max"`
-	GoroutinesEnd       int     `json:"goroutines_end"`
-	PingFreshness       float64 `json:"ping_freshness"`
-	InfraFreshness      float64 `json:"infra_freshness"`
-	PlayersFreshness    float64 `json:"players_freshness"`
-	PromStaleMaxSeconds float64 `json:"prom_stale_max_seconds"`
-	PromStaleMaxTarget  string  `json:"prom_stale_max_target,omitempty"`
-	PromDownMax         int64   `json:"prom_down_targets_max"`
+	FDEnd               int     `json:"open_files_end"`
+	// ResourceWindowSamples is the window size behind the *_baseline and
+	// *_end resource figures (window maxima, see growthWindow).
+	ResourceWindowSamples int     `json:"resource_window_samples"`
+	WALMax                int64   `json:"wal_max_bytes"`
+	Sent                  int64   `json:"deliveries_sent_during_run"`
+	DBReadErrors          int     `json:"db_read_errors"`
+	Restarts              int     `json:"process_gaps"`
+	LiveAvailability      float64 `json:"live_availability"`
+	SSEChecksPassed       int     `json:"sse_checks_passed"`
+	PromAvailability      float64 `json:"prom_availability"`
+	V1ParityPassed        bool    `json:"v1_parity_passed"`
+	V1ParitySHA256        string  `json:"v1_parity_sha256,omitempty"`
+	V1ParitySummary       string  `json:"v1_parity_summary,omitempty"`
+	BinarySHA256          string  `json:"binary_sha256,omitempty"`
+	BinaryPath            string  `json:"binary_path,omitempty"`
+	SamplesSHA256         string  `json:"samples_sha256,omitempty"`
+	SendAttempts          int64   `json:"deliveries_with_attempts"`
+	CPUAvgPercent         float64 `json:"cpu_avg_percent"`
+	HeapBaseline          uint64  `json:"heap_baseline_bytes"`
+	HeapMax               uint64  `json:"heap_max_bytes"`
+	HeapEnd               uint64  `json:"heap_end_bytes"`
+	GoroutinesBaseline    int     `json:"goroutines_baseline"`
+	GoroutinesMax         int     `json:"goroutines_max"`
+	GoroutinesEnd         int     `json:"goroutines_end"`
+	PingFreshness         float64 `json:"ping_freshness"`
+	InfraFreshness        float64 `json:"infra_freshness"`
+	PlayersFreshness      float64 `json:"players_freshness"`
+	PromStaleMaxSeconds   float64 `json:"prom_stale_max_seconds"`
+	PromStaleMaxTarget    string  `json:"prom_stale_max_target,omitempty"`
+	PromDownMax           int64   `json:"prom_down_targets_max"`
 	// PromUnexpectedDown are the down targets not listed in -expect-down;
 	// PromExpectedDown those that were (both job/instance, union of the run).
 	PromUnexpectedDown []string   `json:"prom_unexpected_down,omitempty"`
@@ -1252,23 +1256,30 @@ func EvaluateWithOptions(samples []Sample, require time.Duration, th Thresholds,
 		rep.DegradedComponents = append(rep.DegradedComponents, c)
 	}
 	sort.Strings(rep.DegradedComponents)
-	// Heap/goroutine baseline and end come from the health samples.
-	var hBase, hEnd *Sample
+	// Heap/goroutine baseline and end come from the post-warm-up health
+	// samples, as window maxima (see growthWindow).
+	var heapVals, gorVals []float64
 	for i := range samples {
-		if !samples[i].HealthSeen {
-			continue
+		if samples[i].HealthSeen && samples[i].At.Sub(first.At) >= th.Warmup {
+			heapVals = append(heapVals, float64(samples[i].HeapAllocBytes))
+			gorVals = append(gorVals, float64(samples[i].Goroutines))
 		}
-		if hBase == nil && (samples[i].At.Sub(first.At) >= th.Warmup || i == len(samples)-1) {
-			hBase = &samples[i]
+	}
+	if len(heapVals) == 0 {
+		// Nothing after the warm-up: fall back to the last health sample.
+		for i := len(samples) - 1; i >= 0; i-- {
+			if samples[i].HealthSeen {
+				heapVals = []float64{float64(samples[i].HeapAllocBytes)}
+				gorVals = []float64{float64(samples[i].Goroutines)}
+				break
+			}
 		}
-		hEnd = &samples[i]
 	}
-	if hBase == nil {
-		hBase = hEnd
-	}
-	if hBase != nil {
-		rep.HeapBaseline, rep.GoroutinesBaseline = hBase.HeapAllocBytes, hBase.Goroutines
-		rep.HeapEnd, rep.GoroutinesEnd = hEnd.HeapAllocBytes, hEnd.Goroutines
+	if len(heapVals) > 0 {
+		hb, he, _ := growthWindow(heapVals)
+		gb, ge, _ := growthWindow(gorVals)
+		rep.HeapBaseline, rep.HeapEnd = uint64(hb), uint64(he)
+		rep.GoroutinesBaseline, rep.GoroutinesEnd = int(gb), int(ge)
 	}
 	if healthSeen > 0 {
 		rep.PingFreshness = float64(pingFresh) / float64(healthSeen)
@@ -1291,8 +1302,20 @@ func EvaluateWithOptions(samples []Sample, require time.Duration, th Thresholds,
 	if baseIdx < 0 {
 		baseIdx = 0
 	}
-	base := samples[baseIdx]
-	rep.RSSBaseline, rep.FDBaseline, rep.RSSEnd = base.RSSBytes, base.OpenFiles, last.RSSBytes
+	var rssVals, fdVals []float64
+	for _, s := range samples[baseIdx:] {
+		if s.RSSBytes > 0 {
+			rssVals = append(rssVals, float64(s.RSSBytes))
+			fdVals = append(fdVals, float64(s.OpenFiles))
+		}
+	}
+	if len(rssVals) > 0 {
+		rb, re, k := growthWindow(rssVals)
+		fb, fe, _ := growthWindow(fdVals)
+		rep.RSSBaseline, rep.RSSEnd = int64(rb), int64(re)
+		rep.FDBaseline, rep.FDEnd = int(fb), int(fe)
+		rep.ResourceWindowSamples = k
+	}
 	rep.Availability = float64(ready) / float64(len(samples))
 	rep.ReadyP99 = percentile(lat, 0.99)
 	rep.Sent = last.Sent - sent0
@@ -1310,11 +1333,11 @@ func EvaluateWithOptions(samples []Sample, require time.Duration, th Thresholds,
 	if rep.ReadyP99 > th.MaxReadyMillis {
 		rep.Failures = append(rep.Failures, fmt.Sprintf("ready p99 %.1fms > %.1fms", rep.ReadyP99, th.MaxReadyMillis))
 	}
-	if base.RSSBytes > 0 && float64(last.RSSBytes) > float64(base.RSSBytes)*(1+th.MaxRSSGrowth) {
-		rep.Failures = append(rep.Failures, fmt.Sprintf("rss grew from %d to %d", base.RSSBytes, last.RSSBytes))
+	if rep.RSSBaseline > 0 && float64(rep.RSSEnd) > float64(rep.RSSBaseline)*(1+th.MaxRSSGrowth) {
+		rep.Failures = append(rep.Failures, fmt.Sprintf("rss grew from %d to %d", rep.RSSBaseline, rep.RSSEnd))
 	}
-	if base.RSSBytes > 0 && last.OpenFiles-base.OpenFiles > th.MaxFDGrowth {
-		rep.Failures = append(rep.Failures, fmt.Sprintf("open files grew from %d to %d", base.OpenFiles, last.OpenFiles))
+	if rep.RSSBaseline > 0 && rep.FDEnd-rep.FDBaseline > th.MaxFDGrowth {
+		rep.Failures = append(rep.Failures, fmt.Sprintf("open files grew from %d to %d", rep.FDBaseline, rep.FDEnd))
 	}
 	if rep.WALMax > th.MaxWALBytes {
 		rep.Failures = append(rep.Failures, fmt.Sprintf("wal reached %d bytes", rep.WALMax))
@@ -1451,6 +1474,17 @@ func EvaluateWithOptions(samples []Sample, require time.Duration, th Thresholds,
 		rep.Verdict = "short_run_passed"
 	}
 	return rep
+}
+
+// growthWindow compares the start and the end of the post-warm-up series
+// by window maxima instead of single points: heap and RSS move in a GC
+// sawtooth, so one sample taken at a GC low against one taken mid-cycle
+// can double without any leak. The window is a tenth of the series (at
+// least one sample), so a real leak still raises the end window's maximum
+// over the baseline window's.
+func growthWindow(vals []float64) (base, end float64, k int) {
+	k = max(1, len(vals)/10)
+	return slices.Max(vals[:k]), slices.Max(vals[len(vals)-k:]), k
 }
 
 func baseIdxCPU(samples []Sample) int {

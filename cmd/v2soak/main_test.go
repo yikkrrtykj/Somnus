@@ -448,3 +448,59 @@ func TestPIDMustBeMonitor(t *testing.T) {
 		t.Fatalf("want pid identity refusal, got %v", err)
 	}
 }
+
+// TestResourceGrowthWindows covers the cold-start failure seen in the
+// blank-machine run: heap and RSS move in a GC sawtooth, so single points
+// (a GC low against mid-cycle) doubled without any leak. Window maxima
+// must pass that sawtooth, still fail a real leak hidden under it, and the
+// fill phase before the warm-up must not set the baseline.
+func TestResourceGrowthWindows(t *testing.T) {
+	th := Thresholds{MinAvailability: 0.999, MaxReadyMillis: 500, MaxRSSGrowth: 0.25, MaxFDGrowth: 64, MaxWALBytes: 256 << 20,
+		Warmup: 5 * time.Minute, ShadowNoSend: true, MaxGoroutineGrowth: 500, MaxHeapGrowth: 1, MaxLiveMillis: 1000, MaxPromQueryMs: 1000}
+	opts := EvalOptions{Mode: "standalone", BinarySHA256: "ab", BinaryVersion: "v", ConfigSHA256: "cd"}
+	const n, step = 240, 5 * time.Second                        // 20 minutes
+	saw := func(i int) uint64 { return uint64(6+(i%12)) << 20 } // 6..17 MiB, period 1 min
+	fill := func(i int, s *Sample) {
+		withEvidence(i, s)
+		// Cold-start fill for 3.5 minutes, then a plateau.
+		s.RSSBytes = int64(30+min(i, 42)*17/42) << 20
+		s.HeapAllocBytes = saw(i)
+		if i < 42 {
+			s.HeapAllocBytes = uint64(2+i/6) << 20
+		}
+	}
+	rep := EvaluateWithOptions(series(n, step, fill), 20*time.Minute, th, opts)
+	for _, f := range rep.Failures {
+		if strings.Contains(f, "grew") {
+			t.Fatalf("sawtooth after fill reported growth: %v (heap %d->%d, rss %d->%d, k=%d)",
+				rep.Failures, rep.HeapBaseline, rep.HeapEnd, rep.RSSBaseline, rep.RSSEnd, rep.ResourceWindowSamples)
+		}
+	}
+	if rep.ResourceWindowSamples != 18 { // 180 post-warm-up samples / 10
+		t.Fatalf("window %d", rep.ResourceWindowSamples)
+	}
+	// The same series with a warm-up shorter than the fill: the baseline
+	// lands in the fill and heap growth is reported (the tool is not
+	// lenient; the operator must give a warm-up covering the fill).
+	short := th
+	short.Warmup = 30 * time.Second
+	rep = EvaluateWithOptions(series(n, step, fill), 20*time.Minute, short, opts)
+	if !contains2(rep.Failures, "heap grew") {
+		t.Fatalf("fill inside the baseline window passed: %v", rep.Failures)
+	}
+	// A leak under the sawtooth: +3 MiB heap and +1.2 MiB RSS per minute.
+	leak := func(i int, s *Sample) {
+		withEvidence(i, s)
+		s.HeapAllocBytes = saw(i) + uint64(i)<<20/4
+		s.RSSBytes = 47<<20 + int64(i)<<20/10
+	}
+	rep = EvaluateWithOptions(series(n, step, leak), 20*time.Minute, th, opts)
+	if rep.Verdict == "short_run_passed" || !contains2(rep.Failures, "heap grew") || !contains2(rep.Failures, "rss grew") {
+		t.Fatalf("leak under sawtooth passed: %s %v (heap %d->%d rss %d->%d)", rep.Verdict, rep.Failures,
+			rep.HeapBaseline, rep.HeapEnd, rep.RSSBaseline, rep.RSSEnd)
+	}
+}
+
+func contains2(list []string, sub string) bool {
+	return strings.Contains(strings.Join(list, ";"), sub)
+}
