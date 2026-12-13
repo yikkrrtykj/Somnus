@@ -8,7 +8,7 @@ import { dash, okValue, pingState } from "@/live/infra";
 import { domainView, useLive, useNow } from "@/live/live";
 import type { State } from "@/live/state";
 import { statusOf } from "@/live/tournament";
-import { layeredPositions } from "@/live/topoLayout";
+import { COL_GAP, ISOLATED, TIER_NAMES, layeredPositions, naturalCompare, tierRows } from "@/live/topoLayout";
 import { useInspector, type InspectorPort, type TopoEdge, type TopoPublished } from "@/live/topology";
 import { Chart } from "../Chart";
 import { fmtBps, fmtDateTime, fmtDuration, fmtMs, fmtPct } from "../format";
@@ -118,7 +118,7 @@ function NodeInspector({ ws, id, portId }: { ws?: string; id: string; portId: st
         <>
           <h4 className="mt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t("proto.topo.ports")}</h4>
           <ul className="mt-1 space-y-0.5 text-xs" data-testid="inspector-ports">
-            {d.ports.map((p) => (
+            {[...d.ports].sort((a, b) => naturalCompare(a.name, b.name)).map((p) => (
               <li key={p.id}>
                 <button type="button" className="flex w-full justify-between gap-2 rounded px-1 text-left hover:bg-bg-2" onClick={() => setParam("port", p.id)}>
                   <span className="truncate text-slate-200">{p.name}</span>
@@ -156,6 +156,7 @@ export function TopologyView({ ws }: { ws?: string }) {
   const [width, setWidth] = useState(readWidth);
   const [query, setQuery] = useState("");
   const nodeId = params.get("node");
+  const inspected = useInspector(ws, nodeId);
   const portId = params.get("port");
   const nodes = useMemo(() => view.body?.nodes ?? [], [view.body]);
   const edges = useMemo(() => view.body?.edges ?? [], [view.body]);
@@ -166,11 +167,23 @@ export function TopologyView({ ws }: { ws?: string }) {
   useEffect(() => {
     if (!box.current || !nodes.length) return;
     const positions = layeredPositions(nodes, edges);
+    const xs = [...positions.values()].map((p) => p.x);
+    const left = (xs.length ? Math.min(...xs) : 0) - COL_GAP;
+    // O9: each layer is named on the canvas (labels only; never a device
+    // and never a link: links come from discovery evidence alone).
+    const layers = tierRows(nodes, edges).map((r) => ({
+      data: { id: `__layer-${r.tier}`, label: t(`proto.topo.layer.${TIER_NAMES[r.tier] ?? "other"}` as "proto.topo.layer.core"), layer: true },
+      position: { x: left, y: r.y },
+      selectable: false,
+      grabbable: false,
+      classes: r.tier === ISOLATED ? "layer unlinked" : "layer",
+    }));
     const c = cytoscape({
       container: box.current,
       elements: [
+        ...layers,
         ...nodes.map((n) => ({ data: { id: n.id, label: n.name || n.id, kind: n.kind, color: COLOR[pingState(n.status)], shape: shape(n.kind) }, position: positions.get(n.id) })),
-        ...edges.map((e) => ({ data: { id: e.id, source: e.a.device_id, target: e.b.device_id, label: `${e.a.port_name} ↔ ${e.b.port_name}`, color: e.validity === "valid" ? "#475569" : "#8B5CF6" } })),
+        ...edges.map((e) => ({ data: { id: e.id, source: e.a.device_id, target: e.b.device_id, sl: e.a.port_name, tl: e.b.port_name, color: e.validity === "valid" ? "#64748B" : "#8B5CF6" } })),
       ],
       style: [
         {
@@ -178,19 +191,46 @@ export function TopologyView({ ws }: { ws?: string }) {
           style: {
             label: "data(label)",
             color: "#E2E8F0",
-            "font-size": 11,
+            "font-size": 12,
             "text-valign": "bottom",
-            "text-margin-y": 4,
+            "text-margin-y": 5,
+            "text-background-color": "#0B0E14",
+            "text-background-opacity": 0.7,
+            "text-background-padding": "1px",
             "background-color": "#181E2A",
-            "border-width": 2,
+            "border-width": 3,
             "border-color": "data(color)",
             shape: "data(shape)" as never,
-            width: 34,
-            height: 26,
+            width: 46,
+            height: 32,
           },
         },
+        {
+          selector: "node.layer",
+          style: { shape: "rectangle", width: 1, height: 1, "background-opacity": 0, "border-width": 0, "text-valign": "center", "text-halign": "left", color: "#64748B", "font-size": 12, "font-weight": "bold" as never, "text-background-opacity": 0, events: "no" as never },
+        },
+        { selector: "node.unlinked", style: { color: "#94A3B8" } },
         { selector: "node:selected", style: { "border-width": 4, "border-color": "#38BDF8" } },
-        { selector: "edge", style: { width: 2, "line-color": "data(color)", "curve-style": "bezier", label: "data(label)", "font-size": 9, color: "#94A3B8", "text-background-color": "#0B0E14", "text-background-opacity": 0.8 } },
+        // Parallel links fan out (bezier step); each end carries its own
+        // port, next to its device, so labels of links never stack.
+        {
+          selector: "edge",
+          style: {
+            width: 2,
+            "line-color": "data(color)",
+            "curve-style": "bezier",
+            "control-point-step-size": 26,
+            "source-label": "data(sl)",
+            "target-label": "data(tl)",
+            "source-text-offset": 34,
+            "target-text-offset": 34,
+            "font-size": 10,
+            color: "#CBD5E1",
+            "text-background-color": "#0B0E14",
+            "text-background-opacity": 0.85,
+            "text-background-padding": "1px",
+          },
+        },
         { selector: "edge:selected", style: { "line-color": "#38BDF8", width: 4 } },
       ],
       // UX-11: layered by network role (see layeredPositions).
@@ -205,6 +245,7 @@ export function TopologyView({ ws }: { ws?: string }) {
       c.center();
     }
     c.on("tap", "node", (e) => {
+      if (e.target.data("layer")) return;
       setParam("port", undefined);
       setParam("node", e.target.id());
     });
@@ -226,7 +267,7 @@ export function TopologyView({ ws }: { ws?: string }) {
       c.destroy();
       cy.current = null;
     };
-  }, [structure]);
+  }, [structure, i18n.language]);
 
   // Status recolour without relayout.
   useEffect(() => {
@@ -288,6 +329,7 @@ export function TopologyView({ ws }: { ws?: string }) {
       </div>
     );
   const node = nodes.find((n) => n.id === nodeId);
+  const unlinked = tierRows(nodes, edges).find((r) => r.tier === ISOLATED)?.count ?? 0;
   const edge: TopoEdge | undefined = portId ? edges.find((e) => (e.a.device_id === nodeId && e.a.port_id === portId) || (e.b.device_id === nodeId && e.b.port_id === portId)) : undefined;
   const btn = "inline-flex h-7 w-7 items-center justify-center rounded border border-bg-3 bg-bg-1 text-slate-300 hover:bg-bg-2";
   return (
@@ -316,6 +358,11 @@ export function TopologyView({ ws }: { ws?: string }) {
             <Maximize2 className="h-3.5 w-3.5" aria-hidden />
           </button>
           {view.status === "stale" ? <StatePill state="stale" /> : null}
+          {unlinked ? (
+            <span className="rounded border border-bg-3 bg-bg-0/80 px-1.5 py-0.5 text-[11px] text-slate-400" data-testid="topo-unlinked" title={t("proto.topo.unlinkedNote")}>
+              {t("proto.topo.unlinked", { n: unlinked })}
+            </span>
+          ) : null}
         </div>
         {nodes.length ? (
           <div ref={box} className="absolute inset-0" data-testid="topo-canvas" />
@@ -345,7 +392,7 @@ export function TopologyView({ ws }: { ws?: string }) {
           <header className="flex items-center justify-between gap-2 border-b border-bg-3 px-3 py-2">
             <h2 className="min-w-0 truncate text-sm font-semibold text-slate-100" data-testid="inspector-title">
               {node?.name ?? nodeId}
-              {portId ? ` · ${t("proto.topo.port")} ${edge ? (edge.a.port_id === portId ? edge.a.port_name : edge.b.port_name) : portId}` : ""}
+              {portId ? ` · ${t("proto.topo.port")} ${edge ? (edge.a.port_id === portId ? edge.a.port_name : edge.b.port_name) : (inspected.data?.ports?.find((p) => p.id === portId)?.name ?? t("proto.topo.portUnnamed"))}` : ""}
             </h2>
             <button
               type="button"

@@ -39,6 +39,8 @@ export interface WanLine {
   out_utilization: number | null;
   utilization_reason?: string;
   quality: string;
+  // VB-03: the line's ISP gateway probe (none without one).
+  probe?: string;
 }
 
 export interface HAUnit {
@@ -108,6 +110,8 @@ export interface InfraSnapshot {
     isp_online: number;
     isp_total: number;
     device_anomalies: string[] | null;
+    // Per domain verdict with its reason (VB-16: the summary's "why").
+    domains?: { domain: string; state: string; confidence: string; reason?: string; key: boolean }[] | null;
   };
   wan: { lines: WanLine[] | null; total: { in_bps: number | null; out_bps: number | null; complete: boolean }; error?: string };
   ha: {

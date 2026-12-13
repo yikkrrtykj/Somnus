@@ -9814,6 +9814,18 @@
                       "type": "string",
                       "description": "B0 attribution state of the line's (device, ifIndex) at the evaluation instant."
                     },
+                    "probe": {
+                      "type": "string",
+                      "enum": [
+                        "up",
+                        "degraded",
+                        "down",
+                        "stale",
+                        "unknown",
+                        "none"
+                      ],
+                      "description": "RC.3 VB-03: state of the line's ISP gateway probe; none when the line has no gateway probe. The event screen's WAN lines (event_wan) carry the same field."
+                    },
                     "device_id": {
                       "type": "string"
                     },
@@ -11991,6 +12003,40 @@
                 },
                 "detail": {
                   "type": "string"
+                },
+                "client_id": {
+                  "type": "string",
+                  "description": "Client identifier as printed (wrapped lines joined)."
+                },
+                "mac": {
+                  "type": "string",
+                  "description": "aa:bb:cc:dd:ee:ff, only on evidence: a client identifier of hardware type 1 (01 + six octets) or an ARP hardware address. Never derived from any other identifier."
+                },
+                "mac_source": {
+                  "type": "string",
+                  "enum": [
+                    "client_id_type1",
+                    "arp"
+                  ]
+                },
+                "expires": {
+                  "type": "string",
+                  "description": "Lease expiration as printed (Infinite included)."
+                },
+                "type": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "interface": {
+                  "type": "string",
+                  "description": "L3 interface (e.g. Vlan10); never a switch port."
+                },
+                "age_minutes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "ARP age; absent for the device's own entries (-)."
                 }
               },
               "additionalProperties": false,
@@ -12013,6 +12059,40 @@
                 },
                 "detail": {
                   "type": "string"
+                },
+                "client_id": {
+                  "type": "string",
+                  "description": "Client identifier as printed (wrapped lines joined)."
+                },
+                "mac": {
+                  "type": "string",
+                  "description": "aa:bb:cc:dd:ee:ff, only on evidence: a client identifier of hardware type 1 (01 + six octets) or an ARP hardware address. Never derived from any other identifier."
+                },
+                "mac_source": {
+                  "type": "string",
+                  "enum": [
+                    "client_id_type1",
+                    "arp"
+                  ]
+                },
+                "expires": {
+                  "type": "string",
+                  "description": "Lease expiration as printed (Infinite included)."
+                },
+                "type": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "interface": {
+                  "type": "string",
+                  "description": "L3 interface (e.g. Vlan10); never a switch port."
+                },
+                "age_minutes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "ARP age; absent for the device's own entries (-)."
                 }
               },
               "additionalProperties": false,

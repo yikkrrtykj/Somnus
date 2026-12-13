@@ -198,6 +198,11 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 		}
 		add(id, CheckFail, reason, p)
 	}
+	// VB-11: a credential stored as a bare value (a draft saved before
+	// RequireSecretInputs) is never applied.
+	for _, p := range PlaintextSecretPaths(cand) {
+		add("credentials", CheckFail, ReasonSecretPlaintext, map[string]any{"path": p})
+	}
 
 	// Schema and limits.
 	if cand.SchemaVersion != SchemaVersion {
@@ -272,6 +277,9 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 
 	// Infrastructure.
 	var lineTargets, infraAddrs, playerAddrs []string
+	// infraVLANs: business VLANs defined in the managed infra section; with
+	// them the module is configured even without schema-1 mappings (VB-10).
+	infraVLANs := 0
 	if cand.Infra != nil {
 		var wf infra.WorkspaceFile
 		if err := strictInto(cand.Infra, &wf); err != nil {
@@ -293,6 +301,7 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 					lineTargets = append(lineTargets, l.MetricTarget)
 				}
 			}
+			infraVLANs = len(wf.BusinessVLANs)
 			if cand.RemoteOB.Enabled && len(cand.RemoteOB.Mappings) == 0 && len(wf.Tunnels) == 0 {
 				add("remote_ob", CheckWarn, "remote_ob_unconfigured", nil)
 			}
@@ -303,7 +312,7 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 			add("remote_ob", CheckWarn, "remote_ob_unconfigured", nil)
 		}
 	}
-	if cand.BusinessVLAN.Enabled && len(cand.BusinessVLAN.Mappings) == 0 {
+	if cand.BusinessVLAN.Enabled && len(cand.BusinessVLAN.Mappings) == 0 && infraVLANs == 0 {
 		add("business_vlan", CheckWarn, "business_vlan_unconfigured", nil)
 	}
 	for name, m := range map[string]Module{"remote_ob": cand.RemoteOB, "business_vlan": cand.BusinessVLAN} {

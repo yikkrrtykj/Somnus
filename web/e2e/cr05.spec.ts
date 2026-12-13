@@ -20,6 +20,7 @@ async function fresh(browser: Browser, locale = "en-US") {
 
 async function newDraft(page: Page, edit: (s: string) => string) {
   await page.getByTestId("new-draft").click();
+  await page.getByTestId("config-mod-json").click();
   const body = page.getByTestId("draft-body");
   await expect(body).toBeVisible();
   await expect(body).not.toHaveValue("");

@@ -18,7 +18,10 @@ type KioskWANLine struct {
 	Name string `json:"name"`
 	Role string `json:"role,omitempty"`
 	// State: ok, stale (last value, ageing), unknown (no trusted rate).
-	State   string   `json:"state"`
+	State string `json:"state"`
+	// Probe: the line's gateway probe state (up, degraded, down, stale,
+	// unknown, none); a down probe is a failed line (VB-03).
+	Probe   string   `json:"probe"`
 	RXBPS   *float64 `json:"rx_bps"`
 	TXBPS   *float64 `json:"tx_bps"`
 	RXTrend []Point  `json:"rx_trend"`
@@ -110,7 +113,7 @@ func KioskWANOf(s *Snapshot) KioskWAN {
 		if !kioskShown(l.Line) {
 			continue
 		}
-		kl := KioskWANLine{Name: l.Name, Role: l.Role, State: kioskState(l.Quality), RXTrend: []Point{}, TXTrend: []Point{}}
+		kl := KioskWANLine{Name: l.Name, Role: l.Role, State: kioskState(l.Quality), Probe: l.Probe, RXTrend: []Point{}, TXTrend: []Point{}}
 		if !l.Counted() {
 			kl.State = "unknown"
 		}

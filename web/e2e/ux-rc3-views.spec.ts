@@ -109,7 +109,7 @@ test("UX-08: infrastructure roles, HA state and revision times are shown in word
   await expect(page.locator('[data-role="active"]').first()).toHaveText("主用");
   await expect(page.locator('[data-mode="active_standby"]')).toHaveText("主备");
   await expect(page.getByTestId("fw-redundancy")).not.toContainText("unknown");
-  await page.goto("/#/admin?tab=config");
+  await page.goto("/#/admin?tab=config&mod=history");
   const created = page.locator("td[title]").first();
   await expect(created).toBeVisible();
   expect(await created.textContent()).not.toMatch(/T\d\d:\d\d:\d\d/);

@@ -18,8 +18,17 @@ export interface LayoutEdge {
   b: { device_id: string };
 }
 
-export const ROW_GAP = 120;
-export const COL_GAP = 150;
+export const ROW_GAP = 130;
+export const COL_GAP = 160;
+export const ISOLATED = 99;
+
+// Layer names (i18n keys under proto.topo.layer) of the tiers.
+export const TIER_NAMES: Record<number, string> = { 0: "edge", 1: "firewall", 2: "core", 3: "access", 4: "other", [ISOLATED]: "unlinked" };
+
+// Natural order of interface names: Gi1/0/2 before Gi1/0/10 (VB-20).
+export function naturalCompare(a: string, b: string): number {
+  return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+}
 
 export function tierOf(n: { kind: string; role: string }): number {
   if (n.kind === "router" || n.kind === "gateway") return 0;
@@ -27,6 +36,21 @@ export function tierOf(n: { kind: string; role: string }): number {
   if (n.role === "core") return 2;
   if (n.role === "stage" || n.role === "access") return 3;
   return 4;
+}
+
+// The y of every used tier (for the layer labels of the canvas).
+export function tierRows(nodes: LayoutNode[], edges: LayoutEdge[]): { tier: number; y: number; count: number }[] {
+  const linked = new Set<string>();
+  for (const e of edges) if (e.a.device_id !== e.b.device_id) (linked.add(e.a.device_id), linked.add(e.b.device_id));
+  const ids = new Set(nodes.map((n) => n.id));
+  const count = new Map<number, number>();
+  for (const n of nodes) {
+    const tier = linked.has(n.id) && [...edges].some((e) => (e.a.device_id === n.id && ids.has(e.b.device_id)) || (e.b.device_id === n.id && ids.has(e.a.device_id))) ? tierOf(n) : ISOLATED;
+    count.set(tier, (count.get(tier) ?? 0) + 1);
+  }
+  return [...count.keys()]
+    .sort((a, b) => a - b)
+    .map((tier, row) => ({ tier, y: row * ROW_GAP + (tier === ISOLATED ? ROW_GAP / 2 : 0), count: count.get(tier) ?? 0 }));
 }
 
 export function layeredPositions(nodes: LayoutNode[], edges: LayoutEdge[]): Map<string, { x: number; y: number }> {
@@ -42,7 +66,6 @@ export function layeredPositions(nodes: LayoutNode[], edges: LayoutEdge[]): Map<
     nbr.get(b)?.add(a);
   }
   const rows = new Map<number, LayoutNode[]>();
-  const ISOLATED = 99;
   for (const n of nodes) {
     const tier = nbr.has(n.id) ? tierOf(n) : ISOLATED;
     if (!rows.has(tier)) rows.set(tier, []);

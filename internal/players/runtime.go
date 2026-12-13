@@ -69,6 +69,10 @@ type ProjectionSeat struct {
 	Network      string   `json:"network,omitempty"`
 	LatencyLevel string   `json:"latency_level"`
 	RTTms        *float64 `json:"rtt_ms"`
+	// Loss is the deciding entry's loss (0..1, the V1 player loss window)
+	// that decided Status (VB-02: the screen shows the loss % and the
+	// colour from one source); nil without a current sample.
+	Loss *float64 `json:"loss"`
 }
 
 func (p *Published) projection() Projection {
@@ -81,7 +85,7 @@ func (p *Published) projection() Projection {
 			// The entry that decided the status (V1: one entry per seat).
 			for _, e := range s.Entries {
 				if e.Status == s.Status {
-					ps.Network, ps.LatencyLevel, ps.RTTms = e.Network, e.LatencyLevel, e.RTTms
+					ps.Network, ps.LatencyLevel, ps.RTTms, ps.Loss = e.Network, e.LatencyLevel, e.RTTms, e.Loss
 					break
 				}
 			}

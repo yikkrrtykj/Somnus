@@ -332,6 +332,9 @@ func (s *Service) saveDraftTx(ctx context.Context, tx *sql.Tx, g Guard, ws strin
 		if req.restoreFrom != nil {
 			prior = *req.restoreFrom
 		}
+		if err := RequireSecretInputs(cand); err != nil {
+			return err
+		}
 		resolved, err := ResolveSecrets(cand, prior, ws, s.Sealer)
 		if err != nil {
 			return err

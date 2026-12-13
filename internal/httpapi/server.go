@@ -293,6 +293,11 @@ func New(deps Deps) *Server {
 }
 
 // HTTPStats returns bounded HTTP route metrics (fixed key cardinality matching Routes()).
+// ReasonCSRFInvalid: an unsafe request through a session cookie carried no
+// valid CSRF token (an expired or replaced browser session); the UI asks
+// the user to sign in again instead of reporting a permission problem.
+const ReasonCSRFInvalid = "csrf_invalid"
+
 func (s *Server) HTTPStats() HTTPStats {
 	out := HTTPStats{
 		Unmatched404: s.httpStats.unmatched404.Load(),
@@ -430,7 +435,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request, route Route, rc 
 	}
 	rc.principal, rc.viaCookie = principal, viaCookie
 	if unsafe && viaCookie && !s.deps.Auth.CheckCSRF(r.Context(), principal.SessionID, r.Header.Get(CSRFHeader)) {
-		return apperr.New(apperr.CodeForbidden, "missing or invalid CSRF token")
+		return apperr.Reasoned(apperr.CodeForbidden, ReasonCSRFInvalid, "missing or invalid CSRF token", nil)
 	}
 	switch route.Scope {
 	case ScopeWorkspace:

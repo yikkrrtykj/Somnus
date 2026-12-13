@@ -6,7 +6,7 @@ import { ApiError } from "@/lib/api";
 import { roleFor, useSession } from "@/lib/session";
 import { dhcpCooldownUntil, secondsLeft } from "@/lib/cooldown";
 import { cn } from "@/lib/utils";
-import { iperfActive, useDHCP, useDHCPActions, useIPerf, useIPerfActions, type DHCPPool, type IPerfTask } from "@/live/diagnostics";
+import { iperfActive, useDHCP, useDHCPActions, useIPerf, useIPerfActions, type DHCPBinding, type DHCPLeases, type DHCPPool, type IPerfTask } from "@/live/diagnostics";
 import { fmtBytes, fmtDateTime, fmtPct } from "../format";
 import { Panel } from "../ui";
 
@@ -45,10 +45,136 @@ function PoolRow({ p }: { p: DHCPPool }) {
       <td className="pr-2 text-right tabular-nums">{p.excluded}</td>
       <td className="pr-2 text-right tabular-nums">{p.available}</td>
       <td className={cn("pr-2 text-right font-semibold tabular-nums", levelText[p.level])}>
-        {fmtPct(p.utilization, 1)} <span className="sr-only">{t(`live.dhcp.level.${p.level}`)}</span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="relative h-1.5 w-16 overflow-hidden rounded bg-bg-3" aria-hidden>
+            <span className={cn("absolute inset-y-0 left-0", p.level === "bad" ? "bg-state-critical" : p.level === "warn" ? "bg-state-degraded" : "bg-slate-400")} style={{ width: `${Math.min(100, Math.max(0, p.utilization))}%` }} />
+          </span>
+          {fmtPct(p.utilization, 1)}
+        </span>
+        <span className="sr-only">{t(`live.dhcp.level.${p.level}`)}</span>
       </td>
       <td className="text-[11px] text-state-degraded">{conflicts.length ? t("live.dhcp.conflictsN", { n: conflicts.length }) : ""}</td>
     </tr>
+  );
+}
+
+// Leases and ARP as tables (UI-R2-E): searchable by IP, MAC or client
+// identifier; a MAC only where the device gave evidence for one; the L3
+// interface is not a switch port (shown as unknown). The rows as read stay
+// available as technical detail.
+function LeaseTables({ l, cooling, left }: { l: DHCPLeases; cooling: boolean; left: number }) {
+  const { t, i18n } = useTranslation();
+  const code = useCode();
+  const [tab, setTab] = useState<"leases" | "arp">("leases");
+  const [q, setQ] = useState("");
+  const [type, setType] = useState("");
+  const bindings = l.bindings ?? [];
+  const arp = l.arp ?? [];
+  const arpBy = new Map(arp.map((a) => [a.ip, a]));
+  const needle = q.trim().toLowerCase().replace(/[.:-]/g, "");
+  const hit = (b: DHCPBinding) => {
+    if (!needle) return true;
+    const hay = [b.ip, b.mac, b.client_id, arpBy.get(b.ip)?.mac].filter(Boolean).map((x) => (x as string).toLowerCase().replace(/[.:-]/g, ""));
+    return hay.some((h) => h.includes(needle)) || b.ip.includes(q.trim());
+  };
+  const types = [...new Set(bindings.map((b) => b.type).filter(Boolean))] as string[];
+  const rows = (tab === "leases" ? bindings : arp).filter((b) => hit(b) && (tab === "arp" || !type || b.type === type));
+  const LIMIT = 500;
+  const th = "px-1.5 py-1 text-left font-normal";
+  const at = fmtDateTime(Math.floor(Date.parse(l.captured_at) / 1000), i18n.language);
+  return (
+    <div className="mt-1 space-y-1" data-testid="dhcp-lease-table" data-rows={rows.length}>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex rounded border border-bg-3 p-0.5" role="tablist">
+          {(["leases", "arp"] as const).map((x) => (
+            <button key={x} type="button" role="tab" aria-selected={tab === x} className={cn("h-6 rounded px-2", tab === x ? "bg-bg-3 text-slate-100" : "text-slate-400")} onClick={() => setTab(x)} data-testid={`dhcp-tab-${x}`}>
+              {x === "leases" ? t("live.dhcp.bindingsN", { n: bindings.length }) : t("live.dhcp.arpN", { n: arp.length })}
+            </button>
+          ))}
+        </div>
+        <input className="h-7 w-56 rounded border border-bg-3 bg-bg-0 px-2 text-slate-200" placeholder={t("live.dhcp.search")} aria-label={t("live.dhcp.search")} value={q} onChange={(e) => setQ(e.target.value)} data-testid="dhcp-search" />
+        {tab === "leases" && types.length > 1 ? (
+          <select className="h-7 rounded border border-bg-3 bg-bg-1 px-1 text-slate-200" value={type} onChange={(e) => setType(e.target.value)} aria-label={t("live.dhcp.type")} data-testid="dhcp-type-filter">
+            <option value="">{t("live.dhcp.allTypes")}</option>
+            {types.map((x) => (
+              <option key={x} value={x}>
+                {x}
+              </option>
+            ))}
+          </select>
+        ) : null}
+        <span className="text-slate-400" data-testid="dhcp-leases-at">
+          {t("live.dhcp.leasesAt", { time: at })}
+          {cooling ? ` · ${t("live.dhcp.keptDuringCooldown", { s: left })}` : ""}
+        </span>
+      </div>
+      <div className="relative max-h-[28rem] overflow-auto rounded border border-bg-3">
+        <table className="w-full min-w-[44rem] text-xs tabular-nums">
+          <thead className="sticky top-0 bg-bg-2 text-[11px] text-slate-400">
+            {tab === "leases" ? (
+              <tr>
+                <th className={th}>{t("live.dhcp.ip")}</th>
+                <th className={th}>{t("live.dhcp.mac")}</th>
+                <th className={th}>{t("live.dhcp.clientId")}</th>
+                <th className={th}>{t("live.dhcp.expires")}</th>
+                <th className={th}>{t("live.dhcp.type")}</th>
+                <th className={th}>{t("live.dhcp.leaseState")}</th>
+                <th className={th}>{t("live.dhcp.iface")}</th>
+                <th className={th}>{t("live.dhcp.arpMac")}</th>
+              </tr>
+            ) : (
+              <tr>
+                <th className={th}>{t("live.dhcp.ip")}</th>
+                <th className={th}>{t("live.dhcp.mac")}</th>
+                <th className={th}>{t("live.dhcp.age")}</th>
+                <th className={th}>{t("live.dhcp.iface")}</th>
+                <th className={th}>{t("live.dhcp.port")}</th>
+                <th className={th}>{t("live.dhcp.lease")}</th>
+              </tr>
+            )}
+          </thead>
+          <tbody className="text-slate-200">
+            {rows.slice(0, LIMIT).map((b) => {
+              const a = arpBy.get(b.ip);
+              const mismatch = tab === "leases" && !!b.mac && !!a?.mac && a.mac !== b.mac;
+              return tab === "leases" ? (
+                <tr key={b.ip} className="border-t border-bg-3" data-testid={`dhcp-lease-${b.ip}`} title={b.detail}>
+                  <td className="px-1.5 py-0.5">{b.ip}</td>
+                  <td className="px-1.5 font-mono">{b.mac ?? <span className="font-sans text-slate-500" title={t("live.dhcp.macUnknownNote")}>{t("live.dhcp.unknown")}</span>}</td>
+                  <td className="max-w-[14rem] truncate px-1.5 font-mono text-[11px] text-slate-400" title={b.client_id}>
+                    {b.client_id ?? "—"}
+                  </td>
+                  <td className="whitespace-nowrap px-1.5">{b.expires ? (b.expires === "Infinite" ? t("live.dhcp.infinite") : b.expires) : "—"}</td>
+                  <td className="px-1.5">{b.type ?? "—"}</td>
+                  <td className="px-1.5">{b.state ?? "—"}</td>
+                  <td className="px-1.5">{b.interface ?? "—"}</td>
+                  <td className={cn("px-1.5 font-mono", mismatch ? "text-state-degraded" : "text-slate-400")} title={mismatch ? t("live.dhcp.arpMismatch") : undefined} data-mismatch={mismatch || undefined}>
+                    {a?.mac ?? "—"}
+                  </td>
+                </tr>
+              ) : (
+                <tr key={b.ip} className="border-t border-bg-3" data-testid={`dhcp-arp-${b.ip}`} title={b.detail}>
+                  <td className="px-1.5 py-0.5">{b.ip}</td>
+                  <td className="px-1.5 font-mono">{b.mac ?? "—"}</td>
+                  <td className="px-1.5">{b.age_minutes === undefined ? t("live.dhcp.ownEntry") : t("live.dhcp.ageMin", { n: b.age_minutes })}</td>
+                  <td className="px-1.5">{b.interface ?? "—"}</td>
+                  <td className="px-1.5 text-slate-500" title={t("live.dhcp.portUnknownNote")}>
+                    {t("live.dhcp.unknown")}
+                  </td>
+                  <td className="px-1.5 text-slate-400">{bindings.some((x) => x.ip === b.ip) ? t("live.dhcp.hasLease") : "—"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {rows.length > LIMIT ? <p className="text-slate-400">{t("live.dhcp.limited", { n: LIMIT, total: rows.length })}</p> : null}
+      {l.arp_warning ? <p className="text-state-degraded">{code(l.arp_warning)}</p> : null}
+      <details className="text-[11px] text-slate-500" data-testid="dhcp-raw">
+        <summary className="cursor-pointer">{t("live.dhcp.raw")}</summary>
+        <pre className="max-h-48 overflow-auto whitespace-pre-wrap font-mono">{rows.slice(0, LIMIT).map((b) => `${b.ip}  ${b.detail}`).join("\n")}</pre>
+      </details>
+    </div>
   );
 }
 
@@ -88,6 +214,12 @@ export function DHCPPanel({ ws }: { ws?: string }) {
     // q.refetch is stable for the query.
   }, [cooldownUntil]);
   const left = secondsLeft(cooldownUntil, now);
+  // VB-21 / UX-10: the last good lease read stays on screen through the
+  // device cooldown and through a refused (429) or failed later read.
+  const [leases, setLeases] = useState<DHCPLeases | null>(null);
+  useEffect(() => {
+    if (act.leases.data) setLeases(act.leases.data);
+  }, [act.leases.data]);
   const state = rateLimited ? (v ? (v.state ?? "unknown") : "cooldown") : q.error ? "error" : (v?.state ?? "unknown");
   const busy = act.refresh.isPending || act.leases.isPending || act.test.isPending || act.probeHostKey.isPending;
   const blocked = busy || cooling;
@@ -181,7 +313,7 @@ export function DHCPPanel({ ws }: { ws?: string }) {
                 })}
               </p>
               {(d.pools ?? []).length ? (
-                <div className="overflow-x-auto">
+                <div className="relative overflow-x-auto">
                   <table className="w-full min-w-[34rem] text-left" data-testid="dhcp-pools">
                     <thead className="text-[11px] text-slate-500">
                       <tr>
@@ -230,19 +362,7 @@ export function DHCPPanel({ ws }: { ws?: string }) {
                 : t("live.dhcp.testOk", { level: act.test.data.privilege_level ?? "—", ms: act.test.data.latency_ms })}
             </p>
           ) : null}
-          {act.leases.data ? (
-            <div data-testid="dhcp-lease-table">
-              <h3 className="mt-1 font-semibold text-slate-300">{t("live.dhcp.bindingsN", { n: (act.leases.data.bindings ?? []).length })}</h3>
-              <ul className="max-h-48 overflow-auto font-mono text-[11px] text-slate-300">
-                {(act.leases.data.bindings ?? []).slice(0, 500).map((b) => (
-                  <li key={b.ip}>
-                    {b.ip} · {b.detail}
-                  </li>
-                ))}
-              </ul>
-              {act.leases.data.arp_warning ? <p className="text-state-degraded">{code(act.leases.data.arp_warning)}</p> : null}
-            </div>
-          ) : null}
+          {leases ? <LeaseTables l={leases} cooling={cooling} left={left} /> : null}
           {!can ? <p className="text-[11px] text-slate-500">{t("live.dhcp.operatorOnly")}</p> : null}
         </div>
       )}

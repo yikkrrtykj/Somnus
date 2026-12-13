@@ -99,6 +99,11 @@ type WANLine struct {
 	// Binding is the attribution state of the line's interface (bound,
 	// unbound, no_port, untrusted, changed, ...; B2-R01).
 	Binding string `json:"binding"`
+	// Probe is the state of the line's ISP gateway probe (VB-03): up,
+	// degraded, down, stale, unknown; "none" when the line has no gateway
+	// probe. A line whose probe is down is a failed line even while its
+	// interface counters still read.
+	Probe string `json:"probe"`
 }
 
 // WANTotal is the WAN sum over counted lines (VIP / logical lines only,
