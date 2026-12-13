@@ -77,6 +77,7 @@ function Card({ p, hist, range, selected, onToggle, disabled }: { p: PingResult;
       data-testid={`ping-card-${p.id}`}
       data-reading={r}
       data-state={state}
+      data-history-points={f.t.length}
     >
       <div className="flex items-start justify-between gap-1">
         <div className="min-w-0">
