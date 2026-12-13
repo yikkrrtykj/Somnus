@@ -86,7 +86,9 @@ async function screenFacts(page: Page) {
     const seatText = (document.querySelector("[data-testid$=-rtt]") as HTMLElement | null) ?? null;
     const overlaps: string[] = [];
     // A seat row never overlaps a chart.
-    const rows = [...document.querySelectorAll("[data-testid=tournament-screen] li a, [data-testid=tournament-screen] li > div > div")].map((e) => e.getBoundingClientRect());
+    const rows = [...document.querySelectorAll("[data-testid=tournament-screen] li a, [data-testid=tournament-screen] li > div > div")]
+      .filter((e) => !e.querySelector("canvas"))
+      .map((e) => e.getBoundingClientRect());
     for (const c of canvases) {
       const r = c.getBoundingClientRect();
       for (const s of rows) if (s.bottom > r.top + 1 && s.top < r.bottom - 1 && s.right > r.left + 1 && s.left < r.right - 1) overlaps.push(`${Math.round(r.top)}`);
