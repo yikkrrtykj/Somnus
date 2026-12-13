@@ -36,7 +36,7 @@ V2.0-B0（B 入口资格与底座加固，[#164](https://github.com/yikkrrtykj/m
 
 V2.0-B1 / B2 / B3 已全部合并（#171、#173、#175；B3 合并提交 `0fe406d`，[#174](https://github.com/yikkrrtykj/monitor-autoconfig/issues/174) 已以 `completed` 关闭）。ChatGPT B3-R3 最终定向复审结论为 **V2.0-B3 PASS WITH DEFERRALS / MERGE QUALIFIED**、**V2.0-B EXIT QUALIFIED WITH DEFERRALS**，Owner 授权合并并批准 B 阶段带延期退出：**V2.0-B3 MERGED / MAIN CI PASS / COMPLETE WITH DEFERRALS**、**V2.0-B EXIT APPROVED WITH DEFERRALS**、**V2.0-C READY FOR OWNER AUTHORIZATION**、**PRODUCTION HOLD**。B3 运行时生产默认关闭，V2 AP 自动目标发布保持关闭，D1–D5 保持 OPEN。
 
-V2.0-C / V2.0-D 已合并：C（[#178](https://github.com/yikkrrtykj/monitor-autoconfig/issues/178)）经 PR #179 合并（`d7f22df`），D（[#180](https://github.com/yikkrrtykj/monitor-autoconfig/issues/180)）经 PR #181 合并（`8bfebde`）。V2.0-E（发布工程，[#182](https://github.com/yikkrrtykj/monitor-autoconfig/issues/182)）经独立审查 PASS WITH DEFERRALS，Owner 授权后经 PR #183 合并（`6b8e268`，Tree 与已验收 HEAD `f27d6df` 一致；审查结论与 Owner 授权见 [#183 合并记录](https://github.com/yikkrrtykj/monitor-autoconfig/pull/183#issuecomment-7668542927)），未部署，见下文 [V2.0-E 终态](#v20-e-终态)。RC 候选 `2.0.0-rc.2+gf27d6df56855` 交 Owner 在独立测试服务器实际安装验收。该候选构建自 `f27d6df`，不含 E 合并后进入 main 的缺陷修复（#185、#187、#190）；后续候选版本在 [#191](https://github.com/yikkrrtykj/monitor-autoconfig/issues/191)（RC.3）跟踪。
+V2.0-C / V2.0-D 已合并：C（[#178](https://github.com/yikkrrtykj/monitor-autoconfig/issues/178)）经 PR #179 合并（`d7f22df`），D（[#180](https://github.com/yikkrrtykj/monitor-autoconfig/issues/180)）经 PR #181 合并（`8bfebde`）。V2.0-E（发布工程，[#182](https://github.com/yikkrrtykj/monitor-autoconfig/issues/182)）经独立审查 PASS WITH DEFERRALS，Owner 授权后经 PR #183 合并（`6b8e268`，Tree 与已验收 HEAD `f27d6df` 一致；审查结论与 Owner 授权见 [#183 合并记录](https://github.com/yikkrrtykj/monitor-autoconfig/pull/183#issuecomment-7668542927)），未部署，见下文 [V2.0-E 终态](#v20-e-终态)。原 RC 候选 `2.0.0-rc.2+gf27d6df56855`（构建自 `f27d6df`）未部署，已由 RC.3 取代。Owner 在独立测试服务器的首次实际安装验收改用 RC.3 候选 `2.0.0-rc.3+g<commit>`（[#191](https://github.com/yikkrrtykj/monitor-autoconfig/issues/191)），构建自 main，包含 E 合并后的缺陷修复（#185、#187、#190）以及 RC.3 视觉基线 P1（PR #194）与 P2/P3（PR #197）修复。
 
 - **V2.0-C MERGED / EXIT COMPLETE**
 - **V2.0-D MERGED / EXIT COMPLETE**
@@ -125,7 +125,7 @@ E 只做发布工程，不新增产品功能、不改 V2 界面设计。开发�
 | E-R03 通知 | 原子领取、代次/目标指纹栅栏、`uncertain` 不盲重发；仅模拟接收端，未向真实飞书发送 | 隔离验证 |
 | E-R04 归档 | Standalone 独立 TSDB 快照归档为 `complete`；Shadow/共享 TSDB 记为 `partial` 并保持清理门禁；无物理删除 | 隔离验证；共享 TSDB 范围导出为生产前延期项 |
 | E-R05 v2soak | 按目标自身采集间隔判断新鲜度，`-expect-down` 逐个点名；资源增长以预热后窗口最大值比较（冷启动约 4 分钟填充）；缺证非零退出 | CI 短时真实链路 `short_run_passed`；72 h 未运行 |
-| E-R06 发布物 | 候选版本 `2.0.0-rc.2+g<commit>`（rc.1 已交付内容不复用），amd64/arm64 两次构建一致、SHA256SUMS、组件清单；CI 上传 30 天 Workflow Artifact | CI 验证 |
+| E-R06 发布物 | 候选版本 `2.0.0-rc.3+g<commit>`（rc.1、rc.2 已交付内容不复用），amd64/arm64 两次构建一致、SHA256SUMS、组件清单；CI 上传 30 天 Workflow Artifact | CI 验证 |
 | 前端缺陷 | 单个无法归属的目标（409）不再使同批其余 Ping 趋势变空；拓扑 CSP 报错修复 | CI E2E + 空白机浏览器验证 |
 | 性能 | 50/200/1000 设备 × 3 Workspace：Snapshot 最差 P95 34.6 ms、History P95 28.6 ms，0 违规 | 本地验证 |
 | SSE 负载敏感测试 | 根因为槽位异步释放的测试时序假设，非产品缺陷；测试改为有界等待释放，断言不变（压力下 200/200） | 本地 + CI |
