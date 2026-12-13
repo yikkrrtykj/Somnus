@@ -33,8 +33,6 @@ jobs:
     timeout-minutes: 90
     env:
       HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-      VB_DIR: ${{ runner.temp }}/vb
-      VB_OUT: ${{ runner.temp }}/visual-baseline
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -55,8 +53,10 @@ jobs:
           npm ci --no-audit --no-fund
           npx vite build
           npx playwright install --with-deps chromium
-      - name: Product commit (last commit outside the visual-baseline tooling)
+      - name: Product commit (last commit outside the visual-baseline tooling) and paths
         run: |
+          echo "VB_DIR=$RUNNER_TEMP/vb" >> "$GITHUB_ENV"
+          echo "VB_OUT=$RUNNER_TEMP/visual-baseline" >> "$GITHUB_ENV"
           echo "VB_PRODUCT_COMMIT=$(git log -1 --format=%H -- . ':(exclude)web/visual-baseline' ':(exclude)tools/v2/visual-baseline' ':(exclude).github/workflows/visual-baseline.yml')" >> "$GITHUB_ENV"
           echo "VB_COMMIT=$HEAD_SHA" >> "$GITHUB_ENV"
       - name: Start the synthetic stack (real binary, SQLite, fake Prometheus, fake Cisco IOS)
@@ -86,4 +86,4 @@ jobs:
           name: visual-baseline-${{ env.HEAD_SHA }}
           retention-days: 30
           if-no-files-found: error
-          path: ${{ env.VB_OUT }}
+          path: ${{ runner.temp }}/visual-baseline
