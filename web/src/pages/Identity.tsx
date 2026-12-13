@@ -78,7 +78,7 @@ export function IdentityPage({ ws, canDecide }: { ws: string; canDecide: boolean
         <ErrorText error={reviews.error} />
         {reviews.data?.length === 0 ? <p className="text-xs text-slate-500">{t("common.empty")}</p> : null}
         {reviews.data && reviews.data.length > 0 ? (
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="text-slate-400">
                 <tr>

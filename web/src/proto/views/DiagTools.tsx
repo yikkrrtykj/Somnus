@@ -108,7 +108,7 @@ function LeaseTables({ l, cooling, left }: { l: DHCPLeases; cooling: boolean; le
           {cooling ? ` · ${t("live.dhcp.keptDuringCooldown", { s: left })}` : ""}
         </span>
       </div>
-      <div className="max-h-[28rem] overflow-auto rounded border border-bg-3">
+      <div className="relative max-h-[28rem] overflow-auto rounded border border-bg-3">
         <table className="w-full min-w-[44rem] text-xs tabular-nums">
           <thead className="sticky top-0 bg-bg-2 text-[11px] text-slate-400">
             {tab === "leases" ? (
@@ -313,7 +313,7 @@ export function DHCPPanel({ ws }: { ws?: string }) {
                 })}
               </p>
               {(d.pools ?? []).length ? (
-                <div className="overflow-x-auto">
+                <div className="relative overflow-x-auto">
                   <table className="w-full min-w-[34rem] text-left" data-testid="dhcp-pools">
                     <thead className="text-[11px] text-slate-500">
                       <tr>

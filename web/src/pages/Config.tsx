@@ -711,7 +711,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
                 <h3 className="text-sm font-semibold text-slate-100">{t("config.runtimeTitle")}</h3>
           {active.data && active.data.runtime.length === 0 ? <p className="text-xs text-slate-500">{t("common.empty")}</p> : null}
           {active.data && active.data.runtime.length > 0 ? (
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="text-slate-400">
                   <tr>

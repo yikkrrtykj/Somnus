@@ -159,7 +159,7 @@ export function ReadinessBoard({ ws }: { ws?: string }) {
       {problems.length ? (
         <section className="rounded-md border border-bg-3 bg-bg-1 p-2" data-testid="precheck-problems">
           <h2 className="mb-1 text-sm font-semibold text-slate-100">{t("proto.precheck.problemsTitle")}</h2>
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full text-xs">
               <thead className="text-left text-slate-500">
                 <tr>

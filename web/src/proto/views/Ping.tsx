@@ -235,7 +235,7 @@ function Compare({ ws, targets }: { ws?: string; targets: PingResult[] }) {
               />
             </div>
           </div>
-          <div className="mt-2 overflow-x-auto">
+          <div className="relative mt-2 overflow-x-auto">
             <table className="w-full min-w-[560px] text-xs tabular-nums" data-testid="ping-stats">
               <thead className="text-slate-400">
                 <tr>
