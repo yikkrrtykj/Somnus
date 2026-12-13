@@ -545,9 +545,10 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
-          # rc.1 content was already handed over: CI candidates are rc.2 plus
-          # the exact commit, so one version never names different content.
-          v="2.0.0-rc.2+g${HEAD_SHA::12}"
+          # rc.1 and rc.2 content was already handed over: CI candidates are
+          # rc.3 plus the exact commit, so one version never names different
+          # content (RC.3, #191).
+          v="2.0.0-rc.3+g${HEAD_SHA::12}"
           echo "RC_VERSION=$v" >> "$GITHUB_ENV"
           tools/v2/build-release.sh --version "$v" --skip-web --components-cache "$RUNNER_TEMP/components" --out "$RUNNER_TEMP/rel1"
           tools/v2/build-release.sh --version "$v" --skip-web --components-cache "$RUNNER_TEMP/components" --out "$RUNNER_TEMP/rel2"
@@ -570,8 +571,8 @@ jobs:
           retention-days: 30
           if-no-files-found: error
           path: |
-            ${{ runner.temp }}/rel1/monitor-v2-2.0.0-rc.2+g*.tar.gz
-            ${{ runner.temp }}/rel1/SHA256SUMS-2.0.0-rc.2+g*
+            ${{ runner.temp }}/rel1/monitor-v2-2.0.0-rc.3+g*.tar.gz
+            ${{ runner.temp }}/rel1/SHA256SUMS-2.0.0-rc.3+g*
       - name: Simulated devices and browser (test equipment, installed before the network is cut)
         shell: bash
         run: |
