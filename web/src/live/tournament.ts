@@ -28,6 +28,8 @@ export interface ProjectionSeat {
   network?: string;
   latency_level: string;
   rtt_ms: number | null;
+  // VB-02: loss (0..1) of the entry the status was decided on.
+  loss?: number | null;
 }
 
 export interface TournamentProjection {

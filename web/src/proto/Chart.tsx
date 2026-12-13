@@ -48,6 +48,11 @@ export function Chart({
   compact,
   yFloor,
   yAxis,
+  yMax,
+  thresholds,
+  lossAt,
+  missingAt,
+  tooltip,
 }: {
   t: number[];
   series: ChartSeries[];
@@ -69,6 +74,18 @@ export function Chart({
   // screen's seat trends need a scale to mean anything), in a font that
   // grows with the screen.
   yAxis?: boolean;
+  // UI-R2 (O1): yMax fixes the value axis top (the event's shared ladder
+  // step). Values above it are clipped and marked: a ▲ at the top with the
+  // real value at the peak of each run over the top.
+  yMax?: number;
+  // Reference lines (the product's latency levels), dashed.
+  thresholds?: { value: number; color: string }[];
+  // Per time index: real loss (a red tick on the time axis) and missing
+  // samples (a grey band). Missing is never drawn as loss.
+  lossAt?: boolean[];
+  missingAt?: boolean[];
+  // A compact chart shows its values under the cursor in a tooltip.
+  tooltip?: boolean;
 }) {
   const { t: tr, i18n } = useTranslation();
   const time = useTime();
@@ -82,7 +99,12 @@ export function Chart({
   zoomRef.current = time.setRange;
   const rangeRef = useRef(range);
   rangeRef.current = range;
-  const shape = `${series.map((s) => `${s.label}|${s.bars ? 1 : 0}`).join(",")}|${unit}|${compact ? 1 : 0}|${height}|${i18n.language}|${yFloor ?? ""}|${yAxis ? 1 : 0}|${k}`;
+  const yMaxRef = useRef(yMax);
+  yMaxRef.current = yMax;
+  const marksRef = useRef({ thresholds, lossAt, missingAt });
+  marksRef.current = { thresholds, lossAt, missingAt };
+  const tip = useRef<HTMLDivElement>(null);
+  const shape = `${series.map((s) => `${s.label}|${s.bars ? 1 : 0}`).join(",")}|${unit}|${compact ? 1 : 0}|${height}|${i18n.language}|${yFloor ?? ""}|${yAxis ? 1 : 0}|${k}|${tooltip ? 1 : 0}|${yMax === undefined ? 0 : 1}`;
 
   useEffect(() => {
     const el = box.current;
@@ -102,7 +124,7 @@ export function Chart({
       scales: {
         // A short extent (one sample) still gets a readable minute axis.
         x: { time: true, range: (_u, min, max) => rangeRef.current ?? (max - min < 60 ? [max - 60, max] : [min, max]) },
-        y: { range: (_u, min, max) => [Math.min(0, min ?? 0), Math.max(max ?? 1, yFloor ?? (unit === "ms" ? 10 : 1)) * 1.1] },
+        y: { range: (_u, min, max) => (yMaxRef.current !== undefined ? [0, yMaxRef.current] : [Math.min(0, min ?? 0), Math.max(max ?? 1, yFloor ?? (unit === "ms" ? 10 : 1)) * 1.1]) },
         loss: { range: [0, 1] },
       },
       axes: [
@@ -164,6 +186,36 @@ export function Chart({
         })),
       ],
       hooks: {
+        draw: [(u) => drawMarks(u, marksRef.current, yMaxRef.current, series, k)],
+        setCursor: [
+          (u) => {
+            const el = tip.current;
+            if (!el) return;
+            const i = u.cursor.idx;
+            if (i === null || i === undefined || u.cursor.left === undefined || u.cursor.left < 0) {
+              el.style.display = "none";
+              return;
+            }
+            const ts = u.data[0][i];
+            const rows = series
+              .map((s, j) => {
+                const v = u.data[j + 1]?.[i];
+                const txt = v === null || v === undefined ? "—" : s.bars ? `${(v * 100).toFixed(0)}%` : unit === "ms" ? `${v.toFixed(1)} ms` : unit === "bps" ? (() => { const b = bitScale(Math.abs(v)); return `${(v / b.div).toFixed(2)} ${b.unit}`; })() : `${v.toFixed(1)}%`;
+                return `<div><span style="color:${s.color}">■</span> ${escapeHtml(s.label)} <b>${txt}</b></div>`;
+              })
+              .join("");
+            const m = marksRef.current;
+            const note = m.lossAt?.[i] ? `<div style="color:#EF4444">${escapeHtml(tr("proto.chart.loss"))}</div>` : m.missingAt?.[i] ? `<div style="color:#94A3B8">${escapeHtml(tr("proto.chart.missing"))}</div>` : "";
+            el.innerHTML = `<div style="color:#94A3B8">${ts === undefined ? "" : new Date(ts * 1000).toLocaleTimeString(i18n.language, { hour12: false })}</div>${rows}${note}`;
+            el.style.display = "block";
+            const box = u.over.getBoundingClientRect();
+            const wrap = el.parentElement?.getBoundingClientRect();
+            const x = box.left - (wrap?.left ?? 0) + u.cursor.left;
+            const flip = x > (wrap?.width ?? 0) / 2;
+            el.style.left = flip ? "" : `${x + 8}px`;
+            el.style.right = flip ? `${(wrap?.width ?? 0) - x + 8}px` : "";
+          },
+        ],
         setSelect: [
           (u) => {
             if (u.select.width < 4) return;
@@ -193,11 +245,12 @@ export function Chart({
 
   useEffect(() => {
     plot.current?.setData([t, ...series.map((s) => s.values)] as uPlot.AlignedData);
-  }, [t, series]);
+  }, [t, series, yMax, lossAt, missingAt]);
 
   return (
     <div className="relative min-w-0" data-testid={testId} data-failed={failed ? "true" : "false"}>
       <div ref={box} className="min-w-0" style={{ minHeight: height }} />
+      {tooltip ? <div ref={tip} className="pointer-events-none absolute top-0 z-10 hidden whitespace-nowrap rounded border border-bg-3 bg-bg-0/95 px-1.5 py-1 text-[11px] leading-tight text-slate-200 shadow" data-testid={testId ? `${testId}-tooltip` : undefined} /> : null}
       {failed ? (
         <div className="absolute inset-0 flex items-center justify-center bg-bg-0/70 text-xs font-medium text-state-critical" data-testid={testId ? `${testId}-failed` : undefined}>
           {failedText ?? tr("proto.common.collectionFailed")}
@@ -205,4 +258,90 @@ export function Chart({
       ) : null}
     </div>
   );
+}
+
+function escapeHtml(x: string): string {
+  return x.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
+}
+
+// Reference lines, loss ticks, missing bands and over-the-top markers,
+// drawn over the plot (canvas pixels).
+function drawMarks(
+  u: uPlot,
+  m: { thresholds?: { value: number; color: string }[]; lossAt?: boolean[]; missingAt?: boolean[] },
+  yMax: number | undefined,
+  series: ChartSeries[],
+  k: number,
+) {
+  const ctx = u.ctx;
+  const { left, top, width, height } = u.bbox;
+  const dpr = devicePixelRatio || 1;
+  ctx.save();
+  for (const th of m.thresholds ?? []) {
+    if (yMax !== undefined && th.value > yMax) continue;
+    const y = Math.round(u.valToPos(th.value, "y", true)) + 0.5;
+    if (y < top || y > top + height) continue;
+    ctx.strokeStyle = th.color;
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = dpr;
+    ctx.setLineDash([4 * dpr, 4 * dpr]);
+    ctx.beginPath();
+    ctx.moveTo(left, y);
+    ctx.lineTo(left + width, y);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+  const xs = u.data[0];
+  const half = xs.length > 1 ? Math.max(1, (u.valToPos(xs[1] ?? 0, "x", true) - u.valToPos(xs[0] ?? 0, "x", true)) / 2) : 2 * dpr;
+  const band = Math.max(3 * dpr, Math.round(height * 0.06));
+  for (let i = 0; i < xs.length; i++) {
+    const x = u.valToPos(xs[i] ?? 0, "x", true);
+    if (m.missingAt?.[i]) {
+      ctx.fillStyle = "rgba(100,116,139,0.35)";
+      ctx.fillRect(x - half, top, half * 2, height);
+    }
+    if (m.lossAt?.[i]) {
+      ctx.fillStyle = "#EF4444";
+      ctx.fillRect(x - Math.max(dpr, half * 0.8), top + height - band, Math.max(2 * dpr, half * 1.6), band);
+    }
+  }
+  if (yMax !== undefined) {
+    ctx.font = `${Math.round(10 * k * dpr)}px system-ui`;
+    ctx.textBaseline = "top";
+    series.forEach((s, j) => {
+      if (s.bars) return;
+      const vs = u.data[j + 1] ?? [];
+      let peak = -1;
+      const flush = () => {
+        if (peak < 0) return;
+        const v = vs[peak] as number;
+        const x = u.valToPos(xs[peak] ?? 0, "x", true);
+        const sz = 4 * dpr * k;
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.moveTo(x, top);
+        ctx.lineTo(x - sz, top + sz * 1.6);
+        ctx.lineTo(x + sz, top + sz * 1.6);
+        ctx.closePath();
+        ctx.fill();
+        const label = `${Math.round(v)}`;
+        const tw = ctx.measureText(label).width;
+        const tx = Math.min(Math.max(x + sz + dpr, left), left + width - tw);
+        ctx.fillStyle = "#0B0E14";
+        ctx.fillRect(tx - dpr, top, tw + 2 * dpr, 11 * k * dpr);
+        ctx.fillStyle = "#F8FAFC";
+        ctx.fillText(label, tx, top);
+        peak = -1;
+      };
+      for (let i = 0; i < vs.length; i++) {
+        const v = vs[i];
+        if (v !== null && v !== undefined && v > yMax) {
+          if (peak < 0 || v > (vs[peak] as number)) peak = i;
+        } else flush();
+      }
+      flush();
+    });
+  }
+  ctx.restore();
 }
