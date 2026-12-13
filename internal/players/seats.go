@@ -15,14 +15,14 @@ import (
 
 // Seat statuses, most urgent first (one per seat entry).
 const (
-	StatusDuplicateIP           = "duplicate_ip"
-	StatusDuplicateMAC          = "duplicate_mac"
-	StatusPositionConflict      = "position_conflict"
-	StatusOffline               = "offline"
+	StatusDuplicateIP      = "duplicate_ip"
+	StatusDuplicateMAC     = "duplicate_mac"
+	StatusPositionConflict = "position_conflict"
+	StatusOffline          = "offline"
 	// StatusOfflineExpired: unreachable with no trusted successful probe
 	// within the red grace (V1: the seat turns grey; a dynamic target is
 	// no longer kept, a static one stays probed).
-	StatusOfflineExpired = "offline_expired"
+	StatusOfflineExpired        = "offline_expired"
 	StatusLoss                  = "loss"
 	StatusLatency               = "latency"
 	StatusStale                 = "stale"
