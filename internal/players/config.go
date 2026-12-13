@@ -56,6 +56,11 @@ type File struct {
 	FDBMaxAgeSeconds int `json:"fdb_max_age_seconds,omitempty"`
 	// ARPMaxAgeSeconds: older ARP observations are ignored (default 300).
 	ARPMaxAgeSeconds int `json:"arp_max_age_seconds,omitempty"`
+	// OfflineGraceSeconds is the V1 red grace (PLAYER_OFFLINE_GRACE_SECONDS,
+	// default 300, 0..3600): a player unreachable for less than this since
+	// its last trusted successful probe stays red and probed; past it the
+	// seat turns grey. Advanced setting: absent means the default.
+	OfflineGraceSeconds *int `json:"offline_grace_seconds,omitempty"`
 }
 
 // SeatPort is one seat's switch port.
@@ -83,14 +88,22 @@ type Config struct {
 	FDBIDs        map[int]bool
 	FDBMaxAge     time.Duration
 	ARPMaxAge     time.Duration
+	// OfflineGrace is the red grace (DefaultOfflineGrace unless set).
+	OfflineGrace time.Duration
 }
+
+// DefaultOfflineGrace is V1 PLAYER_OFFLINE_GRACE_SECONDS=300.
+const DefaultOfflineGrace = 300 * time.Second
+
+// MaxOfflineGraceSeconds is V1's upper bound of the red grace.
+const MaxOfflineGraceSeconds = 3600
 
 // SeatKey identifies a seat.
 type SeatKey struct{ Team, Seat int }
 
 // Parse validates a raw "players" section (nil / empty: disabled).
 func Parse(raw json.RawMessage) (Config, error) {
-	c := Config{FDBMaxAge: 5 * time.Minute, ARPMaxAge: 5 * time.Minute}
+	c := Config{FDBMaxAge: 5 * time.Minute, ARPMaxAge: 5 * time.Minute, OfflineGrace: DefaultOfflineGrace}
 	if len(bytes.TrimSpace(raw)) == 0 || string(bytes.TrimSpace(raw)) == "null" {
 		return c, nil
 	}
@@ -174,6 +187,12 @@ func Parse(raw json.RawMessage) (Config, error) {
 		}
 		c.ARPMaxAge = time.Duration(f.ARPMaxAgeSeconds) * time.Second
 	}
+	if f.OfflineGraceSeconds != nil {
+		if g := *f.OfflineGraceSeconds; g < 0 || g > MaxOfflineGraceSeconds {
+			return c, fmt.Errorf("players: offline_grace_seconds out of range [0, %d]", MaxOfflineGraceSeconds)
+		}
+		c.OfflineGrace = time.Duration(*f.OfflineGraceSeconds) * time.Second
+	}
 	return c, nil
 }
 
@@ -196,6 +215,10 @@ type Entry struct {
 	Seat    int    `json:"seat"`
 	Network string `json:"network"`
 	Source  string `json:"source"` // static
+	// Retained: no longer found by discovery but kept (and probed) within
+	// the red grace of its last trusted successful probe, its identity not
+	// contradicted (same address, seat and MAC; nothing else holds them).
+	Retained bool `json:"retained,omitempty"`
 }
 
 var staticTeam = regexp.MustCompile(`(?i)(?:team\s*)?0*(\d+)\s*[-_]\s*0*(\d+)$`)

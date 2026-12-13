@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net/netip"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -171,11 +172,87 @@ type wsState struct {
 	// keeps the ones it could not read (see carryDiscovered).
 	seen    map[string]seenEntry
 	seenGen int64
+	// ok is the newest trusted successful probe of each probed identity
+	// (okKey), for the red grace; bounded to the entries of the last
+	// refresh and reset with the configuration generation (seenGen).
+	ok map[string]okRec
 }
 
 type seenEntry struct {
 	e  Entry
-	at time.Time
+	at time.Time // when discovery last found it (kept for a retained entry)
+	// mac is the MAC the address had when it was found: a retained entry
+	// ends as soon as current ARP shows another MAC for the address.
+	mac string
+}
+
+// okRec is the trusted success record of one identity: since is when a
+// new MAC took the address over (samples before it are another device's;
+// zero: no known takeover), last the newest successful probe after since.
+type okRec struct {
+	mac         string
+	since, last time.Time
+}
+
+func okKey(e Entry) string {
+	return e.Address + "|" + strconv.Itoa(e.Team) + "|" + strconv.Itoa(e.Seat) + "|" + e.Network
+}
+
+// trustedResults indexes the player-ping results that are a trusted
+// measurement (scope ok, state up, degraded or down; never stale,
+// unknown or expired, never a failed source) by okKey.
+func trustedResults(results []ping.Result, srcErr string, now time.Time) map[string]ping.Result {
+	out := map[string]ping.Result{}
+	if srcErr != "" {
+		return out
+	}
+	for _, r := range results {
+		if r.Job != infra.PlayerPingJob || (r.Scope != "ok" && r.Scope != "") || r.Expired(now) {
+			continue
+		}
+		switch r.State {
+		case "stale", "unknown", ping.StateExpired:
+			continue
+		}
+		out[okKey(Entry{Address: r.Address, Team: r.Team, Seat: r.Seat, Network: r.Network})] = r
+	}
+	return out
+}
+
+// newestOK is the newest valid successful probe of r at or after since.
+func newestOK(r ping.Result, since time.Time) time.Time {
+	var last time.Time
+	for _, p := range r.Trend {
+		if !p.Valid || !p.OK {
+			continue
+		}
+		at, err := timefmt.Parse(p.At)
+		if err != nil || at.Before(since) {
+			continue
+		}
+		if at.After(last) {
+			last = at
+		}
+	}
+	return last
+}
+
+// observe updates the success record of identity e: a different current
+// MAC for the address starts a new record (the previous device's samples
+// never count); a trusted result adds its newest successful probe.
+func observe(rec okRec, mac string, r ping.Result, has bool, now time.Time) okRec {
+	if rec.mac != "" && mac != "" && rec.mac != mac {
+		rec = okRec{since: now}
+	}
+	if mac != "" {
+		rec.mac = mac
+	}
+	if has {
+		if at := newestOK(r, rec.since); at.After(rec.last) && !at.After(now.Add(time.Minute)) {
+			rec.last = at
+		}
+	}
+	return rec
 }
 
 // Runtime derives the players view of each Workspace from its published
@@ -278,7 +355,7 @@ type PlayerTargetValidator interface {
 }
 
 func cfgEqual(a, b Config) bool {
-	if a.Enabled != b.Enabled || a.Layout.ID != b.Layout.ID || a.FDBMaxAge != b.FDBMaxAge || a.ARPMaxAge != b.ARPMaxAge {
+	if a.Enabled != b.Enabled || a.Layout.ID != b.Layout.ID || a.FDBMaxAge != b.FDBMaxAge || a.ARPMaxAge != b.ARPMaxAge || a.OfflineGrace != b.OfflineGrace {
 		return false
 	}
 	if len(a.Order) != len(b.Order) || len(a.Rows) != len(b.Rows) || len(a.Static) != len(b.Static) ||
@@ -534,7 +611,15 @@ func (r *Runtime) Refresh(ctx context.Context) {
 
 		// Discover active seat ports and dynamic wired/wireless player candidates.
 		disc := Discover(ctx, j.ws, j.cfg, r.ARP, r.SeatPorts, r.FDB, now)
-		r.carryDiscovered(j.ws, j.gen, j.cfg, &disc, now)
+		var prevResults []ping.Result
+		var srcErr string
+		if pv0, ok := r.Ping.Get(j.ws); ok {
+			prevResults, srcErr = pv0.Targets, pv0.SourceErrors[PingJob]
+			if !pv0.ValidUntilTime().After(now) {
+				srcErr = "ping_view_expired"
+			}
+		}
+		r.carryDiscovered(j.ws, j.gen, j.cfg, &disc, prevResults, srcErr, now)
 		if r.Store != nil {
 			pins, err := loadPins(ctx, r.Store, j.ws)
 			if err != nil {
@@ -661,29 +746,58 @@ func (r *Runtime) Refresh(ctx context.Context) {
 }
 
 // carryDiscovered keeps players that an incomplete discovery could not
-// read. A failed seat port, ARP or FDB lookup is unknown, not "gone": a
-// dynamically discovered player missing from this result stays (no
-// occupancy, file or window churn) while a lookup found it within
-// ARPMaxAge, unless a fresh entry now holds its address or seat. Only a
-// complete discovery removes a player it no longer finds.
-func (r *Runtime) carryDiscovered(ws string, gen int64, c Config, disc *DiscoverResult, now time.Time) {
+// read, and players within the red grace (V1 PLAYER_OFFLINE_GRACE_SECONDS).
+//
+// Incomplete discovery: a failed seat port, ARP or FDB lookup is unknown,
+// not "gone": a dynamically discovered player missing from this result
+// stays (no occupancy, file or window churn) while a lookup found it within
+// ARPMaxAge, unless a fresh entry now holds its address or seat.
+//
+// Red grace: a complete discovery that no longer finds a player (a PC
+// rebooting, a cable pulled) keeps it, still probed, while
+// min(last trusted success, last discovery) + grace is ahead: never past
+// the grace since discovery last confirmed it, so a reachable address
+// alone never keeps a seat. It ends at once, without waiting, when
+// another entry holds the address or the seat (new IP, IP reassigned),
+// when current ARP shows another MAC for the address or its MAC appears on
+// another address (device replaced, staff device on the old IP), or when
+// the configuration generation changed. A player never successfully
+// probed is not retained. While the player-ping source fails nothing
+// ends on elapsed time (no trusted measurement), only on identity.
+//
+// LastOK (for the red / grey seat state) is filled for every probed entry.
+func (r *Runtime) carryDiscovered(ws string, gen int64, c Config, disc *DiscoverResult, results []ping.Result, srcErr string, now time.Time) {
 	maxAge := c.ARPMaxAge
 	if maxAge <= 0 {
 		maxAge = 5 * time.Minute
 	}
+	grace := c.OfflineGrace
+	disc.Grace = grace
+	disc.LastOK = map[string]time.Time{}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	st := r.ws[ws]
 	if st == nil || st.gen != gen {
 		return
 	}
-	prev := st.seen
+	prev, prevOK := st.seen, st.ok
 	if st.seenGen != gen {
-		prev = nil
+		prev, prevOK = nil, nil
 	}
+	trusted := trustedResults(results, srcErr, now)
+	nextOK := map[string]okRec{}
 	next := map[string]seenEntry{}
 	addrs := map[string]bool{}
 	seats := map[[3]string]bool{}
+	// macAt: every address a MAC currently has (current ARP and
+	// configured bindings): a retained player whose MAC now answers on
+	// another address took that address.
+	macAt := map[string][]string{}
+	for a, m := range disc.MACs {
+		if m != "" {
+			macAt[m] = append(macAt[m], a.String())
+		}
+	}
 	mark := func(es []Entry) {
 		for _, e := range es {
 			addrs[e.Address] = true
@@ -693,41 +807,111 @@ func (r *Runtime) carryDiscovered(ws string, gen int64, c Config, disc *Discover
 	mark(disc.Static)
 	mark(disc.Wired)
 	mark(disc.Wireless)
+	macOf := func(addr string) string {
+		if a, err := netip.ParseAddr(addr); err == nil {
+			return disc.MACs[a]
+		}
+		return ""
+	}
+	track := func(e Entry) {
+		k := okKey(e)
+		res, has := trusted[k]
+		rec := observe(prevOK[k], macOf(e.Address), res, has, now)
+		nextOK[k] = rec
+		if !rec.last.IsZero() {
+			disc.LastOK[e.Address] = rec.last
+		}
+	}
+	for _, es := range [][]Entry{disc.Static, disc.Wired, disc.Wireless} {
+		for _, e := range es {
+			track(e)
+		}
+	}
 	for _, e := range disc.Wired {
-		next[e.Address] = seenEntry{e: e, at: now}
+		next[e.Address] = seenEntry{e: e, at: now, mac: macOf(e.Address)}
 	}
 	for _, e := range disc.Wireless {
-		next[e.Address] = seenEntry{e: e, at: now}
+		next[e.Address] = seenEntry{e: e, at: now, mac: macOf(e.Address)}
 	}
-	if disc.Incomplete {
-		keys := make([]string, 0, len(prev))
-		for a := range prev {
-			keys = append(keys, a)
+	keys := make([]string, 0, len(prev))
+	for a := range prev {
+		keys = append(keys, a)
+	}
+	sort.Strings(keys)
+	add := func(p seenEntry, e Entry) {
+		next[e.Address] = p
+		if e.Network == NetworkWireless {
+			disc.Wireless = append(disc.Wireless, e)
+		} else {
+			disc.Wired = append(disc.Wired, e)
 		}
-		sort.Strings(keys)
-		for _, a := range keys {
-			p := prev[a]
-			sk := [3]string{strconv.Itoa(p.e.Team), strconv.Itoa(p.e.Seat), p.e.Network}
-			if addrs[a] || seats[sk] || now.Sub(p.at) > maxAge {
-				continue
-			}
-			addrs[a], seats[sk] = true, true
-			next[a] = p
-			if p.e.Network == NetworkWireless {
-				disc.Wireless = append(disc.Wireless, p.e)
-			} else {
-				disc.Wired = append(disc.Wired, p.e)
+		if a, err := netip.ParseAddr(e.Address); err == nil && disc.MACs[a] == "" && p.mac != "" {
+			disc.MACs[a] = p.mac
+		}
+		addrs[e.Address] = true
+		seats[[3]string{strconv.Itoa(e.Team), strconv.Itoa(e.Seat), e.Network}] = true
+	}
+	for _, a := range keys {
+		p := prev[a]
+		sk := [3]string{strconv.Itoa(p.e.Team), strconv.Itoa(p.e.Seat), p.e.Network}
+		if addrs[a] || seats[sk] {
+			continue // another entry holds the address or the seat
+		}
+		if disc.Incomplete && now.Sub(p.at) <= maxAge {
+			e := p.e
+			add(p, e)
+			if rec, ok := prevOK[okKey(e)]; ok {
+				nextOK[okKey(e)] = rec
+				if !rec.last.IsZero() {
+					disc.LastOK[e.Address] = rec.last
+				}
 			}
 			disc.EarliestExp = minExp(disc.EarliestExp, p.at.Add(maxAge))
 			disc.Carried++
+			continue
 		}
-		if disc.Carried > 0 {
-			disc.Warnings = append(disc.Warnings, "discovery_incomplete_kept_previous:"+strconv.Itoa(disc.Carried))
-			sortEntries(disc.Wired)
-			sortEntries(disc.Wireless)
+		// Red grace: identity first, then time.
+		cur := macOf(a)
+		if cur != "" && p.mac != "" && cur != p.mac {
+			continue // the address now belongs to another device
 		}
+		moved := false
+		for _, other := range macAt[p.mac] {
+			moved = moved || (p.mac != "" && other != a)
+		}
+		if moved {
+			continue // the device took another address
+		}
+		k := okKey(p.e)
+		res, has := trusted[k]
+		rec := observe(prevOK[k], cur, res, has, now)
+		if rec.last.IsZero() || grace <= 0 {
+			continue // never successfully probed: not retained
+		}
+		start := rec.last
+		if p.at.Before(start) {
+			start = p.at
+		}
+		deadline := start.Add(grace)
+		if srcErr == "" && !now.Before(deadline) {
+			continue // past the grace: the seat turns grey
+		}
+		e := p.e
+		e.Retained = true
+		add(p, e)
+		nextOK[k] = rec
+		disc.LastOK[e.Address] = rec.last
+		disc.EarliestExp = minExp(disc.EarliestExp, deadline)
+		disc.Retained++
 	}
-	st.seen, st.seenGen = next, gen
+	if disc.Carried > 0 {
+		disc.Warnings = append(disc.Warnings, "discovery_incomplete_kept_previous:"+strconv.Itoa(disc.Carried))
+	}
+	if disc.Carried > 0 || disc.Retained > 0 {
+		sortEntries(disc.Wired)
+		sortEntries(disc.Wireless)
+	}
+	st.seen, st.seenGen, st.ok = next, gen, nextOK
 }
 
 func sortedKeys(m map[string]string) []string {

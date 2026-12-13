@@ -19,6 +19,10 @@ const (
 	StatusDuplicateMAC          = "duplicate_mac"
 	StatusPositionConflict      = "position_conflict"
 	StatusOffline               = "offline"
+	// StatusOfflineExpired: unreachable with no trusted successful probe
+	// within the red grace (V1: the seat turns grey; a dynamic target is
+	// no longer kept, a static one stays probed).
+	StatusOfflineExpired = "offline_expired"
 	StatusLoss                  = "loss"
 	StatusLatency               = "latency"
 	StatusStale                 = "stale"
@@ -30,7 +34,7 @@ const (
 
 var statusRank = map[string]int{
 	StatusDuplicateIP: 0, StatusDuplicateMAC: 1, StatusPositionConflict: 2, StatusOffline: 3, StatusLoss: 4,
-	StatusLatency: 5, StatusStale: 6, StatusDiscoveredUnconfirmed: 7, StatusOnline: 8, StatusNotDiscovered: 9, StatusNotConfigured: 10,
+	StatusLatency: 5, StatusStale: 6, StatusOfflineExpired: 7, StatusDiscoveredUnconfirmed: 8, StatusOnline: 9, StatusNotDiscovered: 10, StatusNotConfigured: 11,
 }
 
 // Positions of an entry (physical seat evidence).
@@ -244,6 +248,7 @@ func BuildWithDiscovery(ctx context.Context, ws string, c Config, disc DiscoverR
 			pin: pin, hasPin: hasPin && se.Network == NetworkWired, pinsUnav: disc.PinsUnavailable, seatPorts: seatPortSet}
 		se.position(ctx, ws, sp, hasPort, in, fdb, pol, now, &v)
 		se.health(byAddr[se.Address], byAddr)
+		se.grace(disc.LastOK, disc.Grace, disc.LastOK != nil, now)
 		switch {
 		case se.MAC != "" && len(macSeats[se.MAC]) > 1:
 			se.Status, se.Reasons = StatusDuplicateMAC, append(se.Reasons, "mac_bound_to_several_entries")
@@ -412,6 +417,28 @@ func (se *SeatEntry) health(r ping.Result, _ map[string]ping.Result) {
 	}
 }
 
+// grace applies the red grace to an unreachable entry (V1): red while its
+// last trusted successful probe is less than grace ago, grey
+// (offline_expired) from then on or when it never succeeded. Only a
+// trusted "down" measurement is affected; stale, unknown and failed
+// sources keep their own state. Without grace tracking (Build without a
+// runtime) the state is unchanged.
+func (se *SeatEntry) grace(lastOK map[string]time.Time, grace time.Duration, tracked bool, now time.Time) {
+	if !tracked || se.Status != StatusOffline {
+		return
+	}
+	last, ok := lastOK[se.Address]
+	if ok && now.Sub(last) < grace {
+		return
+	}
+	se.Status = StatusOfflineExpired
+	if ok {
+		se.Reasons = append(se.Reasons, "no_success_within_grace")
+	} else {
+		se.Reasons = append(se.Reasons, "never_succeeded")
+	}
+}
+
 // position checks the entry's seat with every classified FDB location of
 // its MAC: confirmed only when the MAC is confirmed on the seat's edge port
 // (stable DeviceID/PortID equal to the collected seat port's, observed
@@ -427,6 +454,9 @@ func (se *SeatEntry) position(ctx context.Context, ws string, sp SeatPort, hasPo
 	case !hasPort && se.Source != "wireless_scan":
 		se.Position, se.PositionReasons = PositionDeclared, []string{"no_seat_port"}
 		return
+	case fdb == nil && se.Retained:
+		se.Position, se.PositionReasons = PositionDeclared, []string{"retained_within_grace"}
+		return
 	case fdb == nil:
 		if se.Source == "wireless_scan" {
 			se.Position, se.PositionReasons = PositionDeclared, []string{"wireless_mac_matched"}
@@ -436,6 +466,20 @@ func (se *SeatEntry) position(ctx context.Context, ws string, sp SeatPort, hasPo
 		return
 	}
 	locs, err := fdb.LookupFDBEvidence(ctx, ws, se.MAC, pol, now)
+	if err == nil && se.Retained {
+		// Kept within the red grace: its seat was confirmed and nothing
+		// contradicts it yet; a MAC confirmed on another edge port does.
+		for _, l := range locs {
+			on := hasPort && l.Address == sp.Device && l.IfIndex == sp.IfIndex
+			se.Evidence = append(se.Evidence, LocationRef{Device: l.Address, IfIndex: l.IfIndex, OnSeat: on, Level: l.Evidence.Level, Role: l.Evidence.PortRole})
+			if !on && l.Evidence.Level == inventory.FDBConfirmed {
+				se.Position, se.PositionReasons = PositionConflict, []string{"mac_confirmed_on_other_edge_port"}
+				return
+			}
+		}
+		se.Position, se.PositionReasons = PositionDeclared, []string{"retained_within_grace"}
+		return
+	}
 	if err != nil {
 		v.FDBErrors++
 		if se.Source == "wireless_scan" {
