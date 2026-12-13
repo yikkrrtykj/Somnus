@@ -23,6 +23,19 @@ for (const n of [1, 3, 4]) add(`event-match-5v5-A-normal-isp${n}`, "event", `scr
 add("event-match-5v5-A-anom-fixed100", "event", "screen=1&layout=match-5v5&scenario=anom&isp=2&ymode=fixed", "fhd", { group: "01 Event", screen: true });
 add("event-tournament-64-2layer-precheck", "event", "layout=tournament-64-2layer&scenario=anom&mode=pre&isp=2", "fhd", { group: "01 Event" });
 add("event-match-5v5-A-console", "event", "layout=match-5v5&scenario=anom&isp=2", "fhd", { group: "01 Event" });
+// Review rev2: 5v5 trend heights, 10 vs 15 min window, 2 s vs 5 s step, 64-player IPs (longest IPv4) for operators
+for (const ch of [48, 64, 80]) for (const r of ["fhd", "uhd"]) add(`rev2-5v5-A-ch${ch}-${r}`, "event", `screen=1&layout=match-5v5&scenario=anom&isp=2&ch5=${ch}`, r, { group: "00 Review rev2", screen: true });
+for (const w of [10, 15]) add(`rev2-5v5-A-win${w}`, "event", `screen=1&layout=match-5v5&scenario=anom&isp=2&ewin=${w}`, "fhd", { group: "00 Review rev2", screen: true });
+add("rev2-5v5-A-step5-v1", "event", "screen=1&layout=match-5v5&scenario=anom&isp=2&step=5", "fhd", { group: "00 Review rev2", screen: true });
+for (const l of ["tournament-64-2layer", "tournament-64-233", "tournament-64-332"]) for (const v of ["A", "B"]) for (const r of ["fhd", "wx"]) add(`rev2-${l}-${v}-ipw-${r}`, "event", `screen=1&layout=${l}&v.event=${v}&scenario=anom&isp=2&ipw=1`, r, { group: "00 Review rev2", screen: true, ipcheck: true });
+add("rev2-tournament-6-A-ipw", "event", "screen=1&layout=tournament-6&scenario=anom&isp=2&ipw=1", "fhd", { group: "00 Review rev2", screen: true, ipcheck: true });
+add("rev2-tournament-64-2layer-kiosk-ipw", "event", "screen=1&kiosk=1&layout=tournament-64-2layer&scenario=anom&isp=2&ipw=1", "fhd", { group: "00 Review rev2", screen: true, kiosk: true });
+add("rev2-5v5-src", "event", "screen=1&layout=match-5v5&scenario=src&isp=2", "fhd", { group: "00 Review rev2", screen: true });
+add("rev2-diag-lat-stats", "diag", "diagTab=lat&scenario=anom", "fhd", { group: "00 Review rev2" });
+add("rev2-ping-zoom-history", "ping", "pingN=30&scenario=anom&cmp=ISP1,Stage1,Core0&zoom=180,60", "fhd", { group: "00 Review rev2", full: true });
+add("rev2-ping-history-1h", "ping", "pingN=30&scenario=anom&tmode=history&twin=3600", "fhd", { group: "00 Review rev2" });
+add("rev2-admin-C-json-plaintext", "admin", "v.admin=C&ajbad=1", "fhd", { group: "00 Review rev2" });
+add("rev2-admin-C-json-sealed", "admin", "v.admin=C", "fhd", { group: "00 Review rev2" });
 // Infra
 for (const v of ["A", "B"]) for (const sc of ["normal", "anom"]) add(`infra-${v}-${sc}`, "infra", `v.infra=${v}&scenario=${sc}&isp=2`, "fhd", { group: "02 Infra" });
 add("infra-A-anom-single", "infra", "scenario=anom&fwMode=single&isp=2", "fhd", { group: "02 Infra" });
@@ -78,7 +91,7 @@ for (const s of shots) {
   p.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); });
   await p.goto(`${url}?${s.q}#${s.page}`);
   await p.waitForTimeout(250);
-  const m = await p.evaluate(measure, { screen: !!s.screen, kiosk: !!s.kiosk });
+  const m = await p.evaluate(measure, { screen: !!s.screen, kiosk: !!s.kiosk, ipcheck: !!s.ipcheck });
   const file = `proto/${s.id}.jpg`;
   await p.screenshot({ path: path.join(out, file), type: "jpeg", quality: 82, fullPage: !!s.full });
   results.push({ ...s, w, h, file, errs, ...m });
@@ -87,9 +100,10 @@ for (const s of shots) {
 }
 await b.close();
 fs.writeFileSync(path.join(out, "proto-metrics.json"), JSON.stringify(results, null, 1));
-const bad = results.filter((r) => r.errs.length || r.hOverflow || (r.screen && r.vOverflow) || r.unexpectedTrunc.length || r.overlaps || (r.kiosk && (r.ipTexts || r.links)));
+const bad = results.filter((r) => r.errs.length || r.hOverflow || (r.screen && r.vOverflow) || r.unexpectedTrunc.length || r.overlaps || r.teamOverflow || (r.kiosk && (r.ipTexts || r.links)) || (r.ipcheck && r.ipShown !== r.ipTotal));
 console.log(`\n${results.length} shots; flagged ${bad.length}`);
-for (const r of bad) console.log(r.id, JSON.stringify({ errs: r.errs, h: r.hOverflow, v: r.vOverflow, trunc: r.unexpectedTrunc.slice(0, 4), ov: r.overlaps, ip: r.ipTexts, links: r.links }));
+if (bad.length) process.exitCode = 1;
+for (const r of bad) console.log(r.id, JSON.stringify({ errs: r.errs, h: r.hOverflow, v: r.vOverflow, trunc: r.unexpectedTrunc.slice(0, 4), ov: r.overlaps, teamOv: r.teamOverflow, ip: r.ipTexts, links: r.links, ipShown: r.ipShown, ipTotal: r.ipTotal }));
 
 // Runs in the page.
 function measure(opt) {
@@ -132,7 +146,26 @@ function measure(opt) {
   const targets = [...document.querySelectorAll('[data-key="target"]')];
   const targetsVisible = targets.filter((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= vh + 1; }).length;
   const txt = document.body.innerText;
-  const ipTexts = opt.kiosk ? (txt.match(/\b10\.20\.\d+\.\d+\b/g) || []).length : 0;
+  const ipTexts = opt.kiosk ? (txt.match(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/g) || []).length : 0;
+  // operator screens: every bound seat's IP fully visible (inside the viewport and its team card, not clipped, not ellipsised)
+  let ipShown = 0, ipTotal = 0, teamOverflow = 0, unusedArea = 0;
+  for (const t of document.querySelectorAll(".ev .team")) {
+    const tr = t.getBoundingClientRect(); let last = tr.top;
+    for (const pl of t.querySelectorAll('[data-key="seat"]')) {
+      const r = pl.getBoundingClientRect(); last = Math.max(last, r.bottom);
+      if (r.bottom > tr.bottom + 1 || r.top < tr.top - 1) teamOverflow++;
+      if (pl.dataset.state === "uncfg") continue;
+      ipTotal++;
+      const ip = pl.querySelector("[data-ip]"); if (!ip) continue;
+      const ir = ip.getBoundingClientRect();
+      if (/^\d{1,3}(\.\d{1,3}){3}$/.test(ip.textContent.trim()) && ir.width > 0 && ir.left >= tr.left - 1 && ir.right <= tr.right + 1 && ir.top >= tr.top && ir.bottom <= tr.bottom + 1 && ir.bottom <= vh && ip.scrollWidth <= ip.clientWidth + 1) ipShown++;
+    }
+    for (const c of t.querySelectorAll(".tchart,.tstat")) last = Math.max(last, c.getBoundingClientRect().bottom);
+    unusedArea += Math.max(0, tr.bottom - last) * tr.width;
+  }
+  // spare height on an event screen: between the lowest team card and the footer (background, not empty panels)
+  let sparePct = 0; const ft = document.querySelector(".ev-foot"), teams = [...document.querySelectorAll(".ev .team")];
+  if (ft && teams.length) { const lb = Math.max(...teams.map((t) => t.getBoundingClientRect().bottom)); sparePct = +(Math.max(0, ft.getBoundingClientRect().top - lb) / vh * 100).toFixed(1); }
   const links = opt.kiosk ? document.querySelectorAll("a.hit").length : 0;
   const A = vw * vh;
   return {
@@ -140,6 +173,6 @@ function measure(opt) {
     chartPct: +(chartArea / A * 100).toFixed(1), readPct: +(readArea / A * 100).toFixed(1), panelPct: +(panelArea / A * 100).toFixed(1),
     chartToRead: readArea ? +(chartArea / readArea).toFixed(2) : null,
     unexpectedTrunc, allowedTrunc: allowedTrunc.length, overlaps, overlapSamples: samples, minFont, rttPx,
-    seats: seats.length, seatsVisible, targets: targets.length, targetsVisible, ipTexts, links
+    seats: seats.length, seatsVisible, targets: targets.length, targetsVisible, ipTexts, links, ipShown, ipTotal, teamOverflow, unusedPct: +(unusedArea / A * 100).toFixed(1), sparePct
   };
 }

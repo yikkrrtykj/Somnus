@@ -16,6 +16,27 @@
     }
   };
   D.cur = JSON.parse(JSON.stringify(D.base));
+  /* Secrets: the API only ever returns {"$secret":{"set":bool}} (internal/wsconfig/secret.go Redacted); a draft may
+     carry {"$secret":{"keep":true}}. Plaintext ({"value":...} or a bare string) is rejected here and the editor
+     buffer is never persisted; replacing a credential goes through the credential form only. */
+  var SECRET = /pass|snmp|webhook/;
+  function jsonOf(cur) { var j = {}; Object.keys(cur).forEach(function (k) { j[k] = SECRET.test(k) ? { $secret: { set: cur[k] !== "" } } : cur[k]; }); return JSON.stringify(j, null, 2); }
+  function jsonErrs(txt) {
+    var o; try { o = JSON.parse(txt); } catch (e) { return [L("JSON 语法错误：", "JSON syntax error: ") + e.message]; }
+    var errs = [];
+    Object.keys(o).forEach(function (k) {
+      var v = o[k], inner = v && typeof v === "object" ? v.$secret : undefined;
+      if (SECRET.test(k)) {
+        var ok = inner && typeof inner === "object" && Object.keys(inner).length === 1 && (typeof inner.set === "boolean" || inner.keep === true);
+        if (!ok) errs.push(k + L("：凭据字段只能是 {\"$secret\":{\"set\":…}} 或 {\"$secret\":{\"keep\":true}}；不接受明文，请到“凭据与访问”替换", ": a credential may only be {\"$secret\":{\"set\":…}} or {\"$secret\":{\"keep\":true}}; plaintext is refused — replace it in Credentials & access"));
+      } else if (inner !== undefined) errs.push(k + L("：不是凭据字段，不能使用 $secret", ": not a credential field; $secret is not allowed"));
+    });
+    return errs;
+  }
+  function errBox(errs) { return errs.length ? '<div class="banner crit" style="margin-top:8px;display:block"><b>× ' + L("不能保存：", "Cannot save: ") + errs.length + "</b><ul style=\"margin:4px 0 0 16px;padding:0\">" + errs.map(function (e) { return "<li>" + P.esc(e) + "</li>"; }).join("") + '</ul><div class="small" style="margin-top:4px">' + L("明文不会写入草稿、Diff、操作记录或本地存储；点击“恢复为当前草稿”清除编辑器中的明文。", "Plaintext is never written to the draft, diff, operation log or local storage; “Reset to current draft” clears it from the editor.") + "</div></div>" : '<div class="small c-ok" style="margin-top:8px">✓ ' + L("JSON 有效；凭据均为封装形式", "Valid JSON; every credential is in sealed form") + "</div>"; }
+  P.acts.ajson = function (el) { S.ajson = el.value; var b = document.getElementById("ajerr"); if (b) b.innerHTML = errBox(jsonErrs(el.value)); };
+  P.acts.ajcheck = function () { P.render(); };
+  P.acts.ajreset = function () { S.ajson = null; P.render(); };
   var MODS = [
     ["g", "赛事", "Event"], ["ws", "Workspace", "Workspace"], ["basic", "基础信息", "Basics"], ["layout", "本场布局", "Stage layout"], ["players", "选手发现", "Player discovery"],
     ["g", "网络", "Network"], ["isp", "ISP", "ISP"], ["fw", "防火墙及 HA", "Firewall & HA"], ["sw", "交换机", "Switches"], ["vlan", "VLAN", "VLAN"], ["ob", "Remote OB", "Remote OB"], ["wl", "无线", "Wireless"],
@@ -70,8 +91,8 @@
     var v = S.v.admin, mod = S.amod || "isp";
     var head = '<div class="ph"><h1>' + P.t("adm_title") + '</h1><span class="sub">' + L("所有修改进入草稿；应用前必须 Diff 与预检。原型内写入仅为模拟。", "Every change goes to a draft; diff and pre-flight before apply. Writes here are simulated.") + "</span></div>";
     if (v === "C") {
-      var j = {}; Object.keys(D.cur).forEach(function (k) { j[k] = /pass|snmp|webhook/.test(k) ? "********" : D.cur[k]; });
-      return '<main data-page="admin" data-variant="C">' + head + '<div class="banner warn" style="margin-bottom:10px">▲ ' + L("高级模式：直接编辑同一份草稿的 JSON；密钥字段只显示占位，留空表示不修改。日常操作请使用表单。", "Advanced: edit the same draft as JSON; secret fields show placeholders and stay unchanged if untouched. Use the forms for daily work.") + '</div><textarea class="in" rows="22" aria-label="JSON" spellcheck="false">' + P.esc(JSON.stringify(j, null, 2)) + '</textarea><div style="margin-top:8px;display:flex;gap:8px"><button class="btn" data-act="fake">' + L("校验 JSON", "Validate JSON") + "</button></div>" + chbar() + "</main>";
+      var txt = S.ajson != null ? S.ajson : jsonOf(D.cur), errs = jsonErrs(txt);
+      return '<main data-page="admin" data-variant="C">' + head + '<div class="banner warn" style="margin-bottom:10px">▲ ' + L("高级模式：编辑同一份草稿。凭据只以服务端返回的封装形式 {\"$secret\":{\"set\":true}} 出现，本编辑器不接受明文凭据（请在“凭据与访问”表单中替换，由服务端加密封存）。保存后仍需 Diff、预检与应用。", "Advanced: edits the same draft. Credentials appear only in the server's redacted form {\"$secret\":{\"set\":true}}; this editor never accepts plaintext credentials (replace them in Credentials & access, sealed server-side). Diff, pre-flight and apply still follow.") + '</div><textarea class="in mono" rows="22" aria-label="JSON" spellcheck="false" autocomplete="off" data-inp="ajson">' + P.esc(txt) + '</textarea><div id="ajerr">' + errBox(errs) + '</div><div style="margin-top:8px;display:flex;gap:8px"><button class="btn" data-act="ajcheck">' + L("校验 JSON", "Validate JSON") + '</button><button class="btn" data-act="ajreset">' + L("恢复为当前草稿", "Reset to current draft") + "</button></div>" + chbar() + "</main>";
     }
     if (v === "B") {
       var step = S.wstep || 0, key = WIZ[step];
@@ -96,7 +117,7 @@
   P.acts.discard = function () { D.cur = JSON.parse(JSON.stringify(D.base)); D.pre = null; P.render(); };
   function diffHtml() { var c = changes(); return '<div class="diff">' + (c.length ? c.map(function (k) { var sec = /pass|snmp|webhook/.test(k); return "<div>" + k + '</div><div class="d">- ' + (sec ? "●●●● " + L("（脱敏）", "(masked)") : P.esc(D.base[k])) + '</div><div class="a">+ ' + (sec ? "●●●● " + L("（已更换，脱敏）", "(changed, masked)") : P.esc(D.cur[k])) + "</div>"; }).join("") : '<span class="muted">' + L("无差异", "No differences") + "</span>") + "</div>"; }
   P.acts.diff = function () { P.modal(L("Diff：草稿 r", "Diff: draft r") + (D.rev + 1) + L(" 对比运行版本 r", " vs running r") + D.rev, diffHtml(), [[P.t("close"), ""]]); };
-  P.acts.pre = function () { D.base_saved = true; D.saved = true; D.pending = changes(); D.pre = "ok"; P.modal(L("预检结果", "Pre-flight result"), diffHtml() + "<hr style=\"border-color:var(--line)\">" + checks(), [[P.t("close"), ""]]); P.render(); D.pendingLock = true; };
+  P.acts.pre = function () { if (S.v.admin === "C" && S.ajson != null && jsonErrs(S.ajson).length) { P.toast(L("JSON 未通过校验，未保存", "JSON failed validation; nothing saved")); return; } D.base_saved = true; D.saved = true; D.pending = changes(); D.pre = "ok"; P.modal(L("预检结果", "Pre-flight result"), diffHtml() + "<hr style=\"border-color:var(--line)\">" + checks(), [[P.t("close"), ""]]); P.render(); D.pendingLock = true; };
   P.acts.apply = function () {
     var k = 0; P.modal(L("应用 r", "Apply r") + (D.rev + 1), '<div id="fsmbox">' + fsm(0) + "</div>", [[P.t("close"), ""]]);
     var tm = setInterval(function () { k++; var b = document.getElementById("fsmbox"); if (b) b.innerHTML = fsm(k); if (k >= 5) { clearInterval(tm); D.base = JSON.parse(JSON.stringify(D.cur)); D.rev++; D.pre = null; P.render(); } }, 500);

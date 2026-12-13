@@ -17,9 +17,9 @@
         if (an && g[0] === "ISP" && i === 1) t.st = "crit";
         if (an && g[0] === "Server" && i === 3) t.st = "warn";
         if (S.scenario === "src") t.st = "unk";
-        t.values = P.series(900 + t.k, 120, t.base, t.base * .15, t.st === "crit" ? { offFrom: 100 } : t.st === "warn" ? { gapEvery: .08 } : t.st === "unk" ? { offFrom: 90 } : {});
-        var last = t.values.slice(-12), got = last.filter(function (v) { return v != null; });
-        t.rtt = t.values[119]; t.loss = t.st === "unk" ? null : (1 - got.length / 12) * 100;
+        var tr = P.trend(900 + t.k, 120, t.base, t.base * .15, t.st === "crit" ? { offFrom: .84 } : t.st === "warn" ? { lossRate: .08, lossBurst: [.95, 3] } : t.st === "unk" ? { srcFrom: .75 } : (t.k % 9 === 4 ? { missRun: [.4, 6] } : {}));
+        t.values = tr.values; t.lossv = tr.loss; t.srcFrom = t.st === "unk" ? 90 : null;
+        t.rtt = t.values[119]; t.loss = t.st === "unk" ? null : P.lossNow(tr.loss);
         t.jit = t.st === "unk" ? null : t.base * .12;
         out.push(t);
       }
@@ -34,10 +34,10 @@
     return '<div class="abar" data-key="abar"><b>' + (bad.length ? '<span class="c-crit">' + P.t("abn") + " " + bad.length + "</span>" : '<span class="c-ok">✓ ' + P.t("all_good") + "</span>") + "</b>" + bad.map(function (t) { return '<button class="' + (t.st === "warn" ? "w" : "") + '" data-act="locate" data-id="' + t.id + '">' + P.stateGlyph[t.st] + " " + P.esc(t.n) + " · " + (t.rtt == null ? P.t("lost") : P.fmtMs(t.rtt) + " ms") + (t.loss ? " · " + t.loss.toFixed(0) + "%" : "") + "</button>"; }).join("") +
       '<span class="sp"></span><span class="muted">' + ts.length + " " + L("个目标 · 固定分组顺序 · 异常原地高亮", "targets · fixed group order · anomalies highlighted in place") + "</span></div>";
   }
-  function spec(t, axes) { return { t: P.times(120, 5), unit: "ms", title: t.n, axes: axes, xaxis: false, lossTicks: t.st !== "unk", yFloor: Math.max(2, t.base * 2), series: [{ label: t.n, color: "#7FB2F0", values: t.values }] }; }
+  function spec(t, axes) { return { t: P.times(120, 2), unit: "ms", title: t.n, axes: axes, xaxis: false, srcFrom: t.srcFrom, yFloor: Math.max(2, t.base * 2), series: [{ label: t.n, color: "#7FB2F0", values: t.values, loss: t.lossv }] }; }
   function card(t) {
     var sel = S.cmp.indexOf(t.id) >= 0;
-    return '<div class="pc ' + (t.st === "crit" ? "crit" : t.st === "warn" ? "warn" : "") + (sel ? " sel" : "") + '" id="t-' + t.id + '" data-act="pick" data-id="' + t.id + '" data-key="target" data-state="' + t.st + '">' +
+    return '<div class="pc ' + (t.st === "crit" ? "crit" : t.st === "warn" ? "warn" : "") + (sel ? " picked" : "") + '" id="t-' + t.id + '" data-act="pick" data-id="' + t.id + '" data-key="target" data-state="' + t.st + '">' +
       '<div class="n"><span class="dot ' + P.stateCls[t.st] + '"></span><span>' + P.esc(t.n) + '</span><span class="sp"></span><span class="mono xs muted">' + t.ip + "</span></div>" +
       '<div class="v"><b class="' + (t.st === "crit" ? "c-crit" : t.st === "warn" ? "c-warn" : "") + '">' + (t.rtt == null ? (t.st === "unk" ? "?" : P.t("lost")) : P.fmtMs(t.rtt)) + "</b><span>" + (t.rtt == null ? "" : "ms") + "</span><span>" + P.t("loss") + " " + (t.loss == null ? "—" : t.loss.toFixed(0) + "%") + "</span><span>" + P.t("jitter") + " " + (t.jit == null ? "—" : t.jit.toFixed(1)) + "</span></div>" +
       P.chart(spec(t, false), "", "height:40px") + "</div>";
@@ -64,15 +64,15 @@
     var cols = ["#5AA9F8", "#EE7AB6", "#E4DFCB", "#4FD1C5"];
     var stale = S.cmp.length - sel.length;
     return '<section class="card" style="margin-top:var(--sp3)" data-sec="cmp"><h2>' + P.t("compare") + ' <span class="muted small" style="font-weight:400">' + sel.length + "/4</span>" + (stale ? '<span class="pill warn">' + L(stale + " 个选择已失效", stale + " stale selections") + "</span>" : "") + '<span class="sp"></span><button class="btn sm" data-act="cmpclear">' + P.t("clear") + '</button><button class="btn sm" data-act="csv">' + P.t("csv") + "</button></h2>" +
-      (sel.length ? '<div class="cb cmp">' + P.chart({ t: P.times(120, 5), unit: "ms", title: "RTT", series: sel.map(function (t, i) { return { label: t.n, color: cols[i], values: t.values }; }) }, "", "height:170px") +
-        P.chart({ t: P.times(120, 5), unit: "%", title: L("丢包", "Loss"), fmtV: function (v) { return v.toFixed(0) + "%"; }, yMax: 100, ticks: [0, 100], series: sel.map(function (t, i) { return { label: t.n, color: cols[i], values: t.values.map(function (v) { return v == null ? 100 : 0; }) }; }) }, "", "height:64px") +
+      (sel.length ? '<div class="cb cmp">' + P.chart({ t: P.times(120, 2), unit: "ms", title: "RTT", series: sel.map(function (t, i) { return { label: t.n, color: cols[i], values: t.values, loss: t.lossv }; }) }, "", "height:170px") +
+        P.chart({ t: P.times(120, 2), unit: "%", title: L("丢包", "Loss"), fmtV: function (v) { return v.toFixed(0) + "%"; }, yMax: 100, ticks: [0, 100], series: sel.map(function (t, i) { return { label: t.n, color: cols[i], values: t.lossv.map(function (l) { return l == null ? null : l * 100; }) }; }) }, "", "height:64px") +
         '<table class="tbl dense"><thead><tr><th>' + P.t("target") + '</th><th class="r">' + P.t("avg") + '</th><th class="r">P95</th><th class="r">' + P.t("max") + '</th><th class="r">' + L("样本", "Samples") + "</th></tr></thead><tbody>" + sel.map(function (t, i) { var v = t.values.filter(function (x) { return x != null; }).sort(function (a, b) { return a - b; }); return '<tr><td><i class="seat-sw" style="background:' + cols[i] + '"></i> ' + P.esc(t.n) + '</td><td class="r">' + (v.length ? P.fmtMs(v.reduce(function (a, b) { return a + b; }, 0) / v.length) : "—") + '</td><td class="r">' + (v.length ? P.fmtMs(v[Math.floor(v.length * .95)]) : "—") + '</td><td class="r">' + (v.length ? P.fmtMs(v[v.length - 1]) : "—") + '</td><td class="r">' + v.length + "/120</td></tr>"; }).join("") + "</tbody></table></div>"
         : '<div class="cb muted small">' + P.t("compare_hint") + "</div>") + "</section>";
   }
   P.pages.ping = function () {
     var ts = targets(S.pingN), view = S.v.ping === "B" ? "table" : "cards";
     var tabs = '<div class="tabs">' + [["mon", L("监控墙", "Wall")], ["custom", P.t("custom")]].map(function (t) { return '<button data-set="pingTab" data-val="' + t[0] + '" aria-selected="' + ((S.pingTab || "mon") === t[0]) + '">' + t[1] + "</button>"; }).join("") + "</div>";
-    var head = '<div class="ph"><h1>' + P.t("ping_title") + '</h1><span class="sub">' + L("核心 2 秒 · ISP 1 秒 · 选手 5 秒（现有采样节拍）", "Core 2 s · ISP 1 s · players 5 s (existing cadence)") + '</span><span class="sp"></span><button class="btn sm" data-act="hist">' + P.t("hist") + '</button><button class="btn sm" data-act="csv">' + P.t("csv") + "</button></div>";
+    var head = '<div class="ph"><h1>' + P.t("ping_title") + '</h1><span class="sub">' + L("采样间隔按目标类别取自配置（不在界面写死）", "Sample step per target class comes from configuration (never hard-coded)") + '</span><span class="sp"></span><button class="btn sm" data-act="hist">' + P.t("hist") + '</button><button class="btn sm" data-act="csv">' + P.t("csv") + "</button></div>";
     if ((S.pingTab || "mon") === "custom") return "<main data-page=\"ping\">" + head + tabs + custom() + "</main>";
     return '<main data-page="ping" data-variant="' + S.v.ping + '">' + head + tabs + abar(ts) + (view === "table" ? table(ts) : wall(ts)) + compare(ts) + "</main>";
   };
@@ -89,6 +89,6 @@
   P.acts.cmpclear = function () { S.cmp = []; P.render(); };
   P.acts.locate = function (a) { var el = document.getElementById("t-" + a.dataset.id); if (el) { el.scrollIntoView({ block: "center" }); el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); } };
   P.acts.csv = function () { P.toast(L("原型：已生成 CSV（模拟，不下载）", "Prototype: CSV generated (simulated, no download)")); };
-  P.acts.hist = function () { S.range = "1h"; P.render(); P.toast(L("已切换到历史 1 小时：顶栏显示“回到实时”", "Switched to 1 h history: top bar shows Back to LIVE")); };
+  P.acts.hist = function () { S.tmode = "history"; S.twin = 3600; S.tsrc = ""; P.render(); P.toast(L("已切换到历史 1 小时：顶栏显示“回到实时”", "Switched to 1 h history: top bar shows Back to LIVE")); };
   P.acts.fakeSave = function () { P.toast(L("原型：已加入草稿（未连接任何服务）", "Prototype: added to draft (no service connected)")); };
 })();

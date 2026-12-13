@@ -13,7 +13,8 @@
   var S = P.S = {
     page: "event", lang: "zh-CN", ws: "spring", scenario: "normal", layout: "match-5v5", isp: 2, kiosk: false, screen: false, mode: "live",
     v: { event: "A", infra: "A", ping: "A", topo: "A", diag: "A", admin: "A", health: "A" },
-    pingN: 30, pingView: "cards", fwMode: "ha", cmp: [], clean: false, menu: false, wsMenu: false
+    pingN: 30, pingView: "cards", fwMode: "ha", cmp: [], clean: false, menu: false, wsMenu: false,
+    ewin: 15, step: 2, ch5: 64, ipw: false, tmode: "live", twin: 900, tsrc: "", zoom: null, custom: false
   };
   try { var saved = JSON.parse(localStorage.getItem("uir1-proto") || "{}"); ["lang", "ws", "layout", "isp", "pingN", "pingView", "fwMode"].forEach(function (k) { if (saved[k] != null) S[k] = saved[k]; }); if (saved.v) Object.assign(S.v, saved.v); } catch (e) { }
   var q = new URLSearchParams(location.search);
@@ -26,7 +27,9 @@
   if (q.get("ymode")) S.ymode = q.get("ymode");
   ["tsel", "tport", "amod", "diagTab", "infraTab", "pingTab"].forEach(function (k) { if (q.get(k)) S[k] = q.get(k); });
   if (q.get("wstep")) S.wstep = +q.get("wstep");
+  if (q.get("ajbad")) S.ajson = '{\n  "fw.vip": "10.0.255.1",\n  "fw.snmp": { "$secret": { "set": true } },\n  "dhcp.0.user": "monitor",\n  "dhcp.0.pass": { "$secret": { "value": "example-plaintext" } }\n}';
   if (q.get("hist")) S.infraHist = true;
+  if (q.get("zoom")) { var zz = q.get("zoom").split(",").map(Number); S.zoom = [P.NOW - zz[0], P.NOW - zz[1]]; S.tmode = "history"; S.tsrc = "zoom"; }
   function persist() { try { localStorage.setItem("uir1-proto", JSON.stringify({ lang: S.lang, ws: S.ws, layout: S.layout, isp: S.isp, pingN: S.pingN, pingView: S.pingView, fwMode: S.fwMode, v: S.v })); } catch (e) { } }
   function readHash() { var h = location.hash.replace("#", ""); if (PAGES.indexOf(h) >= 0) S.page = h; }
   readHash();
@@ -62,10 +65,38 @@
       (w.st === "ws_ro" ? '<span class="pill stale">◷ ' + P.t("ws_ro") + "</span>" : "") +
       '<nav class="nav" aria-label="main">' + nav + "</nav>" +
       '<div class="top-r">' +
-      (S.page === "event" ? '<span class="live"><i></i>' + P.t("live") + "</span>" : P.seg("range", [["live", P.t("live")], ["15m", "15m"], ["1h", "1h"], ["24h", "24h"]], S.range || "live", ' class="hide-s"')) +
+      (S.page === "event" ? '<span class="live" title="' + P.L("赛事大屏固定为实时", "Big screens are locked to LIVE") + '"><i></i>' + P.t("live") + P.L(" · 锁定", " · locked") + "</span>" : timePicker()) +
       P.seg("lang", [["zh-CN", "中"], ["en-US", "EN"]], S.lang) +
       '<div class="ws nav-menu"><button class="btn sm" data-act="menu">☰ ' + P.t("menu") + "</button>" + menu + "</div>" +
       "</div></header>";
+  }
+  /* Global time picker: same contract as web/src/proto/ui.tsx + time.tsx — LIVE with a trailing window, HISTORY
+     presets, custom range (≤ 7 days), box zoom on any chart → HISTORY, back to LIVE. */
+  var WINS = [[300, "5m"], [900, "15m"], [1800, "30m"], [3600, "1h"], [21600, "6h"], [86400, "24h"]];
+  function timePicker() {
+    var live = S.tmode !== "history";
+    var b = function (on, attrs, txt) { return '<button type="button" ' + attrs + ' aria-pressed="' + on + '">' + txt + "</button>"; };
+    return '<span class="seg tpick hide-s" role="group">' +
+      b(live, 'data-act="tlive"', '<i class="ldot"></i>' + P.t("live")) +
+      WINS.map(function (w) { return b(!S.tsrc && S.twin === w[0], 'data-act="twin" data-w="' + w[0] + '"', w[1]); }).join("") +
+      b(!live && S.tsrc !== "custom" && S.tsrc !== "zoom", 'data-act="thist"', P.L("历史", "History")) +
+      b(S.tsrc === "custom", 'data-act="tcustom"', P.L("自定义", "Custom")) + "</span>";
+  }
+  function fmtDT(ts) { var d = new Date((ts + 8 * 3600) * 1000); return d.toISOString().slice(5, 16).replace("T", " "); }
+  P.acts.tlive = function () { S.tmode = "live"; S.tsrc = ""; S.zoom = null; P.render(); };
+  P.acts.twin = function (a) { S.twin = +a.dataset.w; S.tsrc = ""; S.zoom = null; P.render(); };
+  P.acts.thist = function () { S.tmode = "history"; S.tsrc = ""; S.zoom = null; P.render(); };
+  P.acts.tcustom = function () {
+    var to = P.NOW, from = to - 3600;
+    P.modal(P.L("自定义历史范围", "Custom history range"), '<div style="display:grid;gap:8px"><label class="field"><span>' + P.L("开始", "From") + '</span><input class="in" id="cf" value="' + fmtDT(from) + '"></label><label class="field"><span>' + P.L("结束", "To") + '</span><input class="in" id="ct" value="' + fmtDT(to) + '"></label><p class="small muted">' + P.L("最长 7 天；超过 1 小时按桶聚合（产品现有规则）。", "At most 7 days; ranges over 1 h are bucketed (existing product rule).") + "</p></div>",
+      [[P.t("cancel"), ""], [P.t("ok"), "pri", function () { S.tmode = "history"; S.tsrc = "custom"; S.zoom = [from, to]; P.render(); }]]);
+  };
+  function histBanner() {
+    if (S.tmode !== "history" || S.page === "event" || S.screen) return "";
+    var what = S.tsrc === "zoom" && S.zoom ? P.L("框选缩放 ", "Box zoom ") + P.fmtClock(S.zoom[0]) + "–" + P.fmtClock(S.zoom[1])
+      : S.tsrc === "custom" && S.zoom ? P.L("自定义 ", "Custom ") + fmtDT(S.zoom[0]) + " – " + fmtDT(S.zoom[1])
+      : P.L("最近 ", "last ") + (WINS.filter(function (w) { return w[0] === S.twin; })[0] || [0, "15m"])[1];
+    return '<div class="banner stale" style="border-radius:0;justify-content:center">◷ ' + P.L("历史模式：", "History: ") + what + P.L("（实时健康状态不在此视图推导）", " (live health is not derived from history)") + ' <button class="btn sm" data-act="tlive">' + P.L("回到实时", "Back to LIVE") + "</button></div>";
   }
   function pbar() {
     if (S.clean) return "";
@@ -81,7 +112,7 @@
     P.charts = {}; P._cid = 0;
     document.documentElement.lang = S.lang;
     document.body.classList.toggle("screen", !!S.screen);
-    var hist = S.range && S.range !== "live" && S.page !== "event" && !S.screen ? '<div class="banner stale" style="border-radius:0;justify-content:center">◷ ' + P.L("历史模式：最近 ", "History: last ") + S.range + P.L("（实时状态不在此视图混用）", " (live health not mixed in)") + ' <button class="btn sm" data-set="range" data-val="live">' + P.L("回到实时", "Back to LIVE") + "</button></div>" : "";
+    var hist = histBanner();
     var html = (S.screen ? "" : top()) + hist + pbar() + (P.pages[S.page] ? P.pages[S.page]() : "");
     document.getElementById("app").innerHTML = html;
     var pb = document.getElementById("pbar");

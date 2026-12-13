@@ -1,0 +1,86 @@
+name: UI-R1 Design Research Artifact
+
+# Issue #195: packages the UI-R1 design research (offline interactive
+# prototype, prototype screenshots and metrics, product reference images from
+# baseline 135b19a, review book, design spec and decision report) as one
+# downloadable artifact. Design research only: it builds no product code,
+# asserts nothing about the product and is not part of the V1/V2/Phase 0
+# CI gates. The product baseline is reused from committed reference images,
+# not re-captured.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "tools/design-research/ui-r1/**"
+      - ".github/workflows/ui-r1-design-artifact.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-r1-design-artifact-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Prototype screenshots, review book and package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      UI_R1: tools/design-research/ui-r1
+      OUT: /tmp/ui-r1-out
+      PKG: /tmp/ui-r1-package/monitor-v2-ui-r1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Playwright from the existing web lockfile (no new dependency)
+        working-directory: web
+        run: npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
+      - name: Prototype screenshots and checks (fails on any flagged state)
+        env:
+          NODE_PATH: ${{ github.workspace }}/web/node_modules
+        run: node "$UI_R1/scripts/capture.mjs" "$OUT/capture"
+      - name: Review book (product reference images vs prototype)
+        env:
+          NODE_PATH: ${{ github.workspace }}/web/node_modules
+        run: node "$UI_R1/scripts/build-book.mjs" "$UI_R1/reference/product-135b19a" "$OUT/capture" "$OUT/book" "$UI_R1/reference/product-135b19a/product-metrics.json"
+      - name: Assemble package
+        run: |
+          set -euo pipefail
+          mkdir -p "$PKG/screenshots"
+          cp -R "$UI_R1/prototype" "$PKG/prototype"
+          cp "$UI_R1/README.md" "$UI_R1/DESIGN-SPEC.md" "$UI_R1/DECISION-REPORT.md" "$PKG/"
+          cp -R "$OUT/capture/proto" "$PKG/screenshots/prototype"
+          cp "$OUT/capture/proto-metrics.json" "$PKG/screenshots/prototype-metrics.json"
+          cp -R "$UI_R1/reference/product-135b19a" "$PKG/screenshots/product-135b19a"
+          cp -R "$OUT/book" "$PKG/review-book"
+          shots=$(find "$PKG/screenshots/prototype" -name '*.jpg' | wc -l)
+          refs=$(find "$PKG/screenshots/product-135b19a" -name '*.jpg' | wc -l)
+          {
+            echo "Monitor V2 UI-R1 design research package (design prototype / mock data)"
+            echo "source commit: $HEAD_SHA"
+            echo "product baseline: 135b19a0cd387c3737a58aab248c70b74c0143a0 (reference images reused, not re-captured)"
+            echo "prototype screenshots: $shots (108 base states + rev2 review states)"
+            echo "product reference images: $refs"
+            echo "open offline: prototype/index.html, review-book/book.html"
+            echo "status: OWNER DESIGN APPROVAL PENDING / UI IMPLEMENTATION HOLD / KEA DEFERRED / PRODUCTION HOLD"
+          } > "$PKG/PACKAGE.txt"
+          cat "$PKG/PACKAGE.txt"
+          test "$shots" -ge 108
+          test "$refs" -ge 39
+      - name: Upload package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: monitor-v2-ui-r1-design-${{ env.HEAD_SHA }}
+          retention-days: 90
+          if-no-files-found: error
+          path: /tmp/ui-r1-package

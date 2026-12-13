@@ -1,7 +1,8 @@
 // UI-R1 visual comparison review book builder (design research only).
 // Usage:
 //   node build-book.mjs <baselineShotsDir> <protoOutDir> <outDir> [productMetrics.json]
-// baselineShotsDir: tools/v2/visual-baseline run.sh output "shots" directory (real product, synthetic data)
+// baselineShotsDir: tools/v2/visual-baseline run.sh output "shots" directory (real product, synthetic data),
+//                   or ../reference/product-135b19a (pre-converted base-*.jpg committed for the review artifact)
 // protoOutDir:      capture.mjs output directory (contains proto/*.jpg and proto-metrics.json)
 // outDir:           destination; writes book.html, book.css-free single page, img/*.jpg
 // Nothing here touches the product build; output belongs in a scratch directory, not in git.
@@ -27,6 +28,19 @@ const prod = prodMetricsFile && fs.existsSync(prodMetricsFile) ? JSON.parse(fs.r
 
 // b = baseline file relative to shots dir; p = prototype capture ids. First p is the recommendation.
 const SECTIONS = [
+  { h: "0. 第二轮审查修订（rev2）", doc: "DECISION-REPORT §13", rows: [
+    { t: "5v5 A 趋势高度 48 / 64（推荐）/ 80px @1080p", b: [], p: ["rev2-5v5-A-ch64-fhd", "rev2-5v5-A-ch48-fhd", "rev2-5v5-A-ch80-fhd"] },
+    { t: "5v5 A 趋势高度 @4K", b: [], p: ["rev2-5v5-A-ch64-uhd", "rev2-5v5-A-ch48-uhd", "rev2-5v5-A-ch80-uhd"] },
+    { t: "时间窗 15（推荐，现有合同）/ 10 分钟（需后端）· V1 兼容 5 s 采样", b: [], p: ["rev2-5v5-A-win15", "rev2-5v5-A-win10", "rev2-5v5-A-step5-v1"] },
+    { t: "数据源故障（斜纹）与缺样本 / 丢包 / 离线区分", b: [], p: ["rev2-5v5-src"] },
+    { t: "64 人两层：登录态完整 IP（最长 IPv4）@1080p / 1440×900", b: [], p: ["rev2-tournament-64-2layer-A-ipw-fhd", "rev2-tournament-64-2layer-A-ipw-wx", "rev2-tournament-64-2layer-B-ipw-fhd", "rev2-tournament-64-2layer-B-ipw-wx"] },
+    { t: "64 人 233：登录态完整 IP", b: [], p: ["rev2-tournament-64-233-A-ipw-fhd", "rev2-tournament-64-233-A-ipw-wx", "rev2-tournament-64-233-B-ipw-fhd", "rev2-tournament-64-233-B-ipw-wx"] },
+    { t: "64 人 332：登录态完整 IP", b: [], p: ["rev2-tournament-64-332-A-ipw-fhd", "rev2-tournament-64-332-A-ipw-wx", "rev2-tournament-64-332-B-ipw-fhd", "rev2-tournament-64-332-B-ipw-wx"] },
+    { t: "六队完整 IP · 64 人 Kiosk（IP 仍为 0）", b: [], p: ["rev2-tournament-6-A-ipw", "rev2-tournament-64-2layer-kiosk-ipw"] },
+    { t: "每选手统计与事件移到 诊断 → 延迟历史", b: [], p: ["rev2-diag-lat-stats"] },
+    { t: "共享时间选择器：框选缩放进入历史 / 预设 1h 历史", b: [], p: ["rev2-ping-zoom-history", "rev2-ping-history-1h"] },
+    { t: "高级 JSON：明文凭据被拒绝 / 封装形式", b: [], p: ["rev2-admin-C-json-plaintext", "rev2-admin-C-json-sealed"] },
+  ] },
   { h: "1. Event · 5v5", doc: "DECISION-REPORT §2.2", rows: [
     { t: "1080p 赛事全屏", b: ["match-5v5/screen-tournament__1080p__zh-CN__admin.png"], p: ["event-match-5v5-A-anom", "event-match-5v5-B-anom"] },
     { t: "1080p 正常场景", b: [], p: ["event-match-5v5-A-normal", "event-match-5v5-B-normal"] },
@@ -160,7 +174,9 @@ function metric(id) {
   if (r.rttPx) bits.push("RTT " + r.rttPx.toFixed(1) + "px");
   if (r.seats) bits.push("座位 " + r.seatsVisible + "/" + r.seats);
   if (r.targets) bits.push("首屏目标 " + r.targetsVisible + "/" + r.targets);
-  const bad = [r.errs?.length && "错误", r.hOverflow && "横向溢出", r.vOverflow && "纵向溢出", r.unexpectedTrunc?.length && "截断", r.overlaps && "重叠"].filter(Boolean);
+  if (r.ipTotal) bits.push("IP " + r.ipShown + "/" + r.ipTotal);
+  if (r.sparePct) bits.push("卡片下方剩余 " + r.sparePct + "%");
+  const bad = [r.errs?.length && "错误", r.hOverflow && "横向溢出", r.vOverflow && "纵向溢出", r.unexpectedTrunc?.length && "截断", r.overlaps && "重叠", r.teamOverflow && "队伍卡溢出"].filter(Boolean);
   bits.push(bad.length ? '<b class="bad">' + bad.join("/") + "</b>" : '<span class="ok">检查 0 问题</span>');
   return bits.join(" · ");
 }
@@ -173,16 +189,19 @@ for (const sec of SECTIONS) {
     body += '<div class="row"><h3>' + esc(row.t) + '</h3><div class="pair">';
     for (const b of row.b) {
       const src = path.join(baseDir, b);
-      if (!fs.existsSync(src)) { missing.push(b); continue; }
       const name = "base-" + b.replace(/[\/]/g, "_").replace(/\.png$/, ".jpg");
-      const r = await toJpeg(src, path.join(outDir, "img", name)); nb++;
+      let r;
+      if (fs.existsSync(src)) r = await toJpeg(src, path.join(outDir, "img", name));
+      else if (fs.existsSync(path.join(baseDir, name))) { fs.copyFileSync(path.join(baseDir, name), path.join(outDir, "img", name)); r = await page.evaluate(async (d) => { const im = new Image(); im.src = "data:image/jpeg;base64," + d; await im.decode(); return { w: im.naturalWidth, h: im.naturalHeight }; }, fs.readFileSync(path.join(baseDir, name)).toString("base64")); }
+      else { missing.push(b); continue; }
+      nb++;
       body += '<figure class="base"><figcaption><span class="tag b">当前产品 RC.2+P1</span> ' + esc(b) + " · " + r.w + "×" + r.h + '</figcaption><a href="img/' + name + '"><img loading="lazy" src="img/' + name + '"></a></figure>';
     }
     row.p.forEach((id, k) => {
       const src = path.join(protoDir, "proto", id + ".jpg");
       if (!fs.existsSync(src)) { missing.push(id); return; }
       fs.copyFileSync(src, path.join(outDir, "img", "proto-" + id + ".jpg"));
-      const tag = k === 0 && /-A-|^admin-A|^diag-A/.test(id) ? '<span class="tag r">原型 · 推荐</span>' : /-B-|^admin-[BC]|^diag-B|^topo-B|^infra-B|^ping-B/.test(id) ? '<span class="tag a">原型 · 备选</span>' : '<span class="tag r">原型</span>';
+      const tag = /^rev2-/.test(id) ? '<span class="tag r">原型 · rev2</span>' : k === 0 && /-A-|^admin-A|^diag-A/.test(id) ? '<span class="tag r">原型 · 推荐</span>' : /-B-|^admin-[BC]|^diag-B|^topo-B|^infra-B|^ping-B/.test(id) ? '<span class="tag a">原型 · 备选</span>' : '<span class="tag r">原型</span>';
       body += '<figure><figcaption>' + tag + " " + esc(id) + "<br><small>" + metric(id) + '</small></figcaption><a href="img/proto-' + id + '.jpg"><img loading="lazy" src="img/proto-' + id + '.jpg"></a></figure>';
     });
     body += "</div></div>";
@@ -197,9 +216,9 @@ if (prod) {
   prodTable = "<h2 id=\"prodmetrics\">当前产品空间测量（同一测量方法）</h2><table><thead><tr>" + keys.map((k) => "<th>" + esc(k) + "</th>").join("") + "</tr></thead><tbody>" + rows.map((r) => "<tr>" + keys.map((k) => "<td>" + esc(r[k] ?? "") + "</td>").join("") + "</tr>").join("") + "</tbody></table>";
 }
 
-const protoTable = "<h2 id=\"protometrics\">原型量化检查（108 个状态）</h2><table><thead><tr><th>状态</th><th>视口</th><th>图表%</th><th>读数%</th><th>面板%</th><th>最小字号</th><th>RTT px</th><th>座位</th><th>首屏目标</th><th>问题</th></tr></thead><tbody>" +
-  PM.map((r) => "<tr><td>" + esc(r.id) + "</td><td>" + r.w + "×" + r.h + "</td><td>" + r.chartPct + "</td><td>" + r.readPct + "</td><td>" + r.panelPct + "</td><td>" + r.minFont + "</td><td>" + (r.rttPx ? r.rttPx.toFixed(1) : "") + "</td><td>" + (r.seats ? r.seatsVisible + "/" + r.seats : "") + "</td><td>" + (r.targets ? r.targetsVisible + "/" + r.targets : "") + "</td><td>" +
-    ((r.errs?.length || 0) + (r.hOverflow ? 1 : 0) + (r.vOverflow ? 1 : 0) + (r.unexpectedTrunc?.length || 0) + (r.overlaps || 0) + (r.ipTexts || 0) + (r.links || 0)) + "</td></tr>").join("") + "</tbody></table>";
+const protoTable = "<h2 id=\"protometrics\">原型量化检查（${PM.length} 个状态）</h2><table><thead><tr><th>状态</th><th>视口</th><th>图表%</th><th>读数%</th><th>面板%</th><th>最小字号</th><th>RTT px</th><th>座位</th><th>登录态 IP</th><th>首屏目标</th><th>问题</th></tr></thead><tbody>" +
+  PM.map((r) => "<tr><td>" + esc(r.id) + "</td><td>" + r.w + "×" + r.h + "</td><td>" + r.chartPct + "</td><td>" + r.readPct + "</td><td>" + r.panelPct + "</td><td>" + r.minFont + "</td><td>" + (r.rttPx ? r.rttPx.toFixed(1) : "") + "</td><td>" + (r.seats ? r.seatsVisible + "/" + r.seats : "") + "</td><td>" + (r.ipTotal ? r.ipShown + "/" + r.ipTotal : "") + "</td><td>" + (r.targets ? r.targetsVisible + "/" + r.targets : "") + "</td><td>" +
+    ((r.errs?.length || 0) + (r.hOverflow ? 1 : 0) + (r.vOverflow ? 1 : 0) + (r.unexpectedTrunc?.length || 0) + (r.overlaps || 0) + (r.teamOverflow || 0) + (r.ipTexts || 0) + (r.links || 0)) + "</td></tr>").join("") + "</tbody></table>";
 
 const spec = fs.readFileSync(path.join(root, "DESIGN-SPEC.md"), "utf8");
 const report = fs.readFileSync(path.join(root, "DECISION-REPORT.md"), "utf8");

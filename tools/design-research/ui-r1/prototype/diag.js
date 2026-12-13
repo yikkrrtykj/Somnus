@@ -42,12 +42,32 @@
       ls.map(function (l) { return '<tr class="' + (l.arp === "conflict" ? "bad" : "") + '"><td class="mono">' + l.ip + '</td><td class="mono">' + l.mac + "</td><td>" + l.pool + "</td><td class=\"num\">" + l.exp + "</td><td>" + (l.arp === "match" ? '<span class="c-ok">✓ ' + L("一致", "match") + "</span>" : l.arp === "conflict" ? '<span class="c-crit">× ' + L("MAC 不一致", "MAC differs") + "</span>" : '<span class="muted">— ' + L("无 ARP", "no ARP") + "</span>") + '</td><td class="mono">' + l.port + "</td></tr>"; }).join("") + "</tbody></table></div></section>" +
       '<details class="card"><summary class="cb small" style="cursor:pointer">' + L("查看原始命令输出（只读，折叠）", "Raw command output (read-only, collapsed)") + '</summary><pre class="cb mono xs" style="margin:0;color:var(--t2)">Pool PLAYER :\n Utilization mark (high/low)    : 100 / 0\n Subnet size (first/next)       : 0 / 0\n Total addresses                : 1016\n Leased addresses               : ' + ps[0].used + "\n Excluded addresses             : 12\n ...</pre></details></div>";
   }
+  /* Moved here from the 5v5 big screen (review rev2): window statistics and the per-seat event list. */
+  function seatStats(p) {
+    var v = p.values.filter(function (x) { return x != null; }).sort(function (a, b) { return a - b; });
+    var lv = p.lossv.filter(function (x) { return x != null; }), miss = p.values.filter(function (x, i) { return x == null && p.lossv[i] == null; }).length;
+    var loss = lv.length ? lv.reduce(function (a, b) { return a + b; }, 0) / lv.length * 100 : null;
+    var k = function (t, val) { return "<span>" + t + " <b>" + val + "</b></span>"; };
+    return '<div class="kstats">' + k(L("窗口", "Window"), (S.ewin || 15) + " min · " + (S.step || 2) + " s") + k(L("均值", "Avg"), v.length ? P.fmtMs(v.reduce(function (a, b) { return a + b; }, 0) / v.length) + " ms" : "—") + k("P95", v.length ? P.fmtMs(v[Math.floor(v.length * .95)]) + " ms" : "—") + k(L("最大", "Max"), v.length ? P.fmtMs(v[v.length - 1]) + " ms" : "—") + k(L("丢包", "Loss"), loss == null ? "—" : loss.toFixed(1) + "%") + k(L("缺样本", "Missing"), miss + " / " + p.values.length) + "</div>";
+  }
+  function seatEvents(p) {
+    var step = S.step || 2, t = P.times(P.stepN(), step), ev = [], cur = null;
+    p.values.forEach(function (v, i) {
+      var l = p.lossv[i], kind = l != null && l > 0 ? "loss" : v != null && v >= P.LAT_BAD ? "lat" : v == null && l == null ? "miss" : null;
+      if (cur && cur.kind === kind) { cur.n++; if (v != null) cur.mx = Math.max(cur.mx, v); return; }
+      cur = kind ? { kind: kind, at: t[i], n: 1, mx: v || 0 } : null; if (cur) ev.push(cur);
+    });
+    ev = ev.filter(function (e) { return e.kind !== "lat" || e.n * step >= 10; }).reverse().slice(0, 8);
+    var name = { loss: L("丢包", "Loss"), lat: L("高延迟 ≥ ", "High latency ≥ ") + P.LAT_BAD + " ms", miss: L("缺样本（不是丢包）", "Missing samples (not loss)") };
+    return '<table class="tbl dense"><thead><tr><th>' + L("事件（按产品等级阈值，从趋势点计算 · 定义待后端统一）", "Events (product level thresholds, from trend points · definition pending backend)") + "</th><th>" + L("开始", "Start") + "</th><th>" + L("持续", "Duration") + '</th><th class="r">' + P.t("max") + "</th></tr></thead><tbody>" +
+      (ev.length ? ev.map(function (e) { return '<tr class="' + (e.kind === "loss" ? "bad" : e.kind === "lat" ? "deg" : "") + '"><td>' + name[e.kind] + "</td><td>" + P.fmtClock(e.at) + "</td><td>" + e.n * step + ' s</td><td class="r">' + (e.mx ? P.fmtMs(e.mx) + " ms" : "—") + "</td></tr>"; }).join("") : '<tr><td colspan="4" class="muted">' + L("所选窗口内无事件", "No events in the window") + "</td></tr>") + "</tbody></table>";
+  }
   function lat() {
     var sel = S.diagSel || { team: 2, seat: 3 }, p = P.players([sel.team], 5, S.scenario === "normal" ? "anom" : S.scenario)[sel.team][sel.seat - 1];
     return '<div class="grid" style="grid-template-columns:260px minmax(0,1fr);align-items:start"><section class="card"><h2>' + L("查询", "Query") + '</h2><div class="cb" style="display:grid;gap:10px"><label class="field"><span>' + L("队伍", "Team") + '</span><select class="in"><option>TEAM ' + String(sel.team).padStart(2, "0") + '</option></select></label><label class="field"><span>' + L("座位", "Seat") + '</span><select class="in"><option>' + sel.seat + " · " + p.name + '</option></select></label><label class="field"><span>' + L("时间范围", "Range") + '</span><select class="in"><option>' + L("最近 1 小时", "Last 1 h") + "</option><option>" + L("最近 6 小时", "Last 6 h") + "</option><option>" + L("本场比赛", "This match") + '</option></select></label><p class="xs muted" style="margin:0">' + L("从赛事监控点击座位直接进入本页并带入选择", "Clicking a seat in Event opens this page with the selection") + "</p></div></section>" +
       '<section class="card"><h2>TEAM ' + String(sel.team).padStart(2, "0") + " · #" + sel.seat + " " + P.esc(p.name) + ' <span class="mono xs muted">' + (p.ip || "") + '</span><span class="meta"><span class="tag" title="' + L("部分时间无法证明归属于本 Workspace，未读取（不是 0 值）", "Some periods cannot be attributed to this workspace and were not read (not zero)") + '">ⓘ ' + L("2 段未归属时间未读取", "2 unattributed periods skipped") + "</span></span></h2>" +
-      '<div class="cb">' + P.chart({ t: P.times(120, 5), unit: "ms", thr: [50, 100], lossTicks: true, title: p.name, series: [{ label: p.name, color: "#7FB2F0", values: p.values }] }, "", "height:240px") + "</div>" +
-      '<table class="tbl dense"><thead><tr><th>' + L("断线 / 高延迟记录", "Outage / high-latency log") + "</th><th>" + L("开始", "Start") + "</th><th>" + L("持续", "Duration") + '</th><th class="r">' + P.t("max") + "</th></tr></thead><tbody><tr class=\"deg\"><td>" + L("高延迟", "High latency") + "</td><td>15:23:05</td><td>7 min</td><td class=\"r\">134 ms</td></tr><tr><td>" + L("丢包", "Loss") + "</td><td>15:12:40</td><td>10 s</td><td class=\"r\">—</td></tr></tbody></table></section></div>";
+      '<div class="cb">' + seatStats(p) + P.chart({ t: P.times(P.stepN(), S.step || 2), unit: "ms", thr: [P.LAT_WARN, P.LAT_BAD], title: p.name, series: [{ label: p.name, color: "#7FB2F0", values: p.values, loss: p.lossv }] }, "", "height:240px") + "</div>" + seatEvents(p) +
+      "</section></div>";
   }
   function iperf() {
     var done = S.iperfDone;
