@@ -250,7 +250,7 @@ export function Chart({
   return (
     <div className="relative min-w-0" data-testid={testId} data-failed={failed ? "true" : "false"}>
       <div ref={box} className="min-w-0" style={{ minHeight: height }} />
-      {tooltip ? <div ref={tip} className="pointer-events-none absolute top-0 z-10 hidden whitespace-nowrap rounded border border-bg-3 bg-bg-0/95 px-1.5 py-1 text-[11px] leading-tight text-slate-200 shadow" data-testid={testId ? `${testId}-tooltip` : undefined} /> : null}
+      {tooltip ? <div ref={tip} className="pointer-events-none absolute top-0 z-10 hidden whitespace-nowrap rounded border border-bg-3 bg-bg-0/95 px-1.5 py-1 text-[11px] leading-tight text-slate-200 shadow" data-testid={testId ? `tooltip-${testId}` : undefined} /> : null}
       {failed ? (
         <div className="absolute inset-0 flex items-center justify-center bg-bg-0/70 text-xs font-medium text-state-critical" data-testid={testId ? `${testId}-failed` : undefined}>
           {failedText ?? tr("proto.common.collectionFailed")}
