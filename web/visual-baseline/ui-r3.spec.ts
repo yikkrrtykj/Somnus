@@ -123,6 +123,9 @@ test.describe.configure({ mode: "serial" });
 for (const st of STAGES) {
   test(`event screen ${st.layout}`, async ({ browser }) => {
     test.skip(!!ONLY && !ONLY.split(",").includes(st.id), "filtered");
+    // The previous suite ends with a simulated Prometheus outage: start from
+    // a recovered source so the captures show the layout, not the outage.
+    await setMode("normal");
     await applyStage(await signIn(), st);
     await new Promise((r) => setTimeout(r, 12_000));
     const bound = seats(st).length;
@@ -136,6 +139,7 @@ for (const st of STAGES) {
           if (view === "event" && size !== "1080p" && size !== "mobile") continue;
           await c.page.goto(route);
           await expect(c.page.getByTestId("tournament-screen")).toHaveAttribute("data-seats", "valid", { timeout: 30_000 });
+          if (view === "screen") await expect(c.page.getByTestId("screen-source")).toHaveAttribute("data-source", "ok", { timeout: 90_000 });
           await c.page.waitForTimeout(2500);
           const f = await screenFacts(c.page);
           const file = `${st.id}/${view}__${size}__${lang}.png`;
