@@ -10,7 +10,7 @@ import {
   type AlertEvent,
   type NotificationDelivery,
 } from "@/live/alerts";
-import { fmtDateTime } from "../format";
+import { fmtStampDateTime } from "../format";
 import { Panel } from "../ui";
 
 // V2.0-E E3: alert events (open first) and Feishu deliveries. Shadow mode
@@ -139,8 +139,8 @@ export function AlertsPanel({ ws }: { ws?: string }) {
                     <td className="pr-2 text-slate-400">
                       {t(`alerts.category.${e.category}`)}
                     </td>
-                    <td className="pr-2 font-mono text-[11px] text-slate-400">
-                      {fmtDateTime(Date.parse(e.problem_since), i18n.language)}
+                    <td className="pr-2 font-mono text-[11px] text-slate-400" data-testid={`alert-${e.id}-since`}>
+                      {fmtStampDateTime(e.problem_since, i18n.language)}
                     </td>
                     <td className={cn("whitespace-nowrap", eventTone(e))}>
                       {e.resolved_at
@@ -168,8 +168,8 @@ export function AlertsPanel({ ws }: { ws?: string }) {
                 data-testid={`delivery-${d.id}`}
                 data-state={d.state}
               >
-                <span className="font-mono text-[11px] text-slate-500">
-                  {fmtDateTime(Date.parse(d.created_at), i18n.language)}
+                <span className="font-mono text-[11px] text-slate-500" data-testid={`delivery-${d.id}-time`}>
+                  {fmtStampDateTime(d.created_at, i18n.language)}
                 </span>
                 <span className="text-slate-300">
                   {t(`alerts.kind.${d.kind}`)}

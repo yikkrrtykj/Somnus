@@ -98,12 +98,39 @@ function rawSeries(q: string, at: number): Series[] {
   return out;
 }
 
+// Outage switch (UX-03/UX-04): POST /__e2e/mode with "down" makes every
+// query fail with HTTP 503 as an unreachable Prometheus does; "normal"
+// restores the profiles. Only the E2E runner calls it.
+export type FakePromMode = "normal" | "down";
+let mode: FakePromMode = "normal";
+
+export async function setFakePromMode(m: FakePromMode): Promise<void> {
+  const r = await fetch(`http://127.0.0.1:${FAKE_PROM_PORT}/__e2e/mode`, { method: "POST", body: m });
+  if (!r.ok) throw new Error(`fake Prometheus mode ${m}: HTTP ${r.status}`);
+}
+
 export function startFakeProm(): Promise<Server> {
   const srv = createServer((req, res) => {
     let body = "";
     req.on("data", (c: Buffer) => (body += c.toString()));
     req.on("end", () => {
       const url = new URL(req.url ?? "/", "http://x");
+      if (url.pathname === "/__e2e/mode" && req.method === "POST") {
+        if (body !== "normal" && body !== "down") {
+          res.statusCode = 400;
+          res.end();
+          return;
+        }
+        mode = body;
+        res.end(mode);
+        return;
+      }
+      if (mode === "down" && url.pathname.startsWith("/api/v1/")) {
+        res.statusCode = 503;
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ status: "error", errorType: "unavailable", error: "e2e: Prometheus down" }));
+        return;
+      }
       const form = new URLSearchParams(req.method === "POST" ? body : url.search);
       const q = form.get("query") ?? "";
       // Debugging aid: FAKE_PROM_LOG=<file> records every query.

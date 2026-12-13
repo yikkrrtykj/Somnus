@@ -61,3 +61,46 @@ func TestKioskWANProjection(t *testing.T) {
 		}
 	}
 }
+
+// TestKioskWANInfraHealthAndSource (UX-02, UX-03): the event screen reads
+// the infrastructure counts and the Prometheus source state of the same
+// snapshot as the infrastructure view; a failed domain read is "error",
+// a partly failed one "partial", never a constant healthy state.
+func TestKioskWANInfraHealthAndSource(t *testing.T) {
+	mk := func(src map[string]SourceStatus) *Snapshot {
+		return &Snapshot{BuiltAt: "2026-12-07T10:00:01.000000000Z", Sources: src,
+			Summary: Summary{InfraTotal: 4, InfraUp: 3, InfraDown: 1, InfraUnknown: 0,
+				Domains: []DomainHealth{{Domain: "wan", ValidUntil: "2026-12-07T10:00:31.000000000Z"}, {Domain: "gateway", ValidUntil: "2026-12-07T10:00:21.000000000Z"}}}}
+	}
+	k := KioskWANOf(mk(map[string]SourceStatus{"wan": {State: "ok"}, "gateway": {State: "ok"}, "ha": {State: "unconfigured"}}))
+	if k.Infra != (KioskInfra{Total: 4, Normal: 3, Down: 1, Unknown: 0, ValidUntil: "2026-12-07T10:00:21.000000000Z"}) || k.Source != "ok" {
+		t.Fatalf("healthy snapshot: %+v %s", k.Infra, k.Source)
+	}
+	cases := []struct {
+		src  map[string]SourceStatus
+		want string
+	}{
+		{map[string]SourceStatus{"wan": {State: "error", Error: "unavailable"}, "gateway": {State: "partial"}}, "error"},
+		{map[string]SourceStatus{"wan": {State: "ok"}, "gateway": {State: "partial", Error: "timeout"}}, "partial"},
+		{map[string]SourceStatus{"wan": {State: "unconfigured"}}, "unconfigured"},
+		{map[string]SourceStatus{}, "unconfigured"},
+	}
+	for _, c := range cases {
+		if got := KioskWANOf(mk(c.src)).Source; got != c.want {
+			t.Fatalf("sources %+v: source %q, want %q", c.src, got, c.want)
+		}
+	}
+	// Counts only: the redacted body names no target.
+	raw, _ := json.Marshal(k)
+	var top map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &top)
+	var ih map[string]json.RawMessage
+	_ = json.Unmarshal(top["infra_health"], &ih)
+	for f := range ih {
+		switch f {
+		case "total", "normal", "down", "unknown", "valid_until":
+		default:
+			t.Fatalf("unexpected infra_health field %s", f)
+		}
+	}
+}

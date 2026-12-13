@@ -687,6 +687,7 @@ const enUS: Messages = {
       exit: "Exit",
       traffic: "WAN traffic",
       openLatency: "{{player}} ({{ip}}): open latency analysis",
+      source: { error: "Source disconnected", no_samples: "No live data", partial: "Source partly failing" },
     },
     stage: {
       title: "Event layout and team positions",
@@ -853,7 +854,7 @@ const enUS: Messages = {
         snapshotP95: "GET /live cumulative P95 (bucket bound)",
         sampleAge: "Compute time − newest probe sample",
         snmp: "Collection targets scheduled",
-        prometheus: "Requests; degraded when any were rejected",
+        prometheus: "Template query requests; alerts when source queries fail",
         sse: "Current subscribers",
         walBytes: "WAL file size",
         cpu: "Last health interval, one core = 100%",

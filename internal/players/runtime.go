@@ -31,6 +31,10 @@ type Published struct {
 	ValidUntil       string `json:"valid_until"`
 	// ComputeMs is the derivation's wall time (FDB evidence included).
 	ComputeMs float64 `json:"compute_ms"`
+	// Source is the state of the player-ping data source (UX-03): ok,
+	// error (the Prometheus query failed) or no_samples (the query
+	// succeeded but no probed seat has a current sample).
+	Source string `json:"source"`
 	View
 
 	validUntil            time.Time
@@ -48,6 +52,8 @@ type Projection struct {
 	Rows       [][]int          `json:"rows"`
 	Teams      []ProjectionTeam `json:"teams"`
 	Counts     map[string]int   `json:"counts"`
+	// Source: see Published.Source (no error text, no address).
+	Source string `json:"source"`
 }
 
 // ProjectionTeam is one team of the projection.
@@ -67,7 +73,7 @@ type ProjectionSeat struct {
 
 func (p *Published) projection() Projection {
 	out := Projection{Version: p.Version, ComputedAt: p.ComputedAt, ValidUntil: p.ValidUntil, Layout: p.Layout.ID,
-		TeamSize: p.Layout.TeamSize, Rows: p.Rows, Counts: p.Counts}
+		TeamSize: p.Layout.TeamSize, Rows: p.Rows, Counts: p.Counts, Source: p.Source}
 	for _, t := range p.Teams {
 		pt := ProjectionTeam{Team: t.Team}
 		for _, s := range t.Seats {
@@ -84,6 +90,45 @@ func (p *Published) projection() Projection {
 		out.Teams = append(out.Teams, pt)
 	}
 	return out
+}
+
+// Player data source states.
+const (
+	SourceOK        = "ok"
+	SourceError     = "error"
+	SourceNoSamples = "no_samples"
+)
+
+// PingJob is the Blackbox job of player targets.
+const PingJob = "player-ping"
+
+// SourceState is the player data source state of a view built from a Ping
+// view whose player-ping query ended with fetchErr: error when the query
+// failed; no_samples when it succeeded but every probed seat entry lacks
+// a current sample (Prometheus serves only old or no data); ok otherwise,
+// including a view without probed seats.
+func SourceState(fetchErr string, v View) string {
+	if fetchErr != "" {
+		return SourceError
+	}
+	measured, missing := 0, 0
+	for _, t := range v.Teams {
+		for _, s := range t.Seats {
+			for _, e := range s.Entries {
+				switch {
+				case e.PingKey == "":
+				case e.PingState == "" || e.PingState == "stale" || e.PingState == "unknown" || e.PingState == ping.StateExpired:
+					missing++
+				default:
+					measured++
+				}
+			}
+		}
+	}
+	if measured == 0 && missing > 0 {
+		return SourceNoSamples
+	}
+	return SourceOK
 }
 
 // KioskBody is the serialised projection.
@@ -544,7 +589,7 @@ func (r *Runtime) Refresh(ctx context.Context) {
 
 		p := &Published{
 			Workspace: j.ws, ConfigGeneration: j.gen, PingVersion: pv.Version,
-			ComputedAt: timefmt.Format(now), View: v, validUntil: vu,
+			ComputedAt: timefmt.Format(now), View: v, validUntil: vu, Source: SourceState(pv.SourceErrors[PingJob], v),
 			ComputeMs: float64(time.Since(began).Microseconds()) / 1000,
 		}
 		p.ValidUntil = timefmt.Format(p.validUntil)

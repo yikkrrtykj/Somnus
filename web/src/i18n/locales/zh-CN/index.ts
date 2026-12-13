@@ -687,6 +687,7 @@ const zhCN = {
       exit: "退出",
       traffic: "出口流量",
       openLatency: "{{player}}（{{ip}}）：查看延迟分析",
+      source: { error: "数据源断开", no_samples: "无实时数据", partial: "数据源部分异常" },
     },
     stage: {
       title: "本场布局与队伍站位",
@@ -853,7 +854,7 @@ const zhCN = {
         snapshotP95: "GET /live 累计 P95（分桶上界）",
         sampleAge: "计算时刻 − 最新探测样本",
         snmp: "当前调度的采集目标数",
-        prometheus: "请求总数；有拒绝时降级",
+        prometheus: "模板查询请求数；数据源查询失败时告警",
         sse: "当前订阅数",
         walBytes: "WAL 文件大小",
         cpu: "上一健康周期，单核 = 100%",

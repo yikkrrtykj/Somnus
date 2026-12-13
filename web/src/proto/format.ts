@@ -47,9 +47,19 @@ export function fmtTime(ts: number | null | undefined, lang: string): string {
   return new Date(ts * 1000).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 }
 
+// fmtDateTime takes Unix seconds (not milliseconds, as Date.parse returns);
+// for an RFC 3339 string use fmtStampDateTime.
 export function fmtDateTime(ts: number | null | undefined, lang: string): string {
-  if (ts === null || ts === undefined) return "—";
+  if (ts === null || ts === undefined || !Number.isFinite(ts)) return "—";
   return new Date(ts * 1000).toLocaleString(lang, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+}
+
+// fmtStampDateTime formats an RFC 3339 timestamp from the API; an empty or
+// unparsable value is "—", never a made-up date.
+export function fmtStampDateTime(s: string | null | undefined, lang: string): string {
+  if (!s) return "—";
+  const ms = Date.parse(s);
+  return Number.isFinite(ms) ? fmtDateTime(Math.floor(ms / 1000), lang) : "—";
 }
 
 // last: the newest non-null value of a series (and its index), so a gap at
