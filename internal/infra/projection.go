@@ -489,6 +489,7 @@ func Build(in BuildInput, now time.Time) *Snapshot {
 	if !newest.IsZero() {
 		s.SourceAt = stamp(newest)
 	}
+	annotateLineProbes(s)
 	s.Summary = summarize(cfg, s, in.Inventory, f, b)
 	s.BuiltAt = stamp(now)
 	v := Evaluate(s.Summary.Domains, now)
@@ -924,4 +925,22 @@ func resourceState(rs []DeviceResources) string {
 		return Healthy
 	}
 	return Unknown
+}
+
+// annotateLineProbes sets each WAN line's gateway probe state (VB-03): the
+// isp_gateway result on the line's gateway address, "none" without one.
+func annotateLineProbes(s *Snapshot) {
+	gw := map[string]string{}
+	for _, g := range s.Gateways {
+		if g.Kind == "isp_gateway" {
+			gw[g.Address] = g.State
+		}
+	}
+	for i := range s.WAN.Lines {
+		l := &s.WAN.Lines[i]
+		l.Probe = "none"
+		if st, ok := gw[l.Gateway]; ok && l.Gateway != "" {
+			l.Probe = st
+		}
+	}
 }

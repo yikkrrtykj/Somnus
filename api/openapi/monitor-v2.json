@@ -9814,6 +9814,18 @@
                       "type": "string",
                       "description": "B0 attribution state of the line's (device, ifIndex) at the evaluation instant."
                     },
+                    "probe": {
+                      "type": "string",
+                      "enum": [
+                        "up",
+                        "degraded",
+                        "down",
+                        "stale",
+                        "unknown",
+                        "none"
+                      ],
+                      "description": "RC.3 VB-03: state of the line's ISP gateway probe; none when the line has no gateway probe. The event screen's WAN lines (event_wan) carry the same field."
+                    },
                     "device_id": {
                       "type": "string"
                     },

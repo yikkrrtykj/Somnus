@@ -198,6 +198,11 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 		}
 		add(id, CheckFail, reason, p)
 	}
+	// VB-11: a credential stored as a bare value (a draft saved before
+	// RequireSecretInputs) is never applied.
+	for _, p := range PlaintextSecretPaths(cand) {
+		add("credentials", CheckFail, ReasonSecretPlaintext, map[string]any{"path": p})
+	}
 
 	// Schema and limits.
 	if cand.SchemaVersion != SchemaVersion {

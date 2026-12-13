@@ -55,7 +55,7 @@ func TestKioskWANProjection(t *testing.T) {
 	_ = json.Unmarshal(keys["lines"], &lines)
 	for k := range lines[0] {
 		switch k {
-		case "name", "role", "state", "rx_bps", "tx_bps", "rx_trend", "tx_trend":
+		case "name", "role", "state", "probe", "rx_bps", "tx_bps", "rx_trend", "tx_trend":
 		default:
 			t.Fatalf("unexpected line field %s", k)
 		}
@@ -102,5 +102,40 @@ func TestKioskWANInfraHealthAndSource(t *testing.T) {
 		default:
 			t.Fatalf("unexpected infra_health field %s", f)
 		}
+	}
+}
+
+// TestLineProbeState (VB-03): an ISP failure shows on its own line, on the
+// infrastructure view and the event screen, not only in the header count:
+// each line carries the state of its gateway probe (state only, never the
+// gateway address on the Kiosk body).
+func TestLineProbeState(t *testing.T) {
+	r := 1e6
+	line := func(id, gw string) WANLine {
+		return WANLine{Line: Line{ID: id, Name: id, Gateway: gw, Observation: ObservationLogical, State: LineCurrent},
+			In: Direction{BPS: &r}, Out: Direction{BPS: &r}, Quality: "ok"}
+	}
+	s := &Snapshot{
+		Gateways: []GatewayResult{
+			{GatewayTarget: GatewayTarget{Kind: "isp_gateway", Address: "203.0.113.1"}, State: Down},
+			{GatewayTarget: GatewayTarget{Kind: "isp_gateway", Address: "203.0.113.2"}, State: "up"},
+			{GatewayTarget: GatewayTarget{Kind: "core", Address: "203.0.113.3"}, State: Down},
+		},
+		WAN: WANResult{Lines: []WANLine{line("a", "203.0.113.1"), line("b", "203.0.113.2"), line("c", ""), line("d", "203.0.113.3")}},
+	}
+	annotateLineProbes(s)
+	want := []string{Down, "up", "none", "none"}
+	for i, w := range want {
+		if got := s.WAN.Lines[i].Probe; got != w {
+			t.Fatalf("line %s probe %q, want %q", s.WAN.Lines[i].ID, got, w)
+		}
+	}
+	k := KioskWANOf(s)
+	if k.Lines[0].Probe != Down || k.Lines[1].Probe != "up" {
+		t.Fatalf("kiosk lines: %+v", k.Lines)
+	}
+	raw, _ := json.Marshal(k)
+	if strings.Contains(string(raw), "203.0.113") {
+		t.Fatalf("kiosk body carries the gateway: %s", raw)
 	}
 }
