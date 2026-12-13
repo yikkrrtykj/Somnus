@@ -165,7 +165,10 @@ test("Infra on real data: configured lines without a traffic source are unknown 
   // The summary is not healthy while a key domain is unknown (D-R02).
   await expect(page.getByTestId("infra-health")).not.toHaveAttribute("data-state", "normal");
   // D-F01 WAN history: unbound lines have no attributed generation, so the
-  // whole range is gaps (never zero traffic).
+  // whole range is gaps (never zero traffic). UI-R2 (O6): the history is
+  // opened on demand, below the live lines.
+  await expect(page.getByTestId("wan-history")).toHaveCount(0);
+  await page.getByTestId("wan-history-toggle").click();
   await expect(page.getByTestId("wan-history-charts")).toBeVisible();
   for (const id of ["manual:ISP-A", "manual:ISP-B"]) {
     await expect(page.getByTestId(`wan-history-pick-${id}`)).toHaveAttribute("aria-pressed", "true");
@@ -314,9 +317,12 @@ async function tournamentLayouts(browser: Browser, sess: Awaited<ReturnType<type
   await expect(page.getByTestId("diag-no-outages")).toBeVisible();
   // D-F01: real DHCP / iPerf panels. The E2E stack configures no DHCP
   // server and leaves iPerf off: honest states, never simulated data.
+  // UI-R2 (O8): each tool has its own tab.
+  await page.getByTestId("diag-tab-dhcp").click();
   await expect(page.getByTestId("dhcp-state")).toHaveAttribute("data-state", "unconfigured");
   await expect(page.getByTestId("dhcp-unconfigured")).toBeVisible();
   await expect(page.getByTestId("dhcp-pools")).toHaveCount(0);
+  await page.getByTestId("diag-tab-iperf").click();
   await expect(page.getByTestId("iperf-disabled")).toBeVisible();
   await expect(page.getByTestId("iperf-start")).toHaveCount(0);
   await ctx.close();
