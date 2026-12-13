@@ -239,7 +239,8 @@ func (c cisco) Dashboard(ctx context.Context) (Dashboard, error) {
 	d := Dashboard{Kind: c.cfg.Kind, Warnings: []string{}}
 	optional := map[string]string{}
 	for _, kv := range [][2]string{{"conflicts", "show ip dhcp conflict"}, {"statistics", "show ip dhcp server statistics"},
-		{"excluded", "show running-config | include ^ip dhcp excluded-address"}} {
+		{"excluded", "show running-config | include ^ip dhcp excluded-address"},
+		{"svis", "show running-config | include ^interface |^ ip address"}} {
 		out, err := s.command(kv[1])
 		if err != nil {
 			return Dashboard{}, err
@@ -255,6 +256,15 @@ func (c cisco) Dashboard(ctx context.Context) (Dashboard, error) {
 	st := ParseCiscoStatistics(optional["statistics"])
 	d.Statistics = &st
 	AttachPoolAddresses(d.Pools, ParseCiscoExcluded(optional["excluded"]), d.Conflicts)
+	AttachPoolVLANs(d.Pools, ParseCiscoSVIs(optional["svis"]))
+	for _, w := range d.Warnings {
+		switch w {
+		case "unsupported:show ip dhcp conflict":
+			MarkPoolsUnknown(d.Pools, "conflicts")
+		case "unsupported:show running-config | include ^ip dhcp excluded-address":
+			MarkPoolsUnknown(d.Pools, "excluded_addresses")
+		}
+	}
 	d.Summary = summarize(d.Pools, d.Conflicts)
 	return d, nil
 }

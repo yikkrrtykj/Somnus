@@ -14,6 +14,7 @@ import (
 	"math"
 	"net/netip"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -46,6 +47,17 @@ type Pool struct {
 	Level             string   `json:"level"`
 	ExcludedAddresses []string `json:"excluded_addresses"`
 	Conflicts         []string `json:"conflicts"`
+	// VLAN, Interface and InterfaceAddress: the switch virtual interface
+	// whose configured subnet contains the whole pool range (show
+	// running-config). Set only on that evidence and only when exactly one
+	// SVI matches; never guessed from the pool name.
+	VLAN             int    `json:"vlan,omitempty"`
+	Interface        string `json:"interface,omitempty"`
+	InterfaceAddress string `json:"interface_address,omitempty"`
+	// Unknown names the values the device did not give (total, leased,
+	// excluded, excluded_addresses, conflicts): shown as unknown, never
+	// as 0.
+	Unknown []string `json:"unknown,omitempty"`
 }
 
 // Statistics are the server counters V1 shows.
@@ -174,14 +186,16 @@ var (
 	incomplete = regexp.MustCompile(`(?i)\bincomplete\b`)
 )
 
-func number(block, label string) int {
+// number reads "<label> : <n>"; ok is false when the device did not
+// print it.
+func number(block, label string) (int, bool) {
 	re := regexp.MustCompile(`(?im)^\s*` + regexp.QuoteMeta(label) + `\s*:\s*(\d+)\s*$`)
 	m := re.FindStringSubmatch(block)
 	if m == nil {
-		return 0
+		return 0, false
 	}
-	n, _ := strconv.Atoi(m[1])
-	return n
+	n, err := strconv.Atoi(m[1])
+	return n, err == nil
 }
 
 func clean(text string) string { return strings.ReplaceAll(text, "\r", "") }
@@ -197,8 +211,17 @@ func ParseCiscoPools(text string) []Pool {
 			end = starts[i+1][0]
 		}
 		block := src[m[1]:end]
-		p := Pool{Name: strings.TrimSpace(src[m[2]:m[3]]),
-			Total: number(block, "Total addresses"), Leased: number(block, "Leased addresses"), Excluded: number(block, "Excluded addresses")}
+		p := Pool{Name: strings.TrimSpace(src[m[2]:m[3]])}
+		for _, f := range []struct {
+			label, key string
+			dst        *int
+		}{{"Total addresses", "total", &p.Total}, {"Leased addresses", "leased", &p.Leased}, {"Excluded addresses", "excluded", &p.Excluded}} {
+			n, ok := number(block, f.label)
+			if !ok {
+				p.Unknown = append(p.Unknown, f.key)
+			}
+			*f.dst = n
+		}
 		if r := ipv4Range.FindStringSubmatch(block); r != nil {
 			p.Range = r[1] + " - " + r[2]
 		}
@@ -319,6 +342,108 @@ func AttachPoolAddresses(pools []Pool, excluded, conflicts []string) {
 		}
 		if len(pools[i].Conflicts) > 0 && pools[i].Level == LevelGood {
 			pools[i].Level = LevelWarn
+		}
+	}
+}
+
+// SVI is one switch virtual interface address of the running
+// configuration ("interface VlanN" with " ip address A M [secondary]").
+type SVI struct {
+	VLAN      int
+	Interface string
+	Prefix    netip.Prefix
+}
+
+var (
+	sviStart = regexp.MustCompile(`(?i)^interface\s+(Vlan(\d{1,4}))\s*$`)
+	sviAddr  = regexp.MustCompile(`(?i)^\s+ip\s+address\s+(\d{1,3}(?:\.\d{1,3}){3})\s+(\d{1,3}(?:\.\d{1,3}){3})(?:\s+secondary)?\s*$`)
+)
+
+// ParseCiscoSVIs parses "show running-config | include ^interface |^ ip
+// address": each address line belongs to the interface line before it
+// (every interface is listed, so a routed port's address never lands on
+// the SVI above it); addresses of non-VLAN interfaces are ignored.
+func ParseCiscoSVIs(text string) []SVI {
+	var out []SVI
+	cur, vlan := "", 0
+	for _, line := range strings.Split(clean(text), "\n") {
+		if m := sviStart.FindStringSubmatch(strings.TrimRight(line, " ")); m != nil {
+			cur = m[1]
+			vlan, _ = strconv.Atoi(m[2])
+			if vlan < 1 || vlan > 4094 {
+				cur = ""
+			}
+			continue
+		}
+		if !strings.HasPrefix(line, " ") {
+			cur = "" // another interface (or anything else) ends the block
+			continue
+		}
+		m := sviAddr.FindStringSubmatch(line)
+		if m == nil || cur == "" {
+			continue
+		}
+		a, err1 := netip.ParseAddr(m[1])
+		mask, err2 := netip.ParseAddr(m[2])
+		if err1 != nil || err2 != nil || !a.Is4() || !mask.Is4() {
+			continue
+		}
+		bits, ok := maskBits(mask)
+		if !ok {
+			continue
+		}
+		out = append(out, SVI{VLAN: vlan, Interface: cur, Prefix: netip.PrefixFrom(a, bits)})
+	}
+	return out
+}
+
+// maskBits converts a contiguous dotted netmask to a prefix length.
+func maskBits(m netip.Addr) (int, bool) {
+	v := u32(m)
+	n := 0
+	for v&0x80000000 != 0 {
+		n++
+		v <<= 1
+	}
+	return n, v == 0
+}
+
+// AttachPoolVLANs sets the SVI of every pool whose whole range lies in
+// exactly one SVI subnet (one VLAN); otherwise the VLAN stays unknown.
+func AttachPoolVLANs(pools []Pool, svis []SVI) {
+	for i := range pools {
+		lo, hi, ok := parseRange(pools[i].Range)
+		if !ok {
+			continue
+		}
+		var hit *SVI
+		vlans := map[int]bool{}
+		for j := range svis {
+			p := svis[j].Prefix
+			if p.Contains(fromU32(lo)) && p.Contains(fromU32(hi)) {
+				vlans[svis[j].VLAN] = true
+				if hit == nil {
+					hit = &svis[j]
+				}
+			}
+		}
+		if hit == nil || len(vlans) != 1 {
+			continue
+		}
+		pools[i].VLAN, pools[i].Interface = hit.VLAN, hit.Interface
+		pools[i].InterfaceAddress = hit.Prefix.String()
+		pools[i].Subnet = hit.Prefix.Masked().String()
+	}
+}
+
+// MarkPoolsUnknown records values a failed or unsupported optional
+// command left unknown for every pool.
+func MarkPoolsUnknown(pools []Pool, keys ...string) {
+	for i := range pools {
+		for _, k := range keys {
+			if !slices.Contains(pools[i].Unknown, k) {
+				pools[i].Unknown = append(pools[i].Unknown, k)
+			}
 		}
 	}
 }

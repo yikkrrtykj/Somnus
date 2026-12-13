@@ -266,8 +266,10 @@ async function tournamentLayouts(browser: Browser, sess: Awaited<ReturnType<type
         // the seats are honestly stale (never healthy).
         await expect(page.getByTestId("seat-1-1")).toHaveAttribute("data-state", "normal", { timeout: 45_000 });
         await expect(page.getByTestId("seat-1-1")).toHaveAttribute("data-trend", "ok", { timeout: 45_000 });
-        await expect(page.getByTestId("seat-2-1")).toHaveAttribute("data-state", "critical");
-        await expect(page.getByTestId("seat-2-1")).toHaveAttribute("data-status", "offline");
+        // RC.4: a seat never successfully probed is grey (offline_expired,
+        // V1 red grace), not red; red needs a recent trusted success.
+        await expect(page.getByTestId("seat-2-1")).toHaveAttribute("data-state", "unknown");
+        await expect(page.getByTestId("seat-2-1")).toHaveAttribute("data-status", "offline_expired");
         await expect(page.getByTestId("seat-2-2")).toHaveAttribute("data-status", "latency");
         await expect(page.getByTestId("seat-1-1-ip")).toHaveText(STATIC_SEATS["1-1"] ?? "");
         // D-R02: a seat without a player is never counted as healthy.
@@ -518,7 +520,7 @@ test("event layout and team positions are set in 管理 → 本场布局 (all la
   await expect(kiosk.getByTestId("tournament-screen")).toHaveAttribute("data-layout", "tournament-64-233");
   for (const [ri, row] of want.entries()) await expect.poll(() => rowOrder(kiosk, ri)).toEqual(row);
   // D-R04: real seat states, but no address and no link on the Kiosk.
-  await expect(kiosk.getByTestId("seat-2-1")).toHaveAttribute("data-state", "critical", { timeout: 45_000 });
+  await expect(kiosk.getByTestId("seat-2-1")).toHaveAttribute("data-status", "offline_expired", { timeout: 45_000 });
   await expect(kiosk.locator("[data-testid$=-ip], [data-testid$=-link]")).toHaveCount(0);
   await expect(kiosk.locator("body")).not.toContainText(/\b10\.99\.\d+\.\d+\b/);
   // D-F01: the Kiosk WAN panel comes from event_wan (names and rates only).

@@ -134,6 +134,9 @@ func loadOutputs(dir string) (map[string]string, error) {
 		"show ip dhcp conflict":          "IP address        Detection method   Detection time          VRF\n198.18.0.77       Ping               Dec 13 2026 09:40 AM\n",
 		"show ip dhcp server statistics": section(string(aux), "show ip dhcp server statistics"),
 		"show running-config | include ^ip dhcp excluded-address": section(string(aux), "show running-config | include ^ip dhcp excluded-address"),
+		// Synthetic (no V1 capture of this command): SVIs of the sanitized
+		// pools, a routed port with an address of its own, an SVI without.
+		"show running-config | include ^interface |^ ip address": "interface Vlan1\n no ip address\ninterface Vlan10\n ip address 198.18.0.1 255.255.255.0\ninterface Vlan20\n ip address 198.18.1.1 255.255.255.0\ninterface GigabitEthernet1/0/48\n ip address 198.18.2.1 255.255.255.0\n",
 		"show ip dhcp binding": bind.String(),
 		"show ip arp":          arp.String(),
 	}, nil

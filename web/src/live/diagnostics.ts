@@ -19,6 +19,12 @@ export interface DHCPPool {
   level: "good" | "warn" | "bad";
   excluded_addresses: string[] | null;
   conflicts: string[] | null;
+  // RC.4: the SVI whose subnet holds the whole range (evidence only).
+  vlan?: number;
+  interface?: string;
+  interface_address?: string;
+  // Values the device did not give (shown as unknown, never 0).
+  unknown?: string[];
 }
 
 export interface DHCPDashboard {
