@@ -5,6 +5,7 @@ import { Chart } from "../Chart";
 import { fmtMs, fmtPct, fmtTime } from "../format";
 import { setParam, useHashRoute, useTime } from "../time";
 import { Panel } from "../ui";
+import { cn } from "@/lib/utils";
 import { findLayout, teamName } from "@/live/layouts";
 import { domainView, useLive, useNow } from "@/live/live";
 import { flatten, outages as findOutages, useHistory, windowOf } from "@/live/history";
@@ -83,19 +84,40 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
             {t("live.diag.unattributed", { n: series.unattributed.length })}
           </p>
         ) : null}
+        <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0">
         <Chart
           testId="diag-chart"
           t={flat.t}
           range={windowOf(hist.data)}
           unit="ms"
-          height={220}
+          height={300}
           yFloor={50}
           series={[
             { label: t("proto.ping.rtt"), color: "#38BDF8", values: flat.rtt },
             { label: t("proto.ping.loss"), color: "#EF4444", values: flat.loss.map((x) => (x !== null && x > 0 ? x : null)), bars: true },
           ]}
         />
-        <h3 className="mt-2 text-xs font-semibold text-slate-300">{t("proto.diag.outages")}</h3>
+        </div>
+        <div className="min-w-0">
+        {stats ? (
+          <dl className="mb-2 grid grid-cols-4 gap-2 text-xs tabular-nums" data-testid="diag-stat-grid">
+            {(
+              [
+                ["avg", fmtMs(stats.rtt_avg_ms)],
+                ["p95", fmtMs(stats.rtt_p95_ms)],
+                ["max", fmtMs(stats.rtt_max_ms)],
+                ["loss", fmtPct(stats.loss === null ? null : stats.loss * 100, 1)],
+              ] as [string, string][]
+            ).map(([k, v]) => (
+              <div key={k}>
+                <dt className="text-[11px] text-slate-400">{t(`proto.ping.${k}` as "proto.ping.avg")}</dt>
+                <dd className="text-base font-semibold text-slate-100">{v}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+        <h3 className="text-xs font-semibold text-slate-300">{t("proto.diag.outages")}</h3>
         {outs.length ? (
           <ul className="mt-1 space-y-0.5 text-xs tabular-nums text-slate-300" data-testid="diag-outages">
             {outs.map((o) => (
@@ -109,46 +131,71 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
             {t("proto.diag.noOutages")}
           </p>
         )}
+        </div>
+        </div>
       </>
     );
 
+  const tool = (TOOLS as readonly string[]).includes(params.get("tool") ?? "") ? (params.get("tool") as Tool) : "latency";
   return (
-    <div className="grid grid-cols-1 gap-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]" data-testid="view-diagnostics">
-      <Panel
-        testId="diag-latency"
-        title={t("proto.diag.latency")}
-        extra={
-          <>
-            <label className="flex items-center gap-1">
-              {t("proto.diag.team")}
-              <select className={sel} value={team} onChange={(e) => setTeam(Number(e.target.value))} data-testid="diag-team">
-                {teams.map((n) => (
-                  <option key={n} value={n}>
-                    {teamName(n)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex items-center gap-1">
-              {t("proto.diag.seat")}
-              <select className={sel} value={seat} onChange={(e) => setSeat(Number(e.target.value))} data-testid="diag-seat">
-                {Array.from({ length: layout?.teamSize ?? 5 }, (_, i) => i + 1).map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </>
-        }
-      >
-        {body}
-      </Panel>
-      <div className="grid content-start gap-2">
-        <AlertsPanel ws={ws} />
+    <div className="grid grid-cols-1 gap-2" data-testid="view-diagnostics" data-tool={tool}>
+      {/* O8: one tool per tab, each with the whole work area. */}
+      <nav className="flex flex-wrap items-center gap-1 border-b border-bg-3" role="tablist" aria-label={t("proto.diag.tools")}>
+        {TOOLS.map((x) => (
+          <button
+            key={x}
+            type="button"
+            role="tab"
+            aria-selected={tool === x}
+            className={cn("-mb-px h-8 border-b-2 px-3 text-xs", tool === x ? "border-sky-400 text-slate-100" : "border-transparent text-slate-400 hover:text-slate-200")}
+            onClick={() => setParam("tool", x === "latency" ? undefined : x)}
+            data-testid={`diag-tab-${x}`}
+          >
+            {t(`proto.diag.tab.${x}` as "proto.diag.tab.latency")}
+          </button>
+        ))}
+      </nav>
+      {tool === "latency" ? (
+        <Panel
+          testId="diag-latency"
+          title={t("proto.diag.latency")}
+          extra={
+            <>
+              <label className="flex items-center gap-1">
+                {t("proto.diag.team")}
+                <select className={sel} value={team} onChange={(e) => setTeam(Number(e.target.value))} data-testid="diag-team">
+                  {teams.map((n) => (
+                    <option key={n} value={n}>
+                      {teamName(n)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-1">
+                {t("proto.diag.seat")}
+                <select className={sel} value={seat} onChange={(e) => setSeat(Number(e.target.value))} data-testid="diag-seat">
+                  {Array.from({ length: layout?.teamSize ?? 5 }, (_, i) => i + 1).map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          }
+        >
+          {body}
+        </Panel>
+      ) : tool === "dhcp" ? (
         <DHCPPanel ws={ws} />
+      ) : tool === "iperf" ? (
         <IPerfPanel ws={ws} />
-      </div>
+      ) : (
+        <AlertsPanel ws={ws} />
+      )}
     </div>
   );
 }
+
+const TOOLS = ["latency", "dhcp", "iperf", "alerts"] as const;
+type Tool = (typeof TOOLS)[number];

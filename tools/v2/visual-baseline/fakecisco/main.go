@@ -115,7 +115,13 @@ func loadOutputs(dir string) (map[string]string, error) {
 	bind.WriteString("Bindings from all pools not associated with VRF:\nIP address      Client-ID/              Lease expiration        Type       State      Interface\n                Hardware address/\n                User name\n")
 	arp.WriteString("Protocol  Address          Age (min)  Hardware Addr   Type   Interface\n")
 	for i := 11; i <= 76; i++ {
-		bind.WriteString("198.18.0." + strconv.Itoa(i) + "     0100.5e00." + fmt.Sprintf("%04x", i) + "       Dec 14 2026 10:00 AM    Automatic  Active     Vlan10\n")
+		bind.WriteString("198.18.0." + strconv.Itoa(i) + "     01aa.bbcc.00" + fmt.Sprintf("%02x.%02x", i/256, i%256) + "       Dec 14 2026 10:00 AM    Automatic  Active     Vlan10\n")
+	}
+	// A text client identifier (wrapped, as IOS prints it): never a MAC.
+	bind.WriteString("198.18.0.77     0063.6973.636f.2d30.    Infinite                Manual     Active     Unknown\n                3030.632e.3239.6431.\n                3130\n")
+	arp.WriteString("Internet  198.18.0.1               -   00a3.d1ee.0041  ARPA   Vlan10\n")
+	for i := 11; i <= 20; i++ {
+		arp.WriteString("Internet  198.18.0." + strconv.Itoa(i) + "        2   aabb.cc00." + fmt.Sprintf("%04x", i) + "  ARPA   Vlan10\n")
 	}
 	for i := 150; i <= 152; i++ {
 		arp.WriteString("Internet  198.18.0." + strconv.Itoa(i) + "        3   aabb.cc00." + fmt.Sprintf("%04x", i) + "  ARPA   Vlan10\n")

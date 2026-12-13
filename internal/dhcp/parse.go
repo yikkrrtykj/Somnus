@@ -56,10 +56,75 @@ type Statistics struct {
 	MalformedMessages int `json:"malformed_messages"`
 }
 
-// Binding is one active lease or one observed neighbour.
+// Binding is one active lease or one observed neighbour. IP and Detail
+// (the row as read) are the V1 contract; the other fields are the row's
+// columns as parsed (UI-R2-E), empty when the device did not print them or
+// the row could not be read column by column (then only Detail is kept).
 type Binding struct {
 	IP     string `json:"ip"`
 	Detail string `json:"detail"`
+	// Lease ("show ip dhcp binding") columns.
+	ClientID string `json:"client_id,omitempty"`
+	// MAC is set only on evidence: a client identifier of hardware type 1
+	// (Ethernet, 01 + six octets) or an ARP hardware address. Any other
+	// client identifier is never turned into a MAC.
+	MAC       string `json:"mac,omitempty"`
+	MACSource string `json:"mac_source,omitempty"` // client_id_type1, arp
+	Expires   string `json:"expires,omitempty"`    // as printed ("Infinite" included)
+	Type      string `json:"type,omitempty"`       // Automatic, Manual, ...
+	State     string `json:"state,omitempty"`      // Active, Selecting, ...
+	Interface string `json:"interface,omitempty"`  // Vlan10 (L3 interface, never a switch port)
+	// ARP ("show ip arp") columns: age in minutes, nil for "-" (own).
+	AgeMinutes *int `json:"age_minutes,omitempty"`
+}
+
+// leaseColumns: <client-id> <expiration> <type> [<state> [<interface>]].
+// Expiration is "Infinite" or "Mon DD YYYY HH:MM AM" (IOS / IOS-XE).
+var leaseColumns = regexp.MustCompile(`^(\S+)\s+(Infinite|[A-Z][a-z]{2}\s+\d{1,2}\s+\d{4}\s+\d{1,2}:\d{2}(?:\s*[AP]M)?)\s+([A-Za-z]+)(?:\s+([A-Za-z]+))?(?:\s+(\S+))?\s*$`)
+
+// clientIDContinuation: a wrapped client identifier (IOS breaks long
+// identifiers over several lines of dotted hex groups).
+var clientIDContinuation = regexp.MustCompile(`^\s+([0-9A-Fa-f]{1,4}(?:\.[0-9A-Fa-f]{1,4})*\.?)\s*$`)
+
+// MACFromClientID returns the MAC of an RFC 2132 client identifier of
+// hardware type 1 (01 followed by exactly six octets), else "".
+func MACFromClientID(id string) string {
+	hex := strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(id, ".", ""), ":", ""))
+	if len(hex) != 14 || !strings.HasPrefix(hex, "01") {
+		return ""
+	}
+	for _, c := range hex {
+		if !strings.ContainsRune("0123456789abcdef", c) {
+			return ""
+		}
+	}
+	return formatMAC(hex[2:])
+}
+
+// formatMAC renders 12 hex digits as aa:bb:cc:dd:ee:ff.
+func formatMAC(hex string) string {
+	var b strings.Builder
+	for i := 0; i < 12; i += 2 {
+		if i > 0 {
+			b.WriteByte(':')
+		}
+		b.WriteString(hex[i : i+2])
+	}
+	return b.String()
+}
+
+// normalizeMAC accepts aabb.ccdd.eeff, aa:bb:cc:dd:ee:ff or aa-bb-...; "" otherwise.
+func normalizeMAC(s string) string {
+	hex := strings.ToLower(strings.NewReplacer(".", "", ":", "", "-", "").Replace(s))
+	if len(hex) != 12 {
+		return ""
+	}
+	for _, c := range hex {
+		if !strings.ContainsRune("0123456789abcdef", c) {
+			return ""
+		}
+	}
+	return formatMAC(hex)
 }
 
 func round1(v float64) float64 { return math.Round(v*10) / 10 }
@@ -273,17 +338,33 @@ func ParseCiscoStatistics(text string) Statistics {
 		ExpiredBindings: val("Expired bindings"), MalformedMessages: val("Malformed messages")}
 }
 
-// ParseCiscoBindings parses the active leases of "show ip dhcp binding".
+// ParseCiscoBindings parses the active leases of "show ip dhcp binding"
+// (IOS and IOS-XE layouts, wrapped client identifiers joined).
 func ParseCiscoBindings(text string) []Binding {
 	seen := map[string]bool{}
 	out := []Binding{}
+	last := -1 // index of the row a continuation line belongs to
 	for _, line := range strings.Split(clean(text), "\n") {
+		if m := clientIDContinuation.FindStringSubmatch(line); m != nil && last >= 0 && strings.HasSuffix(out[last].ClientID, ".") {
+			b := &out[last]
+			b.ClientID += m[1]
+			b.Detail = strings.TrimSpace(b.Detail + " " + m[1])
+			if !strings.HasSuffix(b.ClientID, ".") {
+				b.MAC = MACFromClientID(b.ClientID)
+				if b.MAC != "" {
+					b.MACSource = "client_id_type1"
+				}
+			}
+			continue
+		}
 		m := bindingRow.FindStringSubmatch(line)
 		if m == nil {
+			last = -1
 			continue
 		}
 		a, err := netip.ParseAddr(m[1])
 		if err != nil || !a.Is4() || seen[a.String()] {
+			last = -1
 			continue
 		}
 		seen[a.String()] = true
@@ -291,7 +372,15 @@ func ParseCiscoBindings(text string) []Binding {
 		if len(detail) > 512 {
 			detail = detail[:512]
 		}
-		out = append(out, Binding{IP: a.String(), Detail: detail})
+		b := Binding{IP: a.String(), Detail: detail}
+		if c := leaseColumns.FindStringSubmatch(detail); c != nil {
+			b.ClientID, b.Expires, b.Type, b.State, b.Interface = c[1], c[2], c[3], c[4], c[5]
+			if mac := MACFromClientID(b.ClientID); mac != "" {
+				b.MAC, b.MACSource = mac, "client_id_type1"
+			}
+		}
+		out = append(out, b)
+		last = len(out) - 1
 		if len(out) >= MaxBindings {
 			break
 		}
@@ -317,10 +406,18 @@ func ParseCiscoARP(text string) []Binding {
 		}
 		seen[a.String()] = true
 		detail := "ARP " + m[3]
-		if iface := strings.TrimSpace(spaces.ReplaceAllString(m[4], " ")); iface != "" {
+		iface := strings.TrimSpace(spaces.ReplaceAllString(m[4], " "))
+		if iface != "" {
 			detail += " · " + iface
 		}
-		out = append(out, Binding{IP: a.String(), Detail: detail})
+		b := Binding{IP: a.String(), Detail: detail, Interface: iface}
+		if mac := normalizeMAC(m[3]); mac != "" {
+			b.MAC, b.MACSource = mac, "arp"
+		}
+		if age, err := strconv.Atoi(m[2]); err == nil && age >= 0 {
+			b.AgeMinutes = &age
+		}
+		out = append(out, b)
 		if len(out) >= MaxBindings {
 			break
 		}

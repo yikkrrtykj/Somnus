@@ -52,7 +52,16 @@ export interface DHCPView {
 
 export interface DHCPBinding {
   ip: string;
-  detail: string;
+  detail: string; // the row as read (technical detail)
+  // Parsed columns (UI-R2-E); absent when the device did not print them.
+  client_id?: string;
+  mac?: string; // only on evidence (client id of hardware type 1, or ARP)
+  mac_source?: "client_id_type1" | "arp";
+  expires?: string;
+  type?: string;
+  state?: string;
+  interface?: string; // L3 interface, never a switch port
+  age_minutes?: number;
 }
 
 export interface DHCPLeases {
