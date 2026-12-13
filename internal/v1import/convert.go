@@ -415,10 +415,18 @@ func convert(doc map[string]any, mapping []Entry, env map[string]string, hasEnv 
 		inf.ISP.WANKeywords = kw
 		c.field("isp.wan_if_filter", "/infra/isp/wan_keywords", FieldConverted, false, "operator WAN interface filter")
 	}
-	defaultBW, hasDefault := positive(isp["max_bandwidth_mbps"])
+	defDown, defUp, defSplit, hasDefault := bandwidth(isp["max_bandwidth_mbps"])
 	var gateways []infra.GatewayFile
 	gwNames := map[string]bool{}
-	addGW := func(name, kind, addr string) {
+	gwByKey := map[string]string{}
+	// addGW adds one ICMP gateway per kind and address (infra.Validate
+	// rejects a repeat); for a repeat it returns the existing gateway's
+	// name and false.
+	addGW := func(name, kind, addr string) (string, bool) {
+		key := kind + "|" + addr
+		if prev, ok := gwByKey[key]; ok {
+			return prev, false
+		}
 		if name == "" {
 			name = addr
 		}
@@ -427,7 +435,9 @@ func convert(doc map[string]any, mapping []Entry, env map[string]string, hasEnv 
 			name = fmt.Sprintf("%s-%d", base, i)
 		}
 		gwNames[name] = true
+		gwByKey[key] = name
 		gateways = append(gateways, infra.GatewayFile{Name: name, Kind: kind, Address: addr})
+		return name, true
 	}
 	links, _ := isp["links"].([]any)
 	lineNames := map[string]bool{}
@@ -454,8 +464,11 @@ func convert(doc map[string]any, mapping []Entry, env map[string]string, hasEnv 
 		if gw != "" {
 			if a, ok := ipv4(gw); ok {
 				line.Gateway = a
-				addGW(name, "isp_gateway", a)
-				c.field(field+".ping", "/infra/gateways", FieldConverted, false, "ISP gateway ICMP target (infra-isp-ping)")
+				if prev, added := addGW(name, "isp_gateway", a); added {
+					c.field(field+".ping", "/infra/gateways", FieldConverted, false, "ISP gateway ICMP target (infra-isp-ping)")
+				} else {
+					c.field(field+".ping", "/infra/gateways", FieldConverted, false, "same ISP ping target as gateway %q: one ICMP gateway serves both lines", prev)
+				}
 			} else {
 				c.field(field+".ping", "", FieldNeedsInput, false, "ISP ping target is not IPv4")
 			}
@@ -473,9 +486,15 @@ func convert(doc map[string]any, mapping []Entry, env map[string]string, hasEnv 
 				inf.ISP.Lines = append(inf.ISP.Lines, line)
 			}
 			c.field(field+".name", "/infra/isp/lines", FieldConverted, false, "metadata bound to a discovered line by name/WAN IP (frozen ISP model)")
-			if bw, ok := positive(m["bandwidth_mbps"]); ok {
-				inf.ISP.Capacity = append(inf.ISP.Capacity, infra.CapacityFile{ISP: name, DownMbps: &bw, UpMbps: ptr(bw), Source: "v1_port_speed"})
-				c.field(field+".bandwidth_mbps", "/infra/isp/capacity", FieldConverted, false, "V1 port speed override applies to both directions")
+			if down, up, split, ok := bandwidth(m["bandwidth_mbps"]); ok {
+				inf.ISP.Capacity = append(inf.ISP.Capacity, infra.CapacityFile{ISP: name, DownMbps: &down, UpMbps: &up, Source: "v1_port_speed"})
+				note := "V1 port speed override applies to both directions"
+				if split {
+					note = "V1 port speed override, down/up"
+				}
+				c.field(field+".bandwidth_mbps", "/infra/isp/capacity", FieldConverted, false, note)
+			} else if str(m["bandwidth_mbps"]) != "" {
+				c.field(field+".bandwidth_mbps", "", FieldNeedsInput, false, "not a positive Mbps value or down/up pair: enter the contracted bandwidth")
 			}
 		}
 		if _, present := m["level"]; present {
@@ -483,8 +502,14 @@ func convert(doc map[string]any, mapping []Entry, env map[string]string, hasEnv 
 		}
 	}
 	if hasDefault {
-		inf.ISP.Capacity = append(inf.ISP.Capacity, infra.CapacityFile{ISP: "*", DownMbps: &defaultBW, UpMbps: ptr(defaultBW), Source: "v1_default"})
-		c.field("isp.max_bandwidth_mbps", "/infra/isp/capacity", FieldConverted, false, "wildcard default: shown, untrusted for utilisation (V2 never assumes 1 Gbps)")
+		inf.ISP.Capacity = append(inf.ISP.Capacity, infra.CapacityFile{ISP: "*", DownMbps: &defDown, UpMbps: &defUp, Source: "v1_default"})
+		note := "wildcard default: shown, untrusted for utilisation (V2 never assumes 1 Gbps)"
+		if defSplit {
+			note = "wildcard default, down/up: shown, untrusted for utilisation (V2 never assumes 1 Gbps)"
+		}
+		c.field("isp.max_bandwidth_mbps", "/infra/isp/capacity", FieldConverted, false, note)
+	} else if str(isp["max_bandwidth_mbps"]) != "" {
+		c.field("isp.max_bandwidth_mbps", "", FieldNeedsInput, false, "not a positive Mbps value or down/up pair: V1 fell back to 1000 Mbps, V2 keeps capacity Unknown until it is entered")
 	} else {
 		c.field("isp.max_bandwidth_mbps", "", FieldNotApplicable, false, "absent: V1 assumed 1000 Mbps, V2 keeps capacity Unknown")
 	}
@@ -516,6 +541,7 @@ func convert(doc map[string]any, mapping []Entry, env map[string]string, hasEnv 
 	inf.Gateways = gateways
 	traffic := section(doc, "traffic")
 	if items, ok := traffic["tunnels"].([]any); ok {
+		seen := map[string]int{}
 		for i, item := range items {
 			m, _ := item.(map[string]any)
 			t := infra.TunnelFile{Name: str(m["name"]), Target: str(m["instance"]), Interface: str(m["if_name"]), ConfiguredISP: str(m["egress_isp"])}
@@ -523,11 +549,18 @@ func convert(doc map[string]any, mapping []Entry, env map[string]string, hasEnv 
 				c.field(fmt.Sprintf("traffic.tunnels[%d]", i), "", FieldNeedsInput, false, "invalid tunnel entry; not converted")
 				continue
 			}
+			key := t.Target + "|" + strings.ToLower(t.Interface)
+			if j, dup := seen[key]; dup {
+				c.field(fmt.Sprintf("traffic.tunnels[%d]", i), "", FieldConflict, true, "same instance and interface as traffic.tunnels[%d]; not converted", j)
+				continue
+			}
+			seen[key] = i
 			inf.Tunnels = append(inf.Tunnels, t)
 			c.field(fmt.Sprintf("traffic.tunnels[%d]", i), "/infra/tunnels", FieldConverted, false, "Remote OB tunnel; configured ISP is a label only")
 		}
 	}
 	if items, ok := traffic["business_vlans"].([]any); ok {
+		seen := map[string]int{}
 		for i, item := range items {
 			m, _ := item.(map[string]any)
 			vlan, _ := strconv.Atoi(str(m["vlan"]))
@@ -536,6 +569,12 @@ func convert(doc map[string]any, mapping []Entry, env map[string]string, hasEnv 
 				c.field(fmt.Sprintf("traffic.business_vlans[%d]", i), "", FieldNeedsInput, false, "invalid business VLAN entry; not converted")
 				continue
 			}
+			key := fmt.Sprintf("%s|%d", v.Target, vlan)
+			if j, dup := seen[key]; dup {
+				c.field(fmt.Sprintf("traffic.business_vlans[%d]", i), "", FieldConflict, true, "same target and VLAN as traffic.business_vlans[%d]; not converted", j)
+				continue
+			}
+			seen[key] = i
 			inf.BusinessVLANs = append(inf.BusinessVLANs, v)
 			c.field(fmt.Sprintf("traffic.business_vlans[%d]", i), "/infra/business_vlans", FieldConverted, false,
 				"SVI; V1 has no purpose: set to other (review)")
@@ -832,6 +871,25 @@ var derivedEnv = func() map[string]bool {
 	return m
 }()
 
+// bandwidth parses a V1 bandwidth value like V1 _bandwidth_text: one
+// positive Mbps figure for both directions, or "down/up". split reports the
+// down/up form.
+func bandwidth(v any) (down, up float64, split, ok bool) {
+	parts := strings.SplitN(str(v), "/", 2)
+	vals := make([]float64, 0, 2)
+	for _, p := range parts {
+		f, good := positive(strings.TrimSpace(p))
+		if !good {
+			return 0, 0, false, false
+		}
+		vals = append(vals, f)
+	}
+	if len(vals) == 2 {
+		return vals[0], vals[1], true, true
+	}
+	return vals[0], vals[0], false, true
+}
+
 func positive(v any) (float64, bool) {
 	f, err := strconv.ParseFloat(str(v), 64)
 	if err != nil || !(f > 0 && f <= 1e6) {
@@ -844,8 +902,6 @@ func floatEnv(env map[string]string, k string) (float64, bool) {
 	f, err := strconv.ParseFloat(strings.TrimSpace(env[k]), 64)
 	return f, err == nil
 }
-
-func ptr(f float64) *float64 { return &f }
 
 func nonEmpty(a, b string) string {
 	if a != "" {
