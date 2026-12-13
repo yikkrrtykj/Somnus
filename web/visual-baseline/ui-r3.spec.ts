@@ -48,6 +48,8 @@ async function open(browser: Browser, size: Size, lang: Lang, user = "admin") {
   await page.request.put("/api/v2/me/preferences", { data: { language: lang, current_workspace: "demo" }, headers: { "X-CSRF-Token": await csrf(page) } });
   await page.reload();
   await expect(page.getByTestId("language-select")).toContainText(lang === "zh-CN" ? "中文" : "English", { timeout: 15_000 });
+  // The unauthenticated probe before sign-in answers 401 by design.
+  errors.length = 0;
   return { ctx, page, errors };
 }
 
@@ -68,6 +70,8 @@ async function screenFacts(page: Page) {
     const clipped = [...document.querySelectorAll("[data-testid=tournament-screen] :is(a, span, h1, h3, div)")]
       .filter((e) => {
         const s = getComputedStyle(e);
+        // Screen-reader-only text (e.g. the quiet "normal" team state) is not drawn.
+        if (e.closest(".sr-only")) return false;
         return e.children.length === 0 && e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0 && (s.overflow.includes("hidden") || s.textOverflow === "ellipsis");
       })
       .map((e) => (e.textContent ?? "").trim().slice(0, 40));
