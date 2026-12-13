@@ -28,6 +28,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -87,9 +88,16 @@ type Sample struct {
 	SSEMaxDeliveryMs float64  `json:"sse_max_delivery_ms,omitempty"`
 	LiveMillis       float64  `json:"live_ms,omitempty"`
 	// Prometheus: scrape freshness and down targets, query latency.
+	// PromStaleSeconds is the largest lateness of a target's newest scrape
+	// beyond its own scrape interval (a 600 s SNMP job is not late at 290 s;
+	// a 1 s ICMP job is at 10 s), PromStaleTarget names that target.
 	PromStaleSeconds float64 `json:"prom_stale_seconds,omitempty"`
+	PromStaleTarget  string  `json:"prom_stale_target,omitempty"`
 	PromDownTargets  int64   `json:"prom_down_targets,omitempty"`
-	PromQueryMillis  float64 `json:"prom_query_ms,omitempty"`
+	// PromDownList names the down targets as job/instance (bounded); the
+	// report judges them against -expect-down.
+	PromDownList    []string `json:"prom_down_list,omitempty"`
+	PromQueryMillis float64  `json:"prom_query_ms,omitempty"`
 	// Shadow zero-send: every delivery with a send attempt counts, whatever
 	// its final state (sent, failed, uncertain): the request may have left.
 	SendAttempts int64 `json:"deliveries_with_attempts"`
@@ -109,8 +117,11 @@ type Thresholds struct {
 	MaxGoroutineGrowth int           `json:"max_goroutine_growth"`
 	MaxHeapGrowth      float64       `json:"max_heap_growth_ratio"`
 	MaxPromStale       time.Duration `json:"max_prom_stale"`
-	MaxLiveMillis      float64       `json:"max_live_p99_ms"`
-	MaxPromQueryMs     float64       `json:"max_prom_query_p99_ms"`
+	// ExpectDown lists targets (job/instance) known to be down for the run
+	// (e.g. a device without an agent); any other down target fails.
+	ExpectDown     []string `json:"expect_down,omitempty"`
+	MaxLiveMillis  float64  `json:"max_live_p99_ms"`
+	MaxPromQueryMs float64  `json:"max_prom_query_p99_ms"`
 }
 
 // EvalOptions carries operational evidence metadata evaluated alongside samples.
@@ -132,57 +143,62 @@ type EvalOptions struct {
 type Report struct {
 	// passed_72h (standalone/shadow only, >= 72 h), short_run_passed,
 	// self_test_passed, incomplete_evidence, failed, no_samples.
-	Verdict             string     `json:"verdict"`
-	Mode                string     `json:"mode"`
-	ToolVersion         string     `json:"tool_version"`
-	BinaryVersion       string     `json:"binary_version,omitempty"`
-	ConfigSHA256        string     `json:"config_sha256,omitempty"`
-	Required            string     `json:"required_duration"`
-	Observed            string     `json:"observed_duration"`
-	Samples             int        `json:"samples"`
-	Availability        float64    `json:"availability"`
-	ReadyP99            float64    `json:"ready_p99_ms"`
-	MaxSampleGapSeconds float64    `json:"max_sample_gap_seconds"`
-	RSSBaseline         int64      `json:"rss_baseline_bytes"`
-	RSSMax              int64      `json:"rss_max_bytes"`
-	RSSEnd              int64      `json:"rss_end_bytes"`
-	FDBaseline          int        `json:"open_files_baseline"`
-	FDMax               int        `json:"open_files_max"`
-	WALMax              int64      `json:"wal_max_bytes"`
-	Sent                int64      `json:"deliveries_sent_during_run"`
-	DBReadErrors        int        `json:"db_read_errors"`
-	Restarts            int        `json:"process_gaps"`
-	LiveAvailability    float64    `json:"live_availability"`
-	SSEChecksPassed     int        `json:"sse_checks_passed"`
-	PromAvailability    float64    `json:"prom_availability"`
-	V1ParityPassed      bool       `json:"v1_parity_passed"`
-	V1ParitySHA256      string     `json:"v1_parity_sha256,omitempty"`
-	V1ParitySummary     string     `json:"v1_parity_summary,omitempty"`
-	BinarySHA256        string     `json:"binary_sha256,omitempty"`
-	BinaryPath          string     `json:"binary_path,omitempty"`
-	SamplesSHA256       string     `json:"samples_sha256,omitempty"`
-	SendAttempts        int64      `json:"deliveries_with_attempts"`
-	CPUAvgPercent       float64    `json:"cpu_avg_percent"`
-	HeapBaseline        uint64     `json:"heap_baseline_bytes"`
-	HeapMax             uint64     `json:"heap_max_bytes"`
-	HeapEnd             uint64     `json:"heap_end_bytes"`
-	GoroutinesBaseline  int        `json:"goroutines_baseline"`
-	GoroutinesMax       int        `json:"goroutines_max"`
-	GoroutinesEnd       int        `json:"goroutines_end"`
-	PingFreshness       float64    `json:"ping_freshness"`
-	InfraFreshness      float64    `json:"infra_freshness"`
-	PlayersFreshness    float64    `json:"players_freshness"`
-	PromStaleMaxSeconds float64    `json:"prom_stale_max_seconds"`
-	PromDownMax         int64      `json:"prom_down_targets_max"`
-	PromQueryP99        float64    `json:"prom_query_p99_ms"`
-	LiveP99             float64    `json:"live_p99_ms"`
-	SSERejectedDelta    int64      `json:"sse_rejected_during_run"`
-	SSESlowClosedDelta  int64      `json:"sse_slow_closed_during_run"`
-	DegradedComponents  []string   `json:"degraded_components"`
-	MissingEvidence     []string   `json:"missing_evidence"`
-	Failures            []string   `json:"failures"`
-	Thresholds          Thresholds `json:"thresholds"`
-	Note                string     `json:"note"`
+	Verdict             string  `json:"verdict"`
+	Mode                string  `json:"mode"`
+	ToolVersion         string  `json:"tool_version"`
+	BinaryVersion       string  `json:"binary_version,omitempty"`
+	ConfigSHA256        string  `json:"config_sha256,omitempty"`
+	Required            string  `json:"required_duration"`
+	Observed            string  `json:"observed_duration"`
+	Samples             int     `json:"samples"`
+	Availability        float64 `json:"availability"`
+	ReadyP99            float64 `json:"ready_p99_ms"`
+	MaxSampleGapSeconds float64 `json:"max_sample_gap_seconds"`
+	RSSBaseline         int64   `json:"rss_baseline_bytes"`
+	RSSMax              int64   `json:"rss_max_bytes"`
+	RSSEnd              int64   `json:"rss_end_bytes"`
+	FDBaseline          int     `json:"open_files_baseline"`
+	FDMax               int     `json:"open_files_max"`
+	WALMax              int64   `json:"wal_max_bytes"`
+	Sent                int64   `json:"deliveries_sent_during_run"`
+	DBReadErrors        int     `json:"db_read_errors"`
+	Restarts            int     `json:"process_gaps"`
+	LiveAvailability    float64 `json:"live_availability"`
+	SSEChecksPassed     int     `json:"sse_checks_passed"`
+	PromAvailability    float64 `json:"prom_availability"`
+	V1ParityPassed      bool    `json:"v1_parity_passed"`
+	V1ParitySHA256      string  `json:"v1_parity_sha256,omitempty"`
+	V1ParitySummary     string  `json:"v1_parity_summary,omitempty"`
+	BinarySHA256        string  `json:"binary_sha256,omitempty"`
+	BinaryPath          string  `json:"binary_path,omitempty"`
+	SamplesSHA256       string  `json:"samples_sha256,omitempty"`
+	SendAttempts        int64   `json:"deliveries_with_attempts"`
+	CPUAvgPercent       float64 `json:"cpu_avg_percent"`
+	HeapBaseline        uint64  `json:"heap_baseline_bytes"`
+	HeapMax             uint64  `json:"heap_max_bytes"`
+	HeapEnd             uint64  `json:"heap_end_bytes"`
+	GoroutinesBaseline  int     `json:"goroutines_baseline"`
+	GoroutinesMax       int     `json:"goroutines_max"`
+	GoroutinesEnd       int     `json:"goroutines_end"`
+	PingFreshness       float64 `json:"ping_freshness"`
+	InfraFreshness      float64 `json:"infra_freshness"`
+	PlayersFreshness    float64 `json:"players_freshness"`
+	PromStaleMaxSeconds float64 `json:"prom_stale_max_seconds"`
+	PromStaleMaxTarget  string  `json:"prom_stale_max_target,omitempty"`
+	PromDownMax         int64   `json:"prom_down_targets_max"`
+	// PromUnexpectedDown are the down targets not listed in -expect-down;
+	// PromExpectedDown those that were (both job/instance, union of the run).
+	PromUnexpectedDown []string   `json:"prom_unexpected_down,omitempty"`
+	PromExpectedDown   []string   `json:"prom_expected_down,omitempty"`
+	PromQueryP99       float64    `json:"prom_query_p99_ms"`
+	LiveP99            float64    `json:"live_p99_ms"`
+	SSERejectedDelta   int64      `json:"sse_rejected_during_run"`
+	SSESlowClosedDelta int64      `json:"sse_slow_closed_during_run"`
+	DegradedComponents []string   `json:"degraded_components"`
+	MissingEvidence    []string   `json:"missing_evidence"`
+	Failures           []string   `json:"failures"`
+	Thresholds         Thresholds `json:"thresholds"`
+	Note               string     `json:"note"`
 }
 
 type v1ParityReport struct {
@@ -238,13 +254,23 @@ func run(args []string, stdout io.Writer) error {
 	fs.Float64Var(&th.MaxCPUPercent, "max-cpu-percent", 200, "maximum average process CPU over the run (one core = 100)")
 	fs.IntVar(&th.MaxGoroutineGrowth, "max-goroutine-growth", 500, "maximum goroutine growth after warm-up")
 	fs.Float64Var(&th.MaxHeapGrowth, "max-heap-growth", 1.0, "maximum heap growth after warm-up (ratio)")
-	fs.DurationVar(&th.MaxPromStale, "max-prom-stale", 60*time.Second, "maximum age of the newest scrape of any target")
+	fs.DurationVar(&th.MaxPromStale, "max-prom-stale", 30*time.Second, "maximum lateness of any target's newest scrape beyond its own scrape interval")
+	expectDown := fs.String("expect-down", "", "comma-separated job/instance targets known to be down for the run (any other down target fails)")
 	fs.Float64Var(&th.MaxLiveMillis, "max-live-ms", 1000, "maximum p99 /live latency")
 	fs.Float64Var(&th.MaxPromQueryMs, "max-prom-query-ms", 1000, "maximum p99 Prometheus probe query latency")
 	expectExe := fs.String("expect-exe", "monitor", "basename the -pid executable must have")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	for _, t := range strings.Split(*expectDown, ",") {
+		if t = strings.TrimSpace(t); t != "" {
+			if !strings.Contains(t, "/") {
+				return fmt.Errorf("-expect-down entries are job/instance, got %q", t)
+			}
+			th.ExpectDown = append(th.ExpectDown, t)
+		}
+	}
+	sort.Strings(th.ExpectDown)
 	shadowSet := false
 	fs.Visit(func(f *flag.Flag) {
 		if f.Name == "shadow" {
@@ -734,18 +760,129 @@ func probeProm(ctx context.Context, c *http.Client, promBase string, s *Sample) 
 		s.PromError = err.Error()
 		return
 	}
-	down, err := q(`count(up==0)`)
+	tg, err := promTargets(ctx, c, promBase, time.Now())
 	if err != nil {
 		s.PromError = err.Error()
 		return
 	}
-	stale, err := q(`max(time() - timestamp(up))`)
-	if err != nil {
-		s.PromError = err.Error()
-		return
-	}
-	s.PromUpTargets, s.PromProbeSeries, s.PromDownTargets, s.PromStaleSeconds = up, probes, down, float64(stale)
+	s.PromUpTargets, s.PromProbeSeries = up, probes
+	s.PromDownTargets, s.PromDownList = int64(tg.down), tg.downList
+	s.PromStaleSeconds, s.PromStaleTarget = tg.lateSeconds, tg.lateTarget
 	s.PromOK = up > 0
+}
+
+// promDuration parses a Prometheus duration (Go units plus d, w, y).
+func promDuration(v string) (time.Duration, error) {
+	if d, err := time.ParseDuration(v); err == nil {
+		return d, nil
+	}
+	units := map[byte]time.Duration{'d': 24 * time.Hour, 'w': 7 * 24 * time.Hour, 'y': 365 * 24 * time.Hour}
+	var total time.Duration
+	for rest := v; rest != ""; {
+		i := 0
+		for i < len(rest) && rest[i] >= '0' && rest[i] <= '9' {
+			i++
+		}
+		if i == 0 || i == len(rest) {
+			return 0, errors.New("bad duration")
+		}
+		n, err := strconv.Atoi(rest[:i])
+		if err != nil {
+			return 0, err
+		}
+		if u, ok := units[rest[i]]; ok {
+			total += time.Duration(n) * u
+			rest = rest[i+1:]
+			continue
+		}
+		d, err := time.ParseDuration(rest)
+		if err != nil {
+			return 0, err
+		}
+		return total + d, nil
+	}
+	return total, nil
+}
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// maxDownList bounds the down targets named in one sample.
+const maxDownList = 64
+
+type promTargetState struct {
+	down        int
+	downList    []string
+	lateSeconds float64
+	lateTarget  string
+}
+
+// promTargets reads the active scrape targets: each target's newest scrape
+// is judged against its own scrape interval (lateness = age - interval), and
+// the down targets are named so the report can tell expected from
+// unexpected ones.
+func promTargets(ctx context.Context, c *http.Client, promBase string, now time.Time) (promTargetState, error) {
+	var st promTargetState
+	pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(pctx, http.MethodGet, promBase+"/api/v1/targets?state=active", nil)
+	if err != nil {
+		return st, err
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return st, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return st, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return st, fmt.Errorf("targets_http_%d", resp.StatusCode)
+	}
+	var out struct {
+		Status string `json:"status"`
+		Data   struct {
+			ActiveTargets []struct {
+				Labels         map[string]string `json:"labels"`
+				Health         string            `json:"health"`
+				LastScrape     time.Time         `json:"lastScrape"`
+				ScrapeInterval string            `json:"scrapeInterval"`
+			} `json:"activeTargets"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil || out.Status != "success" {
+		return st, errors.New("targets_bad_json")
+	}
+	for _, t := range out.Data.ActiveTargets {
+		name := t.Labels["job"] + "/" + t.Labels["instance"]
+		if t.Health == "down" {
+			st.down++
+			if len(st.downList) < maxDownList {
+				st.downList = append(st.downList, name)
+			}
+		}
+		if t.LastScrape.IsZero() {
+			// Not scraped yet (a target added during the run).
+			continue
+		}
+		iv, err := promDuration(t.ScrapeInterval)
+		if err != nil {
+			return st, fmt.Errorf("target %s: scrape interval %q: %w", name, t.ScrapeInterval, err)
+		}
+		if late := now.Sub(t.LastScrape).Seconds() - iv.Seconds(); late > st.lateSeconds {
+			st.lateSeconds, st.lateTarget = late, name
+		}
+	}
+	sort.Strings(st.downList)
+	return st, nil
 }
 
 // inspectParityFile checks the V1/V2 semantic parity report and returns its
@@ -981,6 +1118,8 @@ func EvaluateWithOptions(samples []Sample, require time.Duration, th Thresholds,
 		infraFresh        int
 		playersFresh      int
 		promStaleBad      int
+		expectedSeen      = map[string]bool{}
+		unexpectedSeen    = map[string]bool{}
 		promDownSamples   int
 		cpuSeen           bool
 		liveLat           []float64
@@ -1053,7 +1192,7 @@ func EvaluateWithOptions(samples []Sample, require time.Duration, th Thresholds,
 				promOK++
 				promLat = append(promLat, s.PromQueryMillis)
 				if s.PromStaleSeconds > rep.PromStaleMaxSeconds {
-					rep.PromStaleMaxSeconds = s.PromStaleSeconds
+					rep.PromStaleMaxSeconds, rep.PromStaleMaxTarget = s.PromStaleSeconds, s.PromStaleTarget
 				}
 				if th.MaxPromStale > 0 && s.PromStaleSeconds > th.MaxPromStale.Seconds() {
 					promStaleBad++
@@ -1061,7 +1200,19 @@ func EvaluateWithOptions(samples []Sample, require time.Duration, th Thresholds,
 				if s.PromDownTargets > rep.PromDownMax {
 					rep.PromDownMax = s.PromDownTargets
 				}
-				if s.PromDownTargets > 0 {
+				// A down target fails the sample unless -expect-down lists
+				// it; more down targets than the sample could name are
+				// never assumed expected.
+				unexpected := int(s.PromDownTargets) > len(s.PromDownList)
+				for _, d := range s.PromDownList {
+					if slices.Contains(th.ExpectDown, d) {
+						expectedSeen[d] = true
+					} else {
+						unexpectedSeen[d] = true
+						unexpected = true
+					}
+				}
+				if unexpected {
 					promDownSamples++
 				}
 			}
@@ -1190,10 +1341,11 @@ func EvaluateWithOptions(samples []Sample, require time.Duration, th Thresholds,
 		rep.Failures = append(rep.Failures, fmt.Sprintf("heap grew from %d to %d", rep.HeapBaseline, rep.HeapEnd))
 	}
 	if promStaleBad > 0 {
-		rep.Failures = append(rep.Failures, fmt.Sprintf("prometheus scrapes stale in %d sample(s), max %.1fs > %.1fs", promStaleBad, rep.PromStaleMaxSeconds, th.MaxPromStale.Seconds()))
+		rep.Failures = append(rep.Failures, fmt.Sprintf("prometheus scrapes stale in %d sample(s): max %.1fs late beyond the scrape interval (%s) > %.1fs", promStaleBad, rep.PromStaleMaxSeconds, rep.PromStaleMaxTarget, th.MaxPromStale.Seconds()))
 	}
+	rep.PromUnexpectedDown, rep.PromExpectedDown = sortedKeys(unexpectedSeen), sortedKeys(expectedSeen)
 	if promOK > 0 && float64(promOK-promDownSamples)/float64(promOK) < th.MinAvailability {
-		rep.Failures = append(rep.Failures, fmt.Sprintf("prometheus reported down targets in %d of %d sample(s)", promDownSamples, promOK))
+		rep.Failures = append(rep.Failures, fmt.Sprintf("prometheus reported unexpected down targets in %d of %d sample(s): %s", promDownSamples, promOK, strings.Join(rep.PromUnexpectedDown, ", ")))
 	}
 	if th.MaxLiveMillis > 0 && rep.LiveP99 > th.MaxLiveMillis {
 		rep.Failures = append(rep.Failures, fmt.Sprintf("live p99 %.1fms > %.1fms", rep.LiveP99, th.MaxLiveMillis))

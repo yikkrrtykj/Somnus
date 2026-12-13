@@ -8,7 +8,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -211,6 +213,7 @@ func TestStandaloneAndShadowRejectIdleReadyzOnly(t *testing.T) {
 			"-duration", "120ms",
 			"-interval", "50ms",
 			"-require", "100ms",
+			"-expect-down", "firewall-snmp/192.0.2.2",
 			"-out", outDir,
 		}, &outBuf)
 		if err == nil || !strings.Contains(err.Error(), "incomplete_evidence") {
@@ -296,7 +299,33 @@ func TestEndToEndStandaloneAndShadowSoakRuns(t *testing.T) {
 	}))
 	defer v2Srv.Close()
 
+	// Active targets: a 1 s ICMP job just scraped, a 600 s SNMP job scraped
+	// 290 s ago (on time for its own interval) and one SNMP target that is
+	// down; promLate makes the ICMP job 40 s late, promExtraDown adds a
+	// second (unexpected) down target.
+	var promLate, promExtraDown atomic.Bool
 	promSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/targets" {
+			now := time.Now()
+			icmpAge := 500 * time.Millisecond
+			if promLate.Load() {
+				icmpAge = 41 * time.Second
+			}
+			tg := func(job, inst, health, iv string, age time.Duration) map[string]any {
+				return map[string]any{"labels": map[string]string{"job": job, "instance": inst}, "health": health,
+					"scrapeInterval": iv, "lastScrape": now.Add(-age).Format(time.RFC3339Nano)}
+			}
+			active := []any{
+				tg("player-ping", "192.0.2.31", "up", "1s", icmpAge),
+				tg("infra-switch-snmp", "core-gw", "up", "600s", 290*time.Second),
+				tg("firewall-snmp", "192.0.2.2", "down", "10s", 2*time.Second),
+			}
+			if promExtraDown.Load() {
+				active = append(active, tg("infra-core-ping", "core-1", "down", "2s", time.Second))
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"activeTargets": active}})
+			return
+		}
 		if r.URL.Path != "/api/v1/query" {
 			http.NotFound(w, r)
 			return
@@ -344,6 +373,7 @@ func TestEndToEndStandaloneAndShadowSoakRuns(t *testing.T) {
 			"-duration", "160ms",
 			"-interval", "60ms",
 			"-require", "100ms",
+			"-expect-down", "firewall-snmp/192.0.2.2",
 			"-out", outDir,
 		}
 		args = append(args, tc.extra...)
@@ -361,7 +391,39 @@ func TestEndToEndStandaloneAndShadowSoakRuns(t *testing.T) {
 		if tc.mode == "shadow" && !rep.V1ParityPassed {
 			t.Fatalf("shadow mode did not record v1_parity_passed: %+v", rep)
 		}
+		// The 600 s job scraped 290 s ago is on time; the expected down
+		// target is recorded, not hidden.
+		if rep.PromStaleMaxSeconds > 1 || !slices.Equal(rep.PromExpectedDown, []string{"firewall-snmp/192.0.2.2"}) || len(rep.PromUnexpectedDown) != 0 {
+			t.Fatalf("%s prometheus evidence: stale=%v expected=%v unexpected=%v", tc.mode, rep.PromStaleMaxSeconds, rep.PromExpectedDown, rep.PromUnexpectedDown)
+		}
 	}
+
+	// Counter-examples: a down target that -expect-down does not list, the
+	// same run without -expect-down, and a 1 s job scraped 41 s ago fail.
+	for _, tc := range []struct {
+		name, want string
+		expect     []string
+		setup      func()
+	}{
+		{"unexpected down", "core-1", []string{"-expect-down", "firewall-snmp/192.0.2.2"}, func() { promExtraDown.Store(true) }},
+		{"no expect-down", "firewall-snmp/192.0.2.2", nil, func() {}},
+		{"late scrape", "player-ping/192.0.2.31", []string{"-expect-down", "firewall-snmp/192.0.2.2"}, func() { promLate.Store(true) }},
+	} {
+		promLate.Store(false)
+		promExtraDown.Store(false)
+		tc.setup()
+		var out strings.Builder
+		args := append([]string{"-mode", "standalone", "-url", v2Srv.URL, "-pid", fmt.Sprint(pid), "-data-dir", dataDir,
+			"-workspace", "demo", "-username", "admin", "-password-file", pwFile, "-prom-url", promSrv.URL, "-config", cfgFile,
+			"-binary-version", "v2.0.0-rc", "-expect-exe", exe, "-duration", "160ms", "-interval", "60ms", "-require", "100ms",
+			"-out", filepath.Join(tmp, "out-"+strings.ReplaceAll(tc.name, " ", "-"))}, tc.expect...)
+		err := run(args, &out)
+		if err == nil || !strings.Contains(out.String(), `"verdict": "failed"`) || !strings.Contains(out.String(), tc.want) {
+			t.Fatalf("%s: want failed naming %s, err=%v out=%s", tc.name, tc.want, err, out.String())
+		}
+	}
+	promLate.Store(false)
+	promExtraDown.Store(false)
 
 	// Bad parity file (v1_mutated=true) must fail shadow soak.
 	badParity := filepath.Join(tmp, "bad-parity.json")

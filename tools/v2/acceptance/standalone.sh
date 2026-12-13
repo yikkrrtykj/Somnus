@@ -17,7 +17,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-repo="$(cd "${here}/../.." && pwd)"
+repo="$(cd "${here}/../../.." && pwd)"
 PKG_TGZ="" NEXT_TGZ="" WORK="" SNMPSIM="" CUT=0 SOAK="180s" SHOTS=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -219,7 +219,11 @@ drv verify
 
 # ---------------------------------------------------------------- soak
 MAINPID="$(systemctl show -p MainPID --value monitor-v2)"
-"${BIN}/v2soak" -mode standalone -url http://127.0.0.1:8080 -pid "$MAINPID" -data-dir "$DATA" -workspace acc \
+# Known down in this topology (named, never a blanket allowance): the
+# firewall unit 127.0.0.2 has no agent, and the gateway's SNMP job polls
+# 127.0.0.12:161 while the simulated core switch answers on :1161 only.
+EXPECT_DOWN="firewall-snmp/127.0.0.2,infra-fw-ha-snmp/fw-a,infra-fw-snmp/fw-a,infra-switch-snmp/core-gw"
+"${BIN}/v2soak" -mode standalone -expect-down "$EXPECT_DOWN" -url http://127.0.0.1:8080 -pid "$MAINPID" -data-dir "$DATA" -workspace acc \
   -username admin -password-file "${WORK}/admin.pw" -prom-url http://127.0.0.1:19090 -config "${ETC}/config.json" \
   -binary-version "$("${BIN}/monitor" version)" -duration "$SOAK" -require "$SOAK" -interval 5s -warmup 30s \
   -out "${WORK}/soak" 2>&1 | tee "${WORK}/soak.log"
