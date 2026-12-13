@@ -36,14 +36,15 @@ V2.0-B0（B 入口资格与底座加固，[#164](https://github.com/yikkrrtykj/m
 
 V2.0-B1 / B2 / B3 已全部合并（#171、#173、#175；B3 合并提交 `0fe406d`，[#174](https://github.com/yikkrrtykj/monitor-autoconfig/issues/174) 已以 `completed` 关闭）。ChatGPT B3-R3 最终定向复审结论为 **V2.0-B3 PASS WITH DEFERRALS / MERGE QUALIFIED**、**V2.0-B EXIT QUALIFIED WITH DEFERRALS**，Owner 授权合并并批准 B 阶段带延期退出：**V2.0-B3 MERGED / MAIN CI PASS / COMPLETE WITH DEFERRALS**、**V2.0-B EXIT APPROVED WITH DEFERRALS**、**V2.0-C READY FOR OWNER AUTHORIZATION**、**PRODUCTION HOLD**。B3 运行时生产默认关闭，V2 AP 自动目标发布保持关闭，D1–D5 保持 OPEN。
 
-V2.0-C / V2.0-D 已合并：C（[#178](https://github.com/yikkrrtykj/monitor-autoconfig/issues/178)）经 PR #179 合并（`d7f22df`），D（[#180](https://github.com/yikkrrtykj/monitor-autoconfig/issues/180)）经 PR #181 合并（`8bfebde`）。V2.0-E（发布工程，[#182](https://github.com/yikkrrtykj/monitor-autoconfig/issues/182)）在 Draft PR #183 隔离实施，未合并、未部署，见下文 [V2.0-E 终态](#v20-e-终态)。
+V2.0-C / V2.0-D 已合并：C（[#178](https://github.com/yikkrrtykj/monitor-autoconfig/issues/178)）经 PR #179 合并（`d7f22df`），D（[#180](https://github.com/yikkrrtykj/monitor-autoconfig/issues/180)）经 PR #181 合并（`8bfebde`）。V2.0-E（发布工程，[#182](https://github.com/yikkrrtykj/monitor-autoconfig/issues/182)）经独立审查 PASS WITH DEFERRALS，Owner 授权后经 PR #183 合并（`6b8e268`，Tree 与已验收 HEAD `f27d6df` 一致），未部署，见下文 [V2.0-E 终态](#v20-e-终态)。RC 候选 `2.0.0-rc.2+gf27d6df56855` 交 Owner 在独立测试服务器实际安装验收。
 
 - **V2.0-C MERGED / EXIT COMPLETE**
 - **V2.0-D MERGED / EXIT COMPLETE**
-- **V2.0-E FINAL INDEPENDENT REVIEW PENDING**
-- **V2.0-E MERGE HOLD**
+- **V2.0-E MERGED / EXIT COMPLETE WITH DEFERRALS**
 - **V2.0 RC OWNER ACCEPTANCE PENDING**
-- **PRODUCTION HOLD**
+- **V2.0 PRODUCTION HOLD**
+
+保留延期：#104；Phase 0 D1–D5；真实厂商能力与赛事现场对等；真实 72 h 影子运行；共享 TSDB 范围导出；Owner 实际安装及使用验收。V2 AP 自动目标发布与生产通知保持关闭。
 
 ## 分层 CI 门禁与触发策略
 
