@@ -129,7 +129,7 @@ function pagesView() {
 }
 function overview() {
   const sizes = [...new Set(E.map(e => e.size))].sort();
-  const rows = D.sections.map(([id, label]) => '<tr><td>' + esc(label) + '</td>' + sizes.map(s => '<td>' + (E.filter(e => e.section === id && e.size === s && e.lang === "zh-CN").length || "") + ' / ' + (E.filter(e => e.section === id && e.size === s && e.lang === "en-US").length || "") + '</td>').join("") + '</tr>').join("");
+  const rows = D.sections.map(([id, label]) => '<tr><td>' + esc(label) + '</td>' + sizes.map(s => '<td>' + (E.filter(e => e.section === id && e.size === s && e.lang === "zh-CN").length || "–") + ' / ' + (E.filter(e => e.section === id && e.size === s && e.lang === "en-US").length || "–") + '</td>').join("") + '</tr>').join("");
   const scen = [...new Set(E.map(e => e.scenario))].sort();
   return '<p>' + esc(D.env.note) + '</p><p class="muted">工具提交 ' + esc(D.env.commit) + ' · 产品提交 ' + esc(D.env.product_commit) + ' · ' + esc(D.env.browser) + ' · 截图时间 ' + esc(D.manifest.started) + ' – ' + esc(D.manifest.finished) + '</p>' +
     '<h3>覆盖矩阵（中文 / 英文 截图数）</h3><table><thead><tr><th>分类</th>' + sizes.map(s => '<th>' + esc(s) + '</th>').join("") + '</tr></thead><tbody>' + rows + '</tbody></table>' +
@@ -146,6 +146,7 @@ function render() {
   m.querySelectorAll("img[data-file]").forEach(img => img.onclick = () => openLb(img.dataset.file));
   m.querySelectorAll("[data-issue]").forEach(t => t.onclick = () => { cur = "issues"; location.hash = "issues"; render(); document.getElementById("issue-" + t.dataset.issue)?.scrollIntoView(); });
 }
+window.addEventListener("hashchange", () => { const h = location.hash.slice(1) || "overview"; if (h !== cur) { cur = h; render(); } });
 const lb = document.getElementById("lb");
 function openLb(f) { const e = byFile[f] || {}; document.getElementById("lbimg").src = f; document.getElementById("lbcap").textContent = f + (e.note ? " — " + e.note : ""); lb.classList.add("open"); lb.classList.remove("zoom"); }
 document.getElementById("lbclose").onclick = () => lb.classList.remove("open");

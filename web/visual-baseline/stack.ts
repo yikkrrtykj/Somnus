@@ -2,7 +2,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { startFakeProm, registered } from "./fakeprom.ts";
+import { startFakeProm, registered, relabel } from "./fakeprom.ts";
 import { scenarios, type Env, type Scenario } from "./scenarios.ts";
 
 // Visual baseline only (Refs #191): starts the real monitor binary (with
@@ -166,14 +166,25 @@ async function main() {
     ios: { ssh: 18322, telnet: 18323, hostKey: readFileSync(largeKey, "utf8").trim() },
     iosSmall: { ssh: 18324, telnet: 18325, hostKey: readFileSync(smallKey, "utf8").trim() },
   };
+  // custom-ping ids assigned by the product, kept so a restart on the same
+  // directory relabels the synthetic series the same way.
+  const idsFile = join(dir, "custom-ids.json");
+  const ids: [string, string, string][] = fresh || !existsSync(idsFile) ? [] : JSON.parse(readFileSync(idsFile, "utf8"));
+  for (const [job, addr, id] of ids) relabel(job, addr, { instance: id, custom_id: id });
   if (fresh) {
     const sess = await signIn();
     for (const s of all) {
       await applyConfig(sess, s.id, (c) => s.config(c, env));
       console.log(`applied ${s.id}`);
-      for (const t of s.custom) await call("POST", `/api/v2/workspaces/${s.id}/ping/custom`, sess, { name: t.name, group: "Server", kind: "ipv4", address: t.address, enabled: true });
+      for (const t of s.custom) {
+        const made = await call("POST", `/api/v2/workspaces/${s.id}/ping/custom`, sess, { name: t.name, group: "Server", kind: "ipv4", address: t.address, enabled: true });
+        const id = String((made as { id?: string }).id ?? (made as { target?: { id?: string } }).target?.id ?? "");
+        if (!id || relabel(t.job, t.address, { instance: id, custom_id: id }) === 0) throw new Error(`custom target ${t.name}: no id to relabel (${JSON.stringify(made)})`);
+        ids.push([t.job, t.address, id]);
+      }
     }
   }
+  writeFileSync(idsFile, JSON.stringify(ids));
   writeFileSync(join(dir, "state.json"), JSON.stringify({ base: BASE, prom: `http://127.0.0.1:${PROM_PORT}`, password: PASSWORD, pid: process.pid, scenarios: all.map((s) => ({ id: s.id, name: s.name, layout: s.layout, teams: s.teams, seats: s.seats, players: s.players, undiscovered: s.undiscovered })) }, null, 1));
   console.log("visual-baseline stack ready");
 }

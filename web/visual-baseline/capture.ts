@@ -276,7 +276,12 @@ async function main() {
     await p.waitForTimeout(5000);
     await dhcpPanel(p);
   }, steps: [
+    ["leases-cooldown", async (p) => {
+      await p.getByTestId("dhcp-leases").click();
+      await p.waitForTimeout(1500);
+    }, "刷新后立即查询租约：与地址池刷新共用 30 秒设备级频控"],
     ["leases-arp", async (p) => {
+      await p.waitForTimeout(31_000); // outlive the per-device cooldown
       await p.getByTestId("dhcp-leases").click();
       await p.waitForTimeout(5000);
       await p.getByTestId("dhcp-lease-table").scrollIntoViewIfNeeded().catch(() => undefined);

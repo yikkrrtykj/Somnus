@@ -47,6 +47,15 @@ export function register(d: Def) {
   defs.push(d);
 }
 
+/** Adds labels to the series of one job/address, as the real file_sd
+ * publication does once the product has assigned an id (custom-ping:
+ * instance and custom_id become the target's custom_id). */
+export function relabel(job: string, addr: string, extra: Record<string, string>): number {
+  let n = 0;
+  for (const d of defs) if (d.labels.job === job && d.labels.target_ip === addr) { Object.assign(d.labels, extra); n++; }
+  return n;
+}
+
 export function registered(): number {
   return defs.length;
 }

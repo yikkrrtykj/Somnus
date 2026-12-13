@@ -83,6 +83,9 @@ export async function settle(page: Page, ms = 2500) {
 
 export async function save(page: Page, file: string, fullPage = false) {
   mkdirSync(dirname(file), { recursive: true });
+  // A full-page capture of a scrolled page would draw the sticky top bar
+  // at the scroll offset, in the middle of the image.
+  if (fullPage) await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: file, fullPage, animations: "disabled" });
 }
 

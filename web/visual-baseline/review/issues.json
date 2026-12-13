@@ -1,0 +1,334 @@
+[
+  {
+    "id": "VB-01", "priority": "P1", "category": "潜在业务逻辑缺陷（需修复决策）", "backend": "涉及后端：snapshot 采集状态写入",
+    "page": "赛事大屏 / Kiosk / 赛事监控页头",
+    "title": "赛事页头“基础设施”计数恒为未知（0/0/0/N）",
+    "description": "赛事页头与大屏的基础设施计数来自统一快照 target_status（GET /bigscreen 的 infra_up/down/unknown）。仓库中唯一写入 target_status 的调用是测试夹具加载器 internal/app/fixture.go（load-fixture），运行期没有任何采集器调用 snapshot.Recorder.RecordRun。因此即使 Infra 页显示 7 台正常、ISP 3/3，赛事页头仍显示 0/0/0/15（全部未知）；network_health 也因此恒为 unknown。",
+    "impact": "现场在赛事大屏上看不到真实基础设施状态；所有赛事规模（64 人 / 六队 / 5v5）一致复现，并非模拟数据造成。",
+    "suggestion": "由 Owner 决定：让赛事页头复用 Infra 投影（infra/projection.go 已有可信汇总），或由运行期采集写入 target_status；在此之前页头应显示“未接入”而不是看似有效的 0。",
+    "source": ["internal/snapshot/snapshot.go:236-329", "internal/snapshot/snapshot.go:384 RecordRun", "internal/app/fixture.go:87-102", "internal/httpapi/routes.go:376-388", "web/src/proto/views/Bigscreen.tsx:306"],
+    "screenshots": ["03-event/screen-tournament-64-233__pmgc-normal__1920x1080__zh-CN.png", "03-event/screen-match-5v5__cup5-normal__1920x1080__zh-CN.png", "03-event/screen-tournament-6__six-normal__1920x1080__zh-CN.png", "01-infra/infra-viewport__pmgc-normal__1920x1080__zh-CN.png"]
+  },
+  {
+    "id": "VB-02", "priority": "P1", "category": "潜在业务逻辑缺陷（需复核）", "backend": "涉及后端：players 投影 loss；前端状态与丢包来源不一致",
+    "page": "赛事大屏 / Kiosk",
+    "title": "选手行颜色与丢包率来自不同数据源，同一 23% 丢包时而“降级”时而“正常”",
+    "description": "选手行的状态颜色取自后端 players 投影的 health；右侧丢包率由前端用趋势最近 1 分钟自行计算（lossLastMinute）。GET /players 对全部 64 名选手返回 loss=null（覆盖率不足），因此丢包从不参与后端状态判定。同一选手 7-4（每 4 个探测丢 1 个）在 233 大屏显示橙色“降级 23%”，在两层 Kiosk 显示绿色“正常 23%”。",
+    "impact": "裁判/网管可能忽略持续丢包的选手；同屏颜色与数字互相矛盾，削弱大屏可信度。",
+    "suggestion": "统一状态与丢包的计算口径（后端给出 loss 与 quality_reason，前端只展示）；先复核 players 投影 loss 为 null 的覆盖率条件是否符合 2 s 选手节拍。",
+    "source": ["web/src/proto/views/Bigscreen.tsx:96-100", "web/src/proto/views/Bigscreen.tsx:286-294", "internal/infra/gateway.go:429-470", "GET /api/v2/workspaces/{ws}/players"],
+    "screenshots": ["03-event/screen-tournament-64-233__pmgc-normal__1920x1080__zh-CN.png", "03-event/kiosk-tournament-64-2layer__pmgc-normal__1920x1080__zh-CN.png"]
+  },
+  {
+    "id": "VB-03", "priority": "P1", "category": "已确认的界面问题", "backend": "前端为主；需要 WAN 卡片可用的网关/端口状态字段（已有 ISP 在线计数）",
+    "page": "基础设施 / 赛事大屏 ISP 条",
+    "title": "ISP 故障只体现在顶部计数，线路卡片与赛事 ISP 条没有故障标识",
+    "description": "pmgc-isp-down 场景（CT-1G WAN 端口 down + 网关不可达）：顶部汇总变为 ISP 在线 2/3、严重 1，但 CT-1G 卡片仍是普通配色并显示接收/发送数值，赛事大屏 CT-1G 条同样无任何标识；用户需要自行比对哪条线路掉线。六队场景备用 ISP 端口 down 时显示“0.00 bps”而不是“端口 down”。",
+    "impact": "单线路故障是赛事最常见的高优先级故障，现场无法一眼定位是哪条 ISP。",
+    "suggestion": "线路卡片与 ISP 条增加网关可达、端口 oper 状态与故障配色；端口 down 时显示状态而非 0 值。",
+    "source": ["web/src/proto/views/Infra.tsx:60-80", "web/src/proto/views/Bigscreen.tsx:197-215"],
+    "screenshots": ["01-infra/infra__pmgc-isp-down__1920x1080__zh-CN.png", "03-event/event-tournament-64-233__pmgc-isp-down__1920x1080__zh-CN.png", "03-event/screen-tournament-6__six-normal__1920x1080__zh-CN.png"]
+  },
+  {
+    "id": "VB-04", "priority": "P1", "category": "已确认的界面问题", "backend": "仅前端",
+    "page": "赛事大屏（全部五种布局）",
+    "title": "选手趋势图没有纵轴刻度与时间轴，无法读出数值",
+    "description": "大屏/Kiosk 的队伍趋势为紧凑模式（Chart compact，yFloor=50），无纵轴刻度、无时间轴、无阈值线。64 人布局中曲线被压在卡片底部约 1/5 的高度；5v5 中每名选手单独一条带状区域，曲线之间的高度差不代表延迟差。",
+    "impact": "趋势只能看“抖不抖”，不能判断是 10 ms 还是 80 ms，也看不出异常持续了多久。",
+    "suggestion": "保留紧凑风格，但至少提供阈值参考线与最小刻度；5v5/六队可使用共享纵轴；由 Owner 确定刻度密度。",
+    "source": ["web/src/proto/views/Bigscreen.tsx:150-170", "web/src/proto/Chart.tsx"],
+    "screenshots": ["03-event/screen-tournament-64-233__pmgc-normal__1920x1080__zh-CN.png", "03-event/screen-match-5v5__cup5-normal__1920x1080__zh-CN.png", "03-event/screen-tournament-64-2layer__pmgc-normal__3840x2160__zh-CN.png"]
+  },
+  {
+    "id": "VB-05", "priority": "P1", "category": "已确认的界面问题", "backend": "仅前端",
+    "page": "赛事大屏 5v5 / 六队",
+    "title": "少量选手时大屏空间利用率低：选手数据只占卡片顶部，其余为空白或拉伸的曲线",
+    "description": "5v5 在 1080p 下每队卡片约 700×700，选手读数行约 14 px 字号仅占顶部 20%；六队同样。布局只按行列平均切分，未按赛事规模调整字号与信息层级，与 Owner 已指出的问题一致。",
+    "impact": "大屏远距离观看时关键读数（RTT、丢包）过小，空间大量浪费。",
+    "suggestion": "按规模设计不同的信息层级（少量选手放大读数与状态、趋势占比下降），而不是统一卡片缩放；需 Owner 确定各规模的版式。",
+    "source": ["web/src/proto/views/Bigscreen.tsx:108-175", "web/src/proto/views/Bigscreen.tsx:362-370"],
+    "screenshots": ["03-event/screen-match-5v5__cup5-normal__1920x1080__zh-CN.png", "03-event/screen-tournament-6__six-normal__1920x1080__zh-CN.png", "03-event/screen-match-5v5__cup5-normal__3840x2160__zh-CN.png"]
+  },
+  {
+    "id": "VB-06", "priority": "P1", "category": "已确认的界面问题", "backend": "仅前端",
+    "page": "赛事大屏 1440p / 4K",
+    "title": "高分辨率下文字未随屏幕放大，64 人布局 4K 字号接近 1080p 的一半视觉尺寸",
+    "description": "队名、选手读数使用 clamp(12px,0.9vw,22px) 等上限，4K 下 IP 与读数很小，卡片下方大片区域只有曲线。",
+    "impact": "4K 场馆屏远距离不可读。",
+    "suggestion": "大屏按视口高度定字号（或提供大屏缩放档位），由 Owner 在 1080p/1440p/4K 三档确认。",
+    "source": ["web/src/proto/views/Bigscreen.tsx:120-140"],
+    "screenshots": ["03-event/screen-tournament-64-2layer__pmgc-normal__3840x2160__zh-CN.png", "03-event/kiosk-tournament-64-332__pmgc-normal__3840x2160__zh-CN.png", "03-event/screen-tournament-64-233__pmgc-normal__2560x1440__zh-CN.png"]
+  },
+  {
+    "id": "VB-07", "priority": "P1", "category": "已确认的界面问题", "backend": "仅前端",
+    "page": "移动端赛事监控",
+    "title": "390 px 宽度下队伍趋势曲线覆盖在选手读数行上",
+    "description": "移动端两列队伍卡片中，趋势 SVG 与选手行重叠，2 号位等行文字被曲线穿过；页面另有 6 px 横向溢出。",
+    "impact": "手机查看赛事时读数不可读。",
+    "suggestion": "窄屏下趋势改为独立区域或隐藏，读数行优先。",
+    "source": ["web/src/proto/views/Bigscreen.tsx:46-60 useNarrow", "web/src/proto/views/Bigscreen.tsx:116"],
+    "screenshots": ["10-mobile/event__pmgc-normal__390x844__zh-CN.png"]
+  },
+  {
+    "id": "VB-08", "priority": "P1", "category": "已确认的界面问题", "backend": "前端为主；租约接口已返回全部条目",
+    "page": "诊断 / DHCP（Cisco）",
+    "title": "租约与 ARP 以原始 IOS 文本行展示，594 条只能看到十余行，无表头、搜索与 IP/MAC 对照",
+    "description": "“租约 594 条”区域每行是“IP · client-id 到期时间 类型 状态 接口”的原始拼接（client-id 带 01 前缀，不是标准 MAC），无排序、过滤、分页；未见与 ARP 的对照列。",
+    "impact": "现场按 IP 或 MAC 查找选手终端（最常见的 DHCP 排障动作）需要肉眼逐行查找。",
+    "suggestion": "改为表格：IP、MAC（规范化）、主机名/接口、到期、ARP 是否在线，支持搜索；需确认后端是否已解析 ARP 字段。",
+    "source": ["web/src/proto/views/DiagTools.tsx:190-230", "internal/dhcp"],
+    "screenshots": ["06-dhcp-cisco/dhcp-ssh-leases-arp__pmgc-normal__1920x1080__zh-CN.png"]
+  },
+  {
+    "id": "VB-09", "priority": "P1", "category": "已确认的界面问题（操作流程）", "backend": "涉及配置模型表单化，不改合同",
+    "page": "管理 / 配置管理",
+    "title": "基础设施、设备、ISP、防火墙/HA、选手、Ping 目标等核心配置只能编辑 JSON",
+    "description": "配置草稿中只有飞书通知与 DHCP 有表单，其余全部在“配置内容（JSON）”文本框中编辑。新建赛事 → 配置基础设施 → 设备 → 选手 → DHCP → 预检 → 应用的路径中，绝大多数步骤需要手写 JSON 并理解 metric_target、ifindex、gateways.kind 等内部字段。",
+    "impact": "现场网管配置门槛高、易错；单防火墙与 HA（ha_mode none/active_standby，单元地址不得等于 VIP）尤其难理解。",
+    "suggestion": "RC.3 设计按步骤的表单向导（普通/高级分区），JSON 作为高级视图保留；保持既有草稿/预检/应用事务不变。",
+    "source": ["web/src/pages/Config.tsx", "internal/wsconfig"],
+    "screenshots": ["07-admin/config-draft__pmgc-normal__1920x1080__zh-CN.png", "07-admin/config-draft-edited-diff__pmgc-normal__1920x1080__zh-CN.png", "07-admin/admin-config__blank-unconfigured__1920x1080__zh-CN.png"]
+  },
+  {
+    "id": "VB-10", "priority": "P1", "category": "已确认的界面问题", "backend": "涉及后端：预检错误需要返回字段路径",
+    "page": "管理 / 配置预检",
+    "title": "预检失败只显示“基础设施配置无效”，不指出字段；同时误报“业务 VLAN 未配置”",
+    "description": "将 Players VLAN 改为 5000、ha_mode 改为 standalone 后，infra 检查项只给出通用原因；business_vlan 项显示“业务 VLAN 未配置”，而实际已配置 5 个 VLAN（因 infra 解析失败被当作未配置）。",
+    "impact": "配置失败后难以定位原因，且误导用户去修改并不存在问题的部分。",
+    "suggestion": "预检返回失败字段路径与期望值并在 Diff 中定位；依赖项失败时显示“因 infra 无效未检查”。",
+    "source": ["web/src/pages/Config.tsx:630-650", "internal/wsconfig/service.go"],
+    "screenshots": ["07-admin/config-preflight-fail__pmgc-normal__1920x1080__zh-CN.png"]
+  },
+  {
+    "id": "VB-11", "priority": "P1", "category": "潜在安全缺陷（需复核）", "backend": "涉及后端：草稿 Diff 与 secret 封装",
+    "page": "管理 / 配置草稿 Diff；诊断 / DHCP",
+    "title": "JSON 中直接写入明文 DHCP 密码可通过草稿/预检/应用，Diff 回显明文，运行时才报“内部错误”",
+    "description": "截图工具早期版本在 diagnostics.dhcp.password 写入普通字符串（而非 {\"$secret\":{\"value\":…}}）：草稿保存、预检、Apply 均通过，预检 Diff 的“变更后”列显示明文密码；运行期 DHCP 查询失败，界面只显示“内部错误”，服务日志为 “secret field is not sealed”。表单路径会正确封装，问题只出现在 JSON 编辑路径。",
+    "impact": "明文凭据可能出现在草稿 Diff 与审计中；错误在应用后才暴露且无可操作提示。",
+    "suggestion": "预检把未封装的 secret 字段判为失败（或自动封装），Diff 对 secret 字段一律打码；本轮未修改，需 Owner 安排安全复核。",
+    "source": ["internal/wsconfig", "internal/dhcp", "web/src/pages/Config.tsx"],
+    "screenshots": ["06-dhcp-cisco/config-dhcp-ssh__pmgc-normal__1920x1080__zh-CN.png"],
+    "evidence_note": "复现发生在截图工具开发过程中（本地隔离环境，测试凭据）；最终截图使用正确封装的 secret，因此截图中不含该明文。"
+  },
+  {
+    "id": "VB-12", "priority": "P2", "category": "已确认的界面问题", "backend": "仅前端",
+    "page": "Ping",
+    "title": "Ping 卡片固定宽度，分组行大量空白；迷你趋势仅约 46 px 高",
+    "description": "1080p 下每张卡约 370 px 宽，核心/FW VIP 等单目标分组占满一整行但只用 1/5 宽度；大规模场景整页约 1700 px 高仍需滚动。迷你趋势 height=46，无刻度。",
+    "impact": "大量目标时空间利用率低，异常目标需要滚动查找。",
+    "suggestion": "分组改为流式排布或分组并排；提供紧凑/列表密度；异常目标置顶。",
+    "source": ["web/src/proto/views/Ping.tsx:90-110", "web/src/proto/views/Ping.tsx:334"],
+    "screenshots": ["02-ping/ping__pmgc-normal__1920x1080__zh-CN.png", "02-ping/screen-ping__pmgc-normal__3840x2160__zh-CN.png"]
+  },
+  {
+    "id": "VB-13", "priority": "P2", "category": "已确认的界面问题", "backend": "涉及 Ping 分组（catalog）",
+    "page": "Ping",
+    "title": "没有“接入交换机”分组，接入/分线交换机全部归入“汇聚”",
+    "description": "8 台接入交换机（PLAYER-SW-*、PROD-SW-*、BROADCAST-SW、OFFICE-SW）与 3850 汇聚混在“汇聚”组；分组标签（核心、FW VIP、FW 单元、ISP 网关、舞台、汇聚、服务器、自定义）与 GOAL 要求的“接入交换机及其他设备分组”不一致。",
+    "impact": "现场按网络层级定位问题时需要逐个辨认设备名。",
+    "suggestion": "在 Ping 目录增加 access 分组或允许按角色细分；需确认是否涉及 V1 兼容分组合同。",
+    "source": ["internal/ping/catalog.go", "web/src/proto/views/Ping.tsx"],
+    "screenshots": ["02-ping/ping__pmgc-normal__1920x1080__zh-CN.png"]
+  },
+  {
+    "id": "VB-14", "priority": "P2", "category": "已确认的界面问题", "backend": "仅前端",
+    "page": "基础设施",
+    "title": "“核心交换机”面板列出全部交换机；四栏高度差异大，首屏只能看到 ISP 与 WAN",
+    "description": "核心交换机面板包含 13 台交换机（含接入/汇聚）；防火墙、Remote OB、无线三栏几乎为空而核心栏很长；1080p 首屏只显示 ISP、WAN 历史和设备 Ping，防火墙/交换机/隧道/网关/VLAN 全部需要滚动（整页约 2400 px）。",
+    "impact": "关键设备状态需要频繁滚动，信息层级不清。",
+    "suggestion": "面板按角色正确命名或拆分；采用等高栅格或可折叠区，首屏优先展示异常项。",
+    "source": ["web/src/proto/views/Infra.tsx:300-420"],
+    "screenshots": ["01-infra/infra__pmgc-normal__1920x1080__zh-CN.png", "01-infra/infra-viewport__pmgc-normal__1920x1080__zh-CN.png"]
+  },
+  {
+    "id": "VB-15", "priority": "P2", "category": "已确认的界面问题", "backend": "仅前端",
+    "page": "基础设施",
+    "title": "同一设备在“设备 Ping”“网关 / ISP Ping”与“核心交换机”中重复出现",
+    "description": "FW VIP、FW-A、FW-B、核心交换机在设备 Ping 与网关 Ping 中各出现一次，核心交换机又在核心面板出现；Core GW 与 PMGC-C9300-CORE 是同一地址。",
+    "impact": "页面冗长，用户不确定哪个是权威状态。",
+    "suggestion": "合并为一处展示，另一处引用；需 Owner 确认 V1 总览兼容要求。",
+    "source": ["web/src/proto/views/Infra.tsx"],
+    "screenshots": ["01-infra/infra__pmgc-normal__1920x1080__zh-CN.png"]
+  },
+  {
+    "id": "VB-16", "priority": "P2", "category": "已确认的界面问题", "backend": "仅前端",
+    "page": "基础设施",
+    "title": "健康汇总显示“降级 / 监控部分”，但正常 7、严重 0、未知 0，看不出降级原因",
+    "description": "汇总卡计数与降级结论不对应（降级来自隧道/网关等未计入的项目）；英文界面同样为 Degraded / Critical 0 / Unknown 0。",
+    "impact": "用户需要滚动全页寻找降级来源。",
+    "suggestion": "汇总卡列出导致降级的前几项并可点击定位。",
+    "source": ["web/src/proto/views/Infra.tsx:296-310"],
+    "screenshots": ["01-infra/infra-viewport__pmgc-normal__1920x1080__zh-CN.png", "11-english/infra__pmgc-normal__1920x1080__en-US.png"]
+  },
+  {
+    "id": "VB-17", "priority": "P2", "category": "已确认的界面问题", "backend": "仅前端",
+    "page": "基础设施 / 诊断 / Ping",
+    "title": "内部原因码与实现术语直接展示给现场用户",
+    "description": "可见文本包含 no_samples、rate_unknown、source_error、“断点：线路不存在 4 · 未归属 4”“1 个线路代次”“DNS 目标按 generation 分段”“所选范围内有 3 段无法证明归属于本 Workspace 的时间”等。",
+    "impact": "现场人员难以理解，增加误判。",
+    "suggestion": "原因码统一走 i18n 文案；归属/代次等细节收进提示或详情。",
+    "source": ["web/src/proto/views/Infra.tsx", "web/src/proto/views/Ping.tsx", "web/src/proto/views/DiagTools.tsx"],
+    "screenshots": ["01-infra/infra__pmgc-empty__1920x1080__zh-CN.png", "01-infra/infra__pmgc-normal__1920x1080__zh-CN.png", "05-diagnostics/diagnostics__pmgc-normal__1920x1080__zh-CN.png"]
+  },
+  {
+    "id": "VB-18", "priority": "P2", "category": "已确认的界面问题（i18n）", "backend": "仅前端",
+    "page": "管理 / 配置预检",
+    "title": "预检原因缺少 i18n 文案，界面显示键名 config.checkReason.iperf_internal_allowed",
+    "description": "diagnostics.iperf 警告的原因列直接显示 i18n 键名。",
+    "impact": "文案缺失，用户无法理解警告含义。",
+    "suggestion": "补齐中英文 checkReason.iperf_internal_allowed，并在 i18n 检查中覆盖全部后端 reason。",
+    "source": ["web/src/pages/Config.tsx:644", "web/src/i18n/locales/zh-CN/index.ts:101", "web/src/i18n/locales/en-US/index.ts:101"],
+    "screenshots": ["07-admin/config-preflight-fail__pmgc-normal__1920x1080__zh-CN.png"]
+  },
+  {
+    "id": "VB-19", "priority": "P2", "category": "已确认的界面问题", "backend": "前端为主；拓扑布局数据已有角色",
+    "page": "拓扑",
+    "title": "拓扑层级不直观：防火墙 VIP 画在核心下方，HA 单元与 WLC 孤立在首行，端口标签相互重叠",
+    "description": "FW-VIP 作为核心交换机的子节点与汇聚同层；FW-A/FW-B、WLC、PLAYER-SW-5 与核心同一行但无连线；并行链路的 LLDP 端口标签在同一水平线上互相覆盖；画布下部约 1/4 空白；节点只有形状没有类型图标与指标。",
+    "impact": "大规模网络中无法从拓扑一眼看出“出口—防火墙—核心—汇聚—接入”的层级。",
+    "suggestion": "按角色分层布局（ISP/防火墙在上），端口标签沿连线或悬停显示；节点显示类型与关键状态。",
+    "source": ["web/src/proto/views/Topology.tsx", "internal/topology"],
+    "screenshots": ["04-topology/topology__pmgc-normal__1920x1080__zh-CN.png", "04-topology/topology__pmgc-switch-offline__1920x1080__zh-CN.png"]
+  },
+  {
+    "id": "VB-20", "priority": "P2", "category": "已确认的界面问题", "backend": "仅前端",
+    "page": "拓扑 / Inspector",
+    "title": "端口列表按字符串排序（1/0/1, 1/0/10, … 1/0/2），端口详情标题显示内部 port_xxx 标识",
+    "description": "设备 Inspector 端口列表为字典序；端口 Inspector 标题为“PLAYER-SW-3 · 端口 port_2c36…”，内部 ID 占据标题而接口名在正文。",
+    "impact": "查找端口困难；标题信息无用。",
+    "suggestion": "按接口自然序排序并支持只看 down/错误端口；标题使用接口名。",
+    "source": ["web/src/proto/views/Topology.tsx:80-130"],
+    "screenshots": ["04-topology/topology-inspector-device__pmgc-normal__1920x1080__zh-CN.png", "04-topology/topology-inspector-port__pmgc-normal__1920x1080__zh-CN.png"]
+  },
+  {
+    "id": "VB-21", "priority": "P2", "category": "已确认的界面问题（操作流程）", "backend": "涉及 DHCP 设备级频控策略",
+    "page": "诊断 / DHCP（Cisco）",
+    "title": "刷新地址池后 30 秒内无法查询租约，提示只有倒计时",
+    "description": "地址池刷新与租约/ARP 查询共用同一设备 30 秒频控；刷新后立即点“租约与 ARP”只得到“设备处于 30 秒频控冷却中，请在 24 秒后重试”。",
+    "impact": "排障时连续操作被打断。",
+    "suggestion": "保留设备保护前提下，一次读取同时返回地址池与租约，或在冷却结束后自动执行排队的查询。",
+    "source": ["web/src/proto/views/DiagTools.tsx", "internal/dhcp"],
+    "screenshots": ["06-dhcp-cisco/dhcp-ssh-leases-cooldown__pmgc-normal__1920x1080__zh-CN.png", "06-dhcp-cisco/dhcp-ssh-rate-limited__pmgc-normal__1920x1080__zh-CN.png"]
+  },
+  {
+    "id": "VB-22", "priority": "P2", "category": "已确认的界面问题", "backend": "仅前端",
+    "page": "诊断",
+    "title": "诊断页左侧延迟查询占 2/3 宽度但只用约 1/3 高度，右侧告警/DHCP/iPerf 挤在一列",
+    "description": "1080p 下左栏图表下方大面积空白，DHCP 地址池表在右栏被压缩（“子网”列全部为 —）；移动端 DHCP 表横向溢出 122 px，使用率列被截断。",
+    "impact": "诊断工具之间切换和阅读效率低。",
+    "suggestion": "按工具分页签或可调整栅格；移动端表格改为卡片。",
+    "source": ["web/src/proto/views/Diagnostics.tsx", "web/src/proto/views/DiagTools.tsx"],
+    "screenshots": ["05-diagnostics/diagnostics__pmgc-normal__1920x1080__zh-CN.png", "10-mobile/diag__pmgc-normal__390x844__zh-CN.png"]
+  },
+  {
+    "id": "VB-23", "priority": "P2", "category": "功能缺口（记录，不在本轮实现）", "backend": "涉及后端",
+    "page": "诊断",
+    "title": "没有独立的 Ping / Traceroute 诊断工具",
+    "description": "诊断页只有选手延迟历史查询、告警、DHCP 与 iPerf；GOAL 列出的 Ping、Traceroute 在产品中不存在，相关截图记为 NOT VERIFIED（未实现）。",
+    "impact": "现场需要另开终端执行基本连通性排查。",
+    "suggestion": "由 Owner 决定是否纳入 RC.3 或后续版本。",
+    "source": ["web/src/proto/views/Diagnostics.tsx"],
+    "screenshots": ["05-diagnostics/diagnostics__pmgc-normal__1920x1080__zh-CN.png"]
+  },
+  {
+    "id": "VB-24", "priority": "P2", "category": "功能缺口（记录，不在本轮实现）", "backend": "涉及后端 API 已有",
+    "page": "管理",
+    "title": "没有用户管理与 Kiosk 授权签发界面",
+    "description": "用户创建/授权只能用 CLI（monitor user-create / user-grant），Kiosk 凭据只能调用 POST /kiosk-credentials；管理页面无对应入口。",
+    "impact": "现场无法在网页上给裁判/导播发放只读访问。",
+    "suggestion": "由 Owner 决定是否在 RC.3 增加管理入口（保持 Kiosk 权限与敏感数据边界）。",
+    "source": ["web/src/pages", "internal/httpapi"],
+    "screenshots": ["07-admin/admin-settings__pmgc-normal__1920x1080__zh-CN.png", "07-admin/admin-workspaces__pmgc-normal__1920x1080__zh-CN.png"]
+  },
+  {
+    "id": "VB-25", "priority": "P2", "category": "已确认的界面问题", "backend": "仅前端",
+    "page": "管理 / 配置管理",
+    "title": "应用记录逐条展开、草稿以 drf_xxxx 命名、时间为带纳秒的 ISO 字符串",
+    "description": "每次应用固定展开 4 行模块状态（含大量“不适用”），8 次应用即超过一屏；草稿页签只显示 ID，无作者、时间、说明；历史版本时间如 2026-12-13T10:56:04.892724718Z。",
+    "impact": "难以找到最近一次变更及其结果。",
+    "suggestion": "应用记录默认折叠只显示结论；草稿显示作者/时间/备注；时间本地化。",
+    "source": ["web/src/pages/Config.tsx"],
+    "screenshots": ["07-admin/admin-config__pmgc-normal__1920x1080__zh-CN.png"]
+  },
+  {
+    "id": "VB-26", "priority": "P2", "category": "已确认的界面问题", "backend": "仅前端",
+    "page": "System Health",
+    "title": "系统健康页只用上半屏，发布年龄等以毫秒原值显示（285159 ms）",
+    "description": "域发布延迟表中 inventory 发布年龄 285159 ms、topology 12003 ms 未换算；SNMP 采集目标、磁盘、Syslog 为 N/A；页面 60% 区域空白。",
+    "impact": "可读性差；N/A 项说明不足。",
+    "suggestion": "时长自动换算单位；N/A 项给出原因与是否需要处理。",
+    "source": ["web/src/proto/views/Health.tsx"],
+    "screenshots": ["08-system-health/health__pmgc-normal__1920x1080__zh-CN.png"]
+  },
+  {
+    "id": "VB-27", "priority": "P2", "category": "已确认的界面问题", "backend": "仅前端",
+    "page": "公共 / 权限",
+    "title": "CSRF 令牌缺失被显示为“没有权限”",
+    "description": "开发截图工具时，未带 CSRF 令牌的写请求在草稿页显示“没有权限”，与真正的角色限制提示相同。",
+    "impact": "会话问题被误报为权限问题，用户会去找管理员而不是刷新页面。",
+    "suggestion": "区分 CSRF/会话过期与角色不足的提示，并提供重新登录操作。",
+    "source": ["web/src/lib", "internal/httpapi"],
+    "screenshots": ["09-common/permission-operator-import__pmgc-operator__1920x1080__zh-CN.png"],
+    "evidence_note": "复现发生在截图工具开发过程中；最终截图已带正确令牌，图中为真实角色限制提示，供对比。"
+  },
+  {
+    "id": "VB-28", "priority": "P3", "category": "已确认的界面问题", "backend": "仅前端",
+    "page": "全站图表",
+    "title": "图表图例常驻“Time: — 接收: — 发送: —”占位行",
+    "description": "所有图表下方固定显示悬停读数占位，未悬停时全为 —。",
+    "impact": "占用空间、增加视觉噪声。",
+    "suggestion": "仅在悬停时显示读数，或将读数并入图例。",
+    "source": ["web/src/proto/Chart.tsx"],
+    "screenshots": ["01-infra/infra-viewport__pmgc-normal__1920x1080__zh-CN.png"]
+  },
+  {
+    "id": "VB-29", "priority": "P3", "category": "已确认的界面问题", "backend": "仅前端",
+    "page": "移动端",
+    "title": "移动端多个页面 6 px 横向溢出，基础设施页长达 4900 px",
+    "description": "infra/ping/event/topology/admin/health 在 390 px 下 overflowX=6；infra 页 scrollHeight 4904。",
+    "impact": "移动端轻微横向抖动；查找信息需要长时间滚动。",
+    "suggestion": "排查溢出元素；移动端提供折叠分区。",
+    "source": ["web/src/App.tsx", "web/src/proto/views/Infra.tsx"],
+    "screenshots": ["10-mobile/infra__pmgc-normal__390x844__zh-CN.png", "10-mobile/nav-menu__pmgc-normal__390x844__zh-CN.png"]
+  },
+  {
+    "id": "VB-30", "priority": "P3", "category": "已确认的界面问题（i18n）", "backend": "仅前端",
+    "page": "英文界面",
+    "title": "英文文案语法与术语细节",
+    "description": "例如 “1 line generations”（单复数）、技术术语（generation、attribution）直译。",
+    "impact": "英文界面专业度。",
+    "suggestion": "英文文案统一校对。",
+    "source": ["web/src/i18n/locales/en-US/index.ts"],
+    "screenshots": ["11-english/infra__pmgc-normal__1920x1080__en-US.png"]
+  },
+  {
+    "id": "VB-31", "priority": "P3", "category": "记录（Kea 延期，本轮不修改）", "backend": "否",
+    "page": "管理 / DHCP 数据源",
+    "title": "DHCP 接入协议下拉仍包含 Kea 选项",
+    "description": "按 GOAL 要求如实记录：配置 DHCP 数据源的协议下拉包含 Cisco SSH、Cisco Telnet 与 Kea。是否隐藏或调整由 Owner 决定。",
+    "impact": "无（Kea 延期）。",
+    "suggestion": "Owner 决定 RC.3 是否隐藏 Kea 入口；保留底层实现与回归测试。",
+    "source": ["web/src/pages/Config.tsx"],
+    "screenshots": ["06-dhcp-cisco/config-dhcp-kind-menu__pmgc-normal__1920x1080__zh-CN.png"]
+  },
+  {
+    "id": "VB-32", "priority": "P3", "category": "模拟数据限制", "backend": "否",
+    "page": "基础设施 / 无线",
+    "title": "无线面板 AP ICMP 0/0、防火墙单元与服务器运行时长为 —",
+    "description": "V2 AP 自动目标发布按约束保持关闭，因此 AP ICMP 为 0/0；控制器上报 12 个 AP（其中 1 台 down）没有列表展示。防火墙单元/服务器运行时长 — 是模拟环境未提供对应 sysUpTime。",
+    "impact": "截图中的空值不代表产品缺陷；但无线面板在 AP 发布关闭时信息过少，需要现场验证。",
+    "suggestion": "现场验证；Owner 决定无线面板在发布关闭时展示控制器上报的 AP 列表。",
+    "source": ["web/src/proto/views/Infra.tsx"],
+    "screenshots": ["01-infra/infra__pmgc-normal__1920x1080__zh-CN.png"]
+  },
+  {
+    "id": "VB-33", "priority": "P3", "category": "需要真实现场验证", "backend": "否",
+    "page": "赛事大屏 64 人",
+    "title": "64 人 233/332/两层的队伍排布顺序需 Owner 按现场座位确认",
+    "description": "233 布局首行为 TEAM 11–16、第二行 05–10、末行 01–04；两层为 09–16 / 01–08。截图按既有布局合同渲染，是否符合现场舞台方位需现场确认。",
+    "impact": "无（记录）。",
+    "suggestion": "Owner 现场确认；六队顺序保持 V1 tournament-6 合同。",
+    "source": ["web/src/proto/views/TeamOrder.tsx", "web/src/proto/views/Bigscreen.tsx:22-30"],
+    "screenshots": ["03-event/screen-tournament-64-233__pmgc-normal__1920x1080__zh-CN.png", "03-event/screen-tournament-64-2layer__pmgc-normal__1920x1080__zh-CN.png", "03-event/screen-tournament-64-332__pmgc-normal__1920x1080__zh-CN.png"]
+  }
+]
