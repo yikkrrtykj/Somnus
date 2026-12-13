@@ -95,7 +95,7 @@ func (a *App) liveSources() map[string]live.Source {
 			if err != nil {
 				return live.State{}, false
 			}
-			return a.invCache.get(ws, int64(snap.Version), snap.StateRevision, func() (live.State, bool) {
+			st, ok := a.invCache.get(ws, int64(snap.Version), snap.StateRevision, func() (live.State, bool) {
 				b, err := json.Marshal(snap)
 				if err != nil {
 					return live.State{}, false
@@ -104,6 +104,16 @@ func (a *App) liveSources() map[string]live.Source {
 				return live.State{Version: int64(snap.Version), ConfigGeneration: snap.StateRevision, ComputedAt: snap.GeneratedAt,
 					ValidUntil: parseStamp(snap.ExpiresAt), Full: b, Redacted: b}, true
 			})
+			// An unchanged snapshot is re-checked in place: same version
+			// and revision, later ExpiresAt. The cached state was built
+			// at the first publication, so carry the current validity
+			// (st is a copy; the cached entry is not touched).
+			if ok && st.Version == int64(snap.Version) && st.ConfigGeneration == snap.StateRevision {
+				if vu := parseStamp(snap.ExpiresAt); vu.After(st.ValidUntil) {
+					st.ValidUntil = vu
+				}
+			}
+			return st, ok
 		}
 	}
 	if a.Infra != nil {
