@@ -114,3 +114,17 @@ E 只做发布工程，不新增产品功能、不改 V2 界面设计。开发�
 | E6 事故导入、隔离与稳定性 | 迁移 0020 不可变事故版本；影子模式硬禁令；加固版 `v2soak`（`-mode self-test\|standalone\|shadow`、`/proc/<pid>/stat` 重启检测、采样间隔/DB 读取错误计数、认证 `/live`+`/stream`+Prom+`-v1-parity-file` 探针，缺证直接返回非零 `incomplete_evidence`） | 72 h 现场运行未启动：**PENDING** |
 | E7 发布包 | `tools/v2/build-release.sh`：amd64 / arm64 静态、内嵌前端、绑定三大上游组件、可复现 tar.gz 与 SHA256SUMS；[中英文安装运维手册](operations/INSTALL.zh-CN.md)；CI 两次构建比对、双模式离线安装验证与 30 天 RC 制品上传 | 隔离验证 |
 | 保留延期 | #104 现场证据；真实厂商能力；D1–D5；`ap_target_publication_v2=false`；72 h 稳定性验收；现场对等与 Owner/安全签署 | OPEN |
+
+#### E-R 最终整改（独立审查 E PARTIAL PASS 之后）
+
+| 项 | 整改与证据 | 状态 |
+| --- | --- | --- |
+| E-R01 完整 Standalone | 离线包内置 Prometheus / Blackbox / SNMP Exporter / 静态 iperf3，独立服务名、端口、目录、TSDB、file_sd 与服务账户；无设备时显示未配置；空白机验收脚本 `tools/v2/acceptance/standalone.sh` 在 CI `release` 作业以真实 systemd、断外网运行：真实 ICMP、Prometheus、SNMP IF-MIB、身份、Live/SSE、浏览器 Ping 趋势/Infra/拓扑/赛事布局、选手 2 s / ISP 1 s / Infra 2 s 实测间隔、重启与冷启动复验 | CI 验证（非现场） |
+| E-R02 升级回滚 | 真实 Schema 17→20 升级（`d27b91e`）、停服前预检、互斥与日志；空白机上真实 systemd 升级与程序级回滚，TSDB 样本不减少 | CI 验证 |
+| E-R03 通知 | 原子领取、代次/目标指纹栅栏、`uncertain` 不盲重发；仅模拟接收端，未向真实飞书发送 | 隔离验证 |
+| E-R04 归档 | Standalone 独立 TSDB 快照归档为 `complete`；Shadow/共享 TSDB 记为 `partial` 并保持清理门禁；无物理删除 | 隔离验证；共享 TSDB 范围导出为生产前延期项 |
+| E-R05 v2soak | 按目标自身采集间隔判断新鲜度，`-expect-down` 逐个点名；资源增长以预热后窗口最大值比较（冷启动约 4 分钟填充）；缺证非零退出 | CI 短时真实链路 `short_run_passed`；72 h 未运行 |
+| E-R06 发布物 | 候选版本 `2.0.0-rc.2+g<commit>`（rc.1 已交付内容不复用），amd64/arm64 两次构建一致、SHA256SUMS、组件清单；CI 上传 30 天 Workflow Artifact | CI 验证 |
+| 前端缺陷 | 单个无法归属的目标（409）不再使同批其余 Ping 趋势变空；拓扑 CSP 报错修复 | CI E2E + 空白机浏览器验证 |
+| 性能 | 50/200/1000 设备 × 3 Workspace：Snapshot 最差 P95 34.6 ms、History P95 28.6 ms，0 违规 | 本地验证 |
+| SSE 负载敏感测试 | 根因为槽位异步释放的测试时序假设，非产品缺陷；测试改为有界等待释放，断言不变（压力下 200/200） | 本地 + CI |
