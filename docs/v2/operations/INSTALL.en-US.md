@@ -4,7 +4,7 @@
 
 This manual covers V2.0 offline release packages (`monitor-v2-<version>-linux-<amd64|arm64>.tar.gz`). The V1 stack (`librenms+grafana/`) and its company deployment runbook are separate. No V2 script mutates V1 files, the V1 database, or the V1 Auto Delete switches (which remain `true / true / true / false`).
 
-> Release status: **V2.0 RC OWNER ACCEPTANCE PENDING** and **PRODUCTION HOLD** remain active until the 72-hour stability qualification and Owner acceptance complete. Do not switch production entry points.
+> Release status: **V2.0 RC OWNER ACCEPTANCE PENDING** and **V2.0 PRODUCTION HOLD** remain active until the 72-hour stability qualification and Owner acceptance complete. Do not switch production entry points.
 
 ## 1. Deployment Modes and Bundled Components
 
