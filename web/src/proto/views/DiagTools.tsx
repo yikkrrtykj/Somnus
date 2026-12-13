@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Play, RefreshCw, Square } from "lucide-react";
 import { ErrorText } from "@/components/ErrorText";
 import { ApiError } from "@/lib/api";
 import { roleFor, useSession } from "@/lib/session";
+import { dhcpCooldownUntil, secondsLeft } from "@/lib/cooldown";
 import { cn } from "@/lib/utils";
 import { iperfActive, useDHCP, useDHCPActions, useIPerf, useIPerfActions, type DHCPPool, type IPerfTask } from "@/live/diagnostics";
 import { fmtBytes, fmtDateTime, fmtPct } from "../format";
@@ -59,35 +60,66 @@ export function DHCPPanel({ ws }: { ws?: string }) {
   const act = useDHCPActions(ws);
   const v = q.data;
   const d = v?.dashboard;
-  const state = q.error ? "error" : (v?.state ?? "unknown");
+  // UX-10: the per-device cooldown is a wait, not a failure: the last data
+  // and the actions stay, the actions are disabled with a live countdown,
+  // and the panel re-reads by itself when it ends.
+  const ends = [
+    dhcpCooldownUntil(q.error, q.errorUpdatedAt, v, q.dataUpdatedAt),
+    dhcpCooldownUntil(null, 0, act.leases.data, act.leases.submittedAt),
+    ...[act.refresh, act.leases, act.test, act.probeHostKey].map((m) => dhcpCooldownUntil(m.error, m.submittedAt, undefined, 0)),
+  ].filter((x): x is number => x !== null);
+  const cooldownUntil = ends.length ? Math.max(...ends) : null;
+  const actionError = [act.refresh.error, act.leases.error, act.test.error, act.probeHostKey.error].find((e) => e && !(e instanceof ApiError && e.status === 429));
+  const rateLimited = q.error instanceof ApiError && q.error.status === 429;
+  const [now, setNow] = useState(() => Date.now());
+  const cooling = cooldownUntil !== null && cooldownUntil > now;
+  useEffect(() => {
+    if (cooldownUntil === null || cooldownUntil <= Date.now()) return;
+    setNow(Date.now());
+    const id = setInterval(() => {
+      const n = Date.now();
+      setNow(n);
+      if (n >= cooldownUntil) {
+        clearInterval(id);
+        void q.refetch();
+      }
+    }, 1000);
+    return () => clearInterval(id);
+    // q.refetch is stable for the query.
+  }, [cooldownUntil]);
+  const left = secondsLeft(cooldownUntil, now);
+  const state = rateLimited ? (v ? (v.state ?? "unknown") : "cooldown") : q.error ? "error" : (v?.state ?? "unknown");
   const busy = act.refresh.isPending || act.leases.isPending || act.test.isPending || act.probeHostKey.isPending;
-  const rateLimitSec = v?.rate_limited ? v.retry_after_seconds : act.leases.data?.rate_limited ? act.leases.data.retry_after_seconds : undefined;
+  const blocked = busy || cooling;
+  const wait = cooling ? ` (${t("live.dhcp.waitS", { s: left })})` : "";
+  const configured = !!v?.configured || rateLimited;
   const hostKeyStatus = v?.ssh_host_key_status;
   const hostKeyTone = hostKeyStatus === "trusted" ? "text-state-normal" : hostKeyStatus === "mismatch" ? "text-state-critical" : "text-state-degraded";
   return (
     <Panel
       testId="diag-dhcp"
       title={t("proto.diag.dhcp")}
-      state={state === "valid" ? "normal" : state === "stale" ? "stale" : state === "unconfigured" ? "unconfigured" : state === "error" ? "critical" : "unknown"}
+      state={state === "valid" ? "normal" : state === "stale" || state === "cooldown" ? "stale" : state === "unconfigured" ? "unconfigured" : state === "error" ? "critical" : "unknown"}
       extra={
         <>
           <span data-testid="dhcp-state" data-state={state}>
             {t(`live.dhcp.state.${state}` as "live.dhcp.state.valid")}
           </span>
-          {can && v?.configured ? (
+          {can && configured ? (
             <>
-              <button type="button" className={btn} disabled={busy} onClick={() => act.refresh.mutate()} data-testid="dhcp-refresh">
+              <button type="button" className={btn} disabled={blocked} onClick={() => act.refresh.mutate()} data-testid="dhcp-refresh" data-cooldown={cooling ? left : undefined}>
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden />
                 {t("live.dhcp.refresh")}
+                {wait}
               </button>
-              <button type="button" className={btn} disabled={busy} onClick={() => act.leases.mutate()} data-testid="dhcp-leases">
+              <button type="button" className={btn} disabled={blocked} onClick={() => act.leases.mutate()} data-testid="dhcp-leases">
                 {t("live.dhcp.leases")}
               </button>
-              <button type="button" className={btn} disabled={busy} onClick={() => act.test.mutate()} data-testid="dhcp-test">
+              <button type="button" className={btn} disabled={blocked} onClick={() => act.test.mutate()} data-testid="dhcp-test">
                 {t("live.dhcp.test")}
               </button>
-              {v.kind === "cisco_ssh" ? (
-                <button type="button" className={btn} disabled={busy} onClick={() => act.probeHostKey.mutate(undefined)} data-testid="dhcp-probe-hostkey">
+              {v?.kind === "cisco_ssh" ? (
+                <button type="button" className={btn} disabled={blocked} onClick={() => act.probeHostKey.mutate(undefined)} data-testid="dhcp-probe-hostkey">
                   {t("live.dhcp.probeHostKey")}
                 </button>
               ) : null}
@@ -96,10 +128,16 @@ export function DHCPPanel({ ws }: { ws?: string }) {
         </>
       }
     >
-      {q.error ? (
+      {q.error && !rateLimited ? (
         <ErrorText error={q.error} />
       ) : !v ? (
-        <p className="text-xs text-slate-400">{t("live.status.loading")}</p>
+        rateLimited ? (
+          <p className="text-xs text-state-stale" data-testid="dhcp-rate-limited" data-left={left}>
+            {cooling ? t("live.dhcp.cooldownFirst", { s: left }) : t("live.dhcp.refreshing")}
+          </p>
+        ) : (
+          <p className="text-xs text-slate-400">{t("live.status.loading")}</p>
+        )
       ) : !v.configured ? (
         <p className="text-xs text-slate-400" data-testid="dhcp-unconfigured">
           {t("live.dhcp.unconfigured")}
@@ -118,9 +156,9 @@ export function DHCPPanel({ ws }: { ws?: string }) {
             <span>{t("live.dhcp.every", { s: v.refresh_seconds })}</span>
             {v.refreshing ? <span className="text-sky-300">{t("live.dhcp.refreshing")}</span> : null}
           </p>
-          {rateLimitSec ? (
-            <p className="text-state-degraded" data-testid="dhcp-rate-limited">
-              {t("live.dhcp.rateLimitedNotice", { s: rateLimitSec })}
+          {cooling ? (
+            <p className="text-state-stale" data-testid="dhcp-rate-limited" data-left={left}>
+              {t("live.dhcp.rateLimitedNotice", { s: left })}
             </p>
           ) : null}
           {v.error ? (
@@ -175,9 +213,7 @@ export function DHCPPanel({ ws }: { ws?: string }) {
               ))}
             </>
           ) : null}
-          {act.refresh.error || act.leases.error || act.test.error || act.probeHostKey.error ? (
-            <ErrorText error={act.refresh.error ?? act.leases.error ?? act.test.error ?? act.probeHostKey.error} />
-          ) : null}
+          {actionError ? <ErrorText error={actionError} /> : null}
           {act.probeHostKey.data ? (
             <p className="font-mono text-[11px] text-sky-300" data-testid="dhcp-probe-result">
               {t("live.dhcp.probeResult", {

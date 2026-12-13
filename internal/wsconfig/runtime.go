@@ -55,6 +55,31 @@ func ManagedConfigs(ctx context.Context, db *sql.DB) (map[string]Managed, error)
 	return out, rows.Err()
 }
 
+// MonitorManaged reports whether the active revision of ws carries a
+// monitoring section (schema 2 with monitor set): without one the
+// Workspace has never published a monitoring configuration, which the UI
+// shows as "not configured" rather than as a failed source (UX-09).
+func MonitorManaged(ctx context.Context, db *sql.DB, ws string) (bool, error) {
+	var schema int
+	var body string
+	err := db.QueryRowContext(ctx, `SELECT c.schema_version, c.body FROM workspaces w
+		JOIN workspace_config c ON c.workspace_id = w.id AND c.revision = w.config_revision
+		WHERE w.id = ?`, ws).Scan(&schema, &body)
+	if err != nil {
+		return false, err
+	}
+	if schema != SchemaVersion {
+		return false, nil
+	}
+	a, err := DecodeStrict([]byte(body))
+	if err != nil {
+		// Undecodable is not "unconfigured": report it as managed so the
+		// caller keeps the plain unavailable state.
+		return true, nil
+	}
+	return len(a.Monitor) > 0 && string(a.Monitor) != "null", nil
+}
+
 // Tracker records which configuration revision each runtime module loaded
 // for each Workspace and when (the Loaded step of verification). It is
 // process memory: after a restart the executor reloads before verifying.

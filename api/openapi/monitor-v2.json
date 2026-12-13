@@ -3428,7 +3428,7 @@
             }
           }
         ],
-        "description": "B3-7 unified immutable snapshot: domains inventory, infra, ping, players, tournament, topology, system_health, each with its own version, config_generation, computed_at, valid_until (fixed by the domain; `expired` compares it with now and a read never renews it) and body. Only the domains the reader may read are present (Kiosk: tournament only); bodies are redacted without inventory.identity_values. No business I/O on a read."
+        "description": "B3-7 unified immutable snapshot: domains inventory, infra, ping, players, tournament, topology, system_health, each with its own version, config_generation, computed_at, valid_until (fixed by the domain; `expired` compares it with now and a read never renews it) and body. Only the domains the reader may read are present (Kiosk: tournament only); bodies are redacted without inventory.identity_values. No business I/O on a read. Without a snapshot: 503; reason workspace_unconfigured when the Workspace has never published a configuration (config_revision 0)."
       }
     },
     "/api/v2/workspaces/{ws}/stream": {
@@ -3489,7 +3489,7 @@
             }
           }
         ],
-        "description": "B3-8 Server-Sent Events of the unified snapshot. Credentials only from the session cookie or Authorization header (no query parameters at all). Events: snapshot (full, id = current event id), domain (one domain's current state; id = <epoch>-<n>, monotonic per Workspace), resync (Last-Event-ID not replayable or the per-connection queue overflowed; a snapshot follows), revoked (session or rights changed: revalidated every sse_revalidate_interval), close (shutdown). Last-Event-ID replays the coalesced domain changes kept in the bounded ring. Limits: sse_max_connections, sse_max_per_principal (429). Not bounded by the request timeout; each write has its own deadline and a slow client is closed."
+        "description": "B3-8 Server-Sent Events of the unified snapshot. Credentials only from the session cookie or Authorization header (no query parameters at all). Events: snapshot (full, id = current event id), domain (one domain's current state; id = <epoch>-<n>, monotonic per Workspace), resync (Last-Event-ID not replayable or the per-connection queue overflowed; a snapshot follows), revoked (session or rights changed: revalidated every sse_revalidate_interval), close (shutdown). Last-Event-ID replays the coalesced domain changes kept in the bounded ring. Limits: sse_max_connections, sse_max_per_principal (429). Not bounded by the request timeout; each write has its own deadline and a slow client is closed. Before the Workspace's first snapshot: 503 (reason workspace_unconfigured without a published configuration)."
       }
     },
     "/api/v2/workspaces/{ws}/lifecycle": {

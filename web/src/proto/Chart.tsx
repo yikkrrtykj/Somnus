@@ -4,6 +4,7 @@ import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { bitScale } from "./format";
 import { useTime } from "./time";
+import { useScale } from "./scale";
 
 // uPlot time-series chart (UI-DESIGN-SYSTEM 5): real time scale, one value
 // axis with explicit units, shared cursor (crosshair) across every chart,
@@ -46,6 +47,7 @@ export function Chart({
   testId,
   compact,
   yFloor,
+  yAxis,
 }: {
   t: number[];
   series: ChartSeries[];
@@ -63,21 +65,30 @@ export function Chart({
   // yFloor: the least top of the value axis (so a quiet line does not
   // look alarming); never a cap — larger values always scale the axis.
   yFloor?: number;
+  // yAxis: a compact chart still shows its value axis (UX-12: the big
+  // screen's seat trends need a scale to mean anything), in a font that
+  // grows with the screen.
+  yAxis?: boolean;
 }) {
   const { t: tr, i18n } = useTranslation();
   const time = useTime();
+  // Fullscreen infra / Ping screens: pixel heights and fonts follow the
+  // display scale (1 everywhere else).
+  const k = useScale();
+  height = Math.round(height * k);
   const box = useRef<HTMLDivElement>(null);
   const plot = useRef<uPlot | null>(null);
   const zoomRef = useRef(time.setRange);
   zoomRef.current = time.setRange;
   const rangeRef = useRef(range);
   rangeRef.current = range;
-  const shape = `${series.map((s) => `${s.label}|${s.bars ? 1 : 0}`).join(",")}|${unit}|${compact ? 1 : 0}|${height}|${i18n.language}|${yFloor ?? ""}`;
+  const shape = `${series.map((s) => `${s.label}|${s.bars ? 1 : 0}`).join(",")}|${unit}|${compact ? 1 : 0}|${height}|${i18n.language}|${yFloor ?? ""}|${yAxis ? 1 : 0}|${k}`;
 
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     const hasBars = series.some((s) => s.bars);
+    const axisPx = Math.round(Math.min(28, Math.max(10, window.innerWidth * 0.0055)));
     const opts: uPlot.Options = {
       width: Math.max(el.clientWidth, 120),
       height,
@@ -99,27 +110,42 @@ export function Chart({
           stroke: "#94A3B8",
           grid: { stroke: "#232B3A", width: 1 },
           ticks: { stroke: "#232B3A" },
-          font: "11px system-ui",
+          font: `${Math.round(11 * k)}px system-ui`,
+          size: Math.round(50 * k),
+          // Labels are HH:MM: keep ticks a label-width apart at any scale so
+          // they never overlap or repeat the same minute.
+          space: Math.round(64 * k),
           show: !compact,
           values: (_u, splits) => splits.map((v) => new Date(v * 1000).toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit", hour12: false })),
         },
-        {
-          stroke: "#94A3B8",
-          grid: { stroke: "#232B3A", width: 1 },
-          ticks: { stroke: "#232B3A" },
-          font: "11px system-ui",
-          size: 72,
-          show: !compact,
-          values: axisValues(unit),
-        },
-        ...(hasBars && !compact ? [{ scale: "loss", side: 1 as const, stroke: "#94A3B8", grid: { show: false }, font: "11px system-ui", size: 44, values: axisValues("ratio") }] : []),
+        compact && yAxis
+          ? {
+              stroke: "#64748B",
+              grid: { stroke: "#1E2533", width: 1 },
+              ticks: { show: false },
+              font: `${axisPx}px system-ui`,
+              size: axisPx * 4.6,
+              gap: 2,
+              space: axisPx * 2.4,
+              values: axisValues(unit),
+            }
+          : {
+              stroke: "#94A3B8",
+              grid: { stroke: "#232B3A", width: 1 },
+              ticks: { stroke: "#232B3A" },
+              font: `${Math.round(11 * k)}px system-ui`,
+              size: Math.round(72 * k),
+              show: !compact,
+              values: axisValues(unit),
+            },
+        ...(hasBars && !compact ? [{ scale: "loss", side: 1 as const, stroke: "#94A3B8", grid: { show: false }, font: `${Math.round(11 * k)}px system-ui`, size: Math.round(44 * k), values: axisValues("ratio") }] : []),
       ],
       series: [
         { value: (_u, v) => (v === null ? "—" : new Date(v * 1000).toLocaleTimeString(i18n.language, { hour12: false })) },
         ...series.map((s) => ({
           label: s.label,
           stroke: s.color,
-          width: compact ? 1.25 : 1.5,
+          width: (compact ? 1.25 : 1.5) * k,
           scale: s.bars ? "loss" : "y",
           dash: s.dash ? [4, 3] : undefined,
           spanGaps: false,

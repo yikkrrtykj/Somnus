@@ -270,7 +270,7 @@ func haKey(addr string) string { return "ha:" + addr }
 // checked (ICMP targets and AP addresses).
 func TargetAddresses(cfg Config, inv Inventory, aps APTargetSet) []string {
 	var out []string
-	for _, t := range GatewayTargets(cfg.Gateways, inv.Lines) {
+	for _, t := range ICMPTargets(cfg, inv.Lines) {
 		out = append(out, t.Address)
 	}
 	for _, t := range aps.Targets {
@@ -302,7 +302,7 @@ func DomainQueries(cfg Config, inv Inventory, aps APTargetSet, scopes map[string
 	}
 	qs[DomainRemoteOB] = BCQueries(DomainRemoteOB, tunnelItems(cfg.Tunnels))
 	qs[DomainBusinessVLAN] = BCQueries(DomainBusinessVLAN, vlanItems(cfg.VLANs))
-	gws := GatewayTargets(cfg.Gateways, inv.Lines)
+	gws := ICMPTargets(cfg, inv.Lines)
 	if cfg.Wireless.Enabled {
 		gws = append(gws, APGatewayTargets(aps)...)
 		qs["wireless"] = WirelessQueries(cfg.Wireless)
@@ -353,7 +353,7 @@ func Build(in BuildInput, now time.Time) *Snapshot {
 	}
 	b := in.Bindings
 	s.WAN = ComputeWAN(in.Inventory.Lines, f.Series["wan"], f.Errors["wan"], b, cfg.FirewallScrapeInterval, f.at("wan"), evalNow("wan"))
-	gws := ScopeTargets(GatewayTargets(cfg.Gateways, in.Inventory.Lines), in.Scopes)
+	gws := ScopeTargets(ICMPTargets(cfg, in.Inventory.Lines), in.Scopes)
 	apTargets := ScopeTargets(APGatewayTargets(in.APTargets), in.Scopes)
 	all := gws
 	if cfg.Wireless.Enabled {
@@ -361,11 +361,14 @@ func Build(in BuildInput, now time.Time) *Snapshot {
 	}
 	gat := f.at("gateway")
 	icmp := ComputeGateways(all, f.Series["gateway"], f.ByJob, cfg.ICMP.Quality, cfg.ICMP.Intervals, gat)
-	var infraICMP, apICMP []GatewayResult
+	var infraICMP, apICMP, fwICMP []GatewayResult
 	for _, r := range icmp {
-		if r.Job == APPingJob {
+		switch {
+		case r.Job == APPingJob:
 			apICMP = append(apICMP, r)
-		} else {
+		case r.Origin == OriginFirewall:
+			fwICMP = append(fwICMP, r)
+		default:
 			infraICMP = append(infraICMP, r)
 		}
 	}
@@ -394,7 +397,7 @@ func Build(in BuildInput, now time.Time) *Snapshot {
 		}
 		haSeries = kept
 	}
-	s.HA = ComputeHA(cfg.Firewall, haSeries, f.Errors["ha"], ReachabilityOf(infraICMP, "infra-fw-ping", "infra-fw-unit-ping"), in.PreviousActive, evalNow("ha"))
+	s.HA = ComputeHA(cfg.Firewall, haSeries, f.Errors["ha"], ReachabilityOf(append(append([]GatewayResult{}, infraICMP...), fwICMP...), "infra-fw-ping", "infra-fw-unit-ping"), in.PreviousActive, evalNow("ha"))
 	if cfg.Firewall != nil {
 		for i, u := range s.HA.Units {
 			if s.HA.Units[i].HAQuality == "missing" {

@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { liveSelection } from "@/lib/select";
 import { cn } from "@/lib/utils";
 import { flatten, useHistory, useHistoryMany, windowOf, MAX_TARGETS, type Flat, type HistorySeries } from "@/live/history";
 import { dash, pingState, type PingResult, type PingView as PingBody } from "@/live/infra";
@@ -81,8 +82,8 @@ function Card({ p, hist, range, selected, onToggle, disabled }: { p: PingResult;
     >
       <div className="flex items-start justify-between gap-1">
         <div className="min-w-0">
-          <div className="truncate text-[13px] font-semibold text-slate-100">{p.name}</div>
-          <div className="truncate text-[11px] tabular-nums text-slate-500">{dash(p.address)}</div>
+          <div className="truncate text-[0.8125rem] font-semibold text-slate-100">{p.name}</div>
+          <div className="truncate text-[0.6875rem] tabular-nums text-slate-500">{dash(p.address)}</div>
         </div>
         <StatePill state={state} hideText />
       </div>
@@ -239,7 +240,7 @@ function CustomDns({ rows, enabled }: { rows: CustomRow[]; enabled: boolean }) {
                 <span className="font-medium text-slate-100">{c.name}</span>
                 <span className="text-slate-400">{c.group}</span>
                 <span className="tabular-nums text-slate-400">{dash(c.address)}</span>
-                {c.dns_status ? <span className="font-mono text-[11px] text-slate-500">{c.dns_status}</span> : null}
+                {c.dns_status ? <span className="font-mono text-[0.6875rem] text-slate-500">{c.dns_status}</span> : null}
               </div>
               {c.kind === "dns" ? (
                 <table className="mt-1 w-full tabular-nums" data-testid="dns-generations">
@@ -261,12 +262,12 @@ function CustomDns({ rows, enabled }: { rows: CustomRow[]; enabled: boolean }) {
                   </tbody>
                 </table>
               ) : null}
-              {c.dns_error ? <p className="mt-1 font-mono text-[11px] text-state-degraded">{c.dns_error}</p> : null}
+              {c.dns_error ? <p className="mt-1 font-mono text-[0.6875rem] text-state-degraded">{c.dns_error}</p> : null}
             </li>
           ))}
         </ul>
       )}
-      <p className="mt-2 text-[11px] text-slate-500">{t("proto.ping.generationNote")}</p>
+      <p className="mt-2 text-[0.6875rem] text-slate-500">{t("proto.ping.generationNote")}</p>
     </Panel>
   );
 }
@@ -279,8 +280,9 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
   const view = domainView<PingBody & { custom?: CustomRow[] | null }>(live, "ping", now);
   const { params } = useHashRoute();
   const group = params.get("group") ?? "";
-  const selected = (params.get("sel") ?? "").split(",").filter(Boolean);
   const targets = (view.body?.targets ?? []).filter((p) => p.group !== "player");
+  // UX-14: keys of targets that no longer exist neither count nor block.
+  const { selected, dropped } = liveSelection(params.get("sel"), targets.map((p) => p.key), MAX_COMPARE);
   const groups = GROUPS.map(([g]) => g).filter((g) => targets.some((p) => p.group === g));
   const visible = targets.filter((p) => !group || p.group === group);
   const hist = useHistoryMany(ws, visible.map((p) => p.key), time.from, time.to, time.range.mode === "live");
@@ -324,8 +326,16 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
         </p>
       ) : null}
       {hist.failed ? (
-        <p className="text-[11px] text-slate-500" data-testid="ping-history-unavailable">
+        <p className="text-[0.6875rem] text-slate-500" data-testid="ping-history-unavailable">
           {t("proto.ping.historyUnavailable")}
+        </p>
+      ) : null}
+      {!screen && dropped > 0 ? (
+        <p className="flex flex-wrap items-center gap-2 text-[0.6875rem] text-slate-400" data-testid="ping-sel-dropped">
+          {t("proto.ping.selDropped", { n: dropped })}
+          <button type="button" className="rounded border border-bg-3 px-1.5 py-0.5 text-slate-300 hover:bg-bg-2" onClick={() => setParam("sel", selected.join(",") || undefined)} data-testid="ping-sel-clean">
+            {t("proto.ping.selClean")}
+          </button>
         </p>
       ) : null}
       {(group ? [group] : groups).map((g) => (

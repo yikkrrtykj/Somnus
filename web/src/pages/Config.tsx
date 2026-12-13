@@ -11,6 +11,8 @@ import { Badge, type Tone } from "@/components/ui/badge";
 import { ErrorText } from "@/components/ErrorText";
 import { useDHCPActions } from "@/live/diagnostics";
 import { NotifyForm, parseDraftFeishu, patchFeishu } from "./NotifyForm";
+import { useEnum } from "@/proto/enum";
+import { fmtStampDateTime } from "@/proto/format";
 
 interface Revision { revision: number; source: string; actor: string; created_at: string }
 interface Runtime { module: string; applied_revision: number; verified_at?: string }
@@ -65,6 +67,7 @@ interface PendingApply { draft_id: string; preflight_id: string; expected_revisi
 
 export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?: (dirty: boolean) => void; initialDraft?: string }) {
   const { t, i18n } = useTranslation();
+  const en = useEnum();
   const qc = useQueryClient();
   const base = `/api/v2/workspaces/${encodeURIComponent(ws)}/config`;
   const pendingKey = `monitor.apply.${ws}`;
@@ -735,8 +738,8 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
               {(revisions.data ?? []).map((r) => (
                 <tr key={r.revision} className="border-t border-bg-3">
                   <td className="py-1 font-mono">r{r.revision}</td>
-                  <td className="py-1 font-mono text-slate-400">{r.source}</td>
-                  <td className="py-1 font-mono text-slate-400">{r.created_at}</td>
+                  <td className="py-1 text-slate-400" data-source={r.source}>{en("source", r.source)}</td>
+                  <td className="py-1 tabular-nums text-slate-400" title={r.created_at}>{fmtStampDateTime(r.created_at, i18n.language)}</td>
                   <td className="py-1 text-right">
                     <Button size="sm" variant="ghost" onClick={() => restore.mutate(r.revision)}>
                       <Undo2 className="h-3.5 w-3.5" aria-hidden />

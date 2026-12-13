@@ -969,7 +969,7 @@ func (r *Runtime) refresh(ctx context.Context, ws string, st *wsState) error {
 	wlConflict := cfg.Wireless.Enabled && r.wirelessConflict(cfg.Wireless)
 	buildKeys := func(aps APTargetSet, cands []string, conflict bool) []string {
 		var keys []string
-		for _, t := range GatewayTargets(cfg.Gateways, inv.Lines) {
+		for _, t := range ICMPTargets(cfg, inv.Lines) {
 			keys = append(keys, t.Job+"|"+t.Address)
 		}
 		if cfg.Wireless.Enabled && !conflict {

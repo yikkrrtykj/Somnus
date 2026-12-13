@@ -113,7 +113,7 @@ function Team({ team, data, t: times, perSeat, narrow, kiosk, ws }: { team: numb
   const label = (d: SeatData) => t("proto.screen.seat", { seat: d.seat });
   return (
     <section
-      className={cn("flex min-h-0 min-w-0 flex-col rounded-md border bg-bg-1", narrow && "h-64", worst === "critical" ? "border-state-critical" : worst === "degraded" ? "border-state-degraded/80" : "border-bg-3")}
+      className={cn("flex min-w-0 flex-col rounded-md border bg-bg-1", !narrow && "min-h-0", worst === "critical" ? "border-state-critical" : worst === "degraded" ? "border-state-degraded/80" : "border-bg-3")}
       data-testid={`team-${team}`}
       data-state={worst}
     >
@@ -139,8 +139,10 @@ function Team({ team, data, t: times, perSeat, narrow, kiosk, ws }: { team: numb
               ) : null}
             </>
           );
+          // UX-12: a match card (5v5) has room for larger seat rows.
           const cls = cn(
-            "grid grid-cols-[auto_auto_minmax(0,1fr)_auto_auto] items-center gap-x-1.5 gap-y-0 rounded px-1 text-[clamp(11px,min(0.72vw,1.28vh),40px)] tabular-nums",
+            "grid grid-cols-[auto_auto_minmax(0,1fr)_auto_auto] items-center gap-x-1.5 gap-y-0 rounded px-1 tabular-nums",
+            perSeat && !narrow ? "py-0.5 text-[clamp(13px,min(1.05vw,1.9vh),60px)]" : "text-[clamp(11px,min(0.72vw,1.28vh),40px)]",
             d.health === "critical" ? "bg-state-critical/15" : d.health === "degraded" ? "bg-state-degraded/10" : "",
           );
           const title = t("proto.screen.openLatency", { player: label(d), ip: d.address ?? "" });
@@ -157,14 +159,16 @@ function Team({ team, data, t: times, perSeat, narrow, kiosk, ws }: { team: numb
           );
         })}
       </ul>
-      <div ref={chartBox} className={cn("min-h-0 flex-1 px-1 pb-1", perSeat ? "grid gap-1" : "")} style={perSeat ? { gridTemplateRows: `repeat(${data.length}, minmax(0,1fr))` } : undefined}>
+      {/* UX-06/07: on a phone the card keeps its natural height and the
+          trend sits below the seats at a fixed height (never over them). */}
+      <div ref={chartBox} className={cn("px-1 pb-1", narrow ? (perSeat ? "h-48 flex-none" : "h-28 flex-none") : "min-h-0 flex-1", perSeat ? "grid gap-1" : "")} style={perSeat ? { gridTemplateRows: `repeat(${data.length}, minmax(0,1fr))` } : undefined} data-testid={`trend-team-${team}`}>
         {h > 0 ? (
           perSeat ? (
             data.map((d, i) => (
-              <Chart key={d.seat} t={times} unit="ms" compact height={Math.max(24, Math.floor(chartH / data.length) - 4)} yFloor={50} series={[{ label: label(d), color: SEAT_COLORS[i] ?? "#94A3B8", values: d.values }]} />
+              <Chart key={d.seat} t={times} unit="ms" compact yAxis height={Math.max(24, Math.floor(chartH / data.length) - 4)} yFloor={50} series={[{ label: label(d), color: SEAT_COLORS[i] ?? "#94A3B8", values: d.values }]} />
             ))
           ) : (
-            <Chart testId={`team-${team}-chart`} t={times} unit="ms" compact height={chartH} yFloor={50} series={data.map((d, i) => ({ label: label(d), color: SEAT_COLORS[i] ?? "#94A3B8", values: d.values }))} />
+            <Chart testId={`team-${team}-chart`} t={times} unit="ms" compact yAxis height={chartH} yFloor={50} series={data.map((d, i) => ({ label: label(d), color: SEAT_COLORS[i] ?? "#94A3B8", values: d.values }))} />
           )
         ) : null}
       </div>
@@ -223,7 +227,16 @@ export function DataState({ status, testId, children }: { status: DataStatus | "
   return (
     <div className="flex h-full min-h-[12rem] flex-col items-center justify-center gap-2 p-6 text-center text-sm text-slate-400" data-testid={testId ?? "data-state"} data-status={status}>
       <span className={cn("font-medium", status === "error" || status === "unavailable" ? "text-state-critical" : status === "stale" ? "text-state-stale" : "text-slate-300")}>{t(`live.status.${status}`)}</span>
-      {children}
+      {children ??
+        (status === "unconfigured" ? (
+          // UX-09: not configured is a next step, not a failure.
+          <span className="text-xs" data-testid="unconfigured-hint">
+            {t("live.unconfiguredHint")}{" "}
+            <a className="text-sky-400 underline-offset-2 hover:underline" href="#/admin?tab=config" data-testid="unconfigured-go-config">
+              {t("live.goConfig")}
+            </a>
+          </span>
+        ) : null)}
     </div>
   );
 }
@@ -366,7 +379,7 @@ export function TournamentScreen({ ws, kiosk, actions, preview }: { ws?: string;
   // Apply; seen only while a change is being applied).
   const mismatch = !preview && tour.body && tour.body.layout !== layout.id;
   return (
-    <div className="flex h-full min-h-0 flex-col gap-1 p-1.5" data-testid="tournament-screen" data-layout={layout.id} data-kiosk={kiosk ? "true" : "false"} data-seats={tour.status} data-trend={statusOf(trend)}>
+    <div className={cn("flex flex-col gap-1 p-1.5", !narrow && "h-full min-h-0")} data-testid="tournament-screen" data-layout={layout.id} data-kiosk={kiosk ? "true" : "false"} data-seats={tour.status} data-trend={statusOf(trend)}>
       <header className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-bg-3 bg-bg-1 px-3 py-1">
         <h1 className="text-[clamp(14px,min(1.1vw,1.96vh),64px)] font-semibold text-slate-100" data-testid="screen-title">
           {t(`proto.layouts.${layout.id}` as "proto.layouts.match-5v5")}
@@ -410,9 +423,9 @@ export function TournamentScreen({ ws, kiosk, actions, preview }: { ws?: string;
           ))}
         </div>
       ) : null}
-      <div className="grid min-h-0 flex-1 gap-1" style={narrow ? undefined : { gridTemplateRows: `repeat(${rows.length}, minmax(0, 1fr))` }}>
+      <div className={cn("grid gap-1", !narrow && "min-h-0 flex-1")} style={narrow ? undefined : { gridTemplateRows: `repeat(${rows.length}, minmax(0, 1fr))` }}>
         {rows.map((row, ri) => (
-          <div key={ri} className={cn("grid min-h-0 gap-1", narrow && "grid-cols-2")} style={narrow ? undefined : { gridTemplateColumns: `repeat(${row.length}, minmax(0, 1fr))` }} data-testid={`screen-row-${ri}`}>
+          <div key={ri} className={cn("grid gap-1", narrow ? "grid-cols-1" : "min-h-0")} style={narrow ? undefined : { gridTemplateColumns: `repeat(${row.length}, minmax(0, 1fr))` }} data-testid={`screen-row-${ri}`}>
             {row.map((team) => (
               <Team key={team} team={team} data={data.map.get(team) ?? []} t={data.t} perSeat={layout.kind === "match"} narrow={narrow} kiosk={kiosk || !!preview} ws={ws} />
             ))}

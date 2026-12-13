@@ -221,6 +221,47 @@ func GatewayTargets(cfg []Gateway, lines []Line) []GatewayTarget {
 	return out
 }
 
+// OriginFirewall marks the ICMP targets of the firewall VIP and units
+// (UX-17). They feed the HA reachability only: they are not gateways and
+// never appear in the gateway list or its counts.
+const OriginFirewall = "firewall"
+
+// FirewallTargets are the ICMP targets of the firewall VIP (infra-fw-ping)
+// and units (infra-fw-unit-ping, and infra-fw-ping where a site pings the
+// units under the VIP job) that are not already configured gateways.
+// Without them the HA panel had no ICMP fact at all ("unknown") while the
+// Ping view showed the same addresses up.
+func FirewallTargets(fw *Firewall, existing []GatewayTarget) []GatewayTarget {
+	if fw == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, t := range existing {
+		seen[t.Job+"|"+t.Address] = true
+	}
+	var out []GatewayTarget
+	add := func(name, kind, addr, job string) {
+		if addr == "" || seen[job+"|"+addr] {
+			return
+		}
+		seen[job+"|"+addr] = true
+		out = append(out, GatewayTarget{ID: "fw:" + job + ":" + addr, Name: name, Kind: kind, Address: addr, Job: job, Origin: OriginFirewall})
+	}
+	add(fw.Name, "firewall_vip", fw.VIP, gatewayJobs["firewall_vip"])
+	for _, u := range fw.Units {
+		add(u.Name, "firewall_unit", u.Address, gatewayJobs["firewall_unit"])
+		add(u.Name, "firewall_unit", u.Address, gatewayJobs["firewall_vip"])
+	}
+	return out
+}
+
+// ICMPTargets are every infrastructure ICMP target of cfg: the gateways
+// (configured and WAN line gateways) and the firewall targets.
+func ICMPTargets(cfg Config, lines []Line) []GatewayTarget {
+	gws := GatewayTargets(cfg.Gateways, lines)
+	return append(gws, FirewallTargets(cfg.Firewall, gws)...)
+}
+
 // GatewayQueries groups targets by job and chunks addresses so a request
 // stays bounded. Targets outside their scope are not requested.
 func GatewayQueries(ts []GatewayTarget) []Query {
@@ -490,6 +531,11 @@ func ReachabilityOf(rs []GatewayResult, jobs ...string) map[string]Reachability 
 	out := map[string]Reachability{}
 	for _, r := range rs {
 		if !inStrings(jobs, r.Job) {
+			continue
+		}
+		// One address probed by more than one job: a known fact is never
+		// replaced by an unknown one.
+		if prev, ok := out[r.Address]; ok && prev.State != "unknown" && r.Reachability == "unknown" {
 			continue
 		}
 		out[r.Address] = Reachability{State: r.Reachability, SampleAt: r.SampleAt}

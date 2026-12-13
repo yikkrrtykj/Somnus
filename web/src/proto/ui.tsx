@@ -45,7 +45,7 @@ export function Panel({ title, extra, children, testId, className, state }: { ti
   return (
     <section className={cn("min-w-0 rounded-md border bg-bg-1", stateBorder[state ?? "normal"], className)} data-testid={testId}>
       <header className="flex min-h-[2rem] flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-bg-3 px-2.5 py-1">
-        <h2 className="min-w-0 text-[13px] font-semibold text-slate-100">{title}</h2>
+        <h2 className="min-w-0 text-[0.8125rem] font-semibold text-slate-100">{title}</h2>
         {extra ? <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">{extra}</div> : null}
       </header>
       <div className="p-2.5">{children}</div>
@@ -56,9 +56,9 @@ export function Panel({ title, extra, children, testId, className, state }: { ti
 export function Metric({ label, value, sub, state, testId }: { label: ReactNode; value: ReactNode; sub?: ReactNode; state?: State; testId?: string }) {
   return (
     <div className="min-w-0" data-testid={testId}>
-      <div className="truncate text-[11px] text-slate-400">{label}</div>
+      <div className="truncate text-[0.6875rem] text-slate-400">{label}</div>
       <div className={cn("text-base font-semibold tabular-nums leading-tight", state ? stateText[state] : "text-slate-100")}>{value}</div>
-      {sub ? <div className="truncate text-[11px] text-slate-500">{sub}</div> : null}
+      {sub ? <div className="truncate text-[0.6875rem] text-slate-500">{sub}</div> : null}
     </div>
   );
 }
