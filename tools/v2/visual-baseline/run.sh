@@ -6,6 +6,12 @@
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../../.." && pwd)"
 out="${1:-/tmp/monitor-visual-baseline}"
+# Only ever clear an earlier review book (or an empty directory), never an
+# arbitrary path passed by mistake.
+if [ -e "$out" ] && [ -n "$(ls -A "$out")" ] && [ ! -f "$out/manifest.jsonl" ]; then
+  echo "refusing to clear $out: not an earlier visual baseline output" >&2
+  exit 2
+fi
 rm -rf "$out"
 cd "$repo/web"
 npx vite build
