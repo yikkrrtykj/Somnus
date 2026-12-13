@@ -104,3 +104,43 @@ test("the wizard and module navigation keep the draft text; the credentials modu
   await expect(page.getByTestId("form-credentials")).not.toContainText("$secret");
   await ctx.close();
 });
+
+// Restore: an earlier revision becomes a new draft that still goes through
+// pre-flight and apply (no shortcut around the transaction).
+test("restoring a revision makes a draft that applies through the same gates", async ({ browser }) => {
+  const ctx = await browser.newContext({ locale: "en-US", viewport: { width: 1920, height: 1080 } });
+  const page = await ctx.newPage();
+  await signIn(page, "/#/admin?tab=config&mod=basics");
+  const name = page.getByTestId("form-event-name");
+  const applyName = async (v: string) => {
+    await page.getByTestId("new-draft").click();
+    await expect(name).toBeEnabled();
+    await name.fill(v);
+    await page.getByTestId("save-preflight").click();
+    await expect(page.getByTestId("preflight-result")).toHaveAttribute("data-ok", "true");
+    await page.getByTestId("apply").click();
+    await expect(page.getByTestId("tracked-operation")).toHaveAttribute("data-state", "applied");
+    await expect(name).toHaveValue(v);
+    return Number(((await page.getByTestId("active-revision").innerText()).match(/\d+/) ?? ["0"])[0]);
+  };
+  const ra = await applyName("Restore Cup A");
+  const rb = await applyName("Restore Cup B");
+  expect(rb).toBeGreaterThan(ra);
+
+  await page.getByTestId("config-mod-history").click();
+  await page.getByTestId(`restore-r${ra}`).click();
+  // The restored body is a draft: nothing is active yet.
+  await expect(page.getByTestId("active-revision")).toContainText(String(rb));
+  await page.getByTestId("config-mod-json").click();
+  await expect(page.getByTestId("draft-body")).toHaveValue(/"event_name": "Restore Cup A"/);
+  // The server stored it as a draft; it still needs its own pre-flight.
+  await expect(page.getByTestId("apply")).toBeDisabled();
+  await page.getByTestId("run-preflight").click();
+  await expect(page.getByTestId("preflight-result")).toHaveAttribute("data-ok", "true");
+  await page.getByTestId("apply").click();
+  await expect(page.getByTestId("tracked-operation")).toHaveAttribute("data-state", "applied");
+  await page.getByTestId("config-mod-basics").click();
+  await expect(name).toHaveValue("Restore Cup A");
+  await expect(page.getByTestId("active-revision")).not.toContainText(String(rb));
+  await ctx.close();
+});

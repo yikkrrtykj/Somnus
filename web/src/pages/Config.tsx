@@ -796,7 +796,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
                   <td className="py-1 text-slate-400" data-source={r.source}>{en("source", r.source)}</td>
                   <td className="py-1 tabular-nums text-slate-400" title={r.created_at}>{fmtStampDateTime(r.created_at, i18n.language)}</td>
                   <td className="py-1 text-right">
-                    <Button size="sm" variant="ghost" onClick={() => restore.mutate(r.revision)}>
+                    <Button size="sm" variant="ghost" onClick={() => restore.mutate(r.revision)} data-testid={`restore-r${r.revision}`}>
                       <Undo2 className="h-3.5 w-3.5" aria-hidden />
                       {t("config.restore")}
                     </Button>
