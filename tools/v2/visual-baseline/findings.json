@@ -1,0 +1,328 @@
+{
+  "_comment": "RC.3 UI/UX findings (Issue #191). Evidence paths are relative to <VB_OUT>/shots. confidence: 源码确认 = reproduced and traced to code; 截图确认 = visible in the real run; 待核实 = may depend on the simulated chain.",
+  "preface": "研究与基线阶段，不改产品 UI。截图使用 main 2b12bc3 的产品代码（与当前 main c149303 只差 #188 文档，前端完全相同）。与已验收基线 6b8e268 相比，前端只新增 1 个 i18n 键 superseded_unconfirmed（#187，配置应用记录里“未能确认生效，已被新的应用替换”），其余差异为后端修复（#185/#187/#190），截图中无可见布局差异。以下问题均来自真实二进制 + 内嵌前端的截图，并对照了源码；‘待核实’项可能受模拟数据链影响，修复前需在公司服务器复核。截图时区 Asia/Shanghai。",
+  "issues": [
+    {
+      "id": "UX-01",
+      "severity": "P1",
+      "area": "诊断 · 告警与飞书通知",
+      "backend": false,
+      "confidence": "源码确认",
+      "title": "告警“异常开始”和通知投递时间显示成错误日期（如 09/19，实际 12/13）",
+      "observation": "API 返回 problem_since=2026-12-13T11:06Z，页面显示 09/19 22:44:33；通知投递时间同样错误。",
+      "impact": "值班人员无法判断告警何时开始，复盘时间线全部错误。",
+      "suggestion": "Alerts.tsx 两处调用传入的是毫秒（Date.parse），而 fmtDateTime 要求秒；改为 Date.parse(x)/1000，并为 fmtDateTime 增加单位明确的类型或单测。",
+      "source": [
+        "web/src/proto/views/Alerts.tsx:143",
+        "web/src/proto/views/Alerts.tsx:172",
+        "web/src/proto/format.ts:50"
+      ],
+      "evidence": [
+        "large-64/diag__1080p__zh-CN__admin.png",
+        "dhcp-cisco-telnet/diag-dhcp-pools__1080p__zh-CN__admin.png"
+      ]
+    },
+    {
+      "id": "UX-02",
+      "severity": "P1",
+      "area": "赛事监控 / 赛事大屏 / Kiosk 头部",
+      "backend": true,
+      "confidence": "源码确认",
+      "title": "大屏头部“基础设施 正常/降级/严重/总数”在真实部署中长期为 0/0/0/N（全部未知）",
+      "observation": "头部计数来自 /projections/bigscreen 的 infra_up/down/unknown，后者统计 target_status 表；该表只由 RecordRun 写入，而 RecordRun 目前只被 load-fixture 调用。fixture 的 ICMP 样本过期后计数变为 0/0/0/8，同时基础设施页显示 3 正常。总数 8 还包含 AP 与边缘设备，与基础设施页口径（4）不同。",
+      "impact": "裁判和观众看到基础设施全部“未知”，与基础设施页相互矛盾，削弱大屏可信度。",
+      "suggestion": "统一大屏头部与基础设施页的数据源（例如改用 live infra/ping 摘要），并统一计数口径；若保留 B0 快照，需要有运行时持续写入 target_status。",
+      "source": [
+        "web/src/proto/views/Bigscreen.tsx:306",
+        "internal/httpapi/routes.go:376",
+        "internal/snapshot/snapshot.go:261",
+        "internal/app/fixture.go:100"
+      ],
+      "evidence": [
+        "large-64/screen-tournament__4k__zh-CN__admin.png",
+        "large-64/event-live__mobile__zh-CN__admin.png",
+        "large-64/infra__1080p__zh-CN__admin.png"
+      ]
+    },
+    {
+      "id": "UX-03",
+      "severity": "P1",
+      "area": "赛事监控 / 赛事大屏",
+      "backend": true,
+      "confidence": "截图确认",
+      "title": "Prometheus 不可达或数据过期时，赛事大屏仍显示绿色“实时”，没有数据源异常提示",
+      "observation": "prom-down 与 prom-stale 场景下所有座位变为“—/未知”，但头部仍是绿色“实时”徽标；过期和断开两种情况看起来完全一样。基础设施页则有“数据源 断开”。",
+      "impact": "裁判会误以为是选手全部掉线，而不是监控链路故障，可能误判比赛中断。",
+      "suggestion": "大屏头部增加数据源状态（断开 / 过期 / 正常），“实时”徽标随数据源状态变色；需要 players/ping 投影暴露数据源错误。",
+      "source": [
+        "web/src/proto/views/Bigscreen.tsx:341",
+        "web/src/proto/views/Bigscreen.tsx:346"
+      ],
+      "evidence": [
+        "prom-down/event-live__1080p__zh-CN__admin.png",
+        "prom-stale/event-live__1080p__zh-CN__admin.png",
+        "prom-down/infra__1080p__zh-CN__admin.png"
+      ]
+    },
+    {
+      "id": "UX-04",
+      "severity": "P1",
+      "area": "系统健康",
+      "backend": true,
+      "confidence": "截图确认",
+      "title": "Prometheus 不可达时系统健康仍显示“全部正常”",
+      "observation": "prom-down 场景下组件状态全绿、“Prometheus 查询”卡片为绿色 0、异常原因写“全部正常”；只有 Ping 数据滞后变为 N/A。",
+      "impact": "运维看系统健康页无法发现采集链路断开。",
+      "suggestion": "组件状态加入 Prometheus 可达性（最近一次查询失败、连续失败次数），并让“异常原因”列出；“请求总数”应包含失败请求。",
+      "source": [
+        "web/src/proto/views/Health.tsx:75",
+        "web/src/proto/views/Health.tsx:120",
+        "internal/app/live.go:467"
+      ],
+      "evidence": [
+        "prom-down/health__1080p__zh-CN__admin.png"
+      ]
+    },
+    {
+      "id": "UX-05",
+      "severity": "P1",
+      "area": "赛事大屏 · 4K",
+      "backend": false,
+      "confidence": "截图确认",
+      "title": "4K 大屏字号被 clamp 上限锁死，座位信息只占卡片很小一部分",
+      "observation": "座位行字号为 clamp(11px,0.72vw,18px)，3840 宽时被限制为 18px；每张队伍卡片上方 1/4 是文字，其余是趋势线和空白。",
+      "impact": "现场 4K 电视远看几乎无法读出延迟和丢包。",
+      "suggestion": "大屏模式按视口高度和队伍数计算字号（去掉 18px 上限或按 vh 缩放），趋势区高度与文字区按比例分配。",
+      "source": [
+        "web/src/proto/views/Bigscreen.tsx:121",
+        "web/src/proto/views/Bigscreen.tsx:143",
+        "web/src/proto/views/Bigscreen.tsx:204"
+      ],
+      "evidence": [
+        "large-64/screen-tournament__4k__zh-CN__admin.png",
+        "large-64/kiosk__4k__zh-CN__kiosk.png"
+      ]
+    },
+    {
+      "id": "UX-06",
+      "severity": "P2",
+      "area": "赛事监控 · 移动端",
+      "backend": false,
+      "confidence": "截图确认",
+      "title": "390 宽度下赛事监控只显示 16 队中的 6 队，其余被裁掉且无法滚动；趋势线压在座位文字上",
+      "observation": "EventView 容器固定 h-[calc(100vh-4.25rem)] 并 overflow-hidden，手机上大部分队伍不可见；趋势图层与座位行重叠。",
+      "impact": "现场人员用手机查看时看不到大部分队伍。",
+      "suggestion": "窄屏改为可滚动的单列卡片，不固定高度；趋势放到座位行下方。",
+      "source": [
+        "web/src/App.tsx:295"
+      ],
+      "evidence": [
+        "large-64/event-live__mobile__zh-CN__admin.png"
+      ]
+    },
+    {
+      "id": "UX-07",
+      "severity": "P2",
+      "area": "赛事大屏 · 移动端六队",
+      "backend": false,
+      "confidence": "截图确认",
+      "title": "六队布局在 390 宽度下 TEAM 03 卡片被 TEAM 04 覆盖",
+      "observation": "tournament-6 手机截图中 TEAM 03 只露出两行，下方被 TEAM 04 盖住；趋势线右侧被截断。",
+      "impact": "部分座位状态不可见。",
+      "suggestion": "窄屏取消多行网格的固定行高，改为自然高度。",
+      "source": [
+        "web/src/proto/views/Bigscreen.tsx"
+      ],
+      "evidence": [
+        "tournament-6/screen-tournament__mobile__zh-CN__admin.png"
+      ]
+    },
+    {
+      "id": "UX-08",
+      "severity": "P2",
+      "area": "基础设施 / 拓扑 / 配置",
+      "backend": false,
+      "confidence": "截图确认",
+      "title": "界面直接显示内部枚举和原始时间戳（source_error、rate_unknown、unknown · unknown、verified · active、ISO 纳秒时间）",
+      "observation": "中文界面中出现 active/standby、normal · redundant、master/backup、source_error、rate_unknown、unavailable、样本时间“· none”，配置历史版本显示 2026-12-13T10:57:47.603828794Z。",
+      "impact": "非开发人员看不懂，中英文切换不一致，影响专业感。",
+      "suggestion": "为这些枚举补 i18n 映射；时间统一用 fmtDateTime 并显示本地时区。",
+      "source": [
+        "web/src/proto/views/Infra.tsx:62",
+        "web/src/proto/views/Infra.tsx:75",
+        "web/src/proto/views/Infra.tsx:82",
+        "web/src/proto/views/Infra.tsx:348",
+        "web/src/proto/views/Infra.tsx:355",
+        "web/src/proto/views/Topology.tsx:94",
+        "web/src/pages/Config.tsx:739"
+      ],
+      "evidence": [
+        "prom-down/infra__1080p__zh-CN__admin.png",
+        "large-64/topology-node__1080p__zh-CN__admin.png",
+        "large-64/admin-config__1080p__zh-CN__admin.png"
+      ]
+    },
+    {
+      "id": "UX-09",
+      "severity": "P2",
+      "area": "未配置 Workspace",
+      "backend": true,
+      "confidence": "截图确认",
+      "title": "新建未配置的 Workspace 打开各页面显示红色“数据源不可用或尚未发布”，像故障而不是待配置",
+      "observation": "/live 对未发布 Workspace 返回 503，各视图显示红色错误；没有“去 管理 → 配置”的引导。",
+      "impact": "新用户第一次使用就看到错误，不知道下一步该做什么。",
+      "suggestion": "区分“未配置/未发布”与“服务不可用”：后端返回可识别的未发布状态，前端显示中性空状态和配置入口。",
+      "source": [
+        "web/src/live/live.ts:77",
+        "web/src/proto/views/Infra.tsx:289"
+      ],
+      "evidence": [
+        "unconfigured/infra__1080p__zh-CN__admin.png",
+        "unconfigured/event-live__1080p__zh-CN__admin.png"
+      ]
+    },
+    {
+      "id": "UX-10",
+      "severity": "P2",
+      "area": "诊断 · DHCP",
+      "backend": false,
+      "confidence": "截图确认",
+      "title": "DHCP 冷却期（429）时面板只剩红色倒计时，缓存的地址池和所有操作按钮都消失",
+      "observation": "刚完成一次设备操作后打开诊断页，DHCP 面板显示“设备处于 30 秒频控冷却中，请在 N 秒后重试”，倒计时不刷新，刷新/租约/测试按钮全部隐藏。",
+      "impact": "用户看不到上次结果，也没有重试入口，只能手动刷新整页。",
+      "suggestion": "冷却期保留上次缓存数据和按钮（按钮禁用并显示倒计时），倒计时自动更新、到期自动重试。",
+      "source": [
+        "web/src/proto/views/DiagTools.tsx:65",
+        "web/src/proto/views/DiagTools.tsx:76"
+      ],
+      "evidence": [
+        "dhcp-cisco-ssh/diag-dhcp-first-open__1080p__zh-CN__admin.png"
+      ]
+    },
+    {
+      "id": "UX-11",
+      "severity": "P2",
+      "area": "拓扑",
+      "backend": false,
+      "confidence": "截图确认",
+      "title": "拓扑把所有节点排成一行，连线穿过无关节点，看起来像串联链路",
+      "observation": "breadthfirst 布局下 8 个节点在同一水平线上，core-1 与 stage-a 的链路标签落在 fw-1 与 edge-x 之间。",
+      "impact": "误读物理连接关系。",
+      "suggestion": "按角色分层（核心/防火墙/接入/边缘），孤立节点单独成组；或改用 cose 等力导向布局。",
+      "source": [
+        "web/src/proto/views/Topology.tsx:191"
+      ],
+      "evidence": [
+        "large-64/topology-node__1080p__zh-CN__admin.png",
+        "large-64/topology__1080p__zh-CN__admin.png"
+      ]
+    },
+    {
+      "id": "UX-12",
+      "severity": "P2",
+      "area": "赛事大屏 · 5v5 / 64 人",
+      "backend": false,
+      "confidence": "截图确认",
+      "title": "队伍卡片趋势区没有刻度且占据大部分面积，座位表与趋势之间大片空白",
+      "observation": "5v5 每队卡片约 80% 高度是无坐标轴的趋势线；64 人布局卡片下半部分为空白再接一条贴底的趋势线。",
+      "impact": "空间利用率低，趋势线看不出数值意义。",
+      "suggestion": "趋势区给出 ms 刻度或阈值线，按布局分配高度；5v5 可把座位信息放大。",
+      "source": [
+        "web/src/proto/views/Bigscreen.tsx"
+      ],
+      "evidence": [
+        "match-5v5/screen-tournament__1080p__zh-CN__admin.png",
+        "large-64/event-live__1080p__zh-CN__admin.png"
+      ]
+    },
+    {
+      "id": "UX-15",
+      "severity": "P2",
+      "area": "Kiosk",
+      "backend": false,
+      "confidence": "截图确认",
+      "title": "Kiosk 链接无效或过期时页面卡在“加载中…”，左上角只有一行无样式的红字“请先登录”",
+      "observation": "在全新浏览器打开 #kiosk=<无效令牌>：页面左上角红字“请先登录”，下方“加载中…”一直不结束，没有任何说明或操作。",
+      "impact": "现场大屏只会显示一块几乎全黑的屏幕，操作员无法判断是网络问题还是凭据失效。",
+      "suggestion": "Kiosk 令牌失败时显示专用提示页（凭据无效/过期，请联系操作员重新签发）。",
+      "source": [
+        "web/src/pages/Kiosk.tsx"
+      ],
+      "evidence": [
+        "public/kiosk-invalid-token__1080p__zh-CN__anon.png"
+      ]
+    },
+    {
+      "id": "UX-13",
+      "severity": "P3",
+      "area": "全屏大屏路由",
+      "backend": false,
+      "confidence": "源码确认",
+      "title": "不带 ?ws 的大屏链接打开第一个 Workspace，而不是当前 Workspace",
+      "observation": "直接打开 #/screen/tournament 时显示列表第一个（本场景为未配置的 blank）；应用内按钮带 ws，书签或手输链接不带。",
+      "impact": "多 Workspace 现场容易投错屏。",
+      "suggestion": "无 ws 时使用用户偏好 current_workspace。",
+      "source": [
+        "web/src/App.tsx:80",
+        "web/src/App.tsx:82"
+      ],
+      "evidence": [
+        "large-64/screen-tournament-no-ws__1080p__zh-CN__admin.png"
+      ]
+    },
+    {
+      "id": "UX-14",
+      "severity": "P3",
+      "area": "Ping · 多目标对比",
+      "backend": false,
+      "confidence": "截图确认",
+      "title": "URL 中的对比选择失效时，所有卡片被禁用且无提示",
+      "observation": "sel 含 4 个已不存在的键时，所有卡片变灰禁用，对比面板仍提示“点击上方卡片加入对比”，只能手动改 URL。",
+      "impact": "旧书签会让 Ping 页看起来坏掉。",
+      "suggestion": "过滤掉不存在的键再计算上限，或显示“清除选择”。",
+      "source": [
+        "web/src/proto/views/Ping.tsx:282",
+        "web/src/proto/views/Ping.tsx:286"
+      ],
+      "evidence": [
+        "large-64/ping-compare-stale-sel__1080p__zh-CN__admin.png"
+      ]
+    },
+    {
+      "id": "UX-16",
+      "severity": "P3",
+      "area": "诊断 · 延迟查询",
+      "backend": false,
+      "confidence": "截图确认",
+      "title": "延迟查询顶部的归属说明用紫色长句和内部术语",
+      "observation": "“所选范围内有 6 段无法证明归属于本 Workspace 的时间，未读取（不是 0 值）”。",
+      "impact": "用户难以理解，视觉上像错误。",
+      "suggestion": "改成简短说明 + 悬停详情，用中性颜色。",
+      "source": [
+        "web/src/proto/views/Diagnostics.tsx:73"
+      ],
+      "evidence": [
+        "large-64/diag-seat__1080p__zh-CN__admin.png"
+      ]
+    },
+    {
+      "id": "UX-17",
+      "severity": "P3",
+      "area": "基础设施 · 防火墙",
+      "backend": true,
+      "confidence": "待核实",
+      "title": "防火墙 HA 单元可达性显示“未知”，而 Ping 页同一地址正常",
+      "observation": "fw-a/fw-b 在 Ping 页为正常（infra-fw-ping），防火墙面板单元可达性为“未知”，VIP 可达性也为“未知”。",
+      "impact": "同一设备两处状态不一致。",
+      "suggestion": "核实 HA 单元可达性读取的 job/target 与 Ping 运行时是否一致；若需要独立探测，在界面说明来源。",
+      "source": [
+        "web/src/proto/views/Infra.tsx:355",
+        "internal/infra/ha.go"
+      ],
+      "evidence": [
+        "large-64/infra__1080p__zh-CN__admin.png",
+        "large-64/ping__1080p__zh-CN__admin.png"
+      ]
+    }
+  ]
+}
