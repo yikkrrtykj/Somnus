@@ -67,7 +67,7 @@ export function ReadinessBoard({ ws }: { ws?: string }) {
   const stageStatus = statusOf(stage);
   if (stageStatus !== "valid") return <DataState status={stageStatus} testId="precheck-state" />;
   if (!layout) return <DataState status="unconfigured" testId="precheck-state" />;
-  if (players.status === "loading" || players.status === "denied" || players.status === "error") return <DataState status={players.status} testId="precheck-state" />;
+  if (players.status === "loading" || players.status === "denied" || players.status === "error" || players.status === "unconfigured") return <DataState status={players.status} testId="precheck-state" />;
   if (players.status === "unavailable")
     return (
       <DataState status="unavailable" testId="precheck-state">

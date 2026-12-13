@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { Info } from "lucide-react";
 import { Chart } from "../Chart";
 import { fmtMs, fmtPct, fmtTime } from "../format";
 import { setParam, useHashRoute, useTime } from "../time";
@@ -76,7 +77,9 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
           ) : null}
         </p>
         {series?.unattributed?.length ? (
-          <p className="mb-1 text-xs text-state-stale" data-testid="diag-unattributed">
+          // UX-16: a short neutral note; the explanation is on hover.
+          <p className="mb-1 inline-flex items-center gap-1 text-xs text-slate-400" data-testid="diag-unattributed" title={t("live.diag.unattributedDetail")}>
+            <Info className="h-3.5 w-3.5 shrink-0" aria-hidden />
             {t("live.diag.unattributed", { n: series.unattributed.length })}
           </p>
         ) : null}

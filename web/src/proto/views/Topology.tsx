@@ -8,11 +8,13 @@ import { dash, okValue, pingState } from "@/live/infra";
 import { domainView, useLive, useNow } from "@/live/live";
 import type { State } from "@/live/state";
 import { statusOf } from "@/live/tournament";
+import { layeredPositions } from "@/live/topoLayout";
 import { useInspector, type InspectorPort, type TopoEdge, type TopoPublished } from "@/live/topology";
 import { Chart } from "../Chart";
 import { fmtBps, fmtDateTime, fmtDuration, fmtMs, fmtPct } from "../format";
 import { setParam, useHashRoute, useTime } from "../time";
 import { StatePill } from "../ui";
+import { useEnum } from "../enum";
 import { DataState, useNarrow } from "./Bigscreen";
 
 // D4 topology + unified Inspector on the real topology domain and node
@@ -43,6 +45,7 @@ function Row({ k, v, testId }: { k: string; v: React.ReactNode; testId?: string 
 
 function PortInspector({ p }: { p: InspectorPort }) {
   const { t, i18n } = useTranslation();
+  const en = useEnum();
   const l = p.live;
   const util = l && (l.in_utilization !== null || l.out_utilization !== null) ? Math.max(l.in_utilization ?? 0, l.out_utilization ?? 0) * 100 : null;
   const status = l?.status ?? p.operational.status;
@@ -57,14 +60,14 @@ function PortInspector({ p }: { p: InspectorPort }) {
       <Row k={t("proto.topo.errors")} v={dash(p.operational.errors)} />
       <Row k={t("proto.topo.discards")} v={dash(p.operational.discards)} />
       <Row k={t("proto.topo.sampleAt")} v={at(l?.sampled_at ?? p.operational.sampled_at, i18n.language)} testId="inspector-port-sample" />
-      <Row k={t("proto.topo.validity")} v={l?.validity ?? p.operational.reason ?? "—"} />
+      <Row k={t("proto.topo.validity")} v={l?.validity ? en("validity", l.validity) : en("reason", p.operational.reason)} />
       <h4 className="mt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t("proto.topo.evidence")}</h4>
       <Row k={t("proto.topo.portId")} v={p.id} />
       <Row k={t("proto.topo.ifIndex")} v={p.if_index?.if_index ?? "—"} />
       <Row k={t("proto.topo.bootEpoch")} v={at(p.if_index?.boot_epoch, i18n.language)} />
       <Row k={t("proto.topo.bindingFrom")} v={at(p.if_index?.since, i18n.language)} testId="inspector-port-fingerprint" />
       {(p.bindings ?? []).map((b) => (
-        <Row key={b.service_id} k={b.kind} v={`${b.service} · ${b.role}`} />
+        <Row key={b.service_id} k={b.kind} v={`${b.service} · ${en("role", b.role)}`} />
       ))}
       <p className="mt-1 text-[11px] text-slate-500">{t("proto.topo.evidenceNote")}</p>
     </dl>
@@ -73,6 +76,7 @@ function PortInspector({ p }: { p: InspectorPort }) {
 
 function NodeInspector({ ws, id, portId }: { ws?: string; id: string; portId: string | null }) {
   const { t, i18n } = useTranslation();
+  const en = useEnum();
   const time = useTime();
   const q = useInspector(ws, id);
   const d = q.data;
@@ -88,10 +92,10 @@ function NodeInspector({ ws, id, portId }: { ws?: string; id: string; portId: st
   const mem = okValue(r?.memory_used_fraction);
   return (
     <dl data-testid={`inspector-${d.node.kind}`}>
-      <Row k={t("proto.topo.kind")} v={`${d.node.kind} · ${d.node.role}`} />
+      <Row k={t("proto.topo.kind")} v={`${en("kind", d.node.kind)} · ${en("role", d.node.role)}`} />
       <Row k={t("proto.topo.status")} v={<StatePill state={pingState(d.node.status)} />} testId="inspector-state" />
       <Row k={t("proto.topo.address")} v={dash(d.management_addresses?.join(", "))} />
-      <Row k={t("proto.topo.identity")} v={`${d.node.identity_state} · ${d.node.lifecycle}`} />
+      <Row k={t("proto.topo.identity")} v={`${en("identity", d.node.identity_state)} · ${en("lifecycle", d.node.lifecycle)}`} />
       {d.serial ? <Row k={t("proto.topo.serial")} v={d.serial} /> : null}
       {r ? (
         <>
@@ -100,7 +104,7 @@ function NodeInspector({ ws, id, portId }: { ws?: string; id: string; portId: st
           <Row k={t("proto.topo.uptime")} v={up === null ? "—" : fmtDuration(up, i18n.language)} />
         </>
       ) : null}
-      {d.freshness ? <Row k={t("proto.topo.sampleAt")} v={`${at(d.freshness.observed_at, i18n.language)} · ${d.freshness.continuity}`} /> : null}
+      {d.freshness ? <Row k={t("proto.topo.sampleAt")} v={`${at(d.freshness.observed_at, i18n.language)} · ${en("continuity", d.freshness.continuity)}`} /> : null}
       {(d.ping ?? []).map((p) => (
         <Row key={p.key} k={p.name} v={`${t(`status.${pingState(p.state)}`)} · ${fmtMs(p.rtt_ms)} · ${fmtPct(p.loss === null ? null : p.loss * 100, 1)}`} />
       ))}
@@ -119,7 +123,7 @@ function NodeInspector({ ws, id, portId }: { ws?: string; id: string; portId: st
                 <button type="button" className="flex w-full justify-between gap-2 rounded px-1 text-left hover:bg-bg-2" onClick={() => setParam("port", p.id)}>
                   <span className="truncate text-slate-200">{p.name}</span>
                   <span className="tabular-nums text-slate-400">
-                    {p.live?.status ?? p.operational.status} · {fmtBps(p.live?.in_bps)} / {fmtBps(p.live?.out_bps)}
+                    {en("port", p.live?.status ?? p.operational.status)} · {fmtBps(p.live?.in_bps)} / {fmtBps(p.live?.out_bps)}
                   </span>
                 </button>
               </li>
@@ -161,10 +165,11 @@ export function TopologyView({ ws }: { ws?: string }) {
 
   useEffect(() => {
     if (!box.current || !nodes.length) return;
+    const positions = layeredPositions(nodes, edges);
     const c = cytoscape({
       container: box.current,
       elements: [
-        ...nodes.map((n) => ({ data: { id: n.id, label: n.name || n.id, kind: n.kind, color: COLOR[pingState(n.status)], shape: shape(n.kind) } })),
+        ...nodes.map((n) => ({ data: { id: n.id, label: n.name || n.id, kind: n.kind, color: COLOR[pingState(n.status)], shape: shape(n.kind) }, position: positions.get(n.id) })),
         ...edges.map((e) => ({ data: { id: e.id, source: e.a.device_id, target: e.b.device_id, label: `${e.a.port_name} ↔ ${e.b.port_name}`, color: e.validity === "valid" ? "#475569" : "#8B5CF6" } })),
       ],
       style: [
@@ -188,11 +193,17 @@ export function TopologyView({ ws }: { ws?: string }) {
         { selector: "edge", style: { width: 2, "line-color": "data(color)", "curve-style": "bezier", label: "data(label)", "font-size": 9, color: "#94A3B8", "text-background-color": "#0B0E14", "text-background-opacity": 0.8 } },
         { selector: "edge:selected", style: { "line-color": "#38BDF8", width: 4 } },
       ],
-      layout: { name: "breadthfirst", directed: false, spacingFactor: 1.1, padding: 20 },
+      // UX-11: layered by network role (see layeredPositions).
+      layout: { name: "preset", fit: true, padding: 40 },
       wheelSensitivity: 0.3,
       minZoom: 0.2,
       maxZoom: 3,
     });
+    // A small graph is not blown up to fill the canvas.
+    if (c.zoom() > 1.25) {
+      c.zoom(1.25);
+      c.center();
+    }
     c.on("tap", "node", (e) => {
       setParam("port", undefined);
       setParam("node", e.target.id());

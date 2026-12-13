@@ -548,3 +548,24 @@ func TestSchema1UpgradeKeepsV1Switches(t *testing.T) {
 		t.Fatal("Remote OB must default off")
 	}
 }
+
+// UX-09: a Workspace whose active revision carries no monitoring section
+// has never published a monitoring configuration; an applied aggregate
+// with one has.
+func TestMonitorManagedFollowsTheActiveRevision(t *testing.T) {
+	ctx := context.Background()
+	f := newFx(t)
+	if managed, err := wsconfig.MonitorManaged(ctx, f.st.Reader(), "ev"); err != nil || managed {
+		t.Fatalf("new workspace: managed=%v err=%v", managed, err)
+	}
+	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorV1) }))
+	if _, _, err := f.svc.Apply(ctx, f.g(), "ev", wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: 1, RequestKey: "req-ux09-001"}); err != nil {
+		t.Fatal(err)
+	}
+	if managed, err := wsconfig.MonitorManaged(ctx, f.st.Reader(), "ev"); err != nil || !managed {
+		t.Fatalf("applied monitoring: managed=%v err=%v", managed, err)
+	}
+	if _, err := wsconfig.MonitorManaged(ctx, f.st.Reader(), "missing"); err == nil {
+		t.Fatal("unknown workspace: no error")
+	}
+}

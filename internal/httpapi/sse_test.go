@@ -416,3 +416,35 @@ func TestB3R05SSERevocationIsolationLimitsAndSize(t *testing.T) {
 		t.Fatalf("expected OversizedResyncs >= 2, got %+v", api.SSEStats())
 	}
 }
+
+// UX-09: a Workspace that has never published a monitoring configuration
+// answers the live snapshot and stream with a recognisable reason, so the
+// UI can show "configure first" instead of a source failure; a Workspace
+// registered for composition but without a snapshot yet stays a plain
+// unavailable.
+func TestLiveUnavailableNamesUnconfiguredWorkspace(t *testing.T) {
+	e := setup(t)
+	comp := live.NewComposer((&sseDomains{v: map[string]int64{}}).sources(), nil)
+	api := httpapi.New(httpapi.Deps{Store: e.store, Auth: e.auth, Workspaces: workspace.New(e.store), Inventory: e.inv, Snapshots: e.hub,
+		Live: comp, RequestTimeout: time.Second, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Ready: func(context.Context) map[string]string { return map[string]string{"storage": "ok"} }})
+	srv := httptest.NewServer(api.Handler())
+	defer srv.Close()
+	e2 := *e
+	e2.server = srv
+	viewer := e2.login("viewer")
+	reason := func(m map[string]any) any { return m["error"].(map[string]any)["reason"] }
+
+	if r := reason(viewer.do("GET", "/api/v2/workspaces/demo/live", nil, 503)); r != httpapi.ReasonWorkspaceUnconfigured {
+		t.Fatalf("unconfigured live reason = %v", r)
+	}
+	if r := reason(viewer.do("GET", "/api/v2/workspaces/demo/stream", nil, 503)); r != httpapi.ReasonWorkspaceUnconfigured {
+		t.Fatalf("unconfigured stream reason = %v", r)
+	}
+
+	// Registered for composition (published), no snapshot yet: plain.
+	comp.SetWorkspaces([]string{"demo"})
+	if r := reason(viewer.do("GET", "/api/v2/workspaces/demo/live", nil, 503)); r != nil {
+		t.Fatalf("published live reason = %v", r)
+	}
+}

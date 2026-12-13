@@ -2,7 +2,8 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } 
 import { useTranslation, I18nextProvider } from "react-i18next";
 import { Activity, Gauge, LogOut, Menu, Network, Radar, Shield, Stethoscope, Trophy, Maximize, X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type Workspace } from "@/lib/api";
+import { api, type Preferences, type Workspace } from "@/lib/api";
+import { screenWorkspace } from "@/lib/screen";
 import { roleFor, useLogout, usePreferences, useSession, useSetPreferences } from "@/lib/session";
 import { LANGUAGES, isLanguage, type Language } from "@/i18n";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,7 @@ import { LoginPage } from "@/pages/Login";
 import { KioskPage, kioskToken } from "@/pages/Kiosk";
 import { cn } from "@/lib/utils";
 import { TimeProvider, useHashRoute } from "@/proto/time";
+import { ScaleContext, useScreenScale } from "@/proto/scale";
 import { TimePicker } from "@/proto/ui";
 import { InfraView } from "@/proto/views/Infra";
 import { PingView } from "@/proto/views/Ping";
@@ -74,9 +76,13 @@ function Screen({ kind, params }: { kind: string; params: URLSearchParams }) {
 
 function ScreenFrame({ kind, ws: wsParam }: { kind: string; ws?: string }) {
   const { t } = useTranslation();
-  // Without ?ws the screen shows the operator's first Workspace.
+  // UX-13: without ?ws the screen shows the operator's current Workspace.
   const list = useQuery({ queryKey: ["workspaces"], enabled: !wsParam, queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/v2/workspaces", undefined, signal) });
-  const ws = wsParam ?? list.data?.[0]?.id;
+  const prefs = useQuery({ queryKey: ["preferences"], enabled: !wsParam, queryFn: () => api<Preferences>("GET", "/api/v2/me/preferences") });
+  const ws = screenWorkspace(wsParam, list.data, prefs.data?.current_workspace, prefs.isFetched);
+  // The infra and Ping screens grow with the display (the tournament
+  // screen sizes itself with viewport units).
+  const scale = useScreenScale(kind !== "tournament");
   const [full, setFull] = useState(!!document.fullscreenElement);
   useEffect(() => {
     const on = () => setFull(!!document.fullscreenElement);
@@ -99,9 +105,11 @@ function ScreenFrame({ kind, ws: wsParam }: { kind: string; ws?: string }) {
   // The controls sit in the flow (tournament: inside its header), never over
   // the clock or the data.
   return (
-    <div className={cn("flex h-screen flex-col overflow-hidden", kind !== "tournament" && "overflow-y-auto")} data-testid={`screen-${kind}`}>
+    <div className={cn("flex h-screen flex-col overflow-hidden", kind !== "tournament" ? "overflow-y-auto" : "max-md:overflow-y-auto")} data-testid={`screen-${kind}`}>
       {kind !== "tournament" && actions ? <div className="flex justify-end px-2 pt-1">{actions}</div> : null}
-      {kind === "tournament" ? <TournamentScreen ws={ws} actions={actions} /> : kind === "ping" ? <PingView ws={ws} screen /> : <InfraView ws={ws} screen />}
+      <ScaleContext.Provider value={scale}>
+        {kind === "tournament" ? <TournamentScreen ws={ws} actions={actions} /> : kind === "ping" ? <PingView ws={ws} screen /> : <InfraView ws={ws} screen />}
+      </ScaleContext.Provider>
     </div>
   );
 }
@@ -292,7 +300,9 @@ function EventView({ ws }: { ws?: string }) {
     return p.toString();
   };
   return (
-    <div className="flex h-[calc(100vh-4.25rem)] min-h-[560px] flex-col gap-2" data-testid="view-event" data-configured={configured ?? ""}>
+    // UX-06: below md the view grows with its content and the page scrolls
+    // (a phone sees every team); from md up it fills the window.
+    <div className="flex flex-col gap-2 md:h-[calc(100vh-4.25rem)] md:min-h-[560px]" data-testid="view-event" data-configured={configured ?? ""}>
       <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="event-layout-status">
         <div className="flex gap-1" role="tablist" aria-label={t("proto.precheck.modes")}>
           {(["live", "precheck"] as const).map((m) => (
@@ -333,7 +343,7 @@ function EventView({ ws }: { ws?: string }) {
           </a>
         </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-hidden rounded-md border border-bg-3">
+      <div className="rounded-md border border-bg-3 md:min-h-0 md:flex-1 md:overflow-hidden">
         <TimeProvider locked>{precheck ? <ReadinessBoard ws={ws} /> : <TournamentScreen ws={ws} />}</TimeProvider>
       </div>
     </div>

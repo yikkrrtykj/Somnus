@@ -152,10 +152,14 @@ test("Infra on real data: configured lines without a traffic source are unknown 
   await expect(page.getByTestId(`device-${key("log-server")}`)).toHaveAttribute("data-state", "critical");
   await expect(page.getByTestId(`device-${key("log-server")}-rtt`)).toContainText("—");
   await expect(page.getByTestId(`device-${key("core-1")}-uptime`)).toContainText("—");
-  // HA pair from the plan; no HA source: VIP state unknown, not healthy.
+  // HA pair from the plan. UX-17: the VIP's ICMP reachability comes from
+  // its own probe (the same series as the Ping view: fw-1, good), even
+  // without a firewall_vip gateway entry; the units have no samples in
+  // this chain and stay unknown (never healthy).
   await expect(page.getByTestId("fw-unit-fw-a")).toBeVisible();
   await expect(page.getByTestId("fw-unit-fw-b")).toBeVisible();
-  await expect(page.getByTestId("fw-vip-state")).toHaveAttribute("data-state", "unknown");
+  await expect(page.getByTestId("fw-vip-state")).toHaveAttribute("data-state", "normal");
+  await expect(page.getByTestId("fw-unit-fw-a").getByTestId("fw-unit-fw-a-reach")).toHaveAttribute("data-state", "unknown");
   await expect(page.getByTestId("remote-ob-off")).toBeVisible();
   await expect(page.getByTestId("gw-icmp:core|192.0.2.1")).toContainText("ms");
   // The summary is not healthy while a key domain is unknown (D-R02).

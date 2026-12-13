@@ -209,3 +209,64 @@ func TestGatewayTargetsAndQueries(t *testing.T) {
 		}
 	}
 }
+
+// UX-17: the firewall VIP and units are probed for the HA panel even when
+// they are not configured gateways (a site pinging the units under the VIP
+// job included); they never join the gateway list, and a known fact is
+// not replaced by the unknown result of the other job.
+func TestFirewallReachabilityWithoutGatewayEntries(t *testing.T) {
+	now := end
+	cfg := runtimeConfig()
+	cfg.Gateways = cfg.Gateways[:1] // core only: no firewall_vip gateway
+	ts := FirewallTargets(cfg.Firewall, GatewayTargets(cfg.Gateways, nil))
+	want := map[string]bool{"infra-fw-ping|" + cfg.Firewall.VIP: true}
+	for _, u := range cfg.Firewall.Units {
+		want["infra-fw-unit-ping|"+u.Address] = true
+		want["infra-fw-ping|"+u.Address] = true
+	}
+	if len(ts) != len(want) {
+		t.Fatalf("firewall targets %+v", ts)
+	}
+	for _, x := range ts {
+		if !want[x.Job+"|"+x.Address] || x.Origin != OriginFirewall || x.Key {
+			t.Fatalf("firewall target %+v", x)
+		}
+	}
+	// A configured VIP gateway is not probed twice.
+	withVIP := runtimeConfig()
+	for _, x := range ICMPTargets(withVIP, nil) {
+		if x.Origin == OriginFirewall && x.Address == withVIP.Firewall.VIP {
+			t.Fatalf("VIP probed twice: %+v", x)
+		}
+	}
+
+	unit := cfg.Firewall.Units[0].Address
+	f := Fetched{
+		At:       now,
+		DomainAt: map[string]time.Time{"gateway": now},
+		Series: map[string][]Series{"gateway": append(
+			icmp("infra-fw-ping", cfg.Firewall.VIP, now.Add(-2*time.Minute), now, 2*time.Second, always(1), nil, 3),
+			icmp("infra-fw-ping", unit, now.Add(-2*time.Minute), now, 2*time.Second, always(1), nil, 3)...,
+		)},
+		Errors: map[string]string{},
+		ByJob:  map[string]string{},
+	}
+	snap := Build(BuildInput{Config: cfg, Fetched: f, Bindings: bindings(), Generation: 1}, now)
+	if snap.HA.VIPReach.State != "up" {
+		t.Fatalf("VIP reachability %+v", snap.HA.VIPReach)
+	}
+	for _, u := range snap.HA.Units {
+		wantState := "unknown"
+		if u.Address == unit {
+			wantState = "up"
+		}
+		if u.Reachability.State != wantState {
+			t.Fatalf("unit %s reachability %+v", u.Address, u.Reachability)
+		}
+	}
+	for _, g := range snap.Gateways {
+		if g.Origin == OriginFirewall {
+			t.Fatalf("firewall target in the gateway list: %+v", g)
+		}
+	}
+}

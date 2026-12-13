@@ -73,7 +73,7 @@ export function statusOf(q: { isLoading: boolean; error: unknown; data?: unknown
   const e = q.error;
   if (e instanceof ApiError) {
     if (e.status === 401 || e.status === 403 || e.status === 404) return "denied";
-    if (e.status === 503) return "unavailable";
+    if (e.status === 503) return e.reason === "workspace_unconfigured" ? "unconfigured" : "unavailable";
   }
   return e ? "error" : "loading";
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/live"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
 )
 
 // SSEOptions bound the event streams (config sse_*).
@@ -209,10 +210,30 @@ func (s *Server) liveSnapshot(w http.ResponseWriter, r *http.Request, rc *reques
 	}
 	u, ok := s.deps.Live.Get(rc.ws)
 	if !ok {
-		return apperr.New(apperr.CodeUnavailable, "live snapshot not yet available")
+		return s.liveUnavailable(r.Context(), rc.ws, "live snapshot not yet available")
 	}
 	writeJSON(w, http.StatusOK, envelope{Data: s.render(u, rc, "")})
 	return nil
+}
+
+// ReasonWorkspaceUnconfigured marks a live snapshot that is missing because
+// the Workspace has never published a monitoring configuration (UX-09):
+// the UI shows a neutral "configure first" state instead of a source
+// failure.
+const ReasonWorkspaceUnconfigured = "workspace_unconfigured"
+
+// liveUnavailable is the 503 of a Workspace without a live snapshot. A
+// Workspace that is not composed and whose active revision carries no
+// monitoring section says so (reason workspace_unconfigured); anything
+// else (just published, composer not yet run, store unreadable) stays a
+// plain unavailable.
+func (s *Server) liveUnavailable(ctx context.Context, ws, msg string) error {
+	if s.deps.Store != nil && !s.deps.Live.WorkspaceActive(ws) {
+		if managed, err := wsconfig.MonitorManaged(ctx, s.deps.Store.Reader(), ws); err == nil && !managed {
+			return apperr.Reasoned(apperr.CodeUnavailable, ReasonWorkspaceUnconfigured, "workspace has no published monitoring configuration", nil)
+		}
+	}
+	return apperr.New(apperr.CodeUnavailable, msg)
 }
 
 // sseWriter writes events with a per-write deadline (a slow client is
@@ -308,7 +329,7 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, rc *requestC
 	defer s.sse.release(rc.principal.ID, rc.ws)
 	sub, initSnap, initGen, upTo, err := s.deps.Live.SubscribeWithSnapshot(rc.ws, o.QueueSize)
 	if err != nil {
-		return apperr.New(apperr.CodeUnavailable, "live events not yet available")
+		return s.liveUnavailable(r.Context(), rc.ws, "live events not yet available")
 	}
 	defer s.deps.Live.Unsubscribe(sub)
 

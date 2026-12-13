@@ -28,10 +28,14 @@ export interface LiveSnapshot {
 
 // Data states of a view (FRONTEND-CONTRACT 5.x): Loading, Valid, Stale,
 // Unavailable (source down / not yet published), Denied (no right),
-// Unconfigured (decided by the domain body, see the callers).
-export type DataStatus = "loading" | "valid" | "stale" | "unavailable" | "denied" | "error";
+// Unconfigured (the Workspace has never published a configuration: UX-09,
+// reason workspace_unconfigured; or decided by the domain body, see the
+// callers).
+export type DataStatus = "loading" | "valid" | "stale" | "unavailable" | "unconfigured" | "denied" | "error";
 
-type Phase = "loading" | "ready" | "unavailable" | "denied" | "error";
+type Phase = "loading" | "ready" | "unavailable" | "unconfigured" | "denied" | "error";
+
+export const REASON_WORKSPACE_UNCONFIGURED = "workspace_unconfigured";
 
 interface Store {
   ws: string;
@@ -74,7 +78,7 @@ function patchDomain(s: Store, domain: string, seq: number, state: DomainState) 
 function failure(e: unknown): { phase: Phase; error?: ApiError } {
   if (e instanceof ApiError) {
     if (e.status === 401 || e.status === 403 || e.status === 404) return { phase: "denied", error: e };
-    if (e.status === 503) return { phase: "unavailable", error: e };
+    if (e.status === 503) return { phase: e.reason === REASON_WORKSPACE_UNCONFIGURED ? "unconfigured" : "unavailable", error: e };
     return { phase: "error", error: e };
   }
   return { phase: "error" };
@@ -114,7 +118,7 @@ function connect(s: Store) {
     try {
       const d = JSON.parse(ev.data) as LiveSnapshot | { available: false };
       if ("domains" in d) setSnapshot(s, d);
-      else s.phase = s.snap ? s.phase : "unavailable";
+      else s.phase = s.snap || s.phase === "unconfigured" ? s.phase : "unavailable";
     } catch {
       return;
     }
@@ -234,7 +238,7 @@ export interface DomainView<T> {
 export function domainView<T>(live: Live, domain: string, now: number): DomainView<T> {
   if (live.phase === "loading" && !live.snap) return { status: "loading" };
   if (live.phase === "denied") return { status: "denied" };
-  if (!live.snap) return { status: live.phase === "error" ? "error" : "unavailable" };
+  if (!live.snap) return { status: live.phase === "error" ? "error" : live.phase === "unconfigured" ? "unconfigured" : "unavailable" };
   const d = live.snap.domains[domain];
   if (!d) return { status: "denied" };
   if (!d.available || d.body === undefined) return { status: "unavailable" };

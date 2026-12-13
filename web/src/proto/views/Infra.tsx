@@ -1,4 +1,6 @@
 import { useTranslation } from "react-i18next";
+import { useEnum } from "../enum";
+import { ErrorText } from "@/components/ErrorText";
 import { ArrowDownLeft, ArrowUpRight, Wifi } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DEVICE_GROUPS, align, dash, ifState, okValue, pingState, reachState, resState, verdictState, type BCResult, type InfraView as InfraBody, type PingView, type WanLine } from "@/live/infra";
@@ -42,6 +44,7 @@ function ExternalLinksRow({ ws }: { ws?: string }) {
 
 function WanPanel({ line, screen }: { line: WanLine; screen?: boolean }) {
   const { t } = useTranslation();
+  const en = useEnum();
   const time = useTime();
   const chart = align([line.in.points, line.out.points]);
   const rx = line.in.validity === "valid" ? line.in.bps : null;
@@ -59,7 +62,7 @@ function WanPanel({ line, screen }: { line: WanLine; screen?: boolean }) {
       title={
         <span className="inline-flex flex-wrap items-center gap-2">
           {line.name}
-          <span className="text-xs font-normal text-slate-400">{line.role}</span>
+          <span className="text-xs font-normal text-slate-400" data-role={line.role}>{en("role", line.role)}</span>
         </span>
       }
       extra={
@@ -72,14 +75,14 @@ function WanPanel({ line, screen }: { line: WanLine; screen?: boolean }) {
         <Metric label={<span className="inline-flex items-center gap-1"><ArrowDownLeft className="h-3 w-3" aria-hidden />{t("proto.infra.rx")}</span>} value={fmtBps(rx)} testId={`wan-${line.id}-rx`} />
         <Metric label={<span className="inline-flex items-center gap-1"><ArrowUpRight className="h-3 w-3" aria-hidden />{t("proto.infra.tx")}</span>} value={fmtBps(tx)} />
         <Metric label={t("proto.infra.capacity")} value={fmtBps(cap)} sub={cap === null ? t("proto.infra.capacityUnknown") : t("proto.infra.capacityConfigured")} />
-        <Metric label={t("proto.infra.utilization")} value={fmtPct(util)} state={utilState} sub={util === null ? line.utilization_reason : dash(line.wan_ip)} />
+        <Metric label={t("proto.infra.utilization")} value={fmtPct(util)} state={utilState} sub={util === null ? en("reason", line.utilization_reason) : dash(line.wan_ip)} />
       </div>
       {zero ? (
-        <p className="mb-1 text-[11px] text-slate-400" data-testid={`wan-${line.id}-zero`}>
+        <p className="mb-1 text-[0.6875rem] text-slate-400" data-testid={`wan-${line.id}-zero`}>
           {t("proto.infra.zeroTraffic")}
         </p>
       ) : null}
-      {failed && line.in.reason ? <p className="mb-1 font-mono text-[11px] text-slate-500">{line.in.reason}</p> : null}
+      {failed && line.in.reason ? <p className="mb-1 text-[0.6875rem] text-slate-500" data-reason={line.in.reason}>{en("reason", line.in.reason)}</p> : null}
       <Chart
         testId={`wan-${line.id}-chart`}
         t={chart.t}
@@ -92,7 +95,7 @@ function WanPanel({ line, screen }: { line: WanLine; screen?: boolean }) {
           { label: t("proto.infra.tx"), color: "#F472B6", values: chart.values[1] ?? [] },
         ]}
       />
-      {time.range.mode !== "live" ? <p className="mt-1 text-[11px] text-slate-500">{t("proto.infra.liveWindowOnly")}</p> : null}
+      {time.range.mode !== "live" ? <p className="mt-1 text-[0.6875rem] text-slate-500">{t("proto.infra.liveWindowOnly")}</p> : null}
     </Panel>
   );
 }
@@ -123,7 +126,7 @@ function DevicePing({ ping, infra, screen }: { ping?: PingView; infra?: InfraBod
                   <span className="truncate font-medium text-slate-100">{p.name}</span>
                   <StatePill state={state} />
                 </div>
-                <div className="flex flex-wrap items-baseline gap-x-2 text-[11px] tabular-nums text-slate-400">
+                <div className="flex flex-wrap items-baseline gap-x-2 text-[0.6875rem] tabular-nums text-slate-400">
                   <span>{dash(p.address)}</span>
                   <span className="font-semibold text-slate-200" data-testid={`device-${p.id}-rtt`}>
                     {fmtMs(p.rtt_ms)}
@@ -199,6 +202,7 @@ const HIST_COLORS = ["#38BDF8", "#F472B6", "#A3E635", "#FBBF24"];
 // generation each; resets, discontinuities and missing samples are gaps.
 function WANHistoryPanel({ ws, lines }: { ws?: string; lines: WanLine[] }) {
   const { t } = useTranslation();
+  const en = useEnum();
   const time = useTime();
   const { params } = useHashRoute();
   const known = new Set(lines.map((l) => l.id));
@@ -241,7 +245,9 @@ function WANHistoryPanel({ ws, lines }: { ws?: string; lines: WanLine[] }) {
       {!picked.length ? (
         <p className="text-xs text-slate-400">{t("proto.infra.wanHistoryPick")}</p>
       ) : q.error ? (
-        <p className="text-xs text-state-critical" data-testid="wan-history-error">{q.error instanceof Error ? q.error.message : String(q.error)}</p>
+        <div data-testid="wan-history-error">
+          <ErrorText error={q.error} />
+        </div>
       ) : !r ? (
         <DataState status="loading" testId="wan-history-state" />
       ) : (
@@ -256,7 +262,7 @@ function WANHistoryPanel({ ws, lines }: { ws?: string; lines: WanLine[] }) {
               <Chart testId="wan-history-tx" t={tt} range={range} unit="bps" height={170} series={series("out_bps")} />
             </div>
           </div>
-          <ul className="mt-2 space-y-0.5 text-[11px] text-slate-400" data-testid="wan-history-coverage">
+          <ul className="mt-2 space-y-0.5 text-[0.6875rem] text-slate-400" data-testid="wan-history-coverage">
             {r.lines.map((l, i) => {
               const gaps = Object.entries(l.gaps ?? {}).filter(([, n]) => n > 0);
               return (
@@ -264,12 +270,12 @@ function WANHistoryPanel({ ws, lines }: { ws?: string; lines: WanLine[] }) {
                   <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: HIST_COLORS[i] }} aria-hidden />
                   {t("proto.infra.wanHistoryCoverage", { name: l.name, rx: l.in_points, tx: l.out_points, total: l.points.length, gens: l.generations.length })}
                   {gaps.length ? <span className="ml-1">{t("proto.infra.wanHistoryGaps", { list: gaps.map(([k, n]) => `${t(`proto.infra.gap.${k}` as "proto.infra.gap.no_rate")} ${n}`).join(" · ") })}</span> : null}
-                  {l.error ? <span className="ml-1 font-mono text-state-critical">{l.error}</span> : null}
+                  {l.error ? <span className="ml-1 text-state-critical" data-error={l.error}>{en("reason", l.error)}</span> : null}
                 </li>
               );
             })}
           </ul>
-          <p className="mt-1 text-[11px] text-slate-500">{t("proto.infra.wanHistoryStep", { step: r.step_seconds, window: r.rate_window_seconds })}</p>
+          <p className="mt-1 text-[0.6875rem] text-slate-500">{t("proto.infra.wanHistoryStep", { step: r.step_seconds, window: r.rate_window_seconds })}</p>
         </>
       )}
     </Panel>
@@ -278,6 +284,7 @@ function WANHistoryPanel({ ws, lines }: { ws?: string; lines: WanLine[] }) {
 
 export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
   const { t } = useTranslation();
+  const en = useEnum();
   const now = useNow();
   const live = useLive(ws);
   const iv = domainView<InfraBody>(live, "infra", now);
@@ -311,7 +318,7 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
           state={srcErr ? "critical" : srcPartial ? "degraded" : "normal"}
           testId="infra-sources"
         />
-        <div className="ml-auto flex items-center gap-2 text-[11px] text-slate-500">
+        <div className="ml-auto flex items-center gap-2 text-[0.6875rem] text-slate-500">
           {v.addresses_redacted ? <span data-testid="infra-redacted">{t("proto.infra.redacted")}</span> : null}
           <span>{t("proto.infra.playersSeparate")}</span>
         </div>
@@ -334,7 +341,7 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
       <DevicePing ping={pv.body} infra={v} screen={screen} />
 
       <div className="grid grid-cols-1 gap-2 md:grid-cols-2 2xl:grid-cols-4">
-        <Panel testId="infra-firewall" title={t("proto.infra.firewall")} state={s.ha.state === "unconfigured" ? "unconfigured" : undefined} extra={s.ha.mode ? <span>{s.ha.mode}</span> : null}>
+        <Panel testId="infra-firewall" title={t("proto.infra.firewall")} state={s.ha.state === "unconfigured" ? "unconfigured" : undefined} extra={s.ha.mode ? <span data-mode={s.ha.mode}>{en("haMode", s.ha.mode)}</span> : null}>
           {s.ha.state === "unconfigured" ? (
             <p className="text-xs text-slate-400">{t("proto.infra.unconfiguredHint")}</p>
           ) : (
@@ -344,17 +351,17 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
                 <span className="tabular-nums text-slate-200">{dash(s.ha.vip)}</span>
                 <StatePill state={reachState(s.ha.vip_reachability.state)} testId="fw-vip-state" />
               </div>
-              <p className="mb-1 text-[11px] text-slate-400" data-testid="fw-redundancy">
-                {s.ha.status} · {s.ha.redundancy}
+              <p className="mb-1 text-[0.6875rem] text-slate-400" data-testid="fw-redundancy">
+                {en("haStatus", s.ha.status)} · {en("redundancy", s.ha.redundancy)}
                 {s.ha.role_switched ? ` · ${t("proto.infra.roleSwitched")}` : ""}
               </p>
               <ul className="space-y-1">
                 {units.map((u) => (
                   <li key={u.name} className="flex flex-wrap items-center justify-between gap-2 rounded bg-bg-2 px-2 py-1 text-xs" data-testid={`fw-unit-${u.name}`}>
                     <span className="font-medium text-slate-100">{u.name}</span>
-                    <span className="text-slate-400">{u.role}</span>
+                    <span className="text-slate-400" data-role={u.role}>{en("role", u.role)}</span>
                     <span className="tabular-nums text-slate-400">{dash(u.address)}</span>
-                    <StatePill state={reachState(u.reachability.state)} />
+                    <StatePill state={reachState(u.reachability.state)} testId={`fw-unit-${u.name}-reach`} />
                   </li>
                 ))}
               </ul>
@@ -404,7 +411,7 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
               <p data-testid="wireless-icmp">{t("proto.infra.apIcmp", s.wireless.icmp)}</p>
               <p className="text-slate-400">{t("proto.infra.apsReported", { n: s.wireless.controller.aps_reported, scrape: s.wireless.controller.scrape })}</p>
               {(s.wireless.anomalies ?? []).slice(0, 8).map((a) => (
-                <p key={a} className="font-mono text-[11px] text-state-degraded">
+                <p key={a} className="font-mono text-[0.6875rem] text-state-degraded">
                   {a}
                 </p>
               ))}
