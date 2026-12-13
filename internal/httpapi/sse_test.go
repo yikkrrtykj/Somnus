@@ -59,6 +59,28 @@ func (f *sseDomains) sources() map[string]live.Source {
 type sseEvent struct{ id, event, data string }
 
 // stream opens an SSE request and returns a channel of parsed events.
+// waitSSEOpen waits (bounded) until the server holds exactly n open
+// streams: stream slots are released when the handler returns.
+func waitSSEOpen(t *testing.T, api *httpapi.Server, n int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for api.SSEStats().Open != n {
+		if time.Now().After(deadline) {
+			t.Fatalf("server still holds %d open streams, want %d: %+v", api.SSEStats().Open, n, api.SSEStats())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// requireStreamOK fails with the server's SSE counters when a stream that
+// must be admitted is not.
+func requireStreamOK(t *testing.T, api *httpapi.Server, resp *http.Response) {
+	t.Helper()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("stream refused with %d: %+v", resp.StatusCode, api.SSEStats())
+	}
+}
+
 func stream(t *testing.T, url string, c *client, headers ...string) (*http.Response, <-chan sseEvent, func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -347,9 +369,16 @@ func TestB3R05SSERevocationIsolationLimitsAndSize(t *testing.T) {
 	}
 
 	// 4. MaxPerWorkspace=2 blocks a 3rd distinct principal on "demo".
-	_, vc1, vd1 := stream(t, srv.URL+"/api/v2/workspaces/demo/stream", root)
+	// A slot is released when the server handler returns, which follows the
+	// client's cancel asynchronously: the closed streams above must be gone
+	// before the cap is measured (under -race and CPU contention the release
+	// lags the cancel; observed as a 429 on the next stream).
+	waitSSEOpen(t, api, 0)
+	vr1, vc1, vd1 := stream(t, srv.URL+"/api/v2/workspaces/demo/stream", root)
+	requireStreamOK(t, api, vr1)
 	next(t, vc1, "snapshot")
-	_, vc2, vd2 := stream(t, srv.URL+"/api/v2/workspaces/demo/stream", viewer)
+	vr2, vc2, vd2 := stream(t, srv.URL+"/api/v2/workspaces/demo/stream", viewer)
+	requireStreamOK(t, api, vr2)
 	next(t, vc2, "snapshot")
 	// Use a second viewer session: MaxPerPrincipal=5 allows it, so total=3 hits MaxPerWorkspace=2.
 	viewer2 := e2.login("viewer")
@@ -362,7 +391,9 @@ func TestB3R05SSERevocationIsolationLimitsAndSize(t *testing.T) {
 	vd2()
 
 	// 5. MaxEventBytes triggers clean resync (event_too_large) instead of sending oversized frames.
-	_, liveCh, liveDone := stream(t, srv.URL+"/api/v2/workspaces/demo/stream", viewer)
+	waitSSEOpen(t, api, 0)
+	lr, liveCh, liveDone := stream(t, srv.URL+"/api/v2/workspaces/demo/stream", viewer)
+	requireStreamOK(t, api, lr)
 	next(t, liveCh, "snapshot")
 	f.mu.Lock()
 	f.pad = 6000

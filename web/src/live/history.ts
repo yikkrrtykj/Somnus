@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 
 // B3-3 Ping history (GET /ping/history): raw probes up to 1 h, buckets
 // beyond; one series per target and segment (a custom DNS generation is
@@ -110,11 +110,14 @@ export function useHistoryMany(ws: string | undefined, keys: string[], from: num
       placeholderData: (prev: HistoryResult | undefined) => prev,
       retry: false,
       queryFn: ({ signal }: { signal: AbortSignal }) => {
-        const q = new URLSearchParams();
-        for (const k of c) q.append("target", k);
-        q.set("start", iso(start));
-        q.set("end", iso(end));
-        return api<HistoryResult>("GET", `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/ping/history?${q.toString()}`, undefined, signal);
+        const read = (keys: string[]) => {
+          const q = new URLSearchParams();
+          for (const k of keys) q.append("target", k);
+          q.set("start", iso(start));
+          q.set("end", iso(end));
+          return api<HistoryResult>("GET", `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/ping/history?${q.toString()}`, undefined, signal);
+        };
+        return readChunk(read, c);
       },
     })),
   });
@@ -127,6 +130,27 @@ export function useHistoryMany(ws: string | undefined, keys: string[], from: num
     else if (r.error) failed++;
   }
   return { byKey, loading, failed, window: end > start ? ([start, end] as [number, number]) : undefined };
+}
+
+// readChunk reads one request of keys. The server refuses a whole request
+// when one key is not attributable to the Workspace (409 conflict, B3-R2-3:
+// e.g. an infrastructure target whose device is not verified yet). That one
+// key must not blank the trends of the others in its chunk: the chunk is
+// then read key by key, and only the refused keys stay without history.
+// Any other error, or every key refused, fails the chunk as before.
+export async function readChunk(read: (keys: string[]) => Promise<HistoryResult>, keys: string[]): Promise<HistoryResult> {
+  try {
+    return await read(keys);
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.code !== "conflict" || keys.length < 2) throw e;
+  }
+  const parts = await Promise.allSettled(keys.map((k) => read([k])));
+  const ok = parts.filter((r): r is PromiseFulfilledResult<HistoryResult> => r.status === "fulfilled").map((r) => r.value);
+  const other = parts.find((r): r is PromiseRejectedResult => r.status === "rejected" && !(r.reason instanceof ApiError && r.reason.code === "conflict"));
+  if (other) throw other.reason;
+  const first = ok[0];
+  if (!first) throw (parts[0] as PromiseRejectedResult).reason;
+  return { start: first.start, end: first.end, series: ok.flatMap((r) => r.series) };
 }
 
 export interface Flat {

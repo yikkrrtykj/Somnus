@@ -1,0 +1,265 @@
+#!/usr/bin/env bash
+# Standalone blank-machine acceptance (E-R01 / E-R02): installs the offline
+# RC package with the real systemd units on a machine without V1, simulated
+# SNMP devices and outbound network cut, then verifies real collection end to
+# end, restart persistence, a short v2soak run and a real upgrade/rollback.
+#
+#   sudo tools/v2/acceptance/standalone.sh --package monitor-v2-<v>-linux-amd64.tar.gz \
+#        --work DIR --snmpsim /path/to/snmpsim-command-responder \
+#        [--next-package monitor-v2-<v2>-linux-amd64.tar.gz] [--cut-network] \
+#        [--soak 600s] [--soak-warmup 5m] [--shots DIR]
+#
+# Runs only on a disposable machine (CI runner or lab VM): it installs into
+# /opt, /etc and /var/lib, adds iptables rules with --cut-network, and starts
+# snmpd/snmpsim on loopback. Every result is appended to DIR/report.jsonl;
+# any failed check exits non-zero. Simulated devices are test equipment, not
+# part of the product.
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+repo="$(cd "${here}/../../.." && pwd)"
+PKG_TGZ="" NEXT_TGZ="" WORK="" SNMPSIM="" CUT=0 SOAK="600s" SOAK_WARMUP="5m" SHOTS=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --package) PKG_TGZ="$2"; shift 2 ;;
+    --next-package) NEXT_TGZ="$2"; shift 2 ;;
+    --work) WORK="$2"; shift 2 ;;
+    --snmpsim) SNMPSIM="$2"; shift 2 ;;
+    --cut-network) CUT=1; shift ;;
+    --soak) SOAK="$2"; shift 2 ;;
+    --soak-warmup) SOAK_WARMUP="$2"; shift 2 ;;
+    --shots) SHOTS="$2"; shift 2 ;;
+    *) printf 'unknown option: %s\n' "$1" >&2; exit 2 ;;
+  esac
+done
+[ -n "$PKG_TGZ" ] && [ -n "$WORK" ] && [ -n "$SNMPSIM" ] || { printf 'usage: see header\n' >&2; exit 2; }
+[ "$(id -u)" -eq 0 ] || { printf 'must run as root (disposable machine only)\n' >&2; exit 2; }
+for t in systemctl curl node snmpd snmpget iptables runuser; do
+  command -v "$t" >/dev/null || { printf 'missing tool: %s\n' "$t" >&2; exit 2; }
+done
+[ ! -e /opt/monitor-v2 ] && [ ! -e /etc/monitor-v2 ] && [ ! -e /var/lib/monitor-v2 ] || {
+  printf 'not a blank machine: monitor-v2 already present\n' >&2; exit 2; }
+
+mkdir -p "$WORK"
+WORK="$(cd "$WORK" && pwd)"
+REPORT="${WORK}/report.jsonl"
+: >"$REPORT"
+# The driver (and the browser) run as the invoking user; it appends here.
+DRV_USER="${SUDO_USER:-root}"
+DRV_HOME="$(getent passwd "$DRV_USER" | cut -d: -f6)"
+chown "$DRV_USER" "$WORK" "$REPORT"
+[ -z "$SHOTS" ] || { mkdir -p "$SHOTS" && chown "$DRV_USER" "$SHOTS"; }
+ETC=/etc/monitor-v2
+DATA=/var/lib/monitor-v2
+BIN=/opt/monitor-v2/current/bin
+UNITS=(monitor-v2-blackbox monitor-v2-snmp-exporter monitor-v2-prometheus monitor-v2)
+SIM="$(mktemp -d /tmp/monitor-v2-acc-sim.XXXXXX)"
+PIDS=()
+
+log() { printf '[acceptance] %s\n' "$*"; }
+rec() { # rec CHECK OK(0/1) EVIDENCE_JSON
+  printf '{"at":"%s","phase":"orchestrator","check":"%s","ok":%s,"evidence":%s}\n' \
+    "$(date -u +%FT%TZ)" "$1" "$([ "$2" = 1 ] && echo true || echo false)" "$3" >>"$REPORT"
+  if [ "$2" = 1 ]; then log "PASS $1"; else log "FAIL $1 $3"; exit 1; fi
+}
+jstr() { node -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$1"; }
+
+cleanup() {
+  local rc=$?
+  if [ "$rc" -ne 0 ]; then
+    log "failure: service state and recent logs"
+    for u in "${UNITS[@]}"; do systemctl --no-pager status "$u" 2>&1 | head -15 || true; done
+    journalctl --no-pager -n 80 -u monitor-v2 -u monitor-v2-prometheus -u monitor-v2-snmp-exporter -u monitor-v2-blackbox 2>&1 | tail -80 || true
+  fi
+  for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null || true; done
+  if [ "$CUT" = 1 ]; then
+    iptables -D OUTPUT -j MV2ACC 2>/dev/null || true
+    ip6tables -D OUTPUT -j MV2ACC 2>/dev/null || true
+  fi
+  rm -rf "$SIM"
+  exit "$rc"
+}
+trap cleanup EXIT
+
+drv() { # drv PHASE
+  ACC_BASE=http://127.0.0.1:8080 ACC_PROM=http://127.0.0.1:19090 ACC_WS=acc ACC_ETC="$ETC" \
+    ACC_PASSWORD_FILE="${WORK}/admin.pw" ACC_REPORT="$REPORT" ACC_WEB="${repo}/web" ACC_SHOTS="$SHOTS" \
+    ACC_FW=127.0.0.1 ACC_CORE=127.0.0.12 ACC_CORE_PORT=1161 \
+    runuser -u "$DRV_USER" -- env "HOME=${DRV_HOME}" node "${here}/standalone.mjs" "$1"
+}
+
+wait_ready() { # every unit active and every endpoint ready
+  local u url
+  for u in "${UNITS[@]}"; do
+    systemctl is-active --quiet "$u" || { rec "systemd.${u}.active" 0 "$(jstr "$(systemctl is-active "$u" || true)")"; }
+  done
+  for url in http://127.0.0.1:19115/-/healthy http://127.0.0.1:19116/-/healthy http://127.0.0.1:19090/-/ready http://127.0.0.1:8080/readyz; do
+    for _ in $(seq 1 60); do curl -fsS -o /dev/null "$url" && break; sleep 1; done
+    curl -fsS -o /dev/null "$url" || rec "ready ${url}" 0 '"not ready"'
+  done
+}
+
+# ---------------------------------------------------------------- devices
+# Simulated firewall: net-snmp snmpd on 127.0.0.1:161 with a registered
+# vendor sysObjectID and an ENTITY-MIB chassis serial (strong identity);
+# its lo interface counters are real kernel counters.
+FW_COMMUNITY="fw-$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+cat >"${SIM}/snmpd.conf" <<CONF
+agentAddress udp:127.0.0.1:161
+rocommunity ${FW_COMMUNITY} 127.0.0.0/8
+sysName acc-sim-fw
+override 1.3.6.1.2.1.1.2.0 object_id 1.3.6.1.4.1.28557.1.65535
+override 1.3.6.1.2.1.47.1.1.1.1.2.1 octet_str "Chassis"
+override 1.3.6.1.2.1.47.1.1.1.1.4.1 integer 0
+override 1.3.6.1.2.1.47.1.1.1.1.5.1 integer 3
+override 1.3.6.1.2.1.47.1.1.1.1.6.1 integer -1
+override 1.3.6.1.2.1.47.1.1.1.1.7.1 octet_str "1"
+override 1.3.6.1.2.1.47.1.1.1.1.11.1 octet_str "ACCFW0000001"
+override 1.3.6.1.2.1.47.1.1.1.1.13.1 octet_str "ACC-SIM-FW"
+override 1.3.6.1.2.1.47.1.4.1.0 timeticks 0
+CONF
+chmod 600 "${SIM}/snmpd.conf"
+systemctl stop snmpd 2>/dev/null || true
+mkdir -p "${SIM}/persist"
+SNMP_PERSISTENT_DIR="${SIM}/persist" snmpd -f -C -c "${SIM}/snmpd.conf" -Lf "${WORK}/snmpd.log" -p "${SIM}/snmpd.pid" &
+PIDS+=($!)
+# Simulated core switch: snmpsim serving the synthetic Cisco stack fixture
+# (member serials) on 127.0.0.12:1161.
+mkdir -p "${SIM}/data" "${SIM}/cache"
+cp "${repo}/fixtures/v2/b1-snmp/synthetic-cisco-stack.snmprec" "${SIM}/data/"
+chmod 755 "$SIM"
+chown -R nobody "${SIM}/data" "${SIM}/cache"
+"$SNMPSIM" --data-dir="${SIM}/data" --cache-dir="${SIM}/cache" --agent-udpv4-endpoint=127.0.0.12:1161 \
+  --process-user=nobody --process-group="$(id -gn nobody)" >"${WORK}/snmpsim.log" 2>&1 &
+PIDS+=($!)
+for _ in $(seq 1 60); do
+  snmpget -v2c -c "$FW_COMMUNITY" -t 1 -r 0 127.0.0.1 1.3.6.1.2.1.47.1.1.1.1.11.1 >/dev/null 2>&1 &&
+    snmpget -v2c -c synthetic-cisco-stack -t 1 -r 0 127.0.0.12:1161 1.3.6.1.2.1.1.5.0 >/dev/null 2>&1 && break
+  sleep 1
+done
+snmpget -v2c -c "$FW_COMMUNITY" -t 1 -r 0 127.0.0.1 1.3.6.1.2.1.47.1.1.1.1.11.1 >/dev/null 2>&1 || rec sim.firewall_agent 0 '"no answer"'
+snmpget -v2c -c synthetic-cisco-stack -t 1 -r 0 127.0.0.12:1161 1.3.6.1.2.1.1.5.0 >/dev/null 2>&1 || rec sim.core_agent 0 '"no answer"'
+rec sim.agents 1 '"snmpd 127.0.0.1:161, snmpsim 127.0.0.12:1161"'
+
+# ---------------------------------------------------------------- offline
+# Outbound traffic is rejected for every user except the CI runner user
+# (log streaming) and the system resolver; loopback stays open. The install,
+# the services and the checks run without Internet access.
+if [ "$CUT" = 1 ]; then
+  for ipt in iptables ip6tables; do
+    "$ipt" -N MV2ACC
+    "$ipt" -A MV2ACC -o lo -j ACCEPT
+    "$ipt" -A MV2ACC -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    [ -n "${SUDO_UID:-}" ] && "$ipt" -A MV2ACC -m owner --uid-owner "$SUDO_UID" -j ACCEPT
+    id -u systemd-resolve >/dev/null 2>&1 && "$ipt" -A MV2ACC -m owner --uid-owner systemd-resolve -j ACCEPT
+    "$ipt" -A MV2ACC -j REJECT
+    "$ipt" -I OUTPUT 1 -j MV2ACC
+  done
+  if curl -sS -m 8 -o /dev/null https://github.com 2>/dev/null; then rec offline.root_blocked 0 '"root reached github.com"'; fi
+  rec offline.root_blocked 1 '"root cannot reach github.com"'
+fi
+
+# ---------------------------------------------------------------- install
+X="${WORK}/pkg"
+mkdir -p "$X"
+tar -xzf "$PKG_TGZ" -C "$X"
+PKG="$(find "$X" -mindepth 1 -maxdepth 1 -type d -name 'monitor-v2-*' | head -1)"
+VERSION="$(sed -n 's/^version=//p' "${PKG}/docs/RELEASE")"
+bash "${PKG}/deploy/install.sh" --mode standalone 2>&1 | tee "${WORK}/install.log"
+grep -q "install-done version=${VERSION} mode=standalone schema=.* readiness=verified notifications_enabled=false" "${WORK}/install.log" ||
+  rec install.readiness_verified 0 "$(jstr "$(tail -3 "${WORK}/install.log")")"
+rec install.readiness_verified 1 "$(jstr "$(grep install-done "${WORK}/install.log")")"
+if [ "$CUT" = 1 ]; then
+  if runuser -u monitor-v2 -- curl -sS -m 8 -o /dev/null https://github.com 2>/dev/null; then rec offline.service_user_blocked 0 '"reachable"'; fi
+  rec offline.service_user_blocked 1 '"monitor-v2 cannot reach github.com"'
+fi
+for u in "${UNITS[@]}"; do
+  [ "$(systemctl is-enabled "$u")" = enabled ] || rec "systemd.${u}.enabled" 0 '"not enabled"'
+done
+rec systemd.units_enabled 1 "$(jstr "${UNITS[*]}")"
+if ! { grep -q '"notifications_enabled": false' "${ETC}/config.json" && grep -q '"shadow_mode": false' "${ETC}/config.json"; }; then
+  rec safety.notifications_off 0 '"config.json"'
+fi
+rec safety.notifications_off 1 '"notifications_enabled=false in a fresh Standalone install"'
+if ! { [ -x "${BIN}/iperf3" ] && "${BIN}/iperf3" --version >/dev/null 2>&1; }; then
+  rec install.iperf3_bundled 0 '"missing or not runnable"'
+fi
+rec install.iperf3_bundled 1 "$(jstr "$("${BIN}/iperf3" --version | head -1)")"
+
+# Operator steps of the manual: SNMP credentials, then the first admin.
+sed -i "s/CHANGE_ME_SNMP_COMMUNITY/${FW_COMMUNITY}/" "${ETC}/snmp/auth.yml"
+printf '%s' "$FW_COMMUNITY" >"${ETC}/snmp/community-fw"
+printf '%s' synthetic-cisco-stack >"${ETC}/snmp/community-core"
+chown monitor-v2:monitor-v2 "${ETC}/snmp/community-fw" "${ETC}/snmp/community-core"
+chmod 600 "${ETC}/snmp/community-fw" "${ETC}/snmp/community-core"
+systemctl restart monitor-v2-snmp-exporter
+head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n' >"${WORK}/admin.pw"
+chmod 644 "${WORK}/admin.pw"
+runuser -u monitor-v2 -- "${BIN}/monitor" user-create -config "${ETC}/config.json" -username admin <"${WORK}/admin.pw" >/dev/null
+runuser -u monitor-v2 -- "${BIN}/monitor" user-grant -config "${ETC}/config.json" -username admin -role admin
+wait_ready
+
+# ---------------------------------------------------------------- monitor
+drv unconfigured
+drv configure
+drv verify
+drv browser
+
+# ---------------------------------------------------------------- restart
+systemctl restart "${UNITS[@]}"
+wait_ready
+rec restart.services 1 '"systemctl restart of all four units"'
+drv verify
+# Cold start: every unit stopped, then started as boot would (enabled units).
+systemctl stop "${UNITS[@]}"
+for u in "${UNITS[@]}"; do systemctl is-active --quiet "$u" && rec "coldstart.${u}.stopped" 0 '"still active"'; done
+systemctl start "${UNITS[@]}"
+wait_ready
+rec coldstart.services 1 '"stop all, start all"'
+drv verify
+
+# ---------------------------------------------------------------- soak
+MAINPID="$(systemctl show -p MainPID --value monitor-v2)"
+# Known down in this topology (named, never a blanket allowance): the
+# firewall unit 127.0.0.2 has no agent, and the gateway's SNMP job polls
+# 127.0.0.12:161 while the simulated core switch answers on :1161 only.
+EXPECT_DOWN="firewall-snmp/127.0.0.2,infra-fw-ha-snmp/fw-a,infra-fw-snmp/fw-a,infra-switch-snmp/core-gw"
+# The soak starts right after a cold start: heap and RSS fill for about
+# four minutes (measured), so the resource baseline is taken after a 5m
+# warm-up; a shorter warm-up reports the fill as growth.
+"${BIN}/v2soak" -mode standalone -expect-down "$EXPECT_DOWN" -url http://127.0.0.1:8080 -pid "$MAINPID" -data-dir "$DATA" -workspace acc \
+  -username admin -password-file "${WORK}/admin.pw" -prom-url http://127.0.0.1:19090 -config "${ETC}/config.json" \
+  -binary-version "$("${BIN}/monitor" version)" -duration "$SOAK" -require "$SOAK" -interval 5s -warmup "$SOAK_WARMUP" \
+  -out "${WORK}/soak" 2>&1 | tee "${WORK}/soak.log"
+grep -q '"verdict": *"short_run_passed"' "${WORK}/soak/report.json" || rec soak.short_run 0 "$(jstr "$(head -c 600 "${WORK}/soak/report.json")")"
+rec soak.short_run 1 "$(jstr "$(node -e 'const r=require(process.argv[1]);console.log(JSON.stringify({verdict:r.verdict,samples:r.samples??r.sample_count}))' "${WORK}/soak/report.json")")"
+
+# ---------------------------------------------------------------- upgrade / rollback
+if [ -n "$NEXT_TGZ" ]; then
+  before="$(curl -fsS "http://127.0.0.1:19090/api/v1/query" --data-urlencode 'query=count_over_time(probe_success{job="player-ping",workspace_id="acc"}[30m])' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).data.result;console.log(r.reduce((a,x)=>a+Number(x.value[1]),0))})')"
+  NX="${WORK}/next"
+  mkdir -p "$NX"
+  tar -xzf "$NEXT_TGZ" -C "$NX"
+  NPKG="$(find "$NX" -mindepth 1 -maxdepth 1 -type d -name 'monitor-v2-*' | head -1)"
+  NVERSION="$(sed -n 's/^version=//p' "${NPKG}/docs/RELEASE")"
+  bash "${NPKG}/deploy/upgrade.sh" 2>&1 | tee "${WORK}/upgrade.log"
+  grep -q "readiness=verified" "${WORK}/upgrade.log" || rec upgrade.readiness_verified 0 "$(jstr "$(tail -3 "${WORK}/upgrade.log")")"
+  [ "$("${BIN}/monitor" version)" = "$NVERSION" ] || rec upgrade.version 0 "$(jstr "$("${BIN}/monitor" version)")"
+  rec upgrade.real_systemd 1 "$(jstr "${VERSION} -> ${NVERSION}")"
+  wait_ready
+  after="$(curl -fsS "http://127.0.0.1:19090/api/v1/query" --data-urlencode 'query=count_over_time(probe_success{job="player-ping",workspace_id="acc"}[30m])' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).data.result;console.log(r.reduce((a,x)=>a+Number(x.value[1]),0))})')"
+  [ "$after" -ge "$before" ] || rec upgrade.tsdb_preserved 0 "$(jstr "before=${before} after=${after}")"
+  rec upgrade.tsdb_preserved 1 "$(jstr "player samples before=${before} after=${after}")"
+  drv verify
+  bash "${NPKG}/deploy/rollback.sh" --level program --to "$VERSION" 2>&1 | tee "${WORK}/rollback.log"
+  [ "$("${BIN}/monitor" version)" = "$VERSION" ] || rec rollback.version 0 "$(jstr "$("${BIN}/monitor" version)")"
+  rec rollback.program_real_systemd 1 "$(jstr "${NVERSION} -> ${VERSION}")"
+  wait_ready
+  final="$(curl -fsS "http://127.0.0.1:19090/api/v1/query" --data-urlencode 'query=count_over_time(probe_success{job="player-ping",workspace_id="acc"}[30m])' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).data.result;console.log(r.reduce((a,x)=>a+Number(x.value[1]),0))})')"
+  [ "$final" -ge "$after" ] || rec rollback.tsdb_preserved 0 "$(jstr "after=${after} final=${final}")"
+  rec rollback.tsdb_preserved 1 "$(jstr "player samples after-upgrade=${after} after-rollback=${final}")"
+  drv verify
+fi
+
+rec acceptance.complete 1 "$(jstr "version=${VERSION}")"
+log "all checks passed; evidence in ${REPORT}"
