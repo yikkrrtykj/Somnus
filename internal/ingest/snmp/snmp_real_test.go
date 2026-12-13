@@ -28,7 +28,7 @@ func realSession(t *testing.T, addr, community string) *Session {
 }
 
 func comparable(r Report) Report {
-	r.Started, r.Finished, r.Usage = time.Time{}, time.Time{}, Usage{}
+	r.Started, r.Finished, r.SystemAt, r.Usage = time.Time{}, time.Time{}, time.Time{}, Usage{}
 	return r
 }
 
