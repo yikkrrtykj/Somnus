@@ -1,0 +1,89 @@
+name: Visual Baseline
+
+# RC.3 UI/UX research only (Refs #191): runs the real monitor binary with the
+# embedded frontend against synthetic events (web/visual-baseline), captures
+# every page in a real browser and uploads the screenshots plus the offline
+# review book as a workflow artifact. It does not gate merges and never
+# touches V1, the company server or a real notification channel.
+
+on:
+  workflow_dispatch:
+    inputs:
+      warmup_seconds:
+        description: "Seconds the synthetic stack runs before capture (history depth)"
+        required: false
+        default: "600"
+  pull_request:
+    branches: [main]
+    paths:
+      - "web/visual-baseline/**"
+      - "tools/v2/visual-baseline/**"
+      - ".github/workflows/visual-baseline.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: visual-baseline-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      VB_DIR: ${{ runner.temp }}/vb
+      VB_OUT: ${{ runner.temp }}/visual-baseline
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.26.x'
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          # The harness runs TypeScript directly (type stripping needs Node 22).
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Frontend build embedded in the binary
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npx vite build
+          npx playwright install --with-deps chromium
+      - name: Product commit (last commit outside the visual-baseline tooling)
+        run: |
+          echo "VB_PRODUCT_COMMIT=$(git log -1 --format=%H -- . ':(exclude)web/visual-baseline' ':(exclude)tools/v2/visual-baseline' ':(exclude).github/workflows/visual-baseline.yml')" >> "$GITHUB_ENV"
+          echo "VB_COMMIT=$HEAD_SHA" >> "$GITHUB_ENV"
+      - name: Start the synthetic stack (real binary, SQLite, fake Prometheus, fake Cisco IOS)
+        run: |
+          node --experimental-strip-types web/visual-baseline/stack.ts > "$RUNNER_TEMP/stack.log" 2>&1 &
+          for i in $(seq 1 180); do
+            grep -q "stack ready" "$RUNNER_TEMP/stack.log" && break
+            if grep -q "^Error" "$RUNNER_TEMP/stack.log"; then cat "$RUNNER_TEMP/stack.log"; exit 1; fi
+            sleep 2
+          done
+          grep -q "stack ready" "$RUNNER_TEMP/stack.log"
+      - name: Capture every page
+        working-directory: web
+        env:
+          VB_WARMUP_SECONDS: ${{ github.event.inputs.warmup_seconds || '600' }}
+        run: node --experimental-strip-types visual-baseline/capture.ts
+      - name: Build the offline review book
+        working-directory: web
+        run: |
+          node --experimental-strip-types visual-baseline/book.ts "$VB_OUT"
+          cp "$RUNNER_TEMP/stack.log" "$VB_OUT/stack.log"
+          python3 -c "import json,sys; m=json.load(open('$VB_OUT/manifest.json')); print(len(m['entries']), 'screenshots;', len(m['not_verified']), 'not verified'); sys.exit(0 if m['entries'] else 1)"
+      - name: Upload the visual baseline
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: visual-baseline-${{ env.HEAD_SHA }}
+          retention-days: 30
+          if-no-files-found: error
+          path: ${{ env.VB_OUT }}
