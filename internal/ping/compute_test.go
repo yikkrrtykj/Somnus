@@ -140,3 +140,33 @@ func TestCatalogOrderAndStage(t *testing.T) {
 		t.Fatalf("order %+v", rs)
 	}
 }
+
+// Non-ASCII digits (e.g. full-width "１") are digits to unicode.IsDigit but
+// are not part of an ASCII numeric run; comparing two names that carry them
+// at the same position must terminate (it used to spin forever).
+func TestNaturalLessNonASCIIDigitsTerminate(t *testing.T) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if !NaturalLess("设备１", "设备２") || NaturalLess("设备２", "设备１") {
+			t.Error("full-width digits must still order by rune")
+		}
+		if NaturalLess("sw１", "sw１") {
+			t.Error("equal names are not less")
+		}
+		if !NaturalLess("sw2", "sw１") {
+			t.Error("ASCII digit sorts before full-width digit")
+		}
+		names := []string{"设备１０", "设备２", "设备１", "sw10", "sw2"}
+		for i := range names {
+			for j := range names {
+				NaturalLess(names[i], names[j])
+			}
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("NaturalLess did not terminate on non-ASCII digits")
+	}
+}

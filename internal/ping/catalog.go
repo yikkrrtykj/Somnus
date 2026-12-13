@@ -138,7 +138,10 @@ func naturalCompare(a, b string) int {
 	for a != "" && b != "" {
 		ra, _ := utf8.DecodeRuneInString(a)
 		rb, _ := utf8.DecodeRuneInString(b)
-		if unicode.IsDigit(ra) && unicode.IsDigit(rb) {
+		// Only ASCII digits form a numeric run: digitRun consumes ASCII
+		// '0'-'9' alone, so any other digit (e.g. full-width) must compare
+		// as an ordinary rune or the loop would never advance.
+		if isASCIIDigit(ra) && isASCIIDigit(rb) {
 			da, db := digitRun(a), digitRun(b)
 			na, nb := strings.TrimLeft(da, "0"), strings.TrimLeft(db, "0")
 			if len(na) != len(nb) {
@@ -173,6 +176,8 @@ func naturalCompare(a, b string) int {
 	}
 	return 1
 }
+
+func isASCIIDigit(r rune) bool { return r >= '0' && r <= '9' }
 
 func digitRun(s string) string {
 	i := 0

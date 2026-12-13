@@ -182,7 +182,7 @@ func classify(doc map[string]any) ([]Entry, map[string]any) {
 		if r.retain && r.status == StatusDeferred {
 			e.Retained = true
 			if _, isMap := value.(map[string]any); !isMap || opaque[generic] {
-				retained[path] = value
+				retained[path] = scrubSensitive(value)
 			}
 		}
 	}
@@ -191,6 +191,11 @@ func classify(doc map[string]any) ([]Entry, map[string]any) {
 		case map[string]any:
 			if opaque[indexPattern.ReplaceAllString(path, "[]")] {
 				add(path, v)
+				// Report credential-looking keys nested in opaque data as
+				// excluded; scrubSensitive keeps their values out of Deferred.
+				for _, p := range sensitivePaths(path, v) {
+					add(p, nil)
+				}
 				return
 			}
 			if path != "" && !sections[path] {
@@ -211,7 +216,9 @@ func classify(doc map[string]any) ([]Entry, map[string]any) {
 		case []any:
 			add(path, nil)
 			if r := rules[indexPattern.ReplaceAllString(path, "[]")]; r.retain {
-				retained[path] = v
+				// Child keys are classified (and credential-looking ones
+				// excluded) below; the retained copy must not carry them.
+				retained[path] = scrubSensitive(v)
 			}
 			for i, item := range v {
 				if m, ok := item.(map[string]any); !ok {
@@ -245,6 +252,59 @@ func classify(doc map[string]any) ([]Entry, map[string]any) {
 		}
 	}
 	return out, retained
+}
+
+// scrubSensitive returns a deep copy of v without any map entry whose key
+// looks like a credential (logging.IsSensitiveKey), at every nesting level.
+// Retained values are persisted in the import report, so a secret nested in
+// a retained list or opaque map must never survive into it.
+func scrubSensitive(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, child := range t {
+			if logging.IsSensitiveKey(k) {
+				continue
+			}
+			out[k] = scrubSensitive(child)
+		}
+		return out
+	case []any:
+		out := make([]any, len(t))
+		for i, child := range t {
+			out[i] = scrubSensitive(child)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+// sensitivePaths lists the paths of credential-looking keys nested in v,
+// sorted, using the same path syntax as classify.
+func sensitivePaths(path string, v any) []string {
+	var out []string
+	var walk func(p string, v any)
+	walk = func(p string, v any) {
+		switch t := v.(type) {
+		case map[string]any:
+			for k, child := range t {
+				cp := p + "." + k
+				if logging.IsSensitiveKey(k) {
+					out = append(out, cp)
+					continue
+				}
+				walk(cp, child)
+			}
+		case []any:
+			for i, child := range t {
+				walk(fmt.Sprintf("%s[%d]", p, i), child)
+			}
+		}
+	}
+	walk(path, v)
+	sort.Strings(out)
+	return out
 }
 
 // Number renders an imported numeric value exactly (tests, reports).

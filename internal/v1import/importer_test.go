@@ -389,3 +389,60 @@ func TestInvalidEntriesAndDuplicateDNSGenerationsAreReported(t *testing.T) {
 		t.Fatalf("duplicate DNS generation must be rejected with an issue: %+v %+v", plan.Issues, plan.DNSTargets)
 	}
 }
+
+// A credential-looking key nested in a retained list (isp.links) or an
+// opaque map (event.team_orders) must never reach the persisted plan: the
+// report says "not imported", so the retained copy may not carry it either.
+func TestPlanNeverRetainsNestedSecrets(t *testing.T) {
+	cfg := `event:
+  name: Leak
+  team_orders:
+    tournament-6:
+      - 2
+      - 1
+    password: TEAMORDERSECRET
+isp:
+  links:
+    - name: Telecom
+      ip: 203.0.113.2
+      ping: 203.0.113.1
+      api_token: LINKTOKENSECRET
+`
+	plan, err := v1import.BuildPlan(v1import.Inputs{EventConfig: []byte(cfg)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"TEAMORDERSECRET", "LINKTOKENSECRET"} {
+		if strings.Contains(string(raw), secret) {
+			t.Fatalf("plan carries secret %s: %s", secret, raw)
+		}
+	}
+	// The non-sensitive parts are still retained.
+	links, _ := plan.Deferred["isp.links"].([]any)
+	if len(links) != 1 {
+		t.Fatalf("isp.links not retained: %#v", plan.Deferred["isp.links"])
+	}
+	if link, _ := links[0].(map[string]any); link["name"] != "Telecom" || link["api_token"] != nil {
+		t.Fatalf("retained link = %#v", links[0])
+	}
+	orders, _ := plan.Deferred["event.team_orders"].(map[string]any)
+	if orders["tournament-6"] == nil || orders["password"] != nil {
+		t.Fatalf("retained team orders = %#v", orders)
+	}
+	// Both nested keys are reported as excluded credentials.
+	excluded := map[string]bool{}
+	for _, e := range plan.Mapping {
+		if e.Status == v1import.StatusSensitiveExcluded {
+			excluded[e.Path] = true
+		}
+	}
+	for _, p := range []string{"isp.links[].api_token", "event.team_orders.password"} {
+		if !excluded[p] {
+			t.Fatalf("%s not reported as excluded: %v", p, excluded)
+		}
+	}
+}
