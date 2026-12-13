@@ -440,6 +440,28 @@ func (s *Service) verifyScopeAfterDevice(ctx context.Context, ws string, st *wsS
 	return nil
 }
 
+// CachedDashboard returns the pool view of ws from the cache only: it never
+// reads the device. It serves callers without diagnostics.run (Viewer,
+// Kiosk), for whom a device login (and possibly a failed one counted by
+// the device) is not allowed; with an empty cache the state is unknown.
+func (s *Service) CachedDashboard(ctx context.Context, ws string) (View, error) {
+	cfg, fp, err := s.Provider(ctx, ws)
+	if err != nil {
+		return View{}, err
+	}
+	if cfg.Kind == "" {
+		return View{Configured: false, State: "unconfigured"}, nil
+	}
+	st := s.ws(ws)
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.fingerprint != fp {
+		// Another configuration: what the cache holds is not this one's.
+		return s.view(cfg, &wsState{}, s.now(), true, false), nil
+	}
+	return s.view(cfg, st, s.now(), true, st.inflight), nil
+}
+
 // Dashboard returns the pool view of ws, reading the device when the cache
 // is older than the refresh budget (force: older than the 30 s device floor).
 func (s *Service) Dashboard(ctx context.Context, ws string, force bool) (View, error) {
@@ -564,7 +586,12 @@ func (s *Service) read(ctx context.Context, cfg Config, fn func(Reader, context.
 	if err != nil {
 		return nil, 0, err
 	}
-	c, cancel := context.WithTimeout(ctx, total)
+	// The device read is detached from the caller: a browser that leaves
+	// or reloads the page must not cut the session short and have that
+	// cancellation recorded as a device timeout (shared lastErr and the
+	// 30 s device cooldown seen by everyone). The read stays bounded by
+	// the total timeout.
+	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), total)
 	defer cancel()
 	start := time.Now()
 	out, err := fn(r, c)

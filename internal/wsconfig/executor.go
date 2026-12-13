@@ -304,7 +304,7 @@ func (e *Executor) verify(ctx context.Context, op Operation, active bool, now ti
 	op.Rechecks++
 	if op.Rechecks > e.MaxRechecks {
 		op.Rechecks = e.MaxRechecks
-		return e.saveFinal(ctx, op, "verification_unconfirmed", now)
+		return e.saveFinal(ctx, op, ReasonVerificationUnconfirmed, now)
 	}
 	backoff := e.RecheckBackoff << (op.Rechecks - 1)
 	return e.save(ctx, op, now.Add(backoff), "verification_timeout")
@@ -400,6 +400,11 @@ func (e *Executor) finish(ctx context.Context, op Operation, state, reason strin
 func (e *Executor) save(ctx context.Context, op Operation, next time.Time, reason string) error {
 	return e.Store.Write(ctx, func(tx *sql.Tx) error { return setStateTx(ctx, tx, op, op.State, reason, &next, e.now()) })
 }
+
+// ReasonVerificationUnconfirmed: every bounded recheck is spent without
+// evidence either way; the operation waits for a manual recheck or is
+// superseded by the next Apply.
+const ReasonVerificationUnconfirmed = "verification_unconfirmed"
 
 func (e *Executor) saveFinal(ctx context.Context, op Operation, reason string, now time.Time) error {
 	return e.Store.Write(ctx, func(tx *sql.Tx) error { return setStateTx(ctx, tx, op, OpPending, reason, nil, now) })

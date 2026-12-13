@@ -58,7 +58,8 @@ func keaStub(t *testing.T) string {
 	return srv.URL
 }
 
-// TestD1Diagnostics: the DHCP pool view is a metrics read; leases, the
+// TestD1Diagnostics: the DHCP pool view is a metrics read (from the cache
+// unless the caller holds diagnostics.run); leases, the
 // login test, a forced refresh and every iPerf action need
 // diagnostics.run (Admin/Operator, CSRF); Kiosk gets none; another
 // Workspace sees neither the configuration nor the tasks; iPerf targets
@@ -115,7 +116,15 @@ func TestD1Diagnostics(t *testing.T) {
 	csrf := func(c *client) []string { return []string{"X-CSRF-Token", c.csrf} }
 	base := "/api/v2/workspaces/demo/diagnostics"
 
-	// Pool view: a metrics read for every role with the Workspace.
+	// Pool view: a metrics read for every role with the Workspace, but only
+	// a caller with diagnostics.run makes it read the device; a Viewer
+	// gets the cache (empty: unknown, no device login).
+	if first := data(viewer.do("GET", base+"/dhcp", nil, 200)); first["state"] != "unknown" || first["dashboard"] != nil {
+		t.Fatalf("viewer view without cache must not read the device: %v", first)
+	}
+	if ov := data(op.do("GET", base+"/dhcp", nil, 200)); ov["state"] != "valid" || ov["cached"] == true {
+		t.Fatalf("operator view: %v", ov)
+	}
 	v := data(viewer.do("GET", base+"/dhcp", nil, 200))
 	if v["state"] != "valid" || v["kind"] != "kea" {
 		t.Fatalf("dhcp view: %v", v)

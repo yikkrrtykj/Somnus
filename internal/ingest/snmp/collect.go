@@ -120,6 +120,10 @@ type FDBEntry struct {
 type Report struct {
 	Started  time.Time `json:"started"`
 	Finished time.Time `json:"finished"`
+	// SystemAt is when the identity GET (sysUpTime) answered: the boot
+	// epoch is uptime-relative to this instant, not to Finished, which
+	// moves with the length of the whole run.
+	SystemAt time.Time `json:"system_at,omitempty"`
 	// SystemOK is false when the identity GET failed: there is then no
 	// observation at all.
 	SystemOK   bool               `json:"system_ok"`
@@ -216,6 +220,15 @@ func failedSection(err *Error, rows int) Section {
 	return Section{Status: SectionError, Rows: rows, Error: err.Category}
 }
 
+// UptimeAt is the instant sysUpTime refers to: SystemAt, or Finished for a
+// report without it.
+func (r Report) UptimeAt() time.Time {
+	if !r.SystemAt.IsZero() {
+		return r.SystemAt
+	}
+	return r.Finished
+}
+
 func (c Collector) system(ctx context.Context, s *Session, r *Report) bool {
 	vals, err := s.Get(ctx, []OID{oidSysObjectID, oidSysUpTime, oidSysName, oidSysDescr, oidIfNumber})
 	if err != nil {
@@ -223,6 +236,7 @@ func (c Collector) system(ctx context.Context, s *Session, r *Report) bool {
 		r.Error = r.Sections[CapSystem].Error
 		return false
 	}
+	r.SystemAt = time.Now()
 	oid, up := vals[oidSysObjectID.String()], vals[oidSysUpTime.String()]
 	if oid.Kind != KindOID || up.Kind != KindTimeTicks || up.Uint > 1<<32-1 {
 		// Without sysObjectID and sysUpTime there is no identity or boot

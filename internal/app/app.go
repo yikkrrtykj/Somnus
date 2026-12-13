@@ -81,6 +81,7 @@ type App struct {
 	infraPingDir    *ping.InfraTargetDir
 	snmpTargetDir   *infra.SNMPTargetDir
 	windowSync      func(context.Context, []ping.Config, time.Time) error
+	activeCheck     collect.WorkspaceChecker // replaces the store status read (tests)
 	invCache        versionCache
 	infraCache      versionCache
 	eventWANCache   versionCache

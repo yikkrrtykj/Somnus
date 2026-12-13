@@ -48,12 +48,33 @@ func (a *App) applyMonitorFile(ctx context.Context) {
 			a.track(m, revs, c, errs, now)
 		}
 	}()
-	active := collect.StoreChecker(a.Store.Reader())
+	active := a.workspaceActive()
 	var keep []ping.Config
 	pcfgs := map[string]players.Config{}
 	tcfgs := map[string]topology.Config{}
 	for _, c := range cfgs {
-		if ok, err := active(ctx, c.WorkspaceID); err == nil && ok {
+		ok, err := active(ctx, c.WorkspaceID)
+		if err != nil {
+			// A failed read is not "inactive": the Workspace keeps the
+			// plan it runs with and the revision is reported as failed,
+			// so an apply is never verified as revoked by accident.
+			a.Logger.Warn("workspace status unreadable; keeping the current plan", "workspace", c.WorkspaceID, "error", err.Error())
+			a.markActiveCheckFailed(c.WorkspaceID, revs, errs)
+			prev, had := a.last.monitor[c.WorkspaceID]
+			if !had {
+				continue
+			}
+			pc, _ := players.Parse(prev.Players)
+			tc, _ := topology.Parse(prev.Topology)
+			keep = append(keep, prev)
+			pcfgs[prev.WorkspaceID] = pc
+			tcfgs[prev.WorkspaceID] = tc
+			configured["ping"][prev.WorkspaceID] = true
+			configured["players"][prev.WorkspaceID] = pc.Enabled
+			configured["topology"][prev.WorkspaceID] = tc.Enabled
+			continue
+		}
+		if ok {
 			pc, err := players.Parse(c.Players)
 			if err != nil {
 				a.Logger.Warn("monitor file rejected; keeping the current plan", "error", err.Error())

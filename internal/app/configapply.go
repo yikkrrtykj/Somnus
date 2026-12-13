@@ -82,7 +82,27 @@ func (a *App) managedConfigs(ctx context.Context, modules ...string) (map[string
 const (
 	ReasonManagedReadFailed  = "managed_read_failed"
 	ReasonManagedUndecodable = "managed_revision_undecodable"
+	// ReasonActiveCheckFailed: the Workspace's status could not be read,
+	// so the module kept the plan it ran with.
+	ReasonActiveCheckFailed = "active_workspace_check_failed"
 )
+
+// workspaceActive reports whether a Workspace is active; activeCheck
+// replaces the store read in tests.
+func (a *App) workspaceActive() collect.WorkspaceChecker {
+	if a.activeCheck != nil {
+		return a.activeCheck
+	}
+	return collect.StoreChecker(a.Store.Reader())
+}
+
+// markActiveCheckFailed reports the failed status read on a managed
+// Workspace's loaded revision (file-only Workspaces have none).
+func (a *App) markActiveCheckFailed(ws string, revs map[string]int, errs map[string]string) {
+	if _, managed := revs[ws]; managed && errs[ws] == "" {
+		errs[ws] = ReasonActiveCheckFailed
+	}
+}
 
 // composeCollection merges the collection file plan with managed sections.
 func (a *App) composeCollection(file collect.Plan, managed map[string]wsconfig.Managed) (collect.Plan, map[string]int, map[string]string) {

@@ -14,8 +14,9 @@ import (
 
 // V2.0-D F01 operator diagnostics (V1 /dhcp and iPerf3).
 //
-// Rights: the pool view is a metrics read (it may refresh at most once
-// per 30 s from cache); a forced refresh, the lease table (addresses and
+// Rights: the pool view is a metrics read; only a caller that also holds
+// diagnostics.run may have it refresh from the device (at most once per
+// 30 s), anyone else gets the cache; a forced refresh, the lease table (addresses and
 // MAC), the login test and every iPerf action need diagnostics.run
 // (Admin / Operator). Device-touching actions are POST (CSRF + Origin).
 func diagnosticsRoutes(s *Server) []Route {
@@ -69,7 +70,14 @@ func (s *Server) dhcpRead(w http.ResponseWriter, r *http.Request, rc *requestCon
 	if err != nil {
 		return err
 	}
-	v, err := svc.Dashboard(r.Context(), rc.ws, force)
+	var v dhcp.View
+	if force || rc.principal.Can(auth.ActionDiagnosticsRun, rc.ws) {
+		v, err = svc.Dashboard(r.Context(), rc.ws, force)
+	} else {
+		// Metrics readers see the cached pool view; reading the device
+		// (an SSH/HTTP login) needs diagnostics.run like refresh does.
+		v, err = svc.CachedDashboard(r.Context(), rc.ws)
+	}
 	if force {
 		result := "success"
 		detail := map[string]any{"code": dhcp.CodeOf(err)}

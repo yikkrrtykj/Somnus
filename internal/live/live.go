@@ -374,7 +374,11 @@ func (c *Composer) ComposeOne(ws string) bool {
 		// A domain crossing its validity since the last snapshot is an
 		// event too (B3-R2-4): the expired flag is part of its state.
 		crossed := ok && had && w.cur.at.Before(prev.ValidUntil) && !now.Before(st.ValidUntil)
-		if ok != had || ok && (st.Version != prev.Version || st.ConfigGeneration != prev.ConfigGeneration) || crossed {
+		// The reverse: the published state has expired but the domain
+		// re-validated the same version (a later ValidUntil). Without an
+		// event the unified snapshot would keep reporting it expired.
+		renewed := ok && had && !now.Before(prev.ValidUntil) && now.Before(st.ValidUntil)
+		if ok != had || ok && (st.Version != prev.Version || st.ConfigGeneration != prev.ConfigGeneration) || crossed || renewed {
 			changed = append(changed, d)
 		}
 	}

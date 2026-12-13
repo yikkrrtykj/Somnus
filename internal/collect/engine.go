@@ -708,7 +708,7 @@ func (e *Engine) attribute(ctx context.Context, ws, address string, r snmp.Repor
 	}
 	confirmed := a.DeviceID != "" && a.IdentityState == "verified" && a.Lifecycle != "retired" && a.BootEpoch != "" &&
 		a.SysObjectID == r.System.SysObjectID && a.Hostname == r.System.SysName &&
-		snmp.SameBoot(a.BootEpoch, a.LastSuccess, r.Finished, r.System.UptimeTicks)
+		snmp.SameBoot(a.BootEpoch, a.LastSuccess, r.UptimeAt(), r.System.UptimeTicks)
 	if !confirmed {
 		return snmp.FDBAttribution{}, nil
 	}

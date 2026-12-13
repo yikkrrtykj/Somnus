@@ -217,6 +217,7 @@ const zhCN = {
       verification_failed: "验证失败",
       verification_timeout: "验证超时",
       verification_unconfirmed: "未能确认生效",
+      superseded_unconfirmed: "未能确认生效，已被新的应用替换",
       recovery_load_failed: "恢复加载失败",
       recovery_verification_failed: "恢复验证失败",
       lifecycle_changed: "Workspace 生命周期已变化",

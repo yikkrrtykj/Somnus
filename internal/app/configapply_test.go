@@ -219,6 +219,30 @@ func TestC4ManagedSectionDrivesRealRuntimes(t *testing.T) {
 		t.Fatalf("runtime revision after recovery: %+v", rr)
 	}
 
+	// A Workspace status that cannot be read is not "inactive": every
+	// runtime keeps the plan it runs with and the loaded revision reports
+	// the failure instead of looking revoked.
+	setActive := func(f func(context.Context, string) (bool, error)) {
+		a.applyMu.Lock()
+		a.activeCheck = f
+		a.applyMu.Unlock()
+	}
+	setActive(func(context.Context, string) (bool, error) { return false, errors.New("database is locked") })
+	a.applyMonitorFile(context.Background())
+	if pc, ok := a.Ping.Config("demo"); !ok || len(pc.Targets) != 1 || pc.Targets[0].Address != "192.0.2.1" {
+		t.Fatalf("status read failure removed the ping plan: %+v %v", pc.Targets, ok)
+	}
+	for _, m := range []string{"ping", "players", "topology"} {
+		if l, _ := a.Loaded.Get(m, "demo"); l.Error != ReasonActiveCheckFailed {
+			t.Fatalf("%s: status read failure not reported: %+v", m, l)
+		}
+	}
+	setActive(nil)
+	a.applyMonitorFile(context.Background())
+	if l, _ := a.Loaded.Get("ping", "demo"); l.Error != "" {
+		t.Fatalf("error kept after the status read recovered: %+v", l)
+	}
+
 	// A managed section the runtime rejects keeps the previous entry and
 	// reports the failure for that revision (never a partial plan).
 	bad := map[string]wsconfig.Managed{"demo": {Revision: 99, Monitor: json.RawMessage(`{"targets":[{"job":"infra-core-ping","address":"bad"}],"custom":{}}`)}}

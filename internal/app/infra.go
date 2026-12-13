@@ -5,7 +5,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 )
 
@@ -38,10 +37,21 @@ func (a *App) applyInfraFile(ctx context.Context) {
 	}
 	plan, revs, errs := a.composeInfra(base, managed)
 	now := time.Now()
-	active := collect.StoreChecker(a.Store.Reader())
+	active := a.workspaceActive()
 	var keep infra.Plan
 	for _, c := range plan.Workspaces {
-		if ok, err := active(ctx, c.WorkspaceID); err == nil && ok {
+		ok, err := active(ctx, c.WorkspaceID)
+		if err != nil {
+			// As for the monitor plan: a failed read keeps the current
+			// plan and reports the revision as failed.
+			a.Logger.Warn("workspace status unreadable; keeping the current infra plan", "workspace", c.WorkspaceID, "error", err.Error())
+			a.markActiveCheckFailed(c.WorkspaceID, revs, errs)
+			if prev, had := a.last.infra[c.WorkspaceID]; had {
+				keep.Workspaces = append(keep.Workspaces, prev)
+			}
+			continue
+		}
+		if ok {
 			keep.Workspaces = append(keep.Workspaces, c)
 		}
 	}

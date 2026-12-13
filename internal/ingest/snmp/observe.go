@@ -79,7 +79,7 @@ func Convert(ws, collector string, meta TargetMeta, r Report, epochs *EpochTrack
 	}
 	conv.OK = true
 	conv.Quality = r.Quality()
-	conv.Epoch, conv.Verdict = epochs.Resolve(ws+"|"+meta.Address, r.Finished, r.System.UptimeTicks)
+	conv.Epoch, conv.Verdict = epochs.Resolve(ws+"|"+meta.Address, r.UptimeAt(), r.System.UptimeTicks)
 	obs := identity.Observation{
 		ObservedAt: r.Finished.UTC(), Source: ObservationSource, ManagementAddress: meta.Address,
 		Hostname: r.System.SysName, SysObjectID: r.System.SysObjectID, Vendor: identity.VendorFromOID(r.System.SysObjectID),

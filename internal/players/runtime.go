@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -116,6 +117,16 @@ type wsState struct {
 	// pubGen is the generation whose target set the file durably holds
 	// (published or revoked); any other value forces a publish.
 	pubGen int64
+	// seen are the dynamically discovered players (by address) with the
+	// time a lookup last found them, for seenGen; an incomplete discovery
+	// keeps the ones it could not read (see carryDiscovered).
+	seen    map[string]seenEntry
+	seenGen int64
+}
+
+type seenEntry struct {
+	e  Entry
+	at time.Time
 }
 
 // Runtime derives the players view of each Workspace from its published
@@ -474,6 +485,7 @@ func (r *Runtime) Refresh(ctx context.Context) {
 
 		// Discover active seat ports and dynamic wired/wireless player candidates.
 		disc := Discover(ctx, j.ws, j.cfg, r.ARP, r.SeatPorts, r.FDB, now)
+		r.carryDiscovered(j.ws, j.gen, j.cfg, &disc, now)
 		if r.Store != nil {
 			pins, err := loadPins(ctx, r.Store, j.ws)
 			if err != nil {
@@ -599,6 +611,76 @@ func (r *Runtime) Refresh(ctx context.Context) {
 	}
 }
 
+// carryDiscovered keeps players that an incomplete discovery could not
+// read. A failed seat port, ARP or FDB lookup is unknown, not "gone": a
+// dynamically discovered player missing from this result stays (no
+// occupancy, file or window churn) while a lookup found it within
+// ARPMaxAge, unless a fresh entry now holds its address or seat. Only a
+// complete discovery removes a player it no longer finds.
+func (r *Runtime) carryDiscovered(ws string, gen int64, c Config, disc *DiscoverResult, now time.Time) {
+	maxAge := c.ARPMaxAge
+	if maxAge <= 0 {
+		maxAge = 5 * time.Minute
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st := r.ws[ws]
+	if st == nil || st.gen != gen {
+		return
+	}
+	prev := st.seen
+	if st.seenGen != gen {
+		prev = nil
+	}
+	next := map[string]seenEntry{}
+	addrs := map[string]bool{}
+	seats := map[[3]string]bool{}
+	mark := func(es []Entry) {
+		for _, e := range es {
+			addrs[e.Address] = true
+			seats[[3]string{strconv.Itoa(e.Team), strconv.Itoa(e.Seat), e.Network}] = true
+		}
+	}
+	mark(disc.Static)
+	mark(disc.Wired)
+	mark(disc.Wireless)
+	for _, e := range disc.Wired {
+		next[e.Address] = seenEntry{e: e, at: now}
+	}
+	for _, e := range disc.Wireless {
+		next[e.Address] = seenEntry{e: e, at: now}
+	}
+	if disc.Incomplete {
+		keys := make([]string, 0, len(prev))
+		for a := range prev {
+			keys = append(keys, a)
+		}
+		sort.Strings(keys)
+		for _, a := range keys {
+			p := prev[a]
+			sk := [3]string{strconv.Itoa(p.e.Team), strconv.Itoa(p.e.Seat), p.e.Network}
+			if addrs[a] || seats[sk] || now.Sub(p.at) > maxAge {
+				continue
+			}
+			addrs[a], seats[sk] = true, true
+			next[a] = p
+			if p.e.Network == NetworkWireless {
+				disc.Wireless = append(disc.Wireless, p.e)
+			} else {
+				disc.Wired = append(disc.Wired, p.e)
+			}
+			disc.EarliestExp = minExp(disc.EarliestExp, p.at.Add(maxAge))
+			disc.Carried++
+		}
+		if disc.Carried > 0 {
+			disc.Warnings = append(disc.Warnings, "discovery_incomplete_kept_previous:"+strconv.Itoa(disc.Carried))
+			sortEntries(disc.Wired)
+			sortEntries(disc.Wireless)
+		}
+	}
+	st.seen, st.seenGen = next, gen
+}
+
 func sortedKeys(m map[string]string) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
@@ -624,8 +706,22 @@ func (r *Runtime) commitTargets(ctx context.Context, ws string, gen int64, targe
 	r.mu.Unlock()
 
 	if r.ActiveWorkspace != nil {
-		if active, err := r.ActiveWorkspace(ctx, ws); err != nil || !active {
-			// Inactive (or unknown): offer no target and revoke the file.
+		active, err := r.ActiveWorkspace(ctx, ws)
+		if err != nil {
+			// Unknown is not inactive: a failed read (busy database,
+			// timeout) keeps the current offer and file, records the
+			// failure and lets the next refresh retry. Revoking here would
+			// drop every player probe on one transient error.
+			r.mu.Lock()
+			if st = r.ws[ws]; st != nil && st.gen == gen {
+				st.pubStatus.LastError = "active_workspace_check_failed: " + err.Error()
+				st.pubStatus.LastAttemptAt = timefmt.Format(now.UTC())
+			}
+			r.mu.Unlock()
+			return false, false
+		}
+		if !active {
+			// Inactive: offer no target and revoke the file.
 			r.mu.Lock()
 			had := r.winDirty
 			if st = r.ws[ws]; st != nil && st.gen == gen {

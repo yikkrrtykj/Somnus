@@ -902,8 +902,16 @@ func (s *Service) Apply(ctx context.Context, g Guard, ws string, req ApplyReques
 		if err := writeRevisionTx(ctx, tx, ws, act.Revision, next, raw, "operator", g.Actor(), now); err != nil {
 			return err
 		}
-		auditSeq, err := g.Audit(ctx, tx, ws, "workspace.config.apply", fmt.Sprintf("revision:%d", next), "success", map[string]any{
-			"from_revision": act.Revision, "to_revision": next, "sections": diff.Sections, "changes": diff.Total, "modules": modules})
+		details := map[string]any{
+			"from_revision": act.Revision, "to_revision": next, "sections": diff.Sections, "changes": diff.Total, "modules": modules}
+		superseded, err := supersedeUnconfirmedTx(ctx, tx, ws, now)
+		if err != nil {
+			return err
+		}
+		if superseded != "" {
+			details["superseded_operation"] = superseded
+		}
+		auditSeq, err := g.Audit(ctx, tx, ws, "workspace.config.apply", fmt.Sprintf("revision:%d", next), "success", details)
 		if err != nil {
 			return err
 		}
@@ -928,6 +936,36 @@ func (s *Service) Apply(ctx context.Context, g Guard, ws string, req ApplyReques
 		s.OnRevision(ws)
 	}
 	return op, repeated, err
+}
+
+// ReasonSupersededUnconfirmed: an operation whose verification stayed
+// unconfirmed after every recheck was replaced by a newer Apply.
+const ReasonSupersededUnconfirmed = "superseded_unconfirmed"
+
+// supersedeUnconfirmedTx ends the Workspace's unconfirmed operation (Pending
+// with reason verification_unconfirmed: every bounded recheck is spent and
+// no further check is scheduled) so that a new Apply can proceed. Without
+// it the operation holds the one-in-flight slot forever, and the only exit
+// would be deactivating the Workspace, exactly when a corrected
+// configuration is most needed. It is closed as Failed with a distinct
+// reason and without a recovery: no evidence ever said it failed, and the
+// new Apply replaces its revision. An operation still inside its
+// verification window or recheck backoff keeps blocking as before.
+func supersedeUnconfirmedTx(ctx context.Context, tx *sql.Tx, ws string, now time.Time) (string, error) {
+	var id string
+	err := tx.QueryRowContext(ctx, `SELECT id FROM config_operations WHERE workspace_id=? AND state=? AND error_reason=?`,
+		ws, OpPending, ReasonVerificationUnconfirmed).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE config_operations SET state=?, error_reason=?, next_check_at=NULL, updated_at=? WHERE workspace_id=? AND id=? AND state=?`,
+		OpFailed, ReasonSupersededUnconfirmed, timefmt.Format(now), ws, id, OpPending); err != nil {
+		return "", err
+	}
+	return id, nil
 }
 
 // writeRevisionTx appends revision next (expected current: cur) and makes
