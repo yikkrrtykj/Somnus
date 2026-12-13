@@ -19,9 +19,25 @@ V2 supports two explicit deployment modes:
 
 ## 2. Prerequisites
 
-- Linux `amd64` or `arm64` with `systemd`, `bash`, `sha256sum`, `flock`, `runuser`, `useradd`, and `curl`. Optional `iperf3` enables on-demand operator diagnostics (if missing from `PATH`, install succeeds and iPerf remains cleanly disabled).
+- Linux `amd64` or `arm64` with `systemd`, `bash`, `sha256sum`, `flock`, `runuser`, `useradd`, and `curl`. `iperf3` is bundled (installed to `bin/` in both Standalone and Shadow); no system package is needed.
 - Zero Internet access needed at install time.
 - Monitor V2 and all Standalone exporters listen on loopback only (defaults: Monitor `127.0.0.1:8080`, Prometheus `127.0.0.1:19090`, Blackbox `127.0.0.1:19115`, SNMP Exporter `127.0.0.1:19116`). Reach the UI over an SSH tunnel or approved local reverse proxy.
+
+### 2.1 Shadow Cross-Server Read-Only Access
+
+When V1 and V2 run on different servers, **never** expose the V1 Prometheus port to the venue LAN or the Internet. `prometheus_url` is restricted in code to loopback addresses (a non-loopback value is rejected at startup). After approval, use a restricted SSH local forward:
+
+1. On the V1 host, create a dedicated account without a shell (for example `v2-reader`) whose `~/.ssh/authorized_keys` holds only the V2 host's dedicated key, restricted:
+   ```text
+   restrict,port-forwarding,permitopen="127.0.0.1:9090",command="/bin/false" ssh-ed25519 AAAA... monitor-v2-shadow
+   ```
+   `restrict` disables PTY, agent/X11 forwarding and remote commands; `permitopen` allows forwarding only to V1's loopback Prometheus.
+2. On the V2 host, open the loopback forward (operators supervise it with systemd or autossh; the Agent does not deploy it):
+   ```bash
+   ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -L 127.0.0.1:19190:127.0.0.1:9090 v2-reader@<V1-host>
+   ```
+3. Set `"prometheus_url": "http://127.0.0.1:19190"` in the V2 `config.json`. V2 calls only the semantically read-only query APIs on this source (`/api/v1/query`, `/api/v1/query_range`, sent as form POSTs that do not change Prometheus state). In Shadow mode V2 never calls `/-/reload`; archives refuse with `tsdb_shared_scope_unprovable` before any `/api/v1/admin/*` call; and V2 never writes V1 target directories.
+4. Extra collection (SNMP/ICMP for devices V1 does not cover) needs written approval of the device scope and frequency budget first, then follows section 8. V2 does not repeat SNMP walks V1 already performs.
 
 ## 3. Verify and Install
 
@@ -49,6 +65,13 @@ The installer:
 6. Migrates SQLite offline, runs read-only `monitor schema-check`, installs systemd unit(s) (4 units in Standalone), waits for loopback HTTP readiness, and logs to `/var/lib/monitor-v2/deploy.log`.
 
 > Note: Fresh Standalone installs ship with a placeholder SNMP community (`CHANGE_ME_SNMP_COMMUNITY` in `/etc/monitor-v2/snmp/auth.yml`) and keep `notifications_enabled: false`. Configure real SNMP credentials and explicitly opt into `notifications_enabled: true` only when authorized.
+
+First device onboarding in Standalone (no production cutover approval is needed; 2 s sampling takes effect immediately):
+
+1. SNMP Exporter metrics: replace the placeholder community in `/etc/monitor-v2/snmp/auth.yml` with the site value, then run `sudo systemctl restart monitor-v2-snmp-exporter`.
+2. Device identity inventory (B1 collection; installs default to `collection_enabled: true` with an empty `/etc/monitor-v2/collection.json`): write each community to its own file (for example `/etc/monitor-v2/snmp/community-core`, owner `monitor-v2`, mode `0600`) and reference it as `community_file` in the Workspace `collection` section. Devices that need strong identity should declare the `entity` capability (ENTITY-MIB chassis serial). A device first stored with weak evidence (provisional) that later reports a serial goes to human identity review; it is never merged automatically.
+3. Sign in, create a Workspace, write devices and event settings through the config flow (draft → preflight → apply), then enable the Workspace. Until then the home page shows "unconfigured".
+4. iPerf3: the package bundles a pinned static `iperf3` (`/opt/monitor-v2/current/bin/iperf3`, already on the service PATH) that works offline.
 
 Common options: `--mode standalone|shadow`, `--prefix`, `--etc`, `--data`, `--listen`, `--prom-listen`, `--blackbox-listen`, `--snmp-listen`, `--dry-run`.
 
@@ -163,6 +186,13 @@ Key checks:
 - `/proc/<pid>/stat` start-time and cmdline tracking (`pid_restarts`), `max_sample_gap_seconds`, explicit `db_read_errors`;
 - Authenticated `/live`, `/stream` SSE, and Prometheus probes (plus `-v1-parity-file` verification in `-mode shadow`);
 - `passed_72h` requires full 72-hour evidence with zero threshold or shadow violations; use `-mode self-test` for synthetic smoke tests.
+
+- Verdicts: `passed_72h` (standalone/shadow only, continuous for `-require` ≥ 72h), `short_run_passed` (shorter but with complete evidence; **not** a 72h acceptance), `self_test_passed` (proves the tool only, never an acceptance verdict), `incomplete_evidence`, `failed`, `no_samples`. The last three exit non-zero.
+- An idle `/readyz` passing continuously is not a shadow acceptance: standalone needs Prometheus targets with fresh samples, `/live` domains and SSE events; shadow additionally needs `-v1-parity-file` semantic comparison input and proof of zero outbound sends.
+
+### 11.1 Blank-Machine Full-Chain Acceptance Script
+
+The source tree ships `tools/v2/acceptance/standalone.sh` (the CI `release` job runs it with real systemd on a fresh Ubuntu runner). It runs only on a blank, disposable, isolated host and refuses when `/opt/monitor-v2`, `/etc/monitor-v2` or `/var/lib/monitor-v2` already exists. Steps: install the offline package → cut external network (iptables allows loopback only) → simulate a firewall and core switch with net-snmp and snmpsim → create the admin and a Workspace → configure devices and enable → verify real Blackbox ICMP, Prometheus scraping and queries, SNMP IF-MIB, device identity, Ping/Players/Infra/WAN/topology/tournament layout, history, SSE and browser pages, and the actual player 2 s / ISP 1 s / Infra 2 s sample intervals → re-verify after a service restart and a cold start → short `v2soak` run → upgrade and program rollback, confirming TSDB sample counts never decrease. Evidence is JSONL (`report.jsonl`); it passes only when the final `acceptance.complete` line has `ok: true`. **Never run it on the company server or a production host.**
 
 ## 12. Troubleshooting
 

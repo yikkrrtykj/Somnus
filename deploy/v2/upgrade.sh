@@ -63,7 +63,7 @@ refresh_units() {
 # would install (rules, SNMP modules, Prometheus config) into DIR and checks
 # it with the release's own tools, before anything is stopped.
 stage_standalone_etc() {
-  local rel_dir stage etc promtool_bin bb_bin snmp_bin snmp_up_src
+  local rel_dir stage etc promtool_bin bb_bin snmp_bin
   rel_dir="$1"
   stage="$2"
   etc="$(p "$ETC_DIR")"
@@ -77,12 +77,7 @@ stage_standalone_etc() {
   else
     cp "$(pkg_asset "$rel_dir" "standalone/blackbox.yml")" "${stage}/blackbox/config.yml"
   fi
-  snmp_up_src="$(pkg_has_asset "$rel_dir" "standalone/snmp-upstream.yml" || true)"
-  if [ -n "$snmp_up_src" ]; then
-    cp "$snmp_up_src" "${stage}/snmp/upstream.yml"
-  elif [ -f "${etc}/snmp/upstream.yml" ]; then
-    cp -p "${etc}/snmp/upstream.yml" "${stage}/snmp/upstream.yml"
-  fi
+  cp "$(pkg_asset "$rel_dir" "standalone/snmp-upstream.yml")" "${stage}/snmp/upstream.yml"
   cp "$(pkg_asset "$rel_dir" "standalone/snmp-modules.yml")" "${stage}/snmp/modules.yml"
 
   promtool_bin="${rel_dir}/bin/promtool"
@@ -93,10 +88,9 @@ stage_standalone_etc() {
   bb_bin="${rel_dir}/bin/blackbox_exporter"
   "$bb_bin" --config.file="${stage}/blackbox/config.yml" --config.check >/dev/null 2>&1 || die "blackbox configuration rejected by the new exporter; service left running"
   snmp_bin="${rel_dir}/bin/snmp_exporter"
-  if [ -f "${stage}/snmp/upstream.yml" ] && [ -f "${etc}/snmp/auth.yml" ]; then
-    "$snmp_bin" --config.file="${stage}/snmp/upstream.yml" --config.file="${stage}/snmp/modules.yml" --config.file="${etc}/snmp/auth.yml" --dry-run >/dev/null 2>&1 || \
-      die "SNMP configuration rejected by the new exporter; service left running"
-  fi
+  [ -f "${etc}/snmp/auth.yml" ] || die "SNMP auth missing: ${etc}/snmp/auth.yml; service left running"
+  "$snmp_bin" --config.file="${stage}/snmp/upstream.yml" --config.file="${stage}/snmp/modules.yml" --config.file="${etc}/snmp/auth.yml" --dry-run >/dev/null 2>&1 || \
+    die "SNMP configuration rejected by the new exporter; service left running"
 }
 
 # apply_standalone_etc DIR installs the staged files (the old ones are in the
@@ -105,6 +99,14 @@ apply_standalone_etc() {
   local stage etc f
   stage="$1"
   etc="$(p "$ETC_DIR")"
+  # 2.0.0-rc.1 wrote monitor.json as {"workspaces": []}, which the monitor
+  # file parser rejects (it maps Workspace IDs); repair only that exact
+  # default, never an operator-edited file.
+  if [ "$(cat "${etc}/monitor.json" 2>/dev/null || true)" = '{"workspaces": []}' ]; then
+    printf '{"workspaces": {}}\n' >"${etc}/monitor.json.new.$$"
+    chmod 0640 "${etc}/monitor.json.new.$$"
+    mv -f -- "${etc}/monitor.json.new.$$" "${etc}/monitor.json"
+  fi
   for f in prometheus/monitor-v2.rules.yml prometheus/prometheus.yml snmp/modules.yml snmp/upstream.yml; do
     [ -f "${stage}/${f}" ] || continue
     cp "${stage}/${f}" "${etc}/${f}.new.$$"
@@ -112,7 +114,7 @@ apply_standalone_etc() {
     mv -f -- "${etc}/${f}.new.$$" "${etc}/${f}"
   done
   if [ "$MANAGE_USER" = "1" ] && [ "$(id -u)" -eq 0 ] && id -u "$SERVICE_USER" >/dev/null 2>&1; then
-    chown -R "root:${SERVICE_USER}" "${etc}/prometheus" "${etc}/snmp/modules.yml"
+    chown -R "root:${SERVICE_USER}" "${etc}/prometheus" "${etc}/snmp/modules.yml" "${etc}/monitor.json"
   fi
 }
 

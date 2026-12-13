@@ -92,27 +92,24 @@ validate_standalone_stack() {
   snmp_mod="${etc}/snmp/modules.yml"
   snmp_auth="${etc}/snmp/auth.yml"
 
+  # Standalone packages are verified complete before this point
+  # (has_standalone_binaries); every check below is mandatory, so a missing
+  # tool or config can never be reported as a validated install.
   promtool_bin="${PKG}/bin/promtool"
-  if [ ! -x "$promtool_bin" ]; then
-    promtool_bin="$(command -v promtool || true)"
-  fi
-  if [ -n "$promtool_bin" ] && [ -x "$promtool_bin" ]; then
-    "$promtool_bin" check rules "$rules_cfg" >/dev/null || die "promtool check rules failed: ${rules_cfg}"
-    "$promtool_bin" check config "$prom_cfg" >/dev/null || die "promtool check config failed: ${prom_cfg}"
-  else
-    log "WARNING: promtool not bundled or in PATH; skipped static validation of ${prom_cfg}"
-  fi
-
   bb_bin="${PKG}/bin/blackbox_exporter"
-  if [ -x "$bb_bin" ]; then
-    "$bb_bin" --config.file="$bb_cfg" --config.check >/dev/null || die "blackbox_exporter config check failed: ${bb_cfg}"
-  fi
-
   snmp_bin="${PKG}/bin/snmp_exporter"
-  if [ -x "$snmp_bin" ] && [ -f "$snmp_up" ]; then
-    "$snmp_bin" --config.file="$snmp_up" --config.file="$snmp_mod" --config.file="$snmp_auth" --dry-run >/dev/null || \
-      die "snmp_exporter config dry-run failed"
-  fi
+  [ -f "$snmp_up" ] || die "standalone SNMP upstream modules missing: ${snmp_up}"
+  "$promtool_bin" check rules "$rules_cfg" >/dev/null || die "promtool check rules failed: ${rules_cfg}"
+  "$promtool_bin" check config "$prom_cfg" >/dev/null || die "promtool check config failed: ${prom_cfg}"
+  "$bb_bin" --config.file="$bb_cfg" --config.check >/dev/null || die "blackbox_exporter config check failed: ${bb_cfg}"
+  "$snmp_bin" --config.file="$snmp_up" --config.file="$snmp_mod" --config.file="$snmp_auth" --dry-run >/dev/null || \
+    die "snmp_exporter config dry-run failed"
+  # The modules the published SNMP jobs request must resolve (an absent
+  # module only fails at scrape time, after a healthy start).
+  local m
+  for m in if_mib if_stack system_uptime hillstone_ha cisco_resources; do
+    grep -Eq "^  ${m}:" "$snmp_up" "$snmp_mod" || die "SNMP module ${m} missing from ${snmp_up} / ${snmp_mod}"
+  done
 }
 
 install_units() {
@@ -142,7 +139,7 @@ install_units() {
 }
 
 main() {
-  local mode ver etc data cfg prom_cfg rules_cfg bb_cfg snmp_mod snmp_auth snmp_up_src scrape_env max_schema db_schema
+  local mode ver etc data cfg prom_cfg rules_cfg bb_cfg snmp_mod snmp_auth scrape_env max_schema db_schema
 
   parse_common "$@"
   if [ "${#REST[@]}" -gt 0 ]; then
@@ -153,7 +150,7 @@ main() {
 
   mode="${DEPLOY_MODE:-shadow}"
   if [ "$mode" = "standalone" ]; then
-    has_standalone_binaries "$PKG" || die "package missing standalone binaries (prometheus, blackbox_exporter, snmp_exporter): ${PKG}"
+    has_standalone_binaries "$PKG" || die "package missing standalone components (prometheus, promtool, blackbox_exporter, snmp_exporter, snmp-upstream.yml): ${PKG}"
   fi
 
   acquire_deploy_lock
@@ -204,9 +201,17 @@ main() {
     fi
 
     if [ "$mode" = "standalone" ]; then
+      # Empty file-managed plans: Workspaces are configured through the
+      # configuration transaction (managed sections), never by editing these.
+      # monitor.json maps Workspace IDs (an object); infra.json and
+      # collection.json list Workspaces (arrays).
       if [ ! -f "${etc}/monitor.json" ]; then
-        printf '{"workspaces": []}\n' >"${etc}/monitor.json"
+        printf '{"workspaces": {}}\n' >"${etc}/monitor.json"
         chmod 0640 "${etc}/monitor.json"
+      fi
+      if [ ! -f "${etc}/collection.json" ]; then
+        printf '{"workspaces": []}\n' >"${etc}/collection.json"
+        chmod 0640 "${etc}/collection.json"
       fi
       if [ ! -f "${etc}/infra.json" ]; then
         printf '{"workspaces": []}\n' >"${etc}/infra.json"
@@ -229,11 +234,8 @@ main() {
         chmod 0644 "$bb_cfg"
       fi
 
-      snmp_up_src="$(pkg_has_asset "$PKG" "standalone/snmp-upstream.yml" || true)"
-      if [ -n "$snmp_up_src" ]; then
-        cp "$snmp_up_src" "${etc}/snmp/upstream.yml"
-        chmod 0644 "${etc}/snmp/upstream.yml"
-      fi
+      cp "$(pkg_asset "$PKG" "standalone/snmp-upstream.yml")" "${etc}/snmp/upstream.yml"
+      chmod 0644 "${etc}/snmp/upstream.yml"
 
       snmp_mod="${etc}/snmp/modules.yml"
       cp "$(pkg_asset "$PKG" "standalone/snmp-modules.yml")" "$snmp_mod"

@@ -24,6 +24,10 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
 	_ "modernc.org/sqlite"
 )
@@ -356,8 +360,36 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 	shadowOnlyPkg := makePackage(t, "2.0.0-rc.shadowonly")
 	root := t.TempDir()
 	s := stage{t: t, root: root}
-	if out, err := s.script(shadowOnlyPkg, "install.sh", "--mode", "standalone"); err == nil || !strings.Contains(out, "missing standalone binaries") {
+	if out, err := s.script(shadowOnlyPkg, "install.sh", "--mode", "standalone"); err == nil || !strings.Contains(out, "missing standalone components") {
 		t.Fatalf("expected standalone install without exporters to fail closed: err=%v out=%s", err, out)
+	}
+	// E-R01 counter-examples: a package without promtool or the upstream
+	// SNMP modules used to install "validated" (checks were skipped) and
+	// SNMP Exporter then answered every scrape with "Unknown module".
+	for _, drop := range []string{"bin/promtool", "deploy/standalone/snmp-upstream.yml"} {
+		pkg := makeStandaloneMockPackage(t, "2.0.0-rc.incomplete")
+		must(t, os.Remove(filepath.Join(pkg, filepath.FromSlash(drop))))
+		writeSums(t, pkg)
+		s = stage{t: t, root: t.TempDir()}
+		out, err := s.script(pkg, "install.sh", "--mode", "standalone")
+		if err == nil || !strings.Contains(out, "missing standalone components") {
+			t.Fatalf("standalone install without %s must fail closed: err=%v out=%s", drop, err, out)
+		}
+		if _, err := os.Stat(filepath.Join(s.root, "opt", "monitor-v2", "current")); err == nil {
+			t.Fatalf("incomplete package (%s) was installed", drop)
+		}
+	}
+	// An upstream file without the modules the published jobs request is
+	// rejected before any service starts.
+	{
+		pkg := makeStandaloneMockPackage(t, "2.0.0-rc.nomodule")
+		must(t, os.WriteFile(filepath.Join(pkg, "deploy", "standalone", "snmp-upstream.yml"), []byte("modules:\n  other_mib:\n    walk: []\n"), 0o644))
+		writeSums(t, pkg)
+		s = stage{t: t, root: t.TempDir()}
+		out, err := s.script(pkg, "install.sh", "--mode", "standalone")
+		if err == nil || !strings.Contains(out, "SNMP module if_mib missing") {
+			t.Fatalf("standalone install without if_mib must fail: err=%v out=%s", err, out)
+		}
 	}
 
 	var reloadHits atomic.Int32
@@ -403,6 +435,30 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 	if strings.Contains(cfgText, "infra_ap_target_dir") {
 		t.Fatalf("standalone config must keep AP auto-publication off:\n%s", cfgText)
 	}
+	// E-R01: every installed file must load with the real parsers. rc.1
+	// wrote monitor.json as {"workspaces": []}, which the monitor rejected on
+	// every reload, and shipped without the collection runtime, so infra
+	// device Ping could never be bound to a device on a fresh install.
+	loaded, err := config.Load(filepath.Join(etc, "config.json"), func(string) string { return "" })
+	if err != nil {
+		t.Fatalf("installed standalone config.json does not load: %v", err)
+	}
+	if !loaded.CollectionEnabled || loaded.CollectionFile != filepath.Join(etc, "collection.json") {
+		t.Fatalf("standalone install must enable the collection runtime: %+v", loaded)
+	}
+	parse := func(name string, fn func(f *os.File) error) {
+		f, err := os.Open(filepath.Join(etc, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := fn(f); err != nil {
+			t.Fatalf("installed %s is rejected by its parser: %v", name, err)
+		}
+	}
+	parse("monitor.json", func(f *os.File) error { _, err := ping.ParseFile(f); return err })
+	parse("infra.json", func(f *os.File) error { _, err := infra.ParseFile(f); return err })
+	parse("collection.json", func(f *os.File) error { _, err := collect.ParseFile(f, collect.OSEnv()); return err })
 
 	promCfg := read(t, filepath.Join(etc, "prometheus/prometheus.yml"))
 	for _, want := range []string{promListen, "127.0.0.1:29115", "127.0.0.1:29116", filepath.Join(etc, "prometheus/monitor-v2.rules.yml")} {

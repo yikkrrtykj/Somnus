@@ -80,7 +80,7 @@ jobs:
       - name: Formatting
         run: test -z "$(gofmt -l cmd internal deploy)" || { gofmt -l cmd internal deploy; exit 1; }
       - name: ShellCheck of the V2 deployment and release scripts
-        run: shellcheck -x deploy/v2/*.sh tools/v2/build-release.sh tools/v2/build-iperf3.sh
+        run: shellcheck -x deploy/v2/*.sh tools/v2/build-release.sh tools/v2/build-iperf3.sh tools/v2/acceptance/standalone.sh
       - run: go vet ./...
       - name: Fetch the Schema 17 program (main 8bfebde) for the real 17 -> 20 upgrade test
         run: git fetch --no-tags --depth=1 origin 8bfebde20fa4bd74d62542a2694a2752887c82a0
@@ -506,45 +506,113 @@ jobs:
       - name: Embedded build is served by the Go binary
         working-directory: .
         run: go test -count=1 ./web ./internal/httpapi -run 'TestDist|TestC10'
-      - name: Reproducible amd64/arm64 offline Standalone and Shadow packages install offline (E7 / E-R01 / E-R06)
-        working-directory: .
+      - run: npx playwright install --with-deps chromium
+      - name: Real Go binary + SQLite + browser E2E (four roles, both languages)
+        run: npx playwright test --trace off
+
+  release:
+    # E-R01 / E-R02 / E-R06: the RC candidate of the exact PR head commit
+    # (never the merge ref), built twice for reproducibility, uploaded as a
+    # downloadable artifact, then installed offline on this blank runner with
+    # the real systemd units and accepted end to end against simulated SNMP
+    # devices (tools/v2/acceptance/standalone.sh).
+    name: V2 RC packages and Standalone blank-machine acceptance
+    needs: scope
+    if: needs.scope.outputs.v2_go == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.26.x'
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Frontend build embedded in the packages
+        working-directory: web
+        run: npm ci --no-audit --no-fund && npx vite build
+      - name: Reproducible amd64/arm64 offline Standalone and Shadow packages
         shell: bash
         run: |
           set -euo pipefail
-          # RC candidate: rc.1 content was already delivered, so CI candidates are
-          # rc.2 plus the exact commit; the same version never names different content.
-          v="2.0.0-rc.2+g${GITHUB_SHA::12}"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          # rc.1 content was already handed over: CI candidates are rc.2 plus
+          # the exact commit, so one version never names different content.
+          v="2.0.0-rc.2+g${HEAD_SHA::12}"
+          echo "RC_VERSION=$v" >> "$GITHUB_ENV"
           tools/v2/build-release.sh --version "$v" --skip-web --components-cache "$RUNNER_TEMP/components" --out "$RUNNER_TEMP/rel1"
           tools/v2/build-release.sh --version "$v" --skip-web --components-cache "$RUNNER_TEMP/components" --out "$RUNNER_TEMP/rel2"
           diff "$RUNNER_TEMP/rel1/SHA256SUMS-$v" "$RUNNER_TEMP/rel2/SHA256SUMS-$v"
-          mkdir -p "$RUNNER_TEMP/x" "$RUNNER_TEMP/root-shadow" "$RUNNER_TEMP/root-standalone"
+          for a in amd64 arm64; do
+            tar -xzOf "$RUNNER_TEMP/rel1/monitor-v2-$v-linux-$a.tar.gz" "monitor-v2-$v-linux-$a/docs/RELEASE" | tee "$RUNNER_TEMP/RELEASE-$a"
+            grep -Fx "commit=$HEAD_SHA" "$RUNNER_TEMP/RELEASE-$a"
+          done
+          mkdir -p "$RUNNER_TEMP/x" "$RUNNER_TEMP/root-shadow"
           tar -xzf "$RUNNER_TEMP/rel1/monitor-v2-$v-linux-amd64.tar.gz" -C "$RUNNER_TEMP/x"
           pkg="$RUNNER_TEMP/x/monitor-v2-$v-linux-amd64"
           bash "$pkg/deploy/install.sh" --mode shadow --root "$RUNNER_TEMP/root-shadow" --no-systemd --no-user
           test "$("$RUNNER_TEMP/root-shadow/opt/monitor-v2/current/bin/monitor" version)" = "$v"
-          bash "$pkg/deploy/install.sh" --mode standalone --root "$RUNNER_TEMP/root-standalone" --no-systemd --no-user --user "$(id -un)"
-          test "$("$RUNNER_TEMP/root-standalone/opt/monitor-v2/current/bin/monitor" version)" = "$v"
-          systemd-analyze verify --man=no --generators=no --recursive-errors=no \
-            "$RUNNER_TEMP/root-standalone/etc/systemd/system/monitor-v2.service" \
-            "$RUNNER_TEMP/root-standalone/etc/systemd/system/monitor-v2-prometheus.service" \
-            "$RUNNER_TEMP/root-standalone/etc/systemd/system/monitor-v2-blackbox.service" \
-            "$RUNNER_TEMP/root-standalone/etc/systemd/system/monitor-v2-snmp-exporter.service"
-      - name: Upload reproducible offline RC release packages
+          # The upgrade target of the acceptance run: same source, next version.
+          tools/v2/build-release.sh --version "$v.next" --skip-web --arch amd64 --components-cache "$RUNNER_TEMP/components" --out "$RUNNER_TEMP/next"
+      - name: Upload the RC candidate packages
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: monitor-v2-rc-${{ github.sha }}
+          name: monitor-v2-rc-${{ env.HEAD_SHA }}
           retention-days: 30
           if-no-files-found: error
           path: |
             ${{ runner.temp }}/rel1/monitor-v2-2.0.0-rc.2+g*.tar.gz
             ${{ runner.temp }}/rel1/SHA256SUMS-2.0.0-rc.2+g*
-      - run: npx playwright install --with-deps chromium
-      - name: Real Go binary + SQLite + browser E2E (four roles, both languages)
-        run: npx playwright test --trace off
+      - name: Simulated devices and browser (test equipment, installed before the network is cut)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q snmpd snmp iptables
+          sudo systemctl stop snmpd || true
+          sudo systemctl disable snmpd || true
+          python3 -m venv "$RUNNER_TEMP/snmpsim"
+          "$RUNNER_TEMP/snmpsim/bin/pip" install -q snmpsim==1.1.7
+          cd web && npx playwright install --with-deps chromium
+      - name: Blank-machine Standalone acceptance (real systemd, offline, upgrade and rollback)
+        shell: bash
+        run: |
+          set -euo pipefail
+          v="$RC_VERSION"
+          sudo env "PATH=$PATH" "PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright" \
+            tools/v2/acceptance/standalone.sh \
+            --package "$RUNNER_TEMP/rel1/monitor-v2-$v-linux-amd64.tar.gz" \
+            --next-package "$RUNNER_TEMP/next/monitor-v2-$v.next-linux-amd64.tar.gz" \
+            --snmpsim "$RUNNER_TEMP/snmpsim/bin/snmpsim-command-responder" \
+            --work "$RUNNER_TEMP/acceptance" --shots "$RUNNER_TEMP/acceptance/shots" \
+            --cut-network --soak 180s
+          grep -F '"check":"acceptance.complete","ok":true' "$RUNNER_TEMP/acceptance/report.jsonl"
+          if grep -F '"ok":false' "$RUNNER_TEMP/acceptance/report.jsonl"; then exit 1; fi
+      - name: Upload acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: monitor-v2-standalone-acceptance-${{ env.HEAD_SHA }}
+          retention-days: 30
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/acceptance/report.jsonl
+            ${{ runner.temp }}/acceptance/*.log
+            ${{ runner.temp }}/acceptance/soak/report.json
+            ${{ runner.temp }}/acceptance/shots/
 
   v2-gate:
     name: V2 CI Gate
-    needs: [scope, test, prometheus, snmp, race, vuln, static, contracts, frontend]
+    needs: [scope, test, prometheus, snmp, race, vuln, static, contracts, frontend, release]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -556,5 +624,5 @@ jobs:
         env:
           GATE_NAME: V2 CI Gate
           NEEDS_JSON: ${{ toJSON(needs) }}
-          SPEC_JSON: '[{"job":"test","label":"V2 Go tests","flag":"v2_go"},{"job":"prometheus","label":"V2 isolated Prometheus","flag":"v2_prometheus"},{"job":"snmp","label":"V2 real SNMP agents","flag":"v2_snmp"},{"job":"race","label":"V2 Go race detector","flag":"v2_go"},{"job":"vuln","label":"V2 Go vulnerability scan","flag":"v2_go"},{"job":"static","label":"V2 static build","flag":"v2_go"},{"job":"contracts","label":"V2 contracts, goldens and action pins","flag":"v2_contracts"},{"job":"frontend","label":"V2 frontend, i18n and browser E2E","flag":"v2_go"}]'
+          SPEC_JSON: '[{"job":"test","label":"V2 Go tests","flag":"v2_go"},{"job":"prometheus","label":"V2 isolated Prometheus","flag":"v2_prometheus"},{"job":"snmp","label":"V2 real SNMP agents","flag":"v2_snmp"},{"job":"race","label":"V2 Go race detector","flag":"v2_go"},{"job":"vuln","label":"V2 Go vulnerability scan","flag":"v2_go"},{"job":"static","label":"V2 static build","flag":"v2_go"},{"job":"contracts","label":"V2 contracts, goldens and action pins","flag":"v2_contracts"},{"job":"frontend","label":"V2 frontend, i18n and browser E2E","flag":"v2_go"},{"job":"release","label":"V2 RC packages and Standalone blank-machine acceptance","flag":"v2_go"}]'
         run: python3 tools/ci/ci_gate.py --mode scoped

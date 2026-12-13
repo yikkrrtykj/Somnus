@@ -322,8 +322,10 @@ has_standalone_binaries() {
   rel_dir="$1"
   [ -x "${rel_dir}/bin/monitor" ] &&
     [ -x "${rel_dir}/bin/prometheus" ] &&
+    [ -x "${rel_dir}/bin/promtool" ] &&
     [ -x "${rel_dir}/bin/blackbox_exporter" ] &&
-    [ -x "${rel_dir}/bin/snmp_exporter" ]
+    [ -x "${rel_dir}/bin/snmp_exporter" ] &&
+    pkg_has_asset "$rel_dir" "standalone/snmp-upstream.yml" >/dev/null
 }
 
 switch_link() {

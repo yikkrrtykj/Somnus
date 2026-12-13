@@ -19,9 +19,25 @@ V2 支持两种明确部署模式：
 
 ## 2. 前提条件
 
-- Linux `amd64` 或 `arm64`，`systemd`、`bash`、`sha256sum`、`flock`、`runuser`、`useradd`、`curl`；可选 `iperf3`（缺失时仅按需诊断提示不可用，不阻塞服务安装或启动）。
+- Linux `amd64` 或 `arm64`，`systemd`、`bash`、`sha256sum`、`flock`、`runuser`、`useradd`、`curl`。`iperf3` 已随包内置（Standalone 与 Shadow 均安装到 `bin/`），无需系统包。
 - 安装阶段完全离线，不访问外网。
 - V2 与 Standalone 组件全部只绑定回环地址（默认：Monitor `127.0.0.1:8080`，Prometheus `127.0.0.1:19090`，Blackbox `127.0.0.1:19115`，SNMP Exporter `127.0.0.1:19116`）；浏览器通过 SSH 隧道或受控本机反向代理访问。
+
+### 2.1 Shadow 跨服务器只读数据接入
+
+V1 与 V2 不在同一台服务器时，**禁止**把 V1 Prometheus 端口开放到场馆网络或公网；`prometheus_url` 在代码层强制只接受回环地址（非回环配置启动即拒绝）。经批准后使用受限 SSH 本地转发：
+
+1. 在 V1 主机创建专用无 shell 账户（例如 `v2-reader`），`~/.ssh/authorized_keys` 只放 V2 主机的专用公钥并加限制：
+   ```text
+   restrict,port-forwarding,permitopen="127.0.0.1:9090",command="/bin/false" ssh-ed25519 AAAA... monitor-v2-shadow
+   ```
+   `restrict` 关闭 PTY、Agent/X11 转发及远程命令，`permitopen` 只允许转发到 V1 回环 Prometheus。
+2. 在 V2 主机建立回环转发（建议由运维用 systemd 或 autossh 守护，Agent 不代为部署）：
+   ```bash
+   ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -L 127.0.0.1:19190:127.0.0.1:9090 v2-reader@<V1主机>
+   ```
+3. V2 `config.json` 设置 `"prometheus_url": "http://127.0.0.1:19190"`。V2 对该数据源只调用 `/api/v1/query`、`/api/v1/query_range` 等语义只读的查询接口（以表单 POST 提交，不改变 Prometheus 状态）。Shadow 模式下不调用 `/-/reload`，归档在调用 `/api/v1/admin/*` 之前即以 `tsdb_shared_scope_unprovable` 拒绝，也不写 V1 目标目录。
+4. 额外采集（对 V1 未覆盖设备的 SNMP/ICMP）须先书面批准设备范围与频率预算，再按第 8 节执行；默认不重复 V1 已有的 SNMP Walk。
 
 ## 3. 校验与安装
 
@@ -49,6 +65,13 @@ sudo ./deploy/install.sh --mode standalone
 6. 在服务停止状态下执行数据库迁移与只读 `monitor schema-check`，安装 systemd 单元（Standalone 含 4 个单元），确认回环就绪，并记录至 `/var/lib/monitor-v2/deploy.log`。
 
 > 注意：Standalone 新装默认使用占位 SNMP community（`/etc/monitor-v2/snmp/auth.yml` 中的 `CHANGE_ME_SNMP_COMMUNITY`）且 `notifications_enabled` 为 `false`；启用真实设备 SNMP 采集或飞书外发前必须按需完成修改。
+
+Standalone 首次接入设备（不需要任何生产切换授权，2 秒采样即刻生效）：
+
+1. SNMP Exporter 指标采集：把 `/etc/monitor-v2/snmp/auth.yml` 中的占位 community 改为现场值，然后 `sudo systemctl restart monitor-v2-snmp-exporter`。
+2. 设备身份清点（B1 collection，安装默认 `collection_enabled: true`，`/etc/monitor-v2/collection.json` 初始为空）：每个 community 写入单独文件（例如 `/etc/monitor-v2/snmp/community-core`，属主 `monitor-v2`，权限 `0600`），在 Workspace 配置的 `collection` 段引用 `community_file`。需要强身份的设备应声明 `entity` 能力（读取 ENTITY-MIB 机箱序列号）；设备首次以弱证据（provisional）入库后再出现序列号，会进入人工身份复核，不会自动合并。
+3. 浏览器登录后创建 Workspace，按配置管理流程「草稿 → 预检 → 应用」写入设备与赛事配置，再启用 Workspace。未配置时首页显示「未配置」。
+4. iPerf3：发布包内置固定版本静态 `iperf3`（`/opt/monitor-v2/current/bin/iperf3`，服务 PATH 已包含），离线可用。
 
 常用选项：`--mode standalone|shadow`、`--prefix`、`--etc`、`--data`、`--listen`、`--prom-listen`、`--blackbox-listen`、`--snmp-listen`、`--dry-run`。
 
@@ -171,7 +194,12 @@ MONITOR_SOAK_PASS='...' /opt/monitor-v2/current/bin/v2soak \
 - 通过 `/proc/<pid>/stat` 启动时间与命令行检测进程重启（`pid_restarts`）；
 - 记录最大采样间隔（`max_sample_gap_seconds`）及显式 SQLite 读取错误（`db_read_errors`）；
 - Shadow 模式额外可传入 `-v1-parity-file` 进行基线对等比较，若出现外部通知外发即判失败；
-- 只有连续采样满 72 小时且全指标无违例才输出 `passed_72h`；自测使用 `-mode self-test`。
+- 结论取值：`passed_72h`（仅 standalone/shadow 且连续满 `-require` ≥72h）、`short_run_passed`（时长不足但证据齐全，**不构成** 72h 验收）、`self_test_passed`（仅证明工具本身，永不作为验收结论）、`incomplete_evidence`、`failed`、`no_samples`；后三者 CLI 返回非零退出码；
+- 空载 `/readyz` 连续通过不构成影子验收：standalone 必须同时取得 Prometheus 目标与新鲜样本、`/live` 各域及 SSE 事件证据；shadow 还须提供 `-v1-parity-file` 语义对比输入并证明零外发。
+
+### 11.1 空白主机完整链路验收脚本
+
+源码仓库附带 `tools/v2/acceptance/standalone.sh`（CI `release` 作业在全新 Ubuntu runner 上以真实 systemd 运行）。它只在空白、可丢弃的隔离主机上执行（检测到已有 `/opt/monitor-v2`、`/etc/monitor-v2` 或 `/var/lib/monitor-v2` 即拒绝）：安装离线包 → 断外网（iptables 仅放行回环）→ 用 net-snmp 与 snmpsim 模拟防火墙/核心交换 → 创建管理员与 Workspace → 配置设备并启用 → 验证真实 Blackbox ICMP、Prometheus 采集与查询、SNMP IF-MIB、设备身份、Ping/Players/Infra/WAN/拓扑/赛事布局、历史、SSE 与浏览器页面、选手 2s/ISP 1s/Infra 2s 实际采样间隔 → 服务重启与冷启动后复验 → `v2soak` 短时运行 → 升级与程序级回滚并确认 TSDB 样本不减少。证据为 JSONL（`report.jsonl`），最后一行 `acceptance.complete` 为 `ok: true` 才算通过。**禁止在公司服务器或生产主机运行。**
 
 ## 12. 排障常用命令
 
