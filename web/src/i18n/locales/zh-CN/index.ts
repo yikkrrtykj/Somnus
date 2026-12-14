@@ -1011,7 +1011,6 @@ const zhCN = {
       legendPhysical: "已发现物理链路",
       legendLogical: "配置逻辑关系（未经发现证实）",
       legendHA: "HA 主备关系",
-      stack: "堆叠 {{n}} 台",
       firewall: "防火墙",
       layer: { edge: "边界 / ISP", firewall: "防火墙", core: "核心", access: "汇聚 / 接入", other: "服务器与其他", unlinked: "未发现链路", isp: "ISP", server: "服务器", accessN: "接入（第 {{n}} 级）" },
       unlinked: "{{n}} 台设备未发现链路",

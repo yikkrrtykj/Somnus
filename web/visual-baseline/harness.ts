@@ -82,7 +82,7 @@ export function startServer(): { procs: ChildProcess[]; dir: string; hostKey: st
           allowed_cidrs: ["127.0.0.0/8"],
           credentials: { vb: { version: "2c", community_file: communityFile } },
           targets: [
-            { address: "127.0.0.2", port: SNMP_PORT, kind: "switch", role: "core", credential: "vb", capabilities: ["ifmib", "lldp", "fdb", "arp"], arp_period: "60s", fdb_period: "60s" },
+            { address: "127.0.0.2", port: SNMP_PORT, kind: "switch", role: "access", credential: "vb", capabilities: ["ifmib", "lldp", "fdb", "arp"], arp_period: "60s", fdb_period: "60s" },
             { address: "127.0.0.3", port: SNMP_PORT, kind: "switch", role: "access", credential: "vb", capabilities: ["ifmib", "lldp", "fdb"], fdb_period: "60s" },
           ],
         },

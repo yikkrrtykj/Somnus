@@ -14,8 +14,8 @@
 // Redundancy (V1 parity): a firewall HA pair is drawn as its configured
 // units side by side with an HA relation between them (a discovered device
 // is matched to its unit by management address, the shared VIP is never a
-// box of its own); a core stack is one logical switch that names its
-// member count (inventory stack members). Neither invents a cable.
+// box of its own); a core stack is one logical switch drawn as one
+// node, as in V1. Neither invents a cable.
 
 import { COL_GAP, ROW_GAP, naturalCompare, tierOf, type LayoutEdge, type LayoutNode } from "./topoLayout";
 
@@ -31,7 +31,6 @@ export interface BizNode {
   row: number;
   depth?: number; // access: hops below the core (1 = directly under it)
   device?: string; // a discovered device id (opens the Inspector)
-  stack?: number; // active stack members (2 or more: a stack)
 }
 
 export interface BizEdge {
@@ -142,8 +141,7 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
   for (const id of placed) if (kind.has(id) && kind.get(id) !== "firewall") kind.set(id, "firewall");
   const cores = devices.filter((d) => kind.get(d.id) === "core");
   for (const d of cores) {
-    const stack = d.stack_members && d.stack_members >= 2 ? d.stack_members : undefined;
-    nodes.push({ id: d.id, name: d.name || d.id, kind: "core", source: "discovered", status: d.status, row: 2, device: d.id, stack });
+    nodes.push({ id: d.id, name: d.name || d.id, kind: "core", source: "discovered", status: d.status, row: 2, device: d.id });
   }
   const maxDepth = Math.max(0, ...depth.values());
   const accessRow = (dp: number) => 2 + dp;
@@ -151,8 +149,7 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
   // to the access layer (first row), with a logical uplink.
   for (const d of devices.filter((x) => kind.get(x.id) === "access")) {
     const dp = depth.get(d.id) ?? 1;
-    const stack = d.stack_members && d.stack_members >= 2 ? d.stack_members : undefined;
-    nodes.push({ id: d.id, name: d.name || d.id, kind: "access", source: "discovered", status: d.status, row: accessRow(dp), depth: dp, device: d.id, stack });
+    nodes.push({ id: d.id, name: d.name || d.id, kind: "access", source: "discovered", status: d.status, row: accessRow(dp), depth: dp, device: d.id });
   }
   const serverRow = accessRow(Math.max(1, maxDepth)) + 1;
   // V1 parity: a located server sits under the switch it is learned on;

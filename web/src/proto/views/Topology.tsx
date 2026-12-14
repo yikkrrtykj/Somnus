@@ -220,7 +220,7 @@ export function TopologyView({ ws }: { ws?: string }) {
             classes: "layer unlinked",
           })),
         ...biz.nodes.map((n) => ({
-          data: { id: n.id, label: n.stack ? `${n.name} · ${t("proto.topo.stack", { n: n.stack })}` : n.name, w: n.stack ? 46 + 24 * Math.min(n.stack - 1, 4) : 46, kind: n.kind, color: COLOR[pingState(n.status)], shape: shape(n.kind === "isp" ? "router" : n.kind), device: n.device ?? "" },
+          data: { id: n.id, label: n.name, w: 46, kind: n.kind, color: COLOR[pingState(n.status)], shape: shape(n.kind === "isp" ? "router" : n.kind), device: n.device ?? "" },
           position: biz.positions.get(n.id),
           classes: n.source === "configured" ? "configured" : "",
         })),
@@ -235,7 +235,9 @@ export function TopologyView({ ws }: { ws?: string }) {
             color: e.link === "logical" ? "#475569" : e.link === "ha" ? "#94A3B8" : valid.has(e.id) ? "#64748B" : "#8B5CF6",
             link: e.link,
           },
-          classes: e.link === "logical" ? "logical" : e.link === "ha" ? "ha" : "",
+          // A link between two switches of one row runs flat and short:
+          // its port labels sit close to their own device so they never meet.
+          classes: e.link === "logical" ? "logical" : e.link === "ha" ? "ha" : biz.nodes.find((n) => n.id === e.source)?.row === biz.nodes.find((n) => n.id === e.target)?.row ? "flat" : "",
         })),
       ];
     } else {
@@ -306,6 +308,7 @@ export function TopologyView({ ws }: { ws?: string }) {
             "text-background-padding": "1px",
           },
         },
+        { selector: "edge.flat", style: { "source-text-offset": 34, "target-text-offset": 34 } },
         { selector: "edge:selected", style: { "line-color": "#38BDF8", width: 4 } },
         // A configured relation that discovery has not confirmed: never
         // drawn like a cable (dashed, thin, no ports).

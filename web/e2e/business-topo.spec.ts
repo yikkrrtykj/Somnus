@@ -112,13 +112,13 @@ test("HA pair with only configuration: two configured units and one HA relation;
   expect(h.edges.filter((e) => e.link === "physical").map((e) => e.id)).toEqual(["hb"]);
 });
 
-test("core stack: one logical switch that names its member count; a single switch is not a stack", () => {
+test("core stack: one node like V1, no member count, no invented member nodes", () => {
   const stack: BizDevice = { ...dev("core1", "core"), stack_members: 2 };
   const solo: BizDevice = { ...dev("acc1", "access"), stack_members: 1 };
   const g = businessGraph([stack, solo], [link("e1", "core1", "acc1")], cfg);
-  expect(g.nodes.find((n) => n.id === "core1")?.stack).toBe(2);
-  expect(g.nodes.find((n) => n.id === "acc1")?.stack).toBeUndefined();
-  // Still one box: the stack is never split into invented member nodes.
+  const core = g.nodes.find((n) => n.id === "core1");
+  expect(core?.name).toBe("core1");
+  expect(core && "stack" in core).toBe(false);
   expect(g.nodes.filter((n) => n.kind === "core").length).toBe(1);
 });
 
