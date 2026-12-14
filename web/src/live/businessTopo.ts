@@ -10,6 +10,12 @@
 // firewall → core, and core → an access switch without a discovered
 // uplink. A server is never attached without evidence; devices in no chain
 // sit in a separate last row. Pure and deterministic.
+//
+// Redundancy (V1 parity): a firewall HA pair is drawn as its configured
+// units side by side with an HA relation between them (a discovered device
+// is matched to its unit by management address, the shared VIP is never a
+// box of its own); a core stack is one logical switch that names its
+// member count (inventory stack members). Neither invents a cable.
 
 import { COL_GAP, ROW_GAP, naturalCompare, tierOf, type LayoutEdge, type LayoutNode } from "./topoLayout";
 
@@ -25,13 +31,14 @@ export interface BizNode {
   row: number;
   depth?: number; // access: hops below the core (1 = directly under it)
   device?: string; // a discovered device id (opens the Inspector)
+  stack?: number; // active stack members (2 or more: a stack)
 }
 
 export interface BizEdge {
   id: string;
   source: string;
   target: string;
-  link: "physical" | "logical";
+  link: "physical" | "logical" | "ha";
   sl?: string;
   tl?: string;
 }
@@ -45,6 +52,9 @@ export interface BizGraph {
 
 export interface BizDevice extends LayoutNode {
   status: string;
+  stack_members?: number;
+  ha_unit?: string;
+  ha_vip?: boolean;
 }
 export interface BizDeviceEdge extends LayoutEdge {
   id: string;
@@ -99,20 +109,48 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
   const edges: BizEdge[] = [];
   for (const l of cfg.isps) nodes.push({ id: `isp:${l.id}`, name: l.name, kind: "isp", source: "configured", status: l.status, row: 0 });
   const fwDevices = devices.filter((d) => kind.get(d.id) === "firewall");
-  if (fwDevices.length) {
+  // Discovered links of a device stand for its box: a device drawn as an
+  // HA unit node keeps its links under the unit's id.
+  const alias = new Map<string, string>();
+  if (cfg.firewalls.length >= 2) {
+    // HA: one box per configured unit, the discovered unit device when its
+    // management address matches; the VIP device is the cluster, not a box.
+    for (const f of cfg.firewalls) {
+      const d = fwDevices.find((x) => x.ha_unit === f.name) ?? devices.find((x) => x.ha_unit === f.name);
+      if (d) {
+        nodes.push({ id: d.id, name: f.name, kind: "firewall", source: "discovered", status: d.status, row: 1, device: d.id });
+      } else {
+        nodes.push({ id: `fw:${f.id}`, name: f.name, kind: "firewall", source: "configured", status: f.status, row: 1 });
+      }
+    }
+    const unitIds = new Set(nodes.filter((n) => n.kind === "firewall").map((n) => n.id));
+    const first = nodes.find((n) => n.kind === "firewall");
+    for (const d of fwDevices) {
+      if (unitIds.has(d.id)) continue;
+      if (d.ha_vip && first) alias.set(d.id, first.id); // the cluster's links attach to the pair
+      else nodes.push({ id: d.id, name: d.name || d.id, kind: "firewall", source: "discovered", status: d.status, row: 1, device: d.id });
+    }
+  } else if (fwDevices.length) {
     for (const d of fwDevices) nodes.push({ id: d.id, name: d.name || d.id, kind: "firewall", source: "discovered", status: d.status, row: 1, device: d.id });
   } else {
     for (const f of cfg.firewalls) nodes.push({ id: `fw:${f.id}`, name: f.name, kind: "firewall", source: "configured", status: f.status, row: 1 });
   }
+  // A device drawn as a firewall unit is in no other row.
+  const placed = new Set([...nodes.map((n) => n.id), ...alias.keys()]);
+  for (const id of placed) if (kind.has(id) && kind.get(id) !== "firewall") kind.set(id, "firewall");
   const cores = devices.filter((d) => kind.get(d.id) === "core");
-  for (const d of cores) nodes.push({ id: d.id, name: d.name || d.id, kind: "core", source: "discovered", status: d.status, row: 2, device: d.id });
+  for (const d of cores) {
+    const stack = d.stack_members && d.stack_members >= 2 ? d.stack_members : undefined;
+    nodes.push({ id: d.id, name: d.name || d.id, kind: "core", source: "discovered", status: d.status, row: 2, device: d.id, stack });
+  }
   const maxDepth = Math.max(0, ...depth.values());
   const accessRow = (dp: number) => 2 + dp;
   // An access switch without a discovered path to the core still belongs
   // to the access layer (first row), with a logical uplink.
   for (const d of devices.filter((x) => kind.get(x.id) === "access")) {
     const dp = depth.get(d.id) ?? 1;
-    nodes.push({ id: d.id, name: d.name || d.id, kind: "access", source: "discovered", status: d.status, row: accessRow(dp), depth: dp, device: d.id });
+    const stack = d.stack_members && d.stack_members >= 2 ? d.stack_members : undefined;
+    nodes.push({ id: d.id, name: d.name || d.id, kind: "access", source: "discovered", status: d.status, row: accessRow(dp), depth: dp, device: d.id, stack });
   }
   const serverRow = accessRow(Math.max(1, maxDepth)) + 1;
   for (const s of cfg.servers) nodes.push({ id: `srv:${s.id}`, name: s.name, kind: "server", source: "configured", status: s.status, row: serverRow });
@@ -125,9 +163,13 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
   // Physical links between drawn devices, as discovered.
   const covered = new Set<string>();
   const pair = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  const drawn = new Set(nodes.map((n) => n.id));
   for (const e of physical) {
-    edges.push({ id: e.id, source: e.a.device_id, target: e.b.device_id, link: "physical", sl: e.a.port_name, tl: e.b.port_name });
-    covered.add(pair(e.a.device_id, e.b.device_id));
+    const a = alias.get(e.a.device_id) ?? e.a.device_id;
+    const b = alias.get(e.b.device_id) ?? e.b.device_id;
+    if (a === b || !drawn.has(a) || !drawn.has(b)) continue;
+    edges.push({ id: e.id, source: a, target: b, link: "physical", sl: e.a.port_name, tl: e.b.port_name });
+    covered.add(pair(a, b));
   }
   // Logical chain links (configured relation, never shown as a cable).
   const fwNodes = nodes.filter((n) => n.kind === "firewall");
@@ -138,6 +180,16 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
     covered.add(pair(a.id, b.id));
     edges.push({ id: `logical:${a.id}>${b.id}`, source: a.id, target: b.id, link: "logical" });
   };
+  // The HA relation of a configured pair (V1: an "HA" bond, not a cable).
+  if (cfg.firewalls.length >= 2) {
+    const units = fwNodes.filter((n) => cfg.firewalls.some((f) => f.name === n.name));
+    for (let i = 1; i < units.length; i++) {
+      const a = units[i - 1] as BizNode;
+      const b = units[i] as BizNode;
+      if (!covered.has(pair(a.id, b.id))) edges.push({ id: `ha:${a.id}>${b.id}`, source: a.id, target: b.id, link: "ha" });
+      covered.add(pair(a.id, b.id));
+    }
+  }
   for (const f of fwNodes) for (const i of ispNodes) logical(i, f);
   // Firewall → core only when discovery shows no link from the firewall
   // layer into the core at all.

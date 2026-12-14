@@ -63,6 +63,53 @@ type NodeView struct {
 	// has none); never part of the change log.
 	Status string `json:"status"`
 	Degree int    `json:"degree"`
+	// RC.4 I (V1 topology parity): StackMembers is the number of active
+	// stack members of the device (inventory components, class
+	// stack_member; 0 when it is not a stack). HAUnit is the configured
+	// firewall HA unit whose address is one of the device's management
+	// addresses, HAVIP whether one of them is the configured cluster VIP.
+	// Overlays of the published view, never part of the change log.
+	StackMembers int    `json:"stack_members,omitempty"`
+	HAUnit       string `json:"ha_unit,omitempty"`
+	HAVIP        bool   `json:"ha_vip,omitempty"`
+}
+
+// nodeRoles are the RC.4 overlays of one node (see NodeView).
+type nodeRoles struct {
+	stack  int
+	haUnit string
+	haVIP  bool
+}
+
+// rolesOf derives the stack and HA overlays of every node from its
+// preloaded metadata and the infra snapshot (nil: no HA overlay).
+func rolesOf(meta map[string]nodeMeta, snap *infra.Snapshot) map[string]nodeRoles {
+	out := map[string]nodeRoles{}
+	for dev, m := range meta {
+		var r nodeRoles
+		for _, c := range m.Components {
+			if c.Class == "stack_member" {
+				r.stack++
+			}
+		}
+		if snap != nil {
+			addrs := map[string]bool{}
+			for _, a := range m.ManagementAddresses {
+				addrs[a] = true
+			}
+			for _, u := range snap.HA.Units {
+				if u.Address != "" && addrs[u.Address] {
+					r.haUnit = u.Name
+					break
+				}
+			}
+			r.haVIP = snap.HA.VIP != "" && addrs[snap.HA.VIP]
+		}
+		if r != (nodeRoles{}) {
+			out[dev] = r
+		}
+	}
+	return out
 }
 
 // Published is one immutable topology view.
@@ -92,6 +139,7 @@ type Published struct {
 	// structNodes and degree are the structure the overlay decorates.
 	structNodes []Node
 	degree      map[string]int
+	roles       map[string]nodeRoles
 }
 
 // Body returns the serialised view.
@@ -462,6 +510,7 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 	var meta map[string]nodeMeta
 	var serverAddrs map[string][]string
 	var swPorts map[string]SwitchPortRef
+	var roles map[string]nodeRoles
 	err := r.Store.Read(ctx, func(tx *sql.Tx) error {
 		var err error
 		g, err = Load(ctx, tx, ws, now)
@@ -499,6 +548,7 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 			snap, _ = r.Infra(ws)
 		}
 		applyInfra(ws, meta, snap)
+		roles = rolesOf(meta, snap)
 		if r.PortMetrics != nil {
 			if perr := applyPortMetrics(ctx, ws, r.PortMetrics, meta, now); perr != nil && r.Logger != nil {
 				r.Logger.Warn("topology port metrics unavailable", "workspace", ws, "error", perr.Error())
@@ -548,6 +598,7 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 		p.degree[e.B.Device]++
 	}
 	p.structNodes = c.Nodes
+	p.roles = roles
 	var pv *ping.View
 	if r.Ping != nil {
 		pv, _ = r.Ping.Get(ws)
@@ -630,7 +681,8 @@ func (p *Published) overlay(pv *ping.View, now time.Time) {
 				status = t.State
 			}
 		}
-		p.Nodes = append(p.Nodes, NodeView{Node: n, Status: status, Degree: p.degree[n.ID]})
+		ro := p.roles[n.ID]
+		p.Nodes = append(p.Nodes, NodeView{Node: n, Status: status, Degree: p.degree[n.ID], StackMembers: ro.stack, HAUnit: ro.haUnit, HAVIP: ro.haVIP})
 		p.byNode[n.ID] = i
 	}
 }
@@ -659,7 +711,7 @@ func (r *Runtime) OverlayOne(ws string) bool {
 	began := time.Now()
 	p := &Published{Workspace: base.Workspace, ConfigGeneration: base.ConfigGeneration, Seq: base.Seq, ComputedAt: base.ComputedAt,
 		ValidUntil: base.ValidUntil, Edges: base.Edges, validUntil: base.validUntil, meta: base.meta,
-		structNodes: base.structNodes, degree: base.degree, redactKey: base.redactKey}
+		structNodes: base.structNodes, degree: base.degree, roles: base.roles, redactKey: base.redactKey}
 	p.overlay(pv, r.now())
 	p.ComputeMs = float64(time.Since(began).Microseconds()) / 1000
 	r.mu.Lock()

@@ -15,6 +15,9 @@ export interface TopoNode {
   lifecycle: string;
   status: string; // worst Ping state of the device's targets, unknown when none
   degree: number;
+  stack_members?: number; // inventory stack members (2+: a stack)
+  ha_unit?: string; // the configured HA unit this device is
+  ha_vip?: boolean; // the device answers on the HA cluster VIP
 }
 
 export interface TopoEnd {

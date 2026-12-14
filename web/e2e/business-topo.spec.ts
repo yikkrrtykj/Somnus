@@ -54,7 +54,8 @@ test("negative control: a server is never attached without evidence; no core →
 
 test("a discovered firewall replaces the configured one; a discovered firewall-core link suppresses the logical ones", () => {
   const devices = [dev("fw1", "", "firewall"), dev("core1", "core"), dev("core2", "core")];
-  const g = businessGraph(devices, [link("e1", "fw1", "core1")], cfg);
+  const single = { ...cfg, firewalls: [{ id: "vip", name: "Firewall", status: "up" }] };
+  const g = businessGraph(devices, [link("e1", "fw1", "core1")], single);
   expect(g.nodes.filter((n) => n.kind === "firewall").map((n) => [n.id, n.source])).toEqual([["fw1", "discovered"]]);
   expect(g.edges.filter((e) => e.link === "logical" && e.source === "fw1")).toEqual([]);
   expect(g.edges.filter((e) => e.link === "logical").map((e) => `${e.source}>${e.target}`).sort()).toEqual(["isp:l1>fw1", "isp:l2>fw1"]);
@@ -75,4 +76,48 @@ test("deterministic: the same input gives the same positions", () => {
   // Natural order inside a row: acc2 before acc10.
   const x = (id: string) => a.positions.get(id)?.x ?? 0;
   expect(x("acc2")).toBeLessThan(x("acc10"));
+});
+
+test("HA pair (V1 parity): both units drawn side by side with an HA relation; the VIP device is the pair, never a third box", () => {
+  const fwA: BizDevice = { ...dev("dev-fwa", "", "firewall"), ha_unit: "fw-a" };
+  const vip: BizDevice = { ...dev("dev-vip", "", "firewall"), ha_vip: true };
+  const devices = [fwA, vip, dev("core1", "core")];
+  const g = businessGraph(devices, [link("e1", "dev-vip", "core1", "port1", "Te1/1/1")], cfg);
+  const fws = g.nodes.filter((n) => n.kind === "firewall");
+  // fw-a is the discovered unit device; fw-b has no device: configured box.
+  expect(fws.map((n) => [n.id, n.name, n.source])).toEqual([
+    ["dev-fwa", "fw-a", "discovered"],
+    ["fw:1", "fw-b", "configured"],
+  ]);
+  expect(fws.every((n) => n.row === 1)).toBe(true);
+  expect(g.nodes.some((n) => n.id === "dev-vip")).toBe(false);
+  // The VIP's discovered link is drawn from the pair (first unit), as a cable with its ports.
+  expect(g.edges.filter((e) => e.link === "physical")).toEqual([{ id: "e1", source: "dev-fwa", target: "core1", link: "physical", sl: "port1", tl: "Te1/1/1" }]);
+  // The HA relation between the units: not a cable, no ports.
+  const ha = g.edges.filter((e) => e.link === "ha");
+  expect(ha).toEqual([{ id: "ha:dev-fwa>fw:1", source: "dev-fwa", target: "fw:1", link: "ha" }]);
+  // Units sit side by side on the same row.
+  const y = (id: string) => g.positions.get(id)?.y;
+  expect(y("dev-fwa")).toBe(y("fw:1"));
+});
+
+test("HA pair with only configuration: two configured units and one HA relation; a discovered heartbeat cable replaces it", () => {
+  const g = businessGraph([dev("core1", "core")], [], cfg);
+  expect(g.nodes.filter((n) => n.kind === "firewall").map((n) => n.id)).toEqual(["fw:0", "fw:1"]);
+  expect(g.edges.filter((e) => e.link === "ha").map((e) => e.id)).toEqual(["ha:fw:0>fw:1"]);
+  const a: BizDevice = { ...dev("fa", "", "firewall"), ha_unit: "fw-a" };
+  const b: BizDevice = { ...dev("fb", "", "firewall"), ha_unit: "fw-b" };
+  const h = businessGraph([a, b, dev("core1", "core")], [link("hb", "fa", "fb", "ha1", "ha1")], cfg);
+  expect(h.edges.filter((e) => e.link === "ha")).toEqual([]);
+  expect(h.edges.filter((e) => e.link === "physical").map((e) => e.id)).toEqual(["hb"]);
+});
+
+test("core stack: one logical switch that names its member count; a single switch is not a stack", () => {
+  const stack: BizDevice = { ...dev("core1", "core"), stack_members: 2 };
+  const solo: BizDevice = { ...dev("acc1", "access"), stack_members: 1 };
+  const g = businessGraph([stack, solo], [link("e1", "core1", "acc1")], cfg);
+  expect(g.nodes.find((n) => n.id === "core1")?.stack).toBe(2);
+  expect(g.nodes.find((n) => n.id === "acc1")?.stack).toBeUndefined();
+  // Still one box: the stack is never split into invented member nodes.
+  expect(g.nodes.filter((n) => n.kind === "core").length).toBe(1);
 });

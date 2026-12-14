@@ -170,7 +170,7 @@ export function TopologyView({ ws }: { ws?: string }) {
     const ha = infra?.ha;
     const units = ha?.units ?? [];
     return businessGraph(
-      nodes.map((n) => ({ id: n.id, kind: n.kind, role: n.role, name: n.name, status: n.status })),
+      nodes.map((n) => ({ id: n.id, kind: n.kind, role: n.role, name: n.name, status: n.status, stack_members: n.stack_members, ha_unit: n.ha_unit, ha_vip: n.ha_vip })),
       edges,
       {
         isps: (infra?.wan.lines ?? []).map((l) => ({ id: l.id, name: l.name, status: l.state })),
@@ -217,13 +217,22 @@ export function TopologyView({ ws }: { ws?: string }) {
           classes: r.kind === "unlinked" ? "layer unlinked" : "layer",
         })),
         ...biz.nodes.map((n) => ({
-          data: { id: n.id, label: n.name, kind: n.kind, color: COLOR[pingState(n.status)], shape: shape(n.kind === "isp" ? "router" : n.kind), device: n.device ?? "" },
+          data: { id: n.id, label: n.stack ? `${n.name} · ${t("proto.topo.stack", { n: n.stack })}` : n.name, w: n.stack ? 46 + 24 * Math.min(n.stack - 1, 4) : 46, kind: n.kind, color: COLOR[pingState(n.status)], shape: shape(n.kind === "isp" ? "router" : n.kind), device: n.device ?? "" },
           position: biz.positions.get(n.id),
           classes: n.source === "configured" ? "configured" : "",
         })),
         ...biz.edges.map((e) => ({
-          data: { id: e.id, source: e.source, target: e.target, sl: e.sl ?? "", tl: e.tl ?? "", color: e.link === "logical" ? "#475569" : valid.has(e.id) ? "#64748B" : "#8B5CF6", link: e.link },
-          classes: e.link === "logical" ? "logical" : "",
+          data: {
+            id: e.id,
+            source: e.source,
+            target: e.target,
+            sl: e.sl ?? "",
+            tl: e.tl ?? "",
+            label: e.link === "ha" ? "HA" : "",
+            color: e.link === "logical" ? "#475569" : e.link === "ha" ? "#94A3B8" : valid.has(e.id) ? "#64748B" : "#8B5CF6",
+            link: e.link,
+          },
+          classes: e.link === "logical" ? "logical" : e.link === "ha" ? "ha" : "",
         })),
       ];
     } else {
@@ -233,7 +242,7 @@ export function TopologyView({ ws }: { ws?: string }) {
       // O9: each layer is named on the canvas (labels only; never a device
       // and never a link: links come from discovery evidence alone).
       const layers = tierRows(nodes, edges).map((r) => ({
-        data: { id: `__layer-${r.tier}`, label: t(`proto.topo.layer.${TIER_NAMES[r.tier] ?? "other"}` as "proto.topo.layer.core"), layer: true },
+        data: { id: `__layer-${r.tier}`, w: 46, label: t(`proto.topo.layer.${TIER_NAMES[r.tier] ?? "other"}` as "proto.topo.layer.core"), layer: true },
         position: { x: left, y: r.y },
         selectable: false,
         grabbable: false,
@@ -241,7 +250,7 @@ export function TopologyView({ ws }: { ws?: string }) {
       }));
       elements = [
         ...layers,
-        ...nodes.map((n) => ({ data: { id: n.id, label: n.name || n.id, kind: n.kind, color: COLOR[pingState(n.status)], shape: shape(n.kind), device: n.id }, position: positions.get(n.id) })),
+        ...nodes.map((n) => ({ data: { id: n.id, label: n.name || n.id, kind: n.kind, color: COLOR[pingState(n.status)], shape: shape(n.kind), device: n.id, w: 46 }, position: positions.get(n.id) })),
         ...edges.map((e) => ({ data: { id: e.id, source: e.a.device_id, target: e.b.device_id, sl: e.a.port_name, tl: e.b.port_name, color: e.validity === "valid" ? "#64748B" : "#8B5CF6", link: "physical" } })),
       ];
     }
@@ -257,6 +266,7 @@ export function TopologyView({ ws }: { ws?: string }) {
             "font-size": 12,
             "text-valign": "bottom",
             "text-margin-y": 5,
+            "text-wrap": "wrap",
             "text-background-color": "#0B0E14",
             "text-background-opacity": 0.7,
             "text-background-padding": "1px",
@@ -264,7 +274,7 @@ export function TopologyView({ ws }: { ws?: string }) {
             "border-width": 3,
             "border-color": "data(color)",
             shape: "data(shape)" as never,
-            width: 46,
+            width: "data(w)" as never,
             height: 32,
           },
         },
@@ -285,8 +295,8 @@ export function TopologyView({ ws }: { ws?: string }) {
             "control-point-step-size": 26,
             "source-label": "data(sl)",
             "target-label": "data(tl)",
-            "source-text-offset": 34,
-            "target-text-offset": 34,
+            "source-text-offset": 44,
+            "target-text-offset": 44,
             "font-size": 10,
             color: "#CBD5E1",
             "text-background-color": "#0B0E14",
@@ -298,6 +308,8 @@ export function TopologyView({ ws }: { ws?: string }) {
         // A configured relation that discovery has not confirmed: never
         // drawn like a cable (dashed, thin, no ports).
         { selector: "edge.logical", style: { "line-style": "dashed", "line-dash-pattern": [6, 4] as never, width: 1.5 } },
+        // V1 parity: the HA relation of a firewall pair (not a cable).
+        { selector: "edge.ha", style: { "line-style": "dotted", width: 2, label: "data(label)", "font-size": 10, color: "#CBD5E1", "text-background-color": "#0B0E14", "text-background-opacity": 1, "text-background-padding": "2px" } },
         { selector: "node.configured", style: { "border-style": "dashed" } },
       ],
       // UX-11: layered by network role (see layeredPositions).
@@ -457,6 +469,10 @@ export function TopologyView({ ws }: { ws?: string }) {
             <span className="inline-flex items-center gap-1">
               <span className="inline-block w-6 border-t-2 border-dashed border-slate-600" aria-hidden />
               {t("proto.topo.legendLogical")}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="inline-block w-6 border-t-2 border-dotted border-slate-400" aria-hidden />
+              {t("proto.topo.legendHA")}
             </span>
           </div>
         ) : null}
