@@ -284,14 +284,21 @@ test("RC.4 console: names, order, servers, event name, DHCP, topology, Infra, Pi
   }
   if (want("dhcp")) {
     await c.page.goto("/#/diag?tool=dhcp");
-    await c.page.getByTestId("dhcp-refresh").click();
+    // The pools come from the periodic read; the leases (one device read,
+    // then the 30 s device cooldown) fill the address map.
     await expect(c.page.getByTestId("dhcp-pools")).toBeVisible({ timeout: 30_000 });
+    await c.page.waitForTimeout(31_000); // per-device cooldown of the pool read
+    await expect(c.page.getByTestId("dhcp-leases")).toBeEnabled({ timeout: 15_000 });
+    await c.page.getByTestId("dhcp-leases").click();
+    await expect(c.page.getByTestId("dhcp-detail-leases")).toBeVisible({ timeout: 30_000 });
     await c.page.waitForTimeout(800);
-    await shot(c.page, "16-dhcp-overview__zh-CN.png", { ...(await overflow(c.page)), note: "simulated Cisco IOS output (V1 fixture), not a real switch" });
-    await c.page.locator("[data-testid^=dhcp-pool-open-]").first().click();
+    const map = await c.page.getByTestId("dhcp-address-map").getAttribute("data-cells");
+    await shot(c.page, "16-dhcp-overview__zh-CN.png", { ...(await overflow(c.page)), cells: map, note: "simulated Cisco IOS output (V1 fixture), not a real switch" });
+    const second = c.page.locator("[data-testid^=dhcp-pool-open-]").nth(1);
+    if (await second.count()) await second.click();
     await expect(c.page.getByTestId("dhcp-pool-detail")).toBeVisible();
     await c.page.waitForTimeout(800);
-    await shot(c.page, "17-dhcp-pool-detail__zh-CN.png", { pool: await c.page.getByTestId("dhcp-pool-detail").getAttribute("data-pool") });
+    await shot(c.page, "17-dhcp-pool-detail__zh-CN.png", { pool: await c.page.getByTestId("dhcp-pool-detail").getAttribute("data-pool"), cells: await c.page.getByTestId("dhcp-address-map").getAttribute("data-cells") });
   }
   for (const [id, file, route, ready] of [
     ["topo", "18-business-topology__zh-CN.png", "/#/topology", "topo-legend"],
