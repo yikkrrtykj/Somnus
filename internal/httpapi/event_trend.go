@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
@@ -86,6 +87,25 @@ func (s *Server) keyHistory(ctx context.Context, ws string, keys []string, start
 			}
 			pts[hs.Key], status[hs.Key] = p, st
 		}
+	}
+	// A configured gateway probe that is not a Ping view target (game
+	// servers, ISP gateways) is read as its probe: job + target_ip, the
+	// attribution of the live gateway reading.
+	var viewKeys []string
+	for _, k := range uniq {
+		if _, ok := v.Target(k); ok {
+			viewKeys = append(viewKeys, k)
+			continue
+		}
+		job, addr, _ := strings.Cut(k, "|")
+		seg, err := s.deps.History.ProbeTrend(ctx, job, addr, start, end, interval(job))
+		if err == nil {
+			apply([]ping.HistorySeries{{Key: k, Segments: []ping.HistorySegment{seg}}})
+		}
+	}
+	uniq = viewKeys
+	if len(uniq) == 0 {
+		return pts, status, step, modes
 	}
 	req := ping.HistoryRequest{Keys: uniq, Start: start, End: end}
 	if res, err := s.deps.History.Read(ctx, ws, v, req, interval); err == nil {
