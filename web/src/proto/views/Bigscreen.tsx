@@ -781,15 +781,20 @@ export function TournamentScreen({ ws, kiosk, lead, preview }: { ws?: string; ki
       ) : null}
       {!preview ? (
         <div className={cn("grid gap-1 text-[clamp(11px,min(0.72vw,1.28vh),40px)]", narrow ? "grid-cols-1" : "items-stretch")} style={narrow ? undefined : { gridTemplateColumns: `auto ${lines.length ? `minmax(0, ${Math.max(1, lines.length) * 3}fr)` : ""} ${servers.length ? "minmax(0, 4fr)" : ""}` }} data-testid="screen-band">
-          <div className="flex flex-col justify-center rounded-md border border-bg-3 bg-bg-1 px-3 py-1 tabular-nums" data-testid="screen-online" data-online={countKnown ? onlineSeats.length : undefined} data-total={total}>
-            <span className="text-slate-400">{t("proto.screen.online")}</span>
-            <span className="whitespace-nowrap text-[2.2em] font-semibold leading-tight text-slate-50" data-testid="screen-online-count">
-              {countKnown ? onlineSeats.length : "—"}
-              <span className="text-slate-500"> / {total}</span>
-            </span>
-            <span className="whitespace-nowrap text-slate-400" data-testid="screen-avg">
-              {t("proto.screen.eventAvg")} <span className="text-slate-200">{countKnown ? fmtMs(eventAvg) : "—"}</span>
-            </span>
+          {/* D2: the online count stands alone ("64 / 64"); the event
+              average is its own compact figure, never inside the count. */}
+          <div className="flex flex-col gap-1 tabular-nums">
+            <div className="flex flex-1 flex-col justify-center rounded-md border border-bg-3 bg-bg-1 px-3 py-1" data-testid="screen-online" data-online={countKnown ? onlineSeats.length : undefined} data-total={total}>
+              <span className="text-slate-400">{t("proto.screen.online")}</span>
+              <span className="whitespace-nowrap text-[2.2em] font-semibold leading-tight text-slate-50" data-testid="screen-online-count">
+                {countKnown ? onlineSeats.length : "—"}
+                <span className="text-slate-500"> / {total}</span>
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between gap-2 whitespace-nowrap rounded-md border border-bg-3 bg-bg-1 px-3 py-0.5" data-testid="screen-avg">
+              <span className="text-slate-400">{t("proto.screen.eventAvg")}</span>
+              <span className="text-[1.15em] font-semibold text-slate-100">{countKnown ? fmtMs(eventAvg) : "—"}</span>
+            </div>
           </div>
           {lines.length ? (
             <div className="grid min-w-0 gap-1" style={{ gridTemplateColumns: `repeat(${narrow ? 1 : lines.length}, minmax(0, 1fr))` }} data-testid="screen-traffic" data-status={eventWAN.status} aria-label={t("proto.screen.traffic")}>
