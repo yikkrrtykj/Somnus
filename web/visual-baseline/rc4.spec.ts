@@ -212,6 +212,19 @@ test("RC.4 event layouts, ISP lines, game servers, team names", async ({ browser
       const c = await open(browser);
       await eventScreen(c.page);
       const n = ["03-64-2layer", "04-64-233", "05-64-332"][i] as string;
+      {
+        // Facts: per seat the sample span and the gaps (> 3 steps) the screen draws as missing.
+        const tr = await call("GET", "/api/v2/workspaces/demo/projections/tournament/trend?range=15m", sess);
+        const step = Number(tr.step_seconds ?? 2);
+        const seatsF = (tr.seats as { team: number; seat: number; status: string; points: [string | number, number | null, number | null][] }[]).filter((x) => x.team === 9 || x.team === 1);
+        const gaps = seatsF.map((x) => {
+          const ts = x.points.map((p) => (typeof p[0] === "number" ? p[0] : Date.parse(p[0]) / 1000));
+          const g: number[] = [];
+          for (let k = 1; k < ts.length; k++) if ((ts[k] as number) - (ts[k - 1] as number) > 3 * step) g.push(Math.round((ts[k] as number) - (ts[k - 1] as number)));
+          return `${x.team}-${x.seat}:${x.status}:${ts.length}:gaps=${g.join("/")}:nulls=${x.points.filter((p) => p[1] === null).length}`;
+        });
+        record({ file: `${n}-trend`, step, mode: tr.mode, seats: gaps });
+      }
       await shot(c.page, `${n}__zh-CN.png`, { layout: st.layout, isps: 3, servers: 5, ...(await overflow(c.page)) });
       if (id === "large-64") {
         await shot(c.page, "11-default-team-numbers__zh-CN.png", { layout: st.layout, names: "none" });

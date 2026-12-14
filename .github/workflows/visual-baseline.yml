@@ -93,6 +93,6 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: rc3-visual-baseline-${{ env.HEAD_SHA }}
-          retention-days: 30
+          retention-days: 90
           if-no-files-found: error
           path: ${{ env.VB_OUT }}
