@@ -24,6 +24,7 @@ export interface TopoEnd {
   device_id: string;
   port_id: string;
   port_name: string;
+  lag_port_id?: string; // the aggregate (port-channel) the port belongs to
 }
 
 export interface TopoEdge {

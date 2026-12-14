@@ -36,7 +36,7 @@ test("links: discovered ones are physical with ports; the chain gaps are logical
   const devices = [dev("core1", "core"), dev("acc1", "access"), dev("acc9", "access")];
   const g = businessGraph(devices, [link("e1", "core1", "acc1", "Te1/1/1", "Gi1/1/1")], cfg);
   const phys = g.edges.filter((e) => e.link === "physical");
-  expect(phys).toEqual([{ id: "e1", source: "core1", target: "acc1", link: "physical", sl: "Te1/1/1", tl: "Gi1/1/1" }]);
+  expect(phys).toEqual([{ id: "e1", source: "core1", target: "acc1", link: "physical", sl: "Te1/1/1", tl: "Gi1/1/1", ids: ["e1"], bonded: false }]);
   const logical = g.edges.filter((e) => e.link === "logical").map((e) => `${e.source}>${e.target}`);
   // ISP → each firewall, firewall → core (no discovered firewall link),
   // core → the access switch without a discovered uplink.
@@ -92,7 +92,7 @@ test("HA pair (V1 parity): both units drawn side by side with an HA relation; th
   expect(fws.every((n) => n.row === 1)).toBe(true);
   expect(g.nodes.some((n) => n.id === "dev-vip")).toBe(false);
   // The VIP's discovered link is drawn from the pair (first unit), as a cable with its ports.
-  expect(g.edges.filter((e) => e.link === "physical")).toEqual([{ id: "e1", source: "dev-fwa", target: "core1", link: "physical", sl: "port1", tl: "Te1/1/1" }]);
+  expect(g.edges.filter((e) => e.link === "physical")).toEqual([{ id: "e1", source: "dev-fwa", target: "core1", link: "physical", sl: "port1", tl: "Te1/1/1", ids: ["e1"], bonded: false }]);
   // The HA relation between the units: not a cable, no ports.
   const ha = g.edges.filter((e) => e.link === "ha");
   expect(ha).toEqual([{ id: "ha:dev-fwa>fw:1", source: "dev-fwa", target: "fw:1", link: "ha" }]);
@@ -120,6 +120,33 @@ test("core stack: one node like V1, no member count, no invented member nodes", 
   expect(core?.name).toBe("core1");
   expect(core && "stack" in core).toBe(false);
   expect(g.nodes.filter((n) => n.kind === "core").length).toBe(1);
+});
+
+test("V1 parity: cables between two devices are one line; a port-channel or several cables is bonded, each end lists its ports", () => {
+  const devices = [dev("core1", "core"), dev("acc1", "access"), dev("acc2", "access")];
+  const lagA = { device_id: "core1", port_name: "Te1/1/2", lag_port_id: "po1" };
+  const g = businessGraph(
+    devices,
+    [
+      link("e2", "acc1", "core1", "Gi1/1/2", "Te1/1/10"), // reversed, still the same pair
+      link("e1", "core1", "acc1", "Te1/1/1", "Gi1/1/1"),
+      link("e3", "core1", "acc1", "Te1/1/3", "Gi1/1/3"),
+      { id: "e4", a: lagA, b: { device_id: "acc2", port_name: "Gi1/1/1" } },
+    ],
+    cfg,
+  );
+  const phys = g.edges.filter((e) => e.link === "physical");
+  expect(phys.length).toBe(2);
+  const c1 = phys.find((e) => e.ids?.includes("e1"));
+  expect(c1).toMatchObject({ source: "core1", target: "acc1", bonded: true, ids: ["e1", "e2", "e3"] });
+  // Natural order, at most two names per end then a count.
+  expect(c1?.sl).toBe("Te1/1/1, Te1/1/3 +1");
+  expect(c1?.tl).toBe("Gi1/1/1, Gi1/1/2 +1");
+  // One cable that is a port-channel member: thick as well.
+  expect(phys.find((e) => e.ids?.includes("e4"))).toMatchObject({ bonded: true, sl: "Te1/1/2", tl: "Gi1/1/1" });
+  // A single plain cable is not bonded.
+  const one = businessGraph(devices, [link("e1", "core1", "acc1")], cfg).edges.find((e) => e.link === "physical");
+  expect(one?.bonded).toBe(false);
 });
 
 test("server under its switch (V1 parity): located by ARP + edge FDB, drawn one row below with the port; cloud server stays unlinked", () => {

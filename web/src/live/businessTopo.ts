@@ -40,6 +40,11 @@ export interface BizEdge {
   link: "physical" | "logical" | "ha";
   sl?: string;
   tl?: string;
+  // V1 parity: every discovered cable between two drawn devices is one
+  // line; a port-channel (LAG member) or more than one cable is bonded
+  // (drawn thick) and each end lists its ports.
+  ids?: string[];
+  bonded?: boolean;
 }
 
 export interface BizGraph {
@@ -57,8 +62,8 @@ export interface BizDevice extends LayoutNode {
 }
 export interface BizDeviceEdge extends LayoutEdge {
   id: string;
-  a: { device_id: string; port_name?: string };
-  b: { device_id: string; port_name?: string };
+  a: { device_id: string; port_name?: string; lag_port_id?: string };
+  b: { device_id: string; port_name?: string; lag_port_id?: string };
 }
 export interface BizConfigured {
   isps: { id: string; name: string; status: string }[];
@@ -172,12 +177,30 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
   const covered = new Set<string>();
   const pair = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
   const drawn = new Set(nodes.map((n) => n.id));
-  for (const e of physical) {
+  const groups = new Map<string, { a: string; b: string; ids: string[]; pa: Set<string>; pb: Set<string>; lag: boolean }>();
+  for (const e of [...physical].sort((x, y) => x.id.localeCompare(y.id))) {
     const a = alias.get(e.a.device_id) ?? e.a.device_id;
     const b = alias.get(e.b.device_id) ?? e.b.device_id;
     if (a === b || !drawn.has(a) || !drawn.has(b)) continue;
-    edges.push({ id: e.id, source: a, target: b, link: "physical", sl: e.a.port_name, tl: e.b.port_name });
-    covered.add(pair(a, b));
+    const k = pair(a, b);
+    const g = groups.get(k) ?? { a, b, ids: [], pa: new Set<string>(), pb: new Set<string>(), lag: false };
+    // Ends follow the group's first orientation.
+    const [ea, eb] = g.a === a ? [e.a, e.b] : [e.b, e.a];
+    g.ids.push(e.id);
+    if (ea.port_name) g.pa.add(ea.port_name);
+    if (eb.port_name) g.pb.add(eb.port_name);
+    g.lag ||= Boolean(ea.lag_port_id || eb.lag_port_id);
+    groups.set(k, g);
+  }
+  const ports = (s: Set<string>) => {
+    const l = [...s].sort(naturalCompare);
+    return l.length > 2 ? `${l.slice(0, 2).join(", ")} +${l.length - 2}` : l.join(", ");
+  };
+  for (const [k, g] of [...groups].sort(([x], [y]) => x.localeCompare(y))) {
+    const ids = [...g.ids].sort();
+    const bonded = g.lag || ids.length > 1;
+    edges.push({ id: ids[0] as string, source: g.a, target: g.b, link: "physical", sl: ports(g.pa), tl: ports(g.pb), ids, bonded });
+    covered.add(k);
   }
   // A located server's link: the switch port with ARP + FDB evidence.
   for (const sv of cfg.servers) {

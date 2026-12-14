@@ -1010,6 +1010,7 @@ const enUS: Messages = {
       views: { business: "Business chain", discovered: "Discovered" },
       legendPhysical: "Discovered physical link",
       legendLogical: "Configured relation (not confirmed by discovery)",
+      legendBonded: "Bonded link (port-channel / several cables)",
       legendHA: "HA pair relation",
       firewall: "Firewall",
       layer: { edge: "Edge / ISP", firewall: "Firewall", core: "Core", access: "Distribution / access", other: "Servers & other", unlinked: "No links found", isp: "ISP", server: "Servers", accessN: "Access (level {{n}})" },

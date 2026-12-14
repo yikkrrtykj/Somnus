@@ -232,12 +232,12 @@ export function TopologyView({ ws }: { ws?: string }) {
             sl: e.sl ?? "",
             tl: e.tl ?? "",
             label: e.link === "ha" ? "HA" : "",
-            color: e.link === "logical" ? "#475569" : e.link === "ha" ? "#94A3B8" : valid.has(e.id) ? "#64748B" : "#8B5CF6",
+            color: e.link === "logical" ? "#475569" : e.link === "ha" ? "#94A3B8" : (e.ids ?? [e.id]).some((id) => valid.has(id)) ? "#64748B" : "#8B5CF6",
             link: e.link,
           },
           // A link between two switches of one row runs flat and short:
           // its port labels sit close to their own device so they never meet.
-          classes: e.link === "logical" ? "logical" : e.link === "ha" ? "ha" : biz.nodes.find((n) => n.id === e.source)?.row === biz.nodes.find((n) => n.id === e.target)?.row ? "flat" : "",
+          classes: e.link === "logical" ? "logical" : e.link === "ha" ? "ha" : [biz.nodes.find((n) => n.id === e.source)?.row === biz.nodes.find((n) => n.id === e.target)?.row ? "flat" : "", e.bonded ? "bonded" : ""].join(" ").trim(),
         })),
       ];
     } else {
@@ -309,6 +309,9 @@ export function TopologyView({ ws }: { ws?: string }) {
           },
         },
         { selector: "edge.flat", style: { "source-text-offset": 34, "target-text-offset": 34 } },
+        // V1 parity: a port-channel or several cables between two devices
+        // is one thick line.
+        { selector: "edge.bonded", style: { width: 5 } },
         { selector: "edge:selected", style: { "line-color": "#38BDF8", width: 4 } },
         // A configured relation that discovery has not confirmed: never
         // drawn like a cable (dashed, thin, no ports).
@@ -470,6 +473,10 @@ export function TopologyView({ ws }: { ws?: string }) {
             <span className="inline-flex items-center gap-1">
               <span className="inline-block w-6 border-t-2 border-slate-500" aria-hidden />
               {t("proto.topo.legendPhysical")}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="inline-block w-6 border-t-[5px] border-slate-500" aria-hidden />
+              {t("proto.topo.legendBonded")}
             </span>
             <span className="inline-flex items-center gap-1">
               <span className="inline-block w-6 border-t-2 border-dashed border-slate-600" aria-hidden />

@@ -1010,6 +1010,7 @@ const zhCN = {
       views: { business: "业务主链路", discovered: "自动发现" },
       legendPhysical: "已发现物理链路",
       legendLogical: "配置逻辑关系（未经发现证实）",
+      legendBonded: "聚合链路（Port-channel / 多条线缆）",
       legendHA: "HA 主备关系",
       firewall: "防火墙",
       layer: { edge: "边界 / ISP", firewall: "防火墙", core: "核心", access: "汇聚 / 接入", other: "服务器与其他", unlinked: "未发现链路", isp: "ISP", server: "服务器", accessN: "接入（第 {{n}} 级）" },
