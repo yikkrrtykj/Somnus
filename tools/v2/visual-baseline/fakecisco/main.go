@@ -142,6 +142,49 @@ func loadOutputs(dir string) (map[string]string, error) {
 	}, nil
 }
 
+// faultOf reads a fault mode from the Telnet login name (RC.4 R02 visual
+// evidence): "admin" is the normal switch; "admin+<mode>" the same switch
+// with one fault: noexcl (the exclusion command is not supported),
+// noconflict (the conflict command is not supported), arpfail (the session
+// drops on the ARP read) or partial (the first pool omits its leased count).
+func faultOf(login string) (string, bool) {
+	name, mode, _ := strings.Cut(login, "+")
+	if name != user {
+		return "", false
+	}
+	switch mode {
+	case "", "noexcl", "noconflict", "arpfail", "partial":
+		return mode, true
+	}
+	return "", false
+}
+
+// withFault returns the outputs of one fault mode (a copy).
+func withFault(outputs map[string]string, mode string) map[string]string {
+	out := make(map[string]string, len(outputs))
+	for k, v := range outputs {
+		out[k] = v
+	}
+	switch mode {
+	case "noexcl":
+		delete(out, "show running-config | include ^ip dhcp excluded-address")
+	case "noconflict":
+		delete(out, "show ip dhcp conflict")
+	case "partial":
+		var b strings.Builder
+		dropped := false
+		for _, l := range strings.SplitAfter(out["show ip dhcp pool"], "\n") {
+			if !dropped && strings.Contains(l, "Leased addresses") {
+				dropped = true
+				continue
+			}
+			b.WriteString(l)
+		}
+		out["show ip dhcp pool"] = b.String()
+	}
+	return out
+}
+
 func reply(outputs map[string]string, cmd string) string {
 	if out, ok := outputs[cmd]; ok {
 		return out
@@ -197,10 +240,13 @@ func serveTelnet(c net.Conn, outputs map[string]string) {
 			}
 		}
 	}
-	if u, ok := line(); !ok || u != user {
+	u, ok := line()
+	mode, faulty := faultOf(u)
+	if !ok || !faulty {
 		_, _ = c.Write([]byte("\r\n% Login invalid\r\n"))
 		return
 	}
+	outputs = withFault(outputs, mode)
 	_, _ = c.Write([]byte("Password: "))
 	if p, ok := line(); !ok || p != password {
 		_, _ = c.Write([]byte("\r\n% Authentication failed\r\n"))
@@ -227,6 +273,9 @@ func serveTelnet(c net.Conn, outputs map[string]string) {
 			}
 			_, _ = c.Write([]byte("\r\n" + prompt))
 			continue
+		}
+		if mode == "arpfail" && (cmd == "show ip arp" || cmd == "show arp") {
+			return // the session drops mid-read
 		}
 		_, _ = c.Write([]byte(cmd + "\r\n"))
 		for _, l := range strings.Split(reply(outputs, cmd), "\n") {

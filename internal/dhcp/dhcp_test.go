@@ -109,6 +109,7 @@ type fakeCisco struct {
 	sessions atomic.Int32
 	neg      atomic.Int32 // option replies received
 	hang     bool
+	dropOn   string // close the session when this command is sent
 }
 
 func startCisco(t *testing.T, f *fakeCisco) string {
@@ -191,6 +192,9 @@ func (f *fakeCisco) serve(c net.Conn) {
 			continue
 		case cmd == " ":
 			continue
+		}
+		if f.dropOn != "" && cmd == f.dropOn {
+			return
 		}
 		out, ok := f.outputs[cmd]
 		if !ok {

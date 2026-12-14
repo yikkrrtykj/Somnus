@@ -16,7 +16,7 @@ export interface DHCPPool {
   declined?: number;
   available: number;
   utilization: number;
-  level: "good" | "warn" | "bad";
+  level: "good" | "warn" | "bad" | "unknown";
   excluded_addresses: string[] | null;
   conflicts: string[] | null;
   // RC.4: the SVI whose subnet holds the whole range (evidence only).
@@ -32,7 +32,7 @@ export interface DHCPDashboard {
   pools: DHCPPool[] | null;
   conflicts: string[] | null;
   statistics: { automatic_bindings: number; manual_bindings: number; expired_bindings: number; malformed_messages: number } | null;
-  summary: { pool_count: number; total: number; leased: number; excluded: number; available: number; utilization: number; conflict_count: number; attention: number };
+  summary: { pool_count: number; total: number; leased: number; excluded: number; available: number; utilization: number; conflict_count: number; attention: number; unknown?: string[] };
   warnings: string[] | null;
 }
 
@@ -42,6 +42,7 @@ export interface DHCPView {
   state: "valid" | "stale" | "error" | "unknown" | "unconfigured";
   dashboard: DHCPDashboard | null;
   captured_at?: string;
+  scope?: string;
   valid_until?: string;
   cache_age_seconds: number;
   collection_ms: number;
@@ -75,6 +76,7 @@ export interface DHCPLeases {
   arp: DHCPBinding[] | null;
   arp_warning?: string;
   captured_at: string;
+  scope?: string;
   cached?: boolean;
   rate_limited?: boolean;
   retry_after_seconds?: number;

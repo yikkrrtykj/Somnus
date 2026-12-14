@@ -2,9 +2,12 @@ package dhcp
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"net"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -306,6 +309,18 @@ func (s *Service) Invalidate(ws string) {
 	st.mu.Unlock()
 }
 
+// bootID makes a read scope unique across restarts (R02).
+var bootID = func() string {
+	b := make([]byte, 6)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}()
+
+// scopeOf names one read scope of a Workspace: the configuration and
+// device the dashboard and lease reads of one epoch share. A pool view and
+// a lease view of different scopes are never one picture (RC.4 R02).
+func scopeOf(epoch uint64) string { return bootID + "-" + strconv.FormatUint(epoch, 10) }
+
 func resetWSStateLocked(st *wsState, fp string) {
 	st.epoch++
 	st.fingerprint = fp
@@ -321,23 +336,25 @@ func resetWSStateLocked(st *wsState, fp string) {
 
 // View is the published dashboard of one read with its freshness and host key status.
 type View struct {
-	Configured            bool       `json:"configured"`
-	Kind                  string     `json:"kind,omitempty"`
-	State                 string     `json:"state"` // valid, stale, error, unknown, unconfigured
-	Dashboard             *Dashboard `json:"dashboard"`
-	CapturedAt            string     `json:"captured_at,omitempty"`
-	ValidUntil            string     `json:"valid_until,omitempty"`
-	CacheAgeSeconds       float64    `json:"cache_age_seconds"`
-	CollectionMs          int64      `json:"collection_ms"`
-	Cached                bool       `json:"cached"`
-	Refreshing            bool       `json:"refreshing"`
-	RateLimited           bool       `json:"rate_limited,omitempty"`
-	RetryAfterSeconds     int        `json:"retry_after_seconds,omitempty"`
-	RefreshSeconds        int        `json:"refresh_seconds"`
-	SSHHostKeyStatus      string     `json:"ssh_host_key_status,omitempty"`
-	SSHHostKeyFingerprint string     `json:"ssh_host_key_fingerprint,omitempty"`
-	Error                 string     `json:"error,omitempty"`
-	ErrorAt               string     `json:"error_at,omitempty"`
+	Configured bool       `json:"configured"`
+	Kind       string     `json:"kind,omitempty"`
+	State      string     `json:"state"` // valid, stale, error, unknown, unconfigured
+	Dashboard  *Dashboard `json:"dashboard"`
+	CapturedAt string     `json:"captured_at,omitempty"`
+	// Scope: the read scope (see scopeOf) the dashboard belongs to.
+	Scope                 string  `json:"scope,omitempty"`
+	ValidUntil            string  `json:"valid_until,omitempty"`
+	CacheAgeSeconds       float64 `json:"cache_age_seconds"`
+	CollectionMs          int64   `json:"collection_ms"`
+	Cached                bool    `json:"cached"`
+	Refreshing            bool    `json:"refreshing"`
+	RateLimited           bool    `json:"rate_limited,omitempty"`
+	RetryAfterSeconds     int     `json:"retry_after_seconds,omitempty"`
+	RefreshSeconds        int     `json:"refresh_seconds"`
+	SSHHostKeyStatus      string  `json:"ssh_host_key_status,omitempty"`
+	SSHHostKeyFingerprint string  `json:"ssh_host_key_fingerprint,omitempty"`
+	Error                 string  `json:"error,omitempty"`
+	ErrorAt               string  `json:"error_at,omitempty"`
 }
 
 func refreshOf(cfg Config) int {
@@ -365,7 +382,7 @@ func populateSSHHostKeyView(v *View, cfg Config, lastErr string) {
 
 func (s *Service) view(cfg Config, st *wsState, now time.Time, cached, refreshing bool) View {
 	refresh := refreshOf(cfg)
-	v := View{Configured: true, Kind: cfg.Kind, RefreshSeconds: refresh, Cached: cached, Refreshing: refreshing}
+	v := View{Configured: true, Kind: cfg.Kind, RefreshSeconds: refresh, Cached: cached, Refreshing: refreshing, Scope: scopeOf(st.epoch)}
 	populateSSHHostKeyView(&v, cfg, st.lastErr)
 	if st.lastErr != "" {
 		v.Error, v.ErrorAt = st.lastErr, timefmt.Format(st.lastErrAt)
@@ -616,6 +633,7 @@ func (s *Service) totalTimeout() time.Duration {
 type LeaseView struct {
 	Leases
 	CapturedAt        string `json:"captured_at"`
+	Scope             string `json:"scope,omitempty"`
 	Cached            bool   `json:"cached,omitempty"`
 	RateLimited       bool   `json:"rate_limited,omitempty"`
 	RetryAfterSeconds int    `json:"retry_after_seconds,omitempty"`
@@ -704,6 +722,7 @@ func (s *Service) Leases(ctx context.Context, ws string) (LeaseView, error) {
 		st.mu.Unlock()
 		return LeaseView{}, fail(ErrScopeChanged, "configuration or scope changed during read")
 	}
+	lv.Scope = scopeOf(startEpoch)
 	cp := lv
 	st.lastLeases = &cp
 	st.lastLeasesAt = end

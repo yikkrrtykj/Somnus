@@ -25,6 +25,8 @@ const (
 	LevelGood = "good"
 	LevelWarn = "warn"
 	LevelBad  = "bad"
+	// LevelUnknown: the utilization could not be computed (R02).
+	LevelUnknown = "unknown"
 )
 
 // MaxBindings bounds a lease or ARP table (V1: 65536).
@@ -88,6 +90,10 @@ type Binding struct {
 	Interface string `json:"interface,omitempty"`  // Vlan10 (L3 interface, never a switch port)
 	// ARP ("show ip arp") columns: age in minutes, nil for "-" (own).
 	AgeMinutes *int `json:"age_minutes,omitempty"`
+	// Inactive: the device printed a lease state other than Active
+	// (Selecting, Expired, ...): listed, never counted as an active lease
+	// (RC.4 R02). A row without a state column is as printed.
+	Inactive bool `json:"inactive,omitempty"`
 }
 
 // leaseColumns: <client-id> <expiration> <type> [<state> [<interface>]].
@@ -167,6 +173,16 @@ func finish(p *Pool) {
 		p.Utilization = round1(float64(p.Leased) / float64(usable) * 100)
 	}
 	p.Level = level(p.Utilization)
+	// R02: a value derived from a count the device did not give is
+	// unknown too (never computed from a 0 stand-in).
+	if slices.ContainsFunc(p.Unknown, func(k string) bool { return k == "total" || k == "leased" || k == "excluded" }) {
+		for _, k := range []string{"available", "utilization"} {
+			if !slices.Contains(p.Unknown, k) {
+				p.Unknown = append(p.Unknown, k)
+			}
+		}
+		p.Available, p.Utilization, p.Level = 0, 0, LevelUnknown
+	}
 	if p.ExcludedAddresses == nil {
 		p.ExcludedAddresses = []string{}
 	}
@@ -340,7 +356,7 @@ func AttachPoolAddresses(pools []Pool, excluded, conflicts []string) {
 				pools[i].Conflicts = append(pools[i].Conflicts, a.String())
 			}
 		}
-		if len(pools[i].Conflicts) > 0 && pools[i].Level == LevelGood {
+		if len(pools[i].Conflicts) > 0 && (pools[i].Level == LevelGood || pools[i].Level == LevelUnknown) {
 			pools[i].Level = LevelWarn
 		}
 	}
@@ -500,6 +516,7 @@ func ParseCiscoBindings(text string) []Binding {
 		b := Binding{IP: a.String(), Detail: detail}
 		if c := leaseColumns.FindStringSubmatch(detail); c != nil {
 			b.ClientID, b.Expires, b.Type, b.State, b.Interface = c[1], c[2], c[3], c[4], c[5]
+			b.Inactive = b.State != "" && !strings.EqualFold(b.State, "active")
 			if mac := MACFromClientID(b.ClientID); mac != "" {
 				b.MAC, b.MACSource = mac, "client_id_type1"
 			}

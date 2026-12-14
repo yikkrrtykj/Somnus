@@ -80,11 +80,11 @@ func TestAmbiguousVLANStaysUnknown(t *testing.T) {
 // A count the device did not print is unknown, never 0.
 func TestPoolMissingCountsAreUnknown(t *testing.T) {
 	pools := ParseCiscoPools("Pool X :\n Total addresses                : 254\n 1 subnet is currently in the pool :\n 10.1.0.11  10.1.0.1 - 10.1.0.254  0 / 0 / 254\n")
-	if len(pools) != 1 || !reflect.DeepEqual(pools[0].Unknown, []string{"leased", "excluded"}) {
+	if len(pools) != 1 || !reflect.DeepEqual(pools[0].Unknown, []string{"leased", "excluded", "available", "utilization"}) || pools[0].Level != LevelUnknown {
 		t.Fatalf("unknown %+v", pools)
 	}
 	MarkPoolsUnknown(pools, "conflicts", "conflicts")
-	if !reflect.DeepEqual(pools[0].Unknown, []string{"leased", "excluded", "conflicts"}) {
+	if !reflect.DeepEqual(pools[0].Unknown, []string{"leased", "excluded", "available", "utilization", "conflicts"}) {
 		t.Fatalf("mark %v", pools[0].Unknown)
 	}
 }

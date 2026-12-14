@@ -42,14 +42,41 @@ export function comparePools(a: DHCPPool, b: DHCPPool): number {
 
 // V1 address map states, plus "arp": seen in ARP without a lease (an ARP
 // entry is never counted as a DHCP lease).
-export type AddrState = "conflict" | "reserved-used" | "excluded" | "used" | "arp" | "pool";
-export function addressState(ip: string, s: { conflicts: Set<string>; excluded: Set<string>; leased: Set<string>; arp: Set<string> }): AddrState {
+export type AddrState = "conflict" | "reserved-used" | "excluded" | "used" | "arp" | "unknown" | "pool";
+
+// What the map knows (RC.4 R02): an address is confirmed free ("pool")
+// only when the leases, the excluded addresses, the conflicts and the ARP
+// table were all read; otherwise an address without positive evidence is
+// "unknown", never free. An inactive lease (Selecting, Expired) is not an
+// active lease either.
+export interface AddrEvidence {
+  conflicts: Set<string>;
+  excluded: Set<string>;
+  leased: Set<string>;
+  arp: Set<string>;
+  inactive?: Set<string>;
+  known: { leases: boolean; excluded: boolean; conflicts: boolean; arp: boolean };
+}
+
+export function addressState(ip: string, s: AddrEvidence): AddrState {
   if (s.conflicts.has(ip)) return "conflict";
   if (s.excluded.has(ip)) return s.leased.has(ip) || s.arp.has(ip) ? "reserved-used" : "excluded";
   if (s.leased.has(ip)) return "used";
   if (s.arp.has(ip)) return "arp";
+  const k = s.known;
+  if (!k.leases || !k.excluded || !k.conflicts || !k.arp || s.inactive?.has(ip)) return "unknown";
   return "pool";
 }
+
+// An active lease: no state column, or "Active" (R02).
+export const activeLease = (state?: string) => !state || state.toLowerCase() === "active";
+
+// Summary values the device did not fully give (R02): shown as "—".
+export const summaryUnknown = (unknown: string[] | null | undefined, k: string) => (unknown ?? []).includes(k);
+
+// Leases belong to the pool view only when both come from one read scope
+// (same configuration and device); a missing scope is not a match.
+export const sameScope = (a?: string, b?: string) => !!a && !!b && a === b;
 
 // The addresses of a range, grouped by /24; null past a bound (a map of
 // thousands of cells helps no one).
