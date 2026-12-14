@@ -12070,7 +12070,8 @@
             "enum": [
               "good",
               "warn",
-              "bad"
+              "bad",
+              "unknown"
             ]
           },
           "excluded_addresses": {
@@ -12090,6 +12091,32 @@
             "items": {
               "type": "string"
             }
+          },
+          "vlan": {
+            "type": "integer",
+            "description": "VLAN of the one SVI whose subnet holds the whole range (running-config evidence only)."
+          },
+          "interface": {
+            "type": "string"
+          },
+          "interface_address": {
+            "type": "string"
+          },
+          "unknown": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "total",
+                "leased",
+                "excluded",
+                "available",
+                "utilization",
+                "excluded_addresses",
+                "conflicts"
+              ]
+            },
+            "description": "Values the device did not give, and values derived from them: shown as unknown, never 0."
           }
         },
         "additionalProperties": false,
@@ -12175,6 +12202,21 @@
               },
               "attention": {
                 "type": "integer"
+              },
+              "unknown": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "total",
+                    "leased",
+                    "excluded",
+                    "available",
+                    "utilization",
+                    "conflict_count"
+                  ]
+                },
+                "description": "Totals missing an input in at least one pool: shown as unknown, never summed from 0 stand-ins."
               }
             },
             "additionalProperties": false,
@@ -12277,6 +12319,10 @@
           },
           "error_at": {
             "type": "string"
+          },
+          "scope": {
+            "type": "string",
+            "description": "Read scope (configuration and device of one Workspace epoch). A lease view joins the pool view only with the same scope."
           }
         },
         "additionalProperties": false,
@@ -12342,6 +12388,10 @@
                   "type": "integer",
                   "minimum": 0,
                   "description": "ARP age; absent for the device's own entries (-)."
+                },
+                "inactive": {
+                  "type": "boolean",
+                  "description": "The printed lease state is not Active (Selecting, Expired, ...): never counted as an active lease."
                 }
               },
               "additionalProperties": false,
@@ -12398,6 +12448,10 @@
                   "type": "integer",
                   "minimum": 0,
                   "description": "ARP age; absent for the device's own entries (-)."
+                },
+                "inactive": {
+                  "type": "boolean",
+                  "description": "The printed lease state is not Active (Selecting, Expired, ...): never counted as an active lease."
                 }
               },
               "additionalProperties": false,
@@ -12421,6 +12475,10 @@
           },
           "retry_after_seconds": {
             "type": "integer"
+          },
+          "scope": {
+            "type": "string",
+            "description": "Read scope of the lease read (see DHCPView.scope)."
           }
         },
         "additionalProperties": false,
