@@ -630,6 +630,24 @@ test("topology on real data: URL-selected Inspector with Ping and ports, port ev
     await expect(page.getByTestId("view-topology")).toHaveAttribute("data-status", "valid");
     await page.waitForTimeout(1000);
   }
+  // RC.4 I: the business main chain by default: configured ISP lines and
+  // the HA pair joined by dashed logical links, discovered links solid; the
+  // discovered graph is one click away.
+  const canvas = page.getByTestId("topo-canvas");
+  await expect(canvas).toHaveAttribute("data-mode", "business");
+  await expect(page.getByTestId("topo-legend")).toBeVisible();
+  expect(Number(await canvas.getAttribute("data-logical"))).toBeGreaterThanOrEqual(4); // 2 ISP lines × 2 firewall units
+  const physical = Number(await canvas.getAttribute("data-physical"));
+  await shot(page, "topology-business-1080p-en-US");
+  await page.getByTestId("topo-view-discovered").click();
+  await expect(page).toHaveURL(/view=discovered/);
+  await expect(canvas).toHaveAttribute("data-mode", "discovered");
+  await expect(page.getByTestId("topo-legend")).toHaveCount(0);
+  // The business view draws every discovered link between the devices it
+  // shows, and no more (no invented cable).
+  expect(physical).toBe(Number(await canvas.getAttribute("data-physical")));
+  await page.getByTestId("topo-view-business").click();
+  await expect(canvas).toHaveAttribute("data-mode", "business");
   const ns = await nodes(page);
   const core = ns.find((n) => n.name === "core-1");
   if (!core) throw new Error("no core-1");

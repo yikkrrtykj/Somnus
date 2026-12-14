@@ -991,7 +991,12 @@ const enUS: Messages = {
       openPing: "Ping screen",
     },
     topo: {
-      layer: { edge: "Edge / ISP", firewall: "Firewall", core: "Core", access: "Distribution / access", other: "Servers & other", unlinked: "No links found" },
+      viewMode: "Topology view",
+      views: { business: "Business chain", discovered: "Discovered" },
+      legendPhysical: "Discovered physical link",
+      legendLogical: "Configured relation (not confirmed by discovery)",
+      firewall: "Firewall",
+      layer: { edge: "Edge / ISP", firewall: "Firewall", core: "Core", access: "Distribution / access", other: "Servers & other", unlinked: "No links found", isp: "ISP", server: "Servers", accessN: "Access (level {{n}})" },
       unlinked: "{{n}} devices without discovered links",
       unlinkedNote: "No link evidence was discovered for these devices; they sit in a separate bottom row. Roles only place devices in layers and never create links.",
       portUnnamed: "(unnamed port)",
