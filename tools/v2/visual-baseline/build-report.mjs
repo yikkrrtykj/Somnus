@@ -70,6 +70,21 @@ const r3Section = !r3.length
 ${r3.map((r) => `<tr><td>${esc(r.stage ?? "")}</td><td>${esc(r.view ?? "")}</td><td>${esc(r.size ?? "")}</td><td>${esc(r.lang ?? "")}</td><td>${esc(r.user ?? "")}</td><td>${num(r.bound)}/${num(r.ipVisible)}</td><td>${r.chartH ? `${r.chartH.n}× ${r.chartH.min}–${r.chartH.max}` : ""}</td><td>${r.seatFontPx ? Math.round(r.seatFontPx * 10) / 10 : ""}</td><td>${num(r.contentBottomPct)}</td><td>${esc(r.ymax ?? "")}</td><td>${esc(r.step ?? "")}</td><td>${num(r.overflowX)}/${num(r.overflowY)}</td><td>${(r.clipped ?? []).length}</td><td>${num(r.overlaps)}</td><td>${num(r.links)}</td><td>${r.file ? `<a href="ui-r3/${esc(r.file)}" target="_blank" style="color:#7dd3fc">查看</a>` : ""}</td></tr>`).join("\n")}
 </table></div>
 <div class="grid" style="margin-top:12px">${r3.filter((r) => r.file).map((r) => `<div class="card"><img loading="lazy" src="ui-r3/${esc(r.file)}" data-full="ui-r3/${esc(r.file)}"><div class="m"><b>${esc(r.stage)} / ${esc(r.view)}</b><br><span class="muted">${esc(r.size)} · ${esc(r.lang)} · ${esc(r.user ?? "")}</span></div></div>`).join("\n")}</div>`;
+// RC.4 (Issue #201): the named K3 captures and their recorded facts.
+const r4File = join(out, "rc4.jsonl");
+const r4 = existsSync(r4File) ? readFileSync(r4File, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+const r4Shots = r4.filter((r) => typeof r.file === "string" && r.file.endsWith(".png"));
+const r4Facts = r4.filter((r) => !(typeof r.file === "string" && r.file.endsWith(".png")));
+const factText = (r) => esc(JSON.stringify(Object.fromEntries(Object.entries(r).filter(([k]) => k !== "file"))));
+const r4Section = !r4.length
+  ? ""
+  : `<h2 id="rc4">RC.4 命名截图（真实二进制，3840×2160 物理像素）</h2>
+<p>${r4Shots.length} 张；横向溢出 ${r4Shots.filter((r) => r.overflowX > 0).length}，纵向溢出 ${r4Shots.filter((r) => r.overflowY > 0).length}，页面错误 ${r4Shots.filter((r) => (r.errors ?? []).length).length}。</p>
+<table><tr><th>截图</th><th>记录的事实</th></tr>
+${r4Shots.map((r) => `<tr><td><a href="rc4/${esc(r.file)}" target="_blank" style="color:#7dd3fc">${esc(r.file)}</a></td><td><code>${factText(r)}</code></td></tr>`).join("\n")}
+${r4Facts.map((r) => `<tr><td>${esc(r.file ?? "")}</td><td><code>${factText(r)}</code></td></tr>`).join("\n")}
+</table>
+<div class="grid" style="margin-top:12px">${r4Shots.map((r) => `<div class="card"><img loading="lazy" src="rc4/${esc(r.file)}" data-full="rc4/${esc(r.file)}"><div class="m"><b>${esc(r.file)}</b></div></div>`).join("\n")}</div>`;
 const pairSection = !pairs.length
   ? ""
   : `<h2 id="pairs">修改前后对照（同一截图位置）</h2>
@@ -93,7 +108,7 @@ select{background:#111827;color:#e2e8f0;border:1px solid #334155;border-radius:4
 code{color:#fda4af}
 </style></head><body>
 <header><b>Monitor V2.0 RC.3 视觉基线审查册</b><span class="muted">已验收基线 ${esc(baseline)} · 截图提交 ${esc(head)} · 生成于 ${esc(new Date().toISOString())}</span>
-<nav><a href="#summary">概要</a><a href="#findings">问题报告</a><a href="#coverage">覆盖与 NOT VERIFIED</a><a href="#matrix">覆盖矩阵</a><a href="#inventory">页面清单</a><a href="#gallery">截图</a>${r3.length ? `<a href="#uir3">UI-R3</a>` : ""}${pairs.length ? `<a href="#pairs">修改前后</a>` : ""}</nav></header>
+<nav><a href="#summary">概要</a><a href="#findings">问题报告</a><a href="#coverage">覆盖与 NOT VERIFIED</a><a href="#matrix">覆盖矩阵</a><a href="#inventory">页面清单</a><a href="#gallery">截图</a>${r3.length ? `<a href="#uir3">UI-R3</a>` : ""}${r4.length ? `<a href="#rc4">RC.4</a>` : ""}${pairs.length ? `<a href="#pairs">修改前后</a>` : ""}</nav></header>
 <main>
 <h2 id="summary">概要</h2>
 <p>真实 Go 二进制 + SQLite + 内嵌 React 构建，确定性模拟 Prometheus（Blackbox ICMP 与 SNMP 原始样本）、模拟 Cisco IOS（Telnet / SSH）。共 <b>${shots.length}</b> 次截图，成功 <b class="ok">${ok.length}</b>，失败 <b class="${failed.length ? "nv" : "ok"}">${failed.length}</b>；验收项 VERIFIED ${verifiedN} / ${cov.length}。问题 ${findings.issues.length} 条：${["P0", "P1", "P2", "P3"].map((p) => `${p} ${findings.issues.filter((f) => f.severity === p).length}`).join(" · ")}。</p>
@@ -122,6 +137,7 @@ ${inventory.pages.map((p) => `<tr><td>${esc(p.id)}</td><td><code>${esc(p.route)}
 <div class="grid" id="g">${shots.map((s) => `<div class="card" data-s="${esc(s.scenario)}" data-z="${esc(s.size)}" data-l="${esc(s.lang)}" data-w="${s.overflowX > 0 || (s.console ?? []).length ? 1 : 0}">${s.ok ? `<img loading="lazy" src="shots/${esc(s.file)}" data-full="shots/${esc(s.file)}">` : `<div class="m nv" style="height:170px">截图失败<br>${esc(s.error)}</div>`}
 <div class="m"><b>${esc(s.scenario)} / ${esc(s.view)}</b><br><span class="muted">${esc(s.size)} · ${esc(s.lang)} · ${esc(s.user)} · <code>${esc(s.url ?? s.route ?? "")}</code></span>${s.overflowX > 0 ? `<br><span class="warn">横向溢出 ${s.overflowX}px</span>` : ""}${(s.console ?? []).length ? `<br><span class="warn">控制台 ${s.console.length} 条：${esc(s.console[0])}</span>` : ""}${s.note ? `<br>${esc(s.note)}` : ""}</div></div>`).join("\n")}</div>
 ${r3Section}
+${r4Section}
 ${pairSection}
 </main>
 <div id="lb"><p></p><img></div>
