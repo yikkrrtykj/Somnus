@@ -16,4 +16,4 @@ rm -rf "$out"
 cd "$repo/web"
 npx vite build
 VB_OUT="$out" npx playwright test -c visual-baseline/playwright.config.ts --trace off
-node "$repo/tools/v2/visual-baseline/build-report.mjs" "$out" 6b8e268 "$(git -C "$repo" rev-parse --short=12 HEAD)"
+node "$repo/tools/v2/visual-baseline/build-report.mjs" "$out" 60547d8 "$(git -C "$repo" rev-parse --short=12 HEAD)"

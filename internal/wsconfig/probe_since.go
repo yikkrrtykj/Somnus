@@ -19,66 +19,113 @@ const maxProbeSinceRevisions = 200
 // run of revisions configuring that probe began (RC.4 R03): history of the
 // address from before that time belongs to an earlier configuration (a
 // server since moved to another address, an address since given to
-// another server) and is not this probe's. Every revision is activated
-// when written (writeRevisionTx), so created_at is its activation time.
-// A run also ends where the address changed owner (see probeKeysOf).
-// Keys not configured by the active revision, and Workspaces without a
-// managed (schema 2) revision, are absent: their start cannot be proved.
+// another server) and is not this probe's.
+//
+// The start is when the runtime took the revision, not when it was
+// written: a revision is written (and becomes the configured revision)
+// when an Apply starts, while the old runtime keeps probing until the
+// operation is applied. Only revisions with an operation that reached
+// applied or recovered count, at that operation's completion time
+// (config_operations.updated_at, frozen once final). A revision that is
+// pending, failed (its recovery restores the earlier content as a new
+// revision) or written without an operation proves nothing: it may keep a
+// run going when its owner is the same, but never starts one.
+//
+// A run ends where the address changed owner (see probeKeysOf), where a
+// revision is missing or does not decode, or at the walk's bound. Keys
+// with no applied revision in their run, keys not configured by the
+// active revision, and Workspaces without managed (schema 2) revisions
+// are absent: their start cannot be proved, and callers leave them empty.
 func ProbeSince(ctx context.Context, db *sql.DB, ws string) (map[string]time.Time, int, error) {
-	rows, err := db.QueryContext(ctx, `SELECT c.revision, c.schema_version, c.body, c.created_at FROM workspace_config c
+	rows, err := db.QueryContext(ctx, `SELECT c.revision, c.schema_version, c.body FROM workspace_config c
 		JOIN workspaces w ON w.id = c.workspace_id AND c.revision <= w.config_revision
 		WHERE c.workspace_id = ? ORDER BY c.revision DESC LIMIT ?`, ws, maxProbeSinceRevisions)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
 	type rev struct {
 		n      int
 		schema int
 		body   string
-		at     string
 	}
 	var revs []rev
 	for rows.Next() {
 		var r rev
-		if err := rows.Scan(&r.n, &r.schema, &r.body, &r.at); err != nil {
+		if err := rows.Scan(&r.n, &r.schema, &r.body); err != nil {
+			rows.Close()
 			return nil, 0, err
 		}
 		revs = append(revs, r)
 	}
 	if err := rows.Err(); err != nil {
+		rows.Close()
 		return nil, 0, err
 	}
+	rows.Close()
 	out := map[string]time.Time{}
 	if len(revs) == 0 {
 		return out, 0, nil
 	}
-	active := revs[0].n
+	active, oldest := revs[0].n, revs[len(revs)-1].n
+	took, err := appliedAt(ctx, db, ws, oldest, active)
+	if err != nil {
+		return nil, 0, err
+	}
 	var live map[string]string // keys still in an unbroken run → owner
 	for i, r := range revs {
 		if i > 0 && r.n != revs[i-1].n-1 {
 			break // a gap: nothing older is provable
 		}
-		at, perr := timefmt.Parse(r.at)
 		keys, ok := probeKeysOf(r.schema, r.body)
-		if !ok || perr != nil {
+		if !ok {
 			break
 		}
 		if live == nil {
 			live = keys
 		}
+		at, applied := took[r.n]
 		for k, owner := range live {
 			if o, ok := keys[k]; !ok || o != owner {
 				delete(live, k) // the run of k ended at the newer revision
 				continue
 			}
-			out[k] = at
+			if applied {
+				out[k] = at
+			}
 		}
 		if len(live) == 0 {
 			break
 		}
 	}
 	return out, active, nil
+}
+
+// appliedAt maps each revision in [from, to] that a configuration
+// operation brought to the runtime (applied, or recovered for a recovery
+// revision) to when that operation completed.
+func appliedAt(ctx context.Context, db *sql.DB, ws string, from, to int) (map[int]time.Time, error) {
+	rows, err := db.QueryContext(ctx, `SELECT to_revision, updated_at FROM config_operations
+		WHERE workspace_id = ? AND state IN ('applied', 'recovered') AND to_revision BETWEEN ? AND ?`, ws, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]time.Time{}
+	for rows.Next() {
+		var n int
+		var at string
+		if err := rows.Scan(&n, &at); err != nil {
+			return nil, err
+		}
+		t, err := timefmt.Parse(at)
+		if err != nil {
+			return nil, err
+		}
+		if prev, ok := out[n]; !ok || t.Before(prev) {
+			out[n] = t
+		}
+	}
+	return out, rows.Err()
 }
 
 // probeKeysOf returns the ISP gateway and game server probe keys a stored

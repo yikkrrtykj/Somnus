@@ -95,7 +95,12 @@ jobs:
         if: always()
         env:
           VB_BEFORE: ${{ inputs.before_ref != '' && '/tmp/visual-baseline-before' || '' }}
-        run: node tools/v2/visual-baseline/build-report.mjs "$VB_OUT" 6b8e268 "${HEAD_SHA::12}"
+        # The comparison baseline is the ref the before shots were taken from
+        # (resolved to its commit); without one it is the RC.3 main 60547d8.
+        run: |
+          BASE=60547d8
+          if [ -d before-src/.git ]; then BASE=$(git -C before-src rev-parse --short=7 HEAD); fi
+          node tools/v2/visual-baseline/build-report.mjs "$VB_OUT" "$BASE" "${HEAD_SHA::12}"
       - name: Upload the review book
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

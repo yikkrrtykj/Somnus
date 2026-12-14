@@ -19,7 +19,7 @@ func TestProbeTrendGatewayProbe(t *testing.T) {
 	f.series = append(f.series, probes(map[string]string{"job": "infra-srv-ping", "target_ip": "198.51.100.11"},
 		now.Add(-15*time.Minute), now, 2*time.Second, always(1), nil, 40)...)
 	h := NewHistorian(f, nil)
-	seg, err := h.ProbeTrend(context.Background(), "infra-srv-ping", "198.51.100.10", now.Add(-15*time.Minute), now, 2*time.Second)
+	seg, err := h.ProbeTrend(context.Background(), "demo", "infra-srv-ping", "198.51.100.10", now.Add(-15*time.Minute), now, 2*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,15 +37,15 @@ func TestProbeTrendRefusesIdentityTargets(t *testing.T) {
 	h := NewHistorian(&rangeFake{}, nil)
 	now := time.Now()
 	for _, job := range []string{"player-ping", "custom-ping", "infra-core-ping", "nope"} {
-		_, err := h.ProbeTrend(context.Background(), job, "10.0.0.1", now.Add(-time.Minute), now, time.Second)
+		_, err := h.ProbeTrend(context.Background(), "demo", job, "10.0.0.1", now.Add(-time.Minute), now, time.Second)
 		if apperr.As(err).Code != apperr.CodeBadRequest {
 			t.Fatalf("%s: want bad request, got %v", job, err)
 		}
 	}
-	if _, err := h.ProbeTrend(context.Background(), "infra-srv-ping", "10.0.0.1", now.Add(-2*time.Hour), now, time.Second); apperr.As(err).Code != apperr.CodeBadRequest {
+	if _, err := h.ProbeTrend(context.Background(), "demo", "infra-srv-ping", "10.0.0.1", now.Add(-2*time.Hour), now, time.Second); apperr.As(err).Code != apperr.CodeBadRequest {
 		t.Fatalf("unbounded range accepted: %v", err)
 	}
-	if _, err := h.ProbeTrend(context.Background(), "infra-srv-ping", "not-an-ip", now.Add(-time.Minute), now, time.Second); err == nil {
+	if _, err := h.ProbeTrend(context.Background(), "demo", "infra-srv-ping", "not-an-ip", now.Add(-time.Minute), now, time.Second); err == nil {
 		t.Fatal("invalid address accepted")
 	}
 }

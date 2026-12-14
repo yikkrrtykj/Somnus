@@ -96,7 +96,7 @@ func (s *Server) keyHistory(ctx context.Context, ws string, keys []string, start
 	// A configured gateway probe that is not a Ping view target (game
 	// servers, ISP gateways) is read as its probe: job + target_ip, the
 	// attribution of the live gateway reading.
-	since := s.probeSince(ctx, ws, uniq, end)
+	since := s.probeSince(ctx, ws)
 	var viewKeys []string
 	for _, k := range uniq {
 		if _, ok := v.Target(k); ok {
@@ -119,7 +119,7 @@ func (s *Server) keyHistory(ctx context.Context, ws string, keys []string, start
 			continue
 		}
 		job, addr, _ := strings.Cut(k, "|")
-		seg, err := s.deps.History.ProbeTrend(ctx, job, addr, from, end, interval(job))
+		seg, err := s.deps.History.ProbeTrend(ctx, ws, job, addr, from, end, interval(job))
 		if err == nil {
 			apply([]ping.HistorySeries{{Key: k, Segments: []ping.HistorySegment{seg}}})
 		}
@@ -213,36 +213,21 @@ func (s *Server) eventTrend(w http.ResponseWriter, r *http.Request, rc *requestC
 	return nil
 }
 
-// probeSince returns when each probe key's configuration began: from the
-// managed revision history (wsconfig.ProbeSince); a key it cannot prove
-// (a file-configured Workspace) starts when this process first served it,
-// so history from before a restart is not claimed without proof.
-func (s *Server) probeSince(ctx context.Context, ws string, keys []string, now time.Time) map[string]time.Time {
-	out := map[string]time.Time{}
-	var proved map[string]time.Time
-	if s.deps.Store != nil {
-		if m, _, err := wsconfig.ProbeSince(ctx, s.deps.Store.Reader(), ws); err == nil {
-			proved = m
-		}
+// probeSince returns when each probe key's configuration began, from the
+// managed revision history as the runtime took it (wsconfig.ProbeSince).
+// A key it cannot prove (a file-configured Workspace, a revision not yet
+// applied, a failed read) is absent: its trend is unattributed and left
+// empty, never started at an HTTP request time or a commit time.
+func (s *Server) probeSince(ctx context.Context, ws string) map[string]time.Time {
+	if s.deps.Store == nil {
+		return nil
 	}
-	s.trend.mu.Lock()
-	defer s.trend.mu.Unlock()
-	if s.trend.seen == nil {
-		s.trend.seen = map[string]map[string]time.Time{}
-	}
-	seen := map[string]time.Time{}
-	for _, k := range keys {
-		if at, ok := proved[k]; ok {
-			out[k] = at
-			continue
+	m, _, err := wsconfig.ProbeSince(ctx, s.deps.Store.Reader(), ws)
+	if err != nil {
+		if s.deps.Logger != nil {
+			s.deps.Logger.Warn("event trend: probe history start unavailable", "workspace", ws, "error", err)
 		}
-		at, ok := s.trend.seen[ws][k]
-		if !ok {
-			at = now
-		}
-		seen[k], out[k] = at, at
+		return nil
 	}
-	// Bounded: only the keys of the current read are remembered.
-	s.trend.seen[ws] = seen
-	return out
+	return m
 }

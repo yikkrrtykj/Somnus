@@ -3037,10 +3037,14 @@
                     "data": {
                       "type": "object",
                       "additionalProperties": true
+                    },
+                    "expired": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
-                    "data"
+                    "data",
+                    "expired"
                   ],
                   "additionalProperties": false
                 }

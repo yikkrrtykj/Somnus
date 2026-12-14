@@ -16,7 +16,7 @@ if (!out) {
   console.error("usage: build-report.mjs <VB_OUT> [baseline-sha screenshot-sha]");
   process.exit(2);
 }
-const baseline = process.argv[3] ?? "6b8e268";
+const baseline = process.argv[3] ?? "60547d8";
 const head = process.argv[4] ?? "unknown";
 const read = (f) => JSON.parse(readFileSync(join(here, f), "utf8"));
 const inventory = read("inventory.json");
@@ -136,8 +136,8 @@ code{color:#fda4af}
 <main>
 <h2 id="summary">概要</h2>
 <p>真实 Go 二进制 + SQLite + 内嵌 React 构建，确定性模拟 Prometheus（Blackbox ICMP 与 SNMP 原始样本）、模拟 Cisco IOS（Telnet / SSH）。共 <b>${shots.length}</b> 次截图，成功 <b class="ok">${ok.length}</b>，失败 <b class="${failed.length ? "nv" : "ok"}">${failed.length}</b>；验收项 VERIFIED ${verifiedN} / ${cov.length}。问题 ${findings.issues.length} 条：${["P0", "P1", "P2", "P3"].map((p) => `${p} ${findings.issues.filter((f) => f.severity === p).length}`).join(" · ")}。</p>
-<p class="muted">${esc(findings.preface ?? "")}</p>
 <h2 id="findings">RC.3 视觉基线问题（历史记录；关闭账本见 Issue #201）</h2>
+<p class="muted">RC.3 研究阶段原说明（历史，提交号指当时的基线，不是本册对照基线）：${esc(findings.preface ?? "")}</p>
 ${findings.issues.map((f) => `<div class="finding" id="${esc(f.id)}"><span class="pill" style="background:${sev[f.severity]}">${esc(f.severity)}</span> <b>${esc(f.id)} ${esc(f.title)}</b> <span class="muted">· ${esc(f.area)} · ${f.backend ? "涉及后端" : "仅前端"} · ${esc(f.confidence)}</span>
 <p><b>现象</b>：${esc(f.observation)}<br><b>影响</b>：${esc(f.impact)}<br><b>建议</b>：${esc(f.suggestion)}<br><b>源码</b>：${f.source.map((s) => `<code>${esc(s)}</code>`).join("，")}</p>
 <div class="ev">${f.evidence.map((e) => `<img loading="lazy" src="shots/${esc(e)}" title="${esc(e)}" data-full="shots/${esc(e)}">`).join("")}</div></div>`).join("\n")}
