@@ -35,8 +35,20 @@ function vbFixture(): string {
       d.observation.interfaces = [
         { if_index: 3, name: "ethernet0/1", if_type: 6 },
         { if_index: 4, name: "ethernet0/2", if_type: 6 },
+        // RC.4: up to five ISP lines.
+        { if_index: 5, name: "ethernet0/3", if_type: 6 },
+        { if_index: 6, name: "ethernet0/4", if_type: 6 },
+        { if_index: 7, name: "ethernet0/5", if_type: 6 },
       ];
       d.observation.complete_interfaces = true;
+    }
+    // RC.4 I: the core is a two-member stack (ENTITY-MIB stack members).
+    if (d.ref === "core") {
+      d.observation.components = [
+        { class: "stack_member", slot: "1", serial: "FOCDEMO0001", model: "C9300-48P", role: "active" },
+        { class: "stack_member", slot: "2", serial: "FOCDEMO0011", model: "C9300-48P", role: "standby" },
+      ];
+      d.observation.complete_components = true;
     }
   }
   // The two HA units, so their sysHAStatus binds to a device (B2-R01).

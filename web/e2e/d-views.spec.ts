@@ -289,7 +289,8 @@ async function tournamentLayouts(browser: Browser, sess: Awaited<ReturnType<type
         // RC.4 D5: one fixed 0-10 ms axis.
         await expect(screen).toHaveAttribute("data-ymax", "10");
         // UX-03 / RC.4 D1: with Prometheus answering there is no notice.
-        await expect(page.getByTestId("screen-source")).toHaveCount(0);
+        await expect(page.getByTestId("screen-source")).toHaveAttribute("data-source", "ok");
+        await expect(page.getByTestId("screen-source")).toBeHidden();
         // RC.4 D1: no navigation, Workspace switcher or product title.
         await expect(page.getByTestId("workspace-select")).toHaveCount(0);
         await expect(page.getByTestId("top-infra")).toHaveCount(0);

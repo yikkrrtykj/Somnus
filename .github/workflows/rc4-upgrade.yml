@@ -1,0 +1,119 @@
+name: RC.4 upgrade from the reviewed RC.3 candidate
+
+# Issue #201 (RC.4 Phase L): the real cross-version upgrade. The reviewed
+# RC.3 candidate package (2.0.0-rc.3+gde68d79488bf, the artifact handed to
+# the Owner, SHA256 recorded in Issue #199) is downloaded unchanged and
+# verified against its recorded checksum, installed on this blank runner
+# with the real systemd units, then upgraded to the RC.4 package built from
+# the exact PR head and rolled back to RC.3 at program level. Same
+# acceptance driver as the release job (tools/v2/acceptance). Qualification
+# evidence for RC.4 only: not one of the V1/V2/Phase 0 gates, because the
+# RC.3 artifact expires (2027-01-12) and this job must not block later work.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/rc4-upgrade.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: rc4-upgrade-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RC3_RUN: "49154480149"
+  RC3_ARTIFACT: "16692319908"
+  RC3_VERSION: "2.0.0-rc.3+gde68d79488bf"
+  RC3_SHA256_AMD64: "37983835d3036ec971e425f999eb4c8fe2a3d4330f7f2c3b1f76015bf5969a4a"
+
+jobs:
+  upgrade:
+    name: RC.3 candidate to RC.4 upgrade and rollback (real systemd)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.26.x'
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: The reviewed RC.3 candidate, unchanged
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/rc3"
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${RC3_ARTIFACT}" --jq '"\(.name) run=\(.workflow_run.id) expired=\(.expired)"' | tee "$RUNNER_TEMP/rc3/artifact.txt"
+          grep -q "run=${RC3_RUN} expired=false" "$RUNNER_TEMP/rc3/artifact.txt"
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${RC3_ARTIFACT}/zip" > "$RUNNER_TEMP/rc3/rc3.zip"
+          (cd "$RUNNER_TEMP/rc3" && unzip -q rc3.zip)
+          f="$RUNNER_TEMP/rc3/monitor-v2-${RC3_VERSION}-linux-amd64.tar.gz"
+          echo "${RC3_SHA256_AMD64}  ${f}" | sha256sum -c -
+          grep -F "monitor-v2-${RC3_VERSION}-linux-amd64.tar.gz" "$RUNNER_TEMP/rc3/SHA256SUMS-${RC3_VERSION}" | grep -F "${RC3_SHA256_AMD64}"
+          echo "RC3_TGZ=$f" >> "$GITHUB_ENV"
+      - name: The RC.4 package of the exact head commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          (cd web && npm ci --no-audit --no-fund && npx vite build)
+          v="2.0.0-rc.4+g${HEAD_SHA::12}"
+          echo "RC4_VERSION=$v" >> "$GITHUB_ENV"
+          tools/v2/build-release.sh --version "$v" --skip-web --arch amd64 --components-cache "$RUNNER_TEMP/components" --out "$RUNNER_TEMP/rc4"
+          cat "$RUNNER_TEMP/rc4/SHA256SUMS-$v"
+      - name: Simulated devices and browser (test equipment, installed before the network is cut)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q snmpd snmp iptables
+          sudo systemctl stop snmpd || true
+          sudo systemctl disable snmpd || true
+          python3 -m venv "$RUNNER_TEMP/snmpsim"
+          "$RUNNER_TEMP/snmpsim/bin/pip" install -q snmpsim==1.1.7
+          cd web && npx playwright install --with-deps chromium
+      - name: Blank machine RC.3, upgrade to RC.4, program rollback to RC.3 (offline)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo env "PATH=$PATH" "PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright" \
+            tools/v2/acceptance/standalone.sh \
+            --package "$RC3_TGZ" \
+            --next-package "$RUNNER_TEMP/rc4/monitor-v2-${RC4_VERSION}-linux-amd64.tar.gz" \
+            --snmpsim "$RUNNER_TEMP/snmpsim/bin/snmpsim-command-responder" \
+            --work "$RUNNER_TEMP/acceptance" --shots "$RUNNER_TEMP/acceptance/shots" \
+            --cut-network --soak 180s --soak-warmup 3m
+          grep -F '"check":"acceptance.complete","ok":true' "$RUNNER_TEMP/acceptance/report.jsonl"
+          grep -F '"check":"upgrade.real_systemd","ok":true' "$RUNNER_TEMP/acceptance/report.jsonl" | grep -F "${RC3_VERSION} -> ${RC4_VERSION}"
+          if grep -F '"ok":false' "$RUNNER_TEMP/acceptance/report.jsonl"; then exit 1; fi
+      - name: Make the evidence readable (written as root)
+        if: always()
+        run: sudo chmod -R a+rX "$RUNNER_TEMP/acceptance" || true
+      - name: Upload the upgrade evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: monitor-v2-rc3-to-rc4-upgrade-${{ env.HEAD_SHA }}
+          retention-days: 30
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/rc3/artifact.txt
+            ${{ runner.temp }}/rc4/SHA256SUMS-*
+            ${{ runner.temp }}/acceptance/report.jsonl
+            ${{ runner.temp }}/acceptance/*.log
+            ${{ runner.temp }}/acceptance/soak/report.json

@@ -112,10 +112,13 @@ function grid(seats: GridSeries[], step: number, end: number, windowS: number) {
       if (rtt !== null) v[i] = rtt;
       if (kind === "loss") loss[i] = true;
     }
-    // Missing only inside the span the seat has data for: before its
-    // first sample nothing was expected yet (a seat bound mid-window).
+    // Missing only inside the span the series has data for: before its
+    // first sample nothing was expected yet (a seat bound mid-window), and
+    // after its last one the history is not written yet (the series' own
+    // state says when it stopped: stale, offline, source failure).
     const first = seen.indexOf(true);
-    const missing = seen.map((x, i) => s.status === "ok" && first >= 0 && i >= first && !x);
+    const last = seen.lastIndexOf(true);
+    const missing = seen.map((x, i) => s.status === "ok" && first >= 0 && i >= first && i <= last && !x);
     at.set(s.key, { v, loss, missing });
   }
   return { t, at };
@@ -733,6 +736,10 @@ export function TournamentScreen({ ws, kiosk, lead, preview }: { ws?: string; ki
           <span className={cn("rounded border px-1.5 text-[clamp(11px,min(0.7vw,1.24vh),36px)]", sourceTone[source])} data-testid="screen-source" data-source={source}>
             {t(`proto.screen.source.${source}`)}
           </span>
+        ) : !preview && source === "ok" ? (
+          // Healthy source: nothing to read on the screen, the state stays
+          // machine-readable for checks.
+          <span hidden data-testid="screen-source" data-source="ok" />
         ) : null}
       </span>
     </header>
