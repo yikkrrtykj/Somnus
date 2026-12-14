@@ -13,6 +13,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
 )
 
 // RC.4 E1/E4: the Ping history of the event screen's ISP gateway probes and
@@ -33,10 +34,14 @@ type eventTrendSeries struct {
 }
 
 type eventTrendBody struct {
-	Start         string             `json:"start"`
-	End           string             `json:"end"`
-	Range         string             `json:"range"`
-	InfraVer      int64              `json:"infra_version"`
+	Start    string `json:"start"`
+	End      string `json:"end"`
+	Range    string `json:"range"`
+	InfraVer int64  `json:"infra_version"`
+	// ProbeSlotsID: the probes of the slots below (see the event WAN
+	// projection's probe_slots_id); a client draws the trend only when
+	// both IDs match (R03).
+	ProbeSlotsID  string             `json:"probe_slots_id"`
 	Mode          string             `json:"mode"`
 	StepSeconds   int                `json:"step_seconds,omitempty"`
 	Lines         []eventTrendSeries `json:"lines"`
@@ -91,14 +96,30 @@ func (s *Server) keyHistory(ctx context.Context, ws string, keys []string, start
 	// A configured gateway probe that is not a Ping view target (game
 	// servers, ISP gateways) is read as its probe: job + target_ip, the
 	// attribution of the live gateway reading.
+	since := s.probeSince(ctx, ws, uniq, end)
 	var viewKeys []string
 	for _, k := range uniq {
 		if _, ok := v.Target(k); ok {
 			viewKeys = append(viewKeys, k)
 			continue
 		}
+		// R03: only samples since the probe's configuration began are
+		// this probe's (an address moved between servers, or given to a
+		// server, carries an earlier owner's history).
+		from, ok := since[k]
+		if !ok {
+			status[k] = "unattributed"
+			continue
+		}
+		if from.Before(start) {
+			from = start
+		}
+		if !end.After(from) {
+			status[k] = "unattributed"
+			continue
+		}
 		job, addr, _ := strings.Cut(k, "|")
-		seg, err := s.deps.History.ProbeTrend(ctx, job, addr, start, end, interval(job))
+		seg, err := s.deps.History.ProbeTrend(ctx, job, addr, from, end, interval(job))
 		if err == nil {
 			apply([]ping.HistorySeries{{Key: k, Segments: []ping.HistorySegment{seg}}})
 		}
@@ -171,7 +192,7 @@ func (s *Server) eventTrend(w http.ResponseWriter, r *http.Request, rc *requestC
 		}
 		return out
 	}
-	out := eventTrendBody{Start: timefmt.Format(end.Add(-span)), End: timefmt.Format(end), Range: rg, InfraVer: snap.Sequence,
+	out := eventTrendBody{Start: timefmt.Format(end.Add(-span)), End: timefmt.Format(end), Range: rg, InfraVer: snap.Sequence, ProbeSlotsID: infra.EventProbeSlotsID(snap),
 		StepSeconds: step, Lines: series(lineKeys), Servers: series(serverKeys)}
 	switch {
 	case modes["raw"] && modes["aggregate"]:
@@ -190,4 +211,38 @@ func (s *Server) eventTrend(w http.ResponseWriter, r *http.Request, rc *requestC
 	s.trend.put(ckey, now, body)
 	writeView(w, body, false)
 	return nil
+}
+
+// probeSince returns when each probe key's configuration began: from the
+// managed revision history (wsconfig.ProbeSince); a key it cannot prove
+// (a file-configured Workspace) starts when this process first served it,
+// so history from before a restart is not claimed without proof.
+func (s *Server) probeSince(ctx context.Context, ws string, keys []string, now time.Time) map[string]time.Time {
+	out := map[string]time.Time{}
+	var proved map[string]time.Time
+	if s.deps.Store != nil {
+		if m, _, err := wsconfig.ProbeSince(ctx, s.deps.Store.Reader(), ws); err == nil {
+			proved = m
+		}
+	}
+	s.trend.mu.Lock()
+	defer s.trend.mu.Unlock()
+	if s.trend.seen == nil {
+		s.trend.seen = map[string]map[string]time.Time{}
+	}
+	seen := map[string]time.Time{}
+	for _, k := range keys {
+		if at, ok := proved[k]; ok {
+			out[k] = at
+			continue
+		}
+		at, ok := s.trend.seen[ws][k]
+		if !ok {
+			at = now
+		}
+		seen[k], out[k] = at, at
+	}
+	// Bounded: only the keys of the current read are remembered.
+	s.trend.seen[ws] = seen
+	return out
 }

@@ -131,11 +131,18 @@ export interface EventTrendSeries {
 }
 
 export interface EventTrend {
+  probe_slots_id?: string;
   start: string;
   end: string;
   step_seconds?: number;
   lines: EventTrendSeries[];
   servers: EventTrendSeries[];
+}
+
+// R03: an event trend belongs to the slots of one probe set; both IDs must
+// be present and equal (a missing ID is never a match).
+export function sameSlots(trend: string | undefined, wan: string | undefined): boolean {
+  return !!trend && !!wan && trend === wan;
 }
 
 export function useEventTrend(ws: string | undefined, enabled = true) {

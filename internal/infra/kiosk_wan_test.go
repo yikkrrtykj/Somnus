@@ -186,3 +186,32 @@ func TestKioskWANProbesAndServers(t *testing.T) {
 		t.Fatalf("probe keys: %v %v", lines, servers)
 	}
 }
+
+// RC.4 R03: the slot ID changes with the probe of any slot (reorder,
+// re-address, add, remove) and with the configuration generation (a
+// rename, an address handed to another server); it carries no address.
+func TestEventProbeSlotsID(t *testing.T) {
+	srv := func(name, addr string) GatewayResult {
+		return GatewayResult{GatewayTarget: GatewayTarget{Name: name, Kind: "server", Address: addr, Job: "infra-srv-ping"}}
+	}
+	snap := func(gen int64, g ...GatewayResult) *Snapshot { return &Snapshot{ConfigGeneration: gen, Gateways: g} }
+	base := EventProbeSlotsID(snap(3, srv("A", "198.51.100.1"), srv("B", "198.51.100.2")))
+	if again := EventProbeSlotsID(snap(3, srv("A", "198.51.100.1"), srv("B", "198.51.100.2"))); again != base {
+		t.Fatalf("same slots, same generation: %s != %s", again, base)
+	}
+	for name, s := range map[string]*Snapshot{
+		"reorder":    snap(3, srv("B", "198.51.100.2"), srv("A", "198.51.100.1")),
+		"re-address": snap(3, srv("A", "198.51.100.9"), srv("B", "198.51.100.2")),
+		"removed":    snap(3, srv("A", "198.51.100.1")),
+		"added":      snap(3, srv("A", "198.51.100.1"), srv("B", "198.51.100.2"), srv("C", "198.51.100.3")),
+		"generation": snap(4, srv("A", "198.51.100.1"), srv("B", "198.51.100.2")),
+	} {
+		id := EventProbeSlotsID(s)
+		if id == base {
+			t.Errorf("%s kept the slot ID", name)
+		}
+		if strings.Contains(id, "198.51") || strings.Contains(id, "srv") {
+			t.Errorf("%s: ID carries an identity value: %s", name, id)
+		}
+	}
+}

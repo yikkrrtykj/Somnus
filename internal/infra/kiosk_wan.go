@@ -1,7 +1,12 @@
 package infra
 
 import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"strconv"
 	"time"
 )
 
@@ -69,6 +74,10 @@ type KioskWAN struct {
 	Infra KioskInfra `json:"infra_health"`
 	// Servers are the game servers (RC.4 E4).
 	Servers []KioskServer `json:"servers"`
+	// ProbeSlotsID identifies the probe behind each line and server slot
+	// (keyed digest: no address can be read from it). The event trend
+	// carries the same ID; a trend of other slots is never drawn (R03).
+	ProbeSlotsID string `json:"probe_slots_id"`
 	// Source is the Prometheus source state of the snapshot: ok, partial
 	// (some requests failed), error (a domain could not be read) or
 	// unconfigured (nothing asked). The screen shows it instead of a
@@ -136,6 +145,7 @@ func KioskWANOf(s *Snapshot) KioskWAN {
 			out.Infra.ValidUntil = d.ValidUntil
 		}
 	}
+	out.ProbeSlotsID = EventProbeSlotsID(s)
 	probes := map[string]GatewayResult{}
 	out.Servers = []KioskServer{}
 	for _, g := range s.Gateways {
@@ -219,4 +229,30 @@ func (r *Runtime) KioskWANBody(ws string) (body json.RawMessage, version, gen in
 		return nil, 0, 0, time.Time{}, time.Time{}, false
 	}
 	return red, s.Sequence, s.ConfigGeneration, parseStamp(s.BuiltAt), parseStamp(k.ValidUntil), true
+}
+
+// probeSlotSalt keys EventProbeSlotsID (per process: the ID only has to
+// match between the event WAN projection and the trend of one server).
+var probeSlotSalt = func() []byte {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	return b
+}()
+
+// EventProbeSlotsID returns a keyed digest of the event screen's probe of
+// every line and server slot, in order, and of the configuration
+// generation (RC.4 R03): any configuration change (a server renamed, an
+// address handed to another server) gives a new ID, so a trend read
+// before it is never drawn after it.
+func EventProbeSlotsID(s *Snapshot) string {
+	lines, servers := EventProbeKeys(s)
+	h := hmac.New(sha256.New, probeSlotSalt)
+	h.Write([]byte("G\x00" + strconv.FormatInt(s.ConfigGeneration, 10) + "\n"))
+	for _, k := range lines {
+		h.Write([]byte("L\x00" + k + "\n"))
+	}
+	for _, k := range servers {
+		h.Write([]byte("S\x00" + k + "\n"))
+	}
+	return "slots-" + hex.EncodeToString(h.Sum(nil)[:12])
 }

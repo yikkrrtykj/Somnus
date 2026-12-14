@@ -8,7 +8,7 @@ import { stateText } from "../ui";
 import type { State } from "@/live/state";
 import { LAYOUTS, findLayout, rowsFor as rowsForLayout, teamName, type Layout } from "@/live/layouts";
 import { domainView, useLive, useNow, type DataStatus } from "@/live/live";
-import { ONLINE_STATUSES, countHealth, seatHealth, statusOf, useEventTrend, useStage, useTrend, type EventTrendSeries, type ProjectionSeat, type SeatHealth, type TournamentProjection, type TrendSeat } from "@/live/tournament";
+import { ONLINE_STATUSES, countHealth, sameSlots, seatHealth, statusOf, useEventTrend, useStage, useTrend, type EventTrendSeries, type ProjectionSeat, type SeatHealth, type TournamentProjection, type TrendSeat } from "@/live/tournament";
 import { LATENCY_BAD_MS, LATENCY_WARN_MS, PLAYER_TREND_MAX_MS, meanOf, sampleKind, trendStep } from "@/live/trendAxis";
 
 // V2.0-D tournament screen on real data. D-R01: the stage (layout + team
@@ -417,6 +417,8 @@ export interface EventWAN {
   // reads; UX-03: its Prometheus source state.
   infra_health?: { total: number; normal: number; down: number; unknown: number; valid_until?: string };
   source?: "ok" | "partial" | "error" | "unconfigured";
+  // R03: the probes behind the line and server slots (keyed digest).
+  probe_slots_id?: string;
 }
 
 const probeState: Record<string, State> = { up: "normal", degraded: "degraded", down: "critical", stale: "stale" as State, unknown: "unknown", none: "unknown" };
@@ -705,8 +707,12 @@ export function TournamentScreen({ ws, kiosk, lead, preview }: { ws?: string; ki
   const eventAvg = meanOf(onlineSeats.map((d) => d.rtt));
   const lines = !preview ? (eventWAN.body?.lines ?? []) : [];
   const servers = !preview ? (eventWAN.body?.servers ?? []) : [];
-  const evEnd = evTrend.data ? Date.parse(evTrend.data.end) / 1000 : 0;
-  const evStart = evTrend.data ? Date.parse(evTrend.data.start) / 1000 : 0;
+  // R03: a trend is drawn only for the probes the slots show now; after
+  // servers or lines were added, removed, reordered or re-addressed an
+  // older (or late) trend response is dropped, never drawn on another slot.
+  const evData = sameSlots(evTrend.data?.probe_slots_id, eventWAN.body?.probe_slots_id) ? evTrend.data : undefined;
+  const evEnd = evData ? Date.parse(evData.end) / 1000 : 0;
+  const evStart = evData ? Date.parse(evData.start) / 1000 : 0;
   // The top band is bounded: about 4.5 % of the height per chart (48 px at
   // 1080p), server rows ≈ 2.2 %; more lines or servers make the cards
   // narrower, never the seats shorter.
@@ -799,11 +805,11 @@ export function TournamentScreen({ ws, kiosk, lead, preview }: { ws?: string; ki
           {lines.length ? (
             <div className="grid min-w-0 gap-1" style={{ gridTemplateColumns: `repeat(${narrow ? 1 : lines.length}, minmax(0, 1fr))` }} data-testid="screen-traffic" data-status={eventWAN.status} aria-label={t("proto.screen.traffic")}>
               {lines.map((l, i) => (
-                <IspCard key={`${i}-${l.name}`} line={l} index={i} chartH={bandChartH} ping={probeSeries(evTrend.data?.lines, i, evTrend.data?.step_seconds, evEnd, evStart)} />
+                <IspCard key={`${i}-${l.name}`} line={l} index={i} chartH={bandChartH} ping={probeSeries(evData?.lines, i, evData?.step_seconds, evEnd, evStart)} />
               ))}
             </div>
           ) : null}
-          {servers.length ? <ServerList servers={servers} trend={evTrend.data?.servers} step={evTrend.data?.step_seconds} end={evEnd} start={evStart} rowH={serverRowH} /> : null}
+          {servers.length ? <ServerList servers={servers} trend={evData?.servers} step={evData?.step_seconds} end={evEnd} start={evStart} rowH={serverRowH} /> : null}
         </div>
       ) : null}
       <div className={cn("grid gap-1", !narrow && "min-h-0 flex-1")} style={narrow ? undefined : { gridTemplateRows: `repeat(${rows.length}, minmax(0, 1fr))` }}>

@@ -62,6 +62,10 @@ type trendEntry struct {
 type trendCache struct {
 	mu sync.Mutex
 	m  map[string]trendEntry
+	// seen: per Workspace, when this process first served each event
+	// probe key (the start of history it can attribute without a managed
+	// revision; RC.4 R03).
+	seen map[string]map[string]time.Time
 }
 
 func (c *trendCache) get(key string, now time.Time) (json.RawMessage, bool) {
