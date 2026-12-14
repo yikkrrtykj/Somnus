@@ -1,4 +1,4 @@
-name: RC.3 Visual Baseline
+name: RC.3 Visual Baseline (RC.4 review book)
 
 # Issue #191: full visual baseline of the real V2 product (Go binary +
 # SQLite + embedded React build) against a deterministic scenario
@@ -78,6 +78,14 @@ jobs:
           VB_OUT=/tmp/visual-baseline-before npx playwright test -c visual-baseline/playwright.config.ts --trace off || echo "::warning::before run had failures; pairs cover the captures it made"
           mkdir -p "$VB_OUT/before"
           cp -r /tmp/visual-baseline-before/shots/. "$VB_OUT/before/"
+      - name: Before metrics (this ref's measurement, earlier binary)
+        if: inputs.before_ref != ''
+        working-directory: web
+        env:
+          VB_LABEL: ${{ inputs.before_ref }}
+        run: |
+          (cd ../before-src && go build -o /tmp/before-monitor ./cmd/monitor)
+          VB_MONITOR_BIN=/tmp/before-monitor npx playwright test -c visual-baseline/playwright.config.ts --trace off -g "R04 metrics" || echo "::warning::before metrics failed"
       - name: Screenshots (real binary, scenario Prometheus, simulated Cisco switch)
         working-directory: web
         env:

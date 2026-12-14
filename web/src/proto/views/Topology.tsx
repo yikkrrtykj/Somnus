@@ -297,8 +297,8 @@ export function TopologyView({ ws }: { ws?: string }) {
             "control-point-step-size": 26,
             "source-label": "data(sl)",
             "target-label": "data(tl)",
-            "source-text-offset": 44,
-            "target-text-offset": 44,
+            "source-text-offset": 64,
+            "target-text-offset": 64,
             "font-size": 10,
             color: "#CBD5E1",
             "text-background-color": "#0B0E14",
@@ -479,7 +479,7 @@ export function TopologyView({ ws }: { ws?: string }) {
           </div>
         ) : null}
         {(biz ? biz.nodes.length : nodes.length) ? (
-          <div ref={box} className="absolute inset-0" data-testid="topo-canvas" data-mode={mode} data-logical={biz ? biz.edges.filter((e) => e.link === "logical").length : 0} data-physical={biz ? biz.edges.filter((e) => e.link === "physical").length : edges.length} />
+          <div ref={box} className="absolute inset-0" data-testid="topo-canvas" data-mode={mode} data-logical={biz ? biz.edges.filter((e) => e.link === "logical").length : 0} data-physical={biz ? biz.edges.filter((e) => e.link === "physical").length : edges.length} data-server-ports={biz ? biz.edges.filter((e) => e.target.startsWith("srv:")).map((e) => e.sl ?? "").join(",") : ""} />
         ) : (
           <p className="absolute inset-0 grid place-items-center text-xs text-slate-400" data-testid="topo-empty">
             {t("proto.topo.empty")}

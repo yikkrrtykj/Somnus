@@ -314,3 +314,72 @@ test("RC.4 console: names, order, servers, event name, DHCP, topology, Infra, Pi
   }
   await c.ctx.close();
 });
+
+// RC.4 R02: the DHCP workbench when the switch gives less than everything.
+// The simulated switch drops one input per case (selected by login name);
+// the product must show unknown, never free or 0. Telnet, 1920x1080.
+test("RC.4 R02 DHCP unknown states", async ({ browser }) => {
+  if (!want("dhcp-unknown")) return;
+  test.setTimeout(15 * 60_000);
+  const sess = await signIn();
+  const c = await open(browser);
+  const facts = async () => ({
+    summary_unknown: await c.page.getByTestId("dhcp-summary").getAttribute("data-unknown"),
+    cells: (await c.page.getByTestId("dhcp-address-map").count()) ? await c.page.getByTestId("dhcp-address-map").getAttribute("data-cells") : null,
+    ...(await overflow(c.page)),
+  });
+  for (const [mode, file, leases, note] of [
+    ["", "24a-dhcp-leases-not-read__zh-CN.png", false, "pools read, leases not read yet: no address is shown as free"],
+    ["noexcl", "24b-dhcp-exclusion-unsupported__zh-CN.png", true, "exclusion command unsupported: excluded addresses unknown, unread cells unknown"],
+    ["noconflict", "24c-dhcp-conflict-failed__zh-CN.png", true, "conflict command unsupported: conflict count unknown"],
+    ["arpfail", "24d-dhcp-arp-failed__zh-CN.png", true, "session dropped on the ARP read: leases kept, ARP missing, no cell free"],
+    ["partial", "24e-dhcp-partial-pool__zh-CN.png", true, "first pool without its leased count: utilization, free and summary unknown"],
+  ] as const) {
+    await c.page.waitForTimeout(31_000); // per-device cooldown of the previous read
+    await applyDhcp(sess, "cisco_telnet", undefined, mode ? `admin+${mode}` : "admin");
+    await c.page.goto("/#/diag?tool=dhcp");
+    await c.page.reload();
+    await expect(c.page.getByTestId("dhcp-summary")).toBeVisible({ timeout: 45_000 });
+    if (leases) {
+      await c.page.waitForTimeout(31_000);
+      await expect(c.page.getByTestId("dhcp-leases")).toBeEnabled({ timeout: 15_000 });
+      await c.page.getByTestId("dhcp-leases").click();
+      await expect(c.page.getByTestId("dhcp-detail-leases")).toBeVisible({ timeout: 30_000 });
+    }
+    await c.page.waitForTimeout(800);
+    await shot(c.page, file, { mode: mode || "normal", note, ...(await facts()) });
+  }
+  expect(c.errors).toEqual([]);
+  await c.ctx.close();
+});
+
+// RC.4 R04: a game server placed under its switch port by trusted
+// synthetic evidence (the real collector reads ARP on the stack and FDB on
+// the access switch from loopback SNMP agents), and the servers without
+// evidence (cloud / remote) left unlinked. 1920x1080.
+test("RC.4 R04 topology server evidence", async ({ browser }) => {
+  if (!want("topo-evidence")) return;
+  test.setTimeout(10 * 60_000);
+  const sess = await signIn();
+  await stage(sess, byId("large-64"), 3, 5);
+  const c = await open(browser);
+  await c.page.goto("/#/topology");
+  await expect(c.page.getByTestId("topo-canvas")).toBeVisible({ timeout: 30_000 });
+  // The first collection cycles (inventory, FDB, ARP) take up to a few minutes.
+  await expect(async () => {
+    await c.page.reload();
+    await expect(c.page.getByTestId("topo-canvas")).toHaveAttribute("data-server-ports", /Gi1\/0\/12/, { timeout: 10_000 });
+  }).toPass({ timeout: 6 * 60_000, intervals: [15_000] });
+  await c.page.waitForTimeout(3000);
+  const facts = {
+    server_ports: await c.page.getByTestId("topo-canvas").getAttribute("data-server-ports"),
+    unlinked: (await c.page.getByTestId("topo-unlinked").count()) ? await c.page.getByTestId("topo-unlinked").innerText() : "",
+    note: "synthetic SNMP fixtures (B1) on loopback agents; ARP 198.51.100.10 -> 00:00:5e:00:53:2a, FDB Gi1/0/12; other servers have no evidence",
+    ...(await overflow(c.page)),
+  };
+  await shot(c.page, "18b-topology-server-under-switch__zh-CN.png", facts);
+  // Control: the remote / cloud servers sit in the unlinked row, no edge.
+  await shot(c.page.getByTestId("topo-canvas"), "18c-topology-servers-unlinked-control__zh-CN.png", { ...facts, note: "same capture, canvas only: four servers without evidence are not linked" });
+  expect(c.errors).toEqual([]);
+  await c.ctx.close();
+});
