@@ -877,6 +877,24 @@ func (r *Runtime) carryDiscovered(ws string, gen int64, c Config, disc *Discover
 		if addrs[a] || seats[sk] {
 			continue // another entry holds the address or the seat
 		}
+		// R01: contradicting identity evidence ends the old binding before
+		// any retention (incomplete discovery or the red grace): the
+		// address answering with another MAC, or the MAC answering on
+		// another address. Absent evidence (ARP did not see the address)
+		// is not a contradiction.
+		cur := macOf(a)
+		if cur != "" && p.mac != "" && cur != p.mac {
+			disc.Revoked++
+			continue // the address now belongs to another device
+		}
+		moved := false
+		for _, other := range macAt[p.mac] {
+			moved = moved || (p.mac != "" && other != a)
+		}
+		if moved {
+			disc.Revoked++
+			continue // the device took another address
+		}
 		if disc.Incomplete && now.Sub(p.at) <= maxAge {
 			e := p.e
 			add(p, e)
@@ -890,18 +908,7 @@ func (r *Runtime) carryDiscovered(ws string, gen int64, c Config, disc *Discover
 			disc.Carried++
 			continue
 		}
-		// Red grace: identity first, then time.
-		cur := macOf(a)
-		if cur != "" && p.mac != "" && cur != p.mac {
-			continue // the address now belongs to another device
-		}
-		moved := false
-		for _, other := range macAt[p.mac] {
-			moved = moved || (p.mac != "" && other != a)
-		}
-		if moved {
-			continue // the device took another address
-		}
+		// Red grace: identity was checked above; now time.
 		k := okKey(p.e)
 		res, has := trusted[k]
 		rec := observe(prevOK[k], cur, res, has, now)

@@ -71,6 +71,10 @@ type DiscoverResult struct {
 	// Retained counts players kept within the red grace after discovery
 	// stopped finding them.
 	Retained int
+	// Revoked counts earlier players dropped on contradicting identity
+	// evidence (address on another MAC, MAC on another address) before
+	// any retention was considered (RC.4 R01).
+	Revoked int
 }
 
 // Seat port origins: an operator-configured seat port, or a candidate
