@@ -17,7 +17,7 @@ const cfg = {
   servers: [{ id: "s1", name: "GS-1", status: "up" }],
 };
 
-test("rows: ISP, firewall, core, access by discovered depth, servers; devices in no chain last", () => {
+test("rows: ISP, firewall, core, access by discovered depth; unlocated servers and devices in no chain last", () => {
   const devices = [dev("core1", "core"), dev("acc1", "access"), dev("acc2", "access"), dev("stage1", "stage"), dev("ap-ctl", "", "server")];
   const g = businessGraph(devices, [link("e1", "core1", "acc1"), link("e2", "acc1", "acc2"), link("e3", "core1", "stage1")], cfg);
   const row = (id: string) => g.nodes.find((n) => n.id === id)?.row;
@@ -26,7 +26,7 @@ test("rows: ISP, firewall, core, access by discovered depth, servers; devices in
   expect(row("core1")).toBe(2);
   expect([row("acc1"), row("stage1")]).toEqual([3, 3]);
   expect(row("acc2")).toBe(4); // under another access switch
-  expect(row("srv:s1")).toBe(5);
+  expect(row("srv:s1")).toBe(6); // not located on a switch port: no link, last row
   expect(row("ap-ctl")).toBe(6); // no link: its own last row
   expect(g.rows.at(-1)?.kind).toBe("unlinked");
   expect(g.nodes.find((n) => n.id === "acc2")?.depth).toBe(2);
@@ -120,4 +120,22 @@ test("core stack: one logical switch that names its member count; a single switc
   expect(g.nodes.find((n) => n.id === "acc1")?.stack).toBeUndefined();
   // Still one box: the stack is never split into invented member nodes.
   expect(g.nodes.filter((n) => n.kind === "core").length).toBe(1);
+});
+
+test("server under its switch (V1 parity): located by ARP + edge FDB, drawn one row below with the port; cloud server stays unlinked", () => {
+  const devices = [dev("core1", "core"), dev("acc1", "access")];
+  const servers = [
+    { id: "s1", name: "GS-1", status: "up", device: "acc1", port: "Gi1/0/24" },
+    { id: "s2", name: "GS-cloud", status: "up" },
+    { id: "s3", name: "GS-gone", status: "up", device: "missing-switch", port: "Gi1/0/1" },
+  ];
+  const g = businessGraph(devices, [link("e1", "core1", "acc1")], { ...cfg, servers });
+  const row = (id: string) => g.nodes.find((n) => n.id === id)?.row;
+  expect(row("srv:s1")).toBe((row("acc1") ?? 0) + 1);
+  expect(g.edges.filter((e) => e.target === "srv:s1")).toEqual([{ id: "srv:s1@acc1", source: "acc1", target: "srv:s1", link: "physical", sl: "Gi1/0/24" }]);
+  // Negative controls: no evidence (cloud) or a switch not in the graph → no link, unlinked row.
+  for (const id of ["srv:s2", "srv:s3"]) {
+    expect(g.edges.some((e) => e.source === id || e.target === id)).toBe(false);
+    expect(g.rows.find((r) => r.row === row(id))?.kind).toBe("unlinked");
+  }
 });

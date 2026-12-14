@@ -64,7 +64,9 @@ export interface BizDeviceEdge extends LayoutEdge {
 export interface BizConfigured {
   isps: { id: string; name: string; status: string }[];
   firewalls: { id: string; name: string; status: string }[];
-  servers: { id: string; name: string; status: string }[];
+  // device / port: the switch edge port the server is learned on (ARP +
+  // FDB evidence, RC.4 I); absent for a remote or cloud server.
+  servers: { id: string; name: string; status: string; device?: string; port?: string }[];
 }
 
 const kindOf = (d: LayoutNode): BizKind => {
@@ -153,8 +155,17 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
     nodes.push({ id: d.id, name: d.name || d.id, kind: "access", source: "discovered", status: d.status, row: accessRow(dp), depth: dp, device: d.id, stack });
   }
   const serverRow = accessRow(Math.max(1, maxDepth)) + 1;
-  for (const s of cfg.servers) nodes.push({ id: `srv:${s.id}`, name: s.name, kind: "server", source: "configured", status: s.status, row: serverRow });
+  // V1 parity: a located server sits under the switch it is learned on;
+  // one without evidence (remote, cloud) has no link and sits last.
   const unlinkedRow = serverRow + 1;
+  const parentOf = (s: BizConfigured["servers"][number]) => {
+    const id = s.device ? (alias.get(s.device) ?? s.device) : undefined;
+    return id ? nodes.find((n) => n.id === id) : undefined;
+  };
+  for (const s of cfg.servers) {
+    const parent = parentOf(s);
+    nodes.push({ id: `srv:${s.id}`, name: s.name, kind: "server", source: "configured", status: s.status, row: parent ? parent.row + 1 : unlinkedRow });
+  }
   for (const d of devices.filter((x) => kind.get(x.id) === "other")) {
     const linked = [...(nbr.get(d.id) ?? [])].some((n) => kind.get(n) !== "other");
     nodes.push({ id: d.id, name: d.name || d.id, kind: "other", source: "discovered", status: d.status, row: linked ? serverRow : unlinkedRow, device: d.id });
@@ -170,6 +181,13 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
     if (a === b || !drawn.has(a) || !drawn.has(b)) continue;
     edges.push({ id: e.id, source: a, target: b, link: "physical", sl: e.a.port_name, tl: e.b.port_name });
     covered.add(pair(a, b));
+  }
+  // A located server's link: the switch port with ARP + FDB evidence.
+  for (const sv of cfg.servers) {
+    const parent = parentOf(sv);
+    if (!parent) continue;
+    edges.push({ id: `srv:${sv.id}@${parent.id}`, source: parent.id, target: `srv:${sv.id}`, link: "physical", sl: sv.port });
+    covered.add(pair(parent.id, `srv:${sv.id}`));
   }
   // Logical chain links (configured relation, never shown as a cable).
   const fwNodes = nodes.filter((n) => n.kind === "firewall");

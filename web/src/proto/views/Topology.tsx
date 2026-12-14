@@ -9,7 +9,7 @@ import { businessGraph, type BizGraph } from "@/live/businessTopo";
 import { domainView, useLive, useNow } from "@/live/live";
 import type { State } from "@/live/state";
 import { statusOf } from "@/live/tournament";
-import { COL_GAP, ISOLATED, TIER_NAMES, layeredPositions, naturalCompare, tierRows } from "@/live/topoLayout";
+import { COL_GAP, ISOLATED, layeredPositions, naturalCompare, tierRows } from "@/live/topoLayout";
 import { useInspector, type InspectorPort, type TopoEdge, type TopoPublished } from "@/live/topology";
 import { Chart } from "../Chart";
 import { fmtBps, fmtDateTime, fmtDuration, fmtMs, fmtPct } from "../format";
@@ -161,6 +161,7 @@ export function TopologyView({ ws }: { ws?: string }) {
   const portId = params.get("port");
   const nodes = useMemo(() => view.body?.nodes ?? [], [view.body]);
   const edges = useMemo(() => view.body?.edges ?? [], [view.body]);
+  const serverPorts = useMemo(() => view.body?.server_ports ?? [], [view.body]);
   // RC.4 I: the business main chain is the default view; the discovered
   // graph is the detailed view (?view=discovered).
   const mode = params.get("view") === "discovered" ? "discovered" : "business";
@@ -179,10 +180,15 @@ export function TopologyView({ ws }: { ws?: string }) {
           : ha && ha.state !== "unconfigured" && ha.vip
             ? [{ id: "vip", name: t("proto.topo.firewall"), status: ha.vip_reachability.state }]
             : [],
-        servers: (infra?.gateways ?? []).filter((g) => g.kind === "server").map((g) => ({ id: g.id, name: g.name, status: g.state })),
+        servers: (infra?.gateways ?? [])
+          .filter((g) => g.kind === "server")
+          .map((g) => {
+            const at = serverPorts.find((p) => p.gateway_id === g.id);
+            return { id: g.id, name: g.name, status: g.state, device: at?.device_id, port: at?.port_name };
+          }),
       },
     );
-  }, [mode, nodes, edges, infra, t]);
+  }, [mode, nodes, edges, infra, serverPorts, t]);
   // Rebuild the graph only when its structure changes; status changes
   // recolour in place (no layout jump on every publication).
   const structure = useMemo(
@@ -202,20 +208,17 @@ export function TopologyView({ ws }: { ws?: string }) {
       const ys = new Map(biz.nodes.map((n) => [n.row, biz.positions.get(n.id)?.y ?? 0]));
       const valid = new Set(edges.filter((e) => e.validity === "valid").map((e) => e.id));
       elements = [
-        ...biz.rows.map((r) => ({
-          data: {
-            id: `__layer-${r.row}`,
-            label:
-              r.kind === "access" && r.depth && r.depth > 1
-                ? t("proto.topo.layer.accessN", { n: r.depth })
-                : t(`proto.topo.layer.${r.kind === "isp" ? "isp" : r.kind === "server" ? "server" : r.kind === "unlinked" ? "unlinked" : r.kind === "other" ? "other" : r.kind}` as "proto.topo.layer.core"),
-            layer: true,
-          },
-          position: { x: left, y: ys.get(r.row) ?? 0 },
-          selectable: false,
-          grabbable: false,
-          classes: r.kind === "unlinked" ? "layer unlinked" : "layer",
-        })),
+        // Only the unlinked row is named: tier names (ISP, firewall, core…)
+        // are evident from the icons, so they are not drawn.
+        ...biz.rows
+          .filter((r) => r.kind === "unlinked")
+          .map((r) => ({
+            data: { id: `__layer-${r.row}`, label: t("proto.topo.layer.unlinked"), layer: true },
+            position: { x: left, y: ys.get(r.row) ?? 0 },
+            selectable: false,
+            grabbable: false,
+            classes: "layer unlinked",
+          })),
         ...biz.nodes.map((n) => ({
           data: { id: n.id, label: n.stack ? `${n.name} · ${t("proto.topo.stack", { n: n.stack })}` : n.name, w: n.stack ? 46 + 24 * Math.min(n.stack - 1, 4) : 46, kind: n.kind, color: COLOR[pingState(n.status)], shape: shape(n.kind === "isp" ? "router" : n.kind), device: n.device ?? "" },
           position: biz.positions.get(n.id),
@@ -239,10 +242,9 @@ export function TopologyView({ ws }: { ws?: string }) {
       const positions = layeredPositions(nodes, edges);
       const xs = [...positions.values()].map((p) => p.x);
       const left = (xs.length ? Math.min(...xs) : 0) - COL_GAP;
-      // O9: each layer is named on the canvas (labels only; never a device
-      // and never a link: links come from discovery evidence alone).
-      const layers = tierRows(nodes, edges).map((r) => ({
-        data: { id: `__layer-${r.tier}`, w: 46, label: t(`proto.topo.layer.${TIER_NAMES[r.tier] ?? "other"}` as "proto.topo.layer.core"), layer: true },
+      // Only devices without a discovered link are named as a group.
+      const layers = tierRows(nodes, edges).filter((r) => r.tier === ISOLATED).map((r) => ({
+        data: { id: `__layer-${r.tier}`, w: 46, label: t("proto.topo.layer.unlinked"), layer: true },
         position: { x: left, y: r.y },
         selectable: false,
         grabbable: false,

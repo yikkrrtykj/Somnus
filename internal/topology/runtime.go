@@ -126,6 +126,9 @@ type Published struct {
 	Nodes            []NodeView `json:"nodes"`
 	Edges            []Edge     `json:"edges"`
 	PingVersion      int64      `json:"ping_version"`
+	// ServerPorts: the switch edge port of each located configured server
+	// (RC.4 I); a server without ARP + FDB evidence is absent.
+	ServerPorts []GatewayPort `json:"server_ports"`
 	// ComputeMs: load, record and build wall time.
 	ComputeMs float64 `json:"compute_ms"`
 
@@ -511,6 +514,7 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 	var serverAddrs map[string][]string
 	var swPorts map[string]SwitchPortRef
 	var roles map[string]nodeRoles
+	var snap *infra.Snapshot
 	err := r.Store.Read(ctx, func(tx *sql.Tx) error {
 		var err error
 		g, err = Load(ctx, tx, ws, now)
@@ -543,7 +547,6 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 		return err
 	})
 	if err == nil {
-		var snap *infra.Snapshot
 		if r.Infra != nil {
 			snap, _ = r.Infra(ws)
 		}
@@ -558,6 +561,19 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 	if err == nil && r.ARP != nil && r.FDB != nil && len(serverAddrs) > 0 {
 		if aerr := AttachServers(ctx, ws, g, serverAddrs, swPorts, r.ARP, r.FDB, now); aerr != nil && r.Logger != nil {
 			r.Logger.Warn("topology server attach failed", "workspace", ws, "error", aerr.Error())
+		}
+	}
+	var serverPorts []GatewayPort
+	if err == nil && snap != nil && r.ARP != nil && r.FDB != nil {
+		addrs := map[string]string{}
+		for _, gw := range snap.Gateways {
+			if gw.Kind == "server" && gw.Address != "" {
+				addrs[gw.ID] = gw.Address
+			}
+		}
+		var lerr error
+		if serverPorts, lerr = LocateGateways(ctx, ws, g, addrs, swPorts, r.ARP, r.FDB, now); lerr != nil && r.Logger != nil {
+			r.Logger.Warn("topology server locate failed", "workspace", ws, "error", lerr.Error())
 		}
 	}
 	fence := func() bool {
@@ -588,7 +604,7 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 	}
 	p := &Published{Workspace: ws, ConfigGeneration: gen, Seq: res.Seq, ComputedAt: timefmt.Format(now),
 		validUntil: now.Add(3 * time.Duration(cfg.RefreshSeconds) * time.Second), byNode: map[string]int{},
-		pingTargets: map[string][]ping.Result{}, meta: meta, Edges: []Edge{}, Nodes: []NodeView{}}
+		pingTargets: map[string][]ping.Result{}, meta: meta, Edges: []Edge{}, Nodes: []NodeView{}, ServerPorts: append([]GatewayPort{}, serverPorts...)}
 	p.ValidUntil = timefmt.Format(p.validUntil)
 	c := g.canonical()
 	p.Edges = append(p.Edges, c.Edges...)
@@ -711,7 +727,7 @@ func (r *Runtime) OverlayOne(ws string) bool {
 	began := time.Now()
 	p := &Published{Workspace: base.Workspace, ConfigGeneration: base.ConfigGeneration, Seq: base.Seq, ComputedAt: base.ComputedAt,
 		ValidUntil: base.ValidUntil, Edges: base.Edges, validUntil: base.validUntil, meta: base.meta,
-		structNodes: base.structNodes, degree: base.degree, roles: base.roles, redactKey: base.redactKey}
+		structNodes: base.structNodes, degree: base.degree, roles: base.roles, redactKey: base.redactKey, ServerPorts: base.ServerPorts}
 	p.overlay(pv, r.now())
 	p.ComputeMs = float64(time.Since(began).Microseconds()) / 1000
 	r.mu.Lock()

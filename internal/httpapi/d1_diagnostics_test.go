@@ -271,7 +271,9 @@ func TestD1WANHistoryRoute(t *testing.T) {
 	root, viewer, stranger := e.login("root"), e.login("viewer"), e.login("stranger")
 	base := "/api/v2/workspaces/demo/infra/wan/history"
 	viewer.do("GET", base+"?line=wan:a&line=wan:b&range=6h", nil, 200)
-	root.do("GET", base+"?line=wan:a&start=2026-12-07T10:00:00Z&end=2026-12-07T11:00:00Z", nil, 200)
+	// A fixed calendar date ages out of the 7-day window; stay relative.
+	from := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Minute)
+	root.do("GET", base+"?line=wan:a&start="+from.Format(time.RFC3339)+"&end="+from.Add(time.Hour).Format(time.RFC3339), nil, 200)
 	viewer.do("GET", base+"?line=wan:a&range=2d", nil, 400)
 	viewer.do("GET", base+"?range=1h", nil, 400)
 	viewer.do("GET", base+"?line=1&line=2&line=3&line=4&line=5&range=1h", nil, 400)
