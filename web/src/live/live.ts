@@ -60,9 +60,21 @@ function emit(s: Store) {
   for (const l of s.listeners) l();
 }
 
+// The stream a snapshot belongs to: its event id without the sequence
+// (<epoch>-<workspace digest>-<workspace generation>). A restarted service
+// starts a new epoch whose sequence and domain versions begin again, so
+// numbers are only comparable within one stream.
+export function streamOf(eventId: string | undefined): string {
+  if (!eventId) return "";
+  const i = eventId.lastIndexOf("-");
+  return i < 0 ? eventId : eventId.slice(0, i);
+}
+
 function setSnapshot(s: Store, snap: LiveSnapshot) {
-  // An older snapshot never replaces a newer one (late GET after events).
-  if (s.snap && snap.seq < s.snap.seq) return;
+  // An older snapshot never replaces a newer one of the same stream (late
+  // GET after events); a snapshot of a new stream (service restarted,
+  // Workspace recreated) always does.
+  if (s.snap && streamOf(snap.event_id) === streamOf(s.snap.event_id) && snap.seq < s.snap.seq) return;
   s.snap = snap;
   s.phase = "ready";
   s.error = undefined;

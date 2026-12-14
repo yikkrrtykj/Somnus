@@ -209,7 +209,7 @@ export function StageSetup({ ws, onDirty }: { ws: string; onDirty?: (dirty: bool
                 {row.map((team, i) => (
                   <select
                     key={i}
-                    className="h-7 rounded border border-bg-3 bg-bg-0 px-1 text-slate-200"
+                    className="h-7 max-w-[9rem] rounded border border-bg-3 bg-bg-0 px-1 tabular-nums text-slate-200"
                     value={team}
                     onChange={(e) => place(ri, i, Number(e.target.value))}
                     aria-label={t("proto.stage.slot", { row: ri + 1, slot: i + 1 })}
@@ -217,7 +217,7 @@ export function StageSetup({ ws, onDirty }: { ws: string; onDirty?: (dirty: bool
                   >
                     {teams.map((n) => (
                       <option key={n} value={n}>
-                        {teamName(n)}
+                        {savedNames[String(n)] ? `${String(n).padStart(2, "0")} ${savedNames[String(n)]}` : String(n).padStart(2, "0")}
                       </option>
                     ))}
                   </select>
@@ -281,7 +281,6 @@ export function StageSetup({ ws, onDirty }: { ws: string; onDirty?: (dirty: bool
       </div>
       {/* What the referees' screen will show once this is applied. */}
       <section className="flex min-h-0 flex-col rounded-md border border-bg-3" data-testid="stage-preview">
-        <p className="border-b border-bg-3 px-2 py-1 text-xs text-slate-400">{t("proto.stage.preview")}</p>
         {/* The screen's own 16:9 proportions, so the preview is what the
             referees' screen shows (stacked on a phone). */}
         <div className="min-h-0 sm:aspect-[16/9] sm:overflow-hidden">
@@ -341,8 +340,8 @@ function TeamNames({
           const v = names[String(n)] ?? "";
           const issue = v.trim() ? checkTeamName(v.trim()) : null;
           return (
-            <label key={n} className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-1">
-              <span className="tabular-nums text-slate-400">{teamName(n)}</span>
+            <label key={n} className="grid grid-cols-[1.75rem_minmax(0,1fr)] items-center gap-1">
+              <span className="text-right tabular-nums text-slate-400">{String(n).padStart(2, "0")}</span>
               <input
                 className={cn("h-7 min-w-0 rounded border bg-bg-0 px-1.5 text-slate-100", issue ? "border-state-critical" : "border-bg-3")}
                 value={v}
