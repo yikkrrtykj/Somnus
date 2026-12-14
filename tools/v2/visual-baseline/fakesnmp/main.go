@@ -15,11 +15,14 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/gosnmp/gosnmp"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp/snmptest"
 )
+
+const sysUpTime = "1.3.6.1.2.1.1.3.0"
 
 func load(dir, name string) map[string]snmptest.Value {
 	f, err := os.Open(filepath.Join(dir, name))
@@ -49,16 +52,40 @@ func main() {
 	mac, _ := hex.DecodeString("00005e00532a")
 	stack["1.3.6.1.2.1.4.22.1.2.40.198.51.100.10"] = snmptest.Value{Type: gosnmp.OctetString, Value: mac}
 	stack["1.3.6.1.2.1.4.22.1.4.40.198.51.100.10"] = snmptest.Value{Type: gosnmp.Integer, Value: 3}
+	access := load(*fixtures, "synthetic-cisco-access.snmprec")
 	a1, err := snmptest.Listen(*stackAddr, *community, stack)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer a1.Close()
-	a2, err := snmptest.Listen(*accessAddr, *community, load(*fixtures, "synthetic-cisco-access.snmprec"))
+	a2, err := snmptest.Listen(*accessAddr, *community, access)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer a2.Close()
+	// sysUpTime advances with the wall clock, as on a running switch: a
+	// frozen uptime moves the derived boot time forward and the collector
+	// rightly reads each inventory cycle as a reboot (new boot epoch).
+	start := time.Now()
+	go func() {
+		for range time.Tick(time.Second) {
+			ticks := uint32(time.Since(start) / (10 * time.Millisecond))
+			for _, x := range []struct {
+				a *snmptest.Agent
+				t map[string]snmptest.Value
+			}{{a1, stack}, {a2, access}} {
+				base := x.t[sysUpTime]
+				t := make(map[string]snmptest.Value, len(x.t))
+				for k, v := range x.t {
+					t[k] = v
+				}
+				if b, ok := base.Value.(uint32); ok {
+					t[sysUpTime] = snmptest.Value{Type: gosnmp.TimeTicks, Value: b + ticks}
+				}
+				x.a.SetTable(t)
+			}
+		}
+	}()
 	log.Printf("fakesnmp: stack %s access %s", a1.Addr(), a2.Addr())
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
