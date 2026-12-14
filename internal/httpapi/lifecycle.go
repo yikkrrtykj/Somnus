@@ -56,6 +56,12 @@ func (s *Server) patchWorkspace(w http.ResponseWriter, r *http.Request, rc *requ
 	if err != nil {
 		return err
 	}
+	// RC.4 G1: the Workspace name is the event name; the published
+	// snapshot (event screen, Kiosk, stage domain) follows at once instead
+	// of at the next periodic refresh.
+	if req.Name != nil && s.deps.Snapshots != nil {
+		s.deps.Snapshots.Notify(rc.ws)
+	}
 	ws, err := s.deps.Workspaces.Get(r.Context(), rc.ws)
 	if err != nil {
 		return err

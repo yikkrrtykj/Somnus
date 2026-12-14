@@ -18,7 +18,7 @@ import { ScaleContext, useScreenScale } from "@/proto/scale";
 import { TimePicker } from "@/proto/ui";
 import { InfraView } from "@/proto/views/Infra";
 import { PingView } from "@/proto/views/Ping";
-import { TournamentScreen } from "@/proto/views/Bigscreen";
+import { EventLead, TournamentScreen } from "@/proto/views/Bigscreen";
 import { findLayout } from "@/live/layouts";
 import { useStage } from "@/live/tournament";
 import { ReadinessBoard } from "@/proto/views/Readiness";
@@ -41,7 +41,27 @@ const VIEWS: { id: View; icon: typeof Activity }[] = [
   { id: "health", icon: Radar },
 ];
 
+// RC.4 G2: the only brand mark of the pages, tiny, bottom right, under
+// nothing interactive (pointer events pass through).
+function Byline() {
+  const { t } = useTranslation();
+  return (
+    <span className="pointer-events-none fixed bottom-0.5 right-1.5 z-50 select-none text-[10px] leading-none text-slate-600" data-testid="byline" aria-hidden>
+      {t("common.byline")}
+    </span>
+  );
+}
+
 export function App() {
+  return (
+    <>
+      <AppBody />
+      <Byline />
+    </>
+  );
+}
+
+function AppBody() {
   const { t } = useTranslation();
   const [token] = useState(kioskToken);
   const session = useSession();
@@ -89,7 +109,7 @@ function ScreenFrame({ kind, ws: wsParam }: { kind: string; ws?: string }) {
     document.addEventListener("fullscreenchange", on);
     return () => document.removeEventListener("fullscreenchange", on);
   }, []);
-  const actions = full ? null : (
+  const actions = full || kind === "tournament" ? null : (
     <span className="inline-flex gap-1 opacity-70 hover:opacity-100">
       <button type="button" className="rounded border border-bg-3 bg-bg-1 px-1.5 py-0.5 text-xs text-slate-300" onClick={() => void document.documentElement.requestFullscreen?.().catch(() => undefined)} data-testid="screen-fullscreen">
         <span className="inline-flex items-center gap-1">
@@ -97,7 +117,7 @@ function ScreenFrame({ kind, ws: wsParam }: { kind: string; ws?: string }) {
           {t("proto.screen.enterFullscreen")}
         </span>
       </button>
-      <a className="rounded border border-bg-3 bg-bg-1 px-1.5 py-0.5 text-xs text-slate-300" href="#/event" data-testid="screen-exit">
+      <a className="rounded border border-bg-3 bg-bg-1 px-1.5 py-0.5 text-xs text-slate-300" href={`#/${kind === "ping" ? "ping" : "infra"}`} data-testid="screen-exit">
         {t("proto.screen.exit")}
       </a>
     </span>
@@ -108,7 +128,7 @@ function ScreenFrame({ kind, ws: wsParam }: { kind: string; ws?: string }) {
     <div className={cn("flex h-screen flex-col overflow-hidden", kind !== "tournament" ? "overflow-y-auto" : "max-md:overflow-y-auto")} data-testid={`screen-${kind}`}>
       {kind !== "tournament" && actions ? <div className="flex justify-end px-2 pt-1">{actions}</div> : null}
       <ScaleContext.Provider value={scale}>
-        {kind === "tournament" ? <TournamentScreen ws={ws} actions={actions} /> : kind === "ping" ? <PingView ws={ws} screen /> : <InfraView ws={ws} screen />}
+        {kind === "tournament" ? <TournamentScreen ws={ws} lead={<EventLead />} /> : kind === "ping" ? <PingView ws={ws} screen /> : <InfraView ws={ws} screen />}
       </ScaleContext.Provider>
     </div>
   );
@@ -219,7 +239,6 @@ function Shell() {
   let body: ReactNode = null;
   if (view === "infra") body = <InfraView ws={ws} />;
   else if (view === "ping") body = <PingView ws={ws} />;
-  else if (view === "event") body = <EventView ws={ws} />;
   else if (view === "topology") body = (
       <Suspense fallback={<p className="p-2 text-xs text-slate-400">{t("common.loading")}</p>}>
         <TopologyView ws={ws} />
@@ -229,7 +248,10 @@ function Shell() {
   else if (view === "health") body = <HealthView ws={ws} />;
   else body = <ControlView ws={ws} scope={scope} role={role} onDirty={setDirty} guarded={guarded} />;
 
-  const timeVisible = view !== "admin" && view !== "event" && view !== "health";
+  // RC.4 D1: the event page is immersive: no navigation, no Workspace
+  // switcher, no product title (the way back is its own header button).
+  if (view === "event") return <EventView ws={ws} />;
+  const timeVisible = view !== "admin" && view !== "health";
   return (
     <TimeProvider>
       <div className="flex min-h-screen flex-col">
@@ -240,7 +262,6 @@ function Shell() {
                 {menu ? <X className="h-4 w-4" aria-hidden /> : <Menu className="h-4 w-4" aria-hidden />}
               </button>
             ) : null}
-            <span className="hidden shrink-0 text-sm font-semibold text-slate-100 sm:inline">{t("common.appName")}</span>
             {workspaces.data && workspaces.data.length > 0 && ws ? (
               <Select testId="workspace-select" label={t("common.selectWorkspace")} value={ws} onValueChange={changeWs} options={workspaces.data.map((w) => ({ value: w.id, label: w.name || w.id }))} />
             ) : (
@@ -277,75 +298,34 @@ function Shell() {
   );
 }
 
-// Event monitor: the tournament screen preview with V1 layouts and the
-// three fullscreen entries.
-// The event layout is decided on site (stage differs per event): it is the
-// Workspace's applied configuration (bigscreen.layout), shared by this
-// view, the fullscreen screen and Kiosk. Other tabs are previews only.
-// The event view is what the referees watch: the applied event layout and
-// team positions only. Choosing the layout and positions happens in
-// 管理 → 本场布局 (StageSetup), never here.
+// RC.4 D1: the immersive event page (the referees' view): the applied
+// stage (D-R01: the same source as the fullscreen screen and the Kiosk),
+// the way back to the console and the event name, nothing else. Choosing
+// the layout and positions happens in 管理 → 本场布局. The pre-check stays
+// reachable by its old deep link (#/event?mode=precheck); in the live view
+// its result shows in the seats' states.
 function EventView({ ws }: { ws?: string }) {
-  const { t } = useTranslation();
   const route = useHashRoute();
-  // D-R01: the applied stage from the big screen projection, the same
-  // source the fullscreen screen and the Kiosk read.
   const stage = useStage(ws);
   const configured = findLayout(stage.data?.stage_layout)?.id ?? null;
-  // 比赛中 (live screen) or 赛前检查 (is every seat on the LAN?).
   const precheck = route.params.get("mode") === "precheck";
-  const q = (extra: Record<string, string>) => {
-    const p = new URLSearchParams(extra);
-    if (ws) p.set("ws", ws);
-    return p.toString();
-  };
   return (
-    // UX-06: below md the view grows with its content and the page scrolls
-    // (a phone sees every team); from md up it fills the window.
-    <div className="flex flex-col gap-2 md:h-[calc(100vh-4.25rem)] md:min-h-[560px]" data-testid="view-event" data-configured={configured ?? ""}>
-      <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="event-layout-status">
-        <div className="flex gap-1" role="tablist" aria-label={t("proto.precheck.modes")}>
-          {(["live", "precheck"] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              role="tab"
-              aria-selected={precheck === (m === "precheck")}
-              className={cn("inline-flex h-7 items-center rounded px-2.5 text-xs", precheck === (m === "precheck") ? "bg-bg-3 text-slate-100" : "text-slate-400 hover:bg-bg-2")}
-              onClick={() => route.go("/event", m === "precheck" ? { mode: m } : {})}
-              data-testid={`event-mode-${m}`}
-            >
-              {t(`proto.precheck.mode.${m}`)}
-            </button>
-          ))}
-        </div>
-        {stage.isLoading ? null : configured ? (
-          <span className="rounded border border-sky-500/50 px-1.5 py-0.5 text-sky-300" title={t("proto.event.configuredSource")} data-testid="event-configured">
-            {t("proto.event.configured", { name: t(`proto.layouts.${configured}` as "proto.layouts.match-5v5") })}
-          </span>
+    <div className="flex h-screen flex-col overflow-hidden max-md:h-auto max-md:min-h-screen max-md:overflow-visible" data-testid="view-event" data-configured={configured ?? ""}>
+      <TimeProvider locked>
+        {precheck ? (
+          <div className="flex min-h-0 flex-1 flex-col gap-1 p-1.5">
+            <div className="flex items-center gap-2 px-1">
+              <EventLead href="#/event" />
+              <span className="truncate font-semibold text-slate-100">{stage.data?.workspace_name}</span>
+            </div>
+            <div className="min-h-0 flex-1 overflow-auto">
+              <ReadinessBoard ws={ws} />
+            </div>
+          </div>
         ) : (
-          <span className="text-slate-400" data-testid="event-not-configured">
-            {t("proto.event.notConfigured")}
-          </span>
+          <TournamentScreen ws={ws} lead={<EventLead />} />
         )}
-        <div className="ml-auto flex flex-wrap gap-1">
-          <a className="inline-flex h-7 items-center gap-1 rounded border border-bg-3 px-2 text-xs text-slate-300 hover:bg-bg-2" href={`#/screen/tournament?${q({})}`} data-testid="open-screen-tournament">
-            <Maximize className="h-3.5 w-3.5" aria-hidden />
-            {t("proto.event.openTournament")}
-          </a>
-          <a className="inline-flex h-7 items-center gap-1 rounded border border-bg-3 px-2 text-xs text-slate-300 hover:bg-bg-2" href={`#/screen/infra?${q({})}`} data-testid="open-screen-infra">
-            <Maximize className="h-3.5 w-3.5" aria-hidden />
-            {t("proto.event.openInfra")}
-          </a>
-          <a className="inline-flex h-7 items-center gap-1 rounded border border-bg-3 px-2 text-xs text-slate-300 hover:bg-bg-2" href={`#/screen/ping?${q({})}`} data-testid="open-screen-ping">
-            <Maximize className="h-3.5 w-3.5" aria-hidden />
-            {t("proto.event.openPing")}
-          </a>
-        </div>
-      </div>
-      <div className="rounded-md border border-bg-3 md:min-h-0 md:flex-1 md:overflow-hidden">
-        <TimeProvider locked>{precheck ? <ReadinessBoard ws={ws} /> : <TournamentScreen ws={ws} />}</TimeProvider>
-      </div>
+      </TimeProvider>
     </div>
   );
 }

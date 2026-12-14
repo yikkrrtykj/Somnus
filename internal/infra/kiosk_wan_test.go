@@ -55,7 +55,8 @@ func TestKioskWANProjection(t *testing.T) {
 	_ = json.Unmarshal(keys["lines"], &lines)
 	for k := range lines[0] {
 		switch k {
-		case "name", "role", "state", "probe", "rx_bps", "tx_bps", "rx_trend", "tx_trend":
+		case "name", "role", "state", "probe", "rx_bps", "tx_bps", "rx_trend", "tx_trend",
+			"probe_rtt_ms", "probe_rtt_mean_ms", "probe_loss", "rx_utilization", "tx_utilization", "has_probe":
 		default:
 			t.Fatalf("unexpected line field %s", k)
 		}
@@ -137,5 +138,51 @@ func TestLineProbeState(t *testing.T) {
 	raw, _ := json.Marshal(k)
 	if strings.Contains(string(raw), "203.0.113") {
 		t.Fatalf("kiosk body carries the gateway: %s", raw)
+	}
+}
+
+// TestKioskWANProbesAndServers (RC.4 E1/E3/E4): a line carries its gateway
+// Ping (the isp_gateway probe on its gateway address) and its utilization
+// only from the trusted capacity; the game servers come in configuration
+// order with their name only; the history keys stay on the server.
+func TestKioskWANProbesAndServers(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	bound := Line{Name: "电信", State: LineCurrent, Observation: ObservationLogical, Gateway: "192.0.2.1"}
+	noGW := Line{Name: "联通", State: LineCurrent, Observation: ObservationLogical}
+	s := &Snapshot{BuiltAt: "2026-12-07T10:00:01.000000000Z",
+		Gateways: []GatewayResult{
+			{GatewayTarget: GatewayTarget{Name: "gw", Kind: "isp_gateway", Address: "192.0.2.1", Job: "infra-isp-ping"}, State: "down", RTTms: nil, Loss: f(1)},
+			{GatewayTarget: GatewayTarget{Name: "游戏服 A", Kind: "server", Address: "198.51.100.10", Job: "infra-srv-ping"}, State: "up", RTTms: f(3.2), RTTMeanMs: f(3.0), Loss: f(0)},
+			{GatewayTarget: GatewayTarget{Name: "游戏服 B", Kind: "server", Address: "198.51.100.11", Job: "infra-srv-ping"}, State: "down", Loss: f(1)},
+			{GatewayTarget: GatewayTarget{Name: "core", Kind: "core", Address: "198.51.100.12", Job: "infra-core-ping"}, State: "up"},
+		},
+		WAN: WANResult{Lines: []WANLine{
+			{Line: bound, Quality: "ok", In: Direction{BPS: f(50e6)}, Out: Direction{BPS: f(10e6)}, Binding: BindingBound, InUtilization: f(0.5), OutUtilization: f(0.1)},
+			{Line: noGW, Quality: "ok", In: Direction{BPS: f(1e6)}, Out: Direction{BPS: f(1e6)}, Binding: BindingBound, UtilizationReason: "capacity_unknown"},
+		}}}
+	k := KioskWANOf(s)
+	l0, l1 := k.Lines[0], k.Lines[1]
+	if !l0.HasProbe || l0.ProbeLoss == nil || *l0.ProbeLoss != 1 || l0.ProbeRTTms != nil || *l0.RXUtilization != 0.5 {
+		t.Fatalf("line probe / utilization: %+v", l0)
+	}
+	if l1.HasProbe || l1.ProbeLoss != nil || l1.RXUtilization != nil || l1.TXUtilization != nil {
+		t.Fatalf("a line without gateway or capacity shows a value: %+v", l1)
+	}
+	if len(k.Servers) != 2 || k.Servers[0].Name != "游戏服 A" || *k.Servers[0].RTTMeanMs != 3.0 || k.Servers[1].State != "down" {
+		t.Fatalf("servers: %+v", k.Servers)
+	}
+	raw, _ := json.Marshal(k)
+	red, err := Redact(raw, []byte("k"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, leak := range []string{"192.0.2.1", "198.51.100", "infra-srv-ping", "infra-isp-ping", "core"} {
+		if strings.Contains(string(red), leak) {
+			t.Fatalf("kiosk body carries %q: %s", leak, red)
+		}
+	}
+	lines, servers := EventProbeKeys(s)
+	if len(lines) != 2 || lines[0] != "infra-isp-ping|192.0.2.1" || lines[1] != "" || len(servers) != 2 || servers[1] != "infra-srv-ping|198.51.100.11" {
+		t.Fatalf("probe keys: %v %v", lines, servers)
 	}
 }

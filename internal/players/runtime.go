@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -70,6 +71,8 @@ type ProjectionSeat struct {
 	Network      string   `json:"network,omitempty"`
 	LatencyLevel string   `json:"latency_level"`
 	RTTms        *float64 `json:"rtt_ms"`
+	// RTTMeanMs: see SeatEntry.RTTMeanMs (RC.4 D3).
+	RTTMeanMs *float64 `json:"rtt_mean_ms"`
 	// Loss is the deciding entry's loss (0..1, the V1 player loss window)
 	// that decided Status (VB-02: the screen shows the loss % and the
 	// colour from one source); nil without a current sample.
@@ -86,7 +89,7 @@ func (p *Published) projection() Projection {
 			// The entry that decided the status (V1: one entry per seat).
 			for _, e := range s.Entries {
 				if e.Status == s.Status {
-					ps.Network, ps.LatencyLevel, ps.RTTms, ps.Loss = e.Network, e.LatencyLevel, e.RTTms, e.Loss
+					ps.Network, ps.LatencyLevel, ps.RTTms, ps.RTTMeanMs, ps.Loss = e.Network, e.LatencyLevel, e.RTTms, e.RTTMeanMs, e.Loss
 					break
 				}
 			}
@@ -354,6 +357,13 @@ type PlayerTargetValidator interface {
 	ValidatePlayerTargets(ctx context.Context, ws string, ts []ping.Target) ([]ping.Target, map[string]string, error)
 }
 
+// displayOnly reports whether a and b differ only in the stage order (team
+// order and its rows), which is display metadata of the seats.
+func displayOnly(a, b Config) bool {
+	b.Order, b.Rows = a.Order, a.Rows
+	return cfgEqual(a, b)
+}
+
 func cfgEqual(a, b Config) bool {
 	if a.Enabled != b.Enabled || a.Layout.ID != b.Layout.ID || a.FDBMaxAge != b.FDBMaxAge || a.ARPMaxAge != b.ARPMaxAge || a.OfflineGrace != b.OfflineGrace {
 		return false
@@ -452,6 +462,14 @@ func (r *Runtime) Apply(cfgs map[string]Config) {
 		delete(r.pendingRevoke, ws)
 		st := r.ws[ws]
 		if st != nil && cfgEqual(st.cfg, c) {
+			continue
+		}
+		if st != nil && displayOnly(st.cfg, c) {
+			// RC.4 H2: only the stage order changed. Seats, identities,
+			// probe targets and the red grace do not depend on it: keep
+			// the generation, the view and the published targets; the
+			// next refresh draws the new order.
+			st.cfg = c
 			continue
 		}
 		if st == nil {
@@ -663,7 +681,9 @@ func (r *Runtime) Refresh(ctx context.Context) {
 			r.mu.Unlock()
 			continue
 		}
-		fresh := st.cur != nil && st.built == pv.Version && st.pingGen == pv.ConfigGeneration && !targetsChanged
+		// A display-only order change (Apply kept the generation) is
+		// redrawn at once, without waiting for new Ping data.
+		fresh := st.cur != nil && st.built == pv.Version && st.pingGen == pv.ConfigGeneration && !targetsChanged && slices.Equal(st.cur.Order, j.cfg.Order)
 		r.mu.Unlock()
 		if fresh {
 			continue

@@ -361,6 +361,15 @@ type bigscreenProjection struct {
 	StageGroups            [][]int `json:"stage_groups"`
 	// Language is the screen's own UI language (C11), not the viewer's.
 	Language string `json:"language"`
+	// TeamNames are the teams' display names (RC.4 F): {} when none.
+	TeamNames map[string]string `json:"team_names"`
+}
+
+func teamNames(m map[string]string) map[string]string {
+	if m == nil {
+		return map[string]string{}
+	}
+	return m
 }
 
 func bigscreenLanguage(l string) string {
@@ -384,7 +393,7 @@ func (s *Server) bigscreen(w http.ResponseWriter, r *http.Request, rc *requestCo
 		Coverage: snap.Coverage.State, InfraTotal: snap.Infra.Total,
 		InfraUp: snap.Infra.Up, InfraDown: snap.Infra.Down, InfraUnknown: snap.Infra.Unknown,
 		PlayersOnline: snap.Players.Online, StageLayout: snap.StageLayout, StageGroups: snap.StageGroups,
-		Language: bigscreenLanguage(snap.BigscreenLanguage),
+		Language: bigscreenLanguage(snap.BigscreenLanguage), TeamNames: teamNames(snap.TeamNames),
 	}})
 	return nil
 }

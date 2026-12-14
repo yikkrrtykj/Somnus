@@ -1004,7 +1004,7 @@ func conflictTx(ctx context.Context, tx *sql.Tx, ws string, expected, current in
 func modulesOf(d Diff) []string {
 	set := map[string]bool{}
 	for _, s := range d.Sections {
-		for _, m := range ModuleOf[s] {
+		for _, m := range sectionModules(d, s) {
 			set[m] = true
 		}
 	}

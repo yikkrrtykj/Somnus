@@ -32,6 +32,7 @@ func configRoutes(s *Server) []Route {
 		{Method: "GET", Path: p + "/drafts/{id}/diff", Scope: ScopeWorkspace, Action: w, Handler: s.configDiff},
 		{Method: "POST", Path: p + "/drafts/{id}/preflight", Scope: ScopeWorkspace, Action: w, Handler: s.configPreflight},
 		{Method: "POST", Path: p + "/apply", Scope: ScopeWorkspace, Action: w, Handler: s.configApply},
+		{Method: "POST", Path: p + "/display", Scope: ScopeWorkspace, Action: w, Handler: s.configDisplay},
 		{Method: "GET", Path: p + "/operations", Scope: ScopeWorkspace, Action: w, Handler: s.configOperations},
 		{Method: "GET", Path: p + "/operations/{id}", Scope: ScopeWorkspace, Action: w, Handler: s.configOperation},
 		{Method: "POST", Path: p + "/operations/{id}/recheck", Scope: ScopeWorkspace, Action: w, Handler: s.configRecheck},
@@ -294,5 +295,29 @@ func (s *Server) configRuntime(w http.ResponseWriter, r *http.Request, rc *reque
 		last = ops[0]
 	}
 	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{"modules": rr, "last_operation": last}})
+	return nil
+}
+
+// configDisplay applies a display-only change (RC.4 H: team names, the
+// screens' team order, the screen language) through the full transaction,
+// composed on the server; anything else is refused.
+func (s *Server) configDisplay(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
+	svc, err := s.configSvc()
+	if err != nil {
+		return err
+	}
+	var req wsconfig.DisplayChange
+	if err := decodeJSON(r, w, &req); err != nil {
+		return err
+	}
+	res, err := svc.ApplyDisplay(r.Context(), s.configGuard(rc), rc.ws, req)
+	if err != nil {
+		return err
+	}
+	status := http.StatusOK
+	if res.Operation != nil && !res.Repeated {
+		status = http.StatusAccepted
+	}
+	writeJSON(w, status, envelope{Data: res})
 	return nil
 }

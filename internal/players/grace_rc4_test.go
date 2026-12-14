@@ -3,6 +3,7 @@ package players
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -416,5 +417,60 @@ func TestOfflineGraceConfig(t *testing.T) {
 	g.refresh()
 	if st, _ := g.seat(1, 1); st != StatusOfflineExpired {
 		t.Fatalf("grace 0: %s", st)
+	}
+}
+
+// TestDisplayOnlyOrderChangeKeepsGeneration (RC.4 H2): a stage order change
+// (the screens' team positions) keeps the seat runtime's generation, its
+// view and its published targets: no seat goes stale, no target file is
+// rewritten; the new order is drawn at the next refresh even without new
+// Ping data. Negative control: any other change (here the grace) starts a
+// new generation as before.
+func TestDisplayOnlyOrderChangeKeepsGeneration(t *testing.T) {
+	g := newGraceRig(t, graceCfg)
+	g.on(gIP1, gMAC1, 1)
+	g.ping.res[gIP1] = graceRes{1, 1, "up", []time.Time{g.now}}
+	g.refresh()
+	p0, _ := g.pl.Get(gWS)
+	file0 := readTargets(t, g.td, gWS)
+	cfg := g.cfg
+	cfg.Order = append([]int(nil), g.cfg.Order...)
+	if len(cfg.Order) < 2 {
+		t.Fatalf("layout order: %v", cfg.Order)
+	}
+	cfg.Order[0], cfg.Order[1] = cfg.Order[1], cfg.Order[0]
+	cfg.Rows = cfg.Layout.Rows(func() []any {
+		out := make([]any, len(cfg.Order))
+		for i, v := range cfg.Order {
+			out[i] = float64(v)
+		}
+		return out
+	}())
+	if !displayOnly(g.cfg, cfg) || cfgEqual(g.cfg, cfg) {
+		t.Fatal("an order change is not display-only")
+	}
+	g.pl.Apply(map[string]Config{gWS: cfg})
+	p1, ok := g.pl.Get(gWS)
+	if !ok || p1.ConfigGeneration != p0.ConfigGeneration || p1.Version != p0.Version {
+		t.Fatalf("order change reset the view: gen %d -> %d", p0.ConfigGeneration, p1.ConfigGeneration)
+	}
+	// Same Ping data: the view is redrawn with the new order, same generation.
+	g.pl.Refresh(g.ctx)
+	p2, _ := g.pl.Get(gWS)
+	if p2.ConfigGeneration != p0.ConfigGeneration || !slices.Equal(p2.Order, cfg.Order) {
+		t.Fatalf("new order not drawn: gen %d order %v", p2.ConfigGeneration, p2.Order)
+	}
+	if st, _ := g.seat(1, 1); st != StatusOnline {
+		t.Fatalf("seat after an order change: %s", st)
+	}
+	if readTargets(t, g.td, gWS) != file0 {
+		t.Fatal("target file rewritten by an order change")
+	}
+	// Negative control: a runtime change starts a new generation.
+	c2 := cfg
+	c2.OfflineGrace = cfg.OfflineGrace + time.Second
+	g.pl.Apply(map[string]Config{gWS: c2})
+	if p3, ok := g.pl.Get(gWS); ok && p3.ConfigGeneration == p0.ConfigGeneration {
+		t.Fatal("a runtime change kept the generation")
 	}
 }

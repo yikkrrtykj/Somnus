@@ -73,6 +73,11 @@ type Bigscreen struct {
 	Layout      string  `json:"layout"`
 	StageGroups [][]int `json:"stage_groups"`
 	Language    string  `json:"language"`
+	// TeamNames (RC.4 F) maps a team number (decimal, "1".."N" of the
+	// layout) to its display name. Display metadata only: never an
+	// identity, a collection label or a seat; an absent team shows its
+	// default "TEAM nn". omitempty keeps existing aggregates canonical.
+	TeamNames map[string]string `json:"team_names,omitempty"`
 }
 
 // Integration is an optional external platform (LibreNMS, Unpoller).

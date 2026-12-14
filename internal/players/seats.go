@@ -67,12 +67,15 @@ type SeatEntry struct {
 	PositionReasons []string `json:"position_reasons,omitempty"`
 	// Evidence: the FDB locations considered (every one, never only the
 	// first hit).
-	Evidence     []LocationRef `json:"evidence,omitempty"`
-	PingKey      string        `json:"ping_key,omitempty"`
-	PingState    string        `json:"ping_state,omitempty"`
-	RTTms        *float64      `json:"rtt_ms"`
-	Loss         *float64      `json:"loss"`
-	LatencyLevel string        `json:"latency_level"`
+	Evidence  []LocationRef `json:"evidence,omitempty"`
+	PingKey   string        `json:"ping_key,omitempty"`
+	PingState string        `json:"ping_state,omitempty"`
+	RTTms     *float64      `json:"rtt_ms"`
+	// RTTMeanMs is the mean RTT of the successful probes of the player
+	// loss window (RC.4 D3; failures never count as 0 ms).
+	RTTMeanMs    *float64 `json:"rtt_mean_ms"`
+	Loss         *float64 `json:"loss"`
+	LatencyLevel string   `json:"latency_level"`
 	// Probed: the entry is a player-ping target (V1 dedupe kept it).
 	Probed bool `json:"probed"`
 
@@ -384,7 +387,7 @@ func (se *SeatEntry) health(r ping.Result, _ map[string]ping.Result) {
 		se.Status, se.Reasons = StatusStale, append(se.Reasons, "no_ping_result")
 		return
 	}
-	se.PingKey, se.PingState, se.RTTms, se.Loss = r.Key, r.State, r.RTTms, r.Loss
+	se.PingKey, se.PingState, se.RTTms, se.RTTMeanMs, se.Loss = r.Key, r.State, r.RTTms, r.RTTMeanMs, r.Loss
 	if r.Scope != "ok" {
 		se.Status, se.Reasons = StatusStale, append(se.Reasons, r.Scope)
 		return

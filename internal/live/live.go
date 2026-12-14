@@ -34,12 +34,15 @@ const (
 	// DomainEventWAN is the event screen's WAN panel (Kiosk-safe
 	// projection of the infra WAN domain; V2.0-D F01).
 	DomainEventWAN = "event_wan"
+	// DomainStage is the event screen's display settings: layout, team
+	// positions and names, event name (Kiosk-safe; RC.4 H4).
+	DomainStage    = "stage"
 	DomainTopology = "topology"
 	DomainHealth   = "system_health"
 )
 
 // AllDomains in a fixed order.
-var AllDomains = []string{DomainInventory, DomainInfra, DomainPing, DomainPlayers, DomainTournament, DomainEventWAN, DomainTopology, DomainHealth}
+var AllDomains = []string{DomainInventory, DomainInfra, DomainPing, DomainPlayers, DomainTournament, DomainEventWAN, DomainStage, DomainTopology, DomainHealth}
 
 // State is one domain's published view as a source hands it over. Bodies
 // are immutable; Redacted is the body for readers without identity values.

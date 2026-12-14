@@ -230,8 +230,9 @@ func TestB3LiveSnapshotAndSSE(t *testing.T) {
 	next(t, ch, "snapshot")
 	done()
 
-	// Kiosk: only the tournament domain and the event-screen WAN panel
-	// (D-F01; its own Kiosk-safe projection, never the infra domain).
+	// Kiosk: only the tournament domain, the event-screen WAN panel
+	// (D-F01; its own Kiosk-safe projection, never the infra domain) and
+	// the event screen's display settings (RC.4 H4).
 	cred := data(oper.do("POST", "/api/v2/workspaces/demo/kiosk-credentials", map[string]int{"ttl_seconds": 3600}, 201, "X-CSRF-Token", oper.csrf))
 	tv := &client{env: &e2}
 	tv.do("POST", "/api/v2/auth/kiosk", map[string]string{"token": cred["token"].(string)}, 200)
@@ -240,8 +241,8 @@ func TestB3LiveSnapshotAndSSE(t *testing.T) {
 	var kv struct {
 		Domains map[string]json.RawMessage `json:"domains"`
 	}
-	if err := json.Unmarshal([]byte(ks.data), &kv); err != nil || len(kv.Domains) != 2 || kv.Domains["tournament"] == nil || kv.Domains["event_wan"] == nil || strings.Contains(ks.data, "192.0.2.7") {
-		t.Fatalf("kiosk snapshot (tournament and event WAN only, no addresses): %s", ks.data)
+	if err := json.Unmarshal([]byte(ks.data), &kv); err != nil || len(kv.Domains) != 3 || kv.Domains["tournament"] == nil || kv.Domains["event_wan"] == nil || kv.Domains["stage"] == nil || strings.Contains(ks.data, "192.0.2.7") {
+		t.Fatalf("kiosk snapshot (tournament, event WAN and stage only, no addresses): %s", ks.data)
 	}
 	f.bump(live.DomainPing)
 	f.bump(live.DomainTournament)

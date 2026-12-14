@@ -6,7 +6,6 @@ import { api, setCsrf, type Principal } from "@/lib/api";
 import { kioskFailure, kioskRetryDelay, type KioskFailure } from "@/lib/kiosk";
 import { useSession } from "@/lib/session";
 import { isLanguage } from "@/i18n";
-import { Badge } from "@/components/ui/badge";
 import { useStage } from "@/live/tournament";
 import { TimeProvider } from "@/proto/time";
 import { TournamentScreen } from "@/proto/views/Bigscreen";
@@ -74,17 +73,13 @@ export function KioskPage({ token }: { token?: string }) {
   return (
     <div className="flex h-screen flex-col overflow-hidden max-md:overflow-y-auto" data-testid="kiosk">
       {screen.data ? (
-        <>
-          <div className="flex items-center gap-2 px-2 pt-1 text-xs text-slate-400">
-            <span className="font-semibold text-slate-200">{screen.data.workspace_name}</span>
-            <Badge testId="kiosk-language">{t(`common.languages.${isLanguage(screen.data.language) ? screen.data.language : "zh-CN"}`)}</Badge>
-          </div>
-          <div className="md:min-h-0 md:flex-1">
-            <TimeProvider locked>
-              <TournamentScreen ws={ws} kiosk />
-            </TimeProvider>
-          </div>
-        </>
+        // RC.4 D1: the event name only (in the screen header): no way back,
+        // no controls.
+        <div className="md:min-h-0 md:flex-1" data-testid="kiosk-screen" data-language={screen.data.language}>
+          <TimeProvider locked>
+            <TournamentScreen ws={ws} kiosk />
+          </TimeProvider>
+        </div>
       ) : (
         <p className="p-6 text-sm text-slate-400">{t("common.loading")}</p>
       )}

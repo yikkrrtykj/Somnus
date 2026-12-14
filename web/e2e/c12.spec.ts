@@ -142,7 +142,7 @@ test("RBAC: Admin and Operator configure; Viewer and Kiosk cannot; the big scree
   const token = (await issued.json()).data.token as string;
   const kiosk = await (await newContext(browser, "en-US")).newPage();
   await kiosk.goto(`/#kiosk=${token}`);
-  await expect(kiosk.getByTestId("kiosk-language")).toHaveText("中文");
+  await expect(kiosk.getByTestId("screen-online")).toContainText("在线");
   expect(kiosk.url()).not.toContain(token);
   expect((await kiosk.request.get("/api/v2/workspaces/demo/config")).status()).toBe(403);
   await shot(kiosk, "kiosk-zh-CN");

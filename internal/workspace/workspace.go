@@ -72,6 +72,9 @@ type Settings struct {
 	// (schema 2 bigscreen.language; zh-CN for schema 1), never an
 	// operator's preference (V2.0-C C11).
 	BigscreenLanguage string `json:"bigscreen_language,omitempty"`
+	// TeamNames are the display names of the teams (RC.4 F; schema 2
+	// bigscreen.team_names).
+	TeamNames map[string]string `json:"team_names,omitempty"`
 }
 
 // DefaultSettings are used for a new (not imported) Workspace: Remote OB is
@@ -219,9 +222,10 @@ type projectionV2 struct {
 		EventName string `json:"event_name"`
 	} `json:"basics"`
 	Bigscreen struct {
-		Layout      string  `json:"layout"`
-		StageGroups [][]int `json:"stage_groups"`
-		Language    string  `json:"language"`
+		Layout      string            `json:"layout"`
+		StageGroups [][]int           `json:"stage_groups"`
+		Language    string            `json:"language"`
+		TeamNames   map[string]string `json:"team_names"`
 	} `json:"bigscreen"`
 	RemoteOB     Module `json:"remote_ob"`
 	BusinessVLAN Module `json:"business_vlan"`
@@ -244,7 +248,7 @@ func DecodeSettings(schema int, body []byte) (Settings, error) {
 			return Settings{}, err
 		}
 		return Settings{EventName: p.Basics.EventName, StageLayout: p.Bigscreen.Layout, StageGroups: p.Bigscreen.StageGroups,
-			RemoteOB: p.RemoteOB, BusinessVLAN: p.BusinessVLAN, BigscreenLanguage: p.Bigscreen.Language}, nil
+			RemoteOB: p.RemoteOB, BusinessVLAN: p.BusinessVLAN, BigscreenLanguage: p.Bigscreen.Language, TeamNames: p.Bigscreen.TeamNames}, nil
 	}
 	return Settings{}, errors.New("unsupported configuration schema")
 }

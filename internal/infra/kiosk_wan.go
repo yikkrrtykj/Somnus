@@ -26,6 +26,31 @@ type KioskWANLine struct {
 	TXBPS   *float64 `json:"tx_bps"`
 	RXTrend []Point  `json:"rx_trend"`
 	TXTrend []Point  `json:"tx_trend"`
+	// RC.4 E1: the line's gateway Ping (the isp_gateway probe on its
+	// gateway address; null without a probe or a trusted sample) and the
+	// utilization of the trusted capacity (null when the capacity is
+	// unknown: never guessed).
+	ProbeRTTms     *float64 `json:"probe_rtt_ms"`
+	ProbeRTTMeanMs *float64 `json:"probe_rtt_mean_ms"`
+	ProbeLoss      *float64 `json:"probe_loss"`
+	RXUtilization  *float64 `json:"rx_utilization"`
+	TXUtilization  *float64 `json:"tx_utilization"`
+	// HasProbe reports a configured gateway probe (its history is served
+	// by the event trend under the line's slot).
+	HasProbe bool `json:"has_probe"`
+}
+
+// KioskServer is one game server on the event screen (RC.4 E3/E4: the
+// V1 SERVER_PING / infra-srv-ping targets, in configuration order). It
+// carries the configured name only: never the address. State is the
+// gateway verdict (up, degraded, down, stale, unknown); a server that
+// stays down stays down (no player grace).
+type KioskServer struct {
+	Name      string   `json:"name"`
+	State     string   `json:"state"`
+	RTTms     *float64 `json:"rtt_ms"`
+	RTTMeanMs *float64 `json:"rtt_mean_ms"`
+	Loss      *float64 `json:"loss"`
 }
 
 // KioskWAN is the event screen's WAN panel.
@@ -42,6 +67,8 @@ type KioskWAN struct {
 	// so the event screen header and that view agree (UX-02). Counts
 	// only: no target names or addresses.
 	Infra KioskInfra `json:"infra_health"`
+	// Servers are the game servers (RC.4 E4).
+	Servers []KioskServer `json:"servers"`
 	// Source is the Prometheus source state of the snapshot: ok, partial
 	// (some requests failed), error (a domain could not be read) or
 	// unconfigured (nothing asked). The screen shows it instead of a
@@ -109,16 +136,30 @@ func KioskWANOf(s *Snapshot) KioskWAN {
 			out.Infra.ValidUntil = d.ValidUntil
 		}
 	}
+	probes := map[string]GatewayResult{}
+	out.Servers = []KioskServer{}
+	for _, g := range s.Gateways {
+		switch g.Kind {
+		case "isp_gateway":
+			probes[g.Address] = g
+		case "server":
+			out.Servers = append(out.Servers, KioskServer{Name: g.Name, State: g.State, RTTms: g.RTTms, RTTMeanMs: g.RTTMeanMs, Loss: g.Loss})
+		}
+	}
 	for _, l := range s.WAN.Lines {
 		if !kioskShown(l.Line) {
 			continue
 		}
 		kl := KioskWANLine{Name: l.Name, Role: l.Role, State: kioskState(l.Quality), Probe: l.Probe, RXTrend: []Point{}, TXTrend: []Point{}}
+		if g, ok := probes[l.Gateway]; ok && l.Gateway != "" {
+			kl.HasProbe, kl.ProbeRTTms, kl.ProbeRTTMeanMs, kl.ProbeLoss = true, g.RTTms, g.RTTMeanMs, g.Loss
+		}
 		if !l.Counted() {
 			kl.State = "unknown"
 		}
 		if kl.State != "unknown" {
 			kl.RXBPS, kl.TXBPS = l.In.BPS, l.Out.BPS
+			kl.RXUtilization, kl.TXUtilization = l.InUtilization, l.OutUtilization
 			if l.In.Points != nil {
 				kl.RXTrend = l.In.Points
 			}
@@ -132,6 +173,32 @@ func KioskWANOf(s *Snapshot) KioskWAN {
 		out.Complete, out.TotalRXBPS, out.TotalTXBPS = true, s.WAN.Total.InBPS, s.WAN.Total.OutBPS
 	}
 	return out
+}
+
+// EventProbeKeys returns the ping history keys of the event screen's probes
+// in screen order: one per shown WAN line ("" without a gateway probe) and
+// one per game server. Keys hold addresses: they never leave the server.
+func EventProbeKeys(s *Snapshot) (lines, servers []string) {
+	probes := map[string]string{}
+	for _, g := range s.Gateways {
+		switch g.Kind {
+		case "isp_gateway":
+			probes[g.Address] = g.Job
+		case "server":
+			servers = append(servers, g.Job+"|"+g.Address)
+		}
+	}
+	for _, l := range s.WAN.Lines {
+		if !kioskShown(l.Line) {
+			continue
+		}
+		k := ""
+		if job := probes[l.Gateway]; l.Gateway != "" && job != "" {
+			k = job + "|" + l.Gateway
+		}
+		lines = append(lines, k)
+	}
+	return lines, servers
 }
 
 // KioskWANBody returns the redacted event-screen WAN body of ws with the

@@ -47,6 +47,74 @@ type Impact struct {
 	Modules []string `json:"modules"`
 	Risk    string   `json:"risk"` // low, medium, high
 	Reasons []string `json:"reasons"`
+	// Level (RC.4 H2) is the server's classification of the change:
+	// display (L1: shown text and order only, no collection, identity,
+	// topology or probe target changes), runtime (L2: only the modules
+	// listed are reloaded). It is computed from the field diff, never
+	// taken from a client.
+	Level string `json:"level"`
+}
+
+// Impact levels (RC.4 H2). L3 (system: version, ports, components) is
+// never a configuration change: it goes through install / upgrade.
+const (
+	LevelDisplay = "display"
+	LevelRuntime = "runtime"
+)
+
+// displayOnlyFields are field paths of runtime sections that only change
+// what the screens show (RC.4 H2): the seat runtime's team order is the
+// stage order of the screens (D-R03 keeps it equal to
+// bigscreen.stage_groups); seats, identities and probe targets do not
+// depend on it, so the players runtime takes it without a new generation
+// (players.displayOnly).
+var displayOnlyFields = map[string][]string{
+	"monitor": {"/monitor/players/team_order"},
+}
+
+func underAny(path string, prefixes []string) bool {
+	for _, p := range prefixes {
+		if path == p || strings.HasPrefix(path, p+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// onlyDisplay reports whether every change of section s is a display-only
+// field (a truncated diff is never assumed to be).
+func onlyDisplay(d Diff, s string) bool {
+	fields, ok := displayOnlyFields[s]
+	if !ok || d.Truncated {
+		return false
+	}
+	for _, c := range d.Changes {
+		if c.Section == s && !underAny(c.Path, fields) {
+			return false
+		}
+	}
+	return true
+}
+
+// sectionModules returns the modules a change of section s reloads: only
+// the players runtime when every change of the section is display-only,
+// else ModuleOf.
+func sectionModules(d Diff, s string) []string {
+	if onlyDisplay(d, s) {
+		return []string{"players"}
+	}
+	return ModuleOf[s]
+}
+
+// LevelOf classifies a diff (RC.4 H2): display when every change is in the
+// event basics, the big screen or a display-only field.
+func LevelOf(d Diff) string {
+	for _, s := range d.Sections {
+		if s != "basics" && s != "bigscreen" && !onlyDisplay(d, s) {
+			return LevelRuntime
+		}
+	}
+	return LevelDisplay
 }
 
 // Result is a pre-flight report. It is bound to the candidate digest, the
@@ -250,6 +318,22 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 		} else {
 			add("bigscreen", CheckPass, "", nil)
 		}
+	}
+
+	// Team display names (RC.4 F): metadata of the team numbers.
+	var layoutTeams []int
+	if bsKnown {
+		layoutTeams = bsLayout.Teams
+	}
+	if outside, err := CheckTeamNames(bs.TeamNames, layoutTeams); err != nil {
+		params := map[string]any{}
+		if te, ok := err.(*TeamNameError); ok {
+			params["team"], params["detail"] = te.Team, te.Reason
+		}
+		add("bigscreen.team_names", CheckFail, "team_names_invalid", params)
+	} else if len(outside) > 0 {
+		sort.Ints(outside)
+		add("bigscreen.team_names", CheckWarn, "team_names_outside_layout", map[string]any{"teams": outside})
 	}
 
 	// Collection: the collection runtime's own validator; credential
@@ -651,17 +735,7 @@ var ModuleOf = map[string][]string{
 }
 
 func impactOf(base, cand Aggregate, d Diff, _ []string) Impact {
-	im := Impact{Modules: []string{}, Reasons: []string{}, Risk: "low"}
-	mods := map[string]bool{}
-	for _, s := range d.Sections {
-		for _, m := range ModuleOf[s] {
-			mods[m] = true
-		}
-	}
-	for m := range mods {
-		im.Modules = append(im.Modules, m)
-	}
-	sort.Strings(im.Modules)
+	im := Impact{Modules: modulesOf(d), Reasons: []string{}, Risk: "low", Level: LevelOf(d)}
 	for _, c := range d.Changes {
 		if c.Op == "removed" && (c.Section == "collection" || c.Section == "monitor" || c.Section == "infra") {
 			im.Risk = "high"
@@ -675,7 +749,7 @@ func impactOf(base, cand Aggregate, d Diff, _ []string) Impact {
 		im.Risk = "high"
 		im.Reasons = appendOnce(im.Reasons, "section_management_changed")
 	}
-	if im.Risk == "low" {
+	if im.Risk == "low" && im.Level != LevelDisplay {
 		for _, m := range im.Modules {
 			if m != "projection" {
 				im.Risk = "medium"
