@@ -38,6 +38,10 @@ type Target struct {
 	Generation  int64  `json:"generation,omitempty"`
 	// NotBefore: samples at or before it belong to another generation.
 	NotBefore time.Time `json:"-"`
+	// scopeWS restricts a history read to the series this Workspace's
+	// probes wrote (workspace_id label of the V2 publisher); set only by
+	// ProbeTrend (RC.4 R03).
+	scopeWS string
 	// Player targets.
 	Team    int    `json:"team,omitempty"`
 	Seat    int    `json:"seat,omitempty"`

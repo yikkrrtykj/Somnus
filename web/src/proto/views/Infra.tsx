@@ -523,7 +523,9 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
       {!screen && lines.length && history ? <WANHistoryPanel ws={ws} lines={lines} /> : null}
 
       {!pv.body ? <DataState status="unavailable" testId="device-ping-state" /> : null}
-      <div className="grid grid-cols-1 items-start gap-2 md:grid-cols-2 xl:grid-cols-3">
+      {/* J: device sections pack as columns (masonry), so a tall section
+          never leaves the neighbouring columns empty below a short one. */}
+      <div className="columns-1 gap-2 md:columns-2 xl:columns-3 [&>*]:mb-2 [&>*]:break-inside-avoid" data-testid="infra-devices">
         {s.ha.state !== "unconfigured" ? (
           <Panel testId="infra-firewall" title={t("proto.infra.firewall")} extra={s.ha.mode ? <span data-mode={s.ha.mode}>{en("haMode", s.ha.mode)}</span> : null} state={reachState(s.ha.vip_reachability.state) === "critical" ? "critical" : undefined}>
             <div className="mb-1 flex items-center justify-between gap-2 text-xs">

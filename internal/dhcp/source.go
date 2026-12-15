@@ -147,6 +147,10 @@ type Summary struct {
 	Utilization   float64 `json:"utilization"`
 	ConflictCount int     `json:"conflict_count"`
 	Attention     int     `json:"attention"`
+	// Unknown names the totals that miss an input in at least one pool
+	// (total, leased, excluded, available, utilization, conflict_count):
+	// shown as unknown, never summed from 0 stand-ins (RC.4 R02).
+	Unknown []string `json:"unknown,omitempty"`
 }
 
 func summarize(pools []Pool, conflicts []string) Summary {
@@ -171,6 +175,28 @@ func summarize(pools []Pool, conflicts []string) Summary {
 	}
 	if usable > 0 {
 		s.Utilization = round1(float64(s.Leased) / float64(usable) * 100)
+	}
+	unknown := map[string]bool{}
+	for _, p := range pools {
+		for _, k := range p.Unknown {
+			switch k {
+			case "total", "leased", "excluded", "available", "utilization":
+				unknown[k] = true
+			case "conflicts":
+				unknown["conflict_count"] = true
+			}
+		}
+	}
+	for _, k := range []string{"total", "leased", "excluded", "available", "utilization", "conflict_count"} {
+		if unknown[k] {
+			s.Unknown = append(s.Unknown, k)
+		}
+	}
+	if unknown["available"] {
+		s.Available = 0
+	}
+	if unknown["utilization"] {
+		s.Utilization = 0
 	}
 	return s
 }
@@ -239,7 +265,8 @@ func (c cisco) Dashboard(ctx context.Context) (Dashboard, error) {
 	d := Dashboard{Kind: c.cfg.Kind, Warnings: []string{}}
 	optional := map[string]string{}
 	for _, kv := range [][2]string{{"conflicts", "show ip dhcp conflict"}, {"statistics", "show ip dhcp server statistics"},
-		{"excluded", "show running-config | include ^ip dhcp excluded-address"}} {
+		{"excluded", "show running-config | include ^ip dhcp excluded-address"},
+		{"svis", "show running-config | include ^interface |^ ip address"}} {
 		out, err := s.command(kv[1])
 		if err != nil {
 			return Dashboard{}, err
@@ -255,6 +282,15 @@ func (c cisco) Dashboard(ctx context.Context) (Dashboard, error) {
 	st := ParseCiscoStatistics(optional["statistics"])
 	d.Statistics = &st
 	AttachPoolAddresses(d.Pools, ParseCiscoExcluded(optional["excluded"]), d.Conflicts)
+	AttachPoolVLANs(d.Pools, ParseCiscoSVIs(optional["svis"]))
+	for _, w := range d.Warnings {
+		switch w {
+		case "unsupported:show ip dhcp conflict":
+			MarkPoolsUnknown(d.Pools, "conflicts")
+		case "unsupported:show running-config | include ^ip dhcp excluded-address":
+			MarkPoolsUnknown(d.Pools, "excluded_addresses")
+		}
+	}
 	d.Summary = summarize(d.Pools, d.Conflicts)
 	return d, nil
 }
@@ -276,14 +312,15 @@ func (c cisco) Leases(ctx context.Context) (Leases, error) {
 		return Leases{}, fail(ErrUnsupported, "show ip dhcp binding")
 	}
 	l := Leases{Bindings: ParseCiscoBindings(out), ARP: []Binding{}}
+	// R02: the leases were read; a failed ARP read keeps them and says
+	// the ARP evidence is missing (never an empty "no neighbours").
 	arp, err := s.command("show ip arp")
-	if err != nil {
-		return Leases{}, err
+	if err == nil && unsupported.MatchString(arp) {
+		arp, err = s.command("show arp")
 	}
-	if unsupported.MatchString(arp) {
-		if arp, err = s.command("show arp"); err != nil {
-			return Leases{}, err
-		}
+	if err != nil {
+		l.ARPWarning = "arp_read_failed"
+		return l, nil
 	}
 	if unsupported.MatchString(arp) {
 		l.ARPWarning = "arp_unsupported"

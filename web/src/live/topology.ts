@@ -15,12 +15,16 @@ export interface TopoNode {
   lifecycle: string;
   status: string; // worst Ping state of the device's targets, unknown when none
   degree: number;
+  stack_members?: number; // inventory stack members (2+: a stack)
+  ha_unit?: string; // the configured HA unit this device is
+  ha_vip?: boolean; // the device answers on the HA cluster VIP
 }
 
 export interface TopoEnd {
   device_id: string;
   port_id: string;
   port_name: string;
+  lag_port_id?: string; // the aggregate (port-channel) the port belongs to
 }
 
 export interface TopoEdge {
@@ -37,6 +41,8 @@ export interface TopoPublished {
   valid_until: string;
   nodes: TopoNode[] | null;
   edges: TopoEdge[] | null;
+  // Configured servers located on a switch edge port (ARP + FDB evidence).
+  server_ports?: { gateway_id: string; device_id: string; port_id: string; port_name: string }[] | null;
 }
 
 export interface PortLive {

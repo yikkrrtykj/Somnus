@@ -1,6 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "@/lib/api";
-import type { DataStatus } from "./live";
+import { useLive, type DataStatus } from "./live";
 
 // V2.0-D tournament data. D-R01: the event view, its fullscreen and the
 // Kiosk take the stage (layout + team order) from one source, the big
@@ -20,6 +21,8 @@ export interface StageProjection {
   infra_down: number;
   infra_unknown: number;
   players_online: number;
+  // RC.4 F: team number ("1".."N") -> display name; absent: TEAM nn.
+  team_names?: Record<string, string>;
 }
 
 export interface ProjectionSeat {
@@ -28,6 +31,9 @@ export interface ProjectionSeat {
   network?: string;
   latency_level: string;
   rtt_ms: number | null;
+  // RC.4 D3: mean RTT of the successful probes of the loss window (a
+  // failed probe never counts as 0 ms).
+  rtt_mean_ms?: number | null;
   // VB-02: loss (0..1) of the entry the status was decided on.
   loss?: number | null;
 }
@@ -82,7 +88,17 @@ export function statusOf(q: { isLoading: boolean; error: unknown; data?: unknown
 
 // The stage every tournament screen draws (D-R01). Refetched so an applied
 // change reaches open screens and Kiosks without a reload (D-R04).
+// RC.4 H4: the live stream's stage domain (layout, positions, names, event
+// name; Kiosk-safe) announces an applied display change, so open screens
+// refetch at once instead of at the next poll.
 export function useStage(ws?: string) {
+  const qc = useQueryClient();
+  const live = useLive(ws);
+  const pushed = live.snap?.domains.stage;
+  const key = pushed?.available ? JSON.stringify(pushed.body) : "";
+  useEffect(() => {
+    if (ws && key) void qc.invalidateQueries({ queryKey: ["stage", ws] });
+  }, [qc, ws, key]);
   return useQuery({
     queryKey: ["stage", ws],
     enabled: !!ws,
@@ -105,6 +121,49 @@ export function useTrend(ws: string | undefined, range: "5m" | "15m" | "30m", en
     },
   });
 }
+
+// RC.4 E1/E4: the Ping history of the event screen's ISP gateway probes
+// and game servers, by screen slot (Kiosk-safe: no address or key).
+export interface EventTrendSeries {
+  slot: number;
+  status: "ok" | "no_target" | "unattributed" | "unavailable";
+  points: TrendPoint[];
+}
+
+export interface EventTrend {
+  probe_slots_id?: string;
+  start: string;
+  end: string;
+  step_seconds?: number;
+  lines: EventTrendSeries[];
+  servers: EventTrendSeries[];
+}
+
+// R03: an event trend belongs to the slots of one probe set; both IDs must
+// be present and equal (a missing ID is never a match).
+export function sameSlots(trend: string | undefined, wan: string | undefined): boolean {
+  return !!trend && !!wan && trend === wan;
+}
+
+export function useEventTrend(ws: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: ["event-trend", ws],
+    enabled: !!ws && enabled,
+    refetchInterval: 15_000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const r = await fetch(`${wsPath(ws ?? "")}/projections/event/trend?range=15m`, { credentials: "same-origin", signal, headers: { Accept: "application/json" } });
+      const j = (await r.json().catch(() => null)) as { data?: EventTrend; error?: { code?: string; reason?: string } } | null;
+      if (!r.ok || !j?.data) throw new ApiError(r.status, j?.error?.code ?? "internal", j?.error?.reason, null);
+      return j.data;
+    },
+  });
+}
+
+// RC.4 D2: a seat is online while it is measured as reachable (online,
+// loss or high latency); every other status (red grace, long offline,
+// unbound, unconfirmed, conflict, stale) is not.
+export const ONLINE_STATUSES = new Set(["online", "loss", "latency"]);
 
 // Seat health for the counts and colours (D-R02). Only an online seat with
 // a measured good RTT is healthy: unknown, stale, unbound, unconfirmed and

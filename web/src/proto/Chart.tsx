@@ -311,29 +311,17 @@ function drawMarks(
   if (yMax !== undefined) {
     ctx.font = `${Math.round(10 * k * dpr)}px system-ui`;
     ctx.textBaseline = "top";
+    // The peak of each run over the top, per series: a marker in the
+    // series' colour; its real value as a label. Several series (a team's
+    // shared trend) peaking at one moment share the space: the largest
+    // value is labelled first and a label never covers another one.
+    const peaks: { x: number; v: number; color: string }[] = [];
     series.forEach((s, j) => {
       if (s.bars) return;
       const vs = u.data[j + 1] ?? [];
       let peak = -1;
       const flush = () => {
-        if (peak < 0) return;
-        const v = vs[peak] as number;
-        const x = u.valToPos(xs[peak] ?? 0, "x", true);
-        const sz = 4 * dpr * k;
-        ctx.fillStyle = s.color;
-        ctx.beginPath();
-        ctx.moveTo(x, top);
-        ctx.lineTo(x - sz, top + sz * 1.6);
-        ctx.lineTo(x + sz, top + sz * 1.6);
-        ctx.closePath();
-        ctx.fill();
-        const label = `${Math.round(v)}`;
-        const tw = ctx.measureText(label).width;
-        const tx = Math.min(Math.max(x + sz + dpr, left), left + width - tw);
-        ctx.fillStyle = "#0B0E14";
-        ctx.fillRect(tx - dpr, top, tw + 2 * dpr, 11 * k * dpr);
-        ctx.fillStyle = "#F8FAFC";
-        ctx.fillText(label, tx, top);
+        if (peak >= 0) peaks.push({ x: u.valToPos(xs[peak] ?? 0, "x", true), v: vs[peak] as number, color: s.color });
         peak = -1;
       };
       for (let i = 0; i < vs.length; i++) {
@@ -344,6 +332,30 @@ function drawMarks(
       }
       flush();
     });
+    const sz = 4 * dpr * k;
+    for (const p of peaks) {
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.moveTo(p.x, top);
+      ctx.lineTo(p.x - sz, top + sz * 1.6);
+      ctx.lineTo(p.x + sz, top + sz * 1.6);
+      ctx.closePath();
+      ctx.fill();
+    }
+    const placed: [number, number][] = [];
+    for (const p of [...peaks].sort((a, b) => b.v - a.v)) {
+      const label = `${Math.round(p.v)}`;
+      const tw = ctx.measureText(label).width;
+      const tx = Math.min(Math.max(p.x + sz + dpr, left), left + width - tw);
+      const x0 = tx - dpr;
+      const x1 = tx + tw + dpr;
+      if (placed.some(([a, b]) => x0 < b + 2 * dpr && x1 > a - 2 * dpr)) continue;
+      placed.push([x0, x1]);
+      ctx.fillStyle = "#0B0E14";
+      ctx.fillRect(x0, top, tw + 2 * dpr, 11 * k * dpr);
+      ctx.fillStyle = "#F8FAFC";
+      ctx.fillText(label, tx, top);
+    }
   }
   ctx.restore();
 }

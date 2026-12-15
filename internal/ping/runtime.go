@@ -1824,3 +1824,14 @@ func stampString(t time.Time) string {
 // ValidUntilTime is the fixed validity of the view (derived views, such
 // as players, inherit it and never extend it).
 func (v *View) ValidUntilTime() time.Time { return v.validUntil }
+
+// NewView builds a published view from computed results (tests of the
+// domains that read the Ping view; production views come from Refresh).
+func NewView(ws string, version, generation int64, validUntil time.Time, results []Result) *View {
+	v := &View{Workspace: ws, Version: version, ConfigGeneration: generation, Targets: results,
+		SourceErrors: map[string]string{}, validUntil: validUntil, ValidUntil: timefmt.Format(validUntil), byKey: map[string]int{}}
+	for i, r := range results {
+		v.byKey[r.Key] = i
+	}
+	return v
+}

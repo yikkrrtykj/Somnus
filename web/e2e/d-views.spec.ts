@@ -255,36 +255,45 @@ async function tournamentLayouts(browser: Browser, sess: Awaited<ReturnType<type
         await expect(page.getByTestId("time-picker")).toHaveCount(0);
         for (const [ri, row] of rows.entries()) {
           await expect
-            .poll(() => page.getByTestId(`screen-row-${ri}`).locator("[data-testid^=team-]:not([data-testid$=-chart])").evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-testid")?.slice(5)))))
+            .poll(() => page.getByTestId(`screen-row-${ri}`).locator("[data-team]").evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-team")))))
             .toEqual(row);
         }
         const teams = rows.flat().length;
         await expect(page.locator("li[data-testid^=seat-]")).toHaveCount(teams * teamSize(id));
-        await expect(screen.locator("[data-testid^=team-] canvas")).toHaveCount(id === "match-5v5" ? 10 : teams);
+        await expect(screen.locator("[data-team] canvas")).toHaveCount(id === "match-5v5" ? 10 : teams);
         // Real states from the fake Prometheus profiles. Right after the
         // layout Apply the seat runtime rebinds; until its next Ping cycle
         // the seats are honestly stale (never healthy).
         await expect(page.getByTestId("seat-1-1")).toHaveAttribute("data-state", "normal", { timeout: 45_000 });
         await expect(page.getByTestId("seat-1-1")).toHaveAttribute("data-trend", "ok", { timeout: 45_000 });
-        await expect(page.getByTestId("seat-2-1")).toHaveAttribute("data-state", "critical");
-        await expect(page.getByTestId("seat-2-1")).toHaveAttribute("data-status", "offline");
+        // RC.4: a seat never successfully probed is grey (offline_expired,
+        // V1 red grace), not red; red needs a recent trusted success.
+        await expect(page.getByTestId("seat-2-1")).toHaveAttribute("data-state", "unknown");
+        await expect(page.getByTestId("seat-2-1")).toHaveAttribute("data-status", "offline_expired");
         await expect(page.getByTestId("seat-2-2")).toHaveAttribute("data-status", "latency");
         await expect(page.getByTestId("seat-1-1-ip")).toHaveText(STATIC_SEATS["1-1"] ?? "");
         // D-R02: a seat without a player is never counted as healthy.
         const undiscovered = page.getByTestId(`seat-${undiscoveredSeat(id)}`);
         await expect(undiscovered).toBeVisible();
         await expect(undiscovered).not.toHaveAttribute("data-state", "normal");
-        const normal = Number(await page.getByTestId("screen-player-health").getAttribute("data-normal"));
+        const normal = Number(await screen.getAttribute("data-normal"));
         expect(normal).toBeGreaterThanOrEqual(3);
         expect(normal).toBeLessThanOrEqual(4);
-        // UX-03: with Prometheus answering, the badge states a live source.
-        await expect(page.getByTestId("screen-source")).toHaveAttribute("data-source", "ok", { timeout: 45_000 });
-        // UX-02: the header infrastructure counts are those of the
-        // infrastructure snapshot (the infrastructure view), not the
-        // fixture-only collection table.
-        const infraSum = (await (await page.request.get("/api/v2/workspaces/demo/live")).json()).data.domains.infra.body.snapshot.summary;
-        expect(infraSum.infra_up).toBeGreaterThan(0);
-        await expect(page.getByTestId("screen-infra-health")).toHaveAttribute("data-normal", String(infraSum.infra_up), { timeout: 45_000 });
+        // RC.4 D2: the online count is the unique reachable seats of the
+        // layout (1-1, 1-2, 2-2 high latency, 2-3; 2-1 never answers) out
+        // of every seat of the layout.
+        await expect(page.getByTestId("screen-online")).toHaveAttribute("data-total", String(teams * teamSize(id)));
+        const online = Number(await page.getByTestId("screen-online").getAttribute("data-online"));
+        expect(online).toBeGreaterThanOrEqual(4);
+        expect(online).toBeLessThanOrEqual(5);
+        // RC.4 D5: one fixed 0-10 ms axis.
+        await expect(screen).toHaveAttribute("data-ymax", "10");
+        // UX-03 / RC.4 D1: with Prometheus answering there is no notice.
+        await expect(page.getByTestId("screen-source")).toHaveAttribute("data-source", "ok");
+        await expect(page.getByTestId("screen-source")).toBeHidden();
+        // RC.4 D1: no navigation, Workspace switcher or product title.
+        await expect(page.getByTestId("workspace-select")).toHaveCount(0);
+        await expect(page.getByTestId("top-infra")).toHaveCount(0);
         // UX-05: the seat text scales with the screen (it was capped at 18px).
         const seatPx = await page.getByTestId("seat-1-1").locator("a, div").first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
         if (size === "4k") expect(seatPx).toBeGreaterThan(24);
@@ -334,12 +343,15 @@ test("event view is read-only for referees: it shows the applied layout; fullscr
   const configured: string = detail.data.stage_layout;
   expect(Object.keys(V1_LAYOUTS)).toContain(configured);
   await page.goto("/#/event");
-  await expect(page.getByTestId("event-configured")).toBeVisible();
+  await expect(page.getByTestId("view-event")).toHaveAttribute("data-configured", configured);
   await expect(page.getByTestId("tournament-screen")).toHaveAttribute("data-layout", configured);
+  // RC.4 D1: the header holds the way back and the event name only.
+  await expect(page.getByTestId("screen-title")).toHaveText(detail.data.workspace.name);
+  await expect(page.getByTestId("screen-exit")).toBeVisible();
+  for (const id of ["event-mode-live", "event-mode-precheck", "workspace-select", "screen-clock", "open-screen-tournament"]) await expect(page.getByTestId(id)).toHaveCount(0);
   // No configuration on the referees' page, even for an administrator.
   for (const id of ["event-edit-order", "event-change-layout", "team-order-editor", "event-preview"]) await expect(page.getByTestId(id)).toHaveCount(0);
   await expect(page.locator("[data-testid^=layout-]")).toHaveCount(0);
-  await expect(page.getByTestId("open-screen-tournament")).not.toHaveAttribute("href", /layout=/);
   // D-F04: the event view keeps the WAN panel and shows no switch Ping or
   // uptime tiles; navigation stays on top (no permanent left rail).
   await expect(page.getByTestId("screen-traffic")).toBeVisible();
@@ -352,7 +364,7 @@ test("event view is read-only for referees: it shows the applied layout; fullscr
   // A viewer sees the event layout and has no 本场布局 tab in 管理.
   const v = await open(browser, "1080p", "zh-CN", "view");
   await v.page.goto("/#/event");
-  await expect(v.page.getByTestId("event-configured")).toBeVisible();
+  await expect(v.page.getByTestId("view-event")).toHaveAttribute("data-configured", /.+/);
   await expect(v.page.getByTestId("seat-1-1")).toHaveAttribute("data-state", "normal");
   await v.page.goto("/#/admin?tab=stage");
   await expect(v.page.getByTestId("nav-stage")).toHaveCount(0);
@@ -364,9 +376,9 @@ test("pre-match check on real discovery: ready seats, offline seat with its reas
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
   const layout = (await (await page.request.get("/api/v2/workspaces/demo")).json()).data.stage_layout as string;
   const total = V1_LAYOUTS[layout].flat().length * teamSize(layout);
-  await page.goto("/#/event");
-  await page.getByTestId("event-mode-precheck").click();
-  await expect(page).toHaveURL(/mode=precheck/);
+  // RC.4 D1: the pre-check is no tab of the event page any more; its old
+  // deep link still opens it.
+  await page.goto("/#/event?mode=precheck");
   const board = page.getByTestId("precheck");
   await expect(board).toHaveAttribute("data-total", String(total));
   await expect(board).toHaveAttribute("data-status", "valid");
@@ -401,7 +413,7 @@ test("pre-match check on real discovery: ready seats, offline seat with its reas
   expect(order).toEqual(V1_LAYOUTS[layout][0]);
   await noOverflow(page, false);
   await shot(page, "event-precheck");
-  await page.getByTestId("event-mode-live").click();
+  await page.getByTestId("screen-exit").click();
   await expect(page.getByTestId("tournament-screen")).toBeVisible();
   await ctx.close();
   // A viewer (referee account without configuration rights) has the check too.
@@ -435,7 +447,7 @@ test("event layout and team positions are set in 管理 → 本场布局 (all la
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
   const original = (await (await page.request.get("/api/v2/workspaces/demo")).json()).data.stage_layout as string;
   const rowOrder = (p: Page, ri: number, scope = "") =>
-    p.locator(`${scope} [data-testid=screen-row-${ri}]`).locator("[data-testid^=team-]:not([data-testid$=-chart])").evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-testid")?.slice(5))));
+    p.locator(`${scope} [data-testid=screen-row-${ri}]`).locator("[data-team]").evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-team"))));
   const applyDraft = async () => {
     await expect(page).toHaveURL(/#\/admin\?tab=config&draft=/);
     await expect(page.getByTestId("diff-table")).toContainText("/bigscreen/");
@@ -452,8 +464,15 @@ test("event layout and team positions are set in 管理 → 本场布局 (all la
     await expect(ed).toHaveAttribute("data-layout", layoutId);
     await edit(ed);
     await shot(page, `admin-stage-${layoutId}`);
-    await ed.getByTestId("order-save").click();
-    await applyDraft();
+    // A new layout is a draft (pre-flight, apply); positions within the
+    // applied layout are one display apply.
+    if (await ed.getByTestId("order-save").count()) {
+      await ed.getByTestId("order-save").click();
+      await applyDraft();
+    } else if (await ed.getByTestId("order-apply").isEnabled()) {
+      await ed.getByTestId("order-apply").click();
+      await expect(page.getByTestId("display-applied")).toBeVisible({ timeout: 15_000 });
+    }
   };
 
   // 5v5 can be the event layout, with the two sides swapped; the preview
@@ -493,7 +512,45 @@ test("event layout and team positions are set in 管理 → 本场布局 (all la
   // starts from its physical order; discarding returns to the applied one.
   await page.goto("/#/admin?tab=stage");
   await expect(page.getByTestId("order-slot-0-0")).toHaveValue("16");
-  await expect(page.getByTestId("order-save")).toBeDisabled();
+  await expect(page.getByTestId("order-apply")).toBeDisabled();
+  await expect(page.getByTestId("order-save")).toHaveCount(0);
+  // RC.4 H: positions within the applied layout are a display change: one
+  // click, no draft, no pre-flight page; the server classifies it.
+  const rev0 = (await (await page.request.get("/api/v2/workspaces/demo/config")).json()).data.revision.revision;
+  await page.getByTestId("order-slot-1-0").selectOption("6");
+  await page.getByTestId("order-apply").click();
+  await expect(page.getByTestId("display-applied")).toBeVisible({ timeout: 15_000 });
+  await expect(page).toHaveURL(/#\/admin\?tab=stage/);
+  const moved = [[16, 12, 13, 14, 15, 11], [6, 5, 7, 8, 9, 10], [4, 2, 3, 1]];
+  await expect.poll(async () => (await (await page.request.get("/api/v2/workspaces/demo")).json()).data.stage_groups).toEqual(moved);
+  expect((await (await page.request.get("/api/v2/workspaces/demo/config")).json()).data.revision.revision).toBeGreaterThan(rev0);
+  await expect(page.getByTestId("order-apply")).toBeDisabled();
+  await page.getByTestId("order-slot-1-0").selectOption("5");
+  await page.getByTestId("order-apply").click();
+  await expect.poll(async () => (await (await page.request.get("/api/v2/workspaces/demo")).json()).data.stage_groups).toEqual(want);
+  // Team names: a name per number, saved the same way; the event screen
+  // titles the team with it and keeps the number small.
+  // An event screen already open follows without a reload (RC.4 H4).
+  const watcher = await ctx.newPage();
+  await watcher.goto("/#/event");
+  await expect(watcher.getByTestId("team-16-name")).toHaveText(/TEAM 16/i);
+  await expect(page.getByTestId("order-apply")).toHaveAttribute("aria-busy", "false"); // the position change is confirmed
+  await page.getByTestId("team-name-16").fill("Alpha 战队");
+  const saved = Date.now();
+  const posted = page.waitForResponse((r) => r.url().endsWith("/config/display")).then(() => Date.now() - saved);
+  await page.getByTestId("team-names-save").click();
+  await expect(watcher.getByTestId("team-16-name")).toHaveText("Alpha 战队", { timeout: 5_000 });
+  console.log(`RC4-H team name reached the open screen in ${Date.now() - saved} ms (display API answered in ${await posted} ms)`);
+  await expect(page.getByTestId("display-applied")).toBeVisible();
+  expect((await (await page.request.get("/api/v2/workspaces/demo/projections/bigscreen")).json()).data.team_names).toEqual({ "16": "Alpha 战队" });
+  await expect(watcher.getByTestId("team-16-number")).toBeVisible();
+  await expect(watcher.getByTestId("team-12-name")).toHaveText(/TEAM 12/i);
+  await expect(watcher.getByTestId("team-12-number")).toHaveCount(0);
+  page.once("dialog", (d) => void d.accept());
+  await page.getByTestId("team-names-clear").click();
+  await expect(watcher.getByTestId("team-16-name")).toHaveText(/TEAM 16/i, { timeout: 5_000 });
+  await expect.poll(async () => (await (await page.request.get("/api/v2/workspaces/demo/projections/bigscreen")).json()).data.team_names).toEqual({});
+  await watcher.close();
   await page.getByTestId("stage-layout-tournament-64-332").click();
   await expect(page.getByTestId("order-slot-0-0")).toHaveValue("13");
   await page.getByTestId("order-discard").click();
@@ -518,7 +575,7 @@ test("event layout and team positions are set in 管理 → 本场布局 (all la
   await expect(kiosk.getByTestId("tournament-screen")).toHaveAttribute("data-layout", "tournament-64-233");
   for (const [ri, row] of want.entries()) await expect.poll(() => rowOrder(kiosk, ri)).toEqual(row);
   // D-R04: real seat states, but no address and no link on the Kiosk.
-  await expect(kiosk.getByTestId("seat-2-1")).toHaveAttribute("data-state", "critical", { timeout: 45_000 });
+  await expect(kiosk.getByTestId("seat-2-1")).toHaveAttribute("data-status", "offline_expired", { timeout: 45_000 });
   await expect(kiosk.locator("[data-testid$=-ip], [data-testid$=-link]")).toHaveCount(0);
   await expect(kiosk.locator("body")).not.toContainText(/\b10\.99\.\d+\.\d+\b/);
   // D-F01: the Kiosk WAN panel comes from event_wan (names and rates only).
@@ -574,6 +631,24 @@ test("topology on real data: URL-selected Inspector with Ping and ports, port ev
     await expect(page.getByTestId("view-topology")).toHaveAttribute("data-status", "valid");
     await page.waitForTimeout(1000);
   }
+  // RC.4 I: the business main chain by default: configured ISP lines and
+  // the HA pair joined by dashed logical links, discovered links solid; the
+  // discovered graph is one click away.
+  const canvas = page.getByTestId("topo-canvas");
+  await expect(canvas).toHaveAttribute("data-mode", "business");
+  await expect(page.getByTestId("topo-legend")).toBeVisible();
+  expect(Number(await canvas.getAttribute("data-logical"))).toBeGreaterThanOrEqual(4); // 2 ISP lines × 2 firewall units
+  const physical = Number(await canvas.getAttribute("data-physical"));
+  await shot(page, "topology-business-1080p-en-US");
+  await page.getByTestId("topo-view-discovered").click();
+  await expect(page).toHaveURL(/view=discovered/);
+  await expect(canvas).toHaveAttribute("data-mode", "discovered");
+  await expect(page.getByTestId("topo-legend")).toHaveCount(0);
+  // The business view draws every discovered link between the devices it
+  // shows, and no more (no invented cable).
+  expect(physical).toBe(Number(await canvas.getAttribute("data-physical")));
+  await page.getByTestId("topo-view-business").click();
+  await expect(canvas).toHaveAttribute("data-mode", "business");
   const ns = await nodes(page);
   const core = ns.find((n) => n.name === "core-1");
   if (!core) throw new Error("no core-1");

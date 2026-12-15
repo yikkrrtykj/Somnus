@@ -96,6 +96,31 @@ sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-grant -config /etc/m
 | `infra_ap_target_dir` | Independent AP auto-publication remains OFF (`ap_target_publication_v2: false`); keep unset. |
 | `monitor_enabled` / `infra_enabled` / `collection_enabled` | Collector/evaluator toggles. |
 
+### 4.1 Event Display Settings and Fast Apply (RC.4)
+
+The event name, team names and team positions on the screens are display settings, edited in **Admin → Event layout**. Saving applies them; no service restarts.
+
+- **Event name**: the Workspace name is the only source (`PATCH /api/v2/workspaces/{ws}`, admins only). The console title, Workspace list, event page, fullscreen, Kiosk and browser title follow. Workspace ID, history, bindings and permissions are unchanged. `basics.event_name` is only used in Feishu notification text.
+- **Team names**: display metadata mapped to the fixed numeric team ID. Without a name the screen shows `TEAM 01` and so on. Names never take part in player identity, collection labels or history; renaming never reassigns seats or addresses.
+  - Edit one, clear one, or clear all (confirmed).
+  - Bulk import: one `number,name` per line, two Excel columns pasted (tab separated), or a UTF-8 CSV file (≤64 KB). Leading zeros are accepted (`02` is team 2); the number must belong to the current layout.
+  - A preview comes first. Unknown, duplicate or out-of-range numbers, empty names, names over 48 characters, control characters and names starting with `= + - @` are reported per line; any error writes nothing. An import only replaces the numbers it lists.
+- **Physical order**: moves team numbers on the screen. It must cover every team of the layout once; the layout default can be restored. Order and names are independent.
+
+The server decides the level from the change itself, never from the client:
+
+| Level | Content | How it applies |
+| --- | --- | --- |
+| Display (L1) | Event name, team names, positions within the same layout, screen language | One submission; the server runs draft, pre-flight and apply. Open screens and Kiosk update by live push (about 1 s measured). No restart, no target file rewrite, no SSE interruption. |
+| Business (L2) | Layout changes of team count or seat range, ISP, game servers, player ranges, VLAN, targets | Draft → diff → pre-flight → apply; only the affected runtime modules are updated (game servers touch the infra module only), usually within seconds. |
+| System (L3) | Upgrade, install directory, listen address/port, components | Section 9 upgrade or service management. |
+
+Display submissions carry `expected_revision` (409 on conflict); a repeated `request_key` returns the same operation. If the service restarts after a submission, the committed revision stays in effect and open pages recover by themselves.
+
+Game servers are added, edited, removed and ordered in the "Game servers" table of **Admin → Configuration → ISP lines** (name + IP). The screen shows the ICMP RTT from the probe to each server, its mean, loss and trend; it is not the game client's own latency.
+
+The player offline grace (default 300 s, 0–3600) is under **Admin → Configuration → Player discovery → Advanced**; ordinary events leave it unchanged.
+
 ## 5. Read-Only V1 Import
 
 ```bash

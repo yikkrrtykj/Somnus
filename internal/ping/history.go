@@ -308,6 +308,9 @@ func matcher(t Target, addr string) (string, error) {
 		}
 		m += ",custom_id=" + strconv.Quote(t.CustomID)
 	}
+	if t.scopeWS != "" {
+		m += ",workspace_id=" + strconv.Quote(t.scopeWS)
+	}
 	return m, nil
 }
 

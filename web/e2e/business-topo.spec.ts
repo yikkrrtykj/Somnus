@@ -1,0 +1,168 @@
+import { expect, test } from "@playwright/test";
+import { businessGraph, type BizDevice, type BizDeviceEdge } from "../src/live/businessTopo";
+
+// RC.4 I: the business main chain. Pure rules, no browser.
+
+const dev = (id: string, role: string, kind = "switch"): BizDevice => ({ id, name: id, role, kind, status: "up" });
+const link = (id: string, a: string, b: string, pa = "Gi1/0/1", pb = "Gi1/0/1"): BizDeviceEdge => ({ id, a: { device_id: a, port_name: pa }, b: { device_id: b, port_name: pb } });
+const cfg = {
+  isps: [
+    { id: "l1", name: "ISP-A", status: "up" },
+    { id: "l2", name: "ISP-B", status: "down" },
+  ],
+  firewalls: [
+    { id: "0", name: "fw-a", status: "up" },
+    { id: "1", name: "fw-b", status: "up" },
+  ],
+  servers: [{ id: "s1", name: "GS-1", status: "up" }],
+};
+
+test("rows: ISP, firewall, core, access by discovered depth; unlocated servers and devices in no chain last", () => {
+  const devices = [dev("core1", "core"), dev("acc1", "access"), dev("acc2", "access"), dev("stage1", "stage"), dev("ap-ctl", "", "server")];
+  const g = businessGraph(devices, [link("e1", "core1", "acc1"), link("e2", "acc1", "acc2"), link("e3", "core1", "stage1")], cfg);
+  const row = (id: string) => g.nodes.find((n) => n.id === id)?.row;
+  expect(row("isp:l1")).toBe(0);
+  expect(row("fw:0")).toBe(1);
+  expect(row("core1")).toBe(2);
+  expect([row("acc1"), row("stage1")]).toEqual([3, 3]);
+  expect(row("acc2")).toBe(4); // under another access switch
+  expect(row("srv:s1")).toBe(6); // not located on a switch port: no link, last row
+  expect(row("ap-ctl")).toBe(6); // no link: its own last row
+  expect(g.rows.at(-1)?.kind).toBe("unlinked");
+  expect(g.nodes.find((n) => n.id === "acc2")?.depth).toBe(2);
+});
+
+test("links: discovered ones are physical with ports; the chain gaps are logical, never physical", () => {
+  const devices = [dev("core1", "core"), dev("acc1", "access"), dev("acc9", "access")];
+  const g = businessGraph(devices, [link("e1", "core1", "acc1", "Te1/1/1", "Gi1/1/1")], cfg);
+  const phys = g.edges.filter((e) => e.link === "physical");
+  expect(phys).toEqual([{ id: "e1", source: "core1", target: "acc1", link: "physical", sl: "Te1/1/1", tl: "Gi1/1/1", ids: ["e1"], bonded: false }]);
+  const logical = g.edges.filter((e) => e.link === "logical").map((e) => `${e.source}>${e.target}`);
+  // ISP → each firewall, firewall → core (no discovered firewall link),
+  // core → the access switch without a discovered uplink.
+  expect(logical.sort()).toEqual(["core1>acc9", "fw:0>core1", "fw:1>core1", "isp:l1>fw:0", "isp:l1>fw:1", "isp:l2>fw:0", "isp:l2>fw:1"].sort());
+  // Logical links carry no port (never presented as a cable).
+  expect(g.edges.filter((e) => e.link === "logical").every((e) => !e.sl && !e.tl)).toBe(true);
+});
+
+test("negative control: a server is never attached without evidence; no core → access logical link when discovered", () => {
+  const devices = [dev("core1", "core"), dev("acc1", "access")];
+  const g = businessGraph(devices, [link("e1", "core1", "acc1")], cfg);
+  expect(g.edges.some((e) => e.source === "srv:s1" || e.target === "srv:s1")).toBe(false);
+  expect(g.edges.filter((e) => e.target === "acc1" || e.source === "acc1").map((e) => e.link)).toEqual(["physical"]);
+});
+
+test("a discovered firewall replaces the configured one; a discovered firewall-core link suppresses the logical ones", () => {
+  const devices = [dev("fw1", "", "firewall"), dev("core1", "core"), dev("core2", "core")];
+  const single = { ...cfg, firewalls: [{ id: "vip", name: "Firewall", status: "up" }] };
+  const g = businessGraph(devices, [link("e1", "fw1", "core1")], single);
+  expect(g.nodes.filter((n) => n.kind === "firewall").map((n) => [n.id, n.source])).toEqual([["fw1", "discovered"]]);
+  expect(g.edges.filter((e) => e.link === "logical" && e.source === "fw1")).toEqual([]);
+  expect(g.edges.filter((e) => e.link === "logical").map((e) => `${e.source}>${e.target}`).sort()).toEqual(["isp:l1>fw1", "isp:l2>fw1"]);
+});
+
+test("no ISP, no firewall configured: nothing invented", () => {
+  const g = businessGraph([dev("core1", "core")], [], { isps: [], firewalls: [], servers: [] });
+  expect(g.nodes.map((n) => n.id)).toEqual(["core1"]);
+  expect(g.edges).toEqual([]);
+});
+
+test("deterministic: the same input gives the same positions", () => {
+  const devices = Array.from({ length: 12 }, (_, i) => dev(`acc${i + 1}`, "access")).concat([dev("core1", "core")]);
+  const links = devices.filter((d) => d.role === "access").map((d, i) => link(`e${i}`, "core1", d.id));
+  const a = businessGraph(devices, links, cfg);
+  const b = businessGraph([...devices].reverse(), [...links].reverse(), cfg);
+  expect([...a.positions.entries()].sort()).toEqual([...b.positions.entries()].sort());
+  // Natural order inside a row: acc2 before acc10.
+  const x = (id: string) => a.positions.get(id)?.x ?? 0;
+  expect(x("acc2")).toBeLessThan(x("acc10"));
+});
+
+test("HA pair (V1 parity): both units drawn side by side with an HA relation; the VIP device is the pair, never a third box", () => {
+  const fwA: BizDevice = { ...dev("dev-fwa", "", "firewall"), ha_unit: "fw-a" };
+  const vip: BizDevice = { ...dev("dev-vip", "", "firewall"), ha_vip: true };
+  const devices = [fwA, vip, dev("core1", "core")];
+  const g = businessGraph(devices, [link("e1", "dev-vip", "core1", "port1", "Te1/1/1")], cfg);
+  const fws = g.nodes.filter((n) => n.kind === "firewall");
+  // fw-a is the discovered unit device; fw-b has no device: configured box.
+  expect(fws.map((n) => [n.id, n.name, n.source])).toEqual([
+    ["dev-fwa", "fw-a", "discovered"],
+    ["fw:1", "fw-b", "configured"],
+  ]);
+  expect(fws.every((n) => n.row === 1)).toBe(true);
+  expect(g.nodes.some((n) => n.id === "dev-vip")).toBe(false);
+  // The VIP's discovered link is drawn from the pair (first unit), as a cable with its ports.
+  expect(g.edges.filter((e) => e.link === "physical")).toEqual([{ id: "e1", source: "dev-fwa", target: "core1", link: "physical", sl: "port1", tl: "Te1/1/1", ids: ["e1"], bonded: false }]);
+  // The HA relation between the units: not a cable, no ports.
+  const ha = g.edges.filter((e) => e.link === "ha");
+  expect(ha).toEqual([{ id: "ha:dev-fwa>fw:1", source: "dev-fwa", target: "fw:1", link: "ha" }]);
+  // Units sit side by side on the same row.
+  const y = (id: string) => g.positions.get(id)?.y;
+  expect(y("dev-fwa")).toBe(y("fw:1"));
+});
+
+test("HA pair with only configuration: two configured units and one HA relation; a discovered heartbeat cable replaces it", () => {
+  const g = businessGraph([dev("core1", "core")], [], cfg);
+  expect(g.nodes.filter((n) => n.kind === "firewall").map((n) => n.id)).toEqual(["fw:0", "fw:1"]);
+  expect(g.edges.filter((e) => e.link === "ha").map((e) => e.id)).toEqual(["ha:fw:0>fw:1"]);
+  const a: BizDevice = { ...dev("fa", "", "firewall"), ha_unit: "fw-a" };
+  const b: BizDevice = { ...dev("fb", "", "firewall"), ha_unit: "fw-b" };
+  const h = businessGraph([a, b, dev("core1", "core")], [link("hb", "fa", "fb", "ha1", "ha1")], cfg);
+  expect(h.edges.filter((e) => e.link === "ha")).toEqual([]);
+  expect(h.edges.filter((e) => e.link === "physical").map((e) => e.id)).toEqual(["hb"]);
+});
+
+test("core stack: one node like V1, no member count, no invented member nodes", () => {
+  const stack: BizDevice = { ...dev("core1", "core"), stack_members: 2 };
+  const solo: BizDevice = { ...dev("acc1", "access"), stack_members: 1 };
+  const g = businessGraph([stack, solo], [link("e1", "core1", "acc1")], cfg);
+  const core = g.nodes.find((n) => n.id === "core1");
+  expect(core?.name).toBe("core1");
+  expect(core && "stack" in core).toBe(false);
+  expect(g.nodes.filter((n) => n.kind === "core").length).toBe(1);
+});
+
+test("V1 parity: cables between two devices are one line; a port-channel or several cables is bonded, each end lists its ports", () => {
+  const devices = [dev("core1", "core"), dev("acc1", "access"), dev("acc2", "access")];
+  const lagA = { device_id: "core1", port_name: "Te1/1/2", lag_port_id: "po1" };
+  const g = businessGraph(
+    devices,
+    [
+      link("e2", "acc1", "core1", "Gi1/1/2", "Te1/1/10"), // reversed, still the same pair
+      link("e1", "core1", "acc1", "Te1/1/1", "Gi1/1/1"),
+      link("e3", "core1", "acc1", "Te1/1/3", "Gi1/1/3"),
+      { id: "e4", a: lagA, b: { device_id: "acc2", port_name: "Gi1/1/1" } },
+    ],
+    cfg,
+  );
+  const phys = g.edges.filter((e) => e.link === "physical");
+  expect(phys.length).toBe(2);
+  const c1 = phys.find((e) => e.ids?.includes("e1"));
+  expect(c1).toMatchObject({ source: "core1", target: "acc1", bonded: true, ids: ["e1", "e2", "e3"] });
+  // Natural order, at most two names per end then a count.
+  expect(c1?.sl).toBe("Te1/1/1, Te1/1/3 +1");
+  expect(c1?.tl).toBe("Gi1/1/1, Gi1/1/2 +1");
+  // One cable that is a port-channel member: thick as well.
+  expect(phys.find((e) => e.ids?.includes("e4"))).toMatchObject({ bonded: true, sl: "Te1/1/2", tl: "Gi1/1/1" });
+  // A single plain cable is not bonded.
+  const one = businessGraph(devices, [link("e1", "core1", "acc1")], cfg).edges.find((e) => e.link === "physical");
+  expect(one?.bonded).toBe(false);
+});
+
+test("server under its switch (V1 parity): located by ARP + edge FDB, drawn one row below with the port; cloud server stays unlinked", () => {
+  const devices = [dev("core1", "core"), dev("acc1", "access")];
+  const servers = [
+    { id: "s1", name: "GS-1", status: "up", device: "acc1", port: "Gi1/0/24" },
+    { id: "s2", name: "GS-cloud", status: "up" },
+    { id: "s3", name: "GS-gone", status: "up", device: "missing-switch", port: "Gi1/0/1" },
+  ];
+  const g = businessGraph(devices, [link("e1", "core1", "acc1")], { ...cfg, servers });
+  const row = (id: string) => g.nodes.find((n) => n.id === id)?.row;
+  expect(row("srv:s1")).toBe((row("acc1") ?? 0) + 1);
+  expect(g.edges.filter((e) => e.target === "srv:s1")).toEqual([{ id: "srv:s1@acc1", source: "acc1", target: "srv:s1", link: "physical", sl: "Gi1/0/24" }]);
+  // Negative controls: no evidence (cloud) or a switch not in the graph → no link, unlinked row.
+  for (const id of ["srv:s2", "srv:s3"]) {
+    expect(g.edges.some((e) => e.source === id || e.target === id)).toBe(false);
+    expect(g.rows.find((r) => r.row === row(id))?.kind).toBe("unlinked");
+  }
+});

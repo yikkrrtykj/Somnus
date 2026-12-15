@@ -108,8 +108,8 @@ async function screenFacts(page: Page) {
       seatFontPx: seatText ? parseFloat(getComputedStyle(seatText).fontSize) : 0,
       overlaps: overlaps.length,
       links,
-      ymax: document.querySelector("[data-testid=screen-trend-meta]")?.getAttribute("data-ymax"),
-      step: document.querySelector("[data-testid=screen-trend-meta]")?.getAttribute("data-step"),
+      ymax: document.querySelector("[data-testid=tournament-screen]")?.getAttribute("data-ymax"),
+      step: document.querySelector("[data-testid=tournament-screen]")?.getAttribute("data-step"),
     };
   });
 }

@@ -85,6 +85,7 @@ type App struct {
 	invCache        versionCache
 	infraCache      versionCache
 	eventWANCache   versionCache
+	stageCache      versionCache
 	health          healthState
 	healthWake      chan struct{}
 	collectionSched *sched.Scheduler

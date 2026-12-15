@@ -94,16 +94,7 @@ func AttachServers(ctx context.Context, ws string, g Graph, serverAddrs map[stri
 	if err != nil {
 		return err
 	}
-	ipToMACs := map[string]map[string]bool{}
-	for _, row := range arpRows {
-		if !row.Confirmed || row.Incomplete || row.IP == "" || row.MAC == "" {
-			continue
-		}
-		if ipToMACs[row.IP] == nil {
-			ipToMACs[row.IP] = map[string]bool{}
-		}
-		ipToMACs[row.IP][row.MAC] = true
-	}
+	ipToMACs := arpIndex(arpRows)
 
 	hasEdge := make(map[string]bool, len(g.Edges)*2)
 	for _, e := range g.Edges {
@@ -125,52 +116,9 @@ func AttachServers(ctx context.Context, ws string, g Graph, serverAddrs map[stri
 		if !ok || n.Kind != "server" || n.IdentityState != "verified" || n.Lifecycle == "retired" || hasEdge[serverID] {
 			continue
 		}
-		macSet := map[string]bool{}
-		conflictedIP := false
-		for _, addr := range serverAddrs[serverID] {
-			macs := ipToMACs[addr]
-			if len(macs) > 1 {
-				conflictedIP = true
-				break
-			}
-			for mac := range macs {
-				macSet[mac] = true
-			}
-		}
-		if conflictedIP || len(macSet) != 1 {
+		ref, ok := locate(ctx, ws, g, serverAddrs[serverID], ipToMACs, swPorts, fdb, serverID, now)
+		if !ok {
 			continue
-		}
-		var mac string
-		for m := range macSet {
-			mac = m
-		}
-		locs, err := fdb.LookupFDBEvidence(ctx, ws, mac, inventory.FDBEvidencePolicy{}, now)
-		if err != nil {
-			continue
-		}
-		matches := map[string]SwitchPortRef{}
-		unmapped := false
-		for _, loc := range locs {
-			if loc.Evidence.Level != inventory.FDBConfirmed || loc.Evidence.PortRole != inventory.PortRoleEdge {
-				continue
-			}
-			ref, ok := swPorts[fmt.Sprintf("%s|%d", loc.Address, loc.IfIndex)]
-			if !ok || ref.DeviceID == serverID {
-				unmapped = true
-				break
-			}
-			if _, nodeExists := g.Nodes[ref.DeviceID]; !nodeExists {
-				unmapped = true
-				break
-			}
-			matches[ref.DeviceID+"|"+ref.PortID] = ref
-		}
-		if unmapped || len(matches) != 1 {
-			continue
-		}
-		var ref SwitchPortRef
-		for _, r := range matches {
-			ref = r
 		}
 		edgeID := "attach:" + serverID + ":" + ref.DeviceID + ":" + ref.PortID
 		g.Edges[edgeID] = Edge{
@@ -183,4 +131,105 @@ func AttachServers(ctx context.Context, ws string, g Graph, serverAddrs map[stri
 		hasEdge[serverID] = true
 	}
 	return nil
+}
+
+// arpIndex maps each IP to the MACs confirmed (complete) ARP evidence shows.
+func arpIndex(rows []collect.ARPEvidenceEntry) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	for _, row := range rows {
+		if !row.Confirmed || row.Incomplete || row.IP == "" || row.MAC == "" {
+			continue
+		}
+		if out[row.IP] == nil {
+			out[row.IP] = map[string]bool{}
+		}
+		out[row.IP][row.MAC] = true
+	}
+	return out
+}
+
+// locate finds the one switch edge port the addresses are learned on:
+// the addresses resolve (confirmed ARP) to exactly one MAC, and that MAC
+// has exactly one confirmed edge FDB location on a present switch port of
+// the graph. Anything else (no ARP, an IP on several MACs, an uplink or
+// shared port, several ports, an unmapped port) is not a location.
+func locate(ctx context.Context, ws string, g Graph, addrs []string, ipToMACs map[string]map[string]bool, swPorts map[string]SwitchPortRef, fdb FDBLookup, self string, now time.Time) (SwitchPortRef, bool) {
+	macSet := map[string]bool{}
+	for _, addr := range addrs {
+		macs := ipToMACs[addr]
+		if len(macs) > 1 {
+			return SwitchPortRef{}, false
+		}
+		for mac := range macs {
+			macSet[mac] = true
+		}
+	}
+	if len(macSet) != 1 {
+		return SwitchPortRef{}, false
+	}
+	var mac string
+	for m := range macSet {
+		mac = m
+	}
+	locs, err := fdb.LookupFDBEvidence(ctx, ws, mac, inventory.FDBEvidencePolicy{}, now)
+	if err != nil {
+		return SwitchPortRef{}, false
+	}
+	matches := map[string]SwitchPortRef{}
+	for _, loc := range locs {
+		if loc.Evidence.Level != inventory.FDBConfirmed || loc.Evidence.PortRole != inventory.PortRoleEdge {
+			continue
+		}
+		ref, ok := swPorts[fmt.Sprintf("%s|%d", loc.Address, loc.IfIndex)]
+		if !ok || ref.DeviceID == self {
+			return SwitchPortRef{}, false
+		}
+		if _, nodeExists := g.Nodes[ref.DeviceID]; !nodeExists {
+			return SwitchPortRef{}, false
+		}
+		matches[ref.DeviceID+"|"+ref.PortID] = ref
+	}
+	if len(matches) != 1 {
+		return SwitchPortRef{}, false
+	}
+	for _, r := range matches {
+		return r, true
+	}
+	return SwitchPortRef{}, false
+}
+
+// GatewayPort is where a configured server (infra gateway of kind server,
+// not an inventory device) is learned: a switch edge port with ARP + FDB
+// evidence (RC.4 I, V1 topology.js: FDB ownership places a server under
+// its switch). Servers without such evidence (remote, cloud) have none.
+type GatewayPort struct {
+	Gateway  string `json:"gateway_id"`
+	DeviceID string `json:"device_id"`
+	PortID   string `json:"port_id"`
+	PortName string `json:"port_name"`
+}
+
+// LocateGateways locates the configured servers of snapshot addrs
+// (gateway id -> address). Must run outside a Store.Read transaction.
+func LocateGateways(ctx context.Context, ws string, g Graph, addrs map[string]string, swPorts map[string]SwitchPortRef, arp ARPLookup, fdb FDBLookup, now time.Time) ([]GatewayPort, error) {
+	if arp == nil || fdb == nil || len(addrs) == 0 {
+		return nil, nil
+	}
+	rows, err := arp.LookupARPEvidence(ctx, ws, now)
+	if err != nil {
+		return nil, err
+	}
+	idx := arpIndex(rows)
+	ids := make([]string, 0, len(addrs))
+	for id := range addrs {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	var out []GatewayPort
+	for _, id := range ids {
+		if ref, ok := locate(ctx, ws, g, []string{addrs[id]}, idx, swPorts, fdb, "", now); ok {
+			out = append(out, GatewayPort{Gateway: id, DeviceID: ref.DeviceID, PortID: ref.PortID, PortName: ref.PortName})
+		}
+	}
+	return out, nil
 }

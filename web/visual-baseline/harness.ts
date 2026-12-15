@@ -1,4 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -15,6 +16,7 @@ export const PORT = 18291;
 export const BASE = `http://127.0.0.1:${PORT}`;
 export const TELNET_PORT = 18293;
 export const SSH_PORT = 18294;
+export const SNMP_PORT = 18295;
 export const PASSWORD = "vb correct horse battery";
 export const USERS = { admin: "admin", oper: "operator", view: "viewer" } as const;
 export const CISCO = { username: "admin", password: "vb-pw", enable: "vb-en" };
@@ -35,8 +37,20 @@ function vbFixture(): string {
       d.observation.interfaces = [
         { if_index: 3, name: "ethernet0/1", if_type: 6 },
         { if_index: 4, name: "ethernet0/2", if_type: 6 },
+        // RC.4: up to five ISP lines.
+        { if_index: 5, name: "ethernet0/3", if_type: 6 },
+        { if_index: 6, name: "ethernet0/4", if_type: 6 },
+        { if_index: 7, name: "ethernet0/5", if_type: 6 },
       ];
       d.observation.complete_interfaces = true;
+    }
+    // RC.4 I: the core is a two-member stack (ENTITY-MIB stack members).
+    if (d.ref === "core") {
+      d.observation.components = [
+        { class: "stack_member", slot: "1", serial: "FOCDEMO0001", model: "C9300-48P", role: "active" },
+        { class: "stack_member", slot: "2", serial: "FOCDEMO0011", model: "C9300-48P", role: "standby" },
+      ];
+      d.observation.complete_components = true;
     }
   }
   // The two HA units, so their sysHAStatus binds to a device (B2-R01).
@@ -52,6 +66,29 @@ export function startServer(): { procs: ChildProcess[]; dir: string; hostKey: st
   if (!process.env.VB_MONITOR_BIN) execFileSync("go", ["build", "-o", bin, "./cmd/monitor"], { cwd: repo, stdio: "inherit" });
   const cisco = join(dir, "fakecisco");
   execFileSync("go", ["build", "-o", cisco, "./tools/v2/visual-baseline/fakecisco"], { cwd: repo, stdio: "inherit" });
+  // RC.4 R04: synthetic switches over SNMP (loopback agents) so the real
+  // collector gathers LLDP, FDB and ARP evidence for the topology.
+  const fakesnmp = join(dir, "fakesnmp");
+  execFileSync("go", ["build", "-o", fakesnmp, "./tools/v2/visual-baseline/fakesnmp"], { cwd: repo, stdio: "inherit" });
+  const community = randomBytes(9).toString("hex");
+  const communityFile = join(dir, "snmp-community");
+  writeFileSync(communityFile, community, { mode: 0o600 });
+  writeFileSync(
+    join(dir, "collection.json"),
+    JSON.stringify({
+      workspaces: [
+        {
+          workspace_id: "demo",
+          allowed_cidrs: ["127.0.0.0/8"],
+          credentials: { vb: { version: "2c", community_file: communityFile } },
+          targets: [
+            { address: "127.0.0.2", port: SNMP_PORT, kind: "switch", role: "access", credential: "vb", capabilities: ["ifmib", "lldp", "fdb", "arp"], arp_period: "60s", fdb_period: "60s" },
+            { address: "127.0.0.3", port: SNMP_PORT, kind: "switch", role: "access", credential: "vb", capabilities: ["ifmib", "lldp", "fdb"], fdb_period: "60s" },
+          ],
+        },
+      ],
+    }),
+  );
   const cfg = join(dir, "config.json");
   const targets = join(dir, "targets");
   mkdirSync(join(targets, "players"), { recursive: true });
@@ -71,6 +108,11 @@ export function startServer(): { procs: ChildProcess[]; dir: string; hostKey: st
       monitor_file: join(dir, "monitor.json"),
       monitor_player_target_dir: join(targets, "players"),
       monitor_custom_target_dir: join(targets, "custom"),
+      // Test harness only: the collection scope is the two loopback
+      // synthetic agents above (127.0.0.2/3), nothing else is reachable.
+      collection_enabled: true,
+      shadow_collection_approved: true,
+      collection_file: join(dir, "collection.json"),
     }),
   );
   const run = (args: string[], input?: string) =>
@@ -97,8 +139,12 @@ export function startServer(): { procs: ChildProcess[]; dir: string; hostKey: st
   const keyFile = join(dir, "cisco-hostkey.pub");
   const ciscoProc = spawn(cisco, ["-telnet", `127.0.0.1:${TELNET_PORT}`, "-ssh", `127.0.0.1:${SSH_PORT}`, "-hostkey-out", keyFile,
     "-fixtures", join(repo, "librenms+grafana/tests/fixtures")], { cwd: repo, stdio: ["ignore", "pipe", "inherit"] });
+  const snmpProc = spawn(fakesnmp, ["-community", community, "-stack", `127.0.0.2:${SNMP_PORT}`, "-access", `127.0.0.3:${SNMP_PORT}`, "-fixtures", join(repo, "fixtures/v2/b1-snmp")], {
+    cwd: repo,
+    stdio: ["ignore", "pipe", "inherit"],
+  });
   const proc = spawn(bin, ["serve", "-config", cfg], { cwd: repo, stdio: ["ignore", "inherit", "inherit"] });
-  return { procs: [proc, ciscoProc], dir, hostKey: keyFile };
+  return { procs: [proc, ciscoProc, snmpProc], dir, hostKey: keyFile };
 }
 
 type Json = Record<string, unknown>;
@@ -229,7 +275,8 @@ export async function applyStage(sess: Session, stage: Stage): Promise<void> {
 
 export type DhcpKind = "disabled" | "cisco_telnet" | "cisco_ssh";
 
-export async function applyDhcp(sess: Session, kind: DhcpKind, hostKey?: string): Promise<void> {
+// username: "admin+<fault>" selects a fault of the simulated switch (RC.4 R02).
+export async function applyDhcp(sess: Session, kind: DhcpKind, hostKey?: string, username: string = CISCO.username): Promise<void> {
   await applyConfig(sess, (c) => {
     const diag = (c.diagnostics ?? {}) as Json;
     if (kind === "disabled") diag.dhcp = { kind: "" };
@@ -238,7 +285,7 @@ export async function applyDhcp(sess: Session, kind: DhcpKind, hostKey?: string)
         kind,
         address: "127.0.0.1",
         port: kind === "cisco_ssh" ? SSH_PORT : TELNET_PORT,
-        username: CISCO.username,
+        username,
         password: { $secret: { value: CISCO.password } },
         enable_password: { $secret: { value: CISCO.enable } },
         ...(kind === "cisco_ssh" && hostKey ? { ssh_host_key: hostKey } : {}),

@@ -575,3 +575,6 @@ func ICMPQueries(domain, job, addrLabel string, addrs []string) []Query {
 	}
 	return out
 }
+
+// GatewayJob returns the ICMP job of a gateway kind ("" if none).
+func GatewayJob(kind string) string { return gatewayJobs[kind] }

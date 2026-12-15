@@ -107,6 +107,7 @@ export function readinessOf(s: PlayerSeat | undefined, discovery: string): Readi
     case "discovered_unconfirmed":
       return "ready";
     case "offline":
+    case "offline_expired":
       return "no_ping";
     case "duplicate_ip":
     case "duplicate_mac":

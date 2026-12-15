@@ -63,6 +63,18 @@ type DiscoverResult struct {
 	// Carried counts players kept from an earlier complete discovery
 	// because this one was incomplete.
 	Carried int
+	// LastOK is, per probed address, the newest trusted successful probe of
+	// its current identity (address, seat, network and MAC); absent when
+	// none is known. Grace is the red grace (Config.OfflineGrace).
+	LastOK map[string]time.Time
+	Grace  time.Duration
+	// Retained counts players kept within the red grace after discovery
+	// stopped finding them.
+	Retained int
+	// Revoked counts earlier players dropped on contradicting identity
+	// evidence (address on another MAC, MAC on another address) before
+	// any retention was considered (RC.4 R01).
+	Revoked int
 }
 
 // Seat port origins: an operator-configured seat port, or a candidate

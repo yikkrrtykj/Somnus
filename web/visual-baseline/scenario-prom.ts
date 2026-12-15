@@ -32,7 +32,21 @@ const FIXED: Record<string, Profile> = {
   "203.0.113.1": "good",
   "203.0.113.9": "lossy",
   "192.0.2.60": "down",
+  // RC.4: three more ISP gateways and five game servers.
+  "203.0.113.17": "good",
+  "203.0.113.25": "good",
+  "203.0.113.33": "lossy",
+  "198.51.100.10": "good",
+  "198.51.100.11": "good",
+  "198.51.100.12": "slow",
+  "198.51.100.13": "good",
+  "198.51.100.14": "down",
 };
+
+// RC.4 B3: an address that stops answering at a given time (before it,
+// its normal profile). POST /__vb/drop {"addr": "...", "ago_seconds": n}
+// marks it; {"clear": true} forgets every mark.
+const DROPPED = new Map<string, number>();
 
 // Players: seat t-s is 10.99.t.s. A fixed, readable spread of states:
 // most seats good, a few warn / slow / lossy / down.
@@ -52,6 +66,8 @@ function hash(s: string): number {
 
 function ping(addr: string, t: number, step: number): { ok: number; rtt: number | null } {
   const n = Math.floor(t / step);
+  const dropAt = DROPPED.get(addr);
+  if (dropAt !== undefined && t >= dropAt) return { ok: 0, rtt: null };
   switch (profile(addr)) {
     case "down":
       return { ok: 0, rtt: null };
@@ -72,6 +88,9 @@ function ping(addr: string, t: number, step: number): { ok: number; rtt: number 
 const WAN: Record<string, [number, number]> = {
   "192.0.2.2|3": [620e6, 180e6],
   "192.0.2.2|4": [240e6, 60e6],
+  "192.0.2.2|5": [380e6, 90e6],
+  "192.0.2.2|6": [150e6, 40e6],
+  "192.0.2.2|7": [90e6, 25e6],
 };
 // Counter of a sinusoidally varying rate (bits/s) as octets.
 function octets(base: number, t: number, phase: number): number {
@@ -208,6 +227,13 @@ export function startScenarioProm(port = VB_PROM_PORT): Promise<Server> {
     req.on("end", () => {
       const url = new URL(req.url ?? "/", "http://x");
       res.setHeader("Content-Type", "application/json");
+      if (url.pathname === "/__vb/drop") {
+        const d = JSON.parse(body || "{}") as { addr?: string; ago_seconds?: number; clear?: boolean };
+        if (d.clear) DROPPED.clear();
+        if (d.addr) DROPPED.set(d.addr, Math.floor(Date.now() / 1000) - (d.ago_seconds ?? 0));
+        res.end(JSON.stringify({ dropped: [...DROPPED.keys()] }));
+        return;
+      }
       if (url.pathname === "/__vb/mode") {
         const m = (JSON.parse(body || "{}") as { mode?: Mode }).mode;
         if (m && ["normal", "stale", "empty", "down"].includes(m)) mode = m;

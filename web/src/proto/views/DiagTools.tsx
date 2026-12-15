@@ -7,6 +7,7 @@ import { roleFor, useSession } from "@/lib/session";
 import { dhcpCooldownUntil, secondsLeft } from "@/lib/cooldown";
 import { cn } from "@/lib/utils";
 import { iperfActive, useDHCP, useDHCPActions, useIPerf, useIPerfActions, type DHCPBinding, type DHCPLeases, type DHCPPool, type IPerfTask } from "@/live/diagnostics";
+import { MAP_LIMIT, activeLease, addressBlocks, addressState, comparePools, compressRanges, ipNum, poolBounds, sameScope, summaryUnknown, type AddrState } from "@/live/dhcpMap";
 import { fmtBytes, fmtDateTime, fmtPct } from "../format";
 import { Panel } from "../ui";
 
@@ -15,7 +16,7 @@ import { Panel } from "../ui";
 // the login test, a forced refresh and iPerf need Admin / Operator.
 
 const btn = "inline-flex h-7 items-center gap-1 rounded border border-bg-3 bg-bg-2 px-2 text-xs text-slate-200 hover:bg-bg-3 disabled:opacity-50";
-const levelText: Record<string, string> = { good: "text-state-normal", warn: "text-state-degraded", bad: "text-state-critical" };
+const levelText: Record<string, string> = { good: "text-state-normal", warn: "text-state-degraded", bad: "text-state-critical", unknown: "text-slate-400" };
 
 function useCanRun(ws: string | undefined): boolean {
   const s = useSession();
@@ -32,29 +33,231 @@ function useCode() {
   };
 }
 
-function PoolRow({ p }: { p: DHCPPool }) {
+const unknownOf = (p: DHCPPool, k: string) => (p.unknown ?? []).includes(k);
+
+// Capacity as one segmented bar: leased, excluded (hatched, never the
+// leased colour), free. Unknown parts are not drawn.
+function CapacityBar({ p }: { p: DHCPPool }) {
   const { t } = useTranslation();
-  const conflicts = p.conflicts ?? [];
+  const known = !unknownOf(p, "total") && !unknownOf(p, "leased") && !unknownOf(p, "excluded") && p.total > 0;
+  if (!known) return <span className="text-slate-500">—</span>;
+  const pc = (n: number) => `${Math.max(0, Math.min(100, (n / p.total) * 100))}%`;
   return (
-    <tr className="border-t border-bg-3" data-testid={`dhcp-pool-${p.name}`} data-level={p.level}>
-      <td className="py-0.5 pr-2 font-medium text-slate-200">{p.name}</td>
-      <td className="pr-2 font-mono text-[11px] text-slate-400">{p.subnet ?? "—"}</td>
-      <td className="pr-2 font-mono text-[11px] text-slate-400">{p.range}</td>
-      <td className="pr-2 text-right tabular-nums">{p.total}</td>
-      <td className="pr-2 text-right tabular-nums">{p.leased}</td>
-      <td className="pr-2 text-right tabular-nums">{p.excluded}</td>
-      <td className="pr-2 text-right tabular-nums">{p.available}</td>
-      <td className={cn("pr-2 text-right font-semibold tabular-nums", levelText[p.level])}>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="relative h-1.5 w-16 overflow-hidden rounded bg-bg-3" aria-hidden>
-            <span className={cn("absolute inset-y-0 left-0", p.level === "bad" ? "bg-state-critical" : p.level === "warn" ? "bg-state-degraded" : "bg-slate-400")} style={{ width: `${Math.min(100, Math.max(0, p.utilization))}%` }} />
+    <span className="relative flex h-2 w-full min-w-[6rem] overflow-hidden rounded-sm bg-bg-3" role="img" aria-label={`${t("live.dhcp.segLeased")} ${p.leased} · ${t("live.dhcp.segExcluded")} ${p.excluded} · ${t("live.dhcp.segFree")} ${p.available}`} data-testid={`dhcp-bar-${p.name}`}>
+      <span className={cn("h-full", p.level === "bad" ? "bg-state-critical" : p.level === "warn" ? "bg-state-degraded" : "bg-emerald-500")} style={{ width: pc(p.leased) }} />
+      <span className="h-full bg-[repeating-linear-gradient(135deg,#475569_0_2px,#334155_2px_4px)]" style={{ width: pc(p.excluded) }} />
+    </span>
+  );
+}
+
+const cellTone: Record<AddrState, string> = {
+  pool: "border-bg-3 bg-bg-0 text-slate-500",
+  used: "border-emerald-700/70 bg-emerald-900/50 text-emerald-200",
+  arp: "border-slate-500 bg-slate-700/60 text-slate-200",
+  excluded: "border-bg-3 bg-[repeating-linear-gradient(135deg,#334155_0_2px,#1e293b_2px_4px)] text-slate-400",
+  "reserved-used": "border-sky-700/80 bg-sky-900/60 text-sky-200",
+  conflict: "border-state-critical bg-state-critical/30 text-red-100 font-semibold",
+  unknown: "border-dashed border-slate-600 bg-transparent text-slate-500",
+};
+
+const filters = ["all", "attention", "active", "excluded"] as const;
+type PoolFilter = (typeof filters)[number];
+function matchesFilter(p: DHCPPool, f: PoolFilter): boolean {
+  if (f === "active") return p.leased > 0;
+  if (f === "excluded") return p.excluded > 0;
+  if (f === "attention") return p.level === "warn" || p.level === "bad" || (p.conflicts ?? []).length > 0;
+  return true;
+}
+
+// The pool directory (V1 layout, left column): name, range, leased count
+// and utilisation; a search and a filter above it.
+function PoolDirectory({ pools, selected, onSelect }: { pools: DHCPPool[]; selected: string | null; onSelect: (name: string) => void }) {
+  const { t } = useTranslation();
+  const [q, setQ] = useState("");
+  const [f, setF] = useState<PoolFilter>("all");
+  const needle = q.trim().toLowerCase();
+  const visible = pools.filter((p) => matchesFilter(p, f) && (!needle || `${p.name} ${p.range} ${p.interface ?? ""}`.toLowerCase().includes(needle)));
+  return (
+    <aside className="flex min-h-0 flex-col gap-1" data-testid="dhcp-pools" data-visible={visible.length}>
+      <div className="flex gap-1">
+        <input className="h-7 min-w-0 flex-1 rounded border border-bg-3 bg-bg-0 px-2 text-slate-200" placeholder={t("live.dhcp.poolSearch")} aria-label={t("live.dhcp.poolSearch")} value={q} onChange={(e) => setQ(e.target.value)} data-testid="dhcp-pool-search" />
+        <select className="h-7 rounded border border-bg-3 bg-bg-1 px-1 text-slate-200" value={f} onChange={(e) => setF(e.target.value as PoolFilter)} aria-label={t("live.dhcp.poolFilter")} data-testid="dhcp-pool-filter">
+          {filters.map((x) => (
+            <option key={x} value={x}>
+              {t(`live.dhcp.filter.${x}` as "live.dhcp.filter.all")}
+            </option>
+          ))}
+        </select>
+      </div>
+      <p className="text-[11px] text-slate-500">{t("live.dhcp.poolCount", { visible: visible.length, total: pools.length })}</p>
+      <div className="flex max-h-[70vh] flex-col gap-1 overflow-y-auto pr-0.5">
+        {visible.map((p) => {
+          const on = p.name === selected;
+          return (
+            <button
+              key={p.name}
+              type="button"
+              onClick={() => onSelect(p.name)}
+              className={cn(
+                "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded border px-2 py-1 text-left hover:bg-bg-2",
+                on ? "border-sky-500 bg-sky-950/40 shadow-[inset_3px_0_0_#38bdf8]" : p.level === "bad" ? "border-state-critical/60" : p.level === "warn" ? "border-state-degraded/50" : "border-bg-3",
+              )}
+              aria-pressed={on}
+              data-testid={`dhcp-pool-${p.name}`}
+              data-level={p.level}
+              data-vlan={p.vlan ?? ""}
+            >
+              <span className="min-w-0" data-testid={`dhcp-pool-open-${p.name}`}>
+                <strong className="block truncate text-[13px] text-slate-100">{p.name}</strong>
+                <small className="block truncate font-mono text-[10px] text-slate-500">{p.range || t("live.dhcp.noRange")}</small>
+              </span>
+              <span className="text-right tabular-nums">
+                <b className={cn("block text-[11px]", levelText[p.level])}>{unknownOf(p, "leased") ? "—" : t("live.dhcp.usedN", { n: p.leased })}</b>
+                <small className="block text-[10px] text-slate-400">{unknownOf(p, "utilization") ? "—" : fmtPct(p.utilization, 1)}</small>
+              </span>
+            </button>
+          );
+        })}
+        {!visible.length ? <p className="text-slate-500">{t("live.dhcp.noMatch")}</p> : null}
+      </div>
+    </aside>
+  );
+}
+
+// The IP address map of one pool (V1 layout): one cell per address of the
+// range, by /24, coloured by lease, ARP, exclusion and conflict evidence.
+function AddressMap({ p, leases }: { p: DHCPPool; leases: DHCPLeases | null }) {
+  const { t } = useTranslation();
+  const blocks = addressBlocks(p.range);
+  const bind = new Map((leases?.bindings ?? []).map((b) => [b.ip, b]));
+  const arpBy = new Map((leases?.arp ?? []).filter((a) => a.age_minutes !== undefined).map((a) => [a.ip, a]));
+  // R02: only active leases are leases; what was not read stays unknown.
+  const active = [...bind.values()].filter((b) => activeLease(b.state)).map((b) => b.ip);
+  const inactive = new Set([...bind.values()].filter((b) => !activeLease(b.state)).map((b) => b.ip));
+  const known = { leases: !!leases, excluded: !unknownOf(p, "excluded_addresses"), conflicts: !unknownOf(p, "conflicts"), arp: !!leases && !leases.arp_warning };
+  const sets = { conflicts: new Set(p.conflicts ?? []), excluded: new Set(p.excluded_addresses ?? []), leased: new Set(active), arp: new Set(arpBy.keys()), inactive, known };
+  if (!blocks)
+    return (
+      <p className="text-slate-500" data-testid="dhcp-address-map-none">
+        {poolBounds(p.range) ? t("live.dhcp.mapTooLarge", { n: MAP_LIMIT }) : t("live.dhcp.noRange")}
+      </p>
+    );
+  const count: Record<AddrState, number> = { pool: 0, used: 0, arp: 0, excluded: 0, "reserved-used": 0, conflict: 0, unknown: 0 };
+  const cells = blocks.map((bl) => ({
+    prefix: bl.prefix,
+    cells: bl.ips.map((ip) => {
+      const s = addressState(ip, sets);
+      count[s]++;
+      return { ip, s };
+    }),
+  }));
+  const title = (ip: string, s: AddrState) => {
+    const b = bind.get(ip);
+    const a = arpBy.get(ip);
+    const who = b ? [b.mac ?? b.client_id, b.expires].filter(Boolean).join(" · ") : a ? [a.mac, a.interface].filter(Boolean).join(" · ") : "";
+    const what = s === "unknown" && !leases ? t("live.dhcp.cell.wait") : s === "unknown" && inactive.has(ip) ? t("live.dhcp.cell.inactive") : t(`live.dhcp.cell.${s}` as "live.dhcp.cell.pool");
+    return `${ip} · ${what}${who ? ` · ${who}` : ""}`;
+  };
+  return (
+    <section className="space-y-1" data-testid="dhcp-address-map" data-cells={JSON.stringify(count)}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-400">
+        {(["pool", "used", "arp", "excluded", "reserved-used", "conflict", "unknown"] as const).map((s) => (
+          <span key={s} className="inline-flex items-center gap-1">
+            <i className={cn("inline-block h-2.5 w-2.5 rounded-sm border", cellTone[s])} aria-hidden />
+            {t(`live.dhcp.legend.${s}` as "live.dhcp.legend.pool")}
+            <span className="tabular-nums text-slate-500">{count[s]}</span>
           </span>
-          {fmtPct(p.utilization, 1)}
+        ))}
+        {!leases ? <span className="text-slate-500">{t("live.dhcp.loadLeases")}</span> : null}
+        {leases?.arp_warning ? (
+          <span className="text-state-degraded" data-testid="dhcp-map-arp-warning">
+            {t(`live.code.${leases.arp_warning}` as "live.code.arp_unsupported")}
+          </span>
+        ) : null}
+      </div>
+      {cells.map((bl) => (
+        <div key={bl.prefix} className="grid grid-cols-[5.5rem_1fr] gap-2">
+          <strong className="pt-0.5 font-mono text-[11px] text-slate-400">{`${bl.prefix}.0/24`}</strong>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(2.1rem,1fr))] gap-[3px]">
+            {bl.cells.map(({ ip, s }) => (
+              <span key={ip} className={cn("rounded-sm border py-[1px] text-center font-mono text-[10px] leading-4", cellTone[s])} title={title(ip, s)} data-testid={`dhcp-ip-${ip}`} data-state={s}>
+                {ip.slice(ip.lastIndexOf("."))}
+              </span>
+            ))}
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+// The selected pool (V1 layout, right column): capacity card, the SVI
+// evidence, excluded ranges and conflicts, the address map, then (once
+// leases were read) its leases and the ARP entries of its range.
+function PoolDetail({ p, leases, cooling, left }: { p: DHCPPool; leases: DHCPLeases | null; cooling: boolean; left: number }) {
+  const { t } = useTranslation();
+  const b = poolBounds(p.range);
+  const inPool = (ip: string) => {
+    const v = ipNum(ip);
+    return !!b && v != null && v >= b[0] && v <= b[1];
+  };
+  const ex = compressRanges(p.excluded_addresses ?? []);
+  const cf = p.conflicts ?? [];
+  const bindings = (leases?.bindings ?? []).filter((x) => inPool(x.ip));
+  const leased = new Set(bindings.map((x) => x.ip));
+  const arpOnly = (leases?.arp ?? []).filter((x) => inPool(x.ip) && !leased.has(x.ip) && x.age_minutes !== undefined);
+  const num = (k: string, v: number) => (unknownOf(p, k) ? "—" : v);
+  return (
+    <section className="min-w-0 space-y-2 rounded border border-bg-3 bg-bg-1 p-2" data-testid="dhcp-pool-detail" data-pool={p.name}>
+      <header className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+        <h4 className="text-sm font-semibold text-slate-100">{p.name}</h4>
+        <span className="font-mono text-[11px] text-slate-400">{p.range}</span>
+        <span className="text-slate-300">
+          {t("live.dhcp.vlan")}: {p.vlan ? `${p.interface} · ${t("live.dhcp.sviAddr")} ${p.interface_address}` : <span className="text-slate-500" title={t("live.dhcp.vlanUnverifiedNote")}>{t("live.dhcp.vlanUnverified")}</span>}
         </span>
-        <span className="sr-only">{t(`live.dhcp.level.${p.level}`)}</span>
-      </td>
-      <td className="text-[11px] text-state-degraded">{conflicts.length ? t("live.dhcp.conflictsN", { n: conflicts.length }) : ""}</td>
-    </tr>
+        <b className={cn("ml-auto text-lg tabular-nums", levelText[p.level])}>{unknownOf(p, "utilization") ? "—" : fmtPct(p.utilization, 1)}</b>
+      </header>
+      <CapacityBar p={p} />
+      <dl className="grid grid-cols-5 gap-x-3 tabular-nums">
+        {(
+          [
+            ["total", t("live.dhcp.total"), num("total", p.total)],
+            ["leased", t("live.dhcp.kLeased"), num("leased", p.leased)],
+            ["free", t("live.dhcp.kFree"), num("available", p.available)],
+            ["excluded", t("live.dhcp.kExcluded"), num("excluded", p.excluded)],
+            ["conflicts", t("live.dhcp.kConflicts"), unknownOf(p, "conflicts") ? "—" : cf.length],
+          ] as const
+        ).map(([k, label, v]) => (
+          <div key={k} data-testid={`dhcp-detail-${k}`}>
+            <dt className="text-[11px] text-slate-400">{label}</dt>
+            <dd className={cn("text-base font-semibold text-slate-100", k === "conflicts" && cf.length ? "text-state-critical" : k === "excluded" ? "text-slate-300" : "")}>{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="grid gap-x-4 gap-y-1 text-[11px] lg:grid-cols-2">
+        <p className="font-mono text-slate-300" data-testid="dhcp-detail-excluded">
+          <span className="font-sans text-slate-400">{t("live.dhcp.excludedRanges", { n: (p.excluded_addresses ?? []).length })}: </span>
+          {unknownOf(p, "excluded_addresses") ? t("live.dhcp.notGiven") : ex.length ? ex.join(", ") : t("live.dhcp.noExcluded")}
+        </p>
+        <p className={cn("font-mono", cf.length ? "text-state-critical" : "text-slate-300")} data-testid="dhcp-detail-conflicts">
+          <span className="font-sans text-slate-400">{t("live.dhcp.conflictList", { n: cf.length })}: </span>
+          {unknownOf(p, "conflicts") ? t("live.dhcp.notGiven") : cf.length ? cf.join(", ") : t("live.dhcp.noConflicts")}
+        </p>
+      </div>
+      <AddressMap p={p} leases={leases} />
+      {leases ? (
+        <div>
+          <p className="text-slate-400" data-testid="dhcp-detail-leases" data-leases={bindings.length} data-arp-only={arpOnly.length}>
+            {t("live.dhcp.leasesInPool", { n: bindings.length })} · {t("live.dhcp.arpNoLease", { n: arpOnly.length })}
+          </p>
+          <LeaseTables l={{ ...leases, bindings, arp: (leases.arp ?? []).filter((x) => inPool(x.ip)) }} cooling={cooling} left={left} />
+        </div>
+      ) : (
+        <p className="text-slate-500" data-testid="dhcp-detail-no-leases">
+          {t("live.dhcp.loadLeases")}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -220,6 +423,16 @@ export function DHCPPanel({ ws }: { ws?: string }) {
   useEffect(() => {
     if (act.leases.data) setLeases(act.leases.data);
   }, [act.leases.data]);
+  // RC.4: the pool shown in the drill-down (kept across refreshes by name).
+  const [pool, setPool] = useState<string | null>(null);
+  // V1: pools by first address; the first is selected by default.
+  const pools = [...(d?.pools ?? [])].sort(comparePools);
+  const selected = pools.find((p) => p.name === pool) ?? pools[0] ?? null;
+  // R02: leases join the pool picture only from the same read scope
+  // (configuration and device); otherwise the map stays unconfirmed.
+  const poolLeases = leases && sameScope(leases.scope, v?.scope) ? leases : null;
+  const gapMin = poolLeases && v?.captured_at ? Math.round(Math.abs(Date.parse(poolLeases.captured_at) - Date.parse(v.captured_at)) / 60000) : 0;
+  const su = (k: string) => summaryUnknown(d?.summary.unknown, k);
   const state = rateLimited ? (v ? (v.state ?? "unknown") : "cooldown") : q.error ? "error" : (v?.state ?? "unknown");
   const busy = act.refresh.isPending || act.leases.isPending || act.test.isPending || act.probeHostKey.isPending;
   const blocked = busy || cooling;
@@ -301,39 +514,37 @@ export function DHCPPanel({ ws }: { ws?: string }) {
           ) : null}
           {d ? (
             <>
-              <p className="tabular-nums text-slate-300" data-testid="dhcp-summary">
-                {t("live.dhcp.summary", {
-                  pools: d.summary.pool_count,
-                  leased: d.summary.leased,
-                  total: d.summary.total,
-                  available: d.summary.available,
-                  util: fmtPct(d.summary.utilization, 1),
-                  conflicts: d.summary.conflict_count,
-                  attention: d.summary.attention,
-                })}
-              </p>
-              {(d.pools ?? []).length ? (
-                <div className="relative overflow-x-auto">
-                  <table className="w-full min-w-[34rem] text-left" data-testid="dhcp-pools">
-                    <thead className="text-[11px] text-slate-500">
-                      <tr>
-                        <th className="pr-2 font-normal">{t("live.dhcp.pool")}</th>
-                        <th className="pr-2 font-normal">{t("live.dhcp.subnet")}</th>
-                        <th className="pr-2 font-normal">{t("live.dhcp.range")}</th>
-                        <th className="pr-2 text-right font-normal">{t("live.dhcp.total")}</th>
-                        <th className="pr-2 text-right font-normal">{t("live.dhcp.leased")}</th>
-                        <th className="pr-2 text-right font-normal">{t("live.dhcp.excluded")}</th>
-                        <th className="pr-2 text-right font-normal">{t("live.dhcp.available")}</th>
-                        <th className="pr-2 text-right font-normal">{t("live.dhcp.utilization")}</th>
-                        <th className="font-normal">{t("live.dhcp.conflicts")}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(d.pools ?? []).map((p) => (
-                        <PoolRow key={p.name} p={p} />
-                      ))}
-                    </tbody>
-                  </table>
+              <dl className="grid grid-cols-3 gap-1.5 tabular-nums sm:grid-cols-6" data-testid="dhcp-summary" data-conflicts={d.summary.conflict_count} data-unknown={(d.summary.unknown ?? []).join(",")}>
+                {(
+                  [
+                    [t("live.dhcp.kPools"), d.summary.pool_count, "", ""],
+                    [t("live.dhcp.kAllocatable"), su("total") ? "—" : d.summary.total, su("excluded") ? "" : t("live.dhcp.excludedN", { n: d.summary.excluded }), ""],
+                    [t("live.dhcp.kLeased"), su("leased") ? "—" : d.summary.leased, "", ""],
+                    [t("live.dhcp.kFree"), su("available") ? "—" : d.summary.available, "", ""],
+                    [t("live.dhcp.kUtil"), su("utilization") ? "—" : fmtPct(d.summary.utilization, 1), "", su("utilization") ? "" : d.summary.utilization >= 90 ? "text-state-critical" : d.summary.utilization >= 80 ? "text-state-degraded" : ""],
+                    [t("live.dhcp.kConflicts"), su("conflict_count") ? "—" : d.summary.conflict_count, (d.conflicts ?? []).slice(0, 3).join(", "), d.summary.conflict_count ? "text-state-critical" : ""],
+                  ] as const
+                ).map(([label, value, note, tone]) => (
+                  <div key={label} className="rounded border border-bg-3 bg-bg-1 px-2 py-1">
+                    <dt className="text-[11px] text-slate-400">{label}</dt>
+                    <dd className={cn("text-lg font-semibold leading-6 text-slate-100", tone)}>{value}</dd>
+                    {note ? <dd className="truncate text-[10px] text-slate-500">{note}</dd> : null}
+                  </div>
+                ))}
+              </dl>
+              {leases && !poolLeases ? (
+                <p className="text-state-degraded" data-testid="dhcp-scope-changed">
+                  {t("live.dhcp.scopeChanged")}
+                </p>
+              ) : gapMin >= 5 ? (
+                <p className="text-state-stale" data-testid="dhcp-time-gap" data-minutes={gapMin}>
+                  {t("live.dhcp.timeGap", { n: gapMin })}
+                </p>
+              ) : null}
+              {pools.length ? (
+                <div className="grid items-start gap-2 lg:grid-cols-[16rem_minmax(0,1fr)]">
+                  <PoolDirectory pools={pools} selected={selected?.name ?? null} onSelect={setPool} />
+                  {selected ? <PoolDetail p={selected} leases={poolLeases} cooling={cooling} left={left} /> : <span />}
                 </div>
               ) : (
                 <p className="text-slate-400">{t("live.dhcp.noPools")}</p>
@@ -362,7 +573,7 @@ export function DHCPPanel({ ws }: { ws?: string }) {
                 : t("live.dhcp.testOk", { level: act.test.data.privilege_level ?? "—", ms: act.test.data.latency_ms })}
             </p>
           ) : null}
-          {leases ? <LeaseTables l={leases} cooling={cooling} left={left} /> : null}
+          {leases && !selected ? <LeaseTables l={leases} cooling={cooling} left={left} /> : null}
           {!can ? <p className="text-[11px] text-slate-500">{t("live.dhcp.operatorOnly")}</p> : null}
         </div>
       )}

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 // UI-R2-F (O10): structured forms over the configuration draft. Every form
@@ -138,10 +138,35 @@ export interface Column {
 }
 
 // A list of records as an editable table: add, edit, remove rows.
-export function Table({ body, patch, path, columns, testId, emptyText, newRow, disabled }: FormProps & { path: Path; columns: Column[]; testId: string; emptyText: string; newRow: Obj }) {
+// only: the table edits the rows it matches and keeps the others as they
+// are (RC.4 E3: the game servers are the "server" gateways); orderable:
+// rows can be moved (the order is the order they are shown in).
+export function Table({
+  body,
+  patch,
+  path,
+  columns,
+  testId,
+  emptyText,
+  newRow,
+  disabled,
+  only,
+  orderable,
+}: FormProps & { path: Path; columns: Column[]; testId: string; emptyText: string; newRow: Obj; only?: (r: Obj) => boolean; orderable?: boolean }) {
   const { t } = useTranslation();
-  const rows = arr(getAt(body, path));
-  const setRows = (next: Obj[]) => patch(path, next);
+  const all = arr(getAt(body, path));
+  const rows = only ? all.filter(only) : all;
+  const setRows = (next: Obj[]) => {
+    const merged = only ? [...all.filter((r) => !only(r)), ...next] : next;
+    patch(path, merged);
+  };
+  const move = (i: number, by: number) => {
+    const j = i + by;
+    if (j < 0 || j >= rows.length) return;
+    const next = [...rows];
+    [next[i], next[j]] = [next[j] as Obj, next[i] as Obj];
+    setRows(next);
+  };
   return (
     <div className="sm:col-span-2" data-testid={testId} data-rows={rows.length}>
       <div className="overflow-x-auto rounded border border-bg-3">
@@ -153,7 +178,7 @@ export function Table({ body, patch, path, columns, testId, emptyText, newRow, d
                   {c.label}
                 </th>
               ))}
-              <th className="w-8" />
+              <th className={orderable ? "w-20" : "w-8"} />
             </tr>
           </thead>
           <tbody>
@@ -185,8 +210,18 @@ export function Table({ body, patch, path, columns, testId, emptyText, newRow, d
                     )}
                   </td>
                 ))}
-                <td className="px-1 text-right">
-                  <button type="button" className="rounded p-1 text-slate-400 hover:bg-bg-2 hover:text-state-critical disabled:opacity-50" disabled={disabled} onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={t("config.form.remove")} title={t("config.form.remove")}>
+                <td className="whitespace-nowrap px-1 text-right">
+                  {orderable ? (
+                    <>
+                      <button type="button" className="rounded p-1 text-slate-400 hover:bg-bg-2 disabled:opacity-30" disabled={disabled || i === 0} onClick={() => move(i, -1)} aria-label={t("config.form.moveUp")} title={t("config.form.moveUp")} data-testid={`${testId}-${i}-up`}>
+                        <ArrowUp className="h-3.5 w-3.5" aria-hidden />
+                      </button>
+                      <button type="button" className="rounded p-1 text-slate-400 hover:bg-bg-2 disabled:opacity-30" disabled={disabled || i === rows.length - 1} onClick={() => move(i, 1)} aria-label={t("config.form.moveDown")} title={t("config.form.moveDown")} data-testid={`${testId}-${i}-down`}>
+                        <ArrowDown className="h-3.5 w-3.5" aria-hidden />
+                      </button>
+                    </>
+                  ) : null}
+                  <button type="button" className="rounded p-1 text-slate-400 hover:bg-bg-2 hover:text-state-critical disabled:opacity-50" data-testid={`${testId}-${i}-remove`} disabled={disabled} onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={t("config.form.remove")} title={t("config.form.remove")}>
                     <Trash2 className="h-3.5 w-3.5" aria-hidden />
                   </button>
                 </td>
@@ -268,6 +303,21 @@ export function ISPForm(p: FormProps) {
             { key: "role", label: t("config.form.lineRole"), type: "select", options: roles, width: "6rem" },
             { key: "metric_target", label: t("config.form.metricTarget"), placeholder: t("config.form.metricTargetPh") },
             { key: "metric_ifindex", label: t("config.form.ifIndex"), type: "number", width: "5rem" },
+          ]}
+        />
+      </Section>
+      <Section title={t("config.form.servers")} note={t("config.form.serversNote")} testId="form-servers">
+        <Table
+          {...p}
+          path={["infra", "gateways"]}
+          testId="form-server-list"
+          emptyText={t("config.form.noServers")}
+          newRow={{ name: "", kind: "server", address: "" }}
+          only={(r) => r.kind === "server"}
+          orderable
+          columns={[
+            { key: "name", label: t("config.form.name"), width: "12rem" },
+            { key: "address", label: t("config.form.address"), placeholder: "198.51.100.10" },
           ]}
         />
       </Section>
@@ -359,13 +409,14 @@ export function SwitchesForm(p: FormProps) {
           testId="form-gateway-list"
           emptyText={t("config.form.noGateways")}
           newRow={{ name: "", kind: "core", address: "" }}
+          only={(r) => r.kind !== "server"}
           columns={[
             { key: "name", label: t("config.form.name") },
             {
               key: "kind",
               label: t("config.form.kind"),
               type: "select",
-              options: ["core", "distribution", "stage", "firewall_vip", "firewall_unit", "isp_gateway", "server", "remote"].map((k) => [k, t(`config.form.gwKinds.${k}` as "config.form.gwKinds.core")]),
+              options: ["core", "distribution", "stage", "firewall_vip", "firewall_unit", "isp_gateway", "remote"].map((k) => [k, t(`config.form.gwKinds.${k}` as "config.form.gwKinds.core")]),
             },
             { key: "address", label: t("config.form.address") },
           ]}
@@ -477,6 +528,12 @@ export function PlayersForm(p: FormProps) {
       <Lines {...p} path={["monitor", "players", "static"]} label={t("config.form.staticSeats")} hint={t("config.form.staticSeatsHint")} rows={6} testId="form-static-seats" />
       <Lines {...p} path={["monitor", "players", "wired_cidrs"]} label={t("config.form.wiredCidrs")} rows={2} />
       <Lines {...p} path={["monitor", "players", "wireless_cidrs"]} label={t("config.form.wirelessCidrs")} rows={2} />
+      <details className="sm:col-span-2" data-testid="form-players-advanced">
+        <summary className="cursor-pointer text-xs text-slate-400">{t("config.form.advanced")}</summary>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          <Num {...p} path={["monitor", "players", "offline_grace_seconds"]} label={t("config.form.offlineGrace")} hint={t("config.form.offlineGraceHint")} testId="form-offline-grace" />
+        </div>
+      </details>
     </Section>
   );
 }

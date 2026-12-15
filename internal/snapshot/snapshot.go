@@ -106,6 +106,9 @@ type Body struct {
 	StageGroups [][]int `json:"stage_groups"`
 	// BigscreenLanguage is the big screen's own language (C11).
 	BigscreenLanguage string `json:"bigscreen_language,omitempty"`
+	// TeamNames are the teams' display names (RC.4 F; public on the
+	// Kiosk like the event name).
+	TeamNames map[string]string `json:"team_names,omitempty"`
 }
 
 // Snapshot is an immutable, versioned body. Version increases only when the
@@ -183,7 +186,7 @@ func (b *Builder) compute(ctx context.Context, wsID string, now time.Time) (Body
 		if err != nil {
 			return apperr.Wrap(apperr.CodeIntegrity, "stored workspace configuration is invalid", err)
 		}
-		body = Body{Schema: Schema, WorkspaceID: wsID, WorkspaceName: name, StageLayout: settings.StageLayout, StageGroups: settings.StageGroups, BigscreenLanguage: settings.BigscreenLanguage,
+		body = Body{Schema: Schema, WorkspaceID: wsID, WorkspaceName: name, StageLayout: settings.StageLayout, StageGroups: settings.StageGroups, BigscreenLanguage: settings.BigscreenLanguage, TeamNames: settings.TeamNames,
 			Modules: Modules{RemoteOB: settings.RemoteOB.Status(), BusinessVLAN: settings.BusinessVLAN.Status()}}
 		if body.StageGroups == nil {
 			body.StageGroups = [][]int{}

@@ -1,36 +1,22 @@
 import { expect, test } from "@playwright/test";
-import { LADDER_HOLD_S, LADDER_START, ladderNeed, nextLadder, percentile, sampleKind, trendStep } from "../src/live/trendAxis";
+import { LATENCY_BAD_MS, LATENCY_WARN_MS, PLAYER_TREND_MAX_MS, meanOf, percentile, sampleKind, trendStep } from "../src/live/trendAxis";
 
-// UI-R2 (O1/O2): pure rules of the event trend axis. No browser needed.
+// RC.4 D5: pure rules of the event trend axis. No browser needed.
 
-test("ladder: the top step the data needs, from the per-seat P95 with headroom", () => {
-  expect(ladderNeed([])).toBe(100);
-  expect(ladderNeed([[10, 20, null, 30]])).toBe(100);
-  // 90 ms × 1.15 = 103.5 → 150
-  expect(ladderNeed([[90, 90, 90, 90]])).toBe(150);
-  // one spike in twenty samples is under P95: the axis does not move
-  expect(ladderNeed([[...new Array(19).fill(20), 900]])).toBe(100);
-  // a seat that is high most of the time does move it; beyond the top step
-  // the axis stays at 500 (the excess is marked, never rescaled)
-  expect(ladderNeed([[20, 20], new Array(20).fill(260)])).toBe(300);
-  expect(ladderNeed([new Array(20).fill(2000)])).toBe(500);
+test("axis: fixed 0-10 ms for players; thresholds stay the product's", () => {
+  expect(PLAYER_TREND_MAX_MS).toBe(10);
+  // the axis is a drawing range only: the health levels are unchanged
+  expect(LATENCY_WARN_MS).toBe(40);
+  expect(LATENCY_BAD_MS).toBe(80);
   expect(percentile([null, null], 0.95)).toBeNull();
 });
 
-test("ladder: rises at once, falls only after the hold time", () => {
-  let s = nextLadder(LADDER_START, 300, 1000);
-  expect(s.top).toBe(300);
-  s = nextLadder(s, 100, 1010);
-  expect(s.top).toBe(300);
-  s = nextLadder(s, 100, 1010 + LADDER_HOLD_S - 1);
-  expect(s.top).toBe(300);
-  // a new need for the high step restarts the hold
-  s = nextLadder(s, 300, 1200);
-  s = nextLadder(s, 100, 1210);
-  s = nextLadder(s, 100, 1210 + LADDER_HOLD_S - 1);
-  expect(s.top).toBe(300);
-  s = nextLadder(s, 100, 1210 + LADDER_HOLD_S);
-  expect(s).toEqual({ top: 100, lowerSince: null });
+test("mean: measured values only, a failed probe never counts as 0 ms", () => {
+  expect(meanOf([])).toBeNull();
+  expect(meanOf([null, null])).toBeNull();
+  expect(meanOf([2, null, 4])).toBe(3);
+  // negative control: treating the null as 0 would give 2
+  expect(meanOf([2, null, 4])).not.toBe(2);
 });
 
 test("samples: loss only from the measured loss, never from a null RTT", () => {
