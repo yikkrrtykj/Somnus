@@ -49,7 +49,9 @@ func syncSeatBindings(ctx context.Context, st *storage.Store, ws string, view Vi
 		return nil
 	}
 	want := map[bindingKey]bindingRow{}
-	keep := map[bindingKey]bool{}
+	// keep: entries whose binding in force stays as is, provided it is
+	// still this entry's identity (same MAC and address).
+	keep := map[bindingKey]bindingRow{}
 	collectSeats := func(seats []Seat) {
 		for _, s := range seats {
 			sk := SeatKey{Team: s.Team, Seat: s.Seat}
@@ -66,11 +68,6 @@ func syncSeatBindings(ctx context.Context, st *storage.Store, ws string, view Vi
 					src = "static"
 				}
 				bk := bindingKey{team: e.Team, seat: e.Seat, network: e.Network}
-				if e.keepBinding {
-					// A replaced port: the confirmed binding stays as is.
-					keep[bk] = true
-					continue
-				}
 				row := bindingRow{
 					deviceID:      m.DeviceID,
 					portID:        m.PortID,
@@ -89,6 +86,9 @@ func syncSeatBindings(ctx context.Context, st *storage.Store, ws string, view Vi
 					row.portName = "ifIndex:" + strconv.Itoa(sp.IfIndex)
 				}
 				want[bk] = row
+				if e.keepBinding {
+					keep[bk] = row
+				}
 			}
 		}
 	}
@@ -126,11 +126,17 @@ func syncSeatBindings(ctx context.Context, st *storage.Store, ws string, view Vi
 			return err
 		}
 
+		// A replaced port or a refresh without FDB evidence keeps the
+		// binding in force, but only while the identity is unchanged:
+		// another MAC or address on the seat is evidence of a change.
+		for k, kr := range keep {
+			if old, ok := cur[k]; ok && old.mac == kr.mac && old.ip == kr.ip {
+				want[k] = old
+			}
+		}
+
 		nowTS := timefmt.Format(now.UTC())
 		for k, old := range cur {
-			if keep[k] {
-				continue
-			}
 			nw, ok := want[k]
 			if ok && old.deviceID == nw.deviceID && old.portID == nw.portID && old.portName == nw.portName &&
 				old.mac == nw.mac && old.ip == nw.ip && old.source == nw.source &&

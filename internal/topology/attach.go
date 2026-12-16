@@ -110,14 +110,22 @@ func AttachServers(ctx context.Context, ws string, g Graph, serverAddrs map[stri
 		n, ok := g.Nodes[serverID]
 		return ok && n.Kind == "server" && n.IdentityState == "verified" && n.Lifecycle != "retired" && !hasEdge[serverID]
 	}
+	// The previous edge is kept only on a switch port that is still
+	// present and mapped this refresh (a removed or replaced port ends it).
+	present := make(map[string]SwitchPortRef, len(swPorts))
+	for _, ref := range swPorts {
+		present[ref.DeviceID+"|"+ref.PortID] = ref
+	}
 	keepPrev := func(serverID string) {
 		e, ok := prevBy[serverID]
 		if !ok || len(g.Edges) >= MaxEdges {
 			return
 		}
-		if _, ok := g.Nodes[e.B.Device]; !ok {
+		ref, ok := present[e.B.Device+"|"+e.B.Port]
+		if _, nodeOK := g.Nodes[e.B.Device]; !ok || !nodeOK {
 			return
 		}
+		e.B.PortName, e.B.LAG = ref.PortName, ref.LAG
 		g.Edges[e.ID] = e
 		hasEdge[serverID] = true
 	}
