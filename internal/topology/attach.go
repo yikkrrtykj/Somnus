@@ -83,23 +83,43 @@ func loadAttachIndex(ctx context.Context, tx *sql.Tx, ws string, g Graph, lags m
 	return serverAddrs, swPorts, pr.Err()
 }
 
+const attachPrefix = "attach:"
+
 // AttachServers connects verified non-retired server nodes with no existing edges
 // using confirmed ARP -> unique confirmed edge FDB evidence. Must be called outside
 // any SQLite Store.Read transaction because FDBLookup acquires its own read tx.
-func AttachServers(ctx context.Context, ws string, g Graph, serverAddrs map[string][]string, swPorts map[string]SwitchPortRef, arp ARPLookup, fdb FDBLookup, now time.Time) error {
+//
+// A failed ARP or FDB lookup is no evidence: the server keeps its previous
+// attach edge (prev) rather than being detached and re-attached, which would
+// record two structural changes for one transient error.
+func AttachServers(ctx context.Context, ws string, g Graph, serverAddrs map[string][]string, swPorts map[string]SwitchPortRef, arp ARPLookup, fdb FDBLookup, now time.Time, prev []Edge) error {
 	if arp == nil || fdb == nil || len(serverAddrs) == 0 {
 		return nil
 	}
-	arpRows, err := arp.LookupARPEvidence(ctx, ws, now)
-	if err != nil {
-		return err
+	prevBy := map[string]Edge{}
+	for _, e := range prev {
+		prevBy[e.A.Device] = e
 	}
-	ipToMACs := arpIndex(arpRows)
 
 	hasEdge := make(map[string]bool, len(g.Edges)*2)
 	for _, e := range g.Edges {
 		hasEdge[e.A.Device] = true
 		hasEdge[e.B.Device] = true
+	}
+	eligible := func(serverID string) bool {
+		n, ok := g.Nodes[serverID]
+		return ok && n.Kind == "server" && n.IdentityState == "verified" && n.Lifecycle != "retired" && !hasEdge[serverID]
+	}
+	keepPrev := func(serverID string) {
+		e, ok := prevBy[serverID]
+		if !ok || len(g.Edges) >= MaxEdges {
+			return
+		}
+		if _, ok := g.Nodes[e.B.Device]; !ok {
+			return
+		}
+		g.Edges[e.ID] = e
+		hasEdge[serverID] = true
 	}
 
 	serverIDs := make([]string, 0, len(serverAddrs))
@@ -108,19 +128,37 @@ func AttachServers(ctx context.Context, ws string, g Graph, serverAddrs map[stri
 	}
 	sort.Strings(serverIDs)
 
+	arpRows, err := arp.LookupARPEvidence(ctx, ws, now)
+	if err != nil {
+		for _, serverID := range serverIDs {
+			if eligible(serverID) {
+				keepPrev(serverID)
+			}
+		}
+		return err
+	}
+	ipToMACs := arpIndex(arpRows)
+
+	var firstErr error
 	for _, serverID := range serverIDs {
 		if len(g.Edges) >= MaxEdges {
 			break
 		}
-		n, ok := g.Nodes[serverID]
-		if !ok || n.Kind != "server" || n.IdentityState != "verified" || n.Lifecycle == "retired" || hasEdge[serverID] {
+		if !eligible(serverID) {
 			continue
 		}
-		ref, ok := locate(ctx, ws, g, serverAddrs[serverID], ipToMACs, swPorts, fdb, serverID, now)
+		ref, ok, lerr := locate(ctx, ws, g, serverAddrs[serverID], ipToMACs, swPorts, fdb, serverID, now)
+		if lerr != nil {
+			if firstErr == nil {
+				firstErr = lerr
+			}
+			keepPrev(serverID)
+			continue
+		}
 		if !ok {
 			continue
 		}
-		edgeID := "attach:" + serverID + ":" + ref.DeviceID + ":" + ref.PortID
+		edgeID := attachPrefix + serverID + ":" + ref.DeviceID + ":" + ref.PortID
 		g.Edges[edgeID] = Edge{
 			ID:       edgeID,
 			A:        End{Device: serverID, Port: "mgmt:" + serverID, PortName: "mgmt"},
@@ -130,7 +168,7 @@ func AttachServers(ctx context.Context, ws string, g Graph, serverAddrs map[stri
 		}
 		hasEdge[serverID] = true
 	}
-	return nil
+	return firstErr
 }
 
 // arpIndex maps each IP to the MACs confirmed (complete) ARP evidence shows.
@@ -153,19 +191,19 @@ func arpIndex(rows []collect.ARPEvidenceEntry) map[string]map[string]bool {
 // has exactly one confirmed edge FDB location on a present switch port of
 // the graph. Anything else (no ARP, an IP on several MACs, an uplink or
 // shared port, several ports, an unmapped port) is not a location.
-func locate(ctx context.Context, ws string, g Graph, addrs []string, ipToMACs map[string]map[string]bool, swPorts map[string]SwitchPortRef, fdb FDBLookup, self string, now time.Time) (SwitchPortRef, bool) {
+func locate(ctx context.Context, ws string, g Graph, addrs []string, ipToMACs map[string]map[string]bool, swPorts map[string]SwitchPortRef, fdb FDBLookup, self string, now time.Time) (SwitchPortRef, bool, error) {
 	macSet := map[string]bool{}
 	for _, addr := range addrs {
 		macs := ipToMACs[addr]
 		if len(macs) > 1 {
-			return SwitchPortRef{}, false
+			return SwitchPortRef{}, false, nil
 		}
 		for mac := range macs {
 			macSet[mac] = true
 		}
 	}
 	if len(macSet) != 1 {
-		return SwitchPortRef{}, false
+		return SwitchPortRef{}, false, nil
 	}
 	var mac string
 	for m := range macSet {
@@ -173,7 +211,7 @@ func locate(ctx context.Context, ws string, g Graph, addrs []string, ipToMACs ma
 	}
 	locs, err := fdb.LookupFDBEvidence(ctx, ws, mac, inventory.FDBEvidencePolicy{}, now)
 	if err != nil {
-		return SwitchPortRef{}, false
+		return SwitchPortRef{}, false, err
 	}
 	matches := map[string]SwitchPortRef{}
 	for _, loc := range locs {
@@ -182,20 +220,20 @@ func locate(ctx context.Context, ws string, g Graph, addrs []string, ipToMACs ma
 		}
 		ref, ok := swPorts[fmt.Sprintf("%s|%d", loc.Address, loc.IfIndex)]
 		if !ok || ref.DeviceID == self {
-			return SwitchPortRef{}, false
+			return SwitchPortRef{}, false, nil
 		}
 		if _, nodeExists := g.Nodes[ref.DeviceID]; !nodeExists {
-			return SwitchPortRef{}, false
+			return SwitchPortRef{}, false, nil
 		}
 		matches[ref.DeviceID+"|"+ref.PortID] = ref
 	}
 	if len(matches) != 1 {
-		return SwitchPortRef{}, false
+		return SwitchPortRef{}, false, nil
 	}
 	for _, r := range matches {
-		return r, true
+		return r, true, nil
 	}
-	return SwitchPortRef{}, false
+	return SwitchPortRef{}, false, nil
 }
 
 // GatewayPort is where a configured server (infra gateway of kind server,
@@ -227,7 +265,7 @@ func LocateGateways(ctx context.Context, ws string, g Graph, addrs map[string]st
 	sort.Strings(ids)
 	var out []GatewayPort
 	for _, id := range ids {
-		if ref, ok := locate(ctx, ws, g, []string{addrs[id]}, idx, swPorts, fdb, "", now); ok {
+		if ref, ok, _ := locate(ctx, ws, g, []string{addrs[id]}, idx, swPorts, fdb, "", now); ok {
 			out = append(out, GatewayPort{Gateway: id, DeviceID: ref.DeviceID, PortID: ref.PortID, PortName: ref.PortName})
 		}
 	}

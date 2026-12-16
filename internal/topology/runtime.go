@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/url"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -506,6 +507,14 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 		return nil
 	}
 	cfg, gen := st.cfg, st.gen
+	var prevAttach []Edge
+	if st.cur != nil {
+		for _, e := range st.cur.Edges {
+			if strings.HasPrefix(e.ID, attachPrefix) {
+				prevAttach = append(prevAttach, e)
+			}
+		}
+	}
 	r.mu.Unlock()
 	now := r.now()
 	began := time.Now()
@@ -559,7 +568,7 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 		}
 	}
 	if err == nil && r.ARP != nil && r.FDB != nil && len(serverAddrs) > 0 {
-		if aerr := AttachServers(ctx, ws, g, serverAddrs, swPorts, r.ARP, r.FDB, now); aerr != nil && r.Logger != nil {
+		if aerr := AttachServers(ctx, ws, g, serverAddrs, swPorts, r.ARP, r.FDB, now, prevAttach); aerr != nil && r.Logger != nil {
 			r.Logger.Warn("topology server attach failed", "workspace", ws, "error", aerr.Error())
 		}
 	}
