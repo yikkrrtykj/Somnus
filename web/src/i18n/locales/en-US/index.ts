@@ -416,6 +416,7 @@ const enUS: Messages = {
       lifecycle_changed: "The Workspace lifecycle changed; the operation was cancelled",
       section_managed_by_api: "This section is managed by the API",
       secret_keep_without_value: "No stored value to keep",
+      secret_keep_destination_changed: "The destination changed; enter the secret again",
       secret_input_invalid: "Invalid secret input",
       config_schema_invalid: "Invalid configuration structure",
       config_too_large: "Configuration too large",

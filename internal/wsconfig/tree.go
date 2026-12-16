@@ -1,6 +1,7 @@
 package wsconfig
 
 import (
+	"bytes"
 	"encoding/json"
 	"sort"
 	"strconv"
@@ -13,7 +14,13 @@ import (
 const (
 	ReasonSecretKeepWithoutValue = "secret_keep_without_value"
 	ReasonSecretInvalid          = "secret_input_invalid"
-	ReasonSchemaInvalid          = "config_schema_invalid"
+	// ReasonSecretKeepRebound: a secret was kept while where it is sent
+	// (kind, address, port, URL or SSH host key) changed.
+	// The value must be entered again, so a user who may edit the
+	// configuration but never sees secrets cannot redirect one to a host
+	// of their choice.
+	ReasonSecretKeepRebound = "secret_keep_destination_changed"
+	ReasonSchemaInvalid     = "config_schema_invalid"
 )
 
 func escapeSeg(s string) string {
@@ -162,6 +169,9 @@ func ResolveSecrets(candidate Aggregate, prior Aggregate, ws string, s Sealer) (
 		case in.Clear:
 			return nil, nil
 		case in.Keep || echoed:
+			if destinationChanged(t, pt, path) {
+				return nil, apperr.Reasoned(apperr.CodeConflict, ReasonSecretKeepRebound, "the secret's destination changed; enter the secret again", map[string]any{"path": path})
+			}
 			prev, ok := lookup(pt, path)
 			if inner, isSecret := secretObject(prev); ok && isSecret {
 				var sealed Sealed
@@ -183,6 +193,35 @@ func ResolveSecrets(candidate Aggregate, prior Aggregate, ws string, s Sealer) (
 		return Aggregate{}, err
 	}
 	return fromTree(out.(map[string]any))
+}
+
+// destinationKeys are the sibling fields that say where a secret is sent.
+var destinationKeys = []string{"kind", "address", "port", "url", "ssh_host_key"}
+
+// destinationChanged reports whether the secret at path is kept while a
+// sibling field that says where it is sent differs from prior. A secret with
+// no prior value is left to the usual keep check. (The Feishu sign secret
+// only signs and is never sent, so it has no destination here.)
+func destinationChanged(cand, prior any, path string) bool {
+	parent := path[:strings.LastIndex(path, "/")]
+	pp, ok := lookup(prior, parent)
+	if !ok {
+		return false
+	}
+	pm, _ := pp.(map[string]any)
+	cp, _ := lookup(cand, parent)
+	cm, _ := cp.(map[string]any)
+	if pm == nil {
+		return false
+	}
+	for _, k := range destinationKeys {
+		a, _ := json.Marshal(cm[k])
+		b, _ := json.Marshal(pm[k])
+		if !bytes.Equal(a, b) {
+			return true
+		}
+	}
+	return false
 }
 
 // SecretPaths lists the paths of the set secrets in a (sorted).
