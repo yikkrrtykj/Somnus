@@ -28,7 +28,16 @@ type epochState struct {
 	epoch    string
 	boot     time.Time // boot reference of the epoch
 	lastSeen time.Time // newest observation time in this epoch
+	// confirms counts consecutive reads that agree with an undetermined
+	// epoch; at undeterminedConfirmReads it becomes a determined epoch.
+	confirms int
 }
+
+// undeterminedConfirmReads is how many consecutive consistent reads turn an
+// undetermined ("-u") epoch into a determined one. Without it a single
+// inconsistent read would leave the target without boot continuity (and so
+// without confirmed FDB/ARP evidence) until its next reboot.
+const undeterminedConfirmReads = 3
 
 // EpochSeed is the newest stored evidence for a target (after a restart).
 type EpochSeed struct {
@@ -128,6 +137,11 @@ func (t *EpochTracker) Resolve(key string, observedAt time.Time, ticks uint32) (
 		switch verdict {
 		case EpochSame, EpochWrapped:
 			next = epochState{epoch: prev.epoch, boot: prev.boot, lastSeen: maxTime(prev.lastSeen, observedAt)}
+			if strings.HasSuffix(prev.epoch, "-u") {
+				if next.confirms = prev.confirms + 1; next.confirms >= undeterminedConfirmReads {
+					next.epoch, next.confirms = epochName(prev.boot, false), 0
+				}
+			}
 		case EpochUndetermined:
 			next.epoch = epochName(boot, true)
 		}
