@@ -188,7 +188,7 @@ func TestCloseout1HAAndResourcesCurrentSegment(t *testing.T) {
 			),
 		},
 		Errors: map[string]string{},
-		ByJob:  map[string]string{},
+		ByJob:  map[string]map[string]string{},
 	}
 
 	snap := Build(BuildInput{Config: cfg, Fetched: f, Bindings: b, Generation: 1}, now)
@@ -979,7 +979,7 @@ func TestCloseout3ValidUntilEarliestAndNoRenewal(t *testing.T) {
 				"ha": {haSeries("192.0.2.11", 4, buildAt), haSeries("192.0.2.12", 3, buildAt)},
 			},
 			Errors: map[string]string{},
-			ByJob:  map[string]string{},
+			ByJob:  map[string]map[string]string{},
 		},
 		Bindings:   b2,
 		Generation: 1,
@@ -1000,6 +1000,7 @@ func TestCloseout3ValidUntilEarliestAndNoRenewal(t *testing.T) {
 // and releases retained budget when Workspaces are removed.
 func TestCloseout3GlobalRetainedSampleBudget(t *testing.T) {
 	from := end.Add(-5 * time.Minute)
+	clock := end
 	var series []Series
 	for _, ip := range []string{"192.0.2.51", "192.0.2.52", "192.0.2.53"} {
 		// In the 60 s GatewayWindow, each gateway retains 30 scrapes x 3 metrics = 90 samples (< per-WS limit 150).
@@ -1011,7 +1012,7 @@ func TestCloseout3GlobalRetainedSampleBudget(t *testing.T) {
 		Attributor:               &autoAttributor{},
 		MaxRetainedSamples:       150,
 		MaxGlobalRetainedSamples: 200,
-		Now:                      func() time.Time { return end },
+		Now:                      func() time.Time { return clock },
 	})
 	mk := func(ws, ip string) Config {
 		return Config{
@@ -1039,11 +1040,21 @@ func TestCloseout3GlobalRetainedSampleBudget(t *testing.T) {
 		t.Fatalf("ws-3 did not fail closed with budget_exceeded: %+v", v3.Snapshot.Sources["gateway"])
 	}
 
-	// Removing ws-2 frees its budget so ws-3 can now succeed.
+	// Within its cadence the over-budget domain is not requested again.
+	if err := rt.Refresh(context.Background(), "ws-3"); err != nil {
+		t.Fatal(err)
+	}
+	if v3, _ = rt.Get("ws-3", true); v3.Snapshot.Sources["gateway"].Error != "budget_exceeded" {
+		t.Fatalf("ws-3 retried within its cadence: %+v", v3.Snapshot.Sources["gateway"])
+	}
+
+	// Removing ws-2 frees its budget so ws-3 can now succeed, at its next
+	// cadence.
 	rt.Apply(Plan{Workspaces: []Config{c1, c3}})
 	if got := rt.RetainedSamples(); got > 150 {
 		t.Fatalf("removing ws-2 did not release global budget: %d", got)
 	}
+	clock = end.Add(Cadence("gateway"))
 	if err := rt.Refresh(context.Background(), "ws-3"); err != nil {
 		t.Fatal(err)
 	}

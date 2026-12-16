@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"regexp"
 	"sort"
 	"strconv"
@@ -1306,8 +1307,10 @@ func (r *Runtime) fetchDue(ctx context.Context, st *wsState, qs map[string][]Que
 		// A domain is due once its cadence elapsed, less half a refresh
 		// tick: tick start times jitter, and a cadence equal to the tick
 		// (gateway 5s) must not slip to every other tick, which would let
-		// its sample-age validity lapse between refreshes (V2.0-D).
-		if dd != nil && dd.key == key && dd.err != "budget_exceeded" && now.Sub(dd.at) < Cadence(d)-r.o.Interval/2 && !dd.at.After(now) {
+		// its sample-age validity lapse between refreshes (V2.0-D). A
+		// budget_exceeded domain waits its cadence too: requesting it in
+		// full on every tick only repeats the over-budget read.
+		if dd != nil && dd.key == key && now.Sub(dd.at) < Cadence(d)-r.o.Interval/2 && !dd.at.After(now) {
 			continue
 		}
 		due[d] = true
@@ -1432,7 +1435,7 @@ func (r *Runtime) fetchDue(ctx context.Context, st *wsState, qs map[string][]Que
 
 // fetched assembles the cached domains into one Fetched.
 func (r *Runtime) fetched(st *wsState, qs map[string][]Query, requests int) Fetched {
-	f := Fetched{Series: map[string][]Series{}, Errors: map[string]string{}, ByJob: map[string]string{}, Requests: requests, DomainAt: map[string]time.Time{}}
+	f := Fetched{Series: map[string][]Series{}, Errors: map[string]string{}, ByJob: map[string]map[string]string{}, Requests: requests, DomainAt: map[string]time.Time{}}
 	for d := range qs {
 		dd := st.cache[d]
 		if dd == nil {
@@ -1456,8 +1459,11 @@ func (r *Runtime) fetched(st *wsState, qs map[string][]Query, requests int) Fetc
 		if dd.err != "" {
 			f.Errors[d] = dd.err
 		}
-		for j, e := range dd.byJob {
-			f.ByJob[j] = e
+		if len(dd.byJob) > 0 {
+			// Per domain: one domain's failed request for a job (e.g.
+			// business_vlan on infra-switch-ifmib) must not mark another
+			// domain's successful request for the same job as failed.
+			f.ByJob[d] = maps.Clone(dd.byJob)
 		}
 	}
 	return f

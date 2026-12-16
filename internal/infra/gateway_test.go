@@ -249,7 +249,7 @@ func TestFirewallReachabilityWithoutGatewayEntries(t *testing.T) {
 			icmp("infra-fw-ping", unit, now.Add(-2*time.Minute), now, 2*time.Second, always(1), nil, 3)...,
 		)},
 		Errors: map[string]string{},
-		ByJob:  map[string]string{},
+		ByJob:  map[string]map[string]string{},
 	}
 	snap := Build(BuildInput{Config: cfg, Fetched: f, Bindings: bindings(), Generation: 1}, now)
 	if snap.HA.VIPReach.State != "up" {
