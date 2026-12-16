@@ -1,12 +1,15 @@
 package httpapi
 
 import (
+	"crypto/rand"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strconv"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/v1import"
 )
@@ -60,10 +63,43 @@ func (s *Server) alertEvents(w http.ResponseWriter, r *http.Request, rc *request
 				events[i].Detail["address"] = "redacted"
 			}
 		}
+		// The key, subject and reason carry the target address too:
+		// tokenise every address with the workspace's ping redaction key.
+		if events, err = redactEvents(events, s.alertRedactKey(rc.ws)); err != nil {
+			return err
+		}
 	}
 	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{
 		"events": events, "status": AlertStatus{ShadowMode: svc.Shadow, Stats: svc.Stats()}}})
 	return nil
+}
+
+// alertRedactKey is the key that tokenises addresses in alert events: the
+// workspace's ping redaction key, so a token matches the one the ping view
+// shows, or a fresh random key when ping has none.
+func (s *Server) alertRedactKey(ws string) []byte {
+	var key []byte
+	if s.deps.Ping != nil {
+		key = s.deps.Ping.RedactKey(ws)
+	}
+	if len(key) == 0 {
+		key = make([]byte, 32)
+		_, _ = rand.Read(key)
+	}
+	return key
+}
+
+func redactEvents(events []notify.Event, key []byte) ([]notify.Event, error) {
+	raw, err := json.Marshal(events)
+	if err != nil {
+		return nil, err
+	}
+	if raw, err = infra.Redact(raw, key); err != nil {
+		return nil, err
+	}
+	out := []notify.Event{}
+	err = json.Unmarshal(raw, &out)
+	return out, err
 }
 
 func (s *Server) notifyDeliveries(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
