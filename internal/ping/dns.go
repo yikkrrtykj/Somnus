@@ -164,6 +164,7 @@ func (r WireResolver) ResolveA(ctx context.Context, name string) Answer {
 				}
 			}
 		}
+		queried := current
 		for {
 			l, ok := links[current]
 			if !ok {
@@ -198,7 +199,9 @@ func (r WireResolver) ResolveA(ctx context.Context, name string) Answer {
 			sort.Slice(out, func(i, j int) bool { return out[i].Less(out[j]) })
 			return Answer{IPs: out, TTL: min(ttl, aTTL), StartedAt: started}
 		}
-		if len(links) == 0 {
+		if len(links) == 0 || current == queried {
+			// No A and no chain step from the queried name: asking the
+			// same name again would loop until the budget is spent.
 			return Answer{Err: DNSErrNoA, StartedAt: started}
 		}
 		// The chain left the answer: query the new name (V1 loop).
@@ -225,48 +228,58 @@ func (r WireResolver) exchange(ctx context.Context, name string) ([]rr, int, str
 		return nil, 0, DNSErrPolicy
 	}
 	var last string = DNSErrTimeout
-	for _, srv := range r.Servers {
+	for i, srv := range r.Servers {
 		if ctx.Err() != nil {
 			return nil, 0, DNSErrTimeout
 		}
-		conn, err := dial(ctx, "udp", srv.String())
-		if err != nil {
-			last = DNSErrResolver
-			continue
-		}
+		// Each server gets an equal share of what is left of the budget,
+		// so one that never answers cannot starve the ones after it.
+		sctx, cancel := ctx, context.CancelFunc(func() {})
 		if dl, ok := ctx.Deadline(); ok {
-			_ = conn.SetDeadline(dl)
+			share := time.Until(dl) / time.Duration(len(r.Servers)-i)
+			sctx, cancel = context.WithTimeout(ctx, share)
 		}
-		if _, err := conn.Write(q); err != nil {
-			_ = conn.Close()
-			last = DNSErrResolver
-			continue
+		msg, rcode, code := r.exchangeOne(sctx, dial, srv, q, binary.BigEndian.Uint16(id[:]), name)
+		cancel()
+		if code == "" || code == DNSErrInvalidResponse {
+			return msg, rcode, code
 		}
-		buf := make([]byte, maxDNSMessage)
-		for {
-			n, err := conn.Read(buf)
-			if err != nil {
-				var ne net.Error
-				if errors.As(err, &ne) && ne.Timeout() || ctx.Err() != nil {
-					last = DNSErrTimeout
-				} else {
-					last = DNSErrResolver
-				}
-				break
-			}
-			msg, rcode, ok, match := decodeResponse(buf[:n], binary.BigEndian.Uint16(id[:]), name)
-			if !match {
-				continue // not our answer (spoofed or stale id): keep waiting
-			}
-			_ = conn.Close()
-			if !ok {
-				return nil, 0, DNSErrInvalidResponse
-			}
-			return msg, rcode, ""
-		}
-		_ = conn.Close()
+		last = code
 	}
 	return nil, 0, last
+}
+
+func (r WireResolver) exchangeOne(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), srv netip.AddrPort, q []byte, id uint16, name string) ([]rr, int, string) {
+	conn, err := dial(ctx, "udp", srv.String())
+	if err != nil {
+		return nil, 0, DNSErrResolver
+	}
+	defer conn.Close()
+	if dl, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(dl)
+	}
+	if _, err := conn.Write(q); err != nil {
+		return nil, 0, DNSErrResolver
+	}
+	buf := make([]byte, maxDNSMessage)
+	for {
+		n, err := conn.Read(buf)
+		if err != nil {
+			var ne net.Error
+			if errors.As(err, &ne) && ne.Timeout() || ctx.Err() != nil {
+				return nil, 0, DNSErrTimeout
+			}
+			return nil, 0, DNSErrResolver
+		}
+		msg, rcode, ok, match := decodeResponse(buf[:n], id, name)
+		if !match {
+			continue // not our answer (spoofed or stale id): keep waiting
+		}
+		if !ok {
+			return nil, 0, DNSErrInvalidResponse
+		}
+		return msg, rcode, ""
+	}
 }
 
 func encodeQuery(id uint16, name string) ([]byte, error) {
