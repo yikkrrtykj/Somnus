@@ -898,8 +898,13 @@ func (r *Runtime) carryDiscovered(ws string, gen int64, c Config, disc *Discover
 		if disc.Incomplete && now.Sub(p.at) <= maxAge {
 			e := p.e
 			add(p, e)
-			if rec, ok := prevOK[okKey(e)]; ok {
-				nextOK[okKey(e)] = rec
+			// Keep the success record current while carried, so the red
+			// grace runs from the newest success, not the last full
+			// discovery.
+			k := okKey(e)
+			res, has := trusted[k]
+			if rec := observe(prevOK[k], cur, res, has, now); has || !rec.last.IsZero() || rec.mac != "" {
+				nextOK[k] = rec
 				if !rec.last.IsZero() {
 					disc.LastOK[e.Address] = rec.last
 				}
