@@ -317,3 +317,34 @@ func TestGenerationNeverReusedAfterRetention(t *testing.T) {
 		t.Fatal("retention not applied")
 	}
 }
+
+// A custom target list that cannot be read (store busy or failing) must not
+// revoke the custom targets already published: the next good read decides.
+func TestCustomStoreReadFailureKeepsPublishedFile(t *testing.T) {
+	cs, c := newCustomStore(t)
+	ctx := context.Background()
+	if _, err := cs.Create(ctx, &allowGuard{}, "w1", CustomChange{Name: sp("pub"), Group: sp("Remote"), Kind: sp(KindIPv4), Address: sp("1.1.1.1")}, openPolicy); err != nil {
+		t.Fatal(err)
+	}
+	td, err := OpenTargetDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := NewRuntime(Options{Reader: &fakeProm{}, Custom: cs, TargetDir: &td, Now: c.now})
+	cfg, err := Validate("w1", WorkspaceFile{Targets: []TargetFile{{Job: "infra-core-ping", Address: "10.0.0.1"}}, Custom: CustomFile{Enabled: true, Publish: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.Apply([]Config{cfg})
+	rt.Refresh(ctx, "w1")
+	if ex, _ := td.Exists("w1"); !ex {
+		t.Fatal("custom target file not published")
+	}
+	_ = cs.Store.Close()
+	c.add(2 * time.Second)
+	rt.Refresh(ctx, "w1")
+	v, _ := rt.Get("w1")
+	if ex, _ := td.Exists("w1"); !ex || v.SourceErrors["custom-ping"] != "store_unavailable" || v.Publication == PublishRevoked || !v.PublicationStatus.RetryPending {
+		t.Fatalf("exists=%v srcErr=%v publication=%s retry=%v, want the file kept and a retry pending", ex, v.SourceErrors, v.Publication, v.PublicationStatus.RetryPending)
+	}
+}
