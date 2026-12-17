@@ -305,6 +305,9 @@ func attachStandaloneTSDB(ctx context.Context, keys *backupkey.Keyring, keyID, w
 		copyErr = cerr
 	}
 	if copyErr != nil {
+		// A partial archive goes on without metrics: leave no half-written
+		// ciphertext behind in it.
+		_ = os.Remove(outPath)
 		return MetricsArchive{}, copyErr
 	}
 
