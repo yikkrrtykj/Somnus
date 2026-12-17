@@ -184,8 +184,8 @@ type ARPCache struct {
 	limits ARPLimits
 	maxAge time.Duration
 	devs   map[string]*arpDevice
-	byIP   map[string]map[string]map[*arpDevice][]arpKey // ws -> ip -> recs
-	byMAC  map[string]map[string]map[*arpDevice][]arpKey // ws -> mac -> recs
+	byIP   map[string]map[string]map[*arpDevice]map[arpKey]struct{} // ws -> ip -> recs
+	byMAC  map[string]map[string]map[*arpDevice]map[arpKey]struct{} // ws -> mac -> recs
 	perWS  map[string]int
 	total  int
 	stats  ARPCounters
@@ -201,27 +201,27 @@ func NewARPCache(limits ARPLimits, maxAge time.Duration) *ARPCache {
 	}
 	return &ARPCache{
 		limits: limits, maxAge: maxAge, devs: map[string]*arpDevice{},
-		byIP: map[string]map[string]map[*arpDevice][]arpKey{}, byMAC: map[string]map[string]map[*arpDevice][]arpKey{},
+		byIP: map[string]map[string]map[*arpDevice]map[arpKey]struct{}{}, byMAC: map[string]map[string]map[*arpDevice]map[arpKey]struct{}{},
 		perWS: map[string]int{},
 	}
 }
 
 func (c *ARPCache) addIndex(d *arpDevice, k arpKey, v arpSeen) {
 	if c.byIP[d.ws] == nil {
-		c.byIP[d.ws] = map[string]map[*arpDevice][]arpKey{}
+		c.byIP[d.ws] = map[string]map[*arpDevice]map[arpKey]struct{}{}
 	}
 	if c.byIP[d.ws][k.ip] == nil {
-		c.byIP[d.ws][k.ip] = map[*arpDevice][]arpKey{}
+		c.byIP[d.ws][k.ip] = map[*arpDevice]map[arpKey]struct{}{}
 	}
-	c.byIP[d.ws][k.ip][d] = append(c.byIP[d.ws][k.ip][d], k)
+	indexAdd(c.byIP[d.ws][k.ip], d, k)
 
 	if c.byMAC[d.ws] == nil {
-		c.byMAC[d.ws] = map[string]map[*arpDevice][]arpKey{}
+		c.byMAC[d.ws] = map[string]map[*arpDevice]map[arpKey]struct{}{}
 	}
 	if c.byMAC[d.ws][v.mac] == nil {
-		c.byMAC[d.ws][v.mac] = map[*arpDevice][]arpKey{}
+		c.byMAC[d.ws][v.mac] = map[*arpDevice]map[arpKey]struct{}{}
 	}
-	c.byMAC[d.ws][v.mac][d] = append(c.byMAC[d.ws][v.mac][d], k)
+	indexAdd(c.byMAC[d.ws][v.mac], d, k)
 
 	c.perWS[d.ws]++
 	c.total++
@@ -237,11 +237,7 @@ func (c *ARPCache) removeEntry(d *arpDevice, k arpKey) {
 	}
 	delete(d.entries, k)
 	if recs := c.byIP[d.ws][k.ip]; recs != nil {
-		if ks := dropKey(recs[d], k); len(ks) == 0 {
-			delete(recs, d)
-		} else {
-			recs[d] = ks
-		}
+		indexDrop(recs, d, k)
 		if len(recs) == 0 {
 			delete(c.byIP[d.ws], k.ip)
 		}
@@ -250,11 +246,7 @@ func (c *ARPCache) removeEntry(d *arpDevice, k arpKey) {
 		delete(c.byIP, d.ws)
 	}
 	if recs := c.byMAC[d.ws][v.mac]; recs != nil {
-		if ks := dropKey(recs[d], k); len(ks) == 0 {
-			delete(recs, d)
-		} else {
-			recs[d] = ks
-		}
+		indexDrop(recs, d, k)
 		if len(recs) == 0 {
 			delete(c.byMAC[d.ws], v.mac)
 		}
@@ -424,7 +416,7 @@ func (c *ARPCache) LookupByIP(ws, ip string, now time.Time) []ARPLocation {
 	held := time.Now()
 	var out []ARPLocation
 	for d, ks := range c.byIP[ws][ip] {
-		for _, k := range ks {
+		for k := range ks {
 			v, ok := d.entries[k]
 			if !ok || now.Sub(v.seen) > c.maxAge {
 				continue
@@ -450,7 +442,7 @@ func (c *ARPCache) LookupByMAC(ws, mac string, now time.Time) []ARPLocation {
 	held := time.Now()
 	var out []ARPLocation
 	for d, ks := range c.byMAC[ws][mac] {
-		for _, k := range ks {
+		for k := range ks {
 			v, ok := d.entries[k]
 			if !ok || now.Sub(v.seen) > c.maxAge {
 				continue

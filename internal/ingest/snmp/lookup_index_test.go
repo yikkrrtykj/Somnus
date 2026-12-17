@@ -71,3 +71,50 @@ func BenchmarkARPLookupByMACCoreSwitch(b *testing.B) {
 		a.LookupByMAC("ws", "02:00:00:00:30:39", t0)
 	}
 }
+
+// proxyARP is a router answering for n addresses with its own MAC.
+func proxyARP(n int) (*ARPCache, []ARPEntry, FDBAttribution, time.Time) {
+	t0 := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	lim := DefaultARPLimits()
+	lim.MaxPerDevice, lim.MaxEntries = n+16, n+16
+	a := NewARPCache(lim, 15*time.Minute)
+	ae := make([]ARPEntry, n)
+	for i := range ae {
+		ae[i] = ARPEntry{IP: fmt.Sprintf("10.%d.%d.%d", i>>16, (i>>8)&0xff, i&0xff), MAC: "02:aa:00:00:00:01", IfIndex: 1}
+	}
+	attr := FDBAttribution{DeviceID: "gw", Epoch: "e1", Confirmed: true}
+	return a, ae, attr, t0
+}
+
+// Many entries under one MAC: a full refresh replaces the whole set and a
+// smaller refresh leaves only what it reported.
+func TestARPSharedMACRefresh(t *testing.T) {
+	a, ae, attr, t0 := proxyARP(4000)
+	a.Update("ws", "10.0.0.254", attr, t0, ae, true)
+	if got := a.LookupByMAC("ws", "02:aa:00:00:00:01", t0); len(got) != 4000 {
+		t.Fatalf("after first refresh: %d entries", len(got))
+	}
+	a.Update("ws", "10.0.0.254", attr, t0.Add(time.Minute), ae[:1000], true)
+	if got := a.LookupByMAC("ws", "02:aa:00:00:00:01", t0.Add(time.Minute)); len(got) != 1000 {
+		t.Fatalf("after smaller refresh: %d entries", len(got))
+	}
+	if got := a.LookupByIP("ws", ae[2000].IP, t0.Add(time.Minute)); len(got) != 0 {
+		t.Fatalf("dropped entry still indexed: %+v", got)
+	}
+	if s := a.Stats(); s.Entries != 1000 {
+		t.Fatalf("stats entries %d", s.Entries)
+	}
+}
+
+func BenchmarkARPFullRefreshSharedMAC(b *testing.B) {
+	a, ae, attr, t0 := proxyARP(16384)
+	a.Update("ws", "10.0.0.254", attr, t0, ae, true)
+	at := t0
+	b.ReportAllocs()
+	for b.Loop() {
+		at = at.Add(time.Second)
+		if r := a.Update("ws", "10.0.0.254", attr, at, ae, true); !r.Applied || r.Truncated {
+			b.Fatalf("refresh accepted %+v", r)
+		}
+	}
+}
