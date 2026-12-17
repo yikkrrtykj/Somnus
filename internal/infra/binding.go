@@ -786,23 +786,6 @@ func uniqueStrings(xs []string) []string {
 	return out
 }
 
-// filterAttributed keeps only the samples of series attributable to b
-// (device-level metrics: HA role, resources). A binding that is not bound
-// keeps nothing.
-func filterAttributed(series []Series, b Binding) []Series {
-	out := make([]Series, 0, len(series))
-	for _, s := range series {
-		c := Series{Labels: s.Labels}
-		for _, x := range s.Samples {
-			if _, ok := b.SegmentAt(x.At); ok {
-				c.Samples = append(c.Samples, x)
-			}
-		}
-		out = append(out, c)
-	}
-	return out
-}
-
 // filterCurrentAttributed keeps only the samples belonging to b's currently
 // active segment at at, with no other holder anywhere in [sample.At, at].
 // Series shells with empty samples are preserved so duplicate_series detection

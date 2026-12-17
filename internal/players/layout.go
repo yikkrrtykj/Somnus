@@ -49,15 +49,6 @@ var layouts = []Layout{
 	{ID: "tournament-64-332", Kind: "tournament", TeamSize: 4, Teams: seq(1, 16), Groups: [][]int{seq(13, 16), seq(7, 12), seq(1, 6)}, Configurable: true},
 }
 
-// Layouts returns copies of all layouts.
-func Layouts() []Layout {
-	out := make([]Layout, len(layouts))
-	for i, l := range layouts {
-		out[i] = l.clone()
-	}
-	return out
-}
-
 // LayoutByID returns a copy of one layout.
 func LayoutByID(id string) (Layout, bool) {
 	for _, l := range layouts {

@@ -567,6 +567,35 @@ func (s *Server) now() time.Time {
 	return time.Now()
 }
 
+// withService runs h with the service get returns; get's error (the
+// service is not configured: 503) is returned before h runs.
+func withService[S any](get func() (S, error), h func(S, http.ResponseWriter, *http.Request, *requestContext) error) func(http.ResponseWriter, *http.Request, *requestContext) error {
+	return func(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
+		svc, err := get()
+		if err != nil {
+			return err
+		}
+		return h(svc, w, r, rc)
+	}
+}
+
+// result is a service call's outcome: send writes it in the data envelope,
+// or returns the error for the error envelope.
+type result struct {
+	v   any
+	err error
+}
+
+func reply(v any, err error) result { return result{v, err} }
+
+func (r result) send(w http.ResponseWriter, status int) error {
+	if r.err != nil {
+		return r.err
+	}
+	writeJSON(w, status, envelope{Data: r.v})
+	return nil
+}
+
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)

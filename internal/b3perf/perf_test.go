@@ -457,10 +457,6 @@ func run(t *testing.T, n int) report {
 			}
 		}
 	}()
-	type sample struct {
-		class string
-		d     time.Duration
-	}
 	var mu sync.Mutex
 	samples := map[string][]time.Duration{}
 	var errs, reads atomic.Int64

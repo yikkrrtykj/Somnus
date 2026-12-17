@@ -22,11 +22,11 @@ import (
 // shadow mode the test is recorded as suppressed and nothing is sent.
 func alertRoutes(s *Server) []Route {
 	return []Route{
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/alerts", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: s.alertEvents},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/notifications/deliveries", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: s.notifyDeliveries},
+		{Method: "GET", Path: "/api/v2/workspaces/{ws}/alerts", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: withService(s.notifyService, s.alertEvents)},
+		{Method: "GET", Path: "/api/v2/workspaces/{ws}/notifications/deliveries", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: withService(s.notifyService, s.notifyDeliveries)},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/external-links", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: s.workspaceLinks},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/v1-incidents", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: s.v1Incidents},
-		{Method: "POST", Path: "/api/v2/workspaces/{ws}/notifications/test", Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Handler: s.notifyTest},
+		{Method: "POST", Path: "/api/v2/workspaces/{ws}/notifications/test", Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Handler: withService(s.notifyService, s.notifyTest)},
 	}
 }
 
@@ -48,11 +48,7 @@ func limitParam(r *http.Request) int {
 	return n
 }
 
-func (s *Server) alertEvents(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	svc, err := s.notifyService()
-	if err != nil {
-		return err
-	}
+func (s *Server) alertEvents(svc *notify.Service, w http.ResponseWriter, r *http.Request, rc *requestContext) error {
 	events, err := svc.Events(r.Context(), rc.ws, limitParam(r))
 	if err != nil {
 		return err
@@ -103,11 +99,7 @@ func redactJSON[T any](v T, key []byte) (T, error) {
 	return out, err
 }
 
-func (s *Server) notifyDeliveries(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	svc, err := s.notifyService()
-	if err != nil {
-		return err
-	}
+func (s *Server) notifyDeliveries(svc *notify.Service, w http.ResponseWriter, r *http.Request, rc *requestContext) error {
 	list, err := svc.Deliveries(r.Context(), rc.ws, limitParam(r))
 	if err != nil {
 		return err
@@ -116,17 +108,8 @@ func (s *Server) notifyDeliveries(w http.ResponseWriter, r *http.Request, rc *re
 	return nil
 }
 
-func (s *Server) notifyTest(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	svc, err := s.notifyService()
-	if err != nil {
-		return err
-	}
-	d, err := svc.Test(r.Context(), rc.ws, rc.principal.ID, s.now())
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusOK, envelope{Data: d})
-	return nil
+func (s *Server) notifyTest(svc *notify.Service, w http.ResponseWriter, r *http.Request, rc *requestContext) error {
+	return reply(svc.Test(r.Context(), rc.ws, rc.principal.ID, s.now())).send(w, http.StatusOK)
 }
 
 // v1Incidents lists the V1 incident history imported read-only (E6).

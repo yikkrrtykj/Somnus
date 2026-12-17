@@ -41,10 +41,7 @@ func TestRealBlackbox(t *testing.T) {
 	e.device(t, "ws-new", "fw", "192.0.2.1", from, nil)
 	e.device(t, "ws-new", "srv", "127.0.0.2", from, nil)
 	e.device(t, "ws-new", "app", "127.0.0.3", from, nil)
-	svc, err := auth.NewServicePrincipal("b1-prom-adapter", "ws-new", auth.ActionMetricsRead)
-	if err != nil {
-		t.Fatal(err)
-	}
+	svc := e.user(t, "viewer-new", auth.RoleViewer, "ws-new")
 	query := func(p auth.Principal, tpl, device string) *Result {
 		t.Helper()
 		r, err := e.svc.Query(ctx, p, "ws-new", Request{Template: tpl, DeviceID: device, Start: now.Add(-2 * time.Minute), End: now, Step: 15 * time.Second})
@@ -128,8 +125,8 @@ func TestRealBlackbox(t *testing.T) {
 	if err != nil || len(raw) != 0 {
 		t.Fatalf("instance must carry the display name, not the address: %v %v", raw, err)
 	}
-	// The service principal is scoped to its Workspace.
-	other, _ := auth.NewServicePrincipal("b1-prom-adapter", "ws-old", auth.ActionMetricsRead)
+	// The viewer is scoped to its Workspace.
+	other := e.user(t, "viewer-old", auth.RoleViewer, "ws-old")
 	_, err = e.svc.Query(ctx, other, "ws-new", Request{Template: "icmp_core", DeviceID: "core", Start: now.Add(-2 * time.Minute), End: now, Step: 15 * time.Second})
 	wantCode(t, err, apperr.CodeForbidden)
 }

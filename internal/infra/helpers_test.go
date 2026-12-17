@@ -39,7 +39,6 @@ type autoAttributor struct {
 	states  map[string]string
 	holders map[string][]string
 	ifIndex map[string]int // port-name subjects: the ifIndex their port maps
-	ws      string
 	calls   int
 	hook    func(n int)
 	mu      sync.Mutex

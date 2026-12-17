@@ -317,12 +317,7 @@ func (s *Server) published(ws string) (*snapshot.Snapshot, error) {
 }
 
 func (s *Server) snapshot(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	snap, err := s.published(rc.ws)
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusOK, envelope{Data: snap})
-	return nil
+	return reply(s.published(rc.ws)).send(w, http.StatusOK)
 }
 
 // infra serves the published B2 infrastructure snapshot of the Workspace.
@@ -407,12 +402,7 @@ func (s *Server) issueKiosk(w http.ResponseWriter, r *http.Request, rc *requestC
 	if err := decodeJSON(r, w, &req); err != nil {
 		return err
 	}
-	cred, err := s.deps.Auth.IssueKiosk(r.Context(), rc.principal, rc.ws, time.Duration(req.TTLSeconds)*time.Second)
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusCreated, envelope{Data: cred})
-	return nil
+	return reply(s.deps.Auth.IssueKiosk(r.Context(), rc.principal, rc.ws, time.Duration(req.TTLSeconds)*time.Second)).send(w, http.StatusCreated)
 }
 
 func (s *Server) revokeKiosk(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
@@ -504,12 +494,7 @@ func (s *Server) review(w http.ResponseWriter, r *http.Request, rc *requestConte
 	if !rc.principal.Can(auth.ActionIdentityValuesRead, rc.ws) {
 		return apperr.New(apperr.CodeForbidden, "not allowed")
 	}
-	detail, err := s.deps.Inventory.Review(r.Context(), rc.ws, r.PathValue("id"))
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusOK, envelope{Data: detail})
-	return nil
+	return reply(s.deps.Inventory.Review(r.Context(), rc.ws, r.PathValue("id"))).send(w, http.StatusOK)
 }
 
 // resolveReview applies one decision. Rights are checked again inside the
@@ -548,10 +533,5 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request, rc *requestCont
 	if s.deps.Metrics == nil {
 		return apperr.New(apperr.CodeUnavailable, "metrics source not configured")
 	}
-	result, err := s.deps.Metrics.Query(r.Context(), rc.principal, rc.ws, req)
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusOK, envelope{Data: result})
-	return nil
+	return reply(s.deps.Metrics.Query(r.Context(), rc.principal, rc.ws, req)).send(w, http.StatusOK)
 }

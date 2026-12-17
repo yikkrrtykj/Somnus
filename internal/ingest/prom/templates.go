@@ -216,16 +216,6 @@ var Templates = map[string]Template{
 		}},
 }
 
-// TemplateNames lists the templates (stable order).
-func TemplateNames() []string {
-	out := make([]string, 0, len(Templates))
-	for name := range Templates {
-		out = append(out, name)
-	}
-	sort.Strings(out)
-	return out
-}
-
 // escapeLabelValue quotes v as a PromQL string literal. Values come from
 // validated bindings (IP addresses, integers); escaping is defence in depth.
 func escapeLabelValue(v string) string {

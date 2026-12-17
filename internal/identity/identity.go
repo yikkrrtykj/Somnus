@@ -417,12 +417,6 @@ func weakContinuity(o Observation, view View, holder string) bool {
 	return device.SysObjectID == o.SysObjectID
 }
 
-// RetirementEligible reports whether a device may ever enter an automatic
-// retirement flow. Unknown, provisional and conflicting identities never may.
-func RetirementEligible(identityState, lifecycle string) bool {
-	return identityState == "verified" && lifecycle == "unreachable"
-}
-
 // Port kinds.
 const (
 	PortPhysical = "physical"

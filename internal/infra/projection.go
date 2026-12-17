@@ -317,16 +317,6 @@ func DomainQueries(cfg Config, inv Inventory, aps APTargetSet, scopes map[string
 	return qs
 }
 
-// Queries returns every request of a refresh (all domains).
-func Queries(cfg Config, inv Inventory, aps APTargetSet) []Query {
-	var out []Query
-	qs := DomainQueries(cfg, inv, aps, nil)
-	for _, d := range Domains {
-		out = append(out, qs[d]...)
-	}
-	return out
-}
-
 func (f Fetched) at(domain string) time.Time {
 	if t, ok := f.DomainAt[domain]; ok && !t.IsZero() {
 		return t

@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/iperf"
 )
@@ -262,7 +261,8 @@ func Encode(a Aggregate) ([]byte, error) {
 	return canonical(raw)
 }
 
-// canonical re-encodes JSON with sorted object keys.
+// canonical re-encodes raw with every object's keys sorted (encoding/json
+// sorts map keys) and numbers kept exactly as written.
 func canonical(raw []byte) ([]byte, error) {
 	var v any
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -270,55 +270,7 @@ func canonical(raw []byte) ([]byte, error) {
 	if err := dec.Decode(&v); err != nil {
 		return nil, err
 	}
-	return json.Marshal(sortTree(v))
-}
-
-func sortTree(v any) any {
-	switch x := v.(type) {
-	case map[string]any:
-		keys := make([]string, 0, len(x))
-		for k := range x {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		out := make(orderedMap, 0, len(keys))
-		for _, k := range keys {
-			out = append(out, kv{k, sortTree(x[k])})
-		}
-		return out
-	case []any:
-		for i := range x {
-			x[i] = sortTree(x[i])
-		}
-	}
-	return v
-}
-
-type kv struct {
-	k string
-	v any
-}
-
-type orderedMap []kv
-
-func (m orderedMap) MarshalJSON() ([]byte, error) {
-	var b bytes.Buffer
-	b.WriteByte('{')
-	for i, e := range m {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-		k, _ := json.Marshal(e.k)
-		b.Write(k)
-		b.WriteByte(':')
-		v, err := json.Marshal(e.v)
-		if err != nil {
-			return nil, err
-		}
-		b.Write(v)
-	}
-	b.WriteByte('}')
-	return b.Bytes(), nil
+	return json.Marshal(v)
 }
 
 // Digest is the SHA-256 of the canonical encoding.
