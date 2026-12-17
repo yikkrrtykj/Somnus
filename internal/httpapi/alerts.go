@@ -65,7 +65,7 @@ func (s *Server) alertEvents(w http.ResponseWriter, r *http.Request, rc *request
 		}
 		// The key, subject and reason carry the target address too:
 		// tokenise every address with the workspace's ping redaction key.
-		if events, err = redactEvents(events, s.alertRedactKey(rc.ws)); err != nil {
+		if events, err = redactJSON(events, s.alertRedactKey(rc.ws)); err != nil {
 			return err
 		}
 	}
@@ -89,15 +89,16 @@ func (s *Server) alertRedactKey(ws string) []byte {
 	return key
 }
 
-func redactEvents(events []notify.Event, key []byte) ([]notify.Event, error) {
-	raw, err := json.Marshal(events)
+// redactJSON tokenises every address in v's JSON form.
+func redactJSON[T any](v T, key []byte) (T, error) {
+	var out T
+	raw, err := json.Marshal(v)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 	if raw, err = infra.Redact(raw, key); err != nil {
-		return nil, err
+		return out, err
 	}
-	out := []notify.Event{}
 	err = json.Unmarshal(raw, &out)
 	return out, err
 }
@@ -133,6 +134,12 @@ func (s *Server) v1Incidents(w http.ResponseWriter, r *http.Request, rc *request
 	list, err := v1import.Incidents(r.Context(), s.deps.Store, rc.ws, limitParam(r))
 	if err != nil {
 		return err
+	}
+	// V1 free text (scope, root cause, event messages) may name addresses.
+	if !rc.principal.Can(auth.ActionIdentityValuesRead, rc.ws) {
+		if list, err = redactJSON(list, s.alertRedactKey(rc.ws)); err != nil {
+			return err
+		}
 	}
 	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{"incidents": list}})
 	return nil

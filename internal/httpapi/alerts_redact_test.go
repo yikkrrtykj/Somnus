@@ -9,6 +9,8 @@ import (
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/v1import"
 )
 
 // A Viewer without identity.values.read must not find the target address
@@ -33,6 +35,27 @@ func TestViewerAlertEventsHideAddressEverywhere(t *testing.T) {
 	}
 	b, _ = json.Marshal(e.login("root").do("GET", "/api/v2/workspaces/demo/alerts", nil, 200))
 	if !strings.Contains(string(b), "192.0.2.77") {
+		t.Fatalf("root should see the address: %s", b)
+	}
+}
+
+// Imported V1 incidents carry free text (scope, root cause, event
+// messages): a Viewer without identity.values.read gets the addresses in
+// it tokenised.
+func TestViewerV1IncidentsHideAddresses(t *testing.T) {
+	e := setup(t)
+	store := `[{"id": 7, "title": "核心 10.9.8.7 掉线", "severity": "critical", "status": "closed",
+		"scope": "core 10.9.8.7", "rootCause": "uplink", "startedAt": 1764000000,
+		"events": [{"time": 1764000000, "type": "note", "message": "ping 10.9.8.7 timeout"}]}]`
+	if _, err := v1import.ImportIncidents(context.Background(), e.store, "demo", "cli", []byte(store), testutil.Clock(0)); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(e.login("viewer").do("GET", "/api/v2/workspaces/demo/v1-incidents", nil, 200))
+	if strings.Contains(string(b), "10.9.8.7") || !strings.Contains(string(b), "uplink") {
+		t.Fatalf("viewer incidents: %s", b)
+	}
+	b, _ = json.Marshal(e.login("root").do("GET", "/api/v2/workspaces/demo/v1-incidents", nil, 200))
+	if !strings.Contains(string(b), "10.9.8.7") {
 		t.Fatalf("root should see the address: %s", b)
 	}
 }
