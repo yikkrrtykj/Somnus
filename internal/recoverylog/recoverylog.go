@@ -202,6 +202,29 @@ func lastLineHash(path string) (string, error) {
 	return hashLine(last), nil
 }
 
+// maxLine bounds one record line (without its line break).
+const maxLine = 1 << 20
+
+var errLineTooLong = errors.New("recovery log line too long")
+
+// readLine returns the next line with its line break, if it has one. It
+// stops with errLineTooLong as soon as the line passes maxLine, so a
+// damaged log without line breaks is never read whole into memory.
+func readLine(r *bufio.Reader) (string, error) {
+	var b []byte
+	for {
+		chunk, err := r.ReadSlice('\n')
+		if len(b)+len(chunk) > maxLine+1 {
+			return "", errLineTooLong
+		}
+		b = append(b, chunk...)
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		return string(b), err
+	}
+}
+
 // Verify checks the chain of the log in dir and returns its records.
 func Verify(dir string) ([]Record, error) {
 	f, err := os.Open(filepath.Join(dir, FileName))
@@ -213,7 +236,10 @@ func Verify(dir string) ([]Record, error) {
 	prev := Genesis
 	r := bufio.NewReaderSize(f, 64<<10)
 	for n := 1; ; n++ {
-		line, err := r.ReadString('\n')
+		line, err := readLine(r)
+		if errors.Is(err, errLineTooLong) {
+			return out, fmt.Errorf("recovery log line %d is too long", n)
+		}
 		if err != nil && !errors.Is(err, io.EOF) {
 			return out, err
 		}
@@ -222,9 +248,6 @@ func Verify(dir string) ([]Record, error) {
 		}
 		complete := strings.HasSuffix(line, "\n")
 		line = strings.TrimSuffix(line, "\n")
-		if len(line) > 1<<20 {
-			return out, fmt.Errorf("recovery log line %d is too long", n)
-		}
 		var rec Record
 		if err := json.Unmarshal([]byte(line), &rec); err != nil {
 			if !complete {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -58,5 +60,38 @@ func TestTornLastLineIsSetAside(t *testing.T) {
 	}
 	if _, err := Verify(dir); err == nil {
 		t.Fatal("malformed inner line accepted")
+	}
+}
+
+// A damaged log with a huge run of bytes and no line break is refused as
+// soon as the line passes the limit, without reading the run into memory.
+func TestOverlongLineIsRefusedWithoutReadingItWhole(t *testing.T) {
+	dir := t.TempDir()
+	if err := Append(context.Background(), dir, Record{OpID: "a", Phase: PhaseStarted, Command: "backup-verify"}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(filepath.Join(dir, FileName), os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	junk := make([]byte, 1<<20)
+	for i := range junk {
+		junk[i] = 'x'
+	}
+	for range 32 {
+		if _, err := f.Write(junk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.Close()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	recs, err := Verify(dir)
+	runtime.ReadMemStats(&after)
+	if err == nil || !strings.Contains(err.Error(), "too long") || len(recs) != 1 {
+		t.Fatalf("32 MiB line: %d records, err %v", len(recs), err)
+	}
+	if used := after.TotalAlloc - before.TotalAlloc; used > 8<<20 {
+		t.Fatalf("Verify allocated %d bytes for a 32 MiB line; the read must stop at the limit", used)
 	}
 }
