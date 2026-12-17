@@ -777,14 +777,11 @@ func RestoreDrillWithOptions(ctx context.Context, dir string, keys *backupkey.Ke
 
 func restoreDrill(ctx context.Context, dir string, keys *backupkey.Keyring, target string, opt DrillOptions) (DrillResult, error) {
 	res := DrillResult{Target: target, Restored: map[string]int64{}, Evidence: map[string]int64{}}
-	rep, err := Verify(dir, keys, nil)
-	if err != nil {
-		return res, err
-	}
-	res.Completeness = rep.Manifest.Completeness
-	if res.Completeness == "" {
-		res.Completeness = CompletenessPartial
-	}
+	// One Verify pass both authenticates and restores: rows go into a
+	// transaction that rolls back on any later integrity error, and a failed
+	// drill removes target (RestoreDrillWithOptions), so a separate
+	// verify-only pass first would only decrypt the archive twice.
+	var rep Report
 	store, err := storage.Open(ctx, target, storage.Options{ReadConnections: 1})
 	if err != nil {
 		if store != nil {
@@ -797,7 +794,8 @@ func restoreDrill(ctx context.Context, dir string, keys *backupkey.Keyring, targ
 		if _, err := tx.ExecContext(ctx, `PRAGMA defer_foreign_keys=ON`); err != nil {
 			return err
 		}
-		_, err := Verify(dir, keys, func(table string, row map[string]any) error {
+		var err error
+		rep, err = Verify(dir, keys, func(table string, row map[string]any) error {
 			if evidenceTables[table] {
 				res.Evidence[table]++
 				return nil
@@ -823,6 +821,10 @@ func restoreDrill(ctx context.Context, dir string, keys *backupkey.Keyring, targ
 	})
 	if err != nil {
 		return res, err
+	}
+	res.Completeness = rep.Manifest.Completeness
+	if res.Completeness == "" {
+		res.Completeness = CompletenessPartial
 	}
 	res.Checks = append(res.Checks, "verified", "foreign_keys")
 	var ok string

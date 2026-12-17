@@ -328,6 +328,31 @@ func wrapDomainEvent(domain string, seq int64, state []byte) json.RawMessage {
 	return append(b, '}')
 }
 
+// changedDomains lists, in domain order, the domains whose state differs
+// from the published snapshot cur (all of them when nothing is published).
+func changedDomains(cur *Unified, states map[string]State, now time.Time) []string {
+	var changed []string
+	for _, d := range AllDomains {
+		st, ok := states[d]
+		var prev State
+		var had bool
+		if cur != nil {
+			prev, had = cur.states[d]
+		}
+		// A domain crossing its validity since the last snapshot is an
+		// event too (B3-R2-4): the expired flag is part of its state.
+		crossed := ok && had && cur.at.Before(prev.ValidUntil) && !now.Before(st.ValidUntil)
+		// The reverse: the published state has expired but the domain
+		// re-validated the same version (a later ValidUntil). Without an
+		// event the unified snapshot would keep reporting it expired.
+		renewed := ok && had && !now.Before(prev.ValidUntil) && now.Before(st.ValidUntil)
+		if ok != had || ok && (st.Version != prev.Version || st.ConfigGeneration != prev.ConfigGeneration) || crossed || renewed {
+			changed = append(changed, d)
+		}
+	}
+	return changed
+}
+
 // ComposeOne composes ws; true when a new snapshot was published.
 func (c *Composer) ComposeOne(ws string) bool {
 	// C-R02: the Workspace generation the domain states are read under;
@@ -335,8 +360,9 @@ func (c *Composer) ComposeOne(ws string) bool {
 	// read before a lifecycle change never enters the new generation.
 	c.mu.Lock()
 	var gen uint64
+	var cur *Unified
 	if w := c.ws[ws]; w != nil {
-		gen = w.gen
+		gen, cur = w.gen, w.cur
 	}
 	c.mu.Unlock()
 	if gen == 0 {
@@ -353,9 +379,15 @@ func (c *Composer) ComposeOne(ws string) bool {
 		}
 	}
 	now := c.Now()
+	// Only the domains that changed against the published snapshot are
+	// encoded, outside the lock: an unchanged tick costs a comparison.
+	changed := changedDomains(cur, states, now)
+	if cur != nil && len(changed) == 0 {
+		return false
+	}
 	type encoded struct{ full, red []byte }
-	enc := make(map[string]encoded, len(AllDomains))
-	for _, d := range AllDomains {
+	enc := make(map[string]encoded, len(changed))
+	for _, d := range changed {
 		st, ok := states[d]
 		f, r := encodeDomainState(st, ok, now)
 		enc[d] = encoded{f, r}
@@ -366,23 +398,16 @@ func (c *Composer) ComposeOne(ws string) bool {
 	if w == nil || c.closed || w.gen != gen {
 		return false
 	}
-	var changed []string
-	for _, d := range AllDomains {
-		st, ok := states[d]
-		var prev State
-		var had bool
-		if w.cur != nil {
-			prev, had = w.cur.states[d]
-		}
-		// A domain crossing its validity since the last snapshot is an
-		// event too (B3-R2-4): the expired flag is part of its state.
-		crossed := ok && had && w.cur.at.Before(prev.ValidUntil) && !now.Before(st.ValidUntil)
-		// The reverse: the published state has expired but the domain
-		// re-validated the same version (a later ValidUntil). Without an
-		// event the unified snapshot would keep reporting it expired.
-		renewed := ok && had && !now.Before(prev.ValidUntil) && now.Before(st.ValidUntil)
-		if ok != had || ok && (st.Version != prev.Version || st.ConfigGeneration != prev.ConfigGeneration) || crossed || renewed {
-			changed = append(changed, d)
+	if w.cur != cur {
+		// Another compose published in between: compare against it and
+		// encode what this read still changes (rare, under the lock).
+		changed = changedDomains(w.cur, states, now)
+		for _, d := range changed {
+			if _, done := enc[d]; !done {
+				st, ok := states[d]
+				f, r := encodeDomainState(st, ok, now)
+				enc[d] = encoded{f, r}
+			}
 		}
 	}
 	if w.cur != nil && len(changed) == 0 {
@@ -416,7 +441,11 @@ func (c *Composer) ComposeOne(ws string) bool {
 			drop++
 		}
 		if drop > 0 {
-			w.ring = append(w.ring[:0:0], w.ring[drop:]...)
+			// Drop from the front without copying the rest: the dropped
+			// events are cleared so their bodies can be freed, and the
+			// next growth of the slice compacts it (amortized O(1)).
+			clear(w.ring[:drop])
+			w.ring = w.ring[drop:]
 			w.first = w.ring[0].N
 			c.stats.dropped.Add(int64(drop))
 		}

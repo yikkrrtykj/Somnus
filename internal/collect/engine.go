@@ -878,12 +878,16 @@ func copyMap(m map[string]int64) map[string]int64 {
 
 // Status returns the self-monitoring view.
 func (e *Engine) Status() Status {
+	// The scheduler and the FDB/ARP caches have locks of their own and their
+	// stats walk every device: read them before e.mu, so a status request
+	// does not hold up collection writes for the length of those walks.
 	snap := e.d.Scheduler.Snapshot()
+	fdb, arp := e.d.FDB.Stats(), e.d.ARP.Stats()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	st := Status{Enabled: true, Scheduler: snap, Counters: copyMap(e.counters), Gaps: copyMap(e.gaps),
 		EpochVerdict: copyMap(e.verdicts), Qualities: copyMap(e.qualities), Dispositions: copyMap(e.dispositions),
-		FDB: e.d.FDB.Stats(), ARP: e.d.ARP.Stats(), RefreshStale: copyMap(e.staleReasons), Plan: e.plan}
+		FDB: fdb, ARP: arp, RefreshStale: copyMap(e.staleReasons), Plan: e.plan}
 	for id, w := range e.active {
 		st.Workspaces = append(st.Workspaces, id)
 		st.Targets += len(w.Targets)

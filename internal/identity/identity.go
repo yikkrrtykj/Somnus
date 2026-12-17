@@ -148,9 +148,14 @@ func UsableSerial(serial string) bool {
 	return strings.Trim(clean, clean[:1]) != ""
 }
 
+// macSeparators is built once: a Replacer is safe for concurrent use, and
+// building one costs more than the replacement itself (NormalizeMAC runs
+// for every FDB and ARP entry of every refresh).
+var macSeparators = strings.NewReplacer(":", "", "-", "", ".", "", " ", "")
+
 // NormalizeMAC returns lower-case colon form or "" when invalid.
 func NormalizeMAC(mac string) string {
-	clean := strings.ToLower(strings.NewReplacer(":", "", "-", "", ".", "", " ", "").Replace(mac))
+	clean := strings.ToLower(macSeparators.Replace(mac))
 	if len(clean) != 12 {
 		return ""
 	}

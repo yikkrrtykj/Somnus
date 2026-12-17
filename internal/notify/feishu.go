@@ -192,8 +192,10 @@ func Card(m Message) map[string]any {
 	}
 }
 
+var feishuEscaper = strings.NewReplacer("<", "＜", ">", "＞", "*", "＊", "\r", " ", "\n", " ")
+
 func escape(s string) string {
-	s = strings.NewReplacer("<", "＜", ">", "＞", "*", "＊", "\r", " ", "\n", " ").Replace(s)
+	s = feishuEscaper.Replace(s)
 	if len(s) > 256 {
 		s = s[:256]
 	}

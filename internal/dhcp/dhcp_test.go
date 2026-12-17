@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-func fixture(t *testing.T, name string) string {
+func fixture(t testing.TB, name string) string {
 	t.Helper()
 	b, err := os.ReadFile("../../librenms+grafana/tests/fixtures/" + name)
 	if err != nil {
