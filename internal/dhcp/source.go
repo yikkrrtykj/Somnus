@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -279,8 +280,10 @@ func (c cisco) Dashboard(ctx context.Context) (Dashboard, error) {
 	}
 	d.Pools = ParseCiscoPools(poolOut)
 	d.Conflicts = ParseCiscoConflicts(optional["conflicts"])
-	st := ParseCiscoStatistics(optional["statistics"])
-	d.Statistics = &st
+	if !slices.Contains(d.Warnings, "unsupported:show ip dhcp server statistics") {
+		st := ParseCiscoStatistics(optional["statistics"])
+		d.Statistics = &st
+	}
 	AttachPoolAddresses(d.Pools, ParseCiscoExcluded(optional["excluded"]), d.Conflicts)
 	AttachPoolVLANs(d.Pools, ParseCiscoSVIs(optional["svis"]))
 	for _, w := range d.Warnings {
