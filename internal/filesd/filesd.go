@@ -72,8 +72,12 @@ func HashName(prefix, key string) string {
 
 // IsHashName reports whether name has the shape HashName gives prefix.
 func IsHashName(name, prefix string) bool {
-	hexPart, ok := strings.CutPrefix(name, prefix)
-	if hexPart, ok = strings.CutSuffix(hexPart, ".json"); !ok || len(hexPart) != 16 {
+	rest, ok := strings.CutPrefix(name, prefix)
+	if !ok {
+		return false
+	}
+	hexPart, ok := strings.CutSuffix(rest, ".json")
+	if !ok || len(hexPart) != 16 {
 		return false
 	}
 	return strings.Trim(hexPart, "0123456789abcdef") == ""
