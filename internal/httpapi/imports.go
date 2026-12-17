@@ -22,8 +22,8 @@ func importRoutes(s *Server) []Route {
 		{Method: "POST", Path: "/api/v2/imports/v1", Scope: ScopeInstance, Action: auth.ActionWorkspaceCreate, Handler: s.importCandidate},
 		{Method: "POST", Path: "/api/v2/templates", Scope: ScopeInstance, Action: auth.ActionWorkspaceCreate, Handler: s.saveTemplate},
 		{Method: "POST", Path: "/api/v2/workspaces/from-template", Scope: ScopeInstance, Action: auth.ActionWorkspaceCreate, Handler: s.fromTemplate},
-		{Method: "POST", Path: "/api/v2/workspaces/{ws}/imports/v1/draft", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceManage, Handler: s.recreateImportDraft},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/config/compare", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceManage, Handler: s.configCompare},
+		{Method: "POST", Path: "/api/v2/workspaces/{ws}/imports/v1/draft", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceManage, Handler: withService(s.configSvc, s.recreateImportDraft)},
+		{Method: "GET", Path: "/api/v2/workspaces/{ws}/config/compare", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceManage, Handler: withService(s.configSvc, s.configCompare)},
 	}
 }
 
@@ -116,34 +116,16 @@ func (s *Server) importDraft(r *http.Request, rc *requestContext, svc *wsconfig.
 // its stored import plan (Admin): the recovery path when the draft could
 // not be created, was deleted, or its Apply failed or was recovered. Only
 // applying the newest import draft releases the enable gate.
-func (s *Server) recreateImportDraft(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	svc, err := s.configSvc()
-	if err != nil {
-		return err
-	}
-	d, err := svc.ImportDraft(r.Context(), s.configGuard(rc), rc.ws)
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusCreated, envelope{Data: d})
-	return nil
+func (s *Server) recreateImportDraft(svc *wsconfig.Service, w http.ResponseWriter, r *http.Request, rc *requestContext) error {
+	return reply(svc.ImportDraft(r.Context(), s.configGuard(rc), rc.ws)).send(w, http.StatusCreated)
 }
 
-func (s *Server) configCompare(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	svc, err := s.configSvc()
-	if err != nil {
-		return err
-	}
+func (s *Server) configCompare(svc *wsconfig.Service, w http.ResponseWriter, r *http.Request, rc *requestContext) error {
 	with := r.URL.Query().Get("with")
 	if with == "" || with == rc.ws {
 		return apperr.New(apperr.CodeBadRequest, "with must name another Workspace")
 	}
-	out, err := svc.Compare(r.Context(), rc.ws, with)
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusOK, envelope{Data: out})
-	return nil
+	return reply(svc.Compare(r.Context(), rc.ws, with)).send(w, http.StatusOK)
 }
 
 func (s *Server) saveTemplate(w http.ResponseWriter, r *http.Request, rc *requestContext) error {

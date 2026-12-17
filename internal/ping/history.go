@@ -1193,10 +1193,6 @@ func inWindow(at, from, to time.Time, excludeFrom, endExclusive bool) bool {
 	return true
 }
 
-func rawStats(raw []prom.RawSeries, from, to time.Time) ([]RawPoint, Stats) {
-	return rawStatsBounded(raw, from, to, true, false)
-}
-
 // rawStatsBounded aligns up / probe_success / rtt per scrape using exact
 // boundary inclusivity and identical probe/RTT rules to aggregateRaw.
 func rawStatsBounded(raw []prom.RawSeries, from, to time.Time, excludeFrom, endExclusive bool) ([]RawPoint, Stats) {

@@ -776,27 +776,6 @@ func verifyInMemory(ctx context.Context, plain []byte) (int, error) {
 	return schema, err
 }
 
-func writeEncrypted(path string, plain []byte, id string, key []byte) error {
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	w := bufio.NewWriterSize(file, 1<<20)
-	if err := encryptBytes(w, plain, id, key); err != nil {
-		file.Close()
-		return err
-	}
-	if err := w.Flush(); err != nil {
-		file.Close()
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		file.Close()
-		return err
-	}
-	return file.Close()
-}
-
 func newBackupID(now time.Time) (string, error) {
 	suffix := make([]byte, 4)
 	if _, err := rand.Read(suffix); err != nil {

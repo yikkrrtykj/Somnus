@@ -23,9 +23,9 @@ func diagnosticsRoutes(s *Server) []Route {
 	return []Route{
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: s.dhcpView},
 		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp/refresh", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.dhcpRefresh},
-		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp/leases", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.dhcpLeases},
-		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp/test", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.dhcpTest},
-		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp/ssh-hostkey/probe", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.dhcpProbeHostKey},
+		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp/leases", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: withService(s.dhcpService, s.dhcpLeases)},
+		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp/test", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: withService(s.dhcpService, s.dhcpTest)},
+		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp/ssh-hostkey/probe", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: withService(s.dhcpService, s.dhcpProbeHostKey)},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/diagnostics/iperf", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.iperfView},
 		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/iperf", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.iperfStart},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/diagnostics/iperf/{id}", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.iperfTask},
@@ -108,11 +108,7 @@ func (s *Server) dhcpRefresh(w http.ResponseWriter, r *http.Request, rc *request
 	return s.dhcpRead(w, r, rc, true)
 }
 
-func (s *Server) dhcpLeases(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	svc, err := s.dhcpService()
-	if err != nil {
-		return err
-	}
+func (s *Server) dhcpLeases(svc *dhcp.Service, w http.ResponseWriter, r *http.Request, rc *requestContext) error {
 	l, err := svc.Leases(r.Context(), rc.ws)
 	result := "success"
 	detail := map[string]any{"code": dhcp.CodeOf(err)}
@@ -132,11 +128,7 @@ func (s *Server) dhcpLeases(w http.ResponseWriter, r *http.Request, rc *requestC
 	return nil
 }
 
-func (s *Server) dhcpTest(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	svc, err := s.dhcpService()
-	if err != nil {
-		return err
-	}
+func (s *Server) dhcpTest(svc *dhcp.Service, w http.ResponseWriter, r *http.Request, rc *requestContext) error {
 	res, err := svc.Test(r.Context(), rc.ws)
 	result := "success"
 	if err != nil {
@@ -150,11 +142,7 @@ func (s *Server) dhcpTest(w http.ResponseWriter, r *http.Request, rc *requestCon
 	return nil
 }
 
-func (s *Server) dhcpProbeHostKey(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	svc, err := s.dhcpService()
-	if err != nil {
-		return err
-	}
+func (s *Server) dhcpProbeHostKey(svc *dhcp.Service, w http.ResponseWriter, r *http.Request, rc *requestContext) error {
 	var req *dhcp.HostKeyProbeRequest
 	if r.Body != nil && r.ContentLength != 0 {
 		var body dhcp.HostKeyProbeRequest
@@ -306,10 +294,5 @@ func (s *Server) wanHistory(w http.ResponseWriter, r *http.Request, rc *requestC
 	if err != nil {
 		return err
 	}
-	body, err := s.deps.WANHistory(r.Context(), rc.ws, req, rc.principal.Can(auth.ActionIdentityValuesRead, rc.ws))
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusOK, envelope{Data: body})
-	return nil
+	return reply(s.deps.WANHistory(r.Context(), rc.ws, req, rc.principal.Can(auth.ActionIdentityValuesRead, rc.ws))).send(w, http.StatusOK)
 }

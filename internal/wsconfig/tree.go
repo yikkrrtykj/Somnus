@@ -111,15 +111,6 @@ func Redact(a Aggregate) (Aggregate, error) {
 	return fromTree(out.(map[string]any))
 }
 
-// RedactedJSON is Redact encoded canonically.
-func RedactedJSON(a Aggregate) (json.RawMessage, error) {
-	r, err := Redact(a)
-	if err != nil {
-		return nil, err
-	}
-	return Encode(r)
-}
-
 // ResolveSecrets turns a client's candidate (secret inputs: keep / value /
 // clear, or the redacted {"set": ...} echoed back meaning keep) into a
 // stored aggregate: kept secrets are copied from prior at the same path
@@ -222,19 +213,4 @@ func destinationChanged(cand, prior any, path string) bool {
 		}
 	}
 	return false
-}
-
-// SecretPaths lists the paths of the set secrets in a (sorted).
-func SecretPaths(a Aggregate) ([]string, error) {
-	t, err := tree(a)
-	if err != nil {
-		return nil, err
-	}
-	var out []string
-	_, err = mapSecrets(t, "", func(path string, inner json.RawMessage) (any, error) {
-		out = append(out, path)
-		return secretWrap(json.RawMessage(inner)), nil
-	})
-	sort.Strings(out)
-	return out, err
 }

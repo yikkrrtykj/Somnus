@@ -42,10 +42,9 @@ type fx struct {
 }
 
 type fakeDriver struct {
-	loads     []int
-	loadErr   func(rev int) error
-	verify    func(rev int) wsconfig.Verification
-	published string
+	loads   []int
+	loadErr func(rev int) error
+	verify  func(rev int) wsconfig.Verification
 }
 
 func (d *fakeDriver) Load(_ context.Context, _ string, rev int, _ bool) error {

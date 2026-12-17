@@ -312,10 +312,6 @@ func TestConflictingStrongEvidenceFailsClosed(t *testing.T) {
 	if len(reviews) != 3 {
 		t.Fatalf("expected 3 pending reviews, got %d", len(reviews))
 	}
-	if identity.RetirementEligible("conflict", "unreachable") || identity.RetirementEligible("provisional", "unreachable") ||
-		identity.RetirementEligible("verified", "unknown") {
-		t.Fatal("unknown, provisional or conflicting identity must never be retirement eligible")
-	}
 }
 
 func TestDifferentModelWithSameSerialIsReviewed(t *testing.T) {

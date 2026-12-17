@@ -41,13 +41,13 @@ func TestGatewayMixedCadenceCoverage(t *testing.T) {
 		return ComputeGateways([]GatewayTarget{tg}, s, nil, v1Quality, iv, at)[0]
 	}
 
-	if g := MaxProbeGap(PlayerPingJob, nil); g != 3*time.Second {
+	if g := probeGapCap(jobInterval(PlayerPingJob, nil)); g != 3*time.Second {
 		t.Fatalf("player default gap cap = %s, want 3s", g)
 	}
-	if g := MaxProbeGap(PlayerPingJob, map[string]time.Duration{PlayerPingJob: 5 * time.Second}); g != 7500*time.Millisecond {
+	if g := probeGapCap(jobInterval(PlayerPingJob, map[string]time.Duration{PlayerPingJob: 5 * time.Second})); g != 7500*time.Millisecond {
 		t.Fatalf("explicit 5s player gap cap = %s, want 7.5s", g)
 	}
-	if g := MaxProbeGap("infra-core-ping", nil); g != 3*time.Second {
+	if g := probeGapCap(jobInterval("infra-core-ping", nil)); g != 3*time.Second {
 		t.Fatalf("core gap cap %s", g)
 	}
 	if d := JobInterval(PlayerPingJob, nil); d != 2*time.Second {

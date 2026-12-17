@@ -4,7 +4,6 @@ import (
 	"net/netip"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
@@ -482,6 +481,3 @@ func finalizeDiscovered(lines []DiscoveredLine, manual ManualMetadata) []Discove
 	}
 	return lines
 }
-
-// ifIndexText formats an ifIndex for V1 metric_ifindex labels.
-func ifIndexText(i int) string { return strconv.Itoa(i) }

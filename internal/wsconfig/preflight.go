@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"net/url"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -341,7 +342,7 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 	var collTargets []string
 	if cand.Collection != nil {
 		var wf collect.WorkspaceFile
-		if err := strictInto(cand.Collection, &wf); err != nil {
+		if err := StrictInto(cand.Collection, &wf); err != nil {
 			fail("collection", "collection_invalid", err)
 		} else {
 			wf.ID = ws
@@ -366,7 +367,7 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 	infraVLANs := 0
 	if cand.Infra != nil {
 		var wf infra.WorkspaceFile
-		if err := strictInto(cand.Infra, &wf); err != nil {
+		if err := StrictInto(cand.Infra, &wf); err != nil {
 			fail("infra", "infra_invalid", err)
 		} else {
 			wf.ID = ws
@@ -417,7 +418,7 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 	var pingTargets []string
 	if cand.Monitor != nil {
 		var wf ping.WorkspaceFile
-		if err := strictInto(cand.Monitor, &wf); err != nil {
+		if err := StrictInto(cand.Monitor, &wf); err != nil {
 			fail("monitor", "monitor_invalid", err)
 		} else if c, err := ping.Validate(ws, wf); err != nil {
 			fail("monitor", "monitor_invalid", err)
@@ -655,7 +656,7 @@ func configAddresses(a Aggregate) []string {
 	var out []string
 	if a.Collection != nil {
 		var wf collect.WorkspaceFile
-		if strictInto(a.Collection, &wf) == nil {
+		if StrictInto(a.Collection, &wf) == nil {
 			for _, t := range wf.Targets {
 				out = append(out, t.Address)
 			}
@@ -663,13 +664,13 @@ func configAddresses(a Aggregate) []string {
 	}
 	if a.Infra != nil {
 		var wf infra.WorkspaceFile
-		if strictInto(a.Infra, &wf) == nil {
+		if StrictInto(a.Infra, &wf) == nil {
 			out = append(out, infraAddresses(wf)...)
 		}
 	}
 	if a.Monitor != nil {
 		var wf ping.WorkspaceFile
-		if strictInto(a.Monitor, &wf) == nil && len(wf.Players) > 0 {
+		if StrictInto(a.Monitor, &wf) == nil && len(wf.Players) > 0 {
 			if pc, err := players.Parse(wf.Players); err == nil {
 				for _, e := range pc.Static {
 					out = append(out, e.Address)
@@ -680,7 +681,8 @@ func configAddresses(a Aggregate) []string {
 	return out
 }
 
-func strictInto(raw json.RawMessage, v any) error {
+// StrictInto decodes raw into v, refusing unknown fields and trailing data.
+func StrictInto(raw json.RawMessage, v any) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
@@ -762,10 +764,8 @@ func impactOf(base, cand Aggregate, d Diff, _ []string) Impact {
 }
 
 func appendOnce(list []string, s string) []string {
-	for _, x := range list {
-		if x == s {
-			return list
-		}
+	if slices.Contains(list, s) {
+		return list
 	}
 	return append(list, s)
 }

@@ -344,12 +344,7 @@ func (s *Server) readHistory(r *http.Request, rc *requestContext) (ping.HistoryR
 }
 
 func (s *Server) pingHistory(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	res, err := s.readHistory(r, rc)
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusOK, envelope{Data: res})
-	return nil
+	return reply(s.readHistory(r, rc)).send(w, http.StatusOK)
 }
 
 // pingHistoryCSV streams the same rows as CSV (cells that a spreadsheet

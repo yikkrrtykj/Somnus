@@ -79,15 +79,6 @@ func probeGapCap(d time.Duration) time.Duration {
 	return d + d/2
 }
 
-// MaxProbeGap returns the longest gap covered by one valid probe at the
-// job's active interval (1.5 x jobInterval). Using the active 2 s cadence
-// instead of clamping globally to V1's 5 s prevents missed scrapes (4 s, 6 s)
-// on a 2 s stream from passing as full coverage. Mixed 5 s / 2 s historical
-// segments are detected locally only across sustained contiguous 5 s runs.
-func MaxProbeGap(job string, configured map[string]time.Duration) time.Duration {
-	return probeGapCap(jobInterval(job, configured))
-}
-
 // sampleCadences assigns the local expected scrape cadence per sample.
 // When a job supports a slower V1 cadence (player-ping: 5 s vs V2 default 2 s),
 // a sample range switches to legacy 5 s only when at least minLegacyCadenceRun

@@ -1,15 +1,13 @@
 package ping
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/filesd"
 )
 
 // StandaloneInfraJobs lists the six infrastructure ICMP Blackbox jobs written
@@ -38,41 +36,20 @@ var v1InfraOverlapDirs = []string{"/etc/prometheus/targets/custom", "/etc/promet
 
 // InfraTargetDir is a controlled directory where Standalone Monitor V2 writes
 // per-Workspace infrastructure ICMP file_sd JSON files for Blackbox scraping.
-type InfraTargetDir struct{ dir string }
+type InfraTargetDir struct{ d filesd.Dir }
 
 // OpenInfraTargetDir resolves symlinks and ensures dir is safe and non-overlapping
 // with V1 target directories.
 func OpenInfraTargetDir(dir string) (InfraTargetDir, error) {
-	if dir == "" || !filepath.IsAbs(dir) {
-		return InfraTargetDir{}, errors.New("infra ping target dir must be an absolute path")
-	}
 	if strings.Contains(dir, "librenms+grafana") {
 		return InfraTargetDir{}, errors.New("infra ping target dir must not be inside librenms+grafana")
 	}
-	real, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		return InfraTargetDir{}, fmt.Errorf("infra ping target dir: %w", err)
-	}
-	st, err := os.Stat(real)
-	if err != nil || !st.IsDir() {
-		return InfraTargetDir{}, errors.New("infra ping target dir is not a directory")
-	}
-	for _, v1 := range v1InfraOverlapDirs {
-		if r, err := filepath.EvalSymlinks(v1); err == nil {
-			v1 = r
-		}
-		if within(real, v1) || within(v1, real) {
-			return InfraTargetDir{}, errors.New("infra ping target dir must not overlap a V1 directory")
-		}
-	}
-	return InfraTargetDir{dir: real}, nil
+	d, err := filesd.Open(dir, "infra ping target dir", "infra targets", v1InfraOverlapDirs...)
+	return InfraTargetDir{d}, err
 }
 
 // FilePath returns the controlled file_sd JSON path for (job, workspace).
-func (d InfraTargetDir) FilePath(job, ws string) string {
-	h := sha256.Sum256([]byte(ws))
-	return filepath.Join(d.dir, fmt.Sprintf("v2-%s-%s.json", job, hex.EncodeToString(h[:8])))
-}
+func (d InfraTargetDir) FilePath(job, ws string) string { return d.d.File(filesd.JobFile(job, ws)) }
 
 type infraFileSDGroup struct {
 	Targets []string          `json:"targets"`
@@ -133,139 +110,22 @@ func RenderInfraFileSD(ws, job string, targets []TargetFile) ([]byte, error) {
 // Standalone infra ICMP jobs, refuses infra-ap-ping, and removes stale/orphan
 // managed files for Workspaces or jobs that are no longer active.
 func (d InfraTargetDir) Sync(cfgs []Config) error {
-	keep := map[string]bool{}
-	var errs []error
+	byWS := make(map[string]Config, len(cfgs))
+	wss := make([]string, 0, len(cfgs))
 	for _, cfg := range cfgs {
-		for _, job := range StandaloneInfraJobs {
-			var filtered []TargetFile
-			for _, t := range cfg.Targets {
-				if t.Job == job {
-					filtered = append(filtered, t)
-				}
-			}
-			path := d.FilePath(job, cfg.WorkspaceID)
-			name := filepath.Base(path)
-			if len(filtered) == 0 {
-				if err := removeManagedFile(path); err != nil {
-					errs = append(errs, err)
-				}
-				continue
-			}
-			keep[name] = true
-			body, err := RenderInfraFileSD(cfg.WorkspaceID, job, filtered)
-			if err != nil {
-				errs = append(errs, err)
-				continue
-			}
-			if err := writeAtomicRegular(d.dir, path, body); err != nil {
-				errs = append(errs, err)
+		byWS[cfg.WorkspaceID] = cfg
+		wss = append(wss, cfg.WorkspaceID)
+	}
+	return d.d.SyncJobs(StandaloneInfraJobs, wss, func(ws, job string) ([]byte, error) {
+		var filtered []TargetFile
+		for _, t := range byWS[ws].Targets {
+			if t.Job == job {
+				filtered = append(filtered, t)
 			}
 		}
-	}
-	// Prune orphan files belonging to disabled/deleted Workspaces or removed jobs.
-	entries, err := os.ReadDir(d.dir)
-	if err != nil {
-		return errors.Join(append(errs, err)...)
-	}
-	removed := false
-	for _, e := range entries {
-		name := e.Name()
-		if !isManagedInfraFileName(name) || keep[name] {
-			continue
+		if len(filtered) == 0 {
+			return nil, nil
 		}
-		path := filepath.Join(d.dir, name)
-		if err := removeManagedFile(path); err != nil {
-			errs = append(errs, err)
-		} else {
-			removed = true
-		}
-	}
-	if removed {
-		if dh, err := os.Open(d.dir); err == nil {
-			_ = dh.Sync()
-			_ = dh.Close()
-		}
-	}
-	return errors.Join(errs...)
-}
-
-func isManagedInfraFileName(name string) bool {
-	for _, job := range StandaloneInfraJobs {
-		prefix := "v2-" + job + "-"
-		const suffix = ".json"
-		if strings.HasPrefix(name, prefix) && strings.HasSuffix(name, suffix) && len(name) == len(prefix)+16+len(suffix) {
-			hexPart := name[len(prefix) : len(name)-len(suffix)]
-			if isHex16(hexPart) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func isHex16(s string) bool {
-	if len(s) != 16 {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
-			return false
-		}
-	}
-	return true
-}
-
-func writeAtomicRegular(dir, path string, body []byte) error {
-	if st, err := os.Lstat(path); err == nil && !st.Mode().IsRegular() {
-		return fmt.Errorf("infra targets: existing path %s is not a regular file", filepath.Base(path))
-	}
-	tmp, err := os.CreateTemp(dir, ".v2-infra-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = tmp.Close()
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if _, err := tmp.Write(body); err != nil {
-		return err
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return err
-	}
-	cleanup = false
-	dh, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer dh.Close()
-	return dh.Sync()
-}
-
-func removeManagedFile(path string) error {
-	st, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if !st.Mode().IsRegular() {
-		return fmt.Errorf("infra targets: existing path %s is not a regular file", filepath.Base(path))
-	}
-	return os.Remove(path)
+		return RenderInfraFileSD(ws, job, filtered)
+	})
 }

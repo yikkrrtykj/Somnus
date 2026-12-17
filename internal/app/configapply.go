@@ -1,10 +1,8 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"sort"
 	"time"
@@ -45,18 +43,6 @@ type lastApplied struct {
 	collectionFile *collect.Plan
 	infraFile      *infra.Plan
 	monitorFile    []ping.Config
-}
-
-func strict(raw json.RawMessage, v any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		return err
-	}
-	if dec.More() {
-		return errors.New("trailing data")
-	}
-	return nil
 }
 
 // managedConfigs reads the managed sections. A read failure is never "not
@@ -132,7 +118,7 @@ func (a *App) composeCollection(file collect.Plan, managed map[string]wsconfig.M
 		}
 		var wf collect.WorkspaceFile
 		var w collect.Workspace
-		err := strict(m.Collection, &wf)
+		err := wsconfig.StrictInto(m.Collection, &wf)
 		if err == nil {
 			wf.ID = ws
 			w, err = collect.ValidateWorkspace(wf, collect.OSEnv())
@@ -182,7 +168,7 @@ func (a *App) composeInfra(file infra.Plan, managed map[string]wsconfig.Managed)
 		}
 		var wf infra.WorkspaceFile
 		var c infra.Config
-		err := strict(m.Infra, &wf)
+		err := wsconfig.StrictInto(m.Infra, &wf)
 		if err == nil && wf.Wireless != nil && wf.Wireless.PublishTargets {
 			// The B2 wireless gate: AP target publication stays off.
 			err = errors.New("ap publication gate closed")
@@ -232,7 +218,7 @@ func (a *App) composeMonitor(file []ping.Config, managed map[string]wsconfig.Man
 		}
 		var wf ping.WorkspaceFile
 		var c ping.Config
-		err := strict(m.Monitor, &wf)
+		err := wsconfig.StrictInto(m.Monitor, &wf)
 		if err == nil {
 			c, err = ping.Validate(ws, wf)
 		}

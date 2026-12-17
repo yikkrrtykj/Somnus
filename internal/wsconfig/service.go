@@ -592,13 +592,13 @@ func claimsTx(ctx context.Context, tx *sql.Tx, ws string, ev *Evidence) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			ev.Unavailable = appendUnique(ev.Unavailable, "claims:"+src.kind)
+			ev.Unavailable = appendOnce(ev.Unavailable, "claims:"+src.kind)
 			continue
 		}
 		for rows.Next() {
 			var w, a string
 			if err := rows.Scan(&w, &a); err != nil {
-				ev.Unavailable = appendUnique(ev.Unavailable, "claims:"+src.kind)
+				ev.Unavailable = appendOnce(ev.Unavailable, "claims:"+src.kind)
 				break
 			}
 			n++
@@ -610,23 +610,14 @@ func claimsTx(ctx context.Context, tx *sql.Tx, ws string, ev *Evidence) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			ev.Unavailable = appendUnique(ev.Unavailable, "claims:"+src.kind)
+			ev.Unavailable = appendOnce(ev.Unavailable, "claims:"+src.kind)
 		}
 		if n > MaxClaims {
-			ev.Unavailable = appendUnique(ev.Unavailable, "claims_truncated")
+			ev.Unavailable = appendOnce(ev.Unavailable, "claims_truncated")
 			return nil
 		}
 	}
 	return nil
-}
-
-func appendUnique(list []string, s string) []string {
-	for _, x := range list {
-		if x == s {
-			return list
-		}
-	}
-	return append(list, s)
 }
 
 // selfSources is this Workspace's dynamic state that a pre-flight result

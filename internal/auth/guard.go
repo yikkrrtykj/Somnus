@@ -159,14 +159,6 @@ func (g *guard) table(known bool) map[string]*accountState {
 	return g.unknown
 }
 
-// locked reports whether the account name is currently locked.
-func (g *guard) locked(name string, known bool, now time.Time) bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	st := g.table(known)[name]
-	return st != nil && now.Before(st.until)
-}
-
 // Reservation outcomes.
 const (
 	reserveOK      = ""

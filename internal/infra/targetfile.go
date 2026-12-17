@@ -1,16 +1,12 @@
 package infra
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"os"
-	"path/filepath"
-	"strings"
 	"time"
+
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/filesd"
 )
 
 // AP target files (B2-R05). Every Workspace publishes to its own file in
@@ -23,49 +19,25 @@ import (
 // directory) is never written through.
 
 // TargetDir is a resolved, controlled AP target directory.
-type TargetDir struct{ dir string }
+type TargetDir struct{ d filesd.Dir }
 
 // maxTargetFileBytes bounds a target file read back at start.
 const maxTargetFileBytes = 4 << 20
 
 // OpenTargetDir resolves and checks dir.
 func OpenTargetDir(dir string) (TargetDir, error) {
-	if dir == "" || !filepath.IsAbs(dir) {
-		return TargetDir{}, errors.New("ap target dir must be an absolute path")
-	}
-	real, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		return TargetDir{}, fmt.Errorf("ap target dir: %w", err)
-	}
-	st, err := os.Stat(real)
-	if err != nil || !st.IsDir() {
-		return TargetDir{}, errors.New("ap target dir is not a directory")
-	}
-	v1 := V1APTargetDir
-	if r, err := filepath.EvalSymlinks(v1); err == nil {
-		v1 = r
-	}
-	if within(real, v1) || within(v1, real) {
-		return TargetDir{}, errors.New("ap target dir must not overlap the V1 topology target directory")
-	}
-	return TargetDir{dir: real}, nil
+	d, err := filesd.Open(dir, "ap target dir", "ap targets", V1APTargetDir)
+	return TargetDir{d}, err
 }
 
-// within reports whether p is base or inside it.
-func within(p, base string) bool {
-	rel, err := filepath.Rel(base, p)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
+func (d TargetDir) name(ws string) string { return filesd.HashName("ap-targets-", ws) }
 
 // Path is the Workspace's own target file.
-func (d TargetDir) Path(ws string) string {
-	h := sha256.Sum256([]byte(ws))
-	return filepath.Join(d.dir, "ap-targets-"+hex.EncodeToString(h[:8])+".json")
-}
+func (d TargetDir) Path(ws string) string { return d.d.File(d.name(ws)) }
 
 // Exists reports whether the Workspace's target file exists in d.
 func (d TargetDir) Exists(ws string) bool {
-	if d.dir == "" || ws == "" {
+	if d.d.Path() == "" || ws == "" {
 		return false
 	}
 	fi, err := os.Lstat(d.Path(ws))
@@ -74,61 +46,19 @@ func (d TargetDir) Exists(ws string) bool {
 
 // Publish results.
 const (
-	PublishDone        = "published"
-	PublishNotWritten  = "not_written"            // failed before the rename: the previous file is intact
-	PublishUnconfirmed = "durability_unconfirmed" // renamed, the directory sync failed: visible, may not survive a crash
+	PublishDone        = filesd.Done
+	PublishNotWritten  = filesd.NotWritten  // failed before the rename: the previous file is intact
+	PublishUnconfirmed = filesd.Unconfirmed // renamed, the directory sync failed: visible, may not survive a crash
 )
 
 // Publish atomically replaces the Workspace's file with set (temporary
 // file in the same directory, fsync, rename, directory fsync).
 func (d TargetDir) Publish(ws string, set APTargetSet) (string, error) {
-	path := d.Path(ws)
-	if st, err := os.Lstat(path); err == nil && !st.Mode().IsRegular() {
-		return PublishNotWritten, errors.New("ap targets: existing path is not a regular file")
-	}
 	body, err := FileSD(set)
 	if err != nil {
 		return PublishNotWritten, err
 	}
-	f, err := os.CreateTemp(d.dir, ".ap-targets-*.tmp")
-	if err != nil {
-		return PublishNotWritten, fmt.Errorf("ap targets: create: %w", err)
-	}
-	tmp := f.Name()
-	renamed := false
-	defer func() {
-		if !renamed {
-			os.Remove(tmp)
-		}
-	}()
-	if _, err := f.Write(body); err != nil {
-		f.Close()
-		return PublishNotWritten, fmt.Errorf("ap targets: write: %w", err)
-	}
-	if err := f.Chmod(0o644); err != nil {
-		f.Close()
-		return PublishNotWritten, err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return PublishNotWritten, fmt.Errorf("ap targets: sync: %w", err)
-	}
-	if err := f.Close(); err != nil {
-		return PublishNotWritten, err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return PublishNotWritten, fmt.Errorf("ap targets: rename: %w", err)
-	}
-	renamed = true
-	dh, err := os.Open(d.dir)
-	if err != nil {
-		return PublishUnconfirmed, err
-	}
-	defer dh.Close()
-	if err := dh.Sync(); err != nil {
-		return PublishUnconfirmed, err
-	}
-	return PublishDone, nil
+	return d.d.Write(d.name(ws), body)
 }
 
 // Recover reads the Workspace's file left by a previous run. The targets

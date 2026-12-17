@@ -88,30 +88,15 @@ func (s *Server) transitionWorkspace(w http.ResponseWriter, r *http.Request, rc 
 	if err := decodeJSON(r, w, &req); err != nil {
 		return err
 	}
-	lc, err := s.deps.Workspaces.Transition(r.Context(), s.deps.Auth.Guard(rc.principal, auth.ActionWorkspaceManage), rc.ws, req, s.now())
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusOK, envelope{Data: lc})
-	return nil
+	return reply(s.deps.Workspaces.Transition(r.Context(), s.deps.Auth.Guard(rc.principal, auth.ActionWorkspaceManage), rc.ws, req, s.now())).send(w, http.StatusOK)
 }
 
 func (s *Server) workspaceEligibility(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	e, err := s.deps.Workspaces.Eligibility(r.Context(), rc.ws)
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusOK, envelope{Data: e})
-	return nil
+	return reply(s.deps.Workspaces.Eligibility(r.Context(), rc.ws)).send(w, http.StatusOK)
 }
 
 func (s *Server) getPreferences(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	p, err := s.deps.Auth.Preferences(r.Context(), rc.principal)
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusOK, envelope{Data: p})
-	return nil
+	return reply(s.deps.Auth.Preferences(r.Context(), rc.principal)).send(w, http.StatusOK)
 }
 
 func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
@@ -119,10 +104,5 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request, rc *requ
 	if err := decodeJSON(r, w, &req); err != nil {
 		return err
 	}
-	p, err := s.deps.Auth.SetPreferences(r.Context(), rc.principal, req)
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusOK, envelope{Data: p})
-	return nil
+	return reply(s.deps.Auth.SetPreferences(r.Context(), rc.principal, req)).send(w, http.StatusOK)
 }

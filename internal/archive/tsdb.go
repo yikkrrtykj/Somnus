@@ -140,17 +140,6 @@ func queryPromVectorAt(ctx context.Context, client *http.Client, baseURL, expr s
 	return out, nil
 }
 
-func queryPromScalar(ctx context.Context, client *http.Client, baseURL, expr string) (int64, bool, error) {
-	rows, err := queryPromVector(ctx, client, baseURL, expr)
-	if err != nil {
-		return 0, false, err
-	}
-	if len(rows) == 0 {
-		return 0, false, nil
-	}
-	return int64(rows[0].val), true, nil
-}
-
 func triggerPromSnapshot(ctx context.Context, client *http.Client, baseURL string) (string, error) {
 	u := strings.TrimRight(baseURL, "/") + "/api/v1/admin/tsdb/snapshot"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, nil)

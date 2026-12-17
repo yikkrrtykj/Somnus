@@ -350,8 +350,8 @@ func TestTemplatesAndSelectorsAreServerDefined(t *testing.T) {
 	if v := escapeLabelValue(`x"} or vector(1) # \`); v != `"x\"} or vector(1) # \\"` {
 		t.Fatalf("escaped value: %s", v)
 	}
-	for _, name := range TemplateNames() {
-		for _, e := range Templates[name].Expressions {
+	for name, tpl := range Templates {
+		for _, e := range tpl.Expressions {
 			if !AllowedMetrics[e.Metric] {
 				t.Fatalf("%s reads %s outside the allowlist", name, e.Metric)
 			}
