@@ -328,6 +328,34 @@ func outcomeOf(r snmp.Report) sched.Outcome {
 		}
 		return out
 	}
+	// The identity GET alone is not a successful run: when every data
+	// section that was asked for failed without a single row, the run
+	// failed and must back off and age out like any other failure.
+	requested, gotData := 0, false
+	for _, s := range r.Sections {
+		if s.Status == snmp.SectionNotRequested || s.Status == snmp.SectionUnsupported {
+			continue
+		}
+		requested++
+		if s.Usable() || s.Rows > 0 {
+			gotData = true
+		}
+	}
+	if requested > 0 && !gotData {
+		out.Status = sched.StatusError
+		for _, s := range r.Sections {
+			if s.Status == snmp.SectionTimeout {
+				out.Status = sched.StatusTimeout
+			}
+			if s.Error != "" {
+				out.ErrorCategory = s.Error
+			}
+		}
+		if out.ErrorCategory == "" {
+			out.ErrorCategory = "no_section_data"
+		}
+		return out
+	}
 	out.DataTime = r.Finished
 	switch r.Quality() {
 	case intake.QualityComplete:
