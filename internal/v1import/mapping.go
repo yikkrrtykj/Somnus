@@ -255,29 +255,33 @@ func classify(doc map[string]any) ([]Entry, map[string]any) {
 }
 
 // scrubSensitive returns a deep copy of v without any map entry whose key
-// looks like a credential (logging.IsSensitiveKey), at every nesting level.
-// Retained values are persisted in the import report, so a secret nested in
-// a retained list or opaque map must never survive into it.
+// looks like a credential (logging.IsSensitiveKey), at every nesting level,
+// and with the user:password part removed from URL strings. Retained values
+// are persisted in the import report, so a secret nested in a retained list
+// or opaque map must never survive into it.
 func scrubSensitive(v any) any {
-	switch t := v.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(t))
-		for k, child := range t {
-			if logging.IsSensitiveKey(k) {
-				continue
-			}
-			out[k] = scrubSensitive(child)
-		}
-		return out
-	case []any:
-		out := make([]any, len(t))
-		for i, child := range t {
-			out[i] = scrubSensitive(child)
-		}
-		return out
-	default:
-		return v
+	out, _ := scrubCount(v)
+	return out
+}
+
+// stripUserinfo removes the user:password part of a URL string (for
+// example unifi.controller_url written as https://admin:pw@host); any
+// other string is returned unchanged.
+func stripUserinfo(s string) string {
+	i := strings.Index(s, "://")
+	if i < 0 {
+		return s
 	}
+	start := i + len("://")
+	end := len(s)
+	if j := strings.IndexAny(s[start:], "/?#"); j >= 0 {
+		end = start + j
+	}
+	at := strings.LastIndex(s[start:end], "@")
+	if at < 0 {
+		return s
+	}
+	return s[:start] + s[start+at+1:]
 }
 
 // sensitivePaths lists the paths of credential-looking keys nested in v,
