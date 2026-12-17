@@ -1420,6 +1420,74 @@ func (r *Runtime) buildCustomPolicy(ws string, cfg Config, targets []Target, cus
 	return p
 }
 
+// customPolicySet answers buildCustomPolicy(...).Check for every custom
+// target of one pass from maps built once: taken holds configured targets and
+// addresses held by other Workspaces, customAt counts enabled custom targets
+// per address. A target's own address is excluded by subtracting its own
+// count, so the pass no longer rebuilds the whole map once per target.
+type customPolicySet struct {
+	base     AddressPolicy
+	taken    map[netip.Addr]bool
+	customAt map[netip.Addr]int
+}
+
+func newCustomPolicySet(ws string, cfg Config, targets []Target, customs []CustomTarget, states map[string]DNSState, b infra.Bindings, hasAttr bool) customPolicySet {
+	ps := customPolicySet{
+		base:     AddressPolicy{Allowed: cfg.Custom.AllowedCIDRs, Reserved: cfg.Custom.ReservedCIDRs},
+		taken:    map[netip.Addr]bool{},
+		customAt: map[netip.Addr]int{},
+	}
+	for _, t := range targets {
+		if a, err := netip.ParseAddr(t.Address); err == nil {
+			ps.taken[a] = true
+		}
+	}
+	for _, c := range customs {
+		if a, ok := customAddr(c, states); ok {
+			ps.customAt[a]++
+		}
+	}
+	if hasAttr {
+		for addr, wsList := range b.Holders {
+			if postOtherHeld(ws, wsList) {
+				if a, err := netip.ParseAddr(addr); err == nil {
+					ps.taken[a] = true
+				}
+			}
+		}
+	}
+	return ps
+}
+
+// customAddr is the address an enabled custom target claims in policy.
+func customAddr(c CustomTarget, states map[string]DNSState) (netip.Addr, bool) {
+	if !c.Enabled {
+		return netip.Addr{}, false
+	}
+	addr := c.Address
+	if c.Kind == KindDNS {
+		addr = states[c.ID].IP
+	}
+	a, err := netip.ParseAddr(addr)
+	return a, err == nil
+}
+
+// check is buildCustomPolicy(..., self.ID).Check(a) without its source.
+func (ps customPolicySet) check(a netip.Addr, self CustomTarget, states map[string]DNSState) string {
+	code, _ := ps.base.Check(a)
+	if code != PolicyOK {
+		return code
+	}
+	n := ps.customAt[a]
+	if own, ok := customAddr(self, states); ok && own == a {
+		n--
+	}
+	if ps.taken[a] || n > 0 {
+		return PolicyDuplicate
+	}
+	return PolicyOK
+}
+
 // policy builds the address policy of a Workspace: every probed address
 // except the custom target's own is taken.
 func policy(cfg Config, targets []Target, customs []CustomTarget, states map[string]DNSState, self string) AddressPolicy {
@@ -1558,6 +1626,7 @@ func (r *Runtime) customTargets(st *wsPing, cfg Config, customs []CustomTarget, 
 	var ts []Target
 	var pub []PublishTarget
 	live := map[string]bool{}
+	var pols *customPolicySet
 	for _, c := range customs {
 		v := CustomView{CustomTarget: c}
 		if !c.Enabled {
@@ -1567,11 +1636,14 @@ func (r *Runtime) customTargets(st *wsPing, cfg Config, customs []CustomTarget, 
 		}
 		ip, gen, notBefore := "", int64(0), time.Time{}
 		if c.Kind == KindIPv4 {
-			pol := r.buildCustomPolicy(cfg.WorkspaceID, cfg, targets, customs, states, extra, b, hasAttr, c.ID)
+			if pols == nil {
+				ps := newCustomPolicySet(cfg.WorkspaceID, cfg, targets, customs, states, b, hasAttr)
+				pols = &ps
+			}
 			a, err := ParseIPv4(c.Address)
 			if err != nil {
 				v.DNSStatus, v.DNSError = DNSPolicyBlocked, "custom_ping_invalid_address"
-			} else if code, _ := pol.Check(a); code != PolicyOK {
+			} else if code := pols.check(a, c, states); code != PolicyOK {
 				v.DNSStatus, v.DNSError = DNSPolicyBlocked, code
 			} else {
 				k := c.ID + "|" + strconv.FormatInt(c.EndpointRevision, 10)
