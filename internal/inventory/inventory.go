@@ -780,6 +780,22 @@ func hardwareUnread(quality string, obs identity.Observation) bool {
 	return true
 }
 
+// mappingHolds reports whether port's open mapping window is the one this
+// observation reports (same ifIndex in the same boot epoch).
+func mappingHolds(ctx context.Context, tx *sql.Tx, ws, port string, ifIndex int, epoch string) (bool, error) {
+	var idx int
+	var ep string
+	err := tx.QueryRowContext(ctx, `SELECT if_index, boot_epoch FROM port_index_map WHERE workspace_id=? AND port_id=? AND valid_to IS NULL`,
+		ws, port).Scan(&idx, &ep)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return idx == ifIndex && ep == epoch, nil
+}
+
 func applyPorts(ctx context.Context, tx *sql.Tx, ws, device string, obs identity.Observation, comps map[string]componentState, unread bool, now string, result *IngestResult) error {
 	ports := map[string]existingPort{}
 	rows, err := tx.QueryContext(ctx, `SELECT id, name_key, kind, state FROM ports WHERE workspace_id=? AND device_id=?`, ws, device)
@@ -861,13 +877,32 @@ func applyPorts(ctx context.Context, tx *sql.Tx, ws, device string, obs identity
 		if itf.Component != "" {
 			st, hasComp = comps[itf.Component]
 		}
-		if ok && !hasComp && !unread && existing.state != "conflict" {
+		if ok && !hasComp && existing.state != "conflict" {
 			// B0-R04: no hardware evidence for a port that is bound to an
 			// identified serial (the component is missing from the
 			// observation, or the source sent the interface table only).
 			bound, err := portBoundSerial(ctx, tx, ws, existing.id)
 			if err != nil {
 				return err
+			}
+			if bound && unread {
+				// The hardware was not read this run, so nothing is proven
+				// gone: a mapping that still matches stays open without a
+				// review. Without the hardware identity no mapping is opened
+				// or moved, so a changed ifIndex only ends the window.
+				keep, err := mappingHolds(ctx, tx, ws, existing.id, itf.IfIndex, obs.BootEpoch)
+				if err != nil {
+					return err
+				}
+				if keep {
+					byName[key] = existing.id
+					continue
+				}
+				if err := freezePort(ctx, tx, ws, existing.id, now, result, obs, key, itf, ""); err != nil {
+					return err
+				}
+				frozen[existing.id] = true
+				continue
 			}
 			if bound {
 				if err := freezePort(ctx, tx, ws, existing.id, now, result, obs, key, itf, "port hardware evidence missing from the observation; continuity unproven"); err != nil {

@@ -33,3 +33,34 @@ func TestUnreadHardwareDoesNotFreezePorts(t *testing.T) {
 		})
 	}
 }
+
+// Without the hardware identity no mapping is opened or moved: a port
+// frozen by a complete read stays unmapped, and a mapped port whose
+// ifIndex changed only ends its window, while the hardware was unread.
+func TestUnreadHardwareNeverOpensOrMovesAMapping(t *testing.T) {
+	gi := identity.Interface{IfIndex: 1, Name: "Gi1/0/1", Type: 6}
+	t.Run("frozen stays closed", func(t *testing.T) {
+		repo, s := setup(t)
+		ingest(t, repo, "ws-a", hwObs(0, module(nmSerial), true, te(61, "module:1/1"), po, gi1))
+		if _, err := repo.IngestWith(ctx, "ws-a", hwObs(5, nil, false, te(61, ""), po, gi), inventory.IngestMeta{Quality: "complete"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.IngestWith(ctx, "ws-a", hwObs(10, nil, false, te(99, ""), po, gi), inventory.IngestMeta{Quality: "timeout"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, mapped, _, _, _ := teState(t, s); mapped {
+			t.Fatal("a timed-out read reopened a mapping frozen for missing hardware evidence")
+		}
+	})
+	t.Run("changed ifIndex ends the window", func(t *testing.T) {
+		repo, s := setup(t)
+		ingest(t, repo, "ws-a", hwObs(0, module(nmSerial), true, te(61, "module:1/1"), po, gi1))
+		if _, err := repo.IngestWith(ctx, "ws-a", hwObs(5, nil, false, te(99, ""), po, gi), inventory.IngestMeta{Quality: "timeout"}); err != nil {
+			t.Fatal(err)
+		}
+		idx, mapped, _, _, _ := teState(t, s)
+		if mapped {
+			t.Fatalf("a timed-out read moved the mapping to ifIndex %d without the hardware identity", idx)
+		}
+	})
+}
