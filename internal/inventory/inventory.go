@@ -318,7 +318,7 @@ func (r *Repository) IngestWith(ctx context.Context, ws string, obs identity.Obs
 			if err != nil {
 				return err
 			}
-			if err := applyPorts(ctx, tx, ws, deviceID, obs, comps, now, &result); err != nil {
+			if err := applyPorts(ctx, tx, ws, deviceID, obs, comps, hardwareUnread(meta.Quality, obs), now, &result); err != nil {
 				return err
 			}
 		}
@@ -760,7 +760,27 @@ type existingPort struct {
 	id, kind, state string
 }
 
-func applyPorts(ctx context.Context, tx *sql.Tx, ws, device string, obs identity.Observation, comps map[string]componentState, now string, result *IngestResult) error {
+// hardwareUnread reports an incomplete run that placed no interface on any
+// hardware component (the ENTITY or stack read timed out or failed). Like
+// any incomplete run it cannot prove that hardware is gone, so serial-bound
+// ports keep their windows instead of freezing until the next good read. A
+// complete run, or one that placed some interfaces, still freezes a bound
+// port whose component is missing (B0-R04).
+func hardwareUnread(quality string, obs identity.Observation) bool {
+	switch quality {
+	case "partial", "timeout", "error":
+	default:
+		return false
+	}
+	for _, itf := range obs.Interfaces {
+		if itf.Component != "" {
+			return false
+		}
+	}
+	return true
+}
+
+func applyPorts(ctx context.Context, tx *sql.Tx, ws, device string, obs identity.Observation, comps map[string]componentState, unread bool, now string, result *IngestResult) error {
 	ports := map[string]existingPort{}
 	rows, err := tx.QueryContext(ctx, `SELECT id, name_key, kind, state FROM ports WHERE workspace_id=? AND device_id=?`, ws, device)
 	if err != nil {
@@ -841,7 +861,7 @@ func applyPorts(ctx context.Context, tx *sql.Tx, ws, device string, obs identity
 		if itf.Component != "" {
 			st, hasComp = comps[itf.Component]
 		}
-		if ok && !hasComp && existing.state != "conflict" {
+		if ok && !hasComp && !unread && existing.state != "conflict" {
 			// B0-R04: no hardware evidence for a port that is bound to an
 			// identified serial (the component is missing from the
 			// observation, or the source sent the interface table only).
