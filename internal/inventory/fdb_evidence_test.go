@@ -139,7 +139,8 @@ func TestClassifyFDBWindowsRolesAndStrength(t *testing.T) {
 	retro := resumed
 	retro.ObservedAt = testutil.Clock(30)
 	now = retro.ObservedAt.Add(time.Minute)
-	if evR := classify(inventory.FDBEvidencePolicy{}, retro)[0]; evR.Level != inventory.FDBSuspected || evR.IdentityEvidence != "continuity_only" {
+	// (15 min window: the gap to the earlier strong observation is 18 min.)
+	if evR := classify(inventory.FDBEvidencePolicy{ContinuityMax: 15 * time.Minute}, retro)[0]; evR.Level != inventory.FDBSuspected || evR.IdentityEvidence != "continuity_only" {
 		t.Fatalf("retroactive identity must stay continuity_only: %+v", evR)
 	}
 

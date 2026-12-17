@@ -67,9 +67,16 @@ type FDBEvidencePolicy struct {
 	// MaxAge: older observations are Unknown (stale).
 	MaxAge time.Duration
 	// ContinuityMax bounds observation - last identity read for
-	// Confirmed (default 15 min).
+	// Confirmed (default DefaultContinuityMax).
 	ContinuityMax time.Duration
 }
+
+// DefaultContinuityMax is the default ContinuityMax. An unchanged device
+// is read in full (and its identity confirmed) only every unchanged-refresh
+// period (15 min) rounded up to the next inventory run (default 5 min), so
+// the window must be longer than both together; otherwise every FDB entry
+// drops to Suspected for part of each cycle.
+const DefaultContinuityMax = 30 * time.Minute
 
 // FDBEvidence is the classification of one claim.
 type FDBEvidence struct {
@@ -87,7 +94,7 @@ type FDBEvidence struct {
 // Workspace is not active (nothing is classified).
 func (r *Repository) ClassifyFDB(ctx context.Context, ws, source string, claims []FDBEvidenceClaim, p FDBEvidencePolicy, now time.Time) (bool, []FDBEvidence, error) {
 	if p.ContinuityMax <= 0 {
-		p.ContinuityMax = 15 * time.Minute
+		p.ContinuityMax = DefaultContinuityMax
 	}
 	out := make([]FDBEvidence, len(claims))
 	active := false
