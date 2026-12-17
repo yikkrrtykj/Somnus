@@ -545,15 +545,31 @@ func (s *Service) freshness(ctx context.Context, t Template, req Request, seg Se
 		ref = seg.To.Add(-time.Millisecond)
 	}
 	r.FreshnessAt = timefmt.Format(ref)
+	// Expressions of one template often share a source metric; the probe
+	// is the same query at the same instant, so ask Prometheus once per
+	// metric.
+	type probe struct {
+		at    time.Time
+		found bool
+		err   error
+	}
+	probed := map[string]probe{}
 	newest := func(metric string) (time.Time, bool, error) {
+		if p, ok := probed[metric]; ok {
+			return p.at, p.found, p.err
+		}
+		var p probe
 		raw, err := s.client.QueryInstant(ctx, freshnessQuery(t, metric, s.labels, seg), ref)
-		if err != nil || len(raw) == 0 {
-			return time.Time{}, false, err
+		switch {
+		case err != nil || len(raw) == 0:
+			p.err = err
+		case len(raw) > 1 || len(raw[0].Samples) != 1:
+			p.err = qerr("ambiguous", "freshness matched %d series", len(raw))
+		default:
+			p.at, p.found = time.UnixMilli(int64(math.Round(raw[0].Samples[0].V*1000))).UTC(), true
 		}
-		if len(raw) > 1 || len(raw[0].Samples) != 1 {
-			return time.Time{}, false, qerr("ambiguous", "freshness matched %d series", len(raw))
-		}
-		return time.UnixMilli(int64(math.Round(raw[0].Samples[0].V * 1000))).UTC(), true, nil
+		probed[metric] = p
+		return p.at, p.found, p.err
 	}
 	for i, e := range t.Expressions {
 		if series[i].Quality == "error" {
