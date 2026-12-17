@@ -33,6 +33,8 @@ const (
 	HistoryBuckets = 240
 	// maxRawSamples bounds one raw read (V1 24 000 expected probes).
 	maxRawSamples = 24_000
+	// aggChunkParallel bounds the chunks of one aggregate read in flight.
+	aggChunkParallel = 3
 	// maxAggChunkProbes bounds each batched QueryRawSamples chunk in aggregate mode.
 	maxAggChunkProbes = 15_000
 	// maxAggTotalProbes bounds total probes read across a 7d history query.
@@ -535,6 +537,10 @@ func (h *Historian) flightKey(ws string, v *View, req HistoryRequest, interval f
 // using bounded Singleflight across identical concurrent requests.
 func (h *Historian) Read(ctx context.Context, ws string, v *View, req HistoryRequest, interval func(job string) time.Duration) (HistoryResult, error) {
 	h.Init()
+	if err := ctx.Err(); err != nil {
+		// The caller is gone: do not take a read slot or start a query for it.
+		return HistoryResult{}, err
+	}
 	fk := h.flightKey(ws, v, req, interval)
 
 	h.mu.Lock()
@@ -1351,18 +1357,61 @@ func (h *Historian) aggregateRaw(ctx context.Context, m string, w Window, step, 
 		hasUp, hasP, hasR bool
 	}
 
-	for cStart, chunkIdx := w.From, 0; cStart.Before(w.To); chunkIdx++ {
+	type chunk struct{ from, to time.Time }
+	var chunks []chunk
+	for cStart := w.From; cStart.Before(w.To); {
 		cEnd := cStart.Add(chunkDur)
 		if cEnd.After(w.To) {
 			cEnd = w.To
 		}
-		// Add 1s selector margin so Prometheus 3.x left-open ranges and ms offsets never clip boundaries.
-		secs := int(math.Ceil(cEnd.Sub(cStart).Seconds())) + 1
-		if secs < 2 {
-			secs = 2
+		chunks = append(chunks, chunk{cStart, cEnd})
+		cStart = cEnd
+	}
+	// A long range is many chunks; reading them one after another does not
+	// fit the request budget (7 days at 2 s is about 21 chunks). Up to
+	// aggChunkParallel chunks are read at once and folded in order, so at
+	// most that many chunk results are held in memory.
+	type fetched struct {
+		raw []prom.RawSeries
+		err error
+	}
+	results := make([]chan fetched, len(chunks))
+	for i := range results {
+		results[i] = make(chan fetched, 1)
+	}
+	fctx, cancelFetch := context.WithCancel(ctx)
+	defer cancelFetch()
+	slots := make(chan struct{}, aggChunkParallel)
+	go func() {
+		for i, c := range chunks {
+			select {
+			case slots <- struct{}{}:
+			case <-fctx.Done():
+				return
+			}
+			go func(i int, c chunk) {
+				// Add 1s selector margin so Prometheus 3.x left-open ranges and ms offsets never clip boundaries.
+				secs := int(math.Ceil(c.to.Sub(c.from).Seconds())) + 1
+				if secs < 2 {
+					secs = 2
+				}
+				q := `{__name__=~"up|probe_success|probe_icmp_duration_seconds",` + m + `,phase=~"rtt|"}[` + strconv.Itoa(secs) + `s]`
+				raw, err := h.Reader.QueryRawSamples(fctx, q, c.to)
+				results[i] <- fetched{raw, err}
+			}(i, c)
 		}
-		q := `{__name__=~"up|probe_success|probe_icmp_duration_seconds",` + m + `,phase=~"rtt|"}[` + strconv.Itoa(secs) + `s]`
-		raw, err := h.Reader.QueryRawSamples(ctx, q, cEnd)
+	}()
+
+	for chunkIdx, c := range chunks {
+		cStart, cEnd := c.from, c.to
+		var f fetched
+		select {
+		case f = <-results[chunkIdx]:
+		case <-ctx.Done():
+			return nil, queryErr(ctx.Err(), ctx)
+		}
+		<-slots
+		raw, err := f.raw, f.err
 		if err != nil {
 			return nil, queryErr(err, ctx)
 		}
@@ -1442,7 +1491,6 @@ func (h *Historian) aggregateRaw(ctx context.Context, m string, w Window, step, 
 				b.ScrapeFailures++
 			}
 		}
-		cStart = cEnd
 	}
 
 	for i := range out {

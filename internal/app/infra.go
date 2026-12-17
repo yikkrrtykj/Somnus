@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
@@ -76,7 +77,9 @@ func (a *App) applyInfraFile(ctx context.Context) {
 // runs the refresher until ctx ends.
 func (a *App) runInfra(ctx context.Context) {
 	a.applyInfraFile(ctx)
-	go a.Infra.Run(ctx)
+	var wg sync.WaitGroup
+	defer wg.Wait() // see runMonitor
+	wg.Go(func() { a.Infra.Run(ctx) })
 	tick := time.NewTicker(a.Config.CollectionReloadInterval.D())
 	defer tick.Stop()
 	for {

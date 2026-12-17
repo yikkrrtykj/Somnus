@@ -308,6 +308,7 @@ func TestCompleteStandaloneTSDBArchiveEligibilityAndGates(t *testing.T) {
 		t.Fatal(err)
 	}
 	foreignLabel := ""
+	symlinkSnap := false
 	promSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/series":
@@ -344,6 +345,9 @@ func TestCompleteStandaloneTSDBArchiveEligibilityAndGates(t *testing.T) {
 			}
 			_ = os.WriteFile(filepath.Join(snapPath, "meta.json"), []byte(`{"ulid":"01TESTBLOCK","version":1,"minTime":1765187000000,"maxTime":1765188000000}`), 0o600)
 			_ = os.WriteFile(filepath.Join(snapPath, "chunks", "000001"), []byte("tsdb-chunk-bytes"), 0o600)
+			if symlinkSnap {
+				_ = os.Symlink("meta.json", filepath.Join(snapPath, "zz-link"))
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"name": snapName}})
 		default:
 			http.NotFound(w, r)
@@ -366,6 +370,20 @@ func TestCompleteStandaloneTSDBArchiveEligibilityAndGates(t *testing.T) {
 		t.Fatalf("foreign series RequireComplete: %v", err)
 	}
 	foreignLabel = ""
+
+	// A TSDB pack failing after its output file exists: the partial archive
+	// carries no half-written metrics file.
+	symlinkSnap = true
+	pm, pPath, err := archive.Create(ctx, st, keys, "solo", filepath.Join(dir, "archives-partial"), archive.Options{
+		Actor: "admin", Now: now, DeployMode: "standalone", PrometheusURL: promSrv.URL, PrometheusDataDir: promData,
+	})
+	symlinkSnap = false
+	if err != nil || pm.Completeness != archive.CompletenessPartial || pm.Components.Metrics.Included {
+		t.Fatalf("partial Create: %+v %v", pm, err)
+	}
+	if _, err := os.Lstat(filepath.Join(pPath, archive.MetricsFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("partial archive kept a half-written metrics file: %v", err)
+	}
 
 	// Happy path Standalone complete archive.
 	m, archPath, err := archive.Create(ctx, st, keys, "solo", filepath.Join(dir, "archives"), archive.Options{
@@ -394,6 +412,16 @@ func TestCompleteStandaloneTSDBArchiveEligibilityAndGates(t *testing.T) {
 	// closed; extract-only is an explicit file-level check, not a drill pass.
 	if _, err := archive.RestoreDrillWithOptions(ctx, archPath, keys, filepath.Join(dir, "drill0.db"), archive.DrillOptions{}); !errors.Is(err, archive.ErrMetricsDrillNeedsPrometheus) {
 		t.Fatalf("drill without prometheus: %v", err)
+	}
+	// The failed drill leaves no plaintext database behind, and a rerun
+	// fails the same way instead of with ErrTargetExist.
+	for _, p := range []string{"drill0.db", "drill0.db-wal", "drill0.db-shm"} {
+		if _, err := os.Lstat(filepath.Join(dir, p)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("failed drill left %s: %v", p, err)
+		}
+	}
+	if _, err := archive.RestoreDrillWithOptions(ctx, archPath, keys, filepath.Join(dir, "drill0.db"), archive.DrillOptions{}); !errors.Is(err, archive.ErrMetricsDrillNeedsPrometheus) {
+		t.Fatalf("drill rerun: %v", err)
 	}
 
 	extractTSDB := filepath.Join(dir, "extracted-tsdb")

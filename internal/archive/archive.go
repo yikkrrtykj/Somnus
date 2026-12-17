@@ -760,10 +760,23 @@ func RestoreDrill(ctx context.Context, dir string, keys *backupkey.Keyring, targ
 // archives, extracts and optionally queries the TSDB snapshot via an isolated
 // temporary Prometheus process.
 func RestoreDrillWithOptions(ctx context.Context, dir string, keys *backupkey.Keyring, target string, opt DrillOptions) (DrillResult, error) {
-	res := DrillResult{Target: target, Restored: map[string]int64{}, Evidence: map[string]int64{}}
 	if _, err := os.Lstat(target); err == nil {
-		return res, ErrTargetExist
+		return DrillResult{Target: target, Restored: map[string]int64{}, Evidence: map[string]int64{}}, ErrTargetExist
 	}
+	res, err := restoreDrill(ctx, dir, keys, target, opt)
+	if err != nil {
+		// The target is this drill's own new database, holding the
+		// Workspace's plaintext rows: a failed drill removes it so it
+		// neither lingers nor blocks a rerun with ErrTargetExist.
+		for _, p := range []string{target, target + "-wal", target + "-shm"} {
+			_ = os.Remove(p)
+		}
+	}
+	return res, err
+}
+
+func restoreDrill(ctx context.Context, dir string, keys *backupkey.Keyring, target string, opt DrillOptions) (DrillResult, error) {
+	res := DrillResult{Target: target, Restored: map[string]int64{}, Evidence: map[string]int64{}}
 	rep, err := Verify(dir, keys, nil)
 	if err != nil {
 		return res, err

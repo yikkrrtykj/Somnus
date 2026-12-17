@@ -318,7 +318,7 @@ func (r *Repository) IngestWith(ctx context.Context, ws string, obs identity.Obs
 			if err != nil {
 				return err
 			}
-			if err := applyPorts(ctx, tx, ws, deviceID, obs, comps, now, &result); err != nil {
+			if err := applyPorts(ctx, tx, ws, deviceID, obs, comps, hardwareUnread(meta.Quality, obs), now, &result); err != nil {
 				return err
 			}
 		}
@@ -760,7 +760,43 @@ type existingPort struct {
 	id, kind, state string
 }
 
-func applyPorts(ctx context.Context, tx *sql.Tx, ws, device string, obs identity.Observation, comps map[string]componentState, now string, result *IngestResult) error {
+// hardwareUnread reports an incomplete run that placed no interface on any
+// hardware component (the ENTITY or stack read timed out or failed). Like
+// any incomplete run it cannot prove that hardware is gone, so serial-bound
+// ports keep their windows instead of freezing until the next good read. A
+// complete run, or one that placed some interfaces, still freezes a bound
+// port whose component is missing (B0-R04).
+func hardwareUnread(quality string, obs identity.Observation) bool {
+	switch quality {
+	case "partial", "timeout", "error":
+	default:
+		return false
+	}
+	for _, itf := range obs.Interfaces {
+		if itf.Component != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// mappingHolds reports whether port's open mapping window is the one this
+// observation reports (same ifIndex in the same boot epoch).
+func mappingHolds(ctx context.Context, tx *sql.Tx, ws, port string, ifIndex int, epoch string) (bool, error) {
+	var idx int
+	var ep string
+	err := tx.QueryRowContext(ctx, `SELECT if_index, boot_epoch FROM port_index_map WHERE workspace_id=? AND port_id=? AND valid_to IS NULL`,
+		ws, port).Scan(&idx, &ep)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return idx == ifIndex && ep == epoch, nil
+}
+
+func applyPorts(ctx context.Context, tx *sql.Tx, ws, device string, obs identity.Observation, comps map[string]componentState, unread bool, now string, result *IngestResult) error {
 	ports := map[string]existingPort{}
 	rows, err := tx.QueryContext(ctx, `SELECT id, name_key, kind, state FROM ports WHERE workspace_id=? AND device_id=?`, ws, device)
 	if err != nil {
@@ -848,6 +884,25 @@ func applyPorts(ctx context.Context, tx *sql.Tx, ws, device string, obs identity
 			bound, err := portBoundSerial(ctx, tx, ws, existing.id)
 			if err != nil {
 				return err
+			}
+			if bound && unread {
+				// The hardware was not read this run, so nothing is proven
+				// gone: a mapping that still matches stays open without a
+				// review. Without the hardware identity no mapping is opened
+				// or moved, so a changed ifIndex only ends the window.
+				keep, err := mappingHolds(ctx, tx, ws, existing.id, itf.IfIndex, obs.BootEpoch)
+				if err != nil {
+					return err
+				}
+				if keep {
+					byName[key] = existing.id
+					continue
+				}
+				if err := freezePort(ctx, tx, ws, existing.id, now, result, obs, key, itf, ""); err != nil {
+					return err
+				}
+				frozen[existing.id] = true
+				continue
 			}
 			if bound {
 				if err := freezePort(ctx, tx, ws, existing.id, now, result, obs, key, itf, "port hardware evidence missing from the observation; continuity unproven"); err != nil {

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -134,6 +135,16 @@ type SSEStats struct {
 }
 
 // SSEStats returns the stream counters.
+// errStreamRevoked ends a stream whose session or rights changed; it is
+// already counted as revoked and is not a slow client.
+var errStreamRevoked = errors.New("revoked")
+
+func (s *Server) countSlowClose(err error) {
+	if !errors.Is(err, errStreamRevoked) {
+		s.sse.slowClosed.Add(1)
+	}
+}
+
 func (s *Server) SSEStats() SSEStats {
 	o := s.deps.SSE.withDefaults()
 	s.sse.mu.Lock()
@@ -366,7 +377,7 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, rc *requestC
 		if !s.recheckStream(ctx, rc) {
 			s.sse.revoked.Add(1)
 			_ = sw.send("", "revoked", map[string]string{"reason": "session_or_rights_changed"})
-			return fmt.Errorf("revoked")
+			return errStreamRevoked
 		}
 		payload := e.RedactedData
 		if identity {
@@ -400,7 +411,7 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, rc *requestC
 		if !s.recheckStream(ctx, rc) {
 			s.sse.revoked.Add(1)
 			_ = sw.send("", "revoked", map[string]string{"reason": "session_or_rights_changed"})
-			return fmt.Errorf("revoked")
+			return errStreamRevoked
 		}
 		if u == nil {
 			return sw.send("", event, map[string]any{"available": false})
@@ -477,7 +488,7 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, rc *requestC
 				u = nil
 			}
 			if err := sendSnapshot("snapshot", u); err != nil {
-				s.sse.slowClosed.Add(1)
+				s.countSlowClose(err)
 				return nil
 			}
 			lastSent = upToNow
@@ -495,7 +506,7 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, rc *requestC
 				continue
 			}
 			if err := sendEvent(e, true); err != nil {
-				s.sse.slowClosed.Add(1)
+				s.countSlowClose(err)
 				return nil
 			}
 			lastSent = e.N

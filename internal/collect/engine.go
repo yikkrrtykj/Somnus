@@ -194,14 +194,17 @@ func (e *Engine) Apply(ctx context.Context, plan Plan) error {
 			}
 			continue
 		}
-		kept := map[netip.Addr]bool{}
+		kept := map[netip.Addr]Target{}
 		for _, t := range w.Targets {
-			kept[t.Address] = true
+			kept[t.Address] = t
 		}
 		for _, t := range old.Targets {
-			if !kept[t.Address] {
+			nt, ok := kept[t.Address]
+			if !ok {
 				e.forgetTargetLocked(id, t.Address.String())
+				continue
 			}
+			e.forgetLostCapsLocked(id, t, nt)
 		}
 	}
 	e.active = want
@@ -237,6 +240,23 @@ func (e *Engine) forgetTargetLocked(ws, address string) {
 	e.d.Epochs.Forget(key)
 	e.d.FDB.Forget(ws, address)
 	e.d.ARP.Forget(ws, address)
+}
+
+// forgetLostCapsLocked drops what a kept target cached through a
+// capability it no longer has: its seat ports (ifmib), FDB and ARP rows
+// would otherwise be served as current data forever.
+func (e *Engine) forgetLostCapsLocked(ws string, old, cur Target) {
+	lost := func(c string) bool { return old.Capabilities[c] && !cur.Capabilities[c] }
+	addr := old.Address.String()
+	if lost(snmp.CapIfMIB) {
+		delete(e.seatPorts, ws+"|"+addr)
+	}
+	if lost(snmp.CapFDB) {
+		e.d.FDB.Forget(ws, addr)
+	}
+	if lost(snmp.CapARP) {
+		e.d.ARP.Forget(ws, addr)
+	}
 }
 
 // version fingerprints the parts of a target that change a task,
@@ -305,6 +325,34 @@ func outcomeOf(r snmp.Report) sched.Outcome {
 		}
 		if r.Error == snmp.ErrCanceled {
 			out.Status = sched.StatusCanceled
+		}
+		return out
+	}
+	// The identity GET alone is not a successful run: when every data
+	// section that was asked for failed without a single row, the run
+	// failed and must back off and age out like any other failure.
+	requested, gotData := 0, false
+	for _, s := range r.Sections {
+		if s.Status == snmp.SectionNotRequested || s.Status == snmp.SectionUnsupported {
+			continue
+		}
+		requested++
+		if s.Usable() || s.Rows > 0 {
+			gotData = true
+		}
+	}
+	if requested > 0 && !gotData {
+		out.Status = sched.StatusError
+		for _, s := range r.Sections {
+			if s.Status == snmp.SectionTimeout {
+				out.Status = sched.StatusTimeout
+			}
+			if s.Error != "" {
+				out.ErrorCategory = s.Error
+			}
+		}
+		if out.ErrorCategory == "" {
+			out.ErrorCategory = "no_section_data"
 		}
 		return out
 	}

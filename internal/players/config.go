@@ -272,6 +272,10 @@ func ParseStatic(items []string, wired, wireless []netip.Prefix, def string) ([]
 			warn = append(warn, fmt.Sprintf("static[%d]: team or seat out of range", i))
 			continue
 		}
+		if team == 0 || seat == 0 {
+			// V1 accepted 0; keep the entry but tell the operator it is unusual.
+			warn = append(warn, fmt.Sprintf("static[%d]: team or seat is 0", i))
+		}
 		ipPart, netPart, _ := strings.Cut(value, ":")
 		ip, err := netip.ParseAddr(strings.TrimSpace(ipPart))
 		if err != nil || !ip.Is4() || ip.Zone() != "" {

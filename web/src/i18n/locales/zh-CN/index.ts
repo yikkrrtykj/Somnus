@@ -795,7 +795,7 @@ const zhCN = {
       roleSwitched: "主备已切换",
       errorPorts: "错误端口 {{n}}",
       noResources: "无设备资源数据",
-      apIcmp: "AP ICMP：{{up}}/{{total}} 在线 · {{down}} 断 · {{lossy}} 丢包 · {{unknown}} 未知 · {{stale}} 过期",
+      apIcmp: "AP ICMP：{{up}}/{{total}} 在线 · {{down}} 断 · {{lossy}} 劣化 · {{unknown}} 未知 · {{stale}} 过期",
       openUnifi: "打开 UniFi 控制器",
       openGrafana: "打开 Grafana",
       apsReported: "控制器上报 {{n}} 个 AP（采集 {{scrape}}）",

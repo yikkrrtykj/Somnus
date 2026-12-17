@@ -849,7 +849,8 @@ func (s *Service) ProbeHostKey(ctx context.Context, ws string, req *HostKeyProbe
 	startEpoch := st.epoch
 	st.mu.Unlock()
 
-	cctx, cancel := context.WithTimeout(ctx, s.totalTimeout())
+	// Detached like read(): a closed page must not count as a device timeout.
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.totalTimeout())
 	res, perr := ProbeHostKey(cctx, s.Dial, probeCfg, s.stepTimeout())
 	cancel()
 	end := s.now()

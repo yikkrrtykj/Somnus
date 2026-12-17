@@ -795,7 +795,7 @@ const enUS: Messages = {
       roleSwitched: "Role switched",
       errorPorts: "Error ports {{n}}",
       noResources: "No device resource data",
-      apIcmp: "AP ICMP: {{up}}/{{total}} up · {{down}} down · {{lossy}} lossy · {{unknown}} unknown · {{stale}} stale",
+      apIcmp: "AP ICMP: {{up}}/{{total}} up · {{down}} down · {{lossy}} degraded · {{unknown}} unknown · {{stale}} stale",
       openUnifi: "Open UniFi controller",
       openGrafana: "Open Grafana",
       apsReported: "Controller reports {{n}} APs (scrape {{scrape}})",

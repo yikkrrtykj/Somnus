@@ -342,7 +342,7 @@ func applyObservation(ctx context.Context, tx *sql.Tx, ws, device, releaseFrom s
 	if err != nil {
 		return err
 	}
-	if err := applyPorts(ctx, tx, ws, device, obs, comps, now, &result); err != nil {
+	if err := applyPorts(ctx, tx, ws, device, obs, comps, false, now, &result); err != nil {
 		return err
 	}
 	if seq > 0 {

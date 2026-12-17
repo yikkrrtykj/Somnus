@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
@@ -52,6 +53,23 @@ func (a *App) applyMonitorFile(ctx context.Context) {
 	var keep []ping.Config
 	pcfgs := map[string]players.Config{}
 	tcfgs := map[string]topology.Config{}
+	// keepPrevious keeps the plan a Workspace already runs with (if any) when
+	// this reload cannot decide a new one for it. Only that Workspace is
+	// held back; every other Workspace still applies, revokes and prunes.
+	keepPrevious := func(ws string) {
+		prev, had := a.last.monitor[ws]
+		if !had {
+			return
+		}
+		pc, _ := players.Parse(prev.Players)
+		tc, _ := topology.Parse(prev.Topology)
+		keep = append(keep, prev)
+		pcfgs[ws] = pc
+		tcfgs[ws] = tc
+		configured["ping"][ws] = true
+		configured["players"][ws] = pc.Enabled
+		configured["topology"][ws] = tc.Enabled
+	}
 	for _, c := range cfgs {
 		ok, err := active(ctx, c.WorkspaceID)
 		if err != nil {
@@ -60,44 +78,29 @@ func (a *App) applyMonitorFile(ctx context.Context) {
 			// so an apply is never verified as revoked by accident.
 			a.Logger.Warn("workspace status unreadable; keeping the current plan", "workspace", c.WorkspaceID, "error", err.Error())
 			a.markActiveCheckFailed(c.WorkspaceID, revs, errs)
-			prev, had := a.last.monitor[c.WorkspaceID]
-			if !had {
-				continue
-			}
-			pc, _ := players.Parse(prev.Players)
-			tc, _ := topology.Parse(prev.Topology)
-			keep = append(keep, prev)
-			pcfgs[prev.WorkspaceID] = pc
-			tcfgs[prev.WorkspaceID] = tc
-			configured["ping"][prev.WorkspaceID] = true
-			configured["players"][prev.WorkspaceID] = pc.Enabled
-			configured["topology"][prev.WorkspaceID] = tc.Enabled
+			keepPrevious(c.WorkspaceID)
 			continue
 		}
-		if ok {
-			pc, err := players.Parse(c.Players)
-			if err != nil {
-				a.Logger.Warn("monitor file rejected; keeping the current plan", "error", err.Error())
-				for ws := range revs {
-					errs[ws] = "monitor_plan_rejected"
-				}
-				return
-			}
-			tc, err := topology.Parse(c.Topology)
-			if err != nil {
-				a.Logger.Warn("monitor file rejected; keeping the current plan", "error", err.Error())
-				for ws := range revs {
-					errs[ws] = "monitor_plan_rejected"
-				}
-				return
-			}
-			keep = append(keep, c)
-			pcfgs[c.WorkspaceID] = pc
-			tcfgs[c.WorkspaceID] = tc
-			configured["ping"][c.WorkspaceID] = true
-			configured["players"][c.WorkspaceID] = pc.Enabled
-			configured["topology"][c.WorkspaceID] = tc.Enabled
+		if !ok {
+			continue
 		}
+		pc, err := players.Parse(c.Players)
+		var tc topology.Config
+		if err == nil {
+			tc, err = topology.Parse(c.Topology)
+		}
+		if err != nil {
+			a.Logger.Warn("monitor plan rejected; keeping the current plan", "workspace", c.WorkspaceID, "error", err.Error())
+			errs[c.WorkspaceID] = "monitor_plan_rejected"
+			keepPrevious(c.WorkspaceID)
+			continue
+		}
+		keep = append(keep, c)
+		pcfgs[c.WorkspaceID] = pc
+		tcfgs[c.WorkspaceID] = tc
+		configured["ping"][c.WorkspaceID] = true
+		configured["players"][c.WorkspaceID] = pc.Enabled
+		configured["topology"][c.WorkspaceID] = tc.Enabled
 	}
 	// Authorization windows of the configured targets are persisted before
 	// any target becomes effective (V2.0-C C5, fail-closed): when they
@@ -158,13 +161,18 @@ func (a *App) applyMonitorFile(ctx context.Context) {
 // and runs the Ping refresher until ctx ends.
 func (a *App) runMonitor(ctx context.Context) {
 	a.applyMonitorFile(ctx)
-	go a.Ping.Run(ctx)
-	go a.Players.Run(ctx, a.Config.MonitorRefreshInterval.D())
+	// Shutdown waits for these: the final checkpoint and Store.Close
+	// follow this function's return, and a refresher still writing then
+	// fails.
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(func() { a.Ping.Run(ctx) })
+	wg.Go(func() { a.Players.Run(ctx, a.Config.MonitorRefreshInterval.D()) })
 	// Topology: each Workspace refreshes on its own period; the tick only
 	// checks which are due.
-	go a.Topology.Run(ctx, time.Second)
-	go a.runHealth(ctx)
-	go a.runLive(ctx)
+	wg.Go(func() { a.Topology.Run(ctx, time.Second) })
+	wg.Go(func() { a.runHealth(ctx) })
+	wg.Go(func() { a.runLive(ctx) })
 	tick := time.NewTicker(a.Config.CollectionReloadInterval.D())
 	defer tick.Stop()
 	for {
