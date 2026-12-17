@@ -1,10 +1,6 @@
 package httpapi_test
 
 import (
-	"context"
-	"io"
-	"log/slog"
-	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -12,7 +8,6 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect/sched"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 )
 
 type fakeCollection struct{}
@@ -42,13 +37,7 @@ func TestCollectionRoutes(t *testing.T) {
 	}
 	e.login("viewer").do("GET", "/api/v2/system/collection", nil, 403)
 
-	api := httpapi.New(httpapi.Deps{Store: e.store, Auth: e.auth, Workspaces: workspace.New(e.store), Inventory: e.inv, Snapshots: e.hub,
-		Collection: fakeCollection{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Ready: func(context.Context) map[string]string { return map[string]string{"storage": "ok"} }})
-	srv := httptest.NewServer(api.Handler())
-	defer srv.Close()
-	e2 := *e
-	e2.server = srv
+	e2 := e.serve(httpapi.Deps{Collection: fakeCollection{}})
 	admin = e2.login("root")
 	if d := data(admin.do("GET", "/api/v2/system/collection", nil, 200)); d["enabled"] != true || d["targets"] != float64(1) {
 		t.Fatalf("status: %v", d)

@@ -334,6 +334,61 @@ func resetWSStateLocked(st *wsState, fp string) {
 	st.lastLeasesAt = time.Time{}
 }
 
+// clearUnconfigured forgets the state of a Workspace whose DHCP source was
+// removed.
+func clearUnconfigured(st *wsState) {
+	st.mu.Lock()
+	if st.fingerprint != "" || st.last != nil || st.lastLeases != nil || st.lastErr != "" {
+		resetWSStateLocked(st, "")
+	}
+	st.mu.Unlock()
+}
+
+// acquireError is the refusal of a device that is busy or cooling down.
+func acquireError(busy bool, retryAfter int) error {
+	if busy {
+		return fail(ErrBusy, "")
+	}
+	return rateLimitError(retryAfter)
+}
+
+// startRead checks, with the device held, that the configuration is still
+// the one fp names (else it frees the device) and returns the scope epoch
+// the read belongs to; mark runs under the Workspace lock.
+func (s *Service) startRead(st *wsState, dev *deviceGuard, fp, what string, mark func()) (uint64, error) {
+	st.mu.Lock()
+	if st.fingerprint != fp {
+		st.mu.Unlock()
+		s.abortDevice(dev)
+		return 0, fail(ErrScopeChanged, "configuration changed before "+what)
+	}
+	epoch := st.epoch
+	if mark != nil {
+		mark()
+	}
+	st.mu.Unlock()
+	return epoch, nil
+}
+
+// finishRead frees the device at the end of a read and checks that the
+// Workspace scope did not move meanwhile.
+func (s *Service) finishRead(ctx context.Context, ws string, st *wsState, dev *deviceGuard, startEpoch uint64, fp, devKey string) (time.Time, error) {
+	end := s.now()
+	s.releaseDevice(dev, end)
+	return end, s.verifyScopeAfterDevice(ctx, ws, st, startEpoch, fp, devKey)
+}
+
+// probeTargetError checks the address and port of a host-key probe.
+func probeTargetError(cfg Config) error {
+	if !isValidCiscoHost(cfg.Address) {
+		return fail("dhcp_address_invalid", "")
+	}
+	if cfg.Port != 0 && (cfg.Port < 1 || cfg.Port > 65535) {
+		return fail("dhcp_port_invalid", "")
+	}
+	return nil
+}
+
 // View is the published dashboard of one read with its freshness and host key status.
 type View struct {
 	Configured bool       `json:"configured"`
@@ -488,11 +543,7 @@ func (s *Service) Dashboard(ctx context.Context, ws string, force bool) (View, e
 	}
 	st := s.ws(ws)
 	if cfg.Kind == "" {
-		st.mu.Lock()
-		if st.fingerprint != "" || st.last != nil || st.lastLeases != nil || st.lastErr != "" {
-			resetWSStateLocked(st, "")
-		}
-		st.mu.Unlock()
+		clearUnconfigured(st)
 		return View{Configured: false, State: "unconfigured"}, nil
 	}
 
@@ -558,17 +609,10 @@ func (s *Service) Dashboard(ctx context.Context, ws string, force bool) (View, e
 		return View{}, rateLimitError(retryAfter)
 	}
 
-	st.mu.Lock()
-	if st.fingerprint != fp {
-		st.mu.Unlock()
-		s.abortDevice(dev)
-		// Recompute cleanly if fingerprint changed between initial check and acquire.
-		return View{}, fail(ErrScopeChanged, "configuration changed before read")
+	startEpoch, err := s.startRead(st, dev, fp, "read", func() { st.attemptAt, st.inflight = now, true })
+	if err != nil {
+		return View{}, err
 	}
-	startEpoch := st.epoch
-	st.attemptAt = now
-	st.inflight = true
-	st.mu.Unlock()
 
 	d, dur, rerr := s.read(ctx, cfg, func(r Reader, c context.Context) (any, error) { return r.Dashboard(c) })
 	end := s.now()
@@ -649,11 +693,7 @@ func (s *Service) Leases(ctx context.Context, ws string) (LeaseView, error) {
 	}
 	st := s.ws(ws)
 	if cfg.Kind == "" {
-		st.mu.Lock()
-		if st.fingerprint != "" || st.last != nil || st.lastLeases != nil || st.lastErr != "" {
-			resetWSStateLocked(st, "")
-		}
-		st.mu.Unlock()
+		clearUnconfigured(st)
 		return LeaseView{}, fail(ErrNotConfigured, "")
 	}
 	if preErr := validatePreDial(cfg); preErr != nil {
@@ -694,23 +734,17 @@ func (s *Service) Leases(ctx context.Context, ws string) (LeaseView, error) {
 		return LeaseView{}, rateLimitError(retryAfter)
 	}
 
-	st.mu.Lock()
-	if st.fingerprint != fp {
-		st.mu.Unlock()
-		s.abortDevice(dev)
-		return LeaseView{}, fail(ErrScopeChanged, "configuration changed before read")
+	startEpoch, err := s.startRead(st, dev, fp, "read", nil)
+	if err != nil {
+		return LeaseView{}, err
 	}
-	startEpoch := st.epoch
-	st.mu.Unlock()
 
 	out, _, rerr := s.read(ctx, cfg, func(r Reader, c context.Context) (any, error) {
 		l, err := r.Leases(c)
 		return LeaseView{Leases: l, CapturedAt: timefmt.Format(s.now())}, err
 	})
-	end := s.now()
-	s.releaseDevice(dev, end)
-
-	if scopeErr := s.verifyScopeAfterDevice(ctx, ws, st, startEpoch, fp, devKey); scopeErr != nil {
+	end, scopeErr := s.finishRead(ctx, ws, st, dev, startEpoch, fp, devKey)
+	if scopeErr != nil {
 		return LeaseView{}, scopeErr
 	}
 	if rerr != nil {
@@ -740,11 +774,7 @@ func (s *Service) Test(ctx context.Context, ws string) (TestResult, error) {
 	}
 	st := s.ws(ws)
 	if cfg.Kind == "" {
-		st.mu.Lock()
-		if st.fingerprint != "" || st.last != nil || st.lastLeases != nil || st.lastErr != "" {
-			resetWSStateLocked(st, "")
-		}
-		st.mu.Unlock()
+		clearUnconfigured(st)
 		return TestResult{}, fail(ErrNotConfigured, "")
 	}
 	if preErr := validatePreDial(cfg); preErr != nil {
@@ -763,26 +793,17 @@ func (s *Service) Test(ctx context.Context, ws string) (TestResult, error) {
 	dev := s.device(devKey, now)
 	busy, retryAfter, acquired := s.tryAcquireDevice(dev, now)
 	if !acquired {
-		if busy {
-			return TestResult{}, fail(ErrBusy, "")
-		}
-		return TestResult{}, rateLimitError(retryAfter)
+		return TestResult{}, acquireError(busy, retryAfter)
 	}
 
-	st.mu.Lock()
-	if st.fingerprint != fp {
-		st.mu.Unlock()
-		s.abortDevice(dev)
-		return TestResult{}, fail(ErrScopeChanged, "configuration changed before test")
+	startEpoch, err := s.startRead(st, dev, fp, "test", nil)
+	if err != nil {
+		return TestResult{}, err
 	}
-	startEpoch := st.epoch
-	st.mu.Unlock()
 
 	out, _, rerr := s.read(ctx, cfg, func(r Reader, c context.Context) (any, error) { return r.Test(c) })
-	end := s.now()
-	s.releaseDevice(dev, end)
-
-	if scopeErr := s.verifyScopeAfterDevice(ctx, ws, st, startEpoch, fp, devKey); scopeErr != nil {
+	_, scopeErr := s.finishRead(ctx, ws, st, dev, startEpoch, fp, devKey)
+	if scopeErr != nil {
 		return TestResult{}, scopeErr
 	}
 	if rerr != nil {
@@ -807,11 +828,8 @@ func (s *Service) ProbeHostKey(ctx context.Context, ws string, req *HostKeyProbe
 		probeCfg.Address = strings.TrimSpace(req.Address)
 		probeCfg.Port = req.Port
 		probeCfg.SSHLegacyAlgorithms = req.SSHLegacyAlgorithms
-		if !isValidCiscoHost(probeCfg.Address) {
-			return HostKeyProbeResult{}, fail("dhcp_address_invalid", "")
-		}
-		if probeCfg.Port != 0 && (probeCfg.Port < 1 || probeCfg.Port > 65535) {
-			return HostKeyProbeResult{}, fail("dhcp_port_invalid", "")
+		if err := probeTargetError(probeCfg); err != nil {
+			return HostKeyProbeResult{}, err
 		}
 		if savedCfg.Kind == KindCiscoSSH {
 			kSaved, _ := DeviceKey(savedCfg)
@@ -824,11 +842,8 @@ func (s *Service) ProbeHostKey(ctx context.Context, ws string, req *HostKeyProbe
 		if savedCfg.Kind != KindCiscoSSH {
 			return HostKeyProbeResult{}, fail(ErrNotConfigured, "")
 		}
-		if !isValidCiscoHost(savedCfg.Address) {
-			return HostKeyProbeResult{}, fail("dhcp_address_invalid", "")
-		}
-		if savedCfg.Port != 0 && (savedCfg.Port < 1 || savedCfg.Port > 65535) {
-			return HostKeyProbeResult{}, fail("dhcp_port_invalid", "")
+		if err := probeTargetError(savedCfg); err != nil {
+			return HostKeyProbeResult{}, err
 		}
 		probeCfg = savedCfg
 		usingSaved = true
@@ -839,10 +854,7 @@ func (s *Service) ProbeHostKey(ctx context.Context, ws string, req *HostKeyProbe
 	dev := s.device(devKey, now)
 	busy, retryAfter, acquired := s.tryAcquireDevice(dev, now)
 	if !acquired {
-		if busy {
-			return HostKeyProbeResult{}, fail(ErrBusy, "")
-		}
-		return HostKeyProbeResult{}, rateLimitError(retryAfter)
+		return HostKeyProbeResult{}, acquireError(busy, retryAfter)
 	}
 
 	st.mu.Lock()

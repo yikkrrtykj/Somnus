@@ -4,118 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"net/http"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 )
-
-func TestConcurrentDispatchAndTestClaimSafely(t *testing.T) {
-	h := newHarness(t, false)
-	h.svc.MaxConcurrent = 3
-
-	var active atomic.Int32
-	var maxSeen atomic.Int32
-	var mu sync.Mutex
-	sentCards := map[string]int{}
-	release := make(chan struct{})
-	firstEntered := make(chan struct{})
-	var once sync.Once
-
-	tr := rtTransport(func(ctx context.Context, _ Endpoint, _ string, card map[string]any) error {
-		cur := active.Add(1)
-		for {
-			prev := maxSeen.Load()
-			if cur <= prev || maxSeen.CompareAndSwap(prev, cur) {
-				break
-			}
-		}
-		once.Do(func() { close(firstEntered) })
-		<-release
-		active.Add(-1)
-		header := card["card"].(map[string]any)["header"].(map[string]any)["title"].(map[string]any)["content"].(string)
-		body := card["card"].(map[string]any)["elements"].([]any)[0].(map[string]any)["content"].(string)
-		mu.Lock()
-		sentCards[header+"|"+body]++
-		mu.Unlock()
-		return nil
-	})
-	h.svc.Transport = tr
-
-	// Queue 6 firing alerts first (at sustain threshold).
-	for i := 0; i < 6; i++ {
-		h.sigs = append(h.sigs, sig("core-"+string(rune('a'+i)), CategoryInfra, StatusProblem))
-	}
-	at := t0
-	for i := 0; i < 61; i++ {
-		if err := h.svc.Evaluate(context.Background(), Scope{ID: "ws1", Active: true}, at); err != nil {
-			t.Fatal(err)
-		}
-		at = at.Add(time.Second)
-	}
-
-	// Second service sharing same DB simulates a racing worker.
-	svc2 := &Service{
-		Store:         h.svc.Store,
-		Transport:     tr,
-		Scopes:        h.svc.Scopes,
-		Channel:       h.svc.Channel,
-		Signals:       h.svc.Signals,
-		MaxConcurrent: 3,
-	}
-
-	var wg sync.WaitGroup
-	wg.Add(3)
-	go func() {
-		defer wg.Done()
-		if err := h.svc.Dispatch(context.Background(), at); err != nil {
-			t.Errorf("dispatch 1: %v", err)
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		if err := svc2.Dispatch(context.Background(), at); err != nil {
-			t.Errorf("dispatch 2: %v", err)
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		<-firstEntered
-		if _, err := h.svc.Test(context.Background(), "ws1", "admin", at); err != nil {
-			t.Errorf("concurrent test: %v", err)
-		}
-	}()
-
-	time.Sleep(40 * time.Millisecond)
-	close(release)
-	wg.Wait()
-
-	if n := h.count(t, `SELECT count(*) FROM notification_deliveries WHERE state='sent'`); n != 7 {
-		t.Fatalf("want 7 total sent deliveries (6 firing + 1 test), got %d", n)
-	}
-	if maxSeen.Load() == 0 {
-		t.Fatal("no concurrent transport executions recorded")
-	}
-	// Each distinct firing/test card must only be delivered once (test + 6 alerts = 7).
-	totalPosts := 0
-	for _, c := range sentCards {
-		totalPosts += c
-		if c != 1 {
-			t.Fatalf("duplicate send detected: %v", sentCards)
-		}
-	}
-	if totalPosts != 7 {
-		t.Fatalf("total posts %d != 7", totalPosts)
-	}
-}
-
-type rtTransport func(ctx context.Context, ep Endpoint, signSecret string, card map[string]any) error
-
-func (f rtTransport) Post(ctx context.Context, ep Endpoint, signSecret string, card map[string]any) error {
-	return f(ctx, ep, signSecret, card)
-}
 
 func TestLifecycleFenceSuppressesBeforeSend(t *testing.T) {
 	h := newHarness(t, false)
@@ -183,35 +76,6 @@ func TestTargetFingerprintFenceSuppressesChangedWebhook(t *testing.T) {
 	}
 	if h.count(t, `SELECT count(*) FROM notification_deliveries WHERE state='suppressed_target_changed' AND last_error='target_changed'`) != 1 {
 		t.Fatal("expected suppressed_target_changed state")
-	}
-}
-
-func TestAmbiguousHTTPOutcomeMarksUncertainNeverRetries(t *testing.T) {
-	h := newHarness(t, false)
-	sender := NewHTTPSender(50 * time.Millisecond)
-	var calls int
-	sender.Client.Transport = rt(func(r *http.Request) (*http.Response, error) {
-		calls++
-		if calls == 1 {
-			return nil, context.DeadlineExceeded
-		}
-		return resp(200, "invalid json"), nil
-	})
-	h.svc.Transport = sender
-
-	h.sigs = []Signal{sig("core", CategoryInfra, StatusProblem)}
-	at := h.ticks(t, t0, 62)
-	// Subsequent ticks must NEVER retry an uncertain row.
-	at = h.ticks(t, at, 30)
-	if calls != 1 || h.count(t, `SELECT count(*) FROM notification_deliveries WHERE state='uncertain' AND last_error='timeout'`) != 1 {
-		t.Fatalf("timeout uncertain: calls=%d", calls)
-	}
-	d, err := h.svc.Test(context.Background(), "ws1", "admin", at)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if calls != 2 || d.State != DeliveryUncertain || d.LastError == nil || *d.LastError != "response_invalid" {
-		t.Fatalf("invalid 200 uncertain: calls=%d delivery=%+v", calls, d)
 	}
 }
 

@@ -25,13 +25,6 @@ import (
 // release rel and returns a client of it.
 func startRealProm(t *testing.T, rel string, series []infra.Series) *prom.Client {
 	t.Helper()
-	dir := t.TempDir()
-	om := filepath.Join(dir, "r01.om")
-	f, err := os.Create(om)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w := bufio.NewWriter(f)
 	byName := map[string][]string{}
 	for _, s := range series {
 		name := s.Labels["__name__"]
@@ -50,6 +43,21 @@ func startRealProm(t *testing.T, rel string, series []infra.Series) *prom.Client
 			byName[name] = append(byName[name], fmt.Sprintf("%s{%s} %g %.3f", name, strings.Join(parts, ","), p.V, float64(p.At.UnixMilli())/1000))
 		}
 	}
+	return startRealPromLines(t, rel, byName)
+}
+
+// startRealPromLines backfills OpenMetrics sample lines (by metric name)
+// into an isolated loopback Prometheus of release rel and returns a client
+// of it.
+func startRealPromLines(t *testing.T, rel string, byName map[string][]string) *prom.Client {
+	t.Helper()
+	dir := t.TempDir()
+	om := filepath.Join(dir, "series.om")
+	f, err := os.Create(om)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := bufio.NewWriter(f)
 	names := make([]string, 0, len(byName))
 	for n := range byName {
 		names = append(names, n)
@@ -130,6 +138,18 @@ func TestRealPrometheusB3R01(t *testing.T) {
 	if rel == "" {
 		t.Skip("MONITOR_V2_PROM_RELEASE not set")
 	}
+	n := runB3R01(t, func(all []infra.Series) (infra.Reader, RangeReader) {
+		c := startRealProm(t, rel, all)
+		return c, c
+	})
+	fmt.Printf("B3-R01 real Prometheus isolation violations: %d\n", n)
+}
+
+// runB3R01 seeds the B3-R01 scenario, serves its series through readers
+// (a real Prometheus or the in-process fakes) and returns the number of
+// isolation violations, each also reported with t.Errorf.
+func runB3R01(t *testing.T, readers func([]infra.Series) (infra.Reader, RangeReader)) int {
+	t.Helper()
 	ctx := context.Background()
 	st := testutil.Store(t)
 	testutil.Workspace(t, st, "ws-a")
@@ -224,7 +244,7 @@ func TestRealPrometheusB3R01(t *testing.T) {
 		probes(dl, hbase.Add(m), hbase.Add(14*m), m, always(1), nil, 3),
 		probes(dl, hbase.Add(20*m), hbase.Add(30*m), m, always(1), nil, 55))...)
 
-	client := startRealProm(t, rel, all)
+	rtReader, histReader := readers(all)
 
 	// Runtime.
 	cfgA, err := Validate("ws-a", WorkspaceFile{Targets: []TargetFile{
@@ -238,7 +258,7 @@ func TestRealPrometheusB3R01(t *testing.T) {
 		t.Fatal(err)
 	}
 	rclk := now
-	rt := NewRuntime(Options{Reader: client, Custom: &CustomStore{Store: st, Now: func() time.Time { return rclk }},
+	rt := NewRuntime(Options{Reader: rtReader, Custom: &CustomStore{Store: st, Now: func() time.Time { return rclk }},
 		Attributor: infra.StoreAttributor{Store: st}, ActiveWorkspace: activeWSCheck(st),
 		ExtraClaims: func() map[string]map[string]bool { return map[string]map[string]bool{"192.0.2.30": {"ws-b": true}} },
 		Now:         func() time.Time { return rclk }})
@@ -272,7 +292,7 @@ func TestRealPrometheusB3R01(t *testing.T) {
 
 	// History.
 	qnow := hbase.Add(40 * m)
-	h := &Historian{Reader: client, Windows: cs, Custom: cs, Attributor: infra.StoreAttributor{Store: st}, Store: st,
+	h := &Historian{Reader: histReader, Windows: cs, Custom: cs, Attributor: infra.StoreAttributor{Store: st}, Store: st,
 		Retention: MaxHistorySpan, Timeout: 10 * time.Second, Now: func() time.Time { return qnow }}
 	h.Init()
 	iv := func(string) time.Duration { return m }
@@ -306,5 +326,5 @@ func TestRealPrometheusB3R01(t *testing.T) {
 	if _, err := h.Read(ctx, "ws-a", nil, HistoryRequest{Keys: []string{"custom:" + ct.ID}, Start: hbase.Add(31 * m), End: hbase.Add(38 * m)}, iv); err == nil {
 		violate("history after the target was deleted was served")
 	}
-	fmt.Printf("B3-R01 real Prometheus isolation violations: %d\n", violations)
+	return violations
 }

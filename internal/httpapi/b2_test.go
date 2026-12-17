@@ -3,9 +3,6 @@ package httpapi_test
 import (
 	"context"
 	"encoding/json"
-	"io"
-	"log/slog"
-	"net/http/httptest"
 	"regexp"
 	"strings"
 	"sync/atomic"
@@ -15,7 +12,6 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 )
 
 // emptyReader answers every request with no series (a Prometheus that has
@@ -44,13 +40,7 @@ func TestInfraRoute(t *testing.T) {
 	rd := &emptyReader{}
 	rt := infra.NewRuntime(infra.Options{Reader: rd})
 	rt.Apply(plan)
-	api := httpapi.New(httpapi.Deps{Store: e.store, Auth: e.auth, Workspaces: workspace.New(e.store), Inventory: e.inv, Snapshots: e.hub,
-		Infra: rt, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Ready: func(context.Context) map[string]string { return map[string]string{"storage": "ok"} }})
-	srv := httptest.NewServer(api.Handler())
-	defer srv.Close()
-	e2 := *e
-	e2.server = srv
+	e2 := e.serve(httpapi.Deps{Infra: rt})
 	oper := e2.login("oper")
 	oper.do("GET", "/api/v2/workspaces/demo/infra", nil, 503) // nothing published yet
 	if err := rt.Refresh(context.Background(), "demo"); err != nil {

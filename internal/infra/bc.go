@@ -265,74 +265,14 @@ func ComputeBC(domain string, items []bcItem, series []Series, fetchErr string, 
 			continue
 		}
 		upS := up[0].Samples
-		active := func(at time.Time) bool {
+		curKey, bootAt := seg.Key(), bindingBoots(b, samplesOf(upt))
+		curBoot := bootBefore(bootAt, end)
+		ev := counterEvidence(b, seg, disc, upS, bootAt, end, domain == DomainBusinessVLAN)
+		// A business VLAN counts only while the interface is also oper up.
+		ev.Active = func(at time.Time) bool {
 			o, ok := valueAt(oper, at)
 			u, ok2 := valueAt(upS, at)
 			return ok && ok2 && o == 1 && u == 1
-		}
-		curKey := seg.Key()
-		var uptAttr []Sample
-		for _, s := range samplesOf(upt) {
-			if _, ok := b.SegmentAt(s.At); ok {
-				uptAttr = append(uptAttr, s)
-			}
-		}
-		bootAt := boots(uptAttr)
-		curBoot := bootBefore(bootAt, end)
-		var latestDiscVal float64
-		haveLatestDisc := false
-		for _, s := range disc {
-			if sg, ok := b.SegmentAt(s.At); ok && sg.Key() == curKey && !s.At.After(end) {
-				latestDiscVal = s.V
-				haveLatestDisc = true
-			}
-		}
-		requireDisc := domain == DomainBusinessVLAN || len(disc) > 0
-		ev := Evidence{
-			Active:          active,
-			IntervalBlocked: b.OverlapsOther,
-			CurrentSegment: func(at time.Time) bool {
-				sg, ok := b.SegmentAt(at)
-				if !ok || sg.Key() != curKey {
-					return false
-				}
-				if !curBoot.IsZero() && !bootBefore(bootAt, at).Equal(curBoot) {
-					return false
-				}
-				if haveLatestDisc {
-					v, ok := valueAt(disc, at)
-					if !ok || v != latestDiscVal {
-						return false
-					}
-				}
-				return true
-			},
-		}
-		ev.Segment = func(at time.Time) (string, bool) {
-			sg, ok := b.SegmentAt(at)
-			if !ok {
-				return "", false
-			}
-			key := sg.Key()
-			if requireDisc {
-				v, ok := valueAt(disc, at)
-				if !ok {
-					return "", false
-				}
-				key += "|d" + strconv.FormatFloat(v, 'f', -1, 64)
-			}
-			if bt := bootBefore(bootAt, at); !bt.IsZero() {
-				key += "|b" + strconv.FormatInt(bt.Unix(), 10)
-			}
-			return key, true
-		}
-		ev.Confirmed = func(at time.Time) bool {
-			if bootBefore(bootAt, at).IsZero() {
-				return false
-			}
-			_, ok := valueAt(disc, at)
-			u, ok2 := valueAt(upS, at)
-			return ok && ok2 && u == 1
 		}
 		card.RX = ComputeDirection(in, ev, rules, end, now)
 		card.TX = ComputeDirection(out, ev, rules, end, now)

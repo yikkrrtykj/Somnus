@@ -1,21 +1,15 @@
 package ping
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"math"
-	"net"
-	"net/http"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"sort"
 	"testing"
 	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
 )
 
 // TestRealPrometheusPing runs the Ping runtime and the history reads
@@ -36,13 +30,6 @@ func TestRealPrometheusPing(t *testing.T) {
 		t.Skip("MONITOR_V2_PROM_RELEASE not set")
 	}
 	t0 := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	dir := t.TempDir()
-	om := filepath.Join(dir, "ping.om")
-	f, err := os.Create(om)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w := bufio.NewWriter(f)
 	type core struct {
 		at          time.Time
 		up, ok      bool
@@ -93,55 +80,7 @@ func TestRealPrometheusPing(t *testing.T) {
 		emit("probe_success", l, at, 1)
 		emit("probe_icmp_duration_seconds", l+`,phase="rtt"`, at, 0.012)
 	}
-	names := make([]string, 0, len(lines))
-	for n := range lines {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	for _, n := range names {
-		fmt.Fprintf(w, "# TYPE %s gauge\n", n)
-		for _, l := range lines[n] {
-			fmt.Fprintln(w, l)
-		}
-	}
-	fmt.Fprintln(w, "# EOF")
-	if err := w.Flush(); err != nil {
-		t.Fatal(err)
-	}
-	f.Close()
-	if out, err := exec.Command(filepath.Join(rel, "promtool"), "tsdb", "create-blocks-from", "openmetrics", om, filepath.Join(dir, "data")).CombinedOutput(); err != nil {
-		t.Fatalf("promtool: %v %s", err, out)
-	}
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := l.Addr().String()
-	l.Close()
-	cfg := filepath.Join(dir, "prometheus.yml")
-	if err := os.WriteFile(cfg, []byte("global:\n  scrape_interval: 1m\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(filepath.Join(rel, "prometheus"), "--config.file="+cfg, "--storage.tsdb.path="+filepath.Join(dir, "data"),
-		"--storage.tsdb.retention.time=100y", "--web.listen-address="+addr, "--log.level=warn")
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	base := "http://" + addr
-	for k := 0; k < 120; k++ {
-		if resp, err := http.Get(base + "/-/ready"); err == nil {
-			resp.Body.Close()
-			if resp.StatusCode == 200 {
-				break
-			}
-		}
-		time.Sleep(250 * time.Millisecond)
-	}
-	client, err := prom.NewClient(base, infra.ClientLimits())
-	if err != nil {
-		t.Fatal(err)
-	}
+	client := startRealPromLines(t, rel, lines)
 	ctx := context.Background()
 
 	// 1. Runtime view.
@@ -302,13 +241,6 @@ func TestRealPrometheusDR06MixedCadence(t *testing.T) {
 		t.Skip("MONITOR_V2_PROM_RELEASE not set")
 	}
 	t0 := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
-	dir := t.TempDir()
-	om := filepath.Join(dir, "dr06.om")
-	f, err := os.Create(om)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w := bufio.NewWriter(f)
 	lines := map[string][]string{}
 	emit := func(name, labels string, at time.Time, v float64) {
 		lines[name] = append(lines[name], fmt.Sprintf("%s{%s} %g %.3f", name, labels, v, float64(at.UnixMilli())/1000))
@@ -377,55 +309,7 @@ func TestRealPrometheusDR06MixedCadence(t *testing.T) {
 		emitProbe("10.9.2.8", at, true, true)
 	}
 
-	names := make([]string, 0, len(lines))
-	for n := range lines {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	for _, n := range names {
-		fmt.Fprintf(w, "# TYPE %s gauge\n", n)
-		for _, l := range lines[n] {
-			fmt.Fprintln(w, l)
-		}
-	}
-	fmt.Fprintln(w, "# EOF")
-	if err := w.Flush(); err != nil {
-		t.Fatal(err)
-	}
-	f.Close()
-	if out, err := exec.Command(filepath.Join(rel, "promtool"), "tsdb", "create-blocks-from", "openmetrics", om, filepath.Join(dir, "data")).CombinedOutput(); err != nil {
-		t.Fatalf("promtool: %v %s", err, out)
-	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	ln.Close()
-	cfg := filepath.Join(dir, "prometheus.yml")
-	if err := os.WriteFile(cfg, []byte("global:\n  scrape_interval: 1m\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(filepath.Join(rel, "prometheus"), "--config.file="+cfg, "--storage.tsdb.path="+filepath.Join(dir, "data"),
-		"--storage.tsdb.retention.time=100y", "--web.listen-address="+addr, "--log.level=warn")
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	base := "http://" + addr
-	for k := 0; k < 120; k++ {
-		if resp, err := http.Get(base + "/-/ready"); err == nil {
-			resp.Body.Close()
-			if resp.StatusCode == 200 {
-				break
-			}
-		}
-		time.Sleep(250 * time.Millisecond)
-	}
-	client, err := prom.NewClient(base, infra.ClientLimits())
-	if err != nil {
-		t.Fatal(err)
-	}
+	client := startRealPromLines(t, rel, lines)
 	ctx := context.Background()
 	ips := []string{"10.9.2.1", "10.9.2.2", "10.9.2.3", "10.9.2.4", "10.9.2.5", "10.9.2.6", "10.9.2.7", "10.9.2.8"}
 	var targets []Target

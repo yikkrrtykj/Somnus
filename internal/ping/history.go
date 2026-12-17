@@ -1193,22 +1193,16 @@ func inWindow(at, from, to time.Time, excludeFrom, endExclusive bool) bool {
 	return true
 }
 
-// rawStatsBounded aligns up / probe_success / rtt per scrape using exact
-// boundary inclusivity and identical probe/RTT rules to aggregateRaw.
-func rawStatsBounded(raw []prom.RawSeries, from, to time.Time, excludeFrom, endExclusive bool) ([]RawPoint, Stats) {
-	type acc struct {
-		up, ok, rtt       float64
-		hasUp, hasP, hasR bool
-	}
-	byT := map[int64]*acc{}
-	get := func(ms int64) *acc {
-		a := byT[ms]
-		if a == nil {
-			a = &acc{}
-			byT[ms] = a
-		}
-		return a
-	}
+// rawAcc is one scrape instant's up / probe_success / rtt (phase="rtt").
+type rawAcc struct {
+	up, ok, rtt       float64
+	hasUp, hasP, hasR bool
+}
+
+// alignRaw groups the samples of raw inside the window by millisecond
+// timestamp.
+func alignRaw(raw []prom.RawSeries, from, to time.Time, excludeFrom, endExclusive bool) map[int64]*rawAcc {
+	byT := map[int64]*rawAcc{}
 	for _, s := range raw {
 		name := s.Labels["__name__"]
 		if name == "probe_icmp_duration_seconds" && s.Labels["phase"] != "rtt" {
@@ -1216,11 +1210,14 @@ func rawStatsBounded(raw []prom.RawSeries, from, to time.Time, excludeFrom, endE
 		}
 		for _, p := range s.Samples {
 			ms := int64(math.Round(p.T * 1000))
-			at := time.UnixMilli(ms).UTC()
-			if !inWindow(at, from, to, excludeFrom, endExclusive) {
+			if !inWindow(time.UnixMilli(ms).UTC(), from, to, excludeFrom, endExclusive) {
 				continue
 			}
-			a := get(ms)
+			a := byT[ms]
+			if a == nil {
+				a = &rawAcc{}
+				byT[ms] = a
+			}
 			switch name {
 			case "up":
 				a.up, a.hasUp = p.V, true
@@ -1231,6 +1228,13 @@ func rawStatsBounded(raw []prom.RawSeries, from, to time.Time, excludeFrom, endE
 			}
 		}
 	}
+	return byT
+}
+
+// rawStatsBounded aligns up / probe_success / rtt per scrape using exact
+// boundary inclusivity and identical probe/RTT rules to aggregateRaw.
+func rawStatsBounded(raw []prom.RawSeries, from, to time.Time, excludeFrom, endExclusive bool) ([]RawPoint, Stats) {
+	byT := alignRaw(raw, from, to, excludeFrom, endExclusive)
 	keys := make([]int64, 0, len(byT))
 	for k := range byT {
 		keys = append(keys, k)
@@ -1348,11 +1352,6 @@ func (h *Historian) aggregateRaw(ctx context.Context, m string, w Window, step, 
 		chunkDur = 8 * time.Hour
 	}
 
-	type acc struct {
-		up, ok, rtt       float64
-		hasUp, hasP, hasR bool
-	}
-
 	type chunk struct{ from, to time.Time }
 	var chunks []chunk
 	for cStart := w.From; cStart.Before(w.To); {
@@ -1418,37 +1417,7 @@ func (h *Historian) aggregateRaw(ctx context.Context, m string, w Window, step, 
 		cExclFrom := chunkIdx > 0 || w.ExcludeFrom
 		cExclEnd := !cEnd.Before(w.To) && w.EndExclusive
 
-		byT := map[int64]*acc{}
-		get := func(ms int64) *acc {
-			a := byT[ms]
-			if a == nil {
-				a = &acc{}
-				byT[ms] = a
-			}
-			return a
-		}
-		for _, s := range raw {
-			name := s.Labels["__name__"]
-			if name == "probe_icmp_duration_seconds" && s.Labels["phase"] != "rtt" {
-				continue
-			}
-			for _, p := range s.Samples {
-				ms := int64(math.Round(p.T * 1000))
-				at := time.UnixMilli(ms).UTC()
-				if !inWindow(at, cStart, cEnd, cExclFrom, cExclEnd) {
-					continue
-				}
-				a := get(ms)
-				switch name {
-				case "up":
-					a.up, a.hasUp = p.V, true
-				case "probe_success":
-					a.ok, a.hasP = p.V, true
-				case "probe_icmp_duration_seconds":
-					a.rtt, a.hasR = p.V, true
-				}
-			}
-		}
+		byT := alignRaw(raw, cStart, cEnd, cExclFrom, cExclEnd)
 
 		for ms, a := range byT {
 			at := time.UnixMilli(ms).UTC()
