@@ -36,9 +36,17 @@ function targets(): string {
   const dir = join(server().dir, "targets", "players");
   if (!existsSync(dir)) return "none";
   const h = createHash("sha256");
+  // Only the published files: a dot file is the binary's write in flight
+  // (tmp + rename), and one renamed away between the listing and the read
+  // is not a target file either.
   for (const f of readdirSync(dir).sort()) {
+    if (f.startsWith(".")) continue;
     const p = join(dir, f);
-    if (statSync(p).isFile()) h.update(f).update(readFileSync(p));
+    try {
+      if (statSync(p).isFile()) h.update(f).update(readFileSync(p));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    }
   }
   return h.digest("hex").slice(0, 16);
 }
