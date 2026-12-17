@@ -77,6 +77,9 @@ func Append(ctx context.Context, dir string, rec Record) error {
 	}
 	defer lock.Release()
 	path := filepath.Join(dir, FileName)
+	if err := setAsideTornTail(path); err != nil {
+		return err
+	}
 	prev, err := lastLineHash(path)
 	if err != nil {
 		return err
@@ -111,6 +114,57 @@ func Append(ctx context.Context, dir string, rec Record) error {
 	}
 	defer d.Close()
 	return d.Sync()
+}
+
+// setAsideTornTail handles a last line that a crash left half written (no
+// trailing newline). It never became a record, but appending after it would
+// glue the next record onto it and break the log for good. The torn bytes
+// are copied to recovery.log.torn-<time> for inspection and cut from the
+// log, so the next record chains to the last complete line.
+func setAsideTornTail(path string) error {
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || info.Size() == 0 {
+		return err
+	}
+	const tail = 1 << 20
+	start := max(int64(0), info.Size()-tail)
+	buf := make([]byte, info.Size()-start)
+	if _, err := f.ReadAt(buf, start); err != nil {
+		return err
+	}
+	if buf[len(buf)-1] == '\n' {
+		return nil
+	}
+	cut := start + int64(strings.LastIndexByte(string(buf), '\n')+1)
+	if start > 0 && cut == start {
+		return errors.New("recovery log tail has no line break in the last 1 MiB")
+	}
+	torn := buf[cut-start:]
+	var rec Record
+	if json.Unmarshal(torn, &rec) == nil {
+		// The record was written whole and only its line break is
+		// missing: finish the line instead of setting it aside.
+		if _, err := f.WriteAt([]byte{'\n'}, info.Size()); err != nil {
+			return err
+		}
+		return f.Sync()
+	}
+	side := fmt.Sprintf("%s.torn-%d", path, time.Now().UnixNano())
+	if err := os.WriteFile(side, torn, 0o600); err != nil {
+		return err
+	}
+	if err := f.Truncate(cut); err != nil {
+		return err
+	}
+	return f.Sync()
 }
 
 func hashLine(line string) string {
@@ -157,12 +211,27 @@ func Verify(dir string) ([]Record, error) {
 	defer f.Close()
 	var out []Record
 	prev := Genesis
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 64<<10), 1<<20)
-	for n := 1; scanner.Scan(); n++ {
-		line := scanner.Text()
+	r := bufio.NewReaderSize(f, 64<<10)
+	for n := 1; ; n++ {
+		line, err := r.ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return out, err
+		}
+		if line == "" {
+			return out, nil
+		}
+		complete := strings.HasSuffix(line, "\n")
+		line = strings.TrimSuffix(line, "\n")
+		if len(line) > 1<<20 {
+			return out, fmt.Errorf("recovery log line %d is too long", n)
+		}
 		var rec Record
 		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			if !complete {
+				// Half-written by a crash: never a record. The next
+				// Append sets it aside.
+				return out, nil
+			}
 			return out, fmt.Errorf("recovery log line %d is malformed", n)
 		}
 		if rec.Prev != prev {
@@ -171,7 +240,6 @@ func Verify(dir string) ([]Record, error) {
 		prev = hashLine(line)
 		out = append(out, rec)
 	}
-	return out, scanner.Err()
 }
 
 // Unfinished returns the started records that have no finished record.
