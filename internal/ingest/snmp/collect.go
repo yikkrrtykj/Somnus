@@ -300,16 +300,28 @@ func walkColumns(ctx context.Context, s *Session, maxRows int, cols ...OID) tabl
 }
 
 func sortedIndexes[T any](m map[string]T) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
+	// Each index is parsed once, not twice per comparison (n parses
+	// instead of n log n on large FDB/ARP tables).
+	type key struct {
+		s string
+		o OID
 	}
-	sort.Slice(keys, func(i, j int) bool {
-		a, _ := ParseOID(keys[i])
-		b, _ := ParseOID(keys[j])
-		return a.Compare(b) < 0
+	ks := make([]key, 0, len(m))
+	for k := range m {
+		o, _ := ParseOID(k)
+		ks = append(ks, key{k, o})
+	}
+	sort.Slice(ks, func(i, j int) bool {
+		if c := ks[i].o.Compare(ks[j].o); c != 0 {
+			return c < 0
+		}
+		return ks[i].s < ks[j].s
 	})
-	return keys
+	out := make([]string, len(ks))
+	for i, k := range ks {
+		out[i] = k.s
+	}
+	return out
 }
 
 func singleIndex(idx string) (int, bool) {
