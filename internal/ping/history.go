@@ -535,6 +535,10 @@ func (h *Historian) flightKey(ws string, v *View, req HistoryRequest, interval f
 // using bounded Singleflight across identical concurrent requests.
 func (h *Historian) Read(ctx context.Context, ws string, v *View, req HistoryRequest, interval func(job string) time.Duration) (HistoryResult, error) {
 	h.Init()
+	if err := ctx.Err(); err != nil {
+		// The caller is gone: do not take a read slot or start a query for it.
+		return HistoryResult{}, err
+	}
 	fk := h.flightKey(ws, v, req, interval)
 
 	h.mu.Lock()
