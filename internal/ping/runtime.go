@@ -973,7 +973,21 @@ func (r *Runtime) Refresh(ctx context.Context, ws string) {
 		r.failures.Add(1)
 	}
 
-	pubOutcome, pubStatus := r.publishOrRevokeLocked(st, cfg, ws, cviews, results, pubTargets, now)
+	var pubOutcome string
+	var pubStatus PublicationStatus
+	if srcErr["custom-ping"] != "" {
+		// The custom target list could not be read, so this pass does not
+		// know what should be published: leave the file as it is instead of
+		// revoking every custom target until the next good read.
+		if prev := st.current.Load(); prev != nil {
+			pubOutcome, pubStatus = prev.Publication, prev.PublicationStatus
+			pubStatus.RetryPending = true
+		} else {
+			pubOutcome, pubStatus = PublishNotWritten, PublicationStatus{State: PublishNotWritten}
+		}
+	} else {
+		pubOutcome, pubStatus = r.publishOrRevokeLocked(st, cfg, ws, cviews, results, pubTargets, now)
+	}
 	v.Publication = pubOutcome
 	v.PublicationStatus = pubStatus
 	if r.fenced(st, gen) {

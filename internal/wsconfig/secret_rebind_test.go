@@ -1,0 +1,47 @@
+package wsconfig_test
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+)
+
+// A kept secret is bound to where it is sent, not only to its JSON path: a
+// user who may edit the configuration but never sees secrets must not be
+// able to point the DHCP device (or an integration URL) at a host of their
+// choice and keep the stored password.
+func TestKeptSecretRefusedWhenDestinationChanges(t *testing.T) {
+	ctx := context.Background()
+	f := newFx(t)
+	dhcp := func(addr string, port int, pw map[string]any) json.RawMessage {
+		return body(t, func(m map[string]any) {
+			m["diagnostics"].(map[string]any)["dhcp"] = map[string]any{"kind": "cisco_telnet", "address": addr, "port": port, "username": "u",
+				"password": map[string]any{"$secret": pw}}
+		})
+	}
+	d, err := f.svc.SaveDraft(ctx, f.g(), "ev", wsconfig.SaveDraftRequest{Body: dhcp("10.0.0.5", 23, map[string]any{"value": "device-PW-1"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		addr string
+		port int
+	}{{"10.66.66.66", 23}, {"10.0.0.5", 2323}} {
+		_, err := f.svc.SaveDraft(ctx, f.g(), "ev", wsconfig.SaveDraftRequest{ID: d.ID, ExpectedVersion: 1, Body: dhcp(c.addr, c.port, map[string]any{"keep": true})})
+		if apperr.ReasonOf(err) != wsconfig.ReasonSecretKeepRebound {
+			t.Fatalf("%s:%d with keep: err=%v, want %s", c.addr, c.port, err, wsconfig.ReasonSecretKeepRebound)
+		}
+	}
+	// Same destination: keep still works; a new destination with the
+	// secret entered again is accepted.
+	d2, err := f.svc.SaveDraft(ctx, f.g(), "ev", wsconfig.SaveDraftRequest{ID: d.ID, ExpectedVersion: 1, Body: dhcp("10.0.0.5", 23, map[string]any{"keep": true})})
+	if err != nil {
+		t.Fatalf("unchanged destination with keep: %v", err)
+	}
+	if _, err := f.svc.SaveDraft(ctx, f.g(), "ev", wsconfig.SaveDraftRequest{ID: d2.ID, ExpectedVersion: 2, Body: dhcp("10.0.0.9", 23, map[string]any{"value": "device-PW-2"})}); err != nil {
+		t.Fatalf("new destination with a new value: %v", err)
+	}
+}

@@ -510,24 +510,34 @@ func (k kea) Dashboard(ctx context.Context) (Dashboard, error) {
 			}
 		}
 	}
-	get := func(r []json.Number, name string) int {
+	get := func(r []json.Number, name string) (int, bool) {
 		i, ok := col[name]
 		if !ok || i >= len(r) {
-			return 0
+			return 0, false
 		}
 		v, err := r[i].Int64()
 		if err != nil || v < 0 {
-			return 0
+			return 0, false
 		}
 		if v > 1<<31 {
 			v = 1 << 31
 		}
-		return int(v)
+		return int(v), true
 	}
 	for _, s := range cfg.Dhcp4.Subnet4 {
 		p := Pool{Name: s.name(), Subnet: s.Subnet, Range: poolRange(s)}
-		if r, ok := byID[s.ID]; ok {
-			p.Total, p.Leased, p.Declined = get(r, "total-addresses"), get(r, "assigned-addresses"), get(r, "declined-addresses")
+		// R02: a subnet without statistics (command unsupported, subnet
+		// missing from the result set, column missing) is unknown, not 0.
+		r := byID[s.ID]
+		for _, f := range []struct {
+			col, key string
+			dst      *int
+		}{{"total-addresses", "total", &p.Total}, {"assigned-addresses", "leased", &p.Leased}, {"declined-addresses", "declined", &p.Declined}} {
+			v, ok := get(r, f.col)
+			if !ok {
+				p.Unknown = append(p.Unknown, f.key)
+			}
+			*f.dst = v
 		}
 		finish(&p)
 		d.Pools = append(d.Pools, p)

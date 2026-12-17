@@ -236,3 +236,29 @@ func TestProbeHostnameV1Rules(t *testing.T) {
 		}
 	}
 }
+
+// A CNAME that is not on the queried name's chain, with no A record, is
+// no_a after one query; asking the same name again only spins until the
+// budget is spent.
+func TestResolveUnrelatedCNAMEIsNoAWithoutRequery(t *testing.T) {
+	srv := newDNSServer(t, func(string) fakeReply {
+		return fakeReply{answers: []fakeRR{cname("unrelated.example.com", "x.example.com", 60)}}
+	})
+	ans := WireResolver{Servers: []netip.AddrPort{srv.addr()}}.ResolveA(context.Background(), "host.example.com")
+	if ans.Err != DNSErrNoA || srv.queries.Load() != 1 {
+		t.Fatalf("err=%q queries=%d, want no_a after one query", ans.Err, srv.queries.Load())
+	}
+}
+
+// A first nameserver that never answers leaves the next one its share of
+// the budget.
+func TestResolveSilentFirstServerLeavesTimeForSecond(t *testing.T) {
+	dead := newDNSServer(t, func(string) fakeReply { return fakeReply{drop: true} })
+	good := newDNSServer(t, func(name string) fakeReply {
+		return fakeReply{answers: []fakeRR{a(name, "198.51.100.7", 60)}}
+	})
+	ans := WireResolver{Servers: []netip.AddrPort{dead.addr(), good.addr()}}.ResolveA(context.Background(), "host.example.com")
+	if ans.Err != "" || len(ans.IPs) != 1 {
+		t.Fatalf("err=%q ips=%v, want the second server's answer", ans.Err, ans.IPs)
+	}
+}

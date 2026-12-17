@@ -83,7 +83,8 @@ type SeatEntry struct {
 	// confirmed the position (persisted with the seat binding).
 	boundDevice, boundPort string
 	// keepBinding: the confirmed binding in force stays unchanged (port
-	// replaced under the same name and ifIndex).
+	// replaced under the same name and ifIndex, or no FDB evidence this
+	// refresh: lookup failed or unavailable, or retained within grace).
 	keepBinding bool
 }
 
@@ -459,13 +460,16 @@ func (se *SeatEntry) position(ctx context.Context, ws string, sp SeatPort, hasPo
 		return
 	case fdb == nil && se.Retained:
 		se.Position, se.PositionReasons = PositionDeclared, []string{"retained_within_grace"}
+		se.keepBinding = true
 		return
 	case fdb == nil:
 		if se.Source == "wireless_scan" {
 			se.Position, se.PositionReasons = PositionDeclared, []string{"wireless_mac_matched"}
 			return
 		}
+		// No evidence either way: a confirmed binding in force stays.
 		se.Position, se.PositionReasons = PositionUnknown, []string{"fdb_unavailable"}
+		se.keepBinding = true
 		return
 	}
 	locs, err := fdb.LookupFDBEvidence(ctx, ws, se.MAC, pol, now)
@@ -481,6 +485,7 @@ func (se *SeatEntry) position(ctx context.Context, ws string, sp SeatPort, hasPo
 			}
 		}
 		se.Position, se.PositionReasons = PositionDeclared, []string{"retained_within_grace"}
+		se.keepBinding = true
 		return
 	}
 	if err != nil {
@@ -489,7 +494,9 @@ func (se *SeatEntry) position(ctx context.Context, ws string, sp SeatPort, hasPo
 			se.Position, se.PositionReasons = PositionDeclared, []string{"wireless_mac_matched"}
 			return
 		}
+		// A failed lookup is no evidence: a confirmed binding in force stays.
 		se.Position, se.PositionReasons = PositionUnknown, []string{"fdb_lookup_failed"}
+		se.keepBinding = true
 		return
 	}
 	var onSeat, elsewhere, suspectSeat, nonEdge, otherSeatWeak int

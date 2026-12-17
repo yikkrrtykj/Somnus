@@ -25,7 +25,7 @@ type Fetched struct {
 	At       time.Time
 	Series   map[string][]Series
 	Errors   map[string]string
-	ByJob    map[string]string // gateway / resource request errors by job
+	ByJob    map[string]map[string]string // request errors by domain, then job
 	Requests int
 	// DomainAt is when each domain's requests were evaluated.
 	DomainAt map[string]time.Time
@@ -360,7 +360,7 @@ func Build(in BuildInput, now time.Time) *Snapshot {
 		all = append(append([]GatewayTarget{}, gws...), apTargets...)
 	}
 	gat := f.at("gateway")
-	icmp := ComputeGateways(all, f.Series["gateway"], f.ByJob, cfg.ICMP.Quality, cfg.ICMP.Intervals, gat)
+	icmp := ComputeGateways(all, f.Series["gateway"], f.ByJob["gateway"], cfg.ICMP.Quality, cfg.ICMP.Intervals, gat)
 	var infraICMP, apICMP, fwICMP []GatewayResult
 	for _, r := range icmp {
 		switch {
@@ -445,7 +445,7 @@ func Build(in BuildInput, now time.Time) *Snapshot {
 			}
 		}
 	}
-	s.Resources = ComputeResources(cfg.Resources, resSeries, f.ByJob, resAt)
+	s.Resources = ComputeResources(cfg.Resources, resSeries, f.ByJob["resource"], resAt)
 	for i, r := range cfg.Resources {
 		if i < len(s.Resources) {
 			if !b.Active {

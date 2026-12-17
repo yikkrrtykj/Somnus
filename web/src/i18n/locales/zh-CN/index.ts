@@ -416,6 +416,7 @@ const zhCN = {
       lifecycle_changed: "Workspace 生命周期已变化，操作已取消",
       section_managed_by_api: "该配置段由 API 管理",
       secret_keep_without_value: "保留密钥时原值不存在",
+      secret_keep_destination_changed: "发送地址已变化，请重新输入密钥",
       secret_input_invalid: "密钥输入无效",
       config_schema_invalid: "配置结构无效",
       config_too_large: "配置过大",
