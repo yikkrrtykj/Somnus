@@ -53,8 +53,8 @@ type FDBCache struct {
 	devs   map[string]*fdbDevice
 	// macs indexes records by Workspace and MAC: Lookup costs the hits,
 	// not the cache size.
-	macs  map[string]map[string]map[*fdbDevice]int // ws -> mac -> record -> entries of that MAC
-	perWS map[string]int                           // entries per Workspace
+	macs  map[string]map[string]map[*fdbDevice][]int // ws -> mac -> record -> FDB ids of that MAC
+	perWS map[string]int                             // entries per Workspace
 	total int
 	stats FDBCounters
 }
@@ -119,7 +119,7 @@ type fdbDevice struct {
 // within maxAge are ignored and pruned.
 func NewFDBCache(limits FDBLimits, maxAge time.Duration) *FDBCache {
 	return &FDBCache{limits: limits, maxAge: maxAge, devs: map[string]*fdbDevice{},
-		macs: map[string]map[string]map[*fdbDevice]int{}, perWS: map[string]int{}}
+		macs: map[string]map[string]map[*fdbDevice][]int{}, perWS: map[string]int{}}
 }
 
 func devKey(ws, address string) string { return ws + "|" + address }
@@ -155,21 +155,32 @@ type FDBCounters struct {
 func (c *FDBCache) addIndex(d *fdbDevice, k fdbKey, v fdbSeen) {
 	byMAC := c.macs[d.ws]
 	if byMAC == nil {
-		byMAC = map[string]map[*fdbDevice]int{}
+		byMAC = map[string]map[*fdbDevice][]int{}
 		c.macs[d.ws] = byMAC
 	}
 	recs := byMAC[k.mac]
 	if recs == nil {
-		recs = map[*fdbDevice]int{}
+		recs = map[*fdbDevice][]int{}
 		byMAC[k.mac] = recs
 	}
-	recs[d]++
+	recs[d] = append(recs[d], k.fid)
 	d.perPort[v.ifIndex]++
 	c.perWS[d.ws]++
 	c.total++
 	if int64(c.total) > c.stats.PeakEntries {
 		c.stats.PeakEntries = int64(c.total)
 	}
+}
+
+// dropKey removes one k from s (order is not kept).
+func dropKey[K int | arpKey](s []K, k K) []K {
+	for i, x := range s {
+		if x == k {
+			s[i] = s[len(s)-1]
+			return s[:len(s)-1]
+		}
+	}
+	return s
 }
 
 func (c *FDBCache) removeEntry(d *fdbDevice, k fdbKey) {
@@ -182,8 +193,10 @@ func (c *FDBCache) removeEntry(d *fdbDevice, k fdbKey) {
 		delete(d.perPort, v.ifIndex)
 	}
 	if recs := c.macs[d.ws][k.mac]; recs != nil {
-		if recs[d]--; recs[d] <= 0 {
+		if fids := dropKey(recs[d], k.fid); len(fids) == 0 {
 			delete(recs, d)
+		} else {
+			recs[d] = fids
 		}
 		if len(recs) == 0 {
 			delete(c.macs[d.ws], k.mac)
@@ -386,9 +399,11 @@ func (c *FDBCache) Lookup(ws, mac string, now time.Time) []FDBLocation {
 	c.mu.Lock()
 	held := time.Now()
 	var out []FDBLocation
-	for d := range c.macs[ws][mac] {
-		for k, v := range d.entries {
-			if k.mac != mac || now.Sub(v.seen) > c.maxAge {
+	for d, fids := range c.macs[ws][mac] {
+		for _, fid := range fids {
+			k := fdbKey{mac, fid}
+			v, ok := d.entries[k]
+			if !ok || now.Sub(v.seen) > c.maxAge {
 				continue
 			}
 			loc := FDBLocation{Address: d.address, Attribution: FDBUnconfirmed, IfIndex: v.ifIndex, FDBID: k.fid,

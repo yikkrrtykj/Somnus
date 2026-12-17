@@ -1,0 +1,73 @@
+package snmp
+
+import (
+	"fmt"
+	"testing"
+	"time"
+)
+
+// coreSwitch is one switch that holds every MAC of the site (a core):
+// before the per-key index, each Lookup scanned its whole table.
+func coreSwitch(n int) (*FDBCache, *ARPCache, time.Time) {
+	t0 := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	lim := DefaultFDBLimits()
+	lim.MaxPerDevice, lim.MaxEntries = n+16, n+16
+	f := NewFDBCache(lim, 15*time.Minute)
+	fe := make([]FDBEntry, n)
+	for i := range fe {
+		fe[i] = FDBEntry{MAC: fmt.Sprintf("02:00:00:%02x:%02x:%02x", i>>16, (i>>8)&0xff, i&0xff), FDBID: 40 + i%2, IfIndex: 1 + i%48}
+	}
+	attr := FDBAttribution{DeviceID: "core", Epoch: "e1", Confirmed: true}
+	f.Update("ws", "10.0.0.1", attr, t0, fe, true)
+	alim := DefaultARPLimits()
+	alim.MaxPerDevice, alim.MaxEntries = n+16, n+16
+	a := NewARPCache(alim, 15*time.Minute)
+	ae := make([]ARPEntry, n)
+	for i := range ae {
+		ae[i] = ARPEntry{IP: fmt.Sprintf("10.%d.%d.%d", i>>16, (i>>8)&0xff, i&0xff), MAC: fe[i].MAC, IfIndex: 1}
+	}
+	a.Update("ws", "10.0.0.1", attr, t0, ae, true)
+	return f, a, t0
+}
+
+// Lookups by key return exactly the entries of that key, also after an
+// entry moves port (remove and re-add) and after entries expire.
+func TestIndexedLookupsReturnOnlyTheirKey(t *testing.T) {
+	f, a, t0 := coreSwitch(2000)
+	mac := "02:00:00:00:00:07"
+	if got := f.Lookup("ws", mac, t0); len(got) != 1 || got[0].FDBID != 41 || got[0].IfIndex != 8 {
+		t.Fatalf("fdb lookup: %+v", got)
+	}
+	// The same MAC learned in a second FDB on another port.
+	f.Update("ws", "10.0.0.1", FDBAttribution{DeviceID: "core", Epoch: "e1", Confirmed: true}, t0.Add(time.Minute),
+		[]FDBEntry{{MAC: mac, FDBID: 41, IfIndex: 9}, {MAC: mac, FDBID: 99, IfIndex: 3}}, false)
+	got := f.Lookup("ws", mac, t0.Add(time.Minute))
+	if len(got) != 2 || got[0].FDBID != 41 || got[0].IfIndex != 9 || got[1].FDBID != 99 {
+		t.Fatalf("fdb lookup after move: %+v", got)
+	}
+	if got := a.LookupByMAC("ws", mac, t0); len(got) != 1 || got[0].IP != "10.0.0.7" {
+		t.Fatalf("arp by mac: %+v", got)
+	}
+	if got := a.LookupByIP("ws", "10.0.0.7", t0); len(got) != 1 || got[0].MAC != mac {
+		t.Fatalf("arp by ip: %+v", got)
+	}
+	if got := f.Lookup("ws", "02:00:00:00:00:08", t0.Add(time.Hour)); len(got) != 0 {
+		t.Fatalf("expired entry returned: %+v", got)
+	}
+}
+
+func BenchmarkFDBLookupCoreSwitch(b *testing.B) {
+	f, _, t0 := coreSwitch(50000)
+	b.ReportAllocs()
+	for b.Loop() {
+		f.Lookup("ws", "02:00:00:00:30:39", t0)
+	}
+}
+
+func BenchmarkARPLookupByMACCoreSwitch(b *testing.B) {
+	_, a, t0 := coreSwitch(50000)
+	b.ReportAllocs()
+	for b.Loop() {
+		a.LookupByMAC("ws", "02:00:00:00:30:39", t0)
+	}
+}
