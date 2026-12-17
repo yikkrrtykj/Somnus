@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Pool levels (V1 cisco_dhcp.py: bad >= 90 %, warn >= 80 %).
@@ -205,13 +206,24 @@ var (
 // number reads "<label> : <n>"; ok is false when the device did not
 // print it.
 func number(block, label string) (int, bool) {
-	re := regexp.MustCompile(`(?im)^\s*` + regexp.QuoteMeta(label) + `\s*:\s*(\d+)\s*$`)
-	m := re.FindStringSubmatch(block)
+	m := labelRE(`(?im)^\s*` + regexp.QuoteMeta(label) + `\s*:\s*(\d+)\s*$`).FindStringSubmatch(block)
 	if m == nil {
 		return 0, false
 	}
 	n, err := strconv.Atoi(m[1])
 	return n, err == nil
+}
+
+// labelREs caches the per-label patterns: the labels are a fixed set,
+// and compiling one per call cost more than the match.
+var labelREs sync.Map // pattern -> *regexp.Regexp
+
+func labelRE(pattern string) *regexp.Regexp {
+	if re, ok := labelREs.Load(pattern); ok {
+		return re.(*regexp.Regexp)
+	}
+	re, _ := labelREs.LoadOrStore(pattern, regexp.MustCompile(pattern))
+	return re.(*regexp.Regexp)
 }
 
 func clean(text string) string { return strings.ReplaceAll(text, "\r", "") }
@@ -314,7 +326,7 @@ func ParseCiscoExcluded(text string) []string {
 
 // parseRange reads "a - b".
 func parseRange(r string) (uint32, uint32, bool) {
-	m := regexp.MustCompile(`^\s*(\d{1,3}(?:\.\d{1,3}){3})\s*-\s*(\d{1,3}(?:\.\d{1,3}){3})\s*$`).FindStringSubmatch(r)
+	m := keaPoolRange.FindStringSubmatch(r) // the same "a - b" pattern
 	if m == nil {
 		return 0, 0, false
 	}
@@ -468,7 +480,7 @@ func MarkPoolsUnknown(pools []Pool, keys ...string) {
 func ParseCiscoStatistics(text string) Statistics {
 	src := clean(text)
 	val := func(label string) int {
-		m := regexp.MustCompile(`(?im)^\s*` + regexp.QuoteMeta(label) + `\s+(\d+)\s*$`).FindStringSubmatch(src)
+		m := labelRE(`(?im)^\s*` + regexp.QuoteMeta(label) + `\s+(\d+)\s*$`).FindStringSubmatch(src)
 		if m == nil {
 			return 0
 		}

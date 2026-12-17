@@ -94,6 +94,7 @@ var (
 	usernameRE   = regexp.MustCompile(`(?im)^[ \t]*(?:user ?name|login):[ \t]*$`)
 	passwordRE   = regexp.MustCompile(`(?im)^[ \t]*password:[ \t]*$`)
 	rejectedRE   = regexp.MustCompile(`(?i)(?:login invalid|authentication failed|access denied|% bad passwords?|% bad secrets?|% error in authentication)`)
+	privilegeRE  = regexp.MustCompile(`(?i)privilege\s+level\s+(?:is\s+)?(\d+)`)
 	lastPromptRE = regexp.MustCompile(`^[A-Za-z0-9_.:/()\[\]-]+[>#]\s*$`)
 )
 
@@ -282,7 +283,7 @@ func (s *cliSession) command(cmd string) (string, error) {
 
 // privilege parses "show privilege".
 func privilege(out string) (int, bool) {
-	m := regexp.MustCompile(`(?i)privilege\s+level\s+(?:is\s+)?(\d+)`).FindStringSubmatch(out)
+	m := privilegeRE.FindStringSubmatch(out)
 	if m == nil {
 		return 0, false
 	}
