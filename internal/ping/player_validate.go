@@ -60,13 +60,15 @@ func (r *Runtime) ValidatePlayerTargets(ctx context.Context, ws string, ts []Tar
 			if err != nil {
 				return nil, nil, err
 			}
+			// Only enabled custom targets hold an address; a disabled one
+			// (and the stale DNS state it leaves) frees it for players.
 			for _, c := range customs {
+				if !c.Enabled {
+					continue
+				}
 				if c.Kind == KindIPv4 {
 					occupied[c.Address] = PlayerOccupiedCustom
-				}
-			}
-			for _, s := range states {
-				if s.IP != "" {
+				} else if s := states[c.ID]; s.IP != "" {
 					occupied[s.IP] = PlayerOccupiedCustom
 				}
 			}

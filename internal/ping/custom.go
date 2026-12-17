@@ -684,12 +684,17 @@ func (s *CustomStore) History(ctx context.Context, ws, id string, cursor int64) 
 	return out, more, rows.Err()
 }
 
+// customWindowLimit caps the windows one custom target history read may use.
+// A read that would need more is refused explicitly instead of silently
+// dropping the newest windows.
+const customWindowLimit = 1000
+
 // Windows returns every resolution window of the Workspace overlapping
 // [from, to] (history queries split by generation, B3-3).
 func (s *CustomStore) Windows(ctx context.Context, ws, id string, from, to time.Time) ([]Segment, error) {
 	rows, err := s.Store.Reader().QueryContext(ctx, `SELECT generation, ip, started_at, ended_at, sample_not_before FROM dns_generations
-		WHERE workspace_id=? AND target_id=? AND started_at <= ? AND (ended_at IS NULL OR ended_at >= ?) ORDER BY generation LIMIT 1000`,
-		ws, id, epoch(to), epoch(from))
+		WHERE workspace_id=? AND target_id=? AND started_at <= ? AND (ended_at IS NULL OR ended_at >= ?) ORDER BY generation LIMIT ?`,
+		ws, id, epoch(to), epoch(from), customWindowLimit+1)
 	if err != nil {
 		return nil, err
 	}
@@ -716,7 +721,13 @@ func (s *CustomStore) Windows(ctx context.Context, ws, id string, from, to time.
 		}
 		out = append(out, sg)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(out) > customWindowLimit {
+		return nil, ErrHistoryWindowBudget()
+	}
+	return out, nil
 }
 
 // Bounds of a segment (zero end: open).
@@ -738,8 +749,8 @@ func (s *CustomStore) EndpointWindows(ctx context.Context, ws, id string, from, 
 		rows, err := tx.QueryContext(ctx, `SELECT endpoint_revision, window_seq, kind, name, grp, address, started_at, ended_at, sample_not_before
 			FROM custom_ping_endpoint_windows
 			WHERE workspace_id=? AND target_id=? AND started_at <= ? AND (ended_at IS NULL OR ended_at >= ?)
-			ORDER BY started_at, endpoint_revision, window_seq LIMIT 1000`,
-			ws, id, epoch(to), epoch(from))
+			ORDER BY started_at, endpoint_revision, window_seq LIMIT ?`,
+			ws, id, epoch(to), epoch(from), customWindowLimit+1)
 		if err != nil {
 			return err
 		}
@@ -762,9 +773,18 @@ func (s *CustomStore) EndpointWindows(ctx context.Context, ws, id string, from, 
 			}
 			out = append(out, ew)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if len(out) > customWindowLimit {
+			return ErrHistoryWindowBudget()
+		}
+		return nil
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // TargetHistoryMeta returns current custom target metadata or historical
