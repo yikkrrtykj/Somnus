@@ -69,7 +69,8 @@ type bucket struct {
 //     no password to guess, so eviction cannot weaken protection of a real
 //     account.
 //   - Clients: a token bucket per client key (rate limit, not lockout).
-//     X-Forwarded-For and similar headers are never trusted; loopback
+//     The address comes from the connection, or from a configured proxy
+//     header on loopback connections only (httpapi); loopback
 //     (127.0.0.0/8, ::1) is a single key. When the client table is full,
 //     unseen clients share one overflow bucket (bounded, fail-safe).
 //   - Hashing: at most HashConcurrency password checks run at once.

@@ -42,7 +42,7 @@ func (a *App) dhcpProvider(ctx context.Context, ws string) (dhcp.Config, string,
 	if cfg.Kind == "" {
 		return cfg, fp, nil
 	}
-	sealer := keyringSealer{a.Keys}
+	sealer := a.sealer()
 	if cfg.Credentials.Password, _, err = wsconfig.OpenField(sealer, ws, "/diagnostics/dhcp/password", src.Password); err != nil {
 		return dhcp.Config{}, "", err
 	}

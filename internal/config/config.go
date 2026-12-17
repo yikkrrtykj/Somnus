@@ -74,8 +74,14 @@ type Config struct {
 	// moves with time even without data changes (must be < snapshot_ttl).
 	SnapshotRefreshInterval Duration `json:"snapshot_refresh_interval"`
 
-	// AllowedHosts restricts the HTTP Host header; empty allows any.
+	// AllowedHosts restricts the HTTP Host header to the listed names; empty
+	// accepts IP addresses and localhost only.
 	AllowedHosts []string `json:"allowed_hosts"`
+	// TrustedProxyHeader names the header ("X-Forwarded-For" or
+	// "X-Real-IP") that a reverse proxy on this host sets with the browser's
+	// address. It is read only on connections from loopback, so login rate
+	// limits count each browser instead of the proxy. Empty trusts no header.
+	TrustedProxyHeader string `json:"trusted_proxy_header"`
 	// LoginClientBurst / LoginClientRefill rate-limit login attempts per
 	// client address (loopback is one client).
 	LoginClientBurst  int      `json:"login_client_burst"`
@@ -376,6 +382,11 @@ func (c Config) Validate() error {
 		if host == "" || strings.ContainsAny(host, "/:@ ") {
 			problems = append(problems, "allowed_hosts entries must be bare host names or IPv4 addresses")
 		}
+	}
+	switch c.TrustedProxyHeader {
+	case "", "X-Forwarded-For", "X-Real-IP":
+	default:
+		problems = append(problems, "trusted_proxy_header must be empty, X-Forwarded-For or X-Real-IP")
 	}
 	if c.ReadConnections < 1 || c.ReadConnections > 32 {
 		problems = append(problems, "read_connections must be 1..32")

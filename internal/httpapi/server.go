@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -79,9 +80,13 @@ type Deps struct {
 	Metrics        *prom.Service
 	Logger         *slog.Logger
 	AllowedOrigins []string
-	// AllowedHosts, when set, restricts the Host header (DNS rebinding
-	// protection). Empty allows any host.
+	// AllowedHosts, when set, lists the only accepted Host names (DNS
+	// rebinding protection). Empty accepts IP addresses and localhost only.
 	AllowedHosts []string
+	// TrustedProxyHeader ("X-Forwarded-For" or "X-Real-IP") carries the
+	// browser's address set by a reverse proxy on this host; it is read only
+	// on loopback connections. Empty trusts no header.
+	TrustedProxyHeader string
 	// CursorKey signs pagination cursors; empty generates a per-process key.
 	CursorKey      []byte
 	SecureCookies  bool
@@ -372,10 +377,27 @@ func (w *statusWriter) WriteHeader(status int) {
 // Unwrap lets http.ResponseController reach Flush and write deadlines.
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-func clientAddress(r *http.Request) string {
+// clientAddress is the address login and kiosk rate limits count. Behind a
+// reverse proxy on this host every request comes from loopback, so the
+// configured proxy header is used instead, only on loopback connections
+// (anyone else could forge it). X-Forwarded-For takes the last entry, the
+// one the local proxy appended.
+func (s *Server) clientAddress(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	peer, err := netip.ParseAddr(host)
+	if s.deps.TrustedProxyHeader == "" || err != nil || !peer.Unmap().IsLoopback() {
+		return host
+	}
+	values := r.Header.Values(s.deps.TrustedProxyHeader)
+	if len(values) == 0 {
+		return host
+	}
+	parts := strings.Split(values[len(values)-1], ",")
+	if fwd, err := netip.ParseAddr(strings.TrimSpace(parts[len(parts)-1])); err == nil {
+		return fwd.Unmap().String()
 	}
 	return host
 }
@@ -474,12 +496,18 @@ func (s *Server) deny(r *http.Request, rc *requestContext, route Route, reason s
 	}
 }
 
+// hostAllowed guards against DNS rebinding: a rebinding page reaches the
+// loopback listener under its own domain name. With allowed_hosts set only
+// the listed names pass; left empty, literal IP addresses and localhost
+// pass (SSH tunnels, a proxy reached by address) and any other name is
+// refused.
 func (s *Server) hostAllowed(host string) bool {
-	if len(s.deps.AllowedHosts) == 0 {
-		return true
-	}
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
+	}
+	if len(s.deps.AllowedHosts) == 0 {
+		_, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(host, "["), "]"))
+		return err == nil || strings.EqualFold(host, "localhost")
 	}
 	for _, allowed := range s.deps.AllowedHosts {
 		if strings.EqualFold(host, allowed) {

@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/backupkey"
@@ -26,12 +28,30 @@ import (
 // revision so the apply operation can recover it.
 
 // keyringSealer seals configuration secrets with a key derived from the
-// instance keyring per Workspace (salt) and purpose.
-type keyringSealer struct{ k *backupkey.Keyring }
+// instance keyring per Workspace (salt) and purpose. Secrets sealed under
+// a since-revoked backup key still open (revocation is about trusting
+// backups, not about live device credentials); this is logged once so the
+// operator can enter the secret again, which seals it under the active key.
+type keyringSealer struct {
+	k   *backupkey.Keyring
+	log *slog.Logger
+}
+
+// revokedSecretWarned keeps the warning to once per Workspace and key id.
+var revokedSecretWarned sync.Map
+
+func (a *App) sealer() keyringSealer { return keyringSealer{a.Keys, a.Logger} }
 
 func (s keyringSealer) KeyID() string { return s.k.ActiveID() }
 func (s keyringSealer) Key(kid, ws string) ([]byte, error) {
-	return s.k.DeriveKey(kid, []byte(ws), "monitor-v2 config secret")
+	key, revoked, err := s.k.DeriveOpenKey(kid, []byte(ws), "monitor-v2 config secret")
+	if err == nil && revoked && s.log != nil {
+		if _, seen := revokedSecretWarned.LoadOrStore(ws+"\x00"+kid, true); !seen {
+			s.log.Warn("configuration secret is sealed under a revoked backup key; enter it again to re-seal it under the active key",
+				"workspace", ws, "key_id", kid)
+		}
+	}
+	return key, err
 }
 
 // lastApplied keeps, per module, the entries each Workspace last ran with
@@ -374,7 +394,7 @@ func (a *App) newConfig() {
 		}
 	}
 	a.Exec = &wsconfig.Executor{Store: a.Store, Audit: a.Auth.SystemAudit, OnRevision: onRevision}
-	a.ConfigSvc = &wsconfig.Service{Store: a.Store, Sealer: keyringSealer{a.Keys}, Env: collect.OSEnv(), Kick: a.Exec.Kick, OnRevision: onRevision}
+	a.ConfigSvc = &wsconfig.Service{Store: a.Store, Sealer: a.sealer(), Env: collect.OSEnv(), Kick: a.Exec.Kick, OnRevision: onRevision}
 	// The import gate decides before any side effect of the transition: a
 	// refused enable reports the import operation's real state (the
 	// in-flight cancellation below would otherwise be seen as "failed").

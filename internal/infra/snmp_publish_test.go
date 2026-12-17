@@ -81,3 +81,51 @@ func TestSNMPTargetDirPublishAndCleanup(t *testing.T) {
 		t.Fatalf("expected orphan files removed, got %v", entries)
 	}
 }
+
+// TestSNMPTargetDirScrapesSharedDeviceOnce: a switch that two Workspaces
+// configure is written into one file_sd file only (the first Workspace in
+// ID order), so Prometheus polls it once; when that Workspace goes away,
+// the other one publishes it.
+func TestSNMPTargetDirScrapesSharedDeviceOnce(t *testing.T) {
+	sub := filepath.Join(t.TempDir(), "snmp")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := infra.OpenSNMPTargetDir(sub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := func(ws, name string) infra.Config {
+		return infra.Config{WorkspaceID: ws, Resources: []infra.Resource{
+			{ID: "res:core", ResourceFile: infra.ResourceFile{Name: name, Address: "192.0.2.1", Vendor: "cisco"}},
+			{ID: "res:own", ResourceFile: infra.ResourceFile{Name: name + "-own", Address: "192.0.2." + map[string]string{"ws-a": "2", "ws-b": "3"}[ws], Vendor: "cisco"}},
+		}}
+	}
+	count := func() map[string]int {
+		t.Helper()
+		n := map[string]int{}
+		for _, ws := range []string{"ws-a", "ws-b"} {
+			raw, err := os.ReadFile(dir.FilePath("infra-switch-resources", ws))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, addr := range []string{"192.0.2.1", "192.0.2.2", "192.0.2.3"} {
+				n[addr+"@"+ws] += strings.Count(string(raw), `"`+addr+`"`)
+			}
+		}
+		return n
+	}
+	if err := dir.Sync([]infra.Config{cfg("ws-b", "core-b"), cfg("ws-a", "core-a")}); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(); got["192.0.2.1@ws-a"] != 1 || got["192.0.2.1@ws-b"] != 0 || got["192.0.2.2@ws-a"] != 1 || got["192.0.2.3@ws-b"] != 1 {
+		t.Fatalf("shared device must be published once, by ws-a: %v", got)
+	}
+	if err := dir.Sync([]infra.Config{cfg("ws-b", "core-b")}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(dir.FilePath("infra-switch-resources", "ws-b"))
+	if err != nil || !strings.Contains(string(raw), `"192.0.2.1"`) {
+		t.Fatalf("ws-b must take over the shared device: err=%v body=%s", err, raw)
+	}
+}
