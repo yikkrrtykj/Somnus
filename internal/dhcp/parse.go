@@ -132,9 +132,11 @@ func formatMAC(hex string) string {
 	return b.String()
 }
 
+var macSeparators = strings.NewReplacer(".", "", ":", "", "-", "")
+
 // normalizeMAC accepts aabb.ccdd.eeff, aa:bb:cc:dd:ee:ff or aa-bb-...; "" otherwise.
 func normalizeMAC(s string) string {
-	hex := strings.ToLower(strings.NewReplacer(".", "", ":", "", "-", "").Replace(s))
+	hex := strings.ToLower(macSeparators.Replace(s))
 	if len(hex) != 12 {
 		return ""
 	}
