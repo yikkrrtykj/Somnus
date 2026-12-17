@@ -678,6 +678,9 @@ func mayBindB0Device(cat string) bool {
 	return cat == CategoryLAN || cat == CategoryServer || cat == CategoryAP
 }
 
+// commitTimeout bounds the final commit section of a refresh.
+var commitTimeout = 15 * time.Second
+
 // Refresh recomputes one Workspace and publishes the result if its
 // configuration generation and workspace status are still current.
 func (r *Runtime) Refresh(ctx context.Context, ws string) {
@@ -826,6 +829,11 @@ func (r *Runtime) Refresh(ctx context.Context, ws string) {
 		gate.RLock()
 		defer gate.RUnlock()
 	}
+	// The section holds st.commit and the custom target gate, which block
+	// Apply and every custom target change: its database and file work is
+	// bounded so a stuck read cannot hold them indefinitely.
+	ctx, cancelCommit := context.WithTimeout(ctx, commitTimeout)
+	defer cancelCommit()
 	if r.fenced(st, gen) {
 		return
 	}
