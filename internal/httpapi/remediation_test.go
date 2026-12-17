@@ -254,6 +254,24 @@ func TestHostAllowlistAndSnapshotNotReady(t *testing.T) {
 			t.Errorf("host %q: %d want %d", host, resp.StatusCode, want)
 		}
 	}
+
+	// Without allowed_hosts only IP addresses and localhost reach the API:
+	// a DNS rebinding page arrives under its own domain name.
+	open := httptest.NewServer(httpapi.New(httpapi.Deps{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}).Handler())
+	defer open.Close()
+	for host, want := range map[string]int{"127.0.0.1:8080": 200, "[::1]:8080": 200, "localhost": 200, "LocalHost:8080": 200,
+		"192.0.2.7": 200, "attacker.example": 400, "localhost.attacker.example": 400, "monitor.local": 400} {
+		req, _ := http.NewRequest("GET", open.URL+"/healthz", nil)
+		req.Host = host
+		resp, err := open.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("default hosts, host %q: %d want %d", host, resp.StatusCode, want)
+		}
+	}
 }
 
 // R-04: the read path of snapshot and bigscreen, broken down by component.

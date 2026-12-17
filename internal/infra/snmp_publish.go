@@ -150,12 +150,31 @@ func renderSNMPFileSD(ws string, items []snmpFileSDTarget) ([]byte, error) {
 
 // Sync atomically writes file_sd SNMP target files for all active Workspaces and
 // removes stale/orphan files for deactivated Workspaces or cleared jobs.
+//
+// A device that several Workspaces configure for the same job is scraped
+// once: only the first Workspace in ID order publishes it. Readers select
+// by target_ip, so every Workspace still sees the series, and the device
+// is not polled twice per interval.
 func (d SNMPTargetDir) Sync(cfgs []Config) error {
 	byWS := make(map[string]map[string][]snmpFileSDTarget, len(cfgs))
 	wss := make([]string, 0, len(cfgs))
 	for _, cfg := range cfgs {
 		byWS[cfg.WorkspaceID] = extractSNMPJobTargets(cfg)
 		wss = append(wss, cfg.WorkspaceID)
+	}
+	sort.Strings(wss)
+	published := map[[2]string]bool{} // job, address
+	for _, ws := range wss {
+		for job, items := range byWS[ws] {
+			kept := items[:0:0]
+			for _, it := range items {
+				if k := [2]string{job, it.addr}; !published[k] {
+					published[k] = true
+					kept = append(kept, it)
+				}
+			}
+			byWS[ws][job] = kept
+		}
 	}
 	return d.d.SyncJobs(StandaloneSNMPJobs, wss, func(ws, job string) ([]byte, error) {
 		items := byWS[ws][job]

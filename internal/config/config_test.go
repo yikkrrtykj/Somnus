@@ -52,6 +52,7 @@ func TestValidationRejectsUnsafeOrInvalidValues(t *testing.T) {
 		"infra tick 0":     `{"data_dir": "/d", "infra_refresh_interval": "500ms"}`,
 		"infra tick 31s":   `{"data_dir": "/d", "infra_refresh_interval": "31s"}`,
 		"relative ap dir":  `{"data_dir": "/d", "infra_ap_target_dir": "targets"}`,
+		"proxy header":     `{"data_dir": "/d", "trusted_proxy_header": "X-Client-IP"}`,
 	}
 	for name, body := range cases {
 		if _, err := Load(write(t, body), nil); err == nil {
@@ -60,6 +61,9 @@ func TestValidationRejectsUnsafeOrInvalidValues(t *testing.T) {
 	}
 	if _, err := Load(write(t, `{"data_dir": "/d", "listen": "[::1]:18090"}`), nil); err != nil {
 		t.Fatalf("IPv6 loopback rejected: %v", err)
+	}
+	if cfg, err := Load(write(t, `{"data_dir": "/d", "trusted_proxy_header": "X-Forwarded-For"}`), nil); err != nil || cfg.TrustedProxyHeader != "X-Forwarded-For" {
+		t.Fatalf("trusted_proxy_header: %+v %v", cfg.TrustedProxyHeader, err)
 	}
 	big := `{"data_dir": "/d", "log_level": "` + strings.Repeat("x", MaxFileBytes) + `"}`
 	if _, err := Load(write(t, big), nil); err == nil || !strings.Contains(err.Error(), "1 MiB") {

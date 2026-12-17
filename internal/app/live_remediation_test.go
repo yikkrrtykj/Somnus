@@ -129,7 +129,7 @@ func TestB3R06ZeroIOHealthSourceAndAsyncRefreshHealth(t *testing.T) {
 
 	for i := 0; i < 20; i++ {
 		rr := httptest.NewRecorder()
-		a.API.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/healthz", nil))
+		a.API.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "http://127.0.0.1:8080/healthz", nil))
 	}
 	a.RefreshHealth(ctx)
 	hs, ok := src("demo")

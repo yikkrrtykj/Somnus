@@ -179,6 +179,24 @@ func (k *Keyring) DeriveKey(kid string, salt []byte, purpose string) ([]byte, er
 	return hkdf.Key(sha256.New, secret, salt, purpose, 32)
 }
 
+// DeriveOpenKey is DeriveKey for opening data that the instance itself
+// keeps live (configuration secrets), not backups: a revoked key still
+// derives, and revoked reports it, so revoking a backup key never makes
+// stored device credentials unreadable. New data is always sealed under
+// the active key, so a secret moves off a revoked key when it is entered
+// again.
+func (k *Keyring) DeriveOpenKey(kid string, salt []byte, purpose string) (key []byte, revoked bool, err error) {
+	if kid == "" || strings.ContainsAny(kid, `/\.`) {
+		return nil, false, ErrUntrusted
+	}
+	secret, err := k.load(kid)
+	if err != nil {
+		return nil, false, ErrUntrusted
+	}
+	key, err = hkdf.Key(sha256.New, secret, salt, purpose, 32)
+	return key, k.revoked[kid], err
+}
+
 // checkPrivateDir refuses anything but a directory owned by this user with
 // mode 0700 or stricter.
 func checkPrivateDir(dir string) error {

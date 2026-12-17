@@ -79,7 +79,7 @@ func (a *App) alertChannel(ctx context.Context, ws string) (notify.Channel, erro
 	if err != nil {
 		agg = wsconfig.Default()
 	}
-	return channelOf(agg, ws, keyringSealer{a.Keys})
+	return channelOf(agg, ws, a.sealer())
 }
 
 func channelOf(agg wsconfig.Aggregate, ws string, sealer wsconfig.Sealer) (notify.Channel, error) {

@@ -108,7 +108,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, _ *requestContext
 	if err := decodeJSON(r, w, &req); err != nil {
 		return err
 	}
-	session, err := s.deps.Auth.Login(r.Context(), req.Username, req.Password, clientAddress(r))
+	session, err := s.deps.Auth.Login(r.Context(), req.Username, req.Password, s.clientAddress(r))
 	if err != nil {
 		return err
 	}
@@ -126,7 +126,7 @@ func (s *Server) kioskExchange(w http.ResponseWriter, r *http.Request, _ *reques
 	if err := decodeJSON(r, w, &req); err != nil {
 		return err
 	}
-	session, err := s.deps.Auth.ExchangeKiosk(r.Context(), req.Token, clientAddress(r))
+	session, err := s.deps.Auth.ExchangeKiosk(r.Context(), req.Token, s.clientAddress(r))
 	if err != nil {
 		return err
 	}
