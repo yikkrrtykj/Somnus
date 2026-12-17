@@ -356,6 +356,10 @@ func ParseFile(r io.Reader) (Plan, error) {
 }
 
 // Validate checks one Workspace configuration.
+// MaxScrapeInterval is the longest firewall or switch scrape interval
+// whose samples still yield rates.
+const MaxScrapeInterval = 30 * time.Second
+
 func Validate(w WorkspaceFile) (Config, error) {
 	c := Config{WorkspaceID: w.ID, FirewallScrapeInterval: w.FirewallScrapeInterval.D(), SwitchIfmibInterval: w.SwitchIfmibInterval.D()}
 	if c.FirewallScrapeInterval == 0 {
@@ -365,8 +369,10 @@ func Validate(w WorkspaceFile) (Config, error) {
 		c.SwitchIfmibInterval = 30 * time.Second
 	}
 	for _, d := range []time.Duration{c.FirewallScrapeInterval, c.SwitchIfmibInterval} {
-		if d < time.Second || d > 5*time.Minute || d%time.Second != 0 {
-			return c, errors.New("scrape intervals must be whole seconds between 1s and 5m")
+		// WAN rates need two samples inside their 1 min window and the BC
+		// step rates a step within 45 s: a longer interval never rates.
+		if d < time.Second || d > MaxScrapeInterval || d%time.Second != 0 {
+			return c, errors.New("scrape intervals must be whole seconds between 1s and 30s")
 		}
 	}
 	if err := c.validateISP(w.ISP); err != nil {
@@ -458,10 +464,12 @@ func Validate(w WorkspaceFile) (Config, error) {
 			return c, fmt.Errorf("gateway %q: name, known kind and IPv4 address are required", g.Name)
 		}
 		key := g.Kind + "|" + a
-		if seenGW[key] || names[g.Name] {
+		// Kinds sharing a job (distribution, stage) probe one target: the
+		// same address under both would be counted twice.
+		if seenGW[job+"|"+a] || names[g.Name] {
 			return c, fmt.Errorf("gateway %q repeated", g.Name)
 		}
-		seenGW[key], names[g.Name] = true, true
+		seenGW[job+"|"+a], names[g.Name] = true, true
 		g.Address = a
 		isKey := g.Kind != "remote"
 		if g.Key != nil {

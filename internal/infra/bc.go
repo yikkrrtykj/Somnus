@@ -364,11 +364,8 @@ func ComputeBC(domain string, items []bcItem, series []Series, fetchErr string, 
 		if last, ok := latest(curOper); ok {
 			u, okU := valueAt(upS, last.At)
 			if okU && u == 1 && now.Sub(last.At) <= j.maxAge && !last.At.After(now) {
-				switch last.V {
-				case 1:
-					card.InterfaceStatus = "up"
-				case 2, 6, 7:
-					card.InterfaceStatus = "down"
+				if st := operStatus(last.V); st != "" {
+					card.InterfaceStatus = st
 				}
 				if card.InterfaceStatus != "unknown" {
 					s := stamp(last.At)

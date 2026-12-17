@@ -424,7 +424,7 @@ func ComputeWireless(enabled bool, set APTargetSet, series []Series, fetchErr st
 		case "down":
 			w.ICMP.Down++
 			w.Anomalies = append(w.Anomalies, "ap_icmp_down:"+r.Address)
-		case "lossy":
+		case Degraded: // loss or RTT over threshold (the "lossy" count)
 			w.ICMP.Lossy++
 		case "stale":
 			w.ICMP.Stale++

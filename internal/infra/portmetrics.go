@@ -448,11 +448,8 @@ func computePort(sub PortSubject, bind Bindings, ts *targetSeries, rules RateRul
 	// Status: the newest sample of the current segment, from a successful
 	// scrape, within the max age.
 	if s, ok := newestCurrent(oper, current, scraped); ok && now.Sub(s.At) <= PortMaxAge {
-		switch s.V {
-		case 1:
-			m.Status = "up"
-		case 2:
-			m.Status = "down"
+		if st := operStatus(s.V); st != "" {
+			m.Status = st
 		}
 		at := stamp(s.At)
 		m.SampledAt = &at
@@ -579,4 +576,18 @@ func directionReason(d Direction) string {
 		return d.Reason
 	}
 	return "insufficient_samples"
+}
+
+// operStatus maps ifOperStatus to up/down; notPresent (6) and
+// lowerLayerDown (7) are down; the other values are unknown ("").
+// Shared by the port metrics and the BC cards so a port never reads down
+// in one view and unknown in the other.
+func operStatus(v float64) string {
+	switch v {
+	case 1:
+		return "up"
+	case 2, 6, 7:
+		return "down"
+	}
+	return ""
 }
