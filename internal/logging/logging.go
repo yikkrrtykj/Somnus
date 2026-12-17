@@ -13,11 +13,17 @@ const Redacted = "[REDACTED]"
 var sensitiveFragments = []string{
 	"password", "passwd", "secret", "token", "community", "authorization",
 	"cookie", "session", "credential", "apikey", "api_key", "private_key", "hmac",
+	"pwd", "passphrase", "psk",
 }
 
 // IsSensitiveKey reports whether a log attribute key must never carry a value.
 func IsSensitiveKey(key string) bool {
 	lower := strings.ToLower(key)
+	// "pass" alone is too common a fragment (passive, bypass), so only a
+	// whole "pass" word counts: pass, ftp_pass, pass_hash.
+	if lower == "pass" || strings.HasSuffix(lower, "_pass") || strings.HasPrefix(lower, "pass_") {
+		return true
+	}
 	for _, fragment := range sensitiveFragments {
 		if strings.Contains(lower, fragment) {
 			return true

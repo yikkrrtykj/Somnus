@@ -22,3 +22,16 @@ func TestSensitiveValuesAreRedactedAtEveryLevel(t *testing.T) {
 		t.Fatalf("redaction wrong: %s", out)
 	}
 }
+
+func TestSensitiveKeyCoversShortPasswordNames(t *testing.T) {
+	for _, k := range []string{"pass", "PASS", "ftp_pass", "pass_hash", "pwd", "login_pwd", "wifi_psk", "passphrase"} {
+		if !IsSensitiveKey(k) {
+			t.Errorf("%q not sensitive", k)
+		}
+	}
+	for _, k := range []string{"passive", "bypass", "passive_events", "compass", "name", "ping"} {
+		if IsSensitiveKey(k) {
+			t.Errorf("%q sensitive", k)
+		}
+	}
+}

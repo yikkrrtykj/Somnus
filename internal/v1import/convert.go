@@ -607,7 +607,9 @@ func convert(doc map[string]any, mapping []Entry, env map[string]string, hasEnv 
 	}
 	if u := str(unifi["controller_url"]); u != "" {
 		if strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://") {
-			c.out.UnpollerURL = u
+			// A user:password in the URL is a credential: it is
+			// re-entered in V2, never carried into the draft.
+			c.out.UnpollerURL = stripUserinfo(u)
 			c.out.Unpoller = unifi["enabled"] == true
 			c.field("unifi.controller_url", "/integrations/unpoller/url", FieldConverted, false, "controller URL; credentials re-entered in V2")
 		} else {
