@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
@@ -158,13 +159,18 @@ func (a *App) applyMonitorFile(ctx context.Context) {
 // and runs the Ping refresher until ctx ends.
 func (a *App) runMonitor(ctx context.Context) {
 	a.applyMonitorFile(ctx)
-	go a.Ping.Run(ctx)
-	go a.Players.Run(ctx, a.Config.MonitorRefreshInterval.D())
+	// Shutdown waits for these: the final checkpoint and Store.Close
+	// follow this function's return, and a refresher still writing then
+	// fails.
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(func() { a.Ping.Run(ctx) })
+	wg.Go(func() { a.Players.Run(ctx, a.Config.MonitorRefreshInterval.D()) })
 	// Topology: each Workspace refreshes on its own period; the tick only
 	// checks which are due.
-	go a.Topology.Run(ctx, time.Second)
-	go a.runHealth(ctx)
-	go a.runLive(ctx)
+	wg.Go(func() { a.Topology.Run(ctx, time.Second) })
+	wg.Go(func() { a.runHealth(ctx) })
+	wg.Go(func() { a.runLive(ctx) })
 	tick := time.NewTicker(a.Config.CollectionReloadInterval.D())
 	defer tick.Stop()
 	for {
