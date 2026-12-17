@@ -50,7 +50,12 @@ test("the language preference is stored on the server; switching keeps Workspace
   await expect(body).toBeVisible();
   const edited = (await body.inputValue()).replace(/"event_name": "[^"]*"/, '"event_name": "Language Switch Cup"');
   await body.fill(edited);
+  // The UI switches at once and saves the preference in the background:
+  // wait for the save before the reload below, or the reload can read the
+  // old preference.
+  const saved = page.waitForResponse((r) => r.url().endsWith("/api/v2/me/preferences") && r.request().method() === "PUT" && r.ok());
   await chooseLanguage(page, "en-US");
+  await saved;
   await expect(page.getByTestId("nav-config")).toHaveText(/Configuration/);
   // Unsaved draft text and the current page survive the switch.
   await expect(page.getByTestId("draft-body")).toHaveValue(edited);
