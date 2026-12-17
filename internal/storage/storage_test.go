@@ -573,6 +573,20 @@ func keyring(t *testing.T, dir string, revoked ...string) *backupkey.Keyring {
 	return k
 }
 
+// backedUp opens a store under dir, seeds it and backs it up with a fresh
+// keyring.
+func backedUp(t *testing.T, dir string, seed func(*Store)) (*Store, *backupkey.Keyring, string) {
+	t.Helper()
+	keys := keyring(t, filepath.Join(dir, "keys"))
+	s := openStore(t, filepath.Join(dir, "live.db"), Options{})
+	seed(s)
+	_, backupDir, err := s.Backup(context.Background(), filepath.Join(dir, "backups"), keys, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, keys, backupDir
+}
+
 func seedBusiness(t *testing.T, s *Store) {
 	t.Helper()
 	addWorkspace(t, s, "w1")
@@ -642,13 +656,7 @@ func TestBackupRestoreAsPrimary(t *testing.T) {
 
 func TestRestoreRejectsTamperingAndUntrustedKeys(t *testing.T) {
 	dir := t.TempDir()
-	keys := keyring(t, filepath.Join(dir, "keys"))
-	s := openStore(t, filepath.Join(dir, "live.db"), Options{})
-	seedBusiness(t, s)
-	_, backupDir, err := s.Backup(context.Background(), filepath.Join(dir, "backups"), keys, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, keys, backupDir := backedUp(t, dir, func(s *Store) { seedBusiness(t, s) })
 	copyBackup := func(name string) string {
 		out := filepath.Join(dir, name)
 		os.Mkdir(out, 0o700)
@@ -1096,13 +1104,7 @@ func TestSigkillDuringBackupLeavesNoPlaintext(t *testing.T) {
 
 func TestRestoreAndCleanupRefuseUnsafePaths(t *testing.T) {
 	dir := t.TempDir()
-	keys := keyring(t, filepath.Join(dir, "keys"))
-	s := openStore(t, filepath.Join(dir, "live.db"), Options{})
-	seedBusiness(t, s)
-	_, backupDir, err := s.Backup(context.Background(), filepath.Join(dir, "backups"), keys, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, keys, backupDir := backedUp(t, dir, func(s *Store) { seedBusiness(t, s) })
 	victim := filepath.Join(dir, "victim")
 	os.WriteFile(victim, []byte("keep"), 0o600)
 	target := filepath.Join(dir, "restore", "monitor.db")

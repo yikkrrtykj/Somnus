@@ -372,73 +372,11 @@ func computePort(sub PortSubject, bind Bindings, ts *targetSeries, rules RateRul
 		return fail("source", "duplicate_series")
 	}
 	upS := ts.up[0].Samples
-	curKey := seg.Key()
-	var uptAttr []Sample
-	for _, s := range samplesOf(ts.uptime) {
-		if _, ok := b.SegmentAt(s.At); ok {
-			uptAttr = append(uptAttr, s)
-		}
-	}
-	bootAt := boots(uptAttr)
-	curBoot := bootBefore(bootAt, now)
-	var latestDisc float64
-	haveLatestDisc := false
-	for _, s := range disc {
-		if sg, ok := b.SegmentAt(s.At); ok && sg.Key() == curKey && !s.At.After(now) {
-			latestDisc, haveLatestDisc = s.V, true
-		}
-	}
-	requireDisc := len(disc) > 0
+	ev := counterEvidence(b, seg, disc, upS, bindingBoots(b, samplesOf(ts.uptime)), now, false)
+	// A counter sample counts only from a successful scrape.
 	scraped := func(at time.Time) bool { u, ok := valueAt(upS, at); return ok && u == 1 }
-	current := func(at time.Time) bool {
-		sg, ok := b.SegmentAt(at)
-		if !ok || sg.Key() != curKey {
-			return false
-		}
-		if !curBoot.IsZero() && !bootBefore(bootAt, at).Equal(curBoot) {
-			return false
-		}
-		if haveLatestDisc {
-			v, ok := valueAt(disc, at)
-			if !ok || v != latestDisc {
-				return false
-			}
-		}
-		return true
-	}
-	ev := Evidence{
-		// A counter sample counts only from a successful scrape.
-		Active:          scraped,
-		IntervalBlocked: b.OverlapsOther,
-		CurrentSegment:  current,
-		Segment: func(at time.Time) (string, bool) {
-			sg, ok := b.SegmentAt(at)
-			if !ok {
-				return "", false
-			}
-			k := sg.Key()
-			if requireDisc {
-				v, ok := valueAt(disc, at)
-				if !ok {
-					return "", false
-				}
-				k += "|d" + strconv.FormatFloat(v, 'f', -1, 64)
-			}
-			if bt := bootBefore(bootAt, at); !bt.IsZero() {
-				k += "|b" + strconv.FormatInt(bt.Unix(), 10)
-			}
-			return k, true
-		},
-		// Confirmed only with all three facts at the sample: a constant
-		// discontinuity value alone does not exclude a reboot.
-		Confirmed: func(at time.Time) bool {
-			if bootBefore(bootAt, at).IsZero() {
-				return false
-			}
-			_, ok := valueAt(disc, at)
-			return ok && scraped(at)
-		},
-	}
+	current := ev.CurrentSegment
+	ev.Active = scraped
 	var validUntil time.Time
 	limit := func(at time.Time) {
 		if u := at.Add(PortMaxAge); validUntil.IsZero() || u.Before(validUntil) {

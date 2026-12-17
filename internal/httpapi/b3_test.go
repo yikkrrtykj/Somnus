@@ -3,9 +3,6 @@ package httpapi_test
 import (
 	"context"
 	"encoding/json"
-	"io"
-	"log/slog"
-	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
@@ -15,7 +12,6 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 )
 
 var ipv4 = regexp.MustCompile(`\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b`)
@@ -46,13 +42,7 @@ func TestB3PingAndPlayersRoutes(t *testing.T) {
 	}
 	pl.Apply(map[string]players.Config{"demo": plc})
 	rt.Apply([]ping.Config{pcfg})
-	api := httpapi.New(httpapi.Deps{Store: e.store, Auth: e.auth, Workspaces: workspace.New(e.store), Inventory: e.inv, Snapshots: e.hub,
-		Ping: rt, Custom: custom, History: ping.NewHistorian(nil, custom), Players: pl, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Ready: func(context.Context) map[string]string { return map[string]string{"storage": "ok"} }})
-	srv := httptest.NewServer(api.Handler())
-	defer srv.Close()
-	e2 := *e
-	e2.server = srv
+	e2 := e.serve(httpapi.Deps{Ping: rt, Custom: custom, History: ping.NewHistorian(nil, custom), Players: pl})
 	oper, viewer := e2.login("oper"), e2.login("viewer")
 	oper.do("GET", "/api/v2/workspaces/demo/ping", nil, 503)
 	ctx := context.Background()
@@ -125,13 +115,7 @@ func TestB3TopologyRoutes(t *testing.T) {
 	rec := &topology.Recorder{Store: e.store}
 	rt := &topology.Runtime{Store: e.store, Recorder: rec}
 	rt.Apply(map[string]topology.Config{"demo": {Enabled: true, RefreshSeconds: 15}})
-	api := httpapi.New(httpapi.Deps{Store: e.store, Auth: e.auth, Workspaces: workspace.New(e.store), Inventory: e.inv, Snapshots: e.hub,
-		Topology: rt, TopologyLog: rec, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Ready: func(context.Context) map[string]string { return map[string]string{"storage": "ok"} }})
-	srv := httptest.NewServer(api.Handler())
-	defer srv.Close()
-	e2 := *e
-	e2.server = srv
+	e2 := e.serve(httpapi.Deps{Topology: rt, TopologyLog: rec})
 	oper, viewer := e2.login("oper"), e2.login("viewer")
 	oper.do("GET", "/api/v2/workspaces/demo/topology", nil, 503)
 	if err := rt.RefreshOne(context.Background(), "demo"); err != nil {

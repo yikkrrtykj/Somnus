@@ -355,13 +355,7 @@ func TestRestoreResidueIsCleanedOnlyWhenAbandoned(t *testing.T) {
 // the backup fits backup_max_bytes.
 func TestVerifyModes(t *testing.T) {
 	dir := t.TempDir()
-	keys := keyring(t, filepath.Join(dir, "keys"))
-	s := openStore(t, filepath.Join(dir, "live.db"), Options{})
-	seedMarker(t, s, 300)
-	_, backupDir, err := s.Backup(context.Background(), filepath.Join(dir, "backups"), keys, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, keys, backupDir := backedUp(t, dir, func(s *Store) { seedMarker(t, s, 300) })
 	for _, c := range []struct {
 		mode string
 		max  int64
@@ -389,13 +383,7 @@ func TestVerifyModes(t *testing.T) {
 // the SQLite file: URI used to check the restored database.
 func TestRestoreRefusesURIMetacharacters(t *testing.T) {
 	dir := t.TempDir()
-	keys := keyring(t, filepath.Join(dir, "keys"))
-	s := openStore(t, filepath.Join(dir, "live.db"), Options{})
-	seedMarker(t, s, 5)
-	_, backupDir, err := s.Backup(context.Background(), filepath.Join(dir, "backups"), keys, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, keys, backupDir := backedUp(t, dir, func(s *Store) { seedMarker(t, s, 5) })
 	for _, name := range []string{"a?mode=rwc.db", "a#b.db", "a%20b.db"} {
 		target := filepath.Join(dir, name)
 		if _, err := RestoreIsolated(context.Background(), backupDir, target, keys, 0, "", nil); !apperr.Is(err, apperr.CodeBadRequest) {
@@ -412,13 +400,7 @@ func TestRestoreRefusesURIMetacharacters(t *testing.T) {
 // kernel disagree once a symlink precedes it.
 func TestRestoreRefusesDotDotComponents(t *testing.T) {
 	dir := t.TempDir()
-	keys := keyring(t, filepath.Join(dir, "keys"))
-	s := openStore(t, filepath.Join(dir, "live.db"), Options{})
-	seedMarker(t, s, 5)
-	_, backupDir, err := s.Backup(context.Background(), filepath.Join(dir, "backups"), keys, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, keys, backupDir := backedUp(t, dir, func(s *Store) { seedMarker(t, s, 5) })
 	reserved := t.TempDir()
 	out := t.TempDir()
 	if err := os.Symlink(filepath.Join(reserved, "sub"), filepath.Join(out, "link")); err != nil {

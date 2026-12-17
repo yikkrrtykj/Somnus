@@ -195,13 +195,7 @@ func wanDirections(wl *WANLine, b Binding, curSeg Seg, idx, uptime map[string][]
 		// Duplicate series of one interface are never chosen or summed.
 		return "duplicate_series"
 	}
-	var uptAttr []Sample
-	for _, s := range samplesOf(upt) {
-		if _, ok := b.SegmentAt(s.At); ok {
-			uptAttr = append(uptAttr, s)
-		}
-	}
-	ev := wanEvidence(b, curSeg, samplesOf(disc), samplesOf(up), boots(uptAttr), end)
+	ev := counterEvidence(b, curSeg, samplesOf(disc), samplesOf(up), bindingBoots(b, samplesOf(upt)), end, false)
 	wl.In = ComputeDirection(samplesOf(in), ev, rules, end, now)
 	wl.Out = ComputeDirection(samplesOf(out), ev, rules, end, now)
 	q := directionQuality(wl.In, wl.Out)
@@ -211,22 +205,22 @@ func wanDirections(wl *WANLine, b Binding, curSeg Seg, idx, uptime map[string][]
 	return q
 }
 
-// wanEvidence builds the per-sample evidence of one WAN interface: the
-// attribution segment, the discontinuity value (required at every sample
-// when the series exists), the boot instant from sysUpTime, and the
-// scrape up at the same timestamp (V1 requires up at the sample time).
-func wanEvidence(b Binding, curSeg Seg, disc, up []Sample, bootAt []time.Time, end time.Time) Evidence {
-	haveDisc, haveUp := len(disc) > 0, len(up) > 0
+// counterEvidence builds the per-sample evidence of one bound interface
+// (WAN, business VLAN or switch port): the attribution segment, the
+// discontinuity value (required at every sample when the series exists or
+// forceDisc is set), the boot instant from the sysUpTime samples
+// attributed to the binding (bindingBoots), and the scrape up at the same
+// timestamp (V1 requires up at the sample time). Active is up == 1 when
+// the up series exists; a caller with another test replaces it.
+func counterEvidence(b Binding, curSeg Seg, disc, up []Sample, bootAt []time.Time, end time.Time, forceDisc bool) Evidence {
+	requireDisc := forceDisc || len(disc) > 0
 	curKey := curSeg.Key()
 	curBoot := bootBefore(bootAt, end)
 	var latestDiscVal float64
 	haveLatestDisc := false
-	if haveDisc {
-		for _, s := range disc {
-			if sg, ok := b.SegmentAt(s.At); ok && sg.Key() == curKey && !s.At.After(end) {
-				latestDiscVal = s.V
-				haveLatestDisc = true
-			}
+	for _, s := range disc {
+		if sg, ok := b.SegmentAt(s.At); ok && sg.Key() == curKey && !s.At.After(end) {
+			latestDiscVal, haveLatestDisc = s.V, true
 		}
 	}
 	ev := Evidence{
@@ -248,7 +242,7 @@ func wanEvidence(b Binding, curSeg Seg, disc, up []Sample, bootAt []time.Time, e
 			return true
 		},
 	}
-	if haveUp {
+	if len(up) > 0 {
 		ev.Active = func(at time.Time) bool { v, ok := valueAt(up, at); return ok && v == 1 }
 	}
 	ev.Segment = func(at time.Time) (string, bool) {
@@ -257,7 +251,7 @@ func wanEvidence(b Binding, curSeg Seg, disc, up []Sample, bootAt []time.Time, e
 			return "", false
 		}
 		key := seg.Key()
-		if haveDisc {
+		if requireDisc {
 			v, ok := valueAt(disc, at)
 			if !ok {
 				return "", false
@@ -273,10 +267,11 @@ func wanEvidence(b Binding, curSeg Seg, disc, up []Sample, bootAt []time.Time, e
 	// discontinuity time, a successful scrape (a reboot fails at least one
 	// scrape of the 10 s job) and a boot instant known from sysUpTime
 	// (without it a reboot whose discontinuity time stays 0 is invisible).
+	// A constant discontinuity value alone does not exclude a reboot.
 	// Limit: a reboot inside one scrape interval with no failed scrape and
 	// no sysUpTime sample since is not detected.
 	ev.Confirmed = func(at time.Time) bool {
-		if !haveDisc || !haveUp || bootBefore(bootAt, at).IsZero() {
+		if bootBefore(bootAt, at).IsZero() {
 			return false
 		}
 		_, ok := valueAt(disc, at)
@@ -284,6 +279,18 @@ func wanEvidence(b Binding, curSeg Seg, disc, up []Sample, bootAt []time.Time, e
 		return ok && ok2 && u == 1
 	}
 	return ev
+}
+
+// bindingBoots is boots of the sysUpTime samples taken while the binding
+// maps the interface.
+func bindingBoots(b Binding, upt []Sample) []time.Time {
+	var attr []Sample
+	for _, s := range upt {
+		if _, ok := b.SegmentAt(s.At); ok {
+			attr = append(attr, s)
+		}
+	}
+	return boots(attr)
 }
 
 // bootSlack absorbs scrape jitter when two sysUpTime samples state the

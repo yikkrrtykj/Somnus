@@ -83,6 +83,8 @@ func TestRealReceiverFaultInjection(t *testing.T) {
 			time.Sleep(400 * time.Millisecond)
 			okBody(w)
 		}, want: DeliveryUncertain, wantCode: "timeout", wantReceived: 1, finalState: DeliveryUncertain, finalRecv: 1},
+		{name: "200 with an invalid body", mode: func(_ int32, w http.ResponseWriter) { _, _ = io.WriteString(w, "invalid json") },
+			want: DeliveryUncertain, wantCode: "response_invalid", wantReceived: 1, finalState: DeliveryUncertain, finalRecv: 1},
 		{name: "gateway 502 is ambiguous", mode: func(_ int32, w http.ResponseWriter) { w.WriteHeader(http.StatusBadGateway) },
 			want: DeliveryUncertain, wantCode: "http_502", wantReceived: 1, finalState: DeliveryUncertain, finalRecv: 1},
 		{name: "503 back-pressure then accepted", mode: func(n int32, w http.ResponseWriter) {

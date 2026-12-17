@@ -1,10 +1,7 @@
 package httpapi_test
 
 import (
-	"context"
 	"fmt"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -12,7 +9,6 @@ import (
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
 )
@@ -110,12 +106,7 @@ func TestMetricsRouteServesTemplateResults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	api := httpapi.New(httpapi.Deps{Store: e.store, Auth: e.auth, Workspaces: workspace.New(e.store), Inventory: e.inv, Snapshots: e.hub, Metrics: metrics,
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Ready: func(context.Context) map[string]string { return map[string]string{"storage": "ok"} }})
-	srv := httptest.NewServer(api.Handler())
-	defer srv.Close()
-	e2 := *e
-	e2.server = srv
+	e2 := e.serve(httpapi.Deps{Metrics: metrics})
 	var device string
 	e.store.Reader().QueryRow(`SELECT id FROM devices WHERE workspace_id='demo' ORDER BY id LIMIT 1`).Scan(&device)
 	now := time.Now().UTC()

@@ -426,13 +426,7 @@ func TestB3R05SSERevocationIsolationLimitsAndSize(t *testing.T) {
 func TestLiveUnavailableNamesUnconfiguredWorkspace(t *testing.T) {
 	e := setup(t)
 	comp := live.NewComposer((&sseDomains{v: map[string]int64{}}).sources(), nil)
-	api := httpapi.New(httpapi.Deps{Store: e.store, Auth: e.auth, Workspaces: workspace.New(e.store), Inventory: e.inv, Snapshots: e.hub,
-		Live: comp, RequestTimeout: time.Second, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Ready: func(context.Context) map[string]string { return map[string]string{"storage": "ok"} }})
-	srv := httptest.NewServer(api.Handler())
-	defer srv.Close()
-	e2 := *e
-	e2.server = srv
+	e2 := e.serve(httpapi.Deps{Live: comp, RequestTimeout: time.Second})
 	viewer := e2.login("viewer")
 	reason := func(m map[string]any) any { return m["error"].(map[string]any)["reason"] }
 

@@ -236,6 +236,19 @@ type env struct {
 	exec   *wsconfig.Executor
 }
 
+// serve starts an API over e's store with deps added to the base
+// dependencies; it is closed when the test ends.
+func (e *env) serve(deps httpapi.Deps) env {
+	deps.Store, deps.Auth, deps.Workspaces, deps.Inventory, deps.Snapshots = e.store, e.auth, workspace.New(e.store), e.inv, e.hub
+	deps.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	deps.Ready = func(context.Context) map[string]string { return map[string]string{"storage": "ok"} }
+	srv := httptest.NewServer(httpapi.New(deps).Handler())
+	e.t.Cleanup(srv.Close)
+	e2 := *e
+	e2.server = srv
+	return e2
+}
+
 // testSealer derives per-Workspace secret keys from a fixed test secret.
 type testSealer struct{}
 

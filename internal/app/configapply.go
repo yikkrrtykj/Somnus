@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"sort"
 	"time"
@@ -90,152 +91,117 @@ func (a *App) markActiveCheckFailed(ws string, revs map[string]int, errs map[str
 	}
 }
 
+// composeManaged merges a module's file entries (byID, in order) with the
+// managed sections: a valid section replaces the Workspace's entry; an
+// undecodable revision or a rejected section keeps the last applied entry,
+// or drops the Workspace when there is none.
+func composeManaged[T any](byID map[string]T, order []string, managed map[string]wsconfig.Managed, last map[string]T, rejected string,
+	section func(wsconfig.Managed) json.RawMessage, build func(ws string, raw json.RawMessage) (T, error)) ([]T, map[string]int, map[string]string) {
+	revs, errs := map[string]int{}, map[string]string{}
+	set := func(ws string, v T) {
+		if _, ok := byID[ws]; !ok {
+			order = append(order, ws)
+		}
+		byID[ws] = v
+	}
+	keep := func(ws, reason string) {
+		errs[ws] = reason
+		if prev, ok := last[ws]; ok {
+			set(ws, prev)
+		} else {
+			delete(byID, ws)
+		}
+	}
+	for ws, m := range managed {
+		revs[ws] = m.Revision
+		if m.Undecodable {
+			keep(ws, ReasonManagedUndecodable)
+			continue
+		}
+		raw := section(m)
+		if raw == nil {
+			continue
+		}
+		if v, err := build(ws, raw); err != nil {
+			keep(ws, rejected)
+		} else {
+			set(ws, v)
+		}
+	}
+	var out []T
+	for _, id := range order {
+		if v, ok := byID[id]; ok {
+			out = append(out, v)
+		}
+	}
+	return out, revs, errs
+}
+
 // composeCollection merges the collection file plan with managed sections.
 func (a *App) composeCollection(file collect.Plan, managed map[string]wsconfig.Managed) (collect.Plan, map[string]int, map[string]string) {
-	revs, errs := map[string]int{}, map[string]string{}
-	byID := map[string]collect.Workspace{}
-	order := []string{}
+	byID, order := map[string]collect.Workspace{}, []string{}
 	for _, w := range file.Workspaces {
 		byID[w.ID] = w
 		order = append(order, w.ID)
 	}
-	for ws, m := range managed {
-		revs[ws] = m.Revision
-		if m.Undecodable {
-			errs[ws] = ReasonManagedUndecodable
-			if prev, ok := a.last.collection[ws]; ok {
-				if _, in := byID[ws]; !in {
-					order = append(order, ws)
-				}
-				byID[ws] = prev
-			} else {
-				delete(byID, ws)
+	ws, revs, errs := composeManaged(byID, order, managed, a.last.collection, "collection_rejected",
+		func(m wsconfig.Managed) json.RawMessage { return m.Collection },
+		func(ws string, raw json.RawMessage) (collect.Workspace, error) {
+			var wf collect.WorkspaceFile
+			if err := wsconfig.StrictInto(raw, &wf); err != nil {
+				return collect.Workspace{}, err
 			}
-			continue
-		}
-		if m.Collection == nil {
-			continue
-		}
-		var wf collect.WorkspaceFile
-		var w collect.Workspace
-		err := wsconfig.StrictInto(m.Collection, &wf)
-		if err == nil {
 			wf.ID = ws
-			w, err = collect.ValidateWorkspace(wf, collect.OSEnv())
-		}
-		if err != nil {
-			errs[ws] = "collection_rejected"
-			if prev, ok := a.last.collection[ws]; ok {
-				w = prev
-			} else {
-				delete(byID, ws)
-				continue
-			}
-		}
-		if _, ok := byID[ws]; !ok {
-			order = append(order, ws)
-		}
-		byID[ws] = w
-	}
-	var out collect.Plan
-	for _, id := range order {
-		if w, ok := byID[id]; ok {
-			out.Workspaces = append(out.Workspaces, w)
-		}
-	}
-	return out, revs, errs
+			return collect.ValidateWorkspace(wf, collect.OSEnv())
+		})
+	return collect.Plan{Workspaces: ws}, revs, errs
 }
 
 func (a *App) composeInfra(file infra.Plan, managed map[string]wsconfig.Managed) (infra.Plan, map[string]int, map[string]string) {
-	revs, errs := map[string]int{}, map[string]string{}
-	byID := map[string]infra.Config{}
+	byID, order := map[string]infra.Config{}, []string{}
 	for _, c := range file.Workspaces {
+		if _, dup := byID[c.WorkspaceID]; !dup {
+			order = append(order, c.WorkspaceID)
+		}
 		byID[c.WorkspaceID] = c
 	}
-	for ws, m := range managed {
-		revs[ws] = m.Revision
-		if m.Undecodable {
-			errs[ws] = ReasonManagedUndecodable
-			if prev, ok := a.last.infra[ws]; ok {
-				byID[ws] = prev
-			} else {
-				delete(byID, ws)
+	out, revs, errs := composeManaged(byID, order, managed, a.last.infra, "infra_rejected",
+		func(m wsconfig.Managed) json.RawMessage { return m.Infra },
+		func(ws string, raw json.RawMessage) (infra.Config, error) {
+			var wf infra.WorkspaceFile
+			if err := wsconfig.StrictInto(raw, &wf); err != nil {
+				return infra.Config{}, err
 			}
-			continue
-		}
-		if m.Infra == nil {
-			continue
-		}
-		var wf infra.WorkspaceFile
-		var c infra.Config
-		err := wsconfig.StrictInto(m.Infra, &wf)
-		if err == nil && wf.Wireless != nil && wf.Wireless.PublishTargets {
-			// The B2 wireless gate: AP target publication stays off.
-			err = errors.New("ap publication gate closed")
-		}
-		if err == nil {
+			if wf.Wireless != nil && wf.Wireless.PublishTargets {
+				// The B2 wireless gate: AP target publication stays off.
+				return infra.Config{}, errors.New("ap publication gate closed")
+			}
 			wf.ID = ws
-			c, err = infra.Validate(wf)
-		}
-		if err != nil {
-			errs[ws] = "infra_rejected"
-			prev, ok := a.last.infra[ws]
-			if !ok {
-				delete(byID, ws)
-				continue
-			}
-			c = prev
-		}
-		byID[ws] = c
-	}
-	var out infra.Plan
-	for _, c := range byID {
-		out.Workspaces = append(out.Workspaces, c)
-	}
-	sortInfra(out.Workspaces)
-	return out, revs, errs
+			return infra.Validate(wf)
+		})
+	sortInfra(out)
+	return infra.Plan{Workspaces: out}, revs, errs
 }
 
 func (a *App) composeMonitor(file []ping.Config, managed map[string]wsconfig.Managed) ([]ping.Config, map[string]int, map[string]string) {
-	revs, errs := map[string]int{}, map[string]string{}
-	byID := map[string]ping.Config{}
+	byID, order := map[string]ping.Config{}, []string{}
 	for _, c := range file {
+		if _, dup := byID[c.WorkspaceID]; !dup {
+			order = append(order, c.WorkspaceID)
+		}
 		byID[c.WorkspaceID] = c
 	}
-	for ws, m := range managed {
-		revs[ws] = m.Revision
-		if m.Undecodable {
-			errs[ws] = ReasonManagedUndecodable
-			if prev, ok := a.last.monitor[ws]; ok {
-				byID[ws] = prev
-			} else {
-				delete(byID, ws)
+	out, revs, errs := composeManaged(byID, order, managed, a.last.monitor, "monitor_rejected",
+		func(m wsconfig.Managed) json.RawMessage { return m.Monitor },
+		func(ws string, raw json.RawMessage) (ping.Config, error) {
+			var wf ping.WorkspaceFile
+			if err := wsconfig.StrictInto(raw, &wf); err != nil {
+				return ping.Config{}, err
 			}
-			continue
-		}
-		if m.Monitor == nil {
-			continue
-		}
-		var wf ping.WorkspaceFile
-		var c ping.Config
-		err := wsconfig.StrictInto(m.Monitor, &wf)
-		if err == nil {
-			c, err = ping.Validate(ws, wf)
-		}
-		if err != nil {
-			errs[ws] = "monitor_rejected"
-			prev, ok := a.last.monitor[ws]
-			if !ok {
-				delete(byID, ws)
-				continue
-			}
-			c = prev
-		}
-		byID[ws] = c
-	}
-	out := make([]ping.Config, 0, len(byID))
-	for _, c := range byID {
-		out = append(out, c)
+			return ping.Validate(ws, wf)
+		})
+	if out == nil {
+		out = []ping.Config{}
 	}
 	sortPing(out)
 	return out, revs, errs

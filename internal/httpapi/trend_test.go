@@ -4,9 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"io"
-	"log/slog"
-	"net/http/httptest"
 	"regexp"
 	"strings"
 	"sync/atomic"
@@ -20,7 +17,6 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 )
 
 // echoReader answers a raw history query with samples labelled by the
@@ -85,13 +81,7 @@ func TestTournamentTrendProjection(t *testing.T) {
 	hist := &ping.Historian{Reader: rd, Windows: custom, Custom: custom, Attributor: infra.StoreAttributor{Store: e.store},
 		Store: e.store, Claims: rt.TargetClaims, Retention: ping.MaxHistorySpan, Timeout: 5 * time.Second}
 	hist.Init()
-	api := httpapi.New(httpapi.Deps{Store: e.store, Auth: e.auth, Workspaces: workspace.New(e.store), Inventory: e.inv, Snapshots: e.hub,
-		Ping: rt, Custom: custom, History: hist, Players: pl, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Ready: func(context.Context) map[string]string { return map[string]string{"storage": "ok"} }})
-	srv := httptest.NewServer(api.Handler())
-	defer srv.Close()
-	e2 := *e
-	e2.server = srv
+	e2 := e.serve(httpapi.Deps{Ping: rt, Custom: custom, History: hist, Players: pl})
 	oper := e2.login("oper")
 	// Players not yet published: explicit unavailable, never an empty success.
 	oper.do("GET", "/api/v2/workspaces/demo/projections/tournament/trend", nil, 503)
