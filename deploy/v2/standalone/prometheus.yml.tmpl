@@ -355,7 +355,7 @@ scrape_configs:
     metrics_path: /snmp
     params:
       auth: [global]
-      module: [if_mib, if_stack]
+      module: [switch_port]
     static_configs:
       - targets: []
     file_sd_configs:

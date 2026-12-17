@@ -41,7 +41,7 @@ func TestR02DerivedValuesInheritUnknown(t *testing.T) {
 func TestR02ConflictCommandUnsupportedIsUnknown(t *testing.T) {
 	out := ciscoOutputs(t)
 	delete(out, "show ip dhcp conflict") // the fake answers "% Invalid input"
-	delete(out, "show running-config | include ^ip dhcp excluded-address")
+	delete(out, CiscoConfigCommand)
 	f := &fakeCisco{password: "pw", enable: "en", outputs: out}
 	fp := "x"
 	s := &Service{Provider: provider(ciscoCfg(startCisco(t, f)), &fp), Step: time.Second, Total: 5 * time.Second}
