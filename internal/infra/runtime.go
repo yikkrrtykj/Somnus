@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -1453,7 +1454,10 @@ func (r *Runtime) fetched(st *wsState, qs map[string][]Query, requests int) Fetc
 		list := make([]Series, 0, len(keys))
 		for _, k := range keys {
 			s := dd.series[k]
-			list = append(list, Series{Labels: s.Labels, Samples: append([]Sample(nil), s.Samples...)})
+			// Shared, not copied: the cache never writes a sample slice in
+			// place (a refresh merges into a new slice, trimming reslices),
+			// and the clipped capacity makes any append copy.
+			list = append(list, Series{Labels: s.Labels, Samples: slices.Clip(s.Samples)})
 		}
 		f.Series[d] = list
 		if dd.err != "" {
