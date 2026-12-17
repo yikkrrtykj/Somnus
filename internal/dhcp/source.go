@@ -247,6 +247,11 @@ func (c cisco) open(ctx context.Context) (*cliSession, error) {
 	}
 }
 
+// CiscoConfigCommand reads the DHCP exclusions and the SVI addresses in one
+// pass: "show running-config" makes IOS build the whole configuration, which
+// is CPU-heavy on the switch, so it is requested once per dashboard read.
+const CiscoConfigCommand = "show running-config | include ^ip dhcp excluded-address|^interface |^ ip address"
+
 func (c cisco) Dashboard(ctx context.Context) (Dashboard, error) {
 	s, err := c.open(ctx)
 	if err != nil {
@@ -266,8 +271,7 @@ func (c cisco) Dashboard(ctx context.Context) (Dashboard, error) {
 	d := Dashboard{Kind: c.cfg.Kind, Warnings: []string{}}
 	optional := map[string]string{}
 	for _, kv := range [][2]string{{"conflicts", "show ip dhcp conflict"}, {"statistics", "show ip dhcp server statistics"},
-		{"excluded", "show running-config | include ^ip dhcp excluded-address"},
-		{"svis", "show running-config | include ^interface |^ ip address"}} {
+		{"config", CiscoConfigCommand}} {
 		out, err := s.command(kv[1])
 		if err != nil {
 			return Dashboard{}, err
@@ -284,13 +288,13 @@ func (c cisco) Dashboard(ctx context.Context) (Dashboard, error) {
 		st := ParseCiscoStatistics(optional["statistics"])
 		d.Statistics = &st
 	}
-	AttachPoolAddresses(d.Pools, ParseCiscoExcluded(optional["excluded"]), d.Conflicts)
-	AttachPoolVLANs(d.Pools, ParseCiscoSVIs(optional["svis"]))
+	AttachPoolAddresses(d.Pools, ParseCiscoExcluded(optional["config"]), d.Conflicts)
+	AttachPoolVLANs(d.Pools, ParseCiscoSVIs(optional["config"]))
 	for _, w := range d.Warnings {
 		switch w {
 		case "unsupported:show ip dhcp conflict":
 			MarkPoolsUnknown(d.Pools, "conflicts")
-		case "unsupported:show running-config | include ^ip dhcp excluded-address":
+		case "unsupported:" + CiscoConfigCommand:
 			MarkPoolsUnknown(d.Pools, "excluded_addresses")
 		}
 	}

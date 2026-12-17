@@ -107,7 +107,7 @@ validate_standalone_stack() {
   # The modules the published SNMP jobs request must resolve (an absent
   # module only fails at scrape time, after a healthy start).
   local m
-  for m in if_mib if_stack system_uptime hillstone_ha cisco_resources; do
+  for m in if_mib switch_port system_uptime hillstone_ha cisco_resources; do
     grep -Eq "^  ${m}:" "$snmp_up" "$snmp_mod" || die "SNMP module ${m} missing from ${snmp_up} / ${snmp_mod}"
   done
 }

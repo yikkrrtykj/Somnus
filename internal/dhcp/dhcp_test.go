@@ -228,10 +228,10 @@ func ciscoOutputs(t *testing.T) map[string]string {
 		"show ip dhcp pool":              section(pool, "show ip dhcp pool"),
 		"show ip dhcp conflict":          "IP address        Detection method   Detection time          VRF\n198.18.0.77       Ping               Dec 08 2026 10:00 AM\n",
 		"show ip dhcp server statistics": section(aux, "show ip dhcp server statistics"),
-		"show running-config | include ^ip dhcp excluded-address": section(aux, "show running-config | include ^ip dhcp excluded-address"),
-		"show ip dhcp binding": "IP address  Client-ID  Lease expiration  Type  State  Interface\n198.18.0.11  0100.1122.3344.55  Dec 08 2026 10:00 AM  Automatic  Active  Vlan10\n",
-		"show ip arp":          "Protocol  Address  Age (min)  Hardware Addr  Type  Interface\nInternet  198.18.0.150  3  aabb.ccdd.eeff  ARPA  Vlan10\n",
-		"show privilege":       "Current privilege level is 15",
+		CiscoConfigCommand:               section(aux, "show running-config | include ^ip dhcp excluded-address"),
+		"show ip dhcp binding":           "IP address  Client-ID  Lease expiration  Type  State  Interface\n198.18.0.11  0100.1122.3344.55  Dec 08 2026 10:00 AM  Automatic  Active  Vlan10\n",
+		"show ip arp":                    "Protocol  Address  Age (min)  Hardware Addr  Type  Interface\nInternet  198.18.0.150  3  aabb.ccdd.eeff  ARPA  Vlan10\n",
+		"show privilege":                 "Current privilege level is 15",
 	}
 }
 
