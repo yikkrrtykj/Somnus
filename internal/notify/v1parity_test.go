@@ -138,3 +138,29 @@ func TestCardV1Shapes(t *testing.T) {
 		t.Fatalf("a recovery card shows firing-only lines: %s", bw)
 	}
 }
+
+// #221：新增的资源类告警经过真实 SQLite 存储触发和恢复（旧的 category CHECK
+// 会让整个事务回滚），恢复卡片里的“当前 CPU”是恢复时的采样值，不是异常期间的旧值。
+func TestServiceResourceAlertStoresAndRecoversWithLatestValue(t *testing.T) {
+	h := newHarness(t, false)
+	h.ch.Rules.Enabled[CategoryResource] = true
+	h.ch.Rules.Classes = DefaultClasses()
+	cpu := func(st Status, v string) []Signal {
+		return []Signal{{Key: CategoryResource + ":cpu:sw1", Category: CategoryResource, Class: ClassCPU, Subject: "sw1", Status: st,
+			Detail: map[string]string{DetailValue: v, DetailThreshold: "70"}}}
+	}
+	h.sigs = cpu(StatusProblem, "82.5")
+	at := h.ticks(t, t0, 301)
+	if len(h.rec.posts) != 1 || h.count(t, `SELECT count(*) FROM alert_events WHERE category='device_resource' AND resolved_at IS NULL`) != 1 {
+		t.Fatalf("cpu alert not stored and fired once: %d posts", len(h.rec.posts))
+	}
+	h.sigs = cpu(StatusOK, "50.0")
+	h.ticks(t, at, 121)
+	if len(h.rec.posts) != 2 || h.count(t, `SELECT count(*) FROM alert_events WHERE resolution='recovered'`) != 1 {
+		t.Fatalf("cpu alert not recovered once: %d posts", len(h.rec.posts))
+	}
+	raw, _ := json.Marshal(h.rec.posts[1])
+	if s := string(raw); !strings.Contains(s, "50.0%") || strings.Contains(s, "82.5") {
+		t.Fatalf("recovery card must show the recovery value: %s", s)
+	}
+}

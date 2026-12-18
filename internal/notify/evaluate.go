@@ -89,6 +89,23 @@ type Signal struct {
 	Detail map[string]string
 }
 
+// withLatestValue carries a trusted OK sample's metric value (DetailValue)
+// into an open alert's detail, so a recovery card shows the value at
+// recovery instead of the last problem value. Every other key (threshold,
+// direction, address, downstream list) stays as the problem left it.
+func withLatestValue(d, sample map[string]string) map[string]string {
+	v, ok := sample[DetailValue]
+	if !ok || v == "" || d[DetailValue] == v {
+		return d
+	}
+	out := make(map[string]string, len(d)+1)
+	for k, x := range d {
+		out[k] = x
+	}
+	out[DetailValue] = v
+	return out
+}
+
 // Phases of a stored alert state (normal keys are not stored).
 const (
 	PhasePending    = "pending"
@@ -253,6 +270,7 @@ func Step(prev map[string]State, sigs []Signal, rules Rules, now time.Time) (map
 				next[sig.Key] = st
 			case StatusOK:
 				st.UnknownSince = nil
+				st.Detail = withLatestValue(st.Detail, sig.Detail)
 				if st.Phase == PhaseFiring || st.OKSince == nil {
 					t := now
 					st.Phase, st.OKSince = PhaseRecovering, &t
