@@ -44,6 +44,11 @@ const (
 	keepRecovered = 10 * time.Minute
 	// MaxActive bounds the tracked events of the whole process.
 	MaxActive = 4096
+	// MaxMoveKeys bounds the MAC flap histories (MAC and VLAN per device)
+	// of the whole process, and MaxMoveStamps the moves kept per history,
+	// so a log storm cannot grow memory or the per-message work.
+	MaxMoveKeys   = 8192
+	MaxMoveStamps = 64
 )
 
 type active struct {
@@ -75,17 +80,17 @@ type recent struct {
 type Tracker struct {
 	mu      sync.Mutex
 	configs map[string]Config
-	actives map[string]*active     // ws|key
-	pending map[string]pending     // ws|host|port
-	recent  map[string]recent      // ws|host|port
-	moves   map[string][]time.Time // ws|host|mac|vlan
+	actives map[string]*active   // ws|key
+	pending map[string]pending   // ws|host|port
+	recent  map[string]recent    // ws|host|port
+	moves   map[string]*moveHist // ws|host|mac|vlan
 	dropped int64
 }
 
 // NewTracker returns an empty tracker.
 func NewTracker() *Tracker {
 	return &Tracker{configs: map[string]Config{}, actives: map[string]*active{},
-		pending: map[string]pending{}, recent: map[string]recent{}, moves: map[string][]time.Time{}}
+		pending: map[string]pending{}, recent: map[string]recent{}, moves: map[string]*moveHist{}}
 }
 
 // Configure sets a Workspace's settings (used from the next message).
@@ -167,6 +172,8 @@ func (t *Tracker) Observe(ws, host, text string, now time.Time) {
 	if ls, ok := ParseLinkState(text); ok {
 		if ls.State == "up" {
 			t.portUpLocked(ws, host, ls.Port, now)
+		} else {
+			t.portDownLocked(ws, host, ls.Port)
 		}
 		return
 	}
@@ -234,14 +241,27 @@ func (t *Tracker) flapLocked(ws, host string, ev Event, cfg Config, now time.Tim
 	mac := NormalizeMAC(ev.MAC)
 	win := cfg.window()
 	mk := ws + "|" + host + "|" + mac + "|" + ev.VLAN
-	var stamps []time.Time
-	for _, s := range t.moves[mk] {
+	h := t.moves[mk]
+	if h == nil {
+		if len(t.moves) >= MaxMoveKeys {
+			t.dropped++
+			return
+		}
+		h = &moveHist{ws: ws}
+		t.moves[mk] = h
+	}
+	kept := h.stamps[:0]
+	for _, s := range h.stamps {
 		if now.Sub(s) < win {
-			stamps = append(stamps, s)
+			kept = append(kept, s)
 		}
 	}
-	stamps = append(stamps, now)
-	t.moves[mk] = stamps
+	kept = append(kept, now)
+	if len(kept) > MaxMoveStamps {
+		kept = append(kept[:0], kept[len(kept)-MaxMoveStamps:]...)
+	}
+	h.stamps = kept
+	stamps := kept
 	uplinks := map[string]bool{}
 	for _, p := range cfg.UplinkPorts {
 		if n := NormalizeIface(p); n != "" {
@@ -273,6 +293,12 @@ func (t *Tracker) flapLocked(ws, host string, ev Event, cfg Config, now time.Tim
 		f.normal, f.unusual = expected[0], unexpected[0]
 	}
 	t.fireLocked(ws, host, ev, now, f)
+}
+
+// moveHist is one MAC's recent moves, kept for its Workspace's window.
+type moveHist struct {
+	ws     string
+	stamps []time.Time
 }
 
 // flapInfo is what the MAC flap evaluation adds to an event.
@@ -335,6 +361,17 @@ func (t *Tracker) portUpLocked(ws, host, port string, now time.Time) {
 	}
 }
 
+// portDownLocked: the port went down again, so a recovery wait started by
+// an earlier "up" ends; the event stays open.
+func (t *Tracker) portDownLocked(ws, host, port string) {
+	norm := NormalizeIface(port)
+	for _, a := range t.actives {
+		if a.ws == ws && a.host == host && a.recovered.IsZero() && NormalizeIface(a.ev.Port) == norm {
+			a.recovering = time.Time{}
+		}
+	}
+}
+
 func (t *Tracker) flushLocked(now time.Time) {
 	var due []string
 	for k, p := range t.pending {
@@ -368,8 +405,8 @@ func (t *Tracker) flushLocked(now time.Time) {
 			delete(t.recent, k)
 		}
 	}
-	for k, stamps := range t.moves {
-		if len(stamps) == 0 || now.Sub(stamps[len(stamps)-1]) > 10*time.Minute {
+	for k, h := range t.moves {
+		if len(h.stamps) == 0 || now.Sub(h.stamps[len(h.stamps)-1]) >= t.configs[h.ws].window() {
 			delete(t.moves, k)
 		}
 	}

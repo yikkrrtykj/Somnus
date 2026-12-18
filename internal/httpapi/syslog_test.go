@@ -20,7 +20,7 @@ func (f syslogFake) Status() syslog.Status {
 
 // Switch logs: newest first, filtered, and a Viewer without identity rights
 // sees neither the source address nor the MAC in the text, and cannot
-// filter by source.
+// filter by source or search the text.
 func TestSyslogMessagesFiltersAndRedacts(t *testing.T) {
 	e := setupWith(t, func(d *httpapi.Deps) { d.Syslog = syslogFake{syslog.NewStore(d.Store, time.Hour, 1000)} })
 	err := e.store.Write(context.Background(), func(tx *sql.Tx) error {
@@ -72,6 +72,7 @@ func TestSyslogMessagesFiltersAndRedacts(t *testing.T) {
 		t.Fatalf("redaction dropped the message: %s", b)
 	}
 	viewer.do("GET", "/api/v2/workspaces/demo/syslog?source=192.0.2.31", nil, 403)
+	viewer.do("GET", "/api/v2/workspaces/demo/syslog?q=0011.2233", nil, 403)
 	viewer.do("GET", "/api/v2/workspaces/other/syslog", nil, 404)
 }
 

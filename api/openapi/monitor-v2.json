@@ -7049,7 +7049,7 @@
     "/api/v2/workspaces/{ws}/syslog": {
       "get": {
         "operationId": "listSyslogMessages",
-        "description": "V2.1 switch logs received by this Workspace, newest first, with the instance intake status. Source addresses and addresses or MACs in the text are tokenised without identity-value rights; filtering by source then answers 403.",
+        "description": "V2.1 switch logs received by this Workspace, newest first, with the instance intake status. Source addresses and addresses or MACs in the text are tokenised without identity-value rights; filtering by source or searching the text then answers 403.",
         "responses": {
           "200": {
             "description": "OK",
