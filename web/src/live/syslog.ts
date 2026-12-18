@@ -1,0 +1,78 @@
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+
+// V2.1 switch logs (Refs #231): GET /syslog, newest first, paged by the
+// oldest id read. A metrics read; without identity-value rights the source
+// and addresses in the text arrive tokenised and the API refuses filtering
+// by source or searching the text, so the page offers neither.
+
+export interface SyslogMessage {
+  id: number;
+  received_at: string;
+  source: string;
+  severity: number;
+  text: string;
+}
+
+export interface SyslogStatus {
+  receiver: {
+    listening?: string;
+    error?: string;
+    received: number;
+    accepted: number;
+    unknown_source: number;
+    unknown_sources?: string[] | null;
+  };
+  store: { written: number; dropped: number; queued: number };
+  tracker_dropped: number;
+}
+
+export interface SyslogPage {
+  messages: SyslogMessage[] | null;
+  status: SyslogStatus;
+}
+
+export interface SyslogFilter {
+  q: string;
+  severity: number | null;
+  source: string;
+}
+
+export const SYSLOG_PAGE = 200;
+
+export function syslogPath(ws: string, f: SyslogFilter, before?: number): string {
+  const p = new URLSearchParams();
+  if (f.q.trim()) p.set("q", f.q.trim());
+  if (f.severity !== null) p.set("severity", String(f.severity));
+  if (f.source.trim()) p.set("source", f.source.trim());
+  if (before) p.set("before", String(before));
+  p.set("limit", String(SYSLOG_PAGE));
+  return `/api/v2/workspaces/${encodeURIComponent(ws)}/syslog?${p.toString()}`;
+}
+
+// The next page starts below the oldest id read; a short page is the end.
+export function nextBefore(page: SyslogPage): number | undefined {
+  const m = page.messages ?? [];
+  return m.length === SYSLOG_PAGE ? m[m.length - 1].id : undefined;
+}
+
+export function useSyslog(ws: string | undefined, f: SyslogFilter) {
+  return useInfiniteQuery({
+    queryKey: ["syslog", ws, f.q.trim(), f.severity, f.source.trim()],
+    enabled: !!ws,
+    retry: false,
+    // The newest page follows new messages; older pages are read on demand.
+    refetchInterval: 10_000,
+    initialPageParam: 0,
+    getNextPageParam: (last: SyslogPage) => nextBefore(last),
+    queryFn: ({ pageParam, signal }) => api<SyslogPage>("GET", syslogPath(ws ?? "", f, pageParam || undefined), undefined, signal),
+  });
+}
+
+// Syslog severities 0..7 (RFC 5424), lower is worse; SEVERITY_KEYS names
+// each for its translation.
+export const SEVERITIES = [0, 1, 2, 3, 4, 5, 6, 7] as const;
+export const SEVERITY_KEYS = ["emerg", "alert", "crit", "err", "warning", "notice", "info", "debug"] as const;
+export const severityKey = (s: number) => `proto.diag.logs.sev.${SEVERITY_KEYS[Math.min(Math.max(Math.trunc(s), 0), 7)]}` as const;
+export const severityTone = (s: number): string =>
+  s <= 3 ? "text-state-critical" : s === 4 ? "text-state-degraded" : s === 5 ? "text-slate-200" : "text-slate-400";

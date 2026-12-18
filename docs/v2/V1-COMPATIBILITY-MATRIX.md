@@ -27,7 +27,7 @@
 | 代理/静态 | `/config.js`、`/topology/{edges.json,ap-attachments.json,isp_targets.json,isp-discovery-state.json}` 公共允许名单，私有状态拒绝；V2 退役 AP 位置静态项；ISP 发现状态保留现有消费语义，通过有界且按访问角色授权的投影交付。Prometheus 仅查询/query_range 读代理，V2 以核心有界查询替代；禁止暴露 admin。Player `/player-targets/status` 和 POST `/player-targets/rescan` 按既有投影/操作迁移。 |
 | Platform GET | `/platform-api` 前缀，健康、版本、auth/status；network/{devices,topology,ap-placement,isp,overview,traffic-bc}；network/nodes/{node}/{inspector,ports}、ports/{port}/history；config、config/apply-status、config/download；incidents；network/iperf3/{status,history}；network/dhcp/{settings,bindings}、network/dhcp；network/retire/pending。V2 退役 AP placement，其他按兼容角色迁移。 |
 | Platform 写入口 | POST auth/{login,change-password,logout}、config/{validate,save,apply,rollback}、incidents、test-alert、pre-check、network/iperf3[/stop]、network/retire/resolve、network/dhcp/{test,settings}；PATCH incidents/{id}；Custom Ping 的 GET/POST/PATCH/DELETE 位于 ping/targets，状态和历史子路径按目标协议验权、代次隔离。 |
-| Bridge/诊断 | Bridge 内部 health、LibreNMS webhook、飞书分发、retire 管理、巡检及卡片回调。LibreNMS 为独立诊断链。交换机 syslog 由 V2 直接接收（Standalone 默认 UDP 514，只认采集计划里的设备），解析串线、MAC 漂移、网关 MAC、err-disable、BPDU、回环、风暴并存入 `syslog_messages`；V2 不再依赖 Grafana、Loki、rsyslog、promtail（#231）。 |
+| Bridge/诊断 | Bridge 内部 health、LibreNMS webhook、飞书分发、retire 管理、巡检及卡片回调。LibreNMS 为独立诊断链。交换机 syslog 由 V2 直接接收（Standalone 默认 UDP 514，只认采集计划里的设备），解析串线、MAC 漂移、网关 MAC、err-disable、BPDU、回环、风暴并存入 `syslog_messages`，在 诊断 → 设备日志 中按设备、级别和内容查看（替代 V1 的 Grafana 日志页）；端口被关掉的事件另用 SNMP 读端口状态确认恢复；V2 不再依赖 Grafana、Loki、rsyslog、promtail（#231）。 |
 
 ## V1 配置导入映射（F-06）
 
