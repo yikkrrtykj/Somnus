@@ -39,6 +39,10 @@ type File struct {
 	// as in V1).
 	Layout    string `json:"layout"`
 	TeamOrder []any  `json:"team_order,omitempty"`
+	// TeamSize is the players per team of this event (0: the layout's
+	// default; one of Layout.TeamSizes). Display metadata like the order:
+	// seats outside it are reported as extra, never dropped.
+	TeamSize int `json:"team_size,omitempty"`
 	// Static are V1 PLAYER_STATIC_TARGETS entries: team-seat=ip[:network]
 	// or team-seat@ip[:network].
 	Static        []string `json:"static,omitempty"`
@@ -123,6 +127,9 @@ func Parse(raw json.RawMessage) (Config, error) {
 	l, ok := LayoutByID(f.Layout)
 	if !ok {
 		return c, fmt.Errorf("players: unknown layout %q", f.Layout)
+	}
+	if l, ok = l.WithTeamSize(f.TeamSize); !ok {
+		return c, fmt.Errorf("players: team_size %d is not offered by layout %s", f.TeamSize, f.Layout)
 	}
 	if len(f.TeamOrder) > 64 {
 		return c, errors.New("players: team_order too long")

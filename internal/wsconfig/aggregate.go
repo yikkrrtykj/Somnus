@@ -71,7 +71,11 @@ type Basics struct {
 type Bigscreen struct {
 	Layout      string  `json:"layout"`
 	StageGroups [][]int `json:"stage_groups"`
-	Language    string  `json:"language"`
+	// TeamSize is the players per team of this event (0: the layout's
+	// default; one of the layout's team sizes; Issue #224). D-R03 keeps
+	// monitor.players.team_size equal.
+	TeamSize int    `json:"team_size,omitempty"`
+	Language string `json:"language"`
 	// TeamNames (RC.4 F) maps a team number (decimal, "1".."N" of the
 	// layout) to its display name. Display metadata only: never an
 	// identity, a collection label or a seat; an absent team shows its

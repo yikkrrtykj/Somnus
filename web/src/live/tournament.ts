@@ -13,6 +13,8 @@ export interface StageProjection {
   workspace_name: string;
   stage_layout: string;
   stage_groups?: number[][] | null;
+  // Issue #224: players per team set for this event (0/absent: layout default).
+  team_size?: number;
   language: string;
   network_health: string;
   freshness: string;
