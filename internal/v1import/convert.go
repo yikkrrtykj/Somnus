@@ -298,15 +298,15 @@ func convert(doc map[string]any, mapping []Entry, env map[string]string, hasEnv 
 		}
 		targets = append(targets, collect.TargetFile{Address: a, Kind: kind, Role: role, Credential: cred, Capabilities: caps})
 	}
-	switchCaps := []string{"ifmib", "entity", "lldp", "cdp", "fdb"}
+	switchCaps := []string{"ifmib", "entity", "stackwise", "optics", "lldp", "cdp", "fdb"}
 	for _, d := range devs {
 		switch d.role {
 		case "core":
 			addTarget(d.address, "switch", "core", CredentialSNMP, append(append([]string{}, switchCaps...), "arp"))
-			c.field(d.field, "/collection/targets", FieldConverted, false, "core switch: interfaces, neighbours, FDB and ARP (player gateway)")
+			c.field(d.field, "/collection/targets", FieldConverted, false, "core switch: interfaces, stack, optics, neighbours, FDB and ARP (player gateway)")
 		case "stage", "access":
 			addTarget(d.address, "switch", d.role, CredentialSNMP, switchCaps)
-			c.field(d.field, "/collection/targets", FieldConverted, false, "%s switch: interfaces, neighbours and FDB", d.role)
+			c.field(d.field, "/collection/targets", FieldConverted, false, "%s switch: interfaces, stack, optics, neighbours and FDB", d.role)
 		case "server":
 			c.field(d.field, "/infra/gateways", FieldConverted, false, "server: ICMP only (V1 SERVER_PING), not polled by SNMP")
 		}

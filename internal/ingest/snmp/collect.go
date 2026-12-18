@@ -140,7 +140,11 @@ type Report struct {
 	// StackRing is cswRingRedundant (1 true, 2 false, 0 not read). It is
 	// kept out of the encoded report so ring flaps never change an
 	// observation's content.
-	StackRing    int            `json:"-"`
+	StackRing int `json:"-"`
+	// Optics are the dBm sensors (CapOptics). Readings move all the time,
+	// so they are kept out of the encoded report and never change an
+	// observation's content.
+	Optics       []OpticReading `json:"-"`
 	LLDP         []LLDPNeighbor `json:"lldp,omitempty"`
 	LocalChassis LLDPChassis    `json:"local_chassis"`
 	CDP          []CDPNeighbor  `json:"cdp,omitempty"`
@@ -189,7 +193,7 @@ func (c Collector) Collect(ctx context.Context, s *Session, caps map[string]bool
 		cap string
 		fn  func(context.Context, *Session, *Report)
 	}{
-		{CapIfMIB, c.ifmib}, {CapLAG, c.lag}, {CapEntity, c.entity}, {CapStackWise, c.stackwise},
+		{CapIfMIB, c.ifmib}, {CapLAG, c.lag}, {CapEntity, c.entity}, {CapStackWise, c.stackwise}, {CapOptics, c.optics},
 		{CapLLDP, c.lldp}, {CapCDP, c.cdp}, {CapFDB, c.fdb}, {CapARP, c.arp},
 		{CapWAN, func(ctx context.Context, s *Session, r *Report) {
 			c.wan(ctx, s, r)
