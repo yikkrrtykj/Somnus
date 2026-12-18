@@ -213,7 +213,7 @@ func runB3R01(t *testing.T, readers func([]infra.Series) (infra.Reader, RangeRea
 	}
 	for i, ip := range []string{"8.8.4.4", "8.8.8.8", "8.8.4.4"} {
 		clk = hbase.Add(time.Duration(i*10) * time.Minute)
-		tks, err := cs.Due(ctx, "ws-a", clk, 10)
+		tks, err := cs.Due(ctx, "ws-a", clk, 10, nil)
 		if err != nil || len(tks) != 1 {
 			t.Fatalf("due %d: %+v %v", i, tks, err)
 		}

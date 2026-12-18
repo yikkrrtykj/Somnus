@@ -166,7 +166,7 @@ func ans(ttl uint32, at time.Time, ips ...string) Answer {
 
 func dueOne(t *testing.T, s *CustomStore, now time.Time) Ticket {
 	t.Helper()
-	tk, err := s.Due(context.Background(), "w1", now, 8)
+	tk, err := s.Due(context.Background(), "w1", now, 8, nil)
 	if err != nil || len(tk) != 1 {
 		t.Fatalf("due: %v %v", tk, err)
 	}
@@ -193,7 +193,7 @@ func TestDNSGenerationsFenceAndHistory(t *testing.T) {
 		t.Fatalf("refresh = ttl*0.8: %v", st.NextRefreshAt.Sub(c.t))
 	}
 	// Not due before the refresh time.
-	if tks, _ := s.Due(ctx, "w1", c.t.Add(time.Minute), 8); len(tks) != 0 {
+	if tks, _ := s.Due(ctx, "w1", c.t.Add(time.Minute), 8, nil); len(tks) != 0 {
 		t.Fatalf("not due yet: %v", tks)
 	}
 	// 2. A stale ticket (state changed meanwhile) is dropped.
