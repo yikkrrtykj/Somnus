@@ -53,7 +53,7 @@ export function syslogPath(ws: string, f: SyslogFilter, before?: number): string
 // The next page starts below the oldest id read; a short page is the end.
 export function nextBefore(page: SyslogPage): number | undefined {
   const m = page.messages ?? [];
-  return m.length === SYSLOG_PAGE ? m[m.length - 1].id : undefined;
+  return m.length === SYSLOG_PAGE ? m[m.length - 1]?.id : undefined;
 }
 
 export function useSyslog(ws: string | undefined, f: SyslogFilter) {
@@ -73,6 +73,8 @@ export function useSyslog(ws: string | undefined, f: SyslogFilter) {
 // each for its translation.
 export const SEVERITIES = [0, 1, 2, 3, 4, 5, 6, 7] as const;
 export const SEVERITY_KEYS = ["emerg", "alert", "crit", "err", "warning", "notice", "info", "debug"] as const;
-export const severityKey = (s: number) => `proto.diag.logs.sev.${SEVERITY_KEYS[Math.min(Math.max(Math.trunc(s), 0), 7)]}` as const;
+type SeverityKey = (typeof SEVERITY_KEYS)[number];
+export const severityKey = (s: number): `proto.diag.logs.sev.${SeverityKey}` =>
+  `proto.diag.logs.sev.${SEVERITY_KEYS[Math.min(Math.max(Math.trunc(s), 0), 7)] ?? "debug"}`;
 export const severityTone = (s: number): string =>
   s <= 3 ? "text-state-critical" : s === 4 ? "text-state-degraded" : s === 5 ? "text-slate-200" : "text-slate-400";
