@@ -65,8 +65,8 @@ func (s *Store) Stats() StoreStats {
 	return StoreStats{Written: s.written.Load(), Dropped: s.dropped.Load(), Queued: len(s.queue)}
 }
 
-// Run writes queued messages in batches until ctx ends, then flushes what
-// is queued.
+// Run writes queued messages in batches until ctx ends, then writes what
+// is still queued within three seconds.
 func (s *Store) Run(ctx context.Context, report func(error)) {
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
@@ -74,9 +74,7 @@ func (s *Store) Run(ctx context.Context, report func(error)) {
 		select {
 		case <-ctx.Done():
 			flush, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			if err := s.flush(flush); err != nil && report != nil {
-				report(err)
-			}
+			s.drain(flush, report)
 			cancel()
 			return
 		case <-t.C:
@@ -84,6 +82,28 @@ func (s *Store) Run(ctx context.Context, report func(error)) {
 				report(err)
 			}
 		}
+	}
+}
+
+// drain writes batches until the queue is empty or a write fails or ctx
+// ends; what is still queued then is dropped and counted.
+func (s *Store) drain(ctx context.Context, report func(error)) {
+	for len(s.queue) > 0 && ctx.Err() == nil {
+		if err := s.flush(ctx); err != nil {
+			if report != nil {
+				report(err)
+			}
+			break
+		}
+	}
+	for {
+		select {
+		case <-s.queue:
+			s.dropped.Add(1)
+			continue
+		default:
+		}
+		return
 	}
 }
 

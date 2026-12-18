@@ -44,11 +44,15 @@ const (
 	keepRecovered = 10 * time.Minute
 	// MaxActive bounds the tracked events of the whole process.
 	MaxActive = 4096
+	// MaxFlapThreshold is the largest FlapThreshold a Workspace may set.
+	MaxFlapThreshold = 100
 	// MaxMoveKeys bounds the MAC flap histories (MAC and VLAN per device)
 	// of the whole process, and MaxMoveStamps the moves kept per history,
-	// so a log storm cannot grow memory or the per-message work.
+	// so a log storm cannot grow memory or the per-message work. A history
+	// holds at least MaxFlapThreshold moves, so every allowed threshold
+	// can be reached.
 	MaxMoveKeys   = 8192
-	MaxMoveStamps = 64
+	MaxMoveStamps = 128
 )
 
 type active struct {

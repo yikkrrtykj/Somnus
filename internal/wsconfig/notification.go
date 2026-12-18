@@ -49,11 +49,23 @@ func ValidateNotification(n Notification) []string {
 	return append(out, networkEventProblems(n)...)
 }
 
+// EventKinds is the network event kinds that are on: nil for the default
+// kinds, an empty non-nil list for none.
+func (n Notification) EventKinds() []string {
+	if n.NetworkEventKinds == nil {
+		return nil
+	}
+	if *n.NetworkEventKinds == nil {
+		return []string{}
+	}
+	return *n.NetworkEventKinds
+}
+
 // networkEventProblems validates the network event rules.
 func networkEventProblems(n Notification) []string {
 	var out []string
 	seen := map[string]bool{}
-	for _, k := range n.NetworkEventKinds {
+	for _, k := range n.EventKinds() {
 		if !slices.Contains(syslog.Kinds, k) || seen[k] {
 			out = append(out, "notify_network_kind_invalid")
 			break
@@ -81,7 +93,7 @@ func networkEventProblems(n Notification) []string {
 	if w := n.MACFlapWindowSeconds; w != 0 && (w < 10 || w > 3600) {
 		out = append(out, "notify_mac_flap_window_invalid")
 	}
-	if c := n.MACFlapThreshold; c != 0 && (c < 1 || c > 100) {
+	if c := n.MACFlapThreshold; c != 0 && (c < 1 || c > syslog.MaxFlapThreshold) {
 		out = append(out, "notify_mac_flap_threshold_invalid")
 	}
 	return out
