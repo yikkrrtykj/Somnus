@@ -52,6 +52,7 @@ type texts struct {
 	netTotal, netStacks, netNone, netMore, netPage string
 	stUp, stDown, stUnknown                        string
 	stackOK, stackRing, stackBad, member, sep      string
+	stackStale                                     string
 	role                                           map[int]string
 	state                                          map[int]string
 	issueCount, issueDup, issueNoState, issueState string
@@ -75,6 +76,7 @@ var zh = texts{
 	netNone: "暂无已监控的设备。", netMore: "另有 %d 项未展开。", netPage: "（%d/%d）",
 	stUp: "🟢", stDown: "🔴", stUnknown: "⚪",
 	stackOK: "• 🟢 **%s**：%d 成员，%s%s", stackRing: "，环路冗余正常", stackBad: "• 🔴 **%s**：%s", member: "成员 %d", sep: "；",
+	stackStale: "• ⚪ **%s**：堆叠数据已超时 %d 分钟没有更新，状态未知",
 	role:       map[int]string{1: "主控", 2: "成员", 3: "非成员", 4: "备用"},
 	state:      map[int]string{1: "等待其它成员上线", 2: "选举或兼容性检查中", 3: "正在加入", 4: "正常", 5: "SDM 模板不一致", 6: "系统版本不一致", 7: "功能不一致", 8: "新主控初始化中", 9: "已配置但未在线", 10: "无效状态", 11: "成员已移除"},
 	issueCount: "成员数量由 %d 变为 %d", issueDup: "检测到重复成员编号", issueNoState: "%s 状态无数据", issueState: "%s：%s",
@@ -98,6 +100,7 @@ var en = texts{
 	netNone: "No monitored devices.", netMore: "%d more not shown.", netPage: " (%d/%d)",
 	stUp: "🟢", stDown: "🔴", stUnknown: "⚪",
 	stackOK: "• 🟢 **%s**: %d members, %s%s", stackRing: ", ring redundant", stackBad: "• 🔴 **%s**: %s", member: "member %d", sep: "; ",
+	stackStale: "• ⚪ **%s**: stack data overdue by %d min, state unknown",
 	role:       map[int]string{1: "active", 2: "member", 3: "not a member", 4: "standby"},
 	state:      map[int]string{1: "waiting for members", 2: "electing / checking compatibility", 3: "joining", 4: "ready", 5: "SDM template mismatch", 6: "version mismatch", 7: "feature mismatch", 8: "new active initializing", 9: "provisioned, not present", 10: "invalid", 11: "removed"},
 	issueCount: "member count changed from %d to %d", issueDup: "duplicate member numbers", issueNoState: "%s: no state data", issueState: "%s: %s",
@@ -172,6 +175,10 @@ type Stack struct {
 	Ring          int
 	Members       []StackMember
 	Expected      int
+	// StaleFor is how long the last read is past its freshness window;
+	// zero means current. A stale table is shown as unknown, never as
+	// healthy.
+	StaleFor time.Duration
 }
 
 // IsStack reports whether the table describes a stack: Cisco answers the
@@ -182,6 +189,9 @@ func (s Stack) IsStack() bool { return len(s.Members) >= 2 || s.Expected >= 2 }
 // Healthy reports whether every member is ready with a known role, there
 // is exactly one active member and the ring is not broken.
 func (s Stack) Healthy() bool {
+	if s.StaleFor > 0 {
+		return false
+	}
 	if len(s.Members) < 2 || s.Ring == 2 || (s.Expected >= 2 && len(s.Members) != s.Expected) {
 		return false
 	}
@@ -262,6 +272,9 @@ func location(name, address string) string {
 
 func (s Stack) line(t texts) string {
 	loc := location(s.Name, s.Address)
+	if s.StaleFor > 0 {
+		return fmt.Sprintf(t.stackStale, loc, int(s.StaleFor.Round(time.Minute)/time.Minute))
+	}
 	if !s.Healthy() {
 		return fmt.Sprintf(t.stackBad, loc, strings.Join(s.issues(t), t.sep))
 	}

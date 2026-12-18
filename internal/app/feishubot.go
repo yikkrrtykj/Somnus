@@ -258,6 +258,14 @@ func networkOf(v *ping.View, stacks []collect.StackStatus, now time.Time) feishu
 	}
 	for _, s := range stacks {
 		st := feishubot.Stack{Name: names[s.Address], Address: s.Address, Ring: s.Ring, Expected: s.Expected}
+		if !s.Fresh(now) {
+			p := s.Period
+			if p <= 0 {
+				p = collect.DefaultInventoryPeriod
+			}
+			// Past the window by at least a minute, so the card never says 0.
+			st.StaleFor = max(now.Sub(s.At)-collect.StaleAfter*p, time.Minute)
+		}
 		for _, m := range s.Members {
 			st.Members = append(st.Members, feishubot.StackMember{Number: m.Number, Role: m.Role, State: m.State})
 		}

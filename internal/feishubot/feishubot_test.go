@@ -246,6 +246,11 @@ func TestStackHealthFollowsV1(t *testing.T) {
 	if !lost.IsStack() || lost.Healthy() || !strings.Contains(lost.line(zh), "成员数量由 2 变为 1") {
 		t.Fatalf("a stack that lost a member: %q", lost.line(zh))
 	}
+	stale := ok
+	stale.StaleFor = 7 * time.Minute
+	if stale.Healthy() || stale.line(zh) != "• ⚪ **core (10.0.0.1)**：堆叠数据已超时 7 分钟没有更新，状态未知" {
+		t.Fatalf("a stale read is not healthy: %q", stale.line(zh))
+	}
 	bad := Stack{Ring: 2, Members: []StackMember{{1, 2, 4}, {2, 2, 9}, {2, 3, 4}}}
 	line := bad.line(zh)
 	for _, want := range []string{"重复成员编号", "成员 2：已配置但未在线", "成员 2：角色非成员", "主控角色异常（当前 0 个）", "堆叠环不冗余"} {
