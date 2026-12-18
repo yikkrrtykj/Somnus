@@ -20,8 +20,8 @@ type SyslogView interface {
 
 // Rights: a metrics read. Source addresses, and addresses or MACs inside a
 // message, are identity values: without identity-value rights they are
-// tokenised with the Workspace's alert key, and filtering by source is
-// refused so an address cannot be probed.
+// tokenised with the Workspace's alert key, and filtering by source or
+// searching the text is refused so an address cannot be probed.
 func syslogRoutes(s *Server) []Route {
 	return []Route{
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/syslog", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: s.syslogMessages},
@@ -69,6 +69,11 @@ func syslogQuery(r *http.Request, identity bool) (syslog.Query, error) {
 		q.Source = a.Unmap().String()
 	}
 	if text := v.Get("q"); text != "" {
+		// The search runs on the stored text, before tokenising: without
+		// identity rights its hits would confirm a hidden address or MAC.
+		if !identity {
+			return q, apperr.New(apperr.CodeForbidden, "searching the text needs identity-value rights")
+		}
 		if utf8.RuneCountInString(text) > 128 {
 			return q, apperr.New(apperr.CodeBadRequest, "q is limited to 128 characters")
 		}

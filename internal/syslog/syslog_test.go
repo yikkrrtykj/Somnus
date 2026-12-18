@@ -1,6 +1,7 @@
 package syslog
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -272,4 +273,58 @@ func itoa(i int) string {
 		i /= 10
 	}
 	return string(b)
+}
+
+// A Workspace's long flap window keeps the history: three moves 11 minutes
+// apart inside a one-hour window still alert.
+func TestFlapHistoryFollowsTheWorkspaceWindow(t *testing.T) {
+	tr := NewTracker()
+	tr.Configure(ws, Config{FlapWindow: time.Hour, FlapThreshold: 3})
+	c := &clock{time.Unix(1_800_000_000, 0)}
+	observe(tr, lineFlap, c.now)
+	observe(tr, lineFlap, c.add(11*time.Minute))
+	if len(tr.Signals(ws, c.now, nil)) != 0 {
+		t.Fatal("two moves are below the threshold")
+	}
+	observe(tr, lineFlap, c.add(11*time.Minute))
+	if s := tr.Signals(ws, c.now, nil); len(s) != 1 || s[0].Class != notify.ClassNetMACFlap {
+		t.Fatalf("the third move inside the window must alert, got %+v", s)
+	}
+}
+
+// A log storm cannot grow the flap histories past their bounds.
+func TestFlapHistoryIsBounded(t *testing.T) {
+	tr := NewTracker()
+	tr.Configure(ws, Config{FlapWindow: time.Hour, FlapThreshold: 1000})
+	c := &clock{time.Unix(1_800_000_000, 0)}
+	for i := 0; i < MaxMoveStamps+10; i++ {
+		observe(tr, lineFlap, c.add(time.Second))
+	}
+	for _, h := range tr.moves {
+		if len(h.stamps) != MaxMoveStamps {
+			t.Fatalf("history keeps %d moves", len(h.stamps))
+		}
+	}
+	for i := 0; i < MaxMoveKeys+5; i++ {
+		mac := fmt.Sprintf("%04x.%04x.%04x", i>>16, i&0xffff, 7)
+		observe(tr, "%SW_MATM-4-MACFLAP_NOTIF: Host "+mac+" in vlan 10 is flapping between port Gi1/0/3 and port Gi1/0/4", c.now)
+	}
+	if len(tr.moves) != MaxMoveKeys || tr.Dropped() == 0 {
+		t.Fatalf("histories = %d dropped = %d", len(tr.moves), tr.Dropped())
+	}
+}
+
+// A port that goes down again after an "up" log cancels the recovery wait.
+func TestPortDownLogCancelsRecovery(t *testing.T) {
+	tr := NewTracker()
+	c := &clock{time.Unix(1_800_000_000, 0)}
+	observe(tr, lineLoop, c.now)
+	tr.Signals(ws, c.add(Correlation), nil)
+	observe(tr, lineUp8, c.add(time.Second))
+	observe(tr, "<187>62: %LINK-3-UPDOWN: Interface GigabitEthernet1/0/8, changed state to down", c.add(10*time.Second))
+	for _, s := range tr.Signals(ws, c.add(2*RecoverStable), nil) {
+		if s.Status != notify.StatusProblem {
+			t.Fatal("a port that went down again recovered")
+		}
+	}
 }
