@@ -293,6 +293,7 @@ const enUS: Messages = {
       appId: "App ID",
       appSecret: "App Secret",
       chat: "Group name or ID",
+      appIdPlaceholder: "cli_…",
       chatPlaceholder: "Alerts or oc_…",
       lark: "Use Lark (international)",
       usage: "Usage: in the group, @ the bot with the event name and a command, for example \"@bot Event network inspection\"; the event name alone lists the commands.",

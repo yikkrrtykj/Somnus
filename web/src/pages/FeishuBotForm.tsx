@@ -97,7 +97,7 @@ export function FeishuBotForm({
             autoComplete="off"
             data-testid="feishu-bot-app-id"
             value={draft.app_id ?? ""}
-            placeholder="cli_…"
+            placeholder={t("config.feishuBot.appIdPlaceholder")}
             onChange={(e) => onPatch({ app_id: e.target.value })}
           />
         </label>
