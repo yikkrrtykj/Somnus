@@ -102,11 +102,7 @@ func channelOf(agg wsconfig.Aggregate, ws string, sealer wsconfig.Sealer) (notif
 		}
 		rules.Classes[c] = cr
 	}
-	cats := f.Categories
-	if cats == nil {
-		cats = notify.DefaultCategories
-	}
-	for _, c := range cats {
+	for _, c := range notify.EffectiveCategories(f.Categories, f.KnownCategories) {
 		rules.Enabled[c] = true
 	}
 	ch := notify.Channel{Mentions: f.Mentions, Language: f.Language, EventName: agg.Basics.EventName, Timezone: agg.Basics.Timezone, Rules: rules}

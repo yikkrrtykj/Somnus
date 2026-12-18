@@ -75,6 +75,29 @@ func TestChannelDefaultsAndDisabledWithoutWebhook(t *testing.T) {
 	}
 }
 
+// A category list saved before the V1-parity alerts existed still
+// evaluates them; one saved with every category known is taken as is.
+func TestChannelEnablesNewCategoriesForOlderSavedList(t *testing.T) {
+	agg := wsconfig.Default()
+	agg.Notifications.Feishu.Categories = []string{notify.CategoryInfra, notify.CategoryPlayerPing}
+	ch, err := channelOf(agg, "ws", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{notify.CategoryInfra, notify.CategoryPlayerPing, notify.CategoryISPBandwidth, notify.CategoryWANData, notify.CategoryResource} {
+		if !ch.Rules.Enabled[c] {
+			t.Errorf("%s off for an older saved list: %v", c, ch.Rules.Enabled)
+		}
+	}
+	if ch.Rules.Enabled[notify.CategoryAPICMP] || ch.Rules.Enabled[notify.CategoryAPController] {
+		t.Errorf("a category the user left out came back: %v", ch.Rules.Enabled)
+	}
+	agg.Notifications.Feishu.KnownCategories = notify.Categories
+	if ch, _ = channelOf(agg, "ws", nil); ch.Rules.Enabled[notify.CategoryISPBandwidth] {
+		t.Errorf("a new category the user turned off came back: %v", ch.Rules.Enabled)
+	}
+}
+
 func TestNewNotifyStandaloneOptInAndLifecycle(t *testing.T) {
 	st := testutil.Store(t)
 	testutil.Workspace(t, st, "ws1")

@@ -20,6 +20,7 @@
 package notify
 
 import (
+	"slices"
 	"sort"
 	"time"
 )
@@ -43,6 +44,41 @@ var Categories = []string{CategoryInfra, CategoryPlayerPing, CategoryAPICMP, Cat
 // category except player Ping (opt-in, never infrastructure health).
 var DefaultCategories = []string{CategoryInfra, CategoryAPICMP, CategoryAPController,
 	CategoryISPBandwidth, CategoryWANData, CategoryResource}
+
+// LegacyCategories are the categories that existed before the V1-parity
+// alerts were added. A saved category list with no known list was made
+// when only these existed.
+var LegacyCategories = []string{CategoryInfra, CategoryPlayerPing, CategoryAPICMP, CategoryAPController}
+
+// EffectiveCategories returns the categories evaluated for a saved list.
+// cats nil means the defaults. known lists the categories that existed when
+// cats was saved (nil: LegacyCategories). A default category added since
+// then is on, so a new alert never stays off only because the list was
+// saved before it existed; one the user turned off stays off.
+func EffectiveCategories(cats, known []string) []string {
+	if cats == nil {
+		return append([]string(nil), DefaultCategories...)
+	}
+	if known == nil {
+		known = LegacyCategories
+	}
+	on := map[string]bool{}
+	for _, c := range cats {
+		on[c] = true
+	}
+	for _, d := range DefaultCategories {
+		if !slices.Contains(known, d) {
+			on[d] = true
+		}
+	}
+	out := make([]string, 0, len(on))
+	for _, c := range Categories {
+		if on[c] {
+			out = append(out, c)
+		}
+	}
+	return out
+}
 
 // Classes name what a signal is about; they pick the timing and the card.
 // The key "class" of Signal.Detail carries it into the stored event.
