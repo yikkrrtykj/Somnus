@@ -125,12 +125,13 @@ type Notification struct {
 	// Network event rules (device syslog, #231; V1 alerts.syslog_alert_types,
 	// gateway_macs, gateway_uplink_ports, mac_flap_window_seconds,
 	// mac_flap_threshold). NetworkEventKinds nil: V1's defaults (storm
-	// control off). MACFlapWindowSeconds / MACFlapThreshold 0: 60 s / 3.
-	NetworkEventKinds    []string `json:"network_event_kinds,omitempty"`
-	GatewayMACs          []string `json:"gateway_macs,omitempty"`
-	GatewayUplinkPorts   []string `json:"gateway_uplink_ports,omitempty"`
-	MACFlapWindowSeconds int      `json:"mac_flap_window_seconds,omitempty"`
-	MACFlapThreshold     int      `json:"mac_flap_threshold,omitempty"`
+	// control off); an empty list turns every kind off and is kept as []
+	// when saved. MACFlapWindowSeconds / MACFlapThreshold 0: 60 s / 3.
+	NetworkEventKinds    *[]string `json:"network_event_kinds,omitempty"`
+	GatewayMACs          []string  `json:"gateway_macs,omitempty"`
+	GatewayUplinkPorts   []string  `json:"gateway_uplink_ports,omitempty"`
+	MACFlapWindowSeconds int       `json:"mac_flap_window_seconds,omitempty"`
+	MACFlapThreshold     int       `json:"mac_flap_threshold,omitempty"`
 }
 
 // Notifications groups the saved channels.

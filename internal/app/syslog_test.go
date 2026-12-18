@@ -35,7 +35,7 @@ func TestSyslogRuntimeFeedsNetworkSignals(t *testing.T) {
 	}
 
 	// A Workspace that turned native-VLAN alerts off raises nothing new.
-	rt.configure("ws-c", wsconfig.Notification{NetworkEventKinds: []string{syslog.KindMACFlap}})
+	rt.configure("ws-c", wsconfig.Notification{NetworkEventKinds: &[]string{syslog.KindMACFlap}})
 	rt.handle("ws-c", src, syslog.Frame{Severity: 4, Text: line}, now)
 	if got := a.syslogSignals("ws-c", now.Add(time.Second)); len(got) != 0 {
 		t.Fatalf("disabled kind raised %+v", got)
