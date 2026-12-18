@@ -88,15 +88,12 @@ type Integration struct {
 	Password json.RawMessage `json:"password,omitempty"`
 }
 
-// Integrations groups the optional platforms. Grafana (V2.0-E E5) is a
-// read-only external link for engineers: only Enabled and URL are used and
-// credentials are refused; V2 never writes to Grafana.
+// Integrations groups the optional platforms. The Grafana link (V2.0-E E5)
+// is retired: V2 draws every page itself; an older document's
+// integrations.grafana is dropped on decode (dropRetiredFields).
 type Integrations struct {
 	LibreNMS Integration `json:"librenms"`
 	Unpoller Integration `json:"unpoller"`
-	// Grafana is optional so that aggregates without it keep their
-	// canonical form (and digest).
-	Grafana *Integration `json:"grafana,omitempty"`
 }
 
 // Notification is the Workspace's Feishu channel and alert rules (V2.0-E
@@ -232,6 +229,10 @@ func DecodeStrict(body []byte) (Aggregate, error) {
 	if len(body) > MaxBytes {
 		return Aggregate{}, errors.New("configuration exceeds 1 MiB")
 	}
+	body, err := dropRetiredFields(body)
+	if err != nil {
+		return Aggregate{}, err
+	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 	var a Aggregate
@@ -249,6 +250,37 @@ func DecodeStrict(body []byte) (Aggregate, error) {
 		a.Bigscreen.StageGroups = [][]int{}
 	}
 	return a, nil
+}
+
+// dropRetiredFields removes integrations.grafana (the retired Grafana link)
+// from a document saved before it was retired, so stored versions, drafts
+// and older exports still decode strictly. Anything else is left as is.
+func dropRetiredFields(body []byte) ([]byte, error) {
+	if !bytes.Contains(body, []byte(`"grafana"`)) {
+		return body, nil
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(body, &top); err != nil {
+		return body, nil // the strict decode reports it
+	}
+	raw, ok := top["integrations"]
+	if !ok {
+		return body, nil
+	}
+	var integ map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &integ); err != nil {
+		return body, nil
+	}
+	if _, ok := integ["grafana"]; !ok {
+		return body, nil
+	}
+	delete(integ, "grafana")
+	b, err := json.Marshal(integ)
+	if err != nil {
+		return nil, err
+	}
+	top["integrations"] = b
+	return json.Marshal(top)
 }
 
 // Encode returns the canonical encoding (sorted keys, compact): the same

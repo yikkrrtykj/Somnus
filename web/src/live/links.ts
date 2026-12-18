@@ -1,10 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
-// V2.0-E E5: read-only external links (Grafana, UniFi controller) from the
-// applied Workspace configuration. URLs only; never credentials.
+// V2.0-E E5: the read-only UniFi controller link from the applied Workspace
+// configuration. URL only; never credentials. The Grafana link is retired.
 export interface ExternalLinks {
-  grafana: string | null;
   unifi: string | null;
 }
 

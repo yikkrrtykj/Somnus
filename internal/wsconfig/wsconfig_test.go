@@ -568,3 +568,34 @@ func TestMonitorManagedFollowsTheActiveRevision(t *testing.T) {
 		t.Fatal("unknown workspace: no error")
 	}
 }
+
+// A document saved while the Grafana link existed still decodes strictly;
+// the retired field is dropped and nothing else changes.
+func TestDecodeStrictDropsRetiredGrafanaLink(t *testing.T) {
+	base, err := wsconfig.Encode(wsconfig.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(base, &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["integrations"].(map[string]any)["grafana"] = map[string]any{"enabled": true, "url": "https://grafana.example"}
+	old, _ := json.Marshal(doc)
+	a, err := wsconfig.DecodeStrict(old)
+	if err != nil {
+		t.Fatalf("older document refused: %v", err)
+	}
+	got, err := wsconfig.Encode(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(base) {
+		t.Fatalf("decode changed more than the retired field:\n%s\n%s", got, base)
+	}
+	doc["integrations"].(map[string]any)["other"] = true
+	bad, _ := json.Marshal(doc)
+	if _, err := wsconfig.DecodeStrict(bad); err == nil {
+		t.Fatal("an unknown field other than the retired one was accepted")
+	}
+}
