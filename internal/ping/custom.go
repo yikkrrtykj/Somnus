@@ -730,6 +730,52 @@ func (s *CustomStore) Windows(ctx context.Context, ws, id string, from, to time.
 	return out, nil
 }
 
+// Continuity returns the closed generations of target id that lead without
+// a gap into its open generation cur and end after from, newest first: each
+// one ended at the exact moment the next one started (an IP change committed
+// in one transaction), inside the target's current endpoint window. A gap, an
+// endpoint change, a disable or a policy closure ends the chain. Live status
+// may read these windows' samples so a rotating answer does not restart its
+// statistics; history and identity keep one key per generation.
+func (s *CustomStore) Continuity(ctx context.Context, ws, id string, cur int64, from, to time.Time) ([]Segment, error) {
+	segs, err := s.Windows(ctx, ws, id, from, to)
+	if err != nil {
+		return nil, err
+	}
+	eps, err := s.EndpointWindows(ctx, ws, id, from, to)
+	if err != nil {
+		return nil, err
+	}
+	var epStart time.Time
+	open := false
+	for _, ew := range eps {
+		if ew.EndedAt.IsZero() {
+			epStart, open = ew.StartedAt, true
+		}
+	}
+	if !open {
+		return nil, nil
+	}
+	i := len(segs) - 1
+	for i >= 0 && segs[i].Generation != cur {
+		i--
+	}
+	if i < 0 || !segs[i].end.IsZero() {
+		return nil, nil
+	}
+	var out []Segment
+	next := segs[i]
+	for j := i - 1; j >= 0; j-- {
+		sg := segs[j]
+		if sg.end.IsZero() || !sg.end.Equal(next.start) || sg.start.Before(epStart) || !sg.end.After(from) {
+			break
+		}
+		out = append(out, sg)
+		next = sg
+	}
+	return out, nil
+}
+
 // Bounds of a segment (zero end: open).
 func (sg Segment) Bounds() (time.Time, time.Time) { return sg.start, sg.end }
 

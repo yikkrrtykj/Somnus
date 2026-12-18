@@ -38,6 +38,11 @@ type Target struct {
 	Generation  int64  `json:"generation,omitempty"`
 	// NotBefore: samples at or before it belong to another generation.
 	NotBefore time.Time `json:"-"`
+	// stitched are the earlier generations of a DNS target that lead without
+	// a gap into this one (CustomStore.Continuity) and still pass the holder
+	// check: the live status reads their samples so a rotating answer keeps
+	// its statistics. The key, history and publication stay per generation.
+	stitched []sampleSpan
 	// scopeWS restricts a history read to the series this Workspace's
 	// probes wrote (workspace_id label of the V2 publisher); set only by
 	// ProbeTrend (RC.4 R03).
@@ -112,7 +117,19 @@ func gatewayTarget(t Target) infra.GatewayTarget {
 	if t.CustomID != "" {
 		g.Match = map[string]string{"custom_id": t.CustomID, "instance": t.CustomID}
 	}
+	for _, sp := range t.stitched {
+		if sp.From.Before(g.NotBefore) {
+			g.NotBefore = sp.From
+		}
+	}
 	return g
+}
+
+// sampleSpan is one earlier generation's attributable samples: address IP,
+// timestamps in (From, To].
+type sampleSpan struct {
+	IP       string
+	From, To time.Time
 }
 
 // Compute computes every target with the B2 ICMP rules.

@@ -293,6 +293,9 @@ interface CustomRow {
 function CustomDns({ rows, enabled }: { rows: CustomRow[]; enabled: boolean }) {
   const { t, i18n } = useTranslation();
   const at = (s?: string | null) => (s ? fmtDateTime(Date.parse(s) / 1000, i18n.language) : "—");
+  // Known DNS status and error codes read as words; an unknown code stays as is.
+  const code = (group: "dnsStatus" | "dnsError", c: string) =>
+    i18n.exists(`proto.ping.${group}.${c}`) ? t(`proto.ping.${group}.${c}` as "proto.ping.dnsStatus.DNS_OK") : c;
   return (
     <Panel title={t("proto.ping.custom")} testId="ping-custom" extra={<span>{t("proto.ping.customNote")}</span>} state={enabled ? undefined : "unconfigured"}>
       {!enabled || !rows.length ? (
@@ -307,7 +310,7 @@ function CustomDns({ rows, enabled }: { rows: CustomRow[]; enabled: boolean }) {
                 <span className="font-medium text-slate-100">{c.name}</span>
                 <span className="text-slate-400">{c.group}</span>
                 <span className="tabular-nums text-slate-400">{dash(c.address)}</span>
-                {c.dns_status ? <span className="font-mono text-[0.6875rem] text-slate-500">{c.dns_status}</span> : null}
+                {c.dns_status ? <span className="text-[0.6875rem] text-slate-500" data-testid="dns-status">{code("dnsStatus", c.dns_status)}</span> : null}
               </div>
               {c.kind === "dns" ? (
                 <table className="mt-1 w-full tabular-nums" data-testid="dns-generations">
@@ -329,7 +332,7 @@ function CustomDns({ rows, enabled }: { rows: CustomRow[]; enabled: boolean }) {
                   </tbody>
                 </table>
               ) : null}
-              {c.dns_error ? <p className="mt-1 font-mono text-[0.6875rem] text-state-degraded">{c.dns_error}</p> : null}
+              {c.dns_error ? <p className="mt-1 text-[0.6875rem] text-state-degraded" data-testid="dns-error">{code("dnsError", c.dns_error)}</p> : null}
             </li>
           ))}
         </ul>

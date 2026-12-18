@@ -49,9 +49,12 @@ type Ticket struct {
 }
 
 // Due lists the DNS targets of a Workspace that need a resolution now:
-// enabled DNS targets with no state, a state for another endpoint, or a
-// refresh time reached. At most limit tickets, oldest refresh first.
-func (s *CustomStore) Due(ctx context.Context, ws string, now time.Time, limit int) ([]Ticket, error) {
+// enabled DNS targets with no state, a state for another endpoint, a
+// refresh time reached, or a state force reports (the runtime forces a
+// target whose answer this process has not verified, so a restart does
+// not leave it unprobed until its stored refresh time). At most limit
+// tickets, oldest refresh first.
+func (s *CustomStore) Due(ctx context.Context, ws string, now time.Time, limit int, force func(id string, st DNSState) bool) ([]Ticket, error) {
 	ts, states, _, err := s.Load(ctx, ws)
 	if err != nil {
 		return nil, err
@@ -68,10 +71,13 @@ func (s *CustomStore) Due(ctx context.Context, ws string, now time.Time, limit i
 		st, ok := states[t.ID]
 		at := time.Time{}
 		if ok && st.Address == t.Address && st.EndpointRevision == t.EndpointRevision {
-			if st.NextRefreshAt.After(now) {
+			if st.NextRefreshAt.After(now) && (force == nil || !force(t.ID, st)) {
 				continue
 			}
 			at = st.NextRefreshAt
+			if at.After(now) {
+				at = now
+			}
 		}
 		pfx := make([]netip.Prefix, 0, len(t.PrivateCIDRs))
 		for _, c := range t.PrivateCIDRs {

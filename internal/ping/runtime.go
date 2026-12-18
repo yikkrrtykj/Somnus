@@ -5,9 +5,12 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"net/netip"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -221,6 +224,7 @@ type wsPing struct {
 
 	// owned by run (or st.commit during revocation)
 	leases        map[string]int64     // custom id -> generation verified by this process
+	reverifyAt    map[string]time.Time // custom id -> last forced re-resolution of an unleased answer
 	endpointSeen  map[string]time.Time // custom id|endpoint revision -> first seen
 	lastPublish   string
 	lastDigest    string
@@ -318,7 +322,7 @@ func (r *Runtime) Apply(cfgs []Config) {
 		if st == nil {
 			// New: no refresh can reach it before r.mu is released, so
 			// taking its section here keeps the lock order.
-			st = &wsPing{leases: map[string]int64{}, endpointSeen: map[string]time.Time{}}
+			st = &wsPing{leases: map[string]int64{}, reverifyAt: map[string]time.Time{}, endpointSeen: map[string]time.Time{}}
 			st.commit.Lock()
 			held = append(held, st)
 			r.ws[c.WorkspaceID] = st
@@ -744,8 +748,11 @@ func (r *Runtime) Refresh(ctx context.Context, ws string) {
 		targets = append(targets, r.o.Players.PingTargets(ws)...)
 	}
 
+	// Earlier generations of recently rotated DNS targets (live status only).
+	var prior map[string][]sampleSpan
 	// Build B0 subjects & addresses for device attribution + cross-WS holder checks.
 	resolveB0 := func(curCustoms []CustomTarget, curStates map[string]DNSState) (infra.Bindings, bool, []infra.Subject, []string, time.Time) {
+		prior = r.priorSpans(ctx, ws, curCustoms, curStates, now)
 		if r.o.Attributor == nil {
 			return infra.Bindings{Active: true}, false, nil, nil, now.Add(-infra.APWindow)
 		}
@@ -765,6 +772,11 @@ func (r *Runtime) Refresh(ctx context.Context, ws string) {
 		for _, ds := range curStates {
 			if ds.IP != "" {
 				addrs = append(addrs, ds.IP)
+			}
+		}
+		for _, spans := range prior {
+			for _, sp := range spans {
+				addrs = append(addrs, sp.IP)
 			}
 		}
 		winStart := now.Add(-infra.APWindow)
@@ -808,6 +820,7 @@ func (r *Runtime) Refresh(ctx context.Context, ws string) {
 	}
 
 	cviews, ctargets, pubTargets := r.customTargets(st, cfg, customs, states, targets, extra, preBind, hasAttr && srcErr["attribution"] == "", now)
+	stitch(ws, ctargets, prior, preBind, hasAttr && srcErr["attribution"] == "")
 	targets = append(targets, ctargets...)
 	r.scope(ws, targets, extra, preBind, hasAttr, srcErr["attribution"], now)
 	winPre := r.applyLiveWindows(ctx, ws, targets, now)
@@ -867,6 +880,9 @@ func (r *Runtime) Refresh(ctx context.Context, ws string) {
 		// Include any newly resolved DNS IPs in addrs as well.
 		for _, ct := range ctargets {
 			addrs = append(addrs, ct.Address)
+			for _, sp := range ct.stitched {
+				addrs = append(addrs, sp.IP)
+			}
 		}
 		postBind, err2 := r.o.Attributor.Resolve(ctx, ws, subs, addrs, winStart, now)
 		if err2 != nil {
@@ -896,10 +912,13 @@ func (r *Runtime) Refresh(ctx context.Context, ws string) {
 						}
 					}
 				} else if results[i].Scope == "ok" {
-					h1, q1 := preBind.HoldersOf(results[i].Address)
-					h2, q2 := postBind.HoldersOf(results[i].Address)
-					if !q1 || !q2 || !sameStrings(h1, h2) || postOtherHeld(ws, h2) {
-						degradeResult(&results[i], "binding_changed")
+					for _, a := range resultAddrs(results[i].Target) {
+						h1, q1 := preBind.HoldersOf(a)
+						h2, q2 := postBind.HoldersOf(a)
+						if !q1 || !q2 || !sameStrings(h1, h2) || postOtherHeld(ws, h2) {
+							degradeResult(&results[i], "binding_changed")
+							break
+						}
 					}
 				}
 			}
@@ -1294,7 +1313,7 @@ func filterAttributedSeries(ts []Target, all []infra.Series, b infra.Bindings, h
 			continue
 		}
 		if t.CustomID != "" {
-			customByID[t.CustomID+"|"+t.Address] = t
+			customByID[t.CustomID] = t
 			continue
 		}
 		j, ok := JobByName(t.Job)
@@ -1308,13 +1327,15 @@ func filterAttributedSeries(ts []Target, all []infra.Series, b infra.Bindings, h
 		byKey[k][t.Key] = t
 	}
 	out := make([]infra.Series, 0, len(all))
+	// Series of a stitched DNS target (current and earlier addresses) are
+	// merged into one per label set, under the current address.
+	merged := map[string]*infra.Series{}
+	var mergedOrder []string
 	for _, s := range all {
 		job := s.Labels["job"]
 		var matched *Target
 		if job == "custom-ping" {
-			cid := s.Labels["custom_id"]
-			addr := s.Labels["target_ip"]
-			if t, ok := customByID[cid+"|"+addr]; ok {
+			if t, ok := customByID[s.Labels["custom_id"]]; ok && slices.Contains(resultAddrs(t), s.Labels["target_ip"]) {
 				matched = &t
 			}
 		} else if j, ok := JobByName(job); ok {
@@ -1350,7 +1371,7 @@ func filterAttributedSeries(ts []Target, all []infra.Series, b infra.Bindings, h
 		filtered := infra.Series{Labels: s.Labels}
 		for _, x := range s.Samples {
 			if matched.Origin == OriginCustom {
-				if !x.At.After(matched.NotBefore) {
+				if !attributableSample(*matched, s.Labels["target_ip"], x.At) {
 					continue
 				}
 				if hasAttr && bd.OverlapsOther(x.At, now) {
@@ -1366,16 +1387,130 @@ func filterAttributedSeries(ts []Target, all []infra.Series, b infra.Bindings, h
 			}
 			filtered.Samples = append(filtered.Samples, x)
 		}
+		if len(matched.stitched) > 0 {
+			k := matched.CustomID + "\x00" + labelsWithout(s.Labels, "target_ip")
+			m := merged[k]
+			if m == nil {
+				lbl := maps.Clone(s.Labels)
+				lbl["target_ip"] = matched.Address
+				m = &infra.Series{Labels: lbl}
+				merged[k] = m
+				mergedOrder = append(mergedOrder, k)
+			}
+			m.Samples = append(m.Samples, filtered.Samples...)
+			continue
+		}
 		out = append(out, filtered)
 	}
+	for _, k := range mergedOrder {
+		m := merged[k]
+		slices.SortStableFunc(m.Samples, func(a, b infra.Sample) int { return a.At.Compare(b.At) })
+		m.Samples = slices.CompactFunc(m.Samples, func(a, b infra.Sample) bool { return a.At.Equal(b.At) })
+		out = append(out, *m)
+	}
 	return out
+}
+
+// attributableSample reports whether a custom target sample at address ip
+// and time at belongs to the target: after NotBefore on the current address,
+// or inside one of its stitched earlier generations.
+func attributableSample(t Target, ip string, at time.Time) bool {
+	if ip == t.Address && at.After(t.NotBefore) {
+		return true
+	}
+	for _, sp := range t.stitched {
+		if ip == sp.IP && at.After(sp.From) && !at.After(sp.To) {
+			return true
+		}
+	}
+	return false
+}
+
+// labelsWithout is a canonical form of l without the label drop.
+func labelsWithout(l map[string]string, drop string) string {
+	keys := make([]string, 0, len(l))
+	for k := range l {
+		if k != drop {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for _, k := range keys {
+		b.WriteString(k)
+		b.WriteByte('=')
+		b.WriteString(l[k])
+		b.WriteByte(0)
+	}
+	return b.String()
+}
+
+// resultAddrs is the target's address and the addresses of its stitched
+// earlier generations.
+func resultAddrs(t Target) []string {
+	out := []string{t.Address}
+	for _, sp := range t.stitched {
+		out = append(out, sp.IP)
+	}
+	return out
+}
+
+// priorSpans reads, for each enabled DNS target whose current generation
+// started inside the status window, the earlier generations that lead into
+// it without a gap (CustomStore.Continuity), newest first. A read error
+// stitches nothing for that target.
+func (r *Runtime) priorSpans(ctx context.Context, ws string, customs []CustomTarget, states map[string]DNSState, now time.Time) map[string][]sampleSpan {
+	if r.o.Custom == nil {
+		return nil
+	}
+	from := now.Add(-infra.GatewayWindow)
+	var out map[string][]sampleSpan
+	for _, c := range customs {
+		s, ok := states[c.ID]
+		if !ok || !c.Enabled || c.Kind != KindDNS || s.IP == "" || s.Generation == 0 || !s.ActivatedAt.After(from) ||
+			s.Address != c.Address || s.EndpointRevision != c.EndpointRevision {
+			continue
+		}
+		segs, err := r.o.Custom.Continuity(ctx, ws, c.ID, s.Generation, from, now)
+		if err != nil || len(segs) == 0 {
+			continue
+		}
+		if out == nil {
+			out = map[string][]sampleSpan{}
+		}
+		for _, sg := range segs {
+			_, end := sg.Bounds()
+			out[c.ID] = append(out[c.ID], sampleSpan{IP: sg.IP, From: sg.SampleStart(), To: end})
+		}
+	}
+	return out
+}
+
+// stitch attaches to each DNS custom target its earlier generations, newest
+// first, while their address has no holder in another Workspace; the first
+// address that is unverified or held elsewhere ends the chain.
+func stitch(ws string, ts []Target, prior map[string][]sampleSpan, b infra.Bindings, hasAttr bool) {
+	for i := range ts {
+		t := &ts[i]
+		if t.Generation == 0 {
+			continue
+		}
+		for _, sp := range prior[t.CustomID] {
+			if hasAttr {
+				if h, q := b.HoldersOf(sp.IP); !q || postOtherHeld(ws, h) {
+					break
+				}
+			}
+			t.stitched = append(t.stitched, sp)
+		}
+	}
 }
 
 func (r *Runtime) fetch(ctx context.Context, ts []Target, errs map[string]string, now time.Time) []infra.Series {
 	byJob := map[string][]string{}
 	for _, t := range ts {
 		if t.Scope == "ok" {
-			byJob[t.Job] = append(byJob[t.Job], t.Address)
+			byJob[t.Job] = append(byJob[t.Job], resultAddrs(t)...)
 		}
 	}
 	var out []infra.Series
@@ -1518,7 +1653,17 @@ func policy(cfg Config, targets []Target, customs []CustomTarget, states map[str
 func (r *Runtime) resolveDue(ctx context.Context, st *wsPing, cfg Config, gen int64, targets []Target, customs []CustomTarget, extra map[string]map[string]bool, b infra.Bindings, hasAttr bool) bool {
 	ws := cfg.WorkspaceID
 	now := r.o.Now().UTC()
-	tickets, err := r.o.Custom.Due(ctx, ws, now, MaxDNSInFlight*4)
+	// An answer this process has not verified (restart_pending) is
+	// re-resolved now instead of at its stored refresh time, at most once
+	// per minRefresh per target, so a restart does not leave a DNS target
+	// unprobed for up to maxRefresh.
+	tickets, err := r.o.Custom.Due(ctx, ws, now, MaxDNSInFlight*4, func(id string, s DNSState) bool {
+		if !unverifiedAnswer(s, st.leases[id], now) || now.Sub(st.reverifyAt[id]) < minRefresh {
+			return false
+		}
+		st.reverifyAt[id] = now
+		return true
+	})
 	if err != nil || len(tickets) == 0 {
 		return false
 	}
@@ -1599,13 +1744,22 @@ func (r *Runtime) resolveDue(ctx context.Context, st *wsPing, cfg Config, gen in
 			continue
 		}
 		applied = true
-		if s.IP != "" && s.Generation > 0 {
+		// Only a fresh answer verifies an address: a failure that keeps a
+		// still-valid previous answer (DNS_STALE) extends a lease this
+		// process already holds, never grants one (restart_pending).
+		if s.IP != "" && s.Generation > 0 && (s.Status == DNSOK || st.leases[d.tk.TargetID] == s.Generation) {
 			st.leases[d.tk.TargetID] = s.Generation
 		} else {
 			delete(st.leases, d.tk.TargetID)
 		}
 	}
 	return applied
+}
+
+// unverifiedAnswer reports a still-valid answer that this process holds no
+// lease for (restart_pending): it is not probed until re-resolved.
+func unverifiedAnswer(s DNSState, lease int64, now time.Time) bool {
+	return s.IP != "" && (s.Status == DNSOK || s.Status == DNSStale) && s.ExpiresAt.After(now) && lease != s.Generation
 }
 
 func stampPtr(t time.Time) *string {
@@ -1662,7 +1816,7 @@ func (r *Runtime) customTargets(st *wsPing, cfg Config, customs []CustomTarget, 
 				v.DNSStatus, v.DNSError, v.ResolvedIPs, v.Generation = s.Status, s.Error, s.IPs, s.Generation
 				v.ActivatedAt, v.ExpiresAt, v.NextRefreshAt = stampPtr(s.ActivatedAt), stampPtr(s.ExpiresAt), stampPtr(s.NextRefreshAt)
 				usable := s.IP != "" && (s.Status == DNSOK || s.Status == DNSStale) && s.ExpiresAt.After(now)
-				if usable && st.leases[c.ID] != s.Generation {
+				if unverifiedAnswer(s, st.leases[c.ID], now) {
 					v.DNSStatus, v.DNSError, usable = DNSStale, "restart_pending", false
 				} else if s.IP != "" && !s.ExpiresAt.After(now) {
 					v.DNSStatus, v.DNSError = DNSStale, DNSErrTTLExpired

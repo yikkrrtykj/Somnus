@@ -128,7 +128,7 @@ func TestB3R02DNSCommitFencedByInactiveWorkspace(t *testing.T) {
 		Address: ptr("fence.example.test"), Enabled: ptr(true)}, func(netip.Addr) (string, string) { return PolicyOK, "" }); err != nil {
 		t.Fatal(err)
 	}
-	tks, err := cs.Due(context.Background(), "ws-a", now, 10)
+	tks, err := cs.Due(context.Background(), "ws-a", now, 10, nil)
 	if err != nil || len(tks) != 1 {
 		t.Fatalf("due: %+v %v", tks, err)
 	}
