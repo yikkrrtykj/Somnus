@@ -24,6 +24,7 @@ export const NOTIFY_CATEGORIES = [
   "isp_bandwidth",
   "wan_data",
   "device_resource",
+  "network",
   "player_ping",
 ] as const;
 // Mirrors notify.DefaultCategories: everything except player Ping.
@@ -34,6 +35,7 @@ const DEFAULT_CATEGORIES = [
   "isp_bandwidth",
   "wan_data",
   "device_resource",
+  "network",
 ];
 
 // Mirrors notify.LegacyCategories: the categories that existed before the

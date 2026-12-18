@@ -82,6 +82,7 @@ func (a *App) alertChannel(ctx context.Context, ws string) (notify.Channel, erro
 	if err != nil {
 		agg = wsconfig.Default()
 	}
+	a.Syslog.configure(ws, agg.Notifications.Feishu)
 	return channelOf(agg, ws, a.sealer())
 }
 
@@ -163,7 +164,7 @@ func (a *App) alertSignals(ws string, now time.Time) []notify.Signal {
 			out = append(out, infraSignals(v)...)
 		}
 	}
-	return out
+	return append(out, a.syslogSignals(ws, now)...)
 }
 
 func pingSignals(v *ping.View, now time.Time) []notify.Signal {

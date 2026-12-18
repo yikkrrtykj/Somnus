@@ -2,8 +2,10 @@ package wsconfig
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/syslog"
 )
 
 // Notification paths whose secret values are validated before sealing.
@@ -43,6 +45,44 @@ func ValidateNotification(n Notification) []string {
 			out = append(out, "notify_period_invalid")
 			break
 		}
+	}
+	return append(out, networkEventProblems(n)...)
+}
+
+// networkEventProblems validates the network event rules.
+func networkEventProblems(n Notification) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, k := range n.NetworkEventKinds {
+		if !slices.Contains(syslog.Kinds, k) || seen[k] {
+			out = append(out, "notify_network_kind_invalid")
+			break
+		}
+		seen[k] = true
+	}
+	if len(n.GatewayMACs) > 32 {
+		out = append(out, "notify_gateway_macs_too_many")
+	}
+	for _, m := range n.GatewayMACs {
+		if syslog.NormalizeMAC(m) == "" {
+			out = append(out, "notify_gateway_mac_invalid")
+			break
+		}
+	}
+	if len(n.GatewayUplinkPorts) > 32 {
+		out = append(out, "notify_uplink_ports_too_many")
+	}
+	for _, p := range n.GatewayUplinkPorts {
+		if p == "" || len(p) > 64 || strings.ContainsAny(p, " \t\r\n") {
+			out = append(out, "notify_uplink_port_invalid")
+			break
+		}
+	}
+	if w := n.MACFlapWindowSeconds; w != 0 && (w < 10 || w > 3600) {
+		out = append(out, "notify_mac_flap_window_invalid")
+	}
+	if c := n.MACFlapThreshold; c != 0 && (c < 1 || c > 100) {
+		out = append(out, "notify_mac_flap_threshold_invalid")
 	}
 	return out
 }

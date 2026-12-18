@@ -174,7 +174,7 @@ var cardText = map[string]map[string]string{
 		"sec":        "%d 秒", "min": "%d 分 %d 秒", "hour": "%d 小时 %d 分",
 		"category": "类别", "subject": "对象",
 		CategoryInfra: "基础设施", CategoryPlayerPing: "选手 Ping", CategoryAPICMP: "AP ICMP", CategoryAPController: "AP 控制器",
-		CategoryISPBandwidth: "ISP 带宽", CategoryWANData: "外网流量数据", CategoryResource: "设备资源",
+		CategoryISPBandwidth: "ISP 带宽", CategoryWANData: "外网流量数据", CategoryResource: "设备资源", CategoryNetwork: "网络事件",
 		"firing": "【告警】", "resolved": "【恢复】",
 	},
 	"en-US": {
@@ -186,7 +186,7 @@ var cardText = map[string]map[string]string{
 		"sec":        "%ds", "min": "%dm %ds", "hour": "%dh %dm",
 		"category": "Category", "subject": "Subject",
 		CategoryInfra: "Infrastructure", CategoryPlayerPing: "Player Ping", CategoryAPICMP: "AP ICMP", CategoryAPController: "AP controller",
-		CategoryISPBandwidth: "ISP bandwidth", CategoryWANData: "WAN traffic data", CategoryResource: "Device resources",
+		CategoryISPBandwidth: "ISP bandwidth", CategoryWANData: "WAN traffic data", CategoryResource: "Device resources", CategoryNetwork: "Network events",
 		"firing": "[ALERT] ", "resolved": "[RECOVERED] ",
 	},
 }
@@ -255,6 +255,7 @@ func Card(m Message) map[string]any {
 			class = categoryClass[m.Category]
 		}
 		cc, known := classCards[lang][class]
+		netTitle, netLines, isNet := netCard(m, lang, c, cardDuration(m.At.Sub(m.Since), t))
 		firing := m.Kind == "firing"
 		switch {
 		case !firing:
@@ -264,11 +265,18 @@ func Card(m Message) map[string]any {
 		default:
 			template = "red"
 		}
-		if !known {
+		switch {
+		case isNet:
+			if firing {
+				template = "orange"
+			}
+			title = prefix + netTitle
+			lines = append(lines, netLines...)
+		case !known:
 			title = prefix + t[m.Kind] + escape(m.Subject)
 			lines = append(lines, fmt.Sprintf("**%s**: %s", t["category"], t[m.Category]),
 				fmt.Sprintf("**%s**: %s", t["subject"], escape(m.Subject)))
-		} else {
+		default:
 			if firing {
 				title = prefix + cc.firing
 			} else {

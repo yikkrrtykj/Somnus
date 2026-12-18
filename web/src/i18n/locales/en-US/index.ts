@@ -460,7 +460,7 @@ const enUS: Messages = {
     none: "No records",
     deliveries: "Deliveries",
     col: { subject: "Subject", category: "Category", since: "Problem since", state: "State" },
-    category: { infra: "Infrastructure", player_ping: "Player Ping", ap_icmp: "AP ICMP", ap_controller: "AP controller", isp_bandwidth: "ISP bandwidth", wan_data: "WAN traffic data", device_resource: "Device CPU / memory" },
+    category: { infra: "Infrastructure", player_ping: "Player Ping", ap_icmp: "AP ICMP", ap_controller: "AP controller", isp_bandwidth: "ISP bandwidth", wan_data: "WAN traffic data", device_resource: "Device CPU / memory", network: "Network events (switch logs)" },
     phase: { pending: "Pending", firing: "Firing", recovering: "Confirming recovery" },
     resolution: { recovered: "Recovered", withdrawn: "Withdrawn (target removed or unknown too long)" },
     kind: { firing: "Alert", resolved: "Recovery", test: "Test" },

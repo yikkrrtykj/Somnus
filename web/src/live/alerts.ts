@@ -12,7 +12,8 @@ export type AlertCategory =
   | "ap_controller"
   | "isp_bandwidth"
   | "wan_data"
-  | "device_resource";
+  | "device_resource"
+  | "network";
 
 export interface AlertEvent {
   id: string;

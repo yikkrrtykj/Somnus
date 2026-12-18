@@ -27,7 +27,7 @@
 | 代理/静态 | `/config.js`、`/topology/{edges.json,ap-attachments.json,isp_targets.json,isp-discovery-state.json}` 公共允许名单，私有状态拒绝；V2 退役 AP 位置静态项；ISP 发现状态保留现有消费语义，通过有界且按访问角色授权的投影交付。Prometheus 仅查询/query_range 读代理，V2 以核心有界查询替代；禁止暴露 admin。Player `/player-targets/status` 和 POST `/player-targets/rescan` 按既有投影/操作迁移。 |
 | Platform GET | `/platform-api` 前缀，健康、版本、auth/status；network/{devices,topology,ap-placement,isp,overview,traffic-bc}；network/nodes/{node}/{inspector,ports}、ports/{port}/history；config、config/apply-status、config/download；incidents；network/iperf3/{status,history}；network/dhcp/{settings,bindings}、network/dhcp；network/retire/pending。V2 退役 AP placement，其他按兼容角色迁移。 |
 | Platform 写入口 | POST auth/{login,change-password,logout}、config/{validate,save,apply,rollback}、incidents、test-alert、pre-check、network/iperf3[/stop]、network/retire/resolve、network/dhcp/{test,settings}；PATCH incidents/{id}；Custom Ping 的 GET/POST/PATCH/DELETE 位于 ping/targets，状态和历史子路径按目标协议验权、代次隔离。 |
-| Bridge/诊断 | Bridge 内部 health、LibreNMS webhook、飞书分发、retire 管理、巡检及卡片回调。Grafana、Loki/rsyslog/promtail、LibreNMS 为独立诊断链；V2.1 接管结构化被动事件前保留可用接收链。 |
+| Bridge/诊断 | Bridge 内部 health、LibreNMS webhook、飞书分发、retire 管理、巡检及卡片回调。LibreNMS 为独立诊断链。交换机 syslog 由 V2 直接接收（Standalone 默认 UDP 514，只认采集计划里的设备），解析串线、MAC 漂移、网关 MAC、err-disable、BPDU、回环、风暴并存入 `syslog_messages`；V2 不再依赖 Grafana、Loki、rsyslog、promtail（#231）。 |
 
 ## V1 配置导入映射（F-06）
 
@@ -118,7 +118,7 @@ B3 只新增 V2 代码，不修改 V1 运行时与双语补丁；V1 继续是生
 | 03 延迟与选手 | 已迁移；V2 采样 profile（选手 2 s、计算 1 s、Live 500 ms）切换后显式应用，V1 默认 5 s 不变 | `internal/players`、`TestDeployLifecycle`（`scrape-profile.sh`） | PENDING |
 | 04 赛事大屏 | 已迁移（Kiosk 双语、物理舞台顺序） | `TestPreflightStageLayoutAndTeamOrder`、E2E `readiness-stages.spec.ts` | PENDING |
 | 05 无线 | 保留采集、AP ICMP、告警、无线选手；独立页面 / AP 拓扑节点 / FDB 定位退役；AP 自动目标发布保持关闭 | `TestVerdictAPsOutsideInfraDenominator`、`internal/infra/wireless_test.go` | PENDING |
-| 06 飞书 | 已迁移（E3）：四类告警、持续 / 恢复、去重、退避重试、审计测试；影子模式只记录 | `internal/notify`、E2E `alerts.spec.ts` | PENDING；未向任何真实飞书群发送 |
+| 06 飞书 | 已迁移（E3）：Ping / AP / ISP 带宽 / 外网流量 / 设备资源告警与 syslog 网络事件（串线、MAC 漂移、网关 MAC、err-disable、BPDU、回环、风暴，沿用 V1 的 10 秒关联与 120 秒稳定恢复，V1 没有恢复的种类静默 3 分钟后恢复）；持续 / 恢复、去重、退避重试、审计测试；影子模式只记录 | `internal/notify`、`internal/syslog`、E2E `alerts.spec.ts` | PENDING；未向任何真实飞书群发送 |
 | 07 配置控制台 | 已迁移（C）：草稿、Diff、预检、Apply、恢复 | `internal/wsconfig`、E2E `cr05.spec.ts` | PENDING |
 | 08 部署 | 已迁移（E1/E2/E7）：离线包、安装、升级、分级回滚、安全卸载 | `deploy/v2/deploy_test.go`、CI 双架构离线包步骤 | PENDING（未部署） |
 | 09 安全 | 已迁移：RBAC、服务端只读大屏、凭据剥离、审计 | `internal/auth`、`internal/httpapi` | PENDING（人工安全签署） |

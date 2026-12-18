@@ -788,3 +788,18 @@ func TestCrossVersionUpgradeRollbackPreStopAndLock(t *testing.T) {
 		t.Fatalf("lock-blocked scripts invoked systemctl stop:\n%s", got)
 	}
 }
+
+// The server unit keeps exactly one capability, the low-port bind for
+// switch syslog: nothing else may be granted, and privileges stay
+// impossible to regain.
+func TestServerUnitGrantsOnlyLowPortBind(t *testing.T) {
+	unit := read(t, "systemd/monitor-v2.service")
+	for _, want := range []string{"CapabilityBoundingSet=CAP_NET_BIND_SERVICE\n", "AmbientCapabilities=CAP_NET_BIND_SERVICE\n", "NoNewPrivileges=yes\n"} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("monitor-v2.service lacks %q", want)
+		}
+	}
+	if n := strings.Count(unit, "CAP_"); n != 2 {
+		t.Fatalf("monitor-v2.service names %d capabilities, want only the two CAP_NET_BIND_SERVICE lines", n)
+	}
+}

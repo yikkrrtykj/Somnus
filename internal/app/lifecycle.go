@@ -29,6 +29,9 @@ func (a *App) withdrawLifecycle(ctx context.Context, lc workspace.Lifecycle) {
 	if a.DHCP != nil {
 		a.DHCP.Invalidate(lc.WorkspaceID)
 	}
+	if a.Syslog != nil && lc.State != workspace.StateActive {
+		a.Syslog.Tracker.Forget(lc.WorkspaceID)
+	}
 	if a.Snapshots != nil {
 		a.Snapshots.Notify(lc.WorkspaceID)
 	}

@@ -1,0 +1,111 @@
+package app
+
+import (
+	"context"
+	"net/netip"
+	"time"
+
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/syslog"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+)
+
+// syslogRuntime receives switch logs (V2.1, Refs #231): the tracker turns
+// them into network-event signals, the store keeps them for the log page.
+// The receiver exists only when a listen address is configured and the
+// collection plan can name the device a datagram came from.
+type syslogRuntime struct {
+	Tracker  *syslog.Tracker
+	Store    *syslog.Store
+	Receiver *syslog.Receiver
+	addr     string
+}
+
+func (a *App) newSyslog() {
+	rt := &syslogRuntime{Tracker: syslog.NewTracker(),
+		Store: syslog.NewStore(a.Store, a.Config.SyslogRetention.D(), a.Config.SyslogMaxRows)}
+	if addr := a.Config.SyslogAddress(); addr != "" && a.Collection != nil {
+		rt.addr = addr
+		rt.Receiver = &syslog.Receiver{Resolve: a.Collection.SourceWorkspace, Handle: rt.handle}
+	}
+	a.Syslog = rt
+}
+
+func (rt *syslogRuntime) handle(ws string, src netip.Addr, f syslog.Frame, at time.Time) {
+	host := src.String()
+	rt.Tracker.Observe(ws, host, f.Text, at)
+	rt.Store.Enqueue(ws, host, f, at)
+}
+
+// run listens (a bind failure is logged and leaves logs off, never the
+// server), writes the store and advances the tracker's timers.
+func (a *App) runSyslog(ctx context.Context) {
+	rt := a.Syslog
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		rt.Store.Run(ctx, func(err error) { a.Logger.Warn("syslog store write failed", "error", err.Error()) })
+	}()
+	if rt.Receiver != nil {
+		if err := rt.Receiver.Listen(rt.addr); err != nil {
+			a.Logger.Warn("syslog listen failed; switch log alerts are off", "address", rt.addr, "error", err.Error())
+		} else {
+			a.Logger.Info("syslog listening", "address", rt.addr)
+			go rt.Receiver.Run(ctx)
+		}
+	}
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			<-done
+			return
+		case now := <-tick.C:
+			rt.Tracker.Tick(now)
+		}
+	}
+}
+
+// configure applies the Workspace's network-event rules to the tracker.
+func (rt *syslogRuntime) configure(ws string, f wsconfig.Notification) {
+	if rt == nil {
+		return
+	}
+	rt.Tracker.Configure(ws, syslog.Config{Kinds: f.NetworkEventKinds, GatewayMACs: f.GatewayMACs,
+		UplinkPorts: f.GatewayUplinkPorts, FlapWindow: time.Duration(f.MACFlapWindowSeconds) * time.Second,
+		FlapThreshold: f.MACFlapThreshold})
+}
+
+// signals names each switch by the Ping view when it has the address.
+func (a *App) syslogSignals(ws string, now time.Time) []notify.Signal {
+	if a.Syslog == nil {
+		return nil
+	}
+	names := map[string]string{}
+	if a.Ping != nil {
+		if v, ok := a.Ping.Get(ws); ok {
+			for _, r := range v.Targets {
+				if r.Address != "" && r.Name != "" {
+					names[r.Address] = r.Name
+				}
+			}
+		}
+	}
+	return a.Syslog.Tracker.Signals(ws, now, func(addr string) string { return names[addr] })
+}
+
+// List serves the log page.
+func (rt *syslogRuntime) List(ctx context.Context, ws string, q syslog.Query) ([]syslog.Row, error) {
+	return rt.Store.List(ctx, ws, q)
+}
+
+// Status reports intake health; Listening stays empty when no port is
+// configured (shadow mode or syslog_listen "off").
+func (rt *syslogRuntime) Status() syslog.Status {
+	st := syslog.Status{Store: rt.Store.Stats(), TrackerDropped: rt.Tracker.Dropped()}
+	if rt.Receiver != nil {
+		st.Receiver = rt.Receiver.Stats()
+	}
+	return st
+}
