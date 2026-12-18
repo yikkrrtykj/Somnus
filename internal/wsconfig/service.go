@@ -411,6 +411,14 @@ func loadDraftTx(ctx context.Context, q interface {
 	if err != nil {
 		return Draft{}, Aggregate{}, apperr.Wrap(apperr.CodeIntegrity, "stored draft is invalid", err)
 	}
+	// A draft saved before a field was retired keeps a digest over that
+	// field; pre-flight digests the decoded document, so the draft's digest
+	// is taken from the same document or Apply would stay preflight_stale.
+	if stripped, err := dropRetiredFields([]byte(body)); err == nil && len(stripped) != len(body) {
+		if d.Digest, err = Digest(a); err != nil {
+			return Draft{}, Aggregate{}, err
+		}
+	}
 	d.WorkspaceID = ws
 	d.Body, err = Redact(a)
 	return d, a, err
