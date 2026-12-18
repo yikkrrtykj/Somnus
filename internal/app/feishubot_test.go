@@ -13,6 +13,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/feishubot"
 	snmp "github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
 )
 
@@ -55,6 +56,7 @@ func TestBotRunnerAnswersAndFollowsConfig(t *testing.T) {
 		network: func(string, time.Time) feishubot.Network {
 			return feishubot.Network{At: now, Devices: []feishubot.Device{{Name: "core-1", State: feishubot.StateUp}}}
 		},
+		uplinks: func(string, time.Time) ([]feishubot.Uplink, bool) { return nil, true },
 		fiber: func(string) []feishubot.FiberDevice {
 			return []feishubot.FiberDevice{{Name: "core-1", Ports: []feishubot.FiberPort{{Sensor: "Te1/1/1", DBm: -3, OK: true, Port: feishubot.PortUp}}}}
 		},
@@ -71,14 +73,14 @@ func TestBotRunnerAnswersAndFollowsConfig(t *testing.T) {
 	}
 	api := apis[0]
 	api.msgs = []feishubot.Message{botMsg("om_1", 1, "SG 网络巡检"), botMsg("om_2", 2, "SG 帮助"), botMsg("om_3", 3, "SG 光功率巡检"),
-		botMsg("om_4", 4, "SG 重启"), botMsg("om_5", 5, "OTHER 网络巡检")}
+		botMsg("om_4", 4, "SG 重启"), botMsg("om_5", 5, "OTHER 网络巡检"), botMsg("om_6", 6, "SG 上联冗余巡检")}
 	r.tick(ctx)
-	want := []string{"om_1 【SG】 网络巡检", "om_2 【SG】 机器人帮助", "om_3 【SG】 光功率巡检", "om_4 【SG】 机器人帮助"}
+	want := []string{"om_1 【SG】 网络巡检", "om_2 【SG】 机器人帮助", "om_3 【SG】 光功率巡检", "om_4 【SG】 机器人帮助", "om_6 【SG】 上联冗余巡检"}
 	if strings.Join(api.replies, "|") != strings.Join(want, "|") {
 		t.Fatalf("replies %q", api.replies)
 	}
 	r.tick(ctx)
-	if len(api.replies) != 4 || len(apis) != 1 {
+	if len(api.replies) != 5 || len(apis) != 1 {
 		t.Fatal("a command is answered once and the client is kept")
 	}
 
@@ -177,5 +179,15 @@ func TestFiberOfNamesAndPortStates(t *testing.T) {
 	})
 	if len(got) != 2 || got[0].Name != "core-1" || got[0].Ports[0].Port != feishubot.PortDown || got[0].Ports[0].DBm != -20 || !got[1].Failed || got[1].Name != "" {
 		t.Fatalf("fiberOf: %+v", got)
+	}
+}
+
+func TestUplinksOfKeepsStates(t *testing.T) {
+	if topology.UplinkHealthy != feishubot.UplinkHealthy || topology.UplinkDegraded != feishubot.UplinkDegraded || topology.UplinkUnknown != feishubot.UplinkUnknown {
+		t.Fatal("uplink state values differ between topology and feishubot")
+	}
+	got := uplinksOf([]topology.UplinkRow{{Name: "a", Address: "10.0.0.2", Aggregate: "Po1", Members: []string{"x", "y"}, Active: []string{"x"}, State: topology.UplinkDegraded}})
+	if len(got) != 1 || got[0].State != feishubot.UplinkDegraded || got[0].Aggregate != "Po1" || len(got[0].Active) != 1 {
+		t.Fatalf("uplinksOf: %+v", got)
 	}
 }
