@@ -106,3 +106,30 @@ func TestSyslogPortCheckConfirmsRecovery(t *testing.T) {
 		t.Fatalf("reads after recovery = %v", reads)
 	}
 }
+
+// With more devices than one round reads, the next round goes on where the
+// last stopped, so a device late in the order is still checked even when
+// the first ones stay down.
+func TestSyslogPortCheckRotatesAcrossRounds(t *testing.T) {
+	rt := &syslogRuntime{Tracker: syslog.NewTracker(), Store: syslog.NewStore(nil, time.Hour, 1000)}
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	total := portCheckMaxHosts + 4
+	for i := 0; i < total; i++ {
+		src := netip.AddrFrom4([4]byte{192, 0, 2, byte(10 + i)})
+		rt.handle("ws-a", src, syslog.Frame{Text: "%ETHCNTR-3-LOOP_BACK_DETECTED: Keepalive packet loop-back detected on Gi1/0/1."}, now)
+	}
+	rt.Tracker.Tick(now.Add(syslog.Correlation))
+	seen := map[string]int{}
+	rt.readPorts = func(_ context.Context, _ string, addr netip.Addr) (map[string]int, error) {
+		seen[addr.String()]++
+		return map[string]int{"Gi1/0/1": 2}, nil
+	}
+	rt.checkPorts(context.Background(), time.Now, nil)
+	if len(seen) != portCheckMaxHosts {
+		t.Fatalf("first round read %d devices", len(seen))
+	}
+	rt.checkPorts(context.Background(), time.Now, nil)
+	if len(seen) != total {
+		t.Fatalf("after two rounds %d of %d devices were read", len(seen), total)
+	}
+}

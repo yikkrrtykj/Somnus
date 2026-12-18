@@ -22,6 +22,9 @@ type syslogRuntime struct {
 	// readPorts reads one device's ifName -> ifOperStatus (nil without
 	// collection): it confirms the recovery of port-shutting events.
 	readPorts func(ctx context.Context, ws string, addr netip.Addr) (map[string]int, error)
+	// portCursor is where the next port-check round starts (used only by
+	// the port-check goroutine).
+	portCursor int
 }
 
 const (
@@ -104,35 +107,44 @@ func (a *App) runSyslog(ctx context.Context) {
 
 // checkPorts reads, one device at a time, the ports of open port-shutting
 // events and feeds the tracker: an up port confirms the recovery that a
-// lost "up" log would have. A failed read changes nothing.
+// lost "up" log would have. A failed read changes nothing. A round reads
+// at most portCheckMaxHosts devices and the next round goes on after the
+// last one read, so every device is visited even when there are more.
 func (rt *syslogRuntime) checkPorts(ctx context.Context, now func() time.Time, failed func(ws, host string, err error)) {
-	hosts := 0
+	type dev struct{ ws, host string }
+	var devs []dev
 	for _, ws := range rt.Tracker.PortCheckWorkspaces() {
 		seen := map[string]bool{}
 		for _, c := range rt.Tracker.PortChecks(ws) {
-			if seen[c.Host] {
-				continue
+			if !seen[c.Host] {
+				seen[c.Host] = true
+				devs = append(devs, dev{ws, c.Host})
 			}
-			seen[c.Host] = true
-			if hosts >= portCheckMaxHosts || ctx.Err() != nil {
-				return
-			}
-			hosts++
-			addr, err := netip.ParseAddr(c.Host)
-			if err != nil {
-				continue
-			}
-			rctx, cancel := context.WithTimeout(ctx, portCheckTimeout)
-			states, err := rt.readPorts(rctx, ws, addr)
-			cancel()
-			if err != nil {
-				if failed != nil {
-					failed(ws, c.Host, err)
-				}
-				continue
-			}
-			rt.Tracker.ObservePortStates(ws, c.Host, states, now())
 		}
+	}
+	if len(devs) == 0 {
+		rt.portCursor = 0
+		return
+	}
+	n := min(len(devs), portCheckMaxHosts)
+	first := rt.portCursor % len(devs)
+	rt.portCursor = (first + n) % len(devs)
+	for i := 0; i < n && ctx.Err() == nil; i++ {
+		d := devs[(first+i)%len(devs)]
+		addr, err := netip.ParseAddr(d.host)
+		if err != nil {
+			continue
+		}
+		rctx, cancel := context.WithTimeout(ctx, portCheckTimeout)
+		states, err := rt.readPorts(rctx, d.ws, addr)
+		cancel()
+		if err != nil {
+			if failed != nil {
+				failed(d.ws, d.host, err)
+			}
+			continue
+		}
+		rt.Tracker.ObservePortStates(d.ws, d.host, states, now())
 	}
 }
 
