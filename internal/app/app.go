@@ -354,6 +354,13 @@ func (a *App) Serve(ctx context.Context, ready func(addr string)) error {
 		defer workers.Done()
 		a.runNotify(background)
 	}()
+	if !a.Config.ShadowMode && a.Config.NotificationsEnabled {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			a.runFeishuBot(background)
+		}()
+	}
 	go func() {
 		defer workers.Done()
 		// B0-2: the only checkpointer; commits never checkpoint.

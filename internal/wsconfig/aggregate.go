@@ -121,6 +121,21 @@ type Notification struct {
 // Notifications groups the saved channels.
 type Notifications struct {
 	Feishu Notification `json:"feishu"`
+	// FeishuBot is the Feishu custom app that answers group commands (V1
+	// feishu_bridge). Absent means no bot; a pointer keeps the digest of
+	// existing aggregates unchanged.
+	FeishuBot *FeishuBot `json:"feishu_bot,omitempty"`
+}
+
+// FeishuBot answers "@bot <event> <command>" in one group with inspection
+// cards. AppSecret is a secret ({"$secret": ...}). Chat is the group's
+// oc_ id or its exact name. Lark selects the open.larksuite.com host.
+type FeishuBot struct {
+	Enabled   bool            `json:"enabled"`
+	AppID     string          `json:"app_id,omitempty"`
+	AppSecret json.RawMessage `json:"app_secret,omitempty"`
+	Chat      string          `json:"chat,omitempty"`
+	Lark      bool            `json:"lark,omitempty"`
 }
 
 // DHCPSource is the Workspace's DHCP server for the read-only pool view

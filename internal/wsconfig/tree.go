@@ -187,7 +187,7 @@ func ResolveSecrets(candidate Aggregate, prior Aggregate, ws string, s Sealer) (
 }
 
 // destinationKeys are the sibling fields that say where a secret is sent.
-var destinationKeys = []string{"kind", "address", "port", "url", "ssh_host_key"}
+var destinationKeys = []string{"kind", "address", "port", "url", "ssh_host_key", "app_id", "lark"}
 
 // destinationChanged reports whether the secret at path is kept while a
 // sibling field that says where it is sent differs from prior. A secret with

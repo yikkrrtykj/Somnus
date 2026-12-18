@@ -134,13 +134,17 @@ type Report struct {
 	// EntityAliases maps port entities to ifIndex (ENTITY-MIB alias
 	// mapping); EntityAliasStatus is its walk status (a Section status;
 	// empty when ENTITY was not read).
-	EntityAliases     []EntityAlias  `json:"entity_aliases,omitempty"`
-	EntityAliasStatus string         `json:"entity_alias_status,omitempty"`
-	Stack             []StackMember  `json:"stack,omitempty"`
-	LLDP              []LLDPNeighbor `json:"lldp,omitempty"`
-	LocalChassis      LLDPChassis    `json:"local_chassis"`
-	CDP               []CDPNeighbor  `json:"cdp,omitempty"`
-	FDB               []FDBEntry     `json:"fdb,omitempty"`
+	EntityAliases     []EntityAlias `json:"entity_aliases,omitempty"`
+	EntityAliasStatus string        `json:"entity_alias_status,omitempty"`
+	Stack             []StackMember `json:"stack,omitempty"`
+	// StackRing is cswRingRedundant (1 true, 2 false, 0 not read). It is
+	// kept out of the encoded report so ring flaps never change an
+	// observation's content.
+	StackRing    int            `json:"-"`
+	LLDP         []LLDPNeighbor `json:"lldp,omitempty"`
+	LocalChassis LLDPChassis    `json:"local_chassis"`
+	CDP          []CDPNeighbor  `json:"cdp,omitempty"`
+	FDB          []FDBEntry     `json:"fdb,omitempty"`
 	// FDBStatusMissing and FDBNotLearned count forwarding rows left out
 	// because their status is absent/unreadable or not learned(3).
 	FDBStatusMissing int `json:"fdb_status_missing,omitempty"`
@@ -535,12 +539,14 @@ func (c Collector) entityAliases(ctx context.Context, s *Session, r *Report) {
 }
 
 func (c Collector) stackwise(ctx context.Context, s *Session, r *Report) {
-	if _, ok, err := probe(ctx, s, oidCswRingRedundant); err != nil {
+	if vals, ok, err := probe(ctx, s, oidCswRingRedundant); err != nil {
 		r.Sections[CapStackWise] = failedSection(err, 0)
 		return
 	} else if !ok {
 		r.Sections[CapStackWise] = Section{Status: SectionUnsupported}
 		return
+	} else if ring, ok := intOf(vals[oidCswRingRedundant.String()]); ok && (ring == 1 || ring == 2) {
+		r.StackRing = ring
 	}
 	t := walkColumns(ctx, s, 0, oidCswSwitchNumCurrent, oidCswSwitchRole, oidCswSwitchState)
 	bad := 0
