@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -249,27 +250,28 @@ func (a StoreAttributor) Resolve(ctx context.Context, ws string, subjects []Subj
 		}
 		q := &stmtCache{tx: tx, stmts: map[string]*sql.Stmt{}}
 		defer q.close()
-		devices := map[string]deviceWindows{}
+		subjectAddrs := make([]string, 0, len(subjects))
 		for _, s := range subjects {
-			dw, ok := devices[s.Address]
-			if !ok {
-				if dw, err = readDeviceWindows(ctx, q, ws, s.Address, from, to); err != nil {
-					return err
-				}
-				devices[s.Address] = dw
-			}
-			b, err := resolveSubject(ctx, q, ws, s, dw, from, to)
+			subjectAddrs = append(subjectAddrs, s.Address)
+		}
+		devices, err := readDeviceWindowsBatch(ctx, tx, ws, uniqueStrings(subjectAddrs), from, to)
+		if err != nil {
+			return err
+		}
+		for _, s := range subjects {
+			b, err := resolveSubject(ctx, q, ws, s, devices[s.Address], from, to)
 			if err != nil {
 				return err
 			}
 			out.By[s.Key] = b
 		}
-		for _, addr := range uniqueStrings(addresses) {
-			ws, err := holders(ctx, q, addr, from, to)
-			if err != nil {
-				return err
-			}
-			out.Holders[addr] = ws
+		addrs := uniqueStrings(addresses)
+		held, err := holdersBatch(ctx, tx, addrs, from, to)
+		if err != nil {
+			return err
+		}
+		for _, addr := range addrs {
+			out.Holders[addr] = held[addr]
 		}
 		return nil
 	})
@@ -296,67 +298,108 @@ func parseOpt(s sql.NullString) (time.Time, error) {
 	return timefmt.Parse(s.String)
 }
 
-func readDeviceWindows(ctx context.Context, tx querier, ws, address string, from, to time.Time) (deviceWindows, error) {
-	var dw deviceWindows
-	rows, err := tx.QueryContext(ctx, `SELECT m.workspace_id, m.device_id, m.valid_from, m.valid_to, d.identity_state, d.lifecycle
+// addressListJSON encodes addresses for json_each, so one statement
+// covers the whole set whatever its size.
+func addressListJSON(addresses []string) string {
+	if addresses == nil {
+		addresses = []string{}
+	}
+	j, _ := json.Marshal(addresses)
+	return string(j)
+}
+
+// readDeviceWindowsBatch reads, for every address in one statement, the
+// windows in which devices held it: per address at most
+// 2*MaxBindingWindows+1 rows in valid_from order, as the per-address query
+// read them.
+func readDeviceWindowsBatch(ctx context.Context, tx querier, ws string, addresses []string, from, to time.Time) (map[string]deviceWindows, error) {
+	out := make(map[string]deviceWindows, len(addresses))
+	if len(addresses) == 0 {
+		return out, nil
+	}
+	limit := 2*MaxBindingWindows + 1
+	rows, err := tx.QueryContext(ctx, `SELECT address, workspace_id, device_id, valid_from, valid_to, identity_state, lifecycle FROM (
+		SELECT m.address, m.workspace_id, m.device_id, m.valid_from, m.valid_to, d.identity_state, d.lifecycle,
+			row_number() OVER (PARTITION BY m.address ORDER BY m.valid_from) AS rn
 		FROM management_addresses m JOIN devices d ON d.workspace_id = m.workspace_id AND d.id = m.device_id
-		WHERE m.address = ? AND m.valid_from <= ? AND (m.valid_to IS NULL OR m.valid_to > ?)
-		ORDER BY m.valid_from LIMIT ?`, address, timefmt.Format(to), timefmt.Format(from), 2*MaxBindingWindows+1)
+		WHERE m.address IN (SELECT value FROM json_each(?)) AND m.valid_from <= ? AND (m.valid_to IS NULL OR m.valid_to > ?))
+		WHERE rn <= ? ORDER BY address, rn`, addressListJSON(addresses), timefmt.Format(to), timefmt.Format(from), limit)
 	if err != nil {
-		return dw, err
+		return nil, err
 	}
 	defer rows.Close()
-	n := 0
+	counts := map[string]int{}
 	for rows.Next() {
-		n++
-		var w, dev, f, idState, life string
+		var addr, w, dev, f, idState, life string
 		var t sql.NullString
-		if err := rows.Scan(&w, &dev, &f, &t, &idState, &life); err != nil {
-			return dw, err
+		if err := rows.Scan(&addr, &w, &dev, &f, &t, &idState, &life); err != nil {
+			return nil, err
 		}
 		ft, err := timefmt.Parse(f)
 		if err != nil {
-			return dw, err
+			return nil, err
 		}
 		tt, err := parseOpt(t)
 		if err != nil {
-			return dw, err
+			return nil, err
 		}
+		counts[addr]++
+		dw := out[addr]
 		if w == ws {
 			dw.mine = append(dw.mine, devWin{device: dev, from: ft, to: tt, identity: idState, lifecycle: life})
 		} else {
 			dw.others = append(dw.others, Interval{From: ft, To: tt})
 		}
-	}
-	dw.tooMany = n > 2*MaxBindingWindows
-	return dw, rows.Err()
-}
-
-// holders returns the Workspaces whose devices held address in the window.
-func holders(ctx context.Context, tx querier, address string, from, to time.Time) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT workspace_id FROM management_addresses
-		WHERE address = ? AND valid_from <= ? AND (valid_to IS NULL OR valid_to > ?)
-		ORDER BY workspace_id LIMIT ?`, address, timefmt.Format(to), timefmt.Format(from), MaxBindingWindows+1)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var w string
-		if err := rows.Scan(&w); err != nil {
-			return nil, err
-		}
-		out = append(out, w)
+		out[addr] = dw
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if len(out) > MaxBindingWindows {
-		// Fail closed when truncated: ensure any workspace sees another holder.
-		out = append(out[:MaxBindingWindows], "\x00overflow")
+	for addr, n := range counts {
+		if n > 2*MaxBindingWindows {
+			dw := out[addr]
+			dw.tooMany = true
+			out[addr] = dw
+		}
 	}
-	sort.Strings(out)
+	return out, nil
+}
+
+// holdersBatch returns, for every address in one statement, the
+// Workspaces whose devices held it in the window (sorted; truncated past
+// MaxBindingWindows with an overflow marker so every Workspace sees
+// another holder).
+func holdersBatch(ctx context.Context, tx querier, addresses []string, from, to time.Time) (map[string][]string, error) {
+	out := make(map[string][]string, len(addresses))
+	if len(addresses) == 0 {
+		return out, nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT address, workspace_id FROM management_addresses
+		WHERE address IN (SELECT value FROM json_each(?)) AND valid_from <= ? AND (valid_to IS NULL OR valid_to > ?)
+		ORDER BY address, workspace_id`, addressListJSON(addresses), timefmt.Format(to), timefmt.Format(from))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var addr, w string
+		if err := rows.Scan(&addr, &w); err != nil {
+			return nil, err
+		}
+		if len(out[addr]) <= MaxBindingWindows {
+			out[addr] = append(out[addr], w)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for addr, ws := range out {
+		if len(ws) > MaxBindingWindows {
+			ws = append(ws[:MaxBindingWindows], "\x00overflow")
+			sort.Strings(ws)
+			out[addr] = ws
+		}
+	}
 	return out, nil
 }
 
