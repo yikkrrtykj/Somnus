@@ -57,7 +57,7 @@ func TestBotRunnerAnswersAndFollowsConfig(t *testing.T) {
 			return feishubot.Network{At: now, Devices: []feishubot.Device{{Name: "core-1", State: feishubot.StateUp}}}
 		},
 		uplinks: func(string, time.Time) ([]feishubot.Uplink, bool) { return nil, true },
-		fiber: func(string) []feishubot.FiberDevice {
+		fiber: func(string, time.Time) []feishubot.FiberDevice {
 			return []feishubot.FiberDevice{{Name: "core-1", Ports: []feishubot.FiberPort{{Sensor: "Te1/1/1", DBm: -3, OK: true, Port: feishubot.PortUp}}}}
 		},
 		newAPI: func(bool, string, string) feishubot.API { a := &botAPI{}; apis = append(apis, a); return a },
@@ -141,7 +141,8 @@ func TestNetworkOfUsesInfrastructureTargets(t *testing.T) {
 		res(ping.GroupPlayer, "p1", "10.9.0.1", "up", later, true),
 		res(ping.GroupCore, "spare", "10.0.0.9", "up", later, false),
 	}}
-	stacks := []collect.StackStatus{{Address: "10.0.0.1", Ring: 1, Expected: 2, Members: []snmp.StackMember{{Number: 1, Role: 1, State: 4}, {Number: 2, Role: 4, State: 4}}}}
+	stacks := []collect.StackStatus{{Address: "10.0.0.1", Ring: 1, Expected: 2, At: now.Add(-time.Minute), Period: 5 * time.Minute,
+		Members: []snmp.StackMember{{Number: 1, Role: 1, State: 4}, {Number: 2, Role: 4, State: 4}}}}
 	n := networkOf(v, stacks, now)
 	got := map[string]string{}
 	for _, d := range n.Devices {
@@ -153,6 +154,11 @@ func TestNetworkOfUsesInfrastructureTargets(t *testing.T) {
 	}
 	if len(n.Stacks) != 1 || n.Stacks[0].Name != "core-1" || !n.Stacks[0].Healthy() {
 		t.Fatalf("stacks %+v", n.Stacks)
+	}
+	// A read kept after the target stopped answering is not shown healthy.
+	stacks[0].At = now.Add(-20 * time.Minute)
+	if st := networkOf(v, stacks, now).Stacks[0]; st.StaleFor != 5*time.Minute || st.Healthy() {
+		t.Fatalf("stale stack %+v", st)
 	}
 	// A view past its validity makes every device unknown.
 	v.ValidUntil = earlier
@@ -173,12 +179,18 @@ func TestFiberOfNamesAndPortStates(t *testing.T) {
 	var r ping.Result
 	r.Name, r.Address = "core-1", "10.0.0.1"
 	v := &ping.View{Targets: []ping.Result{r}}
+	now := time.Unix(10000, 0)
 	got := fiberOf(v, []collect.OpticsStatus{
-		{Address: "10.0.0.1", Ports: []collect.OpticPort{{Sensor: "Te1/1/1", DBm: -20, OK: true, Port: collect.PortDown}}},
+		{Address: "10.0.0.1", At: now.Add(-time.Minute), Ports: []collect.OpticPort{{Sensor: "Te1/1/1", DBm: -20, OK: true, Port: collect.PortDown}}},
 		{Address: "10.0.0.2", Failed: true},
-	})
-	if len(got) != 2 || got[0].Name != "core-1" || got[0].Ports[0].Port != feishubot.PortDown || got[0].Ports[0].DBm != -20 || !got[1].Failed || got[1].Name != "" {
+		{Address: "10.0.0.3", At: now.Add(-20 * time.Minute), Period: 5 * time.Minute, Ports: []collect.OpticPort{{Sensor: "Te1/1/1", DBm: -3, OK: true, Port: collect.PortUp}}},
+	}, now)
+	if len(got) != 3 || got[0].Name != "core-1" || got[0].Failed || got[0].Ports[0].Port != feishubot.PortDown || got[0].Ports[0].DBm != -20 || !got[1].Failed || got[1].Name != "" {
 		t.Fatalf("fiberOf: %+v", got)
+	}
+	// A read kept after the target stopped answering counts as not read.
+	if !got[2].Failed || len(got[2].Ports) != 0 {
+		t.Fatalf("stale optics: %+v", got[2])
 	}
 }
 

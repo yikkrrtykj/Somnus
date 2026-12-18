@@ -19,6 +19,26 @@ type StackStatus struct {
 	Ring     int // 1 redundant, 2 not redundant, 0 unknown
 	Expected int
 	At       time.Time
+	// Period is the target's inventory period, filled in by Stacks, so a
+	// reader can tell a fresh read from one kept after the agent stopped
+	// answering.
+	Period time.Duration
+}
+
+// StaleAfter is how many inventory periods a kept read may age before an
+// inspection stops showing it as current.
+const StaleAfter = 3
+
+// Fresh reports whether the read is recent enough to show as current: a
+// target that stopped answering keeps its last read (recordStack), which
+// must not keep reporting a healthy stack.
+func (s StackStatus) Fresh(now time.Time) bool { return fresh(s.At, s.Period, now) }
+
+func fresh(at time.Time, period time.Duration, now time.Time) bool {
+	if period <= 0 {
+		period = DefaultInventoryPeriod
+	}
+	return !at.IsZero() && now.Sub(at) <= StaleAfter*period
 }
 
 // stackReady is cswSwitchState ready(4).
@@ -66,10 +86,15 @@ func (e *Engine) recordStack(ws, address string, r snmp.Report) {
 func (e *Engine) Stacks(ws string) []StackStatus {
 	prefix := ws + "|"
 	e.mu.Lock()
+	periods := map[string]time.Duration{}
+	for _, t := range e.active[ws].Targets {
+		periods[t.Address.String()] = t.InventoryPeriod
+	}
 	var out []StackStatus
 	for k, s := range e.stacks {
 		if strings.HasPrefix(k, prefix) {
 			s.Members = append([]snmp.StackMember(nil), s.Members...)
+			s.Period = periods[s.Address]
 			out = append(out, s)
 		}
 	}
