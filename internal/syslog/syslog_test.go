@@ -273,3 +273,63 @@ func itoa(i int) string {
 	}
 	return string(b)
 }
+
+func TestPortCheckConfirmsRecoveryWithoutAnUpLog(t *testing.T) {
+	tr := NewTracker()
+	c := &clock{time.Unix(1_800_000_000, 0)}
+	observe(tr, lineLoop, c.now)
+	observe(tr, lineNative, c.now)
+	sigs := tr.Signals(ws, c.add(Correlation), nil)
+	if len(sigs) != 2 {
+		t.Fatalf("want loopback and native VLAN open, got %+v", sigs)
+	}
+	checks := tr.PortChecks(ws)
+	if len(checks) != 1 || checks[0] != (PortCheck{Host: host, Port: "GigabitEthernet1/0/8"}) {
+		t.Fatalf("only the port-shutting event is checked, got %+v", checks)
+	}
+	if len(tr.PortChecks("other")) != 0 {
+		t.Fatal("another workspace sees the check")
+	}
+	loopKey := ""
+	for _, s := range sigs {
+		if s.Class == notify.ClassNetLoopback {
+			loopKey = s.Key
+		}
+	}
+
+	// A port the read does not name is left alone; a port that is up
+	// starts the stable wait; down again cancels it.
+	tr.ObservePortStates(ws, host, map[string]int{"Gi1/0/9": 1}, c.now)
+	tr.ObservePortStates(ws, host, map[string]int{"Gi1/0/8": 1, "Gi1/0/7": 1}, c.add(time.Second))
+	tr.ObservePortStates(ws, host, map[string]int{"Gi1/0/8": 2}, c.add(30*time.Second))
+	if s := byKey(tr.Signals(ws, c.add(RecoverStable), nil))[loopKey]; s.Status != notify.StatusProblem {
+		t.Fatal("a port that went down again must not recover")
+	}
+
+	tr.ObservePortStates(ws, host, map[string]int{"GigabitEthernet1/0/8": 1}, c.add(time.Second))
+	tr.ObservePortStates(ws, host, map[string]int{"GigabitEthernet1/0/8": 1}, c.add(30*time.Second))
+	if s := byKey(tr.Signals(ws, c.add(RecoverStable-31*time.Second), nil))[loopKey]; s.Status != notify.StatusProblem {
+		t.Fatal("a later up read must not restart or shorten the wait")
+	}
+	sigs = tr.Signals(ws, c.add(2*time.Second), nil)
+	m := byKey(sigs)
+	if m[loopKey].Status != notify.StatusOK {
+		t.Fatalf("up port did not recover the loopback: %+v", m[loopKey])
+	}
+	if len(tr.PortChecks(ws)) != 0 {
+		t.Fatal("a recovered event is no longer checked")
+	}
+}
+
+func TestPortCheckIgnoresAnotherDevice(t *testing.T) {
+	tr := NewTracker()
+	c := &clock{time.Unix(1_800_000_000, 0)}
+	observe(tr, lineLoop, c.now)
+	tr.Signals(ws, c.add(Correlation), nil)
+	tr.ObservePortStates(ws, "192.0.2.99", map[string]int{"Gi1/0/8": 1}, c.now)
+	for _, s := range tr.Signals(ws, c.add(2*RecoverStable), nil) {
+		if s.Status != notify.StatusProblem {
+			t.Fatal("another device's port read recovered the event")
+		}
+	}
+}

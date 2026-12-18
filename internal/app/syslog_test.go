@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"net/netip"
 	"testing"
 	"time"
@@ -47,5 +49,60 @@ func TestSyslogRuntimeFeedsNetworkSignals(t *testing.T) {
 	none.configure("ws-a", wsconfig.Notification{}) // nil runtime is a no-op
 	if (&App{}).syslogSignals("ws-a", now) != nil {
 		t.Fatal("no runtime, no signals")
+	}
+}
+
+// The port check reads only devices with open port-shutting events, one
+// read per device, and a failed read changes nothing.
+func TestSyslogPortCheckConfirmsRecovery(t *testing.T) {
+	rt := &syslogRuntime{Tracker: syslog.NewTracker(), Store: syslog.NewStore(nil, time.Hour, 1000)}
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	loop := func(port string) string {
+		return "%ETHCNTR-3-LOOP_BACK_DETECTED: Keepalive packet loop-back detected on " + port + "."
+	}
+	good, bad := netip.MustParseAddr("192.0.2.20"), netip.MustParseAddr("192.0.2.21")
+	rt.handle("ws-a", good, syslog.Frame{Text: loop("Gi1/0/3")}, now)
+	rt.handle("ws-a", good, syslog.Frame{Text: loop("Gi1/0/4")}, now)
+	rt.handle("ws-b", bad, syslog.Frame{Text: loop("Gi1/0/3")}, now)
+	rt.handle("ws-a", good, syslog.Frame{Text: "%CDP-4-NATIVE_VLAN_MISMATCH: Native VLAN mismatch discovered on Gi1/0/9 (1), with SW-B Gi1/0/2 (2)."}, now)
+	now = now.Add(syslog.Correlation)
+	rt.Tracker.Tick(now)
+
+	var reads []string
+	rt.readPorts = func(_ context.Context, ws string, addr netip.Addr) (map[string]int, error) {
+		reads = append(reads, ws+"|"+addr.String())
+		if addr == bad {
+			return nil, errors.New("timeout")
+		}
+		return map[string]int{"GigabitEthernet1/0/3": 1, "GigabitEthernet1/0/4": 1}, nil
+	}
+	var failures []string
+	rt.checkPorts(context.Background(), func() time.Time { return now }, func(ws, host string, _ error) {
+		failures = append(failures, ws+"|"+host)
+	})
+	if len(reads) != 2 || reads[0] != "ws-a|192.0.2.20" || reads[1] != "ws-b|192.0.2.21" {
+		t.Fatalf("reads = %v", reads)
+	}
+	if len(failures) != 1 || failures[0] != "ws-b|192.0.2.21" {
+		t.Fatalf("failures = %v", failures)
+	}
+
+	later := now.Add(syslog.RecoverStable + time.Second)
+	for _, s := range rt.Tracker.Signals("ws-a", later, nil) {
+		if s.Class == notify.ClassNetLoopback && s.Status != notify.StatusOK {
+			t.Fatalf("up port did not recover %+v", s)
+		}
+	}
+	for _, s := range rt.Tracker.Signals("ws-b", later, nil) {
+		if s.Status != notify.StatusProblem {
+			t.Fatal("a failed read recovered an event")
+		}
+	}
+
+	// Once nothing is open in ws-a, only ws-b is read.
+	reads = nil
+	rt.checkPorts(context.Background(), func() time.Time { return later }, nil)
+	if len(reads) != 1 || reads[0] != "ws-b|192.0.2.21" {
+		t.Fatalf("reads after recovery = %v", reads)
 	}
 }
