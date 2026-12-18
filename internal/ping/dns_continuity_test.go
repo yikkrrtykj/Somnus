@@ -2,6 +2,7 @@ package ping
 
 import (
 	"context"
+	"fmt"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -132,15 +133,15 @@ func rotation(t *testing.T, opts func(*Options)) (*Runtime, *fakeProm, CustomTar
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := Validate("w1", WorkspaceFile{Custom: CustomFile{Enabled: true, Nameservers: []string{"127.0.0.1:53"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
 	fp := &fakeProm{}
 	res := &rotResolver{ips: []string{"9.9.9.9"}}
 	o := Options{Reader: fp, Custom: cs, NewResolver: func([]netip.AddrPort) Resolver { return res }, Now: c.now}
 	if opts != nil {
 		opts(&o)
+	}
+	cfg, err := Validate("w1", WorkspaceFile{Custom: CustomFile{Enabled: true, Publish: o.TargetDir != nil, Nameservers: []string{"127.0.0.1:53"}}})
+	if err != nil {
+		t.Fatal(err)
 	}
 	rt := NewRuntime(o)
 	rt.Apply([]Config{cfg})
@@ -247,4 +248,100 @@ func TestContinuityStopsAtGapsAndEndpointChanges(t *testing.T) {
 	if segs, err := cs.Continuity(ctx, "w1", tg.ID, g3, c.t.Add(-time.Minute), c.t); err != nil || len(segs) != 0 {
 		t.Fatalf("a disable ends the chain: %+v %v", segs, err)
 	}
+}
+
+// 发布状态只看新地址自己的样本：只有旧 IP 的取样时，实时统计照样接续，
+// 但不能说 Prometheus 已经在采新地址。
+func TestDNSRotationPublicationWaitsForNewAddress(t *testing.T) {
+	td, err := OpenTargetDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt, fp, tg, _, g2, T, c := rotation(t, func(o *Options) { o.Attributor = &holderAttr{}; o.TargetDir = &td })
+	// Two seconds after the switch: the earlier address's last samples are
+	// still fresh, and the new address has none yet.
+	c.t = T.Add(52 * time.Second)
+	fp.mu.Lock()
+	all := fp.series
+	var oldOnly []infra.Series
+	for _, s := range all {
+		if s.Labels["target_ip"] != "8.8.8.8" {
+			oldOnly = append(oldOnly, s)
+		}
+	}
+	fp.series = oldOnly
+	fp.mu.Unlock()
+	ctx := context.Background()
+	rt.Refresh(ctx, "w1")
+	if r := customResult(t, rt, tg.ID, g2); r.ValidSamples == 0 || r.SampleAt == nil {
+		t.Fatalf("live statistics still continue from the earlier address: %+v", r)
+	}
+	v, _ := rt.Get("w1")
+	if ps := v.PublicationStatus; ps.PrometheusConsumed == PromConsumedConfirmed || ps.NewGenerationSampled {
+		t.Fatalf("old-address samples must not confirm the new publication: %+v", ps)
+	}
+	c.t = T.Add(65 * time.Second)
+	fp.mu.Lock()
+	fp.series = all
+	fp.mu.Unlock()
+	rt.Refresh(ctx, "w1")
+	v, _ = rt.Get("w1")
+	if ps := v.PublicationStatus; ps.PrometheusConsumed != PromConsumedConfirmed || !ps.NewGenerationSampled {
+		t.Fatalf("samples of the new address confirm it: %+v", ps)
+	}
+}
+
+// 重启后一批最多解析 32 个；被截掉的目标下一次刷新就解析，不被 30 秒限频拖住。
+func TestRestartReverifyLimitOnlyChargesSelected(t *testing.T) {
+	cs, c := newCustomStore(t)
+	ctx := context.Background()
+	n := MaxDNSInFlight*4 + 1
+	for i := range n {
+		if _, err := cs.Create(ctx, &allowGuard{}, "w1", CustomChange{Name: sp(fmt.Sprintf("svc%d", i)), Group: sp("Server"), Kind: sp(KindDNS), Address: sp(fmt.Sprintf("svc%d.example.com", i))}, openPolicy); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, err := Validate("w1", WorkspaceFile{Custom: CustomFile{Enabled: true, Nameservers: []string{"127.0.0.1:53"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp := &fakeProm{}
+	res := &hostResolver{}
+	rt := NewRuntime(Options{Reader: fp, Custom: cs, NewResolver: func([]netip.AddrPort) Resolver { return res }, Now: c.now})
+	rt.Apply([]Config{cfg})
+	rt.Refresh(ctx, "w1")
+	c.add(time.Second)
+	rt.Refresh(ctx, "w1")
+	if res.n != n {
+		t.Fatalf("first process resolves every target, resolved %d of %d", res.n, n)
+	}
+
+	c.add(5 * time.Second)
+	res2 := &hostResolver{}
+	rt2 := NewRuntime(Options{Reader: fp, Custom: cs, NewResolver: func([]netip.AddrPort) Resolver { return res2 }, Now: c.now})
+	rt2.Apply([]Config{cfg})
+	rt2.Refresh(ctx, "w1")
+	if res2.n != MaxDNSInFlight*4 {
+		t.Fatalf("one batch is capped, resolved %d", res2.n)
+	}
+	c.add(time.Second)
+	rt2.Refresh(ctx, "w1")
+	if res2.n != n {
+		t.Fatalf("the target cut from the batch is re-checked on the next refresh, resolved %d of %d", res2.n, n)
+	}
+}
+
+// hostResolver gives every svcN.example.com its own address 9.9.N.1.
+type hostResolver struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (h *hostResolver) ResolveA(_ context.Context, host string) Answer {
+	h.mu.Lock()
+	h.n++
+	h.mu.Unlock()
+	var i int
+	fmt.Sscanf(host, "svc%d.example.com", &i)
+	return Answer{TTL: 120, IPs: []netip.Addr{netip.AddrFrom4([4]byte{9, 9, byte(i), 1})}}
 }

@@ -828,6 +828,7 @@ func (r *Runtime) Refresh(ctx context.Context, ws string) {
 	rawSeries := r.fetch(ctx, targets, srcErr, now)
 	filtered := filterAttributedSeries(targets, rawSeries, preBind, hasAttr && srcErr["attribution"] == "", now)
 	results := Compute(Input{Targets: targets, Series: filtered, FetchErr: srcErr, LossPct: cfg.LossPct, RTTMs: cfg.RTTMs, Intervals: cfg.Intervals}, now)
+	ownSampled := currentGenerationSampled(cfg, targets, rawSeries, preBind, hasAttr && srcErr["attribution"] == "", srcErr, now)
 
 	// Final commit section (B3-R2-2): the configuration generation, the
 	// Workspace's active state, the custom target revision (custom target
@@ -1013,7 +1014,7 @@ func (r *Runtime) Refresh(ctx context.Context, ws string) {
 			pubOutcome, pubStatus = PublishNotWritten, PublicationStatus{State: PublishNotWritten}
 		}
 	} else {
-		pubOutcome, pubStatus = r.publishOrRevokeLocked(st, cfg, ws, cviews, results, pubTargets, now)
+		pubOutcome, pubStatus = r.publishOrRevokeLocked(st, cfg, ws, cviews, results, ownSampled, pubTargets, now)
 	}
 	v.Publication = pubOutcome
 	v.PublicationStatus = pubStatus
@@ -1411,6 +1412,29 @@ func filterAttributedSeries(ts []Target, all []infra.Series, b infra.Bindings, h
 	return out
 }
 
+// currentGenerationSampled computes, for each stitched DNS target, whether
+// its current address alone has a valid sample since its own generation
+// began. Targets without stitched generations are absent: their live result
+// already is their own.
+func currentGenerationSampled(cfg Config, ts []Target, raw []infra.Series, b infra.Bindings, hasAttr bool, fetchErr map[string]string, now time.Time) map[string]bool {
+	var own []Target
+	for _, t := range ts {
+		if len(t.stitched) > 0 {
+			t.stitched = nil
+			own = append(own, t)
+		}
+	}
+	if len(own) == 0 {
+		return nil
+	}
+	series := filterAttributedSeries(own, raw, b, hasAttr, now)
+	out := make(map[string]bool, len(own))
+	for _, res := range Compute(Input{Targets: own, Series: series, FetchErr: fetchErr, LossPct: cfg.LossPct, RTTMs: cfg.RTTMs, Intervals: cfg.Intervals}, now) {
+		out[res.Key] = res.ValidSamples > 0 && res.SampleAt != nil
+	}
+	return out
+}
+
 // attributableSample reports whether a custom target sample at address ip
 // and time at belongs to the target: after NotBefore on the current address,
 // or inside one of its stitched earlier generations.
@@ -1656,16 +1680,24 @@ func (r *Runtime) resolveDue(ctx context.Context, st *wsPing, cfg Config, gen in
 	// An answer this process has not verified (restart_pending) is
 	// re-resolved now instead of at its stored refresh time, at most once
 	// per minRefresh per target, so a restart does not leave a DNS target
-	// unprobed for up to maxRefresh.
+	// unprobed for up to maxRefresh. The limit is charged only to targets
+	// Due actually selected, so a target cut by the batch limit is tried on
+	// the next refresh.
+	forced := map[string]bool{}
 	tickets, err := r.o.Custom.Due(ctx, ws, now, MaxDNSInFlight*4, func(id string, s DNSState) bool {
 		if !unverifiedAnswer(s, st.leases[id], now) || now.Sub(st.reverifyAt[id]) < minRefresh {
 			return false
 		}
-		st.reverifyAt[id] = now
+		forced[id] = true
 		return true
 	})
 	if err != nil || len(tickets) == 0 {
 		return false
+	}
+	for _, tk := range tickets {
+		if forced[tk.TargetID] {
+			st.reverifyAt[tk.TargetID] = now
+		}
 	}
 	digest := PolicyDigest(cfg)
 	for i := range tickets {
@@ -1849,7 +1881,7 @@ func (r *Runtime) customTargets(st *wsPing, cfg Config, customs []CustomTarget, 
 // publishOrRevokeLocked reconciles TargetDir on disk with the Workspace's
 // effective publication state and builds a granular PublicationStatus.
 // Caller must hold st.commit.
-func (r *Runtime) publishOrRevokeLocked(st *wsPing, cfg Config, ws string, cviews []CustomView, results []Result, ts []PublishTarget, now time.Time) (string, PublicationStatus) {
+func (r *Runtime) publishOrRevokeLocked(st *wsPing, cfg Config, ws string, cviews []CustomView, results []Result, ownSampled map[string]bool, ts []PublishTarget, now time.Time) (string, PublicationStatus) {
 	hasResolved := false
 	for _, cv := range cviews {
 		if cv.Key != "" {
@@ -1861,6 +1893,16 @@ func (r *Runtime) publishOrRevokeLocked(st *wsPing, cfg Config, ws string, cview
 	for _, res := range results {
 		byKey[res.Key] = res
 	}
+	// sampled judges the current generation by its own samples: the live
+	// statistics of a stitched DNS target include its earlier addresses,
+	// which say nothing about whether Prometheus scrapes the new one.
+	sampled := func(key string) bool {
+		if own, ok := ownSampled[key]; ok {
+			return own
+		}
+		res, ok := byKey[key]
+		return ok && res.ValidSamples > 0 && res.SampleAt != nil
+	}
 	promConsumed := func(filePublished bool) (string, bool) {
 		if !filePublished || len(ts) == 0 {
 			return PromConsumedDisabled, false
@@ -1871,8 +1913,7 @@ func (r *Runtime) publishOrRevokeLocked(st *wsPing, cfg Config, ws string, cview
 			if cv.Key == "" {
 				continue
 			}
-			res, ok := byKey[cv.Key]
-			if ok && res.ValidSamples > 0 && res.SampleAt != nil {
+			if sampled(cv.Key) {
 				sampledAny = true
 			} else {
 				allSampled = false
@@ -1892,7 +1933,7 @@ func (r *Runtime) publishOrRevokeLocked(st *wsPing, cfg Config, ws string, cview
 			pc = PromConsumedUnknown
 			for _, cv := range cviews {
 				if cv.Key != "" {
-					if res, ok := byKey[cv.Key]; ok && res.ValidSamples > 0 && res.SampleAt != nil {
+					if sampled(cv.Key) {
 						ns = true
 						break
 					}
