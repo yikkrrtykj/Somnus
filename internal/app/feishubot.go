@@ -44,7 +44,7 @@ type botRunner struct {
 	config  func(ctx context.Context, ws string) (wsconfig.Aggregate, error)
 	open    func(ws, path string, raw json.RawMessage) (string, bool, error)
 	network func(ws string, now time.Time) feishubot.Network
-	fiber   func(ws string) []feishubot.FiberDevice
+	fiber   func(ws string, now time.Time) []feishubot.FiberDevice
 	newAPI  func(lark bool, appID, secret string) feishubot.API
 	warn    func(msg string, args ...any)
 	now     func() time.Time
@@ -86,7 +86,7 @@ func (a *App) runFeishuBot(ctx context.Context) {
 			}
 			return networkOf(v, stacks, now)
 		},
-		fiber: func(ws string) []feishubot.FiberDevice {
+		fiber: func(ws string, now time.Time) []feishubot.FiberDevice {
 			var v *ping.View
 			if a.Ping != nil {
 				v, _ = a.Ping.Get(ws)
@@ -95,7 +95,7 @@ func (a *App) runFeishuBot(ctx context.Context) {
 			if a.Collection != nil {
 				optics = a.Collection.Optics(ws)
 			}
-			return fiberOf(v, optics)
+			return fiberOf(v, optics, now)
 		},
 		newAPI: func(lark bool, appID, secret string) feishubot.API {
 			return feishubot.New(lark, appID, secret, timeout)
@@ -234,7 +234,7 @@ func (r *botRunner) answer(ws string, s *botState, q feishubot.Request, now time
 	case feishubot.KindNetwork:
 		return feishubot.NetworkCards(r.network(ws, now), s.lang, s.event, r.loc)
 	case feishubot.KindFiber:
-		return feishubot.FiberCards(r.fiber(ws), s.lang, s.event)
+		return feishubot.FiberCards(r.fiber(ws, now), s.lang, s.event)
 	case feishubot.KindUplink, feishubot.KindPending:
 		return []map[string]any{feishubot.TextCard(s.lang, s.event, feishubot.NotReady(s.lang))}
 	default:
@@ -290,7 +290,7 @@ func networkOf(v *ping.View, stacks []collect.StackStatus, now time.Time) feishu
 
 // fiberOf is the optical power inspection's data: the latest optics read
 // of every SNMP target that has one, named after its Ping target.
-func fiberOf(v *ping.View, optics []collect.OpticsStatus) []feishubot.FiberDevice {
+func fiberOf(v *ping.View, optics []collect.OpticsStatus, now time.Time) []feishubot.FiberDevice {
 	names := map[string]string{}
 	if v != nil {
 		for _, t := range v.Targets {
@@ -301,7 +301,12 @@ func fiberOf(v *ping.View, optics []collect.OpticsStatus) []feishubot.FiberDevic
 	}
 	var out []feishubot.FiberDevice
 	for _, o := range optics {
-		d := feishubot.FiberDevice{Name: names[o.Address], Address: o.Address, Failed: o.Failed}
+		// A read kept after the target stopped answering is not a check.
+		d := feishubot.FiberDevice{Name: names[o.Address], Address: o.Address, Failed: o.Failed || !o.Fresh(now)}
+		if d.Failed {
+			out = append(out, d)
+			continue
+		}
 		for _, p := range o.Ports {
 			d.Ports = append(d.Ports, feishubot.FiberPort{Sensor: p.Sensor, DBm: p.DBm, OK: p.OK, Port: p.Port})
 		}

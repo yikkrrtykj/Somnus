@@ -27,13 +27,20 @@ type OpticPort struct {
 
 // OpticsStatus is the latest optical power read of one target. Failed is
 // set when the last run could not read the sensors and there is no earlier
-// read to show.
+// read to show, and for a planned optics target that has no read at all
+// (it may never have answered). Period is the target's inventory period,
+// filled in by Optics, for Fresh.
 type OpticsStatus struct {
 	Address string
 	Ports   []OpticPort
 	At      time.Time
 	Failed  bool
+	Period  time.Duration
 }
+
+// Fresh reports whether the read is recent enough to show as current (see
+// StackStatus.Fresh): a target that stopped answering keeps its last read.
+func (s OpticsStatus) Fresh(now time.Time) bool { return fresh(s.At, s.Period, now) }
 
 // interfaceKey is V1 _interface_key: the short interface name inside a
 // sensor or interface name ("Te1/1/1 Receive Power Sensor" and
@@ -106,10 +113,22 @@ func (e *Engine) recordOptics(ws, address string, r snmp.Report) {
 func (e *Engine) Optics(ws string) []OpticsStatus {
 	prefix := ws + "|"
 	e.mu.Lock()
+	periods := map[string]time.Duration{}
 	var out []OpticsStatus
+	for _, t := range e.active[ws].Targets {
+		address := t.Address.String()
+		periods[address] = t.InventoryPeriod
+		if _, ok := e.optics[prefix+address]; !ok && t.Capabilities[snmp.CapOptics] {
+			// Planned but never read: a run that fails before the optics
+			// step (no session, no sysUpTime) records nothing, and the
+			// inspection must still list it as not read.
+			out = append(out, OpticsStatus{Address: address, Failed: true, Period: t.InventoryPeriod})
+		}
+	}
 	for k, s := range e.optics {
 		if strings.HasPrefix(k, prefix) {
 			s.Ports = append([]OpticPort(nil), s.Ports...)
+			s.Period = periods[s.Address]
 			out = append(out, s)
 		}
 	}

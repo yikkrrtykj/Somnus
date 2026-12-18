@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"net/netip"
 	"testing"
 	"time"
 
@@ -78,5 +79,25 @@ func TestRecordOpticsMatchesPortsAndForgets(t *testing.T) {
 	e.Optics("ev")[0].Ports[0].DBm = 0
 	if e.Optics("ev")[0].Ports[0].DBm != -3.2 {
 		t.Fatal("caller changed the stored read")
+	}
+}
+
+func TestOpticsListsPlannedTargetsNeverRead(t *testing.T) {
+	read := netip.MustParseAddr("10.0.0.1")
+	never := netip.MustParseAddr("10.0.0.2")
+	plain := netip.MustParseAddr("10.0.0.3")
+	optics := map[string]bool{snmp.CapOptics: true}
+	e := &Engine{optics: map[string]OpticsStatus{}, active: map[string]Workspace{"ev": {ID: "ev", Targets: []Target{
+		{Address: read, Capabilities: optics, InventoryPeriod: time.Minute},
+		{Address: never, Capabilities: optics, InventoryPeriod: 2 * time.Minute},
+		{Address: plain, Capabilities: map[string]bool{snmp.CapIfMIB: true}},
+	}}}}
+	e.recordOptics("ev", "10.0.0.1", opticsReport(snmp.SectionComplete))
+	got := e.Optics("ev")
+	if len(got) != 2 || got[0].Address != "10.0.0.1" || got[0].Failed || got[0].Period != time.Minute {
+		t.Fatalf("read target: %+v", got)
+	}
+	if got[1].Address != "10.0.0.2" || !got[1].Failed || got[1].Period != 2*time.Minute || got[1].Fresh(time.Now()) {
+		t.Fatalf("never-read target: %+v", got[1])
 	}
 }
