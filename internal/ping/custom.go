@@ -109,6 +109,56 @@ type CustomStore struct {
 	// publication of the revision it replaced (B3-R2-2).
 	gatesMu sync.Mutex
 	gates   map[string]*sync.RWMutex
+
+	// targets caches each Workspace's targets by manifest revision: every
+	// target write advances the revision in the same transaction
+	// (bumpRevision; V1 import creates the Workspace with revision 1), so
+	// an unchanged revision means unchanged targets and Load skips the
+	// per-second re-read. DNS states are not cached.
+	cacheMu sync.Mutex
+	targets map[string]cachedTargets
+}
+
+type cachedTargets struct {
+	rev     int64
+	targets []CustomTarget
+}
+
+func cloneTargets(in []CustomTarget) []CustomTarget {
+	if in == nil {
+		return nil
+	}
+	out := make([]CustomTarget, len(in))
+	for i, t := range in {
+		if t.PrivateCIDRs != nil { // keep [] distinct from nil (JSON)
+			t.PrivateCIDRs = append(make([]string, 0, len(t.PrivateCIDRs)), t.PrivateCIDRs...)
+		}
+		out[i] = t
+	}
+	return out
+}
+
+func (s *CustomStore) cachedTargets(ws string, rev int64) ([]CustomTarget, bool) {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	c, ok := s.targets[ws]
+	if !ok || c.rev != rev {
+		return nil, false
+	}
+	return cloneTargets(c.targets), true
+}
+
+func (s *CustomStore) cacheTargets(ws string, rev int64, ts []CustomTarget) {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	if s.targets == nil {
+		s.targets = map[string]cachedTargets{}
+	}
+	// An older snapshot never replaces a newer one.
+	if c, ok := s.targets[ws]; ok && c.rev > rev {
+		return
+	}
+	s.targets[ws] = cachedTargets{rev: rev, targets: cloneTargets(ts)}
 }
 
 // Gate returns the Workspace's write gate.
@@ -242,17 +292,18 @@ func (s *CustomStore) Load(ctx context.Context, ws string) ([]CustomTarget, map[
 	var st map[string]DNSState
 	var rev int64
 	err := s.Store.Read(ctx, func(tx *sql.Tx) error {
-		var err error
-		if ts, err = loadTargets(ctx, tx, ws); err != nil {
+		err := tx.QueryRowContext(ctx, `SELECT revision FROM custom_ping_meta WHERE workspace_id=?`, ws).Scan(&rev)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if st, err = loadStates(ctx, tx, ws); err != nil {
-			return err
+		var hit bool
+		if ts, hit = s.cachedTargets(ws, rev); !hit {
+			if ts, err = loadTargets(ctx, tx, ws); err != nil {
+				return err
+			}
+			s.cacheTargets(ws, rev, ts)
 		}
-		err = tx.QueryRowContext(ctx, `SELECT revision FROM custom_ping_meta WHERE workspace_id=?`, ws).Scan(&rev)
-		if errors.Is(err, sql.ErrNoRows) {
-			err = nil
-		}
+		st, err = loadStates(ctx, tx, ws)
 		return err
 	})
 	return ts, st, rev, err
