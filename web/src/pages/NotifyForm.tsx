@@ -20,9 +20,20 @@ export const NOTIFY_CATEGORIES = [
   "infra",
   "ap_icmp",
   "ap_controller",
+  "isp_bandwidth",
+  "wan_data",
+  "device_resource",
   "player_ping",
 ] as const;
-const DEFAULT_CATEGORIES = ["infra", "ap_icmp", "ap_controller"];
+// Mirrors notify.DefaultCategories: everything except player Ping.
+const DEFAULT_CATEGORIES = [
+  "infra",
+  "ap_icmp",
+  "ap_controller",
+  "isp_bandwidth",
+  "wan_data",
+  "device_resource",
+];
 
 export function parseDraftFeishu(text: string): DraftFeishu | null {
   try {

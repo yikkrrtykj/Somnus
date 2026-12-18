@@ -9,7 +9,10 @@ export type AlertCategory =
   | "infra"
   | "player_ping"
   | "ap_icmp"
-  | "ap_controller";
+  | "ap_controller"
+  | "isp_bandwidth"
+  | "wan_data"
+  | "device_resource";
 
 export interface AlertEvent {
   id: string;

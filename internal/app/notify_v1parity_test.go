@@ -1,0 +1,119 @@
+package app
+
+import (
+	"testing"
+
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+)
+
+func devSig(key, device string, st notify.Status) notify.Signal {
+	return notify.Signal{Key: key, Category: notify.CategoryInfra, Class: notify.ClassDevice, Subject: key, Status: st,
+		Detail: map[string]string{"device_id": device}}
+}
+
+// V1 root cause suppression: core - dist - acc - ap. With dist, acc and
+// the AP down, only dist alerts and its card counts the two folded below.
+func TestSuppressDownstream(t *testing.T) {
+	edge := func(a, b, validity string) topology.Edge {
+		return topology.Edge{ID: a + b, A: topology.End{Device: a}, B: topology.End{Device: b}, Validity: validity}
+	}
+	pub := &topology.Published{
+		Nodes: []topology.NodeView{{Node: topology.Node{ID: "core", Role: "core"}}, {Node: topology.Node{ID: "dist"}},
+			{Node: topology.Node{ID: "acc"}}, {Node: topology.Node{ID: "ap"}}, {Node: topology.Node{ID: "lone"}}},
+		Edges: []topology.Edge{edge("core", "dist", topology.EvidenceValid), edge("dist", "acc", topology.EvidenceValid),
+			edge("acc", "ap", topology.EvidenceValid), edge("acc", "lone", topology.EvidenceExpired)},
+	}
+	ap := devSig("ap", "ap", notify.StatusProblem)
+	ap.Class, ap.Category = notify.ClassAP, notify.CategoryAPICMP
+	sigs := []notify.Signal{devSig("core", "core", notify.StatusOK), devSig("dist", "dist", notify.StatusProblem),
+		devSig("acc", "acc", notify.StatusProblem), ap, devSig("lone", "lone", notify.StatusProblem)}
+	orig := sigs[1].Detail
+	suppressDownstream(sigs, pub)
+	by := map[string]notify.Signal{}
+	for _, s := range sigs {
+		by[s.Key] = s
+	}
+	if by["dist"].Suppressed || by["dist"].Detail[notify.DetailDownstream] != "2" {
+		t.Fatalf("dist is the root cause with 2 folded: %+v", by["dist"])
+	}
+	if !by["acc"].Suppressed || !by["ap"].Suppressed {
+		t.Fatalf("acc and ap must be suppressed: %+v %+v", by["acc"], by["ap"])
+	}
+	if by["lone"].Suppressed || by["core"].Suppressed {
+		t.Fatal("a device reached only over an expired link, or the core, was suppressed")
+	}
+	if orig[notify.DetailDownstream] != "" {
+		t.Fatal("the input detail map was mutated")
+	}
+	// Without a core device nothing is suppressed.
+	pub.Nodes[0].Role = "access"
+	sigs = []notify.Signal{devSig("dist", "dist", notify.StatusProblem), devSig("acc", "acc", notify.StatusProblem)}
+	suppressDownstream(sigs, pub)
+	if sigs[0].Suppressed || sigs[1].Suppressed {
+		t.Fatal("suppressed without a core")
+	}
+}
+
+func fp(v float64) *float64 { return &v }
+
+func TestInfraSignalsV1Thresholds(t *testing.T) {
+	line := func(id, quality string, in, out *float64) infra.WANLine {
+		return infra.WANLine{Line: infra.Line{ID: id, Name: id, State: infra.LineCurrent, Observation: infra.ObservationLogical},
+			Quality: quality, InUtilization: in, OutUtilization: out}
+	}
+	member := line("m", "stale", fp(0.99), nil)
+	member.Observation = infra.ObservationMember
+	res := func(id string, cpu, mem *float64) infra.DeviceResources {
+		return infra.DeviceResources{ID: id, Name: id, CPUPercent: infra.Value{Value: cpu, State: "ok"}, MemoryUsedFraction: infra.Value{Value: mem, State: "ok"}}
+	}
+	v := infra.View{Snapshot: &infra.Snapshot{
+		WAN:       infra.WANResult{Lines: []infra.WANLine{line("ct", "ok", fp(0.95), fp(0.2)), line("cu", "stale", nil, nil), line("bogus", "ok", fp(6), nil), member}},
+		Resources: []infra.DeviceResources{res("a", fp(75), fp(0.85)), res("b", fp(65), fp(0.75)), res("c", fp(50), fp(0.5))},
+	}}
+	got := map[string]notify.Status{}
+	for _, s := range infraSignals(v) {
+		got[s.Key] = s.Status
+	}
+	want := map[string]notify.Status{
+		"isp_bandwidth:ct:in": notify.StatusProblem, "isp_bandwidth:ct:out": notify.StatusOK, "isp_bandwidth:cu:in": notify.StatusUnknown,
+		"isp_bandwidth:bogus:in": notify.StatusUnknown, "wan_data:ct": notify.StatusOK, "wan_data:cu": notify.StatusProblem,
+		"device_resource:cpu:a": notify.StatusProblem, "device_resource:cpu:b": notify.StatusHold, "device_resource:cpu:c": notify.StatusOK,
+		"device_resource:memory:a": notify.StatusProblem, "device_resource:memory:b": notify.StatusHold, "device_resource:memory:c": notify.StatusOK,
+	}
+	for k, w := range want {
+		if got[k] != w {
+			t.Fatalf("%s: got %q want %q (all %v)", k, got[k], w, got)
+		}
+	}
+	if _, ok := got["wan_data:m"]; ok {
+		t.Fatal("an HA member view must not alert")
+	}
+	// An expired domain never alerts or recovers.
+	v.ExpiredDomains = []string{"wan", "resource"}
+	for _, s := range infraSignals(v) {
+		if s.Status != notify.StatusUnknown {
+			t.Fatalf("expired domain produced %s for %s", s.Status, s.Key)
+		}
+	}
+}
+
+func TestChannelV1TimingAndOverride(t *testing.T) {
+	agg := wsconfig.Default()
+	ch, _ := channelOf(agg, "ws", nil)
+	for _, c := range []string{notify.CategoryISPBandwidth, notify.CategoryWANData, notify.CategoryResource} {
+		if !ch.Rules.Enabled[c] {
+			t.Fatalf("%s must be on by default", c)
+		}
+	}
+	if d := ch.Rules.Classes[notify.ClassDevice]; d.Sustain.Seconds() != 10 || d.Recover != 0 || !d.RequireSeenOK {
+		t.Fatalf("device timing must be V1's: %+v", d)
+	}
+	agg.Notifications.Feishu.SustainSeconds, agg.Basics.Timezone = 30, "Asia/Tbilisi"
+	ch, _ = channelOf(agg, "ws", nil)
+	if ch.Rules.Classes[notify.ClassDevice].Sustain.Seconds() != 30 || ch.Rules.Classes[notify.ClassCPU].Sustain.Seconds() != 300 || ch.Timezone != "Asia/Tbilisi" {
+		t.Fatalf("override must apply to Ping classes only: %+v", ch.Rules.Classes)
+	}
+}
