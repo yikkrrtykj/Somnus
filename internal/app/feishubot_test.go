@@ -139,7 +139,8 @@ func TestNetworkOfUsesInfrastructureTargets(t *testing.T) {
 		res(ping.GroupPlayer, "p1", "10.9.0.1", "up", later, true),
 		res(ping.GroupCore, "spare", "10.0.0.9", "up", later, false),
 	}}
-	stacks := []collect.StackStatus{{Address: "10.0.0.1", Ring: 1, Expected: 2, Members: []snmp.StackMember{{Number: 1, Role: 1, State: 4}, {Number: 2, Role: 4, State: 4}}}}
+	stacks := []collect.StackStatus{{Address: "10.0.0.1", Ring: 1, Expected: 2, At: now.Add(-time.Minute), Period: 5 * time.Minute,
+		Members: []snmp.StackMember{{Number: 1, Role: 1, State: 4}, {Number: 2, Role: 4, State: 4}}}}
 	n := networkOf(v, stacks, now)
 	got := map[string]string{}
 	for _, d := range n.Devices {
@@ -151,6 +152,11 @@ func TestNetworkOfUsesInfrastructureTargets(t *testing.T) {
 	}
 	if len(n.Stacks) != 1 || n.Stacks[0].Name != "core-1" || !n.Stacks[0].Healthy() {
 		t.Fatalf("stacks %+v", n.Stacks)
+	}
+	// A read kept after the target stopped answering is not shown healthy.
+	stacks[0].At = now.Add(-20 * time.Minute)
+	if st := networkOf(v, stacks, now).Stacks[0]; st.StaleFor != 5*time.Minute || st.Healthy() {
+		t.Fatalf("stale stack %+v", st)
 	}
 	// A view past its validity makes every device unknown.
 	v.ValidUntil = earlier

@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"net/netip"
 	"testing"
 	"time"
 
@@ -46,5 +47,29 @@ func TestRecordStackKeepsBaselineAndForgets(t *testing.T) {
 	e.Stacks("other")[0].Members[0].State = 1
 	if e.Stacks("other")[0].Members[0].State != 4 {
 		t.Fatal("caller changed the stored read")
+	}
+}
+
+func TestStacksCarryPeriodForFreshness(t *testing.T) {
+	addr := netip.MustParseAddr("10.0.0.2")
+	e := &Engine{stacks: map[string]StackStatus{}, active: map[string]Workspace{
+		"ev": {ID: "ev", Targets: []Target{{Address: addr, InventoryPeriod: time.Minute}}}}}
+	e.recordStack("ev", "10.0.0.2", stackReport(snmp.SectionComplete, 1, 4, 4))
+	e.recordStack("ev", "10.0.0.9", stackReport(snmp.SectionComplete, 1, 4, 4))
+	got := e.Stacks("ev")
+	at := time.Unix(100, 0)
+	if len(got) != 2 || got[0].Period != time.Minute || got[1].Period != 0 {
+		t.Fatalf("periods %+v", got)
+	}
+	// Three periods of the target's own cadence, or of the default when
+	// the target is no longer planned.
+	if !got[0].Fresh(at.Add(3*time.Minute)) || got[0].Fresh(at.Add(3*time.Minute+time.Second)) {
+		t.Fatal("one-minute target")
+	}
+	if !got[1].Fresh(at.Add(3*DefaultInventoryPeriod)) || got[1].Fresh(at.Add(3*DefaultInventoryPeriod+time.Second)) {
+		t.Fatal("default period")
+	}
+	if (StackStatus{}).Fresh(at) {
+		t.Fatal("a read with no time is never fresh")
 	}
 }
