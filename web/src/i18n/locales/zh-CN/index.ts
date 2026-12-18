@@ -293,6 +293,7 @@ const zhCN = {
       appId: "App ID",
       appSecret: "App Secret",
       chat: "群名或群 ID",
+      appIdPlaceholder: "cli_…",
       chatPlaceholder: "告警群 或 oc_…",
       lark: "使用 Lark 国际版",
       usage: "用法：在群里 @机器人 加活动名和命令，例如「@机器人 活动名 网络巡检」；只发活动名会回复可用命令。",
