@@ -132,3 +132,37 @@ func TestReceiverAcceptsOnlyPlannedSources(t *testing.T) {
 		t.Fatal("unknown source handled")
 	}
 }
+
+// Stopping writes everything queued, past the size of one batch.
+func TestStoreRunDrainsTheQueueOnStop(t *testing.T) {
+	db := testutil.Store(t)
+	testutil.Workspace(t, db, "ws1")
+	s := NewStore(db, 24*time.Hour, 100000)
+	at := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	const n = 5000
+	for i := 0; i < n; i++ {
+		if !s.Enqueue("ws1", "192.0.2.10", ParseFrame([]byte("<189>queued")), at) {
+			t.Fatal("queue full")
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	s.Run(ctx, func(err error) { t.Error(err) })
+	if st := s.Stats(); st.Written != n || st.Dropped != 0 || st.Queued != 0 {
+		t.Fatalf("stats %+v", st)
+	}
+}
+
+// A queue the shutdown write cannot finish is counted as dropped.
+func TestStoreDrainCountsWhatItCannotWrite(t *testing.T) {
+	s := &Store{queue: make(chan Row, 4)}
+	for i := 0; i < 3; i++ {
+		s.Enqueue("w", "a", Frame{}, time.Now())
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	s.drain(ctx, nil)
+	if st := s.Stats(); st.Dropped != 3 || st.Queued != 0 {
+		t.Fatalf("stats %+v", st)
+	}
+}

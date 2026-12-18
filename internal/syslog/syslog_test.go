@@ -328,3 +328,21 @@ func TestPortDownLogCancelsRecovery(t *testing.T) {
 		}
 	}
 }
+
+// The largest allowed flap threshold still alerts: the history keeps enough
+// moves to reach it.
+func TestFlapHistoryReachesTheLargestThreshold(t *testing.T) {
+	if MaxMoveStamps < MaxFlapThreshold {
+		t.Fatalf("history keeps %d moves, threshold may be %d", MaxMoveStamps, MaxFlapThreshold)
+	}
+	tr := NewTracker()
+	tr.Configure(ws, Config{FlapWindow: time.Hour, FlapThreshold: MaxFlapThreshold})
+	c := &clock{time.Unix(1_800_000_000, 0)}
+	for i := 0; i < MaxFlapThreshold; i++ {
+		observe(tr, lineFlap, c.add(10*time.Millisecond))
+	}
+	s := tr.Signals(ws, c.add(Correlation), nil)
+	if len(s) != 1 || s[0].Class != notify.ClassNetMACFlap {
+		t.Fatalf("signals = %+v", s)
+	}
+}

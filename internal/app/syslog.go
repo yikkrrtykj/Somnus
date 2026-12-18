@@ -72,7 +72,7 @@ func (rt *syslogRuntime) configure(ws string, f wsconfig.Notification) {
 	if rt == nil {
 		return
 	}
-	rt.Tracker.Configure(ws, syslog.Config{Kinds: f.NetworkEventKinds, GatewayMACs: f.GatewayMACs,
+	rt.Tracker.Configure(ws, syslog.Config{Kinds: f.EventKinds(), GatewayMACs: f.GatewayMACs,
 		UplinkPorts: f.GatewayUplinkPorts, FlapWindow: time.Duration(f.MACFlapWindowSeconds) * time.Second,
 		FlapThreshold: f.MACFlapThreshold})
 }
