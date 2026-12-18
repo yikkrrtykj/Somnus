@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -140,9 +142,24 @@ type SSEStats struct {
 var errStreamRevoked = errors.New("revoked")
 
 func (s *Server) countSlowClose(err error) {
-	if !errors.Is(err, errStreamRevoked) {
+	if slowWrite(err) {
 		s.sse.slowClosed.Add(1)
 	}
+}
+
+// slowWrite reports whether a failed stream write means the client did not
+// read in time: the write deadline passed. A client that went away (closed
+// the connection, reset it, cancelled the request) is not slow, and a
+// revoked stream is counted as revoked.
+func slowWrite(err error) bool {
+	if err == nil || errors.Is(err, errStreamRevoked) {
+		return false
+	}
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return true
+	}
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
 }
 
 func (s *Server) SSEStats() SSEStats {
@@ -480,7 +497,7 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, rc *requestC
 				return nil
 			}
 			if err := sw.send("", "resync", map[string]string{"reason": "queue_overflow"}); err != nil {
-				s.sse.slowClosed.Add(1)
+				s.countSlowClose(err)
 				return nil
 			}
 			u, _, upToNow, ok := s.deps.Live.SnapshotAndSeq(rc.ws)
