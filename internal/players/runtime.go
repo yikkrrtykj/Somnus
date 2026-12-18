@@ -682,9 +682,10 @@ func (r *Runtime) Refresh(ctx context.Context) {
 			r.mu.Unlock()
 			continue
 		}
-		// A display-only order change (Apply kept the generation) is
-		// redrawn at once, without waiting for new Ping data.
-		fresh := st.cur != nil && st.built == pv.Version && st.pingGen == pv.ConfigGeneration && !targetsChanged && slices.Equal(st.cur.Order, j.cfg.Order)
+		// A display-only order or players-per-team change (Apply kept the
+		// generation) is redrawn at once, without waiting for new Ping data.
+		fresh := st.cur != nil && st.built == pv.Version && st.pingGen == pv.ConfigGeneration && !targetsChanged &&
+			slices.Equal(st.cur.Order, j.cfg.Order) && st.cur.Layout.TeamSize == j.cfg.Layout.TeamSize
 		r.mu.Unlock()
 		if fresh {
 			continue

@@ -107,3 +107,43 @@ func TestTeamSizeChangeIsDisplayOnly(t *testing.T) {
 		t.Fatal("a grace change passed as display-only")
 	}
 }
+
+// #224：只改每队人数时 Apply 保留代数和视图，下一次 Refresh 即使没有新的 Ping
+// 数据也立即按新人数重画（之前 Refresh 只比较站位，人数变化要等新的 Ping 版本）。
+func TestTeamSizeChangeRedrawsAtNextRefresh(t *testing.T) {
+	g := newGraceRig(t, `{"enabled":true,"layout":"tournament-6","wired_cidrs":["10.10.0.0/16"]}`)
+	g.on(gIP1, gMAC1, 1)
+	g.ping.res[gIP1] = graceRes{1, 1, "up", []time.Time{g.now}}
+	g.refresh()
+	p0, _ := g.pl.Get(gWS)
+	if p0.Layout.TeamSize != 3 {
+		t.Fatalf("default team size: %d", p0.Layout.TeamSize)
+	}
+	file0 := readTargets(t, g.td, gWS)
+	cfg := g.cfg
+	l, ok := cfg.Layout.WithTeamSize(4)
+	if !ok {
+		t.Fatal("tournament-6 must offer 4 players per team")
+	}
+	cfg.Layout = l
+	if !displayOnly(g.cfg, cfg) || cfgEqual(g.cfg, cfg) {
+		t.Fatal("a team size change is not display-only")
+	}
+	g.pl.Apply(map[string]Config{gWS: cfg})
+	g.pl.Refresh(g.ctx)
+	p1, _ := g.pl.Get(gWS)
+	if p1.ConfigGeneration != p0.ConfigGeneration || p1.Layout.TeamSize != 4 {
+		t.Fatalf("team size not drawn at once: gen %d -> %d, size %d", p0.ConfigGeneration, p1.ConfigGeneration, p1.Layout.TeamSize)
+	}
+	for _, tm := range p1.Teams {
+		if len(tm.Seats) != 4 {
+			t.Fatalf("team %d has %d seats after the change", tm.Team, len(tm.Seats))
+		}
+	}
+	if st, _ := g.seat(1, 1); st != StatusOnline {
+		t.Fatalf("seat after a team size change: %s", st)
+	}
+	if readTargets(t, g.td, gWS) != file0 {
+		t.Fatal("target file rewritten by a team size change")
+	}
+}
