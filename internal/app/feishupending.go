@@ -1,0 +1,483 @@
+package app
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/feishubot"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+)
+
+// Pending deletion (V1 mark_pending_delete_states / resolve_pending_delete).
+// A distribution or stage switch whose infrastructure alert has been
+// firing for feishubot.PendingAfter is marked pending with a random token
+// and put to the group once. "保留" clears it and asks again after
+// another PendingAfter; a switch that comes back clears it; "确认删除"
+// removes it from the configuration (or, in the default dry run, says what
+// would be removed). The marks live in a small file in the data directory
+// so a restart neither forgets a "保留" nor asks again at once.
+
+const (
+	pendingScanInterval = time.Minute
+	pendingAnswerWait   = 2500 * time.Millisecond // Feishu waits 3 s for a callback
+	pendingRemoveWait   = 2 * time.Minute
+	pendingFileMax      = 1 << 20
+)
+
+// pendingGroups are V1 DEVICE_REENROLL_JOBS (infra-dist-ping): the
+// temporary switches of an event.
+var pendingGroups = map[string]bool{ping.GroupDistribution: true, ping.GroupStage: true}
+
+type pendingEntry struct {
+	Key          string    `json:"key"`
+	Address      string    `json:"address"`
+	Name         string    `json:"name,omitempty"`
+	Token        string    `json:"token,omitempty"`
+	DownSince    time.Time `json:"down_since"`
+	PendingSince time.Time `json:"pending_since,omitzero"`
+	NotifiedAt   time.Time `json:"notified_at,omitzero"`
+	SnoozedUntil time.Time `json:"snoozed_until,omitzero"`
+}
+
+func (e *pendingEntry) pending() bool { return e.Token != "" }
+
+// pendingStore holds the marks of every Workspace (Workspace -> alert key).
+type pendingStore struct {
+	path string
+	mu   sync.Mutex
+	ws   map[string]map[string]*pendingEntry
+}
+
+func newPendingStore(path string) *pendingStore {
+	s := &pendingStore{path: path, ws: map[string]map[string]*pendingEntry{}}
+	if path == "" {
+		return s
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return s
+	}
+	defer f.Close()
+	var m map[string]map[string]*pendingEntry
+	if json.NewDecoder(&limitedReader{f, pendingFileMax}).Decode(&m) == nil && m != nil {
+		s.ws = m
+	}
+	return s
+}
+
+type limitedReader struct {
+	f interface{ Read([]byte) (int, error) }
+	n int
+}
+
+func (l *limitedReader) Read(p []byte) (int, error) {
+	if l.n <= 0 {
+		return 0, errors.New("pending file too large")
+	}
+	if len(p) > l.n {
+		p = p[:l.n]
+	}
+	n, err := l.f.Read(p)
+	l.n -= n
+	return n, err
+}
+
+// saveLocked writes the file atomically (mu held).
+func (s *pendingStore) saveLocked() error {
+	if s.path == "" {
+		return nil
+	}
+	raw, err := json.Marshal(s.ws)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(s.path), ".feishu_pending-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(raw); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), s.path)
+}
+
+func newToken() string {
+	b := make([]byte, 18)
+	_, _ = rand.Read(b)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// scan updates the marks of ws from its open infrastructure events and
+// returns the switches that still have to be put to the group. A switch
+// that is no longer firing loses its mark and its "保留".
+func (s *pendingStore) scan(ws string, events []notify.Event, now time.Time) (changed bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur := s.ws[ws]
+	if cur == nil {
+		cur = map[string]*pendingEntry{}
+	}
+	firing := map[string]bool{}
+	for _, e := range events {
+		if e.Phase != notify.PhaseFiring || !pendingGroups[e.Detail["group"]] || e.Detail["address"] == "" {
+			continue
+		}
+		since, err := timefmt.Parse(e.ProblemSince)
+		if err != nil {
+			continue
+		}
+		firing[e.Key] = true
+		p := cur[e.Key]
+		if p == nil {
+			p = &pendingEntry{Key: e.Key}
+			cur[e.Key] = p
+			changed = true
+		}
+		if p.Address != e.Detail["address"] || p.Name != e.Subject || !p.DownSince.Equal(since) {
+			p.Address, p.Name, p.DownSince = e.Detail["address"], e.Subject, since
+			changed = true
+		}
+		if !p.pending() && now.Sub(since) >= feishubot.PendingAfter && !now.Before(p.SnoozedUntil) {
+			p.Token, p.PendingSince, p.NotifiedAt, p.SnoozedUntil = newToken(), now, time.Time{}, time.Time{}
+			changed = true
+		}
+	}
+	for k := range cur {
+		if !firing[k] {
+			delete(cur, k)
+			changed = true
+		}
+	}
+	if len(cur) == 0 {
+		if _, ok := s.ws[ws]; ok {
+			delete(s.ws, ws)
+			changed = true
+		}
+	} else {
+		s.ws[ws] = cur
+	}
+	if changed {
+		_ = s.saveLocked()
+	}
+	return changed
+}
+
+// list returns copies of the pending switches of ws, oldest mark first.
+func (s *pendingStore) list(ws string) []pendingEntry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []pendingEntry
+	for _, p := range s.ws[ws] {
+		if p.pending() {
+			out = append(out, *p)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].PendingSince.Equal(out[j].PendingSince) {
+			return out[i].PendingSince.Before(out[j].PendingSince)
+		}
+		return out[i].Key < out[j].Key
+	})
+	return out
+}
+
+func (s *pendingStore) markNotified(ws, key, token string, at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p := s.ws[ws][key]; p != nil && p.Token == token {
+		p.NotifiedAt = at
+		_ = s.saveLocked()
+	}
+}
+
+// claim checks a press: the switch must be pending with this token.
+func (s *pendingStore) claim(ws, key, token string) (pendingEntry, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.ws[ws][key]
+	if p == nil || !p.pending() || subtle.ConstantTimeCompare([]byte(p.Token), []byte(token)) != 1 {
+		return pendingEntry{}, false
+	}
+	return *p, true
+}
+
+// settle ends the mark of a claimed switch: keep snoozes it, delete drops it.
+func (s *pendingStore) settle(ws, key, token string, keep bool, now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.ws[ws][key]
+	if p == nil || p.Token != token {
+		return
+	}
+	if keep {
+		p.Token, p.PendingSince, p.NotifiedAt, p.SnoozedUntil = "", time.Time{}, time.Time{}, now.Add(feishubot.PendingAfter)
+	} else {
+		delete(s.ws[ws], key)
+	}
+	_ = s.saveLocked()
+}
+
+func pendingDevices(ws string, list []pendingEntry) []feishubot.PendingDevice {
+	out := make([]feishubot.PendingDevice, 0, len(list))
+	for _, p := range list {
+		out = append(out, feishubot.PendingDevice{Workspace: ws, Key: p.Key, Token: p.Token, Name: p.Name, Address: p.Address, DownSince: p.DownSince})
+	}
+	return out
+}
+
+// feishuGuard is the configuration guard of a Feishu "确认删除": the
+// rights and audit actor of the configured V2 user, with the Feishu
+// operator added to every audit entry.
+type feishuGuard struct {
+	auth.TxGuard
+	operator string
+}
+
+func (g feishuGuard) Audit(ctx context.Context, tx *sql.Tx, ws, action, object, result string, detail map[string]any) (int64, error) {
+	d := map[string]any{"via": "feishu_bot", "feishu_operator": g.operator}
+	for k, v := range detail {
+		d[k] = v
+	}
+	return g.TxGuard.Audit(ctx, tx, ws, action, object, result, d)
+}
+
+// removeDevice is the app's "确认删除": a dry run plans the change without
+// writing; otherwise the configuration loses the device as user deleteAs.
+func (a *App) removeDevice(ctx context.Context, ws, address, deleteAs, operator, requestKey string, dryRun bool) (wsconfig.RemoveResult, error) {
+	if a.ConfigSvc == nil {
+		return wsconfig.RemoveResult{}, apperr.New(apperr.CodeUnavailable, "configuration service not configured")
+	}
+	if dryRun {
+		base, _, err := a.ConfigSvc.Active(ctx, ws)
+		if err != nil {
+			return wsconfig.RemoveResult{}, err
+		}
+		_, res, err := wsconfig.PlanRemoveDevice(base, address)
+		return res, err
+	}
+	var id string
+	err := a.Store.Read(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `SELECT id FROM principals WHERE username=? AND kind='user' AND disabled=0`, deleteAs).Scan(&id)
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return wsconfig.RemoveResult{}, apperr.Reasoned(apperr.CodeForbidden, "delete_as_unknown", "the account that deletes is not a V2 user", nil)
+	}
+	if err != nil {
+		return wsconfig.RemoveResult{}, err
+	}
+	g := feishuGuard{TxGuard: a.Auth.TrustedGuard(id, auth.ActionConfigWrite).WithStates(workspace.StateActive), operator: operator}
+	return a.ConfigSvc.RemoveDevice(ctx, g, ws, address, 0, requestKey)
+}
+
+// pendingFailure says in the card why a press did nothing.
+func pendingFailure(err error, lang string) string {
+	en := lang == "en-US"
+	e := apperr.As(err)
+	switch {
+	case e.Reason == wsconfig.ReasonDeviceNotConfigured:
+		if en {
+			return "The device is no longer in the configuration; nothing was changed."
+		}
+		return "配置里已经没有这台设备，本次未修改。"
+	case e.Reason == "delete_as_unknown", e.Code == apperr.CodeForbidden:
+		if en {
+			return "The account set to delete devices cannot change this configuration; nothing was changed."
+		}
+		return "执行删除的账号没有修改这个配置的权限，本次未修改。"
+	case e.Reason == wsconfig.ReasonPreflightFailed:
+		if en {
+			return "The configuration check did not pass after removing the device; nothing was changed. Check it in V2."
+		}
+		return "移除后的配置没有通过预检，本次未修改，请到 V2 查看。"
+	case e.Reason == wsconfig.ReasonRevisionConflict, e.Code == apperr.CodeConflict:
+		if en {
+			return "The configuration changed at the same time; nothing was changed. Please try again."
+		}
+		return "配置同时被修改了，本次未修改，请重试。"
+	}
+	if en {
+		return "The deletion failed; nothing was changed. Please try again later."
+	}
+	return "删除没有完成，本次未修改，请稍后再试。"
+}
+
+// pingUp reports whether the current Ping view shows address up (a valid,
+// in-scope result; anything else is not proof the switch is back).
+func pingUp(v *ping.View, address string, now time.Time) bool {
+	if v == nil || !validAt(v.ValidUntil, now) {
+		return false
+	}
+	for _, t := range v.Targets {
+		if t.Address == address && t.Scope == "ok" && t.ValidUntil != nil && validAt(*t.ValidUntil, now) &&
+			(t.State == "up" || t.State == "degraded") {
+			return true
+		}
+	}
+	return false
+}
+
+// checkPending refreshes the marks of ws once a minute and puts each newly
+// pending switch to the group once.
+func (r *botRunner) checkPending(ctx context.Context, ws string, s *botState) {
+	if r.pending == nil || r.events == nil {
+		return
+	}
+	now := r.now()
+	r.mu.Lock()
+	due := now.Sub(s.lastPendingCheck) >= pendingScanInterval
+	if due {
+		s.lastPendingCheck = now
+	}
+	chat, dry := s.chat, s.dryRun
+	r.mu.Unlock()
+	if !due {
+		return
+	}
+	c, cancel := context.WithTimeout(ctx, botTickTimeout)
+	defer cancel()
+	events, err := r.events(c, ws)
+	if err != nil {
+		return
+	}
+	r.pending.scan(ws, events, now)
+	if chat == "" {
+		return // the group is not resolved yet; the cards wait
+	}
+	for _, p := range r.pending.list(ws) {
+		if !p.NotifiedAt.IsZero() {
+			continue
+		}
+		d := pendingDevices(ws, []pendingEntry{p})[0]
+		if err := s.api.Send(c, chat, feishubot.PendingCard(d, dry, s.lang, s.event, now, r.loc)); err != nil {
+			if ctx.Err() == nil {
+				r.warn("feishu bot: sending a pending deletion card failed", "workspace", ws, "error", err.Error())
+			}
+			return
+		}
+		r.pending.markNotified(ws, p.Key, p.Token, now)
+	}
+}
+
+// handleCard answers a "保留" or "确认删除" press. The button names its
+// Workspace, alert key and token; a press is acted on only when that
+// Workspace's bot is this app and the token is the current one.
+func (r *botRunner) handleCard(ctx context.Context, a feishubot.CardAction) map[string]any {
+	action := a.Value["action"]
+	if action != feishubot.ActionKeep && action != feishubot.ActionDelete {
+		return nil
+	}
+	ws, key, token := a.Value["ws"], a.Value["key"], a.Value["token"]
+	r.mu.Lock()
+	s := r.bots[ws]
+	var lang, event, chat, deleteAs string
+	var dry bool
+	var api feishubot.API
+	ok := s != nil && (a.AppID == "" || a.AppID == s.appID)
+	if ok {
+		lang, event, chat, deleteAs, dry, api = s.lang, s.event, s.chat, s.deleteAs, s.dryRun, s.api
+	}
+	r.mu.Unlock()
+	now := r.now()
+	expired := "本次确认信息已失效，请发「待删除设备」刷新列表后重试。"
+	if lang == "en-US" {
+		expired = "This confirmation has expired. Send \"pending delete\" to refresh the list and try again."
+	}
+	if !ok || r.pending == nil {
+		return feishubot.PendingResponse(feishubot.OutcomeFailed, "", expired, lang, event, now, r.loc)
+	}
+	p, ok := r.pending.claim(ws, key, token)
+	if !ok {
+		return feishubot.PendingResponse(feishubot.OutcomeFailed, "", expired, lang, event, now, r.loc)
+	}
+	device := p.Name
+	if device == "" || device == p.Address {
+		device = p.Address
+	} else {
+		device += " (" + p.Address + ")"
+	}
+	if action == feishubot.ActionKeep {
+		r.pending.settle(ws, key, token, true, now)
+		r.warn("feishu bot: pending deletion kept", "workspace", ws, "address", p.Address, "operator", a.Operator)
+		return feishubot.PendingResponse(feishubot.OutcomeKept, device, "", lang, event, now, r.loc)
+	}
+	// V1: a switch that is back online is never deleted.
+	if r.online != nil && r.online(ws, p.Address, now) {
+		r.pending.settle(ws, key, token, true, now)
+		msg := device + " 当前在线，已取消删除并恢复正常监控。"
+		if lang == "en-US" {
+			msg = device + " is online again; the deletion was cancelled."
+		}
+		return feishubot.PendingResponse(feishubot.OutcomeFailed, device, msg, lang, event, now, r.loc)
+	}
+	type result struct {
+		outcome, msg string
+	}
+	done := make(chan result, 1)
+	go func() {
+		rctx := r.ctx
+		if rctx == nil {
+			rctx = context.Background()
+		}
+		c, cancel := context.WithTimeout(rctx, pendingRemoveWait)
+		defer cancel()
+		_, err := r.remove(c, ws, p.Address, deleteAs, a.Operator, "feishu-delete-"+token, dry)
+		switch {
+		case err != nil:
+			r.warn("feishu bot: pending deletion failed", "workspace", ws, "address", p.Address, "error", err.Error())
+			done <- result{feishubot.OutcomeFailed, pendingFailure(err, lang)}
+		case dry:
+			done <- result{outcome: feishubot.OutcomeDryRun}
+		default:
+			r.pending.settle(ws, key, token, false, r.now())
+			r.warn("feishu bot: device removed from the configuration", "workspace", ws, "address", p.Address, "operator", a.Operator, "as", deleteAs)
+			done <- result{outcome: feishubot.OutcomeDeleted}
+		}
+	}()
+	wait := time.NewTimer(pendingAnswerWait)
+	defer wait.Stop()
+	select {
+	case res := <-done:
+		return feishubot.PendingResponse(res.outcome, device, res.msg, lang, event, r.now(), r.loc)
+	case <-wait.C:
+	case <-ctx.Done():
+	}
+	// Feishu stops waiting after 3 s: the card says it is running and the
+	// result follows in the group.
+	go func() {
+		res := <-done
+		if api == nil || chat == "" {
+			return
+		}
+		c, cancel := context.WithTimeout(context.Background(), botTickTimeout)
+		defer cancel()
+		if err := api.Send(c, chat, feishubot.PendingResult(res.outcome, device, res.msg, lang, event, r.now(), r.loc)); err != nil {
+			r.warn("feishu bot: sending a deletion result failed", "workspace", ws, "error", err.Error())
+		}
+	}()
+	return feishubot.PendingResponse(feishubot.OutcomeBusy, device, "", lang, event, r.now(), r.loc)
+}

@@ -94,6 +94,10 @@ func (f *fakeAPI) Reply(_ context.Context, id string, _ map[string]any) error {
 	f.replies = append(f.replies, id)
 	return nil
 }
+func (f *fakeAPI) Send(_ context.Context, chat string, _ map[string]any) error {
+	f.replies = append(f.replies, "send:"+chat)
+	return nil
+}
 
 func TestPollerSkipsHistoryThenRoutesNewCommands(t *testing.T) {
 	api := &fakeAPI{chats: []Chat{{ID: "oc_aaaaaaaaaa", Name: "告警群"}, {ID: "oc_bbbbbbbbbb", Name: "别的群"}}}

@@ -6,11 +6,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/feishubot"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
@@ -36,6 +39,13 @@ type botState struct {
 	failures    int
 	next        time.Time
 	lastErr     string
+
+	// Read by card presses on other goroutines (botRunner.mu).
+	appID, conn      string
+	chat             string
+	dryRun           bool
+	deleteAs         string
+	lastPendingCheck time.Time
 }
 
 // botRunner holds one poller per Workspace. Its dependencies are functions
@@ -51,7 +61,20 @@ type botRunner struct {
 	warn    func(msg string, args ...any)
 	now     func() time.Time
 	loc     *time.Location
-	bots    map[string]*botState
+
+	// Pending deletion: open infrastructure events, whether Ping shows an
+	// address up now, the removal (or its dry run) and the long
+	// connection that receives the card buttons.
+	events    func(ctx context.Context, ws string) ([]notify.Event, error)
+	online    func(ws, address string, now time.Time) bool
+	remove    func(ctx context.Context, ws, address, deleteAs, operator, requestKey string, dryRun bool) (wsconfig.RemoveResult, error)
+	startConn func(ctx context.Context, lark bool, appID, secret string, h feishubot.CardHandler)
+	pending   *pendingStore
+
+	mu    sync.Mutex
+	bots  map[string]*botState
+	conns map[string]context.CancelFunc
+	ctx   context.Context
 }
 
 func (a *App) runFeishuBot(ctx context.Context) {
@@ -112,11 +135,32 @@ func (a *App) runFeishuBot(ctx context.Context) {
 		newAPI: func(lark bool, appID, secret string) feishubot.API {
 			return feishubot.New(lark, appID, secret, timeout)
 		},
-		warn: a.Logger.Warn,
-		now:  time.Now,
-		loc:  time.Local,
-		bots: map[string]*botState{},
+		events: func(ctx context.Context, ws string) ([]notify.Event, error) {
+			if a.Notify == nil {
+				return nil, nil
+			}
+			return a.Notify.OpenEvents(ctx, ws, notify.CategoryInfra)
+		},
+		online: func(ws, address string, now time.Time) bool {
+			if a.Ping == nil {
+				return false
+			}
+			v, ok := a.Ping.Get(ws)
+			return ok && pingUp(v, address, now)
+		},
+		remove: a.removeDevice,
+		startConn: func(ctx context.Context, lark bool, appID, secret string, h feishubot.CardHandler) {
+			l := &feishubot.LongConn{Lark: lark, AppID: appID, Secret: secret, Handle: h, Warn: a.Logger.Warn}
+			go l.Run(ctx)
+		},
+		pending: newPendingStore(filepath.Join(a.Config.DataDir, "feishu_pending.json")),
+		warn:    a.Logger.Warn,
+		now:     time.Now,
+		loc:     time.Local,
+		bots:    map[string]*botState{},
+		conns:   map[string]context.CancelFunc{},
 	}
+	r.ctx = ctx
 	tick := time.NewTicker(botPollInterval)
 	defer tick.Stop()
 	for {
@@ -158,6 +202,9 @@ func (r *botRunner) tick(ctx context.Context) {
 		return
 	}
 	want := map[string]bool{}
+	wantConn := map[string]func(){}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	for _, ws := range ids {
 		agg, err := r.config(ctx, ws)
 		if err != nil {
@@ -174,15 +221,40 @@ func (r *botRunner) tick(ctx context.Context) {
 		want[ws] = true
 		lang := agg.Notifications.Feishu.Language
 		fp := botFingerprint(b, secret, agg.Basics.EventName, lang)
-		if s := r.bots[ws]; s == nil || s.fingerprint != fp {
+		s := r.bots[ws]
+		if s == nil || s.fingerprint != fp {
 			api := r.newAPI(b.Lark, b.AppID, secret)
-			r.bots[ws] = &botState{fingerprint: fp, api: api, event: agg.Basics.EventName, lang: lang,
+			s = &botState{fingerprint: fp, api: api, event: agg.Basics.EventName, lang: lang,
 				poller: &feishubot.Poller{API: api, Chat: b.Chat, Event: agg.Basics.EventName}}
+			r.bots[ws] = s
+		}
+		// One long connection per app: Feishu delivers a callback to one
+		// connection of the app, and the button names its Workspace.
+		lark, appID := b.Lark, b.AppID
+		s.appID, s.conn = appID, connKey(lark, appID, secret)
+		s.dryRun, s.deleteAs = !b.DeleteApply, b.DeleteAs
+		wantConn[s.conn] = func() {
+			if r.startConn != nil && r.ctx != nil {
+				c, cancel := context.WithCancel(r.ctx)
+				r.conns[s.conn] = cancel
+				r.startConn(c, lark, appID, secret, r.handleCard)
+			}
 		}
 	}
 	for ws := range r.bots {
 		if !want[ws] {
 			delete(r.bots, ws)
+		}
+	}
+	for k, cancel := range r.conns {
+		if wantConn[k] == nil {
+			cancel()
+			delete(r.conns, k)
+		}
+	}
+	for k, start := range wantConn {
+		if r.conns[k] == nil {
+			start()
 		}
 	}
 	keys := make([]string, 0, len(r.bots))
@@ -194,8 +266,29 @@ func (r *botRunner) tick(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		r.poll(ctx, ws, r.bots[ws])
+		s := r.bots[ws]
+		r.mu.Unlock()
+		r.poll(ctx, ws, s)
+		r.mu.Lock()
+		s.chat = s.poller.ChatID()
 	}
+	for _, ws := range keys {
+		if ctx.Err() != nil {
+			return
+		}
+		s := r.bots[ws]
+		if s == nil {
+			continue
+		}
+		r.mu.Unlock()
+		r.checkPending(ctx, ws, s)
+		r.mu.Lock()
+	}
+}
+
+func connKey(lark bool, appID, secret string) string {
+	h := sha256.Sum256([]byte(boolWord(lark) + "\x00" + appID + "\x00" + secret))
+	return hex.EncodeToString(h[:])
 }
 
 func (r *botRunner) poll(ctx context.Context, ws string, s *botState) {
@@ -251,7 +344,13 @@ func (r *botRunner) answer(ws string, s *botState, q feishubot.Request, now time
 		rows, ready := r.uplinks(ws, now)
 		return feishubot.UplinkCards(rows, ready, s.lang, s.event)
 	case feishubot.KindPending:
-		return []map[string]any{feishubot.TextCard(s.lang, s.event, feishubot.NotReady(s.lang))}
+		if r.pending == nil {
+			return []map[string]any{feishubot.TextCard(s.lang, s.event, feishubot.NotReady(s.lang))}
+		}
+		r.mu.Lock()
+		dry := s.dryRun
+		r.mu.Unlock()
+		return feishubot.PendingCards(pendingDevices(ws, r.pending.list(ws)), dry, s.lang, s.event, now, r.loc)
 	default:
 		return []map[string]any{feishubot.HelpCard(s.lang, s.event, feishubot.Available, feishubot.Unknown(s.lang))}
 	}

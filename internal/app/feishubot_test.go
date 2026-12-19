@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,10 +19,12 @@ import (
 )
 
 type botAPI struct {
+	mu      sync.Mutex
 	msgs    []feishubot.Message
 	err     error
 	reads   int
 	replies []string // message id + card title
+	sent    []string // chat id + card title
 }
 
 func (f *botAPI) Chats(context.Context) ([]feishubot.Chat, error) { return nil, nil }
@@ -32,6 +35,14 @@ func (f *botAPI) Messages(context.Context, string) ([]feishubot.Message, error) 
 func (f *botAPI) Reply(_ context.Context, id string, card map[string]any) error {
 	title := card["header"].(map[string]any)["title"].(map[string]any)["content"].(string)
 	f.replies = append(f.replies, id+" "+title)
+	return nil
+}
+
+func (f *botAPI) Send(_ context.Context, chat string, card map[string]any) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	title := card["header"].(map[string]any)["title"].(map[string]any)["content"].(string)
+	f.sent = append(f.sent, chat+" "+title)
 	return nil
 }
 

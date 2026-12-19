@@ -55,6 +55,7 @@ type API interface {
 	Chats(ctx context.Context) ([]Chat, error)
 	Messages(ctx context.Context, chatID string) ([]Message, error)
 	Reply(ctx context.Context, messageID string, card map[string]any) error
+	Send(ctx context.Context, chatID string, card map[string]any) error
 }
 
 // Chat is a group the app is in.
@@ -264,6 +265,20 @@ func (c *Client) Reply(ctx context.Context, messageID string, card map[string]an
 	}
 	_, err = c.call(ctx, "reply", http.MethodPost, "/open-apis/im/v1/messages/"+url.PathEscape(messageID)+"/reply",
 		map[string]string{"msg_type": "interactive", "content": string(content)}, true)
+	return err
+}
+
+// Send posts an interactive card to the group chatID (oc_ id).
+func (c *Client) Send(ctx context.Context, chatID string, card map[string]any) error {
+	if !IsChatID(chatID) {
+		return &Error{Op: "send", Msg: "invalid chat id"}
+	}
+	content, err := json.Marshal(card)
+	if err != nil {
+		return err
+	}
+	_, err = c.call(ctx, "send", http.MethodPost, "/open-apis/im/v1/messages?receive_id_type=chat_id",
+		map[string]string{"receive_id": chatID, "msg_type": "interactive", "content": string(content)}, true)
 	return err
 }
 
