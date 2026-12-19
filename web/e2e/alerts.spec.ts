@@ -47,6 +47,12 @@ test("Feishu channel form, alerts panel and shadow-mode test notification", asyn
     await page.getByTestId("notify-sign").fill("E2E-SIGN-SECRET");
     await expect(page.getByTestId("notify-category-player_ping")).not.toBeChecked();
     await expect(page.getByTestId("notify-category-infra")).toBeChecked();
+    await expect(page.getByTestId("notify-category-isp_bandwidth")).toBeChecked();
+    // Turning player Ping on saves the list with every category it knew,
+    // and keeps the V1-parity categories on.
+    await page.getByTestId("notify-category-player_ping").check();
+    await expect(page.getByTestId("notify-category-device_resource")).toBeChecked();
+    expect(await draftText(page, "feishu")).toContain('"known_categories"');
     expect(await draftText(page, "feishu")).not.toContain(token);
     await page.getByTestId("save-draft").click();
     await expect(page.getByTestId("draft-dirty")).toHaveCount(0);

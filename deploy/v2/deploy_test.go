@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -638,7 +639,7 @@ func TestCrossVersionUpgradeRollbackPreStopAndLock(t *testing.T) {
 		SchemaTooNew   bool `json:"schema_too_new"`
 	}
 	must(t, json.Unmarshal(scOut, &sc))
-	if !sc.Exists || sc.SchemaVersion != 17 || sc.BinarySchema != 20 || !sc.Compatible || !sc.NeedsMigration || sc.SchemaTooNew {
+	if !sc.Exists || sc.SchemaVersion != 17 || sc.BinarySchema != storage.LatestSchemaVersion() || !sc.Compatible || !sc.NeedsMigration || sc.SchemaTooNew {
 		t.Fatalf("unexpected schema-check output for schema 17 DB: %+v", sc)
 	}
 	for _, extra := range []string{dbPath + "-wal", dbPath + "-shm"} {
@@ -696,29 +697,29 @@ func TestCrossVersionUpgradeRollbackPreStopAndLock(t *testing.T) {
 		t.Fatalf("backup path missing from deploy.log:\n%s", deployLog)
 	}
 
-	// Mutate schema version > binary (21) and verify BOTH upgrade.sh and rollback.sh fail BEFORE systemctl stop.
+	// Mutate schema version > binary (latest+1) and verify BOTH upgrade.sh and rollback.sh fail BEFORE systemctl stop.
 	s.monitor("workspace-create", "-workspace", "post-upgrade", "-name", "PostUpgrade")
 	db, err = sql.Open("sqlite", dbPath)
 	must(t, err)
-	_, err = db.Exec(`PRAGMA user_version = 21`)
+	_, err = db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, storage.LatestSchemaVersion()+1))
 	must(t, err)
 	must(t, db.Close())
 
 	must(t, os.WriteFile(sysLog, nil, 0o644))
 	if out, err := runScriptEnv(testEnv, filepath.Join(pkg3, "deploy", "upgrade.sh"), "--root", root, "--no-user"); err == nil {
-		t.Fatalf("expected upgrade.sh to fail on schema 21:\n%s", out)
+		t.Fatalf("expected upgrade.sh to fail on a newer schema:\n%s", out)
 	}
 	if out, err := runScriptEnv(testEnv, filepath.Join(pkg2, "deploy", "rollback.sh"), "--root", root, "--no-user", "--level", "program"); err == nil {
-		t.Fatalf("expected program rollback to fail on schema 21:\n%s", out)
+		t.Fatalf("expected program rollback to fail on a newer schema:\n%s", out)
 	}
 	if got := read(t, sysLog); strings.Contains(got, "stop") {
 		t.Fatalf("pre-stop schema check failed to guard systemctl stop:\n%s", got)
 	}
 
-	// Restore schema version = 20 and verify data rollback with missing/tampered backup also fails BEFORE stop.
+	// Restore the binary's schema version and verify data rollback with missing/tampered backup also fails BEFORE stop.
 	db, err = sql.Open("sqlite", dbPath)
 	must(t, err)
-	_, err = db.Exec(`PRAGMA user_version = 20`)
+	_, err = db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, storage.LatestSchemaVersion()))
 	must(t, err)
 	must(t, db.Close())
 

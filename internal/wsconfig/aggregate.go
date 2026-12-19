@@ -110,10 +110,16 @@ type Notification struct {
 	Mentions   []string        `json:"mentions,omitempty"`
 	// Language of the cards: zh-CN (default) or en-US.
 	Language string `json:"language,omitempty"`
-	// Categories evaluated (nil: infra, ap_icmp, ap_controller; player
-	// Ping is opt-in and never part of infrastructure health).
+	// Categories evaluated (nil: notify.DefaultCategories, every category
+	// but player Ping, which is opt-in and never part of infrastructure
+	// health).
 	Categories []string `json:"categories,omitempty"`
-	// SustainSeconds / RecoverSeconds (0: 60 s each; 10-3600).
+	// KnownCategories lists every category that existed when Categories was
+	// saved (nil: notify.LegacyCategories). A default category missing from
+	// it was added later and is on (notify.EffectiveCategories).
+	KnownCategories []string `json:"known_categories,omitempty"`
+	// SustainSeconds / RecoverSeconds override the Ping and AP controller
+	// alerts (0: V1's per-class timing, notify.DefaultClasses; 10-3600).
 	SustainSeconds int `json:"sustain_seconds,omitempty"`
 	RecoverSeconds int `json:"recover_seconds,omitempty"`
 }

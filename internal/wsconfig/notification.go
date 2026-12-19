@@ -1,6 +1,8 @@
 package wsconfig
 
 import (
+	"slices"
+
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
 )
 
@@ -33,17 +35,8 @@ func ValidateNotification(n Notification) []string {
 			break
 		}
 	}
-	seen := map[string]bool{}
-	for _, c := range n.Categories {
-		ok := false
-		for _, k := range notify.Categories {
-			ok = ok || k == c
-		}
-		if !ok || seen[c] {
-			out = append(out, "notify_category_invalid")
-			break
-		}
-		seen[c] = true
+	if !validCategoryList(n.Categories) || !validCategoryList(n.KnownCategories) {
+		out = append(out, "notify_category_invalid")
 	}
 	for _, s := range []int{n.SustainSeconds, n.RecoverSeconds} {
 		if s != 0 && (s < 10 || s > 3600) {
@@ -52,4 +45,16 @@ func ValidateNotification(n Notification) []string {
 		}
 	}
 	return out
+}
+
+// validCategoryList reports whether every entry is a known category, once.
+func validCategoryList(list []string) bool {
+	seen := map[string]bool{}
+	for _, c := range list {
+		if !slices.Contains(notify.Categories, c) || seen[c] {
+			return false
+		}
+		seen[c] = true
+	}
+	return true
 }

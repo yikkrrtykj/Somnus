@@ -3,6 +3,7 @@ package wsconfig_test
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -64,5 +65,18 @@ func TestNotificationSecretsAndPreflight(t *testing.T) {
 	}
 	if pf.OK {
 		t.Fatal("bad notification passed")
+	}
+}
+
+func TestValidateNotificationKnownCategories(t *testing.T) {
+	ok := wsconfig.Notification{Categories: []string{notify.CategoryInfra}, KnownCategories: notify.Categories}
+	if r := wsconfig.ValidateNotification(ok); len(r) != 0 {
+		t.Fatalf("valid known list rejected: %v", r)
+	}
+	for _, known := range [][]string{{"nope"}, {notify.CategoryInfra, notify.CategoryInfra}} {
+		n := wsconfig.Notification{KnownCategories: known}
+		if r := wsconfig.ValidateNotification(n); !slices.Contains(r, "notify_category_invalid") {
+			t.Fatalf("known %v: %v", known, r)
+		}
 	}
 }

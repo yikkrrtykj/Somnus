@@ -4,12 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sort"
 	"strconv"
 	"time"
 
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
 )
@@ -84,21 +87,25 @@ func (a *App) alertChannel(ctx context.Context, ws string) (notify.Channel, erro
 
 func channelOf(agg wsconfig.Aggregate, ws string, sealer wsconfig.Sealer) (notify.Channel, error) {
 	f := agg.Notifications.Feishu
-	rules := notify.Rules{Sustain: notify.DefaultSustain, Recover: notify.DefaultRecover, Withdraw: notify.DefaultWithdraw, Enabled: map[string]bool{}}
-	if f.SustainSeconds > 0 {
-		rules.Sustain = time.Duration(f.SustainSeconds) * time.Second
+	rules := notify.Rules{Sustain: notify.DefaultSustain, Recover: notify.DefaultRecover, Withdraw: notify.DefaultWithdraw,
+		Classes: notify.DefaultClasses(), Enabled: map[string]bool{}}
+	// The Workspace's sustain / recover override the reachability alerts
+	// (Ping and controller); bandwidth, WAN data and resources keep V1's
+	// own windows.
+	for _, c := range notify.PingClasses {
+		cr := rules.Classes[c]
+		if f.SustainSeconds > 0 {
+			cr.Sustain = time.Duration(f.SustainSeconds) * time.Second
+		}
+		if f.RecoverSeconds > 0 {
+			cr.Recover = time.Duration(f.RecoverSeconds) * time.Second
+		}
+		rules.Classes[c] = cr
 	}
-	if f.RecoverSeconds > 0 {
-		rules.Recover = time.Duration(f.RecoverSeconds) * time.Second
-	}
-	cats := f.Categories
-	if cats == nil {
-		cats = []string{notify.CategoryInfra, notify.CategoryAPICMP, notify.CategoryAPController}
-	}
-	for _, c := range cats {
+	for _, c := range notify.EffectiveCategories(f.Categories, f.KnownCategories) {
 		rules.Enabled[c] = true
 	}
-	ch := notify.Channel{Mentions: f.Mentions, Language: f.Language, EventName: agg.Basics.EventName, Rules: rules}
+	ch := notify.Channel{Mentions: f.Mentions, Language: f.Language, EventName: agg.Basics.EventName, Timezone: agg.Basics.Timezone, Rules: rules}
 	if !f.Enabled || len(f.Webhook) == 0 || len(wsconfig.ValidateNotification(f)) > 0 {
 		return ch, nil
 	}
@@ -120,30 +127,40 @@ func channelOf(agg wsconfig.Aggregate, ws string, sealer wsconfig.Sealer) (notif
 	return ch, nil
 }
 
-// alertSignals maps the current Ping and Infra views of ws to signals.
-// Each category has its own source: player Ping targets (player), AP ICMP
-// targets (ap_icmp), the controller scrape (ap_controller) and every other
-// Ping group (infra). A result past its valid_until, out of scope or not
-// up/down is unknown.
+// alertSignals maps the current Ping, Topology and Infra views of ws to
+// signals. Each category has its own source: player Ping targets
+// (player), AP ICMP targets (ap_icmp), the controller scrape
+// (ap_controller), every other Ping group (infra), the WAN lines
+// (isp_bandwidth, wan_data) and the device resources (device_resource). A
+// result past its valid_until, out of scope or not up/down is unknown.
 func (a *App) alertSignals(ws string, now time.Time) []notify.Signal {
 	var out []notify.Signal
 	if a.Ping != nil {
 		if v, ok := a.Ping.Get(ws); ok {
-			out = append(out, pingSignals(v, now)...)
+			sigs := pingSignals(v, now)
+			if a.Topology != nil {
+				if pub, ok := a.Topology.Get(ws); ok {
+					suppressDownstream(sigs, pub)
+				}
+			}
+			out = append(out, sigs...)
 		}
 	}
 	if a.Infra != nil {
-		if v, ok := a.Infra.Get(ws, true); ok && v.Snapshot != nil && v.Snapshot.Wireless.State != "unconfigured" {
-			st := notify.StatusUnknown
-			switch {
-			case v.Freshness != "fresh":
-			case v.Snapshot.Wireless.Controller.Scrape == "up":
-				st = notify.StatusOK
-			case v.Snapshot.Wireless.Controller.Scrape == "down":
-				st = notify.StatusProblem
+		if v, ok := a.Infra.Get(ws, true); ok && v.Snapshot != nil {
+			if v.Snapshot.Wireless.State != "unconfigured" {
+				st := notify.StatusUnknown
+				switch {
+				case v.Freshness != "fresh":
+				case v.Snapshot.Wireless.Controller.Scrape == "up":
+					st = notify.StatusOK
+				case v.Snapshot.Wireless.Controller.Scrape == "down":
+					st = notify.StatusProblem
+				}
+				out = append(out, notify.Signal{Key: "ap_controller", Category: notify.CategoryAPController, Class: notify.ClassAPController,
+					Subject: "AP controller", Status: st, Detail: map[string]string{"scrape": v.Snapshot.Wireless.Controller.Scrape}})
 			}
-			out = append(out, notify.Signal{Key: "ap_controller", Category: notify.CategoryAPController, Subject: "AP controller", Status: st,
-				Detail: map[string]string{"scrape": v.Snapshot.Wireless.Controller.Scrape}})
+			out = append(out, infraSignals(v)...)
 		}
 	}
 	return out
@@ -153,12 +170,14 @@ func pingSignals(v *ping.View, now time.Time) []notify.Signal {
 	viewValid := validAt(v.ValidUntil, now)
 	out := make([]notify.Signal, 0, len(v.Targets))
 	for _, r := range v.Targets {
-		cat := notify.CategoryInfra
+		cat, class := notify.CategoryInfra, notify.ClassDevice
 		switch r.Group {
 		case ping.GroupPlayer:
-			cat = notify.CategoryPlayerPing
+			cat, class = notify.CategoryPlayerPing, notify.ClassPlayer
 		case ping.GroupAP:
-			cat = notify.CategoryAPICMP
+			cat, class = notify.CategoryAPICMP, notify.ClassAP
+		case ping.GroupISP:
+			class = notify.ClassISP
 		}
 		st := notify.StatusUnknown
 		if viewValid && r.Scope == "ok" && r.ValidUntil != nil && validAt(*r.ValidUntil, now) {
@@ -173,15 +192,212 @@ func pingSignals(v *ping.View, now time.Time) []notify.Signal {
 		if cat == notify.CategoryPlayerPing {
 			subject = "T" + strconv.Itoa(r.Team) + "-S" + strconv.Itoa(r.Seat) + " " + r.Name
 		}
-		detail := map[string]string{"group": r.Group, "address": r.Address}
+		detail := map[string]string{"group": r.Group, notify.DetailAddress: r.Address}
 		if r.Reason != "" {
 			detail["reason"] = r.Reason
+		}
+		if r.DeviceID != "" {
+			detail["device_id"] = r.DeviceID
 		}
 		// The Ping key is the target identity (job|address, or custom
 		// id + generation): a new address is a new alert, never a
 		// continuation of another target's episode.
 		key := cat + ":" + r.Key
-		out = append(out, notify.Signal{Key: key, Category: cat, Subject: subject, Status: st, Detail: detail})
+		out = append(out, notify.Signal{Key: key, Category: cat, Class: class, Subject: subject, Status: st, Detail: detail})
+	}
+	return out
+}
+
+// suppressDownstream is V1's root cause suppression
+// (alertmanager-feishu-bridge: BFS from the core over the LLDP links): a
+// down device or AP whose path to the core crosses another down device is
+// suppressed (no card while the upstream is down), and the topmost down
+// device's card counts the devices folded under it. Only valid links are
+// followed; without a core device nothing is suppressed. sigs is updated
+// in place (Detail maps are replaced, never mutated).
+func suppressDownstream(sigs []notify.Signal, pub *topology.Published) {
+	byDevice := map[string][]int{}
+	for i, s := range sigs {
+		if id := s.Detail["device_id"]; id != "" && (s.Class == notify.ClassDevice || s.Class == notify.ClassAP) {
+			byDevice[id] = append(byDevice[id], i)
+		}
+	}
+	if len(byDevice) == 0 {
+		return
+	}
+	// A device is down when it has a down target and no up one.
+	down := map[string]bool{}
+	for id, idx := range byDevice {
+		hasDown, hasUp := false, false
+		for _, i := range idx {
+			switch sigs[i].Status {
+			case notify.StatusOK:
+				hasUp = true
+			case notify.StatusProblem:
+				hasDown = true
+			}
+		}
+		down[id] = hasDown && !hasUp
+	}
+	adj := map[string][]string{}
+	for _, e := range pub.Edges {
+		if e.Validity != topology.EvidenceValid || e.A.Device == "" || e.B.Device == "" || e.A.Device == e.B.Device {
+			continue
+		}
+		adj[e.A.Device] = append(adj[e.A.Device], e.B.Device)
+		adj[e.B.Device] = append(adj[e.B.Device], e.A.Device)
+	}
+	var queue []string
+	parent := map[string]string{}
+	for _, n := range pub.Nodes {
+		if n.Role == "core" {
+			queue = append(queue, n.ID)
+			parent[n.ID] = ""
+		}
+	}
+	sort.Strings(queue)
+	for k := range adj {
+		sort.Strings(adj[k])
+	}
+	// root[id]: the topmost down device on the path from the core to id
+	// (id itself when no device above it is down).
+	root := map[string]string{}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		up := root[parent[cur]]
+		if p := parent[cur]; p != "" && down[p] && up == "" {
+			up = p
+		}
+		if up != "" {
+			root[cur] = up
+		}
+		for _, nb := range adj[cur] {
+			if _, seen := parent[nb]; seen {
+				continue
+			}
+			parent[nb] = cur
+			queue = append(queue, nb)
+		}
+	}
+	count := map[string]int{}
+	for id, idx := range byDevice {
+		r := root[id]
+		if r == "" || !down[id] {
+			continue
+		}
+		count[r]++
+		for _, i := range idx {
+			if sigs[i].Status == notify.StatusProblem {
+				sigs[i].Suppressed = true
+				sigs[i].Detail = withDetail(sigs[i].Detail, "suppressed_by", r)
+			}
+		}
+	}
+	for id, n := range count {
+		for _, i := range byDevice[id] {
+			if sigs[i].Status == notify.StatusProblem && !sigs[i].Suppressed {
+				sigs[i].Detail = withDetail(sigs[i].Detail, notify.DetailDownstream, strconv.Itoa(n))
+			}
+		}
+	}
+}
+
+func withDetail(d map[string]string, k, v string) map[string]string {
+	out := make(map[string]string, len(d)+1)
+	for kk, vv := range d {
+		out[kk] = vv
+	}
+	out[k] = v
+	return out
+}
+
+// V1 thresholds (feishu_bridge/isp_bandwidth.py, device_resources.py).
+const (
+	ispBandwidthAlert = 0.90 // ISP_ALERT_UTILIZATION_PERCENT
+	ispBandwidthMax   = 5.0  // samples at or above 5x the capacity are bogus
+	cpuAlert          = 70.0 // DEVICE_CPU_ALERT_PERCENT
+	cpuRecover        = 60.0 // DEVICE_CPU_RECOVER_PERCENT
+	memAlert          = 80.0 // DEVICE_MEMORY_ALERT_PERCENT
+	memRecover        = 70.0 // DEVICE_MEMORY_RECOVER_PERCENT
+)
+
+// infraSignals maps the Infra snapshot to the WAN and resource alerts. A
+// domain whose data expired yields unknown signals (never a recovery,
+// never an alert).
+func infraSignals(v infra.View) []notify.Signal {
+	expired := map[string]bool{}
+	for _, d := range v.ExpiredDomains {
+		expired[d] = true
+	}
+	var out []notify.Signal
+	for _, l := range v.Snapshot.WAN.Lines {
+		if !l.Counted() {
+			continue
+		}
+		name := l.Name
+		if name == "" {
+			name = l.ID
+		}
+		// WAN data (V1 ISP_DATA_MISSING_ALERT): the line's counters stopped
+		// arriving. Lines without an identity or binding are not missing
+		// data but unconfigured, so they stay unknown.
+		dst := notify.StatusUnknown
+		switch {
+		case expired["wan"]:
+		case l.Quality == "ok" || l.Quality == "ok_inventory_stale":
+			dst = notify.StatusOK
+		case l.Quality == "stale" || l.Quality == "source_error" || l.Quality == "unknown":
+			dst = notify.StatusProblem
+		}
+		out = append(out, notify.Signal{Key: notify.CategoryWANData + ":" + l.ID, Category: notify.CategoryWANData, Class: notify.ClassWANData,
+			Subject: name, Status: dst, Detail: map[string]string{"quality": l.Quality}})
+		for _, dir := range []struct {
+			name string
+			u    *float64
+		}{{"in", l.InUtilization}, {"out", l.OutUtilization}} {
+			st := notify.StatusUnknown
+			detail := map[string]string{notify.DetailDirection: dir.name, notify.DetailThreshold: "90"}
+			if !expired["wan"] && dir.u != nil && *dir.u >= 0 && *dir.u < ispBandwidthMax {
+				detail[notify.DetailValue] = strconv.FormatFloat(*dir.u*100, 'f', 1, 64)
+				st = notify.StatusOK
+				if *dir.u >= ispBandwidthAlert {
+					st = notify.StatusProblem
+				}
+			}
+			out = append(out, notify.Signal{Key: notify.CategoryISPBandwidth + ":" + l.ID + ":" + dir.name, Category: notify.CategoryISPBandwidth,
+				Class: notify.ClassISPBandwidth, Subject: name, Status: st, Detail: detail})
+		}
+	}
+	for _, r := range v.Snapshot.Resources {
+		id := r.DeviceID
+		if id == "" {
+			id = r.ID
+		}
+		name := r.Name
+		if name == "" {
+			name = r.Address
+		}
+		mk := func(class string, val infra.Value, scale, alert, recover float64, threshold string) {
+			st := notify.StatusUnknown
+			detail := map[string]string{notify.DetailAddress: r.Address, notify.DetailThreshold: threshold}
+			if !expired["resource"] && val.State == "ok" && val.Value != nil {
+				pct := *val.Value * scale
+				detail[notify.DetailValue] = strconv.FormatFloat(pct, 'f', 1, 64)
+				switch {
+				case pct >= alert:
+					st = notify.StatusProblem
+				case pct <= recover:
+					st = notify.StatusOK
+				default:
+					st = notify.StatusHold
+				}
+			}
+			out = append(out, notify.Signal{Key: notify.CategoryResource + ":" + class + ":" + id, Category: notify.CategoryResource,
+				Class: class, Subject: name, Status: st, Detail: detail})
+		}
+		mk(notify.ClassCPU, r.CPUPercent, 1, cpuAlert, cpuRecover, "70")
+		mk(notify.ClassMemory, r.MemoryUsedFraction, 100, memAlert, memRecover, "80")
 	}
 	return out
 }
