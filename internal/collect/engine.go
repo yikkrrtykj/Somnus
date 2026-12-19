@@ -746,12 +746,14 @@ func (e *Engine) publishFDB(ctx context.Context, info sched.RunInfo, ws string, 
 		out.Status, out.ErrorCategory = sched.StatusCanceled, "workspace_inactive"
 		return out, attr, false
 	}
-	if !res.Rejected && !res.Late && sec.Usable() {
+	// Every accepted read is compared; only a whole table (complete or
+	// truly empty) replaces what was seen before.
+	if !res.Rejected && !res.Late && (sec.Usable() || len(r.FDB) > 0) {
 		period := t.FDBPeriod
 		if t.SeatFDB {
 			period = SeatFDBPeriod
 		}
-		e.trackFDBMoves(ws, address, attr, r.Finished, r.FDB, sec.Status == snmp.SectionComplete, period)
+		e.trackFDBMoves(ws, address, attr, r.Finished, r.FDB, sec.Usable(), period)
 	}
 	switch {
 	case res.Rejected:

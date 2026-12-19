@@ -106,3 +106,24 @@ func TestTrackFDBMovesPartialAndForget(t *testing.T) {
 		t.Fatal("forget kept the history")
 	}
 }
+
+// A MAC that left the whole table (or the table was truly empty) starts
+// over when it comes back: 3, 48, 3, gone, 48, 3 is not three moves in a row.
+func TestTrackFDBMovesGoneStartsOver(t *testing.T) {
+	attr := snmp.FDBAttribution{DeviceID: "d1", Epoch: "b1", Confirmed: true}
+	t0 := time.Unix(1_800_000_000, 0)
+	other := snmp.FDBEntry{MAC: "00:aa:bb:cc:dd:ee", IfIndex: 5}
+	for name, gone := range map[string][]snmp.FDBEntry{"left": {other}, "empty": nil} {
+		e, got := flapEngine()
+		reads := [][]snmp.FDBEntry{fdbRead(3, other), fdbRead(48, other), fdbRead(3, other), gone, fdbRead(48, other), fdbRead(3, other)}
+		for i, r := range reads {
+			e.trackFDBMoves("ev", "10.0.0.2", attr, t0.Add(time.Duration(i)*15*time.Second), r, true, SeatFDBPeriod)
+		}
+		if len(*got) != 0 {
+			t.Fatalf("%s: %+v", name, *got)
+		}
+		if len(e.fdbStreaks) != 1 {
+			t.Fatalf("%s: streaks %d", name, len(e.fdbStreaks))
+		}
+	}
+}

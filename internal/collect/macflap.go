@@ -150,6 +150,24 @@ func (e *Engine) trackFDBMoves(ws, address string, attr snmp.FDBAttribution, at 
 		}
 	}
 	if complete {
+		// A MAC gone from the whole table starts over when it comes back,
+		// and frees its place.
+		prefix := key + "|"
+		for sk := range e.fdbStreaks {
+			if !strings.HasPrefix(sk, prefix) {
+				continue
+			}
+			rest := sk[len(prefix):]
+			i := strings.LastIndexByte(rest, '|')
+			fdb, err := strconv.Atoi(rest[i+1:])
+			if i < 0 || err != nil {
+				delete(e.fdbStreaks, sk)
+				continue
+			}
+			if _, ok := cur[fdbMacKey{rest[:i], fdb}]; !ok {
+				delete(e.fdbStreaks, sk)
+			}
+		}
 		prev.where = cur
 	} else {
 		for k, v := range cur {
