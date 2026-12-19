@@ -32,12 +32,13 @@ const StaleAfter = 3
 // Fresh reports whether the read is recent enough to show as current: a
 // target that stopped answering keeps its last read (recordStack), which
 // must not keep reporting a healthy stack.
-func (s StackStatus) Fresh(now time.Time) bool {
-	p := s.Period
-	if p <= 0 {
-		p = DefaultInventoryPeriod
+func (s StackStatus) Fresh(now time.Time) bool { return fresh(s.At, s.Period, now) }
+
+func fresh(at time.Time, period time.Duration, now time.Time) bool {
+	if period <= 0 {
+		period = DefaultInventoryPeriod
 	}
-	return !s.At.IsZero() && now.Sub(s.At) <= StaleAfter*p
+	return !at.IsZero() && now.Sub(at) <= StaleAfter*period
 }
 
 // stackReady is cswSwitchState ready(4).

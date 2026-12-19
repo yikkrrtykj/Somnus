@@ -393,7 +393,7 @@ export function SwitchesForm(p: FormProps) {
           path={["collection", "targets"]}
           testId="form-devices"
           emptyText={t("config.form.noDevices")}
-          newRow={{ address: "", kind: "switch", role: "access", credential: creds[0] ?? "", capabilities: ["inventory", "fdb", "arp"] }}
+          newRow={{ address: "", kind: "switch", role: "access", credential: creds[0] ?? "", capabilities: ["ifmib", "entity", "stackwise", "optics", "lldp", "cdp", "fdb"] }}
           columns={[
             { key: "address", label: t("config.form.address") },
             { key: "kind", label: t("config.form.kind"), type: "select", options: KINDS.map((k) => [k, t(`config.form.kinds.${k}` as "config.form.kinds.switch")]) },

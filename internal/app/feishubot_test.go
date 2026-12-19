@@ -55,6 +55,9 @@ func TestBotRunnerAnswersAndFollowsConfig(t *testing.T) {
 		network: func(string, time.Time) feishubot.Network {
 			return feishubot.Network{At: now, Devices: []feishubot.Device{{Name: "core-1", State: feishubot.StateUp}}}
 		},
+		fiber: func(string, time.Time) []feishubot.FiberDevice {
+			return []feishubot.FiberDevice{{Name: "core-1", Ports: []feishubot.FiberPort{{Sensor: "Te1/1/1", DBm: -3, OK: true, Port: feishubot.PortUp}}}}
+		},
 		newAPI: func(bool, string, string) feishubot.API { a := &botAPI{}; apis = append(apis, a); return a },
 		warn:   func(msg string, args ...any) { logs = append(logs, msg+fmt.Sprint(args...)) },
 		now:    func() time.Time { return now },
@@ -70,7 +73,7 @@ func TestBotRunnerAnswersAndFollowsConfig(t *testing.T) {
 	api.msgs = []feishubot.Message{botMsg("om_1", 1, "SG 网络巡检"), botMsg("om_2", 2, "SG 帮助"), botMsg("om_3", 3, "SG 光功率巡检"),
 		botMsg("om_4", 4, "SG 重启"), botMsg("om_5", 5, "OTHER 网络巡检")}
 	r.tick(ctx)
-	want := []string{"om_1 【SG】 网络巡检", "om_2 【SG】 机器人帮助", "om_3 【SG】 机器人帮助", "om_4 【SG】 机器人帮助"}
+	want := []string{"om_1 【SG】 网络巡检", "om_2 【SG】 机器人帮助", "om_3 【SG】 光功率巡检", "om_4 【SG】 机器人帮助"}
 	if strings.Join(api.replies, "|") != strings.Join(want, "|") {
 		t.Fatalf("replies %q", api.replies)
 	}
@@ -164,5 +167,27 @@ func TestNetworkOfUsesInfrastructureTargets(t *testing.T) {
 	}
 	if n := networkOf(nil, nil, now); len(n.Devices) != 0 {
 		t.Fatal("no view, no devices")
+	}
+}
+
+func TestFiberOfNamesAndPortStates(t *testing.T) {
+	if collect.PortUp != feishubot.PortUp || collect.PortDown != feishubot.PortDown || collect.PortUnknown != feishubot.PortUnknown {
+		t.Fatal("port state values differ between collect and feishubot")
+	}
+	var r ping.Result
+	r.Name, r.Address = "core-1", "10.0.0.1"
+	v := &ping.View{Targets: []ping.Result{r}}
+	now := time.Unix(10000, 0)
+	got := fiberOf(v, []collect.OpticsStatus{
+		{Address: "10.0.0.1", At: now.Add(-time.Minute), Ports: []collect.OpticPort{{Sensor: "Te1/1/1", DBm: -20, OK: true, Port: collect.PortDown}}},
+		{Address: "10.0.0.2", Failed: true},
+		{Address: "10.0.0.3", At: now.Add(-20 * time.Minute), Period: 5 * time.Minute, Ports: []collect.OpticPort{{Sensor: "Te1/1/1", DBm: -3, OK: true, Port: collect.PortUp}}},
+	}, now)
+	if len(got) != 3 || got[0].Name != "core-1" || got[0].Failed || got[0].Ports[0].Port != feishubot.PortDown || got[0].Ports[0].DBm != -20 || !got[1].Failed || got[1].Name != "" {
+		t.Fatalf("fiberOf: %+v", got)
+	}
+	// A read kept after the target stopped answering counts as not read.
+	if !got[2].Failed || len(got[2].Ports) != 0 {
+		t.Fatalf("stale optics: %+v", got[2])
 	}
 }

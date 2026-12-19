@@ -13,6 +13,7 @@ const (
 	colorGreen  = "green"
 	colorOrange = "orange"
 	colorBlue   = "blue"
+	colorRed    = "red"
 )
 
 // card is the V1 card layout (feishu_bridge/card_presentation.make_card):
