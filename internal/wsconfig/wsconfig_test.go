@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -566,5 +567,72 @@ func TestMonitorManagedFollowsTheActiveRevision(t *testing.T) {
 	}
 	if _, err := wsconfig.MonitorManaged(ctx, f.st.Reader(), "missing"); err == nil {
 		t.Fatal("unknown workspace: no error")
+	}
+}
+
+// A document saved while the Grafana link existed still decodes strictly;
+// the retired field is dropped and nothing else changes.
+func TestDecodeStrictDropsRetiredGrafanaLink(t *testing.T) {
+	base, err := wsconfig.Encode(wsconfig.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(base, &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["integrations"].(map[string]any)["grafana"] = map[string]any{"enabled": true, "url": "https://grafana.example"}
+	old, _ := json.Marshal(doc)
+	a, err := wsconfig.DecodeStrict(old)
+	if err != nil {
+		t.Fatalf("older document refused: %v", err)
+	}
+	got, err := wsconfig.Encode(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(base) {
+		t.Fatalf("decode changed more than the retired field:\n%s\n%s", got, base)
+	}
+	doc["integrations"].(map[string]any)["other"] = true
+	bad, _ := json.Marshal(doc)
+	if _, err := wsconfig.DecodeStrict(bad); err == nil {
+		t.Fatal("an unknown field other than the retired one was accepted")
+	}
+}
+
+// A draft saved while the Grafana link existed pre-flights and applies
+// after the upgrade: its stored digest covered the retired field, so it is
+// recomputed from the decoded document that pre-flight digests too.
+func TestDraftSavedWithRetiredGrafanaLinkStillApplies(t *testing.T) {
+	ctx := context.Background()
+	f := newFx(t)
+	d, err := f.svc.SaveDraft(ctx, f.g(), "ev", wsconfig.SaveDraftRequest{Body: body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorV1) })})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.Write(ctx, func(tx *sql.Tx) error {
+		var raw string
+		if err := tx.QueryRow(`SELECT body FROM config_drafts WHERE workspace_id='ev' AND id=?`, d.ID).Scan(&raw); err != nil {
+			return err
+		}
+		var doc map[string]any
+		if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+			return err
+		}
+		doc["integrations"].(map[string]any)["grafana"] = map[string]any{"enabled": true, "url": "https://grafana.example"}
+		old, _ := json.Marshal(doc)
+		sum := sha256.Sum256(old) // what the older binary stored: a digest covering the retired field
+		_, err := tx.Exec(`UPDATE config_drafts SET body=?, digest=? WHERE workspace_id='ev' AND id=?`, string(old), hex.EncodeToString(sum[:]), d.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	pf, err := f.svc.RunPreflight(ctx, f.g(), "ev", d.ID)
+	if err != nil || !pf.OK {
+		t.Fatalf("preflight: ok=%v err=%v", pf.OK, err)
+	}
+	if _, _, err := f.svc.Apply(ctx, f.g(), "ev", wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: 1, RequestKey: "req-retired-grafana"}); err != nil {
+		t.Fatalf("apply of a draft saved before the retirement: %v", err)
 	}
 }

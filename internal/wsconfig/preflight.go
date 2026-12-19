@@ -472,12 +472,6 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 
 	// Integrations and notifications.
 	integrations := map[string]Integration{"librenms": cand.Integrations.LibreNMS, "unpoller": cand.Integrations.Unpoller}
-	if g := cand.Integrations.Grafana; g != nil {
-		if g.Username != "" || len(g.Token) > 0 || len(g.Password) > 0 {
-			fail("integrations.grafana", "integration_grafana_credentials", nil)
-		}
-		integrations["grafana"] = *g
-	}
 	for name, in := range integrations {
 		if !in.Enabled {
 			continue

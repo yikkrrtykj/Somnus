@@ -127,7 +127,7 @@ B3 只新增 V2 代码，不修改 V1 运行时与双语补丁；V1 继续是生
 | 12 事故库 | 已迁移（E6）：只读导入、整体校验、版本化幂等，不混入 V2 告警；新事件系统为 V2.1 | `TestImportIncidentsIdempotentVersioned`、`TestImportIncidentsRejectsInvalidStore` | PENDING |
 | 13 DHCP | 已迁移（D-F01） | `internal/dhcp`、E2E `dhcp-ssh.spec.ts` | PENDING |
 | 14 iPerf3 | 已迁移（D-F01） | `internal/iperf` | PENDING |
-| Grafana | 只读外链（E5）：只接受 `enabled` 与 `url`，带凭据预检失败；不替代 V2 界面，不嵌入 | `TestE5ExternalLinks` | PENDING |
+| Grafana | 退役：V2 不再提供 Grafana 外链；旧配置里的 `integrations.grafana` 读取时丢弃 | `TestE5ExternalLinks`、`TestDecodeStrictDropsRetiredGrafanaLink` | PENDING |
 
 ### 六条业务铁律（[路线图 5.2](MASTER-ROADMAP.md)）
 
