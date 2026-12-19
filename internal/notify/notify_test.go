@@ -189,11 +189,12 @@ func TestCardRedactsAndBounds(t *testing.T) {
 		Since: t0, At: t0.Add(time.Minute), Detail: map[string]string{"address": "10.0.0.1"}, Mentions: []string{"all", "bad mention"}, Language: "en-US"})
 	raw, _ := json.Marshal(c)
 	s := string(raw)
-	if strings.Contains(s, "<script>") || strings.Contains(s, "bad mention") || !strings.Contains(s, "[ALERT] ") || !strings.Contains(s, "\\u003cat id=all\\u003e") {
+	if strings.Contains(s, "<script>") || strings.Contains(s, "bad mention") || !strings.Contains(s, "Device offline") || !strings.Contains(s, "\\u003cat id=all\\u003e") ||
+		!strings.Contains(s, "Status: DOWN") {
 		t.Fatalf("card: %s", s)
 	}
 	zh, _ := json.Marshal(Card(Message{Kind: "resolved", Workspace: "ws1", Category: CategoryPlayerPing, Subject: "s", Since: t0, At: t0.Add(90 * time.Second)}))
-	if !strings.Contains(string(zh), "【恢复】") || !strings.Contains(string(zh), "1m30s") || !strings.Contains(string(zh), `"green"`) {
+	if !strings.Contains(string(zh), "🟢 选手上线恢复") || !strings.Contains(string(zh), "恢复耗时：1 分 30 秒") || !strings.Contains(string(zh), `"green"`) {
 		t.Fatalf("zh card: %s", zh)
 	}
 }
@@ -357,7 +358,7 @@ func TestServiceFiresOnceAcrossRestartAndResolves(t *testing.T) {
 		t.Fatalf("resolution not recorded once: posts %d", len(h.rec.posts))
 	}
 	raw, _ := json.Marshal(h.rec.posts[1])
-	if !strings.Contains(string(raw), "【恢复】") {
+	if !strings.Contains(string(raw), "🟢 设备上线恢复") {
 		t.Fatalf("second post is not the recovery: %s", raw)
 	}
 }

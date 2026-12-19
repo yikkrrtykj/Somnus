@@ -6,7 +6,7 @@ import { fmtMs, fmtPct, fmtTime } from "../format";
 import { setParam, useHashRoute, useTime } from "../time";
 import { Panel } from "../ui";
 import { cn } from "@/lib/utils";
-import { findLayout, teamName } from "@/live/layouts";
+import { findLayout, teamName, withTeamSize } from "@/live/layouts";
 import { domainView, useLive, useNow } from "@/live/live";
 import { flatten, outages as findOutages, useHistory, windowOf } from "@/live/history";
 import type { PlayersView } from "@/live/readiness";
@@ -14,6 +14,7 @@ import { useStage } from "@/live/tournament";
 import { DataState } from "./Bigscreen";
 import { AlertsPanel } from "./Alerts";
 import { DHCPPanel, IPerfPanel } from "./DiagTools";
+import { LogsPanel } from "./Logs";
 
 // Diagnostics: the V1 latency query (team / seat → latency and
 // disconnections over the global range) on the real Ping history of the
@@ -31,7 +32,8 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
   const stage = useStage(ws);
   const live = useLive(ws);
   const players = domainView<PlayersView>(live, "players", now);
-  const layout = findLayout(stage.data?.stage_layout ?? players.body?.layout.id);
+  const base = findLayout(stage.data?.stage_layout ?? players.body?.layout.id);
+  const layout = base ? withTeamSize(base, stage.data?.team_size ?? players.body?.layout.team_size) : null;
   const teams = layout ? [...layout.groups.flat()].sort((a, b) => a - b) : [];
   const team = Number(params.get("team") ?? 0) || (teams[0] ?? 1);
   const seat = Math.min(Number(params.get("seat") ?? 0) || 1, layout?.teamSize ?? 5);
@@ -190,6 +192,8 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
         <DHCPPanel ws={ws} />
       ) : tool === "iperf" ? (
         <IPerfPanel ws={ws} />
+      ) : tool === "logs" ? (
+        <LogsPanel ws={ws} />
       ) : (
         <AlertsPanel ws={ws} />
       )}
@@ -197,5 +201,5 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
   );
 }
 
-const TOOLS = ["latency", "dhcp", "iperf", "alerts"] as const;
+const TOOLS = ["latency", "dhcp", "iperf", "logs", "alerts"] as const;
 type Tool = (typeof TOOLS)[number];

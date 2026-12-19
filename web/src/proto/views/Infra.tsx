@@ -15,24 +15,17 @@ import { DataState } from "./Bigscreen";
 import { useWANHistory, WAN_HISTORY_MAX_LINES } from "@/live/wanHistory";
 import { useExternalLinks } from "@/live/links";
 
-// E5: Grafana / UniFi out-links for engineers (never on the big screen).
+// E5: the UniFi out-link for engineers (never on the big screen).
 function ExternalLinksRow({ ws }: { ws?: string }) {
   const { t } = useTranslation();
   const q = useExternalLinks(ws);
   const links = q.data;
-  if (!links || (!links.grafana && !links.unifi)) return null;
+  if (!links?.unifi) return null;
   return (
     <p className="flex gap-3 pt-1" data-testid="external-links">
-      {links.unifi ? (
-        <a data-testid="link-unifi" className="text-sky-400 hover:underline" href={links.unifi} target="_blank" rel="noopener noreferrer">
-          {t("proto.infra.openUnifi")}
-        </a>
-      ) : null}
-      {links.grafana ? (
-        <a data-testid="link-grafana" className="text-sky-400 hover:underline" href={links.grafana} target="_blank" rel="noopener noreferrer">
-          {t("proto.infra.openGrafana")}
-        </a>
-      ) : null}
+      <a data-testid="link-unifi" className="text-sky-400 hover:underline" href={links.unifi} target="_blank" rel="noopener noreferrer">
+        {t("proto.infra.openUnifi")}
+      </a>
     </p>
   );
 }

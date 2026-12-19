@@ -7,7 +7,7 @@ Owner 批准的交互与视图合同。使用 [UI Design System](UI-DESIGN-SYSTE
 ### 4.1 统一导航与自适应首页
 
 * **全站顶部导航（V2.0-D 修订，取消左侧导航栏）**：顶栏依次为 Workspace 选择、`赛事监控`、`Infra`、`Ping`、`拓扑`、`诊断工具`（`/latency`、`DHCP`、`iPerf3`）、`管理`（`/control`）、`System Health`，右侧为全局时间选择器、中英文切换与用户菜单。宽度不足 1280px 时导航收入菜单按钮、时间选择器换行到第二行，不出现横向滚动。
-  * Workspace Overview 不再单列首页；默认进入 `Infra`。外部平台直达（UniFi Controller、Grafana）放在相应视图内的外链，不占顶栏。
+  * Workspace Overview 不再单列首页；默认进入 `Infra`。外部平台直达（UniFi Controller）放在相应视图内的外链，不占顶栏。
   * 视图、Ping 分组与选择、拓扑选中对象、时间范围均写入 URL；切换语言保留这些状态，切换 Workspace 先取消旧范围请求并清空旧数据。
 * **赛事大屏显示范围（V2.0-D 修订，Owner 2026-12 确认）**：赛事机位大屏不显示交换机 Ping 与运行时长，保留出口（WAN）流量、基础设施健康徽章与全部选手 Ping 趋势。`Infra` 总览（含 `#/screen/infra` 大屏）保留 V1 总览的设备 Ping 与运行时长（网络设备与服务器），以紧凑卡片代替圆盘仪表。`/ping` 页面仍按 V1 分组（Core、FW VIP、FW Units、ISP、Stage、Dist、Server、AP、Custom）提供全部探测目标。
 * **非活跃 Workspace 警示**：查看历史归档或非当前主赛事 Workspace 时，顶栏常驻醒目只读/状态徽章。

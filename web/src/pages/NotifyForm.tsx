@@ -12,6 +12,7 @@ export interface DraftFeishu {
   mentions?: string[];
   language?: string;
   categories?: string[];
+  known_categories?: string[];
   sustain_seconds?: number;
   recover_seconds?: number;
 }
@@ -20,9 +21,36 @@ export const NOTIFY_CATEGORIES = [
   "infra",
   "ap_icmp",
   "ap_controller",
+  "isp_bandwidth",
+  "wan_data",
+  "device_resource",
+  "network",
   "player_ping",
 ] as const;
-const DEFAULT_CATEGORIES = ["infra", "ap_icmp", "ap_controller"];
+// Mirrors notify.DefaultCategories: everything except player Ping.
+const DEFAULT_CATEGORIES = [
+  "infra",
+  "ap_icmp",
+  "ap_controller",
+  "isp_bandwidth",
+  "wan_data",
+  "device_resource",
+  "network",
+];
+
+// Mirrors notify.LegacyCategories: the categories that existed before the
+// V1-parity alerts. A list saved without known_categories knew only these.
+const LEGACY_CATEGORIES = ["infra", "player_ping", "ap_icmp", "ap_controller"];
+
+// Mirrors notify.EffectiveCategories: a default category added after the
+// list was saved is on; one the user turned off stays off.
+export function effectiveCategories(draft: DraftFeishu): string[] {
+  if (!draft.categories) return [...DEFAULT_CATEGORIES];
+  const known = draft.known_categories ?? LEGACY_CATEGORIES;
+  const on = new Set(draft.categories);
+  for (const d of DEFAULT_CATEGORIES) if (!known.includes(d)) on.add(d);
+  return NOTIFY_CATEGORIES.filter((c) => on.has(c));
+}
 
 export function parseDraftFeishu(text: string): DraftFeishu | null {
   try {
@@ -83,10 +111,13 @@ export function NotifyForm({
   setSign: (v: string) => void;
 }) {
   const { t } = useTranslation();
-  const cats = draft.categories ?? DEFAULT_CATEGORIES;
+  const cats = effectiveCategories(draft);
+  // Saving a choice also records every category it was made against, so a
+  // new category turned off here stays off.
   const toggle = (c: string) =>
     onPatch({
       categories: cats.includes(c) ? cats.filter((x) => x !== c) : [...cats, c],
+      known_categories: [...NOTIFY_CATEGORIES],
     });
   return (
     <div

@@ -71,7 +71,11 @@ type Basics struct {
 type Bigscreen struct {
 	Layout      string  `json:"layout"`
 	StageGroups [][]int `json:"stage_groups"`
-	Language    string  `json:"language"`
+	// TeamSize is the players per team of this event (0: the layout's
+	// default; one of the layout's team sizes; Issue #224). D-R03 keeps
+	// monitor.players.team_size equal.
+	TeamSize int    `json:"team_size,omitempty"`
+	Language string `json:"language"`
 	// TeamNames (RC.4 F) maps a team number (decimal, "1".."N" of the
 	// layout) to its display name. Display metadata only: never an
 	// identity, a collection label or a seat; an absent team shows its
@@ -88,15 +92,12 @@ type Integration struct {
 	Password json.RawMessage `json:"password,omitempty"`
 }
 
-// Integrations groups the optional platforms. Grafana (V2.0-E E5) is a
-// read-only external link for engineers: only Enabled and URL are used and
-// credentials are refused; V2 never writes to Grafana.
+// Integrations groups the optional platforms. The Grafana link (V2.0-E E5)
+// is retired: V2 draws every page itself; an older document's
+// integrations.grafana is dropped on decode (dropRetiredFields).
 type Integrations struct {
 	LibreNMS Integration `json:"librenms"`
 	Unpoller Integration `json:"unpoller"`
-	// Grafana is optional so that aggregates without it keep their
-	// canonical form (and digest).
-	Grafana *Integration `json:"grafana,omitempty"`
 }
 
 // Notification is the Workspace's Feishu channel and alert rules (V2.0-E
@@ -110,12 +111,28 @@ type Notification struct {
 	Mentions   []string        `json:"mentions,omitempty"`
 	// Language of the cards: zh-CN (default) or en-US.
 	Language string `json:"language,omitempty"`
-	// Categories evaluated (nil: infra, ap_icmp, ap_controller; player
-	// Ping is opt-in and never part of infrastructure health).
+	// Categories evaluated (nil: notify.DefaultCategories, every category
+	// but player Ping, which is opt-in and never part of infrastructure
+	// health).
 	Categories []string `json:"categories,omitempty"`
-	// SustainSeconds / RecoverSeconds (0: 60 s each; 10-3600).
+	// KnownCategories lists every category that existed when Categories was
+	// saved (nil: notify.LegacyCategories). A default category missing from
+	// it was added later and is on (notify.EffectiveCategories).
+	KnownCategories []string `json:"known_categories,omitempty"`
+	// SustainSeconds / RecoverSeconds override the Ping and AP controller
+	// alerts (0: V1's per-class timing, notify.DefaultClasses; 10-3600).
 	SustainSeconds int `json:"sustain_seconds,omitempty"`
 	RecoverSeconds int `json:"recover_seconds,omitempty"`
+	// Network event rules (device syslog, #231; V1 alerts.syslog_alert_types,
+	// gateway_macs, gateway_uplink_ports, mac_flap_window_seconds,
+	// mac_flap_threshold). NetworkEventKinds nil: V1's defaults (storm
+	// control off); an empty list turns every kind off and is kept as []
+	// when saved. MACFlapWindowSeconds / MACFlapThreshold 0: 60 s / 3.
+	NetworkEventKinds    *[]string `json:"network_event_kinds,omitempty"`
+	GatewayMACs          []string  `json:"gateway_macs,omitempty"`
+	GatewayUplinkPorts   []string  `json:"gateway_uplink_ports,omitempty"`
+	MACFlapWindowSeconds int       `json:"mac_flap_window_seconds,omitempty"`
+	MACFlapThreshold     int       `json:"mac_flap_threshold,omitempty"`
 }
 
 // Notifications groups the saved channels.
@@ -247,6 +264,10 @@ func DecodeStrict(body []byte) (Aggregate, error) {
 	if len(body) > MaxBytes {
 		return Aggregate{}, errors.New("configuration exceeds 1 MiB")
 	}
+	body, err := dropRetiredFields(body)
+	if err != nil {
+		return Aggregate{}, err
+	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 	var a Aggregate
@@ -264,6 +285,37 @@ func DecodeStrict(body []byte) (Aggregate, error) {
 		a.Bigscreen.StageGroups = [][]int{}
 	}
 	return a, nil
+}
+
+// dropRetiredFields removes integrations.grafana (the retired Grafana link)
+// from a document saved before it was retired, so stored versions, drafts
+// and older exports still decode strictly. Anything else is left as is.
+func dropRetiredFields(body []byte) ([]byte, error) {
+	if !bytes.Contains(body, []byte(`"grafana"`)) {
+		return body, nil
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(body, &top); err != nil {
+		return body, nil // the strict decode reports it
+	}
+	raw, ok := top["integrations"]
+	if !ok {
+		return body, nil
+	}
+	var integ map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &integ); err != nil {
+		return body, nil
+	}
+	if _, ok := integ["grafana"]; !ok {
+		return body, nil
+	}
+	delete(integ, "grafana")
+	b, err := json.Marshal(integ)
+	if err != nil {
+		return nil, err
+	}
+	top["integrations"] = b
+	return json.Marshal(top)
 }
 
 // Encode returns the canonical encoding (sorted keys, compact): the same

@@ -17,11 +17,14 @@ import (
 // Layout is one stage layout of the V1 big screen (bigscreen/pages.js).
 // Groups are the physical stage rows, front to back as V1 draws them.
 type Layout struct {
-	ID       string  `json:"id"`
-	Kind     string  `json:"kind"`
-	TeamSize int     `json:"team_size"`
-	Teams    []int   `json:"teams"`
-	Groups   [][]int `json:"groups"`
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	TeamSize int    `json:"team_size"`
+	// TeamSizes are the players per team an event may set on this layout
+	// (players.team_size / bigscreen.team_size); TeamSize is the default.
+	TeamSizes []int   `json:"team_sizes"`
+	Teams     []int   `json:"teams"`
+	Groups    [][]int `json:"groups"`
 	// Configurable: the team order of this layout can be changed.
 	Configurable bool `json:"configurable"`
 }
@@ -41,12 +44,31 @@ func seq(from, to int) []int {
 //   - every layout's team order can be set: the stage and the order of the
 //     teams on it are only known on site and differ per event (V1 allowed
 //     it only on the three 64-player layouts).
+//
+// Issue #224: the games of one tournament layout differ in squad size (3
+// or 4 per team), so every tournament layout takes either; the default
+// stays as decided above.
 var layouts = []Layout{
-	{ID: "match-5v5", Kind: "match", TeamSize: 5, Teams: []int{1, 2}, Groups: [][]int{{1, 2}}, Configurable: true},
-	{ID: "tournament-6", Kind: "tournament", TeamSize: 3, Teams: seq(1, 6), Groups: [][]int{{1, 2, 3}, {4, 5, 6}}, Configurable: true},
-	{ID: "tournament-64-2layer", Kind: "tournament", TeamSize: 4, Teams: seq(1, 16), Groups: [][]int{seq(9, 16), seq(1, 8)}, Configurable: true},
-	{ID: "tournament-64-233", Kind: "tournament", TeamSize: 4, Teams: seq(1, 16), Groups: [][]int{seq(11, 16), seq(5, 10), seq(1, 4)}, Configurable: true},
-	{ID: "tournament-64-332", Kind: "tournament", TeamSize: 4, Teams: seq(1, 16), Groups: [][]int{seq(13, 16), seq(7, 12), seq(1, 6)}, Configurable: true},
+	{ID: "match-5v5", Kind: "match", TeamSize: 5, TeamSizes: []int{5}, Teams: []int{1, 2}, Groups: [][]int{{1, 2}}, Configurable: true},
+	{ID: "tournament-6", Kind: "tournament", TeamSize: 3, TeamSizes: []int{3, 4}, Teams: seq(1, 6), Groups: [][]int{{1, 2, 3}, {4, 5, 6}}, Configurable: true},
+	{ID: "tournament-64-2layer", Kind: "tournament", TeamSize: 4, TeamSizes: []int{3, 4}, Teams: seq(1, 16), Groups: [][]int{seq(9, 16), seq(1, 8)}, Configurable: true},
+	{ID: "tournament-64-233", Kind: "tournament", TeamSize: 4, TeamSizes: []int{3, 4}, Teams: seq(1, 16), Groups: [][]int{seq(11, 16), seq(5, 10), seq(1, 4)}, Configurable: true},
+	{ID: "tournament-64-332", Kind: "tournament", TeamSize: 4, TeamSizes: []int{3, 4}, Teams: seq(1, 16), Groups: [][]int{seq(13, 16), seq(7, 12), seq(1, 6)}, Configurable: true},
+}
+
+// WithTeamSize returns the layout with n players per team; 0 keeps the
+// default. ok is false when the layout does not take n.
+func (l Layout) WithTeamSize(n int) (Layout, bool) {
+	if n == 0 {
+		return l, true
+	}
+	for _, s := range l.TeamSizes {
+		if s == n {
+			l.TeamSize = n
+			return l, true
+		}
+	}
+	return l, false
 }
 
 // LayoutByID returns a copy of one layout.
@@ -61,6 +83,7 @@ func LayoutByID(id string) (Layout, bool) {
 
 func (l Layout) clone() Layout {
 	c := l
+	c.TeamSizes = append([]int(nil), l.TeamSizes...)
 	c.Teams = append([]int(nil), l.Teams...)
 	c.Groups = make([][]int, len(l.Groups))
 	for i, g := range l.Groups {

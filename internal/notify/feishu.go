@@ -109,22 +109,93 @@ type Message struct {
 	Detail    map[string]string
 	Mentions  []string
 	Language  string // zh-CN (default) or en-US
-	Shadow    bool
+	// Timezone is the IANA zone of the card's times (empty: server local).
+	Timezone string
+	Shadow   bool
+}
+
+// Detail keys the card renders (any other key is kept in the stored event
+// only).
+const (
+	DetailClass      = "class"
+	DetailAddress    = "address"
+	DetailDownstream = "downstream" // devices folded under this root cause
+	DetailValue      = "value"      // current percentage, e.g. "93.5"
+	DetailThreshold  = "threshold"  // alert threshold percentage, e.g. "90"
+	DetailDirection  = "direction"  // in / out (ISP bandwidth)
+)
+
+// classCard is the V1 card wording of one class (feishu_bridge/*.py).
+type classCard struct {
+	firing, resolved string // header titles
+	icon, label      string // subject line
+	warn             bool   // orange header (threshold alerts) instead of red
+	down             bool   // reachability: DOWN / UP status, outage time
+	metric           string // label of the current value line
+	note             string // last line of a firing card
+}
+
+var classCards = map[string]map[string]classCard{
+	"zh-CN": {
+		ClassDevice:       {firing: "🔴 设备离线告警", resolved: "🟢 设备上线恢复", icon: "🖥", label: "设备", down: true},
+		ClassISP:          {firing: "🔴 外网 ISP 告警", resolved: "🟢 外网 ISP 恢复", icon: "🌐", label: "ISP", down: true},
+		ClassAP:           {firing: "🔴 AP 掉线告警", resolved: "🟢 AP 上线恢复", icon: "📶", label: "AP", down: true},
+		ClassAPController: {firing: "🔴 AP 控制器告警", resolved: "🟢 AP 控制器恢复", icon: "📡", label: "控制器", down: true},
+		ClassPlayer:       {firing: "🔴 选手掉线告警", resolved: "🟢 选手上线恢复", icon: "🎮", label: "选手", down: true},
+		ClassISPBandwidth: {firing: "🟠 外网 ISP 带宽超限", resolved: "🟢 外网 ISP 带宽恢复", icon: "🌐", label: "ISP", warn: true, metric: "当前"},
+		ClassWANData: {firing: "🔴 外网流量采集中断", resolved: "🟢 外网流量采集恢复", icon: "🌐", label: "ISP",
+			note: "💡 请检查防火墙 SNMP 连接，以及基础配置中的“WAN 口识别关键词”是否匹配当前接口。"},
+		ClassCPU: {firing: "🟠 交换机 CPU 高占用", resolved: "🟢 交换机 CPU 恢复", icon: "🖥", label: "设备", warn: true, metric: "当前 CPU",
+			note: "ℹ️ CPU 使用率采用设备的 5 分钟平均值。"},
+		ClassMemory: {firing: "🟠 交换机内存高占用", resolved: "🟢 交换机内存恢复", icon: "🖥", label: "设备", warn: true, metric: "当前内存"},
+	},
+	"en-US": {
+		ClassDevice:       {firing: "🔴 Device offline", resolved: "🟢 Device back online", icon: "🖥", label: "Device", down: true},
+		ClassISP:          {firing: "🔴 ISP down", resolved: "🟢 ISP recovered", icon: "🌐", label: "ISP", down: true},
+		ClassAP:           {firing: "🔴 AP offline", resolved: "🟢 AP back online", icon: "📶", label: "AP", down: true},
+		ClassAPController: {firing: "🔴 AP controller unreachable", resolved: "🟢 AP controller recovered", icon: "📡", label: "Controller", down: true},
+		ClassPlayer:       {firing: "🔴 Player offline", resolved: "🟢 Player back online", icon: "🎮", label: "Player", down: true},
+		ClassISPBandwidth: {firing: "🟠 ISP bandwidth over limit", resolved: "🟢 ISP bandwidth recovered", icon: "🌐", label: "ISP", warn: true, metric: "Current"},
+		ClassWANData: {firing: "🔴 WAN traffic data missing", resolved: "🟢 WAN traffic data recovered", icon: "🌐", label: "ISP",
+			note: "💡 Check the firewall SNMP connection and whether the WAN interface keywords in Basics match the current interface."},
+		ClassCPU: {firing: "🟠 Switch CPU high", resolved: "🟢 Switch CPU recovered", icon: "🖥", label: "Device", warn: true, metric: "Current CPU",
+			note: "ℹ️ CPU is the device's 5-minute average."},
+		ClassMemory: {firing: "🟠 Switch memory high", resolved: "🟢 Switch memory recovered", icon: "🖥", label: "Device", warn: true, metric: "Current memory"},
+	},
 }
 
 var cardText = map[string]map[string]string{
 	"zh-CN": {
-		"firing": "【告警】", "resolved": "【恢复】", "test": "【测试通知】",
+		"colon": "：", "test": "【测试通知】", "test_body": "这是一条测试通知，用于确认飞书通道可用。", "workspace": "Workspace", "event": "赛事",
+		"status": "状态", "down": "DOWN", "up": "UP", "over": "超过阈值", "missing": "数据中断", "recovered": "已恢复",
+		"outage": "断线时间", "took": "恢复耗时", "lasted": "持续", "since": "开始时间", "at": "时间", "threshold": "告警阈值",
+		"direction": "方向", "in": "下载", "out": "上传",
+		"downstream": "📉 下游 %s 台设备同时不可达（疑似受其影响，已折叠）",
+		"sec":        "%d 秒", "min": "%d 分 %d 秒", "hour": "%d 小时 %d 分",
+		"category": "类别", "subject": "对象",
 		CategoryInfra: "基础设施", CategoryPlayerPing: "选手 Ping", CategoryAPICMP: "AP ICMP", CategoryAPController: "AP 控制器",
-		"subject": "对象", "category": "类别", "since": "异常开始", "at": "时间", "duration": "持续", "event": "赛事",
-		"test_body": "这是一条测试通知，用于确认飞书通道可用。", "workspace": "Workspace",
+		CategoryISPBandwidth: "ISP 带宽", CategoryWANData: "外网流量数据", CategoryResource: "设备资源", CategoryNetwork: "网络事件",
+		"firing": "【告警】", "resolved": "【恢复】",
 	},
 	"en-US": {
-		"firing": "[ALERT] ", "resolved": "[RECOVERED] ", "test": "[TEST] ",
+		"colon": ": ", "test": "[TEST] ", "test_body": "Test notification: the Feishu channel works.", "workspace": "Workspace", "event": "Event",
+		"status": "Status", "down": "DOWN", "up": "UP", "over": "over threshold", "missing": "no data", "recovered": "recovered",
+		"outage": "Down for", "took": "Recovered after", "lasted": "Lasted", "since": "Since", "at": "Time", "threshold": "Threshold",
+		"direction": "Direction", "in": "download", "out": "upload",
+		"downstream": "📉 %s downstream devices unreachable at the same time (likely caused by this, folded)",
+		"sec":        "%ds", "min": "%dm %ds", "hour": "%dh %dm",
+		"category": "Category", "subject": "Subject",
 		CategoryInfra: "Infrastructure", CategoryPlayerPing: "Player Ping", CategoryAPICMP: "AP ICMP", CategoryAPController: "AP controller",
-		"subject": "Subject", "category": "Category", "since": "Problem since", "at": "Time", "duration": "Duration", "event": "Event",
-		"test_body": "Test notification: the Feishu channel works.", "workspace": "Workspace",
+		CategoryISPBandwidth: "ISP bandwidth", CategoryWANData: "WAN traffic data", CategoryResource: "Device resources", CategoryNetwork: "Network events",
+		"firing": "[ALERT] ", "resolved": "[RECOVERED] ",
 	},
+}
+
+// categoryClass is the card class of a stored event without a class
+// (written before classes existed).
+var categoryClass = map[string]string{
+	CategoryInfra: ClassDevice, CategoryPlayerPing: ClassPlayer, CategoryAPICMP: ClassAP, CategoryAPController: ClassAPController,
+	CategoryISPBandwidth: ClassISPBandwidth, CategoryWANData: ClassWANData,
 }
 
 var mentionPattern = regexp.MustCompile(`^(all|ou_[A-Za-z0-9]{8,64})$`)
@@ -132,46 +203,138 @@ var mentionPattern = regexp.MustCompile(`^(all|ou_[A-Za-z0-9]{8,64})$`)
 // ValidMention reports whether m is "all" or a Feishu open_id.
 func ValidMention(m string) bool { return mentionPattern.MatchString(m) }
 
-// Card builds the interactive card body (V1 card shape: header with a
-// colour template, markdown lines).
+// cardTime formats t as V1 does (%Y-%m-%d %H:%M:%S) in the Workspace zone.
+func cardTime(t time.Time, zone string) string {
+	loc := time.Local
+	if zone != "" {
+		if l, err := time.LoadLocation(zone); err == nil {
+			loc = l
+		}
+	}
+	return t.In(loc).Format("2006-01-02 15:04:05")
+}
+
+// cardDuration is V1's duration text: N 秒 / N 分 N 秒 / N 小时 N 分.
+func cardDuration(d time.Duration, t map[string]string) string {
+	if d < 0 {
+		d = 0
+	}
+	sec := int(d / time.Second)
+	switch {
+	case sec < 60:
+		return fmt.Sprintf(t["sec"], sec)
+	case sec < 3600:
+		return fmt.Sprintf(t["min"], sec/60, sec%60)
+	default:
+		return fmt.Sprintf(t["hour"], sec/3600, (sec%3600)/60)
+	}
+}
+
+// Card builds the interactive card body in V1's shape: a coloured header
+// titled per alert class, then one markdown line per fact with V1's icons,
+// times in the Workspace's zone.
 func Card(m Message) map[string]any {
 	lang := m.Language
 	if _, ok := cardText[lang]; !ok {
 		lang = "zh-CN"
 	}
 	t := cardText[lang]
-	template := map[string]string{"firing": "red", "resolved": "green", "test": "blue"}[m.Kind]
-	title := t[m.Kind] + escape(m.Subject)
+	c := t["colon"]
+	prefix := ""
+	if m.EventName != "" {
+		prefix = "【" + escape(m.EventName) + "】"
+	}
+	var title, template string
+	var lines []string
 	if m.Kind == "test" {
-		title = t["test"] + escape(m.Workspace)
+		title, template = prefix+t["test"]+escape(m.Workspace), "blue"
+		lines = append(lines, fmt.Sprintf("**%s**: %s", t["workspace"], escape(m.Workspace)), t["test_body"])
+	} else {
+		class := m.Detail[DetailClass]
+		if class == "" {
+			class = categoryClass[m.Category]
+		}
+		cc, known := classCards[lang][class]
+		netTitle, netLines, isNet := netCard(m, lang, c, cardDuration(m.At.Sub(m.Since), t))
+		firing := m.Kind == "firing"
+		switch {
+		case !firing:
+			template = "green"
+		case cc.warn:
+			template = "orange"
+		default:
+			template = "red"
+		}
+		switch {
+		case isNet:
+			if firing {
+				template = "orange"
+			}
+			title = prefix + netTitle
+			lines = append(lines, netLines...)
+		case !known:
+			title = prefix + t[m.Kind] + escape(m.Subject)
+			lines = append(lines, fmt.Sprintf("**%s**: %s", t["category"], t[m.Category]),
+				fmt.Sprintf("**%s**: %s", t["subject"], escape(m.Subject)))
+		default:
+			if firing {
+				title = prefix + cc.firing
+			} else {
+				title = prefix + cc.resolved
+			}
+			subject := escape(m.Subject)
+			if a := m.Detail[DetailAddress]; a != "" && a != m.Subject {
+				subject += " (" + escape(a) + ")"
+			}
+			lines = append(lines, fmt.Sprintf("%s %s%s%s", cc.icon, cc.label, c, subject))
+			if d := m.Detail[DetailDirection]; d == "in" || d == "out" {
+				lines = append(lines, fmt.Sprintf("📶 %s%s%s", t["direction"], c, t[d]))
+			}
+			status := map[bool]string{true: "🔴 " + t["status"] + c, false: "🟢 " + t["status"] + c}[firing]
+			switch {
+			case !firing && cc.down:
+				status += t["up"]
+			case !firing:
+				status += t["recovered"]
+			case cc.down:
+				status += t["down"]
+			case cc.warn:
+				status = "🟠 " + t["status"] + c + t["over"]
+			default:
+				status += t["missing"]
+			}
+			lines = append(lines, status)
+			if cc.metric != "" {
+				if v := m.Detail[DetailValue]; v != "" {
+					lines = append(lines, fmt.Sprintf("📊 %s%s**%s%%**", cc.metric, c, escape(v)))
+				}
+				if th := m.Detail[DetailThreshold]; th != "" && firing {
+					lines = append(lines, fmt.Sprintf("⚙️ %s%s%s%%", t["threshold"], c, escape(th)))
+				}
+			}
+			d := m.At.Sub(m.Since)
+			switch {
+			case cc.down && firing:
+				lines = append(lines, fmt.Sprintf("⏳ %s%s%s", t["outage"], c, cardDuration(d, t)))
+			case firing:
+				lines = append(lines, fmt.Sprintf("⏳ %s%s%s", t["since"], c, cardTime(m.Since, m.Timezone)))
+			case cc.down:
+				lines = append(lines, fmt.Sprintf("⏳ %s%s%s", t["took"], c, cardDuration(d, t)))
+			default:
+				lines = append(lines, fmt.Sprintf("⏳ %s%s%s", t["lasted"], c, cardDuration(d, t)))
+			}
+			if n := m.Detail[DetailDownstream]; n != "" && n != "0" && firing {
+				lines = append(lines, fmt.Sprintf(t["downstream"], escape(n)))
+			}
+			if cc.note != "" && firing {
+				lines = append(lines, cc.note)
+			}
+		}
 	}
 	if len(title) > 200 {
 		title = title[:200]
 	}
-	var lines []string
-	if m.EventName != "" {
-		lines = append(lines, fmt.Sprintf("**%s**: %s", t["event"], escape(m.EventName)))
-	}
-	lines = append(lines, fmt.Sprintf("**%s**: %s", t["workspace"], escape(m.Workspace)))
-	if m.Kind == "test" {
-		lines = append(lines, t["test_body"])
-	} else {
-		lines = append(lines, fmt.Sprintf("**%s**: %s", t["category"], t[m.Category]))
-		lines = append(lines, fmt.Sprintf("**%s**: %s", t["subject"], escape(m.Subject)))
-		lines = append(lines, fmt.Sprintf("**%s**: %s", t["since"], m.Since.UTC().Format(time.RFC3339)))
-		if m.Kind == "resolved" {
-			lines = append(lines, fmt.Sprintf("**%s**: %s", t["duration"], m.At.Sub(m.Since).Truncate(time.Second)))
-		}
-		keys := make([]string, 0, len(m.Detail))
-		for k := range m.Detail {
-			keys = append(keys, k)
-		}
-		sortStrings(keys)
-		for _, k := range keys {
-			lines = append(lines, fmt.Sprintf("**%s**: %s", escape(k), escape(m.Detail[k])))
-		}
-	}
-	lines = append(lines, fmt.Sprintf("**%s**: %s", t["at"], m.At.UTC().Format(time.RFC3339)))
+	lines = append(lines, fmt.Sprintf("⏰ %s%s%s", t["at"], c, cardTime(m.At, m.Timezone)))
 	for _, mention := range m.Mentions {
 		if !ValidMention(mention) {
 			continue
@@ -200,14 +363,6 @@ func escape(s string) string {
 		s = s[:256]
 	}
 	return s
-}
-
-func sortStrings(xs []string) {
-	for i := 1; i < len(xs); i++ {
-		for j := i; j > 0 && xs[j] < xs[j-1]; j-- {
-			xs[j], xs[j-1] = xs[j-1], xs[j]
-		}
-	}
 }
 
 // Transport posts one card. The production transport is HTTPSender; tests

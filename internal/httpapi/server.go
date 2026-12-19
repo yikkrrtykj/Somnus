@@ -119,6 +119,8 @@ type Deps struct {
 	IPerfSettings func(ctx context.Context, ws string) (iperf.Settings, error)
 	// Notify is the alert / notification service (V2.0-E E3).
 	Notify *notify.Service
+	// Syslog serves received switch logs (V2.1; nil disables the page).
+	Syslog SyslogView
 	// WANHistory reads WAN line history (V2.0-D F01; nil disables it).
 	WANHistory func(ctx context.Context, ws string, req infra.WANHistoryRequest, identityValues bool) (json.RawMessage, error)
 	// HistoryAfterReadHook is an optional test hook invoked after

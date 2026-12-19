@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
 )
 
 // schema17Commit is main at the start of V2.0-E: the newest released program
@@ -140,6 +142,7 @@ func TestRealSchema17ProgramUpgradeAndRollback(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds two programs")
 	}
+	latest := storage.LatestSchemaVersion()
 	for _, tool := range []string{"sha256sum", "flock", "git", "od"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("%s not available", tool)
@@ -264,11 +267,11 @@ func TestRealSchema17ProgramUpgradeAndRollback(t *testing.T) {
 	if s.link("current") != "releases/2.0.0-rc.e17new" {
 		t.Fatalf("upgrade: %s", s.link("current"))
 	}
-	if !strings.Contains(read(t, filepath.Join(data, "deploy.log")), "schema=17->20") || strings.Contains(read(t, cfgPath), "deploy_mode") {
-		t.Fatal("deploy.log lacks schema=17->20")
+	if !strings.Contains(read(t, filepath.Join(data, "deploy.log")), fmt.Sprintf("schema=17->%d", latest)) || strings.Contains(read(t, cfgPath), "deploy_mode") {
+		t.Fatalf("deploy.log lacks schema=17->%d", latest)
 	}
 	after := mustDump(t, dbPath, cols17)
-	t.Logf("after 17->20: %d rows in the Schema 17 tables (was %d)", rowCount(after), rowCount(before))
+	t.Logf("after 17->%d: %d rows in the Schema 17 tables (was %d)", latest, rowCount(after), rowCount(before))
 	if bad := missingRows(before, after); len(bad) > 0 {
 		t.Fatalf("rows of the Schema 17 database changed or lost by the upgrade: %v", bad)
 	}
@@ -284,11 +287,11 @@ func TestRealSchema17ProgramUpgradeAndRollback(t *testing.T) {
 	must(t, os.WriteFile(cfgPath, []byte(strings.Replace(oldCfg, "{", `{"deploy_mode": "shadow", "shadow_mode": true, `, 1)), 0o640))
 	s.monitor("wal-status")
 
-	// 4. Program-level rollback is refused before anything stops: schema 20
+	// 4. Program-level rollback is refused before anything stops: the new schema
 	//    cannot be opened by the Schema 17 program.
 	out, err = s.script(newPkg, "rollback.sh", "--level", "program", "--to", "2.0.0-main17")
-	if err == nil || !strings.Contains(out, "schema 20 is newer than 2.0.0-main17 supports (17)") {
-		t.Fatalf("program rollback over schema 20: %v\n%s", err, out)
+	if err == nil || !strings.Contains(out, fmt.Sprintf("schema %d is newer than 2.0.0-main17 supports (17)", latest)) {
+		t.Fatalf("program rollback over schema %d: %v\n%s", latest, err, out)
 	}
 	if s.link("current") != "releases/2.0.0-rc.e17new" {
 		t.Fatal("refused rollback changed the program")
@@ -299,7 +302,7 @@ func TestRealSchema17ProgramUpgradeAndRollback(t *testing.T) {
 	}
 
 	// 5. Data-level rollback with the old program: pre-upgrade data, old
-	//    program, old configuration; the schema 20 database is kept.
+	//    program, old configuration; the new-schema database is kept.
 	out = s.ok(newPkg, "rollback.sh", "--level", "data", "--backup", backup, "--with-program", "--to", "2.0.0-main17")
 	if s.link("current") != "releases/2.0.0-main17" || headerSchema(t, dbPath) != 17 || read(t, cfgPath) != oldCfg {
 		t.Fatalf("data rollback: current=%s schema=%d\n%s", s.link("current"), headerSchema(t, dbPath), out)
@@ -311,7 +314,7 @@ func TestRealSchema17ProgramUpgradeAndRollback(t *testing.T) {
 	if len(kept) != 1 {
 		t.Fatalf("replaced database not kept: %v", kept)
 	}
-	if headerSchema(t, kept[0]) != 20 || !hasWorkspace(t, kept[0], "post-upgrade") || hasWorkspace(t, dbPath, "post-upgrade") {
+	if headerSchema(t, kept[0]) != latest || !hasWorkspace(t, kept[0], "post-upgrade") || hasWorkspace(t, dbPath, "post-upgrade") {
 		t.Fatal("the kept database must hold the increments written after the upgrade, the restored one must not")
 	}
 

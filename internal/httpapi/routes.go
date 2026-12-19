@@ -39,6 +39,7 @@ func (s *Server) routeTable() []Route {
 	out = append(out, configRoutes(s)...)
 	out = append(out, diagnosticsRoutes(s)...)
 	out = append(out, alertRoutes(s)...)
+	out = append(out, syslogRoutes(s)...)
 	return append(out, importRoutes(s)...)
 }
 
@@ -184,6 +185,7 @@ func (s *Server) getWorkspace(w http.ResponseWriter, r *http.Request, rc *reques
 		"event_name":      settings.EventName,
 		"stage_layout":    settings.StageLayout,
 		"stage_groups":    settings.StageGroups,
+		"team_size":       settings.StageTeamSize,
 		"modules": map[string]moduleView{
 			"remote_ob":     {settings.RemoteOB.Enabled, settings.RemoteOB.Status(), len(settings.RemoteOB.Mappings), settings.RemoteOB.Source},
 			"business_vlan": {settings.BusinessVLAN.Enabled, settings.BusinessVLAN.Status(), len(settings.BusinessVLAN.Mappings), settings.BusinessVLAN.Source},
@@ -354,6 +356,8 @@ type bigscreenProjection struct {
 	PlayersOnline          any     `json:"players_online"`
 	StageLayout            string  `json:"stage_layout"`
 	StageGroups            [][]int `json:"stage_groups"`
+	// TeamSize is the players per team (0: the layout's default).
+	TeamSize int `json:"team_size"`
 	// Language is the screen's own UI language (C11), not the viewer's.
 	Language string `json:"language"`
 	// TeamNames are the teams' display names (RC.4 F): {} when none.
@@ -387,7 +391,7 @@ func (s *Server) bigscreen(w http.ResponseWriter, r *http.Request, rc *requestCo
 		Freshness: snap.Freshness, NetworkHealth: snap.NetworkHealth, LastKnownNetworkHealth: snap.LastKnownNetworkHealth,
 		Coverage: snap.Coverage.State, InfraTotal: snap.Infra.Total,
 		InfraUp: snap.Infra.Up, InfraDown: snap.Infra.Down, InfraUnknown: snap.Infra.Unknown,
-		PlayersOnline: snap.Players.Online, StageLayout: snap.StageLayout, StageGroups: snap.StageGroups,
+		PlayersOnline: snap.Players.Online, StageLayout: snap.StageLayout, StageGroups: snap.StageGroups, TeamSize: snap.StageTeamSize,
 		Language: bigscreenLanguage(snap.BigscreenLanguage), TeamNames: teamNames(snap.TeamNames),
 	}})
 	return nil

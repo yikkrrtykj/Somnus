@@ -28,6 +28,17 @@ const (
 	DefaultInventoryPeriod = 300 * time.Second
 	DefaultFDBPeriod       = 300 * time.Second
 	DefaultARPPeriod       = 300 * time.Second
+	// Seat lanes (Issue #227): a phone swapped at a seat must show within
+	// seconds, not at the next 300 s poll. SeatFDBPeriod reads the FDB and
+	// the seat ports' ifOperStatus of a switch that has seat ports;
+	// SeatARPPeriod reads the ARP table of an ARP source of a Workspace
+	// that has seat ports. Both idle (no SNMP) when there are none, and
+	// neither applies to a period set in the file.
+	SeatFDBPeriod = 15 * time.Second
+	SeatARPPeriod = 20 * time.Second
+	// TaskMinPeriod is the scheduler's floor: the seat lanes are the only
+	// tasks below MinPeriod (the file's bound stays MinPeriod).
+	TaskMinPeriod          = 10 * time.Second
 	MaxTargetsPerWorkspace = 2000
 	maxFileBytes           = 4 << 20
 )
@@ -77,6 +88,10 @@ type Target struct {
 	InventoryPeriod time.Duration
 	FDBPeriod       time.Duration
 	ARPPeriod       time.Duration
+	// SeatFDB / SeatARP: the target gets the seat lanes (Issue #227).
+	// SeatFDB: a non-core switch with FDB and IF-MIB and no fdb_period in
+	// the file; SeatARP: an ARP source with no arp_period in the file.
+	SeatFDB, SeatARP bool
 }
 
 // Workspace is a validated Workspace plan.
@@ -260,6 +275,8 @@ func validateWorkspace(w WorkspaceFile, env Env) (Workspace, error) {
 		}
 		tgt := Target{Address: addr, Port: uint16(port), Kind: t.Kind, Role: t.Role, Credential: cred, CredentialName: t.Credential,
 			Capabilities: caps, InventoryPeriod: t.InventoryPeriod.D(), FDBPeriod: t.FDBPeriod.D(), ARPPeriod: t.ARPPeriod.D()}
+		tgt.SeatFDB = tgt.FDBPeriod == 0 && t.Kind == "switch" && t.Role != "core" && caps[snmp.CapFDB] && caps[snmp.CapIfMIB]
+		tgt.SeatARP = tgt.ARPPeriod == 0 && caps[snmp.CapARP]
 		if tgt.InventoryPeriod == 0 {
 			tgt.InventoryPeriod = DefaultInventoryPeriod
 		}

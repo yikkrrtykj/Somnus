@@ -5,21 +5,31 @@ export interface Layout {
   id: string;
   kind: "match" | "tournament";
   teamSize: number;
+  // Issue #224: the players per team an event may set (team_size); teamSize
+  // is the default.
+  teamSizes: number[];
   groups: number[][];
 }
 
 export const LAYOUTS: Layout[] = [
-  { id: "match-5v5", kind: "match", teamSize: 5, groups: [[1, 2]] },
+  { id: "match-5v5", kind: "match", teamSize: 5, teamSizes: [5], groups: [[1, 2]] },
   // tournament-6: V1 used 4 per team; the Owner uses it for 3-player squads
   // (Delta Force / Arena Breakout), so the V2 layout is 6 teams × 3.
-  { id: "tournament-6", kind: "tournament", teamSize: 3, groups: [[1, 2, 3], [4, 5, 6]] },
-  { id: "tournament-64-2layer", kind: "tournament", teamSize: 4, groups: [[9, 10, 11, 12, 13, 14, 15, 16], [1, 2, 3, 4, 5, 6, 7, 8]] },
-  { id: "tournament-64-233", kind: "tournament", teamSize: 4, groups: [[11, 12, 13, 14, 15, 16], [5, 6, 7, 8, 9, 10], [1, 2, 3, 4]] },
-  { id: "tournament-64-332", kind: "tournament", teamSize: 4, groups: [[13, 14, 15, 16], [7, 8, 9, 10, 11, 12], [1, 2, 3, 4, 5, 6]] },
+  { id: "tournament-6", kind: "tournament", teamSize: 3, teamSizes: [3, 4], groups: [[1, 2, 3], [4, 5, 6]] },
+  { id: "tournament-64-2layer", kind: "tournament", teamSize: 4, teamSizes: [3, 4], groups: [[9, 10, 11, 12, 13, 14, 15, 16], [1, 2, 3, 4, 5, 6, 7, 8]] },
+  { id: "tournament-64-233", kind: "tournament", teamSize: 4, teamSizes: [3, 4], groups: [[11, 12, 13, 14, 15, 16], [5, 6, 7, 8, 9, 10], [1, 2, 3, 4]] },
+  { id: "tournament-64-332", kind: "tournament", teamSize: 4, teamSizes: [3, 4], groups: [[13, 14, 15, 16], [7, 8, 9, 10, 11, 12], [1, 2, 3, 4, 5, 6]] },
 ];
 
 export function findLayout(id: string | null | undefined): Layout | null {
   return LAYOUTS.find((l) => l.id === id) ?? null;
+}
+
+// The layout with the event's players per team; 0, absent or a size the
+// layout does not offer keeps its default (the pre-flight refuses those).
+export function withTeamSize(layout: Layout, n?: number | null): Layout {
+  if (!n || !layout.teamSizes.includes(n)) return layout;
+  return { ...layout, teamSize: n };
 }
 
 // The configured team order is used only when it is this layout's rows

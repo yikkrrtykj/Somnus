@@ -27,6 +27,8 @@ const (
 	ClassInventory = "inventory" // identity, interfaces, LAG, components, neighbours
 	ClassFDB       = "fdb"       // forwarding table into the bounded cache
 	ClassARP       = "arp"       // IPv4 ARP table into the bounded cache
+	ClassSeatFDB   = "seat_fdb"  // seat lane: FDB + seat ports' ifOperStatus (Issue #227)
+	ClassSeatARP   = "seat_arp"  // seat lane: ARP while the Workspace has seat ports
 )
 
 // Source names.
@@ -84,7 +86,8 @@ type Engine struct {
 	credKey []byte
 
 	mu           sync.Mutex
-	active       map[string]Workspace // applied Workspaces
+	active       map[string]Workspace  // applied Workspaces
+	sources      map[netip.Addr]string // planned address -> workspace ("" when ambiguous)
 	plan         PlanStatus
 	submitted    map[string]obsMemo         // ws|address -> last full observation
 	linkMemo     map[string]linkMemo        // ws|device|local port -> last submitted neighbour
@@ -209,6 +212,7 @@ func (e *Engine) Apply(ctx context.Context, plan Plan) error {
 		}
 	}
 	e.active = want
+	e.sources = sourceIndex(want)
 	e.plan.Generation++
 	e.plan.AppliedAt, e.plan.State = time.Now().UTC().Format(time.RFC3339Nano), "applied"
 	e.plan.LastError, e.plan.LastErrorAt = "", ""
@@ -218,6 +222,33 @@ func (e *Engine) Apply(ctx context.Context, plan Plan) error {
 		e.d.ARP.ForgetWorkspace(id)
 	}
 	return nil
+}
+
+// sourceIndex maps every planned device address to its workspace. An
+// address planned in two workspaces maps to "" so a syslog datagram from it
+// is attributed to neither: guessing would raise one site's alert on another.
+func sourceIndex(active map[string]Workspace) map[netip.Addr]string {
+	out := map[netip.Addr]string{}
+	for id, w := range active {
+		for _, t := range w.Targets {
+			a := t.Address.Unmap()
+			if prev, ok := out[a]; ok && prev != id {
+				out[a] = ""
+				continue
+			}
+			out[a] = id
+		}
+	}
+	return out
+}
+
+// SourceWorkspace reports which active workspace plans the device at addr.
+// Only applied plans count, so a device leaves with its workspace.
+func (e *Engine) SourceWorkspace(addr netip.Addr) (string, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	ws, ok := e.sources[addr.Unmap()]
+	return ws, ok && ws != ""
 }
 
 // PlanRejected records a collection file that could not be read or parsed
@@ -275,8 +306,8 @@ func (e *Engine) version(t Target, class string) string {
 	sort.Strings(caps)
 	mac := hmac.New(sha256.New, e.credKey)
 	fmt.Fprintf(mac, "%s\x00%s", t.Credential.Version, t.Credential.Community)
-	return fmt.Sprintf("%s|%d|%s|%s|%s|%s|%v|%s|%s|%s", class, t.Port, t.Kind, t.Role, t.CredentialName, hex.EncodeToString(mac.Sum(nil)),
-		caps, t.InventoryPeriod, t.FDBPeriod, t.ARPPeriod)
+	return fmt.Sprintf("%s|%d|%s|%s|%s|%s|%v|%s|%s|%s|%v|%v", class, t.Port, t.Kind, t.Role, t.CredentialName, hex.EncodeToString(mac.Sum(nil)),
+		caps, t.InventoryPeriod, t.FDBPeriod, t.ARPPeriod, t.SeatFDB, t.SeatARP)
 }
 
 func timeoutFor(period time.Duration) time.Duration { return min(period/2, 2*time.Minute) }
@@ -309,6 +340,16 @@ func (e *Engine) tasks(w Workspace) []sched.Task {
 			out = append(out, sched.Task{Key: sched.Key{Workspace: w.ID, Source: SourceSNMP, Target: t.Address.String(), Class: ClassARP},
 				Period: arpP, Timeout: timeoutFor(arpP), Version: e.version(t, ClassARP),
 				Run: func(ctx context.Context, info sched.RunInfo) sched.Outcome { return e.runARP(ctx, info, w.ID, t) }})
+		}
+		if t.SeatFDB {
+			out = append(out, sched.Task{Key: sched.Key{Workspace: w.ID, Source: SourceSNMP, Target: t.Address.String(), Class: ClassSeatFDB},
+				Period: SeatFDBPeriod, Timeout: timeoutFor(SeatFDBPeriod), Version: e.version(t, ClassSeatFDB),
+				Run: func(ctx context.Context, info sched.RunInfo) sched.Outcome { return e.runSeatFDB(ctx, info, w.ID, t) }})
+		}
+		if t.SeatARP {
+			out = append(out, sched.Task{Key: sched.Key{Workspace: w.ID, Source: SourceSNMP, Target: t.Address.String(), Class: ClassSeatARP},
+				Period: SeatARPPeriod, Timeout: timeoutFor(SeatARPPeriod), Version: e.version(t, ClassSeatARP),
+				Run: func(ctx context.Context, info sched.RunInfo) sched.Outcome { return e.runSeatARP(ctx, info, w.ID, t) }})
 		}
 	}
 	return out
@@ -636,14 +677,22 @@ func (e *Engine) runFDB(ctx context.Context, info sched.RunInfo, ws string, t Ta
 	if !r.SystemOK {
 		return out
 	}
+	out, _, _ = e.publishFDB(ctx, info, ws, t, r, out)
+	return out
+}
+
+// publishFDB publishes a read FDB table (runFDB, runSeatFDB). published
+// reports that the table was handed to the cache for an active Workspace,
+// attr the run's attribution.
+func (e *Engine) publishFDB(ctx context.Context, info sched.RunInfo, ws string, t Target, r snmp.Report, out sched.Outcome) (sched.Outcome, snmp.FDBAttribution, bool) {
 	sec := r.Sections[snmp.CapFDB]
 	if sec.Status == snmp.SectionUnsupported || sec.Status == snmp.SectionNotRequested {
-		return out
+		return out, snmp.FDBAttribution{}, false
 	}
 	sub, end, ok := e.commit(ctx, info)
 	if !ok {
 		out.Status, out.ErrorCategory = sched.StatusCanceled, "commit_refused"
-		return out
+		return out, snmp.FDBAttribution{}, false
 	}
 	defer end()
 	e.count(e.gaps, "fdb_status_missing", int64(r.FDBStatusMissing))
@@ -653,7 +702,7 @@ func (e *Engine) runFDB(ctx context.Context, info sched.RunInfo, ws string, t Ta
 	if err != nil {
 		e.count(e.counters, "fdb_attribution_errors", 1)
 		out.Status, out.ErrorCategory = sched.StatusError, "attribution"
-		return out
+		return out, snmp.FDBAttribution{}, false
 	}
 	if !attr.Confirmed {
 		e.count(e.gaps, "fdb_unconfirmed_attribution", 1)
@@ -671,7 +720,7 @@ func (e *Engine) runFDB(ctx context.Context, info sched.RunInfo, ws string, t Ta
 		e.count(e.counters, "fdb_publish_refused_inactive", 1)
 		e.d.FDB.ForgetWorkspace(ws)
 		out.Status, out.ErrorCategory = sched.StatusCanceled, "workspace_inactive"
-		return out
+		return out, attr, false
 	}
 	// Only a fully read table may remove entries; anything less adds, and
 	// only within one confirmed device and boot epoch.
@@ -681,7 +730,7 @@ func (e *Engine) runFDB(ctx context.Context, info sched.RunInfo, ws string, t Ta
 		e.count(e.counters, "fdb_publish_withdrawn_inactive", 1)
 		e.d.FDB.ForgetWorkspace(ws)
 		out.Status, out.ErrorCategory = sched.StatusCanceled, "workspace_inactive"
-		return out
+		return out, attr, false
 	}
 	switch {
 	case res.Rejected:
@@ -692,7 +741,7 @@ func (e *Engine) runFDB(ctx context.Context, info sched.RunInfo, ws string, t Ta
 	if res.Truncated {
 		e.count(e.gaps, "fdb_truncated", 1)
 	}
-	return out
+	return out, attr, !res.Rejected
 }
 
 // SetWANSink installs the infra runtime's WAN intake (before Apply).
@@ -904,3 +953,28 @@ func (e *Engine) Status() Status {
 
 // Targets returns the per-task status of one Workspace.
 func (e *Engine) Targets(ws string) []sched.TargetStatus { return e.d.Scheduler.Targets(ws) }
+
+// PortStates reads the operational status of every port of the planned
+// device at addr in ws, by interface name (switch-log recovery check). The
+// device must be in the applied plan: nothing else is ever polled.
+func (e *Engine) PortStates(ctx context.Context, ws string, addr netip.Addr) (map[string]int, error) {
+	e.mu.Lock()
+	var target *Target
+	for _, t := range e.active[ws].Targets {
+		if t.Address.Unmap() == addr.Unmap() {
+			t := t
+			target = &t
+			break
+		}
+	}
+	e.mu.Unlock()
+	if target == nil {
+		return nil, errors.New("device is not in the applied collection plan")
+	}
+	s, err := e.session(ctx, *target)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = s.Close() }()
+	return snmp.PortOperStates(ctx, s)
+}

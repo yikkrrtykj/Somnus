@@ -15,5 +15,6 @@
   "monitor_custom_target_dir": "/var/lib/monitor-v2/targets/custom",
   "monitor_player_target_dir": "/var/lib/monitor-v2/targets/players",
   "monitor_infra_target_dir": "/var/lib/monitor-v2/targets/infra",
-  "infra_snmp_target_dir": "/var/lib/monitor-v2/targets/snmp"
+  "infra_snmp_target_dir": "/var/lib/monitor-v2/targets/snmp",
+  "syslog_listen": "auto"
 }

@@ -63,11 +63,14 @@ func (m Module) Status() string {
 
 // Settings is the typed configuration body.
 type Settings struct {
-	EventName    string  `json:"event_name"`
-	StageLayout  string  `json:"stage_layout"`
-	StageGroups  [][]int `json:"stage_groups"`
-	RemoteOB     Module  `json:"remote_ob"`
-	BusinessVLAN Module  `json:"business_vlan"`
+	EventName   string  `json:"event_name"`
+	StageLayout string  `json:"stage_layout"`
+	StageGroups [][]int `json:"stage_groups"`
+	// StageTeamSize is the players per team (schema 2 bigscreen.team_size;
+	// 0: the layout's default).
+	StageTeamSize int    `json:"stage_team_size,omitempty"`
+	RemoteOB      Module `json:"remote_ob"`
+	BusinessVLAN  Module `json:"business_vlan"`
 	// BigscreenLanguage is the tournament screen's own UI language
 	// (schema 2 bigscreen.language; zh-CN for schema 1), never an
 	// operator's preference (V2.0-C C11).
@@ -224,6 +227,7 @@ type projectionV2 struct {
 	Bigscreen struct {
 		Layout      string            `json:"layout"`
 		StageGroups [][]int           `json:"stage_groups"`
+		TeamSize    int               `json:"team_size"`
 		Language    string            `json:"language"`
 		TeamNames   map[string]string `json:"team_names"`
 	} `json:"bigscreen"`
@@ -247,7 +251,7 @@ func DecodeSettings(schema int, body []byte) (Settings, error) {
 		if err := json.Unmarshal(body, &p); err != nil {
 			return Settings{}, err
 		}
-		return Settings{EventName: p.Basics.EventName, StageLayout: p.Bigscreen.Layout, StageGroups: p.Bigscreen.StageGroups,
+		return Settings{EventName: p.Basics.EventName, StageLayout: p.Bigscreen.Layout, StageGroups: p.Bigscreen.StageGroups, StageTeamSize: p.Bigscreen.TeamSize,
 			RemoteOB: p.RemoteOB, BusinessVLAN: p.BusinessVLAN, BigscreenLanguage: p.Bigscreen.Language, TeamNames: p.Bigscreen.TeamNames}, nil
 	}
 	return Settings{}, errors.New("unsupported configuration schema")

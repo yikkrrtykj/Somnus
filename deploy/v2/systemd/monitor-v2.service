@@ -26,10 +26,11 @@ ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
-# V2 never needs privileges: probes run in Blackbox, the listener is on
-# loopback above port 1024.
-CapabilityBoundingSet=
-AmbientCapabilities=
+# The only privilege is binding switch syslog on UDP 514 (Standalone,
+# syslog_listen "auto"); probes run in Blackbox and the web listener is
+# above port 1024. Shadow mode leaves 514 to V1 and binds nothing low.
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 
 [Install]
 WantedBy=multi-user.target

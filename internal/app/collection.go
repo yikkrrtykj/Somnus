@@ -17,7 +17,7 @@ func (a *App) newCollection() (*collect.Engine, *sched.Scheduler, error) {
 	cfg := sched.DefaultConfig()
 	cfg.Global, cfg.PerWorkspace, cfg.PerSource = a.Config.CollectionConcurrency, a.Config.CollectionConcurrency, a.Config.CollectionConcurrency
 	cfg.QueueLimit = a.Config.CollectionQueueLimit
-	cfg.MinPeriod = collect.MinPeriod
+	cfg.MinPeriod = collect.TaskMinPeriod
 	s, err := sched.New(cfg)
 	if err != nil {
 		return nil, nil, err

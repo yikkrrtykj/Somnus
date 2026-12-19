@@ -3,6 +3,7 @@ package wsconfig_test
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -64,5 +65,71 @@ func TestNotificationSecretsAndPreflight(t *testing.T) {
 	}
 	if pf.OK {
 		t.Fatal("bad notification passed")
+	}
+}
+
+func TestValidateNotificationKnownCategories(t *testing.T) {
+	ok := wsconfig.Notification{Categories: []string{notify.CategoryInfra}, KnownCategories: notify.Categories}
+	if r := wsconfig.ValidateNotification(ok); len(r) != 0 {
+		t.Fatalf("valid known list rejected: %v", r)
+	}
+	for _, known := range [][]string{{"nope"}, {notify.CategoryInfra, notify.CategoryInfra}} {
+		n := wsconfig.Notification{KnownCategories: known}
+		if r := wsconfig.ValidateNotification(n); !slices.Contains(r, "notify_category_invalid") {
+			t.Fatalf("known %v: %v", known, r)
+		}
+	}
+}
+
+// #231：网络事件规则（V1 alerts.syslog_alert_types 等）逐项校验。
+func TestValidateNotificationNetworkEventRules(t *testing.T) {
+	ok := wsconfig.Notification{NetworkEventKinds: &[]string{"mac_flap", "storm_control"},
+		GatewayMACs: []string{"0011.2233.4455", "aa:bb:cc:dd:ee:ff"}, GatewayUplinkPorts: []string{"Gi1/0/48", "Po1"},
+		MACFlapWindowSeconds: 60, MACFlapThreshold: 3}
+	if r := wsconfig.ValidateNotification(ok); len(r) != 0 {
+		t.Fatalf("valid rules rejected: %v", r)
+	}
+	cases := map[string]wsconfig.Notification{
+		"notify_network_kind_invalid":       {NetworkEventKinds: &[]string{"mac_flap", "mac_flap"}},
+		"notify_gateway_mac_invalid":        {GatewayMACs: []string{"not-a-mac"}},
+		"notify_uplink_port_invalid":        {GatewayUplinkPorts: []string{"Gi1/0/1 Gi1/0/2"}},
+		"notify_mac_flap_window_invalid":    {MACFlapWindowSeconds: 5},
+		"notify_mac_flap_threshold_invalid": {MACFlapThreshold: 101},
+	}
+	for want, n := range cases {
+		if r := wsconfig.ValidateNotification(n); !slices.Contains(r, want) {
+			t.Errorf("%s: got %v", want, r)
+		}
+	}
+	if r := wsconfig.ValidateNotification(wsconfig.Notification{NetworkEventKinds: &[]string{"syslog"}}); !slices.Contains(r, "notify_network_kind_invalid") {
+		t.Fatalf("unknown kind accepted: %v", r)
+	}
+}
+
+// An empty network event list (every kind off) survives saving; an absent
+// one stays absent and means the defaults.
+func TestNetworkEventKindsEmptyListIsKept(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		kinds *[]string
+		empty bool
+	}{{"all off", &[]string{}, true}, {"defaults", nil, false}} {
+		a := wsconfig.Default()
+		a.Notifications.Feishu.NetworkEventKinds = tc.kinds
+		raw, err := wsconfig.Encode(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		back, err := wsconfig.Decode(wsconfig.SchemaVersion, raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := back.Notifications.Feishu.EventKinds()
+		if tc.empty && (got == nil || len(got) != 0) {
+			t.Fatalf("%s: kinds = %#v after %s", tc.name, got, raw)
+		}
+		if !tc.empty && (got != nil || strings.Contains(string(raw), "network_event_kinds")) {
+			t.Fatalf("%s: kinds = %#v after %s", tc.name, got, raw)
+		}
 	}
 }
