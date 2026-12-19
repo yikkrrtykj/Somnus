@@ -34,16 +34,20 @@ const (
 	CategoryISPBandwidth = "isp_bandwidth"
 	CategoryWANData      = "wan_data"
 	CategoryResource     = "device_resource"
+	// CategoryNetwork: network security events from device syslog
+	// (cross-patched access ports, MAC flaps, err-disable, BPDU guard,
+	// loopback, storm control).
+	CategoryNetwork = "network"
 )
 
 // Categories lists every category in display order.
 var Categories = []string{CategoryInfra, CategoryPlayerPing, CategoryAPICMP, CategoryAPController,
-	CategoryISPBandwidth, CategoryWANData, CategoryResource}
+	CategoryISPBandwidth, CategoryWANData, CategoryResource, CategoryNetwork}
 
 // DefaultCategories are evaluated when a Workspace names none: every
 // category except player Ping (opt-in, never infrastructure health).
 var DefaultCategories = []string{CategoryInfra, CategoryAPICMP, CategoryAPController,
-	CategoryISPBandwidth, CategoryWANData, CategoryResource}
+	CategoryISPBandwidth, CategoryWANData, CategoryResource, CategoryNetwork}
 
 // LegacyCategories are the categories that existed before the V1-parity
 // alerts were added. A saved category list with no known list was made
@@ -92,6 +96,14 @@ const (
 	ClassWANData      = "wan_data"
 	ClassCPU          = "cpu"
 	ClassMemory       = "memory"
+	// Network event classes (one per V1 syslog card).
+	ClassNetInterconnect = "net_interconnect" // native VLAN mismatch: cross-patched access ports
+	ClassNetMACFlap      = "net_mac_flap"
+	ClassNetGatewayMAC   = "net_gateway_mac"
+	ClassNetErrDisable   = "net_errdisable"
+	ClassNetBPDU         = "net_bpdu"
+	ClassNetLoopback     = "net_loopback"
+	ClassNetStorm        = "net_storm"
 )
 
 // Status of one signal at evaluation time.
@@ -215,6 +227,10 @@ func DefaultClasses() map[string]ClassRule {
 		ClassWANData:      {Sustain: 120 * time.Second, Recover: 0, RequireSeenOK: true},
 		ClassCPU:          {Sustain: 300 * time.Second, Recover: 120 * time.Second},
 		ClassMemory:       {Sustain: 600 * time.Second, Recover: 120 * time.Second},
+		// Network events: the syslog tracker applies V1's correlation and
+		// recovery windows itself, so the evaluator alerts and recovers at once.
+		ClassNetInterconnect: {}, ClassNetMACFlap: {}, ClassNetGatewayMAC: {}, ClassNetErrDisable: {},
+		ClassNetBPDU: {}, ClassNetLoopback: {}, ClassNetStorm: {},
 	}
 }
 

@@ -77,7 +77,10 @@ type App struct {
 	DHCP  *dhcp.Service
 	IPerf *iperf.Runner
 	// Notify evaluates alerts and delivers Feishu notifications (V2.0-E).
-	Notify          *notify.Service
+	Notify *notify.Service
+	// Syslog receives switch logs for network-event alerts and the log
+	// page (V2.1); nil outside serve mode.
+	Syslog          *syslogRuntime
 	Loaded          wsconfig.Tracker
 	last            lastApplied
 	infraPingDir    *ping.InfraTargetDir
@@ -235,6 +238,9 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 	}
 	a.newConfig()
 	a.newDiagnostics()
+	if mode == ModeServe {
+		a.newSyslog()
+	}
 	a.newNotify()
 	a.Exec.Drivers = a.configDrivers()
 	var playersView httpapi.PlayersView
@@ -255,6 +261,10 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 	if a.Ping != nil {
 		pingView = a.Ping
 	}
+	var syslogView httpapi.SyslogView
+	if a.Syslog != nil {
+		syslogView = a.Syslog
+	}
 	var collection httpapi.CollectionView
 	if a.Collection != nil {
 		collection = a.Collection
@@ -265,7 +275,7 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 		Logger: logger, AllowedOrigins: cfg.AllowedOrigins, AllowedHosts: cfg.AllowedHosts, TrustedProxyHeader: cfg.TrustedProxyHeader, SecureCookies: cfg.SecureCookies,
 		Ready: a.ready, Collection: collection, Infra: infraView, Ping: pingView, Custom: a.Custom, History: a.History,
 		Players: playersView, Topology: topoView, TopologyLog: topoLog, Config: a.ConfigSvc,
-		DHCP: a.DHCP, IPerf: a.IPerf, IPerfSettings: a.iperfSettings, WANHistory: wanHistory, Notify: a.Notify,
+		DHCP: a.DHCP, IPerf: a.IPerf, IPerfSettings: a.iperfSettings, WANHistory: wanHistory, Notify: a.Notify, Syslog: syslogView,
 		Live: a.Live, SSE: httpapi.SSEOptions{
 			MaxConnections: cfg.SSEMaxConnections, MaxPerPrincipal: cfg.SSEMaxPerPrincipal,
 			MaxPerWorkspace: cfg.SSEMaxPerWorkspace, MaxEventBytes: cfg.SSEMaxEventBytes,
@@ -347,6 +357,13 @@ func (a *App) Serve(ctx context.Context, ready func(addr string)) error {
 		go func() {
 			defer workers.Done()
 			a.runMonitor(background)
+		}()
+	}
+	if a.Syslog != nil {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			a.runSyslog(background)
 		}()
 	}
 	workers.Add(1)
@@ -467,6 +484,11 @@ func (a *App) prune(ctx context.Context) {
 		}
 		if _, err := a.Notify.Prune(ctx, ws.ID, a.Config.AlertMaxRows); err != nil {
 			a.Logger.Warn("alert retention failed", "workspace", ws.ID, "error", err.Error())
+		}
+	}
+	if a.Syslog != nil {
+		if err := a.Syslog.Store.Prune(ctx, time.Now()); err != nil {
+			a.Logger.Warn("syslog retention failed", "error", err.Error())
 		}
 	}
 }

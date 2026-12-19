@@ -84,7 +84,8 @@ type Engine struct {
 	credKey []byte
 
 	mu           sync.Mutex
-	active       map[string]Workspace // applied Workspaces
+	active       map[string]Workspace  // applied Workspaces
+	sources      map[netip.Addr]string // planned address -> workspace ("" when ambiguous)
 	plan         PlanStatus
 	submitted    map[string]obsMemo         // ws|address -> last full observation
 	linkMemo     map[string]linkMemo        // ws|device|local port -> last submitted neighbour
@@ -208,6 +209,7 @@ func (e *Engine) Apply(ctx context.Context, plan Plan) error {
 		}
 	}
 	e.active = want
+	e.sources = sourceIndex(want)
 	e.plan.Generation++
 	e.plan.AppliedAt, e.plan.State = time.Now().UTC().Format(time.RFC3339Nano), "applied"
 	e.plan.LastError, e.plan.LastErrorAt = "", ""
@@ -217,6 +219,33 @@ func (e *Engine) Apply(ctx context.Context, plan Plan) error {
 		e.d.ARP.ForgetWorkspace(id)
 	}
 	return nil
+}
+
+// sourceIndex maps every planned device address to its workspace. An
+// address planned in two workspaces maps to "" so a syslog datagram from it
+// is attributed to neither: guessing would raise one site's alert on another.
+func sourceIndex(active map[string]Workspace) map[netip.Addr]string {
+	out := map[netip.Addr]string{}
+	for id, w := range active {
+		for _, t := range w.Targets {
+			a := t.Address.Unmap()
+			if prev, ok := out[a]; ok && prev != id {
+				out[a] = ""
+				continue
+			}
+			out[a] = id
+		}
+	}
+	return out
+}
+
+// SourceWorkspace reports which active workspace plans the device at addr.
+// Only applied plans count, so a device leaves with its workspace.
+func (e *Engine) SourceWorkspace(addr netip.Addr) (string, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	ws, ok := e.sources[addr.Unmap()]
+	return ws, ok && ws != ""
 }
 
 // PlanRejected records a collection file that could not be read or parsed

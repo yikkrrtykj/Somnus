@@ -52,6 +52,7 @@ test("Feishu channel form, alerts panel and shadow-mode test notification", asyn
     // and keeps the V1-parity categories on.
     await page.getByTestId("notify-category-player_ping").check();
     await expect(page.getByTestId("notify-category-device_resource")).toBeChecked();
+    await expect(page.getByTestId("notify-category-network")).toBeChecked();
     expect(await draftText(page, "feishu")).toContain('"known_categories"');
     expect(await draftText(page, "feishu")).not.toContain(token);
     await page.getByTestId("save-draft").click();
