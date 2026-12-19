@@ -11,6 +11,8 @@ export interface DraftFeishuBot {
   app_secret?: { $secret?: { set?: boolean } };
   chat?: string;
   lark?: boolean;
+  delete_apply?: boolean;
+  delete_as?: string;
 }
 
 export function parseDraftFeishuBot(text: string): DraftFeishuBot | null {
@@ -50,8 +52,11 @@ export function patchFeishuBot(
   // and checked by pre-flight.
   const appId = cur.app_id;
   if (typeof appId === "string") cur.app_id = appId.trim();
-  for (const k of ["app_id", "chat"]) if (!cur[k]) delete cur[k];
+  const deleteAs = cur.delete_as;
+  if (typeof deleteAs === "string") cur.delete_as = deleteAs.trim();
+  for (const k of ["app_id", "chat", "delete_as"]) if (!cur[k]) delete cur[k];
   if (!cur.lark) delete cur.lark;
+  if (!cur.delete_apply) delete cur.delete_apply;
   cur.enabled = Boolean(cur.enabled);
   notif.feishu_bot = cur;
   obj.notifications = notif;
@@ -138,6 +143,31 @@ export function FeishuBotForm({
       <p className="text-[11px] text-slate-500">
         {t("config.feishuBot.usage")}
       </p>
+      <div className="space-y-1 border-t border-bg-3 pt-2">
+        <span className="font-semibold text-slate-200">{t("config.feishuBot.pendingTitle")}</span>
+        <p className="text-[11px] text-slate-500">{t("config.feishuBot.pendingHint")}</p>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <label className="flex items-center gap-1 self-end pb-2 text-slate-300">
+            <input
+              type="checkbox"
+              data-testid="feishu-bot-delete-apply"
+              checked={Boolean(draft.delete_apply)}
+              onChange={(e) => onPatch({ delete_apply: e.target.checked })}
+            />
+            {t("config.feishuBot.deleteApply")}
+          </label>
+          <label className="space-y-0.5 text-slate-400">
+            <span>{t("config.feishuBot.deleteAs")}</span>
+            <Input
+              autoComplete="off"
+              data-testid="feishu-bot-delete-as"
+              value={draft.delete_as ?? ""}
+              placeholder={t("config.feishuBot.deleteAsPlaceholder")}
+              onChange={(e) => onPatch({ delete_as: e.target.value })}
+            />
+          </label>
+        </div>
+      </div>
     </div>
   );
 }

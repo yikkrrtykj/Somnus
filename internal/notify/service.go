@@ -801,6 +801,32 @@ func (s *Service) Events(ctx context.Context, ws string, limit int) ([]Event, er
 	return out, err
 }
 
+// OpenEvents lists every open event of one category of ws, oldest problem
+// first (the Feishu pending-deletion scan reads the firing ones).
+func (s *Service) OpenEvents(ctx context.Context, ws, category string) ([]Event, error) {
+	out := []Event{}
+	err := s.Store.Read(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT e.id, e.key, e.category, e.subject, e.detail, e.problem_since, e.opened_at, e.resolved_at, e.resolution, coalesce(s.phase, '')
+			FROM alert_events e LEFT JOIN alert_states s ON s.workspace_id=e.workspace_id AND s.event_id=e.id
+			WHERE e.workspace_id=? AND e.category=? AND e.resolved_at IS NULL ORDER BY e.problem_since, e.rowid`, ws, category)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var e Event
+			var detail string
+			if err := rows.Scan(&e.ID, &e.Key, &e.Category, &e.Subject, &detail, &e.ProblemSince, &e.OpenedAt, &e.ResolvedAt, &e.Resolution, &e.Phase); err != nil {
+				return err
+			}
+			_ = json.Unmarshal([]byte(detail), &e.Detail)
+			out = append(out, e)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
 // Prune keeps the newest maxRows resolved events and settled deliveries of
 // ws (open events and pending/sending deliveries are never pruned).
 func (s *Service) Prune(ctx context.Context, ws string, maxRows int) (int64, error) {

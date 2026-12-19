@@ -59,6 +59,13 @@ func ValidateFeishuBot(b *FeishuBot) []string {
 			out = append(out, "notify_bot_chat_not_set")
 		}
 	}
+	u := strings.TrimSpace(b.DeleteAs)
+	if u != b.DeleteAs || utf8.RuneCountInString(u) > 64 || strings.ContainsAny(u, " \r\n\t") {
+		out = append(out, "notify_bot_delete_as_invalid")
+	}
+	if b.DeleteApply && u == "" {
+		out = append(out, "notify_bot_delete_as_not_set")
+	}
 	return out
 }
 

@@ -147,12 +147,21 @@ type Notifications struct {
 // FeishuBot answers "@bot <event> <command>" in one group with inspection
 // cards. AppSecret is a secret ({"$secret": ...}). Chat is the group's
 // oc_ id or its exact name. Lark selects the open.larksuite.com host.
+//
+// Pending deletion (V1 DEVICE_PENDING_DELETE): a switch alerting offline
+// for 48 hours is put to the group with keep/delete buttons. DeleteApply
+// false (the default) is a dry run: "确认删除" only says what would be
+// removed. DeleteApply true removes the switch from the configuration
+// with the rights of the V2 user DeleteAs, who must be allowed to write
+// the configuration; the press is audited with the Feishu operator.
 type FeishuBot struct {
-	Enabled   bool            `json:"enabled"`
-	AppID     string          `json:"app_id,omitempty"`
-	AppSecret json.RawMessage `json:"app_secret,omitempty"`
-	Chat      string          `json:"chat,omitempty"`
-	Lark      bool            `json:"lark,omitempty"`
+	Enabled     bool            `json:"enabled"`
+	AppID       string          `json:"app_id,omitempty"`
+	AppSecret   json.RawMessage `json:"app_secret,omitempty"`
+	Chat        string          `json:"chat,omitempty"`
+	Lark        bool            `json:"lark,omitempty"`
+	DeleteApply bool            `json:"delete_apply,omitempty"`
+	DeleteAs    string          `json:"delete_as,omitempty"`
 }
 
 // DHCPSource is the Workspace's DHCP server for the read-only pool view
