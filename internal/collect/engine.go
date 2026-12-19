@@ -27,6 +27,8 @@ const (
 	ClassInventory = "inventory" // identity, interfaces, LAG, components, neighbours
 	ClassFDB       = "fdb"       // forwarding table into the bounded cache
 	ClassARP       = "arp"       // IPv4 ARP table into the bounded cache
+	ClassSeatFDB   = "seat_fdb"  // seat lane: FDB + seat ports' ifOperStatus (Issue #227)
+	ClassSeatARP   = "seat_arp"  // seat lane: ARP while the Workspace has seat ports
 )
 
 // Source names.
@@ -299,8 +301,8 @@ func (e *Engine) version(t Target, class string) string {
 	sort.Strings(caps)
 	mac := hmac.New(sha256.New, e.credKey)
 	fmt.Fprintf(mac, "%s\x00%s", t.Credential.Version, t.Credential.Community)
-	return fmt.Sprintf("%s|%d|%s|%s|%s|%s|%v|%s|%s|%s", class, t.Port, t.Kind, t.Role, t.CredentialName, hex.EncodeToString(mac.Sum(nil)),
-		caps, t.InventoryPeriod, t.FDBPeriod, t.ARPPeriod)
+	return fmt.Sprintf("%s|%d|%s|%s|%s|%s|%v|%s|%s|%s|%v|%v", class, t.Port, t.Kind, t.Role, t.CredentialName, hex.EncodeToString(mac.Sum(nil)),
+		caps, t.InventoryPeriod, t.FDBPeriod, t.ARPPeriod, t.SeatFDB, t.SeatARP)
 }
 
 func timeoutFor(period time.Duration) time.Duration { return min(period/2, 2*time.Minute) }
@@ -333,6 +335,16 @@ func (e *Engine) tasks(w Workspace) []sched.Task {
 			out = append(out, sched.Task{Key: sched.Key{Workspace: w.ID, Source: SourceSNMP, Target: t.Address.String(), Class: ClassARP},
 				Period: arpP, Timeout: timeoutFor(arpP), Version: e.version(t, ClassARP),
 				Run: func(ctx context.Context, info sched.RunInfo) sched.Outcome { return e.runARP(ctx, info, w.ID, t) }})
+		}
+		if t.SeatFDB {
+			out = append(out, sched.Task{Key: sched.Key{Workspace: w.ID, Source: SourceSNMP, Target: t.Address.String(), Class: ClassSeatFDB},
+				Period: SeatFDBPeriod, Timeout: timeoutFor(SeatFDBPeriod), Version: e.version(t, ClassSeatFDB),
+				Run: func(ctx context.Context, info sched.RunInfo) sched.Outcome { return e.runSeatFDB(ctx, info, w.ID, t) }})
+		}
+		if t.SeatARP {
+			out = append(out, sched.Task{Key: sched.Key{Workspace: w.ID, Source: SourceSNMP, Target: t.Address.String(), Class: ClassSeatARP},
+				Period: SeatARPPeriod, Timeout: timeoutFor(SeatARPPeriod), Version: e.version(t, ClassSeatARP),
+				Run: func(ctx context.Context, info sched.RunInfo) sched.Outcome { return e.runSeatARP(ctx, info, w.ID, t) }})
 		}
 	}
 	return out
@@ -659,14 +671,22 @@ func (e *Engine) runFDB(ctx context.Context, info sched.RunInfo, ws string, t Ta
 	if !r.SystemOK {
 		return out
 	}
+	out, _, _ = e.publishFDB(ctx, info, ws, t, r, out)
+	return out
+}
+
+// publishFDB publishes a read FDB table (runFDB, runSeatFDB). published
+// reports that the table was handed to the cache for an active Workspace,
+// attr the run's attribution.
+func (e *Engine) publishFDB(ctx context.Context, info sched.RunInfo, ws string, t Target, r snmp.Report, out sched.Outcome) (sched.Outcome, snmp.FDBAttribution, bool) {
 	sec := r.Sections[snmp.CapFDB]
 	if sec.Status == snmp.SectionUnsupported || sec.Status == snmp.SectionNotRequested {
-		return out
+		return out, snmp.FDBAttribution{}, false
 	}
 	sub, end, ok := e.commit(ctx, info)
 	if !ok {
 		out.Status, out.ErrorCategory = sched.StatusCanceled, "commit_refused"
-		return out
+		return out, snmp.FDBAttribution{}, false
 	}
 	defer end()
 	e.count(e.gaps, "fdb_status_missing", int64(r.FDBStatusMissing))
@@ -676,7 +696,7 @@ func (e *Engine) runFDB(ctx context.Context, info sched.RunInfo, ws string, t Ta
 	if err != nil {
 		e.count(e.counters, "fdb_attribution_errors", 1)
 		out.Status, out.ErrorCategory = sched.StatusError, "attribution"
-		return out
+		return out, snmp.FDBAttribution{}, false
 	}
 	if !attr.Confirmed {
 		e.count(e.gaps, "fdb_unconfirmed_attribution", 1)
@@ -694,7 +714,7 @@ func (e *Engine) runFDB(ctx context.Context, info sched.RunInfo, ws string, t Ta
 		e.count(e.counters, "fdb_publish_refused_inactive", 1)
 		e.d.FDB.ForgetWorkspace(ws)
 		out.Status, out.ErrorCategory = sched.StatusCanceled, "workspace_inactive"
-		return out
+		return out, attr, false
 	}
 	// Only a fully read table may remove entries; anything less adds, and
 	// only within one confirmed device and boot epoch.
@@ -704,7 +724,7 @@ func (e *Engine) runFDB(ctx context.Context, info sched.RunInfo, ws string, t Ta
 		e.count(e.counters, "fdb_publish_withdrawn_inactive", 1)
 		e.d.FDB.ForgetWorkspace(ws)
 		out.Status, out.ErrorCategory = sched.StatusCanceled, "workspace_inactive"
-		return out
+		return out, attr, false
 	}
 	switch {
 	case res.Rejected:
@@ -715,7 +735,7 @@ func (e *Engine) runFDB(ctx context.Context, info sched.RunInfo, ws string, t Ta
 	if res.Truncated {
 		e.count(e.gaps, "fdb_truncated", 1)
 	}
-	return out
+	return out, attr, !res.Rejected
 }
 
 // SetWANSink installs the infra runtime's WAN intake (before Apply).
