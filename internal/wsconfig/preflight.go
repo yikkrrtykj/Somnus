@@ -545,6 +545,13 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 	} else if f.Enabled {
 		add("notifications", CheckPass, "", nil)
 	}
+	if codes := ValidateFeishuBot(cand.Notifications.FeishuBot); len(codes) > 0 {
+		for _, c := range codes {
+			fail("notifications.feishu_bot", c, nil)
+		}
+	} else if b := cand.Notifications.FeishuBot; b != nil && b.Enabled {
+		add("notifications.feishu_bot", CheckPass, "", nil)
+	}
 
 	// Evidence completeness: a source that could not be read never counts
 	// as "no conflict" (UNKNOWN fails closed).

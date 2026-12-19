@@ -92,6 +92,7 @@ type Engine struct {
 	submitted    map[string]obsMemo         // ws|address -> last full observation
 	linkMemo     map[string]linkMemo        // ws|device|local port -> last submitted neighbour
 	seatPorts    map[string]seatDevicePorts // ws|address -> discovered ifAlias seat ports
+	stacks       map[string]StackStatus     // ws|address -> latest StackWise read
 	counters     map[string]int64           // fixed counter names
 	gaps         map[string]int64           // evidence gaps by fixed reason
 	verdicts     map[string]int64           // boot epoch verdicts
@@ -150,7 +151,7 @@ func NewEngine(d Deps) *Engine {
 		panic(err) // crypto/rand failure is unrecoverable
 	}
 	return &Engine{d: d, credKey: key, active: map[string]Workspace{}, plan: PlanStatus{State: "none"}, submitted: map[string]obsMemo{},
-		linkMemo: map[string]linkMemo{}, seatPorts: map[string]seatDevicePorts{}, counters: map[string]int64{}, gaps: map[string]int64{},
+		linkMemo: map[string]linkMemo{}, seatPorts: map[string]seatDevicePorts{}, stacks: map[string]StackStatus{}, counters: map[string]int64{}, gaps: map[string]int64{},
 		verdicts: map[string]int64{}, qualities: map[string]int64{}, dispositions: map[string]int64{}}
 }
 
@@ -268,6 +269,7 @@ func (e *Engine) forgetTargetLocked(ws, address string) {
 	key := ws + "|" + address
 	delete(e.submitted, key)
 	delete(e.seatPorts, key)
+	delete(e.stacks, key)
 	e.d.Epochs.Forget(key)
 	e.d.FDB.Forget(ws, address)
 	e.d.ARP.Forget(ws, address)
@@ -281,6 +283,9 @@ func (e *Engine) forgetLostCapsLocked(ws string, old, cur Target) {
 	addr := old.Address.String()
 	if lost(snmp.CapIfMIB) {
 		delete(e.seatPorts, ws+"|"+addr)
+	}
+	if lost(snmp.CapStackWise) {
+		delete(e.stacks, ws+"|"+addr)
 	}
 	if lost(snmp.CapFDB) {
 		e.d.FDB.Forget(ws, addr)
@@ -475,6 +480,7 @@ func (e *Engine) runInventory(ctx context.Context, info sched.RunInfo, ws string
 	}
 	defer end()
 	address := t.Address.String()
+	e.recordStack(ws, address, r)
 	e.seedEpoch(sub, ws, address)
 	// B2-R03: the WAN evidence is handed over only after this run's
 	// identity intake decided (accepted, isolated, late or failed), so a

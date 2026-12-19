@@ -1,0 +1,275 @@
+package app
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"sort"
+	"time"
+
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/feishubot"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+)
+
+// Feishu bot (V1 feishu_bridge): each active Workspace with an enabled bot
+// reads its group every botPollInterval and answers "@bot <event>
+// <command>" with inspection cards. It runs only when notifications may
+// leave the process (not shadow mode, NotificationsEnabled): otherwise no
+// client is ever created.
+const (
+	botPollInterval = 5 * time.Second
+	botMaxBackoff   = 5 * time.Minute
+	botTickTimeout  = 30 * time.Second
+)
+
+type botState struct {
+	fingerprint string
+	api         feishubot.API
+	poller      *feishubot.Poller
+	event, lang string
+	failures    int
+	next        time.Time
+	lastErr     string
+}
+
+// botRunner holds one poller per Workspace. Its dependencies are functions
+// so tests run it without a server or Feishu.
+type botRunner struct {
+	scopes  func(ctx context.Context) ([]string, error)
+	config  func(ctx context.Context, ws string) (wsconfig.Aggregate, error)
+	open    func(ws, path string, raw json.RawMessage) (string, bool, error)
+	network func(ws string, now time.Time) feishubot.Network
+	newAPI  func(lark bool, appID, secret string) feishubot.API
+	warn    func(msg string, args ...any)
+	now     func() time.Time
+	loc     *time.Location
+	bots    map[string]*botState
+}
+
+func (a *App) runFeishuBot(ctx context.Context) {
+	timeout := a.Config.NotifySendTimeout.D()
+	r := &botRunner{
+		scopes: func(ctx context.Context) ([]string, error) {
+			list, err := a.Workspaces.List(ctx, nil)
+			if err != nil {
+				return nil, err
+			}
+			var out []string
+			for _, ws := range list {
+				if ws.Lifecycle == workspace.StateActive {
+					out = append(out, ws.ID)
+				}
+			}
+			return out, nil
+		},
+		config: func(ctx context.Context, ws string) (wsconfig.Aggregate, error) {
+			agg, _, err := a.ConfigSvc.ActiveSealed(ctx, ws)
+			return agg, err
+		},
+		open: func(ws, path string, raw json.RawMessage) (string, bool, error) {
+			return wsconfig.OpenField(a.sealer(), ws, path, raw)
+		},
+		network: func(ws string, now time.Time) feishubot.Network {
+			var v *ping.View
+			if a.Ping != nil {
+				v, _ = a.Ping.Get(ws)
+			}
+			var stacks []collect.StackStatus
+			if a.Collection != nil {
+				stacks = a.Collection.Stacks(ws)
+			}
+			return networkOf(v, stacks, now)
+		},
+		newAPI: func(lark bool, appID, secret string) feishubot.API {
+			return feishubot.New(lark, appID, secret, timeout)
+		},
+		warn: a.Logger.Warn,
+		now:  time.Now,
+		loc:  time.Local,
+		bots: map[string]*botState{},
+	}
+	tick := time.NewTicker(botPollInterval)
+	defer tick.Stop()
+	for {
+		r.tick(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func botFingerprint(b *wsconfig.FeishuBot, secret, event, lang string) string {
+	h := sha256.New()
+	for _, s := range []string{b.AppID, secret, b.Chat, boolWord(b.Lark), event, lang} {
+		h.Write([]byte(s))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func boolWord(b bool) string {
+	if b {
+		return "lark"
+	}
+	return "feishu"
+}
+
+// tick refreshes the pollers from the applied configurations and polls
+// each one that is due. A Workspace whose bot was turned off, changed or
+// deactivated loses its poller; a new poller starts by skipping the
+// group's history.
+func (r *botRunner) tick(ctx context.Context) {
+	ids, err := r.scopes(ctx)
+	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			r.warn("feishu bot: workspace list failed", "error", err.Error())
+		}
+		return
+	}
+	want := map[string]bool{}
+	for _, ws := range ids {
+		agg, err := r.config(ctx, ws)
+		if err != nil {
+			continue // no applied configuration: no bot
+		}
+		b := agg.Notifications.FeishuBot
+		if b == nil || !b.Enabled || len(wsconfig.ValidateFeishuBot(b)) > 0 {
+			continue
+		}
+		secret, ok, err := r.open(ws, wsconfig.PathFeishuBotSecret, b.AppSecret)
+		if err != nil || !ok {
+			continue
+		}
+		want[ws] = true
+		lang := agg.Notifications.Feishu.Language
+		fp := botFingerprint(b, secret, agg.Basics.EventName, lang)
+		if s := r.bots[ws]; s == nil || s.fingerprint != fp {
+			api := r.newAPI(b.Lark, b.AppID, secret)
+			r.bots[ws] = &botState{fingerprint: fp, api: api, event: agg.Basics.EventName, lang: lang,
+				poller: &feishubot.Poller{API: api, Chat: b.Chat, Event: agg.Basics.EventName}}
+		}
+	}
+	for ws := range r.bots {
+		if !want[ws] {
+			delete(r.bots, ws)
+		}
+	}
+	keys := make([]string, 0, len(r.bots))
+	for ws := range r.bots {
+		keys = append(keys, ws)
+	}
+	sort.Strings(keys)
+	for _, ws := range keys {
+		if ctx.Err() != nil {
+			return
+		}
+		r.poll(ctx, ws, r.bots[ws])
+	}
+}
+
+func (r *botRunner) poll(ctx context.Context, ws string, s *botState) {
+	now := r.now()
+	if now.Before(s.next) {
+		return
+	}
+	c, cancel := context.WithTimeout(ctx, botTickTimeout)
+	defer cancel()
+	reqs, err := s.poller.Poll(c)
+	if err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		s.failures++
+		back := botPollInterval << min(s.failures, 6)
+		s.next = now.Add(min(back, botMaxBackoff))
+		// The same failure is logged once, not every few seconds. The
+		// error never holds the secret.
+		if msg := err.Error(); msg != s.lastErr {
+			s.lastErr = msg
+			r.warn("feishu bot: reading the group failed", "workspace", ws, "error", msg)
+		}
+		return
+	}
+	if s.lastErr != "" {
+		r.warn("feishu bot: reading the group works again", "workspace", ws)
+	}
+	s.failures, s.next, s.lastErr = 0, time.Time{}, ""
+	for _, q := range reqs {
+		for _, card := range r.answer(ws, s, q, now) {
+			if err := s.api.Reply(c, q.MessageID, card); err != nil {
+				if ctx.Err() == nil {
+					r.warn("feishu bot: reply failed", "workspace", ws, "command", q.Kind, "error", err.Error())
+				}
+				break
+			}
+		}
+	}
+}
+
+// answer builds the cards for one command. Commands whose data V2 does not
+// collect yet say so instead of guessing.
+func (r *botRunner) answer(ws string, s *botState, q feishubot.Request, now time.Time) []map[string]any {
+	switch q.Kind {
+	case feishubot.KindHelp:
+		return []map[string]any{feishubot.HelpCard(s.lang, s.event, feishubot.Available, "")}
+	case feishubot.KindNetwork:
+		return feishubot.NetworkCards(r.network(ws, now), s.lang, s.event, r.loc)
+	case feishubot.KindFiber, feishubot.KindUplink, feishubot.KindPending:
+		return []map[string]any{feishubot.TextCard(s.lang, s.event, feishubot.NotReady(s.lang))}
+	default:
+		return []map[string]any{feishubot.HelpCard(s.lang, s.event, feishubot.Available, feishubot.Unknown(s.lang))}
+	}
+}
+
+// networkOf is the network inspection's data: every infrastructure Ping
+// target the Workspace counts (ISP lines, players, APs and custom targets
+// are not network devices here) and the latest StackWise reads. A result
+// that is stale or out of scope is unknown, as in the alerts.
+func networkOf(v *ping.View, stacks []collect.StackStatus, now time.Time) feishubot.Network {
+	n := feishubot.Network{At: now}
+	names := map[string]string{}
+	if v != nil {
+		viewValid := validAt(v.ValidUntil, now)
+		for _, t := range v.Targets {
+			if !t.InfraCounted || t.Group == ping.GroupISP || t.Group == ping.GroupPlayer || t.Group == ping.GroupAP || t.Group == ping.GroupCustom {
+				continue
+			}
+			st := feishubot.StateUnknown
+			if viewValid && t.Scope == "ok" && t.ValidUntil != nil && validAt(*t.ValidUntil, now) {
+				switch t.State {
+				case "down":
+					st = feishubot.StateDown
+				case "up", "degraded":
+					st = feishubot.StateUp
+				}
+			}
+			n.Devices = append(n.Devices, feishubot.Device{Name: t.Name, Address: t.Address, State: st})
+			if _, ok := names[t.Address]; !ok && t.Name != "" {
+				names[t.Address] = t.Name
+			}
+		}
+	}
+	for _, s := range stacks {
+		st := feishubot.Stack{Name: names[s.Address], Address: s.Address, Ring: s.Ring, Expected: s.Expected}
+		if !s.Fresh(now) {
+			p := s.Period
+			if p <= 0 {
+				p = collect.DefaultInventoryPeriod
+			}
+			// Past the window by at least a minute, so the card never says 0.
+			st.StaleFor = max(now.Sub(s.At)-collect.StaleAfter*p, time.Minute)
+		}
+		for _, m := range s.Members {
+			st.Members = append(st.Members, feishubot.StackMember{Number: m.Number, Role: m.Role, State: m.State})
+		}
+		n.Stacks = append(n.Stacks, st)
+	}
+	return n
+}

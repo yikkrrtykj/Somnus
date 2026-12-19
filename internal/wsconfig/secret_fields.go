@@ -27,6 +27,9 @@ func SecretFieldPaths(a Aggregate) map[string]json.RawMessage {
 		"/diagnostics/dhcp/password":        a.Diagnostics.DHCP.Password,
 		"/diagnostics/dhcp/enable_password": a.Diagnostics.DHCP.EnablePassword,
 	}
+	if b := a.Notifications.FeishuBot; b != nil {
+		out[PathFeishuBotSecret] = b.AppSecret
+	}
 	return out
 }
 

@@ -11,6 +11,7 @@ import { Badge, type Tone } from "@/components/ui/badge";
 import { ErrorText } from "@/components/ErrorText";
 import { useDHCPActions } from "@/live/diagnostics";
 import { NotifyForm, parseDraftFeishu, patchFeishu } from "./NotifyForm";
+import { FeishuBotForm, parseDraftFeishuBot, patchFeishuBot } from "./FeishuBotForm";
 import { useEnum } from "@/proto/enum";
 import { fmtStampDateTime } from "@/proto/format";
 import { setParam, useHashRoute } from "@/proto/time";
@@ -114,6 +115,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
   const [dhcpEnablePassword, setDhcpEnablePassword] = useState("");
   const [notifyWebhook, setNotifyWebhook] = useState("");
   const [notifySign, setNotifySign] = useState("");
+  const [botSecret, setBotSecret] = useState("");
   const [bound, setBound] = useState<BoundPreflight>();
   const [pending, setPending] = useState<PendingApply | null>(() => loadJSON<PendingApply>(pendingKey));
   const [trackedId, setTrackedId] = useState<string | null>(() => loadJSON<string>(trackedKey));
@@ -125,13 +127,14 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
     setDhcpEnablePassword("");
     setNotifyWebhook("");
     setNotifySign("");
+    setBotSecret("");
     if (!draft) return;
     setText(JSON.stringify(draft.body, null, 2));
     setLoaded(`${draft.id}@${draft.version}`);
   }, [draft?.id, draft?.version, ws]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Unsaved: the editor differs from the saved draft version it shows, or a write-only password was entered.
-  const hasSecretEdit = dhcpPassword !== "" || dhcpEnablePassword !== "" || notifyWebhook !== "" || notifySign !== "";
+  const hasSecretEdit = dhcpPassword !== "" || dhcpEnablePassword !== "" || notifyWebhook !== "" || notifySign !== "" || botSecret !== "";
   const dirty = !!draft && loaded === draftKey && (text !== JSON.stringify(draft.body, null, 2) || hasSecretEdit);
   useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
   useEffect(() => {
@@ -240,6 +243,15 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
 
   const dhcpDraft = parseDraftDHCP(text);
   const feishuDraft = parseDraftFeishu(text);
+  const botDraft = parseDraftFeishuBot(text);
+  const updateBot = (patch: Parameters<typeof patchFeishuBot>[1]) => {
+    try {
+      setText(patchFeishuBot(text, patch));
+      setJsonError(false);
+    } catch {
+      setJsonError(true);
+    }
+  };
   const updateFeishu = (patch: Parameters<typeof patchFeishu>[1]) => {
     try {
       setText(patchFeishu(text, patch));
@@ -291,6 +303,9 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
       if ((notifyWebhook !== "" || notifySign !== "") && body && typeof body === "object") {
         body = JSON.parse(patchFeishu(text, {}, { webhook: notifyWebhook, sign: notifySign })) as Record<string, unknown>;
       }
+      if (botSecret !== "" && body && typeof body === "object") {
+        body = JSON.parse(patchFeishuBot(JSON.stringify(body), {}, botSecret)) as Record<string, unknown>;
+      }
       if ((dhcpPassword !== "" || dhcpEnablePassword !== "") && body && typeof body === "object") {
         const diag = (body.diagnostics && typeof body.diagnostics === "object" ? { ...(body.diagnostics as Record<string, unknown>) } : { dhcp: {}, iperf: { enabled: false } }) as Record<string, unknown>;
         const cur = (diag.dhcp && typeof diag.dhcp === "object" ? { ...(diag.dhcp as DraftDHCP) } : {}) as DraftDHCP;
@@ -305,6 +320,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
       setDhcpEnablePassword("");
       setNotifyWebhook("");
       setNotifySign("");
+      setBotSecret("");
       return body;
     } catch {
       setJsonError(true);
@@ -495,6 +511,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
           {mod === "identity" ? linkCard(t("config.mod.identity"), t("config.form.identityNote"), "identity", "config-identity-link") : null}
           {mod === "import" ? linkCard(t("config.mod.import"), t("config.form.importNote"), "import", "config-import-link") : null}
           {draft && mod === "feishu" && feishuDraft ? <NotifyForm draft={feishuDraft} onPatch={updateFeishu} webhook={notifyWebhook} setWebhook={setNotifyWebhook} sign={notifySign} setSign={setNotifySign} /> : null}
+          {draft && mod === "feishu" && botDraft ? <FeishuBotForm draft={botDraft} onPatch={updateBot} secret={botSecret} setSecret={setBotSecret} /> : null}
           {draft && mod === "dhcp" ? (
             <>
               {dhcpDraft ? (
