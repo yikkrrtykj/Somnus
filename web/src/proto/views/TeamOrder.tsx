@@ -6,7 +6,7 @@ import { roleFor, useSession } from "@/lib/session";
 import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ErrorText";
 import { cn } from "@/lib/utils";
-import { LAYOUTS, teamName } from "@/live/layouts";
+import { LAYOUTS, teamName, withTeamSize } from "@/live/layouts";
 import { checkTeamName, mergeTeamNames, parseTeamNames, type ImportRow } from "@/live/teamNames";
 import { TimeProvider } from "../time";
 import { TournamentScreen, layoutById, rowsFor } from "./Bigscreen";
@@ -17,6 +17,9 @@ import { TournamentScreen, layoutById, rowsFor } from "./Bigscreen";
 //   - Layout (teams, seats per team): changes the seat runtime, so it is a
 //     configuration draft (diff → pre-flight → apply).
 //   - Team positions on the stage (stage_groups / players.team_order) and
+//   - players per team on layouts that offer more than one (Issue #224:
+//     3 or 4 players on the tournament layouts; bigscreen.team_size /
+//     players.team_size) and
 //   - team display names (bigscreen.team_names) are display metadata
 //     (RC.4 H): saved through the server's display path, which runs the
 //     same transaction (revision, pre-flight, apply, audit) at once.
@@ -26,6 +29,7 @@ interface WorkspaceDetail {
   workspace?: { name: string; lifecycle_generation: number };
   stage_layout?: string;
   stage_groups?: number[][];
+  team_size?: number;
 }
 
 export function useEventLayout(ws?: string) {
@@ -35,7 +39,7 @@ export function useEventLayout(ws?: string) {
     queryFn: ({ signal }) => api<WorkspaceDetail>("GET", `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}`, undefined, signal),
   });
   const id = q.data?.stage_layout;
-  return { configured: id && LAYOUTS.some((l) => l.id === id) ? id : null, groups: q.data?.stage_groups ?? null, loading: q.isLoading };
+  return { configured: id && LAYOUTS.some((l) => l.id === id) ? id : null, groups: q.data?.stage_groups ?? null, teamSize: q.data?.team_size ?? 0, loading: q.isLoading };
 }
 
 interface Active {
@@ -49,6 +53,8 @@ interface DisplayResult {
   operation: { id: string; to_revision: number; state: string; error_reason?: string } | null;
   repeated: boolean;
 }
+
+type DisplayChange = { team_names?: Record<string, string>; stage_groups?: number[][]; team_size?: number };
 
 const FINAL = new Set(["applied", "recovered", "failed", "recovery_failed"]);
 
@@ -65,7 +71,7 @@ function useDisplayApply(ws: string) {
   return useMutation({
     // Done means applied: the operation is followed until the runtime has
     // confirmed it (a position change waits for the players' next view).
-    mutationFn: async (change: { team_names?: Record<string, string>; stage_groups?: number[][] }) => {
+    mutationFn: async (change: DisplayChange) => {
       const active = await api<Active>("GET", base);
       const r = await api<DisplayResult>("POST", `${base}/display`, { expected_revision: active.revision.revision, request_key: newKey(), ...change });
       let op = r.operation;
@@ -92,7 +98,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 export function StageSetup({ ws, onDirty }: { ws: string; onDirty?: (dirty: boolean) => void }) {
   const { t } = useTranslation();
-  const { configured, groups, loading } = useEventLayout(ws);
+  const { configured, groups, teamSize: configuredSize, loading } = useEventLayout(ws);
   const base = `/api/v2/workspaces/${encodeURIComponent(ws)}/config`;
   const active = useQuery({ queryKey: ["config-active", ws], queryFn: ({ signal }) => api<Active>("GET", base, undefined, signal) });
   const savedNames = useMemo(() => active.data?.config.bigscreen?.team_names ?? {}, [active.data]);
@@ -106,6 +112,14 @@ export function StageSetup({ ws, onDirty }: { ws: string; onDirty?: (dirty: bool
   const initialKey = JSON.stringify(initial);
   useEffect(() => setRows(JSON.parse(initialKey) as number[][]), [initialKey]);
   const orderDirty = !same(rows, initial);
+  // Players per team: the applied size on the event layout, else the
+  // layout's default, until one is picked.
+  const [pickedSize, setPickedSize] = useState<number | null>(null);
+  const savedSize = configured ? withTeamSize(layoutById(configured), configuredSize).teamSize : 0;
+  const size = withTeamSize(layout, pickedSize ?? (layout.id === configured ? configuredSize : 0)).teamSize;
+  // Stored as 0 (the layout's default) or the size the layout offers.
+  const sizeValue = size === layout.teamSize ? 0 : size;
+  const sizeDirty = !layoutChanged && size !== savedSize;
   // Team names being edited (the layout's teams; others are kept as saved).
   const [names, setNames] = useState<Record<string, string>>({});
   const savedKey = JSON.stringify(savedNames);
@@ -121,7 +135,7 @@ export function StageSetup({ ws, onDirty }: { ws: string; onDirty?: (dirty: bool
     return out;
   }, [names, savedNames, teams]);
   const namesDirty = !same(sortKeys(edited), sortKeys(savedNames));
-  const dirty = layoutChanged ? configured !== null || orderDirty : orderDirty || namesDirty;
+  const dirty = layoutChanged ? configured !== null || orderDirty : orderDirty || namesDirty || sizeDirty;
   useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
   useEffect(() => () => onDirty?.(false), [onDirty]);
   const name = (id: string) => t(`proto.layouts.${id}` as "proto.layouts.match-5v5");
@@ -148,9 +162,15 @@ export function StageSetup({ ws, onDirty }: { ws: string; onDirty?: (dirty: bool
     mutationFn: async () => {
       const act = await api<Active>("GET", base);
       const body = structuredClone(act.config);
-      body.bigscreen = { ...(body.bigscreen ?? {}), layout: layout.id, stage_groups: rows };
-      // Keep the seat runtime on the same stage (pre-flight warns otherwise).
-      if (body.monitor?.players) body.monitor = { ...body.monitor, players: { ...body.monitor.players, layout: layout.id, team_order: rows.flat() } };
+      const bs: Record<string, unknown> = { ...(body.bigscreen ?? {}), layout: layout.id, stage_groups: rows, team_size: sizeValue };
+      if (!sizeValue) delete bs.team_size;
+      body.bigscreen = bs;
+      // Keep the seat runtime on the same stage (pre-flight refuses otherwise).
+      if (body.monitor?.players) {
+        const pl: Record<string, unknown> = { ...body.monitor.players, layout: layout.id, team_order: rows.flat(), team_size: sizeValue };
+        if (!sizeValue) delete pl.team_size;
+        body.monitor = { ...body.monitor, players: pl };
+      }
       return api<{ id: string }>("POST", `${base}/drafts`, { expected_version: 0, base_revision: act.revision.revision, body });
     },
     onSuccess: (d) => {
@@ -158,7 +178,7 @@ export function StageSetup({ ws, onDirty }: { ws: string; onDirty?: (dirty: bool
       window.location.hash = `#/admin?tab=config&draft=${encodeURIComponent(d.id)}`;
     },
   });
-  const applyDisplay = (change: { team_names?: Record<string, string>; stage_groups?: number[][] }, what: string) => {
+  const applyDisplay = (change: DisplayChange, what: string) => {
     setDone(null);
     display.mutate(change, { onSuccess: (r) =>
         setDone(
@@ -202,6 +222,26 @@ export function StageSetup({ ws, onDirty }: { ws: string; onDirty?: (dirty: bool
               </button>
             ))}
           </div>
+          {layout.teamSizes.length > 1 ? (
+            <div className="mb-2 flex flex-wrap items-center gap-1" role="radiogroup" aria-label={t("proto.stage.teamSize")} data-testid="stage-team-size">
+              <span className="w-14 shrink-0 text-slate-500">{t("proto.stage.teamSize")}</span>
+              {layout.teamSizes.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  role="radio"
+                  aria-checked={size === n}
+                  className={cn("inline-flex h-7 items-center gap-1 rounded border px-2", size === n ? "border-sky-500/60 bg-bg-3 text-slate-100" : "border-bg-3 text-slate-400 hover:bg-bg-2")}
+                  onClick={() => setPickedSize(n)}
+                  data-testid={`stage-team-size-${n}`}
+                  data-configured={!layoutChanged && n === savedSize ? "true" : "false"}
+                >
+                  {!layoutChanged && n === savedSize ? <span className="h-1.5 w-1.5 rounded-full bg-sky-400" aria-hidden /> : null}
+                  {t("proto.stage.players", { n })}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <div className="grid gap-1">
             {rows.map((row, ri) => (
               <div key={ri} className="flex flex-wrap items-center gap-1" data-testid={`order-row-${ri}`}>
@@ -231,8 +271,19 @@ export function StageSetup({ ws, onDirty }: { ws: string; onDirty?: (dirty: bool
                 {t("proto.stage.save")}
               </Button>
             ) : (
-              <Button size="sm" disabled={!orderDirty || display.isPending} onClick={() => applyDisplay({ stage_groups: rows }, t("proto.stage.positions"))} data-testid="order-apply" aria-busy={display.isPending}>
-                {t("proto.stage.applyOrder")}
+              <Button
+                size="sm"
+                disabled={!(orderDirty || sizeDirty) || display.isPending}
+                onClick={() =>
+                  applyDisplay(
+                    { ...(orderDirty ? { stage_groups: rows } : {}), ...(sizeDirty ? { team_size: sizeValue } : {}) },
+                    orderDirty && sizeDirty ? t("proto.stage.positionsAndSize") : sizeDirty ? t("proto.stage.teamSize") : t("proto.stage.positions"),
+                  )
+                }
+                data-testid="order-apply"
+                aria-busy={display.isPending}
+              >
+                {sizeDirty && !orderDirty ? t("proto.stage.applySize") : t("proto.stage.applyOrder")}
               </Button>
             )}
             <Button size="sm" variant="outline" onClick={() => setRows(layout.groups.map((r) => [...r]))} data-testid="order-reset">
@@ -241,9 +292,10 @@ export function StageSetup({ ws, onDirty }: { ws: string; onDirty?: (dirty: bool
             <Button
               size="sm"
               variant="ghost"
-              disabled={!(layoutChanged && configured !== null) && !orderDirty}
+              disabled={!(layoutChanged && configured !== null) && !orderDirty && !sizeDirty}
               onClick={() => {
                 setPicked(null);
+                setPickedSize(null);
                 setRows(rowsFor(layoutById(configured), groups));
               }}
               data-testid="order-discard"
@@ -285,7 +337,7 @@ export function StageSetup({ ws, onDirty }: { ws: string; onDirty?: (dirty: bool
             referees' screen shows (stacked on a phone). */}
         <div className="min-h-0 sm:aspect-[16/9] sm:overflow-hidden">
           <TimeProvider locked>
-            <TournamentScreen preview={{ layoutId: layout.id, groups: rows, teamNames: edited }} />
+            <TournamentScreen preview={{ layoutId: layout.id, groups: rows, teamNames: edited, teamSize: size }} />
           </TimeProvider>
         </div>
       </section>

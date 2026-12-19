@@ -28,7 +28,9 @@ type DisplayChange struct {
 	RequestKey       string             `json:"request_key"`
 	TeamNames        *map[string]string `json:"team_names,omitempty"`
 	StageGroups      *[][]int           `json:"stage_groups,omitempty"`
-	Language         *string            `json:"language,omitempty"`
+	// TeamSize: players per team (0: the layout's default; Issue #224).
+	TeamSize *int    `json:"team_size,omitempty"`
+	Language *string `json:"language,omitempty"`
 }
 
 // DisplayResult is the outcome: the operation (nil when nothing changed),
@@ -49,7 +51,7 @@ func (s *Service) ApplyDisplay(ctx context.Context, g Guard, ws string, req Disp
 	if len(req.RequestKey) < 8 || len(req.RequestKey) > 128 {
 		return DisplayResult{}, apperr.New(apperr.CodeBadRequest, "request_key must be 8-128 characters")
 	}
-	if req.TeamNames == nil && req.StageGroups == nil && req.Language == nil {
+	if req.TeamNames == nil && req.StageGroups == nil && req.Language == nil && req.TeamSize == nil {
 		return DisplayResult{}, apperr.New(apperr.CodeBadRequest, "nothing to change")
 	}
 	// A repeated request returns its recorded operation (authorised).
@@ -83,7 +85,23 @@ func (s *Service) ApplyDisplay(ctx context.Context, g Guard, ws string, req Disp
 	if req.StageGroups != nil {
 		cand.Bigscreen.StageGroups = *req.StageGroups
 		// D-R03: the seat runtime draws the same stage order.
-		if cand.Monitor, err = withTeamOrder(cand.Monitor, *req.StageGroups); err != nil {
+		order := []int{}
+		for _, r := range *req.StageGroups {
+			order = append(order, r...)
+		}
+		o, _ := json.Marshal(order)
+		if cand.Monitor, err = withPlayersField(cand.Monitor, "team_order", o); err != nil {
+			return DisplayResult{}, err
+		}
+	}
+	if req.TeamSize != nil {
+		cand.Bigscreen.TeamSize = *req.TeamSize
+		// D-R03: the seat runtime groups the same players per team.
+		var v json.RawMessage
+		if *req.TeamSize != 0 {
+			v, _ = json.Marshal(*req.TeamSize)
+		}
+		if cand.Monitor, err = withPlayersField(cand.Monitor, "team_size", v); err != nil {
 			return DisplayResult{}, err
 		}
 	}
@@ -165,9 +183,10 @@ func cloneAggregate(a Aggregate) (Aggregate, error) {
 	return DecodeStrict(raw)
 }
 
-// withTeamOrder sets monitor.players.team_order to the rows' teams when the
-// Workspace manages a players section (absent: nothing to keep in step).
-func withTeamOrder(monitor json.RawMessage, rows [][]int) (json.RawMessage, error) {
+// withPlayersField sets monitor.players.<key> to v (nil removes it) when
+// the Workspace manages a players section (absent: nothing to keep in
+// step).
+func withPlayersField(monitor json.RawMessage, key string, v json.RawMessage) (json.RawMessage, error) {
 	if len(monitor) == 0 {
 		return monitor, nil
 	}
@@ -185,12 +204,11 @@ func withTeamOrder(monitor json.RawMessage, rows [][]int) (json.RawMessage, erro
 	if err := json.Unmarshal(praw, &p); err != nil {
 		return nil, apperr.Wrap(apperr.CodeIntegrity, "stored players section is invalid", err)
 	}
-	order := []int{}
-	for _, r := range rows {
-		order = append(order, r...)
+	if v == nil {
+		delete(p, key)
+	} else {
+		p[key] = v
 	}
-	o, _ := json.Marshal(order)
-	p["team_order"] = o
 	pb, err := json.Marshal(p)
 	if err != nil {
 		return nil, err

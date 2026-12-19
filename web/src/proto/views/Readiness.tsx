@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { findLayout, rowsFor, teamName } from "@/live/layouts";
+import { findLayout, rowsFor, teamName, withTeamSize } from "@/live/layouts";
 import { domainView, useLive, useNow } from "@/live/live";
 import { seatReadiness, STAGES, type PingFacts, type PlayersView, type Readiness, type SeatReadiness } from "@/live/readiness";
 import type { PingView } from "@/live/infra";
@@ -38,7 +38,9 @@ export function ReadinessBoard({ ws }: { ws?: string }) {
   const live = useLive(ws);
   const players = domainView<PlayersView>(live, "players", now);
   const pingDomain = domainView<PingView>(live, "ping", now);
-  const layout = findLayout(stage.data?.stage_layout);
+  const base = findLayout(stage.data?.stage_layout);
+  const size = stage.data?.team_size;
+  const layout = useMemo(() => (base ? withTeamSize(base, size) : null), [base, size]);
   const rows = layout ? rowsFor(layout, stage.data?.stage_groups) : [];
   const discovery = players.body?.discovery ?? "";
   const all = useMemo(() => {

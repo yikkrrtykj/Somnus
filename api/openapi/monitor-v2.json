@@ -5039,6 +5039,12 @@
                       }
                     }
                   },
+                  "team_size": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5,
+                    "description": "Players per team (0: the layout's default; Issue #224)."
+                  },
                   "language": {
                     "type": "string",
                     "enum": [
@@ -7523,6 +7529,12 @@
               }
             }
           },
+          "team_size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "description": "Players per team (0: the layout's default; Issue #224)."
+          },
           "modules": {
             "type": "object",
             "properties": {
@@ -8287,6 +8299,12 @@
               }
             }
           },
+          "stage_team_size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "description": "Players per team (0: the layout's default; Issue #224)."
+          },
           "checked_at": {
             "type": "string",
             "description": "When this version was last re-verified against current state."
@@ -8406,6 +8424,12 @@
               }
             }
           },
+          "team_size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "description": "Players per team (0: the layout's default; Issue #224)."
+          },
           "freshness": {
             "type": "string",
             "enum": [
@@ -8454,6 +8478,7 @@
           "players_online",
           "stage_layout",
           "stage_groups",
+          "team_size",
           "freshness",
           "language",
           "team_names"
@@ -11136,6 +11161,12 @@
                     "type": "integer"
                   }
                 }
+              },
+              "team_size": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 5,
+                "description": "Players per team (0: the layout's default; Issue #224)."
               },
               "language": {
                 "type": "string",

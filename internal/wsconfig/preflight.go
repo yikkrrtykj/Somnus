@@ -66,11 +66,11 @@ const (
 // displayOnlyFields are field paths of runtime sections that only change
 // what the screens show (RC.4 H2): the seat runtime's team order is the
 // stage order of the screens (D-R03 keeps it equal to
-// bigscreen.stage_groups); seats, identities and probe targets do not
-// depend on it, so the players runtime takes it without a new generation
+// bigscreen.stage_groups), its team size the screens' players per team;
+// seats, identities and probe targets do not depend on them, so the players runtime takes it without a new generation
 // (players.displayOnly).
 var displayOnlyFields = map[string][]string{
-	"monitor": {"/monitor/players/team_order"},
+	"monitor": {"/monitor/players/team_order", "/monitor/players/team_size"},
 }
 
 func underAny(path string, prefixes []string) bool {
@@ -302,11 +302,17 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 	// permuted) and its own language.
 	bs := cand.Bigscreen
 	bsLayout, bsKnown := players.LayoutByID(bs.Layout)
+	bsSized := true
+	if bsKnown {
+		bsLayout, bsSized = bsLayout.WithTeamSize(bs.TeamSize)
+	}
 	switch {
 	case bs.Language != "zh-CN" && bs.Language != "en-US":
 		fail("bigscreen.language", "unsupported_language", nil)
 	case bs.Layout != "" && !bsKnown:
 		add("bigscreen.layout", CheckFail, "stage_layout_unknown", map[string]any{"layout": bs.Layout})
+	case bs.TeamSize != 0 && (!bsKnown || !bsSized):
+		add("bigscreen.team_size", CheckFail, "team_size_invalid", map[string]any{"layout": bs.Layout, "team_size": bs.TeamSize})
 	default:
 		if err := checkStageGroups(bs.StageGroups); err != nil {
 			fail("bigscreen.stage_groups", "stage_groups_invalid", err)
@@ -446,6 +452,8 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 					}
 					if pc.Layout.ID != bs.Layout || !reflect.DeepEqual(pc.Rows, want) {
 						add("monitor.players.layout", CheckFail, "players_stage_mismatch", map[string]any{"bigscreen": bs.Layout, "players": pc.Layout.ID})
+					} else if bsSized && pc.Layout.TeamSize != bsLayout.TeamSize {
+						add("monitor.players.team_size", CheckFail, "players_team_size_mismatch", map[string]any{"bigscreen": bsLayout.TeamSize, "players": pc.Layout.TeamSize})
 					}
 				}
 				for _, e := range pc.Static {
