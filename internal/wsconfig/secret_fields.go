@@ -30,10 +30,6 @@ func SecretFieldPaths(a Aggregate) map[string]json.RawMessage {
 	if b := a.Notifications.FeishuBot; b != nil {
 		out[PathFeishuBotSecret] = b.AppSecret
 	}
-	if g := a.Integrations.Grafana; g != nil {
-		out["/integrations/grafana/token"] = g.Token
-		out["/integrations/grafana/password"] = g.Password
-	}
 	return out
 }
 

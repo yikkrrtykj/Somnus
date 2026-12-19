@@ -754,7 +754,7 @@ func convert(doc map[string]any, mapping []Entry, env map[string]string, hasEnv 
 		if logging.IsSensitiveKey(k) || strings.HasPrefix(k, "feishu_") {
 			c.field("alerts."+k, "/notifications/feishu", FieldSensitive, false, "notification identifier/credential; re-entered for V2.0-E")
 		} else {
-			c.field("alerts."+k, "", FieldNotApplicable, false, "alert rule setting: V2.0-E (V2.1 for syslog)")
+			c.field("alerts."+k, "", FieldNotApplicable, false, "alert rule setting: set again in the V2 notification form (V2.0-E; syslog network events: #231)")
 		}
 	}
 	c.field("incident history (V1 alert/feishu state)", "", FieldNotApplicable, false, "not imported; V1 history stays with V1 (archive: V2.0-E)")

@@ -111,7 +111,7 @@ E 只做发布工程，不新增产品功能、不改 V2 界面设计。开发�
 | E2 升级与回滚 | 排他 `.deploy.lock`（`flock`）；停服前严格只读 `monitor schema-check`、在线 `backup-create`/`backup-verify`、同文件系统隔离预恢复校验与真实 `effective_listen` `/readyz`；Schema 17→20 迁移实测；原库移入 `pre-rollback-<时间>/` 保留；`uninstall.sh` 默认保留数据，purge 需外置已校验备份 + 主机名确认并先导出 `.keys` | 隔离验证（`TestDeployLifecycle`、`TestCrossVersionUpgradeRollbackPreStopAndLock`） |
 | E3 告警与飞书 | 迁移 0018；四类独立告警、`notifications_enabled` 控制、有界并发 + 原子 lease 认领 + 恢复；发前生命周期代数与 Webhook SHA-256 指纹双栅栏；发送歧义记为 `uncertain` 不盲目重发；影子模式无外发 | 隔离验证（`internal/notify -race`、E2E `alerts.spec.ts`）；未向真实飞书群发送 |
 | E4 Workspace 归档 | 迁移 0019；单 Workspace 加密签名归档，Standalone 下隔离提取 Prometheus `/api/v1/admin/tsdb/snapshot` 打包 `tsdb.tar.gz.enc`（`completeness=complete`，`metrics_included=1`），并在恢复演练中拉起真实 Prometheus 校验；Shadow/缺 TSDB 记为 `partial` 保持 `DeleteEligibility` 阻断；无自动/物理删除 | 隔离验证（`internal/archive -race`、`TestRealPrometheusArchiveTSDB`） |
-| E5 Grafana 与兼容账本 | Grafana 只读外链；[V1 兼容矩阵终态账本与六条铁律](V1-COMPATIBILITY-MATRIX.md#v20-e-终态账本) | 隔离验证 |
+| E5 外链与兼容账本 | UniFi 只读外链（Grafana 外链已退役）；[V1 兼容矩阵终态账本与六条铁律](V1-COMPATIBILITY-MATRIX.md#v20-e-终态账本) | 隔离验证 |
 | E6 事故导入、隔离与稳定性 | 迁移 0020 不可变事故版本；影子模式硬禁令；加固版 `v2soak`（`-mode self-test\|standalone\|shadow`、`/proc/<pid>/stat` 重启检测、采样间隔/DB 读取错误计数、认证 `/live`+`/stream`+Prom+`-v1-parity-file` 探针，缺证直接返回非零 `incomplete_evidence`） | 72 h 现场运行未启动：**PENDING** |
 | E7 发布包 | `tools/v2/build-release.sh`：amd64 / arm64 静态、内嵌前端、绑定三大上游组件、可复现 tar.gz 与 SHA256SUMS；[中英文安装运维手册](operations/INSTALL.zh-CN.md)；CI 两次构建比对、双模式离线安装验证与 30 天 RC 制品上传 | 隔离验证 |
 | 保留延期 | #104 现场证据；真实厂商能力；D1–D5；`ap_target_publication_v2=false`；72 h 稳定性验收；现场对等与 Owner/安全签署 | OPEN |

@@ -6,7 +6,7 @@ import { fmtBps, fmtMs, fmtPct } from "../format";
 import { ArrowLeft, Maximize } from "lucide-react";
 import { stateText } from "../ui";
 import type { State } from "@/live/state";
-import { LAYOUTS, findLayout, rowsFor as rowsForLayout, teamName, type Layout } from "@/live/layouts";
+import { LAYOUTS, findLayout, rowsFor as rowsForLayout, teamName, withTeamSize, type Layout } from "@/live/layouts";
 import { domainView, useLive, useNow, type DataStatus } from "@/live/live";
 import { ONLINE_STATUSES, countHealth, sameSlots, seatHealth, statusOf, useEventTrend, useStage, useTrend, type EventTrendSeries, type ProjectionSeat, type SeatHealth, type TournamentProjection, type TrendSeat } from "@/live/tournament";
 import { LATENCY_BAD_MS, LATENCY_WARN_MS, PLAYER_TREND_MAX_MS, meanOf, sampleKind, trendStep } from "@/live/trendAxis";
@@ -602,6 +602,8 @@ export interface PreviewStage {
   layoutId: string;
   groups: number[][];
   teamNames?: Record<string, string>;
+  // Issue #224: players per team being set (0/absent: layout default).
+  teamSize?: number;
 }
 
 // RC.4 D1: the immersive event page. The header holds only `lead` (the
@@ -618,7 +620,9 @@ export function TournamentScreen({ ws, kiosk, lead, preview }: { ws?: string; ki
   const narrow = useNarrow();
 
   const layoutId = preview ? preview.layoutId : (stage.data?.stage_layout ?? null);
-  const layout = findLayout(layoutId);
+  const base = findLayout(layoutId);
+  const sizeWanted = preview ? preview.teamSize : stage.data?.team_size;
+  const layout = useMemo(() => (base ? withTeamSize(base, sizeWanted) : null), [base, sizeWanted]);
   const rows = layout ? rowsForLayout(layout, preview ? preview.groups : stage.data?.stage_groups) : [];
   const names = (preview ? preview.teamNames : stage.data?.team_names) ?? {};
   const tour = domainView<TournamentProjection>(live, "tournament", now);
@@ -823,7 +827,7 @@ export function TournamentScreen({ ws, kiosk, lead, preview }: { ws?: string; ki
                 data={data.map.get(team) ?? []}
                 t={data.t}
                 shape={layout.kind === "match" ? "seat" : "team"}
-                density={layout.kind === "match" ? "match" : layout.teamSize === 3 ? "six" : "large"}
+                density={layout.kind === "match" ? "match" : layout.groups.flat().length <= 6 ? "six" : "large"}
                 narrow={narrow}
                 kiosk={kiosk || !!preview}
                 ws={ws}

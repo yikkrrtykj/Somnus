@@ -199,6 +199,14 @@ type Config struct {
 	// AlertMaxRows bounds the resolved alert events and settled
 	// deliveries kept per Workspace (open events are never pruned).
 	AlertMaxRows int `json:"alert_max_rows"`
+	// SyslogListen is the UDP address device syslog is received on (#231).
+	// "auto" (default): 0.0.0.0:514 in standalone mode, off in shadow mode
+	// (V1's rsyslog owns the port there); "off" disables it. Only
+	// datagrams from addresses in the collection plan are accepted.
+	SyslogListen string `json:"syslog_listen"`
+	// SyslogRetention / SyslogMaxRows bound the stored device logs.
+	SyslogRetention Duration `json:"syslog_retention"`
+	SyslogMaxRows   int      `json:"syslog_max_rows"`
 
 	// E-R01: DeployMode is "" (inferred from shadow_mode), "shadow", or
 	// "standalone". NotificationsEnabled defaults to false so real Feishu
@@ -268,6 +276,7 @@ func Default() Config {
 		IPerfPath: "iperf3", IPerfTimeout: Duration(90 * time.Second),
 		DHCPStepTimeout: Duration(8 * time.Second), DHCPTotalTimeout: Duration(45 * time.Second),
 		ShadowMode: true, NotifyInterval: Duration(time.Second), NotifySendTimeout: Duration(8 * time.Second), AlertMaxRows: 20000,
+		SyslogListen: "auto", SyslogRetention: Duration(7 * 24 * time.Hour), SyslogMaxRows: 200_000,
 	}
 }
 
@@ -359,6 +368,19 @@ func (c Config) Validate() error {
 	}
 	if c.AlertMaxRows < 100 || c.AlertMaxRows > 1_000_000 {
 		problems = append(problems, "alert_max_rows must be between 100 and 1000000")
+	}
+	switch c.SyslogListen {
+	case "auto", "off":
+	default:
+		if ap, err := netip.ParseAddrPort(c.SyslogListen); err != nil || ap.Port() == 0 {
+			problems = append(problems, `syslog_listen must be "auto", "off" or an address:port`)
+		}
+	}
+	if c.SyslogRetention.D() < time.Hour || c.SyslogRetention.D() > 90*24*time.Hour {
+		problems = append(problems, "syslog_retention must be between 1h and 90 days")
+	}
+	if c.SyslogMaxRows < 1000 || c.SyslogMaxRows > 5_000_000 {
+		problems = append(problems, "syslog_max_rows must be between 1000 and 5000000")
 	}
 	if c.IPerfTimeout.D() < 10*time.Second || c.IPerfTimeout.D() > 5*time.Minute {
 		problems = append(problems, "iperf_timeout must be 10s..5m")
@@ -509,6 +531,20 @@ func (c Config) Validate() error {
 		return errors.New("invalid config: " + strings.Join(problems, "; "))
 	}
 	return nil
+}
+
+// SyslogAddress is the UDP address to receive device syslog on ("": off).
+func (c Config) SyslogAddress() string {
+	switch c.SyslogListen {
+	case "off":
+		return ""
+	case "auto", "":
+		if c.EffectiveDeployMode() == "standalone" {
+			return "0.0.0.0:514"
+		}
+		return ""
+	}
+	return c.SyslogListen
 }
 
 // EffectiveDeployMode returns "shadow" or "standalone".

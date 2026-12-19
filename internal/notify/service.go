@@ -26,7 +26,10 @@ type Channel struct {
 	Mentions   []string
 	Language   string
 	EventName  string
-	Rules      Rules
+	// Timezone is the IANA zone the card shows times in (Basics); empty
+	// uses the server's local zone.
+	Timezone string
+	Rules    Rules
 }
 
 // Scope is one Workspace to evaluate.
@@ -95,7 +98,10 @@ type Service struct {
 
 	mu     sync.Mutex
 	states map[string]map[string]State
-	stats  Stats
+	// seen: keys observed OK per Workspace since the process started
+	// (GateSeen, V1 DEVICE_DOWN_REQUIRE_SEEN_UP keeps the same memory).
+	seen  map[string]map[string]bool
+	stats Stats
 }
 
 // Stats are process counters (System Health).
@@ -259,6 +265,7 @@ func (s *Service) Evaluate(ctx context.Context, sc Scope, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	sigs = s.gateSeen(sc.ID, prev, sigs, ch.Rules)
 	next, trans := Step(prev, sigs, ch.Rules, now)
 	changed := changedStates(prev, next)
 	if len(changed) == 0 && len(trans) == 0 {
@@ -566,7 +573,7 @@ func (s *Service) deliverClaimed(ctx context.Context, cfg resolvedConfig, d due,
 			break
 		}
 		msg := d.msg
-		msg.Mentions, msg.Language, msg.EventName = ch.Mentions, ch.Language, ch.EventName
+		msg.Mentions, msg.Language, msg.EventName, msg.Timezone = ch.Mentions, ch.Language, ch.EventName, ch.Timezone
 		sendCtx, cancel := context.WithTimeout(ctx, cfg.sendTimeout)
 		perr := s.Transport.Post(sendCtx, ch.Endpoint, ch.SignSecret, Card(msg))
 		cancel()
@@ -898,7 +905,22 @@ func (s *Service) load(ctx context.Context, ws string) (map[string]State, error)
 func (s *Service) Forget(ws string) {
 	s.mu.Lock()
 	delete(s.states, ws)
+	delete(s.seen, ws)
 	s.mu.Unlock()
+}
+
+func (s *Service) gateSeen(ws string, prev map[string]State, sigs []Signal, rules Rules) []Signal {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.seen == nil {
+		s.seen = map[string]map[string]bool{}
+	}
+	m := s.seen[ws]
+	if m == nil {
+		m = map[string]bool{}
+		s.seen[ws] = m
+	}
+	return GateSeen(prev, sigs, rules, m)
 }
 
 func upsertState(ctx context.Context, tx *sql.Tx, ws string, st State, now time.Time) error {

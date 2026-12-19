@@ -104,6 +104,8 @@ type Body struct {
 	Modules     Modules `json:"modules"`
 	StageLayout string  `json:"stage_layout"`
 	StageGroups [][]int `json:"stage_groups"`
+	// StageTeamSize is the players per team (0: the layout's default).
+	StageTeamSize int `json:"stage_team_size,omitempty"`
 	// BigscreenLanguage is the big screen's own language (C11).
 	BigscreenLanguage string `json:"bigscreen_language,omitempty"`
 	// TeamNames are the teams' display names (RC.4 F; public on the
@@ -186,7 +188,7 @@ func (b *Builder) compute(ctx context.Context, wsID string, now time.Time) (Body
 		if err != nil {
 			return apperr.Wrap(apperr.CodeIntegrity, "stored workspace configuration is invalid", err)
 		}
-		body = Body{Schema: Schema, WorkspaceID: wsID, WorkspaceName: name, StageLayout: settings.StageLayout, StageGroups: settings.StageGroups, BigscreenLanguage: settings.BigscreenLanguage, TeamNames: settings.TeamNames,
+		body = Body{Schema: Schema, WorkspaceID: wsID, WorkspaceName: name, StageLayout: settings.StageLayout, StageGroups: settings.StageGroups, StageTeamSize: settings.StageTeamSize, BigscreenLanguage: settings.BigscreenLanguage, TeamNames: settings.TeamNames,
 			Modules: Modules{RemoteOB: settings.RemoteOB.Status(), BusinessVLAN: settings.BusinessVLAN.Status()}}
 		if body.StageGroups == nil {
 			body.StageGroups = [][]int{}

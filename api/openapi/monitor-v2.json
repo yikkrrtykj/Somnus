@@ -5039,6 +5039,12 @@
                       }
                     }
                   },
+                  "team_size": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5,
+                    "description": "Players per team (0: the layout's default; Issue #224)."
+                  },
                   "language": {
                     "type": "string",
                     "enum": [
@@ -6954,7 +6960,7 @@
     "/api/v2/workspaces/{ws}/external-links": {
       "get": {
         "operationId": "getWorkspaceExternalLinks",
-        "description": "V2.0-E E5 read-only external links (Grafana, UniFi controller) from the applied configuration: http(s) URL only, never credentials; null when not enabled.",
+        "description": "V2.0-E E5 read-only external link (UniFi controller) from the applied configuration: http(s) URL only, never credentials; null when not enabled. The Grafana link is retired.",
         "responses": {
           "200": {
             "description": "OK",
@@ -6966,16 +6972,9 @@
                     "data": {
                       "type": "object",
                       "required": [
-                        "grafana",
                         "unifi"
                       ],
                       "properties": {
-                        "grafana": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
                         "unifi": {
                           "type": [
                             "string",
@@ -7031,6 +7030,134 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          }
+        ]
+      }
+    },
+    "/api/v2/workspaces/{ws}/syslog": {
+      "get": {
+        "operationId": "listSyslogMessages",
+        "description": "V2.1 switch logs received by this Workspace, newest first, with the instance intake status. Source addresses and addresses or MACs in the text are tokenised without identity-value rights; filtering by source or searching the text then answers 403.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "messages",
+                        "status"
+                      ],
+                      "properties": {
+                        "messages": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SyslogMessage"
+                          }
+                        },
+                        "status": {
+                          "type": "object"
+                        }
+                      }
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "metrics.read",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 7
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
             }
           },
           {
@@ -7394,6 +7521,12 @@
                 "type": "integer"
               }
             }
+          },
+          "team_size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "description": "Players per team (0: the layout's default; Issue #224)."
           },
           "modules": {
             "type": "object",
@@ -8159,6 +8292,12 @@
               }
             }
           },
+          "stage_team_size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "description": "Players per team (0: the layout's default; Issue #224)."
+          },
           "checked_at": {
             "type": "string",
             "description": "When this version was last re-verified against current state."
@@ -8278,6 +8417,12 @@
               }
             }
           },
+          "team_size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "description": "Players per team (0: the layout's default; Issue #224)."
+          },
           "freshness": {
             "type": "string",
             "enum": [
@@ -8326,6 +8471,7 @@
           "players_online",
           "stage_layout",
           "stage_groups",
+          "team_size",
           "freshness",
           "language",
           "team_names"
@@ -11009,6 +11155,12 @@
                   }
                 }
               },
+              "team_size": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 5,
+                "description": "Players per team (0: the layout's default; Issue #224)."
+              },
               "language": {
                 "type": "string",
                 "enum": [
@@ -11053,31 +11205,6 @@
               },
               "unpoller": {
                 "type": "object",
-                "properties": {
-                  "enabled": {
-                    "type": "boolean"
-                  },
-                  "url": {
-                    "type": "string"
-                  },
-                  "username": {
-                    "type": "string"
-                  },
-                  "token": {
-                    "$ref": "#/components/schemas/ConfigSecret"
-                  },
-                  "password": {
-                    "$ref": "#/components/schemas/ConfigSecret"
-                  }
-                },
-                "additionalProperties": false,
-                "required": [
-                  "enabled"
-                ]
-              },
-              "grafana": {
-                "type": "object",
-                "description": "V2.0-E E5 read-only external link: only enabled and url are used; username/token/password fail pre-flight (integration_grafana_credentials).",
                 "properties": {
                   "enabled": {
                     "type": "boolean"
@@ -13118,7 +13245,11 @@
               "infra",
               "player_ping",
               "ap_icmp",
-              "ap_controller"
+              "ap_controller",
+              "isp_bandwidth",
+              "wan_data",
+              "device_resource",
+              "network"
             ]
           },
           "subject": {
@@ -13242,6 +13373,36 @@
             "type": "string"
           }
         }
+      },
+      "SyslogMessage": {
+        "type": "object",
+        "required": [
+          "id",
+          "received_at",
+          "source",
+          "severity",
+          "text"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "received_at": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "integer",
+            "minimum": -1,
+            "maximum": 7
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       }
     },
     "responses": {

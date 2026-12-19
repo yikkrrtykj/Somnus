@@ -93,6 +93,7 @@ type stageBody struct {
 	Name      string            `json:"workspace_name"`
 	Layout    string            `json:"stage_layout"`
 	Groups    [][]int           `json:"stage_groups"`
+	TeamSize  int               `json:"team_size,omitempty"`
 	Language  string            `json:"bigscreen_language,omitempty"`
 	TeamNames map[string]string `json:"team_names"`
 }
@@ -136,7 +137,7 @@ func (a *App) liveSources() map[string]live.Source {
 				return live.State{}, false
 			}
 			st, ok := a.stageCache.get(ws, int64(snap.Version), snap.StateRevision, func() (live.State, bool) {
-				b, err := json.Marshal(stageBody{Name: snap.Body.WorkspaceName, Layout: snap.Body.StageLayout, Groups: snap.Body.StageGroups,
+				b, err := json.Marshal(stageBody{Name: snap.Body.WorkspaceName, Layout: snap.Body.StageLayout, Groups: snap.Body.StageGroups, TeamSize: snap.Body.StageTeamSize,
 					Language: snap.Body.BigscreenLanguage, TeamNames: snap.Body.TeamNames})
 				if err != nil {
 					return live.State{}, false

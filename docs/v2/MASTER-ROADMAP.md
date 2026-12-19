@@ -66,7 +66,7 @@ docs/v2/
 | **SNMP Exporter** | 保留 | 负责标准接口流量、错包、CPU/内存等通用 SNMP 指标采集。 |
 | **Blackbox Exporter** | 保留并扩展 | 负责 ICMP / TCP / HTTP / DNS 标准主动合成探测；Go Core 消费其指标并关联至业务路径。 |
 | **Unpoller** | 保留 | 负责 UniFi 控制器与无线 AP 标准指标采集。 |
-| **Grafana** | 保留 | 保留为现场网络工程师的底层专业排障工具，不与自研赛事控制台功能重叠。 |
+| **Grafana / Loki** | 退役 | V2 页面全部自绘，不再保留 Grafana 外链；设备日志由 V2 直接接收、存储并在自有页面展示，不经 Loki。 |
 | **LibreNMS** | 逐步解除强依赖 | 退化为可选辅助资产源，不得阻塞主监控链路与高频指标刷新。 |
 | **Go SNMP Collector** | 轻量专项模块 | **仅负责**精准单点 GET、自动设备发现、厂商特殊 MIB、FDB 转发库与拓扑邻居采集，不替代 SNMP Exporter。 |
 | **Go Monitor Core** | 核心自研运行时 | 统一调度、查询聚合、内存快照、SSE 推送、业务影响分析、异常关联、告警管理与自监控。 |

@@ -291,3 +291,122 @@ func (e *Engine) LookupDeviceSeatPorts(ctx context.Context, ws string) ([]Device
 	})
 	return out, nil
 }
+
+// runSeatFDB is the seat lane of a switch (Issue #227): while inventory
+// has found seat ports on it, it reads the FDB like runFDB and the seat
+// ports' ifOperStatus, so a phone swapped at a seat is placed within
+// SeatFDBPeriod instead of at the next FDB and inventory polls. Without
+// seat ports it sends nothing.
+func (e *Engine) runSeatFDB(ctx context.Context, info sched.RunInfo, ws string, t Target) sched.Outcome {
+	address := t.Address.String()
+	idx := e.seatIfIndexes(ws, address)
+	if len(idx) == 0 {
+		return sched.Outcome{Status: sched.StatusOK}
+	}
+	s, err := e.session(ctx, t)
+	if err != nil {
+		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
+	}
+	r := snmp.Collector{MaxFDBRows: e.d.MaxFDBRows}.Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapFDB: true})
+	var oper map[int]int
+	if r.SystemOK {
+		oper = seatOperStatus(ctx, s, idx)
+	}
+	u := s.Usage()
+	_ = s.Close()
+	e.hook("network_done")
+	out := outcomeOf(r)
+	out.Requests, out.Bytes = u.Requests, u.BytesReceived
+	if !r.SystemOK {
+		return out
+	}
+	out, attr, published := e.publishFDB(ctx, info, ws, t, r, out)
+	if published && attr.Confirmed {
+		e.updateSeatOper(ws, address, attr, oper)
+	}
+	return out
+}
+
+// runSeatARP is the ARP seat lane (Issue #227): the ARP table of an ARP
+// source is read every SeatARPPeriod while the Workspace has seat ports,
+// so a new phone's address is known as soon as its MAC is on a seat.
+func (e *Engine) runSeatARP(ctx context.Context, info sched.RunInfo, ws string, t Target) sched.Outcome {
+	if !e.hasSeatPorts(ws) {
+		return sched.Outcome{Status: sched.StatusOK}
+	}
+	return e.runARP(ctx, info, ws, t)
+}
+
+func (e *Engine) seatIfIndexes(ws, address string) []int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	sp, ok := e.seatPorts[ws+"|"+address]
+	if !ok {
+		return nil
+	}
+	out := make([]int, 0, len(sp.ports))
+	for _, p := range sp.ports {
+		out = append(out, p.IfIndex)
+	}
+	return out
+}
+
+func (e *Engine) hasSeatPorts(ws string) bool {
+	prefix := ws + "|"
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for k, sp := range e.seatPorts {
+		if strings.HasPrefix(k, prefix) && len(sp.ports) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+var oidIfOperStatus = snmp.OID{1, 3, 6, 1, 2, 1, 2, 2, 1, 8}
+
+// seatOperStatus GETs ifOperStatus of the seat ports; a port the agent
+// does not answer for is left out (its last known status stays).
+func seatOperStatus(ctx context.Context, s *snmp.Session, idx []int) map[int]int {
+	oids := make([]snmp.OID, 0, len(idx))
+	for _, i := range idx {
+		oids = append(oids, append(append(snmp.OID(nil), oidIfOperStatus...), uint32(i)))
+	}
+	got, _ := s.Get(ctx, oids)
+	out := make(map[int]int, len(got))
+	for _, i := range idx {
+		v, ok := got[append(append(snmp.OID(nil), oidIfOperStatus...), uint32(i)).String()]
+		if !ok {
+			continue
+		}
+		if n, isInt := v.AsInt(); isInt && n >= 1 && n <= 7 {
+			out[i] = int(n)
+		}
+	}
+	return out
+}
+
+// updateSeatOper refreshes the recorded seat ports' ifOperStatus, only
+// while they still belong to the same confirmed device and boot epoch as
+// this run; a port whose index is no longer mapped in the epoch is left.
+func (e *Engine) updateSeatOper(ws, address string, attr snmp.FDBAttribution, oper map[int]int) {
+	if len(oper) == 0 {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	sp, ok := e.seatPorts[ws+"|"+address]
+	if !ok || sp.deviceID != attr.DeviceID || sp.bootEpoch != attr.Epoch {
+		return
+	}
+	ports := append([]DeviceSeatPort(nil), sp.ports...)
+	for i := range ports {
+		st, ok := oper[ports[i].IfIndex]
+		if !ok || attr.Ports[ports[i].IfIndex] != ports[i].PortID {
+			continue
+		}
+		ports[i].OperStatus = st
+	}
+	sp.ports = ports
+	e.seatPorts[ws+"|"+address] = sp
+}

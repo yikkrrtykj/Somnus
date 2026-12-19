@@ -3,16 +3,24 @@
 //
 // Contract (V1 parity, alertmanager-feishu-bridge + feishu_bridge):
 //   - an alert fires only after the problem persisted for the sustain
-//     period; one notification per firing episode (deduplicated by key);
+//     period of its class; one notification per firing episode
+//     (deduplicated by key);
 //   - a recovery is notified only after OK persisted for the recover
-//     period; unknown / stale signals never count towards a recovery and
-//     never start a firing;
-//   - categories are isolated: player Ping, infrastructure, AP ICMP and
-//     the AP controller are separate keys from separate sources;
+//     period of its class (0: at once, as V1 devices); unknown / stale
+//     signals never count towards a recovery and never start a firing;
+//   - classes that require it (V1 DEVICE_DOWN_REQUIRE_SEEN_UP) never start
+//     an alert for a key that was never seen OK (see GateSeen);
+//   - a suppressed problem (V1 root cause: an upstream device is down too)
+//     never fires; it keeps its start so it fires with the original
+//     outage time once the upstream recovered while it is still down;
+//   - categories are isolated: player Ping, infrastructure, AP ICMP, the
+//     AP controller, ISP bandwidth, WAN data and device resources are
+//     separate keys from separate sources;
 //   - shadow mode never sends anything (deliveries are recorded only).
 package notify
 
 import (
+	"slices"
 	"sort"
 	"time"
 )
@@ -23,10 +31,80 @@ const (
 	CategoryPlayerPing   = "player_ping"
 	CategoryAPICMP       = "ap_icmp"
 	CategoryAPController = "ap_controller"
+	CategoryISPBandwidth = "isp_bandwidth"
+	CategoryWANData      = "wan_data"
+	CategoryResource     = "device_resource"
+	// CategoryNetwork: network security events from device syslog
+	// (cross-patched access ports, MAC flaps, err-disable, BPDU guard,
+	// loopback, storm control).
+	CategoryNetwork = "network"
 )
 
 // Categories lists every category in display order.
-var Categories = []string{CategoryInfra, CategoryPlayerPing, CategoryAPICMP, CategoryAPController}
+var Categories = []string{CategoryInfra, CategoryPlayerPing, CategoryAPICMP, CategoryAPController,
+	CategoryISPBandwidth, CategoryWANData, CategoryResource, CategoryNetwork}
+
+// DefaultCategories are evaluated when a Workspace names none: every
+// category except player Ping (opt-in, never infrastructure health).
+var DefaultCategories = []string{CategoryInfra, CategoryAPICMP, CategoryAPController,
+	CategoryISPBandwidth, CategoryWANData, CategoryResource, CategoryNetwork}
+
+// LegacyCategories are the categories that existed before the V1-parity
+// alerts were added. A saved category list with no known list was made
+// when only these existed.
+var LegacyCategories = []string{CategoryInfra, CategoryPlayerPing, CategoryAPICMP, CategoryAPController}
+
+// EffectiveCategories returns the categories evaluated for a saved list.
+// cats nil means the defaults. known lists the categories that existed when
+// cats was saved (nil: LegacyCategories). A default category added since
+// then is on, so a new alert never stays off only because the list was
+// saved before it existed; one the user turned off stays off.
+func EffectiveCategories(cats, known []string) []string {
+	if cats == nil {
+		return append([]string(nil), DefaultCategories...)
+	}
+	if known == nil {
+		known = LegacyCategories
+	}
+	on := map[string]bool{}
+	for _, c := range cats {
+		on[c] = true
+	}
+	for _, d := range DefaultCategories {
+		if !slices.Contains(known, d) {
+			on[d] = true
+		}
+	}
+	out := make([]string, 0, len(on))
+	for _, c := range Categories {
+		if on[c] {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// Classes name what a signal is about; they pick the timing and the card.
+// The key "class" of Signal.Detail carries it into the stored event.
+const (
+	ClassDevice       = "device"
+	ClassISP          = "isp"
+	ClassAP           = "ap"
+	ClassAPController = "ap_controller"
+	ClassPlayer       = "player"
+	ClassISPBandwidth = "isp_bandwidth"
+	ClassWANData      = "wan_data"
+	ClassCPU          = "cpu"
+	ClassMemory       = "memory"
+	// Network event classes (one per V1 syslog card).
+	ClassNetInterconnect = "net_interconnect" // native VLAN mismatch: cross-patched access ports
+	ClassNetMACFlap      = "net_mac_flap"
+	ClassNetGatewayMAC   = "net_gateway_mac"
+	ClassNetErrDisable   = "net_errdisable"
+	ClassNetBPDU         = "net_bpdu"
+	ClassNetLoopback     = "net_loopback"
+	ClassNetStorm        = "net_storm"
+)
 
 // Status of one signal at evaluation time.
 type Status string
@@ -37,6 +115,10 @@ const (
 	// StatusUnknown: no trusted current value (stale, expired, source
 	// error, not attributed). Never a recovery, never a firing.
 	StatusUnknown Status = "unknown"
+	// StatusHold: between the recover and the alert threshold (V1
+	// resource hysteresis). It never starts an alert and ends a pending
+	// one; an open alert stays open and its recovery clock restarts.
+	StatusHold Status = "hold"
 )
 
 // Signal is one evaluated fact of one alert key.
@@ -45,8 +127,31 @@ type Signal struct {
 	Category string
 	Subject  string
 	Status   Status
+	// Class picks the timing (Rules.Classes) and the card; empty uses the
+	// Rules defaults.
+	Class string
+	// Suppressed: a problem caused by an upstream problem (V1 root cause
+	// suppression). It keeps a pending alert pending without firing.
+	Suppressed bool
 	// Detail is shown in the notification (bounded by the caller).
 	Detail map[string]string
+}
+
+// withLatestValue carries a trusted OK sample's metric value (DetailValue)
+// into an open alert's detail, so a recovery card shows the value at
+// recovery instead of the last problem value. Every other key (threshold,
+// direction, address, downstream list) stays as the problem left it.
+func withLatestValue(d, sample map[string]string) map[string]string {
+	v, ok := sample[DetailValue]
+	if !ok || v == "" || d[DetailValue] == v {
+		return d
+	}
+	out := make(map[string]string, len(d)+1)
+	for k, x := range d {
+		out[k] = x
+	}
+	out[DetailValue] = v
+	return out
 }
 
 // Phases of a stored alert state (normal keys are not stored).
@@ -71,10 +176,21 @@ type State struct {
 	Detail       map[string]string
 }
 
-// Rules are the evaluation parameters of one Workspace.
-type Rules struct {
+// ClassRule is the timing of one signal class.
+type ClassRule struct {
 	Sustain time.Duration
 	Recover time.Duration
+	// RequireSeenOK: a key never seen OK never starts an alert (GateSeen).
+	RequireSeenOK bool
+}
+
+// Rules are the evaluation parameters of one Workspace.
+type Rules struct {
+	// Sustain / Recover apply to signals whose class has no ClassRule.
+	Sustain time.Duration
+	Recover time.Duration
+	// Classes are the per-class timings.
+	Classes map[string]ClassRule
 	// Withdraw closes a firing key that stayed unknown or missing this
 	// long, without a recovery notification (resolution "withdrawn").
 	Withdraw time.Duration
@@ -83,13 +199,52 @@ type Rules struct {
 	Enabled map[string]bool
 }
 
-// Defaults (V1: 60 s sustained offline before a card, recovery after the
-// probe is healthy again; V2 also requires a sustained recovery).
+// Defaults for a signal without a class rule; DefaultClasses are V1's
+// per-alert timings (alertmanager-feishu-bridge.py, feishu_bridge/*,
+// docker-compose defaults).
 const (
-	DefaultSustain  = 60 * time.Second
-	DefaultRecover  = 60 * time.Second
+	DefaultSustain  = 10 * time.Second
+	DefaultRecover  = 10 * time.Second
 	DefaultWithdraw = time.Hour
 )
+
+// DefaultClasses returns V1's timings: devices DEVICE_DOWN_FOR_SECONDS=10
+// and DEVICE_RECOVER_STABLE_SECONDS=0; ISP 10 / ISP_RECOVER_STABLE 10; AP
+// UNIFI_AP_DOWN_FOR / RECOVER_FOR 10 / 10; ISP bandwidth
+// ISP_ALERT_FOR_SECONDS=10 / ISP_ALERT_RESOLVE_SECONDS=30; WAN data
+// ISP_DATA_MISSING_ALERT_SECONDS=120 (recovers when data returns); CPU
+// 300 s / memory 600 s with DEVICE_RESOURCE_RECOVER_SECONDS=120. Devices,
+// ISP, AP and WAN data alert only after the key was seen OK, as in V1.
+// The AP controller and players (no V1 alert) use the device timing.
+func DefaultClasses() map[string]ClassRule {
+	return map[string]ClassRule{
+		ClassDevice:       {Sustain: 10 * time.Second, Recover: 0, RequireSeenOK: true},
+		ClassISP:          {Sustain: 10 * time.Second, Recover: 10 * time.Second, RequireSeenOK: true},
+		ClassAP:           {Sustain: 10 * time.Second, Recover: 10 * time.Second, RequireSeenOK: true},
+		ClassAPController: {Sustain: 10 * time.Second, Recover: 10 * time.Second, RequireSeenOK: true},
+		ClassPlayer:       {Sustain: 10 * time.Second, Recover: 0, RequireSeenOK: true},
+		ClassISPBandwidth: {Sustain: 10 * time.Second, Recover: 30 * time.Second},
+		ClassWANData:      {Sustain: 120 * time.Second, Recover: 0, RequireSeenOK: true},
+		ClassCPU:          {Sustain: 300 * time.Second, Recover: 120 * time.Second},
+		ClassMemory:       {Sustain: 600 * time.Second, Recover: 120 * time.Second},
+		// Network events: the syslog tracker applies V1's correlation and
+		// recovery windows itself, so the evaluator alerts and recovers at once.
+		ClassNetInterconnect: {}, ClassNetMACFlap: {}, ClassNetGatewayMAC: {}, ClassNetErrDisable: {},
+		ClassNetBPDU: {}, ClassNetLoopback: {}, ClassNetStorm: {},
+	}
+}
+
+// PingClasses are the classes a Workspace's sustain / recover override
+// applies to (the Ping and controller reachability alerts; the bandwidth,
+// WAN data and resource alerts keep V1's own windows).
+var PingClasses = []string{ClassDevice, ClassISP, ClassAP, ClassAPController, ClassPlayer}
+
+func (r Rules) timing(class string) (time.Duration, time.Duration) {
+	if c, ok := r.Classes[class]; ok && class != "" {
+		return c.Sustain, c.Recover
+	}
+	return r.Sustain, r.Recover
+}
 
 // Transition kinds.
 const (
@@ -123,6 +278,7 @@ func Step(prev map[string]State, sigs []Signal, rules Rules, now time.Time) (map
 			continue
 		}
 		seen[sig.Key] = true
+		sig.Detail = withClass(sig.Detail, sig.Class)
 		st, has := next[sig.Key]
 		if has && st.Category != sig.Category {
 			// A key never changes category; treat as a different alert.
@@ -137,12 +293,13 @@ func Step(prev map[string]State, sigs []Signal, rules Rules, now time.Time) (map
 		if sig.Subject != "" {
 			st.Subject = sig.Subject
 		}
+		sustain, recover := rules.timing(sig.Class)
 		switch st.Phase {
 		case PhasePending:
 			switch sig.Status {
 			case StatusProblem:
 				st.Detail = sig.Detail
-				if now.Sub(st.ProblemSince) >= rules.Sustain {
+				if !sig.Suppressed && now.Sub(st.ProblemSince) >= sustain {
 					st.Phase = PhaseFiring
 					st.UnknownSince = nil
 					next[sig.Key] = st
@@ -157,17 +314,20 @@ func Step(prev map[string]State, sigs []Signal, rules Rules, now time.Time) (map
 			}
 		case PhaseFiring, PhaseRecovering:
 			switch sig.Status {
-			case StatusProblem:
+			case StatusProblem, StatusHold:
 				st.Phase, st.OKSince, st.UnknownSince = PhaseFiring, nil, nil
-				st.Detail = sig.Detail
+				if sig.Status == StatusProblem {
+					st.Detail = sig.Detail
+				}
 				next[sig.Key] = st
 			case StatusOK:
 				st.UnknownSince = nil
+				st.Detail = withLatestValue(st.Detail, sig.Detail)
 				if st.Phase == PhaseFiring || st.OKSince == nil {
 					t := now
 					st.Phase, st.OKSince = PhaseRecovering, &t
 				}
-				if now.Sub(*st.OKSince) >= rules.Recover {
+				if now.Sub(*st.OKSince) >= recover {
 					delete(next, sig.Key)
 					out = append(out, Transition{Kind: TransitionResolved, State: st, At: now})
 					continue
@@ -210,6 +370,48 @@ func Step(prev map[string]State, sigs []Signal, rules Rules, now time.Time) (map
 		next[k] = st
 	}
 	return next, out
+}
+
+// withClass records the signal class in the detail, so a stored event
+// renders with the card of its class after a restart.
+func withClass(d map[string]string, class string) map[string]string {
+	if class == "" || d["class"] == class {
+		return d
+	}
+	out := make(map[string]string, len(d)+1)
+	for k, v := range d {
+		out[k] = v
+	}
+	out["class"] = class
+	return out
+}
+
+// GateSeen implements V1's "seen up first" rule
+// (DEVICE_DOWN_REQUIRE_SEEN_UP): every OK signal marks its key as seen in
+// seen (updated in place); a problem of a class with RequireSeenOK whose
+// key was never seen OK and has no open state becomes unknown, so it
+// never starts an alert. A key with a state (an alert already pending or
+// open, also after a restart) is never gated. sigs is not modified.
+func GateSeen(prev map[string]State, sigs []Signal, rules Rules, seen map[string]bool) []Signal {
+	out := make([]Signal, len(sigs))
+	copy(out, sigs)
+	for i, sig := range out {
+		switch sig.Status {
+		case StatusOK, StatusHold:
+			seen[sig.Key] = true
+		case StatusProblem:
+			if seen[sig.Key] {
+				continue
+			}
+			if _, open := prev[sig.Key]; open {
+				continue
+			}
+			if c, ok := rules.Classes[sig.Class]; ok && c.RequireSeenOK {
+				out[i].Status = StatusUnknown
+			}
+		}
+	}
+	return out
 }
 
 func unknownTick(st State, now time.Time) State {

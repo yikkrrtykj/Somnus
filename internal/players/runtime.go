@@ -358,14 +358,15 @@ type PlayerTargetValidator interface {
 }
 
 // displayOnly reports whether a and b differ only in the stage order (team
-// order and its rows), which is display metadata of the seats.
+// order and its rows) and the players per team, which are display metadata
+// of the seats (seat discovery and targets never depend on them).
 func displayOnly(a, b Config) bool {
-	b.Order, b.Rows = a.Order, a.Rows
+	b.Order, b.Rows, b.Layout.TeamSize = a.Order, a.Rows, a.Layout.TeamSize
 	return cfgEqual(a, b)
 }
 
 func cfgEqual(a, b Config) bool {
-	if a.Enabled != b.Enabled || a.Layout.ID != b.Layout.ID || a.FDBMaxAge != b.FDBMaxAge || a.ARPMaxAge != b.ARPMaxAge || a.OfflineGrace != b.OfflineGrace {
+	if a.Enabled != b.Enabled || a.Layout.ID != b.Layout.ID || a.Layout.TeamSize != b.Layout.TeamSize || a.FDBMaxAge != b.FDBMaxAge || a.ARPMaxAge != b.ARPMaxAge || a.OfflineGrace != b.OfflineGrace {
 		return false
 	}
 	if len(a.Order) != len(b.Order) || len(a.Rows) != len(b.Rows) || len(a.Static) != len(b.Static) ||
@@ -681,9 +682,10 @@ func (r *Runtime) Refresh(ctx context.Context) {
 			r.mu.Unlock()
 			continue
 		}
-		// A display-only order change (Apply kept the generation) is
-		// redrawn at once, without waiting for new Ping data.
-		fresh := st.cur != nil && st.built == pv.Version && st.pingGen == pv.ConfigGeneration && !targetsChanged && slices.Equal(st.cur.Order, j.cfg.Order)
+		// A display-only order or players-per-team change (Apply kept the
+		// generation) is redrawn at once, without waiting for new Ping data.
+		fresh := st.cur != nil && st.built == pv.Version && st.pingGen == pv.ConfigGeneration && !targetsChanged &&
+			slices.Equal(st.cur.Order, j.cfg.Order) && st.cur.Layout.TeamSize == j.cfg.Layout.TeamSize
 		r.mu.Unlock()
 		if fresh {
 			continue

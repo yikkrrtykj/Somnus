@@ -129,15 +129,12 @@ func (s *Server) v1Incidents(w http.ResponseWriter, r *http.Request, rc *request
 }
 
 // workspaceLinks returns the read-only external links of the applied
-// configuration (E5): an enabled integration's http(s) URL without user
+// configuration (E5): the UniFi controller's http(s) URL without user
 // info, or null. Credentials are never part of the response.
 func (s *Server) workspaceLinks(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	out := map[string]*string{"grafana": nil, "unifi": nil}
+	out := map[string]*string{"unifi": nil}
 	if s.deps.Config != nil {
 		if agg, _, err := s.deps.Config.Active(r.Context(), rc.ws); err == nil {
-			if g := agg.Integrations.Grafana; g != nil && g.Enabled {
-				out["grafana"] = safeLink(g.URL)
-			}
 			if u := agg.Integrations.Unpoller; u.Enabled {
 				out["unifi"] = safeLink(u.URL)
 			}
