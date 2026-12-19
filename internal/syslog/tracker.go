@@ -519,3 +519,85 @@ func (t *Tracker) Signals(ws string, now time.Time, name func(addr string) strin
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out
 }
+
+// PortCheck names an open event whose port a poll can confirm.
+type PortCheck struct {
+	Host string
+	Port string
+}
+
+// portShut: kinds whose port stays down until the problem is gone, so the
+// port's operational status confirms the recovery a lost "up" log would.
+func portShut(kind string) bool {
+	return kind == KindErrDisable || kind == KindBPDUGuard || kind == KindLoopback
+}
+
+// PortChecks lists, per device and port, the open port-shutting events of
+// ws, sorted, for the SNMP recovery check.
+func (t *Tracker) PortChecks(ws string) []PortCheck {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	seen := map[PortCheck]bool{}
+	var out []PortCheck
+	for _, a := range t.actives {
+		if a.ws != ws || !a.recovered.IsZero() || !portShut(a.ev.Kind) || a.ev.Port == "" {
+			continue
+		}
+		c := PortCheck{Host: a.host, Port: a.ev.Port}
+		if !seen[c] {
+			seen[c] = true
+			out = append(out, c)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Host != out[j].Host {
+			return out[i].Host < out[j].Host
+		}
+		return out[i].Port < out[j].Port
+	})
+	return out
+}
+
+// ObservePortStates applies a complete port-status read of host (ifName ->
+// ifOperStatus). An open port-shutting event whose port is up starts the
+// same stable wait as an "up" log; a port that is down again cancels it.
+// Ports the read does not name are left alone.
+func (t *Tracker) ObservePortStates(ws, host string, states map[string]int, now time.Time) {
+	byNorm := make(map[string]int, len(states))
+	for name, st := range states {
+		byNorm[NormalizeIface(name)] = st
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, a := range t.actives {
+		if a.ws != ws || a.host != host || !a.recovered.IsZero() || !portShut(a.ev.Kind) {
+			continue
+		}
+		st, ok := byNorm[NormalizeIface(a.ev.Port)]
+		switch {
+		case !ok:
+		case st == 1 && a.recovering.IsZero():
+			a.recovering = now
+		case st != 1:
+			a.recovering = time.Time{}
+		}
+	}
+}
+
+// PortCheckWorkspaces lists, sorted, the Workspaces that have an open
+// port-shutting event, so the poll visits only those.
+func (t *Tracker) PortCheckWorkspaces() []string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	seen := map[string]bool{}
+	var out []string
+	for _, a := range t.actives {
+		if seen[a.ws] || !a.recovered.IsZero() || !portShut(a.ev.Kind) || a.ev.Port == "" {
+			continue
+		}
+		seen[a.ws] = true
+		out = append(out, a.ws)
+	}
+	sort.Strings(out)
+	return out
+}

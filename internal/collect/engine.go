@@ -927,3 +927,28 @@ func (e *Engine) Status() Status {
 
 // Targets returns the per-task status of one Workspace.
 func (e *Engine) Targets(ws string) []sched.TargetStatus { return e.d.Scheduler.Targets(ws) }
+
+// PortStates reads the operational status of every port of the planned
+// device at addr in ws, by interface name (switch-log recovery check). The
+// device must be in the applied plan: nothing else is ever polled.
+func (e *Engine) PortStates(ctx context.Context, ws string, addr netip.Addr) (map[string]int, error) {
+	e.mu.Lock()
+	var target *Target
+	for _, t := range e.active[ws].Targets {
+		if t.Address.Unmap() == addr.Unmap() {
+			t := t
+			target = &t
+			break
+		}
+	}
+	e.mu.Unlock()
+	if target == nil {
+		return nil, errors.New("device is not in the applied collection plan")
+	}
+	s, err := e.session(ctx, *target)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = s.Close() }()
+	return snmp.PortOperStates(ctx, s)
+}
