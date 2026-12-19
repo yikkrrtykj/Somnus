@@ -136,7 +136,7 @@ func TestCR04FullConversion(t *testing.T) {
 	roles := map[string]string{}
 	for _, tg := range cw.Targets {
 		roles[tg.Address.String()] = tg.Role
-		if tg.Role == "core" && !tg.Capabilities["arp"] || tg.Role == "stage" && !tg.Capabilities["fdb"] || tg.Role == "firewall" && (!tg.Capabilities["wan"] || tg.CredentialName != CredentialSNMPFirewall) {
+		if tg.Role == "core" && !tg.Capabilities["arp"] || tg.Role == "stage" && (!tg.Capabilities["fdb"] || !tg.Capabilities["lag"] || !tg.Capabilities["optics"]) || tg.Role == "firewall" && (!tg.Capabilities["wan"] || tg.CredentialName != CredentialSNMPFirewall) {
 			t.Fatalf("target %+v", tg)
 		}
 	}

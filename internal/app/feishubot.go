@@ -12,6 +12,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/feishubot"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
 )
@@ -45,6 +46,7 @@ type botRunner struct {
 	open    func(ws, path string, raw json.RawMessage) (string, bool, error)
 	network func(ws string, now time.Time) feishubot.Network
 	fiber   func(ws string, now time.Time) []feishubot.FiberDevice
+	uplinks func(ws string, now time.Time) ([]feishubot.Uplink, bool)
 	newAPI  func(lark bool, appID, secret string) feishubot.API
 	warn    func(msg string, args ...any)
 	now     func() time.Time
@@ -96,6 +98,16 @@ func (a *App) runFeishuBot(ctx context.Context) {
 				optics = a.Collection.Optics(ws)
 			}
 			return fiberOf(v, optics, now)
+		},
+		uplinks: func(ws string, now time.Time) ([]feishubot.Uplink, bool) {
+			if a.Topology == nil {
+				return nil, false
+			}
+			p, ok := a.Topology.Get(ws)
+			if !ok || p == nil || p.Expired(now) {
+				return nil, false
+			}
+			return uplinksOf(p.UplinkAudit()), true
 		},
 		newAPI: func(lark bool, appID, secret string) feishubot.API {
 			return feishubot.New(lark, appID, secret, timeout)
@@ -235,7 +247,10 @@ func (r *botRunner) answer(ws string, s *botState, q feishubot.Request, now time
 		return feishubot.NetworkCards(r.network(ws, now), s.lang, s.event, r.loc)
 	case feishubot.KindFiber:
 		return feishubot.FiberCards(r.fiber(ws, now), s.lang, s.event)
-	case feishubot.KindUplink, feishubot.KindPending:
+	case feishubot.KindUplink:
+		rows, ready := r.uplinks(ws, now)
+		return feishubot.UplinkCards(rows, ready, s.lang, s.event)
+	case feishubot.KindPending:
 		return []map[string]any{feishubot.TextCard(s.lang, s.event, feishubot.NotReady(s.lang))}
 	default:
 		return []map[string]any{feishubot.HelpCard(s.lang, s.event, feishubot.Available, feishubot.Unknown(s.lang))}
@@ -311,6 +326,16 @@ func fiberOf(v *ping.View, optics []collect.OpticsStatus, now time.Time) []feish
 			d.Ports = append(d.Ports, feishubot.FiberPort{Sensor: p.Sensor, DBm: p.DBm, OK: p.OK, Port: p.Port})
 		}
 		out = append(out, d)
+	}
+	return out
+}
+
+// uplinksOf converts the topology's uplink audit for the cards.
+func uplinksOf(rows []topology.UplinkRow) []feishubot.Uplink {
+	var out []feishubot.Uplink
+	for _, r := range rows {
+		out = append(out, feishubot.Uplink{Name: r.Name, Address: r.Address, Aggregate: r.Aggregate,
+			Members: append([]string(nil), r.Members...), Active: append([]string(nil), r.Active...), State: r.State})
 	}
 	return out
 }
