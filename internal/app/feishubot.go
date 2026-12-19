@@ -66,7 +66,7 @@ type botRunner struct {
 	// address up now, the removal (or its dry run) and the long
 	// connection that receives the card buttons.
 	events    func(ctx context.Context, ws string) ([]notify.Event, error)
-	online    func(ws, address string, now time.Time) bool
+	pingState func(ws, address string, now time.Time) string
 	remove    func(ctx context.Context, ws, address, deleteAs, operator, requestKey string, dryRun bool) (wsconfig.RemoveResult, error)
 	startConn func(ctx context.Context, lark bool, appID, secret string, h feishubot.CardHandler)
 	pending   *pendingStore
@@ -141,12 +141,15 @@ func (a *App) runFeishuBot(ctx context.Context) {
 			}
 			return a.Notify.OpenEvents(ctx, ws, notify.CategoryInfra)
 		},
-		online: func(ws, address string, now time.Time) bool {
+		pingState: func(ws, address string, now time.Time) string {
 			if a.Ping == nil {
-				return false
+				return pingUnknown
 			}
 			v, ok := a.Ping.Get(ws)
-			return ok && pingUp(v, address, now)
+			if !ok {
+				return pingUnknown
+			}
+			return pingStateOf(v, address, now)
 		},
 		remove: a.removeDevice,
 		startConn: func(ctx context.Context, lark bool, appID, secret string, h feishubot.CardHandler) {
@@ -347,10 +350,7 @@ func (r *botRunner) answer(ws string, s *botState, q feishubot.Request, now time
 		if r.pending == nil {
 			return []map[string]any{feishubot.TextCard(s.lang, s.event, feishubot.NotReady(s.lang))}
 		}
-		r.mu.Lock()
-		dry := s.dryRun
-		r.mu.Unlock()
-		return feishubot.PendingCards(pendingDevices(ws, r.pending.list(ws)), dry, s.lang, s.event, now, r.loc)
+		return feishubot.PendingCards(pendingDevices(ws, r.pending.list(ws)), s.lang, s.event, now, r.loc)
 	default:
 		return []map[string]any{feishubot.HelpCard(s.lang, s.event, feishubot.Available, feishubot.Unknown(s.lang))}
 	}

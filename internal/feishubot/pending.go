@@ -31,6 +31,7 @@ type PendingDevice struct {
 	Workspace, Key, Token string
 	Name, Address         string
 	DownSince             time.Time
+	DryRun                bool // the mode this card promises
 }
 
 type pendingTexts struct {
@@ -136,13 +137,13 @@ func PendingCard(d PendingDevice, dryRun bool, lang, event string, now time.Time
 
 // PendingCards answers "待删除设备": the oldest pending switches first, at
 // most MaxPendingCards, or one card saying there are none.
-func PendingCards(devs []PendingDevice, dryRun bool, lang, event string, now time.Time, loc *time.Location) []map[string]any {
+func PendingCards(devs []PendingDevice, lang, event string, now time.Time, loc *time.Location) []map[string]any {
 	if len(devs) == 0 {
 		return []map[string]any{card(event, pendingTextsFor(lang).title, colorGreen, pendingTextsFor(lang).none)}
 	}
 	out := make([]map[string]any, 0, min(len(devs), MaxPendingCards))
 	for _, d := range devs[:min(len(devs), MaxPendingCards)] {
-		out = append(out, PendingCard(d, dryRun, lang, event, now, loc))
+		out = append(out, PendingCard(d, d.DryRun, lang, event, now, loc))
 	}
 	return out
 }

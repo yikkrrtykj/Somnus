@@ -53,6 +53,12 @@ type pendingEntry struct {
 	PendingSince time.Time `json:"pending_since,omitzero"`
 	NotifiedAt   time.Time `json:"notified_at,omitzero"`
 	SnoozedUntil time.Time `json:"snoozed_until,omitzero"`
+	// DryRun is the mode the current token's card promised: a card sent
+	// as a dry run never deletes, even after the setting changes (the
+	// token is replaced and a new card sent instead).
+	DryRun bool `json:"dry_run,omitempty"`
+	// busy: a deletion of this token is running; no other press counts.
+	busy bool
 }
 
 func (e *pendingEntry) pending() bool { return e.Token != "" }
@@ -135,7 +141,7 @@ func newToken() string {
 // scan updates the marks of ws from its open infrastructure events and
 // returns the switches that still have to be put to the group. A switch
 // that is no longer firing loses its mark and its "保留".
-func (s *pendingStore) scan(ws string, events []notify.Event, now time.Time) (changed bool) {
+func (s *pendingStore) scan(ws string, events []notify.Event, dryRun bool, now time.Time) (changed bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cur := s.ws[ws]
@@ -163,12 +169,18 @@ func (s *pendingStore) scan(ws string, events []notify.Event, now time.Time) (ch
 			changed = true
 		}
 		if !p.pending() && now.Sub(since) >= feishubot.PendingAfter && !now.Before(p.SnoozedUntil) {
-			p.Token, p.PendingSince, p.NotifiedAt, p.SnoozedUntil = newToken(), now, time.Time{}, time.Time{}
+			p.Token, p.PendingSince, p.NotifiedAt, p.SnoozedUntil, p.DryRun = newToken(), now, time.Time{}, time.Time{}, dryRun
+			changed = true
+		}
+		// The deletion mode changed: the cards already sent promised the
+		// other mode, so their buttons stop counting and a new card goes.
+		if p.pending() && !p.busy && p.DryRun != dryRun {
+			p.Token, p.NotifiedAt, p.DryRun = newToken(), time.Time{}, dryRun
 			changed = true
 		}
 	}
 	for k := range cur {
-		if !firing[k] {
+		if !firing[k] && !cur[k].busy {
 			delete(cur, k)
 			changed = true
 		}
@@ -215,15 +227,39 @@ func (s *pendingStore) markNotified(ws, key, token string, at time.Time) {
 	}
 }
 
-// claim checks a press: the switch must be pending with this token.
-func (s *pendingStore) claim(ws, key, token string) (pendingEntry, bool) {
+// Claim results.
+const (
+	claimOK = iota
+	claimExpired
+	claimBusy
+)
+
+// claim checks a press: the switch must be pending with this token and no
+// deletion of it running. A delete claim marks it running, so a "保留" or
+// a second press cannot succeed while it runs; release ends that.
+func (s *pendingStore) claim(ws, key, token string, del bool) (pendingEntry, int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.ws[ws][key]
 	if p == nil || !p.pending() || subtle.ConstantTimeCompare([]byte(p.Token), []byte(token)) != 1 {
-		return pendingEntry{}, false
+		return pendingEntry{}, claimExpired
 	}
-	return *p, true
+	if p.busy {
+		return pendingEntry{}, claimBusy
+	}
+	if del {
+		p.busy = true
+	}
+	return *p, claimOK
+}
+
+// release ends a running deletion that did not remove the switch.
+func (s *pendingStore) release(ws, key, token string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p := s.ws[ws][key]; p != nil && p.Token == token {
+		p.busy = false
+	}
 }
 
 // settle ends the mark of a claimed switch: keep snoozes it, delete drops it.
@@ -235,7 +271,7 @@ func (s *pendingStore) settle(ws, key, token string, keep bool, now time.Time) {
 		return
 	}
 	if keep {
-		p.Token, p.PendingSince, p.NotifiedAt, p.SnoozedUntil = "", time.Time{}, time.Time{}, now.Add(feishubot.PendingAfter)
+		p.Token, p.PendingSince, p.NotifiedAt, p.SnoozedUntil, p.busy = "", time.Time{}, time.Time{}, now.Add(feishubot.PendingAfter), false
 	} else {
 		delete(s.ws[ws], key)
 	}
@@ -245,7 +281,7 @@ func (s *pendingStore) settle(ws, key, token string, keep bool, now time.Time) {
 func pendingDevices(ws string, list []pendingEntry) []feishubot.PendingDevice {
 	out := make([]feishubot.PendingDevice, 0, len(list))
 	for _, p := range list {
-		out = append(out, feishubot.PendingDevice{Workspace: ws, Key: p.Key, Token: p.Token, Name: p.Name, Address: p.Address, DownSince: p.DownSince})
+		out = append(out, feishubot.PendingDevice{Workspace: ws, Key: p.Key, Token: p.Token, Name: p.Name, Address: p.Address, DownSince: p.DownSince, DryRun: p.DryRun})
 	}
 	return out
 }
@@ -326,19 +362,33 @@ func pendingFailure(err error, lang string) string {
 	return "删除没有完成，本次未修改，请稍后再试。"
 }
 
-// pingUp reports whether the current Ping view shows address up (a valid,
-// in-scope result; anything else is not proof the switch is back).
-func pingUp(v *ping.View, address string, now time.Time) bool {
+// Current Ping states of an address.
+const (
+	pingUpNow   = "up"
+	pingDownNow = "down"
+	pingUnknown = "unknown"
+)
+
+// pingStateOf is the current Ping state of address: up or down only from a
+// valid, in-scope result; a stale view, a probe error or no result at all
+// is unknown, which is never proof the switch is still gone.
+func pingStateOf(v *ping.View, address string, now time.Time) string {
 	if v == nil || !validAt(v.ValidUntil, now) {
-		return false
+		return pingUnknown
 	}
+	out := pingUnknown
 	for _, t := range v.Targets {
-		if t.Address == address && t.Scope == "ok" && t.ValidUntil != nil && validAt(*t.ValidUntil, now) &&
-			(t.State == "up" || t.State == "degraded") {
-			return true
+		if t.Address != address || t.Scope != "ok" || t.ValidUntil == nil || !validAt(*t.ValidUntil, now) {
+			continue
+		}
+		switch t.State {
+		case "up", "degraded":
+			return pingUpNow
+		case "down":
+			out = pingDownNow
 		}
 	}
-	return false
+	return out
 }
 
 // checkPending refreshes the marks of ws once a minute and puts each newly
@@ -364,7 +414,7 @@ func (r *botRunner) checkPending(ctx context.Context, ws string, s *botState) {
 	if err != nil {
 		return
 	}
-	r.pending.scan(ws, events, now)
+	r.pending.scan(ws, events, dry, now)
 	if chat == "" {
 		return // the group is not resolved yet; the cards wait
 	}
@@ -373,7 +423,7 @@ func (r *botRunner) checkPending(ctx context.Context, ws string, s *botState) {
 			continue
 		}
 		d := pendingDevices(ws, []pendingEntry{p})[0]
-		if err := s.api.Send(c, chat, feishubot.PendingCard(d, dry, s.lang, s.event, now, r.loc)); err != nil {
+		if err := s.api.Send(c, chat, feishubot.PendingCard(d, p.DryRun, s.lang, s.event, now, r.loc)); err != nil {
 			if ctx.Err() == nil {
 				r.warn("feishu bot: sending a pending deletion card failed", "workspace", ws, "error", err.Error())
 			}
@@ -395,11 +445,10 @@ func (r *botRunner) handleCard(ctx context.Context, a feishubot.CardAction) map[
 	r.mu.Lock()
 	s := r.bots[ws]
 	var lang, event, chat, deleteAs string
-	var dry bool
 	var api feishubot.API
 	ok := s != nil && (a.AppID == "" || a.AppID == s.appID)
 	if ok {
-		lang, event, chat, deleteAs, dry, api = s.lang, s.event, s.chat, s.deleteAs, s.dryRun, s.api
+		lang, event, chat, deleteAs, api = s.lang, s.event, s.chat, s.deleteAs, s.api
 	}
 	r.mu.Unlock()
 	now := r.now()
@@ -410,10 +459,19 @@ func (r *botRunner) handleCard(ctx context.Context, a feishubot.CardAction) map[
 	if !ok || r.pending == nil {
 		return feishubot.PendingResponse(feishubot.OutcomeFailed, "", expired, lang, event, now, r.loc)
 	}
-	p, ok := r.pending.claim(ws, key, token)
-	if !ok {
+	p, claimed := r.pending.claim(ws, key, token, action == feishubot.ActionDelete)
+	switch claimed {
+	case claimExpired:
 		return feishubot.PendingResponse(feishubot.OutcomeFailed, "", expired, lang, event, now, r.loc)
+	case claimBusy:
+		msg := "这台设备正在删除，请等结果发到群里。"
+		if lang == "en-US" {
+			msg = "This device is being deleted; the result follows in the group."
+		}
+		return feishubot.PendingResponse(feishubot.OutcomeFailed, "", msg, lang, event, now, r.loc)
 	}
+	// The mode is the one the pressed card promised.
+	dry := p.DryRun
 	device := p.Name
 	if device == "" || device == p.Address {
 		device = p.Address
@@ -425,12 +483,25 @@ func (r *botRunner) handleCard(ctx context.Context, a feishubot.CardAction) map[
 		r.warn("feishu bot: pending deletion kept", "workspace", ws, "address", p.Address, "operator", a.Operator)
 		return feishubot.PendingResponse(feishubot.OutcomeKept, device, "", lang, event, now, r.loc)
 	}
-	// V1: a switch that is back online is never deleted.
-	if r.online != nil && r.online(ws, p.Address, now) {
+	// V1: a switch that is back online is never deleted, and a real
+	// deletion needs current proof that it is still down.
+	state := pingUnknown
+	if r.pingState != nil {
+		state = r.pingState(ws, p.Address, now)
+	}
+	switch {
+	case state == pingUpNow:
 		r.pending.settle(ws, key, token, true, now)
 		msg := device + " 当前在线，已取消删除并恢复正常监控。"
 		if lang == "en-US" {
 			msg = device + " is online again; the deletion was cancelled."
+		}
+		return feishubot.PendingResponse(feishubot.OutcomeFailed, device, msg, lang, event, now, r.loc)
+	case state != pingDownNow && !dry:
+		r.pending.release(ws, key, token)
+		msg := "暂时无法确认 " + device + " 仍然离线，本次未删除，请稍后再试。"
+		if lang == "en-US" {
+			msg = "Cannot confirm that " + device + " is still offline; nothing was deleted. Please try again later."
 		}
 		return feishubot.PendingResponse(feishubot.OutcomeFailed, device, msg, lang, event, now, r.loc)
 	}
@@ -448,9 +519,11 @@ func (r *botRunner) handleCard(ctx context.Context, a feishubot.CardAction) map[
 		_, err := r.remove(c, ws, p.Address, deleteAs, a.Operator, "feishu-delete-"+token, dry)
 		switch {
 		case err != nil:
+			r.pending.release(ws, key, token)
 			r.warn("feishu bot: pending deletion failed", "workspace", ws, "address", p.Address, "error", err.Error())
 			done <- result{feishubot.OutcomeFailed, pendingFailure(err, lang)}
 		case dry:
+			r.pending.release(ws, key, token)
 			done <- result{outcome: feishubot.OutcomeDryRun}
 		default:
 			r.pending.settle(ws, key, token, false, r.now())

@@ -38,7 +38,7 @@ func TestPendingStoreScan(t *testing.T) {
 		infraEvent("infra:c|10.0.0.24", ping.GroupCore, "10.0.0.24", old, notify.PhaseFiring),
 		infraEvent("infra:d|10.0.0.25", ping.GroupDistribution, "10.0.0.25", old, notify.PhaseRecovering),
 	}
-	s.scan("ev", events, now)
+	s.scan("ev", events, true, now)
 	list := s.list("ev")
 	if len(list) != 2 || list[0].Address != "10.0.0.21" || list[1].Address != "10.0.0.22" || list[0].Token == "" || list[0].Token == list[1].Token {
 		t.Fatalf("pending: %+v", list)
@@ -48,11 +48,11 @@ func TestPendingStoreScan(t *testing.T) {
 		t.Fatalf("reloaded: %+v", again)
 	}
 	// Keep: snoozed for 48 hours, then asked again with a new token.
-	if _, ok := s.claim("ev", list[0].Key, "wrong"); ok {
+	if _, c := s.claim("ev", list[0].Key, "wrong", false); c != claimExpired {
 		t.Fatal("a wrong token was accepted")
 	}
 	s.settle("ev", list[0].Key, list[0].Token, true, now)
-	s.scan("ev", events, now.Add(47*time.Hour))
+	s.scan("ev", events, true, now.Add(47*time.Hour))
 	if got := s.list("ev"); len(got) != 2 || got[0].Address == "10.0.0.21" && got[0].Token == list[0].Token {
 		t.Fatalf("after keep: %+v", got) // .23 is now old enough
 	}
@@ -61,7 +61,7 @@ func TestPendingStoreScan(t *testing.T) {
 			t.Fatal("a kept switch was asked again within 48 hours")
 		}
 	}
-	s.scan("ev", events, now.Add(49*time.Hour))
+	s.scan("ev", events, true, now.Add(49*time.Hour))
 	found := false
 	for _, p := range s.list("ev") {
 		if p.Address == "10.0.0.21" {
@@ -72,7 +72,7 @@ func TestPendingStoreScan(t *testing.T) {
 		t.Fatal("a kept switch was not asked again after 48 hours")
 	}
 	// Back online (no longer firing): every mark goes.
-	s.scan("ev", nil, now.Add(50*time.Hour))
+	s.scan("ev", nil, true, now.Add(50*time.Hour))
 	if len(s.list("ev")) != 0 || len(newPendingStore(path).list("ev")) != 0 {
 		t.Fatal("marks kept after the switches recovered")
 	}
@@ -93,7 +93,7 @@ func pendingRunner(t *testing.T, now *time.Time) (*botRunner, *botAPI, *[]remove
 		events: func(context.Context, string) ([]notify.Event, error) {
 			return []notify.Event{infraEvent("infra:d|10.0.0.21", ping.GroupDistribution, "10.0.0.21", now.Add(-49*time.Hour), notify.PhaseFiring)}, nil
 		},
-		online: func(string, string, time.Time) bool { return false },
+		pingState: func(string, string, time.Time) string { return pingDownNow },
 		remove: func(_ context.Context, ws, address, as, operator, key string, dry bool) (wsconfig.RemoveResult, error) {
 			mu.Lock()
 			*calls = append(*calls, removeCall{ws, address, as, operator, key, dry})
@@ -156,8 +156,19 @@ func TestHandleCardKeepDeleteAndGuards(t *testing.T) {
 	if !strings.Contains(s, "演练") || len(*calls) != 1 || !(*calls)[0].dry || len(r.pending.list("ev")) != 1 {
 		t.Fatalf("dry run: %s %+v", s, *calls)
 	}
-	// Real: removed as the configured user, idempotent key from the token.
+	// The setting turns real deletion on: the dry-run card's buttons stop
+	// counting (that card promised no change) and a new card is sent.
 	r.bots["ev"].dryRun = false
+	now = now.Add(2 * time.Minute)
+	r.checkPending(ctx, "ev", r.bots["ev"])
+	if s := respText(r.handleCard(ctx, feishubot.CardAction{AppID: "cli_a1", Value: v})); !strings.Contains(s, "已失效") || len(*calls) != 1 {
+		t.Fatalf("old dry-run card after the switch: %s", s)
+	}
+	if api := r.bots["ev"].api.(*botAPI); len(api.sent) != 2 || r.pending.list("ev")[0].DryRun {
+		t.Fatalf("new card: %q", api.sent)
+	}
+	// Real: removed as the configured user, idempotent key from the token.
+	v = pressValue(r, feishubot.ActionDelete)
 	s = respText(r.handleCard(ctx, feishubot.CardAction{AppID: "cli_a1", Operator: "ou_1", Value: v}))
 	c := (*calls)[1]
 	if !strings.Contains(s, "已确认删除") || c.dry || c.as != "ops" || c.operator != "ou_1" || c.address != "10.0.0.21" || c.key != "feishu-delete-"+v["token"] {
@@ -181,11 +192,16 @@ func TestHandleCardKeepOnlineAndSlow(t *testing.T) {
 		t.Fatalf("keep: %s", s)
 	}
 
-	// Back online: never deleted.
+	// Back online: never deleted. Unknown (stale view, probe error):
+	// not deleted either, and the card stays usable.
 	r2, _, calls2 := pendingRunner(t, &now)
-	r2.checkPending(ctx, "ev", r2.bots["ev"])
 	r2.bots["ev"].dryRun = false
-	r2.online = func(string, string, time.Time) bool { return true }
+	r2.checkPending(ctx, "ev", r2.bots["ev"])
+	r2.pingState = func(string, string, time.Time) string { return pingUnknown }
+	if s := respText(r2.handleCard(ctx, feishubot.CardAction{Value: pressValue(r2, feishubot.ActionDelete)})); !strings.Contains(s, "暂时无法确认") || len(*calls2) != 0 {
+		t.Fatalf("unknown: %s", s)
+	}
+	r2.pingState = func(string, string, time.Time) string { return pingUpNow }
 	if s := respText(r2.handleCard(ctx, feishubot.CardAction{Value: pressValue(r2, feishubot.ActionDelete)})); !strings.Contains(s, "当前在线") || len(*calls2) != 0 {
 		t.Fatalf("online: %s", s)
 	}
@@ -193,16 +209,23 @@ func TestHandleCardKeepOnlineAndSlow(t *testing.T) {
 	// A removal slower than Feishu waits: the card says it is running and
 	// the result follows in the group.
 	r3, api3, _ := pendingRunner(t, &now)
-	r3.checkPending(ctx, "ev", r3.bots["ev"])
 	r3.bots["ev"].dryRun = false
+	r3.checkPending(ctx, "ev", r3.bots["ev"])
 	release := make(chan struct{})
 	r3.remove = func(context.Context, string, string, string, string, string, bool) (wsconfig.RemoveResult, error) {
 		<-release
 		return wsconfig.RemoveResult{}, apperr.Reasoned(apperr.CodeConflict, wsconfig.ReasonPreflightFailed, "x", nil)
 	}
 	sent := len(api3.sent)
-	if s := respText(r3.handleCard(ctx, feishubot.CardAction{Value: pressValue(r3, feishubot.ActionDelete)})); !strings.Contains(s, "正在删除") {
+	press := pressValue(r3, feishubot.ActionDelete)
+	if s := respText(r3.handleCard(ctx, feishubot.CardAction{Value: press})); !strings.Contains(s, "正在删除") {
 		t.Fatalf("slow: %s", s)
+	}
+	// While it runs, a "保留" or a second delete with the same card does
+	// not count.
+	keep := map[string]string{"action": feishubot.ActionKeep, "ws": "ev", "key": press["key"], "token": press["token"]}
+	if s := respText(r3.handleCard(ctx, feishubot.CardAction{Value: keep})); !strings.Contains(s, "正在删除") || !strings.Contains(s, `"error"`) {
+		t.Fatalf("keep during delete: %s", s)
 	}
 	close(release)
 	deadline := time.Now().Add(5 * time.Second)
@@ -220,15 +243,27 @@ func TestHandleCardKeepOnlineAndSlow(t *testing.T) {
 	if len(api3.sent) != sent+1 || !strings.Contains(api3.sent[sent], "设备待删除确认") {
 		t.Fatalf("result not sent: %q", api3.sent)
 	}
+	// The failed deletion released the card: it can be pressed again.
+	if _, c := r3.pending.claim("ev", press["key"], press["token"], false); c != claimOK {
+		t.Fatalf("not released: %d", c)
+	}
 }
 
-func TestPingUp(t *testing.T) {
+func TestPingStateOf(t *testing.T) {
 	now := time.Date(2026, 12, 19, 8, 0, 0, 0, time.UTC)
 	later := timefmt.Format(now.Add(time.Minute))
-	r := ping.Result{State: "up"}
-	r.Address, r.Scope, r.ValidUntil = "10.0.0.21", "ok", &later
-	v := &ping.View{ValidUntil: later, Targets: []ping.Result{r}}
-	if !pingUp(v, "10.0.0.21", now) || pingUp(v, "10.0.0.22", now) || pingUp(v, "10.0.0.21", now.Add(time.Hour)) || pingUp(nil, "10.0.0.21", now) {
-		t.Fatal("pingUp")
+	res := func(addr, state string) ping.Result {
+		r := ping.Result{State: state}
+		r.Address, r.Scope, r.ValidUntil = addr, "ok", &later
+		return r
+	}
+	v := &ping.View{ValidUntil: later, Targets: []ping.Result{res("10.0.0.21", "up"), res("10.0.0.22", "down"), res("10.0.0.23", "error")}}
+	for addr, want := range map[string]string{"10.0.0.21": pingUpNow, "10.0.0.22": pingDownNow, "10.0.0.23": pingUnknown, "10.0.0.24": pingUnknown} {
+		if got := pingStateOf(v, addr, now); got != want {
+			t.Errorf("%s: %s", addr, got)
+		}
+	}
+	if pingStateOf(v, "10.0.0.22", now.Add(time.Hour)) != pingUnknown || pingStateOf(nil, "10.0.0.22", now) != pingUnknown {
+		t.Fatal("a stale view is not unknown")
 	}
 }

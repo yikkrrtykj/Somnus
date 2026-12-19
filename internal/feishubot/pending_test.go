@@ -32,12 +32,12 @@ func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
 
 func TestPendingCardsListAndResponse(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
-	none := PendingCards(nil, true, "zh-CN", "", now, time.UTC)
+	none := PendingCards(nil, "zh-CN", "", now, time.UTC)
 	if len(none) != 1 || !strings.Contains(string(mustJSON(none[0])), "当前没有待删除设备") {
 		t.Fatalf("none: %s", mustJSON(none))
 	}
 	many := make([]PendingDevice, MaxPendingCards+3)
-	if got := PendingCards(many, true, "zh-CN", "", now, time.UTC); len(got) != MaxPendingCards {
+	if got := PendingCards(many, "zh-CN", "", now, time.UTC); len(got) != MaxPendingCards {
 		t.Fatalf("cards %d", len(got))
 	}
 	r := PendingResponse(OutcomeFailed, "", "本次确认信息已失效", "zh-CN", "SG", now, time.UTC)
