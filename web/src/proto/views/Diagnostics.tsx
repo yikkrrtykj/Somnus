@@ -14,6 +14,7 @@ import { useStage } from "@/live/tournament";
 import { DataState } from "./Bigscreen";
 import { AlertsPanel } from "./Alerts";
 import { DHCPPanel, IPerfPanel } from "./DiagTools";
+import { LogsPanel } from "./Logs";
 
 // Diagnostics: the V1 latency query (team / seat → latency and
 // disconnections over the global range) on the real Ping history of the
@@ -190,6 +191,8 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
         <DHCPPanel ws={ws} />
       ) : tool === "iperf" ? (
         <IPerfPanel ws={ws} />
+      ) : tool === "logs" ? (
+        <LogsPanel ws={ws} />
       ) : (
         <AlertsPanel ws={ws} />
       )}
@@ -197,5 +200,5 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
   );
 }
 
-const TOOLS = ["latency", "dhcp", "iperf", "alerts"] as const;
+const TOOLS = ["latency", "dhcp", "iperf", "logs", "alerts"] as const;
 type Tool = (typeof TOOLS)[number];

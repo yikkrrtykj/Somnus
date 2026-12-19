@@ -334,6 +334,14 @@ async function tournamentLayouts(browser: Browser, sess: Awaited<ReturnType<type
   await page.getByTestId("diag-tab-iperf").click();
   await expect(page.getByTestId("iperf-disabled")).toBeVisible();
   await expect(page.getByTestId("iperf-start")).toHaveCount(0);
+  // V2.1: device logs from V2's own syslog intake. The E2E stack sends no
+  // switch logs: an honest empty list (or intake off), with the search an
+  // Admin may use.
+  await page.getByTestId("diag-tab-logs").click();
+  await expect(page.getByTestId("diag-logs")).toBeVisible();
+  await expect(page.getByTestId("logs-empty").or(page.getByTestId("logs-off"))).toBeVisible();
+  await expect(page.getByTestId("logs-search")).toBeVisible();
+  await expect(page.getByTestId("logs-row")).toHaveCount(0);
   await ctx.close();
 }
 
