@@ -100,7 +100,7 @@ B3 只新增 V2 代码，不修改 V1 运行时与双语补丁；V1 继续是生
 | 赛事大屏投影 | 大屏读取选手状态 | Kiosk 只能读 `projections/tournament`（无地址、无 MAC） | **更严格** | `TestB3LiveSnapshotAndSSE` |
 | 大屏 WAN 面板 | 大屏读取线路速率与趋势 | Kiosk 与登录大屏都读 `event_wan` 投影：当前逻辑线路的名称、角色、RX/TX、状态、15 分钟趋势；无线路键、地址、设备、端口、容量；未绑定线路只显示名称与 unknown（D-F01） | 一致；字段 **更严格** | `TestKioskWANProjection`、`TestB3LiveSnapshotAndSSE`、E2E Kiosk |
 | WAN 历史流量 | Infra 历史面板：RX/TX 多线路对比、预设与自定义范围 | `GET /infra/wan/history`：≤ 4 条线路、预设 5m–24h 或 7 d 内自定义、≤ 240 点；每点只取同一线路代次（设备 + 端口）且无重叠段；计数器复位、不连续、缺样本、未归属都是断点（null），不插值、不当 0（D-F01） | 一致；复位处 **更严格**（V1 `rate()` 在复位点给出假值） | `wan_history_test.go`、`TestRealPrometheusWANHistory`（2.53.1 / 3.5.0）、`TestD1WANHistoryRoute` |
-| Ping CSV 导出 | 对比面板导出 CSV | 对比面板「导出 CSV」：同一历史查询参数，`metrics.read`，公式单元格中和（D-F01） | 一致 | `b3_remediation_test.go`、E2E Ping |
+| Ping CSV 导出 | 对比面板导出 CSV | 对比面板「导出 CSV」：同一历史查询参数，`metrics.read`，公式单元格中和（D-F01） | 一致 | `ping_history_test.go`、E2E Ping |
 | DHCP 地址池 | `/dhcp`：Cisco IOS Telnet 池/绑定/冲突、认证后刷新 | Go 原生：Cisco IOS（Telnet）与 Kea Control Agent；GET 读服务端缓存（每 30 s 最多一次设备会话），刷新/租约/登录测试需 `diagnostics.run`；输出与时长有界；未配置显示「未配置」，不显示模拟值（D-F01） | 一致；权限与上限 **更严格** | `internal/dhcp` 测试、`TestD1Diagnostics` |
 | iPerf3 | 出口任务、约束目标、时间预算、停止与历史 | Go 原生：仅 Admin/Operator、服务器白名单（自定义与内网目标需显式允许）、参数白名单直接 argv（无 shell）、全实例单任务、总时长上限、可停止、审计、Workspace 隔离；从不自动运行（D-F01） | 一致；隔离 **更严格** | `internal/iperf` 测试、`TestD1Diagnostics` |
 | 骨干拓扑 | Collector `generate-topology-edges.py` 每次全量生成 | 来自 B0/B1 已确认的链路与证据；排除 AP 与 retired 设备；变更日志 + 检查点（摘要校验）可回放任意时刻；Inspector 按节点 | **更严格**；AP 拓扑退役 | `topology_test.go`、`TestB3TopologyRoutes` |
