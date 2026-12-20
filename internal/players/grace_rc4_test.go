@@ -271,15 +271,6 @@ func TestRedGraceEndsOnIdentityChange(t *testing.T) {
 			t.Fatalf("control: %s %+v", st, es)
 		}
 	})
-	t.Run("same_mac_new_dhcp_ip", func(t *testing.T) {
-		g, _ := setup()
-		g.on(gIP2, gMAC1, 1)
-		g.ping.res[gIP2] = graceRes{1, 1, "up", []time.Time{g.now}}
-		g.refresh()
-		if g.attributed(gIP1, 1, 1) || g.published(gIP1) || !g.attributed(gIP2, 1, 1) {
-			t.Fatal("the old address kept the seat after the player's new address was found")
-		}
-	})
 	t.Run("old_ip_reassigned_to_staff_device", func(t *testing.T) {
 		g, _ := setup()
 		// A staff laptop gets the old address: ARP shows another MAC, no

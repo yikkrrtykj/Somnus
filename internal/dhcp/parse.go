@@ -285,14 +285,8 @@ func fromU32(v uint32) netip.Addr {
 	return netip.AddrFrom4([4]byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)})
 }
 
-// ParseCiscoExcluded expands "ip dhcp excluded-address" lines, refusing
-// ranges wider than 65536 addresses (V1).
-func ParseCiscoExcluded(text string) []string {
-	out, _ := parseCiscoExcluded(text)
-	return out
-}
-
-// parseCiscoExcluded is ParseCiscoExcluded with a bound on the whole
+// parseCiscoExcluded expands "ip dhcp excluded-address" lines (V1 refuses
+// ranges wider than 65536 addresses) with a bound on the whole
 // expansion: past MaxBindings addresses it stops and reports false, so a
 // few short lines cannot make every dashboard read allocate millions of
 // strings. The caller then shows the exclusions as unknown.

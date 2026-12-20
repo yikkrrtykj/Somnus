@@ -1,7 +1,6 @@
 package v1import
 
 import (
-	"encoding/json"
 	"fmt"
 	"regexp"
 	"sort"
@@ -309,16 +308,4 @@ func sensitivePaths(path string, v any) []string {
 	walk(path, v)
 	sort.Strings(out)
 	return out
-}
-
-// Number renders an imported numeric value exactly (tests, reports).
-func Number(v any) string {
-	switch t := v.(type) {
-	case json.Number:
-		return t.String()
-	case nil:
-		return ""
-	default:
-		return fmt.Sprint(t)
-	}
 }

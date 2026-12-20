@@ -66,19 +66,6 @@ func isValidCiscoHost(raw string) bool {
 	return true
 }
 
-// Validate checks a configuration (without secrets) the way pre-flight
-// reports it: a stable code per problem.
-func Validate(kind, address string, port int, rawURL, username string, refresh int) []string {
-	return ValidateConfig(Config{
-		Kind:           kind,
-		Address:        address,
-		Port:           port,
-		URL:            rawURL,
-		Credentials:    Credentials{Username: username},
-		RefreshSeconds: refresh,
-	})
-}
-
 // ValidateConfig checks a full DHCP configuration (without password secrets)
 // the way pre-flight reports it: a stable code per problem.
 func ValidateConfig(cfg Config) []string {
