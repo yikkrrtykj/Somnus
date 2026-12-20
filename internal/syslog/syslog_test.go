@@ -475,6 +475,36 @@ func TestObserveSweepsAtMostOncePerSecond(t *testing.T) {
 	}
 }
 
+// A skipped sweep must not lose what is due: a correlated event whose
+// correlation window ended between sweeps still fires before a later "up"
+// on its port clears the pending entry, and a recovery that is due is
+// settled before a "down" on its port can cancel it.
+func TestThrottledSweepSettlesDueEventsFirst(t *testing.T) {
+	const lineDown8 = "<187>62: %LINK-3-UPDOWN: Interface GigabitEthernet1/0/8, changed state to down"
+	t0 := time.Unix(1_800_000_000, 0)
+	at := func(d time.Duration) time.Time { return t0.Add(d) }
+
+	tr := NewTracker()
+	observe(tr, lineLoop, at(100*time.Millisecond))
+	tr.Tick(at(10 * time.Second)) // the loop is due at 10.1 s
+	observe(tr, lineUp8, at(10200*time.Millisecond))
+	sigs := tr.Signals(ws, at(10300*time.Millisecond), nil)
+	if len(sigs) != 1 || sigs[0].Status != notify.StatusProblem {
+		t.Fatalf("loop-back alert lost when its port came up between sweeps: %+v", sigs)
+	}
+
+	tr = NewTracker()
+	observe(tr, lineLoop, at(0))
+	tr.Tick(at(10 * time.Second))
+	observe(tr, lineUp8, at(11*time.Second)) // stable at 11 s + RecoverStable
+	tr.Tick(at(11*time.Second + RecoverStable - 200*time.Millisecond))
+	observe(tr, lineDown8, at(11*time.Second+RecoverStable+300*time.Millisecond))
+	sigs = tr.Signals(ws, at(11*time.Second+RecoverStable+400*time.Millisecond), nil)
+	if len(sigs) != 1 || sigs[0].Status != notify.StatusOK {
+		t.Fatalf("a due recovery was cancelled by a later down between sweeps: %+v", sigs)
+	}
+}
+
 // BenchmarkObserveUnderLoad measures one ordinary message with thousands of
 // open events and move histories (review: 457 µs/line before throttling).
 func BenchmarkObserveUnderLoad(b *testing.B) {
