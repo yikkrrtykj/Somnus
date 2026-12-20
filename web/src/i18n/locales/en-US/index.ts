@@ -515,6 +515,7 @@ const enUS: Messages = {
       transport_ambiguous: "Connection broke after the request was sent (may have been delivered; not retried)",
       persist_after_send: "Persistence failed after send",
       lifecycle_unavailable: "Workspace lifecycle unavailable",
+      channel_unavailable: "Could not read the notification settings; will retry",
       lifecycle_changed: "Workspace lifecycle generation changed",
       target_changed: "Webhook target changed before send",
       feishu_19021: "Signature verification failed",

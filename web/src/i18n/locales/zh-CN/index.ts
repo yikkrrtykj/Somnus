@@ -515,6 +515,7 @@ const zhCN = {
       transport_ambiguous: "连接在请求发出后中断（可能已送达，未自动重发）",
       persist_after_send: "发送后状态落库失败",
       lifecycle_unavailable: "Workspace 生命周期不可用",
+      channel_unavailable: "读取通知配置失败，稍后重试",
       lifecycle_changed: "Workspace 生命周期代际已变更",
       target_changed: "发送前 Webhook 目标已变更",
       feishu_19021: "签名校验失败",

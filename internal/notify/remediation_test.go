@@ -140,3 +140,61 @@ func TestPostSendDBFailureAndRecoverInFlightNeverResend(t *testing.T) {
 		t.Fatalf("lease expiry failed to settle uncertain without resending")
 	}
 }
+
+// A delivery whose channel or lifecycle cannot be read at send time stays
+// pending and is sent once the read succeeds again; it is never settled as
+// "channel disabled" on a transient read failure.
+func TestTransientChannelOrLifecycleReadKeepsDeliveryPending(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		fail func(h *harness, failing *bool)
+	}{
+		{"channel", func(h *harness, failing *bool) {
+			h.svc.Channel = func(context.Context, string) (Channel, error) {
+				if *failing {
+					return Channel{}, errors.New("database is locked")
+				}
+				return h.ch, nil
+			}
+		}},
+		{"lifecycle", func(h *harness, failing *bool) {
+			h.svc.Lifecycle = func(context.Context, string) (LifecycleInfo, error) {
+				if *failing {
+					return LifecycleInfo{}, errors.New("database is locked")
+				}
+				return LifecycleInfo{State: "active", Generation: 1}, nil
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, false)
+			h.sigs = []Signal{sig("core", CategoryInfra, StatusProblem)}
+			failing := false
+			tc.fail(h, &failing)
+			at := t0
+			for i := 0; i < 61; i++ {
+				if err := h.svc.Evaluate(context.Background(), Scope{ID: "ws1", Active: true}, at); err != nil {
+					t.Fatal(err)
+				}
+				at = at.Add(time.Second)
+			}
+			failing = true
+			if err := h.svc.Dispatch(context.Background(), at); err != nil {
+				t.Fatal(err)
+			}
+			if len(h.rec.posts) != 0 {
+				t.Fatalf("sent while the read failed: %d posts", len(h.rec.posts))
+			}
+			if h.count(t, `SELECT count(*) FROM notification_deliveries WHERE state='pending' AND last_error IS NOT NULL AND next_attempt_at IS NOT NULL`) != 1 {
+				t.Fatal("delivery should stay pending with last_error and a retry time")
+			}
+			failing = false
+			if err := h.svc.Dispatch(context.Background(), at.Add(2*time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			if len(h.rec.posts) != 1 || h.count(t, `SELECT count(*) FROM notification_deliveries WHERE state='sent'`) != 1 {
+				t.Fatalf("delivery not sent after the read recovered: posts=%d", len(h.rec.posts))
+			}
+		})
+	}
+}
