@@ -95,8 +95,12 @@ type Tracker struct {
 	moves   map[string]*moveHist // ws|host|mac|vlan
 	dropped int64
 	// flushed is when state was last swept; a message sweeps it at most
-	// once per flushEvery (Tick sweeps every second anyway).
+	// once per flushEvery (Tick sweeps every second anyway), unless
+	// something is due: nextDue is no later than the earliest pending
+	// event or recovery deadline, so a message never acts on a port whose
+	// pending event or recovery should already have been settled.
 	flushed time.Time
+	nextDue time.Time
 }
 
 // flushEvery bounds how often an incoming message sweeps every open event
@@ -250,6 +254,7 @@ func (t *Tracker) queueLocked(ws, host string, ev Event, due time.Time) {
 		return
 	}
 	t.pending[k] = pending{ws: ws, host: host, ev: ev, due: due}
+	t.dueAt(due)
 }
 
 // flapLocked is V1 MacFlapTracker.observe: an ordinary MAC alerts after
@@ -405,6 +410,9 @@ func (t *Tracker) fireLocked(ws, host string, ev Event, now time.Time, flap *fla
 	}
 	a.ev, a.last, a.recovering = ev, now, time.Time{}
 	a.fromTable, a.quiet = false, 0
+	if quietRecovery(ev.Kind) {
+		t.dueAt(now.Add(Quiet))
+	}
 	if flap != nil {
 		a.gateway, a.normal, a.unusual, a.moves, a.window = flap.gateway, flap.normal, flap.unusual, flap.moves, flap.window
 	}
@@ -418,6 +426,7 @@ func (t *Tracker) portUpLocked(ws, host, port string, now time.Time) {
 		if a.ws == ws && a.host == host && a.recovered.IsZero() && a.recovering.IsZero() &&
 			priority(a.ev.Kind) > 0 && NormalizeIface(a.ev.Port) == norm {
 			a.recovering = now
+			t.dueAt(now.Add(RecoverStable))
 		}
 	}
 }
@@ -433,20 +442,31 @@ func (t *Tracker) portDownLocked(ws, host, port string) {
 	}
 }
 
-// flushSomeLocked sweeps at most once per flushEvery.
+// flushSomeLocked sweeps when something is due, and otherwise at most
+// once per flushEvery.
 func (t *Tracker) flushSomeLocked(now time.Time) {
-	if !t.flushed.IsZero() && !now.Before(t.flushed) && now.Sub(t.flushed) < flushEvery {
+	due := !t.nextDue.IsZero() && !now.Before(t.nextDue)
+	if !due && !t.flushed.IsZero() && !now.Before(t.flushed) && now.Sub(t.flushed) < flushEvery {
 		return
 	}
 	t.flushLocked(now)
 }
 
+// dueAt lowers nextDue to at.
+func (t *Tracker) dueAt(at time.Time) {
+	if t.nextDue.IsZero() || at.Before(t.nextDue) {
+		t.nextDue = at
+	}
+}
+
 func (t *Tracker) flushLocked(now time.Time) {
-	t.flushed = now
+	t.flushed, t.nextDue = now, time.Time{}
 	var due []string
 	for k, p := range t.pending {
 		if !now.Before(p.due) {
 			due = append(due, k)
+		} else {
+			t.dueAt(p.due)
 		}
 	}
 	sort.Strings(due)
@@ -468,6 +488,13 @@ func (t *Tracker) flushLocked(now time.Time) {
 			a.recovered = now
 		case quietRecovery(a.ev.Kind) && now.Sub(a.last) >= max(Quiet, a.quiet):
 			a.recovered = now
+		default:
+			if !a.recovering.IsZero() {
+				t.dueAt(a.recovering.Add(RecoverStable))
+			}
+			if quietRecovery(a.ev.Kind) {
+				t.dueAt(a.last.Add(max(Quiet, a.quiet)))
+			}
 		}
 	}
 	for k, r := range t.recent {
@@ -654,6 +681,7 @@ func (t *Tracker) ObservePortStates(ws, host string, states map[string]int, now 
 		case !ok:
 		case st == 1 && a.recovering.IsZero():
 			a.recovering = now
+			t.dueAt(now.Add(RecoverStable))
 		case st != 1:
 			a.recovering = time.Time{}
 		}
