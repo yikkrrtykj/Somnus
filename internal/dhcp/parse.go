@@ -288,6 +288,16 @@ func fromU32(v uint32) netip.Addr {
 // ParseCiscoExcluded expands "ip dhcp excluded-address" lines, refusing
 // ranges wider than 65536 addresses (V1).
 func ParseCiscoExcluded(text string) []string {
+	out, _ := parseCiscoExcluded(text)
+	return out
+}
+
+// parseCiscoExcluded is ParseCiscoExcluded with a bound on the whole
+// expansion: past MaxBindings addresses it stops and reports false, so a
+// few short lines cannot make every dashboard read allocate millions of
+// strings. The caller then shows the exclusions as unknown.
+func parseCiscoExcluded(text string) ([]string, bool) {
+	complete := true
 	set := map[uint32]bool{}
 	for _, m := range exclusion.FindAllStringSubmatch(clean(text), -1) {
 		start, err := netip.ParseAddr(m[1])
@@ -308,10 +318,17 @@ func ParseCiscoExcluded(text string) []string {
 			continue
 		}
 		for v := lo; ; v++ {
+			if !set[v] && len(set) >= MaxBindings {
+				complete = false
+				break
+			}
 			set[v] = true
 			if v == hi {
 				break
 			}
+		}
+		if !complete {
+			break
 		}
 	}
 	vals := make([]uint32, 0, len(set))
@@ -323,7 +340,7 @@ func ParseCiscoExcluded(text string) []string {
 	for _, v := range vals {
 		out = append(out, fromU32(v).String())
 	}
-	return out
+	return out, complete
 }
 
 // parseRange reads "a - b".

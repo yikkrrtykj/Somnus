@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -545,5 +546,22 @@ func TestValidate(t *testing.T) {
 	}
 	if got := Validate("dhcpd", "", 0, "", "", 0); len(got) != 1 {
 		t.Fatal(got)
+	}
+}
+
+// The excluded-address expansion is bounded as a whole: a few short lines
+// of wide ranges stop at MaxBindings addresses and report the list as
+// incomplete instead of allocating millions of strings.
+func TestCiscoExcludedExpansionIsBounded(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i < 20; i++ {
+		fmt.Fprintf(&b, "ip dhcp excluded-address 10.%d.0.0 10.%d.255.254\n", i, i)
+	}
+	out, complete := parseCiscoExcluded(b.String())
+	if complete || len(out) > MaxBindings {
+		t.Fatalf("expansion not bounded: complete=%v len=%d", complete, len(out))
+	}
+	if out, complete := parseCiscoExcluded("ip dhcp excluded-address 10.0.0.1 10.0.0.9\nip dhcp excluded-address 10.0.0.5"); !complete || len(out) != 9 {
+		t.Fatalf("small exclusion: complete=%v %v", complete, out)
 	}
 }

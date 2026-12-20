@@ -3,6 +3,7 @@ package dhcp
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -56,5 +57,42 @@ func TestDashboardReadSurvivesCallerCancel(t *testing.T) {
 	}
 	if n.Load() != 1 {
 		t.Fatalf("device reads: %d", n.Load())
+	}
+}
+
+// A Kea read leaves no keep-alive connection open: each read builds its
+// own HTTP client, so an idle connection left behind would pile up an fd
+// and two goroutines per read.
+func TestKeaReadLeavesNoIdleConnection(t *testing.T) {
+	var open atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(b), "config-get") {
+			w.Write([]byte(`[{"result":3,"text":"empty"}]`))
+			return
+		}
+		w.Write([]byte(`[{"result":0,"arguments":{"Dhcp4":{"subnet4":[]}}}]`))
+	}))
+	srv.Config.ConnState = func(_ net.Conn, st http.ConnState) {
+		switch st {
+		case http.StateNew:
+			open.Add(1)
+		case http.StateClosed, http.StateHijacked:
+			open.Add(-1)
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+	fp := "k"
+	s := &Service{Provider: provider(Config{Kind: KindKea, URL: srv.URL}, &fp), Total: 5 * time.Second}
+	if v, err := s.Dashboard(context.Background(), "ws", false); err != nil || v.State != "valid" {
+		t.Fatalf("read: %+v %v", v, err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for open.Load() != 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := open.Load(); n != 0 {
+		t.Fatalf("%d connection(s) left open after the read", n)
 	}
 }
