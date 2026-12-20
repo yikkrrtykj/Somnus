@@ -8345,6 +8345,13 @@
               "en-US"
             ],
             "description": "The big screen's own UI language (C11); absent in snapshots stored before C11."
+          },
+          "team_names": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Team number (decimal) -> display name (RC.4 F); absent when no team names are set."
           }
         },
         "required": [

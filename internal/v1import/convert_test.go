@@ -278,7 +278,9 @@ func TestCR04ConflictsAreCriticalAndNotConverted(t *testing.T) {
 		}
 	})
 	t.Run("firewall SNMP is not IPv4", func(t *testing.T) {
-		plan, err := BuildPlan(withEvent(t, func(s string) string { return strings.Replace(s, "    snmp: 192.0.2.33\n", "    snmp: fw-snmp.bad\n", 1) }))
+		plan, err := BuildPlan(withEvent(t, func(s string) string {
+			return strings.Replace(s, "    snmp: 192.0.2.33\n", "    snmp: fw-snmp.bad\n", 1)
+		}))
 		if err != nil {
 			t.Fatal(err)
 		}
