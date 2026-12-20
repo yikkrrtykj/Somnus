@@ -2,6 +2,7 @@ package syslog
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -239,7 +240,7 @@ func TestForgetAndBound(t *testing.T) {
 		t.Fatal("forgotten workspace still has events")
 	}
 	for i := range MaxActive + 5 {
-		tr.Observe(ws, host, "%CDP-4-NATIVE_VLAN_MISMATCH: Native VLAN mismatch discovered on Gi1/0/"+itoa(i)+" (10), with SW-B Gi1/0/2 (20).", c.now)
+		tr.Observe(ws, host, "%CDP-4-NATIVE_VLAN_MISMATCH: Native VLAN mismatch discovered on Gi1/0/"+strconv.Itoa(i)+" (10), with SW-B Gi1/0/2 (20).", c.now)
 	}
 	if tr.Dropped() != 5 || len(tr.Signals(ws, c.now, nil)) != MaxActive {
 		t.Fatalf("dropped %d", tr.Dropped())
@@ -263,18 +264,6 @@ func TestRecoveredEventIsKeptThenDropped(t *testing.T) {
 	if s := tr.Signals(ws, c.now, nil); len(s) != 1 || s[0].Status != notify.StatusProblem {
 		t.Fatalf("got %+v", s)
 	}
-}
-
-func itoa(i int) string {
-	if i == 0 {
-		return "0"
-	}
-	var b []byte
-	for i > 0 {
-		b = append([]byte{byte('0' + i%10)}, b...)
-		i /= 10
-	}
-	return string(b)
 }
 
 // A Workspace's long flap window keeps the history: three moves 11 minutes

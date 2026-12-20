@@ -53,9 +53,7 @@ func Compute(base, cand Aggregate) (Diff, error) {
 	seen := map[string]bool{}
 	for i := range out {
 		out[i].Section = sectionOf(out[i].Path)
-		if !seen[out[i].Section] {
-			seen[out[i].Section] = true
-		}
+		seen[out[i].Section] = true
 	}
 	for _, s := range Sections {
 		if seen[s] {

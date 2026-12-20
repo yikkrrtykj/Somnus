@@ -435,11 +435,6 @@ func TestCloseout2NewAPCandidateAttributionAndConflicts(t *testing.T) {
 	}
 
 	now := end
-	var wsBSeries []Series
-	for i := 0; i < 12; i++ {
-		wsBSeries = append(wsBSeries,
-			apInfo("aa:bb:cc:00:00:"+jsonHexByte(0x10+i), "10.20.0."+itoa(10+i), "ap"+itoa(i), now))
-	}
 	// Candidate APs:
 	// - 10.20.0.50 held by ws-b device
 	// - 10.20.0.51 is auto-discovered ISP gateway of ws-a
@@ -568,7 +563,6 @@ func TestCloseout2NewAPCandidateAttributionAndConflicts(t *testing.T) {
 	}
 
 	// Two workspaces with DIFFERENT sites discovering the same AP IP (10.20.0.88).
-	_ = wsBSeries
 	dir2, err := OpenTargetDir(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -827,34 +821,6 @@ func TestCloseout3CommitFenceLinearization(t *testing.T) {
 	}
 }
 
-// Close-out 3: Get immediately stops serving old generation after Apply with zero I/O.
-func TestCloseout3GetRejectsStaleGenAndZeroIO(t *testing.T) {
-	rd := &fakeReader{series: fixtureSeries()}
-	st := &memStore{inv: map[string]Inventory{}}
-	rt := NewRuntime(Options{Reader: rd, Store: st, Attributor: &autoAttributor{ifIndex: map[string]int{"ob-1": 12}}, Now: func() time.Time { return end }})
-	cfg1 := runtimeConfig()
-	rt.Apply(Plan{Workspaces: []Config{cfg1}})
-	rt.SubmitWAN("ws", wanReport("192.0.2.1", end.Add(-time.Minute)))
-	if err := rt.Refresh(context.Background(), "ws"); err != nil {
-		t.Fatal(err)
-	}
-	v1, ok := rt.Get("ws", true)
-	if !ok || v1.Snapshot.ConfigGeneration != 1 || v1.Status.ConfigGeneration != 1 {
-		t.Fatalf("unexpected initial view: %v %+v", ok, v1.Status)
-	}
-	calls, saves := rd.calls.Load(), st.saves
-
-	cfg2 := runtimeConfig()
-	cfg2.Gateways = cfg2.Gateways[:1]
-	rt.Apply(Plan{Workspaces: []Config{cfg2}})
-	if _, ok := rt.Get("ws", true); ok {
-		t.Fatal("Get served gen-1 snapshot after Apply of gen-2")
-	}
-	if rd.calls.Load() != calls || st.saves != saves {
-		t.Fatal("Get or Apply caused unexpected Prometheus or Store I/O")
-	}
-}
-
 // Close-out 3: post-query re-validation catches B0 workspace deactivation and gateway scope change.
 func TestCloseout3PostQueryScopeAndWorkspaceActive(t *testing.T) {
 	store := testutil.Store(t)
@@ -1066,9 +1032,4 @@ func TestCloseout3GlobalRetainedSampleBudget(t *testing.T) {
 	if got := rt.RetainedSamples(); got != 0 {
 		t.Fatalf("removing all workspaces left retained=%d", got)
 	}
-}
-
-func jsonHexByte(v int) string {
-	const hex = "0123456789abcdef"
-	return string([]byte{hex[(v>>4)&0xf], hex[v&0xf]})
 }

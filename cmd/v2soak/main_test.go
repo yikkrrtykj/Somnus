@@ -49,7 +49,7 @@ var th = Thresholds{
 }
 
 func TestShortRunNeverClaims72h(t *testing.T) {
-	rep := Evaluate(series(30, 10*time.Second, nil), 72*time.Hour, th)
+	rep := EvaluateWithOptions(series(30, 10*time.Second, nil), 72*time.Hour, th, EvalOptions{Mode: "self-test"})
 	if rep.Verdict != "self_test_passed" {
 		t.Fatalf("verdict %s", rep.Verdict)
 	}
@@ -78,12 +78,12 @@ func TestShortRunNeverClaims72h(t *testing.T) {
 	} {
 		partial := series(7, 12*time.Hour, func(i int, s *Sample) { withEvidence(i, s); drop(s) })
 		rep = EvaluateWithOptions(partial, 72*time.Hour, long, opts)
-		if rep.Verdict == "passed_72h" || (rep.Verdict == "incomplete_evidence" && !contains(rep.MissingEvidence, name)) {
+		if rep.Verdict == "passed_72h" || (rep.Verdict == "incomplete_evidence" && !slices.Contains(rep.MissingEvidence, name)) {
 			t.Errorf("%s: %s %v %v", name, rep.Verdict, rep.MissingEvidence, rep.Failures)
 		}
 	}
 	if rep = EvaluateWithOptions(full, 72*time.Hour, long, EvalOptions{Mode: "standalone"}); rep.Verdict != "incomplete_evidence" ||
-		!contains(rep.MissingEvidence, "binary_identity") || !contains(rep.MissingEvidence, "config_sha256") {
+		!slices.Contains(rep.MissingEvidence, "binary_identity") || !slices.Contains(rep.MissingEvidence, "config_sha256") {
 		t.Fatalf("unbound binary/config: %s %v", rep.Verdict, rep.MissingEvidence)
 	}
 }
@@ -98,15 +98,6 @@ func withEvidence(i int, s *Sample) {
 	s.PromAttempted, s.PromOK, s.PromUpTargets, s.PromStaleSeconds, s.PromQueryMillis = true, true, 9, 2, 3
 	s.HealthSeen, s.HeapAllocBytes, s.Goroutines = true, 20<<20, 80
 	s.PingFresh, s.InfraFresh, s.PlayersFresh = true, true, true
-}
-
-func contains(list []string, v string) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-	return false
 }
 
 func TestRuntimeEvidenceFailures(t *testing.T) {
@@ -175,12 +166,12 @@ func TestFailuresAndPIDRestartAndSampleGap(t *testing.T) {
 		},
 	}
 	for name, f := range cases {
-		rep := Evaluate(series(120, 10*time.Second, f), 72*time.Hour, th)
+		rep := EvaluateWithOptions(series(120, 10*time.Second, f), 72*time.Hour, th, EvalOptions{Mode: "self-test"})
 		if rep.Verdict != "failed" || len(rep.Failures) == 0 {
 			t.Errorf("%s: verdict=%s failures=%v", name, rep.Verdict, rep.Failures)
 		}
 	}
-	if rep := Evaluate(nil, time.Hour, th); rep.Verdict != "no_samples" {
+	if rep := EvaluateWithOptions(nil, time.Hour, th, EvalOptions{Mode: "self-test"}); rep.Verdict != "no_samples" {
 		t.Fatal(rep.Verdict)
 	}
 }

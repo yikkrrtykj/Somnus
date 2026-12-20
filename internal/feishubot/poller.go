@@ -40,9 +40,6 @@ type Poller struct {
 // ChatID is the resolved group ("" until resolved).
 func (p *Poller) ChatID() string { return p.chatID }
 
-// Ready reports whether the first read is done.
-func (p *Poller) Ready() bool { return p.ready }
-
 func (p *Poller) resolve(ctx context.Context) error {
 	if p.chatID != "" {
 		return nil

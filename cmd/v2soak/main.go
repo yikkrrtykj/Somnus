@@ -1059,12 +1059,6 @@ func size(path string) int64 {
 	return info.Size()
 }
 
-// Evaluate computes the report of samples in self-test mode (preserved for
-// unit tests; real acceptance runs use EvaluateWithOptions).
-func Evaluate(samples []Sample, require time.Duration, th Thresholds) Report {
-	return EvaluateWithOptions(samples, require, th, EvalOptions{Mode: "self-test"})
-}
-
 // EvaluateWithOptions computes the acceptance report enforcing process
 // identity, DB read integrity, sample interval continuity, operational probes,
 // and missing-evidence rejection for standalone/shadow runs.
