@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
 )
@@ -536,11 +537,16 @@ func (a *active) detail() map[string]string {
 	return d
 }
 
+// clip cuts s to at most 96 bytes without splitting a UTF-8 character.
 func clip(s string) string {
-	if len(s) > 96 {
-		return s[:96]
+	if len(s) <= 96 {
+		return s
 	}
-	return s
+	n := 96
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // Signals returns ws's network event signals: open events are problems,

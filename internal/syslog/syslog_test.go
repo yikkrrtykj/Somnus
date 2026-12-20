@@ -2,8 +2,10 @@ package syslog
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
 )
@@ -449,5 +451,13 @@ func TestTableFlap(t *testing.T) {
 	tr.ObserveTableFlap(ws, host, "00:11:22:33:44:55", "10", "Gi1/0/3", "Gi1/0/48", 3, 30*time.Second, 3*time.Minute, c.now)
 	if len(tr.Signals(ws, c.now, nil)) != 0 {
 		t.Fatal("a disabled kind alerted")
+	}
+}
+
+// clip never splits a UTF-8 character (Chinese interface descriptions).
+func TestClipKeepsCharactersWhole(t *testing.T) {
+	got := clip(strings.Repeat("上联口", 20))
+	if len(got) > 96 || !utf8.ValidString(got) {
+		t.Fatalf("clip: %d bytes valid=%v", len(got), utf8.ValidString(got))
 	}
 }

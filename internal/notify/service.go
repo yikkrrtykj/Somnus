@@ -11,6 +11,7 @@ import (
 	"sort"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
@@ -1022,9 +1023,14 @@ func boundDetail(d map[string]string) map[string]string {
 	return out
 }
 
+// clip cuts s to at most n bytes without splitting a UTF-8 character
+// (a split one would be stored and shown as U+FFFD in Chinese text).
 func clip(s string, n int) string {
 	if len(s) <= n {
 		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
 	}
 	return s[:n]
 }
