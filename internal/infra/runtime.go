@@ -445,6 +445,9 @@ func (r *Runtime) retireTargetsLocked(ws, state string) {
 		state = "retired"
 	}
 	empty := APTargetSet{State: state, Targets: []APTarget{}, Excluded: map[string]int{}}
+	if r.o.TargetDir.Holds(ws, empty) {
+		return // already retired: do not rewrite the file every refresh
+	}
 	if _, err := r.o.TargetDir.Publish(ws, empty); err != nil {
 		r.o.Logger.Warn("infra AP target retirement failed", "workspace", ws, "error", "publish_failed")
 	}

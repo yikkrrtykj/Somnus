@@ -243,6 +243,8 @@ func convert(doc map[string]any, mapping []Entry, env map[string]string, hasEnv 
 		if len(snmpTargets) > 0 {
 			if a, ok := ipv4(snmpTargets[0]); ok {
 				fwSNMP = a
+			} else {
+				c.field("devices.firewall.snmp", "/collection/targets", FieldNeedsInput, true, "firewall SNMP address %q is not IPv4; the firewall is not polled", snmpTargets[0])
 			}
 		} else {
 			fwSNMP = fwVIP

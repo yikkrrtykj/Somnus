@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
 )
@@ -459,5 +460,22 @@ func TestServicePruneKeepsOpen(t *testing.T) {
 	}
 	if h.count(t, `SELECT count(*) FROM alert_events WHERE resolved_at IS NULL`) != 1 || h.count(t, `SELECT count(*) FROM alert_events`) > 2 {
 		t.Fatal("prune removed an open event or kept too many")
+	}
+}
+
+// A long Chinese subject is cut on a character boundary: the card never
+// carries a half character (shown as U+FFFD by Feishu).
+func TestCardCutsLongChineseTextOnCharacterBoundary(t *testing.T) {
+	long := strings.Repeat("核心交换机", 40) // 600 bytes
+	raw, err := json.Marshal(Card(Message{Kind: "firing", Workspace: "ws1", Category: CategoryInfra, Subject: long,
+		Detail: map[string]string{DetailAddress: long}, Since: t0, At: t0}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !utf8.Valid(raw) || strings.Contains(string(raw), "\uFFFD") || strings.Contains(string(raw), `\ufffd`) {
+		t.Fatalf("card carries a broken character: %s", raw)
+	}
+	if got := clip(long, 100); !utf8.ValidString(got) || len(got) > 100 {
+		t.Fatalf("clip: %d bytes valid=%v", len(got), utf8.ValidString(got))
 	}
 }

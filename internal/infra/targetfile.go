@@ -1,6 +1,7 @@
 package infra
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"os"
@@ -59,6 +60,26 @@ func (d TargetDir) Publish(ws string, set APTargetSet) (string, error) {
 		return PublishNotWritten, err
 	}
 	return d.d.Write(d.name(ws), body)
+}
+
+// Holds reports whether the Workspace's file already contains exactly what
+// Publish would write for set, so an unchanged retirement is not rewritten
+// (and Prometheus not notified) on every refresh.
+func (d TargetDir) Holds(ws string, set APTargetSet) bool {
+	if !d.Exists(ws) {
+		return false
+	}
+	want, err := FileSD(set)
+	if err != nil {
+		return false
+	}
+	f, err := os.Open(d.Path(ws))
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	got, err := io.ReadAll(io.LimitReader(f, int64(len(want))+1))
+	return err == nil && bytes.Equal(got, want)
 }
 
 // Recover reads the Workspace's file left by a previous run. The targets

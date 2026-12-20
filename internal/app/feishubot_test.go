@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/feishubot"
 	snmp "github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
@@ -212,5 +213,46 @@ func TestUplinksOfKeepsStates(t *testing.T) {
 	got := uplinksOf([]topology.UplinkRow{{Name: "a", Address: "10.0.0.2", Aggregate: "Po1", Members: []string{"x", "y"}, Active: []string{"x"}, State: topology.UplinkDegraded}})
 	if len(got) != 1 || got[0].State != feishubot.UplinkDegraded || got[0].Aggregate != "Po1" || len(got[0].Active) != 1 {
 		t.Fatalf("uplinksOf: %+v", got)
+	}
+}
+
+// A configuration read that fails for a moment keeps the running bot: its
+// poller is not rebuilt (which would skip the group's history), so a
+// command sent meanwhile is still answered. Only a missing configuration
+// removes it.
+func TestBotRunnerKeepsBotWhenConfigReadFails(t *testing.T) {
+	now := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	agg := wsconfig.Default()
+	agg.Basics.EventName = "SG"
+	agg.Notifications.FeishuBot = &wsconfig.FeishuBot{Enabled: true, AppID: "cli_a1b2c3d4e5", Chat: "oc_aaaaaaaaaa", AppSecret: json.RawMessage(`{"$secret":{}}`)}
+	var readErr error
+	var apis []*botAPI
+	r := &botRunner{
+		scopes:  func(context.Context) ([]string, error) { return []string{"ev"}, nil },
+		config:  func(context.Context, string) (wsconfig.Aggregate, error) { return agg, readErr },
+		open:    func(string, string, json.RawMessage) (string, bool, error) { return "secretsecretsecret", true, nil },
+		network: func(string, time.Time) feishubot.Network { return feishubot.Network{At: now} },
+		uplinks: func(string, time.Time) ([]feishubot.Uplink, bool) { return nil, true },
+		fiber:   func(string, time.Time) []feishubot.FiberDevice { return nil },
+		newAPI:  func(bool, string, string) feishubot.API { a := &botAPI{}; apis = append(apis, a); return a },
+		warn:    func(string, ...any) {},
+		now:     func() time.Time { return now },
+		loc:     time.UTC,
+		bots:    map[string]*botState{},
+	}
+	ctx := context.Background()
+	r.tick(ctx)
+	readErr = errors.New("database is locked")
+	r.tick(ctx)
+	apis[0].msgs = []feishubot.Message{botMsg("om_1", 1, "SG 帮助")}
+	readErr = nil
+	r.tick(ctx)
+	if len(apis) != 1 || len(apis[0].replies) != 1 {
+		t.Fatalf("a failed read rebuilt the bot (%d clients) or lost the command (%q)", len(apis), apis[0].replies)
+	}
+	readErr = apperr.New(apperr.CodeNotFound, "workspace not found")
+	r.tick(ctx)
+	if len(r.bots) != 0 {
+		t.Fatal("a Workspace without configuration kept its bot")
 	}
 }

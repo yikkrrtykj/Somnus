@@ -288,8 +288,15 @@ func (c cisco) Dashboard(ctx context.Context) (Dashboard, error) {
 		st := ParseCiscoStatistics(optional["statistics"])
 		d.Statistics = &st
 	}
-	AttachPoolAddresses(d.Pools, ParseCiscoExcluded(optional["config"]), d.Conflicts)
+	excluded, complete := parseCiscoExcluded(optional["config"])
+	if !complete {
+		excluded = nil // a partial list would pass excluded addresses off as free
+	}
+	AttachPoolAddresses(d.Pools, excluded, d.Conflicts)
 	AttachPoolVLANs(d.Pools, ParseCiscoSVIs(optional["config"]))
+	if !complete {
+		MarkPoolsUnknown(d.Pools, "excluded_addresses")
+	}
 	for _, w := range d.Warnings {
 		switch w {
 		case "unsupported:show ip dhcp conflict":
@@ -366,6 +373,9 @@ type kea struct {
 
 // maxKeaResponse bounds one Control Agent response.
 const maxKeaResponse = 16 << 20
+
+// closeIdle drops the reader's idle keep-alive connections after a read.
+func (k kea) closeIdle() { k.client.CloseIdleConnections() }
 
 func (k kea) call(ctx context.Context, command string, out any) error {
 	body, _ := json.Marshal(map[string]any{"command": command, "service": []string{"dhcp4"}})

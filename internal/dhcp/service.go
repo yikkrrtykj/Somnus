@@ -647,6 +647,12 @@ func (s *Service) read(ctx context.Context, cfg Config, fn func(Reader, context.
 	if err != nil {
 		return nil, 0, err
 	}
+	// Each read builds its own reader; one with an HTTP client must not
+	// leave its keep-alive connections (an fd and two goroutines each)
+	// behind once the read is over.
+	if c, ok := r.(interface{ closeIdle() }); ok {
+		defer c.closeIdle()
+	}
 	// The device read is detached from the caller: a browser that leaves
 	// or reloads the page must not cut the session short and have that
 	// cancellation recorded as a device timeout (shared lastErr and the

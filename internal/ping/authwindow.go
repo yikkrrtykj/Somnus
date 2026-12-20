@@ -240,8 +240,7 @@ func liveWindows(ctx context.Context, st *storage.Store, ws string, since time.T
 		if err := rows.Close(); err != nil {
 			return err
 		}
-		rows, err = tx.QueryContext(ctx, `SELECT address, valid_to FROM ping_target_windows
-			WHERE workspace_id<>? AND (valid_to IS NULL OR valid_to > ?)`, ws, timefmt.Format(since.UTC()))
+		rows, err = tx.QueryContext(ctx, otherWindowsSQL, ws, timefmt.Format(since.UTC()))
 		if err != nil {
 			return err
 		}
@@ -406,3 +405,9 @@ func unattributed(wins []Window, from, to time.Time) []TimeRange {
 	}
 	return out
 }
+
+// otherWindowsSQL reads the other Workspaces' windows that are open or closed
+// within the history range; it is served by ping_target_windows_valid_to
+// (migration 0023) instead of a full table scan.
+const otherWindowsSQL = `SELECT address, valid_to FROM ping_target_windows
+	WHERE workspace_id<>? AND (valid_to IS NULL OR valid_to > ?)`

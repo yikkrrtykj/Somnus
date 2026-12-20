@@ -11,6 +11,7 @@ import (
 	"sort"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
@@ -552,19 +553,41 @@ func (s *Service) deliverClaimed(ctx context.Context, cfg resolvedConfig, d due,
 	var next any
 	suppressed := false
 	attempts := d.attempts
+	// retryLater keeps the delivery pending when its channel or lifecycle
+	// cannot be read right now (busy store, shutdown): a read failure is
+	// not a decision that the channel is off. It still ends within MaxAge.
+	retryLater := func(c string) {
+		code = c
+		if now.Sub(d.created) < cfg.maxAge {
+			state = DeliveryPending
+			next = timefmt.Format(now.Add(cfg.retryBase))
+		} else {
+			state = DeliveryFailed
+		}
+	}
 
 	switch {
 	case s.Shadow:
 		state, suppressed = DeliverySuppressedShadow, true
 	case s.NotificationsDisabled:
 		state, code, suppressed = DeliverySuppressedDisabled, "notifications_disabled", true
+	case ctx.Err() != nil:
+		retryLater("channel_unavailable")
 	default:
 		if lcode, ok := s.checkLifecycleFence(ctx, d); !ok {
+			if lcode == "lifecycle_unavailable" {
+				retryLater(lcode)
+				break
+			}
 			state, code, suppressed = DeliverySuppressedLifecycle, lcode, true
 			break
 		}
 		ch, err := s.Channel(ctx, d.ws)
-		if err != nil || !ch.Enabled {
+		if err != nil {
+			retryLater("channel_unavailable")
+			break
+		}
+		if !ch.Enabled {
 			state, suppressed = DeliverySuppressedDisabled, true
 			break
 		}
@@ -1000,9 +1023,14 @@ func boundDetail(d map[string]string) map[string]string {
 	return out
 }
 
+// clip cuts s to at most n bytes without splitting a UTF-8 character
+// (a split one would be stored and shown as U+FFFD in Chinese text).
 func clip(s string, n int) string {
 	if len(s) <= n {
 		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
 	}
 	return s[:n]
 }

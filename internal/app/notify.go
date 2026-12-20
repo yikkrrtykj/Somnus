@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
@@ -76,10 +77,14 @@ func (a *App) alertScopes(ctx context.Context) ([]notify.Scope, error) {
 
 // alertChannel resolves the applied notification configuration of ws.
 // A Workspace without an applied configuration evaluates the default
-// categories with the channel off.
+// categories with the channel off. Any other read failure is returned so
+// the caller skips or retries instead of treating it as "channel off".
 func (a *App) alertChannel(ctx context.Context, ws string) (notify.Channel, error) {
 	agg, _, err := a.ConfigSvc.ActiveSealed(ctx, ws)
 	if err != nil {
+		if !apperr.Is(err, apperr.CodeNotFound) {
+			return notify.Channel{}, err
+		}
 		agg = wsconfig.Default()
 	}
 	a.Syslog.configure(ws, agg.Notifications.Feishu)

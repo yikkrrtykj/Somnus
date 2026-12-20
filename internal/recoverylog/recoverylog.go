@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/flock"
 )
@@ -89,9 +90,13 @@ func Append(ctx context.Context, dir string, rec Record) error {
 	if rec.At == "" {
 		rec.At = time.Now().UTC().Format("2006-01-02T15:04:05.000000000Z")
 	}
+	rec.Error = clipError(rec.Error)
 	line, err := json.Marshal(rec)
 	if err != nil {
 		return err
+	}
+	if len(line) > maxLine {
+		return errors.New("recovery log record too long")
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
 	if err != nil {
@@ -185,7 +190,9 @@ func lastLineHash(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	const tail = 64 << 10
+	// One whole record line (up to maxLine plus its line break) must fit,
+	// or a long record would be hashed from its middle and break the chain.
+	const tail = maxLine + 2
 	start := max(int64(0), info.Size()-tail)
 	if _, err := f.Seek(start, io.SeekStart); err != nil {
 		return "", err
@@ -204,6 +211,22 @@ func lastLineHash(path string) (string, error) {
 
 // maxLine bounds one record line (without its line break).
 const maxLine = 1 << 20
+
+// maxErrorBytes bounds a record's error text: a recovery error can quote a
+// whole command output, and the record still has to fit one line.
+const maxErrorBytes = 4 << 10
+
+// clipError cuts s to maxErrorBytes on a UTF-8 boundary.
+func clipError(s string) string {
+	if len(s) <= maxErrorBytes {
+		return s
+	}
+	cut := maxErrorBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
+}
 
 var errLineTooLong = errors.New("recovery log line too long")
 

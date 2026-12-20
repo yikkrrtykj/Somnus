@@ -277,6 +277,21 @@ func TestCR04ConflictsAreCriticalAndNotConverted(t *testing.T) {
 			t.Fatalf("rows %+v", plan.Conversion.Fields)
 		}
 	})
+	t.Run("firewall SNMP is not IPv4", func(t *testing.T) {
+		plan, err := BuildPlan(withEvent(t, func(s string) string {
+			return strings.Replace(s, "    snmp: 192.0.2.33\n", "    snmp: fw-snmp.bad\n", 1)
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := fieldsBySource(plan.Conversion)["devices.firewall.snmp"]
+		if len(r) != 1 || r[0].Status != FieldNeedsInput || !r[0].Critical {
+			t.Fatalf("an unusable firewall SNMP address was dropped silently: %+v", r)
+		}
+		if strings.Contains(string(plan.Conversion.Collection), "fw-snmp.bad") {
+			t.Fatalf("the invalid address reached the collection targets: %s", plan.Conversion.Collection)
+		}
+	})
 	t.Run("no HA units", func(t *testing.T) {
 		plan, err := BuildPlan(withEvent(t, func(s string) string { return strings.Replace(s, "    unit_snmp: 192.0.2.34,192.0.2.35\n", "", 1) }))
 		if err != nil {

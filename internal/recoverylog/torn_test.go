@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // A crash that leaves the last line half written must not block every later
@@ -93,5 +94,29 @@ func TestOverlongLineIsRefusedWithoutReadingItWhole(t *testing.T) {
 	}
 	if used := after.TotalAlloc - before.TotalAlloc; used > 8<<20 {
 		t.Fatalf("Verify allocated %d bytes for a 32 MiB line; the read must stop at the limit", used)
+	}
+}
+
+// A record longer than 64 KiB still chains: the next record hashes the
+// whole previous line, not its last 64 KiB. Error text is clipped on a
+// UTF-8 boundary so a quoted command output cannot make a record unbounded.
+func TestLongRecordKeepsTheChain(t *testing.T) {
+	dir := t.TempDir()
+	ctx := context.Background()
+	if err := Append(ctx, dir, Record{OpID: "a", Phase: PhaseStarted, Command: "restore", Target: "/" + strings.Repeat("d", 100<<10)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Append(ctx, dir, Record{OpID: "a", Phase: PhaseFinished, Command: "restore", Outcome: "failure", Error: strings.Repeat("恢复失败", 20<<10)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Append(ctx, dir, Record{OpID: "b", Phase: PhaseStarted, Command: "backup-verify"}); err != nil {
+		t.Fatal(err)
+	}
+	recs, err := Verify(dir)
+	if err != nil || len(recs) != 3 {
+		t.Fatalf("chain after a long record: %d records, err %v", len(recs), err)
+	}
+	if e := recs[1].Error; len(e) > maxErrorBytes+len("…") || !utf8.ValidString(e) {
+		t.Fatalf("error text not clipped on a rune boundary: %d bytes, valid=%v", len(e), utf8.ValidString(e))
 	}
 }

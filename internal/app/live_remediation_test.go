@@ -202,3 +202,22 @@ func TestB3R06ZeroIOHealthSourceAndAsyncRefreshHealth(t *testing.T) {
 		t.Fatal("expected removed workspace to be pruned from healthState")
 	}
 }
+
+// A Workspace's System Health carries only its own player publication
+// status, never another Workspace's ID or error.
+func TestHealthPlayerPublicationIsWorkspaceScoped(t *testing.T) {
+	st := testutil.Store(t)
+	a := &App{Config: config.Default(), Players: &players.Runtime{Store: st}}
+	a.Players.Apply(map[string]players.Config{"demo": {Enabled: true}, "other": {Enabled: true}})
+	if len(a.Players.PublicationStatuses()) != 2 {
+		t.Fatalf("setup: %v", a.Players.PublicationStatuses())
+	}
+	hb := a.computeHealth("demo", time.Now(), sharedHealth{})
+	pub, ok := hb.Components["player_publication"].(map[string]players.PublicationStatus)
+	if !ok || len(pub) != 1 {
+		t.Fatalf("player_publication = %#v, want only demo", hb.Components["player_publication"])
+	}
+	if _, ok := pub["demo"]; !ok {
+		t.Fatalf("player_publication lacks demo: %#v", pub)
+	}
+}

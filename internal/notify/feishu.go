@@ -331,9 +331,7 @@ func Card(m Message) map[string]any {
 			}
 		}
 	}
-	if len(title) > 200 {
-		title = title[:200]
-	}
+	title = clip(title, 200)
 	lines = append(lines, fmt.Sprintf("⏰ %s%s%s", t["at"], c, cardTime(m.At, m.Timezone)))
 	for _, mention := range m.Mentions {
 		if !ValidMention(mention) {
@@ -358,11 +356,7 @@ func Card(m Message) map[string]any {
 var feishuEscaper = strings.NewReplacer("<", "＜", ">", "＞", "*", "＊", "\r", " ", "\n", " ")
 
 func escape(s string) string {
-	s = feishuEscaper.Replace(s)
-	if len(s) > 256 {
-		s = s[:256]
-	}
-	return s
+	return clip(feishuEscaper.Replace(s), 256)
 }
 
 // Transport posts one card. The production transport is HTTPSender; tests
