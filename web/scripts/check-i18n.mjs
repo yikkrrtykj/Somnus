@@ -87,6 +87,57 @@ function checkFile(file) {
 }
 walk(src);
 
+// (4) Every reason code the Go server sends for the UI to translate has a
+// key: apperr.Reasoned(..., code) needs errors.reason.<code>, and a
+// pre-flight check reason in wsconfig/preflight.go needs
+// config.checkReason.<code>. Codes are read from string literals and
+// package-level string constants; a code built at run time is not seen.
+// Reasons that only Feishu cards show are listed in GO_ONLY_REASONS.
+const GO_ONLY_REASONS = new Set(["device_not_configured", "delete_as_unknown"]);
+const goRoot = join(root, "..", "internal");
+const goFiles = [];
+(function goWalk(dir) {
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) goWalk(p);
+    else if (name.endsWith(".go") && !name.endsWith("_test.go")) goFiles.push(p);
+  }
+})(goRoot);
+const goConsts = new Map(); // package name -> Map(const name -> value)
+const goPkg = new Map(); // file -> package name
+for (const f of goFiles) {
+  const text = readFileSync(f, "utf8");
+  const pkg = /^package (\w+)/m.exec(text)?.[1] ?? "";
+  goPkg.set(f, pkg);
+  const consts = goConsts.get(pkg) ?? new Map();
+  goConsts.set(pkg, consts);
+  const take = (body) => {
+    for (const m of body.matchAll(/^\s*(\w+)(?:\s+[\w.]+)?\s*=\s*"([a-z0-9_]+)"/gm)) consts.set(m[1], m[2]);
+  };
+  for (const m of text.matchAll(/^const \(\n([\s\S]*?)^\)/gm)) take(m[1]);
+  for (const m of text.matchAll(/^const (\w+(?:\s+[\w.]+)?\s*=\s*"[a-z0-9_]+")/gm)) take(m[1]);
+}
+const goValue = (pkg, arg) => {
+  if (arg.startsWith('"')) return arg.slice(1, -1);
+  const [a, b] = arg.includes(".") ? arg.split(".") : [pkg, arg];
+  return goConsts.get(a)?.get(b);
+};
+for (const f of goFiles) {
+  const text = readFileSync(f, "utf8");
+  const pkg = goPkg.get(f);
+  const where = relative(join(root, ".."), f);
+  for (const m of text.matchAll(/Reasoned\(\s*apperr\.\w+,\s*("[a-z0-9_]+"|[\w.]+)/g)) {
+    const code = goValue(pkg, m[1]);
+    if (code && !GO_ONLY_REASONS.has(code) && !zh.has(`errors.reason.${code}`)) problems.push(`${where}: reason ${code} has no errors.reason key`);
+  }
+  if (where.endsWith(join("wsconfig", "preflight.go"))) {
+    for (const m of text.matchAll(/(?:fail\(\s*[^,]+,\s*|add\(\s*[^,]+,\s*Check(?:Fail|Warn|NotApplicable),\s*)("[a-z0-9_]+"|[\w.]+)/g)) {
+      const code = goValue(pkg, m[1]);
+      if (code && !zh.has(`config.checkReason.${code}`)) problems.push(`${where}: check reason ${code} has no config.checkReason key`);
+    }
+  }
+}
+
 if (problems.length) {
   console.error(problems.join("\n"));
   console.error(`i18n check: ${problems.length} problem(s)`);
