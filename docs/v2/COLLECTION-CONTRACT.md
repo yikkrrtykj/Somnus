@@ -265,6 +265,6 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 | 缓存 / 预算 | Prometheus 查询计数、Ping 历史（singleflight 合并、等待者）、SNMP 调度、FDB / ARP 缓存、composer（事件、溢出、环条数 / 字节 / 淘汰）、SSE（打开、拒绝、撤销、resync、超大、慢客户端） | 组件未启用时不出现 |
 | 发布 | 自定义 Ping 与选手目标文件 `publication`（见上表） | `disabled` |
 
-**迁移 0015（B3-R2）**：`ping_target_windows`（配置目标与选手目标的探测授权窗口；选手键为 `player-ping|<地址>`）及 `player_seat_bindings` 地址索引。回滚使用迁移前一致性备份；旧版本不读取该表。迁移 0023 只给该表补 `valid_to` 索引（刷新时读取其他 Workspace 窗口用），不改数据；旧版本遇到更高的 `user_version` 按上文只读处理，回滚同样使用迁移前备份。
+**迁移 0015（B3-R2）**：`ping_target_windows`（配置目标与选手目标的探测授权窗口；选手键为 `player-ping|<地址>`）及 `player_seat_bindings` 地址索引。回滚使用迁移前一致性备份；旧版本不读取该表。迁移 0023 只给该表补 `valid_to` 索引（刷新时读取其他 Workspace 窗口用），不改数据；旧版本遇到更高的 `user_version` 按 DATA-MODEL.md 的迁移规则只读打开，回滚同样使用迁移前备份。
 
 **迁移 0014（B3-R）**：`custom_ping_endpoint_windows`（自定义目标端点修订窗口，按现有目标回填一条窗口）与 `player_seat_bindings`（选手座位绑定，按 Workspace、座位与端口索引）。回滚使用迁移前一致性备份；旧版本不读取这两张表。
