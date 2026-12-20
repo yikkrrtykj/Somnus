@@ -48,9 +48,6 @@ func OpenInfraTargetDir(dir string) (InfraTargetDir, error) {
 	return InfraTargetDir{d}, err
 }
 
-// FilePath returns the controlled file_sd JSON path for (job, workspace).
-func (d InfraTargetDir) FilePath(job, ws string) string { return d.d.File(filesd.JobFile(job, ws)) }
-
 type infraFileSDGroup struct {
 	Targets []string          `json:"targets"`
 	Labels  map[string]string `json:"labels"`
