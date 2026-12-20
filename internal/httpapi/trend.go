@@ -32,6 +32,12 @@ const maxTrendSeats = 128
 // Workspace (players are probed every 5 s; Kiosks refresh on their own).
 const trendTTL = 10 * time.Second
 
+// trendFailTTL is how long a trend with unavailable seats or probes is
+// shared: a history source that recovers shows on every screen within a
+// couple of seconds, while a source that stays down is not hit by every
+// screen request.
+const trendFailTTL = 2 * time.Second
+
 type trendSeat struct {
 	Team   int    `json:"team"`
 	Seat   int    `json:"seat"`
@@ -56,6 +62,7 @@ type trendBody struct {
 
 type trendEntry struct {
 	at   time.Time
+	ttl  time.Duration
 	body json.RawMessage
 }
 
@@ -68,24 +75,24 @@ func (c *trendCache) get(key string, now time.Time) (json.RawMessage, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e, ok := c.m[key]
-	if !ok || now.Sub(e.at) >= trendTTL || now.Before(e.at) {
+	if !ok || now.Sub(e.at) >= e.ttl || now.Before(e.at) {
 		return nil, false
 	}
 	return e.body, true
 }
 
-func (c *trendCache) put(key string, now time.Time, body json.RawMessage) {
+func (c *trendCache) put(key string, now time.Time, body json.RawMessage, ttl time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.m == nil {
 		c.m = map[string]trendEntry{}
 	}
 	for k, e := range c.m { // bounded: drop expired entries
-		if now.Sub(e.at) >= trendTTL {
+		if now.Sub(e.at) >= e.ttl {
 			delete(c.m, k)
 		}
 	}
-	c.m[key] = trendEntry{now, body}
+	c.m[key] = trendEntry{now, ttl, body}
 }
 
 // seatTargets returns each placed seat with the ping key of its deciding
@@ -266,7 +273,11 @@ func (s *Server) tournamentTrend(w http.ResponseWriter, r *http.Request, rc *req
 	if err != nil {
 		return err
 	}
-	s.trend.put(ckey, now, body)
+	ttl := trendTTL
+	if out.Unavailable > 0 {
+		ttl = trendFailTTL
+	}
+	s.trend.put(ckey, now, body, ttl)
 	writeView(w, body, p.Expired(now))
 	return nil
 }

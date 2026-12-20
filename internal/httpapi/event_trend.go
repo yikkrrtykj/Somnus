@@ -208,7 +208,14 @@ func (s *Server) eventTrend(w http.ResponseWriter, r *http.Request, rc *requestC
 	if err != nil {
 		return err
 	}
-	s.trend.put(ckey, now, body)
+	ttl := trendTTL
+	for _, st := range status {
+		if st == "unavailable" {
+			ttl = trendFailTTL
+			break
+		}
+	}
+	s.trend.put(ckey, now, body, ttl)
 	writeView(w, body, false)
 	return nil
 }
