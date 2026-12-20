@@ -38,7 +38,6 @@ func (c Collector) arp(ctx context.Context, s *Session, r *Report) {
 	if t.status == SectionEmpty || (t.status == SectionComplete && !sawIPv4 && sawOther) {
 		physTable = false
 		t = walkColumns(ctx, s, maxRows, oidIPNetToMediaPhysAddress, oidIPNetToMediaType)
-		bad = 0
 		entries, bad, _, _ = c.parseARPTbl(t, false, r)
 	} else if t.status != SectionComplete && t.status != SectionEmpty {
 		entries, bad, _, _ = c.parseARPTbl(t, physTable, r)
