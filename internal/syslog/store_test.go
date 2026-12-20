@@ -22,7 +22,7 @@ func TestStoreWritesQueriesAndPrunes(t *testing.T) {
 	s.Enqueue("ws1", "192.0.2.11", ParseFrame([]byte("<187>%PM-4-ERR_DISABLE: 100%_off error detected on Gi1/0/2, putting Gi1/0/2 in err-disable state")), at.Add(time.Second))
 	s.Enqueue("ws1", "192.0.2.10", ParseFrame([]byte("plain text")), at.Add(2*time.Second))
 	s.Enqueue("gone", "192.0.2.10", ParseFrame([]byte("<189>workspace removed")), at)
-	if err := s.flush(ctx); err != nil {
+	if _, err := s.flush(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if st := s.Stats(); st.Written != 4 || st.Dropped != 0 {
@@ -164,5 +164,33 @@ func TestStoreDrainCountsWhatItCannotWrite(t *testing.T) {
 	s.drain(ctx, nil)
 	if st := s.Stats(); st.Dropped != 3 || st.Queued != 0 {
 		t.Fatalf("stats %+v", st)
+	}
+}
+
+// One tick writes every full batch that is queued (bounded per tick), so a
+// burst of more than one batch is written within a second, not at 2000
+// rows a second.
+func TestStoreWritesSeveralBatchesPerTick(t *testing.T) {
+	db := testutil.Store(t)
+	testutil.Workspace(t, db, "ws1")
+	s := NewStore(db, 24*time.Hour, 100000)
+	at := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	for i := 0; i < 5000; i++ {
+		if !s.Enqueue("ws1", "192.0.2.10", ParseFrame([]byte("<189>%LINK-3-UPDOWN: Interface Gi1/0/1, changed state to up")), at) {
+			t.Fatal("queue full")
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { s.Run(ctx, nil); close(done) }()
+	deadline := time.Now().Add(1800 * time.Millisecond)
+	for s.Stats().Written < 5000 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	written := s.Stats().Written
+	cancel()
+	<-done
+	if written != 5000 {
+		t.Fatalf("one tick wrote %d of 5000 queued rows", written)
 	}
 }

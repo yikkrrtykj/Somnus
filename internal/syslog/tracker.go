@@ -94,7 +94,16 @@ type Tracker struct {
 	recent  map[string]recent    // ws|host|port
 	moves   map[string]*moveHist // ws|host|mac|vlan
 	dropped int64
+	// flushed is when state was last swept; a message sweeps it at most
+	// once per flushEvery (Tick sweeps every second anyway).
+	flushed time.Time
 }
+
+// flushEvery bounds how often an incoming message sweeps every open event
+// and move history: sweeping on each line made a log storm cost O(state)
+// per line (about 0.5 ms with thousands of events) and dropped datagrams.
+// Due events fire at most this much later.
+const flushEvery = time.Second
 
 // NewTracker returns an empty tracker.
 func NewTracker() *Tracker {
@@ -177,7 +186,7 @@ func portKey(ws, host, port string) string { return ws + "|" + host + "|" + Norm
 func (t *Tracker) Observe(ws, host, text string, now time.Time) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.flushLocked(now)
+	t.flushSomeLocked(now)
 	if ls, ok := ParseLinkState(text); ok {
 		if ls.State == "up" {
 			t.portUpLocked(ws, host, ls.Port, now)
@@ -313,7 +322,7 @@ func (t *Tracker) flapLocked(ws, host string, ev Event, cfg Config, now time.Tim
 func (t *Tracker) ObserveTableFlap(ws, host, mac, vlan, from, to string, moves int, window, quiet time.Duration, now time.Time) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.flushLocked(now)
+	t.flushSomeLocked(now)
 	cfg := t.configs[ws]
 	if !cfg.enabled(KindMACFlap) {
 		return
@@ -424,7 +433,16 @@ func (t *Tracker) portDownLocked(ws, host, port string) {
 	}
 }
 
+// flushSomeLocked sweeps at most once per flushEvery.
+func (t *Tracker) flushSomeLocked(now time.Time) {
+	if !t.flushed.IsZero() && !now.Before(t.flushed) && now.Sub(t.flushed) < flushEvery {
+		return
+	}
+	t.flushLocked(now)
+}
+
 func (t *Tracker) flushLocked(now time.Time) {
+	t.flushed = now
 	var due []string
 	for k, p := range t.pending {
 		if !now.Before(p.due) {
