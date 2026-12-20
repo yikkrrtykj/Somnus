@@ -78,21 +78,25 @@ func (s *Store) Run(ctx context.Context, report func(error)) {
 			cancel()
 			return
 		case <-t.C:
-			// Keep writing full batches (bounded per tick, so the shared
-			// writer is not held for long): one batch per second capped
-			// the store at 2000 rows/s and a storm filled the queue.
-			for i := 0; i < maxBatchesPerTick; i++ {
-				n, err := s.flush(ctx)
-				if err != nil {
-					if report != nil {
-						report(err)
-					}
-					break
-				}
-				if n < batchRows {
-					break
-				}
+			s.tick(ctx, report)
+		}
+	}
+}
+
+// tick keeps writing full batches (bounded per tick, so the shared writer
+// is not held for long): one batch per second capped the store at 2000
+// rows/s and a storm filled the queue.
+func (s *Store) tick(ctx context.Context, report func(error)) {
+	for i := 0; i < maxBatchesPerTick; i++ {
+		n, err := s.flush(ctx)
+		if err != nil {
+			if report != nil {
+				report(err)
 			}
+			return
+		}
+		if n < batchRows {
+			return
 		}
 	}
 }

@@ -180,17 +180,8 @@ func TestStoreWritesSeveralBatchesPerTick(t *testing.T) {
 			t.Fatal("queue full")
 		}
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { s.Run(ctx, nil); close(done) }()
-	deadline := time.Now().Add(1800 * time.Millisecond)
-	for s.Stats().Written < 5000 && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
-	written := s.Stats().Written
-	cancel()
-	<-done
-	if written != 5000 {
+	s.tick(context.Background(), func(err error) { t.Fatal(err) })
+	if written := s.Stats().Written; written != 5000 {
 		t.Fatalf("one tick wrote %d of 5000 queued rows", written)
 	}
 }
