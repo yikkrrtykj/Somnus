@@ -198,11 +198,6 @@ func Decide(prev DNSState, tk Ticket, ans Answer, policy AddressPolicy, now time
 	return Decision{State: next, NewGeneration: ip != prev.IP || prev.Generation == 0}
 }
 
-// Commit applies an answer under the ticket fence, enforcing an active Workspace.
-func (s *CustomStore) Commit(ctx context.Context, tk Ticket, ans Answer, policy AddressPolicy) (DNSState, string, error) {
-	return s.CommitWithFence(ctx, tk, ans, policy, nil)
-}
-
 // CommitWithFence applies an answer under the ticket fence, Workspace active
 // check in SQLite, and optional runtime config/policy fence inside the write tx.
 func (s *CustomStore) CommitWithFence(ctx context.Context, tk Ticket, ans Answer, policy AddressPolicy, fence func() (AddressPolicy, bool)) (DNSState, string, error) {

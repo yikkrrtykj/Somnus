@@ -75,7 +75,6 @@ type Unified struct {
 	Domains    map[string]DomainRef `json:"domains"`
 
 	states map[string]State
-	wsGen  uint64
 	at     time.Time
 }
 
@@ -84,9 +83,6 @@ func (u *Unified) State(domain string) (State, bool) {
 	s, ok := u.states[domain]
 	return s, ok
 }
-
-// WorkspaceGen returns the workspace generation active when u was composed.
-func (u *Unified) WorkspaceGen() uint64 { return u.wsGen }
 
 // Event is one domain change (or disappearance when Available is false),
 // carrying pre-serialised full and redacted payloads ready for SSE fan-out.
@@ -168,12 +164,6 @@ func wsDigest(ws string) string {
 	return hex.EncodeToString(sum[:4])
 }
 
-// Epoch is the process event epoch.
-func (c *Composer) Epoch() string { return c.epoch }
-
-// FormatID renders an event number as an SSE id (epoch-scoped).
-func (c *Composer) FormatID(n uint64) string { return c.epoch + "-" + strconv.FormatUint(n, 10) }
-
 // FormatWorkspaceID renders a workspace-and-generation-scoped SSE event id:
 // <epoch>-<wsDigest8>-<wsGen>-<seq>.
 func (c *Composer) FormatWorkspaceID(ws string, wsGen, n uint64) string {
@@ -202,30 +192,6 @@ func (c *Composer) ParseWorkspaceID(ws, id string) (uint64, bool) {
 		return 0, false
 	}
 	return n, true
-}
-
-// ParseID parses either legacy <epoch>-<n> or workspace-scoped <epoch>-<ws>-<gen>-<n> IDs.
-func (c *Composer) ParseID(id string) (uint64, bool) {
-	parts := strings.Split(id, "-")
-	switch len(parts) {
-	case 2:
-		if parts[0] != c.epoch || len(parts[1]) == 0 || len(parts[1]) > 20 {
-			return 0, false
-		}
-		v, err := strconv.ParseUint(parts[1], 10, 64)
-		return v, err == nil
-	case 4:
-		if parts[0] != c.epoch || len(parts[2]) == 0 || len(parts[2]) > 20 || len(parts[3]) == 0 || len(parts[3]) > 20 {
-			return 0, false
-		}
-		if _, err := strconv.ParseUint(parts[2], 10, 64); err != nil {
-			return 0, false
-		}
-		v, err := strconv.ParseUint(parts[3], 10, 64)
-		return v, err == nil
-	default:
-		return 0, false
-	}
 }
 
 // SetWorkspaces sets the composed Workspaces; removed ones are dropped and
@@ -413,7 +379,7 @@ func (c *Composer) ComposeOne(ws string) bool {
 	if w.cur != nil && len(changed) == 0 {
 		return false
 	}
-	u := &Unified{Workspace: ws, ComposedAt: timefmt.Format(now), Domains: map[string]DomainRef{}, states: states, wsGen: w.gen, at: now}
+	u := &Unified{Workspace: ws, ComposedAt: timefmt.Format(now), Domains: map[string]DomainRef{}, states: states, at: now}
 	if w.cur != nil {
 		u.Seq = w.cur.Seq
 	}
@@ -486,13 +452,6 @@ func (c *Composer) SnapshotAndSeq(ws string) (*Unified, uint64, uint64, bool) {
 		return nil, 0, 0, false
 	}
 	return w.cur, w.gen, w.n, true
-}
-
-// Subscribe registers a subscriber with a queue of size buf and returns it
-// with the last event number at subscription.
-func (c *Composer) Subscribe(ws string, buf int) (*Subscriber, uint64, error) {
-	s, _, _, n, err := c.SubscribeWithSnapshot(ws, buf)
-	return s, n, err
 }
 
 // SubscribeWithSnapshot atomically registers a subscriber and captures the

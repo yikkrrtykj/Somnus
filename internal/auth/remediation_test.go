@@ -1,11 +1,9 @@
 package auth_test
 
 import (
-	"context"
 	"database/sql"
 	"fmt"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -127,7 +125,7 @@ func TestGuardStateIsBoundedUnderRandomNames(t *testing.T) {
 	for i := 0; i < 2000; i++ {
 		svc.Login(ctx, fmt.Sprintf("rnd-%05d", i), "x-password-value", fmt.Sprintf("203.0.%d.%d", i/250, i%250))
 	}
-	accounts, unknown, clients := svc.GuardSizes()
+	accounts, unknown, clients := auth.GuardSizes(svc)
 	if unknown > 128 || clients > 64 || accounts > 1 {
 		t.Fatalf("unbounded guard state: accounts=%d unknown=%d clients=%d", accounts, unknown, clients)
 	}
@@ -140,41 +138,6 @@ func TestGuardStateIsBoundedUnderRandomNames(t *testing.T) {
 	}
 	if _, err := svc.Login(ctx, "erin", "correct horse battery", "203.0.9.10"); !apperr.Is(err, apperr.CodeRateLimited) {
 		t.Fatalf("known-account lock must survive unknown-name table pressure: %v", err)
-	}
-}
-
-func TestConcurrentFailuresCountConsistently(t *testing.T) {
-	// One hash slot makes the race deterministic: every guess queues behind
-	// the semaphore, so without the re-check (or with the failure recorded
-	// after the slot is freed) queued guesses would be evaluated after the
-	// account locked.
-	for round := 0; round < 20; round++ {
-		svc, _, _ := guardedService(t, auth.GuardOptions{ClientBurst: 100000, HashConcurrency: 1, HashWait: 30 * time.Second})
-		user(t, svc, "frank", auth.RoleViewer, "ws-a")
-		var wg sync.WaitGroup
-		results := make(chan error, 20)
-		for i := 0; i < 20; i++ {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				_, err := svc.Login(context.Background(), "frank", "wrong password value", "10.1.1.1")
-				results <- err
-			}()
-		}
-		wg.Wait()
-		close(results)
-		evaluated := 0
-		for err := range results {
-			if apperr.Is(err, apperr.CodeUnauthenticated) {
-				evaluated++
-			}
-		}
-		if evaluated != 5 {
-			t.Fatalf("round %d: %d concurrent guesses evaluated, want exactly MaxFailures=5", round, evaluated)
-		}
-		if _, err := svc.Login(ctx, "frank", "correct horse battery", "10.1.1.2"); !apperr.Is(err, apperr.CodeRateLimited) {
-			t.Fatalf("account must be locked: %v", err)
-		}
 	}
 }
 

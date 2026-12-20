@@ -23,10 +23,9 @@ import (
 //
 // APs and players are never in the infrastructure denominator.
 const (
-	WirelessJob    = "unifi"
-	APPingJob      = "infra-ap-ping"
-	V1APTargetFile = "/etc/prometheus/targets/topology/ap-ping-targets.json"
-	V1APTargetDir  = "/etc/prometheus/targets/topology"
+	WirelessJob   = "unifi"
+	APPingJob     = "infra-ap-ping"
+	V1APTargetDir = "/etc/prometheus/targets/topology"
 	// APTargetMaxStale: after this long without a successful controller
 	// read the held targets are expired: the published file is emptied
 	// and the list is never shown as current (B2-R05).

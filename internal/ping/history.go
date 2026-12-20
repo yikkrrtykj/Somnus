@@ -54,7 +54,6 @@ var Presets = map[string]time.Duration{
 // selectors only (no PromQL reaches a client).
 type RangeReader interface {
 	QueryRawSamples(ctx context.Context, promql string, at time.Time) ([]prom.RawSeries, error)
-	QueryRange(ctx context.Context, promql string, start, end time.Time, step time.Duration) ([]prom.RawSeries, error)
 }
 
 // HistoryRequest is a validated history request.
@@ -210,10 +209,9 @@ type HistoryStats struct {
 }
 
 type historyFlight struct {
-	done    chan struct{}
-	waiters int
-	res     HistoryResult
-	err     error
+	done chan struct{}
+	res  HistoryResult
+	err  error
 }
 
 // Historian reads attributed, bounded history with deterministic Singleflight.
@@ -232,7 +230,6 @@ type Historian struct {
 	mu         sync.Mutex
 	flights    map[string]*historyFlight
 	totalWait  int
-	maxFlights int
 	maxWaiters int
 	merged     atomic.Int64
 	rejected   atomic.Int64
@@ -260,9 +257,6 @@ func (h *Historian) Init() {
 	}
 	if h.flights == nil {
 		h.flights = map[string]*historyFlight{}
-	}
-	if h.maxFlights <= 0 {
-		h.maxFlights = MaxHistoryInFlight
 	}
 	if h.maxWaiters <= 0 {
 		h.maxWaiters = maxHistoryWaiters
@@ -550,7 +544,6 @@ func (h *Historian) Read(ctx context.Context, ws string, v *View, req HistoryReq
 			h.mu.Unlock()
 			return HistoryResult{}, apperr.New(apperr.CodeUnavailable, "too many history waiters")
 		}
-		fl.waiters++
 		h.totalWait++
 		if int64(h.totalWait) > h.peakWait.Load() {
 			h.peakWait.Store(int64(h.totalWait))
@@ -1420,7 +1413,6 @@ func (h *Historian) aggregateRaw(ctx context.Context, m string, w Window, step, 
 		byT := alignRaw(raw, cStart, cEnd, cExclFrom, cExclEnd)
 
 		for ms, a := range byT {
-			at := time.UnixMilli(ms).UTC()
 			bi := sort.Search(len(ranges), func(i int) bool {
 				return ranges[i].toMs >= ms
 			})
@@ -1435,7 +1427,6 @@ func (h *Historian) aggregateRaw(ctx context.Context, m string, w Window, step, 
 				// Boundary timestamp belongs to (ranges[bi-1].from, ranges[bi-1].to]
 				bi--
 			}
-			_ = at
 			b := &out[bi]
 			if a.hasUp && a.up == 1 && a.hasP && (a.ok == 0 || a.ok == 1) {
 				b.Probes++

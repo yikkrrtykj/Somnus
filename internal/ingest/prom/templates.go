@@ -167,8 +167,9 @@ var Templates = map[string]Template{
 			{Name: "out_raw", Metric: "ifHCOutOctets", Format: "ifHCOutOctets{%s}", Unit: "octets_counter_raw", Source: "ifHCOutOctets"},
 			// The raw values' own sample times (B1-R01): an instant selector
 			// repeats the newest sample for up to the lookback, so the
-			// evaluation instant is not the collection time. CounterSamples
-			// pairs each raw value with its sample time and drops repeats.
+			// evaluation instant is not the collection time. A reader pairs
+			// each raw value with its sample time and drops repeats (the
+			// reference is CounterSamples in rawcounter_test.go).
 			{Name: "in_raw_at", Metric: "ifHCInOctets", Format: "timestamp(ifHCInOctets{%s})", Unit: "unix_seconds_sample_time", Source: "ifHCInOctets"},
 			{Name: "out_raw_at", Metric: "ifHCOutOctets", Format: "timestamp(ifHCOutOctets{%s})", Unit: "unix_seconds_sample_time", Source: "ifHCOutOctets"},
 		}},

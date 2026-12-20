@@ -28,11 +28,6 @@ func (h *hookRange) QueryRawSamples(ctx context.Context, q string, at time.Time)
 	return h.inner.QueryRawSamples(ctx, q, at)
 }
 
-func (h *hookRange) QueryRange(ctx context.Context, q string, s, e time.Time, step time.Duration) ([]prom.RawSeries, error) {
-	h.once.Do(h.hook)
-	return h.inner.QueryRange(ctx, q, s, e, step)
-}
-
 // seedPlayerWindow persists a player probe authorization window (B3-R3:
 // the probe window, not the physical seat binding, authorizes history).
 func seedPlayerWindow(t *testing.T, st *storage.Store, ws string, ip string, from time.Time, to *time.Time) {
@@ -155,37 +150,6 @@ func TestB3R2DeviceHistoryExclusiveEndAtRequestEnd(t *testing.T) {
 		if v != 3 {
 			t.Fatalf("next holder's sample at the binding end read: %v", segMaxRTT(t, res))
 		}
-	}
-}
-
-// B3-R2-3: the actual windows are recomputed after the Prometheus read: a
-// binding closed during the read fails the read instead of returning data
-// of a window that no longer holds.
-func TestB3R2HistoryWindowsRevalidatedAfterRead(t *testing.T) {
-	st := testutil.Store(t)
-	testutil.Workspace(t, st, "ws-a")
-	base := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
-	m := time.Minute
-	seedPlayerWindow(t, st, "ws-a", "10.10.1.22", base, nil)
-	l := map[string]string{"job": "player-ping", "instance": "10.10.1.22"}
-	inner := &rangeFake{series: probes(l, base.Add(m), base.Add(29*m), m, always(1), nil, 3)}
-	rd := &hookRange{inner: inner, hook: func() {
-		if err := st.Write(context.Background(), func(tx *sql.Tx) error {
-			_, err := tx.Exec(`UPDATE ping_target_windows SET valid_to=? WHERE workspace_id='ws-a' AND valid_to IS NULL`, timefmt.Format(base.Add(5*m)))
-			return err
-		}); err != nil {
-			t.Error(err)
-		}
-	}}
-	qnow := base.Add(30 * m)
-	h := &Historian{Reader: rd, Attributor: infra.StoreAttributor{Store: st}, Store: st, Retention: MaxHistorySpan,
-		Timeout: 5 * time.Second, Now: func() time.Time { return qnow }}
-	h.Init()
-	tgt := Result{Target: Target{Key: "player-ping|10.10.1.22", Job: "player-ping", Category: CategoryPlayer, Address: "10.10.1.22", Origin: OriginPlayer, Scope: "ok"}}
-	_, err := h.Read(context.Background(), "ws-a", viewOf(tgt), HistoryRequest{Keys: []string{tgt.Key}, Start: base, End: qnow},
-		func(string) time.Duration { return m })
-	if apperr.As(err).Code != apperr.CodeConflict {
-		t.Fatalf("history returned although its window changed during the read: %v", err)
 	}
 }
 

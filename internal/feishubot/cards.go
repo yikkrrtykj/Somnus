@@ -48,7 +48,7 @@ func card(event, title, color, body string) map[string]any {
 type texts struct {
 	helpTitle, helpIntro, helpUsage                string
 	cmd                                            map[string]string
-	unknown, notReady, failed                      string
+	unknown, notReady                              string
 	netTitle, netAt, netUp, netDown, netUnknown    string
 	netTotal, netStacks, netNone, netMore, netPage string
 	stUp, stDown, stUnknown                        string
@@ -71,7 +71,6 @@ var zh = texts{
 	},
 	unknown:  "未识别这条命令，请参考以下帮助。",
 	notReady: "这个命令在 V2 里还没有接上，目前可用的命令见帮助。",
-	failed:   "查询失败，请稍后再试。",
 	netTitle: "网络巡检", netAt: "巡检时间：%s", netUp: "✅ 网络可达：**%d 台**", netDown: "🔴 网络离线：**%d 台**",
 	netUnknown: "⚪ 状态未知：**%d 台**", netTotal: "📋 设备合计：**%d 台**", netStacks: "🧩 思科堆叠：**%d 组**（异常 %d 组）",
 	netNone: "暂无已监控的设备。", netMore: "另有 %d 项未展开。", netPage: "（%d/%d）",
@@ -95,7 +94,6 @@ var en = texts{
 	},
 	unknown:  "Unknown command. See the help below.",
 	notReady: "This command is not available in V2 yet. The help lists what is.",
-	failed:   "The query failed. Please try again later.",
 	netTitle: "Network inspection", netAt: "Checked at: %s", netUp: "✅ Reachable: **%d**", netDown: "🔴 Offline: **%d**",
 	netUnknown: "⚪ Unknown: **%d**", netTotal: "📋 Devices: **%d**", netStacks: "🧩 Cisco stacks: **%d** (%d failing)",
 	netNone: "No monitored devices.", netMore: "%d more not shown.", netPage: " (%d/%d)",
@@ -148,7 +146,6 @@ func TextCard(lang, event, body string) map[string]any {
 // and one it does not have yet.
 func Unknown(lang string) string  { return textsFor(lang).unknown }
 func NotReady(lang string) string { return textsFor(lang).notReady }
-func Failed(lang string) string   { return textsFor(lang).failed }
 
 // Device states for the network inspection.
 const (

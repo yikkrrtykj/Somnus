@@ -124,16 +124,6 @@ func IsStage(name string, terms []string) bool {
 	return false
 }
 
-// NaturalLess compares like V1's localeCompare(..., {numeric: true}) for
-// the names that matter here: digit runs compare by value, other runes
-// case-insensitively; ties fall back to byte order so the order is total.
-func NaturalLess(a, b string) bool {
-	if c := naturalCompare(a, b); c != 0 {
-		return c < 0
-	}
-	return a < b
-}
-
 func naturalCompare(a, b string) int {
 	for a != "" && b != "" {
 		ra, _ := utf8.DecodeRuneInString(a)
@@ -201,5 +191,3 @@ func SortTargets(ts []Result) {
 		return a.Key < b.Key
 	})
 }
-
-func sortStrings(s []string) { sort.Strings(s) }

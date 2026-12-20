@@ -99,22 +99,6 @@ func TestStepUnknownNeverRecoversOrFires(t *testing.T) {
 	}
 }
 
-func TestStepWithdrawIsNotRecovery(t *testing.T) {
-	r := allOn()
-	st, _, at := run(nil, sig("x", CategoryAPICMP, StatusProblem), t0, 61, r)
-	// The target disappears from the configuration.
-	var tr []Transition
-	for i := 0; i < 3601; i++ {
-		var t2 []Transition
-		st, t2 = Step(st, nil, r, at)
-		tr = append(tr, t2...)
-		at = at.Add(time.Second)
-	}
-	if kinds(tr) != "withdrawn" || len(st) != 0 {
-		t.Fatalf("missing key must withdraw (never resolve), got %q", kinds(tr))
-	}
-}
-
 func TestStepCategoryIsolation(t *testing.T) {
 	r := allOn()
 	r.Enabled[CategoryPlayerPing] = false

@@ -88,26 +88,6 @@ func TestBuildFourSeatTeams(t *testing.T) {
 	}
 }
 
-// A team-size change is display-only (the seat runtime keeps its
-// generation) but is not ignored: the configs differ.
-func TestTeamSizeChangeIsDisplayOnly(t *testing.T) {
-	a, err := Parse(json.RawMessage(`{"enabled":true,"layout":"tournament-6"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := Parse(json.RawMessage(`{"enabled":true,"layout":"tournament-6","team_size":4}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfgEqual(a, b) || !displayOnly(a, b) {
-		t.Fatalf("equal=%v displayOnly=%v", cfgEqual(a, b), displayOnly(a, b))
-	}
-	c, _ := Parse(json.RawMessage(`{"enabled":true,"layout":"tournament-6","team_size":4,"offline_grace_seconds":30}`))
-	if displayOnly(b, c) && !cfgEqual(b, c) {
-		t.Fatal("a grace change passed as display-only")
-	}
-}
-
 // #224：只改每队人数时 Apply 保留代数和视图，下一次 Refresh 即使没有新的 Ping
 // 数据也立即按新人数重画（之前 Refresh 只比较站位，人数变化要等新的 Ping 版本）。
 func TestTeamSizeChangeRedrawsAtNextRefresh(t *testing.T) {

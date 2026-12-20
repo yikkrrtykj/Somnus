@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -349,7 +350,7 @@ func normalizePrivate(in []string) ([]string, error) {
 	for p := range set {
 		out = append(out, p.String())
 	}
-	sortStrings(out)
+	sort.Strings(out)
 	return out, nil
 }
 

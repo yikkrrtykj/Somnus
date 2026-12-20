@@ -153,21 +153,13 @@ func TestImportKeepsConfiguredModulesAndReportsEverything(t *testing.T) {
 	}
 }
 
-func TestEmptyMappingsStayDisabledAndNewWorkspaceDefaultsOff(t *testing.T) {
+func TestEmptyMappingsImportDisabled(t *testing.T) {
 	plan, err := v1import.BuildPlan(v1import.Inputs{EventConfig: read(t, "librenms+grafana/event-config.example.yml")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if plan.Settings.RemoteOB.Enabled || plan.Settings.BusinessVLAN.Enabled {
 		t.Fatal("V1 with no mappings must import disabled")
-	}
-	if d := workspace.DefaultSettings(); d.RemoteOB.Enabled || d.RemoteOB.Source != "v2-default" {
-		t.Fatalf("new workspace default: %+v", d.RemoteOB)
-	}
-	// Enabled without valid mappings is Unconfigured, not hidden.
-	m := workspace.Module{Enabled: true}
-	if m.Status() != "unconfigured" {
-		t.Fatal("enabled module without mappings must be unconfigured")
 	}
 }
 

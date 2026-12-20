@@ -48,30 +48,6 @@ func (f *rangeFake) QueryRawSamples(_ context.Context, q string, at time.Time) (
 	return out, nil
 }
 
-func (f *rangeFake) QueryRange(_ context.Context, q string, start, end time.Time, step time.Duration) ([]prom.RawSeries, error) {
-	f.ranges = append(f.ranges, q)
-	rs := prom.RawSeries{Labels: map[string]string{}}
-	for at := start; !at.After(end); at = at.Add(step) {
-		v := 10.0
-		switch {
-		case strings.HasPrefix(q, "sum_over_time(probe_success"):
-			v = 9
-		case strings.HasPrefix(q, "sum_over_time(up"):
-			v = 10
-		case strings.HasPrefix(q, "count_over_time(up"):
-			v = 11
-		case strings.HasPrefix(q, "min_over_time"):
-			v = 0.001
-		case strings.HasPrefix(q, "max_over_time"):
-			v = 0.004
-		case strings.HasPrefix(q, "sum_over_time(probe_icmp"):
-			v = 0.018 // 9 successful probes, mean 2 ms
-		}
-		rs.Samples = append(rs.Samples, prom.Sample{T: float64(at.UnixMilli()) / 1000, V: v})
-	}
-	return []prom.RawSeries{rs}, nil
-}
-
 type winFake []Segment
 
 func (w winFake) Windows(context.Context, string, string, time.Time, time.Time) ([]Segment, error) {

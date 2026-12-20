@@ -8,8 +8,10 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
-// CounterSamples pairs the raw counter series of a template (values) with
-// the series of their own sample times (timestamp() of the same selector)
+// CounterSamples is the reference reader of the raw counter templates,
+// used by the tests against real Prometheus. It pairs the raw counter
+// series of a template (values) with the series of their own sample
+// times (timestamp() of the same selector)
 // by evaluation instant, and returns one counter.Sample per distinct
 // source sample, ordered by sample time (B1-R01). An instant selector
 // repeats the newest sample for up to the lookback, so consecutive points

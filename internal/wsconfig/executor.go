@@ -391,10 +391,7 @@ func (e *Executor) applied(ctx context.Context, op Operation, final string, acti
 				return err
 			}
 		}
-		if op.ParentID != "" && final == OpRecovered {
-			// The failed parent stays Failed; its recovery is recorded.
-			return nil
-		}
+		// A recovery's failed parent stays Failed; its recovery is recorded.
 		return nil
 	})
 }

@@ -141,12 +141,6 @@ type View struct {
 	FDBErrors int    `json:"fdb_errors"`
 }
 
-// Targets returns the player-ping targets of a configuration (V1 dedupe:
-// static entries only, first wins).
-func Targets(c Config) []ping.Target {
-	return TargetsFromEntries(c.Static)
-}
-
 // TargetsFromEntries converts ordered entry slices (static, wired, wireless)
 // into deduplicated player-ping targets. Never emits AP targets.
 func TargetsFromEntries(groups ...[]Entry) []ping.Target {
@@ -158,18 +152,6 @@ func TargetsFromEntries(groups ...[]Entry) []ping.Target {
 			Origin: ping.OriginPlayer, Team: e.Team, Seat: e.Seat, Network: e.Network, Scope: "ok"})
 	}
 	return out
-}
-
-// Build computes the seat view. results are the Workspace's published Ping
-// results (player-ping only are used); fdb may be nil (positions unknown).
-func Build(ctx context.Context, ws string, c Config, results []ping.Result, fdb FDBLookup, now time.Time) View {
-	return BuildWithDiscovery(ctx, ws, c, DiscoverResult{
-		Static:    c.Static,
-		MACs:      c.MACs,
-		SeatPorts: c.SeatPorts,
-		Discovery: "static_only",
-		Warnings:  c.Warnings,
-	}, results, fdb, now)
 }
 
 // BuildWithDiscovery computes the seat view using combined static, wired ARP+FDB,

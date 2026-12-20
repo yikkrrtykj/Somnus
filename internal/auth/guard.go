@@ -258,16 +258,6 @@ func (g *guard) cancel(name string, known bool) {
 	}
 }
 
-// inflight reports reserved attempts for name (tests).
-func (g *guard) inflightFor(name string, known bool) int {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if st := g.table(known)[name]; st != nil {
-		return st.inflight
-	}
-	return 0
-}
-
 // acquireHash waits for a hashing slot; the caller must call the release.
 func (g *guard) acquireHash(ctx context.Context) (func(), bool) {
 	timer := time.NewTimer(g.opts.HashWait)
@@ -280,11 +270,4 @@ func (g *guard) acquireHash(ctx context.Context) (func(), bool) {
 	case <-ctx.Done():
 		return nil, false
 	}
-}
-
-// sizes reports table sizes (tests, System Health).
-func (g *guard) sizes() (accounts, unknown, clients int) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return len(g.accounts), len(g.unknown), len(g.clients)
 }

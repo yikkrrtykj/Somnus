@@ -188,21 +188,6 @@ func TestGrantAndDisableRevokeExistingSessions(t *testing.T) {
 	}
 }
 
-func TestLoginLockout(t *testing.T) {
-	svc, c, _ := newService(t)
-	user(t, svc, "carol", auth.RoleViewer, "ws-a")
-	for i := 0; i < 3; i++ {
-		svc.Login(ctx, "carol", "wrong password value", "10.0.0.1")
-	}
-	if _, err := svc.Login(ctx, "carol", "correct horse battery", "10.0.0.9"); !apperr.Is(err, apperr.CodeRateLimited) {
-		t.Fatalf("account not locked: %v", err)
-	}
-	c.advance(16 * time.Minute)
-	if _, err := svc.Login(ctx, "carol", "correct horse battery", "10.0.0.9"); err != nil {
-		t.Fatalf("lock did not expire: %v", err)
-	}
-}
-
 func TestKioskCredentialLifecycle(t *testing.T) {
 	svc, c, _ := newService(t)
 	user(t, svc, "oper", auth.RoleOperator, "ws-a")

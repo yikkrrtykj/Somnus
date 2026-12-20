@@ -104,7 +104,7 @@ func TestPollerSkipsHistoryThenRoutesNewCommands(t *testing.T) {
 	api.msgs = []Message{textMsg("om_old", 1, "@_user_1 SG 网络巡检", "@_user_1")}
 	p := &Poller{API: api, Chat: " 告警群 ", Event: "SG"}
 	got, err := p.Poll(context.Background())
-	if err != nil || len(got) != 0 || p.ChatID() != "oc_aaaaaaaaaa" || !p.Ready() {
+	if err != nil || len(got) != 0 || p.ChatID() != "oc_aaaaaaaaaa" || !p.ready {
 		t.Fatalf("first poll: %v %v %q", got, err, p.ChatID())
 	}
 	api.msgs = []Message{

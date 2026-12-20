@@ -134,8 +134,8 @@ type Runtime struct {
 
 	sem chan struct{} // global request slots
 
-	refreshes, failures, skipped atomic.Int64
-	redactKey                    []byte
+	refreshes, failures atomic.Int64
+	redactKey           []byte
 	// histSem bounds concurrent WAN history reads process wide.
 	histSem chan struct{}
 
@@ -253,13 +253,6 @@ func configDigest(c Config) string {
 	b, _ := json.Marshal(c)
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:])
-}
-
-// RetainedSamples returns the total raw samples currently retained across all Workspaces.
-func (r *Runtime) RetainedSamples() int {
-	r.budgetMu.Lock()
-	defer r.budgetMu.Unlock()
-	return r.globalRetained
 }
 
 func (r *Runtime) setBudget(st *wsState, n int) {
@@ -1549,7 +1542,6 @@ func (r *Runtime) Run(ctx context.Context) {
 				continue
 			}
 			if !st.running.CompareAndSwap(false, true) {
-				r.skipped.Add(1)
 				continue
 			}
 			wg.Add(1)

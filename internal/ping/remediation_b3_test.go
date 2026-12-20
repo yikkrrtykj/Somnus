@@ -403,7 +403,3 @@ func (s slowFakeReader) QueryRawSamples(context.Context, string, time.Time) ([]p
 	s.onRead()
 	return nil, nil
 }
-
-func (s slowFakeReader) QueryRange(context.Context, string, time.Time, time.Time, time.Duration) ([]prom.RawSeries, error) {
-	return nil, nil
-}

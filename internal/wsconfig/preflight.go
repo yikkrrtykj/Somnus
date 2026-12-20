@@ -631,7 +631,7 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 	}
 	r.OK = r.Errors == 0
 	r.Diff, _ = Compute(base, cand)
-	r.Impact = impactOf(base, cand, r.Diff, pingTargets)
+	r.Impact = impactOf(base, cand, r.Diff)
 	return r
 }
 
@@ -745,7 +745,7 @@ var ModuleOf = map[string][]string{
 	"diagnostics":   {},
 }
 
-func impactOf(base, cand Aggregate, d Diff, _ []string) Impact {
+func impactOf(base, cand Aggregate, d Diff) Impact {
 	im := Impact{Modules: modulesOf(d), Reasons: []string{}, Risk: "low", Level: LevelOf(d)}
 	for _, c := range d.Changes {
 		if c.Op == "removed" && (c.Section == "collection" || c.Section == "monitor" || c.Section == "infra") {

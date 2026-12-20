@@ -358,23 +358,6 @@ func signManifest(m *BackupManifest, signer Signer) ([]byte, string, string, err
 	return raw, keyID, mac, nil
 }
 
-// VerifyBackup authenticates the manifest, checks the ciphertext hash and
-// size, decrypts into memory (bounded by maxBytes) and checks integrity,
-// foreign keys and schema version on an in-memory database.
-//
-// lockRoot is the backup directory whose lock serialises plaintext-holding
-// operations (normally the configured backup directory); "" skips locking.
-func VerifyBackup(ctx context.Context, dir string, signer Signer, maxBytes int64, lockRoot string) (BackupManifest, error) {
-	if lockRoot != "" {
-		lock, err := lockBackupRoot(ctx, lockRoot, BackupLockWait)
-		if err != nil {
-			return BackupManifest{}, err
-		}
-		defer lock.Release()
-	}
-	return verifyLocked(ctx, dir, signer, maxBytes)
-}
-
 func verifyLocked(ctx context.Context, dir string, signer Signer, maxBytes int64) (BackupManifest, error) {
 	m, plain, err := openBackup(ctx, dir, signer, maxBytes)
 	clear(plain)

@@ -28,7 +28,7 @@ func TestRestoreDrillTamperedTailLeavesNoTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := filepath.Join(t.TempDir(), "drill.db")
-	if _, err := archive.RestoreDrill(context.Background(), path, f.keys, target); !errors.Is(err, archive.ErrIntegrity) {
+	if _, err := archive.RestoreDrillWithOptions(context.Background(), path, f.keys, target, archive.DrillOptions{}); !errors.Is(err, archive.ErrIntegrity) {
 		t.Fatalf("tampered drill: %v", err)
 	}
 	for _, p := range []string{target, target + "-wal", target + "-shm"} {

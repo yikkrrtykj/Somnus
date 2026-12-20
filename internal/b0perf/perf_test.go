@@ -139,8 +139,8 @@ func run(t *testing.T, n int) report {
 	}
 	maintCtx, stopMaint := context.WithCancel(ctx)
 	maintDone := make(chan struct{})
-	policy := storage.DefaultWALPolicy()
-	policy.Interval = time.Second
+	policy := storage.WALPolicy{Interval: time.Second, TruncateBytes: 64 << 20, HardLimitBytes: 1 << 30,
+		MaxBackoff: 5 * time.Minute, BlockedWarn: time.Minute, TruncateWait: 50 * time.Millisecond}
 	go func() { s.RunWALMaintenance(maintCtx, policy, nil); close(maintDone) }()
 	authSvc, _ := auth.NewService(s, auth.Options{IdleTimeout: time.Hour, AbsoluteTimeout: time.Hour, KioskMaxTTL: time.Hour,
 		KioskSessionTTL: time.Minute, MaxFailures: 5, Lockout: time.Minute, PasswordIterations: 1000})
