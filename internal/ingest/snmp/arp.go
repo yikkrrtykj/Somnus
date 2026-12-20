@@ -184,8 +184,6 @@ type ARPCache struct {
 	limits ARPLimits
 	maxAge time.Duration
 	devs   map[string]*arpDevice
-	byIP   map[string]map[string]map[*arpDevice]map[arpKey]struct{} // ws -> ip -> recs
-	byMAC  map[string]map[string]map[*arpDevice]map[arpKey]struct{} // ws -> mac -> recs
 	perWS  map[string]int
 	total  int
 	stats  ARPCounters
@@ -201,28 +199,15 @@ func NewARPCache(limits ARPLimits, maxAge time.Duration) *ARPCache {
 	}
 	return &ARPCache{
 		limits: limits, maxAge: maxAge, devs: map[string]*arpDevice{},
-		byIP: map[string]map[string]map[*arpDevice]map[arpKey]struct{}{}, byMAC: map[string]map[string]map[*arpDevice]map[arpKey]struct{}{},
 		perWS: map[string]int{},
 	}
 }
 
-func (c *ARPCache) addIndex(d *arpDevice, k arpKey, v arpSeen) {
-	if c.byIP[d.ws] == nil {
-		c.byIP[d.ws] = map[string]map[*arpDevice]map[arpKey]struct{}{}
-	}
-	if c.byIP[d.ws][k.ip] == nil {
-		c.byIP[d.ws][k.ip] = map[*arpDevice]map[arpKey]struct{}{}
-	}
-	indexAdd(c.byIP[d.ws][k.ip], d, k)
-
-	if c.byMAC[d.ws] == nil {
-		c.byMAC[d.ws] = map[string]map[*arpDevice]map[arpKey]struct{}{}
-	}
-	if c.byMAC[d.ws][v.mac] == nil {
-		c.byMAC[d.ws][v.mac] = map[*arpDevice]map[arpKey]struct{}{}
-	}
-	indexAdd(c.byMAC[d.ws][v.mac], d, k)
-
+// countEntry counts a stored entry. The cache keeps no per-IP or per-MAC
+// index: production reads whole Workspace snapshots, and maintaining two
+// nested indexes made a 50,000-entry refresh about four times slower and
+// held most of the cache's memory.
+func (c *ARPCache) countEntry(d *arpDevice) {
 	c.perWS[d.ws]++
 	c.total++
 	if int64(c.total) > c.stats.PeakEntries {
@@ -231,29 +216,10 @@ func (c *ARPCache) addIndex(d *arpDevice, k arpKey, v arpSeen) {
 }
 
 func (c *ARPCache) removeEntry(d *arpDevice, k arpKey) {
-	v, ok := d.entries[k]
-	if !ok {
+	if _, ok := d.entries[k]; !ok {
 		return
 	}
 	delete(d.entries, k)
-	if recs := c.byIP[d.ws][k.ip]; recs != nil {
-		indexDrop(recs, d, k)
-		if len(recs) == 0 {
-			delete(c.byIP[d.ws], k.ip)
-		}
-	}
-	if len(c.byIP[d.ws]) == 0 {
-		delete(c.byIP, d.ws)
-	}
-	if recs := c.byMAC[d.ws][v.mac]; recs != nil {
-		indexDrop(recs, d, k)
-		if len(recs) == 0 {
-			delete(c.byMAC[d.ws], v.mac)
-		}
-	}
-	if len(c.byMAC[d.ws]) == 0 {
-		delete(c.byMAC, d.ws)
-	}
 	if c.perWS[d.ws]--; c.perWS[d.ws] <= 0 {
 		delete(c.perWS, d.ws)
 	}
@@ -354,7 +320,7 @@ func (c *ARPCache) Update(ws, address string, attr FDBAttribution, readAt time.T
 			c.stats.TruncatedGlobal++
 		default:
 			d.entries[k] = v
-			c.addIndex(d, k, v)
+			c.countEntry(d)
 			continue
 		}
 		d.truncated = true
@@ -412,24 +378,7 @@ func (c *ARPCache) LookupByIP(ws, ip string, now time.Time) []ARPLocation {
 		return nil
 	}
 	ip = a.String()
-	c.mu.Lock()
-	held := time.Now()
-	var out []ARPLocation
-	for d, ks := range c.byIP[ws][ip] {
-		for k := range ks {
-			v, ok := d.entries[k]
-			if !ok || now.Sub(v.seen) > c.maxAge {
-				continue
-			}
-			out = append(out, c.buildLoc(d, k, v, now))
-		}
-	}
-	if us := time.Since(held).Microseconds(); us > c.stats.LookupMaxHeldMicros {
-		c.stats.LookupMaxHeldMicros = us
-	}
-	c.mu.Unlock()
-	sortARPLocations(out)
-	return out
+	return c.find(ws, now, func(k arpKey, _ arpSeen) bool { return k.ip == ip })
 }
 
 // LookupByMAC returns every fresh ARP entry matching mac in ws.
@@ -438,13 +387,21 @@ func (c *ARPCache) LookupByMAC(ws, mac string, now time.Time) []ARPLocation {
 	if mac == "" {
 		return nil
 	}
+	return c.find(ws, now, func(_ arpKey, v arpSeen) bool { return v.mac == mac })
+}
+
+// find scans ws's fresh entries (lookups are rare; snapshots are the
+// production path).
+func (c *ARPCache) find(ws string, now time.Time, match func(arpKey, arpSeen) bool) []ARPLocation {
 	c.mu.Lock()
 	held := time.Now()
 	var out []ARPLocation
-	for d, ks := range c.byMAC[ws][mac] {
-		for k := range ks {
-			v, ok := d.entries[k]
-			if !ok || now.Sub(v.seen) > c.maxAge {
+	for _, d := range c.devs {
+		if d.ws != ws {
+			continue
+		}
+		for k, v := range d.entries {
+			if now.Sub(v.seen) > c.maxAge || !match(k, v) {
 				continue
 			}
 			out = append(out, c.buildLoc(d, k, v, now))

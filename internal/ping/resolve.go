@@ -297,7 +297,7 @@ func (s *CustomStore) CommitWithFence(ctx context.Context, tk Ticket, ans Answer
 // CloseBlockedOrExpiredDNS revalidates active DNS leases against now and the
 // current policy inside one write transaction, closing open dns_generations
 // whenever the workspace became inactive, TTL expired, or policy blocks the IP.
-func (s *CustomStore) CloseBlockedOrExpiredDNS(ctx context.Context, ws string, policyFor func(CustomTarget, map[string]DNSState) AddressPolicy, now time.Time) (bool, error) {
+func (s *CustomStore) CloseBlockedOrExpiredDNS(ctx context.Context, ws string, policyFor func(map[string]DNSState) *customPolicySet, now time.Time) (bool, error) {
 	changed := false
 	err := s.Store.Write(ctx, func(tx *sql.Tx) error {
 		var status string
@@ -327,6 +327,10 @@ func (s *CustomStore) CloseBlockedOrExpiredDNS(ctx context.Context, ws string, p
 		if err != nil {
 			return err
 		}
+		var pols *customPolicySet
+		if policyFor != nil {
+			pols = policyFor(states)
+		}
 		for _, c := range ts {
 			if !c.Enabled || c.Kind != KindDNS {
 				continue
@@ -341,8 +345,7 @@ func (s *CustomStore) CloseBlockedOrExpiredDNS(ctx context.Context, ws string, p
 			nextStatus, nextErr := "", ""
 			if !st.ExpiresAt.After(now) {
 				nextStatus, nextErr = DNSStale, DNSErrTTLExpired
-			} else if policyFor != nil {
-				pol := policyFor(c, states)
+			} else if pols != nil {
 				pfx := make([]netip.Prefix, 0, len(c.PrivateCIDRs))
 				for _, cidr := range c.PrivateCIDRs {
 					if p, err := netip.ParsePrefix(cidr); err == nil {
@@ -352,7 +355,7 @@ func (s *CustomStore) CloseBlockedOrExpiredDNS(ctx context.Context, ws string, p
 				a, err := netip.ParseAddr(st.IP)
 				if err != nil || !privateAllowed(a, pfx) {
 					nextStatus, nextErr = DNSPolicyBlocked, DNSErrPolicy
-				} else if code, src := pol.Check(a); code != PolicyOK {
+				} else if code, src := pols.check(a, c.ID); code != PolicyOK {
 					nextStatus = DNSPolicyBlocked
 					if code == PolicyDuplicate && src != "player-network" {
 						nextErr = DNSErrInventory
@@ -366,6 +369,9 @@ func (s *CustomStore) CloseBlockedOrExpiredDNS(ctx context.Context, ws string, p
 			}
 			if err := closeOpenSegments(ctx, tx, ws, c.ID, now); err != nil {
 				return err
+			}
+			if pols != nil {
+				pols.release(c.ID)
 			}
 			st.Status, st.Error = nextStatus, nextErr
 			st.IP, st.Generation, st.ActivatedAt = "", 0, time.Time{}

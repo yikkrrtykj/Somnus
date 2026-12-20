@@ -118,3 +118,21 @@ func BenchmarkARPFullRefreshSharedMAC(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkARPCompleteRefreshCoreSwitch is the production write path: a
+// complete re-read of a 50,000-entry ARP table (review: about 217 ms per
+// refresh while per-IP and per-MAC indexes were maintained).
+func BenchmarkARPCompleteRefreshCoreSwitch(b *testing.B) {
+	_, a, t0 := coreSwitch(50000)
+	attr := FDBAttribution{DeviceID: "core", Epoch: "e1", Confirmed: true}
+	ae := make([]ARPEntry, 50000)
+	for i := range ae {
+		ae[i] = ARPEntry{IP: fmt.Sprintf("10.%d.%d.%d", i>>16, (i>>8)&0xff, i&0xff), MAC: fmt.Sprintf("02:00:00:%02x:%02x:%02x", i>>16, (i>>8)&0xff, i&0xff), IfIndex: 1}
+	}
+	b.ReportAllocs()
+	i := 0
+	for b.Loop() {
+		i++
+		a.Update("ws", "10.0.0.1", attr, t0.Add(time.Duration(i)*time.Second), ae, true)
+	}
+}

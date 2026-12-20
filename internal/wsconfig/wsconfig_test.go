@@ -636,3 +636,31 @@ func TestDraftSavedWithRetiredGrafanaLinkStillApplies(t *testing.T) {
 		t.Fatalf("apply of a draft saved before the retirement: %v", err)
 	}
 }
+
+// The API answers carry the digest of the stored (unredacted) revision;
+// internal loads skip hashing.
+func TestRevisionDigestOnlyOnAPIAnswers(t *testing.T) {
+	ctx := context.Background()
+	f := newFx(t)
+	sealed, _, err := f.svc.ActiveSealed(ctx, "ev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := wsconfig.Digest(sealed)
+	_, ar, err := f.svc.Active(ctx, "ev")
+	if err != nil || ar.Digest != want {
+		t.Fatalf("Active digest %q want %q (err %v)", ar.Digest, want, err)
+	}
+	_, br, err := f.svc.RevisionBody(ctx, "ev", ar.Revision)
+	if err != nil || br.Digest != want {
+		t.Fatalf("RevisionBody digest %q want %q (err %v)", br.Digest, want, err)
+	}
+	revs, err := f.svc.Revisions(ctx, "ev", 10)
+	if err != nil || len(revs) == 0 || revs[0].Digest != want {
+		t.Fatalf("Revisions %+v want %q (err %v)", revs, want, err)
+	}
+	_, ir, err := wsconfig.LoadRevisionTx(ctx, f.st.Reader(), "ev", ar.Revision)
+	if err != nil || ir.Digest != "" {
+		t.Fatalf("internal load digest %q (err %v)", ir.Digest, err)
+	}
+}

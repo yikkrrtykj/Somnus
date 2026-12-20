@@ -78,9 +78,25 @@ func (s *Store) Run(ctx context.Context, report func(error)) {
 			cancel()
 			return
 		case <-t.C:
-			if err := s.flush(ctx); err != nil && report != nil {
+			s.tick(ctx, report)
+		}
+	}
+}
+
+// tick keeps writing full batches (bounded per tick, so the shared writer
+// is not held for long): one batch per second capped the store at 2000
+// rows/s and a storm filled the queue.
+func (s *Store) tick(ctx context.Context, report func(error)) {
+	for i := 0; i < maxBatchesPerTick; i++ {
+		n, err := s.flush(ctx)
+		if err != nil {
+			if report != nil {
 				report(err)
 			}
+			return
+		}
+		if n < batchRows {
+			return
 		}
 	}
 }
@@ -89,7 +105,7 @@ func (s *Store) Run(ctx context.Context, report func(error)) {
 // ends; what is still queued then is dropped and counted.
 func (s *Store) drain(ctx context.Context, report func(error)) {
 	for len(s.queue) > 0 && ctx.Err() == nil {
-		if err := s.flush(ctx); err != nil {
+		if _, err := s.flush(ctx); err != nil {
 			if report != nil {
 				report(err)
 			}
@@ -107,9 +123,17 @@ func (s *Store) drain(ctx context.Context, report func(error)) {
 	}
 }
 
-func (s *Store) flush(ctx context.Context) error {
+// batchRows is the most rows written in one transaction; up to
+// maxBatchesPerTick batches are written per second.
+const (
+	batchRows         = 2000
+	maxBatchesPerTick = 8
+)
+
+// flush writes one batch and returns how many rows it took off the queue.
+func (s *Store) flush(ctx context.Context) (int, error) {
 	var batch []Row
-	for len(batch) < 2000 {
+	for len(batch) < batchRows {
 		select {
 		case r := <-s.queue:
 			batch = append(batch, r)
@@ -119,7 +143,7 @@ func (s *Store) flush(ctx context.Context) error {
 		break
 	}
 	if len(batch) == 0 {
-		return nil
+		return 0, nil
 	}
 	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
 		stmt, err := tx.PrepareContext(ctx, `INSERT INTO syslog_messages (workspace_id, received_at, source, severity, text)
@@ -137,10 +161,10 @@ func (s *Store) flush(ctx context.Context) error {
 	})
 	if err != nil {
 		s.dropped.Add(int64(len(batch)))
-		return err
+		return len(batch), err
 	}
 	s.written.Add(int64(len(batch)))
-	return nil
+	return len(batch), nil
 }
 
 // Prune deletes messages older than MaxAge and the oldest beyond MaxRows.

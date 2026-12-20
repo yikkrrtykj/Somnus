@@ -797,8 +797,8 @@ func (r *Runtime) Refresh(ctx context.Context, ws string) {
 	// Revalidate active DNS leases against TTL, policy, and cross-WS/B0 holders before resolving new ones.
 	extra := r.extraClaimsCopy()
 	if cfg.Custom.Enabled && r.o.Custom != nil && len(customs) > 0 {
-		policyFor := func(c CustomTarget, stMap map[string]DNSState) AddressPolicy {
-			return r.buildCustomPolicy(ws, cfg, targets, customs, stMap, extra, preBind, hasAttr && srcErr["attribution"] == "", c.ID)
+		policyFor := func(stMap map[string]DNSState) *customPolicySet {
+			return newCustomPolicySet(ws, cfg, targets, customs, stMap, preBind, hasAttr && srcErr["attribution"] == "")
 		}
 		if changed, err := r.o.Custom.CloseBlockedOrExpiredDNS(ctx, ws, policyFor, now); err == nil && changed {
 			if c2, s2, rev2, err := r.o.Custom.Load(ctx, ws); err == nil {
@@ -1583,18 +1583,24 @@ func (r *Runtime) buildCustomPolicy(ws string, cfg Config, targets []Target, cus
 // target of one pass from maps built once: taken holds configured targets and
 // addresses held by other Workspaces, customAt counts enabled custom targets
 // per address. A target's own address is excluded by subtracting its own
-// count, so the pass no longer rebuilds the whole map once per target.
+// count, so the pass no longer rebuilds the whole map once per target. It
+// reads states live, so release must be called before a target's DNS state
+// changes.
 type customPolicySet struct {
 	base     AddressPolicy
 	taken    map[netip.Addr]bool
 	customAt map[netip.Addr]int
+	byID     map[string]CustomTarget
+	states   map[string]DNSState
 }
 
-func newCustomPolicySet(ws string, cfg Config, targets []Target, customs []CustomTarget, states map[string]DNSState, b infra.Bindings, hasAttr bool) customPolicySet {
-	ps := customPolicySet{
+func newCustomPolicySet(ws string, cfg Config, targets []Target, customs []CustomTarget, states map[string]DNSState, b infra.Bindings, hasAttr bool) *customPolicySet {
+	ps := &customPolicySet{
 		base:     AddressPolicy{Allowed: cfg.Custom.AllowedCIDRs, Reserved: cfg.Custom.ReservedCIDRs},
 		taken:    map[netip.Addr]bool{},
 		customAt: map[netip.Addr]int{},
+		byID:     make(map[string]CustomTarget, len(customs)),
+		states:   states,
 	}
 	for _, t := range targets {
 		if a, err := netip.ParseAddr(t.Address); err == nil {
@@ -1602,6 +1608,7 @@ func newCustomPolicySet(ws string, cfg Config, targets []Target, customs []Custo
 		}
 	}
 	for _, c := range customs {
+		ps.byID[c.ID] = c
 		if a, ok := customAddr(c, states); ok {
 			ps.customAt[a]++
 		}
@@ -1631,20 +1638,27 @@ func customAddr(c CustomTarget, states map[string]DNSState) (netip.Addr, bool) {
 	return a, err == nil
 }
 
-// check is buildCustomPolicy(..., self.ID).Check(a) without its source.
-func (ps customPolicySet) check(a netip.Addr, self CustomTarget, states map[string]DNSState) string {
-	code, _ := ps.base.Check(a)
-	if code != PolicyOK {
-		return code
+// check is buildCustomPolicy(..., selfID).Check(a). The source of a
+// duplicate is "player-network" exactly when Check would say so.
+func (ps *customPolicySet) check(a netip.Addr, selfID string) (string, string) {
+	if code, src := ps.base.Check(a); code != PolicyOK {
+		return code, src
 	}
 	n := ps.customAt[a]
-	if own, ok := customAddr(self, states); ok && own == a {
+	if own, ok := customAddr(ps.byID[selfID], ps.states); ok && own == a {
 		n--
 	}
 	if ps.taken[a] || n > 0 {
-		return PolicyDuplicate
+		return PolicyDuplicate, "inventory"
 	}
-	return PolicyOK
+	return PolicyOK, ""
+}
+
+// release drops a target's current claim before its DNS state changes.
+func (ps *customPolicySet) release(id string) {
+	if a, ok := customAddr(ps.byID[id], ps.states); ok {
+		ps.customAt[a]--
+	}
 }
 
 // policy builds the address policy of a Workspace: every probed address
@@ -1823,13 +1837,12 @@ func (r *Runtime) customTargets(st *wsPing, cfg Config, customs []CustomTarget, 
 		ip, gen, notBefore := "", int64(0), time.Time{}
 		if c.Kind == KindIPv4 {
 			if pols == nil {
-				ps := newCustomPolicySet(cfg.WorkspaceID, cfg, targets, customs, states, b, hasAttr)
-				pols = &ps
+				pols = newCustomPolicySet(cfg.WorkspaceID, cfg, targets, customs, states, b, hasAttr)
 			}
 			a, err := ParseIPv4(c.Address)
 			if err != nil {
 				v.DNSStatus, v.DNSError = DNSPolicyBlocked, "custom_ping_invalid_address"
-			} else if code := pols.check(a, c, states); code != PolicyOK {
+			} else if code, _ := pols.check(a, c.ID); code != PolicyOK {
 				v.DNSStatus, v.DNSError = DNSPolicyBlocked, code
 			} else {
 				k := c.ID + "|" + strconv.FormatInt(c.EndpointRevision, 10)

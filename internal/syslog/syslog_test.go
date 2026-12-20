@@ -461,3 +461,74 @@ func TestClipKeepsCharactersWhole(t *testing.T) {
 		t.Fatalf("clip: %d bytes valid=%v", len(got), utf8.ValidString(got))
 	}
 }
+
+// A message sweeps the tracker's state at most once per flushEvery: a log
+// storm must not pay a full sweep of every open event per line. Tick still
+// sweeps on its own schedule.
+func TestObserveSweepsAtMostOncePerSecond(t *testing.T) {
+	tr := NewTracker()
+	t0 := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	tr.Observe("ws", "10.0.0.1", "%SYS-5-CONFIG_I: Configured from console", t0)
+	if !tr.flushed.Equal(t0) {
+		t.Fatalf("first message did not sweep: %v", tr.flushed)
+	}
+	tr.Observe("ws", "10.0.0.1", "%SYS-5-CONFIG_I: Configured from console", t0.Add(500*time.Millisecond))
+	if !tr.flushed.Equal(t0) {
+		t.Fatalf("second message within a second swept again: %v", tr.flushed)
+	}
+	tr.Observe("ws", "10.0.0.1", "%SYS-5-CONFIG_I: Configured from console", t0.Add(time.Second))
+	if !tr.flushed.Equal(t0.Add(time.Second)) {
+		t.Fatalf("a message a second later did not sweep: %v", tr.flushed)
+	}
+	tr.Tick(t0.Add(1200 * time.Millisecond))
+	if !tr.flushed.Equal(t0.Add(1200 * time.Millisecond)) {
+		t.Fatalf("Tick did not sweep: %v", tr.flushed)
+	}
+}
+
+// A skipped sweep must not lose what is due: a correlated event whose
+// correlation window ended between sweeps still fires before a later "up"
+// on its port clears the pending entry, and a recovery that is due is
+// settled before a "down" on its port can cancel it.
+func TestThrottledSweepSettlesDueEventsFirst(t *testing.T) {
+	const lineDown8 = "<187>62: %LINK-3-UPDOWN: Interface GigabitEthernet1/0/8, changed state to down"
+	t0 := time.Unix(1_800_000_000, 0)
+	at := func(d time.Duration) time.Time { return t0.Add(d) }
+
+	tr := NewTracker()
+	observe(tr, lineLoop, at(100*time.Millisecond))
+	tr.Tick(at(10 * time.Second)) // the loop is due at 10.1 s
+	observe(tr, lineUp8, at(10200*time.Millisecond))
+	sigs := tr.Signals(ws, at(10300*time.Millisecond), nil)
+	if len(sigs) != 1 || sigs[0].Status != notify.StatusProblem {
+		t.Fatalf("loop-back alert lost when its port came up between sweeps: %+v", sigs)
+	}
+
+	tr = NewTracker()
+	observe(tr, lineLoop, at(0))
+	tr.Tick(at(10 * time.Second))
+	observe(tr, lineUp8, at(11*time.Second)) // stable at 11 s + RecoverStable
+	tr.Tick(at(11*time.Second + RecoverStable - 200*time.Millisecond))
+	observe(tr, lineDown8, at(11*time.Second+RecoverStable+300*time.Millisecond))
+	sigs = tr.Signals(ws, at(11*time.Second+RecoverStable+400*time.Millisecond), nil)
+	if len(sigs) != 1 || sigs[0].Status != notify.StatusOK {
+		t.Fatalf("a due recovery was cancelled by a later down between sweeps: %+v", sigs)
+	}
+}
+
+// BenchmarkObserveUnderLoad measures one ordinary message with thousands of
+// open events and move histories (review: 457 µs/line before throttling).
+func BenchmarkObserveUnderLoad(b *testing.B) {
+	tr := NewTracker()
+	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	for i := 0; i < 4000; i++ {
+		tr.actives[fmt.Sprintf("ws|k%d", i)] = &active{ws: "ws", last: now}
+	}
+	for i := 0; i < 8000; i++ {
+		tr.moves[fmt.Sprintf("ws|h|m%d|1", i)] = &moveHist{ws: "ws", stamps: []time.Time{now}}
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		tr.Observe("ws", "10.0.0.1", "%SYS-5-CONFIG_I: Configured from console", now.Add(time.Duration(i)*time.Microsecond))
+	}
+}

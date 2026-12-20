@@ -86,6 +86,9 @@ type Revision struct {
 }
 
 // LoadRevisionTx reads revision rev of ws (any schema) as an aggregate.
+// Revision.Digest is left empty: only the API answers (Active, Revisions,
+// RevisionBody) carry it, so internal callers do not hash the whole
+// aggregate on every load.
 func LoadRevisionTx(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, ws string, rev int) (Aggregate, Revision, error) {
@@ -103,8 +106,13 @@ func LoadRevisionTx(ctx context.Context, q interface {
 	if err != nil {
 		return Aggregate{}, Revision{}, apperr.Wrap(apperr.CodeIntegrity, "stored configuration is invalid", err)
 	}
-	r.Digest, _ = Digest(a)
 	return a, r, nil
+}
+
+// withDigest fills r.Digest from the stored (unredacted) aggregate.
+func withDigest(a Aggregate, r Revision) Revision {
+	r.Digest, _ = Digest(a)
+	return r
 }
 
 // ActiveTx returns the active aggregate and its revision.
@@ -133,7 +141,7 @@ func (s *Service) Active(ctx context.Context, ws string) (Aggregate, Revision, e
 		return Aggregate{}, Revision{}, err
 	}
 	red, err := Redact(a)
-	return red, r, err
+	return red, withDigest(a, r), err
 }
 
 // ActiveSealed returns the active aggregate with sealed secrets
@@ -170,11 +178,11 @@ func (s *Service) Revisions(ctx context.Context, ws string, limit int) ([]Revisi
 	rows.Close()
 	out := []Revision{}
 	for _, rev := range revs {
-		_, r, err := LoadRevisionTx(ctx, s.Store.Reader(), ws, rev)
+		a, r, err := LoadRevisionTx(ctx, s.Store.Reader(), ws, rev)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, r)
+		out = append(out, withDigest(a, r))
 	}
 	return out, nil
 }
@@ -186,7 +194,7 @@ func (s *Service) RevisionBody(ctx context.Context, ws string, rev int) (Aggrega
 		return Aggregate{}, Revision{}, err
 	}
 	red, err := Redact(a)
-	return red, r, err
+	return red, withDigest(a, r), err
 }
 
 // Draft is an editable candidate. Body is always redacted in responses.
