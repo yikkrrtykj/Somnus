@@ -60,11 +60,10 @@ func edgeAddress(a netip.Addr, p netip.Prefix) bool {
 
 // Policy errors (language neutral codes, V1 names).
 const (
-	PolicyOK              = ""
-	PolicyReserved        = "custom_ping_ip_reserved" // V1 validate_ip reserved IPv4
-	PolicyOutsideAllowed  = "custom_ping_ip_outside_allowed_cidrs"
-	PolicyDuplicate       = "custom_ping_duplicate_ip"
-	PolicyPrivateNotAllow = "custom_ping_private_ip_not_allowed"
+	PolicyOK             = ""
+	PolicyReserved       = "custom_ping_ip_reserved" // V1 validate_ip reserved IPv4
+	PolicyOutsideAllowed = "custom_ping_ip_outside_allowed_cidrs"
+	PolicyDuplicate      = "custom_ping_duplicate_ip"
 )
 
 // AddressPolicy decides whether a custom target may probe an address.

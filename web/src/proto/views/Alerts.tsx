@@ -53,7 +53,10 @@ export function AlertsPanel({ ws }: { ws?: string }) {
   const code = (c: string | null) => {
     if (!c) return "";
     const k = `alerts.error.${c}`;
-    return i18n.exists(k) ? t(k as "alerts.error.timeout") : c;
+    if (i18n.exists(k)) return t(k as "alerts.error.timeout");
+    // Feishu answered with an HTTP status (http_429, http_502 …).
+    const http = /^http_(\d{3})$/.exec(c);
+    return http ? t("alerts.error.http", { status: http[1] }) : c;
   };
   const events = alerts.data?.events ?? [];
   const open = events.filter((e) => !e.resolved_at);

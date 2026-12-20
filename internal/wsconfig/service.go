@@ -22,17 +22,16 @@ import (
 
 // Stable reasons of the configuration transaction (language neutral).
 const (
-	ReasonRevisionConflict   = "config_revision_conflict"
-	ReasonDraftVersion       = "draft_version_conflict"
-	ReasonPreflightRequired  = "preflight_required"
-	ReasonPreflightFailed    = "preflight_failed"
-	ReasonPreflightStale     = "preflight_stale"
-	ReasonPreflightExpired   = "preflight_expired"
-	ReasonOperationInFlight  = "operation_in_progress"
-	ReasonRequestKeyReused   = "request_key_reused"
-	ReasonGenerationChanged  = "lifecycle_generation_changed"
-	ReasonLifecycleChanged   = "lifecycle_changed"
-	ReasonSectionManagedByAP = "section_managed_by_api"
+	ReasonRevisionConflict  = "config_revision_conflict"
+	ReasonDraftVersion      = "draft_version_conflict"
+	ReasonPreflightRequired = "preflight_required"
+	ReasonPreflightFailed   = "preflight_failed"
+	ReasonPreflightStale    = "preflight_stale"
+	ReasonPreflightExpired  = "preflight_expired"
+	ReasonOperationInFlight = "operation_in_progress"
+	ReasonRequestKeyReused  = "request_key_reused"
+	ReasonGenerationChanged = "lifecycle_generation_changed"
+	ReasonLifecycleChanged  = "lifecycle_changed"
 )
 
 // Operation states (FRONTEND-CONTRACT 5.5).

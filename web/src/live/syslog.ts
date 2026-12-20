@@ -74,7 +74,9 @@ export function useSyslog(ws: string | undefined, f: SyslogFilter) {
 export const SEVERITIES = [0, 1, 2, 3, 4, 5, 6, 7] as const;
 export const SEVERITY_KEYS = ["emerg", "alert", "crit", "err", "warning", "notice", "info", "debug"] as const;
 type SeverityKey = (typeof SEVERITY_KEYS)[number];
-export const severityKey = (s: number): `proto.diag.logs.sev.${SeverityKey}` =>
-  `proto.diag.logs.sev.${SEVERITY_KEYS[Math.min(Math.max(Math.trunc(s), 0), 7)] ?? "debug"}`;
+// A message without a PRI part has severity -1 ("none"): it is not an
+// emergency and is never shown red.
+export const severityKey = (s: number): `proto.diag.logs.sev.${SeverityKey | "none"}` =>
+  s < 0 ? "proto.diag.logs.sev.none" : `proto.diag.logs.sev.${SEVERITY_KEYS[Math.min(Math.trunc(s), 7)] ?? "debug"}`;
 export const severityTone = (s: number): string =>
-  s <= 3 ? "text-state-critical" : s === 4 ? "text-state-degraded" : s === 5 ? "text-slate-200" : "text-slate-400";
+  s < 0 ? "text-slate-400" : s <= 3 ? "text-state-critical" : s === 4 ? "text-state-degraded" : s === 5 ? "text-slate-200" : "text-slate-400";
