@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
@@ -59,6 +60,7 @@ type Executor struct {
 	Audit func(ctx context.Context, tx *sql.Tx, ws, action, object, result string, detail map[string]any) (int64, error)
 	// OnRevision is told after a recovery revision is committed (optional).
 	OnRevision func(ws string)
+	wakeOnce   sync.Once
 	wake       chan struct{}
 	// epoch is when this executor (process) started: an unfinished
 	// operation last saved before it is re-loaded and re-verified against
@@ -105,13 +107,17 @@ func restartedSteps(op *Operation) {
 	}
 }
 
+// wakeCh is the loop's wake channel, made once: Kick (any API request) and
+// Run (its own goroutine) must not race on creating it.
+func (e *Executor) wakeCh() chan struct{} {
+	e.wakeOnce.Do(func() { e.wake = make(chan struct{}, 1) })
+	return e.wake
+}
+
 // Kick wakes the executor loop.
 func (e *Executor) Kick() {
-	if e.wake == nil {
-		return
-	}
 	select {
-	case e.wake <- struct{}{}:
+	case e.wakeCh() <- struct{}{}:
 	default:
 	}
 }
@@ -119,7 +125,7 @@ func (e *Executor) Kick() {
 // Run processes due operations until ctx ends.
 func (e *Executor) Run(ctx context.Context, tick time.Duration) {
 	e.defaults()
-	e.wake = make(chan struct{}, 1)
+	wake := e.wakeCh()
 	t := time.NewTicker(tick)
 	defer t.Stop()
 	for {
@@ -128,7 +134,7 @@ func (e *Executor) Run(ctx context.Context, tick time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-		case <-e.wake:
+		case <-wake:
 		}
 	}
 }
