@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/feishubot"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
@@ -208,9 +209,23 @@ func (r *botRunner) tick(ctx context.Context) {
 	wantConn := map[string]func(){}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// keep holds on to a running bot when its configuration cannot be read
+	// this tick: a transient read failure is not a decision to turn the bot
+	// off, and dropping it would skip the group's messages meanwhile.
+	keep := func(ws string) {
+		if s := r.bots[ws]; s != nil {
+			want[ws] = true
+			if wantConn[s.conn] == nil {
+				wantConn[s.conn] = func() {}
+			}
+		}
+	}
 	for _, ws := range ids {
 		agg, err := r.config(ctx, ws)
 		if err != nil {
+			if !apperr.Is(err, apperr.CodeNotFound) {
+				keep(ws)
+			}
 			continue // no applied configuration: no bot
 		}
 		b := agg.Notifications.FeishuBot
@@ -218,7 +233,11 @@ func (r *botRunner) tick(ctx context.Context) {
 			continue
 		}
 		secret, ok, err := r.open(ws, wsconfig.PathFeishuBotSecret, b.AppSecret)
-		if err != nil || !ok {
+		if err != nil {
+			keep(ws)
+			continue
+		}
+		if !ok {
 			continue
 		}
 		want[ws] = true
