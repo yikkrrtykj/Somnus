@@ -97,7 +97,7 @@ func (s *Server) importCandidate(w http.ResponseWriter, r *http.Request, rc *req
 	// is reviewed, its pre-flight passes and it is applied. Critical rows
 	// keep enabling refused until then (v1import.EnableGateTx).
 	if svc, err := s.configSvc(); err == nil {
-		d, err := s.importDraft(r, rc, svc, ws.ID, plan)
+		d, err := s.importDraft(r, rc, svc, ws.ID)
 		if err != nil {
 			out["draft_error"] = apperr.As(err).Reason
 		} else {
@@ -108,7 +108,7 @@ func (s *Server) importCandidate(w http.ResponseWriter, r *http.Request, rc *req
 	return nil
 }
 
-func (s *Server) importDraft(r *http.Request, rc *requestContext, svc *wsconfig.Service, ws string, _ v1import.Plan) (wsconfig.Draft, error) {
+func (s *Server) importDraft(r *http.Request, rc *requestContext, svc *wsconfig.Service, ws string) (wsconfig.Draft, error) {
 	return svc.ImportDraft(r.Context(), s.configGuard(rc), ws)
 }
 

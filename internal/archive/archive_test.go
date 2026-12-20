@@ -207,14 +207,14 @@ func TestRestoreDrillAndEligibility(t *testing.T) {
 		t.Fatalf("undrilled archive unlocked: %+v", e)
 	}
 	target := filepath.Join(t.TempDir(), "drill.db")
-	res, err := archive.RestoreDrill(ctx, path, f.keys, target)
+	res, err := archive.RestoreDrillWithOptions(ctx, path, f.keys, target, archive.DrillOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if res.Completeness != archive.CompletenessPartial || res.MetricsRestored || res.Restored["devices"] != 1 || res.Restored["workspaces"] != 1 || res.Restored["audit_log"] != 0 {
 		t.Fatalf("drill: %+v", res)
 	}
-	if _, err := archive.RestoreDrill(ctx, path, f.keys, target); !errors.Is(err, archive.ErrTargetExist) {
+	if _, err := archive.RestoreDrillWithOptions(ctx, path, f.keys, target, archive.DrillOptions{}); !errors.Is(err, archive.ErrTargetExist) {
 		t.Fatalf("existing target: %v", err)
 	}
 	drill, err := storage.Open(ctx, target, storage.Options{})

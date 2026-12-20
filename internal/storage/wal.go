@@ -57,12 +57,6 @@ func (p WALPolicy) MarshalJSON() ([]byte, error) {
 		"truncate_wait_ms": p.TruncateWait.Milliseconds()})
 }
 
-// DefaultWALPolicy returns the default maintenance policy.
-func DefaultWALPolicy() WALPolicy {
-	return WALPolicy{Interval: 10 * time.Second, TruncateBytes: 64 << 20, HardLimitBytes: 1 << 30,
-		MaxBackoff: 5 * time.Minute, BlockedWarn: time.Minute, TruncateWait: 50 * time.Millisecond}
-}
-
 // DefaultJournalSizeLimit bounds the WAL file kept after a reset.
 const DefaultJournalSizeLimit = 64 << 20
 

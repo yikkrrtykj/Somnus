@@ -1,7 +1,6 @@
 package storage
 
 import (
-	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"encoding/binary"
@@ -47,18 +46,6 @@ func chunkNonce(counter uint64, size int) []byte {
 	nonce := make([]byte, size)
 	binary.BigEndian.PutUint64(nonce[size-8:], counter)
 	return nonce
-}
-
-// encryptBytes writes the encrypted form of plain to w.
-func encryptBytes(w io.Writer, plain []byte, id string, key []byte) error {
-	e, err := newEncryptWriter(w, id, key, int64(len(plain)))
-	if err != nil {
-		return err
-	}
-	if _, err := e.Write(plain); err != nil {
-		return err
-	}
-	return e.Close()
 }
 
 // encryptWriter streams plaintext of a known total length into the
@@ -185,16 +172,4 @@ func decryptStream(r io.Reader, id string, key []byte, maxPlain int64, sink func
 			return total, nil
 		}
 	}
-}
-
-// decryptBytes authenticates and decrypts r into memory. It never returns
-// partial plaintext and refuses output larger than maxPlain.
-func decryptBytes(r io.Reader, id string, key []byte, maxPlain int64) ([]byte, error) {
-	var out bytes.Buffer
-	_, err := decryptStream(r, id, key, maxPlain, func(p []byte) error { out.Write(p); return nil })
-	if err != nil {
-		clear(out.Bytes())
-		return nil, err
-	}
-	return out.Bytes(), nil
 }

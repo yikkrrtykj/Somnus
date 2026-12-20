@@ -425,20 +425,11 @@ func (s *Store) Close() error {
 	return errors.Join(errs...)
 }
 
-// MaxBackupBytes is the configured bound for the in-memory deep check.
-func (s *Store) MaxBackupBytes() int64 { return s.opts.MaxBackupBytes }
-
 // Path returns the database file path.
 func (s *Store) Path() string { return s.path }
 
 // ReadOnly reports whether writes are disabled because the schema is too new.
 func (s *Store) ReadOnly() bool { return s.readOnly }
-
-// ConnectionCounts returns how many writer and reader connections passed
-// policy verification since open.
-func (s *Store) ConnectionCounts() (writer, reader int64) {
-	return s.writerConnects.Load(), s.readerConnects.Load()
-}
 
 // Reader returns the query_only pool for read repositories.
 func (s *Store) Reader() *sql.DB { return s.reader }

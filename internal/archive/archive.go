@@ -749,13 +749,6 @@ var ErrMetricsMismatch = errors.New("archive_metrics_mismatch")
 // Prometheus binary, so its time series were never queried.
 var ErrMetricsDrillNeedsPrometheus = errors.New("archive_metrics_drill_requires_prometheus")
 
-// RestoreDrill verifies the archive and restores it into a new isolated
-// database at target (which must not exist): the active database is never
-// touched. Foreign keys are checked at commit and integrity afterwards.
-func RestoreDrill(ctx context.Context, dir string, keys *backupkey.Keyring, target string) (DrillResult, error) {
-	return RestoreDrillWithOptions(ctx, dir, keys, target, DrillOptions{})
-}
-
 // RestoreDrillWithOptions restores SQLite and, for Complete Standalone
 // archives, extracts and optionally queries the TSDB snapshot via an isolated
 // temporary Prometheus process.

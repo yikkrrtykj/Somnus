@@ -464,12 +464,8 @@ func (s *Service) RevokeKiosk(ctx context.Context, actor Principal, workspaceID,
 			return err
 		}
 		now := stamp(s.now())
-		for _, q := range []string{
-			`UPDATE kiosk_tokens SET revoked_at=? WHERE id=? AND revoked_at IS NULL`,
-		} {
-			if _, err := tx.ExecContext(ctx, q, now, id); err != nil {
-				return err
-			}
+		if _, err := tx.ExecContext(ctx, `UPDATE kiosk_tokens SET revoked_at=? WHERE id=? AND revoked_at IS NULL`, now, id); err != nil {
+			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE principals SET disabled=1 WHERE id=?`, principal); err != nil {
 			return err
@@ -521,6 +517,3 @@ func (s *Service) ExchangeKiosk(ctx context.Context, token, client string) (Sess
 	session.Principal, err = s.loadPrincipal(ctx, principal)
 	return session, err
 }
-
-// GuardSizes reports the bounded login-protection tables (tests, health).
-func (s *Service) GuardSizes() (accounts, unknown, clients int) { return s.guard.sizes() }
