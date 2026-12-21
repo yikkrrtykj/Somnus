@@ -279,7 +279,7 @@ func setupWith(t *testing.T, adjust func(*httpapi.Deps)) *env {
 	}
 	ws := workspace.New(store)
 	a := &app.App{Store: store, Auth: authService, Workspaces: ws, Inventory: inventory.New(store),
-		Snapshots: snapshot.NewHub(snapshot.NewBuilder(store, 2*time.Minute, nil), store, 30*time.Second, nil)}
+		Snapshots: snapshot.NewHub(snapshot.NewBuilder(store, nil), store, 30*time.Second, nil)}
 	fixture, err := os.ReadFile(filepath.Join("..", "..", "fixtures", "v2", "demo", "workspace.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -473,18 +473,8 @@ func TestViewerScopeAndFieldLevelAuthorisation(t *testing.T) {
 	viewer.do("GET", "/api/v2/workspaces/demo/devices/"+deviceID, nil, 200)
 
 	snap := data(viewer.do("GET", "/api/v2/workspaces/demo/snapshot", nil, 200))
-	if snap["network_health"] != "degraded" || snap["coverage"].(map[string]any)["state"] != "partial" {
-		t.Fatalf("demo snapshot: %v %v", snap["network_health"], snap["coverage"])
-	}
-	players := snap["players"].(map[string]any)
-	aps := snap["access_points"].(map[string]any)
-	if players["online"].(map[string]any)["value"] != float64(1) || aps["controller_online"].(map[string]any)["status"] != "unknown" ||
-		aps["icmp_up"].(map[string]any)["value"] != float64(1) {
-		t.Fatalf("separate counts: players=%v aps=%v", players, aps)
-	}
-	infra := snap["infra"].(map[string]any)
-	if infra["total"] != float64(5) || infra["down"] != float64(1) || infra["unknown"] != float64(1) {
-		t.Fatalf("infra must exclude AP and players: %v", infra)
+	if snap["workspace_name"] != "Synthetic Demo Event" || snap["stage_layout"] != "tournament-64-233" || snap["freshness"] != "fresh" {
+		t.Fatalf("demo snapshot: %v", snap)
 	}
 	ports := list(viewer.do("GET", "/api/v2/workspaces/demo/ports", nil, 200))
 	links := list(viewer.do("GET", "/api/v2/workspaces/demo/links", nil, 200))
@@ -536,7 +526,7 @@ func TestOperatorKioskAndCSRF(t *testing.T) {
 			t.Fatalf("bigscreen projection leaks %q: %s", forbidden, raw)
 		}
 	}
-	if screen["network_health"] != "degraded" || screen["stage_layout"] != "tournament-64-233" {
+	if screen["workspace_name"] != "Synthetic Demo Event" || screen["stage_layout"] != "tournament-64-233" {
 		t.Fatalf("bigscreen: %s", raw)
 	}
 	tv.do("GET", "/api/v2/workspaces/demo/devices", nil, 403)

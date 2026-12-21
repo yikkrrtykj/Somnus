@@ -16,13 +16,7 @@ export interface StageProjection {
   // Issue #224: players per team set for this event (0/absent: layout default).
   team_size?: number;
   language: string;
-  network_health: string;
   freshness: string;
-  infra_total: number;
-  infra_up: number;
-  infra_down: number;
-  infra_unknown: number;
-  players_online: number;
   // RC.4 F: team number ("1".."N") -> display name; absent: TEAM nn.
   team_names?: Record<string, string>;
 }

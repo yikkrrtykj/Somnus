@@ -247,7 +247,7 @@ func run(t *testing.T, n int) report {
 	readers.Wait()
 	r.ConcurrentReads = reads.Load()
 	// Snapshot publication and reads still work on the grown database.
-	hub := snapshot.NewHub(snapshot.NewBuilder(s, 2*time.Minute, nil), s, 30*time.Second, nil)
+	hub := snapshot.NewHub(snapshot.NewBuilder(s, nil), s, 30*time.Second, nil)
 	var refresh, gets []time.Duration
 	for i := 0; i < 5; i++ {
 		st := time.Now()

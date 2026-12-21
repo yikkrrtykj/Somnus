@@ -11,30 +11,30 @@ import (
 
 // R-05: expiry and refresh failure are judged at read time with a
 // controllable clock; GET never writes.
-func TestExpiredSnapshotIsStaleNotCurrentHealth(t *testing.T) {
+func TestExpiredSnapshotIsStale(t *testing.T) {
 	f, hub, c := hubFixture(t)
-	f.run(t, "icmp", c.now(), "", f.infra("core", "up"), f.infra("stage-a", "up"), f.infra("stage-b", "up"))
+	f.rename(t, "name-14")
 	mustRefresh(t, hub, "ws-a")
 	fresh, _ := hub.Get("ws-a")
-	if fresh.Freshness != "fresh" || fresh.NetworkHealth != "normal" || fresh.LastKnownNetworkHealth != "" {
+	if fresh.Freshness != "fresh" || fresh.WorkspaceName != "name-14" {
 		t.Fatalf("normal publication: %+v", fresh)
 	}
 	// The source keeps failing: the refresh fails, the snapshot is still
 	// within its TTL (fresh, flagged).
 	breakSnapshots(t, f)
-	f.run(t, "icmp", c.now(), "", f.infra("core", "down"))
+	f.rename(t, "name-15")
 	c.advance(10 * time.Second)
 	hub.Refresh(ctx, "ws-a")
 	mid, _ := hub.Get("ws-a")
-	if mid.Freshness != "fresh" || !mid.RefreshFailed || mid.NetworkHealth != "normal" {
+	if mid.Freshness != "fresh" || !mid.RefreshFailed || mid.WorkspaceName != "name-14" {
 		t.Fatalf("failing but not expired: %+v", mid)
 	}
-	// Failure persists past ExpiresAt: stale, unknown, last known kept.
+	// Failure persists past ExpiresAt: stale, last published content kept.
 	writesBefore := writes(f.store)
 	c.advance(30 * time.Second)
 	for i := 0; i < 50; i++ {
 		stale, _ := hub.Get("ws-a")
-		if stale.Freshness != "stale" || stale.NetworkHealth != "unknown" || stale.LastKnownNetworkHealth != "normal" ||
+		if stale.Freshness != "stale" || stale.WorkspaceName != "name-14" ||
 			!stale.RefreshFailed || stale.Version != fresh.Version {
 			t.Fatalf("expired snapshot must be stale: %+v", stale)
 		}
@@ -43,14 +43,14 @@ func TestExpiredSnapshotIsStaleNotCurrentHealth(t *testing.T) {
 		t.Fatal("GET of a stale snapshot wrote to the database")
 	}
 	// The published object itself is never mutated by reads.
-	if fresh.Freshness != "fresh" || fresh.NetworkHealth != "normal" {
+	if fresh.Freshness != "fresh" || fresh.WorkspaceName != "name-14" {
 		t.Fatal("read mutated the published snapshot")
 	}
 	// Recovery: the next refresh publishes current state, fresh again.
 	unbreakSnapshots(t, f)
 	mustRefresh(t, hub, "ws-a")
 	back, _ := hub.Get("ws-a")
-	if back.Freshness != "fresh" || back.RefreshFailed || back.NetworkHealth != "critical" {
+	if back.Freshness != "fresh" || back.RefreshFailed || back.WorkspaceName != "name-15" {
 		t.Fatalf("after recovery: %+v", back)
 	}
 }
@@ -60,7 +60,7 @@ func TestExpiredSnapshotIsStaleNotCurrentHealth(t *testing.T) {
 func TestExpiryIsPerWorkspaceAndRecheckRenewsIt(t *testing.T) {
 	f, hub, c := hubFixture(t)
 	testutil.Workspace(t, f.store, "ws-b")
-	f.run(t, "icmp", c.now(), "", f.infra("core", "up"))
+	f.rename(t, "name-16")
 	mustRefresh(t, hub, "ws-a")
 	c.advance(20 * time.Second)
 	mustRefresh(t, hub, "ws-b")
@@ -79,15 +79,15 @@ func TestExpiryIsPerWorkspaceAndRecheckRenewsIt(t *testing.T) {
 // A snapshot restored after a restart obeys the same expiry rule.
 func TestRestoredExpiredSnapshotIsStale(t *testing.T) {
 	f, hub, c := hubFixture(t)
-	f.run(t, "icmp", c.now(), "", f.infra("core", "up"), f.infra("stage-a", "up"), f.infra("stage-b", "up"))
+	f.rename(t, "name-17")
 	mustRefresh(t, hub, "ws-a")
 	c.advance(time.Hour)
-	restarted := snapshot.NewHub(snapshot.NewBuilder(f.store, 2*time.Minute, c.now), f.store, 30*time.Second, c.now)
+	restarted := snapshot.NewHub(snapshot.NewBuilder(f.store, c.now), f.store, 30*time.Second, c.now)
 	if err := restarted.Restore(ctx); err != nil {
 		t.Fatal(err)
 	}
 	snap, _ := restarted.Get("ws-a")
-	if !snap.Restored || snap.Freshness != "stale" || snap.NetworkHealth != "unknown" || snap.LastKnownNetworkHealth != "normal" {
+	if !snap.Restored || snap.Freshness != "stale" || snap.WorkspaceName != "name-17" {
 		t.Fatalf("restored expired snapshot: %+v", snap)
 	}
 }

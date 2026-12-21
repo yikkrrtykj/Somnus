@@ -121,8 +121,6 @@ func (h *Hub) Get(ws string) (*Snapshot, error) {
 	}
 	if expired {
 		view.Freshness = "stale"
-		view.LastKnownNetworkHealth = snap.NetworkHealth
-		view.NetworkHealth = "unknown"
 	}
 	return &view, nil
 }
@@ -143,7 +141,7 @@ func (h *Hub) Refresh(ctx context.Context, ws string) (bool, error) {
 	s.gen.Lock()
 	defer s.gen.Unlock()
 	now := h.now().UTC()
-	body, revision, err := h.builder.compute(ctx, ws, now)
+	body, revision, err := h.builder.compute(ctx, ws)
 	if err != nil {
 		s.failed(err.Error(), now)
 		return false, err

@@ -35,13 +35,5 @@
   "links": [
     {"offset_seconds": -30, "source": "lldp", "local_ref": "core", "local_port": "GigabitEthernet1/0/1",
      "remote_chassis_id": "02:00:5e:00:00:45", "remote_port": "Gi1/0/24", "hold_seconds": 3600}
-  ],
-  "runs": [
-    {"source": "icmp", "offset_seconds": -20, "states": [
-      {"category": "infra", "ref": "core", "state": "up"}, {"category": "infra", "ref": "fw", "state": "up"},
-      {"category": "infra", "ref": "stage-a", "state": "up"}, {"category": "infra", "ref": "stage-b", "state": "down"},
-      {"category": "ap_icmp", "ref": "ap-1", "state": "up"}]},
-    {"source": "player_ping", "offset_seconds": -20, "states": [
-      {"category": "player", "target": "seat-01-1", "state": "up"}, {"category": "player", "target": "seat-01-2", "state": "down"}]}
   ]
 }

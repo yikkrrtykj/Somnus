@@ -160,7 +160,7 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 	}
 	a := &App{Config: cfg, Logger: logger, Store: store, Keys: keys, Auth: authService,
 		Workspaces: workspace.New(store), Inventory: inventory.New(store), mode: mode, owner: owner}
-	a.Snapshots = snapshot.NewHub(snapshot.NewBuilder(store, cfg.SourceMaxAge.D(), nil), store, cfg.SnapshotTTL.D(), nil)
+	a.Snapshots = snapshot.NewHub(snapshot.NewBuilder(store, nil), store, cfg.SnapshotTTL.D(), nil)
 	if cfg.PrometheusURL != "" {
 		limits := prom.DefaultLimits()
 		limits.Timeout, limits.MaxConcurrency, limits.MaxResponseBytes = cfg.PrometheusTimeout.D(), cfg.PrometheusMaxConcurrency, cfg.PrometheusMaxResponseBytes

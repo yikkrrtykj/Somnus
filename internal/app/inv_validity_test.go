@@ -18,7 +18,7 @@ func TestLiveInventoryCarriesRecheckedValidity(t *testing.T) {
 	testutil.Workspace(t, st, "ws-a")
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
-	hub := snapshot.NewHub(snapshot.NewBuilder(st, time.Minute, clock), st, 30*time.Second, clock)
+	hub := snapshot.NewHub(snapshot.NewBuilder(st, clock), st, 30*time.Second, clock)
 	ctx := context.Background()
 	if _, err := hub.Refresh(ctx, "ws-a"); err != nil {
 		t.Fatal(err)

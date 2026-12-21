@@ -8049,69 +8049,6 @@
         "additionalProperties": false,
         "description": "Pending-confirmation record. Raw observation evidence is stored for the reviewer workflow (V2.0-C) and never returned by any route."
       },
-      "Count": {
-        "type": "object",
-        "properties": {
-          "value": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "observed",
-              "unknown"
-            ]
-          }
-        },
-        "required": [
-          "value",
-          "status"
-        ],
-        "additionalProperties": false
-      },
-      "SourceStatus": {
-        "type": "object",
-        "properties": {
-          "source": {
-            "type": "string"
-          },
-          "collected_at": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "freshness": {
-            "type": "string",
-            "enum": [
-              "fresh",
-              "stale",
-              "unknown"
-            ]
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "ok",
-              "error",
-              "missing"
-            ]
-          },
-          "missing_reason": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "source",
-          "collected_at",
-          "freshness",
-          "status"
-        ],
-        "additionalProperties": false
-      },
       "Snapshot": {
         "type": "object",
         "properties": {
@@ -8129,140 +8066,6 @@
           },
           "workspace_id": {
             "type": "string"
-          },
-          "network_health": {
-            "type": "string",
-            "enum": [
-              "normal",
-              "degraded",
-              "critical",
-              "unknown"
-            ]
-          },
-          "coverage": {
-            "type": "object",
-            "properties": {
-              "state": {
-                "type": "string",
-                "enum": [
-                  "complete",
-                  "partial",
-                  "none"
-                ]
-              },
-              "blind_targets": {
-                "type": "integer"
-              },
-              "sources": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/SourceStatus"
-                }
-              }
-            },
-            "required": [
-              "state",
-              "blind_targets",
-              "sources"
-            ],
-            "additionalProperties": false
-          },
-          "infra": {
-            "type": "object",
-            "properties": {
-              "total": {
-                "type": "integer"
-              },
-              "up": {
-                "type": "integer"
-              },
-              "down": {
-                "type": "integer"
-              },
-              "unknown": {
-                "type": "integer"
-              },
-              "targets": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "device_id": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "role": {
-                      "type": "string"
-                    },
-                    "state": {
-                      "type": "string",
-                      "enum": [
-                        "up",
-                        "down",
-                        "unknown"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "device_id",
-                    "name",
-                    "role",
-                    "state"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            },
-            "required": [
-              "total",
-              "up",
-              "down",
-              "unknown",
-              "targets"
-            ],
-            "additionalProperties": false
-          },
-          "access_points": {
-            "type": "object",
-            "properties": {
-              "controller_online": {
-                "$ref": "#/components/schemas/Count"
-              },
-              "controller_offline": {
-                "$ref": "#/components/schemas/Count"
-              },
-              "icmp_up": {
-                "$ref": "#/components/schemas/Count"
-              },
-              "icmp_down": {
-                "$ref": "#/components/schemas/Count"
-              }
-            },
-            "required": [
-              "controller_online",
-              "controller_offline",
-              "icmp_up",
-              "icmp_down"
-            ],
-            "additionalProperties": false
-          },
-          "players": {
-            "type": "object",
-            "properties": {
-              "online": {
-                "$ref": "#/components/schemas/Count"
-              },
-              "offline": {
-                "$ref": "#/components/schemas/Count"
-              }
-            },
-            "required": [
-              "online",
-              "offline"
-            ],
-            "additionalProperties": false
           },
           "modules": {
             "type": "object",
@@ -8321,16 +8124,6 @@
             ],
             "description": "Publication freshness at read time: stale once expires_at has passed without a successful re-check."
           },
-          "last_known_network_health": {
-            "type": "string",
-            "enum": [
-              "normal",
-              "degraded",
-              "critical",
-              "unknown"
-            ],
-            "description": "Present only when stale: the last computed network_health (network_health is then unknown)."
-          },
           "refresh_failed": {
             "type": "boolean",
             "description": "The latest refresh attempt failed; the content is the last successful one."
@@ -8360,11 +8153,6 @@
           "expires_at",
           "schema",
           "workspace_id",
-          "network_health",
-          "coverage",
-          "infra",
-          "access_points",
-          "players",
           "modules",
           "stage_layout",
           "stage_groups",
@@ -8390,27 +8178,6 @@
           },
           "expires_at": {
             "type": "string"
-          },
-          "network_health": {
-            "type": "string"
-          },
-          "coverage": {
-            "type": "string"
-          },
-          "infra_total": {
-            "type": "integer"
-          },
-          "infra_up": {
-            "type": "integer"
-          },
-          "infra_down": {
-            "type": "integer"
-          },
-          "infra_unknown": {
-            "type": "integer"
-          },
-          "players_online": {
-            "$ref": "#/components/schemas/Count"
           },
           "stage_layout": {
             "type": "string"
@@ -8438,16 +8205,6 @@
             ],
             "description": "Publication freshness at read time: stale once expires_at has passed without a successful re-check."
           },
-          "last_known_network_health": {
-            "type": "string",
-            "enum": [
-              "normal",
-              "degraded",
-              "critical",
-              "unknown"
-            ],
-            "description": "Present only when stale: the last computed network_health (network_health is then unknown)."
-          },
           "language": {
             "type": "string",
             "enum": [
@@ -8469,13 +8226,6 @@
           "version",
           "generated_at",
           "expires_at",
-          "network_health",
-          "coverage",
-          "infra_total",
-          "infra_up",
-          "infra_down",
-          "infra_unknown",
-          "players_online",
           "stage_layout",
           "stage_groups",
           "team_size",
