@@ -260,3 +260,21 @@ func TestB3R2SingleflightWaiterRevalidates(t *testing.T) {
 		}
 	}
 }
+
+// authorizedHistorian is a historian whose store authorizes one configured
+// target (job, addr) of ws from opened on: history needs a persisted window.
+func authorizedHistorian(t *testing.T, rd RangeReader, ws, job, addr string, opened time.Time) *Historian {
+	t.Helper()
+	st := testutil.Store(t)
+	testutil.Workspace(t, st, ws)
+	cfg, err := Validate(ws, WorkspaceFile{Targets: []TargetFile{{Job: job, Address: addr, Name: "t"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SyncTargetWindows(context.Background(), st, []Config{cfg}, opened); err != nil {
+		t.Fatal(err)
+	}
+	h := NewHistorian(rd, nil)
+	h.Store = st
+	return h
+}

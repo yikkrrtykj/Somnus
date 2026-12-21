@@ -56,21 +56,8 @@ func SyncTargetWindows(ctx context.Context, st *storage.Store, cfgs []Config, no
 		if err := rows.Close(); err != nil {
 			return err
 		}
-		type open struct{ ws, key, addr, from string }
-		var cur []open
-		rows, err = tx.QueryContext(ctx, `SELECT workspace_id, target_key, address, valid_from FROM ping_target_windows WHERE valid_to IS NULL`)
+		cur, err := openWindows(ctx, tx, "")
 		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var o open
-			if err := rows.Scan(&o.ws, &o.key, &o.addr, &o.from); err != nil {
-				rows.Close()
-				return err
-			}
-			cur = append(cur, o)
-		}
-		if err := rows.Close(); err != nil {
 			return err
 		}
 		have := map[string]bool{}
@@ -82,12 +69,7 @@ func SyncTargetWindows(ctx context.Context, st *storage.Store, cfgs []Config, no
 				have[o.ws+"\x00"+o.key] = true
 				continue
 			}
-			to := nowTS
-			if to < o.from {
-				to = o.from
-			}
-			if _, err := tx.ExecContext(ctx, `UPDATE ping_target_windows SET valid_to=? WHERE workspace_id=? AND target_key=? AND valid_from=?`,
-				to, o.ws, o.key, o.from); err != nil {
+			if err := closeWindow(ctx, tx, o, nowTS); err != nil {
 				return err
 			}
 		}
@@ -104,14 +86,49 @@ func SyncTargetWindows(ctx context.Context, st *storage.Store, cfgs []Config, no
 				if have[ws+"\x00"+key] {
 					continue
 				}
-				if _, err := tx.ExecContext(ctx, `INSERT INTO ping_target_windows (workspace_id, target_key, address, valid_from, valid_to)
-					VALUES (?, ?, ?, ?, NULL) ON CONFLICT DO NOTHING`, ws, key, addr, nowTS); err != nil {
+				if err := openWindow(ctx, tx, ws, key, addr, nowTS); err != nil {
 					return err
 				}
 			}
 		}
 		return nil
 	})
+}
+
+// openTargetWindow is one open row of ping_target_windows.
+type openTargetWindow struct{ ws, key, addr, from string }
+
+// openWindows reads the open windows; filter narrows the WHERE clause.
+func openWindows(ctx context.Context, tx *sql.Tx, filter string) ([]openTargetWindow, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT workspace_id, target_key, address, valid_from FROM ping_target_windows WHERE valid_to IS NULL`+filter)
+	if err != nil {
+		return nil, err
+	}
+	var cur []openTargetWindow
+	for rows.Next() {
+		var o openTargetWindow
+		if err := rows.Scan(&o.ws, &o.key, &o.addr, &o.from); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		cur = append(cur, o)
+	}
+	return cur, rows.Close()
+}
+
+// closeWindow ends an open window at now, never before it started.
+func closeWindow(ctx context.Context, tx *sql.Tx, o openTargetWindow, nowTS string) error {
+	to := max(nowTS, o.from)
+	_, err := tx.ExecContext(ctx, `UPDATE ping_target_windows SET valid_to=? WHERE workspace_id=? AND target_key=? AND valid_from=?`,
+		to, o.ws, o.key, o.from)
+	return err
+}
+
+// openWindow opens a window at now unless one already starts there.
+func openWindow(ctx context.Context, tx *sql.Tx, ws, key, addr, nowTS string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO ping_target_windows (workspace_id, target_key, address, valid_from, valid_to)
+		VALUES (?, ?, ?, ?, NULL) ON CONFLICT DO NOTHING`, ws, key, addr, nowTS)
+	return err
 }
 
 // SyncPlayerWindows persists the player probe authorization windows (B3-R3)
@@ -126,22 +143,8 @@ func SyncPlayerWindows(ctx context.Context, st *storage.Store, want map[string][
 	}
 	nowTS := timefmt.Format(now.UTC())
 	return st.Write(ctx, func(tx *sql.Tx) error {
-		type open struct{ ws, key, from string }
-		var cur []open
-		rows, err := tx.QueryContext(ctx, `SELECT workspace_id, target_key, valid_from FROM ping_target_windows
-			WHERE valid_to IS NULL AND target_key LIKE 'player-ping|%'`)
+		cur, err := openWindows(ctx, tx, ` AND target_key LIKE 'player-ping|%'`)
 		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var o open
-			if err := rows.Scan(&o.ws, &o.key, &o.from); err != nil {
-				rows.Close()
-				return err
-			}
-			cur = append(cur, o)
-		}
-		if err := rows.Close(); err != nil {
 			return err
 		}
 		wanted := map[string]bool{}
@@ -159,12 +162,7 @@ func SyncPlayerWindows(ctx context.Context, st *storage.Store, want map[string][
 				have[o.ws+"\x00"+o.key] = true
 				continue
 			}
-			to := nowTS
-			if to < o.from {
-				to = o.from
-			}
-			if _, err := tx.ExecContext(ctx, `UPDATE ping_target_windows SET valid_to=? WHERE workspace_id=? AND target_key=? AND valid_from=?`,
-				to, o.ws, o.key, o.from); err != nil {
+			if err := closeWindow(ctx, tx, o, nowTS); err != nil {
 				return err
 			}
 		}
@@ -194,8 +192,7 @@ func SyncPlayerWindows(ctx context.Context, st *storage.Store, want map[string][
 					continue
 				}
 				have[ws+"\x00"+key] = true
-				if _, err := tx.ExecContext(ctx, `INSERT INTO ping_target_windows (workspace_id, target_key, address, valid_from, valid_to)
-					VALUES (?, ?, ?, ?, NULL) ON CONFLICT DO NOTHING`, ws, key, a, nowTS); err != nil {
+				if err := openWindow(ctx, tx, ws, key, a, nowTS); err != nil {
 					return err
 				}
 			}
@@ -376,13 +373,21 @@ func mergeIntervals(in []infra.Interval) []infra.Interval {
 func intervalWindows(addr string, own, others []infra.Interval, effStart, reqEnd time.Time) []Window {
 	var out []Window
 	for _, iv := range mergeIntervals(own) {
-		w := Window{Address: addr, From: maxTime(effStart, iv.From), To: reqEnd}
-		if !iv.To.IsZero() && !iv.To.After(reqEnd) {
-			w.To, w.EndExclusive = iv.To, true
-		}
+		to, excl := clipEnd(iv.To, reqEnd)
+		w := Window{Address: addr, From: maxTime(effStart, iv.From), To: to, EndExclusive: excl}
 		out = append(out, subtractIntervals(w, others)...)
 	}
 	return out
+}
+
+// clipEnd caps a window end at reqEnd: an end inside the request (zero means
+// still open) is kept and marked exclusive, so the next holder's sample at
+// that instant is never read; otherwise the window runs to reqEnd.
+func clipEnd(end, reqEnd time.Time) (time.Time, bool) {
+	if !end.IsZero() && !end.After(reqEnd) {
+		return end, true
+	}
+	return reqEnd, false
 }
 
 // unattributed is the complement of wins in [from, to]: ranges whose

@@ -125,7 +125,7 @@ func TestRealPrometheusPing(t *testing.T) {
 	}
 
 	// 2. History: aggregate 24 h against the truth, bucket by bucket.
-	h := NewHistorian(client, nil)
+	h := authorizedHistorian(t, client, "w1", "infra-core-ping", "10.0.0.1", t0.Add(-25*time.Hour))
 	req, _ := ParseHistory([]string{r.Key}, "24h", "", "", t0)
 	interval := func(string) time.Duration { return 2 * time.Second }
 	res, err := h.Read(ctx, "w1", v, req, interval)

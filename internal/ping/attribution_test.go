@@ -309,7 +309,7 @@ func TestB3R03ProbeValidityParityPercentilesAndSingleflight(t *testing.T) {
 	}
 	_, directStats := rawStatsBounded(rawProm, start3h, now, false, false)
 
-	h := NewHistorian(rd, nil)
+	h := authorizedHistorian(t, rd, "w1", "infra-core-ping", "10.1.1.1", start3h.Add(-time.Hour))
 	tgt := Result{Target: Target{Key: "infra-core-ping|10.1.1.1", Job: "infra-core-ping", Address: "10.1.1.1", Scope: "ok"}}
 	resAgg, err := h.Read(context.Background(), "w1", viewOf(tgt), HistoryRequest{Keys: []string{tgt.Key}, Start: start3h, End: now}, func(string) time.Duration { return 30 * time.Second })
 	if err != nil {
@@ -331,11 +331,11 @@ func TestB3R03ProbeValidityParityPercentilesAndSingleflight(t *testing.T) {
 			p = append(p, infra.Sample{At: at, V: 1})
 			r = append(r, infra.Sample{At: at, V: float64(i+1) / 1000})
 		}
-		h2 := NewHistorian(&rangeFake{series: []infra.Series{
+		h2 := authorizedHistorian(t, &rangeFake{series: []infra.Series{
 			{Labels: labels("up", "10.1.1.2"), Samples: u},
 			{Labels: labels("probe_success", "10.1.1.2"), Samples: p},
 			{Labels: labels("probe_icmp_duration_seconds", "10.1.1.2"), Samples: r},
-		}}, nil)
+		}}, "w1", "infra-core-ping", "10.1.1.2", now.Add(-time.Hour))
 		t2 := Result{Target: Target{Key: "infra-core-ping|10.1.1.2", Job: "infra-core-ping", Address: "10.1.1.2", Scope: "ok"}}
 		res, err := h2.Read(context.Background(), "w1", viewOf(t2), HistoryRequest{Keys: []string{t2.Key}, Start: now.Add(-10 * time.Minute), End: now}, func(string) time.Duration { return time.Second })
 		if err != nil {
@@ -360,8 +360,7 @@ func TestB3R03ProbeValidityParityPercentilesAndSingleflight(t *testing.T) {
 			<-release
 		}
 	}}
-	hsf := &Historian{Reader: sfReader}
-	hsf.Init()
+	hsf := authorizedHistorian(t, sfReader, "w1", "infra-core-ping", "10.1.1.1", now.Add(-time.Hour))
 	v1 := viewOf(tgt)
 	v1.ConfigGeneration, v1.CustomRevision = 1, 1
 	v2 := viewOf(tgt)
