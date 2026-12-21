@@ -347,14 +347,35 @@ func (t *Tracker) flapLocked(ws, host string, ev Event, cfg Config, now time.Tim
 	}
 	h.stamps = kept
 	stamps := kept
+	gateway, normal, unusual := cfg.classifyFlap(mac, ev.PortA, ev.PortB)
+	jump := normal != ""
+	if !jump && len(stamps) < cfg.threshold() {
+		return
+	}
+	t.fireLocked(ws, host, ev, now, &flapInfo{gateway: gateway, normal: normal, unusual: unusual, moves: len(stamps), window: win})
+}
+
+// classifyFlap reports whether mac (normalised) is one of the gateway
+// MACs and, for a gateway MAC that moved between one of its uplink ports
+// and one other port, which port is its normal one and which the unusual
+// one (both empty otherwise; a port without a name is neither).
+func (c Config) classifyFlap(mac, portA, portB string) (gateway bool, normal, unusual string) {
+	for _, g := range c.GatewayMACs {
+		if mac != "" && NormalizeMAC(g) == mac {
+			gateway = true
+		}
+	}
+	if !gateway {
+		return false, "", ""
+	}
 	uplinks := map[string]bool{}
-	for _, p := range cfg.UplinkPorts {
+	for _, p := range c.UplinkPorts {
 		if n := NormalizeIface(p); n != "" {
 			uplinks[n] = true
 		}
 	}
 	var expected, unexpected []string
-	for _, p := range []string{ev.PortA, ev.PortB} {
+	for _, p := range []string{portA, portB} {
 		switch n := NormalizeIface(p); {
 		case n == "":
 		case uplinks[n]:
@@ -363,21 +384,10 @@ func (t *Tracker) flapLocked(ws, host string, ev Event, cfg Config, now time.Tim
 			unexpected = append(unexpected, p)
 		}
 	}
-	gateway := false
-	for _, g := range cfg.GatewayMACs {
-		if mac != "" && NormalizeMAC(g) == mac {
-			gateway = true
-		}
+	if len(expected) == 1 && len(unexpected) == 1 {
+		return true, expected[0], unexpected[0]
 	}
-	jump := gateway && len(expected) == 1 && len(unexpected) == 1
-	if !jump && len(stamps) < cfg.threshold() {
-		return
-	}
-	f := &flapInfo{gateway: gateway, moves: len(stamps), window: win}
-	if jump {
-		f.normal, f.unusual = expected[0], unexpected[0]
-	}
-	t.fireLocked(ws, host, ev, now, f)
+	return true, "", ""
 }
 
 // ObserveTableFlap evaluates a MAC flap seen in host's forwarding table
@@ -395,28 +405,8 @@ func (t *Tracker) ObserveTableFlap(ws, host, mac, vlan, from, to string, moves i
 		return
 	}
 	ev := Event{Kind: KindMACFlap, MAC: FormatMAC(mac), VLAN: vlan, PortA: from, PortB: to}
-	uplinks := map[string]bool{}
-	for _, p := range cfg.UplinkPorts {
-		if n := NormalizeIface(p); n != "" {
-			uplinks[n] = true
-		}
-	}
-	gateway := false
-	for _, g := range cfg.GatewayMACs {
-		if n := NormalizeMAC(mac); n != "" && NormalizeMAC(g) == n {
-			gateway = true
-		}
-	}
-	f := &flapInfo{gateway: gateway, moves: moves, window: window}
-	if gateway {
-		switch a, b := uplinks[NormalizeIface(from)], uplinks[NormalizeIface(to)]; {
-		case a && !b:
-			f.normal, f.unusual = from, to
-		case b && !a:
-			f.normal, f.unusual = to, from
-		}
-	}
-	t.fireLocked(ws, host, ev, now, f)
+	gateway, normal, unusual := cfg.classifyFlap(NormalizeMAC(mac), from, to)
+	t.fireLocked(ws, host, ev, now, &flapInfo{gateway: gateway, normal: normal, unusual: unusual, moves: moves, window: window})
 	if a := t.actives[ws+"|"+eventKey(host, ev, gateway)]; a != nil && a.last.Equal(now) {
 		a.fromTable, a.quiet = true, max(quiet, Quiet)
 	}

@@ -85,25 +85,27 @@ type Engine struct {
 	// which never leaves the process.
 	credKey []byte
 
-	mu           sync.Mutex
-	active       map[string]Workspace  // applied Workspaces
-	sources      map[netip.Addr]string // planned address -> workspace ("" when ambiguous)
-	plan         PlanStatus
-	submitted    map[string]obsMemo         // ws|address -> last full observation
-	linkMemo     map[string]linkMemo        // ws|device|local port -> last submitted neighbour
-	seatPorts    map[string]seatDevicePorts // ws|address -> discovered ifAlias seat ports
-	stacks       map[string]StackStatus     // ws|address -> latest StackWise read
-	optics       map[string]OpticsStatus    // ws|address -> latest optical power read
-	fdbLast      map[string]*fdbPorts       // ws|address -> last forwarding table (MAC flaps)
-	fdbStreaks   map[string]*fdbStreak      // ws|address|mac|fdb -> consecutive moves
-	ifNames      map[string]map[int]string  // ws|address -> ifIndex -> ifName
-	macFlap      MACFlapSink
-	counters     map[string]int64 // fixed counter names
-	gaps         map[string]int64 // evidence gaps by fixed reason
-	verdicts     map[string]int64 // boot epoch verdicts
-	qualities    map[string]int64 // intake qualities submitted
-	dispositions map[string]int64
-	staleReasons map[string]int64 // refused refreshes by fixed reason
+	mu             sync.Mutex
+	active         map[string]Workspace  // applied Workspaces
+	sources        map[netip.Addr]string // planned address -> workspace ("" when ambiguous)
+	plan           PlanStatus
+	submitted      map[string]obsMemo                  // ws|address -> last full observation
+	linkMemo       map[string]linkMemo                 // ws|device|local port -> last submitted neighbour
+	seatPorts      map[string]seatDevicePorts          // ws|address -> discovered ifAlias seat ports
+	stacks         map[string]StackStatus              // ws|address -> latest StackWise read
+	optics         map[string]OpticsStatus             // ws|address -> latest optical power read
+	fdbLast        map[string]*fdbPorts                // ws|address -> last forwarding table (MAC flaps)
+	fdbStreaks     map[string]map[fdbMacKey]*fdbStreak // ws|address -> MAC -> consecutive moves
+	flapMACs       int                                 // streaks held, all switches (MaxFlapMACs)
+	fdbLastEntries int                                 // entries held in fdbLast, all switches (MaxFlapTableEntries)
+	ifNames        map[string]map[int]string           // ws|address -> ifIndex -> ifName
+	macFlap        MACFlapSink
+	counters       map[string]int64 // fixed counter names
+	gaps           map[string]int64 // evidence gaps by fixed reason
+	verdicts       map[string]int64 // boot epoch verdicts
+	qualities      map[string]int64 // intake qualities submitted
+	dispositions   map[string]int64
+	staleReasons   map[string]int64 // refused refreshes by fixed reason
 }
 
 // obsMemo is the last full observation of a target: its content
@@ -157,7 +159,7 @@ func NewEngine(d Deps) *Engine {
 	}
 	return &Engine{d: d, credKey: key, active: map[string]Workspace{}, plan: PlanStatus{State: "none"}, submitted: map[string]obsMemo{},
 		linkMemo: map[string]linkMemo{}, seatPorts: map[string]seatDevicePorts{}, stacks: map[string]StackStatus{}, optics: map[string]OpticsStatus{},
-		fdbLast: map[string]*fdbPorts{}, fdbStreaks: map[string]*fdbStreak{}, ifNames: map[string]map[int]string{}, counters: map[string]int64{}, gaps: map[string]int64{},
+		fdbLast: map[string]*fdbPorts{}, fdbStreaks: map[string]map[fdbMacKey]*fdbStreak{}, ifNames: map[string]map[int]string{}, counters: map[string]int64{}, gaps: map[string]int64{},
 		verdicts: map[string]int64{}, qualities: map[string]int64{}, dispositions: map[string]int64{}}
 }
 

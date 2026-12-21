@@ -46,8 +46,18 @@ func (p *Published) UplinkAudit() []UplinkRow {
 		}
 	}
 	adj := map[string][]string{}
+	// The valid edges of each device, so a switch's upstream ports cost its
+	// own edges, not every edge of the graph.
+	byNode := map[string][]Edge{}
 	for _, e := range p.Edges {
-		if e.Validity != EvidenceValid || e.A.Device == "" || e.B.Device == "" || e.A.Device == e.B.Device {
+		if e.Validity != EvidenceValid {
+			continue
+		}
+		byNode[e.A.Device] = append(byNode[e.A.Device], e)
+		if e.B.Device != e.A.Device {
+			byNode[e.B.Device] = append(byNode[e.B.Device], e)
+		}
+		if e.A.Device == "" || e.B.Device == "" || e.A.Device == e.B.Device {
 			continue
 		}
 		adj[e.A.Device] = append(adj[e.A.Device], e.B.Device)
@@ -68,10 +78,7 @@ func (p *Published) UplinkAudit() []UplinkRow {
 			continue
 		}
 		up := map[string]bool{} // this device's port IDs on the upstream path
-		for _, e := range p.Edges {
-			if e.Validity != EvidenceValid {
-				continue
-			}
+		for _, e := range byNode[n.ID] {
 			mine, other := e.A, e.B
 			if e.B.Device == n.ID {
 				mine, other = e.B, e.A
