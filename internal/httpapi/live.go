@@ -274,6 +274,12 @@ type sseWriter struct {
 	maxBytes int
 }
 
+// sendRevoked tells the client its session or rights changed (the stream
+// then ends).
+func (sw sseWriter) sendRevoked() error {
+	return sw.send("", "revoked", map[string]string{"reason": "session_or_rights_changed"})
+}
+
 func (sw sseWriter) send(id, event string, data any) error {
 	var b []byte
 	if data != nil {
@@ -391,7 +397,7 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, rc *requestC
 	}
 	if !s.recheckStream(ctx, rc) {
 		s.sse.revoked.Add(1)
-		_ = sw.send("", "revoked", map[string]string{"reason": "session_or_rights_changed"})
+		_ = sw.sendRevoked()
 		return nil
 	}
 
@@ -410,7 +416,7 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, rc *requestC
 		}
 		if !s.recheckStream(ctx, rc) {
 			s.sse.revoked.Add(1)
-			_ = sw.send("", "revoked", map[string]string{"reason": "session_or_rights_changed"})
+			_ = sw.sendRevoked()
 			return errStreamRevoked
 		}
 		payload := e.RedactedData
@@ -444,7 +450,7 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, rc *requestC
 	sendSnapshot := func(event string, u *live.Unified) error {
 		if !s.recheckStream(ctx, rc) {
 			s.sse.revoked.Add(1)
-			_ = sw.send("", "revoked", map[string]string{"reason": "session_or_rights_changed"})
+			_ = sw.sendRevoked()
 			return errStreamRevoked
 		}
 		if u == nil {
@@ -510,7 +516,7 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, rc *requestC
 			}
 			if !s.recheckStream(ctx, rc) {
 				s.sse.revoked.Add(1)
-				_ = sw.send("", "revoked", map[string]string{"reason": "session_or_rights_changed"})
+				_ = sw.sendRevoked()
 				return nil
 			}
 			if err := sw.send("", "resync", map[string]string{"reason": "queue_overflow"}); err != nil {
@@ -551,7 +557,7 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, rc *requestC
 		case <-rv.C:
 			if !s.recheckStream(ctx, rc) {
 				s.sse.revoked.Add(1)
-				_ = sw.send("", "revoked", map[string]string{"reason": "session_or_rights_changed"})
+				_ = sw.sendRevoked()
 				return nil
 			}
 		}

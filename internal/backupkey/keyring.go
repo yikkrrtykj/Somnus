@@ -147,7 +147,7 @@ func (k *Keyring) Sign(data []byte) (string, string, error) {
 
 // Verify authenticates data against a hex HMAC made by key kid.
 func (k *Keyring) Verify(kid string, data []byte, macHex string) error {
-	if kid == "" || strings.ContainsAny(kid, `/\.`) || k.revoked[kid] {
+	if !validKid(kid) || k.revoked[kid] {
 		return ErrUntrusted
 	}
 	secret, err := k.load(kid)
@@ -169,7 +169,7 @@ func (k *Keyring) Verify(kid string, data []byte, macHex string) error {
 // DeriveKey returns a 32-byte key for purpose, derived with HKDF-SHA256 from
 // key kid and salt. Revoked or missing keys derive nothing.
 func (k *Keyring) DeriveKey(kid string, salt []byte, purpose string) ([]byte, error) {
-	if kid == "" || strings.ContainsAny(kid, `/\.`) || k.revoked[kid] {
+	if !validKid(kid) || k.revoked[kid] {
 		return nil, ErrUntrusted
 	}
 	secret, err := k.load(kid)
@@ -186,7 +186,7 @@ func (k *Keyring) DeriveKey(kid string, salt []byte, purpose string) ([]byte, er
 // the active key, so a secret moves off a revoked key when it is entered
 // again.
 func (k *Keyring) DeriveOpenKey(kid string, salt []byte, purpose string) (key []byte, revoked bool, err error) {
-	if kid == "" || strings.ContainsAny(kid, `/\.`) {
+	if !validKid(kid) {
 		return nil, false, ErrUntrusted
 	}
 	secret, err := k.load(kid)
@@ -216,3 +216,7 @@ func checkPrivateDir(dir string) error {
 	}
 	return nil
 }
+
+// validKid reports whether kid can name a key file: not empty and no path
+// separator or dot.
+func validKid(kid string) bool { return kid != "" && !strings.ContainsAny(kid, `/\.`) }

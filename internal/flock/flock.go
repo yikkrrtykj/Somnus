@@ -17,7 +17,6 @@ var ErrBusy = errors.New("lock held by another process")
 // Lock is one held lock on one open file.
 type Lock struct {
 	file *os.File
-	path string
 }
 
 // pollInterval is how often a waiting acquisition retries.
@@ -34,7 +33,7 @@ func Acquire(ctx context.Context, path string, exclusive bool, wait time.Duratio
 	for {
 		err := tryLock(file, exclusive)
 		if err == nil {
-			return &Lock{file: file, path: path}, nil
+			return &Lock{file: file}, nil
 		}
 		if !errors.Is(err, ErrBusy) {
 			file.Close()

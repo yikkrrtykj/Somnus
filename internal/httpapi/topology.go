@@ -94,15 +94,7 @@ func (s *Server) topologyChanges(w http.ResponseWriter, r *http.Request, rc *req
 		if err != nil {
 			return err
 		}
-		var key []byte
-		if p, ok := s.deps.Topology.Get(rc.ws); ok {
-			key = p.RedactKey()
-		}
-		if len(key) == 0 {
-			key = make([]byte, 32)
-			_, _ = rand.Read(key)
-		}
-		red, err := infra.Redact(raw, key)
+		red, err := infra.Redact(raw, s.topologyRedactKey(rc.ws))
 		if err != nil {
 			return err
 		}
@@ -132,17 +124,24 @@ func (s *Server) topologyAt(w http.ResponseWriter, r *http.Request, rc *requestC
 		return err
 	}
 	if !rc.principal.Can(auth.ActionIdentityValuesRead, rc.ws) {
-		// Tokens of the current view when there is one (comparable with
-		// it); otherwise a throw-away key: never the plain values.
-		key := make([]byte, 32)
-		_, _ = rand.Read(key)
-		if p, ok := s.deps.Topology.Get(rc.ws); ok {
-			key = p.RedactKey()
-		}
-		if body, err = infra.Redact(body, key); err != nil {
+		if body, err = infra.Redact(body, s.topologyRedactKey(rc.ws)); err != nil {
 			return err
 		}
 	}
 	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{"seq": seq, "graph": json.RawMessage(body)}})
 	return nil
+}
+
+// topologyRedactKey is the redaction key of ws's current topology view, so
+// tokens are comparable with it; without one (no view, or a view without a
+// key) it is a throw-away key: never the plain values.
+func (s *Server) topologyRedactKey(ws string) []byte {
+	if p, ok := s.deps.Topology.Get(ws); ok {
+		if key := p.RedactKey(); len(key) > 0 {
+			return key
+		}
+	}
+	key := make([]byte, 32)
+	_, _ = rand.Read(key)
+	return key
 }
