@@ -92,9 +92,8 @@ var ErrNotReady = errors.New("snapshot not yet available")
 
 // Get returns the published snapshot, judged against the current time
 // (R-05). It never reads or writes the database. Past ExpiresAt the
-// snapshot is returned as stale: network_health becomes "unknown" and the
-// computed value moves to last_known_network_health, so an old "normal" is
-// never presented as current. While refreshes fail, refresh_failed and
+// snapshot is returned with freshness "stale" and its last published
+// content. While refreshes fail, refresh_failed and
 // refresh_failing_since are set. The published object itself is immutable;
 // a derived copy is returned only when one of these conditions applies.
 func (h *Hub) Get(ws string) (*Snapshot, error) {

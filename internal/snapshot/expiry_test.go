@@ -82,7 +82,7 @@ func TestRestoredExpiredSnapshotIsStale(t *testing.T) {
 	f.rename(t, "name-17")
 	mustRefresh(t, hub, "ws-a")
 	c.advance(time.Hour)
-	restarted := snapshot.NewHub(snapshot.NewBuilder(f.store, c.now), f.store, 30*time.Second, c.now)
+	restarted := snapshot.NewHub(snapshot.NewBuilder(f.store), f.store, 30*time.Second, c.now)
 	if err := restarted.Restore(ctx); err != nil {
 		t.Fatal(err)
 	}

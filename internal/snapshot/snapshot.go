@@ -70,16 +70,10 @@ type Snapshot struct {
 // Builder computes snapshot bodies from stored state (read-only).
 type Builder struct {
 	store *storage.Store
-	now   func() time.Time
 }
 
 // NewBuilder returns a builder.
-func NewBuilder(store *storage.Store, now func() time.Time) *Builder {
-	if now == nil {
-		now = time.Now
-	}
-	return &Builder{store: store, now: now}
-}
+func NewBuilder(store *storage.Store) *Builder { return &Builder{store: store} }
 
 func stamp(t time.Time) string { return timefmt.Format(t) }
 

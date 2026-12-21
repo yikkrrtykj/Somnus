@@ -24,7 +24,7 @@ func setup(t *testing.T) *fixture {
 	s := testutil.Store(t)
 	testutil.Workspace(t, s, "ws-a")
 	f := &fixture{store: s, now: testutil.Clock(100)}
-	f.builder = snapshot.NewBuilder(s, func() time.Time { return f.now })
+	f.builder = snapshot.NewBuilder(s)
 	return f
 }
 

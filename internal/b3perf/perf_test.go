@@ -295,7 +295,7 @@ func run(t *testing.T, n int) report {
 	}
 	clockAt.Store(now.UnixNano())
 	topo.Apply(tc)
-	hub := snapshot.NewHub(snapshot.NewBuilder(store, nil), store, 30*time.Second, nil)
+	hub := snapshot.NewHub(snapshot.NewBuilder(store), store, 30*time.Second, nil)
 	srcs := map[string]live.Source{
 		live.DomainPing: func(ws string) (live.State, bool) {
 			v, ok := rt.Get(ws)

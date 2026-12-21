@@ -68,6 +68,8 @@ type Config struct {
 	BackupKeyID       string   `json:"backup_key_id"`
 	RevokedBackupKeys []string `json:"revoked_backup_keys"`
 
+	// SourceMaxAge is no longer used (snapshot schema 2 has no source
+	// freshness); kept so existing config files still load.
 	SourceMaxAge Duration `json:"source_max_age"`
 	SnapshotTTL  Duration `json:"snapshot_ttl"`
 	// SnapshotRefreshInterval re-checks every Workspace snapshot so freshness

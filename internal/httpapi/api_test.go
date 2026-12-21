@@ -279,7 +279,7 @@ func setupWith(t *testing.T, adjust func(*httpapi.Deps)) *env {
 	}
 	ws := workspace.New(store)
 	a := &app.App{Store: store, Auth: authService, Workspaces: ws, Inventory: inventory.New(store),
-		Snapshots: snapshot.NewHub(snapshot.NewBuilder(store, nil), store, 30*time.Second, nil)}
+		Snapshots: snapshot.NewHub(snapshot.NewBuilder(store), store, 30*time.Second, nil)}
 	fixture, err := os.ReadFile(filepath.Join("..", "..", "fixtures", "v2", "demo", "workspace.json"))
 	if err != nil {
 		t.Fatal(err)

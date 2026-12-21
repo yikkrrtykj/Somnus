@@ -36,7 +36,7 @@ func hubFixture(t *testing.T) (*fixture, *snapshot.Hub, *clock) {
 	t.Helper()
 	f := setup(t)
 	c := &clock{t: f.now}
-	builder := snapshot.NewBuilder(f.store, c.now)
+	builder := snapshot.NewBuilder(f.store)
 	return f, snapshot.NewHub(builder, f.store, 30*time.Second, c.now), c
 }
 
@@ -241,7 +241,7 @@ func TestRestartRestoresLatestDurableSnapshotAndContinuesVersions(t *testing.T) 
 	f.rename(t, "name-10")
 	mustRefresh(t, hub, "ws-a")
 	before, _ := hub.Get("ws-a")
-	restarted := snapshot.NewHub(snapshot.NewBuilder(f.store, c.now), f.store, 30*time.Second, c.now)
+	restarted := snapshot.NewHub(snapshot.NewBuilder(f.store), f.store, 30*time.Second, c.now)
 	if err := restarted.Restore(ctx); err != nil {
 		t.Fatal(err)
 	}

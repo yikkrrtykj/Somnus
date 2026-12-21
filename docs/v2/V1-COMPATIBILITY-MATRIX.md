@@ -133,9 +133,9 @@ B3 只新增 V2 代码，不修改 V1 运行时与双语补丁；V1 继续是生
 
 | 铁律 | 代码位置 | 测试证据 | 状态 |
 | --- | --- | --- | --- |
-| 1 选手 Ping 不计入基础设施健康 | `internal/snapshot`、`internal/notify`（分类独立） | `TestStepCategoryIsolation`、`TestB3R2PlayersFromExpiredPingNotHealthy` | 隔离验证通过 |
-| 2 AP 控制器在线与 ICMP 独立，AP 不改基础设施分母 | `internal/infra/projection.go`、`internal/notify` | `TestVerdictAPsOutsideInfraDenominator`、`TestAllUpIsNormalAndAPsArentInfra`、`TestStepCategoryIsolation` | 隔离验证通过 |
+| 1 选手 Ping 不计入基础设施健康 | `internal/players`、`internal/notify`（分类独立） | `TestStepCategoryIsolation`、`TestB3R2PlayersFromExpiredPingNotHealthy` | 隔离验证通过 |
+| 2 AP 控制器在线与 ICMP 独立，AP 不改基础设施分母 | `internal/infra/projection.go`、`internal/notify` | `TestVerdictAPsOutsideInfraDenominator`、`TestStepCategoryIsolation` | 隔离验证通过 |
 | 3 按批准退役，共享 FDB 与无线采集保留 | `internal/v1import/convert.go`（`retired`）、`internal/infra` | `TestImportKeepsConfiguredModulesAndReportsEverything`、`TestCloseout2WirelessLifecycleAndLabelGate` | 隔离验证通过 |
 | 4 WAN / HA 成员流量不重复汇总；Tunnel 流量不证明 SA | `internal/infra` | `TestWANNoDoubleCountAndUtilization`、`TestInventoryHADedupAndCounting`、`TestBCNormalAndFiveFactsStayApart` | 隔离验证通过 |
-| 5 Unknown / Stale 不计为正常 | `internal/snapshot`、`internal/notify` | `TestNoDataIsUnknownNotNormal`、`TestStaleAndFailedSourcesDegradeToUnknown`、`TestStepUnknownNeverRecoversOrFires`、`TestStepWithdrawIsNotRecovery` | 隔离验证通过 |
+| 5 Unknown / Stale 不计为正常 | `internal/infra`、`internal/players`、`internal/notify` | `TestVerdictFalseAllGoodMatrix`、`TestB3R2PlayersFromExpiredPingNotHealthy`、`TestStepUnknownNeverRecoversOrFires`、`TestServiceInactiveWorkspaceWithdraws` | 隔离验证通过 |
 | 6 历史安全、DNS 代次、定向恢复、物理舞台顺序 | `internal/ping`、`internal/wsconfig`、`internal/archive` | `TestDNSGenerationsFenceAndHistory`、`TestDefiniteFailureRecoversAffectedModulesAsNewRevision`、`TestPreflightStageLayoutAndTeamOrder`、`TestRestoreDrillAndEligibility` | 隔离验证通过 |
