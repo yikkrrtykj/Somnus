@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -81,27 +82,12 @@ func newPendingStore(path string) *pendingStore {
 	}
 	defer f.Close()
 	var m map[string]map[string]*pendingEntry
-	if json.NewDecoder(&limitedReader{f, pendingFileMax}).Decode(&m) == nil && m != nil {
+	// A file over pendingFileMax ends early and does not decode: it is
+	// ignored like an unreadable one.
+	if json.NewDecoder(io.LimitReader(f, pendingFileMax)).Decode(&m) == nil && m != nil {
 		s.ws = m
 	}
 	return s
-}
-
-type limitedReader struct {
-	f interface{ Read([]byte) (int, error) }
-	n int
-}
-
-func (l *limitedReader) Read(p []byte) (int, error) {
-	if l.n <= 0 {
-		return 0, errors.New("pending file too large")
-	}
-	if len(p) > l.n {
-		p = p[:l.n]
-	}
-	n, err := l.f.Read(p)
-	l.n -= n
-	return n, err
 }
 
 // saveLocked writes the file atomically (mu held).
@@ -378,17 +364,33 @@ func pingStateOf(v *ping.View, address string, now time.Time) string {
 	}
 	out := pingUnknown
 	for _, t := range v.Targets {
-		if t.Address != address || t.Scope != "ok" || t.ValidUntil == nil || !validAt(*t.ValidUntil, now) {
+		if t.Address != address {
 			continue
 		}
-		switch t.State {
-		case "up", "degraded":
+		switch targetPingState(true, t, now) {
+		case pingUpNow:
 			return pingUpNow
-		case "down":
+		case pingDownNow:
 			out = pingDownNow
 		}
 	}
 	return out
+}
+
+// targetPingState is the current Ping state of one result of a view
+// (viewValid: the view itself is still valid): up (also when degraded) or
+// down only from an in-scope result that is still valid, unknown otherwise.
+func targetPingState(viewValid bool, t ping.Result, now time.Time) string {
+	if !viewValid || t.Scope != "ok" || t.ValidUntil == nil || !validAt(*t.ValidUntil, now) {
+		return pingUnknown
+	}
+	switch t.State {
+	case "up", "degraded":
+		return pingUpNow
+	case "down":
+		return pingDownNow
+	}
+	return pingUnknown
 }
 
 // checkPending refreshes the marks of ws once a minute and puts each newly

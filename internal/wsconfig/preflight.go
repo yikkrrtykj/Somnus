@@ -484,16 +484,7 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 	// Diagnostics (V2.0-D F01/R08): read on request, validated here.
 	d := cand.Diagnostics.DHCP
 	if d.Kind != "" {
-		codes := dhcp.ValidateConfig(dhcp.Config{
-			Kind:                d.Kind,
-			Address:             d.Address,
-			Port:                d.Port,
-			URL:                 d.URL,
-			Credentials:         dhcp.Credentials{Username: d.Username},
-			SSHHostKey:          d.SSHHostKey,
-			SSHLegacyAlgorithms: d.SSHLegacyAlgorithms,
-			RefreshSeconds:      d.RefreshSeconds,
-		})
+		codes := dhcp.ValidateConfig(d.Config())
 		if len(codes) > 0 {
 			for _, c := range codes {
 				fail("diagnostics.dhcp", c, nil)
@@ -777,4 +768,19 @@ func appendOnce(list []string, s string) []string {
 		return list
 	}
 	return append(list, s)
+}
+
+// Config is the DHCP reader configuration of the source, without its
+// secrets (the caller unseals the passwords when it needs them).
+func (d DHCPSource) Config() dhcp.Config {
+	return dhcp.Config{
+		Kind:                d.Kind,
+		Address:             d.Address,
+		Port:                d.Port,
+		URL:                 d.URL,
+		Credentials:         dhcp.Credentials{Username: d.Username},
+		SSHHostKey:          d.SSHHostKey,
+		SSHLegacyAlgorithms: d.SSHLegacyAlgorithms,
+		RefreshSeconds:      d.RefreshSeconds,
+	}
 }

@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"os"
 	"sync"
 	"time"
 
@@ -22,18 +21,10 @@ func (a *App) applyMonitorFile(ctx context.Context) {
 	a.applyMu.Lock()
 	defer a.applyMu.Unlock()
 	file := a.last.monitorFile
-	if f, err := os.Open(a.Config.MonitorFile); err != nil {
-		a.Logger.Warn("monitor file unreadable; keeping the current plan")
-	} else {
-		parsed, err := ping.ParseFile(f)
-		_ = f.Close()
-		if err != nil {
-			a.Logger.Warn("monitor file rejected; keeping the current plan", "error", err.Error())
-		} else {
-			file = parsed
-			if file == nil {
-				file = []ping.Config{}
-			}
+	if parsed, failed := readPlanFile(a, a.Config.MonitorFile, "monitor file", ping.ParseFile); failed == "" {
+		file = parsed
+		if file == nil {
+			file = []ping.Config{}
 		}
 	}
 	a.last.monitorFile = file

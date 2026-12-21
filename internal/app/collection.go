@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"io"
 	"os"
 	"time"
 
@@ -41,18 +42,12 @@ func (a *App) applyCollectionFile(ctx context.Context) {
 	a.applyMu.Lock()
 	defer a.applyMu.Unlock()
 	file := a.last.collectionFile
-	if f, err := os.Open(a.Config.CollectionFile); err != nil {
-		a.Logger.Warn("collection file unreadable; keeping the current plan", "error", err.Error())
-		a.Collection.PlanRejected("collection file unreadable")
+	if plan, failed := readPlanFile(a, a.Config.CollectionFile, "collection file", func(r io.Reader) (collect.Plan, error) {
+		return collect.ParseFile(r, collect.OSEnv())
+	}); failed != "" {
+		a.Collection.PlanRejected(failed)
 	} else {
-		plan, err := collect.ParseFile(f, collect.OSEnv())
-		_ = f.Close()
-		if err != nil {
-			a.Logger.Warn("collection file rejected; keeping the current plan", "error", err.Error())
-			a.Collection.PlanRejected("collection file rejected")
-		} else {
-			file = &plan
-		}
+		file = &plan
 	}
 	var base collect.Plan
 	if file != nil {
@@ -107,4 +102,23 @@ func (a *App) runCollection(ctx context.Context) {
 			a.Collection.ExpireLinks(ctx, now)
 		}
 	}
+}
+
+// readPlanFile parses the plan file at path. When the file cannot be read
+// or is rejected it logs why (what names the file) and returns that reason;
+// the caller then keeps its last plan.
+func readPlanFile[T any](a *App, path, what string, parse func(io.Reader) (T, error)) (_ T, failed string) {
+	var zero T
+	f, err := os.Open(path)
+	if err != nil {
+		a.Logger.Warn(what+" unreadable; keeping the current plan", "error", err.Error())
+		return zero, what + " unreadable"
+	}
+	plan, err := parse(f)
+	_ = f.Close()
+	if err != nil {
+		a.Logger.Warn(what+" rejected; keeping the current plan", "error", err.Error())
+		return zero, what + " rejected"
+	}
+	return plan, ""
 }
