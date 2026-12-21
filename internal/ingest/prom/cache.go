@@ -32,7 +32,6 @@ type cache struct {
 
 type entry struct {
 	key     string
-	ws      string
 	value   *Result
 	size    int64
 	expires time.Time
@@ -61,7 +60,7 @@ func (c *cache) get(key string) (*Result, bool) {
 	return e.value, true
 }
 
-func (c *cache) put(key, ws string, value *Result, size int64) {
+func (c *cache) put(key string, value *Result, size int64) {
 	if c.maxBytes <= 0 || size > c.maxBytes || c.ttl <= 0 {
 		return
 	}
@@ -70,7 +69,7 @@ func (c *cache) put(key, ws string, value *Result, size int64) {
 	if el, ok := c.items[key]; ok {
 		c.remove(el)
 	}
-	c.items[key] = c.order.PushFront(&entry{key: key, ws: ws, value: value, size: size, expires: c.now().Add(c.ttl)})
+	c.items[key] = c.order.PushFront(&entry{key: key, value: value, size: size, expires: c.now().Add(c.ttl)})
 	c.bytes += size
 	for c.bytes > c.maxBytes {
 		c.remove(c.order.Back())
@@ -82,22 +81,6 @@ func (c *cache) remove(el *list.Element) {
 	c.order.Remove(el)
 	delete(c.items, e.key)
 	c.bytes -= e.size
-}
-
-// purgeWorkspace drops every entry of ws.
-func (c *cache) purgeWorkspace(ws string) int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	n := 0
-	for el := c.order.Front(); el != nil; {
-		next := el.Next()
-		if el.Value.(*entry).ws == ws {
-			c.remove(el)
-			n++
-		}
-		el = next
-	}
-	return n
 }
 
 func (c *cache) stats() (entries int, bytes int64) {

@@ -212,7 +212,7 @@ func TestSummaryKeysAreBoundedAndFlushFailureKeepsCounts(t *testing.T) {
 	for i := 0; i < 500; i++ {
 		svc.Login(ctx, "bogus-name", "wrong password value", fmt.Sprintf("198.18.%d.%d", i/200, i%200))
 	}
-	if st := svc.BudgetStats(); st.PendingKeys != auth.MaxSummaryKeys || st.Overflow == 0 {
+	if st := auth.BudgetStats(svc); st.PendingKeys != auth.MaxSummaryKeys || st.Overflow == 0 {
 		t.Fatalf("summary keys must be bounded with overflow counted: %+v", st)
 	}
 	// Disk refuses writes: counts survive for the next flush.
@@ -223,7 +223,7 @@ func TestSummaryKeysAreBoundedAndFlushFailureKeepsCounts(t *testing.T) {
 	if err := svc.FlushAudit(ctx); err == nil {
 		t.Fatal("flush failure must be reported")
 	}
-	if st := svc.BudgetStats(); st.FlushFailures != 1 || st.PendingKeys == 0 {
+	if st := auth.BudgetStats(svc); st.FlushFailures != 1 || st.PendingKeys == 0 {
 		t.Fatalf("counts lost after flush failure: %+v", st)
 	}
 	s.Write(ctx, func(tx *sql.Tx) error { _, err := tx.Exec(`DROP TRIGGER block_audit`); return err })

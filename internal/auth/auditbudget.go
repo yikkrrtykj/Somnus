@@ -157,21 +157,6 @@ func (s *Service) FlushAudit(ctx context.Context) error {
 	return err
 }
 
-// AuditBudgetStats reports pending summary state (System Health).
-type AuditBudgetStats struct {
-	PendingKeys   int   `json:"pending_keys"`
-	Overflow      int64 `json:"overflow"`
-	FlushFailures int64 `json:"flush_failures"`
-}
-
-// BudgetStats returns the current audit budget counters.
-func (s *Service) BudgetStats() AuditBudgetStats {
-	b := s.budget
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return AuditBudgetStats{PendingKeys: len(b.summaries), Overflow: b.overflow, FlushFailures: b.flushFailures}
-}
-
 // PruneAudit enforces retention: rows older than maxAge, or beyond maxRows,
 // are removed below a new anchor that records the last pruned row's hash so
 // the remaining chain still verifies. The prune itself is audited.
