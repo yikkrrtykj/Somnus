@@ -166,14 +166,10 @@ func ComputeBC(domain string, items []bcItem, series []Series, fetchErr string, 
 	if fetchErr != "" {
 		res.State = "error"
 	}
-	rules := RateRules{Mode: ModeStep, Lookback: 35 * time.Second, MaxAge: j.maxAge}
+	rules := RateRules{Mode: ModeStep, Lookback: 35 * time.Second, MaxAge: j.maxAge, MaxElapsed: min(j.maxAge, 45*time.Second), MaxGap: 45 * time.Second}
 	if domain == DomainRemoteOB {
 		// V1: no missed scrape between the two step samples.
-		rules.MaxElapsed = minDur(j.maxAge, 45*time.Second)
 		rules.MaxGap = interval + interval/2
-	} else {
-		rules.MaxElapsed = minDur(j.maxAge, 45*time.Second)
-		rules.MaxGap = 45 * time.Second
 	}
 	for _, it := range items {
 		card := BCItem{ID: it.ID, Name: it.Name, Target: it.Target, Interface: it.Interface, Source: j.job,
@@ -235,29 +231,12 @@ func ComputeBC(domain string, items []bcItem, series []Series, fetchErr string, 
 			fail("duplicate_series")
 			continue
 		}
-		indexes := map[int]bool{}
-		for _, sg := range b.Segments {
-			indexes[sg.IfIndex] = true
-		}
-		// merged returns the samples of metric taken, at each time, from
-		// the ifIndex the binding maps then.
+		indexes := segmentIndexes(b)
 		duplicate := false
 		merged := func(metric string) []Sample {
-			var out []Sample
-			for idx := range indexes {
-				found := ports[metric+"|"+strconv.Itoa(idx)]
-				if len(found) > 1 {
-					duplicate = true
-					return nil
-				}
-				for _, x := range samplesOf(found) {
-					if sg, ok := b.SegmentAt(x.At); ok && sg.IfIndex == idx {
-						out = append(out, x)
-					}
-				}
-			}
-			sort.Slice(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
-			return out
+			s, dup := bindingSamples(ports, b, indexes, metric)
+			duplicate = duplicate || dup
+			return s
 		}
 		in, out, oper, disc := merged("ifHCInOctets"), merged("ifHCOutOctets"), merged("ifOperStatus"), merged("ifCounterDiscontinuityTime")
 		if duplicate {
@@ -318,9 +297,32 @@ func ComputeBC(domain string, items []bcItem, series []Series, fetchErr string, 
 	return res
 }
 
-func minDur(a, b time.Duration) time.Duration {
-	if a < b {
-		return a
+// segmentIndexes is the set of ifIndexes the binding's segments map.
+func segmentIndexes(b Binding) map[int]bool {
+	indexes := map[int]bool{}
+	for _, sg := range b.Segments {
+		indexes[sg.IfIndex] = true
 	}
-	return b
+	return indexes
+}
+
+// bindingSamples returns the samples of metric (ports: metric|ifIndex ->
+// series) taken, at each time, from the ifIndex the binding maps then
+// (outside other holders' windows), in time order. dup is set, with no
+// samples, when an ifIndex has more than one series of metric.
+func bindingSamples(ports map[string][]Series, b Binding, indexes map[int]bool, metric string) (_ []Sample, dup bool) {
+	var out []Sample
+	for idx := range indexes {
+		found := ports[metric+"|"+strconv.Itoa(idx)]
+		if len(found) > 1 {
+			return nil, true
+		}
+		for _, x := range samplesOf(found) {
+			if sg, ok := b.SegmentAt(x.At); ok && sg.IfIndex == idx {
+				out = append(out, x)
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
+	return out, false
 }

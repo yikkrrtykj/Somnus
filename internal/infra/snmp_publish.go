@@ -17,7 +17,7 @@ var StandaloneSNMPJobs = []string{
 	HAJob,        // "infra-fw-ha-snmp"
 	PortJob,      // "infra-switch-ifmib"
 	UptimeJob,    // "infra-switch-snmp"
-	"infra-switch-resources",
+	ResourceJob,  // "infra-switch-resources"
 }
 
 var v1SNMPOverlapDirs = []string{"/etc/prometheus/targets/custom", "/etc/prometheus/targets/topology", "/var/lib/docker/volumes"}
@@ -103,7 +103,7 @@ func extractSNMPJobTargets(c Config) map[string][]snmpFileSDTarget {
 		add(UptimeJob, v.Target, v.Name)
 	}
 	for _, r := range c.Resources {
-		add("infra-switch-resources", r.Address, r.Name)
+		add(ResourceJob, r.Address, r.Name)
 		add(UptimeJob, r.Address, r.Name)
 	}
 	for _, g := range c.Gateways {

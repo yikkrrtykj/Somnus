@@ -578,17 +578,13 @@ func summarize(cfg Config, s *Snapshot, inv Inventory, f Fetched, b Bindings) Su
 					vu = clampSampleAge(vu, s.HA.VIPReach.SampleAt, FreshAge(jobInterval(vipJob, cfg.ICMP.Intervals)))
 				}
 			}
-		case DomainRemoteOB:
-			maxAge := bcJobs[DomainRemoteOB].maxAge
-			for _, it := range s.RemoteOB.Items {
-				vu = clampSampleAge(vu, it.RX.SampleAt, maxAge)
-				vu = clampSampleAge(vu, it.TX.SampleAt, maxAge)
-				vu = clampSampleAge(vu, it.InterfaceSampleAt, maxAge)
-				vu = clampValid(vu, b.Get(it.ID).ValidUntil(t))
+		case DomainRemoteOB, DomainBusinessVLAN:
+			res := s.RemoteOB
+			if dom == DomainBusinessVLAN {
+				res = s.VLANs
 			}
-		case DomainBusinessVLAN:
-			maxAge := bcJobs[DomainBusinessVLAN].maxAge
-			for _, it := range s.VLANs.Items {
+			maxAge := bcJobs[dom].maxAge
+			for _, it := range res.Items {
 				vu = clampSampleAge(vu, it.RX.SampleAt, maxAge)
 				vu = clampSampleAge(vu, it.TX.SampleAt, maxAge)
 				vu = clampSampleAge(vu, it.InterfaceSampleAt, maxAge)
