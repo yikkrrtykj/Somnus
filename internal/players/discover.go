@@ -188,8 +188,11 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 	if arpMaxAge <= 0 {
 		arpMaxAge = 5 * time.Minute
 	}
-	var validARP []collect.ARPEvidenceEntry
-	ipMACs := map[string]map[string]bool{}
+	validARP := make([]collect.ARPEvidenceEntry, 0, len(arpRows))
+	// ipMAC: the first MAC of each address; conflictingIP: addresses
+	// claimed by more than one distinct MAC.
+	ipMAC := make(map[string]string, len(arpRows))
+	conflictingIP := map[string]bool{}
 	for _, r := range arpRows {
 		if !r.Confirmed || r.Incomplete || r.Truncated || r.ObservedAt.After(now.Add(time.Minute)) {
 			continue
@@ -201,20 +204,17 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 			continue
 		}
 		validARP = append(validARP, r)
-		if ipMACs[r.IP] == nil {
-			ipMACs[r.IP] = map[string]bool{}
+		if m, ok := ipMAC[r.IP]; !ok {
+			ipMAC[r.IP] = r.MAC
+		} else if m != r.MAC {
+			conflictingIP[r.IP] = true
 		}
-		ipMACs[r.IP][r.MAC] = true
 	}
 
 	// Reject IPs claiming multiple distinct MACs, keeping deterministic order.
-	conflictingIP := map[string]bool{}
-	var ipList []string
-	for ip, macs := range ipMACs {
-		if len(macs) > 1 {
-			conflictingIP[ip] = true
-			ipList = append(ipList, ip)
-		}
+	ipList := make([]string, 0, len(conflictingIP))
+	for ip := range conflictingIP {
+		ipList = append(ipList, ip)
 	}
 	sort.Strings(ipList)
 	for _, ip := range ipList {
@@ -229,7 +229,7 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 		wireless bool
 	}
 	// Deduplicate clean (ip, mac) pairs keeping freshest observation per IP.
-	bestByIP := map[string]arpCand{}
+	bestByIP := make(map[string]arpCand, len(ipMAC))
 	for _, r := range validARP {
 		if conflictingIP[r.IP] {
 			continue

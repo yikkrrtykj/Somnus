@@ -234,6 +234,9 @@ type wsPing struct {
 	retryPending  bool
 
 	current atomic.Pointer[View]
+	// red redacts the successive views (most targets repeat from one
+	// refresh to the next).
+	red infra.RedactCache
 }
 
 // NewRuntime returns a runtime.
@@ -1023,7 +1026,7 @@ func (r *Runtime) Refresh(ctx context.Context, ws string) {
 	}
 
 	v.Version = r.seq.Add(1)
-	if err := r.seal(v); err != nil {
+	if err := r.seal(st, v); err != nil {
 		r.failures.Add(1)
 		return
 	}
@@ -1159,30 +1162,19 @@ func postOtherHeld(ws string, holders []string) bool {
 }
 
 // seal serialises the view once (full and redacted) before publication.
-func (r *Runtime) seal(v *View) error {
+func (r *Runtime) seal(st *wsPing, v *View) error {
 	full, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	red, err := infra.Redact(full, r.redactKey)
+	red, err := st.red.Redact(full, r.redactKey)
 	if err != nil {
 		return err
 	}
 	v.full, v.redacted, v.redactKey = full, red, r.redactKey
 	v.redKeys = make(map[string]int, len(v.Targets))
 	for i, t := range v.Targets {
-		k, err := json.Marshal(t.Key)
-		if err != nil {
-			return err
-		}
-		rk, err := infra.Redact(k, r.redactKey)
-		if err != nil {
-			return err
-		}
-		var s string
-		if json.Unmarshal(rk, &s) == nil {
-			v.redKeys[s] = i
-		}
+		v.redKeys[infra.RedactString(t.Key, r.redactKey)] = i
 	}
 	return nil
 }
@@ -1357,37 +1349,26 @@ func filterAttributedSeries(ts []Target, all []infra.Series, b infra.Bindings, h
 			if matched.DeviceID == "" && !matched.NotBefore.IsZero() {
 				// Non-device target: only samples of its current
 				// authorization window (B3-R3).
-				clipped := infra.Series{Labels: s.Labels}
-				for _, x := range s.Samples {
-					if x.At.After(matched.NotBefore) {
-						clipped.Samples = append(clipped.Samples, x)
-					}
-				}
-				s = clipped
+				nb := matched.NotBefore
+				s = infra.Series{Labels: s.Labels, Samples: keepSamples(s.Samples, func(x infra.Sample) bool { return x.At.After(nb) })}
 			}
 			out = append(out, s)
 			continue
 		}
 		bd := b.Get(matched.Key)
-		filtered := infra.Series{Labels: s.Labels}
-		for _, x := range s.Samples {
-			if matched.Origin == OriginCustom {
-				if !attributableSample(*matched, s.Labels["target_ip"], x.At) {
-					continue
-				}
-				if hasAttr && bd.OverlapsOther(x.At, now) {
-					continue
-				}
-				filtered.Samples = append(filtered.Samples, x)
-				continue
+		var keep func(infra.Sample) bool
+		if matched.Origin == OriginCustom {
+			keep = func(x infra.Sample) bool {
+				return attributableSample(*matched, s.Labels["target_ip"], x.At) && !(hasAttr && bd.OverlapsOther(x.At, now))
 			}
+		} else {
 			// Bound infrastructure device target: strict B0 segment attribution at x.At.
-			seg, ok := bd.SegmentAt(x.At)
-			if !ok || seg.DeviceID != matched.DeviceID || bd.OverlapsOther(x.At, now) {
-				continue
+			keep = func(x infra.Sample) bool {
+				seg, ok := bd.SegmentAt(x.At)
+				return ok && seg.DeviceID == matched.DeviceID && !bd.OverlapsOther(x.At, now)
 			}
-			filtered.Samples = append(filtered.Samples, x)
 		}
+		filtered := infra.Series{Labels: s.Labels, Samples: keepSamples(s.Samples, keep)}
 		if len(matched.stitched) > 0 {
 			k := matched.CustomID + "\x00" + labelsWithout(s.Labels, "target_ip")
 			m := merged[k]
@@ -1410,6 +1391,35 @@ func filterAttributedSeries(ts []Target, all []infra.Series, b infra.Bindings, h
 		out = append(out, *m)
 	}
 	return out
+}
+
+// keepSamples returns the samples keep accepts, in order. When it accepts
+// every one the input itself is returned (no copy: series samples are
+// never modified after the fetch); nil when it accepts none.
+func keepSamples(in []infra.Sample, keep func(infra.Sample) bool) []infra.Sample {
+	for i, x := range in {
+		if keep(x) {
+			continue
+		}
+		var out []infra.Sample
+		for _, y := range in[i+1:] {
+			if keep(y) {
+				if out == nil {
+					out = make([]infra.Sample, i, len(in)-1)
+					copy(out, in[:i])
+				}
+				out = append(out, y)
+			}
+		}
+		if out == nil && i > 0 {
+			out = append(make([]infra.Sample, 0, i), in[:i]...)
+		}
+		return out
+	}
+	if len(in) == 0 {
+		return nil
+	}
+	return in
 }
 
 // currentGenerationSampled computes, for each stitched DNS target, whether

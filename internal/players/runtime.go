@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"path/filepath"
 	"slices"
@@ -12,7 +13,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
@@ -179,6 +182,9 @@ type wsState struct {
 	// (okKey), for the red grace; bounded to the entries of the last
 	// refresh and reset with the configuration generation (seenGen).
 	ok map[string]okRec
+	// red redacts the successive views (most seats repeat from one
+	// refresh to the next).
+	red *infra.RedactCache
 }
 
 type seenEntry struct {
@@ -474,7 +480,7 @@ func (r *Runtime) Apply(cfgs map[string]Config) {
 			continue
 		}
 		if st == nil {
-			st = &wsState{pubStatus: PublicationStatus{State: ping.PublishDisabled}}
+			st = &wsState{pubStatus: PublicationStatus{State: ping.PublishDisabled}, red: &infra.RedactCache{}}
 			r.ws[ws] = st
 		}
 		// Configuration changed: invalidate the previous view and offer
@@ -628,8 +634,15 @@ func (r *Runtime) Refresh(ctx context.Context) {
 		now := r.now()
 		began := time.Now()
 
+		// Discovery and the view build read the same MACs' FDB evidence
+		// with the same policy and time: each is looked up once per job.
+		fdb := r.FDB
+		if fdb != nil {
+			fdb = newFDBMemo(fdb, j.ws, inventory.FDBEvidencePolicy{FDBIDs: j.cfg.FDBIDs, MaxAge: j.cfg.FDBMaxAge}, now)
+		}
+
 		// Discover active seat ports and dynamic wired/wireless player candidates.
-		disc := Discover(ctx, j.ws, j.cfg, r.ARP, r.SeatPorts, r.FDB, now)
+		disc := Discover(ctx, j.ws, j.cfg, r.ARP, r.SeatPorts, fdb, now)
 		var prevResults []ping.Result
 		var srcErr string
 		if pv0, ok := r.Ping.Get(j.ws); ok {
@@ -692,7 +705,7 @@ func (r *Runtime) Refresh(ctx context.Context) {
 		}
 
 		// Merge discovered seat ports and seat entries into BuildWithDiscovery.
-		v := BuildWithDiscovery(ctx, j.ws, j.cfg, disc, ping.ExpireResults(pv.Targets, pv.ValidUntilTime(), now), r.FDB, now)
+		v := BuildWithDiscovery(ctx, j.ws, j.cfg, disc, ping.ExpireResults(pv.Targets, pv.ValidUntilTime(), now), fdb, now)
 		vu := pv.ValidUntilTime()
 		if !disc.EarliestExp.IsZero() && disc.EarliestExp.Before(vu) {
 			vu = disc.EarliestExp
@@ -724,13 +737,14 @@ func (r *Runtime) Refresh(ctx context.Context) {
 		}
 		st.ver++
 		p.Version = st.ver
+		redCache := st.red
 		r.mu.Unlock()
 
 		full, err := json.Marshal(p)
 		if err != nil {
 			continue
 		}
-		red, err := infra.Redact(full, pv.RedactKey())
+		red, err := redCache.Redact(full, pv.RedactKey())
 		if err != nil {
 			continue
 		}
@@ -765,6 +779,36 @@ func (r *Runtime) Refresh(ctx context.Context) {
 		r.mu.Unlock()
 		r.commit.Unlock()
 	}
+}
+
+// fdbMemo answers the FDB evidence of each MAC once per refresh job (one
+// B0 read transaction per lookup otherwise). Only successful lookups with
+// the job's Workspace, policy and time are kept; a failed one is retried.
+type fdbMemo struct {
+	inner FDBLookup
+	ws    string
+	pol   inventory.FDBEvidencePolicy
+	now   time.Time
+	m     map[string][]collect.FDBEvidenceLocation
+}
+
+func newFDBMemo(inner FDBLookup, ws string, pol inventory.FDBEvidencePolicy, now time.Time) *fdbMemo {
+	return &fdbMemo{inner: inner, ws: ws, pol: pol, now: now, m: map[string][]collect.FDBEvidenceLocation{}}
+}
+
+func (f *fdbMemo) LookupFDBEvidence(ctx context.Context, ws, mac string, p inventory.FDBEvidencePolicy, now time.Time) ([]collect.FDBEvidenceLocation, error) {
+	same := ws == f.ws && now.Equal(f.now) && p.MaxAge == f.pol.MaxAge && p.ContinuityMax == f.pol.ContinuityMax && maps.Equal(p.FDBIDs, f.pol.FDBIDs)
+	if !same {
+		return f.inner.LookupFDBEvidence(ctx, ws, mac, p, now)
+	}
+	if locs, ok := f.m[mac]; ok {
+		return locs, nil
+	}
+	locs, err := f.inner.LookupFDBEvidence(ctx, ws, mac, p, now)
+	if err == nil {
+		f.m[mac] = locs
+	}
+	return locs, err
 }
 
 // carryDiscovered keeps players that an incomplete discovery could not
