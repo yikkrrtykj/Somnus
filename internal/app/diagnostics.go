@@ -28,16 +28,7 @@ func (a *App) dhcpProvider(ctx context.Context, ws string) (dhcp.Config, string,
 		return dhcp.Config{}, "", err
 	}
 	src := agg.Diagnostics.DHCP
-	cfg := dhcp.Config{
-		Kind:                src.Kind,
-		Address:             src.Address,
-		Port:                src.Port,
-		URL:                 src.URL,
-		Credentials:         dhcp.Credentials{Username: src.Username},
-		SSHHostKey:          src.SSHHostKey,
-		SSHLegacyAlgorithms: src.SSHLegacyAlgorithms,
-		RefreshSeconds:      src.RefreshSeconds,
-	}
+	cfg := src.Config()
 	fp := fmt.Sprintf("g%d:r%d", wsRow.Generation, rev.Revision)
 	if cfg.Kind == "" {
 		return cfg, fp, nil

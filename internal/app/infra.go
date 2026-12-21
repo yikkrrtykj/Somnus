@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"os"
 	"sync"
 	"time"
 
@@ -16,16 +15,8 @@ func (a *App) applyInfraFile(ctx context.Context) {
 	a.applyMu.Lock()
 	defer a.applyMu.Unlock()
 	file := a.last.infraFile
-	if f, err := os.Open(a.Config.InfraFile); err != nil {
-		a.Logger.Warn("infra file unreadable; keeping the current plan")
-	} else {
-		plan, err := infra.ParseFile(f)
-		_ = f.Close()
-		if err != nil {
-			a.Logger.Warn("infra file rejected; keeping the current plan", "error", err.Error())
-		} else {
-			file = &plan
-		}
+	if plan, failed := readPlanFile(a, a.Config.InfraFile, "infra file", infra.ParseFile); failed == "" {
+		file = &plan
 	}
 	var base infra.Plan
 	if file != nil {

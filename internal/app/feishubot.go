@@ -389,13 +389,11 @@ func networkOf(v *ping.View, stacks []collect.StackStatus, now time.Time) feishu
 				continue
 			}
 			st := feishubot.StateUnknown
-			if viewValid && t.Scope == "ok" && t.ValidUntil != nil && validAt(*t.ValidUntil, now) {
-				switch t.State {
-				case "down":
-					st = feishubot.StateDown
-				case "up", "degraded":
-					st = feishubot.StateUp
-				}
+			switch targetPingState(viewValid, t, now) {
+			case pingDownNow:
+				st = feishubot.StateDown
+			case pingUpNow:
+				st = feishubot.StateUp
 			}
 			n.Devices = append(n.Devices, feishubot.Device{Name: t.Name, Address: t.Address, State: st})
 			if _, ok := names[t.Address]; !ok && t.Name != "" {
