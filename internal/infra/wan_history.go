@@ -340,7 +340,7 @@ func readWANHistory(ctx context.Context, rr RangeReader, attr Attributor, ws str
 				}
 				a, ok1 := b.SegmentAt(w0)
 				c, ok2 := b.SegmentAt(t)
-				if !ok1 || !ok2 || a.Key() != c.Key() || b.OverlapsOther(w0, t) {
+				if !ok1 || !ok2 || !a.sameDomain(c) || b.OverlapsOther(w0, t) {
 					return false
 				}
 				if g.PortID != "" && c.PortID != g.PortID || g.DeviceID != "" && c.DeviceID != g.DeviceID {

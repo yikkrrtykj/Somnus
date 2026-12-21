@@ -94,6 +94,9 @@ func convert(raw []prom.RawSeries) []Series {
 	out := make([]Series, 0, len(raw))
 	for _, r := range raw {
 		s := Series{Labels: r.Labels}
+		if n := len(r.Samples); n > 0 {
+			s.Samples = make([]Sample, 0, n)
+		}
 		for _, p := range r.Samples {
 			ms := int64(p.T*1000 + 0.5)
 			s.Samples = append(s.Samples, Sample{At: time.UnixMilli(ms).UTC(), V: p.V})

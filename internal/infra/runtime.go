@@ -169,6 +169,7 @@ type wsState struct {
 	lastSuccess  map[string]string
 	cache        map[string]*domainData
 	bindChanges  atomic.Int64
+	red          RedactCache // redacts each publication, reusing unchanged members
 
 	commit  sync.Mutex // linearises Store.Save, TargetDir.Publish/retire, and current.Store with Apply
 	current atomic.Pointer[published]
@@ -1053,7 +1054,7 @@ func (r *Runtime) refresh(ctx context.Context, ws string, st *wsState) error {
 	if err != nil {
 		return err
 	}
-	red, err := Redact(full, r.redactKey)
+	red, err := st.red.Redact(full, r.redactKey)
 	if err != nil {
 		return err
 	}

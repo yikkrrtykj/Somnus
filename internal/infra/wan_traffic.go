@@ -214,12 +214,11 @@ func wanDirections(wl *WANLine, b Binding, curSeg Seg, idx, uptime map[string][]
 // the up series exists; a caller with another test replaces it.
 func counterEvidence(b Binding, curSeg Seg, disc, up []Sample, bootAt []time.Time, end time.Time, forceDisc bool) Evidence {
 	requireDisc := forceDisc || len(disc) > 0
-	curKey := curSeg.Key()
 	curBoot := bootBefore(bootAt, end)
 	var latestDiscVal float64
 	haveLatestDisc := false
 	for _, s := range disc {
-		if sg, ok := b.SegmentAt(s.At); ok && sg.Key() == curKey && !s.At.After(end) {
+		if sg, ok := b.SegmentAt(s.At); ok && sg.sameDomain(curSeg) && !s.At.After(end) {
 			latestDiscVal, haveLatestDisc = s.V, true
 		}
 	}
@@ -227,7 +226,7 @@ func counterEvidence(b Binding, curSeg Seg, disc, up []Sample, bootAt []time.Tim
 		IntervalBlocked: b.OverlapsOther,
 		CurrentSegment: func(at time.Time) bool {
 			sg, ok := b.SegmentAt(at)
-			if !ok || sg.Key() != curKey {
+			if !ok || !sg.sameDomain(curSeg) {
 				return false
 			}
 			if !curBoot.IsZero() && !bootBefore(bootAt, at).Equal(curBoot) {

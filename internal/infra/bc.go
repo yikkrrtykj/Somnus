@@ -265,7 +265,7 @@ func ComputeBC(domain string, items []bcItem, series []Series, fetchErr string, 
 			continue
 		}
 		upS := up[0].Samples
-		curKey, bootAt := seg.Key(), bindingBoots(b, samplesOf(upt))
+		bootAt := bindingBoots(b, samplesOf(upt))
 		curBoot := bootBefore(bootAt, end)
 		ev := counterEvidence(b, seg, disc, upS, bootAt, end, domain == DomainBusinessVLAN)
 		// A business VLAN counts only while the interface is also oper up.
@@ -293,7 +293,7 @@ func ComputeBC(domain string, items []bcItem, series []Series, fetchErr string, 
 		var curOper []Sample
 		for _, x := range oper {
 			sg, ok := b.SegmentAt(x.At)
-			if !ok || sg.Key() != curKey || b.OverlapsOther(x.At, end) {
+			if !ok || !sg.sameDomain(seg) || b.OverlapsOther(x.At, end) {
 				continue
 			}
 			if !curBoot.IsZero() && !bootBefore(bootAt, x.At).Equal(curBoot) {

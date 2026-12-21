@@ -117,6 +117,8 @@ type Store struct {
 	reads         readTracker
 	wal           walState
 	maintConnects atomic.Int64
+	// readStmts holds queries prepared once on the read pool (ReadStmt).
+	readStmts sync.Map // query -> *sql.Stmt
 }
 
 func (s *Store) driver() *sqlite.Driver { return &sqlite.Driver{} }
@@ -416,6 +418,11 @@ func (s *Store) Close() error {
 		s.wal.maintDB = nil
 	}
 	s.wal.mu.Unlock()
+	s.readStmts.Range(func(q, st any) bool {
+		errs = append(errs, st.(*sql.Stmt).Close())
+		s.readStmts.Delete(q)
+		return true
+	})
 	if s.reader != nil {
 		errs = append(errs, s.reader.Close())
 	}
@@ -433,6 +440,33 @@ func (s *Store) ReadOnly() bool { return s.readOnly }
 
 // Reader returns the query_only pool for read repositories.
 func (s *Store) Reader() *sql.DB { return s.reader }
+
+// SharedReadStmt returns query if ReadStmt already prepared it, else nil.
+// Inside Read, tx.StmtContext on it reuses the statement the transaction's
+// connection already holds (or prepares it there once), so a hot read is
+// not parsed again in every transaction. It never takes a connection.
+func (s *Store) SharedReadStmt(query string) *sql.Stmt {
+	if v, ok := s.readStmts.Load(query); ok {
+		return v.(*sql.Stmt)
+	}
+	return nil
+}
+
+// ReadStmt prepares query once per Store on the read pool for
+// SharedReadStmt. It takes a read connection, so call it outside Read.
+func (s *Store) ReadStmt(ctx context.Context, query string) error {
+	if _, ok := s.readStmts.Load(query); ok || s.reader == nil {
+		return nil
+	}
+	st, err := s.reader.PrepareContext(ctx, query)
+	if err != nil {
+		return classify("prepare read", err)
+	}
+	if _, loaded := s.readStmts.LoadOrStore(query, st); loaded {
+		_ = st.Close()
+	}
+	return nil
+}
 
 // Write runs fn in one IMMEDIATE transaction on the single writer within the
 // configured write budget. fn must not retain tx.
