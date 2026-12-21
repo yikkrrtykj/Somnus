@@ -180,19 +180,7 @@ func (g TxGuard) Authorize(ctx context.Context, tx *sql.Tx, ws string) error {
 	if err != nil {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT role, ifnull(workspace_id, '') FROM role_bindings WHERE principal_id=?`, g.principalID)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var b Binding
-		if err := rows.Scan(&b.Role, &b.Workspace); err != nil {
-			return err
-		}
-		p.Bindings = append(p.Bindings, b)
-	}
-	if err := rows.Err(); err != nil {
+	if p.Bindings, err = loadBindings(ctx, tx, g.principalID, p.Bindings); err != nil {
 		return err
 	}
 	if !p.Can(g.action, ws) {

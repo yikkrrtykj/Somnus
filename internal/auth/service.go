@@ -328,19 +328,8 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 			return err
 		}
 		found = true
-		rows, err := tx.QueryContext(ctx, `SELECT role, ifnull(workspace_id, '') FROM role_bindings WHERE principal_id=? ORDER BY role, workspace_id`, p.ID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var b Binding
-			if err := rows.Scan(&b.Role, &b.Workspace); err != nil {
-				return err
-			}
-			p.Bindings = append(p.Bindings, b)
-		}
-		return rows.Err()
+		p.Bindings, err = loadBindings(ctx, tx, p.ID, p.Bindings)
+		return err
 	})
 	if err != nil {
 		return Principal{}, err
@@ -396,19 +385,31 @@ func (s *Service) loadPrincipal(ctx context.Context, id string) (Principal, erro
 		return Principal{}, err
 	}
 	p.Username = username.String
-	rows, err := s.store.Reader().QueryContext(ctx, `SELECT role, ifnull(workspace_id, '') FROM role_bindings WHERE principal_id=? ORDER BY role, workspace_id`, id)
-	if err != nil {
+	var err error
+	if p.Bindings, err = loadBindings(ctx, s.store.Reader(), id, p.Bindings); err != nil {
 		return Principal{}, err
+	}
+	return p, nil
+}
+
+// loadBindings appends the role bindings of principal id, ordered by role
+// and Workspace, to dst.
+func loadBindings(ctx context.Context, q interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}, id string, dst []Binding) ([]Binding, error) {
+	rows, err := q.QueryContext(ctx, `SELECT role, ifnull(workspace_id, '') FROM role_bindings WHERE principal_id=? ORDER BY role, workspace_id`, id)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var b Binding
 		if err := rows.Scan(&b.Role, &b.Workspace); err != nil {
-			return Principal{}, err
+			return nil, err
 		}
-		p.Bindings = append(p.Bindings, b)
+		dst = append(dst, b)
 	}
-	return p, rows.Err()
+	return dst, rows.Err()
 }
 
 // KioskCredential is a newly issued kiosk token (shown only once).

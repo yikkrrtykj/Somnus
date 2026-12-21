@@ -78,26 +78,16 @@ func (s *Server) dhcpRead(w http.ResponseWriter, r *http.Request, rc *requestCon
 		// (an SSH/HTTP login) needs diagnostics.run like refresh does.
 		v, err = svc.CachedDashboard(r.Context(), rc.ws)
 	}
+	action := ""
 	if force {
-		result := "success"
-		detail := map[string]any{"code": dhcp.CodeOf(err)}
-		if err != nil {
-			result = "failure"
-		} else {
-			detail["state"] = v.State
-			detail["cached"] = v.Cached
-			detail["rate_limited"] = v.RateLimited
-			if v.Error != "" {
-				detail["code"] = v.Error
-			}
+		action = "diagnostics.dhcp.refresh"
+	}
+	return s.finishDHCP(w, r, rc, action, v, err, func(d map[string]any) {
+		d["state"], d["cached"], d["rate_limited"] = v.State, v.Cached, v.RateLimited
+		if v.Error != "" {
+			d["code"] = v.Error
 		}
-		s.auditDiag(r.Context(), rc, "diagnostics.dhcp.refresh", result, detail)
-	}
-	if err != nil {
-		return dhcpError(err)
-	}
-	writeJSON(w, http.StatusOK, envelope{Data: v})
-	return nil
+	})
 }
 
 func (s *Server) dhcpView(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
@@ -110,36 +100,14 @@ func (s *Server) dhcpRefresh(w http.ResponseWriter, r *http.Request, rc *request
 
 func (s *Server) dhcpLeases(svc *dhcp.Service, w http.ResponseWriter, r *http.Request, rc *requestContext) error {
 	l, err := svc.Leases(r.Context(), rc.ws)
-	result := "success"
-	detail := map[string]any{"code": dhcp.CodeOf(err)}
-	if err != nil {
-		result = "failure"
-	} else {
-		detail["bindings"] = len(l.Bindings)
-		detail["arp"] = len(l.ARP)
-		detail["cached"] = l.Cached
-		detail["rate_limited"] = l.RateLimited
-	}
-	s.auditDiag(r.Context(), rc, "diagnostics.dhcp.leases", result, detail)
-	if err != nil {
-		return dhcpError(err)
-	}
-	writeJSON(w, http.StatusOK, envelope{Data: l})
-	return nil
+	return s.finishDHCP(w, r, rc, "diagnostics.dhcp.leases", l, err, func(d map[string]any) {
+		d["bindings"], d["arp"], d["cached"], d["rate_limited"] = len(l.Bindings), len(l.ARP), l.Cached, l.RateLimited
+	})
 }
 
 func (s *Server) dhcpTest(svc *dhcp.Service, w http.ResponseWriter, r *http.Request, rc *requestContext) error {
 	res, err := svc.Test(r.Context(), rc.ws)
-	result := "success"
-	if err != nil {
-		result = "failure"
-	}
-	s.auditDiag(r.Context(), rc, "diagnostics.dhcp.test", result, map[string]any{"code": dhcp.CodeOf(err)})
-	if err != nil {
-		return dhcpError(err)
-	}
-	writeJSON(w, http.StatusOK, envelope{Data: res})
-	return nil
+	return s.finishDHCP(w, r, rc, "diagnostics.dhcp.test", res, err, nil)
 }
 
 func (s *Server) dhcpProbeHostKey(svc *dhcp.Service, w http.ResponseWriter, r *http.Request, rc *requestContext) error {
@@ -152,20 +120,28 @@ func (s *Server) dhcpProbeHostKey(svc *dhcp.Service, w http.ResponseWriter, r *h
 		req = &body
 	}
 	res, err := svc.ProbeHostKey(r.Context(), rc.ws, req)
-	result := "success"
-	detail := map[string]any{"code": dhcp.CodeOf(err)}
-	if err != nil {
-		result = "failure"
-	} else {
-		detail["status"] = res.Status
-		detail["key_type"] = res.KeyType
-		detail["fingerprint_sha256"] = res.FingerprintSHA256
+	return s.finishDHCP(w, r, rc, "diagnostics.dhcp.ssh_hostkey_probe", res, err, func(d map[string]any) {
+		d["status"], d["key_type"], d["fingerprint_sha256"] = res.Status, res.KeyType, res.FingerprintSHA256
+	})
+}
+
+// finishDHCP audits action (unless empty) with the outcome of err, the
+// error code and, on success, the details detail adds; then it writes data
+// or the error.
+func (s *Server) finishDHCP(w http.ResponseWriter, r *http.Request, rc *requestContext, action string, data any, err error, detail func(map[string]any)) error {
+	if action != "" {
+		result, d := "success", map[string]any{"code": dhcp.CodeOf(err)}
+		if err != nil {
+			result = "failure"
+		} else if detail != nil {
+			detail(d)
+		}
+		s.auditDiag(r.Context(), rc, action, result, d)
 	}
-	s.auditDiag(r.Context(), rc, "diagnostics.dhcp.ssh_hostkey_probe", result, detail)
 	if err != nil {
 		return dhcpError(err)
 	}
-	writeJSON(w, http.StatusOK, envelope{Data: res})
+	writeJSON(w, http.StatusOK, envelope{Data: data})
 	return nil
 }
 
