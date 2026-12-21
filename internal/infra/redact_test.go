@@ -1,7 +1,10 @@
 package infra
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -72,5 +75,124 @@ func TestRedactFastPathKeepsCoverage(t *testing.T) {
 		if mayHoldIdentity(s) {
 			t.Errorf("fast path scans %q", s)
 		}
+	}
+}
+
+// redactTreeReference is the earlier implementation (decode to a generic
+// tree, redact, encode): Redact must produce the same document.
+func redactTreeReference(body, key []byte) ([]byte, error) {
+	var walk func(v any, idKey bool) any
+	walk = func(v any, idKey bool) any {
+		switch t := v.(type) {
+		case string:
+			return redactString(t, key, idKey)
+		case []any:
+			for i := range t {
+				t[i] = walk(t[i], idKey)
+			}
+			return t
+		case map[string]any:
+			out := make(map[string]any, len(t))
+			for k, x := range t {
+				out[redactString(k, key, false)] = walk(x, isIDKey(k))
+			}
+			return out
+		}
+		return v
+	}
+	var tree any
+	if err := json.Unmarshal(body, &tree); err != nil {
+		return nil, err
+	}
+	return json.Marshal(walk(tree, false))
+}
+
+func TestRedactMatchesTreeReference(t *testing.T) {
+	key := []byte("k")
+	docs := []string{
+		`{"address":"192.0.2.10","device_id":"aabbccddeeff","mac":"aabbccddeeff","ids":["aabbccddeeff"],"peer_id":["aabbccddeeff",{"x":"aabbccddeeff"}]}`,
+		`{"192.0.2.1":{"id":"001122334455","n":12345678901234567890,"note":"via 2001:db8::1 and 00:11:22:33:44:55"}}`,
+		`[{"a":"10.0.0.1"},"aabb.ccdd.eeff",null,true,1.5e3,{"nested":{"device_id":"0011.2233.4455","list":["10.1.2.3"]}}]`,
+		`{"esc":"line \"192.0.2.9\" \u00e9 \\ end","html":"<b>192.0.2.8</b> & co","empty":"","ts":"2026-12-20T10:00:00.000000000Z"}`,
+		`{"a" : "192.0.2.7" , "b" : [ "192.0.2.6" ]}`,
+	}
+	for _, d := range docs {
+		got, err := Redact([]byte(d), key)
+		if err != nil {
+			t.Fatalf("%s: %v", d, err)
+		}
+		want, err := redactTreeReference([]byte(d), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var g, w any
+		dec := json.NewDecoder(bytes.NewReader(got))
+		dec.UseNumber()
+		if err := dec.Decode(&g); err != nil {
+			t.Fatalf("output is not JSON: %s", got)
+		}
+		dec = json.NewDecoder(bytes.NewReader(want))
+		dec.UseNumber()
+		dec.Decode(&w)
+		if !reflect.DeepEqual(normalizeNumbers(g), normalizeNumbers(w)) {
+			t.Fatalf("doc %s\n got  %s\n want %s", d, got, want)
+		}
+	}
+	if _, err := Redact([]byte(`{"a":"192.0.2.1"`), key); err == nil {
+		t.Fatal("truncated JSON accepted")
+	}
+	// Large integers keep their exact text (the tree reference rounded them).
+	if got, _ := Redact([]byte(`{"n":12345678901234567890}`), key); string(got) != `{"n":12345678901234567890}` {
+		t.Fatalf("number changed: %s", got)
+	}
+}
+
+// normalizeNumbers compares numbers by value (the tree reference turns
+// every number into a float64).
+func normalizeNumbers(v any) any {
+	switch t := v.(type) {
+	case json.Number:
+		f, _ := t.Float64()
+		return f
+	case []any:
+		for i := range t {
+			t[i] = normalizeNumbers(t[i])
+		}
+	case map[string]any:
+		for k, x := range t {
+			t[k] = normalizeNumbers(x)
+		}
+	}
+	return v
+}
+
+func BenchmarkRedactSnapshot(b *testing.B) {
+	var sb strings.Builder
+	sb.WriteString(`{"devices":[`)
+	for i := 0; i < 200; i++ {
+		if i > 0 {
+			sb.WriteByte(',')
+		}
+		fmt.Fprintf(&sb, `{"device_id":"dev-%04d","address":"10.%d.%d.1","name":"sw%d","state":"up","reasons":["ok"],"mac":"02:00:00:00:%02x:%02x","ports":[`, i, i/250, i%250, i, i/256, i%256)
+		for p := 1; p <= 24; p++ {
+			if p > 1 {
+				sb.WriteByte(',')
+			}
+			fmt.Fprintf(&sb, `{"name":"Gi1/0/%d","status":"up","role":"edge","in_bps":%d,"at":"2026-12-20T10:00:00.000000000Z","quality":"good"}`, p, p*1000)
+		}
+		sb.WriteString(`]}`)
+	}
+	sb.WriteString(`]}`)
+	body := []byte(sb.String())
+	key := []byte("k")
+	for name, f := range map[string]func([]byte, []byte) ([]byte, error){"stream": Redact, "tree": redactTreeReference} {
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := f(body, key); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
