@@ -45,7 +45,7 @@ type PublicationStatus struct {
 func FileSD(ws string, ts []ping.Target) ([]byte, error) {
 	var filtered []ping.Target
 	for _, t := range ts {
-		if t.Job != infra.PlayerPingJob || t.Category != ping.CategoryPlayer || t.Address == "" {
+		if !isPlayerTarget(t) {
 			continue
 		}
 		filtered = append(filtered, t)
@@ -90,7 +90,7 @@ func FileSD(ws string, ts []ping.Target) ([]byte, error) {
 func (d TargetDir) Publish(ws string, ts []ping.Target) (string, string, error) {
 	var count int
 	for _, t := range ts {
-		if t.Job == infra.PlayerPingJob && t.Category == ping.CategoryPlayer && t.Address != "" {
+		if isPlayerTarget(t) {
 			count++
 		}
 	}
@@ -119,4 +119,9 @@ func (d TargetDir) RevokeOrphans(keepWS []string) map[string]error {
 		keep[d.name(ws)] = true
 	}
 	return d.d.RemoveOrphans(func(n string) bool { return filesd.IsHashName(n, playerFilePrefix) }, keep)
+}
+
+// isPlayerTarget reports whether t is a player Ping target with an address.
+func isPlayerTarget(t ping.Target) bool {
+	return t.Job == infra.PlayerPingJob && t.Category == ping.CategoryPlayer && t.Address != ""
 }

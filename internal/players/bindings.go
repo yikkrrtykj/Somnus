@@ -31,6 +31,12 @@ type bindingRow struct {
 	validFrom     string
 }
 
+// same reports whether two rows bind the same thing (validFrom aside).
+func (r bindingRow) same(o bindingRow) bool {
+	r.validFrom, o.validFrom = "", ""
+	return r == o
+}
+
 func dbEvidenceLevel(pos string) string {
 	switch pos {
 	case PositionConfirmed:
@@ -138,9 +144,7 @@ func syncSeatBindings(ctx context.Context, st *storage.Store, ws string, view Vi
 		nowTS := timefmt.Format(now.UTC())
 		for k, old := range cur {
 			nw, ok := want[k]
-			if ok && old.deviceID == nw.deviceID && old.portID == nw.portID && old.portName == nw.portName &&
-				old.mac == nw.mac && old.ip == nw.ip && old.source == nw.source &&
-				old.evidenceLevel == nw.evidenceLevel && old.bootEpoch == nw.bootEpoch {
+			if ok && old.same(nw) {
 				continue
 			}
 			validTo := nowTS
@@ -156,9 +160,7 @@ func syncSeatBindings(ctx context.Context, st *storage.Store, ws string, view Vi
 
 		for k, nw := range want {
 			old, ok := cur[k]
-			if ok && old.deviceID == nw.deviceID && old.portID == nw.portID && old.portName == nw.portName &&
-				old.mac == nw.mac && old.ip == nw.ip && old.source == nw.source &&
-				old.evidenceLevel == nw.evidenceLevel && old.bootEpoch == nw.bootEpoch {
+			if ok && old.same(nw) {
 				continue
 			}
 			vf := nowTS

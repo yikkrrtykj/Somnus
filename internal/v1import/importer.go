@@ -518,13 +518,16 @@ const (
 )
 
 // latestRunSQL selects the id of the Workspace's latest import run.
-const latestRunSQL = `SELECT id FROM import_runs WHERE workspace_id=? ORDER BY created_at DESC, id DESC LIMIT 1`
+const latestRunSQL = `SELECT id FROM import_runs WHERE workspace_id=? ` + latestRunOrder
+
+// latestRunOrder picks the latest import run.
+const latestRunOrder = `ORDER BY created_at DESC, id DESC LIMIT 1`
 
 // LatestPlanTx returns the latest import run of ws and its stored plan
 // (the import report is the plan; V1 credentials were never part of it).
 func LatestPlanTx(ctx context.Context, tx *sql.Tx, ws string) (string, Plan, error) {
 	var id, report string
-	err := tx.QueryRowContext(ctx, `SELECT id, report FROM import_runs WHERE workspace_id=? ORDER BY created_at DESC, id DESC LIMIT 1`, ws).Scan(&id, &report)
+	err := tx.QueryRowContext(ctx, `SELECT id, report FROM import_runs WHERE workspace_id=? `+latestRunOrder, ws).Scan(&id, &report)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", Plan{}, apperr.Reasoned(apperr.CodeNotFound, "import_not_found", "the Workspace has no V1 import", nil)
 	}
@@ -571,7 +574,7 @@ func EnableGateTx(ctx context.Context, tx *sql.Tx, ws, to string) error {
 	var blocking int
 	var draftID, opID sql.NullString
 	err := tx.QueryRowContext(ctx, `SELECT ifnull(json_extract(report, '$.conversion.blocking'), 0), json_extract(report, '$.review.draft_id'),
-		json_extract(report, '$.review.operation_id') FROM import_runs WHERE workspace_id=? ORDER BY created_at DESC, id DESC LIMIT 1`, ws).Scan(&blocking, &draftID, &opID)
+		json_extract(report, '$.review.operation_id') FROM import_runs WHERE workspace_id=? `+latestRunOrder, ws).Scan(&blocking, &draftID, &opID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

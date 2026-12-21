@@ -3,6 +3,7 @@ package players
 import (
 	"context"
 	"net/netip"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -244,7 +245,7 @@ func BuildWithDiscovery(ctx context.Context, ws string, c Config, disc DiscoverR
 			se.Status = StatusDiscoveredUnconfirmed
 		}
 	}
-	sortEntries2(entries)
+	slices.SortStableFunc(entries, func(a, b SeatEntry) int { return cmpEntry(a.Entry, b.Entry) })
 	seats := map[SeatKey]*Seat{}
 	for _, e := range entries {
 		k := SeatKey{e.Team, e.Seat}
@@ -296,19 +297,6 @@ func BuildWithDiscovery(ctx context.Context, ws string, c Config, disc DiscoverR
 		v.Extra = []Seat{}
 	}
 	return v
-}
-
-func sortEntries2(es []SeatEntry) {
-	sort.SliceStable(es, func(i, j int) bool {
-		a, b := es[i], es[j]
-		if a.Team != b.Team {
-			return a.Team < b.Team
-		}
-		if a.Seat != b.Seat {
-			return a.Seat < b.Seat
-		}
-		return a.Network < b.Network
-	})
 }
 
 // finish sets the seat status: an alert of any entry (duplicate, conflict)
