@@ -392,6 +392,22 @@ func portBoundSerial(ctx context.Context, tx *sql.Tx, ws, port string) (bool, er
 	return n > 0, err
 }
 
+// endPortMapping ends port's current ifIndex mapping window, records the
+// event when one was open (details) and counts the port as frozen.
+func endPortMapping(ctx context.Context, tx *sql.Tx, ws, port, now string, result *IngestResult, details map[string]any) error {
+	res, err := tx.ExecContext(ctx, `UPDATE port_index_map SET valid_to=? WHERE workspace_id=? AND port_id=? AND valid_to IS NULL`, now, ws, port)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		if err := appendEvent(ctx, tx, ws, now, "ifindex_unverified", port, details); err != nil {
+			return err
+		}
+	}
+	result.PortsFrozen++
+	return nil
+}
+
 // freezePort keeps a port's identity, hardware binding and LAG membership
 // unchanged while its hardware evidence is missing (B0-R04). Its active
 // ifIndex mapping ends now ("ifindex_unverified"): metrics of the frozen
@@ -399,16 +415,9 @@ func portBoundSerial(ctx context.Context, tx *sql.Tx, ws, port string) (bool, er
 // hardware opens a new mapping window. reason, when not empty, opens (or
 // merges into) a port review.
 func freezePort(ctx context.Context, tx *sql.Tx, ws, port, now string, result *IngestResult, obs identity.Observation, key string, itf identity.Interface, reason string) error {
-	res, err := tx.ExecContext(ctx, `UPDATE port_index_map SET valid_to=? WHERE workspace_id=? AND port_id=? AND valid_to IS NULL`, now, ws, port)
-	if err != nil {
+	if err := endPortMapping(ctx, tx, ws, port, now, result, map[string]any{"if_index_reported": itf.IfIndex}); err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n > 0 {
-		if err := appendEvent(ctx, tx, ws, now, "ifindex_unverified", port, map[string]any{"if_index_reported": itf.IfIndex}); err != nil {
-			return err
-		}
-	}
-	result.PortsFrozen++
 	if reason == "" {
 		return nil
 	}
@@ -424,16 +433,9 @@ func freezePort(ctx context.Context, tx *sql.Tx, ws, port, now string, result *I
 // with another interface of the same walk (B0-R11): the port's current
 // mapping window ends and, once per ifIndex, a review records the walk.
 func freezeAmbiguousIndex(ctx context.Context, tx *sql.Tx, ws, device, port, now string, result *IngestResult, obs identity.Observation, itf identity.Interface, reason string) error {
-	res, err := tx.ExecContext(ctx, `UPDATE port_index_map SET valid_to=? WHERE workspace_id=? AND port_id=? AND valid_to IS NULL`, now, ws, port)
-	if err != nil {
+	if err := endPortMapping(ctx, tx, ws, port, now, result, map[string]any{"if_index_reported": itf.IfIndex, "reason": "duplicate in walk"}); err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n > 0 {
-		if err := appendEvent(ctx, tx, ws, now, "ifindex_unverified", port, map[string]any{"if_index_reported": itf.IfIndex, "reason": "duplicate in walk"}); err != nil {
-			return err
-		}
-	}
-	result.PortsFrozen++
 	if reason == "" {
 		return nil
 	}

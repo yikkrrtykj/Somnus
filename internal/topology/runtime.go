@@ -529,24 +529,9 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 	var snap *infra.Snapshot
 	err := r.Store.Read(ctx, func(tx *sql.Tx) error {
 		var err error
-		g, err = Load(ctx, tx, ws, now)
+		var lags map[string]string
+		g, lags, err = load(ctx, tx, ws, now)
 		if err != nil {
-			return err
-		}
-		lags := map[string]string{}
-		lr, err := tx.QueryContext(ctx, `SELECT member_port_id, lag_port_id FROM lag_members WHERE workspace_id=? AND valid_to IS NULL`, ws)
-		if err != nil {
-			return err
-		}
-		for lr.Next() {
-			var m, l string
-			if err := lr.Scan(&m, &l); err != nil {
-				lr.Close()
-				return err
-			}
-			lags[m] = l
-		}
-		if err := lr.Close(); err != nil {
 			return err
 		}
 		if meta, err = loadNodeMeta(ctx, tx, ws, g, lags); err != nil {

@@ -96,7 +96,7 @@ func (c Collector) optics(ctx context.Context, s *Session, r *Report) {
 		r.Optics = append(r.Optics, OpticReading{EntPhysicalIndex: ent, DBm: dbm, OK: okd && st == sensorOK})
 	}
 	c.opticNames(ctx, s, r)
-	c.finish(r, CapOptics, t, len(r.Optics), bad)
+	finish(r, CapOptics, t, len(r.Optics), bad)
 }
 
 // opticNames names each sensor after its entity (for example

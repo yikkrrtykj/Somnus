@@ -134,16 +134,14 @@ func (e *Engine) runARP(ctx context.Context, info sched.RunInfo, ws string, t Ta
 func (e *Engine) LookupARPEvidence(ctx context.Context, ws string, now time.Time) ([]ARPEvidenceEntry, error) {
 	locs := e.d.ARP.SnapshotWorkspace(ws, now)
 	var claims []inventory.FDBClaim
-	var idx []int
-	seenAddr := map[string]int{}
-	for i, l := range locs {
+	seenAddr := map[string]bool{}
+	for _, l := range locs {
 		if l.Attribution == snmp.FDBConfirmed {
 			k := l.Address + "|" + l.DeviceID + "|" + l.BootEpoch
-			if _, ok := seenAddr[k]; !ok {
-				seenAddr[k] = len(claims)
+			if !seenAddr[k] {
+				seenAddr[k] = true
 				claims = append(claims, inventory.FDBClaim{Address: l.Address, DeviceID: l.DeviceID, Epoch: l.BootEpoch})
 			}
-			idx = append(idx, i)
 		}
 	}
 	active, verdicts, err := e.d.Inventory.VerifyFDBClaims(ctx, ws, snmp.ObservationSource, claims)
@@ -176,7 +174,6 @@ func (e *Engine) LookupARPEvidence(ctx context.Context, ws string, now time.Time
 		}
 		out[i] = ent
 	}
-	_ = idx
 	return out, nil
 }
 

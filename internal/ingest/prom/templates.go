@@ -108,6 +108,42 @@ var AllowedMetrics = map[string]bool{
 	"probe_success": true, "probe_duration_seconds": true, "sysUpTime": true,
 }
 
+// trafficExpressions are the in/out throughput (bits/s) of 64-bit IF-MIB
+// octet counters. Each call returns a new slice: templates never share
+// one.
+func trafficExpressions() []Expression {
+	return []Expression{
+		{Name: "in", Metric: "ifHCInOctets", Format: "rate(ifHCInOctets{%s}[%ds]) * 8", Unit: "bits_per_second", Source: "ifHCInOctets"},
+		{Name: "out", Metric: "ifHCOutOctets", Format: "rate(ifHCOutOctets{%s}[%ds]) * 8", Unit: "bits_per_second", Source: "ifHCOutOctets"},
+	}
+}
+
+// rawCounterExpressions are the raw 64-bit octet counters with their own
+// sample times (B1-R01): an instant selector repeats the newest sample for
+// up to the lookback, so the evaluation instant is not the collection
+// time. A reader pairs each raw value with its sample time and drops
+// repeats (the reference is CounterSamples in rawcounter_test.go).
+func rawCounterExpressions() []Expression {
+	return []Expression{
+		{Name: "in_raw", Metric: "ifHCInOctets", Format: "ifHCInOctets{%s}", Unit: "octets_counter_raw", Source: "ifHCInOctets"},
+		{Name: "out_raw", Metric: "ifHCOutOctets", Format: "ifHCOutOctets{%s}", Unit: "octets_counter_raw", Source: "ifHCOutOctets"},
+		{Name: "in_raw_at", Metric: "ifHCInOctets", Format: "timestamp(ifHCInOctets{%s})", Unit: "unix_seconds_sample_time", Source: "ifHCInOctets"},
+		{Name: "out_raw_at", Metric: "ifHCOutOctets", Format: "timestamp(ifHCOutOctets{%s})", Unit: "unix_seconds_sample_time", Source: "ifHCOutOctets"},
+	}
+}
+
+// portHealthExpressions are the raw counters, operational status, errors
+// and discards of a port.
+func portHealthExpressions() []Expression {
+	return append(rawCounterExpressions(),
+		Expression{Name: "oper_status", Metric: "ifOperStatus", Format: "ifOperStatus{%s}", Unit: "if_oper_status", Source: "ifOperStatus"},
+		Expression{Name: "in_errors", Metric: "ifInErrors", Format: "rate(ifInErrors{%s}[%ds])", Unit: "errors_per_second", Source: "ifInErrors"},
+		Expression{Name: "out_errors", Metric: "ifOutErrors", Format: "rate(ifOutErrors{%s}[%ds])", Unit: "errors_per_second", Source: "ifOutErrors"},
+		Expression{Name: "in_discards", Metric: "ifInDiscards", Format: "rate(ifInDiscards{%s}[%ds])", Unit: "discards_per_second", Source: "ifInDiscards"},
+		Expression{Name: "out_discards", Metric: "ifOutDiscards", Format: "rate(ifOutDiscards{%s}[%ds])", Unit: "discards_per_second", Source: "ifOutDiscards"},
+	)
+}
+
 // icmpTemplate is the B1 template for one V1 ICMP job. probe_success is
 // the Blackbox verdict of one probe (1 reply, 0 no reply within the
 // module timeout); an absent sample (exporter down, scrape failed, target
@@ -126,10 +162,7 @@ func icmpTemplate(name, job, desc string) Template {
 // SVI, Ping, DNS and player adapters reuse B0 attributed query templates.
 var Templates = map[string]Template{
 	"interface_traffic": {Name: "interface_traffic", Description: "interface throughput (bits/s) from 64-bit IF-MIB counters",
-		Scope: ScopePort, Action: auth.ActionMetricsRead, Window: 5 * time.Minute, Expressions: []Expression{
-			{Name: "in", Metric: "ifHCInOctets", Format: "rate(ifHCInOctets{%s}[%ds]) * 8", Unit: "bits_per_second", Source: "ifHCInOctets"},
-			{Name: "out", Metric: "ifHCOutOctets", Format: "rate(ifHCOutOctets{%s}[%ds]) * 8", Unit: "bits_per_second", Source: "ifHCOutOctets"},
-		}},
+		Scope: ScopePort, Action: auth.ActionMetricsRead, Window: 5 * time.Minute, Expressions: trafficExpressions()},
 	"interface_errors": {Name: "interface_errors", Description: "interface error rate (errors/s)",
 		Scope: ScopePort, Action: auth.ActionMetricsRead, Window: 5 * time.Minute, Expressions: []Expression{
 			{Name: "in", Metric: "ifInErrors", Format: "rate(ifInErrors{%s}[%ds])", Unit: "errors_per_second", Source: "ifInErrors"},
@@ -160,51 +193,16 @@ var Templates = map[string]Template{
 		}},
 	"switch_port_traffic": {Name: "switch_port_traffic", Description: "switch port throughput (bits/s) from V1 infra-switch-ifmib (30 s scrape)",
 		Scope: ScopePort, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "infra-switch-ifmib"}, TargetLabel: "target_ip",
-		Window: 2 * time.Minute, Expressions: []Expression{
-			{Name: "in", Metric: "ifHCInOctets", Format: "rate(ifHCInOctets{%s}[%ds]) * 8", Unit: "bits_per_second", Source: "ifHCInOctets"},
-			{Name: "out", Metric: "ifHCOutOctets", Format: "rate(ifHCOutOctets{%s}[%ds]) * 8", Unit: "bits_per_second", Source: "ifHCOutOctets"},
-			{Name: "in_raw", Metric: "ifHCInOctets", Format: "ifHCInOctets{%s}", Unit: "octets_counter_raw", Source: "ifHCInOctets"},
-			{Name: "out_raw", Metric: "ifHCOutOctets", Format: "ifHCOutOctets{%s}", Unit: "octets_counter_raw", Source: "ifHCOutOctets"},
-			// The raw values' own sample times (B1-R01): an instant selector
-			// repeats the newest sample for up to the lookback, so the
-			// evaluation instant is not the collection time. A reader pairs
-			// each raw value with its sample time and drops repeats (the
-			// reference is CounterSamples in rawcounter_test.go).
-			{Name: "in_raw_at", Metric: "ifHCInOctets", Format: "timestamp(ifHCInOctets{%s})", Unit: "unix_seconds_sample_time", Source: "ifHCInOctets"},
-			{Name: "out_raw_at", Metric: "ifHCOutOctets", Format: "timestamp(ifHCOutOctets{%s})", Unit: "unix_seconds_sample_time", Source: "ifHCOutOctets"},
-		}},
+		Window: 2 * time.Minute, Expressions: append(trafficExpressions(), rawCounterExpressions()...)},
 	"switch_port_health": {Name: "switch_port_health", Description: "switch/SVI port raw counters, operational status, errors and discards from V1 infra-switch-ifmib",
 		Scope: ScopePort, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "infra-switch-ifmib"}, TargetLabel: "target_ip",
-		Window: 2 * time.Minute, Expressions: []Expression{
-			{Name: "in_raw", Metric: "ifHCInOctets", Format: "ifHCInOctets{%s}", Unit: "octets_counter_raw", Source: "ifHCInOctets"},
-			{Name: "out_raw", Metric: "ifHCOutOctets", Format: "ifHCOutOctets{%s}", Unit: "octets_counter_raw", Source: "ifHCOutOctets"},
-			{Name: "in_raw_at", Metric: "ifHCInOctets", Format: "timestamp(ifHCInOctets{%s})", Unit: "unix_seconds_sample_time", Source: "ifHCInOctets"},
-			{Name: "out_raw_at", Metric: "ifHCOutOctets", Format: "timestamp(ifHCOutOctets{%s})", Unit: "unix_seconds_sample_time", Source: "ifHCOutOctets"},
-			{Name: "oper_status", Metric: "ifOperStatus", Format: "ifOperStatus{%s}", Unit: "if_oper_status", Source: "ifOperStatus"},
-			{Name: "in_errors", Metric: "ifInErrors", Format: "rate(ifInErrors{%s}[%ds])", Unit: "errors_per_second", Source: "ifInErrors"},
-			{Name: "out_errors", Metric: "ifOutErrors", Format: "rate(ifOutErrors{%s}[%ds])", Unit: "errors_per_second", Source: "ifOutErrors"},
-			{Name: "in_discards", Metric: "ifInDiscards", Format: "rate(ifInDiscards{%s}[%ds])", Unit: "discards_per_second", Source: "ifInDiscards"},
-			{Name: "out_discards", Metric: "ifOutDiscards", Format: "rate(ifOutDiscards{%s}[%ds])", Unit: "discards_per_second", Source: "ifOutDiscards"},
-		}},
+		Window: 2 * time.Minute, Expressions: portHealthExpressions()},
 	"firewall_interface_traffic": {Name: "firewall_interface_traffic", Description: "firewall interface throughput (bits/s) from V1 firewall-snmp (address in instance)",
 		Scope: ScopePort, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "firewall-snmp"}, TargetLabel: "instance",
-		Window: time.Minute, Expressions: []Expression{
-			{Name: "in", Metric: "ifHCInOctets", Format: "rate(ifHCInOctets{%s}[%ds]) * 8", Unit: "bits_per_second", Source: "ifHCInOctets"},
-			{Name: "out", Metric: "ifHCOutOctets", Format: "rate(ifHCOutOctets{%s}[%ds]) * 8", Unit: "bits_per_second", Source: "ifHCOutOctets"},
-		}},
+		Window: time.Minute, Expressions: trafficExpressions()},
 	"firewall_interface_raw": {Name: "firewall_interface_raw", Description: "firewall WAN/Tunnel interface raw counters, operational status, errors and discards from V1 firewall-snmp",
 		Scope: ScopePort, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "firewall-snmp"}, TargetLabel: "instance",
-		Window: time.Minute, Expressions: []Expression{
-			{Name: "in_raw", Metric: "ifHCInOctets", Format: "ifHCInOctets{%s}", Unit: "octets_counter_raw", Source: "ifHCInOctets"},
-			{Name: "out_raw", Metric: "ifHCOutOctets", Format: "ifHCOutOctets{%s}", Unit: "octets_counter_raw", Source: "ifHCOutOctets"},
-			{Name: "in_raw_at", Metric: "ifHCInOctets", Format: "timestamp(ifHCInOctets{%s})", Unit: "unix_seconds_sample_time", Source: "ifHCInOctets"},
-			{Name: "out_raw_at", Metric: "ifHCOutOctets", Format: "timestamp(ifHCOutOctets{%s})", Unit: "unix_seconds_sample_time", Source: "ifHCOutOctets"},
-			{Name: "oper_status", Metric: "ifOperStatus", Format: "ifOperStatus{%s}", Unit: "if_oper_status", Source: "ifOperStatus"},
-			{Name: "in_errors", Metric: "ifInErrors", Format: "rate(ifInErrors{%s}[%ds])", Unit: "errors_per_second", Source: "ifInErrors"},
-			{Name: "out_errors", Metric: "ifOutErrors", Format: "rate(ifOutErrors{%s}[%ds])", Unit: "errors_per_second", Source: "ifOutErrors"},
-			{Name: "in_discards", Metric: "ifInDiscards", Format: "rate(ifInDiscards{%s}[%ds])", Unit: "discards_per_second", Source: "ifInDiscards"},
-			{Name: "out_discards", Metric: "ifOutDiscards", Format: "rate(ifOutDiscards{%s}[%ds])", Unit: "discards_per_second", Source: "ifOutDiscards"},
-		}},
+		Window: time.Minute, Expressions: portHealthExpressions()},
 	"firewall_uptime_raw": {Name: "firewall_uptime_raw", Description: "raw sysUpTime (TimeTicks, 1/100 s) for firewall VIP from V1 infra-fw-snmp",
 		Scope: ScopeDevice, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "infra-fw-snmp"}, TargetLabel: "target_ip",
 		Expressions: []Expression{
