@@ -38,6 +38,26 @@ type pendingTexts struct {
 	title, sub, lead, device, ip, offline, at, keep, del, dry, none           string
 	doneTitle, deleted, dryDeleted, kept, failed, at2, busy, busyToast, toast string
 	day, hour, minute, sep                                                    string
+	notes                                                                     map[string]string
+}
+
+// Notes a pending-deletion answer can carry when a press changed nothing
+// (PendingNote); the device notes take the device name as %s.
+const (
+	NoteNotConfigured = "not_configured"
+	NoteForbidden     = "forbidden"
+	NotePreflight     = "preflight"
+	NoteConflict      = "conflict"
+	NoteDeleteFailed  = "delete_failed"
+	NoteExpired       = "expired"
+	NoteDeleting      = "deleting"
+	NoteOnlineAgain   = "online_again"
+	NoteUnconfirmed   = "unconfirmed"
+)
+
+// PendingNote is the localized note kind; args fill the device note's %s.
+func PendingNote(lang, kind string, args ...any) string {
+	return fmt.Sprintf(pendingTextsFor(lang).notes[kind], args...)
 }
 
 var pendingZH = pendingTexts{
@@ -51,6 +71,17 @@ var pendingZH = pendingTexts{
 	kept:       "🟢 已保留：%s，继续监控，48 小时后仍离线会再次询问", failed: "⚠️ %s", at2: "处理时间：%s",
 	busy: "⏳ 正在删除 %s，结果稍后发到群里。", busyToast: "已收到，正在处理", toast: "已处理",
 	day: "%d 天", hour: "%d 小时", minute: "%d 分钟", sep: "",
+	notes: map[string]string{
+		NoteNotConfigured: "配置里已经没有这台设备，本次未修改。",
+		NoteForbidden:     "执行删除的账号没有修改这个配置的权限，本次未修改。",
+		NotePreflight:     "移除后的配置没有通过预检，本次未修改，请到 V2 查看。",
+		NoteConflict:      "配置同时被修改了，本次未修改，请重试。",
+		NoteDeleteFailed:  "删除没有完成，本次未修改，请稍后再试。",
+		NoteExpired:       "本次确认信息已失效，请发「待删除设备」刷新列表后重试。",
+		NoteDeleting:      "这台设备正在删除，请等结果发到群里。",
+		NoteOnlineAgain:   "%s 当前在线，已取消删除并恢复正常监控。",
+		NoteUnconfirmed:   "暂时无法确认 %s 仍然离线，本次未删除，请稍后再试。",
+	},
 }
 
 var pendingEN = pendingTexts{
@@ -64,6 +95,17 @@ var pendingEN = pendingTexts{
 	kept:       "🟢 Kept %s; monitoring continues and it is asked again after 48 hours offline", failed: "⚠️ %s", at2: "Handled at: %s",
 	busy: "⏳ Deleting %s; the result follows in the group.", busyToast: "Received, working on it", toast: "Done",
 	day: "%dd", hour: "%dh", minute: "%dm", sep: " ",
+	notes: map[string]string{
+		NoteNotConfigured: "The device is no longer in the configuration; nothing was changed.",
+		NoteForbidden:     "The account set to delete devices cannot change this configuration; nothing was changed.",
+		NotePreflight:     "The configuration check did not pass after removing the device; nothing was changed. Check it in V2.",
+		NoteConflict:      "The configuration changed at the same time; nothing was changed. Please try again.",
+		NoteDeleteFailed:  "The deletion failed; nothing was changed. Please try again later.",
+		NoteExpired:       "This confirmation has expired. Send \"pending delete\" to refresh the list and try again.",
+		NoteDeleting:      "This device is being deleted; the result follows in the group.",
+		NoteOnlineAgain:   "%s is online again; the deletion was cancelled.",
+		NoteUnconfirmed:   "Cannot confirm that %s is still offline; nothing was deleted. Please try again later.",
+	},
 }
 
 func pendingTextsFor(lang string) pendingTexts { return pick(lang, pendingZH, pendingEN) }

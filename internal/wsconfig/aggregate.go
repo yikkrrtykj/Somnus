@@ -204,23 +204,14 @@ func Default() Aggregate {
 	}
 }
 
-// legacySettings is the schema 1 body (V2.0-A workspace.Settings).
-type legacySettings struct {
-	EventName    string  `json:"event_name"`
-	StageLayout  string  `json:"stage_layout"`
-	StageGroups  [][]int `json:"stage_groups"`
-	RemoteOB     Module  `json:"remote_ob"`
-	BusinessVLAN Module  `json:"business_vlan"`
-}
-
 // Decode reads a stored body of the given schema version. Schema 1 is
 // upgraded losslessly (existing Remote OB / Business VLAN switches and
 // mappings keep their values and source).
 func Decode(schema int, body []byte) (Aggregate, error) {
 	switch schema {
 	case 1:
-		var s legacySettings
-		if err := json.Unmarshal(body, &s); err != nil {
+		s, err := workspace.DecodeSettings(1, body)
+		if err != nil {
 			return Aggregate{}, err
 		}
 		a := Default()

@@ -165,6 +165,7 @@ func (a *App) runFeishuBot(ctx context.Context) {
 		conns:   map[string]context.CancelFunc{},
 	}
 	r.ctx = ctx
+	r.pending.warn = r.warn
 	tick := time.NewTicker(botPollInterval)
 	defer tick.Stop()
 	for {

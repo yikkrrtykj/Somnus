@@ -69,6 +69,9 @@ type pendingStore struct {
 	path string
 	mu   sync.Mutex
 	ws   map[string]map[string]*pendingEntry
+	// warn reports a failed save: a kept or notified mark that is not on
+	// disk is lost at the next restart (nil: not reported).
+	warn func(msg string, args ...any)
 }
 
 func newPendingStore(path string) *pendingStore {
@@ -91,6 +94,14 @@ func newPendingStore(path string) *pendingStore {
 }
 
 // saveLocked writes the file atomically (mu held).
+// persistLocked saves the marks and reports a failure; the in-memory state
+// stays authoritative until the next successful save.
+func (s *pendingStore) persistLocked() {
+	if err := s.saveLocked(); err != nil && s.warn != nil {
+		s.warn("feishu bot: pending deletion marks not saved", "path", s.path, "error", err.Error())
+	}
+}
+
 func (s *pendingStore) saveLocked() error {
 	if s.path == "" {
 		return nil
@@ -180,7 +191,7 @@ func (s *pendingStore) scan(ws string, events []notify.Event, dryRun bool, now t
 		s.ws[ws] = cur
 	}
 	if changed {
-		_ = s.saveLocked()
+		s.persistLocked()
 	}
 	return changed
 }
@@ -209,7 +220,7 @@ func (s *pendingStore) markNotified(ws, key, token string, at time.Time) {
 	defer s.mu.Unlock()
 	if p := s.ws[ws][key]; p != nil && p.Token == token {
 		p.NotifiedAt = at
-		_ = s.saveLocked()
+		s.persistLocked()
 	}
 }
 
@@ -261,7 +272,7 @@ func (s *pendingStore) settle(ws, key, token string, keep bool, now time.Time) {
 	} else {
 		delete(s.ws[ws], key)
 	}
-	_ = s.saveLocked()
+	s.persistLocked()
 }
 
 func pendingDevices(ws string, list []pendingEntry) []feishubot.PendingDevice {
@@ -318,34 +329,19 @@ func (a *App) removeDevice(ctx context.Context, ws, address, deleteAs, operator,
 
 // pendingFailure says in the card why a press did nothing.
 func pendingFailure(err error, lang string) string {
-	en := lang == "en-US"
 	e := apperr.As(err)
+	note := feishubot.NoteDeleteFailed
 	switch {
 	case e.Reason == wsconfig.ReasonDeviceNotConfigured:
-		if en {
-			return "The device is no longer in the configuration; nothing was changed."
-		}
-		return "配置里已经没有这台设备，本次未修改。"
+		note = feishubot.NoteNotConfigured
 	case e.Reason == "delete_as_unknown", e.Code == apperr.CodeForbidden:
-		if en {
-			return "The account set to delete devices cannot change this configuration; nothing was changed."
-		}
-		return "执行删除的账号没有修改这个配置的权限，本次未修改。"
+		note = feishubot.NoteForbidden
 	case e.Reason == wsconfig.ReasonPreflightFailed:
-		if en {
-			return "The configuration check did not pass after removing the device; nothing was changed. Check it in V2."
-		}
-		return "移除后的配置没有通过预检，本次未修改，请到 V2 查看。"
+		note = feishubot.NotePreflight
 	case e.Reason == wsconfig.ReasonRevisionConflict, e.Code == apperr.CodeConflict:
-		if en {
-			return "The configuration changed at the same time; nothing was changed. Please try again."
-		}
-		return "配置同时被修改了，本次未修改，请重试。"
+		note = feishubot.NoteConflict
 	}
-	if en {
-		return "The deletion failed; nothing was changed. Please try again later."
-	}
-	return "删除没有完成，本次未修改，请稍后再试。"
+	return feishubot.PendingNote(lang, note)
 }
 
 // Current Ping states of an address.
@@ -454,10 +450,7 @@ func (r *botRunner) handleCard(ctx context.Context, a feishubot.CardAction) map[
 	}
 	r.mu.Unlock()
 	now := r.now()
-	expired := "本次确认信息已失效，请发「待删除设备」刷新列表后重试。"
-	if lang == "en-US" {
-		expired = "This confirmation has expired. Send \"pending delete\" to refresh the list and try again."
-	}
+	expired := feishubot.PendingNote(lang, feishubot.NoteExpired)
 	if !ok || r.pending == nil {
 		return feishubot.PendingResponse(feishubot.OutcomeFailed, "", expired, lang, event, now, r.loc)
 	}
@@ -466,11 +459,7 @@ func (r *botRunner) handleCard(ctx context.Context, a feishubot.CardAction) map[
 	case claimExpired:
 		return feishubot.PendingResponse(feishubot.OutcomeFailed, "", expired, lang, event, now, r.loc)
 	case claimBusy:
-		msg := "这台设备正在删除，请等结果发到群里。"
-		if lang == "en-US" {
-			msg = "This device is being deleted; the result follows in the group."
-		}
-		return feishubot.PendingResponse(feishubot.OutcomeFailed, "", msg, lang, event, now, r.loc)
+		return feishubot.PendingResponse(feishubot.OutcomeFailed, "", feishubot.PendingNote(lang, feishubot.NoteDeleting), lang, event, now, r.loc)
 	}
 	// The mode is the one the pressed card promised.
 	dry := p.DryRun
@@ -494,18 +483,10 @@ func (r *botRunner) handleCard(ctx context.Context, a feishubot.CardAction) map[
 	switch {
 	case state == pingUpNow:
 		r.pending.settle(ws, key, token, true, now)
-		msg := device + " 当前在线，已取消删除并恢复正常监控。"
-		if lang == "en-US" {
-			msg = device + " is online again; the deletion was cancelled."
-		}
-		return feishubot.PendingResponse(feishubot.OutcomeFailed, device, msg, lang, event, now, r.loc)
+		return feishubot.PendingResponse(feishubot.OutcomeFailed, device, feishubot.PendingNote(lang, feishubot.NoteOnlineAgain, device), lang, event, now, r.loc)
 	case state != pingDownNow && !dry:
 		r.pending.release(ws, key, token)
-		msg := "暂时无法确认 " + device + " 仍然离线，本次未删除，请稍后再试。"
-		if lang == "en-US" {
-			msg = "Cannot confirm that " + device + " is still offline; nothing was deleted. Please try again later."
-		}
-		return feishubot.PendingResponse(feishubot.OutcomeFailed, device, msg, lang, event, now, r.loc)
+		return feishubot.PendingResponse(feishubot.OutcomeFailed, device, feishubot.PendingNote(lang, feishubot.NoteUnconfirmed, device), lang, event, now, r.loc)
 	}
 	type result struct {
 		outcome, msg string
