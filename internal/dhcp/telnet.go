@@ -407,41 +407,64 @@ func (t *telnetTransport) readNVTByte(deadline time.Time) (byte, error) {
 	}
 }
 
-// openTelnetSession connects over TCP, runs the Telnet login/enable dialogue,
-// and returns a unified cliSession.
-func openTelnetSession(ctx context.Context, dial Dialer, cfg Config, step time.Duration) (*cliSession, error) {
-	if cfg.Credentials.Password == "" {
-		return nil, fail(ErrNoPassword, "")
-	}
-	port := cfg.Port
-	if port == 0 {
-		port = 23
-	}
+// dialDevice opens the TCP connection to cfg's device (defPort when the
+// configuration names none) within one step, classifying a failure as a
+// timeout (the step or ctx ran out) or a connect error. It also returns
+// the address dialled.
+func dialDevice(ctx context.Context, dial Dialer, cfg Config, defPort int, step time.Duration) (net.Conn, string, error) {
 	if dial == nil {
 		d := net.Dialer{Timeout: step}
 		dial = d.DialContext
 	}
 	cctx, cancel := context.WithTimeout(ctx, step)
 	defer cancel()
-	c, err := dial(cctx, "tcp", net.JoinHostPort(cfg.Address, strconv.Itoa(port)))
+	addr := net.JoinHostPort(cfg.Address, strconv.Itoa(devicePort(cfg, defPort)))
+	conn, err := dial(cctx, "tcp", addr)
 	if err != nil {
 		if errors.Is(cctx.Err(), context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(ctx.Err(), context.Canceled) {
-			return nil, fail(ErrTimeout, "connect")
+			return nil, addr, fail(ErrTimeout, "connect")
 		}
-		return nil, fail(ErrConnect, err.Error())
+		return nil, addr, fail(ErrConnect, err.Error())
+	}
+	return conn, addr, nil
+}
+
+// devicePort is cfg's port, or defPort when it names none.
+func devicePort(cfg Config, defPort int) int {
+	if cfg.Port == 0 {
+		return defPort
+	}
+	return cfg.Port
+}
+
+// watchCtx unblocks conn (a deadline now) when ctx ends before done is
+// closed.
+func watchCtx(ctx context.Context, conn net.Conn, done <-chan struct{}) {
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = conn.SetDeadline(time.Now())
+		case <-done:
+		}
+	}()
+}
+
+// openTelnetSession connects over TCP, runs the Telnet login/enable dialogue,
+// and returns a unified cliSession.
+func openTelnetSession(ctx context.Context, dial Dialer, cfg Config, step time.Duration) (*cliSession, error) {
+	if cfg.Credentials.Password == "" {
+		return nil, fail(ErrNoPassword, "")
+	}
+	c, _, err := dialDevice(ctx, dial, cfg, 23, step)
+	if err != nil {
+		return nil, err
 	}
 	tr := &telnetTransport{conn: c, r: bufio.NewReader(c), step: step, closed: make(chan struct{})}
 	s := &cliSession{tr: tr, step: step}
 	if dl, ok := ctx.Deadline(); ok {
 		s.end = dl
 	}
-	go func() {
-		select {
-		case <-ctx.Done():
-			_ = c.SetDeadline(time.Now())
-		case <-tr.closed:
-		}
-	}()
+	watchCtx(ctx, c, tr.closed)
 	if err := telnetLogin(s, cfg.Credentials); err != nil {
 		s.close()
 		return nil, err
