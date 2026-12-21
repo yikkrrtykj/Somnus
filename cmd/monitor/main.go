@@ -232,7 +232,7 @@ func run(ctx context.Context, command string, args []string, stdin io.Reader, st
 		status.Policy = a.WALPolicy()
 		return json.NewEncoder(stdout).Encode(status)
 	case "workspace-create":
-		ws, err := a.Workspaces.Create(ctx, *wsID, *name, workspaceDefaults(), "cli", "cli", time.Now())
+		ws, err := a.Workspaces.Create(ctx, *wsID, *name, workspace.DefaultSettings(), "cli", "cli", time.Now())
 		if err != nil {
 			return err
 		}
@@ -362,8 +362,6 @@ func readLimited(path string, max int) ([]byte, error) {
 	}
 	return raw, nil
 }
-
-func workspaceDefaults() workspace.Settings { return workspace.DefaultSettings() }
 
 // reviewList prints every review of a workspace, page by page (bounded by
 // the page size; the number of reviews is bounded by MaxPendingReviews).

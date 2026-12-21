@@ -2,7 +2,6 @@ package infra
 
 import (
 	"math"
-	"sort"
 	"strconv"
 	"time"
 )
@@ -252,12 +251,7 @@ func portIncreases(addr string, series []Series, fetchErr string, now time.Time,
 	if len(judged) == 0 {
 		return Value{State: "unknown", Reason: "no_interface_counters"}
 	}
-	keys := make([]string, 0, len(bad))
-	for k := range bad {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	v := valueOf(float64(len(keys)), newest)
+	v := valueOf(float64(len(bad)), newest)
 	v.Reason = "ports_judged=" + strconv.Itoa(len(judged))
 	return v
 }

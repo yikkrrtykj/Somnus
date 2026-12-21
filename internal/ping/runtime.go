@@ -811,7 +811,7 @@ func (r *Runtime) Refresh(ctx context.Context, ws string) {
 	}
 
 	// DNS: resolve due targets (bounded) under ticket + runtime ConfigGen + PolicyDigest + active-WS fence.
-	if cfg.Custom.Enabled && len(customs) > 0 && r.resolveDue(ctx, st, cfg, gen, targets, customs, extra, preBind, hasAttr && srcErr["attribution"] == "") {
+	if cfg.Custom.Enabled && len(customs) > 0 && r.resolveDue(ctx, st, cfg, gen, targets, customs, preBind, hasAttr && srcErr["attribution"] == "") {
 		if c2, s2, rev2, err := r.o.Custom.Load(ctx, ws); err == nil {
 			customs, states, customRev = c2, s2, rev2
 			preBind, hasAttr, subs, addrs, winStart = resolveB0(customs, states)
@@ -822,7 +822,7 @@ func (r *Runtime) Refresh(ctx context.Context, ws string) {
 		}
 	}
 
-	cviews, ctargets, pubTargets := r.customTargets(st, cfg, customs, states, targets, extra, preBind, hasAttr && srcErr["attribution"] == "", now)
+	cviews, ctargets, pubTargets := r.customTargets(st, cfg, customs, states, targets, preBind, hasAttr && srcErr["attribution"] == "", now)
 	stitch(ws, ctargets, prior, preBind, hasAttr && srcErr["attribution"] == "")
 	targets = append(targets, ctargets...)
 	r.scope(ws, targets, extra, preBind, hasAttr, srcErr["attribution"], now)
@@ -1570,9 +1570,10 @@ func (r *Runtime) fetch(ctx context.Context, ts []Target, errs map[string]string
 }
 
 // buildCustomPolicy builds the address policy of one custom target, including
-// configured targets, player targets, other custom targets, cross-WS claims,
-// and B0 device holders in other Workspaces.
-func (r *Runtime) buildCustomPolicy(ws string, cfg Config, targets []Target, customs []CustomTarget, states map[string]DNSState, extra map[string]map[string]bool, b infra.Bindings, hasAttr bool, self string) AddressPolicy {
+// configured targets, player targets, other custom targets and B0 device
+// holders in other Workspaces. Other Workspaces' non-device static targets
+// do not block an independent custom-ping (it is isolated by custom_id).
+func (r *Runtime) buildCustomPolicy(ws string, cfg Config, targets []Target, customs []CustomTarget, states map[string]DNSState, b infra.Bindings, hasAttr bool, self string) AddressPolicy {
 	p := policy(cfg, targets, customs, states, self)
 	if hasAttr {
 		for addr, wsList := range b.Holders {
@@ -1585,7 +1586,6 @@ func (r *Runtime) buildCustomPolicy(ws string, cfg Config, targets []Target, cus
 			}
 		}
 	}
-	_ = extra // Other Workspaces' non-device static targets do not block independent custom-ping (isolated via custom_id).
 	return p
 }
 
@@ -1698,7 +1698,7 @@ func policy(cfg Config, targets []Target, customs []CustomTarget, states map[str
 // resolveDue resolves the due DNS targets of one Workspace (at most
 // MaxDNSInFlight at once, process wide). It reports whether any commit
 // was applied.
-func (r *Runtime) resolveDue(ctx context.Context, st *wsPing, cfg Config, gen int64, targets []Target, customs []CustomTarget, extra map[string]map[string]bool, b infra.Bindings, hasAttr bool) bool {
+func (r *Runtime) resolveDue(ctx context.Context, st *wsPing, cfg Config, gen int64, targets []Target, customs []CustomTarget, b infra.Bindings, hasAttr bool) bool {
 	ws := cfg.WorkspaceID
 	now := r.o.Now().UTC()
 	// An answer this process has not verified (restart_pending) is
@@ -1788,9 +1788,9 @@ func (r *Runtime) resolveDue(ctx context.Context, st *wsPing, cfg Config, gen in
 			if !ok {
 				return AddressPolicy{}, false
 			}
-			return r.buildCustomPolicy(ws, curCfg, targets, latestCustoms, states, extra, bd, hasAttr, d.tk.TargetID), true
+			return r.buildCustomPolicy(ws, curCfg, targets, latestCustoms, states, bd, hasAttr, d.tk.TargetID), true
 		}
-		pol := r.buildCustomPolicy(ws, cfg, targets, latestCustoms, states, extra, bd, hasAttr, d.tk.TargetID)
+		pol := r.buildCustomPolicy(ws, cfg, targets, latestCustoms, states, bd, hasAttr, d.tk.TargetID)
 		s, outcome, err := r.o.Custom.CommitWithFence(ctx, d.tk, d.ans, pol, fence)
 		if err != nil {
 			continue
@@ -1831,7 +1831,7 @@ func stampPtr(t time.Time) *string {
 // while its answer is valid; after a restart it is DNS_STALE
 // (restart_pending) until re-resolved. IPv4 targets are also re-checked
 // against the current workspace address policy on every refresh.
-func (r *Runtime) customTargets(st *wsPing, cfg Config, customs []CustomTarget, states map[string]DNSState, targets []Target, extra map[string]map[string]bool, b infra.Bindings, hasAttr bool, now time.Time) ([]CustomView, []Target, []PublishTarget) {
+func (r *Runtime) customTargets(st *wsPing, cfg Config, customs []CustomTarget, states map[string]DNSState, targets []Target, b infra.Bindings, hasAttr bool, now time.Time) ([]CustomView, []Target, []PublishTarget) {
 	var views []CustomView
 	var ts []Target
 	var pub []PublishTarget

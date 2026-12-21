@@ -42,7 +42,7 @@ type FiberDevice struct {
 
 type fiberTexts struct {
 	title, details, checked, sensors, inactive, issues, result, ok, failed string
-	critical, warning, item, end, next, more, unknownPort                  string
+	critical, warning, item, end, next, more, unknownPort, sep             string
 }
 
 var fiberZH = fiberTexts{
@@ -50,7 +50,7 @@ var fiberZH = fiberTexts{
 	checked: "**检查设备：** %d 台", sensors: "✅ **已检查光功率：** %d 项", inactive: "⏭️ **未接线/无入光：** %d 项（已忽略）",
 	issues: "⚠️ **发现异常：** %d 项", result: "结果：发现 %d 项低于 %g dBm", ok: "结果：未发现低于 %g dBm 的光功率",
 	failed: "未读取成功：%d 台（%s）", critical: "🚨 **严重（< %g dBm）**", warning: "⚠️ **警告（%g 至 %g dBm）**",
-	item: "• **%s**\n  %s：`%.2f dBm`", end: "✅ 明细结束", next: "下页继续…", more: "另有 %d 项未展开。", unknownPort: "未知接口",
+	item: "• **%s**\n  %s：`%.2f dBm`", end: "✅ 明细结束", next: "下页继续…", more: "另有 %d 项未展开。", unknownPort: "未知接口", sep: "、",
 }
 
 var fiberEN = fiberTexts{
@@ -58,7 +58,7 @@ var fiberEN = fiberTexts{
 	checked: "**Devices checked:** %d", sensors: "✅ **Optics checked:** %d", inactive: "⏭️ **Not connected / no light:** %d (ignored)",
 	issues: "⚠️ **Problems:** %d", result: "Result: %d below %g dBm", ok: "Result: nothing below %g dBm",
 	failed: "Not read: %d (%s)", critical: "🚨 **Critical (< %g dBm)**", warning: "⚠️ **Warning (%g to %g dBm)**",
-	item: "• **%s**\n  %s: `%.2f dBm`", end: "✅ End of details", next: "Continued on the next card…", more: "%d more not shown.", unknownPort: "unknown port",
+	item: "• **%s**\n  %s: `%.2f dBm`", end: "✅ End of details", next: "Continued on the next card…", more: "%d more not shown.", unknownPort: "unknown port", sep: ", ",
 }
 
 type fiberIssue struct {
@@ -74,10 +74,7 @@ type fiberIssue struct {
 // value are skipped; a sensor whose port is not up, or at or below
 // FiberNoSignalDBM, counts as not connected.
 func FiberCards(devices []FiberDevice, lang, event string) []map[string]any {
-	t := fiberZH
-	if lang == "en-US" {
-		t = fiberEN
-	}
+	t := pick(lang, fiberZH, fiberEN)
 	checked, inactive := 0, 0
 	var issues []fiberIssue
 	var failed []string
@@ -116,11 +113,7 @@ func FiberCards(devices []FiberDevice, lang, event string) []map[string]any {
 	}
 	if len(failed) > 0 {
 		sort.Strings(failed)
-		sep := "、"
-		if lang == "en-US" {
-			sep = ", "
-		}
-		summary = append(summary, fmt.Sprintf(t.failed, len(failed), strings.Join(failed[:min(8, len(failed))], sep)))
+		summary = append(summary, fmt.Sprintf(t.failed, len(failed), strings.Join(failed[:min(8, len(failed))], t.sep)))
 	}
 	color := colorGreen
 	if len(issues) > 0 || len(failed) > 0 {

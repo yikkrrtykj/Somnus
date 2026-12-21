@@ -528,10 +528,8 @@ func Validate(w WorkspaceFile) (Config, error) {
 		c.Wireless = wl
 	}
 	if w.ICMP != nil {
-		for _, v := range []*float64{w.ICMP.LossPct} {
-			if v != nil && !(*v > 0 && *v <= 100) {
-				return c, errors.New("icmp loss_pct must be in (0, 100]")
-			}
+		if v := w.ICMP.LossPct; v != nil && !(*v > 0 && *v <= 100) {
+			return c, errors.New("icmp loss_pct must be in (0, 100]")
 		}
 		if v := w.ICMP.RTTMs; v != nil && !(*v > 0 && *v <= 60000) {
 			return c, errors.New("icmp rtt_ms must be in (0, 60000]")

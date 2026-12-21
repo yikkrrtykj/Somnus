@@ -20,6 +20,7 @@ import (
 	"fmt"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/iperf"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 )
 
 // SchemaVersion is the aggregate document version. Schema 1 bodies (V2.0-A
@@ -30,33 +31,12 @@ const SchemaVersion = 2
 const MaxBytes = 1 << 20
 
 // Module is a Workspace feature switch with its mappings (Remote OB tunnel
-// and Business VLAN display; schema 1 compatible).
-type Module struct {
-	Enabled  bool      `json:"enabled"`
-	Mappings []Mapping `json:"mappings"`
-	// Source records whether the state came from a V1 import, a V2 default
-	// or an operator.
-	Source string `json:"source"`
-}
+// and Business VLAN display; schema 1 compatible): the workspace type,
+// whose Source here also records an operator's change.
+type Module = workspace.Module
 
 // Mapping is one configured interface mapping.
-type Mapping struct {
-	Name      string `json:"name"`
-	Target    string `json:"target"`
-	Interface string `json:"interface"`
-	Label     string `json:"label,omitempty"`
-}
-
-// Status is disabled, unconfigured (enabled without mappings) or configured.
-func (m Module) Status() string {
-	switch {
-	case !m.Enabled:
-		return "disabled"
-	case len(m.Mappings) == 0:
-		return "unconfigured"
-	}
-	return "configured"
-}
+type Mapping = workspace.Mapping
 
 // Basics are the descriptive settings.
 type Basics struct {

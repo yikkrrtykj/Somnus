@@ -1041,7 +1041,8 @@ func TestSigkillDuringBackupLeavesNoPlaintext(t *testing.T) {
 	root := filepath.Join(dir, "backups")
 	keyDir := filepath.Join(dir, "keys")
 	keys := keyring(t, keyDir)
-	s := openStore(t, dbPath, Options{})
+	// Seeding 8000 rows in one write exceeds the 5s default timeout under -race.
+	s := openStore(t, dbPath, Options{WriteTimeout: time.Minute})
 	seedMarker(t, s, 8000) // ~2 MB so a kill can land inside each backup phase
 	// Calibrate kill points to this machine (the race detector slows backups
 	// several-fold): spread them from start-up to well past one backup.

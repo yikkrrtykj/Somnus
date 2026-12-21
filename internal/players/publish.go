@@ -1,7 +1,6 @@
 package players
 
 import (
-	"encoding/json"
 	"sort"
 	"strconv"
 
@@ -62,13 +61,9 @@ func FileSD(ws string, ts []ping.Target) ([]byte, error) {
 		}
 		return filtered[i].Address < filtered[j].Address
 	})
-	type group struct {
-		Targets []string          `json:"targets"`
-		Labels  map[string]string `json:"labels"`
-	}
-	out := make([]group, 0, len(filtered))
+	out := make([]filesd.Group, 0, len(filtered))
 	for _, t := range filtered {
-		out = append(out, group{
+		out = append(out, filesd.Group{
 			Targets: []string{t.Address},
 			Labels: map[string]string{
 				"job":                 infra.PlayerPingJob,
@@ -79,11 +74,7 @@ func FileSD(ws string, ts []ping.Target) ([]byte, error) {
 			},
 		})
 	}
-	b, err := json.MarshalIndent(out, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	return append(b, '\n'), nil
+	return filesd.Encode(out)
 }
 
 // Publish atomically replaces ws's player target file (or removes it when empty).

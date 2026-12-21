@@ -800,38 +800,23 @@ type Event struct {
 
 // Events lists the newest events of ws (open first).
 func (s *Service) Events(ctx context.Context, ws string, limit int) ([]Event, error) {
-	limit = clampLimit(limit)
-	out := []Event{}
-	err := s.Store.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT e.id, e.key, e.category, e.subject, e.detail, e.problem_since, e.opened_at, e.resolved_at, e.resolution, coalesce(s.phase, '')
-			FROM alert_events e LEFT JOIN alert_states s ON s.workspace_id=e.workspace_id AND s.event_id=e.id
-			WHERE e.workspace_id=? ORDER BY (e.resolved_at IS NULL) DESC, e.opened_at DESC, e.rowid DESC LIMIT ?`, ws, limit)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var e Event
-			var detail string
-			if err := rows.Scan(&e.ID, &e.Key, &e.Category, &e.Subject, &detail, &e.ProblemSince, &e.OpenedAt, &e.ResolvedAt, &e.Resolution, &e.Phase); err != nil {
-				return err
-			}
-			_ = json.Unmarshal([]byte(detail), &e.Detail)
-			out = append(out, e)
-		}
-		return rows.Err()
-	})
-	return out, err
+	return s.queryEvents(ctx, `WHERE e.workspace_id=? ORDER BY (e.resolved_at IS NULL) DESC, e.opened_at DESC, e.rowid DESC LIMIT ?`, ws, clampLimit(limit))
 }
 
 // OpenEvents lists every open event of one category of ws, oldest problem
 // first (the Feishu pending-deletion scan reads the firing ones).
 func (s *Service) OpenEvents(ctx context.Context, ws, category string) ([]Event, error) {
+	return s.queryEvents(ctx, `WHERE e.workspace_id=? AND e.category=? AND e.resolved_at IS NULL ORDER BY e.problem_since, e.rowid`, ws, category)
+}
+
+// queryEvents lists events with their phase, filtered and ordered by where
+// (a fixed clause with placeholders for args).
+func (s *Service) queryEvents(ctx context.Context, where string, args ...any) ([]Event, error) {
 	out := []Event{}
 	err := s.Store.Read(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `SELECT e.id, e.key, e.category, e.subject, e.detail, e.problem_since, e.opened_at, e.resolved_at, e.resolution, coalesce(s.phase, '')
 			FROM alert_events e LEFT JOIN alert_states s ON s.workspace_id=e.workspace_id AND s.event_id=e.id
-			WHERE e.workspace_id=? AND e.category=? AND e.resolved_at IS NULL ORDER BY e.problem_since, e.rowid`, ws, category)
+			`+where, args...)
 		if err != nil {
 			return err
 		}

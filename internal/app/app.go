@@ -128,29 +128,24 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 		owner.release()
 		return nil, fmt.Errorf("open storage: %w", err)
 	}
-	if mode == ModeServe {
-		if err := owner.settle(); err != nil {
-			store.Close()
-			owner.release()
-			return nil, err
-		}
-	}
 	closeAll := func() {
 		store.Close()
 		owner.release()
 	}
+	if mode == ModeServe {
+		if err := owner.settle(); err != nil {
+			closeAll()
+			return nil, err
+		}
+	}
 	keys, err := backupkey.Open(cfg.KeyDir(), cfg.BackupKeyID, cfg.RevokedBackupKeys)
 	if err != nil {
-		store.Close()
-		owner.release()
+		closeAll()
 		return nil, fmt.Errorf("open backup keys: %w", err)
 	}
-	authService, err := auth.NewService(store, auth.Options{
-		IdleTimeout: cfg.SessionIdleTimeout.D(), AbsoluteTimeout: cfg.SessionAbsoluteTimeout.D(),
-		KioskMaxTTL: cfg.KioskMaxTTL.D(), KioskSessionTTL: cfg.KioskSessionTTL.D(),
-		MaxFailures: cfg.LoginMaxFailures, Lockout: cfg.LoginLockout.D(),
-		Guard: auth.GuardOptions{ClientBurst: cfg.LoginClientBurst, ClientRefill: cfg.LoginClientRefill.D()},
-	})
+	authOpts := authOptions(cfg)
+	authOpts.Guard = auth.GuardOptions{ClientBurst: cfg.LoginClientBurst, ClientRefill: cfg.LoginClientRefill.D()}
+	authService, err := auth.NewService(store, authOpts)
 	if err != nil {
 		closeAll()
 		return nil, err
@@ -520,11 +515,7 @@ func OpenRecoveryAudit(ctx context.Context, cfg config.Config) (*auth.Service, f
 		owner.release()
 		return nil, nil, err
 	}
-	svc, err := auth.NewService(store, auth.Options{
-		IdleTimeout: cfg.SessionIdleTimeout.D(), AbsoluteTimeout: cfg.SessionAbsoluteTimeout.D(),
-		KioskMaxTTL: cfg.KioskMaxTTL.D(), KioskSessionTTL: cfg.KioskSessionTTL.D(),
-		MaxFailures: cfg.LoginMaxFailures, Lockout: cfg.LoginLockout.D(),
-	})
+	svc, err := auth.NewService(store, authOptions(cfg))
 	if err != nil {
 		store.Close()
 		owner.release()
@@ -554,5 +545,15 @@ func scrubImportSecrets(ctx context.Context, store *storage.Store, authService *
 	}
 	if err != nil {
 		logger.Warn("stored V1 import scrub incomplete", "error", err.Error())
+	}
+}
+
+// authOptions are the session and login settings of cfg (the login guard
+// is added by Open only).
+func authOptions(cfg config.Config) auth.Options {
+	return auth.Options{
+		IdleTimeout: cfg.SessionIdleTimeout.D(), AbsoluteTimeout: cfg.SessionAbsoluteTimeout.D(),
+		KioskMaxTTL: cfg.KioskMaxTTL.D(), KioskSessionTTL: cfg.KioskSessionTTL.D(),
+		MaxFailures: cfg.LoginMaxFailures, Lockout: cfg.LoginLockout.D(),
 	}
 }
