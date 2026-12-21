@@ -1,13 +1,13 @@
 package snmp
 
 import (
+	"cmp"
 	"context"
 	"net/netip"
-	"sort"
+	"slices"
+	"strings"
 	"sync"
 	"time"
-
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
 )
 
 // DefaultMaxARPRows bounds one ARP table SNMP walk when Collector.MaxARPRows is unset.
@@ -28,7 +28,7 @@ func (c Collector) arp(ctx context.Context, s *Session, r *Report) {
 		maxRows = DefaultMaxARPRows
 	}
 	physTable := true
-	t := walkColumns(ctx, s, maxRows, oidIPNetToPhysicalPhysAddress, oidIPNetToPhysicalType)
+	t := walkColumnRows(ctx, s, maxRows, oidIPNetToPhysicalPhysAddress, oidIPNetToPhysicalType)
 	var entries []ARPEntry
 	bad := 0
 	var sawIPv4, sawOther bool
@@ -37,69 +37,67 @@ func (c Collector) arp(ctx context.Context, s *Session, r *Report) {
 	}
 	if t.status == SectionEmpty || (t.status == SectionComplete && !sawIPv4 && sawOther) {
 		physTable = false
-		t = walkColumns(ctx, s, maxRows, oidIPNetToMediaPhysAddress, oidIPNetToMediaType)
+		t = walkColumnRows(ctx, s, maxRows, oidIPNetToMediaPhysAddress, oidIPNetToMediaType)
 		entries, bad, _, _ = c.parseARPTbl(t, false, r)
 	} else if t.status != SectionComplete && t.status != SectionEmpty {
 		entries, bad, _, _ = c.parseARPTbl(t, physTable, r)
 	}
 	r.ARP = entries
-	c.finish(r, CapARP, t, len(r.ARP), bad)
+	c.finish(r, CapARP, t.meta(), len(r.ARP), bad)
 }
 
-func (c Collector) parseARPTbl(t table, physTable bool, r *Report) (out []ARPEntry, bad int, sawIPv4, sawOther bool) {
+func (c Collector) parseARPTbl(t columns, physTable bool, r *Report) (out []ARPEntry, bad int, sawIPv4, sawOther bool) {
 	srcName := "ip_net_to_media"
 	if physTable {
 		srcName = "ip_net_to_physical"
 	}
-	for _, idx := range sortedIndexes(t.rows) {
-		row := t.rows[idx]
-		o, _ := ParseOID(idx)
+	t.each(func(o OID, row []Varbind, has []bool) {
 		var ifIndex int
 		var ip netip.Addr
 		if physTable {
 			if len(o) < 4 || o[0] == 0 {
 				bad++
-				continue
+				return
 			}
 			if o[1] != 1 { // skip non-IPv4 (e.g. IPv6) cleanly
 				sawOther = true
-				continue
+				return
 			}
 			sawIPv4 = true
 			if o[2] != 4 || len(o) != 7 || o[3] > 255 || o[4] > 255 || o[5] > 255 || o[6] > 255 {
 				bad++
-				continue
+				return
 			}
 			ifIndex = int(o[0])
 			ip = netip.AddrFrom4([4]byte{byte(o[3]), byte(o[4]), byte(o[5]), byte(o[6])})
 		} else {
 			if len(o) != 5 || o[0] == 0 || o[1] > 255 || o[2] > 255 || o[3] > 255 || o[4] > 255 {
 				bad++
-				continue
+				return
 			}
 			ifIndex = int(o[0])
 			ip = netip.AddrFrom4([4]byte{byte(o[1]), byte(o[2]), byte(o[3]), byte(o[4])})
 		}
 		if ip.IsMulticast() || ip.IsUnspecified() || ip == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
 			r.ARPInvalid++
-			continue
+			return
 		}
 		typ, okT := intOf(row[1])
 		if okT && typ == 2 { // invalid(2)
 			r.ARPInvalid++
-			continue
+			return
 		}
-		v, okV := row[0]
+		v, okV := row[0], has[0]
 		mac := ""
 		if okV && v.Kind == KindOctets {
-			mac = identity.NormalizeMAC(macText(v.Bytes))
+			mac = normMAC(macText(v.Bytes))
 		}
-		if mac == "" || !identity.UsableChassisMAC(mac) {
+		if mac == "" || !usableMAC(mac) {
 			r.ARPInvalid++
-			continue
+			return
 		}
 		out = append(out, ARPEntry{IP: ip.String(), MAC: mac, IfIndex: ifIndex, Type: typ, Source: srcName})
-	}
+	})
 	return out, bad, sawIPv4, sawOther
 }
 
@@ -225,11 +223,18 @@ func (c *ARPCache) removeEntry(d *arpDevice, k arpKey) {
 	c.total--
 }
 
+// clear removes every entry of d: the counts removeEntry keeps, adjusted
+// once (the cache keeps no index to update per entry).
 func (c *ARPCache) clear(d *arpDevice) int {
 	n := len(d.entries)
-	for k := range d.entries {
-		c.removeEntry(d, k)
+	if n == 0 {
+		return 0
 	}
+	clear(d.entries)
+	if c.perWS[d.ws] -= n; c.perWS[d.ws] <= 0 {
+		delete(c.perWS, d.ws)
+	}
+	c.total -= n
 	return n
 }
 
@@ -279,6 +284,9 @@ func (c *ARPCache) Update(ws, address string, attr FDBAttribution, readAt time.T
 		return UpdateResult{Late: true, Entries: len(d.entries)}
 	}
 	res := UpdateResult{Applied: true}
+	// replaced: the record was emptied, so every entry left was seen by
+	// this read and none can be expired below.
+	replaced := true
 	switch {
 	case !d.attr.same(attr) && len(d.entries) > 0:
 		res.Discarded = c.clear(d)
@@ -291,16 +299,17 @@ func (c *ARPCache) Update(ws, address string, attr FDBAttribution, readAt time.T
 		d.complete = complete
 	default:
 		d.complete = false
+		replaced = false
 	}
 	d.attr, d.readAt = attr, readAt
 	wsCap := c.workspaceShare(ws)
 	for _, e := range entries {
 		ip, err := netip.ParseAddr(e.IP)
-		mac := identity.NormalizeMAC(e.MAC)
-		if err != nil || !ip.Is4() || ip.IsMulticast() || ip.IsUnspecified() || !identity.UsableChassisMAC(mac) {
+		mac := normMAC(e.MAC)
+		if err != nil || !ip.Is4() || ip.IsMulticast() || ip.IsUnspecified() || !usableMAC(mac) {
 			continue
 		}
-		k := arpKey{ip: ip.String(), ifIndex: e.IfIndex}
+		k := arpKey{ip: ipText(ip, e.IP), ifIndex: e.IfIndex}
 		v := arpSeen{mac: mac, seen: readAt}
 		if old, exists := d.entries[k]; exists {
 			if old.mac != v.mac {
@@ -325,14 +334,27 @@ func (c *ARPCache) Update(ws, address string, attr FDBAttribution, readAt time.T
 		d.truncated = true
 		d.complete = false
 	}
-	for k, v := range d.entries {
-		if readAt.Sub(v.seen) > c.maxAge {
-			c.removeEntry(d, k)
-			c.stats.Expired++
+	if !replaced || c.maxAge < 0 {
+		for k, v := range d.entries {
+			if readAt.Sub(v.seen) > c.maxAge {
+				c.removeEntry(d, k)
+				c.stats.Expired++
+			}
 		}
 	}
 	res.Truncated, res.Entries = d.truncated, len(d.entries)
 	return res
+}
+
+// ipText is ip.String(), reusing text when it already is that form (the
+// collector writes canonical IPv4 text), so a refresh does not allocate a
+// key string per entry.
+func ipText(ip netip.Addr, text string) string {
+	var buf [64]byte
+	if string(ip.AppendTo(buf[:0])) == text {
+		return text
+	}
+	return ip.String()
 }
 
 func (c *ARPCache) buildLoc(d *arpDevice, k arpKey, v arpSeen, now time.Time) ARPLocation {
@@ -351,6 +373,11 @@ func (c *ARPCache) SnapshotWorkspace(ws string, now time.Time) []ARPLocation {
 	c.mu.Lock()
 	held := time.Now()
 	var out []ARPLocation
+	// Sized once (the Workspace's entries, fresh or not): growing a slice
+	// of 50,000 locations under the lock cost more than filling it.
+	if n := c.perWS[ws]; n > 0 {
+		out = make([]ARPLocation, 0, n)
+	}
 	for _, d := range c.devs {
 		if d.ws != ws {
 			continue
@@ -366,6 +393,9 @@ func (c *ARPCache) SnapshotWorkspace(ws string, now time.Time) []ARPLocation {
 		c.stats.LookupMaxHeldMicros = us
 	}
 	c.mu.Unlock()
+	if len(out) == 0 {
+		return nil // as before: nothing fresh is nil, not empty
+	}
 	sortARPLocations(out)
 	return out
 }
@@ -382,7 +412,7 @@ func (c *ARPCache) LookupByIP(ws, ip string, now time.Time) []ARPLocation {
 
 // LookupByMAC returns every fresh ARP entry matching mac in ws.
 func (c *ARPCache) LookupByMAC(ws, mac string, now time.Time) []ARPLocation {
-	mac = identity.NormalizeMAC(mac)
+	mac = normMAC(mac)
 	if mac == "" {
 		return nil
 	}
@@ -414,18 +444,22 @@ func (c *ARPCache) find(ws string, now time.Time, match func(arpKey, arpSeen) bo
 	return out
 }
 
+// sortARPLocations orders locations by IP, MAC, address and ifIndex. No
+// two locations of a Workspace tie (a device holds one entry per IP and
+// ifIndex), so the order is the same with any sort; slices.SortFunc avoids
+// sort.Slice's reflective swaps of the large values.
 func sortARPLocations(out []ARPLocation) {
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].IP != out[j].IP {
-			return out[i].IP < out[j].IP
+	slices.SortFunc(out, func(a, b ARPLocation) int {
+		if c := strings.Compare(a.IP, b.IP); c != 0 {
+			return c
 		}
-		if out[i].MAC != out[j].MAC {
-			return out[i].MAC < out[j].MAC
+		if c := strings.Compare(a.MAC, b.MAC); c != 0 {
+			return c
 		}
-		if out[i].Address != out[j].Address {
-			return out[i].Address < out[j].Address
+		if c := strings.Compare(a.Address, b.Address); c != 0 {
+			return c
 		}
-		return out[i].IfIndex < out[j].IfIndex
+		return cmp.Compare(a.IfIndex, b.IfIndex)
 	})
 }
 
