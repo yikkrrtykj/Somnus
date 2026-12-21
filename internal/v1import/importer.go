@@ -27,15 +27,6 @@ import (
 // MaxInputBytes bounds every V1 input file.
 const MaxInputBytes = 4 << 20
 
-// StageLayouts is the frozen V1 physical stage order (BS pages.js; fixture
-// fixtures/v1/v1.0.1/stage-layout.json). Row order is top-to-bottom as built.
-var StageLayouts = map[string][][]int{
-	"tournament-64-2layer": {{9, 10, 11, 12, 13, 14, 15, 16}, {1, 2, 3, 4, 5, 6, 7, 8}},
-	"tournament-64-233":    {{11, 12, 13, 14, 15, 16}, {5, 6, 7, 8, 9, 10}, {1, 2, 3, 4}},
-	"tournament-64-332":    {{13, 14, 15, 16}, {7, 8, 9, 10, 11, 12}, {1, 2, 3, 4, 5, 6}},
-	"tournament-6":         {{1, 2, 3}, {4, 5, 6}},
-}
-
 // Inputs are raw V1 files (read only). DNSState, Env (the V1 .env) and
 // CustomPing (the V1 custom-ping.json manifest) are optional. Sensitive
 // .env values are dropped while parsing and never reach the plan.
@@ -173,8 +164,10 @@ func BuildPlan(in Inputs) (Plan, error) {
 	plan.Settings.EventName = str(event["name"])
 	layout := str(event["default_layout"])
 	plan.Settings.StageLayout = layout
-	if groups, ok := StageLayouts[layout]; ok {
-		plan.Settings.StageGroups = groups
+	// The physical stage order is the players layout table (V1 pages.js;
+	// the 64-seat layouts are pinned to fixtures/v1/v1.0.1/stage-layout.json).
+	if l, ok := players.LayoutByID(layout); ok {
+		plan.Settings.StageGroups = l.Groups
 	} else if layout != "" {
 		plan.Issues = append(plan.Issues, Issue{"event.default_layout", "layout " + layout + " has no frozen stage order", "needs_decision"})
 	}

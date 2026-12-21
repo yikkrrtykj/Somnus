@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/v1import"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
@@ -80,8 +81,9 @@ func TestStageLayoutsMatchFrozenFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"tournament-64-2layer", "tournament-64-233", "tournament-64-332"} {
-		if !reflect.DeepEqual(v1import.StageLayouts[id], frozen[id]) {
-			t.Fatalf("%s physical order differs: %v vs %v", id, v1import.StageLayouts[id], frozen[id])
+		l, ok := players.LayoutByID(id)
+		if !ok || !reflect.DeepEqual(l.Groups, frozen[id]) {
+			t.Fatalf("%s physical order differs: %v vs %v", id, l.Groups, frozen[id])
 		}
 	}
 }
