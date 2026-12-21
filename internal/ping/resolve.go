@@ -79,12 +79,7 @@ func (s *CustomStore) Due(ctx context.Context, ws string, now time.Time, limit i
 				at = now
 			}
 		}
-		pfx := make([]netip.Prefix, 0, len(t.PrivateCIDRs))
-		for _, c := range t.PrivateCIDRs {
-			if p, err := netip.ParsePrefix(c); err == nil {
-				pfx = append(pfx, p)
-			}
-		}
+		pfx := parsePrefixes(t.PrivateCIDRs)
 		dg := ""
 		if ok {
 			dg = st.digest()
@@ -163,11 +158,7 @@ func Decide(prev DNSState, tk Ticket, ans Answer, policy AddressPolicy, now time
 			continue
 		}
 		if code, src := policy.Check(a); code != PolicyOK {
-			if code == PolicyDuplicate && src != "player-network" {
-				blocked = DNSErrInventory
-			} else {
-				blocked = DNSErrPolicy
-			}
+			blocked = policyDNSErr(code, src)
 			continue
 		}
 		cands = append(cands, a.String())
@@ -341,22 +332,11 @@ func (s *CustomStore) CloseBlockedOrExpiredDNS(ctx context.Context, ws string, p
 			if !st.ExpiresAt.After(now) {
 				nextStatus, nextErr = DNSStale, DNSErrTTLExpired
 			} else if pols != nil {
-				pfx := make([]netip.Prefix, 0, len(c.PrivateCIDRs))
-				for _, cidr := range c.PrivateCIDRs {
-					if p, err := netip.ParsePrefix(cidr); err == nil {
-						pfx = append(pfx, p)
-					}
-				}
 				a, err := netip.ParseAddr(st.IP)
-				if err != nil || !privateAllowed(a, pfx) {
+				if err != nil || !privateAllowed(a, parsePrefixes(c.PrivateCIDRs)) {
 					nextStatus, nextErr = DNSPolicyBlocked, DNSErrPolicy
 				} else if code, src := pols.check(a, c.ID); code != PolicyOK {
-					nextStatus = DNSPolicyBlocked
-					if code == PolicyDuplicate && src != "player-network" {
-						nextErr = DNSErrInventory
-					} else {
-						nextErr = DNSErrPolicy
-					}
+					nextStatus, nextErr = DNSPolicyBlocked, policyDNSErr(code, src)
 				}
 			}
 			if nextStatus == "" {
@@ -447,4 +427,24 @@ func upsertState(ctx context.Context, tx *sql.Tx, tk Ticket, d DNSState) error {
 		tk.Workspace, tk.TargetID, d.Address, d.EndpointRevision, d.Status, d.Error, string(ips), ip,
 		timefmt.Format(d.ExpiresAt), nullTime(d.ResolvedAt), timefmt.Format(d.NextRefreshAt), d.Failures, d.Generation, nullTime(d.ActivatedAt))
 	return err
+}
+
+// parsePrefixes parses a target's private CIDRs, skipping invalid ones.
+func parsePrefixes(cidrs []string) []netip.Prefix {
+	pfx := make([]netip.Prefix, 0, len(cidrs))
+	for _, c := range cidrs {
+		if p, err := netip.ParsePrefix(c); err == nil {
+			pfx = append(pfx, p)
+		}
+	}
+	return pfx
+}
+
+// policyDNSErr is the DNS error of an address the policy refuses: another
+// holder in the inventory, or the policy itself.
+func policyDNSErr(code, src string) string {
+	if code == PolicyDuplicate && src != "player-network" {
+		return DNSErrInventory
+	}
+	return DNSErrPolicy
 }
