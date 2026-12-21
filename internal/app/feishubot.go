@@ -71,6 +71,7 @@ type botRunner struct {
 	remove    func(ctx context.Context, ws, address, deleteAs, operator, requestKey string, dryRun bool) (wsconfig.RemoveResult, error)
 	startConn func(ctx context.Context, lark bool, appID, secret string, h feishubot.CardHandler)
 	pending   *pendingStore
+	pager     *feishubot.Pager
 
 	mu    sync.Mutex
 	bots  map[string]*botState
@@ -158,6 +159,7 @@ func (a *App) runFeishuBot(ctx context.Context) {
 			go l.Run(ctx)
 		},
 		pending: newPendingStore(filepath.Join(a.Config.DataDir, "feishu_pending.json")),
+		pager:   feishubot.NewPager(time.Now),
 		warn:    a.Logger.Warn,
 		now:     time.Now,
 		loc:     time.Local,
@@ -342,7 +344,13 @@ func (r *botRunner) poll(ctx context.Context, ws string, s *botState) {
 	}
 	s.failures, s.next, s.lastErr = 0, time.Time{}, ""
 	for _, q := range reqs {
-		for _, card := range r.answer(ws, s, q, now) {
+		cards := r.answer(ws, s, q, now)
+		switch q.Kind {
+		case feishubot.KindNetwork, feishubot.KindFiber, feishubot.KindUplink:
+			// A multi-page inspection is one card with page buttons.
+			cards = r.pager.Paginate(ws, s.chat, s.lang, cards)
+		}
+		for _, card := range cards {
 			if err := s.api.Reply(c, q.MessageID, card); err != nil {
 				if ctx.Err() == nil {
 					r.warn("feishu bot: reply failed", "workspace", ws, "command", q.Kind, "error", err.Error())
