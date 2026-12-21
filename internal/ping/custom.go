@@ -701,55 +701,25 @@ func fromEpoch(f float64) time.Time {
 // History pages the resolution windows of one target (oldest first,
 // generation > cursor, at most 200).
 func (s *CustomStore) History(ctx context.Context, ws, id string, cursor int64) ([]Segment, bool, error) {
-	var out []Segment
 	rows, err := s.Store.Reader().QueryContext(ctx, `SELECT generation, ip, started_at, ended_at, sample_not_before FROM dns_generations
 		WHERE workspace_id=? AND target_id=? AND generation > ? ORDER BY generation LIMIT 201`, ws, id, cursor)
 	if err != nil {
 		return nil, false, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var sg Segment
-		var start float64
-		var end, snb sql.NullFloat64
-		if err := rows.Scan(&sg.Generation, &sg.IP, &start, &end, &snb); err != nil {
-			return nil, false, err
-		}
-		sg.start = fromEpoch(start)
-		sg.Start = timefmt.Format(sg.start)
-		if end.Valid {
-			sg.end = fromEpoch(end.Float64)
-			v := timefmt.Format(sg.end)
-			sg.End = &v
-		}
-		if snb.Valid {
-			sg.snb = fromEpoch(snb.Float64)
-			v := timefmt.Format(sg.snb)
-			sg.SampleNotBefore = &v
-		}
-		out = append(out, sg)
+	out, err := scanSegments(rows)
+	if err != nil {
+		return nil, false, err
 	}
 	more := len(out) > 200
 	if more {
 		out = out[:200]
 	}
-	return out, more, rows.Err()
+	return out, more, nil
 }
 
-// customWindowLimit caps the windows one custom target history read may use.
-// A read that would need more is refused explicitly instead of silently
-// dropping the newest windows.
-const customWindowLimit = 1000
-
-// Windows returns every resolution window of the Workspace overlapping
-// [from, to] (history queries split by generation, B3-3).
-func (s *CustomStore) Windows(ctx context.Context, ws, id string, from, to time.Time) ([]Segment, error) {
-	rows, err := s.Store.Reader().QueryContext(ctx, `SELECT generation, ip, started_at, ended_at, sample_not_before FROM dns_generations
-		WHERE workspace_id=? AND target_id=? AND started_at <= ? AND (ended_at IS NULL OR ended_at >= ?) ORDER BY generation LIMIT ?`,
-		ws, id, epoch(to), epoch(from), customWindowLimit+1)
-	if err != nil {
-		return nil, err
-	}
+// scanSegments reads dns_generations rows (generation, ip, started_at,
+// ended_at, sample_not_before) as segments and closes rows.
+func scanSegments(rows *sql.Rows) ([]Segment, error) {
 	defer rows.Close()
 	var out []Segment
 	for rows.Next() {
@@ -774,6 +744,27 @@ func (s *CustomStore) Windows(ctx context.Context, ws, id string, from, to time.
 		out = append(out, sg)
 	}
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// customWindowLimit caps the windows one custom target history read may use.
+// A read that would need more is refused explicitly instead of silently
+// dropping the newest windows.
+const customWindowLimit = 1000
+
+// Windows returns every resolution window of the Workspace overlapping
+// [from, to] (history queries split by generation, B3-3).
+func (s *CustomStore) Windows(ctx context.Context, ws, id string, from, to time.Time) ([]Segment, error) {
+	rows, err := s.Store.Reader().QueryContext(ctx, `SELECT generation, ip, started_at, ended_at, sample_not_before FROM dns_generations
+		WHERE workspace_id=? AND target_id=? AND started_at <= ? AND (ended_at IS NULL OR ended_at >= ?) ORDER BY generation LIMIT ?`,
+		ws, id, epoch(to), epoch(from), customWindowLimit+1)
+	if err != nil {
+		return nil, err
+	}
+	out, err := scanSegments(rows)
+	if err != nil {
 		return nil, err
 	}
 	if len(out) > customWindowLimit {

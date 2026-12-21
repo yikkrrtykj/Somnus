@@ -470,7 +470,7 @@ func (h *Historian) HasHistoricalTarget(ctx context.Context, ws, key string, sta
 		}
 		return false, err
 	}
-	effStart := h.retentionFloor(start, end)
+	effStart := h.retentionFloor(start)
 	if !end.After(effStart) {
 		return false, nil
 	}
@@ -484,7 +484,7 @@ func (h *Historian) HasHistoricalTarget(ctx context.Context, ws, key string, sta
 	return len(wins) > 0, nil
 }
 
-func (h *Historian) retentionFloor(reqStart, reqEnd time.Time) time.Time {
+func (h *Historian) retentionFloor(reqStart time.Time) time.Time {
 	effStart := reqStart
 	if h.Now != nil {
 		ret := h.Retention
@@ -496,7 +496,6 @@ func (h *Historian) retentionFloor(reqStart, reqEnd time.Time) time.Time {
 			effStart = floor
 		}
 	}
-	_ = reqEnd
 	return effStart
 }
 
@@ -643,7 +642,7 @@ func windowsDigest(wins []Window) string {
 
 func (h *Historian) readUncached(ctx context.Context, ws string, v *View, req HistoryRequest, interval func(job string) time.Duration) (HistoryResult, error) {
 	out := HistoryResult{Start: timefmt.Format(req.Start), End: timefmt.Format(req.End)}
-	effStart := h.retentionFloor(req.Start, req.End)
+	effStart := h.retentionFloor(req.Start)
 	if !req.End.After(effStart) {
 		for _, k := range req.Keys {
 			meta, err := h.resolveMeta(ctx, ws, v, k)
@@ -1192,6 +1191,19 @@ type rawAcc struct {
 	hasUp, hasP, hasR bool
 }
 
+// valid reports a scrape that proves a probe result: the job was up and
+// the probe answered 0 or 1 (anything else is a scrape failure).
+func (a rawAcc) valid() bool { return a.hasUp && a.up == 1 && a.hasP && (a.ok == 0 || a.ok == 1) }
+
+// rttMs is the round trip of a successful probe in milliseconds, when it
+// has a usable value.
+func (a rawAcc) rttMs() (float64, bool) {
+	if a.ok != 1 || !a.hasR || a.rtt < 0 || math.IsInf(a.rtt, 0) || math.IsNaN(a.rtt) {
+		return 0, false
+	}
+	return a.rtt * 1000, true
+}
+
 // alignRaw groups the samples of raw inside the window by millisecond
 // timestamp.
 func alignRaw(raw []prom.RawSeries, from, to time.Time, excludeFrom, endExclusive bool) map[int64]*rawAcc {
@@ -1239,13 +1251,12 @@ func rawStatsBounded(raw []prom.RawSeries, from, to time.Time, excludeFrom, endE
 	for _, k := range keys {
 		a := byT[k]
 		p := RawPoint{At: timefmt.Format(time.UnixMilli(k).UTC())}
-		if a.hasUp && a.up == 1 && a.hasP && (a.ok == 0 || a.ok == 1) {
+		if a.valid() {
 			p.Valid, p.OK = true, a.ok == 1
 			st.Probes++
 			if !p.OK {
 				st.Failures++
-			} else if a.hasR && a.rtt >= 0 && !math.IsInf(a.rtt, 0) && !math.IsNaN(a.rtt) {
-				ms := a.rtt * 1000
+			} else if ms, ok := a.rttMs(); ok {
 				p.RTTms = &ms
 				rtts = append(rtts, ms)
 			}
@@ -1428,12 +1439,11 @@ func (h *Historian) aggregateRaw(ctx context.Context, m string, w Window, step, 
 				bi--
 			}
 			b := &out[bi]
-			if a.hasUp && a.up == 1 && a.hasP && (a.ok == 0 || a.ok == 1) {
+			if a.valid() {
 				b.Probes++
 				if a.ok == 0 {
 					b.Failures++
-				} else if a.hasR && a.rtt >= 0 && !math.IsInf(a.rtt, 0) && !math.IsNaN(a.rtt) {
-					r := a.rtt * 1000
+				} else if r, ok := a.rttMs(); ok {
 					b.RTTSamples++
 					b.rttSum += r
 					if r < minRTT[bi] {

@@ -52,7 +52,7 @@ func TestCustomPolicySetMatchesBuildCustomPolicy(t *testing.T) {
 		for _, hasAttr := range []bool{false, true} {
 			ps := newCustomPolicySet(cfg.WorkspaceID, cfg, targets, customs, states, b, hasAttr)
 			for _, c := range customs {
-				want := r.buildCustomPolicy(cfg.WorkspaceID, cfg, targets, customs, states, nil, b, hasAttr, c.ID)
+				want := r.buildCustomPolicy(cfg.WorkspaceID, cfg, targets, customs, states, b, hasAttr, c.ID)
 				for x := 0; x < 3; x++ {
 					for y := 0; y <= 41; y++ {
 						a := netip.AddrFrom4([4]byte{10, 20, byte(x), byte(y)})
@@ -84,7 +84,7 @@ func TestCustomPolicySetReleaseMatchesRebuild(t *testing.T) {
 			if err != nil {
 				continue
 			}
-			wantCode, _ := r.buildCustomPolicy(cfg.WorkspaceID, cfg, targets, customs, states, nil, b, true, c.ID).Check(a)
+			wantCode, _ := r.buildCustomPolicy(cfg.WorkspaceID, cfg, targets, customs, states, b, true, c.ID).Check(a)
 			if got, _ := ps.check(a, c.ID); got != wantCode {
 				t.Fatalf("seed %d %s %s: got %s want %s", seed, c.ID, a, got, wantCode)
 			}
@@ -106,7 +106,7 @@ func BenchmarkCloseBlockedPolicy(b *testing.B) {
 		for b.Loop() {
 			for _, c := range customs {
 				if a, err := netip.ParseAddr(states[c.ID].IP); err == nil {
-					r.buildCustomPolicy(cfg.WorkspaceID, cfg, targets, customs, states, nil, bind, true, c.ID).Check(a)
+					r.buildCustomPolicy(cfg.WorkspaceID, cfg, targets, customs, states, bind, true, c.ID).Check(a)
 				}
 			}
 		}
@@ -131,6 +131,6 @@ func BenchmarkCustomTargets(b *testing.B) {
 	now := time.Now()
 	b.ReportAllocs()
 	for b.Loop() {
-		r.customTargets(st, cfg, customs, states, targets, nil, bind, true, now)
+		r.customTargets(st, cfg, customs, states, targets, bind, true, now)
 	}
 }
