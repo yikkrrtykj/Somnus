@@ -278,16 +278,18 @@ func Step(prev map[string]State, sigs []Signal, rules Rules, now time.Time) (map
 			continue
 		}
 		seen[sig.Key] = true
-		sig.Detail = withClass(sig.Detail, sig.Class)
 		st, has := next[sig.Key]
 		if has && st.Category != sig.Category {
 			// A key never changes category; treat as a different alert.
 			continue
 		}
+		if !has && sig.Status != StatusProblem {
+			// Nothing to track (most signals of a healthy site): the
+			// detail is not copied for them.
+			continue
+		}
+		sig.Detail = withClass(sig.Detail, sig.Class)
 		if !has {
-			if sig.Status != StatusProblem {
-				continue
-			}
 			st = State{Key: sig.Key, Category: sig.Category, Subject: sig.Subject, Phase: PhasePending, ProblemSince: now, Detail: sig.Detail}
 		}
 		if sig.Subject != "" {

@@ -292,19 +292,36 @@ func (sw sseWriter) sendPreencoded(id, event string, data []byte) (oversized boo
 	return false, sw.writeFrame(id, event, data)
 }
 
+// frameBufs holds the buffers frames are assembled in: a domain event of a
+// site is about a megabyte, and building each frame as strings copied it
+// three times (and allocated as much) per subscriber and event.
+var frameBufs = sync.Pool{New: func() any { b := make([]byte, 0, 4096); return &b }}
+
+// maxPooledFrame bounds the buffers kept for reuse.
+const maxPooledFrame = 4 << 20
+
 func (sw sseWriter) writeFrame(id, event string, b []byte) error {
 	_ = sw.rc.SetWriteDeadline(time.Now().Add(sw.max))
-	msg := ""
+	bp := frameBufs.Get().(*[]byte)
+	msg := (*bp)[:0]
 	if id != "" {
-		msg += "id: " + id + "\n"
+		msg = append(append(append(msg, "id: "...), id...), '\n')
 	}
 	if event != "" {
-		msg += "event: " + event + "\n"
+		msg = append(append(append(msg, "event: "...), event...), '\n')
 	}
 	if b != nil {
-		msg += "data: " + string(b) + "\n"
+		msg = append(append(append(msg, "data: "...), b...), '\n')
 	}
-	if _, err := io.WriteString(sw.w, msg+"\n"); err != nil {
+	msg = append(msg, '\n')
+	// One write of the whole frame, as before: the same bytes reach the
+	// connection in the same writes.
+	_, err := sw.w.Write(msg)
+	if cap(msg) <= maxPooledFrame {
+		*bp = msg
+		frameBufs.Put(bp)
+	}
+	if err != nil {
 		return err
 	}
 	return sw.rc.Flush()
