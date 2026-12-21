@@ -132,39 +132,17 @@ type apiResponse struct {
 
 // QueryRange runs one bounded range query.
 func (c *Client) QueryRange(ctx context.Context, promql string, start, end time.Time, step time.Duration) ([]RawSeries, error) {
-	ctx, cancel := context.WithTimeout(ctx, c.limits.Timeout)
-	defer cancel()
-	release, err := c.acquire(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
-	form := url.Values{}
-	form.Set("query", promql)
-	form.Set("start", promTime(start))
-	form.Set("end", promTime(end))
-	form.Set("step", strconv.FormatInt(int64(step/time.Second), 10))
+	form := url.Values{"query": {promql}, "start": {promTime(start)}, "end": {promTime(end)},
+		"step": {strconv.FormatInt(int64(step/time.Second), 10)}}
 	c.setLookback(form)
-	// Prometheus' own per-query timeout, slightly below ours.
-	form.Set("timeout", strconv.FormatInt(max(c.limits.Timeout.Milliseconds()-100, 100), 10)+"ms")
-	return c.post(ctx, "query_range", form, "matrix")
+	return c.query(ctx, "query_range", form, "matrix")
 }
 
 // QueryInstant evaluates promql at one instant (vector result).
 func (c *Client) QueryInstant(ctx context.Context, promql string, at time.Time) ([]RawSeries, error) {
-	ctx, cancel := context.WithTimeout(ctx, c.limits.Timeout)
-	defer cancel()
-	release, err := c.acquire(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
-	form := url.Values{}
-	form.Set("query", promql)
-	form.Set("time", promTime(at))
+	form := url.Values{"query": {promql}, "time": {promTime(at)}}
 	c.setLookback(form)
-	form.Set("timeout", strconv.FormatInt(max(c.limits.Timeout.Milliseconds()-100, 100), 10)+"ms")
-	return c.post(ctx, "query", form, "vector")
+	return c.query(ctx, "query", form, "vector")
 }
 
 // QueryRawSamples evaluates a range-vector selector at one instant and
@@ -173,6 +151,12 @@ func (c *Client) QueryInstant(ctx context.Context, promql string, at time.Time) 
 // infrastructure domain (B2) reads raw counters, probe results and HA
 // states this way so every value keeps its real source sample time.
 func (c *Client) QueryRawSamples(ctx context.Context, promql string, at time.Time) ([]RawSeries, error) {
+	return c.query(ctx, "query", url.Values{"query": {promql}, "time": {promTime(at)}}, "matrix")
+}
+
+// query sends one query within the client's timeout and concurrency
+// bound.
+func (c *Client) query(ctx context.Context, api string, form url.Values, resultType string) ([]RawSeries, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.limits.Timeout)
 	defer cancel()
 	release, err := c.acquire(ctx)
@@ -180,11 +164,9 @@ func (c *Client) QueryRawSamples(ctx context.Context, promql string, at time.Tim
 		return nil, err
 	}
 	defer release()
-	form := url.Values{}
-	form.Set("query", promql)
-	form.Set("time", promTime(at))
+	// Prometheus' own per-query timeout, slightly below ours.
 	form.Set("timeout", strconv.FormatInt(max(c.limits.Timeout.Milliseconds()-100, 100), 10)+"ms")
-	return c.post(ctx, "query", form, "matrix")
+	return c.post(ctx, api, form, resultType)
 }
 
 // Requests returns the number of HTTP requests sent.

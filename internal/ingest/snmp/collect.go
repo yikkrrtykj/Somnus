@@ -417,15 +417,9 @@ func strOf(v Varbind) string {
 	return s
 }
 
-func (c Collector) finish(r *Report, name string, t table, rows, parseErrors int) {
-	sec := Section{Status: t.status, Rows: rows, ParseErrors: parseErrors}
-	if t.err != nil {
-		sec.Error = t.err.Category
-	}
-	if parseErrors > 0 && (sec.Status == SectionComplete || sec.Status == SectionEmpty) {
-		sec.Status = SectionParseError
-	}
-	r.Sections[name] = sec
+// finish records a table's section in the report.
+func finish(r *Report, name string, t table, rows, parseErrors int) {
+	r.Sections[name] = sectionOf(t, rows, parseErrors)
 }
 
 // probe answers whether a section's anchor object exists. ok=false means
@@ -471,7 +465,7 @@ func (c Collector) ifmib(ctx context.Context, s *Session, r *Report) {
 		}
 		r.Interfaces = append(r.Interfaces, itf)
 	}
-	c.finish(r, CapIfMIB, t, len(r.Interfaces), bad)
+	finish(r, CapIfMIB, t, len(r.Interfaces), bad)
 }
 
 // lag resolves each port's aggregate from dot3ad, PAgP and ifStack. When
@@ -532,7 +526,7 @@ func (c Collector) lag(ctx context.Context, s *Session, r *Report) {
 			bad++ // conflicting LAG evidence: no parent is claimed
 		}
 	}
-	c.finish(r, CapLAG, t, resolved, bad)
+	finish(r, CapLAG, t, resolved, bad)
 }
 
 func worst(a, b string) string {
@@ -574,7 +568,7 @@ func (c Collector) entity(ctx context.Context, s *Session, r *Report) {
 		e.RelPos, _ = intOf(row[3])
 		r.Entities = append(r.Entities, e)
 	}
-	c.finish(r, CapEntity, t, len(r.Entities), bad)
+	finish(r, CapEntity, t, len(r.Entities), bad)
 	c.entityAliases(ctx, s, r)
 }
 
@@ -630,7 +624,7 @@ func (c Collector) stackwise(ctx context.Context, s *Session, r *Report) {
 		state, _ := intOf(row[2])
 		r.Stack = append(r.Stack, StackMember{EntPhysicalIndex: ent, Number: num, Role: role, State: state})
 	}
-	c.finish(r, CapStackWise, t, len(r.Stack), bad)
+	finish(r, CapStackWise, t, len(r.Stack), bad)
 }
 
 func macText(b []byte) string {
@@ -711,7 +705,7 @@ func (c Collector) lldp(ctx context.Context, s *Session, r *Report) {
 		}
 		r.LLDP = append(r.LLDP, n)
 	}
-	c.finish(r, CapLLDP, table{status: status, err: terr}, len(r.LLDP), bad)
+	finish(r, CapLLDP, table{status: status, err: terr}, len(r.LLDP), bad)
 }
 
 func (c Collector) cdp(ctx context.Context, s *Session, r *Report) {
@@ -741,7 +735,7 @@ func (c Collector) cdp(ctx context.Context, s *Session, r *Report) {
 		}
 		r.CDP = append(r.CDP, n)
 	}
-	c.finish(r, CapCDP, t, len(r.CDP), bad)
+	finish(r, CapCDP, t, len(r.CDP), bad)
 }
 
 // fdb reads learned entries: Q-BRIDGE first, BRIDGE when Q-BRIDGE is
@@ -758,7 +752,7 @@ func (c Collector) fdb(ctx context.Context, s *Session, r *Report) {
 	}
 	ports := walkColumns(ctx, s, 0, oidDot1dBasePortIfIndex)
 	if ports.status != SectionComplete && ports.status != SectionEmpty {
-		c.finish(r, CapFDB, ports, 0, 0)
+		finish(r, CapFDB, ports, 0, 0)
 		return
 	}
 	bridge := map[int]int{}
@@ -777,7 +771,7 @@ func (c Collector) fdb(ctx context.Context, s *Session, r *Report) {
 		qbridge = false
 	}
 	bad := parseFDB(q, qbridge, bridge, r)
-	c.finish(r, CapFDB, q.meta(), len(r.FDB), bad)
+	finish(r, CapFDB, q.meta(), len(r.FDB), bad)
 }
 
 // parseFDB appends the learned entries of a walked FDB table to r.FDB and

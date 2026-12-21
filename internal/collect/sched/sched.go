@@ -366,9 +366,6 @@ func (s *Scheduler) replace(plan map[string][]Task, all bool) error {
 	}
 }
 
-// RemoveWorkspace cancels and removes every task of a Workspace.
-func (s *Scheduler) RemoveWorkspace(ws string) error { return s.Replace(ws, nil) }
-
 func (s *Scheduler) removeLocked(e *entry) {
 	e.removed = true
 	if e.cancel != nil {

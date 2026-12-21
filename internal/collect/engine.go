@@ -327,41 +327,34 @@ func timeoutFor(period time.Duration) time.Duration { return min(period/2, 2*tim
 func (e *Engine) tasks(w Workspace) []sched.Task {
 	var out []sched.Task
 	for _, t := range w.Targets {
-		t := t
+		add := func(class string, period time.Duration, run func(ctx context.Context, info sched.RunInfo) sched.Outcome) {
+			out = append(out, sched.Task{Key: sched.Key{Workspace: w.ID, Source: SourceSNMP, Target: t.Address.String(), Class: class},
+				Period: period, Timeout: timeoutFor(period), Version: e.version(t, class), Run: run})
+		}
 		inv := map[string]bool{}
 		for c := range t.Capabilities {
 			if c != snmp.CapFDB && c != snmp.CapARP {
 				inv[c] = true
 			}
 		}
-		out = append(out, sched.Task{Key: sched.Key{Workspace: w.ID, Source: SourceSNMP, Target: t.Address.String(), Class: ClassInventory},
-			Period: t.InventoryPeriod, Timeout: timeoutFor(t.InventoryPeriod), Version: e.version(t, ClassInventory),
-			Run: func(ctx context.Context, info sched.RunInfo) sched.Outcome {
-				return e.runInventory(ctx, info, w.ID, t, inv)
-			}})
+		add(ClassInventory, t.InventoryPeriod, func(ctx context.Context, info sched.RunInfo) sched.Outcome {
+			return e.runInventory(ctx, info, w.ID, t, inv)
+		})
 		if t.Capabilities[snmp.CapFDB] {
-			out = append(out, sched.Task{Key: sched.Key{Workspace: w.ID, Source: SourceSNMP, Target: t.Address.String(), Class: ClassFDB},
-				Period: t.FDBPeriod, Timeout: timeoutFor(t.FDBPeriod), Version: e.version(t, ClassFDB),
-				Run: func(ctx context.Context, info sched.RunInfo) sched.Outcome { return e.runFDB(ctx, info, w.ID, t) }})
+			add(ClassFDB, t.FDBPeriod, func(ctx context.Context, info sched.RunInfo) sched.Outcome { return e.runFDB(ctx, info, w.ID, t) })
 		}
 		if t.Capabilities[snmp.CapARP] {
 			arpP := t.ARPPeriod
 			if arpP <= 0 {
 				arpP = DefaultARPPeriod
 			}
-			out = append(out, sched.Task{Key: sched.Key{Workspace: w.ID, Source: SourceSNMP, Target: t.Address.String(), Class: ClassARP},
-				Period: arpP, Timeout: timeoutFor(arpP), Version: e.version(t, ClassARP),
-				Run: func(ctx context.Context, info sched.RunInfo) sched.Outcome { return e.runARP(ctx, info, w.ID, t) }})
+			add(ClassARP, arpP, func(ctx context.Context, info sched.RunInfo) sched.Outcome { return e.runARP(ctx, info, w.ID, t) })
 		}
 		if t.SeatFDB {
-			out = append(out, sched.Task{Key: sched.Key{Workspace: w.ID, Source: SourceSNMP, Target: t.Address.String(), Class: ClassSeatFDB},
-				Period: SeatFDBPeriod, Timeout: timeoutFor(SeatFDBPeriod), Version: e.version(t, ClassSeatFDB),
-				Run: func(ctx context.Context, info sched.RunInfo) sched.Outcome { return e.runSeatFDB(ctx, info, w.ID, t) }})
+			add(ClassSeatFDB, SeatFDBPeriod, func(ctx context.Context, info sched.RunInfo) sched.Outcome { return e.runSeatFDB(ctx, info, w.ID, t) })
 		}
 		if t.SeatARP {
-			out = append(out, sched.Task{Key: sched.Key{Workspace: w.ID, Source: SourceSNMP, Target: t.Address.String(), Class: ClassSeatARP},
-				Period: SeatARPPeriod, Timeout: timeoutFor(SeatARPPeriod), Version: e.version(t, ClassSeatARP),
-				Run: func(ctx context.Context, info sched.RunInfo) sched.Outcome { return e.runSeatARP(ctx, info, w.ID, t) }})
+			add(ClassSeatARP, SeatARPPeriod, func(ctx context.Context, info sched.RunInfo) sched.Outcome { return e.runSeatARP(ctx, info, w.ID, t) })
 		}
 	}
 	return out
@@ -727,7 +720,7 @@ func (e *Engine) publishFDB(ctx context.Context, info sched.RunInfo, ws string, 
 	// RequireActive). Linearisation: a deactivation committed before the
 	// check below is never published; one committed after it but before
 	// the re-check withdraws what was just published; one committed after
-	// the re-check is ordered after this publish, and LookupFDB, which
+	// the re-check is ordered after this publish, and LookupFDBEvidence, which
 	// reads the Workspace state in its own transaction, then serves
 	// nothing for the Workspace.
 	if !e.workspaceActive(sub, ws) {
@@ -849,49 +842,6 @@ func (e *Engine) workspaceActive(ctx context.Context, ws string) bool {
 		e.count(e.counters, "workspace_check_errors", 1)
 	}
 	return err == nil && ok
-}
-
-// LookupFDB returns where mac was learned in ws, checked against the
-// database at lookup time. The cache holds what each read proved; this
-// re-checks, in one read transaction, that the Workspace is active and that
-// every confirmed attribution is still current (same holder, verified, not
-// retired, same live boot epoch, ifIndex still mapped to the same stable
-// port). An inactive Workspace serves nothing (and its entries are
-// dropped). A confirmed location whose identity changed is served as
-// unconfirmed, one whose port mapping changed without a port; in both the
-// earlier attribution is kept under Historical only.
-func (e *Engine) LookupFDB(ctx context.Context, ws, mac string, now time.Time) ([]snmp.FDBLocation, error) {
-	locs := e.d.FDB.Lookup(ws, mac, now)
-	var claims []inventory.FDBClaim
-	var index []int
-	for i, l := range locs {
-		if l.Attribution == snmp.FDBConfirmed {
-			claims = append(claims, inventory.FDBClaim{Address: l.Address, DeviceID: l.DeviceID, Epoch: l.BootEpoch, IfIndex: l.IfIndex, PortID: l.PortID})
-			index = append(index, i)
-		}
-	}
-	active, verdicts, err := e.d.Inventory.VerifyFDBClaims(ctx, ws, snmp.ObservationSource, claims)
-	if err != nil {
-		return nil, err
-	}
-	if !active {
-		e.d.FDB.ForgetWorkspace(ws)
-		e.count(e.counters, "fdb_lookup_inactive", 1)
-		return nil, nil
-	}
-	for n, verdict := range verdicts {
-		if verdict == inventory.FDBClaimCurrent {
-			continue
-		}
-		l := &locs[index[n]]
-		l.Historical = &snmp.FDBHistory{Reason: verdict, DeviceID: l.DeviceID, BootEpoch: l.BootEpoch, PortID: l.PortID}
-		l.PortID, l.PortMapped = "", false
-		if verdict == inventory.FDBClaimIdentityChanged {
-			l.Attribution, l.Evidence, l.DeviceID, l.BootEpoch = snmp.FDBUnconfirmed, "", "", ""
-		}
-		e.count(e.counters, "fdb_lookup_"+verdict, 1)
-	}
-	return locs, nil
 }
 
 // ExpireLinks expires links whose evidence ran out, for every applied
