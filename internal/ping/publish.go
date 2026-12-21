@@ -1,7 +1,6 @@
 package ping
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"sort"
@@ -41,24 +40,16 @@ type PublishTarget struct {
 // Prometheus (archive scope evidence); V1-visible labels are unchanged.
 func FileSD(ws string, ts []PublishTarget) ([]byte, error) {
 	sort.Slice(ts, func(i, j int) bool { return ts[i].ID < ts[j].ID })
-	type group struct {
-		Targets []string          `json:"targets"`
-		Labels  map[string]string `json:"labels"`
-	}
-	out := make([]group, 0, len(ts))
+	out := make([]filesd.Group, 0, len(ts))
 	for _, t := range ts {
-		out = append(out, group{Targets: []string{t.IP}, Labels: map[string]string{
+		out = append(out, filesd.Group{Targets: []string{t.IP}, Labels: map[string]string{
 			"custom_id": t.ID, "display_name": t.Name, "custom_group": t.Group,
 			"__meta_workspace_id":                      ws,
 			"__meta_custom_ping_revision":              strconv.FormatInt(t.Revision, 10),
 			"__meta_custom_ping_resolution_generation": strconv.FormatInt(t.Generation, 10),
 		}})
 	}
-	b, err := json.MarshalIndent(out, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	return append(b, '\n'), nil
+	return filesd.Encode(out)
 }
 
 // Publish outcomes.
