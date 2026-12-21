@@ -47,12 +47,7 @@ func (s *Server) topologyPublished(rc *requestContext) (*topology.Published, err
 }
 
 func (s *Server) topologyView(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	p, err := s.topologyPublished(rc)
-	if err != nil {
-		return err
-	}
-	writeView(w, p.Body(rc.principal.Can(auth.ActionIdentityValuesRead, rc.ws)), p.Expired(s.now()))
-	return nil
+	return writePublished(s, w, rc, s.topologyPublished)
 }
 
 func (s *Server) topologyInspect(w http.ResponseWriter, r *http.Request, rc *requestContext) error {

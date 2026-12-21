@@ -36,12 +36,7 @@ func (s *Server) playersPublished(rc *requestContext) (*players.Published, error
 }
 
 func (s *Server) playersView(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	p, err := s.playersPublished(rc)
-	if err != nil {
-		return err
-	}
-	writeView(w, p.Body(rc.principal.Can(auth.ActionIdentityValuesRead, rc.ws)), p.Expired(s.now()))
-	return nil
+	return writePublished(s, w, rc, s.playersPublished)
 }
 
 func (s *Server) tournamentProjection(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
