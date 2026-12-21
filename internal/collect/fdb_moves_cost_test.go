@@ -12,7 +12,7 @@ import (
 // forwarding table of a core with its previous read (nothing moved), as
 // publishFDB does after every core read, under the engine's lock.
 func BenchmarkTrackFDBMovesCoreSwitch(b *testing.B) {
-	e := &Engine{fdbLast: map[string]*fdbPorts{}, fdbStreaks: map[string]*fdbStreak{}, ifNames: map[string]map[int]string{}}
+	e := &Engine{fdbLast: map[string]*fdbPorts{}, fdbStreaks: map[string]map[fdbMacKey]*fdbStreak{}, ifNames: map[string]map[int]string{}}
 	e.SetMACFlapSink(func(string, string, MACFlap, time.Time) {})
 	fe := make([]snmp.FDBEntry, 50000)
 	for i := range fe {
