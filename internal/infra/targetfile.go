@@ -101,9 +101,7 @@ func (d TargetDir) Recover(ws string, now time.Time) (APTargetSet, bool) {
 	if err != nil {
 		return APTargetSet{}, false
 	}
-	var groups []struct {
-		Targets []string `json:"targets"`
-	}
+	var groups []filesd.Group
 	if err := json.Unmarshal(body, &groups); err != nil {
 		return APTargetSet{}, false
 	}

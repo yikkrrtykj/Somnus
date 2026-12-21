@@ -21,6 +21,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/cookiejar"
@@ -514,10 +515,7 @@ func sample(ctx context.Context, c *http.Client, base string, pid int, dataDir s
 	}
 
 	if pid > 0 {
-		s.RSSBytes, s.Threads, s.OpenFiles, s.ProcessStartTicks, s.ProcessCmdline, s.ProcessAlive = procIdentity(pid)
-		if raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); err == nil {
-			s.CPUSeconds, _ = parseProcStatCPU(string(raw))
-		}
+		s.RSSBytes, s.Threads, s.OpenFiles, s.ProcessStartTicks, s.ProcessCmdline, s.CPUSeconds, s.ProcessAlive = procIdentity(pid)
 	}
 
 	if dataDir != "" {
@@ -576,8 +574,7 @@ func probeLiveAndSSE(ctx context.Context, c *http.Client, base, wsID, username, 
 		s.LiveStatus = code
 		if code == http.StatusOK {
 			s.LiveOK = true
-			readHealth(raw, s)
-			s.LiveSystemHealthOK = checkLiveEnvelopeOK(raw)
+			s.LiveSystemHealthOK = readLive(raw, s)
 			if !s.LiveSystemHealthOK {
 				s.LiveOK = false
 				s.LiveError = "system_health_degraded"
@@ -620,7 +617,30 @@ func probeLiveAndSSE(ctx context.Context, c *http.Client, base, wsID, username, 
 	s.SSEError = "empty_stream"
 }
 
-func checkLiveEnvelopeOK(raw []byte) bool {
+// liveHealthBody is the System Health domain's body in /live.
+type liveHealthBody struct {
+	Domains map[string]struct {
+		Available bool `json:"available"`
+		Expired   bool `json:"expired"`
+	} `json:"domains"`
+	ComponentStates map[string]struct {
+		State string `json:"state"`
+	} `json:"component_states"`
+	Process *struct {
+		HeapAllocBytes uint64 `json:"heap_alloc_bytes"`
+		Goroutines     int    `json:"goroutines"`
+	} `json:"process"`
+	Delivery *struct {
+		Rejected      int64    `json:"rejected"`
+		SlowClosed    int64    `json:"slow_closed"`
+		MaxDeliveryMs *float64 `json:"max_delivery_ms"`
+	} `json:"delivery"`
+}
+
+// readLive reads a /live response once: whether its envelope is sound and
+// the System Health domain does not report storage down (the result), and
+// the runtime evidence of that domain (readHealth).
+func readLive(raw []byte, s *Sample) bool {
 	var env struct {
 		Data struct {
 			Domains map[string]struct {
@@ -639,16 +659,13 @@ func checkLiveEnvelopeOK(raw []byte) bool {
 	if sh.Expired {
 		return false
 	}
-	var hb struct {
-		ComponentStates map[string]struct {
-			State string `json:"state"`
-		} `json:"component_states"`
-		WAL string `json:"wal"`
+	var hb liveHealthBody
+	if len(sh.Body) == 0 || json.Unmarshal(sh.Body, &hb) != nil {
+		return true
 	}
-	if len(sh.Body) > 0 && json.Unmarshal(sh.Body, &hb) == nil {
-		if st, ok := hb.ComponentStates["storage"]; ok && (st.State == "unavailable" || st.State == "critical") {
-			return false
-		}
+	readHealth(hb, s)
+	if st, ok := hb.ComponentStates["storage"]; ok && (st.State == "unavailable" || st.State == "critical") {
+		return false
 	}
 	return true
 }
@@ -657,41 +674,8 @@ func checkLiveEnvelopeOK(raw []byte) bool {
 // heap and goroutines, Ping/Infra/Players freshness, degraded components and
 // SSE delivery counters. A missing domain leaves HealthSeen false, so the
 // evaluation reports the evidence as missing instead of healthy.
-func readHealth(raw []byte, s *Sample) {
-	var env struct {
-		Data struct {
-			Domains map[string]struct {
-				Expired bool            `json:"expired"`
-				Body    json.RawMessage `json:"body"`
-			} `json:"domains"`
-		} `json:"data"`
-	}
-	if json.Unmarshal(raw, &env) != nil {
-		return
-	}
-	sh, ok := env.Data.Domains["system_health"]
-	if !ok || sh.Expired || len(sh.Body) == 0 {
-		return
-	}
-	var hb struct {
-		Domains map[string]struct {
-			Available bool `json:"available"`
-			Expired   bool `json:"expired"`
-		} `json:"domains"`
-		ComponentStates map[string]struct {
-			State string `json:"state"`
-		} `json:"component_states"`
-		Process *struct {
-			HeapAllocBytes uint64 `json:"heap_alloc_bytes"`
-			Goroutines     int    `json:"goroutines"`
-		} `json:"process"`
-		Delivery *struct {
-			Rejected      int64    `json:"rejected"`
-			SlowClosed    int64    `json:"slow_closed"`
-			MaxDeliveryMs *float64 `json:"max_delivery_ms"`
-		} `json:"delivery"`
-	}
-	if json.Unmarshal(sh.Body, &hb) != nil || hb.Process == nil || hb.Process.Goroutines <= 0 {
+func readHealth(hb liveHealthBody, s *Sample) {
+	if hb.Process == nil || hb.Process.Goroutines <= 0 {
 		return
 	}
 	s.HealthSeen = true
@@ -806,15 +790,6 @@ func promDuration(v string) (time.Duration, error) {
 		return total + d, nil
 	}
 	return total, nil
-}
-
-func sortedKeys(m map[string]bool) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // maxDownList bounds the down targets named in one sample.
@@ -934,11 +909,7 @@ func fileSHA256(path string) (string, error) {
 // parseProcStatCPU returns utime+stime of /proc/<pid>/stat in seconds
 // (USER_HZ is 100 on Linux).
 func parseProcStatCPU(raw string) (float64, bool) {
-	idx := strings.LastIndexByte(raw, ')')
-	if idx < 0 {
-		return 0, false
-	}
-	f := strings.Fields(raw[idx+1:])
+	f := procStatFields(raw)
 	// fields[0] is field 3; utime (14) and stime (15) are indexes 11 and 12.
 	if len(f) <= 12 {
 		return 0, false
@@ -993,12 +964,18 @@ func classifyDB(err error) string {
 	}
 }
 
-func parseProcStatStartTicks(raw string) (uint64, bool) {
+// procStatFields are the fields of /proc/<pid>/stat after the command name
+// (which may hold spaces and parentheses): fields[0] is field 3, the state.
+func procStatFields(raw string) []string {
 	idx := strings.LastIndexByte(raw, ')')
-	if idx < 0 || idx+1 >= len(raw) {
-		return 0, false
+	if idx < 0 {
+		return nil
 	}
-	fields := strings.Fields(raw[idx+1:])
+	return strings.Fields(raw[idx+1:])
+}
+
+func parseProcStatStartTicks(raw string) (uint64, bool) {
+	fields := procStatFields(raw)
 	// fields[0] is field 3 (state); field 22 (starttime) is index 19.
 	if len(fields) <= 19 {
 		return 0, false
@@ -1010,20 +987,23 @@ func parseProcStatStartTicks(raw string) (uint64, bool) {
 	return ticks, true
 }
 
-func procIdentity(pid int) (rss int64, threads int, openFiles int, startTicks uint64, cmdline string, alive bool) {
+// procIdentity reads the process's resources and identity, with its CPU
+// time from the same /proc/<pid>/stat read.
+func procIdentity(pid int) (rss int64, threads int, openFiles int, startTicks uint64, cmdline string, cpu float64, alive bool) {
 	statRaw, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
 	if err != nil {
-		return 0, 0, 0, 0, "", false
+		return 0, 0, 0, 0, "", 0, false
 	}
 	ticks, ok := parseProcStatStartTicks(string(statRaw))
 	if !ok {
-		return 0, 0, 0, 0, "", false
+		return 0, 0, 0, 0, "", 0, false
 	}
 	startTicks = ticks
+	cpu, _ = parseProcStatCPU(string(statRaw))
 
 	statusRaw, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
 	if err != nil {
-		return 0, 0, 0, 0, "", false
+		return 0, 0, 0, 0, "", 0, false
 	}
 	for _, line := range strings.Split(string(statusRaw), "\n") {
 		k, v, ok := strings.Cut(line, ":")
@@ -1048,7 +1028,7 @@ func procIdentity(pid int) (rss int64, threads int, openFiles int, startTicks ui
 	if ents, err := os.ReadDir(fmt.Sprintf("/proc/%d/fd", pid)); err == nil {
 		openFiles = len(ents)
 	}
-	return rss, threads, openFiles, startTicks, cmdline, true
+	return rss, threads, openFiles, startTicks, cmdline, cpu, true
 }
 
 func size(path string) int64 {
@@ -1360,7 +1340,7 @@ func EvaluateWithOptions(samples []Sample, require time.Duration, th Thresholds,
 	if promStaleBad > 0 {
 		rep.Failures = append(rep.Failures, fmt.Sprintf("prometheus scrapes stale in %d sample(s): max %.1fs late beyond the scrape interval (%s) > %.1fs", promStaleBad, rep.PromStaleMaxSeconds, rep.PromStaleMaxTarget, th.MaxPromStale.Seconds()))
 	}
-	rep.PromUnexpectedDown, rep.PromExpectedDown = sortedKeys(unexpectedSeen), sortedKeys(expectedSeen)
+	rep.PromUnexpectedDown, rep.PromExpectedDown = slices.Sorted(maps.Keys(unexpectedSeen)), slices.Sorted(maps.Keys(expectedSeen))
 	if promOK > 0 && float64(promOK-promDownSamples)/float64(promOK) < th.MinAvailability {
 		rep.Failures = append(rep.Failures, fmt.Sprintf("prometheus reported unexpected down targets in %d of %d sample(s): %s", promDownSamples, promOK, strings.Join(rep.PromUnexpectedDown, ", ")))
 	}

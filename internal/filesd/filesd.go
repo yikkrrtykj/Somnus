@@ -8,6 +8,7 @@ package filesd
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -25,6 +26,22 @@ const (
 	NotWritten   = "not_written"            // failed before the rename: the previous file is intact
 	Unconfirmed  = "durability_unconfirmed" // renamed or removed; the directory sync failed
 )
+
+// Group is one Prometheus file_sd target group.
+type Group struct {
+	Targets []string          `json:"targets"`
+	Labels  map[string]string `json:"labels"`
+}
+
+// Encode renders groups as the indented file_sd document, ending in a
+// newline.
+func Encode(groups []Group) ([]byte, error) {
+	b, err := json.MarshalIndent(groups, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(b, '\n'), nil
+}
 
 // Dir is a resolved, controlled target directory.
 type Dir struct {

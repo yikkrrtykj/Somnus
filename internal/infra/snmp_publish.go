@@ -1,7 +1,6 @@
 package infra
 
 import (
-	"encoding/json"
 	"errors"
 	"sort"
 	"strings"
@@ -41,11 +40,6 @@ func (d SNMPTargetDir) FilePath(job, ws string) string { return d.d.File(filesd.
 type snmpFileSDTarget struct {
 	addr string
 	name string
-}
-
-type snmpFileSDGroup struct {
-	Targets []string          `json:"targets"`
-	Labels  map[string]string `json:"labels"`
 }
 
 func extractSNMPJobTargets(c Config) map[string][]snmpFileSDTarget {
@@ -131,9 +125,9 @@ func extractSNMPJobTargets(c Config) map[string][]snmpFileSDTarget {
 }
 
 func renderSNMPFileSD(ws string, items []snmpFileSDTarget) ([]byte, error) {
-	groups := make([]snmpFileSDGroup, 0, len(items))
+	groups := make([]filesd.Group, 0, len(items))
 	for _, it := range items {
-		groups = append(groups, snmpFileSDGroup{
+		groups = append(groups, filesd.Group{
 			Targets: []string{it.addr},
 			Labels: map[string]string{
 				"display_name":        it.name,
@@ -141,11 +135,7 @@ func renderSNMPFileSD(ws string, items []snmpFileSDTarget) ([]byte, error) {
 			},
 		})
 	}
-	b, err := json.MarshalIndent(groups, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	return append(b, '\n'), nil
+	return filesd.Encode(groups)
 }
 
 // Sync atomically writes file_sd SNMP target files for all active Workspaces and
