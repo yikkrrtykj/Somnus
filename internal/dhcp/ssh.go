@@ -10,7 +10,6 @@ import (
 	"io"
 	"net"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -239,35 +238,15 @@ func ProbeHostKey(ctx context.Context, dial Dialer, cfg Config, step time.Durati
 	if cfg.Address == "" {
 		return HostKeyProbeResult{}, fail(ErrNotConfigured, "")
 	}
-	port := cfg.Port
-	if port == 0 {
-		port = DefaultCiscoSSHPort
-	}
-	if dial == nil {
-		d := net.Dialer{Timeout: step}
-		dial = d.DialContext
-	}
-	cctx, cancel := context.WithTimeout(ctx, step)
-	defer cancel()
-	addr := net.JoinHostPort(cfg.Address, strconv.Itoa(port))
-	conn, err := dial(cctx, "tcp", addr)
+	conn, addr, err := dialDevice(ctx, dial, cfg, DefaultCiscoSSHPort, step)
 	if err != nil {
-		if errors.Is(cctx.Err(), context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(ctx.Err(), context.Canceled) {
-			return HostKeyProbeResult{}, fail(ErrTimeout, "connect")
-		}
-		return HostKeyProbeResult{}, fail(ErrConnect, err.Error())
+		return HostKeyProbeResult{}, err
 	}
 	defer conn.Close()
 
 	done := make(chan struct{})
 	defer close(done)
-	go func() {
-		select {
-		case <-ctx.Done():
-			_ = conn.SetDeadline(time.Now())
-		case <-done:
-		}
-	}()
+	watchCtx(ctx, conn, done)
 	_ = conn.SetDeadline(time.Now().Add(step))
 
 	var captured ssh.PublicKey
@@ -299,7 +278,7 @@ func ProbeHostKey(ctx context.Context, dial Dialer, cfg Config, step time.Durati
 	obsFP := ssh.FingerprintSHA256(captured)
 	res := HostKeyProbeResult{
 		Address:           cfg.Address,
-		Port:              port,
+		Port:              devicePort(cfg, DefaultCiscoSSHPort),
 		KeyType:           captured.Type(),
 		FingerprintSHA256: obsFP,
 		PublicKey:         strings.TrimSpace(string(ssh.MarshalAuthorizedKey(captured))),
@@ -336,18 +315,24 @@ type sshTransport struct {
 	eofErr error
 	closed chan struct{}
 	once   sync.Once
+	// mu guards sess and stdin while the session is being set up: a
+	// cancelled context closes the transport from another goroutine.
+	mu sync.Mutex
 }
 
 func (t *sshTransport) Close() {
 	t.once.Do(func() {
 		close(t.closed)
-		if t.stdin != nil {
+		t.mu.Lock()
+		stdin, sess := t.stdin, t.sess
+		t.mu.Unlock()
+		if stdin != nil {
 			_ = t.conn.SetWriteDeadline(time.Now().Add(100 * time.Millisecond))
-			_, _ = t.stdin.Write([]byte("exit\n"))
-			_ = t.stdin.Close()
+			_, _ = stdin.Write([]byte("exit\n"))
+			_ = stdin.Close()
 		}
-		if t.sess != nil {
-			_ = t.sess.Close()
+		if sess != nil {
+			_ = sess.Close()
 		}
 		if t.client != nil {
 			_ = t.client.Close()
@@ -462,33 +447,13 @@ func openSSHSession(ctx context.Context, dial Dialer, cfg Config, step time.Dura
 	if cfg.Credentials.Password == "" {
 		return nil, fail(ErrNoPassword, "")
 	}
-	port := cfg.Port
-	if port == 0 {
-		port = DefaultCiscoSSHPort
-	}
-	if dial == nil {
-		d := net.Dialer{Timeout: step}
-		dial = d.DialContext
-	}
-	cctx, cancel := context.WithTimeout(ctx, step)
-	defer cancel()
-	addr := net.JoinHostPort(cfg.Address, strconv.Itoa(port))
-	conn, err := dial(cctx, "tcp", addr)
+	conn, addr, err := dialDevice(ctx, dial, cfg, DefaultCiscoSSHPort, step)
 	if err != nil {
-		if errors.Is(cctx.Err(), context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(ctx.Err(), context.Canceled) {
-			return nil, fail(ErrTimeout, "connect")
-		}
-		return nil, fail(ErrConnect, err.Error())
+		return nil, err
 	}
 
 	handshakeDone := make(chan struct{})
-	go func() {
-		select {
-		case <-ctx.Done():
-			_ = conn.SetDeadline(time.Now())
-		case <-handshakeDone:
-		}
-	}()
+	watchCtx(ctx, conn, handshakeDone)
 	_ = conn.SetDeadline(time.Now().Add(step))
 
 	var kiAttempt atomic.Int32
@@ -541,7 +506,9 @@ func openSSHSession(ctx context.Context, dial Dialer, cfg Config, step time.Dura
 		tr.Close()
 		return nil, classifySSHError(ctx, err)
 	}
+	tr.mu.Lock()
 	tr.sess = sess
+	tr.mu.Unlock()
 	modes := ssh.TerminalModes{
 		ssh.ECHO:          0,
 		ssh.TTY_OP_ISPEED: 38400,
@@ -561,7 +528,9 @@ func openSSHSession(ctx context.Context, dial Dialer, cfg Config, step time.Dura
 		tr.Close()
 		return nil, classifySSHError(ctx, err)
 	}
+	tr.mu.Lock()
 	tr.stdin = stdin
+	tr.mu.Unlock()
 	if err := sess.Shell(); err != nil {
 		tr.Close()
 		return nil, classifySSHError(ctx, err)

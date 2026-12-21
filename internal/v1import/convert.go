@@ -777,7 +777,7 @@ func convert(doc map[string]any, mapping []Entry, env map[string]string, hasEnv 
 		for _, k := range names {
 			switch {
 			case covered[k]:
-			case logging.IsSensitiveKey(k) || strings.Contains(k, "COMMUNITY") || strings.HasSuffix(k, "_PASS") || strings.Contains(k, "SECRET"):
+			case sensitiveEnvKey(k):
 				c.field(".env "+k, "", FieldSensitive, false, "value not imported")
 			case k == "BIGSCREEN_AP_PLACEMENT_ENABLED":
 				c.field(".env "+k, "", FieldRetired, false, "AP placement retired")
@@ -935,7 +935,7 @@ func parseEnv(raw []byte) map[string]string {
 		} else if len(value) >= 2 && value[0] == '\'' && value[len(value)-1] == '\'' {
 			value = value[1 : len(value)-1]
 		}
-		if logging.IsSensitiveKey(key) || strings.Contains(key, "COMMUNITY") || strings.HasSuffix(key, "_PASS") || strings.Contains(key, "SECRET") {
+		if sensitiveEnvKey(key) {
 			value = ""
 		}
 		out[key] = value
@@ -1015,4 +1015,10 @@ func parseCustom(raw []byte) ([]CustomTarget, error) {
 		return out, fmt.Errorf("%d custom Ping targets are invalid or duplicated and were not imported", len(skipped))
 	}
 	return out, nil
+}
+
+// sensitiveEnvKey reports whether a V1 .env key holds a secret, whose value
+// is never imported (one rule for classifying and for dropping values).
+func sensitiveEnvKey(k string) bool {
+	return logging.IsSensitiveKey(k) || strings.Contains(k, "COMMUNITY") || strings.HasSuffix(k, "_PASS") || strings.Contains(k, "SECRET")
 }

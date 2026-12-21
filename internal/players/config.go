@@ -2,12 +2,13 @@ package players
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -34,7 +35,7 @@ const (
 // File is the "players" section of a Workspace in the monitor file.
 type File struct {
 	Enabled bool `json:"enabled"`
-	// Layout is one of Layouts(); TeamOrder is the V1 team order of a
+	// Layout is a known layout (LayoutByID); TeamOrder is the V1 team order of a
 	// configurable layout (invalid orders fall back to the physical order,
 	// as in V1).
 	Layout    string `json:"layout"`
@@ -329,15 +330,9 @@ func Dedupe(groups ...[]Entry) (kept, dropped []Entry) {
 	return kept, dropped
 }
 
-func sortEntries(es []Entry) {
-	sort.SliceStable(es, func(i, j int) bool {
-		a, b := es[i], es[j]
-		if a.Team != b.Team {
-			return a.Team < b.Team
-		}
-		if a.Seat != b.Seat {
-			return a.Seat < b.Seat
-		}
-		return a.Network < b.Network
-	})
+func sortEntries(es []Entry) { slices.SortStableFunc(es, cmpEntry) }
+
+// cmpEntry orders entries by team, seat and network.
+func cmpEntry(a, b Entry) int {
+	return cmp.Or(cmp.Compare(a.Team, b.Team), cmp.Compare(a.Seat, b.Seat), cmp.Compare(a.Network, b.Network))
 }

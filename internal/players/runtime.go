@@ -110,9 +110,6 @@ const (
 	SourceNoSamples = "no_samples"
 )
 
-// PingJob is the Blackbox job of player targets.
-const PingJob = "player-ping"
-
 // SourceState is the player data source state of a view built from a Ping
 // view whose player-ping query ended with fetchErr: error when the query
 // failed; no_samples when it succeeded but every probed seat entry lacks
@@ -372,60 +369,11 @@ func displayOnly(a, b Config) bool {
 }
 
 func cfgEqual(a, b Config) bool {
-	if a.Enabled != b.Enabled || a.Layout.ID != b.Layout.ID || a.Layout.TeamSize != b.Layout.TeamSize || a.FDBMaxAge != b.FDBMaxAge || a.ARPMaxAge != b.ARPMaxAge || a.OfflineGrace != b.OfflineGrace {
-		return false
-	}
-	if len(a.Order) != len(b.Order) || len(a.Rows) != len(b.Rows) || len(a.Static) != len(b.Static) ||
-		len(a.WiredCIDRs) != len(b.WiredCIDRs) || len(a.WirelessCIDRs) != len(b.WirelessCIDRs) ||
-		len(a.MACs) != len(b.MACs) || len(a.SeatPorts) != len(b.SeatPorts) || len(a.FDBIDs) != len(b.FDBIDs) {
-		return false
-	}
-	for i := range a.Order {
-		if a.Order[i] != b.Order[i] {
-			return false
-		}
-	}
-	for i := range a.Rows {
-		if len(a.Rows[i]) != len(b.Rows[i]) {
-			return false
-		}
-		for j := range a.Rows[i] {
-			if a.Rows[i][j] != b.Rows[i][j] {
-				return false
-			}
-		}
-	}
-	for i := range a.Static {
-		if a.Static[i] != b.Static[i] {
-			return false
-		}
-	}
-	for i := range a.WiredCIDRs {
-		if a.WiredCIDRs[i] != b.WiredCIDRs[i] {
-			return false
-		}
-	}
-	for i := range a.WirelessCIDRs {
-		if a.WirelessCIDRs[i] != b.WirelessCIDRs[i] {
-			return false
-		}
-	}
-	for k, v := range a.MACs {
-		if b.MACs[k] != v {
-			return false
-		}
-	}
-	for k, v := range a.SeatPorts {
-		if bv, ok := b.SeatPorts[k]; !ok || bv != v {
-			return false
-		}
-	}
-	for k := range a.FDBIDs {
-		if !b.FDBIDs[k] {
-			return false
-		}
-	}
-	return true
+	return a.Enabled == b.Enabled && a.Layout.ID == b.Layout.ID && a.Layout.TeamSize == b.Layout.TeamSize &&
+		a.FDBMaxAge == b.FDBMaxAge && a.ARPMaxAge == b.ARPMaxAge && a.OfflineGrace == b.OfflineGrace &&
+		slices.Equal(a.Order, b.Order) && slices.EqualFunc(a.Rows, b.Rows, slices.Equal) && slices.Equal(a.Static, b.Static) &&
+		slices.Equal(a.WiredCIDRs, b.WiredCIDRs) && slices.Equal(a.WirelessCIDRs, b.WirelessCIDRs) &&
+		maps.Equal(a.MACs, b.MACs) && maps.Equal(a.SeatPorts, b.SeatPorts) && maps.Equal(a.FDBIDs, b.FDBIDs)
 }
 
 func targetsEqual(a, b []ping.Target) bool {
@@ -646,7 +594,7 @@ func (r *Runtime) Refresh(ctx context.Context) {
 		var prevResults []ping.Result
 		var srcErr string
 		if pv0, ok := r.Ping.Get(j.ws); ok {
-			prevResults, srcErr = pv0.Targets, pv0.SourceErrors[PingJob]
+			prevResults, srcErr = pv0.Targets, pv0.SourceErrors[infra.PlayerPingJob]
 			if !pv0.ValidUntilTime().After(now) {
 				srcErr = "ping_view_expired"
 			}
@@ -713,7 +661,7 @@ func (r *Runtime) Refresh(ctx context.Context) {
 
 		p := &Published{
 			Workspace: j.ws, ConfigGeneration: j.gen, PingVersion: pv.Version,
-			ComputedAt: timefmt.Format(now), View: v, validUntil: vu, Source: SourceState(pv.SourceErrors[PingJob], v),
+			ComputedAt: timefmt.Format(now), View: v, validUntil: vu, Source: SourceState(pv.SourceErrors[infra.PlayerPingJob], v),
 			ComputeMs: float64(time.Since(began).Microseconds()) / 1000,
 		}
 		p.ValidUntil = timefmt.Format(p.validUntil)

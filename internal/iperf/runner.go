@@ -247,10 +247,6 @@ func (r *Runner) run(ctx context.Context, cancel context.CancelFunc, done chan s
 	state, msg := StateComplete, ""
 	preferred := append([]int(nil), c.Ports...)
 	for i, reverse := range c.Reverse {
-		dir := "upload"
-		if reverse {
-			dir = "download"
-		}
 		res, err := r.direction(ctx, t, c, addr, preferred, reverse, i)
 		if err != nil {
 			state, msg = StateFailed, CodeOf(err)
@@ -264,7 +260,7 @@ func (r *Runner) run(ctx context.Context, cancel context.CancelFunc, done chan s
 			}
 			break
 		}
-		res.Direction = dir
+		res.Direction = directionName(reverse)
 		r.update(t, func(t *Task) {
 			t.Results = append(t.Results, res)
 			t.Percent = float64(int(float64(i+1)/float64(len(c.Reverse))*1000)) / 10
@@ -330,11 +326,17 @@ func without(ports []int, p int) []int {
 	return out
 }
 
-func (r *Runner) direction(ctx context.Context, t *Task, c Checked, addr netip.Addr, ports []int, reverse bool, index int) (Result, error) {
-	dir := "upload"
+// directionName is the client's view of a run: upload, or download when
+// reversed.
+func directionName(reverse bool) string {
 	if reverse {
-		dir = "download"
+		return "download"
 	}
+	return "upload"
+}
+
+func (r *Runner) direction(ctx context.Context, t *Task, c Checked, addr netip.Addr, ports []int, reverse bool, index int) (Result, error) {
+	dir := directionName(reverse)
 	connect := r.Connect
 	if connect <= 0 {
 		connect = DefaultConnectTimeout

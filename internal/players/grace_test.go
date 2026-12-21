@@ -52,7 +52,7 @@ func (g *gracePing) Get(ws string) (*ping.View, bool) {
 	}
 	v := ping.NewView(ws, g.ver, 1, g.now.Add(time.Minute), out)
 	if g.srcErr != "" {
-		v.SourceErrors[PingJob] = g.srcErr
+		v.SourceErrors[infra.PlayerPingJob] = g.srcErr
 	}
 	return v, true
 }
