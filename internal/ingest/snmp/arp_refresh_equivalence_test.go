@@ -38,7 +38,7 @@ func originalARPUpdate(c *ARPCache, ws, address string, attr FDBAttribution, rea
 			return UpdateResult{Rejected: true}
 		}
 		d = &arpDevice{ws: ws, address: address, entries: map[arpKey]arpSeen{}}
-		c.devs[key] = d
+		c.addDevice(key, d)
 	}
 	if !readAt.After(d.readAt) {
 		c.stats.Late++

@@ -28,7 +28,7 @@ func rebuildUpdate(c *FDBCache, ws, address string, attr FDBAttribution, readAt 
 			return UpdateResult{Rejected: true}
 		}
 		d = &fdbDevice{ws: ws, address: address, entries: map[fdbKey]fdbSeen{}, perPort: map[int]int{}}
-		c.devs[key] = d
+		c.addDevice(key, d)
 	}
 	if !readAt.After(d.readAt) {
 		c.stats.Late++

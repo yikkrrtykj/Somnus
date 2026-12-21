@@ -2,7 +2,6 @@ package snmp
 
 import (
 	"sort"
-	"sync"
 	"time"
 )
 
@@ -31,7 +30,7 @@ import (
 //   - What the cache serves is what the last read proved. Whether that is
 //     still current (identity decisions, port mappings or the Workspace
 //     changed since) is checked by the caller against the database at
-//     lookup time (collect.Engine.LookupFDB).
+//     lookup time (collect.Engine.LookupFDBEvidence).
 //
 // Confidence: a confirmed read is tied to the device by system continuity
 // only (same sysName and sysObjectID, sysUpTime continuing the accepted
@@ -45,26 +44,15 @@ import (
 //     beyond a bound is truncated (counted), never evicting another
 //     Workspace's entries.
 type FDBCache struct {
-	mu     sync.Mutex
-	limits FDBLimits
-	maxAge time.Duration
-	devs   map[string]*fdbDevice
+	deviceCache[fdbKey, fdbSeen]
 	// macs indexes records by Workspace and MAC: Lookup costs the hits,
 	// not the cache size.
 	macs  map[string]map[string]map[*fdbDevice]map[int]struct{} // ws -> mac -> record -> FDB ids of that MAC
-	perWS map[string]int                                        // entries per Workspace
-	total int
 	stats FDBCounters
 }
 
 // FDBLimits bound the cache.
-type FDBLimits struct {
-	MaxDevices        int `json:"max_devices"`
-	MaxPerDevice      int `json:"max_entries_per_device"`
-	MaxPerWorkspace   int `json:"max_entries_per_workspace"`
-	MaxEntries        int `json:"max_entries"`
-	MaxDevicesPerWork int `json:"max_devices_per_workspace"`
-}
+type FDBLimits = CacheLimits
 
 // DefaultFDBLimits: at most 500 000 entries in all (about 230 MB at the
 // measured ~470 B per entry with the MAC index), 250 000 per Workspace
@@ -103,24 +91,18 @@ type fdbSeen struct {
 	seen    time.Time
 }
 
-type fdbDevice struct {
-	ws, address string
-	attr        FDBAttribution
-	readAt      time.Time
-	complete    bool
-	truncated   bool
-	entries     map[fdbKey]fdbSeen
-	perPort     map[int]int
-}
+func (v fdbSeen) seenAt() time.Time { return v.seen }
+
+type fdbDevice = cacheDevice[fdbKey, fdbSeen]
 
 // NewFDBCache returns a cache with the given limits. Entries not seen
 // within maxAge are ignored and pruned.
 func NewFDBCache(limits FDBLimits, maxAge time.Duration) *FDBCache {
-	return &FDBCache{limits: limits, maxAge: maxAge, devs: map[string]*fdbDevice{},
-		macs: map[string]map[string]map[*fdbDevice]map[int]struct{}{}, perWS: map[string]int{}}
+	c := &FDBCache{macs: map[string]map[string]map[*fdbDevice]map[int]struct{}{}}
+	c.deviceCache = newDeviceCache[fdbKey, fdbSeen](limits, maxAge, &c.stats.CacheCounters)
+	c.onRemove = c.unindex
+	return c
 }
-
-func devKey(ws, address string) string { return ws + "|" + address }
 
 // UpdateResult reports what an update did.
 type UpdateResult struct {
@@ -136,18 +118,8 @@ type UpdateResult struct {
 
 // FDBCounters are cumulative cache counters (fixed names).
 type FDBCounters struct {
-	Late                int64 `json:"late"`
-	Rejected            int64 `json:"devices_rejected"`
-	AttributionDropped  int64 `json:"entries_dropped_attribution_change"`
-	PortRemapDropped    int64 `json:"entries_dropped_port_remap"`
-	Unconfirmed         int64 `json:"unconfirmed_reads"`
-	TruncatedDevice     int64 `json:"truncated_device_limit"`
-	TruncatedWorkspace  int64 `json:"truncated_workspace_limit"`
-	TruncatedGlobal     int64 `json:"truncated_global_limit"`
-	Expired             int64 `json:"entries_expired"`
-	DevicesExpired      int64 `json:"devices_expired"`
-	PeakEntries         int64 `json:"peak_entries"`
-	LookupMaxHeldMicros int64 `json:"lookup_max_lock_micros"`
+	CacheCounters
+	PortRemapDropped int64 `json:"entries_dropped_port_remap"`
 }
 
 func (c *FDBCache) addIndex(d *fdbDevice, k fdbKey, v fdbSeen) {
@@ -161,124 +133,50 @@ func (c *FDBCache) addIndex(d *fdbDevice, k fdbKey, v fdbSeen) {
 		recs = map[*fdbDevice]map[int]struct{}{}
 		byMAC[k.mac] = recs
 	}
-	indexAdd(recs, d, k.fid)
+	// The index keeps one record's FDB ids of a MAC as a set, so removing
+	// one is constant time even when thousands of entries share a MAC.
+	fids := recs[d]
+	if fids == nil {
+		fids = map[int]struct{}{}
+		recs[d] = fids
+	}
+	fids[k.fid] = struct{}{}
 	d.perPort[v.ifIndex]++
-	c.perWS[d.ws]++
-	c.total++
-	if int64(c.total) > c.stats.PeakEntries {
-		c.stats.PeakEntries = int64(c.total)
-	}
+	c.countEntry(d)
 }
 
-// The FDB and ARP indexes keep one device's entries under a key as a set,
-// so removing one is constant time even when thousands of entries share a
-// MAC (a router answering proxy ARP). The constraints are spelled out
-// because a test helper in this package shadows comparable.
-type indexDev interface{ *fdbDevice | *arpDevice }
-type indexKey interface{ int | arpKey }
-
-func indexAdd[D indexDev, K indexKey](recs map[D]map[K]struct{}, d D, k K) {
-	s := recs[d]
-	if s == nil {
-		s = map[K]struct{}{}
-		recs[d] = s
-	}
-	s[k] = struct{}{}
-}
-
-func indexDrop[D indexDev, K indexKey](recs map[D]map[K]struct{}, d D, k K) {
-	if s := recs[d]; s != nil {
-		delete(s, k)
-		if len(s) == 0 {
-			delete(recs, d)
-		}
-	}
-}
-
-func (c *FDBCache) removeEntry(d *fdbDevice, k fdbKey) {
-	v, ok := d.entries[k]
-	if !ok {
-		return
-	}
-	delete(d.entries, k)
+// unindex removes an entry just deleted from d from the port counts and
+// the MAC index.
+func (c *FDBCache) unindex(d *fdbDevice, k fdbKey, v fdbSeen) {
 	if d.perPort[v.ifIndex]--; d.perPort[v.ifIndex] <= 0 {
 		delete(d.perPort, v.ifIndex)
 	}
-	if recs := c.macs[d.ws][k.mac]; recs != nil {
-		indexDrop(recs, d, k.fid)
-		if len(recs) == 0 {
-			delete(c.macs[d.ws], k.mac)
+	byMAC := c.macs[d.ws]
+	if fids := byMAC[k.mac][d]; fids != nil {
+		delete(fids, k.fid)
+		if len(fids) == 0 {
+			delete(byMAC[k.mac], d)
+			if len(byMAC[k.mac]) == 0 {
+				delete(byMAC, k.mac)
+			}
 		}
 	}
-	if c.perWS[d.ws]--; c.perWS[d.ws] <= 0 {
-		delete(c.perWS, d.ws)
-	}
-	if len(c.macs[d.ws]) == 0 {
+	if len(byMAC) == 0 {
 		delete(c.macs, d.ws)
 	}
-	c.total--
-}
-
-func (c *FDBCache) clear(d *fdbDevice) int {
-	n := len(d.entries)
-	for k := range d.entries {
-		c.removeEntry(d, k)
-	}
-	return n
-}
-
-func (c *FDBCache) dropDevice(key string, d *fdbDevice) {
-	c.clear(d)
-	delete(c.devs, key)
-}
-
-// workspaceShare is the most entries a Workspace may hold: the
-// per-Workspace bound, lowered to an equal share of the global bound among
-// the Workspaces holding devices (fairness: a Workspace over its share
-// shrinks to it on its next complete read, so the global bound cannot
-// starve a Workspace that arrives later).
-func (c *FDBCache) workspaceShare(ws string) int {
-	seen := map[string]bool{ws: true}
-	for _, d := range c.devs {
-		seen[d.ws] = true
-	}
-	return min(c.limits.MaxPerWorkspace, c.limits.MaxEntries/len(seen))
-}
-
-func (c *FDBCache) wsDevices(ws string) int {
-	n := 0
-	for _, d := range c.devs {
-		if d.ws == ws {
-			n++
-		}
-	}
-	return n
 }
 
 // Update applies one read of a switch's table taken at readAt.
 func (c *FDBCache) Update(ws, address string, attr FDBAttribution, readAt time.Time, entries []FDBEntry, complete bool) UpdateResult {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !attr.Confirmed {
-		attr = FDBAttribution{Epoch: attr.Epoch}
-		c.stats.Unconfirmed++
-	}
-	key := devKey(ws, address)
-	d, ok := c.devs[key]
+	d, attr, res, ok := c.begin(ws, address, attr, readAt)
 	if !ok {
-		if len(c.devs) >= c.limits.MaxDevices || c.wsDevices(ws) >= c.limits.MaxDevicesPerWork {
-			c.stats.Rejected++
-			return UpdateResult{Rejected: true}
-		}
-		d = &fdbDevice{ws: ws, address: address, entries: map[fdbKey]fdbSeen{}, perPort: map[int]int{}}
-		c.devs[key] = d
+		return res
 	}
-	if !readAt.After(d.readAt) {
-		// A read not newer than what is cached never rolls the table back.
-		c.stats.Late++
-		return UpdateResult{Late: true, Entries: len(d.entries)}
+	if d.perPort == nil {
+		d.perPort = map[int]int{}
 	}
-	res := UpdateResult{Applied: true}
 	wsCap := c.workspaceShare(ws)
 	// replaced: the record was emptied, so every entry left was seen by
 	// this read.
@@ -329,28 +227,13 @@ func (c *FDBCache) Update(ws, address string, attr FDBAttribution, readAt time.T
 				continue
 			}
 		}
-		switch {
-		case len(d.entries) >= c.limits.MaxPerDevice:
-			c.stats.TruncatedDevice++
-		case c.perWS[ws] >= wsCap:
-			c.stats.TruncatedWorkspace++
-		case c.total >= c.limits.MaxEntries:
-			c.stats.TruncatedGlobal++
-		default:
+		if c.admit(d, wsCap) {
 			d.entries[k] = v
 			c.addIndex(d, k, v)
-			continue
 		}
-		d.truncated = true
-		d.complete = false
 	}
 	if !replaced || c.maxAge < 0 {
-		for k, v := range d.entries {
-			if readAt.Sub(v.seen) > c.maxAge {
-				c.removeEntry(d, k)
-				c.stats.Expired++
-			}
-		}
+		c.expireEntries(d, readAt)
 	}
 	res.Truncated, res.Entries = d.truncated, len(d.entries)
 	return res
@@ -508,9 +391,7 @@ func (c *FDBCache) Lookup(ws, mac string, now time.Time) []FDBLocation {
 			out = append(out, loc)
 		}
 	}
-	if us := time.Since(held).Microseconds(); us > c.stats.LookupMaxHeldMicros {
-		c.stats.LookupMaxHeldMicros = us
-	}
+	c.noteHeld(held)
 	c.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Address != out[j].Address {
@@ -521,71 +402,12 @@ func (c *FDBCache) Lookup(ws, mac string, now time.Time) []FDBLocation {
 	return out
 }
 
-// Expire drops entries not seen within maxAge and records left empty
-// (memory is reclaimed even for switches that stopped answering).
-func (c *FDBCache) Expire(now time.Time) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for key, d := range c.devs {
-		for k, v := range d.entries {
-			if now.Sub(v.seen) > c.maxAge {
-				c.removeEntry(d, k)
-				c.stats.Expired++
-			}
-		}
-		if len(d.entries) == 0 && now.Sub(d.readAt) > c.maxAge {
-			delete(c.devs, key)
-			c.stats.DevicesExpired++
-		}
-	}
-}
-
-// Forget drops one switch (removed from configuration).
-func (c *FDBCache) Forget(ws, address string) {
-	c.mu.Lock()
-	if d, ok := c.devs[devKey(ws, address)]; ok {
-		c.dropDevice(devKey(ws, address), d)
-	}
-	c.mu.Unlock()
-}
-
-// ForgetWorkspace drops a Workspace's entries.
-func (c *FDBCache) ForgetWorkspace(ws string) {
-	c.mu.Lock()
-	for k, d := range c.devs {
-		if d.ws == ws {
-			c.dropDevice(k, d)
-		}
-	}
-	c.mu.Unlock()
-}
-
 // FDBStats summarises the cache.
-type FDBStats struct {
-	Devices     int            `json:"devices"`
-	Entries     int            `json:"entries"`
-	Truncated   int            `json:"truncated_devices"`
-	Unconfirmed int            `json:"unconfirmed_devices"`
-	Limits      FDBLimits      `json:"limits"`
-	Workspaces  map[string]int `json:"entries_per_workspace"`
-	Counters    FDBCounters    `json:"counters"`
-}
+type FDBStats = CacheStats[FDBCounters]
 
 // Stats returns the cache size.
 func (c *FDBCache) Stats() FDBStats {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s := FDBStats{Devices: len(c.devs), Entries: c.total, Limits: c.limits, Counters: c.stats, Workspaces: map[string]int{}}
-	for ws, n := range c.perWS {
-		s.Workspaces[ws] = n
-	}
-	for _, d := range c.devs {
-		if d.truncated {
-			s.Truncated++
-		}
-		if !d.attr.Confirmed {
-			s.Unconfirmed++
-		}
-	}
-	return s
+	return stats(&c.deviceCache, c.stats)
 }
