@@ -923,15 +923,6 @@ func (s *Service) load(ctx context.Context, ws string) (map[string]State, error)
 	return out, nil
 }
 
-// Forget drops the cached states of ws (after an archive restore or a
-// Workspace removal the durable rows are authoritative).
-func (s *Service) Forget(ws string) {
-	s.mu.Lock()
-	delete(s.states, ws)
-	delete(s.seen, ws)
-	s.mu.Unlock()
-}
-
 func (s *Service) gateSeen(ws string, prev map[string]State, sigs []Signal, rules Rules) []Signal {
 	s.mu.Lock()
 	defer s.mu.Unlock()

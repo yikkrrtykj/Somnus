@@ -10,7 +10,6 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/snapshot"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 )
 
@@ -37,17 +36,6 @@ type Fixture struct {
 		RemotePort    string `json:"remote_port"`
 		HoldSeconds   int    `json:"hold_seconds"`
 	} `json:"links"`
-	Runs []struct {
-		Source string `json:"source"`
-		Offset int    `json:"offset_seconds"`
-		Error  string `json:"error"`
-		States []struct {
-			Category string `json:"category"`
-			Ref      string `json:"ref"`
-			Target   string `json:"target"`
-			State    string `json:"state"`
-		} `json:"states"`
-	} `json:"runs"`
 }
 
 // LoadFixture loads a synthetic fixture into a new Workspace. It refuses
@@ -81,23 +69,6 @@ func (a *App) LoadFixture(ctx context.Context, raw []byte, now time.Time) (strin
 		if _, err := a.Inventory.IngestLink(ctx, f.Workspace.ID, inventory.LinkObservation{ObservedAt: at(l.Offset), Source: l.Source,
 			LocalDeviceID: refs[l.LocalRef], LocalPort: l.LocalPort, RemoteChassisID: l.RemoteChassis, RemotePort: l.RemotePort,
 			HoldTime: time.Duration(l.HoldSeconds) * time.Second}); err != nil {
-			return "", err
-		}
-	}
-	rec := snapshot.NewRecorder(a.Store)
-	for _, run := range f.Runs {
-		var states []snapshot.TargetState
-		for _, s := range run.States {
-			target := s.Target
-			if s.Ref != "" {
-				target = refs[s.Ref]
-				if target == "" {
-					return "", fmt.Errorf("run references unresolved device %q", s.Ref)
-				}
-			}
-			states = append(states, snapshot.TargetState{Category: s.Category, TargetID: target, State: s.State})
-		}
-		if err := rec.RecordRun(ctx, f.Workspace.ID, run.Source, at(run.Offset), run.Error, states); err != nil {
 			return "", err
 		}
 	}

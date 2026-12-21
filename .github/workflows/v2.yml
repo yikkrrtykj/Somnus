@@ -347,7 +347,7 @@ jobs:
           password=$(tr -d '\n' < "$work/pw")
           curl -sf -c "$work/jar" -H 'Content-Type: application/json' \
             -d "{\"username\":\"admin\",\"password\":\"$password\"}" http://127.0.0.1:18391/api/v2/auth/login > /dev/null
-          curl -sf -b "$work/jar" http://127.0.0.1:18391/api/v2/workspaces/demo/snapshot | grep -F '"network_health":"degraded"'
+          curl -sf -b "$work/jar" http://127.0.0.1:18391/api/v2/workspaces/demo/snapshot | grep -F '"workspace_name":"Synthetic Demo Event"'
           kill -TERM "$pid"
           wait "$pid"
           trap - EXIT

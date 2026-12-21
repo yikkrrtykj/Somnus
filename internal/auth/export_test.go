@@ -25,3 +25,18 @@ func (g *guard) sizes() (accounts, unknown, clients int) {
 	defer g.mu.Unlock()
 	return len(g.accounts), len(g.unknown), len(g.clients)
 }
+
+// AuditBudgetStats reports pending summary state.
+type AuditBudgetStats struct {
+	PendingKeys   int   `json:"pending_keys"`
+	Overflow      int64 `json:"overflow"`
+	FlushFailures int64 `json:"flush_failures"`
+}
+
+// BudgetStats returns the current audit budget counters.
+func BudgetStats(s *Service) AuditBudgetStats {
+	b := s.budget
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return AuditBudgetStats{PendingKeys: len(b.summaries), Overflow: b.overflow, FlushFailures: b.flushFailures}
+}

@@ -190,9 +190,6 @@ func (s *Service) Counters() map[string]int64 {
 		"binding_resolves": s.resolves.load()}
 }
 
-// PurgeWorkspace drops cached results of ws.
-func (s *Service) PurgeWorkspace(ws string) int { return s.cache.purgeWorkspace(ws) }
-
 func alignUp(t time.Time, step time.Duration) time.Time {
 	a := t.Truncate(step)
 	if a.Before(t) {
@@ -328,7 +325,7 @@ func (s *Service) Query(ctx context.Context, p auth.Principal, ws string, req Re
 		// Only complete answers whose two binding reads matched are cached
 		// (keyed by that fingerprint).
 		raw, _ := json.Marshal(res)
-		s.cache.put(key, ws, res, int64(len(raw)))
+		s.cache.put(key, res, int64(len(raw)))
 	}
 	ok, err := s.authz.StillAuthorized(ctx, p)
 	if err != nil {

@@ -116,7 +116,9 @@ Network Health 为 Normal、Degraded、Critical 或 Unknown；Coverage 另存必
 
 快照由每个 Workspace 唯一的生成器产生：数据变更通知或定时复查触发，在一个读事务中读取 `workspace_state.revision` 与全部输入。内容变化时先持久化新版本、再以原子指针发布；内容不变只更新 `checked_at`，不写库。旧的计算结果永远不会覆盖修订号更新的快照。持久化失败时保留已发布版本并报告错误。`GET` 只读已发布的快照，不计算、不写库、不创建版本；首次发布前返回 503。重启后先发布最后一个持久化版本（标记 `restored`），再重新计算。
 
-读取时按当前时间判断发布是否过期（R-05）：超过 `expires_at` 仍未成功复查时，返回 `freshness: stale`，`network_health` 为 `unknown`，原计算值保留在 `last_known_network_health` 供诊断。这表示监控系统本身的状况，不是网络故障。刷新失败期间带 `refresh_failed` 与 `refresh_failing_since`。已发布对象本身不可变，读取从不写库；重启恢复的快照同样适用。快照正文中的来源新鲜度等字段反映 `checked_at` 时的状态。Workspace 名称属于发布正文，大屏不再单独查询。
+读取时按当前时间判断发布是否过期（R-05）：超过 `expires_at` 仍未成功复查时，返回 `freshness: stale`，正文保持最后一次发布的内容。刷新失败期间带 `refresh_failed` 与 `refresh_failing_since`。已发布对象本身不可变，读取从不写库；重启恢复的快照同样适用。Workspace 名称属于发布正文，大屏不再单独查询。
+
+快照正文（schema 2）只包含 Workspace 已发布的设置：名称、赛事布局与队伍顺序、每队人数、模块状态、大屏语言和队伍名称。实时健康由 Ping、基础设施、选手和拓扑运行时提供，不在快照中。schema 1 中的 `network_health`、`coverage`、`infra`、`access_points`、`players` 及 `last_known_network_health` 只能由合成数据加载写入，生产中始终为 unknown，已在第四轮审查中删除；`target_status`、`source_watermarks` 两张表不再有写入方，暂时保留，不影响升级与回滚。
 
 ## 列表分页（F-07）
 

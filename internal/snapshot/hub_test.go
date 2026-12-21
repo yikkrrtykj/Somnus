@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -35,7 +36,7 @@ func hubFixture(t *testing.T) (*fixture, *snapshot.Hub, *clock) {
 	t.Helper()
 	f := setup(t)
 	c := &clock{t: f.now}
-	builder := snapshot.NewBuilder(f.store, 2*time.Minute, c.now)
+	builder := snapshot.NewBuilder(f.store)
 	return f, snapshot.NewHub(builder, f.store, 30*time.Second, c.now), c
 }
 
@@ -55,11 +56,11 @@ func mustRefresh(t *testing.T, hub *snapshot.Hub, ws string) bool {
 
 // F-01: reads never write, never create versions, and share one object.
 func TestGetNeverWritesAndSharesOnePublishedSnapshot(t *testing.T) {
-	f, hub, c := hubFixture(t)
+	f, hub, _ := hubFixture(t)
 	if _, err := hub.Get("ws-a"); err != snapshot.ErrNotReady {
 		t.Fatalf("before the first refresh Get must report not ready, got %v", err)
 	}
-	f.run(t, "icmp", c.now(), "", f.infra("core", "up"))
+	f.rename(t, "name-1")
 	mustRefresh(t, hub, "ws-a")
 	before := writes(f.store)
 	first, _ := hub.Get("ws-a")
@@ -96,7 +97,7 @@ func TestGetNeverWritesAndSharesOnePublishedSnapshot(t *testing.T) {
 
 func TestSameContentKeepsVersionAndChangeAddsExactlyOne(t *testing.T) {
 	f, hub, c := hubFixture(t)
-	f.run(t, "icmp", c.now(), "", f.infra("core", "up"))
+	f.rename(t, "name-2")
 	mustRefresh(t, hub, "ws-a")
 	v1, _ := hub.Get("ws-a")
 	before := writes(f.store)
@@ -113,44 +114,26 @@ func TestSameContentKeepsVersionAndChangeAddsExactlyOne(t *testing.T) {
 	if recheck.Version != v1.Version || recheck.GeneratedAt != v1.GeneratedAt || recheck.CheckedAt == v1.CheckedAt {
 		t.Fatalf("re-check must keep version and generation time and advance check time: %+v vs %+v", recheck, v1)
 	}
-	f.run(t, "icmp", c.now(), "", f.infra("stage-a", "down"))
+	f.rename(t, "name-3")
 	if !mustRefresh(t, hub, "ws-a") {
 		t.Fatal("changed content did not publish a new version")
 	}
 	v2, _ := hub.Get("ws-a")
-	if v2.Version != v1.Version+1 || v2.NetworkHealth != "degraded" || v2.StateRevision <= v1.StateRevision {
+	if v2.Version != v1.Version+1 || v2.WorkspaceName != "name-3" || v2.StateRevision <= v1.StateRevision {
 		t.Fatalf("v2: %+v", v2)
 	}
-	if got := writes(f.store) - before; got != 2 { // RecordRun + snapshot insert
+	if got := writes(f.store) - before; got != 2 { // rename + snapshot insert
 		t.Fatalf("a content change should cost one data write and one snapshot write, got %d", got)
-	}
-}
-
-func TestFreshnessAdvancesWithoutNewData(t *testing.T) {
-	f, hub, c := hubFixture(t)
-	f.run(t, "icmp", c.now(), "", f.infra("core", "up"), f.infra("stage-a", "up"), f.infra("stage-b", "up"))
-	mustRefresh(t, hub, "ws-a")
-	fresh, _ := hub.Get("ws-a")
-	if fresh.NetworkHealth != "normal" {
-		t.Fatalf("health %s", fresh.NetworkHealth)
-	}
-	c.advance(3 * time.Minute) // beyond the 2 minute max age, no new data
-	if !mustRefresh(t, hub, "ws-a") {
-		t.Fatal("staleness did not produce a new version")
-	}
-	stale, _ := hub.Get("ws-a")
-	if stale.NetworkHealth != "unknown" || stale.Coverage.Sources[0].Freshness != "stale" {
-		t.Fatalf("time passing must make the snapshot stale: %+v", stale.Coverage.Sources[0])
 	}
 }
 
 // The original defect: a slow, older computation finishing after a newer one.
 // Generation is serialised and each computation reads state and revision in
 // one transaction, so every published version reflects a revision at least
-// as new as the previous one, and watermarks never go backwards.
+// as new as the previous one, and its content never goes backwards.
 func TestInterleavedUpdatesNeverPublishOlderState(t *testing.T) {
 	f, hub, c := hubFixture(t)
-	f.run(t, "icmp", c.now(), "", f.infra("core", "up"))
+	f.rename(t, "name-5")
 	mustRefresh(t, hub, "ws-a")
 	var wg sync.WaitGroup
 	stop := make(chan struct{})
@@ -176,31 +159,21 @@ func TestInterleavedUpdatesNeverPublishOlderState(t *testing.T) {
 	}
 	for i := 0; i < 40; i++ {
 		c.advance(time.Second)
-		state := "up"
-		if i%2 == 0 {
-			state = "down"
-		}
-		f.run(t, "icmp", c.now(), "", f.infra("core", state))
+		f.rename(t, fmt.Sprintf("n%02d", i))
 	}
 	close(stop)
 	wg.Wait()
 	mustRefresh(t, hub, "ws-a")
 	final, _ := hub.Get("ws-a")
-	coreState := ""
-	for _, target := range final.Infra.Targets {
-		if target.Role == "core" {
-			coreState = target.State
-		}
-	}
-	if coreState != "up" { // the last run (i=39) reported core up
-		t.Fatalf("final core state %q does not reflect the last update", coreState)
+	if final.WorkspaceName != "n39" {
+		t.Fatalf("final name %q does not reflect the last update", final.WorkspaceName)
 	}
 	rows, err := f.store.Reader().Query(`SELECT version, state_revision, body FROM snapshots WHERE workspace_id='ws-a' ORDER BY version`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	lastRevision, lastVersion, lastCollected := int64(-1), 0, ""
+	lastRevision, lastVersion, lastName := int64(-1), 0, ""
 	for rows.Next() {
 		var version int
 		var revision int64
@@ -208,38 +181,24 @@ func TestInterleavedUpdatesNeverPublishOlderState(t *testing.T) {
 		if err := rows.Scan(&version, &revision, &body); err != nil {
 			t.Fatal(err)
 		}
-		collected := extractCollected(body)
-		if version != lastVersion+1 || revision < lastRevision || collected < lastCollected {
-			t.Fatalf("version %d (revision %d, collected %s) regressed after version %d (revision %d, collected %s)",
-				version, revision, collected, lastVersion, lastRevision, lastCollected)
+		var doc struct {
+			Name string `json:"workspace_name"`
 		}
-		lastRevision, lastVersion, lastCollected = revision, version, collected
-	}
-}
-
-func extractCollected(body string) string {
-	var doc struct {
-		Coverage struct {
-			Sources []struct {
-				Source      string  `json:"source"`
-				CollectedAt *string `json:"collected_at"`
-			} `json:"sources"`
-		} `json:"coverage"`
-	}
-	if err := json.Unmarshal([]byte(body), &doc); err != nil {
-		return ""
-	}
-	for _, s := range doc.Coverage.Sources {
-		if s.Source == "icmp" && s.CollectedAt != nil {
-			return *s.CollectedAt
+		if err := json.Unmarshal([]byte(body), &doc); err != nil {
+			t.Fatal(err)
 		}
+		// Names n00..n39 sort in update order; "name-5" was the first.
+		if version != lastVersion+1 || revision < lastRevision || (lastName != "name-5" && doc.Name < lastName) {
+			t.Fatalf("version %d (revision %d, name %s) regressed after version %d (revision %d, name %s)",
+				version, revision, doc.Name, lastVersion, lastRevision, lastName)
+		}
+		lastRevision, lastVersion, lastName = revision, version, doc.Name
 	}
-	return ""
 }
 
 func TestPersistFailureKeepsPreviousSnapshotPublished(t *testing.T) {
-	f, hub, c := hubFixture(t)
-	f.run(t, "icmp", c.now(), "", f.infra("core", "up"))
+	f, hub, _ := hubFixture(t)
+	f.rename(t, "name-7")
 	mustRefresh(t, hub, "ws-a")
 	good, _ := hub.Get("ws-a")
 	// Block snapshot inserts: the next content change cannot be persisted.
@@ -249,12 +208,12 @@ func TestPersistFailureKeepsPreviousSnapshotPublished(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	f.run(t, "icmp", c.now(), "", f.infra("core", "down"))
+	f.rename(t, "name-8")
 	if _, err := hub.Refresh(ctx, "ws-a"); err == nil {
 		t.Fatal("persist failure must be reported")
 	}
 	current, _ := hub.Get("ws-a")
-	if current.Version != good.Version || current.NetworkHealth != good.NetworkHealth || current.GeneratedAt != good.GeneratedAt {
+	if current.Version != good.Version || current.WorkspaceName != good.WorkspaceName || current.GeneratedAt != good.GeneratedAt {
 		t.Fatal("an unpersisted version was published")
 	}
 	if !current.RefreshFailed || current.RefreshFailingSince == "" || current.Freshness != "fresh" {
@@ -277,23 +236,23 @@ func TestPersistFailureKeepsPreviousSnapshotPublished(t *testing.T) {
 
 func TestRestartRestoresLatestDurableSnapshotAndContinuesVersions(t *testing.T) {
 	f, hub, c := hubFixture(t)
-	f.run(t, "icmp", c.now(), "", f.infra("core", "up"))
+	f.rename(t, "name-9")
 	mustRefresh(t, hub, "ws-a")
-	f.run(t, "icmp", c.now(), "", f.infra("stage-a", "down"))
+	f.rename(t, "name-10")
 	mustRefresh(t, hub, "ws-a")
 	before, _ := hub.Get("ws-a")
-	restarted := snapshot.NewHub(snapshot.NewBuilder(f.store, 2*time.Minute, c.now), f.store, 30*time.Second, c.now)
+	restarted := snapshot.NewHub(snapshot.NewBuilder(f.store), f.store, 30*time.Second, c.now)
 	if err := restarted.Restore(ctx); err != nil {
 		t.Fatal(err)
 	}
 	restored, err := restarted.Get("ws-a")
-	if err != nil || !restored.Restored || restored.Version != before.Version || restored.NetworkHealth != before.NetworkHealth {
+	if err != nil || !restored.Restored || restored.Version != before.Version || restored.WorkspaceName != before.WorkspaceName {
 		t.Fatalf("restored: %+v %v", restored, err)
 	}
 	if mustRefresh(t, restarted, "ws-a") {
 		t.Fatal("identical content after restart must not create a version")
 	}
-	f.run(t, "icmp", c.now(), "", f.infra("stage-b", "down"))
+	f.rename(t, "name-11")
 	mustRefresh(t, restarted, "ws-a")
 	if next, _ := restarted.Get("ws-a"); next.Version != before.Version+1 || next.Restored {
 		t.Fatalf("versions must continue after restart: %+v", next)
@@ -301,9 +260,9 @@ func TestRestartRestoresLatestDurableSnapshotAndContinuesVersions(t *testing.T) 
 }
 
 func TestWorkspacesAreIsolatedUnderConcurrentRefresh(t *testing.T) {
-	f, hub, c := hubFixture(t)
+	f, hub, _ := hubFixture(t)
 	testutil.Workspace(t, f.store, "ws-b")
-	f.run(t, "icmp", c.now(), "", f.infra("core", "down"))
+	f.rename(t, "name-12")
 	var wg sync.WaitGroup
 	for i := 0; i < 20; i++ {
 		wg.Add(2)
@@ -313,13 +272,13 @@ func TestWorkspacesAreIsolatedUnderConcurrentRefresh(t *testing.T) {
 	wg.Wait()
 	a, _ := hub.Get("ws-a")
 	b, _ := hub.Get("ws-b")
-	if a.WorkspaceID != "ws-a" || b.WorkspaceID != "ws-b" || a.NetworkHealth != "critical" || b.NetworkHealth != "unknown" || b.Infra.Total != 0 {
-		t.Fatalf("cross-workspace leakage: a=%s/%s b=%s/%s total=%d", a.WorkspaceID, a.NetworkHealth, b.WorkspaceID, b.NetworkHealth, b.Infra.Total)
+	if a.WorkspaceID != "ws-a" || b.WorkspaceID != "ws-b" || a.WorkspaceName != "name-12" || b.WorkspaceName != "Workspace ws-b" {
+		t.Fatalf("cross-workspace leakage: a=%s/%s b=%s/%s", a.WorkspaceID, a.WorkspaceName, b.WorkspaceID, b.WorkspaceName)
 	}
 }
 
 func TestRunLoopRefreshesOnTimerAndNotify(t *testing.T) {
-	f, hub, c := hubFixture(t)
+	f, hub, _ := hubFixture(t)
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() { hub.Run(runCtx, 20*time.Millisecond, nil); close(done) }()
@@ -333,10 +292,10 @@ func TestRunLoopRefreshesOnTimerAndNotify(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	f.run(t, "icmp", c.now(), "", f.infra("core", "down"))
+	f.rename(t, "name-13")
 	hub.Notify("ws-a")
 	for {
-		if snap, _ := hub.Get("ws-a"); snap.NetworkHealth == "critical" {
+		if snap, _ := hub.Get("ws-a"); snap.WorkspaceName == "name-13" {
 			break
 		}
 		if time.Now().After(deadline) {
