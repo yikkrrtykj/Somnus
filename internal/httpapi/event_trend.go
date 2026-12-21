@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -77,20 +76,7 @@ func (s *Server) keyHistory(ctx context.Context, ws string, keys []string, start
 	interval := func(job string) time.Duration { return infra.JobInterval(job, cfg.Intervals) }
 	apply := func(series []ping.HistorySeries) {
 		for _, hs := range series {
-			p := [][3]*float64{}
-			for _, seg := range hs.Segments {
-				modes[seg.Mode] = true
-				if seg.StepSecond > step {
-					step = seg.StepSecond
-				}
-				p = append(p, segmentPoints(seg)...)
-			}
-			sort.SliceStable(p, func(a, b int) bool { return *p[a][0] < *p[b][0] })
-			st := "ok"
-			if len(hs.Segments) == 0 {
-				st = "unattributed"
-			}
-			pts[hs.Key], status[hs.Key] = p, st
+			pts[hs.Key], status[hs.Key] = seriesPoints(hs, modes, &step)
 		}
 	}
 	// A configured gateway probe that is not a Ping view target (game
@@ -143,19 +129,9 @@ func (s *Server) keyHistory(ctx context.Context, ws string, keys []string, start
 }
 
 func (s *Server) eventTrend(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	q := r.URL.Query()
-	for k := range q {
-		if k != "range" {
-			return apperr.New(apperr.CodeBadRequest, "unknown query parameter "+k)
-		}
-	}
-	rg := q.Get("range")
-	if rg == "" {
-		rg = "15m"
-	}
-	span, ok := trendRanges[rg]
-	if !ok {
-		return apperr.New(apperr.CodeBadRequest, "unknown range")
+	rg, span, err := trendRange(r)
+	if err != nil {
+		return err
 	}
 	if s.deps.Infra == nil {
 		return apperr.New(apperr.CodeUnavailable, "infrastructure monitoring is not enabled")
@@ -194,14 +170,7 @@ func (s *Server) eventTrend(w http.ResponseWriter, r *http.Request, rc *requestC
 	}
 	out := eventTrendBody{Start: timefmt.Format(end.Add(-span)), End: timefmt.Format(end), Range: rg, InfraVer: snap.Sequence, ProbeSlotsID: infra.EventProbeSlotsID(snap),
 		StepSeconds: step, Lines: series(lineKeys), Servers: series(serverKeys)}
-	switch {
-	case modes["raw"] && modes["aggregate"]:
-		out.Mode = "mixed"
-	case modes["aggregate"]:
-		out.Mode = "aggregate"
-	default:
-		out.Mode = "raw"
-	}
+	out.Mode = trendMode(modes)
 	out.ComputedAt = timefmt.Format(now)
 	out.ComputeMillis = float64(time.Since(started).Microseconds()) / 1000
 	body, err := json.Marshal(out)

@@ -542,6 +542,44 @@ func (f *frameWriter) flush() error {
 	return nil
 }
 
+// frameReader reads a sealed stream: each frame is a 4-byte big-endian
+// length, then nonce || ciphertext authenticated with the stream id and the
+// frame index, so frames cannot be reordered, dropped or moved between
+// streams.
+type frameReader struct {
+	r     io.Reader
+	gcm   cipher.AEAD
+	id    string
+	index int
+}
+
+// next returns the next frame's plaintext: io.EOF at a clean end between
+// frames, ErrIntegrity for anything else that is not a whole valid frame.
+func (fr *frameReader) next() ([]byte, error) {
+	var hdr [4]byte
+	if _, err := io.ReadFull(fr.r, hdr[:]); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil, io.EOF
+		}
+		return nil, ErrIntegrity
+	}
+	n := binary.BigEndian.Uint32(hdr[:])
+	ns := fr.gcm.NonceSize()
+	if n < uint32(ns) || n > maxFrameBytes {
+		return nil, ErrIntegrity
+	}
+	buf := make([]byte, n)
+	if _, err := io.ReadFull(fr.r, buf); err != nil {
+		return nil, ErrIntegrity
+	}
+	pt, err := fr.gcm.Open(nil, buf[:ns], buf[ns:], aad(fr.id, fr.index))
+	if err != nil {
+		return nil, ErrIntegrity
+	}
+	fr.index++
+	return pt, nil
+}
+
 func aad(id string, i int) []byte { return []byte(fmt.Sprintf("%s|%d", id, i)) }
 
 func newGCM(key []byte) (cipher.AEAD, error) {
@@ -662,25 +700,14 @@ func Verify(dir string, keys *backupkey.Keyring, each func(table string, row map
 		}
 		return nil
 	}
+	fr := frameReader{r: r, gcm: gcm, id: m.ArchiveID}
 	for {
-		var hdr [4]byte
-		if _, err := io.ReadFull(r, hdr[:]); err != nil {
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			return rep, ErrIntegrity
+		pt, err := fr.next()
+		if errors.Is(err, io.EOF) {
+			break
 		}
-		n := binary.BigEndian.Uint32(hdr[:])
-		if n < uint32(gcm.NonceSize()) || n > maxFrameBytes {
-			return rep, ErrIntegrity
-		}
-		buf := make([]byte, n)
-		if _, err := io.ReadFull(r, buf); err != nil {
-			return rep, ErrIntegrity
-		}
-		pt, err := gcm.Open(nil, buf[:gcm.NonceSize()], buf[gcm.NonceSize():], aad(m.ArchiveID, frames))
 		if err != nil {
-			return rep, ErrIntegrity
+			return rep, err
 		}
 		frames++
 		total += int64(len(pt))

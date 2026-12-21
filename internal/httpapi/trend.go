@@ -153,11 +153,13 @@ func segmentPoints(seg ping.HistorySegment) [][3]*float64 {
 	return out
 }
 
-func (s *Server) tournamentTrend(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
+// trendRange reads the only query parameter of a trend, range (default
+// 15m), and its span.
+func trendRange(r *http.Request) (string, time.Duration, error) {
 	q := r.URL.Query()
 	for k := range q {
 		if k != "range" {
-			return apperr.New(apperr.CodeBadRequest, "unknown query parameter "+k)
+			return "", 0, apperr.New(apperr.CodeBadRequest, "unknown query parameter "+k)
 		}
 	}
 	rg := q.Get("range")
@@ -166,7 +168,46 @@ func (s *Server) tournamentTrend(w http.ResponseWriter, r *http.Request, rc *req
 	}
 	span, ok := trendRanges[rg]
 	if !ok {
-		return apperr.New(apperr.CodeBadRequest, "unknown range")
+		return "", 0, apperr.New(apperr.CodeBadRequest, "unknown range")
+	}
+	return rg, span, nil
+}
+
+// seriesPoints flattens one history series into time-ordered points and a
+// status, recording its modes and raising *step to its largest step. A
+// series without segments has no probe authorization window in range
+// (B3-R3): no attributable history, which is not "no samples".
+func seriesPoints(hs ping.HistorySeries, modes map[string]bool, step *int) ([][3]*float64, string) {
+	pts := [][3]*float64{}
+	for _, seg := range hs.Segments {
+		modes[seg.Mode] = true
+		if seg.StepSecond > *step {
+			*step = seg.StepSecond
+		}
+		pts = append(pts, segmentPoints(seg)...)
+	}
+	sort.SliceStable(pts, func(a, b int) bool { return *pts[a][0] < *pts[b][0] })
+	if len(hs.Segments) == 0 {
+		return pts, "unattributed"
+	}
+	return pts, "ok"
+}
+
+// trendMode names the resolution of a trend from the modes it read.
+func trendMode(modes map[string]bool) string {
+	switch {
+	case modes["raw"] && modes["aggregate"]:
+		return "mixed"
+	case modes["aggregate"]:
+		return "aggregate"
+	}
+	return "raw"
+}
+
+func (s *Server) tournamentTrend(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
+	rg, span, err := trendRange(r)
+	if err != nil {
+		return err
 	}
 	p, err := s.playersPublished(rc)
 	if err != nil {
@@ -205,26 +246,9 @@ func (s *Server) tournamentTrend(w http.ResponseWriter, r *http.Request, rc *req
 	modes := map[string]bool{}
 	apply := func(series []ping.HistorySeries) {
 		for _, hs := range series {
-			var pts [][3]*float64
-			for _, seg := range hs.Segments {
-				modes[seg.Mode] = true
-				if seg.StepSecond > out.StepSeconds {
-					out.StepSeconds = seg.StepSecond
-				}
-				pts = append(pts, segmentPoints(seg)...)
-			}
-			sort.SliceStable(pts, func(a, b int) bool { return *pts[a][0] < *pts[b][0] })
-			status := "ok"
-			if len(hs.Segments) == 0 {
-				// No probe authorization window in range (B3-R3): the seat
-				// has no attributable history, which is not "no samples".
-				status = "unattributed"
-			}
+			pts, status := seriesPoints(hs, modes, &out.StepSeconds)
 			for _, i := range idx[hs.Key] {
 				out.Seats[i].Status, out.Seats[i].Points = status, pts
-				if pts == nil {
-					out.Seats[i].Points = [][3]*float64{}
-				}
 			}
 		}
 	}
@@ -259,14 +283,7 @@ func (s *Server) tournamentTrend(w http.ResponseWriter, r *http.Request, rc *req
 			out.Unavailable++
 		}
 	}
-	switch {
-	case modes["raw"] && modes["aggregate"]:
-		out.Mode = "mixed"
-	case modes["aggregate"]:
-		out.Mode = "aggregate"
-	default:
-		out.Mode = "raw"
-	}
+	out.Mode = trendMode(modes)
 	out.ComputedAt = timefmt.Format(now)
 	out.ComputeMillis = float64(time.Since(started).Microseconds()) / 1000
 	body, err := json.Marshal(out)

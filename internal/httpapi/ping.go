@@ -57,13 +57,25 @@ func writeView(w http.ResponseWriter, body json.RawMessage, expired bool) {
 	}{body, expired})
 }
 
-func (s *Server) pingView(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	v, err := s.pingPublished(rc)
+// publishedView is a domain's published view as the API reads it.
+type publishedView interface {
+	Body(identityValues bool) json.RawMessage
+	Expired(now time.Time) bool
+}
+
+// writePublished writes the view get returns, with identity values only for
+// a principal allowed to read them.
+func writePublished[V publishedView](s *Server, w http.ResponseWriter, rc *requestContext, get func(*requestContext) (V, error)) error {
+	v, err := get(rc)
 	if err != nil {
 		return err
 	}
 	writeView(w, v.Body(rc.principal.Can(auth.ActionIdentityValuesRead, rc.ws)), v.Expired(s.now()))
 	return nil
+}
+
+func (s *Server) pingView(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
+	return writePublished(s, w, rc, s.pingPublished)
 }
 
 func (s *Server) pingTarget(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
@@ -331,16 +343,7 @@ func (s *Server) readHistory(r *http.Request, rc *requestContext) (ping.HistoryR
 	if vOK && len(v.RedactKey()) > 0 {
 		redactKey = v.RedactKey()
 	}
-	body, err := json.Marshal(res)
-	if err != nil {
-		return res, err
-	}
-	if body, err = infra.Redact(body, redactKey); err != nil {
-		return res, err
-	}
-	var red ping.HistoryResult
-	err = json.Unmarshal(body, &red)
-	return red, err
+	return redactJSON(res, redactKey)
 }
 
 func (s *Server) pingHistory(w http.ResponseWriter, r *http.Request, rc *requestContext) error {

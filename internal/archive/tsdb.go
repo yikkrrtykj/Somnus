@@ -7,7 +7,6 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -83,20 +82,16 @@ func newLoopbackHTTPClient(timeout time.Duration) *http.Client {
 	}
 }
 
-func queryPromVector(ctx context.Context, client *http.Client, baseURL, expr string) ([]struct {
+// promSample is one instant-vector element.
+type promSample struct {
 	metric map[string]string
 	val    float64
-}, error) {
-	return queryPromVectorAt(ctx, client, baseURL, expr, 0)
 }
 
 // queryPromVectorAt evaluates expr at evalMS (milliseconds since the epoch;
 // 0 means now). Archive evidence is always evaluated at the snapshot's last
 // sample time so it can be recomputed exactly on a restored copy later.
-func queryPromVectorAt(ctx context.Context, client *http.Client, baseURL, expr string, evalMS int64) ([]struct {
-	metric map[string]string
-	val    float64
-}, error) {
+func queryPromVectorAt(ctx context.Context, client *http.Client, baseURL, expr string, evalMS int64) ([]promSample, error) {
 	u := strings.TrimRight(baseURL, "/") + "/api/v1/query?query=" + url.QueryEscape(expr)
 	if evalMS > 0 {
 		u += "&time=" + strconv.FormatFloat(float64(evalMS)/1000, 'f', 3, 64)
@@ -121,10 +116,7 @@ func queryPromVectorAt(ctx context.Context, client *http.Client, baseURL, expr s
 	if err := json.Unmarshal(body, &parsed); err != nil || parsed.Status != "success" {
 		return nil, errors.New("prom query invalid response")
 	}
-	out := make([]struct {
-		metric map[string]string
-		val    float64
-	}, 0, len(parsed.Data.Result))
+	out := make([]promSample, 0, len(parsed.Data.Result))
 	for _, r := range parsed.Data.Result {
 		var fv float64
 		if len(r.Value) == 2 {
@@ -132,10 +124,7 @@ func queryPromVectorAt(ctx context.Context, client *http.Client, baseURL, expr s
 				fv, _ = strconv.ParseFloat(s, 64)
 			}
 		}
-		out = append(out, struct {
-			metric map[string]string
-			val    float64
-		}{metric: r.Metric, val: fv})
+		out = append(out, promSample{metric: r.Metric, val: fv})
 	}
 	return out, nil
 }
@@ -199,7 +188,7 @@ func attachStandaloneTSDB(ctx context.Context, keys *backupkey.Keyring, keyID, w
 	client := newLoopbackHTTPClient(15 * time.Second)
 	promBase := u.String()
 	for _, label := range []string{"workspace_id", "__meta_workspace_id"} {
-		rows, err := queryPromVector(ctx, client, promBase, fmt.Sprintf(`count by (%s) ({%s!=""})`, label, label))
+		rows, err := queryPromVectorAt(ctx, client, promBase, fmt.Sprintf(`count by (%s) ({%s!=""})`, label, label), 0)
 		if err != nil {
 			return MetricsArchive{}, &scopeFailure{reason: "tsdb_prometheus_unreachable", cause: err}
 		}
@@ -319,7 +308,20 @@ func attachStandaloneTSDB(ctx context.Context, keys *backupkey.Keyring, keyID, w
 func packSnapshotTarGz(root string, dst io.Writer) error {
 	gw := gzip.NewWriter(dst)
 	tw := tar.NewWriter(gw)
+	if err := writeSnapshotTar(root, tw); err != nil {
+		_ = tw.Close()
+		_ = gw.Close()
+		return err
+	}
+	if err := tw.Close(); err != nil {
+		_ = gw.Close()
+		return err
+	}
+	return gw.Close()
+}
 
+// writeSnapshotTar writes the snapshot tree under root in sorted order.
+func writeSnapshotTar(root string, tw *tar.Writer) error {
 	var entries []string
 	if err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -338,8 +340,6 @@ func packSnapshotTarGz(root string, dst io.Writer) error {
 		entries = append(entries, rel)
 		return nil
 	}); err != nil {
-		_ = tw.Close()
-		_ = gw.Close()
 		return err
 	}
 	sort.Strings(entries)
@@ -348,13 +348,9 @@ func packSnapshotTarGz(root string, dst io.Writer) error {
 		full := filepath.Join(root, rel)
 		info, err := os.Lstat(full)
 		if err != nil {
-			_ = tw.Close()
-			_ = gw.Close()
 			return err
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			_ = tw.Close()
-			_ = gw.Close()
 			return errors.New("tsdb snapshot contains symlink")
 		}
 		slashRel := filepath.ToSlash(rel)
@@ -369,8 +365,6 @@ func packSnapshotTarGz(root string, dst io.Writer) error {
 				hdr.Name += "/"
 			}
 			if err := tw.WriteHeader(hdr); err != nil {
-				_ = tw.Close()
-				_ = gw.Close()
 				return err
 			}
 			continue
@@ -382,29 +376,19 @@ func packSnapshotTarGz(root string, dst io.Writer) error {
 		hdr.Mode = 0o600
 		hdr.Size = info.Size()
 		if err := tw.WriteHeader(hdr); err != nil {
-			_ = tw.Close()
-			_ = gw.Close()
 			return err
 		}
 		f, err := os.Open(full)
 		if err != nil {
-			_ = tw.Close()
-			_ = gw.Close()
 			return err
 		}
 		_, cerr := io.CopyN(tw, f, info.Size())
 		_ = f.Close()
 		if cerr != nil {
-			_ = tw.Close()
-			_ = gw.Close()
 			return cerr
 		}
 	}
-	if err := tw.Close(); err != nil {
-		_ = gw.Close()
-		return err
-	}
-	return gw.Close()
+	return nil
 }
 
 func verifyTSDBFile(dir string, m Manifest, keys *backupkey.Keyring, extractDir string) error {
@@ -438,44 +422,28 @@ func verifyTSDBFile(dir string, m Manifest, keys *backupkey.Keyring, extractDir 
 		readErrCh <- err
 	}()
 
-	r := bufio.NewReader(f)
+	// abort stops the unpacker and waits for it before returning err.
+	abort := func(err error) error {
+		_ = pw.CloseWithError(err)
+		<-readErrCh
+		return err
+	}
+	fr := frameReader{r: bufio.NewReader(f), gcm: gcm, id: m.ArchiveID + "/tsdb"}
 	plain := sha256.New()
 	var total int64
 	frames := 0
 	for {
-		var hdr [4]byte
-		if _, err := io.ReadFull(r, hdr[:]); err != nil {
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			_ = pw.CloseWithError(ErrIntegrity)
-			<-readErrCh
-			return ErrIntegrity
+		pt, err := fr.next()
+		if errors.Is(err, io.EOF) {
+			break
 		}
-		n := binary.BigEndian.Uint32(hdr[:])
-		if n < uint32(gcm.NonceSize()) || n > maxFrameBytes {
-			_ = pw.CloseWithError(ErrIntegrity)
-			<-readErrCh
-			return ErrIntegrity
-		}
-		buf := make([]byte, n)
-		if _, err := io.ReadFull(r, buf); err != nil {
-			_ = pw.CloseWithError(ErrIntegrity)
-			<-readErrCh
-			return ErrIntegrity
-		}
-		pt, err := gcm.Open(nil, buf[:gcm.NonceSize()], buf[gcm.NonceSize():], aad(m.ArchiveID+"/tsdb", frames))
 		if err != nil {
-			_ = pw.CloseWithError(ErrIntegrity)
-			<-readErrCh
-			return ErrIntegrity
+			return abort(err)
 		}
 		frames++
 		total += int64(len(pt))
 		if total > MaxPlainBytes {
-			_ = pw.CloseWithError(ErrTooLarge)
-			<-readErrCh
-			return ErrTooLarge
+			return abort(ErrTooLarge)
 		}
 		plain.Write(pt)
 		if _, err := pw.Write(pt); err != nil {
