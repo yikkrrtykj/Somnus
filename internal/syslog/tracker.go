@@ -71,7 +71,16 @@ type active struct {
 	started, last time.Time
 	recovering    time.Time // port came up (zero: not recovering)
 	recovered     time.Time // zero: open
+	// norm is NormalizeIface(ev.Port), the key of the active in
+	// Tracker.byPort (kept in step by setEventLocked).
+	norm    string
+	indexed bool
 }
+
+// portRef names one port of one device in a Workspace: the actives whose
+// event is on it are what a link-state message or a repeat on the port
+// acts on.
+type portRef struct{ ws, host, port string }
 
 type pending struct {
 	ws, host string
@@ -93,6 +102,11 @@ type Tracker struct {
 	pending map[string]pending   // ws|host|port
 	recent  map[string]recent    // ws|host|port
 	moves   map[string]*moveHist // ws|host|mac|vlan
+	// byPort indexes actives by Workspace, device and normalized port, so
+	// a link-state message or a port event touches the actives of that
+	// port instead of scanning every open event (a storm made that O(open
+	// events) per line under the lock).
+	byPort  map[portRef]map[*active]struct{}
 	dropped int64
 	// flushed is when state was last swept; a message sweeps it at most
 	// once per flushEvery (Tick sweeps every second anyway), unless
@@ -112,7 +126,54 @@ const flushEvery = time.Second
 // NewTracker returns an empty tracker.
 func NewTracker() *Tracker {
 	return &Tracker{configs: map[string]Config{}, actives: map[string]*active{},
-		pending: map[string]pending{}, recent: map[string]recent{}, moves: map[string]*moveHist{}}
+		pending: map[string]pending{}, recent: map[string]recent{}, moves: map[string]*moveHist{},
+		byPort: map[portRef]map[*active]struct{}{}}
+}
+
+// setEventLocked sets a's event and keeps the port index in step.
+func (t *Tracker) setEventLocked(a *active, ev Event) {
+	norm := NormalizeIface(ev.Port)
+	if a.indexed && a.norm == norm {
+		a.ev = ev
+		return
+	}
+	t.unindexLocked(a)
+	a.ev, a.norm, a.indexed = ev, norm, true
+	r := portRef{a.ws, a.host, norm}
+	set := t.byPort[r]
+	if set == nil {
+		set = map[*active]struct{}{}
+		t.byPort[r] = set
+	}
+	set[a] = struct{}{}
+}
+
+// unindexLocked removes a from the port index (an active never indexed is
+// left alone).
+func (t *Tracker) unindexLocked(a *active) {
+	if !a.indexed {
+		return
+	}
+	r := portRef{a.ws, a.host, a.norm}
+	if set := t.byPort[r]; set != nil {
+		delete(set, a)
+		if len(set) == 0 {
+			delete(t.byPort, r)
+		}
+	}
+	a.indexed = false
+}
+
+// deleteActiveLocked removes the active stored under key k.
+func (t *Tracker) deleteActiveLocked(k string, a *active) {
+	t.unindexLocked(a)
+	delete(t.actives, k)
+}
+
+// portActivesLocked returns the actives of one port of host in ws (the
+// set is owned by the index: callers only change the actives' fields).
+func (t *Tracker) portActivesLocked(ws, host, norm string) map[*active]struct{} {
+	return t.byPort[portRef{ws, host, norm}]
 }
 
 // Configure sets a Workspace's settings (used from the next message).
@@ -129,7 +190,7 @@ func (t *Tracker) Forget(ws string) {
 	delete(t.configs, ws)
 	for k, a := range t.actives {
 		if a.ws == ws {
-			delete(t.actives, k)
+			t.deleteActiveLocked(k, a)
 		}
 	}
 	for k, p := range t.pending {
@@ -191,7 +252,8 @@ func (t *Tracker) Observe(ws, host, text string, now time.Time) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.flushSomeLocked(now)
-	if ls, ok := ParseLinkState(text); ok {
+	f := fold(text)
+	if ls, ok := parseLinkState(text, f); ok {
 		if ls.State == "up" {
 			t.portUpLocked(ws, host, ls.Port, now)
 		} else {
@@ -199,7 +261,7 @@ func (t *Tracker) Observe(ws, host, text string, now time.Time) {
 		}
 		return
 	}
-	ev, ok := ParseEvent(text)
+	ev, ok := parseEvent(text, f)
 	if !ok {
 		return
 	}
@@ -388,9 +450,8 @@ func (t *Tracker) fireLocked(ws, host string, ev Event, now time.Time, flap *fla
 	gateway := flap != nil && flap.gateway
 	if ev.Port != "" {
 		// A repeat on the port means the problem goes on: no recovery yet.
-		norm := NormalizeIface(ev.Port)
-		for _, a := range t.actives {
-			if a.ws == ws && a.host == host && a.recovered.IsZero() && NormalizeIface(a.ev.Port) == norm {
+		for a := range t.portActivesLocked(ws, host, NormalizeIface(ev.Port)) {
+			if a.recovered.IsZero() {
 				a.recovering = time.Time{}
 			}
 		}
@@ -405,10 +466,14 @@ func (t *Tracker) fireLocked(ws, host string, ev Event, now time.Time, flap *fla
 			t.dropped++
 			return
 		}
+		if ok {
+			t.unindexLocked(a)
+		}
 		a = &active{ws: ws, host: host, key: key, started: now}
 		t.actives[ws+"|"+key] = a
 	}
-	a.ev, a.last, a.recovering = ev, now, time.Time{}
+	t.setEventLocked(a, ev)
+	a.last, a.recovering = now, time.Time{}
 	a.fromTable, a.quiet = false, 0
 	if quietRecovery(ev.Kind) {
 		t.dueAt(now.Add(Quiet))
@@ -421,10 +486,8 @@ func (t *Tracker) fireLocked(ws, host string, ev Event, now time.Time, flap *fla
 func (t *Tracker) portUpLocked(ws, host, port string, now time.Time) {
 	k := portKey(ws, host, port)
 	delete(t.pending, k)
-	norm := NormalizeIface(port)
-	for _, a := range t.actives {
-		if a.ws == ws && a.host == host && a.recovered.IsZero() && a.recovering.IsZero() &&
-			priority(a.ev.Kind) > 0 && NormalizeIface(a.ev.Port) == norm {
+	for a := range t.portActivesLocked(ws, host, NormalizeIface(port)) {
+		if a.recovered.IsZero() && a.recovering.IsZero() && priority(a.ev.Kind) > 0 {
 			a.recovering = now
 			t.dueAt(now.Add(RecoverStable))
 		}
@@ -434,9 +497,8 @@ func (t *Tracker) portUpLocked(ws, host, port string, now time.Time) {
 // portDownLocked: the port went down again, so a recovery wait started by
 // an earlier "up" ends; the event stays open.
 func (t *Tracker) portDownLocked(ws, host, port string) {
-	norm := NormalizeIface(port)
-	for _, a := range t.actives {
-		if a.ws == ws && a.host == host && a.recovered.IsZero() && NormalizeIface(a.ev.Port) == norm {
+	for a := range t.portActivesLocked(ws, host, NormalizeIface(port)) {
+		if a.recovered.IsZero() {
 			a.recovering = time.Time{}
 		}
 	}
@@ -482,7 +544,7 @@ func (t *Tracker) flushLocked(now time.Time) {
 		switch {
 		case !a.recovered.IsZero():
 			if now.Sub(a.recovered) >= keepRecovered {
-				delete(t.actives, k)
+				t.deleteActiveLocked(k, a)
 			}
 		case !a.recovering.IsZero() && now.Sub(a.recovering) >= RecoverStable:
 			a.recovered = now

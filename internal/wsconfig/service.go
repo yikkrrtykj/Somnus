@@ -404,6 +404,15 @@ func (s *Service) RestoreDraft(ctx context.Context, g Guard, ws string, rev int)
 func loadDraftTx(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, ws, id, owner string) (Draft, Aggregate, error) {
+	return loadDraft(ctx, q, ws, id, owner, true)
+}
+
+// loadDraft reads a draft; without redact the returned Draft has no Body
+// (callers that only use the sealed aggregate skip redacting it: Redact
+// re-encodes the whole aggregate twice).
+func loadDraft(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, ws, id, owner string, redact bool) (Draft, Aggregate, error) {
 	var d Draft
 	var body string
 	err := q.QueryRowContext(ctx, `SELECT id, owner, base_revision, body, digest, version, created_at, updated_at FROM config_drafts WHERE workspace_id=? AND id=?`, ws, id).
@@ -427,6 +436,9 @@ func loadDraftTx(ctx context.Context, q interface {
 		}
 	}
 	d.WorkspaceID = ws
+	if !redact {
+		return d, a, nil
+	}
 	d.Body, err = Redact(a)
 	return d, a, err
 }
@@ -852,14 +864,17 @@ func (s *Service) Apply(ctx context.Context, g Guard, ws string, req ApplyReques
 		if err != nil {
 			return err
 		}
-		_, act, err := ActiveTx(ctx, tx, ws)
+		// The active aggregate is the diff base below: the revision is
+		// read and decoded once in this transaction.
+		base, act, err := ActiveTx(ctx, tx, ws)
 		if err != nil {
 			return err
 		}
 		if act.Revision != req.ExpectedRevision {
 			return conflictTx(ctx, tx, ws, req.ExpectedRevision, act.Revision)
 		}
-		d, cand, err := loadDraftTx(ctx, tx, ws, req.DraftID, draftOwner(g))
+		// Apply never returns the draft body: it is not redacted here.
+		d, cand, err := loadDraft(ctx, tx, ws, req.DraftID, draftOwner(g), false)
 		if err != nil {
 			return err
 		}
@@ -893,10 +908,6 @@ func (s *Service) Apply(ctx context.Context, g Guard, ws string, req ApplyReques
 		}
 		if ev.Digest() != pfEvidence {
 			return apperr.Reasoned(apperr.CodeConflict, ReasonPreflightStale, "the evidence changed since the pre-flight", nil)
-		}
-		base, _, err := LoadRevisionTx(ctx, tx, ws, act.Revision)
-		if err != nil {
-			return err
 		}
 		diff, err := Compute(base, cand)
 		if err != nil {

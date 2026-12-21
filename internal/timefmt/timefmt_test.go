@@ -45,3 +45,31 @@ func TestTextOrderIsTimeOrder(t *testing.T) {
 		t.Fatalf("utc: %s", got)
 	}
 }
+
+// Format equals time.Format with Layout for any instant and zone,
+// including years outside 0..9999 (time.Format's own rendering).
+func TestFormatMatchesTimeFormat(t *testing.T) {
+	r := rand.New(rand.NewSource(3))
+	zones := []*time.Location{time.UTC, time.FixedZone("plus", 8*3600+1800), time.FixedZone("minus", -11*3600)}
+	check := func(tm time.Time) {
+		t.Helper()
+		if got, want := Format(tm), tm.UTC().Format(Layout); got != want {
+			t.Fatalf("Format(%v) = %q, want %q", tm, got, want)
+		}
+	}
+	for i := 0; i < 200000; i++ {
+		check(time.Unix(r.Int63n(253402300800)-r.Int63n(62135596800), r.Int63n(1e9)).In(zones[i%len(zones)]))
+	}
+	for _, tm := range []time.Time{{}, time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(-1, 12, 31, 23, 59, 59, 999999999, time.UTC),
+		time.Date(9999, 12, 31, 23, 59, 59, 999999999, time.UTC), time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(10000, 1, 1, 0, 0, 0, 0, time.FixedZone("x", 3600)), time.Date(2024, 2, 29, 12, 0, 0, 1, time.UTC)} {
+		check(tm)
+	}
+}
+
+func BenchmarkFormat(b *testing.B) {
+	tm := time.Date(2026, 12, 6, 12, 0, 0, 123456789, time.UTC)
+	for b.Loop() {
+		_ = Format(tm)
+	}
+}

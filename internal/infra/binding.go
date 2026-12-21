@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -67,7 +68,19 @@ type Seg struct {
 // Key identifies the continuity domain of a segment: a rate never spans
 // two keys.
 func (s Seg) Key() string {
-	return s.DeviceID + "|" + s.PortID + "|" + fmt.Sprint(s.IfIndex) + "|" + s.Epoch + "|" + s.From.UTC().Format(time.RFC3339Nano)
+	b := make([]byte, 0, len(s.DeviceID)+len(s.PortID)+len(s.Epoch)+48)
+	b = append(append(b, s.DeviceID...), '|')
+	b = append(append(b, s.PortID...), '|')
+	b = append(strconv.AppendInt(b, int64(s.IfIndex), 10), '|')
+	b = append(append(b, s.Epoch...), '|')
+	return string(s.From.UTC().AppendFormat(b, time.RFC3339Nano))
+}
+
+// sameDomain reports whether s and o are one continuity domain (equal
+// Keys), field by field: the per-sample filters compare segments without
+// formatting a Key for each sample.
+func (s Seg) sameDomain(o Seg) bool {
+	return s.DeviceID == o.DeviceID && s.PortID == o.PortID && s.IfIndex == o.IfIndex && s.Epoch == o.Epoch && s.From.Equal(o.From)
 }
 
 func (s Seg) holds(t time.Time) bool {
@@ -202,22 +215,39 @@ type querier interface {
 }
 
 // stmtCache prepares each distinct query once per resolution (one read
-// transaction): the per-subject reads differ only in their arguments.
+// transaction): the per-subject reads differ only in their arguments. A
+// query the Store already prepared on its read pool is bound to the
+// transaction instead of parsed again; the others are noted in missing,
+// for the caller to prepare once the transaction ends.
 type stmtCache struct {
-	tx    *sql.Tx
-	stmts map[string]*sql.Stmt
+	tx      *sql.Tx
+	store   *storage.Store
+	stmts   map[string]*sql.Stmt
+	missing []string
 }
 
 func (c *stmtCache) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
 	st, ok := c.stmts[query]
 	if !ok {
 		var err error
-		if st, err = c.tx.PrepareContext(ctx, query); err != nil {
-			return nil, err
+		if shared := c.shared(query); shared != nil {
+			st = c.tx.StmtContext(ctx, shared)
+		} else {
+			if st, err = c.tx.PrepareContext(ctx, query); err != nil {
+				return nil, err
+			}
+			c.missing = append(c.missing, query)
 		}
 		c.stmts[query] = st
 	}
 	return st.QueryContext(ctx, args...)
+}
+
+func (c *stmtCache) shared(query string) *sql.Stmt {
+	if c.store == nil {
+		return nil
+	}
+	return c.store.SharedReadStmt(query)
 }
 
 func (c *stmtCache) close() {
@@ -236,6 +266,7 @@ type StoreAttributor struct{ Store *storage.Store }
 // non-device target addresses whose holders are needed for target scopes.
 func (a StoreAttributor) Resolve(ctx context.Context, ws string, subjects []Subject, addresses []string, from, to time.Time) (Bindings, error) {
 	out := Bindings{By: map[string]Binding{}, Holders: map[string][]string{}}
+	var missing []string
 	err := a.Store.Read(ctx, func(tx *sql.Tx) error {
 		var status string
 		err := tx.QueryRowContext(ctx, `SELECT status FROM workspaces WHERE id=?`, ws).Scan(&status)
@@ -248,13 +279,13 @@ func (a StoreAttributor) Resolve(ctx context.Context, ws string, subjects []Subj
 		if out.Active = status == "active"; !out.Active {
 			return nil
 		}
-		q := &stmtCache{tx: tx, stmts: map[string]*sql.Stmt{}}
-		defer q.close()
+		q := &stmtCache{tx: tx, store: a.Store, stmts: map[string]*sql.Stmt{}}
+		defer func() { missing = q.missing; q.close() }()
 		subjectAddrs := make([]string, 0, len(subjects))
 		for _, s := range subjects {
 			subjectAddrs = append(subjectAddrs, s.Address)
 		}
-		devices, err := readDeviceWindowsBatch(ctx, tx, ws, uniqueStrings(subjectAddrs), from, to)
+		devices, err := readDeviceWindowsBatch(ctx, q, ws, uniqueStrings(subjectAddrs), from, to)
 		if err != nil {
 			return err
 		}
@@ -266,7 +297,7 @@ func (a StoreAttributor) Resolve(ctx context.Context, ws string, subjects []Subj
 			out.By[s.Key] = b
 		}
 		addrs := uniqueStrings(addresses)
-		held, err := holdersBatch(ctx, tx, addrs, from, to)
+		held, err := holdersBatch(ctx, q, addrs, from, to)
 		if err != nil {
 			return err
 		}
@@ -275,6 +306,11 @@ func (a StoreAttributor) Resolve(ctx context.Context, ws string, subjects []Subj
 		}
 		return nil
 	})
+	// Prepared on the read pool for the next resolution (best effort: a
+	// query that cannot be prepared is prepared per transaction as before).
+	for _, query := range missing {
+		_ = a.Store.ReadStmt(ctx, query)
+	}
 	return out, err
 }
 
@@ -842,11 +878,10 @@ func filterCurrentAttributed(series []Series, b Binding, at time.Time) ([]Series
 		}
 		return out, Seg{}, false
 	}
-	curKey := curSeg.Key()
 	for _, s := range series {
 		c := Series{Labels: s.Labels}
 		for _, x := range s.Samples {
-			if sg, ok := b.SegmentAt(x.At); ok && sg.Key() == curKey && !b.OverlapsOther(x.At, at) {
+			if sg, ok := b.SegmentAt(x.At); ok && sg.sameDomain(curSeg) && !b.OverlapsOther(x.At, at) {
 				c.Samples = append(c.Samples, x)
 			}
 		}

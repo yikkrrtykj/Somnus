@@ -288,7 +288,7 @@ type harness struct {
 	db   *sql.DB
 }
 
-func newHarness(t *testing.T, shadow bool) *harness {
+func newHarness(t testing.TB, shadow bool) *harness {
 	store := testutil.Store(t)
 	testutil.Workspace(t, store, "ws1")
 	ep, _ := ParseWebhook("abcdef123456")

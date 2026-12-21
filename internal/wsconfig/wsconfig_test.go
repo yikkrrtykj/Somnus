@@ -63,7 +63,7 @@ func (d *fakeDriver) Verify(_ context.Context, _ string, rev int, _ time.Time) w
 	return wsconfig.Verification{Loaded: wsconfig.StepDone, Published: wsconfig.StepDone, Sampled: wsconfig.StepDone}
 }
 
-func newFx(t *testing.T, before ...workspace.TxHook) *fx {
+func newFx(t testing.TB, before ...workspace.TxHook) *fx {
 	t.Helper()
 	ctx := context.Background()
 	f := &fx{st: testutil.Store(t), now: time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC), drv: &fakeDriver{}}
@@ -102,7 +102,7 @@ func (f *fx) g() auth.TxGuard {
 
 const monitorV1 = `{"targets":[{"job":"infra-core-ping","address":"192.0.2.1","name":"core"}],"custom":{}}`
 
-func body(t *testing.T, mutate func(m map[string]any)) json.RawMessage {
+func body(t testing.TB, mutate func(m map[string]any)) json.RawMessage {
 	t.Helper()
 	raw, _ := json.Marshal(wsconfig.Default())
 	var m map[string]any
@@ -114,7 +114,7 @@ func body(t *testing.T, mutate func(m map[string]any)) json.RawMessage {
 	return out
 }
 
-func (f *fx) draftAndPreflight(t *testing.T, b json.RawMessage) (wsconfig.Draft, wsconfig.PreflightRecord) {
+func (f *fx) draftAndPreflight(t testing.TB, b json.RawMessage) (wsconfig.Draft, wsconfig.PreflightRecord) {
 	t.Helper()
 	ctx := context.Background()
 	d, err := f.svc.SaveDraft(ctx, f.g(), "ev", wsconfig.SaveDraftRequest{Body: b})

@@ -3,6 +3,7 @@ package syslog
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -145,26 +146,89 @@ func (s *Store) flush(ctx context.Context) (int, error) {
 	if len(batch) == 0 {
 		return 0, nil
 	}
-	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
-		stmt, err := tx.PrepareContext(ctx, `INSERT INTO syslog_messages (workspace_id, received_at, source, severity, text)
-			SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM workspaces WHERE id=?)`)
-		if err != nil {
-			return err
-		}
-		defer stmt.Close()
-		for _, r := range batch {
-			if _, err := stmt.ExecContext(ctx, r.ws, r.ReceivedAt, r.Source, r.Severity, r.Text, r.ws); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	err := s.DB.Write(ctx, func(tx *sql.Tx) error { return insertRowsTx(ctx, tx, batch) })
 	if err != nil {
 		s.dropped.Add(int64(len(batch)))
 		return len(batch), err
 	}
 	s.written.Add(int64(len(batch)))
 	return len(batch), nil
+}
+
+// insertChunk is how many rows one INSERT statement writes (5 parameters
+// a row, well under SQLite's parameter limit).
+const insertChunk = 128
+
+// insertRowsTx stores rows in order, skipping rows of Workspaces that do
+// not exist. Whether a Workspace exists is read once per Workspace in tx
+// (nothing in tx removes one), the same answer the per-row check gave;
+// the rows are then written insertChunk to a statement instead of one
+// statement each, which was most of a batch's time under the shared
+// writer.
+func insertRowsTx(ctx context.Context, tx *sql.Tx, batch []Row) error {
+	exists := map[string]bool{}
+	keep := batch[:0:0]
+	for _, r := range batch {
+		ok, seen := exists[r.ws]
+		if !seen {
+			var one int
+			err := tx.QueryRowContext(ctx, `SELECT 1 FROM workspaces WHERE id=?`, r.ws).Scan(&one)
+			switch {
+			case err == nil:
+				ok = true
+			case errors.Is(err, sql.ErrNoRows):
+			default:
+				return err
+			}
+			exists[r.ws] = ok
+		}
+		if ok {
+			keep = append(keep, r)
+		}
+	}
+	var full *sql.Stmt
+	defer func() {
+		if full != nil {
+			full.Close()
+		}
+	}()
+	args := make([]any, 0, 5*insertChunk)
+	for len(keep) > 0 {
+		n := min(len(keep), insertChunk)
+		args = args[:0]
+		for _, r := range keep[:n] {
+			args = append(args, r.ws, r.ReceivedAt, r.Source, r.Severity, r.Text)
+		}
+		var err error
+		if n == insertChunk {
+			if full == nil {
+				if full, err = tx.PrepareContext(ctx, insertRowsSQL(insertChunk)); err != nil {
+					return err
+				}
+			}
+			_, err = full.ExecContext(ctx, args...)
+		} else {
+			_, err = tx.ExecContext(ctx, insertRowsSQL(n), args...)
+		}
+		if err != nil {
+			return err
+		}
+		keep = keep[n:]
+	}
+	return nil
+}
+
+// insertRowsSQL is the INSERT of n rows.
+func insertRowsSQL(n int) string {
+	var b strings.Builder
+	b.WriteString(`INSERT INTO syslog_messages (workspace_id, received_at, source, severity, text) VALUES `)
+	for i := range n {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(`(?, ?, ?, ?, ?)`)
+	}
+	return b.String()
 }
 
 // Prune deletes messages older than MaxAge and the oldest beyond MaxRows.

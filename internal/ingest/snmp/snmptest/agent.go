@@ -171,9 +171,10 @@ func (a *Agent) answer(req *gosnmp.SnmpPacket, mode Mode) *gosnmp.SnmpPacket {
 			resp.Variables = append(resp.Variables, a.next(oid, mode))
 		}
 	case gosnmp.GetBulkRequest:
-		// In a GETBULK PDU the error-status and error-index fields carry
-		// non-repeaters and max-repetitions.
-		reps := int(req.ErrorIndex)
+		// On the wire a GETBULK PDU carries non-repeaters and
+		// max-repetitions in the error-status and error-index fields;
+		// gosnmp decodes them into NonRepeaters and MaxRepetitions.
+		reps := int(req.MaxRepetitions)
 		if reps <= 0 {
 			reps = 1
 		}

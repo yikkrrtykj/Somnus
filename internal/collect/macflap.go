@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
 	snmp "github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
 )
 
@@ -114,21 +113,25 @@ func (e *Engine) trackFDBMoves(ws, address string, attr snmp.FDBAttribution, at 
 	}
 	cur := make(map[fdbMacKey]int, len(entries))
 	for _, en := range entries {
-		mac := identity.NormalizeMAC(en.MAC)
+		mac := snmp.NormalizeMAC(en.MAC)
 		if mac == "" || en.IfIndex <= 0 {
 			continue
 		}
 		k := fdbMacKey{mac, en.FDBID}
 		cur[k] = en.IfIndex
-		sk := key + "|" + mac + "|" + strconv.Itoa(en.FDBID)
 		was, seen := prev.where[k]
-		s := e.fdbStreaks[sk]
 		switch {
 		case !seen:
 		case was == en.IfIndex:
-			// Back to staying put: the run ends.
-			delete(e.fdbStreaks, sk)
+			// Back to staying put: the run ends. (The streak key is built
+			// only when there may be a streak: this is every MAC of every
+			// read, under the engine lock.)
+			if len(e.fdbStreaks) > 0 {
+				delete(e.fdbStreaks, key+"|"+mac+"|"+strconv.Itoa(en.FDBID))
+			}
 		default:
+			sk := key + "|" + mac + "|" + strconv.Itoa(en.FDBID)
+			s := e.fdbStreaks[sk]
 			if s == nil {
 				if len(e.fdbStreaks) >= MaxFlapMACs {
 					continue

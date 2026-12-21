@@ -298,6 +298,7 @@ func TestTruncatedWalkIsPartialAndNeverComplete(t *testing.T) {
 	}
 	lim = fastLimits()
 	lim.MaxStepsPerWalk = 1
+	lim.MaxRepetitions = 5 // one GETBULK cannot cover the 24 interfaces
 	r = collect(t, dial(t, a, lim), map[string]bool{CapSystem: true, CapIfMIB: true})
 	if r.Sections[CapIfMIB].Status != SectionTruncated {
 		t.Fatalf("step limit: %+v", r.Sections[CapIfMIB])

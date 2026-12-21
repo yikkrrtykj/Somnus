@@ -2,7 +2,6 @@ package snmp
 
 import (
 	"context"
-	"encoding/hex"
 	"fmt"
 	"sort"
 	"strconv"
@@ -276,35 +275,100 @@ type table struct {
 }
 
 func walkColumns(ctx context.Context, s *Session, maxRows int, cols ...OID) table {
-	t := table{rows: map[string]map[int]Varbind{}, status: SectionComplete}
+	ct := walkColumnRows(ctx, s, maxRows, cols...)
+	t := table{rows: map[string]map[int]Varbind{}, status: ct.status, err: ct.err}
+	for pos, rows := range ct.data {
+		t.add(pos, cols[pos], rows)
+	}
+	return t
+}
+
+// columns are walked table columns as Session.Walk returned them, each in
+// walk order (strictly increasing OIDs, which Walk enforces), with the
+// status of walkColumns. The large tables (FDB, ARP) are read through
+// them: filing every row by its index string (a map per row) and sorting
+// the indexes costs more than the parse.
+type columns struct {
+	cols   []OID
+	data   [][]Varbind // per column position; nil past a failed column
+	status string
+	err    *Error
+	count  int
+}
+
+func walkColumnRows(ctx context.Context, s *Session, maxRows int, cols ...OID) columns {
+	ct := columns{cols: cols, data: make([][]Varbind, len(cols)), status: SectionComplete}
 	empty := true
 	for pos, col := range cols {
 		res := s.Walk(ctx, col, maxRows)
-		for _, v := range res.Rows {
-			idx := v.OID.Suffix(col).String()
-			if t.rows[idx] == nil {
-				t.rows[idx] = map[int]Varbind{}
-			}
-			t.rows[idx][pos] = v
-		}
-		t.count += len(res.Rows)
+		ct.data[pos] = res.Rows
+		ct.count += len(res.Rows)
 		switch res.Status {
 		case WalkComplete:
 			empty = false
 		case WalkEmpty:
 		case WalkTruncated:
-			t.status = SectionTruncated
+			ct.status = SectionTruncated
 			empty = false
 		case WalkFailed:
 			fs := failedSection(res.Err, 0)
-			t.status, t.err = fs.Status, res.Err
-			return t
+			ct.status, ct.err = fs.Status, res.Err
+			return ct
 		}
 	}
-	if empty && t.status == SectionComplete {
-		t.status = SectionEmpty
+	if empty && ct.status == SectionComplete {
+		ct.status = SectionEmpty
 	}
-	return t
+	return ct
+}
+
+// meta is the table without rows (status, error and count, for finish).
+func (ct columns) meta() table { return table{status: ct.status, err: ct.err, count: ct.count} }
+
+// each calls fn for every row index of the columns in OID order, the order
+// sortedIndexes gives a table, with the value of each column at that index
+// and whether the column has one (absent values are zero, as a missing
+// table cell). It merges the columns, which are each in OID order. row and
+// has are reused between calls.
+func (ct columns) each(fn func(idx OID, row []Varbind, has []bool)) {
+	n := len(ct.cols)
+	next := make([]int, n)
+	row, has := make([]Varbind, n), make([]bool, n)
+	suffix := func(c int) OID { return ct.data[c][next[c]].OID[len(ct.cols[c]):] }
+	for {
+		var idx OID
+		found := false
+		for c := 0; c < n; c++ {
+			if next[c] < len(ct.data[c]) {
+				if s := suffix(c); !found || s.Compare(idx) < 0 {
+					idx, found = s, true
+				}
+			}
+		}
+		if !found {
+			return
+		}
+		for c := 0; c < n; c++ {
+			row[c], has[c] = Varbind{}, false
+			if next[c] < len(ct.data[c]) && suffix(c).Compare(idx) == 0 {
+				row[c], has[c] = ct.data[c][next[c]], true
+				next[c]++
+			}
+		}
+		fn(idx, row, has)
+	}
+}
+
+// add files the rows of column pos (walked under col) by their index.
+func (t *table) add(pos int, col OID, rows []Varbind) {
+	for _, v := range rows {
+		idx := v.OID.Suffix(col).String()
+		if t.rows[idx] == nil {
+			t.rows[idx] = map[int]Varbind{}
+		}
+		t.rows[idx][pos] = v
+	}
+	t.count += len(rows)
 }
 
 func sortedIndexes[T any](m map[string]T) []string {
@@ -573,8 +637,16 @@ func macText(b []byte) string {
 	if len(b) != 6 {
 		return ""
 	}
-	h := hex.EncodeToString(b)
-	return h[0:2] + ":" + h[2:4] + ":" + h[4:6] + ":" + h[6:8] + ":" + h[8:10] + ":" + h[10:12]
+	// One allocation (the string) per MAC: every FDB and ARP row has one.
+	const digits = "0123456789abcdef"
+	var buf [17]byte
+	for i, x := range b {
+		buf[3*i], buf[3*i+1] = digits[x>>4], digits[x&0xf]
+		if i < 5 {
+			buf[3*i+2] = ':'
+		}
+	}
+	return string(buf[:])
 }
 
 func (c Collector) lldp(ctx context.Context, s *Session, r *Report) {
@@ -698,16 +770,21 @@ func (c Collector) fdb(ctx context.Context, s *Session, r *Report) {
 		}
 	}
 	maxRows := c.MaxFDBRows
-	q := walkColumns(ctx, s, maxRows, oidDot1qTpFdbPort, oidDot1qTpFdbStatus)
+	q := walkColumnRows(ctx, s, maxRows, oidDot1qTpFdbPort, oidDot1qTpFdbStatus)
 	qbridge := true
 	if q.status == SectionEmpty {
-		q = walkColumns(ctx, s, maxRows, oidDot1dTpFdbPort, oidDot1dTpFdbStatus)
+		q = walkColumnRows(ctx, s, maxRows, oidDot1dTpFdbPort, oidDot1dTpFdbStatus)
 		qbridge = false
 	}
+	bad := parseFDB(q, qbridge, bridge, r)
+	c.finish(r, CapFDB, q.meta(), len(r.FDB), bad)
+}
+
+// parseFDB appends the learned entries of a walked FDB table to r.FDB and
+// returns the rows that could not be parsed.
+func parseFDB(q columns, qbridge bool, bridge map[int]int, r *Report) int {
 	bad := 0
-	for _, idx := range sortedIndexes(q.rows) {
-		row := q.rows[idx]
-		o, _ := ParseOID(idx)
+	q.each(func(o OID, row []Varbind, _ []bool) {
 		var fid int
 		var macPart OID
 		switch {
@@ -717,9 +794,9 @@ func (c Collector) fdb(ctx context.Context, s *Session, r *Report) {
 			macPart = o
 		default:
 			bad++
-			continue
+			return
 		}
-		mac := make([]byte, 6)
+		var mac [6]byte
 		valid := true
 		for i, b := range macPart {
 			if b > 255 {
@@ -731,27 +808,27 @@ func (c Collector) fdb(ctx context.Context, s *Session, r *Report) {
 		status, oks := intOf(row[1])
 		if !valid || !okp {
 			bad++
-			continue
+			return
 		}
 		// Only an entry whose status column says learned(3) is a learned
 		// MAC (B1-R02); a missing, unreadable or other status (other,
 		// invalid, self, mgmt) is never taken for one.
 		if !oks {
 			r.FDBStatusMissing++
-			continue
+			return
 		}
 		if status != 3 {
 			r.FDBNotLearned++
-			continue
+			return
 		}
 		ifIndex, mapped := bridge[bp]
 		if !mapped {
 			bad++
-			continue
+			return
 		}
-		r.FDB = append(r.FDB, FDBEntry{MAC: macText(mac), FDBID: fid, IfIndex: ifIndex})
-	}
-	c.finish(r, CapFDB, q, len(r.FDB), bad)
+		r.FDB = append(r.FDB, FDBEntry{MAC: macText(mac[:]), FDBID: fid, IfIndex: ifIndex})
+	})
+	return bad
 }
 
 // ParseCapabilities validates a capability list.

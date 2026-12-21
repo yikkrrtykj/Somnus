@@ -300,6 +300,9 @@ type wsState struct {
 	ver  int64
 	next time.Time
 	err  string
+	// red redacts the Workspace's successive views (most of a view repeats
+	// from one publication to the next).
+	red *infra.RedactCache
 }
 
 // Runtime refreshes the topology of each enabled Workspace.
@@ -352,7 +355,7 @@ func (r *Runtime) Apply(cfgs map[string]Config) {
 		}
 		st := r.ws[ws]
 		if st == nil {
-			st = &wsState{}
+			st = &wsState{red: &infra.RedactCache{}}
 			r.ws[ws] = st
 		}
 		if st.cfg != c {
@@ -676,9 +679,18 @@ func (p *Published) overlay(pv *ping.View, now time.Time) {
 		// Results past their validity are not current health
 		// (B3-R2-4); node status validity is the earliest validity of
 		// the results still current.
+		// Only device targets carry node health: the others are skipped
+		// before any copy or validity check (ping.ExpireResults semantics).
 		var statusVU time.Time
-		for _, t := range ping.ExpireResults(pv.Targets, pv.ValidUntilTime(), now) {
-			if t.DeviceID != "" && t.State != ping.StateExpired && t.ValidUntil != nil {
+		all := !pv.ValidUntilTime().After(now)
+		for _, t := range pv.Targets {
+			if t.DeviceID == "" {
+				continue
+			}
+			if all || t.Expired(now) {
+				t.State = ping.StateExpired
+			}
+			if t.State != ping.StateExpired && t.ValidUntil != nil {
 				if vu, err := timefmt.Parse(*t.ValidUntil); err == nil && (statusVU.IsZero() || vu.Before(statusVU)) {
 					statusVU = vu
 				}
@@ -686,9 +698,7 @@ func (p *Published) overlay(pv *ping.View, now time.Time) {
 			if t.State == ping.StateExpired {
 				t.State, t.Reason = "stale", "ping_expired"
 			}
-			if t.DeviceID != "" {
-				p.pingTargets[t.DeviceID] = append(p.pingTargets[t.DeviceID], t)
-			}
+			p.pingTargets[t.DeviceID] = append(p.pingTargets[t.DeviceID], t)
 		}
 		if !statusVU.IsZero() {
 			p.statusUntil = statusVU
@@ -766,16 +776,20 @@ func (r *Runtime) seal(p *Published) error {
 	if err != nil {
 		return err
 	}
+	r.mu.Lock()
 	if p.redactKey == nil {
-		r.mu.Lock()
 		if r.RedactKey == nil {
 			r.RedactKey = make([]byte, 32)
 			_, _ = rand.Read(r.RedactKey)
 		}
 		p.redactKey = r.RedactKey
-		r.mu.Unlock()
 	}
-	red, err := infra.Redact(full, p.redactKey)
+	var cache *infra.RedactCache
+	if st := r.ws[p.Workspace]; st != nil {
+		cache = st.red
+	}
+	r.mu.Unlock()
+	red, err := cache.Redact(full, p.redactKey)
 	if err != nil {
 		return err
 	}

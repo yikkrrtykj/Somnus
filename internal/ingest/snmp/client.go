@@ -74,10 +74,17 @@ type Limits struct {
 	MaxResponseBytes int64
 }
 
-// DefaultLimits mirror V1 (timeout 2 s, retries 0, 25 repetitions).
+// DefaultMaxFDBRows bounds one forwarding-table read (a core switch).
+const DefaultMaxFDBRows = 50000
+
+// DefaultLimits mirror V1 (timeout 2 s, retries 0, 25 repetitions). A
+// complete FDB read of DefaultMaxFDBRows fits them: each of its two column
+// walks is one walk of up to DefaultMaxFDBRows rows, and the step and
+// request budgets hold it even when an agent's tooBig halves the
+// repetitions twice (25 -> 6).
 func DefaultLimits() Limits {
 	return Limits{RequestTimeout: 2 * time.Second, Retries: 0, MaxRepetitions: 25, MaxOIDsPerGet: 16,
-		MaxRowsPerWalk: 20000, MaxStepsPerWalk: 2000, MaxRequests: 4000, MaxResponseBytes: 16 << 20}
+		MaxRowsPerWalk: DefaultMaxFDBRows, MaxStepsPerWalk: 9000, MaxRequests: 20000, MaxResponseBytes: 32 << 20}
 }
 
 // Validate checks the limits are bounded.

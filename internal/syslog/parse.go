@@ -59,15 +59,34 @@ func ParseFrame(b []byte) Frame {
 			}
 		}
 	}
+	if !printableASCII(s) {
+		s = cleanText(s)
+	}
+	f.Text = strings.TrimSpace(s)
+	return f
+}
+
+// printableASCII reports whether s holds only printable ASCII (0x20..0x7e):
+// such text is already valid UTF-8 without control characters, so
+// cleanText would return it unchanged.
+func printableASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c < 0x20 || c > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+// cleanText replaces invalid UTF-8 and control characters.
+func cleanText(s string) string {
 	s = strings.ToValidUTF8(s, "\uFFFD")
-	s = strings.Map(func(r rune) rune {
+	return strings.Map(func(r rune) rune {
 		if r < 0x20 || r == 0x7f {
 			return ' '
 		}
 		return r
 	}, s)
-	f.Text = strings.TrimSpace(s)
-	return f
 }
 
 const macRE = `[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{4}(?:\.[0-9A-Fa-f]{4}){2}|[0-9A-Fa-f]{12}`
@@ -98,6 +117,95 @@ type Event struct {
 type LinkState struct {
 	Port  string
 	State string // up, down, administratively down
+}
+
+// folded is a message upper-cased for the literal pre-checks below. The
+// pre-checks only run on ASCII text: there a case-insensitive pattern
+// matches exactly the ASCII case variants of its literals, so a message
+// without a pattern's literal cannot match it. Other text (where (?i)
+// also folds characters such as U+212A KELVIN SIGN onto K) always goes
+// through the patterns.
+type folded struct {
+	up    string
+	ascii bool
+}
+
+func fold(text string) folded {
+	for i := 0; i < len(text); i++ {
+		if text[i] >= 0x80 {
+			return folded{}
+		}
+	}
+	b := make([]byte, len(text))
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if 'a' <= c && c <= 'z' {
+			c -= 'a' - 'A'
+		}
+		b[i] = c
+	}
+	return folded{up: string(b), ascii: true}
+}
+
+// may reports whether the message may contain lit (an upper-case ASCII
+// literal); always true for text the pre-checks do not cover.
+func (f folded) may(lit string) bool { return !f.ascii || strings.Contains(f.up, lit) }
+
+// parseLinkState is ParseLinkState with the literal pre-check: every
+// link-state message says "changed state to".
+func parseLinkState(text string, f folded) (LinkState, bool) {
+	if !f.may("CHANGED STATE TO") {
+		return LinkState{}, false
+	}
+	return ParseLinkState(text)
+}
+
+// parseEvent is ParseEvent with literal pre-checks; it returns what
+// ParseEvent returns for every text.
+func parseEvent(text string, f folded) (Event, bool) {
+	if !f.ascii {
+		return ParseEvent(text)
+	}
+	if f.may("NATIVE_VLAN_MISMATCH:") {
+		if m := nativeVLANRE.FindStringSubmatch(text); m != nil {
+			return Event{Kind: KindNativeVLAN, Port: cleanIface(m[1]), LocalVLAN: m[2],
+				PeerDevice: strings.TrimSpace(m[3]), PeerPort: cleanIface(m[4]), PeerVLAN: m[5]}, true
+		}
+	}
+	if f.may("MACFLAP_NOTIF:") {
+		if m := macFlapRE.FindStringSubmatch(text); m != nil {
+			return Event{Kind: KindMACFlap, MAC: FormatMAC(m[1]), VLAN: m[2], PortA: cleanIface(m[3]), PortB: cleanIface(m[4])}, true
+		}
+	}
+	if f.may("ERROR DETECTED ON") {
+		if m := errDisableRE.FindStringSubmatch(text); m != nil {
+			return Event{Kind: KindErrDisable, Port: cleanIface(m[2]), Reason: strings.TrimSpace(m[1])}, true
+		}
+	}
+	// ASCII text: strings.ToUpper and strings.ToLower are the ASCII case
+	// mappings, so the upper-cased text answers the lower-case checks.
+	if strings.Contains(f.up, "BPDUGUARD") || strings.Contains(text, "BPDU Guard") {
+		e := Event{Kind: KindBPDUGuard}
+		if m := bpduGuardRE.FindStringSubmatch(text); m != nil {
+			e.Port = cleanIface(m[1])
+		}
+		return e, true
+	}
+	if strings.Contains(f.up, "STORM_CONTROL") || strings.Contains(f.up, "STORM-CONTROL") || strings.Contains(f.up, "STORM CONTROL") {
+		e := Event{Kind: KindStorm}
+		if m := stormRE.FindStringSubmatch(text); m != nil {
+			e.Port = cleanIface(m[1])
+		}
+		return e, true
+	}
+	if strings.Contains(f.up, "LOOP_BACK_DETECTED") {
+		e := Event{Kind: KindLoopback}
+		if m := loopbackRE.FindStringSubmatch(text); m != nil {
+			e.Port = cleanIface(m[1])
+		}
+		return e, true
+	}
+	return Event{}, false
 }
 
 // ParseLinkState parses a LINK / LINEPROTO up-down message.

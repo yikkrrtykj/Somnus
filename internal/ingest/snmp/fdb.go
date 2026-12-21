@@ -4,8 +4,6 @@ import (
 	"sort"
 	"sync"
 	"time"
-
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
 )
 
 // FDBCache is the bounded, shared forwarding-table cache (B1-6, B1-R02).
@@ -281,17 +279,29 @@ func (c *FDBCache) Update(ws, address string, attr FDBAttribution, readAt time.T
 		return UpdateResult{Late: true, Entries: len(d.entries)}
 	}
 	res := UpdateResult{Applied: true}
+	wsCap := c.workspaceShare(ws)
+	// replaced: the record was emptied, so every entry left was seen by
+	// this read.
+	replaced := true
 	switch {
 	case !d.attr.same(attr) && len(d.entries) > 0:
 		res.Discarded = c.clear(d)
 		c.stats.AttributionDropped += int64(res.Discarded)
 		d.truncated = false
 		d.complete = complete
+	case complete && len(d.entries) > 0 && d.attr.same(attr) && c.refreshInPlace(d, attr, readAt, entries, wsCap):
+		// The same result as the rebuild below, without emptying and
+		// re-filling the record and the MAC index.
+		d.attr, d.readAt = attr, readAt
+		d.truncated, d.complete = false, true
+		res.Entries = len(d.entries)
+		return res
 	case complete || !attr.Confirmed:
 		c.clear(d)
 		d.truncated = false
 		d.complete = complete
 	default:
+		replaced = false
 		// A partial merge in the same device and epoch: an earlier entry
 		// stays only while its ifIndex still maps to the port it was
 		// bound to.
@@ -304,9 +314,8 @@ func (c *FDBCache) Update(ws, address string, attr FDBAttribution, readAt time.T
 		}
 	}
 	d.attr, d.readAt = attr, readAt
-	wsCap := c.workspaceShare(ws)
 	for _, e := range entries {
-		mac := identity.NormalizeMAC(e.MAC)
+		mac := normMAC(e.MAC)
 		if mac == "" {
 			continue
 		}
@@ -335,14 +344,87 @@ func (c *FDBCache) Update(ws, address string, attr FDBAttribution, readAt time.T
 		d.truncated = true
 		d.complete = false
 	}
-	for k, v := range d.entries {
-		if readAt.Sub(v.seen) > c.maxAge {
-			c.removeEntry(d, k)
-			c.stats.Expired++
+	if !replaced || c.maxAge < 0 {
+		for k, v := range d.entries {
+			if readAt.Sub(v.seen) > c.maxAge {
+				c.removeEntry(d, k)
+				c.stats.Expired++
+			}
 		}
 	}
 	res.Truncated, res.Entries = d.truncated, len(d.entries)
 	return res
+}
+
+type fdbFresh struct {
+	k fdbKey
+	v fdbSeen
+}
+
+// refreshInPlace applies a complete read of the device and epoch d already
+// holds by updating d in place: entries the read saw again keep their
+// place in the MAC index, only those it no longer shows are removed and
+// only new ones are added. It is the rebuild (clear, then add every row in
+// order) made cheap, and gives the same record, port counts, totals and
+// index: the rebuild truncates only when the read's distinct entries
+// exceed a bound, so in place is used only when they fit every bound. It
+// reports false when they do not; the entries it updated are then still
+// consistently counted, and the caller rebuilds (clearing them first).
+func (c *FDBCache) refreshInPlace(d *fdbDevice, attr FDBAttribution, readAt time.Time, entries []FDBEntry, wsCap int) bool {
+	// Every entry held was seen by an earlier read (seen <= d.readAt <
+	// readAt); one this read saw is stamped readAt.
+	matched := 0
+	var fresh []fdbFresh
+	var freshAt map[fdbKey]int
+	for _, e := range entries {
+		mac := normMAC(e.MAC)
+		if mac == "" {
+			continue
+		}
+		k := fdbKey{mac, e.FDBID}
+		v := fdbSeen{ifIndex: e.IfIndex, port: attr.Ports[e.IfIndex], seen: readAt}
+		if old, ok := d.entries[k]; ok {
+			if old.seen.Before(readAt) {
+				matched++
+			}
+			if old.ifIndex != v.ifIndex {
+				if d.perPort[old.ifIndex]--; d.perPort[old.ifIndex] <= 0 {
+					delete(d.perPort, old.ifIndex)
+				}
+				d.perPort[v.ifIndex]++
+			}
+			d.entries[k] = v
+			continue
+		}
+		// A row repeated in the read: the last one wins, as in the rebuild.
+		if i, ok := freshAt[k]; ok {
+			fresh[i].v = v
+			continue
+		}
+		if freshAt == nil {
+			freshAt = map[fdbKey]int{}
+		}
+		freshAt[k] = len(fresh)
+		fresh = append(fresh, fdbFresh{k, v})
+	}
+	n := matched + len(fresh)
+	if n > c.limits.MaxPerDevice || c.perWS[d.ws]-len(d.entries)+n > wsCap || c.total-len(d.entries)+n > c.limits.MaxEntries {
+		return false
+	}
+	// Remove before adding, so the total never passes what the rebuild
+	// reaches (PeakEntries).
+	if matched < len(d.entries) {
+		for k, v := range d.entries {
+			if v.seen.Before(readAt) {
+				c.removeEntry(d, k)
+			}
+		}
+	}
+	for _, f := range fresh {
+		d.entries[f.k] = f.v
+		c.addIndex(d, f.k, f.v)
+	}
+	return true
 }
 
 // Attribution values of a location.
@@ -402,7 +484,7 @@ const EvidenceContinuity = "system_continuity"
 // Lookup returns every fresh location of mac in the Workspace. It costs
 // the number of hits (indexed), not the cache size.
 func (c *FDBCache) Lookup(ws, mac string, now time.Time) []FDBLocation {
-	mac = identity.NormalizeMAC(mac)
+	mac = normMAC(mac)
 	if mac == "" {
 		return nil
 	}
