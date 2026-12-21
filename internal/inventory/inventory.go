@@ -1346,56 +1346,6 @@ func (r *Repository) ExpireLinks(ctx context.Context, ws string, now time.Time) 
 	return n, err
 }
 
-// BindPort records a business binding; earlier bindings stay as history.
-func (r *Repository) BindPort(ctx context.Context, ws, serviceID, portID, role, source string, at time.Time) error {
-	switch role {
-	case "primary", "standby", "member":
-	default:
-		return apperr.New(apperr.CodeBadRequest, "invalid binding role")
-	}
-	return r.store.Write(ctx, func(tx *sql.Tx) error {
-		var device string
-		err := tx.QueryRowContext(ctx, `SELECT device_id FROM ports WHERE workspace_id=? AND id=?`, ws, portID).Scan(&device)
-		if errors.Is(err, sql.ErrNoRows) {
-			return apperr.New(apperr.CodeNotFound, "port not found in workspace")
-		}
-		if err != nil {
-			return err
-		}
-		now := ts(at)
-		if _, err := tx.ExecContext(ctx, `UPDATE port_bindings SET valid_to=? WHERE workspace_id=? AND service_id=? AND role=? AND valid_to IS NULL AND role <> 'member'`,
-			now, ws, serviceID, role); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO port_bindings (workspace_id, service_id, device_id, port_id, role, source, valid_from) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			ws, serviceID, device, portID, role, source, now); err != nil {
-			if strings.Contains(err.Error(), "FOREIGN KEY") {
-				return apperr.New(apperr.CodeNotFound, "service not found in workspace")
-			}
-			return err
-		}
-		if err := appendEvent(ctx, tx, ws, now, "port_bound", portID, map[string]any{"service": serviceID, "role": role}); err != nil {
-			return err
-		}
-		_, err = storage.BumpState(ctx, tx, ws, at)
-		return err
-	})
-}
-
-// CreateService adds a business service.
-func (r *Repository) CreateService(ctx context.Context, ws, name, kind, redundancy string, at time.Time) (string, error) {
-	id := NewID("svc")
-	err := r.store.Write(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO business_services (workspace_id, id, name, kind, redundancy, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-			ws, id, name, kind, redundancy, ts(at)); err != nil {
-			return err
-		}
-		_, err := storage.BumpState(ctx, tx, ws, at)
-		return err
-	})
-	return id, err
-}
-
 // PruneObservations enforces the observation retention bounds for ws.
 func (r *Repository) PruneObservations(ctx context.Context, ws string) (int64, error) {
 	var removed int64
