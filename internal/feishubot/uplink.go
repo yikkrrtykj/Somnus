@@ -54,10 +54,7 @@ var uplinkEN = uplinkTexts{
 // UplinkCards renders the uplink redundancy inspection (V1
 // build_uplink_audit_cards). ready is false when no topology view exists.
 func UplinkCards(rows []Uplink, ready bool, lang, event string) []map[string]any {
-	t := uplinkZH
-	if lang == "en-US" {
-		t = uplinkEN
-	}
+	t := pick(lang, uplinkZH, uplinkEN)
 	if !ready {
 		return []map[string]any{card(event, t.title, colorOrange, t.noTopo)}
 	}

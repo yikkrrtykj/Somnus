@@ -107,7 +107,10 @@ var en = texts{
 	roleUnknown: "unknown role %d", stateUnknown: "unknown state %d",
 }
 
-func textsFor(lang string) texts {
+func textsFor(lang string) texts { return pick(lang, zh, en) }
+
+// pick is the en-US text table for en-US and the zh-CN one otherwise.
+func pick[T any](lang string, zh, en T) T {
 	if lang == "en-US" {
 		return en
 	}

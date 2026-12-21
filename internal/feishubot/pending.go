@@ -37,7 +37,7 @@ type PendingDevice struct {
 type pendingTexts struct {
 	title, sub, lead, device, ip, offline, at, keep, del, dry, none           string
 	doneTitle, deleted, dryDeleted, kept, failed, at2, busy, busyToast, toast string
-	day, hour, minute                                                         string
+	day, hour, minute, sep                                                    string
 }
 
 var pendingZH = pendingTexts{
@@ -50,7 +50,7 @@ var pendingZH = pendingTexts{
 	dryDeleted: "🧪 演练：确认删除会从配置中移除 %s 的 Ping 和采集，本次未修改配置",
 	kept:       "🟢 已保留：%s，继续监控，48 小时后仍离线会再次询问", failed: "⚠️ %s", at2: "处理时间：%s",
 	busy: "⏳ 正在删除 %s，结果稍后发到群里。", busyToast: "已收到，正在处理", toast: "已处理",
-	day: "%d 天", hour: "%d 小时", minute: "%d 分钟",
+	day: "%d 天", hour: "%d 小时", minute: "%d 分钟", sep: "",
 }
 
 var pendingEN = pendingTexts{
@@ -63,15 +63,10 @@ var pendingEN = pendingTexts{
 	dryDeleted: "🧪 Dry run: deleting would remove the Ping and collection of %s; the configuration was not changed",
 	kept:       "🟢 Kept %s; monitoring continues and it is asked again after 48 hours offline", failed: "⚠️ %s", at2: "Handled at: %s",
 	busy: "⏳ Deleting %s; the result follows in the group.", busyToast: "Received, working on it", toast: "Done",
-	day: "%dd", hour: "%dh", minute: "%dm",
+	day: "%dd", hour: "%dh", minute: "%dm", sep: " ",
 }
 
-func pendingTextsFor(lang string) pendingTexts {
-	if lang == "en-US" {
-		return pendingEN
-	}
-	return pendingZH
-}
+func pendingTextsFor(lang string) pendingTexts { return pick(lang, pendingZH, pendingEN) }
 
 func (t pendingTexts) duration(d time.Duration) string {
 	if d < 0 {
@@ -88,11 +83,7 @@ func (t pendingTexts) duration(d time.Duration) string {
 	if days == 0 && (mins > 0 || len(parts) == 0) {
 		parts = append(parts, fmt.Sprintf(t.minute, mins))
 	}
-	sep := ""
-	if t.day == pendingEN.day {
-		sep = " "
-	}
-	return strings.Join(parts, sep)
+	return strings.Join(parts, t.sep)
 }
 
 func pendingButton(text, style, action string, d PendingDevice) map[string]any {
