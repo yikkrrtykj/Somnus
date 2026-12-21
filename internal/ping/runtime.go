@@ -810,7 +810,8 @@ func (r *Runtime) Refresh(ctx context.Context, ws string) {
 		}
 	}
 
-	// DNS: resolve due targets (bounded) under ticket + runtime ConfigGen + PolicyDigest + active-WS fence.
+	// DNS: resolve due targets (bounded) under ticket + runtime ConfigGen + active-WS fence. A generation
+	// changes whenever configDigest does, which covers the whole address policy.
 	if cfg.Custom.Enabled && len(customs) > 0 && r.resolveDue(ctx, st, cfg, gen, targets, customs, preBind, hasAttr && srcErr["attribution"] == "") {
 		if c2, s2, rev2, err := r.o.Custom.Load(ctx, ws); err == nil {
 			customs, states, customRev = c2, s2, rev2
@@ -1723,10 +1724,8 @@ func (r *Runtime) resolveDue(ctx context.Context, st *wsPing, cfg Config, gen in
 			st.reverifyAt[tk.TargetID] = now
 		}
 	}
-	digest := PolicyDigest(cfg)
 	for i := range tickets {
 		tickets[i].ConfigGen = gen
-		tickets[i].PolicyDigest = digest
 	}
 	res := r.o.NewResolver(cfg.Custom.Nameservers)
 	type done struct {
@@ -1781,7 +1780,7 @@ func (r *Runtime) resolveDue(ctx context.Context, st *wsPing, cfg Config, gen in
 				return AddressPolicy{}, false
 			}
 			curSt.mu.Lock()
-			ok := !curSt.removed && curSt.gen == d.tk.ConfigGen && PolicyDigest(curSt.cfg) == d.tk.PolicyDigest && curSt.cfg.Custom.Enabled
+			ok := !curSt.removed && curSt.gen == d.tk.ConfigGen && curSt.cfg.Custom.Enabled
 			curCfg := curSt.cfg
 			curSt.mu.Unlock()
 			r.mu.Unlock()

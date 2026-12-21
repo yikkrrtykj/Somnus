@@ -161,7 +161,7 @@ func TestB3R03ChunkBoundaryCountedOnce(t *testing.T) {
 		}
 	}
 	_, direct := rawStatsBounded(raw, start, end, false, false)
-	h := NewHistorian(rd, nil)
+	h := authorizedHistorian(t, rd, "w1", "infra-core-ping", "10.1.1.9", start.Add(-time.Hour))
 	tgt := Result{Target: Target{Key: "infra-core-ping|10.1.1.9", Job: "infra-core-ping", Address: "10.1.1.9", Scope: "ok"}}
 	// A 1 s probe interval makes aggregation chunks of 15000 s: 30 s samples
 	// fall exactly on both chunk boundaries.

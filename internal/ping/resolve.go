@@ -43,7 +43,6 @@ type Ticket struct {
 	Address          string
 	EndpointRevision int64
 	ConfigGen        int64
-	PolicyDigest     string
 	PrivateCIDRs     []netip.Prefix
 	stateDigest      string
 }

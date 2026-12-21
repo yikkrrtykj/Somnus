@@ -176,7 +176,7 @@ func TestHistoryAggregateWeightedAndNoPercentiles(t *testing.T) {
 		{Labels: labelsSucc, Samples: succPts},
 		{Labels: labelsRTT, Samples: rttPts},
 	}}
-	h := NewHistorian(f, nil)
+	h := authorizedHistorian(t, f, "w1", "infra-core-ping", "10.0.0.1", start24.Add(-time.Hour))
 	tgt := Result{Target: Target{Key: "infra-core-ping|10.0.0.1", Job: "infra-core-ping", Address: "10.0.0.1", Scope: "ok"}}
 	req, _ := ParseHistory([]string{tgt.Key}, "24h", "", "", now)
 	res, err := h.Read(context.Background(), "w1", viewOf(tgt), req, func(string) time.Duration { return 2 * time.Second })

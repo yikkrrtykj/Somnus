@@ -902,12 +902,7 @@ func (h *Historian) resolveWindows(ctx context.Context, ws string, meta historyT
 		var out []Window
 		for _, ow := range own {
 			from := maxTime(effStart, ow.from)
-			to := reqEnd
-			endExcl := false
-			if !ow.to.IsZero() && !ow.to.After(reqEnd) {
-				to = ow.to
-				endExcl = true
-			}
+			to, endExcl := clipEnd(ow.to, reqEnd)
 			out = append(out, subtractIntervals(Window{Address: ow.addr, From: from, To: to, EndExclusive: endExcl}, othersByAddr[ow.addr])...)
 		}
 		if len(out) == 0 {
@@ -926,11 +921,7 @@ func (h *Historian) resolveWindows(ctx context.Context, ws string, meta historyT
 			}
 		}
 		if h.Custom == nil && h.Windows == nil {
-			others, err := h.othersForAddr(ctx, ws, t.Address, effStart, reqEnd)
-			if err != nil {
-				return nil, apperr.New(apperr.CodeUnavailable, "attribution unavailable")
-			}
-			return subtractIntervals(Window{Address: t.Address, From: effStart, To: reqEnd}, others), nil
+			return nil, apperr.New(apperr.CodeUnavailable, "resolution history unavailable")
 		}
 		var out []Window
 		if meta.reqGen == 0 && len(ews) > 0 {
@@ -939,14 +930,7 @@ func (h *Historian) resolveWindows(ctx context.Context, ws string, meta historyT
 					continue
 				}
 				from := maxTime(effStart, ew.StartedAt, ew.SampleNotBefore)
-				to := reqEnd
-				endExcl := false
-				if !ew.EndedAt.IsZero() && !ew.EndedAt.After(reqEnd) {
-					if ew.EndedAt.Before(reqEnd) {
-						to = ew.EndedAt
-					}
-					endExcl = true
-				}
+				to, endExcl := clipEnd(ew.EndedAt, reqEnd)
 				if !to.After(from) {
 					continue
 				}
@@ -973,14 +957,7 @@ func (h *Historian) resolveWindows(ctx context.Context, ws string, meta historyT
 			for _, sg := range segs {
 				_, sEnd := sg.Bounds()
 				from := maxTime(effStart, sg.SampleStart())
-				to := reqEnd
-				endExcl := false
-				if !sEnd.IsZero() && !sEnd.After(reqEnd) {
-					if sEnd.Before(reqEnd) {
-						to = sEnd
-					}
-					endExcl = true
-				}
+				to, endExcl := clipEnd(sEnd, reqEnd)
 				if !to.After(from) {
 					continue
 				}
@@ -1021,18 +998,18 @@ func (h *Historian) resolveWindows(ctx context.Context, ws string, meta historyT
 	}
 	// Persisted authorization (B3-R2-3): seat bindings for a player target,
 	// configured target windows otherwise; other Workspaces' windows on the
-	// same address are subtracted. Without a store (unit tests only) the
-	// legacy whole-range behaviour applies.
+	// same address are subtracted. Without a store nothing is attributable:
+	// a missing dependency never widens the range.
 	st := h.store()
-	var authOwn, authOthers []infra.Interval
-	if st != nil {
-		var err error
-		if authOwn, authOthers, err = authWindows(ctx, st, ws, t, effStart, reqEnd); err != nil {
-			if isWindowBudget(err) {
-				return nil, err
-			}
-			return nil, apperr.New(apperr.CodeUnavailable, "attribution unavailable")
+	if st == nil {
+		return nil, apperr.New(apperr.CodeUnavailable, "attribution unavailable")
+	}
+	authOwn, authOthers, err := authWindows(ctx, st, ws, t, effStart, reqEnd)
+	if err != nil {
+		if isWindowBudget(err) {
+			return nil, err
 		}
+		return nil, apperr.New(apperr.CodeUnavailable, "attribution unavailable")
 	}
 	if h.Attributor != nil {
 		b, err := h.Attributor.Resolve(ctx, ws, []infra.Subject{{Key: t.Key, Address: t.Address}}, []string{t.Address}, effStart, reqEnd)
@@ -1052,12 +1029,7 @@ func (h *Historian) resolveWindows(ctx context.Context, ws string, meta historyT
 						continue
 					}
 					from := maxTime(effStart, sg.From)
-					to := reqEnd
-					endExcl := false
-					if !sg.To.IsZero() && !sg.To.After(reqEnd) {
-						to = sg.To
-						endExcl = true
-					}
+					to, endExcl := clipEnd(sg.To, reqEnd)
 					out = append(out, subtractIntervals(Window{Address: t.Address, From: from, To: to, EndExclusive: endExcl}, others)...)
 				}
 				return out, nil
@@ -1069,23 +1041,13 @@ func (h *Historian) resolveWindows(ctx context.Context, ws string, meta historyT
 				return nil, apperr.New(apperr.CodeConflict, "target is not attributable to this workspace")
 			}
 		}
-		holders, queried := b.HoldersOf(t.Address)
+		_, queried := b.HoldersOf(t.Address)
 		if !queried {
 			return nil, apperr.New(apperr.CodeConflict, "target holder unverified")
 		}
-		if st != nil {
-			return intervalWindows(t.Address, authOwn, others, effStart, reqEnd), nil
-		}
-		wins := subtractIntervals(Window{Address: t.Address, From: effStart, To: reqEnd}, bd.Others)
-		if len(wins) == 0 && postOtherHeld(ws, holders) {
-			return nil, apperr.New(apperr.CodeConflict, "target is not attributable to this workspace")
-		}
-		return wins, nil
+		return intervalWindows(t.Address, authOwn, others, effStart, reqEnd), nil
 	}
-	if st != nil {
-		return intervalWindows(t.Address, authOwn, authOthers, effStart, reqEnd), nil
-	}
-	return []Window{{Address: t.Address, From: effStart, To: reqEnd}}, nil
+	return intervalWindows(t.Address, authOwn, authOthers, effStart, reqEnd), nil
 }
 
 func queryErr(err error, ctx context.Context) error {
