@@ -12,6 +12,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/live"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/snapshot"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
@@ -104,55 +105,15 @@ type stageBody struct {
 func (a *App) liveSources() map[string]live.Source {
 	src := map[string]live.Source{}
 	if a.Snapshots != nil {
-		src[live.DomainInventory] = func(ws string) (live.State, bool) {
-			snap, err := a.Snapshots.Get(ws)
-			if err != nil {
-				return live.State{}, false
-			}
-			st, ok := a.invCache.get(ws, int64(snap.Version), snap.StateRevision, func() (live.State, bool) {
-				b, err := json.Marshal(snap)
-				if err != nil {
-					return live.State{}, false
-				}
-				// The inventory snapshot is already the snapshot.read view.
-				return live.State{Version: int64(snap.Version), ConfigGeneration: snap.StateRevision, ComputedAt: snap.GeneratedAt,
-					ValidUntil: parseStamp(snap.ExpiresAt), Full: b, Redacted: b}, true
-			})
-			// An unchanged snapshot is re-checked in place: same version
-			// and revision, later ExpiresAt. The cached state was built
-			// at the first publication, so carry the current validity
-			// (st is a copy; the cached entry is not touched).
-			if ok && st.Version == int64(snap.Version) && st.ConfigGeneration == snap.StateRevision {
-				if vu := parseStamp(snap.ExpiresAt); vu.After(st.ValidUntil) {
-					st.ValidUntil = vu
-				}
-			}
-			return st, ok
-		}
+		// The inventory snapshot is already the snapshot.read view.
+		src[live.DomainInventory] = a.snapshotSource(&a.invCache, func(snap *snapshot.Snapshot) any { return snap })
 		// RC.4 H4: the event screen's display settings (Kiosk-safe: the
 		// names the Kiosk already shows), pushed so an applied name or
 		// position reaches open screens without waiting for a poll.
-		src[live.DomainStage] = func(ws string) (live.State, bool) {
-			snap, err := a.Snapshots.Get(ws)
-			if err != nil {
-				return live.State{}, false
-			}
-			st, ok := a.stageCache.get(ws, int64(snap.Version), snap.StateRevision, func() (live.State, bool) {
-				b, err := json.Marshal(stageBody{Name: snap.Body.WorkspaceName, Layout: snap.Body.StageLayout, Groups: snap.Body.StageGroups, TeamSize: snap.Body.StageTeamSize,
-					Language: snap.Body.BigscreenLanguage, TeamNames: snap.Body.TeamNames})
-				if err != nil {
-					return live.State{}, false
-				}
-				return live.State{Version: int64(snap.Version), ConfigGeneration: snap.StateRevision, ComputedAt: snap.GeneratedAt,
-					ValidUntil: parseStamp(snap.ExpiresAt), Full: b, Redacted: b}, true
-			})
-			if ok && st.Version == int64(snap.Version) && st.ConfigGeneration == snap.StateRevision {
-				if vu := parseStamp(snap.ExpiresAt); vu.After(st.ValidUntil) {
-					st.ValidUntil = vu
-				}
-			}
-			return st, ok
-		}
+		src[live.DomainStage] = a.snapshotSource(&a.stageCache, func(snap *snapshot.Snapshot) any {
+			return stageBody{Name: snap.Body.WorkspaceName, Layout: snap.Body.StageLayout, Groups: snap.Body.StageGroups, TeamSize: snap.Body.StageTeamSize,
+				Language: snap.Body.BigscreenLanguage, TeamNames: snap.Body.TeamNames}
+		})
 	}
 	if a.Infra != nil {
 		src[live.DomainInfra] = func(ws string) (live.State, bool) {
@@ -233,6 +194,34 @@ func (a *App) liveSources() map[string]live.Source {
 	}
 	src[live.DomainHealth] = a.health.source()
 	return src
+}
+
+// snapshotSource adapts a view of the inventory snapshot, cached per
+// version and state revision. An unchanged snapshot is re-checked in place
+// (same version and revision, later ExpiresAt): the cached state was built
+// at the first publication, so the current validity is carried (st is a
+// copy; the cached entry is not touched).
+func (a *App) snapshotSource(cache *versionCache, view func(*snapshot.Snapshot) any) live.Source {
+	return func(ws string) (live.State, bool) {
+		snap, err := a.Snapshots.Get(ws)
+		if err != nil {
+			return live.State{}, false
+		}
+		st, ok := cache.get(ws, int64(snap.Version), snap.StateRevision, func() (live.State, bool) {
+			b, err := json.Marshal(view(snap))
+			if err != nil {
+				return live.State{}, false
+			}
+			return live.State{Version: int64(snap.Version), ConfigGeneration: snap.StateRevision, ComputedAt: snap.GeneratedAt,
+				ValidUntil: parseStamp(snap.ExpiresAt), Full: b, Redacted: b}, true
+		})
+		if ok && st.Version == int64(snap.Version) && st.ConfigGeneration == snap.StateRevision {
+			if vu := parseStamp(snap.ExpiresAt); vu.After(st.ValidUntil) {
+				st.ValidUntil = vu
+			}
+		}
+		return st, ok
+	}
 }
 
 // healthState holds cached System Health publications refreshed asynchronously

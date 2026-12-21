@@ -116,29 +116,40 @@ func (s *Service) ApplyDisplay(ctx context.Context, g Guard, ws string, req Disp
 	if res.Level != LevelDisplay {
 		return DisplayResult{}, apperr.Reasoned(apperr.CodeBadRequest, ReasonNotDisplayChange, "the change is not display-only", map[string]any{"sections": diff.Sections})
 	}
-	body, err := Encode(cand)
+	op, repeated, pf, err := s.composeApply(ctx, g, ws, cand, rev.Revision, req.RequestKey)
 	if err != nil {
 		return DisplayResult{}, err
 	}
-	d, err := s.SaveDraft(ctx, g, ws, SaveDraftRequest{BaseRevision: rev.Revision, Body: body})
+	res.Operation, res.Repeated, res.Preflight = &op, repeated, &pf
+	return res, nil
+}
+
+// composeApply saves cand as a draft on baseRevision, runs the pre-flight
+// and applies it; the draft is deleted when the pre-flight or the apply
+// fails, so a composed change leaves nothing behind.
+func (s *Service) composeApply(ctx context.Context, g Guard, ws string, cand Aggregate, baseRevision int, requestKey string) (Operation, bool, PreflightRecord, error) {
+	body, err := Encode(cand)
 	if err != nil {
-		return DisplayResult{}, err
+		return Operation{}, false, PreflightRecord{}, err
+	}
+	d, err := s.SaveDraft(ctx, g, ws, SaveDraftRequest{BaseRevision: baseRevision, Body: body})
+	if err != nil {
+		return Operation{}, false, PreflightRecord{}, err
 	}
 	pf, err := s.RunPreflight(ctx, g, ws, d.ID)
 	if err != nil || !pf.OK {
 		_ = s.DeleteDraft(ctx, g, ws, d.ID)
 		if err != nil {
-			return DisplayResult{}, err
+			return Operation{}, false, PreflightRecord{}, err
 		}
-		return DisplayResult{}, apperr.Reasoned(apperr.CodeConflict, ReasonPreflightFailed, "the pre-flight did not pass", map[string]any{"checks": failedChecks(pf)})
+		return Operation{}, false, PreflightRecord{}, apperr.Reasoned(apperr.CodeConflict, ReasonPreflightFailed, "the pre-flight did not pass", map[string]any{"checks": failedChecks(pf)})
 	}
-	op, repeated, err := s.Apply(ctx, g, ws, ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: rev.Revision, RequestKey: req.RequestKey})
+	op, repeated, err := s.Apply(ctx, g, ws, ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: baseRevision, RequestKey: requestKey})
 	if err != nil {
 		_ = s.DeleteDraft(ctx, g, ws, d.ID)
-		return DisplayResult{}, err
+		return Operation{}, false, PreflightRecord{}, err
 	}
-	res.Operation, res.Repeated, res.Preflight = &op, repeated, &pf
-	return res, nil
+	return op, repeated, pf, nil
 }
 
 func failedChecks(pf PreflightRecord) []map[string]any {

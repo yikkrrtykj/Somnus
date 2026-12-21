@@ -15,7 +15,9 @@ package identity
 
 import (
 	"fmt"
+	"maps"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -263,12 +265,6 @@ type Decision struct {
 }
 
 func review(conflictType, reason string, candidates ...string) Decision {
-	d := reviewOf(reason, candidates...)
-	d.ConflictType = conflictType
-	return d
-}
-
-func reviewOf(reason string, candidates ...string) Decision {
 	unique := map[string]bool{}
 	var list []string
 	for _, c := range candidates {
@@ -278,7 +274,7 @@ func reviewOf(reason string, candidates ...string) Decision {
 		}
 	}
 	sort.Strings(list)
-	return Decision{Action: ActionReview, Reason: reason, Candidates: list}
+	return Decision{Action: ActionReview, Reason: reason, Candidates: list, ConflictType: conflictType}
 }
 
 // Resolve applies the identity rules. It never returns Attach based on weak
@@ -291,31 +287,16 @@ func Resolve(o Observation, view View) Decision {
 			matched[id] = true
 		}
 	}
-	var matchedIDs []string
-	for id := range matched {
-		matchedIDs = append(matchedIDs, id)
-	}
-	sort.Strings(matchedIDs)
+	matchedIDs := slices.Sorted(maps.Keys(matched))
 	// B0-3: devices holding the observation's chassis serial or one of its
-	// stack member serials as an active stack member.
-	memberOwners := map[string]bool{}
+	// stack member serials as an active stack member are candidates too.
+	candidates := maps.Clone(matched)
 	for _, key := range o.MemberKeys() {
 		for _, id := range view.MemberOwners[key] {
-			memberOwners[id] = true
+			candidates[id] = true
 		}
 	}
-	candidates := map[string]bool{}
-	for _, id := range matchedIDs {
-		candidates[id] = true
-	}
-	for id := range memberOwners {
-		candidates[id] = true
-	}
-	var candidateIDs []string
-	for id := range candidates {
-		candidateIDs = append(candidateIDs, id)
-	}
-	sort.Strings(candidateIDs)
+	candidateIDs := slices.Sorted(maps.Keys(candidates))
 
 	if vendor := o.ResolveVendor(); vendor.Conflict && UsableSerial(o.Serial) {
 		// sysObjectID and vendor text name different vendors: the serial has

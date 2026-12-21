@@ -115,25 +115,8 @@ func (s *Service) RemoveDevice(ctx context.Context, g Guard, ws, address string,
 	if err != nil {
 		return res, err
 	}
-	body, err := Encode(cand)
+	op, repeated, _, err := s.composeApply(ctx, g, ws, cand, rev.Revision, requestKey)
 	if err != nil {
-		return res, err
-	}
-	d, err := s.SaveDraft(ctx, g, ws, SaveDraftRequest{BaseRevision: rev.Revision, Body: body})
-	if err != nil {
-		return res, err
-	}
-	pf, err := s.RunPreflight(ctx, g, ws, d.ID)
-	if err != nil || !pf.OK {
-		_ = s.DeleteDraft(ctx, g, ws, d.ID)
-		if err != nil {
-			return res, err
-		}
-		return res, apperr.Reasoned(apperr.CodeConflict, ReasonPreflightFailed, "the pre-flight did not pass", map[string]any{"checks": failedChecks(pf)})
-	}
-	op, repeated, err := s.Apply(ctx, g, ws, ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: rev.Revision, RequestKey: requestKey})
-	if err != nil {
-		_ = s.DeleteDraft(ctx, g, ws, d.ID)
 		return res, err
 	}
 	res.Operation, res.Repeated = &op, repeated

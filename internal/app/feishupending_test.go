@@ -267,3 +267,17 @@ func TestPingStateOf(t *testing.T) {
 		t.Fatal("a stale view is not unknown")
 	}
 }
+
+// A failed save of the pending marks is reported, not dropped.
+func TestPendingStoreReportsFailedSave(t *testing.T) {
+	dir := t.TempDir()
+	s := newPendingStore(filepath.Join(dir, "missing", "feishu_pending.json"))
+	var got []string
+	s.warn = func(msg string, args ...any) { got = append(got, msg) }
+	s.mu.Lock()
+	s.persistLocked()
+	s.mu.Unlock()
+	if len(got) != 1 {
+		t.Fatalf("failed save not reported: %v", got)
+	}
+}
