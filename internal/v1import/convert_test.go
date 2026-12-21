@@ -386,8 +386,55 @@ func TestImportTeamOrderReachesTheEventStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !equalRows(bad.Settings.StageGroups, StageLayouts["tournament-64-233"]) {
+	if !equalRows(bad.Settings.StageGroups, stageGroups(t, "tournament-64-233")) {
 		t.Fatalf("invalid order changed the stage: %v", bad.Settings.StageGroups)
+	}
+}
+
+func stageGroups(t *testing.T, id string) [][]int {
+	t.Helper()
+	l, ok := players.LayoutByID(id)
+	if !ok {
+		t.Fatalf("no layout %s", id)
+	}
+	return l.Groups
+}
+
+// match-5v5 is a players layout too: it imports with its stage order and
+// no pending decision (round-4 review B6).
+func TestMatch5v5LayoutImportsWithoutIssue(t *testing.T) {
+	plan, err := BuildPlan(withEvent(t, func(s string) string {
+		return strings.Replace(s, "default_layout: tournament-64-233", "default_layout: match-5v5", 1)
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Settings.StageLayout != "match-5v5" || !equalRows(plan.Settings.StageGroups, [][]int{{1, 2}}) {
+		t.Fatalf("layout %q groups %v", plan.Settings.StageLayout, plan.Settings.StageGroups)
+	}
+	for _, issue := range plan.Issues {
+		if issue.Field == "event.default_layout" {
+			t.Fatalf("unexpected layout issue: %+v", issue)
+		}
+	}
+	for _, e := range plan.Mapping {
+		if e.Path == "event.default_layout" && e.Status == StatusInvalid {
+			t.Fatalf("unexpected INVALID entry: %+v", e)
+		}
+	}
+	// An unknown layout is still reported.
+	unknown, err := BuildPlan(withEvent(t, func(s string) string {
+		return strings.Replace(s, "default_layout: tournament-64-233", "default_layout: no-such-layout", 1)
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, issue := range unknown.Issues {
+		found = found || (issue.Field == "event.default_layout" && issue.Action == "needs_decision")
+	}
+	if !found {
+		t.Fatalf("unknown layout not reported: %+v", unknown.Issues)
 	}
 }
 
