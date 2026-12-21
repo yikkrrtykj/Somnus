@@ -257,6 +257,14 @@ func (c *FDBCache) wsDevices(ws string) int {
 	return n
 }
 
+// fitsInPlace reports whether a complete read of the keys in want,
+// replacing d's entries, stays within the per-device, Workspace and global
+// bounds, so that nothing would be cut by a rebuild either.
+func (c *FDBCache) fitsInPlace(d *fdbDevice, ws string, wsCap int, want map[fdbKey]struct{}) bool {
+	n, old := len(want), len(d.entries)
+	return n <= c.limits.MaxPerDevice && c.perWS[ws]-old+n <= wsCap && c.total-old+n <= c.limits.MaxEntries
+}
+
 // Update applies one read of a switch's table taken at readAt.
 func (c *FDBCache) Update(ws, address string, attr FDBAttribution, readAt time.Time, entries []FDBEntry, complete bool) UpdateResult {
 	c.mu.Lock()
@@ -281,10 +289,37 @@ func (c *FDBCache) Update(ws, address string, attr FDBAttribution, readAt time.T
 		return UpdateResult{Late: true, Entries: len(d.entries)}
 	}
 	res := UpdateResult{Applied: true}
+	keys := make([]fdbKey, len(entries))
+	for i, e := range entries {
+		keys[i] = fdbKey{identity.NormalizeMAC(e.MAC), e.FDBID}
+	}
+	wsCap := c.workspaceShare(ws)
+	var want map[fdbKey]struct{}
+	if complete && attr.Confirmed && d.attr.same(attr) {
+		want = make(map[fdbKey]struct{}, len(keys))
+		for _, k := range keys {
+			if k.mac != "" {
+				want[k] = struct{}{}
+			}
+		}
+	}
 	switch {
 	case !d.attr.same(attr) && len(d.entries) > 0:
 		res.Discarded = c.clear(d)
 		c.stats.AttributionDropped += int64(res.Discarded)
+		d.truncated = false
+		d.complete = complete
+	case want != nil && c.fitsInPlace(d, ws, wsCap, want):
+		// A complete read of the same device and epoch that fits every
+		// bound: drop only what the new table no longer holds and update
+		// the rest below, instead of clearing and rebuilding the whole
+		// table (and its MAC index) under the lock. With nothing cut at a
+		// bound the result is the same as a rebuild.
+		for k := range d.entries {
+			if _, ok := want[k]; !ok {
+				c.removeEntry(d, k)
+			}
+		}
 		d.truncated = false
 		d.complete = complete
 	case complete || !attr.Confirmed:
@@ -304,13 +339,11 @@ func (c *FDBCache) Update(ws, address string, attr FDBAttribution, readAt time.T
 		}
 	}
 	d.attr, d.readAt = attr, readAt
-	wsCap := c.workspaceShare(ws)
-	for _, e := range entries {
-		mac := identity.NormalizeMAC(e.MAC)
-		if mac == "" {
+	for i, e := range entries {
+		k := keys[i]
+		if k.mac == "" {
 			continue
 		}
-		k := fdbKey{mac, e.FDBID}
 		v := fdbSeen{ifIndex: e.IfIndex, port: attr.Ports[e.IfIndex], seen: readAt}
 		if old, exists := d.entries[k]; exists {
 			if old.ifIndex != v.ifIndex || old.port != v.port {
