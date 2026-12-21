@@ -1,16 +1,16 @@
 package wsconfig
 
 import (
+	"slices"
+
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/v1import"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 )
 
+// moduleOf copies m, so the aggregate does not share the plan's mappings.
 func moduleOf(m workspace.Module) Module {
-	out := Module{Enabled: m.Enabled, Source: m.Source, Mappings: []Mapping{}}
-	for _, mp := range m.Mappings {
-		out.Mappings = append(out.Mappings, Mapping(mp))
-	}
-	return out
+	m.Mappings = slices.Clone(m.Mappings)
+	return m
 }
 
 // FromV1 is the Schema 2 aggregate of a V1 import plan (C-R04): base (the

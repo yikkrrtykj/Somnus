@@ -2,7 +2,6 @@ package collect
 
 import (
 	"strconv"
-	"strings"
 	"time"
 
 	snmp "github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
@@ -18,6 +17,12 @@ const (
 	// MaxFlapMACs bounds the MACs whose moves are followed per process.
 	MaxFlapMACs = 8192
 )
+
+// MaxFlapTableEntries bounds the forwarding-table entries remembered for
+// comparison, in all switches together: the FDB cache's own global bound,
+// so following moves never holds more than the cache it shadows. A switch
+// whose table would pass it is not followed until there is room again.
+var MaxFlapTableEntries = snmp.DefaultFDBLimits().MaxEntries
 
 // MACFlap is one MAC moving between ports of one switch read after read.
 type MACFlap struct {
@@ -105,12 +110,18 @@ func (e *Engine) trackFDBMoves(ws, address string, attr snmp.FDBAttribution, at 
 	sink := e.macFlap
 	prev := e.fdbLast[key]
 	if prev == nil || prev.device != attr.DeviceID || prev.epoch != attr.Epoch {
+		if prev != nil {
+			e.fdbLastEntries -= len(prev.where)
+		}
 		prev = &fdbPorts{device: attr.DeviceID, epoch: attr.Epoch, where: map[fdbMacKey]int{}}
 		e.dropStreaksLocked(key)
 	}
 	if period <= 0 {
 		period = DefaultFDBPeriod
 	}
+	// The switch's streaks, by MAC: following one costs no key string and
+	// a complete read scans only this switch's streaks.
+	streaks := e.fdbStreaks[key]
 	cur := make(map[fdbMacKey]int, len(entries))
 	for _, en := range entries {
 		mac := snmp.NormalizeMAC(en.MAC)
@@ -123,21 +134,24 @@ func (e *Engine) trackFDBMoves(ws, address string, attr snmp.FDBAttribution, at 
 		switch {
 		case !seen:
 		case was == en.IfIndex:
-			// Back to staying put: the run ends. (The streak key is built
-			// only when there may be a streak: this is every MAC of every
-			// read, under the engine lock.)
-			if len(e.fdbStreaks) > 0 {
-				delete(e.fdbStreaks, key+"|"+mac+"|"+strconv.Itoa(en.FDBID))
+			// Back to staying put: the run ends.
+			if _, ok := streaks[k]; ok {
+				delete(streaks, k)
+				e.flapMACs--
 			}
 		default:
-			sk := key + "|" + mac + "|" + strconv.Itoa(en.FDBID)
-			s := e.fdbStreaks[sk]
+			s := streaks[k]
 			if s == nil {
-				if len(e.fdbStreaks) >= MaxFlapMACs {
+				if e.flapMACs >= MaxFlapMACs {
 					continue
 				}
+				if streaks == nil {
+					streaks = map[fdbMacKey]*fdbStreak{}
+					e.fdbStreaks[key] = streaks
+				}
 				s = &fdbStreak{first: prev.at}
-				e.fdbStreaks[sk] = s
+				streaks[k] = s
+				e.flapMACs++
 			}
 			s.moves++
 			s.from, s.to, s.lastRead = was, en.IfIndex, at
@@ -152,23 +166,14 @@ func (e *Engine) trackFDBMoves(ws, address string, attr snmp.FDBAttribution, at 
 			}
 		}
 	}
+	held := len(prev.where)
 	if complete {
 		// A MAC gone from the whole table starts over when it comes back,
 		// and frees its place.
-		prefix := key + "|"
-		for sk := range e.fdbStreaks {
-			if !strings.HasPrefix(sk, prefix) {
-				continue
-			}
-			rest := sk[len(prefix):]
-			i := strings.LastIndexByte(rest, '|')
-			fdb, err := strconv.Atoi(rest[i+1:])
-			if i < 0 || err != nil {
-				delete(e.fdbStreaks, sk)
-				continue
-			}
-			if _, ok := cur[fdbMacKey{rest[:i], fdb}]; !ok {
-				delete(e.fdbStreaks, sk)
+		for k := range streaks {
+			if _, ok := cur[k]; !ok {
+				delete(streaks, k)
+				e.flapMACs--
 			}
 		}
 		prev.where = cur
@@ -177,8 +182,23 @@ func (e *Engine) trackFDBMoves(ws, address string, attr snmp.FDBAttribution, at 
 			prev.where[k] = v
 		}
 	}
+	if len(streaks) == 0 {
+		delete(e.fdbStreaks, key)
+	}
 	prev.at = at
-	e.fdbLast[key] = prev
+	if e.fdbLastEntries-held+len(prev.where) > MaxFlapTableEntries {
+		// No room: this switch is not followed (its moves start over
+		// once there is room).
+		e.fdbLastEntries -= held
+		delete(e.fdbLast, key)
+		e.dropStreaksLocked(key)
+		if e.counters != nil {
+			e.counters["fdb_moves_table_full"]++
+		}
+	} else {
+		e.fdbLastEntries += len(prev.where) - held
+		e.fdbLast[key] = prev
+	}
 	e.mu.Unlock()
 	for _, r := range out {
 		sink(ws, r.host, r.f, at)
@@ -186,17 +206,16 @@ func (e *Engine) trackFDBMoves(ws, address string, attr snmp.FDBAttribution, at 
 }
 
 func (e *Engine) dropStreaksLocked(key string) {
-	prefix := key + "|"
-	for k := range e.fdbStreaks {
-		if strings.HasPrefix(k, prefix) {
-			delete(e.fdbStreaks, k)
-		}
-	}
+	e.flapMACs -= len(e.fdbStreaks[key])
+	delete(e.fdbStreaks, key)
 }
 
 // forgetFDBMovesLocked drops what was followed for a switch (target gone or
 // FDB capability lost).
 func (e *Engine) forgetFDBMovesLocked(key string) {
+	if prev := e.fdbLast[key]; prev != nil {
+		e.fdbLastEntries -= len(prev.where)
+	}
 	delete(e.fdbLast, key)
 	delete(e.ifNames, key)
 	e.dropStreaksLocked(key)

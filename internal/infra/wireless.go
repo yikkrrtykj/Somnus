@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/filesd"
 )
 
 // Wireless (B2-7). Two independent facts:
@@ -352,13 +354,9 @@ func sameTargets(a, b []APTarget) bool {
 // address (V1 shape, so the existing infra-ap-ping job scrapes it with no
 // new job).
 func FileSD(set APTargetSet) ([]byte, error) {
-	type group struct {
-		Targets []string          `json:"targets"`
-		Labels  map[string]string `json:"labels"`
-	}
-	groups := make([]group, 0, len(set.Targets))
+	groups := make([]filesd.Group, 0, len(set.Targets))
 	for _, t := range set.Targets {
-		groups = append(groups, group{Targets: []string{t.IP}, Labels: map[string]string{"display_name": t.IP}})
+		groups = append(groups, filesd.Group{Targets: []string{t.IP}, Labels: map[string]string{"display_name": t.IP}})
 	}
 	return json.Marshal(groups)
 }

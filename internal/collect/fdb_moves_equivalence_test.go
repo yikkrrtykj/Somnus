@@ -13,10 +13,38 @@ import (
 	snmp "github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
 )
 
-// originalTrackFDBMoves is trackFDBMoves as it was before the streak key
-// was built lazily and MACs were normalised without allocating (verbatim
-// but for its name): the reference it must stay identical to.
-func (e *Engine) originalTrackFDBMoves(ws, address string, attr snmp.FDBAttribution, at time.Time, entries []snmp.FDBEntry, complete bool, period time.Duration) {
+// origMoves.track is trackFDBMoves as it was before the streak key was
+// built lazily, MACs were normalised without allocating and streaks were
+// kept per switch (verbatim but for where its state lives): the reference
+// it must stay identical to. origMoves holds the state it kept: the tables and a
+// flat streak map keyed by switch, MAC and FDB id.
+type origMoves struct {
+	e       *Engine // sink and interface names
+	last    map[string]*fdbPorts
+	streaks map[string]*fdbStreak
+}
+
+func newOrigMoves(e *Engine) *origMoves {
+	return &origMoves{e: e, last: map[string]*fdbPorts{}, streaks: map[string]*fdbStreak{}}
+}
+
+// flatStreaks is the engine's streaks keyed as the original kept them.
+func flatStreaks(e *Engine) map[string]*fdbStreak {
+	out := map[string]*fdbStreak{}
+	n := 0
+	for key, byMAC := range e.fdbStreaks {
+		for k, s := range byMAC {
+			out[key+"|"+k.mac+"|"+strconv.Itoa(k.fdb)] = s
+			n++
+		}
+	}
+	if n != e.flapMACs {
+		panic(fmt.Sprintf("flapMACs %d, streaks %d", e.flapMACs, n))
+	}
+	return out
+}
+
+func (o *origMoves) track(ws, address string, attr snmp.FDBAttribution, at time.Time, entries []snmp.FDBEntry, complete bool, period time.Duration) {
 	if !attr.Confirmed {
 		return
 	}
@@ -26,12 +54,16 @@ func (e *Engine) originalTrackFDBMoves(ws, address string, attr snmp.FDBAttribut
 		f    MACFlap
 	}
 	var out []report
-	e.mu.Lock()
-	sink := e.macFlap
-	prev := e.fdbLast[key]
+	o.e.mu.Lock()
+	sink := o.e.macFlap
+	prev := o.last[key]
 	if prev == nil || prev.device != attr.DeviceID || prev.epoch != attr.Epoch {
 		prev = &fdbPorts{device: attr.DeviceID, epoch: attr.Epoch, where: map[fdbMacKey]int{}}
-		e.dropStreaksLocked(key)
+		for sk := range o.streaks {
+			if strings.HasPrefix(sk, key+"|") {
+				delete(o.streaks, sk)
+			}
+		}
 	}
 	if period <= 0 {
 		period = DefaultFDBPeriod
@@ -46,19 +78,19 @@ func (e *Engine) originalTrackFDBMoves(ws, address string, attr snmp.FDBAttribut
 		cur[k] = en.IfIndex
 		sk := key + "|" + mac + "|" + strconv.Itoa(en.FDBID)
 		was, seen := prev.where[k]
-		s := e.fdbStreaks[sk]
+		s := o.streaks[sk]
 		switch {
 		case !seen:
 		case was == en.IfIndex:
 			// Back to staying put: the run ends.
-			delete(e.fdbStreaks, sk)
+			delete(o.streaks, sk)
 		default:
 			if s == nil {
-				if len(e.fdbStreaks) >= MaxFlapMACs {
+				if len(o.streaks) >= MaxFlapMACs {
 					continue
 				}
 				s = &fdbStreak{first: prev.at}
-				e.fdbStreaks[sk] = s
+				o.streaks[sk] = s
 			}
 			s.moves++
 			s.from, s.to, s.lastRead = was, en.IfIndex, at
@@ -68,7 +100,7 @@ func (e *Engine) originalTrackFDBMoves(ws, address string, attr snmp.FDBAttribut
 					vlan = strconv.Itoa(en.FDBID)
 				}
 				out = append(out, report{address, MACFlap{MAC: mac, VLAN: vlan,
-					PortA: e.ifName(key, was), PortB: e.ifName(key, en.IfIndex), Moves: s.moves,
+					PortA: o.e.ifName(key, was), PortB: o.e.ifName(key, en.IfIndex), Moves: s.moves,
 					Window: at.Sub(s.first), Quiet: max(3*period, 3*time.Minute)}})
 			}
 		}
@@ -77,7 +109,7 @@ func (e *Engine) originalTrackFDBMoves(ws, address string, attr snmp.FDBAttribut
 		// A MAC gone from the whole table starts over when it comes back,
 		// and frees its place.
 		prefix := key + "|"
-		for sk := range e.fdbStreaks {
+		for sk := range o.streaks {
 			if !strings.HasPrefix(sk, prefix) {
 				continue
 			}
@@ -85,11 +117,11 @@ func (e *Engine) originalTrackFDBMoves(ws, address string, attr snmp.FDBAttribut
 			i := strings.LastIndexByte(rest, '|')
 			fdb, err := strconv.Atoi(rest[i+1:])
 			if i < 0 || err != nil {
-				delete(e.fdbStreaks, sk)
+				delete(o.streaks, sk)
 				continue
 			}
 			if _, ok := cur[fdbMacKey{rest[:i], fdb}]; !ok {
-				delete(e.fdbStreaks, sk)
+				delete(o.streaks, sk)
 			}
 		}
 		prev.where = cur
@@ -99,8 +131,8 @@ func (e *Engine) originalTrackFDBMoves(ws, address string, attr snmp.FDBAttribut
 		}
 	}
 	prev.at = at
-	e.fdbLast[key] = prev
-	e.mu.Unlock()
+	o.last[key] = prev
+	o.e.mu.Unlock()
 	for _, r := range out {
 		sink(ws, r.host, r.f, at)
 	}
@@ -113,7 +145,7 @@ type flapReport struct {
 }
 
 func movesEngine(out *[]flapReport) *Engine {
-	e := &Engine{fdbLast: map[string]*fdbPorts{}, fdbStreaks: map[string]*fdbStreak{}, ifNames: map[string]map[int]string{}}
+	e := &Engine{fdbLast: map[string]*fdbPorts{}, fdbStreaks: map[string]map[fdbMacKey]*fdbStreak{}, ifNames: map[string]map[int]string{}}
 	e.SetMACFlapSink(func(ws, host string, f MACFlap, at time.Time) { *out = append(*out, flapReport{ws, host, f, at}) })
 	e.ifNames["ws|10.0.0.1"] = map[int]string{1: "Gi1/0/1", 2: "Gi1/0/2"}
 	return e
@@ -129,7 +161,7 @@ func TestTrackFDBMovesMatchesOriginal(t *testing.T) {
 	for seed := uint64(0); seed < 300; seed++ {
 		r := rand.New(rand.NewPCG(seed, 5))
 		var gotOut, wantOut []flapReport
-		got, want := movesEngine(&gotOut), movesEngine(&wantOut)
+		got, want := movesEngine(&gotOut), newOrigMoves(movesEngine(&wantOut))
 		macs := make([]string, 30)
 		for i := range macs {
 			macs[i] = fmt.Sprintf("02:00:00:00:00:%02x", i)
@@ -167,12 +199,19 @@ func TestTrackFDBMovesMatchesOriginal(t *testing.T) {
 			complete := r.IntN(4) > 0
 			period := time.Duration(r.IntN(3)) * time.Minute
 			got.trackFDBMoves("ws", addr, attr, at, rows, complete, period)
-			want.originalTrackFDBMoves("ws", addr, attr, at, rows, complete, period)
+			want.track("ws", addr, attr, at, rows, complete, period)
 			if !reflect.DeepEqual(gotOut, wantOut) {
 				t.Fatalf("seed %d step %d: reports\n got %+v\nwant %+v", seed, step, gotOut, wantOut)
 			}
-			if !reflect.DeepEqual(got.fdbLast, want.fdbLast) || !reflect.DeepEqual(got.fdbStreaks, want.fdbStreaks) {
-				t.Fatalf("seed %d step %d: state differs\n got %+v %+v\nwant %+v %+v", seed, step, got.fdbLast, got.fdbStreaks, want.fdbLast, want.fdbStreaks)
+			if !reflect.DeepEqual(got.fdbLast, want.last) || !reflect.DeepEqual(flatStreaks(got), want.streaks) {
+				t.Fatalf("seed %d step %d: state differs\n got %+v %+v\nwant %+v %+v", seed, step, got.fdbLast, flatStreaks(got), want.last, want.streaks)
+			}
+			held := 0
+			for _, p := range got.fdbLast {
+				held += len(p.where)
+			}
+			if held != got.fdbLastEntries {
+				t.Fatalf("seed %d step %d: fdbLastEntries %d, held %d", seed, step, got.fdbLastEntries, held)
 			}
 		}
 		if seed == 0 && len(gotOut) == 0 {
@@ -181,18 +220,20 @@ func TestTrackFDBMovesMatchesOriginal(t *testing.T) {
 	}
 	// The bound on followed MACs.
 	var gotOut, wantOut []flapReport
-	got, want := movesEngine(&gotOut), movesEngine(&wantOut)
+	got, want := movesEngine(&gotOut), newOrigMoves(movesEngine(&wantOut))
+	got.fdbStreaks["ws|other"] = map[fdbMacKey]*fdbStreak{}
 	for i := 0; i < MaxFlapMACs+5; i++ {
-		sk := "other|" + strconv.Itoa(i)
-		got.fdbStreaks[sk], want.fdbStreaks[sk] = &fdbStreak{}, &fdbStreak{}
+		got.fdbStreaks["ws|other"][fdbMacKey{"m" + strconv.Itoa(i), 0}] = &fdbStreak{}
+		want.streaks["ws|other|m"+strconv.Itoa(i)+"|0"] = &fdbStreak{}
 	}
+	got.flapMACs = MaxFlapMACs + 5
 	attr := snmp.FDBAttribution{DeviceID: "d", Epoch: "e1", Confirmed: true}
 	for i := 0; i < 5; i++ {
 		rows := []snmp.FDBEntry{{MAC: "02:00:00:00:00:01", IfIndex: 1 + i%2}, {MAC: "02:00:00:00:00:02", IfIndex: 3}}
 		got.trackFDBMoves("ws", "10.0.0.1", attr, t0.Add(time.Duration(i)*time.Minute), rows, true, 0)
-		want.originalTrackFDBMoves("ws", "10.0.0.1", attr, t0.Add(time.Duration(i)*time.Minute), rows, true, 0)
+		want.track("ws", "10.0.0.1", attr, t0.Add(time.Duration(i)*time.Minute), rows, true, 0)
 	}
-	if !reflect.DeepEqual(gotOut, wantOut) || !reflect.DeepEqual(got.fdbStreaks, want.fdbStreaks) {
+	if !reflect.DeepEqual(gotOut, wantOut) || !reflect.DeepEqual(flatStreaks(got), want.streaks) {
 		t.Fatalf("at the bound: %+v vs %+v", gotOut, wantOut)
 	}
 }

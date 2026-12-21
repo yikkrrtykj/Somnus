@@ -1,7 +1,6 @@
 package ping
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -48,11 +47,6 @@ func OpenInfraTargetDir(dir string) (InfraTargetDir, error) {
 	return InfraTargetDir{d}, err
 }
 
-type infraFileSDGroup struct {
-	Targets []string          `json:"targets"`
-	Labels  map[string]string `json:"labels"`
-}
-
 // RenderInfraFileSD renders deterministic Prometheus file_sd JSON for targets
 // in one Standalone infra job. Non-infra jobs (including infra-ap-ping,
 // player-ping, and custom-ping) are filtered out.
@@ -86,9 +80,9 @@ func RenderInfraFileSD(ws, job string, targets []TargetFile) ([]byte, error) {
 		}
 		return items[i].addr < items[j].addr
 	})
-	groups := make([]infraFileSDGroup, 0, len(items))
+	groups := make([]filesd.Group, 0, len(items))
 	for _, it := range items {
-		groups = append(groups, infraFileSDGroup{
+		groups = append(groups, filesd.Group{
 			Targets: []string{it.addr},
 			Labels: map[string]string{
 				"display_name":        it.name,
@@ -96,11 +90,7 @@ func RenderInfraFileSD(ws, job string, targets []TargetFile) ([]byte, error) {
 			},
 		})
 	}
-	b, err := json.MarshalIndent(groups, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	return append(b, '\n'), nil
+	return filesd.Encode(groups)
 }
 
 // Sync atomically writes file_sd target files for all active Workspaces'

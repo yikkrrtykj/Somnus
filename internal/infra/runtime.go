@@ -428,6 +428,26 @@ func (r *Runtime) Apply(p Plan) {
 	}
 }
 
+// retireIfCurrent retires ws's AP targets (retireTargetsLocked) under st's
+// commit lock, unless a newer generation or Workspace state replaced st,
+// and reports whether it did. publishing runs the AP publish hooks around
+// it, as on the publish path.
+func (r *Runtime) retireIfCurrent(ws string, st *wsState, gen int64, state string, publishing bool) bool {
+	if publishing {
+		r.callHook("before_ap_publish")
+	}
+	st.commit.Lock()
+	defer st.commit.Unlock()
+	if !st.currentGen(gen) || r.state(ws) != st {
+		return false
+	}
+	if publishing {
+		r.callHook("in_ap_publish")
+	}
+	r.retireTargetsLocked(ws, state)
+	return true
+}
+
 // retireTargetsLocked empties the AP target file of a Workspace that was
 // removed, deactivated, conflicted, or whose wireless publication is disabled.
 // Caller must hold st.commit.
@@ -853,11 +873,7 @@ func (r *Runtime) refresh(ctx context.Context, ws string, st *wsState) error {
 					if set.State == "expired" && len(set.Targets) > 0 {
 						set.Targets = []APTarget{}
 						set.Generation++
-						st.commit.Lock()
-						if st.currentGen(gen) && r.state(ws) == st {
-							r.retireTargetsLocked(ws, "expired")
-						}
-						st.commit.Unlock()
+						r.retireIfCurrent(ws, st, gen, "expired", false)
 					}
 					st.aps = set
 				}
@@ -866,11 +882,7 @@ func (r *Runtime) refresh(ctx context.Context, ws string, st *wsState) error {
 				if wlConf {
 					state = "scope_conflict"
 				}
-				st.commit.Lock()
-				if st.currentGen(gen) && r.state(ws) == st {
-					r.retireTargetsLocked(ws, state)
-				}
-				st.commit.Unlock()
+				r.retireIfCurrent(ws, st, gen, state, false)
 			}
 		}
 	}
@@ -1043,7 +1055,7 @@ func (r *Runtime) refresh(ctx context.Context, ws string, st *wsState) error {
 		}
 	}
 	snap := Build(BuildInput{Config: cfg, Inventory: inv, Fetched: f, APTargets: st.aps, PreviousActive: st.prevActive,
-		LastSuccess: copyMap(st.lastSuccess), Sequence: r.seq.Add(1), Bindings: post, Scopes: postScopes, Generation: gen, WirelessConflict: wlConflict}, r.o.Now())
+		LastSuccess: maps.Clone(st.lastSuccess), Sequence: r.seq.Add(1), Bindings: post, Scopes: postScopes, Generation: gen, WirelessConflict: wlConflict}, r.o.Now())
 	snap.FetchMillis = float64(fetchDur.Microseconds()) / 1000
 	if snap.HA.Active != "" {
 		st.prevActive = snap.HA.Active
@@ -1096,16 +1108,8 @@ func (r *Runtime) updateAPs(ws string, st *wsState, cfg Config, gen int64, inv I
 		if len(st.aps.Targets) > 0 {
 			next.Generation = st.aps.Generation + 1
 		}
-		if needRetire && r.o.TargetDir != nil {
-			r.callHook("before_ap_publish")
-			st.commit.Lock()
-			if !st.currentGen(gen) || r.state(ws) != st {
-				st.commit.Unlock()
-				return
-			}
-			r.callHook("in_ap_publish")
-			r.retireTargetsLocked(ws, state)
-			st.commit.Unlock()
+		if needRetire && r.o.TargetDir != nil && !r.retireIfCurrent(ws, st, gen, state, true) {
+			return
 		}
 		st.aps = next
 		return
@@ -1193,32 +1197,16 @@ func (r *Runtime) updateAPs(ws string, st *wsState, cfg Config, gen int64, inv I
 			next.SourceError = "label_contract_unverified"
 		}
 		next.PublishedAt = ""
-		if r.o.TargetDir != nil && r.o.TargetDir.Exists(ws) {
-			r.callHook("before_ap_publish")
-			st.commit.Lock()
-			if !st.currentGen(gen) || r.state(ws) != st {
-				st.commit.Unlock()
-				return
-			}
-			r.callHook("in_ap_publish")
-			r.retireTargetsLocked(ws, "retired")
-			st.commit.Unlock()
+		if r.o.TargetDir != nil && r.o.TargetDir.Exists(ws) && !r.retireIfCurrent(ws, st, gen, "retired", true) {
+			return
 		}
 		st.aps = next
 		return
 	}
 	if !cfg.Wireless.PublishTargets {
 		next.PublishedAt = ""
-		if r.o.TargetDir != nil && r.o.TargetDir.Exists(ws) {
-			r.callHook("before_ap_publish")
-			st.commit.Lock()
-			if !st.currentGen(gen) || r.state(ws) != st {
-				st.commit.Unlock()
-				return
-			}
-			r.callHook("in_ap_publish")
-			r.retireTargetsLocked(ws, "retired")
-			st.commit.Unlock()
+		if r.o.TargetDir != nil && r.o.TargetDir.Exists(ws) && !r.retireIfCurrent(ws, st, gen, "retired", true) {
+			return
 		}
 		st.aps = next
 		return
@@ -1247,14 +1235,6 @@ func (r *Runtime) updateAPs(ws string, st *wsState, cfg Config, gen int64, inv I
 		}
 	}
 	st.aps = next
-}
-
-func copyMap(m map[string]string) map[string]string {
-	out := make(map[string]string, len(m))
-	for k, v := range m {
-		out[k] = v
-	}
-	return out
 }
 
 func queriesKey(qs []Query) string {

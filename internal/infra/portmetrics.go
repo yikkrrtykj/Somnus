@@ -339,29 +339,12 @@ func computePort(sub PortSubject, bind Bindings, ts *targetSeries, rules RateRul
 	if len(ts.uptime) > 1 {
 		return fail("source", "duplicate_series")
 	}
-	indexes := map[int]bool{}
-	for _, sg := range b.Segments {
-		indexes[sg.IfIndex] = true
-	}
-	// merged returns the samples of metric taken, at each time, from the
-	// ifIndex the binding maps then (outside other holders' windows).
+	indexes := segmentIndexes(b)
 	duplicate := false
 	merged := func(metric string) []Sample {
-		var out []Sample
-		for idx := range indexes {
-			found := ts.ports[metric+"|"+strconv.Itoa(idx)]
-			if len(found) > 1 {
-				duplicate = true
-				return nil
-			}
-			for _, x := range samplesOf(found) {
-				if sg, ok := b.SegmentAt(x.At); ok && sg.IfIndex == idx {
-					out = append(out, x)
-				}
-			}
-		}
-		sort.Slice(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
-		return out
+		s, dup := bindingSamples(ts.ports, b, indexes, metric)
+		duplicate = duplicate || dup
+		return s
 	}
 	oper, disc, speed := merged("ifOperStatus"), merged("ifCounterDiscontinuityTime"), merged("ifHighSpeed")
 	counters := map[string][]Sample{}

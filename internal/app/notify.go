@@ -186,13 +186,11 @@ func pingSignals(v *ping.View, now time.Time) []notify.Signal {
 			class = notify.ClassISP
 		}
 		st := notify.StatusUnknown
-		if viewValid && r.Scope == "ok" && r.ValidUntil != nil && validAt(*r.ValidUntil, now) {
-			switch r.State {
-			case "down":
-				st = notify.StatusProblem
-			case "up", "degraded":
-				st = notify.StatusOK
-			}
+		switch targetPingState(viewValid, r, now) {
+		case pingDownNow:
+			st = notify.StatusProblem
+		case pingUpNow:
+			st = notify.StatusOK
 		}
 		subject := r.Name
 		if cat == notify.CategoryPlayerPing {

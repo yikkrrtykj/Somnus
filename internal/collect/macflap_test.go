@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -8,7 +9,7 @@ import (
 )
 
 func flapEngine() (*Engine, *[]MACFlap) {
-	e := &Engine{fdbLast: map[string]*fdbPorts{}, fdbStreaks: map[string]*fdbStreak{}, ifNames: map[string]map[int]string{}}
+	e := &Engine{fdbLast: map[string]*fdbPorts{}, fdbStreaks: map[string]map[fdbMacKey]*fdbStreak{}, ifNames: map[string]map[int]string{}}
 	got := &[]MACFlap{}
 	e.SetMACFlapSink(func(ws, host string, f MACFlap, _ time.Time) {
 		if ws != "ev" || host != "10.0.0.2" {
@@ -122,8 +123,49 @@ func TestTrackFDBMovesGoneStartsOver(t *testing.T) {
 		if len(*got) != 0 {
 			t.Fatalf("%s: %+v", name, *got)
 		}
-		if len(e.fdbStreaks) != 1 {
-			t.Fatalf("%s: streaks %d", name, len(e.fdbStreaks))
+		if e.flapMACs != 1 || len(e.fdbStreaks["ev|10.0.0.2"]) != 1 {
+			t.Fatalf("%s: streaks %d", name, e.flapMACs)
 		}
+	}
+}
+
+// The remembered tables of all switches stay within MaxFlapTableEntries: a
+// switch whose table would pass it is not followed (counted) until room is
+// freed, and forgetting a switch frees its entries.
+func TestTrackFDBMovesTableBound(t *testing.T) {
+	old := MaxFlapTableEntries
+	MaxFlapTableEntries = 5
+	t.Cleanup(func() { MaxFlapTableEntries = old })
+	e := &Engine{fdbLast: map[string]*fdbPorts{}, fdbStreaks: map[string]map[fdbMacKey]*fdbStreak{}, ifNames: map[string]map[int]string{}, counters: map[string]int64{}}
+	t0 := time.Unix(1_800_000_000, 0)
+	table := func(n, port int) []snmp.FDBEntry {
+		var out []snmp.FDBEntry
+		for i := 0; i < n; i++ {
+			out = append(out, snmp.FDBEntry{MAC: fmt.Sprintf("00:11:22:33:44:%02x", i), IfIndex: port})
+		}
+		return out
+	}
+	a := snmp.FDBAttribution{DeviceID: "a", Epoch: "e", Confirmed: true}
+	b := snmp.FDBAttribution{DeviceID: "b", Epoch: "e", Confirmed: true}
+	e.trackFDBMoves("ws", "10.0.0.1", a, t0, table(3, 1), true, DefaultFDBPeriod)
+	e.trackFDBMoves("ws", "10.0.0.2", b, t0, table(3, 1), true, DefaultFDBPeriod)
+	if _, ok := e.fdbLast["ws|10.0.0.2"]; ok || e.fdbLastEntries != 3 || e.counters["fdb_moves_table_full"] != 1 {
+		t.Fatalf("over the bound: last %d entries %d counters %v", len(e.fdbLast), e.fdbLastEntries, e.counters)
+	}
+	// A partial read that would pass the bound drops the switch too.
+	e.trackFDBMoves("ws", "10.0.0.1", a, t0.Add(time.Minute), table(6, 1), false, DefaultFDBPeriod)
+	if len(e.fdbLast) != 0 || e.fdbLastEntries != 0 || e.counters["fdb_moves_table_full"] != 2 {
+		t.Fatalf("partial over the bound: last %d entries %d", len(e.fdbLast), e.fdbLastEntries)
+	}
+	e.trackFDBMoves("ws", "10.0.0.2", b, t0.Add(2*time.Minute), table(4, 1), true, DefaultFDBPeriod)
+	e.trackFDBMoves("ws", "10.0.0.2", b, t0.Add(3*time.Minute), table(2, 1), true, DefaultFDBPeriod)
+	if e.fdbLastEntries != 2 {
+		t.Fatalf("a smaller complete read: entries %d", e.fdbLastEntries)
+	}
+	e.mu.Lock()
+	e.forgetFDBMovesLocked("ws|10.0.0.2")
+	e.mu.Unlock()
+	if e.fdbLastEntries != 0 {
+		t.Fatalf("forget kept %d entries", e.fdbLastEntries)
 	}
 }
