@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -25,6 +26,7 @@ type botAPI struct {
 	err     error
 	reads   int
 	replies []string // message id + card title
+	cards   []map[string]any
 	sent    []string // chat id + card title
 }
 
@@ -36,6 +38,7 @@ func (f *botAPI) Messages(context.Context, string) ([]feishubot.Message, error) 
 func (f *botAPI) Reply(_ context.Context, id string, card map[string]any) error {
 	title := card["header"].(map[string]any)["title"].(map[string]any)["content"].(string)
 	f.replies = append(f.replies, id+" "+title)
+	f.cards = append(f.cards, card)
 	return nil
 }
 
@@ -254,5 +257,55 @@ func TestBotRunnerKeepsBotWhenConfigReadFails(t *testing.T) {
 	r.tick(ctx)
 	if len(r.bots) != 0 {
 		t.Fatal("a Workspace without configuration kept its bot")
+	}
+}
+
+// A multi-page network inspection is one reply with page buttons; a press
+// from this Workspace's app turns the page, another app's press does not.
+func TestBotRunnerPagesInspection(t *testing.T) {
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	agg := wsconfig.Default()
+	agg.Basics.EventName = "SG"
+	agg.Notifications.FeishuBot = &wsconfig.FeishuBot{Enabled: true, AppID: "cli_a1b2c3d4e5", Chat: "oc_aaaaaaaaaa", AppSecret: json.RawMessage(`{"$secret":{}}`)}
+	devs := make([]feishubot.Device, 80)
+	for i := range devs {
+		devs[i] = feishubot.Device{Name: fmt.Sprintf("sw-%02d", i), Address: fmt.Sprintf("10.0.0.%d", i+1), State: feishubot.StateUp}
+	}
+	var apis []*botAPI
+	r := &botRunner{
+		scopes:  func(context.Context) ([]string, error) { return []string{"ev"}, nil },
+		config:  func(context.Context, string) (wsconfig.Aggregate, error) { return agg, nil },
+		open:    func(string, string, json.RawMessage) (string, bool, error) { return "secretsecretsecret", true, nil },
+		network: func(string, time.Time) feishubot.Network { return feishubot.Network{At: now, Devices: devs} },
+		uplinks: func(string, time.Time) ([]feishubot.Uplink, bool) { return nil, true },
+		fiber:   func(string, time.Time) []feishubot.FiberDevice { return nil },
+		newAPI:  func(bool, string, string) feishubot.API { a := &botAPI{}; apis = append(apis, a); return a },
+		warn:    func(string, ...any) {},
+		now:     func() time.Time { return now },
+		loc:     time.UTC,
+		bots:    map[string]*botState{},
+		pager:   feishubot.NewPager(func() time.Time { return now }),
+	}
+	ctx := context.Background()
+	r.tick(ctx)
+	apis[0].msgs = []feishubot.Message{botMsg("om_1", 1, "SG 网络巡检")}
+	r.tick(ctx)
+	if len(apis[0].replies) != 1 || !strings.Contains(apis[0].replies[0], "（1/") {
+		t.Fatalf("replies %q", apis[0].replies)
+	}
+	raw, _ := json.Marshal(apis[0].cards[0])
+	m := regexp.MustCompile(`"session":"([^"]+)"`).FindSubmatch(raw)
+	if m == nil {
+		t.Fatalf("no page button: %s", raw)
+	}
+	session := string(m[1])
+	press := feishubot.CardAction{AppID: "cli_a1b2c3d4e5", ChatID: "oc_aaaaaaaaaa",
+		Value: map[string]string{"action": feishubot.ActionPage, "ws": "ev", "session": session, "page": "2"}}
+	if resp := r.handleCard(ctx, press); resp["card"] == nil {
+		t.Fatalf("page press: %v", resp)
+	}
+	press.AppID = "cli_other00000"
+	if resp := r.handleCard(ctx, press); resp["card"] != nil || resp["toast"] == nil {
+		t.Fatalf("another app turned the page: %v", resp)
 	}
 }

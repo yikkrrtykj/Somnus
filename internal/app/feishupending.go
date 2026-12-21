@@ -431,11 +431,31 @@ func (r *botRunner) checkPending(ctx context.Context, ws string, s *botState) {
 	}
 }
 
+// handlePage answers an inspection page button: only for a Workspace whose
+// bot is this app.
+func (r *botRunner) handlePage(a feishubot.CardAction) map[string]any {
+	r.mu.Lock()
+	s := r.bots[a.Value["ws"]]
+	ok := s != nil && (a.AppID == "" || a.AppID == s.appID)
+	lang := ""
+	if s != nil {
+		lang = s.lang
+	}
+	r.mu.Unlock()
+	if !ok {
+		return feishubot.PageRefused(lang)
+	}
+	return r.pager.Page(a, lang)
+}
+
 // handleCard answers a "保留" or "确认删除" press. The button names its
 // Workspace, alert key and token; a press is acted on only when that
 // Workspace's bot is this app and the token is the current one.
 func (r *botRunner) handleCard(ctx context.Context, a feishubot.CardAction) map[string]any {
 	action := a.Value["action"]
+	if action == feishubot.ActionPage {
+		return r.handlePage(a)
+	}
 	if action != feishubot.ActionKeep && action != feishubot.ActionDelete {
 		return nil
 	}

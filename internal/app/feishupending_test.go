@@ -147,7 +147,7 @@ func TestHandleCardKeepDeleteAndGuards(t *testing.T) {
 	if s := respText(r.handleCard(ctx, feishubot.CardAction{AppID: "cli_a1", Value: bad})); !strings.Contains(s, "已失效") || len(*calls) != 0 {
 		t.Fatalf("wrong token: %s", s)
 	}
-	if r.handleCard(ctx, feishubot.CardAction{Value: map[string]string{"action": "inspection_page"}}) != nil {
+	if r.handleCard(ctx, feishubot.CardAction{Value: map[string]string{"action": "something_else"}}) != nil {
 		t.Fatal("an unrelated button was answered")
 	}
 
