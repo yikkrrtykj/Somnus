@@ -70,7 +70,6 @@ function PortInspector({ p }: { p: InspectorPort }) {
       {(p.bindings ?? []).map((b) => (
         <Row key={b.service_id} k={b.kind} v={`${b.service} · ${en("role", b.role)}`} />
       ))}
-      <p className="mt-1 text-[11px] text-slate-500">{t("proto.topo.evidenceNote")}</p>
     </dl>
   );
 }

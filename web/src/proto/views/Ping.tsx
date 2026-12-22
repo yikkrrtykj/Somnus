@@ -297,7 +297,7 @@ function CustomDns({ rows, enabled }: { rows: CustomRow[]; enabled: boolean }) {
   const code = (group: "dnsStatus" | "dnsError", c: string) =>
     i18n.exists(`proto.ping.${group}.${c}`) ? t(`proto.ping.${group}.${c}` as "proto.ping.dnsStatus.DNS_OK") : c;
   return (
-    <Panel title={t("proto.ping.custom")} testId="ping-custom" extra={<span>{t("proto.ping.customNote")}</span>} state={enabled ? undefined : "unconfigured"}>
+    <Panel title={t("proto.ping.custom")} testId="ping-custom" state={enabled ? undefined : "unconfigured"}>
       {!enabled || !rows.length ? (
         <p className="text-xs text-slate-400" data-testid="ping-custom-empty">
           {t(enabled ? "proto.ping.customNone" : "proto.ping.customOff")}
@@ -337,7 +337,6 @@ function CustomDns({ rows, enabled }: { rows: CustomRow[]; enabled: boolean }) {
           ))}
         </ul>
       )}
-      <p className="mt-2 text-[0.6875rem] text-slate-500">{t("proto.ping.generationNote")}</p>
     </Panel>
   );
 }
