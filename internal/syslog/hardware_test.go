@@ -193,3 +193,35 @@ func TestHardwareKindCanBeTurnedOff(t *testing.T) {
 		t.Fatalf("got %+v", s)
 	}
 }
+
+// The port goes down again shortly before its recovery is due: the wait for
+// a member message must not let the recovery through.
+func TestStackPortDownAgainCancelsRecoveryAtOnce(t *testing.T) {
+	tr := NewTracker()
+	c := &clock{time.Unix(1_800_000_000, 0)}
+	down := "%STACKMGR-6-STACK_LINK_CHANGE: Switch 1 R0/0: stack_mgr: Stack port 1 on Switch 1 is down"
+	observe(tr, down, c.now)
+	if status(tr, c.add(Correlation), "stack|1|1") != notify.StatusProblem {
+		t.Fatal("not open")
+	}
+	observe(tr, "%STACKMGR-6-STACK_LINK_CHANGE: Switch 1 R0/0: stack_mgr: Stack port 1 on Switch 1 is up", c.now)
+	observe(tr, down, c.add(RecoverStable-5*time.Second))
+	for range 20 {
+		if status(tr, c.add(time.Second), "stack|1|1") != notify.StatusProblem {
+			t.Fatal("reported as recovered while the port is down")
+		}
+	}
+}
+
+// A numbered fault keeps the alert of the same supply open that the switch
+// first reported without a number.
+func TestNumberedRepeatCancelsRecoveryOfUnnumbered(t *testing.T) {
+	tr := NewTracker()
+	c := &clock{time.Unix(1_800_000_000, 0)}
+	observe(tr, "%PLATFORM_ENV-1-FRU_PS_ACCESS: FRU Power Supply is not responding", c.now)
+	observe(tr, "%PLATFORM_ENV-1-FRU_PS_SIGNAL_OK: POWER_GOOD signal on power supply 2 is restored", c.add(time.Second))
+	observe(tr, "%PLATFORM_ENV-1-FRU_PS_SIGNAL_FAULTY: POWER_GOOD signal on power supply 2 is faulty", c.add(time.Minute))
+	if status(tr, c.add(RecoverStable), "power_supply||") != notify.StatusProblem {
+		t.Fatal("reported as recovered while the supply is faulty")
+	}
+}

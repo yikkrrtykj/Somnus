@@ -118,12 +118,12 @@ func untilCleared(kind string) bool {
 	return kind == KindPower || kind == KindFan || kind == KindStack
 }
 
-// clears reports whether ev, a Cleared message, ends the open event a. A
-// power supply or fan that one of the two messages does not number matches
-// any of the same switch ("FRU Power Supply is not responding" is followed
-// by "signal on power supply 2 is restored"); stack members and stack ports
-// are always numbered.
-func (ev Event) clears(a Event) bool {
+// samePart reports whether ev and the open event a are about the same part,
+// for a repeat and for a Cleared message alike. A power supply or fan that
+// one of the two messages does not number matches any of the same switch
+// ("FRU Power Supply is not responding" is followed by "signal on power
+// supply 2 is restored"); stack members and stack ports are always numbered.
+func (ev Event) samePart(a Event) bool {
 	if ev.Kind != a.Kind {
 		return false
 	}

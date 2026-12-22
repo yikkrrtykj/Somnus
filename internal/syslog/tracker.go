@@ -345,6 +345,11 @@ func (t *Tracker) queueLocked(ws, host string, ev Event, due time.Time) {
 func (t *Tracker) stackLocked(ws, host string, ev Event, now time.Time) {
 	left := ws + "|" + host + "|stack"
 	if ev.Slot != "" {
+		if a := t.actives[ws+"|"+eventKey(host, ev, false)]; a != nil && a.recovered.IsZero() {
+			// Already open: down again, so a recovery wait ends now.
+			t.fireLocked(ws, host, ev, now, nil)
+			return
+		}
 		if r, ok := t.recent[left]; ok && now.Sub(r.at) <= Correlation {
 			return
 		}
@@ -373,7 +378,7 @@ func (t *Tracker) clearedLocked(ws, host string, ev Event, now time.Time) {
 		delete(t.pending, ws+"|"+host+"|stack|"+ev.Member+"|"+ev.Slot)
 	}
 	for a := range t.portActivesLocked(ws, host, "") {
-		if a.recovered.IsZero() && a.recovering.IsZero() && ev.clears(a.ev) {
+		if a.recovered.IsZero() && a.recovering.IsZero() && ev.samePart(a.ev) {
 			a.recovering = now
 			t.dueAt(now.Add(RecoverStable))
 		}
@@ -512,6 +517,14 @@ func (t *Tracker) fireLocked(ws, host string, ev Event, now time.Time, flap *fla
 		}
 		if p := priority(ev.Kind); p > 0 {
 			t.recent[portKey(ws, host, ev.Port)] = recent{priority: p, at: now}
+		}
+	}
+	if untilCleared(ev.Kind) {
+		// The same part may be open under a message that did not number it.
+		for a := range t.portActivesLocked(ws, host, "") {
+			if a.recovered.IsZero() && ev.samePart(a.ev) {
+				a.recovering = time.Time{}
+			}
 		}
 	}
 	key := eventKey(host, ev, gateway)
