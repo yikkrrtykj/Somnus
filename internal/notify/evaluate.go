@@ -212,7 +212,16 @@ const (
 	DefaultSustain  = 10 * time.Second
 	DefaultRecover  = 10 * time.Second
 	DefaultWithdraw = time.Hour
+	// UpstreamGrace: a problem folded under an upstream one alerts only
+	// this long (counted from its last mark, so 30 to 60 s) after the
+	// upstream came back: devices that lost power together may boot in any
+	// order without a card each.
+	UpstreamGrace = time.Minute
 )
+
+// detailFolded marks a pending problem's detail with the time (within half
+// a grace) it was last folded under an upstream problem.
+const detailFolded = "folded_at"
 
 // DefaultClasses returns V1's timings: devices DEVICE_DOWN_FOR_SECONDS=10
 // and DEVICE_RECOVER_STABLE_SECONDS=0; ISP 10 / ISP_RECOVER_STABLE 10; AP
@@ -308,8 +317,9 @@ func Step(prev map[string]State, sigs []Signal, rules Rules, now time.Time) (map
 		case PhasePending:
 			switch sig.Status {
 			case StatusProblem:
-				st.Detail = sig.Detail
-				if !sig.Suppressed && now.Sub(st.ProblemSince) >= sustain {
+				var held bool
+				st.Detail, held = foldPending(st.Detail, sig, now)
+				if !held && now.Sub(st.ProblemSince) >= sustain {
 					st.Phase = PhaseFiring
 					st.UnknownSince = nil
 					next[sig.Key] = st
@@ -394,6 +404,27 @@ func withClass(d map[string]string, class string) map[string]string {
 	}
 	out["class"] = class
 	return out
+}
+
+// foldPending is the new detail of a pending problem and whether an
+// upstream problem holds it back, now or within the last UpstreamGrace.
+// The mark is renewed every half grace, not at every evaluation: each
+// change of it is a database write.
+func foldPending(old map[string]string, sig Signal, now time.Time) (map[string]string, bool) {
+	mark := old[detailFolded]
+	at, err := time.Parse(time.RFC3339, mark)
+	if sig.Suppressed && (err != nil || now.Sub(at) >= UpstreamGrace/2) {
+		at, err, mark = now, nil, now.UTC().Format(time.RFC3339)
+	}
+	if err != nil || now.Sub(at) >= UpstreamGrace {
+		return sig.Detail, false
+	}
+	out := make(map[string]string, len(sig.Detail)+1)
+	for k, v := range sig.Detail {
+		out[k] = v
+	}
+	out[detailFolded] = mark
+	return out, true
 }
 
 // GateSeen implements V1's "seen up first" rule

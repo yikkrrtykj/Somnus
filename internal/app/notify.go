@@ -224,13 +224,22 @@ func pingSignals(v *ping.View, now time.Time) []notify.Signal {
 // (alertmanager-feishu-bridge: BFS from the core over the LLDP links): a
 // down device or AP whose path to the core crosses another down device is
 // suppressed (no card while the upstream is down), and the topmost down
-// device's card counts the devices folded under it. Only valid links are
-// followed; without a core device nothing is suppressed. sigs is updated
-// in place (Detail maps are replaced, never mutated).
+// device's card counts the devices folded under it. A device that answers
+// proves its path works, so nothing below it is blamed on a device above.
+// Followed are the valid links and, for a down device, the ones it had
+// when it was last heard of (topology.Fold): its evidence expires minutes
+// into the outage. An AP that is no inventory device hangs under the
+// switch it was last learned on. Without a core device nothing is
+// suppressed. sigs is updated in place (Detail maps are replaced, never
+// mutated).
 func suppressDownstream(sigs []notify.Signal, pub *topology.Published) {
 	byDevice := map[string][]int{}
 	for i, s := range sigs {
-		if id := s.Detail["device_id"]; id != "" && (s.Class == notify.ClassDevice || s.Class == notify.ClassAP) {
+		id := s.Detail["device_id"]
+		if id == "" && s.Class == notify.ClassAP && pub.Fold.Switch[s.Detail[notify.DetailAddress]] != "" {
+			id = apNode + s.Detail[notify.DetailAddress]
+		}
+		if id != "" && (s.Class == notify.ClassDevice || s.Class == notify.ClassAP) {
 			byDevice[id] = append(byDevice[id], i)
 		}
 	}
@@ -238,7 +247,7 @@ func suppressDownstream(sigs []notify.Signal, pub *topology.Published) {
 		return
 	}
 	// A device is down when it has a down target and no up one.
-	down := map[string]bool{}
+	down, up := map[string]bool{}, map[string]bool{}
 	for id, idx := range byDevice {
 		hasDown, hasUp := false, false
 		for _, i := range idx {
@@ -249,15 +258,28 @@ func suppressDownstream(sigs []notify.Signal, pub *topology.Published) {
 				hasDown = true
 			}
 		}
-		down[id] = hasDown && !hasUp
+		down[id], up[id] = hasDown && !hasUp, hasUp
 	}
 	adj := map[string][]string{}
+	join := func(a, b string) {
+		adj[a] = append(adj[a], b)
+		adj[b] = append(adj[b], a)
+	}
 	for _, e := range pub.Edges {
 		if e.Validity != topology.EvidenceValid || e.A.Device == "" || e.B.Device == "" || e.A.Device == e.B.Device {
 			continue
 		}
-		adj[e.A.Device] = append(adj[e.A.Device], e.B.Device)
-		adj[e.B.Device] = append(adj[e.B.Device], e.A.Device)
+		join(e.A.Device, e.B.Device)
+	}
+	for _, l := range pub.Fold.Links {
+		if (down[l.A] || down[l.B]) && (l.LastA || !down[l.A]) && (l.LastB || !down[l.B]) {
+			join(l.A, l.B)
+		}
+	}
+	for addr, sw := range pub.Fold.Switch {
+		if len(byDevice[apNode+addr]) > 0 {
+			join(apNode+addr, sw)
+		}
 	}
 	var queue []string
 	parent := map[string]string{}
@@ -277,12 +299,12 @@ func suppressDownstream(sigs []notify.Signal, pub *topology.Published) {
 	for len(queue) > 0 {
 		cur := queue[0]
 		queue = queue[1:]
-		up := root[parent[cur]]
-		if p := parent[cur]; p != "" && down[p] && up == "" {
-			up = p
+		above := root[parent[cur]]
+		if p := parent[cur]; p != "" && down[p] && above == "" {
+			above = p
 		}
-		if up != "" {
-			root[cur] = up
+		if above != "" && !up[cur] {
+			root[cur] = above
 		}
 		for _, nb := range adj[cur] {
 			if _, seen := parent[nb]; seen {
@@ -314,6 +336,9 @@ func suppressDownstream(sigs []notify.Signal, pub *topology.Published) {
 		}
 	}
 }
+
+// apNode prefixes the graph id of an AP known only by its address.
+const apNode = "ap-address:"
 
 func withDetail(d map[string]string, k, v string) map[string]string {
 	out := make(map[string]string, len(d)+1)
