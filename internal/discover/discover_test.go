@@ -239,6 +239,50 @@ func TestSweepOfOldRangesIsDropped(t *testing.T) {
 	}
 }
 
+// Discovery removed and set up again during a sweep: the running sweep
+// belongs to neither the removed nor the new setup.
+func TestSweepBeforeRemovalIsDropped(t *testing.T) {
+	st := open(t, filepath.Join(t.TempDir(), "m.db"))
+	defer func() { _ = st.Close() }()
+	f := New(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	next := spec(t, "10.0.1.1-2")
+	var once sync.Once
+	f.Probe = func(ctx context.Context, a netip.Addr, _ snmp.Credentials) (Identity, error) {
+		once.Do(func() {
+			f.Configure(ctx, nil, nil)
+			f.Configure(ctx, map[string]collect.Discovery{"a": next}, nil)
+		})
+		return *sw("x"), nil
+	}
+	f.Configure(context.Background(), map[string]collect.Discovery{"a": spec(t, "10.0.0.1-2")}, nil)
+	f.sweepDue(context.Background())
+	if s, _ := f.Status("a"); !s.LastSweep.IsZero() || !s.Running || len(s.Found) != 0 {
+		t.Fatalf("%+v", s)
+	}
+}
+
+// A switch another Workspace lists by hand is not found here; the Workspace
+// that lists it still finds it in its own range.
+func TestSwitchOwnedByAnotherWorkspace(t *testing.T) {
+	st := open(t, filepath.Join(t.TempDir(), "m.db"))
+	defer func() { _ = st.Close() }()
+	f := New(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	f.Probe = func(context.Context, netip.Addr, snmp.Credentials) (Identity, error) { return *sw("x"), nil }
+	ctx := context.Background()
+	f.Configure(ctx, map[string]collect.Discovery{"a": spec(t, "10.0.0.1-2"), "b": spec(t, "10.0.0.1-2")}, nil)
+	f.sweepDue(ctx)
+	if got := names(f.Found("a")) + "|" + names(f.Found("b")); got != "10.0.0.1=x 10.0.0.2=x|" {
+		t.Fatal(got)
+	}
+	f.Own("infra", map[netip.Addr]map[string]bool{netip.MustParseAddr("10.0.0.2"): {"b": true}})
+	if got := names(f.Found("a")) + "|" + names(f.Found("b")); got != "10.0.0.1=x|10.0.0.2=x" {
+		t.Fatal(got)
+	}
+	if got := strings.Join(f.Workspaces(), " "); got != "a b" {
+		t.Fatal(got)
+	}
+}
+
 func TestRunSweepsAtOnceAndStops(t *testing.T) {
 	st := open(t, filepath.Join(t.TempDir(), "m.db"))
 	defer func() { _ = st.Close() }()

@@ -67,6 +67,111 @@ func (a *App) applyFoundSwitches(ctx context.Context) {
 	}
 }
 
+// addFoundInfra adds the Workspaces that have found switches but no
+// infrastructure entry of their own (only a range was filled in), so their
+// switches are listed too. A Workspace whose section was rejected is not
+// added: that error stays visible. The names added are returned.
+func (a *App) addFoundInfra(plan *infra.Plan, errs map[string]string) map[string]bool {
+	added := map[string]bool{}
+	if a.Finder == nil {
+		return added
+	}
+	have := map[string]bool{}
+	for _, c := range plan.Workspaces {
+		have[c.WorkspaceID] = true
+	}
+	for _, ws := range a.Finder.Workspaces() {
+		if have[ws] || errs[ws] != "" {
+			continue
+		}
+		if c, err := infra.Validate(infra.WorkspaceFile{ID: ws}); err == nil {
+			plan.Workspaces = append(plan.Workspaces, c)
+			added[ws] = true
+		}
+	}
+	sortInfra(plan.Workspaces)
+	return added
+}
+
+// addFoundMonitor is addFoundInfra for the Ping plan.
+func (a *App) addFoundMonitor(cfgs []ping.Config, errs map[string]string) ([]ping.Config, map[string]bool) {
+	added := map[string]bool{}
+	if a.Finder == nil {
+		return cfgs, added
+	}
+	have := map[string]bool{}
+	for _, c := range cfgs {
+		have[c.WorkspaceID] = true
+	}
+	for _, ws := range a.Finder.Workspaces() {
+		if have[ws] || errs[ws] != "" {
+			continue
+		}
+		if c, err := ping.Validate(ws, ping.WorkspaceFile{}); err == nil {
+			cfgs = append(cfgs, c)
+			added[ws] = true
+		}
+	}
+	sortPing(cfgs)
+	return cfgs, added
+}
+
+// pingOnlyFound reports whether ws is in the Ping plan only for its found
+// switches: its own monitor section is off all the same.
+func (a *App) pingOnlyFound(ws string) bool {
+	a.applyMu.Lock()
+	defer a.applyMu.Unlock()
+	return a.last.foundPing[ws]
+}
+
+type ownedDevices map[netip.Addr]map[string]bool
+
+func (o ownedDevices) add(ws, addr string) {
+	x, err := netip.ParseAddr(addr)
+	if err != nil {
+		return
+	}
+	if o[x] == nil {
+		o[x] = map[string]bool{}
+	}
+	o[x][ws] = true
+}
+
+// ownInfra and ownMonitor tell the finder which devices the active
+// Workspaces list by hand, before the found ones are added: one device in
+// the plans of two Workspaces is a conflict that stops both.
+func (a *App) ownInfra(ctx context.Context, list []infra.Config, active collect.WorkspaceChecker) {
+	if a.Finder == nil {
+		return
+	}
+	own := ownedDevices{}
+	for _, c := range list {
+		if ok, err := active(ctx, c.WorkspaceID); !ok && err == nil {
+			continue
+		}
+		for _, g := range c.Gateways {
+			own.add(c.WorkspaceID, g.Address)
+		}
+	}
+	a.Finder.Own("infra", own)
+}
+
+func (a *App) ownMonitor(ctx context.Context, list []ping.Config, active collect.WorkspaceChecker) {
+	if a.Finder == nil {
+		return
+	}
+	own := ownedDevices{}
+	for _, c := range list {
+		if ok, err := active(ctx, c.WorkspaceID); !ok && err == nil {
+			continue
+		}
+		for _, t := range c.Targets {
+			own.add(c.WorkspaceID, t.Address)
+		}
+	}
+	a.Finder.Own("monitor", own)
+}
+
 func foundName(x discover.Found) string {
 	if x.Name != "" {
 		return x.Name

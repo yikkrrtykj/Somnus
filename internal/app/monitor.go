@@ -33,6 +33,7 @@ func (a *App) applyMonitorFile(ctx context.Context) {
 		return
 	}
 	cfgs, revs, errs := a.composeMonitor(file, managed)
+	cfgs, foundOnly := a.addFoundMonitor(cfgs, errs)
 	now := time.Now()
 	configured := map[string]map[string]bool{"ping": {}, "players": {}, "topology": {}}
 	defer func() {
@@ -41,6 +42,8 @@ func (a *App) applyMonitorFile(ctx context.Context) {
 		}
 	}()
 	active := a.workspaceActive()
+	a.ownMonitor(ctx, cfgs, active)
+	a.last.foundPing = foundOnly
 	var keep []ping.Config
 	pcfgs := map[string]players.Config{}
 	tcfgs := map[string]topology.Config{}
@@ -89,7 +92,7 @@ func (a *App) applyMonitorFile(ctx context.Context) {
 		keep = append(keep, a.withFoundPings(c))
 		pcfgs[c.WorkspaceID] = pc
 		tcfgs[c.WorkspaceID] = tc
-		configured["ping"][c.WorkspaceID] = true
+		configured["ping"][c.WorkspaceID] = !foundOnly[c.WorkspaceID]
 		configured["players"][c.WorkspaceID] = pc.Enabled
 		configured["topology"][c.WorkspaceID] = tc.Enabled
 	}

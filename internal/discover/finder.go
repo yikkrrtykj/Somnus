@@ -74,8 +74,9 @@ type wsState struct {
 	lastSweep   time.Time
 	found       map[netip.Addr]Found
 	unconfirmed []Unconfirmed
-	// epoch changes with the ranges: a sweep of the previous ranges never
-	// writes its result over the new ones.
+	// epoch changes with the ranges and is never used twice, also when the
+	// discovery is removed and set up again: a sweep of the previous ranges
+	// never writes its result over the new ones.
 	epoch int
 }
 
@@ -91,6 +92,10 @@ type Finder struct {
 	mu     sync.Mutex
 	ws     map[string]*wsState
 	listed map[netip.Addr]bool
+	// owned are the devices each Workspace lists by hand outside the
+	// collection section, by the plan that lists them ("infra", "monitor").
+	owned  map[string]map[netip.Addr]map[string]bool
+	epochs int
 	wake   chan struct{}
 	loaded bool
 	rows   map[string]map[netip.Addr]Found
@@ -118,7 +123,7 @@ func (f *Finder) Configure(ctx context.Context, specs map[string]collect.Discove
 	for id, spec := range specs {
 		st := f.ws[id]
 		if st == nil {
-			st = &wsState{found: f.rows[id], epoch: 1}
+			st = &wsState{found: f.rows[id]}
 			if st.found == nil {
 				st.found = map[netip.Addr]Found{}
 			}
@@ -127,9 +132,10 @@ func (f *Finder) Configure(ctx context.Context, specs map[string]collect.Discove
 			st.spec = spec
 			continue
 		} else {
-			st.epoch++
 			st.lastSweep, st.unconfirmed = time.Time{}, nil
 		}
+		f.epochs++
+		st.epoch = f.epochs
 		st.spec, st.due, kick = spec, true, true
 	}
 	if kick {
@@ -138,6 +144,47 @@ func (f *Finder) Configure(ctx context.Context, specs map[string]collect.Discove
 		default:
 		}
 	}
+}
+
+// Own replaces the devices that the Workspaces list by hand in one plan.
+// Such a device stays with its Workspace: no other one finds it.
+func (f *Finder) Own(plan string, devices map[netip.Addr]map[string]bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.owned == nil {
+		f.owned = map[string]map[netip.Addr]map[string]bool{}
+	}
+	f.owned[plan] = devices
+}
+
+// takenLocked reports whether ws leaves a alone: it is a collection target
+// or a firewall, or another Workspace lists it by hand.
+func (f *Finder) takenLocked(ws string, a netip.Addr) bool {
+	if f.listed[a] {
+		return true
+	}
+	other := false
+	for _, plan := range f.owned {
+		if plan[a][ws] {
+			return false
+		}
+		other = other || len(plan[a]) > 0
+	}
+	return other
+}
+
+// Workspaces lists the Workspaces with a found switch, sorted.
+func (f *Finder) Workspaces() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for id := range f.ws {
+		if len(f.visibleLocked(id)) > 0 {
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func sameSpec(a, b collect.Discovery) bool {
@@ -205,7 +252,7 @@ func (f *Finder) visibleLocked(ws string) []Found {
 	}
 	in := map[netip.Addr]bool{}
 	for _, a := range st.spec.Addresses {
-		in[a] = !f.listed[a]
+		in[a] = !f.takenLocked(ws, a)
 	}
 	for id, o := range f.ws {
 		if id >= ws {
@@ -216,7 +263,7 @@ func (f *Finder) visibleLocked(ws string) []Found {
 			mine[a] = true
 		}
 		for a := range o.found {
-			if mine[a] {
+			if mine[a] && !f.takenLocked(id, a) {
 				in[a] = false
 			}
 		}
@@ -307,7 +354,7 @@ func (f *Finder) sweep(ctx context.Context, ws string) bool {
 	spec, epoch := st.spec, st.epoch
 	var addrs []netip.Addr
 	for _, a := range spec.Addresses {
-		if !f.listed[a] {
+		if !f.takenLocked(ws, a) {
 			addrs = append(addrs, a)
 		}
 	}

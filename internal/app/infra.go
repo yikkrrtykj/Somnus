@@ -28,8 +28,10 @@ func (a *App) applyInfraFile(ctx context.Context) {
 		return
 	}
 	plan, revs, errs := a.composeInfra(base, managed)
+	foundOnly := a.addFoundInfra(&plan, errs)
 	now := time.Now()
 	active := a.workspaceActive()
+	a.ownInfra(ctx, plan.Workspaces, active)
 	var keep infra.Plan
 	for _, c := range plan.Workspaces {
 		ok, err := active(ctx, c.WorkspaceID)
@@ -59,7 +61,7 @@ func (a *App) applyInfraFile(ctx context.Context) {
 	}
 	configured := map[string]bool{}
 	for _, c := range keep.Workspaces {
-		configured[c.WorkspaceID] = true
+		configured[c.WorkspaceID] = !foundOnly[c.WorkspaceID]
 	}
 	a.track("infra", revs, configured, errs, now)
 }
