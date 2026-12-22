@@ -64,6 +64,8 @@ interface Row {
   note?: string;
   uptime?: number | null;
   uptimeId?: string;
+  // Active or standby, for a unit of the firewall pair.
+  role?: string;
 }
 
 // When a Ping target went down (Unix ms), null when it is not known.
@@ -181,14 +183,18 @@ export function InfraWall({ ws }: { ws?: string }) {
   // answers.
   const haRow = (name: string, address: string | undefined, state: string): Row[] =>
     (address ? firewall.some((d) => d.address === address) : firewall.length > 0) ? [] : [{ key: `ha:${name}`, name, address: address ?? "", state: reachState(state), rtt: null, jitter: null, loss: null }];
+  const roleAt = (address: string): string | undefined => {
+    const u = address && s.ha.state !== "unconfigured" ? s.ha.units?.find((x) => x.address === address) : undefined;
+    return u && u.role !== "unknown" ? en("role", u.role) : undefined;
+  };
   const ispRows: Row[] = (s.gateways ?? [])
     .filter((g) => g.kind === "isp_gateway")
     .map((g) => ({ key: g.id, testId: `gw-${g.id}`, name: /网关|gw|gateway/i.test(g.name) ? g.name : t("proto.wall.gatewayOf", { name: g.name }), address: g.address, state: pingState(g.state), pingKey: pingAt(g.address)?.key, rtt: g.rtt_ms, jitter: g.rtt_stddev_ms ?? null, loss: g.loss }));
   const gateways = worstFirst([
     ...ispRows,
     ...(s.ha.state === "unconfigured" || !s.ha.vip ? [] : haRow(`${t("proto.infra.firewall")} ${t("proto.infra.vip")}`, s.ha.vip, s.ha.vip_reachability.state)),
-    ...firewall.map(deviceRow),
-    ...(s.ha.state === "unconfigured" ? [] : (s.ha.units ?? []).flatMap((u) => haRow(u.name, u.address, u.reachability.state))),
+    ...firewall.map((d) => ({ ...deviceRow(d), role: roleAt(d.address) })),
+    ...(s.ha.state === "unconfigured" ? [] : (s.ha.units ?? []).flatMap((u) => haRow(u.name, u.address, u.reachability.state).map((x) => ({ ...x, role: roleAt(u.address) })))),
     ...devices.filter((d) => d.tier !== "firewall" && !isSwitch(d)).map(deviceRow),
   ]);
 
@@ -403,6 +409,7 @@ function Gateways({ rows, room, downSince, firstFirewall }: { rows: Row[]; room:
                   <span className="flex min-w-0 items-center gap-2.5">
                     <Dot state={r.state} />
                     <span className="min-w-0 truncate">{r.name}</span>
+                    {r.role ? <span className="shrink-0 text-base font-normal text-slate-400">{r.role}</span> : null}
                     {down ? <span className="shrink-0 text-base font-normal tabular-nums text-slate-200">{dash(r.address)}</span> : null}
                     {!down && r.note ? <span className="shrink-0 text-base font-normal text-state-degraded">{r.note}</span> : null}
                   </span>
