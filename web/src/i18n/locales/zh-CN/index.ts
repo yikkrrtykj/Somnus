@@ -854,8 +854,6 @@ const zhCN = {
       w86400: "24小时",
     },
     infra: {
-      faultDown: "不通",
-      faultSlow: "变慢",
       showNormal: "展开 {{n}} 台正常设备",
       foldNormal: "收起 {{n}} 台正常设备",
       lineProbe: "网关探测",
