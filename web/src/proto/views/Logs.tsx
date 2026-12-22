@@ -124,8 +124,9 @@ export function LogsPanel({ ws }: { ws?: string }) {
       ) : (
         <>
           <div className="max-h-[70vh] overflow-auto">
-            <table className="w-full text-left text-xs tabular-nums" data-testid="logs-table">
-              <thead className="sticky top-0 bg-bg-1 text-slate-400">
+            {/* A phone has no room for four columns: the message takes its own line. */}
+            <table className="w-full text-left text-xs tabular-nums max-md:block" data-testid="logs-table">
+              <thead className="sticky top-0 bg-bg-1 text-slate-400 max-md:hidden">
                 <tr>
                   <th className="px-1.5 py-1 font-normal">{t("proto.diag.logs.time")}</th>
                   <th className="px-1.5 py-1 font-normal">{t("proto.diag.logs.device")}</th>
@@ -133,13 +134,13 @@ export function LogsPanel({ ws }: { ws?: string }) {
                   <th className="px-1.5 py-1 font-normal">{t("proto.diag.logs.message")}</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="max-md:block">
                 {rows.map((r) => (
-                  <tr key={r.id} className="border-t border-bg-3 align-top" data-testid="logs-row">
+                  <tr key={r.id} className="border-t border-bg-3 align-top max-md:flex max-md:flex-wrap" data-testid="logs-row">
                     <td className="whitespace-nowrap px-1.5 py-1 text-slate-400">{fmtStampDateTime(r.received_at, i18n.language)}</td>
                     <td className="whitespace-nowrap px-1.5 py-1 text-slate-300">{label(r.source)}</td>
                     <td className={cn("whitespace-nowrap px-1.5 py-1", severityTone(r.severity))}>{t(severityKey(r.severity))}</td>
-                    <td className="break-all px-1.5 py-1 font-mono text-slate-200">{r.text}</td>
+                    <td className="break-all px-1.5 py-1 font-mono text-slate-200 max-md:w-full max-md:pt-0">{r.text}</td>
                   </tr>
                 ))}
               </tbody>
