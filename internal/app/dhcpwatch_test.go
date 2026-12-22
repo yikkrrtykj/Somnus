@@ -22,14 +22,29 @@ import (
 
 func TestDHCPPoolSignals(t *testing.T) {
 	var leased, requests atomic.Int64
-	var refuse atomic.Bool
+	var refuse, twins atomic.Bool
+	var onRead atomic.Pointer[func()]
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
 		if refuse.Load() {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		if f := onRead.Load(); f != nil {
+			(*f)()
+		}
 		body, _ := io.ReadAll(r.Body)
+		if twins.Load() {
+			// Two networks with one display name; the second is full.
+			if strings.Contains(string(body), "config-get") {
+				_, _ = io.WriteString(w, `[{"result":0,"arguments":{"Dhcp4":{"subnet4":[
+					{"id":1,"subnet":"10.1.0.0/24","user-context":{"name":"players"},"pools":[{"pool":"10.1.0.1 - 10.1.0.200"}]},
+					{"id":2,"subnet":"10.3.0.0/24","user-context":{"name":"players"},"pools":[{"pool":"10.3.0.1 - 10.3.0.200"}]}]}}}]`)
+				return
+			}
+			_, _ = io.WriteString(w, `[{"result":0,"arguments":{"result-set":{"columns":["subnet-id","total-addresses","assigned-addresses","declined-addresses"],"rows":[[1,200,100,0],[2,200,200,0]]}}}]`)
+			return
+		}
 		if strings.Contains(string(body), "config-get") {
 			_, _ = io.WriteString(w, `[{"result":0,"arguments":{"Dhcp4":{"subnet4":[
 				{"id":1,"subnet":"10.1.0.0/24","user-context":{"name":"players"},"pools":[{"pool":"10.1.0.1 - 10.1.0.200"}]},
@@ -99,6 +114,27 @@ func TestDHCPPoolSignals(t *testing.T) {
 	fp = "r2"
 	if s := read(180); s.Status != notify.StatusProblem {
 		t.Fatalf("after a new configuration: %+v", s)
+	}
+	// Another configuration is applied: the old server's reading is gone at
+	// once, also when the change comes in the middle of a read.
+	a.forgetDHCP("w")
+	if s := a.dhcpSignals("w", now); len(s) != 0 {
+		t.Fatalf("the old source still counts: %+v", s)
+	}
+	fp = "r2b"
+	change := func() { a.forgetDHCP("w") }
+	onRead.Store(&change)
+	now = now.Add(dhcpWatchEvery)
+	a.dhcpWatchOnce(ctx, now)
+	if s := a.dhcpSignals("w", now); len(s) != 0 {
+		t.Fatalf("a read that began before the change was kept: %+v", s)
+	}
+	onRead.Store(nil)
+	twins.Store(true)
+	now = now.Add(dhcpWatchEvery)
+	a.dhcpWatchOnce(ctx, now)
+	if s := a.dhcpSignals("w", now); len(s) != 2 || s[0].Status != notify.StatusOK || s[1].Status != notify.StatusProblem || s[0].Key == s[1].Key {
+		t.Fatalf("two pools of one name: %+v", s)
 	}
 	// DHCP removed from the configuration.
 	fp, kind = "r3", ""

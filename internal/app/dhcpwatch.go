@@ -38,6 +38,25 @@ type dhcpWatch struct {
 	// it again every few minutes could lock the account, so only another
 	// configuration, or a read that works from the page, resumes.
 	refused map[string]string
+	// gen counts the configuration and lifecycle changes of each Workspace,
+	// so a read that began before one is not kept after it.
+	gen map[string]int
+}
+
+// forgetDHCP drops what was read from ws's DHCP source: its configuration
+// or lifecycle changed, so a reading may belong to another server.
+func (a *App) forgetDHCP(ws string) {
+	if a.DHCP != nil {
+		a.DHCP.Invalidate(ws)
+	}
+	w := &a.dhcpWatch
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.gen == nil {
+		w.gen = map[string]int{}
+	}
+	w.gen[ws]++
+	delete(w.last, ws)
 }
 
 func dhcpLoginRefused(code string) bool {
@@ -73,6 +92,9 @@ func (a *App) dhcpWatchOnce(ctx context.Context, now time.Time) {
 		if ws.Lifecycle != workspace.StateActive || ctx.Err() != nil {
 			continue
 		}
+		w.mu.Lock()
+		gen := w.gen[ws.ID]
+		w.mu.Unlock()
 		_, fp, err := a.DHCP.Provider(ctx, ws.ID)
 		if err != nil {
 			continue
@@ -95,6 +117,8 @@ func (a *App) dhcpWatchOnce(ctx context.Context, now time.Time) {
 			w.last, w.refused = map[string]dhcpPools{}, map[string]string{}
 		}
 		switch {
+		case w.gen[ws.ID] != gen:
+			// Changed while reading: the next round reads the new source.
 		case !v.Configured:
 			delete(w.last, ws.ID)
 			delete(w.refused, ws.ID)
@@ -117,11 +141,14 @@ func (a *App) dhcpSignals(ws string, now time.Time) []notify.Signal {
 	out := make([]notify.Signal, 0, len(last.pools))
 	seen := map[string]bool{}
 	for _, p := range last.pools {
-		if p.Name == "" || seen[p.Name] || p.Total-p.Excluded < dhcpPoolMinSize {
+		// Kea subnets may share a display name: the subnet and the range tell
+		// them apart, and the card shows the range.
+		id := p.Name + "|" + p.Subnet + "|" + p.Range
+		if p.Name == "" || seen[id] || p.Total-p.Excluded < dhcpPoolMinSize {
 			continue
 		}
-		seen[p.Name] = true
-		s := notify.Signal{Key: "dhcp_pool:" + p.Name, Category: notify.CategoryNetwork, Class: notify.ClassDHCPPool, Subject: p.Name,
+		seen[id] = true
+		s := notify.Signal{Key: "dhcp_pool:" + id, Category: notify.CategoryNetwork, Class: notify.ClassDHCPPool, Subject: p.Name,
 			Status: notify.StatusUnknown, Detail: map[string]string{notify.DetailThreshold: strconv.Itoa(dhcpPoolAlert)}}
 		if p.Range != "" {
 			s.Detail[notify.DetailAddress] = p.Range

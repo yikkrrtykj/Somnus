@@ -386,9 +386,7 @@ func (a *App) newConfig() {
 	// A committed revision (Apply or recovery) refreshes the published
 	// snapshot promptly: the big-screen language and layout follow it.
 	onRevision := func(ws string) {
-		if a.DHCP != nil {
-			a.DHCP.Invalidate(ws)
-		}
+		a.forgetDHCP(ws)
 		if a.Snapshots != nil {
 			a.Snapshots.Notify(ws)
 		}
