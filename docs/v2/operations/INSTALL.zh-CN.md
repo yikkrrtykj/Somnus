@@ -140,6 +140,7 @@ sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor import-v1-incidents -conf
 ## 7. 备份、Workspace 归档与删除资格边界
 
 - **实例全库备份（认证+加密）**：
+  - 自动备份：服务每天凌晨 4 点（赛事时区）自动备份一次，放在数据目录的 `backups-daily`，保留最近 7 份。夜里关机的机器会在开机 10 分钟后补做。失败时发一张飞书卡片，每小时重试。磁盘剩余空间不足（数据库大小加 1 GiB）时不备份。保留份数用配置项 `daily_backup_keep` 修改，0 表示关闭。手动和升级时的备份在 `backups`，不会被自动清理。
   - 创建：`monitor backup-create -config ...`
   - 校验：`monitor backup-verify -config ... -dir <目录>`
   - 隔离恢复：`monitor backup-restore -config ... -dir <目录> -target <新路径>`

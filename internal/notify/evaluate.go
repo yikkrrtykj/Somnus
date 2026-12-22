@@ -96,6 +96,7 @@ const (
 	ClassWANData      = "wan_data"
 	ClassCPU          = "cpu"
 	ClassMemory       = "memory"
+	ClassBackup       = "backup" // the automatic daily backup
 	// Network event classes (one per V1 syslog card).
 	ClassNetInterconnect = "net_interconnect" // native VLAN mismatch: cross-patched access ports
 	ClassNetMACFlap      = "net_mac_flap"
@@ -227,6 +228,7 @@ func DefaultClasses() map[string]ClassRule {
 		ClassWANData:      {Sustain: 120 * time.Second, Recover: 0, RequireSeenOK: true},
 		ClassCPU:          {Sustain: 300 * time.Second, Recover: 120 * time.Second},
 		ClassMemory:       {Sustain: 600 * time.Second, Recover: 120 * time.Second},
+		ClassBackup:       {},
 		// Network events: the syslog tracker applies V1's correlation and
 		// recovery windows itself, so the evaluator alerts and recovers at once.
 		ClassNetInterconnect: {}, ClassNetMACFlap: {}, ClassNetGatewayMAC: {}, ClassNetErrDisable: {},

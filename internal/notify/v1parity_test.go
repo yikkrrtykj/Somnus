@@ -164,3 +164,13 @@ func TestServiceResourceAlertStoresAndRecoversWithLatestValue(t *testing.T) {
 		t.Fatalf("recovery card must show the recovery value: %s", s)
 	}
 }
+
+func TestBackupCard(t *testing.T) {
+	at := time.Date(2026, 12, 22, 4, 0, 0, 0, time.UTC)
+	card := Card(Message{Kind: "firing", Category: CategoryInfra, Subject: "monitor-v2", Since: at, At: at, Timezone: "UTC", Detail: map[string]string{DetailClass: ClassBackup}})["card"].(map[string]any)
+	body := card["elements"].([]any)[0].(map[string]any)["content"].(string)
+	if title := card["header"].(map[string]any)["title"].(map[string]any)["content"]; title != "🟠 自动备份失败" ||
+		!strings.Contains(body, "没有备份成功") || strings.Contains(body, "超过阈值") || !strings.Contains(body, "磁盘空间") {
+		t.Fatalf("%v\n%s", title, body)
+	}
+}

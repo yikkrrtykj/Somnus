@@ -93,6 +93,9 @@ type Config struct {
 	// of backup-verify (about 2x memory). Backup creation streams and is not
 	// limited by it.
 	BackupMaxBytes int64 `json:"backup_max_bytes"`
+	// DailyBackupKeep is how many automatic daily backups are kept in
+	// DailyBackupDir; 0 turns them off.
+	DailyBackupKeep int `json:"daily_backup_keep"`
 	// AuditMaxRows / AuditMaxAge bound audit retention (anchored pruning).
 	AuditMaxRows int64    `json:"audit_max_rows"`
 	AuditMaxAge  Duration `json:"audit_max_age"`
@@ -243,6 +246,7 @@ func Default() Config {
 		LoginClientBurst:        30,
 		LoginClientRefill:       Duration(2 * time.Second),
 		BackupMaxBytes:          256 << 20,
+		DailyBackupKeep:         7,
 		AuditMaxRows:            1_000_000,
 		AuditMaxAge:             Duration(400 * time.Hour * 24),
 
@@ -398,6 +402,9 @@ func (c Config) Validate() error {
 	}
 	if c.BackupMaxBytes < 1<<20 || c.BackupMaxBytes > 4<<30 {
 		problems = append(problems, "backup_max_bytes must be 1 MiB..4 GiB")
+	}
+	if c.DailyBackupKeep < 0 || c.DailyBackupKeep > 60 {
+		problems = append(problems, "daily_backup_keep must be 0 (off)..60")
 	}
 	if c.AuditMaxRows < 10_000 {
 		problems = append(problems, "audit_max_rows must be at least 10000")
@@ -622,6 +629,9 @@ func (c Config) RecoveryDir() string { return filepath.Join(c.DataDir, "recovery
 
 // BackupDir holds verified backups.
 func (c Config) BackupDir() string { return filepath.Join(c.DataDir, "backups") }
+
+// DailyBackupDir holds the automatic backups only.
+func (c Config) DailyBackupDir() string { return filepath.Join(c.DataDir, "backups-daily") }
 
 func validKeyID(kid string) bool {
 	if len(kid) < 1 || len(kid) > 32 {

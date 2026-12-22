@@ -83,6 +83,7 @@ type App struct {
 	Syslog          *syslogRuntime
 	Loaded          wsconfig.Tracker
 	last            lastApplied
+	backup          dailyBackup
 	infraPingDir    *ping.InfraTargetDir
 	snmpTargetDir   *infra.SNMPTargetDir
 	windowSync      func(context.Context, []ping.Config, time.Time) error
@@ -373,6 +374,11 @@ func (a *App) Serve(ctx context.Context, ready func(addr string)) error {
 			a.runFeishuBot(background)
 		}()
 	}
+	workers.Add(1)
+	go func() {
+		defer workers.Done()
+		a.runDailyBackup(background)
+	}()
 	go func() {
 		defer workers.Done()
 		// B0-2: the only checkpointer; commits never checkpoint.

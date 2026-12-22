@@ -132,6 +132,7 @@ type classCard struct {
 	warn             bool   // orange header (threshold alerts) instead of red
 	down             bool   // reachability: DOWN / UP status, outage time
 	metric           string // label of the current value line
+	state            string // status text instead of "over threshold"
 	note             string // last line of a firing card
 }
 
@@ -148,6 +149,8 @@ var classCards = map[string]map[string]classCard{
 		ClassCPU: {firing: "🟠 交换机 CPU 高占用", resolved: "🟢 交换机 CPU 恢复", icon: "🖥", label: "设备", warn: true, metric: "当前 CPU",
 			note: "ℹ️ CPU 使用率采用设备的 5 分钟平均值。"},
 		ClassMemory: {firing: "🟠 交换机内存高占用", resolved: "🟢 交换机内存恢复", icon: "🖥", label: "设备", warn: true, metric: "当前内存"},
+		ClassBackup: {firing: "🟠 自动备份失败", resolved: "🟢 自动备份恢复", icon: "💾", label: "服务", state: "没有备份成功", warn: true,
+			note: "💡 监控不受影响，每小时会再试一次。请检查服务器的磁盘空间，详细原因在服务日志里。"},
 	},
 	"en-US": {
 		ClassDevice:       {firing: "🔴 Device offline", resolved: "🟢 Device back online", icon: "🖥", label: "Device", down: true},
@@ -161,6 +164,8 @@ var classCards = map[string]map[string]classCard{
 		ClassCPU: {firing: "🟠 Switch CPU high", resolved: "🟢 Switch CPU recovered", icon: "🖥", label: "Device", warn: true, metric: "Current CPU",
 			note: "ℹ️ CPU is the device's 5-minute average."},
 		ClassMemory: {firing: "🟠 Switch memory high", resolved: "🟢 Switch memory recovered", icon: "🖥", label: "Device", warn: true, metric: "Current memory"},
+		ClassBackup: {firing: "🟠 Automatic backup failed", resolved: "🟢 Automatic backup recovered", icon: "💾", label: "Service", state: "no backup was made", warn: true,
+			note: "💡 Monitoring is not affected; it is tried again every hour. Check the server's disk space; the service log has the reason."},
 	},
 }
 
@@ -298,6 +303,8 @@ func Card(m Message) map[string]any {
 				status += t["recovered"]
 			case cc.down:
 				status += t["down"]
+			case cc.state != "":
+				status = "🟠 " + t["status"] + c + cc.state
 			case cc.warn:
 				status = "🟠 " + t["status"] + c + t["over"]
 			default:
