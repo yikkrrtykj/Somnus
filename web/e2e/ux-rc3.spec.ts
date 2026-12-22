@@ -5,6 +5,7 @@ import { kioskFailure, kioskRetryDelay } from "../src/lib/kiosk";
 import { screenWorkspace } from "../src/lib/screen";
 import { liveSelection } from "../src/lib/select";
 import { COL_GAP, layeredPositions, tierOf } from "../src/live/topoLayout";
+import { siteTraffic, trafficColumns, worstFirst } from "../src/live/wall";
 import { screenScale } from "../src/proto/scale";
 
 // RC.3 visual baseline P2/P3 fixes (Issue #191) on their pure decisions
@@ -81,4 +82,14 @@ test("fullscreen infra / Ping scale: 1 up to 1080p, grows with the display, boun
   expect(screenScale(3840, 2160)).toBe(2);
   expect(screenScale(7680, 4320)).toBe(2.5);
   expect(screenScale(3840, 1080)).toBe(1);
+});
+
+test("infrastructure screen: down first, then slow, without data, normal with a finding; VLAN directions are the clients'", () => {
+  const row = (id: string, state: "normal" | "degraded" | "critical" | "unknown", note?: string) => ({ id, state, note });
+  expect(worstFirst([row("a", "normal"), row("b", "unknown"), row("c", "degraded"), row("d", "critical"), row("e", "normal", "CPU 95%"), row("f", "critical")]).map((r) => r.id)).toEqual(["d", "f", "c", "b", "e", "a"]);
+  expect([0, 1, 2, 4, 5, 8, 9, 10, 12].map(trafficColumns)).toEqual([1, 1, 2, 4, 4, 4, 5, 5, 6]);
+  const dir = (bps: number) => ({ bps, sample_at: null, validity: "valid", points: null });
+  const it = { rx: dir(1), tx: dir(2) };
+  expect(siteTraffic("vlan", it)).toEqual({ down: it.tx, up: it.rx });
+  expect(siteTraffic("tunnel", it)).toEqual({ down: it.rx, up: it.tx });
 });
