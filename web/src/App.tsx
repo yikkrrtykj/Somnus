@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { ErrorText } from "@/components/ErrorText";
+import { AlertsEntry, PrecheckEntry, ScreensEntry } from "@/components/TopEntries";
 import { LoginPage } from "@/pages/Login";
 import { KioskPage, kioskToken } from "@/pages/Kiosk";
 import { cn } from "@/lib/utils";
@@ -134,15 +135,15 @@ function ScreenFrame({ kind, ws: wsParam }: { kind: string; ws?: string }) {
   );
 }
 
-function useWide(): boolean {
-  const q = "(min-width: 1280px)";
+function useMinWidth(px: number): boolean {
+  const q = `(min-width: ${px}px)`;
   const [wide, setWide] = useState(() => window.matchMedia(q).matches);
   useEffect(() => {
     const m = window.matchMedia(q);
     const on = () => setWide(m.matches);
     m.addEventListener("change", on);
     return () => m.removeEventListener("change", on);
-  }, []);
+  }, [q]);
   return wide;
 }
 
@@ -154,7 +155,10 @@ function Shell() {
   const logout = useLogout();
   const qc = useQueryClient();
   const route = useHashRoute();
-  const wide = useWide();
+  const wide = useMinWidth(1280);
+  // Below this the entries and the time range share a second row: next to
+  // the navigation they would wrap or push the page sideways.
+  const oneRow = useMinWidth(1800);
   const [menu, setMenu] = useState(false);
   const workspaces = useQuery({ queryKey: ["workspaces"], queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/v2/workspaces", undefined, signal) });
   // UI state lives here: a language switch re-renders text only and never
@@ -236,6 +240,19 @@ function Shell() {
     </nav>
   );
 
+  const leave = (path: string, params: Record<string, string>) =>
+    guarded(() => {
+      setMenu(false);
+      route.go(path, params);
+    });
+  const alerts = <AlertsEntry ws={ws} onOpen={leave("/diag", { tool: "alerts" })} />;
+  const pages = (
+    <>
+      <PrecheckEntry onOpen={leave("/event", { mode: "precheck" })} />
+      <ScreensEntry ws={ws} />
+    </>
+  );
+
   let body: ReactNode = null;
   if (view === "infra") body = <InfraView ws={ws} />;
   else if (view === "ping") body = <PingView ws={ws} />;
@@ -269,7 +286,13 @@ function Shell() {
             )}
             {wide ? navButtons : null}
             <div className="ml-auto flex min-w-0 items-center gap-2">
-              {wide && timeVisible ? <TimePicker /> : null}
+              {oneRow && timeVisible ? <TimePicker /> : null}
+              {oneRow ? (
+                <>
+                  {alerts}
+                  {pages}
+                </>
+              ) : null}
               <Select testId="language-select" label={t("common.language")} value={i18n.language} onValueChange={changeLanguage} className="min-w-[5.5rem]" options={LANGUAGES.map((l: Language) => ({ value: l, label: t(`common.languages.${l}`) }))} />
               {role ? (
                 <span className="hidden sm:inline-flex">
@@ -285,12 +308,23 @@ function Shell() {
               </Button>
             </div>
           </div>
-          {!wide && timeVisible ? (
-            <div className="border-t border-bg-3 px-3 py-1">
-              <TimePicker compact />
+          {!oneRow ? (
+            <div className="flex flex-wrap items-center gap-2 border-t border-bg-3 px-3 py-1">
+              {alerts}
+              {wide ? pages : null}
+              {timeVisible ? (
+                <div className="ml-auto">
+                  <TimePicker compact={!wide} />
+                </div>
+              ) : null}
             </div>
           ) : null}
-          {!wide && menu ? <div className="border-t border-bg-3 px-3 py-2">{navButtons}</div> : null}
+          {!wide && menu ? (
+            <div className="grid gap-2 border-t border-bg-3 px-3 py-2">
+              {navButtons}
+              <div className="flex flex-wrap gap-2 border-t border-bg-3 pt-2">{pages}</div>
+            </div>
+          ) : null}
         </header>
         <main className="w-full min-w-0 flex-1 p-2">{body}</main>
       </div>
@@ -301,9 +335,9 @@ function Shell() {
 // RC.4 D1: the immersive event page (the referees' view): the applied
 // stage (D-R01: the same source as the fullscreen screen and the Kiosk),
 // the way back to the console and the event name, nothing else. Choosing
-// the layout and positions happens in 管理 → 本场布局. The pre-check stays
-// reachable by its old deep link (#/event?mode=precheck); in the live view
-// its result shows in the seats' states.
+// the layout and positions happens in 管理 → 本场布局. The pre-check
+// (#/event?mode=precheck) opens from the console's top bar; in the live
+// view its result shows in the seats' states.
 function EventView({ ws }: { ws?: string }) {
   const route = useHashRoute();
   const stage = useStage(ws);

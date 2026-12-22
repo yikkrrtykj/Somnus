@@ -822,6 +822,9 @@ const zhCN = {
       diag: "诊断",
       admin: "管理",
       health: "系统健康",
+      alerts: "告警",
+      precheck: "赛前检查",
+      screens: "投大屏",
     },
     time: {
       live: "实时",

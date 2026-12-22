@@ -822,6 +822,9 @@ const enUS: Messages = {
       diag: "Diagnostics",
       admin: "Admin",
       health: "System health",
+      alerts: "Alerts",
+      precheck: "Pre-check",
+      screens: "Screens",
     },
     time: {
       live: "LIVE",
