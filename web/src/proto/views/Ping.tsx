@@ -114,7 +114,7 @@ function Card({ p, hist, range, selected, onToggle, disabled }: { p: PingResult;
           <div className="truncate text-[0.8125rem] font-semibold text-slate-100">{p.name}</div>
           <div className="truncate text-[0.6875rem] tabular-nums text-slate-500">{dash(p.address)}</div>
         </div>
-        <StatePill state={state} hideText />
+        <StatePill state={state} device hideText />
       </div>
       <div className="mt-1 flex flex-wrap items-baseline gap-x-3 text-xs tabular-nums">
         <span className="text-base font-semibold text-slate-100" data-testid={`ping-card-${p.id}-rtt`}>
@@ -156,7 +156,7 @@ function TableRow({ p, g, hist, range, selected, onToggle, disabled }: { p: Ping
       </td>
       <td className="whitespace-nowrap tabular-nums text-slate-400">{dash(p.address)}</td>
       <td>
-        <StatePill state={state} />
+        <StatePill state={state} device />
       </td>
       <td className="whitespace-nowrap text-right font-semibold tabular-nums text-slate-100">{r === "ok" ? fmtMs(p.rtt_ms) : t(`proto.ping.reading.${r}`)}</td>
       <td className="whitespace-nowrap text-right tabular-nums text-slate-400">{fmtPct(p.loss === null ? null : p.loss * 100, 1)}</td>
