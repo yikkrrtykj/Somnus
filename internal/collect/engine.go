@@ -953,3 +953,10 @@ func (e *Engine) PortStates(ctx context.Context, ws string, addr netip.Addr) (ma
 	defer func() { _ = s.Close() }()
 	return snmp.PortOperStates(ctx, s)
 }
+
+// Resume reads a device again now: its Ping just recovered, so nothing
+// waits out the delay that grew while it was down (seats come back with
+// the switch).
+func (e *Engine) Resume(ws, address string) int {
+	return e.d.Scheduler.Resume(ws, SourceSNMP, address)
+}

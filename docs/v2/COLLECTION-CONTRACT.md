@@ -79,6 +79,8 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 
 见 [数据模型](DATA-MODEL.md)“观测接入合同”。B1 的真实 SNMP 采集器只经此接入写入清单。
 
+**SNMP 采集节奏**：新目标或配置有变化的目标在 30 s 内读第一次，之后按各自相位错开。失败按周期翻倍退避，最多 2 min（周期更长的任务仍按自己的周期）。Ping 从断到通时，该地址的全部采集立即重读；SNMP 还没起来时每 15 s 重试一次，最多持续 5 min。同一地址一分钟内最多触发一次，反复闪断不会放大采集量。
+
 ## B1 采集运行时
 
 **开启与配置**：默认关闭（`infra_enabled=false`）。开启时必须给出绝对路径的 `infra_file` 与 `prometheus_url`。`infra_refresh_interval` 是调度节拍，1–30 s，默认 5 s；各域按自己的节奏刷新（网关 5 s，WAN / Remote OB 10 s，业务 VLAN / HA / 资源 / 无线 30 s），不会每个节拍都重查 15 min 趋势。`infra_ap_target_dir` 是 AP 目标文件的受控目录，必须是绝对路径，且不能与 V1 目录 `/etc/prometheus/targets/topology` 重叠（含符号链接解析后）。
