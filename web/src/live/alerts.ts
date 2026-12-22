@@ -67,15 +67,17 @@ export interface AlertsResponse {
   };
 }
 
-export function useAlerts(ws: string | undefined) {
+// The server lists open events first, newest first, and at most limit
+// (500 at the most).
+export function useAlerts(ws: string | undefined, limit = 50) {
   return useQuery({
-    queryKey: ["alerts", ws],
+    queryKey: ["alerts", ws, limit],
     enabled: !!ws,
     refetchInterval: 5000,
     queryFn: ({ signal }) =>
       api<AlertsResponse>(
         "GET",
-        `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/alerts?limit=50`,
+        `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/alerts?limit=${limit}`,
         undefined,
         signal,
       ),

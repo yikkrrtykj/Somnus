@@ -18,6 +18,7 @@ import { TimeProvider, useHashRoute } from "@/proto/time";
 import { ScaleContext, useScreenScale } from "@/proto/scale";
 import { TimePicker } from "@/proto/ui";
 import { InfraView } from "@/proto/views/Infra";
+import { InfraWall } from "@/proto/views/InfraWall";
 import { PingView } from "@/proto/views/Ping";
 import { EventLead, TournamentScreen } from "@/proto/views/Bigscreen";
 import { findLayout } from "@/live/layouts";
@@ -129,7 +130,7 @@ function ScreenFrame({ kind, ws: wsParam }: { kind: string; ws?: string }) {
     <div className={cn("flex h-screen flex-col overflow-hidden", kind !== "tournament" ? "overflow-y-auto" : "max-md:overflow-y-auto")} data-testid={`screen-${kind}`}>
       {kind !== "tournament" && actions ? <div className="flex justify-end px-2 pt-1">{actions}</div> : null}
       <ScaleContext.Provider value={scale}>
-        {kind === "tournament" ? <TournamentScreen ws={ws} lead={<EventLead />} /> : kind === "ping" ? <PingView ws={ws} screen /> : <InfraView ws={ws} screen />}
+        {kind === "tournament" ? <TournamentScreen ws={ws} lead={<EventLead />} /> : kind === "ping" ? <PingView ws={ws} screen /> : <InfraWall ws={ws} />}
       </ScaleContext.Provider>
     </div>
   );

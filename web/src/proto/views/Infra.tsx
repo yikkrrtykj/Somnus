@@ -117,7 +117,7 @@ function WanPanel({ line, screen, gateway }: { line: WanLine; screen?: boolean; 
 // resources and the gateways probing its address, merged (VB-15: a device
 // is shown once). Tier from the Ping group (core, distribution, stage
 // access, servers); devices with resources but no Ping are "other".
-interface DeviceRow {
+export interface DeviceRow {
   key: string;
   id: string;
   name: string;
@@ -130,7 +130,7 @@ interface DeviceRow {
 
 const TIER_OF: Record<string, DeviceRow["tier"]> = { core: "core", distribution: "distribution", stage: "access", firewall_vip: "firewall", firewall_unit: "firewall", server: "server" };
 
-function deviceRows(ping?: PingView, s?: InfraBody["snapshot"]): DeviceRow[] {
+export function deviceRows(ping?: PingView, s?: InfraBody["snapshot"]): DeviceRow[] {
   const resources = s?.resources ?? [];
   const gws = (s?.gateways ?? []).filter((g) => g.kind !== "isp_gateway");
   const rows: DeviceRow[] = [];
@@ -158,7 +158,7 @@ function deviceRows(ping?: PingView, s?: InfraBody["snapshot"]): DeviceRow[] {
   return rows;
 }
 
-function rowState(d: DeviceRow): State {
+export function rowState(d: DeviceRow): State {
   if (d.ping) return pingState(d.ping.state);
   const g = d.gateways[0];
   if (g) return pingState(g.state);
