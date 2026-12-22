@@ -94,6 +94,10 @@ type Service struct {
 	// card sent when it is back; nil: every card is tried at once.
 	Internet *InternetWatch
 
+	// BurstHold is how long a device, AP or player card waits to be joined
+	// with others (0: never joined).
+	BurstHold time.Duration
+
 	MaxAttempts   int
 	RetryBase     time.Duration
 	MaxAge        time.Duration
@@ -465,7 +469,7 @@ func (s *Service) insertMessageRow(ctx context.Context, tx *sql.Tx, ws, eventID,
 		claimedAt = nowStr
 		leaseUntil = timefmt.Format(at.Add(claimCfg.lease))
 	} else if state == DeliveryPending {
-		next = nowStr
+		next = timefmt.Format(at.Add(s.holdFor(msg.Detail[DetailClass])))
 	}
 	if s.NotificationsDisabled && state == DeliverySuppressedDisabled {
 		lastErr = "notifications_disabled"
@@ -510,6 +514,9 @@ func (s *Service) claimDue(ctx context.Context, cfg resolvedConfig, now time.Tim
 			return err
 		}
 		expired, _ = res.RowsAffected()
+		if err := s.mergeBursts(ctx, tx, now); err != nil {
+			return err
+		}
 
 		rows, err := tx.QueryContext(ctx, `SELECT workspace_id, id, kind, attempts, lifecycle_generation, target_fingerprint, created_at, payload
 			FROM notification_deliveries
@@ -919,7 +926,8 @@ func (s *Service) queryEvents(ctx context.Context, where string, args ...any) ([
 }
 
 // Prune keeps the newest maxRows resolved events and settled deliveries of
-// ws (open events and pending/sending deliveries are never pruned).
+// ws (open events and pending/sending deliveries are never pruned, nor is a
+// summary card whose merged alerts have not taken over its result yet).
 func (s *Service) Prune(ctx context.Context, ws string, maxRows int) (int64, error) {
 	var n int64
 	err := s.Store.Write(ctx, func(tx *sql.Tx) error {
@@ -930,7 +938,9 @@ func (s *Service) Prune(ctx context.Context, ws string, maxRows int) (int64, err
 		}
 		a, _ := r.RowsAffected()
 		r, err = tx.ExecContext(ctx, `DELETE FROM notification_deliveries WHERE workspace_id=? AND state NOT IN ('pending', 'sending') AND rowid NOT IN
-			(SELECT rowid FROM notification_deliveries WHERE workspace_id=? ORDER BY created_at DESC LIMIT ?)`, ws, ws, maxRows)
+			(SELECT rowid FROM notification_deliveries WHERE workspace_id=? ORDER BY created_at DESC LIMIT ?)
+			AND id NOT IN (SELECT substr(last_error, ?) FROM notification_deliveries WHERE workspace_id=? AND state='pending' AND last_error LIKE ?)`,
+			ws, ws, maxRows, len(mergedPrefix)+1, ws, mergedPrefix+"%")
 		if err != nil {
 			return err
 		}

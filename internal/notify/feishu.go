@@ -112,6 +112,8 @@ type Message struct {
 	// Timezone is the IANA zone of the card's times (empty: server local).
 	Timezone string
 	Shadow   bool
+	// Burst makes this a summary card of several alerts (burst.go).
+	Burst *Burst `json:",omitempty"`
 	// Internet is the content of a KindInternet card.
 	Internet *InternetReport `json:",omitempty"`
 }
@@ -182,7 +184,9 @@ var cardText = map[string]map[string]string{
 		CategoryInfra: "基础设施", CategoryPlayerPing: "选手 Ping", CategoryAPICMP: "AP ICMP", CategoryAPController: "AP 控制器",
 		CategoryISPBandwidth: "ISP 带宽", CategoryWANData: "外网流量数据", CategoryResource: "设备资源", CategoryNetwork: "网络事件",
 		"firing": "【告警】", "resolved": "【恢复】",
-		"net_title": "🌐 外网已恢复", "net_from": "断开", "net_to": "恢复", "net_took": "断网时长",
+		"burst_firing": "🔴 %d 个目标同时离线", "burst_resolved": "🟢 %d 个目标恢复", "burst_sep": "、", "burst_more": " 等",
+		"burst_note": "💡 多台同时断开，建议先检查它们共同的上级交换机、供电和主干线路。",
+		"net_title":  "🌐 外网已恢复", "net_from": "断开", "net_to": "恢复", "net_took": "断网时长",
 		"net_still": "断网期间出问题，现在还没恢复", "net_back": "断网期间已恢复", "net_passed": "ℹ️ 断网期间另有 %d 条告警已自行恢复",
 		"net_clear": "✅ 现在没有断网期间遗留的告警", "list_sep": "、", "list_more": " 等 %d 个",
 	},
@@ -197,7 +201,9 @@ var cardText = map[string]map[string]string{
 		CategoryInfra: "Infrastructure", CategoryPlayerPing: "Player Ping", CategoryAPICMP: "AP ICMP", CategoryAPController: "AP controller",
 		CategoryISPBandwidth: "ISP bandwidth", CategoryWANData: "WAN traffic data", CategoryResource: "Device resources", CategoryNetwork: "Network events",
 		"firing": "[ALERT] ", "resolved": "[RECOVERED] ",
-		"net_title": "🌐 Internet is back", "net_from": "Lost", "net_to": "Back", "net_took": "Down for",
+		"burst_firing": "🔴 %d targets offline together", "burst_resolved": "🟢 %d targets back", "burst_sep": ", ", "burst_more": " and more",
+		"burst_note": "💡 Several failed together: check their common upstream switch, power and trunk first.",
+		"net_title":  "🌐 Internet is back", "net_from": "Lost", "net_to": "Back", "net_took": "Down for",
 		"net_still": "Went down meanwhile and still down", "net_back": "Recovered meanwhile", "net_passed": "ℹ️ %d more alerts came and went meanwhile",
 		"net_clear": "✅ Nothing is left open from the outage", "list_sep": ", ", "list_more": " and more, %d in total",
 	},
@@ -268,6 +274,10 @@ func Card(m Message) map[string]any {
 	} else if m.Kind == "test" {
 		title, template = prefix+t["test"]+escape(m.Workspace), "blue"
 		lines = append(lines, fmt.Sprintf("**%s**: %s", t["workspace"], escape(m.Workspace)), t["test_body"])
+	} else if m.Burst != nil {
+		var name string
+		name, lines = burstCard(m, lang, t)
+		title, template = prefix+name, map[bool]string{true: "red", false: "green"}[m.Kind == "firing"]
 	} else {
 		class := m.Detail[DetailClass]
 		if class == "" {
