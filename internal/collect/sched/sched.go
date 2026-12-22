@@ -134,6 +134,9 @@ type Config struct {
 	MaxTasks     int
 	MaxBackoff   time.Duration
 	MinPeriod    time.Duration
+	// FirstRunWithin spreads the first occurrence of new tasks: a new or
+	// changed target is read this soon instead of somewhere in its period.
+	FirstRunWithin time.Duration
 	// SlotHold bounds how long a run may hold a normal slot (also capped at
 	// half the run's deadline); a run that succeeded but took longer marks
 	// its task degraded.
@@ -143,7 +146,7 @@ type Config struct {
 // DefaultConfig is a conservative production default.
 func DefaultConfig() Config {
 	return Config{Global: 32, PerWorkspace: 32, PerSource: 32, PerTarget: 1, FailingShare: 0.25, QueueLimit: 4096,
-		MaxTasks: 20000, MaxBackoff: 30 * time.Minute, MinPeriod: 10 * time.Second, SlotHold: 10 * time.Second}
+		MaxTasks: 20000, MaxBackoff: 2 * time.Minute, MinPeriod: 10 * time.Second, FirstRunWithin: 30 * time.Second, SlotHold: 10 * time.Second}
 }
 
 func (c Config) validate() error {
@@ -154,11 +157,20 @@ func (c Config) validate() error {
 		return errors.New("failing share must be in (0, 1]")
 	case c.QueueLimit < 1 || c.MaxTasks < 1:
 		return errors.New("queue and task limits must be positive")
-	case c.MaxBackoff <= 0 || c.MinPeriod <= 0 || c.SlotHold <= 0:
-		return errors.New("backoff, minimum period and slot hold must be positive")
+	case c.MaxBackoff <= 0 || c.MinPeriod <= 0 || c.FirstRunWithin <= 0 || c.SlotHold <= 0:
+		return errors.New("backoff, minimum period, first run and slot hold must be positive")
 	}
 	return nil
 }
+
+const (
+	// After Resume a failing task is retried every resumeRetry for
+	// resumeWindow: a switch answers Ping before its SNMP agent is up.
+	resumeRetry  = 15 * time.Second
+	resumeWindow = 5 * time.Minute
+	// resumeEvery bounds how often a flapping target can be resumed.
+	resumeEvery = time.Minute
+)
 
 var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,31}$`)
 
@@ -173,6 +185,12 @@ type entry struct {
 	removed   bool
 	cancel    context.CancelFunc
 	failures  int
+	// first: the next occurrence is the prompt first one; the one after it
+	// takes the task's own phase, so tasks do not keep running in a burst.
+	first bool
+	// resumed is the last accepted Resume; until eager, failures retry
+	// after resumeRetry instead of backing off.
+	resumed, eager time.Time
 	// slow: the last completed run succeeded but used more than half of
 	// its deadline (B1-8: slow targets must not starve healthy ones).
 	slow bool
@@ -345,7 +363,7 @@ func (s *Scheduler) replace(plan map[string][]Task, all bool) error {
 				gone = append(gone, e)
 				s.stats.replaced(t.Key)
 			}
-			e := &entry{task: t, next: now.Add(stagger(t.Key, t.Period)), index: -1}
+			e := &entry{task: t, next: now.Add(stagger(t.Key, min(t.Period, s.cfg.FirstRunWithin))), first: t.Period > s.cfg.FirstRunWithin, index: -1}
 			s.tasks[t.Key] = e
 			heap.Push(&s.queue, e)
 		}
@@ -364,6 +382,36 @@ func (s *Scheduler) replace(plan map[string][]Task, all bool) error {
 		}
 		s.commitDone.Wait()
 	}
+}
+
+// Resume makes every task of a target due now: the target answers again
+// (its Ping recovered), so tasks that backed off while it was down must not
+// wait out their delay. It reports how many tasks were brought forward.
+// Repeated calls within resumeEvery change nothing.
+func (s *Scheduler) Resume(ws, source, target string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now, n := s.now(), 0
+	for k, e := range s.tasks {
+		if k.Workspace != ws || k.Source != source || k.Target != target {
+			continue
+		}
+		if !e.resumed.IsZero() && now.Sub(e.resumed) < resumeEvery {
+			continue
+		}
+		e.resumed, e.eager, e.failures = now, now.Add(resumeWindow), 0
+		n++
+		// A running or queued occurrence is that run: when it fails, finish
+		// retries soon because eager is set.
+		if !e.running && !e.queued && e.index >= 0 && e.next.After(now) {
+			e.next = now
+			heap.Fix(&s.queue, e.index)
+		}
+	}
+	if n > 0 {
+		s.signal()
+	}
+	return n
 }
 
 func (s *Scheduler) removeLocked(e *entry) {
@@ -444,7 +492,12 @@ func (s *Scheduler) loop() {
 		for len(s.queue) > 0 && !s.queue[0].next.After(now) {
 			e := s.queue[0]
 			due := e.next
-			e.next = advance(e.next.Add(e.task.Period), now, e.task.Period)
+			step := e.task.Period
+			if e.first {
+				e.first = false
+				step = max(stagger(e.task.Key, step), s.cfg.FirstRunWithin)
+			}
+			e.next = advance(due.Add(step), now, e.task.Period)
 			heap.Fix(&s.queue, 0)
 			switch {
 			case e.queued || e.running:
@@ -690,6 +743,15 @@ func (s *Scheduler) finish(e *entry, out Outcome, dur time.Duration) {
 		if backoff <= 0 || backoff > s.cfg.MaxBackoff {
 			backoff = s.cfg.MaxBackoff
 		}
+		if now.Before(e.eager) {
+			if soon := now.Add(resumeRetry); soon.Before(e.next) {
+				e.next = soon
+				if e.index >= 0 {
+					heap.Fix(&s.queue, e.index)
+				}
+			}
+			break
+		}
 		if until := now.Add(backoff); until.After(e.next) {
 			e.next = until
 			if e.index >= 0 {
@@ -697,7 +759,7 @@ func (s *Scheduler) finish(e *entry, out Outcome, dur time.Duration) {
 			}
 		}
 	case out.Status == StatusOK || out.Status == StatusPartial:
-		e.failures = 0
+		e.failures, e.eager = 0, time.Time{}
 		e.slow = dur > s.slotHold(e.task)
 	}
 	e.lastStatus, e.lastCategory, e.lastRun = out.Status, out.ErrorCategory, now
