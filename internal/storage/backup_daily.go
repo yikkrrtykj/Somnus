@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/flock"
 )
 
 // dailyReserve is left free on the disk by an automatic backup: it must
@@ -23,6 +24,11 @@ var freeSpace = diskFree
 // only. The free space is checked first.
 func (s *Store) DailyBackup(ctx context.Context, root string, signer Signer, now time.Time) (string, error) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
+		return "", err
+	}
+	// What a killed backup left behind may be the very space this one needs,
+	// and nothing else cleans this directory.
+	if _, err := CleanupIncompleteBackups(ctx, root); err != nil && !errors.Is(err, flock.ErrBusy) {
 		return "", err
 	}
 	st, err := s.Stats(ctx)
