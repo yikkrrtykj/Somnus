@@ -1250,6 +1250,7 @@ const zhCN = {
       tab: { latency: "延迟历史", infra: "线路和设备", dhcp: "DHCP", iperf: "iPerf3", logs: "设备日志", alerts: "告警与通知" },
       address: "地址 {{ip}}",
       latency: "延迟查询",
+      slow: { title: "网口速率异常的座位 {{n}} 个", hint: "多半是网线或水晶头坏了，换一根再看。电脑关机、睡眠，或转接头只支持百兆时也会这样。", half: "半双工", mbps: "只有 {{n}} Mbps" },
       team: "队伍",
       seat: "座位",
       outages: "断线记录",

@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { findLayout, teamName, withTeamSize } from "@/live/layouts";
 import { domainView, useLive, useNow } from "@/live/live";
 import { flatten, outages as findOutages, useHistory, windowOf } from "@/live/history";
-import type { PlayersView } from "@/live/players";
+import { slowSeats, type PlayersView } from "@/live/players";
 import { useStage } from "@/live/tournament";
 import { DataState } from "./Bigscreen";
 import { AlertsPanel } from "./Alerts";
@@ -41,6 +41,8 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
   const seat = Math.min(Number(params.get("seat") ?? 0) || 1, layout?.teamSize ?? 5);
   const setTeam = (n: number) => setParam("team", String(n));
   const setSeat = (n: number) => setParam("seat", String(n));
+  // Only on current data: an old reading says nothing about the cable now.
+  const slow = players.status === "valid" ? slowSeats(players.body) : [];
   const ps = players.body?.teams.find((x) => x.team === team)?.seats.find((x) => x.seat === seat);
   const entry = ps?.entries.find((e) => e.status === ps.status && e.ping_key) ?? ps?.entries.find((e) => e.ping_key);
   const key = entry?.ping_key;
@@ -159,6 +161,30 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
           </button>
         ))}
       </nav>
+      {tool === "latency" && slow.length ? (
+        <section className="px-2 text-xs" data-testid="diag-slow-ports" data-n={slow.length}>
+          <h2 className="text-sm font-semibold text-state-degraded">{t("proto.diag.slow.title", { n: slow.length })}</h2>
+          <p className="text-slate-400">{t("proto.diag.slow.hint")}</p>
+          <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
+            {slow.map((s) => (
+              <li key={`${s.team}-${s.seat}`}>
+                <button
+                  type="button"
+                  className="text-slate-200 hover:underline"
+                  title={s.device}
+                  onClick={() => {
+                    setTeam(s.team);
+                    setSeat(s.seat);
+                  }}
+                  data-testid={`diag-slow-${s.team}-${s.seat}`}
+                >
+                  {teamName(s.team)} · {t("proto.screen.seat", { seat: s.seat })} · {s.half ? t("proto.diag.slow.half") : t("proto.diag.slow.mbps", { n: s.mbps })}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {tool === "latency" ? (
         <Panel
           testId="diag-latency"
