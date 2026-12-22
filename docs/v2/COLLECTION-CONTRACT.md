@@ -222,7 +222,7 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 - Apply 与最终发布同一栅栏（B3-R3）：Ping 配置应用时持有各 Workspace 的提交段；已通过栅栏的刷新先完成发布，Apply 返回后不会再有旧配置的文件或视图写入（publish 保持开启、仅阈值或策略变化时同样适用）。
 - 原始与聚合使用同一有效性定义（`up=1` 且 `probe_success∈{0,1}`；RTT 0 ms 有效）；聚合按 ≤ 15000 个探测分块读取原始样本，块边界样本只计一次；P95 需 ≥ 20 个 RTT 样本、P99 需 ≥ 100 个，否则为 N/A。相同（Workspace、配置代次、自定义修订、请求）的并发历史读取合并为一次（singleflight，等待者有上限）。
 
-**动态选手发现（B3-R04）**：仅当 B1 采集运行时开启时运行。有线：网关 IP-MIB ARP（已确认、完整、非未来、不超过 `arp_max_age_seconds`）→ MAC → FDB 证据（确认 / 疑似，按观测时刻判定身份与端口角色）→ ifAlias `team X-Y` 座位端口；同一 MAC 多个有线 IP、同一 IP 多个 MAC、多个确认座位均告警且不发现；已知非 up 的座位端口跳过。无线：`wireless_cidrs` 内的 ARP 只与已确认座位（静态或有线确认）的 MAC 配对，位置为 `declared`，从不做 AP 定位。静态条目优先；座位端口与静态配置冲突只告警不覆盖。座位绑定写入 `player_seat_bindings`（变化时关闭旧窗口）。视图有效期取 ARP / FDB 证据最早过期时刻。
+**动态选手发现（B3-R04）**：仅当 B1 采集运行时开启时运行。有线：网关 IP-MIB ARP（已确认、完整、非未来、不超过 `arp_max_age_seconds`）→ MAC → FDB 证据（确认 / 疑似，按观测时刻判定身份与端口角色）→ ifAlias `team X-Y` 座位端口；同一 IP 多个 MAC、多个确认座位、同一 MAC 超过 4 个 IP 均告警且不发现；同一 MAC 有 2–4 个 IP（电脑换了地址而网关 ARP 仍留着旧的）时，座位保持原地址，只有它不通才探测其余地址，哪个通就换到哪个，探测期间其余地址不出现在 Ping 视图、统计和告警里；已知非 up 的座位端口跳过。无线：`wireless_cidrs` 内的 ARP 只与已确认座位（静态或有线确认）的 MAC 配对，位置为 `declared`，从不做 AP 定位。静态条目优先；座位端口与静态配置冲突只告警不覆盖。座位绑定写入 `player_seat_bindings`（变化时关闭旧窗口）。视图有效期取 ARP / FDB 证据最早过期时刻。
 
 **选手发布与座位绑定栅栏（B3-R2-1）**：
 - 目标文件与绑定写入在同一提交锁内核对配置代次；旧刷新不重生成文件、不写绑定。发布前校验 Workspace 活动状态与跨域占用：同 Workspace 配置 / 自定义目标、其他 Workspace 的选手目标与动态声明、B0 设备持有者（原因 `occupied_by_configured_target` / `occupied_by_custom_target` / `held_by_other_workspace` / `occupied_by_device` / `holder_unverified`）；被占用地址不发布，条目显示 `player_target_<原因>`；校验失败则不写新文件。

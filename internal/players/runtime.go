@@ -381,7 +381,7 @@ func targetsEqual(a, b []ping.Target) bool {
 		return false
 	}
 	for i := range a {
-		if a[i].Key != b[i].Key || a[i].Team != b[i].Team || a[i].Seat != b[i].Seat || a[i].Network != b[i].Network {
+		if a[i].Key != b[i].Key || a[i].Team != b[i].Team || a[i].Seat != b[i].Seat || a[i].Network != b[i].Network || a[i].Candidate != b[i].Candidate {
 			return false
 		}
 	}
@@ -594,11 +594,12 @@ func (r *Runtime) Refresh(ctx context.Context) {
 		var prevResults []ping.Result
 		var srcErr string
 		if pv0, ok := r.Ping.Get(j.ws); ok {
-			prevResults, srcErr = pv0.Targets, pv0.SourceErrors[infra.PlayerPingJob]
+			prevResults, srcErr = withCandidates(pv0), pv0.SourceErrors[infra.PlayerPingJob]
 			if !pv0.ValidUntilTime().After(now) {
 				srcErr = "ping_view_expired"
 			}
 		}
+		r.chooseAddresses(j.ws, j.gen, j.cfg, &disc, prevResults, srcErr, now)
 		r.carryDiscovered(j.ws, j.gen, j.cfg, &disc, prevResults, srcErr, now)
 		if r.Store != nil {
 			pins, err := loadPins(ctx, r.Store, j.ws)
@@ -608,7 +609,7 @@ func (r *Runtime) Refresh(ctx context.Context) {
 			}
 			disc.Pins = pins
 		}
-		nextTargets := TargetsFromEntries(disc.Static, disc.Wired, disc.Wireless)
+		nextTargets := withCandidateTargets(TargetsFromEntries(disc.Static, disc.Wired, disc.Wireless), disc.Candidates)
 
 		// Occupancy check of every player target before it is offered to
 		// the Ping runtime or written to the file.
@@ -653,7 +654,7 @@ func (r *Runtime) Refresh(ctx context.Context) {
 		}
 
 		// Merge discovered seat ports and seat entries into BuildWithDiscovery.
-		v := BuildWithDiscovery(ctx, j.ws, j.cfg, disc, ping.ExpireResults(pv.Targets, pv.ValidUntilTime(), now), fdb, now)
+		v := BuildWithDiscovery(ctx, j.ws, j.cfg, disc, ping.ExpireResults(withCandidates(pv), pv.ValidUntilTime(), now), fdb, now)
 		vu := pv.ValidUntilTime()
 		if !disc.EarliestExp.IsZero() && disc.EarliestExp.Before(vu) {
 			vu = disc.EarliestExp

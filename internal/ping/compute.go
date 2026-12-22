@@ -51,6 +51,10 @@ type Target struct {
 	Team    int    `json:"team,omitempty"`
 	Seat    int    `json:"seat,omitempty"`
 	Network string `json:"network,omitempty"`
+	// Candidate: another address of a player's PC, probed only to find out
+	// which one answers. Its result is not part of the view (no row, no
+	// count, no alert); the players runtime reads it from Candidates.
+	Candidate bool `json:"-"`
 	// Scope: ok, or why the target's series cannot be attributed to this
 	// Workspace (held_by_other_workspace).
 	Scope string `json:"scope"`
