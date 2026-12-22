@@ -124,7 +124,6 @@ async function kioskToken(page: Page, ws = "demo"): Promise<string> {
 
 const MAIN_VIEWS: [string, string][] = [
   ["event-live", "/#/event"],
-  ["event-precheck", "/#/event?mode=precheck"],
   ["infra", "/#/infra"],
   ["diag-infra", "/#/diag?tool=infra"],
   ["ping", "/#/ping"],
@@ -236,7 +235,7 @@ test("other layouts: 64 two-layer, 64 3-3-2, 5v5, six teams", async ({ browser }
     await new Promise((r) => setTimeout(r, 12_000));
     for (const lang of (QUICK ? ["zh-CN"] : ["zh-CN", "en-US"]) as Lang[]) {
       const c = await open(browser, "1080p", lang);
-      for (const [view, route] of [["event-live", "/#/event"], ["event-precheck", "/#/event?mode=precheck"], ["admin-stage", "/#/admin?tab=stage"], ["screen-tournament", "/#/screen/tournament?ws=demo"], ["diag", "/#/diag?team=1&seat=1"]] as [string, string][])
+      for (const [view, route] of [["event-live", "/#/event"], ["admin-stage", "/#/admin?tab=stage"], ["screen-tournament", "/#/screen/tournament?ws=demo"], ["diag", "/#/diag?team=1&seat=1"]] as [string, string][])
         await shot(c, st.id, view, { route, full: view !== "screen-tournament" });
       const token = await kioskToken(c.page);
       const k = await browser.newContext({ locale: lang, viewport: SIZES["1080p"], deviceScaleFactor: 1, timezoneId: "Asia/Shanghai" });
@@ -343,7 +342,6 @@ test("after warm-up: infra WAN history and Ping trends with 15+ minutes of runti
 test("abnormal data: stale samples, no data, Prometheus down", async ({ browser }) => {
   const views: [string, string][] = [
     ["event-live", "/#/event"],
-    ["event-precheck", "/#/event?mode=precheck"],
     ["infra", "/#/infra"],
     ["ping", "/#/ping"],
     ["topology", "/#/topology"],

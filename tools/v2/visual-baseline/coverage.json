@@ -3,7 +3,6 @@
   "items": [
     {"id": "page-login", "label": "登录页（含失败态）", "match": {"view": ["login", "login-failed"]}},
     {"id": "page-event-live", "label": "赛事监控 · 比赛中", "match": {"view": "event-live"}},
-    {"id": "page-event-precheck", "label": "赛事监控 · 赛前检查", "match": {"view": "event-precheck"}},
     {"id": "page-screen-tournament", "label": "赛事大屏（全屏路由）", "match": {"view": "screen-tournament"}},
     {"id": "page-screen-infra", "label": "基础设施大屏（全屏路由）", "match": {"view": "screen-infra"}},
     {"id": "page-screen-ping", "label": "Ping 大屏（全屏路由）", "match": {"view": "screen-ping"}},

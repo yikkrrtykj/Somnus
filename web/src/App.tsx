@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { ErrorText } from "@/components/ErrorText";
-import { AlertsEntry, PrecheckEntry, ScreensEntry } from "@/components/TopEntries";
+import { AlertsEntry, ScreensEntry } from "@/components/TopEntries";
 import { LoginPage } from "@/pages/Login";
 import { KioskPage, kioskToken } from "@/pages/Kiosk";
 import { cn } from "@/lib/utils";
@@ -22,7 +22,6 @@ import { PingView } from "@/proto/views/Ping";
 import { EventLead, TournamentScreen } from "@/proto/views/Bigscreen";
 import { findLayout } from "@/live/layouts";
 import { useStage } from "@/live/tournament";
-import { ReadinessBoard } from "@/proto/views/Readiness";
 import { ControlView } from "@/proto/views/Control";
 import { HealthView } from "@/proto/views/Health";
 import { DiagnosticsView } from "@/proto/views/Diagnostics";
@@ -246,12 +245,7 @@ function Shell() {
       route.go(path, params);
     });
   const alerts = <AlertsEntry ws={ws} onOpen={leave("/diag", { tool: "alerts" })} />;
-  const pages = (
-    <>
-      <PrecheckEntry onOpen={leave("/event", { mode: "precheck" })} />
-      <ScreensEntry ws={ws} />
-    </>
-  );
+  const pages = <ScreensEntry ws={ws} />;
 
   let body: ReactNode = null;
   if (view === "infra") body = <InfraWall ws={ws} framed />;
@@ -335,30 +329,14 @@ function Shell() {
 // RC.4 D1: the immersive event page (the referees' view): the applied
 // stage (D-R01: the same source as the fullscreen screen and the Kiosk),
 // the way back to the console and the event name, nothing else. Choosing
-// the layout and positions happens in 管理 → 本场布局. The pre-check
-// (#/event?mode=precheck) opens from the console's top bar; in the live
-// view its result shows in the seats' states.
+// the layout and positions happens in 管理 → 本场布局.
 function EventView({ ws }: { ws?: string }) {
-  const route = useHashRoute();
   const stage = useStage(ws);
   const configured = findLayout(stage.data?.stage_layout)?.id ?? null;
-  const precheck = route.params.get("mode") === "precheck";
   return (
     <div className="flex h-screen flex-col overflow-hidden max-md:h-auto max-md:min-h-screen max-md:overflow-visible" data-testid="view-event" data-configured={configured ?? ""}>
       <TimeProvider locked>
-        {precheck ? (
-          <div className="flex min-h-0 flex-1 flex-col gap-1 p-1.5">
-            <div className="flex items-center gap-2 px-1">
-              <EventLead href="#/event" />
-              <span className="truncate font-semibold text-slate-100">{stage.data?.workspace_name}</span>
-            </div>
-            <div className="min-h-0 flex-1 overflow-auto">
-              <ReadinessBoard ws={ws} />
-            </div>
-          </div>
-        ) : (
-          <TournamentScreen ws={ws} lead={<EventLead />} />
-        )}
+        <TournamentScreen ws={ws} lead={<EventLead />} />
       </TimeProvider>
     </div>
   );

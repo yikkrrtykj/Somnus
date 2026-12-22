@@ -132,12 +132,12 @@ test("top navigation replaces the left navigation; views, language and URL state
   await ctx.close();
 });
 
-test("top bar entries: open alerts, pre-match check and fullscreen screens, on a laptop and a phone", async ({ browser }) => {
+test("top bar entries: open alerts and fullscreen screens, on a laptop and a phone", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
   // Below 1800 px the entries move to a second row; nothing sticks out.
   for (const width of [1920, 1440, 1280]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const id of ["top-alerts", "top-precheck", "top-screens"]) await expect(page.getByTestId(id)).toBeVisible();
+    for (const id of ["top-alerts", "top-screens"]) await expect(page.getByTestId(id)).toBeVisible();
     // The charts follow a smaller window one frame later (ResizeObserver).
     await expect(() => noOverflow(page, false)).toPass({ timeout: 5_000 });
   }
@@ -149,18 +149,14 @@ test("top bar entries: open alerts, pre-match check and fullscreen screens, on a
   await expect(page.getByTestId("top-screen-infra")).toHaveCount(0);
   await page.getByTestId("top-alerts").click();
   await expect(page.getByTestId("view-diagnostics")).toHaveAttribute("data-tool", "alerts");
-  await page.getByTestId("top-precheck").click();
-  await expect(page.getByTestId("precheck")).toBeVisible();
   await ctx.close();
   const m = await open(browser, "mobile", "zh-CN");
   await expect(m.page.getByTestId("top-alerts")).toBeVisible();
-  await expect(m.page.getByTestId("top-precheck")).toHaveCount(0);
+  await expect(m.page.getByTestId("top-screens")).toHaveCount(0);
   await m.page.getByTestId("nav-menu").click();
   await m.page.getByTestId("top-screens").click();
   await expect(m.page.getByTestId("top-screen-tournament")).toBeVisible();
   await noOverflow(m.page, false);
-  await m.page.getByTestId("top-precheck").click();
-  await expect(m.page.getByTestId("precheck")).toBeVisible();
   await m.ctx.close();
 });
 
@@ -446,7 +442,7 @@ test("event view is read-only for referees: it shows the applied layout; fullscr
   // RC.4 D1: the header holds the way back and the event name only.
   await expect(page.getByTestId("screen-title")).toHaveText(detail.data.workspace.name);
   await expect(page.getByTestId("screen-exit")).toBeVisible();
-  for (const id of ["event-mode-live", "event-mode-precheck", "workspace-select", "screen-clock", "open-screen-tournament"]) await expect(page.getByTestId(id)).toHaveCount(0);
+  for (const id of ["event-mode-live", "event-mode-precheck", "top-precheck", "workspace-select", "screen-clock", "open-screen-tournament"]) await expect(page.getByTestId(id)).toHaveCount(0);
   // No configuration on the referees' page, even for an administrator.
   for (const id of ["event-edit-order", "event-change-layout", "team-order-editor", "event-preview"]) await expect(page.getByTestId(id)).toHaveCount(0);
   await expect(page.locator("[data-testid^=layout-]")).toHaveCount(0);
@@ -467,58 +463,6 @@ test("event view is read-only for referees: it shows the applied layout; fullscr
   await v.page.goto("/#/admin?tab=stage");
   await expect(v.page.getByTestId("nav-stage")).toHaveCount(0);
   await expect(v.page.getByTestId("stage-setup")).toHaveCount(0);
-  await v.ctx.close();
-});
-
-test("pre-match check on real discovery: ready seats, offline seat with its reason, undiscovered seats never ready", async ({ browser }) => {
-  const { ctx, page } = await open(browser, "1080p", "zh-CN");
-  const layout = (await (await page.request.get("/api/v2/workspaces/demo")).json()).data.stage_layout as string;
-  const total = V1_LAYOUTS[layout].flat().length * teamSize(layout);
-  // RC.4 D1: the pre-check is no tab of the event page any more; its old
-  // deep link still opens it.
-  await page.goto("/#/event?mode=precheck");
-  const board = page.getByTestId("precheck");
-  await expect(board).toHaveAttribute("data-total", String(total));
-  await expect(board).toHaveAttribute("data-status", "valid");
-  await expect(board).toHaveAttribute("data-discovery", "static_only");
-  for (const s of ["1-1", "1-2", "2-2", "2-3"]) await expect(page.getByTestId(`precheck-seat-${s}`)).toHaveAttribute("data-readiness", "ready");
-  await expect(page.getByTestId("precheck-seat-2-1")).toHaveAttribute("data-readiness", "no_ping");
-  await expect(page.getByTestId("precheck-problem-2-1")).toContainText(STATIC_SEATS["2-1"] ?? "");
-  // Seats without a discovered player cannot be confirmed (D-R02).
-  await expect(page.getByTestId(`precheck-seat-${undiscoveredSeat(layout)}`)).toHaveAttribute("data-readiness", "unknown");
-  const ready = Number(await board.getAttribute("data-ready"));
-  expect(ready).toBeGreaterThanOrEqual(4);
-  expect(ready).toBeLessThanOrEqual(5);
-  await expect(page.getByTestId("precheck-verdict")).toContainText("未就绪");
-  // Static discovery cannot verify link state: said so.
-  await expect(page.getByTestId("precheck-unverified")).toBeVisible();
-  // D-F05 readiness chain: every layout seat is expected; an undiscovered
-  // seat stops at "discovered"; probed seats reach a valid sample (loss
-  // needs 80 % of the 300 s window, so "real loss" may still be missing);
-  // static entries are never a verified port; no source fault here.
-  await expect(page.getByTestId("precheck-stage-expected")).toHaveAttribute("data-n", String(total));
-  await expect(page.getByTestId(`precheck-seat-${undiscoveredSeat(layout)}`)).toHaveAttribute("data-stage", "discovered");
-  for (const s of ["1-1", "2-1"]) {
-    await expect(page.getByTestId(`precheck-seat-${s}`)).toHaveAttribute("data-stage", /^(real_loss|complete)$/);
-    await expect(page.getByTestId(`precheck-seat-${s}`)).toHaveAttribute("data-unverified", "true");
-    await expect(page.getByTestId(`precheck-seat-${s}`)).toHaveAttribute("data-source-fault", "false");
-  }
-  expect(Number(await page.getByTestId("precheck-stage-valid_sample").getAttribute("data-n"))).toBeGreaterThanOrEqual(5);
-  await expect(page.getByTestId("precheck-flag-source_fault")).toHaveAttribute("data-n", "0");
-  await expect(page.getByTestId(`precheck-problem-stage-${undiscoveredSeat(layout)}`)).toContainText("已发现座位");
-  // Teams in the stage order of the event layout.
-  const order = await page.getByTestId("precheck-row-0").locator("[data-testid^=precheck-team-]").evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-testid")?.split("-")[2])));
-  expect(order).toEqual(V1_LAYOUTS[layout][0]);
-  await noOverflow(page, false);
-  await shot(page, "event-precheck");
-  await page.getByTestId("screen-exit").click();
-  await expect(page.getByTestId("tournament-screen")).toBeVisible();
-  await ctx.close();
-  // A viewer (referee account without configuration rights) has the check too.
-  const v = await open(browser, "1080p", "en-US", "view");
-  await v.page.goto("/#/event?mode=precheck");
-  await expect(v.page.getByTestId("precheck-summary")).toContainText("Connected");
-  await expect(v.page.getByTestId("precheck-seat-2-1")).toHaveAttribute("data-readiness", "no_ping");
   await v.ctx.close();
 });
 
@@ -858,7 +802,6 @@ test("bilingual screenshots of every view at 1080p, 1440p, 4K and mobile", async
       const core = (await nodes(page)).find((n) => n.name === "core-1");
       for (const [name, path] of [
         ["event", "/#/event"],
-        ["event-precheck", "/#/event?mode=precheck"],
         ["admin-stage", "/#/admin?tab=stage"],
         ["infra", "/#/infra"],
         ["diag-infra", "/#/diag?tool=infra"],

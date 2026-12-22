@@ -117,7 +117,7 @@ B3 只新增 V2 代码，不修改 V1 运行时与双语补丁；V1 继续是生
 | 01 网络总览 | 已迁移：WAN/HA/Tunnel/SVI/Gateway 与 Infra 视图 | `internal/infra` 全部测试（真实 Prometheus 2.53.1 / 3.5.0）、E2E `d-views.spec.ts` | PENDING（#104、D1–D5） |
 | 02 Ping | 已迁移：固定点、历史、对比 / CSV、DNS 代次 | `internal/ping`（含真实 Prometheus）、E2E `d-views.spec.ts` | PENDING |
 | 03 延迟与选手 | 已迁移；V2 采样 profile（选手 2 s、计算 1 s、Live 500 ms）切换后显式应用，V1 默认 5 s 不变 | `internal/players`、`TestDeployLifecycle`（`scrape-profile.sh`） | PENDING |
-| 04 赛事大屏 | 已迁移（Kiosk 双语、物理舞台顺序） | `TestPreflightStageLayoutAndTeamOrder`、E2E `readiness-stages.spec.ts` | PENDING |
+| 04 赛事大屏 | 已迁移（Kiosk 双语、物理舞台顺序） | `TestPreflightStageLayoutAndTeamOrder`、E2E `d-views.spec.ts` | PENDING |
 | 05 无线 | 保留采集、AP ICMP、告警、无线选手；独立页面 / AP 拓扑节点 / FDB 定位退役；AP 自动目标发布保持关闭 | `TestVerdictAPsOutsideInfraDenominator`、`internal/infra/wireless_test.go` | PENDING |
 | 06 飞书 | 已迁移（E3）：Ping / AP / ISP 带宽 / 外网流量 / 设备资源告警与 syslog 网络事件（串线、MAC 漂移、网关 MAC、err-disable、BPDU、回环、风暴，沿用 V1 的 10 秒关联与 120 秒稳定恢复，V1 没有恢复的种类静默 3 分钟后恢复）；V2 另加 IP 地址冲突（静默 10 分钟后恢复）、交换机电源、风扇、堆叠（交换机报告恢复并稳定 120 秒后恢复；24 小时没有新日志则撤下，不发恢复）；上级离线时下级和 AP 只算进上级那张卡，断多久都一样（邻居证据过期后按断开前最后已知的接线判断，AP 按最后学到它的交换机判断，只用于合并告警、不恢复 AP 定位展示），上级恢复后 30–60 秒仍不通的下级才单独告警（V1 立即告警）；持续 / 恢复、去重、退避重试、审计测试；影子模式只记录 | `internal/notify`、`internal/syslog`、E2E `alerts.spec.ts` | PENDING；未向任何真实飞书群发送 |
 | 07 配置控制台 | 已迁移（C）：草稿、Diff、预检、Apply、恢复 | `internal/wsconfig`、E2E `cr05.spec.ts` | PENDING |

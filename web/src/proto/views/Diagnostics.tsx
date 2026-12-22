@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { findLayout, teamName, withTeamSize } from "@/live/layouts";
 import { domainView, useLive, useNow } from "@/live/live";
 import { flatten, outages as findOutages, useHistory, windowOf } from "@/live/history";
-import type { PlayersView } from "@/live/readiness";
+import type { PlayersView } from "@/live/players";
 import { useStage } from "@/live/tournament";
 import { DataState } from "./Bigscreen";
 import { AlertsPanel } from "./Alerts";

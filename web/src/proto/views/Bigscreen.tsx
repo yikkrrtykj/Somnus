@@ -845,7 +845,7 @@ export function TournamentScreen({ ws, kiosk, lead, preview }: { ws?: string; ki
 
 // RC.4 D1: the way back to the console and the fullscreen switch (hidden
 // while fullscreen), the only controls of the event page.
-export function EventLead({ href = "#/infra" }: { href?: string }) {
+export function EventLead() {
   const { t } = useTranslation();
   const [full, setFull] = useState(!!document.fullscreenElement);
   useEffect(() => {
@@ -856,7 +856,7 @@ export function EventLead({ href = "#/infra" }: { href?: string }) {
   if (full) return null;
   return (
     <span className="inline-flex shrink-0 items-center gap-1">
-      <a className="inline-flex h-7 items-center gap-1 px-2 text-xs text-slate-300 hover:bg-bg-2" href={href} data-testid="screen-exit">
+      <a className="inline-flex h-7 items-center gap-1 px-2 text-xs text-slate-300 hover:bg-bg-2" href="#/infra" data-testid="screen-exit">
         <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
         {t("proto.screen.back")}
       </a>
