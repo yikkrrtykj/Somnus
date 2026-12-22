@@ -18,7 +18,6 @@ import { TimeProvider, useHashRoute } from "@/proto/time";
 import { ScaleContext, useScreenScale } from "@/proto/scale";
 import { TimePicker } from "@/proto/ui";
 import { HomeView } from "@/proto/views/Home";
-import { InfraView } from "@/proto/views/Infra";
 import { InfraWall } from "@/proto/views/InfraWall";
 import { PingView } from "@/proto/views/Ping";
 import { EventLead, TournamentScreen } from "@/proto/views/Bigscreen";
