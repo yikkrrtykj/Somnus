@@ -816,7 +816,7 @@ const enUS: Messages = {
       main: "Main navigation",
       menu: "Menu",
       event: "Event",
-      home: "Home",
+      infra: "Infra",
       ping: "Ping",
       topology: "Topology",
       diag: "Diagnostics",
@@ -847,8 +847,6 @@ const enUS: Messages = {
     infra: {
       faultDown: "Down",
       faultSlow: "Slow",
-      downFor: "down for {{time}}",
-      faultMore: "{{n}} more, see all",
       showNormal: "Show {{n}} normal devices",
       foldNormal: "Hide {{n}} normal devices",
       lineProbe: "Gateway probe",

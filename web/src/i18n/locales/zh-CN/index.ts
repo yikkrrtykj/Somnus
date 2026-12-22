@@ -816,7 +816,7 @@ const zhCN = {
       main: "主导航",
       menu: "菜单",
       event: "赛事监控",
-      home: "首页",
+      infra: "基础设施",
       ping: "Ping",
       topology: "拓扑",
       diag: "诊断",
@@ -847,8 +847,6 @@ const zhCN = {
     infra: {
       faultDown: "不通",
       faultSlow: "变慢",
-      downFor: "断了 {{time}}",
-      faultMore: "还有 {{n}} 个，看全部",
       showNormal: "展开 {{n}} 台正常设备",
       foldNormal: "收起 {{n}} 台正常设备",
       lineProbe: "网关探测",

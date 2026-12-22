@@ -109,7 +109,7 @@ async function noTruncation(page: Page, selector: string) {
 
 test("top navigation replaces the left navigation; views, language and URL state are kept", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
-  for (const v of ["home", "event", "ping", "topology", "diag", "admin", "health"]) await expect(page.getByTestId(`top-${v}`)).toBeVisible();
+  for (const v of ["infra", "event", "ping", "topology", "diag", "admin", "health"]) await expect(page.getByTestId(`top-${v}`)).toBeVisible();
   await expect(page.locator("aside nav, nav[aria-orientation=vertical]")).toHaveCount(0);
   // Ping selection and a history range survive a language switch.
   await page.getByTestId("top-ping").click();
@@ -122,7 +122,7 @@ test("top navigation replaces the left navigation; views, language and URL state
   await page.getByTestId("language-select").click();
   await page.getByTestId("language-select-en-US").click();
   await expect(page.getByTestId("top-ping")).toHaveText(/Ping/);
-  await expect(page.getByTestId("top-home")).toHaveText(/Home/);
+  await expect(page.getByTestId("top-infra")).toHaveText(/Infra/);
   expect(page.url()).toBe(url);
   await expect(page.getByTestId("time-picker")).toHaveAttribute("data-mode", "history");
   await expect(page.getByTestId("ping-stats").locator("tbody tr")).toHaveCount(2);
@@ -134,7 +134,6 @@ test("top navigation replaces the left navigation; views, language and URL state
 
 test("top bar entries: open alerts, pre-match check and fullscreen screens, on a laptop and a phone", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
-  await page.goto("/#/ping");
   // Below 1800 px the entries move to a second row; nothing sticks out.
   for (const width of [1920, 1440, 1280]) {
     await page.setViewportSize({ width, height: 900 });
@@ -154,7 +153,6 @@ test("top bar entries: open alerts, pre-match check and fullscreen screens, on a
   await expect(page.getByTestId("precheck")).toBeVisible();
   await ctx.close();
   const m = await open(browser, "mobile", "zh-CN");
-  await m.page.goto("/#/ping");
   await expect(m.page.getByTestId("top-alerts")).toBeVisible();
   await expect(m.page.getByTestId("top-precheck")).toHaveCount(0);
   await m.page.getByTestId("nav-menu").click();
@@ -168,7 +166,7 @@ test("top bar entries: open alerts, pre-match check and fullscreen screens, on a
 
 test("Infra on real data: configured lines without a traffic source are unknown (never zero), device Ping from the runtime, HA and gateways", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
-  await page.goto("/#/infra");
+  await page.goto("/#/diag?tool=infra");
   await expect(page.getByTestId("view-infra")).toHaveAttribute("data-status", "valid");
   for (const id of ["manual:ISP-A", "manual:ISP-B"]) {
     // Unbound line (no WAN interface identity): no samples, not zero.
@@ -219,39 +217,34 @@ test("Infra on real data: configured lines without a traffic source are unknown 
   await ctx.close();
 });
 
-test("Home: what is unreachable in one line, then the way to every page; no monitoring content; computer and phone", async ({ browser }) => {
-  for (const size of ["1080p", "mobile"] as const) {
-    const { ctx, page } = await open(browser, size, "zh-CN");
-    await page.goto("/");
-    await expect(page.getByTestId("view-home")).toBeVisible();
-    const faults = page.getByTestId("home-faults");
-    await expect(faults.locator("li")).toHaveCount(1);
-    await expect(faults).toContainText("log-server");
-    await expect(faults).toContainText("192.0.2.60");
-    await expect(page.getByTestId("view-home").locator(".uplot")).toHaveCount(0);
-    for (const kind of ["tournament", "infra", "ping"]) await expect(page.getByTestId(`home-screen-${kind}`)).toHaveAttribute("href", `#/screen/${kind}?ws=demo`);
-    // The page's own buttons are not repeated in the top bar.
-    await expect(page.getByTestId("top-precheck")).toHaveCount(0);
-    await expect(page.getByTestId("top-screens")).toHaveCount(0);
-    await expect(page.getByTestId("home-admin")).toBeInViewport();
-    await noOverflow(page, false);
-    await shot(page, `home-${size}-zh-CN`);
-    const [screen] = await Promise.all([ctx.waitForEvent("page"), page.getByTestId("home-screen-infra").click()]);
-    await expect(screen.getByTestId("screen-infra")).toBeVisible();
-    await screen.close();
-    await page.getByTestId("home-precheck").click();
-    await expect(page.getByTestId("precheck")).toBeVisible();
-    await page.goto("/#/home");
-    await page.getByTestId("home-diag").click();
-    await expect(page.getByTestId("view-diagnostics")).toBeVisible();
-    await ctx.close();
-  }
+test("the console opens on the infrastructure screen under its menu, without entry cards; a phone lists the switches before the traffic", async ({ browser }) => {
+  const { ctx, page } = await open(browser, "1080p", "zh-CN");
+  await page.goto("/");
+  await expect(page.getByTestId("view-infra")).toHaveAttribute("data-status", "valid");
+  await expect(page.getByTestId("top-infra")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("wall-switches")).toBeVisible();
+  await expect(page.getByTestId("wall-gateways")).toContainText("log-server");
+  // The screen shows its own fixed 15 minutes.
+  await expect(page.getByTestId("time-picker")).toHaveCount(0);
+  await noOverflow(page, false);
+  await shot(page, "infra-landing-1080p-zh-CN");
+  await ctx.close();
+  const m = await open(browser, "mobile", "zh-CN");
+  await m.page.goto("/#/infra");
+  const list = await m.page.getByTestId("wall-switches").boundingBox();
+  const traffic = await m.page.getByTestId("wall-traffic").boundingBox();
+  expect(list && traffic && list.y < traffic.y).toBe(true);
+  // The names keep their room next to the numbers.
+  const row = m.page.getByTestId("wall-gateways").locator("tbody tr", { hasText: "log-server" }).locator("td").first();
+  expect(await row.locator("span.truncate").evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+  await noOverflow(m.page, false);
+  await shot(m.page, "infra-landing-mobile-zh-CN", true);
+  await m.ctx.close();
 });
 
-test("Infra page in the diagnostics: the old address opens it, faults first in their list, a phone folds the normal devices", async ({ browser }) => {
+test("lines and devices in the diagnostics: faults first in their list, a phone folds the normal devices", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
-  await page.goto("/#/infra?wanh=none");
-  await expect(page).toHaveURL(/#\/diag\?wanh=none&tool=infra$/);
+  await page.goto("/#/diag?tool=infra");
   await expect(page.getByTestId("diag-tab-infra")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("view-infra")).toHaveAttribute("data-status", "valid");
   // In its list the slow switch stands before the normal one.
@@ -262,7 +255,6 @@ test("Infra page in the diagnostics: the old address opens it, faults first in t
   await expect(uptime).toBeHidden();
   await page.getByTestId(`device-${key("core-1")}`).locator("summary").click();
   await expect(uptime).toBeVisible();
-  // Another tool, then back: the tab is in the address.
   await page.getByTestId("diag-tab-dhcp").click();
   await expect(page.getByTestId("view-infra")).toHaveCount(0);
   await ctx.close();
@@ -384,7 +376,7 @@ async function tournamentLayouts(browser: Browser, sess: Awaited<ReturnType<type
         await expect(page.getByTestId("screen-source")).toBeHidden();
         // RC.4 D1: no navigation, Workspace switcher or product title.
         await expect(page.getByTestId("workspace-select")).toHaveCount(0);
-        await expect(page.getByTestId("top-home")).toHaveCount(0);
+        await expect(page.getByTestId("top-infra")).toHaveCount(0);
         // UX-05: the seat text scales with the screen (it was capped at 18px).
         const seatPx = await page.getByTestId("seat-1-1").locator("a, div").first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
         if (size === "4k") expect(seatPx).toBeGreaterThan(24);
@@ -698,7 +690,7 @@ test("infra and Ping fullscreen screens: no navigation, LIVE locked, no overflow
       for (const kind of ["infra", "ping"]) {
         await page.goto(`/#/screen/${kind}?lang=${lang}`);
         await expect(page.getByTestId(`screen-${kind}`)).toBeVisible();
-        await expect(page.getByTestId("top-home")).toHaveCount(0);
+        await expect(page.getByTestId("top-infra")).toHaveCount(0);
         await noOverflow(page, false);
         await shot(page, `screen-${kind}-${size}-${lang}`);
       }
@@ -861,8 +853,8 @@ test("bilingual screenshots of every view at 1080p, 1440p, 4K and mobile", async
         ["event", "/#/event"],
         ["event-precheck", "/#/event?mode=precheck"],
         ["admin-stage", "/#/admin?tab=stage"],
-        ["home", "/#/home"],
-        ["infra", "/#/diag?tool=infra"],
+        ["infra", "/#/infra"],
+        ["diag-infra", "/#/diag?tool=infra"],
         ["ping", `/#/ping?sel=${key("core-1")},${key("stage-b")}`],
         ["topology", `/#/topology?node=${core?.id ?? ""}`],
         ["diag", "/#/diag?team=2&seat=1"],

@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation, I18nextProvider } from "react-i18next";
-import { Activity, House, LogOut, Menu, Network, Radar, Shield, Stethoscope, Trophy, Maximize, X } from "lucide-react";
+import { Activity, Gauge, LogOut, Menu, Network, Radar, Shield, Stethoscope, Trophy, Maximize, X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Preferences, type Workspace } from "@/lib/api";
 import { screenWorkspace } from "@/lib/screen";
@@ -17,7 +17,6 @@ import { cn } from "@/lib/utils";
 import { TimeProvider, useHashRoute } from "@/proto/time";
 import { ScaleContext, useScreenScale } from "@/proto/scale";
 import { TimePicker } from "@/proto/ui";
-import { HomeView } from "@/proto/views/Home";
 import { InfraWall } from "@/proto/views/InfraWall";
 import { PingView } from "@/proto/views/Ping";
 import { EventLead, TournamentScreen } from "@/proto/views/Bigscreen";
@@ -32,9 +31,9 @@ import { DiagnosticsView } from "@/proto/views/Diagnostics";
 // first load small. It is still served from the embedded bundle (offline).
 const TopologyView = lazy(() => import("@/proto/views/Topology").then((m) => ({ default: m.TopologyView })));
 
-type View = "home" | "event" | "ping" | "topology" | "diag" | "admin" | "health";
+type View = "event" | "infra" | "ping" | "topology" | "diag" | "admin" | "health";
 const VIEWS: { id: View; icon: typeof Activity }[] = [
-  { id: "home", icon: House },
+  { id: "infra", icon: Gauge },
   { id: "event", icon: Trophy },
   { id: "ping", icon: Activity },
   { id: "topology", icon: Network },
@@ -119,7 +118,7 @@ function ScreenFrame({ kind, ws: wsParam }: { kind: string; ws?: string }) {
           {t("proto.screen.enterFullscreen")}
         </span>
       </button>
-      <a className="rounded border border-bg-3 bg-bg-1 px-1.5 py-0.5 text-xs text-slate-300" href={`#/${kind === "ping" ? "ping" : "home"}`} data-testid="screen-exit">
+      <a className="rounded border border-bg-3 bg-bg-1 px-1.5 py-0.5 text-xs text-slate-300" href={`#/${kind === "ping" ? "ping" : "infra"}`} data-testid="screen-exit">
         {t("proto.screen.exit")}
       </a>
     </span>
@@ -201,7 +200,7 @@ function Shell() {
     setDirty(false);
     fn();
   };
-  const view: View = (VIEWS.find((v) => `/${v.id}` === route.path)?.id ?? "home") as View;
+  const view: View = (VIEWS.find((v) => `/${v.id}` === route.path)?.id ?? "infra") as View;
   // Permissions are enforced by the server per request (roles); a page the
   // role may not read shows its denied state, the navigation hides nothing.
   const go = (v: View) =>
@@ -247,8 +246,7 @@ function Shell() {
       route.go(path, params);
     });
   const alerts = <AlertsEntry ws={ws} onOpen={leave("/diag", { tool: "alerts" })} />;
-  // The home page has these as its own buttons.
-  const pages = view === "home" ? null : (
+  const pages = (
     <>
       <PrecheckEntry onOpen={leave("/event", { mode: "precheck" })} />
       <ScreensEntry ws={ws} />
@@ -256,7 +254,7 @@ function Shell() {
   );
 
   let body: ReactNode = null;
-  if (view === "home") body = <HomeView ws={ws} />;
+  if (view === "infra") body = <InfraWall ws={ws} framed />;
   else if (view === "ping") body = <PingView ws={ws} />;
   else if (view === "topology") body = (
       <Suspense fallback={<p className="p-2 text-xs text-slate-400">{t("common.loading")}</p>}>
@@ -270,7 +268,7 @@ function Shell() {
   // RC.4 D1: the event page is immersive: no navigation, no Workspace
   // switcher, no product title (the way back is its own header button).
   if (view === "event") return <EventView ws={ws} />;
-  const timeVisible = view !== "home" && view !== "admin" && view !== "health";
+  const timeVisible = view !== "infra" && view !== "admin" && view !== "health";
   return (
     <TimeProvider>
       <div className="flex min-h-screen flex-col">
@@ -324,11 +322,11 @@ function Shell() {
           {!wide && menu ? (
             <div className="grid gap-2 border-t border-bg-3 px-3 py-2">
               {navButtons}
-              {pages ? <div className="flex flex-wrap gap-2 border-t border-bg-3 pt-2">{pages}</div> : null}
+              <div className="flex flex-wrap gap-2 border-t border-bg-3 pt-2">{pages}</div>
             </div>
           ) : null}
         </header>
-        <main className="w-full min-w-0 flex-1 p-2">{body}</main>
+        <main className={cn("w-full min-w-0 flex-1", view === "infra" ? "flex flex-col" : "p-2")}>{body}</main>
       </div>
     </TimeProvider>
   );
