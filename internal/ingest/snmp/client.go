@@ -58,7 +58,8 @@ func (c Credentials) Validate() error {
 type Limits struct {
 	// RequestTimeout bounds one PDU attempt.
 	RequestTimeout time.Duration
-	// Retries per PDU (V1 uses 0).
+	// Retries per PDU. V1 uses 0; one repeat keeps a single lost UDP
+	// packet from failing a whole read.
 	Retries int
 	// MaxRepetitions of a GETBULK (V1 snmp.yml uses 25).
 	MaxRepetitions uint32
@@ -77,13 +78,13 @@ type Limits struct {
 // DefaultMaxFDBRows bounds one forwarding-table read (a core switch).
 const DefaultMaxFDBRows = 50000
 
-// DefaultLimits mirror V1 (timeout 2 s, retries 0, 25 repetitions). A
+// DefaultLimits mirror V1 (timeout 2 s, 25 repetitions) with one retry. A
 // complete FDB read of DefaultMaxFDBRows fits them: each of its two column
 // walks is one walk of up to DefaultMaxFDBRows rows, and the step and
 // request budgets hold it even when an agent's tooBig halves the
 // repetitions twice (25 -> 6).
 func DefaultLimits() Limits {
-	return Limits{RequestTimeout: 2 * time.Second, Retries: 0, MaxRepetitions: 25, MaxOIDsPerGet: 16,
+	return Limits{RequestTimeout: 2 * time.Second, Retries: 1, MaxRepetitions: 25, MaxOIDsPerGet: 16,
 		MaxRowsPerWalk: DefaultMaxFDBRows, MaxStepsPerWalk: 9000, MaxRequests: 20000, MaxResponseBytes: 32 << 20}
 }
 

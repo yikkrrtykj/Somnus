@@ -175,7 +175,7 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 | `monitor_custom_target_dir` | 空（从不写） | 绝对路径；不得与 V1 目标目录重叠 | V2 自定义 Ping file_sd 目录；还需该 Workspace `custom.publish=true` |
 | `monitor_player_target_dir` | 空（从不写） | 绝对路径；不得与自定义 Ping、`infra_ap_target_dir` 或 V1 目标目录重叠 | 选手 Ping file_sd 目录（B3-R04）；只写 `player-ping` 目标（静态、有线 ARP+FDB、无线 ARP），从不写 AP 目标；无线选手不做 AP 定位，B2 无线 / AP 目标发布门禁不变 |
 | `sse_max_connections` | 256 | 1–10000 | 进程级 SSE 连接上限（超出 429） |
-| `sse_max_per_principal` | 8 | 1–max | 每主体 SSE 连接上限 |
+| `sse_max_per_principal` | 32 | 1–max | 每主体 SSE 连接上限 |
 | `sse_max_per_workspace` | 64 | 1–4096 | 每 Workspace SSE 连接上限（超出 429，B3-R05） |
 | `sse_max_event_bytes` | 2 MiB | 4 KiB–16 MiB | 单个事件编码上限；超出只发 `resync`（`event_too_large`），不发截断数据 |
 | `sse_heartbeat` | 15 s | 1 s–1 m | 心跳注释 |

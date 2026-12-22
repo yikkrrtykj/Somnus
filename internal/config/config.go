@@ -273,7 +273,7 @@ func Default() Config {
 
 		InfraRefreshInterval:   Duration(5 * time.Second),
 		MonitorRefreshInterval: Duration(time.Second),
-		SSEMaxConnections:      256, SSEMaxPerPrincipal: 8, SSEMaxPerWorkspace: 64, SSEMaxEventBytes: 2 << 20,
+		SSEMaxConnections:      256, SSEMaxPerPrincipal: 32, SSEMaxPerWorkspace: 64, SSEMaxEventBytes: 2 << 20,
 		SSEHeartbeat: Duration(15 * time.Second), SSERevalidateInterval: Duration(5 * time.Second),
 		IPerfPath: "iperf3", IPerfTimeout: Duration(90 * time.Second),
 		DHCPStepTimeout: Duration(8 * time.Second), DHCPTotalTimeout: Duration(45 * time.Second),
