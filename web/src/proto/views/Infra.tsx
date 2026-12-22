@@ -536,7 +536,18 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
   const down = screen ? [] : faultRows("critical");
   const slow = screen ? [] : faultRows("degraded");
   // What the banner already says is not repeated as a reason.
-  const reasons = down.length || slow.length ? allReasons.filter((r) => !/^(gateway:|gateway_down:|isp_gateway_down:)/.test(r.code)) : allReasons;
+  // Only that: a gateway the banner does not name (its device answers Ping,
+  // or its state is unknown) keeps its reason.
+  const isNamed = (g?: Gateway) => {
+    const st = pingState(g?.state);
+    return !!g?.address && (st === "critical" ? down : st === "degraded" ? slow : []).some((f) => f.address === g.address);
+  };
+  const badGateways = (s.gateways ?? []).filter((g) => pingState(g.state) !== "normal");
+  const reasons = allReasons.filter((r) => {
+    if (r.code.startsWith("gateway_down:")) return !isNamed(badGateways.find((g) => `gateway_down:${g.id}` === r.code));
+    if (r.code.startsWith("isp_gateway_down:")) return !down.some((f) => f.key === `wan-${r.code.slice("isp_gateway_down:".length)}`);
+    return !(/^gateway:(degraded|down)/.test(r.code) && badGateways.length && badGateways.every(isNamed));
+  });
   const lineCols = lines.length <= 1 ? "grid-cols-1" : lines.length === 2 ? "grid-cols-1 lg:grid-cols-2" : lines.length === 3 ? "grid-cols-1 lg:grid-cols-3" : "grid-cols-1 lg:grid-cols-2 2xl:grid-cols-4";
   return (
     <div className={cn("grid gap-2", screen ? "p-2" : "")} data-testid="view-infra" data-status={iv.status}>

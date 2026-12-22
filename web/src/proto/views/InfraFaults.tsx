@@ -26,7 +26,9 @@ const MAX_SHOWN = 9;
 export function FaultBanner({ ws, down, slow }: { ws?: string; down: Fault[]; slow: Fault[] }) {
   const { t, i18n } = useTranslation();
   const now = useNow(1000);
-  const alerts = useAlerts(ws);
+  // Every open alert, not the first page: the longest outage is the oldest.
+  // Asked for only while something is down.
+  const alerts = useAlerts(down.length ? ws : undefined, 500);
   if (!down.length && !slow.length) return null;
   // Since when, from the target's open alert. Without one (just now, or
   // alerting is off) no time is shown.
