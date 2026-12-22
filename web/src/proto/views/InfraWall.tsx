@@ -258,7 +258,7 @@ function TrafficCell({ c, height, small, since }: { c: Cell; height: number; sma
     </span>
   );
   return (
-    <section className={cn("flex min-w-0 flex-col rounded-md border-2 bg-bg-1 px-4 pb-1 pt-2.5", c.broken ? "border-state-critical" : "border-bg-3")} data-testid={c.testId} data-state={c.broken ? "critical" : failed ? "unknown" : "normal"}>
+    <section className={cn("flex min-w-0 flex-col rounded-md border-2 bg-bg-1 px-4 pb-1 pt-2.5", c.broken ? "border-state-critical" : "border-transparent")} data-testid={c.testId} data-state={c.broken ? "critical" : failed ? "unknown" : "normal"}>
       <div className="flex items-baseline gap-2">
         <h2 className="truncate text-[1.375rem] font-semibold leading-tight text-slate-50">{c.name}</h2>
         <span className="shrink-0 text-base text-slate-400">{c.sub}</span>
@@ -290,9 +290,9 @@ function TrafficCell({ c, height, small, since }: { c: Cell; height: number; sma
   );
 }
 
-function Section({ title, summary, extra, children, testId, bad }: { title: string; summary?: ReactNode; extra?: ReactNode; children: ReactNode; testId: string; bad?: boolean }) {
+function Section({ title, summary, extra, children, testId }: { title: string; summary?: ReactNode; extra?: ReactNode; children: ReactNode; testId: string }) {
   return (
-    <section className={cn("min-w-0 rounded-md border-2 bg-bg-1 px-5 py-3.5", bad ? "border-state-critical" : "border-bg-3")} data-testid={testId}>
+    <section className="min-w-0 rounded-md bg-bg-1 px-5 py-3.5" data-testid={testId}>
       <header className="mb-2 flex flex-wrap items-baseline gap-x-4">
         <h2 className="text-[1.375rem] font-semibold text-slate-50">{title}</h2>
         {summary}
@@ -321,7 +321,6 @@ function Switches({ rows, room, downSince, loaded, ap }: { rows: Row[]; room: nu
     <Section
       testId="wall-switches"
       title={t("proto.wall.switches")}
-      bad={down.length > 0}
       summary={
         rows.length ? (
           <span className="flex flex-wrap items-baseline gap-x-4 text-lg font-semibold" data-testid="wall-switches-summary" data-down={down.length}>
@@ -389,7 +388,7 @@ function Gateways({ rows, room, downSince, firstFirewall }: { rows: Row[]; room:
   const shown = rows.length <= room ? rows : rows.slice(0, Math.max(must, room - 1));
   const num = "py-[0.4375rem] pl-4 text-right tabular-nums";
   return (
-    <Section testId="wall-gateways" title={t("proto.wall.gateways")} bad={rows.some((r) => r.state === "critical")}>
+    <Section testId="wall-gateways" title={t("proto.wall.gateways")}>
       <table className="w-full table-fixed text-lg">
         <thead>
           <tr className="text-base text-slate-400">
