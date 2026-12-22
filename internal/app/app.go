@@ -83,6 +83,7 @@ type App struct {
 	Syslog          *syslogRuntime
 	Loaded          wsconfig.Tracker
 	last            lastApplied
+	dhcpWatch       dhcpWatch
 	infraPingDir    *ping.InfraTargetDir
 	snmpTargetDir   *infra.SNMPTargetDir
 	windowSync      func(context.Context, []ping.Config, time.Time) error
@@ -371,6 +372,14 @@ func (a *App) Serve(ctx context.Context, ready func(addr string)) error {
 		go func() {
 			defer workers.Done()
 			a.runFeishuBot(background)
+		}()
+	}
+	// Beside V1 (shadow mode) no unattended login to the DHCP server.
+	if a.DHCP != nil && !a.Config.ShadowMode {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			a.runDHCPWatch(background)
 		}()
 	}
 	go func() {
