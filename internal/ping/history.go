@@ -1110,16 +1110,53 @@ func (h *Historian) segment(ctx context.Context, t Target, w Window, interval ti
 	return seg, nil
 }
 
+// maxRenames bounds how often a target's name can have changed in one read.
+const maxRenames = 8
+
+// hasAmbiguousSeries reports two sources for one target: series of the same
+// metric that differ in more than the name shown, or are scraped side by
+// side. A target that was renamed (a switch gets its name once SNMP answers)
+// leaves one series behind per name, one after the other: that is one
+// history, not two.
 func hasAmbiguousSeries(raw []prom.RawSeries) bool {
-	counts := map[string]int{}
-	for _, s := range raw {
+	type sample struct {
+		t      float64
+		series int
+	}
+	source, samples := map[string]string{}, map[string][]sample{}
+	for i, s := range raw {
 		name := s.Labels["__name__"]
 		if name == "probe_icmp_duration_seconds" && s.Labels["phase"] != "rtt" {
 			continue
 		}
-		counts[name]++
-		if counts[name] > 1 {
+		var id []string
+		for k, v := range s.Labels {
+			switch k {
+			case "instance", "display_name", "custom_group":
+			default:
+				id = append(id, k+"\x00"+v)
+			}
+		}
+		sort.Strings(id)
+		src := strings.Join(id, "\x01")
+		if have, ok := source[name]; ok && have != src {
 			return true
+		}
+		source[name] = src
+		for _, p := range s.Samples {
+			samples[name] = append(samples[name], sample{p.T, i})
+		}
+	}
+	for _, all := range samples {
+		sort.Slice(all, func(i, j int) bool { return all[i].t < all[j].t })
+		changes := 0
+		for i := 1; i < len(all); i++ {
+			if all[i].series != all[i-1].series {
+				changes++
+			}
+			if changes > maxRenames || all[i].series != all[i-1].series && all[i].t == all[i-1].t {
+				return true
+			}
 		}
 	}
 	return false
