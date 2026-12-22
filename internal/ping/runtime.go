@@ -1097,13 +1097,7 @@ func (r *Runtime) applyLiveWindows(ctx context.Context, ws string, ts []Target, 
 // computation considers: older ones end before any live sample window.
 const liveWindowLookback = time.Hour
 
-// resultValidity sets each result's ValidUntil (B3-R2-4) to the earliest
-// of the view cap, its binding validity or DNS TTL and, when it has a
-// sample, the newest sample time plus the target's fresh age; a rebuilt
-// view never renews an old sample. The view is valid until the earliest
-// limit of a result that is still valid now (a result already past its
-// limit is reported stale by the computation and does not shorten the
-// view), and never before now.
+// splitCandidates takes the candidate results out of all (all is reused).
 func splitCandidates(all []Result) (results, candidates []Result) {
 	results = all[:0]
 	for _, r := range all {
@@ -1116,6 +1110,13 @@ func splitCandidates(all []Result) (results, candidates []Result) {
 	return results, candidates
 }
 
+// resultValidity sets each result's ValidUntil (B3-R2-4) to the earliest
+// of the view cap, its binding validity or DNS TTL and, when it has a
+// sample, the newest sample time plus the target's fresh age; a rebuilt
+// view never renews an old sample. The view is valid until the earliest
+// limit of a result that is still valid now (a result already past its
+// limit is reported stale by the computation and does not shorten the
+// view), and never before now.
 func resultValidity(results []Result, limits map[string]time.Time, cap, now time.Time) time.Time {
 	view := cap
 	for i := range results {

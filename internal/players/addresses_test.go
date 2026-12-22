@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
 )
 
 // step shows the gateway's ARP (ips, all with the PC's MAC), the addresses
@@ -109,6 +111,43 @@ func TestSeatOfflineWithTwoAddresses(t *testing.T) {
 	}
 	g.step(both, gIP2)
 	g.wantSeat(StatusOnline, gIP2)
+}
+
+// The PC took a new address, then its cable is pulled: the gateway still
+// lists both addresses. The old one is not a move: the seat stays red for
+// the grace like any other. An address nobody saw before is a move.
+func TestUnpluggedPCWithTwoAddressesKeepsTheRedGrace(t *testing.T) {
+	both := []string{gIP1, gIP2}
+	unplug := func() *graceRig {
+		g := newGraceRig(t, graceCfg)
+		for range 3 {
+			g.step(both, gIP2)
+		}
+		g.wantSeat(StatusOnline, gIP2)
+		ok := g.now
+		g.at(5 * time.Second)
+		g.fdb.byMAC = map[string][]collect.FDBEvidenceLocation{}
+		g.ping.res = map[string]graceRes{gIP2: {1, 1, "down", []time.Time{ok}}}
+		return g
+	}
+	g := unplug()
+	g.refresh()
+	g.wantSeat(StatusOffline, gIP2)
+	g.at(5 * time.Second)
+	g.refresh()
+	g.wantSeat(StatusOffline, gIP2)
+	g.at(5 * time.Minute)
+	g.refresh()
+	if st, _ := g.seat(1, 1); st != StatusNotDiscovered {
+		t.Fatalf("after the grace: %s", st)
+	}
+
+	g = unplug()
+	g.arp.rows = append(g.arp.rows, collect.ARPEvidenceEntry{Address: "192.0.2.2", IP: "10.10.9.9", MAC: gMAC1, ObservedAt: g.now, Confirmed: true})
+	g.refresh()
+	if g.published(gIP2) {
+		t.Fatal("kept after the PC moved to a new address elsewhere")
+	}
 }
 
 // A MAC with many addresses is not a player's PC.

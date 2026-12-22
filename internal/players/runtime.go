@@ -190,6 +190,9 @@ type seenEntry struct {
 	// mac is the MAC the address had when it was found: a retained entry
 	// ends as soon as current ARP shows another MAC for the address.
 	mac string
+	// macAddrs are the addresses that MAC had then (a new lease beside the
+	// old one): only another address than these means it moved.
+	macAddrs []string
 }
 
 // okRec is the trusted success record of one identity: since is when a
@@ -842,11 +845,11 @@ func (r *Runtime) carryDiscovered(ws string, gen int64, c Config, disc *Discover
 			track(e)
 		}
 	}
-	for _, e := range disc.Wired {
-		next[e.Address] = seenEntry{e: e, at: now, mac: macOf(e.Address)}
-	}
-	for _, e := range disc.Wireless {
-		next[e.Address] = seenEntry{e: e, at: now, mac: macOf(e.Address)}
+	for _, es := range [][]Entry{disc.Wired, disc.Wireless} {
+		for _, e := range es {
+			mac := macOf(e.Address)
+			next[e.Address] = seenEntry{e: e, at: now, mac: mac, macAddrs: macAt[mac]}
+		}
 	}
 	keys := make([]string, 0, len(prev))
 	for a := range prev {
@@ -884,7 +887,7 @@ func (r *Runtime) carryDiscovered(ws string, gen int64, c Config, disc *Discover
 		}
 		moved := false
 		for _, other := range macAt[p.mac] {
-			moved = moved || (p.mac != "" && other != a)
+			moved = moved || (p.mac != "" && other != a && !slices.Contains(p.macAddrs, other))
 		}
 		if moved {
 			disc.Revoked++
