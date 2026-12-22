@@ -101,12 +101,16 @@ type Service struct {
 	MaxConcurrent int
 	LeaseDuration time.Duration
 
+	// SeenPath keeps the seen keys over a restart ("": not kept).
+	SeenPath string
+
 	mu     sync.Mutex
 	states map[string]map[string]State
-	// seen: keys observed OK per Workspace since the process started
-	// (GateSeen, V1 DEVICE_DOWN_REQUIRE_SEEN_UP keeps the same memory).
-	seen  map[string]map[string]bool
-	stats Stats
+	// seen: keys observed OK per Workspace since the process started, or
+	// shortly before it (GateSeen, seen.go).
+	seen      map[string]map[string]bool
+	seenSaved time.Time
+	stats     Stats
 }
 
 // Stats are process counters (System Health).
@@ -242,7 +246,30 @@ func (s *Service) Tick(ctx context.Context, now time.Time) error {
 	if err := s.Dispatch(ctx, now); err != nil {
 		errs = append(errs, err)
 	}
+	if err := s.keepSeen(now); err != nil {
+		errs = append(errs, fmt.Errorf("seen devices not stored: %w", err))
+	}
 	return errors.Join(errs...)
+}
+
+// keepSeen stores the seen keys every seenSaveInterval.
+func (s *Service) keepSeen(now time.Time) error {
+	s.mu.Lock()
+	if s.SeenPath == "" || s.seen == nil || now.Sub(s.seenSaved) < seenSaveInterval {
+		s.mu.Unlock()
+		return nil
+	}
+	s.seenSaved = now
+	all := make(map[string][]string, len(s.seen))
+	for ws, keys := range s.seen {
+		xs := make([]string, 0, len(keys))
+		for k := range keys {
+			xs = append(xs, k)
+		}
+		all[ws] = xs
+	}
+	s.mu.Unlock()
+	return saveSeen(s.SeenPath, all, now)
 }
 
 func (s *Service) resolveLifecycleGen(ctx context.Context, ws string) int64 {
@@ -270,7 +297,7 @@ func (s *Service) Evaluate(ctx context.Context, sc Scope, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	sigs = s.gateSeen(sc.ID, prev, sigs, ch.Rules)
+	sigs = s.gateSeen(sc.ID, prev, sigs, ch.Rules, now)
 	next, trans := Step(prev, sigs, ch.Rules, now)
 	changed := changedStates(prev, next)
 	if len(changed) == 0 && len(trans) == 0 {
@@ -918,11 +945,11 @@ func (s *Service) load(ctx context.Context, ws string) (map[string]State, error)
 	return out, nil
 }
 
-func (s *Service) gateSeen(ws string, prev map[string]State, sigs []Signal, rules Rules) []Signal {
+func (s *Service) gateSeen(ws string, prev map[string]State, sigs []Signal, rules Rules, now time.Time) []Signal {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.seen == nil {
-		s.seen = map[string]map[string]bool{}
+		s.seen, s.seenSaved = loadSeen(s.SeenPath, now), now
 	}
 	m := s.seen[ws]
 	if m == nil {

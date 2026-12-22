@@ -44,7 +44,7 @@ func TestValidationRejectsUnsafeOrInvalidValues(t *testing.T) {
 		"relative dir":     `{"data_dir": "data"}`,
 		"unknown field":    `{"data_dir": "/d", "lisen": "127.0.0.1:1"}`,
 		"bad duration":     `{"data_dir": "/d", "write_timeout": 5}`,
-		"idle > absolute":  `{"data_dir": "/d", "session_idle_timeout": "24h"}`,
+		"idle > absolute":  `{"data_dir": "/d", "session_idle_timeout": "96h"}`,
 		"revoked active":   `{"data_dir": "/d", "revoked_backup_keys": ["k1"]}`,
 		"bad origin":       `{"data_dir": "/d", "allowed_origins": ["evil.example"]}`,
 		"too many readers": `{"data_dir": "/d", "read_connections": 99}`,
