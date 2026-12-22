@@ -260,3 +260,7 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
   });
   return { nodes, edges, rows, positions };
 }
+
+// Only a discovered link can go stale: a server's link comes from the
+// configured server and carries no discovery ids.
+export const staleLink = (e: Pick<BizEdge, "ids">, valid: Set<string>): boolean => !!e.ids && !e.ids.some((id) => valid.has(id));
