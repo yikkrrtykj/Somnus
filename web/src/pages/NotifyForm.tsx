@@ -27,6 +27,9 @@ export const NOTIFY_CATEGORIES = [
   "network",
   "player_ping",
 ] as const;
+// Mirrors notify.DefaultSustain (evaluate.go). The recovery default differs
+// per kind and is explained in the label.
+const DEFAULT_SECONDS = 10;
 // Mirrors notify.DefaultCategories: everything except player Ping.
 const DEFAULT_CATEGORIES = [
   "infra",
@@ -204,7 +207,7 @@ export function NotifyForm({
           <Input
             type="number"
             data-testid="notify-sustain"
-            placeholder={String(60)}
+            placeholder={String(DEFAULT_SECONDS)}
             value={draft.sustain_seconds ? String(draft.sustain_seconds) : ""}
             onChange={(e) =>
               onPatch({ sustain_seconds: Number(e.target.value) || 0 })
@@ -216,7 +219,6 @@ export function NotifyForm({
           <Input
             type="number"
             data-testid="notify-recover"
-            placeholder={String(60)}
             value={draft.recover_seconds ? String(draft.recover_seconds) : ""}
             onChange={(e) =>
               onPatch({ recover_seconds: Number(e.target.value) || 0 })

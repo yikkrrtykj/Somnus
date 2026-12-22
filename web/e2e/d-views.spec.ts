@@ -753,7 +753,7 @@ test("system health on real metrics, N/A for what is not measured; control keeps
   // UX-04: Prometheus is a component of its own; answering, it is ok.
   await expect(page.getByTestId("health-comp-prometheus")).toHaveAttribute("data-state", "ok");
   await expect(page.getByTestId("health-prometheus")).toHaveAttribute("data-state", "normal");
-  for (const id of ["disk", "apPing", "syslog"]) await expect(page.getByTestId(`health-${id}`)).toContainText("N/A");
+  await expect(page.getByTestId("health-disk")).toContainText("N/A");
   await page.goto("/#/admin");
   await expect(page.getByTestId("nav-config")).toBeVisible();
   await expect(page.getByTestId("active-revision")).toBeVisible();

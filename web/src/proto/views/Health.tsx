@@ -87,11 +87,8 @@ export function healthMetrics(b: HealthBody): HealthMetric[] {
     measured("writesFailed", failed, "count", failed ? "degraded" : "normal"),
     measured("cpu", b.process.cpu_percent, "pct"),
     measured("mem", b.process.rss_bytes, "bytes"),
-    // Not measured by V2 (disk) or out of scope (AP auto-publish stays off,
-    // Syslog is V2.1): N/A with the reason, never a value.
+    // Not measured: N/A with the reason, never a value.
     { id: "disk", value: null, unit: "pct", state: "unconfigured" },
-    { id: "apPing", value: null, unit: "count", state: "unconfigured" },
-    { id: "syslog", value: null, unit: "count", state: "unconfigured" },
   ];
 }
 
@@ -131,8 +128,7 @@ type Kind = "normal" | "abnormal" | "unconfigured" | "unavailable" | "stale";
 const kindOf = (s?: string): Kind => (s === "ok" ? "normal" : s === "disabled" ? "unconfigured" : s === "stale" ? "stale" : s === "unknown" ? "unavailable" : "abnormal");
 const kindState: Record<Kind, State> = { normal: "normal", abnormal: "critical", unconfigured: "unconfigured", unavailable: "unknown", stale: "stale" };
 
-// Internal reason codes as words; the raw code stays in the technical
-// detail next to it.
+// Internal reason codes as words; the raw code stays next to them.
 function useReasonText() {
   const { t, i18n } = useTranslation();
   return (raw?: string): string | null => {
@@ -196,7 +192,6 @@ export function HealthView({ ws }: { ws?: string }) {
                 <th className="py-0.5 text-left font-normal">{t("proto.health.component")}</th>
                 <th className="text-left font-normal">{t("proto.health.state")}</th>
                 <th className="text-left font-normal">{t("proto.health.explain")}</th>
-                <th className="text-left font-normal">{t("proto.health.technical")}</th>
               </tr>
             </thead>
             <tbody>
@@ -208,8 +203,15 @@ export function HealthView({ ws }: { ws?: string }) {
                     <td className="pr-2">
                       <span className={cn("inline-flex items-center gap-1", stateText[kindState[k]])}>{t(`proto.health.kind.${k}` as "proto.health.kind.normal")}</span>
                     </td>
-                    <td className="pr-2 text-slate-400">{reasonText(c.reason) ?? (c.reason ? t("proto.health.code.other") : "—")}</td>
-                    <td className="font-mono text-[11px] text-slate-500">{c.reason ?? id}</td>
+                    <td className="text-slate-400">
+                      {c.reason ? (
+                        <>
+                          {reasonText(c.reason) ?? t("proto.health.code.other")} <span className="font-mono text-[11px] text-slate-500">{c.reason}</span>
+                        </>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
                   </tr>
                 );
               })}
