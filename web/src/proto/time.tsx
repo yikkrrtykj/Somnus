@@ -77,11 +77,24 @@ export function useTime(): Ctx {
 
 // Hash route: #/path?key=value. Views keep their state (selection, range)
 // in the URL so a refresh or a shared link restores it.
+// The address without its "#". The infrastructure page moved into the
+// diagnostics: its old address (bookmarks, alert links) opens it there.
+function currentHash(): string {
+  const raw = window.location.hash.replace(/^#/, "") || "/home";
+  const old = /^\/infra(?:\?(.*))?$/.exec(raw);
+  if (!old) return raw;
+  const q = new URLSearchParams(old[1]);
+  q.set("tool", "infra");
+  const now = `/diag?${q.toString()}`;
+  history.replaceState(null, "", `#${now}`);
+  return now;
+}
+
 export function useHashRoute(): { path: string; params: URLSearchParams; go: (path: string, params?: Record<string, string | undefined>) => void } {
   const read = () => {
-    const raw = window.location.hash.replace(/^#/, "") || "/infra";
+    const raw = currentHash();
     const [p, q] = raw.split("?");
-    return { path: p || "/infra", params: new URLSearchParams(q ?? "") };
+    return { path: p || "/home", params: new URLSearchParams(q ?? "") };
   };
   const [state, setState] = useState(read);
   useEffect(() => {
@@ -99,7 +112,7 @@ export function useHashRoute(): { path: string; params: URLSearchParams; go: (pa
 }
 
 export function setParam(key: string, value: string | undefined) {
-  const raw = window.location.hash.replace(/^#/, "") || "/infra";
+  const raw = currentHash();
   const [p, q] = raw.split("?");
   const params = new URLSearchParams(q ?? "");
   if (value === undefined || value === "") params.delete(key);

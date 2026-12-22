@@ -844,7 +844,7 @@ export function TournamentScreen({ ws, kiosk, lead, preview }: { ws?: string; ki
 
 // RC.4 D1: the way back to the console and the fullscreen switch (hidden
 // while fullscreen), the only controls of the event page.
-export function EventLead({ href = "#/infra" }: { href?: string }) {
+export function EventLead({ href = "#/home" }: { href?: string }) {
   const { t } = useTranslation();
   const [full, setFull] = useState(!!document.fullscreenElement);
   useEffect(() => {

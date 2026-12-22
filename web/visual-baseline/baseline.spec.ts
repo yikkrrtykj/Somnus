@@ -125,7 +125,8 @@ async function kioskToken(page: Page, ws = "demo"): Promise<string> {
 const MAIN_VIEWS: [string, string][] = [
   ["event-live", "/#/event"],
   ["event-precheck", "/#/event?mode=precheck"],
-  ["infra", "/#/infra"],
+  ["home", "/#/home"],
+  ["infra", "/#/diag?tool=infra"],
   ["ping", "/#/ping"],
   ["topology", "/#/topology"],
   ["diag", "/#/diag"],

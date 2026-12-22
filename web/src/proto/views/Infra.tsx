@@ -12,7 +12,6 @@ import { fmtBps, fmtDuration, fmtMs, fmtPct } from "../format";
 import { setParam, useHashRoute, useTime } from "../time";
 import { Metric, Panel, StatePill, stateText } from "../ui";
 import { DataState } from "./Bigscreen";
-import { FaultBanner, type Fault } from "./InfraFaults";
 import { useWANHistory, WAN_HISTORY_MAX_LINES } from "@/live/wanHistory";
 import { useExternalLinks } from "@/live/links";
 
@@ -118,7 +117,7 @@ function WanPanel({ line, screen, gateway }: { line: WanLine; screen?: boolean; 
 // resources and the gateways probing its address, merged (VB-15: a device
 // is shown once). Tier from the Ping group (core, distribution, stage
 // access, servers); devices with resources but no Ping are "other".
-interface DeviceRow {
+export interface DeviceRow {
   key: string;
   id: string;
   name: string;
@@ -131,7 +130,7 @@ interface DeviceRow {
 
 const TIER_OF: Record<string, DeviceRow["tier"]> = { core: "core", distribution: "distribution", stage: "access", firewall_vip: "firewall", firewall_unit: "firewall", server: "server" };
 
-function deviceRows(ping?: PingView, s?: InfraBody["snapshot"]): DeviceRow[] {
+export function deviceRows(ping?: PingView, s?: InfraBody["snapshot"]): DeviceRow[] {
   const resources = s?.resources ?? [];
   const gws = (s?.gateways ?? []).filter((g) => g.kind !== "isp_gateway");
   const rows: DeviceRow[] = [];
@@ -159,7 +158,7 @@ function deviceRows(ping?: PingView, s?: InfraBody["snapshot"]): DeviceRow[] {
   return rows;
 }
 
-function rowState(d: DeviceRow): State {
+export function rowState(d: DeviceRow): State {
   if (d.ping) return pingState(d.ping.state);
   const g = d.gateways[0];
   if (g) return pingState(g.state);
@@ -223,7 +222,6 @@ const RANK: Record<State, number> = { critical: 0, degraded: 1, stale: 2, unknow
 function DeviceLine({ d, detail, fold }: { d: DeviceRow; detail?: boolean; fold?: boolean }) {
   const { t, i18n } = useTranslation();
   const state = rowState(d);
-  // The same words as the faults above the lists.
   const word = state === "critical" ? t("proto.infra.faultDown") : state === "degraded" ? t("proto.infra.faultSlow") : null;
   const up = okValue(d.res?.uptime_seconds);
   const recent = up !== null && up < 3600;
@@ -487,7 +485,7 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
   const [history, setHistory] = useState(() => params.has("wanh"));
   const v = iv.body;
   const rows = useMemo(() => deviceRows(pv.body, v?.snapshot), [pv.body, v?.snapshot]);
-  const allReasons = useReasons(v ?? EMPTY_VIEW, rows);
+  const reasons = useReasons(v ?? EMPTY_VIEW, rows);
   // Phone: the normal devices, folded until asked for.
   const [all, setAll] = useState(false);
   if (!v)
@@ -520,38 +518,9 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
   // The firewall pair has its own panel, which is never folded.
   const normal = rows.filter((d) => rowState(d) === "normal" && (d.tier !== "firewall" || s.ha.state === "unconfigured")).length;
   const fold = !screen && !all;
-  // The faults, large and first (console only). A line's fault is its ISP
-  // gateway not answering.
-  const faultRows = (st: State): Fault[] => [
-    ...lines
-      .filter((l) => l.probe && pingState(l.probe) === st)
-      .map((l) => {
-        const g = ispGw.find((x) => x.address === l.gateway);
-        return { key: `wan-${l.id}`, name: l.name, address: l.gateway, pingKey: pv.body?.targets?.find((p) => p.group === "isp" && p.address === l.gateway)?.key, rtt: g?.rtt_ms ?? null, loss: g?.loss ?? null };
-      }),
-    ...rows
-      .filter((d) => rowState(d) === st)
-      .map((d) => ({ key: d.key, name: d.name, address: d.address, pingKey: d.ping?.key, rtt: d.ping ? d.ping.rtt_ms : (d.gateways[0]?.rtt_ms ?? null), loss: d.ping ? d.ping.loss : (d.gateways[0]?.loss ?? null) })),
-  ];
-  const down = screen ? [] : faultRows("critical");
-  const slow = screen ? [] : faultRows("degraded");
-  // What the banner already says is not repeated as a reason.
-  // Only that: a gateway the banner does not name (its device answers Ping,
-  // or its state is unknown) keeps its reason.
-  const isNamed = (g?: Gateway) => {
-    const st = pingState(g?.state);
-    return !!g?.address && (st === "critical" ? down : st === "degraded" ? slow : []).some((f) => f.address === g.address);
-  };
-  const badGateways = (s.gateways ?? []).filter((g) => pingState(g.state) !== "normal");
-  const reasons = allReasons.filter((r) => {
-    if (r.code.startsWith("gateway_down:")) return !isNamed(badGateways.find((g) => `gateway_down:${g.id}` === r.code));
-    if (r.code.startsWith("isp_gateway_down:")) return !down.some((f) => f.key === `wan-${r.code.slice("isp_gateway_down:".length)}`);
-    return !(/^gateway:(degraded|down)/.test(r.code) && badGateways.length && badGateways.every(isNamed));
-  });
   const lineCols = lines.length <= 1 ? "grid-cols-1" : lines.length === 2 ? "grid-cols-1 lg:grid-cols-2" : lines.length === 3 ? "grid-cols-1 lg:grid-cols-3" : "grid-cols-1 lg:grid-cols-2 2xl:grid-cols-4";
   return (
     <div className={cn("grid gap-2", screen ? "p-2" : "")} data-testid="view-infra" data-status={iv.status}>
-      {!screen ? <FaultBanner ws={ws} down={down} slow={slow} /> : null}
       <section className="grid gap-1 rounded-md border border-bg-3 bg-bg-1 px-3 py-1.5" data-testid="infra-summary">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
           <Metric label={t("proto.infra.infraHealth")} value={<StatePill state={overall} testId="infra-health" />} sub={t(`proto.infra.confidence.${v.monitoring_confidence}` as "proto.infra.confidence.complete")} />
