@@ -193,11 +193,11 @@ type Session struct {
 	Principal Principal
 }
 
-func (s *Service) issueSession(ctx context.Context, tx *sql.Tx, principalID string, absolute time.Duration) (Session, error) {
+func (s *Service) issueSession(ctx context.Context, tx *sql.Tx, principalID string, absolute, idleTimeout time.Duration) (Session, error) {
 	now := s.now()
 	token, csrf := NewToken(), NewToken()
 	expires := now.Add(absolute)
-	idle := now.Add(s.opts.IdleTimeout)
+	idle := now.Add(idleTimeout)
 	if idle.After(expires) {
 		idle = expires
 	}
@@ -288,7 +288,7 @@ func (s *Service) Login(ctx context.Context, username, password, client string) 
 	var session Session
 	err = s.store.Write(ctx, func(tx *sql.Tx) error {
 		var err error
-		session, err = s.issueSession(ctx, tx, id, s.opts.AbsoluteTimeout)
+		session, err = s.issueSession(ctx, tx, id, s.opts.AbsoluteTimeout, s.opts.IdleTimeout)
 		if err != nil {
 			return err
 		}
@@ -342,21 +342,37 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 	if revoked.Valid || disabled != 0 || !now.Before(parse(expires)) || !now.Before(parse(idle)) {
 		return Principal{}, apperr.New(apperr.CodeUnauthenticated, "session expired or revoked")
 	}
-	if now.Sub(parse(lastSeen)) > time.Minute {
-		nextIdle := now.Add(s.opts.IdleTimeout)
-		if nextIdle.After(parse(expires)) {
-			nextIdle = parse(expires)
-		}
-		s.store.Note("auth.session_touch_write")
-		if err := s.store.Write(ctx, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, `UPDATE sessions SET last_seen_at=?, idle_expires_at=? WHERE id_hash=? AND revoked_at IS NULL`,
-				stamp(now), stamp(nextIdle), hash)
-			return err
-		}); err != nil {
+	if now.Sub(parse(lastSeen)) > touchEvery {
+		if err := s.Touch(ctx, p); err != nil {
 			return Principal{}, err
 		}
 	}
 	return p, nil
+}
+
+// touchEvery is how often activity is recorded in the session row.
+const touchEvery = time.Minute
+
+// Touch records that the session of p is in use, which moves its idle
+// expiry (never past the absolute one, and never back from the dead: an
+// expired or revoked session stays so). An open event stream calls it, so a
+// page left open in a background tab is not signed out while it is live.
+func (s *Service) Touch(ctx context.Context, p Principal) error {
+	if p.SessionID == "" {
+		return nil
+	}
+	now := s.now()
+	idle := s.opts.IdleTimeout
+	if p.Kind == "kiosk" {
+		idle = s.opts.KioskMaxTTL
+	}
+	s.store.Note("auth.session_touch_write")
+	return s.store.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE sessions SET last_seen_at=?, idle_expires_at=min(?, expires_at)
+			WHERE id_hash=? AND revoked_at IS NULL AND idle_expires_at>? AND expires_at>?`,
+			stamp(now), stamp(now.Add(idle)), p.SessionID, stamp(now), stamp(now))
+		return err
+	})
 }
 
 // CheckCSRF compares a request token with the session's CSRF token.
@@ -479,7 +495,7 @@ func (s *Service) RevokeKiosk(ctx context.Context, actor Principal, workspaceID,
 }
 
 // ExchangeKiosk trades a kiosk credential (sent in a request body, never a
-// URL) for a short session limited to the bigscreen projection. Kiosk
+// URL) for a session, no longer than the credential itself, limited to the bigscreen projection. Kiosk
 // failures use their own client limiter and never affect user logins.
 func (s *Service) ExchangeKiosk(ctx context.Context, token, client string) (Session, error) {
 	now := s.now()
@@ -506,7 +522,9 @@ func (s *Service) ExchangeKiosk(ctx context.Context, token, client string) (Sess
 	var session Session
 	err = s.store.Write(ctx, func(tx *sql.Tx) error {
 		var err error
-		session, err = s.issueSession(ctx, tx, principal, ttl)
+		// A screen has nobody to sign it in again: it ends with its
+		// credential or KioskSessionTTL, never for being idle.
+		session, err = s.issueSession(ctx, tx, principal, ttl, ttl)
 		if err != nil {
 			return err
 		}

@@ -71,6 +71,7 @@ Network Health 为 Normal、Degraded、Critical 或 Unknown；Coverage 另存必
 
       待确认记录总会保存证据，但只有当观测不早于设备最近一次被接受的观测时，才把该设备标为冲突。邻居观测若不晚于链路水位，则不改接、不过期新链路，也不复活已过期的链路（事件 `link_observation_late`）。更新的观测仍可重新启用已释放的地址，或以新的链路窗口重新启用已过期的链路。
     - 观测记录按行数（50 000）、时长（7 天）和每 Workspace 字节预算（256 MiB）三重上限保留；实时视图不随之删除。含 200 个接口的一行约 9.7 KB。
+    - 邻居证据（`link_evidence`）过期 24 小时后删除，每条链路每个来源的最新一行始终保留；库存变更日志保留 90 天且最多 20 万条（最新一条始终保留）；已结束的 Ping 授权窗口保留 14 天（历史查询最长 7 天）。每小时清理一次，每个事务最多 1 万行。
 12. 待确认生命周期（F-08）：每条记录带 `conflict_type`、`evidence_key`（相同证据去重并累计 `occurrences`、`first_seen`、`last_seen`）、`resolution`（confirmed_same / confirmed_replacement / kept_separate / evidence_rejected / superseded）、处理人、处理时间和审计序号。已处理记录由触发器冻结。待确认总数有上限 `MaxPendingReviews`，超出的计数记入 `workspace_state.review_overflow`，不静默丢弃。分阶段（Owner 决定）：
     - A（本批）：数据合同、生命周期、冲突记录、状态隔离、证据保留、权限与审计合同。
     - B 前置（B0-1 已实现，见下文“身份确认工作流”）：最小身份确认与拒绝能力、冲突处理入口、设备替换确认、防止未经授权的历史合并；启用真实采集前必须具备。

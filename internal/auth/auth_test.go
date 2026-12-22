@@ -9,6 +9,7 @@ import (
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
 	_ "modernc.org/sqlite"
 )
@@ -269,5 +270,86 @@ func TestAuditChainDetectsTamperingAndRedactsSecrets(t *testing.T) {
 	tamper(`UPDATE audit_log SET result='success' WHERE seq=3 AND result='failure'`)
 	if _, err := svc.VerifyAuditChain(ctx); !apperr.Is(err, apperr.CodeIntegrity) || !strings.Contains(err.Error(), "seq 3") {
 		t.Fatalf("tampering not detected: %v", err)
+	}
+}
+
+// A screen opened at nine in the morning still works at midnight and until
+// its link runs out, with the shipped defaults and even when it was asleep.
+func TestKioskSessionLastsAsLongAsItsCredential(t *testing.T) {
+	st := testutil.Store(t)
+	testutil.Workspace(t, st, "ws-a")
+	c := &clock{t: testutil.Clock(0)}
+	d := config.Default()
+	svc, err := auth.NewService(st, auth.Options{IdleTimeout: d.SessionIdleTimeout.D(), AbsoluteTimeout: d.SessionAbsoluteTimeout.D(),
+		KioskMaxTTL: d.KioskMaxTTL.D(), KioskSessionTTL: d.KioskSessionTTL.D(), MaxFailures: 3, Lockout: time.Minute, PasswordIterations: 1000, Now: c.now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	user(t, svc, "admin1", auth.RoleAdmin, "")
+	as, err := svc.Login(ctx, "admin1", "correct horse battery", "c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := svc.Authenticate(ctx, as.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cred, err := svc.IssueKiosk(ctx, admin, "ws-a", 3*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen, err := svc.ExchangeKiosk(ctx, cred.Token, "tv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []time.Duration{time.Minute, 13 * time.Hour, 40 * time.Hour, 18*time.Hour + 50*time.Minute} {
+		c.advance(d)
+		if _, err := svc.Authenticate(ctx, screen.Token); err != nil {
+			t.Fatalf("screen refused %s after it was opened: %v", c.t.Sub(testutil.Clock(0)), err)
+		}
+	}
+	c.advance(10 * time.Minute)
+	if _, err := svc.Authenticate(ctx, screen.Token); err == nil {
+		t.Fatal("screen outlived its credential")
+	}
+}
+
+// A page left in a background tab makes no request; its open stream keeps
+// the session, but nothing revives one that already ended.
+func TestTouchKeepsAnOpenPageSignedIn(t *testing.T) {
+	svc, c, _ := newService(t)
+	user(t, svc, "admin1", auth.RoleAdmin, "")
+	login := func() (string, auth.Principal) {
+		s, err := svc.Login(ctx, "admin1", "correct horse battery", "c")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := svc.Authenticate(ctx, s.Token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.Token, p
+	}
+	token, p := login()
+	for range 11*60 + 50 {
+		c.advance(time.Minute)
+		if err := svc.Touch(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := svc.Authenticate(ctx, token); err != nil {
+		t.Fatalf("signed out with the stream open: %v", err)
+	}
+	// The absolute limit still ends it.
+	c.advance(11 * time.Minute)
+	_ = svc.Touch(ctx, p)
+	if _, err := svc.Authenticate(ctx, token); err == nil {
+		t.Fatal("Touch extended the session past its absolute expiry")
+	}
+	token, p = login()
+	c.advance(31 * time.Minute)
+	_ = svc.Touch(ctx, p)
+	if _, err := svc.Authenticate(ctx, token); err == nil {
+		t.Fatal("Touch revived an idle-expired session")
 	}
 }

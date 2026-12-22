@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
 // Inspector detail (B3-R06). Everything here is loaded at refresh time in
@@ -31,6 +32,8 @@ const (
 	ReasonB2Interface  = "b2_interface_state"
 	// ReasonPortMetrics: the state comes from the C9 port counters.
 	ReasonPortMetrics = "port_metrics"
+	// ReasonCollector: the state is the collector's last IF-MIB read.
+	ReasonCollector = "collector_port_state"
 )
 
 // IndexWindow is the current ifIndex mapping of a port.
@@ -135,6 +138,37 @@ func applyPortMetrics(ctx context.Context, ws string, src PortMetricsSource, met
 		meta[dev] = m
 	}
 	return err
+}
+
+// PortState is a port state read by the SNMP collector.
+type PortState struct {
+	Status string // up or down
+	At     time.Time
+}
+
+// PortStateSource returns the collector's current port states by device
+// and port ID.
+type PortStateSource func(ws string, now time.Time) map[string]map[string]PortState
+
+// applyPortStates fills the state of the ports no other source published:
+// only the devices with business VLANs have scraped port counters, so the
+// uplinks of every other switch would stay unknown.
+func applyPortStates(states map[string]map[string]PortState, meta map[string]nodeMeta) {
+	for dev, ports := range states {
+		m, ok := meta[dev]
+		if !ok {
+			continue
+		}
+		for i := range m.Ports {
+			p := &m.Ports[i]
+			st, ok := ports[p.ID]
+			if !ok || p.Operational.Reason != ReasonNotPublished {
+				continue
+			}
+			at := timefmt.Format(st.At)
+			p.Operational = PortOperational{Status: st.Status, SampledAt: &at, Source: "snmp_collector", Reason: ReasonCollector}
+		}
+	}
 }
 
 // HistoryLink is a read-only history query of the subject (server-built

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"golang.org/x/net/websocket"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -85,6 +86,7 @@ func (c *fakeConn) Write(b []byte) error {
 		return errors.New("closed")
 	}
 }
+func (c *fakeConn) SetReadDeadline(time.Time) error { return nil }
 func (c *fakeConn) Close() error {
 	select {
 	case <-c.closed:
@@ -171,5 +173,31 @@ func TestLongConnEndpointRefused(t *testing.T) {
 	var fe *Error
 	if !errors.As(err, &fe) || fe.Code != 1000040343 || strings.Contains(err.Error(), "sec") {
 		t.Fatalf("refusal: %v", err)
+	}
+}
+
+// A connection that died without a word (no pong any more) is given up
+// instead of waiting for TCP to notice.
+func TestLongConnGivesUpASilentConnection(t *testing.T) {
+	ws := httptest.NewServer(websocket.Handler(func(c *websocket.Conn) {
+		var b []byte
+		for websocket.Message.Receive(c, &b) == nil {
+		}
+	}))
+	defer ws.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"code":0,"data":{"URL":"ws` + strings.TrimPrefix(ws.URL, "http") + `/?service_id=1","ClientConfig":{"PingInterval":1}}}`))
+	}))
+	defer srv.Close()
+	l := &LongConn{AppID: "a", Secret: "s", base: srv.URL, http: srv.Client(), grace: 100 * time.Millisecond}
+	done := make(chan error, 1)
+	go func() { done <- l.serve(context.Background()) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("no error")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("a silent connection is still held")
 	}
 }
