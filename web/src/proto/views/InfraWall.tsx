@@ -16,11 +16,11 @@ import { DataState } from "./Bigscreen";
 import { fmtAge } from "./Health";
 import { deviceRows, rowState, type DeviceRow } from "./Infra";
 
-// The fullscreen infrastructure screen, read from across the room with
-// nobody at it: traffic per line and business VLAN on top, the switches and
+// The infrastructure screen, read from across the room with nobody at it: traffic per line and business VLAN on top, the switches and
 // the gateways and servers below. What is down keeps the size of its
 // neighbours but stands first, in red, with its address and since when.
-// Nothing here is clicked, searched or paged.
+// Nothing here is clicked, searched or paged. The console opens on the same
+// screen below its top bar (framed); a phone lists the devices first.
 
 const DOWN = "#38BDF8";
 const UP = "#F472B6";
@@ -85,10 +85,12 @@ function WallClock() {
 
 // Traffic charts give way to the lists below when there are many cells.
 const CHART_HEIGHT = [0, 190, 112, 64];
+// Traffic cells side by side (trafficColumns); fewer on a small window.
+const COLUMNS: Record<number, string> = { 1: "", 2: "lg:grid-cols-2", 3: "lg:grid-cols-3", 4: "lg:grid-cols-4", 5: "lg:grid-cols-5", 6: "lg:grid-cols-6" };
 // One list row at scale 1, in pixels.
 const ROW_HEIGHT = 43;
 
-export function InfraWall({ ws }: { ws?: string }) {
+export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
   const { t } = useTranslation();
   const en = useEnum();
   const now = useNow();
@@ -221,7 +223,8 @@ export function InfraWall({ ws }: { ws?: string }) {
   return (
     <div className="flex flex-1 flex-col gap-3 p-3" data-testid="view-infra" data-status={iv.status}>
       <header className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-1">
-        <h1 className="text-2xl font-semibold text-slate-50">{names.data?.find((w) => w.id === ws)?.name ?? ""}</h1>
+        {/* The console's top bar names the event already. */}
+        {framed ? null : <h1 className="text-2xl font-semibold text-slate-50">{names.data?.find((w) => w.id === ws)?.name ?? ""}</h1>}
         {cells.length ? <span className="text-base text-slate-400">{t("proto.wall.window")}</span> : null}
         {notices.map((n) => (
           <span key={n.id} className={cn("text-xl font-semibold", stateText[n.state])} data-testid={`wall-notice-${n.id}`}>
@@ -231,7 +234,7 @@ export function InfraWall({ ws }: { ws?: string }) {
         <WallClock />
       </header>
       {cells.length ? (
-        <div className="grid gap-3 max-lg:!grid-cols-1" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }} data-testid="wall-traffic">
+        <div className={cn("grid gap-3 max-md:order-last", cols > 1 && "md:grid-cols-2", COLUMNS[cols])} data-testid="wall-traffic">
           {cells.map((c) => (
             <TrafficCell key={c.id} c={c} height={(CHART_HEIGHT[Math.min(rows, 3)] ?? 64) + taller} small={cols > 4} since={c.broken ? downSince(pingAt((s.wan.lines ?? []).find((l) => l.id === c.id)?.gateway)?.key) : null} />
           ))}
@@ -252,7 +255,7 @@ function TrafficCell({ c, height, small, since }: { c: Cell; height: number; sma
   const value = (label: string, d: Direction, valid: boolean, color: string, testId: string) => (
     <span className="whitespace-nowrap" style={{ color }}>
       <span className="text-base">{label} </span>
-      <span className={cn("font-semibold tabular-nums", small ? "text-xl" : "text-[1.75rem]")} data-testid={testId}>
+      <span className={cn("font-semibold tabular-nums", small ? "text-xl" : "text-xl min-[1800px]:text-[1.75rem]")} data-testid={testId}>
         {fmtBps(valid ? d.bps : null)}
       </span>
     </span>
@@ -292,7 +295,7 @@ function TrafficCell({ c, height, small, since }: { c: Cell; height: number; sma
 
 function Section({ title, summary, extra, children, testId }: { title: string; summary?: ReactNode; extra?: ReactNode; children: ReactNode; testId: string }) {
   return (
-    <section className="min-w-0 rounded-md bg-bg-1 px-5 py-3.5" data-testid={testId}>
+    <section className="min-w-0 rounded-md bg-bg-1 px-5 py-3.5 max-md:px-3" data-testid={testId}>
       <header className="mb-2 flex flex-wrap items-baseline gap-x-4">
         <h2 className="text-[1.375rem] font-semibold text-slate-50">{title}</h2>
         {summary}
@@ -343,7 +346,7 @@ function Switches({ rows, room, downSince, loaded, ap }: { rows: Row[]; room: nu
       {down.length ? (
         <ul className="grid gap-x-8 lg:grid-cols-2" data-testid="wall-down">
           {down.map((r) => (
-            <li key={r.key} className="flex min-w-0 items-center gap-2.5 border-t border-bg-3 bg-state-critical/15 px-2 py-[0.4375rem] text-lg font-semibold text-state-critical" data-testid={r.testId} data-state={r.state}>
+            <li key={r.key} className="flex min-w-0 items-center gap-x-2.5 border-t border-bg-3 bg-state-critical/15 max-md:flex-wrap px-2 py-[0.4375rem] text-lg font-semibold text-state-critical" data-testid={r.testId} data-state={r.state}>
               <Dot state={r.state} />
               <span className="min-w-0 truncate">{r.name}</span>
               <span className="shrink-0 font-normal tabular-nums text-slate-200">{dash(r.address)}</span>
@@ -386,16 +389,16 @@ function Gateways({ rows, room, downSince, firstFirewall }: { rows: Row[]; room:
   const { t } = useTranslation();
   const must = rows.filter((r) => r.state !== "normal" || r.note).length;
   const shown = rows.length <= room ? rows : rows.slice(0, Math.max(must, room - 1));
-  const num = "py-[0.4375rem] pl-4 text-right tabular-nums";
+  const num = "py-[0.4375rem] pl-4 text-right tabular-nums max-md:pl-1";
   return (
     <Section testId="wall-gateways" title={t("proto.wall.gateways")}>
-      <table className="w-full table-fixed text-lg">
+      <table className="w-full table-fixed text-lg max-md:text-base">
         <thead>
-          <tr className="text-base text-slate-400">
+          <tr className="text-base text-slate-400 max-md:text-sm">
             <th className="pb-1" />
-            <th className="w-[6.5rem] pb-1 text-right font-normal">{t("proto.wall.rtt")}</th>
-            <th className="w-[6.5rem] pb-1 text-right font-normal">{t("proto.wall.jitter")}</th>
-            <th className="w-[5.5rem] pb-1 text-right font-normal">{t("proto.wall.loss")}</th>
+            <th className="w-[6.5rem] pb-1 max-md:w-[3.75rem] text-right font-normal">{t("proto.wall.rtt")}</th>
+            <th className="w-[6.5rem] pb-1 max-md:w-[3.75rem] text-right font-normal">{t("proto.wall.jitter")}</th>
+            <th className="w-[5.5rem] pb-1 max-md:w-[3.75rem] text-right font-normal">{t("proto.wall.loss")}</th>
           </tr>
         </thead>
         <tbody>
@@ -405,7 +408,7 @@ function Gateways({ rows, room, downSince, firstFirewall }: { rows: Row[]; room:
             return (
               <tr key={r.key} className={cn("border-t border-bg-3", down ? "bg-state-critical/15" : r.state === "degraded" ? "bg-state-degraded/10" : "", bad ? cn("font-semibold", stateText[r.state]) : "text-slate-200")} data-testid={r.key === firstFirewall ? "infra-firewall" : r.testId} data-state={r.state}>
                 <td className="py-[0.4375rem] pl-2">
-                  <span className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex min-w-0 items-center gap-x-2.5 max-md:flex-wrap max-md:gap-x-1.5">
                     <Dot state={r.state} />
                     <span className="min-w-0 truncate">{r.name}</span>
                     {r.role ? <span className="shrink-0 text-base font-normal text-slate-400">{r.role}</span> : null}

@@ -15,7 +15,7 @@ import { DataState } from "./Bigscreen";
 import { useWANHistory, WAN_HISTORY_MAX_LINES } from "@/live/wanHistory";
 import { useExternalLinks } from "@/live/links";
 
-// E5: the UniFi out-link for engineers (never on the big screen).
+// E5: the UniFi out-link for engineers.
 function ExternalLinksRow({ ws }: { ws?: string }) {
   const { t } = useTranslation();
   const q = useExternalLinks(ws);
@@ -36,7 +36,7 @@ function ExternalLinksRow({ ws }: { ws?: string }) {
 // rate points (real timestamps). Zero traffic and an invalid sample are
 // distinct; a value that is not valid is "—", never 0.
 
-function WanPanel({ line, screen, gateway }: { line: WanLine; screen?: boolean; gateway?: Gateway }) {
+function WanPanel({ line, gateway }: { line: WanLine; gateway?: Gateway }) {
   const { t } = useTranslation();
   const en = useEnum();
   const time = useTime();
@@ -94,7 +94,7 @@ function WanPanel({ line, screen, gateway }: { line: WanLine; screen?: boolean; 
             tooltip
             failed={failed}
             failedText={line.state === "unbound" ? t("proto.infra.unbound") : undefined}
-            height={screen ? 110 : 92}
+            height={92}
             series={[
               { label: t("proto.infra.rx"), color: "#38BDF8", values: chart.values[0] ?? [] },
               { label: t("proto.infra.tx"), color: "#F472B6", values: chart.values[1] ?? [] },
@@ -165,7 +165,11 @@ export function rowState(d: DeviceRow): State {
   return d.res ? resState(d.res.cpu_percent) : "unknown";
 }
 
-function DeviceTile({ d, detail }: { d: DeviceRow; detail?: boolean }) {
+// The console's device lists: one line per device, what is wrong first; the
+// rest of a device (uptime, resources, its gateway probes) opens on a click.
+const RANK: Record<State, number> = { critical: 0, degraded: 1, stale: 2, unknown: 3, normal: 4, unconfigured: 5 };
+
+function DeviceLine({ d, detail, fold }: { d: DeviceRow; detail?: boolean; fold?: boolean }) {
   const { t, i18n } = useTranslation();
   const state = rowState(d);
   const up = okValue(d.res?.uptime_seconds);
@@ -176,55 +180,63 @@ function DeviceTile({ d, detail }: { d: DeviceRow; detail?: boolean }) {
   const rtt = d.ping ? d.ping.rtt_ms : (d.gateways[0]?.rtt_ms ?? null);
   const loss = d.ping ? d.ping.loss : (d.gateways[0]?.loss ?? null);
   return (
-    <li className={cn("min-w-0 rounded border-l-2 bg-bg-2 px-2 py-1 text-xs", state === "critical" ? "border-state-critical bg-state-critical/10" : state === "degraded" ? "border-state-degraded" : state === "normal" ? "border-transparent" : "border-state-unknown/60")} data-testid={d.ping ? `device-${d.id}` : d.res ? `core-${d.id}` : undefined} data-state={state} data-tier={d.tier}>
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate font-medium text-slate-100" title={d.name}>
-          {d.name}
-        </span>
-        <StatePill state={state} device />
-      </div>
-      <div className="flex flex-wrap items-baseline gap-x-2 tabular-nums text-[0.6875rem] text-slate-400">
-        <span>{dash(d.address)}</span>
-        <span className="font-semibold text-slate-200" data-testid={d.ping ? `device-${d.id}-rtt` : undefined}>
-          {fmtMs(rtt)}
-        </span>
-        <span>{fmtPct(loss === null ? null : loss * 100, 1)}</span>
-        {d.ping || d.res ? (
-          <span className={cn(recent && "text-state-degraded")} data-testid={d.ping ? `device-${d.id}-uptime` : undefined} title={recent ? t("proto.infra.recentRestart") : undefined}>
-            {t("proto.infra.uptime", { value: up === null ? "—" : fmtDuration(up, i18n.language) })}
+    <li className={cn("min-w-0 border-t border-bg-3 text-xs first:border-t-0", state === "critical" && "bg-state-critical/10", fold && state === "normal" && "max-md:hidden")} data-testid={d.ping ? `device-${d.id}` : d.res ? `core-${d.id}` : undefined} data-state={state} data-tier={d.tier}>
+      <details>
+        <summary className="flex cursor-pointer list-none items-center gap-2 py-1.5 hover:bg-bg-2 max-md:py-2.5 [&::-webkit-details-marker]:hidden">
+          <StatePill state={state} device hideText={state === "normal"} />
+          <span className={cn("min-w-0 flex-1 truncate", state === "critical" || state === "degraded" ? "font-semibold text-slate-50" : "text-slate-200")} title={d.name}>
+            {d.name}
           </span>
-        ) : null}
-      </div>
-      {detail && d.res ? (
-        <div className="flex flex-wrap gap-x-2 tabular-nums text-[0.6875rem] text-slate-400">
-          <span>
-            {t("proto.infra.cpu")} {fmtPct(cpu)}
+          {recent ? <span className="shrink-0 text-state-degraded">{t("proto.infra.recentRestart")}</span> : null}
+          <span className="shrink-0 tabular-nums text-slate-500">{dash(d.address)}</span>
+          {loss ? <span className="shrink-0 tabular-nums text-slate-400">{fmtPct(loss * 100, 1)}</span> : null}
+          <span className="w-16 shrink-0 text-right font-semibold tabular-nums text-slate-200" data-testid={d.ping ? `device-${d.id}-rtt` : undefined}>
+            {fmtMs(rtt)}
           </span>
-          <span>
-            {t("proto.infra.mem")} {fmtPct(mem === null ? null : mem * 100)}
-          </span>
-          <span className={cn(errs ? "text-state-degraded" : undefined)}>{t("proto.infra.errorPorts", { n: errs ?? "—" })}</span>
+        </summary>
+        <div className="space-y-0.5 pb-1.5 pl-4 tabular-nums text-[0.6875rem] text-slate-400">
+          <div className="flex flex-wrap gap-x-3">
+            <span data-testid={d.ping ? `device-${d.id}-uptime` : undefined}>{t("proto.infra.uptime", { value: up === null ? "—" : fmtDuration(up, i18n.language) })}</span>
+            <span>
+              {t("proto.ping.loss")} {fmtPct(loss === null ? null : loss * 100, 1)}
+            </span>
+            {detail && d.res ? (
+              <>
+                <span>
+                  {t("proto.infra.cpu")} {fmtPct(cpu)}
+                </span>
+                <span>
+                  {t("proto.infra.mem")} {fmtPct(mem === null ? null : mem * 100)}
+                </span>
+                <span className={cn(errs ? "text-state-degraded" : undefined)}>{t("proto.infra.errorPorts", { n: errs ?? "—" })}</span>
+              </>
+            ) : null}
+          </div>
+          {d.gateways.map((g) => (
+            <div key={g.id} data-testid={`gw-${g.id}`} data-state={pingState(g.state)}>
+              {t("proto.infra.gatewayProbe", { name: g.name })} · {fmtMs(g.rtt_ms)} · {fmtPct(g.loss === null ? null : g.loss * 100, 1)}
+            </div>
+          ))}
         </div>
-      ) : null}
-      {d.gateways.map((g) => (
-        <div key={g.id} className="tabular-nums text-[0.6875rem] text-slate-400" data-testid={`gw-${g.id}`} data-state={pingState(g.state)}>
-          {t("proto.infra.gatewayProbe", { name: g.name })} · {fmtMs(g.rtt_ms)} · {fmtPct(g.loss === null ? null : g.loss * 100, 1)}
-        </div>
-      ))}
+      </details>
     </li>
   );
 }
 
-function DeviceTier({ title, rows, testId, detail, cols, empty }: { title: string; rows: DeviceRow[]; testId: string; detail?: boolean; cols?: string; empty?: string }) {
+// fold: on a phone, only what is not normal (the page has one button for the
+// rest).
+function DeviceTier({ title, rows, testId, detail, empty, fold }: { title: string; rows: DeviceRow[]; testId: string; detail?: boolean; empty?: string; fold?: boolean }) {
   const bad = rows.filter((d) => rowState(d) === "critical").length;
   const warn = rows.filter((d) => rowState(d) === "degraded").length;
   return (
-    <Panel testId={testId} title={title} state={bad ? "critical" : warn ? "degraded" : undefined} extra={rows.length ? <span className="tabular-nums">{rows.length}</span> : null}>
+    <Panel testId={testId} className={fold && rows.length && rows.every((d) => rowState(d) === "normal") ? "max-md:hidden" : undefined} title={title} state={bad ? "critical" : warn ? "degraded" : undefined} extra={rows.length ? <span className="tabular-nums">{rows.length}</span> : null}>
       {rows.length ? (
-        <ul className={cn("grid gap-1", cols ?? "grid-cols-1")}>
-          {rows.map((d) => (
-            <DeviceTile key={d.key} d={d} detail={detail} />
-          ))}
+        <ul>
+          {[...rows]
+            .sort((a, b) => RANK[rowState(a)] - RANK[rowState(b)])
+            .map((d) => (
+              <DeviceLine key={d.key} d={d} detail={detail} fold={fold} />
+            ))}
         </ul>
       ) : (
         <p className="text-xs text-slate-400">{empty}</p>
@@ -403,7 +415,7 @@ function useReasons(v: InfraBody, rows: DeviceRow[]) {
   return out;
 }
 
-export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
+export function InfraView({ ws }: { ws?: string }) {
   const { t } = useTranslation();
   const en = useEnum();
   const now = useNow();
@@ -416,9 +428,11 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
   const v = iv.body;
   const rows = useMemo(() => deviceRows(pv.body, v?.snapshot), [pv.body, v?.snapshot]);
   const reasons = useReasons(v ?? EMPTY_VIEW, rows);
+  // Phone: the normal devices, folded until asked for.
+  const [all, setAll] = useState(false);
   if (!v)
     return (
-      <div className={cn("grid gap-2", screen ? "p-2" : "")} data-testid="view-infra">
+      <div className="grid gap-2" data-testid="view-infra">
         <DataState status={iv.status} testId="infra-state" />
       </div>
     );
@@ -443,9 +457,12 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
     s.business_vlans.state === "unconfigured" ? t("proto.infra.businessVlan") : null,
     s.wireless.state === "unconfigured" ? t("proto.infra.wireless") : null,
   ].filter(Boolean) as string[];
+  // The firewall pair has its own panel, which is never folded.
+  const normal = rows.filter((d) => rowState(d) === "normal" && (d.tier !== "firewall" || s.ha.state === "unconfigured")).length;
+  const fold = !all;
   const lineCols = lines.length <= 1 ? "grid-cols-1" : lines.length === 2 ? "grid-cols-1 lg:grid-cols-2" : lines.length === 3 ? "grid-cols-1 lg:grid-cols-3" : "grid-cols-1 lg:grid-cols-2 2xl:grid-cols-4";
   return (
-    <div className={cn("grid gap-2", screen ? "p-2" : "")} data-testid="view-infra" data-status={iv.status}>
+    <div className="grid gap-2" data-testid="view-infra" data-status={iv.status}>
       <section className="grid gap-1 rounded-md border border-bg-3 bg-bg-1 px-3 py-1.5" data-testid="infra-summary">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
           <Metric label={t("proto.infra.infraHealth")} value={<StatePill state={overall} testId="infra-health" />} sub={t(`proto.infra.confidence.${v.monitoring_confidence}` as "proto.infra.confidence.complete")} />
@@ -491,20 +508,18 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
         <section className="grid gap-1" data-testid="infra-wan-lines">
           <div className={cn("grid gap-2", lineCols)}>
             {lines.map((l) => (
-              <WanPanel key={l.id} line={l} screen={screen} gateway={ispGw.find((g) => g.address === l.gateway)} />
+              <WanPanel key={l.id} line={l} gateway={ispGw.find((g) => g.address === l.gateway)} />
             ))}
           </div>
-          {!screen ? (
-            <button
-              type="button"
-              className="justify-self-start rounded border border-bg-3 px-2 py-0.5 text-xs text-slate-300 hover:bg-bg-2"
-              aria-expanded={history}
-              onClick={() => setHistory((x) => !x)}
-              data-testid="wan-history-toggle"
-            >
-              {history ? t("proto.infra.hideHistory") : t("proto.infra.showHistory")}
-            </button>
-          ) : null}
+          <button
+            type="button"
+            className="justify-self-start rounded border border-bg-3 px-2 py-0.5 text-xs text-slate-300 hover:bg-bg-2"
+            aria-expanded={history}
+            onClick={() => setHistory((x) => !x)}
+            data-testid="wan-history-toggle"
+          >
+            {history ? t("proto.infra.hideHistory") : t("proto.infra.showHistory")}
+          </button>
         </section>
       ) : (
         <Panel testId="infra-wan" title={t("proto.infra.wan")} state="unconfigured">
@@ -512,9 +527,14 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
         </Panel>
       )}
 
-      {!screen && lines.length && history ? <WANHistoryPanel ws={ws} lines={lines} /> : null}
+      {lines.length && history ? <WANHistoryPanel ws={ws} lines={lines} /> : null}
 
       {!pv.body ? <DataState status="unavailable" testId="device-ping-state" /> : null}
+      {normal ? (
+        <button type="button" className="rounded border border-bg-3 py-2.5 text-sm text-slate-300 md:hidden" aria-expanded={all} onClick={() => setAll((x) => !x)} data-testid="infra-show-normal">
+          {t(all ? "proto.infra.foldNormal" : "proto.infra.showNormal", { n: normal })}
+        </button>
+      ) : null}
       {/* J: device sections pack as columns (masonry), so a tall section
           never leaves the neighbouring columns empty below a short one. */}
       <div className="columns-1 gap-2 md:columns-2 xl:columns-3 [&>*]:mb-2 [&>*]:break-inside-avoid" data-testid="infra-devices">
@@ -547,19 +567,19 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
               ))}
             </ul>
             {fwExtra.length ? (
-              <ul className="mt-1 grid gap-1">
+              <ul className="mt-1">
                 {fwExtra.map((d) => (
-                  <DeviceTile key={d.key} d={d} />
+                  <DeviceLine key={d.key} d={d} />
                 ))}
               </ul>
             ) : null}
           </Panel>
         ) : tier(["firewall"]).length ? (
-          <DeviceTier title={t("proto.infra.firewall")} rows={tier(["firewall"])} testId="infra-firewall" />
+          <DeviceTier title={t("proto.infra.firewall")} rows={tier(["firewall"])} testId="infra-firewall" fold={fold} />
         ) : null}
-        <DeviceTier title={t("proto.infra.tier.core")} rows={tier(["core"])} testId="infra-core" detail empty={t("proto.infra.noResources")} />
-        <DeviceTier title={t("proto.infra.tier.access")} rows={tier(["distribution", "access"])} testId="infra-access" empty={t("proto.infra.noDevicePing")} cols="grid-cols-1 sm:grid-cols-2" />
-        {tier(["server", "other"]).length ? <DeviceTier title={t("proto.infra.tier.other")} rows={tier(["server", "other"])} testId="infra-other" detail cols="grid-cols-1 sm:grid-cols-2" /> : null}
+        <DeviceTier title={t("proto.infra.tier.core")} rows={tier(["core"])} testId="infra-core" detail empty={t("proto.infra.noResources")} fold={fold} />
+        <DeviceTier title={t("proto.infra.tier.access")} rows={tier(["distribution", "access"])} testId="infra-access" empty={t("proto.infra.noDevicePing")} fold={fold} />
+        {tier(["server", "other"]).length ? <DeviceTier title={t("proto.infra.tier.other")} rows={tier(["server", "other"])} testId="infra-other" detail fold={fold} /> : null}
         {s.remote_ob.state !== "unconfigured" ? (
           <Panel testId="infra-tunnels" title={t("proto.infra.remoteOb")}>
             <BCList r={s.remote_ob} testId="infra-tunnels" kind="tunnel" />
@@ -576,7 +596,7 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
                 </p>
               ))}
             </div>
-            {!screen ? <ExternalLinksRow ws={ws} /> : null}
+            <ExternalLinksRow ws={ws} />
           </Panel>
         ) : null}
       </div>
@@ -592,12 +612,10 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
           <span>{t("proto.infra.notConfigured", { list: offModules.join(" · ") })}</span>
           {s.remote_ob.state === "unconfigured" ? <span className="sr-only" data-testid="remote-ob-off">{t("proto.infra.remoteObOff")}</span> : null}
           {s.business_vlans.state === "unconfigured" ? <span className="sr-only" data-testid="vlans-off">{t("proto.infra.unconfiguredHint")}</span> : null}
-          {!screen ? (
-            <a className="text-sky-400 hover:underline" href="#/admin?tab=config">
-              {t("live.goConfig")}
-            </a>
-          ) : null}
-          {!screen && s.wireless.state === "unconfigured" ? <ExternalLinksRow ws={ws} /> : null}
+          <a className="text-sky-400 hover:underline" href="#/admin?tab=config">
+            {t("live.goConfig")}
+          </a>
+          {s.wireless.state === "unconfigured" ? <ExternalLinksRow ws={ws} /> : null}
         </p>
       ) : null}
     </div>

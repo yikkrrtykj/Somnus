@@ -854,6 +854,8 @@ const zhCN = {
       w86400: "24小时",
     },
     infra: {
+      showNormal: "展开 {{n}} 台正常设备",
+      foldNormal: "收起 {{n}} 台正常设备",
       lineProbe: "网关探测",
       gatewayProbe: "{{name}} 网关探测",
       reasons: "异常原因",
@@ -1252,7 +1254,7 @@ const zhCN = {
     },
     diag: {
       tools: "诊断工具",
-      tab: { latency: "延迟历史", dhcp: "DHCP", iperf: "iPerf3", logs: "设备日志", alerts: "告警与通知" },
+      tab: { latency: "延迟历史", infra: "线路和设备", dhcp: "DHCP", iperf: "iPerf3", logs: "设备日志", alerts: "告警与通知" },
       address: "地址 {{ip}}",
       latency: "延迟查询",
       team: "队伍",

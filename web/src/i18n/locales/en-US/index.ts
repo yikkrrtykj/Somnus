@@ -854,6 +854,8 @@ const enUS: Messages = {
       w86400: "24h",
     },
     infra: {
+      showNormal: "Show {{n}} normal devices",
+      foldNormal: "Hide {{n}} normal devices",
       lineProbe: "Gateway probe",
       gatewayProbe: "{{name}} gateway probe",
       reasons: "Reasons",
@@ -1252,7 +1254,7 @@ const enUS: Messages = {
     },
     diag: {
       tools: "Diagnostic tools",
-      tab: { latency: "Latency history", dhcp: "DHCP", iperf: "iPerf3", logs: "Device logs", alerts: "Alerts & notifications" },
+      tab: { latency: "Latency history", infra: "Lines and devices", dhcp: "DHCP", iperf: "iPerf3", logs: "Device logs", alerts: "Alerts & notifications" },
       address: "Address {{ip}}",
       latency: "Latency query",
       team: "Team",

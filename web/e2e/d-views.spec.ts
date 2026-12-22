@@ -109,7 +109,7 @@ async function noTruncation(page: Page, selector: string) {
 
 test("top navigation replaces the left navigation; views, language and URL state are kept", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
-  for (const v of ["event", "infra", "ping", "topology", "diag", "admin", "health"]) await expect(page.getByTestId(`top-${v}`)).toBeVisible();
+  for (const v of ["infra", "event", "ping", "topology", "diag", "admin", "health"]) await expect(page.getByTestId(`top-${v}`)).toBeVisible();
   await expect(page.locator("aside nav, nav[aria-orientation=vertical]")).toHaveCount(0);
   // Ping selection and a history range survive a language switch.
   await page.getByTestId("top-ping").click();
@@ -166,7 +166,7 @@ test("top bar entries: open alerts, pre-match check and fullscreen screens, on a
 
 test("Infra on real data: configured lines without a traffic source are unknown (never zero), device Ping from the runtime, HA and gateways", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
-  await page.goto("/#/infra");
+  await page.goto("/#/diag?tool=infra");
   await expect(page.getByTestId("view-infra")).toHaveAttribute("data-status", "valid");
   for (const id of ["manual:ISP-A", "manual:ISP-B"]) {
     // Unbound line (no WAN interface identity): no samples, not zero.
@@ -189,7 +189,7 @@ test("Infra on real data: configured lines without a traffic source are unknown 
   await page.goto("/#/ping?view=table");
   await expect(page.getByTestId(`ping-row-${key("stage-b")}`)).toContainText("变慢");
   await expect(page.getByTestId(`ping-row-${key("log-server")}`)).toContainText("不通");
-  await page.goto("/#/infra");
+  await page.goto("/#/diag?tool=infra");
   await expect(page.getByTestId(`device-${key("core-1")}-uptime`)).toContainText("—");
   // HA pair from the plan. UX-17: the VIP's ICMP reachability comes from
   // its own probe (the same series as the Ping view: fw-1, good), even
@@ -222,6 +222,57 @@ test("Infra on real data: configured lines without a traffic source are unknown 
   await expect(page.getByTestId("wan-history-line-manual:ISP-B")).toHaveCount(0);
   await shot(page, "infra-1080p-zh-CN", true);
   await ctx.close();
+});
+
+test("the console opens on the infrastructure screen under its menu, without entry cards; a phone lists the switches before the traffic", async ({ browser }) => {
+  const { ctx, page } = await open(browser, "1080p", "zh-CN");
+  await page.goto("/");
+  await expect(page.getByTestId("view-infra")).toHaveAttribute("data-status", "valid");
+  await expect(page.getByTestId("top-infra")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("wall-switches")).toBeVisible();
+  await expect(page.getByTestId("wall-gateways")).toContainText("log-server");
+  // The screen shows its own fixed 15 minutes.
+  await expect(page.getByTestId("time-picker")).toHaveCount(0);
+  await noOverflow(page, false);
+  await shot(page, "infra-landing-1080p-zh-CN");
+  await ctx.close();
+  const m = await open(browser, "mobile", "zh-CN");
+  await m.page.goto("/#/infra");
+  const list = await m.page.getByTestId("wall-switches").boundingBox();
+  const traffic = await m.page.getByTestId("wall-traffic").boundingBox();
+  expect(list && traffic && list.y < traffic.y).toBe(true);
+  // The names keep their room next to the numbers.
+  const row = m.page.getByTestId("wall-gateways").locator("tbody tr", { hasText: "log-server" }).locator("td").first();
+  expect(await row.locator("span.truncate").evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+  await noOverflow(m.page, false);
+  await shot(m.page, "infra-landing-mobile-zh-CN", true);
+  await m.ctx.close();
+});
+
+test("lines and devices in the diagnostics: faults first in their list, a phone folds the normal devices", async ({ browser }) => {
+  const { ctx, page } = await open(browser, "1080p", "zh-CN");
+  await page.goto("/#/diag?tool=infra");
+  await expect(page.getByTestId("diag-tab-infra")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("view-infra")).toHaveAttribute("data-status", "valid");
+  // In its list the slow switch stands before the normal one.
+  const order = await page.getByTestId("infra-access").locator("[data-testid^=device-][data-state]").evaluateAll((els) => els.map((e) => e.getAttribute("data-state")));
+  expect(order[0]).toBe("degraded");
+  // The rest of a device opens on a click.
+  const uptime = page.getByTestId(`device-${key("core-1")}-uptime`);
+  await expect(uptime).toBeHidden();
+  await page.getByTestId(`device-${key("core-1")}`).locator("summary").click();
+  await expect(uptime).toBeVisible();
+  await page.getByTestId("diag-tab-dhcp").click();
+  await expect(page.getByTestId("view-infra")).toHaveCount(0);
+  await ctx.close();
+  const m = await open(browser, "mobile", "zh-CN");
+  await m.page.goto("/#/diag?tool=infra");
+  await expect(m.page.getByTestId(`device-${key("log-server")}`)).toBeVisible();
+  await expect(m.page.getByTestId(`device-${key("core-1")}`)).toBeHidden();
+  await m.page.getByTestId("infra-show-normal").click();
+  await expect(m.page.getByTestId(`device-${key("core-1")}`)).toBeVisible();
+  await noOverflow(m.page, false);
+  await m.ctx.close();
 });
 
 test("Ping: V1 groups and 5/4/1 columns, compare at most 4, real states, lost vs measured", async ({ browser }) => {
@@ -810,6 +861,7 @@ test("bilingual screenshots of every view at 1080p, 1440p, 4K and mobile", async
         ["event-precheck", "/#/event?mode=precheck"],
         ["admin-stage", "/#/admin?tab=stage"],
         ["infra", "/#/infra"],
+        ["diag-infra", "/#/diag?tool=infra"],
         ["ping", `/#/ping?sel=${key("core-1")},${key("stage-b")}`],
         ["topology", `/#/topology?node=${core?.id ?? ""}`],
         ["diag", "/#/diag?team=2&seat=1"],

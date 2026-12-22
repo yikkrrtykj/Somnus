@@ -14,6 +14,7 @@ import { useStage } from "@/live/tournament";
 import { DataState } from "./Bigscreen";
 import { AlertsPanel } from "./Alerts";
 import { DHCPPanel, IPerfPanel } from "./DiagTools";
+import { InfraView } from "./Infra";
 import { LogsPanel } from "./Logs";
 
 // Diagnostics: the V1 latency query (team / seat → latency and
@@ -188,6 +189,8 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
         >
           {body}
         </Panel>
+      ) : tool === "infra" ? (
+        <InfraView ws={ws} />
       ) : tool === "dhcp" ? (
         <DHCPPanel ws={ws} />
       ) : tool === "iperf" ? (
@@ -201,5 +204,5 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
   );
 }
 
-const TOOLS = ["latency", "dhcp", "iperf", "logs", "alerts"] as const;
+const TOOLS = ["latency", "infra", "dhcp", "iperf", "logs", "alerts"] as const;
 type Tool = (typeof TOOLS)[number];

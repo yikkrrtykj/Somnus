@@ -104,7 +104,7 @@ test("UX-06 / UX-07: on a phone every team of the event is reachable and no card
 
 test("UX-08: infrastructure roles, HA state and revision times are shown in words, not internal values", async ({ browser }) => {
   const { page, close } = await signedIn(browser);
-  await page.goto("/#/infra");
+  await page.goto("/#/diag?tool=infra");
   await expect(page.getByTestId("view-infra")).toHaveAttribute("data-status", /valid|stale/);
   await expect(page.locator('[data-role="active"]').first()).toHaveText("主用");
   await expect(page.locator('[data-mode="active_standby"]')).toHaveText("主备");

@@ -126,6 +126,7 @@ const MAIN_VIEWS: [string, string][] = [
   ["event-live", "/#/event"],
   ["event-precheck", "/#/event?mode=precheck"],
   ["infra", "/#/infra"],
+  ["diag-infra", "/#/diag?tool=infra"],
   ["ping", "/#/ping"],
   ["topology", "/#/topology"],
   ["diag", "/#/diag"],
@@ -333,7 +334,7 @@ test("after warm-up: infra WAN history and Ping trends with 15+ minutes of runti
   if (left > 0 && !QUICK) await new Promise((r) => setTimeout(r, left));
   for (const lang of (QUICK ? ["zh-CN"] : ["zh-CN", "en-US"]) as Lang[]) {
     const c = await open(browser, "1080p", lang);
-    for (const [view, route] of [["infra-warm", "/#/infra"], ["ping-warm", "/#/ping"], ["event-live-warm", "/#/event"], ["diag-seat-warm", "/#/diag?team=2&seat=1"], ["ping-compare-warm", ALL_VIEWS.find((v) => v[0] === "ping-compare")![1]]] as [string, string][])
+    for (const [view, route] of [["infra-warm", "/#/diag?tool=infra"], ["ping-warm", "/#/ping"], ["event-live-warm", "/#/event"], ["diag-seat-warm", "/#/diag?team=2&seat=1"], ["ping-compare-warm", ALL_VIEWS.find((v) => v[0] === "ping-compare")![1]]] as [string, string][])
       await shot(c, "large-64", view, { route });
     await c.ctx.close();
   }

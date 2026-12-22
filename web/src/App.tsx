@@ -17,7 +17,6 @@ import { cn } from "@/lib/utils";
 import { TimeProvider, useHashRoute } from "@/proto/time";
 import { ScaleContext, useScreenScale } from "@/proto/scale";
 import { TimePicker } from "@/proto/ui";
-import { InfraView } from "@/proto/views/Infra";
 import { InfraWall } from "@/proto/views/InfraWall";
 import { PingView } from "@/proto/views/Ping";
 import { EventLead, TournamentScreen } from "@/proto/views/Bigscreen";
@@ -34,8 +33,8 @@ const TopologyView = lazy(() => import("@/proto/views/Topology").then((m) => ({ 
 
 type View = "event" | "infra" | "ping" | "topology" | "diag" | "admin" | "health";
 const VIEWS: { id: View; icon: typeof Activity }[] = [
-  { id: "event", icon: Trophy },
   { id: "infra", icon: Gauge },
+  { id: "event", icon: Trophy },
   { id: "ping", icon: Activity },
   { id: "topology", icon: Network },
   { id: "diag", icon: Stethoscope },
@@ -255,7 +254,7 @@ function Shell() {
   );
 
   let body: ReactNode = null;
-  if (view === "infra") body = <InfraView ws={ws} />;
+  if (view === "infra") body = <InfraWall ws={ws} framed />;
   else if (view === "ping") body = <PingView ws={ws} />;
   else if (view === "topology") body = (
       <Suspense fallback={<p className="p-2 text-xs text-slate-400">{t("common.loading")}</p>}>
@@ -269,7 +268,7 @@ function Shell() {
   // RC.4 D1: the event page is immersive: no navigation, no Workspace
   // switcher, no product title (the way back is its own header button).
   if (view === "event") return <EventView ws={ws} />;
-  const timeVisible = view !== "admin" && view !== "health";
+  const timeVisible = view !== "infra" && view !== "admin" && view !== "health";
   return (
     <TimeProvider>
       <div className="flex min-h-screen flex-col">
@@ -327,7 +326,7 @@ function Shell() {
             </div>
           ) : null}
         </header>
-        <main className="w-full min-w-0 flex-1 p-2">{body}</main>
+        <main className={cn("w-full min-w-0 flex-1", view === "infra" ? "flex flex-col" : "p-2")}>{body}</main>
       </div>
     </TimeProvider>
   );
