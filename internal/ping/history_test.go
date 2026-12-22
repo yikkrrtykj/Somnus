@@ -209,3 +209,48 @@ func TestHistoryAggregateWeightedAndNoPercentiles(t *testing.T) {
 		t.Fatalf("shared: %v", err)
 	}
 }
+
+// A target that gets another name (a switch is found by address and named
+// once SNMP answers) keeps its history: one series per name, one after the
+// other. Two sources scraped side by side stay refused.
+func TestHistorySurvivesARename(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	tgt := Result{Target: Target{Key: "infra-core-ping|10.0.0.1", Job: "infra-core-ping", Address: "10.0.0.1", Scope: "ok", Name: "Core"}}
+	labels := func(name, ws string) map[string]string {
+		return map[string]string{"job": "infra-core-ping", "target_ip": "10.0.0.1", "instance": name, "workspace_id": ws}
+	}
+	mid := now.Add(-15 * time.Minute)
+	for _, c := range []struct {
+		name   string
+		series []infra.Series
+		same   bool
+	}{
+		{"renamed", append(probes(labels("10.0.0.1", "w1"), now.Add(-30*time.Minute), mid, 2*time.Second, always(1), nil, 0.001),
+			probes(labels("Core", "w1"), mid.Add(2*time.Second), now, 2*time.Second, always(1), nil, 0.001)...), true},
+		{"side by side", append(probes(labels("A", "w1"), now.Add(-30*time.Minute), now, 2*time.Second, always(1), nil, 0.001),
+			probes(labels("B", "w1"), now.Add(-30*time.Minute).Add(time.Second), now, 2*time.Second, always(1), nil, 0.001)...), false},
+		{"another source", append(probes(labels("Core", "w1"), now.Add(-30*time.Minute), mid, 2*time.Second, always(1), nil, 0.001),
+			probes(labels("Core", ""), mid.Add(2*time.Second), now, 2*time.Second, always(1), nil, 0.001)...), false},
+	} {
+		var raw []prom.RawSeries
+		for _, s := range c.series {
+			rs := prom.RawSeries{Labels: s.Labels}
+			for _, p := range s.Samples {
+				rs.Samples = append(rs.Samples, prom.Sample{T: float64(p.At.UnixMilli()) / 1000, V: p.V})
+			}
+			raw = append(raw, rs)
+		}
+		if got := !hasAmbiguousSeries(raw); got != c.same {
+			t.Errorf("%s: one history = %v, want %v", c.name, got, c.same)
+		}
+		if !c.same {
+			continue
+		}
+		h := NewHistorian(&rangeFake{series: c.series}, winFake{})
+		req, _ := ParseHistory([]string{tgt.Key}, "30m", "", "", now)
+		seg, err := h.segment(context.Background(), tgt.Target, Window{Address: "10.0.0.1", From: req.Start, To: req.End}, 2*time.Second)
+		if err != nil || len(seg.Points) < 890 {
+			t.Fatalf("%s: %d points, %v", c.name, len(seg.Points), err)
+		}
+	}
+}
