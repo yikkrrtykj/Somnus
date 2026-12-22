@@ -941,7 +941,8 @@ func changedStates(prev, next map[string]State) []string {
 	for k, n := range next {
 		p, ok := prev[k]
 		if !ok || p.Phase != n.Phase || !p.ProblemSince.Equal(n.ProblemSince) || !eqPtr(p.OKSince, n.OKSince) ||
-			!eqPtr(p.UnknownSince, n.UnknownSince) || p.EventID != n.EventID || p.Subject != n.Subject {
+			!eqPtr(p.UnknownSince, n.UnknownSince) || p.EventID != n.EventID || p.Subject != n.Subject ||
+			p.Detail[detailFolded] != n.Detail[detailFolded] {
 			out = append(out, k)
 		}
 	}

@@ -94,8 +94,9 @@ func stepReference(prev map[string]State, sigs []Signal, rules Rules, now time.T
 		case PhasePending:
 			switch sig.Status {
 			case StatusProblem:
-				st.Detail = sig.Detail
-				if !sig.Suppressed && now.Sub(st.ProblemSince) >= sustain {
+				var held bool
+				st.Detail, held = foldPending(st.Detail, sig, now)
+				if !held && now.Sub(st.ProblemSince) >= sustain {
 					st.Phase = PhaseFiring
 					st.UnknownSince = nil
 					next[sig.Key] = st

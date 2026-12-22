@@ -132,6 +132,8 @@ type Published struct {
 	ServerPorts []GatewayPort `json:"server_ports"`
 	// ComputeMs: load, record and build wall time.
 	ComputeMs float64 `json:"compute_ms"`
+	// Fold is the last known cabling for alert folding (not served).
+	Fold Fold `json:"-"`
 
 	validUntil     time.Time
 	statusUntil    time.Time
@@ -303,6 +305,8 @@ type wsState struct {
 	// red redacts the Workspace's successive views (most of a view repeats
 	// from one publication to the next).
 	red *infra.RedactCache
+	// apPlaces: where each AP was last learned (alert folding).
+	apPlaces map[string]apPlace
 }
 
 // Runtime refreshes the topology of each enabled Workspace.
@@ -509,7 +513,7 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 		r.mu.Unlock()
 		return nil
 	}
-	cfg, gen := st.cfg, st.gen
+	cfg, gen, places := st.cfg, st.gen, st.apPlaces
 	var prevAttach []Edge
 	if st.cur != nil {
 		for _, e := range st.cur.Edges {
@@ -527,6 +531,7 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 	var swPorts map[string]SwitchPortRef
 	var roles map[string]nodeRoles
 	var snap *infra.Snapshot
+	var foldLinks []FoldLink
 	err := r.Store.Read(ctx, func(tx *sql.Tx) error {
 		var err error
 		var lags map[string]string
@@ -540,7 +545,10 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 		if err = loadInspectorDetail(ctx, tx, ws, g, meta, lags); err != nil {
 			return err
 		}
-		serverAddrs, swPorts, err = loadAttachIndex(ctx, tx, ws, g, lags)
+		if serverAddrs, swPorts, err = loadAttachIndex(ctx, tx, ws, g, lags); err != nil {
+			return err
+		}
+		foldLinks, err = loadFoldLinks(ctx, tx, ws, g, now)
 		return err
 	})
 	if err == nil {
@@ -616,6 +624,13 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 	if r.Ping != nil {
 		pv, _ = r.Ping.Get(ws)
 	}
+	p.Fold = Fold{Links: foldLinks, Switch: map[string]string{}}
+	if pv != nil {
+		places = locateAPs(ctx, ws, places, pv, swPorts, r.ARP, r.FDB, now)
+	}
+	for addr, pl := range places {
+		p.Fold.Switch[addr] = pl.device
+	}
 	p.overlay(pv, now)
 	p.ComputeMs = float64(time.Since(began).Microseconds()) / 1000
 	r.mu.Lock()
@@ -625,6 +640,7 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 	}
 	st.ver++
 	p.Version = st.ver
+	st.apPlaces = places
 	r.mu.Unlock()
 	if err := r.seal(p); err != nil {
 		return err
@@ -731,7 +747,7 @@ func (r *Runtime) OverlayOne(ws string) bool {
 	began := time.Now()
 	p := &Published{Workspace: base.Workspace, ConfigGeneration: base.ConfigGeneration, Seq: base.Seq, ComputedAt: base.ComputedAt,
 		ValidUntil: base.ValidUntil, Edges: base.Edges, validUntil: base.validUntil, meta: base.meta,
-		structNodes: base.structNodes, degree: base.degree, roles: base.roles, redactKey: base.redactKey, ServerPorts: base.ServerPorts}
+		structNodes: base.structNodes, degree: base.degree, roles: base.roles, redactKey: base.redactKey, ServerPorts: base.ServerPorts, Fold: base.Fold}
 	p.overlay(pv, r.now())
 	p.ComputeMs = float64(time.Since(began).Microseconds()) / 1000
 	r.mu.Lock()

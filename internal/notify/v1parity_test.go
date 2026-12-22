@@ -66,7 +66,8 @@ func TestGateSeen(t *testing.T) {
 }
 
 // V1 root cause: a suppressed problem never fires; when the upstream
-// recovers while it is still down it fires at once with its own start.
+// recovers while it is still down it fires with its own start. Unlike V1,
+// which fired at once for devices still booting, it waits UpstreamGrace.
 func TestStepSuppressedStaysPending(t *testing.T) {
 	r := v1Rules()
 	s := classSig("acc", CategoryInfra, ClassDevice, StatusProblem)
@@ -76,7 +77,11 @@ func TestStepSuppressedStaysPending(t *testing.T) {
 		t.Fatalf("suppressed problem fired: %q %+v", kinds(tr), st["acc"])
 	}
 	s.Suppressed = false
-	_, tr, _ = run(st, s, at, 1, r)
+	st, tr, at = run(st, s, at, int(UpstreamGrace/2/time.Second)-1, r)
+	if len(tr) != 0 {
+		t.Fatalf("fired while devices below may still boot: %q", kinds(tr))
+	}
+	_, tr, _ = run(st, s, at, int(UpstreamGrace/time.Second), r)
 	if kinds(tr) != "firing" || !tr[0].State.ProblemSince.Equal(t0) {
 		t.Fatalf("want firing with the original start: %q %+v", kinds(tr), tr)
 	}
