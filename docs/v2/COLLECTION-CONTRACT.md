@@ -93,6 +93,14 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 - `wireless`：控制器（unifi job 的 `instance`）、1–16 个站点、1–32 个 AP 网段（IPv4，/8 或更长，主机位为 0）为必填。一个（控制器，站点）只属于一个 Workspace；冲突时两边都为 `scope_conflict`。
 - 配置中不能给出 AP 目标路径。每个 Workspace 的文件固定为 `ap-targets-<sha256(ws) 前 8 字节>.json`。
 
+**按网段自动找交换机**（`internal/discover`，对应 V1 `SWITCH_DISCOVERY_RANGE`）：采集段的 `discovery` 给出 `ranges`、`credential` 和可选的 `role`（`access` 默认，或 `stage`）。
+- `ranges` 每项是单个 IPv4、末段范围（`10.20.0.10-40`）、完整范围或 CIDR，合计最多 1024 个地址。网段没有内置默认值，换场地只改这里；网段内的地址不需要再写进 `allowed_cidrs`。
+- 应用后立即查找，之后每 5 min 一轮。每个地址只发一次 SNMP 身份请求（1 s 超时，丢包重发一次，32 个并发），判断规则与 V1 `classify_identity` 相同。
+- 只有确认是交换机的地址才加入监控：SNMP 采集、Ping（`infra-dist-ping`）、基础设施页的设备列表，以及 Standalone 的 Prometheus 目标。空地址、只响应 Ping 的地址和其他设备不加入，也不告警。有 SNMP 响应但不能确认的地址列在 `unconfirmed`，由操作员决定是否手动添加。
+- 找到的交换机只进入运行计划，不写配置修订。同一地址已手动填写时以手动为准，防火墙 VIP 和成员地址不查找。两个 Workspace 的网段重叠时，一台交换机只归一个 Workspace 采集。
+- 结果保存在 `discovered_switches`（迁移 0024），重启后立即继续监控。不再响应的交换机保留 24 h，期间照常报离线，之后自动移除；整个网段都没有响应时不移除（可能是监控机自己断网）。修改网段后，旧网段的交换机立即停止监控。
+- `GET /api/v2/workspaces/{ws}/collection/discovery`（`inventory.identity_values`）返回当前结果。
+
 **归属（B2-R01）**：所有设备指标在使用前绑定到 B0 的 Device / Port。
 - `StoreAttributor` 在一个读事务中读取 `management_addresses` × `devices`（verified 且未 retired）、`port_index_map`（ifIndex 窗口，排除 conflict 端口）、`port_names`（隧道 / SVI 按名称）以及物理端口替换状态。
 - 每条样本只在它所在时刻的（设备，端口，ifIndex，boot epoch）窗口内归属。另一 Workspace 或另一设备持有该地址的时段一律不归属；计算速率时检查完整样本区间 `[s0, s1]` 及 `[last, end]`，区间内存在任何其他持有者短时占用（即使该段无样本）也一律断开、不跨段计算。

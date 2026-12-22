@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 // UI-R2-F (O10): structured forms over the configuration draft. Every form
@@ -382,12 +384,76 @@ export function FirewallForm(p: FormProps) {
 const KINDS = ["switch", "router", "firewall", "server", "ap", "unknown"];
 const ROLES = ["core", "stage", "access", "firewall", "server", "ap", "other"];
 
-export function SwitchesForm(p: FormProps) {
+interface Discovery {
+  enabled: boolean;
+  addresses: number;
+  running: boolean;
+  last_sweep_at?: string;
+  switches: { address: string; name: string; last_seen_at: string; answering: boolean }[];
+  unconfirmed: { address: string; name: string }[];
+}
+
+// What the applied ranges found (the draft's ranges only count once applied).
+function FoundSwitches({ ws }: { ws: string }) {
+  const { t } = useTranslation();
+  const q = useQuery({
+    queryKey: ["collection-discovery", ws],
+    queryFn: ({ signal }) => api<Discovery>("GET", `/api/v2/workspaces/${encodeURIComponent(ws)}/collection/discovery`, undefined, signal),
+    refetchInterval: 10_000,
+    retry: false,
+  });
+  const d = q.data;
+  if (!d) return null;
+  const state = !d.enabled ? "off" : !d.last_sweep_at ? "searching" : "found";
+  return (
+    <div className="space-y-1 text-xs text-slate-300 sm:col-span-2" data-testid="discovery-result" data-state={state}>
+      <p className="text-slate-400">{t(`config.form.discovery.${state}` as "config.form.discovery.found", { n: d.switches.length, total: d.addresses })}</p>
+      {d.switches.length ? (
+        <ul className="grid gap-x-4 gap-y-0.5 sm:grid-cols-2">
+          {d.switches.map((x) => (
+            <li key={x.address} className="flex gap-2">
+              <span className="font-mono">{x.address}</span>
+              <span className="min-w-0 truncate">{x.name}</span>
+              {d.last_sweep_at && !x.answering ? <span className="text-state-degraded">{t("config.form.discovery.silent")}</span> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {d.unconfirmed.length ? (
+        <p className="text-slate-500" data-testid="discovery-unconfirmed">
+          {t("config.form.discovery.unconfirmed")} {d.unconfirmed.map((x) => (x.name ? `${x.address} (${x.name})` : x.address)).join(", ")}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export function SwitchesForm({ ws, ...p }: FormProps & { ws: string }) {
   const { t } = useTranslation();
   const creds = Object.keys((getAt(p.body, ["collection", "credentials"]) as Obj | undefined) ?? {});
+  const discovery = (getAt(p.body, ["collection", "discovery"]) as Obj | undefined) ?? {};
+  // The ranges and their credential are one change: clearing the ranges
+  // turns the search off.
+  const patchRanges = (_: Path, ranges: unknown) => p.patch(["collection", "discovery"], ranges === undefined ? undefined : { ...discovery, ranges, credential: str(discovery.credential) || (creds[0] ?? "") });
   return (
     <>
+      <Section title={t("config.form.discovery.title")} note={t("config.form.discovery.note")} testId="form-discovery">
+        <Lines {...p} patch={patchRanges} path={["collection", "discovery", "ranges"]} label={t("config.form.discovery.ranges")} hint={t("config.form.discovery.rangesHint")} rows={3} testId="form-discovery-ranges" />
+        {creds.length > 1 ? (
+          <Field label={t("config.form.credential")}>
+            <select className={input} value={str(discovery.credential)} disabled={p.disabled || !discovery.ranges} onChange={(e) => p.patch(["collection", "discovery", "credential"], e.target.value)}>
+              {creds.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </Field>
+        ) : null}
+        <FoundSwitches ws={ws} />
+      </Section>
       <Section title={t("config.mod.switches")} note={t("config.form.switchesNote")} testId="form-switches">
+        <Lines {...p} path={["collection", "allowed_cidrs"]} label={t("config.form.allowedCidrs")} hint={t("config.form.allowedCidrsHint")} rows={2} testId="form-allowed-cidrs" />
         <Table
           {...p}
           path={["collection", "targets"]}
@@ -624,7 +690,7 @@ export const WIZARD: { id: string; module?: Module; done: (b: Obj) => boolean }[
   { id: "basics", module: "basics", done: (b) => !!str(getAt(b, ["basics", "event_name"])) },
   { id: "isp", module: "isp", done: (b) => arr(getAt(b, ["infra", "isp", "lines"])).length > 0 },
   { id: "firewall", module: "firewall", done: (b) => !!getAt(b, ["infra", "firewall"]) },
-  { id: "switches", module: "switches", done: (b) => arr(getAt(b, ["collection", "targets"])).length > 0 },
+  { id: "switches", module: "switches", done: (b) => arr(getAt(b, ["collection", "targets"])).length > 0 || !!getAt(b, ["collection", "discovery", "ranges"]) },
   { id: "vlan", module: "vlan", done: (b) => getAt(b, ["business_vlan", "enabled"]) === false || arr(getAt(b, ["infra", "business_vlans"])).length > 0 },
   { id: "players", module: "players", done: (b) => getAt(b, ["monitor", "players", "enabled"]) === true },
   { id: "dhcp", module: "dhcp", done: (b) => !!str(getAt(b, ["diagnostics", "dhcp", "kind"])) },

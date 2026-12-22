@@ -144,3 +144,25 @@ test("restoring a revision makes a draft that applies through the same gates", a
   await expect(page.getByTestId("active-revision")).not.toContainText(String(rb));
   await ctx.close();
 });
+
+test("a switch range is one field and becomes the discovery section", async ({ browser }) => {
+  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await signIn(page, "/#/admin?tab=config&mod=switches");
+  await page.getByTestId("new-draft").click();
+  const ranges = page.getByTestId("form-discovery-ranges");
+  await expect(ranges).toBeEnabled();
+  await ranges.fill("10.20.0.10-40\n172.16.4.0/24");
+  await ranges.blur();
+  // Nothing is applied yet: the page says so instead of an empty list.
+  await expect(page.getByTestId("discovery-result")).toHaveAttribute("data-state", "off");
+  await page.getByTestId("config-mod-json").click();
+  const body = JSON.parse(await page.getByTestId("draft-body").inputValue()) as { collection: { discovery: { ranges: string[] } } };
+  expect(body.collection.discovery.ranges).toEqual(["10.20.0.10-40", "172.16.4.0/24"]);
+  await page.getByTestId("config-mod-switches").click();
+  await ranges.fill("");
+  await ranges.blur();
+  await page.getByTestId("config-mod-json").click();
+  expect(await page.getByTestId("draft-body").inputValue()).not.toContain('"discovery"');
+  await ctx.close();
+});

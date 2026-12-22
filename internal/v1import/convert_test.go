@@ -443,3 +443,39 @@ func equalRows(a, b [][]int) bool {
 	y, _ := json.Marshal(b)
 	return string(x) == string(y)
 }
+
+// V1 switch_management_ranges keeps working after the import: the range is
+// searched, not only used as a boundary.
+func TestSwitchRangesImportAsDiscovery(t *testing.T) {
+	conv := func(ranges string) (collect.WorkspaceFile, Field) {
+		t.Helper()
+		plan, err := BuildPlan(Inputs{EventConfig: []byte("event:\n  name: x\nnetworks:\n  switch_management_ranges: \"" + ranges + "\"\nsnmp:\n  community: fixture-community\n")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cf collect.WorkspaceFile
+		if len(plan.Conversion.Collection) > 0 {
+			if err := json.Unmarshal(plan.Conversion.Collection, &cf); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cf.ID = "w"
+		rows := fieldsBySource(plan.Conversion)["networks.switch_management_ranges"]
+		if len(rows) != 1 {
+			t.Fatalf("rows %+v", rows)
+		}
+		return cf, rows[0]
+	}
+	cf, row := conv("10.20.0.10-40")
+	w, err := collect.ValidateWorkspace(cf, testEnv(map[string]string{CredentialEnv: "x"}))
+	if err != nil || w.Discovery == nil || len(w.Discovery.Addresses) != 31 || row.Status != FieldConverted {
+		t.Fatalf("%+v %+v %v", w.Discovery, row, err)
+	}
+	// More than one sweep can hold is left to the operator.
+	if cf, row = conv("10.0.0.0/16"); cf.Discovery != nil || row.Status != FieldNeedsInput {
+		t.Fatalf("%+v %+v", cf.Discovery, row)
+	}
+	if cf, row = conv("switches"); cf.Discovery != nil || row.Status != FieldNeedsInput {
+		t.Fatalf("%+v %+v", cf.Discovery, row)
+	}
+}

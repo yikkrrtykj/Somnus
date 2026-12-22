@@ -1964,6 +1964,69 @@
         ]
       }
     },
+    "/api/v2/workspaces/{ws}/collection/discovery": {
+      "get": {
+        "operationId": "collectionDiscovery",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CollectionDiscovery"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "inventory.identity_values",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/v2/workspaces/{ws}/infra": {
       "get": {
         "operationId": "getInfra",
@@ -9514,6 +9577,95 @@
             }
           }
         }
+      },
+      "CollectionDiscovery": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "addresses",
+          "running",
+          "switches",
+          "unconfirmed"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "an address range is applied"
+          },
+          "addresses": {
+            "type": "integer"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "last_sweep_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "absent: the present ranges have not been swept yet"
+          },
+          "switches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "address",
+                "name",
+                "first_seen_at",
+                "last_seen_at",
+                "answering"
+              ],
+              "properties": {
+                "address": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "first_seen_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "last_seen_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "answering": {
+                  "type": "boolean",
+                  "description": "the last sweep read it"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "unconfirmed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "address",
+                "name",
+                "verdict"
+              ],
+              "properties": {
+                "address": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "verdict": {
+                  "type": "string",
+                  "enum": [
+                    "not_switch",
+                    "unknown"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
       },
       "CollectionTargets": {
         "type": "object",

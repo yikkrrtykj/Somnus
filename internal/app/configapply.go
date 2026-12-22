@@ -64,6 +64,9 @@ type lastApplied struct {
 	collectionFile *collect.Plan
 	infraFile      *infra.Plan
 	monitorFile    []ping.Config
+	// foundPing are the Workspaces that are in the monitor plan only for
+	// their found switches (discovery.go).
+	foundPing map[string]bool
 }
 
 // managedConfigs reads the managed sections. A read failure is never "not
@@ -323,6 +326,9 @@ func (a *App) configDrivers() map[string]wsconfig.Driver {
 				for _, ts := range a.Collection.Targets(ws) {
 					sampled = sampled || !ts.LastSuccess.Before(l.At)
 				}
+				// A range with nothing listed by hand has no target to
+				// wait for: its finished sweep is the evidence.
+				sampled = sampled || a.discoveryOnlySwept(ws)
 				return step(in && st.Plan.State == "applied"), step(in && sampled)
 			}}
 	}
@@ -352,7 +358,7 @@ func (a *App) configDrivers() map[string]wsconfig.Driver {
 				return step(pub), step(pub && len(v.SourceErrors) == 0 && sampled)
 			}}
 		out["ping"] = configDriver{a: a, module: "ping", apply: a.applyMonitorFile, verify: out["ping"].(configDriver).verify,
-			revoked: func(ws string) bool { _, ok := a.Ping.Get(ws); return !ok }}
+			revoked: func(ws string) bool { _, ok := a.Ping.Get(ws); return !ok || a.pingOnlyFound(ws) }}
 		out["players"] = configDriver{a: a, module: "players", apply: a.applyMonitorFile,
 			verify: func(ws string, l wsconfig.Loaded) (string, string) {
 				// Published: a view computed after the load, every player
