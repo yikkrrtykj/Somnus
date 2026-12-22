@@ -554,6 +554,7 @@ const zhCN = {
       webhook_invalid: "Webhook 无效",
       notifications_disabled: "实例通知开关未启用",
       interrupted_in_flight: "发送过程中重启中断（状态待核对）",
+      merged: "已并入汇总卡片",
       lease_expired: "投递租约超时（未自动重发）",
       transport_ambiguous: "连接在请求发出后中断（可能已送达，未自动重发）",
       lifecycle_unavailable: "Workspace 生命周期不可用",

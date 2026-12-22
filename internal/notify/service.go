@@ -89,6 +89,10 @@ type Service struct {
 	// write transaction before commit.
 	PersistHook func(ctx context.Context, ws, id, nextState string) error
 
+	// BurstHold is how long a device, AP or player card waits to be joined
+	// with others (0: never joined).
+	BurstHold time.Duration
+
 	MaxAttempts   int
 	RetryBase     time.Duration
 	MaxAge        time.Duration
@@ -394,7 +398,7 @@ func (s *Service) insertDeliveryRow(ctx context.Context, tx *sql.Tx, ws, eventID
 		claimedAt = nowStr
 		leaseUntil = timefmt.Format(at.Add(claimCfg.lease))
 	} else if state == DeliveryPending {
-		next = nowStr
+		next = timefmt.Format(at.Add(s.holdFor(st.Detail[DetailClass])))
 	}
 	if s.NotificationsDisabled && state == DeliverySuppressedDisabled {
 		lastErr = "notifications_disabled"
@@ -432,6 +436,9 @@ func (s *Service) claimDue(ctx context.Context, cfg resolvedConfig, now time.Tim
 			return err
 		}
 		expired, _ = res.RowsAffected()
+		if err := s.mergeBursts(ctx, tx, now); err != nil {
+			return err
+		}
 
 		rows, err := tx.QueryContext(ctx, `SELECT workspace_id, id, kind, attempts, lifecycle_generation, target_fingerprint, created_at, payload
 			FROM notification_deliveries

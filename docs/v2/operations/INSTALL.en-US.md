@@ -136,6 +136,7 @@ Both imports strictly read V1 sources and never write back. Incident import enfo
 - Sustained `sustain` triggers alerts and `recover` clears them; Unknown/Stale never counts as recovery and becomes `withdrawn`.
 - **Bounded concurrency & pre-send fencing**: Deliveries use atomic database lease claiming with crash recovery, bounded workers, pre-send Workspace lifecycle state/generation re-checks (`suppressed_lifecycle`), and SHA-256 webhook target fingerprint verification (`suppressed_target_changed`).
 - **`uncertain` state**: Send timeouts, cancellations, or malformed HTTP 200 responses after writing the request are classified as `uncertain` and are **never automatically retried** to avoid duplicate Feishu messages; operator acknowledgment clears uncertainty, and post-send persistence retries cleanly across transient DB locks.
+- **Several failures together**: device, AP and player cards wait 5 seconds; 5 or more in that time become one summary card, and the same goes for recoveries. ISP line and AP controller cards never wait and are never joined. The event list still records each alert.
 
 ## 7. Backup, Complete vs Partial Archives, and Delete Eligibility
 

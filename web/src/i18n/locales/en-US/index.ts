@@ -554,6 +554,7 @@ const enUS: Messages = {
       webhook_invalid: "Invalid webhook",
       notifications_disabled: "Notifications disabled at instance level",
       interrupted_in_flight: "Interrupted in flight (restart recovery)",
+      merged: "Told in a summary card",
       lease_expired: "Delivery lease expired",
       transport_ambiguous: "Connection broke after the request was sent (may have been delivered; not retried)",
       lifecycle_unavailable: "Workspace lifecycle unavailable",

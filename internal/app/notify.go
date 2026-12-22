@@ -36,6 +36,7 @@ func (a *App) newNotify() {
 		Channel:               a.alertChannel,
 		Lifecycle:             a.notifyLifecycle,
 		Signals:               a.alertSignals,
+		BurstHold:             notify.BurstHold,
 		Audit: func(ctx context.Context, actor, ws, action, object, result string, detail map[string]any) {
 			if a.Auth == nil {
 				return
