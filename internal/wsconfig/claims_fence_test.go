@@ -136,9 +136,10 @@ func TestCR05CrossWorkspaceClaims(t *testing.T) {
 	}
 }
 
-// C-R05: this Workspace's dynamic state is bound to the pre-flight: a
-// Custom Ping change or a new authorization window after the pre-flight
-// makes it stale; Custom Ping CRUD is refused while a configuration
+// C-R05: this Workspace's own dynamic state moves all the time on site (a
+// player comes online, a Custom Ping target is added). After such a change
+// Apply runs the pre-flight again and goes on when it still passes with
+// nothing new to show; Custom Ping CRUD is refused while a configuration
 // operation is in flight (no bypass of the transaction).
 func TestCR05DynamicEvidenceAndCustomFence(t *testing.T) {
 	ctx := context.Background()
@@ -152,19 +153,14 @@ func TestCR05DynamicEvidenceAndCustomFence(t *testing.T) {
 	if _, err := cs.Create(ctx, f.g(), "ev", change, allow); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := f.svc.Apply(ctx, f.g(), "ev", wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: 1, RequestKey: "req-dynamic-01"}); apperr.ReasonOf(err) != wsconfig.ReasonPreflightStale {
-		t.Fatalf("apply after a Custom Ping change: %v", err)
-	}
-	pf2, _ := f.svc.RunPreflight(ctx, f.g(), "ev", d.ID)
 	if err := f.sqlExec(`INSERT INTO ping_target_windows (workspace_id, target_key, address, valid_from) VALUES ('ev', 'infra-core-ping|192.0.2.9', '192.0.2.9', ?)`, timefmt.Format(f.now)); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := f.svc.Apply(ctx, f.g(), "ev", wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf2.ID, ExpectedRevision: 1, RequestKey: "req-dynamic-02"}); apperr.ReasonOf(err) != wsconfig.ReasonPreflightStale {
-		t.Fatalf("apply after a new window: %v", err)
+	if _, _, err := f.svc.Apply(ctx, f.g(), "ev", wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: 1, RequestKey: "req-dynamic-02"}); err != nil {
+		t.Fatalf("apply after unrelated changes on site: %v", err)
 	}
-	pf3, _ := f.svc.RunPreflight(ctx, f.g(), "ev", d.ID)
-	if _, _, err := f.svc.Apply(ctx, f.g(), "ev", wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf3.ID, ExpectedRevision: 1, RequestKey: "req-dynamic-03"}); err != nil {
-		t.Fatal(err)
+	if n := countRows(t, f.st, `SELECT count(*) FROM audit_log WHERE action='workspace.config.apply' AND detail LIKE '%preflight_rechecked%'`); n != 1 {
+		t.Fatal("the recheck is not in the audit")
 	}
 
 	// In flight: Custom CRUD is refused, and allowed again once Applied.
