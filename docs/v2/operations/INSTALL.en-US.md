@@ -91,6 +91,7 @@ sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-grant -config /etc/m
 | `deploy_mode` | `"shadow"` or `"standalone"`. Must align with `shadow_mode` (`shadow` requires `shadow_mode: true`; `standalone` requires `shadow_mode: false`). |
 | `shadow_mode` | Hard shadow ban: deliveries record as `suppressed_shadow`, no external Feishu HTTP traffic leaves the process, V1 directories are rejected, and Standalone target dirs stay disabled. |
 | `notifications_enabled` | Defaults to `false`. Real Feishu sends stay disabled even in Standalone mode unless explicitly set to `true` (recorded as `suppressed_disabled`). |
+| `internet_probe_targets` | Public `IP:port` list that tells whether the Internet is reachable, default `["223.5.5.5:53", "119.29.29.29:53"]`; Feishu and Lark themselves are always checked too. Only used when notifications are really sent. When none answers for about 15 s the site counts as offline: no cards are sent, and once the line has been stable for 20 s each Workspace gets one card (lost, back, duration, what is still down). Off when Feishu is reached through a proxy; set `[]` to disable. |
 | `prometheus_url` | Loopback Prometheus base URL. |
 | `monitor_infra_target_dir` / `infra_snmp_target_dir` | Standalone `file_sd` output directories for infrastructure ICMP and SNMP jobs (must be disjoint and non-V1). |
 | `infra_ap_target_dir` | Independent AP auto-publication remains OFF (`ap_target_publication_v2: false`); keep unset. |

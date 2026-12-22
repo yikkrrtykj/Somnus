@@ -99,7 +99,7 @@ func Sign(secret string, ts int64) string {
 
 // Message is one notification, language-neutral facts plus the language.
 type Message struct {
-	Kind      string // firing, resolved, test
+	Kind      string // firing, resolved, test, internet
 	Workspace string
 	EventName string
 	Category  string
@@ -114,6 +114,8 @@ type Message struct {
 	Shadow   bool
 	// Burst makes this a summary card of several alerts (burst.go).
 	Burst *Burst `json:",omitempty"`
+	// Internet is the content of a KindInternet card.
+	Internet *InternetReport `json:",omitempty"`
 }
 
 // Detail keys the card renders (any other key is kept in the stored event
@@ -180,6 +182,9 @@ var cardText = map[string]map[string]string{
 		"firing": "【告警】", "resolved": "【恢复】",
 		"burst_firing": "🔴 %d 个目标同时离线", "burst_resolved": "🟢 %d 个目标恢复", "burst_sep": "、", "burst_more": " 等",
 		"burst_note": "💡 多台同时断开，建议先检查它们共同的上级交换机、供电和主干线路。",
+		"net_title":  "🌐 外网已恢复", "net_from": "断开", "net_to": "恢复", "net_took": "断网时长",
+		"net_still": "断网期间出问题，现在还没恢复", "net_back": "断网期间已恢复", "net_passed": "ℹ️ 断网期间另有 %d 条告警已自行恢复",
+		"net_clear": "✅ 现在没有断网期间遗留的告警", "list_sep": "、", "list_more": " 等 %d 个",
 	},
 	"en-US": {
 		"colon": ": ", "test": "[TEST] ", "test_body": "Test notification: the Feishu channel works.", "workspace": "Workspace", "event": "Event",
@@ -194,6 +199,9 @@ var cardText = map[string]map[string]string{
 		"firing": "[ALERT] ", "resolved": "[RECOVERED] ",
 		"burst_firing": "🔴 %d targets offline together", "burst_resolved": "🟢 %d targets back", "burst_sep": ", ", "burst_more": " and more",
 		"burst_note": "💡 Several failed together: check their common upstream switch, power and trunk first.",
+		"net_title":  "🌐 Internet is back", "net_from": "Lost", "net_to": "Back", "net_took": "Down for",
+		"net_still": "Went down meanwhile and still down", "net_back": "Recovered meanwhile", "net_passed": "ℹ️ %d more alerts came and went meanwhile",
+		"net_clear": "✅ Nothing is left open from the outage", "list_sep": ", ", "list_more": " and more, %d in total",
 	},
 }
 
@@ -252,7 +260,14 @@ func Card(m Message) map[string]any {
 	}
 	var title, template string
 	var lines []string
-	if m.Kind == "test" {
+	if m.Kind == KindInternet {
+		var name string
+		name, lines = internetCard(m, t)
+		title, template = prefix+name, "green"
+		if m.Internet != nil && len(m.Internet.Still) > 0 {
+			template = "orange"
+		}
+	} else if m.Kind == "test" {
 		title, template = prefix+t["test"]+escape(m.Workspace), "blue"
 		lines = append(lines, fmt.Sprintf("**%s**: %s", t["workspace"], escape(m.Workspace)), t["test_body"])
 	} else if m.Burst != nil {
@@ -342,7 +357,9 @@ func Card(m Message) map[string]any {
 		}
 	}
 	title = clip(title, 200)
-	lines = append(lines, fmt.Sprintf("⏰ %s%s%s", t["at"], c, cardTime(m.At, m.Timezone)))
+	if m.Kind != KindInternet {
+		lines = append(lines, fmt.Sprintf("⏰ %s%s%s", t["at"], c, cardTime(m.At, m.Timezone)))
+	}
 	for _, mention := range m.Mentions {
 		if !ValidMention(mention) {
 			continue
