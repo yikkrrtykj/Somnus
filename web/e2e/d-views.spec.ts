@@ -138,7 +138,8 @@ test("top bar entries: open alerts, pre-match check and fullscreen screens, on a
   for (const width of [1920, 1440, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     for (const id of ["top-alerts", "top-precheck", "top-screens"]) await expect(page.getByTestId(id)).toBeVisible();
-    await noOverflow(page, false);
+    // The charts follow a smaller window one frame later (ResizeObserver).
+    await expect(() => noOverflow(page, false)).toPass({ timeout: 5_000 });
   }
   await page.getByTestId("top-screens").click();
   for (const kind of ["tournament", "infra", "ping"]) await expect(page.getByTestId(`top-screen-${kind}`)).toHaveAttribute("href", `#/screen/${kind}?ws=demo`);
