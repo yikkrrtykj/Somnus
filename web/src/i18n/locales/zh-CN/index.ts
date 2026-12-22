@@ -1075,7 +1075,7 @@ const zhCN = {
       jitter: "抖动 ms",
       loss: "丢包 %",
       stale: "数据没有更新，下面是最后一次的值",
-      sourceDown: "采集断开，部分数据不可信",
+      sourceLost: "采集断开，部分数据不可信",
       sourcePartial: "有一部分数据没采到",
     },
     screen: {
