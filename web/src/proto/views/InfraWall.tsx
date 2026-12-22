@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, type Workspace } from "@/lib/api";
+import { DOWN, UP } from "@/lib/palette";
 import { cn } from "@/lib/utils";
 import { useAlerts } from "@/live/alerts";
 import { align, dash, okValue, pingState, reachState, type BCItem, type Direction, type InfraView as InfraBody, type PingView, type WanLine } from "@/live/infra";
@@ -11,7 +12,7 @@ import { siteTraffic, trafficColumns, worstFirst } from "@/live/wall";
 import { Chart } from "../Chart";
 import { useEnum } from "../enum";
 import { fmtBps, fmtDuration, fmtPct, fmtTime } from "../format";
-import { stateText } from "../ui";
+import { stateDot, stateText } from "../ui";
 import { DataState } from "./Bigscreen";
 import { fmtAge } from "./Health";
 import { deviceRows, rowState, type DeviceRow } from "./Infra";
@@ -22,17 +23,6 @@ import { deviceRows, rowState, type DeviceRow } from "./Infra";
 // Nothing here is clicked, searched or paged. The console opens on the same
 // screen below its top bar (framed); a phone lists the devices first.
 
-const DOWN = "#38BDF8";
-const UP = "#F472B6";
-
-const dot: Record<State, string> = {
-  normal: "bg-state-normal",
-  degraded: "bg-state-degraded",
-  critical: "bg-state-critical",
-  stale: "bg-state-stale",
-  unknown: "bg-state-unknown",
-  unconfigured: "bg-state-unknown",
-};
 
 interface Cell {
   id: string;
@@ -80,7 +70,7 @@ function Outage({ since }: { since: number | null }) {
 
 function WallClock() {
   const { i18n } = useTranslation();
-  return <span className="ml-auto text-2xl tabular-nums text-slate-300">{fmtTime(useNow(1000) / 1000, i18n.language)}</span>;
+  return <span className="ml-auto text-[1.75rem] tabular-nums text-slate-300">{fmtTime(useNow(1000) / 1000, i18n.language)}</span>;
 }
 
 // Traffic charts give way to the lists below when there are many cells.
@@ -224,10 +214,10 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
     <div className="flex flex-1 flex-col gap-3 p-3" data-testid="view-infra" data-status={iv.status}>
       <header className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-1">
         {/* The console's top bar names the event already. */}
-        {framed ? null : <h1 className="text-2xl font-semibold text-slate-50">{names.data?.find((w) => w.id === ws)?.name ?? ""}</h1>}
-        {cells.length ? <span className="text-base text-slate-400">{t("proto.wall.window")}</span> : null}
+        {framed ? null : <h1 className="text-[1.75rem] font-semibold text-slate-50">{names.data?.find((w) => w.id === ws)?.name ?? ""}</h1>}
+        {cells.length ? <span className="text-sm text-slate-400">{t("proto.wall.window")}</span> : null}
         {notices.map((n) => (
-          <span key={n.id} className={cn("text-xl font-semibold", stateText[n.state])} data-testid={`wall-notice-${n.id}`}>
+          <span key={n.id} className={cn("text-lg font-semibold", stateText[n.state])} data-testid={`wall-notice-${n.id}`}>
             {n.text}
           </span>
         ))}
@@ -253,22 +243,22 @@ function TrafficCell({ c, height, small, since }: { c: Cell; height: number; sma
   const chart = align([c.down.points, c.up.points]);
   const failed = !c.valid[0] && !c.valid[1];
   const value = (label: string, d: Direction, valid: boolean, color: string, testId: string) => (
-    <span className="whitespace-nowrap" style={{ color }}>
-      <span className="text-base">{label} </span>
-      <span className={cn("font-semibold tabular-nums", small ? "text-xl" : "text-xl min-[1800px]:text-[1.75rem]")} data-testid={testId}>
+    <span className="whitespace-nowrap">
+      <span className="text-sm" style={{ color }}>{label} </span>
+      <span className={cn("font-semibold tabular-nums text-slate-50", small ? "text-lg" : "text-lg min-[1800px]:text-[1.75rem]")} data-testid={testId}>
         {fmtBps(valid ? d.bps : null)}
       </span>
     </span>
   );
   return (
-    <section className={cn("flex min-w-0 flex-col rounded-md border-2 bg-bg-1 px-4 pb-1 pt-2.5", c.broken ? "border-state-critical" : "border-transparent")} data-testid={c.testId} data-state={c.broken ? "critical" : failed ? "unknown" : "normal"}>
+    <section className={cn("flex min-w-0 flex-col border px-4 pb-1 pt-2.5", c.broken ? "border-state-critical" : "border-transparent border-t-bg-3")} data-testid={c.testId} data-state={c.broken ? "critical" : failed ? "unknown" : "normal"}>
       <div className="flex items-baseline gap-2">
-        <h2 className="truncate text-[1.375rem] font-semibold leading-tight text-slate-50">{c.name}</h2>
-        <span className="shrink-0 text-base text-slate-400">{c.sub}</span>
+        <h2 className="truncate text-lg font-semibold leading-tight text-slate-50">{c.name}</h2>
+        <span className="shrink-0 text-sm text-slate-400">{c.sub}</span>
         {c.broken ? (
-          <span className="ml-auto shrink-0 text-lg font-semibold text-state-critical"><Outage since={since} /></span>
+          <span className="ml-auto shrink-0 text-lg font-semibold leading-tight text-state-critical"><Outage since={since} /></span>
         ) : c.util !== null ? (
-          <span className={cn("ml-auto shrink-0 text-lg tabular-nums", c.util >= 85 ? "font-semibold text-state-critical" : c.util >= 70 ? "font-semibold text-state-degraded" : "text-slate-300")}>{t("proto.wall.used", { value: fmtPct(c.util) })}</span>
+          <span className={cn("ml-auto shrink-0 text-lg leading-tight tabular-nums", c.util >= 85 ? "font-semibold text-state-critical" : c.util >= 70 ? "font-semibold text-state-degraded" : "text-slate-300")}>{t("proto.wall.used", { value: fmtPct(c.util) })}</span>
         ) : null}
       </div>
       <div className="flex flex-wrap items-baseline gap-x-6">
@@ -281,6 +271,7 @@ function TrafficCell({ c, height, small, since }: { c: Cell; height: number; sma
         unit="bps"
         compact
         yAxis
+        axisFont={14}
         failed={failed}
         failedText={c.reason}
         height={height}
@@ -295,9 +286,9 @@ function TrafficCell({ c, height, small, since }: { c: Cell; height: number; sma
 
 function Section({ title, summary, extra, children, testId }: { title: string; summary?: ReactNode; extra?: ReactNode; children: ReactNode; testId: string }) {
   return (
-    <section className="min-w-0 rounded-md bg-bg-1 px-5 py-3.5 max-md:px-3" data-testid={testId}>
+    <section className="min-w-0 border-t border-bg-3 px-5 py-3.5 max-md:px-3" data-testid={testId}>
       <header className="mb-2 flex flex-wrap items-baseline gap-x-4">
-        <h2 className="text-[1.375rem] font-semibold text-slate-50">{title}</h2>
+        <h2 className="text-lg font-semibold text-slate-50">{title}</h2>
         {summary}
         {extra ? <span className="ml-auto text-lg tabular-nums text-slate-400">{extra}</span> : null}
       </header>
@@ -306,7 +297,7 @@ function Section({ title, summary, extra, children, testId }: { title: string; s
   );
 }
 
-const Dot = ({ state }: { state: State }) => <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", dot[state])} aria-hidden />;
+const Dot = ({ state }: { state: State }) => <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", stateDot[state])} aria-hidden />;
 
 function Switches({ rows, room, downSince, loaded, ap }: { rows: Row[]; room: number; downSince: DownSince; loaded: boolean; ap: { up: number; total: number } | null }) {
   const { t, i18n } = useTranslation();
@@ -361,7 +352,7 @@ function Switches({ rows, room, downSince, loaded, ap }: { rows: Row[]; room: nu
             <Dot state={r.state} />
             <span className={cn("min-w-0 flex-1 truncate", r.state === "normal" ? "text-slate-200" : cn("font-semibold", stateText[r.state]))}>{r.name}</span>
             {r.note ? (
-              <span className="shrink-0 text-base text-state-degraded">{r.note}</span>
+              <span className="shrink-0 text-sm text-state-degraded">{r.note}</span>
             ) : r.state === "normal" && r.uptime !== undefined ? (
               <span className={cn("shrink-0 text-sm tabular-nums", r.uptime !== null && r.uptime < 3600 ? "text-state-degraded" : "text-slate-500")} data-testid={r.uptimeId}>
                 {r.uptime !== null && r.uptime >= 86400 ? t("proto.wall.upDays", { n: Math.floor(r.uptime / 86400) }) : t("proto.infra.uptime", { value: r.uptime === null ? "—" : fmtDuration(r.uptime, i18n.language) })}
@@ -392,9 +383,9 @@ function Gateways({ rows, room, downSince, firstFirewall }: { rows: Row[]; room:
   const num = "py-[0.4375rem] pl-4 text-right tabular-nums max-md:pl-1";
   return (
     <Section testId="wall-gateways" title={t("proto.wall.gateways")}>
-      <table className="w-full table-fixed text-lg max-md:text-base">
+      <table className="w-full table-fixed text-lg max-md:text-sm">
         <thead>
-          <tr className="text-base text-slate-400 max-md:text-sm">
+          <tr className="text-sm text-slate-400 ">
             <th className="pb-1" />
             <th className="w-[6.5rem] pb-1 max-md:w-[3.75rem] text-right font-normal">{t("proto.wall.rtt")}</th>
             <th className="w-[6.5rem] pb-1 max-md:w-[3.75rem] text-right font-normal">{t("proto.wall.jitter")}</th>
@@ -411,9 +402,9 @@ function Gateways({ rows, room, downSince, firstFirewall }: { rows: Row[]; room:
                   <span className="flex min-w-0 items-center gap-x-2.5 max-md:flex-wrap max-md:gap-x-1.5">
                     <Dot state={r.state} />
                     <span className="min-w-0 truncate">{r.name}</span>
-                    {r.role ? <span className="shrink-0 text-base font-normal text-slate-400">{r.role}</span> : null}
-                    {down ? <span className="shrink-0 text-base font-normal tabular-nums text-slate-200">{dash(r.address)}</span> : null}
-                    {!down && r.note ? <span className="shrink-0 text-base font-normal text-state-degraded">{r.note}</span> : null}
+                    {r.role ? <span className="shrink-0 text-sm font-normal text-slate-400">{r.role}</span> : null}
+                    {down ? <span className="shrink-0 text-sm font-normal tabular-nums text-slate-200">{dash(r.address)}</span> : null}
+                    {!down && r.note ? <span className="shrink-0 text-sm font-normal text-state-degraded">{r.note}</span> : null}
                   </span>
                 </td>
                 {down ? (

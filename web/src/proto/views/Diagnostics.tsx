@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Info } from "lucide-react";
+import { ACCENT, STATE } from "@/lib/palette";
 import { Chart } from "../Chart";
 import { fmtMs, fmtPct, fmtTime } from "../format";
 import { setParam, useHashRoute, useTime } from "../time";
@@ -97,8 +98,8 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
           height={300}
           yFloor={50}
           series={[
-            { label: t("proto.ping.rtt"), color: "#38BDF8", values: flat.rtt },
-            { label: t("proto.ping.loss"), color: "#EF4444", values: flat.loss.map((x) => (x !== null && x > 0 ? x : null)), bars: true },
+            { label: t("proto.ping.rtt"), color: ACCENT, values: flat.rtt },
+            { label: t("proto.ping.loss"), color: STATE.critical, values: flat.loss.map((x) => (x !== null && x > 0 ? x : null)), bars: true },
           ]}
         />
         </div>
@@ -114,8 +115,8 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
               ] as [string, string][]
             ).map(([k, v]) => (
               <div key={k}>
-                <dt className="text-[11px] text-slate-400">{t(`proto.ping.${k}` as "proto.ping.avg")}</dt>
-                <dd className="text-base font-semibold text-slate-100">{v}</dd>
+                <dt className="text-xs text-slate-400">{t(`proto.ping.${k}` as "proto.ping.avg")}</dt>
+                <dd className="text-sm font-semibold text-slate-100">{v}</dd>
               </div>
             ))}
           </dl>

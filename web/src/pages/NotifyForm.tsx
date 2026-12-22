@@ -141,7 +141,7 @@ export function NotifyForm({
           {t("config.notify.enabled")}
         </label>
       </div>
-      <p className="text-[11px] text-slate-500">{t("config.notify.hint")}</p>
+      <p className="text-xs text-slate-500">{t("config.notify.hint")}</p>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <label className="space-y-0.5 text-slate-400">
           <span>{t("config.notify.webhook")}</span>
@@ -153,7 +153,7 @@ export function NotifyForm({
             onChange={(e) => setWebhook(e.target.value)}
             placeholder={t("config.notify.webhookPlaceholder")}
           />
-          <span className="block text-[11px] text-slate-500">
+          <span className="block text-xs text-slate-500">
             {draft.webhook?.$secret?.set
               ? t("config.notify.secretKeep")
               : t("config.notify.secretEmpty")}
@@ -168,7 +168,7 @@ export function NotifyForm({
             value={sign}
             onChange={(e) => setSign(e.target.value)}
           />
-          <span className="block text-[11px] text-slate-500">
+          <span className="block text-xs text-slate-500">
             {draft.sign_secret?.$secret?.set
               ? t("config.notify.secretKeep")
               : t("config.notify.secretEmpty")}
@@ -242,7 +242,7 @@ export function NotifyForm({
           </label>
         ))}
       </fieldset>
-      <p className="text-[11px] text-slate-500">
+      <p className="text-xs text-slate-500">
         {t("config.notify.playerHint")}
       </p>
     </div>

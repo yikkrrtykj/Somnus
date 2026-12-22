@@ -14,30 +14,31 @@ export const stateText: Record<State, string> = {
   unconfigured: "text-state-unconfigured",
 };
 export const stateBorder: Record<State, string> = {
-  normal: "border-bg-3",
+  normal: "border-transparent border-t-bg-3",
   degraded: "border-state-degraded/70",
   critical: "border-state-critical/80",
   stale: "border-state-stale/60",
   unknown: "border-state-unknown/60",
   unconfigured: "border-dashed border-state-unconfigured/40",
 };
-const dot: Record<State, string> = {
-  normal: "bg-state-normal",
+export const stateDot: Record<State, string> = {
+  normal: "bg-slate-600",
   degraded: "bg-state-degraded",
   critical: "bg-state-critical",
   stale: "bg-state-stale",
-  unknown: "bg-state-unknown",
+  unknown: "border-2 border-slate-400 bg-transparent",
   unconfigured: "bg-transparent border border-state-unconfigured",
 };
 
-// State is never colour alone: a dot plus the state word (UI-DESIGN-SYSTEM 3.2).
+// An area is open: a line above it, and a full frame only while its state is
+// not normal. State is never colour alone: a dot plus the state word (UI-DESIGN-SYSTEM 3.2).
 // device: the state of one device, line or interface, in the words used for
 // them everywhere (reach.*); without it the overall words (status.*).
 export function StatePill({ state, testId, hideText, device }: { state: State; testId?: string; hideText?: boolean; device?: boolean }) {
   const { t } = useTranslation();
   return (
     <span className={cn("inline-flex shrink-0 items-center gap-1 text-xs", stateText[state])} data-testid={testId} data-state={state}>
-      <span className={cn("h-2 w-2 rounded-full", dot[state])} aria-hidden />
+      <span className={cn("h-2 w-2 rounded-full", stateDot[state])} aria-hidden />
       <span className={hideText ? "sr-only" : undefined}>{t(device ? `reach.${state}` : `status.${state}`)}</span>
     </span>
   );
@@ -45,9 +46,9 @@ export function StatePill({ state, testId, hideText, device }: { state: State; t
 
 export function Panel({ title, extra, children, testId, className, state }: { title: ReactNode; extra?: ReactNode; children: ReactNode; testId?: string; className?: string; state?: State }) {
   return (
-    <section className={cn("min-w-0 rounded-md border bg-bg-1", stateBorder[state ?? "normal"], className)} data-testid={testId}>
-      <header className="flex min-h-[2rem] flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-bg-3 px-2.5 py-1">
-        <h2 className="min-w-0 text-[0.8125rem] font-semibold text-slate-100">{title}</h2>
+    <section className={cn("min-w-0 border", stateBorder[state ?? "normal"], className)} data-testid={testId}>
+      <header className="flex min-h-[2rem] flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2.5 pt-1.5">
+        <h2 className="min-w-0 text-sm font-semibold text-slate-100">{title}</h2>
         {extra ? <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">{extra}</div> : null}
       </header>
       <div className="p-2.5">{children}</div>
@@ -58,9 +59,9 @@ export function Panel({ title, extra, children, testId, className, state }: { ti
 export function Metric({ label, value, sub, state, testId }: { label: ReactNode; value: ReactNode; sub?: ReactNode; state?: State; testId?: string }) {
   return (
     <div className="min-w-0" data-testid={testId}>
-      <div className="truncate text-[0.6875rem] text-slate-400">{label}</div>
-      <div className={cn("text-base font-semibold tabular-nums leading-tight", state ? stateText[state] : "text-slate-100")}>{value}</div>
-      {sub ? <div className="truncate text-[0.6875rem] text-slate-500">{sub}</div> : null}
+      <div className="truncate text-xs text-slate-400">{label}</div>
+      <div className={cn("text-sm font-semibold tabular-nums leading-tight", state ? stateText[state] : "text-slate-100")}>{value}</div>
+      {sub ? <div className="truncate text-xs text-slate-500">{sub}</div> : null}
     </div>
   );
 }
@@ -84,7 +85,7 @@ export function TimePicker({ compact }: { compact?: boolean }) {
   const live = time.range.mode === "live";
   if (time.locked) {
     return (
-      <span className="inline-flex items-center gap-1 rounded border border-state-normal/50 px-2 py-1 text-xs text-state-normal" data-testid="time-locked">
+      <span className="inline-flex items-center gap-1 rounded border border-bg-3 px-2 py-1 text-xs text-state-normal" data-testid="time-locked">
         <Radio className="h-3.5 w-3.5" aria-hidden />
         {t("proto.time.liveLocked")}
       </span>
@@ -93,7 +94,7 @@ export function TimePicker({ compact }: { compact?: boolean }) {
   const btn = (active: boolean) => cn("h-7 rounded px-1.5 text-xs tabular-nums", active ? "bg-bg-3 text-slate-100" : "text-slate-400 hover:bg-bg-2 hover:text-slate-200");
   return (
     <div className="flex flex-wrap items-center gap-1" data-testid="time-picker" data-mode={time.range.mode}>
-      <button type="button" className={cn(btn(live), live && "text-state-normal")} data-testid="time-live" onClick={() => time.setRange({ mode: "live", window: live ? (time.range as { window: number }).window : 900 })}>
+      <button type="button" className={cn(btn(live), live && "font-semibold text-slate-50")} data-testid="time-live" onClick={() => time.setRange({ mode: "live", window: live ? (time.range as { window: number }).window : 900 })}>
         <span className="inline-flex items-center gap-1">
           <Radio className="h-3.5 w-3.5" aria-hidden />
           {t("proto.time.live")}
@@ -141,7 +142,7 @@ export function TimePicker({ compact }: { compact?: boolean }) {
             {" → "}
             {new Date(time.to * 1000).toLocaleString(i18n.language, { hour12: false, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}
           </span>
-          <button type="button" className="h-7 rounded border border-state-normal/50 px-1.5 text-xs text-state-normal" data-testid="time-back-live" onClick={time.backToLive}>
+          <button type="button" className="h-7 rounded border border-slate-500 px-1.5 text-xs text-state-normal" data-testid="time-back-live" onClick={time.backToLive}>
             {t("proto.time.backToLive")}
           </button>
         </>

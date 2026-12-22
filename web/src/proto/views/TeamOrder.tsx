@@ -197,9 +197,9 @@ export function StageSetup({ ws, onDirty }: { ws: string; onDirty?: (dirty: bool
     <div className="grid grid-cols-1 gap-2 xl:grid-cols-[minmax(0,34rem)_minmax(0,1fr)]" data-testid="stage-setup">
       <div className="grid content-start gap-2">
         <EventName ws={ws} />
-        <section className="rounded-md border border-bg-3 bg-bg-1 p-2 text-xs" data-testid="team-order-editor" data-layout={layout.id}>
+        <section className="border-t border-bg-3 p-2 text-xs" data-testid="team-order-editor" data-layout={layout.id}>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-[13px] font-semibold text-slate-100">{t("proto.stage.title")}</h2>
+            <h2 className="text-sm font-semibold text-slate-100">{t("proto.stage.title")}</h2>
             <span className="text-slate-400" data-testid="stage-applied">
               {configured ? t("proto.stage.applied", { name: name(configured) }) : t("proto.stage.notApplied")}
             </span>
@@ -325,14 +325,14 @@ export function StageSetup({ ws, onDirty }: { ws: string; onDirty?: (dirty: bool
           }}
         />
         {done ? (
-          <p className="rounded border border-state-normal/50 px-2 py-1 text-xs text-state-normal" data-testid="display-applied">
+          <p className="rounded border border-bg-3 px-2 py-1 text-xs text-state-normal" data-testid="display-applied">
             {done}
           </p>
         ) : null}
         <ErrorText error={display.error} />
       </div>
       {/* What the referees' screen will show once this is applied. */}
-      <section className="flex min-h-0 flex-col rounded-md border border-bg-3" data-testid="stage-preview">
+      <section className="flex min-h-0 flex-col border-t border-bg-3" data-testid="stage-preview">
         {/* The screen's own 16:9 proportions, so the preview is what the
             referees' screen shows (stacked on a phone). */}
         <div className="min-h-0 sm:aspect-[16/9] sm:overflow-hidden">
@@ -382,9 +382,9 @@ function TeamNames({
   const errors = preview?.filter((r) => r.error).length ?? 0;
   const parse = (s: string) => setPreview(parseTeamNames(s, teams));
   return (
-    <section className="rounded-md border border-bg-3 bg-bg-1 p-2 text-xs" data-testid="team-names" aria-disabled={disabled}>
+    <section className="border-t border-bg-3 p-2 text-xs" data-testid="team-names" aria-disabled={disabled}>
       <div className="mb-1.5 flex items-center justify-between gap-2">
-        <h2 className="text-[13px] font-semibold text-slate-100">{t("proto.stage.names.title")}</h2>
+        <h2 className="text-sm font-semibold text-slate-100">{t("proto.stage.names.title")}</h2>
         <span className="text-slate-500">{t("proto.stage.names.count", { n: teams.filter((n) => saved[String(n)]).length, total: teams.length })}</span>
       </div>
       <div className="grid grid-cols-1 gap-x-3 gap-y-1 sm:grid-cols-2">
@@ -411,7 +411,7 @@ function TeamNames({
       </div>
       <div className="mt-2 grid gap-1">
         <textarea
-          className="h-16 rounded border border-bg-3 bg-bg-0 p-1.5 font-mono text-[12px] text-slate-200"
+          className="h-16 rounded border border-bg-3 bg-bg-0 p-1.5 font-mono text-xs text-slate-200"
           value={text}
           onChange={(e) => {
             setText(e.target.value);
@@ -526,7 +526,7 @@ export function EventName({ ws }: { ws: string }) {
   });
   if (!detail.data?.workspace) return null;
   return (
-    <section className="rounded-md border border-bg-3 bg-bg-1 p-2 text-xs" data-testid="event-name-editor">
+    <section className="border-t border-bg-3 p-2 text-xs" data-testid="event-name-editor">
       <form
         className="flex flex-wrap items-center gap-2"
         onSubmit={(e) => {
@@ -539,7 +539,7 @@ export function EventName({ ws }: { ws: string }) {
         </label>
         <input
           id="event-name-input"
-          className="h-7 min-w-0 flex-1 rounded border border-bg-3 bg-bg-0 px-2 text-[13px] text-slate-100 disabled:opacity-70"
+          className="h-7 min-w-0 flex-1 rounded border border-bg-3 bg-bg-0 px-2 text-sm text-slate-100 disabled:opacity-70"
           value={name}
           maxLength={128}
           disabled={!admin || rename.isPending}

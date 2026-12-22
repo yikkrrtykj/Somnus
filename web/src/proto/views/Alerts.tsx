@@ -142,7 +142,7 @@ export function AlertsPanel({ ws }: { ws?: string }) {
                     <td className="pr-2 text-slate-400">
                       {t(`alerts.category.${e.category}`)}
                     </td>
-                    <td className="pr-2 font-mono text-[11px] text-slate-400" data-testid={`alert-${e.id}-since`}>
+                    <td className="pr-2 font-mono text-xs text-slate-400" data-testid={`alert-${e.id}-since`}>
                       {fmtStampDateTime(e.problem_since, i18n.language)}
                     </td>
                     <td className={cn("whitespace-nowrap", eventTone(e))}>
@@ -171,7 +171,7 @@ export function AlertsPanel({ ws }: { ws?: string }) {
                 data-testid={`delivery-${d.id}`}
                 data-state={d.state}
               >
-                <span className="font-mono text-[11px] text-slate-500" data-testid={`delivery-${d.id}-time`}>
+                <span className="font-mono text-xs text-slate-500" data-testid={`delivery-${d.id}-time`}>
                   {fmtStampDateTime(d.created_at, i18n.language)}
                 </span>
                 <span className="text-slate-300">
