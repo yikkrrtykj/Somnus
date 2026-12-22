@@ -72,6 +72,13 @@ cleanup() {
     journalctl --no-pager -n 80 -u monitor-v2 -u monitor-v2-prometheus -u monitor-v2-snmp-exporter -u monitor-v2-blackbox 2>&1 | tail -80 || true
   fi
   for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null || true; done
+  # snmpd saves its state into $SIM while it stops: removing the directory
+  # before it is gone fails ("Directory not empty") and turns a passed run red.
+  for p in "${PIDS[@]}"; do
+    for _ in $(seq 1 50); do kill -0 "$p" 2>/dev/null || break; sleep 0.2; done
+    kill -9 "$p" 2>/dev/null || true
+    wait "$p" 2>/dev/null || true
+  done
   if [ "$CUT" = 1 ]; then
     iptables -D OUTPUT -j MV2ACC 2>/dev/null || true
     ip6tables -D OUTPUT -j MV2ACC 2>/dev/null || true
