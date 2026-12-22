@@ -843,7 +843,8 @@ func (s *Service) queryEvents(ctx context.Context, where string, args ...any) ([
 }
 
 // Prune keeps the newest maxRows resolved events and settled deliveries of
-// ws (open events and pending/sending deliveries are never pruned).
+// ws (open events and pending/sending deliveries are never pruned, nor is a
+// summary card whose merged alerts have not taken over its result yet).
 func (s *Service) Prune(ctx context.Context, ws string, maxRows int) (int64, error) {
 	var n int64
 	err := s.Store.Write(ctx, func(tx *sql.Tx) error {
@@ -854,7 +855,9 @@ func (s *Service) Prune(ctx context.Context, ws string, maxRows int) (int64, err
 		}
 		a, _ := r.RowsAffected()
 		r, err = tx.ExecContext(ctx, `DELETE FROM notification_deliveries WHERE workspace_id=? AND state NOT IN ('pending', 'sending') AND rowid NOT IN
-			(SELECT rowid FROM notification_deliveries WHERE workspace_id=? ORDER BY created_at DESC LIMIT ?)`, ws, ws, maxRows)
+			(SELECT rowid FROM notification_deliveries WHERE workspace_id=? ORDER BY created_at DESC LIMIT ?)
+			AND id NOT IN (SELECT substr(last_error, ?) FROM notification_deliveries WHERE workspace_id=? AND state='pending' AND last_error LIKE ?)`,
+			ws, ws, maxRows, len(mergedPrefix)+1, ws, mergedPrefix+"%")
 		if err != nil {
 			return err
 		}

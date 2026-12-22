@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -131,5 +132,60 @@ func TestBurstMessageKeepsTheEarliestStart(t *testing.T) {
 	m := burstMessage([]burstRow{{msg: a}, {msg: b}})
 	if !m.Since.Equal(t0) || !m.At.Equal(b.At) || m.Burst.Downstream != 3 {
 		t.Fatalf("%+v %+v", m, m.Burst)
+	}
+}
+
+// Cards that waited together only because nothing was sent for a while (a
+// restart, an unreadable channel) failed a minute apart: they are not one
+// failure.
+func TestBacklogIsNotOneBurst(t *testing.T) {
+	h := burstHarness(t)
+	for i := range 6 {
+		h.sigs = append(h.sigs, burstSig(ClassDevice, fmt.Sprintf("SW-%d", i), StatusOK))
+	}
+	fail := func(from, to int, at time.Time) {
+		for i := from; i < to; i++ {
+			h.sigs[i].Status = StatusProblem
+		}
+		if err := h.svc.Evaluate(context.Background(), Scope{ID: "ws1", Active: true}, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fail(0, 3, t0)
+	fail(3, 6, t0.Add(time.Minute))
+	h.ticks(t, t0.Add(70*time.Second), 3)
+	got := h.rec.texts()
+	if len(got) != 6 {
+		t.Fatalf("want six cards, got %q", got)
+	}
+}
+
+// The hourly clean-up runs between the summary card's result and the next
+// dispatch: the alerts it stands for still take over that result.
+func TestPruneKeepsTheSummaryItsAlertsWaitFor(t *testing.T) {
+	h := burstHarness(t)
+	for i := range 30 {
+		h.sigs = append(h.sigs, burstSig(ClassPlayer, fmt.Sprintf("P%02d", i), StatusOK))
+	}
+	h.sigs[0].Status = StatusProblem
+	at := h.ticks(t, t0, 1)
+	for i := range h.sigs {
+		h.sigs[i].Status = StatusProblem
+	}
+	for range 10 {
+		at = h.ticks(t, at, 1)
+		if h.count(t, `SELECT count(*) FROM notification_deliveries WHERE state='sent'`) > 0 {
+			break
+		}
+	}
+	if n := h.count(t, `SELECT count(*) FROM notification_deliveries WHERE state='pending'`); n != 29 {
+		t.Fatalf("%d alerts wait for the summary", n)
+	}
+	if _, err := h.svc.Prune(context.Background(), "ws1", 10); err != nil {
+		t.Fatal(err)
+	}
+	h.ticks(t, at, 1)
+	if n := h.count(t, `SELECT count(*) FROM notification_deliveries WHERE state='failed'`); n != 0 {
+		t.Fatalf("%d alerts marked as failed although the card was sent", n)
 	}
 }

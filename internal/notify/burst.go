@@ -69,6 +69,7 @@ type burstRow struct {
 	ws, id, kind, fp string
 	gen              int64
 	due              bool
+	created          time.Time
 	msg              Message
 }
 
@@ -88,9 +89,9 @@ func (s *Service) mergeBursts(ctx context.Context, tx *sql.Tx, now time.Time) er
 		len(mergedPrefix)+1, ErrorMerged, nowStr, mergedPrefix+"%", len(mergedPrefix)+1); err != nil {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT workspace_id, id, kind, lifecycle_generation, target_fingerprint, next_attempt_at <= ?, payload
+	rows, err := tx.QueryContext(ctx, `SELECT workspace_id, id, kind, lifecycle_generation, target_fingerprint, next_attempt_at <= ?, created_at, payload
 		FROM notification_deliveries WHERE state='pending' AND next_attempt_at IS NOT NULL AND attempts=0 AND event_id IS NOT NULL
-		ORDER BY next_attempt_at, rowid LIMIT ?`, nowStr, burstScan)
+		ORDER BY created_at, rowid LIMIT ?`, nowStr, burstScan)
 	if err != nil {
 		return err
 	}
@@ -102,12 +103,15 @@ func (s *Service) mergeBursts(ctx context.Context, tx *sql.Tx, now time.Time) er
 	var order []key
 	for rows.Next() {
 		var r burstRow
-		var payload string
-		if err := rows.Scan(&r.ws, &r.id, &r.kind, &r.gen, &r.fp, &r.due, &payload); err != nil {
+		var created, payload string
+		if err := rows.Scan(&r.ws, &r.id, &r.kind, &r.gen, &r.fp, &r.due, &created, &payload); err != nil {
 			rows.Close()
 			return err
 		}
 		if json.Unmarshal([]byte(payload), &r.msg) != nil || r.msg.Burst != nil || !burstable(r.msg.Detail[DetailClass]) {
+			continue
+		}
+		if r.created, err = timefmt.Parse(created); err != nil {
 			continue
 		}
 		k := key{r.ws, r.kind, r.fp, r.gen}
@@ -122,9 +126,12 @@ func (s *Service) mergeBursts(ctx context.Context, tx *sql.Tx, now time.Time) er
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	var bursts [][]burstRow
 	for _, k := range order {
-		list := waiting[k]
-		// The first of them is due: the others joined within the hold.
+		bursts = append(bursts, burstWindows(waiting[k], s.BurstHold)...)
+	}
+	for _, list := range bursts {
+		// The first of them is due: nothing can join it any more.
 		if !list[0].due || len(list) < BurstMin {
 			continue
 		}
@@ -133,17 +140,32 @@ func (s *Service) mergeBursts(ctx context.Context, tx *sql.Tx, now time.Time) er
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE notification_deliveries SET payload=?, updated_at=? WHERE workspace_id=? AND id=?`,
-			string(payload), nowStr, k.ws, list[0].id); err != nil {
+			string(payload), nowStr, list[0].ws, list[0].id); err != nil {
 			return err
 		}
 		for _, r := range list[1:] {
 			if _, err := tx.ExecContext(ctx, `UPDATE notification_deliveries SET next_attempt_at=NULL, last_error=?, updated_at=? WHERE workspace_id=? AND id=?`,
-				mergedPrefix+list[0].id, nowStr, k.ws, r.id); err != nil {
+				mergedPrefix+list[0].id, nowStr, r.ws, r.id); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// burstWindows splits the waiting cards of one channel, oldest first, into
+// those created within hold of the first of each window. A backlog (after a
+// restart, or while the channel could not be read) holds failures that have
+// nothing to do with each other.
+func burstWindows(list []burstRow, hold time.Duration) [][]burstRow {
+	var out [][]burstRow
+	for i, start := 1, 0; i <= len(list); i++ {
+		if i == len(list) || list[i].created.Sub(list[start].created) > hold {
+			out = append(out, list[start:i])
+			start = i
+		}
+	}
+	return out
 }
 
 func burstMessage(list []burstRow) Message {
