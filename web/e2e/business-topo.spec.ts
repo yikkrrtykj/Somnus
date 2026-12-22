@@ -212,3 +212,13 @@ test("a server's link is never drawn as stale; a discovered link is once none of
   expect(staleLink({ ids: ["a", "b"] }, new Set(["b"]))).toBe(false);
   expect(staleLink({ ids: ["a"] }, new Set())).toBe(true);
 });
+
+test("port labels of a core with 300 access switches: every label placed, none far from its device", () => {
+  const nodes = [{ id: "c", name: "core", kind: "core", x: 0, y: 0 }, ...Array.from({ length: 300 }, (_, i) => ({ id: `a${i}`, name: `acc-${i}`, kind: "access", x: (i - 149.5) * 160, y: 130 }))];
+  const labels = portLabelOffsets(
+    nodes,
+    nodes.slice(1).map((n, i) => ({ id: `e${i}`, source: "c", target: n.id, sl: `Gi1/0/${i}`, tl: "Gi1/0/49" })),
+  );
+  expect(labels.size).toBe(300);
+  for (const l of labels.values()) expect(!!l.source && !!l.target && l.so <= 200 && l.to <= 200).toBe(true);
+});
