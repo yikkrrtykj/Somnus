@@ -117,7 +117,9 @@ function WanPanel({ line, gateway }: { line: WanLine; gateway?: Gateway }) {
 // One device as monitored: its Ping (V1 overview tiles), its SNMP
 // resources and the gateways probing its address, merged (VB-15: a device
 // is shown once). Tier from the Ping group (core, distribution, stage
-// access, servers); devices with resources but no Ping are "other".
+// access, servers; a pinged device of an older configuration, now in the
+// "custom" group, stays with the servers); devices with resources but no
+// Ping are "other".
 export interface DeviceRow {
   key: string;
   id: string;
@@ -129,7 +131,7 @@ export interface DeviceRow {
   gateways: Gateway[];
 }
 
-const TIER_OF: Record<string, DeviceRow["tier"]> = { core: "core", distribution: "distribution", stage: "access", firewall_vip: "firewall", firewall_unit: "firewall", server: "server" };
+const TIER_OF: Record<string, DeviceRow["tier"]> = { core: "core", distribution: "distribution", stage: "access", firewall_vip: "firewall", firewall_unit: "firewall", server: "server", custom: "server" };
 
 export function deviceRows(ping?: PingView, s?: InfraBody["snapshot"]): DeviceRow[] {
   const resources = s?.resources ?? [];
