@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { DOWN, INK, SERIES, UP } from "@/lib/palette";
 import { useEnum } from "../enum";
 import { ErrorText } from "@/components/ErrorText";
 import { ArrowDownLeft, ArrowUpRight, Wifi } from "lucide-react";
@@ -96,19 +97,19 @@ function WanPanel({ line, gateway }: { line: WanLine; gateway?: Gateway }) {
             failedText={line.state === "unbound" ? t("proto.infra.unbound") : undefined}
             height={92}
             series={[
-              { label: t("proto.infra.rx"), color: "#38BDF8", values: chart.values[0] ?? [] },
-              { label: t("proto.infra.tx"), color: "#F472B6", values: chart.values[1] ?? [] },
+              { label: t("proto.infra.rx"), color: DOWN, values: chart.values[0] ?? [] },
+              { label: t("proto.infra.tx"), color: UP, values: chart.values[1] ?? [] },
             ]}
           />
         </div>
       </div>
       {zero ? (
-        <p className="mt-1 text-[0.6875rem] text-slate-400" data-testid={`wan-${line.id}-zero`}>
+        <p className="mt-1 text-xs text-slate-400" data-testid={`wan-${line.id}-zero`}>
           {t("proto.infra.zeroTraffic")}
         </p>
       ) : null}
-      {failed && line.in.reason ? <p className="mt-1 text-[0.6875rem] text-slate-500" data-reason={line.in.reason}>{en("reason", line.in.reason)}</p> : null}
-      {time.range.mode !== "live" ? <p className="mt-1 text-[0.6875rem] text-slate-500">{t("proto.infra.liveWindowOnly")}</p> : null}
+      {failed && line.in.reason ? <p className="mt-1 text-xs text-slate-500" data-reason={line.in.reason}>{en("reason", line.in.reason)}</p> : null}
+      {time.range.mode !== "live" ? <p className="mt-1 text-xs text-slate-500">{t("proto.infra.liveWindowOnly")}</p> : null}
     </Panel>
   );
 }
@@ -194,7 +195,7 @@ function DeviceLine({ d, detail, fold }: { d: DeviceRow; detail?: boolean; fold?
             {fmtMs(rtt)}
           </span>
         </summary>
-        <div className="space-y-0.5 pb-1.5 pl-4 tabular-nums text-[0.6875rem] text-slate-400">
+        <div className="space-y-0.5 pb-1.5 pl-4 tabular-nums text-xs text-slate-400">
           <div className="flex flex-wrap gap-x-3">
             <span data-testid={d.ping ? `device-${d.id}-uptime` : undefined}>{t("proto.infra.uptime", { value: up === null ? "—" : fmtDuration(up, i18n.language) })}</span>
             <span>
@@ -286,7 +287,7 @@ function BCList({ r, testId, kind }: { r: BCResult; testId: string; kind: "tunne
               ) : null}
             </div>
             {chart && chart.t.length ? (
-              <Chart t={chart.t} unit="bps" failed={!valid} height={72} compact series={[{ label: t("proto.infra.rx"), color: "#38BDF8", values: chart.values[0] ?? [] }, { label: t("proto.infra.tx"), color: "#F472B6", values: chart.values[1] ?? [] }]} />
+              <Chart t={chart.t} unit="bps" failed={!valid} height={72} compact series={[{ label: t("proto.infra.rx"), color: DOWN, values: chart.values[0] ?? [] }, { label: t("proto.infra.tx"), color: UP, values: chart.values[1] ?? [] }]} />
             ) : null}
           </li>
         );
@@ -295,7 +296,6 @@ function BCList({ r, testId, kind }: { r: BCResult; testId: string; kind: "tunne
   );
 }
 
-const HIST_COLORS = ["#38BDF8", "#F472B6", "#A3E635", "#FBBF24"];
 
 // D-F01 WAN history (V1 Infra history panel): RX and TX of up to four
 // lines over the global time context. Points come from one line
@@ -316,7 +316,7 @@ function WANHistoryPanel({ ws, lines }: { ws?: string; lines: WanLine[] }) {
   const r = q.data;
   const tt = r?.lines[0]?.points.map((p) => Math.floor(Date.parse(p.t) / 1000)) ?? [];
   const range: [number, number] | undefined = r ? [Date.parse(r.start) / 1000, Date.parse(r.end) / 1000] : undefined;
-  const series = (dir: "in_bps" | "out_bps") => (r?.lines ?? []).map((l, i) => ({ label: l.name, color: HIST_COLORS[i] ?? "#94A3B8", values: l.points.map((p) => p[dir]) }));
+  const series = (dir: "in_bps" | "out_bps") => (r?.lines ?? []).map((l, i) => ({ label: l.name, color: SERIES[i] ?? INK.quiet, values: l.points.map((p) => p[dir]) }));
   return (
     <Panel
       testId="wan-history"
@@ -362,12 +362,12 @@ function WANHistoryPanel({ ws, lines }: { ws?: string; lines: WanLine[] }) {
               <Chart testId="wan-history-tx" t={tt} range={range} unit="bps" height={170} series={series("out_bps")} />
             </div>
           </div>
-          <ul className="mt-2 space-y-0.5 text-[0.6875rem] text-slate-400" data-testid="wan-history-coverage">
+          <ul className="mt-2 space-y-0.5 text-xs text-slate-400" data-testid="wan-history-coverage">
             {r.lines.map((l, i) => {
               const gaps = Object.entries(l.gaps ?? {}).filter(([, n]) => n > 0);
               return (
                 <li key={l.id} data-testid={`wan-history-line-${l.id}`} data-generations={l.generations.length} data-gaps={gaps.reduce((a, [, n]) => a + n, 0)}>
-                  <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: HIST_COLORS[i] }} aria-hidden />
+                  <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: SERIES[i] }} aria-hidden />
                   {t("proto.infra.wanHistoryCoverage", { name: l.name, rx: l.in_points, tx: l.out_points, total: l.points.length })}
                   {gaps.length ? <span className="ml-1">{t("proto.infra.wanHistoryGaps", { list: gaps.map(([k, n]) => `${t(`proto.infra.gap.${k}` as "proto.infra.gap.no_rate")} ${n}`).join(" · ") })}</span> : null}
                   {l.error ? <span className="ml-1 text-state-critical" data-error={l.error}>{en("reason", l.error)}</span> : null}
@@ -375,7 +375,7 @@ function WANHistoryPanel({ ws, lines }: { ws?: string; lines: WanLine[] }) {
               );
             })}
           </ul>
-          <p className="mt-1 text-[0.6875rem] text-slate-500">{t("proto.infra.wanHistoryStep", { step: r.step_seconds })}</p>
+          <p className="mt-1 text-xs text-slate-500">{t("proto.infra.wanHistoryStep", { step: r.step_seconds })}</p>
         </>
       )}
     </Panel>
@@ -463,7 +463,7 @@ export function InfraView({ ws }: { ws?: string }) {
   const lineCols = lines.length <= 1 ? "grid-cols-1" : lines.length === 2 ? "grid-cols-1 lg:grid-cols-2" : lines.length === 3 ? "grid-cols-1 lg:grid-cols-3" : "grid-cols-1 lg:grid-cols-2 2xl:grid-cols-4";
   return (
     <div className="grid gap-2" data-testid="view-infra" data-status={iv.status}>
-      <section className="grid gap-1 rounded-md border border-bg-3 bg-bg-1 px-3 py-1.5" data-testid="infra-summary">
+      <section className="grid gap-1 border-t border-bg-3 px-3 py-1.5" data-testid="infra-summary">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
           <Metric label={t("proto.infra.infraHealth")} value={<StatePill state={overall} testId="infra-health" />} sub={t(`proto.infra.confidence.${v.monitoring_confidence}` as "proto.infra.confidence.complete")} />
           <Metric label={t("proto.infra.devicesNormal")} value={s.summary.infra_up} state="normal" testId="infra-up" />
@@ -476,7 +476,7 @@ export function InfraView({ ws }: { ws?: string }) {
             state={srcErr ? "critical" : srcPartial ? "degraded" : "normal"}
             testId="infra-sources"
           />
-          <div className="ml-auto flex items-center gap-2 text-[0.6875rem] text-slate-500">
+          <div className="ml-auto flex items-center gap-2 text-xs text-slate-500">
             {v.addresses_redacted ? <span data-testid="infra-redacted">{t("proto.infra.redacted")}</span> : null}
           </div>
         </div>
@@ -548,7 +548,7 @@ export function InfraView({ ws }: { ws?: string }) {
               </span>
               <StatePill state={reachState(s.ha.vip_reachability.state)} device testId="fw-vip-state" />
             </div>
-            <p className="mb-1 text-[0.6875rem] text-slate-400" data-testid="fw-redundancy">
+            <p className="mb-1 text-xs text-slate-400" data-testid="fw-redundancy">
               {en("haStatus", s.ha.status)} · {en("redundancy", s.ha.redundancy)}
               {s.ha.role_switched ? ` · ${t("proto.infra.roleSwitched")}` : ""}
             </p>
@@ -591,7 +591,7 @@ export function InfraView({ ws }: { ws?: string }) {
               <p data-testid="wireless-icmp">{t("proto.infra.apIcmp", s.wireless.icmp)}</p>
               <p className="text-slate-400">{t("proto.infra.apsReported", { n: s.wireless.controller.aps_reported })}</p>
               {(s.wireless.anomalies ?? []).slice(0, 8).map((a) => (
-                <p key={a} className="font-mono text-[0.6875rem] text-state-degraded">
+                <p key={a} className="font-mono text-xs text-state-degraded">
                   {a}
                 </p>
               ))}
@@ -608,7 +608,7 @@ export function InfraView({ ws }: { ws?: string }) {
       ) : null}
 
       {offModules.length ? (
-        <p className="flex flex-wrap items-center gap-x-2 rounded-md border border-dashed border-bg-3 px-3 py-1 text-xs text-slate-400" data-testid="infra-unconfigured">
+        <p className="flex flex-wrap items-center gap-x-2 border border-dashed border-bg-3 px-3 py-1 text-xs text-slate-400" data-testid="infra-unconfigured">
           <span>{t("proto.infra.notConfigured", { list: offModules.join(" · ") })}</span>
           {s.remote_ob.state === "unconfigured" ? <span className="sr-only" data-testid="remote-ob-off">{t("proto.infra.remoteObOff")}</span> : null}
           {s.business_vlans.state === "unconfigured" ? <span className="sr-only" data-testid="vlans-off">{t("proto.infra.unconfiguredHint")}</span> : null}

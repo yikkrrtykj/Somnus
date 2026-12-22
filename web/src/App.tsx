@@ -47,7 +47,7 @@ const VIEWS: { id: View; icon: typeof Activity }[] = [
 function Byline() {
   const { t } = useTranslation();
   return (
-    <span className="pointer-events-none fixed bottom-0.5 right-1.5 z-50 select-none text-[10px] leading-none text-slate-600" data-testid="byline" aria-hidden>
+    <span className="pointer-events-none fixed bottom-0.5 right-1.5 z-50 select-none text-xs leading-none text-slate-600" data-testid="byline" aria-hidden>
       {t("common.byline")}
     </span>
   );
@@ -229,7 +229,7 @@ function Shell() {
           onClick={() => go(id)}
           aria-current={view === id ? "page" : undefined}
           className={cn(
-            "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded px-2 text-[13px]",
+            "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded px-2 text-sm",
             view === id ? "bg-bg-3 text-slate-50" : "text-slate-400 hover:bg-bg-2 hover:text-slate-200",
           )}
         >
@@ -272,7 +272,7 @@ function Shell() {
   return (
     <TimeProvider>
       <div className="flex min-h-screen flex-col">
-        <header className="sticky top-0 z-30 border-b border-bg-3 bg-bg-1/95 backdrop-blur">
+        <header className="sticky top-0 z-30 border-b border-bg-3 bg-bg-1">
           <div className="flex items-center gap-2 px-3 py-1.5">
             {!wide ? (
               <button type="button" className="inline-flex h-8 w-8 items-center justify-center rounded text-slate-300 hover:bg-bg-2" onClick={() => setMenu((m) => !m)} aria-label={t("proto.nav.menu")} aria-expanded={menu} data-testid="nav-menu">
@@ -280,7 +280,7 @@ function Shell() {
               </button>
             ) : null}
             {workspaces.data && workspaces.data.length > 0 && ws ? (
-              <Select testId="workspace-select" label={t("common.selectWorkspace")} value={ws} onValueChange={changeWs} options={workspaces.data.map((w) => ({ value: w.id, label: w.name || w.id }))} />
+              <Select testId="workspace-select" label={t("common.selectWorkspace")} value={ws} onValueChange={changeWs} className="border-transparent" options={workspaces.data.map((w) => ({ value: w.id, label: w.name || w.id }))} />
             ) : (
               <span className="text-xs text-slate-400">{workspaces.isLoading ? t("common.loading") : t("common.noWorkspaces")}</span>
             )}
@@ -293,7 +293,7 @@ function Shell() {
                   {pages}
                 </>
               ) : null}
-              <Select testId="language-select" label={t("common.language")} value={i18n.language} onValueChange={changeLanguage} className="min-w-[5.5rem]" options={LANGUAGES.map((l: Language) => ({ value: l, label: t(`common.languages.${l}`) }))} />
+              <Select testId="language-select" label={t("common.language")} value={i18n.language} onValueChange={changeLanguage} className="min-w-[5.5rem] border-transparent" options={LANGUAGES.map((l: Language) => ({ value: l, label: t(`common.languages.${l}`) }))} />
               {role ? (
                 <span className="hidden sm:inline-flex">
                   <Badge testId="role-badge">{t(`common.roles.${role}` as "common.roles.viewer")}</Badge>

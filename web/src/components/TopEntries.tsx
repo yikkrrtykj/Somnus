@@ -4,8 +4,8 @@ import { Bell, ChevronDown, ClipboardCheck, MonitorUp } from "lucide-react";
 import { useAlerts } from "@/live/alerts";
 import { cn } from "@/lib/utils";
 
-const btn = "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded border px-2 text-[13px]";
-const quiet = "border-bg-3 text-slate-300 hover:bg-bg-2";
+const btn = "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded border px-2 text-sm";
+const quiet = "border-transparent text-slate-300 hover:bg-bg-2";
 // The server lists open events first and at most this many (useAlerts).
 const LISTED = 50;
 
@@ -16,7 +16,7 @@ export function AlertsEntry({ ws, onOpen }: { ws?: string; onOpen: () => void })
   const q = useAlerts(ws);
   const open = q.error ? undefined : q.data?.events.filter((e) => !e.resolved_at).length;
   return (
-    <button type="button" onClick={onOpen} data-testid="top-alerts" data-open={open ?? ""} className={cn(btn, open ? "border-state-critical bg-state-critical font-semibold text-white" : quiet)}>
+    <button type="button" onClick={onOpen} data-testid="top-alerts" data-open={open ?? ""} className={cn(btn, open ? "border-state-alarm bg-state-alarm font-semibold text-white" : quiet)}>
       <Bell className="h-3.5 w-3.5" aria-hidden />
       {t("proto.nav.alerts")}
       {open ? <span className="tabular-nums">{open >= LISTED ? `${LISTED}+` : open}</span> : null}
@@ -69,7 +69,7 @@ export function ScreensEntry({ ws }: { ws?: string }) {
         <ChevronDown className="h-3.5 w-3.5 opacity-60" aria-hidden />
       </button>
       {open ? (
-        <div className="absolute left-0 top-full z-50 mt-1 min-w-full rounded border border-bg-3 bg-bg-2 p-1 text-[13px] shadow-lg">
+        <div className="absolute left-0 top-full z-50 mt-1 min-w-full rounded border border-bg-3 bg-bg-2 p-1 text-sm shadow-lg">
           {SCREENS.map(([kind, label]) => (
             <a
               key={kind}

@@ -381,12 +381,12 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
             ? { tone: "degraded", text: t("config.bar.stale") }
             : { tone: "unknown", text: t("config.bar.saved") };
   const needDraft = (
-    <div className="flex flex-wrap items-center gap-2 rounded-md border border-dashed border-bg-3 px-3 py-2 text-xs text-slate-400" data-testid="config-need-draft">
+    <div className="flex flex-wrap items-center gap-2 border border-dashed border-bg-3 px-3 py-2 text-xs text-slate-400" data-testid="config-need-draft">
       <span>{draft ? null : t("config.needDraft")}</span>
     </div>
   );
   const linkCard = (title: string, note: string, tab: string, testId: string) => (
-    <section className="space-y-2 rounded-md border border-bg-3 bg-bg-1 p-3" data-testid={testId}>
+    <section className="space-y-2 border-t border-bg-3 p-3" data-testid={testId}>
       <h3 className="text-sm font-semibold text-slate-100">{title}</h3>
       <p className="max-w-2xl text-xs text-slate-400">{note}</p>
       <Button size="sm" variant="outline" onClick={() => goTab(tab)}>
@@ -459,7 +459,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
                   </li>
                 );
               })}
-              <li className="basis-full text-[11px] text-slate-500">{t("config.wizard.note")}</li>
+              <li className="basis-full text-xs text-slate-500">{t("config.wizard.note")}</li>
             </ol>
           ) : null}
         </CardBody>
@@ -477,7 +477,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
           <div className="hidden space-y-2 lg:block">
             {groups.map(([g, ms]) => (
               <div key={g}>
-                <div className="px-2 pb-0.5 text-[11px] text-slate-500">{t(`config.modGroup.${g}` as "config.modGroup.event")}</div>
+                <div className="px-2 pb-0.5 text-xs text-slate-500">{t(`config.modGroup.${g}` as "config.modGroup.event")}</div>
                 {ms.map((m) => (
                   <button
                     key={m}
@@ -573,7 +573,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
                           value={dhcpPassword}
                           onChange={(e) => setDhcpPassword(e.target.value)}
                         />
-                        <span className="block text-[11px] text-slate-500">
+                        <span className="block text-xs text-slate-500">
                           {dhcpDraft.password?.$secret?.set ? t("config.dhcp.passwordKeep") : t("config.dhcp.passwordEmpty")}
                         </span>
                       </label>
@@ -586,7 +586,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
                           value={dhcpEnablePassword}
                           onChange={(e) => setDhcpEnablePassword(e.target.value)}
                         />
-                        <span className="block text-[11px] text-slate-500">
+                        <span className="block text-xs text-slate-500">
                           {dhcpDraft.enable_password?.$secret?.set ? t("config.dhcp.passwordKeep") : t("config.dhcp.passwordEmpty")}
                         </span>
                       </label>
@@ -635,7 +635,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
                           </div>
                           <ErrorText error={dhcpAct.probeHostKey.error} />
                           {dhcpAct.probeHostKey.data ? (
-                            <p className="font-mono text-[11px] text-sky-300" data-testid="dhcp-config-probe-result">
+                            <p className="font-mono text-xs text-sky-300" data-testid="dhcp-config-probe-result">
                               {t("live.dhcp.probeResult", {
                                 keyType: dhcpAct.probeHostKey.data.key_type,
                                 fingerprint: dhcpAct.probeHostKey.data.fingerprint_sha256,
@@ -652,7 +652,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
                             />
                             <span>{t("config.dhcp.sshLegacy")}</span>
                           </label>
-                          <p className="text-[11px] text-state-degraded">{t("config.dhcp.sshLegacyWarn")}</p>
+                          <p className="text-xs text-state-degraded">{t("config.dhcp.sshLegacyWarn")}</p>
                         </div>
                       ) : null}
                     </div>
@@ -686,7 +686,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
                           value={dhcpPassword}
                           onChange={(e) => setDhcpPassword(e.target.value)}
                         />
-                        <span className="block text-[11px] text-slate-500">
+                        <span className="block text-xs text-slate-500">
                           {dhcpDraft.password?.$secret?.set ? t("config.dhcp.passwordKeep") : t("config.dhcp.passwordEmpty")}
                         </span>
                       </label>
@@ -696,7 +696,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
                     <Button type="button" size="sm" variant="outline" data-testid="dhcp-config-test-login" disabled={dhcpAct.test.isPending} onClick={() => dhcpAct.test.mutate()}>
                       {t("config.dhcp.testActiveLogin")}
                     </Button>
-                    <span className="text-[11px] text-slate-500">{t("config.dhcp.testActiveHint")}</span>
+                    <span className="text-xs text-slate-500">{t("config.dhcp.testActiveHint")}</span>
                   </div>
                   <ErrorText error={dhcpAct.test.error} />
                   {dhcpAct.test.data ? (
@@ -711,9 +711,9 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
             </>
           ) : null}
           {mod === "json" ? (
-            <section className="space-y-1 rounded-md border border-bg-3 bg-bg-1 p-3">
+            <section className="space-y-1 border-t border-bg-3 p-3">
               <h3 className="text-sm font-semibold text-slate-100">{t("config.mod.json")}</h3>
-              <p className="text-[11px] text-slate-500">{t("config.jsonNote")}</p>
+              <p className="text-xs text-slate-500">{t("config.jsonNote")}</p>
               {draft ? (
                 <label className="block space-y-1 text-xs text-slate-400">
                   <span>{t("config.draftBody")}</span>
@@ -724,7 +724,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
           ) : null}
           {mod === "history" ? (
             <>
-              <section className="space-y-2 rounded-md border border-bg-3 bg-bg-1 p-3">
+              <section className="space-y-2 border-t border-bg-3 p-3">
                 <h3 className="text-sm font-semibold text-slate-100">{t("config.runtimeTitle")}</h3>
           {active.data && active.data.runtime.length === 0 ? <p className="text-xs text-slate-500">{t("common.empty")}</p> : null}
           {active.data && active.data.runtime.length > 0 ? (
@@ -748,7 +748,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
             </div>
           ) : null}
               </section>
-              <section className="space-y-2 rounded-md border border-bg-3 bg-bg-1 p-3">
+              <section className="space-y-2 border-t border-bg-3 p-3">
                 <h3 className="text-sm font-semibold text-slate-100">{t("config.operations")}</h3>
           <ErrorText error={ops.error ?? recheck.error} />
           {(ops.data ?? []).map((o) => (
@@ -802,7 +802,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
             </div>
           ))}
               </section>
-              <section className="space-y-2 rounded-md border border-bg-3 bg-bg-1 p-3">
+              <section className="space-y-2 border-t border-bg-3 p-3">
                 <h3 className="text-sm font-semibold text-slate-100">{t("config.revisions")}</h3>
           <ErrorText error={restore.error} />
           <table className="w-full text-left text-xs">
@@ -907,7 +907,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
         </aside>
       </div>
 
-      <div className="sticky bottom-0 z-20 -mx-1 rounded-md border border-bg-3 bg-bg-1/95 px-3 py-2 shadow-lg backdrop-blur" data-testid="config-change-bar" data-state={state.text}>
+      <div className="sticky bottom-0 z-20 -mx-1 border-t border-bg-3 bg-bg-2 px-3 py-2" data-testid="config-change-bar" data-state={state.text}>
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <Badge tone={state.tone} testId="config-bar-state">{state.text}</Badge>
           {dirty ? (

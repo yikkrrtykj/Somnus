@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
+import { INK, STATE } from "@/lib/palette";
 import { bitScale } from "./format";
 import { useTime } from "./time";
 import { useScale } from "./scale";
@@ -48,6 +49,7 @@ export function Chart({
   compact,
   yFloor,
   yAxis,
+  axisFont,
   yMax,
   thresholds,
   lossAt,
@@ -74,6 +76,9 @@ export function Chart({
   // screen's seat trends need a scale to mean anything), in a font that
   // grows with the screen.
   yAxis?: boolean;
+  // axisFont: the size of that axis' labels in px, before the display scale
+  // (default: follows the window width).
+  axisFont?: number;
   // UI-R2 (O1): yMax fixes the value axis top (the event's shared ladder
   // step). Values above it are clipped and marked: a ▲ at the top with the
   // real value at the peak of each run over the top.
@@ -104,13 +109,13 @@ export function Chart({
   const marksRef = useRef({ thresholds, lossAt, missingAt });
   marksRef.current = { thresholds, lossAt, missingAt };
   const tip = useRef<HTMLDivElement>(null);
-  const shape = `${series.map((s) => `${s.label}|${s.bars ? 1 : 0}`).join(",")}|${unit}|${compact ? 1 : 0}|${height}|${i18n.language}|${yFloor ?? ""}|${yAxis ? 1 : 0}|${k}|${tooltip ? 1 : 0}|${yMax === undefined ? 0 : 1}`;
+  const shape = `${series.map((s) => `${s.label}|${s.bars ? 1 : 0}`).join(",")}|${unit}|${compact ? 1 : 0}|${height}|${i18n.language}|${yFloor ?? ""}|${yAxis ? 1 : 0}|${axisFont ?? ""}|${k}|${tooltip ? 1 : 0}|${yMax === undefined ? 0 : 1}`;
 
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     const hasBars = series.some((s) => s.bars);
-    const axisPx = Math.round(Math.min(28, Math.max(10, window.innerWidth * 0.0055)));
+    const axisPx = axisFont ? Math.round(axisFont * k) : Math.round(Math.min(28, Math.max(10, window.innerWidth * 0.0055)));
     const opts: uPlot.Options = {
       width: Math.max(el.clientWidth, 120),
       height,
@@ -129,9 +134,9 @@ export function Chart({
       },
       axes: [
         {
-          stroke: "#94A3B8",
-          grid: { stroke: "#232B3A", width: 1 },
-          ticks: { stroke: "#232B3A" },
+          stroke: INK.quiet,
+          grid: { stroke: INK.grid, width: 1 },
+          ticks: { stroke: INK.grid },
           font: `${Math.round(11 * k)}px system-ui`,
           size: Math.round(50 * k),
           // Labels are HH:MM: keep ticks a label-width apart at any scale so
@@ -142,8 +147,8 @@ export function Chart({
         },
         compact && yAxis
           ? {
-              stroke: "#64748B",
-              grid: { stroke: "#1E2533", width: 1 },
+              stroke: INK.faint,
+              grid: { stroke: INK.grid, width: 1 },
               ticks: { show: false },
               font: `${axisPx}px system-ui`,
               // Width from the drawn labels ("100 ms" or "500 Mbps"), never less
@@ -154,15 +159,15 @@ export function Chart({
               values: axisValues(unit),
             }
           : {
-              stroke: "#94A3B8",
-              grid: { stroke: "#232B3A", width: 1 },
-              ticks: { stroke: "#232B3A" },
+              stroke: INK.quiet,
+              grid: { stroke: INK.grid, width: 1 },
+              ticks: { stroke: INK.grid },
               font: `${Math.round(11 * k)}px system-ui`,
               size: Math.round(72 * k),
               show: !compact,
               values: axisValues(unit),
             },
-        ...(hasBars && !compact ? [{ scale: "loss", side: 1 as const, stroke: "#94A3B8", grid: { show: false }, font: `${Math.round(11 * k)}px system-ui`, size: Math.round(44 * k), values: axisValues("ratio") }] : []),
+        ...(hasBars && !compact ? [{ scale: "loss", side: 1 as const, stroke: INK.quiet, grid: { show: false }, font: `${Math.round(11 * k)}px system-ui`, size: Math.round(44 * k), values: axisValues("ratio") }] : []),
       ],
       series: [
         { value: (_u, v) => (v === null ? "—" : new Date(v * 1000).toLocaleTimeString(i18n.language, { hour12: false })) },
@@ -207,8 +212,8 @@ export function Chart({
               })
               .join("");
             const m = marksRef.current;
-            const note = m.lossAt?.[i] ? `<div style="color:#EF4444">${escapeHtml(tr("proto.chart.loss"))}</div>` : m.missingAt?.[i] ? `<div style="color:#94A3B8">${escapeHtml(tr("proto.chart.missing"))}</div>` : "";
-            el.innerHTML = `<div style="color:#94A3B8">${ts === undefined ? "" : new Date(ts * 1000).toLocaleTimeString(i18n.language, { hour12: false })}</div>${rows}${note}`;
+            const note = m.lossAt?.[i] ? `<div style="color:${STATE.critical}">${escapeHtml(tr("proto.chart.loss"))}</div>` : m.missingAt?.[i] ? `<div style="color:${INK.quiet}">${escapeHtml(tr("proto.chart.missing"))}</div>` : "";
+            el.innerHTML = `<div style="color:${INK.quiet}">${ts === undefined ? "" : new Date(ts * 1000).toLocaleTimeString(i18n.language, { hour12: false })}</div>${rows}${note}`;
             el.style.display = "block";
             const box = u.over.getBoundingClientRect();
             const wrap = el.parentElement?.getBoundingClientRect();
@@ -252,7 +257,7 @@ export function Chart({
   return (
     <div className="relative min-w-0" data-testid={testId} data-failed={failed ? "true" : "false"}>
       <div ref={box} className="min-w-0" style={{ minHeight: height }} />
-      {tooltip ? <div ref={tip} className="pointer-events-none absolute top-0 z-10 hidden whitespace-nowrap rounded border border-bg-3 bg-bg-0/95 px-1.5 py-1 text-[11px] leading-tight text-slate-200 shadow" data-testid={testId ? `tooltip-${testId}` : undefined} /> : null}
+      {tooltip ? <div ref={tip} className="pointer-events-none absolute top-0 z-10 hidden whitespace-nowrap rounded border border-bg-3 bg-bg-2 px-1.5 py-1 text-xs leading-tight text-slate-200 shadow" data-testid={testId ? `tooltip-${testId}` : undefined} /> : null}
       {failed ? (
         <div className="absolute inset-0 flex items-center justify-center bg-bg-0/70 text-xs font-medium text-state-critical" data-testid={testId ? `${testId}-failed` : undefined}>
           {failedText ?? tr("proto.common.collectionFailed")}
@@ -300,11 +305,11 @@ function drawMarks(
   for (let i = 0; i < xs.length; i++) {
     const x = u.valToPos(xs[i] ?? 0, "x", true);
     if (m.missingAt?.[i]) {
-      ctx.fillStyle = "rgba(100,116,139,0.35)";
+      ctx.fillStyle = "rgba(140,140,140,0.35)";
       ctx.fillRect(x - half, top, half * 2, height);
     }
     if (m.lossAt?.[i]) {
-      ctx.fillStyle = "#EF4444";
+      ctx.fillStyle = STATE.critical;
       ctx.fillRect(x - Math.max(dpr, half * 0.8), top + height - band, Math.max(2 * dpr, half * 1.6), band);
     }
   }
@@ -351,9 +356,9 @@ function drawMarks(
       const x1 = tx + tw + dpr;
       if (placed.some(([a, b]) => x0 < b + 2 * dpr && x1 > a - 2 * dpr)) continue;
       placed.push([x0, x1]);
-      ctx.fillStyle = "#0B0E14";
+      ctx.fillStyle = INK.page;
       ctx.fillRect(x0, top, tw + 2 * dpr, 11 * k * dpr);
-      ctx.fillStyle = "#F8FAFC";
+      ctx.fillStyle = INK.strong;
       ctx.fillText(label, tx, top);
     }
   }

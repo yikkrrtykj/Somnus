@@ -7,7 +7,7 @@ export function Dialog({ open, onOpenChange, title, children, closeLabel }: { op
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/60" />
-        <DialogPrimitive.Content className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,32rem)] -translate-x-1/2 -translate-y-1/2 rounded-md border border-bg-3 bg-bg-1 p-4 text-slate-200">
+        <DialogPrimitive.Content className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,32rem)] -translate-x-1/2 -translate-y-1/2 border border-bg-3 bg-bg-2 p-4 text-slate-200">
           <div className="mb-3 flex items-center justify-between">
             <DialogPrimitive.Title className="text-sm font-semibold">{title}</DialogPrimitive.Title>
             <DialogPrimitive.Close aria-label={closeLabel} className="text-slate-400 hover:text-slate-100">

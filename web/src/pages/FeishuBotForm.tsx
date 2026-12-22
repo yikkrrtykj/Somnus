@@ -94,7 +94,7 @@ export function FeishuBotForm({
           {t("config.feishuBot.enabled")}
         </label>
       </div>
-      <p className="text-[11px] text-slate-500">{t("config.feishuBot.hint")}</p>
+      <p className="text-xs text-slate-500">{t("config.feishuBot.hint")}</p>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <label className="space-y-0.5 text-slate-400">
           <span>{t("config.feishuBot.appId")}</span>
@@ -115,7 +115,7 @@ export function FeishuBotForm({
             value={secret}
             onChange={(e) => setSecret(e.target.value)}
           />
-          <span className="block text-[11px] text-slate-500">
+          <span className="block text-xs text-slate-500">
             {draft.app_secret?.$secret?.set
               ? t("config.notify.secretKeep")
               : t("config.notify.secretEmpty")}
@@ -140,12 +140,12 @@ export function FeishuBotForm({
           {t("config.feishuBot.lark")}
         </label>
       </div>
-      <p className="text-[11px] text-slate-500">
+      <p className="text-xs text-slate-500">
         {t("config.feishuBot.usage")}
       </p>
       <div className="space-y-1 border-t border-bg-3 pt-2">
         <span className="font-semibold text-slate-200">{t("config.feishuBot.pendingTitle")}</span>
-        <p className="text-[11px] text-slate-500">{t("config.feishuBot.pendingHint")}</p>
+        <p className="text-xs text-slate-500">{t("config.feishuBot.pendingHint")}</p>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <label className="flex items-center gap-1 self-end pb-2 text-slate-300">
             <input

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ACCENT, INK, SERIES, STATE } from "@/lib/palette";
 import { liveSelection } from "@/lib/select";
 import { cn } from "@/lib/utils";
 import { flatten, useHistory, useHistoryMany, windowOf, MAX_TARGETS, type Flat, type HistorySeries } from "@/live/history";
@@ -21,7 +22,6 @@ import type { TopoPublished } from "@/live/topology";
 // lost, unknown and a true zero are distinct readings.
 
 export const MAX_COMPARE = MAX_TARGETS;
-const COLORS = ["#38BDF8", "#F472B6", "#A3E635", "#FBBF24"];
 
 // V1 group order and their label keys; players belong to the tournament.
 const GROUPS: [string, string][] = [
@@ -101,8 +101,8 @@ function Card({ p, hist, range, selected, onToggle, disabled }: { p: PingResult;
       disabled={disabled && !selected}
       aria-pressed={selected}
       className={cn(
-        "min-w-0 rounded-md border bg-bg-1 p-2 text-left transition-colors hover:bg-bg-2 disabled:cursor-not-allowed disabled:opacity-60",
-        selected ? "border-sky-400/80 ring-1 ring-sky-400/50" : state === "critical" ? "border-state-critical/70" : state === "degraded" ? "border-state-degraded/60" : "border-bg-3",
+        "min-w-0 border p-2 text-left transition-colors hover:bg-bg-2 disabled:cursor-not-allowed disabled:opacity-60",
+        selected ? "border-sky-400/80 ring-1 ring-sky-400/50" : state === "critical" ? "border-state-critical/70" : state === "degraded" ? "border-state-degraded/60" : "border-transparent border-t-bg-3",
       )}
       data-testid={`ping-card-${p.id}`}
       data-reading={r}
@@ -111,13 +111,13 @@ function Card({ p, hist, range, selected, onToggle, disabled }: { p: PingResult;
     >
       <div className="flex items-start justify-between gap-1">
         <div className="min-w-0">
-          <div className="truncate text-[0.8125rem] font-semibold text-slate-100">{p.name}</div>
-          <div className="truncate text-[0.6875rem] tabular-nums text-slate-500">{dash(p.address)}</div>
+          <div className="truncate text-sm font-semibold text-slate-100">{p.name}</div>
+          <div className="truncate text-xs tabular-nums text-slate-500">{dash(p.address)}</div>
         </div>
         <StatePill state={state} device hideText />
       </div>
       <div className="mt-1 flex flex-wrap items-baseline gap-x-3 text-xs tabular-nums">
-        <span className="text-base font-semibold text-slate-100" data-testid={`ping-card-${p.id}-rtt`}>
+        <span className="text-sm font-semibold text-slate-100" data-testid={`ping-card-${p.id}-rtt`}>
           {r === "ok" ? fmtMs(p.rtt_ms) : t(`proto.ping.reading.${r}`)}
         </span>
         <span className="text-slate-400">
@@ -132,8 +132,8 @@ function Card({ p, hist, range, selected, onToggle, disabled }: { p: PingResult;
         yAxis
         height={58}
         series={[
-          { label: t("proto.ping.rtt"), color: "#38BDF8", values: f.rtt },
-          { label: t("proto.ping.loss"), color: "#EF4444", values: f.loss.map((x) => (x !== null && x > 0 ? x : null)), bars: true },
+          { label: t("proto.ping.rtt"), color: ACCENT, values: f.rtt },
+          { label: t("proto.ping.loss"), color: STATE.critical, values: f.loss.map((x) => (x !== null && x > 0 ? x : null)), bars: true },
         ]}
       />
     </button>
@@ -168,8 +168,8 @@ function TableRow({ p, g, hist, range, selected, onToggle, disabled }: { p: Ping
           compact
           height={30}
           series={[
-            { label: t("proto.ping.rtt"), color: "#38BDF8", values: f.rtt },
-            { label: t("proto.ping.loss"), color: "#EF4444", values: f.loss.map((x) => (x !== null && x > 0 ? x : null)), bars: true },
+            { label: t("proto.ping.rtt"), color: ACCENT, values: f.rtt },
+            { label: t("proto.ping.loss"), color: STATE.critical, values: f.loss.map((x) => (x !== null && x > 0 ? x : null)), bars: true },
           ]}
         />
       </td>
@@ -221,7 +221,7 @@ function Compare({ ws, targets }: { ws?: string; targets: PingResult[] }) {
           <div className="grid grid-cols-1 gap-2 xl:grid-cols-2">
             <div className="min-w-0">
               <h3 className="mb-1 text-xs text-slate-400">{t("proto.ping.rttTrend")}</h3>
-              <Chart testId="ping-compare-rtt" t={tt} range={windowOf(hist.data)} unit="ms" height={190} series={all.map(({ p, f }, i) => ({ label: p.name, color: COLORS[i] ?? "#94A3B8", values: on(f, f.rtt) }))} />
+              <Chart testId="ping-compare-rtt" t={tt} range={windowOf(hist.data)} unit="ms" height={190} series={all.map(({ p, f }, i) => ({ label: p.name, color: SERIES[i] ?? INK.quiet, values: on(f, f.rtt) }))} />
             </div>
             <div className="min-w-0">
               <h3 className="mb-1 text-xs text-slate-400">{t("proto.ping.lossPulses")}</h3>
@@ -231,7 +231,7 @@ function Compare({ ws, targets }: { ws?: string; targets: PingResult[] }) {
                 range={windowOf(hist.data)}
                 unit="ratio"
                 height={190}
-                series={all.map(({ p, f }, i) => ({ label: `${p.name} ${t("proto.ping.loss")}`, color: COLORS[i] ?? "#94A3B8", values: on(f, f.loss), bars: true }))}
+                series={all.map(({ p, f }, i) => ({ label: `${p.name} ${t("proto.ping.loss")}`, color: SERIES[i] ?? INK.quiet, values: on(f, f.loss), bars: true }))}
               />
             </div>
           </div>
@@ -254,7 +254,7 @@ function Compare({ ws, targets }: { ws?: string; targets: PingResult[] }) {
                   return (
                     <tr key={p.key} className="border-t border-bg-3">
                       <td className="py-1">
-                        <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: COLORS[i] }} aria-hidden />
+                        <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: SERIES[i] }} aria-hidden />
                         {p.name}
                       </td>
                       <td className="text-right">{fmtMs(st.avg)}</td>
@@ -310,7 +310,7 @@ function CustomDns({ rows, enabled }: { rows: CustomRow[]; enabled: boolean }) {
                 <span className="font-medium text-slate-100">{c.name}</span>
                 <span className="text-slate-400">{c.group}</span>
                 <span className="tabular-nums text-slate-400">{dash(c.address)}</span>
-                {c.dns_status ? <span className="text-[0.6875rem] text-slate-500" data-testid="dns-status">{code("dnsStatus", c.dns_status)}</span> : null}
+                {c.dns_status ? <span className="text-xs text-slate-500" data-testid="dns-status">{code("dnsStatus", c.dns_status)}</span> : null}
               </div>
               {c.kind === "dns" ? (
                 <table className="mt-1 w-full tabular-nums" data-testid="dns-generations">
@@ -332,7 +332,7 @@ function CustomDns({ rows, enabled }: { rows: CustomRow[]; enabled: boolean }) {
                   </tbody>
                 </table>
               ) : null}
-              {c.dns_error ? <p className="mt-1 text-[0.6875rem] text-state-degraded" data-testid="dns-error">{code("dnsError", c.dns_error)}</p> : null}
+              {c.dns_error ? <p className="mt-1 text-xs text-state-degraded" data-testid="dns-error">{code("dnsError", c.dns_error)}</p> : null}
             </li>
           ))}
         </ul>
@@ -420,12 +420,12 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
         </p>
       ) : null}
       {hist.failed ? (
-        <p className="text-[0.6875rem] text-slate-500" data-testid="ping-history-unavailable">
+        <p className="text-xs text-slate-500" data-testid="ping-history-unavailable">
           {t("proto.ping.historyUnavailable")}
         </p>
       ) : null}
       {!screen && dropped > 0 ? (
-        <p className="flex flex-wrap items-center gap-2 text-[0.6875rem] text-slate-400" data-testid="ping-sel-dropped">
+        <p className="flex flex-wrap items-center gap-2 text-xs text-slate-400" data-testid="ping-sel-dropped">
           {t("proto.ping.selDropped", { n: dropped })}
           <button type="button" className="rounded border border-bg-3 px-1.5 py-0.5 text-slate-300 hover:bg-bg-2" onClick={() => setParam("sel", selected.join(",") || undefined)} data-testid="ping-sel-clean">
             {t("proto.ping.selClean")}
@@ -433,7 +433,7 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
         </p>
       ) : null}
       {asTable ? (
-        <div className="overflow-x-auto rounded-md border border-bg-3 bg-bg-1">
+        <div className="overflow-x-auto border-t border-bg-3">
           <table className="w-full min-w-[760px] text-xs" data-testid="ping-table">
             <thead className="text-slate-400">
               <tr>

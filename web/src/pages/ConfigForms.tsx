@@ -53,7 +53,7 @@ export function Field({ label, hint, children, wide }: { label: string; hint?: R
     <label className={cn("block min-w-0 space-y-0.5 text-xs text-slate-400", wide && "sm:col-span-2")}>
       <span>{label}</span>
       {children}
-      {hint ? <span className="block text-[11px] leading-snug text-slate-500">{hint}</span> : null}
+      {hint ? <span className="block text-xs leading-snug text-slate-500">{hint}</span> : null}
     </label>
   );
 }
@@ -81,7 +81,7 @@ export function Toggle({ body, patch, path, label, hint, testId, disabled }: For
       <input type="checkbox" className="mt-0.5" checked={getAt(body, path) === true} disabled={disabled} onChange={(e) => patch(path, e.target.checked)} data-testid={testId} />
       <span>
         {label}
-        {hint ? <span className="block text-[11px] text-slate-500">{hint}</span> : null}
+        {hint ? <span className="block text-xs text-slate-500">{hint}</span> : null}
       </span>
     </label>
   );
@@ -173,7 +173,7 @@ export function Table({
     <div className="sm:col-span-2" data-testid={testId} data-rows={rows.length}>
       <div className="overflow-x-auto rounded border border-bg-3">
         <table className="w-full min-w-[36rem] text-xs">
-          <thead className="bg-bg-2 text-[11px] text-slate-400">
+          <thead className="bg-bg-2 text-xs text-slate-400">
             <tr>
               {columns.map((c) => (
                 <th key={c.key} className="px-1.5 py-1 text-left font-normal" style={c.width ? { width: c.width } : undefined}>
@@ -249,10 +249,10 @@ export function Table({
 
 export function Section({ title, note, children, testId }: { title: string; note?: ReactNode; children: ReactNode; testId?: string }) {
   return (
-    <section className="space-y-2 rounded-md border border-bg-3 bg-bg-1 p-3" data-testid={testId}>
+    <section className="space-y-2 border-t border-bg-3 p-3" data-testid={testId}>
       <header>
         <h3 className="text-sm font-semibold text-slate-100">{title}</h3>
-        {note ? <p className="text-[11px] text-slate-500">{note}</p> : null}
+        {note ? <p className="text-xs text-slate-500">{note}</p> : null}
       </header>
       <div className="grid max-w-4xl grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">{children}</div>
     </section>
@@ -554,7 +554,7 @@ export function WirelessForm(p: FormProps) {
           <Lines {...p} path={["infra", "wireless", "ap_ranges"]} label={t("config.form.apRanges")} rows={2} />
           {/* Production boundary: V2 AP auto target publication stays off
               (shown, never switched on from this form). */}
-          <p className="text-[11px] text-slate-500 sm:col-span-2" data-testid="form-ap-publish-off">
+          <p className="text-xs text-slate-500 sm:col-span-2" data-testid="form-ap-publish-off">
             {t("config.form.apPublishOff", { state: getAt(p.body, ["infra", "wireless", "publish_targets"]) === true ? t("config.form.on") : t("config.form.off") })}
           </p>
         </>
@@ -631,7 +631,7 @@ export function CredentialsForm({ body }: { body: Obj }) {
           </li>
         ))}
       </ul>
-      <p className="text-[11px] text-slate-500 sm:col-span-2">{t("config.form.accessNote")}</p>
+      <p className="text-xs text-slate-500 sm:col-span-2">{t("config.form.accessNote")}</p>
     </Section>
   );
 }

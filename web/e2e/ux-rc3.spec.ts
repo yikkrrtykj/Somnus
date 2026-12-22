@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { ApiError } from "../src/lib/api";
 import { dhcpCooldownUntil, secondsLeft } from "../src/lib/cooldown";
 import { kioskFailure, kioskRetryDelay } from "../src/lib/kiosk";
+import { ACCENT, DOWN, INK, STATE, UP } from "../src/lib/palette";
 import { screenWorkspace } from "../src/lib/screen";
 import { liveSelection } from "../src/lib/select";
 import { COL_GAP, layeredPositions, tierOf } from "../src/live/topoLayout";
@@ -92,4 +94,10 @@ test("infrastructure screen: down first, then slow, without data, normal with a 
   const it = { rx: dir(1), tx: dir(2) };
   expect(siteTraffic("vlan", it)).toEqual({ down: it.tx, up: it.rx });
   expect(siteTraffic("tunnel", it)).toEqual({ down: it.rx, up: it.tx });
+});
+
+test("canvas colours are the values of the stylesheet", () => {
+  const css = readFileSync("tailwind.config.js", "utf8");
+  for (const [state, colour] of Object.entries(STATE)) if (state !== "normal") expect(css, state).toContain(`${state}: "${colour}"`);
+  for (const colour of [ACCENT, DOWN, UP, INK.page, INK.raised, INK.line, INK.text, INK.soft, INK.quiet, INK.faint]) expect(css).toContain(`"${colour}"`);
 });

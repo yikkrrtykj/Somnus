@@ -70,7 +70,7 @@ function Workspaces({ canManage }: { canManage: boolean }) {
           ))}
         </tbody>
       </table>
-      {!canManage ? <p className="mt-2 text-[11px] text-slate-500">{t("proto.control.manageRestricted")}</p> : null}
+      {!canManage ? <p className="mt-2 text-xs text-slate-500">{t("proto.control.manageRestricted")}</p> : null}
     </Panel>
   );
 }

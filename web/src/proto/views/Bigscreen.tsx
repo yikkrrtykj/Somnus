@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { DOWN, INK, SERIES, STATE, UP } from "@/lib/palette";
 import { cn } from "@/lib/utils";
 import { Chart } from "../Chart";
 import { fmtBps, fmtMs, fmtPct } from "../format";
@@ -28,7 +29,7 @@ export function layoutById(id: string | null | undefined): Layout {
 
 // Series colours of the seats of one team (UI-R2-A: series colours are
 // never state colours; state is the reading's colour and word).
-export const SEAT_COLORS = ["#38BDF8", "#F472B6", "#A3E635", "#FBBF24", "#C084FC"];
+export const SEAT_COLORS = SERIES;
 
 const healthState: Record<SeatHealth, State> = { normal: "normal", degraded: "degraded", critical: "critical", unknown: "unknown", unconfigured: "unconfigured" };
 
@@ -185,8 +186,8 @@ interface TeamProps {
 // The health levels drawn as reference lines only when inside the axis
 // (with the fixed 0-10 ms axis they are above it and not drawn).
 const THRESHOLDS = [
-  { value: LATENCY_WARN_MS, color: "#F59E0B" },
-  { value: LATENCY_BAD_MS, color: "#EF4444" },
+  { value: LATENCY_WARN_MS, color: STATE.degraded },
+  { value: LATENCY_BAD_MS, color: STATE.critical },
 ];
 
 const fontOf: Record<Density, string> = {
@@ -219,7 +220,7 @@ function SeatRow({ d, i, kiosk, ws, density, ipInline }: { d: SeatData; i: numbe
       <span className="h-[0.6em] w-[0.6em] rounded-full" style={{ background: SEAT_COLORS[i] }} aria-hidden />
       <span className={cn("leading-tight", density === "large" ? "text-slate-300" : "truncate text-slate-200")}>{density === "large" ? d.seat : label}</span>
       {ipInline ? ip : <span />}
-      <span className={cn("text-right font-semibold", r.measured ? "text-[1.12em]" : "", stateText[state])} data-testid={`seat-${d.team}-${d.seat}-rtt`}>
+      <span className={cn("text-right font-semibold", stateText[state])} data-testid={`seat-${d.team}-${d.seat}-rtt`}>
         {r.text}
       </span>
       <span className="text-right text-slate-400" title={t("proto.screen.avgTitle")} data-testid={`seat-${d.team}-${d.seat}-avg`}>
@@ -281,14 +282,14 @@ function Team({ team, name, data, t: times, shape, narrow, kiosk, ws, trendIssue
   const title = name ? name : teamName(team);
   return (
     <section
-      className={cn("flex min-w-0 flex-col rounded-md border bg-bg-1", !narrow && "min-h-0", fontOf[density], worst === "critical" ? "border-state-critical" : worst === "degraded" ? "border-state-degraded/80" : "border-bg-3")}
+      className={cn("flex min-w-0 flex-col border", !narrow && "min-h-0", fontOf[density], worst === "critical" ? "border-state-critical" : worst === "degraded" ? "border-state-degraded/80" : "border-transparent border-t-bg-3")}
       data-testid={`team-${team}`}
       data-team={team}
       data-state={worst}
       data-ip-inline={ipInline ? "true" : "false"}
     >
       <header className="flex items-center gap-[0.5em] border-b border-bg-3 px-[0.5em] py-[0.15em] tabular-nums">
-        <h3 className="min-w-0 truncate text-[1.05em] font-semibold text-slate-100" title={title} data-testid={`team-${team}-name`}>
+        <h3 className="min-w-0 truncate font-semibold text-slate-100" title={title} data-testid={`team-${team}-name`}>
           {title}
         </h3>
         {name ? (
@@ -327,7 +328,7 @@ function Team({ team, name, data, t: times, shape, narrow, kiosk, ws, trendIssue
                       missingAt={d.missingAt}
                       failed={!!trendIssue}
                       failedText={trendIssue}
-                      series={[{ label: label(d), color: SEAT_COLORS[i] ?? "#94A3B8", values: d.values }]}
+                      series={[{ label: label(d), color: SEAT_COLORS[i] ?? INK.quiet, values: d.values }]}
                     />
                   ) : null}
                 </div>
@@ -361,7 +362,7 @@ function Team({ team, name, data, t: times, shape, narrow, kiosk, ws, trendIssue
                   missingAt={missAtTeam}
                   failed={!!trendIssue}
                   failedText={trendIssue}
-                  series={data.map((d, i) => ({ label: label(d), color: SEAT_COLORS[i] ?? "#94A3B8", values: d.values }))}
+                  series={data.map((d, i) => ({ label: label(d), color: SEAT_COLORS[i] ?? INK.quiet, values: d.values }))}
                 />
               ) : null}
             </div>
@@ -466,7 +467,7 @@ function IspCard({ line, index, ping, chartH }: { line: EventWANLine; index: num
   return (
     <div
       ref={ref}
-      className={cn("flex min-w-0 flex-col gap-0.5 rounded-md border bg-bg-1 px-2 py-1 tabular-nums", fault === "critical" ? "border-state-critical bg-state-critical/10" : fault === "degraded" ? "border-state-degraded/80" : "border-bg-3")}
+      className={cn("flex min-w-0 flex-col gap-0.5 border px-2 py-1 tabular-nums", fault === "critical" ? "border-state-critical bg-state-critical/10" : fault === "degraded" ? "border-state-degraded/80" : "border-transparent border-t-bg-3")}
       data-testid={`screen-wan-${index}`}
       data-state={line.state}
       data-probe={probe}
@@ -484,11 +485,11 @@ function IspCard({ line, index, ping, chartH }: { line: EventWANLine; index: num
       </div>
       <div className="flex flex-wrap items-baseline gap-x-3 text-slate-300">
         <span data-testid={`screen-wan-${index}-rx`}>
-          <span className="text-sky-400">{t("proto.infra.rx")}</span> {fmtBps(line.rx_bps)}
+          <span className="text-traffic-down">{t("proto.infra.rx")}</span> {fmtBps(line.rx_bps)}
           <span className="text-slate-500" title={t("proto.screen.util")}> {utilFmt(line.rx_utilization)}</span>
         </span>
         <span data-testid={`screen-wan-${index}-tx`}>
-          <span className="text-pink-400">{t("proto.infra.tx")}</span> {fmtBps(line.tx_bps)}
+          <span className="text-traffic-up">{t("proto.infra.tx")}</span> {fmtBps(line.tx_bps)}
           <span className="text-slate-500" title={t("proto.screen.util")}> {utilFmt(line.tx_utilization)}</span>
         </span>
         {line.has_probe ? (
@@ -506,8 +507,8 @@ function IspCard({ line, index, ping, chartH }: { line: EventWANLine; index: num
         ) : null}
       </div>
       <div className={cn("grid gap-1", side && line.has_probe ? "grid-cols-2" : "grid-cols-1")}>
-        <Chart t={times} unit="bps" compact height={h} series={[{ label: t("proto.infra.rx"), color: "#38BDF8", values: rx.map((p) => p.bps) }, { label: t("proto.infra.tx"), color: "#F472B6", values: rx.map((p) => tx.get(p.t) ?? null) }]} />
-        {line.has_probe ? <Chart testId={`screen-wan-${index}-ping-chart`} t={ping.t} unit="ms" compact height={h} lossAt={ping.loss} missingAt={ping.missing} series={[{ label: t("proto.screen.gwPing"), color: "#A3E635", values: ping.v }]} /> : null}
+        <Chart t={times} unit="bps" compact height={h} series={[{ label: t("proto.infra.rx"), color: DOWN, values: rx.map((p) => p.bps) }, { label: t("proto.infra.tx"), color: UP, values: rx.map((p) => tx.get(p.t) ?? null) }]} />
+        {line.has_probe ? <Chart testId={`screen-wan-${index}-ping-chart`} t={ping.t} unit="ms" compact height={h} lossAt={ping.loss} missingAt={ping.missing} series={[{ label: t("proto.screen.gwPing"), color: SERIES[2], values: ping.v }]} /> : null}
       </div>
     </div>
   );
@@ -520,7 +521,7 @@ function ServerList({ servers, trend, step, end, start, rowH }: { servers: Event
   const { t } = useTranslation();
   const cols = servers.length > 5 ? 2 : 1;
   return (
-    <div className="min-w-0 rounded-md border border-bg-3 bg-bg-1 px-2 py-1" data-testid="screen-servers" aria-label={t("proto.screen.servers")}>
+    <div className="min-w-0 border-t border-bg-3 px-2 py-1" data-testid="screen-servers" aria-label={t("proto.screen.servers")}>
       <div className="grid gap-x-3" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
         {servers.map((s, i) => {
           const st = probeState[s.state] ?? "unknown";
@@ -545,7 +546,7 @@ function ServerList({ servers, trend, step, end, start, rowH }: { servers: Event
               <span className={cn("w-[3.2em] text-right", s.loss ? "text-state-degraded" : "text-slate-400")} data-testid={`screen-server-${i}-loss`}>
                 {lossFmt(s.loss)}
               </span>
-              <Chart testId={`screen-server-${i}-chart`} t={p.t} unit="ms" compact height={rowH} lossAt={p.loss} missingAt={p.missing} series={[{ label: s.name, color: "#C084FC", values: p.v }]} />
+              <Chart testId={`screen-server-${i}-chart`} t={p.t} unit="ms" compact height={rowH} lossAt={p.loss} missingAt={p.missing} series={[{ label: s.name, color: INK.quiet, values: p.v }]} />
             </div>
           );
         })}
@@ -589,7 +590,7 @@ export function screenSource(seats: DataStatus, players?: string, infra?: string
 }
 
 const sourceTone: Record<ScreenSource, string> = {
-  ok: "border-state-normal/50 text-state-normal",
+  ok: "border-bg-3 text-state-normal",
   error: "border-state-critical/70 bg-state-critical/15 font-semibold text-state-critical",
   no_samples: "border-state-stale/60 text-state-stale",
   partial: "border-state-degraded/60 text-state-degraded",
@@ -794,16 +795,16 @@ export function TournamentScreen({ ws, kiosk, lead, preview }: { ws?: string; ki
           {/* D2: the online count stands alone ("64 / 64"); the event
               average is its own compact figure, never inside the count. */}
           <div className="flex flex-col gap-1 tabular-nums">
-            <div className="flex flex-1 flex-col justify-center rounded-md border border-bg-3 bg-bg-1 px-3 py-1" data-testid="screen-online" data-online={countKnown ? onlineSeats.length : undefined} data-total={total}>
+            <div className="flex flex-1 flex-col justify-center border-t border-bg-3 px-3 py-1" data-testid="screen-online" data-online={countKnown ? onlineSeats.length : undefined} data-total={total}>
               <span className="text-slate-400">{t("proto.screen.online")}</span>
               <span className="whitespace-nowrap text-[2.2em] font-semibold leading-tight text-slate-50" data-testid="screen-online-count">
                 {countKnown ? onlineSeats.length : "—"}
                 <span className="text-slate-500"> / {total}</span>
               </span>
             </div>
-            <div className="flex items-baseline justify-between gap-2 whitespace-nowrap rounded-md border border-bg-3 bg-bg-1 px-3 py-0.5" data-testid="screen-avg">
+            <div className="flex items-baseline justify-between gap-2 whitespace-nowrap border-t border-bg-3 px-3 py-0.5" data-testid="screen-avg">
               <span className="text-slate-400">{t("proto.screen.eventAvg")}</span>
-              <span className="text-[1.15em] font-semibold text-slate-100">{countKnown ? fmtMs(eventAvg) : "—"}</span>
+              <span className="font-semibold text-slate-100">{countKnown ? fmtMs(eventAvg) : "—"}</span>
             </div>
           </div>
           {lines.length ? (
@@ -855,13 +856,13 @@ export function EventLead({ href = "#/infra" }: { href?: string }) {
   if (full) return null;
   return (
     <span className="inline-flex shrink-0 items-center gap-1">
-      <a className="inline-flex h-7 items-center gap-1 rounded border border-bg-3 bg-bg-1 px-2 text-xs text-slate-300 hover:bg-bg-2" href={href} data-testid="screen-exit">
+      <a className="inline-flex h-7 items-center gap-1 px-2 text-xs text-slate-300 hover:bg-bg-2" href={href} data-testid="screen-exit">
         <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
         {t("proto.screen.back")}
       </a>
       <button
         type="button"
-        className="inline-flex h-7 w-7 items-center justify-center rounded border border-bg-3 bg-bg-1 text-slate-400 hover:bg-bg-2"
+        className="inline-flex h-7 w-7 items-center justify-center text-slate-400 hover:bg-bg-2"
         onClick={() => void document.documentElement.requestFullscreen?.().catch(() => undefined)}
         title={t("proto.screen.enterFullscreen")}
         aria-label={t("proto.screen.enterFullscreen")}

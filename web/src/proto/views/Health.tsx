@@ -170,7 +170,7 @@ export function HealthView({ ws }: { ws?: string }) {
   const notMeasured = metrics.filter((m) => m.state === "unconfigured" && m.value === null);
   return (
     <div className="grid grid-cols-1 gap-2" data-testid="view-health" data-status={view.status}>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-bg-3 bg-bg-1 px-3 py-1.5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-bg-3 px-3 py-1.5">
         <h1 className="text-sm font-semibold text-slate-100">{t("proto.nav.health")}</h1>
         <span className="flex flex-wrap items-center gap-x-3 text-xs tabular-nums" data-testid="health-counts">
           {(["abnormal", "stale", "unavailable", "normal", "unconfigured"] as Kind[]).map((k) => (
@@ -206,7 +206,7 @@ export function HealthView({ ws }: { ws?: string }) {
                     <td className="text-slate-400">
                       {c.reason ? (
                         <>
-                          {reasonText(c.reason) ?? t("proto.health.code.other")} <span className="font-mono text-[11px] text-slate-500">{c.reason}</span>
+                          {reasonText(c.reason) ?? t("proto.health.code.other")} <span className="font-mono text-xs text-slate-500">{c.reason}</span>
                         </>
                       ) : (
                         "—"
@@ -280,13 +280,13 @@ export function HealthView({ ws }: { ws?: string }) {
                   <h2 className="min-w-0 truncate text-xs text-slate-400">{t(`proto.health.metric.${m.id}` as "proto.health.metric.apiP95")}</h2>
                   <StatePill state={m.state} hideText />
                 </div>
-                <div className="text-base font-semibold tabular-nums text-slate-100">{v ?? t("proto.common.na")}</div>
-                <p className="text-[11px] leading-tight text-slate-500">{v === null ? t("proto.health.noSample") : t(`proto.health.hint.${m.id}` as "proto.health.hint.apiP95")}</p>
+                <div className="text-sm font-semibold tabular-nums text-slate-100">{v ?? t("proto.common.na")}</div>
+                <p className="text-xs leading-tight text-slate-500">{v === null ? t("proto.health.noSample") : t(`proto.health.hint.${m.id}` as "proto.health.hint.apiP95")}</p>
               </section>
             );
           })}
         </div>
-        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-bg-3 pt-1.5 text-[11px] text-slate-500" aria-label={t("proto.health.notMeasured")}>
+        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-bg-3 pt-1.5 text-xs text-slate-500" aria-label={t("proto.health.notMeasured")}>
           <li className="text-slate-400">{t("proto.health.notMeasured")}</li>
           {notMeasured.map((m) => (
             <li key={m.id} data-testid={`health-${m.id}`} data-state={m.state}>

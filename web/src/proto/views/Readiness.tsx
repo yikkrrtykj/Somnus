@@ -22,7 +22,7 @@ type Seat = SeatReadiness;
 const ORDER: Readiness[] = ["no_port", "link_down", "no_address", "no_ping", "conflict", "unknown"];
 
 const tone: Record<Readiness, string> = {
-  ready: "border-state-normal/50 text-state-normal",
+  ready: "border-bg-3 text-state-normal",
   no_ping: "border-state-critical/70 bg-state-critical/10 text-state-critical",
   no_address: "border-state-degraded/70 bg-state-degraded/10 text-state-degraded",
   link_down: "border-state-critical/70 bg-state-critical/10 text-state-critical",
@@ -83,7 +83,7 @@ export function ReadinessBoard({ ws }: { ws?: string }) {
   const links = players.status === "valid" ? all.filter((s) => s.linkIssue) : [];
   return (
     <div className="flex h-full min-h-0 flex-col gap-2 overflow-auto p-2" data-testid="precheck" data-ready={ready} data-total={all.length} data-status={players.status} data-discovery={discovery}>
-      <header className={cn("flex flex-wrap items-center gap-x-6 gap-y-1 rounded-md border px-3 py-2", allReady ? "border-state-normal/60 bg-state-normal/10" : "border-state-critical/60 bg-state-critical/10")}>
+      <header className={cn("flex flex-wrap items-center gap-x-6 gap-y-1 border px-3 py-2", allReady ? "border-transparent border-t-bg-3" : "border-state-critical/60 bg-state-critical/10")}>
         <span className="text-[clamp(18px,1.6vw,40px)] font-semibold tabular-nums text-slate-100" data-testid="precheck-summary">
           {t("proto.precheck.connected", { n: ready, total: all.length })}
         </span>
@@ -104,7 +104,7 @@ export function ReadinessBoard({ ws }: { ws?: string }) {
           return (
             <span key={st} className="inline-flex items-center gap-1">
               {i ? <span className="text-slate-600" aria-hidden>→</span> : null}
-              <span className={cn("rounded border px-1.5 py-0.5 tabular-nums", n === all.length ? "border-state-normal/50 text-state-normal" : "border-state-degraded/60 text-state-degraded")} data-testid={`precheck-stage-${st}`} data-n={n}>
+              <span className={cn("rounded border px-1.5 py-0.5 tabular-nums", n === all.length ? "border-bg-3 text-state-normal" : "border-state-degraded/60 text-state-degraded")} data-testid={`precheck-stage-${st}`} data-n={n}>
                 {t(`proto.precheck.stage.${st}`)} {n}/{all.length}
               </span>
             </span>
@@ -131,7 +131,7 @@ export function ReadinessBoard({ ws }: { ws?: string }) {
               const ss = byTeam.get(team) ?? [];
               const ok = ss.every((s) => s.readiness === "ready");
               return (
-                <section key={team} className={cn("rounded-md border bg-bg-1 p-1.5", ok ? "border-bg-3" : "border-state-critical/70")} data-testid={`precheck-team-${team}`} data-ready={ok}>
+                <section key={team} className={cn("border p-1.5", ok ? "border-transparent border-t-bg-3" : "border-state-critical/70")} data-testid={`precheck-team-${team}`} data-ready={ok}>
                   <h3 className="mb-1 flex items-center justify-between text-[clamp(12px,0.9vw,22px)] font-semibold text-slate-100">
                     {teamName(team)}
                     <span className={cn("text-[0.85em] tabular-nums", ok ? "text-state-normal" : "text-state-critical")}>
@@ -165,7 +165,7 @@ export function ReadinessBoard({ ws }: { ws?: string }) {
         ))}
       </div>
       {problems.length ? (
-        <section className="rounded-md border border-bg-3 bg-bg-1 p-2" data-testid="precheck-problems">
+        <section className="border-t border-bg-3 p-2" data-testid="precheck-problems">
           <h2 className="mb-1 text-sm font-semibold text-slate-100">{t("proto.precheck.problemsTitle")}</h2>
           <div className="relative overflow-x-auto">
             <table className="w-full text-xs">
@@ -202,7 +202,7 @@ export function ReadinessBoard({ ws }: { ws?: string }) {
         </section>
       ) : null}
       {links.length ? (
-        <section className="rounded-md border border-state-degraded/60 bg-bg-1 p-2" data-testid="precheck-links">
+        <section className="border border-state-degraded/60 p-2" data-testid="precheck-links">
           <h2 className="mb-1 text-sm font-semibold text-slate-100">{t("proto.precheck.linksTitle")}</h2>
           <p className="mb-1 text-xs text-slate-400">{t("proto.precheck.linksHint")}</p>
           <ul className="grid gap-0.5 text-xs text-slate-300">

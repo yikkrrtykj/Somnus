@@ -46,7 +46,7 @@ body {
 /* uPlot legend in the dark theme. */
 .uplot .u-legend {
   font-size: 0.6875rem;
-  color: #cbd5e1;
+  color: #c8c8c8;
   /* Fixed single line: hover values never change the panel height. */
   display: block;
   /* uPlot sizes its root to min-content: a zero width keeps the one-line
@@ -72,5 +72,5 @@ body {
   height: 0.8em;
 }
 .uplot .u-select {
-  background: rgba(56, 189, 248, 0.15);
+  background: rgba(111, 168, 220, 0.15);
 }

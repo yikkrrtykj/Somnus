@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import cytoscape, { type Core } from "cytoscape";
 import { Crosshair, Maximize2, Minus, Plus, X } from "lucide-react";
+import { ACCENT, INK, STATE } from "@/lib/palette";
 import { cn } from "@/lib/utils";
 import { flatten, windowOf, useHistory } from "@/live/history";
 import { dash, okValue, pingState, type InfraView } from "@/live/infra";
 import { businessGraph, type BizGraph } from "@/live/businessTopo";
 import { domainView, useLive, useNow } from "@/live/live";
-import type { State } from "@/live/state";
 import { statusOf } from "@/live/tournament";
 import { COL_GAP, ISOLATED, layeredPositions, naturalCompare, tierRows } from "@/live/topoLayout";
 import { useInspector, type InspectorPort, type TopoEdge, type TopoPublished } from "@/live/topology";
@@ -24,14 +24,6 @@ import { DataState, useNarrow } from "./Bigscreen";
 // history by IP or ifIndex. Node colour is the worst Ping state of the
 // device's targets; a device without targets is unknown, never healthy.
 
-const COLOR: Record<State, string> = {
-  normal: "#10B981",
-  degraded: "#F59E0B",
-  critical: "#EF4444",
-  stale: "#8B5CF6",
-  unknown: "#64748B",
-  unconfigured: "#94A3B8",
-};
 const shape = (kind: string) => (kind === "firewall" ? "hexagon" : kind === "router" || kind === "gateway" ? "diamond" : kind === "server" ? "ellipse" : "round-rectangle");
 const at = (s: string | null | undefined, lang: string) => (s ? fmtDateTime(Date.parse(s) / 1000, lang) : "—");
 
@@ -62,7 +54,7 @@ function PortInspector({ p }: { p: InspectorPort }) {
       <Row k={t("proto.topo.discards")} v={dash(p.operational.discards)} />
       <Row k={t("proto.topo.sampleAt")} v={at(l?.sampled_at ?? p.operational.sampled_at, i18n.language)} testId="inspector-port-sample" />
       <Row k={t("proto.topo.validity")} v={l?.validity ? en("validity", l.validity) : en("reason", p.operational.reason)} />
-      <h4 className="mt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t("proto.topo.evidence")}</h4>
+      <h4 className="mt-2 text-xs font-semibold uppercase tracking-wide text-slate-400">{t("proto.topo.evidence")}</h4>
       <Row k={t("proto.topo.portId")} v={p.id} />
       <Row k={t("proto.topo.ifIndex")} v={p.if_index?.if_index ?? "—"} />
       <Row k={t("proto.topo.bootEpoch")} v={at(p.if_index?.boot_epoch, i18n.language)} />
@@ -110,13 +102,13 @@ function NodeInspector({ ws, id, portId }: { ws?: string; id: string; portId: st
       ))}
       {key ? (
         <div className="mt-2">
-          <h4 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t("proto.ping.rttTrend")}</h4>
-          <Chart t={f.t} range={windowOf(hist.data)} unit="ms" height={120} series={[{ label: t("proto.ping.rtt"), color: "#38BDF8", values: f.rtt }, { label: t("proto.ping.loss"), color: "#EF4444", values: f.loss.map((x) => (x !== null && x > 0 ? x : null)), bars: true }]} />
+          <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">{t("proto.ping.rttTrend")}</h4>
+          <Chart t={f.t} range={windowOf(hist.data)} unit="ms" height={120} series={[{ label: t("proto.ping.rtt"), color: ACCENT, values: f.rtt }, { label: t("proto.ping.loss"), color: STATE.critical, values: f.loss.map((x) => (x !== null && x > 0 ? x : null)), bars: true }]} />
         </div>
       ) : null}
       {d.ports?.length ? (
         <>
-          <h4 className="mt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t("proto.topo.ports")}</h4>
+          <h4 className="mt-2 text-xs font-semibold uppercase tracking-wide text-slate-400">{t("proto.topo.ports")}</h4>
           <ul className="mt-1 space-y-0.5 text-xs" data-testid="inspector-ports">
             {[...d.ports].sort((a, b) => naturalCompare(a.name, b.name)).map((p) => (
               <li key={p.id}>
@@ -219,7 +211,7 @@ export function TopologyView({ ws }: { ws?: string }) {
             classes: "layer unlinked",
           })),
         ...biz.nodes.map((n) => ({
-          data: { id: n.id, label: n.name, w: 46, kind: n.kind, color: COLOR[pingState(n.status)], shape: shape(n.kind === "isp" ? "router" : n.kind), device: n.device ?? "" },
+          data: { id: n.id, label: n.name, w: 46, kind: n.kind, color: STATE[pingState(n.status)], shape: shape(n.kind === "isp" ? "router" : n.kind), device: n.device ?? "" },
           position: biz.positions.get(n.id),
           classes: n.source === "configured" ? "configured" : "",
         })),
@@ -231,7 +223,7 @@ export function TopologyView({ ws }: { ws?: string }) {
             sl: e.sl ?? "",
             tl: e.tl ?? "",
             label: e.link === "ha" ? "HA" : "",
-            color: e.link === "logical" ? "#475569" : e.link === "ha" ? "#94A3B8" : (e.ids ?? [e.id]).some((id) => valid.has(id)) ? "#64748B" : "#8B5CF6",
+            color: e.link === "logical" ? INK.dim : e.link === "ha" ? INK.quiet : (e.ids ?? [e.id]).some((id) => valid.has(id)) ? INK.faint : STATE.stale,
             link: e.link,
           },
           // A link between two switches of one row runs flat and short:
@@ -253,8 +245,8 @@ export function TopologyView({ ws }: { ws?: string }) {
       }));
       elements = [
         ...layers,
-        ...nodes.map((n) => ({ data: { id: n.id, label: n.name || n.id, kind: n.kind, color: COLOR[pingState(n.status)], shape: shape(n.kind), device: n.id, w: 46 }, position: positions.get(n.id) })),
-        ...edges.map((e) => ({ data: { id: e.id, source: e.a.device_id, target: e.b.device_id, sl: e.a.port_name, tl: e.b.port_name, color: e.validity === "valid" ? "#64748B" : "#8B5CF6", link: "physical" } })),
+        ...nodes.map((n) => ({ data: { id: n.id, label: n.name || n.id, kind: n.kind, color: STATE[pingState(n.status)], shape: shape(n.kind), device: n.id, w: 46 }, position: positions.get(n.id) })),
+        ...edges.map((e) => ({ data: { id: e.id, source: e.a.device_id, target: e.b.device_id, sl: e.a.port_name, tl: e.b.port_name, color: e.validity === "valid" ? INK.faint : STATE.stale, link: "physical" } })),
       ];
     }
     const c = cytoscape({
@@ -265,15 +257,15 @@ export function TopologyView({ ws }: { ws?: string }) {
           selector: "node",
           style: {
             label: "data(label)",
-            color: "#E2E8F0",
+            color: INK.text,
             "font-size": 12,
             "text-valign": "bottom",
             "text-margin-y": 5,
             "text-wrap": "wrap",
-            "text-background-color": "#0B0E14",
+            "text-background-color": INK.page,
             "text-background-opacity": 0.7,
             "text-background-padding": "1px",
-            "background-color": "#181E2A",
+            "background-color": INK.raised,
             "border-width": 3,
             "border-color": "data(color)",
             shape: "data(shape)" as never,
@@ -283,10 +275,10 @@ export function TopologyView({ ws }: { ws?: string }) {
         },
         {
           selector: "node.layer",
-          style: { shape: "rectangle", width: 1, height: 1, "background-opacity": 0, "border-width": 0, "text-valign": "center", "text-halign": "left", color: "#64748B", "font-size": 12, "font-weight": "bold" as never, "text-background-opacity": 0, events: "no" as never },
+          style: { shape: "rectangle", width: 1, height: 1, "background-opacity": 0, "border-width": 0, "text-valign": "center", "text-halign": "left", color: INK.faint, "font-size": 12, "font-weight": "bold" as never, "text-background-opacity": 0, events: "no" as never },
         },
-        { selector: "node.unlinked", style: { color: "#94A3B8" } },
-        { selector: "node:selected", style: { "border-width": 4, "border-color": "#38BDF8" } },
+        { selector: "node.unlinked", style: { color: INK.quiet } },
+        { selector: "node:selected", style: { "border-width": 4, "border-color": ACCENT } },
         // Parallel links fan out (bezier step); each end carries its own
         // port, next to its device, so labels of links never stack.
         {
@@ -301,8 +293,8 @@ export function TopologyView({ ws }: { ws?: string }) {
             "source-text-offset": 64,
             "target-text-offset": 64,
             "font-size": 10,
-            color: "#CBD5E1",
-            "text-background-color": "#0B0E14",
+            color: INK.soft,
+            "text-background-color": INK.page,
             "text-background-opacity": 0.85,
             "text-background-padding": "1px",
           },
@@ -311,13 +303,15 @@ export function TopologyView({ ws }: { ws?: string }) {
         // V1 parity: a port-channel or several cables between two devices
         // is one thick line.
         { selector: "edge.bonded", style: { width: 5 } },
-        { selector: "edge:selected", style: { "line-color": "#38BDF8", width: 4 } },
+        { selector: "edge:selected", style: { "line-color": ACCENT, width: 4 } },
         // A configured relation that discovery has not confirmed: never
         // drawn like a cable (dashed, thin, no ports).
         { selector: "edge.logical", style: { "line-style": "dashed", "line-dash-pattern": [6, 4] as never, width: 1.5 } },
         // V1 parity: the HA relation of a firewall pair (not a cable).
-        { selector: "edge.ha", style: { "line-style": "dotted", width: 2, label: "data(label)", "font-size": 10, color: "#CBD5E1", "text-background-color": "#0B0E14", "text-background-opacity": 1, "text-background-padding": "2px" } },
+        { selector: "edge.ha", style: { "line-style": "dotted", width: 2, label: "data(label)", "font-size": 10, color: INK.soft, "text-background-color": INK.page, "text-background-opacity": 1, "text-background-padding": "2px" } },
         { selector: "node.configured", style: { "border-style": "dashed" } },
+        // Unknown is told from normal by its outline, not by the shade alone.
+        { selector: `node[color = "${STATE.unknown}"]`, style: { "border-style": "dotted" } },
       ],
       // UX-11: layered by network role (see layeredPositions).
       layout: { name: "preset", fit: true, padding: 40 },
@@ -361,7 +355,7 @@ export function TopologyView({ ws }: { ws?: string }) {
   useEffect(() => {
     const c = cy.current;
     if (!c) return;
-    for (const n of biz ? biz.nodes : nodes) c.getElementById(n.id).data("color", COLOR[pingState(n.status)]);
+    for (const n of biz ? biz.nodes : nodes) c.getElementById(n.id).data("color", STATE[pingState(n.status)]);
   }, [nodes, biz]);
 
   // URL → selection.
@@ -422,7 +416,7 @@ export function TopologyView({ ws }: { ws?: string }) {
   const btn = "inline-flex h-7 w-7 items-center justify-center rounded border border-bg-3 bg-bg-1 text-slate-300 hover:bg-bg-2";
   return (
     <div className="flex h-[calc(100vh-7.5rem)] min-h-[420px] min-w-0 gap-0" data-testid="view-topology" data-status={view.status}>
-      <div className="relative min-w-0 flex-1 rounded-md border border-bg-3 bg-bg-1">
+      <div className="relative min-w-0 flex-1 border-t border-bg-3">
         <div className="absolute left-2 top-2 z-10 flex flex-wrap items-center gap-1">
           <input
             className="h-7 w-44 rounded border border-bg-3 bg-bg-0 px-2 text-xs text-slate-200"
@@ -462,13 +456,13 @@ export function TopologyView({ ws }: { ws?: string }) {
           </div>
           {view.status === "stale" ? <StatePill state="stale" /> : null}
           {unlinked ? (
-            <span className="rounded border border-bg-3 bg-bg-0/80 px-1.5 py-0.5 text-[11px] text-slate-400" data-testid="topo-unlinked" title={t("proto.topo.unlinkedNote")}>
+            <span className="rounded border border-bg-3 bg-bg-0/80 px-1.5 py-0.5 text-xs text-slate-400" data-testid="topo-unlinked" title={t("proto.topo.unlinkedNote")}>
               {t("proto.topo.unlinked", { n: unlinked })}
             </span>
           ) : null}
         </div>
         {mode === "business" ? (
-          <div className="absolute bottom-2 left-2 z-10 flex flex-wrap items-center gap-3 rounded border border-bg-3 bg-bg-0/80 px-2 py-1 text-[11px] text-slate-400" data-testid="topo-legend">
+          <div className="absolute bottom-2 left-2 z-10 flex flex-wrap items-center gap-3 rounded border border-bg-3 bg-bg-0/80 px-2 py-1 text-xs text-slate-400" data-testid="topo-legend">
             <span className="inline-flex items-center gap-1">
               <span className="inline-block w-6 border-t-2 border-slate-500" aria-hidden />
               {t("proto.topo.legendPhysical")}
@@ -497,7 +491,7 @@ export function TopologyView({ ws }: { ws?: string }) {
       </div>
       {nodeId ? (
         <aside
-          className={cn("flex min-h-0 flex-col border-bg-3 bg-bg-1", narrow ? "fixed inset-0 z-40" : "relative ml-2 rounded-md border")}
+          className={cn("flex min-h-0 flex-col border-bg-3 bg-bg-1", narrow ? "fixed inset-0 z-40" : "relative ml-2 border-l")}
           style={narrow ? undefined : { width }}
           data-testid="inspector"
           aria-label={t("proto.topo.inspector")}
@@ -534,7 +528,7 @@ export function TopologyView({ ws }: { ws?: string }) {
           <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
             <NodeInspector ws={ws} id={nodeId} portId={portId} />
           </div>
-          <footer className="border-t border-bg-3 px-3 py-1 text-[11px] text-slate-500">{t("proto.topo.snapshotAt", { time: at(view.body.computed_at, i18n.language) })}</footer>
+          <footer className="border-t border-bg-3 px-3 py-1 text-xs text-slate-500">{t("proto.topo.snapshotAt", { time: at(view.body.computed_at, i18n.language) })}</footer>
         </aside>
       ) : null}
     </div>

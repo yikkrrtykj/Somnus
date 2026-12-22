@@ -3,7 +3,7 @@ import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
-// shadcn/ui Button (Linear style: 1px border, 4px radius, no gradients).
+// shadcn/ui Button (1px border, square, no gradients).
 const buttonVariants = cva(
   "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded border text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400 disabled:pointer-events-none disabled:opacity-50",
   {
@@ -12,7 +12,7 @@ const buttonVariants = cva(
         default: "border-sky-500/60 bg-sky-600 text-white hover:bg-sky-500",
         outline: "border-bg-3 bg-bg-1 text-slate-200 hover:bg-bg-2",
         ghost: "border-transparent text-slate-300 hover:bg-bg-2",
-        danger: "border-red-500/60 bg-red-600 text-white hover:bg-red-500",
+        danger: "border-state-alarm bg-state-alarm text-white hover:bg-state-alarm/80",
       },
       size: { default: "h-8 px-3", sm: "h-7 px-2 text-xs" },
     },
