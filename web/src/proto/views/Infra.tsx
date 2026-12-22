@@ -223,6 +223,8 @@ const RANK: Record<State, number> = { critical: 0, degraded: 1, stale: 2, unknow
 function DeviceLine({ d, detail, fold }: { d: DeviceRow; detail?: boolean; fold?: boolean }) {
   const { t, i18n } = useTranslation();
   const state = rowState(d);
+  // The same words as the faults above the lists.
+  const word = state === "critical" ? t("proto.infra.faultDown") : state === "degraded" ? t("proto.infra.faultSlow") : null;
   const up = okValue(d.res?.uptime_seconds);
   const recent = up !== null && up < 3600;
   const cpu = okValue(d.res?.cpu_percent);
@@ -234,7 +236,8 @@ function DeviceLine({ d, detail, fold }: { d: DeviceRow; detail?: boolean; fold?
     <li className={cn("min-w-0 border-t border-bg-3 text-xs first:border-t-0", state === "critical" && "bg-state-critical/10", fold && state === "normal" && "max-md:hidden")} data-testid={d.ping ? `device-${d.id}` : d.res ? `core-${d.id}` : undefined} data-state={state} data-tier={d.tier}>
       <details>
         <summary className="flex cursor-pointer list-none items-center gap-2 py-1.5 hover:bg-bg-2 max-md:py-2.5 [&::-webkit-details-marker]:hidden">
-          <StatePill state={state} hideText={state === "normal"} />
+          <StatePill state={state} hideText={state === "normal" || !!word} />
+          {word ? <span className={cn("shrink-0", stateText[state])}>{word}</span> : null}
           <span className={cn("min-w-0 flex-1 truncate", state === "critical" || state === "degraded" ? "font-semibold text-slate-50" : "text-slate-200")} title={d.name}>
             {d.name}
           </span>
