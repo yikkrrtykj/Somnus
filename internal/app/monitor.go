@@ -86,7 +86,7 @@ func (a *App) applyMonitorFile(ctx context.Context) {
 			keepPrevious(c.WorkspaceID)
 			continue
 		}
-		keep = append(keep, c)
+		keep = append(keep, a.withFoundPings(c))
 		pcfgs[c.WorkspaceID] = pc
 		tcfgs[c.WorkspaceID] = tc
 		configured["ping"][c.WorkspaceID] = true

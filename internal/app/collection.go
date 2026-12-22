@@ -4,10 +4,12 @@ import (
 	"context"
 	"io"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect/sched"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/discover"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/intake"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
 )
@@ -31,6 +33,8 @@ func (a *App) newCollection() (*collect.Engine, *sched.Scheduler, error) {
 	if a.Infra != nil {
 		e.SetWANSink(a.Infra)
 	}
+	a.Finder = discover.New(a.Store, a.Logger)
+	a.Finder.OnChange = a.applyFoundSwitches
 	return e, s, nil
 }
 
@@ -60,7 +64,8 @@ func (a *App) applyCollectionFile(ctx context.Context) {
 	}
 	plan, revs, errs := a.composeCollection(base, managed)
 	now := time.Now()
-	if err := a.Collection.Apply(ctx, plan); err != nil {
+	a.configureDiscovery(ctx, plan)
+	if err := a.Collection.Apply(ctx, a.withFoundTargets(plan)); err != nil {
 		a.Logger.Warn("collection plan not applied", "error", err.Error())
 		for ws := range revs {
 			errs[ws] = "collection_plan_rejected"
@@ -73,7 +78,7 @@ func (a *App) applyCollectionFile(ctx context.Context) {
 	}
 	configured := map[string]bool{}
 	for _, w := range plan.Workspaces {
-		configured[w.ID] = len(w.Targets) > 0
+		configured[w.ID] = len(w.Targets) > 0 || w.Discovery != nil
 	}
 	a.track("collection", revs, configured, errs, now)
 }
@@ -83,6 +88,8 @@ func (a *App) applyCollectionFile(ctx context.Context) {
 // evidence ran out, and stops the scheduler on shutdown.
 func (a *App) runCollection(ctx context.Context) {
 	a.collectionSched.Start()
+	var finding sync.WaitGroup
+	defer finding.Wait()
 	defer func() {
 		stop, cancel := context.WithTimeout(context.Background(), a.Config.ShutdownTimeout.D())
 		defer cancel()
@@ -91,6 +98,7 @@ func (a *App) runCollection(ctx context.Context) {
 		}
 	}()
 	a.applyCollectionFile(ctx)
+	finding.Go(func() { a.Finder.Run(ctx) })
 	tick := time.NewTicker(a.Config.CollectionReloadInterval.D())
 	defer tick.Stop()
 	for {

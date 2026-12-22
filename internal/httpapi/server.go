@@ -94,6 +94,8 @@ type Deps struct {
 	RequestTimeout time.Duration
 	// Collection is the B1 collection runtime (nil when disabled).
 	Collection CollectionView
+	// Discovery finds switches by address range (nil when disabled).
+	Discovery DiscoveryView
 	// Infra is the B2 infrastructure runtime (nil when disabled).
 	Infra InfraView
 	// Ping is the B3 Ping runtime and Custom its target store (nil when

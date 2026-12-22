@@ -44,7 +44,7 @@ func (a *App) applyInfraFile(ctx context.Context) {
 			continue
 		}
 		if ok {
-			keep.Workspaces = append(keep.Workspaces, c)
+			keep.Workspaces = append(keep.Workspaces, a.withFoundGateways(c))
 		}
 	}
 	a.Infra.Apply(keep)

@@ -76,6 +76,7 @@ B2 只新增 V2 代码，不修改 V1 运行时；V2 读取的 job、标签位�
 | 网关 ICMP | `bigscreen/ping/model.js`：fresh = max(10, 3×间隔)；最新 probe 为 0 即 DOWN；丢包 ≥ 阈值或最新 RTT ≥ 阈值为 DEGRADED；覆盖率 0.8、RTT 样本 30；丢包为空时不判降级 | 同样的新鲜度、覆盖率、样本数与阈值（阈值来自配置，不假定）；可达性与质量分开；丢包为空时质量为 Unknown（不是正常） | 一致；丢包为空 **差异（更保守）** | `gateway_test.go`、`TestGatewayCounterexamples` |
 | 资源 | Cisco CPU/内存、uptime | 同源；非 Cisco 为 Unsupported | 一致（范围受限） | `resource_test.go` |
 | AP 目标发布 | Collector 原子写 `ap-ping-targets.json` | 受控目录内每 Workspace 一个文件；控制器 / 站点 / AP 网段限定；代际、去重；读取失败保留上一组，1 h 过期；大幅下降需两次相同集合确认；重启恢复为 stale | **更严格**；不得写 V1 文件或目录 | `wireless_test.go`、`TestTargetDirRejectsV1Overlap` |
+| 按网段发现交换机 | `discover-switch-targets.py`：网段内按 SNMP 身份确认交换机，24 h 保留 | 同一判断规则，配置页填写网段；导入时 `networks.switch_management_ranges` 直接转换 | 一致 | `internal/discover` |
 | LibreNMS 驱动的发现 | V1 依赖 LibreNMS | 未迁移 | 差异（B3 之后评估） | — |
 | 仅有名称的手工线路 | 显示名称 | `manual_unbound`，无流量归属 | **更严格** | `isp_inventory_test.go` |
 

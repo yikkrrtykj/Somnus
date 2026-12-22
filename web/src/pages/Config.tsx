@@ -500,7 +500,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
           {mod === "basics" ? <BasicsForm {...form} /> : null}
           {mod === "isp" ? <ISPForm {...form} /> : null}
           {mod === "firewall" ? <FirewallForm {...form} /> : null}
-          {mod === "switches" ? <SwitchesForm {...form} /> : null}
+          {mod === "switches" ? <SwitchesForm ws={ws} {...form} /> : null}
           {mod === "vlan" ? <VLANForm {...form} /> : null}
           {mod === "remote_ob" ? <RemoteOBForm {...form} /> : null}
           {mod === "wireless" ? <WirelessForm {...form} /> : null}

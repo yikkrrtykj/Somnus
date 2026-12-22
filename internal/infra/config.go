@@ -289,6 +289,13 @@ type Gateway struct {
 	GatewayFile
 }
 
+// FoundSwitch is the gateway of a switch found by address range.
+func FoundSwitch(name, address string) Gateway {
+	const kind = "distribution"
+	return Gateway{ID: "icmp:" + kind + "|" + address, Job: gatewayJobs[kind], Key: true,
+		GatewayFile: GatewayFile{Name: name, Kind: kind, Address: address}}
+}
+
 // Resource is a validated resource target.
 type Resource struct {
 	ID string

@@ -9,6 +9,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect/sched"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/discover"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/snapshot"
@@ -74,6 +75,7 @@ func (s *Server) baseRoutes() []Route {
 		{Method: "GET", Path: "/api/v2/system/storage", Scope: ScopeInstance, Action: auth.ActionAuditRead, Handler: s.storage},
 		{Method: "GET", Path: "/api/v2/system/collection", Scope: ScopeInstance, Action: auth.ActionAuditRead, Handler: s.collectionStatus},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/collection/targets", Scope: ScopeWorkspace, Action: auth.ActionIdentityValuesRead, Handler: s.collectionTargets},
+		{Method: "GET", Path: "/api/v2/workspaces/{ws}/collection/discovery", Scope: ScopeWorkspace, Action: auth.ActionIdentityValuesRead, Handler: s.collectionDiscovery},
 	}
 }
 
@@ -458,6 +460,58 @@ func (s *Server) collectionTargets(w http.ResponseWriter, r *http.Request, rc *r
 		Enabled bool                 `json:"enabled"`
 		Targets []sched.TargetStatus `json:"targets"`
 	}{true, targets}})
+	return nil
+}
+
+// DiscoveryView reads the switch discovery of one Workspace.
+type DiscoveryView interface {
+	Status(ws string) (discover.Status, bool)
+}
+
+type foundSwitch struct {
+	Address     string `json:"address"`
+	Name        string `json:"name"`
+	FirstSeenAt string `json:"first_seen_at"`
+	LastSeenAt  string `json:"last_seen_at"`
+	// Answering: the last complete sweep read it.
+	Answering bool `json:"answering"`
+}
+
+type unconfirmedDevice struct {
+	Address string `json:"address"`
+	Name    string `json:"name"`
+	// Verdict: not_switch or unknown.
+	Verdict string `json:"verdict"`
+}
+
+type discoveryBody struct {
+	Enabled     bool                `json:"enabled"`
+	Addresses   int                 `json:"addresses"`
+	Running     bool                `json:"running"`
+	LastSweepAt string              `json:"last_sweep_at,omitempty"`
+	Switches    []foundSwitch       `json:"switches"`
+	Unconfirmed []unconfirmedDevice `json:"unconfirmed"`
+}
+
+// collectionDiscovery lists what the applied address ranges found.
+func (s *Server) collectionDiscovery(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
+	body := discoveryBody{Switches: []foundSwitch{}, Unconfirmed: []unconfirmedDevice{}}
+	if s.deps.Discovery != nil {
+		if st, ok := s.deps.Discovery.Status(rc.ws); ok {
+			body.Enabled, body.Addresses, body.Running = true, st.Addresses, st.Running
+			if !st.LastSweep.IsZero() {
+				body.LastSweepAt = timefmt.Format(st.LastSweep)
+			}
+			for _, x := range st.Found {
+				body.Switches = append(body.Switches, foundSwitch{x.Address.String(), x.Name, timefmt.Format(x.FirstSeen), timefmt.Format(x.LastSeen),
+					!st.LastSweep.IsZero() && !x.LastSeen.Before(st.LastSweep)})
+			}
+			for _, x := range st.Unconfirmed {
+				body.Unconfirmed = append(body.Unconfirmed, unconfirmedDevice{x.Address.String(), x.Name, string(x.Verdict)})
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, envelope{Data: body})
 	return nil
 }
 

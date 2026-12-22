@@ -21,6 +21,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect/sched"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/dhcp"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/discover"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
@@ -54,6 +55,9 @@ type App struct {
 	Snapshots  *snapshot.Hub
 	Metrics    *prom.Service
 	API        *httpapi.Server
+	// Finder finds the switches of the configured address ranges (nil
+	// unless Collection is enabled).
+	Finder *discover.Finder
 	// Collection is the B1 collection runtime (nil unless enabled).
 	Collection *collect.Engine
 	// Infra is the B2 infrastructure runtime (nil unless enabled).
@@ -264,11 +268,15 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 	if a.Collection != nil {
 		collection = a.Collection
 	}
+	var discovery httpapi.DiscoveryView
+	if a.Finder != nil {
+		discovery = a.Finder
+	}
 	a.API = httpapi.New(httpapi.Deps{
 		Web:   web.Dist(),
 		Store: store, Auth: authService, Workspaces: a.Workspaces, Inventory: a.Inventory, Snapshots: a.Snapshots, Metrics: a.Metrics,
 		Logger: logger, AllowedOrigins: cfg.AllowedOrigins, AllowedHosts: cfg.AllowedHosts, TrustedProxyHeader: cfg.TrustedProxyHeader, SecureCookies: cfg.SecureCookies,
-		Ready: a.ready, Collection: collection, Infra: infraView, Ping: pingView, Custom: a.Custom, History: a.History,
+		Ready: a.ready, Collection: collection, Discovery: discovery, Infra: infraView, Ping: pingView, Custom: a.Custom, History: a.History,
 		Players: playersView, Topology: topoView, TopologyLog: topoLog, Config: a.ConfigSvc,
 		DHCP: a.DHCP, IPerf: a.IPerf, IPerfSettings: a.iperfSettings, WANHistory: wanHistory, Notify: a.Notify, Syslog: syslogView,
 		Live: a.Live, SSE: httpapi.SSEOptions{

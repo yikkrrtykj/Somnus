@@ -10,6 +10,7 @@ var (
 	oidSysObjectID = mustOID("1.3.6.1.2.1.1.2.0")
 	oidSysUpTime   = mustOID("1.3.6.1.2.1.1.3.0")
 	oidSysName     = mustOID("1.3.6.1.2.1.1.5.0")
+	oidSysServices = mustOID("1.3.6.1.2.1.1.7.0")
 	oidIfNumber    = mustOID("1.3.6.1.2.1.2.1.0")
 
 	// IF-MIB columns (index ifIndex).

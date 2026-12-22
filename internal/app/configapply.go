@@ -323,6 +323,9 @@ func (a *App) configDrivers() map[string]wsconfig.Driver {
 				for _, ts := range a.Collection.Targets(ws) {
 					sampled = sampled || !ts.LastSuccess.Before(l.At)
 				}
+				// A range with nothing listed by hand has no target to
+				// wait for: its finished sweep is the evidence.
+				sampled = sampled || a.discoveryOnlySwept(ws)
 				return step(in && st.Plan.State == "applied"), step(in && sampled)
 			}}
 	}

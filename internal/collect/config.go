@@ -2,7 +2,8 @@
 // operator's collection file into scheduled tasks, runs the SNMP
 // collector, and delivers results through B0 intake, the link intake and
 // the bounded FDB cache. Collection is off unless explicitly enabled, and
-// it only ever polls addresses the file lists inside its own allowlist.
+// it only ever polls addresses the operator wrote: the listed targets
+// inside the allowlist, and the discovery ranges (ranges.go).
 package collect
 
 import (
@@ -55,6 +56,8 @@ type WorkspaceFile struct {
 	AllowedCIDRs []string                 `json:"allowed_cidrs"`
 	Credentials  map[string]CredentialRef `json:"credentials"`
 	Targets      []TargetFile             `json:"targets"`
+	// Discovery finds the switches of an address range (ranges.go).
+	Discovery *DiscoveryFile `json:"discovery,omitempty"`
 }
 
 // CredentialRef names where a community is kept; the file never holds it.
@@ -98,6 +101,8 @@ type Target struct {
 type Workspace struct {
 	ID      string
 	Targets []Target
+	// Discovery is nil when no range is configured.
+	Discovery *Discovery
 }
 
 // Plan is a validated collection file.
@@ -220,9 +225,6 @@ func validateWorkspace(w WorkspaceFile, env Env) (Workspace, error) {
 		}
 		prefixes = append(prefixes, p.Masked())
 	}
-	if len(prefixes) == 0 {
-		return Workspace{}, errors.New("allowed_cidrs is required")
-	}
 	creds := map[string]snmp.Credentials{}
 	for name, ref := range w.Credentials {
 		c, err := resolveCredential(name, ref, env)
@@ -234,7 +236,20 @@ func validateWorkspace(w WorkspaceFile, env Env) (Workspace, error) {
 	if len(w.Targets) > MaxTargetsPerWorkspace {
 		return Workspace{}, fmt.Errorf("more than %d targets", MaxTargetsPerWorkspace)
 	}
-	ws := Workspace{ID: w.ID}
+	disc, err := validateDiscovery(w.Discovery, creds)
+	if err != nil {
+		return Workspace{}, err
+	}
+	if len(prefixes) == 0 && disc == nil {
+		return Workspace{}, errors.New("allowed_cidrs is required")
+	}
+	ws := Workspace{ID: w.ID, Discovery: disc}
+	inRange := map[netip.Addr]bool{}
+	if disc != nil {
+		for _, a := range disc.Addresses {
+			inRange[a] = true
+		}
+	}
 	seen := map[netip.Addr]bool{}
 	for _, t := range w.Targets {
 		addr, err := netip.ParseAddr(t.Address)
@@ -245,7 +260,7 @@ func validateWorkspace(w WorkspaceFile, env Env) (Workspace, error) {
 		if addr.IsMulticast() || addr.IsUnspecified() || addr == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
 			return Workspace{}, fmt.Errorf("target %s: not a unicast address", addr)
 		}
-		inside := false
+		inside := inRange[addr]
 		for _, p := range prefixes {
 			if p.Contains(addr) {
 				inside = true

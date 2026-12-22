@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -273,9 +274,24 @@ func convert(doc map[string]any, mapping []Entry, env map[string]string, hasEnv 
 	for _, b := range append(bad, bad2...) {
 		c.field("networks.*_management_ranges", "/collection/allowed_cidrs", FieldNeedsInput, false, "range %q is not a CIDR, IPv4 or last-octet range", b)
 	}
-	if len(splitValues(networks["switch_management_ranges"])) > 0 {
-		c.field("networks.switch_management_ranges", "/collection/allowed_cidrs", FieldConverted, false,
-			"bounds the collection targets; V2 polls listed targets only, so switches V1 discovered in the range must be added as targets (review the V1 discovery list)")
+	var discovery *collect.DiscoveryFile
+	if ranges := splitValues(networks["switch_management_ranges"]); len(ranges) > 0 {
+		var good []string
+		for _, r := range ranges {
+			if !slices.Contains(bad, r) {
+				good = append(good, r)
+			}
+		}
+		switch _, err := collect.ParseRanges(good); {
+		case err != nil:
+			c.field("networks.switch_management_ranges", "/collection/discovery/ranges", FieldNeedsInput, false, "switches are not looked for: %s", err.Error())
+		case len(good) > 0:
+			discovery = &collect.DiscoveryFile{Ranges: good, Credential: CredentialSNMP}
+			c.field("networks.switch_management_ranges", "/collection/discovery/ranges", FieldConverted, false,
+				"switches in the range are found by SNMP and monitored, as in V1")
+		default:
+			c.field("networks.switch_management_ranges", "/collection/discovery/ranges", FieldNeedsInput, false, "no usable range")
+		}
 	} else {
 		c.field("networks.switch_management_ranges", "", FieldNotApplicable, false, "absent")
 	}
@@ -327,7 +343,7 @@ func convert(doc map[string]any, mapping []Entry, env map[string]string, hasEnv 
 		}
 	}
 	creds := map[string]collect.CredentialRef{}
-	if len(targets) > 0 {
+	if len(targets) > 0 || discovery != nil {
 		creds[CredentialSNMP] = collect.CredentialRef{Version: "2c", CommunityEnv: CredentialEnv}
 		if fwCred == CredentialSNMPFirewall {
 			creds[CredentialSNMPFirewall] = collect.CredentialRef{Version: "2c", CommunityEnv: CredentialEnvFirewall}
@@ -335,13 +351,13 @@ func convert(doc map[string]any, mapping []Entry, env map[string]string, hasEnv 
 		sort.Slice(targets, func(i, j int) bool {
 			return netip.MustParseAddr(targets[i].Address).Less(netip.MustParseAddr(targets[j].Address))
 		})
-		c.out.Collection = rawJSON(collect.WorkspaceFile{AllowedCIDRs: cidrs, Credentials: creds, Targets: targets})
+		c.out.Collection = rawJSON(collect.WorkspaceFile{AllowedCIDRs: cidrs, Credentials: creds, Targets: targets, Discovery: discovery})
 	}
 	for _, k := range []struct{ key, env string }{{"community", CredentialEnv}, {"firewall_community", CredentialEnvFirewall}} {
 		if _, present := snmpSec[k.key]; !present {
 			continue
 		}
-		critical := len(targets) > 0 && (k.key == "community" || fwCred == CredentialSNMPFirewall)
+		critical := (len(targets) > 0 || discovery != nil) && (k.key == "community" || fwCred == CredentialSNMPFirewall)
 		c.field("snmp."+k.key, "/collection/credentials", FieldSensitive, critical,
 			"credential value not imported; provide it in environment variable %s (pre-flight fails until it is set)", k.env)
 	}
