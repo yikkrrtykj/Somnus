@@ -842,6 +842,12 @@ const enUS: Messages = {
       w86400: "24h",
     },
     infra: {
+      faultDown: "Down",
+      faultSlow: "Slow",
+      downFor: "down for {{time}}",
+      faultMore: "{{n}} more in the lists below",
+      showNormal: "Show {{n}} normal devices",
+      foldNormal: "Hide {{n}} normal devices",
       lineProbe: "Gateway probe",
       gatewayProbe: "{{name}} gateway probe",
       reasons: "Reasons",

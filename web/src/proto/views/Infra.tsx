@@ -12,6 +12,7 @@ import { fmtBps, fmtDuration, fmtMs, fmtPct } from "../format";
 import { setParam, useHashRoute, useTime } from "../time";
 import { Metric, Panel, StatePill, stateText } from "../ui";
 import { DataState } from "./Bigscreen";
+import { FaultBanner, type Fault } from "./InfraFaults";
 import { useWANHistory, WAN_HISTORY_MAX_LINES } from "@/live/wanHistory";
 import { useExternalLinks } from "@/live/links";
 
@@ -215,12 +216,80 @@ function DeviceTile({ d, detail }: { d: DeviceRow; detail?: boolean }) {
   );
 }
 
-function DeviceTier({ title, rows, testId, detail, cols, empty }: { title: string; rows: DeviceRow[]; testId: string; detail?: boolean; cols?: string; empty?: string }) {
+// The console's device lists: one line per device, what is wrong first; the
+// rest of a device (uptime, resources, its gateway probes) opens on a click.
+const RANK: Record<State, number> = { critical: 0, degraded: 1, stale: 2, unknown: 3, normal: 4, unconfigured: 5 };
+
+function DeviceLine({ d, detail, fold }: { d: DeviceRow; detail?: boolean; fold?: boolean }) {
+  const { t, i18n } = useTranslation();
+  const state = rowState(d);
+  const up = okValue(d.res?.uptime_seconds);
+  const recent = up !== null && up < 3600;
+  const cpu = okValue(d.res?.cpu_percent);
+  const mem = okValue(d.res?.memory_used_fraction);
+  const errs = okValue(d.res?.error_ports);
+  const rtt = d.ping ? d.ping.rtt_ms : (d.gateways[0]?.rtt_ms ?? null);
+  const loss = d.ping ? d.ping.loss : (d.gateways[0]?.loss ?? null);
+  return (
+    <li className={cn("min-w-0 border-t border-bg-3 text-xs first:border-t-0", state === "critical" && "bg-state-critical/10", fold && state === "normal" && "max-md:hidden")} data-testid={d.ping ? `device-${d.id}` : d.res ? `core-${d.id}` : undefined} data-state={state} data-tier={d.tier}>
+      <details>
+        <summary className="flex cursor-pointer list-none items-center gap-2 py-1.5 hover:bg-bg-2 max-md:py-2.5 [&::-webkit-details-marker]:hidden">
+          <StatePill state={state} hideText={state === "normal"} />
+          <span className={cn("min-w-0 flex-1 truncate", state === "critical" || state === "degraded" ? "font-semibold text-slate-50" : "text-slate-200")} title={d.name}>
+            {d.name}
+          </span>
+          {recent ? <span className="shrink-0 text-state-degraded">{t("proto.infra.recentRestart")}</span> : null}
+          <span className="shrink-0 tabular-nums text-slate-500">{dash(d.address)}</span>
+          {loss ? <span className="shrink-0 tabular-nums text-slate-400">{fmtPct(loss * 100, 1)}</span> : null}
+          <span className="w-16 shrink-0 text-right font-semibold tabular-nums text-slate-200" data-testid={d.ping ? `device-${d.id}-rtt` : undefined}>
+            {fmtMs(rtt)}
+          </span>
+        </summary>
+        <div className="space-y-0.5 pb-1.5 pl-4 tabular-nums text-[0.6875rem] text-slate-400">
+          <div className="flex flex-wrap gap-x-3">
+            <span data-testid={d.ping ? `device-${d.id}-uptime` : undefined}>{t("proto.infra.uptime", { value: up === null ? "—" : fmtDuration(up, i18n.language) })}</span>
+            <span>
+              {t("proto.ping.loss")} {fmtPct(loss === null ? null : loss * 100, 1)}
+            </span>
+            {detail && d.res ? (
+              <>
+                <span>
+                  {t("proto.infra.cpu")} {fmtPct(cpu)}
+                </span>
+                <span>
+                  {t("proto.infra.mem")} {fmtPct(mem === null ? null : mem * 100)}
+                </span>
+                <span className={cn(errs ? "text-state-degraded" : undefined)}>{t("proto.infra.errorPorts", { n: errs ?? "—" })}</span>
+              </>
+            ) : null}
+          </div>
+          {d.gateways.map((g) => (
+            <div key={g.id} data-testid={`gw-${g.id}`} data-state={pingState(g.state)}>
+              {t("proto.infra.gatewayProbe", { name: g.name })} · {fmtMs(g.rtt_ms)} · {fmtPct(g.loss === null ? null : g.loss * 100, 1)}
+            </div>
+          ))}
+        </div>
+      </details>
+    </li>
+  );
+}
+
+// fold: on a phone, only what is not normal (the page has one button for the
+// rest). The fullscreen screen keeps its own tiles.
+function DeviceTier({ title, rows, testId, detail, cols, empty, screen, fold }: { title: string; rows: DeviceRow[]; testId: string; detail?: boolean; cols?: string; empty?: string; screen?: boolean; fold?: boolean }) {
   const bad = rows.filter((d) => rowState(d) === "critical").length;
   const warn = rows.filter((d) => rowState(d) === "degraded").length;
   return (
-    <Panel testId={testId} title={title} state={bad ? "critical" : warn ? "degraded" : undefined} extra={rows.length ? <span className="tabular-nums">{rows.length}</span> : null}>
-      {rows.length ? (
+    <Panel testId={testId} className={fold && rows.length && rows.every((d) => rowState(d) === "normal") ? "max-md:hidden" : undefined} title={title} state={bad ? "critical" : warn ? "degraded" : undefined} extra={rows.length ? <span className="tabular-nums">{rows.length}</span> : null}>
+      {rows.length && !screen ? (
+        <ul>
+          {[...rows]
+            .sort((a, b) => RANK[rowState(a)] - RANK[rowState(b)])
+            .map((d) => (
+              <DeviceLine key={d.key} d={d} detail={detail} fold={fold} />
+            ))}
+        </ul>
+      ) : rows.length ? (
         <ul className={cn("grid gap-1", cols ?? "grid-cols-1")}>
           {rows.map((d) => (
             <DeviceTile key={d.key} d={d} detail={detail} />
@@ -415,7 +484,9 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
   const [history, setHistory] = useState(() => params.has("wanh"));
   const v = iv.body;
   const rows = useMemo(() => deviceRows(pv.body, v?.snapshot), [pv.body, v?.snapshot]);
-  const reasons = useReasons(v ?? EMPTY_VIEW, rows);
+  const allReasons = useReasons(v ?? EMPTY_VIEW, rows);
+  // Phone: the normal devices, folded until asked for.
+  const [all, setAll] = useState(false);
   if (!v)
     return (
       <div className={cn("grid gap-2", screen ? "p-2" : "")} data-testid="view-infra">
@@ -443,9 +514,30 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
     s.business_vlans.state === "unconfigured" ? t("proto.infra.businessVlan") : null,
     s.wireless.state === "unconfigured" ? t("proto.infra.wireless") : null,
   ].filter(Boolean) as string[];
+  // The firewall pair has its own panel, which is never folded.
+  const normal = rows.filter((d) => rowState(d) === "normal" && (d.tier !== "firewall" || s.ha.state === "unconfigured")).length;
+  const fold = !screen && !all;
+  // The faults, large and first (console only). A line's fault is its ISP
+  // gateway not answering.
+  const faultRows = (st: State): Fault[] => [
+    ...lines
+      .filter((l) => l.probe && pingState(l.probe) === st)
+      .map((l) => {
+        const g = ispGw.find((x) => x.address === l.gateway);
+        return { key: `wan-${l.id}`, name: l.name, address: l.gateway, pingKey: pv.body?.targets?.find((p) => p.group === "isp" && p.address === l.gateway)?.key, rtt: g?.rtt_ms ?? null, loss: g?.loss ?? null };
+      }),
+    ...rows
+      .filter((d) => rowState(d) === st)
+      .map((d) => ({ key: d.key, name: d.name, address: d.address, pingKey: d.ping?.key, rtt: d.ping ? d.ping.rtt_ms : (d.gateways[0]?.rtt_ms ?? null), loss: d.ping ? d.ping.loss : (d.gateways[0]?.loss ?? null) })),
+  ];
+  const down = screen ? [] : faultRows("critical");
+  const slow = screen ? [] : faultRows("degraded");
+  // What the banner already says is not repeated as a reason.
+  const reasons = down.length || slow.length ? allReasons.filter((r) => !/^(gateway:|gateway_down:|isp_gateway_down:)/.test(r.code)) : allReasons;
   const lineCols = lines.length <= 1 ? "grid-cols-1" : lines.length === 2 ? "grid-cols-1 lg:grid-cols-2" : lines.length === 3 ? "grid-cols-1 lg:grid-cols-3" : "grid-cols-1 lg:grid-cols-2 2xl:grid-cols-4";
   return (
     <div className={cn("grid gap-2", screen ? "p-2" : "")} data-testid="view-infra" data-status={iv.status}>
+      {!screen ? <FaultBanner ws={ws} down={down} slow={slow} /> : null}
       <section className="grid gap-1 rounded-md border border-bg-3 bg-bg-1 px-3 py-1.5" data-testid="infra-summary">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
           <Metric label={t("proto.infra.infraHealth")} value={<StatePill state={overall} testId="infra-health" />} sub={t(`proto.infra.confidence.${v.monitoring_confidence}` as "proto.infra.confidence.complete")} />
@@ -516,6 +608,11 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
       {!screen && lines.length && history ? <WANHistoryPanel ws={ws} lines={lines} /> : null}
 
       {!pv.body ? <DataState status="unavailable" testId="device-ping-state" /> : null}
+      {!screen && normal ? (
+        <button type="button" className="rounded border border-bg-3 py-2.5 text-sm text-slate-300 md:hidden" aria-expanded={all} onClick={() => setAll((x) => !x)} data-testid="infra-show-normal">
+          {t(all ? "proto.infra.foldNormal" : "proto.infra.showNormal", { n: normal })}
+        </button>
+      ) : null}
       {/* J: device sections pack as columns (masonry), so a tall section
           never leaves the neighbouring columns empty below a short one. */}
       <div className="columns-1 gap-2 md:columns-2 xl:columns-3 [&>*]:mb-2 [&>*]:break-inside-avoid" data-testid="infra-devices">
@@ -556,11 +653,11 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
             ) : null}
           </Panel>
         ) : tier(["firewall"]).length ? (
-          <DeviceTier title={t("proto.infra.firewall")} rows={tier(["firewall"])} testId="infra-firewall" />
+          <DeviceTier title={t("proto.infra.firewall")} rows={tier(["firewall"])} testId="infra-firewall" screen={screen} fold={fold} />
         ) : null}
-        <DeviceTier title={t("proto.infra.tier.core")} rows={tier(["core"])} testId="infra-core" detail empty={t("proto.infra.noResources")} />
-        <DeviceTier title={t("proto.infra.tier.access")} rows={tier(["distribution", "access"])} testId="infra-access" empty={t("proto.infra.noDevicePing")} cols="grid-cols-1 sm:grid-cols-2" />
-        {tier(["server", "other"]).length ? <DeviceTier title={t("proto.infra.tier.other")} rows={tier(["server", "other"])} testId="infra-other" detail cols="grid-cols-1 sm:grid-cols-2" /> : null}
+        <DeviceTier title={t("proto.infra.tier.core")} rows={tier(["core"])} testId="infra-core" detail empty={t("proto.infra.noResources")} screen={screen} fold={fold} />
+        <DeviceTier title={t("proto.infra.tier.access")} rows={tier(["distribution", "access"])} testId="infra-access" empty={t("proto.infra.noDevicePing")} cols="grid-cols-1 sm:grid-cols-2" screen={screen} fold={fold} />
+        {tier(["server", "other"]).length ? <DeviceTier title={t("proto.infra.tier.other")} rows={tier(["server", "other"])} testId="infra-other" detail cols="grid-cols-1 sm:grid-cols-2" screen={screen} fold={fold} /> : null}
         {s.remote_ob.state !== "unconfigured" ? (
           <Panel testId="infra-tunnels" title={t("proto.infra.remoteOb")} extra={<span>{t("proto.infra.tunnelNote")}</span>}>
             <BCList r={s.remote_ob} testId="infra-tunnels" kind="tunnel" />

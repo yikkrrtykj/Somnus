@@ -185,6 +185,41 @@ test("Infra on real data: configured lines without a traffic source are unknown 
   await ctx.close();
 });
 
+test("Infra: what is down or slow stands first and large; a phone folds the normal devices; the fullscreen screen keeps its tiles", async ({ browser }) => {
+  const { ctx, page } = await open(browser, "1080p", "zh-CN");
+  await page.goto("/#/infra");
+  const faults = page.getByTestId("infra-faults");
+  await expect(faults).toContainText("log-server");
+  await expect(faults).toContainText("stage-b");
+  await expect(faults).not.toContainText("core-1");
+  const top = await faults.boundingBox();
+  const lines = await page.getByTestId("infra-wan-lines").boundingBox();
+  expect(top && lines && top.y < lines.y).toBe(true);
+  // In its list the slow switch stands before the normal one.
+  const order = await page.getByTestId("infra-access").locator("[data-testid^=device-][data-state]").evaluateAll((els) => els.map((e) => e.getAttribute("data-state")));
+  expect(order[0]).toBe("degraded");
+  // The rest of a device opens on a click.
+  const uptime = page.getByTestId(`device-${key("core-1")}-uptime`);
+  await expect(uptime).toBeHidden();
+  await page.getByTestId(`device-${key("core-1")}`).locator("summary").click();
+  await expect(uptime).toBeVisible();
+  await shot(page, "infra-faults-1080p-zh-CN", true);
+  await page.goto("/#/screen/infra?ws=demo");
+  await expect(page.getByTestId("infra-firewall")).toBeVisible();
+  await expect(page.getByTestId("infra-faults")).toHaveCount(0);
+  await expect(page.getByTestId(`device-${key("core-1")}-uptime`)).toBeVisible();
+  await ctx.close();
+  const m = await open(browser, "mobile", "zh-CN");
+  await expect(m.page.getByTestId("infra-faults").getByText("log-server")).toBeInViewport();
+  await expect(m.page.getByTestId(`device-${key("log-server")}`)).toBeVisible();
+  await expect(m.page.getByTestId(`device-${key("core-1")}`)).toBeHidden();
+  await m.page.getByTestId("infra-show-normal").click();
+  await expect(m.page.getByTestId(`device-${key("core-1")}`)).toBeVisible();
+  await noOverflow(m.page, false);
+  await shot(m.page, "infra-faults-mobile-zh-CN", true);
+  await m.ctx.close();
+});
+
 test("Ping: V1 groups and 5/4/1 columns, compare at most 4, real states, lost vs measured", async ({ browser }) => {
   for (const [size, cols] of [["1080p", 5], ["mobile", 1]] as const) {
     const { ctx, page } = await open(browser, size, "en-US");
