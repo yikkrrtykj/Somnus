@@ -220,7 +220,7 @@ function SeatRow({ d, i, kiosk, ws, density, ipInline }: { d: SeatData; i: numbe
       <span className="h-[0.6em] w-[0.6em] rounded-full" style={{ background: SEAT_COLORS[i] }} aria-hidden />
       <span className={cn("leading-tight", density === "large" ? "text-slate-300" : "truncate text-slate-200")}>{density === "large" ? d.seat : label}</span>
       {ipInline ? ip : <span />}
-      <span className={cn("text-right font-semibold", stateText[state])} data-testid={`seat-${d.team}-${d.seat}-rtt`}>
+      <span className={cn("text-right font-semibold", r.measured ? "text-[1.12em]" : "", stateText[state])} data-testid={`seat-${d.team}-${d.seat}-rtt`}>
         {r.text}
       </span>
       <span className="text-right text-slate-400" title={t("proto.screen.avgTitle")} data-testid={`seat-${d.team}-${d.seat}-avg`}>
@@ -289,7 +289,7 @@ function Team({ team, name, data, t: times, shape, narrow, kiosk, ws, trendIssue
       data-ip-inline={ipInline ? "true" : "false"}
     >
       <header className="flex items-center gap-[0.5em] border-b border-bg-3 px-[0.5em] py-[0.15em] tabular-nums">
-        <h3 className="min-w-0 truncate font-semibold text-slate-100" title={title} data-testid={`team-${team}-name`}>
+        <h3 className="min-w-0 truncate text-[1.05em] font-semibold text-slate-100" title={title} data-testid={`team-${team}-name`}>
           {title}
         </h3>
         {name ? (
@@ -804,7 +804,7 @@ export function TournamentScreen({ ws, kiosk, lead, preview }: { ws?: string; ki
             </div>
             <div className="flex items-baseline justify-between gap-2 whitespace-nowrap border-t border-bg-3 px-3 py-0.5" data-testid="screen-avg">
               <span className="text-slate-400">{t("proto.screen.eventAvg")}</span>
-              <span className="font-semibold text-slate-100">{countKnown ? fmtMs(eventAvg) : "—"}</span>
+              <span className="text-[1.15em] font-semibold text-slate-100">{countKnown ? fmtMs(eventAvg) : "—"}</span>
             </div>
           </div>
           {lines.length ? (
