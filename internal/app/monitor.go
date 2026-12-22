@@ -32,7 +32,7 @@ func (a *App) applyMonitorFile(ctx context.Context) {
 	if !ok {
 		return
 	}
-	cfgs, revs, errs := a.composeMonitor(file, managed)
+	cfgs, revs, errs := a.composeMonitor(ctx, file, managed)
 	cfgs, foundOnly := a.addFoundMonitor(cfgs, errs)
 	now := time.Now()
 	configured := map[string]map[string]bool{"ping": {}, "players": {}, "topology": {}}

@@ -10,18 +10,20 @@ import (
 
 // RemoveDevice takes one device address out of the Workspace configuration
 // (the Feishu "确认删除" of a long-offline switch, V1 pending delete): its
-// ICMP gateways and resource collection (infra) and its SNMP target
-// (collection). Like ApplyDisplay it goes through the same transaction as
-// every other change (authorisation, expected revision, draft, pre-flight,
-// idempotent Apply, revision, audit and operation), composed on the server.
-// Only those three lists change; a device the configuration does not name
+// ICMP gateways and resource collection (infra), its SNMP target
+// (collection) and its Ping target (monitor: left there, the switch would
+// go on being pinged and alerted). Like ApplyDisplay it goes through the
+// same transaction as every other change (authorisation, expected revision,
+// draft, pre-flight, idempotent Apply, revision, audit and operation),
+// composed on the server.
+// Only those four lists change; a device the configuration does not name
 // is refused, never an empty change.
 
 // RemoveResult is the outcome: the entries removed and the operation.
 type RemoveResult struct {
-	Gateways, Resources, Targets int
-	Operation                    *Operation
-	Repeated                     bool
+	Gateways, Resources, Targets, Pings int
+	Operation                           *Operation
+	Repeated                            bool
 }
 
 // ReasonDeviceNotConfigured: the address is in none of the lists.
@@ -44,7 +46,10 @@ func PlanRemoveDevice(base Aggregate, address string) (Aggregate, RemoveResult, 
 	if cand.Collection, err = dropByAddress(cand.Collection, address, &res.Targets, "targets"); err != nil {
 		return Aggregate{}, res, err
 	}
-	if res.Gateways+res.Resources+res.Targets == 0 {
+	if cand.Monitor, err = dropByAddress(cand.Monitor, address, &res.Pings, "targets"); err != nil {
+		return Aggregate{}, res, err
+	}
+	if res.Gateways+res.Resources+res.Targets+res.Pings == 0 {
 		return Aggregate{}, res, apperr.Reasoned(apperr.CodeConflict, ReasonDeviceNotConfigured, "the device is not in the configuration", map[string]any{"address": address})
 	}
 	return cand, res, nil

@@ -123,6 +123,27 @@ func TestFoundSwitchesAreMonitored(t *testing.T) {
 		t.Fatal("a Workspace with devices listed by hand counts as range only")
 	}
 
+	// A stage range: the same switch, now with the stage switches.
+	write("collection.json", strings.Replace(collection("10.20.0.10-40"), `"ranges":`, `"stage_ranges":["10.20.0.11"],"ranges":`, 1))
+	a.applyFoundSwitches(ctx)
+	stage := func() (kind string, group bool) {
+		a.applyMu.Lock()
+		for _, g := range a.last.infra["w"].Gateways {
+			if g.Address == "10.20.0.11" {
+				kind = g.Kind
+			}
+		}
+		a.applyMu.Unlock()
+		pc, _ := a.Ping.Config("w")
+		for _, x := range pc.Targets {
+			group = group || x.Address == "10.20.0.11" && x.Stage
+		}
+		return kind, group
+	}
+	if kind, group := stage(); kind != "stage" || !group {
+		t.Fatalf("stage range: kind %q, stage group %v", kind, group)
+	}
+
 	// Another event, another network.
 	write("collection.json", collection("172.16.4.0/28"))
 	a.applyFoundSwitches(ctx)

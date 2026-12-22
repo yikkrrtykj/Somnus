@@ -1,0 +1,144 @@
+package wsconfig_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+)
+
+func derived(t *testing.T, collection, infraRaw, monitor string, names wsconfig.Names) (gateways, pings string) {
+	t.Helper()
+	var iw infra.WorkspaceFile
+	if err := wsconfig.StrictInto(json.RawMessage(infraRaw), &iw); err != nil {
+		t.Fatal(err)
+	}
+	wsconfig.DeriveInfra(&iw, json.RawMessage(collection), json.RawMessage(monitor), names)
+	iw.ID = "w"
+	if _, err := infra.Validate(iw); err != nil {
+		t.Fatalf("derived infra section: %v", err)
+	}
+	var mw ping.WorkspaceFile
+	if err := wsconfig.StrictInto(json.RawMessage(monitor), &mw); err != nil {
+		t.Fatal(err)
+	}
+	wsconfig.DerivePings(&mw, json.RawMessage(collection), json.RawMessage(infraRaw), names)
+	if _, err := ping.Validate("w", mw); err != nil {
+		t.Fatalf("derived monitor section: %v", err)
+	}
+	var g, p []string
+	for _, x := range iw.Gateways {
+		g = append(g, fmt.Sprintf("%s:%s@%s", x.Kind, x.Name, x.Address))
+	}
+	for _, x := range mw.Targets {
+		s := fmt.Sprintf("%s:%s@%s", x.Job, x.Name, x.Address)
+		if x.Stage {
+			s += "*"
+		}
+		p = append(p, s)
+	}
+	return strings.Join(g, " "), strings.Join(p, " ")
+}
+
+const deriveSwitches = `{"allowed_cidrs":["10.0.0.0/24"],"credentials":{"snmp":{"version":"2c","community_env":"X"}},"targets":[
+	{"address":"10.0.0.1","kind":"switch","role":"core","credential":"snmp","capabilities":["ifmib","fdb"]},
+	{"address":"10.0.0.31","kind":"switch","role":"stage","credential":"snmp","capabilities":["ifmib"]},
+	{"address":"10.0.0.11","kind":"switch","role":"access","credential":"snmp","capabilities":["ifmib"]},
+	{"address":"10.0.0.254","kind":"firewall","role":"firewall","credential":"snmp","capabilities":["ifmib"]}]}`
+
+// A switch, a firewall, an ISP line and a server filled in once are on the
+// infrastructure screens and pinged.
+func TestDevicesAreFilledInOnce(t *testing.T) {
+	names := func(a string) string {
+		return map[string]string{"10.0.0.1": "Core", "10.0.0.31": "Switch", "10.0.0.11": "Switch"}[a]
+	}
+	inf := `{"isp":{"auto_discovery":false,"discovery_targets":[],"wan_keywords":[],"lines":[{"name":"ISP-A","gateway":"203.0.113.1"}]},
+		"firewall":{"name":"","vip":"10.0.0.254","ha_mode":"active_standby","units":[{"name":"FW-1","address":"10.0.0.252"},{"name":"FW-2","address":"10.0.0.253"}]},
+		"gateways":[{"name":"Game","kind":"server","address":"10.0.0.80"},{"name":"Relay","kind":"remote","address":"198.51.100.9"}],"resources":[]}`
+	g, p := derived(t, deriveSwitches, inf, `{"targets":[],"custom":{}}`, names)
+	// Two devices may call themselves "Switch".
+	if want := "server:Game@10.0.0.80 remote:Relay@198.51.100.9 core:Core@10.0.0.1 stage:Switch@10.0.0.31 distribution:Switch (10.0.0.11)@10.0.0.11"; g != want {
+		t.Errorf("gateways\n got %s\nwant %s", g, want)
+	}
+	// The remote one belongs to the custom Ping job.
+	if want := "infra-srv-ping:Game@10.0.0.80 infra-core-ping:Core@10.0.0.1 infra-dist-ping:Switch@10.0.0.31* infra-dist-ping:Switch@10.0.0.11 " +
+		infra.GatewayJob("firewall_vip") + ":firewall@10.0.0.254 " + infra.GatewayJob("firewall_unit") + ":FW-1@10.0.0.252 " +
+		infra.GatewayJob("firewall_unit") + ":FW-2@10.0.0.253 " + infra.GatewayJob("isp_gateway") + ":ISP-A@203.0.113.1"; p != want {
+		t.Errorf("pings\n got %s\nwant %s", p, want)
+	}
+	// Not collected yet: the address stands in for the name.
+	if g, _ = derived(t, deriveSwitches, `{"gateways":[],"resources":[]}`, `{"targets":[],"custom":{}}`, nil); !strings.Contains(g, "core:10.0.0.1@10.0.0.1") {
+		t.Errorf("without names: %s", g)
+	}
+}
+
+// A configuration that names every device in every list (an import from V1,
+// or one made before) keeps its entries, names and keys; nothing is pinged
+// twice.
+func TestWrittenEntriesWin(t *testing.T) {
+	inf := `{"isp":{"auto_discovery":false,"discovery_targets":[],"wan_keywords":[],"lines":[{"name":"ISP-A","gateway":"203.0.113.1"}]},
+		"firewall":{"name":"FW","vip":"10.0.0.254","ha_mode":"none","units":[{"name":"FW-1","address":"10.0.0.252"}]},
+		"gateways":[{"name":"My core","kind":"core","address":"10.0.0.1"},{"name":"Arena 1","kind":"stage","address":"10.0.0.31"},
+			{"name":"SW-11","kind":"distribution","address":"10.0.0.11"},{"name":"Game","kind":"server","address":"10.0.0.80"}],"resources":[]}`
+	vip := infra.GatewayJob("firewall_vip")
+	mon := `{"targets":[{"job":"infra-core-ping","address":"10.0.0.1","name":"My core"},{"job":"infra-dist-ping","address":"10.0.0.31","name":"Arena 1"},
+		{"job":"infra-core-ping","address":"10.0.0.11","name":"SW-11"},{"job":"infra-srv-ping","address":"10.0.0.80","name":"Game"},
+		{"job":"` + vip + `","address":"10.0.0.254","name":"FW"},{"job":"` + vip + `","address":"10.0.0.252","name":"FW-1"},
+		{"job":"` + infra.GatewayJob("isp_gateway") + `","address":"203.0.113.1","name":"ISP-A"}],"custom":{}}`
+	g, p := derived(t, deriveSwitches, inf, mon, func(string) string { return "other" })
+	if want := "core:My core@10.0.0.1 stage:Arena 1@10.0.0.31 distribution:SW-11@10.0.0.11 server:Game@10.0.0.80"; g != want {
+		t.Errorf("gateways\n got %s\nwant %s", g, want)
+	}
+	if want := "infra-core-ping:My core@10.0.0.1 infra-dist-ping:Arena 1@10.0.0.31* infra-core-ping:SW-11@10.0.0.11 infra-srv-ping:Game@10.0.0.80 " +
+		vip + ":FW@10.0.0.254 " + vip + ":FW-1@10.0.0.252 " + infra.GatewayJob("isp_gateway") + ":ISP-A@203.0.113.1"; p != want {
+		t.Errorf("pings\n got %s\nwant %s", p, want)
+	}
+	// A target only in the Ping list stays off the infrastructure screens.
+	g, _ = derived(t, `{"credentials":{},"targets":[],"allowed_cidrs":[]}`, `{"gateways":[],"resources":[]}`, `{"targets":[{"job":"infra-srv-ping","address":"10.0.0.99"}],"custom":{}}`, nil)
+	if g != "" {
+		t.Errorf("a Ping target became a gateway: %s", g)
+	}
+}
+
+// The players' addresses are read from the core's ARP table.
+func TestCoreReadsARP(t *testing.T) {
+	var wf collect.WorkspaceFile
+	if err := wsconfig.StrictInto(json.RawMessage(deriveSwitches), &wf); err != nil {
+		t.Fatal(err)
+	}
+	wsconfig.DeriveCollection(&wf)
+	if !reflect.DeepEqual(wf.Targets[0].Capabilities, []string{"ifmib", "fdb", "arp"}) || len(wf.Targets[1].Capabilities) != 1 {
+		t.Fatalf("%+v", wf.Targets)
+	}
+	wsconfig.DeriveCollection(&wf)
+	if len(wf.Targets[0].Capabilities) != 3 {
+		t.Fatalf("added twice: %v", wf.Targets[0].Capabilities)
+	}
+}
+
+// The thresholds are set once; an infra section with its own keeps them.
+func TestThresholdsAreSetOnce(t *testing.T) {
+	mon := json.RawMessage(`{"targets":[],"custom":{},"loss_pct":3,"rtt_ms":20}`)
+	var wf infra.WorkspaceFile
+	wsconfig.DeriveInfra(&wf, nil, mon, nil)
+	if wf.ICMP == nil || *wf.ICMP.LossPct != 3 || *wf.ICMP.RTTMs != 20 {
+		t.Fatalf("%+v", wf.ICMP)
+	}
+	loss, rtt := 5.0, 50.0
+	wf.ICMP = &infra.ICMPFile{LossPct: &loss, RTTMs: &rtt}
+	wsconfig.DeriveInfra(&wf, nil, mon, nil)
+	if *wf.ICMP.LossPct != 5 || *wf.ICMP.RTTMs != 50 {
+		t.Fatalf("own thresholds replaced: %+v", wf.ICMP)
+	}
+	wf.ICMP = nil
+	wsconfig.DeriveInfra(&wf, nil, json.RawMessage(`{"targets":[],"custom":{}}`), nil)
+	if wf.ICMP != nil {
+		t.Fatalf("thresholds assumed: %+v", wf.ICMP)
+	}
+}

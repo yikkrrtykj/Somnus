@@ -1,0 +1,184 @@
+package wsconfig
+
+import (
+	"encoding/json"
+	"net/netip"
+	"slices"
+	"strings"
+
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
+)
+
+// A device is configured once, on its own page: a switch in the collection
+// section, a firewall, an ISP line and a server in the infra section. What
+// the other sections need of it is derived here when a section is loaded
+// (and in the same way when it is checked before an apply), so nobody types
+// one address into three lists.
+//
+// Nothing derived is ever stored. An entry that is written out always wins
+// over the derived one of the same device: a configuration imported from V1
+// or made before this names every device in every list, and runs with the
+// same targets as before. Keys do not change either (job and address), so no
+// alert or history starts again.
+//
+// Two lists stay apart on purpose. A "remote" gateway is measured by the
+// custom Ping job, which has targets of its own. And a target written only
+// in the Ping section is not put on the infrastructure screens: it is an
+// extra device to ping, nothing more.
+
+// Names finds the name of a device by its address ("" when unknown).
+type Names func(address string) string
+
+// switchTargets are the switches of a collection section with a place in
+// the network (core, stage or access).
+func switchTargets(raw json.RawMessage) []collect.TargetFile {
+	var wf collect.WorkspaceFile
+	if len(raw) == 0 || StrictInto(raw, &wf) != nil {
+		return nil // reported by the collection section's own check
+	}
+	var out []collect.TargetFile
+	for _, t := range wf.Targets {
+		a, err := netip.ParseAddr(t.Address)
+		if err != nil || !a.Unmap().Is4() || t.Kind != "switch" {
+			continue
+		}
+		switch t.Role {
+		case "core", "stage", "access":
+			t.Address = a.Unmap().String()
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// DeriveCollection completes wf: a core switch is the players' gateway, and
+// their addresses are read from its ARP table, so a core whose FDB is read
+// always has its ARP read too.
+func DeriveCollection(wf *collect.WorkspaceFile) {
+	for i, t := range wf.Targets {
+		if t.Kind == "switch" && t.Role == "core" && slices.Contains(t.Capabilities, "fdb") && !slices.Contains(t.Capabilities, "arp") {
+			wf.Targets[i].Capabilities = append(slices.Clone(t.Capabilities), "arp")
+		}
+	}
+}
+
+// DeriveInfra adds the switches of the collection section to the gateways
+// of wf, which take the quality thresholds of the monitor section when they
+// have none of their own.
+func DeriveInfra(wf *infra.WorkspaceFile, collection, monitor json.RawMessage, names Names) {
+	if wf.ICMP == nil || wf.ICMP.LossPct == nil && wf.ICMP.RTTMs == nil {
+		var mw ping.WorkspaceFile
+		if len(monitor) > 0 && StrictInto(monitor, &mw) == nil && mw.LossPct != nil && mw.RTTMs != nil {
+			if wf.ICMP == nil {
+				wf.ICMP = &infra.ICMPFile{}
+			}
+			wf.ICMP.LossPct, wf.ICMP.RTTMs = mw.LossPct, mw.RTTMs
+		}
+	}
+	have, used := map[string]bool{}, map[string]bool{}
+	for _, g := range wf.Gateways {
+		used[g.Name] = true
+		if g.Kind != "remote" {
+			have[strings.TrimSpace(g.Address)] = true
+		}
+	}
+	for _, t := range switchTargets(collection) {
+		if have[t.Address] || len(wf.Gateways) >= infra.MaxGateways {
+			continue
+		}
+		have[t.Address] = true
+		// Names identify a gateway: a second "Switch" gets its address.
+		name := nameOf(names, t.Address)
+		if used[name] {
+			name += " (" + t.Address + ")"
+		}
+		if used[name] {
+			continue
+		}
+		used[name] = true
+		wf.Gateways = append(wf.Gateways, infra.GatewayFile{Name: name, Kind: infra.SwitchKind(t.Role), Address: t.Address})
+	}
+}
+
+// DerivePings adds to wf the switches of the collection section and the
+// gateways, servers, firewall and ISP gateways of the infra section.
+func DerivePings(wf *ping.WorkspaceFile, collection, infraSection json.RawMessage, names Names) {
+	// One device is pinged once: a switch as core or not, a firewall unit as
+	// a unit or (some sites) under the VIP job.
+	type key struct{ family, address string }
+	keyOf := func(job, address string) key {
+		switch job {
+		case infra.GatewayJob("core"), infra.GatewayJob("distribution"):
+			return key{"switch", address}
+		case infra.GatewayJob("firewall_vip"), infra.GatewayJob("firewall_unit"):
+			return key{"firewall", address}
+		}
+		return key{job, address}
+	}
+	have := map[key]int{}
+	for i, t := range wf.Targets {
+		have[keyOf(t.Job, t.Address)] = i
+	}
+	add := func(kind, name, address string) {
+		a, err := ping.ParseIPv4(strings.TrimSpace(address))
+		job := infra.GatewayJob(kind)
+		if err != nil || job == "" || kind == "remote" {
+			return
+		}
+		address = a.String()
+		i, ok := have[keyOf(job, address)]
+		if !ok {
+			if len(wf.Targets) >= ping.MaxConfiguredTargets {
+				return
+			}
+			if name == "" {
+				name = nameOf(names, address)
+			}
+			if !ping.ValidName(name) {
+				name = address
+			}
+			i = len(wf.Targets)
+			wf.Targets = append(wf.Targets, ping.TargetFile{Job: job, Address: address, Name: name})
+			have[keyOf(job, address)] = i
+		}
+		if kind == "stage" {
+			wf.Targets[i].Stage = true
+		}
+	}
+	var inf infra.WorkspaceFile
+	if len(infraSection) > 0 && StrictInto(infraSection, &inf) != nil {
+		inf = infra.WorkspaceFile{} // reported by the infra section's own check
+	}
+	// The gateways carry names, so they come before the bare switches.
+	for _, g := range inf.Gateways {
+		add(g.Kind, g.Name, g.Address)
+	}
+	for _, t := range switchTargets(collection) {
+		add(infra.SwitchKind(t.Role), "", t.Address)
+	}
+	if fw := inf.Firewall; fw != nil {
+		name := fw.Name
+		if name == "" {
+			name = "firewall"
+		}
+		add("firewall_vip", name, fw.VIP)
+		for _, u := range fw.Units {
+			add("firewall_unit", u.Name, u.Address)
+		}
+	}
+	for _, l := range inf.ISP.Lines {
+		add("isp_gateway", l.Name, l.Gateway)
+	}
+}
+
+func nameOf(names Names, address string) string {
+	if names != nil {
+		// Room is left for the address behind a repeated name.
+		if n := names(address); ping.ValidName(n) && len(n)+len(address)+3 <= infra.MaxNameLength {
+			return n
+		}
+	}
+	return address
+}

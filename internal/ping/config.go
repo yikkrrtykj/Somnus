@@ -37,6 +37,9 @@ type TargetFile struct {
 	Job     string `json:"job"`
 	Address string `json:"address"`
 	Name    string `json:"name,omitempty"`
+	// Stage: a switch configured or found as a stage switch, whatever its
+	// name says (set by the runtime, never read from a file).
+	Stage bool `json:"-"`
 }
 
 // CustomFile configures custom Ping targets (B3-2).

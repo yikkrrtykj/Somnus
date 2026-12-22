@@ -289,9 +289,18 @@ type Gateway struct {
 	GatewayFile
 }
 
+// SwitchKind is the gateway kind of a switch with a collection role.
+func SwitchKind(role string) string {
+	switch role {
+	case "core", "stage":
+		return role
+	}
+	return "distribution"
+}
+
 // FoundSwitch is the gateway of a switch found by address range.
-func FoundSwitch(name, address string) Gateway {
-	const kind = "distribution"
+func FoundSwitch(name, address, role string) Gateway {
+	kind := SwitchKind(role)
 	return Gateway{ID: "icmp:" + kind + "|" + address, Job: gatewayJobs[kind], Key: true,
 		GatewayFile: GatewayFile{Name: name, Kind: kind, Address: address}}
 }
