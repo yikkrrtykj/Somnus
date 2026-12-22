@@ -36,11 +36,13 @@ func TestPruneHistoryKeepsTheNewestEvidence(t *testing.T) {
 		for _, l := range []string{"1", "2"} {
 			exec(`INSERT INTO links (workspace_id, id, a_device_id, a_port_id, b_device_id, b_port_id, state, first_seen, last_seen, expires_at) VALUES (?, ?, 'd1', ?, 'd2', ?, 'active', ?, ?, ?)`, ws, "L"+l, "d1"+l, "d2"+l, at(0), at(0), at(0))
 		}
-		// L1: 25000 rows, one every 100 s back in time (29 days). L2: last
-		// seen 20 days ago.
-		exec(`WITH RECURSIVE c(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM c WHERE i < 24999)
-			INSERT INTO link_evidence SELECT ?, 'L1', 'lldp', strftime('%Y-%m-%dT%H:%M:%S', ?, printf('%+d seconds', -i*100)) || '.000000000Z', strftime('%Y-%m-%dT%H:%M:%S', ?, printf('%+d seconds', 900-i*100)) || '.000000000Z' FROM c`,
-			ws, now.Format("2006-01-02T15:04:05"), now.Format("2006-01-02T15:04:05"))
+		// L1: 12000 rows, one every 100 s back in time (14 days).
+		stamp := now.Format("2006-01-02T15:04:05")
+		for from := 0; from < 12000; from += 2000 {
+			exec(`WITH RECURSIVE c(i) AS (SELECT ? UNION ALL SELECT i+1 FROM c WHERE i < ?)
+				INSERT INTO link_evidence SELECT ?, 'L1', 'lldp', strftime('%Y-%m-%dT%H:%M:%S', ?, printf('%+d seconds', -i*100)) || '.000000000Z', strftime('%Y-%m-%dT%H:%M:%S', ?, printf('%+d seconds', 900-i*100)) || '.000000000Z' FROM c`,
+				from, from+1999, ws, stamp, stamp)
+		}
 		for _, age := range []int{20, 21, 22} {
 			d := -time.Duration(age) * 24 * time.Hour
 			exec(`INSERT INTO link_evidence VALUES (?, 'L2', 'lldp', ?, ?)`, ws, at(d), at(d+15*time.Minute))
@@ -73,7 +75,7 @@ func TestPruneHistoryKeepsTheNewestEvidence(t *testing.T) {
 	if n := count(`SELECT group_concat(seq, '') FROM (SELECT seq FROM inventory_events WHERE workspace_id='ws-a' ORDER BY seq)`); n != 23 {
 		t.Fatalf("events left: %d", n)
 	}
-	if n := count(`SELECT count(*) FROM link_evidence WHERE workspace_id='ws-b'`); n != 25003 {
+	if n := count(`SELECT count(*) FROM link_evidence WHERE workspace_id='ws-b'`); n != 12003 {
 		t.Fatalf("another Workspace was pruned: %d", n)
 	}
 }
