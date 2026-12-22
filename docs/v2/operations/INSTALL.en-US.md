@@ -120,7 +120,7 @@ Display submissions carry `expected_revision` (409 on conflict); a repeated `req
 
 Game servers are added, edited, removed and ordered in the "Game servers" table of **Admin → Configuration → ISP lines** (name + IP). The screen shows the ICMP RTT from the probe to each server, its mean, loss and trend; it is not the game client's own latency.
 
-The player offline grace (default 300 s, 0–3600) is under **Admin → Configuration → Player discovery → Advanced**; ordinary events leave it unchanged.
+The player offline grace (default 300 s, 0–3600) is under **Admin → Configuration → Players → Advanced**; ordinary events leave it unchanged.
 
 ## 5. Read-Only V1 Import
 
