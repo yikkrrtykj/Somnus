@@ -183,6 +183,13 @@ test("Infra on real data: configured lines without a traffic source are unknown 
   await expect(page.getByTestId(`device-${key("stage-b")}-rtt`)).toContainText("95");
   await expect(page.getByTestId(`device-${key("log-server")}`)).toHaveAttribute("data-state", "critical");
   await expect(page.getByTestId(`device-${key("log-server")}-rtt`)).toContainText("—");
+  // One device state reads the same on every page.
+  await expect(page.getByTestId(`device-${key("stage-b")}`)).toContainText("变慢");
+  await expect(page.getByTestId(`device-${key("log-server")}`)).toContainText("不通");
+  await page.goto("/#/ping?view=table");
+  await expect(page.getByTestId(`ping-row-${key("stage-b")}`)).toContainText("变慢");
+  await expect(page.getByTestId(`ping-row-${key("log-server")}`)).toContainText("不通");
+  await page.goto("/#/infra");
   await expect(page.getByTestId(`device-${key("core-1")}-uptime`)).toContainText("—");
   // HA pair from the plan. UX-17: the VIP's ICMP reachability comes from
   // its own probe (the same series as the Ping view: fw-1, good), even
