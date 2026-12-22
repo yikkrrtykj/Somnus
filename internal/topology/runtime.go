@@ -629,7 +629,9 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 		places = locateAPs(ctx, ws, places, pv, swPorts, r.ARP, r.FDB, now)
 	}
 	for addr, pl := range places {
-		p.Fold.Switch[addr] = pl.device
+		if pl.device != "" {
+			p.Fold.Switch[addr] = pl.device
+		}
 	}
 	p.overlay(pv, now)
 	p.ComputeMs = float64(time.Since(began).Microseconds()) / 1000

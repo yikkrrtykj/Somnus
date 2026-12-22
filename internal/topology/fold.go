@@ -94,10 +94,12 @@ func loadFoldLinks(ctx context.Context, tx *sql.Tx, ws string, g Graph, now time
 	return out, nil
 }
 
-// apPlace is where an AP address was last learned.
+// apPlace is where an AP address was last learned: at is when (device ""
+// while it never was, or too long ago) and tried when it was last looked up,
+// found or not.
 type apPlace struct {
-	device string
-	at     time.Time
+	device    string
+	at, tried time.Time
 }
 
 // locateAPs updates where the AP Ping targets are learned: the switch whose
@@ -111,11 +113,12 @@ func locateAPs(ctx context.Context, ws string, known map[string]apPlace, pv *pin
 		if t.Group != ping.GroupAP || t.Address == "" {
 			continue
 		}
-		p, ok := known[t.Address]
-		if ok && now.Sub(p.at) <= foldMemory {
-			next[t.Address] = p
+		p := known[t.Address]
+		if now.Sub(p.at) > foldMemory {
+			p.device = ""
 		}
-		if !ok || now.Sub(p.at) >= foldRelocate {
+		next[t.Address] = p
+		if p.device == "" || now.Sub(p.at) >= foldRelocate {
 			due = append(due, t.Address)
 		}
 	}
@@ -127,9 +130,10 @@ func locateAPs(ctx context.Context, ws string, known map[string]apPlace, pv *pin
 		return next
 	}
 	macs := arpIndex(rows)
-	// The longest unchecked first, so every AP gets its turn.
+	// The longest unchecked first, so every AP gets its turn: by the last
+	// attempt, since an AP that cannot be located would stay in front.
 	sort.Slice(due, func(i, j int) bool {
-		if a, b := next[due[i]].at, next[due[j]].at; !a.Equal(b) {
+		if a, b := next[due[i]].tried, next[due[j]].tried; !a.Equal(b) {
 			return a.Before(b)
 		}
 		return due[i] < due[j]
@@ -147,6 +151,9 @@ func locateAPs(ctx context.Context, ws string, known map[string]apPlace, pv *pin
 			if err != nil {
 				return next
 			}
+			p := next[addr]
+			p.tried = now
+			next[addr] = p
 			on := map[string]bool{}
 			for _, l := range locs {
 				if l.Evidence.Level == inventory.FDBUnknown || l.Evidence.PortRole != inventory.PortRoleEdge && l.Evidence.PortRole != inventory.PortRoleShared {
@@ -160,7 +167,7 @@ func locateAPs(ctx context.Context, ws string, known map[string]apPlace, pv *pin
 				continue
 			}
 			for dev := range on {
-				next[addr] = apPlace{device: dev, at: now}
+				next[addr] = apPlace{device: dev, at: now, tried: now}
 			}
 		}
 	}

@@ -2,6 +2,7 @@ package topology
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -51,10 +52,39 @@ func TestLocateAPsRemembersTheSwitch(t *testing.T) {
 		t.Fatalf("the move was missed: %+v", got)
 	}
 	// Forgotten after a week, and with its target.
-	if got := locateAPs(ctx, "w", got, pv, ports, fakeTopologyARP{}, at(), now.Add(foldMemory+time.Minute)); len(got) != 0 {
+	if got := locateAPs(ctx, "w", got, pv, ports, fakeTopologyARP{}, at(), now.Add(foldMemory+time.Minute)); got[ap].device != "" {
 		t.Fatalf("kept past its memory: %+v", got)
 	}
 	if got := locateAPs(ctx, "w", got, ping.NewView("w", 2, 1, now, nil), ports, arp, at(), now); len(got) != 0 {
 		t.Fatalf("kept without a target: %+v", got)
+	}
+}
+
+// More APs than one refresh looks up, and the first of them cannot be
+// located at all: the others still get their turn.
+func TestLocateAPsGivesEveryAPItsTurn(t *testing.T) {
+	now := time.Now()
+	var targets []ping.Result
+	arp := fakeTopologyARP{}
+	fdb := fakeTopologyFDB{byMAC: map[string][]collect.FDBEvidenceLocation{}}
+	last := ""
+	for i := range foldLookups + 40 {
+		ip, mac := fmt.Sprintf("10.20.%d.%d", 10+i/200, 1+i%200), fmt.Sprintf("02:00:00:00:%02x:%02x", i/256, i%256)
+		targets = append(targets, ping.Result{Target: ping.Target{Key: ip, Group: ping.GroupAP, Address: ip}})
+		arp.rows = append(arp.rows, collect.ARPEvidenceEntry{IP: ip, MAC: mac, Confirmed: true})
+		if i == foldLookups+39 {
+			last = ip
+			fdb.byMAC[mac] = []collect.FDBEvidenceLocation{{FDBLocation: snmp.FDBLocation{Address: "10.20.0.11", IfIndex: 3},
+				Evidence: inventory.FDBEvidence{Level: inventory.FDBConfirmed, PortRole: inventory.PortRoleEdge}}}
+		}
+	}
+	pv := ping.NewView("w", 1, 1, now.Add(time.Hour), targets)
+	ports := map[string]SwitchPortRef{"10.20.0.11|3": {DeviceID: "stage-1", PortID: "p3"}}
+	var got map[string]apPlace
+	for i := range 2 {
+		got = locateAPs(context.Background(), "w", got, pv, ports, arp, fdb, now.Add(time.Duration(i)*30*time.Second))
+	}
+	if got[last].device != "stage-1" {
+		t.Fatalf("%s was never looked up", last)
 	}
 }
