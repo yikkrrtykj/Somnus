@@ -81,7 +81,7 @@ function WanPanel({ line, gateway }: { line: WanLine; gateway?: Gateway }) {
         <div className="grid grid-cols-2 gap-x-3 gap-y-1">
           <Metric label={<span className="inline-flex items-center gap-1"><ArrowDownLeft className="h-3 w-3" aria-hidden />{t("proto.infra.rx")}</span>} value={fmtBps(rx)} testId={`wan-${line.id}-rx`} />
           <Metric label={<span className="inline-flex items-center gap-1"><ArrowUpRight className="h-3 w-3" aria-hidden />{t("proto.infra.tx")}</span>} value={fmtBps(tx)} />
-          <Metric label={t("proto.infra.capacity")} value={fmtBps(cap)} sub={cap === null ? t("proto.infra.capacityUnknown") : t("proto.infra.capacityConfigured")} />
+          <Metric label={t("proto.infra.capacity")} value={fmtBps(cap)} sub={cap === null ? t("proto.infra.capacityUnknown") : undefined} />
           <Metric label={t("proto.infra.utilization")} value={fmtPct(util)} state={utilState} sub={util === null ? en("reason", line.utilization_reason) : dash(line.wan_ip)} />
         </div>
         <div className="min-w-0">
@@ -370,14 +370,14 @@ function WANHistoryPanel({ ws, lines }: { ws?: string; lines: WanLine[] }) {
               return (
                 <li key={l.id} data-testid={`wan-history-line-${l.id}`} data-generations={l.generations.length} data-gaps={gaps.reduce((a, [, n]) => a + n, 0)}>
                   <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: HIST_COLORS[i] }} aria-hidden />
-                  {t("proto.infra.wanHistoryCoverage", { name: l.name, rx: l.in_points, tx: l.out_points, total: l.points.length, gens: l.generations.length })}
+                  {t("proto.infra.wanHistoryCoverage", { name: l.name, rx: l.in_points, tx: l.out_points, total: l.points.length })}
                   {gaps.length ? <span className="ml-1">{t("proto.infra.wanHistoryGaps", { list: gaps.map(([k, n]) => `${t(`proto.infra.gap.${k}` as "proto.infra.gap.no_rate")} ${n}`).join(" · ") })}</span> : null}
                   {l.error ? <span className="ml-1 text-state-critical" data-error={l.error}>{en("reason", l.error)}</span> : null}
                 </li>
               );
             })}
           </ul>
-          <p className="mt-1 text-[0.6875rem] text-slate-500">{t("proto.infra.wanHistoryStep", { step: r.step_seconds, window: r.rate_window_seconds })}</p>
+          <p className="mt-1 text-[0.6875rem] text-slate-500">{t("proto.infra.wanHistoryStep", { step: r.step_seconds })}</p>
         </>
       )}
     </Panel>
@@ -480,7 +480,6 @@ export function InfraView({ ws }: { ws?: string }) {
           />
           <div className="ml-auto flex items-center gap-2 text-[0.6875rem] text-slate-500">
             {v.addresses_redacted ? <span data-testid="infra-redacted">{t("proto.infra.redacted")}</span> : null}
-            <span>{t("proto.infra.playersSeparate")}</span>
           </div>
         </div>
         {reasons.length ? (
@@ -584,7 +583,7 @@ export function InfraView({ ws }: { ws?: string }) {
         <DeviceTier title={t("proto.infra.tier.access")} rows={tier(["distribution", "access"])} testId="infra-access" empty={t("proto.infra.noDevicePing")} fold={fold} />
         {tier(["server", "other"]).length ? <DeviceTier title={t("proto.infra.tier.other")} rows={tier(["server", "other"])} testId="infra-other" detail fold={fold} /> : null}
         {s.remote_ob.state !== "unconfigured" ? (
-          <Panel testId="infra-tunnels" title={t("proto.infra.remoteOb")} extra={<span>{t("proto.infra.tunnelNote")}</span>}>
+          <Panel testId="infra-tunnels" title={t("proto.infra.remoteOb")}>
             <BCList r={s.remote_ob} testId="infra-tunnels" kind="tunnel" />
           </Panel>
         ) : null}
@@ -592,7 +591,7 @@ export function InfraView({ ws }: { ws?: string }) {
           <Panel testId="infra-wireless" title={<span className="inline-flex items-center gap-1"><Wifi className="h-3.5 w-3.5" aria-hidden />{t("proto.infra.wireless")}</span>}>
             <div className="space-y-1 text-xs text-slate-300">
               <p data-testid="wireless-icmp">{t("proto.infra.apIcmp", s.wireless.icmp)}</p>
-              <p className="text-slate-400">{t("proto.infra.apsReported", { n: s.wireless.controller.aps_reported, scrape: s.wireless.controller.scrape })}</p>
+              <p className="text-slate-400">{t("proto.infra.apsReported", { n: s.wireless.controller.aps_reported })}</p>
               {(s.wireless.anomalies ?? []).slice(0, 8).map((a) => (
                 <p key={a} className="font-mono text-[0.6875rem] text-state-degraded">
                   {a}
@@ -605,7 +604,7 @@ export function InfraView({ ws }: { ws?: string }) {
       </div>
 
       {s.business_vlans.state !== "unconfigured" ? (
-        <Panel testId="infra-vlans" title={t("proto.infra.businessVlan")} extra={<span>{t("proto.infra.sviNote")}</span>}>
+        <Panel testId="infra-vlans" title={t("proto.infra.businessVlan")}>
           <BCList r={s.business_vlans} testId="infra-vlans" kind="vlan" />
         </Panel>
       ) : null}
