@@ -132,6 +132,38 @@ test("top navigation replaces the left navigation; views, language and URL state
   await ctx.close();
 });
 
+test("top bar entries: open alerts, pre-match check and fullscreen screens, on a laptop and a phone", async ({ browser }) => {
+  const { ctx, page } = await open(browser, "1080p", "zh-CN");
+  // Below 1800 px the entries move to a second row; nothing sticks out.
+  for (const width of [1920, 1440, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const id of ["top-alerts", "top-precheck", "top-screens"]) await expect(page.getByTestId(id)).toBeVisible();
+    // The charts follow a smaller window one frame later (ResizeObserver).
+    await expect(() => noOverflow(page, false)).toPass({ timeout: 5_000 });
+  }
+  await page.getByTestId("top-screens").click();
+  for (const kind of ["tournament", "infra", "ping"]) await expect(page.getByTestId(`top-screen-${kind}`)).toHaveAttribute("href", `#/screen/${kind}?ws=demo`);
+  const [screen] = await Promise.all([ctx.waitForEvent("page"), page.getByTestId("top-screen-infra").click()]);
+  await expect(screen.getByTestId("screen-infra")).toBeVisible();
+  await screen.close();
+  await expect(page.getByTestId("top-screen-infra")).toHaveCount(0);
+  await page.getByTestId("top-alerts").click();
+  await expect(page.getByTestId("view-diagnostics")).toHaveAttribute("data-tool", "alerts");
+  await page.getByTestId("top-precheck").click();
+  await expect(page.getByTestId("precheck")).toBeVisible();
+  await ctx.close();
+  const m = await open(browser, "mobile", "zh-CN");
+  await expect(m.page.getByTestId("top-alerts")).toBeVisible();
+  await expect(m.page.getByTestId("top-precheck")).toHaveCount(0);
+  await m.page.getByTestId("nav-menu").click();
+  await m.page.getByTestId("top-screens").click();
+  await expect(m.page.getByTestId("top-screen-tournament")).toBeVisible();
+  await noOverflow(m.page, false);
+  await m.page.getByTestId("top-precheck").click();
+  await expect(m.page.getByTestId("precheck")).toBeVisible();
+  await m.ctx.close();
+});
+
 test("Infra on real data: configured lines without a traffic source are unknown (never zero), device Ping from the runtime, HA and gateways", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
   await page.goto("/#/infra");
