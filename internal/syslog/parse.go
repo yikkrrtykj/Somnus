@@ -11,7 +11,10 @@
 //   - port events recover when the port comes up and stays clear for the
 //     recover period (V1 SYSLOG_RECOVER_STABLE_SECONDS); events V1 never
 //     recovered (MAC flap, storm, native VLAN mismatch) recover after a
-//     quiet period with no repeat.
+//     quiet period with no repeat;
+//   - an address conflict recovers after a longer quiet period; power
+//     supply, fan and stack events recover when the switch logs that the
+//     part is back and it stays so for the recover period.
 package syslog
 
 import (
@@ -31,10 +34,12 @@ const (
 )
 
 // Kinds lists every kind; DefaultKinds are evaluated when none are
-// configured (V1 default: storm control off).
+// configured (V1 default: storm control off; the kinds of hardware.go on).
 var (
-	Kinds        = []string{KindNativeVLAN, KindMACFlap, KindErrDisable, KindBPDUGuard, KindLoopback, KindStorm}
-	DefaultKinds = []string{KindNativeVLAN, KindMACFlap, KindErrDisable, KindBPDUGuard, KindLoopback}
+	Kinds = []string{KindNativeVLAN, KindMACFlap, KindErrDisable, KindBPDUGuard, KindLoopback, KindStorm,
+		KindDuplicateIP, KindPower, KindFan, KindStack}
+	DefaultKinds = []string{KindNativeVLAN, KindMACFlap, KindErrDisable, KindBPDUGuard, KindLoopback,
+		KindDuplicateIP, KindPower, KindFan, KindStack}
 )
 
 // Frame is one received syslog message.
@@ -109,8 +114,15 @@ type Event struct {
 	LocalVLAN, PeerDevice, PeerPort, PeerVLAN string
 	// MAC flap.
 	MAC, VLAN, PortA, PortB string
-	// Err-disable reason.
+	// Err-disable reason; power supply and fan: the switch's own words.
 	Reason string
+	// IP is the address in conflict; MAC is then the other device's.
+	IP string
+	// Member is the stack member (switch number) and Slot its power
+	// supply, fan or stack port ("" when the message names none).
+	Member, Slot string
+	// Cleared: the message says that the problem is over.
+	Cleared bool
 }
 
 // LinkState is a link / line protocol change.
@@ -205,6 +217,9 @@ func parseEvent(text string, f folded) (Event, bool) {
 		}
 		return e, true
 	}
+	if f.mayHardware() {
+		return parseHardwareEvent(text)
+	}
 	return Event{}, false
 }
 
@@ -253,7 +268,7 @@ func ParseEvent(text string) (Event, bool) {
 		}
 		return e, true
 	}
-	return Event{}, false
+	return parseHardwareEvent(text)
 }
 
 // priority is V1 network_event_priority: a higher event on the same port

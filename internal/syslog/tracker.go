@@ -40,6 +40,14 @@ const (
 	// with no repeat. Cisco repeats a CDP native VLAN mismatch about once
 	// a minute while it lasts.
 	Quiet = 180 * time.Second
+	// QuietDuplicateIP is Quiet for an address conflict: the switch logs
+	// it only when the other device happens to send ARP.
+	QuietDuplicateIP = 10 * time.Minute
+	// maxUntilCleared: a power supply, fan or stack event whose recovery
+	// message never came (lost, or the switch model has none) is dropped
+	// after this long without a repeat. The alert is then withdrawn, not
+	// reported as recovered.
+	maxUntilCleared = 24 * time.Hour
 	// keepRecovered: a recovered event is reported OK this long, so the
 	// evaluator sees the recovery before the key disappears.
 	keepRecovered = 10 * time.Minute
@@ -269,9 +277,20 @@ func (t *Tracker) Observe(ws, host, text string, now time.Time) {
 	if !cfg.enabled(ev.Kind) {
 		return
 	}
+	if ev.Cleared {
+		t.clearedLocked(ws, host, ev, now)
+		return
+	}
 	switch ev.Kind {
 	case KindMACFlap:
 		t.flapLocked(ws, host, ev, cfg, now)
+	case KindDuplicateIP:
+		t.fireLocked(ws, host, ev, now, nil)
+		if a := t.actives[ws+"|"+eventKey(host, ev, false)]; a != nil {
+			a.quiet = QuietDuplicateIP
+		}
+	case KindStack:
+		t.stackLocked(ws, host, ev, now)
 	case KindNativeVLAN:
 		t.dropPendingLowerLocked(ws, host, ev.Port, priority(ev.Kind))
 		t.fireLocked(ws, host, ev, now, nil)
@@ -317,6 +336,48 @@ func (t *Tracker) queueLocked(ws, host string, ev Event, due time.Time) {
 	}
 	t.pending[k] = pending{ws: ws, host: host, ev: ev, due: due}
 	t.dueAt(due)
+}
+
+// stackLocked: a member that left the stack alerts at once and explains the
+// stack ports that go down with it; a stack port alone (a cable: the stack
+// runs on without its spare path) waits Correlation for that explanation,
+// and for the "up" a booting stack logs right after.
+func (t *Tracker) stackLocked(ws, host string, ev Event, now time.Time) {
+	left := ws + "|" + host + "|stack"
+	if ev.Slot != "" {
+		if r, ok := t.recent[left]; ok && now.Sub(r.at) <= Correlation {
+			return
+		}
+		k := left + "|" + ev.Member + "|" + ev.Slot
+		if _, ok := t.pending[k]; !ok {
+			due := now.Add(Correlation)
+			t.pending[k] = pending{ws: ws, host: host, ev: ev, due: due}
+			t.dueAt(due)
+		}
+		return
+	}
+	t.recent[left] = recent{at: now}
+	for k, p := range t.pending {
+		if p.ws == ws && p.host == host && p.ev.Kind == KindStack {
+			delete(t.pending, k)
+		}
+	}
+	t.fireLocked(ws, host, ev, now, nil)
+}
+
+// clearedLocked: the switch says the part is well again. The event recovers
+// once that held for RecoverStable (a supply with a loose cable logs both in
+// turn).
+func (t *Tracker) clearedLocked(ws, host string, ev Event, now time.Time) {
+	if ev.Kind == KindStack && ev.Slot != "" {
+		delete(t.pending, ws+"|"+host+"|stack|"+ev.Member+"|"+ev.Slot)
+	}
+	for a := range t.portActivesLocked(ws, host, "") {
+		if a.recovered.IsZero() && a.recovering.IsZero() && ev.clears(a.ev) {
+			a.recovering = now
+			t.dueAt(now.Add(RecoverStable))
+		}
+	}
 }
 
 // flapLocked is V1 MacFlapTracker.observe: an ordinary MAC alerts after
@@ -432,6 +493,10 @@ func eventKey(host string, ev Event, gateway bool) string {
 		return "network:" + host + "|gateway_mac|" + NormalizeMAC(ev.MAC) + "|" + ev.VLAN
 	case ev.Kind == KindMACFlap:
 		return "network:" + host + "|mac_flap|" + NormalizeMAC(ev.MAC) + "|" + ev.VLAN
+	case ev.Kind == KindDuplicateIP:
+		return "network:" + host + "|" + ev.Kind + "|" + ev.IP
+	case untilCleared(ev.Kind):
+		return "network:" + host + "|" + ev.Kind + "|" + ev.Member + "|" + ev.Slot
 	}
 	return "network:" + host + "|" + ev.Kind + "|" + NormalizeIface(ev.Port)
 }
@@ -540,6 +605,8 @@ func (t *Tracker) flushLocked(now time.Time) {
 			a.recovered = now
 		case quietRecovery(a.ev.Kind) && now.Sub(a.last) >= max(Quiet, a.quiet):
 			a.recovered = now
+		case untilCleared(a.ev.Kind) && now.Sub(a.last) >= maxUntilCleared:
+			t.deleteActiveLocked(k, a)
 		default:
 			if !a.recovering.IsZero() {
 				t.dueAt(a.recovering.Add(RecoverStable))
@@ -563,7 +630,7 @@ func (t *Tracker) flushLocked(now time.Time) {
 
 // quietRecovery: kinds that recover without a port-up message.
 func quietRecovery(kind string) bool {
-	return kind == KindMACFlap || kind == KindStorm || kind == KindNativeVLAN
+	return kind == KindMACFlap || kind == KindStorm || kind == KindNativeVLAN || kind == KindDuplicateIP
 }
 
 // Detail keys of network event signals.
@@ -583,6 +650,9 @@ const (
 	DetailUnusual    = "abnormal_port"
 	DetailMoves      = "moves"
 	DetailWindow     = "window_seconds"
+	DetailIP         = "ip"
+	DetailMember     = "member"
+	DetailSlot       = "slot"
 	// DetailSource is "mac_table" for a flap seen in the forwarding table.
 	DetailSource = "source"
 )
@@ -601,6 +671,14 @@ func (a *active) class() string {
 		return notify.ClassNetErrDisable
 	case a.ev.Kind == KindLoopback:
 		return notify.ClassNetLoopback
+	case a.ev.Kind == KindDuplicateIP:
+		return notify.ClassNetDuplicateIP
+	case a.ev.Kind == KindPower:
+		return notify.ClassNetPower
+	case a.ev.Kind == KindFan:
+		return notify.ClassNetFan
+	case a.ev.Kind == KindStack:
+		return notify.ClassNetStack
 	}
 	return notify.ClassNetStorm
 }
@@ -622,6 +700,9 @@ func (a *active) detail() map[string]string {
 	put(DetailVLAN, a.ev.VLAN)
 	put(DetailPortA, a.ev.PortA)
 	put(DetailPortB, a.ev.PortB)
+	put(DetailIP, a.ev.IP)
+	put(DetailMember, a.ev.Member)
+	put(DetailSlot, a.ev.Slot)
 	put(DetailNormal, a.normal)
 	put(DetailUnusual, a.unusual)
 	if a.moves > 0 {
