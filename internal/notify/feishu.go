@@ -150,6 +150,8 @@ var classCards = map[string]map[string]classCard{
 		ClassCPU: {firing: "🟠 交换机 CPU 高占用", resolved: "🟢 交换机 CPU 恢复", icon: "🖥", label: "设备", warn: true, metric: "当前 CPU",
 			note: "ℹ️ CPU 使用率采用设备的 5 分钟平均值。"},
 		ClassMemory: {firing: "🟠 交换机内存高占用", resolved: "🟢 交换机内存恢复", icon: "🖥", label: "设备", warn: true, metric: "当前内存"},
+		ClassDHCPPool: {firing: "🟠 DHCP 地址快用完", resolved: "🟢 DHCP 地址池恢复", icon: "🔢", label: "地址池", warn: true, metric: "已使用",
+			note: "💡 用完后，新接入的设备连得上但没有网。可以清理不用的租约、缩短租期或扩大地址池。"},
 	},
 	"en-US": {
 		ClassDevice:       {firing: "🔴 Device offline", resolved: "🟢 Device back online", icon: "🖥", label: "Device", down: true},
@@ -163,6 +165,8 @@ var classCards = map[string]map[string]classCard{
 		ClassCPU: {firing: "🟠 Switch CPU high", resolved: "🟢 Switch CPU recovered", icon: "🖥", label: "Device", warn: true, metric: "Current CPU",
 			note: "ℹ️ CPU is the device's 5-minute average."},
 		ClassMemory: {firing: "🟠 Switch memory high", resolved: "🟢 Switch memory recovered", icon: "🖥", label: "Device", warn: true, metric: "Current memory"},
+		ClassDHCPPool: {firing: "🟠 DHCP pool nearly full", resolved: "🟢 DHCP pool recovered", icon: "🔢", label: "Pool", warn: true, metric: "Used",
+			note: "💡 Once it is full, new devices connect but have no network. Clear unused leases, shorten the lease time or enlarge the pool."},
 	},
 }
 

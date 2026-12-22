@@ -176,6 +176,7 @@ func (a *App) alertSignals(ws string, now time.Time) []notify.Signal {
 			out = append(out, infraSignals(v)...)
 		}
 	}
+	out = append(out, a.dhcpSignals(ws, now)...)
 	return append(out, a.syslogSignals(ws, now)...)
 }
 
