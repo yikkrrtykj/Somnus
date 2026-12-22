@@ -159,7 +159,9 @@ export function InfraWall({ ws }: { ws?: string }) {
       testId: `device-${d.id}`,
       name: d.name,
       address: d.address,
-      state: rowState(d),
+      // Without the Ping domain an SNMP answer alone does not make a device
+      // "normal" here.
+      state: !pv.body && !src ? "unknown" : rowState(d),
       pingKey: d.ping?.key ?? pingAt(g?.address)?.key,
       rtt: src?.rtt_ms ?? null,
       jitter: src?.rtt_stddev_ms ?? null,
@@ -194,6 +196,7 @@ export function InfraWall({ ws }: { ws?: string }) {
   const sources = Object.values(s.sources ?? {});
   const notices: { text: string; state: State; id: string }[] = [];
   if (iv.status === "stale" || pv.status === "stale") notices.push({ id: "stale", text: t("proto.wall.stale"), state: "critical" });
+  if (!pv.body) notices.push({ id: "ping", text: t("proto.wall.noPing"), state: "critical" });
   if (sources.some((x) => x.state === "error") || s.wan.error || s.business_vlans.state === "error" || s.remote_ob.state === "error") notices.push({ id: "source", text: t("proto.wall.sourceDown"), state: "critical" });
   else if (sources.some((x) => x.state === "partial")) notices.push({ id: "partial", text: t("proto.wall.sourcePartial"), state: "degraded" });
   if (s.ha.state !== "unconfigured" && !["normal", "single_unit"].includes(s.ha.status)) notices.push({ id: "ha", text: `${t("proto.infra.firewall")} ${en("haStatus", s.ha.status)}`, state: s.ha.status === "no_active" ? "critical" : "degraded" });
@@ -376,7 +379,7 @@ const ms = (v: number | null) => (v === null ? "—" : v >= 100 ? v.toFixed(0) :
 
 function Gateways({ rows, room, downSince, firstFirewall }: { rows: Row[]; room: number; downSince: DownSince; firstFirewall?: string }) {
   const { t } = useTranslation();
-  const must = rows.filter((r) => r.state !== "normal").length;
+  const must = rows.filter((r) => r.state !== "normal" || r.note).length;
   const shown = rows.length <= room ? rows : rows.slice(0, Math.max(must, room - 1));
   const num = "py-[0.4375rem] pl-4 text-right tabular-nums";
   return (
