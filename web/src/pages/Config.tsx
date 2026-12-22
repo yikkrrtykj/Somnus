@@ -926,7 +926,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
               <Button size="sm" variant="outline" data-testid="save-preflight" onClick={saveThenPreflight} disabled={save.isPending || runPreflight.isPending || !dirty}>
                 {t("config.savePreflight")}
               </Button>
-              <Button size="sm" variant="outline" data-testid="run-preflight" onClick={() => runPreflight.mutate(draft)} disabled={runPreflight.isPending || dirty}>
+              <Button size="sm" variant="outline" data-testid="run-preflight" onClick={() => runPreflight.mutate(draft)} disabled={runPreflight.isPending || save.isPending || dirty}>
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
                 {t("config.preflight")}
               </Button>
