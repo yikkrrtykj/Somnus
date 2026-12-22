@@ -19,6 +19,10 @@ var netClasses = map[string]map[string]netClassText{
 		ClassNetBPDU:         {"🟠 BPDU 保护触发", "🟢 BPDU 保护恢复"},
 		ClassNetLoopback:     {"🟠 端口检测到回环", "🟢 端口回环恢复"},
 		ClassNetStorm:        {"🟠 广播/组播风暴", "🟢 广播/组播风暴恢复"},
+		ClassNetDuplicateIP:  {"🟠 IP 地址冲突", "🟢 IP 地址冲突已停止"},
+		ClassNetPower:        {"🟠 交换机电源异常", "🟢 交换机电源恢复"},
+		ClassNetFan:          {"🟠 交换机风扇异常", "🟢 交换机风扇恢复"},
+		ClassNetStack:        {"🟠 交换机堆叠异常", "🟢 交换机堆叠恢复"},
 	},
 	"en-US": {
 		ClassNetInterconnect: {"🟠 Access ports likely cross-patched", "🟢 Access port cross-patch cleared"},
@@ -28,6 +32,10 @@ var netClasses = map[string]map[string]netClassText{
 		ClassNetBPDU:         {"🟠 BPDU guard triggered", "🟢 BPDU guard cleared"},
 		ClassNetLoopback:     {"🟠 Loopback detected on port", "🟢 Port loopback cleared"},
 		ClassNetStorm:        {"🟠 Broadcast / multicast storm", "🟢 Broadcast / multicast storm cleared"},
+		ClassNetDuplicateIP:  {"🟠 IP address conflict", "🟢 IP address conflict stopped"},
+		ClassNetPower:        {"🟠 Switch power supply problem", "🟢 Switch power supply back to normal"},
+		ClassNetFan:          {"🟠 Switch fan problem", "🟢 Switch fan back to normal"},
+		ClassNetStack:        {"🟠 Switch stack problem", "🟢 Switch stack back to normal"},
 	},
 }
 
@@ -44,6 +52,13 @@ var netText = map[string]map[string]string{
 		"hint_mac":     "同一个 MAC 在两个接口之间频繁学习，常见于二层环路、无线桥接、AP Mesh/第二网口或错误跳线。",
 		"link-flap":    "链路频繁抖动", "bpduguard": "BPDU保护触发", "bpdu-guard": "BPDU保护触发",
 		"loopback": "检测到二层环路", "loop-back": "检测到二层环路",
+		"ip": "🌐 冲突的 IP", "other_mac": "🔗 另一台设备的 MAC", "part": "🔧 部件", "log": "📋 交换机日志",
+		"member": "堆叠第 %s 台", "power": "电源", "fan": "风扇", "stack_port": "堆叠口",
+		"hint_dup":        "有另一台设备用了这台交换机的 IP（常常就是网关地址），同网段的电脑可能时断时续。按这个 MAC 找到它，改掉它的 IP。",
+		"hint_power":      "如果这台交换机有两个电源，现在可能只剩一个在供电。检查电源线、插座和电源模块。",
+		"hint_fan":        "风扇停转后交换机可能过热。检查风扇模块和出风口。",
+		"hint_member":     "这一台已经离开堆叠，接在它上面的设备会断网。检查它的电源和堆叠线。",
+		"hint_stack_port": "堆叠线断了一边，堆叠还能工作，但少了备用路径，再断一根就会分裂。检查这个口的堆叠线。",
 	},
 	"en-US": {
 		"device": "🖥 Device", "port": "🔌 Port", "local": "🔌 Local port", "peer": "🔁 Peer", "reason": "📋 Reason",
@@ -57,6 +72,13 @@ var netText = map[string]map[string]string{
 		"hint_mac":     "The same MAC is learned on two ports in turn, usually a layer 2 loop, a wireless bridge, an AP mesh / second port or a wrong patch.",
 		"link-flap":    "link flapping", "bpduguard": "BPDU guard", "bpdu-guard": "BPDU guard",
 		"loopback": "layer 2 loop", "loop-back": "layer 2 loop",
+		"ip": "🌐 Address in conflict", "other_mac": "🔗 MAC of the other device", "part": "🔧 Part", "log": "📋 Switch log",
+		"member": "stack member %s", "power": "power supply", "fan": "fan", "stack_port": "stack port",
+		"hint_dup":        "Another device uses this switch's address (often the gateway), so computers on that network may drop in and out. Find the device by this MAC and change its address.",
+		"hint_power":      "If this switch has two supplies, only one may be left. Check the power cord, the socket and the supply.",
+		"hint_fan":        "The switch may overheat with a stopped fan. Check the fan module and the air outlet.",
+		"hint_member":     "This switch left the stack, so everything plugged into it is offline. Check its power and its stack cables.",
+		"hint_stack_port": "One side of the stack ring is open. The stack still works, but without its spare path: another break splits it. Check the stack cable on this port.",
 	},
 }
 
@@ -146,6 +168,35 @@ func netCard(m Message, lang, colon string, duration string) (title string, line
 		line(t["port"], port)
 		if r := m.Detail["reason"]; r != "" {
 			line(t["reason"], escape(errDisableReason(r, lang)))
+		}
+	case ClassNetDuplicateIP:
+		line(t["ip"], d("ip")+" / "+port)
+		line(t["other_mac"], d("mac"))
+		if firing {
+			line(t["hint"], t["hint_dup"])
+		}
+	case ClassNetPower, ClassNetFan, ClassNetStack:
+		part, hint := t["power"], t["hint_power"]
+		switch {
+		case class == ClassNetFan:
+			part, hint = t["fan"], t["hint_fan"]
+		case class == ClassNetStack && d("slot") != "":
+			part, hint = t["stack_port"], t["hint_stack_port"]
+		case class == ClassNetStack:
+			part, hint = "", t["hint_member"]
+		}
+		if s := d("slot"); s != "" {
+			part += " " + s
+		}
+		if mb := d("member"); mb != "" {
+			part = strings.TrimSpace(fmt.Sprintf(t["member"], mb) + " " + part)
+		}
+		line(t["part"], part)
+		if firing {
+			if r := d("reason"); r != "" {
+				line(t["log"], r)
+			}
+			line(t["hint"], hint)
 		}
 	default:
 		if port == "" {

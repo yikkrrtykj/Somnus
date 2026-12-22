@@ -67,3 +67,38 @@ func TestNetworkCardsUseV1Wording(t *testing.T) {
 		t.Fatalf("%s %q", title, body)
 	}
 }
+
+func TestSwitchHardwareCards(t *testing.T) {
+	since := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		detail map[string]string
+		title  string
+		want   []string
+	}{
+		{map[string]string{DetailClass: ClassNetDuplicateIP, "ip": "192.0.2.1", "port": "Vlan100", "mac": "00:11:22:33:44:55"},
+			"🟠 IP 地址冲突", []string{"🌐 冲突的 IP：192.0.2.1 / Vlan100", "🔗 另一台设备的 MAC：00:11:22:33:44:55", "🧭 判断：有另一台设备用了这台交换机的 IP"}},
+		{map[string]string{DetailClass: ClassNetPower, "member": "1", "slot": "B", "reason": "power supply B is not responding"},
+			"🟠 交换机电源异常", []string{"🔧 部件：堆叠第 1 台 电源 B", "📋 交换机日志：power supply B is not responding"}},
+		{map[string]string{DetailClass: ClassNetFan, "reason": "Faulty fan detected"},
+			"🟠 交换机风扇异常", []string{"🔧 部件：风扇\n", "🧭 判断：风扇停转"}},
+		{map[string]string{DetailClass: ClassNetStack, "member": "2"},
+			"🟠 交换机堆叠异常", []string{"🔧 部件：堆叠第 2 台\n", "接在它上面的设备会断网"}},
+		{map[string]string{DetailClass: ClassNetStack, "member": "2", "slot": "1"},
+			"🟠 交换机堆叠异常", []string{"🔧 部件：堆叠第 2 台 堆叠口 1\n", "少了备用路径"}},
+	} {
+		m := Message{Workspace: "ws", Category: CategoryNetwork, Subject: "SW-A", Since: since, At: since, Timezone: "UTC", Kind: "firing", Detail: c.detail}
+		_, title, body := cardBody(t, m)
+		if title != c.title {
+			t.Errorf("title %q, want %q", title, c.title)
+		}
+		for _, w := range c.want {
+			if !strings.Contains(body, w) {
+				t.Errorf("missing %q in %q", w, body)
+			}
+		}
+		m.Kind, m.At = "resolved", since.Add(time.Minute)
+		if _, _, body = cardBody(t, m); strings.Contains(body, "🧭") || !strings.Contains(body, "🟢 状态：已恢复") {
+			t.Errorf("recovery card: %q", body)
+		}
+	}
+}
