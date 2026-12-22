@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { seatReadiness, stageOf, type PingFacts, type PlayerSeat } from "../src/live/readiness";
+import { linkIssueOf, seatReadiness, stageOf, type PingFacts, type PlayerSeat } from "../src/live/readiness";
 
 // D-F05 readiness chain on the pure mapping (no browser): every branch of
 // the stage order and both flags.
@@ -35,4 +35,13 @@ test("flags: unverified port and source fault; a source fault never confirms a s
   // simply down) stays a seat problem, not a source fault.
   expect(seatReadiness(1, 1, seat({ entries: [entry] }), "static_only", facts({ [entry.ping_key]: "newest_probe_failed" })).flags.source_fault).toBe(false);
   expect(seatReadiness(1, 1, seat({ entries: [entry] }), "static_only", facts()).readiness).toBe("ready");
+});
+
+test("a slow or half-duplex seat port is a hint and never changes the readiness", () => {
+  expect(linkIssueOf(undefined)).toBeUndefined();
+  expect(linkIssueOf(seat({ link: { speed_mbps: 1000 } }))).toBeUndefined();
+  expect(linkIssueOf(seat({ link: { speed_mbps: 100, slow: true } }))).toBe("slow");
+  expect(linkIssueOf(seat({ link: { speed_mbps: 100, slow: true, half_duplex: true } }))).toBe("half_duplex");
+  const r = seatReadiness(1, 1, seat({ entries: [entry], link: { speed_mbps: 100, slow: true } }), "static_only", facts());
+  expect(r).toMatchObject({ readiness: "ready", linkIssue: "slow", speedMbps: 100 });
 });

@@ -28,6 +28,8 @@ export interface PlayerSeat {
   seat: number;
   status: string;
   seat_port?: { device: string; if_index: number; origin?: string };
+  // What the seat port negotiated, while it is up and the switch says so.
+  link?: { speed_mbps?: number; half_duplex?: boolean; slow?: boolean };
   entries: PlayerEntry[];
 }
 
@@ -79,6 +81,16 @@ export function stageOf(s: PlayerSeat | undefined, ping: PingFacts, playersValid
   return { stage: miss < 0 ? "complete" : (STAGES[miss] ?? "complete"), flags };
 }
 
+// A seat can be connected on a bad cable: the port then negotiates less
+// than 1 Gbit/s or half duplex. It is a hint beside the readiness, never a
+// reason to call a seat not ready.
+export type LinkIssue = "half_duplex" | "slow";
+
+export function linkIssueOf(s: PlayerSeat | undefined): LinkIssue | undefined {
+  if (s?.link?.half_duplex) return "half_duplex";
+  return s?.link?.slow ? "slow" : undefined;
+}
+
 export interface SeatReadiness {
   team: number;
   seat: number;
@@ -88,6 +100,8 @@ export interface SeatReadiness {
   port?: string; // "device ifIndex N" (identity values only)
   description: string; // the ifAlias discovery matched: team X-Y
   address?: string;
+  linkIssue?: LinkIssue;
+  speedMbps?: number;
 }
 
 export function readinessOf(s: PlayerSeat | undefined, discovery: string): Readiness {
@@ -132,5 +146,7 @@ export function seatReadiness(team: number, seat: number, s: PlayerSeat | undefi
     port: s?.seat_port ? `${s.seat_port.device} ifIndex ${s.seat_port.if_index}` : undefined,
     description: `team ${team}-${seat}`,
     address: e?.address,
+    linkIssue: linkIssueOf(s),
+    speedMbps: s?.link?.speed_mbps,
   };
 }
