@@ -281,7 +281,9 @@ test("Ping: V1 groups and 5/4/1 columns, compare at most 4, real states, lost vs
     expect(tpl).toBe(cols);
     await noOverflow(page, false);
     if (size === "1080p") {
-      for (const g of ["Core", "FW", "ISP", "Stage", "Server"]) await expect(page.getByTestId(`ping-section-${g}`)).toBeVisible();
+      // The log server is only pinged, no server of the event: it is with
+      // the devices added on the Ping page.
+      for (const g of ["Core", "FW", "ISP", "Stage", "Custom"]) await expect(page.getByTestId(`ping-section-${g}`)).toBeVisible();
       // Players are on the event view, not on the Ping wall.
       await expect(page.locator("[data-testid^=ping-card-player-ping]")).toHaveCount(0);
       await expect(page.getByTestId(`ping-card-${key("log-server")}`)).toHaveAttribute("data-reading", "lost");
@@ -304,7 +306,7 @@ test("Ping: V1 groups and 5/4/1 columns, compare at most 4, real states, lost vs
       const csv = await page.request.get(href ?? "");
       expect(csv.status()).toBe(200);
       expect(csv.headers()["content-type"]).toContain("text/csv");
-      await expect(page.getByTestId("ping-custom-empty")).toBeVisible();
+      await expect(page.getByTestId("ping-compare")).toBeVisible();
       await shot(page, "ping-1080p-en-US", true);
     }
     await ctx.close();
@@ -312,7 +314,45 @@ test("Ping: V1 groups and 5/4/1 columns, compare at most 4, real states, lost vs
   const { ctx, page } = await open(browser, "1440p", "en-US");
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#/ping");
+  await expect(page.getByTestId("view-ping")).toBeVisible();
+  // The comparison is there only while something is selected.
+  await expect(page.getByTestId("ping-compare")).toHaveCount(0);
   expect(await page.locator(".ping-wall").first().evaluate((e) => getComputedStyle(e).gridTemplateColumns.split(" ").length)).toBe(4);
+  await ctx.close();
+});
+
+test("Ping: a device is added, changed and deleted on the page itself", async ({ browser }) => {
+  const { ctx, page } = await open(browser, "mobile", "zh-CN");
+  await page.goto("/#/ping?group=custom");
+  await expect(page.getByTestId("ping-add")).toBeVisible();
+  await page.getByTestId("ping-add").click();
+  await page.getByTestId("ping-custom-name").fill("外网 DNS");
+  // Already pinged: said in words, nothing is saved.
+  await page.getByTestId("ping-custom-address").fill("192.0.2.60");
+  await page.getByTestId("ping-custom-save").click();
+  await expect(page.getByTestId("error")).toBeVisible();
+  await page.getByTestId("ping-custom-address").fill("10.77.0.53");
+  await page.getByTestId("ping-custom-save").click();
+  await expect(page.getByTestId("ping-custom-form")).toHaveCount(0);
+  const edit = page.locator("[data-testid^=ping-custom-edit-]");
+  await expect(edit).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.getByTestId("ping-section-Custom")).toContainText("10.77.0.53");
+  await noOverflow(page, false);
+  await edit.click();
+  await page.getByTestId("ping-custom-name").fill("DNS 2");
+  await page.getByTestId("ping-custom-save").click();
+  await expect(page.getByTestId("ping-section-Custom")).toContainText("DNS 2", { timeout: 15_000 });
+  // The wall has no buttons.
+  const wall = await ctx.newPage();
+  await wall.goto("/#/screen/ping");
+  await expect(wall.getByTestId("ping-section-Custom")).toContainText("DNS 2", { timeout: 15_000 });
+  await expect(wall.getByTestId("ping-add")).toHaveCount(0);
+  await expect(wall.locator("[data-testid^=ping-custom-edit-]")).toHaveCount(0);
+  await wall.close();
+  await edit.click();
+  await page.getByTestId("ping-custom-delete").click();
+  await page.getByTestId("ping-custom-delete").click();
+  await expect(edit).toHaveCount(0, { timeout: 15_000 });
   await ctx.close();
 });
 

@@ -107,7 +107,8 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 - 核心交换机开了 `fdb` 就一定读 ARP，否则找不到有线选手的 IP。
 - 监控段的 `loss_pct` / `rtt_ms` 同时用作 `icmp` 门槛；`icmp` 自己写了的以它为准。
 - 已经写出的条目优先，键仍是 `<job>|<address>`：V1 导入和以前的配置运行目标不变，历史和告警不重新开始，同一设备不会 Ping 两次。
-- `kind=remote` 的网关由自定义 Ping 测量，不自动补。只写在 Ping 目标里的设备只做 Ping 和告警，不上基础设施大屏和赛事大屏。
+- `kind=remote` 的网关由自定义 Ping 测量，不自动补。以前只写在 Ping 目标里的设备（如打印机）照常 Ping、告警和上基础设施大屏，在 Ping 页归“自定义”组；新的在 Ping 页添加。
+- 自动补的防火墙和 ISP 网关，从来没有回过 Ping 的不算不通：状态为 `unknown`，原因 `never_answered`，不计入健康汇总，不告警，页面写“不回 Ping”。回过一次后再断，照常不通和告警；回过的记在数据目录的 `ping_answered.json`，重启和重新应用后仍有效（`internal/infra/answered.go`）。配置里写出的条目不受影响。
 - 飞书确认删除一台交换机时，它的 Ping 目标一起删除。
 
 **归属（B2-R01）**：所有设备指标在使用前绑定到 B0 的 Device / Port。
@@ -191,7 +192,7 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 | `monitor_enabled` | false | — | B3 运行时总开关；生产保持关闭或受既有显式门禁控制 |
 | `monitor_file` | — | 绝对路径 | 每个 Workspace 的 Ping / 选手 / 拓扑配置 |
 | `monitor_refresh_interval` | 1 s | 1–30 s | Ping 与 Players 计算节拍（V2.0-D F02；V2.0-C 及以前为 2 s） |
-| `monitor_custom_target_dir` | 空（从不写） | 绝对路径；不得与 V1 目标目录重叠 | V2 自定义 Ping file_sd 目录；还需该 Workspace `custom.publish=true` |
+| `monitor_custom_target_dir` | 空（从不写） | 绝对路径；不得与 V1 目标目录重叠 | V2 自定义 Ping file_sd 目录。设了就打开 Ping 页的添加，不用再在配置里打开；没设时按该 Workspace 的 `custom.enabled` / `custom.publish`。域名没有配 `custom.nameservers` 时用本机 `/etc/resolv.conf` 的 DNS |
 | `monitor_player_target_dir` | 空（从不写） | 绝对路径；不得与自定义 Ping、`infra_ap_target_dir` 或 V1 目标目录重叠 | 选手 Ping file_sd 目录（B3-R04）；只写 `player-ping` 目标（静态、有线 ARP+FDB、无线 ARP），从不写 AP 目标；无线选手不做 AP 定位，B2 无线 / AP 目标发布门禁不变 |
 | `sse_max_connections` | 256 | 1–10000 | 进程级 SSE 连接上限（超出 429） |
 | `sse_max_per_principal` | 32 | 1–max | 每主体 SSE 连接上限 |

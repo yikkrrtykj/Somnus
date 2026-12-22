@@ -5,7 +5,7 @@ import { api, type Workspace } from "@/lib/api";
 import { DOWN, UP } from "@/lib/palette";
 import { cn } from "@/lib/utils";
 import { useAlerts } from "@/live/alerts";
-import { align, dash, okValue, pingState, reachState, type BCItem, type Direction, type InfraView as InfraBody, type PingView, type WanLine } from "@/live/infra";
+import { align, dash, neverAnswered, okValue, pingState, reachState, type BCItem, type Direction, type InfraView as InfraBody, type PingView, type WanLine } from "@/live/infra";
 import { domainView, useLive, useNow } from "@/live/live";
 import type { State } from "@/live/state";
 import { siteTraffic, trafficColumns, worstFirst } from "@/live/wall";
@@ -54,6 +54,8 @@ interface Row {
   note?: string;
   uptime?: number | null;
   uptimeId?: string;
+  // Never answered a ping: no fault, so it stands last.
+  noPing?: boolean;
   // Active or standby, for a unit of the firewall pair.
   role?: string;
 }
@@ -160,6 +162,7 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
       rtt: src?.rtt_ms ?? null,
       jitter: src?.rtt_stddev_ms ?? null,
       loss: src?.loss ?? null,
+      noPing: neverAnswered(src),
       note: note(d),
       uptime: d.res ? okValue(d.res.uptime_seconds) : undefined,
       uptimeId: `device-${d.id}-uptime`,
@@ -181,7 +184,7 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
   };
   const ispRows: Row[] = (s.gateways ?? [])
     .filter((g) => g.kind === "isp_gateway")
-    .map((g) => ({ key: g.id, testId: `gw-${g.id}`, name: /网关|gw|gateway/i.test(g.name) ? g.name : t("proto.wall.gatewayOf", { name: g.name }), address: g.address, state: pingState(g.state), pingKey: pingAt(g.address)?.key, rtt: g.rtt_ms, jitter: g.rtt_stddev_ms ?? null, loss: g.loss }));
+    .map((g) => ({ key: g.id, testId: `gw-${g.id}`, name: /网关|gw|gateway/i.test(g.name) ? g.name : t("proto.wall.gatewayOf", { name: g.name }), address: g.address, state: pingState(g.state), pingKey: pingAt(g.address)?.key, rtt: g.rtt_ms, jitter: g.rtt_stddev_ms ?? null, loss: g.loss, noPing: neverAnswered(g) }));
   const gateways = worstFirst([
     ...ispRows,
     ...(s.ha.state === "unconfigured" || !s.ha.vip ? [] : haRow(`${t("proto.infra.firewall")} ${t("proto.infra.vip")}`, s.ha.vip, s.ha.vip_reachability.state)),
@@ -394,10 +397,10 @@ function Gateways({ rows, room, downSince, firstFirewall }: { rows: Row[]; room:
         </thead>
         <tbody>
           {shown.map((r) => {
-            const bad = r.state !== "normal";
+            const bad = r.state !== "normal" && !r.noPing;
             const down = r.state === "critical";
             return (
-              <tr key={r.key} className={cn("border-t border-bg-3", down ? "bg-state-critical/15" : r.state === "degraded" ? "bg-state-degraded/10" : "", bad ? cn("font-semibold", stateText[r.state]) : "text-slate-200")} data-testid={r.key === firstFirewall ? "infra-firewall" : r.testId} data-state={r.state}>
+              <tr key={r.key} className={cn("border-t border-bg-3", down ? "bg-state-critical/15" : r.state === "degraded" ? "bg-state-degraded/10" : "", bad ? cn("font-semibold", stateText[r.state]) : r.noPing ? "text-slate-400" : "text-slate-200")} data-testid={r.key === firstFirewall ? "infra-firewall" : r.testId} data-state={r.state}>
                 <td className="py-[0.4375rem] pl-2">
                   <span className="flex min-w-0 items-center gap-x-2.5 max-md:flex-wrap max-md:gap-x-1.5">
                     <Dot state={r.state} />
@@ -413,7 +416,7 @@ function Gateways({ rows, room, downSince, firstFirewall }: { rows: Row[]; room:
                   </td>
                 ) : r.state === "unknown" || r.state === "stale" ? (
                   <td className={num} colSpan={3}>
-                    {t("proto.wall.silent")}
+                    {t(r.noPing ? "proto.wall.neverAnswered" : "proto.wall.silent")}
                   </td>
                 ) : (
                   <>

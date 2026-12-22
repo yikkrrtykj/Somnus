@@ -112,6 +112,9 @@ type Input struct {
 	LossPct   float64
 	RTTMs     float64
 	Intervals map[string]time.Duration
+	// Silent reports a target nobody asked for that never answered
+	// (infra.Answered of the Workspace); nil: none.
+	Silent func(job, address string) bool
 }
 
 func gatewayTarget(t Target) infra.GatewayTarget {
@@ -141,6 +144,7 @@ func Compute(in Input, now time.Time) []Result {
 	gts := make([]infra.GatewayTarget, len(in.Targets))
 	for i, t := range in.Targets {
 		gts[i] = gatewayTarget(t)
+		gts[i].Silent = in.Silent != nil && t.Origin == OriginConfigured && in.Silent(t.Job, t.Address)
 	}
 	loss, rtt := in.LossPct, in.RTTMs
 	gr := infra.ComputeGateways(gts, in.Series, in.FetchErr, infra.ICMPQuality{LossPct: &loss, RTTMs: &rtt}, in.Intervals, now)

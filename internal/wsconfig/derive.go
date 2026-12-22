@@ -153,7 +153,8 @@ func DerivePings(wf *ping.WorkspaceFile, collection, infraSection json.RawMessag
 				name = address
 			}
 			i = len(wf.Targets)
-			wf.Targets = append(wf.Targets, ping.TargetFile{Job: job, Address: address, Name: name})
+			wf.Targets = append(wf.Targets, ping.TargetFile{Job: job, Address: address, Name: name,
+				Auto: strings.HasPrefix(kind, "firewall_") || kind == "isp_gateway"})
 			have[keyOf(job, address)] = i
 		}
 		if kind == "stage" {
@@ -163,6 +164,15 @@ func DerivePings(wf *ping.WorkspaceFile, collection, infraSection json.RawMessag
 	var inf infra.WorkspaceFile
 	if len(infraSection) > 0 && StrictInto(infraSection, &inf) != nil {
 		inf = infra.WorkspaceFile{} // reported by the infra section's own check
+	}
+	servers := map[string]bool{}
+	for _, g := range inf.Gateways {
+		if g.Kind == "server" {
+			servers[strings.TrimSpace(g.Address)] = true
+		}
+	}
+	for i, t := range wf.Targets {
+		wf.Targets[i].Other = t.Job == infra.GatewayJob("server") && !servers[t.Address]
 	}
 	// The gateways carry names, so they come before the bare switches.
 	for _, g := range inf.Gateways {

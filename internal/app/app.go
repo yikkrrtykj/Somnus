@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -62,6 +63,8 @@ type App struct {
 	Collection *collect.Engine
 	// Infra is the B2 infrastructure runtime (nil unless enabled).
 	Infra *infra.Runtime
+	// Answered are the automatic Ping targets that ever answered.
+	Answered *infra.Answered
 	// Ping is the B3 Ping runtime and Custom its target store (nil unless
 	// monitor_enabled).
 	Ping        *ping.Runtime
@@ -210,8 +213,9 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 				return nil, err
 			}
 			a.snmpTargetDir = snmpDir
+			a.Answered = infra.NewAnswered(filepath.Join(cfg.DataDir, "ping_answered.json"))
 			a.Infra = infra.NewRuntime(infra.Options{Reader: infraClient, History: historyClient, Store: infra.InventoryStore{Store: store},
-				Attributor: infra.StoreAttributor{Store: store}, TargetDir: targetDir,
+				Attributor: infra.StoreAttributor{Store: store}, Answered: a.Answered, TargetDir: targetDir,
 				Interval: cfg.InfraRefreshInterval.D(), Logger: logger})
 		}
 		if cfg.MonitorEnabled && mode == ModeServe {

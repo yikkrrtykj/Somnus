@@ -34,7 +34,7 @@ import {
   type Obj,
   type Path,
 } from "./ConfigForms";
-import { LimitsForm, ServersForm, SwitchesForm } from "./DeviceForms";
+import { LimitsForm, SwitchesForm } from "./DeviceForms";
 
 interface Revision { revision: number; source: string; actor: string; created_at: string }
 interface Runtime { module: string; applied_revision: number; verified_at?: string }
@@ -397,7 +397,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
   );
   const groups: [string, Module[]][] = [
     ["event", ["basics", "layout", "players"]],
-    ["network", ["isp", "firewall", "switches", "servers", "vlan", "remote_ob", "wireless"]],
+    ["network", ["isp", "firewall", "switches", "vlan", "remote_ob", "wireless"]],
     ["services", ["dhcp", "feishu"]],
     ["manage", ["history"]],
   ];
@@ -509,7 +509,6 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
           {mod === "isp" ? <ISPForm {...form} /> : null}
           {mod === "firewall" ? <FirewallForm {...form} /> : null}
           {mod === "switches" ? <SwitchesForm ws={ws} applied={(active.data?.config as Obj | undefined) ?? {}} {...form} /> : null}
-          {mod === "servers" ? <ServersForm {...form} /> : null}
           {mod === "vlan" ? <VLANForm {...form} /> : null}
           {mod === "remote_ob" ? <RemoteOBForm {...form} /> : null}
           {mod === "wireless" ? <WirelessForm {...form} /> : null}

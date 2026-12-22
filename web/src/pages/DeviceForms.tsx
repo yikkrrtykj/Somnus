@@ -140,15 +140,20 @@ export function SwitchesForm({ ws, applied, ...p }: FormProps & { ws: string; ap
           {t("config.sw.unconfirmed", { list: d.unconfirmed.map((x) => (x.name ? `${x.address} (${x.name})` : x.address)).join(", ") })}
         </p>
       ) : null}
+      <ServersBox {...p} />
     </section>
   );
 }
 
-export function ServersForm(p: FormProps) {
+// The servers of the event screen, in its order. A device of an older
+// configuration that is only pinged is listed below them until it is
+// removed; new ones are added on the Ping page.
+function ServersBox(p: FormProps) {
   const { t } = useTranslation();
-  const rows = serverRows(p.body);
-  const games = rows.filter((r) => r.game).length;
-  const set = (next: ServerRow[]) => p.patch([], setServerRows(p.body, next));
+  const all = serverRows(p.body);
+  const rows = all.filter((r) => r.game);
+  const others = all.filter((r) => !r.game);
+  const set = (next: ServerRow[], rest = others) => p.patch([], setServerRows(p.body, [...next, ...rest]));
   const change = (i: number, v: Partial<ServerRow>) => set(rows.map((r, j) => (j === i ? { ...r, ...v } : r)));
   const move = (i: number, by: number) => {
     const next = [...rows];
@@ -157,37 +162,23 @@ export function ServersForm(p: FormProps) {
   };
   const icon = "rounded p-1 text-slate-400 hover:bg-bg-2 disabled:opacity-30";
   return (
-    <Section title={t("config.mod.servers")} note={t("config.sv.note")} testId="form-servers">
-      <div className="sm:col-span-2" data-testid="form-server-list" data-rows={rows.length}>
-        {rows.length ? (
-          <div className="hidden gap-2 pb-1 text-xs text-slate-400 sm:grid sm:grid-cols-[minmax(0,1fr)_10rem_9rem_6rem]">
-            <span>{t("config.form.name")}</span>
-            <span>{t("config.sv.ip")}</span>
-            <span>{t("config.sv.use")}</span>
-            <span />
-          </div>
-        ) : (
-          <p className="pb-1 text-xs text-slate-500">{t("config.sv.empty")}</p>
-        )}
+    <div className="grid gap-x-8 gap-y-2 border-t border-bg-3 py-3 sm:grid-cols-[18rem_minmax(0,1fr)]" data-testid="form-servers">
+      <div>
+        <h3 className="text-sm font-semibold text-slate-100">{t("config.sv.title")}</h3>
+        <p className="text-xs text-slate-400">{t("config.sv.note")}</p>
+      </div>
+      <div className="min-w-0 max-w-2xl" data-testid="form-server-list" data-rows={rows.length}>
         {rows.map((r, i) => (
-          <div key={i} className="grid grid-cols-[minmax(0,1fr)_9rem] items-center gap-2 border-t border-bg-3 py-1.5 sm:grid-cols-[minmax(0,1fr)_10rem_9rem_6rem]" data-testid={`form-server-list-row-${i}`} data-game={r.game}>
+          <div key={i} className="grid grid-cols-[minmax(0,1fr)_8.5rem_auto] items-center gap-2 pb-1.5" data-testid={`form-server-list-row-${i}`}>
             <input className={input} value={r.name} disabled={p.disabled} aria-label={t("config.form.name")} placeholder={t("config.form.name")} onChange={(e) => change(i, { name: e.target.value })} data-testid={`form-server-list-${i}-name`} />
             <input className={input} value={r.address} disabled={p.disabled} aria-label={t("config.sv.ip")} placeholder={t("config.sv.ip")} onChange={(e) => change(i, { address: e.target.value.trim() })} data-testid={`form-server-list-${i}-address`} />
-            <select className={input} value={r.game ? "game" : "other"} disabled={p.disabled} aria-label={t("config.sv.use")} onChange={(e) => change(i, { game: e.target.value === "game" })} data-testid={`form-server-list-${i}-use`}>
-              <option value="game">{t("config.sv.game")}</option>
-              <option value="other">{t("config.sv.other")}</option>
-            </select>
             <span className="whitespace-nowrap text-right">
-              {r.game ? (
-                <>
-                  <button type="button" className={icon} disabled={p.disabled || i === 0} onClick={() => move(i, -1)} aria-label={t("config.form.moveUp")} title={t("config.form.moveUp")} data-testid={`form-server-list-${i}-up`}>
-                    <ArrowUp className="h-3.5 w-3.5" aria-hidden />
-                  </button>
-                  <button type="button" className={icon} disabled={p.disabled || i === games - 1} onClick={() => move(i, 1)} aria-label={t("config.form.moveDown")} title={t("config.form.moveDown")} data-testid={`form-server-list-${i}-down`}>
-                    <ArrowDown className="h-3.5 w-3.5" aria-hidden />
-                  </button>
-                </>
-              ) : null}
+              <button type="button" className={icon} disabled={p.disabled || i === 0} onClick={() => move(i, -1)} aria-label={t("config.form.moveUp")} title={t("config.form.moveUp")} data-testid={`form-server-list-${i}-up`}>
+                <ArrowUp className="h-3.5 w-3.5" aria-hidden />
+              </button>
+              <button type="button" className={icon} disabled={p.disabled || i === rows.length - 1} onClick={() => move(i, 1)} aria-label={t("config.form.moveDown")} title={t("config.form.moveDown")} data-testid={`form-server-list-${i}-down`}>
+                <ArrowDown className="h-3.5 w-3.5" aria-hidden />
+              </button>
               <button type="button" className={cn(icon, "hover:text-state-critical")} disabled={p.disabled} onClick={() => set(rows.filter((_, j) => j !== i))} aria-label={t("config.form.remove")} title={t("config.form.remove")} data-testid={`form-server-list-${i}-remove`}>
                 <Trash2 className="h-3.5 w-3.5" aria-hidden />
               </button>
@@ -196,16 +187,32 @@ export function ServersForm(p: FormProps) {
         ))}
         <button
           type="button"
-          className="mt-1 inline-flex h-7 items-center gap-1 rounded border border-bg-3 px-2 text-xs text-slate-300 hover:bg-bg-2 disabled:opacity-50"
+          className="inline-flex h-8 items-center gap-1 rounded border border-bg-3 px-2.5 text-xs text-slate-300 hover:bg-bg-2 disabled:opacity-50"
           disabled={p.disabled}
-          onClick={() => set([...rows.slice(0, games), { name: "", address: "", game: true }, ...rows.slice(games)])}
+          onClick={() => set([...rows, { name: "", address: "", game: true }])}
           data-testid="form-server-list-add"
         >
           <Plus className="h-3.5 w-3.5" aria-hidden />
-          {t("config.form.add")}
+          {t("config.sv.add")}
         </button>
+        {others.length ? (
+          <div className="pt-4" data-testid="form-other-list" data-rows={others.length}>
+            <p className="pb-1 text-xs text-slate-400">{t("config.sv.others")}</p>
+            <ul>
+              {others.map((r, i) => (
+                <li key={i} className="flex items-baseline gap-3 text-sm" data-testid={`form-other-list-row-${i}`}>
+                  <span className="w-36 truncate text-slate-100">{r.name || r.address}</span>
+                  {r.name ? <span className="tabular-nums text-slate-400">{r.address}</span> : null}
+                  <button type="button" className={cn(icon, "hover:text-state-critical")} disabled={p.disabled} onClick={() => set(rows, others.filter((_, j) => j !== i))} aria-label={t("config.form.remove")} title={t("config.form.remove")} data-testid={`form-other-list-${i}-remove`}>
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </div>
-    </Section>
+    </div>
   );
 }
 

@@ -323,7 +323,15 @@ type CustomChange struct {
 // PolicyFunc checks an IPv4 custom address against the Workspace policy.
 type PolicyFunc func(netip.Addr) (code, source string)
 
-func bad(msg string) error { return apperr.New(apperr.CodeBadRequest, msg) }
+// bad and conflict carry their code as the reason too: the page shows it in
+// words.
+func bad(reason string) error {
+	return apperr.Reasoned(apperr.CodeBadRequest, reason, reason, nil)
+}
+
+func conflict(reason string) error {
+	return apperr.Reasoned(apperr.CodeConflict, reason, reason, nil)
+}
 
 func normalizePrivate(in []string) ([]string, error) {
 	if len(in) > MaxPrivateCIDRs {
@@ -391,7 +399,7 @@ func applyChange(t CustomTarget, c CustomChange, create bool, check PolicyFunc) 
 				return t, false, bad("custom_ping_invalid_address")
 			}
 			if code, _ := check(a); code != PolicyOK {
-				return t, false, apperr.New(apperr.CodeConflict, code)
+				return t, false, conflict(code)
 			}
 			if c.PrivateCIDRs != nil {
 				return t, false, bad("custom_ping_invalid_fields") // private CIDRs only apply to DNS
@@ -459,7 +467,7 @@ func checkBounds(ctx context.Context, tx *sql.Tx, ws string) error {
 		return err
 	}
 	if total > MaxCustomTargets || active > MaxCustomActive {
-		return apperr.New(apperr.CodeConflict, "custom_ping_target_limit")
+		return conflict("custom_ping_target_limit")
 	}
 	return nil
 }
@@ -494,7 +502,7 @@ func (s *CustomStore) Create(ctx context.Context, g Guard, ws string, c CustomCh
 		if _, err := tx.ExecContext(ctx, `INSERT INTO custom_ping_targets (workspace_id, id, name, grp, kind, address, private_cidrs, enabled, revision, endpoint_revision, created_at, updated_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, ws, t.ID, t.Name, t.Group, t.Kind, t.Address, string(cidrs), b2i(t.Enabled), t.Revision, t.EndpointRevision, t.CreatedAt, t.UpdatedAt); err != nil {
 			if uniqueViolation(err) {
-				return apperr.New(apperr.CodeConflict, "custom_ping_duplicate_target")
+				return conflict("custom_ping_duplicate_target")
 			}
 			return err
 		}
@@ -535,7 +543,7 @@ func (s *CustomStore) Update(ctx context.Context, g Guard, ws, id string, expect
 			return err
 		}
 		if cur.Revision != expected {
-			return apperr.New(apperr.CodeConflict, "custom_ping_revision_conflict")
+			return conflict("custom_ping_revision_conflict")
 		}
 		t, endpoint, err := applyChange(cur, c, false, check)
 		if err != nil {
@@ -554,7 +562,7 @@ func (s *CustomStore) Update(ctx context.Context, g Guard, ws, id string, expect
 		if _, err := tx.ExecContext(ctx, `UPDATE custom_ping_targets SET name=?, grp=?, kind=?, address=?, private_cidrs=?, enabled=?, revision=?, endpoint_revision=?, updated_at=?
 			WHERE workspace_id=? AND id=? AND revision=?`, t.Name, t.Group, t.Kind, t.Address, string(cidrs), b2i(t.Enabled), t.Revision, t.EndpointRevision, t.UpdatedAt, ws, id, expected); err != nil {
 			if uniqueViolation(err) {
-				return apperr.New(apperr.CodeConflict, "custom_ping_duplicate_target")
+				return conflict("custom_ping_duplicate_target")
 			}
 			return err
 		}
@@ -630,7 +638,7 @@ func (s *CustomStore) Delete(ctx context.Context, g Guard, ws, id string, expect
 			return err
 		}
 		if cur.Revision != expected {
-			return apperr.New(apperr.CodeConflict, "custom_ping_revision_conflict")
+			return conflict("custom_ping_revision_conflict")
 		}
 		if _, err := bumpRevision(ctx, tx, ws); err != nil {
 			return err
@@ -660,7 +668,7 @@ func findTarget(ctx context.Context, tx *sql.Tx, ws, id string) (CustomTarget, e
 			return t, nil
 		}
 	}
-	return CustomTarget{}, apperr.New(apperr.CodeNotFound, "custom_ping_not_found")
+	return CustomTarget{}, apperr.Reasoned(apperr.CodeNotFound, "custom_ping_not_found", "custom_ping_not_found", nil)
 }
 
 func b2i(b bool) int {

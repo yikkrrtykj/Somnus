@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -89,7 +90,7 @@ func (a *App) applyMonitorFile(ctx context.Context) {
 			keepPrevious(c.WorkspaceID)
 			continue
 		}
-		keep = append(keep, a.withFoundPings(c))
+		keep = append(keep, a.withCustomPings(a.withFoundPings(c)))
 		pcfgs[c.WorkspaceID] = pc
 		tcfgs[c.WorkspaceID] = tc
 		configured["ping"][c.WorkspaceID] = !foundOnly[c.WorkspaceID]
@@ -125,6 +126,7 @@ func (a *App) applyMonitorFile(ctx context.Context) {
 	}
 	// Players first: the next Ping refresh probes the new player targets.
 	a.Players.Apply(pcfgs)
+	a.Answered.SetAuto(autoPings(keep))
 	a.Ping.Apply(keep)
 	a.Topology.Apply(tcfgs)
 	if a.infraPingDir != nil {
@@ -210,7 +212,11 @@ func (a *App) newMonitor() error {
 	if a.Infra != nil {
 		extraClaims = a.Infra.TargetAddrClaims
 	}
+	if a.Answered == nil {
+		a.Answered = infra.NewAnswered(filepath.Join(a.Config.DataDir, "ping_answered.json"))
+	}
 	a.Ping = ping.NewRuntime(ping.Options{
+		Answered:        a.Answered,
 		Reader:          client,
 		Custom:          a.Custom,
 		TargetDir:       dir,

@@ -61,6 +61,8 @@ type Options struct {
 	// Attributor resolves the B0 bindings of device metrics; nil binds
 	// nothing (no device metric is attributed).
 	Attributor Attributor
+	// Answered tells a target that never answered from one that is down.
+	Answered *Answered
 	// TargetDir is the controlled AP target directory; nil: AP targets
 	// are computed but never written.
 	TargetDir *TargetDir
@@ -1055,7 +1057,8 @@ func (r *Runtime) refresh(ctx context.Context, ws string, st *wsState) error {
 		}
 	}
 	snap := Build(BuildInput{Config: cfg, Inventory: inv, Fetched: f, APTargets: st.aps, PreviousActive: st.prevActive,
-		LastSuccess: maps.Clone(st.lastSuccess), Sequence: r.seq.Add(1), Bindings: post, Scopes: postScopes, Generation: gen, WirelessConflict: wlConflict}, r.o.Now())
+		LastSuccess: maps.Clone(st.lastSuccess), Sequence: r.seq.Add(1), Bindings: post, Scopes: postScopes, Generation: gen, WirelessConflict: wlConflict,
+		Silent: func(job, address string) bool { return r.o.Answered.Silent(ws, job, address) }}, r.o.Now())
 	snap.FetchMillis = float64(fetchDur.Microseconds()) / 1000
 	if snap.HA.Active != "" {
 		st.prevActive = snap.HA.Active

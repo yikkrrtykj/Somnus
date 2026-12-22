@@ -5,7 +5,7 @@ import { useEnum } from "../enum";
 import { ErrorText } from "@/components/ErrorText";
 import { ArrowDownLeft, ArrowUpRight, Wifi } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { DEVICE_GROUPS, align, dash, ifState, okValue, pingState, reachState, resState, verdictState, type BCResult, type DeviceResources, type Gateway, type InfraView as InfraBody, type PingResult, type PingView, type WanLine } from "@/live/infra";
+import { DEVICE_GROUPS, align, dash, ifState, isInfraDevice, neverAnswered, okValue, pingState, reachState, resState, verdictState, type BCResult, type DeviceResources, type Gateway, type InfraView as InfraBody, type PingResult, type PingView, type WanLine } from "@/live/infra";
 import { domainView, useLive, useNow } from "@/live/live";
 import type { State } from "@/live/state";
 import { Chart } from "../Chart";
@@ -137,7 +137,7 @@ export function deviceRows(ping?: PingView, s?: InfraBody["snapshot"]): DeviceRo
   const rows: DeviceRow[] = [];
   const usedRes = new Set<string>();
   const usedGw = new Set<string>();
-  const targets = (ping?.targets ?? []).filter((p) => DEVICE_GROUPS.includes(p.group));
+  const targets = (ping?.targets ?? []).filter(isInfraDevice);
   targets.sort((a, b) => DEVICE_GROUPS.indexOf(a.group) - DEVICE_GROUPS.indexOf(b.group) || a.name.localeCompare(b.name, undefined, { numeric: true }));
   for (const p of targets) {
     const res = resources.find((r) => (p.device_id && r.device_id === p.device_id) || (p.address && r.address === p.address));
@@ -560,7 +560,7 @@ export function InfraView({ ws }: { ws?: string }) {
                   <span className="tabular-nums text-slate-400">{dash(u.address)}</span>
                   {/* The unit's own ICMP target is shown here, not as a second tile (VB-15). */}
                   <span className="tabular-nums text-slate-300" data-testid={`fw-unit-${u.name}-rtt`}>
-                    {fwPing(u.address) ? `${fmtMs(fwPing(u.address)?.rtt_ms ?? null)} · ${fmtPct(lossPct(fwPing(u.address)), 1)}` : "—"}
+                    {neverAnswered(fwPing(u.address)) ? t("proto.wall.neverAnswered") : fwPing(u.address) ? `${fmtMs(fwPing(u.address)?.rtt_ms ?? null)} · ${fmtPct(lossPct(fwPing(u.address)), 1)}` : "—"}
                   </span>
                   <StatePill state={reachState(u.reachability.state)} device testId={`fw-unit-${u.name}-reach`} />
                 </li>

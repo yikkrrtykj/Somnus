@@ -24,28 +24,26 @@ const SERVERS = [
 test("game servers: five added, reordered and removed in 管理; the event screen lists them in that order", async ({ browser }) => {
   const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1920, height: 1080 } });
   const page = await ctx.newPage();
-  await signIn(page, "/#/admin?tab=config&mod=servers", "oper");
+  await signIn(page, "/#/admin?tab=config&mod=switches", "oper");
   await expect(page.getByTestId("config-page")).toBeVisible();
   await page.getByTestId("new-draft").click();
   const list = page.getByTestId("form-server-list");
-  // The demo's log server is only pinged: listed, not a game server.
-  await expect(list).toHaveAttribute("data-rows", "1");
-  await expect(page.getByTestId("form-server-list-0-use")).toHaveValue("other");
+  // The demo's log server is only pinged: listed below, not a server.
+  await expect(list).toHaveAttribute("data-rows", "0");
+  await expect(page.getByTestId("form-other-list")).toContainText("192.0.2.60");
   for (const [i, [name, ip]] of SERVERS.entries()) {
     await page.getByTestId("form-server-list-add").click();
     await page.getByTestId(`form-server-list-${i}-name`).fill(name);
     await page.getByTestId(`form-server-list-${i}-address`).fill(ip);
   }
-  await expect(list).toHaveAttribute("data-rows", "6");
-  await expect(page.getByTestId("form-server-list-5-use")).toHaveValue("other");
+  await expect(list).toHaveAttribute("data-rows", "5");
+  await expect(page.getByTestId("form-other-list")).toHaveAttribute("data-rows", "1");
   // Order: Chengdu moves to the top; the first row cannot move up.
   for (let k = 0; k < 4; k++) await page.getByTestId(`form-server-list-${4 - k}-up`).click();
   await expect(page.getByTestId("form-server-list-0-name")).toHaveValue("GS-Chengdu");
   await expect(page.getByTestId("form-server-list-0-up")).toBeDisabled();
-  // The core gateway is a switch and stays on that page.
-  await page.getByTestId("config-mod-switches").click();
+  // The core gateway is a switch and stays in its box.
   await expect(page.getByTestId("form-sw-core-input")).toHaveValue("192.0.2.1");
-  await page.getByTestId("config-mod-servers").click();
 
   await page.getByTestId("save-preflight").click();
   await expect(page.getByTestId("preflight-result")).toHaveAttribute("data-ok", "true");

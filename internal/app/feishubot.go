@@ -394,7 +394,7 @@ func networkOf(v *ping.View, stacks []collect.StackStatus, now time.Time) feishu
 	if v != nil {
 		viewValid := validAt(v.ValidUntil, now)
 		for _, t := range v.Targets {
-			if !t.InfraCounted || t.Group == ping.GroupISP || t.Group == ping.GroupPlayer || t.Group == ping.GroupAP || t.Group == ping.GroupCustom {
+			if !t.InfraCounted || t.Group == ping.GroupISP || t.Group == ping.GroupPlayer || t.Group == ping.GroupAP || t.Origin == ping.OriginCustom {
 				continue
 			}
 			st := feishubot.StateUnknown

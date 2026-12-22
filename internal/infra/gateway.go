@@ -190,7 +190,13 @@ type GatewayTarget struct {
 	// resolution generation never inherits the samples of an earlier
 	// address or generation).
 	NotBefore time.Time `json:"-"`
+	// Silent: nobody asked for this target and it has never answered
+	// (Answered). Without an answer it is unknown, not down.
+	Silent bool `json:"-"`
 }
+
+// ReasonNeverAnswered is the reason of a Silent target without an answer.
+const ReasonNeverAnswered = "never_answered"
 
 // GatewayTargets returns the configured targets plus the gateways of the
 // given WAN lines not already configured as isp_gateway.
@@ -446,6 +452,12 @@ func ComputeGateways(ts []GatewayTarget, series []Series, fetchErr map[string]st
 			} else {
 				failed++
 			}
+		}
+		if t.Silent && pv == 0 && failed == r.ValidSamples {
+			// It is no fault and no gap either: it leaves the counts.
+			r.Key, r.Reachability = false, Unknown
+			finish(ReasonNeverAnswered)
+			continue
 		}
 		// Consecutive failures: newest valid probes back to a success or a
 		// hole (failed scrape, missing probe or a missing-sample gap).

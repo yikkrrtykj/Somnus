@@ -142,3 +142,37 @@ func TestThresholdsAreSetOnce(t *testing.T) {
 		t.Fatalf("thresholds assumed: %+v", wf.ICMP)
 	}
 }
+
+// Only what the firewall and the lines add by themselves may stay silent
+// without being called down; a pinged device that is no server is shown
+// with the devices added on the Ping page.
+func TestDerivedPingMarks(t *testing.T) {
+	inf := `{"isp":{"auto_discovery":false,"discovery_targets":[],"wan_keywords":[],"lines":[{"name":"ISP-A","gateway":"203.0.113.1"},{"name":"ISP-B","gateway":"203.0.113.9"}]},
+		"firewall":{"name":"FW","vip":"10.0.0.254","ha_mode":"none","units":[]},
+		"gateways":[{"name":"Game","kind":"server","address":"10.0.0.80"}],"resources":[]}`
+	mw := ping.WorkspaceFile{Targets: []ping.TargetFile{
+		{Job: "infra-srv-ping", Address: "10.0.0.80", Name: "Game"},
+		{Job: "infra-srv-ping", Address: "10.0.0.200", Name: "NAS"},
+		{Job: infra.GatewayJob("isp_gateway"), Address: "203.0.113.1", Name: "ISP-A"},
+	}}
+	wsconfig.DerivePings(&mw, json.RawMessage(deriveSwitches), json.RawMessage(inf), nil)
+	c, err := ping.Validate("w", mw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var auto, other []string
+	for _, x := range c.Targets {
+		if x.Auto {
+			auto = append(auto, x.Address)
+		}
+		if x.Other {
+			other = append(other, x.Address)
+		}
+	}
+	if got := strings.Join(auto, " "); got != "10.0.0.254 203.0.113.9" {
+		t.Errorf("auto %q", got)
+	}
+	if got := strings.Join(other, " "); got != "10.0.0.200" {
+		t.Errorf("other %q", got)
+	}
+}

@@ -48,6 +48,12 @@ func TestPingSignalsIsolationAndValidity(t *testing.T) {
 			t.Fatalf("%s: got %+v want %v", k, s, w)
 		}
 	}
+	// V1: a device added on the Ping page itself raises no alert.
+	own := res("custom:1", ping.GroupCustom, "down", "ok", &future)
+	own.Origin = ping.OriginCustom
+	if s := pingSignals(&ping.View{ValidUntil: future, Targets: []ping.Result{own, res("nas", ping.GroupCustom, "down", "ok", &future)}}, now); len(s) != 1 || s[0].Key != "infra:nas" {
+		t.Fatalf("custom signals %+v", s)
+	}
 	if got["player_ping:p1"].Subject != "T1-S2 p1" {
 		t.Fatalf("player subject %q", got["player_ping:p1"].Subject)
 	}
