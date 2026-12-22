@@ -351,7 +351,7 @@ func TestAppliedSwitchesReachEveryPlan(t *testing.T) {
 		{"address":"10.9.0.1","kind":"switch","role":"core","credential":"snmp","capabilities":["ifmib","fdb"]},
 		{"address":"10.9.0.31","kind":"switch","role":"stage","credential":"snmp","capabilities":["ifmib"]}]}`)
 	act.Infra = json.RawMessage(`{"gateways":[],"resources":[]}`)
-	act.Monitor = json.RawMessage(`{"targets":[],"custom":{}}`)
+	act.Monitor = json.RawMessage(`{"targets":[],"custom":{},"loss_pct":7,"rtt_ms":123}`)
 	body, _ := json.Marshal(act)
 	d, err := a.ConfigSvc.SaveDraft(ctx, g, "demo", wsconfig.SaveDraftRequest{Body: body})
 	if err != nil {
@@ -363,6 +363,17 @@ func TestAppliedSwitchesReachEveryPlan(t *testing.T) {
 	}
 	if _, _, err := a.ConfigSvc.Apply(ctx, g, "demo", wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: rev.Revision, RequestKey: "derive-plans-1"}); err != nil {
 		t.Fatal(err)
+	}
+	// The quality thresholds are set once, in the monitor section: loaded
+	// with it, the infrastructure has them at once too.
+	if err := a.configDrivers()["ping"].Load(ctx, "demo", rev.Revision+1, false); err != nil {
+		t.Fatal(err)
+	}
+	a.applyMu.Lock()
+	q := a.last.infra["demo"].ICMP.Quality
+	a.applyMu.Unlock()
+	if q.RTTMs == nil || *q.RTTMs != 123 || q.LossPct == nil || *q.LossPct != 7 {
+		t.Fatalf("infrastructure without the thresholds: %+v", q)
 	}
 	if err := a.configDrivers()["collection"].Load(ctx, "demo", rev.Revision+1, false); err != nil {
 		t.Fatal(err)

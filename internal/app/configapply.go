@@ -384,7 +384,13 @@ func (a *App) configDrivers() map[string]wsconfig.Driver {
 			}}
 	}
 	if a.Ping != nil {
-		out["ping"] = configDriver{a: a, module: "ping", apply: a.applyMonitorFile,
+		thresholds := func(ctx context.Context) {
+			a.applyMonitorFile(ctx)
+			if a.Infra != nil {
+				a.applyInfraFile(ctx) // takes the quality thresholds of this section
+			}
+		}
+		out["ping"] = configDriver{a: a, module: "ping", apply: thresholds,
 			verify: func(ws string, l wsconfig.Loaded) (string, string) {
 				v, ok := a.Ping.Get(ws)
 				pub := ok && computedSince(v.ComputedAt, l)
@@ -401,7 +407,7 @@ func (a *App) configDrivers() map[string]wsconfig.Driver {
 				}
 				return step(pub), step(pub && len(v.SourceErrors) == 0 && sampled)
 			}}
-		out["ping"] = configDriver{a: a, module: "ping", apply: a.applyMonitorFile, verify: out["ping"].(configDriver).verify,
+		out["ping"] = configDriver{a: a, module: "ping", apply: thresholds, verify: out["ping"].(configDriver).verify,
 			revoked: func(ws string) bool { _, ok := a.Ping.Get(ws); return !ok || a.pingOnlyFound(ws) }}
 		out["players"] = configDriver{a: a, module: "players", apply: a.applyMonitorFile,
 			verify: func(ws string, l wsconfig.Loaded) (string, string) {
