@@ -230,6 +230,7 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 	if a.Topology != nil && a.Collection != nil {
 		a.Topology.ARP = a.Collection
 		a.Topology.FDB = a.Collection
+		a.Topology.PortStates = a.collectedPortStates
 	}
 	a.newConfig()
 	a.newDiagnostics()

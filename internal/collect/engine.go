@@ -92,6 +92,7 @@ type Engine struct {
 	submitted      map[string]obsMemo                  // ws|address -> last full observation
 	linkMemo       map[string]linkMemo                 // ws|device|local port -> last submitted neighbour
 	seatPorts      map[string]seatDevicePorts          // ws|address -> discovered ifAlias seat ports
+	portOper       map[string]devicePortOper           // ws|address -> port states of the last IF-MIB read
 	stacks         map[string]StackStatus              // ws|address -> latest StackWise read
 	optics         map[string]OpticsStatus             // ws|address -> latest optical power read
 	fdbLast        map[string]*fdbPorts                // ws|address -> last forwarding table (MAC flaps)
@@ -158,7 +159,7 @@ func NewEngine(d Deps) *Engine {
 		panic(err) // crypto/rand failure is unrecoverable
 	}
 	return &Engine{d: d, credKey: key, active: map[string]Workspace{}, plan: PlanStatus{State: "none"}, submitted: map[string]obsMemo{},
-		linkMemo: map[string]linkMemo{}, seatPorts: map[string]seatDevicePorts{}, stacks: map[string]StackStatus{}, optics: map[string]OpticsStatus{},
+		linkMemo: map[string]linkMemo{}, seatPorts: map[string]seatDevicePorts{}, portOper: map[string]devicePortOper{}, stacks: map[string]StackStatus{}, optics: map[string]OpticsStatus{},
 		fdbLast: map[string]*fdbPorts{}, fdbStreaks: map[string]map[fdbMacKey]*fdbStreak{}, ifNames: map[string]map[int]string{}, counters: map[string]int64{}, gaps: map[string]int64{},
 		verdicts: map[string]int64{}, qualities: map[string]int64{}, dispositions: map[string]int64{}}
 }
@@ -277,6 +278,7 @@ func (e *Engine) forgetTargetLocked(ws, address string) {
 	key := ws + "|" + address
 	delete(e.submitted, key)
 	delete(e.seatPorts, key)
+	delete(e.portOper, key)
 	delete(e.stacks, key)
 	delete(e.optics, key)
 	e.d.Epochs.Forget(key)
@@ -293,6 +295,7 @@ func (e *Engine) forgetLostCapsLocked(ws string, old, cur Target) {
 	addr := old.Address.String()
 	if lost(snmp.CapIfMIB) {
 		delete(e.seatPorts, ws+"|"+addr)
+		delete(e.portOper, ws+"|"+addr)
 	}
 	if lost(snmp.CapStackWise) {
 		delete(e.stacks, ws+"|"+addr)
@@ -744,11 +747,7 @@ func (e *Engine) publishFDB(ctx context.Context, info sched.RunInfo, ws string, 
 	// Every accepted read is compared; only a whole table (complete or
 	// truly empty) replaces what was seen before.
 	if !res.Rejected && !res.Late && (sec.Usable() || len(r.FDB) > 0) {
-		period := t.FDBPeriod
-		if t.SeatFDB {
-			period = SeatFDBPeriod
-		}
-		e.trackFDBMoves(ws, address, attr, r.Finished, r.FDB, sec.Usable(), period)
+		e.trackFDBMoves(ws, address, attr, r.Finished, r.FDB, sec.Usable(), e.fdbReadPeriod(ws, t))
 	}
 	switch {
 	case res.Rejected:
@@ -760,6 +759,17 @@ func (e *Engine) publishFDB(ctx context.Context, info sched.RunInfo, ws string, 
 		e.count(e.gaps, "fdb_truncated", 1)
 	}
 	return out, attr, !res.Rejected
+}
+
+// fdbReadPeriod is how often the forwarding table of t is really read. The
+// seat lane only runs on a switch that has seat ports; without them the
+// table is read at the ordinary period, and a flap judged by the lane's
+// 15 s would "recover" between two reads and alert again at the next.
+func (e *Engine) fdbReadPeriod(ws string, t Target) time.Duration {
+	if t.SeatFDB && len(e.seatIfIndexes(ws, t.Address.String())) > 0 {
+		return SeatFDBPeriod
+	}
+	return t.FDBPeriod
 }
 
 // SetWANSink installs the infra runtime's WAN intake (before Apply).

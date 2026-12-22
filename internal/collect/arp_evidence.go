@@ -201,10 +201,16 @@ func (e *Engine) updateSeatPorts(ctx context.Context, ws, address string, r snmp
 		return
 	}
 	attr, err := e.attribute(ctx, ws, address, r)
-	if err != nil || !attr.Confirmed || attr.DeviceID == "" {
+	if err != nil {
+		// One failed database read says nothing about the switch: keep the
+		// ports (LookupDeviceSeatPorts checks them against B0 at each use).
+		return
+	}
+	if !attr.Confirmed || attr.DeviceID == "" {
 		e.clearSeatPorts(ws, address)
 		return
 	}
+	e.rememberPortOper(ws, address, attr, r)
 	var found []DeviceSeatPort
 	for _, itf := range r.Interfaces {
 		if itf.IfIndex <= 0 {

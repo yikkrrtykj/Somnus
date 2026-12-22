@@ -45,6 +45,10 @@ const (
 	longConnDialTimeout = 15 * time.Second
 	maxFramePayload     = 1 << 20
 	maxFrameParts       = 16
+	// pongGrace is added to two ping intervals: Feishu answers every ping,
+	// so a longer silence means the connection is dead even though TCP has
+	// not noticed (NAT entry gone, line switched).
+	pongGrace = 30 * time.Second
 )
 
 // LongConn keeps one app's long connection open until its context ends.
@@ -55,9 +59,10 @@ type LongConn struct {
 	// Warn logs a state change once (never the secret).
 	Warn func(msg string, args ...any)
 
-	base string // tests
-	http *http.Client
-	dial func(ctx context.Context, wsURL string) (frameConn, error)
+	base  string // tests
+	grace time.Duration
+	http  *http.Client
+	dial  func(ctx context.Context, wsURL string) (frameConn, error)
 }
 
 // frameConn is a websocket that carries binary frames (tests replace it).
@@ -65,6 +70,7 @@ type frameConn interface {
 	Read() ([]byte, error)
 	Write([]byte) error
 	Close() error
+	SetReadDeadline(time.Time) error
 }
 
 type wsConn struct{ c *websocket.Conn }
@@ -76,6 +82,8 @@ func (w wsConn) Read() ([]byte, error) {
 }
 func (w wsConn) Write(b []byte) error { return websocket.Message.Send(w.c, b) }
 func (w wsConn) Close() error         { return w.c.Close() }
+
+func (w wsConn) SetReadDeadline(t time.Time) error { return w.c.SetReadDeadline(t) }
 
 func dialWS(ctx context.Context, wsURL string) (frameConn, error) {
 	cfg, err := websocket.NewConfig(wsURL, "https://open.feishu.cn")
@@ -239,7 +247,13 @@ func (l *LongConn) serve(ctx context.Context) error {
 		}
 	}()
 	parts := map[string][][]byte{}
+	interval := ping
+	grace := pongGrace
+	if l.grace > 0 {
+		grace = l.grace
+	}
 	for {
+		_ = conn.SetReadDeadline(time.Now().Add(2*interval + grace))
 		raw, err := conn.Read()
 		if err != nil {
 			if cctx.Err() != nil && ctx.Err() == nil {
@@ -256,6 +270,9 @@ func (l *LongConn) serve(ctx context.Context) error {
 			if f.Header(hdrType) == "pong" && len(f.Payload) > 0 {
 				var cc clientConfig
 				if json.Unmarshal(f.Payload, &cc) == nil && cc.PingInterval > 0 {
+					// Until the timer picks the new interval up, the
+					// previous one may still be running.
+					interval = max(interval, time.Duration(cc.PingInterval)*time.Second)
 					select {
 					case pingEvery <- time.Duration(cc.PingInterval) * time.Second:
 					default:

@@ -316,8 +316,10 @@ type Runtime struct {
 	Infra InfraSource
 	// PortMetrics reads the port counters at each refresh (optional, C9).
 	PortMetrics PortMetricsSource
-	Now         func() time.Time
-	Logger      *slog.Logger
+	// PortStates are the collector's port states (optional).
+	PortStates PortStateSource
+	Now        func() time.Time
+	Logger     *slog.Logger
 	// RedactKey tokenises identity values for readers without them.
 	RedactKey []byte
 
@@ -553,6 +555,9 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 			if perr := applyPortMetrics(ctx, ws, r.PortMetrics, meta, now); perr != nil && r.Logger != nil {
 				r.Logger.Warn("topology port metrics unavailable", "workspace", ws, "error", perr.Error())
 			}
+		}
+		if r.PortStates != nil {
+			applyPortStates(r.PortStates(ws, now), meta)
 		}
 	}
 	if err == nil && r.ARP != nil && r.FDB != nil && len(serverAddrs) > 0 {
