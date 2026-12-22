@@ -65,7 +65,7 @@ function WanPanel({ line, screen, gateway }: { line: WanLine; screen?: boolean; 
           {probeState ? (
             <span className={cn("inline-flex items-center gap-1 text-xs font-normal", stateText[probeState])} data-testid={`wan-${line.id}-probe`} data-probe={probe}>
               {t("proto.infra.lineProbe")}
-              <StatePill state={probeState} />
+              <StatePill state={probeState} device />
             </span>
           ) : null}
         </span>
@@ -181,7 +181,7 @@ function DeviceTile({ d, detail }: { d: DeviceRow; detail?: boolean }) {
         <span className="truncate font-medium text-slate-100" title={d.name}>
           {d.name}
         </span>
-        <StatePill state={state} />
+        <StatePill state={state} device />
       </div>
       <div className="flex flex-wrap items-baseline gap-x-2 tabular-nums text-[0.6875rem] text-slate-400">
         <span>{dash(d.address)}</span>
@@ -257,7 +257,7 @@ function BCList({ r, testId, kind }: { r: BCResult; testId: string; kind: "tunne
           <li key={it.id} className="min-w-0 rounded bg-bg-2 px-2 py-1 text-xs" data-testid={`${kind}-${it.id}`} data-state={st}>
             <div className="flex flex-wrap items-center justify-between gap-x-2">
               <span className="truncate font-medium text-slate-100">{it.name}</span>
-              <StatePill state={st} />
+              <StatePill state={st} device />
             </div>
             <div className="flex flex-wrap gap-x-3 tabular-nums text-slate-400">
               <span className="font-mono">{dash(it.interface)}</span>
@@ -269,7 +269,7 @@ function BCList({ r, testId, kind }: { r: BCResult; testId: string; kind: "tunne
               </span>
               {it.remote_target ? (
                 <span>
-                  {it.remote_target} · {t(`status.${reachState(it.remote_reachability)}`)}
+                  {it.remote_target} · {t(`reach.${reachState(it.remote_reachability)}`)}
                 </span>
               ) : null}
             </div>
@@ -527,7 +527,7 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
                 {dash(s.ha.vip)}
                 {fwPing(s.ha.vip) ? <span className="ml-2 text-slate-400">{`${fmtMs(fwPing(s.ha.vip)?.rtt_ms ?? null)} · ${fmtPct(lossPct(fwPing(s.ha.vip)), 1)}`}</span> : null}
               </span>
-              <StatePill state={reachState(s.ha.vip_reachability.state)} testId="fw-vip-state" />
+              <StatePill state={reachState(s.ha.vip_reachability.state)} device testId="fw-vip-state" />
             </div>
             <p className="mb-1 text-[0.6875rem] text-slate-400" data-testid="fw-redundancy">
               {en("haStatus", s.ha.status)} · {en("redundancy", s.ha.redundancy)}
@@ -543,7 +543,7 @@ export function InfraView({ ws, screen }: { ws?: string; screen?: boolean }) {
                   <span className="tabular-nums text-slate-300" data-testid={`fw-unit-${u.name}-rtt`}>
                     {fwPing(u.address) ? `${fmtMs(fwPing(u.address)?.rtt_ms ?? null)} · ${fmtPct(lossPct(fwPing(u.address)), 1)}` : "—"}
                   </span>
-                  <StatePill state={reachState(u.reachability.state)} testId={`fw-unit-${u.name}-reach`} />
+                  <StatePill state={reachState(u.reachability.state)} device testId={`fw-unit-${u.name}-reach`} />
                 </li>
               ))}
             </ul>

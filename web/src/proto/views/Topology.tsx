@@ -53,7 +53,7 @@ function PortInspector({ p }: { p: InspectorPort }) {
   return (
     <dl data-testid="inspector-port">
       <Row k={t("proto.topo.port")} v={p.name} />
-      <Row k={t("proto.topo.status")} v={<StatePill state={status === "up" ? "normal" : status === "down" ? "critical" : "unknown"} />} testId="inspector-port-status" />
+      <Row k={t("proto.topo.status")} v={<StatePill state={status === "up" ? "normal" : status === "down" ? "critical" : "unknown"} device />} testId="inspector-port-status" />
       <Row k={t("proto.infra.rx")} v={fmtBps(l?.in_bps)} testId="inspector-port-rx" />
       <Row k={t("proto.infra.tx")} v={fmtBps(l?.out_bps)} />
       <Row k={t("proto.infra.capacity")} v={fmtBps(l?.capacity_bps)} />
@@ -94,7 +94,7 @@ function NodeInspector({ ws, id, portId }: { ws?: string; id: string; portId: st
   return (
     <dl data-testid={`inspector-${d.node.kind}`}>
       <Row k={t("proto.topo.kind")} v={`${en("kind", d.node.kind)} · ${en("role", d.node.role)}`} />
-      <Row k={t("proto.topo.status")} v={<StatePill state={pingState(d.node.status)} />} testId="inspector-state" />
+      <Row k={t("proto.topo.status")} v={<StatePill state={pingState(d.node.status)} device />} testId="inspector-state" />
       <Row k={t("proto.topo.address")} v={dash(d.management_addresses?.join(", "))} />
       <Row k={t("proto.topo.identity")} v={`${en("identity", d.node.identity_state)} · ${en("lifecycle", d.node.lifecycle)}`} />
       {d.serial ? <Row k={t("proto.topo.serial")} v={d.serial} /> : null}
@@ -107,7 +107,7 @@ function NodeInspector({ ws, id, portId }: { ws?: string; id: string; portId: st
       ) : null}
       {d.freshness ? <Row k={t("proto.topo.sampleAt")} v={`${at(d.freshness.observed_at, i18n.language)} · ${en("continuity", d.freshness.continuity)}`} /> : null}
       {(d.ping ?? []).map((p) => (
-        <Row key={p.key} k={p.name} v={`${t(`status.${pingState(p.state)}`)} · ${fmtMs(p.rtt_ms)} · ${fmtPct(p.loss === null ? null : p.loss * 100, 1)}`} />
+        <Row key={p.key} k={p.name} v={`${t(`reach.${pingState(p.state)}`)} · ${fmtMs(p.rtt_ms)} · ${fmtPct(p.loss === null ? null : p.loss * 100, 1)}`} />
       ))}
       {key ? (
         <div className="mt-2">

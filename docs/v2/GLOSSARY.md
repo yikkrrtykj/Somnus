@@ -9,8 +9,10 @@
 | 领域值 / 概念 | zh-CN | en-US | Key |
 | --- | --- | --- | --- |
 | `normal` | 正常 | Normal | `status.normal` |
-| `degraded` | 降级 | Degraded | `status.degraded` |
-| `critical` | 严重 | Critical | `status.critical` |
+| `degraded`（整体、组件） | 有异常 | Has issues | `status.degraded` |
+| `critical`（整体、组件） | 有故障 | Faulty | `status.critical` |
+| 单台设备、线路或接口的 `normal` / `degraded` / `critical` | 正常 / 变慢 / 不通 | Normal / Slow / Down | `reach.*` |
+| 选手座位断开 | 断线 | Dropped | `proto.screen.state.*`（赛事大屏，不用 `reach.*`） |
 | `stale` | 过期 | Stale | `status.stale` |
 | `unknown` | 未知 | Unknown | `status.unknown` |
 | `unconfigured` | 未配置 | Unconfigured | `status.unconfigured` |
