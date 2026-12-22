@@ -551,7 +551,7 @@ export function DHCPPanel({ ws }: { ws?: string }) {
               )}
               {(d.warnings ?? []).map((w) => (
                 <p key={w} className="text-state-degraded">
-                  {t("live.dhcp.warning", { what: w.replace(/^unsupported:/, "") })}
+                  {w.startsWith("failed:") ? t("live.dhcp.warningFailed", { what: w.slice("failed:".length) }) : t("live.dhcp.warning", { what: w.replace(/^unsupported:/, "") })}
                 </p>
               ))}
             </>

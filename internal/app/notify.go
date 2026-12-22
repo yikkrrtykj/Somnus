@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"time"
@@ -36,6 +37,7 @@ func (a *App) newNotify() {
 		Channel:               a.alertChannel,
 		Lifecycle:             a.notifyLifecycle,
 		Signals:               a.alertSignals,
+		SeenPath:              filepath.Join(a.Config.DataDir, "alert_seen.json"),
 		Audit: func(ctx context.Context, actor, ws, action, object, result string, detail map[string]any) {
 			if a.Auth == nil {
 				return

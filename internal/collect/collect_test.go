@@ -55,6 +55,7 @@ type rig struct {
 func newEngine(t *testing.T, store *storage.Store, requestTimeout ...time.Duration) (*Engine, *sched.Scheduler, *snmp.FDBCache) {
 	t.Helper()
 	cfg := sched.DefaultConfig()
+	cfg.FirstRunWithin = 20 * time.Millisecond
 	cfg.MinPeriod = time.Millisecond
 	s, err := sched.New(cfg)
 	if err != nil {
