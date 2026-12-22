@@ -795,6 +795,12 @@ func RestoreDrillWithOptions(ctx context.Context, dir string, keys *backupkey.Ke
 	return res, err
 }
 
+// drillWriteTimeout bounds the drill's one transaction. It holds the whole
+// archive (every row, and the integrity check of the metrics files), in a
+// database nobody else uses: the 5 s default of the live store would fail
+// any large archive. The caller's context still ends it at any time.
+const drillWriteTimeout = 6 * time.Hour
+
 func restoreDrill(ctx context.Context, dir string, keys *backupkey.Keyring, target string, opt DrillOptions) (DrillResult, error) {
 	res := DrillResult{Target: target, Restored: map[string]int64{}, Evidence: map[string]int64{}}
 	// One Verify pass both authenticates and restores: rows go into a
@@ -802,7 +808,7 @@ func restoreDrill(ctx context.Context, dir string, keys *backupkey.Keyring, targ
 	// drill removes target (RestoreDrillWithOptions), so a separate
 	// verify-only pass first would only decrypt the archive twice.
 	var rep Report
-	store, err := storage.Open(ctx, target, storage.Options{ReadConnections: 1})
+	store, err := storage.Open(ctx, target, storage.Options{ReadConnections: 1, WriteTimeout: drillWriteTimeout})
 	if err != nil {
 		if store != nil {
 			store.Close()

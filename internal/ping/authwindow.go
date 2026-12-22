@@ -416,3 +416,30 @@ func unattributed(wins []Window, from, to time.Time) []TimeRange {
 // (migration 0023) instead of a full table scan.
 const otherWindowsSQL = `SELECT address, valid_to FROM ping_target_windows
 	WHERE workspace_id<>? AND (valid_to IS NULL OR valid_to > ?)`
+
+// windowKeep is how long a closed authorization window is kept: the
+// longest history a page can ask for, and a week on top.
+const windowKeep = 2 * MaxHistorySpan
+
+// PruneWindows removes closed authorization windows that no history query
+// can reach any more (all Workspaces).
+func PruneWindows(ctx context.Context, st *storage.Store, now time.Time) (int64, error) {
+	var total int64
+	for range 100 {
+		var n int64
+		err := st.Write(ctx, func(tx *sql.Tx) error {
+			res, err := tx.ExecContext(ctx, `DELETE FROM ping_target_windows WHERE rowid IN (
+				SELECT rowid FROM ping_target_windows WHERE valid_to IS NOT NULL AND valid_to < ? LIMIT 10000)`, timefmt.Format(now.Add(-windowKeep)))
+			if err != nil {
+				return err
+			}
+			n, err = res.RowsAffected()
+			return err
+		})
+		total += n
+		if err != nil || n < 10000 {
+			return total, err
+		}
+	}
+	return total, nil
+}

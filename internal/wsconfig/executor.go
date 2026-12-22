@@ -313,7 +313,7 @@ func (e *Executor) verify(ctx context.Context, op Operation, active bool, now ti
 		return e.saveFinal(ctx, op, ReasonVerificationUnconfirmed, now)
 	}
 	backoff := e.RecheckBackoff << (op.Rechecks - 1)
-	return e.save(ctx, op, now.Add(backoff), "verification_timeout")
+	return e.save(ctx, op, now.Add(backoff), ReasonVerificationTimeout)
 }
 
 // fail marks a definite failure and starts the targeted recovery of the
@@ -403,6 +403,11 @@ func (e *Executor) finish(ctx context.Context, op Operation, state, reason strin
 func (e *Executor) save(ctx context.Context, op Operation, next time.Time, reason string) error {
 	return e.Store.Write(ctx, func(tx *sql.Tx) error { return setStateTx(ctx, tx, op, op.State, reason, &next, e.now()) })
 }
+
+// ReasonVerificationTimeout: the verification window ended without evidence
+// either way and bounded rechecks are scheduled; the next Apply supersedes
+// the operation.
+const ReasonVerificationTimeout = "verification_timeout"
 
 // ReasonVerificationUnconfirmed: every bounded recheck is spent without
 // evidence either way; the operation waits for a manual recheck or is
