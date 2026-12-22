@@ -6,10 +6,10 @@ import { ACCENT, INK, STATE } from "@/lib/palette";
 import { cn } from "@/lib/utils";
 import { flatten, windowOf, useHistory } from "@/live/history";
 import { dash, okValue, pingState, type InfraView } from "@/live/infra";
-import { businessGraph, type BizGraph } from "@/live/businessTopo";
+import { businessGraph, staleLink, type BizGraph } from "@/live/businessTopo";
 import { domainView, useLive, useNow } from "@/live/live";
 import { statusOf } from "@/live/tournament";
-import { COL_GAP, ISOLATED, layeredPositions, naturalCompare, tierRows } from "@/live/topoLayout";
+import { COL_GAP, FAN_STEP, ISOLATED, layeredPositions, naturalCompare, NODE_H, NODE_W, portLabelOffsets, portLines, tierRows } from "@/live/topoLayout";
 import { useInspector, type InspectorPort, type TopoEdge, type TopoPublished } from "@/live/topology";
 import { Chart } from "../Chart";
 import { fmtBps, fmtDateTime, fmtDuration, fmtMs, fmtPct } from "../format";
@@ -198,6 +198,10 @@ export function TopologyView({ ws }: { ws?: string }) {
       const left = (xs.length ? Math.min(...xs) : 0) - COL_GAP;
       const ys = new Map(biz.nodes.map((n) => [n.row, biz.positions.get(n.id)?.y ?? 0]));
       const valid = new Set(edges.filter((e) => e.validity === "valid").map((e) => e.id));
+      const labels = portLabelOffsets(
+        biz.nodes.map((n) => ({ id: n.id, name: n.name, kind: n.kind, ...(biz.positions.get(n.id) ?? { x: 0, y: 0 }) })),
+        biz.edges.map((e) => ({ id: e.id, source: e.source, target: e.target, sl: e.sl ?? "", tl: e.tl ?? "" })),
+      );
       elements = [
         // Only the unlinked row is named: tier names (ISP, firewall, core…)
         // are evident from the icons, so they are not drawn.
@@ -211,7 +215,7 @@ export function TopologyView({ ws }: { ws?: string }) {
             classes: "layer unlinked",
           })),
         ...biz.nodes.map((n) => ({
-          data: { id: n.id, label: n.name, w: 46, kind: n.kind, color: STATE[pingState(n.status)], shape: shape(n.kind === "isp" ? "router" : n.kind), device: n.device ?? "" },
+          data: { id: n.id, label: n.name, w: NODE_W, kind: n.kind, color: STATE[pingState(n.status)], shape: shape(n.kind === "isp" ? "router" : n.kind), device: n.device ?? "" },
           position: biz.positions.get(n.id),
           classes: n.source === "configured" ? "configured" : "",
         })),
@@ -220,15 +224,15 @@ export function TopologyView({ ws }: { ws?: string }) {
             id: e.id,
             source: e.source,
             target: e.target,
-            sl: e.sl ?? "",
-            tl: e.tl ?? "",
+            sl: portLines(e.sl ?? ""),
+            tl: portLines(e.tl ?? ""),
+            so: labels.get(e.id)?.so ?? 0,
+            to: labels.get(e.id)?.to ?? 0,
             label: e.link === "ha" ? "HA" : "",
-            color: e.link === "logical" ? INK.dim : e.link === "ha" ? INK.quiet : (e.ids ?? [e.id]).some((id) => valid.has(id)) ? INK.faint : STATE.stale,
+            color: e.link === "logical" ? INK.dim : e.link === "ha" ? INK.quiet : staleLink(e, valid) ? STATE.stale : INK.faint,
             link: e.link,
           },
-          // A link between two switches of one row runs flat and short:
-          // its port labels sit close to their own device so they never meet.
-          classes: e.link === "logical" ? "logical" : e.link === "ha" ? "ha" : [biz.nodes.find((n) => n.id === e.source)?.row === biz.nodes.find((n) => n.id === e.target)?.row ? "flat" : "", e.bonded ? "bonded" : ""].join(" ").trim(),
+          classes: e.link === "logical" ? "logical" : e.link === "ha" ? "ha" : e.bonded ? "bonded" : "",
         })),
       ];
     } else {
@@ -243,10 +247,14 @@ export function TopologyView({ ws }: { ws?: string }) {
         grabbable: false,
         classes: r.tier === ISOLATED ? "layer unlinked" : "layer",
       }));
+      const labels = portLabelOffsets(
+        nodes.map((n) => ({ id: n.id, name: n.name || n.id, kind: n.kind, ...(positions.get(n.id) ?? { x: 0, y: 0 }) })),
+        edges.map((e) => ({ id: e.id, source: e.a.device_id, target: e.b.device_id, sl: e.a.port_name, tl: e.b.port_name })),
+      );
       elements = [
         ...layers,
-        ...nodes.map((n) => ({ data: { id: n.id, label: n.name || n.id, kind: n.kind, color: STATE[pingState(n.status)], shape: shape(n.kind), device: n.id, w: 46 }, position: positions.get(n.id) })),
-        ...edges.map((e) => ({ data: { id: e.id, source: e.a.device_id, target: e.b.device_id, sl: e.a.port_name, tl: e.b.port_name, color: e.validity === "valid" ? INK.faint : STATE.stale, link: "physical" } })),
+        ...nodes.map((n) => ({ data: { id: n.id, label: n.name || n.id, kind: n.kind, color: STATE[pingState(n.status)], shape: shape(n.kind), device: n.id, w: NODE_W }, position: positions.get(n.id) })),
+        ...edges.map((e) => ({ data: { id: e.id, source: e.a.device_id, target: e.b.device_id, sl: portLines(e.a.port_name), tl: portLines(e.b.port_name), so: labels.get(e.id)?.so ?? 0, to: labels.get(e.id)?.to ?? 0, color: e.validity === "valid" ? INK.faint : STATE.stale, link: "physical" } })),
       ];
     }
     const c = cytoscape({
@@ -270,7 +278,7 @@ export function TopologyView({ ws }: { ws?: string }) {
             "border-color": "data(color)",
             shape: "data(shape)" as never,
             width: "data(w)" as never,
-            height: 32,
+            height: NODE_H,
           },
         },
         {
@@ -280,18 +288,19 @@ export function TopologyView({ ws }: { ws?: string }) {
         { selector: "node.unlinked", style: { color: INK.quiet } },
         { selector: "node:selected", style: { "border-width": 4, "border-color": ACCENT } },
         // Parallel links fan out (bezier step); each end carries its own
-        // port, next to its device, so labels of links never stack.
+        // port right at its device (see portLabelOffsets).
         {
           selector: "edge",
           style: {
             width: 2,
             "line-color": "data(color)",
             "curve-style": "bezier",
-            "control-point-step-size": 26,
+            "control-point-step-size": FAN_STEP,
             "source-label": "data(sl)",
             "target-label": "data(tl)",
-            "source-text-offset": 64,
-            "target-text-offset": 64,
+            "source-text-offset": "data(so)" as never,
+            "target-text-offset": "data(to)" as never,
+            "text-wrap": "wrap",
             "font-size": 10,
             color: INK.soft,
             "text-background-color": INK.page,
@@ -299,7 +308,6 @@ export function TopologyView({ ws }: { ws?: string }) {
             "text-background-padding": "1px",
           },
         },
-        { selector: "edge.flat", style: { "source-text-offset": 34, "target-text-offset": 34 } },
         // V1 parity: a port-channel or several cables between two devices
         // is one thick line.
         { selector: "edge.bonded", style: { width: 5 } },

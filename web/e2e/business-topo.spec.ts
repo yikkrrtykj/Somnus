@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { businessGraph, type BizDevice, type BizDeviceEdge } from "../src/live/businessTopo";
+import { businessGraph, staleLink, type BizDevice, type BizDeviceEdge } from "../src/live/businessTopo";
+import { NODE_H, NODE_W, portLabelOffsets, portLines, type LabelBox } from "../src/live/topoLayout";
 
 // RC.4 I: the business main chain. Pure rules, no browser.
 
@@ -165,4 +166,49 @@ test("server under its switch (V1 parity): located by ARP + edge FDB, drawn one 
     expect(g.edges.some((e) => e.source === id || e.target === id)).toBe(false);
     expect(g.rows.find((r) => r.row === row(id))?.kind).toBe("unlinked");
   }
+});
+
+test("port labels sit at their own device: nearest to it, clear of boxes, names and each other", () => {
+  const g = businessGraph(
+    [dev("core1", "core"), ...["acc1", "acc2", "acc3", "acc4", "acc5"].map((id) => dev(id, "access"))],
+    [
+      link("e1", "core1", "acc1", "Te1/0/1", "Te1/1/1"),
+      link("e2", "core1", "acc1", "Te2/0/1", "Te1/1/2"),
+      link("e3", "core1", "acc2", "Gi1/0/22", "Gi1/0/49"),
+      link("e4", "core1", "acc3", "Gi1/0/23", "Gi1/0/49"),
+      link("e5", "core1", "acc4", "Gi1/0/24", "Gi1/0/49"),
+      link("e6", "core1", "acc5", "Gi1/0/25", "Gi1/0/49"),
+    ],
+    { isps: [], firewalls: [], servers: [{ id: "s1", name: "SRV", status: "up", device: "core1", port: "Gi1/0/30" }] },
+  );
+  const at = (id: string) => g.positions.get(id) as { x: number; y: number };
+  const labels = portLabelOffsets(
+    g.nodes.map((n) => ({ id: n.id, name: n.name, kind: n.kind, ...at(n.id) })),
+    g.edges.map((e) => ({ id: e.id, source: e.source, target: e.target, sl: e.sl ?? "", tl: e.tl ?? "" })),
+  );
+  const boxes: LabelBox[] = g.nodes.map((n) => ({ ...at(n.id), w: NODE_W, h: NODE_H }));
+  const far = (p: { x: number; y: number }, q: { x: number; y: number }) => Math.hypot(p.x - q.x, p.y - q.y);
+  for (const e of g.edges) {
+    const l = labels.get(e.id);
+    if (l?.source) {
+      expect(far(l.source, at(e.source))).toBeLessThan(far(l.source, at(e.target)));
+      boxes.push(l.source);
+    }
+    if (l?.target) {
+      expect(far(l.target, at(e.target))).toBeLessThan(far(l.target, at(e.source)));
+      // Above a box the label touches it.
+      expect(l.to).toBeLessThan(40);
+      boxes.push(l.target);
+    }
+  }
+  expect(boxes).toHaveLength(g.nodes.length + 11);
+  for (const [i, a] of boxes.entries())
+    for (const b of boxes.slice(i + 1)) expect(Math.abs(a.x - b.x) >= (a.w + b.w) / 2 || Math.abs(a.y - b.y) >= (a.h + b.h) / 2).toBe(true);
+  expect(portLines("Te1/1/1, Te1/1/2")).toBe("Te1/1/1\nTe1/1/2");
+});
+
+test("a server's link is never drawn as stale; a discovered link is once none of its ids is valid", () => {
+  expect(staleLink({}, new Set())).toBe(false);
+  expect(staleLink({ ids: ["a", "b"] }, new Set(["b"]))).toBe(false);
+  expect(staleLink({ ids: ["a"] }, new Set())).toBe(true);
 });
