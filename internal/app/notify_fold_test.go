@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,12 +15,18 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
 )
 
-// cardTransport records the title and first lines of every card.
-type cardTransport struct{ cards []string }
+// cardTransport records the title and first lines of every card. Several
+// cards of one tick are delivered concurrently.
+type cardTransport struct {
+	mu    sync.Mutex
+	cards []string
+}
 
 func (c *cardTransport) Post(_ context.Context, _ notify.Endpoint, _ string, body map[string]any) error {
 	card := body["card"].(map[string]any)
 	title := card["header"].(map[string]any)["title"].(map[string]any)["content"].(string)
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.cards = append(c.cards, title+" / "+card["elements"].([]any)[0].(map[string]any)["content"].(string))
 	return nil
 }
