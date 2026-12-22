@@ -185,13 +185,15 @@ test("Infra on real data: configured lines without a traffic source are unknown 
   await ctx.close();
 });
 
-test("Infra: what is down or slow stands first and large; a phone folds the normal devices; the fullscreen screen has no banner", async ({ browser }) => {
+test("Infra: what is down or slow stands first, one line each; a phone folds the normal devices; the fullscreen screen has no banner", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
   await page.goto("/#/infra");
   const faults = page.getByTestId("infra-faults");
   await expect(faults).toContainText("log-server");
   await expect(faults).toContainText("stage-b");
   await expect(faults).not.toContainText("core-1");
+  // The unreachable server before the slow switch.
+  expect(await faults.locator("li").allTextContents()).toEqual([expect.stringContaining("log-server"), expect.stringContaining("stage-b")]);
   const top = await faults.boundingBox();
   const lines = await page.getByTestId("infra-wan-lines").boundingBox();
   expect(top && lines && top.y < lines.y).toBe(true);
