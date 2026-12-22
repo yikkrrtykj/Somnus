@@ -64,8 +64,8 @@ func DeriveCollection(wf *collect.WorkspaceFile) {
 	}
 }
 
-// DeriveInfra adds the switches of the collection section to the gateways
-// of wf, which take the quality thresholds of the monitor section when they
+// DeriveInfra adds the switches of the collection section and the gateways
+// of the ISP lines to the gateways of wf, which take the quality thresholds of the monitor section when they
 // have none of their own.
 func DeriveInfra(wf *infra.WorkspaceFile, collection, monitor json.RawMessage, names Names) {
 	if wf.ICMP == nil || wf.ICMP.LossPct == nil && wf.ICMP.RTTMs == nil {
@@ -77,28 +77,41 @@ func DeriveInfra(wf *infra.WorkspaceFile, collection, monitor json.RawMessage, n
 			wf.ICMP.LossPct, wf.ICMP.RTTMs = mw.LossPct, mw.RTTMs
 		}
 	}
-	have, used := map[string]bool{}, map[string]bool{}
+	// ICMP gateways are keyed by kind and address; a switch is listed once
+	// whatever its kind.
+	switches, lines, used := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, g := range wf.Gateways {
 		used[g.Name] = true
-		if g.Kind != "remote" {
-			have[strings.TrimSpace(g.Address)] = true
+		switch g.Kind {
+		case "remote":
+		case "isp_gateway":
+			lines[strings.TrimSpace(g.Address)] = true
+		default:
+			switches[strings.TrimSpace(g.Address)] = true
 		}
 	}
-	for _, t := range switchTargets(collection) {
-		if have[t.Address] || len(wf.Gateways) >= infra.MaxGateways {
-			continue
+	add := func(have map[string]bool, kind, name, address string) {
+		if have[address] || len(wf.Gateways) >= infra.MaxGateways {
+			return
 		}
-		have[t.Address] = true
+		have[address] = true
 		// Names identify a gateway: a second "Switch" gets its address.
-		name := nameOf(names, t.Address)
 		if used[name] {
-			name += " (" + t.Address + ")"
+			name += " (" + address + ")"
 		}
 		if used[name] {
-			continue
+			return
 		}
 		used[name] = true
-		wf.Gateways = append(wf.Gateways, infra.GatewayFile{Name: name, Kind: infra.SwitchKind(t.Role), Address: t.Address})
+		wf.Gateways = append(wf.Gateways, infra.GatewayFile{Name: name, Kind: kind, Address: address})
+	}
+	for _, t := range switchTargets(collection) {
+		add(switches, infra.SwitchKind(t.Role), nameOf(names, t.Address), t.Address)
+	}
+	for _, l := range wf.ISP.Lines {
+		if a, err := ping.ParseIPv4(strings.TrimSpace(l.Gateway)); err == nil {
+			add(lines, "isp_gateway", strings.TrimSpace(l.Name), a.String())
+		}
 	}
 }
 

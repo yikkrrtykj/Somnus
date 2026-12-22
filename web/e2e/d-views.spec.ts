@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { BASE, PASSWORD } from "./server";
 import { DEVICE_TARGETS, STATIC_SEATS, draft, setStage, signInAdmin } from "./monitor";
+import { openModule } from "./config-nav";
 
 // V2.0-D product acceptance on the real chain: the Go binary, its SQLite
 // store, the deterministic fake Prometheus (fakeprom.ts: fixed per-address
@@ -772,7 +773,10 @@ test("system health on real metrics, N/A for what is not measured; control keeps
   await page.goto("/#/admin");
   await expect(page.getByTestId("nav-config")).toBeVisible();
   await expect(page.getByTestId("active-revision")).toBeVisible();
-  await page.getByTestId("nav-import").click();
+  // The V1 import is under 配置管理 → 更多.
+  await expect(page.getByTestId("nav-import")).toHaveCount(0);
+  await openModule(page, "import");
+  await page.getByTestId("config-import-link").getByRole("button").click();
   await expect(page.getByTestId("control-import")).toBeVisible();
   await ctx.close();
   // A viewer has no configuration entries (server-enforced roles).

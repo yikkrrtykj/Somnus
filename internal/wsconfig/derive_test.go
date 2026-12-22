@@ -63,7 +63,7 @@ func TestDevicesAreFilledInOnce(t *testing.T) {
 		"gateways":[{"name":"Game","kind":"server","address":"10.0.0.80"},{"name":"Relay","kind":"remote","address":"198.51.100.9"}],"resources":[]}`
 	g, p := derived(t, deriveSwitches, inf, `{"targets":[],"custom":{}}`, names)
 	// Two devices may call themselves "Switch".
-	if want := "server:Game@10.0.0.80 remote:Relay@198.51.100.9 core:Core@10.0.0.1 stage:Switch@10.0.0.31 distribution:Switch (10.0.0.11)@10.0.0.11"; g != want {
+	if want := "server:Game@10.0.0.80 remote:Relay@198.51.100.9 core:Core@10.0.0.1 stage:Switch@10.0.0.31 distribution:Switch (10.0.0.11)@10.0.0.11 isp_gateway:ISP-A@203.0.113.1"; g != want {
 		t.Errorf("gateways\n got %s\nwant %s", g, want)
 	}
 	// The remote one belongs to the custom Ping job.
@@ -85,14 +85,14 @@ func TestWrittenEntriesWin(t *testing.T) {
 	inf := `{"isp":{"auto_discovery":false,"discovery_targets":[],"wan_keywords":[],"lines":[{"name":"ISP-A","gateway":"203.0.113.1"}]},
 		"firewall":{"name":"FW","vip":"10.0.0.254","ha_mode":"none","units":[{"name":"FW-1","address":"10.0.0.252"}]},
 		"gateways":[{"name":"My core","kind":"core","address":"10.0.0.1"},{"name":"Arena 1","kind":"stage","address":"10.0.0.31"},
-			{"name":"SW-11","kind":"distribution","address":"10.0.0.11"},{"name":"Game","kind":"server","address":"10.0.0.80"}],"resources":[]}`
+			{"name":"SW-11","kind":"distribution","address":"10.0.0.11"},{"name":"Line A","kind":"isp_gateway","address":"203.0.113.1"},{"name":"Game","kind":"server","address":"10.0.0.80"}],"resources":[]}`
 	vip := infra.GatewayJob("firewall_vip")
 	mon := `{"targets":[{"job":"infra-core-ping","address":"10.0.0.1","name":"My core"},{"job":"infra-dist-ping","address":"10.0.0.31","name":"Arena 1"},
 		{"job":"infra-core-ping","address":"10.0.0.11","name":"SW-11"},{"job":"infra-srv-ping","address":"10.0.0.80","name":"Game"},
 		{"job":"` + vip + `","address":"10.0.0.254","name":"FW"},{"job":"` + vip + `","address":"10.0.0.252","name":"FW-1"},
 		{"job":"` + infra.GatewayJob("isp_gateway") + `","address":"203.0.113.1","name":"ISP-A"}],"custom":{}}`
 	g, p := derived(t, deriveSwitches, inf, mon, func(string) string { return "other" })
-	if want := "core:My core@10.0.0.1 stage:Arena 1@10.0.0.31 distribution:SW-11@10.0.0.11 server:Game@10.0.0.80"; g != want {
+	if want := "core:My core@10.0.0.1 stage:Arena 1@10.0.0.31 distribution:SW-11@10.0.0.11 isp_gateway:Line A@203.0.113.1 server:Game@10.0.0.80"; g != want {
 		t.Errorf("gateways\n got %s\nwant %s", g, want)
 	}
 	if want := "infra-core-ping:My core@10.0.0.1 infra-dist-ping:Arena 1@10.0.0.31* infra-core-ping:SW-11@10.0.0.11 infra-srv-ping:Game@10.0.0.80 " +

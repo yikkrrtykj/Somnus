@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { PASSWORD } from "./server";
+import { openModule } from "./config-nav";
 
 // V2.0-E E3: Feishu channel form (write-only secrets), pre-flight/apply,
 // the alerts panel and the shadow-mode hard ban (the E2E server runs with
@@ -8,9 +9,9 @@ import { PASSWORD } from "./server";
 // UI-R2-F: the JSON editor is the Advanced JSON module; reading it switches
 // there and back (the draft text is kept across modules).
 async function draftText(page: Page, back: string): Promise<string> {
-  await page.getByTestId("config-mod-json").click();
+  await openModule(page, "json");
   const v = await page.getByTestId("draft-body").inputValue();
-  await page.getByTestId(`config-mod-${back}`).click();
+  await openModule(page, back);
   return v;
 }
 
