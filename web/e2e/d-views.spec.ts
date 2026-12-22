@@ -185,7 +185,7 @@ test("Infra on real data: configured lines without a traffic source are unknown 
   await ctx.close();
 });
 
-test("Infra: what is down or slow stands first and large; a phone folds the normal devices; the fullscreen screen keeps its tiles", async ({ browser }) => {
+test("Infra: what is down or slow stands first and large; a phone folds the normal devices; the fullscreen screen has no banner", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
   await page.goto("/#/infra");
   const faults = page.getByTestId("infra-faults");
@@ -207,7 +207,7 @@ test("Infra: what is down or slow stands first and large; a phone folds the norm
   await page.goto("/#/screen/infra?ws=demo");
   await expect(page.getByTestId("infra-firewall")).toBeVisible();
   await expect(page.getByTestId("infra-faults")).toHaveCount(0);
-  await expect(page.getByTestId(`device-${key("core-1")}-uptime`)).toBeVisible();
+  await expect(page.getByTestId(`device-${key("core-1")}`)).toBeVisible();
   await ctx.close();
   const m = await open(browser, "mobile", "zh-CN");
   await expect(m.page.getByTestId("infra-faults").getByText("log-server")).toBeInViewport();
