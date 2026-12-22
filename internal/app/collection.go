@@ -10,6 +10,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect/sched"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/intake"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
 )
 
 // newCollection builds the collection runtime when it is enabled (B1);
@@ -102,6 +103,19 @@ func (a *App) runCollection(ctx context.Context) {
 			a.Collection.ExpireLinks(ctx, now)
 		}
 	}
+}
+
+// collectedPortStates serves the collector's port states to the topology.
+func (a *App) collectedPortStates(ws string, now time.Time) map[string]map[string]topology.PortState {
+	out := map[string]map[string]topology.PortState{}
+	for dev, ports := range a.Collection.DevicePortStates(ws, now) {
+		m := make(map[string]topology.PortState, len(ports))
+		for id, p := range ports {
+			m[id] = topology.PortState{Status: p.Status, At: p.At}
+		}
+		out[dev] = m
+	}
+	return out
 }
 
 // readPlanFile parses the plan file at path. When the file cannot be read
