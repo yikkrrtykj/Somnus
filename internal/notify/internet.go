@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +31,9 @@ const (
 	// every round answered (its end is the first of those).
 	internetFails  = 3
 	internetSettle = 20 * time.Second
+	// internetOutages bounds the finished outages kept while a Workspace
+	// cannot take its report.
+	internetOutages = 16
 	// internetNames bounds each device list of the card.
 	internetNames = 20
 )
@@ -58,20 +63,24 @@ type InternetWatch struct {
 	outages   []Outage
 }
 
-// NewInternetWatch watches targets plus the Feishu host itself (blocked
-// probes alone must never hold cards back). It returns nil when targets is
-// empty or Feishu is reached through a proxy: connections made here then
-// say nothing about the cards.
+// NewInternetWatch watches targets plus every host cards are sent to
+// (blocked probes alone must never hold cards back). It returns nil when
+// targets is empty or one of those hosts is reached through a proxy:
+// connections made here then say nothing about the cards.
 func NewInternetWatch(targets []string) *InternetWatch {
 	if len(targets) == 0 {
 		return nil
 	}
-	req := &http.Request{URL: &url.URL{Scheme: "https", Host: "open.feishu.cn"}}
-	if p, err := http.ProxyFromEnvironment(req); err != nil || p != nil {
-		return nil
+	all := slices.Clone(targets)
+	for _, host := range slices.Sorted(maps.Keys(webhookHosts)) {
+		req := &http.Request{URL: &url.URL{Scheme: "https", Host: host}}
+		if p, err := http.ProxyFromEnvironment(req); err != nil || p != nil {
+			return nil
+		}
+		all = append(all, host+":443")
 	}
 	d := &net.Dialer{Timeout: internetTimeout}
-	return &InternetWatch{Targets: append(append([]string(nil), targets...), "open.feishu.cn:443"), Dial: func(ctx context.Context, target string) error {
+	return &InternetWatch{Targets: all, Dial: func(ctx context.Context, target string) error {
 		c, err := d.DialContext(ctx, "tcp", target)
 		if err == nil {
 			_ = c.Close()
@@ -135,31 +144,30 @@ func (w *InternetWatch) observe(ok bool, at time.Time) {
 	}
 	if at.Sub(w.okSince) >= internetSettle {
 		w.outages = append(w.outages, Outage{From: w.failSince, To: w.okSince})
+		if len(w.outages) > internetOutages {
+			w.outages = w.outages[1:]
+		}
 		w.down, w.okSince = false, time.Time{}
 	}
 }
 
-// hold reports whether cards must wait; finished is the outage to report
-// (the caller confirms with reported). A nil watch never holds.
-func (w *InternetWatch) hold() (down bool, finished *Outage) {
+// hold reports whether cards must wait; finished are the outages to report,
+// oldest first (the caller confirms with reported). A nil watch never holds.
+func (w *InternetWatch) hold() (down bool, finished []Outage) {
 	if w == nil {
 		return false, nil
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if len(w.outages) > 0 {
-		o := w.outages[0]
-		return w.down, &o
-	}
-	return w.down, nil
+	return w.down, slices.Clone(w.outages)
 }
 
-func (w *InternetWatch) reported() {
+// reported drops the outages that ended by upTo: every Workspace has their
+// cards.
+func (w *InternetWatch) reported(upTo time.Time) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if len(w.outages) > 0 {
-		w.outages = w.outages[1:]
-	}
+	w.outages = slices.DeleteFunc(w.outages, func(o Outage) bool { return !o.To.After(upTo) })
 }
 
 // InternetReport is what a restored card tells besides the times.

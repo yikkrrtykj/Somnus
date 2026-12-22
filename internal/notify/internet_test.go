@@ -2,6 +2,10 @@ package notify
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -42,16 +46,16 @@ func TestInternetWatchFindsTheOutage(t *testing.T) {
 	rounds(false, 4)
 	back := at
 	rounds(true, 4)
-	if down, o := w.hold(); !down || o != nil {
+	if down, o := w.hold(); !down || len(o) != 0 {
 		t.Fatal("ended before the line settled")
 	}
 	rounds(true, 1)
 	down, o := w.hold()
-	if down || o == nil || !o.From.Equal(lost) || !o.To.Equal(back) {
+	if down || len(o) != 1 || !o[0].From.Equal(lost) || !o[0].To.Equal(back) {
 		t.Fatalf("down=%v outage %+v, want %s to %s", down, o, lost, back)
 	}
-	w.reported()
-	if _, o := w.hold(); o != nil {
+	w.reported(back)
+	if _, o := w.hold(); len(o) != 0 {
 		t.Fatal("reported twice")
 	}
 }
@@ -141,6 +145,104 @@ func TestOneCardAfterAnInternetOutage(t *testing.T) {
 	down["sw-1"] = false
 	if got := run(time.Minute); len(got) != 1 || !strings.Contains(got[0].EventName, "sw-1") {
 		t.Fatalf("recovery after the outage: %+v", got)
+	}
+}
+
+// One Workspace whose settings cannot be read after an outage must not stop
+// the cards of the others, and gets its own report once they can.
+func TestOutageReportOfOneWorkspaceDoesNotBlockTheOthers(t *testing.T) {
+	ctx := context.Background()
+	st := testutil.Store(t)
+	testutil.Workspace(t, st, "ws-a")
+	testutil.Workspace(t, st, "ws-b")
+	now := testutil.Clock(1000)
+	online, broken := true, false
+	down := map[string]bool{}
+	cards := map[string]int{}
+	tr := transportFunc(func(c map[string]any) error {
+		if !online {
+			return &DeliveryError{Code: "dns", Retry: true}
+		}
+		body := fmt.Sprint(c)
+		for _, n := range []string{"sw-ws-a", "sw-ws-b"} {
+			if strings.Contains(body, n) {
+				cards[n]++
+			}
+		}
+		return nil
+	})
+	w := &InternetWatch{}
+	ep, err := ParseWebhook("abcdef123456")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := Rules{Sustain: DefaultSustain, Recover: DefaultRecover, Withdraw: DefaultWithdraw, Classes: DefaultClasses(), Enabled: map[string]bool{CategoryInfra: true}}
+	s := &Service{Store: st, Transport: tr, Internet: w,
+		Scopes: func(context.Context) ([]Scope, error) {
+			return []Scope{{ID: "ws-a", Active: true}, {ID: "ws-b", Active: true}}, nil
+		},
+		Channel: func(_ context.Context, ws string) (Channel, error) {
+			if broken && ws == "ws-a" {
+				return Channel{}, errors.New("settings unreadable")
+			}
+			return Channel{Enabled: true, Endpoint: ep, Rules: rules, Timezone: "UTC"}, nil
+		},
+		Signals: func(ws string, _ time.Time) []Signal {
+			sig := Signal{Key: "sw", Category: CategoryInfra, Class: ClassDevice, Subject: "sw-" + ws, Status: StatusOK}
+			if down[ws] {
+				sig.Status = StatusProblem
+			}
+			return []Signal{sig}
+		}}
+	run := func(d time.Duration) {
+		for end := now.Add(d); now.Before(end); now = now.Add(internetEvery) {
+			w.observe(online, now)
+			_ = s.Tick(ctx, now)
+		}
+	}
+	run(time.Minute)
+	online = false
+	run(time.Minute)
+	down["ws-a"], down["ws-b"] = true, true
+	run(5 * time.Minute)
+	online, broken = true, true
+	run(time.Minute)
+	if cards["sw-ws-b"] != 1 || cards["sw-ws-a"] != 0 {
+		t.Fatalf("while ws-a is unreadable: %v", cards)
+	}
+	// A later outage and ordinary cards of ws-b go on as well.
+	down["ws-b"] = false
+	run(time.Minute)
+	online = false
+	run(time.Minute)
+	down["ws-b"] = true
+	run(time.Minute)
+	online = true
+	run(time.Minute)
+	if cards["sw-ws-b"] != 3 || cards["sw-ws-a"] != 0 {
+		t.Fatalf("ws-b after its second outage: %v", cards)
+	}
+	broken = false
+	run(time.Minute)
+	if cards["sw-ws-a"] == 0 || cards["sw-ws-b"] != 3 {
+		t.Fatalf("after ws-a is readable again: %v", cards)
+	}
+	if _, left := w.hold(); len(left) != 0 {
+		t.Fatalf("outages left: %v", left)
+	}
+}
+
+func TestInternetWatchProbesEveryCardHost(t *testing.T) {
+	for _, k := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"} {
+		if os.Getenv(k) != "" {
+			t.Skip("a proxy is configured here")
+		}
+	}
+	w := NewInternetWatch([]string{"192.0.2.1:443"})
+	for _, want := range []string{"192.0.2.1:443", "open.feishu.cn:443", "open.larksuite.com:443"} {
+		if !slices.Contains(w.Targets, want) {
+			t.Errorf("%s is not probed: %v", want, w.Targets)
+		}
 	}
 }
 

@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -241,32 +243,36 @@ func (s *Service) Tick(ctx context.Context, now time.Time) error {
 		}
 	}
 	offline, finished := s.Internet.hold()
-	if finished != nil {
-		failed := false
-		for _, sc := range scopes {
-			if !sc.Active || s.outageDone[sc.ID].Equal(finished.To) {
+	// A Workspace whose report cannot be written yet keeps its cards of the
+	// outage and is tried again at the next tick; the others go on.
+	held := map[string]bool{}
+	done := len(finished)
+	for _, sc := range scopes {
+		if !sc.Active {
+			continue
+		}
+		for i, o := range finished {
+			if !o.To.After(s.outageDone[sc.ID]) {
 				continue
 			}
-			if err := s.reportOutage(ctx, sc.ID, *finished, now); err != nil {
-				errs, failed = append(errs, fmt.Errorf("%s: internet outage report: %w", sc.ID, err)), true
-				continue
+			if err := s.reportOutage(ctx, sc.ID, o, now); err != nil {
+				errs = append(errs, fmt.Errorf("%s: internet outage report: %w", sc.ID, err))
+				held[sc.ID], done = true, min(done, i)
+				break
 			}
 			if s.outageDone == nil {
 				s.outageDone = map[string]time.Time{}
 			}
-			s.outageDone[sc.ID] = finished.To
+			s.outageDone[sc.ID] = o.To
 		}
-		if failed {
-			// The cards of the outage stay held until the report is
-			// written; it is tried again at the next tick.
-			return errors.Join(errs...)
-		}
-		s.Internet.reported()
+	}
+	if done > 0 {
+		s.Internet.reported(finished[done-1].To)
 	}
 	if offline {
 		return errors.Join(errs...)
 	}
-	if err := s.Dispatch(ctx, now); err != nil {
+	if err := s.dispatch(ctx, now, held); err != nil {
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
@@ -452,12 +458,19 @@ type due struct {
 	msg                             Message
 }
 
-func (s *Service) claimDue(ctx context.Context, cfg resolvedConfig, now time.Time) ([]due, error) {
+func (s *Service) claimDue(ctx context.Context, cfg resolvedConfig, now time.Time, held map[string]bool) ([]due, error) {
 	nowStr := timefmt.Format(now)
 	leaseUntil := timefmt.Format(now.Add(cfg.lease))
+	skip, err := json.Marshal(slices.Sorted(maps.Keys(held)))
+	if err != nil {
+		return nil, err
+	}
+	if len(held) == 0 {
+		skip = []byte("[]")
+	}
 	var claimed []due
 	var expired int64
-	err := s.Store.Write(ctx, func(tx *sql.Tx) error {
+	err = s.Store.Write(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE notification_deliveries
 			SET state=?, next_attempt_at=NULL,
 				last_error=coalesce(nullif(last_error, ''), 'lease_expired'),
@@ -471,8 +484,8 @@ func (s *Service) claimDue(ctx context.Context, cfg resolvedConfig, now time.Tim
 
 		rows, err := tx.QueryContext(ctx, `SELECT workspace_id, id, kind, attempts, lifecycle_generation, target_fingerprint, created_at, payload
 			FROM notification_deliveries
-			WHERE state=? AND next_attempt_at <= ?
-			ORDER BY next_attempt_at, rowid LIMIT 32`, DeliveryPending, nowStr)
+			WHERE state=? AND next_attempt_at <= ? AND workspace_id NOT IN (SELECT value FROM json_each(?))
+			ORDER BY next_attempt_at, rowid LIMIT 32`, DeliveryPending, nowStr, string(skip))
 		if err != nil {
 			return err
 		}
@@ -522,11 +535,16 @@ func (s *Service) claimDue(ctx context.Context, cfg resolvedConfig, now time.Tim
 
 // Dispatch claims and sends due pending deliveries using bounded concurrency.
 func (s *Service) Dispatch(ctx context.Context, now time.Time) error {
+	return s.dispatch(ctx, now, nil)
+}
+
+// dispatch is Dispatch without the deliveries of the held Workspaces.
+func (s *Service) dispatch(ctx context.Context, now time.Time, held map[string]bool) error {
 	if now.IsZero() {
 		now = time.Now()
 	}
 	cfg := s.defaults()
-	list, err := s.claimDue(ctx, cfg, now)
+	list, err := s.claimDue(ctx, cfg, now, held)
 	if err != nil {
 		return err
 	}

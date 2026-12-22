@@ -91,7 +91,7 @@ sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-grant -config /etc/m
 | `deploy_mode` | `"shadow"` 或 `"standalone"`。必须与 `shadow_mode` 一致；`shadow` 要求 `shadow_mode: true`，`standalone` 要求 `shadow_mode: false`。 |
 | `shadow_mode` | Shadow 硬禁令：通知仅记录为 `suppressed_shadow`，进程不执行外部飞书发送，禁止写入 V1 目标目录，且关闭 Standalone 目标发布目录。 |
 | `notifications_enabled` | 默认 `false`。即使在 Standalone 模式下，未显式设为 `true` 前不会真实外发飞书消息（投递记录为 `suppressed_disabled`）。 |
-| `internet_probe_targets` | 判断外网是否断开的公网 `IP:端口` 列表，默认 `["223.5.5.5:53", "119.29.29.29:53"]`，另外总会检查飞书本身；只在真实发送通知时使用。全部连不上约 15 秒判为断网：期间不发卡片，恢复稳定 20 秒后每个 Workspace 只发一张汇总卡（断开、恢复、时长、还没恢复的对象）。经代理访问飞书时不启用；设为 `[]` 关闭。 |
+| `internet_probe_targets` | 判断外网是否断开的公网 `IP:端口` 列表，默认 `["223.5.5.5:53", "119.29.29.29:53"]`，另外总会检查飞书和 Lark 本身；只在真实发送通知时使用。全部连不上约 15 秒判为断网：期间不发卡片，恢复稳定 20 秒后每个 Workspace 只发一张汇总卡（断开、恢复、时长、还没恢复的对象）。经代理访问飞书时不启用；设为 `[]` 关闭。 |
 | `prometheus_url` | 回环地址的 Prometheus URL。 |
 | `monitor_infra_target_dir` / `infra_snmp_target_dir` | Standalone 基础设施 ICMP 与 SNMP `file_sd` 输出目录（必须互不重叠且不与 V1 重叠）。 |
 | `infra_ap_target_dir` | 独立 AP 目标发布开关保持关闭（`ap_target_publication_v2: false`）；默认不配置该字段，AP 采集维持手工/既定只读边界。 |
