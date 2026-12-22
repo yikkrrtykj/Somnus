@@ -203,7 +203,7 @@ export function InfraWall({ ws }: { ws?: string }) {
   const notices: { text: string; state: State; id: string }[] = [];
   if (iv.status === "stale" || pv.status === "stale") notices.push({ id: "stale", text: t("proto.wall.stale"), state: "critical" });
   if (!pv.body) notices.push({ id: "ping", text: t("proto.wall.noPing"), state: "critical" });
-  if (sources.some((x) => x.state === "error") || s.wan.error || s.business_vlans.state === "error" || s.remote_ob.state === "error") notices.push({ id: "source", text: t("proto.wall.sourceDown"), state: "critical" });
+  if (sources.some((x) => x.state === "error") || s.wan.error || s.business_vlans.state === "error" || s.remote_ob.state === "error") notices.push({ id: "source", text: t("proto.wall.sourceLost"), state: "critical" });
   else if (sources.some((x) => x.state === "partial")) notices.push({ id: "partial", text: t("proto.wall.sourcePartial"), state: "degraded" });
   if (s.ha.state !== "unconfigured" && !["normal", "single_unit"].includes(s.ha.status)) notices.push({ id: "ha", text: `${t("proto.infra.firewall")} ${en("haStatus", s.ha.status)}`, state: s.ha.status === "no_active" ? "critical" : "degraded" });
   if (s.ha.role_switched) notices.push({ id: "ha-switched", text: `${t("proto.infra.firewall")} ${t("proto.infra.roleSwitched")}`, state: "degraded" });

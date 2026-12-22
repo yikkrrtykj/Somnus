@@ -1067,7 +1067,7 @@ const enUS: Messages = {
       jitter: "Jitter ms",
       loss: "Loss %",
       stale: "Data has stopped updating; these are the last values",
-      sourceDown: "Data source down, some values cannot be trusted",
+      sourceLost: "Data source down, some values cannot be trusted",
       sourcePartial: "Some data is missing",
     },
     screen: {
