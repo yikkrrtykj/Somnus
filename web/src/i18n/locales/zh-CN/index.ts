@@ -555,6 +555,7 @@ const zhCN = {
       notifications_disabled: "实例通知开关未启用",
       interrupted_in_flight: "发送过程中重启中断（状态待核对）",
       lease_expired: "投递租约超时（未自动重发）",
+      internet_down: "断网期间未发送（已并入外网恢复通知）",
       transport_ambiguous: "连接在请求发出后中断（可能已送达，未自动重发）",
       lifecycle_unavailable: "Workspace 生命周期不可用",
       channel_unavailable: "读取通知配置失败，稍后重试",

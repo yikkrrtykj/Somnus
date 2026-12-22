@@ -196,8 +196,12 @@ type Config struct {
 	ShadowCollectionApproved bool `json:"shadow_collection_approved"`
 	// NotifyInterval is the alert evaluation and delivery tick;
 	// NotifySendTimeout bounds one Feishu request.
-	NotifyInterval    Duration `json:"notify_interval"`
-	NotifySendTimeout Duration `json:"notify_send_timeout"`
+	NotifyInterval Duration `json:"notify_interval"`
+	// InternetProbeTargets are public IP:port addresses this host connects
+	// to every 5 s to tell whether the site is online; while none answers,
+	// cards wait and one card reports the outage afterwards. Empty: off.
+	InternetProbeTargets []string `json:"internet_probe_targets"`
+	NotifySendTimeout    Duration `json:"notify_send_timeout"`
 	// AlertMaxRows bounds the resolved alert events and settled
 	// deliveries kept per Workspace (open events are never pruned).
 	AlertMaxRows int `json:"alert_max_rows"`
@@ -277,7 +281,7 @@ func Default() Config {
 		SSEHeartbeat: Duration(15 * time.Second), SSERevalidateInterval: Duration(5 * time.Second),
 		IPerfPath: "iperf3", IPerfTimeout: Duration(90 * time.Second),
 		DHCPStepTimeout: Duration(8 * time.Second), DHCPTotalTimeout: Duration(45 * time.Second),
-		ShadowMode: true, NotifyInterval: Duration(time.Second), NotifySendTimeout: Duration(8 * time.Second), AlertMaxRows: 20000,
+		ShadowMode: true, InternetProbeTargets: []string{"223.5.5.5:53", "119.29.29.29:53"}, NotifyInterval: Duration(time.Second), NotifySendTimeout: Duration(8 * time.Second), AlertMaxRows: 20000,
 		SyslogListen: "auto", SyslogRetention: Duration(7 * 24 * time.Hour), SyslogMaxRows: 200_000,
 	}
 }
@@ -364,6 +368,15 @@ func (c Config) Validate() error {
 	}
 	if c.NotifyInterval.D() < 500*time.Millisecond || c.NotifyInterval.D() > time.Minute {
 		problems = append(problems, "notify_interval must be between 500ms and 1m")
+	}
+	if len(c.InternetProbeTargets) > 4 {
+		problems = append(problems, "internet_probe_targets takes at most 4 addresses")
+	}
+	for _, t := range c.InternetProbeTargets {
+		if ap, err := netip.ParseAddrPort(t); err != nil || ap.Port() == 0 || !ap.Addr().IsGlobalUnicast() || ap.Addr().IsPrivate() {
+			problems = append(problems, "internet_probe_targets entries must be public IP:port addresses")
+			break
+		}
 	}
 	if c.NotifySendTimeout.D() < time.Second || c.NotifySendTimeout.D() > 30*time.Second {
 		problems = append(problems, "notify_send_timeout must be between 1s and 30s")

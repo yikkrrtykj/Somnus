@@ -26,7 +26,12 @@ func (a *App) newNotify() {
 	if !a.Config.ShadowMode && a.Config.NotificationsEnabled {
 		tr = notify.NewHTTPSender(a.Config.NotifySendTimeout.D())
 	}
+	var watch *notify.InternetWatch
+	if !a.Config.ShadowMode && a.Config.NotificationsEnabled {
+		watch = notify.NewInternetWatch(a.Config.InternetProbeTargets)
+	}
 	a.Notify = &notify.Service{
+		Internet:              watch,
 		Store:                 a.Store,
 		Transport:             tr,
 		Shadow:                a.Config.ShadowMode,
@@ -418,6 +423,11 @@ func (a *App) runNotify(ctx context.Context) {
 		a.Logger.Warn("notify in-flight recovery failed", "error", err.Error())
 	} else if n > 0 {
 		a.Logger.Warn("recovered interrupted notification deliveries", "count", n)
+	}
+	if w := a.Notify.Internet; w != nil {
+		done := make(chan struct{})
+		go func() { defer close(done); w.Run(ctx) }()
+		defer func() { <-done }()
 	}
 	a.Notify.Run(ctx, a.Config.NotifyInterval.D(), func(err error) {
 		if !errors.Is(err, context.Canceled) {

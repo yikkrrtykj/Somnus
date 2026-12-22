@@ -88,6 +88,9 @@ type Service struct {
 	// PersistHook is an optional test hook invoked inside the post-send DB
 	// write transaction before commit.
 	PersistHook func(ctx context.Context, ws, id, nextState string) error
+	// Internet holds deliveries back while the site is offline and has one
+	// card sent when it is back; nil: every card is tried at once.
+	Internet *InternetWatch
 
 	MaxAttempts   int
 	RetryBase     time.Duration
@@ -103,6 +106,8 @@ type Service struct {
 	// (GateSeen, V1 DEVICE_DOWN_REQUIRE_SEEN_UP keeps the same memory).
 	seen  map[string]map[string]bool
 	stats Stats
+	// outageDone: the outage each Workspace already reported (Tick only).
+	outageDone map[string]time.Time
 }
 
 // Stats are process counters (System Health).
@@ -234,6 +239,32 @@ func (s *Service) Tick(ctx context.Context, now time.Time) error {
 		if err := s.Evaluate(ctx, sc, now); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", sc.ID, err))
 		}
+	}
+	offline, finished := s.Internet.hold()
+	if finished != nil {
+		failed := false
+		for _, sc := range scopes {
+			if !sc.Active || s.outageDone[sc.ID].Equal(finished.To) {
+				continue
+			}
+			if err := s.reportOutage(ctx, sc.ID, *finished, now); err != nil {
+				errs, failed = append(errs, fmt.Errorf("%s: internet outage report: %w", sc.ID, err)), true
+				continue
+			}
+			if s.outageDone == nil {
+				s.outageDone = map[string]time.Time{}
+			}
+			s.outageDone[sc.ID] = finished.To
+		}
+		if failed {
+			// The cards of the outage stay held until the report is
+			// written; it is tried again at the next tick.
+			return errors.Join(errs...)
+		}
+		s.Internet.reported()
+	}
+	if offline {
+		return errors.Join(errs...)
 	}
 	if err := s.Dispatch(ctx, now); err != nil {
 		errs = append(errs, err)
@@ -371,9 +402,14 @@ func (s *Service) insertDelivery(ctx context.Context, tx *sql.Tx, ws, eventID, k
 func (s *Service) insertDeliveryRow(ctx context.Context, tx *sql.Tx, ws, eventID, kind string, ch Channel, lifecycleGen int64, st State, at time.Time, actor string, claimCfg *resolvedConfig) (id, state string, msg Message, err error) {
 	msg = Message{Kind: kind, Workspace: ws, EventName: ch.EventName, Category: st.Category, Subject: st.Subject,
 		Since: st.ProblemSince, At: at, Detail: boundDetail(st.Detail)}
+	id, state, err = s.insertMessageRow(ctx, tx, ws, eventID, kind, ch, lifecycleGen, msg, at, actor, claimCfg)
+	return id, state, msg, err
+}
+
+func (s *Service) insertMessageRow(ctx context.Context, tx *sql.Tx, ws, eventID, kind string, ch Channel, lifecycleGen int64, msg Message, at time.Time, actor string, claimCfg *resolvedConfig) (id, state string, err error) {
 	payload, err := json.Marshal(msg)
 	if err != nil {
-		return "", "", Message{}, err
+		return "", "", err
 	}
 	state = DeliveryPending
 	switch {
@@ -405,7 +441,7 @@ func (s *Service) insertDeliveryRow(ctx context.Context, tx *sql.Tx, ws, eventID
 		(workspace_id, id, event_id, kind, channel, state, lifecycle_generation, target_fingerprint, claimed_by, claimed_at, lease_until, next_attempt_at, last_error, payload, created_by, created_at, updated_at)
 		VALUES (?, ?, ?, ?, 'feishu', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
 		ws, id, ev, kind, state, lifecycleGen, fp, claimedBy, claimedAt, leaseUntil, next, lastErr, string(payload), actor, nowStr, nowStr)
-	return id, state, msg, err
+	return id, state, err
 }
 
 type due struct {
