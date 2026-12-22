@@ -245,6 +245,7 @@ const zhCN = {
       stage_groups_invalid: "舞台分组无效",
       collection_invalid: "采集配置无效",
       section_not_managed: "该段未由配置管理",
+      devices_over_limit: "设备太多：大屏和告警最多 {{max}} 台，多出的 {{over}} 台只采集、不显示",
       infra_invalid: "基础设施配置无效",
       ap_publication_gate_closed: "AP 目标发布门禁关闭",
       remote_ob_unconfigured: "Remote OB 未配置",

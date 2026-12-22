@@ -245,6 +245,7 @@ const enUS: Messages = {
       stage_groups_invalid: "Invalid stage groups",
       collection_invalid: "Invalid collection configuration",
       section_not_managed: "Section not managed by the configuration",
+      devices_over_limit: "Too many devices: the screens and alerts take {{max}}; {{over}} more are polled but not shown",
       infra_invalid: "Invalid infrastructure configuration",
       ap_publication_gate_closed: "AP target publication gate is closed",
       remote_ob_unconfigured: "Remote OB not configured",

@@ -378,11 +378,14 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 			fail("infra", "infra_invalid", err)
 		} else {
 			wf.ID = ws
-			DeriveInfra(&wf, cand.Collection, cand.Monitor, nil)
+			over := DeriveInfra(&wf, cand.Collection, cand.Monitor, nil)
 			if _, err := infra.Validate(wf); err != nil {
 				fail("infra", "infra_invalid", err)
 			} else {
 				add("infra", CheckPass, "", nil)
+			}
+			if over > 0 {
+				add("infra", CheckWarn, ReasonDevicesOverLimit, map[string]any{"over": over, "max": infra.MaxGateways})
 			}
 			infraAddrs = infraAddresses(wf)
 			if wf.Wireless != nil && wf.Wireless.PublishTargets {

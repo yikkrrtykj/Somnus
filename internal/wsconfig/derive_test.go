@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
@@ -174,5 +175,33 @@ func TestDerivedPingMarks(t *testing.T) {
 	}
 	if got := strings.Join(other, " "); got != "10.0.0.200" {
 		t.Errorf("other %q", got)
+	}
+}
+
+// Devices over the limit of the screens are named by the pre-flight, never
+// dropped in silence; they are still polled, so the configuration stands.
+func TestDevicesOverTheLimitAreNamed(t *testing.T) {
+	over := func(n int) any {
+		t.Helper()
+		var targets []string
+		for i := range n {
+			targets = append(targets, fmt.Sprintf(`{"address":"10.0.%d.%d","kind":"switch","role":"access","credential":"c","capabilities":["ifmib"]}`, i/250, i%250+1))
+		}
+		cand := wsconfig.Default()
+		cand.Collection = json.RawMessage(`{"allowed_cidrs":["10.0.0.0/16"],"credentials":{"c":{"version":"2c","community_env":"X"}},"targets":[` + strings.Join(targets, ",") + `]}`)
+		cand.Infra = json.RawMessage(`{"gateways":[],"resources":[]}`)
+		var got any
+		for _, c := range wsconfig.Preflight("w", wsconfig.Default(), 0, 0, cand, wsconfig.Evidence{Env: collect.Env{Getenv: func(string) string { return "x" }}}, time.Now()).Checks {
+			if c.Reason == wsconfig.ReasonDevicesOverLimit && c.Status == wsconfig.CheckWarn {
+				got = c.Params["over"]
+			}
+		}
+		return got
+	}
+	if got := over(infra.MaxGateways); got != nil {
+		t.Fatalf("at the limit: %v", got)
+	}
+	if got := over(infra.MaxGateways + 3); got != 3 {
+		t.Fatalf("over the limit: %v", got)
 	}
 }

@@ -64,10 +64,16 @@ func DeriveCollection(wf *collect.WorkspaceFile) {
 	}
 }
 
+// ReasonDevicesOverLimit: some devices are polled but not on the
+// infrastructure screens, because a Workspace shows only so many.
+const ReasonDevicesOverLimit = "devices_over_limit"
+
 // DeriveInfra adds the switches of the collection section and the gateways
-// of the ISP lines to the gateways of wf, which take the quality thresholds of the monitor section when they
-// have none of their own.
-func DeriveInfra(wf *infra.WorkspaceFile, collection, monitor json.RawMessage, names Names) {
+// of the ISP lines to the gateways of wf, which take the quality thresholds
+// of the monitor section when they have none of their own. It returns how
+// many devices are over the limit and were left out; the pre-flight says
+// so.
+func DeriveInfra(wf *infra.WorkspaceFile, collection, monitor json.RawMessage, names Names) (over int) {
 	if wf.ICMP == nil || wf.ICMP.LossPct == nil && wf.ICMP.RTTMs == nil {
 		var mw ping.WorkspaceFile
 		if len(monitor) > 0 && StrictInto(monitor, &mw) == nil && mw.LossPct != nil && mw.RTTMs != nil {
@@ -91,7 +97,11 @@ func DeriveInfra(wf *infra.WorkspaceFile, collection, monitor json.RawMessage, n
 		}
 	}
 	add := func(have map[string]bool, kind, name, address string) {
-		if have[address] || len(wf.Gateways) >= infra.MaxGateways {
+		if have[address] {
+			return
+		}
+		if len(wf.Gateways) >= infra.MaxGateways {
+			over++
 			return
 		}
 		have[address] = true
@@ -113,10 +123,12 @@ func DeriveInfra(wf *infra.WorkspaceFile, collection, monitor json.RawMessage, n
 			add(lines, "isp_gateway", strings.TrimSpace(l.Name), a.String())
 		}
 	}
+	return over
 }
 
 // DerivePings adds to wf the switches of the collection section and the
-// gateways, servers, firewall and ISP gateways of the infra section.
+// gateways, servers, firewall and ISP gateways of the infra section. Its limit
+// is higher than the one DeriveInfra reports.
 func DerivePings(wf *ping.WorkspaceFile, collection, infraSection json.RawMessage, names Names) {
 	// One device is pinged once: a switch as core or not, a firewall unit as
 	// a unit or (some sites) under the VIP job.
