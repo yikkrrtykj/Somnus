@@ -96,8 +96,6 @@ function withSections(body: Obj): Obj {
   };
 }
 
-const usesCredential = (c: Obj) => list(c.targets).length > 0 || isObj(c.discovery);
-
 // Every polled address is allowed: an allowed network that covers it stays
 // as it is, else the address itself is added, and goes with the device.
 function withCollection(body: Obj, targets: Obj[], discovery: Obj | undefined): Obj {
@@ -108,7 +106,10 @@ function withCollection(body: Obj, targets: Obj[], discovery: Obj | undefined): 
   for (const a of now) if (isAddress(a) && !cidrs.some((c) => inside(a, c))) cidrs = [...cidrs, `${a}/32`];
   const next: Obj = { ...old, allowed_cidrs: cidrs, credentials: isObj(old.credentials) ? old.credentials : {}, targets, discovery };
   if (!discovery) delete next.discovery;
-  if (usesCredential(next) && !Object.keys(obj(next.credentials)).length) next.credentials = { [DEFAULT_CREDENTIAL]: { version: "2c", community_env: DEFAULT_CREDENTIAL_ENV } };
+  // A credential that is used but not there yet is the one of a V1 import.
+  for (const name of [...targets.map((t) => str(t.credential)), str(obj(discovery).credential)]) {
+    if (name && !isObj(obj(next.credentials)[name])) next.credentials = { ...obj(next.credentials), [name]: { version: "2c", community_env: DEFAULT_CREDENTIAL_ENV } };
+  }
   return { ...withSections(body), collection: next };
 }
 
@@ -183,7 +184,7 @@ export function setSwitches(body: Obj, role: SwitchRole, typed: string[]): Obj {
   const removed = new Set(switchEntries(body, role).filter((e) => listed.has(e) && !entries.includes(e)));
   const wanted = entries.filter(single);
   const { collection, targets, gateways, pings } = parts(body);
-  const credential = Object.keys(obj(collection.credentials))[0] ?? DEFAULT_CREDENTIAL;
+  const credential = snmpCredential(body, "switch");
 
   const caps = (own: unknown) => {
     const c = strings(own).length ? strings(own) : SWITCH_CAPABILITIES;
@@ -257,7 +258,12 @@ export function withCommunity(body: Obj, of: "switch" | "firewall", value: strin
   const credentials = obj(old.credentials);
   const before = isObj(credentials[name]) ? credentials[name] : { version: "2c" };
   const targets = list(old.targets).map((t) => (own && t.kind === "firewall" ? { ...t, credential: name } : t));
-  const next = { ...old, allowed_cidrs: old.allowed_cidrs ?? [], targets, credentials: { ...credentials, [name]: { ...before, community: { $secret: { value } } } } };
+  const next: Obj = { ...old, allowed_cidrs: old.allowed_cidrs ?? [], targets, credentials: { ...credentials, [name]: { ...before, community: { $secret: { value } } } } };
+  // The one the firewall leaves behind, never filled in and used by nothing
+  // else, would keep asking for a community nobody needs.
+  const left = obj(credentials[DEFAULT_CREDENTIAL]);
+  if (own && !left.community && left.community_env === DEFAULT_CREDENTIAL_ENV && !targets.some((t) => t.credential === DEFAULT_CREDENTIAL) && str(obj(old.discovery).credential) !== DEFAULT_CREDENTIAL)
+    delete (next.credentials as Obj)[DEFAULT_CREDENTIAL];
   return { ...withSections(body), collection: next };
 }
 

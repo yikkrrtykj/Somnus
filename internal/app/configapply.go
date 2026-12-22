@@ -368,7 +368,7 @@ func (a *App) configDrivers() map[string]wsconfig.Driver {
 				// A range with nothing listed by hand has no target to
 				// wait for: its finished sweep is the evidence.
 				sampled = sampled || a.discoveryOnlySwept(ws)
-				return step(in && st.Plan.State == "applied"), step(in && sampled)
+				return step(in && st.Plan.State == "applied" && !a.exporterPending.Load()), step(in && sampled)
 			}}
 	}
 	if a.Infra != nil {
@@ -380,7 +380,7 @@ func (a *App) configDrivers() map[string]wsconfig.Driver {
 		},
 			verify: func(ws string, _ wsconfig.Loaded) (string, string) {
 				full, _, ok := a.Infra.GetPair(ws)
-				return step(ok), step(ok && full.Freshness == "fresh")
+				return step(ok && !a.exporterPending.Load()), step(ok && full.Freshness == "fresh")
 			}}
 	}
 	if a.Ping != nil {

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -136,14 +137,22 @@ func TestExporterAuthFile(t *testing.T) {
 	if err := f.apply(ctx, auths); err == nil || strings.Contains(err.Error(), "a\"b") {
 		t.Fatalf("a refused reload is reported, without the community: %v", err)
 	}
+	if f.known["ev/sw"] {
+		t.Fatal("no target may name an auth the exporter refused")
+	}
+	// Restarted with that file in place, the exporter has it by itself.
+	if g := newExporterAuthFile(dir, f.exporter); g.apply(ctx, auths) == nil || !g.known["ev/sw"] || !g.holds(auths) || f.holds(auths) {
+		t.Fatal("the auths of the file are known after a restart, and still confirmed")
+	}
+	reloads = 1
 	status = http.StatusOK
 	for range 3 { // tried again until it took, then left alone
 		if err := f.apply(ctx, auths); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if reloads != 2 {
-		t.Fatalf("reloads = %d, want 2", reloads)
+	if reloads != 2 || !f.known["ev/sw"] {
+		t.Fatalf("reloads = %d, want 2; known %v", reloads, f.known)
 	}
 	st, err := os.Stat(f.path)
 	if err != nil || st.Mode().Perm() != 0o600 {
@@ -156,11 +165,23 @@ func TestExporterAuthFile(t *testing.T) {
 	if err := json.Unmarshal(raw, &got); err != nil || got.Auths["ev/sw"].Community != `a"b: c` {
 		t.Fatalf("%v", err)
 	}
+	// A change that failed and is undone is written and loaded again.
+	status = http.StatusInternalServerError
+	if err := f.apply(ctx, map[string]exporterAuth{"ev/sw": {Community: "other", Version: 2}}); err == nil {
+		t.Fatal("refused reload not reported")
+	}
+	status = http.StatusOK
+	if err := f.apply(ctx, auths); err != nil || !f.holds(auths) {
+		t.Fatalf("undone change: %v", err)
+	}
+	if back, _ := os.ReadFile(f.path); !bytes.Equal(back, raw) || reloads != 4 {
+		t.Fatalf("reloads=%d %s", reloads, back)
+	}
 	// Taken back: the file stays, empty, so the exporter forgets it.
 	if err := f.apply(ctx, map[string]exporterAuth{}); err != nil {
 		t.Fatal(err)
 	}
-	if raw, _ := os.ReadFile(f.path); strings.Contains(string(raw), "ev/sw") || reloads != 3 {
+	if raw, _ := os.ReadFile(f.path); strings.Contains(string(raw), "ev/sw") || reloads != 5 {
 		t.Fatalf("reloads=%d %s", reloads, raw)
 	}
 	left, _ := filepath.Glob(filepath.Join(dir, "snmp", "*"))

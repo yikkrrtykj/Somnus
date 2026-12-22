@@ -119,6 +119,24 @@ type exporterAuthFile struct {
 	exporter string // host:port
 	client   *http.Client
 	loaded   []byte // what the exporter last confirmed
+	// known are the auths a target may name: those the exporter confirmed,
+	// or, after a restart of this service, those of the file it started with.
+	known map[string]bool
+	// started is the file as this service found it.
+	started []byte
+}
+
+// holds reports whether the exporter has these auths: it confirmed them, or
+// started with the same file. A change it has not confirmed keeps an apply
+// waiting; an exporter that is merely down does not block other changes.
+func (f *exporterAuthFile) holds(auths map[string]exporterAuth) bool {
+	body, err := renderAuths(auths)
+	return err == nil && (len(auths) == 0 || bytes.Equal(body, f.loaded) || bytes.Equal(body, f.started))
+}
+
+func renderAuths(auths map[string]exporterAuth) ([]byte, error) {
+	body, err := json.Marshal(map[string]any{"auths": auths})
+	return append(body, '\n'), err
 }
 
 func newExporterAuthFile(dataDir, exporter string) *exporterAuthFile {
@@ -127,15 +145,19 @@ func newExporterAuthFile(dataDir, exporter string) *exporterAuthFile {
 }
 
 // apply writes the auths when they changed and has the exporter load them.
-// A reload that failed is tried again on the next call. JSON is YAML.
+// A reload that failed is tried again on the next call; until one takes, the
+// new auths are not known. JSON is YAML.
 func (f *exporterAuthFile) apply(ctx context.Context, auths map[string]exporterAuth) error {
-	body, err := json.Marshal(map[string]any{"auths": auths})
+	body, err := renderAuths(auths)
 	if err != nil {
 		return err
 	}
-	body = append(body, '\n')
 	if bytes.Equal(body, f.loaded) {
 		return nil
+	}
+	names := map[string]bool{}
+	for name := range auths {
+		names[name] = true
 	}
 	have, err := os.ReadFile(f.path)
 	switch {
@@ -145,9 +167,16 @@ func (f *exporterAuthFile) apply(ctx context.Context, auths map[string]exporterA
 		return err
 	}
 	if err != nil || !bytes.Equal(have, body) {
+		// From here the file and the exporter differ until it confirms.
+		f.loaded, f.started = nil, nil
 		if err := writePrivate(f.path, body); err != nil {
 			return err
 		}
+	} else if f.known == nil {
+		f.known, f.started = names, body
+	}
+	if f.known == nil {
+		f.known = map[string]bool{}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+f.exporter+"/-/reload", nil)
 	if err != nil {
@@ -162,7 +191,7 @@ func (f *exporterAuthFile) apply(ctx context.Context, auths map[string]exporterA
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("snmp exporter refused the reload (status %d)", resp.StatusCode)
 	}
-	f.loaded = body
+	f.loaded, f.known = body, names
 	return nil
 }
 
