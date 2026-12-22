@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
@@ -109,12 +110,36 @@ type LocationRef struct {
 	Role    string `json:"port_role"`
 }
 
+// PortLink is what a seat port that is up negotiated. Slow: less than
+// 1 Gbit/s on a port that can do more, usually a damaged cable or plug (or
+// a computer that is off or asleep).
+type PortLink struct {
+	SpeedMbps  int  `json:"speed_mbps,omitempty"`
+	HalfDuplex bool `json:"half_duplex,omitempty"`
+	Slow       bool `json:"slow,omitempty"`
+}
+
+// portLink returns the link of a collected seat port; ok is false when the
+// port is not up or neither value is known. A FastEthernet port runs at
+// 100 Mbit/s by design and is never slow at that speed.
+func portLink(p collect.DeviceSeatPort) (PortLink, bool) {
+	if p.OperStatus != 1 || (p.SpeedMbps == 0 && !p.HalfDuplex) {
+		return PortLink{}, false
+	}
+	full := 1000
+	if strings.HasPrefix(strings.ToLower(p.PortName), "fa") {
+		full = 100
+	}
+	return PortLink{SpeedMbps: p.SpeedMbps, HalfDuplex: p.HalfDuplex, Slow: p.SpeedMbps > 0 && p.SpeedMbps < full}, true
+}
+
 // Seat is one stage seat.
 type Seat struct {
 	Team    int         `json:"team"`
 	Seat    int         `json:"seat"`
 	Status  string      `json:"status"`
 	Port    *SeatPort   `json:"seat_port,omitempty"`
+	Link    *PortLink   `json:"link,omitempty"`
 	Entries []SeatEntry `json:"entries"`
 }
 
@@ -262,6 +287,9 @@ func BuildWithDiscovery(ctx context.Context, ws string, c Config, disc DiscoverR
 		}
 		p := sp
 		seats[k].Port = &p
+		if l, ok := disc.PortLinks[k]; ok {
+			seats[k].Link = &l
+		}
 	}
 	inLayout := map[int]bool{}
 	for _, t := range c.Layout.Teams {

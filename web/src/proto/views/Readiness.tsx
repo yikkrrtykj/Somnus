@@ -79,6 +79,8 @@ export function ReadinessBoard({ ws }: { ws?: string }) {
   const ready = all.filter((s) => s.readiness === "ready").length;
   const problems = ORDER.flatMap((r) => all.filter((s) => s.readiness === r));
   const allReady = problems.length === 0;
+  // An expired view says nothing about the ports now.
+  const links = players.status === "valid" ? all.filter((s) => s.linkIssue) : [];
   return (
     <div className="flex h-full min-h-0 flex-col gap-2 overflow-auto p-2" data-testid="precheck" data-ready={ready} data-total={all.length} data-status={players.status} data-discovery={discovery}>
       <header className={cn("flex flex-wrap items-center gap-x-6 gap-y-1 rounded-md border px-3 py-2", allReady ? "border-state-normal/60 bg-state-normal/10" : "border-state-critical/60 bg-state-critical/10")}>
@@ -114,6 +116,9 @@ export function ReadinessBoard({ ws }: { ws?: string }) {
         <span className="rounded border border-state-unknown/60 px-1.5 py-0.5 tabular-nums text-slate-300" data-testid="precheck-flag-source_fault" data-n={all.filter((s) => s.flags.source_fault).length}>
           {t("proto.precheck.flag.source_fault")} {all.filter((s) => s.flags.source_fault).length}
         </span>
+        <span className={cn("rounded border px-1.5 py-0.5 tabular-nums", links.length ? "border-state-degraded/60 text-state-degraded" : "border-slate-500/60 text-slate-300")} data-testid="precheck-flag-link" data-n={links.length}>
+          {t("proto.precheck.flag.link")} {links.length}
+        </span>
       </section>
       <p className="text-xs text-slate-400">{t("proto.precheck.hint")}</p>
       <p className="text-xs text-slate-500" data-testid="precheck-unverified">
@@ -144,6 +149,7 @@ export function ReadinessBoard({ ws }: { ws?: string }) {
                         data-stage={s.stage}
                         data-unverified={s.flags.unverified_port ? "true" : "false"}
                         data-source-fault={s.flags.source_fault ? "true" : "false"}
+                        data-link-issue={s.linkIssue ?? "none"}
                       >
                         <span className="text-[clamp(12px,0.9vw,22px)] font-semibold tabular-nums">{s.seat}</span>
                         <span className="w-full truncate text-[clamp(10px,0.65vw,15px)]">
@@ -193,6 +199,20 @@ export function ReadinessBoard({ ws }: { ws?: string }) {
               </tbody>
             </table>
           </div>
+        </section>
+      ) : null}
+      {links.length ? (
+        <section className="rounded-md border border-state-degraded/60 bg-bg-1 p-2" data-testid="precheck-links">
+          <h2 className="mb-1 text-sm font-semibold text-slate-100">{t("proto.precheck.linksTitle")}</h2>
+          <p className="mb-1 text-xs text-slate-400">{t("proto.precheck.linksHint")}</p>
+          <ul className="grid gap-0.5 text-xs text-slate-300">
+            {links.map((s) => (
+              <li key={`${s.team}-${s.seat}`} data-testid={`precheck-link-${s.team}-${s.seat}`}>
+                {teamName(s.team)} · {s.seat} · {s.linkIssue === "half_duplex" ? t("proto.precheck.link.half_duplex") : t("proto.precheck.link.slow", { n: s.speedMbps })}
+                {s.port ? ` · ${s.port}` : ""}
+              </li>
+            ))}
+          </ul>
         </section>
       ) : null}
     </div>

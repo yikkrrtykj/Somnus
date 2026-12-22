@@ -54,6 +54,9 @@ type DiscoverResult struct {
 	// DownPorts are seat ports whose collected ifOperStatus is known and
 	// not up, configured and ifAlias seat ports alike (B3-R2-1).
 	DownPorts map[SeatKey]bool
+	// PortLinks is what the seat ports that are up negotiated (absent when
+	// the switch did not say).
+	PortLinks map[SeatKey]PortLink
 	// ARPObservedAt is the ARP observation time of each discovered address;
 	// FDB evidence observed more than EvidenceSkewMax apart never confirms.
 	ARPObservedAt map[string]time.Time
@@ -128,6 +131,7 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 		Discovery:     "static_only",
 		Warnings:      append([]string(nil), c.Warnings...),
 		DownPorts:     map[SeatKey]bool{},
+		PortLinks:     map[SeatKey]PortLink{},
 		ARPObservedAt: map[string]time.Time{},
 	}
 	for k, v := range c.MACs {
@@ -142,10 +146,13 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 		res.SeatPorts[k] = sp
 		portByDevIf[sp.Device+"#"+strconv.Itoa(sp.IfIndex)] = k
 	}
-	markDown := func(k SeatKey, pk string, oper int) {
-		if oper != 0 && oper != 1 {
+	markLink := func(k SeatKey, pk string, dsp collect.DeviceSeatPort) {
+		if dsp.OperStatus != 0 && dsp.OperStatus != 1 {
 			downPorts[pk] = true
 			res.DownPorts[k] = true
+		}
+		if l, ok := portLink(dsp); ok {
+			res.PortLinks[k] = l
 		}
 	}
 	if seats != nil {
@@ -163,7 +170,7 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 						// The configured port is collected: same identity and
 						// the same known link-down rule as an ifAlias port.
 						res.SeatPortMeta[k] = SeatPortMeta{DeviceID: dsp.DeviceID, PortID: dsp.PortID, PortName: dsp.PortName, BootEpoch: dsp.BootEpoch}
-						markDown(k, pk, dsp.OperStatus)
+						markLink(k, pk, dsp)
 					} else {
 						res.Warnings = append(res.Warnings, fmt.Sprintf("seat_port_conflict:%d-%d", k.Team, k.Seat))
 					}
@@ -175,7 +182,7 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 				}
 				res.SeatPorts[k] = sp
 				portByDevIf[pk] = k
-				markDown(k, pk, dsp.OperStatus)
+				markLink(k, pk, dsp)
 				res.SeatPortMeta[k] = SeatPortMeta{DeviceID: dsp.DeviceID, PortID: dsp.PortID, PortName: dsp.PortName, BootEpoch: dsp.BootEpoch}
 			}
 		}

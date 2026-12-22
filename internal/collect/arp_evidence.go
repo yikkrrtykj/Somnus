@@ -40,6 +40,10 @@ type DeviceSeatPort struct {
 	// OperStatus is the IF-MIB ifOperStatus of the port at the collection
 	// (1 up; 0 not reported).
 	OperStatus int `json:"oper_status,omitempty"`
+	// SpeedMbps and HalfDuplex are what the port negotiated, read by the
+	// seat lane while the port is up (0 / false: not known).
+	SpeedMbps  int  `json:"speed_mbps,omitempty"`
+	HalfDuplex bool `json:"half_duplex,omitempty"`
 }
 
 type seatDevicePorts struct {
@@ -230,6 +234,9 @@ func (e *Engine) updateSeatPorts(ctx context.Context, ws, address string, r snmp
 		})
 	}
 	e.mu.Lock()
+	if old, ok := e.seatPorts[ws+"|"+address]; ok && old.deviceID == attr.DeviceID && old.bootEpoch == attr.Epoch {
+		keepSeatLinks(found, old.ports)
+	}
 	if len(found) == 0 {
 		delete(e.seatPorts, ws+"|"+address)
 	} else {
@@ -312,8 +319,10 @@ func (e *Engine) runSeatFDB(ctx context.Context, info sched.RunInfo, ws string, 
 	}
 	r := snmp.Collector{MaxFDBRows: e.d.MaxFDBRows}.Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapFDB: true})
 	var oper map[int]int
+	var links map[int]seatLink
 	if r.SystemOK {
 		oper = seatOperStatus(ctx, s, idx)
+		links = seatLinks(ctx, s, idx, oper)
 	}
 	u := s.Usage()
 	_ = s.Close()
@@ -325,7 +334,7 @@ func (e *Engine) runSeatFDB(ctx context.Context, info sched.RunInfo, ws string, 
 	}
 	out, attr, published := e.publishFDB(ctx, info, ws, t, r, out)
 	if published && attr.Confirmed {
-		e.updateSeatOper(ws, address, attr, oper)
+		e.updateSeatOper(ws, address, attr, oper, links)
 	}
 	return out
 }
@@ -389,10 +398,68 @@ func seatOperStatus(ctx context.Context, s *snmp.Session, idx []int) map[int]int
 	return out
 }
 
+var (
+	oidIfHighSpeed      = snmp.OID{1, 3, 6, 1, 2, 1, 31, 1, 1, 1, 15} // Mbit/s
+	oidDot3DuplexStatus = snmp.OID{1, 3, 6, 1, 2, 1, 10, 7, 2, 1, 19} // 1 unknown, 2 half, 3 full
+)
+
+// seatLink is what a seat port negotiated.
+type seatLink struct {
+	speedMbps  int
+	halfDuplex bool
+}
+
+// seatLinks GETs the speed and duplex of the seat ports that are up (a
+// port that is down has no negotiated speed). An agent without one of the
+// objects leaves that value unknown.
+func seatLinks(ctx context.Context, s *snmp.Session, idx []int, oper map[int]int) map[int]seatLink {
+	at := func(col snmp.OID, i int) snmp.OID { return append(append(snmp.OID(nil), col...), uint32(i)) }
+	var oids []snmp.OID
+	for _, i := range idx {
+		if oper[i] == 1 {
+			oids = append(oids, at(oidIfHighSpeed, i), at(oidDot3DuplexStatus, i))
+		}
+	}
+	if len(oids) == 0 {
+		return nil
+	}
+	got, _ := s.Get(ctx, oids)
+	out := map[int]seatLink{}
+	for _, i := range idx {
+		var l seatLink
+		v, answered := got[at(oidIfHighSpeed, i).String()]
+		if !answered {
+			continue
+		}
+		if n, ok := v.AsInt(); ok && n > 0 && n <= 1_000_000 {
+			l.speedMbps = int(n)
+		}
+		if n, ok := got[at(oidDot3DuplexStatus, i).String()].AsInt(); ok {
+			l.halfDuplex = n == 2
+		}
+		out[i] = l
+	}
+	return out
+}
+
+// keepSeatLinks carries the negotiated speed and duplex over an inventory
+// read, which does not read them, for ports that are still up.
+func keepSeatLinks(ports, old []DeviceSeatPort) {
+	was := make(map[string]DeviceSeatPort, len(old))
+	for _, p := range old {
+		was[p.PortID] = p
+	}
+	for i := range ports {
+		if o, ok := was[ports[i].PortID]; ok && ports[i].OperStatus == 1 && o.OperStatus == 1 && o.IfIndex == ports[i].IfIndex {
+			ports[i].SpeedMbps, ports[i].HalfDuplex = o.SpeedMbps, o.HalfDuplex
+		}
+	}
+}
+
 // updateSeatOper refreshes the recorded seat ports' ifOperStatus, only
 // while they still belong to the same confirmed device and boot epoch as
 // this run; a port whose index is no longer mapped in the epoch is left.
-func (e *Engine) updateSeatOper(ws, address string, attr snmp.FDBAttribution, oper map[int]int) {
+func (e *Engine) updateSeatOper(ws, address string, attr snmp.FDBAttribution, oper map[int]int, links map[int]seatLink) {
 	if len(oper) == 0 {
 		return
 	}
@@ -409,6 +476,11 @@ func (e *Engine) updateSeatOper(ws, address string, attr snmp.FDBAttribution, op
 			continue
 		}
 		ports[i].OperStatus = st
+		if l, ok := links[ports[i].IfIndex]; ok {
+			ports[i].SpeedMbps, ports[i].HalfDuplex = l.speedMbps, l.halfDuplex
+		} else if st != 1 {
+			ports[i].SpeedMbps, ports[i].HalfDuplex = 0, false
+		}
 	}
 	sp.ports = ports
 	e.seatPorts[ws+"|"+address] = sp

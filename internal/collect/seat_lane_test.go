@@ -61,6 +61,30 @@ func TestSeatLaneRefreshesSeatPortStatus(t *testing.T) {
 	if err != nil || len(sp) != 1 || sp[0].OperStatus != 1 {
 		t.Fatalf("seat port after the seat lane: %+v %v", sp, err)
 	}
+	if sp[0].SpeedMbps != 0 || sp[0].HalfDuplex {
+		t.Fatalf("a speed the switch did not give: %+v", sp)
+	}
+	// What the port negotiated is read with it, and kept over an inventory
+	// read; it is unknown again once the port is down.
+	tbl["1.3.6.1.2.1.31.1.1.1.15.10103"] = snmptest.Value{Type: gosnmp.Gauge32, Value: uint(100)}
+	tbl["1.3.6.1.2.1.10.7.2.1.19.10103"] = snmptest.Value{Type: gosnmp.Integer, Value: 2}
+	r.access.SetTable(tbl)
+	_ = r.engine.runSeatFDB(ctx, sched.RunInfo{}, "ws-a", tg)
+	for _, when := range []string{"seat lane", "inventory"} {
+		if sp, _ = r.engine.LookupDeviceSeatPorts(ctx, "ws-a"); len(sp) != 1 || sp[0].SpeedMbps != 100 || !sp[0].HalfDuplex {
+			t.Fatalf("after the %s: %+v", when, sp)
+		}
+		r.inventoryOnce(t, tg)
+	}
+	tbl["1.3.6.1.2.1.2.2.1.8.10103"] = snmptest.Value{Type: gosnmp.Integer, Value: 2}
+	r.access.SetTable(tbl)
+	_ = r.engine.runSeatFDB(ctx, sched.RunInfo{}, "ws-a", tg)
+	if sp, _ = r.engine.LookupDeviceSeatPorts(ctx, "ws-a"); len(sp) != 1 || sp[0].SpeedMbps != 0 || sp[0].HalfDuplex {
+		t.Fatalf("a port that is down has no speed: %+v", sp)
+	}
+	tbl["1.3.6.1.2.1.2.2.1.8.10103"] = snmptest.Value{Type: gosnmp.Integer, Value: 1}
+	r.access.SetTable(tbl)
+	_ = r.engine.runSeatFDB(ctx, sched.RunInfo{}, "ws-a", tg)
 	// With seat ports the ARP lane reads the table.
 	if out := r.engine.runSeatARP(ctx, sched.RunInfo{}, "ws-a", tg); out.Requests == 0 {
 		t.Fatalf("seat ARP lane did not read: %+v", out)
