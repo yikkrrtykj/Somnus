@@ -41,6 +41,13 @@ type DiscoverResult struct {
 	Discovery    string
 	Warnings     []string
 	EarliestExp  time.Time
+	// Alternates are, per discovered address, the other addresses the same
+	// MAC holds in ARP (a new DHCP lease while the gateway still lists the
+	// old one): same seat, not yet part of it (see chooseAddresses).
+	Alternates map[string][]Entry
+	// Candidates are the alternates to probe now, because the chosen
+	// address does not answer.
+	Candidates []Entry
 	// SkippedLinkDown counts wired candidates seen only on seat ports whose
 	// link is down (V1 skipped_link_down).
 	SkippedLinkDown int
@@ -87,6 +94,10 @@ const (
 // EvidenceSkewMax bounds the distance between the ARP observation of an
 // address and the FDB observation that places its MAC on a seat port.
 const EvidenceSkewMax = 2 * time.Minute
+
+// maxAddrsPerMAC bounds the addresses of one MAC that are told apart by
+// probing; more than that is not a player's PC.
+const maxAddrsPerMAC = 4
 
 func absDur(d time.Duration) time.Duration {
 	if d < 0 {
@@ -258,9 +269,48 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 		}
 	}
 
+	// oneAddress orders the addresses of a MAC (newest ARP first) and
+	// returns the one to try first; the others are its alternates.
+	alternates := map[string][]arpCand{}
+	oneAddress := func(cs []arpCand) arpCand {
+		sort.Slice(cs, func(i, j int) bool {
+			if !cs[i].obsAt.Equal(cs[j].obsAt) {
+				return cs[i].obsAt.After(cs[j].obsAt)
+			}
+			return cs[i].ip.Less(cs[j].ip)
+		})
+		if len(cs) > 1 {
+			alternates[cs[0].ipStr] = cs[1:]
+		}
+		return cs[0]
+	}
+	found := func(cand arpCand, e Entry) Entry {
+		e.Address = cand.ipStr
+		for _, a := range alternates[cand.ipStr] {
+			o := e
+			o.Address = a.ipStr
+			if res.Alternates == nil {
+				res.Alternates = map[string][]Entry{}
+			}
+			res.Alternates[cand.ipStr] = append(res.Alternates[cand.ipStr], o)
+		}
+		return e
+	}
+
 	staticIPs := map[string]bool{}
 	for _, s := range c.Static {
 		staticIPs[s.Address] = true
+	}
+
+	// A configured address already covers the device: none of its other
+	// addresses is discovered.
+	hasStatic := func(cs []arpCand) bool {
+		for _, c := range cs {
+			if staticIPs[c.ipStr] {
+				return true
+			}
+		}
+		return false
 	}
 
 	// Wired discovery: unambiguous confirmed ARP in wired scope + classified FDB on a seat port.
@@ -272,11 +322,13 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 	sort.Strings(wMACKeys)
 	for _, mac := range wMACKeys {
 		cs := wiredByMAC[mac]
-		if len(cs) > 1 {
+		if len(cs) > maxAddrsPerMAC {
 			res.Warnings = append(res.Warnings, "wired_mac_multiple_ips:"+mac)
 			continue
 		}
-		wiredCands = append(wiredCands, cs[0])
+		if !hasStatic(cs) {
+			wiredCands = append(wiredCands, oneAddress(cs))
+		}
 	}
 
 	pol := inventory.FDBEvidencePolicy{FDBIDs: c.FDBIDs, MaxAge: c.FDBMaxAge}
@@ -284,9 +336,6 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 	ambiguousMAC := map[string]bool{}
 	if fdb != nil && len(res.SeatPorts) > 0 {
 		for _, cand := range wiredCands {
-			if staticIPs[cand.ipStr] {
-				continue
-			}
 			locs, err := fdb.LookupFDBEvidence(ctx, ws, cand.mac, pol, now)
 			if err != nil {
 				res.Warnings = append(res.Warnings, "fdb_lookup_failed")
@@ -334,7 +383,7 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 			}
 			if len(confirmedSeats) == 1 {
 				for sk, fdbExp := range confirmedSeats {
-					res.Wired = append(res.Wired, Entry{Address: cand.ipStr, Team: sk.Team, Seat: sk.Seat, Network: NetworkWired, Source: "arp_fdb"})
+					res.Wired = append(res.Wired, found(cand, Entry{Team: sk.Team, Seat: sk.Seat, Network: NetworkWired, Source: "arp_fdb"}))
 					if confirmedOther == 0 {
 						if prev, ok := confirmedWiredMAC[cand.mac]; ok && prev != sk {
 							ambiguousMAC[cand.mac] = true
@@ -349,7 +398,7 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 			}
 			if confirmedOther == 0 && len(suspectedSeats) == 1 {
 				for sk, fdbExp := range suspectedSeats {
-					res.Wired = append(res.Wired, Entry{Address: cand.ipStr, Team: sk.Team, Seat: sk.Seat, Network: NetworkWired, Source: "arp_fdb"})
+					res.Wired = append(res.Wired, found(cand, Entry{Team: sk.Team, Seat: sk.Seat, Network: NetworkWired, Source: "arp_fdb"}))
 					res.EarliestExp = minExp(res.EarliestExp, cand.obsAt.Add(arpMaxAge))
 					res.EarliestExp = minExp(res.EarliestExp, fdbExp)
 				}
@@ -387,16 +436,16 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 		sort.Strings(wlMACKeys)
 		for _, mac := range wlMACKeys {
 			cs := wirelessByMAC[mac]
-			if len(cs) > 1 {
+			if len(cs) > maxAddrsPerMAC {
 				res.Warnings = append(res.Warnings, "wireless_mac_multiple_ips:"+mac)
 				continue
 			}
-			cand := cs[0]
-			if staticIPs[cand.ipStr] || ambiguousMAC[mac] {
+			if hasStatic(cs) || ambiguousMAC[mac] {
 				continue
 			}
+			cand := oneAddress(cs)
 			if sk, ok := macToSeat[mac]; ok {
-				res.Wireless = append(res.Wireless, Entry{Address: cand.ipStr, Team: sk.Team, Seat: sk.Seat, Network: NetworkWireless, Source: "wireless_scan"})
+				res.Wireless = append(res.Wireless, found(cand, Entry{Team: sk.Team, Seat: sk.Seat, Network: NetworkWireless, Source: "wireless_scan"}))
 				res.EarliestExp = minExp(res.EarliestExp, cand.obsAt.Add(arpMaxAge))
 			}
 		}

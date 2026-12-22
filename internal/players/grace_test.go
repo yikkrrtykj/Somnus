@@ -26,6 +26,8 @@ type gracePing struct {
 	now    *time.Time
 	srcErr string
 	res    map[string]graceRes
+	// candidate: addresses whose target was offered as a candidate.
+	candidate map[string]bool
 }
 
 type graceRes struct {
@@ -48,7 +50,7 @@ func (g *gracePing) Get(ws string) (*ping.View, bool) {
 			rtt = &v
 		}
 		out = append(out, ping.Result{Target: ping.Target{Key: infra.PlayerPingJob + "|" + addr, Job: infra.PlayerPingJob, Address: addr,
-			Team: r.team, Seat: r.seat, Network: NetworkWired, Scope: "ok"}, State: r.state, RTTms: rtt, Trend: trend})
+			Team: r.team, Seat: r.seat, Network: NetworkWired, Scope: "ok", Candidate: g.candidate[addr]}, State: r.state, RTTms: rtt, Trend: trend})
 	}
 	v := ping.NewView(ws, g.ver, 1, g.now.Add(time.Minute), out)
 	if g.srcErr != "" {

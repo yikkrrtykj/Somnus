@@ -190,6 +190,9 @@ type seenEntry struct {
 	// mac is the MAC the address had when it was found: a retained entry
 	// ends as soon as current ARP shows another MAC for the address.
 	mac string
+	// macAddrs are the addresses that MAC had then (a new lease beside the
+	// old one): only another address than these means it moved.
+	macAddrs []string
 }
 
 // okRec is the trusted success record of one identity: since is when a
@@ -381,7 +384,7 @@ func targetsEqual(a, b []ping.Target) bool {
 		return false
 	}
 	for i := range a {
-		if a[i].Key != b[i].Key || a[i].Team != b[i].Team || a[i].Seat != b[i].Seat || a[i].Network != b[i].Network {
+		if a[i].Key != b[i].Key || a[i].Team != b[i].Team || a[i].Seat != b[i].Seat || a[i].Network != b[i].Network || a[i].Candidate != b[i].Candidate {
 			return false
 		}
 	}
@@ -594,11 +597,12 @@ func (r *Runtime) Refresh(ctx context.Context) {
 		var prevResults []ping.Result
 		var srcErr string
 		if pv0, ok := r.Ping.Get(j.ws); ok {
-			prevResults, srcErr = pv0.Targets, pv0.SourceErrors[infra.PlayerPingJob]
+			prevResults, srcErr = withCandidates(pv0), pv0.SourceErrors[infra.PlayerPingJob]
 			if !pv0.ValidUntilTime().After(now) {
 				srcErr = "ping_view_expired"
 			}
 		}
+		r.chooseAddresses(j.ws, j.gen, j.cfg, &disc, prevResults, srcErr, now)
 		r.carryDiscovered(j.ws, j.gen, j.cfg, &disc, prevResults, srcErr, now)
 		if r.Store != nil {
 			pins, err := loadPins(ctx, r.Store, j.ws)
@@ -608,7 +612,7 @@ func (r *Runtime) Refresh(ctx context.Context) {
 			}
 			disc.Pins = pins
 		}
-		nextTargets := TargetsFromEntries(disc.Static, disc.Wired, disc.Wireless)
+		nextTargets := withCandidateTargets(TargetsFromEntries(disc.Static, disc.Wired, disc.Wireless), disc.Candidates)
 
 		// Occupancy check of every player target before it is offered to
 		// the Ping runtime or written to the file.
@@ -653,7 +657,7 @@ func (r *Runtime) Refresh(ctx context.Context) {
 		}
 
 		// Merge discovered seat ports and seat entries into BuildWithDiscovery.
-		v := BuildWithDiscovery(ctx, j.ws, j.cfg, disc, ping.ExpireResults(pv.Targets, pv.ValidUntilTime(), now), fdb, now)
+		v := BuildWithDiscovery(ctx, j.ws, j.cfg, disc, ping.ExpireResults(withCandidates(pv), pv.ValidUntilTime(), now), fdb, now)
 		vu := pv.ValidUntilTime()
 		if !disc.EarliestExp.IsZero() && disc.EarliestExp.Before(vu) {
 			vu = disc.EarliestExp
@@ -841,11 +845,11 @@ func (r *Runtime) carryDiscovered(ws string, gen int64, c Config, disc *Discover
 			track(e)
 		}
 	}
-	for _, e := range disc.Wired {
-		next[e.Address] = seenEntry{e: e, at: now, mac: macOf(e.Address)}
-	}
-	for _, e := range disc.Wireless {
-		next[e.Address] = seenEntry{e: e, at: now, mac: macOf(e.Address)}
+	for _, es := range [][]Entry{disc.Wired, disc.Wireless} {
+		for _, e := range es {
+			mac := macOf(e.Address)
+			next[e.Address] = seenEntry{e: e, at: now, mac: mac, macAddrs: macAt[mac]}
+		}
 	}
 	keys := make([]string, 0, len(prev))
 	for a := range prev {
@@ -883,7 +887,7 @@ func (r *Runtime) carryDiscovered(ws string, gen int64, c Config, disc *Discover
 		}
 		moved := false
 		for _, other := range macAt[p.mac] {
-			moved = moved || (p.mac != "" && other != a)
+			moved = moved || (p.mac != "" && other != a && !slices.Contains(p.macAddrs, other))
 		}
 		if moved {
 			disc.Revoked++

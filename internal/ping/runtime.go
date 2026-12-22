@@ -106,7 +106,12 @@ type View struct {
 	redKeys        map[string]int
 	redactKey      []byte
 	attribDigests  map[string]string
+	// candidates are the results of candidate targets.
+	candidates []Result
 }
+
+// Candidates are the results of candidate targets (Target.Candidate).
+func (v *View) Candidates() []Result { return v.candidates }
 
 // Body returns the serialised view.
 func (v *View) Body(identityValues bool) json.RawMessage {
@@ -959,7 +964,9 @@ func (r *Runtime) Refresh(ctx context.Context, ws string) {
 			}
 		}
 	}
+	results, candidates := splitCandidates(results)
 	validUntil = resultValidity(results, limits, validUntil, now)
+	resultValidity(candidates, limits, validUntil, now)
 
 	// Revalidate pubTargets against post-fetch result scopes before writing TargetDir.
 	scopeOK := map[string]bool{}
@@ -985,7 +992,7 @@ func (r *Runtime) Refresh(ctx context.Context, ws string) {
 	groups, anomalies := Summarize(results)
 	v := &View{Workspace: ws, ConfigGeneration: gen, ComputedAt: timefmt.Format(now), LossPct: cfg.LossPct, RTTMs: cfg.RTTMs,
 		ThresholdSource: cfg.ThresholdSource, Groups: groups, Anomalies: anomalies, Targets: results, Custom: cviews,
-		CustomEnabled: cfg.Custom.Enabled && r.o.Custom != nil, CustomRevision: customRev, SourceErrors: srcErr,
+		CustomEnabled: cfg.Custom.Enabled && r.o.Custom != nil, CustomRevision: customRev, SourceErrors: srcErr, candidates: candidates,
 		validUntil: validUntil, byKey: map[string]int{}, attribDigests: attribDigests,
 		ComputeMs: float64(time.Since(began).Microseconds()) / 1000}
 	if v.Groups == nil {
@@ -1089,6 +1096,19 @@ func (r *Runtime) applyLiveWindows(ctx context.Context, ws string, ts []Target, 
 // liveWindowLookback bounds the other Workspaces' closed windows the live
 // computation considers: older ones end before any live sample window.
 const liveWindowLookback = time.Hour
+
+// splitCandidates takes the candidate results out of all (all is reused).
+func splitCandidates(all []Result) (results, candidates []Result) {
+	results = all[:0]
+	for _, r := range all {
+		if r.Candidate {
+			candidates = append(candidates, r)
+		} else {
+			results = append(results, r)
+		}
+	}
+	return results, candidates
+}
 
 // resultValidity sets each result's ValidUntil (B3-R2-4) to the earliest
 // of the view cap, its binding validity or DNS TTL and, when it has a
@@ -2139,7 +2159,8 @@ func (v *View) ValidUntilTime() time.Time { return v.validUntil }
 // NewView builds a published view from computed results (tests of the
 // domains that read the Ping view; production views come from Refresh).
 func NewView(ws string, version, generation int64, validUntil time.Time, results []Result) *View {
-	v := &View{Workspace: ws, Version: version, ConfigGeneration: generation, Targets: results,
+	results, candidates := splitCandidates(results)
+	v := &View{Workspace: ws, Version: version, ConfigGeneration: generation, Targets: results, candidates: candidates,
 		SourceErrors: map[string]string{}, validUntil: validUntil, ValidUntil: timefmt.Format(validUntil), byKey: map[string]int{}}
 	for i, r := range results {
 		v.byKey[r.Key] = i
