@@ -555,6 +555,7 @@ const enUS: Messages = {
       notifications_disabled: "Notifications disabled at instance level",
       interrupted_in_flight: "Interrupted in flight (restart recovery)",
       lease_expired: "Delivery lease expired",
+      internet_down: "Not sent while the Internet was down (covered by the restored card)",
       transport_ambiguous: "Connection broke after the request was sent (may have been delivered; not retried)",
       lifecycle_unavailable: "Workspace lifecycle unavailable",
       channel_unavailable: "Could not read the notification settings; will retry",
