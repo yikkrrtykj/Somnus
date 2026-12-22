@@ -223,6 +223,44 @@ export function setSwitches(body: Obj, role: SwitchRole, typed: string[]): Obj {
   };
 }
 
+// ---- SNMP community --------------------------------------------------------
+
+const FIREWALL_CREDENTIAL = "v1-snmp-firewall";
+
+// The credential the switches (or the firewall) are read with. The switches
+// have one; the firewall follows it until it gets its own.
+export function snmpCredential(body: Obj, of: "switch" | "firewall"): string {
+  const { collection, targets } = parts(body);
+  const used = (firewall: boolean) => str(targets.find((t) => (t.kind === "firewall") === firewall && str(t.credential))?.credential);
+  if (of === "firewall" && used(true)) return used(true);
+  return str(obj(collection.discovery).credential) || used(false) || (Object.keys(obj(collection.credentials)).find((c) => !c.includes("firewall")) ?? DEFAULT_CREDENTIAL);
+}
+
+// How the community is set: typed on the page, kept in the server's files
+// (which the page cannot look into), the switches' own, or not at all.
+export function communityState(body: Obj, of: "switch" | "firewall"): "set" | "env" | "same" | "unset" {
+  const name = snmpCredential(body, of);
+  if (of === "firewall" && name === snmpCredential(body, "switch")) return "same";
+  const c = obj(obj(obj(body.collection).credentials)[name]);
+  const secret = obj(obj(c.community).$secret);
+  if (secret.set || secret.value) return "set";
+  // The page itself names the environment of a new configuration.
+  return str(c.community_file) || (str(c.community_env) && c.community_env !== DEFAULT_CREDENTIAL_ENV) ? "env" : "unset";
+}
+
+// withCommunity puts a typed community into the body that is saved. The
+// environment or file named before stays as it is; the typed one goes first.
+export function withCommunity(body: Obj, of: "switch" | "firewall", value: string): Obj {
+  const old = obj(body.collection);
+  const own = of === "firewall" && snmpCredential(body, of) === snmpCredential(body, "switch");
+  const name = own ? FIREWALL_CREDENTIAL : snmpCredential(body, of);
+  const credentials = obj(old.credentials);
+  const before = isObj(credentials[name]) ? credentials[name] : { version: "2c" };
+  const targets = list(old.targets).map((t) => (own && t.kind === "firewall" ? { ...t, credential: name } : t));
+  const next = { ...old, allowed_cidrs: old.allowed_cidrs ?? [], targets, credentials: { ...credentials, [name]: { ...before, community: { $secret: { value } } } } };
+  return { ...withSections(body), collection: next };
+}
+
 // ---- Firewall --------------------------------------------------------------
 
 // setFirewallVIP changes the address of the firewall everywhere it is

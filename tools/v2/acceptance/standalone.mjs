@@ -172,7 +172,7 @@ async function configure() {
     c.collection = {
       allowed_cidrs: ["127.0.0.0/8"],
       credentials: {
-        fw: { version: "2c", community_file: `${ETC}/snmp/community-fw` },
+        fw: { version: "2c", community: { $secret: { value: readFileSync(`${ETC}/snmp/community-fw`, "utf8").trim() } } },
         core: { version: "2c", community_file: `${ETC}/snmp/community-core` },
       },
       targets: [

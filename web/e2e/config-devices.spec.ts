@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { badEntries, follow, listedSwitches, serverRows, setFirewallVIP, setServerRows, setSwitches, splitAddresses, switchEntries, type Obj } from "../src/pages/devices";
+import { badEntries, communityState, follow, listedSwitches, serverRows, setFirewallVIP, setServerRows, setSwitches, splitAddresses, switchEntries, withCommunity, type Obj } from "../src/pages/devices";
 
 // A device is filled in once on its page. Pure rules, no browser.
 
@@ -138,4 +138,28 @@ test("firewall and lines: the address is typed once, entries under the old one g
   expect(after.monitor.targets.some((p: Any) => p.job === "infra-isp-ping")).toBe(false);
   expect(after.monitor.targets.length).toBe(6);
   expect([...listedSwitches(imported).keys()]).toEqual(["10.0.0.1", "10.0.0.31"]);
+});
+
+test("SNMP community: one for the switches, the firewall follows it until it gets its own", () => {
+  const word = { $secret: { value: "word" } };
+  expect(communityState(imported, "switch")).toBe("env");
+  expect(communityState(imported, "firewall")).toBe("same");
+  const one = clone(withCommunity(imported, "switch", "word"));
+  // The environment named before stays as the fallback.
+  expect(one.collection.credentials).toEqual({ "v1-snmp": { version: "2c", community_env: "X", community: word } });
+  expect(one.collection.targets).toEqual((imported.collection as Any).targets);
+  expect(communityState(one, "switch")).toBe("set");
+  expect(communityState(one, "firewall")).toBe("same");
+  const two = clone(withCommunity(one, "firewall", "wall"));
+  expect(two.collection.credentials["v1-snmp-firewall"]).toEqual({ version: "2c", community: { $secret: { value: "wall" } } });
+  expect(two.collection.targets.map((t: Any) => t.credential)).toEqual(["v1-snmp", "v1-snmp", "v1-snmp-firewall"]);
+  expect(two.collection.discovery.credential).toBe("v1-snmp");
+  expect(communityState(two, "firewall")).toBe("set");
+  // Typed again: the same place.
+  expect(Object.keys(clone(withCommunity(two, "firewall", "new")).collection.credentials)).toEqual(["v1-snmp", "v1-snmp-firewall"]);
+  // Before any switch: the ones added later are read with it.
+  const first = clone(setSwitches(withCommunity({}, "switch", "word"), "core", ["10.0.0.1"]));
+  expect(first.collection.targets[0].credential).toBe("v1-snmp");
+  expect(first.collection.credentials).toEqual({ "v1-snmp": { version: "2c", community: word } });
+  expect(communityState(setSwitches({}, "core", ["10.0.0.1"]), "switch")).toBe("unset");
 });

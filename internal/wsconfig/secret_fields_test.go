@@ -85,3 +85,46 @@ func mustJSON(t *testing.T, v any) []byte {
 	}
 	return b
 }
+
+// The SNMP community is a credential like the others: a bare one is
+// refused, a sealed one opens for the collection check, and a credential
+// with none at all is named as such.
+func TestSNMPCommunityIsASecretField(t *testing.T) {
+	ctx := context.Background()
+	f := newFx(t)
+	coll := func(community any) []byte {
+		return body(t, func(m map[string]any) {
+			cred := map[string]any{"version": "2c"}
+			if community != nil {
+				cred["community"] = community
+			}
+			m["collection"] = map[string]any{"allowed_cidrs": []string{"192.0.2.0/24"}, "credentials": map[string]any{"sw/1": cred},
+				"targets": []any{map[string]any{"address": "192.0.2.1", "kind": "switch", "role": "core", "credential": "sw/1", "capabilities": []string{"ifmib"}}}}
+		})
+	}
+	_, err := f.svc.SaveDraft(ctx, f.g(), "ev", wsconfig.SaveDraftRequest{Body: coll("PLAIN-COMMUNITY")})
+	var ae *apperr.Error
+	if !errors.As(err, &ae) || ae.Reason != wsconfig.ReasonSecretPlaintext || !strings.Contains(string(mustJSON(t, ae.Params)), "/collection/credentials/sw~11/community") {
+		t.Fatalf("bare community: %v", err)
+	}
+	d, err := f.svc.SaveDraft(ctx, f.g(), "ev", wsconfig.SaveDraftRequest{Body: coll(map[string]any{"$secret": map[string]any{"value": "PLAIN-COMMUNITY"}})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw := string(mustJSON(t, d)); strings.Contains(raw, "PLAIN-COMMUNITY") || !strings.Contains(raw, `"set":true`) {
+		t.Fatalf("draft: %s", raw)
+	}
+
+	cand := wsconfig.Default()
+	cand.Collection = json.RawMessage(`{"allowed_cidrs":["192.0.2.0/24"],"credentials":{"sw":{"version":"2c"}},"targets":[{"address":"192.0.2.1","kind":"switch","role":"core","credential":"sw","capabilities":["ifmib"]}]}`)
+	r := wsconfig.Preflight("ev", wsconfig.Default(), 0, 0, cand, wsconfig.Evidence{}, time.Now())
+	for _, c := range r.Checks {
+		if c.ID == "collection" {
+			if c.Status != wsconfig.CheckFail || c.Reason != wsconfig.ReasonCommunityMissing {
+				t.Fatalf("%+v", c)
+			}
+			return
+		}
+	}
+	t.Fatal("no collection check")
+}

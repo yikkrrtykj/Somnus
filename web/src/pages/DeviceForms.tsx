@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import type { PingView } from "@/live/infra";
 import { domainView, useLive, useNow } from "@/live/live";
 import { Num, Section, getAt, type FormProps } from "./ConfigForms";
-import { badEntries, listedSwitches, serverRows, setServerRows, setSwitches, span, splitAddresses, switchEntries, isAddress, type Obj, type ServerRow, type SwitchRole } from "./devices";
+import { badEntries, communityState, listedSwitches, serverRows, setServerRows, setSwitches, span, splitAddresses, switchEntries, isAddress, type Obj, type ServerRow, type SwitchRole } from "./devices";
 
 // Switches and servers: each is filled in once (devices.ts), and what was
 // found of it is shown beside the box.
@@ -82,7 +82,34 @@ function DeviceList({ devices }: { devices: Device[] }) {
   );
 }
 
-export function SwitchesForm({ ws, applied, ...p }: FormProps & { ws: string; applied: Obj }) {
+// The SNMP community is write-only: the box is empty, and what is typed
+// goes out sealed with the next save.
+export function CommunityInput({ body, of, value, onChange, disabled }: { body: Obj; of: "switch" | "firewall"; value: string; onChange: (v: string) => void; disabled?: boolean }) {
+  const { t } = useTranslation();
+  const state = communityState(body, of);
+  const hint = { set: t("config.sw.communitySet"), env: t("config.sw.communityEnv"), same: t("config.sw.fwCommunitySame"), unset: t("config.sw.communityUnset") }[state];
+  return (
+    <>
+      <input
+        type="password"
+        autoComplete="new-password"
+        maxLength={255}
+        className={cn(input, "max-w-72")}
+        value={value}
+        disabled={disabled}
+        aria-label={t("config.sw.community")}
+        onChange={(e) => onChange(e.target.value)}
+        data-testid={`form-community-${of}`}
+        data-state={state}
+      />
+      <p className={cn("pt-1 text-xs", state === "unset" && !value ? "text-state-degraded" : "text-slate-400")} data-testid={`form-community-${of}-hint`}>
+        {hint}
+      </p>
+    </>
+  );
+}
+
+export function SwitchesForm({ ws, applied, community, ...p }: FormProps & { ws: string; applied: Obj; community: ReactNode }) {
   const { t } = useTranslation();
   const now = useNow();
   const pings = domainView<PingView>(useLive(ws), "ping", now).body?.targets ?? [];
@@ -132,6 +159,13 @@ export function SwitchesForm({ ws, applied, ...p }: FormProps & { ws: string; ap
   return (
     <section data-testid="form-switches">
       <p className="pb-3 text-sm text-slate-400">{t("config.sw.note")}</p>
+      <div className="grid gap-x-8 gap-y-2 border-t border-bg-3 py-3 sm:grid-cols-[18rem_minmax(0,1fr)]">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-100">{t("config.sw.community")}</h3>
+          <p className="text-xs text-slate-400">{t("config.sw.communityNote")}</p>
+        </div>
+        <div className="min-w-0">{community}</div>
+      </div>
       {box("core")}
       {box("stage")}
       {box("access")}

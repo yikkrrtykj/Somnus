@@ -183,3 +183,26 @@ test("switches are filled in once, by place; half typed addresses move nothing",
   expect((await read()).collection.discovery).toBeUndefined();
   await ctx.close();
 });
+
+test("SNMP community: typed on the switches page, saved sealed, never shown", async ({ browser }) => {
+  const word = "E2E-WRITEONLY-COMMUNITY";
+  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await signIn(page, "/#/admin?tab=config&mod=switches");
+  await page.getByTestId("new-draft").click();
+  const box = page.getByTestId("form-community-switch");
+  await expect(box).toBeEnabled();
+  await expect(box).toHaveAttribute("type", "password");
+  await box.fill(word);
+  await openModule(page, "json");
+  await expect(page.getByTestId("draft-body")).not.toHaveValue(new RegExp(word));
+  await page.getByTestId("save-draft").click();
+  await expect(page.getByTestId("draft-body")).toHaveValue(/"community": \{\s*"\$secret": \{\s*"set": true/);
+  await expect(page.locator("body")).not.toContainText(word);
+  await page.getByTestId("config-mod-switches").click();
+  await expect(box).toHaveValue("");
+  await expect(box).toHaveAttribute("data-state", "set");
+  await openModule(page, "credentials");
+  await expect(page.getByTestId("secret-snmp")).toHaveAttribute("data-set", "true");
+  await ctx.close();
+});

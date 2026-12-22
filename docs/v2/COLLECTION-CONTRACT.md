@@ -93,6 +93,8 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 - `wireless`：控制器（unifi job 的 `instance`）、1–16 个站点、1–32 个 AP 网段（IPv4，/8 或更长，主机位为 0）为必填。一个（控制器，站点）只属于一个 Workspace；冲突时两边都为 `scope_conflict`。
 - 配置中不能给出 AP 目标路径。每个 Workspace 的文件固定为 `ap-targets-<sha256(ws) 前 8 字节>.json`。
 
+**SNMP 团体字**：`credentials.<名称>` 可以用 `community`（页面填写的秘密字段，封存在配置里，只能通过配置事务写入，采集文件里不接受）、`community_env` 或 `community_file`；`community` 优先，后两者作后备。三者都没有时预检报 `snmp_community_missing`。Standalone 下，填写的团体字另写入 `DATA/snmp/auth.yml`（`0600`），每个凭据一个 auth（`<workspace>/<凭据名>`），并让 SNMP Exporter 重新读取；发布的 SNMP 目标带 `__meta_snmp_auth`，没有填写的凭据不带，仍用 `/etc` 里的 `global`。只在 infra 段出现的设备，防火墙类用防火墙的凭据，其余用找交换机的凭据。
+
 **按网段自动找交换机**（`internal/discover`，对应 V1 `SWITCH_DISCOVERY_RANGE`）：采集段的 `discovery` 给出 `ranges`、`stage_ranges`、`credential` 和可选的 `role`（`ranges` 里找到的角色：`access` 默认，或 `stage`）。`stage_ranges` 里找到的是舞台交换机；同一地址写在两处时算舞台。
 - 两个列表的每项是单个 IPv4、末段范围（`10.20.0.10-40`）、完整范围或 CIDR，合计最多 1024 个地址。网段没有内置默认值，换场地只改这里；网段内的地址不需要再写进 `allowed_cidrs`。
 - 应用后立即查找，之后每 5 min 一轮。每个地址只发一次 SNMP 身份请求（1 s 超时，丢包重发一次，32 个并发），判断规则与 V1 `classify_identity` 相同。

@@ -93,6 +93,7 @@ type App struct {
 	dhcpWatch       dhcpWatch
 	infraPingDir    *ping.InfraTargetDir
 	snmpTargetDir   *infra.SNMPTargetDir
+	exporterAuth    *exporterAuthFile
 	windowSync      func(context.Context, []ping.Config, time.Time) error
 	activeCheck     collect.WorkspaceChecker // replaces the store status read (tests)
 	invCache        versionCache
@@ -213,6 +214,9 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 				return nil, err
 			}
 			a.snmpTargetDir = snmpDir
+			if snmpDir != nil && cfg.SNMPExporter != "" {
+				a.exporterAuth = newExporterAuthFile(cfg.DataDir, cfg.SNMPExporter)
+			}
 			a.Answered = infra.NewAnswered(filepath.Join(cfg.DataDir, "ping_answered.json"))
 			a.Infra = infra.NewRuntime(infra.Options{Reader: infraClient, History: historyClient, Store: infra.InventoryStore{Store: store},
 				Attributor: infra.StoreAttributor{Store: store}, Answered: a.Answered, TargetDir: targetDir,

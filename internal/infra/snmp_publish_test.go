@@ -49,7 +49,7 @@ func TestSNMPTargetDirPublishAndCleanup(t *testing.T) {
 			}},
 		},
 	}
-	if err := dir.Sync(cfgs); err != nil {
+	if err := dir.Sync(cfgs, nil); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := os.ReadDir(sub)
@@ -70,7 +70,7 @@ func TestSNMPTargetDirPublishAndCleanup(t *testing.T) {
 	}
 
 	// Clearing active Workspaces removes all managed files.
-	if err := dir.Sync(nil); err != nil {
+	if err := dir.Sync(nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	entries, err = os.ReadDir(sub)
@@ -115,17 +115,50 @@ func TestSNMPTargetDirScrapesSharedDeviceOnce(t *testing.T) {
 		}
 		return n
 	}
-	if err := dir.Sync([]infra.Config{cfg("ws-b", "core-b"), cfg("ws-a", "core-a")}); err != nil {
+	if err := dir.Sync([]infra.Config{cfg("ws-b", "core-b"), cfg("ws-a", "core-a")}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := count(); got["192.0.2.1@ws-a"] != 1 || got["192.0.2.1@ws-b"] != 0 || got["192.0.2.2@ws-a"] != 1 || got["192.0.2.3@ws-b"] != 1 {
 		t.Fatalf("shared device must be published once, by ws-a: %v", got)
 	}
-	if err := dir.Sync([]infra.Config{cfg("ws-b", "core-b")}); err != nil {
+	if err := dir.Sync([]infra.Config{cfg("ws-b", "core-b")}, nil); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(dir.FilePath("infra-switch-resources", "ws-b"))
 	if err != nil || !strings.Contains(string(raw), `"192.0.2.1"`) {
 		t.Fatalf("ws-b must take over the shared device: err=%v body=%s", err, raw)
+	}
+}
+
+// A community typed on the page reaches the exporter as a named auth: the
+// target carries the name, and one without a name keeps the job's default.
+func TestSNMPTargetDirNamesTheAuth(t *testing.T) {
+	sub := filepath.Join(t.TempDir(), "snmp")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := infra.OpenSNMPTargetDir(sub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := infra.Config{WorkspaceID: "ws-a",
+		Firewall:  &infra.Firewall{Name: "fw", VIP: "192.0.2.2"},
+		Resources: []infra.Resource{{ID: "res:core", ResourceFile: infra.ResourceFile{Name: "core", Address: "192.0.2.1", Vendor: "cisco"}}}}
+	auth := func(ws, address string, firewall bool) string {
+		if ws == "ws-a" && firewall && address == "192.0.2.2" {
+			return "ws-a/fw"
+		}
+		return ""
+	}
+	if err := dir.Sync([]infra.Config{cfg}, auth); err != nil {
+		t.Fatal(err)
+	}
+	fw, err := os.ReadFile(dir.FilePath("firewall-snmp", "ws-a"))
+	if err != nil || !strings.Contains(string(fw), `"__meta_snmp_auth": "ws-a/fw"`) && !strings.Contains(string(fw), `"__meta_snmp_auth":"ws-a/fw"`) {
+		t.Fatalf("firewall target without its auth: %v %s", err, fw)
+	}
+	res, err := os.ReadFile(dir.FilePath("infra-switch-resources", "ws-a"))
+	if err != nil || strings.Contains(string(res), "__meta_snmp_auth") {
+		t.Fatalf("default auth expected: %v %s", err, res)
 	}
 }

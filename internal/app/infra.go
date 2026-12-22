@@ -51,7 +51,15 @@ func (a *App) applyInfraFile(ctx context.Context) {
 	}
 	a.Infra.Apply(keep)
 	if a.snmpTargetDir != nil {
-		if err := a.snmpTargetDir.Sync(keep.Workspaces); err != nil {
+		auth := func(string, string, bool) string { return "" }
+		if a.exporterAuth != nil {
+			auths, byWS := a.exporterAuths(managed)
+			if err := a.exporterAuth.apply(ctx, auths); err != nil {
+				a.Logger.Warn("snmp exporter credentials not applied; trying again", "error", err.Error())
+			}
+			auth = func(ws, address string, firewall bool) string { return byWS[ws].forAddress(address, firewall) }
+		}
+		if err := a.snmpTargetDir.Sync(keep.Workspaces, auth); err != nil {
 			a.Logger.Warn("standalone snmp target publish failed", "error", err.Error())
 		}
 	}

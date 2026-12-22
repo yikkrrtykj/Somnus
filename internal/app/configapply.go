@@ -176,7 +176,7 @@ func (a *App) composeCollection(file collect.Plan, managed map[string]wsconfig.M
 			}
 			wf.ID = ws
 			wsconfig.DeriveCollection(&wf)
-			return collect.ValidateWorkspace(wf, collect.OSEnv())
+			return collect.ValidateWorkspace(wf, a.collectEnv())
 		})
 	return collect.Plan{Workspaces: ws}, revs, errs
 }
@@ -442,7 +442,7 @@ func (a *App) newConfig() {
 		}
 	}
 	a.Exec = &wsconfig.Executor{Store: a.Store, Audit: a.Auth.SystemAudit, OnRevision: onRevision}
-	a.ConfigSvc = &wsconfig.Service{Store: a.Store, Sealer: a.sealer(), Env: collect.OSEnv(), Kick: a.Exec.Kick, OnRevision: onRevision}
+	a.ConfigSvc = &wsconfig.Service{Store: a.Store, Sealer: a.sealer(), Env: a.collectEnv(), Kick: a.Exec.Kick, OnRevision: onRevision}
 	// The import gate decides before any side effect of the transition: a
 	// refused enable reports the import operation's real state (the
 	// in-flight cancellation below would otherwise be seen as "failed").
