@@ -881,11 +881,11 @@ func (s *Service) Apply(ctx context.Context, g Guard, ws string, req ApplyReques
 		if d.BaseRevision != act.Revision {
 			return conflictTx(ctx, tx, ws, d.BaseRevision, act.Revision)
 		}
-		var pfDigest, pfEvidence, pfExpires string
+		var pfDigest, pfEvidence, pfExpires, pfResult string
 		var pfBase, pfOK int
 		var pfGen int64
-		err = tx.QueryRowContext(ctx, `SELECT candidate_digest, base_revision, generation, evidence_digest, ok, expires_at FROM config_preflights WHERE workspace_id=? AND id=? AND draft_id=?`,
-			ws, req.PreflightID, req.DraftID).Scan(&pfDigest, &pfBase, &pfGen, &pfEvidence, &pfOK, &pfExpires)
+		err = tx.QueryRowContext(ctx, `SELECT candidate_digest, base_revision, generation, evidence_digest, ok, expires_at, result FROM config_preflights WHERE workspace_id=? AND id=? AND draft_id=?`,
+			ws, req.PreflightID, req.DraftID).Scan(&pfDigest, &pfBase, &pfGen, &pfEvidence, &pfOK, &pfExpires, &pfResult)
 		if errors.Is(err, sql.ErrNoRows) {
 			return apperr.Reasoned(apperr.CodeConflict, ReasonPreflightRequired, "no pre-flight for this draft", nil)
 		}
@@ -906,8 +906,15 @@ func (s *Service) Apply(ctx context.Context, g Guard, ws string, req ApplyReques
 		if err != nil {
 			return err
 		}
-		if ev.Digest() != pfEvidence {
-			return apperr.Reasoned(apperr.CodeConflict, ReasonPreflightStale, "the evidence changed since the pre-flight", nil)
+		rechecked := ev.Digest() != pfEvidence
+		if rechecked {
+			// Something moved since the pre-flight (on site a player coming
+			// online is enough). Only a change that matters to this draft
+			// refuses it: the same checks run again on the evidence of this
+			// transaction.
+			if err := recheckTx(ctx, tx, ws, req.DraftID, pfResult, Preflight(ws, base, act.Revision, lc.Generation, cand, ev, now), cand); err != nil {
+				return err
+			}
 		}
 		diff, err := Compute(base, cand)
 		if err != nil {
@@ -924,6 +931,9 @@ func (s *Service) Apply(ctx context.Context, g Guard, ws string, req ApplyReques
 		}
 		details := map[string]any{
 			"from_revision": act.Revision, "to_revision": next, "sections": diff.Sections, "changes": diff.Total, "modules": modules}
+		if rechecked {
+			details["preflight_rechecked"] = true
+		}
 		superseded, err := supersedeUnconfirmedTx(ctx, tx, ws, now)
 		if err != nil {
 			return err
@@ -958,23 +968,55 @@ func (s *Service) Apply(ctx context.Context, g Guard, ws string, req ApplyReques
 	return op, repeated, err
 }
 
-// ReasonSupersededUnconfirmed: an operation whose verification stayed
-// unconfirmed after every recheck was replaced by a newer Apply.
+// recheckTx compares now, the pre-flight run again inside the Apply
+// transaction, with the stored result the operator saw. It refuses the
+// Apply when a check fails now, or reports anything the operator was not
+// shown (a new warning); otherwise the old result still holds.
+func recheckTx(ctx context.Context, tx *sql.Tx, ws, draftID, stored string, now Result, cand Aggregate) error {
+	stale := apperr.Reasoned(apperr.CodeConflict, ReasonPreflightStale, "the evidence changed since the pre-flight", nil)
+	if err := importReviewTx(ctx, tx, ws, draftID, cand, &now); err != nil {
+		return err
+	}
+	if !now.OK {
+		return stale
+	}
+	var seen Result
+	if err := json.Unmarshal([]byte(stored), &seen); err != nil {
+		return stale
+	}
+	shown := map[string]bool{}
+	key := func(c Check) string {
+		b, _ := json.Marshal(c)
+		return string(b)
+	}
+	for _, c := range seen.Checks {
+		shown[key(c)] = true
+	}
+	for _, c := range now.Checks {
+		if c.Status != CheckPass && !shown[key(c)] {
+			return stale
+		}
+	}
+	return nil
+}
+
+// ReasonSupersededUnconfirmed: an operation whose verification timed out
+// without evidence either way was replaced by a newer Apply.
 const ReasonSupersededUnconfirmed = "superseded_unconfirmed"
 
 // supersedeUnconfirmedTx ends the Workspace's unconfirmed operation (Pending
-// with reason verification_unconfirmed: every bounded recheck is spent and
-// no further check is scheduled) so that a new Apply can proceed. Without
-// it the operation holds the one-in-flight slot forever, and the only exit
-// would be deactivating the Workspace, exactly when a corrected
-// configuration is most needed. It is closed as Failed with a distinct
-// reason and without a recovery: no evidence ever said it failed, and the
-// new Apply replaces its revision. An operation still inside its
-// verification window or recheck backoff keeps blocking as before.
+// past its verification window: rechecks still scheduled, or all of them
+// spent) so that a new Apply can proceed. Without it the operation holds
+// the one-in-flight slot for the 15 minutes of rechecks or forever, exactly
+// when a corrected configuration is most needed: a wrong address never
+// gets a sample, so it always ends here. It is closed as Failed with a
+// distinct reason and without a recovery: no evidence ever said it failed,
+// and the new Apply replaces its revision. An operation still loading or
+// inside its verification window keeps blocking.
 func supersedeUnconfirmedTx(ctx context.Context, tx *sql.Tx, ws string, now time.Time) (string, error) {
 	var id string
-	err := tx.QueryRowContext(ctx, `SELECT id FROM config_operations WHERE workspace_id=? AND state=? AND error_reason=?`,
-		ws, OpPending, ReasonVerificationUnconfirmed).Scan(&id)
+	err := tx.QueryRowContext(ctx, `SELECT id FROM config_operations WHERE workspace_id=? AND state=? AND error_reason IN (?, ?)`,
+		ws, OpPending, ReasonVerificationTimeout, ReasonVerificationUnconfirmed).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

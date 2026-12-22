@@ -167,6 +167,9 @@ func (a *App) runMonitor(ctx context.Context) {
 	wg.Go(func() { a.Topology.Run(ctx, time.Second) })
 	wg.Go(func() { a.runHealth(ctx) })
 	wg.Go(func() { a.runLive(ctx) })
+	if a.Collection != nil {
+		wg.Go(func() { a.runCollectionResume(ctx) })
+	}
 	tick := time.NewTicker(a.Config.CollectionReloadInterval.D())
 	defer tick.Stop()
 	for {

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -111,6 +112,7 @@ type fakeCisco struct {
 	neg      atomic.Int32 // option replies received
 	hang     bool
 	dropOn   string // close the session when this command is sent
+	stallOn  string // never answer this command
 }
 
 func startCisco(t *testing.T, f *fakeCisco) string {
@@ -195,6 +197,10 @@ func (f *fakeCisco) serve(c net.Conn) {
 			continue
 		}
 		if f.dropOn != "" && cmd == f.dropOn {
+			return
+		}
+		if f.stallOn != "" && cmd == f.stallOn {
+			line()
 			return
 		}
 		out, ok := f.outputs[cmd]
@@ -563,5 +569,28 @@ func TestCiscoExcludedExpansionIsBounded(t *testing.T) {
 	}
 	if out, complete := parseCiscoExcluded("ip dhcp excluded-address 10.0.0.1 10.0.0.9\nip dhcp excluded-address 10.0.0.5"); !complete || len(out) != 9 {
 		t.Fatalf("small exclusion: complete=%v %v", complete, out)
+	}
+}
+
+// A command after the pools that times out costs its own column only.
+func TestCiscoDashboardKeepsPoolsWhenALaterCommandStalls(t *testing.T) {
+	read := func(stallOn string) (Dashboard, error) {
+		f := &fakeCisco{password: "pw", enable: "en", outputs: ciscoOutputs(t), stallOn: stallOn}
+		return cisco{cfg: ciscoCfg(startCisco(t, f)), dial: (&net.Dialer{}).DialContext, step: 300 * time.Millisecond}.Dashboard(context.Background())
+	}
+	d, err := read(CiscoConfigCommand)
+	if err != nil || len(d.Pools) == 0 || d.Statistics == nil || len(d.Conflicts) == 0 {
+		t.Fatalf("%+v %v", d, err)
+	}
+	if len(d.Warnings) != 1 || d.Warnings[0] != "failed:"+CiscoConfigCommand || !slices.Contains(d.Pools[0].Unknown, "excluded_addresses") {
+		t.Fatalf("warnings %v, unknown %v", d.Warnings, d.Pools[0].Unknown)
+	}
+	// Once the session is out of step nothing more is asked of it.
+	if d, err = read("show ip dhcp conflict"); err != nil || len(d.Pools) == 0 || len(d.Warnings) != 3 || d.Statistics != nil {
+		t.Fatalf("%+v %v", d.Warnings, err)
+	}
+	// Without the pools there is nothing to show.
+	if _, err = read("show ip dhcp pool"); err == nil {
+		t.Fatal("no error without pools")
 	}
 }

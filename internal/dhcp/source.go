@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -257,21 +258,34 @@ func (c cisco) Dashboard(ctx context.Context) (Dashboard, error) {
 	}
 	d := Dashboard{Kind: c.cfg.Kind, Warnings: []string{}}
 	optional := map[string]string{}
+	failed := false
 	for _, kv := range [][2]string{{"conflicts", "show ip dhcp conflict"}, {"statistics", "show ip dhcp server statistics"},
 		{"config", CiscoConfigCommand}} {
-		out, err := s.command(kv[1])
-		if err != nil {
-			return Dashboard{}, err
+		// The pools are already read: a later command that times out (a
+		// large stack builds its configuration for longer than a step)
+		// only costs its own column. The session is out of step after a
+		// failure, so the remaining commands are not sent.
+		var out string
+		if !failed {
+			out, err = s.command(kv[1])
+			if failed = err != nil; failed && errors.Is(ctx.Err(), context.Canceled) {
+				return Dashboard{}, err
+			}
 		}
-		if unsupported.MatchString(out) {
-			d.Warnings = append(d.Warnings, "unsupported:"+kv[1])
-			out = ""
+		switch {
+		case failed:
+			d.Warnings, out = append(d.Warnings, "failed:"+kv[1]), ""
+		case unsupported.MatchString(out):
+			d.Warnings, out = append(d.Warnings, "unsupported:"+kv[1]), ""
 		}
 		optional[kv[0]] = out
 	}
 	d.Pools = ParseCiscoPools(poolOut)
 	d.Conflicts = ParseCiscoConflicts(optional["conflicts"])
-	if !slices.Contains(d.Warnings, "unsupported:show ip dhcp server statistics") {
+	missing := func(cmd string) bool {
+		return slices.Contains(d.Warnings, "unsupported:"+cmd) || slices.Contains(d.Warnings, "failed:"+cmd)
+	}
+	if !missing("show ip dhcp server statistics") {
 		st := ParseCiscoStatistics(optional["statistics"])
 		d.Statistics = &st
 	}
@@ -284,13 +298,11 @@ func (c cisco) Dashboard(ctx context.Context) (Dashboard, error) {
 	if !complete {
 		MarkPoolsUnknown(d.Pools, "excluded_addresses")
 	}
-	for _, w := range d.Warnings {
-		switch w {
-		case "unsupported:show ip dhcp conflict":
-			MarkPoolsUnknown(d.Pools, "conflicts")
-		case "unsupported:" + CiscoConfigCommand:
-			MarkPoolsUnknown(d.Pools, "excluded_addresses")
-		}
+	if missing("show ip dhcp conflict") {
+		MarkPoolsUnknown(d.Pools, "conflicts")
+	}
+	if missing(CiscoConfigCommand) {
+		MarkPoolsUnknown(d.Pools, "excluded_addresses")
 	}
 	d.Summary = summarize(d.Pools, d.Conflicts)
 	return d, nil

@@ -234,6 +234,7 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 	if a.Topology != nil && a.Collection != nil {
 		a.Topology.ARP = a.Collection
 		a.Topology.FDB = a.Collection
+		a.Topology.PortStates = a.collectedPortStates
 	}
 	a.newConfig()
 	a.newDiagnostics()
@@ -495,6 +496,14 @@ func (a *App) prune(ctx context.Context) {
 		if _, err := a.Notify.Prune(ctx, ws.ID, a.Config.AlertMaxRows); err != nil {
 			a.Logger.Warn("alert retention failed", "workspace", ws.ID, "error", err.Error())
 		}
+		if n, err := a.Inventory.PruneHistory(ctx, ws.ID); err != nil {
+			a.Logger.Warn("inventory history retention failed", "workspace", ws.ID, "error", err.Error())
+		} else if n > 0 {
+			a.Logger.Info("inventory history retention", "workspace", ws.ID, "pruned_rows", n)
+		}
+	}
+	if _, err := ping.PruneWindows(ctx, a.Store, time.Now()); err != nil {
+		a.Logger.Warn("ping window retention failed", "error", err.Error())
 	}
 	if a.Syslog != nil {
 		if err := a.Syslog.Store.Prune(ctx, time.Now()); err != nil {

@@ -502,6 +502,7 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, rc *requestC
 	defer hb.Stop()
 	rv := time.NewTicker(o.Revalidate)
 	defer rv.Stop()
+	touched := s.now()
 	var deadline <-chan time.Time
 	if o.MaxStreamSeconds > 0 {
 		t := time.NewTimer(time.Duration(o.MaxStreamSeconds) * time.Second)
@@ -559,6 +560,14 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, rc *requestC
 				s.sse.revoked.Add(1)
 				_ = sw.sendRevoked()
 				return nil
+			}
+			// An open stream is use of the session: a background tab makes
+			// no other request.
+			if now := s.now(); s.deps.Auth != nil && now.Sub(touched) >= time.Minute {
+				touched = now
+				if err := s.deps.Auth.Touch(ctx, rc.principal); err != nil {
+					s.deps.Logger.Warn("session activity not recorded", "error", err.Error())
+				}
 			}
 		}
 	}
