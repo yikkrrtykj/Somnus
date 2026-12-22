@@ -6,7 +6,7 @@
     {"id": "event-live", "route": "#/event", "source": "web/src/App.tsx EventView → proto/views/Bigscreen.tsx TournamentScreen", "data": ["live: tournament, players, event_wan, infra summary", "GET /api/v2/workspaces/{ws}/live"], "roles": "all"},
     {"id": "event-precheck", "route": "#/event?mode=precheck", "source": "proto/views/Readiness.tsx", "data": ["live: players, tournament"], "roles": "all"},
     {"id": "screen-tournament", "route": "#/screen/tournament?ws=&lang=", "source": "App.tsx Screen → Bigscreen.tsx", "data": ["live: tournament, players, event_wan"], "roles": "signed-in"},
-    {"id": "screen-infra", "route": "#/screen/infra?ws=&lang=", "source": "App.tsx Screen → proto/views/Infra.tsx (screen)", "data": ["live: infra, ping"], "roles": "signed-in"},
+    {"id": "screen-infra", "route": "#/screen/infra?ws=&lang=", "source": "App.tsx Screen → proto/views/InfraWall.tsx", "data": ["live: infra, ping"], "roles": "signed-in"},
     {"id": "screen-ping", "route": "#/screen/ping?ws=&lang=", "source": "App.tsx Screen → proto/views/Ping.tsx (screen)", "data": ["live: ping"], "roles": "signed-in"},
     {"id": "home", "route": "#/home", "source": "proto/views/Home.tsx", "data": ["live: infra, ping (unreachable devices only)", "GET …/alerts"], "roles": "all"},
     {"id": "infra", "route": "#/diag?tool=infra", "source": "proto/views/Infra.tsx", "data": ["live: infra (wan, ha, gateways, resources, remote_ob, business_vlan, wireless), ping", "GET /api/v2/workspaces/{ws}/infra/wan/history"], "roles": "all"},

@@ -721,6 +721,26 @@ test("infra and Ping fullscreen screens: no navigation, LIVE locked, no overflow
   await ctx.close();
 });
 
+test("infrastructure screen: the slow switch first among its neighbours, the server that is down first and red with its address, no empty cells for what is not configured", async ({ browser }) => {
+  const { ctx, page } = await open(browser, "1080p", "zh-CN");
+  await page.goto("/#/screen/infra?ws=demo");
+  const switches = page.getByTestId("wall-switches");
+  await expect(switches).toContainText("1 台变慢");
+  const order = await switches.locator("[data-testid^=device-][data-state]").evaluateAll((els) => els.map((e) => [e.textContent, e.getAttribute("data-state")]));
+  expect(order[0]?.[0]).toContain("stage-b");
+  expect(order[0]?.[1]).toBe("degraded");
+  await expect(page.getByTestId("wall-down")).toHaveCount(0);
+  const first = page.getByTestId("wall-gateways").locator("tbody tr").first();
+  await expect(first).toContainText("log-server");
+  await expect(first).toContainText("192.0.2.60");
+  await expect(first).toHaveAttribute("data-state", "critical");
+  // Two lines, no VLAN and no tunnel configured: two cells.
+  await expect(page.getByTestId("wall-traffic").locator("section")).toHaveCount(2);
+  await noOverflow(page, false);
+  await shot(page, "screen-infra-wall-1080p-zh-CN");
+  await ctx.close();
+});
+
 test("topology on real data: URL-selected Inspector with Ping and ports, port evidence, resize, locate, mobile fullscreen detail", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "en-US");
   await page.goto("/#/topology");

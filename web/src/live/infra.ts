@@ -97,6 +97,8 @@ export interface Gateway {
   state: string;
   reason?: string;
   rtt_ms: number | null;
+  // Spread of the window's samples, shown as jitter.
+  rtt_stddev_ms?: number | null;
   loss: number | null;
 }
 
@@ -159,6 +161,8 @@ export interface PingResult {
   state: string; // up, degraded, down, unknown, stale, expired
   reason?: string;
   rtt_ms: number | null;
+  // Spread of the window's samples, shown as jitter.
+  rtt_stddev_ms?: number | null;
   loss: number | null;
   sample_at: string | null;
 }
