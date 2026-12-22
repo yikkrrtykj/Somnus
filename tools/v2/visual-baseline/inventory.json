@@ -4,7 +4,6 @@
     {"id": "login", "route": "#/ (no session)", "source": "web/src/pages/Login.tsx", "data": ["POST /api/v2/auth/login", "GET /api/v2/auth/session"], "roles": "public"},
     {"id": "kiosk", "route": "#kiosk=<token>", "source": "web/src/pages/Kiosk.tsx → proto/views/Bigscreen.tsx", "data": ["POST /api/v2/auth/kiosk", "live: tournament, players, event_wan"], "roles": "kiosk credential"},
     {"id": "event-live", "route": "#/event", "source": "web/src/App.tsx EventView → proto/views/Bigscreen.tsx TournamentScreen", "data": ["live: tournament, players, event_wan, infra summary", "GET /api/v2/workspaces/{ws}/live"], "roles": "all"},
-    {"id": "event-precheck", "route": "#/event?mode=precheck", "source": "proto/views/Readiness.tsx", "data": ["live: players, tournament"], "roles": "all"},
     {"id": "screen-tournament", "route": "#/screen/tournament?ws=&lang=", "source": "App.tsx Screen → Bigscreen.tsx", "data": ["live: tournament, players, event_wan"], "roles": "signed-in"},
     {"id": "screen-infra", "route": "#/screen/infra?ws=&lang=", "source": "App.tsx Screen → proto/views/InfraWall.tsx", "data": ["live: infra, ping"], "roles": "signed-in"},
     {"id": "screen-ping", "route": "#/screen/ping?ws=&lang=", "source": "App.tsx Screen → proto/views/Ping.tsx (screen)", "data": ["live: ping"], "roles": "signed-in"},

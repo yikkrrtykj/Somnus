@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bell, ChevronDown, ClipboardCheck, MonitorUp } from "lucide-react";
+import { Bell, ChevronDown, MonitorUp } from "lucide-react";
 import { useAlerts } from "@/live/alerts";
 import { cn } from "@/lib/utils";
 
@@ -20,16 +20,6 @@ export function AlertsEntry({ ws, onOpen }: { ws?: string; onOpen: () => void })
       <Bell className="h-3.5 w-3.5" aria-hidden />
       {t("proto.nav.alerts")}
       {open ? <span className="tabular-nums">{open >= LISTED ? `${LISTED}+` : open}</span> : null}
-    </button>
-  );
-}
-
-export function PrecheckEntry({ onOpen }: { onOpen: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <button type="button" onClick={onOpen} data-testid="top-precheck" className={cn(btn, quiet)}>
-      <ClipboardCheck className="h-3.5 w-3.5" aria-hidden />
-      {t("proto.nav.precheck")}
     </button>
   );
 }
