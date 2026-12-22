@@ -104,6 +104,11 @@ const (
 	ClassNetBPDU         = "net_bpdu"
 	ClassNetLoopback     = "net_loopback"
 	ClassNetStorm        = "net_storm"
+	// The switch's own problems, from its log (V1 had none of these).
+	ClassNetDuplicateIP = "net_duplicate_ip"
+	ClassNetPower       = "net_power"
+	ClassNetFan         = "net_fan"
+	ClassNetStack       = "net_stack"
 )
 
 // Status of one signal at evaluation time.
@@ -240,6 +245,7 @@ func DefaultClasses() map[string]ClassRule {
 		// recovery windows itself, so the evaluator alerts and recovers at once.
 		ClassNetInterconnect: {}, ClassNetMACFlap: {}, ClassNetGatewayMAC: {}, ClassNetErrDisable: {},
 		ClassNetBPDU: {}, ClassNetLoopback: {}, ClassNetStorm: {},
+		ClassNetDuplicateIP: {}, ClassNetPower: {}, ClassNetFan: {}, ClassNetStack: {},
 	}
 }
 
