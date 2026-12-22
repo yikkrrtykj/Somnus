@@ -18,9 +18,8 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
 )
 
-// promptPeriod returns a period of at least ten minutes whose stagger for
-// the access target's task of class is under 20 ms: its first run starts
-// at once and it never runs again during a test.
+// promptPeriod is a period whose first run starts at once (the rig's
+// FirstRunWithin) and whose second one falls outside any test.
 func (r *rig) promptPeriod() time.Duration { return r.promptPeriodFor(ClassInventory) }
 
 func (r *rig) promptPeriodFor(class string) time.Duration {
@@ -28,8 +27,9 @@ func (r *rig) promptPeriodFor(class string) time.Duration {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(k.String()))
 	sum := h.Sum64()
-	for p := uint64(10 * time.Minute); ; p++ {
-		if sum%p < uint64(20*time.Millisecond) {
+	// The second run comes stagger(period) after the first: keep it minutes away.
+	for p := uint64(10 * time.Minute); ; p += uint64(time.Second) {
+		if sum%p > uint64(5*time.Minute) {
 			return time.Duration(p)
 		}
 	}

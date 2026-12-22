@@ -79,6 +79,8 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 
 见 [数据模型](DATA-MODEL.md)“观测接入合同”。B1 的真实 SNMP 采集器只经此接入写入清单。
 
+**SNMP 采集节奏**：新目标或配置有变化的目标在 30 s 内读第一次，之后按各自相位错开。失败按周期翻倍退避，最多 2 min（周期更长的任务仍按自己的周期）。Ping 从断到通时，该地址的全部采集立即重读；SNMP 还没起来时每 15 s 重试一次，最多持续 5 min。同一地址一分钟内最多触发一次，反复闪断不会放大采集量。
+
 ## B1 采集运行时
 
 **开启与配置**：默认关闭（`infra_enabled=false`）。开启时必须给出绝对路径的 `infra_file` 与 `prometheus_url`。`infra_refresh_interval` 是调度节拍，1–30 s，默认 5 s；各域按自己的节奏刷新（网关 5 s，WAN / Remote OB 10 s，业务 VLAN / HA / 资源 / 无线 30 s），不会每个节拍都重查 15 min 趋势。`infra_ap_target_dir` 是 AP 目标文件的受控目录，必须是绝对路径，且不能与 V1 目录 `/etc/prometheus/targets/topology` 重叠（含符号链接解析后）。
@@ -175,7 +177,7 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 | `monitor_custom_target_dir` | 空（从不写） | 绝对路径；不得与 V1 目标目录重叠 | V2 自定义 Ping file_sd 目录；还需该 Workspace `custom.publish=true` |
 | `monitor_player_target_dir` | 空（从不写） | 绝对路径；不得与自定义 Ping、`infra_ap_target_dir` 或 V1 目标目录重叠 | 选手 Ping file_sd 目录（B3-R04）；只写 `player-ping` 目标（静态、有线 ARP+FDB、无线 ARP），从不写 AP 目标；无线选手不做 AP 定位，B2 无线 / AP 目标发布门禁不变 |
 | `sse_max_connections` | 256 | 1–10000 | 进程级 SSE 连接上限（超出 429） |
-| `sse_max_per_principal` | 8 | 1–max | 每主体 SSE 连接上限 |
+| `sse_max_per_principal` | 32 | 1–max | 每主体 SSE 连接上限 |
 | `sse_max_per_workspace` | 64 | 1–4096 | 每 Workspace SSE 连接上限（超出 429，B3-R05） |
 | `sse_max_event_bytes` | 2 MiB | 4 KiB–16 MiB | 单个事件编码上限；超出只发 `resync`（`event_too_large`），不发截断数据 |
 | `sse_heartbeat` | 15 s | 1 s–1 m | 心跳注释 |
