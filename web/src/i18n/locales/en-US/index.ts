@@ -1226,6 +1226,7 @@ const enUS: Messages = {
       tab: { latency: "Latency history", infra: "Lines and devices", dhcp: "DHCP", iperf: "iPerf3", logs: "Device logs", alerts: "Alerts & notifications" },
       address: "Address {{ip}}",
       latency: "Latency query",
+      slow: { title: "Seats on a slow port: {{n}}", hint: "Usually a damaged cable or plug: try another cable. A computer that is off or asleep, or an adapter limited to 100 Mbps, looks the same.", half: "Half duplex", mbps: "Only {{n}} Mbps" },
       team: "Team",
       seat: "Seat",
       outages: "Disconnections",
