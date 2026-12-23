@@ -19,6 +19,7 @@ import { useStage } from "@/live/tournament";
 import { DataState } from "./Bigscreen";
 import { AlertsPanel } from "./Alerts";
 import { DHCPPanel, IPerfPanel } from "./DiagTools";
+import { WirelessDevices } from "./WirelessDevices";
 import { InfraView } from "./Infra";
 import { LogsPanel } from "./Logs";
 import { SwitchCheckPanel } from "./SwitchCheck";
@@ -247,6 +248,8 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
         </Panel>
       ) : tool === "infra" ? (
         <InfraView ws={ws} />
+      ) : tool === "wifi" ? (
+        <WirelessDevices ws={ws} />
       ) : tool === "dhcp" ? (
         <DHCPPanel ws={ws} />
       ) : tool === "iperf" ? (
@@ -291,5 +294,5 @@ function AddressBox({ ip }: { ip: string }) {
   );
 }
 
-const TOOLS = ["latency", "infra", "dhcp", "iperf", "logs", "alerts", "check"] as const;
+const TOOLS = ["latency", "infra", "wifi", "dhcp", "iperf", "logs", "alerts", "check"] as const;
 type Tool = (typeof TOOLS)[number];
