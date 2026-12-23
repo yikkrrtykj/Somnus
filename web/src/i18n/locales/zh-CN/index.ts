@@ -1231,6 +1231,7 @@ const zhCN = {
       snapshotAt: "快照 {{time}}",
     },
     wifi: {
+      asleep: "连着，没回 Ping",
       title: "WiFi 上的设备 {{n}} 台",
       hint: "只列“无线选手网段”里的地址。手机插着网线又连着 WiFi 时，两边的 MAC 不一样，所以多数认不出是谁；MAC 和座位上那台一样的才会写出队伍和座位。",
       unconfigured: "还没填“无线选手网段”。在“管理”的“赛事和选手”里填上，这里就会列出来。",

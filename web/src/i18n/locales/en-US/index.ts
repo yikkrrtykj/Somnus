@@ -1231,6 +1231,7 @@ const enUS: Messages = {
       snapshotAt: "Snapshot {{time}}",
     },
     wifi: {
+      asleep: "connected, no Ping reply",
       title: "{{n}} devices on WiFi",
       hint: "Only addresses in the wireless player ranges. A phone on a cable and on WiFi has a different MAC on each, so most cannot be told whose they are; team and seat are shown only when the MAC is the one at that seat.",
       unconfigured: "No wireless player range yet. Enter it under Admin, Event and players, and the devices are listed here.",

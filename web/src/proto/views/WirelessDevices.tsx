@@ -49,7 +49,12 @@ function DeviceTable({ rows, controller, testId }: { rows: WirelessDevice[]; con
               <td className={num}>{fmtMs(d.rtt_ms)}</td>
               <td className={num}>{fmtPct(d.loss === null ? null : d.loss * 100, 0)}</td>
               <td className="px-2">
-                <StatePill state={pingState(d.state)} device />
+                {d.connected && d.state === "down" ? (
+                  // A phone that sleeps stays on the WiFi and answers nothing.
+                  <span className="text-xs text-slate-400">{t("proto.wifi.asleep")}</span>
+                ) : (
+                  <StatePill state={pingState(d.state)} device />
+                )}
               </td>
             </tr>
           ))}
