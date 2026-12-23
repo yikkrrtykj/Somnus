@@ -29,7 +29,7 @@ func newLC(t *testing.T) *lcFixture {
 	st := testutil.Store(t)
 	f := &lcFixture{st: st, svc: workspace.New(st), now: time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)}
 	a, err := auth.NewService(st, auth.Options{IdleTimeout: 30 * time.Minute, AbsoluteTimeout: 12 * time.Hour,
-		KioskMaxTTL: 24 * time.Hour, KioskSessionTTL: time.Hour, MaxFailures: 3, Lockout: 15 * time.Minute,
+		MaxFailures: 3, Lockout: 15 * time.Minute,
 		PasswordIterations: 1000, Now: func() time.Time { return f.now }})
 	if err != nil {
 		t.Fatal(err)

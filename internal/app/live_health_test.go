@@ -92,7 +92,7 @@ func TestB3R06ZeroIOHealthSourceAndAsyncRefreshHealth(t *testing.T) {
 	testutil.Workspace(t, st, "demo")
 	authSvc, err := auth.NewService(st, auth.Options{
 		IdleTimeout: time.Hour, AbsoluteTimeout: time.Hour,
-		KioskMaxTTL: time.Hour, KioskSessionTTL: time.Hour, MaxFailures: 5, Lockout: time.Minute,
+		MaxFailures: 5, Lockout: time.Minute,
 	})
 	if err != nil {
 		t.Fatal(err)

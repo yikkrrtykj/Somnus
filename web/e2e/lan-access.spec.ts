@@ -32,7 +32,7 @@ test.afterAll(() => {
   forward?.close();
 });
 
-test("by server IP: sign in, every page, save a team name, open the big screen link", async ({ browser }) => {
+test("by server IP: every page without an account, sign in at the configuration, save a team name, open the big screen", async ({ browser }) => {
   test.skip(!ip || !!process.env.E2E_BASE_URL, "needs a LAN address and the local server");
   const ctx = await browser.newContext({ baseURL: base });
   const page = await ctx.newPage();
@@ -41,9 +41,15 @@ test("by server IP: sign in, every page, save a team name, open the big screen l
 
   await page.goto("/");
   expect(await page.evaluate(() => window.isSecureContext)).toBe(false);
-  // Nothing but the sign-in form before signing in.
+  // Watching needs no account; the configuration asks for one.
+  for (const route of ["infra", "ping", "topology", "event", "diag", "health"]) {
+    await page.goto(`/#/${route}`);
+    await page.waitForTimeout(300);
+    await expect(page.locator('input[name="password"]')).toHaveCount(0);
+  }
+  expect((await page.request.get("/api/v2/workspaces/demo/config")).status()).toBe(401);
+  await page.goto("/#/admin");
   await expect(page.locator('input[name="password"]')).toBeVisible();
-  expect((await page.request.get("/api/v2/workspaces")).status()).toBe(401);
   await page.locator('input[name="username"]').fill("admin");
   await page.locator('input[name="password"]').fill(PASSWORD);
   await page.getByTestId("login-submit").click();
@@ -60,15 +66,12 @@ test("by server IP: sign in, every page, save a team name, open the big screen l
   await name.fill("局域网战队");
   await save(page);
 
-  const csrf = await page.evaluate(() => sessionStorage.getItem("monitor.csrf"));
-  const issued = await page.request.post("/api/v2/workspaces/demo/kiosk-credentials", { data: { ttl_seconds: 600 }, headers: { "X-CSRF-Token": csrf ?? "" } });
-  const token = (await issued.json()).data.token as string;
   const kctx = await browser.newContext({ baseURL: base });
-  const kiosk = await kctx.newPage();
-  kiosk.on("pageerror", (e) => errors.push(`kiosk: ${e.message}`));
-  await kiosk.goto(`/#kiosk=${token}`);
-  await expect(kiosk.getByTestId("tournament-screen")).toHaveAttribute("data-kiosk", "true", { timeout: 15_000 });
-  await expect(kiosk.locator("body")).toContainText("局域网战队", { timeout: 15_000 });
+  const wall = await kctx.newPage();
+  wall.on("pageerror", (e) => errors.push(`wall: ${e.message}`));
+  await wall.goto("/event?ws=demo");
+  await expect(wall.getByTestId("tournament-screen")).toHaveAttribute("data-wall", "true", { timeout: 15_000 });
+  await expect(wall.locator("body")).toContainText("局域网战队", { timeout: 15_000 });
   await kctx.close();
 
   await name.fill("");

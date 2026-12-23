@@ -18,10 +18,10 @@ func (promDown) QueryRawSamples(context.Context, string, time.Time) ([]prom.RawS
 	return nil, &prom.QueryError{Kind: "unavailable", Detail: "connection refused"}
 }
 
-// TestKioskSourceState (UX-03): the event screen projection states its
+// TestScreenSourceState (UX-03): the event screen projection states its
 // data source, so a Prometheus outage is not shown as every player
 // dropping out under a "live" badge.
-func TestKioskSourceState(t *testing.T) {
+func TestScreenSourceState(t *testing.T) {
 	for _, c := range []struct {
 		name   string
 		reader infra.Reader
@@ -60,8 +60,8 @@ func TestKioskSourceState(t *testing.T) {
 			var k struct {
 				Source string `json:"source"`
 			}
-			if err := json.Unmarshal(p.KioskBody(), &k); err != nil || k.Source != c.want {
-				t.Fatalf("kiosk source %q (%v), want %q", k.Source, err, c.want)
+			if err := json.Unmarshal(p.ScreenBody(), &k); err != nil || k.Source != c.want {
+				t.Fatalf("screen source %q (%v), want %q", k.Source, err, c.want)
 			}
 		})
 	}

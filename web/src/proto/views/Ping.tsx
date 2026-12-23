@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { Plus } from "lucide-react";
 import { ACCENT, INK, SERIES, STATE } from "@/lib/palette";
 import { liveSelection } from "@/lib/select";
-import { withoutTokens } from "@/lib/kiosk";
 import { cn } from "@/lib/utils";
 import { flatten, useHistory, useHistoryMany, windowOf, MAX_TARGETS, type Flat, type HistorySeries } from "@/live/history";
 import { dash, neverAnswered, pingState, type PingResult, type PingView as PingBody } from "@/live/infra";
@@ -15,6 +14,8 @@ import { Panel, StatePill } from "../ui";
 import { DataState } from "./Bigscreen";
 import { pingCSVHref } from "@/live/wanHistory";
 import type { TopoPublished } from "@/live/topology";
+import { useSignedIn } from "@/lib/session";
+import { SignIn } from "@/pages/Login";
 import { CustomForm, EditButton, IdleCard, useCanAdd, useIdleReason, type CustomRow } from "./PingCustom";
 
 // D2 Ping on the real ping domain and Ping history: V1 fixed groups and
@@ -98,7 +99,7 @@ export function flatStats(f: Flat) {
 
 // A device added by its domain name shows both the name and the address
 // that is pinged now.
-const addressOf = (p: PingResult, own?: CustomRow) => (own?.kind === "dns" ? `${own.address} (${dash(withoutTokens(p.address))})` : dash(withoutTokens(p.address)));
+const addressOf = (p: PingResult, own?: CustomRow) => (own?.kind === "dns" ? `${own.address} (${dash(p.address)})` : dash(p.address));
 
 interface Item {
   p: PingResult;
@@ -312,7 +313,10 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
   const asTable = !screen && params.get("view") === "table";
   const cols = useWallCols();
   // Only where the server publishes such devices to the prober.
-  const canAdd = useCanAdd(ws) && !screen && !!view.body?.custom_enabled;
+  // A visitor is asked to sign in first, and finds the form open then.
+  const visitor = useSignedIn() === false;
+  const mayAdd = !screen && !!view.body?.custom_enabled;
+  const canAdd = useCanAdd(ws) && mayAdd;
   // The form: "new", the id of the device being changed, or closed.
   const [form, setForm] = useState<string | null>(null);
   const idleReason = useIdleReason();
@@ -394,7 +398,7 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
             data-testid="ping-search"
           />
           {view.status === "stale" ? <StatePill state="stale" /> : null}
-          {canAdd ? (
+          {canAdd || (visitor && mayAdd) ? (
             <button
               type="button"
               className="ml-auto inline-flex h-8 items-center gap-1 rounded border border-bg-3 px-2.5 text-xs text-slate-100 hover:bg-bg-2"
@@ -406,7 +410,7 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
               {t("proto.ping.add.open")}
             </button>
           ) : null}
-          <div className={cn("flex items-center rounded border border-bg-3 p-0.5", canAdd ? "" : "ml-auto")} role="group" aria-label={t("proto.ping.layout")}>
+          <div className={cn("flex items-center rounded border border-bg-3 p-0.5", canAdd || (visitor && mayAdd) ? "" : "ml-auto")} role="group" aria-label={t("proto.ping.layout")}>
             {(["cards", "table"] as const).map((m) => (
               <button
                 key={m}
@@ -422,6 +426,7 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
           </div>
         </div>
       ) : null}
+      {visitor && mayAdd && form ? <SignIn /> : null}
       {canAdd && ws && (form === "new" || editing) ? <CustomForm key={`${ws}:${form}`} ws={ws} row={editing} onClose={() => setForm(null)} /> : null}
       {targets.length + idle.length === 0 ? (
         <p className="text-xs text-slate-400" data-testid="ping-empty">

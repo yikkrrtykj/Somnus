@@ -24,6 +24,10 @@ import (
 // the view stays consistent) and not reversible without the key, which
 // never leaves the process (B2-R06).
 //
+// Addresses of the venue's own network (private ranges) are kept: who looks
+// at a page has to know which device it is about, and only somebody on that
+// network can use them. Public addresses, MAC addresses and serials are not.
+//
 // Forms covered: dotted IPv4 (leading zeros included, every octet <= 255),
 // IPv6 in any textual form (validated by netip, embedded IPv4 included),
 // MAC as six colon or hyphen separated pairs, Cisco dotted triples
@@ -153,7 +157,7 @@ func redactIdentity(s string, key []byte, idKey bool) string {
 			if strings.Count(m, ":") < 2 {
 				return m
 			}
-			if a, err := netip.ParseAddr(m); err == nil && a.Is6() {
+			if a, err := netip.ParseAddr(m); err == nil && a.Is6() && !ownNetwork(a) {
 				return token("addr-", strings.ToLower(a.String()), key)
 			}
 			return m
@@ -172,6 +176,9 @@ func redactIdentity(s string, key []byte, idKey bool) string {
 					return m
 				}
 				if a, ok := ipv4(stripZeros(m)); ok {
+					if own, err := netip.ParseAddr(a); err == nil && ownNetwork(own) {
+						return m
+					}
 					return token("addr-", a, key)
 				}
 				return token("addr-", m, key)
@@ -187,6 +194,14 @@ func redactIdentity(s string, key []byte, idKey bool) string {
 		})
 	}
 	return s
+}
+
+// ownNetwork reports an address that means nothing outside the network it
+// is used in. A link-local IPv6 address is not one: it is made of the MAC;
+// nor is 100.64.0.0/10: a line gets it from its provider.
+func ownNetwork(a netip.Addr) bool {
+	a = a.Unmap()
+	return a.IsPrivate() || a.IsLoopback() || a.Is4() && a.IsLinkLocalUnicast()
 }
 
 // hexRun is the longest run of hex digits in s.

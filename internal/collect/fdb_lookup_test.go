@@ -44,8 +44,8 @@ var decisionSeq int
 func (r *rig) decide(t *testing.T, review, decision, target string) {
 	t.Helper()
 	ctx := context.Background()
-	svc, err := auth.NewService(r.store, auth.Options{IdleTimeout: time.Hour, AbsoluteTimeout: time.Hour, KioskMaxTTL: time.Hour,
-		KioskSessionTTL: time.Minute, MaxFailures: 5, Lockout: time.Minute, PasswordIterations: 1000})
+	svc, err := auth.NewService(r.store, auth.Options{IdleTimeout: time.Hour, AbsoluteTimeout: time.Hour,
+		MaxFailures: 5, Lockout: time.Minute, PasswordIterations: 1000})
 	if err != nil {
 		t.Fatal(err)
 	}

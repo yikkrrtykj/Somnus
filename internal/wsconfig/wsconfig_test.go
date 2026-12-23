@@ -69,8 +69,8 @@ func newFx(t testing.TB, before ...workspace.TxHook) *fx {
 	f := &fx{st: testutil.Store(t), now: time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC), drv: &fakeDriver{}}
 	f.ws = workspace.New(f.st)
 	clock := func() time.Time { return f.now }
-	a, err := auth.NewService(f.st, auth.Options{IdleTimeout: time.Hour, AbsoluteTimeout: 12 * time.Hour, KioskMaxTTL: time.Hour,
-		KioskSessionTTL: time.Hour, MaxFailures: 3, Lockout: time.Minute, PasswordIterations: 1000, Now: clock})
+	a, err := auth.NewService(f.st, auth.Options{IdleTimeout: time.Hour, AbsoluteTimeout: 12 * time.Hour,
+		MaxFailures: 3, Lockout: time.Minute, PasswordIterations: 1000, Now: clock})
 	if err != nil {
 		t.Fatal(err)
 	}

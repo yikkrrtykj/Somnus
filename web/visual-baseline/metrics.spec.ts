@@ -15,7 +15,7 @@ const ONLY = process.env.VB_METRICS ?? "";
 mkdirSync(OUT, { recursive: true });
 
 async function open(page: Page) {
-  await page.goto("/#/infra");
+  await page.goto("/#/admin");
   await page.locator('input[name="username"]').fill("admin");
   await page.locator('input[name="password"]').fill(PASSWORD);
   const prefs = page.waitForResponse((r) => r.url().endsWith("/api/v2/me/preferences") && r.request().method() === "GET");

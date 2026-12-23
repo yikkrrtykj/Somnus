@@ -1,12 +1,11 @@
 {
   "_comment": "RC.3 visual baseline (Issue #191): page / route / data source inventory of the V2 web UI at main 2b12bc3. Hash routes of web/src/App.tsx; every view reads the Workspace live snapshot (GET /live + SSE /stream) unless noted.",
   "pages": [
-    {"id": "login", "route": "#/ (no session)", "source": "web/src/pages/Login.tsx", "data": ["POST /api/v2/auth/login", "GET /api/v2/auth/session"], "roles": "public"},
-    {"id": "kiosk", "route": "#kiosk=<token>", "source": "web/src/pages/Kiosk.tsx → proto/views/Bigscreen.tsx", "data": ["POST /api/v2/auth/kiosk", "live: tournament, players, event_wan"], "roles": "kiosk credential"},
+    {"id": "login", "route": "#/admin (no session)", "source": "web/src/pages/Login.tsx", "data": ["POST /api/v2/auth/login", "GET /api/v2/auth/session"], "roles": "public"},
     {"id": "event-live", "route": "#/event", "source": "web/src/App.tsx EventView → proto/views/Bigscreen.tsx TournamentScreen", "data": ["live: tournament, players, event_wan, infra summary", "GET /api/v2/workspaces/{ws}/live"], "roles": "all"},
-    {"id": "screen-tournament", "route": "#/screen/tournament?ws=&lang=", "source": "App.tsx Screen → Bigscreen.tsx", "data": ["live: tournament, players, event_wan"], "roles": "signed-in"},
-    {"id": "screen-infra", "route": "#/screen/infra?ws=&lang=", "source": "App.tsx Screen → proto/views/InfraWall.tsx", "data": ["live: infra, ping"], "roles": "signed-in"},
-    {"id": "screen-ping", "route": "#/screen/ping?ws=&lang=", "source": "App.tsx Screen → proto/views/Ping.tsx (screen)", "data": ["live: ping"], "roles": "signed-in"},
+    {"id": "screen-tournament", "route": "/event?ws=&lang=", "source": "web/src/pages/Screen.tsx → Bigscreen.tsx", "data": ["live: tournament, players, event_wan"], "roles": "public"},
+    {"id": "screen-infra", "route": "/infra?ws=&lang=", "source": "web/src/pages/Screen.tsx → proto/views/InfraWall.tsx", "data": ["live: infra, ping"], "roles": "public"},
+    {"id": "screen-ping", "route": "/ping?ws=&lang=", "source": "web/src/pages/Screen.tsx → proto/views/Ping.tsx (screen)", "data": ["live: ping"], "roles": "public"},
     {"id": "infra", "route": "#/infra", "source": "proto/views/InfraWall.tsx (framed)", "data": ["live: infra, ping", "GET …/alerts"], "roles": "all"},
     {"id": "diag-infra", "route": "#/diag?tool=infra", "source": "proto/views/Infra.tsx", "data": ["live: infra (wan, ha, gateways, resources, remote_ob, business_vlan, wireless), ping", "GET /api/v2/workspaces/{ws}/infra/wan/history"], "roles": "all"},
     {"id": "ping", "route": "#/ping?sel=", "source": "proto/views/Ping.tsx", "data": ["live: ping", "GET /api/v2/workspaces/{ws}/ping/history", "GET …/ping/history.csv"], "roles": "all"},

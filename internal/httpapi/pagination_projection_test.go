@@ -158,9 +158,6 @@ func TestFieldProjectionAcrossAllRoutesAndRoles(t *testing.T) {
 	op := e.login("oper")
 	devices := list(op.do("GET", "/api/v2/workspaces/demo/devices?limit=500", nil, 200))
 	deviceID := devices[0].(map[string]any)["id"].(string)
-	cred := data(op.do("POST", "/api/v2/workspaces/demo/kiosk-credentials", map[string]int{"ttl_seconds": 600}, 201, "X-CSRF-Token", op.csrf))
-	kiosk := &client{env: e}
-	kiosk.do("POST", "/api/v2/auth/kiosk", map[string]string{"token": cred["token"].(string)}, 200)
 
 	principals := []struct {
 		name           string
@@ -171,7 +168,6 @@ func TestFieldProjectionAcrossAllRoutesAndRoles(t *testing.T) {
 		{"operator", op, true},
 		{"viewer", e.login("viewer"), false},
 		{"stranger", e.login("stranger"), false},
-		{"kiosk", kiosk, false},
 		{"anonymous", &client{env: e}, false},
 	}
 	checked := 0
@@ -208,7 +204,7 @@ func TestFieldProjectionAcrossAllRoutesAndRoles(t *testing.T) {
 			}
 		}
 	}
-	if checked < 6*10 {
+	if checked < 5*10 {
 		t.Fatalf("matrix too small: %d", checked)
 	}
 	if !sawIdentityEvent {
@@ -283,10 +279,7 @@ func TestHostAllowlistAndSnapshotNotReady(t *testing.T) {
 func TestSnapshotReadPathQueriesAndWritesByComponent(t *testing.T) {
 	e := setup(t)
 	viewer := e.login("viewer")
-	op := e.login("oper")
-	cred := data(op.do("POST", "/api/v2/workspaces/demo/kiosk-credentials", map[string]int{"ttl_seconds": 600}, 201, "X-CSRF-Token", op.csrf))
 	tv := &client{env: e}
-	tv.do("POST", "/api/v2/auth/kiosk", map[string]string{"token": cred["token"].(string)}, 200)
 	viewer.do("GET", "/api/v2/workspaces/demo/snapshot", nil, 200) // first touch settles session activity
 
 	auditRows := func() (n int) {
@@ -317,8 +310,8 @@ func TestSnapshotReadPathQueriesAndWritesByComponent(t *testing.T) {
 	if report["snapshot.compute_read"] != 0 || report["snapshot.persist_write"] != 0 || report["snapshot_rows"] != 0 {
 		t.Fatalf("GET must not compute or persist snapshots: %v", report)
 	}
-	if report["auth.session_read"] != 2*n || report["workspace.read"] != 2*n {
-		t.Fatalf("exactly one session read and one Workspace check per request expected: %v", report)
+	if report["auth.session_read"] != n || report["workspace.read"] != 2*n {
+		t.Fatalf("exactly one session read per signed-in request and one Workspace check per request expected: %v", report)
 	}
 	if report["auth.session_touch_write"] > 2 || report["write_tx"] != report["auth.session_touch_write"] || report["audit_rows"] != 0 {
 		t.Fatalf("the only writes allowed are bounded session activity updates: %v", report)

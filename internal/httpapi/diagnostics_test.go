@@ -61,7 +61,7 @@ func keaStub(t *testing.T) string {
 // TestD1Diagnostics: the DHCP pool view is a metrics read (from the cache
 // unless the caller holds diagnostics.run); leases, the
 // login test, a forced refresh and every iPerf action need
-// diagnostics.run (Admin/Operator, CSRF); Kiosk gets none; another
+// diagnostics.run (Admin/Operator, CSRF); no session gets none; another
 // Workspace sees neither the configuration nor the tasks; iPerf targets
 // come from the Workspace whitelist only.
 func TestD1Diagnostics(t *testing.T) {
@@ -217,12 +217,10 @@ func TestD1Diagnostics(t *testing.T) {
 		t.Fatalf("argv: %s", argv)
 	}
 
-	// Kiosk: no diagnostics at all.
-	cred := data(op.do("POST", "/api/v2/workspaces/demo/kiosk-credentials", map[string]int{"ttl_seconds": 600}, 201, csrf(op)...))
+	// Without a session: no diagnostics at all.
 	tv := &client{env: e}
-	tv.do("POST", "/api/v2/auth/kiosk", map[string]string{"token": cred["token"].(string)}, 200)
-	tv.do("GET", base+"/dhcp", nil, 403)
-	tv.do("GET", base+"/iperf", nil, 403)
+	tv.do("GET", base+"/dhcp", nil, 401)
+	tv.do("GET", base+"/iperf", nil, 401)
 
 	// The audit records who read leases, refresh, test and ran iPerf (no secrets).
 	audit := list(root.do("GET", "/api/v2/system/audit?limit=200", nil, 200))
@@ -250,8 +248,8 @@ func TestD1DiagnosticsDisabled(t *testing.T) {
 }
 
 // TestD1WANHistoryRoute: a metrics read with validated ranges; the
-// identity right decides whether keys and addresses are redacted; Kiosk
-// and other Workspaces get nothing; disabled answers 503.
+// identity right decides whether keys and addresses are redacted; anybody
+// else reads it redacted; disabled answers 503.
 func TestD1WANHistoryRoute(t *testing.T) {
 	type call struct {
 		ws       string
@@ -277,17 +275,13 @@ func TestD1WANHistoryRoute(t *testing.T) {
 	viewer.do("GET", base+"?line=wan:a&range=2d", nil, 400)
 	viewer.do("GET", base+"?range=1h", nil, 400)
 	viewer.do("GET", base+"?line=1&line=2&line=3&line=4&line=5&range=1h", nil, 400)
-	stranger.do("GET", base+"?line=wan:a&range=1h", nil, 404)
+	stranger.do("GET", base+"?line=wan:a&range=1h", nil, 200)
+	(&client{env: e}).do("GET", base+"?line=wan:a&range=1h", nil, 200)
 	mu.Lock()
-	if len(calls) != 2 || calls[0].identity || !calls[1].identity || len(calls[0].req.LineIDs) != 2 || calls[0].req.End.Sub(calls[0].req.Start) != 6*time.Hour {
+	if len(calls) != 4 || calls[2].identity || calls[3].identity || calls[0].identity || !calls[1].identity || len(calls[0].req.LineIDs) != 2 || calls[0].req.End.Sub(calls[0].req.Start) != 6*time.Hour {
 		t.Fatalf("calls: %+v", calls)
 	}
 	mu.Unlock()
-	op := e.login("oper")
-	cred := data(op.do("POST", "/api/v2/workspaces/demo/kiosk-credentials", map[string]int{"ttl_seconds": 600}, 201, "X-CSRF-Token", op.csrf))
-	tv := &client{env: e}
-	tv.do("POST", "/api/v2/auth/kiosk", map[string]string{"token": cred["token"].(string)}, 200)
-	tv.do("GET", base+"?line=wan:a&range=1h", nil, 403)
 
 	off := setup(t)
 	off.login("viewer").do("GET", base+"?line=wan:a&range=1h", nil, 503)
@@ -408,13 +402,11 @@ func TestD1DiagnosticsSSHHostKeyProbeAndErrors(t *testing.T) {
 	csrf := func(c *client) []string { return []string{"X-CSRF-Token", c.csrf} }
 	base := "/api/v2/workspaces/demo/diagnostics"
 
-	// RBAC & CSRF for probe endpoint (Viewer/Kiosk/no-CSRF refused).
+	// RBAC & CSRF for probe endpoint (Viewer/no session/no-CSRF refused).
 	viewer.do("POST", base+"/dhcp/ssh-hostkey/probe", map[string]any{"address": host, "port": port}, 403, csrf(viewer)...)
 	op.do("POST", base+"/dhcp/ssh-hostkey/probe", map[string]any{"address": host, "port": port}, 403)
-	cred := data(op.do("POST", "/api/v2/workspaces/demo/kiosk-credentials", map[string]int{"ttl_seconds": 600}, 201, csrf(op)...))
 	tv := &client{env: e}
-	tv.do("POST", "/api/v2/auth/kiosk", map[string]string{"token": cred["token"].(string)}, 200)
-	tv.do("POST", base+"/dhcp/ssh-hostkey/probe", map[string]any{"address": host, "port": port}, 403)
+	tv.do("POST", base+"/dhcp/ssh-hostkey/probe", map[string]any{"address": host, "port": port}, 401)
 
 	// Valid probe captures host key without authentication attempts.
 	probe := data(op.do("POST", base+"/dhcp/ssh-hostkey/probe", map[string]any{"address": host, "port": port}, 200, csrf(op)...))

@@ -81,11 +81,12 @@ func TestMetricsRouteRefusesPromQLAndReportsUnavailable(t *testing.T) {
 	viewer.do("GET", base, nil, 503)
 	viewer.do("GET", base+"&query=up", nil, 400)
 	viewer.do("GET", base+"&match%5B%5D=up", nil, 400)
-	e.login("stranger").do("GET", base, nil, 404)
+	(&client{env: e}).do("GET", base, nil, 503)
+	(&client{env: e}).do("GET", base+"&query=up", nil, 400)
 }
 
 // The metrics route with a configured (fake, loopback) Prometheus: the
-// response matches the OpenAPI schema, a logged-out session is refused,
+// response matches the OpenAPI schema, a logged-out session goes on as a visitor,
 // and the served range is inside the requested one.
 func TestMetricsRouteServesTemplateResults(t *testing.T) {
 	e := setup(t)
@@ -119,5 +120,6 @@ func TestMetricsRouteServesTemplateResults(t *testing.T) {
 		t.Fatalf("served start %s before requested %s", served, requested)
 	}
 	viewer.do("POST", "/api/v2/auth/logout", nil, 204, "X-CSRF-Token", viewer.csrf)
-	viewer.do("GET", path, nil, 401)
+	viewer.do("GET", path, nil, 200) // a chart of the open pages
+	viewer.do("GET", "/api/v2/workspaces/demo/devices", nil, 401)
 }

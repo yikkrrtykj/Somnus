@@ -90,7 +90,7 @@ jobs:
           set -euo pipefail
           tag="v$VERSION"
           cat >notes.md <<EOF
-          Monitor V2 的离线安装包，自动检查全部通过，**还没在现场验收过**，要试的在 #363。
+          Somnus 的离线安装包，自动检查全部通过，**还没在现场验收过**，要试的在 #363。
 
           怎么装看[首页的说明](https://github.com/$GH_REPO#安装)，不用在这里手动下载。
 
@@ -99,7 +99,7 @@ jobs:
           - \`SHA256SUMS\`：核对下载有没有坏
           - Source code 是源代码，装不了
           EOF
-          gh release create "$tag" --target "$SOURCE_SHA" --title "Monitor V2 ${VERSION}" --notes-file notes.md --latest \
+          gh release create "$tag" --target "$SOURCE_SHA" --title "Somnus ${VERSION}" --notes-file notes.md --latest \
             out/monitor-v2-linux-amd64.tar.gz out/monitor-v2-linux-arm64.tar.gz out/SHA256SUMS
       - name: Download it again without a login
         shell: bash

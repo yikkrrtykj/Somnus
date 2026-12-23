@@ -32,7 +32,7 @@ async function open(browser: Browser, lang: Lang = "zh-CN", viewport = HD) {
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message.slice(0, 300)));
-  await page.goto("/#/infra");
+  await page.goto("/#/admin");
   await page.locator('input[name="username"]').fill("admin");
   await page.locator('input[name="password"]').fill(PASSWORD);
   const prefs = page.waitForResponse((r) => r.url().endsWith("/api/v2/me/preferences") && r.request().method() === "GET");
@@ -201,7 +201,7 @@ test("RC.4 event layouts, ISP lines, game servers, team names", async ({ browser
   }
 
   // 03–05 the 64-player layouts with three ISP lines and five servers;
-  // 06 the top band of that screen; 11 default numbers; 12 names; 15 Kiosk.
+  // 06 the top band of that screen; 11 default numbers; 12 names; 15 big screen.
   if (want("64")) {
     await drop({ clear: true });
     await drop({ addr: "10.99.5.2", ago_seconds: 100 });
@@ -234,13 +234,12 @@ test("RC.4 event layouts, ISP lines, game servers, team names", async ({ browser
         await display(sess, { team_names: names });
         await c.page.waitForTimeout(4000);
         await shot(c.page, "12-team-names__zh-CN.png", { layout: st.layout, names: 16, note: "synthetic names, not a real event" });
-        // Kiosk: names are public display data; no address, no link.
-        const token = ((await (await c.page.request.post("/api/v2/workspaces/demo/kiosk-credentials", { data: { ttl_seconds: 3600 }, headers: { "X-CSRF-Token": await csrf(c.page) } })).json()) as { data: { token: string } }).data.token;
+        // The big screen: names are public display data; no address, no link.
         const k = await browser.newContext({ locale: "zh-CN", viewport: HD, deviceScaleFactor: 2, timezoneId: "Asia/Shanghai" });
         const kp = await k.newPage();
-        await eventScreen(kp, `/#kiosk=${token}`);
+        await eventScreen(kp, "/event?ws=demo");
         const html = await kp.content();
-        await shot(kp, "15-kiosk__zh-CN.png", { ipInHtml: /10\.99\.\d+\.\d+/.test(html), links: await kp.locator("[data-testid=tournament-screen] a").count(), ...(await overflow(kp)) });
+        await shot(kp, "15-big-screen__zh-CN.png", { ipInHtml: /10\.99\.\d+\.\d+/.test(html), links: await kp.locator("[data-testid=tournament-screen] a").count(), ...(await overflow(kp)) });
         expect(/10\.99\.\d+\.\d+/.test(html)).toBe(false);
         await k.close();
         await display(sess, { team_names: {} });

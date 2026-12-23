@@ -16,7 +16,7 @@ import (
 )
 
 // V2.0-D D-R01/D-R04: the seat latency trend of the tournament screen. The
-// event view, its fullscreen and the Kiosk read the same projection
+// event view, its fullscreen and the big screen read the same projection
 // (ActionProjectionRead): team/seat keyed points only — never an address,
 // MAC, port, target key or target name. The seat's target is the entry
 // that decided its status in the published players view (the same entry
@@ -29,7 +29,7 @@ var trendRanges = map[string]time.Duration{"5m": 5 * time.Minute, "15m": 15 * ti
 const maxTrendSeats = 128
 
 // trendTTL is how long one computed trend is shared by every screen of a
-// Workspace (players are probed every 5 s; Kiosks refresh on their own).
+// Workspace (players are probed every 5 s; each screen refreshes on its own).
 const trendTTL = 10 * time.Second
 
 // trendFailTTL is how long a trend with unavailable seats or probes is

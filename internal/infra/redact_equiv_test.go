@@ -23,7 +23,7 @@ func refRedactString(s string, key []byte, idKey bool) string {
 		if strings.Count(m, ":") < 2 {
 			return m
 		}
-		if a, err := netip.ParseAddr(m); err == nil && a.Is6() {
+		if a, err := netip.ParseAddr(m); err == nil && a.Is6() && !ownNetwork(a) {
 			return token("addr-", strings.ToLower(a.String()), key)
 		}
 		return m
@@ -35,6 +35,9 @@ func refRedactString(s string, key []byte, idKey bool) string {
 			return m
 		}
 		if a, ok := ipv4(stripZeros(m)); ok {
+			if own, err := netip.ParseAddr(a); err == nil && ownNetwork(own) {
+				return m
+			}
 			return token("addr-", a, key)
 		}
 		return token("addr-", m, key)
@@ -313,7 +316,7 @@ func redactCacheSequence(t *testing.T, seed int64) {
 // are kept for the next call), not the fallback.
 func TestRedactCacheKeepsViewMembers(t *testing.T) {
 	var c RedactCache
-	body := []byte(`{"workspace_id":"ws-a","targets":[{"key":"infra-ap-ping|10.7.0.1","address":"10.7.0.1","rtt_ms":1.5},{"key":"player-ping|10.9.0.11","address":"10.9.0.11","rtt_ms":null}],"version":3}`)
+	body := []byte(`{"workspace_id":"ws-a","targets":[{"key":"infra-ap-ping|203.0.113.7","address":"203.0.113.7","rtt_ms":1.5},{"key":"player-ping|10.9.0.11","address":"10.9.0.11","rtt_ms":null}],"version":3}`)
 	want, _ := refRedact(body, []byte("k"))
 	got, err := c.Redact(body, []byte("k"))
 	if err != nil || string(got) != string(want) {

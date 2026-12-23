@@ -9,12 +9,14 @@ import { PASSWORD } from "./server";
 async function open(browser: Browser, hash: string) {
   const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1920, height: 1080 } });
   const page = await ctx.newPage();
-  await page.goto(hash);
+  await page.goto("/#/admin");
   await page.locator('input[name="username"]').fill("admin");
   await page.locator('input[name="password"]').fill(PASSWORD);
   const prefs = page.waitForResponse((r) => r.url().endsWith("/api/v2/me/preferences") && r.request().method() === "GET");
   await page.getByTestId("login-submit").click();
   await prefs;
+  await expect(page.getByTestId("logout")).toBeVisible();
+  await page.goto(hash);
   return { ctx, page };
 }
 

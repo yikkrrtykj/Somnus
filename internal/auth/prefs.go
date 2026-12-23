@@ -56,8 +56,8 @@ func (s *Service) workspaceVisible(ctx context.Context, ws string) bool {
 	return err == nil && state != "deleted"
 }
 
-// SetPreferences stores p's preferences. Only users have preferences; a
-// kiosk's language is the big screen's own setting.
+// SetPreferences stores p's preferences. Only users have preferences; who
+// is not signed in keeps theirs in the browser.
 func (s *Service) SetPreferences(ctx context.Context, p Principal, u PreferencesUpdate) (Preferences, error) {
 	if p.Kind != "user" {
 		return Preferences{}, apperr.New(apperr.CodeForbidden, "not allowed")

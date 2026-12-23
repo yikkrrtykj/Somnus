@@ -373,10 +373,13 @@ async function browser() {
     http.push({ status: r.status(), path: u.pathname, targets: u.searchParams.getAll("target"), allowed });
   });
   try {
-    await page.goto(`${BASE}/#/ping`);
+    // Watching asks for no account, the configuration does.
+    await page.goto(`${BASE}/#/admin`);
     await page.locator('input[name="username"]').fill("admin");
     await page.locator('input[name="password"]').fill(PASSWORD);
     await page.getByTestId("login-submit").click();
+    await page.getByTestId("logout").waitFor({ timeout: 30_000 });
+    await page.goto(`${BASE}/#/ping`);
     const card = page.getByTestId(`ping-card-infra-core-ping:${CORE}`);
     await card.waitFor({ timeout: 30_000 });
     await page.waitForFunction((sel) => document.querySelector(sel)?.getAttribute("data-reading") === "ok", `[data-testid="ping-card-infra-core-ping:${CORE}"]`, { timeout: 30_000 });

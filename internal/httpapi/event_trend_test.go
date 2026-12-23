@@ -282,12 +282,10 @@ func TestEventTrendProbeAttribution(t *testing.T) {
 	tsdb.add(probeRun{ws: "demo", job: "infra-srv-ping", addr: a2, from: ago(1), to: now, rttMs: 5})
 	check("re-homed address, own samples", trend(oper)[1], "ok", ago(2), 77)
 
-	// Kiosk: the same trend, no address and no probe key.
-	cred := data(oper.do("POST", "/api/v2/workspaces/demo/kiosk-credentials", map[string]int{"ttl_seconds": 3600}, 201, "X-CSRF-Token", oper.csrf))
+	// Without a session: the same trend, no address and no probe key.
 	tv := &client{env: e}
-	tv.do("POST", "/api/v2/auth/kiosk", map[string]string{"token": cred["token"].(string)}, 200)
 	raw, _ := json.Marshal(tv.do("GET", "/api/v2/workspaces/demo/projections/event/trend", nil, 200))
 	if ipv4.Match(raw) || strings.Contains(string(raw), "infra-srv-ping") {
-		t.Fatalf("kiosk event trend leaks identity values: %s", raw)
+		t.Fatalf("screen event trend leaks identity values: %s", raw)
 	}
 }

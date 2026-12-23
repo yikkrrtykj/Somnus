@@ -4,7 +4,8 @@ name: RC.3 Visual Baseline (RC.4 review book)
 # SQLite + embedded React build) against a deterministic scenario
 # Prometheus and a simulated Cisco IOS switch (Telnet/SSH). Research
 # evidence only: it changes no product code, asserts nothing about the
-# product and is not part of the V1/V2/Phase 0 CI gates. The offline review
+# product and is not part of the V1/V2/Phase 0 CI gates. It takes close to
+# an hour, so it runs only when started by hand. The offline review
 # book and every screenshot are uploaded as one artifact kept 30 days.
 
 on:
@@ -15,16 +16,16 @@ on:
         required: false
         type: boolean
         default: false
+      only:
+        description: "Only the tests whose name holds this (e.g. open view): minutes instead of an hour"
+        required: false
+        type: string
+        default: ""
       before_ref:
         description: "Optional earlier ref (e.g. main): capture it first and add before/after pairs to the review book"
         required: false
         type: string
         default: ""
-  pull_request:
-    paths:
-      - "web/visual-baseline/**"
-      - "tools/v2/visual-baseline/**"
-      - ".github/workflows/visual-baseline.yml"
 
 permissions:
   contents: read
@@ -90,9 +91,10 @@ jobs:
         working-directory: web
         env:
           VB_QUICK: ${{ inputs.quick && '1' || '' }}
-        run: npx playwright test -c visual-baseline/playwright.config.ts --trace off
+          VB_ONLY: ${{ inputs.only }}
+        run: npx playwright test -c visual-baseline/playwright.config.ts --trace off ${VB_ONLY:+-g "$VB_ONLY"}
       - name: Offline review book, coverage matrix and NOT VERIFIED list
-        if: always()
+        if: always() && inputs.only == ''
         env:
           VB_BEFORE: ${{ inputs.before_ref != '' && '/tmp/visual-baseline-before' || '' }}
         # The comparison baseline is the ref the before shots were taken from

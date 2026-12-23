@@ -136,7 +136,7 @@ test("Workspace switch cancels the old scope; the stored Workspace survives a sl
   await ctx.close();
 });
 
-test("big-screen language through a real Apply, Kiosk read and refresh", async ({ browser }) => {
+test("big-screen language through a real Apply, read and refresh without an account", async ({ browser }) => {
   const { ctx, page } = await fresh(browser, "zh-CN");
   await signIn(page, "admin");
   // The admin's stored Workspace may be another one (previous test).
@@ -148,32 +148,29 @@ test("big-screen language through a real Apply, Kiosk read and refresh", async (
     await save(page);
   };
   await setLanguage("en-US");
-  const csrf = await page.evaluate(() => sessionStorage.getItem("monitor.csrf"));
-  const issued = await page.request.post("/api/v2/workspaces/demo/kiosk-credentials", { data: { ttl_seconds: 3600 }, headers: { "X-CSRF-Token": csrf ?? "" } });
-  const token = (await issued.json()).data.token as string;
   const kctx = await browser.newContext({ locale: "zh-CN" });
-  const kiosk = await kctx.newPage();
-  await kiosk.goto(`/#kiosk=${token}`);
+  const wall = await kctx.newPage();
+  await wall.goto("/event?ws=demo");
   // The applied revision is already published (measured 3-27 ms after the
-  // Apply); the bound covers the Kiosk's first load of the event screen.
-  await expect(kiosk.getByTestId("screen-online")).toContainText("Online", { timeout: 15_000 });
-  // D-R04: the Kiosk is a restricted projection: seats are shown (real
+  // Apply); the bound covers the first load of the event screen.
+  await expect(wall.getByTestId("screen-online")).toContainText("Online", { timeout: 15_000 });
+  // D-R04: a restricted projection: seats are shown (real
   // statuses) but carry no address and link nowhere.
-  await expect(kiosk.getByTestId("tournament-screen")).toHaveAttribute("data-kiosk", "true");
-  await expect(kiosk.locator("li[data-testid^=seat-]").first()).toBeVisible();
-  await expect(kiosk.locator("[data-testid$=-ip]")).toHaveCount(0);
-  await expect(kiosk.locator("[data-testid^=seat-][data-testid$=-link]")).toHaveCount(0);
-  await expect(kiosk.locator("body")).not.toContainText(/\b10\.99\.\d+\.\d+\b/);
-  const shown = await (await kiosk.request.get("/api/v2/workspaces/demo/projections/bigscreen")).json();
+  await expect(wall.getByTestId("tournament-screen")).toHaveAttribute("data-wall", "true");
+  await expect(wall.locator("li[data-testid^=seat-]").first()).toBeVisible();
+  await expect(wall.locator("[data-testid$=-ip]")).toHaveCount(0);
+  await expect(wall.locator("[data-testid^=seat-][data-testid$=-link]")).toHaveCount(0);
+  await expect(wall.locator("body")).not.toContainText(/\b10\.99\.\d+\.\d+\b/);
+  const shown = await (await wall.request.get("/api/v2/workspaces/demo/projections/bigscreen")).json();
   expect(shown.data.language).toBe("en-US");
-  await kiosk.reload();
-  await expect(kiosk.getByTestId("screen-online")).toContainText("Online");
+  await wall.reload();
+  await expect(wall.getByTestId("screen-online")).toContainText("Online");
   // The operator's own language is unaffected; restore the screen language.
   await expect(page.getByTestId("config-mod-event")).toHaveText(/赛事和选手/);
   await setLanguage("zh-CN");
-  await expect(kiosk.getByTestId("screen-online")).toContainText("在线", { timeout: 15_000 });
-  await kiosk.reload();
-  await expect(kiosk.getByTestId("screen-online")).toContainText("在线");
+  await expect(wall.getByTestId("screen-online")).toContainText("在线", { timeout: 15_000 });
+  await wall.reload();
+  await expect(wall.getByTestId("screen-online")).toContainText("在线");
   await kctx.close();
   await ctx.close();
 });

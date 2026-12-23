@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import i18n, { browserLanguage, isLanguage, type Language } from "@/i18n";
+import i18n, { startLanguage, isLanguage, type Language } from "@/i18n";
 import { api, ApiError, setCsrf, type Preferences, type Principal } from "./api";
 
 export function useSession() {
@@ -17,19 +17,26 @@ export function useSession() {
   });
 }
 
+// Everybody may watch; what changes something, or shows what is not for
+// everybody, needs an account. undefined while that is being asked.
+export function useSignedIn(): boolean | undefined {
+  const s = useSession();
+  return s.data === undefined ? undefined : s.data !== null;
+}
+
 export function roleFor(p: Principal | null | undefined, ws: string | undefined): string | null {
   if (!p) return null;
   if (p.bindings.some((b) => b.role === "admin" && !b.workspace_id)) return "admin";
   return p.bindings.find((b) => b.workspace_id === ws)?.role ?? null;
 }
 
-// The stored preference wins over the browser language; without one the
-// browser language applies until the user chooses (FRONTEND-CONTRACT 4.4).
+// The stored preference wins over the language of this browser
+// (FRONTEND-CONTRACT 4.4).
 export function usePreferences(enabled: boolean) {
   const q = useQuery({ queryKey: ["preferences"], enabled, queryFn: () => api<Preferences>("GET", "/api/v2/me/preferences") });
   useEffect(() => {
     if (!q.data) return;
-    const lng: Language = isLanguage(q.data.language) ? q.data.language : browserLanguage();
+    const lng: Language = isLanguage(q.data.language) ? q.data.language : startLanguage();
     if (i18n.language !== lng) void i18n.changeLanguage(lng);
   }, [q.data]);
   return q;
@@ -68,7 +75,7 @@ export function useLogout() {
       // An answer from before the sign-out must not bring the user back.
       await qc.cancelQueries({ queryKey: ["session"] });
       // The session query is kept (set to null) so every observer of it
-      // re-renders to the sign-in page; everything else is dropped.
+      // goes on as a visitor; everything else is dropped.
       qc.setQueryData(["session"], null);
       const others = { predicate: (q: { queryKey: readonly unknown[] }) => q.queryKey[0] !== "session" };
       void qc.cancelQueries(others);

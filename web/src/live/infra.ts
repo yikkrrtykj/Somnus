@@ -236,7 +236,9 @@ export function align(series: (InfraPoint[] | null | undefined)[]): { t: number[
 // The V1 overview device Ping groups: network devices and servers.
 export const DEVICE_GROUPS = ["core", "distribution", "stage", "firewall_vip", "firewall_unit", "server"];
 
-export const dash = (s?: string | null) => (s ? s : "—");
+// What the reader may not see comes as a token (addr-…, mac-…) in its
+// place: it says nothing to anyone, so it is shown as absent.
+export const dash = (s?: string | null) => (s && !/^(addr-|mac-)+[0-9a-f]{12}$/.test(s) ? s : "—");
 
 // The group of the APs in the Ping view (internal/ping GroupAP).
 export const AP_GROUP = "ap_icmp";

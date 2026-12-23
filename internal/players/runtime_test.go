@@ -58,8 +58,8 @@ func TestRuntimeDerivesFromPingAndFences(t *testing.T) {
 	if s := p1.Teams[0].Seats[0]; s.Status != StatusStale || s.Entries[0].PingKey != "player-ping|10.10.1.11" {
 		t.Fatalf("seat: %+v", s)
 	}
-	// Redacted body: no address, no MAC; full body keeps them.
-	if red := string(p1.Body(false)); strings.Contains(red, "10.10.1.11") || strings.Contains(red, "02:00:00:00:00:01") {
+	// Redacted body: no MAC; neither the seat's address on the event screen.
+	if red := string(p1.Body(false)); strings.Contains(red, "02:00:00:00:00:01") || strings.Contains(string(p1.ScreenBody()), "10.10.1.11") || strings.Contains(red, "02:00:00:00:00:01") {
 		t.Fatalf("redacted body leaks identity values: %s", red)
 	}
 	if !strings.Contains(string(p1.Body(true)), "10.10.1.11") {

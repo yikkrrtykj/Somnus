@@ -13,7 +13,7 @@ import (
 // recorded operation; a stale writer gets 409 with a redacted diff; the
 // executor drives the operation to Applied; the Workspace view and the big
 // screen read the schema 2 revision; restoring creates a draft (and later a
-// new revision); Viewer and Kiosk cannot read or write the configuration; a
+// new revision); Viewers and visitors cannot read or write the configuration; a
 // disabled Workspace still accepts configuration, an archived one does not.
 func TestC2ConfigTransactionAPI(t *testing.T) {
 	e := setup(t)

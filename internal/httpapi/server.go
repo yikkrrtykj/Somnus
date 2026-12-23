@@ -1,5 +1,6 @@
-// Package httpapi exposes the V2.0-A read-only API. Every non-public route is
-// authorised on the server for each request (SECURITY-CONTRACT.md).
+// Package httpapi exposes the V2 API. A route needs a session unless it is
+// marked Open (reading what the pages show); each request is authorised on
+// the server (SECURITY-CONTRACT.md).
 package httpapi
 
 import (
@@ -65,18 +66,16 @@ type Route struct {
 	// Stream routes (SSE) are not bounded by RequestTimeout; they bound
 	// each write instead and end on revocation or shutdown.
 	Stream bool
-	// Screens, when set, are the kiosk screens that need the route: a kiosk
-	// reads it only with a credential for one of them, whatever its Action.
-	// Users go by Action alone.
-	Screens []string
+	// Open reads answer without a session, too (GET only). Without it a
+	// route needs one: forgetting it closes a route, never opens one.
+	Open bool
+	// Costly marks an Open read that queries stored history (visitorGate).
+	Costly bool
 }
 
-// allows is the authorisation decision for a Workspace route.
-func (route Route) allows(p auth.Principal, ws string) bool {
-	if p.Kind == "kiosk" && len(route.Screens) > 0 {
-		return p.CanScreen(ws, route.Screens...)
-	}
-	return p.Can(route.Action, ws)
+// open reports whether r may be answered without a session.
+func (route Route) open(r *http.Request) bool {
+	return route.Open && (r.Method == http.MethodGet || r.Method == http.MethodHead)
 }
 
 // Deps are the services the API uses.
@@ -286,6 +285,7 @@ type Server struct {
 	sse       sseLimiter
 	httpStats httpMetrics
 	trend     trendCache
+	visitors  *visitorGate
 }
 
 type requestContext struct {
@@ -293,6 +293,10 @@ type requestContext struct {
 	principal auth.Principal
 	viaCookie bool
 	ws        string
+	// client is the address of a visitor.
+	client string
+	// domains limits a snapshot read to these domains (nil: all).
+	domains map[string]bool
 }
 
 // New builds the API router.
@@ -300,7 +304,7 @@ func New(deps Deps) *Server {
 	if deps.RequestTimeout <= 0 {
 		deps.RequestTimeout = 10 * time.Second
 	}
-	s := &Server{deps: deps, mux: http.NewServeMux(), cursors: newCursorCodec(deps.CursorKey)}
+	s := &Server{deps: deps, mux: http.NewServeMux(), cursors: newCursorCodec(deps.CursorKey), visitors: newVisitorGate()}
 	s.routes = s.routeTable()
 	s.httpStats.routes = make(map[string]*routeMetric, len(s.routes))
 	for _, route := range s.routes {
@@ -399,7 +403,7 @@ func (w *statusWriter) WriteHeader(status int) {
 // Unwrap lets http.ResponseController reach Flush and write deadlines.
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// clientAddress is the address login and kiosk rate limits count. Behind a
+// clientAddress is the address the login and visitor limits count. Behind a
 // reverse proxy on this host every request comes from loopback, so the
 // configured proxy header is used instead, only on loopback connections
 // (anyone else could forge it). X-Forwarded-For takes the last entry, the
@@ -424,7 +428,7 @@ func (s *Server) clientAddress(r *http.Request) string {
 	return host
 }
 
-var credentialQueryKeys = []string{"token", "access_token", "session", "kiosk", "password", "csrf"}
+var credentialQueryKeys = []string{"token", "access_token", "session", "password", "csrf"}
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request, route Route) {
 	started := time.Now()
@@ -475,7 +479,27 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request, route Route, rc 
 	}
 	principal, viaCookie, err := s.authenticate(r)
 	if err != nil {
-		return err
+		// No session, or one that ended: whoever only looks goes on looking.
+		if !route.open(r) || apperr.As(err).Code != apperr.CodeUnauthenticated {
+			return err
+		}
+		principal, viaCookie = auth.Visitor(), false
+	}
+	if route.Scope == ScopeWorkspace && route.open(r) && !principal.HasWorkspace(r.PathValue("ws")) {
+		principal = auth.Visitor()
+	}
+	if principal.IsVisitor() {
+		rc.client = visitorKey(s.clientAddress(r))
+		if !s.visitors.allow(rc.client, route.Costly, s.now()) {
+			return errVisitorLimit
+		}
+		if route.Costly {
+			leave, err := s.visitors.enter(r.Context())
+			if err != nil {
+				return err
+			}
+			defer leave()
+		}
 	}
 	rc.principal, rc.viaCookie = principal, viaCookie
 	if unsafe && viaCookie && !s.deps.Auth.CheckCSRF(r.Context(), principal.SessionID, r.Header.Get(CSRFHeader)) {
@@ -484,11 +508,11 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request, route Route, rc 
 	switch route.Scope {
 	case ScopeWorkspace:
 		rc.ws = r.PathValue("ws")
-		if !principal.HasWorkspace(rc.ws) {
+		if !principal.IsVisitor() && !principal.HasWorkspace(rc.ws) {
 			s.deny(r, rc, route, "no binding")
 			return apperr.New(apperr.CodeNotFound, "workspace not found")
 		}
-		if !route.allows(principal, rc.ws) {
+		if !principal.Can(route.Action, rc.ws) {
 			s.deny(r, rc, route, "action not granted")
 			return apperr.New(apperr.CodeForbidden, "not allowed")
 		}
@@ -499,6 +523,9 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request, route Route, rc 
 		// A deleted (tombstoned) Workspace is visible to Admins only, for
 		// its preserved history; every write is refused in its transaction.
 		if wsRow.Lifecycle == workspace.StateDeleted && !principal.IsAdmin() {
+			return apperr.New(apperr.CodeNotFound, "workspace not found")
+		}
+		if principal.IsVisitor() && wsRow.Lifecycle != workspace.StateActive {
 			return apperr.New(apperr.CodeNotFound, "workspace not found")
 		}
 	case ScopeInstance:

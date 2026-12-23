@@ -190,11 +190,11 @@ if grep -q '"listen": "127.0.0.1:' "${ETC}/config.json"; then
 else
   grep -qF "$WEB" "${WORK}/install.log" || rec install.prints_address 0 "$(jstr "$(tail -12 "${WORK}/install.log")")"
   curl -fsS -o /dev/null "${WEB}/readyz" || rec install.lan_address 0 "$(jstr "$LAN_IP")"
-  [ "$(curl -s -o /dev/null -w '%{http_code}' "${WEB}/api/v2/workspaces")" = 401 ] || rec install.lan_needs_sign_in 0 '"not 401"'
+  [ "$(curl -s -o /dev/null -w '%{http_code}' "${WEB}/api/v2/system/audit")" = 401 ] || rec install.lan_needs_sign_in 0 '"not 401"'
   for port in 19090 19115 19116; do
     if curl -s -m 3 -o /dev/null "http://${LAN_IP}:${port}/"; then rec "install.port_${port}_loopback_only" 0 '"reachable on the LAN address"'; fi
   done
-  rec install.lan_address 1 "$(jstr "${WEB} answers and needs sign-in; 19090/19115/19116 only on loopback")"
+  rec install.lan_address 1 "$(jstr "${WEB} answers, and asks for an account beyond watching; 19090/19115/19116 only on loopback")"
 fi
 if [ "$CUT" = 1 ]; then
   if runuser -u monitor-v2 -- curl -sS -m 8 -o /dev/null https://github.com 2>/dev/null; then rec offline.service_user_blocked 0 '"reachable"'; fi

@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -65,12 +67,23 @@ func (o SSEOptions) withDefaults() SSEOptions {
 	return o
 }
 
+// visitorPrefix marks the stream counts of an address without a session
+// (principal ids never contain a space).
+const visitorPrefix = "visitor "
+
+// visitorShare is what visitors may hold of n places.
+func visitorShare(n int) int { return max(1, n*3/4) }
+
 // sseLimiter counts open streams globally, per principal, and per workspace.
 type sseLimiter struct {
 	mu    sync.Mutex
 	total int
 	per   map[string]int
 	perWS map[string]int
+	// visitors and visitorsWS are the part of total and perWS held by who
+	// is not signed in.
+	visitors   int
+	visitorsWS map[string]int
 	// Counters for System Health.
 	opened, rejected, revoked, resyncs, slowClosed, oversized atomic.Int64
 	lastDeliveryNs, maxDeliveryNs                             atomic.Int64
@@ -89,6 +102,17 @@ func (l *sseLimiter) acquire(principal, ws string, o SSEOptions) bool {
 		l.rejected.Add(1)
 		return false
 	}
+	if strings.HasPrefix(principal, visitorPrefix) {
+		if l.visitors >= visitorShare(o.MaxConnections) || l.visitorsWS[ws] >= visitorShare(o.MaxPerWorkspace) {
+			l.rejected.Add(1)
+			return false
+		}
+		if l.visitorsWS == nil {
+			l.visitorsWS = map[string]int{}
+		}
+		l.visitors++
+		l.visitorsWS[ws]++
+	}
 	l.total++
 	l.per[principal]++
 	l.perWS[ws]++
@@ -100,6 +124,12 @@ func (l *sseLimiter) release(principal, ws string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.total--
+	if strings.HasPrefix(principal, visitorPrefix) {
+		l.visitors--
+		if l.visitorsWS[ws]--; l.visitorsWS[ws] <= 0 {
+			delete(l.visitorsWS, ws)
+		}
+	}
 	if l.per[principal]--; l.per[principal] <= 0 {
 		delete(l.per, principal)
 	}
@@ -179,20 +209,32 @@ func (s *Server) SSEStats() SSEStats {
 	return st
 }
 
-// domainScreens are the kiosk screens drawn from a domain: a kiosk reads
-// the domains of the screens its credential names, always redacted.
-var domainScreens = map[string][]string{
-	live.DomainInfra: {auth.ScreenInfra}, live.DomainPing: {auth.ScreenInfra, auth.ScreenPing}, live.DomainTopology: {auth.ScreenPing},
-	live.DomainTournament: {auth.ScreenTournament}, live.DomainEventWAN: {auth.ScreenTournament},
-	live.DomainStage: auth.KioskScreens,
+// readsDomain reports whether rc may read domain d of its Workspace and
+// asked for it.
+func readsDomain(rc *requestContext, d string) bool {
+	return (rc.domains == nil || rc.domains[d]) && rc.principal.Can(domainAction[d], rc.ws)
 }
 
-// readsDomain reports whether rc may read domain d of its Workspace.
-func readsDomain(rc *requestContext, d string) bool {
-	if rc.principal.Kind == "kiosk" {
-		return rc.principal.CanScreen(rc.ws, domainScreens[d]...)
+// askedDomains reads the only query parameter of the snapshot and its
+// stream, domains=a,b: a big screen takes the few it draws, not the whole
+// snapshot many times over.
+func askedDomains(r *http.Request) (map[string]bool, error) {
+	if r.URL.RawQuery == "" {
+		return nil, nil
 	}
-	return rc.principal.Can(domainAction[d], rc.ws)
+	q := r.URL.Query()
+	list := q["domains"]
+	if len(q) != 1 || len(list) != 1 {
+		return nil, apperr.New(apperr.CodeBadRequest, "domains is the only query parameter")
+	}
+	out := map[string]bool{}
+	for _, d := range strings.Split(list[0], ",") {
+		if !slices.Contains(live.AllDomains, d) {
+			return nil, apperr.New(apperr.CodeBadRequest, "unknown domain")
+		}
+		out[d] = true
+	}
+	return out, nil
 }
 
 // domainAction is the right a user needs for a domain of the unified
@@ -206,8 +248,8 @@ var domainAction = map[string]auth.Action{
 
 func liveRoutes(s *Server) []Route {
 	return []Route{
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/live", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Handler: s.liveSnapshot},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/stream", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Handler: s.liveStream, Stream: true},
+		{Method: "GET", Path: "/api/v2/workspaces/{ws}/live", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Open: true, Handler: s.liveSnapshot},
+		{Method: "GET", Path: "/api/v2/workspaces/{ws}/stream", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Open: true, Handler: s.liveStream, Stream: true},
 	}
 }
 
@@ -252,6 +294,10 @@ func (s *Server) render(u *live.Unified, rc *requestContext, only string) liveBo
 func (s *Server) liveSnapshot(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
 	if s.deps.Live == nil {
 		return apperr.New(apperr.CodeUnavailable, "live snapshot is not enabled")
+	}
+	var err error
+	if rc.domains, err = askedDomains(r); err != nil {
+		return err
 	}
 	u, ok := s.deps.Live.Get(rc.ws)
 	if !ok {
@@ -387,14 +433,19 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, rc *requestC
 	if s.deps.Live == nil {
 		return apperr.New(apperr.CodeUnavailable, "live events are not enabled")
 	}
-	if r.URL.RawQuery != "" {
-		return apperr.New(apperr.CodeBadRequest, "the event stream takes no query parameters")
+	var err error
+	if rc.domains, err = askedDomains(r); err != nil {
+		return err
 	}
 	o := s.deps.SSE.withDefaults()
-	if !s.sse.acquire(rc.principal.ID, rc.ws, o) {
+	who := rc.principal.ID
+	if rc.principal.IsVisitor() {
+		who = visitorPrefix + rc.client
+	}
+	if !s.sse.acquire(who, rc.ws, o) {
 		return apperr.New(apperr.CodeRateLimited, "too many event streams")
 	}
-	defer s.sse.release(rc.principal.ID, rc.ws)
+	defer s.sse.release(who, rc.ws)
 	sub, initSnap, initGen, upTo, err := s.deps.Live.SubscribeWithSnapshot(rc.ws, o.QueueSize)
 	if err != nil {
 		return s.liveUnavailable(r.Context(), rc.ws, "live events not yet available")

@@ -10,7 +10,7 @@ import { INFRA, call, draft, signInAdmin, type Session } from "./monitor";
 // RC.4 H5: configuration takes effect fast and only where it must. Each
 // scenario runs against the real binary and records what happened: API
 // time, time until the operation is applied, time until an open event page
-// and a Kiosk show it, the modules, the server PID, the player target files,
+// and the big screen show it, the modules, the server PID, the player target files,
 // SSE reconnects, the players' published generation and sample continuity,
 // and another Workspace. The measurements go to RC4_MEASURE (JSON lines)
 // when set. Runs last among the RC.4 specs: it restarts the server once.
@@ -99,11 +99,11 @@ async function screen(browser: Browser, url: string, user?: string): Promise<Pag
   });
   const p = await ctx.newPage();
   if (user) {
-    await p.goto("/#/infra");
+    await p.goto("/#/admin");
     await p.locator('input[name="username"]').fill(user);
     await p.locator('input[name="password"]').fill(PASSWORD);
     await p.getByTestId("login-submit").click();
-    await expect(p.getByTestId("language-select")).toBeVisible();
+    await expect(p.getByTestId("logout")).toBeVisible();
   }
   await p.goto(url);
   await expect(p.getByTestId("tournament-screen")).toBeVisible({ timeout: 30_000 });
@@ -134,8 +134,7 @@ test("RC.4 H5: twelve configuration changes, measured on the real binary", async
   const other0 = await otherRev();
 
   const admin = await screen(browser, "/#/event", "admin");
-  const issued = await call("POST", "/api/v2/workspaces/demo/kiosk-credentials", sess, { ttl_seconds: 3600 });
-  const kiosk = await screen(browser, `/#kiosk=${issued.token as string}`);
+  const wall = await screen(browser, "/event?ws=demo");
   const title = (p: Page) => p.getByTestId("screen-title").innerText({ timeout: 1000 }).catch(() => "");
   const teamTitle = (p: Page, n: number) => p.getByTestId(`team-${n}-name`).innerText({ timeout: 1000 }).catch(() => "");
   const layoutOf = (p: Page) => p.getByTestId("tournament-screen").getAttribute("data-layout");
@@ -144,19 +143,19 @@ test("RC.4 H5: twelve configuration changes, measured on the real binary", async
     const pid0 = server().pid;
     const files0 = targets();
     const t0p = await liveDomain(sess, "tournament");
-    const es0 = [await es(admin), await es(kiosk)];
+    const es0 = [await es(admin), await es(wall)];
     const t0 = Date.now();
     const r = await run();
-    const [adminMs, kioskMs] = shows ? await Promise.all([until(admin, () => shows(admin)), until(kiosk, () => shows(kiosk))]) : [null, null];
+    const [adminMs, wallMs] = shows ? await Promise.all([until(admin, () => shows(admin)), until(wall, () => shows(wall))]) : [null, null];
     await admin.waitForTimeout(2500); // one more player cycle after the change
     const t1p = await liveDomain(sess, "tournament");
-    const es1 = [await es(admin), await es(kiosk)];
+    const es1 = [await es(admin), await es(wall)];
     const row: Row = {
       scenario: name,
       level,
       ...r,
       screen_ms: adminMs,
-      kiosk_ms: kioskMs,
+      wall_ms: wallMs,
       total_ms: Date.now() - t0,
       pid_same: server().pid === pid0 && alive(pid0),
       target_files_changed: targets() !== files0,
@@ -305,7 +304,7 @@ test("RC.4 H5: twelve configuration changes, measured on the real binary", async
     const s3 = await signInAdmin();
     const bs = await call("GET", "/api/v2/workspaces/demo/projections/bigscreen", s3);
     const okAdmin = await until(admin, async () => (await teamTitle(admin, nowFirst)) === "崩溃前", 30_000);
-    const okKiosk = await until(kiosk, async () => (await teamTitle(kiosk, nowFirst)) === "崩溃前", 30_000);
+    const okWall = await until(wall, async () => (await teamTitle(wall, nowFirst)) === "崩溃前", 30_000);
     const row: Row = {
       scenario: "12 服务重启后配置一致",
       level: "L3",
@@ -315,9 +314,9 @@ test("RC.4 H5: twelve configuration changes, measured on the real binary", async
       event_name_kept: bs.workspace_name === "测量赛事",
       layout_kept: bs.stage_layout === other,
       screen_recovered_ms: okAdmin,
-      kiosk_recovered_ms: okKiosk,
+      wall_recovered_ms: okWall,
       screen_valid_ms: await until(admin, () => seatsValid(admin), 30_000),
-      kiosk_valid_ms: await until(kiosk, () => seatsValid(kiosk), 30_000),
+      wall_valid_ms: await until(wall, () => seatsValid(wall), 30_000),
       target_files_same: targets() === files0,
       other_workspace_revision_same: (await otherRev()) === other0,
     };
@@ -328,9 +327,9 @@ test("RC.4 H5: twelve configuration changes, measured on the real binary", async
   expect(r12.names_kept).toBe(true);
   expect(r12.event_name_kept).toBe(true);
   expect(r12.screen_recovered_ms as number).toBeGreaterThanOrEqual(0);
-  expect(r12.kiosk_recovered_ms as number).toBeGreaterThanOrEqual(0);
+  expect(r12.wall_recovered_ms as number).toBeGreaterThanOrEqual(0);
   expect(r12.screen_valid_ms as number).toBeGreaterThanOrEqual(0);
-  expect(r12.kiosk_valid_ms as number).toBeGreaterThanOrEqual(0);
+  expect(r12.wall_valid_ms as number).toBeGreaterThanOrEqual(0);
 
   // Restore the demo for later specs.
   const s4 = await signInAdmin();
@@ -346,5 +345,5 @@ test("RC.4 H5: twelve configuration changes, measured on the real binary", async
   if (OUT) writeFileSync(OUT, rows.map((x) => JSON.stringify(x)).join("\n") + "\n");
   for (const x of rows.filter((x) => x.level === "L1" && typeof x.screen_ms === "number")) expect(x.screen_ms as number).toBeGreaterThanOrEqual(0);
   await admin.context().close();
-  await kiosk.context().close();
+  await wall.context().close();
 });

@@ -148,7 +148,7 @@ function NodeInspector({ ws, id, portId, unit }: { ws?: string; id: string; port
     <dl data-testid={`inspector-${d.node.kind}`}>
       <Row k={t("proto.topo.kind")} v={en("kind", d.node.kind)} />
       {unit ? <UnitRows u={unit} /> : <Row k={t("proto.topo.status")} v={<StatePill state={pingState(d.node.status)} device />} testId="inspector-state" />}
-      {own.length || !unit ? <Row k={t(unit ? "proto.topo.sharedAddress" : "proto.topo.address")} v={dash(own.join(", "))} /> : null}
+      {own.length || !unit ? <Row k={t(unit ? "proto.topo.sharedAddress" : "proto.topo.address")} v={own.map(dash).join(", ") || "—"} /> : null}
       {d.serial ? <Row k={t("proto.topo.serial")} v={d.serial} /> : null}
       {r ? (
         <>

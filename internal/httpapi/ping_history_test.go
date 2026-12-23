@@ -106,7 +106,7 @@ func TestB3PingHTTPPostQueryRevalidationJSONAndCSV(t *testing.T) {
 
 	// Create and then delete a custom target via HTTP so viewer deleted-target history & redaction are exercised.
 	created := data(oper.do("POST", "/api/v2/workspaces/demo/ping/custom", map[string]any{
-		"name": "hist-del", "group": "Server", "kind": "ipv4", "address": "10.10.20.89", "enabled": true,
+		"name": "hist-del", "group": "Server", "kind": "ipv4", "address": "9.9.9.9", "enabled": true,
 	}, 201, "X-CSRF-Token", oper.csrf))
 	delID := created["id"].(string)
 	now = now.Add(2 * time.Minute)
@@ -115,7 +115,7 @@ func TestB3PingHTTPPostQueryRevalidationJSONAndCSV(t *testing.T) {
 	// Deleted custom target history works AND redacts IPv4 address for viewer!
 	vHist := data(viewer.do("GET", "/api/v2/workspaces/demo/ping/history?target=custom:"+delID+"&range=1h", nil, 200))
 	rawJSON, _ := json.Marshal(vHist)
-	if strings.Contains(string(rawJSON), "10.10.20.89") {
+	if strings.Contains(string(rawJSON), "9.9.9.9") {
 		t.Fatalf("deleted custom history leaked unredacted IP to viewer: %s", rawJSON)
 	}
 
@@ -242,7 +242,7 @@ func TestB3R06TopologyChangesRedactionAndHTTPStats(t *testing.T) {
 	nowS := timefmt.Format(time.Now().UTC().Add(-time.Minute))
 	if err := e.store.Write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.Exec(`INSERT OR REPLACE INTO devices (workspace_id, id, kind, role, identity_state, lifecycle, display_name, created_at, updated_at)
-			VALUES ('demo', 'r06-core', 'switch', 'core', 'verified', 'active', 'core-10.40.50.60', ?, ?)`, nowS, nowS)
+			VALUES ('demo', 'r06-core', 'switch', 'core', 'verified', 'active', 'core-203.0.113.60', ?, ?)`, nowS, nowS)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -262,11 +262,11 @@ func TestB3R06TopologyChangesRedactionAndHTTPStats(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(data(oper.do("GET", "/api/v2/workspaces/demo/topology/changes?after_seq=0", nil, 200)))
-	if !strings.Contains(string(raw), "10.40.50.60") {
+	if !strings.Contains(string(raw), "203.0.113.60") {
 		t.Fatalf("operator change log lacks identity value: %s", raw)
 	}
 	raw, _ = json.Marshal(data(viewer.do("GET", "/api/v2/workspaces/demo/topology/changes?after_seq=0", nil, 200)))
-	if strings.Contains(string(raw), "10.40.50.60") {
+	if strings.Contains(string(raw), "203.0.113.60") {
 		t.Fatalf("viewer change log leaks identity value: %s", raw)
 	}
 	resp, err := http.Get(srv.URL + "/api/v2/does-not-exist-xyz")

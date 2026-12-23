@@ -14,12 +14,12 @@ import { LATENCY_BAD_MS, LATENCY_WARN_MS, PLAYER_TREND_MAX_MS, meanOf, sampleKin
 
 // V2.0-D tournament screen on real data. D-R01: the stage (layout + team
 // order) comes from one source, the big screen projection of the applied
-// configuration, for the event view, its fullscreen and the Kiosk alike;
+// configuration, for the event view, its fullscreen and the big screen alike;
 // there is no URL override (only the admin stage preview draws another
 // stage, without data). Seats come from the tournament projection, their
 // trend from the trend projection (real timestamps; RC.4 D5: a fixed
 // 0-10 ms axis, values over it marked with their real value). D-R02: only measured healthy seats count as
-// healthy. D-R04: the Kiosk shows no address and links nowhere.
+// healthy. D-R04: the big screen shows no address and links nowhere.
 
 export { rowsForLayout as rowsFor };
 
@@ -178,7 +178,7 @@ interface TeamProps {
   t: number[];
   shape: TrendShape;
   narrow?: boolean;
-  kiosk?: boolean;
+  wall?: boolean;
   ws?: string;
   trendIssue?: string; // source failure / stale trend: overlay text
   density: Density;
@@ -205,16 +205,16 @@ function fontPx(density: Density, vw: number, vh: number): number {
 
 // One seat: number, full IP (operators), RTT, average, loss, in the state
 // colour of its status (RC.4 D3).
-function SeatRow({ d, i, kiosk, ws, density, ipInline }: { d: SeatData; i: number; kiosk?: boolean; ws?: string; density: Density; ipInline: boolean }) {
+function SeatRow({ d, i, wall, ws, density, ipInline }: { d: SeatData; i: number; wall?: boolean; ws?: string; density: Density; ipInline: boolean }) {
   const { t } = useTranslation();
   const state = healthState[d.health];
   const r = readingOf(d, t as unknown as (k: string) => string);
   const label = t("proto.screen.seat", { seat: d.seat });
-  const ip = !kiosk && d.address ? (
+  const ip = !wall && d.address ? (
     <span className={cn("truncate text-slate-400", ipInline ? "" : "col-span-5 col-start-2 text-[0.86em] leading-tight")} data-testid={`seat-${d.team}-${d.seat}-ip`}>
       {d.address}
     </span>
-  ) : !kiosk && ipInline ? (
+  ) : !wall && ipInline ? (
     <span className="text-slate-600">—</span>
   ) : null;
   const cells = (
@@ -236,11 +236,11 @@ function SeatRow({ d, i, kiosk, ws, density, ipInline }: { d: SeatData; i: numbe
   );
   const cls = cn(
     "grid items-center gap-x-[0.5em] gap-y-0 rounded px-[0.35em] py-[0.1em] tabular-nums",
-    ipInline || kiosk ? "grid-cols-[auto_auto_minmax(0,1fr)_auto_4.2em_3.2em]" : "grid-cols-[auto_minmax(0,auto)_minmax(0,1fr)_auto_4.2em_3.2em]",
+    ipInline || wall ? "grid-cols-[auto_auto_minmax(0,1fr)_auto_4.2em_3.2em]" : "grid-cols-[auto_minmax(0,auto)_minmax(0,1fr)_auto_4.2em_3.2em]",
     d.health === "critical" ? "bg-state-critical/15" : d.health === "degraded" ? "bg-state-degraded/10" : "",
   );
   const title = t("proto.screen.openLatency", { player: label, ip: d.address ?? "" });
-  return kiosk ? (
+  return wall ? (
     <div className={cls}>{cells}</div>
   ) : (
     <a className={cn(cls, "hover:bg-bg-2 focus-visible:outline focus-visible:outline-1 focus-visible:outline-sky-500")} href={latencyHref(ws, d)} title={title} aria-label={title} data-testid={`seat-${d.team}-${d.seat}-link`}>
@@ -251,7 +251,7 @@ function SeatRow({ d, i, kiosk, ws, density, ipInline }: { d: SeatData; i: numbe
 
 const isOnline = (d: SeatData) => d.status !== undefined && ONLINE_STATUSES.has(d.status) && d.health !== "unknown";
 
-function Team({ team, name, data, t: times, shape, narrow, kiosk, ws, trendIssue, density, vh }: TeamProps) {
+function Team({ team, name, data, t: times, shape, narrow, wall, ws, trendIssue, density, vh }: TeamProps) {
   const { t } = useTranslation();
   const [body, size] = useSize<HTMLDivElement>();
   const [rowRef, row] = useSize<HTMLDivElement>();
@@ -260,7 +260,7 @@ function Team({ team, name, data, t: times, shape, narrow, kiosk, ws, trendIssue
   const f = fontPx(density, window.innerWidth, vh);
   // Full IP on one line with the reading when the card is wide enough,
   // else on a second line: never hidden (operators), never truncated.
-  const ipInline = kiosk || size.w >= f * (density === "large" ? 22 : 27);
+  const ipInline = wall || size.w >= f * (density === "large" ? 22 : 27);
   const n = Math.max(1, data.length);
   // O11 / O4 / O5: the trend height is bounded by the screen, never the
   // rest of the card: per seat ≈ 7.4 % of the height (80 px at 1080p),
@@ -312,7 +312,7 @@ function Team({ team, name, data, t: times, shape, narrow, kiosk, ws, trendIssue
             {data.map((d, i) => (
               <li key={d.seat} className="min-w-0" data-testid={`seat-${team}-${d.seat}`} data-state={healthState[d.health]} data-status={d.status ?? "none"} data-trend={d.trend}>
                 <div ref={i === 0 ? rowRef : undefined}>
-                  <SeatRow d={d} i={i} kiosk={kiosk} ws={ws} density={density} ipInline={ipInline} />
+                  <SeatRow d={d} i={i} wall={wall} ws={ws} density={density} ipInline={ipInline} />
                 </div>
                 <div className="mt-0.5" data-testid={i === 0 ? `trend-team-${team}` : undefined}>
                   {ready ? (
@@ -343,7 +343,7 @@ function Team({ team, name, data, t: times, shape, narrow, kiosk, ws, trendIssue
               {data.map((d, i) => (
                 <li key={d.seat} className="min-w-0" data-testid={`seat-${team}-${d.seat}`} data-state={healthState[d.health]} data-status={d.status ?? "none"} data-trend={d.trend}>
                   <div ref={i === 0 ? rowRef : undefined}>
-                    <SeatRow d={d} i={i} kiosk={kiosk} ws={ws} density={density} ipInline={ipInline} />
+                    <SeatRow d={d} i={i} wall={wall} ws={ws} density={density} ipInline={ipInline} />
                   </div>
                 </li>
               ))}
@@ -376,7 +376,7 @@ function Team({ team, name, data, t: times, shape, narrow, kiosk, ws, trendIssue
 }
 
 // D-F01: the event screen's WAN panel reads the event_wan projection, the
-// only WAN data a Kiosk token receives (name, role, RX/TX, state, trend,
+// only WAN data the big screen receives (name, role, RX/TX, state, trend,
 // RC.4: gateway Ping and utilization; no line key, address, device or
 // port). Logged-in screens use the same projection so both show one thing.
 export interface EventWANLine {
@@ -610,10 +610,10 @@ export interface PreviewStage {
 }
 
 // RC.4 D1: the immersive event page. The header holds only `lead` (the
-// way back to the console; none on the Kiosk) and the event name (the
+// way back to the console; none on the big screen) and the event name (the
 // Workspace name); then the online count, ISP lines, game servers and the
 // seats. A data source failure is the only notice.
-export function TournamentScreen({ ws, kiosk, lead, preview }: { ws?: string; kiosk?: boolean; lead?: ReactNode; preview?: PreviewStage }) {
+export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wall?: boolean; lead?: ReactNode; preview?: PreviewStage }) {
   const { t } = useTranslation();
   const now = useNow();
   const stage = useStage(preview ? undefined : ws);
@@ -629,7 +629,7 @@ export function TournamentScreen({ ws, kiosk, lead, preview }: { ws?: string; ki
   const rows = layout ? rowsForLayout(layout, preview ? preview.groups : stage.data?.stage_groups) : [];
   const names = (preview ? preview.teamNames : stage.data?.team_names) ?? {};
   const tour = domainView<TournamentProjection>(live, "tournament", now);
-  const players = kiosk ? undefined : domainView<{ teams?: { team: number; seats: { seat: number; status: string; entries: { address?: string; status: string }[] }[] }[] }>(live, "players", now);
+  const players = wall ? undefined : domainView<{ teams?: { team: number; seats: { seat: number; status: string; entries: { address?: string; status: string }[] }[] }[] }>(live, "players", now);
   const eventWAN = domainView<EventWAN>(live, "event_wan", now);
   const eventName = stage.data?.workspace_name ?? "";
 
@@ -764,7 +764,7 @@ export function TournamentScreen({ ws, kiosk, lead, preview }: { ws?: string; ki
   );
   if (!layout) {
     return (
-      <div className="flex h-full min-h-0 flex-col p-1.5" data-testid="tournament-screen" data-layout="" data-kiosk={kiosk ? "true" : "false"}>
+      <div className="flex h-full min-h-0 flex-col p-1.5" data-testid="tournament-screen" data-layout="" data-wall={wall ? "true" : "false"}>
         {header}
         <DataState status="unconfigured" testId="tournament-unconfigured">
           <span className="text-xs">{t("live.stage.unconfiguredHint")}</span>
@@ -781,7 +781,7 @@ export function TournamentScreen({ ws, kiosk, lead, preview }: { ws?: string; ki
       className={cn("flex flex-col gap-1 p-1.5", !narrow && "h-full min-h-0")}
       data-testid="tournament-screen"
       data-layout={layout.id}
-      data-kiosk={kiosk ? "true" : "false"}
+      data-wall={wall ? "true" : "false"}
       data-seats={tour.status}
       data-trend={statusOf(trend)}
       data-step={data.step || undefined}
@@ -837,7 +837,7 @@ export function TournamentScreen({ ws, kiosk, lead, preview }: { ws?: string; ki
                 shape={layout.kind === "match" ? "seat" : "team"}
                 density={layout.kind === "match" ? "match" : layout.groups.flat().length <= 6 ? "six" : "large"}
                 narrow={narrow}
-                kiosk={kiosk || !!preview}
+                wall={wall || !!preview}
                 ws={ws}
                 trendIssue={trendIssue}
                 vh={vp.h}

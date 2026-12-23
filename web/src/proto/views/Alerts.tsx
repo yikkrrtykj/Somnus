@@ -6,12 +6,14 @@ import {
   FeishuTest,
   useDeliveryError,
 } from "@/components/FeishuSending";
+import { useSignedIn } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import {
   useAlerts,
   useDeliveries,
   type AlertEvent,
 } from "@/live/alerts";
+import { dash } from "@/live/infra";
 import { fmtStampDateTime } from "../format";
 import { Panel } from "../ui";
 
@@ -32,6 +34,7 @@ export function AlertsPanel({ ws }: { ws?: string }) {
   const alerts = useAlerts(ws);
   const deliveries = useDeliveries(ws);
   const code = useDeliveryError();
+  const signedIn = useSignedIn();
   const events = alerts.data?.events ?? [];
   const open = events.filter((e) => !e.resolved_at);
   return (
@@ -80,7 +83,7 @@ export function AlertsPanel({ ws }: { ws?: string }) {
                     data-category={e.category}
                     data-open={e.resolved_at ? "0" : "1"}
                   >
-                    <td className="py-0.5 pr-2 text-slate-200">{e.subject}</td>
+                    <td className="py-0.5 pr-2 text-slate-200">{dash(e.subject)}</td>
                     <td className="pr-2 text-slate-400">
                       {t(`alerts.category.${e.category}`)}
                     </td>
@@ -98,7 +101,7 @@ export function AlertsPanel({ ws }: { ws?: string }) {
             </table>
           </div>
         ) : null}
-        <div>
+        {signedIn ? <div>
           <p className="mb-1 font-semibold text-slate-300">
             {t("alerts.deliveries")}
           </p>
@@ -128,7 +131,7 @@ export function AlertsPanel({ ws }: { ws?: string }) {
               </li>
             ))}
           </ul>
-        </div>
+        </div> : null}
       </div>
     </Panel>
   );

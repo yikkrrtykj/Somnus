@@ -12,6 +12,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
@@ -64,7 +65,7 @@ func TestB3R06AbsentPortsAttachServersFenceAndInspector(t *testing.T) {
 	addMgmt := func(dev, addr string) {
 		exec(t, s, `INSERT INTO management_addresses (workspace_id, device_id, address, source, valid_from) VALUES ('w', ?, ?, 'config', ?)`, dev, addr, ts)
 	}
-	addMgmt("sw1", "10.0.1.1")
+	addMgmt("sw1", "203.0.113.11")
 	addMgmt("sw2", "10.0.1.2")
 	addMgmt("srv-ok", "10.0.2.10")
 	addMgmt("srv-unconf-arp", "10.0.2.11")
@@ -86,40 +87,40 @@ func TestB3R06AbsentPortsAttachServersFenceAndInspector(t *testing.T) {
 
 	arp := fakeTopologyARP{
 		rows: []collect.ARPEvidenceEntry{
-			{Address: "10.0.1.1", IP: "10.0.2.10", MAC: "02:00:00:00:00:10", Confirmed: true},
-			{Address: "10.0.1.1", IP: "10.0.2.11", MAC: "02:00:00:00:00:11", Confirmed: false},
-			{Address: "10.0.1.1", IP: "10.0.2.12", MAC: "02:00:00:00:00:12", Confirmed: true},
+			{Address: "203.0.113.11", IP: "10.0.2.10", MAC: "02:00:00:00:00:10", Confirmed: true},
+			{Address: "203.0.113.11", IP: "10.0.2.11", MAC: "02:00:00:00:00:11", Confirmed: false},
+			{Address: "203.0.113.11", IP: "10.0.2.12", MAC: "02:00:00:00:00:12", Confirmed: true},
 			{Address: "10.0.1.2", IP: "10.0.2.12", MAC: "02:00:00:00:00:99", Confirmed: true},
-			{Address: "10.0.1.1", IP: "10.0.2.13", MAC: "02:00:00:00:00:13", Confirmed: true},
-			{Address: "10.0.1.1", IP: "10.0.2.14", MAC: "02:00:00:00:00:14", Confirmed: true},
-			{Address: "10.0.1.1", IP: "10.0.2.15", MAC: "02:00:00:00:00:15", Confirmed: true},
-			{Address: "10.0.1.1", IP: "10.0.2.16", MAC: "02:00:00:00:00:16", Confirmed: true},
+			{Address: "203.0.113.11", IP: "10.0.2.13", MAC: "02:00:00:00:00:13", Confirmed: true},
+			{Address: "203.0.113.11", IP: "10.0.2.14", MAC: "02:00:00:00:00:14", Confirmed: true},
+			{Address: "203.0.113.11", IP: "10.0.2.15", MAC: "02:00:00:00:00:15", Confirmed: true},
+			{Address: "203.0.113.11", IP: "10.0.2.16", MAC: "02:00:00:00:00:16", Confirmed: true},
 		},
 	}
 	fdb := fakeTopologyFDB{
 		byMAC: map[string][]collect.FDBEvidenceLocation{
 			"02:00:00:00:00:10": {{
-				FDBLocation: snmp.FDBLocation{Address: "10.0.1.1", IfIndex: 103},
+				FDBLocation: snmp.FDBLocation{Address: "203.0.113.11", IfIndex: 103},
 				Evidence:    inventory.FDBEvidence{Level: inventory.FDBConfirmed, PortRole: inventory.PortRoleEdge},
 			}},
 			"02:00:00:00:00:11": {{
-				FDBLocation: snmp.FDBLocation{Address: "10.0.1.1", IfIndex: 103},
+				FDBLocation: snmp.FDBLocation{Address: "203.0.113.11", IfIndex: 103},
 				Evidence:    inventory.FDBEvidence{Level: inventory.FDBConfirmed, PortRole: inventory.PortRoleEdge},
 			}},
 			"02:00:00:00:00:13": {{
-				FDBLocation: snmp.FDBLocation{Address: "10.0.1.1", IfIndex: 103},
+				FDBLocation: snmp.FDBLocation{Address: "203.0.113.11", IfIndex: 103},
 				Evidence:    inventory.FDBEvidence{Level: inventory.FDBConfirmed, PortRole: inventory.PortRoleShared},
 			}},
 			"02:00:00:00:00:14": {
-				{FDBLocation: snmp.FDBLocation{Address: "10.0.1.1", IfIndex: 103}, Evidence: inventory.FDBEvidence{Level: inventory.FDBConfirmed, PortRole: inventory.PortRoleEdge}},
+				{FDBLocation: snmp.FDBLocation{Address: "203.0.113.11", IfIndex: 103}, Evidence: inventory.FDBEvidence{Level: inventory.FDBConfirmed, PortRole: inventory.PortRoleEdge}},
 				{FDBLocation: snmp.FDBLocation{Address: "10.0.1.2", IfIndex: 202}, Evidence: inventory.FDBEvidence{Level: inventory.FDBConfirmed, PortRole: inventory.PortRoleEdge}},
 			},
 			"02:00:00:00:00:15": {{
-				FDBLocation: snmp.FDBLocation{Address: "10.0.1.1", IfIndex: 103},
+				FDBLocation: snmp.FDBLocation{Address: "203.0.113.11", IfIndex: 103},
 				Evidence:    inventory.FDBEvidence{Level: inventory.FDBConfirmed, PortRole: inventory.PortRoleEdge},
 			}},
 			"02:00:00:00:00:16": {{
-				FDBLocation: snmp.FDBLocation{Address: "10.0.1.1", IfIndex: 103},
+				FDBLocation: snmp.FDBLocation{Address: "203.0.113.11", IfIndex: 103},
 				Evidence:    inventory.FDBEvidence{Level: inventory.FDBConfirmed, PortRole: inventory.PortRoleEdge},
 			}},
 		},
@@ -172,7 +173,7 @@ func TestB3R06AbsentPortsAttachServersFenceAndInspector(t *testing.T) {
 	if err := json.Unmarshal(fullRaw, &fullIns); err != nil {
 		t.Fatal(err)
 	}
-	if len(fullIns.ManagementAddresses) != 1 || fullIns.ManagementAddresses[0] != "10.0.1.1" ||
+	if len(fullIns.ManagementAddresses) != 1 || fullIns.ManagementAddresses[0] != "203.0.113.11" ||
 		fullIns.Serial != "SN-SECRET-123" || fullIns.ChassisID != "00:11:22:33:44:55" ||
 		fullIns.SysObjectID != "1.3.6.1.4.1.9.1" || len(fullIns.Ports) != 3 {
 		t.Fatalf("unexpected full inspector metadata: %+v", fullIns)
@@ -183,14 +184,14 @@ func TestB3R06AbsentPortsAttachServersFenceAndInspector(t *testing.T) {
 		t.Fatal("Inspect redacted sw1 failed")
 	}
 	redText := string(redRaw)
-	if strings.Contains(redText, "10.0.1.1") || strings.Contains(redText, "SN-SECRET-123") || strings.Contains(redText, "00:11:22:33:44:55") {
+	if strings.Contains(redText, "203.0.113.11") || strings.Contains(redText, "SN-SECRET-123") || strings.Contains(redText, "00:11:22:33:44:55") {
 		t.Fatalf("redacted inspector leaked sensitive identity values: %s", redText)
 	}
 	var redIns Inspector
 	if err := json.Unmarshal(redRaw, &redIns); err != nil {
 		t.Fatal(err)
 	}
-	if redIns.Serial != "" || redIns.ChassisID != "" || len(redIns.ManagementAddresses) != 1 || redIns.ManagementAddresses[0] == "10.0.1.1" || len(redIns.Ports) != 3 {
+	if redIns.Serial != "" || redIns.ChassisID != "" || len(redIns.ManagementAddresses) != 1 || redIns.ManagementAddresses[0] == "203.0.113.11" || len(redIns.Ports) != 3 {
 		t.Fatalf("unexpected redacted inspector: %+v", redIns)
 	}
 
@@ -210,5 +211,19 @@ func TestB3R06AbsentPortsAttachServersFenceAndInspector(t *testing.T) {
 	}
 	if seqAfter != seqBefore {
 		t.Fatalf("fenced RecordFenced modified DB seq from %d to %d", seqBefore, seqAfter)
+	}
+}
+
+// The history link of a node names its Ping target: escaped in the URL, a
+// public address must not pass the redaction.
+func TestInspectorHistoryLinkHidesTheAddress(t *testing.T) {
+	p := &Published{Workspace: "ws", Nodes: []NodeView{{Node: Node{ID: "sw1"}}}, byNode: map[string]int{"sw1": 0}, redactKey: []byte("k"),
+		pingTargets: map[string][]ping.Result{"sw1": {{Target: ping.Target{Key: "infra-isp-ping|203.0.113.9", Address: "203.0.113.9"}}}}}
+	raw, ok := p.Inspect("sw1", false)
+	if !ok || strings.Contains(string(raw), "203.0.113.9") || !strings.Contains(string(raw), "ping/history") {
+		t.Fatalf("redacted: %s", raw)
+	}
+	if raw, _ = p.Inspect("sw1", true); !strings.Contains(string(raw), "203.0.113.9") {
+		t.Fatalf("full: %s", raw)
 	}
 }

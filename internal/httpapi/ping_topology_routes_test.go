@@ -20,7 +20,7 @@ var ipv4 = regexp.MustCompile(`\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b`)
 var macAddress = regexp.MustCompile(`(?i)\b[0-9a-f]{2}(:[0-9a-f]{2}){5}\b`)
 
 // B3 routes over HTTP: Ping view, custom Ping writes, players view and the
-// Kiosk tournament projection (RBAC, redaction, no I/O on a GET).
+// The tournament projection (RBAC, redaction, no I/O on a GET).
 func TestB3PingAndPlayersRoutes(t *testing.T) {
 	e := setup(t)
 	e.login("oper").do("GET", "/api/v2/workspaces/demo/ping", nil, 503)
@@ -81,30 +81,28 @@ func TestB3PingAndPlayersRoutes(t *testing.T) {
 	}
 	red := viewer.do("GET", "/api/v2/workspaces/demo/ping", nil, 200)
 	raw, _ = json.Marshal(red)
-	if ipv4.Match(raw) {
-		t.Fatalf("viewer sees addresses: %s", raw)
+	if strings.Contains(string(raw), "192.0.2.50") || !strings.Contains(string(raw), "10.10.1.11") {
+		t.Fatalf("viewer sees the venue's addresses and no public one: %s", raw)
 	}
 	pv := data(oper.do("GET", "/api/v2/workspaces/demo/players", nil, 200))
 	if pv["layout"].(map[string]any)["id"] != "tournament-64-332" || len(pv["teams"].([]any)) != 16 {
 		t.Fatalf("players: %v", pv["layout"])
 	}
 	raw, _ = json.Marshal(viewer.do("GET", "/api/v2/workspaces/demo/players", nil, 200))
-	if ipv4.Match(raw) || strings.Contains(string(raw), "02:00:00:00:00:01") {
+	if macAddress.Match(raw) {
 		t.Fatalf("viewer players view leaks identity values: %s", raw)
 	}
 	e2.login("stranger").do("GET", "/api/v2/workspaces/demo/players", nil, 404)
-	// Kiosk: projection only.
-	cred := data(oper.do("POST", "/api/v2/workspaces/demo/kiosk-credentials", map[string]int{"ttl_seconds": 3600}, 201, "X-CSRF-Token", oper.csrf))
+	// Without a session: the projection, and nothing that writes.
 	tv := &client{env: &e2}
-	tv.do("POST", "/api/v2/auth/kiosk", map[string]string{"token": cred["token"].(string)}, 200)
 	proj := tv.do("GET", "/api/v2/workspaces/demo/projections/tournament", nil, 200)
 	raw, _ = json.Marshal(proj)
 	if ipv4.Match(raw) || macAddress.Match(raw) || strings.Contains(string(raw), "evidence") || !strings.Contains(string(raw), `"rows"`) {
-		t.Fatalf("kiosk projection: %s", raw)
+		t.Fatalf("screen projection: %s", raw)
 	}
-	tv.do("GET", "/api/v2/workspaces/demo/players", nil, 403)
-	tv.do("GET", "/api/v2/workspaces/demo/ping", nil, 403)
-	tv.do("POST", "/api/v2/workspaces/demo/ping/custom", change, 403)
+	tv.do("GET", "/api/v2/workspaces/demo/players", nil, 401)
+	tv.do("GET", "/api/v2/workspaces/demo/ping", nil, 401)
+	tv.do("POST", "/api/v2/workspaces/demo/ping/custom", change, 401)
 	if rd.calls.Load() != calls {
 		t.Fatal("a GET queried Prometheus")
 	}

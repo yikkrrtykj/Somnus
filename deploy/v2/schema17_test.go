@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -270,7 +271,10 @@ func TestRealSchema17ProgramUpgradeAndRollback(t *testing.T) {
 	if !strings.Contains(read(t, filepath.Join(data, "deploy.log")), fmt.Sprintf("schema=17->%d", latest)) || strings.Contains(read(t, cfgPath), "deploy_mode") {
 		t.Fatalf("deploy.log lacks schema=17->%d", latest)
 	}
-	after := mustDump(t, dbPath, cols17)
+	// 0027 drops the login-free links; everything else stays.
+	kept17 := maps.Clone(cols17)
+	delete(kept17, "kiosk_tokens")
+	after := mustDump(t, dbPath, kept17)
 	t.Logf("after 17->%d: %d rows in the Schema 17 tables (was %d)", latest, rowCount(after), rowCount(before))
 	if bad := missingRows(before, after); len(bad) > 0 {
 		t.Fatalf("rows of the Schema 17 database changed or lost by the upgrade: %v", bad)

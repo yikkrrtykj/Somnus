@@ -29,7 +29,7 @@ type TopologyLog interface {
 func topologyRoutes(s *Server) []Route {
 	return []Route{
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/topology", Scope: ScopeWorkspace, Action: auth.ActionSnapshotRead, Handler: s.topologyView},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/topology/nodes/{id}", Scope: ScopeWorkspace, Action: auth.ActionSnapshotRead, Handler: s.topologyInspect},
+		{Method: "GET", Path: "/api/v2/workspaces/{ws}/topology/nodes/{id}", Scope: ScopeWorkspace, Action: auth.ActionSnapshotRead, Open: true, Handler: s.topologyInspect},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/topology/changes", Scope: ScopeWorkspace, Action: auth.ActionSnapshotRead, Handler: s.topologyChanges},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/topology/at", Scope: ScopeWorkspace, Action: auth.ActionSnapshotRead, Handler: s.topologyAt},
 	}
