@@ -26,8 +26,11 @@ func (c Collector) arp(ctx context.Context, s *Session, r *Report) {
 	if maxRows <= 0 {
 		maxRows = DefaultMaxARPRows
 	}
-	physTable := true
-	t := walkColumnRows(ctx, s, maxRows, oidIPNetToPhysicalPhysAddress, oidIPNetToPhysicalType)
+	physTable := !held(c.Memo.noPhysicalARP, r.SystemAt, memoHold)
+	t := columns{status: SectionEmpty}
+	if physTable {
+		t = walkColumnRows(ctx, s, maxRows, oidIPNetToPhysicalPhysAddress, oidIPNetToPhysicalType)
+	}
 	var entries []ARPEntry
 	bad := 0
 	var sawIPv4, sawOther bool
@@ -35,9 +38,13 @@ func (c Collector) arp(ctx context.Context, s *Session, r *Report) {
 		entries, bad, sawIPv4, sawOther = c.parseARPTbl(t, true, r)
 	}
 	if t.status == SectionEmpty || (t.status == SectionComplete && !sawIPv4 && sawOther) {
+		asked := physTable
 		physTable = false
 		t = walkColumnRows(ctx, s, maxRows, oidIPNetToMediaPhysAddress, oidIPNetToMediaType)
 		entries, bad, _, _ = c.parseARPTbl(t, false, r)
+		if asked && t.status == SectionComplete && len(entries) > 0 {
+			c.Memo.noPhysicalARP = r.SystemAt
+		}
 	} else if t.status != SectionComplete && t.status != SectionEmpty {
 		entries, bad, _, _ = c.parseARPTbl(t, physTable, r)
 	}
@@ -293,6 +300,30 @@ func sortARPLocations(out []ARPLocation) {
 		}
 		return cmp.Compare(a.IfIndex, b.IfIndex)
 	})
+}
+
+// HasAll reports whether every MAC of macs has a fresh address in ws.
+func (c *ARPCache) HasAll(ws string, macs map[string]bool, now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	missing := make(map[string]bool, len(macs))
+	for m := range macs {
+		missing[m] = true
+	}
+	for _, d := range c.devs {
+		if d.ws != ws {
+			continue
+		}
+		for _, v := range d.entries {
+			if len(missing) == 0 {
+				return true
+			}
+			if now.Sub(v.seen) <= c.maxAge {
+				delete(missing, v.mac)
+			}
+		}
+	}
+	return len(missing) == 0
 }
 
 // Stats returns cache occupancy and counters.

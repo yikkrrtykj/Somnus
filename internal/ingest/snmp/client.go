@@ -336,6 +336,34 @@ type Session struct {
 	conn *countingConn
 	lim  Limits
 	reps uint32
+	// took is how long the last answer took; spare is what is left of the
+	// time the session may rest between requests (Space).
+	took, spare time.Duration
+}
+
+const (
+	minRest = 5 * time.Millisecond
+	maxRest = 100 * time.Millisecond
+)
+
+// Space spreads the session's requests: before each one it rests about as
+// long as the switch worked on the last, so a walk of many requests never
+// keeps the switch's CPU busy without a break. All rests together stay
+// below total; they get shorter as it is used up.
+func (s *Session) Space(total time.Duration) { s.spare = total }
+
+func (s *Session) rest(ctx context.Context) {
+	d := min(max(s.took, minRest), maxRest, s.spare/8)
+	if s.took == 0 || d <= 0 {
+		return
+	}
+	s.spare -= d
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+	case <-ctx.Done():
+	}
 }
 
 // Dial opens a session (UDP: no packet is sent until the first request).
@@ -358,6 +386,18 @@ func Dial(ctx context.Context, target netip.AddrPort, cred Credentials, lim Limi
 	cc := &countingConn{Conn: g.Conn}
 	g.Conn = cc
 	return &Session{g: g, conn: cc, lim: lim, reps: lim.MaxRepetitions}, nil
+}
+
+// gentle asks for fewer rows per request until the returned function runs.
+func (s *Session) gentle() (restore func()) {
+	was := s.reps
+	s.reps = min(was, heavyRepetitions)
+	low := s.reps
+	return func() {
+		if s.reps == low { // a tooBig answer lowered it for good
+			s.reps = was
+		}
+	}
 }
 
 // Close releases the socket.
@@ -389,11 +429,14 @@ func (s *Session) send(ctx context.Context, fn func() (*gosnmp.SnmpPacket, error
 	if err := s.budget(); err != nil {
 		return nil, err
 	}
+	s.rest(ctx)
 	if ctx.Err() != nil {
 		return nil, classify(ctx, ctx.Err())
 	}
 	s.g.Context = ctx
+	sent := time.Now()
 	pkt, err := fn()
+	s.took = time.Since(sent)
 	if err != nil {
 		return nil, classify(ctx, err)
 	}

@@ -176,7 +176,14 @@ type Collector struct {
 	MaxNeighbors int
 	// MaxARPRows bounds the ARP table read per run.
 	MaxARPRows int
+	// Memo is what is known of this agent from earlier runs; nil: nothing.
+	Memo *Memo
 }
+
+// heavyRepetitions is how many rows one request asks for of the tables a
+// switch is slow to answer (ENTITY-MIB and its sensors): the switch works
+// one request off before it turns to anything else.
+const heavyRepetitions = 10
 
 // Collect runs the capabilities in a fixed order. The identity GET comes
 // first; when it fails nothing else is attempted. A failed or truncated
@@ -188,6 +195,12 @@ func (c Collector) Collect(ctx context.Context, s *Session, caps map[string]bool
 	if !c.system(ctx, s, &r) {
 		return r
 	}
+	if c.Memo == nil {
+		c.Memo = &Memo{}
+	}
+	c.Memo.mu.Lock()
+	defer c.Memo.mu.Unlock()
+	c.Memo.settle(&r)
 	steps := []struct {
 		cap string
 		fn  func(context.Context, *Session, *Report)
@@ -574,13 +587,41 @@ func firstErr(a, b *Error) *Error {
 }
 
 func (c Collector) entity(ctx context.Context, s *Session, r *Report) {
-	if _, ok, err := probe(ctx, s, oidEntLastChangeTime); err != nil {
-		r.Sections[CapEntity] = failedSection(err, 0)
+	// The serials of the remembered chassis are asked for with the change
+	// time: another box must be noticed at once, whatever the agent says
+	// about changes.
+	m := &c.Memo.entity
+	ask := []OID{oidEntLastChangeTime}
+	var chassis []string
+	if held(m.at, r.SystemAt, memoHold) {
+		for _, e := range m.rows {
+			if e.Class == entClassChassis {
+				ask, chassis = append(ask, instance(oidEntPhysicalSerial, e.Index)), append(chassis, e.Serial)
+			}
+		}
+	}
+	vals, err := s.Get(ctx, ask)
+	if err != nil {
+		r.Sections[CapEntity] = failedSection(classify(ctx, err), 0)
 		return
-	} else if !ok {
+	}
+	last := vals[oidEntLastChangeTime.String()]
+	if !last.Exists() {
 		r.Sections[CapEntity] = Section{Status: SectionUnsupported}
 		return
 	}
+	same := last.Kind == KindTimeTicks && last.Uint == m.change && len(chassis) > 0
+	for i, serial := range chassis {
+		same = same && strOf(vals[ask[i+1].String()]) == serial
+	}
+	if same {
+		r.Sections[CapEntity] = m.section
+		r.Entities = append([]EntityRow(nil), m.rows...)
+		r.EntityAliases, r.EntityAliasStatus = append([]EntityAlias(nil), m.aliases...), m.alias
+		return
+	}
+	m.at, c.Memo.sensors.at = time.Time{}, time.Time{}
+	defer s.gentle()()
 	t := walkColumns(ctx, s, 0, oidEntPhysicalDescr, oidEntPhysicalContained, oidEntPhysicalClass, oidEntPhysicalRelPos,
 		oidEntPhysicalName, oidEntPhysicalSerial, oidEntPhysicalModel)
 	bad := 0
@@ -599,6 +640,12 @@ func (c Collector) entity(ctx context.Context, s *Session, r *Report) {
 	}
 	finish(r, CapEntity, t, len(r.Entities), bad)
 	c.entityAliases(ctx, s, r)
+	// Only a full statement is remembered; anything less is read again.
+	if last.Kind == KindTimeTicks && r.Sections[CapEntity].Status == SectionComplete &&
+		(r.EntityAliasStatus == SectionComplete || r.EntityAliasStatus == SectionEmpty) {
+		m.at, m.change, m.section = r.SystemAt, last.Uint, r.Sections[CapEntity]
+		m.rows, m.aliases, m.alias = append([]EntityRow(nil), r.Entities...), append([]EntityAlias(nil), r.EntityAliases...), r.EntityAliasStatus
+	}
 }
 
 // entityAliases reads the port entity → ifIndex alias mapping (B1-R05).
@@ -772,17 +819,55 @@ func (c Collector) cdp(ctx context.Context, s *Session, r *Report) {
 // ifIndex through dot1dBasePortIfIndex (unmapped ports are parse errors,
 // never guessed).
 func (c Collector) fdb(ctx context.Context, s *Session, r *Report) {
-	if _, ok, err := probe(ctx, s, oidDot1dBaseNumPorts); err != nil {
-		r.Sections[CapFDB] = failedSection(err, 0)
-		return
-	} else if !ok {
-		r.Sections[CapFDB] = Section{Status: SectionUnsupported}
-		return
+	m := c.Memo
+	known := held(m.bridge.at, r.SystemAt, bridgeHold)
+	if !known {
+		if _, ok, err := probe(ctx, s, oidDot1dBaseNumPorts); err != nil {
+			r.Sections[CapFDB] = failedSection(err, 0)
+			return
+		} else if !ok {
+			r.Sections[CapFDB] = Section{Status: SectionUnsupported}
+			return
+		}
+		if !c.bridgePorts(ctx, s, r) {
+			return
+		}
 	}
+	maxRows := c.MaxFDBRows
+	qbridge := !held(m.noQBridge, r.SystemAt, memoHold)
+	var q columns
+	if qbridge {
+		q = walkColumnRows(ctx, s, maxRows, oidDot1qTpFdbPort, oidDot1qTpFdbStatus)
+	}
+	if !qbridge || q.status == SectionEmpty {
+		empty := qbridge
+		q = walkColumnRows(ctx, s, maxRows, oidDot1dTpFdbPort, oidDot1dTpFdbStatus)
+		if empty && q.status == SectionComplete {
+			m.noQBridge = r.SystemAt
+		}
+		qbridge = false
+	}
+	bad, unmapped := parseFDB(q, qbridge, m.bridge.ports, r)
+	if known && unmapped > 0 {
+		// A port the remembered table does not have: read the table again.
+		if !c.bridgePorts(ctx, s, r) {
+			return
+		}
+		r.FDB, r.FDBStatusMissing, r.FDBNotLearned = nil, 0, 0
+		bad, _ = parseFDB(q, qbridge, m.bridge.ports, r)
+	}
+	finish(r, CapFDB, q.meta(), len(r.FDB), bad)
+}
+
+// bridgePorts reads dot1dBasePortIfIndex into the memory; on failure it
+// records the FDB section and reports false.
+func (c Collector) bridgePorts(ctx context.Context, s *Session, r *Report) bool {
+	m := &c.Memo.bridge
+	m.at = time.Time{}
 	ports := walkColumns(ctx, s, 0, oidDot1dBasePortIfIndex)
 	if ports.status != SectionComplete && ports.status != SectionEmpty {
 		finish(r, CapFDB, ports, 0, 0)
-		return
+		return false
 	}
 	bridge := map[int]int{}
 	for idx, row := range ports.rows {
@@ -792,21 +877,14 @@ func (c Collector) fdb(ctx context.Context, s *Session, r *Report) {
 			}
 		}
 	}
-	maxRows := c.MaxFDBRows
-	q := walkColumnRows(ctx, s, maxRows, oidDot1qTpFdbPort, oidDot1qTpFdbStatus)
-	qbridge := true
-	if q.status == SectionEmpty {
-		q = walkColumnRows(ctx, s, maxRows, oidDot1dTpFdbPort, oidDot1dTpFdbStatus)
-		qbridge = false
-	}
-	bad := parseFDB(q, qbridge, bridge, r)
-	finish(r, CapFDB, q.meta(), len(r.FDB), bad)
+	m.at, m.ports = r.SystemAt, bridge
+	return true
 }
 
 // parseFDB appends the learned entries of a walked FDB table to r.FDB and
-// returns the rows that could not be parsed.
-func parseFDB(q columns, qbridge bool, bridge map[int]int, r *Report) int {
-	bad := 0
+// returns the rows that could not be parsed, and how many of those only
+// lack their bridge port.
+func parseFDB(q columns, qbridge bool, bridge map[int]int, r *Report) (bad, unmapped int) {
 	q.each(func(o OID, row []Varbind, _ []bool) {
 		var fid int
 		var macPart OID
@@ -847,11 +925,12 @@ func parseFDB(q columns, qbridge bool, bridge map[int]int, r *Report) int {
 		ifIndex, mapped := bridge[bp]
 		if !mapped {
 			bad++
+			unmapped++
 			return
 		}
 		r.FDB = append(r.FDB, FDBEntry{MAC: macText(mac[:]), FDBID: fid, IfIndex: ifIndex})
 	})
-	return bad
+	return bad, unmapped
 }
 
 // ParseCapabilities validates a capability list.

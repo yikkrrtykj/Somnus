@@ -113,6 +113,8 @@ type fakeCisco struct {
 	hang     bool
 	dropOn   string // close the session when this command is sent
 	stallOn  string // never answer this command
+	seen     func(cmd string)
+	mu       sync.Mutex // guards outputs once the server runs
 }
 
 func startCisco(t *testing.T, f *fakeCisco) string {
@@ -196,6 +198,9 @@ func (f *fakeCisco) serve(c net.Conn) {
 		case cmd == " ":
 			continue
 		}
+		if f.seen != nil {
+			f.seen(cmd)
+		}
 		if f.dropOn != "" && cmd == f.dropOn {
 			return
 		}
@@ -203,7 +208,9 @@ func (f *fakeCisco) serve(c net.Conn) {
 			line()
 			return
 		}
+		f.mu.Lock()
 		out, ok := f.outputs[cmd]
+		f.mu.Unlock()
 		if !ok {
 			out = "                 ^\r\n% Invalid input detected at '^' marker.\r\n"
 		}

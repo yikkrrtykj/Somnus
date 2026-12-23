@@ -402,6 +402,22 @@ func (c *FDBCache) Lookup(ws, mac string, now time.Time) []FDBLocation {
 	return out
 }
 
+// MACsOnPorts adds to macs the fresh MACs learned on the given ports of
+// the switch at address.
+func (c *FDBCache) MACsOnPorts(ws, address string, ifIndexes map[int]bool, now time.Time, macs map[string]bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	d := c.devs[devKey(ws, address)]
+	if d == nil {
+		return
+	}
+	for k, v := range d.entries {
+		if ifIndexes[v.ifIndex] && now.Sub(v.seen) <= c.maxAge {
+			macs[k.mac] = true
+		}
+	}
+}
+
 // FDBStats summarises the cache.
 type FDBStats = CacheStats[FDBCounters]
 

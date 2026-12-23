@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"strconv"
+	"time"
 )
 
 // CapOptics reads transceiver optical power (dBm sensors) for the Feishu
@@ -69,34 +70,96 @@ func sensorValue(value, scale, precision int) (float64, bool) {
 }
 
 func (c Collector) optics(ctx context.Context, s *Session, r *Report) {
-	t := walkColumns(ctx, s, MaxSensorRows, oidEntSensorType, oidEntSensorScale, oidEntSensorPrecision, oidEntSensorValue, oidEntSensorStatus)
-	if t.status == SectionEmpty {
-		t = walkColumns(ctx, s, MaxSensorRows, oidEntPhySensorType, oidEntPhySensorScale, oidEntPhySensorPrecision, oidEntPhySensorValue, oidEntPhySensorOper)
+	m := &c.Memo.sensors
+	// The list follows the ENTITY rows of this run: a module put in or
+	// taken out changes those.
+	if c.Memo.entity.at.IsZero() || !held(m.at, r.SystemAt, memoHold) {
+		if !c.opticSensors(ctx, s, r) {
+			return
+		}
 	}
-	if t.status == SectionEmpty {
-		r.Sections[CapOptics] = Section{Status: SectionUnsupported}
+	valueCol, statusCol := oidEntSensorValue, oidEntSensorStatus
+	if m.std {
+		valueCol, statusCol = oidEntPhySensorValue, oidEntPhySensorOper
+	}
+	oids := make([]OID, 0, 2*len(m.list))
+	for _, x := range m.list {
+		oids = append(oids, instance(valueCol, x.entity), instance(statusCol, x.entity))
+	}
+	vals, err := s.Get(ctx, oids)
+	if err != nil {
+		r.Sections[CapOptics] = failedSection(classify(ctx, err), 0)
 		return
 	}
-	bad := 0
-	for _, idx := range sortedIndexes(t.rows) {
-		row := t.rows[idx]
-		if typ, ok := intOf(row[0]); !ok || typ != sensorTypeDBm {
-			continue
-		}
-		ent, ok := singleIndex(idx)
-		scale, oks := intOf(row[1])
-		prec, okp := intOf(row[2])
-		val, okv := intOf(row[3])
-		if !ok || !oks || !okp || !okv {
+	bad := m.unread
+	for i, x := range m.list {
+		val, ok := intOf(vals[oids[2*i].String()])
+		if !ok {
 			bad++
+			m.at = time.Time{} // gone: read the list again next time
 			continue
 		}
-		st, _ := intOf(row[4])
-		dbm, okd := sensorValue(val, scale, prec)
-		r.Optics = append(r.Optics, OpticReading{EntPhysicalIndex: ent, DBm: dbm, OK: okd && st == sensorOK})
+		st, _ := intOf(vals[oids[2*i+1].String()])
+		dbm, okd := sensorValue(val, x.scale, x.precision)
+		r.Optics = append(r.Optics, OpticReading{EntPhysicalIndex: x.entity, DBm: dbm, OK: okd && st == sensorOK})
 	}
 	c.opticNames(ctx, s, r)
-	finish(r, CapOptics, t, len(r.Optics), bad)
+	finish(r, CapOptics, table{status: SectionComplete, count: len(m.list)}, len(r.Optics), bad)
+}
+
+func instance(col OID, index int) OID { return append(append(OID{}, col...), uint32(index)) }
+
+// opticSensors finds the dBm sensors: one column of the sensor table, and
+// the scale and precision of those sensors only. A switch has a sensor for
+// every temperature, voltage and fan too, and is slow to answer for them.
+// On failure it records the section and reports false.
+func (c Collector) opticSensors(ctx context.Context, s *Session, r *Report) bool {
+	m := &c.Memo.sensors
+	m.at, m.std, m.list, m.unread = time.Time{}, false, nil, 0
+	defer s.gentle()()
+	t := walkColumns(ctx, s, MaxSensorRows, oidEntSensorType)
+	scaleCol, precisionCol := oidEntSensorScale, oidEntSensorPrecision
+	if t.status == SectionEmpty {
+		m.std = true
+		t = walkColumns(ctx, s, MaxSensorRows, oidEntPhySensorType)
+		scaleCol, precisionCol = oidEntPhySensorScale, oidEntPhySensorPrecision
+	}
+	switch t.status {
+	case SectionComplete:
+	case SectionEmpty:
+		r.Sections[CapOptics] = Section{Status: SectionUnsupported}
+		return false
+	default:
+		finish(r, CapOptics, t, 0, 0)
+		return false
+	}
+	var oids []OID
+	var entities []int
+	for _, idx := range sortedIndexes(t.rows) {
+		ent, ok := singleIndex(idx)
+		if typ, isInt := intOf(t.rows[idx][0]); ok && isInt && typ == sensorTypeDBm {
+			entities = append(entities, ent)
+			oids = append(oids, instance(scaleCol, ent), instance(precisionCol, ent))
+		}
+	}
+	vals, err := s.Get(ctx, oids)
+	if err != nil {
+		r.Sections[CapOptics] = failedSection(classify(ctx, err), 0)
+		return false
+	}
+	for i, ent := range entities {
+		scale, oks := intOf(vals[oids[2*i].String()])
+		precision, okp := intOf(vals[oids[2*i+1].String()])
+		if !oks || !okp {
+			m.unread++
+			continue
+		}
+		m.list = append(m.list, sensorMeta{ent, scale, precision})
+	}
+	if m.unread == 0 {
+		m.at = r.SystemAt
+	}
+	return true
 }
 
 // opticNames names each sensor after its entity (for example

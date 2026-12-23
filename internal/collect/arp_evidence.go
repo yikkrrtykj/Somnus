@@ -55,6 +55,8 @@ type seatDevicePorts struct {
 	bootEpoch   string
 	updatedAt   time.Time
 	ports       []DeviceSeatPort
+	// linksAt is the last read of the ports' speed and duplex.
+	linksAt time.Time
 }
 
 // seatAliasRe is V1 TEAM_RE (generate-player-targets.py): "team X-Y" anywhere
@@ -81,7 +83,7 @@ func (e *Engine) runARP(ctx context.Context, info sched.RunInfo, ws string, t Ta
 	if err != nil {
 		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
 	}
-	r := snmp.Collector{MaxARPRows: e.d.MaxARPRows}.Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapARP: true})
+	r := snmp.Collector{MaxARPRows: e.d.MaxARPRows, Memo: e.memo(ws, t)}.Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapARP: true})
 	_ = s.Close()
 	e.hook("network_done")
 	out := outcomeOf(r)
@@ -117,6 +119,11 @@ func (e *Engine) runARP(ctx context.Context, info sched.RunInfo, ws string, t Ta
 		return out
 	}
 	res := e.d.ARP.Update(ws, address, attr, r.Finished, r.ARP, sec.Usable())
+	if sec.Usable() {
+		e.mu.Lock()
+		e.arpRead[ws+"|"+address] = r.Finished
+		e.mu.Unlock()
+	}
 	if !e.workspaceActive(sub, ws) {
 		e.count(e.counters, "arp_publish_withdrawn_inactive", 1)
 		e.d.ARP.ForgetWorkspace(ws)
@@ -237,15 +244,17 @@ func (e *Engine) updateSeatPorts(ctx context.Context, ws, address string, r snmp
 		})
 	}
 	e.mu.Lock()
+	var linksAt time.Time
 	if old, ok := e.seatPorts[ws+"|"+address]; ok && old.deviceID == attr.DeviceID && old.bootEpoch == attr.Epoch {
 		keepSeatLinks(found, old.ports)
+		linksAt = old.linksAt
 	}
 	if len(found) == 0 {
 		delete(e.seatPorts, ws+"|"+address)
 	} else {
 		e.seatPorts[ws+"|"+address] = seatDevicePorts{
 			ws: ws, address: address, deviceID: attr.DeviceID, bootEpoch: attr.Epoch,
-			updatedAt: r.Finished, ports: found,
+			updatedAt: r.Finished, ports: found, linksAt: linksAt,
 		}
 	}
 	e.mu.Unlock()
@@ -320,12 +329,14 @@ func (e *Engine) runSeatFDB(ctx context.Context, info sched.RunInfo, ws string, 
 	if err != nil {
 		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
 	}
-	r := snmp.Collector{MaxFDBRows: e.d.MaxFDBRows}.Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapFDB: true})
+	r := snmp.Collector{MaxFDBRows: e.d.MaxFDBRows, Memo: e.memo(ws, t)}.Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapFDB: true})
 	var oper map[int]int
 	var links map[int]seatLink
 	if r.SystemOK {
 		oper = seatOperStatus(ctx, s, idx)
-		links = seatLinks(ctx, s, idx, oper)
+		if e.seatLinksDue(ws, address, oper, time.Now()) {
+			links = seatLinks(ctx, s, idx, oper)
+		}
 	}
 	u := s.Usage()
 	_ = s.Close()
@@ -342,14 +353,51 @@ func (e *Engine) runSeatFDB(ctx context.Context, info sched.RunInfo, ws string, 
 	return out
 }
 
-// runSeatARP is the ARP seat lane (Issue #227): the ARP table of an ARP
-// source is read every SeatARPPeriod while the Workspace has seat ports,
-// so a new phone's address is known as soon as its MAC is on a seat.
+// seatARPQuiet is how often the seat lane reads an ARP table that has the
+// address of every device at a seat already.
+const seatARPQuiet = time.Minute
+
+// runSeatARP is the ARP seat lane (Issue #227): while the Workspace has
+// seat ports, the ARP table of an ARP source is read every SeatARPPeriod
+// as long as a device at a seat has no known address, so a new phone's
+// address is known as soon as its MAC is on a seat. Once every address is
+// known it is read every seatARPQuiet: the ARP table of a core switch is
+// long and the walk takes its CPU.
 func (e *Engine) runSeatARP(ctx context.Context, info sched.RunInfo, ws string, t Target) sched.Outcome {
 	if !e.hasSeatPorts(ws) {
 		return sched.Outcome{Status: sched.StatusOK}
 	}
+	now := time.Now()
+	e.mu.Lock()
+	last := e.arpRead[ws+"|"+t.Address.String()]
+	e.mu.Unlock()
+	if now.Sub(last) < seatARPQuiet-SeatARPPeriod/2 && e.seatAddressesKnown(ws, now) {
+		return sched.Outcome{Status: sched.StatusOK}
+	}
 	return e.runARP(ctx, info, ws, t)
+}
+
+// seatAddressesKnown reports whether every MAC on a seat port has an
+// address in the ARP cache.
+func (e *Engine) seatAddressesKnown(ws string, now time.Time) bool {
+	ports := map[string]map[int]bool{}
+	e.mu.Lock()
+	for _, sp := range e.seatPorts {
+		if sp.ws != ws {
+			continue
+		}
+		on := map[int]bool{}
+		for _, p := range sp.ports {
+			on[p.IfIndex] = true
+		}
+		ports[sp.address] = on
+	}
+	e.mu.Unlock()
+	macs := map[string]bool{}
+	for address, on := range ports {
+		e.d.FDB.MACsOnPorts(ws, address, on, now, macs)
+	}
+	return e.d.ARP.HasAll(ws, macs, now)
 }
 
 func (e *Engine) seatIfIndexes(ws, address string) []int {
@@ -410,6 +458,28 @@ var (
 type seatLink struct {
 	speedMbps  int
 	halfDuplex bool
+}
+
+// seatLinksEvery is how often the speed and duplex of seat ports that
+// stayed up are read again: they only change when the port comes up anew,
+// which a read every SeatFDBPeriod can miss.
+const seatLinksEvery = time.Minute
+
+// seatLinksDue reports whether to read what the seat ports negotiated: a
+// port came up, one that is up has no speed yet, or seatLinksEvery passed.
+func (e *Engine) seatLinksDue(ws, address string, oper map[int]int, now time.Time) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	sp := e.seatPorts[ws+"|"+address]
+	if now.Sub(sp.linksAt) >= seatLinksEvery {
+		return true
+	}
+	for _, p := range sp.ports {
+		if oper[p.IfIndex] == 1 && (p.OperStatus != 1 || p.SpeedMbps == 0) {
+			return true
+		}
+	}
+	return false
 }
 
 // seatLinks GETs the speed and duplex of the seat ports that are up (a
@@ -486,5 +556,8 @@ func (e *Engine) updateSeatOper(ws, address string, attr snmp.FDBAttribution, op
 		}
 	}
 	sp.ports = ports
+	if links != nil {
+		sp.linksAt = time.Now()
+	}
 	e.seatPorts[ws+"|"+address] = sp
 }
