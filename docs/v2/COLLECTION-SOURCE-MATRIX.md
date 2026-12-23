@@ -38,7 +38,7 @@
 
 SNMP Exporter（`prom/snmp-exporter:v0.26.0`）：`snmp.yml` 只定义 `if_mib`（ifTable、ifXTable，`max_repetitions` 25，`retries` 0，`timeout` 2 s）；`system_uptime`、`hillstone_ha`、`if_stack`、`cisco_stackwise`、`cisco_resources` 由 `docker-compose.yml` 在容器启动时写出。认证为 **SNMP v2c community**（`SNMP_COMMUNITY`），源码中没有 SNMPv3 的使用证据。
 
-V2 独立部署（[deploy/v2/standalone](../../deploy/v2/standalone/)）与 V1 有一处不同：`infra-switch-ifmib` 改用 V2 自己的 `switch_port` 模块，只 walk V2 读取的 9 个指标列和 3 个标签列（`ifDescr`、`ifName`、`ifAlias`），不再每 30 s 走整张 ifTable、ifXTable 和 `if_stack`。指标名、类型和标签与上游 `if_mib` 一致，序列连续。LAG 归属由 V2 采集器每 5 分钟自己读取（`ifmib`/`lag` 能力），Prometheus 不再重复采。
+V2 独立部署（[deploy/v2/standalone](../../deploy/v2/standalone/)）与 V1 有一处不同：`infra-switch-ifmib` 改用 V2 自己的 `switch_port` 模块，只 walk V2 读取的 9 个指标列和 3 个标签列（`ifDescr`、`ifName`、`ifAlias`），不再每 30 s 走整张 ifTable、ifXTable 和 `if_stack`。指标名、类型和标签与上游 `if_mib` 一致，序列连续。LAG 归属由 V2 采集器每 5 分钟自己读取（`ifmib`/`lag` 能力），Prometheus 不再重复采。V2 对每台填了或扫到的交换机都采这个任务（V1 只采核心），拓扑页据此显示任意端口的通断、流量和错包；每台每 30 秒约 12 列 × 端口数 ÷ 25 个 GETBULK，48 口约 36 个。
 
 Blackbox（`prom/blackbox-exporter:v0.25.0`）：模块只有 `icmp`（`BLACKBOX_ICMP_TIMEOUT` 默认 1 s，ip4）与 `http_2xx`（未被任何 job 使用）。**没有 DNS 探测模块**：V1 的 “DNS” 指 Platform 按 A 记录解析域名后，以 ICMP 探测解析结果（见第 3 节）。
 

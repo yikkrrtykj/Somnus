@@ -201,6 +201,7 @@ func (a *App) alertSignals(ws string, now time.Time) []notify.Signal {
 			if a.Topology != nil {
 				if pub, ok := a.Topology.Get(ws); ok {
 					suppressDownstream(sigs, pub)
+					out = append(out, lagSignals(pub, sigs, now.Before(pub.StructureValidUntil()))...)
 				}
 			}
 			out = append(out, sigs...)
