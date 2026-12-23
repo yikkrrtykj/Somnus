@@ -1052,12 +1052,15 @@ func TestEntryBudget(t *testing.T) {
 	if _, err := e.svc.Query(ctx, v, "ws-new", req(60)); err != nil { // warm the cache
 		t.Fatal(err)
 	}
+	warm := e.svc.Counters()["binding_resolves"]
 	e.fake.gate = make(chan struct{})
 	errs := make(chan error, 4)
 	cctx, cancel := context.WithCancel(ctx)
 	go func() { _, err := e.svc.Query(cctx, v, "ws-new", req(61)); errs <- err }()
 	go func() { _, err := e.svc.Query(ctx, v, "ws-new", req(62)); errs <- err }()
-	for len(e.svc.admit) < 2 {
+	// Both hold a slot and have read their binding: neither reads the
+	// database again while the source is held.
+	for len(e.svc.admit) < 2 || e.svc.Counters()["binding_resolves"] < warm+2 {
 		time.Sleep(time.Millisecond)
 	}
 	resolves := e.svc.Counters()["binding_resolves"]
