@@ -80,7 +80,7 @@ test("a save that is refused keeps everything that was filled in, on every page"
   const { page, close } = await open(browser, "wan");
   const before = await revision(page);
   await page.getByTestId("cfg-line.add").click();
-  const line = Number(await page.getByTestId("cfg-line").getAttribute("data-rows")) - 1;
+  const line = Number(await page.getByTestId("cfg-line").first().getAttribute("data-rows")) - 1;
   await page.getByTestId(`cfg-line.${line}.name`).fill("eth9");
   await page.getByTestId(`cfg-line.${line}.down_mbps`).fill("500");
   await page.getByTestId(`cfg-line.${line}.up_mbps`).fill("100");
