@@ -19,27 +19,29 @@ export function kioskRetryDelay(attempt: number): number {
   return Math.min(60_000, 5_000 * 2 ** Math.min(attempt, 4));
 }
 
-// The screens a login-free link can open (auth.KioskScreens).
+// The screens a login-free address can open (auth.KioskScreens).
 export const KIOSK_SCREENS = ["tournament", "infra", "ping"] as const;
 export type KioskScreen = (typeof KIOSK_SCREENS)[number];
-const isScreen = (s: string | null | undefined): s is KioskScreen => KIOSK_SCREENS.includes(s as KioskScreen);
 
-// kioskLink is the address of one screen of a link. The token stays in the
-// fragment: it is never sent to the server in a URL.
-export const kioskLink = (base: string, token: string, screen: KioskScreen) => `${base}#kiosk=${token}&screen=${screen}`;
-
-export function readKioskLink(hash: string): { token: string; screen: KioskScreen | null } | null {
-  const m = /^#kiosk=([A-Za-z0-9_\-.~]+)(?:&screen=([a-z]+))?$/.exec(hash);
-  return m?.[1] ? { token: m[1], screen: isScreen(m[2]) ? m[2] : null } : null;
+// A screen's address is short enough to type on a borrowed laptop:
+// /s/482613, or /s/482613/ping for one of several screens. It stays in the
+// address bar, so a reload or a restarted browser opens the screen again.
+export interface ScreenAddress {
+  code: string;
+  screen: KioskScreen | null;
+}
+export function screenAddress(path: string): ScreenAddress | null {
+  const m = /^\/s\/([^/]*)(?:\/([^/]*))?\/?$/.exec(path);
+  if (!m) return null;
+  return { code: (m[1] ?? "").replace(/\D/g, ""), screen: KIOSK_SCREENS.find((s) => s === m[2]) ?? null };
 }
 
-// kioskScreen is the screen to show: the one in the address when the link
-// opens it, else the first the link opens.
-export function kioskScreen(path: string, allowed: readonly string[] | undefined): KioskScreen {
-  const open = (allowed ?? []).filter(isScreen);
-  const asked = path.startsWith("/screen/") ? path.slice(8) : null;
-  if (isScreen(asked) && open.includes(asked)) return asked;
-  return open[0] ?? "tournament";
+// The screen to show of those the address opens; null: several, and the
+// address names none of them.
+export function kioskScreen(asked: KioskScreen | null, allowed: readonly string[] | undefined): KioskScreen | null {
+  const open = KIOSK_SCREENS.filter((s) => (allowed ?? []).includes(s));
+  if (asked && open.includes(asked)) return asked;
+  return open.length > 1 ? null : (open[0] ?? "tournament");
 }
 
 // Without identity rights the server replaces an address by a token

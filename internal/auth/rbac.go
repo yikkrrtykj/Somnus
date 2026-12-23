@@ -78,8 +78,10 @@ type Principal struct {
 	Username string    `json:"username,omitempty"`
 	Bindings []Binding `json:"bindings"`
 	// Screens are the screens a kiosk credential opens (users have none).
-	Screens   []string `json:"screens,omitempty"`
-	SessionID string   `json:"-"`
+	Screens []string `json:"screens,omitempty"`
+	// ScreenCode is the code of that credential.
+	ScreenCode string `json:"screen_code,omitempty"`
+	SessionID  string `json:"-"`
 	// AuthzVersion is the principal's authorisation version when it was
 	// loaded (B0-5); every grant, revoke or disable increments it.
 	AuthzVersion int64 `json:"authz_version"`

@@ -117,6 +117,9 @@ async function load(s: Store) {
   emit(s);
 }
 
+// How often a page without a stream reads the snapshot.
+const POLL_MS = 10_000;
+
 function connect(s: Store) {
   if (s.closed || typeof EventSource === "undefined") return;
   const es = new EventSource(`/api/v2/workspaces/${encodeURIComponent(s.ws)}/stream`, { withCredentials: true });
@@ -158,11 +161,14 @@ function connect(s: Store) {
     emit(s);
     if (es.readyState === EventSource.CLOSED && !s.closed && s.phase !== "denied") {
       // Refused (e.g. 503 before the first publication, 429 when too many
-      // streams): reload the snapshot and retry with back-off.
-      const delay = Math.min(30_000, 2_000 * 2 ** Math.min(s.retries++, 4));
+      // people watch): reload the snapshot and retry with back-off. Until a
+      // place is free the page goes on by these reads, so they stay close
+      // enough together for the data to remain valid.
+      const delay = Math.min(POLL_MS, 2_000 * 2 ** Math.min(s.retries++, 4));
       s.timer = setTimeout(() => {
         void load(s);
         connect(s);
+        emit(s);
       }, delay);
     }
   };
@@ -194,9 +200,11 @@ export interface Live {
   snap?: LiveSnapshot;
   error?: ApiError;
   connected: boolean;
+  // Several streams were refused in a row: the page lives on reads.
+  polling: boolean;
 }
 
-const idle: Live = { phase: "loading", connected: false };
+const idle: Live = { phase: "loading", connected: false, polling: false };
 
 export function useLive(ws?: string): Live {
   const [store, setStore] = useState<Store | null>(null);
@@ -219,7 +227,7 @@ export function useLive(ws?: string): Live {
   );
   void version;
   if (!store) return idle;
-  return { phase: store.phase, snap: store.snap, error: store.error, connected: store.connected };
+  return { phase: store.phase, snap: store.snap, error: store.error, connected: store.connected, polling: !store.connected && store.retries > 2 };
 }
 
 // now ticks every 5 s so validity is re-evaluated without new events.

@@ -202,9 +202,9 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 | `monitor_refresh_interval` | 1 s | 1–30 s | Ping 与 Players 计算节拍（V2.0-D F02；V2.0-C 及以前为 2 s） |
 | `monitor_custom_target_dir` | 空（从不写） | 绝对路径；不得与 V1 目标目录重叠 | V2 自定义 Ping file_sd 目录。设了就打开 Ping 页的添加，不用再在配置里打开；没设时按该 Workspace 的 `custom.enabled` / `custom.publish`。域名没有配 `custom.nameservers` 时用本机 `/etc/resolv.conf` 的 DNS |
 | `monitor_player_target_dir` | 空（从不写） | 绝对路径；不得与自定义 Ping、`infra_ap_target_dir` 或 V1 目标目录重叠 | 选手 Ping file_sd 目录（B3-R04）；只写 `player-ping` 目标（静态、有线 ARP+FDB、无线 ARP），从不写 AP 目标；无线选手不做 AP 定位，B2 无线 / AP 目标发布门禁不变 |
-| `sse_max_connections` | 256 | 1–10000 | 进程级 SSE 连接上限（超出 429） |
-| `sse_max_per_principal` | 32 | 1–max | 每主体 SSE 连接上限 |
-| `sse_max_per_workspace` | 64 | 1–4096 | 每 Workspace SSE 连接上限（超出 429，B3-R05） |
+| `sse_max_connections` | 512 | 1–10000 | 进程级 SSE 连接上限（超出 429） |
+| `sse_max_per_principal` | 128 | 1–max | 每主体 SSE 连接上限；一个大屏链接算一个主体，发给多少人都共用这个数，满了只影响后来的人（页面改为每 10 秒读一次），给其他账号和其他链接留着位置 |
+| `sse_max_per_workspace` | 320 | 1–4096 | 每 Workspace SSE 连接上限（超出 429，B3-R05） |
 | `sse_max_event_bytes` | 2 MiB | 4 KiB–16 MiB | 单个事件编码上限；超出只发 `resync`（`event_too_large`），不发截断数据 |
 | `sse_heartbeat` | 15 s | 1 s–1 m | 心跳注释 |
 | `sse_revalidate_interval` | 5 s | 1 s–1 m | 重新校验会话与权限；登出或权限变化发送 `revoked` 并断开 |

@@ -38,6 +38,7 @@ type Service struct {
 	opts   Options
 	guard  *guard
 	kiosk  *guard
+	codes  *codeGuard
 	budget *auditBudget
 	dummy  string
 	// loginHook is set by tests only (export_test.go) to pause logins at
@@ -64,7 +65,7 @@ func NewService(store *storage.Store, opts Options) (*Service, error) {
 	}
 	guardOpts := opts.Guard
 	guardOpts.MaxFailures, guardOpts.Lockout = opts.MaxFailures, opts.Lockout
-	return &Service{store: store, opts: opts, guard: newGuard(guardOpts), kiosk: newGuard(guardOpts),
+	return &Service{store: store, opts: opts, guard: newGuard(guardOpts), kiosk: newGuard(guardOpts), codes: newCodeGuard(),
 		budget: newAuditBudget(opts.Now()), dummy: dummy}, nil
 }
 
@@ -331,8 +332,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 		if p.Bindings, err = loadBindings(ctx, tx, p.ID, p.Bindings); err != nil {
 			return err
 		}
-		p.Screens, err = loadScreens(ctx, tx, p.Kind, p.ID)
-		return err
+		return p.loadScreens(ctx, tx)
 	})
 	if err != nil {
 		return Principal{}, err
@@ -408,7 +408,7 @@ func (s *Service) loadPrincipal(ctx context.Context, id string) (Principal, erro
 	if p.Bindings, err = loadBindings(ctx, s.store.Reader(), id, p.Bindings); err != nil {
 		return Principal{}, err
 	}
-	if p.Screens, err = loadScreens(ctx, s.store.Reader(), p.Kind, id); err != nil {
+	if err = p.loadScreens(ctx, s.store.Reader()); err != nil {
 		return Principal{}, err
 	}
 	return p, nil
@@ -434,10 +434,12 @@ func loadBindings(ctx context.Context, q interface {
 	return dst, rows.Err()
 }
 
-// KioskCredential is a newly issued kiosk token (shown only once).
+// KioskCredential is a newly issued kiosk credential. The token is shown
+// only once; the code stays readable in the list (ListKiosks).
 type KioskCredential struct {
 	ID        string    `json:"id"`
 	Token     string    `json:"token"`
+	Code      string    `json:"code"`
 	Workspace string    `json:"workspace_id"`
 	Screens   []string  `json:"screens"`
 	ExpiresAt time.Time `json:"expires_at"`
@@ -467,9 +469,12 @@ func (s *Service) IssueKiosk(ctx context.Context, actor Principal, ws string, re
 			}
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO kiosk_tokens (id, principal_id, token_hash, workspace_id, projection, issued_by, issued_at, expires_at, screens, name)
-			VALUES (?, ?, ?, ?, 'bigscreen', ?, ?, ?, ?, ?)`, cred.ID, principal, TokenHash(cred.Token), ws, actor.ID, stamp(now), stamp(cred.ExpiresAt),
-			strings.Join(screens, ","), name); err != nil {
+		if cred.Code, err = newScreenCode(ctx, tx); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO kiosk_tokens (id, principal_id, token_hash, workspace_id, projection, issued_by, issued_at, expires_at, screens, name, code)
+			VALUES (?, ?, ?, ?, 'bigscreen', ?, ?, ?, ?, ?, ?)`, cred.ID, principal, TokenHash(cred.Token), ws, actor.ID, stamp(now), stamp(cred.ExpiresAt),
+			strings.Join(screens, ","), name, cred.Code); err != nil {
 			return err
 		}
 		return appendAudit(ctx, tx, now, actor.ID, ws, "kiosk.issue", cred.ID, "success", map[string]any{"expires_at": stamp(cred.ExpiresAt), "screens": screens})
@@ -504,8 +509,9 @@ func (s *Service) RevokeKiosk(ctx context.Context, actor Principal, workspaceID,
 }
 
 // ExchangeKiosk trades a kiosk credential (sent in a request body, never a
-// URL) for a session, no longer than the credential itself, limited to the screens it names. Kiosk
-// failures use their own client limiter and never affect user logins.
+// URL) for a session, no longer than the credential itself, limited to the
+// screens it names. Kiosk failures use their own client limiter and never
+// affect user logins.
 func (s *Service) ExchangeKiosk(ctx context.Context, token, client string) (Session, error) {
 	now := s.now()
 	if !s.kiosk.allowClient(ClientKey(client), now) {
@@ -514,34 +520,81 @@ func (s *Service) ExchangeKiosk(ctx context.Context, token, client string) (Sess
 	}
 	if len(token) == 0 || len(token) > 256 {
 		s.summarize("kiosk.exchange", "failure", "invalid_input", client, "")
-		return Session{}, apperr.New(apperr.CodeUnauthenticated, "invalid or expired kiosk credential")
+		return Session{}, errKiosk
 	}
-	var id, principal, ws, expires string
+	k, err := s.findKiosk(ctx, "token_hash", TokenHash(token), client, now)
+	if err != nil {
+		return Session{}, err
+	}
+	return s.openKiosk(ctx, k, client, now)
+}
+
+// ExchangeScreenCode does the same for the short code of a credential (the
+// address /s/<code>, typed by hand). See codeGuard for what bounds guessing.
+func (s *Service) ExchangeScreenCode(ctx context.Context, code, client string) (Session, error) {
+	now := s.now()
+	key := ClientKey(client)
+	if !validScreenCode(code) {
+		s.summarize("kiosk.exchange", "failure", "invalid_input", client, "")
+		return Session{}, errKiosk
+	}
+	var k kioskRow
+	var err error
+	if !s.codes.try(key, now, func() bool {
+		k, err = s.findKiosk(ctx, "code", code, client, now)
+		// Only a wrong code counts, not a failure of the server.
+		return !apperr.Is(err, apperr.CodeUnauthenticated)
+	}) {
+		s.summarize("kiosk.exchange", "denied", "client_rate_limited", client, "")
+		return Session{}, apperr.New(apperr.CodeRateLimited, "too many wrong screen codes; try later")
+	}
+	if err != nil {
+		return Session{}, err
+	}
+	return s.openKiosk(ctx, k, client, now)
+}
+
+var errKiosk = apperr.New(apperr.CodeUnauthenticated, "invalid or expired kiosk credential")
+
+type kioskRow struct{ id, principal, ws, expires string }
+
+// findKiosk reads the valid credential whose column (a fixed name) holds
+// value.
+func (s *Service) findKiosk(ctx context.Context, column, value, client string, now time.Time) (kioskRow, error) {
+	var k kioskRow
 	var revoked sql.NullString
-	err := s.store.Reader().QueryRowContext(ctx, `SELECT id, principal_id, workspace_id, expires_at, revoked_at FROM kiosk_tokens WHERE token_hash=?`,
-		TokenHash(token)).Scan(&id, &principal, &ws, &expires, &revoked)
-	if err != nil || revoked.Valid || !now.Before(parse(expires)) {
-		s.summarize("kiosk.exchange", "failure", "invalid_credential", client, "")
-		return Session{}, apperr.New(apperr.CodeUnauthenticated, "invalid or expired kiosk credential")
+	err := s.store.Reader().QueryRowContext(ctx, `SELECT id, principal_id, workspace_id, expires_at, revoked_at FROM kiosk_tokens WHERE `+column+`=?`,
+		value).Scan(&k.id, &k.principal, &k.ws, &k.expires, &revoked)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return k, err
 	}
+	if err != nil || revoked.Valid || !now.Before(parse(k.expires)) {
+		s.summarize("kiosk.exchange", "failure", "invalid_credential", client, "")
+		return k, errKiosk
+	}
+	return k, nil
+}
+
+// openKiosk starts a session for k.
+func (s *Service) openKiosk(ctx context.Context, k kioskRow, client string, now time.Time) (Session, error) {
 	ttl := s.opts.KioskSessionTTL
-	if remaining := parse(expires).Sub(now); remaining < ttl {
+	if remaining := parse(k.expires).Sub(now); remaining < ttl {
 		ttl = remaining
 	}
 	var session Session
-	err = s.store.Write(ctx, func(tx *sql.Tx) error {
+	err := s.store.Write(ctx, func(tx *sql.Tx) error {
 		var err error
 		// A screen has nobody to sign it in again: it ends with its
 		// credential or KioskSessionTTL, never for being idle.
-		session, err = s.issueSession(ctx, tx, principal, ttl, ttl)
+		session, err = s.issueSession(ctx, tx, k.principal, ttl, ttl)
 		if err != nil {
 			return err
 		}
-		return appendAudit(ctx, tx, now, principal, ws, "kiosk.exchange", id, "success", map[string]any{"client": ClientKey(client)})
+		return appendAudit(ctx, tx, now, k.principal, k.ws, "kiosk.exchange", k.id, "success", map[string]any{"client": ClientKey(client)})
 	})
 	if err != nil {
 		return Session{}, err
 	}
-	session.Principal, err = s.loadPrincipal(ctx, principal)
+	session.Principal, err = s.loadPrincipal(ctx, k.principal)
 	return session, err
 }

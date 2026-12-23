@@ -123,8 +123,10 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, _ *requestContext
 	return nil
 }
 
+// kioskRequest holds the credential's token or its short code.
 type kioskRequest struct {
 	Token string `json:"token"`
+	Code  string `json:"code"`
 }
 
 func (s *Server) kioskExchange(w http.ResponseWriter, r *http.Request, _ *requestContext) error {
@@ -132,7 +134,11 @@ func (s *Server) kioskExchange(w http.ResponseWriter, r *http.Request, _ *reques
 	if err := decodeJSON(r, w, &req); err != nil {
 		return err
 	}
-	session, err := s.deps.Auth.ExchangeKiosk(r.Context(), req.Token, s.clientAddress(r))
+	exchange, credential := s.deps.Auth.ExchangeKiosk, req.Token
+	if req.Code != "" && req.Token == "" {
+		exchange, credential = s.deps.Auth.ExchangeScreenCode, req.Code
+	}
+	session, err := exchange(r.Context(), credential, s.clientAddress(r))
 	if err != nil {
 		return err
 	}

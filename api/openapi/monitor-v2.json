@@ -7653,6 +7653,10 @@
             },
             "description": "Screens a kiosk credential opens; absent for users."
           },
+          "screen_code": {
+            "type": "string",
+            "description": "Short code of a kiosk credential."
+          },
           "authz_version": {
             "type": "integer",
             "minimum": 1,
@@ -7706,15 +7710,18 @@
       },
       "KioskExchangeRequest": {
         "type": "object",
+        "description": "Exactly one of token and code.",
         "properties": {
           "token": {
             "type": "string",
             "maxLength": 256
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{5}$",
+            "description": "The short code of the address /s/<code>."
           }
         },
-        "required": [
-          "token"
-        ],
         "additionalProperties": false
       },
       "KioskIssueRequest": {
@@ -7758,6 +7765,10 @@
             "type": "string",
             "description": "Shown once; send only in a request body."
           },
+          "code": {
+            "type": "string",
+            "description": "Six digits for the address /s/<code>; also in the list."
+          },
           "workspace_id": {
             "type": "string"
           },
@@ -7780,6 +7791,7 @@
         "required": [
           "id",
           "token",
+          "code",
           "workspace_id",
           "screens",
           "expires_at"
@@ -7791,6 +7803,10 @@
         "properties": {
           "id": {
             "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "Empty for a credential issued before codes existed."
           },
           "name": {
             "type": "string"
@@ -7823,6 +7839,7 @@
         },
         "required": [
           "id",
+          "code",
           "name",
           "screens",
           "issued_at",

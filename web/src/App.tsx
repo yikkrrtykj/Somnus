@@ -13,6 +13,8 @@ import { ErrorText } from "@/components/ErrorText";
 import { AlertsEntry, ScreensEntry } from "@/components/TopEntries";
 import { LoginPage } from "@/pages/Login";
 import { KioskPage, kioskToken } from "@/pages/Kiosk";
+import { screenAddress } from "@/lib/kiosk";
+import { oldAddress } from "@/lib/oldAddress";
 import { cn } from "@/lib/utils";
 import { TimeProvider, useHashRoute } from "@/proto/time";
 import { ScaleContext, useScreenScale } from "@/proto/scale";
@@ -63,17 +65,26 @@ export function App() {
 
 function AppBody() {
   const { t } = useTranslation();
+  const [at] = useState(() => screenAddress(window.location.pathname));
+  const [old] = useState(() => (at ? null : oldAddress(window.location.pathname)));
   const [token] = useState(kioskToken);
   const session = useSession();
   const route = useHashRoute();
+  // An address of the previous system, bookmarked or passed on: who is
+  // signed in goes to the page that took its place.
+  const signedIn = session.data?.kind === "user";
+  useEffect(() => {
+    if (old && signedIn) window.location.replace(old);
+  }, [old, signedIn]);
   if (token) return <KioskPage token={token} />;
+  if (at) return <KioskPage at={at} />;
   if (session.isLoading) return <p className="p-6 text-sm text-slate-400">{t("common.loading")}</p>;
   if (session.error) return (
     <div className="p-6">
       <ErrorText error={session.error} />
     </div>
   );
-  if (!session.data) return <LoginPage />;
+  if (!session.data) return <LoginPage old={!!old} />;
   if (session.data.kind === "kiosk") return <KioskPage />;
   if (route.path.startsWith("/screen/")) return <Screen kind={route.path.slice(8)} params={route.params} />;
   return <Shell />;
@@ -125,7 +136,7 @@ function ScreenFrame({ kind, ws: wsParam }: { kind: string; ws?: string }) {
   // The controls sit in the flow (tournament: inside its header), never over
   // the clock or the data.
   return (
-    <div className={cn("flex h-screen flex-col overflow-hidden", kind !== "tournament" ? "overflow-y-auto" : "max-md:overflow-y-auto")} data-testid={`screen-${kind}`}>
+    <div className={cn("flex h-screen flex-col overflow-hidden", kind !== "tournament" ? "overflow-y-auto" : "max-md:overflow-y-auto [@media(max-height:500px)]:overflow-y-auto")} data-testid={`screen-${kind}`}>
       {kind !== "tournament" && actions ? <div className="flex justify-end px-2 pt-1">{actions}</div> : null}
       <ScaleContext.Provider value={scale}>
         {kind === "tournament" ? <TournamentScreen ws={ws} lead={<EventLead />} /> : kind === "ping" ? <PingView ws={ws} screen /> : <InfraWall ws={ws} />}

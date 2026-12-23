@@ -2,8 +2,11 @@ package auth
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
+	"math/big"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -71,7 +74,10 @@ func (r KioskRequest) check(longest time.Duration) (string, []string, error) {
 
 // KioskEntry is an issued credential as listed: never its token.
 type KioskEntry struct {
-	ID        string   `json:"id"`
+	ID string `json:"id"`
+	// Code is the short address (/s/<code>); empty for a credential issued
+	// before there was one.
+	Code      string   `json:"code"`
 	Name      string   `json:"name"`
 	Screens   []string `json:"screens"`
 	IssuedAt  string   `json:"issued_at"`
@@ -87,7 +93,7 @@ func (s *Service) ListKiosks(ctx context.Context, actor Principal, ws string) ([
 	if !actor.Can(ActionKioskManage, ws) {
 		return nil, apperr.New(apperr.CodeForbidden, "not allowed to manage kiosk credentials")
 	}
-	rows, err := s.store.Reader().QueryContext(ctx, `SELECT k.id, k.name, k.screens, k.issued_at, k.expires_at,
+	rows, err := s.store.Reader().QueryContext(ctx, `SELECT k.id, ifnull(k.code, ''), k.name, k.screens, k.issued_at, k.expires_at,
 		(SELECT max(s.last_seen_at) FROM sessions s WHERE s.principal_id=k.principal_id)
 		FROM kiosk_tokens k WHERE k.workspace_id=? AND k.revoked_at IS NULL AND k.expires_at>? ORDER BY k.issued_at DESC, k.rowid DESC LIMIT ?`,
 		ws, stamp(s.now()), kioskListMax)
@@ -99,7 +105,7 @@ func (s *Service) ListKiosks(ctx context.Context, actor Principal, ws string) ([
 	for rows.Next() {
 		var e KioskEntry
 		var screens string
-		if err := rows.Scan(&e.ID, &e.Name, &screens, &e.IssuedAt, &e.ExpiresAt, &e.LastSeenAt); err != nil {
+		if err := rows.Scan(&e.ID, &e.Code, &e.Name, &screens, &e.IssuedAt, &e.ExpiresAt, &e.LastSeenAt); err != nil {
 			return nil, err
 		}
 		e.Screens = strings.Split(screens, ",")
@@ -112,20 +118,54 @@ type rowQuerier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-// loadScreens reads the screens of a kiosk principal; users have none.
-func loadScreens(ctx context.Context, q rowQuerier, kind, id string) ([]string, error) {
-	if kind != "kiosk" {
-		return nil, nil
+// loadScreens reads the screens and the code of a kiosk principal; users
+// have none.
+func (p *Principal) loadScreens(ctx context.Context, q rowQuerier) error {
+	if p.Kind != "kiosk" {
+		return nil
 	}
 	var screens string
-	err := q.QueryRowContext(ctx, `SELECT screens FROM kiosk_tokens WHERE principal_id=?`, id).Scan(&screens)
+	err := q.QueryRowContext(ctx, `SELECT screens, ifnull(code, '') FROM kiosk_tokens WHERE principal_id=?`, p.ID).Scan(&screens, &p.ScreenCode)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return nil
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return strings.Split(screens, ","), nil
+	p.Screens = strings.Split(screens, ",")
+	return nil
+}
+
+// newScreenCode draws six digits that were never used before: a revoked or
+// expired code does not open somebody else's screen later.
+func newScreenCode(ctx context.Context, tx *sql.Tx) (string, error) {
+	for range 50 {
+		n, err := rand.Int(rand.Reader, big.NewInt(900_000))
+		if err != nil {
+			return "", err
+		}
+		code := strconv.FormatInt(100_000+n.Int64(), 10)
+		var used int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM kiosk_tokens WHERE code=?`, code).Scan(&used); err != nil {
+			return "", err
+		}
+		if used == 0 {
+			return code, nil
+		}
+	}
+	return "", errors.New("no free screen code")
+}
+
+func validScreenCode(code string) bool {
+	if len(code) != 6 || code[0] == '0' {
+		return false
+	}
+	for _, c := range code {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // CanScreen reports whether p is a kiosk of ws whose credential names one of
