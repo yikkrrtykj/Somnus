@@ -18,8 +18,11 @@ const (
 
 // Reading is the last answer of a controller.
 type Reading struct {
-	Controller string    // Host of its address
-	APs        []AP      // of the last good read
+	Controller string // Host of its address
+	APs        []AP   // of the last good read
+	// Stations are the devices on the WiFi; StationsOK: they were listed.
+	Stations   []Station
+	StationsOK bool
 	Sites      []string  // every site of the controller
 	At         time.Time // of the last good read
 	// Err is the code of the read that failed after it, at ErrAt.
@@ -112,13 +115,14 @@ func (p *Poller) poll(ctx context.Context, j *job) {
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
 	aps, sites, err := j.client.Read(ctx)
+	stations, listed := j.client.Stations()
 	now := time.Now()
 	p.mu.Lock()
 	j.busy = false
 	j.next = now.Add(pollEvery)
 	switch code := CodeOf(err); code {
 	case "":
-		j.last = Reading{APs: aps, Sites: sites, At: now}
+		j.last = Reading{APs: aps, Stations: stations, StationsOK: listed, Sites: sites, At: now}
 	case ErrLogin, ErrTwoFactor:
 		j.last.Err, j.last.ErrAt, j.next = code, now, now.Add(loginPause)
 	case ErrRateLimited:

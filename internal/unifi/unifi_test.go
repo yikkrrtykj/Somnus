@@ -19,6 +19,7 @@ type controller struct {
 	expired atomic.Bool
 	status  atomic.Int32 // answers logins with this status when set
 	writes  atomic.Int32
+	noSta   atomic.Bool
 }
 
 func (c *controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -59,6 +60,17 @@ func (c *controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			{"type":"uap","mac":"02:00:00:00:00:02","ip":"10.0.20.12","name":"","adopted":true,"state":0,"last_seen":1798000000000},
 			{"type":"uap","mac":"02:00:00:00:00:03","ip":"10.0.20.13","name":"neighbour","adopted":false,"state":2},
 			{"type":"usw","mac":"02:00:00:00:00:04","ip":"10.0.20.14","name":"switch","adopted":true,"state":1}]}`))
+	case api + "/s/default/stat/sta":
+		if c.noSta.Load() {
+			w.WriteHeader(403)
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[
+			{"mac":"02:00:00:00:02:02","ip":"10.20.0.12","hostname":"Pixel-8","ap_mac":"02:00:00:00:00:01","essid":"Players","signal":-61,"is_wired":false},
+			{"mac":"02:00:00:00:02:03","ip":"10.20.0.13","hostname":"iPhone","name":"裁判手机","ap_mac":"02:00:00:00:00:02","essid":"Players"},
+			{"mac":"02:00:00:00:02:04","ip":"10.10.1.4","hostname":"pc","is_wired":true}]}`))
+	case api + "/s/x1y2/stat/sta":
+		_, _ = w.Write([]byte(`{"data":[]}`))
 	case api + "/s/x1y2/stat/device":
 		_, _ = w.Write([]byte(`{"data":[{"type":"uap","mac":"02:00:00:00:00:05","ip":"10.0.20.15","name":"AP-office","adopted":true,"state":1}]}`))
 	default:
@@ -88,6 +100,19 @@ func TestReadsBothKindsOfController(t *testing.T) {
 		}
 		if b.Name != b.MAC || b.Online || b.LastSeen.Unix() != 1798000000 {
 			t.Fatalf("unnamed offline ap %+v", b)
+		}
+		// Who is on the WiFi and on which AP; not what is on a cable.
+		st, ok := cl.Stations()
+		if !ok || len(st) != 2 || st[0] != (Station{MAC: "02:00:00:00:02:02", IP: "10.20.0.12", Name: "Pixel-8", AP: "AP-舞台左", SSID: "Players", Signal: -61}) || st[1].Name != "裁判手机" {
+			t.Fatalf("stations %v %+v", ok, st)
+		}
+		// The APs do not need that list.
+		c.noSta.Store(true)
+		if aps, _, err := cl.Read(context.Background()); err != nil || len(aps) != 3 {
+			t.Fatalf("without stations: %d %v", len(aps), err)
+		}
+		if _, ok := cl.Stations(); ok {
+			t.Fatal("a refused list reads as nobody connected")
 		}
 		// The session is kept, and opened again once when it ended.
 		if _, _, err := cl.Read(context.Background()); err != nil || c.logins.Load() != 1 {

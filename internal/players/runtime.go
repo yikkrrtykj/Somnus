@@ -175,6 +175,10 @@ type wsState struct {
 	// keeps the ones it could not read (see carryDiscovered).
 	seen    map[string]seenEntry
 	seenGen int64
+	// guests are the wireless devices of the last complete discovery and
+	// wireless the MAC of every address in the wireless ranges.
+	guests   []Guest
+	wireless map[string]string
 	// ok is the newest trusted successful probe of each probed identity
 	// (okKey), for the red grace; bounded to the entries of the last
 	// refresh and reset with the configuration generation (seenGen).
@@ -440,6 +444,7 @@ func (r *Runtime) Apply(cfgs map[string]Config) {
 		// write as discovered ones); the file is republished under the
 		// new generation (pubGen differs) even when the set is equal.
 		st.cfg, st.gen, st.cur, st.built, st.pingGen = c, r.gen, nil, 0, 0
+		st.guests, st.wireless = nil, nil
 		st.targets = nil
 		st.pubDigest = ""
 	}
@@ -613,6 +618,7 @@ func (r *Runtime) Refresh(ctx context.Context) {
 			disc.Pins = pins
 		}
 		nextTargets := withCandidateTargets(TargetsFromEntries(disc.Static, disc.Wired, disc.Wireless), disc.Candidates)
+		nextTargets = withGuests(nextTargets, r.keepWireless(j.ws, j.gen, &disc))
 
 		// Occupancy check of every player target before it is offered to
 		// the Ping runtime or written to the file.

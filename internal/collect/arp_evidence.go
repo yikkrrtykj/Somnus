@@ -25,6 +25,9 @@ type ARPEvidenceEntry struct {
 	Confirmed  bool      `json:"confirmed"`
 	Incomplete bool      `json:"incomplete,omitempty"`
 	Truncated  bool      `json:"truncated,omitempty"`
+	// Own: the switch's own address, or one configured on it by hand
+	// (static or local in the ARP table), not a device it heard.
+	Own bool `json:"own,omitempty"`
 }
 
 // DeviceSeatPort is a stage switch seat port discovered from IF-MIB ifAlias ("team X-Y").
@@ -171,7 +174,7 @@ func (e *Engine) LookupARPEvidence(ctx context.Context, ws string, now time.Time
 		conf := l.Attribution == snmp.FDBConfirmed && !badClaims[l.Address+"|"+l.DeviceID+"|"+l.BootEpoch]
 		ent := ARPEvidenceEntry{
 			Address: l.Address, IP: l.IP, MAC: l.MAC, IfIndex: l.IfIndex,
-			ObservedAt: l.ObservedAt, Confirmed: conf, Incomplete: l.Incomplete, Truncated: l.Truncated,
+			ObservedAt: l.ObservedAt, Confirmed: conf, Incomplete: l.Incomplete, Truncated: l.Truncated, Own: l.Own,
 		}
 		if conf {
 			ent.DeviceID, ent.BootEpoch = l.DeviceID, l.BootEpoch
