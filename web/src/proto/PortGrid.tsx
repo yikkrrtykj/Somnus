@@ -54,7 +54,8 @@ function Face({ p, label, wide, line, selected, onPick }: { p: InspectorPort; la
     >
       <span className={cn("block truncate", look === "up" && "font-semibold")}>{label}</span>
       {line ? <span className="block truncate">{line}</span> : null}
-      <span className="block truncate no-underline" data-testid="port-speed">
+      {/* "100M" just fits a 24-port row: never cut to "10…". */}
+      <span className="block whitespace-nowrap tracking-tighter no-underline" data-testid="port-speed">
         {size || (look === "up" ? "—" : "\u00a0")}
       </span>
     </button>

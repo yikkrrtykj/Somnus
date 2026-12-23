@@ -557,7 +557,7 @@ export function DHCPPanel({ ws }: { ws?: string }) {
                 </p>
               ) : null}
               {pools.length ? (
-                <div className="grid items-start gap-2 lg:grid-cols-[16rem_minmax(0,1fr)]">
+                <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-2 lg:grid-cols-[16rem_minmax(0,1fr)]">
                   <PoolDirectory pools={pools} selected={selected?.name ?? null} onSelect={setPool} />
                   {selected ? <PoolDetail p={selected} leases={poolLeases} cooling={cooling} left={left} note={leaseNote} /> : <span />}
                 </div>
