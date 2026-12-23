@@ -1,19 +1,10 @@
 import { createServer } from "node:net";
 import { expect, test, type Page } from "@playwright/test";
 import { PASSWORD } from "./server";
-import { openModule } from "./config-nav";
-
-// UI-R2-F: the JSON editor is the Advanced JSON module; reading it switches
-// there and back (the draft text is kept across modules).
-async function draftText(page: Page, back: string): Promise<string> {
-  await openModule(page, "json");
-  const v = await page.getByTestId("draft-body").inputValue();
-  await openModule(page, back);
-  return v;
-}
+import { openModule, readJSON, save } from "./config-nav";
 
 async function signInAdminConfig(page: Page) {
-  await page.goto("/#/admin?tab=config&mod=dhcp");
+  await page.goto("/#/admin?mod=switches");
   await page.locator('input[name="username"]').fill("oper");
   await page.locator('input[name="password"]').fill(PASSWORD);
   const prefs = page.waitForResponse((r) => r.url().endsWith("/api/v2/me/preferences") && r.request().method() === "GET");
@@ -36,10 +27,7 @@ async function setLanguage(page: Page, lang: "zh-CN" | "en-US") {
   }).toPass({ timeout: 10_000 });
 }
 
-async function selectDhcpKind(page: Page, kind: "disabled" | "cisco_ssh" | "cisco_telnet" | "kea") {
-  await page.getByTestId("dhcp-kind").click();
-  await page.getByTestId(`dhcp-kind-${kind}`).click();
-}
+const kind = (page: Page, v: "" | "cisco_ssh" | "cisco_telnet" | "kea") => page.getByTestId("cfg-dhcp.kind").selectOption(v);
 
 async function unusedLoopbackPort(): Promise<number> {
   return await new Promise((resolve, reject) => {
@@ -53,7 +41,7 @@ async function unusedLoopbackPort(): Promise<number> {
   });
 }
 
-test("Config DHCP SSH conditional form, write-only secrets, preflight/apply, and Diagnostics SSH view in zh-CN and en-US", async ({ browser }) => {
+test("DHCP over SSH: the form follows the kind, the password is write-only, and Diagnostics shows it in zh-CN and en-US", async ({ browser }) => {
   const port = await unusedLoopbackPort();
   const hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
   const secretPw = "E2E-WRITEONLY-SSH-PW";
@@ -63,51 +51,47 @@ test("Config DHCP SSH conditional form, write-only secrets, preflight/apply, and
   try {
     await signInAdminConfig(page);
     await setLanguage(page, "en-US");
-    await page.getByTestId("new-draft").click();
-    await expect(page.getByTestId("config-dhcp-section")).toBeVisible();
+    const fold = page.locator('[data-testid="cfg-dhcp-fold"] summary');
 
-    // Conditional field transitions across Kea, Telnet, and Cisco SSH.
-    await selectDhcpKind(page, "kea");
-    await expect(page.getByTestId("dhcp-url")).toBeVisible();
-    await expect(page.getByTestId("dhcp-ssh-host-key")).toHaveCount(0);
+    await kind(page, "kea");
+    await expect(page.getByTestId("cfg-dhcp.url")).toBeVisible();
+    await expect(page.getByTestId("cfg-hostkey")).toHaveCount(0);
 
-    await selectDhcpKind(page, "cisco_telnet");
-    await expect(page.getByTestId("dhcp-address")).toBeVisible();
-    await expect(page.getByTestId("dhcp-port")).toHaveAttribute("placeholder", "23");
-    await expect(page.getByTestId("dhcp-ssh-host-key")).toHaveCount(0);
+    // The core switch is taken for the login; another device can be typed.
+    await kind(page, "cisco_telnet");
+    await expect(page.getByTestId("cfg-dhcp.address")).toHaveValue("192.0.2.1");
+    await fold.click();
+    await expect(page.getByTestId("cfg-dhcp.port")).toHaveAttribute("placeholder", "23");
+    await expect(page.getByTestId("cfg-hostkey")).toHaveCount(0);
 
-    await selectDhcpKind(page, "cisco_ssh");
-    await expect(page.getByTestId("dhcp-port")).toHaveAttribute("placeholder", "22");
-    await expect(page.getByTestId("dhcp-ssh-host-key")).toBeVisible();
-    await expect(page.getByTestId("dhcp-config-probe-hostkey")).toBeVisible();
-    await expect(page.getByTestId("dhcp-ssh-legacy")).toBeVisible();
-    await expect(page.getByTestId("dhcp-ssh-legacy")).not.toBeChecked();
+    await kind(page, "cisco_ssh");
+    await expect(page.getByTestId("cfg-dhcp.port")).toHaveAttribute("placeholder", "22");
+    await expect(page.getByTestId("cfg-hostkey-read")).toBeEnabled();
+    await expect(page.getByTestId("cfg-dhcp.legacy")).not.toBeChecked();
 
-    await page.getByTestId("dhcp-address").fill("127.0.0.1");
-    await page.getByTestId("dhcp-port").fill(String(port));
-    await page.getByTestId("dhcp-username").fill("netops");
-    await page.getByTestId("dhcp-password").fill(secretPw);
-    await page.getByTestId("dhcp-ssh-host-key").fill(hostKey);
+    await page.getByTestId("cfg-dhcp.address").selectOption("*");
+    await page.getByTestId("cfg-dhcp.address.other").fill("127.0.0.1");
+    await page.getByTestId("cfg-dhcp.port").fill(String(port));
+    await page.getByTestId("cfg-dhcp.username").fill("netops");
+    await page.getByTestId("cfg-dhcp.password").fill(secretPw);
+    await page.getByTestId("cfg-dhcp.key").fill(hostKey);
+    // The login can be tried once this is what runs.
+    await expect(page.getByTestId("cfg-dhcp-test")).toBeDisabled();
 
-    // Plaintext secret is write-only and must never enter the JSON draft editor or redacted diff.
-    const bodyTextBeforeSave = await draftText(page, "dhcp");
-    expect(bodyTextBeforeSave).not.toContain(secretPw);
+    // The password never enters the JSON or the list of changes.
+    expect(await readJSON(page)).not.toContain(secretPw);
+    await page.getByTestId("config-show-changes").click();
+    await expect(page.getByTestId("change-secret.dhcp")).toBeVisible();
+    await expect(page.getByTestId("config-changes")).not.toContainText(secretPw);
+    await save(page);
+    const text = await readJSON(page);
+    expect(text).not.toContain(secretPw);
+    expect(text).toContain('"kind": "cisco_ssh"');
+    await openModule(page, "switches");
+    await expect(page.getByTestId("cfg-dhcp.password")).toHaveValue("");
+    await expect(page.getByTestId("cfg-dhcp-test")).toBeEnabled();
 
-    await page.getByTestId("save-draft").click();
-    await expect(page.getByTestId("draft-dirty")).toHaveCount(0);
-    await expect(page.getByTestId("dhcp-password")).toHaveValue("");
-    const bodyTextAfterSave = await draftText(page, "dhcp");
-    expect(bodyTextAfterSave).not.toContain(secretPw);
-    expect(bodyTextAfterSave).toContain('"kind": "cisco_ssh"');
-    const diffText = await page.getByTestId("diff-table").innerText();
-    expect(diffText).not.toContain(secretPw);
-
-    await page.getByTestId("run-preflight").click();
-    await expect(page.getByTestId("preflight-result")).toHaveAttribute("data-ok", "true");
-    await page.getByTestId("apply").click();
-    await expect(page.getByTestId("tracked-operation")).toHaveAttribute("data-state", "applied");
-
-    // Verify Diagnostics panel renders Cisco SSH + trusted Host Key badge in en-US and zh-CN.
+    // Diagnostics shows the login and the trusted key in both languages.
     await page.goto("/#/diag?tool=dhcp");
     await expect(page.getByTestId("dhcp-kind")).toContainText("Cisco IOS (SSH)");
     await expect(page.getByTestId("dhcp-ssh-hostkey-status")).toHaveAttribute("data-status", "trusted");
@@ -117,17 +101,13 @@ test("Config DHCP SSH conditional form, write-only secrets, preflight/apply, and
     await expect(page.getByTestId("dhcp-ssh-hostkey-status")).toHaveAttribute("data-status", "trusted");
     await expect(page.getByTestId("dhcp-ssh-hostkey-status")).toContainText("主机公钥已信任");
   } finally {
-    // Restore demo workspace DHCP back to unconfigured so other E2E specs see clean fixture defaults.
-    await page.goto("/#/admin?tab=config&mod=dhcp");
-    if ((await page.getByTestId("new-draft").count()) > 0) {
-      await page.getByTestId("new-draft").click();
-      await selectDhcpKind(page, "disabled");
-      await page.getByTestId("save-draft").click();
-      await expect(page.getByTestId("draft-dirty")).toHaveCount(0);
-      await page.getByTestId("run-preflight").click();
-      await expect(page.getByTestId("preflight-result")).toHaveAttribute("data-ok", "true");
-      await page.getByTestId("apply").click();
-      await expect(page.getByTestId("tracked-operation")).toHaveAttribute("data-state", "applied");
+    // The other tests expect a Workspace without DHCP.
+    await page.goto("/#/admin?mod=switches");
+    await page.reload();
+    await expect(page.getByTestId("cfg-dhcp.kind")).toBeVisible();
+    if (await page.getByTestId("cfg-dhcp.kind").inputValue()) {
+      await kind(page, "");
+      await save(page);
     }
     await ctx.close();
   }

@@ -1033,3 +1033,26 @@ func TestCloseout3GlobalRetainedSampleBudget(t *testing.T) {
 		t.Fatalf("removing all workspaces left retained=%d", got)
 	}
 }
+
+// A member of a cluster is never polled for an identity (only the shared
+// address is), so its role counts although no device is known at its
+// address, unless somebody else holds or lists the address.
+func TestHAMembersNeedNoIdentity(t *testing.T) {
+	now := time.Date(2026, 12, 23, 10, 0, 5, 0, time.UTC)
+	cfg := runtimeConfig()
+	f := Fetched{At: now, DomainAt: map[string]time.Time{"ha": now, "gateway": now}, Errors: map[string]string{}, ByJob: map[string]map[string]string{},
+		Series: map[string][]Series{"ha": {haSeries("192.0.2.11", 4, now.Add(-10*time.Second)), haSeries("192.0.2.12", 3, now.Add(-10*time.Second))}}}
+	job := GatewayJob("firewall_unit") + "|"
+	build := func(second string) HAResult {
+		return Build(BuildInput{Config: cfg, Fetched: f, Bindings: Bindings{Active: true}, Generation: 1,
+			Scopes: map[string]string{job + "192.0.2.11": "ok", job + "192.0.2.12": second}}, now).HA
+	}
+	if ha := build("ok"); ha.Status != "normal" || ha.Redundancy != "redundant" || ha.Active != cfg.Firewall.Units[0].Name {
+		t.Fatalf("members without an identity: %+v", ha)
+	}
+	for _, scope := range []string{"held_by_other_workspace", "target_scope_conflict", "holder_unverified", ""} {
+		if ha := build(scope); ha.Status != "unknown" || ha.Units[1].Role != "unknown" || ha.Units[1].HAQuality != "no_device_binding" {
+			t.Fatalf("scope %q: %+v", scope, ha)
+		}
+	}
+}

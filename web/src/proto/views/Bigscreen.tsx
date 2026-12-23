@@ -566,7 +566,7 @@ export function DataState({ status, testId, children }: { status: DataStatus | "
           // UX-09: not configured is a next step, not a failure.
           <span className="text-xs" data-testid="unconfigured-hint">
             {t("live.unconfiguredHint")}{" "}
-            <a className="text-sky-400 underline-offset-2 hover:underline" href="#/admin?tab=config" data-testid="unconfigured-go-config">
+            <a className="text-sky-400 underline-offset-2 hover:underline" href="#/admin?mod=event" data-testid="unconfigured-go-config">
               {t("live.goConfig")}
             </a>
           </span>

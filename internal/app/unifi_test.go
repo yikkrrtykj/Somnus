@@ -53,7 +53,7 @@ func TestUniFiFilledInOnThePageAlone(t *testing.T) {
 	f.aps.Store([]string{"AP-左=10.0.20.11", "AP-右=10.0.20.12"})
 	srv := httptest.NewTLSServer(f)
 	defer srv.Close()
-	b := newBlankInstall(t, nil)
+	b := newBlankInstall(t, (&pingAnswers{}).ServeHTTP)
 	b.apply(func(a *wsconfig.Aggregate) {
 		a.Integrations.UniFi = wsconfig.UniFi{Enabled: true, URL: srv.URL, Username: "monitor", Password: json.RawMessage(`{"$secret":{"value":"UNIFI-PASSWORD"}}`)}
 	})

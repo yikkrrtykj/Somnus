@@ -222,7 +222,7 @@ type ICMPConfig struct {
 var gatewayJobs = map[string]string{
 	"core": "infra-core-ping", "distribution": "infra-dist-ping", "stage": "infra-dist-ping",
 	"firewall_vip": "infra-fw-ping", "firewall_unit": "infra-fw-unit-ping", "isp_gateway": "infra-isp-ping",
-	"server": "infra-srv-ping", "remote": "custom-ping",
+	"server": "infra-srv-ping", "remote": "custom-ping", "peer": "infra-srv-ping",
 }
 
 // icmpJobs are the ICMP jobs (gateway kinds and AP).
@@ -506,7 +506,7 @@ func Validate(w WorkspaceFile) (Config, error) {
 		}
 		seenGW[job+"|"+a], names[g.Name] = true, true
 		g.Address = a
-		isKey := g.Kind != "remote"
+		isKey := g.Kind != "remote" && g.Kind != "peer"
 		if g.Key != nil {
 			isKey = *g.Key
 		}

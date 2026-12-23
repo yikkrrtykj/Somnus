@@ -107,6 +107,30 @@ func TestWrittenEntriesWin(t *testing.T) {
 	}
 }
 
+// The far end of a tunnel is pinged like a server, is no server in the list
+// of switches and servers, and is not down before it has answered once.
+func TestTunnelPeerIsPinged(t *testing.T) {
+	inf := `{"gateways":[{"name":"OB-1","kind":"peer","address":"198.51.100.77"},{"name":"Game","kind":"server","address":"198.51.100.10"}],"resources":[]}`
+	var iw infra.WorkspaceFile
+	if err := wsconfig.StrictInto(json.RawMessage(inf), &iw); err != nil {
+		t.Fatal(err)
+	}
+	iw.ID = "ws"
+	c, err := infra.Validate(iw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Gateways[0].Key || !c.Gateways[1].Key {
+		t.Errorf("key devices: %+v", c.Gateways)
+	}
+	var pw ping.WorkspaceFile
+	wsconfig.DerivePings(&pw, nil, json.RawMessage(inf), nil)
+	want := []ping.TargetFile{{Job: "infra-srv-ping", Address: "198.51.100.77", Name: "OB-1", Auto: true}, {Job: "infra-srv-ping", Address: "198.51.100.10", Name: "Game"}}
+	if !reflect.DeepEqual(pw.Targets, want) {
+		t.Errorf("pings %+v", pw.Targets)
+	}
+}
+
 // The players' addresses are read from the core's ARP table.
 func TestCoreReadsARP(t *testing.T) {
 	var wf collect.WorkspaceFile

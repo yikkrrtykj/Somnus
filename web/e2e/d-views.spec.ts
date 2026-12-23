@@ -2,7 +2,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { BASE, PASSWORD } from "./server";
 import { DEVICE_TARGETS, STATIC_SEATS, draft, setStage, signInAdmin } from "./monitor";
-import { openModule } from "./config-nav";
+import { openModule, revision, save } from "./config-nav";
 
 // V2.0-D product acceptance on the real chain: the Go binary, its SQLite
 // store, the deterministic fake Prometheus (fakeprom.ts: fixed per-address
@@ -494,14 +494,14 @@ test("event view is read-only for referees: it shows the applied layout; fullscr
   await page.goto("/#/screen/tournament?ws=demo&layout=match-5v5");
   await expect(page.getByTestId("tournament-screen")).toHaveAttribute("data-layout", configured);
   await ctx.close();
-  // A viewer sees the event layout and has no 本场布局 tab in 管理.
+  // A viewer sees the event layout and has no configuration.
   const v = await open(browser, "1080p", "zh-CN", "view");
   await v.page.goto("/#/event");
   await expect(v.page.getByTestId("view-event")).toHaveAttribute("data-configured", /.+/);
   await expect(v.page.getByTestId("seat-1-1")).toHaveAttribute("data-state", "normal");
-  await v.page.goto("/#/admin?tab=stage");
-  await expect(v.page.getByTestId("nav-stage")).toHaveCount(0);
-  await expect(v.page.getByTestId("stage-setup")).toHaveCount(0);
+  await v.page.goto("/#/admin?mod=event");
+  await expect(v.page.getByTestId("control-workspaces")).toBeVisible();
+  await expect(v.page.getByTestId("config-page")).toHaveCount(0);
   await v.ctx.close();
 });
 
@@ -524,44 +524,34 @@ test("D-R03: a draft whose seat runtime layout differs from the event layout fai
   expect(after).toBe(current);
 });
 
-test("event layout and team positions are set in 管理 → 本场布局 (all layouts, 5v5 included): draft → pre-flight → apply; event view, fullscreen and Kiosk follow", async ({ browser }) => {
+test("event layout, positions and team names are set on the event page (all layouts, 5v5 included); event view, fullscreen and Kiosk follow", async ({ browser }) => {
+  test.setTimeout(180_000);
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
   const original = (await (await page.request.get("/api/v2/workspaces/demo")).json()).data.stage_layout as string;
   const rowOrder = (p: Page, ri: number, scope = "") =>
     p.locator(`${scope} [data-testid=screen-row-${ri}]`).locator("[data-team]").evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-team"))));
-  const applyDraft = async () => {
-    await expect(page).toHaveURL(/#\/admin\?tab=config&draft=/);
-    await expect(page.getByTestId("diff-table")).toContainText("/bigscreen/");
-    await page.getByTestId("run-preflight").click();
-    await expect(page.getByTestId("preflight-result")).toHaveAttribute("data-ok", "true");
-    await page.getByTestId("apply").click();
-    await expect(page.getByTestId("tracked-operation")).toHaveAttribute("data-state", "applied", { timeout: 30_000 });
+  const order = (ri: number) => page.getByTestId(`cfg-order-${ri}`);
+  // Two team numbers clicked one after the other change places.
+  const swap = async (a: number, b: number) => {
+    await page.getByTestId(`cfg-team-${a}`).click();
+    await expect(page.getByTestId(`cfg-team-${a}`)).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId(`cfg-team-${b}`).click();
   };
-  const setStage = async (layoutId: string, edit: (ed: ReturnType<Page["getByTestId"]>) => Promise<void>) => {
-    await page.goto("/#/admin?tab=stage");
-    await expect(page.getByTestId("stage-setup")).toBeVisible();
-    await page.getByTestId(`stage-layout-${layoutId}`).click();
-    const ed = page.getByTestId("team-order-editor");
-    await expect(ed).toHaveAttribute("data-layout", layoutId);
-    await edit(ed);
-    await shot(page, `admin-stage-${layoutId}`);
-    // A new layout is a draft (pre-flight, apply); positions within the
-    // applied layout are one display apply.
-    if (await ed.getByTestId("order-save").count()) {
-      await ed.getByTestId("order-save").click();
-      await applyDraft();
-    } else if (await ed.getByTestId("order-apply").isEnabled()) {
-      await ed.getByTestId("order-apply").click();
-      await expect(page.getByTestId("display-applied")).toBeVisible({ timeout: 15_000 });
-    }
+  const setLayout = async (layoutId: string, edit: () => Promise<void>) => {
+    await page.goto("/#/admin?mod=event");
+    await page.getByTestId("cfg-layout").selectOption(layoutId);
+    await edit();
+    await shot(page, `admin-event-${layoutId}`);
+    if ((await page.getByTestId("config-page").getAttribute("data-dirty")) === "true") await save(page);
   };
 
   // 5v5 can be the event layout, with the two sides swapped; the preview
-  // in 管理 shows the order before it is saved.
-  await setStage("match-5v5", async (ed) => {
-    await ed.getByTestId("order-slot-0-0").selectOption("2");
-    await expect(ed.getByTestId("order-slot-0-1")).toHaveValue("1"); // swapped, still a permutation
-    await expect.poll(() => rowOrder(page, 0, "[data-testid=stage-preview]")).toEqual([2, 1]);
+  // shows the order before it is saved.
+  await setLayout("match-5v5", async () => {
+    await swap(1, 2);
+    await expect(order(0)).toHaveAttribute("data-order", "2,1");
+    await page.getByTestId("cfg-preview").locator("summary").click();
+    await expect.poll(() => rowOrder(page, 0, "[data-testid=cfg-preview]")).toEqual([2, 1]);
   });
   let detail = (await (await page.request.get("/api/v2/workspaces/demo")).json()).data;
   expect(detail.stage_layout).toBe("match-5v5");
@@ -571,13 +561,15 @@ test("event layout and team positions are set in 管理 → 本场布局 (all la
   await expect.poll(() => rowOrder(page, 0)).toEqual([2, 1]);
 
   // A 64-team arrangement decided on site: rows keep their physical sizes;
-  // the order inside them follows the draft, and reset restores V1 order.
-  await setStage("tournament-64-233", async (ed) => {
-    await ed.getByTestId("order-slot-2-0").selectOption("4");
-    await ed.getByTestId("order-reset").click();
-    await expect(ed.getByTestId("order-slot-2-0")).toHaveValue("1");
-    await ed.getByTestId("order-slot-2-0").selectOption("4");
-    await ed.getByTestId("order-slot-0-0").selectOption("16");
+  // the order inside them follows, and reset restores the V1 order.
+  await setLayout("tournament-64-233", async () => {
+    await expect(order(2)).toHaveAttribute("data-order", "1,2,3,4");
+    await swap(1, 4);
+    await expect(order(2)).toHaveAttribute("data-order", "4,2,3,1");
+    await page.getByTestId("cfg-order-reset").click();
+    await expect(order(2)).toHaveAttribute("data-order", "1,2,3,4");
+    await swap(1, 4);
+    await swap(11, 16);
   });
   detail = (await (await page.request.get("/api/v2/workspaces/demo")).json()).data;
   const want = [[16, 12, 13, 14, 15, 11], [5, 6, 7, 8, 9, 10], [4, 2, 3, 1]];
@@ -589,63 +581,56 @@ test("event layout and team positions are set in 管理 → 本场布局 (all la
     for (const [ri, row] of want.entries()) await expect.poll(() => rowOrder(page, ri)).toEqual(row);
   }
   await shot(page, "event-referee-233-custom");
-  // Reopening 管理 → 本场布局 starts from the applied order; another layout
-  // starts from its physical order; discarding returns to the applied one.
-  await page.goto("/#/admin?tab=stage");
-  await expect(page.getByTestId("order-slot-0-0")).toHaveValue("16");
-  await expect(page.getByTestId("order-apply")).toBeDisabled();
-  await expect(page.getByTestId("order-save")).toHaveCount(0);
-  // RC.4 H: positions within the applied layout are a display change: one
-  // click, no draft, no pre-flight page; the server classifies it.
-  const rev0 = (await (await page.request.get("/api/v2/workspaces/demo/config")).json()).data.revision.revision;
-  await page.getByTestId("order-slot-1-0").selectOption("6");
-  await page.getByTestId("order-apply").click();
-  await expect(page.getByTestId("display-applied")).toBeVisible({ timeout: 15_000 });
-  await expect(page).toHaveURL(/#\/admin\?tab=stage/);
-  const moved = [[16, 12, 13, 14, 15, 11], [6, 5, 7, 8, 9, 10], [4, 2, 3, 1]];
-  await expect.poll(async () => (await (await page.request.get("/api/v2/workspaces/demo")).json()).data.stage_groups).toEqual(moved);
-  expect((await (await page.request.get("/api/v2/workspaces/demo/config")).json()).data.revision.revision).toBeGreaterThan(rev0);
-  await expect(page.getByTestId("order-apply")).toBeDisabled();
-  await page.getByTestId("order-slot-1-0").selectOption("5");
-  await page.getByTestId("order-apply").click();
-  await expect.poll(async () => (await (await page.request.get("/api/v2/workspaces/demo")).json()).data.stage_groups).toEqual(want);
-  // Team names: a name per number, saved the same way; the event screen
-  // titles the team with it and keeps the number small.
-  // An event screen already open follows without a reload (RC.4 H4).
+
+  // The page starts from the applied order. Positions and names are saved
+  // with the same button; an event screen already open follows without a
+  // reload (RC.4 H4).
+  await page.goto("/#/admin?mod=event");
+  await expect(order(0)).toHaveAttribute("data-order", "16,12,13,14,15,11");
+  await expect(page.getByTestId("config-save")).toBeDisabled();
+  const rev0 = await revision(page);
   const watcher = await ctx.newPage();
   await watcher.goto("/#/event");
   await expect(watcher.getByTestId("team-16-name")).toHaveText(/TEAM 16/i);
-  await expect(page.getByTestId("order-apply")).toHaveAttribute("aria-busy", "false"); // the position change is confirmed
-  await page.getByTestId("team-name-16").fill("Alpha 战队");
+  await swap(5, 6);
+  await page.getByTestId("cfg-team.16").fill("Alpha 战队");
   const saved = Date.now();
-  const posted = page.waitForResponse((r) => r.url().endsWith("/config/display")).then(() => Date.now() - saved);
-  await page.getByTestId("team-names-save").click();
-  await expect(watcher.getByTestId("team-16-name")).toHaveText("Alpha 战队", { timeout: 5_000 });
-  console.log(`RC4-H team name reached the open screen in ${Date.now() - saved} ms (display API answered in ${await posted} ms)`);
-  await expect(page.getByTestId("display-applied")).toBeVisible();
+  await page.getByTestId("config-save").click();
+  await expect(watcher.getByTestId("team-16-name")).toHaveText("Alpha 战队", { timeout: 15_000 });
+  console.log(`team name reached the open screen in ${Date.now() - saved} ms`);
+  await expect(page.getByTestId("config-status")).toHaveAttribute("data-state", "applied", { timeout: 30_000 });
+  const moved = [[16, 12, 13, 14, 15, 11], [6, 5, 7, 8, 9, 10], [4, 2, 3, 1]];
+  expect((await (await page.request.get("/api/v2/workspaces/demo")).json()).data.stage_groups).toEqual(moved);
+  await expect.poll(() => revision(page)).toBeGreaterThan(rev0);
   expect((await (await page.request.get("/api/v2/workspaces/demo/projections/bigscreen")).json()).data.team_names).toEqual({ "16": "Alpha 战队" });
   await expect(watcher.getByTestId("team-16-number")).toBeVisible();
   await expect(watcher.getByTestId("team-12-name")).toHaveText(/TEAM 12/i);
   await expect(watcher.getByTestId("team-12-number")).toHaveCount(0);
-  page.once("dialog", (d) => void d.accept());
-  await page.getByTestId("team-names-clear").click();
-  await expect(watcher.getByTestId("team-16-name")).toHaveText(/TEAM 16/i, { timeout: 5_000 });
-  await expect.poll(async () => (await (await page.request.get("/api/v2/workspaces/demo/projections/bigscreen")).json()).data.team_names).toEqual({});
+
+  // Pasted names: a wrong line is named and nothing is filled in.
+  await page.getByTestId("cfg-paste").click();
+  await page.getByTestId("cfg-paste-text").fill("1,Nova\n99,Nobody");
+  await expect(page.getByTestId("cfg-paste-bad-2")).toBeVisible();
+  await expect(page.getByTestId("cfg-paste-fill")).toBeDisabled();
+  await page.getByTestId("cfg-paste-text").fill("1,Nova\n2\tFalcons");
+  await page.getByTestId("cfg-paste-fill").click();
+  await expect(page.getByTestId("cfg-team.1")).toHaveValue("Nova");
+  await expect(page.getByTestId("cfg-team.2")).toHaveValue("Falcons");
+  for (const n of [1, 2, 16]) await page.getByTestId(`cfg-team.${n}`).fill("");
+  await swap(5, 6);
+  await save(page);
+  await expect(watcher.getByTestId("team-16-name")).toHaveText(/TEAM 16/i, { timeout: 15_000 });
+  expect((await (await page.request.get("/api/v2/workspaces/demo")).json()).data.stage_groups).toEqual(want);
   await watcher.close();
-  await page.getByTestId("stage-layout-tournament-64-332").click();
-  await expect(page.getByTestId("order-slot-0-0")).toHaveValue("13");
-  await page.getByTestId("order-discard").click();
-  await expect(page.getByTestId("team-order-editor")).toHaveAttribute("data-layout", "tournament-64-233");
-  await expect(page.getByTestId("order-slot-0-0")).toHaveValue("16");
-  // Unsaved positions: leaving the tab asks first.
-  await page.getByTestId("order-slot-1-0").selectOption("6");
-  page.once("dialog", (d) => void d.dismiss());
-  await page.getByTestId("nav-config").click();
-  await expect(page.getByTestId("stage-setup")).toBeVisible();
-  await page.getByTestId("order-discard").click();
-  await expect(page.getByTestId("order-slot-1-0")).toHaveValue("5");
-  await page.getByTestId("nav-config").click();
-  await expect(page.getByTestId("config-page")).toBeVisible();
+
+  // Another layout starts from its physical order; dropping the change
+  // returns to the applied one.
+  await page.getByTestId("cfg-layout").selectOption("tournament-64-332");
+  await expect(order(0)).toHaveAttribute("data-order", /^13,/);
+  page.once("dialog", (d) => void d.accept());
+  await page.getByTestId("config-drop").click();
+  await expect(page.getByTestId("cfg-layout")).toHaveValue("tournament-64-233");
+  await expect(order(0)).toHaveAttribute("data-order", "16,12,13,14,15,11");
 
   const csrf = await page.evaluate(() => sessionStorage.getItem("monitor.csrf"));
   const issued = await page.request.post("/api/v2/workspaces/demo/kiosk-credentials", { data: { ttl_seconds: 3600 }, headers: { "X-CSRF-Token": csrf ?? "" } });
@@ -667,8 +652,8 @@ test("event layout and team positions are set in 管理 → 本场布局 (all la
   await kctx.close();
 
   // Restore the layout the other tests expect, in its physical order.
-  await setStage(original, async (ed) => {
-    await ed.getByTestId("order-reset").click();
+  await setLayout(original, async () => {
+    if (await page.getByTestId("cfg-order-reset").count()) await page.getByTestId("cfg-order-reset").click();
   });
   await ctx.close();
 });
@@ -808,19 +793,15 @@ test("system health on real metrics, N/A for what is not measured; control keeps
   await expect(page.getByTestId("health-comp-prometheus")).toHaveAttribute("data-state", "ok");
   await expect(page.getByTestId("health-prometheus")).toHaveAttribute("data-state", "normal");
   await page.goto("/#/admin");
-  await expect(page.getByTestId("nav-config")).toBeVisible();
-  await expect(page.getByTestId("active-revision")).toBeVisible();
-  // The V1 import is under 配置管理 → 更多.
-  await expect(page.getByTestId("nav-import")).toHaveCount(0);
+  // The V1 import is under 更多.
   await openModule(page, "import");
-  await page.getByTestId("config-import-link").getByRole("button").click();
   await expect(page.getByTestId("control-import")).toBeVisible();
   await ctx.close();
   // A viewer has no configuration entries (server-enforced roles).
   const v = await open(browser, "1080p", "zh-CN", "view");
   await v.page.goto("/#/admin");
-  await expect(v.page.getByTestId("nav-config")).toHaveCount(0);
-  await expect(v.page.getByTestId("nav-import")).toHaveCount(0);
+  await expect(v.page.getByTestId("control-workspaces")).toBeVisible();
+  await expect(v.page.getByTestId("config-page")).toHaveCount(0);
   await v.ctx.close();
 });
 
@@ -843,13 +824,16 @@ test("bilingual screenshots of every view at 1080p, 1440p, 4K and mobile", async
       const core = (await nodes(page)).find((n) => n.name === "core-1");
       for (const [name, path] of [
         ["event", "/#/event"],
-        ["admin-stage", "/#/admin?tab=stage"],
         ["infra", "/#/infra"],
         ["diag-infra", "/#/diag?tool=infra"],
         ["ping", `/#/ping?sel=${key("core-1")},${key("stage-b")}`],
         ["topology", `/#/topology?node=${core?.id ?? ""}`],
         ["diag", "/#/diag?team=2&seat=1"],
-        ["admin", "/#/admin"],
+        ["admin-event", "/#/admin?mod=event"],
+        ["admin-wan", "/#/admin?mod=wan"],
+        ["admin-switches", "/#/admin?mod=switches"],
+        ["admin-wireless", "/#/admin?mod=wireless"],
+        ["admin-feishu", "/#/admin?mod=feishu"],
         ["health", "/#/health"],
       ] as const) {
         await page.goto(path);

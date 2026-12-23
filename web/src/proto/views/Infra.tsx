@@ -618,7 +618,7 @@ export function InfraView({ ws }: { ws?: string }) {
           <span>{t("proto.infra.notConfigured", { list: offModules.join(" · ") })}</span>
           {s.remote_ob.state === "unconfigured" ? <span className="sr-only" data-testid="remote-ob-off">{t("proto.infra.remoteObOff")}</span> : null}
           {s.business_vlans.state === "unconfigured" ? <span className="sr-only" data-testid="vlans-off">{t("proto.infra.unconfiguredHint")}</span> : null}
-          <a className="text-sky-400 hover:underline" href="#/admin?tab=config">
+          <a className="text-sky-400 hover:underline" href="#/admin?mod=switches">
             {t("live.goConfig")}
           </a>
           {s.wireless.state === "unconfigured" ? <ExternalLinksRow ws={ws} /> : null}

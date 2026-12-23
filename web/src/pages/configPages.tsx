@@ -1,0 +1,852 @@
+import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { KeyRound } from "lucide-react";
+import { ErrorText } from "@/components/ErrorText";
+import { FeishuNotice, FeishuTest } from "@/components/FeishuSending";
+import { api, type Workspace } from "@/lib/api";
+import { roleFor, useSession } from "@/lib/session";
+import { cn } from "@/lib/utils";
+import { useDHCPActions } from "@/live/diagnostics";
+import type { InfraView, PingView } from "@/live/infra";
+import { LAYOUTS, teamName } from "@/live/layouts";
+import { domainView, useLive, useNow } from "@/live/live";
+import { mergeTeamNames, parseTeamNames } from "@/live/teamNames";
+import { TimeProvider } from "@/proto/time";
+import { TournamentScreen } from "@/proto/views/Bigscreen";
+import { cores, followCore, secretSet, setFirewall, setStage, setTunnelRows, setVLANs, stageOf, tunnelRows, withPlayers } from "./configModel";
+import { communityState, follow, isAddress, lineRows, listedSwitches, serverRows, setFirewallVIP, setLineRows, setLineSearch, setServerRows, setSwitches, span, splitAddresses, switchEntries, type SwitchRole } from "./devices";
+import { CATEGORIES, categoriesOn } from "./feishu";
+import { Bad, Box, Check, CheckAt, Field, Fold, ListAt, Pick, PickAt, Row, Rows, Sec, SecretBox, TextAt, button, useForm } from "./form";
+import { arr, getAt, isObj, same, setAt, str, words, type Obj } from "./json";
+
+// The five configuration pages. Every device is typed in once, on the page
+// where one would look for it; the rest follows from it (devices.ts,
+// configModel.ts and the server's derive.go).
+
+interface Seen {
+  address: string;
+  name: string;
+  silent: boolean;
+}
+
+function Devices({ devices }: { devices: Seen[] }) {
+  const { t } = useTranslation();
+  return (
+    <ul className="grid gap-x-8 gap-y-0.5 text-sm md:grid-cols-2">
+      {devices.map((d) => (
+        <li key={d.address} className="flex min-w-0 items-baseline gap-3" data-testid={`sw-${d.address}`} data-silent={d.silent}>
+          <span className="w-36 truncate text-slate-100" title={d.name}>
+            {d.name || d.address}
+          </span>
+          {d.name ? <span className="tabular-nums text-slate-400">{d.address}</span> : null}
+          {d.silent ? <span className="whitespace-nowrap font-semibold text-state-critical">{t("config.sw.silent")}</span> : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// ---- Event and players -----------------------------------------------------
+
+const COLUMNS: Record<number, string> = { 2: "sm:grid-cols-2", 3: "sm:grid-cols-3", 4: "sm:grid-cols-4", 6: "sm:grid-cols-6", 8: "sm:grid-cols-4 xl:grid-cols-8" };
+const ZONES = ["Asia/Shanghai", "Asia/Hong_Kong", "Asia/Taipei", "Asia/Tokyo", "Asia/Seoul", "Asia/Singapore", "Asia/Bangkok", "Asia/Dubai", "Europe/London", "Europe/Paris", "Europe/Berlin", "America/New_York", "America/Chicago", "America/Los_Angeles", "America/Sao_Paulo", "Australia/Sydney", "UTC"];
+
+export function EventPage() {
+  const { t } = useTranslation();
+  const { body, applied, patch, ws } = useForm();
+  const admin = roleFor(useSession().data, ws) === "admin";
+  const workspaces = useQuery({ queryKey: ["workspaces"], queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/v2/workspaces", undefined, signal) });
+  const name = getAt(body, ["basics", "event_name"]);
+  // The screens show the name of the Workspace; a new one is given to it
+  // when it is applied.
+  const edited = name !== getAt(applied, ["basics", "event_name"]);
+  const zone = str(getAt(body, ["basics", "timezone"]));
+  const stage = stageOf(body);
+  const players = getAt(body, ["monitor", "players", "enabled"]) === true;
+  return (
+    <>
+      <Sec title={t("config.sec.event")} testId="cfg-sec-event">
+        <Row>
+          <Field id="event_name" label={t("config.field.eventName")} w="sm:w-72">
+            <Box id="event_name" value={edited ? str(name) : (workspaces.data?.find((w) => w.id === ws)?.name ?? str(name))} disabled={!admin} onChange={(v) => patch(["basics", "event_name"], v)} />
+            {admin ? null : <span className="block pt-1 text-xs text-slate-400">{t("config.adminOnly")}</span>}
+          </Field>
+          <PickAt
+            id="language"
+            path={["bigscreen", "language"]}
+            label={t("config.field.screenLanguage")}
+            w="sm:w-32"
+            half
+            options={[
+              ["zh-CN", "中文"],
+              ["en-US", "English"],
+            ]}
+          />
+          <PickAt id="timezone" path={["basics", "timezone"]} label={t("config.field.timezone")} w="sm:w-48" options={[["", t("config.zoneServer")], ...[...new Set([...(zone ? [zone] : []), ...ZONES])].map((z): [string, string] => [z, z])]} />
+        </Row>
+      </Sec>
+      <StagePart />
+      <Sec title={t("config.sec.players")} note={t("config.playersNote")} testId="cfg-sec-players">
+        <PlayersCheck on={players} />
+        {players ? (
+          <Row>
+            <TextAt id="grace" path={["monitor", "players", "offline_grace_seconds"]} label={t("config.field.grace")} w="sm:w-40" half number placeholder={"300"} />
+          </Row>
+        ) : null}
+        <Fold title={t("config.seatsFold")} open={words(getAt(body, ["monitor", "players", "static"])).length > 0} testId="cfg-seats-fold">
+          <Row>
+            <ListAt id="seats" path={["monitor", "players", "static"]} label={t("config.seatsLabel")} w="sm:w-72" lines={6} placeholder={"1-1=10.0.1.11\n1-2=10.0.1.12"} />
+            <ListAt id="wired_cidrs" path={["monitor", "players", "wired_cidrs"]} label={t("config.field.wired_cidrs")} w="sm:w-56" placeholder={"10.0.1.0/24"} />
+            <ListAt id="wireless_cidrs" path={["monitor", "players", "wireless_cidrs"]} label={t("config.field.wireless_cidrs")} w="sm:w-56" placeholder={"10.0.2.0/24"} />
+          </Row>
+        </Fold>
+      </Sec>
+      {stage.layout ? <StagePreview /> : null}
+    </>
+  );
+}
+
+function PlayersCheck({ on }: { on: boolean }) {
+  const { t } = useTranslation();
+  const { body, set } = useForm();
+  return (
+    <Check id="players" checked={on} onChange={(v) => set(withPlayers(body, { enabled: v }))}>
+      {t("config.field.playersOn")}
+    </Check>
+  );
+}
+
+function StagePart() {
+  const { t } = useTranslation();
+  const { body, set, patch } = useForm();
+  const { layout, rows, size } = stageOf(body);
+  const saved = getAt(body, ["bigscreen", "team_names"]);
+  const names = (isObj(saved) ? saved : {}) as Record<string, string>;
+  const [held, setHeld] = useState<number | null>(null);
+  const [paste, setPaste] = useState<string | null>(null);
+  const setNames = (next: Record<string, string>) => patch(["bigscreen", "team_names"], Object.keys(next).length ? next : undefined);
+  const rename = (n: number, v: string) => {
+    const next = { ...names };
+    if (v) next[String(n)] = v;
+    else delete next[String(n)];
+    setNames(next);
+  };
+  const swap = (a: number, b: number) => {
+    setHeld(null);
+    if (!layout || a === b) return;
+    set(setStage(body, layout.id, rows.map((r) => r.map((x) => (x === a ? b : x === b ? a : x))), size));
+  };
+  const parsed = paste === null || !layout ? [] : parseTeamNames(paste, layout.groups.flat());
+  const wrong = parsed.filter((r) => r.error);
+  return (
+    <Sec title={t("config.sec.layout")} note={t("config.layoutNote")} testId="cfg-sec-layout">
+      <Row>
+        <Field id="layout" label={t("config.field.layout")} w="sm:w-72">
+          <Pick
+            id="layout"
+            value={layout?.id ?? ""}
+            onChange={(id) => id && set(setStage(body, id, null, size))}
+            options={[...(layout ? [] : [["", t("config.notChosen")] as [string, string]]), ...LAYOUTS.map((l): [string, string] => [l.id, t(`proto.layouts.${l.id}` as "proto.layouts.match-5v5")])]}
+          />
+        </Field>
+        {layout && layout.teamSizes.length > 1 ? (
+          <Field id="size" label={t("config.field.teamSize")} w="sm:w-32" half>
+            <Pick id="size" value={String(size)} onChange={(v) => set(setStage(body, layout.id, rows, Number(v)))} options={layout.teamSizes.map((n): [string, string] => [String(n), t("config.players", { n })])} />
+          </Field>
+        ) : null}
+      </Row>
+      {layout
+        ? rows.map((row, ri) => (
+            <div key={ri} data-testid={`cfg-order-${ri}`} data-order={row.join(",")}>
+              {rows.length > 1 ? <p className="pb-1 text-sm text-slate-300">{t("config.rowN", { n: ri + 1 })}</p> : null}
+              <div className={cn("grid grid-cols-2 gap-2", COLUMNS[row.length] ?? "sm:grid-cols-4")}>
+                {row.map((n) => (
+                  <div key={n} id={`f-team.${n}`} className="min-w-0" onDragOver={(e) => e.preventDefault()} onDrop={() => held !== null && swap(held, n)}>
+                    <button
+                      type="button"
+                      draggable
+                      className={cn("mb-1 cursor-grab rounded px-1 text-xs", held === n ? "bg-sky-600 text-white" : "text-slate-400 hover:bg-bg-2")}
+                      onDragStart={() => setHeld(n)}
+                      onDragEnd={() => setHeld(null)}
+                      onClick={() => (held === null ? setHeld(n) : swap(held, n))}
+                      aria-pressed={held === n}
+                      data-testid={`cfg-team-${n}`}
+                    >
+                      {t("config.teamN", { n })}
+                    </button>
+                    <Box id={`team.${n}`} value={str(names[String(n)])} placeholder={teamName(n)} label={t("config.teamN", { n })} onChange={(v) => rename(n, v)} />
+                    <Bad id={`team.${n}`} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))
+        : null}
+      {layout ? (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-400">
+          <span>{held === null ? t("config.swapHint") : t("config.swapHeld", { n: held })}</span>
+          <button type="button" className="text-sm text-sky-300 hover:underline" onClick={() => setPaste(paste === null ? "" : null)} data-testid="cfg-paste">
+            {t("config.pasteNames")}
+          </button>
+          {same(rows, layout.groups) ? null : (
+            <button type="button" className="text-sm text-sky-300 hover:underline" onClick={() => set(setStage(body, layout.id, null, size))} data-testid="cfg-order-reset">
+              {t("config.orderReset")}
+            </button>
+          )}
+        </div>
+      ) : null}
+      {paste === null ? null : (
+        <div className="max-w-md space-y-2">
+          <textarea className="w-full rounded border border-bg-3 bg-bg-0 px-2 py-1 text-sm text-slate-100" rows={6} value={paste} placeholder={t("config.pasteHint")} onChange={(e) => setPaste(e.target.value)} data-testid="cfg-paste-text" />
+          {wrong.map((r) => (
+            <p key={r.line} className="text-xs text-state-critical" data-testid={`cfg-paste-bad-${r.line}`}>
+              {t("config.pasteLine", { n: r.line })}: {t(`config.nameBad.${r.error ?? "format"}` as "config.nameBad.format")}
+            </p>
+          ))}
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              className={button}
+              disabled={!parsed.length || wrong.length > 0}
+              onClick={() => {
+                setNames(mergeTeamNames(names, parsed));
+                setPaste(null);
+              }}
+              data-testid="cfg-paste-fill"
+            >
+              {t("config.pasteFill", { n: parsed.length })}
+            </button>
+            <label className="cursor-pointer text-sm text-sky-300 hover:underline">
+              {t("config.pasteFile")}
+              <input
+                type="file"
+                accept=".csv,text/csv,text/plain"
+                className="sr-only"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f && f.size <= 64 * 1024) void f.text().then(setPaste);
+                }}
+                data-testid="cfg-paste-file"
+              />
+            </label>
+          </div>
+        </div>
+      )}
+    </Sec>
+  );
+}
+
+// What the screen shows once this is applied; drawn only while it is open.
+function StagePreview() {
+  const { t } = useTranslation();
+  const { body } = useForm();
+  const [open, setOpen] = useState(false);
+  const { layout, rows, size } = stageOf(body);
+  const names = getAt(body, ["bigscreen", "team_names"]);
+  return (
+    <details className="border-t border-bg-3 py-4" onToggle={(e) => setOpen(e.currentTarget.open)} data-testid="cfg-preview">
+      <summary className="w-fit cursor-pointer text-sm text-slate-300">{t("config.preview")}</summary>
+      {open && layout ? (
+        <div className="mt-3 max-w-5xl sm:aspect-[16/9] sm:overflow-hidden">
+          <TimeProvider locked>
+            <TournamentScreen preview={{ layoutId: layout.id, groups: rows, teamNames: (isObj(names) ? names : {}) as Record<string, string>, teamSize: size }} />
+          </TimeProvider>
+        </div>
+      ) : null}
+    </details>
+  );
+}
+
+// ---- WAN and firewall ------------------------------------------------------
+
+// The firewall is read with the community of the switches until it has its
+// own.
+function Community({ id, of }: { id: string; of: "switch" | "firewall" }) {
+  const { t } = useTranslation();
+  const { body, secrets, setSecret } = useForm();
+  const state = communityState(body, of);
+  const name = of === "switch" ? "snmp" : "snmpFirewall";
+  return (
+    <>
+      <Box id={id} type="password" value={secrets[name] ?? ""} placeholder={state === "set" ? t("config.keep") : state === "same" ? t("config.communitySame") : undefined} onChange={(v) => setSecret(name, v)} />
+      {state === "env" ? <span className="block pt-1 text-xs text-slate-400">{t("config.communityEnv")}</span> : null}
+    </>
+  );
+}
+
+const KEYWORDS = "telecom, telcom, unicom, isp, wan";
+
+export function WanPage() {
+  const { t } = useTranslation();
+  const { body, set } = useForm();
+  const fw = getAt(body, ["infra", "firewall"]);
+  const f: Obj = isObj(fw) ? fw : {};
+  const vip = str(f.vip);
+  const units = arr(f.units);
+  const mode = str(f.ha_mode) || "none";
+  // The entries that a V1 import writes for a firewall or line follow it.
+  const change = (next: Obj) => set(follow(body, next));
+  const lines = lineRows(body);
+  const setLines = (rows: Obj[]) => set(setLineRows(body, rows));
+  const others = arr(getAt(body, ["infra", "isp", "capacity"])).findIndex((c) => c.isp === "*");
+  const tunnels = tunnelRows(body);
+  const names = [...new Set([...lines.map((l) => str(l.name)), ...tunnels.map((r) => str(r.configured_isp))])].filter(Boolean);
+  const elsewhere = tunnels.some((r) => str(r.target) && r.target !== vip);
+  return (
+    <>
+      <Sec title={t("config.sec.firewall")} note={t("config.firewallNote")} testId="cfg-sec-firewall">
+        <Row>
+          <Field id="fw.name" label={t("config.field.name")}>
+            <Box id="fw.name" value={str(f.name)} onChange={(v) => change(setFirewall(body, { name: v }))} />
+          </Field>
+          <Field id="fw.vip" label={t("config.fwAddress")}>
+            <Box id="fw.vip" value={vip} onChange={(v) => set(setFirewall(setFirewallVIP(body, v.trim()), {}))} />
+          </Field>
+          <Field id="fw.mode" label={t("config.field.haMode")} w="sm:w-32" half>
+            <Pick
+              id="fw.mode"
+              value={mode}
+              onChange={(v) => change(setFirewall(body, { ha_mode: v, units: v !== "none" && !units.length ? [{ name: "", address: "" }, { name: "", address: "" }] : units }))}
+              options={(["none", "active_standby", "active_active"] as const).map((k) => [k, t(`config.haMode.${k}`)])}
+            />
+          </Field>
+          <Field id="fw.community" label={t("config.sec.community")} w="sm:w-52">
+            <Community id="fw.community" of="firewall" />
+          </Field>
+        </Row>
+        {mode !== "none" || units.length ? (
+          <div id="f-units">
+            <Rows
+              id="unit"
+              rows={units}
+              onChange={(rows) => change(setFirewall(body, { units: rows }))}
+              columns={[
+                { key: "name", label: t("config.field.unit"), w: "sm:w-44", placeholder: "FW-A" },
+                { key: "address", label: t("config.field.unitAddress"), w: "sm:w-44" },
+              ]}
+              add={units.length < 2 ? t("config.addUnit") : undefined}
+              fresh={() => ({ name: "", address: "" })}
+            />
+            <Bad id="units" />
+          </div>
+        ) : null}
+      </Sec>
+      <Sec title={t("config.sec.lines")} note={t("config.linesNote")} testId="cfg-sec-lines">
+        {lines.length && !vip ? (
+          <p className="text-sm text-state-degraded" data-testid="cfg-lines-no-firewall">
+            {t("config.linesNoFirewall")}
+          </p>
+        ) : null}
+        <Rows
+          id="line"
+          rows={lines}
+          onChange={setLines}
+          columns={[
+            { key: "name", label: t("config.field.line"), w: "sm:w-40", placeholder: "telecom-1" },
+            { key: "down_mbps", label: t("config.field.down_mbps"), w: "sm:w-24", type: "number" },
+            { key: "up_mbps", label: t("config.field.up_mbps"), w: "sm:w-24", type: "number" },
+            { key: "wan_ip", label: t("config.field.wanIp"), w: "sm:w-48", placeholder: t("config.wanIpHint") },
+            { key: "role", label: t("config.field.role"), w: "sm:w-24", options: [["", t("config.lineRole.independent")], ["active", t("config.lineRole.active")], ["standby", t("config.lineRole.standby")]] },
+          ]}
+          add={t("config.addLine")}
+          fresh={() => ({ name: "" })}
+        />
+        {others >= 0 ? (
+          <Row>
+            <TextAt id="others.down" path={["infra", "isp", "capacity", others, "down_mbps"]} label={t("config.othersDown")} half number />
+            <TextAt id="others.up" path={["infra", "isp", "capacity", others, "up_mbps"]} label={t("config.othersUp")} half number />
+          </Row>
+        ) : null}
+        <Fold title={t("config.linesFold")} open={lines.some((l) => !!l.metric_ifindex)} testId="cfg-lines-fold">
+          <Check id="lineSearch" checked={getAt(body, ["infra", "isp", "auto_discovery"]) !== false} onChange={(on) => set(setLineSearch(body, on))}>
+            {t("config.field.lineSearch")}
+          </Check>
+          <Row>
+            <ListAt id="keywords" path={["infra", "isp", "wan_keywords"]} label={t("config.keywordsLabel")} w="sm:w-96" placeholder={KEYWORDS} />
+          </Row>
+          {lines.length ? (
+            <Rows
+              id="line"
+              rows={lines}
+              onChange={setLines}
+              columns={[
+                { key: "line", label: t("config.field.line"), w: "sm:w-40", cell: (r) => <span className="block truncate py-1.5 text-sm text-slate-300">{str(r.name) || "—"}</span> },
+                { key: "gateway", label: t("config.field.gateway"), w: "sm:w-40" },
+                { key: "metric_target", label: t("config.field.metricTarget"), w: "sm:w-40", placeholder: vip },
+                { key: "metric_ifindex", label: t("config.field.ifIndex"), w: "sm:w-28", type: "number" },
+              ]}
+            />
+          ) : null}
+        </Fold>
+      </Sec>
+      <Sec title={t("config.sec.remoteOb")} note={t("config.remoteObNote")} testId="cfg-sec-remoteOb">
+        {tunnels.length || getAt(body, ["remote_ob", "enabled"]) === true ? (
+          <CheckAt id="remote_ob" path={["remote_ob", "enabled"]}>
+            {t("config.field.remoteObOn")}
+          </CheckAt>
+        ) : null}
+        <Rows
+          id="tunnel"
+          rows={tunnels}
+          onChange={(rows) => set(setTunnelRows(body, rows))}
+          columns={[
+            { key: "name", label: t("config.field.name"), w: "sm:w-40" },
+            { key: "interface", label: t("config.field.tunnelIf"), w: "sm:w-32", placeholder: "tunnel.1" },
+            { key: "configured_isp", label: t("config.field.egress"), w: "sm:w-40", options: [["", t("config.notChosen")], ...names.map((n): [string, string] => [n, n])] },
+            { key: "peer", label: t("config.field.peer"), w: "sm:w-40" },
+            ...(elsewhere ? [{ key: "target", label: t("config.field.tunnelDevice"), w: "sm:w-36" }] : []),
+          ]}
+          add={t("config.addTunnel")}
+          fresh={() => ({ name: "", interface: "", target: vip })}
+        />
+      </Sec>
+    </>
+  );
+}
+
+// ---- Switches and servers --------------------------------------------------
+
+// SwitchPart is the box of one kind of switch, with what was found of it.
+// While it is typed in, every keystroke is applied to the body as it was
+// before the first one: a half typed address that is another switch's never
+// moves that switch.
+function SwitchPart({ role, seen, head }: { role: SwitchRole; seen: Seen[]; head: string }) {
+  const { t } = useTranslation();
+  const { body, set, bad } = useForm();
+  const [edit, setEdit] = useState<{ from: Obj; text: string } | null>(null);
+  const text = edit ? edit.text : switchEntries(body, role).join(", ");
+  return (
+    <Sec title={t(`config.sec.${role}`)} note={t(`config.sw.${role}Note`)} testId={`cfg-sec-${role}`}>
+      <div className="grid gap-x-8 gap-y-2 md:grid-cols-[14rem_minmax(0,1fr)]">
+        <label id={`f-sw.${role}`} className="block min-w-0 scroll-mt-24">
+          <textarea
+            className={cn("block w-full resize-y rounded border bg-bg-0 px-2 py-1 text-sm leading-[1.375rem] tabular-nums text-slate-100 placeholder:text-slate-500", bad.has(`sw.${role}`) ? "border-state-critical" : "border-bg-3")}
+            rows={Math.min(8, Math.max(1, Math.ceil(text.length / 26), text.split("\n").length))}
+            value={text}
+            placeholder={role === "core" ? "10.0.0.1" : role === "stage" ? "10.0.0.31-34" : "10.0.0.11-30"}
+            spellCheck={false}
+            aria-label={t(`config.sec.${role}`)}
+            aria-invalid={bad.has(`sw.${role}`)}
+            onChange={(e) => {
+              const from = edit?.from ?? body;
+              setEdit({ from, text: e.target.value });
+              const next = setSwitches(from, role, splitAddresses(e.target.value));
+              set(role === "core" ? followCore(cores(from), next) : next);
+            }}
+            onBlur={() => setEdit(null)}
+            data-testid={`cfg-sw.${role}`}
+          />
+          <Bad id={`sw.${role}`} />
+        </label>
+        <div className="min-w-0">
+          {head ? (
+            <p className="pb-1 text-sm text-slate-300" data-testid={`cfg-sw.${role}.head`}>
+              {head}
+            </p>
+          ) : null}
+          <Devices devices={seen} />
+        </div>
+      </div>
+    </Sec>
+  );
+}
+
+// CoreBox: which device; the core switches are offered, any other address can
+// be typed.
+function CoreBox({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
+  const { t } = useTranslation();
+  const { body } = useForm();
+  const list = cores(body);
+  const [other, setOther] = useState(false);
+  const typed = other || (value !== "" && !list.includes(value));
+  return (
+    <span className="block space-y-1">
+      <Pick
+        id={id}
+        value={typed ? "*" : value}
+        onChange={(v) => {
+          setOther(v === "*");
+          onChange(v === "*" ? "" : v);
+        }}
+        options={[...(value === "" && !typed ? [["", t("config.notChosen")] as [string, string]] : []), ...list.map((a): [string, string] => [a, t("config.coreAt", { ip: a })]), ["*", t("config.otherDevice")]]}
+      />
+      {typed ? <Box id={id} value={value} placeholder={"IP"} onChange={(v) => onChange(v.trim())} testId={`cfg-${id}.other`} /> : null}
+    </span>
+  );
+}
+
+export function SwitchPage() {
+  const { t } = useTranslation();
+  const { ws, body, applied, set, found } = useForm();
+  const now = useNow();
+  const pings = domainView<PingView>(useLive(ws), "ping", now).body?.targets ?? [];
+  // The names and states are those of the applied configuration.
+  const listed = listedSwitches(applied);
+  const seen = (role: SwitchRole): Seen[] => {
+    const out = new Map<string, Seen>();
+    const add = (address: string, name: string, silent: boolean) => {
+      const ping = pings.find((x) => x.address === address && (x.group === "core" || x.group === "stage" || x.group === "distribution"));
+      out.set(address, { address, name: name || (ping && ping.name !== address ? ping.name : ""), silent: ping ? ping.state === "down" : silent });
+    };
+    for (const [a, r] of listed) if (r === role && isAddress(a)) add(a, "", false);
+    if (role !== "core") for (const x of found?.switches ?? []) if (x.role === role && !listed.has(x.address)) add(x.address, x.name, !!found?.last_sweep_at && !x.answering);
+    return [...out.values()].sort((a, b) => (span(a.address)?.[0] ?? 0) - (span(b.address)?.[0] ?? 0));
+  };
+  const part = (role: SwitchRole) => {
+    const devices = seen(role);
+    const saved = switchEntries(applied, role);
+    const entries = switchEntries(body, role);
+    const head = !same([...saved].sort(), [...entries].sort())
+      ? t("config.sw.pending")
+      : !!found?.enabled && !found.last_sweep_at && entries.some((e) => !isAddress(e))
+        ? t("config.sw.searching")
+        : devices.length
+          ? t(role === "core" ? "config.sw.count" : "config.sw.found", { n: devices.length })
+          : entries.length
+            ? t("config.sw.none")
+            : "";
+    return <SwitchPart role={role} seen={devices} head={head} />;
+  };
+  const servers = serverRows(body);
+  const vlans = arr(getAt(body, ["infra", "business_vlans"]));
+  return (
+    <>
+      <Sec title={t("config.sec.community")} note={t("config.communityNote")} testId="cfg-sec-community">
+        <div id="f-snmp" className="sm:w-56">
+          <Community id="snmp" of="switch" />
+          <Bad id="snmp" />
+        </div>
+      </Sec>
+      {part("core")}
+      {part("stage")}
+      {part("access")}
+      {found?.unconfirmed.length ? (
+        <p className="border-t border-bg-3 py-3 text-sm text-slate-400" data-testid="cfg-unconfirmed">
+          {t("config.sw.unconfirmed", { list: found.unconfirmed.map((x) => (x.name ? `${x.address} (${x.name})` : x.address)).join(", ") })}
+        </p>
+      ) : null}
+      <Sec title={t("config.sec.servers")} note={t("config.serversNote")} testId="cfg-sec-servers">
+        <Rows
+          id="sv"
+          rows={servers.map((r) => ({ ...r }) as Obj)}
+          onChange={(rows) => set(setServerRows(body, rows.map((r) => ({ ...(r as object), name: str(r.name), address: str(r.address).trim() }))))}
+          columns={[
+            { key: "name", label: t("config.field.name"), w: "sm:w-52" },
+            { key: "address", label: "IP", w: "sm:w-40" },
+          ]}
+          add={t("config.addServer")}
+          fresh={() => ({ name: "", address: "" })}
+          movable
+        />
+      </Sec>
+      <Sec title={t("config.sec.vlans")} note={t("config.vlansNote")} testId="cfg-sec-vlans">
+        <Rows
+          id="vlan"
+          rows={vlans}
+          onChange={(rows) => set(setVLANs(body, rows))}
+          columns={[
+            { key: "vlan", label: "VLAN", w: "sm:w-20", type: "number" },
+            { key: "name", label: t("config.field.name"), w: "sm:w-40" },
+            { key: "purpose", label: t("config.field.purpose"), w: "sm:w-28", options: (["player", "production", "media", "server", "ob", "other"] as const).map((k) => [k, t(`config.purpose.${k}`)]) },
+            { key: "target", label: t("config.field.target"), w: "sm:w-52", cell: (r, i) => <CoreBox id={`vlan.${i}.target`} value={str(r.target)} onChange={(v) => set(setVLANs(body, vlans.map((x, j) => (j === i ? { ...x, target: v } : x))))} /> },
+          ]}
+          add={t("config.addVlan")}
+          fresh={() => ({ name: "", purpose: "player", target: cores(body)[0] ?? "" })}
+        />
+      </Sec>
+      <DHCPPart />
+    </>
+  );
+}
+
+function DHCPPart() {
+  const { t } = useTranslation();
+  const { ws, body, applied, set, patch, secrets } = useForm();
+  const act = useDHCPActions(ws);
+  const at = ["diagnostics", "dhcp"];
+  const saved = getAt(body, at);
+  const d: Obj = isObj(saved) ? saved : {};
+  const kind = str(d.kind);
+  const cisco = kind.startsWith("cisco");
+  const change = (v: Obj) => patch(at, Object.fromEntries(Object.entries({ kind: "", ...d, ...v } as Obj).filter(([, x]) => x !== undefined && x !== "" && x !== false).concat([["kind", str(v.kind ?? d.kind)]])));
+  const pick = (k: string) => {
+    if (!k) set(setAt(body, at, { kind: "" }) as Obj);
+    else if (k === "kea") change({ kind: k, address: undefined, port: undefined, ssh_host_key: undefined, ssh_legacy_algorithms: undefined, enable_password: undefined });
+    else change({ kind: k, url: undefined, port: undefined, address: str(d.address) || cores(body)[0], ...(k === "cisco_telnet" ? { ssh_host_key: undefined, ssh_legacy_algorithms: undefined } : {}) });
+  };
+  const ready = kind !== "" && same(getAt(applied, at), saved) && !secrets.dhcp && !secrets.dhcpEnable;
+  const probed = act.probeHostKey.data;
+  const keyBox = (
+    <div className="space-y-2" data-testid="cfg-hostkey">
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className={button} disabled={!str(d.address) || act.probeHostKey.isPending} onClick={() => act.probeHostKey.mutate({ address: str(d.address), port: Number(d.port) || 22, ssh_legacy_algorithms: d.ssh_legacy_algorithms === true })} data-testid="cfg-hostkey-read">
+          <KeyRound className="h-4 w-4" aria-hidden />
+          {t("config.hostKeyRead")}
+        </button>
+        {probed && probed.public_key !== d.ssh_host_key ? (
+          <button type="button" className={button} onClick={() => change({ ssh_host_key: probed.public_key })} data-testid="cfg-hostkey-trust">
+            {t("config.hostKeyTrust")}
+          </button>
+        ) : null}
+        {probed ? <span className="break-all text-xs text-slate-300">{probed.fingerprint_sha256}</span> : null}
+      </div>
+      <ErrorText error={act.probeHostKey.error} />
+    </div>
+  );
+  return (
+    <Sec title={t("config.sec.dhcp")} note={t("config.dhcpNote")} testId="cfg-sec-dhcp">
+      <Row>
+        <Field id="dhcp.kind" label={t("config.field.dhcpKind")} w="sm:w-32" half>
+          <Pick id="dhcp.kind" value={kind} onChange={pick} options={[["", t("config.dhcpKind.none")], ...(["cisco_ssh", "cisco_telnet", "kea"] as const).map((k): [string, string] => [k, t(`config.dhcpKind.${k}`)])]} />
+        </Field>
+        {cisco ? (
+          <Field id="dhcp.address" label={t("config.field.dhcpDevice")} w="sm:w-48">
+            <CoreBox id="dhcp.address" value={str(d.address)} onChange={(v) => change({ address: v })} />
+          </Field>
+        ) : null}
+        {kind === "kea" ? (
+          <Field id="dhcp.url" label={t("config.field.keaUrl")} w="sm:w-72">
+            <Box id="dhcp.url" value={str(d.url)} placeholder={"http://10.0.0.5:8000"} onChange={(v) => change({ url: v.trim() })} />
+          </Field>
+        ) : null}
+        {kind ? (
+          <>
+            <Field id="dhcp.username" label={t("config.field.username")} w="sm:w-36" half>
+              <Box id="dhcp.username" value={str(d.username)} onChange={(v) => change({ username: v })} />
+            </Field>
+            <Field id="dhcp.password" label={t("config.field.password")} w="sm:w-36" half>
+              <SecretBox id="dhcp.password" name="dhcp" unset={t("config.notFilled")} />
+            </Field>
+          </>
+        ) : null}
+        {cisco ? (
+          <Field id="dhcp.enable" label={t("config.field.enablePassword")} w="sm:w-36" half>
+            <SecretBox id="dhcp.enable" name="dhcpEnable" unset={t("config.leaveEmpty")} />
+          </Field>
+        ) : null}
+      </Row>
+      {cisco && !secrets.dhcp && !secretSet(body, "dhcp") ? <p className="text-sm text-state-degraded">{t("config.dhcpNoPassword")}</p> : null}
+      {kind === "cisco_ssh" && !str(d.ssh_host_key) ? (
+        <>
+          <p className="text-sm text-state-degraded">{t("config.hostKeyFirst")}</p>
+          {keyBox}
+        </>
+      ) : null}
+      {cisco ? (
+        <div className="space-y-1">
+          <button type="button" className={button} disabled={!ready || act.test.isPending} onClick={() => act.test.mutate()} data-testid="cfg-dhcp-test">
+            {t("config.tryLogin")}
+          </button>
+          {ready ? null : <p className="text-xs text-slate-400">{t("config.applyFirst")}</p>}
+          <ErrorText error={act.test.error} />
+          {act.test.data ? (
+            <p className="text-sm text-state-normal" data-testid="cfg-dhcp-test-ok">
+              {t("config.loginOk")}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {kind ? (
+        <Fold title={t("config.advanced")} testId="cfg-dhcp-fold">
+          <Row>
+            {cisco ? (
+              <Field id="dhcp.port" label={t("config.field.port")} w="sm:w-28" half>
+                <Box id="dhcp.port" type="number" value={str(d.port)} placeholder={kind === "cisco_ssh" ? "22" : "23"} onChange={(v) => change({ port: v ? Number(v) : undefined })} />
+              </Field>
+            ) : null}
+            <Field id="dhcp.refresh" label={t("config.field.refresh")} w="sm:w-40" half>
+              <Box id="dhcp.refresh" type="number" value={str(d.refresh_seconds)} placeholder={"60"} onChange={(v) => change({ refresh_seconds: v ? Number(v) : undefined })} />
+            </Field>
+            {kind === "cisco_ssh" ? (
+              <Field id="dhcp.key" label={t("config.field.hostKey")} w="sm:w-96">
+                <Box id="dhcp.key" value={str(d.ssh_host_key)} placeholder={"SHA256:…"} onChange={(v) => change({ ssh_host_key: v })} />
+              </Field>
+            ) : null}
+          </Row>
+          {kind === "cisco_ssh" ? (
+            <>
+              {str(d.ssh_host_key) ? keyBox : null}
+              <Check id="dhcp.legacy" checked={d.ssh_legacy_algorithms === true} onChange={(v) => change({ ssh_legacy_algorithms: v })}>
+                {t("config.field.sshLegacy")}
+              </Check>
+            </>
+          ) : null}
+        </Fold>
+      ) : null}
+    </Sec>
+  );
+}
+
+// ---- Wireless --------------------------------------------------------------
+
+interface UniFiTest {
+  error: string;
+  aps: number;
+  sites: string[];
+}
+
+export function WirelessPage() {
+  const { t, i18n } = useTranslation();
+  const { ws, body, applied, secrets } = useForm();
+  const at = ["integrations", "unifi"];
+  const saved = getAt(body, at);
+  const u: Obj = isObj(saved) ? saved : {};
+  const test = useMutation({
+    mutationFn: () => api<UniFiTest>("POST", `/api/v2/workspaces/${encodeURIComponent(ws)}/unifi/test`, { url: str(u.url), username: str(u.username), password: secrets.unifi || undefined, sites: words(u.sites), verify_tls: u.verify_tls === true }),
+  });
+  const word = (code: string) => t((i18n.exists(`config.unifiError.${code}`) ? `config.unifiError.${code}` : "config.unifiError.other") as "config.unifiError.other");
+  const now = useNow();
+  const live = useLive(ws);
+  const snapshot = domainView<InfraView>(live, "infra", now).body?.snapshot;
+  const aps = useMemo(() => (domainView<PingView>(live, "ping", now).body?.targets ?? []).filter((x) => x.group === "ap"), [live, now]);
+  const [all, setAll] = useState(false);
+  const on = getAt(applied, [...at, "enabled"]) === true;
+  const error = snapshot?.wireless.controller.error;
+  const down = aps.filter((a) => a.state === "down").length;
+  const shown = [...aps].sort((a, b) => Number(b.state === "down") - Number(a.state === "down") || a.name.localeCompare(b.name, undefined, { numeric: true })).slice(0, all ? undefined : 12);
+  return (
+    <>
+      <Sec title={t("config.sec.unifi")} note={t("config.unifiNote")} testId="cfg-sec-unifi">
+        <CheckAt id="unifi" path={[...at, "enabled"]}>
+          {t("config.field.unifiOn")}
+        </CheckAt>
+        <Row>
+          <TextAt id="unifi.url" path={[...at, "url"]} label={t("config.field.unifiUrl")} w="sm:w-72" placeholder={"https://10.0.0.5"} />
+          <TextAt id="unifi.username" path={[...at, "username"]} label={t("config.field.username")} half />
+          <Field id="unifi.password" label={t("config.field.password")} half>
+            <SecretBox id="unifi.password" name="unifi" />
+          </Field>
+        </Row>
+        <Row>
+          <ListAt names id="unifi.sites" path={[...at, "sites"]} label={t("config.sitesLabel")} w="sm:w-72" placeholder={t("config.sitesAll")} />
+        </Row>
+        <CheckAt id="unifi.tls" path={[...at, "verify_tls"]}>
+          {t("config.field.verifyTls")}
+        </CheckAt>
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" className={button} disabled={!str(u.url) || !str(u.username) || test.isPending} onClick={() => test.mutate()} data-testid="cfg-unifi-test">
+            {t("config.tryLogin")}
+          </button>
+          {test.data ? (
+            <span className={cn("text-sm", test.data.error ? "text-state-critical" : "text-state-normal")} data-testid="cfg-unifi-result" data-code={test.data.error}>
+              {test.data.error ? word(test.data.error) : t("config.unifiOk", { n: test.data.aps })}
+            </span>
+          ) : null}
+          <ErrorText error={test.error} />
+        </div>
+      </Sec>
+      {on ? (
+        <Sec title={t("config.apsTitle")} note={t("config.apsNote")} testId="cfg-sec-aps">
+          {error ? (
+            <p className="text-sm text-state-critical" data-testid="cfg-aps-error">
+              {word(error)}
+            </p>
+          ) : null}
+          <p className="text-sm text-slate-300" data-testid="cfg-aps-head">
+            {aps.length ? (down ? t("config.apsDown", { n: aps.length, down }) : t("config.sw.count", { n: aps.length })) : error ? "" : t("config.apsNone")}
+          </p>
+          <Devices devices={shown.map((a) => ({ address: a.address, name: a.name === a.address ? "" : a.name, silent: a.state === "down" }))} />
+          {aps.length > shown.length ? (
+            <button type="button" className="text-sm text-sky-300 hover:underline" onClick={() => setAll(true)}>
+              {t("config.apsAll", { n: aps.length })}
+            </button>
+          ) : null}
+        </Sec>
+      ) : null}
+    </>
+  );
+}
+
+// ---- Feishu ----------------------------------------------------------------
+
+export function FeishuPage() {
+  const { t } = useTranslation();
+  const { ws, body, applied, patch, secrets } = useForm();
+  const at = ["notifications", "feishu"];
+  const saved = getAt(body, at);
+  const f: Obj = isObj(saved) ? saved : {};
+  const bot = ["notifications", "feishu_bot"];
+  const on = categoriesOn(f);
+  // Every category the choice was made against is kept with it, so a new
+  // one that is turned off here stays off.
+  const toggle = (c: string) => patch(at, { ...f, categories: on.includes(c) ? on.filter((x) => x !== c) : [...on, c], known_categories: [...CATEGORIES] });
+  const ready = getAt(applied, [...at, "enabled"]) === true && same(getAt(applied, at), saved) && !secrets.webhook && !secrets.sign;
+  return (
+    <>
+      <Sec title={t("config.sec.feishu")} testId="cfg-sec-feishu">
+        <FeishuNotice ws={ws} />
+        <CheckAt id="feishu" path={[...at, "enabled"]}>
+          {t("config.field.feishuOn")}
+        </CheckAt>
+        <Row>
+          <Field id="webhook" label={t("config.field.webhook")} w="sm:w-72">
+            <SecretBox id="webhook" name="webhook" unset="https://open.feishu.cn/open-apis/bot/v2/hook/…" />
+          </Field>
+          <Field id="sign" label={t("config.field.sign")}>
+            <SecretBox id="sign" name="sign" unset={t("config.leaveEmpty")} />
+          </Field>
+          <ListAt id="mentions" path={[...at, "mentions"]} label={t("config.field.mentions")} w="sm:w-36" placeholder={"all, ou_…"} />
+          <PickAt
+            id="cardLanguage"
+            path={[...at, "language"]}
+            label={t("config.field.cardLanguage")}
+            w="sm:w-28"
+            half
+            fallback="zh-CN"
+            options={[
+              ["zh-CN", "中文"],
+              ["en-US", "English"],
+            ]}
+          />
+        </Row>
+        <Row>
+          <TextAt id="sustain_seconds" path={[...at, "sustain_seconds"]} label={t("config.field.sustain_seconds")} w="sm:w-40" half number placeholder={"10"} />
+          <TextAt id="recover_seconds" path={[...at, "recover_seconds"]} label={t("config.field.recover_seconds")} w="sm:w-40" half number placeholder={t("config.recoverDefault")} />
+        </Row>
+        <fieldset>
+          <legend className="pb-1 text-xs text-slate-400">{t("config.categoriesLabel")}</legend>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-[repeat(4,11rem)]">
+            {CATEGORIES.map((c) => (
+              <Check key={c} id={`category.${c}`} checked={on.includes(c)} onChange={() => toggle(c)}>
+                {t(`config.category.${c}`)}
+              </Check>
+            ))}
+          </div>
+        </fieldset>
+        {ready ? <FeishuTest ws={ws} /> : f.enabled === true ? <p className="text-xs text-slate-400">{t("config.feishuApplyFirst")}</p> : null}
+      </Sec>
+      <Sec title={t("config.sec.bot")} note={t("config.botNote")} testId="cfg-sec-bot">
+        <CheckAt id="bot" path={[...bot, "enabled"]}>
+          {t("config.field.botOn")}
+        </CheckAt>
+        {getAt(body, [...bot, "enabled"]) === true ? (
+          <>
+            <Row>
+              <TextAt id="bot.app_id" path={[...bot, "app_id"]} label={"App ID"} w="sm:w-52" placeholder={"cli_…"} />
+              <Field id="bot.secret" label={"App Secret"} w="sm:w-52">
+                <SecretBox id="bot.secret" name="bot" />
+              </Field>
+              <TextAt id="bot.chat" path={[...bot, "chat"]} label={t("config.field.chat")} w="sm:w-52" />
+            </Row>
+            <CheckAt id="bot.delete" path={[...bot, "delete_apply"]}>
+              {t("config.field.deleteApply")}
+            </CheckAt>
+            {getAt(body, [...bot, "delete_apply"]) === true ? (
+              <Row>
+                <TextAt id="bot.delete_as" path={[...bot, "delete_as"]} label={t("config.field.deleteAs")} w="sm:w-52" />
+              </Row>
+            ) : null}
+            <Fold title={t("config.advanced")} testId="cfg-bot-fold">
+              <CheckAt id="bot.lark" path={[...bot, "lark"]}>
+                {t("config.field.lark")}
+              </CheckAt>
+              <p className="max-w-2xl text-xs leading-snug text-slate-400">{t("config.botSetup")}</p>
+            </Fold>
+          </>
+        ) : null}
+      </Sec>
+    </>
+  );
+}

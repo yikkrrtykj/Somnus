@@ -47,7 +47,7 @@ test("UX-09 / UX-13: an unconfigured Workspace is a neutral next step; a screen 
   await page.goto("/#/infra");
   await page.reload();
   await expect(page.getByTestId("infra-state")).toHaveAttribute("data-status", "unconfigured");
-  await expect(page.getByTestId("unconfigured-go-config")).toHaveAttribute("href", "#/admin?tab=config");
+  await expect(page.getByTestId("unconfigured-go-config")).toHaveAttribute("href", /^#\/admin\?mod=/);
   await expect(page.getByRole("alert")).toHaveCount(0);
   // Fullscreen without ?ws: the current Workspace (not the first listed).
   await page.goto("/#/screen/ping");
@@ -109,8 +109,8 @@ test("UX-08: infrastructure roles, HA state and revision times are shown in word
   await expect(page.locator('[data-role="active"]').first()).toHaveText("主用");
   await expect(page.locator('[data-mode="active_standby"]')).toHaveText("主备");
   await expect(page.getByTestId("fw-redundancy")).not.toContainText("unknown");
-  await page.goto("/#/admin?tab=config&mod=history");
-  const created = page.locator("td[title]").first();
+  await page.goto("/#/admin?mod=history");
+  const created = page.locator('[data-testid^="cfg-rev-"]').first();
   await expect(created).toBeVisible();
   expect(await created.textContent()).not.toMatch(/T\d\d:\d\d:\d\d/);
   await close();

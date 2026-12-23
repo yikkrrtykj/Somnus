@@ -6,7 +6,8 @@
 // those entries are shown with the device, and go when it is removed.
 // Pure rules over the draft body; nothing here writes to the server.
 
-export type Obj = Record<string, unknown>;
+import type { Obj } from "./json";
+
 export type SwitchRole = "core" | "stage" | "access";
 
 const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
@@ -86,7 +87,7 @@ const parts = (body: Obj): Parts => {
 
 // The sections a device needs: without them the server has nothing to load
 // it into. Topology has no switch of its own on the pages.
-function withSections(body: Obj): Obj {
+export function withSections(body: Obj): Obj {
   const infra = obj(body.infra);
   const monitor = obj(body.monitor);
   return {
@@ -286,7 +287,9 @@ export function setFirewallVIP(body: Obj, vip: string): Obj {
   else if (!known) next = [...targets, { address: vip, kind: "firewall", role: "firewall", credential: credentials.find((c) => c.includes("firewall")) ?? credentials[0] ?? DEFAULT_CREDENTIAL, capabilities: ["ifmib", "wan"] }];
   const isp = obj(infra.isp);
   const lines = list(isp.lines).some((l) => old && l.metric_target === old) ? { lines: list(isp.lines).map((l) => (l.metric_target === old ? { ...l, metric_target: vip || undefined } : l)) } : {};
-  const out = withCollection({ ...body, infra: { ...infra, firewall: { ...fw, vip } } }, next, isObj(collection.discovery) ? collection.discovery : undefined);
+  // The tunnels are on the firewall unless another device was given.
+  const tunnels = Array.isArray(infra.tunnels) ? { tunnels: list(infra.tunnels).map((t) => (!str(t.target) || t.target === old ? { ...t, target: vip } : t)) } : {};
+  const out = withCollection({ ...body, infra: { ...infra, ...tunnels, firewall: { ...fw, vip } } }, next, isObj(collection.discovery) ? collection.discovery : undefined);
   // The WAN lines are looked for on the firewall unless that was switched
   // off; without an address there is nothing to look at.
   const search: Obj = { ...isp, ...lines };

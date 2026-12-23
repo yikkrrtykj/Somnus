@@ -685,8 +685,11 @@ func (r *Runtime) RefreshAll(ctx context.Context) {
 	wg.Wait()
 }
 
-func requiresB0Device(cat string) bool {
-	return cat == CategoryLAN
+// requiresB0Device: a member of a firewall cluster is asked for its HA role
+// and pinged, but only the shared address is polled for an identity, so a
+// member is judged like a server: by who else holds its address.
+func requiresB0Device(cat, group string) bool {
+	return cat == CategoryLAN && group != GroupFirewallUnit
 }
 
 func mayBindB0Device(cat string) bool {
@@ -1223,8 +1226,9 @@ func (r *Runtime) configured(cfg Config) []Target {
 	return out
 }
 
-// mayBeAuto: the groups with targets nobody typed (Target.Auto).
-var mayBeAuto = map[string]bool{GroupFirewallVIP: true, GroupFirewallUnit: true, GroupISP: true, GroupAP: true}
+// mayBeAuto: the groups with targets nobody asked to ping (Target.Auto);
+// the far ends of the tunnels are among the servers.
+var mayBeAuto = map[string]bool{GroupFirewallVIP: true, GroupFirewallUnit: true, GroupISP: true, GroupAP: true, GroupServer: true}
 
 // markAnswered records the targets of these groups that answered.
 func (r *Runtime) markAnswered(ws string, results []Result) {
@@ -1318,7 +1322,7 @@ func (r *Runtime) scope(ws string, ts []Target, extra map[string]map[string]bool
 				t.Scope = "held_by_other_workspace"
 				continue
 			}
-			if requiresB0Device(t.Category) {
+			if requiresB0Device(t.Category, t.Group) {
 				if holders, queried := b.HoldersOf(t.Address); queried && postOtherHeld(ws, holders) {
 					t.Scope = "held_by_other_workspace"
 				} else {
@@ -1331,7 +1335,7 @@ func (r *Runtime) scope(ws string, ts []Target, extra map[string]map[string]bool
 				continue
 			}
 		}
-		// Static servers, APs without B0 rows, ISPs, and players: verify no B0 device holder in another WS.
+		// Static servers, firewall members, APs without B0 rows, ISPs, and players: verify no B0 device holder in another WS.
 		holders, queried := b.HoldersOf(t.Address)
 		if !queried {
 			t.Scope = "holder_unverified"

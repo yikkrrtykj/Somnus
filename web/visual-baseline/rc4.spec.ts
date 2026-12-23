@@ -265,22 +265,22 @@ test("RC.4 console: names, order, servers, event name, DHCP, topology, Infra, Pi
   const c = await open(browser);
 
   if (want("stage")) {
-    await c.page.goto("/#/admin?tab=stage");
-    await expect(c.page.getByTestId("stage-setup")).toBeVisible();
+    await c.page.goto("/#/admin?mod=event");
+    await expect(c.page.getByTestId("cfg-sec-layout")).toBeVisible();
     await c.page.waitForTimeout(1500);
-    await shot(c.page.getByTestId("event-name-editor"), "22-event-name__zh-CN.png");
-    await c.page.getByTestId("team-names-paste").fill("1,Nova Esports\n02\tTeam Falcons\n3,龙之队\n17,越界\n4,=cmd|' /C calc'!A0");
-    await c.page.getByTestId("team-names-parse").click();
+    await shot(c.page.getByTestId("cfg-sec-event"), "22-event-name__zh-CN.png");
+    await shot(c.page.getByTestId("cfg-sec-layout"), "14-physical-order__zh-CN.png");
+    await c.page.getByTestId("cfg-paste").click();
+    await c.page.getByTestId("cfg-paste-text").fill("1,Nova Esports\n02\tTeam Falcons\n3,龙之队\n17,越界\n4,=cmd|' /C calc'!A0");
     await c.page.waitForTimeout(500);
-    await shot(c.page.getByTestId("team-names"), "13-team-names-import__zh-CN.png", { note: "preview with an out-of-range number and a formula-like name; nothing written" });
-    await shot(c.page.getByTestId("team-order-editor"), "14-physical-order__zh-CN.png");
+    await shot(c.page.getByTestId("cfg-sec-layout"), "13-team-names-import__zh-CN.png", { note: "preview with an out-of-range number and a formula-like name; nothing written" });
     await shot(c.page, "13b-stage-page__zh-CN.png", { ...(await overflow(c.page)) });
   }
   if (want("servers")) {
-    await c.page.goto("/#/admin?tab=config&mod=switches");
-    await expect(c.page.getByTestId("form-servers")).toBeVisible({ timeout: 15_000 });
-    await c.page.getByTestId("form-servers").scrollIntoViewIfNeeded();
-    await shot(c.page.getByTestId("form-servers"), "21-game-servers-config__zh-CN.png", { servers: 5 });
+    await c.page.goto("/#/admin?mod=switches");
+    await expect(c.page.getByTestId("cfg-sec-servers")).toBeVisible({ timeout: 15_000 });
+    await c.page.getByTestId("cfg-sec-servers").scrollIntoViewIfNeeded();
+    await shot(c.page.getByTestId("cfg-sec-servers"), "21-game-servers-config__zh-CN.png", { servers: 5 });
   }
   if (want("dhcp")) {
     await c.page.goto("/#/diag?tool=dhcp");
