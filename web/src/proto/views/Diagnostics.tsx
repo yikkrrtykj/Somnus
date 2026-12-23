@@ -16,6 +16,8 @@ import { isAddress } from "@/pages/devices";
 import { flatten, outages as findOutages, useHistory, windowOf } from "@/live/history";
 import { slowSeats, type PlayersView } from "@/live/players";
 import { useStage } from "@/live/tournament";
+import { useSignedIn } from "@/lib/session";
+import { SignIn } from "@/pages/Login";
 import { DataState } from "./Bigscreen";
 import { AlertsPanel } from "./Alerts";
 import { DHCPPanel, IPerfPanel } from "./DiagTools";
@@ -34,6 +36,7 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
   const { t, i18n } = useTranslation();
   const time = useTime();
   const now = useNow();
+  const signedIn = useSignedIn();
   // team / seat come from the URL so a tournament seat links straight here
   // (V1 /latency?team=&seat=) and the view can be shared.
   const { params } = useHashRoute();
@@ -250,6 +253,8 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
         <InfraView ws={ws} />
       ) : tool === "wifi" ? (
         <WirelessDevices ws={ws} />
+      ) : PRIVATE.has(tool) && signedIn === false ? (
+        <SignIn />
       ) : tool === "dhcp" ? (
         <DHCPPanel ws={ws} />
       ) : tool === "iperf" ? (
@@ -296,3 +301,6 @@ function AddressBox({ ip }: { ip: string }) {
 
 const TOOLS = ["latency", "infra", "wifi", "dhcp", "iperf", "logs", "alerts", "check"] as const;
 type Tool = (typeof TOOLS)[number];
+// Who holds which address, tests that load the network, and the devices'
+// own logs need an account.
+const PRIVATE: ReadonlySet<Tool> = new Set(["dhcp", "iperf", "logs"]);

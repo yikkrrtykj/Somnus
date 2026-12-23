@@ -19,7 +19,7 @@
 | Workspace | Workspace | Workspace | `common.workspace` |
 | Inspector | Inspector | Inspector | （D 阶段视图） |
 | Workspace 生命周期 `active` / `disabled` / `archived` / `template` / `deleted` | 启用 / 停用 / 已归档 / 模板 / 已删除 | Active / Disabled / Archived / Template / Deleted | `workspaceState.*` |
-| 角色 `admin` / `operator` / `viewer` / `kiosk` | 管理员 / 运维 / 只读 / 大屏 | Admin / Operator / Viewer / Kiosk | `common.roles.*` |
+| 角色 `admin` / `operator` / `viewer` | 管理员 / 运维 / 只读 | Admin / Operator / Viewer | `common.roles.*` |
 | 配置草稿 / 预检 / 应用 / 变更对比 | 草稿 / 预检 / 应用 / 变更对比 | Draft / Pre-flight / Apply / Diff | `config.*` |
 | 应用操作状态 `pending` → `applying` → `applied` / `failed` → `recovering` → `recovered` / `recovery_failed` | 待执行、应用中、已应用、失败、恢复中、已恢复、恢复失败 | Pending, Applying, Applied, Failed, Recovering, Recovered, Recovery failed | `config.opState.*` |
 | 模块步骤 `done` / `pending` / `failed` / `not_applicable` | 完成 / 等待 / 失败 / 不适用 | Done / Waiting / Failed / Not applicable | `config.stepState.*` |

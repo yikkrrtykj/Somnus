@@ -32,7 +32,7 @@ test("first visit follows the browser language; zh* → zh-CN, en* → en-US, ot
   for (const [locale, label] of [["zh-TW", "登录"], ["en-GB", "Sign in"], ["fr-FR", "登录"]] as const) {
     const ctx = await newContext(browser, locale);
     const page = await ctx.newPage();
-    await page.goto("/");
+    await page.goto("/#/admin");
     await expect(page.getByTestId("login-submit")).toHaveText(label);
     if (locale === "zh-TW") await shot(page, "login-zh-CN");
     if (locale === "en-GB") await shot(page, "login-en-US");
@@ -116,7 +116,7 @@ test("identity review decision through the UI", async ({ browser }) => {
   await ctx.close();
 });
 
-test("RBAC: Admin and Operator configure; Viewer and Kiosk cannot; the big screen keeps its own language", async ({ browser }) => {
+test("RBAC: Admin and Operator configure; a Viewer and who is not signed in cannot; the big screen keeps its own language", async ({ browser }) => {
   const admin = await (await newContext(browser, "en-US")).newPage();
   await signIn(admin, "admin");
   await expect(admin.getByTestId("config-page")).toBeVisible();
@@ -133,18 +133,19 @@ test("RBAC: Admin and Operator configure; Viewer and Kiosk cannot; the big scree
   }
   await shot(viewer, "viewer-zh-CN");
 
-  // The admin prefers English; the kiosk screen still follows its own
+  // The admin prefers English; the big screen still follows its own
   // configuration (zh-CN by default).
-  const csrf = await admin.evaluate(() => sessionStorage.getItem("monitor.csrf"));
-  const issued = await admin.request.post("/api/v2/workspaces/demo/kiosk-credentials", { data: { ttl_seconds: 3600 }, headers: { "X-CSRF-Token": csrf ?? "" } });
-  expect(issued.status()).toBe(201);
-  const token = (await issued.json()).data.token as string;
-  const kiosk = await (await newContext(browser, "en-US")).newPage();
-  await kiosk.goto(`/#kiosk=${token}`);
-  await expect(kiosk.getByTestId("screen-online")).toContainText("在线");
-  expect(kiosk.url()).not.toContain(token);
-  expect((await kiosk.request.get("/api/v2/workspaces/demo/config")).status()).toBe(403);
-  await shot(kiosk, "kiosk-zh-CN");
+  const wall = await (await newContext(browser, "en-US")).newPage();
+  await wall.goto("/event?ws=demo");
+  await expect(wall.getByTestId("screen-online")).toContainText("在线");
+  expect((await wall.request.get("/api/v2/workspaces/demo/config")).status()).toBe(401);
+  // Its own page of the configuration asks for an account.
+  await wall.goto("/#/admin");
+  await expect(wall.getByTestId("login-submit")).toBeVisible();
+  await expect(wall.getByTestId("config-page")).toHaveCount(0);
+  await wall.goto("/event?ws=demo");
+  await expect(wall.getByTestId("screen-online")).toBeVisible();
+  await shot(wall, "big-screen-zh-CN");
 });
 
 test("no external request; error codes are language neutral", async ({ browser }) => {

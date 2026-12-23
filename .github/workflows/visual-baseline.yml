@@ -16,6 +16,11 @@ on:
         required: false
         type: boolean
         default: false
+      only:
+        description: "Only the tests whose name holds this (e.g. open view): minutes instead of an hour"
+        required: false
+        type: string
+        default: ""
       before_ref:
         description: "Optional earlier ref (e.g. main): capture it first and add before/after pairs to the review book"
         required: false
@@ -86,9 +91,10 @@ jobs:
         working-directory: web
         env:
           VB_QUICK: ${{ inputs.quick && '1' || '' }}
-        run: npx playwright test -c visual-baseline/playwright.config.ts --trace off
+          VB_ONLY: ${{ inputs.only }}
+        run: npx playwright test -c visual-baseline/playwright.config.ts --trace off ${VB_ONLY:+-g "$VB_ONLY"}
       - name: Offline review book, coverage matrix and NOT VERIFIED list
-        if: always()
+        if: always() && inputs.only == ''
         env:
           VB_BEFORE: ${{ inputs.before_ref != '' && '/tmp/visual-baseline-before' || '' }}
         # The comparison baseline is the ref the before shots were taken from

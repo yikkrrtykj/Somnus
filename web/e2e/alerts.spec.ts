@@ -70,10 +70,12 @@ test("Feishu channel form, alerts panel and shadow-mode test notification", asyn
     // A viewer sees the panel without the test action.
     const viewer = await browser.newContext({ locale: "en-US" });
     const vp = await viewer.newPage();
-    await vp.goto("/#/diag?tool=alerts");
+    await vp.goto("/#/admin");
     await vp.locator('input[name="username"]').fill("view");
     await vp.locator('input[name="password"]').fill(PASSWORD);
     await vp.getByTestId("login-submit").click();
+    await expect(vp.getByTestId("logout")).toBeVisible();
+    await vp.goto("/#/diag?tool=alerts");
     await expect(vp.getByTestId("alerts-panel")).toBeVisible();
     await expect(vp.getByTestId("alerts-shadow")).toContainText("Shadow mode");
     await expect(vp.getByTestId("notify-test")).toHaveCount(0);

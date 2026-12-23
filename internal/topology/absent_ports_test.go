@@ -12,6 +12,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
@@ -210,5 +211,19 @@ func TestB3R06AbsentPortsAttachServersFenceAndInspector(t *testing.T) {
 	}
 	if seqAfter != seqBefore {
 		t.Fatalf("fenced RecordFenced modified DB seq from %d to %d", seqBefore, seqAfter)
+	}
+}
+
+// The history link of a node names its Ping target: escaped in the URL, a
+// public address must not pass the redaction.
+func TestInspectorHistoryLinkHidesTheAddress(t *testing.T) {
+	p := &Published{Workspace: "ws", Nodes: []NodeView{{Node: Node{ID: "sw1"}}}, byNode: map[string]int{"sw1": 0}, redactKey: []byte("k"),
+		pingTargets: map[string][]ping.Result{"sw1": {{Target: ping.Target{Key: "infra-isp-ping|203.0.113.9", Address: "203.0.113.9"}}}}}
+	raw, ok := p.Inspect("sw1", false)
+	if !ok || strings.Contains(string(raw), "203.0.113.9") || !strings.Contains(string(raw), "ping/history") {
+		t.Fatalf("redacted: %s", raw)
+	}
+	if raw, _ = p.Inspect("sw1", true); !strings.Contains(string(raw), "203.0.113.9") {
+		t.Fatalf("full: %s", raw)
 	}
 }

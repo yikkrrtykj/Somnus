@@ -57,7 +57,7 @@ const V1_LAYOUTS: Record<string, number[][]> = {
 async function open(browser: Browser, size: Size, lang: "zh-CN" | "en-US", user = "admin") {
   const ctx = await browser.newContext({ locale: lang, viewport: SIZES[size], deviceScaleFactor: 1 });
   const page = await ctx.newPage();
-  await page.goto("/#/infra");
+  await page.goto("/#/admin");
   await page.locator('input[name="username"]').fill(user);
   await page.locator('input[name="password"]').fill(PASSWORD);
   // Wait for the stored preference: it can switch the language after the
@@ -65,7 +65,8 @@ async function open(browser: Browser, size: Size, lang: "zh-CN" | "en-US", user 
   const prefs = page.waitForResponse((r) => r.url().endsWith("/api/v2/me/preferences") && r.request().method() === "GET");
   await page.getByTestId("login-submit").click();
   await prefs;
-  await expect(page.getByTestId("language-select")).toBeVisible();
+  await expect(page.getByTestId("logout")).toBeVisible();
+  await page.goto("/#/infra");
   // The stored preference may be another language and applies after the
   // first render: set this one until it sticks.
   const want = lang === "zh-CN" ? "中文" : "English";
@@ -143,7 +144,7 @@ test("top bar entries: open alerts and fullscreen screens, on a laptop and a pho
     await expect(() => noOverflow(page, false)).toPass({ timeout: 5_000 });
   }
   await page.getByTestId("top-screens").click();
-  for (const kind of ["tournament", "infra", "ping"]) await expect(page.getByTestId(`top-screen-${kind}`)).toHaveAttribute("href", `#/screen/${kind}?ws=demo`);
+  for (const kind of ["event", "infra", "ping"]) await expect(page.getByTestId(`top-screen-${kind}`)).toHaveAttribute("href", new RegExp(`^/${kind}(\\?ws=demo)?$`));
   const [screen] = await Promise.all([ctx.waitForEvent("page"), page.getByTestId("top-screen-infra").click()]);
   await expect(screen.getByTestId("screen-infra")).toBeVisible();
   await screen.close();
@@ -357,7 +358,7 @@ test("Ping: a device is added, changed and deleted on the page itself", async ({
   await expect(page.getByTestId("ping-section-Custom")).toContainText("DNS 2", { timeout: 15_000 });
   // The wall has no buttons.
   const wall = await ctx.newPage();
-  await wall.goto("/#/screen/ping");
+  await wall.goto("/ping");
   await expect(wall.getByTestId("ping-section-Custom")).toContainText("DNS 2", { timeout: 15_000 });
   await expect(wall.getByTestId("ping-add")).toHaveCount(0);
   await expect(wall.locator("[data-testid^=ping-custom-edit-]")).toHaveCount(0);
@@ -388,7 +389,7 @@ async function tournamentLayouts(browser: Browser, sess: Awaited<ReturnType<type
       for (const size of ["1080p", "1440p", "4k"] as const) {
         if (lang === "en-US" && size !== "1080p") continue;
         const { ctx, page } = await open(browser, size, lang);
-        await page.goto(`/#/screen/tournament?lang=${lang}`);
+        await page.goto("/#/event");
         const screen = page.getByTestId("tournament-screen");
         await expect(screen).toHaveAttribute("data-layout", id);
         await expect(screen).toHaveAttribute("data-seats", "valid");
@@ -508,7 +509,7 @@ async function tournamentLayouts(browser: Browser, sess: Awaited<ReturnType<type
   await ctx.close();
 }
 
-test("event view is read-only for referees: it shows the applied layout; fullscreen and Kiosk follow; no layout or order controls", async ({ browser }) => {
+test("event view is read-only for referees: it shows the applied layout; the big screen follows; no layout or order controls", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
   const detail = await (await page.request.get("/api/v2/workspaces/demo")).json();
   const configured: string = detail.data.stage_layout;
@@ -529,7 +530,7 @@ test("event view is read-only for referees: it shows the applied layout; fullscr
   await expect(page.locator("[data-testid^=device-]")).toHaveCount(0);
   await expect(page.locator("aside nav, [data-testid=side-nav]")).toHaveCount(0);
   // D-R01: a URL cannot override the applied stage.
-  await page.goto("/#/screen/tournament?ws=demo&layout=match-5v5");
+  await page.goto("/event?ws=demo&layout=match-5v5");
   await expect(page.getByTestId("tournament-screen")).toHaveAttribute("data-layout", configured);
   await ctx.close();
   // A viewer sees the event layout and has no configuration.
@@ -562,7 +563,7 @@ test("D-R03: a draft whose seat runtime layout differs from the event layout fai
   expect(after).toBe(current);
 });
 
-test("event layout, positions and team names are set on the event page (all layouts, 5v5 included); event view, fullscreen and Kiosk follow", async ({ browser }) => {
+test("event layout, positions and team names are set on the event page (all layouts, 5v5 included); event view and the big screen follow", async ({ browser }) => {
   test.setTimeout(180_000);
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
   const original = (await (await page.request.get("/api/v2/workspaces/demo")).json()).data.stage_layout as string;
@@ -613,7 +614,7 @@ test("event layout, positions and team names are set on the event page (all layo
   const want = [[16, 12, 13, 14, 15, 11], [5, 6, 7, 8, 9, 10], [4, 2, 3, 1]];
   expect(detail.stage_layout).toBe("tournament-64-233");
   expect(detail.stage_groups).toEqual(want);
-  for (const url of ["/#/event", "/#/screen/tournament?ws=demo"]) {
+  for (const url of ["/#/event", "/event?ws=demo"]) {
     await page.goto(url);
     await expect(page.getByTestId("tournament-screen")).toHaveAttribute("data-layout", "tournament-64-233");
     for (const [ri, row] of want.entries()) await expect.poll(() => rowOrder(page, ri)).toEqual(row);
@@ -670,23 +671,20 @@ test("event layout, positions and team names are set on the event page (all layo
   await expect(page.getByTestId("cfg-layout")).toHaveValue("tournament-64-233");
   await expect(order(0)).toHaveAttribute("data-order", "16,12,13,14,15,11");
 
-  const csrf = await page.evaluate(() => sessionStorage.getItem("monitor.csrf"));
-  const issued = await page.request.post("/api/v2/workspaces/demo/kiosk-credentials", { data: { ttl_seconds: 3600 }, headers: { "X-CSRF-Token": csrf ?? "" } });
-  const token = (await issued.json()).data.token as string;
   const kctx = await browser.newContext({ locale: "zh-CN" });
-  const kiosk = await kctx.newPage();
-  await kiosk.goto(`/#kiosk=${token}`);
-  await expect(kiosk.getByTestId("tournament-screen")).toHaveAttribute("data-layout", "tournament-64-233");
-  for (const [ri, row] of want.entries()) await expect.poll(() => rowOrder(kiosk, ri)).toEqual(row);
-  // D-R04: real seat states, but no address and no link on the Kiosk.
-  await expect(kiosk.getByTestId("seat-2-1")).toHaveAttribute("data-status", "offline_expired", { timeout: 45_000 });
-  await expect(kiosk.locator("[data-testid$=-ip], [data-testid$=-link]")).toHaveCount(0);
-  await expect(kiosk.locator("body")).not.toContainText(/\b10\.99\.\d+\.\d+\b/);
-  // D-F01: the Kiosk WAN panel comes from event_wan (names and rates only).
-  await expect(kiosk.getByTestId("screen-traffic")).toBeVisible();
-  await expect(kiosk.getByTestId("screen-wan-0")).toContainText("ISP-");
-  await expect(kiosk.getByTestId("screen-wan-0")).toHaveAttribute("data-state", "unknown");
-  await expect(kiosk.locator("[data-testid^=screen-wan-manual]")).toHaveCount(0);
+  const wall = await kctx.newPage();
+  await wall.goto("/event?ws=demo");
+  await expect(wall.getByTestId("tournament-screen")).toHaveAttribute("data-layout", "tournament-64-233");
+  for (const [ri, row] of want.entries()) await expect.poll(() => rowOrder(wall, ri)).toEqual(row);
+  // D-R04: real seat states, but no address and no link on the big screen.
+  await expect(wall.getByTestId("seat-2-1")).toHaveAttribute("data-status", "offline_expired", { timeout: 45_000 });
+  await expect(wall.locator("[data-testid$=-ip], [data-testid$=-link]")).toHaveCount(0);
+  await expect(wall.locator("body")).not.toContainText(/\b10\.99\.\d+\.\d+\b/);
+  // D-F01: the WAN panel comes from event_wan (names and rates only).
+  await expect(wall.getByTestId("screen-traffic")).toBeVisible();
+  await expect(wall.getByTestId("screen-wan-0")).toContainText("ISP-");
+  await expect(wall.getByTestId("screen-wan-0")).toHaveAttribute("data-state", "unknown");
+  await expect(wall.locator("[data-testid^=screen-wan-manual]")).toHaveCount(0);
   await kctx.close();
 
   // Restore the layout the other tests expect, in its physical order.
@@ -701,7 +699,7 @@ test("infra and Ping fullscreen screens: no navigation, LIVE locked, no overflow
     for (const size of ["1080p", "1440p", "4k"] as const) {
       const { ctx, page } = await open(browser, size, lang);
       for (const kind of ["infra", "ping"]) {
-        await page.goto(`/#/screen/${kind}?lang=${lang}`);
+        await page.goto(`/${kind}?ws=demo&lang=${lang}`);
         await expect(page.getByTestId(`screen-${kind}`)).toBeVisible();
         await expect(page.getByTestId("top-infra")).toHaveCount(0);
         await noOverflow(page, false);
@@ -711,7 +709,7 @@ test("infra and Ping fullscreen screens: no navigation, LIVE locked, no overflow
     }
   }
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
-  await page.goto("/#/screen/infra");
+  await page.goto("/infra");
   await expect(page.getByTestId("infra-firewall")).toBeVisible();
   const boxes = async () => page.locator("[data-testid^=wan-][data-testid$=-chart], [data-testid=infra-firewall]").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
   const before = await boxes();
@@ -728,7 +726,7 @@ test("infra and Ping fullscreen screens: no navigation, LIVE locked, no overflow
 
 test("infrastructure screen: the slow switch first among its neighbours, the server that is down first and red with its address, no empty cells for what is not configured", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
-  await page.goto("/#/screen/infra?ws=demo");
+  await page.goto("/infra?ws=demo");
   const switches = page.getByTestId("wall-switches");
   await expect(switches).toContainText("1 台变慢");
   const order = await switches.locator("[data-testid^=device-][data-state]").evaluateAll((els) => els.map((e) => [e.textContent, e.getAttribute("data-state")]));

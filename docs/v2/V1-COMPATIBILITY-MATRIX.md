@@ -83,8 +83,8 @@ B3 只新增 V2 代码，不修改 V1 运行时与双语补丁；V1 继续是生
 | 选手静态目标 | `parse_static_player_targets` / `dedupe_player_targets` | 同解析与去重语义 | 一致（V1 golden 对拍，8 例） | `fixtures/v2/b3-players/static-golden.json` |
 | 选手发现 | `generate-player-targets.py`：舞台交换机端口描述（ifAlias）`team X-Y` 定座位，网关 ARP（IP→MAC）+ BRIDGE/Q-BRIDGE FDB（MAC→端口）关联，链路 down 的座位端口跳过（`require_link_up`） | 同一条链（B3-R04）：ifAlias 用 V1 `TEAM_RE` 解析（golden 对拍，另拒绝队号 > 999、座位 > 99），SNMP ARP + FDB 关联，链路 down 跳过并计数；静态目标仍可用且优先，ifAlias 端口不覆盖配置端口。采集运行时启用时 `discovery=arp_fdb`、`arp_source=true`，否则退回 `static_only` | 一致；ARP 新鲜度（默认 5 min）与 ARP/FDB 时间差（≤ 2 min）**更严格** | `seat_alias_golden_test.go`、`dynamic_golden_test.go`、`seats_test.go` |
 | 座位位置 | FDB 命中即显示端口 | 只有 Confirmed 的边缘端口可确认位置；共享/LAG/上联口为 suspected；同一 MAC 在另一边缘口确认为 conflict；VLAN 范围外、陈旧、身份变化为 unknown/historical | **更严格** | `fdb_evidence_test.go`、`seats_test.go` |
-| 赛事大屏投影 | 大屏读取选手状态 | Kiosk 只能读 `projections/tournament`（无地址、无 MAC） | **更严格** | `TestB3LiveSnapshotAndSSE` |
-| 大屏 WAN 面板 | 大屏读取线路速率与趋势 | Kiosk 与登录大屏都读 `event_wan` 投影：当前逻辑线路的名称、角色、RX/TX、状态、15 分钟趋势；无线路键、地址、设备、端口、容量；未绑定线路只显示名称与 unknown（D-F01） | 一致；字段 **更严格** | `TestKioskWANProjection`、`TestB3LiveSnapshotAndSSE`、E2E Kiosk |
+| 赛事大屏投影 | 大屏读取选手状态 | 赛事大屏只读 `projections/tournament`（无地址、无 MAC），不用登录 | **更严格** | `TestB3LiveSnapshotAndSSE` |
+| 大屏 WAN 面板 | 大屏读取线路速率与趋势 | 赛事大屏读 `event_wan` 投影：当前逻辑线路的名称、角色、RX/TX、状态、15 分钟趋势；无线路键、地址、设备、端口、容量；未绑定线路只显示名称与 unknown（D-F01） | 一致；字段 **更严格** | `TestEventWANProjection`、`TestB3LiveSnapshotAndSSE`、E2E `d-views.spec.ts` |
 | WAN 历史流量 | Infra 历史面板：RX/TX 多线路对比、预设与自定义范围 | `GET /infra/wan/history`：≤ 4 条线路、预设 5m–24h 或 7 d 内自定义、≤ 240 点；每点只取同一线路代次（设备 + 端口）且无重叠段；计数器复位、不连续、缺样本、未归属都是断点（null），不插值、不当 0（D-F01） | 一致；复位处 **更严格**（V1 `rate()` 在复位点给出假值） | `wan_history_test.go`、`TestRealPrometheusWANHistory`（2.53.1 / 3.5.0）、`TestD1WANHistoryRoute` |
 | Ping CSV 导出 | 对比面板导出 CSV | 对比面板「导出 CSV」：同一历史查询参数，`metrics.read`，公式单元格中和（D-F01） | 一致 | `ping_history_test.go`、E2E Ping |
 | DHCP 地址池 | `/dhcp`：Cisco IOS Telnet 池/绑定/冲突、认证后刷新 | Go 原生：Cisco IOS（Telnet）与 Kea Control Agent；GET 读服务端缓存（每 30 s 最多一次设备会话），刷新/租约/登录测试需 `diagnostics.run`；输出与时长有界；未配置显示「未配置」，不显示模拟值（D-F01） | 一致；权限与上限 **更严格** | `internal/dhcp` 测试、`TestD1Diagnostics` |
@@ -102,7 +102,7 @@ B3 只新增 V2 代码，不修改 V1 运行时与双语补丁；V1 继续是生
 | 01 网络总览 | 已迁移：WAN/HA/Tunnel/SVI/Gateway 与 Infra 视图 | `internal/infra` 全部测试（真实 Prometheus 2.53.1 / 3.5.0）、E2E `d-views.spec.ts` | PENDING（#104、D1–D5） |
 | 02 Ping | 已迁移：固定点、历史、对比 / CSV、DNS 代次 | `internal/ping`（含真实 Prometheus）、E2E `d-views.spec.ts` | PENDING |
 | 03 延迟与选手 | 已迁移；V2 采样 profile（选手 2 s、计算 1 s、Live 500 ms）切换后显式应用，V1 默认 5 s 不变 | `internal/players`、`TestDeployLifecycle`（`scrape-profile.sh`） | PENDING |
-| 04 赛事大屏 | 已迁移（Kiosk 双语、物理舞台顺序） | `TestPreflightStageLayoutAndTeamOrder`、E2E `d-views.spec.ts` | PENDING |
+| 04 赛事大屏 | 已迁移（双语、物理舞台顺序） | `TestPreflightStageLayoutAndTeamOrder`、E2E `d-views.spec.ts` | PENDING |
 | 05 无线 | 保留采集、AP ICMP、告警、无线选手；独立页面 / AP 拓扑节点 / FDB 定位退役；AP 自动目标发布保持关闭 | `TestVerdictAPsOutsideInfraDenominator`、`internal/infra/wireless_test.go` | PENDING |
 | 06 飞书 | 已迁移（E3）：Ping / AP / ISP 带宽 / 外网流量 / 设备资源告警与 syslog 网络事件（串线、MAC 漂移、网关 MAC、err-disable、BPDU、回环、风暴，沿用 V1 的 10 秒关联与 120 秒稳定恢复，V1 没有恢复的种类静默 3 分钟后恢复）；V2 另加 IP 地址冲突（静默 10 分钟后恢复）、交换机电源、风扇、堆叠（交换机报告恢复并稳定 120 秒后恢复；24 小时没有新日志则撤下，不发恢复）；上级离线时下级和 AP 只算进上级那张卡，断多久都一样（邻居证据过期后按断开前最后已知的接线判断，AP 按最后学到它的交换机判断，只用于合并告警、不恢复 AP 定位展示），上级恢复后 30–60 秒仍不通的下级才单独告警（V1 立即告警）；新设备上线卡和交换机改名卡（V1 每台一张，V2 等 1 分钟没有新的再合成一张，最多等 5 分钟）；持续 / 恢复、去重、退避重试、审计测试；影子模式只记录 | `internal/notify`、`internal/syslog`、E2E `alerts.spec.ts` | PENDING；未向任何真实飞书群发送 |
 | 07 配置控制台 | 已迁移（C）：草稿、Diff、预检、Apply、恢复 | `internal/wsconfig`、E2E `cr05.spec.ts` | PENDING |
