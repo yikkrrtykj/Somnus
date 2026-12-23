@@ -675,7 +675,7 @@ const zhCN = {
     none: "暂无记录",
     deliveries: "通知投递",
     col: { subject: "对象", category: "类别", since: "异常开始", state: "状态" },
-    category: { infra: "基础设施", player_ping: "选手 Ping", ap_icmp: "AP ICMP", ap_controller: "AP 控制器", isp_bandwidth: "ISP 带宽", wan_data: "外网流量数据", device_resource: "设备 CPU / 内存", network: "网络事件（交换机日志、DHCP 地址池）" },
+    category: { infra: "基础设施", player_ping: "选手 Ping", ap_icmp: "AP ICMP", ap_controller: "AP 控制器", isp_bandwidth: "ISP 带宽", wan_data: "外网流量数据", device_resource: "设备 CPU / 内存", network: "网络事件（交换机日志、聚合口断线、DHCP 地址池）" },
     phase: { pending: "待确认", firing: "告警中", recovering: "恢复确认中" },
     resolution: { recovered: "已恢复", withdrawn: "已撤销（目标移除或长时间未知）" },
     kind: { firing: "告警", resolved: "恢复", test: "测试" },
@@ -1229,6 +1229,9 @@ const zhCN = {
       bootEpoch: "启动时刻",
       bindingFrom: "绑定起始",
       snapshotAt: "快照 {{time}}",
+      traffic: "流量",
+      noTraffic: "这段时间没有流量数据",
+      perSecond: "{{n}} 个/秒",
     },
     wifi: {
       asleep: "连着，没回 Ping",

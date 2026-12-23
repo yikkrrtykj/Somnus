@@ -299,3 +299,97 @@ func TestAuditAgePruningAcrossTimeFormats(t *testing.T) {
 		t.Fatalf("age pruning compared text, not time: whole-second row kept=%d, newer fractional row kept=%d", whole, fraction)
 	}
 }
+
+// With the console on the venue LAN anyone there can type wrong passwords
+// for a known name. That locks the name for strangers, never on a computer
+// its owner signed in from; that computer has its own, equally strict budget.
+func TestStrangersCannotLockAnAccountOutOfItsOwnComputer(t *testing.T) {
+	svc, c, _ := guardedService(t, auth.GuardOptions{ClientBurst: 100000})
+	user(t, svc, "admin", auth.RoleViewer, "ws-a")
+	const good, bad, own, player = "correct horse battery", "wrong password value", "192.168.1.10", "192.168.66.7"
+	if _, err := svc.Login(ctx, "admin", good, own); err != nil {
+		t.Fatal(err)
+	}
+	for round := 0; round < 3; round++ {
+		for i := 0; i < 20; i++ {
+			svc.Login(ctx, "admin", bad, fmt.Sprintf("192.168.66.%d", i))
+		}
+		// Locked for every address that never signed in, even with the
+		// right password.
+		if _, err := svc.Login(ctx, "admin", good, player); !apperr.Is(err, apperr.CodeRateLimited) {
+			t.Fatalf("round %d: strangers must be locked: %v", round, err)
+		}
+		if _, err := svc.Login(ctx, "admin", good, own); err != nil {
+			t.Fatalf("round %d: locked out of the own computer: %v", round, err)
+		}
+		// The owner's success must not hand strangers a fresh budget.
+		if _, err := svc.Login(ctx, "admin", bad, player); !apperr.Is(err, apperr.CodeRateLimited) {
+			t.Fatalf("round %d: the owner's sign-in reset the strangers' lock: %v", round, err)
+		}
+		c.advance(16 * time.Minute)
+	}
+	// The own computer is limited like any other: five wrong, then locked.
+	for i := 0; i < 5; i++ {
+		if _, err := svc.Login(ctx, "admin", bad, own); !apperr.Is(err, apperr.CodeUnauthenticated) {
+			t.Fatalf("own computer attempt %d: %v", i, err)
+		}
+	}
+	if _, err := svc.Login(ctx, "admin", good, own); !apperr.Is(err, apperr.CodeRateLimited) {
+		t.Fatalf("the own computer must lock after its own five failures: %v", err)
+	}
+}
+
+// Only a handful of addresses per account keep their own budget, so the
+// number of guesses per lockout window stays bounded.
+func TestFamiliarClientsAreBounded(t *testing.T) {
+	svc, _, _ := guardedService(t, auth.GuardOptions{ClientBurst: 100000})
+	user(t, svc, "admin", auth.RoleViewer, "ws-a")
+	for i := 0; i < 50; i++ {
+		if _, err := svc.Login(ctx, "admin", "correct horse battery", fmt.Sprintf("192.168.1.%d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	guesses := 0
+	for i := 0; i < 50; i++ {
+		for j := 0; j < 10; j++ {
+			if _, err := svc.Login(ctx, "admin", "wrong password value", fmt.Sprintf("192.168.1.%d", i)); apperr.Is(err, apperr.CodeUnauthenticated) {
+				guesses++
+			}
+		}
+	}
+	if guesses != 5*(1+8) {
+		t.Fatalf("%d guesses evaluated in one window, want 45", guesses)
+	}
+}
+
+// The installer creates the first administrator in one step: usable at
+// once, and never a second one.
+func TestCreateFirstAdminOnlyOnce(t *testing.T) {
+	svc, _, _ := guardedService(t, auth.GuardOptions{ClientBurst: 1000})
+	if n, err := svc.CountAdmins(ctx); err != nil || n != 0 {
+		t.Fatalf("admins before: %d %v", n, err)
+	}
+	if _, err := svc.CreateFirstAdmin(ctx, "cli", "admin", "short"); !apperr.Is(err, apperr.CodeBadRequest) {
+		t.Fatalf("short password: %v", err)
+	}
+	id, err := svc.CreateFirstAdmin(ctx, "cli", "admin", "correct horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sess, err := svc.Login(ctx, "admin", "correct horse battery", "192.168.1.10"); err != nil || !sess.Principal.IsAdmin() {
+		t.Fatalf("first admin cannot sign in as admin: %+v %v", sess.Principal, err)
+	}
+	if _, err := svc.CreateFirstAdmin(ctx, "cli", "second", "correct horse battery"); !apperr.Is(err, apperr.CodeConflict) {
+		t.Fatalf("a second first admin: %v", err)
+	}
+	if n, _ := svc.CountAdmins(ctx); n != 1 {
+		t.Fatalf("admins after: %d", n)
+	}
+	// A disabled administrator does not count: the installer can help again.
+	if err := svc.DisableUser(ctx, "cli", id); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := svc.CountAdmins(ctx); n != 0 {
+		t.Fatalf("a disabled admin still counts: %d", n)
+	}
+}
