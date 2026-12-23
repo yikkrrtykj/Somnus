@@ -201,6 +201,7 @@ func (c Collector) Collect(ctx context.Context, s *Session, caps map[string]bool
 	c.Memo.mu.Lock()
 	defer c.Memo.mu.Unlock()
 	c.Memo.settle(&r)
+	s.sizes = c.Memo.sizes
 	steps := []struct {
 		cap string
 		fn  func(context.Context, *Session, *Report)

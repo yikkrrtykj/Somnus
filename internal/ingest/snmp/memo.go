@@ -20,6 +20,8 @@ import (
 //   - An agent that answered BRIDGE-MIB but not Q-BRIDGE, or ipNetToMedia
 //     but not ipNetToPhysical, is not asked for the empty table again until
 //     memoHold passed.
+//   - How many rows each table had, so the last request of a walk asks for
+//     no more than that.
 //
 // A nil *Memo remembers nothing: every read walks everything.
 type Memo struct {
@@ -51,6 +53,8 @@ type remembered struct {
 		ports map[int]int
 	}
 	noQBridge, noPhysicalARP time.Time
+	// sizes is how many rows each walked subtree had (Session.ask).
+	sizes map[string]int
 }
 
 const (
@@ -72,6 +76,9 @@ func (m *Memo) settle(r *Report) {
 	was.UptimeTicks, now.UptimeTicks = 0, 0
 	if was != now || skew > memoBootSkew {
 		m.remembered = remembered{}
+	}
+	if m.sizes == nil {
+		m.sizes = map[string]int{}
 	}
 	m.system, m.boot = now, boot
 }

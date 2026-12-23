@@ -228,3 +228,34 @@ func TestSessionSpacing(t *testing.T) {
 		t.Fatalf("a spent allowance still rests: %s, %s", short, spaced)
 	}
 }
+
+// Once the size of a table is known, a walk does not read into the table
+// behind it; a table that grew is still read in full.
+func TestMemoStopsAtTheEndOfATable(t *testing.T) {
+	tbl := fixture(t, "synthetic-cisco-stack.snmprec")
+	addSensors(tbl, 60) // the MIB behind CISCO-CDP-MIB
+	const col = "1.3.6.1.4.1.9.9.23.1.2.1.1."
+	add := func(i int) {
+		x := ".10101." + strconv.Itoa(i)
+		tbl[col+"4"+x] = snmptest.Value{Type: gosnmp.OctetString, Value: []byte{192, 0, 2, byte(i)}}
+		tbl[col+"6"+x] = snmptest.Value{Type: gosnmp.OctetString, Value: []byte("neighbour-" + strconv.Itoa(i))}
+		tbl[col+"7"+x] = snmptest.Value{Type: gosnmp.OctetString, Value: []byte("Gi1/0/1")}
+	}
+	for i := 100; i < 103; i++ {
+		add(i)
+	}
+	a := agent(t, tbl)
+	var m Memo
+	first, n1 := readWith(t, a, &m, CapCDP)
+	again, n2 := readWith(t, a, &m, CapCDP)
+	if !reflect.DeepEqual(first.CDP, again.CDP) || len(first.CDP) < 3 || n1 != n2 || again.Usage.BytesReceived*2 > first.Usage.BytesReceived {
+		t.Fatalf("%d neighbours, requests %d then %d, bytes %d then %d", len(first.CDP), n1, n2, first.Usage.BytesReceived, again.Usage.BytesReceived)
+	}
+	for i := 103; i < 160; i++ {
+		add(i)
+	}
+	a.SetTable(tbl)
+	if r, _ := readWith(t, a, &m, CapCDP); len(r.CDP) != len(first.CDP)+57 || r.Sections[CapCDP].Status != SectionComplete {
+		t.Fatalf("a table that grew: %d neighbours, %+v", len(r.CDP), r.Sections[CapCDP])
+	}
+}

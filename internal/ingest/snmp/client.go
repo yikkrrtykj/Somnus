@@ -339,6 +339,8 @@ type Session struct {
 	// took is how long the last answer took; spare is what is left of the
 	// time the session may rest between requests (Space).
 	took, spare time.Duration
+	// sizes is how many rows each walked subtree had last time (Memo).
+	sizes map[string]int
 }
 
 const (
@@ -495,6 +497,18 @@ type WalkResult struct {
 	Err    *Error
 }
 
+// ask is how many rows the next request of a walk asks for: what is still
+// missing from the size known from the last walk, and a little more. A
+// GETBULK that runs past the end of a small table makes the switch look up
+// rows of whatever table comes next, only for them to be thrown away.
+func (s *Session) ask(root string, have int) uint32 {
+	size, known := s.sizes[root]
+	if left := size + 1 + size/16 - have; known && left > 0 {
+		return min(s.reps, uint32(left))
+	}
+	return s.reps
+}
+
 // Walk reads the subtree under root with GETBULK. It stops at the end of
 // the subtree; a non-increasing OID (looping or out-of-order agent) fails
 // the walk instead of looping. maxRows <= 0 uses the session limit.
@@ -502,6 +516,18 @@ func (s *Session) Walk(ctx context.Context, root OID, maxRows int) WalkResult {
 	if maxRows <= 0 || maxRows > s.lim.MaxRowsPerWalk {
 		maxRows = s.lim.MaxRowsPerWalk
 	}
+	subtree := root.String()
+	res := s.walk(ctx, root, subtree, maxRows)
+	if s.sizes != nil {
+		delete(s.sizes, subtree)
+		if res.Status == WalkComplete || res.Status == WalkEmpty {
+			s.sizes[subtree] = len(res.Rows)
+		}
+	}
+	return res
+}
+
+func (s *Session) walk(ctx context.Context, root OID, subtree string, maxRows int) WalkResult {
 	var res WalkResult
 	cursor := root
 	for step := 0; ; step++ {
@@ -510,7 +536,7 @@ func (s *Session) Walk(ctx context.Context, root OID, maxRows int) WalkResult {
 			return res
 		}
 		name := "." + cursor.String()
-		reps := s.reps
+		reps := s.ask(subtree, len(res.Rows))
 		pkt, err := s.send(ctx, func() (*gosnmp.SnmpPacket, error) { return s.g.GetBulk([]string{name}, 0, reps) })
 		if err != nil {
 			res.Status, res.Err = WalkFailed, classify(ctx, err)
