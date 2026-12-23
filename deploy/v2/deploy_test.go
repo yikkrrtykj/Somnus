@@ -166,7 +166,7 @@ func TestDeployLifecycle(t *testing.T) {
 	cfgPath := filepath.Join(s.root, "etc/monitor-v2/config.json")
 
 	// Install: shadow mode, loopback, 1 s compute, V2 scrape profile.
-	s.ok(v1, "install.sh")
+	s.ok(v1, "install.sh", "--mode", "shadow")
 	if s.link("current") != "releases/2.0.0-rc.test1" {
 		t.Fatalf("current: %q", s.link("current"))
 	}
@@ -288,7 +288,7 @@ func TestDeployLifecycle(t *testing.T) {
 		}
 	}
 	// Re-install over kept data works and keeps the configuration.
-	s.ok(v1, "install.sh")
+	s.ok(v1, "install.sh", "--mode", "shadow")
 	if !strings.Contains(read(t, cfgPath), "8099") {
 		t.Fatal("re-install after uninstall overwrote the configuration")
 	}
@@ -661,7 +661,7 @@ func TestCrossVersionUpgradeRollbackPreStopAndLock(t *testing.T) {
 
 	// Install pkg1 over seeded Schema 17 DB: migrates cleanly 17 -> 20 keeping legacy-ws.
 	s := stage{t: t, root: root}
-	s.ok(pkg1, "install.sh")
+	s.ok(pkg1, "install.sh", "--mode", "shadow")
 
 	db, err = sql.Open("sqlite", dbPath)
 	must(t, err)
@@ -782,7 +782,7 @@ func TestCrossVersionUpgradeRollbackPreStopAndLock(t *testing.T) {
 		pkg  string
 		args []string
 	}{
-		{pkg1, []string{"install.sh", "--root", root, "--no-user"}},
+		{pkg1, []string{"install.sh", "--mode", "shadow", "--root", root, "--no-user"}},
 		{pkg3, []string{"upgrade.sh", "--root", root, "--no-user"}},
 		{pkg2, []string{"rollback.sh", "--root", root, "--no-user", "--level", "program"}},
 		{pkg2, []string{"uninstall.sh", "--root", root, "--no-user"}},
