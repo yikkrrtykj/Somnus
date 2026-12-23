@@ -31,14 +31,30 @@ const webhookPath = "/open-apis/bot/v2/hook/"
 
 var tokenPattern = regexp.MustCompile(`^[A-Za-z0-9-]{8,128}$`)
 
-// Endpoint is a validated Feishu custom bot webhook.
+// Endpoint is where the cards go: a validated Feishu custom bot webhook, or
+// the group of the Workspace's own Feishu app.
 type Endpoint struct {
 	host, token string
+	app         *App
 }
+
+// App is a Feishu app (the one that answers the group commands) and the
+// group it posts to, by name or oc_ id.
+type App struct {
+	Lark             bool
+	ID, Secret, Chat string
+}
+
+// AppEndpoint posts as the app instead of a custom bot.
+func AppEndpoint(a App) Endpoint { return Endpoint{app: &a} }
 
 // TargetFingerprint returns a non-reversible SHA-256 hex digest binding a
 // delivery to its Workspace and webhook destination without exposing the token.
 func TargetFingerprint(ws string, ep Endpoint) string {
+	if ep.app != nil {
+		sum := sha256.Sum256([]byte(fmt.Sprintf("feishu-app-target/1|%s|%t|%s|%s", ws, ep.app.Lark, ep.app.ID, ep.app.Chat)))
+		return hex.EncodeToString(sum[:])
+	}
 	if ep.host == "" || ep.token == "" {
 		return ""
 	}
@@ -438,7 +454,10 @@ const MaxResponseBytes = 64 << 10
 // classifies every error without echoing the request URL.
 type HTTPSender struct {
 	Client *http.Client
-	Now    func() time.Time
+	// App posts the card of an AppEndpoint; card is the card itself,
+	// without the webhook envelope.
+	App func(ctx context.Context, app App, card map[string]any) error
+	Now func() time.Time
 }
 
 // NewHTTPSender returns a sender with a bounded timeout (proxy from the
@@ -453,6 +472,13 @@ func NewHTTPSender(timeout time.Duration) *HTTPSender {
 // Post sends card to ep. Note: Feishu HTTP webhook calls are not transactional
 // (not strictly exactly-once when response/timeout ambiguity happens).
 func (s *HTTPSender) Post(ctx context.Context, ep Endpoint, signSecret string, card map[string]any) error {
+	if ep.app != nil {
+		c, ok := card["card"].(map[string]any)
+		if s.App == nil || !ok {
+			return &DeliveryError{Code: "encode"}
+		}
+		return s.App(ctx, *ep.app, c)
+	}
 	if !webhookHosts[ep.host] || !tokenPattern.MatchString(ep.token) {
 		return &DeliveryError{Code: ErrWebhookInvalid}
 	}
@@ -480,7 +506,7 @@ func (s *HTTPSender) Post(ctx context.Context, ep Endpoint, signSecret string, c
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
 	resp, err := s.Client.Do(req)
 	if err != nil {
-		return classifyTransport(err)
+		return ClassifyTransport(err)
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, MaxResponseBytes))
@@ -531,13 +557,13 @@ func feishuResult(data []byte) error {
 	return &DeliveryError{Code: "feishu_" + strconv.Itoa(code)}
 }
 
-// classifyTransport separates errors that provably happened before the
+// ClassifyTransport separates errors that provably happened before the
 // request left this host (DNS, dial, TLS handshake, proxy CONNECT: safe to
 // retry) from everything else. A timeout, cancellation, reset or EOF after
 // the connection was established may follow a request Feishu already
 // received, so it is Uncertain and never retried automatically: internal
 // deduplication covers attempts, not external receipt.
-func classifyTransport(err error) error {
+func ClassifyTransport(err error) error {
 	var (
 		dnsErr  *net.DNSError
 		opErr   *net.OpError

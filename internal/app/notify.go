@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/feishubot"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
@@ -27,7 +28,11 @@ import (
 func (a *App) newNotify() {
 	var tr notify.Transport = notify.Refuse{}
 	if !a.Config.ShadowMode && a.Config.NotificationsEnabled {
-		tr = notify.NewHTTPSender(a.Config.NotifySendTimeout.D())
+		sender := notify.NewHTTPSender(a.Config.NotifySendTimeout.D())
+		sender.App = (&appSender{newAPI: func(lark bool, id, secret string) feishubot.API {
+			return feishubot.New(lark, id, secret, a.Config.NotifySendTimeout.D())
+		}}).post
+		tr = sender
 	}
 	var watch *notify.InternetWatch
 	if !a.Config.ShadowMode && a.Config.NotificationsEnabled {
@@ -142,7 +147,21 @@ func channelOf(agg wsconfig.Aggregate, ws string, sealer wsconfig.Sealer) (notif
 		rules.Enabled[c] = true
 	}
 	ch := notify.Channel{Mentions: f.Mentions, Language: f.Language, EventName: agg.Basics.EventName, Timezone: agg.Basics.Timezone, Rules: rules}
-	if !f.Enabled || len(f.Webhook) == 0 || len(wsconfig.ValidateNotification(f)) > 0 {
+	if !f.Enabled || len(wsconfig.ValidateNotification(f)) > 0 {
+		return ch, nil
+	}
+	if len(f.Webhook) == 0 {
+		// Without a webhook the app that answers the commands posts the
+		// alerts too (V1 needed one app only).
+		b := agg.Notifications.FeishuBot
+		if b == nil || !b.Enabled || len(wsconfig.ValidateFeishuBot(b)) > 0 {
+			return ch, nil
+		}
+		secret, ok, err := wsconfig.OpenField(sealer, ws, wsconfig.PathFeishuBotSecret, b.AppSecret)
+		if err != nil || !ok {
+			return ch, nil
+		}
+		ch.Enabled, ch.Endpoint = true, notify.AppEndpoint(notify.App{Lark: b.Lark, ID: b.AppID, Secret: secret, Chat: b.Chat})
 		return ch, nil
 	}
 	hook, ok, err := wsconfig.OpenField(sealer, ws, wsconfig.PathFeishuWebhook, f.Webhook)

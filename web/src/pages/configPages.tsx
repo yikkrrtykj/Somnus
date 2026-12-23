@@ -779,7 +779,11 @@ export function FeishuPage() {
   // Every category the choice was made against is kept with it, so a new
   // one that is turned off here stays off.
   const toggle = (c: string) => patch(at, { ...f, categories: on.includes(c) ? on.filter((x) => x !== c) : [...on, c], known_categories: [...CATEGORIES] });
-  const ready = getAt(applied, [...at, "enabled"]) === true && same(getAt(applied, at), saved) && !secrets.webhook && !secrets.sign;
+  // Without a webhook the app sends the alerts (channelOf in internal/app).
+  const byApp = f.enabled === true && !secretSet(body, "webhook") && !secrets.webhook && getAt(body, [...bot, "enabled"]) === true;
+  const chat = str(getAt(body, [...bot, "chat"]));
+  const ready =
+    getAt(applied, [...at, "enabled"]) === true && same(getAt(applied, at), saved) && !secrets.webhook && !secrets.sign && (!byApp || (same(getAt(applied, bot), getAt(body, bot)) && !secrets.bot));
   return (
     <>
       <Sec title={t("config.sec.feishu")} testId="cfg-sec-feishu">
@@ -808,6 +812,11 @@ export function FeishuPage() {
             ]}
           />
         </Row>
+        {byApp ? (
+          <p className="text-xs text-slate-400" data-testid="cfg-by-app">
+            {chat ? t("config.byApp", { chat }) : t("config.byAppNoChat")}
+          </p>
+        ) : null}
         <Row>
           <TextAt id="sustain_seconds" path={[...at, "sustain_seconds"]} label={t("config.field.sustain_seconds")} w="sm:w-40" half number placeholder={"10"} />
           <TextAt id="recover_seconds" path={[...at, "recover_seconds"]} label={t("config.field.recover_seconds")} w="sm:w-40" half number placeholder={t("config.recoverDefault")} />

@@ -160,7 +160,8 @@ sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor import-v1-incidents -conf
 
 - 分类独立：基础设施、选手 Ping（默认关闭外发）、AP ICMP、AP 控制器状态互不混同。
 - 持续 `sustain` 触发、`recover` 恢复，Unknown/Stale 不计入恢复并在超限后撤回；Webhook 仅限官方飞书/Lark HTTPS 域名，脱敏展示与审计。
-- **发送前栅栏与租约调度**：投递调度受并发上限、原子 lease 认领及恢复机制保护；每次真实 HTTP 外发前再次核验 Workspace 生命周期状态/代数（否则标记 `suppressed_lifecycle`）与目标 Webhook SHA-256 指纹（变更则标记 `suppressed_target_changed`）。
+- **用哪个发**：填了机器人 Webhook 就用 Webhook 发；没填、但打开了飞书应用（App ID、App Secret、群名），告警也由这个应用发到它所在的群，不用另建群机器人。
+- **发送前栅栏与租约调度**：投递调度受并发上限、原子 lease 认领及恢复机制保护；每次真实 HTTP 外发前再次核验 Workspace 生命周期状态/代数（否则标记 `suppressed_lifecycle`）与发送目标（Webhook，或应用加群）的 SHA-256 指纹（变更则标记 `suppressed_target_changed`）。
 - **不确定投递（`uncertain`）**：发生发送超时、中断取消或 HTTP 200 响应格式异常等已写出请求但回执不明场景时，系统记录为 `uncertain`，**绝不盲目自动重试导致重复告警**；恢复持久化内置脱离式短暂重试与降级钩子。
 - **多台同时断开**：设备、AP 和选手的卡片会等 5 秒；期间达到 5 个，合并成一张汇总卡片，恢复时也一样。外网线路和 AP 控制器的卡片不等待、不合并。事件列表里仍然逐条记录。
 

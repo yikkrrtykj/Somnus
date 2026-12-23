@@ -96,7 +96,8 @@ type UniFi struct {
 // Notification is the Workspace's Feishu channel and alert rules (V2.0-E
 // E3). Webhook (bot token or an allowed https URL) and SignSecret are
 // secrets ({"$secret": ...}). Alerts are evaluated and recorded whether or
-// not the channel is enabled; Enabled only controls delivery.
+// not the channel is enabled; Enabled only controls delivery. Without a
+// webhook the enabled FeishuBot app posts the cards to its group.
 type Notification struct {
 	Enabled    bool            `json:"enabled"`
 	Webhook    json.RawMessage `json:"webhook,omitempty"`

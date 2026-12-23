@@ -44,15 +44,24 @@ func (p *Poller) resolve(ctx context.Context) error {
 	if p.chatID != "" {
 		return nil
 	}
-	if IsChatID(p.Chat) {
-		p.chatID = p.Chat
-		return nil
+	id, err := ResolveChat(ctx, p.API, p.Chat)
+	if err == nil {
+		p.chatID = id
 	}
-	chats, err := p.API.Chats(ctx)
+	return err
+}
+
+// ResolveChat returns the oc_ id of chat, an id or the exact name of one
+// group the app is in.
+func ResolveChat(ctx context.Context, api API, chat string) (string, error) {
+	if IsChatID(chat) {
+		return chat, nil
+	}
+	chats, err := api.Chats(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
-	want := strings.TrimSpace(p.Chat)
+	want := strings.TrimSpace(chat)
 	var match []Chat
 	for _, c := range chats {
 		if c.ID != "" && strings.EqualFold(strings.TrimSpace(c.Name), want) {
@@ -61,12 +70,11 @@ func (p *Poller) resolve(ctx context.Context) error {
 	}
 	switch len(match) {
 	case 0:
-		return ErrChatNotFound
+		return "", ErrChatNotFound
 	case 1:
-		p.chatID = match[0].ID
-		return nil
+		return match[0].ID, nil
 	}
-	return ErrChatAmbiguous
+	return "", ErrChatAmbiguous
 }
 
 func (p *Poller) reserve(id string) bool {
