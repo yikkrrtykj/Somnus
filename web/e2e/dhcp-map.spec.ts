@@ -47,7 +47,7 @@ test("unknown: unread leases, exclusions, conflicts or ARP never show free", () 
   // positive evidence still shows while something else is unknown
   expect(addressState("10.0.0.9", { ...base, leased: new Set(["10.0.0.9"]), known: { ...ALL, arp: false } })).toBe("used");
   // an inactive (expired / selecting) lease is not a lease and not free
-  expect(addressState("10.0.0.9", { ...base, inactive: new Set(["10.0.0.9"]), known: ALL })).toBe("unknown");
+  expect(addressState("10.0.0.9", { ...base, inactive: new Set(["10.0.0.9"]), known: ALL })).toBe("inactive");
   expect(activeLease("Active")).toBe(true);
   expect(activeLease(undefined)).toBe(true);
   expect(activeLease("Selecting")).toBe(false);

@@ -60,6 +60,7 @@ const cellTone: Record<AddrState, string> = {
   excluded: "border-transparent bg-bg-2 text-slate-600 line-through",
   "reserved-used": "border-sky-400 bg-sky-600 font-semibold text-white",
   conflict: "border-state-critical bg-state-critical/30 text-white font-semibold",
+  inactive: "border-dotted border-slate-400 bg-transparent text-slate-300",
   unknown: "border-dashed border-slate-600 bg-transparent text-slate-500",
 };
 
@@ -145,7 +146,7 @@ function AddressMap({ p, leases, note }: { p: DHCPPool; leases: DHCPLeases | nul
         {poolBounds(p.range) ? t("live.dhcp.mapTooLarge", { n: MAP_LIMIT }) : t("live.dhcp.noRange")}
       </p>
     );
-  const count: Record<AddrState, number> = { pool: 0, used: 0, arp: 0, excluded: 0, "reserved-used": 0, conflict: 0, unknown: 0 };
+  const count: Record<AddrState, number> = { pool: 0, used: 0, arp: 0, excluded: 0, "reserved-used": 0, conflict: 0, inactive: 0, unknown: 0 };
   const cells = blocks.map((bl) => ({
     prefix: bl.prefix,
     cells: bl.ips.map((ip) => {
@@ -158,13 +159,14 @@ function AddressMap({ p, leases, note }: { p: DHCPPool; leases: DHCPLeases | nul
     const b = bind.get(ip);
     const a = arpBy.get(ip);
     const who = b ? [b.mac ?? b.client_id, b.expires].filter(Boolean).join(" · ") : a ? [a.mac, a.interface].filter(Boolean).join(" · ") : "";
-    const what = s === "unknown" && !leases ? t("live.dhcp.cell.wait") : s === "unknown" && inactive.has(ip) ? t("live.dhcp.cell.inactive") : t(`live.dhcp.cell.${s}` as "live.dhcp.cell.pool");
+    const what = s === "unknown" && !leases ? t("live.dhcp.cell.wait") : t(`live.dhcp.cell.${s}` as "live.dhcp.cell.pool");
     return `${ip} · ${what}${who ? ` · ${who}` : ""}`;
   };
   return (
     <section className="space-y-1" data-testid="dhcp-address-map" data-cells={JSON.stringify(count)}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-400">
-        {(["pool", "used", "arp", "excluded", "reserved-used", "conflict", "unknown"] as const).map((s) => (
+        {/* The last two are named only where the map has them. */}
+        {(["pool", "used", "arp", "excluded", "reserved-used", "conflict", "inactive", "unknown"] as const).filter((s) => count[s] > 0 || (s !== "inactive" && s !== "unknown")).map((s) => (
           <span key={s} className="inline-flex items-center gap-1">
             <i className={cn("inline-block h-2.5 w-2.5 rounded-sm border", cellTone[s])} aria-hidden />
             {t(`live.dhcp.legend.${s}` as "live.dhcp.legend.pool")}
@@ -207,8 +209,6 @@ function PoolDetail({ p, leases, cooling, left, note }: { p: DHCPPool; leases: D
   const ex = compressRanges(p.excluded_addresses ?? []);
   const cf = p.conflicts ?? [];
   const bindings = (leases?.bindings ?? []).filter((x) => inPool(x.ip));
-  const leased = new Set(bindings.map((x) => x.ip));
-  const arpOnly = (leases?.arp ?? []).filter((x) => inPool(x.ip) && !leased.has(x.ip) && x.age_minutes !== undefined);
   const num = (k: string, v: number) => (unknownOf(p, k) ? "—" : v);
   return (
     <section className="min-w-0 space-y-2 border-t border-bg-3 p-2" data-testid="dhcp-pool-detail" data-pool={p.name}>
@@ -250,8 +250,8 @@ function PoolDetail({ p, leases, cooling, left, note }: { p: DHCPPool; leases: D
       <AddressMap p={p} leases={leases} note={note} />
       {leases ? (
         <div>
-          <p className="text-slate-400" data-testid="dhcp-detail-leases" data-leases={bindings.length} data-arp-only={arpOnly.length}>
-            {t("live.dhcp.leasesInPool", { n: bindings.length })} · {t("live.dhcp.arpNoLease", { n: arpOnly.length })}
+          <p className="text-slate-400" data-testid="dhcp-detail-leases" data-leases={bindings.length}>
+            {t("live.dhcp.leasesInPool", { n: bindings.length })}
           </p>
           <LeaseTables l={{ ...leases, bindings, arp: (leases.arp ?? []).filter((x) => inPool(x.ip)) }} cooling={cooling} left={left} />
         </div>
