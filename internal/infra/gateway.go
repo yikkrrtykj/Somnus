@@ -315,10 +315,12 @@ type GatewayResult struct {
 	ValidSamples        int      `json:"valid_samples"`
 	ScrapeFailures      int      `json:"scrape_failures"`
 	ConsecutiveFailures int      `json:"consecutive_failures"`
-	WindowSeconds       int      `json:"window_seconds"`
-	IntervalSeconds     float64  `json:"interval_seconds"`
-	SampleAt            *string  `json:"sample_at"`
-	Source              string   `json:"source"`
+	// Answered: some probe of the window succeeded.
+	Answered        bool    `json:"-"`
+	WindowSeconds   int     `json:"window_seconds"`
+	IntervalSeconds float64 `json:"interval_seconds"`
+	SampleAt        *string `json:"sample_at"`
+	Source          string  `json:"source"`
 }
 
 // ComputeGateways computes every target. fetchErr maps a job to the
@@ -453,7 +455,8 @@ func ComputeGateways(ts []GatewayTarget, series []Series, fetchErr map[string]st
 				failed++
 			}
 		}
-		if t.Silent && pv == 0 && failed == r.ValidSamples {
+		r.Answered = failed < r.ValidSamples
+		if t.Silent && pv == 0 && !r.Answered {
 			// It is no fault and no gap either: it leaves the counts.
 			r.Key, r.Reachability = false, Unknown
 			finish(ReasonNeverAnswered)

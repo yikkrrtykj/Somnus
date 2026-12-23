@@ -58,6 +58,10 @@ func (a *App) collectEnv() collect.Env {
 	return env
 }
 
+// firewallCredential is the credential the firewall page writes when the
+// firewall has a community of its own (web/src/pages/devices.ts).
+const firewallCredential = "v1-snmp-firewall"
+
 // exporterAuths reads the typed communities of the managed configurations.
 func (a *App) exporterAuths(managed map[string]wsconfig.Managed) (map[string]exporterAuth, map[string]snmpAuths) {
 	auths, byWS := map[string]exporterAuth{}, map[string]snmpAuths{}
@@ -104,6 +108,11 @@ func (a *App) exporterAuths(managed map[string]wsconfig.Managed) (map[string]exp
 		}
 		if !haveFirewall {
 			s.firewall = s.rest
+			// Members without a shared address are not polled for their
+			// inventory, so no target names what the firewall page set.
+			if own := names[firewallCredential]; own != "" {
+				s.firewall = own
+			}
 		}
 		if !haveRest {
 			s.rest = s.firewall
@@ -120,7 +129,8 @@ type exporterAuthFile struct {
 	client   *http.Client
 	loaded   []byte // what the exporter last confirmed
 	// known are the auths a target may name: those the exporter confirmed,
-	// or, after a restart of this service, those of the file it started with.
+	// or, after a restart of this service, those of the file it started with
+	// unless that file was never confirmed.
 	known map[string]bool
 	// started is the file as this service found it.
 	started []byte
@@ -168,11 +178,15 @@ func (f *exporterAuthFile) apply(ctx context.Context, auths map[string]exporterA
 	}
 	if err != nil || !bytes.Equal(have, body) {
 		// From here the file and the exporter differ until it confirms.
+		// The mark says so to a service that is started in between.
 		f.loaded, f.started = nil, nil
+		if err := writePrivate(f.unconfirmed(), nil); err != nil {
+			return err
+		}
 		if err := writePrivate(f.path, body); err != nil {
 			return err
 		}
-	} else if f.known == nil {
+	} else if _, err := os.Lstat(f.unconfirmed()); f.known == nil && errors.Is(err, os.ErrNotExist) {
 		f.known, f.started = names, body
 	}
 	if f.known == nil {
@@ -191,9 +205,14 @@ func (f *exporterAuthFile) apply(ctx context.Context, auths map[string]exporterA
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("snmp exporter refused the reload (status %d)", resp.StatusCode)
 	}
+	if err := os.Remove(f.unconfirmed()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	f.loaded, f.known = body, names
 	return nil
 }
+
+func (f *exporterAuthFile) unconfirmed() string { return f.path + ".unconfirmed" }
 
 // writePrivate replaces path with a file only the service user reads.
 func writePrivate(path string, body []byte) error {

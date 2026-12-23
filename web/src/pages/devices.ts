@@ -233,7 +233,8 @@ const FIREWALL_CREDENTIAL = "v1-snmp-firewall";
 export function snmpCredential(body: Obj, of: "switch" | "firewall"): string {
   const { collection, targets } = parts(body);
   const used = (firewall: boolean) => str(targets.find((t) => (t.kind === "firewall") === firewall && str(t.credential))?.credential);
-  if (of === "firewall" && used(true)) return used(true);
+  // Members without a shared address have no polled device to name theirs.
+  if (of === "firewall" && (used(true) || isObj(obj(collection.credentials)[FIREWALL_CREDENTIAL]))) return used(true) || FIREWALL_CREDENTIAL;
   return str(obj(collection.discovery).credential) || used(false) || (Object.keys(obj(collection.credentials)).find((c) => !c.includes("firewall")) ?? DEFAULT_CREDENTIAL);
 }
 

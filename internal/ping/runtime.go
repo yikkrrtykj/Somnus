@@ -1231,7 +1231,8 @@ func (r *Runtime) markAnswered(ws string, results []Result) {
 	}
 	var up []infra.GatewayTarget
 	for _, x := range results {
-		if x.Origin == OriginConfigured && x.Reachability == "up" && (x.Group == GroupFirewallVIP || x.Group == GroupFirewallUnit || x.Group == GroupISP) {
+		// An answer anywhere in the window counts, not only the newest probe.
+		if x.Origin == OriginConfigured && x.Answered && (x.Group == GroupFirewallVIP || x.Group == GroupFirewallUnit || x.Group == GroupISP) {
 			up = append(up, infra.GatewayTarget{Job: x.Job, Address: x.Address})
 		}
 	}
