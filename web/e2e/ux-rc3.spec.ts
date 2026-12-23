@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { ApiError } from "../src/lib/api";
 import { dhcpCooldownUntil, secondsLeft } from "../src/lib/cooldown";
-import { kioskFailure, kioskRetryDelay } from "../src/lib/kiosk";
+import { kioskFailure, kioskLink, kioskRetryDelay, kioskScreen, readKioskLink, withoutTokens } from "../src/lib/kiosk";
 import { ACCENT, DOWN, INK, STATE, UP } from "../src/lib/palette";
 import { screenWorkspace } from "../src/lib/screen";
 import { liveSelection } from "../src/lib/select";
@@ -102,4 +102,20 @@ test("canvas colours are the values of the stylesheet", () => {
   const css = readFileSync("tailwind.config.js", "utf8");
   for (const [state, colour] of Object.entries(STATE)) if (state !== "normal") expect(css, state).toContain(`${state}: "${colour}"`);
   for (const colour of [ACCENT, DOWN, UP, INK.page, INK.raised, INK.line, INK.text, INK.soft, INK.quiet, INK.faint]) expect(css).toContain(`"${colour}"`);
+});
+
+test("Screen links: the address names the screen, and a link opens only its own screens", () => {
+  const url = new URL(kioskLink("http://192.0.2.10:18090/", "tok_-1", "infra"));
+  expect(url.search).toBe("");
+  expect(readKioskLink(url.hash)).toEqual({ token: "tok_-1", screen: "infra" });
+  // The links issued before there was a choice.
+  expect(readKioskLink("#kiosk=tok_-1")).toEqual({ token: "tok_-1", screen: null });
+  expect(readKioskLink("#kiosk=tok_-1&screen=admin")).toEqual({ token: "tok_-1", screen: null });
+  expect(readKioskLink("#/infra")).toBeNull();
+  expect(kioskScreen("/screen/ping", ["infra", "ping"])).toBe("ping");
+  expect(kioskScreen("/screen/tournament", ["infra", "ping"])).toBe("infra");
+  expect(kioskScreen("/infra", ["tournament"])).toBe("tournament");
+  expect(kioskScreen("/screen/ping", undefined)).toBe("tournament");
+  expect(withoutTokens("addr-0123456789ab")).toBe("");
+  expect(withoutTokens("192.0.2.1")).toBe("192.0.2.1");
 });

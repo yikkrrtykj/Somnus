@@ -3,20 +3,25 @@ import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, WifiOff } from "lucide-react";
 import { api, setCsrf, type Principal } from "@/lib/api";
-import { kioskFailure, kioskRetryDelay, type KioskFailure } from "@/lib/kiosk";
+import { kioskFailure, kioskRetryDelay, kioskScreen, readKioskLink, type KioskFailure } from "@/lib/kiosk";
 import { useSession } from "@/lib/session";
+import { cn } from "@/lib/utils";
 import { isLanguage } from "@/i18n";
 import { useStage } from "@/live/tournament";
-import { TimeProvider } from "@/proto/time";
+import { ScaleContext, useScreenScale } from "@/proto/scale";
+import { TimeProvider, useHashRoute } from "@/proto/time";
 import { TournamentScreen } from "@/proto/views/Bigscreen";
+import { InfraWall } from "@/proto/views/InfraWall";
+import { PingView } from "@/proto/views/Ping";
 
 // The kiosk token travels in the URL fragment (never sent to the server or
-// logged by proxies) and is removed from the address bar after reading.
+// logged by proxies) and is removed from the address bar after reading;
+// which screen it opens stays there, so a reload shows the same one.
 export function kioskToken(): string | null {
-  const m = /^#kiosk=([A-Za-z0-9_\-.~]+)$/.exec(window.location.hash);
-  if (!m) return null;
-  history.replaceState(null, "", window.location.pathname + window.location.search);
-  return m[1] ?? null;
+  const link = readKioskLink(window.location.hash);
+  if (!link) return null;
+  history.replaceState(null, "", window.location.pathname + window.location.search + (link.screen ? `#/screen/${link.screen}` : ""));
+  return link.token;
 }
 
 // C11: the big screen's language is its own configuration (bigscreen
@@ -55,9 +60,14 @@ export function KioskPage({ token }: { token?: string }) {
     // exchange.reset is stable; submittedAt marks each new failed attempt.
   }, [token, exchangeFailure, exchange.submittedAt]);
   const ws = session.data?.kind === "kiosk" ? session.data.bindings[0]?.workspace_id : undefined;
+  const kind = kioskScreen(useHashRoute().path, session.data?.screens);
+  // The infrastructure and Ping screens grow with the display, as in the
+  // console.
+  const scale = useScreenScale(!!ws && kind !== "tournament");
   // D-R04: the same stage projection as every tournament screen (refetched,
   // so an Apply reaches the Kiosk without a reload); seats from the
-  // Kiosk-safe tournament projection. No sample data, no addresses.
+  // Kiosk-safe tournament projection. No sample data, no addresses on any
+  // of the screens.
   const screen = useStage(ws);
   useEffect(() => {
     const l = screen.data?.language;
@@ -71,13 +81,15 @@ export function KioskPage({ token }: { token?: string }) {
   // The big screen: read only (the kiosk principal cannot write, enforced
   // by the server), LIVE only, in the screen's configured language.
   return (
-    <div className="flex h-screen flex-col overflow-hidden max-md:overflow-y-auto" data-testid="kiosk">
+    <div className={cn("flex h-screen flex-col overflow-hidden", kind === "tournament" ? "max-md:overflow-y-auto" : "overflow-y-auto")} data-testid="kiosk" data-screen={kind}>
       {screen.data ? (
         // RC.4 D1: the event name only (in the screen header): no way back,
         // no controls.
-        <div className="md:min-h-0 md:flex-1" data-testid="kiosk-screen" data-language={screen.data.language}>
+        <div className={kind === "tournament" ? "md:min-h-0 md:flex-1" : undefined} data-testid="kiosk-screen" data-language={screen.data.language}>
           <TimeProvider locked>
-            <TournamentScreen ws={ws} kiosk />
+            <ScaleContext.Provider value={scale}>
+              {kind === "tournament" ? <TournamentScreen ws={ws} kiosk /> : kind === "ping" ? <PingView ws={ws} screen /> : <InfraWall ws={ws} title={screen.data.workspace_name} />}
+            </ScaleContext.Provider>
           </TimeProvider>
         </div>
       ) : (

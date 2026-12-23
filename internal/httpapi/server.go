@@ -65,6 +65,18 @@ type Route struct {
 	// Stream routes (SSE) are not bounded by RequestTimeout; they bound
 	// each write instead and end on revocation or shutdown.
 	Stream bool
+	// Screens, when set, are the kiosk screens that need the route: a kiosk
+	// reads it only with a credential for one of them, whatever its Action.
+	// Users go by Action alone.
+	Screens []string
+}
+
+// allows is the authorisation decision for a Workspace route.
+func (route Route) allows(p auth.Principal, ws string) bool {
+	if p.Kind == "kiosk" && len(route.Screens) > 0 {
+		return p.CanScreen(ws, route.Screens...)
+	}
+	return p.Can(route.Action, ws)
 }
 
 // Deps are the services the API uses.
@@ -474,7 +486,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request, route Route, rc 
 			s.deny(r, rc, route, "no binding")
 			return apperr.New(apperr.CodeNotFound, "workspace not found")
 		}
-		if !principal.Can(route.Action, rc.ws) {
+		if !route.allows(principal, rc.ws) {
 			s.deny(r, rc, route, "action not granted")
 			return apperr.New(apperr.CodeForbidden, "not allowed")
 		}

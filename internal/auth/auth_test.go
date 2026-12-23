@@ -198,16 +198,16 @@ func TestKioskCredentialLifecycle(t *testing.T) {
 	viewerSession, _ := svc.Login(ctx, "viewer", "correct horse battery", "c")
 	viewer, _ := svc.Authenticate(ctx, viewerSession.Token)
 
-	if _, err := svc.IssueKiosk(ctx, viewer, "ws-a", time.Hour); !apperr.Is(err, apperr.CodeForbidden) {
+	if _, err := svc.IssueKiosk(ctx, viewer, "ws-a", auth.KioskRequest{TTL: time.Hour}); !apperr.Is(err, apperr.CodeForbidden) {
 		t.Fatalf("viewer issued kiosk credential: %v", err)
 	}
-	if _, err := svc.IssueKiosk(ctx, op, "ws-b", time.Hour); !apperr.Is(err, apperr.CodeForbidden) {
+	if _, err := svc.IssueKiosk(ctx, op, "ws-b", auth.KioskRequest{TTL: time.Hour}); !apperr.Is(err, apperr.CodeForbidden) {
 		t.Fatalf("operator issued kiosk for another workspace: %v", err)
 	}
-	if _, err := svc.IssueKiosk(ctx, op, "ws-a", 48*time.Hour); !apperr.Is(err, apperr.CodeBadRequest) {
+	if _, err := svc.IssueKiosk(ctx, op, "ws-a", auth.KioskRequest{TTL: 48 * time.Hour}); !apperr.Is(err, apperr.CodeBadRequest) {
 		t.Fatalf("over-long kiosk ttl accepted: %v", err)
 	}
-	cred, err := svc.IssueKiosk(ctx, op, "ws-a", 2*time.Hour)
+	cred, err := svc.IssueKiosk(ctx, op, "ws-a", auth.KioskRequest{TTL: 2 * time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestKioskCredentialLifecycle(t *testing.T) {
 	if _, err := svc.ExchangeKiosk(ctx, cred.Token, "tv-1"); err == nil {
 		t.Fatal("revoked kiosk credential exchanged")
 	}
-	expiring, _ := svc.IssueKiosk(ctx, op, "ws-a", time.Hour)
+	expiring, _ := svc.IssueKiosk(ctx, op, "ws-a", auth.KioskRequest{TTL: time.Hour})
 	c.advance(61 * time.Minute)
 	if _, err := svc.ExchangeKiosk(ctx, expiring.Token, "tv-2"); err == nil {
 		t.Fatal("expired kiosk credential exchanged")
@@ -294,7 +294,7 @@ func TestKioskSessionLastsAsLongAsItsCredential(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cred, err := svc.IssueKiosk(ctx, admin, "ws-a", 3*24*time.Hour)
+	cred, err := svc.IssueKiosk(ctx, admin, "ws-a", auth.KioskRequest{TTL: 3 * 24 * time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}

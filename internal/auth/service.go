@@ -328,7 +328,10 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 			return err
 		}
 		found = true
-		p.Bindings, err = loadBindings(ctx, tx, p.ID, p.Bindings)
+		if p.Bindings, err = loadBindings(ctx, tx, p.ID, p.Bindings); err != nil {
+			return err
+		}
+		p.Screens, err = loadScreens(ctx, tx, p.Kind, p.ID)
 		return err
 	})
 	if err != nil {
@@ -405,6 +408,9 @@ func (s *Service) loadPrincipal(ctx context.Context, id string) (Principal, erro
 	if p.Bindings, err = loadBindings(ctx, s.store.Reader(), id, p.Bindings); err != nil {
 		return Principal{}, err
 	}
+	if p.Screens, err = loadScreens(ctx, s.store.Reader(), p.Kind, id); err != nil {
+		return Principal{}, err
+	}
 	return p, nil
 }
 
@@ -433,22 +439,24 @@ type KioskCredential struct {
 	ID        string    `json:"id"`
 	Token     string    `json:"token"`
 	Workspace string    `json:"workspace_id"`
+	Screens   []string  `json:"screens"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
 // IssueKiosk creates a kiosk credential bound to one Workspace and the
-// bigscreen projection. The actor must hold kiosk.manage on ws.
-func (s *Service) IssueKiosk(ctx context.Context, actor Principal, ws string, ttl time.Duration) (KioskCredential, error) {
+// screens it names. The actor must hold kiosk.manage on ws.
+func (s *Service) IssueKiosk(ctx context.Context, actor Principal, ws string, req KioskRequest) (KioskCredential, error) {
 	if !actor.Can(ActionKioskManage, ws) {
 		return KioskCredential{}, apperr.New(apperr.CodeForbidden, "not allowed to manage kiosk credentials")
 	}
-	if ttl <= 0 || ttl > s.opts.KioskMaxTTL {
-		return KioskCredential{}, apperr.New(apperr.CodeBadRequest, "kiosk ttl must be positive and within the configured maximum")
+	name, screens, err := req.check(s.opts.KioskMaxTTL)
+	if err != nil {
+		return KioskCredential{}, err
 	}
 	now := s.now()
-	cred := KioskCredential{ID: newID("kio"), Token: NewToken(), Workspace: ws, ExpiresAt: now.Add(ttl)}
+	cred := KioskCredential{ID: newID("kio"), Token: NewToken(), Workspace: ws, Screens: screens, ExpiresAt: now.Add(req.TTL)}
 	principal := newID("kpr")
-	err := s.store.Write(ctx, func(tx *sql.Tx) error {
+	err = s.store.Write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO principals (id, kind, created_at) VALUES (?, 'kiosk', ?)`, principal, stamp(now)); err != nil {
 			return err
 		}
@@ -459,11 +467,12 @@ func (s *Service) IssueKiosk(ctx context.Context, actor Principal, ws string, tt
 			}
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO kiosk_tokens (id, principal_id, token_hash, workspace_id, projection, issued_by, issued_at, expires_at)
-			VALUES (?, ?, ?, ?, 'bigscreen', ?, ?, ?)`, cred.ID, principal, TokenHash(cred.Token), ws, actor.ID, stamp(now), stamp(cred.ExpiresAt)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO kiosk_tokens (id, principal_id, token_hash, workspace_id, projection, issued_by, issued_at, expires_at, screens, name)
+			VALUES (?, ?, ?, ?, 'bigscreen', ?, ?, ?, ?, ?)`, cred.ID, principal, TokenHash(cred.Token), ws, actor.ID, stamp(now), stamp(cred.ExpiresAt),
+			strings.Join(screens, ","), name); err != nil {
 			return err
 		}
-		return appendAudit(ctx, tx, now, actor.ID, ws, "kiosk.issue", cred.ID, "success", map[string]any{"expires_at": stamp(cred.ExpiresAt)})
+		return appendAudit(ctx, tx, now, actor.ID, ws, "kiosk.issue", cred.ID, "success", map[string]any{"expires_at": stamp(cred.ExpiresAt), "screens": screens})
 	})
 	return cred, err
 }
@@ -495,7 +504,7 @@ func (s *Service) RevokeKiosk(ctx context.Context, actor Principal, workspaceID,
 }
 
 // ExchangeKiosk trades a kiosk credential (sent in a request body, never a
-// URL) for a session, no longer than the credential itself, limited to the bigscreen projection. Kiosk
+// URL) for a session, no longer than the credential itself, limited to the screens it names. Kiosk
 // failures use their own client limiter and never affect user logins.
 func (s *Service) ExchangeKiosk(ctx context.Context, token, client string) (Session, error) {
 	now := s.now()

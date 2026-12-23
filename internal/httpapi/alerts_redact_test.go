@@ -33,6 +33,15 @@ func TestViewerAlertEventsHideAddressEverywhere(t *testing.T) {
 	if !strings.Contains(string(b), "evt-00001") || !strings.Contains(string(b), `"group":"core"`) {
 		t.Fatalf("redaction dropped the rest of the event: %s", b)
 	}
+	// The infrastructure screen without a login: which device and since when.
+	op := e.login("oper")
+	cred := data(op.do("POST", "/api/v2/workspaces/demo/kiosk-credentials", map[string]any{"ttl_seconds": 60, "screens": []string{"infra"}}, 201, "X-CSRF-Token", op.csrf))
+	tv := &client{env: e}
+	tv.do("POST", "/api/v2/auth/kiosk", map[string]any{"token": cred["token"]}, 200)
+	b, _ = json.Marshal(tv.do("GET", "/api/v2/workspaces/demo/alerts", nil, 200))
+	if !strings.Contains(string(b), `"key":"infra:infra-core-ping|addr-`) || !strings.Contains(string(b), "2026-01-01T00:00:00Z") || strings.Contains(string(b), "timeout") || strings.Contains(string(b), "192.0.2.77") {
+		t.Fatalf("screen alerts: %s", b)
+	}
 	b, _ = json.Marshal(e.login("root").do("GET", "/api/v2/workspaces/demo/alerts", nil, 200))
 	if !strings.Contains(string(b), "192.0.2.77") {
 		t.Fatalf("root should see the address: %s", b)

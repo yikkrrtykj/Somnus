@@ -68,6 +68,7 @@ func (s *Server) baseRoutes() []Route {
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/snapshot", Scope: ScopeWorkspace, Action: auth.ActionSnapshotRead, Handler: s.snapshot},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/infra", Scope: ScopeWorkspace, Action: auth.ActionSnapshotRead, Handler: s.infra},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/projections/bigscreen", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Handler: s.bigscreen},
+		{Method: "GET", Path: "/api/v2/workspaces/{ws}/kiosk-credentials", Scope: ScopeWorkspace, Action: auth.ActionKioskManage, Handler: s.listKiosks},
 		{Method: "POST", Path: "/api/v2/workspaces/{ws}/kiosk-credentials", Scope: ScopeWorkspace, Action: auth.ActionKioskManage, Handler: s.issueKiosk},
 		{Method: "DELETE", Path: "/api/v2/workspaces/{ws}/kiosk-credentials/{id}", Scope: ScopeWorkspace, Action: auth.ActionKioskManage, Handler: s.revokeKiosk},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/metrics/{template}", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: s.metrics},
@@ -369,7 +370,18 @@ func (s *Server) bigscreen(w http.ResponseWriter, r *http.Request, rc *requestCo
 }
 
 type kioskIssueRequest struct {
-	TTLSeconds int `json:"ttl_seconds"`
+	Name       string   `json:"name"`
+	Screens    []string `json:"screens"`
+	TTLSeconds int      `json:"ttl_seconds"`
+}
+
+func (s *Server) listKiosks(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
+	list, err := s.deps.Auth.ListKiosks(r.Context(), rc.principal, rc.ws)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, envelope{Data: list, Meta: &listMeta{Count: len(list), Source: "sqlite", AsOf: now()}})
+	return nil
 }
 
 func (s *Server) issueKiosk(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
@@ -377,7 +389,8 @@ func (s *Server) issueKiosk(w http.ResponseWriter, r *http.Request, rc *requestC
 	if err := decodeJSON(r, w, &req); err != nil {
 		return err
 	}
-	return reply(s.deps.Auth.IssueKiosk(r.Context(), rc.principal, rc.ws, time.Duration(req.TTLSeconds)*time.Second)).send(w, http.StatusCreated)
+	return reply(s.deps.Auth.IssueKiosk(r.Context(), rc.principal, rc.ws, auth.KioskRequest{
+		Name: req.Name, Screens: req.Screens, TTL: time.Duration(req.TTLSeconds) * time.Second})).send(w, http.StatusCreated)
 }
 
 func (s *Server) revokeKiosk(w http.ResponseWriter, r *http.Request, rc *requestContext) error {

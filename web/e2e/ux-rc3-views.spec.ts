@@ -126,3 +126,40 @@ test("fullscreen infra and Ping screens grow with a 4K display", async ({ browse
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe("16px");
   await close();
 });
+
+test("Screen links: made in the console, opened without a login, revoked at once", async ({ browser }) => {
+  const { page, close } = await signedIn(browser, { width: 1920, height: 1080 });
+  await setPrefs(page, { current_workspace: "demo" });
+  await page.reload();
+  await page.getByTestId("top-screens").click();
+  await page.getByTestId("top-screen-links").click();
+  await page.getByTestId("screen-links-pick-tournament").uncheck();
+  await page.getByTestId("screen-links-name").fill("机房");
+  await page.getByTestId("screen-links-create").click();
+  await expect(page.getByTestId("screen-link-tournament")).toHaveCount(0);
+  const link = await page.getByTestId("screen-link-ping").inputValue();
+  await expect(page.getByTestId("screen-links-list")).toContainText("机房");
+
+  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1920, height: 1080 } });
+  const tv = await ctx.newPage();
+  await tv.goto(link);
+  await expect(tv.getByTestId("kiosk")).toHaveAttribute("data-screen", "ping");
+  await expect(tv.getByTestId("kiosk-screen")).toBeVisible();
+  expect(tv.url()).not.toContain("kiosk=");
+  // The other screen of the same link, and never one it does not name.
+  await tv.goto("/#/screen/infra");
+  await expect(tv.getByTestId("kiosk")).toHaveAttribute("data-screen", "infra");
+  await tv.reload();
+  await expect(tv.getByTestId("kiosk")).toHaveAttribute("data-screen", "infra");
+  await expect(tv.locator("body")).not.toContainText(/addr-[0-9a-f]{12}|\b10\.99\.\d+\.\d+\b/);
+  await tv.goto("/#/screen/tournament");
+  await expect(tv.getByTestId("kiosk")).toHaveAttribute("data-screen", "infra");
+  expect((await tv.request.get("/api/v2/workspaces/demo/config")).status()).toBe(403);
+
+  await page.locator("[data-testid^=screen-links-revoke-]").first().click();
+  await page.locator("[data-testid^=screen-links-revoke-]").first().click();
+  await expect(page.getByTestId("screen-link-ping")).toHaveCount(0);
+  await expect(tv.getByTestId("kiosk-notice")).toHaveAttribute("data-failure", "invalid", { timeout: 20_000 });
+  await ctx.close();
+  await close();
+});

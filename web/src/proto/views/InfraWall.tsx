@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, type Workspace } from "@/lib/api";
 import { DOWN, UP } from "@/lib/palette";
+import { withoutTokens } from "@/lib/kiosk";
 import { cn } from "@/lib/utils";
 import { useAlerts } from "@/live/alerts";
 import { align, dash, neverAnswered, okValue, pingState, reachState, type BCItem, type Direction, type InfraView as InfraBody, type PingView, type WanLine } from "@/live/infra";
@@ -21,7 +22,9 @@ import { deviceRows, rowState, type DeviceRow } from "./Infra";
 // the gateways and servers below. What is down keeps the size of its
 // neighbours but stands first, in red, with its address and since when.
 // Nothing here is clicked, searched or paged. The console opens on the same
-// screen below its top bar (framed); a phone lists the devices first.
+// screen below its top bar (framed); a phone lists the devices first. title:
+// the event name for a screen without a login, which may not list the events. title:
+// the event name, given by a reader who may not list the events (Kiosk).
 
 
 interface Cell {
@@ -82,14 +85,14 @@ const COLUMNS: Record<number, string> = { 1: "", 2: "lg:grid-cols-2", 3: "lg:gri
 // One list row at scale 1, in pixels.
 const ROW_HEIGHT = 43;
 
-export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
+export function InfraWall({ ws, framed, title }: { ws?: string; framed?: boolean; title?: string }) {
   const { t } = useTranslation();
   const en = useEnum();
   const now = useNow();
   const live = useLive(ws);
   const iv = domainView<InfraBody>(live, "infra", now);
   const pv = domainView<PingView>(live, "ping", now);
-  const names = useQuery({ queryKey: ["workspaces"], queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/v2/workspaces", undefined, signal) });
+  const names = useQuery({ queryKey: ["workspaces"], enabled: title === undefined, queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/v2/workspaces", undefined, signal) });
   const s = iv.body?.snapshot;
   const devices = useMemo(() => deviceRows(pv.body, s), [pv.body, s]);
   // All open alerts: the longest outage is the oldest event.
@@ -217,7 +220,7 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
     <div className="flex flex-1 flex-col gap-3 p-3" data-testid="view-infra" data-status={iv.status}>
       <header className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-1">
         {/* The console's top bar names the event already. */}
-        {framed ? null : <h1 className="text-[1.75rem] font-semibold text-slate-50">{names.data?.find((w) => w.id === ws)?.name ?? ""}</h1>}
+        {framed ? null : <h1 className="text-[1.75rem] font-semibold text-slate-50">{title ?? names.data?.find((w) => w.id === ws)?.name ?? ""}</h1>}
         {cells.length ? <span className="text-sm text-slate-400">{t("proto.wall.window")}</span> : null}
         {notices.map((n) => (
           <span key={n.id} className={cn("text-lg font-semibold", stateText[n.state])} data-testid={`wall-notice-${n.id}`}>
@@ -343,7 +346,7 @@ function Switches({ rows, room, downSince, loaded, ap }: { rows: Row[]; room: nu
             <li key={r.key} className="flex min-w-0 items-center gap-x-2.5 border-t border-bg-3 bg-state-critical/15 max-md:flex-wrap px-2 py-[0.4375rem] text-lg font-semibold text-state-critical" data-testid={r.testId} data-state={r.state}>
               <Dot state={r.state} />
               <span className="min-w-0 truncate">{r.name}</span>
-              <span className="shrink-0 font-normal tabular-nums text-slate-200">{dash(r.address)}</span>
+              <span className="shrink-0 font-normal tabular-nums text-slate-200">{dash(withoutTokens(r.address))}</span>
               <span className="ml-auto shrink-0 tabular-nums"><Outage since={downSince(r.pingKey)} /></span>
             </li>
           ))}
@@ -406,7 +409,7 @@ function Gateways({ rows, room, downSince, firstFirewall }: { rows: Row[]; room:
                     <Dot state={r.state} />
                     <span className="min-w-0 truncate">{r.name}</span>
                     {r.role ? <span className="shrink-0 text-sm font-normal text-slate-400">{r.role}</span> : null}
-                    {down ? <span className="shrink-0 text-sm font-normal tabular-nums text-slate-200">{dash(r.address)}</span> : null}
+                    {down ? <span className="shrink-0 text-sm font-normal tabular-nums text-slate-200">{dash(withoutTokens(r.address))}</span> : null}
                     {!down && r.note ? <span className="shrink-0 text-sm font-normal text-state-degraded">{r.note}</span> : null}
                   </span>
                 </td>
