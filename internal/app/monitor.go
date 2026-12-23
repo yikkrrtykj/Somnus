@@ -90,7 +90,7 @@ func (a *App) applyMonitorFile(ctx context.Context) {
 			keepPrevious(c.WorkspaceID)
 			continue
 		}
-		keep = append(keep, a.withCustomPings(a.withFoundPings(c)))
+		keep = append(keep, a.withCustomPings(a.withFoundLines(ctx, a.withFoundPings(c))))
 		pcfgs[c.WorkspaceID] = pc
 		tcfgs[c.WorkspaceID] = tc
 		configured["ping"][c.WorkspaceID] = !foundOnly[c.WorkspaceID]
@@ -156,6 +156,9 @@ func (a *App) applyMonitorFile(ctx context.Context) {
 // runMonitor applies the monitor file at start and every reload interval
 // and runs the Ping refresher until ctx ends.
 func (a *App) runMonitor(ctx context.Context) {
+	if a.Infra != nil {
+		a.applyInfraFile(ctx) // the Ping plan includes the found WAN lines
+	}
 	a.applyMonitorFile(ctx)
 	// Shutdown waits for these: the final checkpoint and Store.Close
 	// follow this function's return, and a refresher still writing then

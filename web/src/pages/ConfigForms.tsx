@@ -1,8 +1,8 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { communityState, follow, setFirewallVIP, snmpCredential, switchEntries } from "./devices";
+import { communityState, follow, lineRows, setFirewallVIP, setLineRows, setLineSearch, snmpCredential, switchEntries } from "./devices";
 
 // UI-R2-F (O10): structured forms over the configuration draft. Every form
 // edits the draft body (the same JSON the transaction saves, diffs,
@@ -129,6 +129,32 @@ export function Lines({ body, patch, path, label, hint, testId, rows = 4, disabl
   );
 }
 
+// WordList: a short list of words on one line, parted by commas.
+export function WordList({ body, patch, path, label, hint, placeholder, testId, disabled }: FormProps & { path: Path; label: string; hint?: ReactNode; placeholder?: string; testId?: string }) {
+  const words = (s: string) => s.split(/[\s,;\uff0c\u3001\uff1b]+/).filter(Boolean);
+  const v = getAt(body, path);
+  const saved = Array.isArray(v) ? v.map(str).join(", ") : "";
+  const [typed, setTyped] = useState<string | null>(null);
+  return (
+    <Field label={label} hint={hint} wide>
+      <input
+        className={input}
+        // The text as typed, so a comma can be typed before the next word.
+        value={typed ?? saved}
+        placeholder={placeholder}
+        disabled={disabled}
+        onChange={(e) => {
+          setTyped(e.target.value);
+          const xs = words(e.target.value);
+          patch(path, xs.length ? xs : undefined);
+        }}
+        onBlur={() => setTyped(null)}
+        data-testid={testId}
+      />
+    </Field>
+  );
+}
+
 export interface Column {
   key: string;
   label: string;
@@ -142,25 +168,26 @@ export interface Column {
 // only: the table edits the rows it matches and keeps the others as they
 // are (RC.4 E3: the game servers are the "server" gateways); orderable:
 // rows can be moved (the order is the order they are shown in).
-export function Table({
-  body,
-  patch,
-  path,
-  columns,
-  testId,
-  emptyText,
-  newRow,
-  disabled,
-  only,
-  orderable,
-}: FormProps & { path: Path; columns: Column[]; testId: string; emptyText: string; newRow: Obj; only?: (r: Obj) => boolean; orderable?: boolean }) {
-  const { t } = useTranslation();
+export function Table({ body, patch, path, only, ...table }: FormProps & { path: Path; only?: (r: Obj) => boolean } & Omit<TableProps, "rows" | "setRows">) {
   const all = arr(getAt(body, path));
   const rows = only ? all.filter(only) : all;
-  const setRows = (next: Obj[]) => {
-    const merged = only ? [...all.filter((r) => !only(r)), ...next] : next;
-    patch(path, merged);
-  };
+  return <EditTable {...table} rows={rows} setRows={(next) => patch(path, only ? [...all.filter((r) => !only(r)), ...next] : next)} />;
+}
+
+interface TableProps {
+  rows: Obj[];
+  setRows: (next: Obj[]) => void;
+  columns: Column[];
+  testId: string;
+  emptyText: string;
+  // Without a new row the table only edits the rows it has.
+  newRow?: Obj;
+  orderable?: boolean;
+  disabled?: boolean;
+}
+
+export function EditTable({ rows, setRows, columns, testId, emptyText, newRow, orderable, disabled }: TableProps) {
+  const { t } = useTranslation();
   const move = (i: number, by: number) => {
     const j = i + by;
     if (j < 0 || j >= rows.length) return;
@@ -179,7 +206,7 @@ export function Table({
                   {c.label}
                 </th>
               ))}
-              <th className={orderable ? "w-20" : "w-8"} />
+              {newRow ? <th className={orderable ? "w-20" : "w-8"} /> : null}
             </tr>
           </thead>
           <tbody>
@@ -211,21 +238,23 @@ export function Table({
                     )}
                   </td>
                 ))}
-                <td className="whitespace-nowrap px-1 text-right">
-                  {orderable ? (
-                    <>
-                      <button type="button" className="rounded p-1 text-slate-400 hover:bg-bg-2 disabled:opacity-30" disabled={disabled || i === 0} onClick={() => move(i, -1)} aria-label={t("config.form.moveUp")} title={t("config.form.moveUp")} data-testid={`${testId}-${i}-up`}>
-                        <ArrowUp className="h-3.5 w-3.5" aria-hidden />
-                      </button>
-                      <button type="button" className="rounded p-1 text-slate-400 hover:bg-bg-2 disabled:opacity-30" disabled={disabled || i === rows.length - 1} onClick={() => move(i, 1)} aria-label={t("config.form.moveDown")} title={t("config.form.moveDown")} data-testid={`${testId}-${i}-down`}>
-                        <ArrowDown className="h-3.5 w-3.5" aria-hidden />
-                      </button>
-                    </>
-                  ) : null}
-                  <button type="button" className="rounded p-1 text-slate-400 hover:bg-bg-2 hover:text-state-critical disabled:opacity-50" data-testid={`${testId}-${i}-remove`} disabled={disabled} onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={t("config.form.remove")} title={t("config.form.remove")}>
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                  </button>
-                </td>
+                {newRow ? (
+                  <td className="whitespace-nowrap px-1 text-right">
+                    {orderable ? (
+                      <>
+                        <button type="button" className="rounded p-1 text-slate-400 hover:bg-bg-2 disabled:opacity-30" disabled={disabled || i === 0} onClick={() => move(i, -1)} aria-label={t("config.form.moveUp")} title={t("config.form.moveUp")} data-testid={`${testId}-${i}-up`}>
+                          <ArrowUp className="h-3.5 w-3.5" aria-hidden />
+                        </button>
+                        <button type="button" className="rounded p-1 text-slate-400 hover:bg-bg-2 disabled:opacity-30" disabled={disabled || i === rows.length - 1} onClick={() => move(i, 1)} aria-label={t("config.form.moveDown")} title={t("config.form.moveDown")} data-testid={`${testId}-${i}-down`}>
+                          <ArrowDown className="h-3.5 w-3.5" aria-hidden />
+                        </button>
+                      </>
+                    ) : null}
+                    <button type="button" className="rounded p-1 text-slate-400 hover:bg-bg-2 hover:text-state-critical disabled:opacity-50" data-testid={`${testId}-${i}-remove`} disabled={disabled} onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={t("config.form.remove")} title={t("config.form.remove")}>
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                    </button>
+                  </td>
+                ) : null}
               </tr>
             ))}
             {!rows.length ? (
@@ -238,10 +267,12 @@ export function Table({
           </tbody>
         </table>
       </div>
-      <button type="button" className="mt-1 inline-flex h-7 items-center gap-1 rounded border border-bg-3 px-2 text-xs text-slate-300 hover:bg-bg-2 disabled:opacity-50" disabled={disabled} onClick={() => setRows([...rows, { ...newRow }])} data-testid={`${testId}-add`}>
-        <Plus className="h-3.5 w-3.5" aria-hidden />
-        {t("config.form.add")}
-      </button>
+      {newRow ? (
+        <button type="button" className="mt-1 inline-flex h-7 items-center gap-1 rounded border border-bg-3 px-2 text-xs text-slate-300 hover:bg-bg-2 disabled:opacity-50" disabled={disabled} onClick={() => setRows([...rows, { ...newRow }])} data-testid={`${testId}-add`}>
+          <Plus className="h-3.5 w-3.5" aria-hidden />
+          {t("config.form.add")}
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -285,47 +316,86 @@ export function BasicsForm(p: FormProps) {
 // what its page says (devices.ts).
 const following = (p: FormProps): FormProps => ({ ...p, patch: (path, value) => p.patch([], follow(p.body, setAt(p.body, path, value) as Obj)) });
 
+const WAN_KEYWORDS = "telecom, telcom, unicom, isp, wan";
+
 export function ISPForm(form: FormProps) {
   const { t } = useTranslation();
   const p = following(form);
+  const rows = lineRows(p.body);
+  const setRows = (next: Obj[]) => form.patch([], setLineRows(form.body, next));
+  const vip = str(getAt(p.body, ["infra", "firewall", "vip"]));
+  const auto = getAt(p.body, ["infra", "isp", "auto_discovery"]) === true;
   const roles: [string, string][] = [
     ["", t("config.form.lineRoles.independent")],
     ["active", t("config.form.lineRoles.active")],
     ["standby", t("config.form.lineRoles.standby")],
   ];
+  const others = (c: Obj) => c.isp === "*";
   return (
     <>
       <Section title={t("config.mod.isp")} note={t("config.form.ispNote")} testId="form-isp">
-        <Table
-          {...p}
-          path={["infra", "isp", "lines"]}
+        {vip ? null : (
+          <p className="text-xs text-state-degraded sm:col-span-2" data-testid="form-isp-no-firewall">
+            {t("config.form.noFirewallYet")}
+          </p>
+        )}
+        <EditTable
+          rows={rows}
+          setRows={setRows}
+          disabled={p.disabled}
           testId="form-isp-lines"
           emptyText={t("config.form.noLines")}
           newRow={{ name: "" }}
           columns={[
-            { key: "name", label: t("config.form.lineName"), width: "8rem" },
-            { key: "gateway", label: t("config.form.gateway"), placeholder: "203.0.113.1" },
-            { key: "wan_ip", label: t("config.form.wanIp") },
-            { key: "role", label: t("config.form.lineRole"), type: "select", options: roles, width: "6rem" },
-            { key: "metric_target", label: t("config.form.metricTarget"), placeholder: t("config.form.metricTargetPh") },
-            { key: "metric_ifindex", label: t("config.form.ifIndex"), type: "number", width: "5rem" },
+            { key: "name", label: t("config.form.lineName"), placeholder: "WAN1", width: "9rem" },
+            { key: "down_mbps", label: t("config.form.downMbps"), type: "number", width: "5rem" },
+            { key: "up_mbps", label: t("config.form.upMbps"), type: "number", width: "5rem" },
+            { key: "wan_ip", label: t("config.form.wanIp"), placeholder: t("config.form.wanIpPh"), width: "10rem" },
+            { key: "role", label: t("config.form.lineRole"), type: "select", options: roles, width: "5rem" },
           ]}
         />
+        {arr(getAt(p.body, ["infra", "isp", "capacity"])).some(others) ? (
+          <Table
+            {...p}
+            path={["infra", "isp", "capacity"]}
+            only={others}
+            testId="form-isp-others"
+            emptyText=""
+            newRow={undefined}
+            columns={[
+              { key: "down_mbps", label: t("config.form.othersDown"), type: "number" },
+              { key: "up_mbps", label: t("config.form.othersUp"), type: "number" },
+            ]}
+          />
+        ) : null}
       </Section>
-      <Section title={t("config.form.capacity")} note={t("config.form.capacityNote")} testId="form-isp-capacity">
-        <Table
-          {...p}
-          path={["infra", "isp", "capacity"]}
-          testId="form-capacity"
-          emptyText={t("config.form.noCapacity")}
-          newRow={{ isp: "", source: "contract" }}
-          columns={[
-            { key: "isp", label: t("config.form.lineName") },
-            { key: "down_mbps", label: t("config.form.downMbps"), type: "number" },
-            { key: "up_mbps", label: t("config.form.upMbps"), type: "number" },
-          ]}
-        />
-      </Section>
+      <details className="border-t border-bg-3" open={rows.some((r) => !!r.metric_ifindex) || undefined} data-testid="form-isp-manual">
+        <summary className="cursor-pointer p-3 text-xs text-slate-300">{t("config.form.lineManual")}</summary>
+        <div className="grid max-w-4xl grid-cols-1 gap-2 px-3 pb-3">
+          <Toggle
+            {...p}
+            patch={(_, on) => form.patch([], setLineSearch(form.body, on === true))}
+            path={["infra", "isp", "auto_discovery"]}
+            disabled={p.disabled || (!vip && !auto)}
+            label={t("config.form.lineSearchOn")}
+            testId="form-isp-auto"
+          />
+          <WordList {...p} path={["infra", "isp", "wan_keywords"]} label={t("config.form.wanKeywords")} hint={t("config.form.wanKeywordsHint")} placeholder={WAN_KEYWORDS} testId="form-isp-keywords" />
+          <EditTable
+            rows={rows}
+            setRows={setRows}
+            disabled={p.disabled}
+            testId="form-isp-fixed"
+            emptyText={t("config.form.noLines")}
+            columns={[
+              { key: "name", label: t("config.form.lineName") },
+              { key: "gateway", label: t("config.form.gateway"), placeholder: "203.0.113.1" },
+              { key: "metric_target", label: t("config.form.metricTarget"), placeholder: t("config.form.metricTargetPh") },
+              { key: "metric_ifindex", label: t("config.form.ifIndex"), type: "number", width: "6rem" },
+            ]}
+          />
+        </div>
+      </details>
     </>
   );
 }

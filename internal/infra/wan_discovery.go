@@ -179,6 +179,32 @@ type ManualMetadata struct {
 	IPs [][2]string
 }
 
+// names and hasIP tell whether the operator wrote down a line by one of
+// these interface labels or by this address: that interface is a WAN one
+// whatever it is called (eth0), as if its name were in the keywords.
+func (m ManualMetadata) names(labels []string) bool {
+	for _, n := range m.Names {
+		if n = strings.TrimSpace(n); n == "" {
+			continue
+		}
+		for _, l := range labels {
+			if fold(strings.TrimSpace(l)) == fold(n) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (m ManualMetadata) hasIP(address string) bool {
+	for _, p := range m.IPs {
+		if strings.TrimSpace(p[1]) == address {
+			return true
+		}
+	}
+	return false
+}
+
 // DiscoverWAN maps one target's IF-MIB rows and WAN evidence to WAN lines
 // exactly as V1 discover_from_walks does, and explains each decision.
 // The default-route count is never the ISP count: a default route through
@@ -218,7 +244,7 @@ func DiscoverWAN(ifs []snmp.IfRow, ev snmp.WANEvidence, keywords []string, manua
 	}
 	wanIf := map[int]bool{}
 	for index, label := range labels {
-		if isWANLabel(label, keywords) {
+		if isWANLabel(label, keywords) || manual.names(allLabels[index]) {
 			wanIf[index] = true
 		}
 	}
@@ -234,6 +260,9 @@ func DiscoverWAN(ifs []snmp.IfRow, ev snmp.WANEvidence, keywords []string, manua
 		interfaceIP[a.IfIndex] = a.Address
 		if a.Mask != "" {
 			mask[a.Address] = a.Mask
+		}
+		if manual.hasIP(a.Address) {
+			wanIf[a.IfIndex] = true
 		}
 	}
 	maskOf := func(ip string) string {
