@@ -552,7 +552,10 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 	for _, code := range ValidateNotification(cand.Notifications.Feishu) {
 		fail("notifications", code, nil)
 	}
-	if f := cand.Notifications.Feishu; f.Enabled && len(f.Webhook) == 0 {
+	bot := cand.Notifications.FeishuBot
+	if f := cand.Notifications.Feishu; f.Enabled && len(f.Webhook) == 0 && bot != nil && bot.Enabled {
+		add("notifications", CheckPass, "", nil) // the app posts the alerts
+	} else if f.Enabled && len(f.Webhook) == 0 {
 		fail("notifications", "notify_webhook_not_set", nil)
 	} else if f.Enabled && len(f.SignSecret) == 0 {
 		add("notifications", CheckWarn, "notify_sign_secret_not_set", nil)

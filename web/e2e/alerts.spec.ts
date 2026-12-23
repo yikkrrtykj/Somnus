@@ -24,7 +24,13 @@ test("Feishu channel form, alerts panel and shadow-mode test notification", asyn
   try {
     await signIn(page);
     await page.getByTestId("cfg-feishu").check();
+    // Without a webhook the app sends the alerts, and the page says so.
+    await page.getByTestId("cfg-bot").check();
+    await page.getByTestId("cfg-bot.chat").fill("赛事网络");
+    await expect(page.getByTestId("cfg-by-app")).toContainText("赛事网络");
     await page.getByTestId("cfg-webhook").fill(token);
+    await expect(page.getByTestId("cfg-by-app")).toHaveCount(0);
+    await page.getByTestId("cfg-bot").uncheck();
     await page.getByTestId("cfg-sign").fill("E2E-SIGN-SECRET");
     await expect(page.getByTestId("cfg-category.player_ping")).not.toBeChecked();
     await expect(page.getByTestId("cfg-category.infra")).toBeChecked();

@@ -71,7 +71,12 @@ type Error struct {
 	HTTP int
 	Code int
 	Msg  string
+	// Cause is the transport error when there was no answer. It may name
+	// the address, so it is for errors.As only and never printed.
+	Cause error
 }
+
+func (e *Error) Unwrap() error { return e.Cause }
 
 func (e *Error) Error() string {
 	if e.HTTP != 0 && e.HTTP != http.StatusOK {
@@ -148,7 +153,7 @@ func (c *Client) call(ctx context.Context, op, method, path string, body any, au
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return env, &Error{Op: op, Msg: "request failed"}
+		return env, &Error{Op: op, Msg: "request failed", Cause: err}
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, MaxResponse+1))
