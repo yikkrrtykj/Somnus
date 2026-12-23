@@ -88,14 +88,10 @@ V2_GO_EXACT = frozenset({
 })
 
 V2_GOLDEN_V1_SOURCES = frozenset({
-    "librenms+grafana/platform_config.py",
-    "librenms+grafana/version_info.py",
     "librenms+grafana/discover-isp-targets.py",
     "librenms+grafana/generate-player-targets.py",
     "librenms+grafana/target_utils.py",
     "librenms+grafana/librenms_client.py",
-    "librenms+grafana/platform_api/__init__.py",
-    "librenms+grafana/platform_api/traffic_bc.py",
     "librenms+grafana/bigscreen/pages.js",
     "librenms+grafana/prometheus-gen-config.sh",
 })
