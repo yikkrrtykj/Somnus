@@ -1140,6 +1140,9 @@ const enUS: Messages = {
       bootEpoch: "Boot epoch",
       bindingFrom: "Binding since",
       snapshotAt: "Snapshot {{time}}",
+      traffic: "Traffic",
+      noTraffic: "No traffic data in this time",
+      perSecond: "{{n}}/s",
     },
     control: {
       tabs: {
