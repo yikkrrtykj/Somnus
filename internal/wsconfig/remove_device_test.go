@@ -12,8 +12,8 @@ import (
 )
 
 // A Feishu "确认删除" takes one switch out of the configuration through
-// the normal transaction: its ICMP gateway, resource collection and SNMP
-// target go, every other entry and section stays, a repeat returns the
+// the normal transaction: its ICMP gateway, resource collection, SNMP
+// and Ping targets go, every other entry and section stays, a repeat returns the
 // recorded operation and an address the configuration does not name is
 // refused.
 func TestRemoveDevice(t *testing.T) {
@@ -29,6 +29,7 @@ func TestRemoveDevice(t *testing.T) {
 			"resources": []any{map[string]any{"name": "dist-1", "address": "192.0.2.21", "vendor": "cisco"}},
 		})
 		m["infra"] = json.RawMessage(infra)
+		m["monitor"] = json.RawMessage(`{"targets":[{"job":"infra-dist-ping","address":"192.0.2.21"},{"job":"infra-dist-ping","address":"192.0.2.22"}],"custom":{}}`)
 	})
 	d, pf := f.draftAndPreflight(t, b)
 	if !pf.OK {
@@ -42,7 +43,7 @@ func TestRemoveDevice(t *testing.T) {
 
 	// The plan alone writes nothing.
 	_, plan, err := wsconfig.PlanRemoveDevice(base, "192.0.2.21")
-	if err != nil || plan.Gateways != 1 || plan.Resources != 1 || plan.Targets != 0 {
+	if err != nil || plan.Gateways != 1 || plan.Resources != 1 || plan.Targets != 0 || plan.Pings != 1 {
 		t.Fatalf("plan: %+v %v", plan, err)
 	}
 	if _, r2, _ := f.svc.Active(ctx, "ev"); r2.Revision != rev.Revision {
@@ -63,6 +64,10 @@ func TestRemoveDevice(t *testing.T) {
 	infra := string(a.Infra)
 	if strings.Contains(infra, "192.0.2.21") || !strings.Contains(infra, "192.0.2.22") || !strings.Contains(infra, "192.0.2.1\"") {
 		t.Fatalf("infra after removal: %s", infra)
+	}
+	// Left in the Ping list, the switch would go on being pinged and alerted.
+	if ping := string(a.Monitor); strings.Contains(ping, "192.0.2.21") || !strings.Contains(ping, "192.0.2.22") {
+		t.Fatalf("monitor after removal: %s", ping)
 	}
 	again, err := f.svc.RemoveDevice(ctx, f.g(), "ev", "192.0.2.21", rev.Revision, "feishu-delete-tok1")
 	if err != nil || !again.Repeated || again.Operation.ID != res.Operation.ID {

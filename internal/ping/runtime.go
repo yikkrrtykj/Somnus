@@ -36,9 +36,12 @@ type Options struct {
 	NewResolver func([]netip.AddrPort) Resolver
 	// TargetDir is the controlled custom target directory; nil never
 	// writes (production default: V1 owns custom-ping until cut-over).
-	TargetDir       *TargetDir
-	Players         TargetSource
-	Attributor      infra.Attributor
+	TargetDir  *TargetDir
+	Players    TargetSource
+	Attributor infra.Attributor
+	// Answered tells a target that never answered from one that is down;
+	// the answers of every refresh are recorded in it.
+	Answered        *infra.Answered
 	ActiveWorkspace func(ctx context.Context, ws string) (bool, error)
 	// ExtraClaims supplies dynamic non-configured address claims per address
 	// -> set of Workspace IDs (e.g. discovered ISP gateways).
@@ -519,7 +522,7 @@ func sameConfig(a, b Config) bool {
 func configDigest(c Config) string {
 	s := c.WorkspaceID + "|" + strconv.FormatFloat(c.LossPct, 'g', -1, 64) + "|" + strconv.FormatFloat(c.RTTMs, 'g', -1, 64) + "|" + c.ThresholdSource
 	for _, t := range c.Targets {
-		s += "|t:" + t.ID + "," + t.Job + "," + t.Address + "," + t.Name
+		s += "|t:" + t.ID + "," + t.Job + "," + t.Address + "," + t.Name + "," + strconv.FormatBool(t.Stage)
 	}
 	for _, t := range c.StageTerms {
 		s += "|s:" + t
@@ -836,7 +839,9 @@ func (r *Runtime) Refresh(ctx context.Context, ws string) {
 
 	rawSeries := r.fetch(ctx, targets, srcErr, now)
 	filtered := filterAttributedSeries(targets, rawSeries, preBind, hasAttr && srcErr["attribution"] == "", now)
-	results := Compute(Input{Targets: targets, Series: filtered, FetchErr: srcErr, LossPct: cfg.LossPct, RTTMs: cfg.RTTMs, Intervals: cfg.Intervals}, now)
+	results := Compute(Input{Targets: targets, Series: filtered, FetchErr: srcErr, LossPct: cfg.LossPct, RTTMs: cfg.RTTMs, Intervals: cfg.Intervals,
+		Silent: func(job, address string) bool { return r.o.Answered.Silent(ws, job, address) }}, now)
+	r.markAnswered(ws, results)
 	ownSampled := currentGenerationSampled(cfg, targets, rawSeries, preBind, hasAttr && srcErr["attribution"] == "", srcErr, now)
 
 	// Final commit section (B3-R2-2): the configuration generation, the
@@ -1209,13 +1214,30 @@ func (r *Runtime) configured(cfg Config) []Target {
 			name = t.Address
 		}
 		group := j.Group
-		if j.Group == GroupDistribution && IsStage(name, cfg.StageTerms) {
+		if j.Group == GroupDistribution && (t.Stage || IsStage(name, cfg.StageTerms)) {
 			group = GroupStage
 		}
 		out = append(out, Target{Key: t.Job + "|" + t.Address, ID: t.ID, Job: t.Job, Category: j.Category, Group: group, Name: name,
 			Address: t.Address, Origin: OriginConfigured, Scope: "ok"})
 	}
 	return out
+}
+
+// markAnswered records the firewall and line targets that answered: the
+// kinds that may be pinged without being asked for.
+func (r *Runtime) markAnswered(ws string, results []Result) {
+	if r.o.Answered == nil {
+		return
+	}
+	var up []infra.GatewayTarget
+	for _, x := range results {
+		if x.Origin == OriginConfigured && x.Reachability == "up" && (x.Group == GroupFirewallVIP || x.Group == GroupFirewallUnit || x.Group == GroupISP) {
+			up = append(up, infra.GatewayTarget{Job: x.Job, Address: x.Address})
+		}
+	}
+	if err := r.o.Answered.Mark(ws, up); err != nil && r.o.Logger != nil {
+		r.o.Logger.Warn("answered ping targets not saved; retried", "workspace", ws, "error", err.Error())
+	}
 }
 
 func (r *Runtime) extraClaimsCopy() map[string]map[string]bool {

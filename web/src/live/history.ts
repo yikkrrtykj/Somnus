@@ -1,5 +1,6 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
+import { readQueue } from "./readQueue";
 
 // B3-3 Ping history (GET /ping/history): raw probes up to 1 h, buckets
 // beyond; one series per target and segment (a custom DNS generation is
@@ -71,6 +72,19 @@ export function windowOf(r: HistoryResult | undefined): [number, number] | undef
 
 const iso = (s: number) => new Date(s * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
 
+const queue = readQueue(2, (e) => e instanceof ApiError && e.status === 429);
+
+function readHistory(ws: string | undefined, keys: string[], start: number, end: number, signal: AbortSignal): Promise<HistoryResult> {
+  const q = new URLSearchParams();
+  for (const k of keys) q.append("target", k);
+  q.set("start", iso(start));
+  q.set("end", iso(end));
+  return queue(
+    () => api<HistoryResult>("GET", `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/ping/history?${q.toString()}`, undefined, signal),
+    () => signal.aborted,
+  );
+}
+
 export function useHistory(ws: string | undefined, keys: string[], from: number, to: number, live: boolean) {
   // LIVE windows move: round to 10 s so concurrent views share the read.
   const end = live ? Math.floor(to / 10) * 10 : to;
@@ -81,13 +95,7 @@ export function useHistory(ws: string | undefined, keys: string[], from: number,
     refetchInterval: live ? 15_000 : false,
     placeholderData: (prev) => prev,
     retry: false,
-    queryFn: ({ signal }) => {
-      const q = new URLSearchParams();
-      for (const k of keys) q.append("target", k);
-      q.set("start", iso(start));
-      q.set("end", iso(end));
-      return api<HistoryResult>("GET", `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/ping/history?${q.toString()}`, undefined, signal);
-    },
+    queryFn: ({ signal }) => readHistory(ws, keys, start, end, signal),
   });
 }
 
@@ -109,16 +117,7 @@ export function useHistoryMany(ws: string | undefined, keys: string[], from: num
       refetchInterval: live ? 15_000 : (false as const),
       placeholderData: (prev: HistoryResult | undefined) => prev,
       retry: false,
-      queryFn: ({ signal }: { signal: AbortSignal }) => {
-        const read = (keys: string[]) => {
-          const q = new URLSearchParams();
-          for (const k of keys) q.append("target", k);
-          q.set("start", iso(start));
-          q.set("end", iso(end));
-          return api<HistoryResult>("GET", `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/ping/history?${q.toString()}`, undefined, signal);
-        };
-        return readChunk(read, c);
-      },
+      queryFn: ({ signal }: { signal: AbortSignal }) => readChunk((keys) => readHistory(ws, keys, start, end, signal), c),
     })),
   });
   const byKey = new Map<string, HistorySeries>();

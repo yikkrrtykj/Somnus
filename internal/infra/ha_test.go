@@ -82,6 +82,10 @@ func TestHAModes(t *testing.T) {
 	if r := ComputeHA(single, []Series{haSeries("192.0.2.11", 0, end)}, "", nil, "", end); r.Status != "single_unit" || r.Redundancy != "not_applicable" {
 		t.Fatalf("single: %+v", r)
 	}
+	alone := &Firewall{Name: "fw", VIP: "192.0.2.1", HAMode: "none"}
+	if r := ComputeHA(alone, nil, "", nil, "", end); r.Status != "single_unit" || r.Redundancy != "not_applicable" || !r.CollectionOK {
+		t.Fatalf("one address, no unit: %+v", r)
+	}
 	if r := ComputeHA(nil, nil, "", nil, "", end); r.State != "unconfigured" {
 		t.Fatalf("unconfigured: %+v", r)
 	}

@@ -28,24 +28,38 @@ type DiscoveryFile struct {
 	// Ranges: single IPv4 addresses, last-octet ranges (10.20.0.10-40),
 	// full ranges (10.20.0.250-10.20.1.10) or CIDRs. They authorise their
 	// own addresses: allowed_cidrs need not repeat them.
-	Ranges     []string `json:"ranges"`
-	Credential string   `json:"credential"`
-	// Role of the found switches: access (default) or stage.
+	Ranges []string `json:"ranges"`
+	// StageRanges are the ranges of the stage switches (the players' PCs).
+	// An address in both belongs to the stage.
+	StageRanges []string `json:"stage_ranges,omitempty"`
+	Credential  string   `json:"credential"`
+	// Role of the switches found in Ranges: access (default) or stage.
 	Role string `json:"role,omitempty"`
 }
 
 // Discovery is a validated discovery section.
 type Discovery struct {
-	Addresses      []netip.Addr
+	// Addresses are those of both range lists, the stage ones first.
+	Addresses []netip.Addr
+	// Stage marks the addresses of StageRanges.
+	Stage          map[netip.Addr]bool
 	Role           string
 	CredentialName string
 	Credential     snmp.Credentials
 }
 
+// RoleOf is the role of a switch found at a.
+func (d Discovery) RoleOf(a netip.Addr) string {
+	if d.Stage[a] {
+		return "stage"
+	}
+	return d.Role
+}
+
 // Target is the collection target of a found switch.
 func (d Discovery) Target(a netip.Addr) Target {
 	caps, _ := snmp.ParseCapabilities(SwitchCapabilities)
-	return Target{Address: a, Port: 161, Kind: "switch", Role: d.Role, Credential: d.Credential, CredentialName: d.CredentialName,
+	return Target{Address: a, Port: 161, Kind: "switch", Role: d.RoleOf(a), Credential: d.Credential, CredentialName: d.CredentialName,
 		Capabilities: caps, InventoryPeriod: DefaultInventoryPeriod, FDBPeriod: DefaultFDBPeriod, ARPPeriod: DefaultARPPeriod, SeatFDB: true}
 }
 
@@ -133,10 +147,19 @@ func addr4(v uint32) netip.Addr {
 func usable(a netip.Addr) bool { b := a.As4(); return b[0] > 0 && b[0] < 224 }
 
 func validateDiscovery(f *DiscoveryFile, creds map[string]snmp.Credentials) (*Discovery, error) {
-	if f == nil || len(f.Ranges) == 0 {
+	if f == nil || len(f.Ranges)+len(f.StageRanges) == 0 {
 		return nil, nil
 	}
-	addrs, err := ParseRanges(f.Ranges)
+	onStage, err := ParseRanges(f.StageRanges)
+	if err != nil {
+		return nil, fmt.Errorf("discovery: stage %w", err)
+	}
+	stage := make(map[netip.Addr]bool, len(onStage))
+	for _, a := range onStage {
+		stage[a] = true
+	}
+	// Both lists share one bound; ParseRanges drops repeated addresses.
+	addrs, err := ParseRanges(append(append([]string{}, f.StageRanges...), f.Ranges...))
 	if err != nil {
 		return nil, fmt.Errorf("discovery: %w", err)
 	}
@@ -147,7 +170,7 @@ func validateDiscovery(f *DiscoveryFile, creds map[string]snmp.Credentials) (*Di
 	if !ok {
 		return nil, fmt.Errorf("discovery: unknown credential %q", f.Credential)
 	}
-	d := &Discovery{Addresses: addrs, Role: f.Role, CredentialName: f.Credential, Credential: cred}
+	d := &Discovery{Addresses: addrs, Stage: stage, Role: f.Role, CredentialName: f.Credential, Credential: cred}
 	switch d.Role {
 	case "":
 		d.Role = "access"

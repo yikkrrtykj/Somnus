@@ -131,7 +131,7 @@ func ComputeHA(fw *Firewall, series []Series, fetchErr string, reach map[string]
 		}
 		res.Units = append(res.Units, unit)
 	}
-	res.CollectionOK = fresh == len(res.Units) && len(res.Units) > 0
+	res.CollectionOK = fresh == len(res.Units)
 	evaluate(&res, previousActive)
 	return res
 }
@@ -171,11 +171,10 @@ func evaluate(res *HAResult, previousActive string) {
 		}
 	}
 	if res.Mode == "none" {
-		if len(res.Units) == 1 {
-			res.Status, res.Redundancy = "single_unit", "not_applicable"
-			if res.Units[0].HAQuality != "fresh" {
-				res.Status = "unknown"
-			}
+		// Without a unit there is no role to read: the VIP is the firewall.
+		res.Status, res.Redundancy = "single_unit", "not_applicable"
+		if len(res.Units) == 1 && res.Units[0].HAQuality != "fresh" {
+			res.Status = "unknown"
 		}
 		return
 	}

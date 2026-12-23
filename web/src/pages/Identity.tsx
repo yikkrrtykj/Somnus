@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/select";
 import { ErrorText } from "@/components/ErrorText";
+import { fmtStampDateTime } from "@/proto/format";
 
 interface Review {
   id: string;
@@ -99,7 +100,7 @@ export function IdentityPage({ ws, canDecide }: { ws: string; canDecide: boolean
                     </td>
                     <td className="py-1 font-mono">{r.candidates.join(", ")}</td>
                     <td className="py-1 font-mono">{r.occurrences}</td>
-                    <td className="py-1 font-mono text-slate-400">{r.last_seen}</td>
+                    <td className="py-1 tabular-nums text-slate-400">{fmtStampDateTime(r.last_seen, i18n.language)}</td>
                     <td className="py-1 text-right">
                       {canDecide && r.state === "pending" ? (
                         <Button size="sm" variant="outline" data-testid="review-decide" onClick={() => begin(r)}>
@@ -150,5 +151,75 @@ export function IdentityPage({ ws, canDecide }: { ws: string; canDecide: boolean
         ) : null}
       </Dialog>
     </Card>
+  );
+}
+
+interface ReviewDetail extends Review {
+  evidence: { management_address?: string; hostname?: string };
+  candidate_devices: { device_id: string; display_name: string }[];
+  available_decisions: string[];
+}
+
+export function usePendingReviews(ws?: string): Review[] {
+  const q = useQuery({
+    queryKey: ["reviews", ws, "pending"],
+    queryFn: ({ signal }) => api<Review[]>("GET", `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/identity-reviews?state=pending&limit=100`, undefined, signal),
+    enabled: !!ws,
+    refetchInterval: 60_000,
+  });
+  return (ws && q.data) || [];
+}
+
+// One line above the management pages while a device waits for a decision:
+// the usual case (another device answers at a known address) is decided
+// here, everything else on the identity page.
+export function IdentityNotice({ ws, reviews, onOpen }: { ws: string; reviews: Review[]; onOpen: () => void }) {
+  const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const first = reviews.find((r) => r.subject === "device") ?? reviews[0];
+  const base = `/api/v2/workspaces/${encodeURIComponent(ws)}/identity-reviews`;
+  const q = useQuery({
+    queryKey: ["reviews", ws, "detail", first?.id, first?.revision],
+    queryFn: ({ signal }) => api<ReviewDetail>("GET", `${base}/${encodeURIComponent(first?.id ?? "")}`, undefined, signal),
+    enabled: !!first,
+  });
+  const decide = useMutation({
+    mutationFn: (v: { review: ReviewDetail; decision: Decision; target: string; key: string }) =>
+      api("POST", `${base}/${encodeURIComponent(v.review.id)}/decisions`, { decision: v.decision, expected_revision: v.review.revision, target_device_id: v.target, request_key: v.key }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["reviews", ws] }),
+  });
+  if (!first) return null;
+  const d = q.data;
+  const old = d?.candidate_devices.length === 1 ? d.candidate_devices[0] : undefined;
+  const address = d?.evidence.management_address;
+  const simple = !!d && !!old && !!address && d.available_decisions.includes("confirmed_replacement") && d.available_decisions.includes("confirmed_same");
+  const conflict = i18n.exists(`identity.conflict.${first.conflict_type}`) ? t(`identity.conflict.${first.conflict_type}` as "identity.conflict.other") : t("identity.conflict.other");
+  const choose = (decision: Decision) => {
+    if (!d || !old || !window.confirm(t(`identity.notice.ask.${decision}` as "identity.notice.ask.confirmed_same", { address, name: old.display_name || address }))) return;
+    decide.mutate({ review: d, decision, target: old.device_id, key: requestKey("ui-review") });
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-bg-3 px-2 py-2 text-sm" data-testid="identity-notice">
+      <span className="font-semibold text-state-degraded">{t("identity.notice.count", { n: reviews.length })}</span>
+      {simple ? <span className="text-slate-200">{t("identity.notice.was", { address, name: old.display_name || address, conflict })}</span> : null}
+      <ErrorText error={decide.error} />
+      <span className="ml-auto flex flex-wrap gap-2">
+        {simple ? (
+          <>
+            <Button size="sm" variant="outline" disabled={decide.isPending} onClick={() => choose("confirmed_replacement")} data-testid="identity-notice-new">
+              {t("identity.notice.replaced")}
+            </Button>
+            <Button size="sm" variant="outline" disabled={decide.isPending} onClick={() => choose("confirmed_same")} data-testid="identity-notice-same">
+              {t("identity.notice.same")}
+            </Button>
+          </>
+        ) : null}
+        {!simple || reviews.length > 1 ? (
+          <Button size="sm" variant="ghost" onClick={onOpen} data-testid="identity-notice-open">
+            {t("identity.notice.open")}
+          </Button>
+        ) : null}
+      </span>
+    </div>
   );
 }

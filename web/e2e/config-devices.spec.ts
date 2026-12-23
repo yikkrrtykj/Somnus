@@ -1,0 +1,136 @@
+import { expect, test } from "@playwright/test";
+import { badEntries, follow, listedSwitches, serverRows, setFirewallVIP, setServerRows, setSwitches, splitAddresses, switchEntries, type Obj } from "../src/pages/devices";
+
+// A device is filled in once on its page. Pure rules, no browser.
+
+type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+const clone = (o: unknown) => JSON.parse(JSON.stringify(o)) as Any;
+
+// What a V1 import writes: every device in every list.
+const imported: Obj = {
+  collection: {
+    allowed_cidrs: ["10.0.0.0/24", "192.168.9.1/32"],
+    credentials: { "v1-snmp": { version: "2c", community_env: "X" } },
+    targets: [
+      { address: "10.0.0.1", kind: "switch", role: "core", credential: "v1-snmp", capabilities: ["ifmib", "fdb", "arp"] },
+      { address: "10.0.0.31", kind: "switch", role: "stage", credential: "v1-snmp", capabilities: ["ifmib"] },
+      { address: "192.168.9.1", kind: "firewall", role: "firewall", credential: "v1-snmp", capabilities: ["ifmib", "wan"] },
+    ],
+    discovery: { ranges: ["10.0.0.10-40"], credential: "v1-snmp" },
+  },
+  infra: {
+    isp: { auto_discovery: true, discovery_targets: ["192.168.9.1"], wan_keywords: [], lines: [{ name: "ISP-A", gateway: "203.0.113.1" }] },
+    firewall: { name: "FW", vip: "192.168.9.1", ha_mode: "active_standby", units: [{ name: "FW-1", address: "192.168.9.2" }, { name: "FW-2", address: "192.168.9.3" }] },
+    gateways: [
+      { name: "Core", kind: "core", address: "10.0.0.1" },
+      { name: "Stage-1", kind: "stage", address: "10.0.0.31" },
+      { name: "GS-1", kind: "server", address: "198.51.100.10" },
+      { name: "ISP-A", kind: "isp_gateway", address: "203.0.113.1" },
+      { name: "FW", kind: "firewall_vip", address: "192.168.9.1" },
+      { name: "Relay", kind: "remote", address: "198.51.100.77" },
+    ],
+    resources: [],
+  },
+  monitor: {
+    targets: [
+      { job: "infra-core-ping", address: "10.0.0.1", name: "Core" },
+      { job: "infra-dist-ping", address: "10.0.0.31", name: "Stage-1" },
+      { job: "infra-srv-ping", address: "198.51.100.10", name: "GS-1" },
+      { job: "infra-srv-ping", address: "10.0.0.200", name: "NAS" },
+      { job: "infra-isp-ping", address: "203.0.113.1", name: "ISP-A" },
+      { job: "infra-fw-ping", address: "192.168.9.1", name: "FW" },
+      { job: "infra-fw-ping", address: "192.168.9.2", name: "FW-1" },
+    ],
+    custom: {},
+  },
+};
+
+test("a box takes any separator and either hyphen; what is no address is named", () => {
+  expect(splitAddresses("10.0.0.1，10.0.0.2、10.0.0.3\n10.0.0.31 - 34 10.0.0.0/24, 10.0.0.1")).toEqual(["10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.31-34", "10.0.0.0/24"]);
+  expect(splitAddresses("10.0.0.31－34；")).toEqual(["10.0.0.31-34"]);
+  expect(badEntries("stage", ["10.0.0.31-34", "10.0.0.1", "10.0.0.0/24", "10.0.0", "10.0.0.40-30", "10.0.0.300", "sw1", "10.0.0.1/33"])).toEqual(["10.0.0", "10.0.0.40-30", "10.0.0.300", "sw1", "10.0.0.1/33"]);
+  expect(badEntries("core", ["10.0.0.1", "10.0.0.1-99"])).toEqual(["10.0.0.1-99"]);
+});
+
+test("switches from nothing: one box each writes a draft the server can load", () => {
+  let b: Obj = setSwitches({ basics: { event_name: "Cup" } }, "core", ["10.0.0.1-2"]);
+  b = setSwitches(b, "stage", ["10.0.0.31-34"]);
+  b = setSwitches(b, "access", ["10.0.0.11", "10.0.1.0/24"]);
+  const c = clone(b);
+  expect(c.collection.targets.map((t: Any) => `${t.role} ${t.address} ${t.credential}`)).toEqual(["core 10.0.0.1 v1-snmp", "core 10.0.0.2 v1-snmp", "access 10.0.0.11 v1-snmp"]);
+  expect(c.collection.targets[0].capabilities.includes("arp")).toBe(true);
+  expect(c.collection.targets[2].capabilities.includes("arp")).toBe(false);
+  expect(c.collection.discovery).toEqual({ ranges: ["10.0.1.0/24"], stage_ranges: ["10.0.0.31-34"], credential: "v1-snmp" });
+  expect(c.collection.allowed_cidrs).toEqual(["10.0.0.1/32", "10.0.0.2/32", "10.0.0.11/32"]);
+  expect(Object.keys(c.collection.credentials)).toEqual(["v1-snmp"]);
+  // Without these sections the switches would not be pinged or drawn.
+  expect(c.infra.gateways).toEqual([]);
+  expect(c.monitor.targets).toEqual([]);
+  expect(c.monitor.topology).toEqual({ enabled: true });
+  expect(switchEntries(b, "stage")).toEqual(["10.0.0.31-34"]);
+  // Emptied again: no search, no address left behind.
+  b = setSwitches(setSwitches(setSwitches(b, "stage", []), "access", []), "core", []);
+  expect(clone(b).collection).toEqual({ allowed_cidrs: [], credentials: c.collection.credentials, targets: [] });
+});
+
+test("an imported configuration: shown once, unchanged until edited, removed everywhere", () => {
+  expect(switchEntries(imported, "core")).toEqual(["10.0.0.1"]);
+  expect(switchEntries(imported, "stage")).toEqual(["10.0.0.31"]);
+  expect(switchEntries(imported, "access")).toEqual(["10.0.0.10-40"]);
+  // Typing the same again changes no device.
+  const same = clone(setSwitches(imported, "stage", ["10.0.0.31"]));
+  expect(same.collection).toEqual(clone(imported.collection));
+  expect(same.infra.gateways).toEqual(clone(imported).infra.gateways);
+  expect(same.monitor.targets).toEqual(clone(imported).monitor.targets);
+  // Removed from its box: also from the older lists, or it would go on
+  // being pinged and alerted.
+  const gone = setSwitches(imported, "stage", ["10.0.0.32"]);
+  expect(JSON.stringify(gone).includes('"10.0.0.31"')).toBe(false);
+  expect(switchEntries(gone, "stage")).toEqual(["10.0.0.32"]);
+  // Typed into another box: it moves.
+  const moved = setSwitches(imported, "access", ["10.0.0.31", "10.0.0.10-40"]);
+  expect(switchEntries(moved, "stage")).toEqual([]);
+  expect(clone(moved).infra.gateways.find((g: Any) => g.address === "10.0.0.31").kind).toBe("distribution");
+  // A range of the stage's, said the older way.
+  const older = clone(imported);
+  older.collection.discovery.role = "stage";
+  expect(switchEntries(older, "stage")).toEqual(["10.0.0.31", "10.0.0.10-40"]);
+  const split = clone(setSwitches(older, "access", ["10.0.2.0/24"]));
+  expect(split.collection.discovery).toEqual({ ranges: ["10.0.2.0/24"], stage_ranges: ["10.0.0.10-40"], credential: "v1-snmp" });
+});
+
+test("servers: one list in screen order, one written only for Ping is in it, removed from both lists", () => {
+  const rows = serverRows(imported);
+  expect(rows.map((r) => `${r.name} ${r.address}`)).toEqual(["GS-1 198.51.100.10", "NAS 10.0.0.200"]);
+  // The other devices are not touched, and nothing is pinged twice.
+  const servers = (b: Any) => [b.infra.gateways.filter((g: Any) => g.kind === "server"), b.monitor.targets.filter((p: Any) => p.job === "infra-srv-ping")].map((l) => l.map((x: Any) => x.address));
+  const swapped = clone(setServerRows(imported, [rows[1]!, rows[0]!, { name: "GS-2", address: "198.51.100.11" }]));
+  expect(servers(swapped)).toEqual([["10.0.0.200", "198.51.100.10", "198.51.100.11"], ["10.0.0.200", "198.51.100.10"]]);
+  expect(swapped.infra.gateways.length).toBe(8);
+  expect(swapped.monitor.targets.length).toBe(7);
+  // Another address: the entry under the old one goes.
+  expect(servers(clone(setServerRows(imported, [{ ...rows[0]!, address: "198.51.100.12" }])))).toEqual([["198.51.100.12"], []]);
+  expect(servers(clone(setServerRows(imported, [])))).toEqual([[], []]);
+});
+
+test("firewall and lines: the address is typed once, entries under the old one go", () => {
+  const b = clone(setFirewallVIP(imported, "192.168.9.10"));
+  expect(b.collection.targets.filter((t: Any) => t.kind === "firewall").map((t: Any) => t.address)).toEqual(["192.168.9.10"]);
+  expect(b.collection.allowed_cidrs).toEqual(["10.0.0.0/24", "192.168.9.10/32"]);
+  expect(b.infra.isp.discovery_targets).toEqual(["192.168.9.10"]);
+  expect(JSON.stringify(b).includes('"192.168.9.1"')).toBe(false);
+  // Typed key by key into an empty draft, one device comes out.
+  let typed: Obj = { infra: { firewall: { name: "", vip: "", ha_mode: "none", units: [] } } };
+  const vip = "10.0.0.254";
+  for (let i = 1; i <= vip.length; i++) typed = setFirewallVIP(typed, vip.slice(0, i));
+  expect(clone(typed).collection.targets.map((t: Any) => t.address)).toEqual([vip]);
+  expect(clone(typed).collection.allowed_cidrs).toEqual([`${vip}/32`]);
+  // A renamed line is derived again with its new name.
+  const renamed = clone(imported);
+  renamed.infra.isp.lines[0].name = "ISP-B";
+  const after = clone(follow(imported, renamed));
+  expect(after.infra.gateways.some((g: Any) => g.kind === "isp_gateway")).toBe(false);
+  expect(after.monitor.targets.some((p: Any) => p.job === "infra-isp-ping")).toBe(false);
+  expect(after.monitor.targets.length).toBe(6);
+  expect([...listedSwitches(imported).keys()]).toEqual(["10.0.0.1", "10.0.0.31"]);
+});

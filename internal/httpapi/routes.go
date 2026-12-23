@@ -469,8 +469,10 @@ type DiscoveryView interface {
 }
 
 type foundSwitch struct {
-	Address     string `json:"address"`
-	Name        string `json:"name"`
+	Address string `json:"address"`
+	Name    string `json:"name"`
+	// Role: access or stage, by the range it is in.
+	Role        string `json:"role"`
 	FirstSeenAt string `json:"first_seen_at"`
 	LastSeenAt  string `json:"last_seen_at"`
 	// Answering: the last complete sweep read it.
@@ -503,7 +505,7 @@ func (s *Server) collectionDiscovery(w http.ResponseWriter, r *http.Request, rc 
 				body.LastSweepAt = timefmt.Format(st.LastSweep)
 			}
 			for _, x := range st.Found {
-				body.Switches = append(body.Switches, foundSwitch{x.Address.String(), x.Name, timefmt.Format(x.FirstSeen), timefmt.Format(x.LastSeen),
+				body.Switches = append(body.Switches, foundSwitch{x.Address.String(), x.Name, x.Role, timefmt.Format(x.FirstSeen), timefmt.Format(x.LastSeen),
 					!st.LastSweep.IsZero() && !x.LastSeen.Before(st.LastSweep)})
 			}
 			for _, x := range st.Unconfirmed {

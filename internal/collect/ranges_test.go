@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"net/netip"
 	"os"
 	"strings"
 	"testing"
@@ -60,7 +61,27 @@ func TestDiscoverySection(t *testing.T) {
 		a.InventoryPeriod != b.InventoryPeriod || a.FDBPeriod != b.FDBPeriod || a.ARPPeriod != b.ARPPeriod || a.Credential != b.Credential {
 		t.Fatalf("found switch %+v differs from a listed one %+v", b, a)
 	}
+	// Stage switches have ranges of their own; an address in both lists is a
+	// stage switch, and each address is swept once.
+	f = base()
+	f.Discovery.StageRanges = []string{"10.20.0.31-50"}
+	if w, err = ValidateWorkspace(f, env); err != nil || len(w.Discovery.Addresses) != 41 {
+		t.Fatalf("%+v %v", w.Discovery, err)
+	}
+	for a, role := range map[string]string{"10.20.0.30": "access", "10.20.0.31": "stage", "10.20.0.40": "stage", "10.20.0.50": "stage"} {
+		if got := w.Discovery.Target(netip.MustParseAddr(a)).Role; got != role {
+			t.Errorf("%s: role %q, want %q", a, got, role)
+		}
+	}
+	f.Discovery.Ranges = nil
+	if w, err = ValidateWorkspace(f, env); err != nil || len(w.Discovery.Addresses) != 20 {
+		t.Fatalf("stage ranges alone: %+v %v", w.Discovery, err)
+	}
 	for name, change := range map[string]func(*WorkspaceFile){
+		"stage range": func(f *WorkspaceFile) { f.Discovery.StageRanges = []string{"10.20.0"} },
+		"both lists past the bound": func(f *WorkspaceFile) {
+			f.Discovery.Ranges, f.Discovery.StageRanges = []string{"10.20.0.0/22"}, []string{"10.30.0.1-10"}
+		},
 		"credential": func(f *WorkspaceFile) { f.Discovery.Credential = "other" },
 		"role":       func(f *WorkspaceFile) { f.Discovery.Role = "core" },
 		"range":      func(f *WorkspaceFile) { f.Discovery.Ranges = []string{"10.20.0"} },

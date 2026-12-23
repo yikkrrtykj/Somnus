@@ -42,8 +42,10 @@ func SNMPProbe(ctx context.Context, a netip.Addr, cred snmp.Credentials) (Identi
 
 // Found is one switch in a range.
 type Found struct {
-	Address   netip.Addr
-	Name      string
+	Address netip.Addr
+	Name    string
+	// Role by the present ranges: access or stage.
+	Role      string
 	FirstSeen time.Time
 	LastSeen  time.Time
 }
@@ -271,6 +273,7 @@ func (f *Finder) visibleLocked(ws string) []Found {
 	var out []Found
 	for a, x := range st.found {
 		if in[a] {
+			x.Role = st.spec.RoleOf(a)
 			out = append(out, x)
 		}
 	}

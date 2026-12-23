@@ -6,7 +6,7 @@ import { api, type Workspace } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ErrorText";
 import { ConfigPage } from "@/pages/Config";
-import { IdentityPage } from "@/pages/Identity";
+import { IdentityNotice, IdentityPage, usePendingReviews } from "@/pages/Identity";
 import { SettingsPage } from "@/pages/Settings";
 import { cn } from "@/lib/utils";
 import { setParam, useHashRoute } from "../time";
@@ -135,13 +135,16 @@ export function ControlView({ ws, scope, role, onDirty, guarded }: { ws?: string
   const { params } = useHashRoute();
   const canConfig = role === "admin" || role === "operator";
   const isAdmin = role === "admin";
-  const tabs: { id: ControlTab; icon: typeof Settings2; show: boolean }[] = [
+  const reviews = usePendingReviews(canConfig ? ws : undefined);
+  // listed: a page that is opened from elsewhere has a tab only while it is
+  // open or has something to do.
+  const tabs: { id: ControlTab; icon: typeof Settings2; show: boolean; listed?: boolean }[] = [
     // The event layout and team positions, set on site by an operator.
     { id: "stage", icon: LayoutGrid, show: canConfig },
     { id: "config", icon: SlidersHorizontal, show: canConfig },
-    { id: "identity", icon: ShieldCheck, show: canConfig },
+    { id: "identity", icon: ShieldCheck, show: canConfig, listed: reviews.length > 0 },
     { id: "workspaces", icon: Building2, show: true },
-    { id: "import", icon: FileUp, show: isAdmin },
+    { id: "import", icon: FileUp, show: isAdmin, listed: false },
     { id: "settings", icon: Settings2, show: true },
   ];
   const visible = tabs.filter((x) => x.show);
@@ -150,7 +153,9 @@ export function ControlView({ ws, scope, role, onDirty, guarded }: { ws?: string
   return (
     <div className="grid grid-cols-1 gap-2" data-testid="view-admin">
       <nav className="flex flex-wrap gap-1" aria-label={t("proto.nav.admin")}>
-        {visible.map(({ id, icon: Icon }) => (
+        {visible
+          .filter((x) => x.listed !== false || x.id === current)
+          .map(({ id, icon: Icon }) => (
           <Button
             key={id}
             data-testid={`nav-${id}`}
@@ -165,6 +170,7 @@ export function ControlView({ ws, scope, role, onDirty, guarded }: { ws?: string
           </Button>
         ))}
       </nav>
+      {ws && current !== "identity" ? <IdentityNotice ws={ws} reviews={reviews} onOpen={guarded(() => setParam("tab", "identity"))} /> : null}
       {ws && current === "stage" ? <StageSetup key={scope} ws={ws} onDirty={onDirty} /> : null}
       {ws && current === "config" ? <ConfigPage key={scope} ws={ws} onDirty={onDirty} initialDraft={params.get("draft") ?? undefined} /> : null}
       {ws && current === "identity" ? <IdentityPage key={scope} ws={ws} canDecide={canConfig} /> : null}

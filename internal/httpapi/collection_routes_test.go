@@ -58,8 +58,8 @@ type fakeDiscovery struct{}
 func (fakeDiscovery) Status(ws string) (discover.Status, bool) {
 	at := time.Date(2026, 12, 22, 2, 0, 0, 0, time.UTC)
 	return discover.Status{Addresses: 31, LastSweep: at,
-		Found: []discover.Found{{Address: netip.MustParseAddr("192.0.2.11"), Name: "SW-11", FirstSeen: at.Add(-time.Hour), LastSeen: at},
-			{Address: netip.MustParseAddr("192.0.2.12"), FirstSeen: at.Add(-time.Hour), LastSeen: at.Add(-time.Hour)}},
+		Found: []discover.Found{{Address: netip.MustParseAddr("192.0.2.11"), Name: "SW-11", Role: "stage", FirstSeen: at.Add(-time.Hour), LastSeen: at},
+			{Address: netip.MustParseAddr("192.0.2.12"), Role: "access", FirstSeen: at.Add(-time.Hour), LastSeen: at.Add(-time.Hour)}},
 		Unconfirmed: []discover.Unconfirmed{{Address: netip.MustParseAddr("192.0.2.13"), Name: "L3", Verdict: discover.Unknown}}}, ws == "demo"
 }
 
@@ -73,6 +73,7 @@ func TestCollectionDiscoveryRoute(t *testing.T) {
 	d := data(e.login("oper").do("GET", path, nil, 200))
 	sw := d["switches"].([]any)
 	if d["enabled"] != true || d["addresses"] != float64(31) || len(sw) != 2 || len(d["unconfirmed"].([]any)) != 1 ||
+		sw[0].(map[string]any)["role"] != "stage" ||
 		sw[0].(map[string]any)["answering"] != true || sw[1].(map[string]any)["answering"] != false {
 		t.Fatalf("%v", d)
 	}

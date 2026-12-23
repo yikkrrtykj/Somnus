@@ -27,7 +27,7 @@ func (a *App) applyInfraFile(ctx context.Context) {
 	if !ok {
 		return
 	}
-	plan, revs, errs := a.composeInfra(base, managed)
+	plan, revs, errs := a.composeInfra(ctx, base, managed)
 	foundOnly := a.addFoundInfra(&plan, errs)
 	now := time.Now()
 	active := a.workspaceActive()

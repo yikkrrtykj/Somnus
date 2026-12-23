@@ -55,7 +55,10 @@ func (a *App) configureDiscovery(ctx context.Context, plan collect.Plan) {
 
 // applyFoundSwitches re-applies the plans after a sweep changed the found
 // switches.
-func (a *App) applyFoundSwitches(ctx context.Context) {
+func (a *App) applyFoundSwitches(ctx context.Context) { a.applyPlans(ctx) }
+
+// applyPlans re-reads and applies the plans of every enabled runtime.
+func (a *App) applyPlans(ctx context.Context) {
 	if a.Collection != nil {
 		a.applyCollectionFile(ctx)
 	}
@@ -200,8 +203,9 @@ func (a *App) withFoundTargets(plan collect.Plan) collect.Plan {
 	return out
 }
 
-// withFoundPings returns c with the found switches as Ping targets; the
-// stage group follows the device name as for a target listed by hand.
+// withFoundPings returns c with the found switches as Ping targets. A
+// switch of a stage range is in the stage group; any other follows its
+// name, as a target listed by hand does.
 func (a *App) withFoundPings(c ping.Config) ping.Config {
 	if a.Finder == nil {
 		return c
@@ -221,7 +225,7 @@ func (a *App) withFoundPings(c ping.Config) ping.Config {
 			name = addr
 		}
 		const job = "infra-dist-ping"
-		targets = append(targets, ping.TargetFile{ID: job + ":" + addr, Job: job, Address: addr, Name: name})
+		targets = append(targets, ping.TargetFile{ID: job + ":" + addr, Job: job, Address: addr, Name: name, Stage: x.Role == "stage"})
 	}
 	c.Targets = targets
 	return c
@@ -249,7 +253,7 @@ func (a *App) withFoundGateways(c infra.Config) infra.Config {
 			name += " (" + addr + ")"
 		}
 		names[name] = true
-		gateways = append(gateways, infra.FoundSwitch(name, addr))
+		gateways = append(gateways, infra.FoundSwitch(name, addr, x.Role))
 	}
 	c.Gateways = gateways
 	return c

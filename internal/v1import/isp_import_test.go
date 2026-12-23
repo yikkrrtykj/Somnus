@@ -124,3 +124,32 @@ func TestImportRepeatedTrafficMappings(t *testing.T) {
 		}
 	}
 }
+
+// A V1 row without a name is only pinged: it becomes a device of the Ping
+// page, where it can be changed and deleted, and no gateway without a line.
+func TestImportUnnamedPingRow(t *testing.T) {
+	in := withEvent(t, func(s string) string { return strings.Replace(s, "name: Unicom", `name: ""`, 1) })
+	plan, err := BuildPlan(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(plan.Conversion.Infra), "203.0.113.5") || strings.Contains(string(plan.Conversion.Monitor), "203.0.113.5") {
+		t.Fatalf("pinged with no page of its own: %s %s", plan.Conversion.Infra, plan.Conversion.Monitor)
+	}
+	var got []CustomTarget
+	for _, x := range plan.Conversion.CustomTargets {
+		if x.Address == "203.0.113.5" {
+			got = append(got, x)
+		}
+	}
+	if len(got) != 1 || !uuid4.MatchString(got[0].ID) || got[0].Kind != "ipv4" || got[0].Group != "Other" {
+		t.Fatalf("custom %+v", plan.Conversion.CustomTargets)
+	}
+	if r := fieldsBySource(plan.Conversion)["isp.links[1].ping"]; len(r) != 1 || r[0].Target != "custom_ping_targets" {
+		t.Fatalf("rows %+v", r)
+	}
+	again, err := BuildPlan(in)
+	if err != nil || again.Conversion.CustomTargets[len(again.Conversion.CustomTargets)-1].ID != got[0].ID {
+		t.Fatalf("another id on a second look: %+v %v", again.Conversion.CustomTargets, err)
+	}
+}

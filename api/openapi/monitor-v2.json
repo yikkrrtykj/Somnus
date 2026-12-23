@@ -9610,6 +9610,7 @@
               "required": [
                 "address",
                 "name",
+                "role",
                 "first_seen_at",
                 "last_seen_at",
                 "answering"
@@ -9620,6 +9621,14 @@
                 },
                 "name": {
                   "type": "string"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "access",
+                    "stage"
+                  ],
+                  "description": "by the range the switch is in (stage_ranges or ranges)"
                 },
                 "first_seen_at": {
                   "type": "string",

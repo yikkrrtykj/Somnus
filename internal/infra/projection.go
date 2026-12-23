@@ -214,6 +214,9 @@ type BuildInput struct {
 	Scopes           map[string]string
 	Generation       int64
 	WirelessConflict bool
+	// Silent reports a target nobody asked for that never answered
+	// (Answered.Silent of the Workspace); nil: none.
+	Silent func(job, address string) bool
 }
 
 // Domain cadences (B2-R06): each domain is requested at its own period
@@ -344,6 +347,11 @@ func Build(in BuildInput, now time.Time) *Snapshot {
 	b := in.Bindings
 	s.WAN = ComputeWAN(in.Inventory.Lines, f.Series["wan"], f.Errors["wan"], b, cfg.FirewallScrapeInterval, f.at("wan"), evalNow("wan"))
 	gws := ScopeTargets(ICMPTargets(cfg, in.Inventory.Lines), in.Scopes)
+	if in.Silent != nil {
+		for i, t := range gws {
+			gws[i].Silent = in.Silent(t.Job, t.Address)
+		}
+	}
 	apTargets := ScopeTargets(APGatewayTargets(in.APTargets), in.Scopes)
 	all := gws
 	if cfg.Wireless.Enabled {
