@@ -19,11 +19,15 @@ export interface CustomRow {
   address: string;
   enabled: boolean;
   revision: number;
+  private_cidrs?: string[] | null;
   dns_status?: string;
   dns_error?: string;
   // The probing target (absent: not probed now).
   key?: string;
 }
+
+// Every private range (the server accepts no other).
+const PRIVATE = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"];
 
 export function useCanAdd(ws: string | undefined): boolean {
   const s = useSession();
@@ -46,6 +50,7 @@ export function CustomForm({ ws, row: opened, onClose }: { ws: string; row?: Cus
   }, []);
   const [name, setName] = useState(row?.name ?? "");
   const [address, setAddress] = useState(row?.address ?? "");
+  const [inside, setInside] = useState(!!row?.private_cidrs?.length);
   const [busy, setBusy] = useState(false);
   const [asked, setAsked] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -65,11 +70,14 @@ export function CustomForm({ ws, row: opened, onClose }: { ws: string; row?: Cus
     e.preventDefault();
     const n = name.trim();
     const a = address.trim();
-    const endpoint = { kind: isAddress(a) ? "ipv4" : "dns", address: a };
+    const dns = !isAddress(a);
+    // A domain name may only lead to an internal address when that was ticked.
+    const endpoint = { kind: dns ? "dns" : "ipv4", address: a, ...(dns ? { private_cidrs: inside ? PRIVATE : [] } : {}) };
+    const same = a === row?.address && (!dns || inside === !!row?.private_cidrs?.length);
     void send(() =>
       row
         ? // A new address starts a new curve, so it is sent only when it changed.
-          api("PATCH", `${base}/${row.id}`, { expected_revision: row.revision, change: { name: n, enabled: true, ...(a === row.address ? {} : endpoint) } })
+          api("PATCH", `${base}/${row.id}`, { expected_revision: row.revision, change: { name: n, enabled: true, ...(same ? {} : endpoint) } })
         : api("POST", base, { name: n, group: "Other", ...endpoint }),
     );
   };
@@ -105,6 +113,12 @@ export function CustomForm({ ws, row: opened, onClose }: { ws: string; row?: Cus
           </button>
         ) : null}
       </div>
+      {address.trim() && !isAddress(address.trim()) ? (
+        <label className="mt-2 flex w-fit cursor-pointer items-center gap-2 text-xs text-slate-300">
+          <input type="checkbox" checked={inside} disabled={busy} onChange={(e) => setInside(e.target.checked)} data-testid="ping-custom-inside" />
+          {t("proto.ping.add.inside")}
+        </label>
+      ) : null}
       {error ? (
         <div className="pt-2">
           <ErrorText error={error} />

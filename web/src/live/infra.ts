@@ -151,6 +151,9 @@ export interface InfraView {
 
 export interface PingResult {
   key: string;
+  // A player's place; 0 or absent for any other device.
+  team?: number;
+  seat?: number;
   id: string;
   job: string;
   category: string;

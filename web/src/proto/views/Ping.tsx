@@ -79,6 +79,8 @@ function reading(p: PingResult): Reading {
   return "ok";
 }
 
+const troubled = (p: PingResult) => ["critical", "degraded"].includes(pingState(p.state));
+
 export function flatStats(f: Flat) {
   const r = f.rtt.filter((x): x is number => x !== null);
   const l = f.loss.filter((x): x is number => x !== null);
@@ -324,7 +326,15 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
   const { selected, dropped } = liveSelection(params.get("sel"), targets.map((p) => p.key), MAX_COMPARE);
   const count = (g: string) => targets.filter((p) => !g || gOf(p) === g).length + (!g || g === "custom" ? idle.length : 0);
   const groups = GROUPS.map(([g]) => g).filter((g) => count(g) > 0);
-  const visible = targets.filter((p) => !group || gOf(p) === group);
+  // The search and "only problems" narrow what is shown, never the counts.
+  const [query, setQuery] = useState("");
+  const onlyBad = !screen && params.get("bad") === "1";
+  const needle = screen ? "" : query.trim().toLowerCase();
+  const found = (...texts: (string | null | undefined)[]) => !needle || texts.some((x) => x?.toLowerCase().includes(needle));
+  const inGroup = targets.filter((p) => !group || gOf(p) === group);
+  const visible = inGroup.filter((p) => found(p.name, p.address, ownOf(p)?.address) && (!onlyBad || troubled(p)));
+  // Not probed though it should be (its name does not resolve) is a problem too.
+  const idleShown = idle.filter((c) => found(c.name, c.address) && (!onlyBad || c.enabled));
   const hist = useHistoryMany(ws, visible.map((p) => p.key), time.from, time.to, time.range.mode === "live");
   const toggle = (key: string) => {
     const next = selected.includes(key) ? selected.filter((x) => x !== key) : [...selected, key].slice(0, MAX_COMPARE);
@@ -336,7 +346,8 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
         <DataState status={view.status} testId="ping-state" />
       </div>
     );
-  const shown = group ? [group] : groups;
+  const filtering = !!needle || onlyBad;
+  const shown = (group ? [group] : groups).filter((g) => !filtering || visible.some((p) => gOf(p) === g) || (g === "custom" && idleShown.length > 0));
   const edit = canAdd
     ? (id: string) => {
         setForm(id);
@@ -344,8 +355,8 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
       }
     : undefined;
   const editing = custom.find((c) => c.id === form);
-  const bad = visible.filter((p) => pingState(p.state) === "critical").length;
-  const warn = visible.filter((p) => pingState(p.state) === "degraded").length;
+  const bad = inGroup.filter((p) => pingState(p.state) === "critical").length;
+  const warn = inGroup.filter((p) => pingState(p.state) === "degraded").length;
   return (
     <div className={cn("grid gap-2", screen ? "p-2" : "")} data-testid="view-ping" data-status={view.status} data-layout={asTable ? "table" : "cards"}>
       {!screen ? (
@@ -370,6 +381,19 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
             {bad ? <span className="mr-2 text-state-critical">{t("proto.ping.countDown", { n: bad })}</span> : null}
             {warn ? <span className="text-state-degraded">{t("proto.ping.countWarn", { n: warn })}</span> : null}
           </span>
+          <label className="flex h-7 cursor-pointer items-center gap-1.5 text-xs text-slate-300">
+            <input type="checkbox" checked={onlyBad} onChange={() => setParam("bad", onlyBad ? undefined : "1")} data-testid="ping-only-bad" />
+            {t("proto.ping.onlyBad")}
+          </label>
+          <input
+            type="search"
+            className="h-7 w-full rounded border border-bg-3 bg-bg-0 px-2 text-xs text-slate-100 sm:w-44"
+            value={query}
+            placeholder={t("proto.ping.search")}
+            aria-label={t("proto.ping.search")}
+            onChange={(e) => setQuery(e.target.value)}
+            data-testid="ping-search"
+          />
           {view.status === "stale" ? <StatePill state="stale" /> : null}
           {canAdd ? (
             <button
@@ -403,6 +427,11 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
       {targets.length + idle.length === 0 ? (
         <p className="text-xs text-slate-400" data-testid="ping-empty">
           {t("proto.ping.noTargets")}
+        </p>
+      ) : null}
+      {filtering && targets.length + idle.length > 0 && !shown.length ? (
+        <p className="text-xs text-slate-400" data-testid="ping-none-found">
+          {t(needle ? "proto.ping.noneFound" : "proto.ping.noneBad")}
         </p>
       ) : null}
       {hist.failed ? (
@@ -443,7 +472,7 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
                   )),
               )}
               {shown.includes("custom")
-                ? idle.map((c) => (
+                ? idleShown.map((c) => (
                     <tr key={c.id} className="border-t border-bg-3" data-testid={`ping-custom-idle-${c.id}`}>
                       <td />
                       <td className="whitespace-nowrap text-slate-400">{t("proto.ping.group.Custom")}</td>
@@ -465,7 +494,7 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
         <div className="ping-wall grid gap-x-2 gap-y-1.5" style={{ gridAutoFlow: "row dense" }}>
           {shown.map((g) => {
             const items = visible.filter((p) => gOf(p) === g);
-            const waiting = g === "custom" ? idle : [];
+            const waiting = g === "custom" ? idleShown : [];
             const span = Math.max(1, Math.min(items.length + waiting.length, cols));
             return (
               <section key={g} className="min-w-0" style={{ gridColumn: `span ${span} / span ${span}` }} aria-label={t(`proto.ping.group.${label(g)}` as "proto.ping.group.Core")} data-testid={`ping-section-${label(g)}`}>
