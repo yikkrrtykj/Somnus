@@ -22,6 +22,7 @@ type Managed struct {
 	Collection  json.RawMessage
 	Infra       json.RawMessage
 	Monitor     json.RawMessage
+	UniFi       UniFi
 }
 
 // ManagedConfigs returns the managed configuration of every active
@@ -50,7 +51,7 @@ func ManagedConfigs(ctx context.Context, db *sql.DB) (map[string]Managed, error)
 			out[ws] = Managed{Revision: rev, Undecodable: true}
 			continue
 		}
-		out[ws] = Managed{Revision: rev, Collection: a.Collection, Infra: a.Infra, Monitor: a.Monitor}
+		out[ws] = Managed{Revision: rev, Collection: a.Collection, Infra: a.Infra, Monitor: a.Monitor, UniFi: a.Integrations.UniFi}
 	}
 	return out, rows.Err()
 }

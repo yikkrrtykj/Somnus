@@ -69,3 +69,29 @@ func TestResources(t *testing.T) {
 		t.Fatalf("queries %+v", qs)
 	}
 }
+
+// Nobody types who made a switch: the ones without the Cisco values answer
+// SNMP all the same, and then have no such data instead of a fault.
+func TestResourcesOfUnnamedVendor(t *testing.T) {
+	rs := []Resource{FoundResource("core", "192.0.2.60"), FoundResource("other", "192.0.2.61"), FoundResource("off", "192.0.2.62")}
+	from := end.Add(-10 * time.Minute)
+	c := func(v float64) func(time.Time) float64 { return func(time.Time) float64 { return v } }
+	series := []Series{
+		res("cpmCPUTotal5minRev", ResourceJob, "192.0.2.60", map[string]string{"cpmCPUTotalIndex": "1"}, every(2*time.Minute, from, end, c(95))),
+		res("sysUpTime", UptimeJob, "192.0.2.60", nil, every(10*time.Minute, from, end, c(360000))),
+		res("sysUpTime", UptimeJob, "192.0.2.61", nil, every(10*time.Minute, from, end, c(360000))),
+	}
+	out := ComputeResources(rs, series, nil, end)
+	if !near(out[0].CPUPercent.Value, 95) || out[0].MemoryUsedFraction.State != "unsupported" {
+		t.Fatalf("answers CPU only: %+v", out[0])
+	}
+	if o := out[1]; o.CPUPercent.State != "unsupported" || o.CPUPercent.Reason != "not_reported_by_device" || !near(o.UptimeSeconds.Value, 3600) {
+		t.Fatalf("no Cisco values: %+v", o)
+	}
+	if o := out[2]; o.CPUPercent.State != "unknown" || o.MemoryUsedFraction.State != "unknown" {
+		t.Fatalf("no answer at all is unknown: %+v", o)
+	}
+	if len(ResourceQueries(rs)) != 3 {
+		t.Fatal("an unnamed vendor is asked too")
+	}
+}

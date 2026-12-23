@@ -225,8 +225,8 @@ func TestCR04FullConversion(t *testing.T) {
 	if len(conv.CustomTargets) != 2 || conv.CustomTargets[1].Kind != "dns" || !conv.CustomTargets[0].V1Enabled {
 		t.Fatalf("custom %+v", conv.CustomTargets)
 	}
-	if !conv.Unpoller || conv.UnpollerURL != "https://unifi.example.test:8443" {
-		t.Fatalf("unpoller %v %q", conv.Unpoller, conv.UnpollerURL)
+	if conv.UniFi.URL != "https://unifi.example.test:8443" {
+		t.Fatalf("unifi %+v", conv.UniFi)
 	}
 }
 

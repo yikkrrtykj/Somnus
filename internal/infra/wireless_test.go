@@ -198,17 +198,17 @@ func TestAPTargetPublishAtomicAndWirelessSummary(t *testing.T) {
 		t.Fatalf("old file: %+v", rec)
 	}
 	icmpRes := []GatewayResult{{State: "up"}, {State: "down", GatewayTarget: GatewayTarget{Address: "10.20.0.11"}}, {State: "unknown"}}
-	w := ComputeWireless(true, set, aps(2, end), "", icmpRes, end)
+	w := ComputeWireless(Wireless{Enabled: true}, set, aps(2, end), "", icmpRes, end)
 	if w.Controller.Scrape != "up" || w.Controller.APState != "unverified" || w.ICMP.Total != 3 || w.ICMP.Down != 1 ||
 		w.Contract != "fixture_only_unverified" || len(w.Anomalies) != 1 {
 		t.Fatalf("summary %+v", w)
 	}
 	// Controller down does not change the AP ICMP facts.
-	w = ComputeWireless(true, set, []Series{ctrlUp(0, end)}, "", icmpRes, end)
+	w = ComputeWireless(Wireless{Enabled: true}, set, []Series{ctrlUp(0, end)}, "", icmpRes, end)
 	if w.Controller.Scrape != "down" || w.ICMP.Up != 1 {
 		t.Fatalf("independence %+v", w)
 	}
-	if w := ComputeWireless(false, set, nil, "", nil, end); w.State != "unconfigured" {
+	if w := ComputeWireless(Wireless{}, set, nil, "", nil, end); w.State != "unconfigured" {
 		t.Fatal("disabled")
 	}
 	for _, g := range APGatewayTargets(set) {
@@ -219,7 +219,7 @@ func TestAPTargetPublishAtomicAndWirelessSummary(t *testing.T) {
 	// An expired list has no ICMP targets and reports no AP.
 	exp := set
 	exp.State = "expired"
-	if len(APGatewayTargets(exp)) != 0 || ComputeWireless(true, exp, aps(2, end), "", nil, end).Controller.APsReported != 0 {
+	if len(APGatewayTargets(exp)) != 0 || ComputeWireless(Wireless{Enabled: true}, exp, aps(2, end), "", nil, end).Controller.APsReported != 0 {
 		t.Fatal("expired list served as current")
 	}
 }

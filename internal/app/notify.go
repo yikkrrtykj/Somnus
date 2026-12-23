@@ -173,6 +173,11 @@ func (a *App) alertSignals(ws string, now time.Time) []notify.Signal {
 	if a.Ping != nil {
 		if v, ok := a.Ping.Get(ws); ok {
 			sigs := pingSignals(v, now)
+			for i, s := range sigs {
+				if s.Category == notify.CategoryAPICMP && s.Status == notify.StatusProblem && a.apAlive(ws, s.Detail[notify.DetailAddress], now) {
+					sigs[i].Status = notify.StatusOK
+				}
+			}
 			if a.Topology != nil {
 				if pub, ok := a.Topology.Get(ws); ok {
 					suppressDownstream(sigs, pub)

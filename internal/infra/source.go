@@ -25,6 +25,9 @@ type Reader interface {
 type Query struct {
 	Domain string
 	PromQL string
+	// Controller names the Workspace whose UniFi controller answers this
+	// one instead of Prometheus; PromQL is then only its key and window.
+	Controller string
 }
 
 // allowedRawMetrics are the only metrics the infrastructure domain reads.

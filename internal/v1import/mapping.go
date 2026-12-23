@@ -104,8 +104,8 @@ var rules = map[string]rule{
 
 	"unifi.enabled":        {StatusTransformed, "", false, "wireless boundary report (kept capability)"},
 	"unifi.sites":          {StatusTransformed, "", false, "wireless boundary report (kept capability)"},
-	"unifi.controller_url": {StatusDeferred, PhaseB, true, "Unpoller target"},
-	"unifi.verify_ssl":     {StatusDeferred, PhaseB, true, "Unpoller TLS setting"},
+	"unifi.controller_url": {StatusDeferred, PhaseB, true, "controller address"},
+	"unifi.verify_ssl":     {StatusDeferred, PhaseB, true, "controller certificate check"},
 	"unifi.user":           {StatusSensitiveExcluded, PhaseB, false, "controller account; re-enter in V2 credential store"},
 	"unifi.password":       {StatusSensitiveExcluded, PhaseB, false, "credential; re-enter in V2 credential store"},
 

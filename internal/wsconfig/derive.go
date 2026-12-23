@@ -9,6 +9,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/unifi"
 )
 
 // A device is configured once, on its own page: a switch in the collection
@@ -70,9 +71,9 @@ const ReasonDevicesOverLimit = "devices_over_limit"
 // DeriveInfra adds the switches of the collection section, the servers
 // written only in the monitor section and the gateways of the ISP lines to
 // the gateways of wf, which take the quality thresholds
-// of the monitor section when they have none of their own. It returns how
-// many devices are over the limit and were left out; the pre-flight says
-// so.
+// of the monitor section when they have none of their own. The switches are
+// asked for CPU and memory too. It returns how many devices are over the
+// limit and were left out; the pre-flight says so.
 func DeriveInfra(wf *infra.WorkspaceFile, collection, monitor json.RawMessage, names Names) (over int) {
 	var mw ping.WorkspaceFile
 	if len(monitor) > 0 && StrictInto(monitor, &mw) != nil {
@@ -87,6 +88,7 @@ func DeriveInfra(wf *infra.WorkspaceFile, collection, monitor json.RawMessage, n
 	// ICMP gateways are keyed by kind and address; a switch is listed once
 	// whatever its kind.
 	switches, lines, used := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	given := map[string]string{} // the name a device was given, by address
 	for _, g := range wf.Gateways {
 		used[g.Name] = true
 		switch g.Kind {
@@ -95,6 +97,7 @@ func DeriveInfra(wf *infra.WorkspaceFile, collection, monitor json.RawMessage, n
 			lines[strings.TrimSpace(g.Address)] = true
 		default:
 			switches[strings.TrimSpace(g.Address)] = true
+			given[strings.TrimSpace(g.Address)] = g.Name
 		}
 	}
 	add := func(have map[string]bool, kind, name, address string) {
@@ -116,8 +119,20 @@ func DeriveInfra(wf *infra.WorkspaceFile, collection, monitor json.RawMessage, n
 		used[name] = true
 		wf.Gateways = append(wf.Gateways, infra.GatewayFile{Name: name, Kind: kind, Address: address})
 	}
+	res := map[string]bool{}
+	for _, r := range wf.Resources {
+		res[strings.TrimSpace(r.Address)] = true
+	}
 	for _, t := range switchTargets(collection) {
-		add(switches, infra.SwitchKind(t.Role), nameOf(names, t.Address), t.Address)
+		name := nameOf(names, t.Address)
+		add(switches, infra.SwitchKind(t.Role), name, t.Address)
+		if !res[t.Address] && len(wf.Resources) < infra.MaxResources {
+			res[t.Address] = true
+			if given[t.Address] != "" {
+				name = given[t.Address]
+			}
+			wf.Resources = append(wf.Resources, infra.ResourceFile{Name: name, Address: t.Address, Vendor: infra.VendorAuto})
+		}
 	}
 	for _, t := range mw.Targets {
 		a, err := ping.ParseIPv4(strings.TrimSpace(t.Address))
@@ -219,4 +234,29 @@ func nameOf(names Names, address string) string {
 		}
 	}
 	return address
+}
+
+// DeriveWireless turns the UniFi controller into the wireless part of wf:
+// its APs are read directly, and pinged when publish is set (not beside V1,
+// which pings them already). Without a controller wf stays as written.
+func DeriveWireless(wf *infra.WorkspaceFile, u UniFi, publish bool) {
+	if !u.Enabled || !unifi.ValidURL(u.URL) {
+		return
+	}
+	wf.Wireless = &infra.WirelessFile{Enabled: true, Direct: true, Controller: unifi.Host(u.URL), Sites: u.Sites,
+		PublishTargets: publish, LabelContractVerified: publish}
+}
+
+// InfraSection is the infra section, which a UniFi controller alone needs
+// too.
+func (m Managed) InfraSection() json.RawMessage { return orEmpty(m.Infra, m.UniFi.Enabled) }
+
+// MonitorSection is the monitor section, likewise.
+func (m Managed) MonitorSection() json.RawMessage { return orEmpty(m.Monitor, m.UniFi.Enabled) }
+
+func orEmpty(raw json.RawMessage, needed bool) json.RawMessage {
+	if raw == nil && needed {
+		return json.RawMessage(`{}`)
+	}
+	return raw
 }

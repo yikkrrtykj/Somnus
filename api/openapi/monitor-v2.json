@@ -7008,6 +7008,129 @@
         ]
       }
     },
+    "/api/v2/workspaces/{ws}/unifi/test": {
+      "post": {
+        "operationId": "testUniFi",
+        "description": "Logs in to a UniFi controller once with the typed account and counts its access points. Nothing is stored. Without a password the applied one is used, and only for the applied address and account.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "username": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "sites": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "verify_tls": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "url",
+                  "username"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "description": "empty when it worked"
+                        },
+                        "aps": {
+                          "type": "integer"
+                        },
+                        "sites": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "additionalProperties": false,
+                      "required": [
+                        "error",
+                        "aps",
+                        "sites"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "workspace.config.write",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/v2/workspaces/{ws}/v1-incidents": {
       "get": {
         "operationId": "listV1Incidents",
@@ -11197,7 +11320,7 @@
                   "enabled"
                 ]
               },
-              "unpoller": {
+              "unifi": {
                 "type": "object",
                 "properties": {
                   "enabled": {
@@ -11209,23 +11332,30 @@
                   "username": {
                     "type": "string"
                   },
-                  "token": {
-                    "$ref": "#/components/schemas/ConfigSecret"
-                  },
                   "password": {
                     "$ref": "#/components/schemas/ConfigSecret"
+                  },
+                  "sites": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "verify_tls": {
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false,
                 "required": [
                   "enabled"
-                ]
+                ],
+                "description": "The UniFi controller the access points are read from; empty sites means all."
               }
             },
             "additionalProperties": false,
             "required": [
               "librenms",
-              "unpoller"
+              "unifi"
             ]
           },
           "notifications": {
@@ -12096,11 +12226,23 @@
             "type": "object",
             "additionalProperties": true
           },
-          "unpoller_url": {
-            "type": "string"
-          },
-          "unpoller_enabled": {
-            "type": "boolean"
+          "unifi": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              },
+              "sites": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "verify_tls": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
           },
           "fields": {
             "type": "array",

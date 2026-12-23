@@ -203,12 +203,18 @@ function DeviceLine({ d, detail, fold }: { d: DeviceRow; detail?: boolean; fold?
             </span>
             {detail && d.res ? (
               <>
-                <span>
-                  {t("proto.infra.cpu")} {fmtPct(cpu)}
-                </span>
-                <span>
-                  {t("proto.infra.mem")} {fmtPct(mem === null ? null : mem * 100)}
-                </span>
+                {d.res.cpu_percent.state === "unsupported" && d.res.memory_used_fraction.state === "unsupported" ? (
+                  <span data-testid={`res-none-${d.id}`}>{t("proto.infra.noResource")}</span>
+                ) : (
+                  <>
+                    <span>
+                      {t("proto.infra.cpu")} {fmtPct(cpu)}
+                    </span>
+                    <span>
+                      {t("proto.infra.mem")} {fmtPct(mem === null ? null : mem * 100)}
+                    </span>
+                  </>
+                )}
                 <span className={cn(errs ? "text-state-degraded" : undefined)}>{t("proto.infra.errorPorts", { n: errs ?? "—" })}</span>
               </>
             ) : null}

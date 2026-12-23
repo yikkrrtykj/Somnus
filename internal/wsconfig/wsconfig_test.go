@@ -165,14 +165,14 @@ func TestSecretsRedactedKeptAndNeverPlaceholder(t *testing.T) {
 	}
 	// Keeping a secret that has no value is a conflict, not an empty write.
 	keepNone := body(t, func(m map[string]any) {
-		m["integrations"].(map[string]any)["unpoller"] = map[string]any{"enabled": false, "password": map[string]any{"$secret": map[string]any{"keep": true}}}
+		m["integrations"].(map[string]any)["unifi"] = map[string]any{"enabled": false, "password": map[string]any{"$secret": map[string]any{"keep": true}}}
 	})
 	if _, err := f.svc.SaveDraft(ctx, f.g(), "ev", wsconfig.SaveDraftRequest{Body: keepNone}); apperr.ReasonOf(err) != wsconfig.ReasonSecretKeepWithoutValue {
 		t.Fatalf("keep without value: %v", err)
 	}
 	// Ciphertext cannot be injected.
 	inject := body(t, func(m map[string]any) {
-		m["integrations"].(map[string]any)["unpoller"] = map[string]any{"enabled": false, "password": map[string]any{"$secret": map[string]any{"kid": "k1", "n": "x", "c": "y"}}}
+		m["integrations"].(map[string]any)["unifi"] = map[string]any{"enabled": false, "password": map[string]any{"$secret": map[string]any{"kid": "k1", "n": "x", "c": "y"}}}
 	})
 	if _, err := f.svc.SaveDraft(ctx, f.g(), "ev", wsconfig.SaveDraftRequest{Body: inject}); apperr.ReasonOf(err) != wsconfig.ReasonSecretInvalid {
 		t.Fatalf("injected ciphertext: %v", err)
@@ -582,6 +582,7 @@ func TestDecodeStrictDropsRetiredGrafanaLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc["integrations"].(map[string]any)["grafana"] = map[string]any{"enabled": true, "url": "https://grafana.example"}
+	doc["integrations"].(map[string]any)["unpoller"] = map[string]any{"enabled": false}
 	old, _ := json.Marshal(doc)
 	a, err := wsconfig.DecodeStrict(old)
 	if err != nil {

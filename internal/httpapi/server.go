@@ -123,6 +123,8 @@ type Deps struct {
 	Notify *notify.Service
 	// ResumeSending confirms that an instance on restored data may send.
 	ResumeSending func(ctx context.Context) error
+	// TestUniFi logs in to a UniFi controller once with the typed account.
+	TestUniFi func(ctx context.Context, ws string, u wsconfig.UniFi, password string) (UniFiTest, error)
 	// Syslog serves received switch logs (V2.1; nil disables the page).
 	Syslog SyslogView
 	// WANHistory reads WAN line history (V2.0-D F01; nil disables it).

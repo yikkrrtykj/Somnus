@@ -567,7 +567,7 @@ func (a *App) computeHealth(ws string, now time.Time, sh sharedHealth) healthBod
 	hb.Capabilities["deploy_mode"] = a.Config.EffectiveDeployMode()
 	hb.Capabilities["notifications_enabled"] = a.Config.NotificationsEnabled
 	hb.Capabilities["standalone_target_publication"] = (a.infraPingDir != nil || a.snmpTargetDir != nil)
-	hb.Capabilities["ap_target_publication_v2"] = false
+	hb.Capabilities["ap_target_publication_v2"] = !a.Config.ShadowMode && a.Config.InfraAPTargetDir != ""
 	hb.Capabilities["sse"] = a.Live != nil
 	return hb
 }

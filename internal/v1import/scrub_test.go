@@ -203,8 +203,8 @@ func TestPlanStripsURLCredentials(t *testing.T) {
 	if got := plan.Deferred["unifi.controller_url"]; got != "https://10.0.0.5:8443" {
 		t.Fatalf("controller_url = %v", got)
 	}
-	if plan.Conversion.UnpollerURL != "https://10.0.0.5:8443" {
-		t.Fatalf("unpoller_url = %q", plan.Conversion.UnpollerURL)
+	if plan.Conversion.UniFi.URL != "https://10.0.0.5:8443" {
+		t.Fatalf("unifi url = %q", plan.Conversion.UniFi.URL)
 	}
 }
 

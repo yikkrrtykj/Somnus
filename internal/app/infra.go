@@ -27,6 +27,7 @@ func (a *App) applyInfraFile(ctx context.Context) {
 	if !ok {
 		return
 	}
+	a.applyUniFi(managed)
 	plan, revs, errs := a.composeInfra(ctx, base, managed)
 	foundOnly := a.addFoundInfra(&plan, errs)
 	now := time.Now()
@@ -88,6 +89,7 @@ func (a *App) runInfra(ctx context.Context) {
 	var wg sync.WaitGroup
 	defer wg.Wait() // see runMonitor
 	wg.Go(func() { a.Infra.Run(ctx) })
+	wg.Go(func() { a.UniFi.Run(ctx) })
 	tick := time.NewTicker(a.Config.CollectionReloadInterval.D())
 	defer tick.Stop()
 	for {
