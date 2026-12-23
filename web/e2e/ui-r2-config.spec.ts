@@ -319,7 +319,7 @@ test("a new event: named, filled in and applied, all on the pages", async ({ bro
   await openModule(page, "switches");
   await page.getByTestId("cfg-sv.add").click();
   await page.getByTestId("cfg-sv.0.name").fill("Recorder");
-  await page.getByTestId("cfg-sv.0.address").fill("198.51.100.11");
+  await page.getByTestId("cfg-sv.0.address").fill("198.51.100.61");
   await save(page);
   await page.getByTestId("top-ping").click();
   await expect(page.getByTestId("view-ping")).toContainText("Recorder", { timeout: 30_000 });
