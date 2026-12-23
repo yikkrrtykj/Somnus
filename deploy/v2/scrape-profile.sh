@@ -48,7 +48,7 @@ run_standalone_profile() {
     plan)
       printf 'Standalone scrape profile plan (%s):\n' "$prom_cfg"
       printf '  - V1 Docker Compose mutation: none (isolated Standalone stack)\n'
-      printf '  - infra-isp-ping: 1s, infra/custom/player ping: 2s, infra-ap-ping: 5s\n'
+      printf '  - infra-isp-ping: 1s, infra/AP/custom/player ping: 2s\n'
       if [ -f "$rules_cfg" ]; then
         printf '  - rules file: %s\n' "$rules_cfg"
       fi

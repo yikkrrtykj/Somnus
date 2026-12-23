@@ -302,3 +302,71 @@ func TestRunSweepsAtOnceAndStops(t *testing.T) {
 	cancel()
 	<-done
 }
+
+// Between two sweeps a new switch is found within one quick round. Nothing
+// that ever answered, and nothing listed by hand, gets a request more.
+func TestQuickRoundsAskSilentAddressesOnly(t *testing.T) {
+	st := open(t, filepath.Join(t.TempDir(), "m.db"))
+	defer func() { _ = st.Close() }()
+	f := New(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	n := &net{agents: map[string]Identity{}, probed: map[string]int{}}
+	quick := &net{agents: n.agents, probed: map[string]int{}}
+	n.set("10.0.0.1", sw("core"))
+	n.set("10.0.0.2", &Identity{Descr: "HP LaserJet printer", Services: 72})
+	f.Probe = n.probe
+	f.QuickProbe = func(ctx context.Context, a netip.Addr, c snmp.Credentials) (Identity, error) {
+		n.mu.Lock()
+		quick.probed[a.String()]++
+		id, ok := n.agents[a.String()]
+		n.mu.Unlock()
+		if !ok {
+			return Identity{}, errors.New("no response")
+		}
+		return id, nil
+	}
+	changed := make(chan struct{}, 10)
+	f.OnChange = func(context.Context) { changed <- struct{}{} }
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { f.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	hand := map[netip.Addr]bool{netip.MustParseAddr("10.0.0.3"): true}
+	// 100 addresses: a round is ten seconds, a request every tenth of one.
+	f.Configure(ctx, map[string]collect.Discovery{"a": spec(t, "10.0.0.1-100")}, hand)
+	wait := func(what string) {
+		t.Helper()
+		select {
+		case <-changed:
+		case <-time.After(15 * time.Second):
+			t.Fatal(what)
+		}
+	}
+	wait("the first sweep found nothing")
+	before, _ := f.Status("a")
+	start := time.Now()
+	n.set("10.0.0.20", sw("new"))
+	n.set("10.0.0.21", &Identity{Descr: "HP LaserJet printer", Services: 72})
+	n.set("10.0.0.1", nil) // a silent switch is no quick round's business
+	wait("a switch that was plugged in was not found between two sweeps")
+	t.Logf("found after %s", time.Since(start).Round(100*time.Millisecond))
+	time.Sleep(time.Second)
+	after, _ := f.Status("a")
+	if got := names(after.Found); got != "10.0.0.1=core 10.0.0.20=new" || !after.LastSweep.Equal(before.LastSweep) || len(after.Unconfirmed) != len(before.Unconfirmed)+1 {
+		t.Fatalf("found %s, sweep %s then %s, unconfirmed %v", got, before.LastSweep, after.LastSweep, after.Unconfirmed)
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	total := 0
+	for a, c := range quick.probed {
+		total += c
+		if a == "10.0.0.1" || a == "10.0.0.2" || a == "10.0.0.3" || (a == "10.0.0.20" || a == "10.0.0.21") && c != 1 {
+			t.Errorf("%s was asked %d times between the sweeps", a, c)
+		}
+	}
+	if perSecond := float64(total) / time.Since(start).Seconds(); perSecond > 12 {
+		t.Errorf("%.1f requests a second", perSecond)
+	}
+	if n.probed["10.0.0.1"] != 1 {
+		t.Errorf("the known switch was swept %d times", n.probed["10.0.0.1"])
+	}
+}

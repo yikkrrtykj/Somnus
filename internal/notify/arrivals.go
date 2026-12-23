@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -24,10 +25,13 @@ import (
 // a device that waits ends the wait: nobody hears that a device went down,
 // or came back, before hearing that it exists.
 const (
-	arrivalQuiet = time.Minute
+	arrivalQuiet = 5 * time.Second
 	arrivalMax   = 5 * time.Minute
-	arrivalEvery = 10 * time.Second
-	arrivalNames = 20
+	arrivalEvery = 2 * time.Second
+	// arrivalUnread: switches found together are read over SNMP one after
+	// another. A card waits this long for one that is not read yet.
+	arrivalUnread = time.Minute
+	arrivalNames  = 20
 	// arrivalGrace: a switch that answers Ping this soon after the start
 	// was there before, whether SNMP reads it or not.
 	arrivalGrace = 2 * time.Minute
@@ -77,8 +81,9 @@ type ArrivedDevice struct {
 // arrivals is what one Workspace waits to report (Tick only).
 type arrivals struct {
 	started, checked time.Time
-	known            map[string]string // device ID to the name last reported
-	old              map[string]bool   // Unread devices that were there at the start
+	known            map[string]string    // device ID to the name last reported
+	old              map[string]bool      // Unread devices that were there at the start
+	unread           map[string]time.Time // Unread devices listed now, since when
 	waiting          map[string]arriving
 	offline          []Device // new, and never seen up
 }
@@ -120,7 +125,11 @@ func (s *Service) announce(ctx context.Context, ws string, now time.Time) error 
 		}
 		out = append(out, w)
 	}
-	if len(out) == 0 || now.Sub(last) < arrivalQuiet && now.Sub(first) < arrivalMax {
+	quiet := now.Sub(last) >= cmp.Or(s.ArrivalQuiet, arrivalQuiet)
+	for _, since := range a.unread {
+		quiet = quiet && now.Sub(since) >= arrivalUnread
+	}
+	if len(out) == 0 || !quiet && now.Sub(first) < arrivalMax {
 		return nil
 	}
 	return s.reportArrivals(ctx, ws, a, out, now)
@@ -195,6 +204,8 @@ func (s *Service) lookForArrivals(ctx context.Context, ws string, now time.Time)
 	}
 	a.checked = now
 	a.offline = nil
+	before := a.unread
+	a.unread = map[string]time.Time{}
 	waiting := map[string]arriving{}
 	listed := map[string]bool{}
 	read := map[string]bool{} // the addresses of the inventory
@@ -206,6 +217,13 @@ func (s *Service) lookForArrivals(ctx context.Context, ws string, now time.Time)
 		listed[d.ID] = true
 		was, known := a.known[d.ID]
 		if d.Unread {
+			since, had := before[d.ID]
+			if !had {
+				since = now
+			}
+			if !known {
+				a.unread[d.ID] = since
+			}
 			if !known && now.Sub(a.started) < arrivalGrace {
 				a.old[d.ID] = true
 			}
@@ -370,7 +388,7 @@ func (s *Service) reportArrivals(ctx context.Context, ws string, a *arrivals, ch
 				continue
 			}
 			msg := Message{Kind: KindArrival, Workspace: ws, EventName: ch.EventName, Category: CategoryArrival, Since: c.at, At: c.at, Arrival: c.a}
-			if _, _, err := s.insertMessageRow(ctx, tx, ws, "", "firing", ch, gen, msg, now, "system", nil); err != nil {
+			if _, _, err := s.insertMessageRow(ctx, tx, ws, "", "firing", ch, gen, msg, now, "system", 0, nil); err != nil {
 				return err
 			}
 		}

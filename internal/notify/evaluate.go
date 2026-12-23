@@ -149,6 +149,10 @@ type Signal struct {
 	// Suppressed: a problem caused by an upstream problem (V1 root cause
 	// suppression). It keeps a pending alert pending without firing.
 	Suppressed bool
+	// Proven: the source itself is sure of the problem (ProvenLosses pings
+	// in a row were lost), so classes that take its word do not wait out
+	// their Sustain.
+	Proven bool
 	// Detail is shown in the notification (bounded by the caller).
 	Detail map[string]string
 }
@@ -192,9 +196,16 @@ type State struct {
 	Detail       map[string]string
 }
 
+// ProvenLosses pings lost in a row prove a wired device or an AP down. One
+// or two are lost when a firewall pair changes over, spanning tree moves a
+// link, or a busy switch answers late.
+const ProvenLosses = 3
+
 // ClassRule is the timing of one signal class.
 type ClassRule struct {
 	Sustain time.Duration
+	// Proven: a proven problem (Signal.Proven) alerts before Sustain ends.
+	Proven  bool
 	Recover time.Duration
 	// RequireSeenOK: a key never seen OK never starts an alert (GateSeen).
 	RequireSeenOK bool
@@ -240,12 +251,14 @@ const detailFolded = "folded_at"
 // ISP_DATA_MISSING_ALERT_SECONDS=120 (recovers when data returns); CPU
 // 300 s / memory 600 s with DEVICE_RESOURCE_RECOVER_SECONDS=120. Devices,
 // ISP, AP and WAN data alert only after the key was seen OK, as in V1.
-// The AP controller and players (no V1 alert) use the device timing.
+// The AP controller and players (no V1 alert) wait as long. Devices and APs
+// alert sooner than in V1 when the outage is proven; ISP lines jitter, and
+// phones among the players sleep, so those wait.
 func DefaultClasses() map[string]ClassRule {
 	return map[string]ClassRule{
-		ClassDevice:       {Sustain: 10 * time.Second, Recover: 0, RequireSeenOK: true},
+		ClassDevice:       {Sustain: 10 * time.Second, Proven: true, Recover: 0, RequireSeenOK: true},
 		ClassISP:          {Sustain: 10 * time.Second, Recover: 10 * time.Second, RequireSeenOK: true},
-		ClassAP:           {Sustain: 10 * time.Second, Recover: 10 * time.Second, RequireSeenOK: true},
+		ClassAP:           {Sustain: 10 * time.Second, Proven: true, Recover: 10 * time.Second, RequireSeenOK: true},
 		ClassAPController: {Sustain: 10 * time.Second, Recover: 10 * time.Second, RequireSeenOK: true},
 		ClassPlayer:       {Sustain: 10 * time.Second, Recover: 0, RequireSeenOK: true},
 		ClassISPBandwidth: {Sustain: 10 * time.Second, Recover: 30 * time.Second},
@@ -326,6 +339,9 @@ func Step(prev map[string]State, sigs []Signal, rules Rules, now time.Time) (map
 			st.Subject = sig.Subject
 		}
 		sustain, recover := rules.timing(sig.Class)
+		if sig.Proven && rules.Classes[sig.Class].Proven {
+			sustain = 0
+		}
 		switch st.Phase {
 		case PhasePending:
 			switch sig.Status {

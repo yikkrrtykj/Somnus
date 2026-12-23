@@ -3,8 +3,10 @@ package app
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"time"
 
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/discover"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
 )
@@ -60,6 +62,9 @@ func (a *App) alertDevices(ctx context.Context, ws string) ([]notify.Device, err
 			out = append(out, unreadDevices(v, known, time.Now())...)
 		}
 	}
+	if a.Finder != nil {
+		out = append(out, justFound(a.Finder.Found(ws), known, out, time.Now())...)
+	}
 	if a.Infra == nil {
 		return out, nil
 	}
@@ -92,6 +97,24 @@ func unreadDevices(v *ping.View, known map[string]bool, now time.Time) []notify.
 			continue
 		}
 		out = append(out, notify.Device{ID: notify.UnreadID(r.Address), Name: r.Name, Address: r.Address, Unread: true})
+	}
+	return out
+}
+
+// justFound are the switches a range was just found to hold: they answered
+// SNMP, and Ping has not said so yet.
+func justFound(found []discover.Found, known map[string]bool, listed []notify.Device, now time.Time) []notify.Device {
+	var out []notify.Device
+	for _, f := range found {
+		addr := f.Address.String()
+		if known[addr] || now.Sub(f.LastSeen) > time.Minute || slices.ContainsFunc(listed, func(d notify.Device) bool { return d.Address == addr }) {
+			continue
+		}
+		name := f.Name
+		if name == "" {
+			name = addr
+		}
+		out = append(out, notify.Device{ID: notify.UnreadID(addr), Name: name, Address: addr, Unread: true})
 	}
 	return out
 }

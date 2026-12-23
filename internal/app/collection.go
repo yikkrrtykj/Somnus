@@ -35,6 +35,7 @@ func (a *App) newCollection() (*collect.Engine, *sched.Scheduler, error) {
 		e.SetWANSink(a.Infra)
 	}
 	a.Finder = discover.New(a.Store, a.Logger)
+	a.Finder.QuickProbe = discover.SNMPQuickProbe
 	a.Finder.OnChange = a.applyFoundSwitches
 	return e, s, nil
 }

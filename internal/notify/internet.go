@@ -280,7 +280,7 @@ func (s *Service) reportOutage(ctx context.Context, ws string, o Outage, now tim
 			return err
 		}
 		msg := Message{Kind: KindInternet, Workspace: ws, EventName: ch.EventName, Since: o.From, At: o.To, Internet: &rep}
-		_, _, err = s.insertMessageRow(ctx, tx, ws, "", "resolved", ch, gen, msg, now, "system", nil)
+		_, _, err = s.insertMessageRow(ctx, tx, ws, "", "resolved", ch, gen, msg, now, "system", 0, nil)
 		return err
 	})
 }

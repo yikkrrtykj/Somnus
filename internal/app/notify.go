@@ -137,7 +137,7 @@ func channelOf(agg wsconfig.Aggregate, ws string, sealer wsconfig.Sealer) (notif
 	for _, c := range notify.PingClasses {
 		cr := rules.Classes[c]
 		if f.SustainSeconds > 0 {
-			cr.Sustain = time.Duration(f.SustainSeconds) * time.Second
+			cr.Sustain, cr.Proven = time.Duration(f.SustainSeconds)*time.Second, false
 		}
 		if f.RecoverSeconds > 0 {
 			cr.Recover = time.Duration(f.RecoverSeconds) * time.Second
@@ -194,8 +194,9 @@ func (a *App) alertSignals(ws string, now time.Time) []notify.Signal {
 	if a.Ping != nil {
 		if v, ok := a.Ping.Get(ws); ok {
 			sigs := pingSignals(v, now)
+			lost := lostSince(v)
 			for i, s := range sigs {
-				if s.Category == notify.CategoryAPICMP && s.Status == notify.StatusProblem && a.apAlive(ws, s.Detail[notify.DetailAddress], now) {
+				if s.Category == notify.CategoryAPICMP && s.Status == notify.StatusProblem && a.apAlive(ws, s.Detail[notify.DetailAddress], lost[s.Key], now) {
 					sigs[i].Status = notify.StatusOK
 				}
 			}
@@ -269,7 +270,23 @@ func pingSignals(v *ping.View, now time.Time) []notify.Signal {
 		// id + generation): a new address is a new alert, never a
 		// continuation of another target's episode.
 		key := cat + ":" + r.Key
-		out = append(out, notify.Signal{Key: key, Category: cat, Class: class, Subject: subject, Status: st, Detail: detail})
+		out = append(out, notify.Signal{Key: key, Category: cat, Class: class, Subject: subject, Status: st, Detail: detail,
+			Proven: st == notify.StatusProblem && r.ConsecutiveFailures >= notify.ProvenLosses})
+	}
+	return out
+}
+
+// lostSince is when each AP that is down now lost its first ping, by alert
+// key.
+func lostSince(v *ping.View) map[string]time.Time {
+	out := map[string]time.Time{}
+	for _, r := range v.Targets {
+		if r.Group != ping.GroupAP || r.ConsecutiveFailures == 0 || r.SampleAt == nil {
+			continue
+		}
+		if at, err := timefmt.Parse(*r.SampleAt); err == nil {
+			out[notify.CategoryAPICMP+":"+r.Key] = at.Add(-time.Duration(float64(r.ConsecutiveFailures-1) * r.IntervalSeconds * float64(time.Second)))
+		}
 	}
 	return out
 }

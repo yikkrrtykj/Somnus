@@ -2,6 +2,7 @@ package sched
 
 import (
 	"context"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -148,5 +149,47 @@ func TestFirstRunIsPromptThenSpread(t *testing.T) {
 	}
 	if hi-lo < time.Minute {
 		t.Fatalf("second runs are bunched: %s to %s", lo, hi)
+	}
+}
+
+// One switch more is read at once; a whole plan stays spread.
+func TestAddedTargetRunsAtOnce(t *testing.T) {
+	s, err := New(DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ts []Task
+	run := func(context.Context, RunInfo) Outcome { return Outcome{Status: StatusOK} }
+	add := func(target string) {
+		for _, c := range []string{"arp", "fdb", "inventory", "neighbors"} {
+			ts = append(ts, task("ws", target, c, 5*time.Minute, time.Minute, run))
+		}
+	}
+	for i := range 100 {
+		add(fmt.Sprint("t", i))
+	}
+	start := time.Now()
+	if err := s.Replace("ws", ts); err != nil {
+		t.Fatal(err)
+	}
+	next, last := map[Key]time.Time{}, time.Duration(0)
+	for k, e := range s.tasks {
+		next[k] = e.next
+		last = max(last, e.next.Sub(start))
+	}
+	if last < 20*time.Second || last > s.cfg.FirstRunWithin+time.Second {
+		t.Fatalf("a plan of 100 targets is spread over %s", last)
+	}
+	add("new")
+	start = time.Now()
+	if err := s.Replace("ws", ts); err != nil {
+		t.Fatal(err)
+	}
+	for k, e := range s.tasks {
+		if was, known := next[k]; known && !was.Equal(e.next) {
+			t.Fatalf("%s: a known target is read sooner", k)
+		} else if !known && e.next.Sub(start) > 2*time.Second {
+			t.Fatalf("%s: first run in %s", k, e.next.Sub(start))
+		}
 	}
 }

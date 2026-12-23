@@ -108,6 +108,13 @@ func TestReadsBothKindsOfController(t *testing.T) {
 		}
 		// The APs do not need that list.
 		c.noSta.Store(true)
+		if _, _, err := cl.Read(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if st, ok := cl.Stations(); !ok || len(st) != 2 {
+			t.Fatal("the long list is read again within seconds")
+		}
+		cl.stationsAt = time.Time{}
 		if aps, _, err := cl.Read(context.Background()); err != nil || len(aps) != 3 {
 			t.Fatalf("without stations: %d %v", len(aps), err)
 		}

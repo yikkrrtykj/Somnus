@@ -23,8 +23,17 @@ type site struct {
 	sigs map[string]Signal
 	// refuse makes the transport ask for a retry.
 	refuse func(title string) bool
-	mu     sync.Mutex
-	cards  []string // title and first line, in the order Feishu took them
+	// quiet makes new devices wait longer than their first alert takes.
+	quiet time.Duration
+	mu    sync.Mutex
+	cards []string // title and first line, in the order Feishu took them
+}
+
+// slowSite announces new devices after a minute, unless an alert is first.
+func slowSite(t *testing.T) *site {
+	h := newSite(t)
+	h.quiet, h.s.ArrivalQuiet = time.Minute, time.Minute
+	return h
 }
 
 func newSite(t *testing.T) *site {
@@ -49,7 +58,7 @@ func (h *site) restart() {
 			h.t.Fatal(err)
 		}
 	}
-	h.s = &Service{Store: h.st, BurstHold: BurstHold, SeenPath: seen, Transport: transportFunc(func(c map[string]any) error {
+	h.s = &Service{Store: h.st, BurstHold: BurstHold, ArrivalQuiet: h.quiet, SeenPath: seen, Transport: transportFunc(func(c map[string]any) error {
 		card := c["card"].(map[string]any)
 		title := card["header"].(map[string]any)["title"].(map[string]any)["content"].(string)
 		text := card["elements"].([]any)[0].(map[string]any)["content"].(string)
@@ -131,7 +140,12 @@ func (h *site) ap(name string, up bool) {
 // The report of Dec 23: a new AP is adopted, updated and renamed. Its new
 // device card came last, after two outages.
 func TestNewAPIsAnnouncedBeforeItsAlerts(t *testing.T) {
-	h := newSite(t)
+	for name, h := range map[string]*site{"quick": newSite(t), "waiting": slowSite(t)} {
+		t.Run(name, func(t *testing.T) { replayNewAP(t, h) })
+	}
+}
+
+func replayNewAP(t *testing.T, h *site) {
 	h.until("19:50:00")
 	h.ap("U6 LR", true)
 	h.until("19:50:21")
@@ -165,9 +179,9 @@ func TestNewAPIsAnnouncedBeforeItsAlerts(t *testing.T) {
 
 // The service restarts while the AP is down and not announced yet.
 func TestNewAPIsAnnouncedAfterARestart(t *testing.T) {
-	h := newSite(t)
+	h := slowSite(t)
 	h.ap("U6 LR", true)
-	h.run(20 * time.Second)
+	h.run(10 * time.Second)
 	h.ap("U6 LR", false)
 	h.run(5 * time.Second)
 	h.restart()
@@ -182,15 +196,15 @@ func TestNewAPIsAnnouncedAfterARestart(t *testing.T) {
 func TestNewDeviceKeepsItsPlaceWhileAway(t *testing.T) {
 	h := newSite(t)
 	h.ap("U6 LR", true)
-	h.run(30 * time.Second)
+	h.run(2 * time.Second)
 	h.list[0].Offline = true
-	h.run(20 * time.Second)
+	h.run(2 * time.Second)
 	keep := h.list
 	h.list = nil
-	h.run(20 * time.Second)
+	h.run(2 * time.Second)
 	h.list = keep
 	h.list[0].Offline = false
-	same(t, h.run(15*time.Second), "新设备上线|📶 AP：U6 LR|19:49:00")
+	same(t, h.run(2*time.Second), "新设备上线|📶 AP：U6 LR|19:49:00") // seconds after it appeared
 
 	// One that was never up has not arrived.
 	h.list = append(h.list, Device{ID: "ap:bb", Name: "spare", Address: "192.168.40.16", AP: true, Offline: true})
@@ -199,31 +213,31 @@ func TestNewDeviceKeepsItsPlaceWhileAway(t *testing.T) {
 
 // The other devices that wait go on the same card.
 func TestAlertAnnouncesEverythingThatWaits(t *testing.T) {
-	h := newSite(t)
+	h := slowSite(t)
 	for i := 1; i <= 3; i++ {
 		a := fmt.Sprintf("192.168.40.%d", i)
 		h.list = append(h.list, Device{ID: "ap:" + a, Name: fmt.Sprint("AP-", i), Address: a, AP: true})
 		h.ping(ClassAP, fmt.Sprint("AP-", i), a, true)
 	}
-	h.run(20 * time.Second)
+	h.run(10 * time.Second)
 	h.ping(ClassAP, "AP-2", "192.168.40.2", false)
-	same(t, h.run(3*time.Minute), "新设备上线 3 台|📶 AP-1 (192.168.40.1)|19:49:00", "AP 掉线告警|📶 AP：AP-2 (192.168.40.2)|19:49:30")
+	same(t, h.run(3*time.Minute), "新设备上线 3 台|📶 AP-1 (192.168.40.1)|19:49:00", "AP 掉线告警|📶 AP：AP-2 (192.168.40.2)|19:49:20")
 }
 
 // A switch renamed just before it goes down.
 func TestRenameIsToldBeforeTheOutage(t *testing.T) {
-	h := newSite(t)
+	h := slowSite(t)
 	h.list = []Device{{ID: "d1", Name: "content", Address: "192.168.10.17"}, {ID: "fw", Name: "FW-A", Address: "192.168.10.253", Firewall: true}}
 	h.ping(ClassDevice, "content", "192.168.10.17", true)
 	h.run(10 * time.Minute)
 	h.cards = nil
 	h.list[0].Name = "hero"
-	h.run(20 * time.Second)
+	h.run(5 * time.Second)
 	h.ping(ClassDevice, "hero", "192.168.10.17", false)
 	h.run(20 * time.Second)
 	h.ping(ClassDevice, "hero", "192.168.10.17", true)
 	h.run(10 * time.Minute)
-	same(t, h.cards, "设备改名|🖥 设备：hero|19:59:00", "设备离线告警|🖥 设备：hero (192.168.10.17)|19:59:30", "设备上线恢复|🖥 设备：hero (192.168.10.17)|19:59:40")
+	same(t, h.cards, "设备改名|🖥 设备：hero|19:59:00", "设备离线告警|🖥 设备：hero (192.168.10.17)|19:59:15", "设备上线恢复|🖥 设备：hero (192.168.10.17)|19:59:25")
 
 	// The pair fails over and back: the other unit's name is no rename.
 	h.list[1].Name = "FW-B"
@@ -263,15 +277,15 @@ func TestUnreadSwitchIsAnnouncedBeforeItsAlerts(t *testing.T) {
 	h.list = []Device{{ID: UnreadID("192.168.10.32"), Name: "typed", Address: "192.168.10.32", Unread: true}}
 	same(t, h.run(3*time.Minute))
 	h.list = []Device{{ID: "d10", Name: "SW-32", Address: "192.168.10.32"}}
-	same(t, h.run(3*time.Minute), "新设备上线|🖥 设备：SW-32|20:25:00")
+	same(t, h.run(8*time.Second), "新设备上线|🖥 设备：SW-32|20:25:00")
 }
 
 // Feishu refuses a card for a while: the cards that follow it wait.
 func TestCardsKeepTheirOrderWhileRetried(t *testing.T) {
-	h := newSite(t)
+	h := slowSite(t)
 	h.ap("U6 LR", true)
 	h.ping(ClassDevice, "SW-1", "192.168.10.1", true)
-	h.run(20 * time.Second)
+	h.run(5 * time.Second)
 	left := 3
 	h.refuse = func(title string) bool {
 		if strings.Contains(title, "新设备上线") && left > 0 {
@@ -285,8 +299,8 @@ func TestCardsKeepTheirOrderWhileRetried(t *testing.T) {
 	h.run(11 * time.Second)
 	h.ap("U6 LR", true)
 	h.run(2 * time.Minute)
-	same(t, h.cards, "设备离线告警|🖥 设备：SW-1 (192.168.10.1)|19:49:30", // another device does not wait
-		"新设备上线|📶 AP：U6 LR|19:49:00", "AP 掉线告警|📶 AP：U6 LR (192.168.40.15)|19:49:30", "AP 上线恢复|📶 AP：U6 LR (192.168.40.15)|19:49:41")
+	same(t, h.cards, "设备离线告警|🖥 设备：SW-1 (192.168.10.1)|19:49:15", // another device does not wait
+		"新设备上线|📶 AP：U6 LR|19:49:00", "AP 掉线告警|📶 AP：U6 LR (192.168.40.15)|19:49:15", "AP 上线恢复|📶 AP：U6 LR (192.168.40.15)|19:49:26")
 
 	// A recovery does not overtake its outage, nor the next outage it.
 	h.cards = nil
@@ -355,4 +369,33 @@ func TestSummaryCardsKeepTheirOrder(t *testing.T) {
 		got = append(got, title)
 	}
 	same(t, got, want...)
+}
+
+// One scan finds several switches. All answer Ping, and SNMP reads them up
+// to half a minute apart: one card, soon after the last of them. One that
+// SNMP never reads does not hold the card for long.
+func TestSwitchesOfOneScanShareACard(t *testing.T) {
+	h := newSite(t)
+	h.run(10 * time.Minute)
+	h.cards = nil
+	unread := func(i int) Device {
+		a := fmt.Sprintf("192.168.10.%d", i)
+		return Device{ID: UnreadID(a), Name: a, Address: a, Unread: true}
+	}
+	read := func(i int) Device {
+		return Device{ID: fmt.Sprint("d", i), Name: fmt.Sprint("SW-", i), Address: fmt.Sprintf("192.168.10.%d", i)}
+	}
+	h.list = []Device{read(1), unread(2), unread(3)}
+	same(t, h.run(28*time.Second))
+	h.list = []Device{read(1), read(2), unread(3)}
+	same(t, h.run(27*time.Second))
+	h.list = []Device{read(1), read(2), read(3)}
+	same(t, h.run(8*time.Second), "新设备上线 3 台|🖥 SW-1 (192.168.10.1)|19:59:00")
+
+	h.cards = nil
+	h.list = append(h.list, read(4), unread(5))
+	same(t, h.run(55*time.Second))
+	if got := h.run(10 * time.Second); len(got) != 1 || !strings.HasPrefix(got[0], "新设备上线|🖥 设备：SW-4|") {
+		t.Fatalf("cards: %v", got)
+	}
 }

@@ -331,6 +331,7 @@ const zhCN = {
       other: "未 Ping",
     },
     apsAll: "全部 {{n}} 台",
+    sustainDefault: "内网 6，外网 10",
     recoverDefault: "马上",
     categoriesLabel: "发送类型",
     category: {
@@ -439,7 +440,7 @@ const zhCN = {
       notify_mentions_too_many: "@ 人数超过上限（20）",
       notify_mention_invalid: "@ 仅支持 all 或 ou_ 开头 ID",
       notify_category_invalid: "告警类别无效或重复",
-      notify_period_invalid: "告警和恢复时长须为 10–3600 秒",
+      notify_period_invalid: "告警时长须为 4–3600 秒，恢复时长须为 10–3600 秒",
       notify_bot_app_id_invalid: "飞书 App ID 须以 cli_ 开头",
       notify_bot_chat_invalid: "请填写群名或 oc_ 开头群 ID，最多 100 字",
       notify_bot_app_id_not_set: "已启用飞书机器人，未填写 App ID",

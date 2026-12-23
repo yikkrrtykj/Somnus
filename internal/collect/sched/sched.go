@@ -164,6 +164,9 @@ func (c Config) validate() error {
 }
 
 const (
+	// firstRunGap: new tasks are spread over this much time each, up to
+	// FirstRunWithin.
+	firstRunGap = 200 * time.Millisecond
 	// After Resume a failing task is retried every resumeRetry for
 	// resumeWindow: a switch answers Ping before its SNMP agent is up.
 	resumeRetry  = 15 * time.Second
@@ -344,6 +347,16 @@ func (s *Scheduler) replace(plan map[string][]Task, all bool) error {
 	if total > s.cfg.MaxTasks {
 		return fmt.Errorf("task limit %d exceeded", s.cfg.MaxTasks)
 	}
+	added := 0
+	for _, tasks := range plan {
+		for _, t := range tasks {
+			if e, ok := s.tasks[t.Key]; !ok || e.task.Version != t.Version {
+				added++
+			}
+		}
+	}
+	// A whole plan is spread; one more switch is read at once.
+	within := min(s.cfg.FirstRunWithin, time.Duration(added)*firstRunGap)
 	now := s.now()
 	var gone []*entry
 	for k, e := range s.tasks {
@@ -363,7 +376,7 @@ func (s *Scheduler) replace(plan map[string][]Task, all bool) error {
 				gone = append(gone, e)
 				s.stats.replaced(t.Key)
 			}
-			e := &entry{task: t, next: now.Add(stagger(t.Key, min(t.Period, s.cfg.FirstRunWithin))), first: t.Period > s.cfg.FirstRunWithin, index: -1}
+			e := &entry{task: t, next: now.Add(stagger(t.Key, min(t.Period, within))), first: t.Period > s.cfg.FirstRunWithin, index: -1}
 			s.tasks[t.Key] = e
 			heap.Push(&s.queue, e)
 		}
