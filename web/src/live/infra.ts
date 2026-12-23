@@ -133,7 +133,7 @@ export interface InfraSnapshot {
   resources: DeviceResources[] | null;
   wireless: {
     state: string;
-    controller: { scrape: string; aps_reported: number; ap_state: string };
+    controller: { scrape: string; aps_reported: number; ap_state: string; error?: string };
     icmp: { total: number; up: number; down: number; lossy: number; unknown: number; stale: number };
     anomalies: string[] | null;
   };

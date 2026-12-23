@@ -1,0 +1,291 @@
+{
+  "schema_version": 2,
+  "basics": {
+    "event_name": "Example Cup",
+    "timezone": "Asia/Shanghai"
+  },
+  "remote_ob": {
+    "enabled": true,
+    "mappings": [],
+    "source": "v2-default"
+  },
+  "business_vlan": {
+    "enabled": true,
+    "mappings": [],
+    "source": "v2-default"
+  },
+  "bigscreen": {
+    "layout": "tournament-64-2layer",
+    "stage_groups": [
+      [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16
+      ],
+      [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    ],
+    "language": "zh-CN",
+    "team_names": {
+      "1": "Nova",
+      "2": "Falcons"
+    }
+  },
+  "integrations": {
+    "librenms": {
+      "enabled": false
+    },
+    "unifi": {
+      "enabled": true,
+      "url": "https://192.0.2.5",
+      "username": "monitor",
+      "password": {
+        "$secret": {
+          "value": "UNIFI-PASSWORD"
+        }
+      }
+    }
+  },
+  "notifications": {
+    "feishu": {
+      "enabled": true,
+      "categories": [
+        "infra",
+        "device_resource"
+      ],
+      "known_categories": [
+        "infra",
+        "ap_icmp",
+        "ap_controller",
+        "isp_bandwidth",
+        "wan_data",
+        "device_resource",
+        "network",
+        "player_ping"
+      ],
+      "webhook": {
+        "$secret": {
+          "value": "https://open.feishu.cn/open-apis/bot/v2/hook/EXAMPLE-ROBOT"
+        }
+      }
+    }
+  },
+  "diagnostics": {
+    "dhcp": {
+      "kind": "cisco_telnet",
+      "address": "192.0.2.1",
+      "username": "ro",
+      "password": {
+        "$secret": {
+          "value": "DHCP-PASSWORD"
+        }
+      }
+    },
+    "iperf": {
+      "enabled": true,
+      "allow_custom": false,
+      "allow_internal": true,
+      "servers": [
+        {
+          "label": "Rack",
+          "server": "198.51.100.8",
+          "ports": "5201-5210"
+        }
+      ]
+    }
+  },
+  "infra": {
+    "gateways": [
+      {
+        "kind": "peer",
+        "address": "198.51.100.77",
+        "name": "Studio"
+      },
+      {
+        "kind": "server",
+        "address": "198.51.100.10",
+        "name": "Recorder"
+      }
+    ],
+    "resources": [],
+    "firewall": {
+      "name": "FW",
+      "vip": "192.0.2.254",
+      "ha_mode": "active_standby",
+      "units": [
+        {
+          "name": "FW-1",
+          "address": "192.0.2.252"
+        },
+        {
+          "name": "FW-2",
+          "address": "192.0.2.253"
+        }
+      ]
+    },
+    "isp": {
+      "auto_discovery": true,
+      "discovery_targets": [
+        "192.0.2.254"
+      ],
+      "lines": [
+        {
+          "name": "telecom-1"
+        },
+        {
+          "name": "unicom-1",
+          "role": "standby",
+          "gateway": "203.0.113.1"
+        }
+      ],
+      "capacity": [
+        {
+          "isp": "telecom-1",
+          "down_mbps": 1000,
+          "up_mbps": 200,
+          "source": "contract"
+        },
+        {
+          "isp": "unicom-1",
+          "down_mbps": 500,
+          "up_mbps": 100,
+          "source": "contract"
+        }
+      ]
+    },
+    "tunnels": [
+      {
+        "name": "Studio",
+        "interface": "tunnel.1",
+        "configured_isp": "telecom-1",
+        "target": "192.0.2.254",
+        "remote_target": "Studio"
+      }
+    ],
+    "business_vlans": [
+      {
+        "vlan": 10,
+        "name": "Players",
+        "purpose": "player",
+        "target": "192.0.2.1"
+      }
+    ]
+  },
+  "monitor": {
+    "targets": [],
+    "custom": {},
+    "topology": {
+      "enabled": true
+    },
+    "players": {
+      "layout": "tournament-64-2layer",
+      "team_order": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "enabled": true,
+      "static": [
+        "1-1=198.51.100.111"
+      ]
+    },
+    "loss_pct": 5,
+    "rtt_ms": 50
+  },
+  "collection": {
+    "allowed_cidrs": [
+      "192.0.2.254/32",
+      "192.0.2.1/32",
+      "192.0.2.11/32"
+    ],
+    "credentials": {
+      "v1-snmp": {
+        "version": "2c",
+        "community_env": "MONITOR_V1_SNMP_COMMUNITY",
+        "community": {
+          "$secret": {
+            "value": "COMMUNITY"
+          }
+        }
+      }
+    },
+    "targets": [
+      {
+        "address": "192.0.2.254",
+        "kind": "firewall",
+        "role": "firewall",
+        "credential": "v1-snmp",
+        "capabilities": [
+          "ifmib",
+          "wan"
+        ]
+      },
+      {
+        "address": "192.0.2.1",
+        "kind": "switch",
+        "role": "core",
+        "credential": "v1-snmp",
+        "capabilities": [
+          "ifmib",
+          "lag",
+          "entity",
+          "stackwise",
+          "optics",
+          "lldp",
+          "cdp",
+          "fdb",
+          "arp"
+        ]
+      },
+      {
+        "address": "192.0.2.11",
+        "kind": "switch",
+        "role": "access",
+        "credential": "v1-snmp",
+        "capabilities": [
+          "ifmib",
+          "lag",
+          "entity",
+          "stackwise",
+          "optics",
+          "lldp",
+          "cdp",
+          "fdb"
+        ]
+      }
+    ],
+    "discovery": {
+      "ranges": [],
+      "stage_ranges": [
+        "192.0.2.31-34"
+      ],
+      "credential": "v1-snmp"
+    }
+  }
+}

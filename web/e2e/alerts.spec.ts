@@ -1,37 +1,19 @@
 import { expect, test, type Page } from "@playwright/test";
 import { PASSWORD } from "./server";
-import { openModule } from "./config-nav";
+import { openModule, readJSON, save } from "./config-nav";
 
 // V2.0-E E3: Feishu channel form (write-only secrets), pre-flight/apply,
 // the alerts panel and the shadow-mode hard ban (the E2E server runs with
 // the default shadow_mode true: nothing can leave the process).
 
-// UI-R2-F: the JSON editor is the Advanced JSON module; reading it switches
-// there and back (the draft text is kept across modules).
-async function draftText(page: Page, back: string): Promise<string> {
-  await openModule(page, "json");
-  const v = await page.getByTestId("draft-body").inputValue();
-  await openModule(page, back);
-  return v;
-}
-
 async function signIn(page: Page) {
-  await page.goto("/#/admin?tab=config&mod=feishu");
+  await page.goto("/#/admin?mod=feishu");
   await page.locator('input[name="username"]').fill("oper");
   await page.locator('input[name="password"]').fill(PASSWORD);
   const prefs = page.waitForResponse((r) => r.url().endsWith("/api/v2/me/preferences") && r.request().method() === "GET");
   await page.getByTestId("login-submit").click();
   await prefs;
   await expect(page.getByTestId("config-page")).toBeVisible();
-}
-
-async function applyDraft(page: Page) {
-  await page.getByTestId("save-draft").click();
-  await expect(page.getByTestId("draft-dirty")).toHaveCount(0);
-  await page.getByTestId("run-preflight").click();
-  await expect(page.getByTestId("preflight-result")).toHaveAttribute("data-ok", "true");
-  await page.getByTestId("apply").click();
-  await expect(page.getByTestId("tracked-operation")).toHaveAttribute("data-state", "applied");
 }
 
 test("Feishu channel form, alerts panel and shadow-mode test notification", async ({ browser }) => {
@@ -41,28 +23,27 @@ test("Feishu channel form, alerts panel and shadow-mode test notification", asyn
   const page = await ctx.newPage();
   try {
     await signIn(page);
-    await page.getByTestId("new-draft").click();
-    await expect(page.getByTestId("config-notify-section")).toBeVisible();
-    await page.getByTestId("notify-enabled").check();
-    await page.getByTestId("notify-webhook").fill(token);
-    await page.getByTestId("notify-sign").fill("E2E-SIGN-SECRET");
-    await expect(page.getByTestId("notify-category-player_ping")).not.toBeChecked();
-    await expect(page.getByTestId("notify-category-infra")).toBeChecked();
-    await expect(page.getByTestId("notify-category-isp_bandwidth")).toBeChecked();
+    await page.getByTestId("cfg-feishu").check();
+    await page.getByTestId("cfg-webhook").fill(token);
+    await page.getByTestId("cfg-sign").fill("E2E-SIGN-SECRET");
+    await expect(page.getByTestId("cfg-category.player_ping")).not.toBeChecked();
+    await expect(page.getByTestId("cfg-category.infra")).toBeChecked();
+    await expect(page.getByTestId("cfg-category.isp_bandwidth")).toBeChecked();
     // Turning player Ping on saves the list with every category it knew,
     // and keeps the V1-parity categories on.
-    await page.getByTestId("notify-category-player_ping").check();
-    await expect(page.getByTestId("notify-category-device_resource")).toBeChecked();
-    await expect(page.getByTestId("notify-category-network")).toBeChecked();
-    expect(await draftText(page, "feishu")).toContain('"known_categories"');
-    expect(await draftText(page, "feishu")).not.toContain(token);
-    await page.getByTestId("save-draft").click();
-    await expect(page.getByTestId("draft-dirty")).toHaveCount(0);
-    // Saved: the body carries only {"$secret":{"set":true}}, the input is cleared.
-    expect(await draftText(page, "feishu")).not.toContain(token);
-    expect(await draftText(page, "feishu")).toContain('"set": true');
-    await expect(page.getByTestId("notify-webhook")).toHaveValue("");
-    await applyDraft(page);
+    await page.getByTestId("cfg-category.player_ping").check();
+    await expect(page.getByTestId("cfg-category.device_resource")).toBeChecked();
+    await expect(page.getByTestId("cfg-category.network")).toBeChecked();
+    const typed = await readJSON(page);
+    expect(typed).toContain('"known_categories"');
+    expect(typed).not.toContain(token);
+    await save(page);
+    // Saved: the body carries only {"$secret":{"set":true}}, the box is empty.
+    const saved = await readJSON(page);
+    expect(saved).not.toContain(token);
+    expect(saved).toContain('"set": true');
+    await openModule(page, "feishu");
+    await expect(page.getByTestId("cfg-webhook")).toHaveValue("");
 
     await page.goto("/#/diag?tool=alerts");
     await expect(page.getByTestId("alerts-panel")).toBeVisible();
@@ -92,11 +73,12 @@ test("Feishu channel form, alerts panel and shadow-mode test notification", asyn
     await expect(vp.getByTestId("notify-test")).toHaveCount(0);
     await viewer.close();
   } finally {
-    await page.goto("/#/admin?tab=config&mod=feishu");
-    if ((await page.getByTestId("new-draft").count()) > 0) {
-      await page.getByTestId("new-draft").click();
-      await page.getByTestId("notify-enabled").uncheck();
-      await applyDraft(page);
+    await page.goto("/#/admin?mod=feishu");
+    await page.reload();
+    await expect(page.getByTestId("cfg-feishu")).toBeVisible();
+    if (await page.getByTestId("cfg-feishu").isChecked()) {
+      await page.getByTestId("cfg-feishu").uncheck();
+      await save(page);
     }
     await ctx.close();
   }

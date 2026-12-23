@@ -24,9 +24,10 @@ import (
 // same targets as before. Keys do not change either (job and address), so no
 // alert or history starts again.
 //
-// A "remote" gateway stays apart on purpose: it is measured by the custom
-// Ping job, which has targets of its own (the devices added on the Ping
-// page).
+// The far end of a tunnel is a "peer": pinged like a server, but never a key
+// device, and not reported as down before it has answered once. A "remote"
+// gateway (a V1 import) stays apart: it is measured by the custom Ping job,
+// which has targets of its own (the devices added on the Ping page).
 
 // Names finds the name of a device by its address ("" when unknown).
 type Names func(address string) string
@@ -91,7 +92,7 @@ func DeriveInfra(wf *infra.WorkspaceFile, collection, monitor json.RawMessage, n
 	for _, g := range wf.Gateways {
 		used[g.Name] = true
 		switch g.Kind {
-		case "remote":
+		case "remote", "peer":
 		case "isp_gateway":
 			lines[strings.TrimSpace(g.Address)] = true
 		default:
@@ -188,7 +189,7 @@ func DerivePings(wf *ping.WorkspaceFile, collection, infraSection json.RawMessag
 			}
 			i = len(wf.Targets)
 			wf.Targets = append(wf.Targets, ping.TargetFile{Job: job, Address: address, Name: name,
-				Auto: strings.HasPrefix(kind, "firewall_") || kind == "isp_gateway"})
+				Auto: strings.HasPrefix(kind, "firewall_") || kind == "isp_gateway" || kind == "peer"})
 			have[keyOf(job, address)] = i
 		}
 		if kind == "stage" {

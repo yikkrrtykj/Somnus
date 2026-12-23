@@ -1,986 +1,580 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, FilePlus2, KeyRound, ListChecks, Play, RefreshCw, Save, ShieldCheck, Undo2 } from "lucide-react";
-import { api, ApiError, loadJSON, requestKey, storeJSON } from "@/lib/api";
-import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input, Textarea } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
-import { Badge, type Tone } from "@/components/ui/badge";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ErrorText } from "@/components/ErrorText";
-import { useDHCPActions } from "@/live/diagnostics";
-import { NotifyForm, parseDraftFeishu, patchFeishu } from "./NotifyForm";
-import { FeishuBotForm, parseDraftFeishuBot, patchFeishuBot } from "./FeishuBotForm";
-import { useEnum } from "@/proto/enum";
+import { api, ApiError, loadJSON, requestKey, storeJSON, type Workspace } from "@/lib/api";
+import { roleFor, useSession } from "@/lib/session";
+import { cn } from "@/lib/utils";
+import type { PingView } from "@/live/infra";
+import { domainView, useLive } from "@/live/live";
 import { fmtStampDateTime } from "@/proto/format";
 import { setParam, useHashRoute } from "@/proto/time";
-import { cn } from "@/lib/utils";
-import {
-  BasicsForm,
-  CredentialsForm,
-  FirewallForm,
-  ISPForm,
-  MODULES,
-  PlayersForm,
-  RemoteOBForm,
-  VLANForm,
-  WIZARD,
-  WirelessForm,
-  getAt,
-  moduleOfCheck,
-  setAt,
-  type Module,
-  type Obj,
-  type Path,
-} from "./ConfigForms";
-import { CommunityInput, LimitsForm, SwitchesForm } from "./DeviceForms";
-import { withCommunity } from "./devices";
+import { EXTRA, MAIN, changes, hasSecrets, overridden, pageOf, pageOfCheck, problems, stopped, withSecrets, type Change, type ConfigPageId, type SecretId, type Secrets, type Watched, type Words } from "./configModel";
+import { HistoryPage, ImportPage, JsonPage, LimitsPage, SpeedPage, TERMINAL, WorkspacesPage, useLifecycle, useOpError, type Operation, type Revision } from "./configMore";
+import { EventPage, FeishuPage, SwitchPage, WanPage, WirelessPage } from "./configPages";
+import { withSections } from "./devices";
+import { FormContext, button, type Discovery, type Form } from "./form";
+import { getAt, merge3, same, setAt, str, type Obj } from "./json";
 
-interface Revision { revision: number; source: string; actor: string; created_at: string }
-interface Runtime { module: string; applied_revision: number; verified_at?: string }
-interface Active { revision: Revision; config: unknown; runtime: Runtime[] }
-interface Draft { id: string; base_revision: number; version: number; body: unknown; updated_at: string }
-interface Change { path: string; section: string; op: "added" | "removed" | "changed"; before?: unknown; after?: unknown; secret?: boolean; before_set?: boolean; after_set?: boolean }
-interface Diff { changes: Change[]; total: number; truncated: boolean }
-interface DraftDiff { base_revision: number; active_revision: number; diff?: Diff | null; changed_since_base?: Diff | null }
-// params: structured, language-neutral arguments of the reason (never a secret).
-interface Check { id: string; status: "pass" | "warn" | "fail" | "not_applicable"; reason?: string; params?: Record<string, unknown> }
-interface Preflight { id: string; ok: boolean; checks: Check[]; impact: { modules: string[]; reasons: string[]; risk: "low" | "medium" | "high" } }
-interface Step { persisted: boolean; runtime_loaded: string; published: string; sampled: string; verified: boolean; error?: string }
-interface Operation { id: string; kind: string; state: string; from_revision: number; to_revision: number; steps: Record<string, Step>; error_reason?: string; created_at: string }
-interface DraftDHCP {
-  kind?: string;
-  address?: string;
-  port?: number;
-  url?: string;
-  username?: string;
-  password?: { $secret?: { set?: boolean; value?: string } };
-  enable_password?: { $secret?: { set?: boolean; value?: string } };
-  ssh_host_key?: string;
-  ssh_legacy_algorithms?: boolean;
-  refresh_seconds?: number;
+// The configuration of one Workspace: five pages, edited in place, and one
+// button that saves and applies. Behind the button the transaction of the
+// server is unchanged (draft, pre-flight, apply, revision, automatic
+// recovery): an edit is kept here until then, a failed check changes
+// nothing, and a pending apply keeps its request key so that a retry is the
+// same request (C-R05).
+
+interface Active {
+  revision: Revision;
+  config: Obj;
+}
+interface Draft {
+  id: string;
+  base_revision: number;
+  version: number;
+  body: Obj;
+  updated_at: string;
+}
+interface Check {
+  id: string;
+  status: "pass" | "warn" | "fail" | "not_applicable";
+  reason?: string;
+  params?: Record<string, unknown>;
+}
+interface Preflight {
+  id: string;
+  ok: boolean;
+  checks: Check[];
+}
+interface PendingApply {
+  draft_id: string;
+  preflight_id: string;
+  expected_revision: number;
+  request_key: string;
+}
+// base: the configuration an edit started from.
+interface Edit {
+  base: Active;
+  body: Obj;
+}
+interface Fault {
+  page: ConfigPageId;
+  id?: string;
+  text: string;
+  detail?: string;
 }
 
-const TERMINAL = new Set(["applied", "failed", "recovered", "recovery_failed"]);
-const opTone = (s: string): Tone => (s === "applied" || s === "recovered" ? "normal" : s === "failed" || s === "recovery_failed" ? "critical" : s === "recovering" ? "degraded" : "unknown");
-const stepTone = (s: string): Tone => (s === "done" ? "normal" : s === "failed" ? "critical" : s === "not_applicable" ? "unconfigured" : "unknown");
-const checkTone = (s: Check["status"]): Tone => (s === "pass" ? "normal" : s === "fail" ? "critical" : s === "warn" ? "degraded" : "unconfigured");
-
-function show(v: unknown, secret: boolean | undefined, set: boolean | undefined, t: (k: "config.secretSet" | "config.secretUnset") => string) {
-  if (secret) return set ? t("config.secretSet") : t("config.secretUnset");
-  return v === undefined ? "" : JSON.stringify(v);
-}
-
-function parseDraftDHCP(text: string): DraftDHCP | null {
-  try {
-    const parsed = JSON.parse(text) as { diagnostics?: { dhcp?: DraftDHCP } } | null;
-    if (!parsed || typeof parsed !== "object") return null;
-    return parsed.diagnostics?.dhcp ?? {};
-  } catch {
-    return null;
-  }
-}
-
-// A pre-flight result is bound to the exact saved draft version it checked.
-interface BoundPreflight { draftId: string; version: number; result: Preflight }
-// A pending Apply keeps its request key so any retry (button or after a
-// refresh) is the same idempotent request (C-R05).
-interface PendingApply { draft_id: string; preflight_id: string; expected_revision: number; request_key: string }
-
-export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?: (dirty: boolean) => void; initialDraft?: string }) {
+export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: string; onDirty?: (dirty: boolean) => void; onOpenWorkspace: (ws: string, draft?: string) => void; reviews?: ReactNode }) {
   const { t, i18n } = useTranslation();
-  const en = useEnum();
   const qc = useQueryClient();
   const base = `/api/v2/workspaces/${encodeURIComponent(ws)}/config`;
   const pendingKey = `monitor.apply.${ws}`;
   const trackedKey = `monitor.op.${ws}`;
-  const active = useQuery({ queryKey: ["config", ws], queryFn: ({ signal }) => api<Active>("GET", base, undefined, signal) });
+  const admin = roleFor(useSession().data, ws) === "admin";
+  const w = useCallback<Words>((key, params) => (key.startsWith("layoutName.") ? t(`proto.layouts.${key.slice(11)}` as "proto.layouts.match-5v5") : t(`config.${key}` as "config.on", { ...params, interpolation: { escapeValue: false } } as unknown as Record<string, never>)), [t]);
+
+  const active = useQuery({ queryKey: ["config", ws], queryFn: ({ signal }) => api<Active>("GET", base, undefined, signal), refetchInterval: 30_000 });
   const drafts = useQuery({ queryKey: ["drafts", ws], queryFn: ({ signal }) => api<Draft[]>("GET", `${base}/drafts`, undefined, signal) });
-  const ops = useQuery({
-    queryKey: ["operations", ws],
-    queryFn: ({ signal }) => api<Operation[]>("GET", `${base}/operations?limit=10`, undefined, signal),
-    refetchInterval: (q) => (q.state.data?.some((o) => !TERMINAL.has(o.state)) ? 1000 : false),
-  });
-  const revisions = useQuery({ queryKey: ["revisions", ws], queryFn: ({ signal }) => api<Revision[]>("GET", `${base}/revisions?limit=20`, undefined, signal) });
-  const dhcpAct = useDHCPActions(ws);
-  // initialDraft: a draft created elsewhere (e.g. the event team order) opens here for diff, pre-flight and apply.
-  const [draftId, setDraftId] = useState<string | undefined>(initialDraft);
-  const [text, setText] = useState("");
-  // loaded: the draft id/version the editor text was loaded from.
-  const [loaded, setLoaded] = useState("");
-  const [jsonError, setJsonError] = useState(false);
-  // Write-only credentials: cleared immediately on draft change or save so plaintext secrets never stay in textarea/diff/state.
-  const [dhcpPassword, setDhcpPassword] = useState("");
-  const [dhcpEnablePassword, setDhcpEnablePassword] = useState("");
-  const [notifyWebhook, setNotifyWebhook] = useState("");
-  const [notifySign, setNotifySign] = useState("");
-  const [botSecret, setBotSecret] = useState("");
-  const [community, setCommunity] = useState("");
-  const [fwCommunity, setFwCommunity] = useState("");
-  const [bound, setBound] = useState<BoundPreflight>();
+  const discovery = useQuery({ queryKey: ["collection-discovery", ws], queryFn: ({ signal }) => api<Discovery>("GET", `/api/v2/workspaces/${encodeURIComponent(ws)}/collection/discovery`, undefined, signal), refetchInterval: 10_000, retry: false });
+  const workspaces = useQuery({ queryKey: ["workspaces"], queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/v2/workspaces", undefined, signal) });
+  const live = useLive(ws);
+
+  const [edit, setEdit] = useState<Edit | null>(null);
+  const [secrets, setSecrets] = useState<Secrets>({});
+  // The draft an edit came from (an import from V1): it has to be that one
+  // that is applied, or the import would count as not looked at.
+  const [from, setFrom] = useState<{ id: string; version: number } | null>(null);
+  const [jsonBad, setJsonBad] = useState(false);
+  const [tried, setTried] = useState(false);
+  const [refused, setRefused] = useState<Fault[]>([]);
+  const [asking, setAsking] = useState<Watched[] | null>(null);
+  const [showChanges, setShowChanges] = useState(false);
+  const [step, setStep] = useState<"" | "check" | "apply">("");
+  const [error, setError] = useState<unknown>(null);
+  const [merged, setMerged] = useState<{ rev: number; clash: string[] } | null>(null);
   const [pending, setPending] = useState<PendingApply | null>(() => loadJSON<PendingApply>(pendingKey));
   const [trackedId, setTrackedId] = useState<string | null>(() => loadJSON<string>(trackedKey));
-  const draft = drafts.data?.find((d) => d.id === draftId);
-  const draftKey = draft ? `${draft.id}@${draft.version}` : "";
+  const lifecycle = useLifecycle();
 
+  const applied = active.data?.config;
+  const body = edit?.body ?? applied;
+  const dirty = !!edit && (!same(edit.body, edit.base.config) || hasSecrets(secrets) || !!from);
+  useEffect(() => onDirty?.(dirty || jsonBad), [dirty, jsonBad, onDirty]);
+  useEffect(() => () => onDirty?.(false), [onDirty]);
   useEffect(() => {
-    setDhcpPassword("");
-    setDhcpEnablePassword("");
-    setNotifyWebhook("");
-    setNotifySign("");
-    setBotSecret("");
-    setCommunity("");
-    setFwCommunity("");
-    if (!draft) return;
-    setText(JSON.stringify(draft.body, null, 2));
-    setLoaded(`${draft.id}@${draft.version}`);
-  }, [draft?.id, draft?.version, ws]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Unsaved: the editor differs from the saved draft version it shows, or a write-only password was entered.
-  const hasSecretEdit = dhcpPassword !== "" || dhcpEnablePassword !== "" || notifyWebhook !== "" || notifySign !== "" || botSecret !== "" || community !== "" || fwCommunity !== "";
-  const dirty = !!draft && loaded === draftKey && (text !== JSON.stringify(draft.body, null, 2) || hasSecretEdit);
-  useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
-  useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && !jsonBad) return;
     const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = "";
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  }, [dirty, jsonBad]);
 
-  // Only the pre-flight of the saved version shown, with no unsaved edit,
-  // is current; anything else is stale and cannot be applied.
-  const preflight = bound && draft && bound.draftId === draft.id && bound.version === draft.version && !dirty ? bound.result : undefined;
-  const stalePreflight = !!bound && !preflight;
-
-  const refreshAll = () => {
-    void qc.invalidateQueries({ queryKey: ["config", ws] });
-    void qc.invalidateQueries({ queryKey: ["drafts", ws] });
-    void qc.invalidateQueries({ queryKey: ["operations", ws] });
-    void qc.invalidateQueries({ queryKey: ["revisions", ws] });
-  };
-  const selectDraft = (id: string | undefined) => {
-    if (id === draftId) return;
-    if (dirty && !window.confirm(t("config.leaveUnsaved"))) return;
-    setDhcpPassword("");
-    setDhcpEnablePassword("");
-    setDraftId(id);
-    setBound(undefined);
-  };
-  const create = useMutation({
-    mutationFn: () => api<Draft>("POST", `${base}/drafts`, { expected_version: 0, base_revision: active.data?.revision.revision, body: active.data?.config }),
-    onSuccess: (d) => {
-      setDraftId(d.id);
-      setBound(undefined);
-      refreshAll();
-    },
-  });
-  const save = useMutation({
-    mutationFn: (body: unknown) => api<Draft>("PUT", `${base}/drafts/${draftId}`, { expected_version: draft?.version, base_revision: draft?.base_revision, body }),
-    onSuccess: (d) => {
-      setDhcpPassword("");
-      setDhcpEnablePassword("");
-      // Load the saved version immediately (no dirty flash while refetching).
-      qc.setQueryData<Draft[]>(["drafts", ws], (list) => list?.map((x) => (x.id === d.id ? d : x)));
-      setBound(undefined);
-      refreshAll();
-    },
-  });
-  const diff = useQuery({ queryKey: ["diff", ws, draftId, draft?.version], enabled: !!draftId, queryFn: ({ signal }) => api<DraftDiff>("GET", `${base}/drafts/${draftId}/diff`, undefined, signal) });
-  const runPreflight = useMutation({
-    mutationFn: (d: Draft) => api<Preflight>("POST", `${base}/drafts/${d.id}/preflight`).then((result) => ({ draftId: d.id, version: d.version, result })),
-    onSuccess: setBound,
-  });
   const track = (id: string | null) => {
     setTrackedId(id);
     storeJSON(trackedKey, id);
   };
-  const apply = useMutation({
-    mutationFn: (p: PendingApply) => api<{ operation: Operation; repeated: boolean }>("POST", `${base}/apply`, p),
-    onSuccess: (r) => {
-      setPending(null);
-      storeJSON(pendingKey, null);
-      track(r.operation.id);
-      setDraftId(undefined);
-      setBound(undefined);
-      refreshAll();
-    },
-    onError: (e) => {
-      // A definite refusal ends the pending request; a network failure
-      // keeps it so the retry reuses the same request key.
-      if (e instanceof ApiError && e.status !== 0) {
-        setPending(null);
-        storeJSON(pendingKey, null);
-      }
-    },
-  });
-  const startApply = () => {
-    if (!preflight?.ok || !draft || !active.data) return;
-    const p: PendingApply = { draft_id: draft.id, preflight_id: preflight.id, expected_revision: active.data.revision.revision, request_key: requestKey("ui-apply") };
-    setPending(p);
-    storeJSON(pendingKey, p);
-    // The previous operation's terminal state must not read as the result
-    // of this Apply while its request is in flight.
-    track(null);
-    apply.mutate(p);
+  const reset = () => {
+    setEdit(null);
+    setSecrets({});
+    setFrom(null);
+    setJsonBad(false);
+    setTried(false);
+    setRefused([]);
+    setAsking(null);
+    setShowChanges(false);
+    setError(null);
+    setMerged(null);
   };
-  // The operation started by this browser tab is restored by its id after
-  // a refresh, even when it is no longer among the latest operations.
+  const touched = () => {
+    setRefused([]);
+    setAsking(null);
+    setError(null);
+    if (trackedId && tracked.data && TERMINAL.has(tracked.data.state)) track(null);
+  };
+  const set = (next: Obj) => {
+    const now = active.data;
+    if (!now) return;
+    touched();
+    setEdit((e) => ({ base: e?.base ?? now, body: next }));
+  };
+  const form: Form | null = body
+    ? {
+        ws,
+        body,
+        applied: applied ?? {},
+        set,
+        patch: (path, value) => set(setAt(body, path, value) as Obj),
+        secrets,
+        setSecret: (id: SecretId, value: string) => {
+          const now = active.data;
+          if (!now) return;
+          touched();
+          setEdit((e) => e ?? { base: now, body });
+          setSecrets((s) => ({ ...s, [id]: value }));
+        },
+        bad: new Map(),
+        found: discovery.data,
+      }
+    : null;
+
+  // A draft made elsewhere (an import from V1) opens here as an edit.
+  const route = useHashRoute();
+  const wanted = route.params.get("draft");
+  const mergeOnto = (from0: Obj, mine: Obj, now: Active) => {
+    const next = merge3(from0, mine, now.config) as Obj;
+    setEdit({ base: now, body: next });
+    setMerged({ rev: now.revision.revision, clash: overridden(from0, next, now.config, w) });
+  };
+  const open = async (d: Draft) => {
+    const now = active.data;
+    if (!now) return;
+    reset();
+    if (d.base_revision === now.revision.revision) {
+      setEdit({ base: now, body: d.body });
+      setFrom({ id: d.id, version: d.version });
+      return;
+    }
+    // It was made on an earlier configuration: only what it changed there is
+    // put on top of the current one, and saved as a new draft.
+    try {
+      const base0 = d.base_revision > 0 ? (await api<Active>("GET", `${base}/revisions/${d.base_revision}`)).config : {};
+      mergeOnto(base0, d.body, now);
+    } catch (e) {
+      setError(e);
+    }
+  };
+  const opened = useRef<string | null>(null);
+  useEffect(() => {
+    const d = drafts.data?.find((x) => x.id === wanted);
+    if (!d || !active.data || opened.current === d.id) return;
+    opened.current = d.id;
+    void open(d);
+    setParam("draft", undefined);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The operation started here is found again after the page was reloaded.
   const tracked = useQuery({
     queryKey: ["operation", ws, trackedId],
     enabled: !!trackedId,
     queryFn: ({ signal }) => api<Operation>("GET", `${base}/operations/${trackedId}`, undefined, signal),
     refetchInterval: (q) => (q.state.data && TERMINAL.has(q.state.data.state) ? false : 1000),
   });
-  const restore = useMutation({
-    mutationFn: (rev: number) => api<Draft>("POST", `${base}/revisions/${rev}/restore`),
-    onSuccess: (d) => {
-      setDraftId(d.id);
-      setBound(undefined);
-      refreshAll();
-    },
-  });
-  const recheck = useMutation({ mutationFn: (id: string) => api<Operation>("POST", `${base}/operations/${id}/recheck`), onSuccess: refreshAll });
+  const refresh = () => {
+    for (const k of ["config", "drafts", "operations", "revisions", "workspace-detail", "stage", "config-active", "collection-discovery"]) void qc.invalidateQueries({ queryKey: [k, ws] });
+  };
+  const opState = tracked.data?.state;
+  useEffect(() => {
+    if (opState) refresh();
+  }, [opState]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const dhcpDraft = parseDraftDHCP(text);
-  const feishuDraft = parseDraftFeishu(text);
-  const botDraft = parseDraftFeishuBot(text);
-  const updateBot = (patch: Parameters<typeof patchFeishuBot>[1]) => {
-    try {
-      setText(patchFeishuBot(text, patch));
-      setJsonError(false);
-    } catch {
-      setJsonError(true);
-    }
-  };
-  const updateFeishu = (patch: Parameters<typeof patchFeishu>[1]) => {
-    try {
-      setText(patchFeishu(text, patch));
-      setJsonError(false);
-    } catch {
-      setJsonError(true);
-    }
-  };
-  const dhcpKind = dhcpDraft?.kind ?? "";
-  const updateDhcpDraft = (patch: Partial<DraftDHCP>, resetForKind?: string) => {
-    try {
-      const obj = JSON.parse(text) as Record<string, unknown>;
-      if (!obj || typeof obj !== "object") return;
-      const diag = (obj.diagnostics && typeof obj.diagnostics === "object" ? { ...(obj.diagnostics as Record<string, unknown>) } : { dhcp: {}, iperf: { enabled: false } }) as Record<string, unknown>;
-      const prev = (diag.dhcp && typeof diag.dhcp === "object" ? { ...(diag.dhcp as DraftDHCP) } : {}) as DraftDHCP;
-      let next: DraftDHCP = resetForKind !== undefined ? { kind: resetForKind, ...(prev.password ? { password: prev.password } : {}), ...(prev.enable_password ? { enable_password: prev.enable_password } : {}), ...(prev.refresh_seconds ? { refresh_seconds: prev.refresh_seconds } : {}) } : { ...prev, ...patch };
-      if (resetForKind === "") {
-        next = { kind: "" };
-      } else if (resetForKind === "cisco_ssh" || resetForKind === "cisco_telnet") {
-        next.address = prev.address ?? "";
-        next.username = prev.username ?? "";
-        if (resetForKind === "cisco_ssh") {
-          next.ssh_host_key = prev.ssh_host_key ?? "";
-          if (prev.ssh_legacy_algorithms) next.ssh_legacy_algorithms = prev.ssh_legacy_algorithms;
-        }
-      } else if (resetForKind === "kea") {
-        next.url = prev.url ?? "";
-        next.username = prev.username ?? "";
-      }
-      if (!next.address) delete next.address;
-      if (!next.port || Number.isNaN(next.port)) delete next.port;
-      if (!next.url) delete next.url;
-      if (!next.username) delete next.username;
-      if (!next.ssh_host_key) delete next.ssh_host_key;
-      if (!next.ssh_legacy_algorithms) delete next.ssh_legacy_algorithms;
-      if (!next.refresh_seconds || Number.isNaN(next.refresh_seconds)) delete next.refresh_seconds;
-      diag.dhcp = next;
-      obj.diagnostics = diag;
-      setText(JSON.stringify(obj, null, 2));
-      setJsonError(false);
-    } catch {
-      setJsonError(true);
-    }
-  };
+  // ---- Save and apply ------------------------------------------------------
 
-  const prepareSave = (): Record<string, unknown> | undefined => {
-    try {
-      let body = JSON.parse(text) as Record<string, unknown>;
-      if ((notifyWebhook !== "" || notifySign !== "") && body && typeof body === "object") {
-        body = JSON.parse(patchFeishu(text, {}, { webhook: notifyWebhook, sign: notifySign })) as Record<string, unknown>;
-      }
-      if (botSecret !== "" && body && typeof body === "object") {
-        body = JSON.parse(patchFeishuBot(JSON.stringify(body), {}, botSecret)) as Record<string, unknown>;
-      }
-      if (body && typeof body === "object") {
-        if (community !== "") body = withCommunity(body, "switch", community);
-        if (fwCommunity !== "") body = withCommunity(body, "firewall", fwCommunity);
-      }
-      if ((dhcpPassword !== "" || dhcpEnablePassword !== "") && body && typeof body === "object") {
-        const diag = (body.diagnostics && typeof body.diagnostics === "object" ? { ...(body.diagnostics as Record<string, unknown>) } : { dhcp: {}, iperf: { enabled: false } }) as Record<string, unknown>;
-        const cur = (diag.dhcp && typeof diag.dhcp === "object" ? { ...(diag.dhcp as DraftDHCP) } : {}) as DraftDHCP;
-        if (dhcpPassword !== "") cur.password = { $secret: { value: dhcpPassword } };
-        if (dhcpEnablePassword !== "") cur.enable_password = { $secret: { value: dhcpEnablePassword } };
-        diag.dhcp = cur;
-        body.diagnostics = diag;
-      }
-      setJsonError(false);
-      // Clear local write-only inputs before saving; saved draft response always contains redacted {"$secret":{"set":true}}.
-      setDhcpPassword("");
-      setDhcpEnablePassword("");
-      setNotifyWebhook("");
-      setNotifySign("");
-      setBotSecret("");
-      setCommunity("");
-      setFwCommunity("");
-      return body;
-    } catch {
-      setJsonError(true);
-      return undefined;
-    }
-  };
-  const onSave = () => {
-    const body = prepareSave();
-    if (body !== undefined) save.mutate(body);
-  };
-
-  const route = useHashRoute();
-  const wantMod = route.params.get("mod") as Module | null;
-  const mod: Module = wantMod && (MODULES as readonly string[]).includes(wantMod) ? wantMod : "basics";
-  const goModule = (m: Module) => setParam("mod", m);
-  const goTab = (tab: string) => {
-    if (dirty && !window.confirm(t("config.leaveUnsaved"))) return;
-    setParam("mod", undefined);
-    setParam("tab", tab);
-  };
-  // Forms read the draft being edited; without one they show the active
-  // configuration read-only (a draft must be created before any edit).
-  let parsed: Obj | null = null;
-  try {
-    const v = JSON.parse(text) as unknown;
-    if (v && typeof v === "object" && !Array.isArray(v)) parsed = v as Obj;
-  } catch {
-    parsed = null;
-  }
-  const formBody: Obj = (draft ? parsed : (active.data?.config as Obj | undefined)) ?? {};
-  const formDisabled = !draft || !parsed;
-  const patch = (path: Path, value: unknown) => {
-    if (!draft || !parsed) return;
-    setText(JSON.stringify(setAt(parsed, path, value), null, 2));
-    setJsonError(false);
-  };
-  const form = { body: formBody, patch, disabled: formDisabled };
-  const saveThenPreflight = () => {
-    const body = prepareSave();
-    if (body === undefined) return;
-    save.mutate(body, { onSuccess: (d) => runPreflight.mutate(d) });
-  };
-  const [more, setMore] = useState(false);
-  const [wizardOpen, setWizardOpen] = useState(false);
-  const firstDeploy = !!active.data && !(active.data.config as Obj | null)?.basics;
-  const showWizard = wizardOpen || (firstDeploy && route.params.get("wizard") !== "0");
-  const failedChecks = preflight ? preflight.checks.filter((c) => c.status === "fail").length : 0;
-  const state: { tone: Tone; text: string } = !draft
-    ? { tone: "unconfigured", text: t("config.bar.noDraft") }
-    : dirty
-      ? { tone: "degraded", text: t("config.bar.unsaved") }
-      : runPreflight.isPending
-        ? { tone: "unknown", text: t("config.bar.checking") }
-        : preflight
-          ? preflight.ok
-            ? { tone: "normal", text: t("config.bar.ready") }
-            : { tone: "critical", text: t("config.bar.failed", { n: failedChecks }) }
-          : stalePreflight
-            ? { tone: "degraded", text: t("config.bar.stale") }
-            : { tone: "unknown", text: t("config.bar.saved") };
-  const needDraft = (
-    <div className="flex flex-wrap items-center gap-2 border border-dashed border-bg-3 px-3 py-2 text-xs text-slate-400" data-testid="config-need-draft">
-      <span>{draft ? null : t("config.needDraft")}</span>
-    </div>
-  );
-  const layoutId = String(getAt(formBody, ["bigscreen", "layout"]) ?? "");
-  const layoutName = !layoutId ? t("config.form.notSet") : i18n.exists(`proto.layouts.${layoutId}`) ? t(`proto.layouts.${layoutId}` as "proto.layouts.match-5v5") : layoutId;
-  const linkCard = (title: string, note: string | null, tab: string, testId: string) => (
-    <section className="space-y-2 border-t border-bg-3 p-3" data-testid={testId}>
-      <h3 className="text-sm font-semibold text-slate-100">{title}</h3>
-      {note ? <p className="max-w-2xl text-xs text-slate-400">{note}</p> : null}
-      <Button size="sm" variant="outline" onClick={() => goTab(tab)}>
-        <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-        {t("config.openPage")}
-      </Button>
-    </section>
-  );
-  const groups: [string, Module[]][] = [
-    ["event", ["basics", "layout", "players"]],
-    ["network", ["isp", "firewall", "switches", "vlan", "remote_ob", "wireless"]],
-    ["services", ["dhcp", "feishu"]],
-    ["manage", ["history"]],
+  const list = useMemo(() => (body ? problems(body, secrets) : []), [body, secrets]);
+  const faults: Fault[] = [
+    ...(tried ? list.map((p): Fault => ({ page: p.page, id: p.id, text: `${w(`sec.${p.sec}`)}${p.field ? ` ${w(`field.${p.field}`, p.params)}` : ""}${t("config.colon")}${w(`bad.${p.text}`, p.params)}` })) : []),
+    ...refused,
   ];
-  // Rarely needed: folded until asked for, or while one of them is open.
-  const extra: Module[] = ["ping", "credentials", "import", "json"];
-  const moreOpen = more || extra.includes(mod);
-  const navItem = (m: Module) => (
+  if (form) form.bad = new Map(tried ? list.map((p) => [p.id, w(`bad.${p.text}`, p.params)]) : []);
+  const pings = domainView<PingView>(live, "ping", Date.now()).body?.targets ?? [];
+  const nameOf = (address: string) => pings.find((x) => x.address === address && x.name !== address)?.name ?? "";
+
+  const applying = (p: PendingApply) => {
+    setPending(p);
+    storeJSON(pendingKey, p);
+    // An older result must not read as the one of this request.
+    track(null);
+    setStep("apply");
+    return api<{ operation: Operation }>("POST", `${base}/apply`, p)
+      .then(async (r) => {
+        setPending(null);
+        storeJSON(pendingKey, null);
+        reset();
+        track(r.operation.id);
+        refresh();
+        await rename().catch(setError);
+      })
+      .catch((e: unknown) => {
+        // A definite refusal ends the request; without an answer it stays,
+        // and the retry is the same request.
+        if (e instanceof ApiError && e.status !== 0) {
+          setPending(null);
+          storeJSON(pendingKey, null);
+        }
+        setError(e);
+      })
+      .finally(() => setStep(""));
+  };
+
+  // The event has one name: a new one is given to the Workspace too.
+  const rename = async () => {
+    const name = str(getAt(edit?.body, ["basics", "event_name"])).trim();
+    if (!edit || !admin || !name || name === getAt(edit.base.config, ["basics", "event_name"])) return;
+    const d = await api<{ workspace?: { name: string; lifecycle_generation: number } }>("GET", `/api/v2/workspaces/${encodeURIComponent(ws)}`);
+    if (d.workspace && d.workspace.name !== name) await api("PATCH", `/api/v2/workspaces/${encodeURIComponent(ws)}`, { expected_generation: d.workspace.lifecycle_generation, name });
+    void qc.invalidateQueries({ queryKey: ["workspaces"] });
+  };
+
+  // check runs the pre-flight of a draft and applies it when it passes.
+  const check = async (d: Draft, revision: number, keep: boolean) => {
+    const drop = () => (keep ? Promise.resolve() : api("DELETE", `${base}/drafts/${d.id}`).catch(() => undefined));
+    const pf = await api<Preflight>("POST", `${base}/drafts/${d.id}/preflight`).catch(async (e: unknown) => {
+      await drop();
+      throw e;
+    });
+    if (pf.ok) return applying({ draft_id: d.id, preflight_id: pf.id, expected_revision: revision, request_key: requestKey("ui-apply") });
+    setRefused(
+      pf.checks
+        .filter((c) => c.status === "fail")
+        .map((c) => ({
+          page: pageOfCheck(c.id),
+          text: c.reason && i18n.exists(`config.checkReason.${c.reason}`) ? w(`checkReason.${c.reason}`, c.params) : (c.reason ?? c.id),
+          detail: str(c.params?.detail),
+        })),
+    );
+    await drop();
+    return undefined;
+  };
+
+  const save = async (confirmed?: boolean) => {
+    if (!edit || step) return;
+    setTried(true);
+    setRefused([]);
+    setError(null);
+    if (list.length || jsonBad) return;
+    const gone = stopped(edit.base.config, edit.body, discovery.data?.switches ?? [], nameOf);
+    if (gone.length && !confirmed) {
+      setAsking(gone);
+      return;
+    }
+    setAsking(null);
+    setStep("check");
+    try {
+      const now = await api<Active>("GET", base);
+      if (now.revision.revision !== edit.base.revision.revision) {
+        qc.setQueryData(["config", ws], now);
+        return;
+      }
+      let next = withSecrets(withSections(edit.body), secrets);
+      next = setAt(next, ["basics", "event_name"], str(getAt(next, ["basics", "event_name"])).trim() || (workspaces.data?.find((x) => x.id === ws)?.name ?? "")) as Obj;
+      const d = from
+        ? await api<Draft>("PUT", `${base}/drafts/${from.id}`, { expected_version: from.version, base_revision: now.revision.revision, body: next })
+        : await api<Draft>("POST", `${base}/drafts`, { expected_version: 0, base_revision: now.revision.revision, body: next });
+      if (from) setFrom({ id: d.id, version: d.version });
+      await check(d, now.revision.revision, !!from);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setStep("");
+    }
+  };
+
+  // Going back is an apply of the earlier configuration: it is checked like
+  // any other, and what ran until now stays in the list.
+  const goBack = async (revision: number) => {
+    if (step || !active.data) return;
+    if (dirty && !window.confirm(t("config.leaveUnsaved"))) return;
+    reset();
+    setStep("check");
+    try {
+      const d = await api<Draft>("POST", `${base}/revisions/${revision}/restore`);
+      await check(d, active.data.revision.revision, false);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setStep("");
+    }
+  };
+
+  // Somebody else applied another configuration meanwhile.
+  const behind = !!edit && !!active.data && active.data.revision.revision !== edit.base.revision.revision && !step;
+  const takeOver = () => {
+    if (!edit || !active.data) return;
+    mergeOnto(edit.base.config, edit.body, active.data);
+    setError(null);
+  };
+
+  // ---- Page ----------------------------------------------------------------
+
+  const page = pageOf(route.params.get("mod") ?? route.params.get("tab"));
+  const extras = EXTRA.filter((p) => p !== "import" || admin);
+  const [more, setMore] = useState(false);
+  const moreOpen = more || (extras as readonly string[]).includes(page);
+  const go = (p: ConfigPageId, id?: string) => {
+    if (jsonBad && p !== page && !window.confirm(t("config.leaveJson"))) return;
+    if (p !== page) setJsonBad(false);
+    setParam("mod", p);
+    if (id) window.setTimeout(() => document.getElementById(`f-${id}`)?.scrollIntoView({ block: "center" }), 50);
+  };
+  const count = (p: ConfigPageId) => faults.filter((f) => f.page === p).length;
+  const nav = (p: ConfigPageId, inset?: boolean) => (
     <button
-      key={m}
+      key={p}
       type="button"
-      className={cn("block w-full rounded px-2 py-1 text-left text-xs", m === mod ? "bg-bg-2 text-slate-100" : "text-slate-300 hover:bg-bg-2/60")}
-      aria-current={m === mod ? "page" : undefined}
-      onClick={() => goModule(m)}
-      data-testid={`config-mod-${m}`}
+      className={cn("flex w-full items-center rounded px-2 py-1.5 text-left text-sm", inset && "pl-5", p === page ? "bg-bg-2 font-semibold text-slate-100" : "text-slate-300 hover:bg-bg-2/60")}
+      aria-current={p === page ? "page" : undefined}
+      onClick={() => go(p)}
+      data-testid={`config-mod-${p}`}
     >
-      {t(`config.mod.${m}`)}
+      {t(`config.page.${p}`)}
+      {count(p) ? <span className="ml-auto text-xs font-semibold text-state-critical">{t("config.faultN", { n: count(p) })}</span> : null}
     </button>
   );
+  const changed = edit && dirty ? changes(edit.base.config, edit.body, secrets, w) : [];
+  const theirs = behind && edit && active.data ? changes(edit.base.config, active.data.config, {}, w) : [];
+  const state = workspaces.data?.find((x) => x.id === ws)?.lifecycle;
+  const waiting = (drafts.data ?? []).filter((d) => d.id !== from?.id && d.id !== pending?.draft_id && !step);
+  const op = tracked.data;
 
   return (
-    <div className="space-y-3 pb-2" data-testid="config-page" data-module={mod}>
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("config.title")}</CardTitle>
-          <div className="flex flex-wrap items-center gap-2">
-            {active.data ? <Badge testId="active-revision">{t("config.activeRevision", { rev: active.data.revision.revision })}</Badge> : null}
-            <Button size="sm" variant="ghost" onClick={() => setWizardOpen((v) => !v)} data-testid="config-wizard-toggle" aria-expanded={showWizard}>
-              <ListChecks className="h-3.5 w-3.5" aria-hidden />
-              {t("config.wizard.title")}
-            </Button>
-            <Button size="sm" variant="outline" onClick={refreshAll}>
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden />
-              {t("common.refresh")}
-            </Button>
-            <Button size="sm" data-testid="new-draft" onClick={() => create.mutate()} disabled={!active.data || create.isPending}>
-              <FilePlus2 className="h-3.5 w-3.5" aria-hidden />
-              {t("config.newDraft")}
-            </Button>
-          </div>
-        </CardHeader>
-        <CardBody className="space-y-2">
-          <ErrorText error={active.error ?? create.error} />
-          <div className="flex flex-wrap items-center gap-1 text-xs">
-            <span className="mr-1 text-slate-400">{t("config.drafts")}</span>
-            {(drafts.data ?? []).map((d) => (
-              <Button key={d.id} size="sm" variant={d.id === draftId ? "outline" : "ghost"} data-testid="draft-item" onClick={() => selectDraft(d.id)} title={d.id} className={cn(d.id === draftId && "border-sky-500/60")}>
-                <span>{t("config.draftName", { rev: d.base_revision, version: d.version })}</span>
-                <span className="tabular-nums text-slate-500">{fmtStampDateTime(d.updated_at, i18n.language)}</span>
-              </Button>
-            ))}
-            {drafts.data?.length === 0 ? <span className="text-slate-500">{t("config.noDrafts")}</span> : null}
-            {draft ? (
-              <span className="ml-auto text-slate-400">
-                {t("config.draftVersion", { version: draft.version })} · {t("config.baseRevision", { rev: draft.base_revision })}
-              </span>
-            ) : null}
-          </div>
-          {showWizard ? (
-            <ol className="flex flex-wrap gap-1 border-t border-bg-3 pt-2 text-xs" data-testid="config-wizard">
-              {WIZARD.map((s, i) => {
-                const done = s.module ? s.done(formBody) : s.id === "preflight" ? !!preflight?.ok : s.id === "apply" ? !!tracked.data && tracked.data.state === "applied" : false;
-                return (
-                  <li key={s.id}>
-                    <button
-                      type="button"
-                      className={cn("inline-flex h-7 items-center gap-1 rounded border px-2", s.module && s.module === mod ? "border-sky-500/60 text-slate-100" : "border-bg-3 text-slate-300 hover:bg-bg-2")}
-                      onClick={() => (s.module ? goModule(s.module) : s.id === "monitor" ? (window.location.hash = "#/event") : goModule("history"))}
-                      data-testid={`wizard-${s.id}`}
-                      data-done={done}
-                    >
-                      <span className={cn("tabular-nums", done ? "text-state-normal" : "text-slate-500")}>{done ? "\u2713" : i + 1}</span>
-                      {t(`config.wizard.step.${s.id}` as "config.wizard.step.basics")}
-                    </button>
-                  </li>
-                );
-              })}
-            </ol>
+    <div className="flex min-h-[calc(100vh-6rem)] flex-col" data-testid="config-page" data-module={page} data-revision={active.data?.revision.revision} data-dirty={dirty}>
+      {reviews}
+      <ErrorText error={active.error} />
+      {state === "disabled" && !dirty ? (
+        <div className="mb-3 flex flex-wrap items-center gap-3 border-t border-state-degraded/60 py-2 text-sm text-state-degraded" data-testid="config-disabled">
+          <span>{t("config.notEnabled")}</span>
+          {admin ? (
+            <button type="button" className={button} disabled={lifecycle.isPending} onClick={() => lifecycle.mutate({ ws, to: "active" })} data-testid="config-enable">
+              {t("config.enableWorkspace")}
+            </button>
           ) : null}
-        </CardBody>
-      </Card>
-
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[11rem_minmax(0,1fr)] 2xl:grid-cols-[11rem_minmax(0,1fr)_minmax(22rem,30rem)]">
-        <nav aria-label={t("config.modules")} className="lg:sticky lg:top-2 lg:self-start" data-testid="config-modules">
-          <select className="h-8 w-full rounded border border-bg-3 bg-bg-0 px-2 text-xs text-slate-200 lg:hidden" value={mod} onChange={(e) => goModule(e.target.value as Module)} aria-label={t("config.modules")} data-testid="config-module-select">
-            {MODULES.map((m) => (
-              <option key={m} value={m}>
-                {t(`config.mod.${m}`)}
+          <ErrorText error={lifecycle.error} />
+        </div>
+      ) : null}
+      {waiting.map((d) => (
+        <div key={d.id} className="mb-3 flex flex-wrap items-center gap-3 border-t border-bg-3 py-2 text-sm text-slate-300" data-testid="config-waiting">
+          <span>{t("config.waitingDraft", { time: fmtStampDateTime(d.updated_at, i18n.language) })}</span>
+          <button type="button" className={button} onClick={() => (!dirty || window.confirm(t("config.leaveUnsaved"))) && void open(d)} data-testid="config-waiting-open">
+            {t("config.waitingOpen")}
+          </button>
+          <button
+            type="button"
+            className={button}
+            onClick={() => {
+              if (window.confirm(t("config.waitingDropSure"))) void api("DELETE", `${base}/drafts/${d.id}`).catch(setError).finally(refresh);
+            }}
+            data-testid="config-waiting-drop"
+          >
+            {t("config.waitingDrop")}
+          </button>
+        </div>
+      ))}
+      <div className="grid flex-1 content-start gap-x-6 lg:grid-cols-[10rem_minmax(0,1fr)]">
+        <nav aria-label={t("config.pages")} className="lg:sticky lg:top-2 lg:self-start" data-testid="config-modules">
+          <select className="mb-3 h-9 w-full rounded border border-bg-3 bg-bg-0 px-2 text-sm text-slate-100 lg:hidden" value={page} onChange={(e) => go(e.target.value as ConfigPageId)} aria-label={t("config.pages")} data-testid="config-module-select">
+            {[...MAIN, ...extras].map((p) => (
+              <option key={p} value={p}>
+                {t(`config.page.${p}`)}
+                {count(p) ? ` (${t("config.faultN", { n: count(p) })})` : ""}
               </option>
             ))}
           </select>
-          <div className="hidden space-y-2 lg:block">
-            {groups.map(([g, ms]) => (
-              <div key={g}>
-                <div className="px-2 pb-0.5 text-xs text-slate-500">{t(`config.modGroup.${g}` as "config.modGroup.event")}</div>
-                {ms.map(navItem)}
-              </div>
-            ))}
-            <button type="button" className="block w-full rounded px-2 py-1 text-left text-xs text-slate-300 hover:bg-bg-2/60" aria-expanded={moreOpen} onClick={() => setMore(!moreOpen)} data-testid="config-more">
+          <div className="hidden border-t border-bg-3 pt-2 lg:block">
+            {MAIN.map((p) => nav(p))}
+            <button type="button" className="mt-2 block w-full border-t border-bg-3 px-2 pb-1 pt-2 text-left text-sm text-slate-400 hover:text-slate-200" aria-expanded={moreOpen} onClick={() => setMore(!moreOpen)} data-testid="config-more">
+              {moreOpen ? "▾ " : "› "}
               {t("config.more")}
             </button>
-            {moreOpen ? extra.map(navItem) : null}
+            {moreOpen ? extras.map((p) => nav(p, true)) : null}
           </div>
         </nav>
-
-        <main className="min-w-0 space-y-3" data-testid={`config-module-${mod}`}>
-          {!draft && mod !== "history" && mod !== "import" && mod !== "layout" ? needDraft : null}
-          {mod === "basics" ? <BasicsForm {...form} /> : null}
-          {mod === "isp" ? <ISPForm {...form} /> : null}
-          {mod === "firewall" ? <FirewallForm community={<CommunityInput body={formBody} of="firewall" value={fwCommunity} onChange={setFwCommunity} disabled={form.disabled} />} {...form} /> : null}
-          {mod === "switches" ? <SwitchesForm ws={ws} applied={(active.data?.config as Obj | undefined) ?? {}} community={<CommunityInput body={formBody} of="switch" value={community} onChange={setCommunity} disabled={form.disabled} />} {...form} /> : null}
-          {mod === "vlan" ? <VLANForm {...form} /> : null}
-          {mod === "remote_ob" ? <RemoteOBForm {...form} /> : null}
-          {mod === "wireless" ? <WirelessForm {...form} /> : null}
-          {mod === "ping" ? <LimitsForm {...form} /> : null}
-          {mod === "players" ? <PlayersForm {...form} /> : null}
-          {mod === "credentials" ? <CredentialsForm body={formBody} /> : null}
-          {mod === "layout" ? linkCard(t("config.mod.layout"), t("config.form.layoutNote", { layout: layoutName }), "stage", "config-layout-link") : null}
-          {mod === "import" ? linkCard(t("config.mod.import"), null, "import", "config-import-link") : null}
-          {draft && mod === "feishu" && feishuDraft ? <NotifyForm ws={ws} draft={feishuDraft} onPatch={updateFeishu} webhook={notifyWebhook} setWebhook={setNotifyWebhook} sign={notifySign} setSign={setNotifySign} /> : null}
-          {draft && mod === "feishu" && botDraft ? <FeishuBotForm draft={botDraft} onPatch={updateBot} secret={botSecret} setSecret={setBotSecret} /> : null}
-          {draft && mod === "dhcp" ? (
-            <>
-              {dhcpDraft ? (
-                <div className="space-y-2 rounded border border-bg-3 bg-bg-0/40 p-2.5 text-xs" data-testid="config-dhcp-section">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-200">{t("config.dhcp.title")}</span>
-                    <div className="flex items-center gap-2">
-                      <span className="text-slate-400">{t("config.dhcp.kindLabel")}</span>
-                      <Select
-                        value={dhcpKind === "" ? "disabled" : dhcpKind}
-                        onValueChange={(v) => updateDhcpDraft({}, v === "disabled" ? "" : v)}
-                        label={t("config.dhcp.kindLabel")}
-                        testId="dhcp-kind"
-                        options={[
-                          { value: "disabled", label: t("config.dhcp.kinds.disabled") },
-                          { value: "cisco_ssh", label: t("config.dhcp.kinds.cisco_ssh") },
-                          { value: "cisco_telnet", label: t("config.dhcp.kinds.cisco_telnet") },
-                          { value: "kea", label: t("config.dhcp.kinds.kea") },
-                        ]}
-                      />
-                    </div>
-                  </div>
-                  {dhcpKind === "cisco_ssh" || dhcpKind === "cisco_telnet" ? (
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      <label className="space-y-0.5 text-slate-400">
-                        <span>{t("config.dhcp.address")}</span>
-                        <Input data-testid="dhcp-address" value={dhcpDraft.address ?? ""} onChange={(e) => updateDhcpDraft({ address: e.target.value })} />
-                      </label>
-                      <label className="space-y-0.5 text-slate-400">
-                        <span>{t("config.dhcp.port")}</span>
-                        <Input
-                          type="number"
-                          data-testid="dhcp-port"
-                          placeholder={String(dhcpKind === "cisco_ssh" ? 22 : 23)}
-                          value={dhcpDraft.port ? String(dhcpDraft.port) : ""}
-                          onChange={(e) => updateDhcpDraft({ port: e.target.value ? Number(e.target.value) : 0 })}
-                        />
-                      </label>
-                      <label className="space-y-0.5 text-slate-400">
-                        <span>{t("config.dhcp.username")}</span>
-                        <Input data-testid="dhcp-username" value={dhcpDraft.username ?? ""} onChange={(e) => updateDhcpDraft({ username: e.target.value })} />
-                      </label>
-                      <label className="space-y-0.5 text-slate-400">
-                        <span>{t("config.dhcp.refreshSeconds")}</span>
-                        <Input
-                          type="number"
-                          data-testid="dhcp-refresh-seconds"
-                          placeholder={String(60)}
-                          value={dhcpDraft.refresh_seconds ? String(dhcpDraft.refresh_seconds) : ""}
-                          onChange={(e) => updateDhcpDraft({ refresh_seconds: e.target.value ? Number(e.target.value) : 0 })}
-                        />
-                      </label>
-                      <label className="space-y-0.5 text-slate-400">
-                        <span>{t("config.dhcp.password")}</span>
-                        <Input
-                          type="password"
-                          autoComplete="new-password"
-                          data-testid="dhcp-password"
-                          value={dhcpPassword}
-                          onChange={(e) => setDhcpPassword(e.target.value)}
-                        />
-                        <span className="block text-xs text-slate-500">
-                          {dhcpDraft.password?.$secret?.set ? t("config.dhcp.passwordKeep") : t("config.dhcp.passwordEmpty")}
-                        </span>
-                      </label>
-                      <label className="space-y-0.5 text-slate-400">
-                        <span>{t("config.dhcp.enablePassword")}</span>
-                        <Input
-                          type="password"
-                          autoComplete="new-password"
-                          data-testid="dhcp-enable-password"
-                          value={dhcpEnablePassword}
-                          onChange={(e) => setDhcpEnablePassword(e.target.value)}
-                        />
-                        <span className="block text-xs text-slate-500">
-                          {dhcpDraft.enable_password?.$secret?.set ? t("config.dhcp.passwordKeep") : t("config.dhcp.passwordEmpty")}
-                        </span>
-                      </label>
-                      {dhcpKind === "cisco_ssh" ? (
-                        <div className="space-y-1.5 sm:col-span-2">
-                          <label className="block space-y-0.5 text-slate-400">
-                            <span>{t("config.dhcp.sshHostKey")}</span>
-                            <Input
-                              data-testid="dhcp-ssh-host-key"
-                              placeholder={t("config.dhcp.sshHostKeyPlaceholder")}
-                              value={dhcpDraft.ssh_host_key ?? ""}
-                              onChange={(e) => updateDhcpDraft({ ssh_host_key: e.target.value })}
-                            />
-                          </label>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              data-testid="dhcp-config-probe-hostkey"
-                              disabled={!dhcpDraft.address || dhcpAct.probeHostKey.isPending}
-                              onClick={() =>
-                                dhcpAct.probeHostKey.mutate({
-                                  address: dhcpDraft.address ?? "",
-                                  port: dhcpDraft.port || 22,
-                                  ssh_legacy_algorithms: Boolean(dhcpDraft.ssh_legacy_algorithms),
-                                })
-                              }
-                            >
-                              <KeyRound className="h-3.5 w-3.5" aria-hidden />
-                              {t("config.dhcp.probeHostKey")}
-                            </Button>
-                            {dhcpAct.probeHostKey.data ? (() => {
-                              const probed = dhcpAct.probeHostKey.data;
-                              return (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  data-testid="dhcp-config-trust-hostkey"
-                                  onClick={() => updateDhcpDraft({ ssh_host_key: probed.public_key })}
-                                >
-                                  {t("config.dhcp.trustHostKey")}
-                                </Button>
-                              );
-                            })() : null}
-                          </div>
-                          <ErrorText error={dhcpAct.probeHostKey.error} />
-                          {dhcpAct.probeHostKey.data ? (
-                            <p className="font-mono text-xs text-sky-300" data-testid="dhcp-config-probe-result">
-                              {t("live.dhcp.probeResult", {
-                                keyType: dhcpAct.probeHostKey.data.key_type,
-                                fingerprint: dhcpAct.probeHostKey.data.fingerprint_sha256,
-                                status: t(`live.dhcp.probeStatus.${dhcpAct.probeHostKey.data.status}` as "live.dhcp.probeStatus.untrusted"),
-                              })}
-                            </p>
-                          ) : null}
-                          <label className="flex items-start gap-2 pt-1 text-slate-300">
-                            <input
-                              type="checkbox"
-                              data-testid="dhcp-ssh-legacy"
-                              checked={Boolean(dhcpDraft.ssh_legacy_algorithms)}
-                              onChange={(e) => updateDhcpDraft({ ssh_legacy_algorithms: e.target.checked })}
-                            />
-                            <span>{t("config.dhcp.sshLegacy")}</span>
-                          </label>
-                          <p className="text-xs text-slate-500">{t("config.dhcp.sshLegacyWarn")}</p>
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : null}
-                  {dhcpKind === "kea" ? (
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      <label className="space-y-0.5 text-slate-400 sm:col-span-2">
-                        <span>{t("config.dhcp.url")}</span>
-                        <Input data-testid="dhcp-url" value={dhcpDraft.url ?? ""} onChange={(e) => updateDhcpDraft({ url: e.target.value })} />
-                      </label>
-                      <label className="space-y-0.5 text-slate-400">
-                        <span>{t("config.dhcp.username")}</span>
-                        <Input data-testid="dhcp-username" value={dhcpDraft.username ?? ""} onChange={(e) => updateDhcpDraft({ username: e.target.value })} />
-                      </label>
-                      <label className="space-y-0.5 text-slate-400">
-                        <span>{t("config.dhcp.refreshSeconds")}</span>
-                        <Input
-                          type="number"
-                          data-testid="dhcp-refresh-seconds"
-                          placeholder={String(60)}
-                          value={dhcpDraft.refresh_seconds ? String(dhcpDraft.refresh_seconds) : ""}
-                          onChange={(e) => updateDhcpDraft({ refresh_seconds: e.target.value ? Number(e.target.value) : 0 })}
-                        />
-                      </label>
-                      <label className="space-y-0.5 text-slate-400 sm:col-span-2">
-                        <span>{t("config.dhcp.password")}</span>
-                        <Input
-                          type="password"
-                          autoComplete="new-password"
-                          data-testid="dhcp-password"
-                          value={dhcpPassword}
-                          onChange={(e) => setDhcpPassword(e.target.value)}
-                        />
-                        <span className="block text-xs text-slate-500">
-                          {dhcpDraft.password?.$secret?.set ? t("config.dhcp.passwordKeep") : t("config.dhcp.passwordEmpty")}
-                        </span>
-                      </label>
-                    </div>
-                  ) : null}
-                  <div className="flex flex-wrap items-center gap-2 border-t border-bg-3 pt-1.5">
-                    <Button type="button" size="sm" variant="outline" data-testid="dhcp-config-test-login" disabled={dhcpAct.test.isPending} onClick={() => dhcpAct.test.mutate()}>
-                      {t("config.dhcp.testActiveLogin")}
-                    </Button>
-                    <span className="text-xs text-slate-500">{t("config.dhcp.testActiveHint")}</span>
-                  </div>
-                  <ErrorText error={dhcpAct.test.error} />
-                  {dhcpAct.test.data ? (
-                    <p className="text-state-normal" data-testid="dhcp-config-test-result">
-                      {dhcpAct.test.data.host_key_fingerprint
-                        ? t("live.dhcp.testOkSsh", { level: dhcpAct.test.data.privilege_level ?? "—", ms: dhcpAct.test.data.latency_ms, fingerprint: dhcpAct.test.data.host_key_fingerprint })
-                        : t("live.dhcp.testOk", { level: dhcpAct.test.data.privilege_level ?? "—", ms: dhcpAct.test.data.latency_ms })}
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
-            </>
+        <main className="min-w-0 pb-6" data-testid={`config-module-${page}`}>
+          {form ? (
+            <FormContext.Provider value={form}>
+              {page === "event" ? <EventPage /> : null}
+              {page === "wan" ? <WanPage /> : null}
+              {page === "switches" ? <SwitchPage /> : null}
+              {page === "wireless" ? <WirelessPage /> : null}
+              {page === "feishu" ? <FeishuPage /> : null}
+              {page === "limits" ? <LimitsPage /> : null}
+              {page === "speed" ? <SpeedPage /> : null}
+              {page === "json" ? <JsonPage onBad={setJsonBad} /> : null}
+              {page === "history" && active.data ? <HistoryPage ws={ws} active={active.data.revision.revision} busy={!!step} onRestore={(r) => void goBack(r)} w={w} /> : null}
+            </FormContext.Provider>
           ) : null}
-          {mod === "json" ? (
-            <section className="space-y-1 border-t border-bg-3 p-3">
-              <h3 className="text-sm font-semibold text-slate-100">{t("config.mod.json")}</h3>
-              <p className="text-xs text-slate-500">{t("config.jsonNote")}</p>
-              {draft ? (
-                <label className="block space-y-1 text-xs text-slate-400">
-                  <span>{t("config.draftBody")}</span>
-                  <Textarea data-testid="draft-body" rows={24} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
-                </label>
-              ) : null}
-            </section>
-          ) : null}
-          {mod === "history" ? (
-            <>
-              <section className="space-y-2 border-t border-bg-3 p-3">
-                <h3 className="text-sm font-semibold text-slate-100">{t("config.runtimeTitle")}</h3>
-          {active.data && active.data.runtime.length === 0 ? <p className="text-xs text-slate-500">{t("common.empty")}</p> : null}
-          {active.data && active.data.runtime.length > 0 ? (
-            <div className="relative overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="text-slate-400">
-                  <tr>
-                    <th className="py-1 font-normal">{t("config.module")}</th>
-                    <th className="py-1 font-normal">{t("config.appliedRevision")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {active.data.runtime.map((r) => (
-                    <tr key={r.module} className="border-t border-bg-3">
-                      <td className="py-1 font-mono">{r.module}</td>
-                      <td className="py-1 font-mono">r{r.applied_revision}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-              </section>
-              <section className="space-y-2 border-t border-bg-3 p-3">
-                <h3 className="text-sm font-semibold text-slate-100">{t("config.operations")}</h3>
-          <ErrorText error={ops.error ?? recheck.error} />
-          {(ops.data ?? []).map((o) => (
-            <div key={o.id} className="space-y-1 rounded border border-bg-3 p-2" data-testid="operation" data-op-id={o.id} data-state={o.state}>
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <Badge tone={opTone(o.state)} testId="operation-state">{t(`config.opState.${o.state}` as "config.opState.pending")}</Badge>
-                <span>{t(`config.kind.${o.kind}` as "config.kind.apply")}</span>
-                <span className="font-mono text-slate-400">r{o.from_revision} → r{o.to_revision}</span>
-                {o.error_reason ? (
-                  <span className="text-state-critical" data-testid="operation-error" data-code={o.error_reason}>
-                    {i18n.exists(`config.opError.${o.error_reason}`) ? t(`config.opError.${o.error_reason}` as "config.opError.runtime_load_failed") : o.error_reason}
-                  </span>
-                ) : null}
-                {!TERMINAL.has(o.state) ? (
-                  <Button size="sm" variant="ghost" onClick={() => recheck.mutate(o.id)}>
-                    {t("config.recheck")}
-                  </Button>
-                ) : null}
-              </div>
-              <table className="w-full text-left text-xs">
-                <thead className="text-slate-400">
-                  <tr>
-                    <th className="py-0.5 font-normal">{t("config.module")}</th>
-                    {(["runtime_loaded", "published", "sampled"] as const).map((k) => (
-                      <th key={k} className="py-0.5 font-normal">{t(`config.stepColumns.${k}`)}</th>
-                    ))}
-                    <th className="py-0.5 font-normal">{t("config.stepColumns.verified")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {Object.entries(o.steps ?? {}).map(([m, s]) => (
-                    <tr key={m} className="border-t border-bg-3">
-                      <td className="py-0.5 font-mono">{m}</td>
-                      {(["runtime_loaded", "published", "sampled"] as const).map((k) => (
-                        <td key={k} className="py-0.5">
-                          <Badge tone={stepTone(s[k])}>{t(`config.stepState.${s[k]}` as "config.stepState.done")}</Badge>
-                        </td>
-                      ))}
-                      <td className="py-0.5">
-                        {s.verified ? "✓" : "—"}
-                        {s.error ? (
-                          <span className="ml-1 text-state-critical" data-code={s.error}>
-                            {i18n.exists(`config.opError.${s.error}`) ? t(`config.opError.${s.error}` as "config.opError.runtime_load_failed") : s.error}
-                          </span>
-                        ) : null}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ))}
-              </section>
-              <section className="space-y-2 border-t border-bg-3 p-3">
-                <h3 className="text-sm font-semibold text-slate-100">{t("config.revisions")}</h3>
-          <ErrorText error={restore.error} />
-          <table className="w-full text-left text-xs">
-            <tbody>
-              {(revisions.data ?? []).map((r) => (
-                <tr key={r.revision} className="border-t border-bg-3">
-                  <td className="py-1 font-mono">r{r.revision}</td>
-                  <td className="py-1 text-slate-400" data-source={r.source}>{en("source", r.source)}</td>
-                  <td className="py-1 tabular-nums text-slate-400" title={r.created_at}>{fmtStampDateTime(r.created_at, i18n.language)}</td>
-                  <td className="py-1 text-right">
-                    <Button size="sm" variant="ghost" onClick={() => restore.mutate(r.revision)} data-testid={`restore-r${r.revision}`}>
-                      <Undo2 className="h-3.5 w-3.5" aria-hidden />
-                      {t("config.restore")}
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-              </section>
-            </>
-          ) : null}
+          {page === "workspaces" ? <WorkspacesPage canManage={admin} onOpen={onOpenWorkspace} /> : null}
+          {page === "import" && admin ? <ImportPage onOpen={onOpenWorkspace} /> : null}
         </main>
-
-        <aside className="min-w-0 space-y-3 lg:col-start-2 2xl:col-start-auto" data-testid="config-review">
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("config.diff")}</CardTitle>
-              {(diff.data?.changed_since_base?.total ?? 0) > 0 ? <Badge tone="degraded">{t("config.changedSinceBase")}</Badge> : null}
-            </CardHeader>
-            <CardBody className="space-y-2">
-          <ErrorText error={diff.error} />
-          {diff.data && (diff.data.diff?.changes.length ?? 0) === 0 ? <p className="text-xs text-slate-500">{t("config.noChanges")}</p> : null}
-          {diff.data?.diff && diff.data.diff.changes.length > 0 ? (
-            <table className="w-full table-fixed text-left text-xs" data-testid="diff-table">
-              <thead className="text-slate-400">
-                <tr>
-                  <th className="w-20 py-1 font-normal">{t("config.operation")}</th>
-                  <th className="py-1 font-normal">{t("config.path")}</th>
-                  <th className="py-1 font-normal">{t("config.before")}</th>
-                  <th className="py-1 font-normal">{t("config.after")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {diff.data.diff.changes.map((c) => (
-                  <tr key={c.path} className="border-t border-bg-3 align-top">
-                    <td className="py-1">{t(`config.changeOp.${c.op}`)}</td>
-                    <td className="break-all py-1 font-mono">{c.path}</td>
-                    <td className="break-all py-1 font-mono text-slate-400">{show(c.before, c.secret, c.before_set, t)}</td>
-                    <td className="break-all py-1 font-mono">{show(c.after, c.secret, c.after_set, t)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : null}
-          {stalePreflight ? (
-            <p className="text-xs text-state-degraded" data-testid="preflight-stale">
-              {t("config.preflightStale")}
-            </p>
-          ) : null}
-          {preflight ? (
-            <div className="space-y-2" data-testid="preflight-result" data-ok={preflight.ok}>
-              <Badge tone={preflight.ok ? "normal" : "critical"}>{preflight.ok ? t("config.preflightOk") : t("config.preflightFailed")}</Badge>
-              <p className="text-xs text-slate-400">
-                {t("config.impact")}: {t("config.riskLabel")} {t(`config.risk.${preflight.impact.risk}`)}
-                {preflight.impact.reasons.map((r) => ` · ${t(`config.impactReason.${r}` as "config.impactReason.runtime_reload")}`).join("")}
-              </p>
-              <table className="w-full text-left text-xs">
-                <thead className="text-slate-400">
-                  <tr>
-                    <th className="py-1 font-normal">{t("config.check")}</th>
-                    <th className="py-1 font-normal">{t("config.result")}</th>
-                    <th className="py-1 font-normal">{t("config.reasonLabel")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {preflight.checks.map((c, i) => (
-                    <tr key={`${c.id}-${i}`} className="border-t border-bg-3">
-                      <td className="py-1 font-mono">
-                        {c.id}
-                        {c.status === "fail" || c.status === "warn" ? (() => {
-                          const m = moduleOfCheck(c.id);
-                          return m && m !== mod ? (
-                            <button type="button" className="ml-1 font-sans text-sky-300 underline-offset-2 hover:underline" onClick={() => goModule(m)} data-testid={`check-goto-${c.id}`}>
-                              {t("config.gotoModule", { module: t(`config.mod.${m}`) })}
-                            </button>
-                          ) : null;
-                        })() : null}
-                      </td>
-                      <td className="py-1">
-                        <Badge tone={checkTone(c.status)}>{t(`config.checkStatus.${c.status}`)}</Badge>
-                      </td>
-                      <td className="py-1">{c.reason ? t(`config.checkReason.${c.reason}` as "config.checkReason.monitor_invalid", { ...(c.params ?? {}), interpolation: { escapeValue: false } }) : ""}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-            </CardBody>
-          </Card>
-        </aside>
       </div>
 
-      <div className="sticky bottom-0 z-20 -mx-1 border-t border-bg-3 bg-bg-2 px-3 py-2" data-testid="config-change-bar" data-state={state.text}>
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <Badge tone={state.tone} testId="config-bar-state">{state.text}</Badge>
-          {dirty ? (
-            <span className="text-state-degraded" data-testid="draft-dirty">
-              {t("config.unsavedChanges")}
-            </span>
-          ) : null}
-          {jsonError ? <span className="text-state-critical">{t("config.invalidJson")}</span> : null}
-          <span className="ml-auto" />
-          {draft ? (
-            <>
-              <Button size="sm" variant="outline" data-testid="save-draft" onClick={onSave} disabled={save.isPending}>
-                <Save className="h-3.5 w-3.5" aria-hidden />
-                {t("common.save")}
-              </Button>
-              <Button size="sm" variant="outline" data-testid="save-preflight" onClick={saveThenPreflight} disabled={save.isPending || runPreflight.isPending || !dirty}>
-                {t("config.savePreflight")}
-              </Button>
-              <Button size="sm" variant="outline" data-testid="run-preflight" onClick={() => runPreflight.mutate(draft)} disabled={runPreflight.isPending || save.isPending || dirty}>
-                <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
-                {t("config.preflight")}
-              </Button>
-              <Button size="sm" data-testid="apply" onClick={startApply} disabled={!preflight?.ok || apply.isPending || !!pending}>
-                <Play className="h-3.5 w-3.5" aria-hidden />
-                {apply.isPending ? t("config.applying") : t("config.apply")}
-              </Button>
-            </>
-          ) : null}
-        </div>
-        <ErrorText error={save.error ?? runPreflight.error ?? apply.error} />
-        {pending && !apply.isPending ? (
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs" data-testid="apply-pending" data-request-key={pending.request_key}>
-            <span className="text-state-degraded">{t("config.applyPending")}</span>
-            <Button size="sm" variant="outline" data-testid="apply-retry" onClick={() => apply.mutate(pending)}>
-              {t("config.retryApply")}
-            </Button>
+      <div className="sticky bottom-0 z-20 -mx-2 border-t border-bg-3 bg-bg-2 px-4 py-2.5 text-sm" data-testid="config-change-bar">
+        {showChanges && changed.length ? <ChangeList list={changed} /> : null}
+        {behind ? (
+          <div className="pb-2" data-testid="config-behind">
+            <p className="font-semibold text-state-degraded">{t("config.behind", { rev: active.data?.revision.revision })}</p>
+            <ChangeList list={theirs} />
           </div>
         ) : null}
-        <ErrorText error={tracked.error} />
-          {tracked.data ? (
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs" data-testid="tracked-operation" data-op-id={tracked.data.id} data-state={tracked.data.state}>
-              <span className="text-slate-400">{t("config.trackedOperation")}</span>
-              <Badge tone={opTone(tracked.data.state)}>{t(`config.opState.${tracked.data.state}` as "config.opState.pending")}</Badge>
-              <span className="font-mono text-slate-400">
-                r{tracked.data.from_revision} → r{tracked.data.to_revision}
-              </span>
-              {TERMINAL.has(tracked.data.state) ? (
-                <Button size="sm" variant="ghost" onClick={() => track(null)}>
-                  {t("config.dismiss")}
-                </Button>
-              ) : null}
-            </div>
+        {merged ? (
+          <p className="pb-2 text-slate-300" data-testid="config-merged">
+            {t("config.merged", { rev: merged.rev })}
+            {merged.clash.length ? ` ${t("config.mergedClash", { list: merged.clash.join(", ") })}` : ""}
+          </p>
+        ) : null}
+        {asking ? (
+          <div className="pb-2" data-testid="config-stops">
+            <p className="font-semibold text-state-degraded">{t("config.stops", { n: asking.length })}</p>
+            <p className="text-slate-200">{t("config.stopsList", { list: asking.slice(0, 12).map((x) => (x.name ? t("config.nameAt", { name: x.name, ip: x.address }) : x.address)).join(t("config.comma")) })}</p>
+          </div>
+        ) : null}
+        {refused.filter((f) => f.detail).map((f, i) => (
+          <p key={i} className="pb-1 text-xs text-slate-400">
+            {f.detail}
+          </p>
+        ))}
+        <ErrorText error={error} />
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <Status step={step} op={op} faults={faults} n={changed.length} dirty={dirty} jsonBad={jsonBad} onDismiss={() => track(null)} />
+          {faults.slice(0, 4).map((f, i) => (
+            <button key={i} type="button" className="text-left text-sky-300 hover:underline" onClick={() => go(f.page, f.id)} data-testid={`config-fault-${f.id ?? f.page}`}>
+              {f.text}
+            </button>
+          ))}
+          <span className="ml-auto" />
+          {pending && !step ? (
+            <span className="flex flex-wrap items-center gap-3" data-testid="apply-pending" data-request-key={pending.request_key}>
+              <span className="text-state-degraded">{t("config.noAnswer")}</span>
+              <button type="button" className={button} onClick={() => void applying(pending)} data-testid="apply-retry">
+                {t("config.retry")}
+              </button>
+            </span>
           ) : null}
+          {changed.length && !faults.length ? (
+            <button type="button" className="text-sky-300 hover:underline" aria-expanded={showChanges} onClick={() => setShowChanges(!showChanges)} data-testid="config-show-changes">
+              {t(showChanges ? "config.hideChanges" : "config.showChanges")}
+            </button>
+          ) : null}
+          {!dirty && !step && op && op.state === "applied" && active.data?.revision.revision === op.to_revision && op.from_revision > 0 ? (
+            <button type="button" className="text-sky-300 hover:underline" onClick={() => void goBack(op.from_revision)} data-testid="config-undo">
+              {t("config.undo")}
+            </button>
+          ) : null}
+          {dirty || jsonBad ? (
+            <button
+              type="button"
+              className={button}
+              disabled={!!step}
+              onClick={() => {
+                if (asking) setAsking(null);
+                else if (window.confirm(t("config.dropSure"))) reset();
+              }}
+              data-testid="config-drop"
+            >
+              {t(asking ? "config.keepThem" : "config.drop")}
+            </button>
+          ) : null}
+          {behind ? (
+            <button type="button" className={cn(button, "border-sky-500/60 bg-sky-600 text-white hover:bg-sky-500")} onClick={takeOver} data-testid="config-take-over">
+              {t("config.goOn")}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={cn(button, dirty && "border-sky-500/60 bg-sky-600 text-white hover:bg-sky-500")}
+              disabled={!dirty || !!step || !!pending}
+              onClick={() => void save(!!asking)}
+              data-testid="config-save"
+            >
+              {asking ? t("config.saveStops", { n: asking.length }) : t("config.save")}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
+}
+
+function ChangeList({ list }: { list: Change[] }) {
+  const { t } = useTranslation();
+  return (
+    <ul className="max-h-60 space-y-1 overflow-y-auto pb-3" data-testid="config-changes">
+      {list.map((c) => (
+        <li key={c.key} className="flex flex-wrap gap-x-4" data-testid={`change-${c.key}`}>
+          <span className="w-32 shrink-0 text-slate-400 max-sm:hidden">{t(`config.page.${c.page}`)}</span>
+          <span className="w-52 shrink-0 text-slate-100">{c.label}</span>
+          <span className="min-w-0 break-all">
+            {c.before ? <span className="text-slate-400">{c.before}</span> : null}
+            {c.before && c.after ? <span className="px-2 text-slate-500">→</span> : null}
+            {c.after ? <span className="text-slate-100">{c.before ? c.after : t("config.added", { value: c.after })}</span> : <span className="pl-2 text-slate-100">{t("config.removed")}</span>}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// Status is the one line on where the configuration stands.
+function Status({ step, op, faults, n, dirty, jsonBad, onDismiss }: { step: string; op?: Operation; faults: Fault[]; n: number; dirty: boolean; jsonBad: boolean; onDismiss: () => void }) {
+  const { t } = useTranslation();
+  const word = useOpError();
+  const line = (state: string, tone: string, text: string) => (
+    <span className={tone} data-testid="config-status" data-state={state} data-op-id={op?.id}>
+      {text}
+    </span>
+  );
+  if (step) return line("busy", "text-slate-200", t(step === "check" ? "config.checking" : "config.applying"));
+  if (jsonBad) return line("bad", "font-semibold text-state-critical", t("config.jsonBad"));
+  if (faults.length) return line("bad", "font-semibold text-state-critical", t("config.notSaved", { n: faults.length }));
+  if (dirty) return line("dirty", "text-slate-200", t("config.changedN", { n: Math.max(1, n) }));
+  if (!op) return line("clean", "text-slate-500", t("config.clean"));
+  if (op.state === "applied" || op.state === "recovered")
+    return (
+      <>
+        {line(op.state, "text-slate-100", op.state === "applied" ? t("config.done", { rev: op.to_revision }) : t("config.recovered", { rev: op.to_revision }))}
+        <button type="button" className="text-slate-400 hover:text-slate-200" onClick={onDismiss}>
+          {t("common.close")}
+        </button>
+      </>
+    );
+  if (op.state === "failed" || op.state === "recovery_failed")
+    return (
+      <>
+        {line(op.state, "font-semibold text-state-critical", `${t(op.state === "failed" ? "config.failed" : "config.recoveryFailed")}${op.error_reason ? t("config.colon") + word(op.error_reason) : ""}`)}
+        <button type="button" className="text-slate-400 hover:text-slate-200" onClick={onDismiss}>
+          {t("common.close")}
+        </button>
+      </>
+    );
+  // Applied and running; the first samples are still coming in.
+  return line(op.state, "text-slate-200", op.state === "pending" ? t("config.waitingSamples", { rev: op.to_revision }) : t("config.applying"));
 }

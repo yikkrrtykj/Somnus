@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Browser } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { PASSWORD } from "./server";
-import { openModule } from "./config-nav";
+import { editJSON, openModule, save } from "./config-nav";
 
 const SHOTS = process.env.E2E_SCREENSHOTS;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
@@ -40,61 +40,54 @@ test("first visit follows the browser language; zh* → zh-CN, en* → en-US, ot
   }
 });
 
-test("the language preference is stored on the server; switching keeps Workspace, tab and draft text", async ({ browser }) => {
+test("the language preference is stored on the server; switching keeps Workspace, page and unsaved changes", async ({ browser }) => {
   const ctx = await newContext(browser, "zh-CN");
   const page = await ctx.newPage();
   await signIn(page, "oper");
-  await expect(page.getByTestId("nav-config")).toHaveText(/配置管理/);
-  await page.getByTestId("new-draft").click();
-  await openModule(page, "json");
-  const body = page.getByTestId("draft-body");
-  await expect(body).toBeVisible();
-  const edited = (await body.inputValue()).replace(/"event_name": "[^"]*"/, '"event_name": "Language Switch Cup"');
-  await body.fill(edited);
+  const tab = page.getByTestId("config-mod-event");
+  await expect(tab).toHaveText(/赛事和选手/);
+  await editJSON(page, (s) => s.replace(/"event_name": "[^"]*"/, '"event_name": "Language Switch Cup"'));
+  const box = page.getByTestId("cfg-json");
+  const edited = await box.inputValue();
+  expect(edited).toContain("Language Switch Cup");
   // The UI switches at once and saves the preference in the background:
   // wait for the save before the reload below, or the reload can read the
   // old preference.
   const saved = page.waitForResponse((r) => r.url().endsWith("/api/v2/me/preferences") && r.request().method() === "PUT" && r.ok());
   await chooseLanguage(page, "en-US");
   await saved;
-  await expect(page.getByTestId("nav-config")).toHaveText(/Configuration/);
-  // Unsaved draft text and the current page survive the switch.
-  await expect(page.getByTestId("draft-body")).toHaveValue(edited);
+  await expect(tab).toHaveText(/Event and players/);
+  // Unsaved changes and the current page survive the switch.
+  await expect(box).toHaveValue(edited);
   await expect(page.getByTestId("workspace-select")).toBeVisible();
   // Persisted server-side: a reload and a new sign-in keep English.
   await page.reload();
-  await expect(page.getByTestId("nav-config")).toHaveText(/Configuration/);
+  await expect(tab).toHaveText(/Event and players/);
   await page.getByTestId("logout").click();
   await signIn(page, "oper");
-  await expect(page.getByTestId("nav-config")).toHaveText(/Configuration/);
+  await expect(tab).toHaveText(/Event and players/);
   const prefs = await page.request.get("/api/v2/me/preferences");
   expect((await prefs.json()).data.language).toBe("en-US");
   await chooseLanguage(page, "zh-CN");
-  await expect(page.getByTestId("nav-config")).toHaveText(/配置管理/);
+  await expect(tab).toHaveText(/赛事和选手/);
   await ctx.close();
 });
 
-test("configuration transaction through the UI: draft, redacted diff, pre-flight, apply reaches Applied", async ({ browser }) => {
+test("configuration through the UI: a change is saved, applied and in the history", async ({ browser }) => {
   for (const lang of ["zh-CN", "en-US"] as const) {
     const ctx = await newContext(browser, lang);
     const page = await ctx.newPage();
     await signIn(page, "oper");
     await chooseLanguage(page, lang);
-    await page.getByTestId("new-draft").click();
-    await openModule(page, "json");
-    const body = page.getByTestId("draft-body");
-    await expect(body).toBeVisible();
-    await body.fill((await body.inputValue()).replace(/"event_name": "[^"]*"/, `"event_name": "E2E ${lang}"`));
-    await page.getByTestId("save-draft").click();
-    await expect(page.getByTestId("diff-table")).toContainText("/basics/event_name");
-    await page.getByTestId("run-preflight").click();
-    await expect(page.getByTestId("preflight-result")).toHaveAttribute("data-ok", "true");
-    await shot(page, `config-preflight-${lang}`);
-    const [applied] = await Promise.all([page.waitForResponse((r) => r.url().endsWith("/config/apply") && r.status() === 202), page.getByTestId("apply").click()]);
-    const opId = (await applied.json()).data.operation.id as string;
-    // This operation (not an earlier one) reaches Applied (operations are
-    // listed in the History module, UI-R2-F).
-    await page.getByTestId("config-mod-history").click();
+    await editJSON(page, (s) => s.replace(/"event_name": "[^"]*"/, `"event_name": "E2E ${lang}"`));
+    await page.getByTestId("config-show-changes").click();
+    await expect(page.getByTestId("change-event_name")).toContainText(`E2E ${lang}`);
+    await shot(page, `config-changes-${lang}`);
+    const applied = page.waitForResponse((r) => r.url().endsWith("/config/apply") && r.status() === 202);
+    await save(page);
+    const opId = (await (await applied).json()).data.operation.id as string;
+    await openModule(page, "history");
+    await page.getByTestId("cfg-operations").locator("summary").click();
     await expect(page.locator(`[data-testid="operation"][data-op-id="${opId}"]`)).toHaveAttribute("data-state", "applied", { timeout: 30_000 });
     await shot(page, `config-applied-${lang}`);
     const ws = await (await page.request.get("/api/v2/workspaces/demo")).json();
@@ -107,16 +100,15 @@ test("identity review decision through the UI", async ({ browser }) => {
   const ctx = await newContext(browser, "en-US");
   const page = await ctx.newPage();
   await signIn(page, "oper");
-  // A waiting device shows above the management pages, and as a tab.
+  // A waiting device shows above the configuration.
   await expect(page.getByTestId("identity-notice")).toBeVisible();
-  await page.getByTestId("nav-identity").click();
+  await page.goto("/#/admin?tab=identity");
   await expect(page.getByTestId("identity-notice")).toHaveCount(0);
   const rows = page.getByTestId("review-row");
   await expect(rows.first()).toBeVisible();
   const before = await rows.count();
   await shot(page, "identity-en-US");
   await chooseLanguage(page, "zh-CN");
-  await expect(page.getByTestId("nav-identity")).toHaveText(/身份确认/);
   await shot(page, "identity-zh-CN");
   await page.getByTestId("review-decide").first().click();
   await page.getByTestId("decision-select").click();
@@ -129,13 +121,13 @@ test("identity review decision through the UI", async ({ browser }) => {
 test("RBAC: Admin and Operator configure; Viewer and Kiosk cannot; the big screen keeps its own language", async ({ browser }) => {
   const admin = await (await newContext(browser, "en-US")).newPage();
   await signIn(admin, "admin");
-  await expect(admin.getByTestId("nav-config")).toBeVisible();
+  await expect(admin.getByTestId("config-page")).toBeVisible();
   expect((await admin.request.get("/api/v2/workspaces/demo/config")).status()).toBe(200);
 
   const viewer = await (await newContext(browser, "zh-CN")).newPage();
   await signIn(viewer, "view");
-  await expect(viewer.getByTestId("nav-config")).toHaveCount(0);
-  await expect(viewer.getByTestId("nav-identity")).toHaveCount(0);
+  await expect(viewer.getByTestId("control-workspaces")).toBeVisible();
+  await expect(viewer.getByTestId("config-page")).toHaveCount(0);
   for (const path of ["/api/v2/workspaces/demo/config", "/api/v2/workspaces/demo/identity-reviews"]) {
     const r = await viewer.request.get(path);
     expect(r.status()).toBe(403);
@@ -169,10 +161,10 @@ test("no external request; error codes are language neutral", async ({ browser }
     if (!r.url().startsWith("http://127.0.0.1:")) external.push(r.url());
   });
   await signIn(page, "oper");
-  // The tab is listed only while a device waits for a decision.
   await page.goto("/#/admin?tab=identity");
   await expect(page.getByTestId("identity-page")).toBeVisible();
-  await page.getByTestId("nav-workspaces").click();
+  await page.getByTestId("identity-back").click();
+  await openModule(page, "workspaces");
   expect(external).toEqual([]);
   expect(csp).toEqual([]);
   const bad = await page.request.post("/api/v2/auth/login", { data: { username: "oper", password: "wrong" } });

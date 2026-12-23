@@ -1034,7 +1034,7 @@ func (h *Historian) resolveWindows(ctx context.Context, ws string, meta historyT
 				}
 				return out, nil
 			}
-			if requiresB0Device(t.Category) {
+			if requiresB0Device(t.Category, t.Group) {
 				return nil, apperr.New(apperr.CodeConflict, "target is not attributable to this workspace")
 			}
 			if bd.State != infra.BindingUnbound {

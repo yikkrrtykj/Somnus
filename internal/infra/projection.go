@@ -269,6 +269,17 @@ func Subjects(cfg Config, inv Inventory) []Subject {
 
 func haKey(addr string) string { return "ha:" + addr }
 
+// memberUnclaimed reports whether the role a cluster member answers with is
+// this Workspace's although no device is known at its address: only the
+// shared address is polled for an identity, so a member has none. Any other
+// holder of the address, or a Workspace that lists it too, keeps it out.
+func memberUnclaimed(b Binding, scopes map[string]string, addr string) bool {
+	if b.State != BindingUnbound || len(b.Others) > 0 {
+		return false
+	}
+	return scopes[GatewayJob("firewall_unit")+"|"+addr] == "ok"
+}
+
 // TargetAddresses are the non-device target addresses whose scope is
 // checked (ICMP targets and AP addresses).
 func TargetAddresses(cfg Config, inv Inventory, aps APTargetSet) []string {
@@ -382,6 +393,11 @@ func Build(in BuildInput, now time.Time) *Snapshot {
 		var kept []Series
 		if b.Active {
 			for i, u := range cfg.Firewall.Units {
+				if memberUnclaimed(b.Get(haKey(u.Address)), in.Scopes, u.Address) {
+					haCurOK[i] = true
+					kept = append(kept, pick(haSeries, map[string]string{"target_ip": u.Address})...)
+					continue
+				}
 				k, _, ok := filterCurrentAttributed(pick(haSeries, map[string]string{"target_ip": u.Address}), b.Get(haKey(u.Address)), haAt)
 				haCurOK[i] = ok
 				kept = append(kept, k...)
@@ -397,11 +413,11 @@ func Build(in BuildInput, now time.Time) *Snapshot {
 	}
 	s.HA = ComputeHA(cfg.Firewall, haSeries, f.Errors["ha"], ReachabilityOf(append(append([]GatewayResult{}, infraICMP...), fwICMP...), "infra-fw-ping", "infra-fw-unit-ping"), in.PreviousActive, evalNow("ha"))
 	if cfg.Firewall != nil {
-		for i, u := range s.HA.Units {
+		for i := range s.HA.Units {
 			if s.HA.Units[i].HAQuality == "missing" {
 				if !b.Active && f.Errors["ha"] == "" {
 					s.HA.Units[i].HAQuality = "workspace_inactive"
-				} else if bb := b.Get(haKey(u.Address)); bb.State != BindingBound || !haCurOK[i] {
+				} else if !haCurOK[i] {
 					s.HA.Units[i].HAQuality = "no_device_binding"
 				}
 			}
@@ -413,7 +429,7 @@ func Build(in BuildInput, now time.Time) *Snapshot {
 		}
 	}
 	s.RemoteOB = ComputeBC(DomainRemoteOB, tunnelItems(cfg.Tunnels), f.Series[DomainRemoteOB], f.Errors[DomainRemoteOB], b, cfg.FirewallScrapeInterval, f.at(DomainRemoteOB), evalNow(DomainRemoteOB))
-	remote := ReachabilityOf(infraICMP, "custom-ping")
+	remote := ReachabilityOf(infraICMP, "custom-ping", GatewayJob("peer"))
 	byName := map[string]string{}
 	for _, g := range cfg.Gateways {
 		byName[g.Name] = g.Address

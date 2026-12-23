@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { badEntries, communityState, follow, lineRows, listedSwitches, serverRows, setFirewallVIP, setLineRows, setLineSearch, setServerRows, setSwitches, splitAddresses, switchEntries, withCommunity, type Obj } from "../src/pages/devices";
+import { badEntries, communityState, follow, lineRows, listedSwitches, serverRows, setFirewallVIP, setLineRows, setLineSearch, setServerRows, setSwitches, splitAddresses, switchEntries, withCommunity } from "../src/pages/devices";
+import type { Obj } from "../src/pages/json";
 
 // A device is filled in once on its page. Pure rules, no browser.
 

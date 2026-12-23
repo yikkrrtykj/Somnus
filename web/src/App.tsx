@@ -176,6 +176,11 @@ function Shell() {
   }, [workspaces.data, prefs.data, prefs.isFetched, ws]);
 
   const role = roleFor(session.data, ws);
+  // A new installation has no event yet: an administrator starts with one.
+  const none = workspaces.data?.length === 0 && role === "admin";
+  useEffect(() => {
+    if (none && route.path !== "/admin") route.go("/admin");
+  }, [none, route]);
   // scope: Workspace × principal × role. A change cancels the previous
   // scope's requests and drops its cache; pages remount (keyed) so a late
   // response of the old scope never renders in the new one.
@@ -205,7 +210,7 @@ function Shell() {
   const go = (v: View) =>
     guarded(() => {
       setMenu(false);
-      route.go(`/${v}`, { tab: v === "admin" ? (route.params.get("tab") ?? undefined) : undefined });
+      route.go(`/${v}`);
     })();
 
   const changeLanguage = (l: string) => {
@@ -216,6 +221,14 @@ function Shell() {
     guarded(() => {
       setWs(id);
       setPrefs.mutate({ current_workspace: id });
+    })();
+
+  // The list of events and the import open another one, with its draft.
+  const openWs = (id: string, draft?: string) =>
+    guarded(() => {
+      setWs(id);
+      setPrefs.mutate({ current_workspace: id });
+      route.go("/admin", { mod: "event", draft });
     })();
 
   const navButtons = (
@@ -257,7 +270,7 @@ function Shell() {
     );
   else if (view === "diag") body = <DiagnosticsView ws={ws} />;
   else if (view === "health") body = <HealthView ws={ws} />;
-  else body = <ControlView ws={ws} scope={scope} role={role} onDirty={setDirty} guarded={guarded} />;
+  else body = <ControlView ws={ws} scope={scope} role={role} onDirty={setDirty} guarded={guarded} onOpenWorkspace={openWs} />;
 
   // RC.4 D1: the event page is immersive: no navigation, no Workspace
   // switcher, no product title (the way back is its own header button).
@@ -329,7 +342,7 @@ function Shell() {
 // RC.4 D1: the immersive event page (the referees' view): the applied
 // stage (D-R01: the same source as the fullscreen screen and the Kiosk),
 // the way back to the console and the event name, nothing else. Choosing
-// the layout and positions happens in 管理 → 本场布局.
+// the layout and positions happens in the event page of the configuration.
 function EventView({ ws }: { ws?: string }) {
   const stage = useStage(ws);
   const configured = findLayout(stage.data?.stage_layout)?.id ?? null;

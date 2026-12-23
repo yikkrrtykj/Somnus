@@ -1,192 +1,172 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "@playwright/test";
+import { editJSON, openModule, readJSON, revision, save } from "./config-nav";
+import { applyConfig, call, signInAdmin } from "./monitor";
 import { PASSWORD } from "./server";
-import { openModule } from "./config-nav";
 
-// UI-R2-F: the module workbench over the configuration transaction. Forms
-// only edit the draft; Draft → Diff → Preflight → Apply gates stay on the
-// server and in the change bar.
+// The configuration pages: what is typed in is saved, checked and applied
+// with one button; nothing is changed before that.
 
-async function signIn(page: Page, route: string) {
-  await page.goto(route);
+async function open(browser: Browser, mod: string, locale = "zh-CN"): Promise<{ page: Page; close: () => Promise<void> }> {
+  const ctx = await browser.newContext({ locale, viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto(`/#/admin?mod=${mod}`);
   await page.locator('input[name="username"]').fill("oper");
   await page.locator('input[name="password"]').fill(PASSWORD);
   await page.getByTestId("login-submit").click();
-  await expect(page.getByTestId("config-page")).toBeVisible();
+  await expect(page.getByTestId("config-page")).toHaveAttribute("data-module", mod);
+  await expect(page.getByTestId("config-page")).toHaveAttribute("data-revision", /\d+/);
+  return { page, close: () => ctx.close() };
 }
 
-test("module form edits the draft; unsaved blocks pre-flight and apply; save and pre-flight then apply", async ({ browser }) => {
-  const ctx = await browser.newContext({ locale: "en-US", viewport: { width: 1920, height: 1080 } });
-  const page = await ctx.newPage();
-  await signIn(page, "/#/admin?tab=config&mod=basics");
-  const name = page.getByTestId("form-event-name");
-  // Without a draft the form shows the active configuration read-only.
-  await expect(page.getByTestId("config-need-draft")).toBeVisible();
-  await expect(name).toBeDisabled();
-  const before = await page.getByTestId("active-revision").innerText();
+const status = (page: Page) => page.getByTestId("config-status");
 
-  await page.getByTestId("new-draft").click();
-  await expect(name).toBeEnabled();
-  await name.fill("Module Form Cup");
-  await expect(page.getByTestId("draft-dirty")).toBeVisible();
-  await expect(page.getByTestId("run-preflight")).toBeDisabled();
-  await expect(page.getByTestId("apply")).toBeDisabled();
-  // The form wrote the same draft JSON the advanced editor shows.
-  await openModule(page, "json");
-  expect(await page.getByTestId("draft-body").inputValue()).toContain('"event_name": "Module Form Cup"');
-  await page.getByTestId("config-mod-basics").click();
-  await expect(name).toHaveValue("Module Form Cup");
+test("one button saves, checks and applies; going back is one press", async ({ browser }) => {
+  const { page, close } = await open(browser, "limits");
+  const before = await revision(page);
+  await expect(status(page)).toHaveAttribute("data-state", "clean");
+  await expect(page.getByTestId("config-save")).toBeDisabled();
+  const loss = page.getByTestId("cfg-loss");
+  const rtt = page.getByTestId("cfg-rtt");
+  const old = [await loss.inputValue(), await rtt.inputValue()];
 
-  await page.getByTestId("save-preflight").click();
-  await expect(page.getByTestId("draft-dirty")).toHaveCount(0);
-  await expect(page.getByTestId("preflight-result")).toHaveAttribute("data-ok", "true");
-  await expect(page.getByTestId("diff-table")).toContainText("/basics/event_name");
-  // An edit after the pre-flight makes it stale again.
-  await name.fill("Module Form Cup 2");
-  await expect(page.getByTestId("preflight-stale")).toBeVisible();
-  await expect(page.getByTestId("apply")).toBeDisabled();
-  await page.getByTestId("save-preflight").click();
-  await expect(page.getByTestId("preflight-result")).toHaveAttribute("data-ok", "true");
-  await page.getByTestId("apply").click();
-  await expect(page.getByTestId("tracked-operation")).toHaveAttribute("data-state", "applied");
-  await expect(page.getByTestId("active-revision")).not.toHaveText(before);
-  await ctx.close();
+  // One of the two is not enough: said at the box and in the bar, and
+  // nothing is applied.
+  await loss.fill("7");
+  await rtt.fill("");
+  await page.getByTestId("config-save").click();
+  await expect(status(page)).toHaveAttribute("data-state", "bad");
+  await expect(page.getByTestId("bad-rtt")).toBeVisible();
+  await expect(page.getByTestId("config-fault-rtt")).toBeVisible();
+  expect(await revision(page)).toBe(before);
+
+  await rtt.fill("70");
+  await expect(status(page)).toHaveAttribute("data-state", "dirty");
+  await page.getByTestId("config-show-changes").click();
+  await expect(page.getByTestId("change-loss")).toContainText("7");
+  await save(page);
+  await expect.poll(() => revision(page)).toBeGreaterThan(before);
+  await page.reload();
+  await expect(loss).toHaveValue("7");
+
+  await page.getByTestId("config-undo").click();
+  await expect(loss).toHaveValue(old[0] ?? "");
+  await expect(rtt).toHaveValue(old[1] ?? "");
+  await expect(status(page)).toHaveAttribute("data-state", "applied", { timeout: 30_000 });
+  await close();
 });
 
-test("a failed pre-flight cannot apply and links to the module to fix", async ({ browser }) => {
-  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
-  const page = await ctx.newPage();
-  await signIn(page, "/#/admin?tab=config&mod=basics");
-  await page.getByTestId("new-draft").click();
-  await page.locator('[data-testid="form-basics"] input').nth(1).fill("Mars/Olympus");
-  await page.getByTestId("config-mod-isp").click();
-  await page.getByTestId("save-preflight").click();
-  await expect(page.getByTestId("preflight-result")).toHaveAttribute("data-ok", "false");
-  await expect(page.getByTestId("apply")).toBeDisabled();
-  await page.getByTestId("check-goto-basics.timezone").click();
-  await expect(page.getByTestId("config-page")).toHaveAttribute("data-module", "basics");
-  await ctx.close();
+test("a fault on another page is counted there and one click leads to it", async ({ browser }) => {
+  const { page, close } = await open(browser, "switches");
+  const before = await revision(page);
+  await page.getByTestId("cfg-sv.add").click();
+  const row = Number(await page.getByTestId("cfg-sv").getAttribute("data-rows")) - 1;
+  await page.getByTestId(`cfg-sv.${row}.name`).fill("No Address");
+  await openModule(page, "event");
+  await page.getByTestId("config-save").click();
+  await expect(status(page)).toHaveAttribute("data-state", "bad");
+  await expect(page.getByTestId("config-mod-switches")).toContainText("1");
+  await page.getByTestId(`config-fault-sv.${row}.address`).click();
+  await expect(page.getByTestId("config-page")).toHaveAttribute("data-module", "switches");
+  await expect(page.getByTestId(`cfg-sv.${row}.address`)).toBeInViewport();
+  page.once("dialog", (d) => void d.accept());
+  await page.getByTestId("config-drop").click();
+  await expect(status(page)).toHaveAttribute("data-state", "clean");
+  await expect(page.getByTestId("cfg-sv")).toHaveAttribute("data-rows", String(row));
+  expect(await revision(page)).toBe(before);
+  await close();
 });
 
-test("VB-11: a plain credential typed into the JSON editor is refused by the server and never stored", async ({ browser }) => {
-  const ctx = await browser.newContext({ locale: "en-US", viewport: { width: 1440, height: 900 } });
-  const page = await ctx.newPage();
-  await signIn(page, "/#/admin?tab=config&mod=json");
-  await page.getByTestId("new-draft").click();
-  const body = page.getByTestId("draft-body");
-  await expect(body).not.toHaveValue("");
+test("what only the server finds wrong is refused, told and leaves nothing behind", async ({ browser }) => {
+  const { page, close } = await open(browser, "json");
+  await editJSON(page, (s) => {
+    const c = JSON.parse(s) as { basics?: Record<string, unknown> };
+    c.basics = { ...(c.basics ?? {}), timezone: "Mars/Olympus" };
+    return JSON.stringify(c, null, 2);
+  });
+  await page.getByTestId("config-save").click();
+  await expect(status(page)).toHaveAttribute("data-state", "bad");
+  await page.getByTestId("config-fault-event").click();
+  await expect(page.getByTestId("config-page")).toHaveAttribute("data-module", "event");
+  const drafts = (await (await page.request.get("/api/v2/workspaces/demo/config/drafts")).json()) as { data: { body: unknown }[] };
+  expect(JSON.stringify(drafts)).not.toContain("Mars/Olympus");
+  await close();
+});
+
+test("VB-11: a plain credential typed into the JSON is refused by the server and never stored", async ({ browser }) => {
+  const { page, close } = await open(browser, "json", "en-US");
   const plain = "E2E-PLAINTEXT-HOOK-5678";
-  const obj = JSON.parse(await body.inputValue()) as { notifications?: { feishu?: Record<string, unknown> } };
-  obj.notifications = { ...(obj.notifications ?? {}), feishu: { ...(obj.notifications?.feishu ?? {}), webhook: plain } };
-  await body.fill(JSON.stringify(obj, null, 2));
-  await page.getByTestId("save-draft").click();
+  await editJSON(page, (s) => {
+    const c = JSON.parse(s) as { notifications?: { feishu?: Record<string, unknown> } };
+    c.notifications = { ...(c.notifications ?? {}), feishu: { ...(c.notifications?.feishu ?? {}), webhook: plain } };
+    return JSON.stringify(c, null, 2);
+  });
+  await page.getByTestId("config-save").click();
   await expect(page.locator('[data-testid="config-change-bar"] [data-testid="error"]')).toHaveAttribute("data-code", "secret_plaintext");
-  await expect(page.getByTestId("draft-dirty")).toBeVisible();
-  const drafts = await page.request.get("/api/v2/workspaces/demo/config/drafts");
-  expect(await drafts.text()).not.toContain(plain);
-  await ctx.close();
+  await expect(status(page)).toHaveAttribute("data-state", "dirty");
+  expect(await (await page.request.get("/api/v2/workspaces/demo/config/drafts")).text()).not.toContain(plain);
+  // Text that is no JSON cannot be saved, and leaving the page asks.
+  await page.getByTestId("cfg-json").fill("{");
+  await expect(status(page)).toHaveAttribute("data-state", "bad");
+  page.once("dialog", (d) => void d.dismiss());
+  await page.getByTestId("config-mod-event").click();
+  await expect(page.getByTestId("cfg-json")).toHaveValue("{");
+  await close();
 });
 
-test("the wizard and module navigation keep the draft text; the credentials module never shows values", async ({ browser }) => {
-  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1920, height: 1080 } });
-  const page = await ctx.newPage();
-  await signIn(page, "/#/admin?tab=config");
-  await page.getByTestId("config-wizard-toggle").click();
-  await expect(page.getByTestId("config-wizard")).toBeVisible();
-  await page.getByTestId("new-draft").click();
-  await page.getByTestId("wizard-isp").click();
-  await expect(page.getByTestId("config-page")).toHaveAttribute("data-module", "isp");
-  await page.getByTestId("form-isp-lines-add").click();
-  await page.getByTestId("form-isp-lines-0-name").fill("WIZ-LINE");
-  await page.getByTestId("wizard-basics").click();
-  await page.getByTestId("wizard-isp").click();
-  await expect(page.getByTestId("form-isp-lines-0-name")).toHaveValue("WIZ-LINE");
-  await openModule(page, "credentials");
-  for (const id of ["dhcpPassword", "feishuWebhook"]) await expect(page.getByTestId(`secret-${id}`)).toBeVisible();
-  await expect(page.getByTestId("form-credentials")).not.toContainText("$secret");
-  await ctx.close();
-});
-
-// From an empty draft: a line is a name and its bandwidth, the firewall an
-// address; nothing else is needed to look for the line.
+// From an empty configuration: a line is a name and its bandwidth, the
+// firewall an address; nothing else is needed to look for the line.
 test("ISP line and firewall by hand: the search for WAN ports is on without an interface index", async ({ browser }) => {
-  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
-  const page = await ctx.newPage();
-  await signIn(page, "/#/admin?tab=config&mod=json");
-  await page.getByTestId("new-draft").click();
-  const body = page.getByTestId("draft-body");
-  await expect(body).not.toHaveValue("");
-  const draft = JSON.parse(await body.inputValue()) as Record<string, unknown>;
-  delete draft.infra;
-  delete draft.collection;
-  await body.fill(JSON.stringify(draft, null, 2));
-  await openModule(page, "isp");
-  await expect(page.getByTestId("form-isp-no-firewall")).toBeVisible();
-  await page.getByTestId("form-isp-lines-add").click();
-  await page.getByTestId("form-isp-lines-0-name").fill("eth0");
-  await page.getByTestId("form-isp-lines-0-down_mbps").fill("500");
-  await openModule(page, "firewall");
-  await page.getByTestId("form-firewall-add").click();
-  await page.getByTestId("form-fw-vip").fill("10.0.0.254");
-  await openModule(page, "isp");
-  await expect(page.getByTestId("form-isp-no-firewall")).toHaveCount(0);
-  await expect(page.getByTestId("form-isp-lines-0-down_mbps")).toHaveValue("500");
-  await page.locator('[data-testid="form-isp-manual"] summary').click();
-  await expect(page.getByTestId("form-isp-auto")).toBeChecked();
-  await openModule(page, "json");
-  const isp = (JSON.parse(await body.inputValue()) as { infra: { isp: unknown } }).infra.isp;
+  const { page, close } = await open(browser, "json");
+  await editJSON(page, (s) => {
+    const c = JSON.parse(s) as Record<string, unknown>;
+    delete c.infra;
+    delete c.collection;
+    return JSON.stringify(c, null, 2);
+  });
+  await openModule(page, "wan");
+  await page.getByTestId("cfg-line.add").click();
+  await expect(page.getByTestId("cfg-lines-no-firewall")).toBeVisible();
+  await page.getByTestId("cfg-line.0.name").fill("eth0");
+  await page.getByTestId("cfg-line.0.down_mbps").fill("500");
+  await page.getByTestId("cfg-fw.vip").fill("10.0.0.254");
+  await expect(page.getByTestId("cfg-lines-no-firewall")).toHaveCount(0);
+  await expect(page.getByTestId("cfg-line.0.down_mbps")).toHaveValue("500");
+  await page.locator('[data-testid="cfg-lines-fold"] summary').click();
+  await expect(page.getByTestId("cfg-lineSearch")).toBeChecked();
+  const isp = (JSON.parse(await readJSON(page)) as { infra: { isp: unknown } }).infra.isp;
   expect(isp).toEqual({ lines: [{ name: "eth0" }], capacity: [{ isp: "eth0", down_mbps: 500, source: "contract" }], auto_discovery: true, discovery_targets: ["10.0.0.254"] });
-  await ctx.close();
+  await close();
 });
 
-// Restore: an earlier revision becomes a new draft that still goes through
-// pre-flight and apply (no shortcut around the transaction).
-test("restoring a revision makes a draft that applies through the same gates", async ({ browser }) => {
-  const ctx = await browser.newContext({ locale: "en-US", viewport: { width: 1920, height: 1080 } });
-  const page = await ctx.newPage();
-  await signIn(page, "/#/admin?tab=config&mod=basics");
-  const name = page.getByTestId("form-event-name");
-  const applyName = async (v: string) => {
-    await page.getByTestId("new-draft").click();
-    await expect(name).toBeEnabled();
-    await name.fill(v);
-    await page.getByTestId("save-preflight").click();
-    await expect(page.getByTestId("preflight-result")).toHaveAttribute("data-ok", "true");
-    await page.getByTestId("apply").click();
-    await expect(page.getByTestId("tracked-operation")).toHaveAttribute("data-state", "applied");
-    await expect(name).toHaveValue(v);
-    return Number(((await page.getByTestId("active-revision").innerText()).match(/\d+/) ?? ["0"])[0]);
+test("the history tells what changed; an earlier one is applied again", async ({ browser }) => {
+  const { page, close } = await open(browser, "limits");
+  const loss = page.getByTestId("cfg-loss");
+  const apply = async (v: string) => {
+    await openModule(page, "limits");
+    await loss.fill(v);
+    await page.getByTestId("cfg-rtt").fill("60");
+    await save(page);
+    return revision(page);
   };
-  const ra = await applyName("Restore Cup A");
-  const rb = await applyName("Restore Cup B");
-  expect(rb).toBeGreaterThan(ra);
-
-  await page.getByTestId("config-mod-history").click();
-  await page.getByTestId(`restore-r${ra}`).click();
-  // The restored body is a draft: nothing is active yet.
-  await expect(page.getByTestId("active-revision")).toContainText(String(rb));
-  await openModule(page, "json");
-  await expect(page.getByTestId("draft-body")).toHaveValue(/"event_name": "Restore Cup A"/);
-  // The server stored it as a draft; it still needs its own pre-flight.
-  await expect(page.getByTestId("apply")).toBeDisabled();
-  await page.getByTestId("run-preflight").click();
-  await expect(page.getByTestId("preflight-result")).toHaveAttribute("data-ok", "true");
-  await page.getByTestId("apply").click();
-  await expect(page.getByTestId("tracked-operation")).toHaveAttribute("data-state", "applied");
-  await page.getByTestId("config-mod-basics").click();
-  await expect(name).toHaveValue("Restore Cup A");
-  await expect(page.getByTestId("active-revision")).not.toContainText(String(rb));
-  await ctx.close();
+  const a = await apply("6");
+  const b = await apply("8");
+  expect(b).toBeGreaterThan(a);
+  await openModule(page, "history");
+  await expect(page.getByTestId(`cfg-rev-${b}`)).toContainText("丢包");
+  await expect(page.getByTestId(`cfg-restore-${b}`)).toHaveCount(0);
+  await page.getByTestId(`cfg-restore-${a}`).click();
+  await expect.poll(() => revision(page)).toBeGreaterThan(b);
+  await expect(status(page)).toHaveAttribute("data-state", "applied", { timeout: 30_000 });
+  await openModule(page, "limits");
+  await expect(loss).toHaveValue("6");
+  await close();
 });
 
 test("switches are filled in once, by place; half typed addresses move nothing", async ({ browser }) => {
-  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
-  const page = await ctx.newPage();
-  await signIn(page, "/#/admin?tab=config&mod=switches");
-  await page.getByTestId("new-draft").click();
-  const core = page.getByTestId("form-sw-core-input");
-  const stage = page.getByTestId("form-sw-stage-input");
-  const access = page.getByTestId("form-sw-access-input");
-  await expect(stage).toBeEnabled();
+  const { page, close } = await open(browser, "switches");
+  const core = page.getByTestId("cfg-sw.core");
+  const stage = page.getByTestId("cfg-sw.stage");
+  const access = page.getByTestId("cfg-sw.access");
   await core.fill("");
   await core.pressSequentially("10.20.0.1, 10.20.0.2");
   // On the way to .11 the text is the address of the core switch.
@@ -197,44 +177,133 @@ test("switches are filled in once, by place; half typed addresses move nothing",
   await expect(core).toHaveValue("10.20.0.1, 10.20.0.2");
   await expect(stage).toHaveValue("10.20.0.31-34");
   // Nothing is applied yet: the page says so instead of an empty list.
-  await expect(page.getByTestId("form-sw-stage-pending")).toBeVisible();
-  const read = async () => {
-    await openModule(page, "json");
-    return JSON.parse(await page.getByTestId("draft-body").inputValue()) as { collection: { targets: { address: string; role: string }[]; discovery?: Record<string, unknown> } };
-  };
-  const c = (await read()).collection;
+  await expect(page.getByTestId("cfg-sw.stage.head")).toContainText("应用后");
+  type Collection = { targets: { address: string; role: string }[]; discovery?: Record<string, unknown> };
+  const read = async () => (JSON.parse(await readJSON(page)) as { collection: Collection }).collection;
+  const c = await read();
   expect(c.targets.map((t) => `${t.role} ${t.address}`)).toEqual(["core 10.20.0.1", "core 10.20.0.2", "access 10.20.0.11"]);
   expect(c.discovery?.stage_ranges).toEqual(["10.20.0.31-34"]);
   expect(c.discovery?.ranges).toEqual(["172.16.4.0/24"]);
-  await page.getByTestId("config-mod-switches").click();
+  await openModule(page, "switches");
   await stage.fill("10.20.0");
-  await expect(page.getByTestId("form-sw-stage-bad")).toContainText("10.20.0");
+  await stage.blur();
+  await page.getByTestId("config-save").click();
+  await expect(page.getByTestId("bad-sw.stage")).toContainText("10.20.0");
   await stage.fill("");
   await access.fill("10.20.0.11");
   await access.blur();
-  expect((await read()).collection.discovery).toBeUndefined();
-  await ctx.close();
+  expect((await read()).discovery).toBeUndefined();
+  await close();
 });
 
-test("SNMP community: typed on the switches page, saved sealed, never shown", async ({ browser }) => {
+test("a password is sent once, kept sealed and never shown; a configuration left over can be opened or dropped", async ({ browser }) => {
   const word = "E2E-WRITEONLY-COMMUNITY";
-  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
-  const page = await ctx.newPage();
-  await signIn(page, "/#/admin?tab=config&mod=switches");
-  await page.getByTestId("new-draft").click();
-  const box = page.getByTestId("form-community-switch");
-  await expect(box).toBeEnabled();
+  const { page, close } = await open(browser, "switches");
+  const box = page.getByTestId("cfg-snmp");
   await expect(box).toHaveAttribute("type", "password");
   await box.fill(word);
-  await openModule(page, "json");
-  await expect(page.getByTestId("draft-body")).not.toHaveValue(new RegExp(word));
-  await page.getByTestId("save-draft").click();
-  await expect(page.getByTestId("draft-body")).toHaveValue(/"community": \{\s*"\$secret": \{\s*"set": true/);
-  await expect(page.locator("body")).not.toContainText(word);
-  await page.getByTestId("config-mod-switches").click();
+  expect(await readJSON(page)).not.toContain(word);
+  // The check never answers: nothing is applied, nothing is left behind.
+  const sent = page.waitForRequest((r) => r.url().endsWith("/config/drafts") && r.method() === "POST");
+  await page.route("**/preflight", (route) => route.abort("connectionreset"));
+  await page.getByTestId("config-save").click();
+  expect((await sent).postData()).toContain(word);
+  const stored = await (await sent).response();
+  expect(await stored?.text()).not.toContain(word);
+  await expect(page.locator('[data-testid="config-change-bar"] [data-testid="error"]')).toBeVisible();
+  await page.unroute("**/preflight");
+
+  // One that was made elsewhere and not applied.
+  const base = "/api/v2/workspaces/demo/config";
+  const active = (await (await page.request.get(base)).json()).data as { revision: { revision: number }; config: { collection?: Record<string, unknown> } };
+  const csrf = await page.evaluate(() => sessionStorage.getItem("monitor.csrf"));
+  const body = { ...active.config, collection: { ...(active.config.collection ?? {}), credentials: { main: { version: "2c", community: { $secret: { value: word } } } } } };
+  const made = await page.request.post(`${base}/drafts`, { data: { expected_version: 0, base_revision: active.revision.revision, body }, headers: { "X-CSRF-Token": csrf ?? "" } });
+  expect(made.status()).toBe(201);
+  await page.reload();
+  await expect(page.getByTestId("config-waiting")).toHaveCount(1);
+  await page.getByTestId("config-waiting-open").click();
+  await expect(status(page)).toHaveAttribute("data-state", "dirty");
+  await openModule(page, "switches");
   await expect(box).toHaveValue("");
-  await expect(box).toHaveAttribute("data-state", "set");
-  await openModule(page, "credentials");
-  await expect(page.getByTestId("secret-snmp")).toHaveAttribute("data-set", "true");
+  await expect(box).toHaveAttribute("placeholder", /已填/);
+  const text = await readJSON(page);
+  expect(text).toMatch(/"community": \{\s*"\$secret": \{\s*"set": true/);
+  expect(text).not.toContain(word);
+  page.once("dialog", (d) => void d.accept());
+  await page.getByTestId("config-drop").click();
+  page.once("dialog", (d) => void d.accept());
+  await page.getByTestId("config-waiting-drop").click();
+  await expect(page.getByTestId("config-waiting")).toHaveCount(0);
+  await close();
+});
+
+test("someone else applied meanwhile: their change is shown, and both are kept", async ({ browser }) => {
+  const { page, close } = await open(browser, "limits");
+  await page.getByTestId("cfg-loss").fill("9");
+  await page.getByTestId("cfg-rtt").fill("90");
+  const sess = await signInAdmin();
+  const before = structuredClone(((await call("GET", "/api/v2/workspaces/demo/config", sess)).config as { basics?: Record<string, unknown> }).basics ?? {});
+  await applyConfig(sess, (c) => {
+    c.basics = { ...before, timezone: "Asia/Tokyo" };
+  });
+  await page.getByTestId("config-save").click();
+  await expect(page.getByTestId("config-behind").getByTestId("change-timezone")).toContainText("Asia/Tokyo");
+  await page.getByTestId("config-take-over").click();
+  await expect(page.getByTestId("config-merged")).toBeVisible();
+  await save(page);
+  const now = (await call("GET", "/api/v2/workspaces/demo/config", sess)).config as { basics: Record<string, unknown>; monitor: Record<string, unknown> };
+  expect([now.basics.timezone, now.monitor.loss_pct, now.monitor.rtt_ms]).toEqual(["Asia/Tokyo", 9, 90]);
+  await applyConfig(sess, (c) => {
+    c.basics = before;
+    delete c.monitor?.loss_pct;
+    delete c.monitor?.rtt_ms;
+  });
+  await close();
+});
+
+test("taking a device away says which one stops being watched", async ({ browser }) => {
+  const { page, close } = await open(browser, "switches");
+  const before = await revision(page);
+  await expect(page.getByTestId("cfg-sv.0.address")).toHaveValue("192.0.2.60");
+  await page.getByTestId("cfg-sv.0.remove").click();
+  await page.getByTestId("config-save").click();
+  await expect(page.getByTestId("config-stops")).toContainText("192.0.2.60");
+  // Keeping it is the way back; nothing was applied.
+  await page.getByTestId("config-drop").click();
+  await expect(page.getByTestId("config-stops")).toHaveCount(0);
+  expect(await revision(page)).toBe(before);
+  await close();
+});
+
+test("a new event: named, filled in and applied, all on the pages", async ({ browser }) => {
+  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto("/#/admin?mod=workspaces");
+  await page.locator('input[name="username"]').fill("admin");
+  await page.locator('input[name="password"]').fill(PASSWORD);
+  await page.getByTestId("login-submit").click();
+  await page.getByTestId("ws-new-name").fill("E2E 新赛事");
+  await page.getByTestId("ws-new").click();
+  // It opens at once and is on: nothing else has to be enabled.
+  await expect(page.getByTestId("workspace-select")).toContainText("E2E 新赛事");
+  await expect(page.getByTestId("cfg-event_name")).toHaveValue("E2E 新赛事");
+  await expect(page.getByTestId("config-disabled")).toHaveCount(0);
+  await openModule(page, "switches");
+  await page.getByTestId("cfg-sv.add").click();
+  await page.getByTestId("cfg-sv.0.name").fill("Recorder");
+  await page.getByTestId("cfg-sv.0.address").fill("198.51.100.11");
+  await save(page);
+  await page.getByTestId("top-ping").click();
+  await expect(page.getByTestId("view-ping")).toContainText("Recorder", { timeout: 30_000 });
+  // Back to the event of the other tests.
+  const list = (await (await page.request.get("/api/v2/workspaces")).json()).data as { id: string; name: string }[];
+  const id = list.find((w) => w.name === "E2E 新赛事")?.id ?? "";
+  expect(id).toMatch(/^event-\d{8}/);
+  await page.goto("/#/admin?mod=workspaces");
+  await page.getByTestId(`ws-disable-${id}`).click();
+  await expect(page.getByTestId(`ws-enable-${id}`)).toBeVisible();
+  await page.getByTestId("ws-open-demo").click();
+  await expect(page.getByTestId("cfg-event_name")).not.toHaveValue("E2E 新赛事");
   await ctx.close();
 });

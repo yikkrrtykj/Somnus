@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { PASSWORD } from "./server";
-import { openModule } from "./config-nav";
+import { editJSON, openModule, revision, save } from "./config-nav";
 
 // C-R05: configuration UI functional closure on the real binary.
 
@@ -19,59 +19,40 @@ async function fresh(browser: Browser, locale = "en-US") {
   return { ctx, page: await ctx.newPage() };
 }
 
-async function newDraft(page: Page, edit: (s: string) => string) {
-  await page.getByTestId("new-draft").click();
-  await openModule(page, "json");
-  const body = page.getByTestId("draft-body");
-  await expect(body).toBeVisible();
-  await expect(body).not.toHaveValue("");
-  await body.fill(edit(await body.inputValue()));
-  await page.getByTestId("save-draft").click();
-  await expect(page.getByTestId("draft-dirty")).toHaveCount(0);
-}
-
 const eventName = (name: string) => (s: string) => s.replace(/"event_name": "[^"]*"/, `"event_name": "${name}"`);
 
-test("unsaved draft: leaving asks first; an edit invalidates the pre-flight; only the saved, pre-flighted version applies", async ({ browser }) => {
+test("unsaved changes: leaving asks first, and leaving drops them", async ({ browser }) => {
   const { ctx, page } = await fresh(browser);
   await signIn(page, "oper");
-  await newDraft(page, eventName("Unsaved Guard Cup"));
-  await page.getByTestId("run-preflight").click();
-  await expect(page.getByTestId("preflight-result")).toHaveAttribute("data-ok", "true");
-  await expect(page.getByTestId("apply")).toBeEnabled();
+  await editJSON(page, eventName("Unsaved Guard Cup"));
+  const box = page.getByTestId("cfg-json");
+  const edited = await box.inputValue();
+  const before = await revision(page);
+  // Another page of the configuration keeps the change.
+  await openModule(page, "event");
+  await openModule(page, "json");
+  await expect(box).toHaveValue(edited);
 
-  // Editing after the pre-flight: stale, cannot pre-flight unsaved text or apply.
-  const body = page.getByTestId("draft-body");
-  const edited = eventName("Edited After Preflight")(await body.inputValue());
-  await body.fill(edited);
-  await expect(page.getByTestId("draft-dirty")).toBeVisible();
-  await expect(page.getByTestId("preflight-stale")).toBeVisible();
-  await expect(page.getByTestId("preflight-result")).toHaveCount(0);
-  await expect(page.getByTestId("apply")).toBeDisabled();
-  await expect(page.getByTestId("run-preflight")).toBeDisabled();
-
-  // Leaving: dismissed keeps the page and the text; accepted leaves.
+  // Leaving: dismissed keeps the page and the change; accepted leaves.
   page.once("dialog", (d) => void d.dismiss());
-  await page.getByTestId("nav-workspaces").click();
-  await expect(page.getByTestId("draft-body")).toHaveValue(edited);
+  await page.getByTestId("top-infra").click();
+  await expect(box).toHaveValue(edited);
   page.once("dialog", (d) => void d.accept());
-  await page.getByTestId("nav-workspaces").click();
-  await expect(page.getByTestId("control-workspaces")).toBeVisible();
+  await page.getByTestId("top-infra").click();
+  await expect(page.getByTestId("config-page")).toHaveCount(0);
 
-  // Saving the edit makes a new version: the old pre-flight never applies.
-  await page.getByTestId("nav-config").click();
-  await page.getByTestId("draft-item").last().click();
-  await expect(page.getByTestId("draft-body")).not.toHaveValue("");
-  await expect(page.getByTestId("apply")).toBeDisabled();
+  await page.getByTestId("top-admin").click();
+  await expect(page.getByTestId("config-status")).toHaveAttribute("data-state", "clean");
+  expect(await revision(page)).toBe(before);
+  await openModule(page, "json");
+  await expect(box).not.toHaveValue(/Unsaved Guard Cup/);
   await ctx.close();
 });
 
 test("Apply retries reuse the request key; the operation is restored by id after a refresh", async ({ browser }) => {
   const { ctx, page } = await fresh(browser);
   await signIn(page, "oper");
-  await newDraft(page, eventName("Retry Key Cup"));
-  await page.getByTestId("run-preflight").click();
-  await expect(page.getByTestId("preflight-result")).toHaveAttribute("data-ok", "true");
+  await editJSON(page, eventName("Retry Key Cup"));
 
   // The first Apply reaches the server, but its answer is lost.
   const keys: string[] = [];
@@ -82,7 +63,7 @@ test("Apply retries reuse the request key; the operation is restored by id after
     firstOp = (await r.json()).data.operation.id;
     await route.abort("connectionreset");
   });
-  await page.getByTestId("apply").click();
+  await page.getByTestId("config-save").click();
   const pending = page.getByTestId("apply-pending");
   await expect(pending).toBeVisible();
   await page.unroute("**/config/apply");
@@ -95,14 +76,14 @@ test("Apply retries reuse the request key; the operation is restored by id after
   await expect(page.getByTestId("apply-pending")).toHaveAttribute("data-request-key", key ?? "");
   const [retried] = await Promise.all([page.waitForRequest("**/config/apply"), page.getByTestId("apply-retry").click()]);
   expect(JSON.parse(retried.postData() ?? "{}").request_key).toBe(key);
-  const tracked = page.getByTestId("tracked-operation");
+  const tracked = page.getByTestId("config-status");
   await expect(tracked).toHaveAttribute("data-op-id", firstOp);
   await expect(page.getByTestId("apply-pending")).toHaveCount(0);
 
   // After another refresh the same operation is restored by its id.
   await page.reload();
-  await expect(page.getByTestId("tracked-operation")).toHaveAttribute("data-op-id", firstOp);
-  await expect(page.getByTestId("tracked-operation")).toHaveAttribute("data-state", "applied", { timeout: 30_000 });
+  await expect(page.getByTestId("config-status")).toHaveAttribute("data-op-id", firstOp);
+  await expect(page.getByTestId("config-status")).toHaveAttribute("data-state", "applied", { timeout: 30_000 });
   const ops = await (await page.request.get("/api/v2/workspaces/demo/config/operations?limit=50")).json();
   expect((ops.data as { request_key?: string; id: string }[]).filter((o) => o.id === firstOp)).toHaveLength(1);
   await ctx.close();
@@ -115,8 +96,8 @@ test("Workspace switch cancels the old scope; the stored Workspace survives a sl
   const created = await page.request.post("/api/v2/workspaces", { data: { id: "e2e-b", name: "E2E B" }, headers: { "X-CSRF-Token": csrf ?? "" } });
   expect([201, 409]).toContain(created.status());
   await page.reload();
-  await expect(page.getByTestId("active-revision")).toBeVisible();
-  const demoRevision = await page.getByTestId("active-revision").textContent();
+  await expect(page.getByTestId("config-page")).toHaveAttribute("data-revision", /\d+/);
+  const demoRevision = await revision(page);
 
   // demo's configuration answers slowly; the switch must not let it land.
   let released = false;
@@ -125,17 +106,16 @@ test("Workspace switch cancels the old scope; the stored Workspace survives a sl
     released = true;
     await route.continue().catch(() => undefined);
   });
-  await page.getByTestId("nav-workspaces").click();
-  await page.getByTestId("nav-config").click();
+  await page.getByTestId("top-infra").click();
+  await page.getByTestId("top-admin").click();
   await page.getByTestId("workspace-select").click();
   await page.getByTestId("workspace-select-e2e-b").click();
   // e2e-b is at revision 1; demo is further along (earlier Applies).
-  const bLabel = (demoRevision ?? "").replace(/\d+/, "1");
-  expect(bLabel).not.toBe(demoRevision);
-  await expect(page.getByTestId("active-revision")).toHaveText(bLabel);
+  expect(demoRevision).toBeGreaterThan(1);
+  await expect(page.getByTestId("config-page")).toHaveAttribute("data-revision", "1");
   await expect.poll(() => released, { timeout: 5000 }).toBe(true);
   await page.waitForTimeout(300);
-  await expect(page.getByTestId("active-revision")).toHaveText(bLabel);
+  await expect(page.getByTestId("config-page")).toHaveAttribute("data-revision", "1");
   await page.unroute("**/api/v2/workspaces/demo/config");
 
   // The preference (e2e-b) arrives after the Workspace list: it still wins.
@@ -162,19 +142,10 @@ test("big-screen language through a real Apply, Kiosk read and refresh", async (
   // The admin's stored Workspace may be another one (previous test).
   await page.getByTestId("workspace-select").click();
   await page.getByTestId("workspace-select-demo").click();
-  await expect(page.getByTestId("active-revision")).toBeVisible();
   const setLanguage = async (lang: "en-US" | "zh-CN") => {
-    await newDraft(page, (s) => s.replace(/("bigscreen": \{[^}]*"language": )"[^"]*"/, `$1"${lang}"`));
-    await expect(page.getByTestId("diff-table")).toContainText("/bigscreen/language");
-    await page.getByTestId("run-preflight").click();
-    await expect(page.getByTestId("preflight-result")).toHaveAttribute("data-ok", "true");
-    const tracked = page.getByTestId("tracked-operation");
-    const previous = (await tracked.count()) ? await tracked.getAttribute("data-op-id") : null;
-    await page.getByTestId("apply").click();
-    // This Apply's own operation, not the previous one's terminal state.
-    await expect(tracked).toHaveAttribute("data-op-id", /.+/, { timeout: 30_000 });
-    if (previous) await expect(tracked).not.toHaveAttribute("data-op-id", previous);
-    await expect(tracked).toHaveAttribute("data-state", "applied", { timeout: 30_000 });
+    await openModule(page, "event");
+    await page.getByTestId("cfg-language").selectOption(lang);
+    await save(page);
   };
   await setLanguage("en-US");
   const csrf = await page.evaluate(() => sessionStorage.getItem("monitor.csrf"));
@@ -198,7 +169,7 @@ test("big-screen language through a real Apply, Kiosk read and refresh", async (
   await kiosk.reload();
   await expect(kiosk.getByTestId("screen-online")).toContainText("Online");
   // The operator's own language is unaffected; restore the screen language.
-  await expect(page.getByTestId("nav-config")).toHaveText(/配置管理/);
+  await expect(page.getByTestId("config-mod-event")).toHaveText(/赛事和选手/);
   await setLanguage("zh-CN");
   await expect(kiosk.getByTestId("screen-online")).toContainText("在线", { timeout: 15_000 });
   await kiosk.reload();

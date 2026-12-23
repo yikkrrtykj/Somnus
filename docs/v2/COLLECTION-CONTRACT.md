@@ -110,7 +110,7 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 - 核心交换机开了 `fdb` 就一定读 ARP，否则找不到有线选手的 IP。
 - 监控段的 `loss_pct` / `rtt_ms` 同时用作 `icmp` 门槛；`icmp` 自己写了的以它为准。
 - 已经写出的条目优先，键仍是 `<job>|<address>`：V1 导入的运行目标不变，同一设备不会 Ping 两次。
-- `kind=remote` 的网关由自定义 Ping 测量，不自动补。只写在 Ping 目标里的服务器（`infra-srv-ping`）同样进入 `gateways`。打印机、外网 DNS 等在 Ping 页添加。V1 里没有名称、只用来 Ping 的 ISP 行，导入后也在 Ping 页（停用，核对后启用）。
+- `kind=peer` 是隧道对端（Remote OB 页面填的“对端 IP”），自动进入 Ping 目标，不算关键网关。V1 导入的 `kind=remote` 仍由自定义 Ping 测量，不自动补。只写在 Ping 目标里的服务器（`infra-srv-ping`）同样进入 `gateways`。打印机、外网 DNS 等在 Ping 页添加。V1 里没有名称、只用来 Ping 的 ISP 行，导入后也在 Ping 页（停用，核对后启用）。
 - 只有一个地址的防火墙：`ha_mode` 为 `none`，填 VIP，不用填成员。
 - 自动补的防火墙和 ISP 网关，从来没有回过 Ping 的不算不通：状态为 `unknown`，原因 `never_answered`，不计入健康汇总，不告警，页面写“不回 Ping”。回过一次后再断，照常不通和告警；回过的记在数据目录的 `ping_answered.json`，重启和重新应用后仍有效（`internal/infra/answered.go`）。配置里写出的条目不受影响。
 - 飞书确认删除一台交换机时，它的 Ping 目标一起删除。
@@ -177,7 +177,7 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 | 域 | 来源（job / 地址标签） | 指标与方向 | 单位 | 窗口 / 新鲜度 | 规则 |
 | --- | --- | --- | --- | --- | --- |
 | WAN（B2-1/B2-2） | `firewall-snmp` / `instance` + `ifIndex`；`infra-fw-snmp` / `target_ip`（`sysUpTime`） | `ifHCInOctets` = 下行，`ifHCOutOctets` = 上行；`ifCounterDiscontinuityTime`、`up`、`sysUpTime` 作连续性证据 | bit/s（×8） | 1 m 窗口（与 V1 `rate(...[1m])*8` 的取样区间相同，但不外推、按归属与连续性断开）；当前值 60 s 或 3 次抓取后过期 | 线路身份冻结为 metric_target + metric_ifindex，归属来自 B0；VIP / 单元视图需要证据才去重，仅 logical 计入总和；容量按方向，任一方向缺失即总利用率不显示，绝不默认 1 Gbps；不与 Tunnel / SVI 相加 |
-| HA（B2-3） | `infra-fw-ha-snmp` / `target_ip` | `sysHAStatus`（4 master、3 backup…） | 枚举 | 180 s | 角色只来自 sysHAStatus 与当前有效设备绑定；VIP 不可达单独判 Down（`vip_unreachable`）；normal / standby_faulty / dual_active_suspected / no_active / mode_mismatch / single_unit / unknown |
+| HA（B2-3） | `infra-fw-ha-snmp` / `target_ip` | `sysHAStatus`（4 master、3 backup…） | 枚举 | 180 s | 角色只来自 sysHAStatus 与当前有效设备绑定；成员没有设备身份时（采集只读共用地址，不读成员），只要该地址没有别的 Workspace 持有或登记，就按配置的成员地址采信；VIP 不可达单独判 Down（`vip_unreachable`）；normal / standby_faulty / dual_active_suspected / no_active / mode_mismatch / single_unit / unknown |
 | Remote OB（B2-4） | `firewall-snmp` / `instance`；`infra-fw-snmp` / `target_ip`（`sysUpTime`） | 隧道接口 In/Out、`ifOperStatus`、`ifCounterDiscontinuityTime`、`up`、`sysUpTime` | bit/s | 步进模式，回看 35 s；40 s 过期 | 接口按名称经 B0 `port_names` 绑定；完整当前段与 `sysUpTime` 连续性核验与 WAN 对齐；接口、运行状态、流量、SA、出口 ISP 五项事实分开；SA 固定 `unverified`，出口 ISP `unknown` |
 | 业务 VLAN SVI（B2-5） | `infra-switch-ifmib` / `target_ip`；`infra-switch-snmp` / `target_ip`（`sysUpTime`） | SVI In/Out 等及 `sysUpTime` | bit/s | 95 s 过期 | 只取 SVI 本身，不求 trunk 和；ifIndex 改变时样本按各自时刻的绑定合并；当前值与 `InterfaceStatus` 限当前有效段；名称多义为 `binding_ambiguous`，物理替换未迁移为 `port_replaced` |
 | 网关 ICMP（B2-6） | Blackbox ICMP job / `target_ip` | `probe_success`、`probe_icmp_duration_seconds{phase="rtt"}`、`up` | 比率、ms | 60 s 窗口（AP 300 s）；新鲜度 max(10 s, 3 × 间隔) | 可达性与质量分开（见上）；超出 scope 的目标不查询 |

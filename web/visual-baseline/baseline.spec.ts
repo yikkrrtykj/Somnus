@@ -129,8 +129,11 @@ const MAIN_VIEWS: [string, string][] = [
   ["ping", "/#/ping"],
   ["topology", "/#/topology"],
   ["diag", "/#/diag"],
-  ["admin-stage", "/#/admin?tab=stage"],
-  ["admin-config", "/#/admin?tab=config"],
+  ["admin-event", "/#/admin?mod=event"],
+  ["admin-wan", "/#/admin?mod=wan"],
+  ["admin-switches", "/#/admin?mod=switches"],
+  ["admin-wireless", "/#/admin?mod=wireless"],
+  ["admin-feishu", "/#/admin?mod=feishu"],
   ["health", "/#/health"],
 ];
 
@@ -141,8 +144,11 @@ const ALL_VIEWS: [string, string][] = [
   ["ping-compare-stale-sel", "/#/ping?sel=infra-core-ping:192.0.2.1,infra-dist-ping:192.0.2.46,infra-isp-ping:203.0.113.9,infra-srv-ping:192.0.2.60"],
   ["diag-seat", "/#/diag?team=2&seat=1"],
   ["admin-identity", "/#/admin?tab=identity"],
-  ["admin-workspaces", "/#/admin?tab=workspaces"],
-  ["admin-import", "/#/admin?tab=import"],
+  ["admin-history", "/#/admin?mod=history"],
+  ["admin-limits", "/#/admin?mod=limits"],
+  ["admin-speed", "/#/admin?mod=speed"],
+  ["admin-workspaces", "/#/admin?mod=workspaces"],
+  ["admin-import", "/#/admin?mod=import"],
   ["screen-tournament", "/#/screen/tournament?ws=demo"],
   ["screen-infra", "/#/screen/infra?ws=demo"],
   ["screen-ping", "/#/screen/ping?ws=demo"],
@@ -222,7 +228,7 @@ test("large 64-player event (tournament-64-233): every page, both languages, all
   // Roles: operator and viewer see the same navigation; admin pages differ.
   for (const user of ["oper", "view"]) {
     const c = await open(browser, "1080p", "zh-CN", user);
-    for (const [view, route] of [["event-live", "/#/event"], ["admin", "/#/admin"], ["admin-config", "/#/admin?tab=config"], ["admin-stage", "/#/admin?tab=stage"], ["diag", "/#/diag"]] as [string, string][])
+    for (const [view, route] of [["event-live", "/#/event"], ["admin", "/#/admin"], ["admin-switches", "/#/admin?mod=switches"], ["diag", "/#/diag"]] as [string, string][])
       await shot(c, scenario, view, { route });
     await c.ctx.close();
   }
@@ -234,7 +240,7 @@ test("other layouts: 64 two-layer, 64 3-3-2, 5v5, six teams", async ({ browser }
     await new Promise((r) => setTimeout(r, 12_000));
     for (const lang of (QUICK ? ["zh-CN"] : ["zh-CN", "en-US"]) as Lang[]) {
       const c = await open(browser, "1080p", lang);
-      for (const [view, route] of [["event-live", "/#/event"], ["admin-stage", "/#/admin?tab=stage"], ["screen-tournament", "/#/screen/tournament?ws=demo"], ["diag", "/#/diag?team=1&seat=1"]] as [string, string][])
+      for (const [view, route] of [["event-live", "/#/event"], ["admin-event", "/#/admin?mod=event"], ["screen-tournament", "/#/screen/tournament?ws=demo"], ["diag", "/#/diag?team=1&seat=1"]] as [string, string][])
         await shot(c, st.id, view, { route, full: view !== "screen-tournament" });
       const token = await kioskToken(c.page);
       const k = await browser.newContext({ locale: lang, viewport: SIZES["1080p"], deviceScaleFactor: 1, timezoneId: "Asia/Shanghai" });
@@ -273,12 +279,9 @@ async function dhcpPanel(c: Ctx, scenario: string, actions = ["dhcp-refresh", "d
 }
 
 async function dhcpForm(c: Ctx, scenario: string, kind: string) {
-  await c.page.goto("/#/admin?tab=config&mod=dhcp");
-  await c.page.waitForTimeout(1200);
-  if (await c.page.getByTestId("new-draft").count()) await c.page.getByTestId("new-draft").click();
-  await c.page.getByTestId("dhcp-kind").click();
-  await c.page.getByTestId(`dhcp-kind-${kind}`).click();
-  await c.page.getByTestId("config-dhcp-section").scrollIntoViewIfNeeded();
+  await c.page.goto("/#/admin?mod=switches");
+  await c.page.getByTestId("cfg-dhcp.kind").selectOption(kind === "disabled" ? "" : kind);
+  await c.page.getByTestId("cfg-sec-dhcp").scrollIntoViewIfNeeded();
   await shot(c, scenario, `config-dhcp-form-${kind}`, { wait: 800 });
 }
 
@@ -305,7 +308,7 @@ test("DHCP: Cisco IOS over Telnet and SSH (simulated switch), trusted and untrus
   const m = await open(browser, "mobile", "zh-CN");
   await dhcpPanel(m, "dhcp-cisco-telnet", ["dhcp-refresh"]);
   await m.ctx.close();
-  // The configuration form of each kind (operator, a draft is opened).
+  // The configuration form of each kind (operator, nothing is saved).
   for (const lang of (QUICK ? ["zh-CN"] : ["zh-CN", "en-US"]) as Lang[]) {
     const c = await open(browser, "1080p", lang, "oper");
     for (const kind of ["cisco_telnet", "cisco_ssh", "kea", "disabled"]) await dhcpForm(c, "dhcp-config", kind);
