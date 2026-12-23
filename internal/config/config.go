@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -339,6 +340,8 @@ func (c Config) Validate() error {
 	host, port, err := net.SplitHostPort(c.Listen)
 	if err != nil || port == "" {
 		problems = append(problems, "listen must be host:port")
+	} else if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+		problems = append(problems, "listen port must be 0..65535")
 	} else if addr, err := netip.ParseAddr(host); err != nil || addr.IsMulticast() {
 		problems = append(problems, "listen must name an IP address of this server (0.0.0.0 for all of them)")
 	} else if !addr.IsLoopback() && c.EffectiveDeployMode() != "standalone" {

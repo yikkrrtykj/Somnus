@@ -274,9 +274,10 @@ is_loopback_listen() {
 }
 
 # check_listen MODE ADDR refuses an address the program would reject, before
-# anything is written.
+# anything is written or stopped. The package's own program has the last word,
+# so a saved address always starts.
 check_listen() {
-  local mode addr port
+  local mode addr port probe shadow out
   mode="$1"
   addr="$2"
   port="$(listen_port "$addr")"
@@ -297,6 +298,14 @@ check_listen() {
   if [ "$mode" != "standalone" ] && ! is_loopback_listen "$addr"; then
     die "shadow mode listens on loopback only (got --listen ${addr}); use --mode standalone to serve the LAN"
   fi
+  shadow=true
+  [ "$mode" != "standalone" ] || shadow=false
+  probe="$(mktemp -d)"
+  register_temp_path "$probe"
+  printf '{"deploy_mode": "%s", "shadow_mode": %s, "listen": "%s"}\n' "$mode" "$shadow" "$addr" >"${probe}/config.json"
+  # The database path does not exist: only the configuration is checked.
+  out="$(MONITOR_LISTEN='' MONITOR_DATA_DIR="${probe}/absent" "${PKG}/bin/monitor" schema-check -allow-missing -config "${probe}/config.json" 2>&1)" ||
+    die "--listen ${addr} is not usable: ${out}"
 }
 
 # local_addr ADDR is where this host reaches a listener: a wildcard address

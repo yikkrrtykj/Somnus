@@ -93,6 +93,7 @@ func TestListenBeyondLoopbackIsStandaloneOnly(t *testing.T) {
 	const standalone = `"data_dir": "/d", "deploy_mode": "standalone", "shadow_mode": false`
 	for name, body := range map[string]string{
 		"host name":      `{` + standalone + `, "listen": "monitor.local:8088"}`,
+		"bad port":       `{` + standalone + `, "listen": "0.0.0.0:99999"}`,
 		"no address":     `{` + standalone + `, "listen": ":8088"}`,
 		"multicast":      `{` + standalone + `, "listen": "224.0.0.1:8088"}`,
 		"lan prometheus": `{` + standalone + `, "listen": "0.0.0.0:8088", "prometheus_url": "http://192.168.1.20:19090"}`,

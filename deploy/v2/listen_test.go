@@ -98,6 +98,20 @@ func TestInstallServesTheLANByServerIP(t *testing.T) {
 		t.Fatalf("no answer on http://%s:%s", ip, port)
 	}
 
+	// An address that only looks right is refused before the configuration
+	// is touched or anything is stopped: a saved address always starts.
+	before := read(t, filepath.Join(s.root, "etc/monitor-v2/config.json"))
+	for _, bad := range []string{"127.999.0.1:8088", "300.1.1.1:8088", "::8088", "0.0.0.0:99999"} {
+		for _, run := range [][]string{{pkg, "install.sh", "--mode", "standalone"}, {next, "upgrade.sh"}} {
+			if out, err := s.script(run[0], run[1], append(run[2:], "--listen", bad)...); err == nil || !strings.Contains(out, "not usable") {
+				t.Fatalf("%s --listen %s: %v\n%s", run[1], bad, err, out)
+			}
+			if after := read(t, filepath.Join(s.root, "etc/monitor-v2/config.json")); after != before || s.link("current") != "releases/2.0.0-rc.lan1" {
+				t.Fatalf("%s --listen %s changed the installation:\n%s", run[1], bad, after)
+			}
+		}
+	}
+
 	// Without --listen nothing moves; an installation still on loopback is
 	// told how to open up instead of being opened silently.
 	s.ok(pkg, "install.sh", "--mode", "standalone", "--listen", "127.0.0.1:8080")
