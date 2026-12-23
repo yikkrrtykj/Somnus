@@ -193,6 +193,8 @@ type InspectorPort struct {
 	Component   *PortComponent  `json:"component,omitempty"`
 	Bindings    []PortBinding   `json:"bindings,omitempty"`
 	Operational PortOperational `json:"operational"`
+	// AdminDown: shut down on the switch, so it is not expected to be up.
+	AdminDown bool `json:"admin_down,omitempty"`
 	// Live are the current counter values (C9): rates, error and discard
 	// rates with explicit validity; null when the port was not measured.
 	Live    *infra.PortMetrics `json:"live"`

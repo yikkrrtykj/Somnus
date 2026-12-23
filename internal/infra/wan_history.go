@@ -181,7 +181,10 @@ type wanGen struct {
 	from, to time.Time // to zero while current
 }
 
-// lineGenerations returns every generation of id in inv (current last).
+// lineGenerations returns every generation of id in inv (current last). A key
+// carries the ifIndex, and the members of a firewall pair may number the same
+// interface differently: the generations of the same port under its other
+// numbers at the address belong to the line as well, each read by its own.
 func lineGenerations(inv Inventory, id string) (cur *Line, gens []wanGen) {
 	add := func(l Line) {
 		g := wanGen{Line: l, from: parseStamp(l.ValidFrom)}
@@ -190,8 +193,14 @@ func lineGenerations(inv Inventory, id string) (cur *Line, gens []wanGen) {
 		}
 		gens = append(gens, g)
 	}
+	ports := map[[2]string]bool{}
+	for _, l := range append(append([]Line{}, inv.Lines...), inv.History...) {
+		if l.ID == id && l.PortID != "" {
+			ports[[2]string{l.MetricTarget, l.PortID}] = true
+		}
+	}
 	for _, l := range inv.History {
-		if l.ID == id {
+		if l.ID == id || ports[[2]string{l.MetricTarget, l.PortID}] {
 			add(l)
 		}
 	}
@@ -201,7 +210,12 @@ func lineGenerations(inv Inventory, id string) (cur *Line, gens []wanGen) {
 			add(inv.Lines[i])
 		}
 	}
-	sort.SliceStable(gens, func(i, j int) bool { return gens[i].Generation < gens[j].Generation })
+	sort.SliceStable(gens, func(i, j int) bool {
+		if gens[i].from.Equal(gens[j].from) {
+			return gens[i].Generation < gens[j].Generation
+		}
+		return gens[i].from.Before(gens[j].from)
+	})
 	return cur, gens
 }
 

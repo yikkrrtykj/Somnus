@@ -24,6 +24,10 @@ const (
 	// A public interface address without any default route on it: the
 	// line is real inventory; its gateway is inferred (or absent).
 	EvidencePublicAddressNoRoute = "public_address_without_route"
+	// The operator named the interface: it is a line without a default
+	// route or a public address too (an exit used by policy routes, behind
+	// the carrier's NAT, or one that gets its address elsewhere).
+	EvidenceConfigured = "configured_interface"
 )
 
 // Gateway evidence.
@@ -177,6 +181,51 @@ type ManualMetadata struct {
 	// IPs are name -> WAN IP pairs in configuration order; a later name
 	// that folds to the same key replaces an earlier one (V1 dict).
 	IPs [][2]string
+	// Interfaces are name -> interface label pairs (V2 only): the label is
+	// looked for in place of the name.
+	Interfaces [][2]string
+}
+
+// interfaceOf is the interface label the line is bound by: the one that was
+// chosen, or its own name.
+func (m ManualMetadata) interfaceOf(name string) string {
+	for _, p := range m.Interfaces {
+		if fold(strings.TrimSpace(p[0])) == fold(strings.TrimSpace(name)) {
+			return strings.TrimSpace(p[1])
+		}
+	}
+	return strings.TrimSpace(name)
+}
+
+// WANInterface is one interface of a firewall, as the operator sees it when
+// choosing where a line is.
+type WANInterface struct {
+	Name    string `json:"name"`
+	Alias   string `json:"alias,omitempty"`
+	Address string `json:"address,omitempty"`
+	Up      bool   `json:"up"`
+}
+
+// maxWANInterfaces bounds the interfaces kept of one target.
+const maxWANInterfaces = 256
+
+func wanInterfaces(ifs []snmp.IfRow, ev snmp.WANEvidence) []WANInterface {
+	address := map[int]string{}
+	for _, a := range ev.Addresses {
+		if address[a.IfIndex] == "" {
+			address[a.IfIndex] = a.Address
+		}
+	}
+	rows := append([]snmp.IfRow(nil), ifs...)
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].IfIndex < rows[j].IfIndex })
+	out := []WANInterface{}
+	for _, f := range rows {
+		if f.Name == "" || len(out) >= maxWANInterfaces {
+			continue
+		}
+		out = append(out, WANInterface{Name: f.Name, Alias: f.Alias, Address: address[f.IfIndex], Up: f.OperStatus == 1})
+	}
+	return out
 }
 
 // names and hasIP tell whether the operator wrote down a line by one of
@@ -184,7 +233,7 @@ type ManualMetadata struct {
 // whatever it is called (eth0), as if its name were in the keywords.
 func (m ManualMetadata) names(labels []string) bool {
 	for _, n := range m.Names {
-		if n = strings.TrimSpace(n); n == "" {
+		if n = m.interfaceOf(n); n == "" {
 			continue
 		}
 		for _, l := range labels {
@@ -243,8 +292,10 @@ func DiscoverWAN(ifs []snmp.IfRow, ev snmp.WANEvidence, keywords []string, manua
 		add(f.IfIndex, f.Descr)
 	}
 	wanIf := map[int]bool{}
+	named := map[int]bool{} // written down by the operator
 	for index, label := range labels {
-		if isWANLabel(label, keywords) || manual.names(allLabels[index]) {
+		named[index] = manual.names(allLabels[index])
+		if isWANLabel(label, keywords) || named[index] {
 			wanIf[index] = true
 		}
 	}
@@ -262,7 +313,7 @@ func DiscoverWAN(ifs []snmp.IfRow, ev snmp.WANEvidence, keywords []string, manua
 			mask[a.Address] = a.Mask
 		}
 		if manual.hasIP(a.Address) {
-			wanIf[a.IfIndex] = true
+			wanIf[a.IfIndex], named[a.IfIndex] = true, true
 		}
 	}
 	maskOf := func(ip string) string {
@@ -340,11 +391,21 @@ func DiscoverWAN(ifs []snmp.IfRow, ev snmp.WANEvidence, keywords []string, manua
 	for i := range interfaceIP {
 		indexes = append(indexes, i)
 	}
+	for i, yes := range named {
+		if yes && interfaceIP[i] == "" {
+			indexes = append(indexes, i)
+		}
+	}
 	sort.Ints(indexes)
 	for _, i := range indexes {
 		ip := interfaceIP[i]
-		if represented[i] || !publicWANAddress(ip) {
+		public := publicWANAddress(ip)
+		if represented[i] || !public && !named[i] {
 			continue
+		}
+		evidence := EvidencePublicAddressNoRoute
+		if !public {
+			evidence = EvidenceConfigured
 		}
 		gw := subnetGateway(ip, maskOf(ip))
 		gwEvidence := GatewayInferred
@@ -357,7 +418,7 @@ func DiscoverWAN(ifs []snmp.IfRow, ev snmp.WANEvidence, keywords []string, manua
 		}
 		out = append(out, DiscoveredLine{Name: name, MetricName: name, MetricTarget: metricTarget, MetricIfIndex: i,
 			Gateway: gw, WANIP: ip, Source: sourceSubnetGateway, Labels: allLabels[i],
-			Evidence: EvidencePublicAddressNoRoute, GatewayEvidence: gwEvidence})
+			Evidence: evidence, GatewayEvidence: gwEvidence})
 	}
 	return finalizeDiscovered(out, manual)
 }
@@ -414,7 +475,7 @@ func bindManualMetadata(lines []DiscoveredLine, manual ManualMetadata) {
 			}
 			match := false
 			for _, label := range append([]string{l.Name}, l.Labels...) {
-				if strings.TrimSpace(label) != "" && fold(strings.TrimSpace(label)) == fold(n) {
+				if strings.TrimSpace(label) != "" && fold(strings.TrimSpace(label)) == fold(manual.interfaceOf(n)) {
 					match = true
 				}
 			}

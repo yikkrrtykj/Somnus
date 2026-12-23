@@ -80,6 +80,39 @@ type deviceGuard struct {
 	mu          sync.Mutex
 	inFlight    bool
 	lastAttempt time.Time
+	lastProbe   time.Time
+}
+
+// probeInterval is the pause between two host key probes of one device. A
+// probe sends no account and runs no command, so it neither waits for the
+// login budget nor uses it up: reading the key and trying the login are two
+// steps of one setup.
+const probeInterval = 5 * time.Second
+
+func (s *Service) tryAcquireProbe(dev *deviceGuard, now time.Time) (busy bool, retryAfter int, ok bool) {
+	if dev == nil {
+		return false, 0, true
+	}
+	dev.mu.Lock()
+	defer dev.mu.Unlock()
+	if dev.inFlight {
+		return true, 0, false
+	}
+	if elapsed := now.Sub(dev.lastProbe); !dev.lastProbe.IsZero() && elapsed < probeInterval {
+		return false, ceilRetrySeconds(probeInterval - elapsed), false
+	}
+	dev.inFlight = true
+	return false, 0, true
+}
+
+func (s *Service) releaseProbe(dev *deviceGuard, end time.Time) {
+	if dev == nil {
+		return
+	}
+	dev.mu.Lock()
+	dev.inFlight = false
+	dev.lastProbe = end
+	dev.mu.Unlock()
 }
 
 func (s *Service) now() time.Time {
@@ -819,8 +852,8 @@ func (s *Service) Test(ctx context.Context, ws string) (TestResult, error) {
 }
 
 // ProbeHostKey performs a KEX-only SSH host-key probe (no credentials or CLI
-// commands sent) guarded by the unified per-device single-flight and 30 s
-// cooldown budget.
+// commands sent) guarded by the unified per-device single-flight and its own
+// short pause (probeInterval).
 func (s *Service) ProbeHostKey(ctx context.Context, ws string, req *HostKeyProbeRequest) (HostKeyProbeResult, error) {
 	savedCfg, fp, err := s.Provider(ctx, ws)
 	if err != nil {
@@ -858,7 +891,7 @@ func (s *Service) ProbeHostKey(ctx context.Context, ws string, req *HostKeyProbe
 	now := s.now()
 	devKey, _ := DeviceKey(probeCfg)
 	dev := s.device(devKey, now)
-	busy, retryAfter, acquired := s.tryAcquireDevice(dev, now)
+	busy, retryAfter, acquired := s.tryAcquireProbe(dev, now)
 	if !acquired {
 		return HostKeyProbeResult{}, acquireError(busy, retryAfter)
 	}
@@ -871,8 +904,7 @@ func (s *Service) ProbeHostKey(ctx context.Context, ws string, req *HostKeyProbe
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.totalTimeout())
 	res, perr := ProbeHostKey(cctx, s.Dial, probeCfg, s.stepTimeout())
 	cancel()
-	end := s.now()
-	s.releaseDevice(dev, end)
+	s.releaseProbe(dev, s.now())
 
 	checkCtx, checkCancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	curCfg, curFP, serr := s.Provider(checkCtx, ws)

@@ -659,14 +659,14 @@ func (e *Engine) submitNeighbors(ctx context.Context, ws, device string, t Targe
 		switch {
 		case res.LinkID != "":
 			e.count(e.counters, "links_resolved", 1)
-		case res.ReviewID != "":
-			e.count(e.counters, "links_review", 1)
+		case res.Unresolved != "":
+			e.count(e.counters, "links_unresolved", 1)
 		default:
 			e.count(e.counters, "links_late", 1)
 		}
 		if res.LinkID == "" {
-			// Review or late: retried on the next poll (reviews are
-			// deduplicated by B0), never memoised as submitted.
+			// Unresolved or late: retried on the next poll, never memoised
+			// as submitted.
 			continue
 		}
 		e.mu.Lock()

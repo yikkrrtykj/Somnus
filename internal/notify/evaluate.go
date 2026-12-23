@@ -131,6 +131,10 @@ const (
 	// resource hysteresis). It never starts an alert and ends a pending
 	// one; an open alert stays open and its recovery clock restarts.
 	StatusHold Status = "hold"
+	// StatusVoid: there is nothing to watch (a port-channel without a cable
+	// so far, a port shut down on purpose). It never starts an alert, and
+	// ends an open one at once without a recovery card.
+	StatusVoid Status = "void"
 )
 
 // Signal is one evaluated fact of one alert key.
@@ -362,6 +366,9 @@ func Step(prev map[string]State, sigs []Signal, rules Rules, now time.Time) (map
 					continue
 				}
 				next[sig.Key] = st
+			case StatusVoid:
+				delete(next, sig.Key)
+				out = append(out, Transition{Kind: TransitionWithdrawn, State: st, At: now})
 			default:
 				// Unknown / stale: the recovery clock restarts; the alert
 				// stays open.

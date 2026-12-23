@@ -88,6 +88,16 @@ func (a *Answered) Silent(ws, job, address string) bool {
 	return a.auto[ws][k] && !a.seen[ws][k]
 }
 
+// Seen reports whether the target has ever answered.
+func (a *Answered) Seen(ws, job, address string) bool {
+	if a == nil {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.seen[ws][answeredKey(job, address)]
+}
+
 // Mark records the targets that answered now, also those written in the
 // configuration: one that is dropped there is pinged on by itself. The file
 // is written only when one is new.

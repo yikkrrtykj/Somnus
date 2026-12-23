@@ -40,6 +40,7 @@ func init() {
 		allowedRawMetrics[m] = true
 	}
 	allowedRawMetrics["ifHighSpeed"] = true
+	allowedRawMetrics["ifAdminStatus"] = true
 }
 
 const (
@@ -70,7 +71,9 @@ type PortSubject struct {
 // PortMetrics are the current values of one port. A nil value means no
 // trustworthy value (with a reason), never zero.
 type PortMetrics struct {
-	Status      string   `json:"status"`     // up, down, unknown
+	Status string `json:"status"` // up, down, unknown
+	// AdminDown: shut on the switch, on purpose. False when not read.
+	AdminDown   bool     `json:"admin_down,omitempty"`
 	SampledAt   *string  `json:"sampled_at"` // of the status
 	InBPS       *float64 `json:"in_bps"`
 	OutBPS      *float64 `json:"out_bps"`
@@ -154,7 +157,7 @@ func PortMetricsQueries(targets []string, indexes []int) []string {
 		return nil
 	}
 	var out []string
-	metrics := append(append([]string{}, portCounterMetrics...), "ifOperStatus", "ifCounterDiscontinuityTime", "ifHighSpeed")
+	metrics := append(append([]string{}, portCounterMetrics...), "ifOperStatus", "ifAdminStatus", "ifCounterDiscontinuityTime", "ifHighSpeed")
 	if sel, err := selector(metrics, PortJob, [][3]string{inSet("target_ip", ts, false), inSet("ifIndex", idx, false)}, PortMetricsWindow); err == nil {
 		out = append(out, sel)
 	}
@@ -347,6 +350,7 @@ func computePort(sub PortSubject, bind Bindings, ts *targetSeries, rules RateRul
 		return s
 	}
 	oper, disc, speed := merged("ifOperStatus"), merged("ifCounterDiscontinuityTime"), merged("ifHighSpeed")
+	admin := merged("ifAdminStatus")
 	counters := map[string][]Sample{}
 	for _, c := range portCounterMetrics {
 		counters[c] = merged(c)
@@ -380,6 +384,9 @@ func computePort(sub PortSubject, bind Bindings, ts *targetSeries, rules RateRul
 		m.Reasons["status"] = "stale"
 	} else {
 		m.Reasons["status"] = "no_samples"
+	}
+	if s, ok := newestCurrent(admin, current, scraped); ok && now.Sub(s.At) <= PortMaxAge {
+		m.AdminDown = s.V == 2
 	}
 	fields := []struct {
 		name, field string

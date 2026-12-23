@@ -47,6 +47,9 @@ func (c ISPConfig) Manual() ManualMetadata {
 		if l.WANIP != "" {
 			m.IPs = append(m.IPs, [2]string{l.Name, l.WANIP})
 		}
+		if l.Interface != "" {
+			m.Interfaces = append(m.Interfaces, [2]string{l.Name, l.Interface})
+		}
 	}
 	return m
 }
@@ -948,6 +951,7 @@ func (r *Runtime) refresh(ctx context.Context, ws string, st *wsState) error {
 		d := Discovery{Target: rep.Target, At: rep.At, Complete: rep.Complete, Error: rep.Error, DeviceID: rep.DeviceID, Ports: rep.Ports,
 			Confirmed: rep.Confirmed && rep.DeviceID != "", Reason: rep.Reason}
 		if rep.Complete {
+			d.Interfaces = wanInterfaces(rep.Interfaces, rep.Evidence)
 			d.Lines = DiscoverWAN(rep.Interfaces, rep.Evidence, cfg.ISP.WANKeywords, cfg.ISP.Manual(), rep.Target)
 		}
 		var ok bool

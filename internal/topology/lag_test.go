@@ -36,7 +36,7 @@ func TestLAGsOf(t *testing.T) {
 		t.Fatalf("a single-member aggregate has no redundancy to lose: %+v", got)
 	}
 	c, a := got[0], got[1]
-	if c.Name != "Po1" || c.Address != "10.0.0.1" || len(c.Members) != 2 || c.Members[1] != (LAGMember{"Te2/0/1", "down"}) ||
+	if c.Name != "Po1" || c.Address != "10.0.0.1" || len(c.Members) != 2 || c.Members[1] != (LAGMember{Port: "c2", Name: "Te2/0/1", Status: "down"}) ||
 		c.Peer != "a" || c.PeerName != "stage-a" || c.PeerPort != "apo" {
 		t.Fatalf("core: %+v", c)
 	}

@@ -485,9 +485,13 @@ func TestLinkRewireAndExpiryDoNotKeepGhostEdges(t *testing.T) {
 	if len(active) != 1 || active[0].ID != moved.LinkID {
 		t.Fatalf("active links: %+v", active)
 	}
-	// Unknown remote chassis goes to review, never guessed by name.
-	if unknown := link(4, "Gi1/0/2", "02:00:00:00:00:99", "Gi1/0/1"); unknown.LinkID != "" || unknown.ReviewID == "" {
-		t.Fatalf("unknown neighbour must be reviewed: %+v", unknown)
+	// Unknown remote chassis: no link, never guessed by name, and nobody
+	// is asked about a device this Workspace does not collect.
+	if unknown := link(4, "Gi1/0/2", "02:00:00:00:00:99", "Gi1/0/1"); unknown.LinkID != "" || unknown.Unresolved != "remote" {
+		t.Fatalf("unknown neighbour: %+v", unknown)
+	}
+	if reviews, err := allReviews(t, repo, "ws-a"); err != nil || len(reviews) != 0 {
+		t.Fatalf("a neighbour opened a review: %+v %v", reviews, err)
 	}
 	// No refresh: evidence expires and the edge is not extended.
 	n, err := repo.ExpireLinks(ctx, "ws-a", testutil.Clock(10))

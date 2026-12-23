@@ -19,6 +19,7 @@ type LAG struct {
 	Device, DeviceName, Address string
 	Port, Name                  string
 	Status                      string // of the aggregate: up, down, unknown
+	AdminDown                   bool   // the aggregate is shut down on the switch
 	Members                     []LAGMember
 	// Peer is the device at the other end ("" when no neighbour link names
 	// exactly one), and PeerPort its aggregate ("" without one).
@@ -27,7 +28,8 @@ type LAG struct {
 
 // LAGMember is one member port.
 type LAGMember struct {
-	Name, Status string
+	Port, Name, Status string
+	AdminDown          bool // shut down on the switch
 }
 
 // lagLinks is what the database remembers about aggregates: the aggregate a
@@ -126,14 +128,14 @@ func lagsOf(nodes []Node, meta map[string]nodeMeta, links lagLinks) []LAG {
 			if len(ms) < 2 {
 				continue
 			}
-			l := LAG{Device: n.ID, DeviceName: n.Name, Port: p.ID, Name: p.Name, Status: p.currentStatus()}
+			l := LAG{Device: n.ID, DeviceName: n.Name, Port: p.ID, Name: p.Name, Status: p.currentStatus(), AdminDown: p.AdminDown}
 			if len(m.ManagementAddresses) > 0 {
 				l.Address = m.ManagementAddresses[0]
 			}
 			peers := map[string]string{} // device -> its aggregate
 			for _, x := range append([]InspectorPort{p}, ms...) {
 				if x.ID != p.ID {
-					l.Members = append(l.Members, LAGMember{Name: x.Name, Status: x.currentStatus()})
+					l.Members = append(l.Members, LAGMember{Port: x.ID, Name: x.Name, Status: x.currentStatus(), AdminDown: x.AdminDown})
 				}
 				if far, ok := links.peers[x.ID]; ok && far.Device != n.ID && (peers[far.Device] == "" || lagOf[far.Port] != "") {
 					peers[far.Device] = lagOf[far.Port]

@@ -80,6 +80,7 @@ func (r *Repository) Review(ctx context.Context, ws, id string) (ReviewDetail, e
 		}
 		d.Evidence = reviewEvidence(d.Subject, observation)
 		d.Decisions = []string{}
+		d.Decidable = d.State == "pending" && decidable(d.Subject, d.ConflictType)
 		if d.State == "pending" {
 			for decision := range allowedDecisions(d.Subject, d.ConflictType) {
 				d.Decisions = append(d.Decisions, decision)

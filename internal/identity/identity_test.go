@@ -108,3 +108,54 @@ func TestValidateRejectsMalformedObservations(t *testing.T) {
 		}
 	}
 }
+
+// A firewall is the address the operator wrote down for it. The address of a
+// pair is virtual: after a failover the other member answers there, with its
+// own serial, chassis and hostname, and it is still the same firewall.
+func TestResolveFirewallByItsDeclaredAddress(t *testing.T) {
+	const model = "1.3.6.1.4.1.28557.1.65535"
+	fw := Observation{Kind: "firewall", ManagementAddress: "192.0.2.254", Hostname: "fw-b", SysObjectID: model}
+	serial := fw
+	serial.Vendor, serial.Serial, serial.SysObjectID = "cisco", "FOC1", ""
+	held := Candidate{DeviceID: "f1", Kind: "firewall", IdentityState: "provisional", Hostname: "fw-a", SysObjectID: model}
+	with := func(edit func(*Candidate)) Candidate {
+		c := held
+		edit(&c)
+		return c
+	}
+	strong := []Key{{KindSerial, "cisco", "FOC9"}}
+	at := func(c Candidate) View {
+		return View{AddressHolder: "f1", Devices: map[string]Candidate{"f1": c}}
+	}
+	cases := []struct {
+		name    string
+		obs     Observation
+		view    View
+		want    Action
+		state   string
+		release string
+	}{
+		{"first seen", fw, View{}, ActionCreate, "verified", ""},
+		{"a switch of the same hostname elsewhere", fw, View{HostnameMatch: []string{"s1"}, Devices: map[string]Candidate{"s1": {DeviceID: "s1", Kind: "switch"}}}, ActionCreate, "verified", ""},
+		{"kept provisional by an earlier version, other member active", fw, at(held), ActionAttach, "verified", ""},
+		{"now also reports a serial", serial, at(held), ActionAttach, "verified", ""},
+		{"another model", fw, at(with(func(c *Candidate) { c.SysObjectID = "1.3.6.1.4.1.2636.1" })), ActionAttach, "verified", ""},
+		{"address of something else before", fw, at(with(func(c *Candidate) { c.Kind = "switch" })), ActionCreate, "verified", "f1"},
+		{"no serial this time", fw, at(with(func(c *Candidate) { c.StrongKeys = strong })), ActionAttach, "verified", ""},
+		{"the serial of the other member", serial, at(with(func(c *Candidate) { c.StrongKeys = strong })), ActionAttach, "verified", ""},
+		{"a serial another device holds", serial, View{AddressHolder: "f1", ByStrongKey: map[Key][]string{{KindSerial, "cisco", "FOC1"}: {"f2"}},
+			Devices: map[string]Candidate{"f1": held, "f2": {DeviceID: "f2", Kind: "firewall", IdentityState: "verified"}}}, ActionAttach, "verified", ""},
+		{"in conflict from an earlier version", fw, at(with(func(c *Candidate) { c.IdentityState = "conflict" })), ActionAttach, "verified", ""},
+	}
+	for _, c := range cases {
+		if d := Resolve(c.obs, c.view); d.Action != c.want || d.IdentityState != c.state || d.ReleaseFrom != c.release {
+			t.Errorf("%s: %+v", c.name, d)
+		}
+	}
+	// Nothing changes for a switch.
+	sw := fw
+	sw.Kind = "switch"
+	if d := Resolve(sw, View{}); d.IdentityState != "provisional" {
+		t.Errorf("switch: %+v", d)
+	}
+}

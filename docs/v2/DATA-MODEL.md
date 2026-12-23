@@ -23,7 +23,7 @@ Template 剥离历史及凭据；Backup 包含恢复所需状态并严格加密�
 
 ## Workspace、健康与配置事务补充
 
-Workspace 持久化 remote_ob.enabled 与 Business VLAN 显示策略。新建默认和 V1 导入采用不同分支，已有映射与明确启用状态不得静默消失。保留启用无有效映射的 Unconfigured。
+Workspace 持久化 remote_ob.enabled 与 Business VLAN 显示策略。已有映射与明确启用状态不得静默消失。保留启用无有效映射的 Unconfigured。
 
 Network Health 为 Normal、Degraded、Critical 或 Unknown；Coverage 另存必要来源、每源采集时间、Fresh/Stale/Unknown 和缺失原因。网络故障与覆盖盲区可同在。AP Controller 状态与 ICMP 分列，AP 和选手分母与基础设施隔离。
 
@@ -40,13 +40,14 @@ Network Health 为 Normal、Degraded、Critical 或 Unknown；Coverage 另存必
 
 1. 强证据唯一命中一个设备时归属该设备。命中多个设备、同类强证据值冲突、型号不一致或该设备处于冲突状态时，一律进入待确认，不改动任何设备。
 2. 无强命中而带新的强证据时：地址由一台已验证设备持有，视为设备更换或地址复用，新建设备并把地址从旧设备迁出，不继承历史；地址由临时设备持有，进入待确认。
+   - 例外是防火墙：配置里填的地址就是它的身份，不看序列号、Chassis ID、Hostname 和型号。主备共用的虚拟地址由当前主机应答，切换后这些都会变，仍是同一台：不新建设备，不待确认，端口按接口名延续，部件序列号不参与。这个地址以前属于别的类型的设备时，新建防火墙并迁出地址。
 3. 只有弱证据：命中已有地址或 Hostname 时进入待确认；都不命中时新建临时设备（provisional）。相同的待确认请求去重，不重复创建。
 4. 管理地址、Hostname 和证据各按有效窗保存。同一活动地址、同一活动强证据只能属于一台设备，由唯一索引强制。
 5. 端口身份 = 设备 + 规范化接口名：Cisco 缩写只在其后紧跟数字时展开，并区分 LAG、物理和逻辑接口。
    - ifIndex 只是按启动代际有效的映射。重启后 ifIndex 改变时保持端口身份；同一 ifIndex 被其他端口占用时先释放旧映射。
    - 名称改变或模块更换不按 ifIndex 合并：完整接口表中缺失的端口标为 absent，从不删除，名称恢复时复用原身份。
    - 同一次采集中出现重名，或同名但类型改变，两者都不映射并进入待确认。
-6. 链路只连接两端均已解析的稳定端口，对端以强 Chassis ID 唯一解析，否则进入待确认。端口改接到其他对端时，旧链路立即过期。证据超时后链路标为过期，不延续、不删除。
+6. 链路只连接两端均已解析的稳定端口，对端以强 Chassis ID 唯一解析。解析不出来就不建链路，也不开待确认：对端是没有采集的设备，人也答不了。端口改接到其他对端时，旧链路立即过期。证据超时后链路标为过期，不延续、不删除。
 7. Unknown、临时、冲突或待确认的身份不得进入任何自动删除或退役流程（`RetirementEligible` 仅对 verified 且不可达的设备成立）。
 8. 设备更换后的历史归属、模块更换后的端口对应等仍有实质歧义的情形，一律 fail-closed 进入待确认，由 Owner 在独立审查中确认规则后再扩展。
 9. Owner 已确认的四条策略：
@@ -86,7 +87,7 @@ Network Health 为 Normal、Degraded、Critical 或 Unknown；Coverage 另存必
   - 设备、证据、管理地址、端口、ifIndex 映射、端口名、LAG 成员、链路与证据。
   - 业务服务与端口绑定、待确认队列、变更日志、采集水位与目标状态、快照。
   - 主体、角色绑定、大屏凭据、会话、审计、备份登记。
-- `0002_v1_import`：导入记录与 DNS 探测代次历史。
+- `0002_v1_import`：DNS 探测代次历史；导入记录表只留着早先导入过的内容，程序不再读写。
 - `0003_remediation`：
   - `workspace_state`：每个改变 Workspace 状态的写事务递增 `revision`，快照据此排序。
   - 快照的 `state_revision`、设备的 `last_seen_at`、`device_observations`。
@@ -129,11 +130,11 @@ Network Health 为 Normal、Degraded、Critical 或 Unknown；Coverage 另存必
 
 ## 身份确认工作流（B0-1，F-08 B 前置）
 
-- 入口：`GET /api/v2/workspaces/{ws}/identity-reviews/{id}`（结构化证据与候选设备摘要，需 `inventory.reviews.read` 与 `inventory.identity_values`）、`POST …/identity-reviews/{id}/decisions`（`inventory.reviews.resolve`，Operator 本 WS 与 Admin），以及 CLI `review-list`、`review-show`、`review-resolve -actor <用户>`。不提供 React 页面（V2.0-C）。
+- 入口：`GET /api/v2/workspaces/{ws}/identity-reviews/{id}`（结构化证据与候选设备摘要，需 `inventory.reviews.read` 与 `inventory.identity_values`）、`POST …/identity-reviews/{id}/decisions`（`inventory.reviews.resolve`，Operator 本 WS 与 Admin），以及 CLI `review-list`、`review-show`、`review-resolve -actor <用户>`。页面只问人能答的（列表里 `decidable` 为真：换了设备、端口类型变了），直接列在“管理”顶上，没有就不出现；其余只留记录。早先版本留下的链路类待确认（`subject=link`）不再列出，也不计数。
 - 决定：`confirmed_same`（把待确认观测归入一台候选设备）、`confirmed_replacement`（新建设备，被替换设备交出地址与本观测证明的证据窗口，历史留在原设备）、`kept_separate`、`evidence_rejected`（均不应用任何变化）。组件类待确认与迁移碰撞只接受后两者；端口类型冲突接受 `confirmed_same`（采用新类型）与拒绝。
 - 一个写事务内完成：在事务中按当前权限重新授权、核对 `revision`（每次新出现同一冲突都递增）、应用、写审计并取得序号、冻结待确认记录、写入 `identity_decisions`、记录变更事件、递增 Workspace 修订。
 - 幂等：`request_key` 相同且参数相同返回已记录结果（仍需授权）；相同键不同参数、已处理记录上的第二个决定、过期 revision 均返回 409。
-- 禁止未经授权合并：观测中的任何强证据或 Stack 成员序列号仍由另一台设备持有时，`confirmed_same` 被拒绝；替换只能释放被替换设备自己的证据。确认不得回退状态：证据早于目标设备最新已接受观测或地址水位时拒绝确认，只能拒绝或保留。冲突标记只在没有其他待确认记录指向该设备时解除。已拒绝的证据与决定永久保留。端口类待确认处理后，只有在没有其他待确认记录指向该端口时才解除端口冻结（B0-R08）。人工确认经同一套部件与端口规则应用观测，不能绕过硬件证据缺失的冻结。
+- 禁止未经授权合并：观测中的任何强证据或 Stack 成员序列号仍由另一台设备持有时，`confirmed_same` 被拒绝；替换只能释放被替换设备自己的证据。确认不得回退状态：证据早于目标设备最新已接受观测或地址水位时拒绝确认，只能拒绝或保留。冲突标记只在没有其他要人决定的待确认记录指向该设备时解除。已拒绝的证据与决定永久保留。端口类待确认处理后，只有在没有其他待确认记录指向该端口时才解除端口冻结（B0-R08）。人工确认经同一套部件与端口规则应用观测，不能绕过硬件证据缺失的冻结。
 
 ## Stack 与模块身份（B0-3）
 

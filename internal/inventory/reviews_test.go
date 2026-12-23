@@ -2,6 +2,7 @@ package inventory_test
 
 import (
 	"database/sql"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -476,4 +477,54 @@ func TestDecisionRequiresTheOriginalSession(t *testing.T) {
 		}
 	}
 	_ = p
+}
+
+// Earlier versions recorded one review for each neighbour of a switch that
+// is not collected. After an upgrade they are neither listed nor in the way
+// of a decision; a record nobody can answer is marked as such.
+func TestNeighbourReviewsOfEarlierVersionsAskNothing(t *testing.T) {
+	e := newReviewEnv(t)
+	d := ingest(t, e.repo, "ws-a", core(0, "192.0.2.69", "SER0000069", "core-69", itf(1, "Gi1/0/1", 6))).Decision.DeviceID
+	put := func(id, subject, conflictType string) {
+		t.Helper()
+		if err := e.store.Write(ctx, func(tx *sql.Tx) error {
+			_, err := tx.Exec(`INSERT INTO identity_reviews (workspace_id, id, subject, reason, candidates, observation, state, created_at, conflict_type, evidence_key, occurrences)
+				VALUES ('ws-a', ?, ?, 'x', json_array(?), '{}', 'pending', '2026-01-01T00:00:00Z', ?, ?, 1)`, id, subject, d, conflictType, id)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 16 {
+		put(fmt.Sprintf("rev_link_%02d", i), "link", "link_remote_unresolved")
+	}
+	put("rev_component", "device", identity.ConflictComponentEvidence)
+	put("rev_device", "device", identity.ConflictModelMismatch)
+	if err := e.store.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE devices SET identity_state='conflict' WHERE id=?`, d)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reviews, err := allReviews(t, e.repo, "ws-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := map[string]bool{}
+	for _, rv := range reviews {
+		asked[rv.ID] = rv.Decidable
+	}
+	if len(asked) != 2 || asked["rev_component"] || !asked["rev_device"] {
+		t.Fatalf("listed reviews (id: decidable): %v", asked)
+	}
+	var revision int64
+	for _, rv := range reviews {
+		if rv.ID == "rev_device" {
+			revision = rv.Revision
+		}
+	}
+	res, err := e.resolve(e.operator, "ws-a", "rev_device", inventory.ResolveRequest{Decision: inventory.DecisionRejected, ExpectedRevision: revision, RequestKey: "req-old-reviews"})
+	if err != nil || len(res.ClearedConflicts) != 1 {
+		t.Fatalf("the device stays in conflict: %+v %v", res, err)
+	}
 }

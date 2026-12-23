@@ -2,9 +2,11 @@ package infra
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -229,5 +231,27 @@ func TestTargetDirRejectsV1Overlap(t *testing.T) {
 		if _, err := OpenTargetDir(d); err == nil {
 			t.Fatalf("accepted %s", d)
 		}
+	}
+}
+
+// 29 APs on the controller, 27 with an address: the other two are named, so
+// the page can say why it shows fewer.
+func TestAPsWithoutAddressAreNamed(t *testing.T) {
+	now := time.Now()
+	var aps []ControllerAP
+	for i := 1; i <= 29; i++ {
+		ap := ControllerAP{MAC: fmt.Sprintf("02:00:00:00:01:%02x", i), IP: fmt.Sprintf("198.51.100.%d", i), Name: fmt.Sprintf("AP-%02d", i), Site: "default", Online: true}
+		if i > 27 {
+			ap.IP, ap.Online = "", false
+		}
+		aps = append(aps, ap)
+	}
+	w := Wireless{Enabled: true, Direct: true, Controller: "192.0.2.5"}
+	set := BuildAPTargets(APTargetSet{}, ControllerSeries("192.0.2.5", aps, "", now), "", w, nil, now)
+	if len(set.Targets) != 27 || set.State != "current" || !slices.Equal(set.Left, []APLeft{{"AP-28", "invalid_identity"}, {"AP-29", "invalid_identity"}}) {
+		t.Fatalf("%d targets, %s, left %+v", len(set.Targets), set.State, set.Left)
+	}
+	if held := BuildAPTargets(set, nil, "timeout", w, nil, now); held.Left != nil || len(held.Targets) != 27 {
+		t.Fatalf("a failed read says nothing about who is left out: %+v", held.Left)
 	}
 }

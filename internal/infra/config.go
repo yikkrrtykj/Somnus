@@ -92,6 +92,9 @@ type ISPLineFile struct {
 	MetricIfIndex int    `json:"metric_ifindex,omitempty"`
 	Gateway       string `json:"gateway,omitempty"`
 	WANIP         string `json:"wan_ip,omitempty"`
+	// Interface is the interface of the firewall (its name or description
+	// there) that the line is on, when its name does not say it.
+	Interface string `json:"interface,omitempty"`
 	// Role: active, standby or independent ("" = independent).
 	Role  string `json:"role,omitempty"`
 	Order int    `json:"order,omitempty"`
@@ -625,6 +628,9 @@ func (c *Config) validateISP(f ISPFile) error {
 		case "", "active", "standby", "independent":
 		default:
 			return fmt.Errorf("ISP %q: role must be active, standby or independent", l.Name)
+		}
+		if l.Interface = strings.TrimSpace(l.Interface); l.Interface != "" && !validName(l.Interface) {
+			return fmt.Errorf("ISP %q: invalid interface name", l.Name)
 		}
 		if l.MetricTarget != "" || l.MetricIfIndex != 0 {
 			a, ok := ipv4(l.MetricTarget)

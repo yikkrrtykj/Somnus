@@ -1,6 +1,7 @@
 package infra
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -31,6 +32,27 @@ const (
 // -> none (binding lost). The ended generation goes to History with the
 // reason; traffic is attributed to a generation only from its ValidFrom
 // and, sample by sample, to the B0 binding segments (binding.go).
+
+// Why a line is unbound: its interface was not found among those of the
+// firewall, or no firewall was read at all.
+const (
+	ReasonNoInterface    = "no_trusted_interface_identity"
+	ReasonFirewallUnread = "firewall_not_read"
+)
+
+// firewallRead reports whether the interfaces of any firewall that is
+// searched for lines are known.
+func firewallRead(cfg Config, inv Inventory) bool {
+	if !cfg.ISP.AutoDiscovery {
+		return true // nobody looks
+	}
+	for _, td := range inv.Discovery {
+		if slices.Contains(cfg.ISP.DiscoveryTargets, td.Target) && (td.LastSuccess != "" || td.UnconfirmedAt != "") {
+			return true
+		}
+	}
+	return false
+}
 
 // Line observation roles (HA dedup).
 const (
@@ -99,8 +121,11 @@ type Discovery struct {
 	Complete bool
 	Error    string
 	Lines    []DiscoveredLine
-	DeviceID string
-	Ports    map[int]string
+	// Interfaces is what the target reported, for the operator to choose
+	// from.
+	Interfaces []WANInterface
+	DeviceID   string
+	Ports      map[int]string
 	// Confirmed is true only when the run's identity was accepted by this
 	// run's intake (created, attached, refreshed, or a low-write refresh
 	// applied). An isolated, late or failed identity leaves the run
@@ -127,6 +152,8 @@ type TargetDiscovery struct {
 	Unconfirmed       []DiscoveredLine `json:"unconfirmed_lines,omitempty"`
 	UnconfirmedAt     string           `json:"unconfirmed_at,omitempty"`
 	UnconfirmedReason string           `json:"unconfirmed_reason,omitempty"`
+	// Interfaces are the interfaces of the newest complete run.
+	Interfaces []WANInterface `json:"interfaces,omitempty"`
 	// Rejected counts reports not newer than LastAttempt (late or
 	// replayed): they never move the watermarks back.
 	Rejected int `json:"rejected_reports,omitempty"`
@@ -170,6 +197,9 @@ func ApplyDiscovery(inv Inventory, d Discovery) (Inventory, bool) {
 		return out, false
 	}
 	td.LastAttempt = timefmt.Format(d.At)
+	if d.Complete && d.Error == "" {
+		td.Interfaces = d.Interfaces
+	}
 	switch {
 	case d.Complete && d.Error == "" && d.Confirmed:
 		td.Status, td.Error, td.LastSuccess = "ok", "", timefmt.Format(d.At)
@@ -293,6 +323,7 @@ func ReconcileWith(cfg Config, inv Inventory, resolved map[string]Seg, now time.
 	// Manual metadata that bound no discovered line stays visible as an
 	// unbound line: its traffic cannot be attributed (V1 queried by label
 	// name here; V2 never matches series by a display name).
+	unread := !firewallRead(cfg, inv)
 	bound := map[string]bool{}
 	for _, l := range lines {
 		bound[fold(l.Name)] = true
@@ -309,8 +340,12 @@ func ReconcileWith(cfg Config, inv Inventory, resolved map[string]Seg, now time.
 		if order == 0 {
 			order = i + 1
 		}
+		reason := ReasonNoInterface
+		if unread {
+			reason = ReasonFirewallUnread
+		}
 		add(Line{ID: "manual:" + m.Name, Name: m.Name, Origin: OriginManualNoBind, Role: role, Order: order, WANIP: m.WANIP,
-			Gateway: m.Gateway, GatewayEvidence: GatewayConfigured, State: LineUnbound, StateReason: "no_trusted_interface_identity"})
+			Gateway: m.Gateway, GatewayEvidence: GatewayConfigured, State: LineUnbound, StateReason: reason})
 	}
 	// Roles, order and gateway from manual metadata bound by name.
 	for i := range lines {
