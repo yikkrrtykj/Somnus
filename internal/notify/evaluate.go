@@ -113,6 +113,9 @@ const (
 	ClassNetPower       = "net_power"
 	ClassNetFan         = "net_fan"
 	ClassNetStack       = "net_stack"
+	// An aggregate (port-channel) that lost a member or went down, from the
+	// port states (V1 interconnect card).
+	ClassNetLAG = "net_lag"
 )
 
 // Status of one signal at evaluation time.
@@ -251,6 +254,9 @@ func DefaultClasses() map[string]ClassRule {
 		ClassNetInterconnect: {}, ClassNetMACFlap: {}, ClassNetGatewayMAC: {}, ClassNetErrDisable: {},
 		ClassNetBPDU: {}, ClassNetLoopback: {}, ClassNetStorm: {},
 		ClassNetDuplicateIP: {}, ClassNetPower: {}, ClassNetFan: {}, ClassNetStack: {},
+		// Port states, not a log: V1 INTERCONNECT_ALERT_FOR_SECONDS=5, and
+		// it recovers as soon as every member is up again.
+		ClassNetLAG: {Sustain: 5 * time.Second},
 	}
 }
 

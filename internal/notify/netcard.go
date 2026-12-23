@@ -23,6 +23,7 @@ var netClasses = map[string]map[string]netClassText{
 		ClassNetPower:        {"🟠 交换机电源异常", "🟢 交换机电源恢复"},
 		ClassNetFan:          {"🟠 交换机风扇异常", "🟢 交换机风扇恢复"},
 		ClassNetStack:        {"🟠 交换机堆叠异常", "🟢 交换机堆叠恢复"},
+		ClassNetLAG:          {"🟠 链路聚合告警", "🟢 链路聚合恢复"},
 	},
 	"en-US": {
 		ClassNetInterconnect: {"🟠 Access ports likely cross-patched", "🟢 Access port cross-patch cleared"},
@@ -36,6 +37,7 @@ var netClasses = map[string]map[string]netClassText{
 		ClassNetPower:        {"🟠 Switch power supply problem", "🟢 Switch power supply back to normal"},
 		ClassNetFan:          {"🟠 Switch fan problem", "🟢 Switch fan back to normal"},
 		ClassNetStack:        {"🟠 Switch stack problem", "🟢 Switch stack back to normal"},
+		ClassNetLAG:          {"🟠 Port-channel problem", "🟢 Port-channel back to normal"},
 	},
 }
 
@@ -52,7 +54,10 @@ var netText = map[string]map[string]string{
 		"hint_mac":     "同一个 MAC 在两个接口之间频繁学习，常见于二层环路、无线桥接、AP Mesh/第二网口或错误跳线。",
 		"link-flap":    "链路频繁抖动", "bpduguard": "BPDU保护触发", "bpdu-guard": "BPDU保护触发",
 		"loopback": "检测到二层环路", "loop-back": "检测到二层环路",
-		"ip": "🌐 冲突的 IP", "other_mac": "🔗 另一台设备的 MAC", "part": "🔧 部件", "log": "📋 交换机日志",
+		"lag_ports": "🔌 异常接口", "lag_self": "%s（聚合口）", "lag_peer": "🔗 对端交换机", "lag_unknown": "未确认",
+		"lag_down": "🔴 状态：聚合口整组断开", "lag_protocol": "🔴 状态：聚合口断开，但网线都是通的，多半是两边聚合配置不一致",
+		"lag_degraded": "🟠 状态：少了备用线路，只剩 %s 在用",
+		"ip":           "🌐 冲突的 IP", "other_mac": "🔗 另一台设备的 MAC", "part": "🔧 部件", "log": "📋 交换机日志",
 		"member": "堆叠第 %s 台", "power": "电源", "fan": "风扇", "stack_port": "堆叠口",
 		"hint_dup":        "有另一台设备用了这台交换机的 IP（常常就是网关地址），同网段的电脑可能时断时续。按这个 MAC 找到它，改掉它的 IP。",
 		"hint_power":      "如果这台交换机有两个电源，现在可能只剩一个在供电。检查电源线、插座和电源模块。",
@@ -72,7 +77,10 @@ var netText = map[string]map[string]string{
 		"hint_mac":     "The same MAC is learned on two ports in turn, usually a layer 2 loop, a wireless bridge, an AP mesh / second port or a wrong patch.",
 		"link-flap":    "link flapping", "bpduguard": "BPDU guard", "bpdu-guard": "BPDU guard",
 		"loopback": "layer 2 loop", "loop-back": "layer 2 loop",
-		"ip": "🌐 Address in conflict", "other_mac": "🔗 MAC of the other device", "part": "🔧 Part", "log": "📋 Switch log",
+		"lag_ports": "🔌 Failed port", "lag_self": "%s (port-channel)", "lag_peer": "🔗 Peer switch", "lag_unknown": "not confirmed",
+		"lag_down": "🔴 Status: the whole port-channel is down", "lag_protocol": "🔴 Status: the port-channel is down although its links are up; the two sides are probably configured differently",
+		"lag_degraded": "🟠 Status: no spare link left, only %s in use",
+		"ip":           "🌐 Address in conflict", "other_mac": "🔗 MAC of the other device", "part": "🔧 Part", "log": "📋 Switch log",
 		"member": "stack member %s", "power": "power supply", "fan": "fan", "stack_port": "stack port",
 		"hint_dup":        "Another device uses this switch's address (often the gateway), so computers on that network may drop in and out. Find the device by this MAC and change its address.",
 		"hint_power":      "If this switch has two supplies, only one may be left. Check the power cord, the socket and the supply.",
@@ -174,6 +182,29 @@ func netCard(m Message, lang, colon string, duration string) (title string, line
 		line(t["other_mac"], d("mac"))
 		if firing {
 			line(t["hint"], t["hint_dup"])
+		}
+	case ClassNetLAG:
+		ports := d("down_ports")
+		if ports == "" {
+			ports = fmt.Sprintf(t["lag_self"], port)
+		} else {
+			ports += " / " + port
+		}
+		line(t["lag_ports"], ports)
+		peer := d("peer_device")
+		if peer == "" {
+			peer = t["lag_unknown"]
+		}
+		line(t["lag_peer"], peer)
+		if firing {
+			switch {
+			case m.Detail["aggregate"] == "down" && m.Detail["down_ports"] == "":
+				lines = append(lines, t["lag_protocol"])
+			case m.Detail["aggregate"] == "down" || d("up_ports") == "":
+				lines = append(lines, t["lag_down"])
+			default:
+				lines = append(lines, fmt.Sprintf(t["lag_degraded"], d("up_ports")))
+			}
 		}
 	case ClassNetPower, ClassNetFan, ClassNetStack:
 		part, hint := t["power"], t["hint_power"]
