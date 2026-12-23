@@ -2,9 +2,11 @@ package infra
 
 import (
 	"encoding/json"
+	"maps"
 	"math"
 	"math/rand"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -215,11 +217,40 @@ func randomTree(r *rand.Rand, depth int) any {
 	}
 }
 
+// namesCollide reports two names of one object in v redacting to one token.
+func namesCollide(v any, key []byte) bool {
+	switch t := v.(type) {
+	case []any:
+		for _, x := range t {
+			if namesCollide(x, key) {
+				return true
+			}
+		}
+	case map[string]any:
+		seen := map[string]bool{}
+		for k, x := range t {
+			red := refRedactString(k, key, false)
+			if seen[red] || namesCollide(x, key) {
+				return true
+			}
+			seen[red] = true
+		}
+	}
+	return false
+}
+
 // RedactCache returns exactly Redact's bytes across a sequence of
 // republished bodies that change a little each time (reused members and
 // array elements), for changing keys and for bodies it hands to Redact.
 func TestRedactCacheMatchesRedact(t *testing.T) {
-	r := rand.New(rand.NewSource(5))
+	for _, seed := range []int64{5, 6, 7, 8} {
+		redactCacheSequence(t, seed)
+	}
+}
+
+func redactCacheSequence(t *testing.T, seed int64) {
+	t.Helper()
+	r := rand.New(rand.NewSource(seed))
 	var c RedactCache
 	keys := [][]byte{[]byte("k"), []byte("k"), []byte("k"), []byte("other")}
 	body := map[string]any{"targets": []any{}, "workspace_id": "ws-a", "nodes": []any{}}
@@ -237,7 +268,8 @@ func TestRedactCacheMatchesRedact(t *testing.T) {
 			}
 			body["targets"] = arr
 		case 2:
-			for k := range body {
+			// Sorted: the seed alone decides the sequence of bodies.
+			for _, k := range slices.Sorted(maps.Keys(body)) {
 				if len(body) > 12 || r.Intn(4) == 0 {
 					delete(body, k)
 				}
@@ -252,6 +284,14 @@ func TestRedactCacheMatchesRedact(t *testing.T) {
 		key := keys[i%len(keys)]
 		want, err1 := refRedact(raw, key)
 		got, err2 := c.Redact(raw, key)
+		if err1 == nil && err2 == nil && string(got) != string(want) && namesCollide(body, key) {
+			// Two spellings of one address as names of one object: Redact
+			// keeps the value of either, whichever the map yields last. Any
+			// of the reference's outcomes is right.
+			for try := 0; try < 1000 && string(got) != string(want); try++ {
+				want, err1 = refRedact(raw, key)
+			}
+		}
 		if (err1 == nil) != (err2 == nil) || string(got) != string(want) {
 			t.Fatalf("step %d: RedactCache(%s):\n got %s %v\nwant %s %v", i, raw, got, err2, want, err1)
 		}

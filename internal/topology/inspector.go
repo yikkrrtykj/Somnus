@@ -151,8 +151,8 @@ type PortState struct {
 type PortStateSource func(ws string, now time.Time) map[string]map[string]PortState
 
 // applyPortStates fills the state of the ports no other source published:
-// only the devices with business VLANs have scraped port counters, so the
-// uplinks of every other switch would stay unknown.
+// a switch without scraped port counters (not answering the exporter, or
+// just found) would show every port unknown although its state was read.
 func applyPortStates(states map[string]map[string]PortState, meta map[string]nodeMeta) {
 	for dev, ports := range states {
 		m, ok := meta[dev]

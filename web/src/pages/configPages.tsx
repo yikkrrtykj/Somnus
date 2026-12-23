@@ -774,7 +774,7 @@ export function WirelessPage() {
           </Field>
         </Row>
         <Row>
-          <ListAt id="unifi.sites" path={[...at, "sites"]} label={t("config.sitesLabel")} w="sm:w-72" placeholder={t("config.sitesAll")} />
+          <ListAt names id="unifi.sites" path={[...at, "sites"]} label={t("config.sitesLabel")} w="sm:w-72" placeholder={t("config.sitesAll")} />
         </Row>
         <CheckAt id="unifi.tls" path={[...at, "verify_tls"]}>
           {t("config.field.verifyTls")}
