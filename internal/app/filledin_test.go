@@ -186,6 +186,9 @@ func TestFilledInOnThePagesAlone(t *testing.T) {
 		t.Errorf("wireless %s, VLANs %s, tunnels %s", v.Snapshot.Wireless.State, v.Snapshot.VLANs.State, v.Snapshot.RemoteOB.State)
 	}
 
+	// Only what the alerts saw up is reported as down.
+	seen := b.a.Notify.Stats().Evaluations
+	waitUntil(t, 60*time.Second, "the alerts are not evaluated", func() bool { return b.a.Notify.Stats().Evaluations >= seen+2 })
 	// The core switch goes down: the group is told.
 	prom.down.Store("192.0.2.1")
 	waitUntil(t, 60*time.Second, "a device that is down does not reach Feishu", func() bool { return b.sent.with("192.0.2.1") })
