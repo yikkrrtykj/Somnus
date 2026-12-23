@@ -60,11 +60,11 @@ sudo ./deploy/install.sh --mode standalone
 3. Standalone 模式下强制校验 Prometheus / Blackbox Exporter / SNMP Exporter 二进制均存在（缺件即阻断）。
 4. 创建 `monitor-v2` 系统用户及目录：`/opt/monitor-v2/releases/<版本>`、`/etc/monitor-v2`（0750）、`/var/lib/monitor-v2`（0700）。
 5. 仅当配置不存在时生成初始配置：
-   - **Standalone**：`/etc/monitor-v2/config.json`（`deploy_mode: "standalone"`, `shadow_mode: false`, `notifications_enabled: false`, 回环 Prometheus `http://127.0.0.1:19090` 与独立 target 目录 `/var/lib/monitor-v2/targets/{custom,players,infra,snmp}`，**AP 自动发布保持关闭**）；同时生成 `monitor.json`、`infra.json`、`prometheus/prometheus.yml`、`prometheus/monitor-v2.rules.yml`、`blackbox/config.yml`、`snmp/{upstream.yml,modules.yml,auth.yml}`（`auth.yml` 权限 `0600`），并用 `promtool check rules/config`、`blackbox_exporter --config.check`、`snmp_exporter --dry-run` 做静态校验。
-   - **Shadow**：`/etc/monitor-v2/config.json`（`deploy_mode: "shadow"`, `shadow_mode: true`, `notifications_enabled: false`）与 `/etc/monitor-v2/v2-scrape.env`。
+   - **Standalone**：`/etc/monitor-v2/config.json`（`deploy_mode: "standalone"`, `shadow_mode: false`, 回环 Prometheus `http://127.0.0.1:19090` 与独立 target 目录 `/var/lib/monitor-v2/targets/{custom,players,infra,snmp}`，**AP 自动发布保持关闭**）；同时生成 `monitor.json`、`infra.json`、`prometheus/prometheus.yml`、`prometheus/monitor-v2.rules.yml`、`blackbox/config.yml`、`snmp/{upstream.yml,modules.yml,auth.yml}`（`auth.yml` 权限 `0600`），并用 `promtool check rules/config`、`blackbox_exporter --config.check`、`snmp_exporter --dry-run` 做静态校验。
+   - **Shadow**：`/etc/monitor-v2/config.json`（`deploy_mode: "shadow"`, `shadow_mode: true`）与 `/etc/monitor-v2/v2-scrape.env`。
 6. 在服务停止状态下执行数据库迁移与只读 `monitor schema-check`，安装 systemd 单元（Standalone 含 4 个单元），确认回环就绪，并记录至 `/var/lib/monitor-v2/deploy.log`。
 
-> 注意：Standalone 新装默认使用占位 SNMP community（`/etc/monitor-v2/snmp/auth.yml` 中的 `CHANGE_ME_SNMP_COMMUNITY`）且 `notifications_enabled` 为 `false`；启用真实设备 SNMP 采集或飞书外发前必须按需完成修改。
+> 注意：Standalone 新装默认使用占位 SNMP community（`/etc/monitor-v2/snmp/auth.yml` 中的 `CHANGE_ME_SNMP_COMMUNITY`）。真实团体字在配置页填；飞书在配置页勾上“发到飞书群”才会发，默认不勾。
 
 Standalone 首次接入设备（不需要任何生产切换授权，2 秒采样即刻生效）：
 
@@ -90,7 +90,7 @@ sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-grant -config /etc/m
 | --- | --- |
 | `deploy_mode` | `"shadow"` 或 `"standalone"`。必须与 `shadow_mode` 一致；`shadow` 要求 `shadow_mode: true`，`standalone` 要求 `shadow_mode: false`。 |
 | `shadow_mode` | Shadow 硬禁令：通知仅记录为 `suppressed_shadow`，进程不执行外部飞书发送，禁止写入 V1 目标目录，且关闭 Standalone 目标发布目录。 |
-| `notifications_enabled` | 默认 `false`。即使在 Standalone 模式下，未显式设为 `true` 前不会真实外发飞书消息（投递记录为 `suppressed_disabled`）。 |
+| `notifications_enabled` | 不写即可：发不发由每个 Workspace 的飞书页决定，默认不发。写成 `false` 是服务器急停，页面勾了也不发（投递记录为 `suppressed_disabled`），飞书页会写明。 |
 | `internet_probe_targets` | 判断外网是否断开的公网 `IP:端口` 列表，默认 `["223.5.5.5:53", "119.29.29.29:53"]`，另外总会检查飞书和 Lark 本身；只在真实发送通知时使用。全部连不上约 15 秒判为断网：期间不发卡片，恢复稳定 20 秒后每个 Workspace 只发一张汇总卡（断开、恢复、时长、还没恢复的对象）。经代理访问飞书时不启用；设为 `[]` 关闭。 |
 | `prometheus_url` | 回环地址的 Prometheus URL。 |
 | `monitor_infra_target_dir` / `infra_snmp_target_dir` | Standalone 基础设施 ICMP 与 SNMP `file_sd` 输出目录（必须互不重叠且不与 V1 重叠）。 |
@@ -185,6 +185,7 @@ sudo /opt/monitor-v2/current/deploy/rollback.sh --level data --backup <备份目
 
 - `--level program` 在**停服前**先对现有库执行只读 `schema-check`，若当前 schema 高于目标版本则当场拒绝而不中断在服进程。
 - `--level data` 在**停服前**完成 `backup-verify`、向同文件系统兄弟临时目录隔离 `backup-restore` 以及 `schema-check`；全部通过后才停服，并将现用 `monitor.db*` 完整移入 `/var/lib/monitor-v2/pre-rollback-<时间>/`（绝不删除）后再切换。
+- 从备份恢复的数据先不往飞书发：旧数据里可能勾着发送。到飞书页点“开始发送”后才恢复，重启不影响。
 
 ## 10. 卸载
 

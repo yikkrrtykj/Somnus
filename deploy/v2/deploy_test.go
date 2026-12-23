@@ -422,7 +422,6 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 	for _, want := range []string{
 		`"deploy_mode": "standalone"`,
 		`"shadow_mode": false`,
-		`"notifications_enabled": false`,
 		`"prometheus_url": "http://` + promListen + `"`,
 		`"monitor_custom_target_dir"`,
 		`"monitor_player_target_dir"`,
@@ -432,6 +431,10 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 		if !strings.Contains(cfgText, want) {
 			t.Fatalf("standalone config missing %s:\n%s", want, cfgText)
 		}
+	}
+	// Sending is switched on the Feishu page, not in this file.
+	if strings.Contains(cfgText, "notifications_enabled") {
+		t.Fatalf("standalone config carries a notification switch:\n%s", cfgText)
 	}
 	if strings.Contains(cfgText, "infra_ap_target_dir") {
 		t.Fatalf("standalone config must keep AP auto-publication off:\n%s", cfgText)

@@ -1,23 +1,22 @@
 import { useTranslation } from "react-i18next";
-import { Send } from "lucide-react";
 import { ErrorText } from "@/components/ErrorText";
-import { roleFor, useSession } from "@/lib/session";
+import {
+  deliveryTone,
+  FeishuNotice,
+  FeishuTest,
+  useDeliveryError,
+} from "@/components/FeishuSending";
 import { cn } from "@/lib/utils";
 import {
   useAlerts,
   useDeliveries,
-  useNotifyTest,
   type AlertEvent,
-  type NotificationDelivery,
 } from "@/live/alerts";
 import { fmtStampDateTime } from "../format";
 import { Panel } from "../ui";
 
-// V2.0-E E3: alert events (open first) and Feishu deliveries. Shadow mode
-// is shown as a banner: nothing is ever sent while it is on.
-
-const btn =
-  "inline-flex h-7 items-center gap-1 rounded border border-bg-3 bg-bg-2 px-2 text-xs text-slate-200 hover:bg-bg-3 disabled:opacity-50";
+// V2.0-E E3: alert events (open first) and Feishu deliveries. A
+// banner says when the server itself sends nothing.
 
 const eventTone = (e: AlertEvent) =>
   e.resolved_at
@@ -28,79 +27,22 @@ const eventTone = (e: AlertEvent) =>
       ? "text-state-degraded"
       : "text-state-critical";
 
-const deliveryTone: Record<NotificationDelivery["state"], string> = {
-  sent: "text-state-normal",
-  pending: "text-state-degraded",
-  sending: "text-state-degraded",
-  failed: "text-state-critical",
-  uncertain: "text-state-degraded",
-  suppressed_shadow: "text-slate-400",
-  suppressed_disabled: "text-slate-400",
-  suppressed_lifecycle: "text-slate-400",
-  suppressed_target_changed: "text-slate-400",
-};
-
 export function AlertsPanel({ ws }: { ws?: string }) {
   const { t, i18n } = useTranslation();
-  const session = useSession();
-  const role = roleFor(session.data, ws);
-  const canTest = role === "admin" || role === "operator";
   const alerts = useAlerts(ws);
   const deliveries = useDeliveries(ws);
-  const test = useNotifyTest(ws);
-  const shadow =
-    alerts.data?.status.shadow_mode ?? deliveries.data?.shadow_mode;
-  const code = (c: string | null) => {
-    if (!c) return "";
-    const k = `alerts.error.${c}`;
-    if (i18n.exists(k)) return t(k as "alerts.error.timeout");
-    // Feishu answered with an HTTP status (http_429, http_502 …).
-    const http = /^http_(\d{3})$/.exec(c);
-    return http ? t("alerts.error.http", { status: http[1] }) : c;
-  };
+  const code = useDeliveryError();
   const events = alerts.data?.events ?? [];
   const open = events.filter((e) => !e.resolved_at);
   return (
     <Panel
       testId="alerts-panel"
       title={t("alerts.title")}
-      extra={
-        canTest ? (
-          <button
-            type="button"
-            className={btn}
-            data-testid="notify-test"
-            disabled={test.isPending || !ws}
-            onClick={() => test.mutate()}
-          >
-            <Send className="h-3.5 w-3.5" aria-hidden />
-            {t("alerts.test")}
-          </button>
-        ) : null
-      }
+      extra={<FeishuTest ws={ws} />}
     >
       <div className="space-y-2 text-xs">
-        {shadow ? (
-          <p
-            className="rounded border border-state-degraded/40 bg-state-degraded/10 px-2 py-1 text-state-degraded"
-            data-testid="alerts-shadow"
-          >
-            {t("alerts.shadow")}
-          </p>
-        ) : null}
-        <ErrorText error={alerts.error ?? test.error} />
-        {test.data ? (
-          <p
-            data-testid="notify-test-result"
-            data-state={test.data.state}
-            className={deliveryTone[test.data.state]}
-          >
-            {t("alerts.testResult", {
-              state: t(`alerts.delivery.${test.data.state}`),
-            })}
-            {test.data.last_error ? ` · ${code(test.data.last_error)}` : ""}
-          </p>
-        ) : null}
+        <FeishuNotice ws={ws} />
+        <ErrorText error={alerts.error} />
         <div
           className="flex flex-wrap gap-3 text-slate-400"
           data-testid="alerts-summary"

@@ -6865,6 +6865,82 @@
         ]
       }
     },
+    "/api/v2/workspaces/{ws}/notifications/resume": {
+      "post": {
+        "operationId": "resumeNotifications",
+        "description": "Confirms that an instance running on restored data may send to Feishu again (audited). Without restored data it changes nothing.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "sending": {
+                          "$ref": "#/components/schemas/NotificationSending"
+                        }
+                      },
+                      "additionalProperties": false,
+                      "required": [
+                        "sending"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "instance.workspace.manage",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/v2/workspaces/{ws}/notifications/test": {
       "post": {
         "operationId": "testNotification",
@@ -13321,6 +13397,16 @@
           }
         },
         "additionalProperties": false
+      },
+      "NotificationSending": {
+        "type": "string",
+        "enum": [
+          "on",
+          "shadow",
+          "disabled",
+          "held"
+        ],
+        "description": "on, or why the instance sends nothing whatever its Workspaces say: shadow (config.json shadow_mode), disabled (config.json notifications_enabled false), held (restored data, not confirmed yet)"
       }
     },
     "responses": {

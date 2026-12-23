@@ -529,7 +529,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
           {mod === "credentials" ? <CredentialsForm body={formBody} /> : null}
           {mod === "layout" ? linkCard(t("config.mod.layout"), t("config.form.layoutNote", { layout: layoutName }), "stage", "config-layout-link") : null}
           {mod === "import" ? linkCard(t("config.mod.import"), null, "import", "config-import-link") : null}
-          {draft && mod === "feishu" && feishuDraft ? <NotifyForm draft={feishuDraft} onPatch={updateFeishu} webhook={notifyWebhook} setWebhook={setNotifyWebhook} sign={notifySign} setSign={setNotifySign} /> : null}
+          {draft && mod === "feishu" && feishuDraft ? <NotifyForm ws={ws} draft={feishuDraft} onPatch={updateFeishu} webhook={notifyWebhook} setWebhook={setNotifyWebhook} sign={notifySign} setSign={setNotifySign} /> : null}
           {draft && mod === "feishu" && botDraft ? <FeishuBotForm draft={botDraft} onPatch={updateBot} secret={botSecret} setSecret={setBotSecret} /> : null}
           {draft && mod === "dhcp" ? (
             <>

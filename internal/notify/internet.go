@@ -55,6 +55,7 @@ type InternetWatch struct {
 	Dial func(ctx context.Context, target string) error
 
 	mu        sync.Mutex
+	idle      bool // nobody sends: no connections are made
 	seenUp    bool
 	fails     int
 	failSince time.Time
@@ -80,7 +81,7 @@ func NewInternetWatch(targets []string) *InternetWatch {
 		all = append(all, host+":443")
 	}
 	d := &net.Dialer{Timeout: internetTimeout}
-	return &InternetWatch{Targets: all, Dial: func(ctx context.Context, target string) error {
+	return &InternetWatch{Targets: all, idle: true, Dial: func(ctx context.Context, target string) error {
 		c, err := d.DialContext(ctx, "tcp", target)
 		if err == nil {
 			_ = c.Close()
@@ -94,18 +95,40 @@ func (w *InternetWatch) Run(ctx context.Context) {
 	t := time.NewTicker(internetEvery)
 	defer t.Stop()
 	for {
-		at := time.Now()
-		ok := w.probe(ctx)
-		if ctx.Err() != nil {
-			return
+		if w.wanted() {
+			at := time.Now()
+			ok := w.probe(ctx)
+			if ctx.Err() != nil {
+				return
+			}
+			w.observe(ok, at)
 		}
-		w.observe(ok, at)
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		}
 	}
+}
+
+func (w *InternetWatch) wanted() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return !w.idle
+}
+
+// use starts or stops the probing: it is needed only while cards are sent.
+// Stopping forgets what was seen. A nil watch ignores it.
+func (w *InternetWatch) use(on bool) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !on && !w.idle {
+		w.seenUp, w.fails, w.down, w.okSince = false, 0, false, time.Time{}
+	}
+	w.idle = !on
 }
 
 func (w *InternetWatch) probe(ctx context.Context) bool {

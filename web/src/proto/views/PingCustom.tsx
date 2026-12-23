@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Pencil, Trash2 } from "lucide-react";
 import { ErrorText } from "@/components/ErrorText";
@@ -31,8 +31,19 @@ export function useCanAdd(ws: string | undefined): boolean {
   return r === "admin" || r === "operator";
 }
 
-export function CustomForm({ ws, row, onClose }: { ws: string; row?: CustomRow; onClose: () => void }) {
+export function CustomForm({ ws, row: opened, onClose }: { ws: string; row?: CustomRow; onClose: () => void }) {
   const { t } = useTranslation();
+  // What the form was opened with: a change somebody else makes meanwhile is
+  // a conflict, not silently overwritten with what was typed here.
+  const [row] = useState(opened);
+  // An answer that comes after the form was left closes no other form.
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   const [name, setName] = useState(row?.name ?? "");
   const [address, setAddress] = useState(row?.address ?? "");
   const [busy, setBusy] = useState(false);
@@ -44,7 +55,7 @@ export function CustomForm({ ws, row, onClose }: { ws: string; row?: CustomRow; 
     setError(null);
     try {
       await f();
-      onClose();
+      if (alive.current) onClose();
     } catch (e) {
       setError(e);
       setBusy(false);

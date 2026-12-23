@@ -21,7 +21,9 @@ import (
 
 // V2.0-E E3 / E-R03: alert evaluation and Feishu delivery. Shadow mode and
 // NotificationsEnabled=false are hard bans: the service gets Refuse{} and no
-// HTTP client is created.
+// HTTP client is created. Otherwise each Workspace's own switch decides,
+// which is off until ticked on the page. Restored data brings its switches
+// along, so nothing is sent on it until a person says so (resumeSending).
 func (a *App) newNotify() {
 	var tr notify.Transport = notify.Refuse{}
 	if !a.Config.ShadowMode && a.Config.NotificationsEnabled {
@@ -53,6 +55,25 @@ func (a *App) newNotify() {
 			}
 		},
 	}
+}
+
+// holdRestored keeps an instance on restored data from sending.
+func (a *App) holdRestored(ctx context.Context) error {
+	restored, err := a.Store.Restored(ctx)
+	if restored {
+		a.Notify.Held.Store(true)
+		a.Logger.Warn("this data was restored from a backup: Feishu sends nothing until sending is resumed on the Feishu page")
+	}
+	return err
+}
+
+// resumeSending is the person's word that this instance may send.
+func (a *App) resumeSending(ctx context.Context) error {
+	if err := a.Store.ConfirmRestored(ctx); err != nil {
+		return err
+	}
+	a.Notify.Held.Store(false)
+	return nil
 }
 
 func (a *App) notifyLifecycle(ctx context.Context, ws string) (notify.LifecycleInfo, error) {
