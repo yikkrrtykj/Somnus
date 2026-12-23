@@ -145,15 +145,11 @@ export function SwitchesForm({ ws, applied, ...p }: FormProps & { ws: string; ap
   );
 }
 
-// The servers of the event screen, in its order. A device of an older
-// configuration that is only pinged is listed below them until it is
-// removed; new ones are added on the Ping page.
+// The servers of the event screen, in its order.
 function ServersBox(p: FormProps) {
   const { t } = useTranslation();
-  const all = serverRows(p.body);
-  const rows = all.filter((r) => r.game);
-  const others = all.filter((r) => !r.game);
-  const set = (next: ServerRow[], rest = others) => p.patch([], setServerRows(p.body, [...next, ...rest]));
+  const rows = serverRows(p.body);
+  const set = (next: ServerRow[]) => p.patch([], setServerRows(p.body, next));
   const change = (i: number, v: Partial<ServerRow>) => set(rows.map((r, j) => (j === i ? { ...r, ...v } : r)));
   const move = (i: number, by: number) => {
     const next = [...rows];
@@ -189,28 +185,12 @@ function ServersBox(p: FormProps) {
           type="button"
           className="inline-flex h-8 items-center gap-1 rounded border border-bg-3 px-2.5 text-xs text-slate-300 hover:bg-bg-2 disabled:opacity-50"
           disabled={p.disabled}
-          onClick={() => set([...rows, { name: "", address: "", game: true }])}
+          onClick={() => set([...rows, { name: "", address: "" }])}
           data-testid="form-server-list-add"
         >
           <Plus className="h-3.5 w-3.5" aria-hidden />
           {t("config.sv.add")}
         </button>
-        {others.length ? (
-          <div className="pt-4" data-testid="form-other-list" data-rows={others.length}>
-            <p className="pb-1 text-xs text-slate-400">{t("config.sv.others")}</p>
-            <ul>
-              {others.map((r, i) => (
-                <li key={i} className="flex items-baseline gap-3 text-sm" data-testid={`form-other-list-row-${i}`}>
-                  <span className="w-36 truncate text-slate-100">{r.name || r.address}</span>
-                  {r.name ? <span className="tabular-nums text-slate-400">{r.address}</span> : null}
-                  <button type="button" className={cn(icon, "hover:text-state-critical")} disabled={p.disabled} onClick={() => set(rows, others.filter((_, j) => j !== i))} aria-label={t("config.form.remove")} title={t("config.form.remove")} data-testid={`form-other-list-${i}-remove`}>
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
       </div>
     </div>
   );

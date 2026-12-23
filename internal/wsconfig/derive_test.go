@@ -100,10 +100,10 @@ func TestWrittenEntriesWin(t *testing.T) {
 		vip + ":FW@10.0.0.254 " + vip + ":FW-1@10.0.0.252 " + infra.GatewayJob("isp_gateway") + ":ISP-A@203.0.113.1"; p != want {
 		t.Errorf("pings\n got %s\nwant %s", p, want)
 	}
-	// A target only in the Ping list stays off the infrastructure screens.
+	// A server written only in the Ping list is a server like any other.
 	g, _ = derived(t, `{"credentials":{},"targets":[],"allowed_cidrs":[]}`, `{"gateways":[],"resources":[]}`, `{"targets":[{"job":"infra-srv-ping","address":"10.0.0.99"}],"custom":{}}`, nil)
-	if g != "" {
-		t.Errorf("a Ping target became a gateway: %s", g)
+	if g != "server:10.0.0.99@10.0.0.99" {
+		t.Errorf("a server of the Ping list: %q", g)
 	}
 }
 
@@ -145,15 +145,13 @@ func TestThresholdsAreSetOnce(t *testing.T) {
 }
 
 // Only what the firewall and the lines add by themselves may stay silent
-// without being called down; a pinged device that is no server is shown
-// with the devices added on the Ping page.
+// without being called down.
 func TestDerivedPingMarks(t *testing.T) {
 	inf := `{"isp":{"auto_discovery":false,"discovery_targets":[],"wan_keywords":[],"lines":[{"name":"ISP-A","gateway":"203.0.113.1"},{"name":"ISP-B","gateway":"203.0.113.9"}]},
 		"firewall":{"name":"FW","vip":"10.0.0.254","ha_mode":"none","units":[]},
 		"gateways":[{"name":"Game","kind":"server","address":"10.0.0.80"}],"resources":[]}`
 	mw := ping.WorkspaceFile{Targets: []ping.TargetFile{
 		{Job: "infra-srv-ping", Address: "10.0.0.80", Name: "Game"},
-		{Job: "infra-srv-ping", Address: "10.0.0.200", Name: "NAS"},
 		{Job: infra.GatewayJob("isp_gateway"), Address: "203.0.113.1", Name: "ISP-A"},
 	}}
 	wsconfig.DerivePings(&mw, json.RawMessage(deriveSwitches), json.RawMessage(inf), nil)
@@ -161,20 +159,14 @@ func TestDerivedPingMarks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var auto, other []string
+	var auto []string
 	for _, x := range c.Targets {
 		if x.Auto {
 			auto = append(auto, x.Address)
 		}
-		if x.Other {
-			other = append(other, x.Address)
-		}
 	}
 	if got := strings.Join(auto, " "); got != "10.0.0.254 203.0.113.9" {
 		t.Errorf("auto %q", got)
-	}
-	if got := strings.Join(other, " "); got != "10.0.0.200" {
-		t.Errorf("other %q", got)
 	}
 }
 

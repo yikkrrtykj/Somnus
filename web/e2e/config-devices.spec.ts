@@ -99,23 +99,18 @@ test("an imported configuration: shown once, unchanged until edited, removed eve
   expect(split.collection.discovery).toEqual({ ranges: ["10.0.2.0/24"], stage_ranges: ["10.0.0.10-40"], credential: "v1-snmp" });
 });
 
-test("servers: game servers first, every other pinged device below, nothing twice and nothing hidden", () => {
+test("servers: one list in screen order, one written only for Ping is in it, removed from both lists", () => {
   const rows = serverRows(imported);
-  expect(rows.map((r) => `${r.game ? "game" : "other"} ${r.name} ${r.address}`)).toEqual(["game GS-1 198.51.100.10", "other NAS 10.0.0.200"]);
-  // Saved as it is, nothing changes.
-  const same = clone(setServerRows(imported, rows));
-  expect(same.infra.gateways.length).toBe(6);
-  expect(same.monitor.targets.length).toBe(7);
-  // Another device is pinged but never on the event screen.
-  const both = clone(setServerRows(imported, [{ ...rows[1]!, game: true }, { ...rows[0]!, game: false }, { name: "Printer", address: "10.0.0.201", game: false }]));
-  expect(both.infra.gateways.filter((g: Any) => g.kind === "server").map((g: Any) => g.address)).toEqual(["10.0.0.200"]);
-  expect(both.monitor.targets.filter((p: Any) => p.job === "infra-srv-ping").map((p: Any) => p.address)).toEqual(["10.0.0.200", "198.51.100.10", "10.0.0.201"]);
-  // Removed: from both lists.
-  expect(JSON.stringify(setServerRows(imported, [])).includes("198.51.100.10")).toBe(false);
-  // An old gateway or Ping entry of a device no page has any more.
-  const stray = clone(imported);
-  stray.infra.isp.lines = [];
-  expect(serverRows(stray).map((r) => r.address)).toEqual(["198.51.100.10", "203.0.113.1", "10.0.0.200"]);
+  expect(rows.map((r) => `${r.name} ${r.address}`)).toEqual(["GS-1 198.51.100.10", "NAS 10.0.0.200"]);
+  // The other devices are not touched, and nothing is pinged twice.
+  const servers = (b: Any) => [b.infra.gateways.filter((g: Any) => g.kind === "server"), b.monitor.targets.filter((p: Any) => p.job === "infra-srv-ping")].map((l) => l.map((x: Any) => x.address));
+  const swapped = clone(setServerRows(imported, [rows[1]!, rows[0]!, { name: "GS-2", address: "198.51.100.11" }]));
+  expect(servers(swapped)).toEqual([["10.0.0.200", "198.51.100.10", "198.51.100.11"], ["10.0.0.200", "198.51.100.10"]]);
+  expect(swapped.infra.gateways.length).toBe(8);
+  expect(swapped.monitor.targets.length).toBe(7);
+  // Another address: the entry under the old one goes.
+  expect(servers(clone(setServerRows(imported, [{ ...rows[0]!, address: "198.51.100.12" }])))).toEqual([["198.51.100.12"], []]);
+  expect(servers(clone(setServerRows(imported, [])))).toEqual([[], []]);
 });
 
 test("firewall and lines: the address is typed once, entries under the old one go", () => {

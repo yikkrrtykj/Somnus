@@ -40,12 +40,9 @@ type TargetFile struct {
 	// Stage: a switch configured or found as a stage switch, whatever its
 	// name says (set by the runtime, never read from a file).
 	Stage bool `json:"-"`
-	// Auto: pinged only because the firewall or a line names the address;
-	// Other: a device of the server job that is no server (a printer): the
-	// Ping page groups it with the devices added there. Both are set when
-	// the configuration is loaded, never read from a file.
-	Auto  bool `json:"-"`
-	Other bool `json:"-"`
+	// Auto: pinged only because the firewall or a line names the address
+	// (set when the configuration is loaded, never read from a file).
+	Auto bool `json:"-"`
 }
 
 // CustomFile configures custom Ping targets (B3-2).

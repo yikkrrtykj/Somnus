@@ -281,9 +281,7 @@ test("Ping: V1 groups and 5/4/1 columns, compare at most 4, real states, lost vs
     expect(tpl).toBe(cols);
     await noOverflow(page, false);
     if (size === "1080p") {
-      // The log server is only pinged, no server of the event: it is with
-      // the devices added on the Ping page.
-      for (const g of ["Core", "FW", "ISP", "Stage", "Custom"]) await expect(page.getByTestId(`ping-section-${g}`)).toBeVisible();
+      for (const g of ["Core", "FW", "ISP", "Stage", "Server"]) await expect(page.getByTestId(`ping-section-${g}`)).toBeVisible();
       // Players are on the event view, not on the Ping wall.
       await expect(page.locator("[data-testid^=ping-card-player-ping]")).toHaveCount(0);
       await expect(page.getByTestId(`ping-card-${key("log-server")}`)).toHaveAttribute("data-reading", "lost");

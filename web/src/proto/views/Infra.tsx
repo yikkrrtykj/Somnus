@@ -5,7 +5,7 @@ import { useEnum } from "../enum";
 import { ErrorText } from "@/components/ErrorText";
 import { ArrowDownLeft, ArrowUpRight, Wifi } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { DEVICE_GROUPS, align, dash, ifState, isInfraDevice, neverAnswered, okValue, pingState, reachState, resState, verdictState, type BCResult, type DeviceResources, type Gateway, type InfraView as InfraBody, type PingResult, type PingView, type WanLine } from "@/live/infra";
+import { DEVICE_GROUPS, align, dash, ifState, neverAnswered, okValue, pingState, reachState, resState, verdictState, type BCResult, type DeviceResources, type Gateway, type InfraView as InfraBody, type PingResult, type PingView, type WanLine } from "@/live/infra";
 import { domainView, useLive, useNow } from "@/live/live";
 import type { State } from "@/live/state";
 import { Chart } from "../Chart";
@@ -117,9 +117,7 @@ function WanPanel({ line, gateway }: { line: WanLine; gateway?: Gateway }) {
 // One device as monitored: its Ping (V1 overview tiles), its SNMP
 // resources and the gateways probing its address, merged (VB-15: a device
 // is shown once). Tier from the Ping group (core, distribution, stage
-// access, servers; a pinged device of an older configuration, now in the
-// "custom" group, stays with the servers); devices with resources but no
-// Ping are "other".
+// access, servers); devices with resources but no Ping are "other".
 export interface DeviceRow {
   key: string;
   id: string;
@@ -131,7 +129,7 @@ export interface DeviceRow {
   gateways: Gateway[];
 }
 
-const TIER_OF: Record<string, DeviceRow["tier"]> = { core: "core", distribution: "distribution", stage: "access", firewall_vip: "firewall", firewall_unit: "firewall", server: "server", custom: "server" };
+const TIER_OF: Record<string, DeviceRow["tier"]> = { core: "core", distribution: "distribution", stage: "access", firewall_vip: "firewall", firewall_unit: "firewall", server: "server" };
 
 export function deviceRows(ping?: PingView, s?: InfraBody["snapshot"]): DeviceRow[] {
   const resources = s?.resources ?? [];
@@ -139,7 +137,7 @@ export function deviceRows(ping?: PingView, s?: InfraBody["snapshot"]): DeviceRo
   const rows: DeviceRow[] = [];
   const usedRes = new Set<string>();
   const usedGw = new Set<string>();
-  const targets = (ping?.targets ?? []).filter(isInfraDevice);
+  const targets = (ping?.targets ?? []).filter((p) => DEVICE_GROUPS.includes(p.group));
   targets.sort((a, b) => DEVICE_GROUPS.indexOf(a.group) - DEVICE_GROUPS.indexOf(b.group) || a.name.localeCompare(b.name, undefined, { numeric: true }));
   for (const p of targets) {
     const res = resources.find((r) => (p.device_id && r.device_id === p.device_id) || (p.address && r.address === p.address));

@@ -227,7 +227,7 @@ test("RC.4 H5: twelve configuration changes, measured on the real binary", async
   };
   r = await measure("7 添加服务器 IP", "L2", infraEdit([...INFRA.gateways, { name: "GS-M", kind: "server", address: "198.51.100.77" }]), async (p) => (await p.getByTestId("screen-servers").count()) > 0 && (await p.getByTestId("screen-servers").innerText()).includes("GS-M"));
   expect(r.target_files_changed).toBe(false); // infra probes are not player targets
-  r = await measure("8 删除服务器 IP", "L2", infraEdit([...INFRA.gateways]), async (p) => (await p.getByTestId("screen-servers").count()) === 0);
+  r = await measure("8 删除服务器 IP", "L2", infraEdit([...INFRA.gateways]), async (p) => !(await p.getByTestId("screen-band").innerText()).includes("GS-M"));
   r = await measure("9 修改 ISP 配置", "L2", infraEdit([...INFRA.gateways], { lines: [{ ...INFRA.isp.lines[0], name: "ISP-A" }, { name: "ISP-B2", role: "standby" }] } as typeof INFRA.isp), async (p) => (await p.getByTestId("screen-band").innerText()).includes("ISP-B2"));
   await infraEdit([...INFRA.gateways])();
 

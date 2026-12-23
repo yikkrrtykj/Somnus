@@ -280,13 +280,11 @@ export function follow(before: Obj, after: Obj): Obj {
   return out;
 }
 
-// ---- Servers and other devices -----------------------------------------------
+// ---- Servers ---------------------------------------------------------------
 
 export interface ServerRow {
   name: string;
   address: string;
-  // game: on the event screen; else only pinged and alerted.
-  game: boolean;
   // The entries behind the row.
   gateway?: Obj;
   ping?: Obj;
@@ -294,74 +292,29 @@ export interface ServerRow {
 
 const SERVER_JOB = "infra-srv-ping";
 
-// What the other pages answer for.
-function shownElsewhere(body: Obj): { gateway: (g: Obj) => boolean; ping: (p: Obj) => boolean } {
-  const fw = new Set(firewallAddresses(body));
-  const lines = new Set(list(obj(obj(body.infra).isp).lines).map((l) => str(l.gateway)));
-  const switches = listedSwitches(body);
-  return {
-    gateway: (g) => {
-      const kind = str(g.kind);
-      const a = str(g.address);
-      if (kind === "remote") return true; // the Remote OB page
-      if (GATEWAY_ROLE[kind]) return switches.has(a);
-      return kind.startsWith("firewall_") ? fw.has(a) : kind === "isp_gateway" ? lines.has(a) : false;
-    },
-    ping: (p) => {
-      const job = str(p.job);
-      const a = str(p.address);
-      if (PING_ROLE[job]) return switches.has(a);
-      return job.startsWith("infra-fw") ? fw.has(a) : job === "infra-isp-ping" ? lines.has(a) : false;
-    },
-  };
-}
-
-const GATEWAY_JOB: Record<string, string> = { server: SERVER_JOB, firewall_vip: "infra-fw-ping", firewall_unit: "infra-fw-unit-ping", isp_gateway: "infra-isp-ping" };
-
-// The game servers in screen order, then every device that no other page
-// shows: nothing pinged is hidden.
+// The servers in screen order. One written only in the Ping section is a
+// server like any other (wsconfig/derive.go).
 export function serverRows(body: Obj): ServerRow[] {
   const { gateways, pings } = parts(body);
-  const elsewhere = shownElsewhere(body);
-  const used = new Set<Obj>();
-  const row = (g: Obj): ServerRow => {
-    const ping = pings.find((p) => !used.has(p) && str(p.address) !== "" && str(p.address) === str(g.address) && p.job === GATEWAY_JOB[str(g.kind)]);
-    if (ping) used.add(ping);
-    return { name: str(g.name), address: str(g.address), game: g.kind === "server", gateway: g, ping };
-  };
-  const shown = gateways.filter((g) => !elsewhere.gateway(g));
-  const rows = [...shown.filter((g) => g.kind === "server"), ...shown.filter((g) => g.kind !== "server")].map(row);
-  for (const p of pings) if (!used.has(p) && !elsewhere.ping(p)) rows.push({ name: str(p.name), address: str(p.address), game: false, ping: p });
-  return rows;
+  const targets = pings.filter((p) => p.job === SERVER_JOB);
+  const rows: ServerRow[] = gateways
+    .filter((g) => g.kind === "server")
+    .map((g) => ({ name: str(g.name), address: str(g.address), gateway: g, ping: targets.find((p) => str(p.address) !== "" && p.address === g.address) }));
+  const used = new Set(rows.map((r) => r.ping));
+  return [...rows, ...targets.filter((p) => !used.has(p)).map((p) => ({ name: str(p.name) || str(p.address), address: str(p.address), ping: p }))];
 }
 
-const named = (o: Obj, r: ServerRow): Obj => {
-  const next: Obj = { ...o, address: r.address, name: r.name };
-  if (!r.name && !("kind" in o)) delete next.name;
-  return next;
-};
-
 export function setServerRows(body: Obj, rows: ServerRow[]): Obj {
-  const before = serverRows(body);
-  const mine = new Set(before.flatMap((r) => [r.gateway, r.ping]).filter(Boolean));
   const out = withSections(body);
   const { gateways, pings } = parts(body);
-  const nextGateways: Obj[] = [];
-  const nextPings: Obj[] = [];
-  for (const r of rows) {
-    const wasGame = r.gateway?.kind === "server";
-    if (r.game) {
-      nextGateways.push(named(wasGame ? (r.gateway as Obj) : { kind: "server" }, r));
-      // Its own Ping entry follows it; without one the server pings it.
-      if (r.ping && r.ping.job === SERVER_JOB && str(r.ping.address) === r.address) nextPings.push(named(r.ping, r));
-    } else {
-      if (r.gateway && !wasGame) nextGateways.push(named(r.gateway, r));
-      if (r.ping || !r.gateway || wasGame) nextPings.push(named(r.ping ?? { job: SERVER_JOB }, r));
-    }
-  }
+  const named = (o: Obj, r: ServerRow): Obj => ({ ...o, address: r.address, name: r.name });
   return {
     ...out,
-    infra: { ...obj(out.infra), gateways: [...gateways.filter((g) => !mine.has(g)), ...nextGateways] },
-    monitor: { ...obj(out.monitor), targets: [...pings.filter((p) => !mine.has(p)), ...nextPings] },
+    infra: { ...obj(out.infra), gateways: [...gateways.filter((g) => g.kind !== "server"), ...rows.map((r) => named(r.gateway ?? { kind: "server" }, r))] },
+    // Its own Ping entry follows it; without one the server pings it.
+    monitor: {
+      ...obj(out.monitor),
+      targets: [...pings.filter((p) => p.job !== SERVER_JOB), ...rows.flatMap((r) => (r.ping && str(r.ping.address) === r.address ? [named(r.ping, r)] : []))],
+    },
   };
 }

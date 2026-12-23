@@ -522,7 +522,7 @@ func sameConfig(a, b Config) bool {
 func configDigest(c Config) string {
 	s := c.WorkspaceID + "|" + strconv.FormatFloat(c.LossPct, 'g', -1, 64) + "|" + strconv.FormatFloat(c.RTTMs, 'g', -1, 64) + "|" + c.ThresholdSource
 	for _, t := range c.Targets {
-		s += "|t:" + t.ID + "," + t.Job + "," + t.Address + "," + t.Name + "," + strconv.FormatBool(t.Stage) + strconv.FormatBool(t.Other)
+		s += "|t:" + t.ID + "," + t.Job + "," + t.Address + "," + t.Name + "," + strconv.FormatBool(t.Stage)
 	}
 	for _, t := range c.StageTerms {
 		s += "|s:" + t
@@ -1216,9 +1216,6 @@ func (r *Runtime) configured(cfg Config) []Target {
 		group := j.Group
 		if j.Group == GroupDistribution && (t.Stage || IsStage(name, cfg.StageTerms)) {
 			group = GroupStage
-		}
-		if t.Other {
-			group = GroupCustom
 		}
 		out = append(out, Target{Key: t.Job + "|" + t.Address, ID: t.ID, Job: t.Job, Category: j.Category, Group: group, Name: name,
 			Address: t.Address, Origin: OriginConfigured, Scope: "ok"})

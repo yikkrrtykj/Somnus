@@ -106,8 +106,9 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 - ISP 线路的网关进入 `gateways` 和 Ping 目标；防火墙 VIP、成员和 `gateways` 里的服务器进入 Ping 目标。
 - 核心交换机开了 `fdb` 就一定读 ARP，否则找不到有线选手的 IP。
 - 监控段的 `loss_pct` / `rtt_ms` 同时用作 `icmp` 门槛；`icmp` 自己写了的以它为准。
-- 已经写出的条目优先，键仍是 `<job>|<address>`：V1 导入和以前的配置运行目标不变，历史和告警不重新开始，同一设备不会 Ping 两次。
-- `kind=remote` 的网关由自定义 Ping 测量，不自动补。以前只写在 Ping 目标里的设备（如打印机）照常 Ping、告警和上基础设施大屏，在 Ping 页归“自定义”组；新的在 Ping 页添加。
+- 已经写出的条目优先，键仍是 `<job>|<address>`：V1 导入的运行目标不变，同一设备不会 Ping 两次。
+- `kind=remote` 的网关由自定义 Ping 测量，不自动补。只写在 Ping 目标里的服务器（`infra-srv-ping`）同样进入 `gateways`。打印机、外网 DNS 等在 Ping 页添加。V1 里没有名称、只用来 Ping 的 ISP 行，导入后也在 Ping 页（停用，核对后启用）。
+- 只有一个地址的防火墙：`ha_mode` 为 `none`，填 VIP，不用填成员。
 - 自动补的防火墙和 ISP 网关，从来没有回过 Ping 的不算不通：状态为 `unknown`，原因 `never_answered`，不计入健康汇总，不告警，页面写“不回 Ping”。回过一次后再断，照常不通和告警；回过的记在数据目录的 `ping_answered.json`，重启和重新应用后仍有效（`internal/infra/answered.go`）。配置里写出的条目不受影响。
 - 飞书确认删除一台交换机时，它的 Ping 目标一起删除。
 

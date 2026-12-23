@@ -218,9 +218,6 @@ export function align(series: (InfraPoint[] | null | undefined)[]): { t: number[
 }
 
 // The V1 overview device Ping groups: network devices and servers.
-export const DEVICE_GROUPS = ["core", "distribution", "stage", "firewall_vip", "firewall_unit", "server", "custom"];
-// The devices of the infrastructure pages: also a pinged device of an older
-// configuration, but not one added on the Ping page.
-export const isInfraDevice = (p: PingResult): boolean => DEVICE_GROUPS.includes(p.group) && p.job !== "custom-ping";
+export const DEVICE_GROUPS = ["core", "distribution", "stage", "firewall_vip", "firewall_unit", "server"];
 
 export const dash = (s?: string | null) => (s ? s : "—");
