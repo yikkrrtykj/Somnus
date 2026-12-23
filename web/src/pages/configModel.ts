@@ -252,7 +252,7 @@ export function problems(body: Obj, secrets: Secrets): Problem[] {
   names(tunnels, "tunnel", "remoteOb");
   tunnels.forEach((r, i) => {
     if (!INTERFACE.test(str(r.interface))) bad(`tunnel.${i}.interface`, "remoteOb", "tunnelIf", str(r.interface) ? "interface" : "empty");
-    if (!isAddress(str(r.target))) bad(`tunnel.${i}.name`, "remoteOb", undefined, "firewallFirst");
+    if (!str(r.target)) bad(`tunnel.${i}.name`, "remoteOb", undefined, "firewallFirst");
     ip(`tunnel.${i}.peer`, "remoteOb", "peer", r.peer, true);
   });
 

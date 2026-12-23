@@ -299,7 +299,7 @@ const enUS: Messages = {
     tryLogin: "Try the login",
     applyFirst: "Works after save and apply.",
     loginOk: "The login works",
-    unifiNote: "As in V1: a read-only account",
+    unifiNote: "A read-only account",
     sitesLabel: "Sites, with commas",
     sitesAll: "All",
     unifiOk: "The login works: {{n}} APs",

@@ -299,7 +299,7 @@ const zhCN = {
     tryLogin: "试一下能不能登录",
     applyFirst: "保存并应用以后才能试。",
     loginOk: "能登录",
-    unifiNote: "和 V1 一样，填一个只读账号",
+    unifiNote: "填一个只读账号",
     sitesLabel: "站点，多个用逗号分开",
     sitesAll: "全部",
     unifiOk: "能登录，读到 {{n}} 台 AP",
