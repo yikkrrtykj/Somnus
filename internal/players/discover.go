@@ -32,9 +32,11 @@ type SeatPortMeta struct {
 
 // DiscoverResult is the combined static + wired ARP/FDB + wireless scan input to Build.
 type DiscoverResult struct {
-	Static       []Entry
-	Wired        []Entry
-	Wireless     []Entry
+	Static   []Entry
+	Wired    []Entry
+	Wireless []Entry
+	// Guests are the other devices in the wireless ranges.
+	Guests       []Guest
 	MACs         map[netip.Addr]string
 	SeatPorts    map[SeatKey]SeatPort
 	SeatPortMeta map[SeatKey]SeatPortMeta
@@ -211,7 +213,12 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 	// claimed by more than one distinct MAC.
 	ipMAC := make(map[string]string, len(arpRows))
 	conflictingIP := map[string]bool{}
+	// own are the gateways' own addresses in the ranges.
+	own := map[string]bool{}
 	for _, r := range arpRows {
+		if r.Own {
+			own[r.IP] = true
+		}
 		if !r.Confirmed || r.Incomplete || r.Truncated || r.ObservedAt.After(now.Add(time.Minute)) {
 			continue
 		}
@@ -454,8 +461,17 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 			if sk, ok := macToSeat[mac]; ok {
 				res.Wireless = append(res.Wireless, found(cand, Entry{Team: sk.Team, Seat: sk.Seat, Network: NetworkWireless, Source: "wireless_scan"}))
 				res.EarliestExp = minExp(res.EarliestExp, cand.obsAt.Add(arpMaxAge))
+				delete(wirelessByMAC, mac)
 			}
 		}
+		for mac, cs := range wirelessByMAC {
+			for _, cand := range cs {
+				if !staticIPs[cand.ipStr] && !own[cand.ipStr] {
+					res.Guests = append(res.Guests, Guest{Address: cand.ipStr, MAC: mac, SeenAt: cand.obsAt})
+				}
+			}
+		}
+		res.Guests = sortGuests(res.Guests)
 	}
 
 	sortEntries(res.Wired)
