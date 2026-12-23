@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import cytoscape, { type Core } from "cytoscape";
 import { Crosshair, Maximize2, Minus, Plus, X } from "lucide-react";
-import { ACCENT, INK, STATE } from "@/lib/palette";
+import { ACCENT, DOWN, INK, STATE, UP } from "@/lib/palette";
 import { cn } from "@/lib/utils";
 import { flatten, windowOf, useHistory } from "@/live/history";
 import { dash, okValue, pingState, type InfraView } from "@/live/infra";
@@ -10,7 +10,7 @@ import { businessGraph, staleLink, type BizGraph } from "@/live/businessTopo";
 import { domainView, useLive, useNow } from "@/live/live";
 import { statusOf } from "@/live/tournament";
 import { COL_GAP, FAN_STEP, ISOLATED, layeredPositions, naturalCompare, NODE_H, NODE_W, portLabelOffsets, portLines, tierRows } from "@/live/topoLayout";
-import { useInspector, type InspectorPort, type TopoEdge, type TopoPublished } from "@/live/topology";
+import { perSecond, portStatus, useInspector, usePortTraffic, type InspectorPort, type TopoEdge, type TopoPublished } from "@/live/topology";
 import { Chart } from "../Chart";
 import { fmtBps, fmtDateTime, fmtDuration, fmtMs, fmtPct } from "../format";
 import { setParam, useHashRoute, useTime } from "../time";
@@ -36,12 +36,43 @@ function Row({ k, v, testId }: { k: string; v: React.ReactNode; testId?: string 
   );
 }
 
-function PortInspector({ p }: { p: InspectorPort }) {
+// The traffic of a port over the selected time (15 minutes unless changed).
+function PortTraffic({ ws, device, port }: { ws?: string; device: string; port: string }) {
+  const { t } = useTranslation();
+  const time = useTime();
+  const q = usePortTraffic(ws, device, port, time.range, time.now);
+  const h = q.data;
+  return (
+    <div className="mt-2" data-testid="inspector-port-traffic">
+      <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">{t("proto.topo.traffic")}</h4>
+      {h && h.t.length ? (
+        <Chart
+          testId="inspector-port-chart"
+          t={h.t}
+          range={[h.from, h.to]}
+          unit="bps"
+          height={130}
+          series={[
+            { label: t("proto.infra.rx"), color: DOWN, values: h.in },
+            { label: t("proto.infra.tx"), color: UP, values: h.out },
+          ]}
+        />
+      ) : (
+        <p className="text-xs text-slate-400">{q.isLoading ? t("common.loading") : t("proto.topo.noTraffic")}</p>
+      )}
+    </div>
+  );
+}
+
+function PortInspector({ ws, device, p }: { ws?: string; device: string; p: InspectorPort }) {
   const { t, i18n } = useTranslation();
   const en = useEnum();
   const l = p.live;
   const util = l && (l.in_utilization !== null || l.out_utilization !== null) ? Math.max(l.in_utilization ?? 0, l.out_utilization ?? 0) * 100 : null;
-  const status = l?.status ?? p.operational.status;
+  const status = portStatus(p);
+  const errors = perSecond(l?.in_errors_per_s, l?.out_errors_per_s);
+  const discards = perSecond(l?.in_discards_per_s, l?.out_discards_per_s);
+  const rate = (v: number | null) => (v === null ? "—" : t("proto.topo.perSecond", { n: v > 0 && v < 0.1 ? "<0.1" : +v.toFixed(1) }));
   return (
     <dl data-testid="inspector-port">
       <Row k={t("proto.topo.port")} v={p.name} />
@@ -50,10 +81,11 @@ function PortInspector({ p }: { p: InspectorPort }) {
       <Row k={t("proto.infra.tx")} v={fmtBps(l?.out_bps)} />
       <Row k={t("proto.infra.capacity")} v={fmtBps(l?.capacity_bps)} />
       <Row k={t("proto.infra.utilization")} v={fmtPct(util, 1)} />
-      <Row k={t("proto.topo.errors")} v={dash(p.operational.errors)} />
-      <Row k={t("proto.topo.discards")} v={dash(p.operational.discards)} />
+      <Row k={t("proto.topo.errors")} v={rate(errors)} testId="inspector-port-errors" />
+      <Row k={t("proto.topo.discards")} v={rate(discards)} />
       <Row k={t("proto.topo.sampleAt")} v={at(l?.sampled_at ?? p.operational.sampled_at, i18n.language)} testId="inspector-port-sample" />
       <Row k={t("proto.topo.validity")} v={l?.validity ? en("validity", l.validity) : en("reason", p.operational.reason)} />
+      <PortTraffic ws={ws} device={device} port={p.id} />
       <h4 className="mt-2 text-xs font-semibold uppercase tracking-wide text-slate-400">{t("proto.topo.evidence")}</h4>
       <Row k={t("proto.topo.portId")} v={p.id} />
       <Row k={t("proto.topo.ifIndex")} v={p.if_index?.if_index ?? "—"} />
@@ -77,7 +109,7 @@ function NodeInspector({ ws, id, portId }: { ws?: string; id: string; portId: st
   const f = useMemo(() => flatten(hist.data?.series[0]), [hist.data]);
   if (!d) return <DataState status={statusOf(q)} testId="inspector-state" />;
   const port = portId ? d.ports?.find((p) => p.id === portId) : undefined;
-  if (port) return <PortInspector p={port} />;
+  if (port) return <PortInspector ws={ws} device={id} p={port} />;
   const r = d.infra?.resources;
   const up = okValue(r?.uptime_seconds);
   const cpu = okValue(r?.cpu_percent);
@@ -115,7 +147,7 @@ function NodeInspector({ ws, id, portId }: { ws?: string; id: string; portId: st
                 <button type="button" className="flex w-full justify-between gap-2 rounded px-1 text-left hover:bg-bg-2" onClick={() => setParam("port", p.id)}>
                   <span className="truncate text-slate-200">{p.name}</span>
                   <span className="tabular-nums text-slate-400">
-                    {en("port", p.live?.status ?? p.operational.status)} · {fmtBps(p.live?.in_bps)} / {fmtBps(p.live?.out_bps)}
+                    {en("port", portStatus(p))} · {fmtBps(p.live?.in_bps)} / {fmtBps(p.live?.out_bps)}
                   </span>
                 </button>
               </li>

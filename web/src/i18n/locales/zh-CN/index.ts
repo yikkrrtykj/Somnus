@@ -1140,6 +1140,9 @@ const zhCN = {
       bootEpoch: "启动时刻",
       bindingFrom: "绑定起始",
       snapshotAt: "快照 {{time}}",
+      traffic: "流量",
+      noTraffic: "这段时间没有流量数据",
+      perSecond: "{{n}} 个/秒",
     },
     control: {
       tabs: {
