@@ -14,7 +14,7 @@ import { domainView, useLive, useNow } from "@/live/live";
 import { mergeTeamNames, parseTeamNames } from "@/live/teamNames";
 import { TimeProvider } from "@/proto/time";
 import { TournamentScreen } from "@/proto/views/Bigscreen";
-import { cores, followCore, secretSet, setFirewall, setStage, setTunnelRows, setVLANs, stageOf, tunnelRows, withPlayers } from "./configModel";
+import { cores, followCore, linesWithoutBandwidth, secretSet, setFirewall, setStage, setTunnelRows, setVLANs, stageOf, tunnelRows, withPlayers } from "./configModel";
 import { communityState, follow, isAddress, lineRows, listedSwitches, serverRows, setFirewallVIP, setLineRows, setLineSearch, setServerRows, setSwitches, span, splitAddresses, switchEntries, type SwitchRole } from "./devices";
 import { CATEGORIES, categoriesOn } from "./feishu";
 import { Bad, Box, Check, CheckAt, Field, Fold, ListAt, Pick, PickAt, Row, Rows, Sec, SecretBox, TextAt, button, useForm } from "./form";
@@ -83,7 +83,7 @@ export function EventPage() {
               ["en-US", "English"],
             ]}
           />
-          <PickAt id="timezone" path={["basics", "timezone"]} label={t("config.field.timezone")} w="sm:w-48" options={[["", t("config.zoneServer")], ...[...new Set([...(zone ? [zone] : []), ...ZONES])].map((z): [string, string] => [z, z])]} />
+          <PickAt id="timezone" path={["basics", "timezone"]} label={t("config.field.timezone")} w="sm:w-48" options={[["", t("config.zoneDefault")], ...[...new Set([...(zone ? [zone] : []), ...ZONES])].filter((z) => z !== "Asia/Shanghai" || z === zone).map((z): [string, string] => [z, z])]} />
         </Row>
       </Sec>
       <StagePart />
@@ -291,6 +291,8 @@ export function WanPage() {
   const lines = lineRows(body);
   const setLines = (rows: Obj[]) => set(setLineRows(body, rows));
   const others = arr(getAt(body, ["infra", "isp", "capacity"])).findIndex((c) => c.isp === "*");
+  const quiet = linesWithoutBandwidth(body);
+  const unlimited = quiet.names.length ? t("config.noBandwidth", { names: quiet.names.join(t("config.listSep")) }) : quiet.found ? t("config.noBandwidthFound") : "";
   const tunnels = tunnelRows(body);
   const names = [...new Set([...lines.map((l) => str(l.name)), ...tunnels.map((r) => str(r.configured_isp))])].filter(Boolean);
   const elsewhere = tunnels.some((r) => str(r.target) && r.target !== vip);
@@ -353,6 +355,11 @@ export function WanPage() {
           add={t("config.addLine")}
           fresh={() => ({ name: "" })}
         />
+        {unlimited ? (
+          <p className="text-sm text-state-degraded" data-testid="cfg-lines-no-bandwidth">
+            {unlimited}
+          </p>
+        ) : null}
         {others >= 0 ? (
           <Row>
             <TextAt id="others.down" path={["infra", "isp", "capacity", others, "down_mbps"]} label={t("config.othersDown")} half number />

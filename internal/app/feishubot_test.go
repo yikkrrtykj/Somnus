@@ -253,6 +253,16 @@ func TestBotRunnerKeepsBotWhenConfigReadFails(t *testing.T) {
 	if len(apis) != 1 || len(apis[0].replies) != 1 {
 		t.Fatalf("a failed read rebuilt the bot (%d clients) or lost the command (%q)", len(apis), apis[0].replies)
 	}
+	// The inspection card follows the Workspace's zone, also when only the
+	// zone changed: the bot is not rebuilt for it.
+	if got := r.zone(r.bots["ev"]); got != time.UTC {
+		t.Fatalf("no zone set: %v", got)
+	}
+	agg.Basics.Timezone = "Asia/Tbilisi"
+	r.tick(ctx)
+	if got := r.zone(r.bots["ev"]); got.String() != "Asia/Tbilisi" || len(apis) != 1 {
+		t.Fatalf("zone %v, %d clients", got, len(apis))
+	}
 	readErr = apperr.New(apperr.CodeNotFound, "workspace not found")
 	r.tick(ctx)
 	if len(r.bots) != 0 {

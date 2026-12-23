@@ -109,7 +109,7 @@ type Message struct {
 	Detail    map[string]string
 	Mentions  []string
 	Language  string // zh-CN (default) or en-US
-	// Timezone is the IANA zone of the card's times (empty: server local).
+	// Timezone is the IANA zone of the card's times (empty: DefaultTimezone).
 	Timezone string
 	Shadow   bool
 	// Burst makes this a summary card of several alerts (burst.go).
@@ -223,13 +223,24 @@ func ValidMention(m string) bool { return mentionPattern.MatchString(m) }
 
 // cardTime formats t as V1 does (%Y-%m-%d %H:%M:%S) in the Workspace zone.
 func cardTime(t time.Time, zone string) string {
-	loc := time.Local
+	return t.In(Location(zone)).Format("2006-01-02 15:04:05")
+}
+
+// DefaultTimezone is the zone of card times when a Workspace names none (V1
+// ran in it). Never the server's own: a fresh Linux server is often on UTC,
+// and nobody reading a card can tell.
+const DefaultTimezone = "Asia/Shanghai"
+
+var defaultLocation = time.FixedZone("CST", 8*60*60)
+
+// Location returns the zone named by a Workspace, or the default one.
+func Location(zone string) *time.Location {
 	if zone != "" {
 		if l, err := time.LoadLocation(zone); err == nil {
-			loc = l
+			return l
 		}
 	}
-	return t.In(loc).Format("2006-01-02 15:04:05")
+	return defaultLocation
 }
 
 // cardDuration is V1's duration text: N 秒 / N 分 N 秒 / N 小时 N 分.

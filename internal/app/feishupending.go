@@ -421,7 +421,7 @@ func (r *botRunner) checkPending(ctx context.Context, ws string, s *botState) {
 			continue
 		}
 		d := pendingDevices(ws, []pendingEntry{p})[0]
-		if err := s.api.Send(c, chat, feishubot.PendingCard(d, p.DryRun, s.lang, s.event, now, r.loc)); err != nil {
+		if err := s.api.Send(c, chat, feishubot.PendingCard(d, p.DryRun, s.lang, s.event, now, r.zone(s))); err != nil {
 			if ctx.Err() == nil {
 				r.warn("feishu bot: sending a pending deletion card failed", "workspace", ws, "error", err.Error())
 			}
@@ -469,17 +469,17 @@ func (r *botRunner) handleCard(ctx context.Context, a feishubot.CardAction) map[
 		lang, event, chat, deleteAs, api = s.lang, s.event, s.chat, s.deleteAs, s.api
 	}
 	r.mu.Unlock()
-	now := r.now()
+	now, loc := r.now(), r.zone(s)
 	expired := feishubot.PendingNote(lang, feishubot.NoteExpired)
 	if !ok || r.pending == nil {
-		return feishubot.PendingResponse(feishubot.OutcomeFailed, "", expired, lang, event, now, r.loc)
+		return feishubot.PendingResponse(feishubot.OutcomeFailed, "", expired, lang, event, now, loc)
 	}
 	p, claimed := r.pending.claim(ws, key, token, action == feishubot.ActionDelete)
 	switch claimed {
 	case claimExpired:
-		return feishubot.PendingResponse(feishubot.OutcomeFailed, "", expired, lang, event, now, r.loc)
+		return feishubot.PendingResponse(feishubot.OutcomeFailed, "", expired, lang, event, now, loc)
 	case claimBusy:
-		return feishubot.PendingResponse(feishubot.OutcomeFailed, "", feishubot.PendingNote(lang, feishubot.NoteDeleting), lang, event, now, r.loc)
+		return feishubot.PendingResponse(feishubot.OutcomeFailed, "", feishubot.PendingNote(lang, feishubot.NoteDeleting), lang, event, now, loc)
 	}
 	// The mode is the one the pressed card promised.
 	dry := p.DryRun
@@ -492,7 +492,7 @@ func (r *botRunner) handleCard(ctx context.Context, a feishubot.CardAction) map[
 	if action == feishubot.ActionKeep {
 		r.pending.settle(ws, key, token, true, now)
 		r.warn("feishu bot: pending deletion kept", "workspace", ws, "address", p.Address, "operator", a.Operator)
-		return feishubot.PendingResponse(feishubot.OutcomeKept, device, "", lang, event, now, r.loc)
+		return feishubot.PendingResponse(feishubot.OutcomeKept, device, "", lang, event, now, loc)
 	}
 	// V1: a switch that is back online is never deleted, and a real
 	// deletion needs current proof that it is still down.
@@ -503,10 +503,10 @@ func (r *botRunner) handleCard(ctx context.Context, a feishubot.CardAction) map[
 	switch {
 	case state == pingUpNow:
 		r.pending.settle(ws, key, token, true, now)
-		return feishubot.PendingResponse(feishubot.OutcomeFailed, device, feishubot.PendingNote(lang, feishubot.NoteOnlineAgain, device), lang, event, now, r.loc)
+		return feishubot.PendingResponse(feishubot.OutcomeFailed, device, feishubot.PendingNote(lang, feishubot.NoteOnlineAgain, device), lang, event, now, loc)
 	case state != pingDownNow && !dry:
 		r.pending.release(ws, key, token)
-		return feishubot.PendingResponse(feishubot.OutcomeFailed, device, feishubot.PendingNote(lang, feishubot.NoteUnconfirmed, device), lang, event, now, r.loc)
+		return feishubot.PendingResponse(feishubot.OutcomeFailed, device, feishubot.PendingNote(lang, feishubot.NoteUnconfirmed, device), lang, event, now, loc)
 	}
 	type result struct {
 		outcome, msg string
@@ -538,7 +538,7 @@ func (r *botRunner) handleCard(ctx context.Context, a feishubot.CardAction) map[
 	defer wait.Stop()
 	select {
 	case res := <-done:
-		return feishubot.PendingResponse(res.outcome, device, res.msg, lang, event, r.now(), r.loc)
+		return feishubot.PendingResponse(res.outcome, device, res.msg, lang, event, r.now(), loc)
 	case <-wait.C:
 	case <-ctx.Done():
 	}
@@ -551,9 +551,9 @@ func (r *botRunner) handleCard(ctx context.Context, a feishubot.CardAction) map[
 		}
 		c, cancel := context.WithTimeout(context.Background(), botTickTimeout)
 		defer cancel()
-		if err := api.Send(c, chat, feishubot.PendingResult(res.outcome, device, res.msg, lang, event, r.now(), r.loc)); err != nil {
+		if err := api.Send(c, chat, feishubot.PendingResult(res.outcome, device, res.msg, lang, event, r.now(), loc)); err != nil {
 			r.warn("feishu bot: sending a deletion result failed", "workspace", ws, "error", err.Error())
 		}
 	}()
-	return feishubot.PendingResponse(feishubot.OutcomeBusy, device, "", lang, event, r.now(), r.loc)
+	return feishubot.PendingResponse(feishubot.OutcomeBusy, device, "", lang, event, r.now(), loc)
 }

@@ -31,7 +31,7 @@ type Channel struct {
 	Language   string
 	EventName  string
 	// Timezone is the IANA zone the card shows times in (Basics); empty
-	// uses the server's local zone.
+	// uses DefaultTimezone.
 	Timezone string
 	Rules    Rules
 }
