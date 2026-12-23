@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { api, requestKey } from "@/lib/api";
 import { roleFor, useSession } from "@/lib/session";
 import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ErrorText";
@@ -58,10 +58,6 @@ type DisplayChange = { team_names?: Record<string, string>; stage_groups?: numbe
 
 const FINAL = new Set(["applied", "recovered", "failed", "recovery_failed"]);
 
-function newKey(): string {
-  return `display-${crypto.randomUUID()}`;
-}
-
 // The display path: the server builds the candidate from the active
 // revision with only these fields and refuses anything that is not
 // display-only.
@@ -73,7 +69,7 @@ function useDisplayApply(ws: string) {
     // confirmed it (a position change waits for the players' next view).
     mutationFn: async (change: DisplayChange) => {
       const active = await api<Active>("GET", base);
-      const r = await api<DisplayResult>("POST", `${base}/display`, { expected_revision: active.revision.revision, request_key: newKey(), ...change });
+      const r = await api<DisplayResult>("POST", `${base}/display`, { expected_revision: active.revision.revision, request_key: requestKey("display"), ...change });
       let op = r.operation;
       for (let i = 0; op && !FINAL.has(op.state) && i < 60; i++) {
         await new Promise((ok) => setTimeout(ok, 500));

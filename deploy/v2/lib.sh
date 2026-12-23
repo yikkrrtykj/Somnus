@@ -10,7 +10,8 @@ DATA_DIR="${DATA_DIR:-/var/lib/monitor-v2}"
 SERVICE_USER="${SERVICE_USER:-monitor-v2}"
 UNIT_NAME="${UNIT_NAME:-monitor-v2.service}"
 UNIT_DIR="${UNIT_DIR:-/etc/systemd/system}"
-LISTEN="${LISTEN:-127.0.0.1:8080}"
+# Web address of the console. Empty: the mode's default (default_listen).
+LISTEN="${LISTEN:-}"
 PROM_LISTEN="${PROM_LISTEN:-127.0.0.1:19090}"
 BLACKBOX_LISTEN="${BLACKBOX_LISTEN:-127.0.0.1:19115}"
 SNMP_LISTEN="${SNMP_LISTEN:-127.0.0.1:19116}"
@@ -243,6 +244,185 @@ monitor_cmd() {
   run_monitor_bin "$bin" "" "$@"
 }
 
+# Standalone serves the venue LAN on V1's port, so the same address works
+# after the change-over (V1 and V2 never share a server in Standalone).
+# Shadow runs beside V1 and stays on loopback.
+default_listen() {
+  if [ "$1" = "standalone" ]; then
+    printf '0.0.0.0:8088\n'
+  else
+    printf '127.0.0.1:8080\n'
+  fi
+}
+
+listen_host() {
+  local host
+  host="${1%:*}"
+  host="${host#[}"
+  printf '%s\n' "${host%]}"
+}
+
+listen_port() {
+  printf '%s\n' "${1##*:}"
+}
+
+is_loopback_listen() {
+  case "$(listen_host "$1")" in
+    127.*|::1) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# check_listen MODE ADDR refuses an address the program would reject, before
+# anything is written or stopped. The package's own program has the last word,
+# so a saved address always starts.
+check_listen() {
+  local mode addr port probe shadow out
+  mode="$1"
+  addr="$2"
+  port="$(listen_port "$addr")"
+  case "$addr" in
+    *[!0-9A-Fa-f.:]*)
+      case "$addr" in
+        \[*\]:*) ;;
+        *) die "--listen must be IP:port, for example 0.0.0.0:8088 (got ${addr})" ;;
+      esac
+      ;;
+    *:*) ;;
+    *) die "--listen must be IP:port, for example 0.0.0.0:8088 (got ${addr})" ;;
+  esac
+  case "$port" in
+    ''|*[!0-9]*) die "--listen must be IP:port, for example 0.0.0.0:8088 (got ${addr})" ;;
+  esac
+  [ -n "$(listen_host "$addr")" ] || die "--listen must be IP:port, for example 0.0.0.0:8088 (got ${addr})"
+  if [ "$mode" != "standalone" ] && ! is_loopback_listen "$addr"; then
+    die "shadow mode listens on loopback only (got --listen ${addr}); use --mode standalone to serve the LAN"
+  fi
+  shadow=true
+  [ "$mode" != "standalone" ] || shadow=false
+  probe="$(mktemp -d)"
+  register_temp_path "$probe"
+  printf '{"deploy_mode": "%s", "shadow_mode": %s, "listen": "%s"}\n' "$mode" "$shadow" "$addr" >"${probe}/config.json"
+  # The database path does not exist: only the configuration is checked.
+  out="$(MONITOR_LISTEN='' MONITOR_DATA_DIR="${probe}/absent" "${PKG}/bin/monitor" schema-check -allow-missing -config "${probe}/config.json" 2>&1)" ||
+    die "--listen ${addr} is not usable: ${out}"
+}
+
+# local_addr ADDR is where this host reaches a listener: a wildcard address
+# is reached over loopback.
+local_addr() {
+  case "$(listen_host "$1")" in
+    0.0.0.0) printf '127.0.0.1:%s\n' "$(listen_port "$1")" ;;
+    ::) printf '[::1]:%s\n' "$(listen_port "$1")" ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+
+# require_free_port ADDR: V1 left running on 8088 would answer the readiness
+# check in V2's place, so an occupied port stops the operation early.
+require_free_port() {
+  local addr host port
+  if [ "$USE_SYSTEMD" = "0" ] || [ "$DRY_RUN" = "1" ]; then
+    return 0
+  fi
+  addr="$(local_addr "$1")"
+  host="$(listen_host "$addr")"
+  port="$(listen_port "$addr")"
+  # shellcheck disable=SC2016
+  if timeout 2 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$host" "$port" 2>/dev/null; then
+    die "port ${port} is already in use (is V1 still running?). Stop that program, or choose another port with --listen 0.0.0.0:<port>"
+  fi
+}
+
+# set_config_listen CONFIG ADDR changes only the listen address and keeps the
+# file's owner and mode.
+set_config_listen() {
+  local cfg addr tmp
+  cfg="$1"
+  addr="$2"
+  tmp="${cfg}.listen.$$"
+  cp -p -- "$cfg" "$tmp"
+  if json_string_field "$cfg" "listen" >/dev/null; then
+    sed "s|\(\"listen\"[[:space:]]*:[[:space:]]*\)\"[^\"]*\"|\1\"$(sed_escape "$addr")\"|" "$cfg" >"$tmp"
+  else
+    sed "0,/{/s|{|{\n  \"listen\": \"$(sed_escape "$addr")\",|" "$cfg" >"$tmp"
+  fi
+  mv -f -- "$tmp" "$cfg"
+}
+
+# lan_addresses prints this host's IPv4 addresses on real networks, the one
+# of the default route first. Container and VM bridges are left out.
+lan_addresses() {
+  local all primary
+  if ! command -v ip >/dev/null 2>&1; then
+    hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+){3}$' || true
+    return 0
+  fi
+  primary="$(ip -4 route show default 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n1 || true)"
+  all="$(ip -4 -o addr show scope global up 2>/dev/null |
+    awk '$2 !~ /^(docker|br-|veth|virbr|cni|flannel|cali|lxc|podman)/ { sub(/\/.*/, "", $4); print $2, $4 }' || true)"
+  {
+    printf '%s\n' "$all" | awk -v d="$primary" 'd != "" && $1 == d { print $2 }'
+    printf '%s\n' "$all" | awk -v d="$primary" '$1 != d && NF == 2 { print $2 }'
+  }
+}
+
+is_private_ipv4() {
+  case "$1" in
+    10.*|192.168.*|169.254.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# print_open_hint tells the operator which address to open. It only prints:
+# firewall rules are the operator's.
+print_open_hint() {
+  local addr host port ip first public
+  addr="$(effective_listen)"
+  host="$(listen_host "$addr")"
+  port="$(listen_port "$addr")"
+  if is_loopback_listen "$addr"; then
+    printf '\n[monitor-v2] 网页地址 / Open: http://%s （只有这台服务器自己能打开 / this server only）\n' "$addr"
+    if [ "$(installed_deploy_mode)" = "standalone" ]; then
+      printf '[monitor-v2] 让别的电脑也能打开 / To serve the LAN:\n'
+      printf '    sudo %s/current/deploy/install.sh --mode standalone --listen 0.0.0.0:8088\n' "$(p "$PREFIX")"
+    fi
+    return 0
+  fi
+  printf '\n[monitor-v2] 网页地址 / Open:\n'
+  first=""
+  public=""
+  case "$host" in
+    0.0.0.0|::)
+      while IFS= read -r ip; do
+        [ -n "$ip" ] || continue
+        [ -n "$first" ] || first="$ip"
+        is_private_ipv4 "$ip" || public="$ip"
+        printf '    http://%s:%s\n' "$ip" "$port"
+      done < <(lan_addresses)
+      [ -n "$first" ] || printf '    http://<服务器IP / server IP>:%s\n' "$port"
+      ;;
+    *)
+      printf '    http://%s\n' "$addr"
+      case "$host" in *:*) ;; *) is_private_ipv4 "$host" || public="$host" ;; esac
+      ;;
+  esac
+  printf '[monitor-v2] 网页没有加密，只在现场内网用 / Plain HTTP: use it on the venue LAN only.\n'
+  if [ -n "$public" ]; then
+    printf '[monitor-v2] 注意 / WARNING: %s 是公网地址，请用防火墙挡住外网访问 %s 端口 / public address: block port %s from the Internet.\n' "$public" "$port" "$port"
+  fi
+  [ "$DRY_RUN" = "0" ] && [ -z "$ROOT" ] || return 0
+  if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1 &&
+    ! firewall-cmd --query-port="${port}/tcp" >/dev/null 2>&1; then
+    printf '[monitor-v2] 防火墙开着，没看到这个端口的放行规则，别的电脑打不开时运行 / Firewall is on without a rule for this port; if other computers cannot open it:\n'
+    printf '    sudo firewall-cmd --permanent --add-port=%s/tcp && sudo firewall-cmd --reload\n' "$port"
+  elif command -v ufw >/dev/null 2>&1 && LC_ALL=C ufw status 2>/dev/null | grep -q '^Status: active' &&
+    ! LC_ALL=C ufw status 2>/dev/null | grep -Eq "^${port}(/tcp)?[[:space:]]+ALLOW"; then
+    printf '[monitor-v2] 防火墙开着，没看到这个端口的放行规则，别的电脑打不开时运行 / Firewall is on without a rule for this port; if other computers cannot open it:\n'
+    printf '    sudo ufw allow %s/tcp\n' "$port"
+  fi
+}
+
 resolve_package() {
   if [ -z "$PKG" ] && [ -x "${LIB_DIR}/../bin/monitor" ] && [ -f "${LIB_DIR}/../SHA256SUMS" ]; then
     PKG="$(cd "${LIB_DIR}/.." && pwd)"
@@ -463,7 +643,8 @@ effective_listen() {
       return 0
     fi
   fi
-  printf '%s\n' "$LISTEN"
+  # The program's own default when the file names no address.
+  printf '127.0.0.1:18090\n'
 }
 
 effective_prom_listen() {
@@ -545,7 +726,7 @@ wait_http_url() {
 wait_ready() {
   local timeout addr
   timeout="${1:-60}"
-  addr="$(effective_listen)"
+  addr="$(local_addr "$(effective_listen)")"
   wait_http_url "http://${addr}/readyz" "$timeout"
 }
 

@@ -437,6 +437,16 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 	if strings.Contains(cfgText, "notifications_enabled") {
 		t.Fatalf("standalone config carries a notification switch:\n%s", cfgText)
 	}
+	// The console serves the venue LAN on V1's port; everything behind it
+	// stays on loopback.
+	if !strings.Contains(cfgText, `"listen": "0.0.0.0:8088"`) {
+		t.Fatalf("standalone install does not serve the LAN:\n%s", cfgText)
+	}
+	for _, name := range []string{"monitor-v2-prometheus.service", "monitor-v2-blackbox.service", "monitor-v2-snmp-exporter.service"} {
+		if unit := read(t, filepath.Join(unitDir, name)); !strings.Contains(unit, "--web.listen-address=127.0.0.1:") {
+			t.Fatalf("%s is not bound to loopback:\n%s", name, unit)
+		}
+	}
 	// E-R01: every installed file must load with the real parsers. rc.1
 	// wrote monitor.json as {"workspaces": []}, which the monitor rejected on
 	// every reload, and shipped without the collection runtime, so infra

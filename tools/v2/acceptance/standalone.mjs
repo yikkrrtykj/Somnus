@@ -7,7 +7,7 @@
 //   node standalone.mjs <phase>     phases: unconfigured | configure | verify | browser
 //
 // Environment (all loopback / local):
-//   ACC_BASE           V2 base URL                    (http://127.0.0.1:8080)
+//   ACC_BASE           V2 base URL                    (http://127.0.0.1:8088)
 //   ACC_PROM           Prometheus base URL            (http://127.0.0.1:19090)
 //   ACC_PASSWORD_FILE  admin password file (required)
 //   ACC_WS             Workspace id                   (acc)
@@ -28,7 +28,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 const env = (k, d) => process.env[k] ?? d;
-const BASE = env("ACC_BASE", "http://127.0.0.1:8080");
+const BASE = env("ACC_BASE", "http://127.0.0.1:8088");
 const PROM = env("ACC_PROM", "http://127.0.0.1:19090");
 const WS = env("ACC_WS", "acc");
 const ETC = env("ACC_ETC", "/etc/monitor-v2");
