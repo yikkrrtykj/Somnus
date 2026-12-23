@@ -470,12 +470,16 @@ func (c Collector) ifmib(ctx context.Context, s *Session, r *Report) {
 
 // lag resolves each port's aggregate from dot3ad, PAgP and ifStack. When
 // the sources name different parents the port gets none (evidence gap).
+// A member that is down is attached to nothing in those tables; the LACP
+// admin key, which is its configuration, still names its aggregate (V1
+// lag_ownership.py), so a broken member does not look like one taken out.
 func (c Collector) lag(ctx context.Context, s *Session, r *Report) {
 	isLAG := map[int]bool{}
 	for _, itf := range r.Interfaces {
 		isLAG[itf.IfIndex] = identity.ClassifyPort(itf.Type, itf.Name) == identity.PortLAG
 	}
 	t := walkColumns(ctx, s, 0, oidDot3adAttachedAggID, oidPagpGroupIfIndex)
+	keys := walkColumns(ctx, s, 0, oidDot3adAggAdminKey, oidDot3adPortAdminKey)
 	st := walkColumns(ctx, s, 0, oidIfStackStatus)
 	if st.status != SectionComplete && st.status != SectionEmpty {
 		t.status, t.err = worst(t.status, st.status), firstErr(t.err, st.err)
@@ -512,6 +516,31 @@ func (c Collector) lag(ctx context.Context, s *Session, r *Report) {
 		// ifStackStatus active(1): higher layer o[0] over lower layer o[1].
 		if n, ok := intOf(row[0]); ok && n == 1 {
 			add(int(o[1]), int(o[0]))
+		}
+	}
+	// Only a key that exactly one aggregate has counts, and only for a port
+	// no other table places. Without the keys nothing is lost: the tables
+	// above stay as they are, so a device without them is not an error.
+	aggOfKey, portKey := map[int]int{}, map[int]int{}
+	for idx, row := range keys.rows {
+		i, ok := singleIndex(idx)
+		if !ok {
+			continue
+		}
+		if k, ok := intOf(row[0]); ok && k > 0 && isLAG[i] {
+			if aggOfKey[k] != 0 {
+				aggOfKey[k] = -1
+			} else {
+				aggOfKey[k] = i
+			}
+		}
+		if k, ok := intOf(row[1]); ok && k > 0 {
+			portKey[i] = k
+		}
+	}
+	for port, k := range portKey {
+		if !isLAG[port] && len(cands[port]) == 0 {
+			add(port, aggOfKey[k])
 		}
 	}
 	resolved := 0
