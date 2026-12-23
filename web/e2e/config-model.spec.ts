@@ -81,6 +81,22 @@ test("a pair of firewalls needs both units; a single one none", () => {
   expect(getAt(setFirewall(setFirewall(onSite(), { name: "" }), { vip: "" }), ["infra", "firewall"])).toBeUndefined();
 });
 
+test("a mistyped firewall address is one fault and loses nothing that was filled in beside it", () => {
+  const b = setTunnelRows(
+    set(setFirewall(onSite(), { ha_mode: "active_standby", units: [{ name: "FW-1", address: "10.0.0.252" }, { name: "FW-2", address: "10.0.0.253" }] }), ["infra", "isp"], {
+      ...(getAt(onSite(), ["infra", "isp"]) as Obj),
+      lines: [{ name: "telecom-1" }],
+      capacity: [{ isp: "telecom-1", down_mbps: 1000, up_mbps: 200, source: "contract" }],
+    }),
+    [{ name: "OB", interface: "tunnel.1", peer: "10.9.0.1" }],
+  );
+  expect(bad(b, { snmp: "x" })).toEqual([]);
+  const wrong = setFirewallVIP(b, "10.0.0.999");
+  expect(bad(wrong, { snmp: "x" })).toEqual(["wan fw.vip ip"]);
+  for (const at of [["infra", "isp", "lines"], ["infra", "isp", "capacity"], ["infra", "firewall", "units"], ["infra", "gateways"]]) expect(getAt(wrong, at)).toEqual(getAt(b, at));
+  expect(setFirewallVIP(wrong, "10.0.0.254")).toEqual(b);
+});
+
 test("VLANs and the DHCP login follow the core switch", () => {
   let b = setVLANs(onSite(), [
     { vlan: 10, name: "Players", target: "10.0.0.1" },

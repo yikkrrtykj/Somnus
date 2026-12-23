@@ -1226,8 +1226,9 @@ func (r *Runtime) configured(cfg Config) []Target {
 	return out
 }
 
-// mayBeAuto: the groups with targets nobody typed (Target.Auto).
-var mayBeAuto = map[string]bool{GroupFirewallVIP: true, GroupFirewallUnit: true, GroupISP: true, GroupAP: true}
+// mayBeAuto: the groups with targets nobody asked to ping (Target.Auto);
+// the far ends of the tunnels are among the servers.
+var mayBeAuto = map[string]bool{GroupFirewallVIP: true, GroupFirewallUnit: true, GroupISP: true, GroupAP: true, GroupServer: true}
 
 // markAnswered records the targets of these groups that answered.
 func (r *Runtime) markAnswered(ws string, results []Result) {
