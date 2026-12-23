@@ -101,7 +101,7 @@ type Service struct {
 	// card sent when it is back; nil: every card is tried at once.
 	Internet *InternetWatch
 
-	// BurstHold is how long a device, AP or player card waits to be joined
+	// BurstHold is how long a device or AP card waits to be joined
 	// with others when many fail together (0: never joined).
 	BurstHold time.Duration
 	// ArrivalQuiet is how long the new device card waits for more devices
@@ -233,7 +233,8 @@ func (s *Service) Stats() Stats {
 
 // RecoverInFlight moves any stale state='sending' deliveries left by an
 // earlier worker (crash/restart) to state='uncertain' so they are never
-// automatically re-sent without operator inspection.
+// automatically re-sent without operator inspection. Cards of a retired
+// category that still wait are dropped.
 func (s *Service) RecoverInFlight(ctx context.Context, now time.Time) (int64, error) {
 	if now.IsZero() {
 		now = time.Now()
@@ -251,7 +252,7 @@ func (s *Service) RecoverInFlight(ctx context.Context, now time.Time) (int64, er
 			return err
 		}
 		recovered, _ = res.RowsAffected()
-		return nil
+		return dropRetired(ctx, tx, now)
 	})
 	if err == nil && recovered > 0 {
 		s.mu.Lock()
@@ -260,6 +261,17 @@ func (s *Service) RecoverInFlight(ctx context.Context, now time.Time) (int64, er
 		s.mu.Unlock()
 	}
 	return recovered, err
+}
+
+// dropRetired ends the waiting cards of retired categories. A summary card
+// that names other devices too goes out without them (burstCard).
+func dropRetired(ctx context.Context, tx *sql.Tx, now time.Time) error {
+	_, err := tx.ExecContext(ctx, `UPDATE notification_deliveries AS d SET state=?, next_attempt_at=NULL, updated_at=?
+		WHERE d.state=? AND d.next_attempt_at IS NOT NULL
+			AND EXISTS (SELECT 1 FROM alert_events e WHERE e.workspace_id=d.workspace_id AND e.id=d.event_id AND e.category=?)
+			AND NOT EXISTS (SELECT 1 FROM json_each(d.payload, '$.Burst.groups') g WHERE json_extract(g.value, '$.class') <> ?)`,
+		DeliverySuppressedDisabled, timefmt.Format(now), DeliveryPending, retiredPlayerPing, retiredPlayerClass)
+	return err
 }
 
 // Run evaluates and dispatches every interval until ctx ends.

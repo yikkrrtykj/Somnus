@@ -9,7 +9,7 @@ import (
 )
 
 func burstSig(class, name string, st Status) Signal {
-	cat := map[string]string{ClassDevice: CategoryInfra, ClassAP: CategoryAPICMP, ClassPlayer: CategoryPlayerPing, ClassISP: CategoryInfra}[class]
+	cat := map[string]string{ClassDevice: CategoryInfra, ClassAP: CategoryAPICMP, ClassISP: CategoryInfra}[class]
 	return Signal{Key: cat + ":" + name, Category: cat, Class: class, Subject: name, Status: st, Detail: map[string]string{DetailAddress: "10.0.0.9"}}
 }
 
@@ -29,7 +29,7 @@ func (r *recorder) texts() []string {
 func burstHarness(t *testing.T) *harness {
 	h := newHarness(t, false)
 	h.svc.BurstHold = BurstHold
-	h.ch.Rules.Classes = map[string]ClassRule{ClassDevice: {}, ClassAP: {}, ClassPlayer: {}, ClassISP: {}}
+	h.ch.Rules.Classes = map[string]ClassRule{ClassDevice: {}, ClassAP: {}, ClassISP: {}}
 	h.ch.Rules.Sustain, h.ch.Rules.Recover = 0, 0
 	return h
 }
@@ -112,7 +112,7 @@ func TestBurstCardRetriedAndFailed(t *testing.T) {
 			h.rec.fail = append(h.rec.fail, &DeliveryError{Code: "dns", Retry: true})
 		}
 		for i := range 30 {
-			h.sigs = append(h.sigs, burstSig(ClassPlayer, fmt.Sprintf("P%02d", i), StatusProblem))
+			h.sigs = append(h.sigs, burstSig(ClassAP, fmt.Sprintf("P%02d", i), StatusProblem))
 		}
 		at := h.ticks(t, t0, 5)
 		if n := h.count(t, `SELECT count(*) FROM notification_deliveries WHERE state='pending'`); n != 30 {
@@ -122,7 +122,7 @@ func TestBurstCardRetriedAndFailed(t *testing.T) {
 		if n := h.count(t, `SELECT count(*) FROM notification_deliveries WHERE state=?`, c.want); n != 30 {
 			t.Fatalf("%s: %d of 30 %s", c.name, n, c.want)
 		}
-		if got := h.rec.texts(); !strings.Contains(got[0], "选手 30") || !strings.Contains(got[0], "P19") || strings.Contains(got[0], "P20") {
+		if got := h.rec.texts(); !strings.Contains(got[0], "AP 30") || !strings.Contains(got[0], "P19") || strings.Contains(got[0], "P20") {
 			t.Fatalf("%s: %q", c.name, got[0])
 		}
 	}
@@ -167,7 +167,7 @@ func TestBacklogIsNotOneBurst(t *testing.T) {
 func TestPruneKeepsTheSummaryItsAlertsWaitFor(t *testing.T) {
 	h := burstHarness(t)
 	for i := range 30 {
-		h.sigs = append(h.sigs, burstSig(ClassPlayer, fmt.Sprintf("P%02d", i), StatusOK))
+		h.sigs = append(h.sigs, burstSig(ClassAP, fmt.Sprintf("P%02d", i), StatusOK))
 	}
 	h.sigs[0].Status = StatusProblem
 	at := h.ticks(t, t0, 1)

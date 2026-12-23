@@ -132,8 +132,6 @@ func TestTimeFromOutageToCard(t *testing.T) {
 		{name: "LAN device", group: ping.GroupStage, every: 2 * sec, down: "设备离线告警", up: "设备上线恢复", worst: 9 * sec, worstUp: 4 * sec},
 		{name: "AP", group: ping.GroupAP, every: 2 * sec, down: "AP 掉线告警", up: "AP 上线恢复", worst: 9 * sec, worstUp: 14 * sec},
 		{name: "ISP line", group: ping.GroupISP, every: sec, down: "外网 ISP 告警", up: "外网 ISP 恢复", worst: 15 * sec, worstUp: 14 * sec},
-		{name: "player", group: ping.GroupPlayer, every: 2 * sec, down: "选手掉线告警", up: "选手上线恢复", worst: 16 * sec, worstUp: 4 * sec,
-			f: wsconfig.Notification{Categories: []string{notify.CategoryPlayerPing}}},
 		{name: "saved 20 s", group: ping.GroupStage, every: 2 * sec, down: "设备离线告警", up: "设备上线恢复", worst: 26 * sec, worstUp: 4 * sec,
 			f: wsconfig.Notification{SustainSeconds: 20}},
 	} {

@@ -148,7 +148,7 @@ The player offline grace (default 300 s, 0–3600) is under **Admin → Event an
 
 ## 5. Alerts, Feishu Safety Fencing, and Uncertain Deliveries
 
-- Alert categories remain strictly separated: infrastructure, player Ping (notifications off by default), AP ICMP, and AP controller.
+- Alert categories remain strictly separated: infrastructure, AP ICMP, and AP controller. A player offline raises no alert and shows on the event screen only.
 - Sustained `sustain` triggers alerts and `recover` clears them; Unknown/Stale never counts as recovery and becomes `withdrawn`.
 - **Bounded concurrency & pre-send fencing**: Deliveries use atomic database lease claiming with crash recovery, bounded workers, pre-send Workspace lifecycle state/generation re-checks (`suppressed_lifecycle`), and SHA-256 webhook target fingerprint verification (`suppressed_target_changed`).
 - **`uncertain` state**: Send timeouts, cancellations, or malformed HTTP 200 responses after writing the request are classified as `uncertain` and are **never automatically retried** to avoid duplicate Feishu messages; operator acknowledgment clears uncertainty, and post-send persistence retries cleanly across transient DB locks.

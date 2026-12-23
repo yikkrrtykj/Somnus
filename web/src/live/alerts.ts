@@ -8,7 +8,7 @@ import { useSignedIn } from "@/lib/session";
 
 export type AlertCategory =
   | "infra"
-  | "player_ping"
+  | "player_ping" // retired: only in events stored before it was
   | "ap_icmp"
   | "ap_controller"
   | "isp_bandwidth"

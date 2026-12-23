@@ -14,7 +14,7 @@ import (
 // Many devices failing together (a room loses power, a trunk is pulled)
 // would fill the group with one card each and can run into Feishu's rate
 // limit. When that is happening (BurstMin of them are failing, or may come
-// back, at the same time) the cards of devices, APs and players wait
+// back, at the same time) the cards of devices and APs wait
 // BurstHold, and BurstMin or more of them are replaced by one summary card.
 // A device that fails alone is told at once. The alerts themselves stay
 // separate in the event list.
@@ -48,7 +48,7 @@ type BurstGroup struct {
 
 // burstClasses in card order. ISP lines and the AP controller are single
 // facts the group must see on their own.
-var burstClasses = []string{ClassDevice, ClassAP, ClassPlayer}
+var burstClasses = []string{ClassDevice, ClassAP}
 
 func burstable(class string) bool {
 	for _, c := range burstClasses {
@@ -246,8 +246,11 @@ func burstMessage(list []burstRow) Message {
 func burstCard(m Message, lang string, t map[string]string) (title string, lines []string) {
 	c, total := t["colon"], 0
 	for _, g := range m.Burst.Groups {
+		cc, known := classCards[lang][g.Class]
+		if !known {
+			continue // a card stored while a retired class existed
+		}
 		total += g.Count
-		cc := classCards[lang][g.Class]
 		names := make([]string, len(g.Names))
 		for i, n := range g.Names {
 			names[i] = escape(n)

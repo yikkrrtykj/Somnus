@@ -148,7 +148,7 @@ sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone --listen 0.0.0.
 
 ## 5. 告警、飞书外发边界与不确定态处理
 
-- 分类独立：基础设施、选手 Ping（默认关闭外发）、AP ICMP、AP 控制器状态互不混同。
+- 分类独立：基础设施、AP ICMP、AP 控制器状态互不混同。选手掉线不告警，仅赛事大屏显示。
 - 持续 `sustain` 触发、`recover` 恢复，Unknown/Stale 不计入恢复并在超限后撤回；Webhook 仅限官方飞书/Lark HTTPS 域名，脱敏展示与审计。
 - **用哪个发**：填了机器人 Webhook 就用 Webhook 发；没填、但打开了飞书应用（App ID、App Secret、群名），告警也由这个应用发到它所在的群，不用另建群机器人。
 - **发送前栅栏与租约调度**：投递调度受并发上限、原子 lease 认领及恢复机制保护；每次真实 HTTP 外发前再次核验 Workspace 生命周期状态/代数（否则标记 `suppressed_lifecycle`）与发送目标（Webhook，或应用加群）的 SHA-256 指纹（变更则标记 `suppressed_target_changed`）。

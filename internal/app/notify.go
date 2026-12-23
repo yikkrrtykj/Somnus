@@ -184,11 +184,10 @@ func channelOf(agg wsconfig.Aggregate, ws string, sealer wsconfig.Sealer) (notif
 }
 
 // alertSignals maps the current Ping, Topology and Infra views of ws to
-// signals. Each category has its own source: player Ping targets
-// (player), AP ICMP targets (ap_icmp), the controller scrape
-// (ap_controller), every other Ping group (infra), the WAN lines
-// (isp_bandwidth, wan_data) and the device resources (device_resource). A
-// result past its valid_until, out of scope or not up/down is unknown.
+// signals. Each category has its own source: AP ICMP targets (ap_icmp), the
+// controller scrape (ap_controller), every other Ping group but the players
+// (infra), the WAN lines (isp_bandwidth, wan_data) and the device resources
+// (device_resource). A result past its valid_until, out of scope or not up/down is unknown.
 func (a *App) alertSignals(ws string, now time.Time) []notify.Signal {
 	var out []notify.Signal
 	if a.Ping != nil {
@@ -235,14 +234,13 @@ func pingSignals(v *ping.View, now time.Time) []notify.Signal {
 	out := make([]notify.Signal, 0, len(v.Targets))
 	for _, r := range v.Targets {
 		// A device added on the Ping page is watched, not alerted on (V1
-		// kept custom Ping out of the device alerts).
-		if r.Origin == ping.OriginCustom {
+		// kept custom Ping out of the device alerts). Players show on the
+		// event screen only.
+		if r.Origin == ping.OriginCustom || r.Group == ping.GroupPlayer {
 			continue
 		}
 		cat, class := notify.CategoryInfra, notify.ClassDevice
 		switch r.Group {
-		case ping.GroupPlayer:
-			cat, class = notify.CategoryPlayerPing, notify.ClassPlayer
 		case ping.GroupAP:
 			cat, class = notify.CategoryAPICMP, notify.ClassAP
 		case ping.GroupISP:
@@ -255,10 +253,6 @@ func pingSignals(v *ping.View, now time.Time) []notify.Signal {
 		case pingUpNow:
 			st = notify.StatusOK
 		}
-		subject := r.Name
-		if cat == notify.CategoryPlayerPing {
-			subject = "T" + strconv.Itoa(r.Team) + "-S" + strconv.Itoa(r.Seat) + " " + r.Name
-		}
 		detail := map[string]string{"group": r.Group, notify.DetailAddress: r.Address}
 		if r.Reason != "" {
 			detail["reason"] = r.Reason
@@ -270,7 +264,7 @@ func pingSignals(v *ping.View, now time.Time) []notify.Signal {
 		// id + generation): a new address is a new alert, never a
 		// continuation of another target's episode.
 		key := cat + ":" + r.Key
-		out = append(out, notify.Signal{Key: key, Category: cat, Class: class, Subject: subject, Status: st, Detail: detail,
+		out = append(out, notify.Signal{Key: key, Category: cat, Class: class, Subject: r.Name, Status: st, Detail: detail,
 			Proven: st == notify.StatusProblem && r.ConsecutiveFailures >= notify.ProvenLosses})
 	}
 	return out

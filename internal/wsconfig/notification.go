@@ -149,11 +149,12 @@ func networkEventProblems(n Notification) []string {
 	return out
 }
 
-// validCategoryList reports whether every entry is a known category, once.
+// validCategoryList reports whether every entry is a known category, or
+// one that was, once.
 func validCategoryList(list []string) bool {
 	seen := map[string]bool{}
 	for _, c := range list {
-		if !slices.Contains(notify.Categories, c) || seen[c] {
+		if seen[c] || !slices.Contains(notify.Categories, c) && !slices.Contains(notify.RetiredCategories, c) {
 			return false
 		}
 		seen[c] = true

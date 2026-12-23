@@ -68,6 +68,43 @@ func TestNotificationSecretsAndPreflight(t *testing.T) {
 	}
 }
 
+// A site saved while the player alert existed still loads, checks, applies
+// and saves again; nothing evaluates it any more.
+func TestSavedPlayerAlertStaysUsable(t *testing.T) {
+	ctx := context.Background()
+	f := newFx(t)
+	f.exec.Drivers["collection"] = f.drv
+	old := func(period int) json.RawMessage {
+		return body(t, func(m map[string]any) {
+			m["notifications"] = map[string]any{"feishu": map[string]any{"enabled": true, "categories": []any{"infra", "player_ping"},
+				"known_categories": []any{"infra", "ap_icmp", "ap_controller", "isp_bandwidth", "wan_data", "device_resource", "network", "new_device", "player_ping"},
+				"sustain_seconds":  period, "webhook": map[string]any{"$secret": map[string]any{"value": "https://open.feishu.cn/open-apis/bot/v2/hook/abcdef123456"}}}}
+		})
+	}
+	for i, period := range []int{30, 40} {
+		d, pf := f.draftAndPreflight(t, old(period))
+		if !pf.OK {
+			t.Fatalf("revision %d: %+v", i+1, pf.Checks)
+		}
+		if _, _, err := f.svc.Apply(ctx, f.g(), "ev", wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: i + 1, RequestKey: "old-list-0" + string(rune('1'+i))}); err != nil {
+			t.Fatal(err)
+		}
+		f.exec.RunDue(ctx)
+		f.exec.RunDue(ctx)
+		agg, _, err := f.svc.Active(ctx, "ev")
+		if err != nil || agg.Notifications.Feishu.SustainSeconds != period {
+			t.Fatalf("revision %d: %+v %v", i+1, agg.Notifications.Feishu, err)
+		}
+		n := agg.Notifications.Feishu
+		if r := wsconfig.ValidateNotification(n); len(r) != 0 {
+			t.Fatalf("the saved list is refused: %v", r)
+		}
+		if on := notify.EffectiveCategories(n.Categories, n.KnownCategories); !slices.Equal(on, []string{notify.CategoryInfra}) {
+			t.Fatalf("evaluated: %v", on)
+		}
+	}
+}
+
 func TestValidateNotificationKnownCategories(t *testing.T) {
 	ok := wsconfig.Notification{Categories: []string{notify.CategoryInfra}, KnownCategories: notify.Categories}
 	if r := wsconfig.ValidateNotification(ok); len(r) != 0 {

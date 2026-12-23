@@ -343,7 +343,6 @@ const zhCN = {
       device_resource: "CPU 和内存过高",
       network: "交换机和 DHCP 事件",
       new_device: "新设备上线、交换机改名",
-      player_ping: "选手掉线",
     },
     feishuApplyFirst: "保存并应用后可发送测试消息。",
     byApp: "Webhook 未填写，告警由飞书应用发送至“{{chat}}”。",

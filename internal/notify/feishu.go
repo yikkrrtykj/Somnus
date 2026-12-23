@@ -164,7 +164,6 @@ var classCards = map[string]map[string]classCard{
 		ClassISP:          {firing: "🔴 外网 ISP 告警", resolved: "🟢 外网 ISP 恢复", icon: "🌐", label: "ISP", down: true},
 		ClassAP:           {firing: "🔴 AP 掉线告警", resolved: "🟢 AP 上线恢复", icon: "📶", label: "AP", down: true},
 		ClassAPController: {firing: "🔴 AP 控制器告警", resolved: "🟢 AP 控制器恢复", icon: "📡", label: "控制器", down: true},
-		ClassPlayer:       {firing: "🔴 选手掉线告警", resolved: "🟢 选手上线恢复", icon: "🎮", label: "选手", down: true},
 		ClassISPBandwidth: {firing: "🟠 外网 ISP 带宽超限", resolved: "🟢 外网 ISP 带宽恢复", icon: "🌐", label: "ISP", warn: true, metric: "当前"},
 		ClassWANData: {firing: "🔴 外网流量采集中断", resolved: "🟢 外网流量采集恢复", icon: "🌐", label: "ISP",
 			note: "💡 请检查防火墙 SNMP 连接，以及基础配置中的“WAN 口识别关键词”是否匹配当前接口。"},
@@ -179,7 +178,6 @@ var classCards = map[string]map[string]classCard{
 		ClassISP:          {firing: "🔴 ISP down", resolved: "🟢 ISP recovered", icon: "🌐", label: "ISP", down: true},
 		ClassAP:           {firing: "🔴 AP offline", resolved: "🟢 AP back online", icon: "📶", label: "AP", down: true},
 		ClassAPController: {firing: "🔴 AP controller unreachable", resolved: "🟢 AP controller recovered", icon: "📡", label: "Controller", down: true},
-		ClassPlayer:       {firing: "🔴 Player offline", resolved: "🟢 Player back online", icon: "🎮", label: "Player", down: true},
 		ClassISPBandwidth: {firing: "🟠 ISP bandwidth over limit", resolved: "🟢 ISP bandwidth recovered", icon: "🌐", label: "ISP", warn: true, metric: "Current"},
 		ClassWANData: {firing: "🔴 WAN traffic data missing", resolved: "🟢 WAN traffic data recovered", icon: "🌐", label: "ISP",
 			note: "💡 Check the firewall SNMP connection and whether the WAN interface keywords in Basics match the current interface."},
@@ -200,7 +198,7 @@ var cardText = map[string]map[string]string{
 		"downstream": "📉 下游 %s 台设备同时不可达（疑似受其影响，已折叠）",
 		"sec":        "%d 秒", "min": "%d 分 %d 秒", "hour": "%d 小时 %d 分",
 		"category": "类别", "subject": "对象",
-		CategoryInfra: "基础设施", CategoryPlayerPing: "选手 Ping", CategoryAPICMP: "AP ICMP", CategoryAPController: "AP 控制器",
+		CategoryInfra: "基础设施", CategoryAPICMP: "AP ICMP", CategoryAPController: "AP 控制器",
 		CategoryISPBandwidth: "ISP 带宽", CategoryWANData: "外网流量数据", CategoryResource: "设备资源", CategoryNetwork: "网络事件",
 		"firing": "【告警】", "resolved": "【恢复】",
 		"burst_firing": "🔴 %d 个目标同时离线", "burst_resolved": "🟢 %d 个目标恢复", "burst_sep": "、", "burst_more": " 等",
@@ -219,7 +217,7 @@ var cardText = map[string]map[string]string{
 		"downstream": "📉 %s downstream devices unreachable at the same time (likely caused by this, folded)",
 		"sec":        "%ds", "min": "%dm %ds", "hour": "%dh %dm",
 		"category": "Category", "subject": "Subject",
-		CategoryInfra: "Infrastructure", CategoryPlayerPing: "Player Ping", CategoryAPICMP: "AP ICMP", CategoryAPController: "AP controller",
+		CategoryInfra: "Infrastructure", CategoryAPICMP: "AP ICMP", CategoryAPController: "AP controller",
 		CategoryISPBandwidth: "ISP bandwidth", CategoryWANData: "WAN traffic data", CategoryResource: "Device resources", CategoryNetwork: "Network events",
 		"firing": "[ALERT] ", "resolved": "[RECOVERED] ",
 		"burst_firing": "🔴 %d targets offline together", "burst_resolved": "🟢 %d targets back", "burst_sep": ", ", "burst_more": " and more",
@@ -235,7 +233,7 @@ var cardText = map[string]map[string]string{
 // categoryClass is the card class of a stored event without a class
 // (written before classes existed).
 var categoryClass = map[string]string{
-	CategoryInfra: ClassDevice, CategoryPlayerPing: ClassPlayer, CategoryAPICMP: ClassAP, CategoryAPController: ClassAPController,
+	CategoryInfra: ClassDevice, CategoryAPICMP: ClassAP, CategoryAPController: ClassAPController,
 	CategoryISPBandwidth: ClassISPBandwidth, CategoryWANData: ClassWANData,
 }
 

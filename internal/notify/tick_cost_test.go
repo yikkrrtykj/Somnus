@@ -8,13 +8,13 @@ import (
 )
 
 // A steady tick of a site: about 2500 signals (Ping targets, devices,
-// players), all OK and already recorded, so nothing changes.
+// APs), all OK and already recorded, so nothing changes.
 func BenchmarkTickSiteSteady(b *testing.B) {
 	h := newHarness(b, true)
 	for i := range 2500 {
 		cat, class := CategoryInfra, ClassDevice
 		if i%10 == 0 {
-			cat, class = CategoryPlayerPing, ClassPlayer
+			cat, class = CategoryAPICMP, ClassAP
 		}
 		h.sigs = append(h.sigs, Signal{Key: fmt.Sprintf("ping|10.2.%d.%d", i/250, i%250), Category: cat, Class: class,
 			Subject: fmt.Sprintf("dev-%04d", i), Status: StatusOK, Detail: map[string]string{"address": "10.2.0.1"}})

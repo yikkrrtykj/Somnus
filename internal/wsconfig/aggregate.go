@@ -105,9 +105,7 @@ type Notification struct {
 	Mentions   []string        `json:"mentions,omitempty"`
 	// Language of the cards: zh-CN (default) or en-US.
 	Language string `json:"language,omitempty"`
-	// Categories evaluated (nil: notify.DefaultCategories, every category
-	// but player Ping, which is opt-in and never part of infrastructure
-	// health).
+	// Categories evaluated (nil: notify.DefaultCategories).
 	Categories []string `json:"categories,omitempty"`
 	// KnownCategories lists every category that existed when Categories was
 	// saved (nil: notify.LegacyCategories). A default category missing from

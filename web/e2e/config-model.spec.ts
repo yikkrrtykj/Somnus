@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { changes, followCore, linesWithoutBandwidth, overridden, pageOf, pageOfCheck, problems, secretSet, setFirewall, setStage, setTunnelRows, setVLANs, stageOf, stopped, tunnelRows, withPlayers, withSecrets, type Words } from "../src/pages/configModel";
 import { serverRows, setFirewallVIP, setLineRows, setServerRows, setSwitches } from "../src/pages/devices";
+import { CATEGORIES, categoriesOn } from "../src/pages/feishu";
 import { getAt, merge3, same, setAt, type Obj } from "../src/pages/json";
 
 // The rules behind the configuration pages. Pure rules, no browser.
@@ -25,6 +26,14 @@ test("an empty configuration has nothing wrong, and a filled one needs the commu
   const saved = withSecrets(b, { snmp: "public-ro" });
   expect(secretSet(saved, "snmp")).toBe(true);
   expect(bad(saved)).toEqual([]);
+});
+
+test("a list saved while the player alert existed loads without it", () => {
+  const known = [...CATEGORIES, "player_ping"];
+  expect(categoriesOn({ categories: ["infra", "player_ping"], known_categories: known })).toEqual(["infra"]);
+  expect(categoriesOn({ categories: ["player_ping"], known_categories: known })).toEqual([]);
+  expect(categoriesOn({})).toEqual([...CATEGORIES]);
+  expect(bad({ notifications: { feishu: { categories: ["infra", "player_ping"], known_categories: known } } })).toEqual([]);
 });
 
 test("each fault names its page and box", () => {
