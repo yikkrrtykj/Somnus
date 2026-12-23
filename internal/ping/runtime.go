@@ -687,9 +687,11 @@ func (r *Runtime) RefreshAll(ctx context.Context) {
 
 // requiresB0Device: a member of a firewall cluster is asked for its HA role
 // and pinged, but only the shared address is polled for an identity, so a
-// member is judged like a server: by who else holds its address.
+// member is judged like a server: by who else holds its address. So is the
+// shared address itself: a firewall that does not answer SNMP still answers
+// a ping.
 func requiresB0Device(cat, group string) bool {
-	return cat == CategoryLAN && group != GroupFirewallUnit
+	return cat == CategoryLAN && group != GroupFirewallUnit && group != GroupFirewallVIP
 }
 
 func mayBindB0Device(cat string) bool {

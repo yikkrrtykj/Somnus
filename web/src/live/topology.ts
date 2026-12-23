@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { Range } from "@/proto/time";
-import type { DeviceResources, PingResult } from "./infra";
+import type { DeviceResources, PingResult, WanLine } from "./infra";
 
 // V2.0-D D4: the topology domain (internal/topology Published) and the
 // node Inspector (GET /topology/nodes/{id}). Edges join stable Device /
@@ -67,6 +67,7 @@ export interface InspectorPort {
   kind: string;
   state: string;
   lag_port_id?: string;
+  admin_down?: boolean; // shut down on the device
   if_index: { if_index: number; boot_epoch: string; since: string } | null;
   component?: { class: string; slot: string };
   bindings?: { service_id: string; service: string; kind: string; role: string; source: string }[];
@@ -86,7 +87,7 @@ export interface Inspector {
   ports?: InspectorPort[];
   components: { class: string; slot: string; model?: string; role?: string }[] | null;
   freshness: { source: string; observed_at: string; continuity: string; complete_interfaces: boolean } | null;
-  infra: { available: boolean; resources: DeviceResources | null } | null;
+  infra: { available: boolean; resources: DeviceResources | null; wan_lines?: WanLine[] | null } | null;
   computed_at: string;
 }
 

@@ -143,12 +143,10 @@ const ALL_VIEWS: [string, string][] = [
   // A bookmarked selection whose keys no longer exist (evidence for the report).
   ["ping-compare-stale-sel", "/#/ping?sel=infra-core-ping:192.0.2.1,infra-dist-ping:192.0.2.46,infra-isp-ping:203.0.113.9,infra-srv-ping:192.0.2.60"],
   ["diag-seat", "/#/diag?team=2&seat=1"],
-  ["admin-identity", "/#/admin?tab=identity"],
   ["admin-history", "/#/admin?mod=history"],
   ["admin-limits", "/#/admin?mod=limits"],
   ["admin-speed", "/#/admin?mod=speed"],
   ["admin-workspaces", "/#/admin?mod=workspaces"],
-  ["admin-import", "/#/admin?mod=import"],
   ["screen-tournament", "/#/screen/tournament?ws=demo"],
   ["screen-infra", "/#/screen/infra?ws=demo"],
   ["screen-ping", "/#/screen/ping?ws=demo"],

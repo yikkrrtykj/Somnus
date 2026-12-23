@@ -1174,6 +1174,7 @@
               "type": "string",
               "enum": [
                 "pending",
+                "decidable",
                 "resolved"
               ]
             }
@@ -5580,245 +5581,6 @@
         ]
       }
     },
-    "/api/v2/imports/v1/plan": {
-      "post": {
-        "operationId": "planV1Import",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/V1ImportPlan"
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "x-monitor-action": "instance.workspace.create",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "bearerSession": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/V1ImportRequest"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v2/imports/v1": {
-      "post": {
-        "operationId": "createV1ImportCandidate",
-        "responses": {
-          "201": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "properties": {
-                        "workspace": {
-                          "$ref": "#/components/schemas/Workspace"
-                        },
-                        "import_run": {
-                          "type": "string"
-                        },
-                        "issues": {
-                          "type": [
-                            "array",
-                            "null"
-                          ],
-                          "items": {
-                            "type": "object",
-                            "additionalProperties": true
-                          }
-                        },
-                        "wireless": {
-                          "type": "object",
-                          "additionalProperties": true
-                        },
-                        "conversion": {
-                          "$ref": "#/components/schemas/V1ImportConversion"
-                        },
-                        "draft": {
-                          "$ref": "#/components/schemas/ConfigDraft"
-                        },
-                        "draft_error": {
-                          "type": "string",
-                          "description": "stable reason when the import draft could not be saved (the disabled candidate exists; recreate it with POST /api/v2/workspaces/{ws}/imports/v1/draft)"
-                        }
-                      },
-                      "additionalProperties": false,
-                      "required": [
-                        "workspace",
-                        "import_run",
-                        "issues",
-                        "wireless",
-                        "conversion"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "x-monitor-action": "instance.workspace.create",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "bearerSession": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/V1ImportRequest"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v2/workspaces/{ws}/imports/v1/draft": {
-      "post": {
-        "operationId": "recreateV1ImportDraft",
-        "description": "Recreates the importing Admin's V1 import draft of a candidate from the latest stored import plan on the active revision (recovery when the draft could not be created, was deleted, or its Apply failed). Only applying the newest import draft (operation applied) releases the enable gate (import_review_required, detail review: draft_missing / not_applied / operation_<state>).",
-        "responses": {
-          "201": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/ConfigDraft"
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "x-monitor-action": "instance.workspace.manage",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "bearerSession": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "ws",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ]
-      }
-    },
     "/api/v2/workspaces/{ws}/config/compare": {
       "get": {
         "operationId": "compareConfig",
@@ -7333,94 +7095,6 @@
         "description": "Devices in the configured wireless ranges, from the gateways' ARP, the Ping probe and the UniFi controller. team and seat are 0 unless the MAC is the one of a seat. Without inventory.identity_values addresses and MACs are tokens and names are empty."
       }
     },
-    "/api/v2/workspaces/{ws}/v1-incidents": {
-      "get": {
-        "operationId": "listV1Incidents",
-        "description": "V2.0-E E6 V1 incident history imported read-only (kept apart from V2 alert events; each changed V1 incident is a new immutable version).",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "required": [
-                        "incidents"
-                      ],
-                      "properties": {
-                        "incidents": {
-                          "type": "array",
-                          "items": {
-                            "type": "object"
-                          }
-                        }
-                      }
-                    }
-                  },
-                  "additionalProperties": false,
-                  "required": [
-                    "data"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "x-monitor-action": "metrics.read",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "bearerSession": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "ws",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 500
-            }
-          }
-        ]
-      }
-    },
     "/api/v2/workspaces/{ws}/external-links": {
       "get": {
         "operationId": "getWorkspaceExternalLinks",
@@ -8525,8 +8199,7 @@
             "type": "string",
             "enum": [
               "device",
-              "port",
-              "link"
+              "port"
             ]
           },
           "reason": {
@@ -8561,9 +8234,6 @@
               "vendor_conflict",
               "duplicate_interface_name",
               "port_kind_conflict",
-              "link_local_unresolved",
-              "link_remote_unresolved",
-              "link_same_port",
               "migration_collision",
               "stack_member_conflict",
               "stack_continuity_unproven",
@@ -8600,6 +8270,10 @@
             "type": "integer",
             "minimum": 1,
             "description": "Moves with every new occurrence; decisions name the revision they were based on."
+          },
+          "decidable": {
+            "type": "boolean",
+            "description": "A person can decide this review. False: the evidence must come from the device itself; it is recorded, not asked about."
           }
         },
         "required": [
@@ -9085,8 +8759,7 @@
             "type": "string",
             "enum": [
               "device",
-              "port",
-              "link"
+              "port"
             ]
           },
           "reason": {
@@ -9121,9 +8794,6 @@
               "vendor_conflict",
               "duplicate_interface_name",
               "port_kind_conflict",
-              "link_local_unresolved",
-              "link_remote_unresolved",
-              "link_same_port",
               "migration_collision",
               "stack_member_conflict",
               "stack_continuity_unproven",
@@ -9307,6 +8977,10 @@
               "result"
             ],
             "additionalProperties": false
+          },
+          "decidable": {
+            "type": "boolean",
+            "description": "A person can decide this review. False: the evidence must come from the device itself; it is recorded, not asked about."
           }
         },
         "required": [
@@ -12308,41 +11982,6 @@
           "operation_id"
         ]
       },
-      "V1ImportRequest": {
-        "type": "object",
-        "properties": {
-          "workspace_id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "event_config": {
-            "type": "string",
-            "description": "V1 event-config.yml content (≤4 MiB); sensitive paths are excluded and never echoed"
-          },
-          "dns_state": {
-            "type": "string"
-          },
-          "env": {
-            "type": "string",
-            "description": "V1 .env content (optional, ≤4 MiB); sensitive values are dropped while parsing and never stored or echoed"
-          },
-          "custom_ping": {
-            "type": "string",
-            "description": "V1 custom-ping.json manifest (optional, ≤4 MiB); targets are imported disabled"
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "event_config"
-        ]
-      },
-      "V1ImportPlan": {
-        "type": "object",
-        "additionalProperties": true,
-        "description": "Migration report: mapping entries (status per V1 path, values of sensitive paths never included), settings, device seeds, DNS targets, wireless retirement, issues."
-      },
       "WorkspaceCopyRequest": {
         "type": "object",
         "properties": {
@@ -12517,98 +12156,6 @@
           "binding"
         ],
         "description": "V2.0-C current values of one port, computed at the topology refresh from the switch ifmib counters (ifHC*Octets, if*Errors, if*Discards, ifOperStatus, ifHighSpeed, ifCounterDiscontinuityTime), the scrape status and sysUpTime. C-R01: values come only from samples attributed to this Workspace's port in the current segment of its binding (address window, ifIndex window, boot epoch; other holders' windows excluded; the binding is re-read after the request and a change yields binding_changed). A counter reset, discontinuity change or boot yields null with a reason, never a negative, huge or zero rate; continuity is confirmed only with discontinuity, scrape and boot evidence, else unverified. A GET only serialises the published values (no Prometheus query, no SNMP walk)."
-      },
-      "V1ImportConversion": {
-        "type": "object",
-        "description": "V1 -> Schema 2 conversion (C-R04): converted sections, one status row per V1 source and the count of critical rows that keep enabling refused until a reviewed revision is applied.",
-        "properties": {
-          "collection": {
-            "type": "object",
-            "additionalProperties": true
-          },
-          "infra": {
-            "type": "object",
-            "additionalProperties": true
-          },
-          "monitor": {
-            "type": "object",
-            "additionalProperties": true
-          },
-          "unifi": {
-            "type": "object",
-            "properties": {
-              "url": {
-                "type": "string"
-              },
-              "sites": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "verify_tls": {
-                "type": "boolean"
-              }
-            },
-            "additionalProperties": false
-          },
-          "fields": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "source": {
-                  "type": "string"
-                },
-                "target": {
-                  "type": "string"
-                },
-                "status": {
-                  "type": "string",
-                  "enum": [
-                    "converted",
-                    "needs_manual_input",
-                    "sensitive_not_imported",
-                    "retired",
-                    "not_applicable",
-                    "conflict_unsupported"
-                  ]
-                },
-                "critical": {
-                  "type": "boolean"
-                },
-                "note": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "source",
-                "status",
-                "note"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "blocking": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "custom_targets": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "object",
-              "additionalProperties": true
-            }
-          }
-        },
-        "required": [
-          "fields",
-          "blocking"
-        ],
-        "additionalProperties": false
       },
       "DHCPPool": {
         "type": "object",

@@ -98,21 +98,10 @@ func TestEngineWANDiscoveryEndToEnd(t *testing.T) {
 	if firstSeen == "" || first.DeviceID != firstSeen && first.DeviceID != "" {
 		t.Fatalf("first discovery handed over before its identity intake: db %q report %+v", firstSeen, first.DeviceID)
 	}
-	if first.Confirmed != (first.DeviceID != "") || !first.Confirmed && first.Reason == "" {
-		t.Fatalf("confirmation without a device or no reason: %+v %s", first.Confirmed, first.Reason)
-	}
-	t.Logf("first discovery: confirmed=%v reason=%q identity=%s", first.Confirmed, first.Reason, sinkState)
-	// Once the identity is verified, a later run is confirmed and carries
-	// the device the database shows.
-	if err := store.Write(context.Background(), func(tx *sql.Tx) error {
-		_, err := tx.Exec(`UPDATE devices SET identity_state='verified' WHERE workspace_id='ws-a' AND id=?`, firstSeen)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "confirmed wan report", func() bool { r, _ := sink.last(); return r.Confirmed })
-	if r, _ := sink.last(); r.DeviceID != firstSeen || r.Reason != "" {
-		t.Fatalf("confirmed report %q %q", r.DeviceID, r.Reason)
+	// The page asks the firewall for its interfaces and WAN lines only: known
+	// by its address, it is trusted from the first reading on.
+	if !first.Confirmed || first.DeviceID != firstSeen || first.Reason != "" || sinkState != "verified" || len(first.Ports) == 0 {
+		t.Fatalf("first discovery: confirmed=%v reason=%q identity=%s ports=%d", first.Confirmed, first.Reason, sinkState, len(first.Ports))
 	}
 	rep, _ := sink.last()
 	if !rep.Complete || rep.Error != "" || len(rep.Evidence.Addresses) != 3 || len(rep.Evidence.Routes) != 2 {

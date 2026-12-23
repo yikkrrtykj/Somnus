@@ -8,7 +8,8 @@ import { ApiError, api, type Workspace } from "@/lib/api";
 import { roleFor, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { useDHCPActions } from "@/live/diagnostics";
-import type { InfraView, PingView } from "@/live/infra";
+import { AP_GROUP } from "@/live/infra";
+import type { InfraView, PingResult, PingView, WanInterface } from "@/live/infra";
 import { LAYOUTS, teamName } from "@/live/layouts";
 import { domainView, useLive, useNow } from "@/live/live";
 import { mergeTeamNames, parseTeamNames } from "@/live/teamNames";
@@ -140,7 +141,7 @@ function StagePart() {
   const parsed = paste === null || !layout ? [] : parseTeamNames(paste, layout.groups.flat());
   const wrong = parsed.filter((r) => r.error);
   return (
-    <Sec title={t("config.sec.layout")} note={t("config.layoutNote")} testId="cfg-sec-layout">
+    <Sec title={t("config.sec.layout")} testId="cfg-sec-layout">
       <Row>
         <Field id="layout" label={t("config.field.layout")} w="sm:w-72">
           <Pick
@@ -278,9 +279,36 @@ function Community({ id, of }: { id: string; of: "switch" | "firewall" }) {
 
 const KEYWORDS = "telecom, telcom, unicom, isp, wan";
 
+// What was read for one line: its interface, address and gateway, or why
+// there is none.
+function LineRead({ line, interfaces, chosen }: { line: string; interfaces: WanInterface[]; chosen: string }) {
+  const { t } = useTranslation();
+  const { ws, applied } = useForm();
+  const live = useLive(ws);
+  const now = useNow();
+  const cell = "block py-1.5 text-sm";
+  const l = (domainView<InfraView>(live, "infra", now).body?.snapshot.wan.lines ?? []).find((x) => x.name.toLowerCase() === line.trim().toLowerCase());
+  const was = lineRows(applied).find((x) => str(x.name) === line);
+  if (!l || !was || str(was.interface) !== chosen) return <span className={cn(cell, "text-slate-500")}>—</span>;
+  if (l.state === "unbound")
+    return interfaces.length ? (
+      <span className={cn(cell, "text-state-degraded")} data-testid="cfg-line-unbound">
+        {t("config.lineNotFound")}
+      </span>
+    ) : (
+      <span className={cn(cell, "text-slate-500")}>—</span>
+    );
+  return (
+    <span className={cn(cell, "tabular-nums text-slate-300")} data-testid="cfg-line-read">
+      {l.wan_ip || t("config.lineNoIp")}
+      {l.gateway ? ` · ${t("config.lineGateway", { ip: l.gateway })}` : ""}
+    </span>
+  );
+}
+
 export function WanPage() {
   const { t } = useTranslation();
-  const { body, set } = useForm();
+  const { ws, body, applied, set } = useForm();
   const fw = getAt(body, ["infra", "firewall"]);
   const f: Obj = isObj(fw) ? fw : {};
   const vip = str(f.vip);
@@ -296,9 +324,17 @@ export function WanPage() {
   const tunnels = tunnelRows(body);
   const names = [...new Set([...lines.map((l) => str(l.name)), ...tunnels.map((r) => str(r.configured_isp))])].filter(Boolean);
   const elsewhere = tunnels.some((r) => str(r.target) && r.target !== vip);
+  // The interfaces the firewalls reported, to choose from.
+  const live = useLive(ws);
+  const snapshot = domainView<InfraView>(live, "infra", useNow()).body?.snapshot;
+  const found = (snapshot?.discovery ?? []).flatMap((d) => d.interfaces ?? []);
+  const savedVip = str(getAt(applied, ["infra", "firewall", "vip"])) === vip;
+  const listed = found.map((x): [string, string] => [x.name, [x.name, x.alias].filter(Boolean).join(" · ")]);
+  const missing = lines.map((l) => str(l.interface)).filter((x) => x && !found.some((f) => f.name === x));
+  const choices: [string, string][] = [["", t("config.lineIfAuto")], ...listed, ...[...new Set(missing)].map((x): [string, string] => [x, x])];
   return (
     <>
-      <Sec title={t("config.sec.firewall")} note={t("config.firewallNote")} testId="cfg-sec-firewall">
+      <Sec title={t("config.sec.firewall")} testId="cfg-sec-firewall">
         <Row>
           <Field id="fw.name" label={t("config.field.name")}>
             <Box id="fw.name" value={str(f.name)} onChange={(v) => change(setFirewall(body, { name: v }))} />
@@ -335,7 +371,7 @@ export function WanPage() {
           </div>
         ) : null}
       </Sec>
-      <Sec title={t("config.sec.moreFirewalls")} note={t("config.moreFirewallsNote")} testId="cfg-sec-moreFirewalls">
+      <Sec title={t("config.sec.moreFirewalls")} testId="cfg-sec-moreFirewalls">
         <Rows
           id="fwm"
           rows={moreFirewalls(body)}
@@ -348,10 +384,15 @@ export function WanPage() {
           fresh={() => ({ name: "", address: "" })}
         />
       </Sec>
-      <Sec title={t("config.sec.lines")} note={t("config.linesNote")} testId="cfg-sec-lines">
+      <Sec title={t("config.sec.lines")} testId="cfg-sec-lines">
         {lines.length && !vip ? (
           <p className="text-sm text-state-degraded" data-testid="cfg-lines-no-firewall">
             {t("config.linesNoFirewall")}
+          </p>
+        ) : null}
+        {vip && !found.length ? (
+          <p className="text-sm text-state-degraded" data-testid="cfg-lines-unread">
+            {t(savedVip ? "config.firewallUnread" : "config.firewallUnsaved")}
           </p>
         ) : null}
         <Rows
@@ -359,11 +400,11 @@ export function WanPage() {
           rows={lines}
           onChange={setLines}
           columns={[
-            { key: "name", label: t("config.field.line"), w: "sm:w-40", placeholder: "telecom-1" },
-            { key: "down_mbps", label: t("config.field.down_mbps"), w: "sm:w-24", type: "number" },
-            { key: "up_mbps", label: t("config.field.up_mbps"), w: "sm:w-24", type: "number" },
-            { key: "wan_ip", label: t("config.field.wanIp"), w: "sm:w-48", placeholder: t("config.wanIpHint") },
-            { key: "role", label: t("config.field.role"), w: "sm:w-24", options: [["", t("config.lineRole.independent")], ["active", t("config.lineRole.active")], ["standby", t("config.lineRole.standby")]] },
+            { key: "name", label: t("config.field.line"), w: "sm:w-32 xl:w-40", placeholder: "telecom-1" },
+            { key: "down_mbps", label: t("config.field.down_mbps"), w: "sm:w-20 xl:w-24", type: "number" },
+            { key: "up_mbps", label: t("config.field.up_mbps"), w: "sm:w-20 xl:w-24", type: "number" },
+            { key: "interface", label: t("config.field.lineIf"), w: "sm:w-44 xl:w-60", options: found.length ? choices : undefined, placeholder: t("config.lineIfAuto") },
+            { key: "read", label: t("config.field.lineRead"), w: "sm:w-40 xl:w-72", cell: (r) => <LineRead line={str(r.name)} interfaces={found} chosen={str(r.interface)} /> },
           ]}
           add={t("config.addLine")}
           fresh={() => ({ name: "" })}
@@ -393,6 +434,7 @@ export function WanPage() {
               onChange={setLines}
               columns={[
                 { key: "line", label: t("config.field.line"), w: "sm:w-40", cell: (r) => <span className="block truncate py-1.5 text-sm text-slate-300">{str(r.name) || "—"}</span> },
+                { key: "wan_ip", label: t("config.field.wanIp"), w: "sm:w-40" },
                 { key: "gateway", label: t("config.field.gateway"), w: "sm:w-40" },
                 { key: "metric_target", label: t("config.field.metricTarget"), w: "sm:w-40", placeholder: vip },
                 { key: "metric_ifindex", label: t("config.field.ifIndex"), w: "sm:w-28", type: "number" },
@@ -401,7 +443,7 @@ export function WanPage() {
           ) : null}
         </Fold>
       </Sec>
-      <Sec title={t("config.sec.remoteOb")} note={t("config.remoteObNote")} testId="cfg-sec-remoteOb">
+      <Sec title={t("config.sec.remoteOb")} testId="cfg-sec-remoteOb">
         {tunnels.length || getAt(body, ["remote_ob", "enabled"]) === true ? (
           <CheckAt id="remote_ob" path={["remote_ob", "enabled"]}>
             {t("config.field.remoteObOn")}
@@ -438,7 +480,7 @@ function SwitchPart({ role, seen, head }: { role: SwitchRole; seen: Seen[]; head
   const [edit, setEdit] = useState<{ from: Obj; text: string } | null>(null);
   const text = edit ? edit.text : switchEntries(body, role).join(", ");
   return (
-    <Sec title={t(`config.sec.${role}`)} note={t(`config.sw.${role}Note`)} testId={`cfg-sec-${role}`}>
+    <Sec title={t(`config.sec.${role}`)} testId={`cfg-sec-${role}`}>
       <div className="grid gap-x-8 gap-y-2 md:grid-cols-[14rem_minmax(0,1fr)]">
         <label id={`f-sw.${role}`} className="block min-w-0 scroll-mt-24">
           <textarea
@@ -533,7 +575,7 @@ export function SwitchPage() {
   const vlans = arr(getAt(body, ["infra", "business_vlans"]));
   return (
     <>
-      <Sec title={t("config.sec.community")} note={t("config.communityNote")} testId="cfg-sec-community">
+      <Sec title={t("config.sec.community")} testId="cfg-sec-community">
         <div id="f-snmp" className="sm:w-56">
           <Community id="snmp" of="switch" />
           <Bad id="snmp" />
@@ -547,7 +589,7 @@ export function SwitchPage() {
           {t("config.sw.unconfirmed", { list: found.unconfirmed.map((x) => (x.name ? `${x.address} (${x.name})` : x.address)).join(", ") })}
         </p>
       ) : null}
-      <Sec title={t("config.sec.servers")} note={t("config.serversNote")} testId="cfg-sec-servers">
+      <Sec title={t("config.sec.servers")} testId="cfg-sec-servers">
         <Rows
           id="sv"
           rows={servers.map((r) => ({ ...r }) as Obj)}
@@ -561,7 +603,7 @@ export function SwitchPage() {
           movable
         />
       </Sec>
-      <Sec title={t("config.sec.vlans")} note={t("config.vlansNote")} testId="cfg-sec-vlans">
+      <Sec title={t("config.sec.vlans")} testId="cfg-sec-vlans">
         <Rows
           id="vlan"
           rows={vlans}
@@ -581,41 +623,53 @@ export function SwitchPage() {
   );
 }
 
-// One press saves, applies and tries the login. The switch takes one login
-// every 30 seconds (reading its host key is one), so a try that comes too
-// early is made again by itself instead of being an error.
+// A switch takes one login every 30 seconds and one session at a time. A
+// request that comes too early is made again by itself (run) instead of
+// being an error; wait counts the seconds down.
+function useAgain(error: unknown, run: () => void) {
+  const [wait, setWait] = useState(0);
+  const again = useRef(0);
+  const last = useRef(run);
+  last.current = run;
+  useEffect(() => {
+    if (!(error instanceof ApiError) || again.current >= 3) return;
+    const s = error.reason === "dhcp_rate_limited" ? Number(error.params?.retry_after_seconds) || 30 : error.reason === "dhcp_busy" ? 5 : 0;
+    if (!s) return;
+    again.current++;
+    setWait(s);
+  }, [error]);
+  useEffect(() => {
+    if (!wait) return;
+    const id = window.setTimeout(() => {
+      setWait(wait - 1);
+      if (wait === 1) last.current();
+    }, 1000);
+    return () => window.clearTimeout(id);
+  }, [wait]);
+  return {
+    wait,
+    start: () => {
+      again.current = 0;
+      last.current();
+    },
+  };
+}
+
+// One press saves, applies and tries the login.
 function useLoginTest(test: ReturnType<typeof useDHCPActions>["test"], ready: boolean) {
   const { revision, save } = useForm();
   const [after, setAfter] = useState<number | null>(null);
-  const [wait, setWait] = useState(0);
-  const again = useRef(0);
   const { mutate } = test;
+  const { wait, start } = useAgain(test.error, () => mutate());
   useEffect(() => {
     if (after === null || !ready || revision <= after) return;
     setAfter(null);
     mutate();
   }, [after, ready, revision, mutate]);
-  useEffect(() => {
-    const e = test.error;
-    if (!(e instanceof ApiError) || again.current >= 3) return;
-    const s = e.reason === "dhcp_rate_limited" ? Number(e.params?.retry_after_seconds) || 30 : e.reason === "dhcp_busy" ? 5 : 0;
-    if (!s) return;
-    again.current++;
-    setWait(s);
-  }, [test.error]);
-  useEffect(() => {
-    if (!wait) return;
-    const id = window.setTimeout(() => {
-      setWait(wait - 1);
-      if (wait === 1) mutate();
-    }, 1000);
-    return () => window.clearTimeout(id);
-  }, [wait, mutate]);
   return {
     wait,
     start: () => {
-      again.current = 0;
-      if (ready) return mutate();
+      if (ready) return start();
       setAfter(revision);
       save();
     },
@@ -640,12 +694,14 @@ function DHCPPart() {
   const ready = kind !== "" && same(getAt(applied, at), saved) && !secrets.dhcp && !secrets.dhcpEnable;
   const login = useLoginTest(act.test, ready);
   const probed = act.probeHostKey.data;
+  const reading = useAgain(act.probeHostKey.error, () => act.probeHostKey.mutate({ address: str(d.address), port: Number(d.port) || 22, ssh_legacy_algorithms: d.ssh_legacy_algorithms === true }));
+  const readingNow = act.probeHostKey.isPending || reading.wait > 0;
   const keyBox = (
     <div className="space-y-2" data-testid="cfg-hostkey">
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className={button} disabled={!str(d.address) || act.probeHostKey.isPending} onClick={() => act.probeHostKey.mutate({ address: str(d.address), port: Number(d.port) || 22, ssh_legacy_algorithms: d.ssh_legacy_algorithms === true })} data-testid="cfg-hostkey-read">
+        <button type="button" className={button} disabled={!str(d.address) || readingNow} onClick={reading.start} data-testid="cfg-hostkey-read">
           <KeyRound className="h-4 w-4" aria-hidden />
-          {t("config.hostKeyRead")}
+          {t(readingNow ? "config.hostKeyReading" : "config.hostKeyRead")}
         </button>
         {probed && probed.public_key !== d.ssh_host_key ? (
           <button type="button" className={button} onClick={() => change({ ssh_host_key: probed.public_key })} data-testid="cfg-hostkey-trust">
@@ -654,11 +710,11 @@ function DHCPPart() {
         ) : null}
         {probed ? <span className="break-all text-xs text-slate-300">{probed.fingerprint_sha256}</span> : null}
       </div>
-      <ErrorText error={act.probeHostKey.error} />
+      {readingNow ? null : <ErrorText error={act.probeHostKey.error} />}
     </div>
   );
   return (
-    <Sec title={t("config.sec.dhcp")} note={t("config.dhcpNote")} testId="cfg-sec-dhcp">
+    <Sec title={t("config.sec.dhcp")} testId="cfg-sec-dhcp">
       <Row>
         <Field id="dhcp.kind" label={t("config.field.dhcpKind")} w="sm:w-32" half>
           <Pick id="dhcp.kind" value={kind} onChange={pick} options={[["", t("config.dhcpKind.none")], ...(["cisco_ssh", "cisco_telnet", "kea"] as const).map((k): [string, string] => [k, t(`config.dhcpKind.${k}`)])]} />
@@ -748,6 +804,8 @@ function DHCPPart() {
 
 // ---- Wireless --------------------------------------------------------------
 
+const down = (list: PingResult[]) => list.filter((a) => a.state === "down").length;
+
 interface UniFiTest {
   error: string;
   aps: number;
@@ -767,15 +825,20 @@ export function WirelessPage() {
   const now = useNow();
   const live = useLive(ws);
   const snapshot = domainView<InfraView>(live, "infra", now).body?.snapshot;
-  const aps = useMemo(() => (domainView<PingView>(live, "ping", now).body?.targets ?? []).filter((x) => x.group === "ap"), [live, now]);
+  const aps = useMemo(() => (domainView<PingView>(live, "ping", now).body?.targets ?? []).filter((x) => x.group === AP_GROUP), [live, now]);
   const [all, setAll] = useState(false);
   const on = getAt(applied, [...at, "enabled"]) === true;
-  const error = snapshot?.wireless.controller.error;
-  const down = aps.filter((a) => a.state === "down").length;
+  const wireless = snapshot?.wireless;
+  const error = wireless?.controller.error;
+  const left = wireless?.targets?.left ?? [];
+  const reason = (code: string) => t((i18n.exists(`config.apLeft.${code}`) ? `config.apLeft.${code}` : "config.apLeft.other") as "config.apLeft.other");
+  // Read or not: the controller was asked, and what it said is in the list.
+  const read = wireless?.controller.scrape === "up";
+  const head = aps.length ? (down(aps) ? t("config.apsDown", { n: aps.length, down: down(aps) }) : t("config.sw.count", { n: aps.length })) : error ? "" : !read ? t("config.apsReading") : left.length ? "" : t("config.apsNone");
   const shown = [...aps].sort((a, b) => Number(b.state === "down") - Number(a.state === "down") || a.name.localeCompare(b.name, undefined, { numeric: true })).slice(0, all ? undefined : 12);
   return (
     <>
-      <Sec title={t("config.sec.unifi")} note={t("config.unifiNote")} testId="cfg-sec-unifi">
+      <Sec title={t("config.sec.unifi")} testId="cfg-sec-unifi">
         <CheckAt id="unifi" path={[...at, "enabled"]}>
           {t("config.field.unifiOn")}
         </CheckAt>
@@ -804,16 +867,34 @@ export function WirelessPage() {
           <ErrorText error={test.error} />
         </div>
       </Sec>
+      {u.enabled === true && !on ? (
+        <Sec title={t("config.apsTitle")} testId="cfg-sec-aps">
+          <p className="text-sm text-slate-300" data-testid="cfg-aps-unsaved">
+            {t("config.apsUnsaved")}
+          </p>
+        </Sec>
+      ) : null}
       {on ? (
-        <Sec title={t("config.apsTitle")} note={t("config.apsNote")} testId="cfg-sec-aps">
+        <Sec title={t("config.apsTitle")} testId="cfg-sec-aps">
           {error ? (
             <p className="text-sm text-state-critical" data-testid="cfg-aps-error">
               {word(error)}
             </p>
           ) : null}
           <p className="text-sm text-slate-300" data-testid="cfg-aps-head">
-            {aps.length ? (down ? t("config.apsDown", { n: aps.length, down }) : t("config.sw.count", { n: aps.length })) : error ? "" : t("config.apsNone")}
+            {head}
           </p>
+          {left.length ? (
+            <ul className="space-y-0.5 text-sm text-state-degraded" data-testid="cfg-aps-left">
+              {left.map((x) => (
+                <li key={`${x.name} ${x.reason}`}>
+                  {x.name}
+                  {t("config.colon")}
+                  {reason(x.reason)}
+                </li>
+              ))}
+            </ul>
+          ) : null}
           <Devices devices={shown.map((a) => ({ address: a.address, name: a.name === a.address ? "" : a.name, silent: a.state === "down" }))} />
           {aps.length > shown.length ? (
             <button type="button" className="text-sm text-sky-300 hover:underline" onClick={() => setAll(true)}>
@@ -893,7 +974,7 @@ export function FeishuPage() {
         </fieldset>
         {ready ? <FeishuTest ws={ws} /> : f.enabled === true ? <p className="text-xs text-slate-400">{t("config.feishuApplyFirst")}</p> : null}
       </Sec>
-      <Sec title={t("config.sec.bot")} note={t("config.botNote")} testId="cfg-sec-bot">
+      <Sec title={t("config.sec.bot")} testId="cfg-sec-bot">
         <CheckAt id="bot" path={[...bot, "enabled"]}>
           {t("config.field.botOn")}
         </CheckAt>

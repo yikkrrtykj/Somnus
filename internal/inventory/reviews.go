@@ -100,6 +100,39 @@ func allowedDecisions(subject, conflictType string) map[string]bool {
 	return ack
 }
 
+// decidable reports whether a person can say anything about a review that
+// the devices will not say themselves. The others can only be acknowledged.
+func decidable(subject, conflictType string) bool {
+	return allowedDecisions(subject, conflictType)[DecisionSame]
+}
+
+// ValidReviewState reports whether reviews can be listed by state. Besides
+// the stored states, decidable lists the pending ones a person can answer.
+func ValidReviewState(state string) bool {
+	switch state {
+	case "", "pending", "decidable", "resolved":
+		return true
+	}
+	return false
+}
+
+// decidableKinds returns the kinds of pending reviews a person can answer,
+// as subject and conflict type pairs in a row (query arguments).
+func decidableKinds(ctx context.Context, tx *sql.Tx, ws string) ([]any, error) {
+	var kinds []any
+	err := eachRow(ctx, tx, `SELECT DISTINCT subject, conflict_type FROM identity_reviews WHERE workspace_id=? AND state='pending'`, []any{ws}, func(scan func(...any) error) error {
+		var subject, conflictType string
+		if err := scan(&subject, &conflictType); err != nil {
+			return err
+		}
+		if decidable(subject, conflictType) {
+			kinds = append(kinds, subject, conflictType)
+		}
+		return nil
+	})
+	return kinds, err
+}
+
 func requestHash(reviewID string, req ResolveRequest) string {
 	sum := sha256.Sum256([]byte(strings.Join([]string{reviewID, req.Decision, fmt.Sprint(req.ExpectedRevision), req.TargetDeviceID, req.TargetPortID}, "\x1f")))
 	return hex.EncodeToString(sum[:])
@@ -534,8 +567,29 @@ func resolvePortReview(ctx context.Context, tx *sql.Tx, ws, reviewID string, rv 
 	return err
 }
 
+// awaitsDecision reports whether another pending review a person can decide
+// names the device. The others never hold it back: nobody is asked about
+// them, so nobody could release it.
+func awaitsDecision(ctx context.Context, tx *sql.Tx, ws, reviewID, device string) (bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT r.subject, r.conflict_type FROM identity_reviews r, json_each(r.candidates) c
+		WHERE r.workspace_id=? AND r.state='pending' AND r.id<>? AND c.value=?`, ws, reviewID, device)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	waiting := false
+	for rows.Next() {
+		var subject, conflictType string
+		if err := rows.Scan(&subject, &conflictType); err != nil {
+			return false, err
+		}
+		waiting = waiting || decidable(subject, conflictType)
+	}
+	return waiting, rows.Err()
+}
+
 // clearConflicts restores devices marked conflict by this review once no
-// other pending review names them.
+// other review waiting for a decision names them.
 func clearConflicts(ctx context.Context, tx *sql.Tx, ws, reviewID string, candidates []string, now string) ([]string, error) {
 	var cleared []string
 	for _, id := range candidates {
@@ -547,12 +601,11 @@ func clearConflicts(ctx context.Context, tx *sql.Tx, ws, reviewID string, candid
 		if err != nil {
 			return nil, err
 		}
-		var others int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM identity_reviews r, json_each(r.candidates) c
-			WHERE r.workspace_id=? AND r.state='pending' AND r.id<>? AND c.value=?`, ws, reviewID, id).Scan(&others); err != nil {
+		waiting, err := awaitsDecision(ctx, tx, ws, reviewID, id)
+		if err != nil {
 			return nil, err
 		}
-		if others > 0 {
+		if waiting {
 			continue
 		}
 		var strong int

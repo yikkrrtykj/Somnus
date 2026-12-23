@@ -169,3 +169,24 @@ func TestServiceResourceAlertStoresAndRecoversWithLatestValue(t *testing.T) {
 		t.Fatalf("recovery card must show the recovery value: %s", s)
 	}
 }
+
+// A signal with nothing to watch starts no alert and ends an open one
+// without a recovery card.
+func TestVoidEndsAnAlertQuietly(t *testing.T) {
+	rules := Rules{Classes: DefaultClasses(), Withdraw: DefaultWithdraw, Enabled: map[string]bool{CategoryNetwork: true}}
+	sig := func(st Status) []Signal {
+		return []Signal{{Key: "network:lag:po", Category: CategoryNetwork, Class: ClassNetLAG, Status: st}}
+	}
+	at := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	if st, tr := Step(nil, sig(StatusVoid), rules, at); len(st) != 0 || len(tr) != 0 {
+		t.Fatalf("%+v %+v", st, tr)
+	}
+	st, _ := Step(nil, sig(StatusProblem), rules, at)
+	st, tr := Step(st, sig(StatusProblem), rules, at.Add(6*time.Second))
+	if len(tr) != 1 || tr[0].Kind != TransitionFiring {
+		t.Fatalf("%+v", tr)
+	}
+	if st, tr = Step(st, sig(StatusVoid), rules, at.Add(8*time.Second)); len(st) != 0 || len(tr) != 1 || tr[0].Kind != TransitionWithdrawn {
+		t.Fatalf("%+v %+v", st, tr)
+	}
+}

@@ -9,6 +9,10 @@
 //   - Conflicting or multi-device strong evidence goes to review.
 //   - A new strong identity at an address held by a verified device is a
 //     different device: the address moves, history does not.
+//   - A firewall is the address the operator wrote down for it (declared
+//     identity). The address of an HA pair is virtual: either member answers
+//     there, with its own serial, chassis and hostname, so none of them says
+//     anything about which firewall it is.
 //
 // The package is pure: callers supply the candidate view and apply decisions.
 package identity
@@ -201,6 +205,7 @@ func (o Observation) StrongKeys() []Key {
 // Candidate is an existing device as seen by the resolver.
 type Candidate struct {
 	DeviceID      string
+	Kind          string // the kind the device was recorded with
 	IdentityState string // verified, provisional, conflict
 	StrongKeys    []Key  // active strong evidence
 	SysObjectID   string // active sys_object_id evidence, if any
@@ -243,9 +248,6 @@ const (
 	ConflictVendor             = "vendor_conflict"
 	ConflictDuplicateInterface = "duplicate_interface_name"
 	ConflictPortKind           = "port_kind_conflict"
-	ConflictLinkLocal          = "link_local_unresolved"
-	ConflictLinkRemote         = "link_remote_unresolved"
-	ConflictLinkSamePort       = "link_same_port"
 )
 
 // Decision is the deterministic resolver output.
@@ -278,8 +280,11 @@ func review(conflictType, reason string, candidates ...string) Decision {
 }
 
 // Resolve applies the identity rules. It never returns Attach based on weak
-// evidence alone.
+// evidence alone, but for a firewall at its declared address.
 func Resolve(o Observation, view View) Decision {
+	if o.Kind == KindFirewall {
+		return resolveDeclared(view)
+	}
 	keys := o.StrongKeys()
 	matched := map[string]bool{}
 	for _, key := range keys {
@@ -381,7 +386,27 @@ func Resolve(o Observation, view View) Decision {
 	return Decision{Action: ActionCreate, IdentityState: "provisional", Reason: "no strong evidence; new provisional device"}
 }
 
-// weakContinuity is the only rule that lets weak evidence update an existing
+// KindFirewall is the device kind whose configured address is its identity.
+const KindFirewall = "firewall"
+
+// resolveDeclared resolves a firewall by the address it was configured with
+// and nothing else: the firewall recorded there is this one, whichever member
+// of the pair answers now and whatever was recorded about it before.
+func resolveDeclared(view View) Decision {
+	holder := view.AddressHolder
+	switch {
+	case holder == "":
+		return Decision{Action: ActionCreate, IdentityState: "verified", Reason: "firewall declared at this address"}
+	case view.Devices[holder].Kind == KindFirewall:
+		return Decision{Action: ActionAttach, DeviceID: holder, IdentityState: "verified", Continuity: "declared",
+			Reason: "firewall declared at this address"}
+	default:
+		return Decision{Action: ActionCreate, IdentityState: "verified", ReleaseFrom: holder,
+			Reason: "firewall declared at an address held by another kind of device"}
+	}
+}
+
+// weakContinuity is the only other rule that lets weak evidence update an existing
 // device (Owner decision F-09): the device is provisional with no strong
 // evidence, it holds the observed address, its hostname is non-empty and
 // equal to the observation's and matches no other device, and the

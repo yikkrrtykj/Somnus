@@ -123,7 +123,6 @@ function Card({ p, hist, range, selected, onToggle, disabled, own, onEdit }: Ite
       onClick={onToggle}
       disabled={disabled && !selected}
       aria-pressed={selected}
-      title={t("proto.ping.compareHint", { max: MAX_COMPARE })}
       className={cn(
         "w-full min-w-0 border p-2 text-left transition-colors hover:bg-bg-2 disabled:cursor-not-allowed disabled:opacity-60",
         selected ? "border-sky-400/80 ring-1 ring-sky-400/50" : state === "critical" ? "border-state-critical/70" : state === "degraded" ? "border-state-degraded/60" : "border-transparent border-t-bg-3",

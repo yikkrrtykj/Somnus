@@ -119,7 +119,7 @@ func (a *App) collectedPortStates(ws string, now time.Time) map[string]map[strin
 	for dev, ports := range a.Collection.DevicePortStates(ws, now) {
 		m := make(map[string]topology.PortState, len(ports))
 		for id, p := range ports {
-			m[id] = topology.PortState{Status: p.Status, At: p.At}
+			m[id] = topology.PortState{Status: p.Status, AdminDown: p.Shut, At: p.At}
 		}
 		out[dev] = m
 	}

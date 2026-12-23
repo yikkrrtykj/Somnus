@@ -100,20 +100,18 @@ test("identity review decision through the UI", async ({ browser }) => {
   const ctx = await newContext(browser, "en-US");
   const page = await ctx.newPage();
   await signIn(page, "oper");
-  // A waiting device shows above the configuration.
-  await expect(page.getByTestId("identity-notice")).toBeVisible();
-  await page.goto("/#/admin?tab=identity");
-  await expect(page.getByTestId("identity-notice")).toHaveCount(0);
-  const rows = page.getByTestId("review-row");
-  await expect(rows.first()).toBeVisible();
+  // A device that only a person can tell shows above the configuration, with
+  // its address and what it was, and is answered there.
+  const rows = page.getByTestId("identity-question");
+  const asked = rows.filter({ hasText: "192.0.2.199" });
+  await expect(asked).toBeVisible();
   const before = await rows.count();
   await shot(page, "identity-en-US");
   await chooseLanguage(page, "zh-CN");
+  await expect(asked).toContainText("edge-e2e");
   await shot(page, "identity-zh-CN");
-  await page.getByTestId("review-decide").first().click();
-  await page.getByTestId("decision-select").click();
-  await page.getByTestId("decision-select-kept_separate").click();
-  await page.getByTestId("decision-confirm").click();
+  await expect(asked.getByTestId("identity-keep")).toHaveText("保持原样");
+  await asked.getByTestId("identity-new").click();
   await expect(rows).toHaveCount(before - 1);
   await ctx.close();
 });
@@ -161,9 +159,7 @@ test("no external request; error codes are language neutral", async ({ browser }
     if (!r.url().startsWith("http://127.0.0.1:")) external.push(r.url());
   });
   await signIn(page, "oper");
-  await page.goto("/#/admin?tab=identity");
-  await expect(page.getByTestId("identity-page")).toBeVisible();
-  await page.getByTestId("identity-back").click();
+  await page.goto("/#/admin");
   await openModule(page, "workspaces");
   expect(external).toEqual([]);
   expect(csp).toEqual([]);

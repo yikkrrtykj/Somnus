@@ -239,3 +239,52 @@ func must(raw json.RawMessage, err error) json.RawMessage {
 }
 
 func (r *Runtime) mustRedacted(id string) string { return redactString(id, r.redactKey, true) }
+
+// After a failover the other member may number the interface differently, so
+// the line gets another key. Its history is that of the port: what was
+// recorded under the other number stays on the curve.
+func TestWANHistoryFollowsThePortThroughAFailover(t *testing.T) {
+	cut := time.Date(2026, 12, 1, 11, 0, 0, 0, time.UTC)
+	before := Line{ID: "wan:192.0.2.254#34", Generation: 1, Name: "unicom", MetricTarget: "192.0.2.254", MetricIfIndex: 34, DeviceID: "fw", PortID: "p1",
+		Observation: ObservationLogical, State: LineHistorical, StateReason: "removed", ValidFrom: stamp(cut.Add(-48 * time.Hour)), ValidTo: stamp(cut)}
+	now := before
+	now.ID, now.MetricIfIndex, now.State, now.StateReason, now.ValidFrom, now.ValidTo = "wan:192.0.2.254#21", 21, LineCurrent, "", stamp(cut), ""
+	// Another port that had this number before is not this line.
+	other := before
+	other.ID, other.MetricIfIndex, other.PortID = "wan:192.0.2.254#32", 32, "p2"
+	attr := fakeAttr{by: map[string]Binding{now.ID: {State: BindingBound, Segments: []Seg{
+		{From: cut.Add(-48 * time.Hour), To: cut, DeviceID: "fw", PortID: "p1", IfIndex: 34, Epoch: "a1"},
+		{From: cut, DeviceID: "fw", PortID: "p1", IfIndex: 21, Epoch: "b1"}}}}}
+	fr := &fakeRange{value: func(q string, _ time.Time) (float64, bool) {
+		switch {
+		case strings.Contains(q, `"34"`):
+			return 34e6, true
+		case strings.Contains(q, `"21"`):
+			return 21e6, true
+		}
+		return 0, false
+	}}
+	rt := NewRuntime(Options{Store: memInventory{Inventory{Lines: []Line{now}, History: []Line{before, other}}}, Attributor: attr, History: fr})
+	raw, err := rt.WANHistory(context.Background(), "ws", WANHistoryRequest{LineIDs: []string{now.ID}, Start: cut.Add(-30 * time.Minute), End: cut.Add(30 * time.Minute)}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := decodeHistory(t, raw).Lines[0]
+	if len(l.Generations) != 2 {
+		t.Fatalf("generations %+v", l.Generations)
+	}
+	gap := 0
+	for _, p := range l.Points {
+		at, _ := time.Parse(time.RFC3339Nano, p.T)
+		switch {
+		case p.InBPS == nil:
+			gap++
+		case at.Before(cut) && *p.InBPS != 34e6, !at.Before(cut) && *p.InBPS != 21e6:
+			t.Fatalf("%s: %v", p.T, *p.InBPS)
+		}
+	}
+	// Only the minute whose rate would mix the two members is left out.
+	if gap == 0 || gap > 4 {
+		t.Fatalf("%d of %d points missing", gap, len(l.Points))
+	}
+}

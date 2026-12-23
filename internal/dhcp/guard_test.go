@@ -96,15 +96,12 @@ func TestUnifiedDeviceGuardCrossMethodCrossWorkspaceAndProtocol(t *testing.T) {
 		t.Fatalf("forced inside 30s expected cached+rate_limited retry=20, got %+v err=%v dials=%d", vf, err, dials.Load())
 	}
 
-	// 3. Leases, Test, and ProbeHostKey on ws-ssh inside 30 s fail with ErrRateLimited and zero dials.
+	// 3. Leases and Test on ws-ssh inside 30 s fail with ErrRateLimited and zero dials.
 	if _, err := s.Leases(context.Background(), "ws-ssh"); CodeOf(err) != ErrRateLimited {
 		t.Fatalf("leases inside 30s expected ErrRateLimited, got %v", err)
 	}
 	if _, err := s.Test(context.Background(), "ws-ssh"); CodeOf(err) != ErrRateLimited {
 		t.Fatalf("test inside 30s expected ErrRateLimited, got %v", err)
-	}
-	if _, err := s.ProbeHostKey(context.Background(), "ws-ssh", nil); CodeOf(err) != ErrRateLimited {
-		t.Fatalf("probe inside 30s expected ErrRateLimited, got %v", err)
 	}
 	if dials.Load() != 1 {
 		t.Fatalf("rate-limited calls dialed device: dials=%d", dials.Load())
@@ -256,5 +253,34 @@ func TestDeviceGuardNonBlockingAndScopeFencing(t *testing.T) {
 	active.Store(false)
 	if _, err := s.Dashboard(context.Background(), "ws1", false); CodeOf(err) != ErrWorkspaceInactive {
 		t.Fatalf("inactive workspace expected ErrWorkspaceInactive, got %v", err)
+	}
+}
+
+// Setting up a switch reads its host key and then tries the login: neither
+// waits 30 seconds for the other. Probes keep a short pause of their own.
+func TestHostKeyProbeLeavesTheLoginBudgetAlone(t *testing.T) {
+	sw := newFakeSSHSwitch(t, false)
+	host, port := sw.start(t)
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	cfg := Config{Kind: KindCiscoSSH, Address: host, Port: port, SSHHostKey: sw.hostKeyLine,
+		Credentials: Credentials{Username: "admin", Password: "ssh-secret-pw", EnablePassword: "ssh-enable-pw"}}
+	s := &Service{Now: func() time.Time { return now }, Step: 2 * time.Second, Total: 10 * time.Second,
+		Provider: func(context.Context, string) (Config, string, error) { return cfg, "g1:r1", nil }}
+	ctx := context.Background()
+	if _, err := s.ProbeHostKey(ctx, "ws", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ProbeHostKey(ctx, "ws", nil); CodeOf(err) != ErrRateLimited || err.(*Error).RetryAfterSeconds != 5 {
+		t.Fatalf("second probe at once: %v", err)
+	}
+	if _, err := s.Test(ctx, "ws"); err != nil {
+		t.Fatalf("login right after the probe: %v", err)
+	}
+	now = now.Add(6 * time.Second)
+	if _, err := s.ProbeHostKey(ctx, "ws", nil); err != nil {
+		t.Fatalf("probe after a login: %v", err)
+	}
+	if _, err := s.Test(ctx, "ws"); CodeOf(err) != ErrRateLimited {
+		t.Fatalf("the login budget still holds: %v", err)
 	}
 }

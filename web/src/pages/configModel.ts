@@ -10,7 +10,7 @@ import { arr, getAt, isObj, same, setAt, str, words, type Obj, type Path } from 
 // server checks everything again before it applies.
 
 export const MAIN = ["event", "wan", "switches", "wireless", "feishu"] as const;
-export const EXTRA = ["history", "limits", "speed", "workspaces", "import", "json"] as const;
+export const EXTRA = ["history", "limits", "speed", "workspaces", "json"] as const;
 export type ConfigPageId = (typeof MAIN)[number] | (typeof EXTRA)[number];
 
 // Addresses of the former pages, as in bookmarks and older links.
@@ -66,6 +66,23 @@ export function withSecrets(body: Obj, secrets: Secrets): Obj {
   }
   return out;
 }
+
+// A stored password that the server will not send to where it goes now. The
+// box to fill in again, whose password it is, and what changed.
+export function secretAgain(body: Obj, path: string, field: string, w: Words): { page: ConfigPageId; id: string; text: string } | undefined {
+  const box = SECRET_BOX[path];
+  if (!box) return undefined;
+  const [page, id, sec, name, device] = box;
+  const where = str(getAt(body, device));
+  const what = ({ port: "port", ssh_host_key: "hostKey", kind: "dhcpKind", app_id: "appId" } as Record<string, string>)[field] ?? "address";
+  return { page, id, text: w("secretAgain", { device: where ? `${w(`sec.${sec}`)} ${where}` : w(`sec.${sec}`), secret: w(`field.${name}`), what: w(`field.${what}`) }) };
+}
+const SECRET_BOX: Record<string, [ConfigPageId, string, string, string, Path]> = {
+  "/diagnostics/dhcp/password": ["switches", "dhcp.password", "dhcp", "password", ["diagnostics", "dhcp", "address"]],
+  "/diagnostics/dhcp/enable_password": ["switches", "dhcp.enable", "dhcp", "enablePassword", ["diagnostics", "dhcp", "address"]],
+  "/integrations/unifi/password": ["wireless", "unifi.password", "unifi", "password", ["integrations", "unifi", "url"]],
+  "/notifications/feishu_bot/app_secret": ["feishu", "bot.secret", "bot", "appSecret", ["notifications", "feishu_bot", "app_id"]],
+};
 
 export const hasSecrets = (s: Secrets) => Object.values(s).some(Boolean);
 
@@ -423,8 +440,8 @@ function facts(body: Obj, w: Words): Facts {
       [
         l.down_mbps ? w("down", { n: l.down_mbps }) : "",
         l.up_mbps ? w("up", { n: l.up_mbps }) : "",
+        str(l.interface),
         str(l.wan_ip),
-        l.role ? w(`lineRole.${str(l.role)}`) : "",
         l.gateway ? `${w("field.gateway")} ${str(l.gateway)}` : "",
         l.metric_ifindex ? `${w("field.ifIndex")} ${str(l.metric_ifindex)}` : "",
       ]
@@ -449,7 +466,8 @@ function facts(body: Obj, w: Words): Facts {
     text("dhcp.username", "dhcp", "username", ["diagnostics", "dhcp", "username"]);
     text("dhcp.port", "dhcp", "port", ["diagnostics", "dhcp", "port"]);
     text("dhcp.refresh", "dhcp", "refresh", ["diagnostics", "dhcp", "refresh_seconds"]);
-    text("dhcp.key", "dhcp", "hostKey", ["diagnostics", "dhcp", "ssh_host_key"]);
+    // The key itself says nothing to anybody.
+    add("dhcp.key", "dhcp", "hostKey", str(at(["diagnostics", "dhcp", "ssh_host_key"])) ? w("keep") : "");
     add("dhcp.legacy", "dhcp", "sshLegacy", flag(at(["diagnostics", "dhcp", "ssh_legacy_algorithms"])));
   }
 

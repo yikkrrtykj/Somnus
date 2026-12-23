@@ -170,7 +170,7 @@ test("Infra on real data: configured lines without a traffic source are unknown 
     await expect(page.getByTestId(`wan-${id}-rx`)).toContainText("—");
     await expect(page.getByTestId(`wan-${id}-zero`)).toHaveCount(0);
     await expect(page.getByTestId(`wan-${id}-chart`)).toHaveAttribute("data-failed", "true");
-    await expect(page.getByTestId(`wan-${id}-chart-failed`)).toContainText("未绑定");
+    await expect(page.getByTestId(`wan-${id}-chart-failed`)).toContainText("防火墙上没找到这条线路");
   }
   // V1 overview: device Ping (measured) and uptime (no SNMP uptime source
   // in this chain: shown as unknown, not invented).
@@ -789,7 +789,6 @@ test("topology on real data: URL-selected Inspector with Ping and ports, port ev
   await page.goto(`/#/topology?node=${edge.b.device_id}&port=${edge.b.port_id}`);
   await expect(page.getByTestId("inspector-port")).toBeVisible();
   await expect(page.getByTestId("inspector-port")).toContainText(edge.b.port_name);
-  await expect(page.getByTestId("inspector-port-fingerprint")).not.toBeEmpty();
   await expect(page.getByTestId("inspector-port-rx")).toContainText("—");
   const w0 = (await page.getByTestId("inspector").boundingBox())?.width ?? 0;
   const h = await page.getByTestId("inspector-resize").boundingBox();
@@ -831,9 +830,8 @@ test("system health on real metrics, N/A for what is not measured; control keeps
   await expect(page.getByTestId("health-comp-prometheus")).toHaveAttribute("data-state", "ok");
   await expect(page.getByTestId("health-prometheus")).toHaveAttribute("data-state", "normal");
   await page.goto("/#/admin");
-  // The V1 import is under 更多.
-  await openModule(page, "import");
-  await expect(page.getByTestId("control-import")).toBeVisible();
+  await openModule(page, "workspaces");
+  await expect(page.getByTestId("control-workspaces")).toBeVisible();
   await ctx.close();
   // A viewer has no configuration entries (server-enforced roles).
   const v = await open(browser, "1080p", "zh-CN", "view");

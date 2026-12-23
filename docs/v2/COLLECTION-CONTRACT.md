@@ -105,12 +105,12 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 
 **设备只填一次**（`internal/wsconfig/derive.go`）：每台设备只写在它自己的段里，其他段加载时（预检同样）自动补上，补的内容不写进配置修订。
 - 采集段的交换机（core / stage / access）进入基础设施段的 `gateways` 和监控段的 Ping 目标；角色为 stage 的归舞台分组，不看名称。
-- 填了防火墙 VIP，页面就打开 `isp.auto_discovery` 并把 VIP 写进 `discovery_targets`；线路只要名称和带宽，接口编号只用于自动找不到时手动指定。手动关掉后不会自己打开。
+- 填了防火墙 VIP，页面就打开 `isp.auto_discovery` 并把 VIP 写进 `discovery_targets`；线路要名称、防火墙接口（`interface`，页面从读到的接口里选）和带宽；IP、网关从防火墙读。写了接口的线路一定绑定它，防火墙没给公网地址或路由也照样有流量；没写接口的仍按 V1 的规则自动找。没绑上时线路带原因：`firewall_not_read`（SNMP 读不到防火墙）或 `no_trusted_interface_identity`（读到了，但对不上），并附防火墙的接口清单。手动关掉后不会自己打开。
 - ISP 线路的网关进入 `gateways` 和 Ping 目标；没写网关的线路，用防火墙上找到的网关做 Ping 目标（同 V1，`internal/app/discovery.go` 的 `withFoundLines`，只进运行计划）；写了的以写的为准，和找到的不同时线路标 `gateway_differs_from_discovery`；防火墙 VIP、成员和 `gateways` 里的服务器进入 Ping 目标。
 - 核心交换机开了 `fdb` 就一定读 ARP，否则找不到有线选手的 IP。
 - 监控段的 `loss_pct` / `rtt_ms` 同时用作 `icmp` 门槛；`icmp` 自己写了的以它为准。
-- 已经写出的条目优先，键仍是 `<job>|<address>`：V1 导入的运行目标不变，同一设备不会 Ping 两次。
-- `kind=peer` 是隧道对端（Remote OB 页面填的“对端 IP”），自动进入 Ping 目标，不算关键网关。V1 导入的 `kind=remote` 仍由自定义 Ping 测量，不自动补。只写在 Ping 目标里的服务器（`infra-srv-ping`）同样进入 `gateways`。打印机、外网 DNS 等在 Ping 页添加。V1 里没有名称、只用来 Ping 的 ISP 行，导入后也在 Ping 页（停用，核对后启用）。
+- 已经写出的条目优先，键仍是 `<job>|<address>`：同一设备不会 Ping 两次。
+- `kind=peer` 是隧道对端（Remote OB 页面填的“对端 IP”），自动进入 Ping 目标，不算关键网关。早先导入的 `kind=remote` 仍由自定义 Ping 测量，不自动补。只写在 Ping 目标里的服务器（`infra-srv-ping`）同样进入 `gateways`。打印机、外网 DNS 等在 Ping 页添加。
 - 只有一个地址的防火墙：`ha_mode` 为 `none`，填 VIP，不用填成员。
 - 和它互不相干的其他防火墙，每台是 `infra.gateways` 里一条 `kind` 为 `firewall_vip` 的记录（页面“其他防火墙”，只填名称和地址），同时进入采集目标（`ifmib`、`wan`）和 `discovery_targets`：照样 Ping、告警、找外网线路。主备判断只看 `infra.firewall` 那一对。
 - 自动补的防火墙和 ISP 网关，从来没有回过 Ping 的不算不通：状态为 `unknown`，原因 `never_answered`，不计入健康汇总，不告警，页面写“不回 Ping”。回过一次后再断，照常不通和告警；回过的记在数据目录的 `ping_answered.json`，重启和重新应用后仍有效（`internal/infra/answered.go`）。配置里写出的条目不受影响。

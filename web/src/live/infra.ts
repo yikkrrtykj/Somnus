@@ -30,6 +30,9 @@ export interface WanLine {
   wan_ip?: string;
   role: string;
   state: string;
+  state_reason?: string; // why an unbound line has no interface
+  metric_target?: string;
+  metric_ifindex?: number;
   device_id?: string;
   port_id?: string;
   capacity: { down_bps: number | null; up_bps: number | null; source?: string };
@@ -41,6 +44,13 @@ export interface WanLine {
   quality: string;
   // VB-03: the line's ISP gateway probe (none without one).
   probe?: string;
+}
+
+export interface WanInterface {
+  name: string;
+  alias?: string;
+  address?: string;
+  up: boolean;
 }
 
 export interface HAUnit {
@@ -135,8 +145,11 @@ export interface InfraSnapshot {
     state: string;
     controller: { scrape: string; aps_reported: number; ap_state: string; error?: string };
     icmp: { total: number; up: number; down: number; lossy: number; unknown: number; stale: number };
+    targets?: { state: string; targets: unknown[] | null; left?: { name: string; reason: string }[] | null };
     anomalies: string[] | null;
   };
+  // What the search for WAN lines read from each firewall.
+  discovery?: { target: string; status: string; last_attempt?: string; interfaces?: WanInterface[] | null }[] | null;
   sources: Record<string, { state: string; error?: string }>;
 }
 
@@ -224,3 +237,6 @@ export function align(series: (InfraPoint[] | null | undefined)[]): { t: number[
 export const DEVICE_GROUPS = ["core", "distribution", "stage", "firewall_vip", "firewall_unit", "server"];
 
 export const dash = (s?: string | null) => (s ? s : "—");
+
+// The group of the APs in the Ping view (internal/ping GroupAP).
+export const AP_GROUP = "ap_icmp";

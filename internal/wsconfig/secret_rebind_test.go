@@ -3,6 +3,7 @@ package wsconfig_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
@@ -43,5 +44,56 @@ func TestKeptSecretRefusedWhenDestinationChanges(t *testing.T) {
 	}
 	if _, err := f.svc.SaveDraft(ctx, f.g(), "ev", wsconfig.SaveDraftRequest{ID: d2.ID, ExpectedVersion: 2, Body: dhcp("10.0.0.9", 23, map[string]any{"value": "device-PW-2"})}); err != nil {
 		t.Fatalf("new destination with a new value: %v", err)
+	}
+}
+
+// Filling in the login of a switch from nothing: the account first, then the
+// key the switch shows. The password stays; it is asked for again only when
+// it would go somewhere else, and the answer says which field that was.
+func TestFirstHostKeyKeepsThePassword(t *testing.T) {
+	ctx := context.Background()
+	f := newFx(t)
+	const key, other = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFirst", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOther"
+	dhcp := func(pw map[string]any, edit map[string]any) json.RawMessage {
+		return body(t, func(m map[string]any) {
+			d := map[string]any{"kind": "cisco_ssh", "address": "10.0.0.5", "username": "u", "password": map[string]any{"$secret": pw}, "enable_password": map[string]any{"$secret": pw}}
+			for k, v := range edit {
+				d[k] = v
+			}
+			m["diagnostics"].(map[string]any)["dhcp"] = d
+		})
+	}
+	keep := map[string]any{"keep": true}
+	d, err := f.svc.SaveDraft(ctx, f.g(), "ev", wsconfig.SaveDraftRequest{Body: dhcp(map[string]any{"value": "device-PW-1"}, nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	version := 1
+	save := func(edit map[string]any) error {
+		_, err := f.svc.SaveDraft(ctx, f.g(), "ev", wsconfig.SaveDraftRequest{ID: d.ID, ExpectedVersion: version, Body: dhcp(keep, edit)})
+		if err == nil {
+			version++
+		}
+		return err
+	}
+	if err := save(map[string]any{"port": 22}); err != nil {
+		t.Fatalf("the usual port written out: %v", err)
+	}
+	if err := save(map[string]any{"ssh_host_key": key}); err != nil {
+		t.Fatalf("first host key: %v", err)
+	}
+	for field, edit := range map[string]map[string]any{
+		"ssh_host_key": {"ssh_host_key": other},
+		"address":      {"ssh_host_key": key, "address": "10.66.66.66"},
+		"port":         {"ssh_host_key": key, "port": 2222},
+	} {
+		err := save(edit)
+		var ae *apperr.Error
+		if !errors.As(err, &ae) || ae.Reason != wsconfig.ReasonSecretKeepRebound || ae.Params["field"] != field {
+			t.Errorf("%s: %v", field, err)
+		}
+	}
+	if err := save(nil); apperr.ReasonOf(err) != wsconfig.ReasonSecretKeepRebound {
+		t.Errorf("the key taken away: %v", err)
 	}
 }

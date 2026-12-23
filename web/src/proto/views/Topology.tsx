@@ -9,9 +9,11 @@ import { dash, okValue, pingState, type InfraView } from "@/live/infra";
 import { businessGraph, staleLink, type BizGraph } from "@/live/businessTopo";
 import { domainView, useLive, useNow } from "@/live/live";
 import { statusOf } from "@/live/tournament";
-import { COL_GAP, FAN_STEP, ISOLATED, layeredPositions, naturalCompare, NODE_H, NODE_W, portLabelOffsets, portLines, tierRows } from "@/live/topoLayout";
-import { perSecond, portStatus, useInspector, usePortTraffic, type InspectorPort, type TopoEdge, type TopoPublished } from "@/live/topology";
+import { COL_GAP, FAN_STEP, ISOLATED, layeredPositions, NODE_H, NODE_W, portLabelOffsets, portLines, tierRows } from "@/live/topoLayout";
+import { portSpeed, slowPort } from "@/live/portGrid";
+import { perSecond, useInspector, usePortTraffic, type InspectorPort, type TopoEdge, type TopoPublished } from "@/live/topology";
 import { Chart } from "../Chart";
+import { PortGrid, portLook, useSpeed } from "../PortGrid";
 import { fmtBps, fmtDateTime, fmtDuration, fmtMs, fmtPct } from "../format";
 import { setParam, useHashRoute, useTime } from "../time";
 import { StatePill } from "../ui";
@@ -67,38 +69,56 @@ function PortTraffic({ ws, device, port }: { ws?: string; device: string; port: 
 function PortInspector({ ws, device, p }: { ws?: string; device: string; p: InspectorPort }) {
   const { t, i18n } = useTranslation();
   const en = useEnum();
+  const speed = useSpeed();
   const l = p.live;
   const util = l && (l.in_utilization !== null || l.out_utilization !== null) ? Math.max(l.in_utilization ?? 0, l.out_utilization ?? 0) * 100 : null;
-  const status = portStatus(p);
+  const look = portLook(p);
   const errors = perSecond(l?.in_errors_per_s, l?.out_errors_per_s);
   const discards = perSecond(l?.in_discards_per_s, l?.out_discards_per_s);
   const rate = (v: number | null) => (v === null ? "—" : t("proto.topo.perSecond", { n: v > 0 && v < 0.1 ? "<0.1" : +v.toFixed(1) }));
+  // Why there are no numbers, only then.
+  const why = l?.validity === "valid" ? "" : l?.validity ? en("validity", l.validity) : en("reason", p.operational.reason);
   return (
-    <dl data-testid="inspector-port">
+    <dl data-testid="inspector-port" className="mt-3">
       <Row k={t("proto.topo.port")} v={p.name} />
-      <Row k={t("proto.topo.status")} v={<StatePill state={status === "up" ? "normal" : status === "down" ? "critical" : "unknown"} device />} testId="inspector-port-status" />
+      <Row k={t("proto.topo.status")} v={t(`proto.topo.look.${look}`)} testId="inspector-port-status" />
+      <Row k={t("proto.topo.speedLabel")} v={`${speed(portSpeed(p)) || "—"}${slowPort(p) ? ` · ${t("proto.topo.slow")}` : ""}`} testId="inspector-port-speed" />
       <Row k={t("proto.infra.rx")} v={fmtBps(l?.in_bps)} testId="inspector-port-rx" />
       <Row k={t("proto.infra.tx")} v={fmtBps(l?.out_bps)} />
-      <Row k={t("proto.infra.capacity")} v={fmtBps(l?.capacity_bps)} />
       <Row k={t("proto.infra.utilization")} v={fmtPct(util, 1)} />
       <Row k={t("proto.topo.errors")} v={rate(errors)} testId="inspector-port-errors" />
       <Row k={t("proto.topo.discards")} v={rate(discards)} />
-      <Row k={t("proto.topo.sampleAt")} v={at(l?.sampled_at ?? p.operational.sampled_at, i18n.language)} testId="inspector-port-sample" />
-      <Row k={t("proto.topo.validity")} v={l?.validity ? en("validity", l.validity) : en("reason", p.operational.reason)} />
-      <PortTraffic ws={ws} device={device} port={p.id} />
-      <h4 className="mt-2 text-xs font-semibold uppercase tracking-wide text-slate-400">{t("proto.topo.evidence")}</h4>
-      <Row k={t("proto.topo.portId")} v={p.id} />
-      <Row k={t("proto.topo.ifIndex")} v={p.if_index?.if_index ?? "—"} />
-      <Row k={t("proto.topo.bootEpoch")} v={at(p.if_index?.boot_epoch, i18n.language)} />
-      <Row k={t("proto.topo.bindingFrom")} v={at(p.if_index?.since, i18n.language)} testId="inspector-port-fingerprint" />
+      <Row k={t("proto.topo.sampleAt")} v={[at(l?.sampled_at ?? p.operational.sampled_at, i18n.language), why].filter((x) => x && x !== "—").join(" · ") || "—"} testId="inspector-port-sample" />
       {(p.bindings ?? []).map((b) => (
         <Row key={b.service_id} k={b.kind} v={`${b.service} · ${en("role", b.role)}`} />
       ))}
+      <PortTraffic ws={ws} device={device} port={p.id} />
     </dl>
   );
 }
 
-function NodeInspector({ ws, id, portId }: { ws?: string; id: string; portId: string | null }) {
+// What the configuration and the probes know of a firewall: its address,
+// whether it answers, and which half of a pair it is.
+export interface UnitFacts {
+  name: string;
+  address?: string;
+  state: string;
+  role?: string;
+}
+
+function UnitRows({ u }: { u: UnitFacts }) {
+  const { t } = useTranslation();
+  const en = useEnum();
+  return (
+    <div data-testid="inspector-unit">
+      <Row k={t("proto.topo.address")} v={dash(u.address)} />
+      <Row k="Ping" v={t(`reach.${pingState(u.state)}`)} />
+      {u.role && u.role !== "unknown" ? <Row k={t("proto.topo.haRole")} v={en("role", u.role)} /> : null}
+    </div>
+  );
+}
+
+function NodeInspector({ ws, id, portId, unit }: { ws?: string; id: string; portId: string | null; unit?: UnitFacts }) {
   const { t, i18n } = useTranslation();
   const en = useEnum();
   const time = useTime();
@@ -109,17 +129,26 @@ function NodeInspector({ ws, id, portId }: { ws?: string; id: string; portId: st
   const f = useMemo(() => flatten(hist.data?.series[0]), [hist.data]);
   if (!d) return <DataState status={statusOf(q)} testId="inspector-state" />;
   const port = portId ? d.ports?.find((p) => p.id === portId) : undefined;
-  if (port) return <PortInspector ws={ws} device={id} p={port} />;
+  const lines = new Map((d.infra?.wan_lines ?? []).flatMap((l): [string, string][] => (l.port_id ? [[l.port_id, l.name]] : [])));
+  const grid = d.ports?.length ? <PortGrid ports={d.ports} lines={lines} selected={port?.id ?? null} onPick={(p) => setParam("port", p === port?.id ? undefined : p)} /> : null;
+  if (port)
+    return (
+      <>
+        {grid}
+        <PortInspector ws={ws} device={id} p={port} />
+      </>
+    );
   const r = d.infra?.resources;
   const up = okValue(r?.uptime_seconds);
   const cpu = okValue(r?.cpu_percent);
   const mem = okValue(r?.memory_used_fraction);
+  // The addresses of a pair are those of its shared address.
+  const own = d.management_addresses?.filter((a) => a !== unit?.address) ?? [];
   return (
     <dl data-testid={`inspector-${d.node.kind}`}>
-      <Row k={t("proto.topo.kind")} v={`${en("kind", d.node.kind)} · ${en("role", d.node.role)}`} />
-      <Row k={t("proto.topo.status")} v={<StatePill state={pingState(d.node.status)} device />} testId="inspector-state" />
-      <Row k={t("proto.topo.address")} v={dash(d.management_addresses?.join(", "))} />
-      <Row k={t("proto.topo.identity")} v={`${en("identity", d.node.identity_state)} · ${en("lifecycle", d.node.lifecycle)}`} />
+      <Row k={t("proto.topo.kind")} v={en("kind", d.node.kind)} />
+      {unit ? <UnitRows u={unit} /> : <Row k={t("proto.topo.status")} v={<StatePill state={pingState(d.node.status)} device />} testId="inspector-state" />}
+      {own.length || !unit ? <Row k={t(unit ? "proto.topo.sharedAddress" : "proto.topo.address")} v={dash(own.join(", "))} /> : null}
       {d.serial ? <Row k={t("proto.topo.serial")} v={d.serial} /> : null}
       {r ? (
         <>
@@ -128,44 +157,32 @@ function NodeInspector({ ws, id, portId }: { ws?: string; id: string; portId: st
           <Row k={t("proto.topo.uptime")} v={up === null ? "—" : fmtDuration(up, i18n.language)} />
         </>
       ) : null}
-      {d.freshness ? <Row k={t("proto.topo.sampleAt")} v={`${at(d.freshness.observed_at, i18n.language)} · ${en("continuity", d.freshness.continuity)}`} /> : null}
       {(d.ping ?? []).map((p) => (
-        <Row key={p.key} k={p.name} v={`${t(`reach.${pingState(p.state)}`)} · ${fmtMs(p.rtt_ms)} · ${fmtPct(p.loss === null ? null : p.loss * 100, 1)}`} />
+        <Row key={p.key} k={`Ping ${p.name}`} v={`${t(`reach.${pingState(p.state)}`)} · ${fmtMs(p.rtt_ms)} · ${t("proto.ping.loss")} ${fmtPct(p.loss === null ? null : p.loss * 100, 1)}`} />
       ))}
+      {grid}
       {key ? (
-        <div className="mt-2">
-          <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">{t("proto.ping.rttTrend")}</h4>
+        <div className="mt-3">
+          <h4 className="mb-1 text-xs font-semibold text-slate-200">{t("proto.ping.rttTrend")}</h4>
           <Chart t={f.t} range={windowOf(hist.data)} unit="ms" height={120} series={[{ label: t("proto.ping.rtt"), color: ACCENT, values: f.rtt }, { label: t("proto.ping.loss"), color: STATE.critical, values: f.loss.map((x) => (x !== null && x > 0 ? x : null)), bars: true }]} />
         </div>
-      ) : null}
-      {d.ports?.length ? (
-        <>
-          <h4 className="mt-2 text-xs font-semibold uppercase tracking-wide text-slate-400">{t("proto.topo.ports")}</h4>
-          <ul className="mt-1 space-y-0.5 text-xs" data-testid="inspector-ports">
-            {[...d.ports].sort((a, b) => naturalCompare(a.name, b.name)).map((p) => (
-              <li key={p.id}>
-                <button type="button" className="flex w-full justify-between gap-2 rounded px-1 text-left hover:bg-bg-2" onClick={() => setParam("port", p.id)}>
-                  <span className="truncate text-slate-200">{p.name}</span>
-                  <span className="tabular-nums text-slate-400">
-                    {en("port", portStatus(p))} · {fmtBps(p.live?.in_bps)} / {fmtBps(p.live?.out_bps)}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </>
       ) : null}
     </dl>
   );
 }
 
+const WIDTH_KEY = "monitor.inspector.portwidth";
+const MAX_WIDTH = 1100;
+
 function readWidth(): number {
   try {
-    const v = Number(localStorage.getItem("monitor.inspector.width"));
-    return v >= 280 && v <= 720 ? v : 360;
+    const v = Number(localStorage.getItem(WIDTH_KEY));
+    if (v >= 280 && v <= MAX_WIDTH) return v;
   } catch {
-    return 360;
+    // Per-viewer convenience only.
   }
+  // Two rows of 24 ports, and the graph keeps its half.
+  return Math.round(Math.min(760, window.innerWidth * 0.55));
 }
 
 export function TopologyView({ ws }: { ws?: string }) {
@@ -180,6 +197,7 @@ export function TopologyView({ ws }: { ws?: string }) {
   const [width, setWidth] = useState(readWidth);
   const [query, setQuery] = useState("");
   const nodeId = params.get("node");
+  const unitName = params.get("unit");
   const inspected = useInspector(ws, nodeId);
   const portId = params.get("port");
   const nodes = useMemo(() => view.body?.nodes ?? [], [view.body]);
@@ -247,7 +265,7 @@ export function TopologyView({ ws }: { ws?: string }) {
             classes: "layer unlinked",
           })),
         ...biz.nodes.map((n) => ({
-          data: { id: n.id, label: n.name, w: NODE_W, kind: n.kind, color: STATE[pingState(n.status)], shape: shape(n.kind === "isp" ? "router" : n.kind), device: n.device ?? "" },
+          data: { id: n.id, label: n.name, w: NODE_W, kind: n.kind, color: STATE[pingState(n.status)], shape: shape(n.kind === "isp" ? "router" : n.kind), device: n.device ?? "", unit: n.unit ?? "" },
           position: biz.positions.get(n.id),
           classes: n.source === "configured" ? "configured" : "",
         })),
@@ -366,20 +384,24 @@ export function TopologyView({ ws }: { ws?: string }) {
     }
     c.on("tap", "node", (e) => {
       // Configured nodes (ISP lines, servers) have no device Inspector.
-      if (e.target.data("layer") || !e.target.data("device")) return;
+      const [device, unit] = [e.target.data("device"), e.target.data("unit")];
+      if (e.target.data("layer") || (!device && !unit)) return;
       setParam("port", undefined);
-      setParam("node", e.target.data("device"));
+      setParam("unit", unit || undefined);
+      setParam("node", device || undefined);
     });
     // An edge opens its A-side port in that device's Inspector.
     c.on("tap", "edge", (e) => {
       if (e.target.data("link") === "logical") return;
       const edge = edges.find((x) => x.id === e.target.id());
       if (!edge) return;
+      setParam("unit", undefined);
       setParam("node", edge.a.device_id);
       setParam("port", edge.a.port_id);
     });
     c.on("tap", (e) => {
       if (e.target === c) {
+        setParam("unit", undefined);
         setParam("node", undefined);
         setParam("port", undefined);
       }
@@ -403,15 +425,13 @@ export function TopologyView({ ws }: { ws?: string }) {
     const c = cy.current;
     if (!c) return;
     c.elements().unselect();
-    if (nodeId) {
-      const el = c.getElementById(nodeId);
-      if (el.nonempty()) el.select();
-    }
-  }, [nodeId, structure]);
+    const el = unitName ? c.nodes().filter((n) => n.data("unit") === unitName) : nodeId ? c.getElementById(nodeId) : c.collection();
+    if (el.nonempty()) el.select();
+  }, [nodeId, unitName, structure]);
 
   useEffect(() => {
     cy.current?.resize();
-  }, [width, narrow, nodeId, portId]);
+  }, [width, narrow, nodeId, unitName, portId]);
 
   const locate = () => {
     const c = cy.current;
@@ -421,19 +441,20 @@ export function TopologyView({ ws }: { ws?: string }) {
     if (!n) return;
     c.animate({ center: { eles: c.getElementById(n.id) }, zoom: 1.6 }, { duration: 200 });
     setParam("port", undefined);
+    setParam("unit", undefined);
     setParam("node", n.id);
   };
 
   const startResize = (e: React.PointerEvent) => {
     const x0 = e.clientX;
     const w0 = width;
-    const move = (ev: PointerEvent) => setWidth(Math.min(720, Math.max(280, w0 + (x0 - ev.clientX))));
+    const move = (ev: PointerEvent) => setWidth(Math.min(MAX_WIDTH, Math.max(280, w0 + (x0 - ev.clientX))));
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       setWidth((w) => {
         try {
-          localStorage.setItem("monitor.inspector.width", String(w));
+          localStorage.setItem(WIDTH_KEY, String(w));
         } catch {
           // Per-viewer convenience only.
         }
@@ -451,6 +472,13 @@ export function TopologyView({ ws }: { ws?: string }) {
       </div>
     );
   const node = nodes.find((n) => n.id === nodeId);
+  const ha = infra?.ha;
+  const member = ha?.units?.find((u) => u.name === unitName);
+  const unit: UnitFacts | undefined = !unitName
+    ? undefined
+    : member
+      ? { name: member.name, address: member.address, state: member.reachability.state, role: member.role }
+      : { name: unitName, address: ha?.vip, state: ha?.vip_reachability.state ?? "unknown" };
   const unlinked = tierRows(nodes, edges).find((r) => r.tier === ISOLATED)?.count ?? 0;
   const edge: TopoEdge | undefined = portId ? edges.find((e) => (e.a.device_id === nodeId && e.a.port_id === portId) || (e.b.device_id === nodeId && e.b.port_id === portId)) : undefined;
   const btn = "inline-flex h-7 w-7 items-center justify-center rounded border border-bg-3 bg-bg-1 text-slate-300 hover:bg-bg-2";
@@ -529,7 +557,7 @@ export function TopologyView({ ws }: { ws?: string }) {
           </p>
         )}
       </div>
-      {nodeId ? (
+      {nodeId || unit ? (
         <aside
           className={cn("flex min-h-0 flex-col border-bg-3 bg-bg-1", narrow ? "fixed inset-0 z-40" : "relative ml-2 border-l")}
           style={narrow ? undefined : { width }}
@@ -548,13 +576,14 @@ export function TopologyView({ ws }: { ws?: string }) {
           ) : null}
           <header className="flex items-center justify-between gap-2 border-b border-bg-3 px-3 py-2">
             <h2 className="min-w-0 truncate text-sm font-semibold text-slate-100" data-testid="inspector-title">
-              {node?.name ?? nodeId}
+              {unit?.name ?? node?.name ?? nodeId}
               {portId ? ` · ${t("proto.topo.port")} ${edge ? (edge.a.port_id === portId ? edge.a.port_name : edge.b.port_name) : (inspected.data?.ports?.find((p) => p.id === portId)?.name ?? t("proto.topo.portUnnamed"))}` : ""}
             </h2>
             <button
               type="button"
               className={btn}
               onClick={() => {
+                setParam("unit", undefined);
                 setParam("node", undefined);
                 setParam("port", undefined);
               }}
@@ -566,7 +595,16 @@ export function TopologyView({ ws }: { ws?: string }) {
             </button>
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
-            <NodeInspector ws={ws} id={nodeId} portId={portId} />
+            {nodeId ? (
+              <NodeInspector ws={ws} id={nodeId} portId={portId} unit={unit} />
+            ) : unit ? (
+              <dl>
+                <UnitRows u={unit} />
+                <p className="mt-3 text-sm text-state-degraded" data-testid="inspector-unread">
+                  {t("proto.topo.unread")}
+                </p>
+              </dl>
+            ) : null}
           </div>
           <footer className="border-t border-bg-3 px-3 py-1 text-xs text-slate-500">{t("proto.topo.snapshotAt", { time: at(view.body.computed_at, i18n.language) })}</footer>
         </aside>

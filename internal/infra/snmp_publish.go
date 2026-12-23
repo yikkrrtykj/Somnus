@@ -72,11 +72,20 @@ func extractSNMPJobTargets(c Config) map[string][]snmpFileSDTarget {
 		}
 	}
 
+	// The ports of a firewall are measured like those of a switch: the
+	// topology shows the speed and traffic of any of them.
+	firewalls := map[string]bool{}
+	firewallPorts := func(addr, name string) {
+		firewalls[addr] = true
+		add(PortJob, addr, name)
+		add(UptimeJob, addr, name)
+	}
 	if c.Firewall != nil {
 		fwName := c.Firewall.Name
 		if c.Firewall.VIP != "" {
 			add(WANJob, c.Firewall.VIP, fwName)
 			add(WANUptimeJob, c.Firewall.VIP, fwName)
+			firewallPorts(c.Firewall.VIP, fwName)
 		}
 		for _, u := range c.Firewall.Units {
 			name := u.Name
@@ -91,6 +100,7 @@ func extractSNMPJobTargets(c Config) map[string][]snmpFileSDTarget {
 	for _, dt := range c.ISP.DiscoveryTargets {
 		add(WANJob, dt, dt)
 		add(WANUptimeJob, dt, dt)
+		firewallPorts(dt, dt)
 	}
 	for _, l := range c.ISP.Lines {
 		if l.MetricTarget != "" {
@@ -125,7 +135,7 @@ func extractSNMPJobTargets(c Config) map[string][]snmpFileSDTarget {
 	for job, m := range out {
 		items := make([]snmpFileSDTarget, 0, len(m))
 		for addr, name := range m {
-			items = append(items, snmpFileSDTarget{addr: addr, name: name, firewall: job == WANJob || job == WANUptimeJob || job == HAJob})
+			items = append(items, snmpFileSDTarget{addr: addr, name: name, firewall: job == WANJob || job == WANUptimeJob || job == HAJob || firewalls[addr]})
 		}
 		sort.Slice(items, func(i, j int) bool {
 			if items[i].name != items[j].name {

@@ -90,8 +90,14 @@ func TestFilledInOnThePagesAlone(t *testing.T) {
 		if role == "firewall" {
 			kind = "firewall"
 		}
-		if _, err := b.a.Inventory.Ingest(context.Background(), blankWS, identity.Observation{ObservedAt: time.Now(), Source: "snmp",
-			ManagementAddress: addr, Hostname: role, Vendor: "cisco", Serial: "SN" + addr, BootEpoch: "b1", Kind: kind, Role: role}); err != nil {
+		o := identity.Observation{ObservedAt: time.Now(), Source: "snmp", ManagementAddress: addr, Hostname: role, Vendor: "cisco",
+			Serial: "SN" + addr, BootEpoch: "b1", Kind: kind, Role: role}
+		if kind == "firewall" {
+			// The page asks a firewall for its interfaces and WAN lines, not
+			// for a serial: there is only its address to know it by.
+			o.Vendor, o.Serial, o.SysObjectID = "", "", "1.3.6.1.4.1.28557.1.65535"
+		}
+		if _, err := b.a.Inventory.Ingest(context.Background(), blankWS, o); err != nil {
 			t.Fatal(err)
 		}
 	}

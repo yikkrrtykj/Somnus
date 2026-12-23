@@ -3,6 +3,7 @@ package wsconfig
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -160,8 +161,8 @@ func ResolveSecrets(candidate Aggregate, prior Aggregate, ws string, s Sealer) (
 		case in.Clear:
 			return nil, nil
 		case in.Keep || echoed:
-			if destinationChanged(t, pt, path) {
-				return nil, apperr.Reasoned(apperr.CodeConflict, ReasonSecretKeepRebound, "the secret's destination changed; enter the secret again", map[string]any{"path": path})
+			if field := destinationChanged(t, pt, path); field != "" {
+				return nil, apperr.Reasoned(apperr.CodeConflict, ReasonSecretKeepRebound, "the secret's destination changed; enter the secret again", map[string]any{"path": path, "field": field})
 			}
 			prev, ok := lookup(pt, path)
 			if inner, isSecret := secretObject(prev); ok && isSecret {
@@ -189,28 +190,63 @@ func ResolveSecrets(candidate Aggregate, prior Aggregate, ws string, s Sealer) (
 // destinationKeys are the sibling fields that say where a secret is sent.
 var destinationKeys = []string{"kind", "address", "port", "url", "ssh_host_key", "app_id", "lark"}
 
-// destinationChanged reports whether the secret at path is kept while a
-// sibling field that says where it is sent differs from prior. A secret with
-// no prior value is left to the usual keep check. (The Feishu sign secret
-// only signs and is never sent, so it has no destination here.)
-func destinationChanged(cand, prior any, path string) bool {
+// destinationChanged names the sibling field that says where the secret at
+// path is sent and differs from prior while the secret is kept, or "". A
+// secret with no prior value is left to the usual keep check. (The Feishu
+// sign secret only signs and is never sent, so it has no destination here.)
+//
+// Writing down the SSH host key for the first time sends the password
+// nowhere new: the device is the same one, and only now is it held to a key.
+// Replacing or clearing a key is a change. So is another port, but not the
+// usual one written out.
+func destinationChanged(cand, prior any, path string) string {
 	parent := path[:strings.LastIndex(path, "/")]
 	pp, ok := lookup(prior, parent)
 	if !ok {
-		return false
+		return ""
 	}
 	pm, _ := pp.(map[string]any)
 	cp, _ := lookup(cand, parent)
 	cm, _ := cp.(map[string]any)
 	if pm == nil {
-		return false
+		return ""
 	}
 	for _, k := range destinationKeys {
-		a, _ := json.Marshal(cm[k])
-		b, _ := json.Marshal(pm[k])
-		if !bytes.Equal(a, b) {
-			return true
+		a, _ := json.Marshal(destinationValue(cm, k))
+		b, _ := json.Marshal(destinationValue(pm, k))
+		if bytes.Equal(a, b) || k == "ssh_host_key" && destinationValue(pm, k) == "" {
+			continue
 		}
+		return k
 	}
-	return false
+	return ""
+}
+
+// destinationValue is the field k as it takes effect.
+func destinationValue(m map[string]any, k string) any {
+	v := m[k]
+	switch k {
+	case "port":
+		if n := fmt.Sprint(v); v == nil || n == "0" {
+			switch m["kind"] {
+			case "cisco_ssh":
+				return "22"
+			case "cisco_telnet":
+				return "23"
+			}
+			return ""
+		} else {
+			return n
+		}
+	case "url":
+		s, _ := v.(string)
+		return strings.TrimRight(strings.TrimSpace(s), "/")
+	case "address", "ssh_host_key", "kind", "app_id":
+		s, _ := v.(string)
+		return strings.TrimSpace(s)
+	case "lark":
+		on, _ := v.(bool)
+		return on
+	}
+	return v
 }

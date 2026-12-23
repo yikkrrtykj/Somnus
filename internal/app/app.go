@@ -4,7 +4,6 @@ package app
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,7 +35,6 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/unifi"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/v1import"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
 	"github.com/yikkrrtykj/monitor-autoconfig/web"
@@ -68,6 +66,8 @@ type App struct {
 	UniFi *unifi.Poller
 	// Answered are the automatic Ping targets that ever answered.
 	Answered *infra.Answered
+	// LAGUp are the port-channels, and their members, that were ever up.
+	LAGUp *infra.Answered
 	// Ping is the B3 Ping runtime and Custom its target store (nil unless
 	// monitor_enabled).
 	Ping        *ping.Runtime
@@ -164,9 +164,6 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 	if err != nil {
 		closeAll()
 		return nil, err
-	}
-	if mode == ModeServe || mode == ModeMigrate {
-		scrubImportSecrets(ctx, store, authService, logger)
 	}
 	a := &App{Config: cfg, Logger: logger, Store: store, Keys: keys, Auth: authService,
 		Workspaces: workspace.New(store), Inventory: inventory.New(store), mode: mode, owner: owner}
@@ -574,23 +571,6 @@ func (a *App) WALPolicy() storage.WALPolicy {
 	return storage.WALPolicy{Interval: a.Config.WALCheckpointInterval.D(), TruncateBytes: a.Config.WALTruncateBytes,
 		HardLimitBytes: a.Config.WALHardLimitBytes, MaxBackoff: a.Config.WALMaxBackoff.D(), BlockedWarn: a.Config.WALBlockedWarn.D(),
 		TruncateWait: a.Config.WALTruncateWait.D()}
-}
-
-// scrubImportSecrets removes credential-looking data that V1 import runs
-// stored before #184 from their retained values (v1import.ScrubStored). It
-// is idempotent and cheap, so it runs on every server start and migrate; a
-// failure is logged and never blocks startup.
-func scrubImportSecrets(ctx context.Context, store *storage.Store, authService *auth.Service, logger *slog.Logger) {
-	runs, err := v1import.ScrubStored(ctx, store, func(ctx context.Context, tx *sql.Tx, r v1import.ScrubbedRun) error {
-		_, err := authService.SystemAudit(ctx, tx, r.Workspace, "workspace.import.scrub", r.Run, "success", map[string]any{"removed": r.Removed})
-		return err
-	})
-	if len(runs) > 0 {
-		logger.Warn("removed credential-looking values from stored V1 import runs", "runs", len(runs))
-	}
-	if err != nil {
-		logger.Warn("stored V1 import scrub incomplete", "error", err.Error())
-	}
 }
 
 // authOptions are the session and login settings of cfg (the login guard

@@ -14,9 +14,7 @@
     {"id": "diag", "route": "#/diag?team=&seat=", "source": "proto/views/Diagnostics.tsx, DiagTools.tsx, Alerts.tsx", "data": ["GET /api/v2/workspaces/{ws}/ping/history", "GET …/alerts", "GET …/notifications/deliveries", "GET/POST …/diagnostics (DHCP Cisco Telnet/SSH, Kea; iPerf3)"], "roles": "all (actions: operator+)"},
     {"id": "admin-config", "route": "#/admin?mod=event|wan|switches|wireless|feishu", "source": "web/src/pages/Config.tsx, configPages.tsx, configModel.ts", "data": ["GET …/config", "drafts / preflight / apply / operations (one button)", "live: ping, infra", "GET …/collection/discovery"], "roles": "admin, operator"},
     {"id": "admin-more", "route": "#/admin?mod=history|limits|speed|json", "source": "web/src/pages/configMore.tsx", "data": ["GET …/config/revisions", "GET …/config/operations", "POST …/config/revisions/{rev}/restore"], "roles": "admin, operator"},
-    {"id": "admin-identity", "route": "#/admin?tab=identity", "source": "web/src/pages/Identity.tsx", "data": ["GET/POST …/identity-reviews"], "roles": "admin, operator (decide)"},
     {"id": "admin-workspaces", "route": "#/admin?mod=workspaces", "source": "web/src/pages/configMore.tsx WorkspacesPage", "data": ["GET/POST /api/v2/workspaces", "…/lifecycle"], "roles": "all (manage: admin)"},
-    {"id": "admin-import", "route": "#/admin?mod=import", "source": "web/src/pages/configMore.tsx ImportPage", "data": ["POST /api/v2/imports/v1/plan", "POST /api/v2/imports/v1"], "roles": "admin"},
     {"id": "health", "route": "#/health", "source": "proto/views/Health.tsx", "data": ["live: system_health"], "roles": "all"}
   ]
 }

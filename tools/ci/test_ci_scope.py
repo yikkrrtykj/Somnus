@@ -172,9 +172,6 @@ class TestScopeClassification(unittest.TestCase):
         for path in (
             "librenms+grafana/target_utils.py",
             "librenms+grafana/librenms_client.py",
-            "librenms+grafana/version_info.py",
-            "librenms+grafana/platform_api/__init__.py",
-            "librenms+grafana/platform_api/traffic_bc.py",
         ):
             res = ci_scope.classify_paths([path])
             self.assertIn("v2_contracts", active_flags(res), f"missing v2_contracts for {path}")
@@ -252,14 +249,10 @@ class TestScopeClassification(unittest.TestCase):
                     queue.append(nxt)
 
         expected_core = {
-            "librenms+grafana/platform_config.py",
-            "librenms+grafana/version_info.py",
             "librenms+grafana/discover-isp-targets.py",
             "librenms+grafana/generate-player-targets.py",
             "librenms+grafana/target_utils.py",
             "librenms+grafana/librenms_client.py",
-            "librenms+grafana/platform_api/__init__.py",
-            "librenms+grafana/platform_api/traffic_bc.py",
         }
         self.assertTrue(expected_core <= discovered, f"unexpectedly missed {expected_core - discovered}")
         missing_in_scope = discovered - set(ci_scope.V2_GOLDEN_V1_SOURCES)

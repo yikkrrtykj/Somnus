@@ -131,6 +131,7 @@ func applyPortMetrics(ctx context.Context, ws string, src PortMetricsSource, met
 			}
 			lv := v
 			p.Live = &lv
+			p.AdminDown = v.AdminDown
 			if p.Operational.Reason == ReasonNotPublished && v.Status != OperUnknown {
 				p.Operational = PortOperational{Status: v.Status, SampledAt: v.SampledAt, Source: v.Source, Reason: ReasonPortMetrics}
 			}
@@ -142,8 +143,9 @@ func applyPortMetrics(ctx context.Context, ws string, src PortMetricsSource, met
 
 // PortState is a port state read by the SNMP collector.
 type PortState struct {
-	Status string // up or down
-	At     time.Time
+	Status    string // up or down
+	AdminDown bool   // shut down on the switch
+	At        time.Time
 }
 
 // PortStateSource returns the collector's current port states by device
@@ -162,6 +164,9 @@ func applyPortStates(states map[string]map[string]PortState, meta map[string]nod
 		for i := range m.Ports {
 			p := &m.Ports[i]
 			st, ok := ports[p.ID]
+			if ok && (p.Live == nil || p.Live.Status == OperUnknown) {
+				p.AdminDown = st.AdminDown
+			}
 			if !ok || p.Operational.Reason != ReasonNotPublished {
 				continue
 			}

@@ -151,12 +151,15 @@ type ReviewView struct {
 	Reason       string   `json:"reason"`
 	Candidates   []string `json:"candidates"`
 	State        string   `json:"state"`
-	Resolution   *string  `json:"resolution"`
-	Occurrences  int      `json:"occurrences"`
-	Revision     int64    `json:"revision"`
-	FirstSeen    string   `json:"first_seen"`
-	LastSeen     string   `json:"last_seen"`
-	CreatedAt    string   `json:"created_at"`
+	// Decidable is false for a record a person cannot answer (evidence the
+	// device itself has to report again); it is kept, not asked about.
+	Decidable   bool    `json:"decidable"`
+	Resolution  *string `json:"resolution"`
+	Occurrences int     `json:"occurrences"`
+	Revision    int64   `json:"revision"`
+	FirstSeen   string  `json:"first_seen"`
+	LastSeen    string  `json:"last_seen"`
+	CreatedAt   string  `json:"created_at"`
 }
 
 // BindingView is a business binding window.
@@ -470,16 +473,30 @@ func (r *Repository) LinksPage(ctx context.Context, ws string, includeExpired bo
 	})
 }
 
-// ReviewsPage lists reviews ordered by id, optionally only one state.
+// ReviewsPage lists reviews ordered by id, optionally only one state (see
+// ValidReviewState). Earlier
+// versions also recorded neighbours of switches that are not collected
+// (subject link); those are nothing to review and are not listed.
 func (r *Repository) ReviewsPage(ctx context.Context, ws, state string, page Page) ([]ReviewView, string, error) {
 	return readPage(ctx, r, page, func(v ReviewView) string { return v.ID }, func(tx *sql.Tx, limit int) ([]ReviewView, error) {
-		if state != "" && state != "pending" && state != "resolved" {
-			return nil, apperr.New(apperr.CodeBadRequest, "state must be pending or resolved")
+		if !ValidReviewState(state) {
+			return nil, apperr.New(apperr.CodeBadRequest, "state must be pending, decidable or resolved")
 		}
 		query := `SELECT id, subject, conflict_type, reason, candidates, state, resolution, occurrences, revision, ifnull(first_seen, created_at),
-			ifnull(last_seen, created_at), created_at FROM identity_reviews WHERE workspace_id=? AND id > ?`
+			ifnull(last_seen, created_at), created_at FROM identity_reviews WHERE workspace_id=? AND id > ? AND subject<>'link'`
 		args := []any{ws, page.After}
-		if state != "" {
+		switch state {
+		case "":
+		case "decidable":
+			// Filtered here and not by the reader: the records nobody can
+			// answer stay pending for good and would fill the first pages.
+			kinds, err := decidableKinds(ctx, tx, ws)
+			if err != nil || len(kinds) == 0 {
+				return nil, err
+			}
+			query += ` AND state='pending' AND (subject, conflict_type) IN (VALUES (?, ?)` + strings.Repeat(`, (?, ?)`, len(kinds)/2-1) + `)`
+			args = append(args, kinds...)
+		default:
 			query += ` AND state=?`
 			args = append(args, state)
 		}
@@ -494,6 +511,7 @@ func (r *Repository) ReviewsPage(ctx context.Context, ws, state string, page Pag
 			if err := json.Unmarshal([]byte(candidates), &v.Candidates); err != nil {
 				return err
 			}
+			v.Decidable = v.State == "pending" && decidable(v.Subject, v.ConflictType)
 			out = append(out, v)
 			return nil
 		})

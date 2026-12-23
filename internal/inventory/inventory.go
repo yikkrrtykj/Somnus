@@ -80,6 +80,7 @@ const (
 	continuityNone         = "none"
 	continuityStrong       = "strong"
 	continuityWeakConstant = "weak_consistent"
+	continuityDeclared     = "declared"
 	continuityStack        = "stack"
 )
 
@@ -340,12 +341,13 @@ func (r *Repository) IngestWith(ctx context.Context, ws string, obs identity.Obs
 
 // storedContinuity maps a decision's continuity to the stored vocabulary.
 // Stack continuity is proven by member serials (strong evidence) and is
-// stored as strong; the switchover itself is in the event log.
+// stored as strong; the switchover itself is in the event log. So is a
+// firewall known by the address it was configured with.
 func storedContinuity(c string) string {
 	switch c {
 	case "":
 		return continuityNone
-	case continuityStack:
+	case continuityStack, continuityDeclared:
 		return continuityStrong
 	}
 	return c
@@ -551,7 +553,7 @@ func buildView(ctx context.Context, tx *sql.Tx, ws string, obs identity.Observat
 	}
 	for id := range ids {
 		candidate := identity.Candidate{DeviceID: id}
-		if err := tx.QueryRowContext(ctx, `SELECT identity_state FROM devices WHERE workspace_id=? AND id=?`, ws, id).Scan(&candidate.IdentityState); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT kind, identity_state FROM devices WHERE workspace_id=? AND id=?`, ws, id).Scan(&candidate.Kind, &candidate.IdentityState); err != nil {
 			return view, err
 		}
 		rows, err := tx.QueryContext(ctx, `SELECT kind, scope, value, confidence FROM device_evidence
@@ -632,7 +634,7 @@ func recordReview(ctx context.Context, tx *sql.Tx, ws, subject, conflictType, re
 		return "", false, err
 	}
 	var pending int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM identity_reviews WHERE workspace_id=? AND state='pending'`, ws).Scan(&pending); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM identity_reviews WHERE workspace_id=? AND state='pending' AND subject<>'link'`, ws).Scan(&pending); err != nil {
 		return "", false, err
 	}
 	if pending >= MaxPendingReviews {
@@ -678,6 +680,17 @@ func recordEvidence(ctx context.Context, tx *sql.Tx, ws, device string, obs iden
 	type item struct{ kind, scope, value, confidence string }
 	var items []item
 	for _, key := range obs.StrongKeys() {
+		if obs.Kind == identity.KindFirewall {
+			// Of the member that answers now: it follows a failover, and
+			// never takes what another device is known by.
+			held, err := heldElsewhere(ctx, tx, ws, device, key)
+			if err != nil {
+				return err
+			}
+			if held {
+				continue
+			}
+		}
 		items = append(items, item{key.Kind, key.Scope, key.Value, "strong"})
 	}
 	if obs.SysObjectID != "" {
@@ -731,6 +744,13 @@ func recordEvidence(ctx context.Context, tx *sql.Tx, ws, device string, obs iden
 		}
 	}
 	return nil
+}
+
+func heldElsewhere(ctx context.Context, tx *sql.Tx, ws, device string, key identity.Key) (bool, error) {
+	var n int
+	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM device_evidence WHERE workspace_id=? AND kind=? AND scope=? AND value=?
+		AND confidence='strong' AND valid_to IS NULL AND device_id<>?`, ws, key.Kind, key.Scope, key.Value, device).Scan(&n)
+	return n > 0, err
 }
 
 func recordAddress(ctx context.Context, tx *sql.Tx, ws, device string, obs identity.Observation, now string) error {
@@ -874,10 +894,10 @@ func applyPorts(ctx context.Context, tx *sql.Tx, ws, device string, obs identity
 		}
 		var st componentState
 		hasComp := false
-		if itf.Component != "" {
+		if itf.Component != "" && obs.Kind != identity.KindFirewall {
 			st, hasComp = comps[itf.Component]
 		}
-		if ok && !hasComp && existing.state != "conflict" {
+		if ok && !hasComp && existing.state != "conflict" && obs.Kind != identity.KindFirewall {
 			// B0-R04: no hardware evidence for a port that is bound to an
 			// identified serial (the component is missing from the
 			// observation, or the source sent the interface table only).
@@ -1166,13 +1186,17 @@ type LinkObservation struct {
 type LinkResult struct {
 	LinkID   string   `json:"link_id,omitempty"`
 	Replaced []string `json:"replaced,omitempty"`
-	ReviewID string   `json:"review_id,omitempty"`
-	Reason   string   `json:"reason"`
+	// Unresolved names the end that is not a known port, when no link was
+	// recorded.
+	Unresolved string `json:"unresolved,omitempty"`
+	Reason     string `json:"reason"`
 }
 
 // IngestLink resolves both ends to stable ports. The remote side must be
 // identified by verified chassis evidence held by exactly one device;
-// otherwise the observation goes to review. A port's previous active link to
+// otherwise no link is recorded: the neighbour is a device this Workspace
+// does not collect, or has not read yet, and nobody can decide that by
+// hand, so it opens no review. A port's previous active link to
 // a different peer is expired (rewire) — never extended.
 func (r *Repository) IngestLink(ctx context.Context, ws string, obs LinkObservation) (LinkResult, error) {
 	if obs.Source != "lldp" && obs.Source != "cdp" {
@@ -1190,19 +1214,16 @@ func (r *Repository) IngestLink(ctx context.Context, ws string, obs LinkObservat
 			}
 		}
 		now := ts(obs.ObservedAt)
-		review := func(conflictType, reason string, candidates ...string) error {
-			id, _, err := recordReview(ctx, tx, ws, "link", conflictType, reason, candidates,
-				[]string{"local=" + obs.LocalDeviceID + "/" + identity.NormalizePortName(obs.LocalPort), "remote=" + identity.NormalizeMAC(obs.RemoteChassisID) + "/" + identity.NormalizePortName(obs.RemotePort)},
-				map[string]any{"link": obs}, now)
-			result.ReviewID, result.Reason = id, reason
-			return err
+		unresolved := func(end, reason string) error {
+			result.Unresolved, result.Reason = end, reason
+			return nil
 		}
 		localPort, err := presentPort(ctx, tx, ws, obs.LocalDeviceID, obs.LocalPort)
 		if err != nil {
 			return err
 		}
 		if localPort == "" {
-			return review(identity.ConflictLinkLocal, "local port is not a known present port", obs.LocalDeviceID)
+			return unresolved("local", "local port is not a known present port")
 		}
 		chassis := identity.NormalizeMAC(obs.RemoteChassisID)
 		rows, err := tx.QueryContext(ctx, `SELECT device_id FROM device_evidence WHERE workspace_id=? AND kind='chassis_id' AND scope='' AND value=? AND confidence='strong' AND valid_to IS NULL`, ws, chassis)
@@ -1214,17 +1235,17 @@ func (r *Repository) IngestLink(ctx context.Context, ws string, obs LinkObservat
 			return err
 		}
 		if len(remotes) != 1 {
-			return review(identity.ConflictLinkRemote, "remote chassis is not verified for exactly one device", remotes...)
+			return unresolved("remote", "remote chassis is not verified for exactly one device")
 		}
 		remotePort, err := presentPort(ctx, tx, ws, remotes[0], obs.RemotePort)
 		if err != nil {
 			return err
 		}
 		if remotePort == "" {
-			return review(identity.ConflictLinkRemote, "remote port is not a known present port", remotes[0])
+			return unresolved("remote", "remote port is not a known present port")
 		}
 		if remotePort == localPort {
-			return review(identity.ConflictLinkSamePort, "link endpoints resolve to the same port", obs.LocalDeviceID)
+			return unresolved("remote", "link endpoints resolve to the same port")
 		}
 		a, b := localPort, remotePort
 		aDev, bDev := obs.LocalDeviceID, remotes[0]

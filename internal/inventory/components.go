@@ -86,7 +86,9 @@ func memberView(ctx context.Context, tx *sql.Tx, ws string, obs identity.Observa
 // returns the state of each reported component by ID().
 func applyComponents(ctx context.Context, tx *sql.Tx, ws, device string, obs identity.Observation, now string, result *IngestResult) (map[string]componentState, error) {
 	states := map[string]componentState{}
-	if len(obs.Components) == 0 {
+	// The hardware behind the address of a firewall pair changes with a
+	// failover; its interfaces do not.
+	if len(obs.Components) == 0 || obs.Kind == identity.KindFirewall {
 		return states, nil
 	}
 	scope := componentScope(obs)

@@ -26,6 +26,7 @@ import (
 // which is off until ticked on the page. Restored data brings its switches
 // along, so nothing is sent on it until a person says so (resumeSending).
 func (a *App) newNotify() {
+	a.LAGUp = infra.NewAnswered(filepath.Join(a.Config.DataDir, "lag_up.json"))
 	var tr notify.Transport = notify.Refuse{}
 	if !a.Config.ShadowMode && a.Config.NotificationsEnabled {
 		sender := notify.NewHTTPSender(a.Config.NotifySendTimeout.D())
@@ -201,7 +202,7 @@ func (a *App) alertSignals(ws string, now time.Time) []notify.Signal {
 			if a.Topology != nil {
 				if pub, ok := a.Topology.Get(ws); ok {
 					suppressDownstream(sigs, pub)
-					out = append(out, lagSignals(pub, sigs, now.Before(pub.StructureValidUntil()))...)
+					out = append(out, a.networkLAGs(ws, pub, sigs, now.Before(pub.StructureValidUntil()))...)
 				}
 			}
 			out = append(out, sigs...)

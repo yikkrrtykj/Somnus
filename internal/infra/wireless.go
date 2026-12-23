@@ -162,13 +162,24 @@ type APTargetSet struct {
 	// workspace_inactive, unverified_candidate, retired.
 	State string `json:"state"`
 	// Excluded counts identities left out, by reason.
-	Excluded    map[string]int `json:"excluded"`
-	SourceError string         `json:"source_error,omitempty"`
+	Excluded map[string]int `json:"excluded"`
+	// Left names the first of them, so that whoever counts 29 APs on the
+	// controller and 27 here finds the other two.
+	Left        []APLeft `json:"left,omitempty"`
+	SourceError string   `json:"source_error,omitempty"`
 	// PendingDrop is the digest of an unconfirmed large drop: only the
 	// same target set on the next consecutive successful read confirms
 	// it (a different set, or any failed read in between, does not).
 	PendingDrop string `json:"pending_drop,omitempty"`
 }
+
+// APLeft is one AP that is not pinged, and why.
+type APLeft struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
+const maxAPLeft = 64
 
 func cloneCounts(src map[string]int) map[string]int {
 	out := make(map[string]int, len(src))
@@ -219,11 +230,15 @@ func FilterAPTargets(set APTargetSet, w Wireless, exclude func(ip string) string
 // leave an address out (held by another Workspace, a gateway target).
 func BuildAPTargets(prev APTargetSet, series []Series, fetchErr string, w Wireless, exclude func(ip string) string, now time.Time) APTargetSet {
 	next := prev
-	next.Excluded = map[string]int{}
+	next.Excluded, next.Left = map[string]int{}, nil
 	next.SourceError = ""
+	leave := func(name, reason string) {
+		next.Excluded[reason]++
+		next.Left = append(next.Left, APLeft{Name: name, Reason: reason})
+	}
 	held := func(reason string) APTargetSet {
 		base := prev
-		base.Excluded = map[string]int{}
+		base.Excluded, base.Left = map[string]int{}, nil
 		filtered, _ := FilterAPTargets(base, w, exclude)
 		filtered.SourceError = reason
 		filtered.PendingDrop = ""
@@ -258,19 +273,22 @@ func BuildAPTargets(prev APTargetSet, series []Series, fetchErr string, w Wirele
 			next.Excluded["stale_identity"]++
 			continue
 		}
-		mac := normalizeMAC(s.Labels["mac"])
+		mac, name := normalizeMAC(s.Labels["mac"]), s.Labels["name"]
+		if name == "" {
+			name = mac
+		}
 		ip, err := netip.ParseAddr(s.Labels["ip"])
 		if mac == "" || err != nil || !ip.Is4() || ip.IsUnspecified() || ip.IsLoopback() {
-			next.Excluded["invalid_identity"]++
+			leave(name, "invalid_identity")
 			continue
 		}
 		if !inRanges(w.APRanges, ip) {
-			next.Excluded["outside_ap_ranges"]++
+			leave(name, "outside_ap_ranges")
 			continue
 		}
 		if exclude != nil {
 			if why := exclude(ip.String()); why != "" {
-				next.Excluded[why]++
+				leave(name, why)
 				continue
 			}
 		}
@@ -294,11 +312,11 @@ func BuildAPTargets(prev APTargetSet, series []Series, fetchErr string, w Wirele
 			sites[t.Site] = true
 		}
 		if len(ips) > 1 {
-			next.Excluded["mac_with_several_ips"]++
+			leave(ts[0].Name, "mac_with_several_ips")
 			continue
 		}
 		if len(sites) > 1 {
-			next.Excluded["ap_in_several_sites"]++
+			leave(ts[0].Name, "ap_in_several_sites")
 			continue
 		}
 		cand = append(cand, ts[0])
@@ -307,7 +325,7 @@ func BuildAPTargets(prev APTargetSet, series []Series, fetchErr string, w Wirele
 	var targets []APTarget
 	for _, t := range cand {
 		if len(byIP[t.IP]) > 1 {
-			next.Excluded["ip_shared_by_macs"]++
+			leave(t.Name, "ip_shared_by_macs")
 			continue
 		}
 		targets = append(targets, t)
@@ -320,11 +338,16 @@ func BuildAPTargets(prev APTargetSet, series []Series, fetchErr string, w Wirele
 	if targets == nil {
 		targets = []APTarget{}
 	}
+	sort.Slice(next.Left, func(i, j int) bool {
+		a, b := next.Left[i], next.Left[j]
+		return a.Name < b.Name || a.Name == b.Name && a.Reason < b.Reason
+	})
+	next.Left = next.Left[:min(len(next.Left), maxAPLeft)]
 	if n := len(prev.Targets); n >= MassDropMin && len(targets)*2 <= n && prev.PendingDrop != digest(targets) {
 		// First sight of this large drop: hold the previous set, still
 		// stripping any target that is now conflicting or out of range.
 		base := prev
-		base.Excluded = cloneCounts(next.Excluded)
+		base.Excluded, base.Left = cloneCounts(next.Excluded), next.Left
 		filtered, _ := FilterAPTargets(base, w, exclude)
 		filtered.State, filtered.PendingDrop = "held_mass_drop", digest(targets)
 		filtered.SourceError = ""

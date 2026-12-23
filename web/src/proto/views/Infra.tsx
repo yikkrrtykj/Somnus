@@ -62,7 +62,6 @@ function WanPanel({ line, gateway }: { line: WanLine; gateway?: Gateway }) {
       title={
         <span className="inline-flex flex-wrap items-center gap-2">
           {line.name}
-          <span className="text-xs font-normal text-slate-400" data-role={line.role}>{en("role", line.role)}</span>
           {probeState ? (
             <span className={cn("inline-flex items-center gap-1 text-xs font-normal", stateText[probeState])} data-testid={`wan-${line.id}-probe`} data-probe={probe}>
               {t("proto.infra.lineProbe")}
@@ -94,7 +93,7 @@ function WanPanel({ line, gateway }: { line: WanLine; gateway?: Gateway }) {
             yAxis
             tooltip
             failed={failed}
-            failedText={line.state === "unbound" ? t("proto.infra.unbound") : undefined}
+            failedText={line.state === "unbound" ? en("reason", line.state_reason ?? "unbound") : undefined}
             height={92}
             series={[
               { label: t("proto.infra.rx"), color: DOWN, values: chart.values[0] ?? [] },
@@ -328,7 +327,6 @@ function WANHistoryPanel({ ws, lines }: { ws?: string; lines: WanLine[] }) {
       testId="wan-history"
       title={t("proto.infra.wanHistory")}
       state={q.error ? "critical" : r?.partial ? "degraded" : undefined}
-      extra={<span>{t("proto.infra.wanHistoryNote", { max: WAN_HISTORY_MAX_LINES })}</span>}
     >
       <div className="mb-2 flex flex-wrap gap-1.5" data-testid="wan-history-lines">
         {lines.map((l) => {
