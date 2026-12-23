@@ -105,6 +105,30 @@ var usernamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,63}$`)
 
 // CreateUser adds a user principal (no roles).
 func (s *Service) CreateUser(ctx context.Context, actor, username, password string) (string, error) {
+	return s.createUser(ctx, actor, username, password, false)
+}
+
+// CreateFirstAdmin adds an administrator while none exists, in one
+// transaction: an interrupted install never leaves a user without its role,
+// and the command cannot add a second administrator.
+func (s *Service) CreateFirstAdmin(ctx context.Context, actor, username, password string) (string, error) {
+	return s.createUser(ctx, actor, username, password, true)
+}
+
+// CountAdmins returns the number of enabled administrators.
+func (s *Service) CountAdmins(ctx context.Context) (int, error) {
+	return countAdmins(ctx, s.store.Reader())
+}
+
+func countAdmins(ctx context.Context, q interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}) (n int, err error) {
+	err = q.QueryRowContext(ctx, `SELECT count(DISTINCT p.id) FROM principals p JOIN role_bindings b ON b.principal_id=p.id
+		WHERE p.kind='user' AND p.disabled=0 AND b.role=?`, string(RoleAdmin)).Scan(&n)
+	return n, err
+}
+
+func (s *Service) createUser(ctx context.Context, actor, username, password string, firstAdmin bool) (string, error) {
 	username = strings.ToLower(strings.TrimSpace(username))
 	if !usernamePattern.MatchString(username) {
 		return "", apperr.New(apperr.CodeBadRequest, "username must be 3-64 characters [a-z0-9._-]")
@@ -118,6 +142,13 @@ func (s *Service) CreateUser(ctx context.Context, actor, username, password stri
 	}
 	id := newID("usr")
 	err = s.store.Write(ctx, func(tx *sql.Tx) error {
+		if firstAdmin {
+			if n, err := countAdmins(ctx, tx); err != nil {
+				return err
+			} else if n > 0 {
+				return apperr.New(apperr.CodeConflict, "an administrator already exists")
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO principals (id, kind, username, password_hash, created_at) VALUES (?, 'user', ?, ?, ?)`,
 			id, username, hash, stamp(s.now())); err != nil {
 			if strings.Contains(err.Error(), "UNIQUE") {
@@ -125,7 +156,14 @@ func (s *Service) CreateUser(ctx context.Context, actor, username, password stri
 			}
 			return err
 		}
-		return appendAudit(ctx, tx, s.now(), actor, "", "user.create", id, "success", map[string]any{"username": username})
+		if err := appendAudit(ctx, tx, s.now(), actor, "", "user.create", id, "success", map[string]any{"username": username}); err != nil || !firstAdmin {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO role_bindings (principal_id, role, workspace_id, created_at) VALUES (?, ?, NULL, ?)`,
+			id, string(RoleAdmin), stamp(s.now())); err != nil {
+			return err
+		}
+		return appendAudit(ctx, tx, s.now(), actor, "", "role.grant", id, "success", map[string]any{"role": string(RoleAdmin)})
 	})
 	return id, err
 }
@@ -217,7 +255,9 @@ var ErrLoginRateLimited = apperr.New(apperr.CodeRateLimited, "too many login att
 // first: name format, the client token bucket, the account lock, then a
 // bounded hashing slot. A failure locks only that account name; the client
 // limit throttles without long lockouts. Unknown and known names behave the
-// same. Only critical events are individual audit rows (F-03).
+// same. An address the account signed in from before keeps its own attempt
+// budget, so failures from elsewhere never lock the owner out there. Only
+// critical events are individual audit rows (F-03).
 func (s *Service) Login(ctx context.Context, username, password, client string) (Session, error) {
 	username = strings.ToLower(strings.TrimSpace(username))
 	now := s.now()
@@ -241,7 +281,8 @@ func (s *Service) Login(ctx context.Context, username, password, client string) 
 	// R-06: take one attempt from the account's budget before any hashing.
 	// Failures already recorded plus attempts in flight never exceed
 	// MaxFailures, whatever the hash concurrency.
-	switch reason := s.guard.reserve(username, known, now); reason {
+	budget := s.guard.budgetKey(username, known, ClientKey(client), now)
+	switch reason := s.guard.reserve(budget, known, now); reason {
 	case reserveOK:
 	default:
 		s.summarize("session.login", "denied", reason, client, fingerprint(username))
@@ -252,7 +293,7 @@ func (s *Service) Login(ctx context.Context, username, password, client string) 
 	}
 	release, ok := s.guard.acquireHash(ctx)
 	if !ok {
-		s.guard.cancel(username, known)
+		s.guard.cancel(budget, known)
 		s.summarize("session.login", "denied", "hash_busy", client, "")
 		return Session{}, ErrLoginRateLimited
 	}
@@ -268,7 +309,10 @@ func (s *Service) Login(ctx context.Context, username, password, client string) 
 	success := valid && disabled == 0
 	// The result is recorded and the reservation returned atomically; the
 	// hash slot is freed afterwards.
-	lockedNow := s.guard.finish(username, known, success, s.now())
+	lockedNow := s.guard.finish(budget, known, success, s.now())
+	if success {
+		s.guard.remember(username, ClientKey(client), s.now())
+	}
 	release()
 	if !success {
 		if known {
