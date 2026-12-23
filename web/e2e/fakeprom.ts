@@ -29,6 +29,8 @@ export const PROFILES: Record<string, "good" | "lossy" | "slow" | "down"> = {
   "192.0.2.46": "slow",
   "203.0.113.1": "good",
   "192.0.2.60": "down",
+  // The server of the event that ui-r2-config.spec.ts creates.
+  "198.51.100.61": "good",
 };
 // Seconds between probes per job: the V1 Blackbox intervals the binary
 // assumes (infra.jobInterval), so loss coverage is real.
