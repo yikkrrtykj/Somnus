@@ -158,9 +158,10 @@ export function CheckAt({ id, path, children }: { id: string; path: Path; childr
   );
 }
 
-// ListAt: a list of words on one line, or one per line. The text stays as it
+// ListAt: a list of words on one line, or one per line; names may hold
+// spaces and are parted by commas alone. The text stays as it
 // is typed until the box is left.
-export function ListAt({ id, path, label, placeholder, w, lines }: { id: string; path: Path; label: string; placeholder?: string; w?: string; lines?: number }) {
+export function ListAt({ id, path, label, placeholder, w, lines, names }: { id: string; path: Path; label: string; placeholder?: string; w?: string; lines?: number; names?: boolean }) {
   const { body, patch, bad } = useForm();
   const [typed, setTyped] = useState<string | null>(null);
   const v = getAt(body, path);
@@ -168,7 +169,7 @@ export function ListAt({ id, path, label, placeholder, w, lines }: { id: string;
   const change = (text: string) => {
     setTyped(text);
     const xs = text
-      .split(lines ? "\n" : /[\s,;\uff0c\u3001\uff1b]+/)
+      .split(lines ? "\n" : names ? /[,;\uff0c\u3001\uff1b]+/ : /[\s,;\uff0c\u3001\uff1b]+/)
       .map((x) => x.trim())
       .filter(Boolean);
     patch(path, xs.length ? xs : undefined);
