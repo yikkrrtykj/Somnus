@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/netip"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -40,6 +41,41 @@ const (
 	apInfoAge   = 90 * time.Second
 )
 
+// claims are the "controller|site" pairs of the Workspaces that read them.
+type claims map[string]map[string]bool
+
+func (w Wireless) claimKeys() []string {
+	if len(w.Sites) == 0 {
+		return []string{w.Controller + "|*"}
+	}
+	out := make([]string, 0, len(w.Sites))
+	for _, site := range w.Sites {
+		out = append(out, w.Controller+"|"+site)
+	}
+	return out
+}
+
+// conflict reports whether two Workspaces read one of w's sites; "*" is
+// every site of the controller.
+func (c claims) conflict(w Wireless) bool {
+	readers := map[string]bool{}
+	for _, k := range w.claimKeys() {
+		clear(readers)
+		all := strings.HasSuffix(k, "|*")
+		for have, by := range c {
+			if have == k || have == w.Controller+"|*" || all && strings.HasPrefix(have, w.Controller+"|") {
+				for ws := range by {
+					readers[ws] = true
+				}
+			}
+		}
+		if len(readers) > 1 {
+			return true
+		}
+	}
+	return false
+}
+
 // CanPublish reports whether AP targets are allowed to be written to the
 // controlled file_sd directory. Both PublishTargets and explicit label
 // contract verification are required.
@@ -51,6 +87,9 @@ func (w Wireless) CanPublish() bool {
 // sites, and the controller's scrape status (B2-R05: always scoped to the
 // configured controller instance; never every unifi series).
 func WirelessQueries(w Wireless) []Query {
+	if w.Enabled && w.Direct {
+		return []Query{{Domain: "wireless", PromQL: "controller[" + strconv.Itoa(int(apInfoAge/time.Second)) + "s]", Controller: w.Workspace}}
+	}
 	if !w.Enabled || w.Controller == "" || len(w.Sites) == 0 {
 		return nil
 	}
@@ -69,13 +108,13 @@ func WirelessQueries(w Wireless) []Query {
 // AP IPv4 addresses matching w's controller, sites, freshness, MAC, and AP
 // ranges so holder/scope checks cover first-seen APs before publication.
 func CandidateAPAddresses(series []Series, w Wireless, now time.Time) []string {
-	if !w.Enabled || w.Controller == "" || len(w.Sites) == 0 {
+	if !w.Enabled || w.Controller == "" || len(w.Sites) == 0 && !w.Direct {
 		return nil
 	}
 	var addrs []string
 	for _, s := range series {
 		if s.Labels["__name__"] != "unpoller_device_info" || s.Labels["job"] != WirelessJob || s.Labels["type"] != "uap" ||
-			s.Labels["instance"] != w.Controller || !inStrings(w.Sites, s.Labels["site_name"]) {
+			s.Labels["instance"] != w.Controller || !w.has(s.Labels["site_name"]) {
 			continue
 		}
 		if l, ok := latest(s.Samples); !ok || now.Sub(l.At) > apInfoAge {
@@ -104,6 +143,10 @@ type APTarget struct {
 	IP   string `json:"ip"`
 	Name string `json:"name,omitempty"`
 	Site string `json:"site,omitempty"`
+	// The controller's own view (a direct read only).
+	Model   string `json:"model,omitempty"`
+	Online  *bool  `json:"online,omitempty"`
+	Clients *int   `json:"clients,omitempty"`
 }
 
 // APTargetSet is the published AP target list with its generation.
@@ -208,7 +251,7 @@ func BuildAPTargets(prev APTargetSet, series []Series, fetchErr string, w Wirele
 	byMAC := map[string][]APTarget{}
 	for _, s := range series {
 		if s.Labels["__name__"] != "unpoller_device_info" || s.Labels["job"] != WirelessJob || s.Labels["type"] != "uap" ||
-			s.Labels["instance"] != w.Controller || !inStrings(w.Sites, s.Labels["site_name"]) {
+			s.Labels["instance"] != w.Controller || !w.has(s.Labels["site_name"]) {
 			continue
 		}
 		if l, ok := latest(s.Samples); !ok || now.Sub(l.At) > apInfoAge {
@@ -231,7 +274,15 @@ func BuildAPTargets(prev APTargetSet, series []Series, fetchErr string, w Wirele
 				continue
 			}
 		}
-		byMAC[mac] = append(byMAC[mac], APTarget{MAC: mac, IP: ip.String(), Name: s.Labels["name"], Site: s.Labels["site_name"]})
+		t := APTarget{MAC: mac, IP: ip.String(), Name: s.Labels["name"], Site: s.Labels["site_name"], Model: s.Labels["model"]}
+		if v := s.Labels["online"]; v != "" {
+			on := v == "1"
+			t.Online = &on
+		}
+		if n, err := strconv.Atoi(s.Labels["clients"]); err == nil {
+			t.Clients = &n
+		}
+		byMAC[mac] = append(byMAC[mac], t)
 	}
 	byIP := map[string][]string{}
 	var cand []APTarget
@@ -287,15 +338,19 @@ func BuildAPTargets(prev APTargetSet, series []Series, fetchErr string, w Wirele
 	}
 	if !sameTargets(prev.Targets, targets) {
 		next.Generation = prev.Generation + 1
-		next.Targets = targets
 	}
-	if next.Targets == nil {
-		next.Targets = []APTarget{}
-	}
+	next.Targets = targets // names and states change without a new generation
 	return next
 }
 
+// has reports whether a site is in scope; a direct read is already limited
+// to the chosen ones.
+func (w Wireless) has(site string) bool { return w.Direct || inStrings(w.Sites, site) }
+
 func inRanges(rs []netip.Prefix, ip netip.Addr) bool {
+	if len(rs) == 0 {
+		return true
+	}
 	for _, r := range rs {
 		if r.Contains(ip) {
 			return true
@@ -368,6 +423,8 @@ type WirelessSummary struct {
 	Controller struct {
 		Scrape      string `json:"scrape"` // up, down, unknown
 		APsReported int    `json:"aps_reported"`
+		// Error is why a direct read failed (internal/unifi codes).
+		Error string `json:"error,omitempty"`
 		// APState is Unverified: unpoller UAP uptime is not a heartbeat.
 		APState string `json:"ap_state"`
 	} `json:"controller"`
@@ -386,17 +443,20 @@ type WirelessSummary struct {
 
 // ComputeWireless summarises the controller and AP ICMP. icmp are the
 // ComputeGateways results of the AP targets.
-func ComputeWireless(enabled bool, set APTargetSet, series []Series, fetchErr string, icmp []GatewayResult, now time.Time) WirelessSummary {
+func ComputeWireless(cfg Wireless, set APTargetSet, series []Series, fetchErr string, icmp []GatewayResult, now time.Time) WirelessSummary {
 	var w WirelessSummary
 	w.Anomalies = []string{}
 	w.Contract = "fixture_only_unverified"
-	if !enabled {
+	if !cfg.Enabled {
 		w.State = "unconfigured"
 		w.Targets = APTargetSet{State: "empty", Targets: []APTarget{}, Excluded: map[string]int{}}
 		return w
 	}
 	w.State = "ready"
 	w.Controller.APState = "unverified"
+	if cfg.Direct {
+		w.Contract, w.Controller.APState = "controller_api", "controller"
+	}
 	w.Controller.Scrape = "unknown"
 	if fetchErr != "" {
 		w.State = "error"
@@ -404,6 +464,7 @@ func ComputeWireless(enabled bool, set APTargetSet, series []Series, fetchErr st
 		// (the request is scoped to the configured controller instance)
 		if u, ok := latest(ups[0].Samples); ok && now.Sub(u.At) <= apInfoAge {
 			w.Controller.Scrape = map[bool]string{true: "up", false: "down"}[u.V == 1]
+			w.Controller.Error = ups[0].Labels["error"]
 		}
 	}
 	w.Controller.APsReported = len(set.Targets)
@@ -446,4 +507,41 @@ func APGatewayTargets(set APTargetSet) []GatewayTarget {
 		out = append(out, GatewayTarget{ID: "ap:" + t.MAC, Name: t.Name, Kind: "ap", Address: t.IP, Job: APPingJob, Origin: "ap_targets"})
 	}
 	return out
+}
+
+// ControllerAP is one AP of a direct controller read.
+type ControllerAP struct {
+	MAC, IP, Name, Model, Site string
+	Online                     bool
+	Clients                    int
+}
+
+// ControllerSeries shapes a direct controller read like the exporter's
+// series, so both go through the same checks. problem is the code of the
+// read that failed at at ("" for a good one).
+func ControllerSeries(controller string, aps []ControllerAP, problem string, at time.Time) []Series {
+	up := Series{Labels: map[string]string{"__name__": "up", "job": WirelessJob, "instance": controller}, Samples: []Sample{{At: at, V: 1}}}
+	if problem != "" {
+		up.Labels["error"], up.Samples[0].V = problem, 0
+		return []Series{up}
+	}
+	out := append(make([]Series, 0, len(aps)+1), up)
+	for _, a := range aps {
+		online := "0"
+		if a.Online {
+			online = "1"
+		}
+		out = append(out, Series{Labels: map[string]string{"__name__": "unpoller_device_info", "job": WirelessJob, "type": "uap", "instance": controller,
+			"mac": a.MAC, "ip": a.IP, "name": a.Name, "model": a.Model, "site_name": a.Site, "online": online, "clients": strconv.Itoa(a.Clients)},
+			Samples: []Sample{{At: at, V: 1}}})
+	}
+	return out
+}
+
+// PublishedAPs are the APs pinged now, nil when none are.
+func (s *Snapshot) PublishedAPs() []APTarget {
+	if s == nil || s.Wireless.Targets.PublishedAt == "" {
+		return nil
+	}
+	return s.Wireless.Targets.Targets
 }

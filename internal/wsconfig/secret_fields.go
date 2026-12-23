@@ -24,8 +24,7 @@ func SecretFieldPaths(a Aggregate) map[string]json.RawMessage {
 	out := map[string]json.RawMessage{
 		"/integrations/librenms/token":      a.Integrations.LibreNMS.Token,
 		"/integrations/librenms/password":   a.Integrations.LibreNMS.Password,
-		"/integrations/unpoller/token":      a.Integrations.Unpoller.Token,
-		"/integrations/unpoller/password":   a.Integrations.Unpoller.Password,
+		PathUniFiPassword:                   a.Integrations.UniFi.Password,
 		PathFeishuWebhook:                   a.Notifications.Feishu.Webhook,
 		"/notifications/feishu/sign_secret": a.Notifications.Feishu.SignSecret,
 		"/diagnostics/dhcp/password":        a.Diagnostics.DHCP.Password,

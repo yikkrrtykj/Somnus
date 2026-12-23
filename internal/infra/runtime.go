@@ -66,6 +66,9 @@ type Options struct {
 	// TargetDir is the controlled AP target directory; nil: AP targets
 	// are computed but never written.
 	TargetDir *TargetDir
+	// Controller returns the APs a Workspace's UniFi controller reports, as
+	// the series an exporter would give (Wireless.Direct).
+	Controller func(ws string) []Series
 	// Interval is the scheduler tick (default 5 s); every domain is
 	// refreshed at its own cadence (Cadence), never faster than a tick.
 	Interval time.Duration
@@ -128,7 +131,7 @@ type Runtime struct {
 	// another Workspace's gateway or ICMP target).
 	addrClaims map[string]map[string]bool
 	// wirelessClaims maps controller|site to its Workspaces.
-	wirelessClaims map[string]map[string]bool
+	wirelessClaims claims
 
 	budgetMu       sync.Mutex // leaf lock: acquires no other locks
 	wsRetained     map[*wsState]int
@@ -249,7 +252,7 @@ func NewRuntime(o Options) *Runtime {
 		histSem:        make(chan struct{}, WANHistoryMaxInFlight),
 		claims:         map[string]map[string]bool{},
 		addrClaims:     map[string]map[string]bool{},
-		wirelessClaims: map[string]map[string]bool{},
+		wirelessClaims: claims{},
 		wsRetained:     map[*wsState]int{},
 		sem:            make(chan struct{}, o.MaxGlobalConcurrent),
 	}
@@ -330,11 +333,10 @@ func (r *Runtime) Apply(p Plan) {
 		defer st.commit.Unlock()
 	}
 
-	newWireless := map[string]map[string]bool{}
+	newWireless := claims{}
 	for _, c := range p.Workspaces {
 		if c.Wireless.Enabled {
-			for _, site := range c.Wireless.Sites {
-				k := c.Wireless.Controller + "|" + site
+			for _, k := range c.Wireless.claimKeys() {
 				if newWireless[k] == nil {
 					newWireless[k] = map[string]bool{}
 				}
@@ -342,17 +344,7 @@ func (r *Runtime) Apply(p Plan) {
 			}
 		}
 	}
-	hasWirelessConflict := func(c Config) bool {
-		if !c.Wireless.Enabled {
-			return false
-		}
-		for _, site := range c.Wireless.Sites {
-			if len(newWireless[c.Wireless.Controller+"|"+site]) > 1 {
-				return true
-			}
-		}
-		return false
-	}
+	hasWirelessConflict := func(c Config) bool { return c.Wireless.Enabled && newWireless.conflict(c.Wireless) }
 
 	r.mu.Lock()
 	keep := map[string]bool{}
@@ -620,12 +612,7 @@ func (r *Runtime) wirelessConflict(w Wireless) bool {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for _, site := range w.Sites {
-		if len(r.wirelessClaims[w.Controller+"|"+site]) > 1 {
-			return true
-		}
-	}
-	return false
+	return r.wirelessClaims.conflict(w)
 }
 
 func (r *Runtime) state(ws string) *wsState {
@@ -1333,8 +1320,9 @@ func (r *Runtime) fetchDue(ctx context.Context, st *wsState, qs map[string][]Que
 		// (gateway 5s) must not slip to every other tick, which would let
 		// its sample-age validity lapse between refreshes (V2.0-D). A
 		// budget_exceeded domain waits its cadence too: requesting it in
-		// full on every tick only repeats the over-budget read.
-		if dd != nil && dd.key == key && now.Sub(dd.at) < Cadence(d)-r.o.Interval/2 && !dd.at.After(now) {
+		// full on every tick only repeats the over-budget read. A
+		// controller's answer is already in memory: it is taken every tick.
+		if dd != nil && dd.key == key && now.Sub(dd.at) < Cadence(d)-r.o.Interval/2 && !dd.at.After(now) && list[0].Controller == "" {
 			continue
 		}
 		due[d] = true
@@ -1370,6 +1358,12 @@ func (r *Runtime) fetchDue(ctx context.Context, st *wsState, qs map[string][]Que
 		wg.Add(1)
 		go func(i int, j job) {
 			defer wg.Done()
+			if ws := j.q.Controller; ws != "" {
+				if r.o.Controller != nil {
+					results[i].series = r.o.Controller(ws)
+				}
+				return
+			}
 			select {
 			case local <- struct{}{}:
 			case <-ctx.Done():
@@ -1400,6 +1394,9 @@ func (r *Runtime) fetchDue(ctx context.Context, st *wsState, qs map[string][]Que
 				dd.byJob[job] = res.err
 			}
 			continue
+		}
+		if j.q.Controller != "" {
+			dd.series = map[string]*Series{} // the whole answer, not samples to add
 		}
 		for _, s := range res.series {
 			k := seriesKey(s.Labels)

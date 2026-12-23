@@ -25,7 +25,7 @@ V2 supports two explicit deployment modes:
   - **Standalone** installs default to `0.0.0.0:8088`: the venue's computers and big screens open `http://<server IP>:8088`, the same port as V1, and sign in. V1 still running on the same server would hold the port; the installer checks first and stops.
   - **Shadow** accepts loopback addresses only (default `127.0.0.1:8080`); reach it over an SSH tunnel.
 - Prometheus (`127.0.0.1:19090`), Blackbox (`127.0.0.1:19115`) and SNMP Exporter (`127.0.0.1:19116`) stay on loopback in both modes; other computers cannot reach them.
-- The console is plain HTTP: anyone able to capture traffic on the same network can read passwords and sessions. Use it on the venue LAN only, never publish port 8088 to the Internet, and use a VPN for remote access. When the host firewall is on, the port has to be allowed; the installer prints the command and never changes the firewall.
+- The console is plain HTTP: anyone able to capture traffic on the same network can read sign-in passwords, sessions, and the SNMP communities and UniFi password typed on the pages. Use it on the venue LAN only, never publish port 8088 to the Internet, and use a VPN for remote access. When the host firewall is on, the port has to be allowed; the installer prints the command and never changes the firewall.
 
 ### 2.1 Shadow Cross-Server Read-Only Access
 
@@ -64,13 +64,13 @@ The installer:
 3. In Standalone mode, enforces that `prometheus`, `blackbox_exporter`, and `snmp_exporter` binaries are present in the package.
 4. Creates user `monitor-v2` and directories `/opt/monitor-v2/releases/<version>`, `/etc/monitor-v2` (0750), and `/var/lib/monitor-v2` (0700).
 5. Writes initial configuration files only when missing:
-   - **Standalone**: `/etc/monitor-v2/config.json` (`deploy_mode: "standalone"`, `shadow_mode: false`, `notifications_enabled: false`, loopback `prometheus_url: "http://127.0.0.1:19090"`, isolated target dirs under `/var/lib/monitor-v2/targets/{custom,players,infra,snmp}`, with **AP auto-publication OFF**); installs `monitor.json`, `infra.json`, `prometheus/prometheus.yml`, `prometheus/monitor-v2.rules.yml`, `blackbox/config.yml`, and `snmp/{upstream.yml,modules.yml,auth.yml}` (`0600` on `auth.yml`); validates config statically with `promtool check rules/config`, `blackbox_exporter --config.check`, and `snmp_exporter --dry-run`.
-   - **Shadow**: `/etc/monitor-v2/config.json` (`deploy_mode: "shadow"`, `shadow_mode: true`, `notifications_enabled: false`) and `/etc/monitor-v2/v2-scrape.env`.
+   - **Standalone**: `/etc/monitor-v2/config.json` (`deploy_mode: "standalone"`, `shadow_mode: false`, loopback `prometheus_url: "http://127.0.0.1:19090"`, isolated target dirs under `/var/lib/monitor-v2/targets/{custom,players,infra,snmp,ap}`); installs `monitor.json`, `infra.json`, `prometheus/prometheus.yml`, `prometheus/monitor-v2.rules.yml`, `blackbox/config.yml`, and `snmp/{upstream.yml,modules.yml,auth.yml}` (`0600` on `auth.yml`); validates config statically with `promtool check rules/config`, `blackbox_exporter --config.check`, and `snmp_exporter --dry-run`.
+   - **Shadow**: `/etc/monitor-v2/config.json` (`deploy_mode: "shadow"`, `shadow_mode: true`) and `/etc/monitor-v2/v2-scrape.env`.
 6. Migrates SQLite offline, runs read-only `monitor schema-check`, installs systemd unit(s) (4 units in Standalone), waits for HTTP readiness, and logs to `/var/lib/monitor-v2/deploy.log`.
 7. While no administrator exists, asks on the terminal for the password of `admin` (12+ characters), or generates one on Enter and shows it once; it is written to no file or log. There is no default password.
 8. Prints the address to open.
 
-> Note: Fresh Standalone installs ship with a placeholder SNMP community (`CHANGE_ME_SNMP_COMMUNITY` in `/etc/monitor-v2/snmp/auth.yml`) and keep `notifications_enabled: false`. Configure real SNMP credentials and explicitly opt into `notifications_enabled: true` only when authorized.
+> Note: Fresh Standalone installs ship with a placeholder SNMP community (`CHANGE_ME_SNMP_COMMUNITY` in `/etc/monitor-v2/snmp/auth.yml`). Enter the real community on the configuration page. Feishu sends only once "Send to the Feishu group" is ticked there; it is off by default.
 
 First device onboarding in Standalone (no production cutover approval is needed; 2 s sampling takes effect immediately):
 
@@ -115,11 +115,11 @@ sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone --listen 0.0.0.
 | `secure_cookies` | `false` by default. Set `true` only behind an https reverse proxy; over plain http it makes signing in fail. |
 | `deploy_mode` | `"shadow"` or `"standalone"`. Must align with `shadow_mode` (`shadow` requires `shadow_mode: true`; `standalone` requires `shadow_mode: false`). |
 | `shadow_mode` | Hard shadow ban: deliveries record as `suppressed_shadow`, no external Feishu HTTP traffic leaves the process, V1 directories are rejected, and Standalone target dirs stay disabled. |
-| `notifications_enabled` | Defaults to `false`. Real Feishu sends stay disabled even in Standalone mode unless explicitly set to `true` (recorded as `suppressed_disabled`). |
+| `notifications_enabled` | Leave it out: each Workspace's Feishu page decides, off by default. `false` is the server's stop switch: nothing is sent whatever the page says (recorded as `suppressed_disabled`), and the Feishu page says so. |
 | `internet_probe_targets` | Public `IP:port` list that tells whether the Internet is reachable, default `["223.5.5.5:53", "119.29.29.29:53"]`; Feishu and Lark themselves are always checked too. Only used when notifications are really sent. When none answers for about 15 s the site counts as offline: no cards are sent, and once the line has been stable for 20 s each Workspace gets one card (lost, back, duration, what is still down). Off when Feishu is reached through a proxy; set `[]` to disable. |
 | `prometheus_url` | Loopback Prometheus base URL. |
 | `monitor_infra_target_dir` / `infra_snmp_target_dir` | Standalone `file_sd` output directories for infrastructure ICMP and SNMP jobs (must be disjoint and non-V1). |
-| `infra_ap_target_dir` | Independent AP auto-publication remains OFF (`ap_target_publication_v2: false`); keep unset. |
+| `infra_ap_target_dir` | Directory of the AP Ping targets, `/var/lib/monitor-v2/targets/ap` by default. The APs are written here once UniFi is filled in on the Wireless page; keep unset in Shadow mode. |
 | `monitor_enabled` / `infra_enabled` / `collection_enabled` | Collector/evaluator toggles. |
 
 ### 4.1 Event Display Settings and Fast Apply (RC.4)
@@ -204,6 +204,7 @@ sudo /opt/monitor-v2/current/deploy/rollback.sh --level data --backup <backup di
 
 - `--level program` runs read-only `schema-check` with the target binary **before stopping services** and refuses if active schema exceeds target binary support.
 - `--level data` verifies the backup, stages an isolated restore in a sibling temp directory outside `DATA_DIR` on the same filesystem, and runs read-only `schema-check` on the staged copy **before stopping services**. After stopping, it preserves existing `monitor.db*` files inside `/var/lib/monitor-v2/pre-rollback-<timestamp>/` (never deleting them) before promoting the restored DB.
+- Data restored from a backup sends nothing to Feishu at first: it may carry a ticked switch. It sends again after "Start sending" on the Feishu page, also over restarts.
 
 ## 10. Uninstall
 

@@ -55,6 +55,8 @@ export interface AlertsResponse {
   events: AlertEvent[];
   status: {
     shadow_mode: boolean;
+    // "on", or why the server sends nothing whatever the page says.
+    sending: "on" | "shadow" | "disabled" | "held";
     stats: {
       sent: number;
       failed: number;
@@ -109,5 +111,18 @@ export function useNotifyTest(ws: string | undefined) {
       ),
     onSuccess: () =>
       void qc.invalidateQueries({ queryKey: ["deliveries", ws] }),
+  });
+}
+
+// useNotifyResume lets a server on restored data send again.
+export function useNotifyResume(ws: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      api<{ sending: string }>(
+        "POST",
+        `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/notifications/resume`,
+      ),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["alerts", ws] }),
   });
 }

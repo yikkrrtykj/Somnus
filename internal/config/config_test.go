@@ -144,8 +144,9 @@ func TestShadowModeHardBan(t *testing.T) {
 		t.Fatalf("environment disabled shadow mode: %v", err)
 	}
 
-	// E-R01: Standalone deploy mode, NotificationsEnabled default false, non-overlapping dirs.
-	if cfg.NotificationsEnabled || cfg.EffectiveDeployMode() != "shadow" {
+	// Whether a Workspace sends is set on its page; the file only has a stop
+	// switch, and shadow mode bans sending whatever it says.
+	if !cfg.NotificationsEnabled || cfg.EffectiveDeployMode() != "shadow" {
 		t.Fatalf("unexpected defaults: notifications_enabled=%v mode=%s", cfg.NotificationsEnabled, cfg.EffectiveDeployMode())
 	}
 	for name, body := range map[string]string{
@@ -164,7 +165,7 @@ func TestShadowModeHardBan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("standalone config rejected: %v", err)
 	}
-	if standalone.EffectiveDeployMode() != "standalone" || standalone.NotificationsEnabled {
+	if standalone.EffectiveDeployMode() != "standalone" || !standalone.NotificationsEnabled {
 		t.Fatalf("standalone defaults wrong: %+v", standalone)
 	}
 }

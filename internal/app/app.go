@@ -35,6 +35,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/snapshot"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/unifi"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/v1import"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
@@ -63,6 +64,8 @@ type App struct {
 	Collection *collect.Engine
 	// Infra is the B2 infrastructure runtime (nil unless enabled).
 	Infra *infra.Runtime
+	// UniFi reads the controllers of the wireless page.
+	UniFi *unifi.Poller
 	// Answered are the automatic Ping targets that ever answered.
 	Answered *infra.Answered
 	// Ping is the B3 Ping runtime and Custom its target store (nil unless
@@ -221,8 +224,9 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 				a.exporterAuth = newExporterAuthFile(cfg.DataDir, cfg.SNMPExporter)
 			}
 			a.Answered = infra.NewAnswered(filepath.Join(cfg.DataDir, "ping_answered.json"))
+			a.UniFi = unifi.NewPoller()
 			a.Infra = infra.NewRuntime(infra.Options{Reader: infraClient, History: historyClient, Store: infra.InventoryStore{Store: store},
-				Attributor: infra.StoreAttributor{Store: store}, Answered: a.Answered, TargetDir: targetDir,
+				Attributor: infra.StoreAttributor{Store: store}, Answered: a.Answered, TargetDir: targetDir, Controller: a.controllerSeries,
 				Interval: cfg.InfraRefreshInterval.D(), Logger: logger})
 		}
 		if cfg.MonitorEnabled && mode == ModeServe {
@@ -254,6 +258,10 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 		a.newSyslog()
 	}
 	a.newNotify()
+	if err := a.holdRestored(ctx); err != nil {
+		closeAll()
+		return nil, err
+	}
 	a.Exec.Drivers = a.configDrivers()
 	var playersView httpapi.PlayersView
 	if a.Players != nil {
@@ -291,7 +299,7 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 		Logger: logger, AllowedOrigins: cfg.AllowedOrigins, AllowedHosts: cfg.AllowedHosts, TrustedProxyHeader: cfg.TrustedProxyHeader, SecureCookies: cfg.SecureCookies,
 		Ready: a.ready, Collection: collection, Discovery: discovery, Infra: infraView, Ping: pingView, Custom: a.Custom, History: a.History,
 		Players: playersView, Topology: topoView, TopologyLog: topoLog, Config: a.ConfigSvc,
-		DHCP: a.DHCP, IPerf: a.IPerf, IPerfSettings: a.iperfSettings, WANHistory: wanHistory, Notify: a.Notify, Syslog: syslogView,
+		DHCP: a.DHCP, IPerf: a.IPerf, IPerfSettings: a.iperfSettings, WANHistory: wanHistory, Notify: a.Notify, ResumeSending: a.resumeSending, TestUniFi: a.testUniFi, Syslog: syslogView,
 		Live: a.Live, SSE: httpapi.SSEOptions{
 			MaxConnections: cfg.SSEMaxConnections, MaxPerPrincipal: cfg.SSEMaxPerPrincipal,
 			MaxPerWorkspace: cfg.SSEMaxPerWorkspace, MaxEventBytes: cfg.SSEMaxEventBytes,

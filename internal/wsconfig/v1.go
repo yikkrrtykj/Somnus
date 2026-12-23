@@ -35,8 +35,9 @@ func FromV1(base Aggregate, plan v1import.Plan) Aggregate {
 	a.RemoteOB, a.BusinessVLAN = normalizeModule(moduleOf(plan.Settings.RemoteOB)), normalizeModule(moduleOf(plan.Settings.BusinessVLAN))
 	c := plan.Conversion
 	a.Collection, a.Infra, a.Monitor = c.Collection, c.Infra, c.Monitor
-	if c.UnpollerURL != "" {
-		a.Integrations.Unpoller = Integration{Enabled: c.Unpoller, URL: c.UnpollerURL}
+	if u := c.UniFi; u.URL != "" {
+		// Off until the password is entered again.
+		a.Integrations.UniFi = UniFi{URL: u.URL, Sites: u.Sites, VerifyTLS: u.VerifyTLS}
 	}
 	return a
 }

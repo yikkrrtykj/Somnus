@@ -63,7 +63,7 @@ type Bigscreen struct {
 	TeamNames map[string]string `json:"team_names,omitempty"`
 }
 
-// Integration is an optional external platform (LibreNMS, Unpoller).
+// Integration is an optional external platform (LibreNMS).
 type Integration struct {
 	Enabled  bool            `json:"enabled"`
 	URL      string          `json:"url,omitempty"`
@@ -73,11 +73,24 @@ type Integration struct {
 }
 
 // Integrations groups the optional platforms. The Grafana link (V2.0-E E5)
-// is retired: V2 draws every page itself; an older document's
-// integrations.grafana is dropped on decode (dropRetiredFields).
+// is retired: V2 draws every page itself; integrations.grafana and
+// integrations.unpoller of an older document are dropped on decode
+// (dropRetiredFields).
 type Integrations struct {
 	LibreNMS Integration `json:"librenms"`
-	Unpoller Integration `json:"unpoller"`
+	UniFi    UniFi       `json:"unifi"`
+}
+
+// UniFi is the controller the access points are read from (internal/unifi).
+// Its APs are pinged and alerted on; nothing is changed on the controller.
+type UniFi struct {
+	Enabled  bool            `json:"enabled"`
+	URL      string          `json:"url,omitempty"`
+	Username string          `json:"username,omitempty"`
+	Password json.RawMessage `json:"password,omitempty"`
+	// Sites by the name the controller shows; empty: all of them.
+	Sites     []string `json:"sites,omitempty"`
+	VerifyTLS bool     `json:"verify_tls,omitempty"`
 }
 
 // Notification is the Workspace's Feishu channel and alert rules (V2.0-E
@@ -268,10 +281,11 @@ func DecodeStrict(body []byte) (Aggregate, error) {
 }
 
 // dropRetiredFields removes integrations.grafana (the retired Grafana link)
-// from a document saved before it was retired, so stored versions, drafts
+// and integrations.unpoller (V2 signs in to the controller itself) from a
+// document saved before it was retired, so stored versions, drafts
 // and older exports still decode strictly. Anything else is left as is.
 func dropRetiredFields(body []byte) ([]byte, error) {
-	if !bytes.Contains(body, []byte(`"grafana"`)) {
+	if !bytes.Contains(body, []byte(`"grafana"`)) && !bytes.Contains(body, []byte(`"unpoller"`)) {
 		return body, nil
 	}
 	var top map[string]json.RawMessage
@@ -286,10 +300,12 @@ func dropRetiredFields(body []byte) ([]byte, error) {
 	if err := json.Unmarshal(raw, &integ); err != nil {
 		return body, nil
 	}
-	if _, ok := integ["grafana"]; !ok {
+	n := len(integ)
+	delete(integ, "grafana")
+	delete(integ, "unpoller")
+	if len(integ) == n {
 		return body, nil
 	}
-	delete(integ, "grafana")
 	b, err := json.Marshal(integ)
 	if err != nil {
 		return nil, err

@@ -90,7 +90,7 @@ func (a *App) applyMonitorFile(ctx context.Context) {
 			keepPrevious(c.WorkspaceID)
 			continue
 		}
-		keep = append(keep, a.withCustomPings(a.withFoundLines(ctx, a.withFoundPings(c))))
+		keep = append(keep, a.withCustomPings(a.withFoundAPs(a.withFoundLines(ctx, a.withFoundPings(c)))))
 		pcfgs[c.WorkspaceID] = pc
 		tcfgs[c.WorkspaceID] = tc
 		configured["ping"][c.WorkspaceID] = !foundOnly[c.WorkspaceID]
@@ -177,12 +177,22 @@ func (a *App) runMonitor(ctx context.Context) {
 	}
 	tick := time.NewTicker(a.Config.CollectionReloadInterval.D())
 	defer tick.Stop()
+	aps := time.NewTicker(5 * time.Second)
+	defer aps.Stop()
+	known := a.apLists()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
 			a.applyMonitorFile(ctx)
+		case <-aps.C:
+			// An AP that was just found (or left) does not wait for the
+			// next reload.
+			if now := a.apLists(); now != known {
+				known = now
+				a.applyMonitorFile(ctx)
+			}
 		}
 	}
 }

@@ -461,7 +461,7 @@ func Build(in BuildInput, now time.Time) *Snapshot {
 			}
 		}
 	}
-	s.Wireless = ComputeWireless(cfg.Wireless.Enabled, in.APTargets, f.Series["wireless"], f.Errors["wireless"], apICMP, f.at("wireless"))
+	s.Wireless = ComputeWireless(cfg.Wireless, in.APTargets, f.Series["wireless"], f.Errors["wireless"], apICMP, f.at("wireless"))
 	if cfg.Wireless.Enabled && in.WirelessConflict {
 		s.Wireless.State = "scope_conflict"
 	}
@@ -877,6 +877,9 @@ func summarize(cfg Config, s *Snapshot, inv Inventory, f Fetched, b Bindings) Su
 		add(DomainHealth{Domain: "wireless", State: Unconfigured, Confidence: ConfidenceNone})
 	} else {
 		unverified := []string{"ap_controller_state"}
+		if cfg.Wireless.Direct {
+			unverified = nil
+		}
 		conf := ConfidenceComplete
 		if !cfg.Wireless.LabelContractVerified {
 			unverified = append(unverified, "unpoller_label_contract")

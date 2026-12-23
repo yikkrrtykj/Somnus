@@ -422,19 +422,20 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 	for _, want := range []string{
 		`"deploy_mode": "standalone"`,
 		`"shadow_mode": false`,
-		`"notifications_enabled": false`,
 		`"prometheus_url": "http://` + promListen + `"`,
 		`"monitor_custom_target_dir"`,
 		`"monitor_player_target_dir"`,
 		`"monitor_infra_target_dir"`,
 		`"infra_snmp_target_dir"`,
+		`"infra_ap_target_dir": "` + data + `/targets/ap"`,
 	} {
 		if !strings.Contains(cfgText, want) {
 			t.Fatalf("standalone config missing %s:\n%s", want, cfgText)
 		}
 	}
-	if strings.Contains(cfgText, "infra_ap_target_dir") {
-		t.Fatalf("standalone config must keep AP auto-publication off:\n%s", cfgText)
+	// Sending is switched on the Feishu page, not in this file.
+	if strings.Contains(cfgText, "notifications_enabled") {
+		t.Fatalf("standalone config carries a notification switch:\n%s", cfgText)
 	}
 	// The console serves the venue LAN on V1's port; everything behind it
 	// stays on loopback.

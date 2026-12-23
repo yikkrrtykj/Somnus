@@ -3,7 +3,6 @@
   "listen": "0.0.0.0:8088",
   "data_dir": "/var/lib/monitor-v2",
   "shadow_mode": false,
-  "notifications_enabled": false,
   "prometheus_url": "http://127.0.0.1:19090",
   "monitor_enabled": true,
   "monitor_file": "/etc/monitor-v2/monitor.json",
@@ -15,6 +14,7 @@
   "monitor_custom_target_dir": "/var/lib/monitor-v2/targets/custom",
   "monitor_player_target_dir": "/var/lib/monitor-v2/targets/players",
   "monitor_infra_target_dir": "/var/lib/monitor-v2/targets/infra",
+  "infra_ap_target_dir": "/var/lib/monitor-v2/targets/ap",
   "infra_snmp_target_dir": "/var/lib/monitor-v2/targets/snmp",
   "syslog_listen": "auto"
 }

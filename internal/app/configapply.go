@@ -190,7 +190,7 @@ func (a *App) composeInfra(ctx context.Context, file infra.Plan, managed map[str
 		byID[c.WorkspaceID] = c
 	}
 	out, revs, errs := composeManaged(byID, order, managed, a.last.infra, "infra_rejected",
-		func(m wsconfig.Managed) json.RawMessage { return m.Infra },
+		func(m wsconfig.Managed) json.RawMessage { return m.InfraSection() },
 		func(ws string, raw json.RawMessage) (infra.Config, error) {
 			var wf infra.WorkspaceFile
 			if err := wsconfig.StrictInto(raw, &wf); err != nil {
@@ -202,6 +202,7 @@ func (a *App) composeInfra(ctx context.Context, file infra.Plan, managed map[str
 			}
 			wf.ID = ws
 			wsconfig.DeriveInfra(&wf, managed[ws].Collection, managed[ws].Monitor, a.deviceNames(ctx, ws))
+			wsconfig.DeriveWireless(&wf, managed[ws].UniFi, !a.Config.ShadowMode)
 			return infra.Validate(wf)
 		})
 	sortInfra(out)
@@ -217,7 +218,7 @@ func (a *App) composeMonitor(ctx context.Context, file []ping.Config, managed ma
 		byID[c.WorkspaceID] = c
 	}
 	out, revs, errs := composeManaged(byID, order, managed, a.last.monitor, "monitor_rejected",
-		func(m wsconfig.Managed) json.RawMessage { return m.Monitor },
+		func(m wsconfig.Managed) json.RawMessage { return m.MonitorSection() },
 		func(ws string, raw json.RawMessage) (ping.Config, error) {
 			var wf ping.WorkspaceFile
 			if err := wsconfig.StrictInto(raw, &wf); err != nil {
@@ -404,6 +405,9 @@ func (a *App) configDrivers() map[string]wsconfig.Driver {
 							break
 						}
 					}
+				}
+				if pub && len(v.Targets) == 0 {
+					return step(pub), wsconfig.StepNotApplicable // nothing to ping yet
 				}
 				return step(pub), step(pub && len(v.SourceErrors) == 0 && sampled)
 			}}

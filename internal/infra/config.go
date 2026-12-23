@@ -155,8 +155,14 @@ type GatewayFile struct {
 	Key *bool `json:"key,omitempty"`
 }
 
-// ResourceFile is one device whose resources V1 collects
-// (infra-switch-resources and infra-switch-snmp: Cisco only).
+// VendorAuto: nobody said who made the device. The Cisco metrics are asked
+// for; a device that answers SNMP without them has no such data.
+const VendorAuto = "auto"
+
+// ResourceFile is one device whose resources are collected
+// (infra-switch-resources and infra-switch-snmp; the values are those of
+// the Cisco MIBs, as in V1). Every switch of the collection section, and
+// every one found by address range, is added by itself.
 type ResourceFile struct {
 	Name    string `json:"name"`
 	Address string `json:"address"`
@@ -188,6 +194,10 @@ type WirelessFile struct {
 	APRanges              []string `json:"ap_ranges,omitempty"`
 	PublishTargets        bool     `json:"publish_targets,omitempty"`
 	LabelContractVerified bool     `json:"label_contract_verified,omitempty"`
+	// Direct: the APs come from the UniFi account of the integrations
+	// section (Options.Controller), not from an exporter. It is derived,
+	// never written: no sites means all, no ap_ranges any address.
+	Direct bool `json:"-"`
 }
 
 // Wireless is the validated wireless section.
@@ -198,6 +208,8 @@ type Wireless struct {
 	APRanges              []netip.Prefix
 	PublishTargets        bool
 	LabelContractVerified bool
+	Direct                bool
+	Workspace             string
 }
 
 // ICMPConfig is the validated ICMP section.
@@ -227,7 +239,7 @@ var vlanPurposes = map[string]bool{"player": true, "production": true, "media": 
 var interfacePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._/-]{0,62}$`)
 
 // sitePattern bounds UniFi site names (selector values are escaped).
-var sitePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$`)
+var sitePattern = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._()&-]{0,63}$`)
 
 // controllerPattern is the unpoller exporter address (host:port or IPv4).
 var controllerPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,252}(:[0-9]{1,5})?$`)
@@ -303,6 +315,11 @@ func FoundSwitch(name, address, role string) Gateway {
 	kind := SwitchKind(role)
 	return Gateway{ID: "icmp:" + kind + "|" + address, Job: gatewayJobs[kind], Key: true,
 		GatewayFile: GatewayFile{Name: name, Kind: kind, Address: address}}
+}
+
+// FoundResource is the resource target of a switch found by address range.
+func FoundResource(name, address string) Resource {
+	return Resource{ID: "res:" + address, ResourceFile: ResourceFile{Name: name, Address: address, Vendor: VendorAuto}}
 }
 
 // Resource is a validated resource target.
@@ -517,11 +534,13 @@ func Validate(w WorkspaceFile) (Config, error) {
 			Controller:            strings.TrimSpace(w.Wireless.Controller),
 			PublishTargets:        w.Wireless.PublishTargets,
 			LabelContractVerified: w.Wireless.LabelContractVerified,
+			Direct:                w.Wireless.Direct,
+			Workspace:             c.WorkspaceID,
 		}
 		if !controllerPattern.MatchString(wl.Controller) {
 			return c, errors.New("wireless needs the controller exporter address (instance of the unifi job)")
 		}
-		if len(w.Wireless.Sites) == 0 || len(w.Wireless.Sites) > 16 {
+		if len(w.Wireless.Sites) == 0 && !wl.Direct || len(w.Wireless.Sites) > 16 {
 			return c, errors.New("wireless needs 1..16 sites")
 		}
 		seen := map[string]bool{}
@@ -533,7 +552,7 @@ func Validate(w WorkspaceFile) (Config, error) {
 			wl.Sites = append(wl.Sites, site)
 		}
 		sort.Strings(wl.Sites)
-		if len(w.Wireless.APRanges) == 0 || len(w.Wireless.APRanges) > MaxAPRanges {
+		if len(w.Wireless.APRanges) == 0 && !wl.Direct || len(w.Wireless.APRanges) > MaxAPRanges {
 			return c, fmt.Errorf("wireless needs 1..%d ap_ranges", MaxAPRanges)
 		}
 		for _, r := range w.Wireless.APRanges {

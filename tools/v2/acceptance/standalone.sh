@@ -179,7 +179,7 @@ tar -xzf "$PKG_TGZ" -C "$X"
 PKG="$(find "$X" -mindepth 1 -maxdepth 1 -type d -name 'monitor-v2-*' | head -1)"
 VERSION="$(sed -n 's/^version=//p' "${PKG}/docs/RELEASE")"
 bash "${PKG}/deploy/install.sh" --mode standalone 2>&1 | tee "${WORK}/install.log"
-grep -q "install-done version=${VERSION} mode=standalone schema=.* readiness=verified notifications_enabled=false" "${WORK}/install.log" ||
+grep -q "install-done version=${VERSION} mode=standalone schema=.* readiness=verified" "${WORK}/install.log" ||
   rec install.readiness_verified 0 "$(jstr "$(tail -3 "${WORK}/install.log")")"
 rec install.readiness_verified 1 "$(jstr "$(grep install-done "${WORK}/install.log")")"
 if grep -q '"listen": "127.0.0.1:' "${ETC}/config.json"; then
@@ -204,10 +204,10 @@ for u in "${UNITS[@]}"; do
   [ "$(systemctl is-enabled "$u")" = enabled ] || rec "systemd.${u}.enabled" 0 '"not enabled"'
 done
 rec systemd.units_enabled 1 "$(jstr "${UNITS[*]}")"
-if ! { grep -q '"notifications_enabled": false' "${ETC}/config.json" && grep -q '"shadow_mode": false' "${ETC}/config.json"; }; then
-  rec safety.notifications_off 0 '"config.json"'
+if grep -q '"notifications_enabled"' "${ETC}/config.json" || ! grep -q '"shadow_mode": false' "${ETC}/config.json"; then
+  rec safety.notifications_on_page 0 '"config.json"'
 fi
-rec safety.notifications_off 1 '"notifications_enabled=false in a fresh Standalone install"'
+rec safety.notifications_on_page 1 '"config.json has no Feishu switch: the page decides"'
 if ! { [ -x "${BIN}/iperf3" ] && "${BIN}/iperf3" --version >/dev/null 2>&1; }; then
   rec install.iperf3_bundled 0 '"missing or not runnable"'
 fi
@@ -252,9 +252,10 @@ drv verify
 # ---------------------------------------------------------------- soak
 MAINPID="$(systemctl show -p MainPID --value monitor-v2)"
 # Known down in this topology (named, never a blanket allowance): the
-# firewall unit 127.0.0.2 has no agent, and the gateway's SNMP job polls
-# 127.0.0.12:161 while the simulated core switch answers on :1161 only.
-EXPECT_DOWN="firewall-snmp/127.0.0.2,infra-fw-ha-snmp/fw-a,infra-fw-snmp/fw-a,infra-switch-snmp/core-gw"
+# firewall unit 127.0.0.2 has no agent, and the gateway's SNMP jobs (uptime,
+# CPU and memory) poll 127.0.0.12:161 while the simulated core switch answers
+# on :1161 only.
+EXPECT_DOWN="firewall-snmp/127.0.0.2,infra-fw-ha-snmp/fw-a,infra-fw-snmp/fw-a,infra-switch-snmp/core-gw,infra-switch-resources/core-gw"
 # The soak starts right after a cold start: heap and RSS fill for about
 # four minutes (measured), so the resource baseline is taken after a 5m
 # warm-up; a shorter warm-up reports the fill as growth.

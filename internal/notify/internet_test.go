@@ -251,3 +251,28 @@ type transportFunc func(map[string]any) error
 func (f transportFunc) Post(_ context.Context, _ Endpoint, _ string, c map[string]any) error {
 	return f(c)
 }
+
+// Connections are made only while some Workspace sends.
+func TestInternetWatchIsIdleUntilSomebodySends(t *testing.T) {
+	w := NewInternetWatch([]string{"192.0.2.1:53"})
+	if w == nil {
+		t.Skip("cards go through a proxy here")
+	}
+	if w.wanted() {
+		t.Fatal("probes before anybody sends")
+	}
+	w.use(true)
+	at := time.Date(2026, 12, 23, 3, 0, 0, 0, time.UTC)
+	w.observe(true, at)
+	for i := range internetFails {
+		w.observe(false, at.Add(time.Duration(i+1)*internetEvery))
+	}
+	if down, _ := w.hold(); !down || !w.wanted() {
+		t.Fatal("not watching while somebody sends")
+	}
+	w.use(false)
+	if down, _ := w.hold(); down || w.wanted() {
+		t.Fatal("still holding cards after sending was switched off")
+	}
+	(*InternetWatch)(nil).use(true)
+}

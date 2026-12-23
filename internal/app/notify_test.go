@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"io"
 	"log/slog"
 	"testing"
@@ -142,4 +143,63 @@ func TestNewNotifyStandaloneOptInAndLifecycle(t *testing.T) {
 	if err != nil || lc.State == "" || lc.Generation < 1 {
 		t.Fatalf("notifyLifecycle failed: %+v err=%v", lc, err)
 	}
+}
+
+// Restored data brings its Feishu switch along: nothing is sent on it until
+// a person says so, also after a restart.
+func TestRestoredDataSendsNothingUntilConfirmed(t *testing.T) {
+	st := testutil.Store(t)
+	testutil.Workspace(t, st, "ws1")
+	ctx := context.Background()
+	if err := st.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`PRAGMA application_id = 0x4d563252`) // as backup-restore leaves it
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ep, err := notify.ParseWebhook("abcdef123456")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default()
+	cfg.ShadowMode, cfg.DeployMode = false, "standalone"
+	posts := 0
+	start := func() *App {
+		a := &App{Config: cfg, Store: st, Logger: logging.New(io.Discard, slog.LevelInfo)}
+		a.newNotify()
+		a.Notify.Transport = postFunc(func() { posts++ })
+		a.Notify.Channel = func(context.Context, string) (notify.Channel, error) {
+			return notify.Channel{Enabled: true, Endpoint: ep, Language: "zh-CN"}, nil
+		}
+		if err := a.holdRestored(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	for range 2 {
+		a := start()
+		d, err := a.Notify.Test(ctx, "ws1", "admin", time.Now())
+		if err != nil || d.State != notify.DeliverySuppressedDisabled || a.Notify.Sending() != "held" || posts != 0 {
+			t.Fatalf("restored data sent: %+v %v sending=%s posts=%d", d, err, a.Notify.Sending(), posts)
+		}
+	}
+	a := start()
+	if err := a.resumeSending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []*App{a, start()} {
+		if d, err := a.Notify.Test(ctx, "ws1", "admin", time.Now()); err != nil || d.State != notify.DeliverySent || a.Notify.Sending() != "on" {
+			t.Fatalf("confirmed data does not send: %+v %v", d, err)
+		}
+	}
+	if posts != 2 {
+		t.Fatalf("posts = %d", posts)
+	}
+}
+
+type postFunc func()
+
+func (f postFunc) Post(context.Context, notify.Endpoint, string, map[string]any) error {
+	f()
+	return nil
 }
