@@ -76,6 +76,33 @@ test("a fault on another page is counted there and one click leads to it", async
   await close();
 });
 
+test("a save that is refused keeps everything that was filled in, on every page", async ({ browser }) => {
+  const { page, close } = await open(browser, "wan");
+  const before = await revision(page);
+  await page.getByTestId("cfg-line.add").click();
+  const line = Number(await page.getByTestId("cfg-line").getAttribute("data-rows")) - 1;
+  await page.getByTestId(`cfg-line.${line}.name`).fill("eth9");
+  await page.getByTestId(`cfg-line.${line}.down_mbps`).fill("500");
+  await page.getByTestId(`cfg-line.${line}.up_mbps`).fill("100");
+  await openModule(page, "limits");
+  await page.getByTestId("cfg-loss").fill("9");
+  await openModule(page, "wan");
+  await page.getByTestId("cfg-fw.vip").fill("10.0.0.999");
+  await page.getByTestId("config-save").click();
+  await expect(status(page)).toHaveAttribute("data-state", "bad");
+  await expect(page.getByTestId("cfg-fw.vip")).toHaveValue("10.0.0.999");
+  await expect(page.getByTestId(`cfg-line.${line}.name`)).toHaveValue("eth9");
+  await expect(page.getByTestId(`cfg-line.${line}.down_mbps`)).toHaveValue("500");
+  await expect(page.getByTestId(`cfg-line.${line}.up_mbps`)).toHaveValue("100");
+  await openModule(page, "limits");
+  await expect(page.getByTestId("cfg-loss")).toHaveValue("9");
+  expect(await revision(page)).toBe(before);
+  page.once("dialog", (d) => void d.accept());
+  await page.getByTestId("config-drop").click();
+  await expect(status(page)).toHaveAttribute("data-state", "clean");
+  await close();
+});
+
 test("what only the server finds wrong is refused, told and leaves nothing behind", async ({ browser }) => {
   const { page, close } = await open(browser, "json");
   await editJSON(page, (s) => {
