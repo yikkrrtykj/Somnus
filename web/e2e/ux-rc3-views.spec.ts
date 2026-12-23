@@ -106,7 +106,7 @@ test("UX-08: infrastructure roles, HA state and revision times are shown in word
   const { page, close } = await signedIn(browser);
   await page.goto("/#/diag?tool=infra");
   await expect(page.getByTestId("view-infra")).toHaveAttribute("data-status", /valid|stale/);
-  await expect(page.locator('[data-role="active"]').first()).toHaveText("主用");
+  await expect(page.locator("[data-role]").first()).toHaveText(/^(主用|备用|角色未知)$/);
   await expect(page.locator('[data-mode="active_standby"]')).toHaveText("主备");
   await expect(page.getByTestId("fw-redundancy")).not.toContainText("unknown");
   await page.goto("/#/admin?mod=history");

@@ -103,14 +103,15 @@ test("identity review decision through the UI", async ({ browser }) => {
   // A device that only a person can tell shows above the configuration, with
   // its address and what it was, and is answered there.
   const rows = page.getByTestId("identity-question");
-  await expect(rows.first()).toContainText("192.0.2.199");
+  const asked = rows.filter({ hasText: "192.0.2.199" });
+  await expect(asked).toBeVisible();
   const before = await rows.count();
   await shot(page, "identity-en-US");
   await chooseLanguage(page, "zh-CN");
-  await expect(rows.first()).toContainText("edge-199");
+  await expect(asked).toContainText("edge-e2e");
   await shot(page, "identity-zh-CN");
-  await expect(rows.first().getByTestId("identity-keep")).toHaveText("保持原样");
-  await rows.first().getByTestId("identity-new").click();
+  await expect(asked.getByTestId("identity-keep")).toHaveText("保持原样");
+  await asked.getByTestId("identity-new").click();
   await expect(rows).toHaveCount(before - 1);
   await ctx.close();
 });

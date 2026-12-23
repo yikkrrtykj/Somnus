@@ -170,7 +170,7 @@ test("Infra on real data: configured lines without a traffic source are unknown 
     await expect(page.getByTestId(`wan-${id}-rx`)).toContainText("—");
     await expect(page.getByTestId(`wan-${id}-zero`)).toHaveCount(0);
     await expect(page.getByTestId(`wan-${id}-chart`)).toHaveAttribute("data-failed", "true");
-    await expect(page.getByTestId(`wan-${id}-chart-failed`)).toContainText("未绑定");
+    await expect(page.getByTestId(`wan-${id}-chart-failed`)).toContainText("防火墙上没找到这条线路");
   }
   // V1 overview: device Ping (measured) and uptime (no SNMP uptime source
   // in this chain: shown as unknown, not invented).
