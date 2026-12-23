@@ -28,7 +28,7 @@ func TestLoadAppliesDefaultsAndOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Listen != "127.0.0.1:19000" || cfg.SessionIdleTimeout.D() != 10*time.Minute || cfg.KioskMaxTTL.D() != 7*24*time.Hour {
+	if cfg.Listen != "127.0.0.1:19000" || cfg.SessionIdleTimeout.D() != 10*time.Minute || cfg.KioskMaxTTL.D() != 90*24*time.Hour {
 		t.Fatalf("config: %+v", cfg)
 	}
 	if cfg.DatabasePath() != "/var/lib/monitor/monitor.db" || cfg.KeyDir() != "/var/lib/monitor/keys" {

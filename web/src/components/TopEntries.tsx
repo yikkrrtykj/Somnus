@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Bell, ChevronDown, MonitorUp } from "lucide-react";
+import { ScreenLinks } from "@/components/ScreenLinks";
+import { roleFor, useSession } from "@/lib/session";
 import { useAlerts } from "@/live/alerts";
 import { cn } from "@/lib/utils";
 
@@ -35,6 +37,8 @@ const SCREENS = [
 export function ScreensEntry({ ws }: { ws?: string }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [links, setLinks] = useState(false);
+  const role = roleFor(useSession().data, ws);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -73,8 +77,22 @@ export function ScreensEntry({ ws }: { ws?: string }) {
               {t(label)}
             </a>
           ))}
+          {ws && (role === "admin" || role === "operator") ? (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                setLinks(true);
+              }}
+              data-testid="top-screen-links"
+              className="mt-1 block w-full whitespace-nowrap border-t border-bg-3 px-2 py-1.5 text-left text-slate-200 hover:bg-bg-3"
+            >
+              {t("screenLinks.open")}
+            </button>
+          ) : null}
         </div>
       ) : null}
+      {ws ? <ScreenLinks key={ws} ws={ws} open={links} onOpenChange={setLinks} /> : null}
     </div>
   );
 }

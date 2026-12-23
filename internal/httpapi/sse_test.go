@@ -252,6 +252,25 @@ func TestB3LiveSnapshotAndSSE(t *testing.T) {
 	}
 	done()
 
+	// A link for the Ping screen: Ping, topology (the groups) and the stage,
+	// redacted; nothing of the players' screen.
+	cred = data(oper.do("POST", "/api/v2/workspaces/demo/kiosk-credentials", map[string]any{"ttl_seconds": 3600, "name": "wall", "screens": []string{"ping"}}, 201, "X-CSRF-Token", oper.csrf))
+	pingTV := &client{env: &e2}
+	pingTV.do("POST", "/api/v2/auth/kiosk", map[string]string{"token": cred["token"].(string)}, 200)
+	_, ch, done = stream(t, url, pingTV)
+	ks = next(t, ch, "snapshot")
+	kv.Domains = nil
+	if err := json.Unmarshal([]byte(ks.data), &kv); err != nil || len(kv.Domains) != 3 || kv.Domains["ping"] == nil || kv.Domains["topology"] == nil || kv.Domains["stage"] == nil || strings.Contains(ks.data, "192.0.2.7") {
+		t.Fatalf("ping kiosk snapshot: %s", ks.data)
+	}
+	f.bump(live.DomainTournament)
+	f.bump(live.DomainPing)
+	comp.ComposeOne("demo")
+	if ke := next(t, ch, "domain"); !strings.Contains(ke.data, `"domain":"ping"`) || strings.Contains(ke.data, "192.0.2.7") {
+		t.Fatalf("ping kiosk event: %s", ke.data)
+	}
+	done()
+
 	// Per-principal limit (2): the third concurrent stream is refused.
 	_, c1, d1 := stream(t, url, oper)
 	next(t, c1, "snapshot")

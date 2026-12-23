@@ -126,3 +126,77 @@ test("fullscreen infra and Ping screens grow with a 4K display", async ({ browse
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe("16px");
   await close();
 });
+
+test("Screen addresses: made in the console, opened without a login, revoked at once", async ({ browser }) => {
+  const { page, close } = await signedIn(browser, { width: 1920, height: 1080 });
+  await setPrefs(page, { current_workspace: "demo" });
+  await page.reload();
+  await page.getByTestId("top-screens").click();
+  await page.getByTestId("top-screen-links").click();
+  await page.getByTestId("screen-links-pick-tournament").uncheck();
+  await page.getByTestId("screen-links-pick-infra").check();
+  await page.getByTestId("screen-links-pick-ping").check();
+  await page.getByTestId("screen-links-name").fill("机房");
+  await page.getByTestId("screen-links-create").click();
+  const row = page.getByTestId("screen-links-list").locator("li").filter({ hasText: "机房" });
+  const path = /\/s\/\d{6}$/.exec((await row.getByTestId("screen-links-address").innerText()).trim())?.[0] ?? "";
+  expect(path).not.toBe("");
+
+  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1920, height: 1080 } });
+  const tv = await ctx.newPage();
+  await tv.goto(path);
+  await tv.getByTestId("kiosk-choice-ping").click();
+  await expect(tv.getByTestId("kiosk")).toHaveAttribute("data-screen", "ping");
+  await expect(tv.getByTestId("kiosk-screen")).toBeVisible();
+  // The second screen on the same computer, and after a restart that lost
+  // the session.
+  await tv.goto(`${path}/infra`);
+  await expect(tv.getByTestId("kiosk")).toHaveAttribute("data-screen", "infra");
+  await ctx.clearCookies();
+  await tv.reload();
+  await expect(tv.getByTestId("kiosk")).toHaveAttribute("data-screen", "infra");
+  await expect(tv.getByTestId("kiosk-screen")).toBeVisible();
+  await expect(tv.locator("body")).not.toContainText(/addr-[0-9a-f]{12}|\b10\.99\.\d+\.\d+\b/);
+  expect((await tv.request.get("/api/v2/workspaces/demo/config")).status()).toBe(403);
+
+  // Who is signed in is asked first.
+  await page.goto(`${path}/ping`);
+  await expect(page.getByTestId("kiosk-signed-in")).toBeVisible();
+  await page.goto("/#/infra");
+  await page.getByTestId("top-screens").click();
+  await page.getByTestId("top-screen-links").click();
+  await row.locator("[data-testid^=screen-links-revoke-]").click();
+  await row.locator("[data-testid^=screen-links-revoke-]").click();
+  await expect(row).toHaveCount(0);
+  await expect(tv.getByTestId("kiosk-notice")).toHaveAttribute("data-failure", "invalid", { timeout: 15_000 });
+  await ctx.close();
+  await close();
+});
+
+test("Screen addresses: a referee's phone, upright and sideways; an address of the previous system", async ({ browser }) => {
+  const { page, close } = await signedIn(browser, { width: 1920, height: 1080 });
+  await setPrefs(page, { current_workspace: "demo" });
+  const issued = await page.request.post("/api/v2/workspaces/demo/kiosk-credentials", { data: { ttl_seconds: 3600, name: "裁判" }, headers: { "X-CSRF-Token": await csrf(page) } });
+  const code = (await issued.json()).data.code as string;
+  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 390, height: 844 } });
+  const phone = await ctx.newPage();
+  await phone.goto(`/s/${code}`);
+  const seat = phone.locator("li[data-testid^=seat-]").first();
+  for (const size of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+    await phone.setViewportSize(size);
+    await expect(seat).toBeVisible();
+    // Readable without zooming, and nothing runs off to the side.
+    expect(await seat.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(11);
+    expect(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+  await ctx.close();
+
+  // Without an account the old address says what became of it.
+  const stranger = await (await browser.newContext({ locale: "zh-CN" })).newPage();
+  await stranger.goto("/tournament-64-2layer");
+  await expect(stranger.getByTestId("login-old-address")).toBeVisible();
+  await stranger.context().close();
+  await page.goto("/tournament-64-2layer");
+  await expect(page.getByTestId("screen-tournament")).toBeVisible();
+  await close();
+});

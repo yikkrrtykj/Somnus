@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Plus } from "lucide-react";
 import { ACCENT, INK, SERIES, STATE } from "@/lib/palette";
 import { liveSelection } from "@/lib/select";
+import { withoutTokens } from "@/lib/kiosk";
 import { cn } from "@/lib/utils";
 import { flatten, useHistory, useHistoryMany, windowOf, MAX_TARGETS, type Flat, type HistorySeries } from "@/live/history";
 import { dash, neverAnswered, pingState, type PingResult, type PingView as PingBody } from "@/live/infra";
@@ -95,7 +96,7 @@ export function flatStats(f: Flat) {
 
 // A device added by its domain name shows both the name and the address
 // that is pinged now.
-const addressOf = (p: PingResult, own?: CustomRow) => (own?.kind === "dns" ? `${own.address} (${dash(p.address)})` : dash(p.address));
+const addressOf = (p: PingResult, own?: CustomRow) => (own?.kind === "dns" ? `${own.address} (${dash(withoutTokens(p.address))})` : dash(withoutTokens(p.address)));
 
 interface Item {
   p: PingResult;

@@ -179,8 +179,24 @@ func (s *Server) SSEStats() SSEStats {
 	return st
 }
 
-// domainAction is the right a reader needs for a domain of the unified
-// snapshot: the Kiosk sees the tournament projection only.
+// domainScreens are the kiosk screens drawn from a domain: a kiosk reads
+// the domains of the screens its credential names, always redacted.
+var domainScreens = map[string][]string{
+	live.DomainInfra: {auth.ScreenInfra}, live.DomainPing: {auth.ScreenInfra, auth.ScreenPing}, live.DomainTopology: {auth.ScreenPing},
+	live.DomainTournament: {auth.ScreenTournament}, live.DomainEventWAN: {auth.ScreenTournament},
+	live.DomainStage: auth.KioskScreens,
+}
+
+// readsDomain reports whether rc may read domain d of its Workspace.
+func readsDomain(rc *requestContext, d string) bool {
+	if rc.principal.Kind == "kiosk" {
+		return rc.principal.CanScreen(rc.ws, domainScreens[d]...)
+	}
+	return rc.principal.Can(domainAction[d], rc.ws)
+}
+
+// domainAction is the right a user needs for a domain of the unified
+// snapshot.
 var domainAction = map[string]auth.Action{
 	live.DomainInventory: auth.ActionSnapshotRead, live.DomainInfra: auth.ActionSnapshotRead, live.DomainPing: auth.ActionSnapshotRead,
 	live.DomainPlayers: auth.ActionSnapshotRead, live.DomainTopology: auth.ActionSnapshotRead, live.DomainHealth: auth.ActionSnapshotRead,
@@ -217,7 +233,7 @@ func (s *Server) render(u *live.Unified, rc *requestContext, only string) liveBo
 	now := s.now()
 	out := liveBody{Workspace: u.Workspace, Seq: u.Seq, EventID: u.EventID, ComposedAt: u.ComposedAt, Domains: map[string]liveDomain{}}
 	for _, d := range live.AllDomains {
-		if only != "" && d != only || !rc.principal.Can(domainAction[d], rc.ws) {
+		if only != "" && d != only || !readsDomain(rc, d) {
 			continue
 		}
 		ld := liveDomain{DomainRef: u.Domains[d]}
@@ -411,7 +427,7 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, rc *requestC
 	}
 
 	sendEvent := func(e live.Event, liveDelivery bool) error {
-		if !rc.principal.Can(domainAction[e.Domain], rc.ws) {
+		if !readsDomain(rc, e.Domain) {
 			return nil
 		}
 		if !s.recheckStream(ctx, rc) {

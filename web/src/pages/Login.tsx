@@ -8,7 +8,9 @@ import { ErrorText } from "@/components/ErrorText";
 import { Select } from "@/components/ui/select";
 import { LANGUAGES } from "@/i18n";
 
-export function LoginPage() {
+// old: opened by an address of the previous system, whose screens needed no
+// account.
+export function LoginPage({ old }: { old?: boolean }) {
   const { t, i18n } = useTranslation();
   const login = useLogin();
   const [username, setUsername] = useState("");
@@ -31,6 +33,11 @@ export function LoginPage() {
           />
         </CardHeader>
         <CardBody>
+          {old ? (
+            <p className="mb-3 text-sm text-slate-200" data-testid="login-old-address">
+              {t("common.oldAddress")}
+            </p>
+          ) : null}
           <form className="space-y-3" onSubmit={submit}>
             <label className="block space-y-1 text-xs text-slate-400">
               <span>{t("common.username")}</span>

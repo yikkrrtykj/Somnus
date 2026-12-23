@@ -18,3 +18,32 @@ export function kioskFailure(e: unknown): KioskFailure | null {
 export function kioskRetryDelay(attempt: number): number {
   return Math.min(60_000, 5_000 * 2 ** Math.min(attempt, 4));
 }
+
+// The screens a login-free address can open (auth.KioskScreens).
+export const KIOSK_SCREENS = ["tournament", "infra", "ping"] as const;
+export type KioskScreen = (typeof KIOSK_SCREENS)[number];
+
+// A screen's address is short enough to type on a borrowed laptop:
+// /s/482613, or /s/482613/ping for one of several screens. It stays in the
+// address bar, so a reload or a restarted browser opens the screen again.
+export interface ScreenAddress {
+  code: string;
+  screen: KioskScreen | null;
+}
+export function screenAddress(path: string): ScreenAddress | null {
+  const m = /^\/s\/([^/]*)(?:\/([^/]*))?\/?$/.exec(path);
+  if (!m) return null;
+  return { code: (m[1] ?? "").replace(/\D/g, ""), screen: KIOSK_SCREENS.find((s) => s === m[2]) ?? null };
+}
+
+// The screen to show of those the address opens; null: several, and the
+// address names none of them.
+export function kioskScreen(asked: KioskScreen | null, allowed: readonly string[] | undefined): KioskScreen | null {
+  const open = KIOSK_SCREENS.filter((s) => (allowed ?? []).includes(s));
+  if (asked && open.includes(asked)) return asked;
+  return open.length > 1 ? null : (open[0] ?? "tournament");
+}
+
+// Without identity rights the server replaces an address by a token
+// (addr-…): it says nothing to anyone, so a wall screen leaves it out.
+export const withoutTokens = (address: string | null | undefined): string => (address && !/^addr-[0-9a-f]{12}$/.test(address) ? address : "");

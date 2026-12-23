@@ -1310,6 +1310,75 @@
       }
     },
     "/api/v2/workspaces/{ws}/kiosk-credentials": {
+      "get": {
+        "operationId": "listKioskCredentials",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/KioskEntry"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ListMeta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "kiosk.manage",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Kiosk credentials that still open a screen (not revoked, not expired), newest first. Never the token."
+      },
       "post": {
         "operationId": "issueKioskCredential",
         "responses": {
@@ -2751,7 +2820,7 @@
             }
           }
         ],
-        "description": "B3-3 history of 1-4 published Ping targets (repeat `target`): range 5m/15m/30m/1h/6h/24h or start/end (RFC 3339, at most 7 d within the last 7 d). Server-built templates only (no PromQL). Up to 1 h: raw probes with percentiles from raw samples; longer: 240 buckets anchored at the end keeping count, failures, scrape failures, min, max and the sample-weighted mean; percentiles null (percentile_source=unavailable). A custom DNS target is split by resolution generation; a generation never contains another's samples. Without inventory.identity_values addresses are tokens and targets are named by their redacted keys. At most 4 reads in flight (429)."
+        "description": "B3-3 history of 1-4 published Ping targets (repeat `target`): range 5m/15m/30m/1h/6h/24h or start/end (RFC 3339, at most 7 d within the last 7 d). Server-built templates only (no PromQL). Up to 1 h: raw probes with percentiles from raw samples; longer: 240 buckets anchored at the end keeping count, failures, scrape failures, min, max and the sample-weighted mean; percentiles null (percentile_source=unavailable). A custom DNS target is split by resolution generation; a generation never contains another's samples. Without inventory.identity_values addresses are tokens and targets are named by their redacted keys. At most 4 reads in flight (429). A Kiosk reads it when its credential names the ping screen."
       }
     },
     "/api/v2/workspaces/{ws}/ping/history.csv": {
@@ -3580,7 +3649,7 @@
             }
           }
         ],
-        "description": "B3-7 unified immutable snapshot: domains inventory, infra, ping, players, tournament, topology, system_health, each with its own version, config_generation, computed_at, valid_until (fixed by the domain; `expired` compares it with now and a read never renews it) and body. Only the domains the reader may read are present (Kiosk: tournament only); bodies are redacted without inventory.identity_values. No business I/O on a read. Without a snapshot: 503; reason workspace_unconfigured when the Workspace has never published a configuration (config_revision 0)."
+        "description": "B3-7 unified immutable snapshot: domains inventory, infra, ping, players, tournament, topology, system_health, each with its own version, config_generation, computed_at, valid_until (fixed by the domain; `expired` compares it with now and a read never renews it) and body. Only the domains the reader may read are present (Kiosk: stage plus the domains of the screens its credential names); bodies are redacted without inventory.identity_values. No business I/O on a read. Without a snapshot: 503; reason workspace_unconfigured when the Workspace has never published a configuration (config_revision 0)."
       }
     },
     "/api/v2/workspaces/{ws}/stream": {
@@ -6684,7 +6753,7 @@
     "/api/v2/workspaces/{ws}/alerts": {
       "get": {
         "operationId": "listAlertEvents",
-        "description": "V2.0-E E3 alert events (open first) with the instance notification status; target addresses only with identity-value rights.",
+        "description": "V2.0-E E3 alert events (open first) with the instance notification status; target addresses only with identity-value rights. A Kiosk whose credential names the infra screen reads open device outages only: key, category and times.",
         "responses": {
           "200": {
             "description": "OK",
@@ -7639,6 +7708,23 @@
               "$ref": "#/components/schemas/Binding"
             }
           },
+          "screens": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "enum": [
+                "tournament",
+                "infra",
+                "ping"
+              ]
+            },
+            "description": "Screens a kiosk credential opens; absent for users."
+          },
+          "screen_code": {
+            "type": "string",
+            "description": "Short code of a kiosk credential."
+          },
           "authz_version": {
             "type": "integer",
             "minimum": 1,
@@ -7692,15 +7778,18 @@
       },
       "KioskExchangeRequest": {
         "type": "object",
+        "description": "Exactly one of token and code.",
         "properties": {
           "token": {
             "type": "string",
             "maxLength": 256
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{5}$",
+            "description": "The short code of the address /s/<code>."
           }
         },
-        "required": [
-          "token"
-        ],
         "additionalProperties": false
       },
       "KioskIssueRequest": {
@@ -7709,6 +7798,24 @@
           "ttl_seconds": {
             "type": "integer",
             "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Shown in the list, to tell the links apart."
+          },
+          "screens": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "enum": [
+                "tournament",
+                "infra",
+                "ping"
+              ]
+            },
+            "description": "Screens the link opens; tournament only when absent."
           }
         },
         "required": [
@@ -7726,8 +7833,24 @@
             "type": "string",
             "description": "Shown once; send only in a request body."
           },
+          "code": {
+            "type": "string",
+            "description": "Six digits for the address /s/<code>; also in the list."
+          },
           "workspace_id": {
             "type": "string"
+          },
+          "screens": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "enum": [
+                "tournament",
+                "infra",
+                "ping"
+              ]
+            }
           },
           "expires_at": {
             "type": "string"
@@ -7736,8 +7859,60 @@
         "required": [
           "id",
           "token",
+          "code",
           "workspace_id",
+          "screens",
           "expires_at"
+        ],
+        "additionalProperties": false
+      },
+      "KioskEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "Empty for a credential issued before codes existed."
+          },
+          "name": {
+            "type": "string"
+          },
+          "screens": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "enum": [
+                "tournament",
+                "infra",
+                "ping"
+              ]
+            }
+          },
+          "issued_at": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "last_seen_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Newest activity of a session made from it; null while nobody opened the link."
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "screens",
+          "issued_at",
+          "expires_at",
+          "last_seen_at"
         ],
         "additionalProperties": false
       },

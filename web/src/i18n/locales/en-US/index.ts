@@ -2,6 +2,7 @@ import type { Messages } from "../zh-CN";
 
 const enUS: Messages = {
   common: {
+    oldAddress: "This address belonged to the previous system. To watch a screen, ask an administrator for the new address; it needs no account.",
     appName: "Monitor V2",
     byline: "BY Xun",
     language: "Language",
@@ -742,7 +743,31 @@ const enUS: Messages = {
     port: { up: "Up", down: "Down", unknown: "Unknown", testing: "Testing", dormant: "Dormant", notPresent: "Not present", lowerLayerDown: "Lower layer down" },
     source: { operator: "Operator", recovery: "Automatic recovery", template: "Template", fixture: "Demo data", "v1-import": "V1 import", api: "API", ui: "UI" },
   },
+  screenLinks: {
+    open: "Addresses without login…",
+    title: "Screen addresses without login",
+    hint: "Open one on the computer that drives the screen, or send it to whoever should watch (referees, say). No account needed, phones work too, and many can watch at once; no IP addresses are shown and nothing can be changed. For several screens on one computer, tick them all and use the same address.",
+    name: "Name (your own, to tell them apart; optional)",
+    nameExample: "e.g. Referees",
+    valid: "Valid for",
+    days: "{{n}} days",
+    create: "Create address",
+    loopback: "You opened this page by a local address, so the addresses below do not open on other computers. Open the page by the server's IP address.",
+    copy: "Copy",
+    copied: "Copied",
+    until: "Expires {{time}}",
+    seen: "last open {{time}}",
+    unused: "never opened",
+    revoke: "Revoke",
+    revokeSure: "Revoke now; open screens close too",
+    none: "No addresses yet.",
+  },
   kiosk: {
+    codeTitle: "This screen number is wrong or was revoked",
+    codeHint: "Check the six digits at the end of the address; if they are right, ask an administrator for a new one.",
+    signedIn: "This computer is signed in as {{name}}. Opening the screen signs out.",
+    openAnyway: "Open the screen",
+    toConsole: "Back to the console",
     invalidTitle: "Screen link invalid or expired",
     invalidHint: "Ask an administrator to issue a new screen link, then open this page with it.",
     rateLimited: "Too many attempts; retrying automatically",
@@ -1169,6 +1194,7 @@ const enUS: Messages = {
       sourcePartial: "Some data is missing",
     },
     screen: {
+      polling: "Too many viewers or an unstable network: updated every 10 s",
       online: "Online",
       avg: "avg",
       avgTitle: "Average Ping (mean of successful probes; a failure never counts as 0 ms)",

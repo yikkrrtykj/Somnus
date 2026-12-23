@@ -58,15 +58,17 @@ function useViewport(): { w: number; h: number } {
   return v;
 }
 
-export function useNarrow(): boolean {
-  const q = "(max-width: 767px)";
+// A phone held sideways is wide enough and far too low for the wall layout.
+export const PHONE = "(max-width: 767px), (max-height: 500px)";
+
+export function useNarrow(q = "(max-width: 767px)"): boolean {
   const [narrow, setNarrow] = useState(() => window.matchMedia(q).matches);
   useEffect(() => {
     const m = window.matchMedia(q);
     const on = () => setNarrow(m.matches);
     m.addEventListener("change", on);
     return () => m.removeEventListener("change", on);
-  }, []);
+  }, [q]);
   return narrow;
 }
 
@@ -618,7 +620,7 @@ export function TournamentScreen({ ws, kiosk, lead, preview }: { ws?: string; ki
   const live = useLive(preview ? undefined : ws);
   const trend = useTrend(preview ? undefined : ws, "15m");
   const evTrend = useEventTrend(preview ? undefined : ws);
-  const narrow = useNarrow();
+  const narrow = useNarrow(PHONE);
 
   const layoutId = preview ? preview.layoutId : (stage.data?.stage_layout ?? null);
   const base = findLayout(layoutId);
@@ -738,6 +740,11 @@ export function TournamentScreen({ ws, kiosk, lead, preview }: { ws?: string; ki
         </span>
       ) : null}
       <span className="ml-auto inline-flex items-center gap-2">
+        {!preview && live.polling && live.snap ? (
+          <span className="rounded border border-bg-3 px-1.5 text-[clamp(11px,min(0.7vw,1.24vh),36px)] text-slate-400" data-testid="screen-polling">
+            {t("proto.screen.polling")}
+          </span>
+        ) : null}
         {!preview && tour.status !== "valid" ? (
           <span className="rounded border border-state-stale/60 px-1.5 text-[clamp(11px,min(0.7vw,1.24vh),36px)] text-state-stale" data-testid="screen-seats-status" data-status={tour.status}>
             {t(`live.status.${tour.status}`)}
@@ -819,7 +826,7 @@ export function TournamentScreen({ ws, kiosk, lead, preview }: { ws?: string; ki
       ) : null}
       <div className={cn("grid gap-1", !narrow && "min-h-0 flex-1")} style={narrow ? undefined : { gridTemplateRows: `repeat(${rows.length}, minmax(0, 1fr))` }}>
         {rows.map((row, ri) => (
-          <div key={ri} className={cn("grid gap-1", narrow ? "grid-cols-1" : "min-h-0")} style={narrow ? undefined : { gridTemplateColumns: `repeat(${row.length}, minmax(0, 1fr))` }} data-testid={`screen-row-${ri}`}>
+          <div key={ri} className={cn("grid gap-1", narrow ? "grid-cols-1 landscape:grid-cols-2" : "min-h-0")} style={narrow ? undefined : { gridTemplateColumns: `repeat(${row.length}, minmax(0, 1fr))` }} data-testid={`screen-row-${ri}`}>
             {row.map((team) => (
               <Team
                 key={team}

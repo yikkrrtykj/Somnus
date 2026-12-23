@@ -2,6 +2,7 @@
 // must provide exactly the same keys (compile-time and scripts/check-i18n).
 const zhCN = {
   common: {
+    oldAddress: "这是旧系统的网址，已经换了。只想看大屏的话，请找管理员要新的地址，不用账号就能打开。",
     appName: "Monitor V2",
     byline: "BY Xun",
     language: "语言",
@@ -742,7 +743,31 @@ const zhCN = {
     port: { up: "在线", down: "离线", unknown: "未知", testing: "测试中", dormant: "休眠", notPresent: "不存在", lowerLayerDown: "下层断开" },
     source: { operator: "操作员", recovery: "自动恢复", template: "模板", fixture: "演示数据", "v1-import": "V1 导入", api: "API", ui: "界面" },
   },
+  screenLinks: {
+    open: "免登录地址…",
+    title: "大屏免登录地址",
+    hint: "在放大屏的电脑上打开，或者发给别人（比如裁判）看。不用账号，手机也能看，很多人可以同时看；看不到 IP，也改不了东西。一台电脑放几块屏，就把几块都勾上，用同一个地址。",
+    name: "名称（自己起，方便认，可以不填）",
+    nameExample: "比如：裁判",
+    valid: "有效期",
+    days: "{{n}} 天",
+    create: "生成地址",
+    loopback: "你是用本机地址打开的页面，下面的地址在别的电脑上打不开。请用服务器的 IP 打开本页再看。",
+    copy: "复制",
+    copied: "已复制",
+    until: "{{time}} 到期",
+    seen: "最近打开 {{time}}",
+    unused: "还没打开过",
+    revoke: "作废",
+    revokeSure: "确定作废，开着的也会马上关掉",
+    none: "还没有地址。",
+  },
   kiosk: {
+    codeTitle: "这个大屏号码不对，或者已经作废",
+    codeHint: "看看地址最后的 6 位数字有没有打错；没打错就找管理员要新的。",
+    signedIn: "这台电脑登录着 {{name}}，打开大屏会退出登录。",
+    openAnyway: "打开大屏",
+    toConsole: "回控制台",
     invalidTitle: "大屏链接无效或已过期",
     invalidHint: "请联系管理员重新签发大屏链接，并用新链接打开本页。",
     rateLimited: "尝试次数过多，稍后自动重试",
@@ -1169,6 +1194,7 @@ const zhCN = {
       sourcePartial: "有一部分数据没采到",
     },
     screen: {
+      polling: "连着的人太多或网络不稳，每 10 秒更新一次",
       online: "在线",
       avg: "均值",
       avgTitle: "平均 Ping（成功探测的均值，失败不计为 0 ms）",
