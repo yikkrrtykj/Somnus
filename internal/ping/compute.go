@@ -102,6 +102,7 @@ type Result struct {
 	Source       string  `json:"source"`
 	InfraCounted bool    `json:"infra_counted"`
 	Trend        []Point `json:"-"`
+	Answered     bool    `json:"-"` // infra.GatewayResult.Answered
 }
 
 // Input is everything one computation needs.
@@ -156,7 +157,7 @@ func Compute(in Input, now time.Time) []Result {
 			Quality: g.Quality, QualityReason: g.QualityReason, RTTms: g.RTTms, RTTMeanMs: g.RTTMeanMs, RTTStddevMs: g.RTTStddevMs,
 			RTTSamples: g.RTTSamples, Loss: g.Loss, Coverage: g.Coverage, ValidSamples: g.ValidSamples, ScrapeFailures: g.ScrapeFailures,
 			ConsecutiveFailures: g.ConsecutiveFailures, WindowSeconds: g.WindowSeconds, IntervalSeconds: g.IntervalSeconds,
-			SampleAt: g.SampleAt, Source: g.Source, InfraCounted: InfraCounted(t.Category)}
+			SampleAt: g.SampleAt, Source: g.Source, InfraCounted: InfraCounted(t.Category), Answered: g.Answered}
 		if t.Scope == "ok" || t.Scope == "" {
 			r.Trend = trend(idx, gts[i], now)
 		}

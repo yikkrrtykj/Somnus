@@ -26,14 +26,14 @@ func TestNeverAnsweredIsNotDown(t *testing.T) {
 		t.Fatalf("a target written in the configuration: %+v", r)
 	}
 	a.SetAuto(auto)
-	if r := look(a, lost); r.State != Unknown || r.Reachability != Unknown || r.Reason != ReasonNeverAnswered || r.Key || r.Loss != nil {
+	if r := look(a, lost); r.State != Unknown || r.Reachability != Unknown || r.Reason != ReasonNeverAnswered || r.Key || r.Loss != nil || r.Answered {
 		t.Fatalf("never answered: %+v", r)
 	}
 	// It answered within the window, but nothing has recorded it yet.
 	was := merge(
 		icmp(isp.Job, isp.Address, at.Add(-80*time.Second), at.Add(-41*time.Second), 2*time.Second, always(1), nil, 5),
 		icmp(isp.Job, isp.Address, at.Add(-40*time.Second), at, 2*time.Second, always(0), nil, 5))
-	if r := look(a, was); r.State != Down || !r.Key {
+	if r := look(a, was); r.State != Down || !r.Key || !r.Answered {
 		t.Fatalf("answered in the window: %+v", r)
 	}
 
