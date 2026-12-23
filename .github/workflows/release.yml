@@ -1,0 +1,115 @@
+# Puts the packages that "Monitor V2" built and accepted on main into a public
+# GitHub Release, byte for byte, under names that never change, so a server
+# installs from releases/latest without a GitHub login. Nothing is built here.
+# Started by hand: Actions, "发布 V2 安装包", Run workflow.
+name: 发布 V2 安装包
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "用哪一次 Monitor V2 检查的安装包（空着就用 main 上最新的）"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-v2
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish the accepted V2 packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - name: Find the accepted run
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$RUN_ID" in *[!0-9]*) echo "run_id must be a number"; exit 1 ;; esac
+          # Runs of documentation-only merges carry no package: take the
+          # newest one that does.
+          runs="$RUN_ID"
+          [ -n "$runs" ] || runs="$(gh api "repos/$GH_REPO/actions/workflows/v2.yml/runs?branch=main&event=push&status=success&per_page=50" --jq '.workflow_runs[].id')"
+          for id in $runs; do
+            IFS=$'\t' read -r path branch event conclusion sha < <(gh api "repos/$GH_REPO/actions/runs/$id" --jq '[.path, .head_branch, .event, .conclusion, .head_sha] | @tsv')
+            if [ "$path" != .github/workflows/v2.yml ] || [ "$branch" != main ] || [ "$event" != push ] || [ "$conclusion" != success ]; then
+              echo "run $id is not a successful Monitor V2 run of main"
+              exit 1
+            fi
+            found="$(gh api "repos/$GH_REPO/actions/runs/$id/artifacts?per_page=100" --jq ".artifacts[] | select(.name == \"monitor-v2-rc-$sha\" and .expired == false) | .name")"
+            if [ -n "$found" ]; then
+              printf 'SOURCE_RUN=%s\nSOURCE_SHA=%s\n' "$id" "$sha" | tee -a "$GITHUB_ENV"
+              exit 0
+            fi
+          done
+          echo "no package found (they are kept for 30 days)"
+          exit 1
+      - name: Download and check the packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir in out
+          gh run download "$SOURCE_RUN" -n "monitor-v2-rc-$SOURCE_SHA" -D in
+          (cd in && sha256sum --strict -c SHA256SUMS-*)
+          for arch in amd64 arm64; do
+            files=(in/monitor-v2-*-linux-"$arch".tar.gz)
+            [ "${#files[@]}" -eq 1 ]
+            mkdir "x-$arch"
+            tar -xzf "${files[0]}" -C "x-$arch" --strip-components=1
+            (cd "x-$arch" && sha256sum --quiet --strict -c SHA256SUMS)
+            grep -Fx "commit=$SOURCE_SHA" "x-$arch/docs/RELEASE"
+            version="$(sed -n 's/^version=//p' "x-$arch/docs/RELEASE")"
+            [ "${files[0]}" = "in/monitor-v2-$version-linux-$arch.tar.gz" ]
+            # The package must be the repository's own files: no credential of
+            # a venue ever goes public with it.
+            if grep -rIlE 'BEGIN [A-Z ]*PRIVATE KEY|bot/v2/hook/[0-9A-Za-z-]{16}|cli_[0-9a-z]{12}' "x-$arch"; then
+              echo "a file of the package looks like it holds a credential"
+              exit 1
+            fi
+            grep -q CHANGE_ME_SNMP_COMMUNITY "x-$arch/deploy/standalone/snmp-auth.yml.example"
+            cp "${files[0]}" "out/monitor-v2-linux-$arch.tar.gz"
+          done
+          (cd out && sha256sum monitor-v2-linux-*.tar.gz | tee SHA256SUMS)
+          # Same bytes as the accepted packages.
+          diff <(cut -d' ' -f1 in/SHA256SUMS-* | sort) <(cut -d' ' -f1 out/SHA256SUMS | sort)
+          echo "VERSION=$version" >>"$GITHUB_ENV"
+      - name: Publish
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          cat >notes.md <<EOF
+          Monitor V2 的离线安装包，自动检查全部通过，**还没在现场验收过**，要试的在 #363。
+
+          怎么装看[首页的说明](https://github.com/$GH_REPO#安装)，不用在这里手动下载。
+
+          - \`monitor-v2-linux-amd64.tar.gz\`：普通服务器用这个
+          - \`monitor-v2-linux-arm64.tar.gz\`：ARM 服务器
+          - \`SHA256SUMS\`：核对下载有没有坏
+          - Source code 是源代码，装不了
+          EOF
+          gh release create "$tag" --target "$SOURCE_SHA" --title "Monitor V2 ${VERSION}" --notes-file notes.md --latest \
+            out/monitor-v2-linux-amd64.tar.gz out/monitor-v2-linux-arm64.tar.gz out/SHA256SUMS
+      - name: Download it again without a login
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset GH_TOKEN
+          mkdir anon && cd anon
+          url="https://github.com/$GH_REPO/releases/latest/download"
+          for f in SHA256SUMS monitor-v2-linux-amd64.tar.gz monitor-v2-linux-arm64.tar.gz; do
+            curl -fsSL --retry 5 --retry-all-errors -O "$url/$f"
+          done
+          diff SHA256SUMS ../out/SHA256SUMS
+          sha256sum --strict -c SHA256SUMS

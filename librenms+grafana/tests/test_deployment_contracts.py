@@ -270,7 +270,7 @@ def test_user_facing_default_password_is_exact_across_deployment_sources():
     assert "$password = getenv('LIBRENMS_ADMIN_PASSWORD') ?: 'global123!@#';" in librenms_setup
     assert 'GRAFANA_PASSWORD="${GRAFANA_PASSWORD:-global123!@#}"' in grafana_setup
     assert 'GRAFANA_PASSWORD="${GRAFANA_PASSWORD:-global123!@#}"' in pre_match
-    for document in ("../README.md", USER_REFERENCE):
+    for document in ("../docs/INSTALLATION.md", USER_REFERENCE):
         account_line = next(
             (line for line in read(document).splitlines() if "默认密码" in line),
             "",

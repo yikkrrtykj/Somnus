@@ -1,6 +1,6 @@
-# 功能与配置详细参考
+# V1 功能与配置详细参考
 
-日常安装和使用从 [README](../README.md) 开始。这里保留配置字段、告警行为、采集限制和维护细节，按需要查阅即可。已安装的公司服务器更新见[公司服务器发布与验收](runbooks/company-deployment.md)。
+这里讲的是 V1，V2 看 [README](../README.md)。V1 的安装和使用从 [V1 安装说明](INSTALLATION.md) 开始。这里保留配置字段、告警行为、采集限制和维护细节，按需要查阅即可。已安装的公司服务器更新见[公司服务器发布与验收](runbooks/company-deployment.md)。
 
 ## 账号和访问
 
