@@ -99,7 +99,7 @@ func Sign(secret string, ts int64) string {
 
 // Message is one notification, language-neutral facts plus the language.
 type Message struct {
-	Kind      string // firing, resolved, test, internet
+	Kind      string // firing, resolved, test, internet, arrival
 	Workspace string
 	EventName string
 	Category  string
@@ -116,6 +116,8 @@ type Message struct {
 	Burst *Burst `json:",omitempty"`
 	// Internet is the content of a KindInternet card.
 	Internet *InternetReport `json:",omitempty"`
+	// Arrival is the content of a KindArrival card.
+	Arrival *Arrival `json:",omitempty"`
 }
 
 // Detail keys the card renders (any other key is kept in the stored event
@@ -189,6 +191,8 @@ var cardText = map[string]map[string]string{
 		"net_title":  "🌐 外网已恢复", "net_from": "断开", "net_to": "恢复", "net_took": "断网时长",
 		"net_still": "断网期间出问题，现在还没恢复", "net_back": "断网期间已恢复", "net_passed": "ℹ️ 断网期间另有 %d 条告警已自行恢复",
 		"net_clear": "✅ 现在没有断网期间遗留的告警", "list_sep": "、", "list_more": " 等 %d 个",
+		"arrival": "🔵 新设备上线", "arrival_n": "🔵 新设备上线 %d 台", "arrival_device": "设备", "arrival_model": "型号", "arrival_more": "另外还有 %d 台",
+		"renamed": "🟡 设备改名", "renamed_n": "🟡 设备改名 %d 台", "renamed_name": "名称",
 	},
 	"en-US": {
 		"colon": ": ", "test": "[TEST] ", "test_body": "Test notification: the Feishu channel works.", "workspace": "Workspace", "event": "Event",
@@ -206,6 +210,8 @@ var cardText = map[string]map[string]string{
 		"net_title":  "🌐 Internet is back", "net_from": "Lost", "net_to": "Back", "net_took": "Down for",
 		"net_still": "Went down meanwhile and still down", "net_back": "Recovered meanwhile", "net_passed": "ℹ️ %d more alerts came and went meanwhile",
 		"net_clear": "✅ Nothing is left open from the outage", "list_sep": ", ", "list_more": " and more, %d in total",
+		"arrival": "🔵 New device", "arrival_n": "🔵 %d new devices", "arrival_device": "Device", "arrival_model": "Model", "arrival_more": "%d more",
+		"renamed": "🟡 Device renamed", "renamed_n": "🟡 %d devices renamed", "renamed_name": "Name",
 	},
 }
 
@@ -282,6 +288,10 @@ func Card(m Message) map[string]any {
 		if m.Internet != nil && len(m.Internet.Still) > 0 {
 			template = "orange"
 		}
+	} else if m.Kind == KindArrival && m.Arrival != nil {
+		var name string
+		name, lines = arrivalCard(m, t)
+		title, template = prefix+name, map[bool]string{true: "yellow", false: "blue"}[m.Arrival.Renamed]
 	} else if m.Kind == "test" {
 		title, template = prefix+t["test"]+escape(m.Workspace), "blue"
 		lines = append(lines, fmt.Sprintf("**%s**: %s", t["workspace"], escape(m.Workspace)), t["test_body"])

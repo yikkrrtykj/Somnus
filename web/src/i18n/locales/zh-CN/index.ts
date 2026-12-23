@@ -336,6 +336,7 @@ const zhCN = {
       wan_data: "外网流量数据中断",
       device_resource: "CPU 和内存过高",
       network: "交换机和 DHCP 事件",
+      new_device: "新设备上线、交换机改名",
       player_ping: "选手掉线",
     },
     feishuApplyFirst: "保存并应用以后，可以发一条测试。",

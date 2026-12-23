@@ -38,16 +38,19 @@ const (
 	// (cross-patched access ports, MAC flaps, err-disable, BPDU guard,
 	// loopback, storm control), and DHCP pools nearly used up.
 	CategoryNetwork = "network"
+	// CategoryArrival: new devices and renamed switches (arrivals.go). It
+	// has no signals, so it is never a category of an alert event.
+	CategoryArrival = "new_device"
 )
 
 // Categories lists every category in display order.
 var Categories = []string{CategoryInfra, CategoryPlayerPing, CategoryAPICMP, CategoryAPController,
-	CategoryISPBandwidth, CategoryWANData, CategoryResource, CategoryNetwork}
+	CategoryISPBandwidth, CategoryWANData, CategoryResource, CategoryNetwork, CategoryArrival}
 
 // DefaultCategories are evaluated when a Workspace names none: every
 // category except player Ping (opt-in, never infrastructure health).
 var DefaultCategories = []string{CategoryInfra, CategoryAPICMP, CategoryAPController,
-	CategoryISPBandwidth, CategoryWANData, CategoryResource, CategoryNetwork}
+	CategoryISPBandwidth, CategoryWANData, CategoryResource, CategoryNetwork, CategoryArrival}
 
 // LegacyCategories are the categories that existed before the V1-parity
 // alerts were added. A saved category list with no known list was made

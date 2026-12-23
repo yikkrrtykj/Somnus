@@ -44,6 +44,7 @@ func (a *App) newNotify() {
 		Channel:               a.alertChannel,
 		Lifecycle:             a.notifyLifecycle,
 		Signals:               a.alertSignals,
+		Devices:               a.alertDevices,
 		BurstHold:             notify.BurstHold,
 		SeenPath:              filepath.Join(a.Config.DataDir, "alert_seen.json"),
 		Audit: func(ctx context.Context, actor, ws, action, object, result string, detail map[string]any) {

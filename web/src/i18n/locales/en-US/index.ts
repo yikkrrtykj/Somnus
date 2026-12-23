@@ -336,6 +336,7 @@ const enUS: Messages = {
       wan_data: "No WAN traffic data",
       device_resource: "High CPU or memory",
       network: "Switch and DHCP events",
+      new_device: "New devices, renamed switches",
       player_ping: "Player down",
     },
     feishuApplyFirst: "After save and apply a test can be sent.",
