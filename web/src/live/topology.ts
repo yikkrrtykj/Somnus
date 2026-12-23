@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import type { Range } from "@/proto/time";
 import type { DeviceResources, PingResult } from "./infra";
 
 // V2.0-D D4: the topology domain (internal/topology Published) and the
@@ -96,5 +97,66 @@ export function useInspector(ws: string | undefined, id: string | null | undefin
     refetchInterval: 10_000,
     retry: false,
     queryFn: ({ signal }) => api<Inspector>("GET", `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/topology/nodes/${encodeURIComponent(id ?? "")}`, undefined, signal),
+  });
+}
+
+// portStatus: the counters' state when they are read, otherwise the state
+// the collector read. "unknown" from one source never hides the other.
+export function portStatus(p: Pick<InspectorPort, "live" | "operational">): string {
+  const l = p.live?.status;
+  return l === "up" || l === "down" ? l : p.operational.status;
+}
+
+// perSecond adds the two directions of a rate; null only when neither is known.
+export function perSecond(a: number | null | undefined, b: number | null | undefined): number | null {
+  return a == null && b == null ? null : (a ?? 0) + (b ?? 0);
+}
+
+interface MetricsResult {
+  start: string;
+  end: string;
+  step_seconds: number;
+  series: { name: string; points: { t: string; v: number }[] }[];
+}
+
+export interface PortTraffic {
+  from: number;
+  to: number;
+  t: number[];
+  in: (number | null)[];
+  out: (number | null)[];
+}
+
+const MAX_POINTS = 240;
+
+// trafficStep: the 30 s scrape for a short range, coarser for a long one.
+export function trafficStep(seconds: number): number {
+  return Math.max(30, Math.ceil(seconds / MAX_POINTS / 30) * 30);
+}
+
+// portTraffic lays both directions on the steps of the served range; a
+// missing instant is a gap, never zero.
+export function portTraffic(r: MetricsResult): PortTraffic {
+  const at = (s: string) => Math.round(Date.parse(s) / 1000);
+  const [from, to] = [at(r.start), at(r.end)];
+  const values = (name: string) => new Map((r.series.find((s) => s.name === name)?.points ?? []).map((p) => [at(p.t), p.v]));
+  const [rx, tx] = [values("in"), values("out")];
+  const t: number[] = [];
+  if (rx.size || tx.size) for (let x = from; x <= to; x += r.step_seconds) t.push(x);
+  return { from, to, t, in: t.map((x) => rx.get(x) ?? null), out: t.map((x) => tx.get(x) ?? null) };
+}
+
+export function usePortTraffic(ws: string | undefined, device: string, port: string, range: Range, now: number) {
+  const live = range.mode === "live";
+  const to = live ? Math.floor(now / 30) * 30 : range.to;
+  const from = live ? to - range.window : range.from;
+  const iso = (s: number) => new Date(s * 1000).toISOString();
+  const q = `device=${encodeURIComponent(device)}&port=${encodeURIComponent(port)}&start=${iso(from)}&end=${iso(to)}&step=${trafficStep(to - from)}`;
+  return useQuery<PortTraffic>({
+    queryKey: ["port-traffic", ws, device, port, q],
+    enabled: !!ws,
+    retry: false,
+    placeholderData: (old, prev) => (prev?.queryKey[3] === port ? old : undefined),
+    queryFn: async ({ signal }) => portTraffic(await api<MetricsResult>("GET", `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/metrics/switch_port_traffic?${q}`, undefined, signal)),
   });
 }

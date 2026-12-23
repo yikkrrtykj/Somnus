@@ -106,7 +106,11 @@ func extractSNMPJobTargets(c Config) map[string][]snmpFileSDTarget {
 		add(PortJob, v.Target, v.Name)
 		add(UptimeJob, v.Target, v.Name)
 	}
+	// Every switch, not only the ones with a business VLAN: the topology
+	// shows the traffic of any port, and an uplink with errors is found on
+	// whichever switch it is (one walk of 12 columns every 30 s).
 	for _, r := range c.Resources {
+		add(PortJob, r.Address, r.Name)
 		add(ResourceJob, r.Address, r.Name)
 		add(UptimeJob, r.Address, r.Name)
 	}

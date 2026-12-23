@@ -64,6 +64,12 @@ type bucket struct {
 //
 //   - Known accounts: lockout after MaxFailures within Lockout. A failure on
 //     one account never affects another account.
+//   - Familiar clients: an address the account signed in from has its own
+//     budget of MaxFailures, apart from the budget all other addresses share.
+//     Wrong passwords typed elsewhere on the LAN therefore cannot keep an
+//     account's owner out of their own computer. At most
+//     MaxFailures × (1 + maxFamiliar) guesses are evaluated per window, and
+//     only a correct password makes an address familiar.
 //   - Unknown names: the same lockout behaviour (no existence oracle) in a
 //     bounded table; when full the oldest entry is evicted. Unknown names have
 //     no password to guess, so eviction cannot weaken protection of a real
@@ -79,13 +85,20 @@ type guard struct {
 	mu       sync.Mutex
 	accounts map[string]*accountState
 	unknown  map[string]*accountState
+	familiar map[string]map[string]time.Time // account -> client key -> last sign-in
 	clients  map[string]*bucket
 	hash     chan struct{}
 }
 
+// Bounds of the familiar clients kept per account (in memory only).
+const (
+	maxFamiliar = 8
+	familiarTTL = 30 * 24 * time.Hour
+)
+
 func newGuard(opts GuardOptions) *guard {
 	opts = opts.withDefaults()
-	return &guard{opts: opts, accounts: map[string]*accountState{}, unknown: map[string]*accountState{},
+	return &guard{opts: opts, accounts: map[string]*accountState{}, unknown: map[string]*accountState{}, familiar: map[string]map[string]time.Time{},
 		clients: map[string]*bucket{}, hash: make(chan struct{}, opts.HashConcurrency)}
 }
 
@@ -151,6 +164,43 @@ func (g *guard) evictFullBuckets(now time.Time) {
 			delete(g.clients, key)
 		}
 	}
+}
+
+// budgetKey names the attempt budget of a sign-in: the client's own when the
+// account signed in from it before, else the one every other client shares.
+// Account names never contain a space.
+func (g *guard) budgetKey(name string, known bool, client string, now time.Time) string {
+	if !known {
+		return name
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if at, ok := g.familiar[name][client]; ok && now.Sub(at) <= familiarTTL {
+		return name + " " + client
+	}
+	return name
+}
+
+// remember records a successful sign-in from client; the least recently
+// used address makes room.
+func (g *guard) remember(name, client string, now time.Time) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	set := g.familiar[name]
+	if set == nil {
+		set = map[string]time.Time{}
+		g.familiar[name] = set
+	}
+	if _, ok := set[client]; !ok && len(set) >= maxFamiliar {
+		oldest, oldestAt := "", time.Time{}
+		for key, at := range set {
+			if oldest == "" || at.Before(oldestAt) {
+				oldest, oldestAt = key, at
+			}
+		}
+		delete(set, oldest)
+	}
+	set[client] = now
 }
 
 func (g *guard) table(known bool) map[string]*accountState {
