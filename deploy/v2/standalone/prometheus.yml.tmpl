@@ -187,8 +187,8 @@ scrape_configs:
 
   # The APs of the UniFi controller of the wireless page.
   - job_name: "infra-ap-ping"
-    scrape_interval: 5s
-    scrape_timeout: 4s
+    scrape_interval: 2s
+    scrape_timeout: 1800ms
     metrics_path: /probe
     params:
       module: [icmp]

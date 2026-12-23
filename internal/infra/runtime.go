@@ -118,7 +118,8 @@ const maxPendingReports = 64
 //
 //	st.run OR r.applyMu -> st.commit -> r.mu -> st.mu -> r.budgetMu
 type Runtime struct {
-	o Options
+	wake chan struct{}
+	o    Options
 
 	applyMu sync.Mutex // serialises Apply calls across config generations
 
@@ -256,6 +257,7 @@ func NewRuntime(o Options) *Runtime {
 		claims:         map[string]map[string]bool{},
 		addrClaims:     map[string]map[string]bool{},
 		wirelessClaims: claims{},
+		wake:           make(chan struct{}, 1),
 		wsRetained:     map[*wsState]int{},
 		sem:            make(chan struct{}, o.MaxGlobalConcurrent),
 	}
@@ -1585,6 +1587,15 @@ func (r *Runtime) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		case <-r.wake:
 		}
+	}
+}
+
+// Wake has Run refresh now: the controller lists other APs than before.
+func (r *Runtime) Wake() {
+	select {
+	case r.wake <- struct{}{}:
+	default:
 	}
 }

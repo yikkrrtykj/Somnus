@@ -114,10 +114,14 @@ func (a *App) apLists() string {
 // UNIFI_AP_CONTROLLER_LAST_SEEN_MAX_AGE_SECONDS).
 const apHeartbeat = 30 * time.Second
 
+// apClockSlack is how far the controller's clock may be ahead.
+const apClockSlack = 2 * time.Second
+
 // apAlive reports whether the controller heard from the AP at address just
-// now. An AP whose address changed by DHCP stops answering at the old one
+// now, and after its pings began to fail (lost): the last word of an AP that
+// lost power proves nothing. An AP whose address changed by DHCP stops answering at the old one
 // while its controller session goes on: V1 did not call that an outage.
-func (a *App) apAlive(ws, address string, now time.Time) bool {
+func (a *App) apAlive(ws, address string, lost, now time.Time) bool {
 	if a.UniFi == nil {
 		return false
 	}
@@ -128,7 +132,7 @@ func (a *App) apAlive(ws, address string, now time.Time) bool {
 	for _, p := range r.APs {
 		if p.IP == address {
 			age := now.Sub(p.LastSeen)
-			return p.Online && age >= -5*time.Second && age <= apHeartbeat
+			return p.Online && age >= -5*time.Second && age <= apHeartbeat && p.LastSeen.After(lost.Add(apClockSlack))
 		}
 	}
 	return false

@@ -959,7 +959,7 @@ export function FeishuPage() {
           </p>
         ) : null}
         <Row>
-          <TextAt id="sustain_seconds" path={[...at, "sustain_seconds"]} label={t("config.field.sustain_seconds")} w="sm:w-40" half number placeholder={"10"} />
+          <TextAt id="sustain_seconds" path={[...at, "sustain_seconds"]} label={t("config.field.sustain_seconds")} w="sm:w-40" half number placeholder={t("config.sustainDefault")} />
           <TextAt id="recover_seconds" path={[...at, "recover_seconds"]} label={t("config.field.recover_seconds")} w="sm:w-40" half number placeholder={t("config.recoverDefault")} />
         </Row>
         <fieldset>

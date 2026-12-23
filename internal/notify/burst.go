@@ -13,13 +13,15 @@ import (
 
 // Many devices failing together (a room loses power, a trunk is pulled)
 // would fill the group with one card each and can run into Feishu's rate
-// limit. Cards of devices, APs and players therefore wait BurstHold; when
-// BurstMin or more of them are waiting, one summary card replaces them. The
-// alerts themselves stay separate in the event list.
+// limit. When that is happening (BurstMin of them are failing, or may come
+// back, at the same time) the cards of devices and APs wait
+// BurstHold, and BurstMin or more of them are replaced by one summary card.
+// A device that fails alone is told at once. The alerts themselves stay
+// separate in the event list.
 const (
 	// BurstHold covers the spread of one failure: Ping targets are probed
-	// every one to five seconds, each at its own moment.
-	BurstHold = 5 * time.Second
+	// every two seconds, each at its own moment, and read once a second.
+	BurstHold = 4 * time.Second
 	BurstMin  = 5
 	// burstNames bounds each name list of the card.
 	burstNames = 20
@@ -46,7 +48,7 @@ type BurstGroup struct {
 
 // burstClasses in card order. ISP lines and the AP controller are single
 // facts the group must see on their own.
-var burstClasses = []string{ClassDevice, ClassAP, ClassPlayer}
+var burstClasses = []string{ClassDevice, ClassAP}
 
 func burstable(class string) bool {
 	for _, c := range burstClasses {
@@ -57,12 +59,47 @@ func burstable(class string) bool {
 	return false
 }
 
-// holdFor is how long a new card of class waits for others.
-func (s *Service) holdFor(class string) time.Duration {
-	if burstable(class) {
-		return s.BurstHold
+// holds tells how long the card of each transition waits for others: until
+// the end of the hold that the first of them began, when enough alerts of
+// the same timing were about to follow it, else not at all. sigs are the
+// signals of this evaluation, prev the states before it.
+func (s *Service) holds(ws string, trans []Transition, prev map[string]State, sigs []Signal, rules Rules, now time.Time) []time.Duration {
+	out := make([]time.Duration, len(trans))
+	for i, tr := range trans {
+		class := tr.State.Detail[DetailClass]
+		if s.BurstHold <= 0 || !burstable(class) {
+			continue
+		}
+		k := ws + "|" + tr.Kind
+		if !now.Before(s.burstUntil[k]) && follow(tr, prev, sigs, rules) >= BurstMin {
+			if s.burstUntil == nil {
+				s.burstUntil = map[string]time.Time{}
+			}
+			s.burstUntil[k] = now.Add(s.BurstHold)
+		}
+		out[i] = max(0, s.burstUntil[k].Sub(now))
 	}
-	return 0
+	return out
+}
+
+// follow counts the alerts that fire, or may recover, about when tr does
+// (tr itself included).
+func follow(tr Transition, prev map[string]State, sigs []Signal, rules Rules) (n int) {
+	if tr.Kind != TransitionFiring {
+		for _, st := range prev {
+			if st.Phase != PhasePending && burstable(st.Detail[DetailClass]) {
+				n++
+			}
+		}
+		return n
+	}
+	for _, sig := range sigs {
+		open := prev[sig.Key].Phase == PhaseFiring || prev[sig.Key].Phase == PhaseRecovering
+		if sig.Status == StatusProblem && !sig.Suppressed && !open && burstable(sig.Class) && rules.Classes[sig.Class] == rules.Classes[tr.State.Detail[DetailClass]] {
+			n++
+		}
+	}
+	return n
 }
 
 type burstRow struct {
@@ -209,8 +246,11 @@ func burstMessage(list []burstRow) Message {
 func burstCard(m Message, lang string, t map[string]string) (title string, lines []string) {
 	c, total := t["colon"], 0
 	for _, g := range m.Burst.Groups {
+		cc, known := classCards[lang][g.Class]
+		if !known {
+			continue // a card stored while a retired class existed
+		}
 		total += g.Count
-		cc := classCards[lang][g.Class]
 		names := make([]string, len(g.Names))
 		for i, n := range g.Names {
 			names[i] = escape(n)

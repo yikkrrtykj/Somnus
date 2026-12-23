@@ -183,7 +183,7 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 | 业务 VLAN SVI（B2-5） | `infra-switch-ifmib` / `target_ip`；`infra-switch-snmp` / `target_ip`（`sysUpTime`） | SVI In/Out 等及 `sysUpTime` | bit/s | 95 s 过期 | 只取 SVI 本身，不求 trunk 和；ifIndex 改变时样本按各自时刻的绑定合并；当前值与 `InterfaceStatus` 限当前有效段；名称多义为 `binding_ambiguous`，物理替换未迁移为 `port_replaced` |
 | 网关 ICMP（B2-6） | Blackbox ICMP job / `target_ip` | `probe_success`、`probe_icmp_duration_seconds{phase="rtt"}`、`up` | 比率、ms | 60 s 窗口（AP 300 s）；新鲜度 max(10 s, 3 × 间隔) | 可达性与质量分开（见上）；超出 scope 的目标不查询 |
 | 资源（B2-6） | `infra-switch-resources`、`infra-switch-ifmib`、`infra-*-snmp` | Cisco `cpmCPUTotal5minRev`（取最大）、处理器内存池、`sysUpTime`÷100、错误/丢弃端口数 | %、字节、s、个 | 360 s / 1800 s / 5 m | 只用当前有效归属段样本；填了或扫到的交换机都自动采，不用另列；能回答 SNMP 但没有这些 Cisco 指标的型号为 Unsupported（页面写“这个型号读不到”），不当成故障也不当成正常；堆叠为 `stack_capability_unproven` |
-| 无线（B2-7） | UniFi 控制器接口（每 10 s）；AP ICMP `infra-ap-ping` | 控制器视角与 AP ICMP 分开 | — | 控制器信息 90 s | 只用假控制器测过，真机待验；规则见上 |
+| 无线（B2-7） | UniFi 控制器接口（AP 每 5 s，WiFi 设备约每 10 s）；AP ICMP `infra-ap-ping` | 控制器视角与 AP ICMP 分开 | — | 控制器信息 90 s | 只用假控制器测过，真机待验；规则见上 |
 
 **WAN 清单（B2-1，迁移 0011）**：
 - 线路来源：手工固定（target + ifIndex）；自动发现（判定与 V1 `discover-isp-targets.py` 一致，附 V2 证据 `route_ifindex_wan_filter` 等；另外，名称或公网地址写在 `isp.lines` 里的接口一律算 WAN 口，不用再加关键词，如 WatchGuard 的 `eth0`）；两者合并；仅有名称的 `manual_unbound`。
@@ -217,13 +217,13 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 | ISP Ping 探测 | 1 s | Prometheus `ISP_PING_SCRAPE_INTERVAL` |
 | Infra / Custom Ping 探测 | 2 s | `INFRA_PING_SCRAPE_INTERVAL`、`custom-ping` job |
 | V2 Player Ping 探测 | 2 s | V2 新部署通过 [deploy/v2/prometheus/v2-scrape.env.example](../../deploy/v2/prometheus/v2-scrape.env.example) 显式启用 `PLAYER_PING_SCRAPE_INTERVAL=2s`；**V1 栈（`librenms+grafana/`）继续默认保持 `5s`**；显式 `5s` 配置继续兼容，切换衔接移交 V2.0-E |
-| AP Ping 探测 | 5 s | `infra-ap-ping` job（目标来自 UniFi 控制器） |
+| AP Ping 探测 | 2 s | `infra-ap-ping` job（目标来自 UniFi 控制器） |
 | Ping 计算 / Players 计算 | 1 s | `monitor_refresh_interval` |
 | 统一快照合成 | 500 ms | 只比较已发布版本 |
 | 拓扑结构 | 15 s | Workspace `topology.refresh_seconds` |
 | 拓扑节点健康 | 跟随每个 Ping 版本 | 仅叠加：结构、`seq`、`computed_at` 与变更日志不变，`version` 与 `ping_version` 递增；期间若结构已刷新或配置变化，基于旧结构的叠加被丢弃 |
 
-- 覆盖率按有效探测实际覆盖的时间计算：`MaxProbeGap` 为当前配置或默认节拍的 `1.5x`（默认 `player-ping` 2 s 与 `Infra 2 s` 均为 3 s，`ISP 1 s` 为 1.5 s，`AP 5 s` 或显式配置 `5 s` 为 7.5 s）。V1 5 s 与 V2 2 s 混合窗口仅当相邻连续多条（≥ 3 个间隔）稳定落在 5 s 节拍区间内时按 5 s 计算该局域段；稳定 2 s 下出现单个 4 s/6 s 或更长缺样时仅按 2 s 计数，剩余空洞、失败抓取（`up != 1`）及超过 `MaxProbeGap` 的间距均不得计入有效覆盖，也不跨空洞累计 `ConsecutiveFailures`。
+- 覆盖率按有效探测实际覆盖的时间计算：`MaxProbeGap` 为当前配置或默认节拍的 `1.5x`（默认 `player-ping` 2 s 与 `Infra 2 s` 均为 3 s，`AP 2 s` 同为 3 s，`ISP 1 s` 为 1.5 s，显式配置 `5 s` 为 7.5 s）。V1 5 s 与 V2 2 s 混合窗口仅当相邻连续多条（≥ 3 个间隔）稳定落在 5 s 节拍区间内时按 5 s 计算该局域段；稳定 2 s 下出现单个 4 s/6 s 或更长缺样时仅按 2 s 计数，剩余空洞、失败抓取（`up != 1`）及超过 `MaxProbeGap` 的间距均不得计入有效覆盖，也不跨空洞累计 `ConsecutiveFailures`。
 - 加速不延长任何有效期：Ping 结果有效期仍为 `max(10 s, 3 x 间隔)`，过期即 stale / expired，不靠更长的 TTL 掩盖。
 
 `monitor_file` 每个 Workspace 的段：

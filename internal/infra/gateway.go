@@ -48,17 +48,14 @@ type ICMPQuality struct {
 }
 
 // jobInterval is the probe interval of an ICMP job unless configured
-// (V2.0-D F02 defaults: ISP 1 s, AP 5 s, every other job 2 s, players
-// included; V1 probed players every 5 s).
+// (ISP 1 s, every other job 2 s, players and APs included; V1 probed those
+// every 5 s).
 func jobInterval(job string, configured map[string]time.Duration) time.Duration {
 	if d, ok := configured[job]; ok && d > 0 {
 		return d
 	}
-	switch job {
-	case "infra-isp-ping":
+	if job == "infra-isp-ping" {
 		return time.Second
-	case APPingJob:
-		return 5 * time.Second
 	}
 	return 2 * time.Second
 }
@@ -67,7 +64,7 @@ func jobInterval(job string, configured map[string]time.Duration) time.Duration 
 // (prometheus-gen-config.sh): a stack not yet moved to the F02 defaults
 // still probes at this cadence.
 func legacyInterval(job string) time.Duration {
-	if job == PlayerPingJob {
+	if job == PlayerPingJob || job == APPingJob {
 		return 5 * time.Second
 	}
 	return jobInterval(job, nil)
@@ -80,7 +77,7 @@ func probeGapCap(d time.Duration) time.Duration {
 }
 
 // sampleCadences assigns the local expected scrape cadence per sample.
-// When a job supports a slower V1 cadence (player-ping: 5 s vs V2 default 2 s),
+// When a job supports a slower V1 cadence (players and APs: 5 s vs V2 default 2 s),
 // a sample range switches to legacy 5 s only when at least minLegacyCadenceRun
 // consecutive scrape intervals land inside [4.5s, 5.5s] (which strictly excludes
 // missed 2 s scrapes at 4 s, 6 s, ...). A single isolated gap never alters the

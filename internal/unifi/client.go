@@ -115,8 +115,13 @@ type Client struct {
 	api string
 	// stations are the devices of the last Read, nil when only that part
 	// was not answered.
-	stations []Station
+	stations   []Station
+	stationsAt time.Time
 }
+
+// stationsEvery: the WiFi devices are a much longer list than the APs, and
+// are read at the pace they always were.
+const stationsEvery = 9 * time.Second
 
 // New returns a client; nothing is sent before Read.
 func New(s Settings) *Client {
@@ -230,7 +235,10 @@ func (c *Client) read(ctx context.Context) ([]AP, []string, error) {
 		}
 	}
 	byMAC := map[string]AP{}
-	c.stations = nil
+	keep := c.stations != nil && time.Since(c.stationsAt) < stationsEvery
+	if !keep {
+		c.stations = nil
+	}
 	stations, listed := map[string]Station{}, true
 	for _, s := range wanted {
 		if s.Name == "" {
@@ -245,6 +253,9 @@ func (c *Client) read(ctx context.Context) ([]AP, []string, error) {
 				byMAC[ap.MAC] = ap
 			}
 		}
+		if keep {
+			continue
+		}
 		var sta []station
 		if err := c.get(ctx, "/s/"+url.PathEscape(s.Name)+"/stat/sta", &sta); err != nil {
 			// The APs count without them, and an account may be allowed
@@ -257,7 +268,8 @@ func (c *Client) read(ctx context.Context) ([]AP, []string, error) {
 			}
 		}
 	}
-	if listed {
+	if listed && !keep {
+		c.stationsAt = time.Now()
 		c.stations = make([]Station, 0, len(stations))
 		for _, st := range stations {
 			c.stations = append(c.stations, st)
