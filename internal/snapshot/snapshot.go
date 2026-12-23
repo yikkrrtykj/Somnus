@@ -40,7 +40,7 @@ type Body struct {
 	// BigscreenLanguage is the big screen's own language (C11).
 	BigscreenLanguage string `json:"bigscreen_language,omitempty"`
 	// TeamNames are the teams' display names (RC.4 F; public on the
-	// Kiosk like the event name).
+	// screen like the event name).
 	TeamNames map[string]string `json:"team_names,omitempty"`
 }
 

@@ -70,9 +70,6 @@ export interface Principal {
   kind: string;
   username?: string;
   bindings: Binding[];
-  // The screens a login-free link opens (kiosk only).
-  screens?: string[];
-  screen_code?: string;
 }
 export interface Workspace {
   id: string;

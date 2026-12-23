@@ -62,10 +62,13 @@ type Config struct {
 	BusyTimeout     Duration `json:"busy_timeout"`
 	ReadConnections int      `json:"read_connections"`
 
+	// Retired with the login-free screen links: a config.json that still
+	// has them is accepted, their values mean nothing.
+	RetiredKioskMaxTTL     json.RawMessage `json:"kiosk_max_ttl,omitempty"`
+	RetiredKioskSessionTTL json.RawMessage `json:"kiosk_session_ttl,omitempty"`
+
 	SessionIdleTimeout     Duration `json:"session_idle_timeout"`
 	SessionAbsoluteTimeout Duration `json:"session_absolute_timeout"`
-	KioskMaxTTL            Duration `json:"kiosk_max_ttl"`
-	KioskSessionTTL        Duration `json:"kiosk_session_ttl"`
 	LoginMaxFailures       int      `json:"login_max_failures"`
 	LoginLockout           Duration `json:"login_lockout"`
 
@@ -245,8 +248,6 @@ func Default() Config {
 		ReadConnections:         4,
 		SessionIdleTimeout:      Duration(30 * time.Minute),
 		SessionAbsoluteTimeout:  Duration(72 * time.Hour),
-		KioskMaxTTL:             Duration(90 * 24 * time.Hour),
-		KioskSessionTTL:         Duration(90 * 24 * time.Hour),
 		LoginMaxFailures:        5,
 		LoginLockout:            Duration(15 * time.Minute),
 		BackupKeyID:             "k1",
@@ -368,7 +369,7 @@ func (c Config) Validate() error {
 	positive := map[string]Duration{
 		"shutdown_timeout": c.ShutdownTimeout, "write_timeout": c.WriteTimeout, "busy_timeout": c.BusyTimeout,
 		"session_idle_timeout": c.SessionIdleTimeout, "session_absolute_timeout": c.SessionAbsoluteTimeout,
-		"kiosk_max_ttl": c.KioskMaxTTL, "kiosk_session_ttl": c.KioskSessionTTL, "login_lockout": c.LoginLockout,
+		"login_lockout":  c.LoginLockout,
 		"source_max_age": c.SourceMaxAge, "snapshot_ttl": c.SnapshotTTL,
 		"snapshot_refresh_interval": c.SnapshotRefreshInterval, "login_client_refill": c.LoginClientRefill,
 		"audit_max_age": c.AuditMaxAge, "wal_checkpoint_interval": c.WALCheckpointInterval, "wal_max_backoff": c.WALMaxBackoff,

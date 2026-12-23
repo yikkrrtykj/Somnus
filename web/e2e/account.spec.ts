@@ -4,7 +4,7 @@ import { PASSWORD } from "./server";
 const NEXT = "another e2e password";
 
 async function signIn(page: Page, password: string) {
-  await page.goto("/");
+  await page.goto("/#/admin");
   await page.locator('input[name="username"]').fill("changer");
   await page.locator('input[name="password"]').fill(password);
   await page.getByTestId("login-submit").click();
@@ -42,11 +42,13 @@ test("a user changes their own password: the current one is asked, other compute
 test("signing out: an answer from before it does not bring the user back", async ({ browser }) => {
   const ctx = await browser.newContext({ locale: "zh-CN" });
   const page = await ctx.newPage();
-  await page.goto("/");
+  await page.goto("/#/admin");
   await page.locator('input[name="username"]').fill("oper");
   await page.locator('input[name="password"]').fill(PASSWORD);
   await page.getByTestId("login-submit").click();
   await expect(page.getByTestId("signed-in")).toBeVisible();
+  await page.goto("/#/infra");
+  await expect(page.getByTestId("view-infra")).toBeVisible();
   // The configuration page asks again who is signed in; the answer is late.
   let release = () => {};
   const held = new Promise<void>((done) => (release = done));

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/snapshot"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 )
 
 type listMeta struct {
@@ -51,10 +53,9 @@ func (s *Server) baseRoutes() []Route {
 		{Method: "GET", Path: "/healthz", Scope: ScopePublic, Handler: s.healthz},
 		{Method: "GET", Path: "/readyz", Scope: ScopePublic, Handler: s.readyz},
 		{Method: "POST", Path: "/api/v2/auth/login", Scope: ScopePublic, Handler: s.login},
-		{Method: "POST", Path: "/api/v2/auth/kiosk", Scope: ScopePublic, Handler: s.kioskExchange},
 		{Method: "POST", Path: "/api/v2/auth/logout", Scope: ScopeSession, Handler: s.logout},
 		{Method: "GET", Path: "/api/v2/auth/session", Scope: ScopeSession, Handler: s.session},
-		{Method: "GET", Path: "/api/v2/workspaces", Scope: ScopeSession, Handler: s.listWorkspaces},
+		{Method: "GET", Path: "/api/v2/workspaces", Scope: ScopeSession, Open: true, Handler: s.listWorkspaces},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceRead, Handler: s.getWorkspace},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/devices", Scope: ScopeWorkspace, Action: auth.ActionInventoryRead, Handler: s.devices},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/devices/{device}", Scope: ScopeWorkspace, Action: auth.ActionInventoryRead, Handler: s.device},
@@ -67,11 +68,8 @@ func (s *Server) baseRoutes() []Route {
 		{Method: "POST", Path: "/api/v2/workspaces/{ws}/identity-reviews/{id}/decisions", Scope: ScopeWorkspace, Action: auth.ActionReviewResolve, Handler: s.resolveReview},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/snapshot", Scope: ScopeWorkspace, Action: auth.ActionSnapshotRead, Handler: s.snapshot},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/infra", Scope: ScopeWorkspace, Action: auth.ActionSnapshotRead, Handler: s.infra},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/projections/bigscreen", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Handler: s.bigscreen},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/kiosk-credentials", Scope: ScopeWorkspace, Action: auth.ActionKioskManage, Handler: s.listKiosks},
-		{Method: "POST", Path: "/api/v2/workspaces/{ws}/kiosk-credentials", Scope: ScopeWorkspace, Action: auth.ActionKioskManage, Handler: s.issueKiosk},
-		{Method: "DELETE", Path: "/api/v2/workspaces/{ws}/kiosk-credentials/{id}", Scope: ScopeWorkspace, Action: auth.ActionKioskManage, Handler: s.revokeKiosk},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/metrics/{template}", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: s.metrics},
+		{Method: "GET", Path: "/api/v2/workspaces/{ws}/projections/bigscreen", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Open: true, Handler: s.bigscreen},
+		{Method: "GET", Path: "/api/v2/workspaces/{ws}/metrics/{template}", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Costly: true, Handler: s.metrics},
 		{Method: "GET", Path: "/api/v2/system/audit", Scope: ScopeInstance, Action: auth.ActionAuditRead, Handler: s.audit},
 		{Method: "GET", Path: "/api/v2/system/storage", Scope: ScopeInstance, Action: auth.ActionAuditRead, Handler: s.storage},
 		{Method: "GET", Path: "/api/v2/system/collection", Scope: ScopeInstance, Action: auth.ActionAuditRead, Handler: s.collectionStatus},
@@ -123,30 +121,6 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, _ *requestContext
 	return nil
 }
 
-// kioskRequest holds the credential's token or its short code.
-type kioskRequest struct {
-	Token string `json:"token"`
-	Code  string `json:"code"`
-}
-
-func (s *Server) kioskExchange(w http.ResponseWriter, r *http.Request, _ *requestContext) error {
-	var req kioskRequest
-	if err := decodeJSON(r, w, &req); err != nil {
-		return err
-	}
-	exchange, credential := s.deps.Auth.ExchangeKiosk, req.Token
-	if req.Code != "" && req.Token == "" {
-		exchange, credential = s.deps.Auth.ExchangeScreenCode, req.Code
-	}
-	session, err := exchange(r.Context(), credential, s.clientAddress(r))
-	if err != nil {
-		return err
-	}
-	s.setSessionCookie(w, session.Token, session.ExpiresAt)
-	writeJSON(w, http.StatusOK, envelope{Data: sessionResponse{session.Principal, session.CSRF, session.ExpiresAt.Format(time.RFC3339)}})
-	return nil
-}
-
 func (s *Server) logout(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
 	if err := s.deps.Auth.Logout(r.Context(), rc.principal); err != nil {
 		return err
@@ -163,15 +137,29 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request, rc *requestCont
 }
 
 func (s *Server) listWorkspaces(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	if rc.principal.Kind == "kiosk" {
-		return apperr.New(apperr.CodeForbidden, "not allowed")
-	}
-	list, err := s.deps.Workspaces.List(r.Context(), rc.principal.Workspaces())
+	list, err := s.visibleWorkspaces(r.Context(), rc.principal)
 	if err != nil {
 		return err
 	}
 	writeJSON(w, http.StatusOK, envelope{Data: list, Meta: &listMeta{Count: len(list), Source: "sqlite", AsOf: now()}})
 	return nil
+}
+
+// visibleWorkspaces are the Workspaces p is bound to and every running one:
+// those can be watched by anybody. One that is being prepared, was stopped
+// or serves as a template shows only to its own people.
+func (s *Server) visibleWorkspaces(ctx context.Context, p auth.Principal) ([]workspace.Workspace, error) {
+	list, err := s.deps.Workspaces.List(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	out := list[:0]
+	for _, w := range list {
+		if p.HasWorkspace(w.ID) || w.Lifecycle == workspace.StateActive {
+			out = append(out, w)
+		}
+	}
+	return out, nil
 }
 
 type moduleView struct {
@@ -370,38 +358,6 @@ func (s *Server) bigscreen(w http.ResponseWriter, r *http.Request, rc *requestCo
 		Freshness: snap.Freshness, StageLayout: snap.StageLayout, StageGroups: snap.StageGroups, TeamSize: snap.StageTeamSize,
 		Language: bigscreenLanguage(snap.BigscreenLanguage), TeamNames: teamNames(snap.TeamNames),
 	}})
-	return nil
-}
-
-type kioskIssueRequest struct {
-	Name       string   `json:"name"`
-	Screens    []string `json:"screens"`
-	TTLSeconds int      `json:"ttl_seconds"`
-}
-
-func (s *Server) listKiosks(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	list, err := s.deps.Auth.ListKiosks(r.Context(), rc.principal, rc.ws)
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusOK, envelope{Data: list, Meta: &listMeta{Count: len(list), Source: "sqlite", AsOf: now()}})
-	return nil
-}
-
-func (s *Server) issueKiosk(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	var req kioskIssueRequest
-	if err := decodeJSON(r, w, &req); err != nil {
-		return err
-	}
-	return reply(s.deps.Auth.IssueKiosk(r.Context(), rc.principal, rc.ws, auth.KioskRequest{
-		Name: req.Name, Screens: req.Screens, TTL: time.Duration(req.TTLSeconds) * time.Second})).send(w, http.StatusCreated)
-}
-
-func (s *Server) revokeKiosk(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	if err := s.deps.Auth.RevokeKiosk(r.Context(), rc.principal, rc.ws, r.PathValue("id")); err != nil {
-		return err
-	}
-	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 

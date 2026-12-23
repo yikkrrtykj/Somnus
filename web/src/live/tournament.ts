@@ -4,9 +4,9 @@ import { ApiError, api } from "@/lib/api";
 import { useLive, type DataStatus } from "./live";
 
 // V2.0-D tournament data. D-R01: the event view, its fullscreen and the
-// Kiosk take the stage (layout + team order) from one source, the big
+// big screen take the stage (layout + team order) from one source, the big
 // screen projection (bigscreen.layout / stage_groups of the applied
-// configuration); seats come from the tournament projection (Kiosk-safe:
+// configuration); seats come from the tournament projection (safe for the big screen:
 // no address, MAC or port) and their trend from the trend projection.
 
 export interface StageProjection {
@@ -83,9 +83,9 @@ export function statusOf(q: { isLoading: boolean; error: unknown; data?: unknown
 }
 
 // The stage every tournament screen draws (D-R01). Refetched so an applied
-// change reaches open screens and Kiosks without a reload (D-R04).
+// change reaches open screens without a reload (D-R04).
 // RC.4 H4: the live stream's stage domain (layout, positions, names, event
-// name; Kiosk-safe) announces an applied display change, so open screens
+// name; safe for the big screen) announces an applied display change, so open screens
 // refetch at once instead of at the next poll.
 export function useStage(ws?: string) {
   const qc = useQueryClient();
@@ -119,7 +119,7 @@ export function useTrend(ws: string | undefined, range: "5m" | "15m" | "30m", en
 }
 
 // RC.4 E1/E4: the Ping history of the event screen's ISP gateway probes
-// and game servers, by screen slot (Kiosk-safe: no address or key).
+// and game servers, by screen slot (safe for the big screen: no address or key).
 export interface EventTrendSeries {
   slot: number;
   status: "ok" | "no_target" | "unattributed" | "unavailable";

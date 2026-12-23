@@ -12,9 +12,8 @@ import (
 // views directly. Identity values (serial, chassis id, any non-hostname
 // evidence value, and the identity block of change events) are visible only
 // to principals holding inventory.identity_values for the Workspace. Review
-// observations (raw evidence) are never part of any response. Kiosk sessions
-// only reach the bigscreen projection (route authorisation), which is built
-// from aggregate counts only.
+// observations (raw evidence) are never part of any response. Visitors
+// reach no inventory route at all (Route.Open).
 
 type projector struct {
 	identityValues bool

@@ -189,8 +189,8 @@ func TestB3LiveSnapshotAndSSE(t *testing.T) {
 	} else {
 		done()
 	}
-	if resp, _, done := stream(t, url, &client{env: &e2}); resp.StatusCode != 401 {
-		t.Fatalf("anonymous: %d", resp.StatusCode)
+	if resp, _, done := stream(t, url+"?domains=nothing", oper); resp.StatusCode != 400 {
+		t.Fatalf("unknown domain: %d", resp.StatusCode)
 	} else {
 		done()
 	}
@@ -230,44 +230,38 @@ func TestB3LiveSnapshotAndSSE(t *testing.T) {
 	next(t, ch, "snapshot")
 	done()
 
-	// Kiosk: only the tournament domain, the event-screen WAN panel
-	// (D-F01; its own Kiosk-safe projection, never the infra domain) and
-	// the event screen's display settings (RC.4 H4).
-	cred := data(oper.do("POST", "/api/v2/workspaces/demo/kiosk-credentials", map[string]int{"ttl_seconds": 3600}, 201, "X-CSRF-Token", oper.csrf))
+	// The event screen, without a session: it asks for the three domains it
+	// draws and gets no others.
 	tv := &client{env: &e2}
-	tv.do("POST", "/api/v2/auth/kiosk", map[string]string{"token": cred["token"].(string)}, 200)
-	_, ch, done = stream(t, url, tv)
+	_, ch, done = stream(t, url+"?domains=tournament,event_wan,stage", tv)
 	ks := next(t, ch, "snapshot")
 	var kv struct {
 		Domains map[string]json.RawMessage `json:"domains"`
 	}
 	if err := json.Unmarshal([]byte(ks.data), &kv); err != nil || len(kv.Domains) != 3 || kv.Domains["tournament"] == nil || kv.Domains["event_wan"] == nil || kv.Domains["stage"] == nil || strings.Contains(ks.data, "192.0.2.7") {
-		t.Fatalf("kiosk snapshot (tournament, event WAN and stage only, no addresses): %s", ks.data)
+		t.Fatalf("screen snapshot (tournament, event WAN and stage only, no addresses): %s", ks.data)
 	}
 	f.bump(live.DomainPing)
 	f.bump(live.DomainTournament)
 	comp.ComposeOne("demo")
 	if ke := next(t, ch, "domain"); !strings.Contains(ke.data, `"domain":"tournament"`) {
-		t.Fatalf("kiosk event: %s", ke.data)
+		t.Fatalf("screen event: %s", ke.data)
 	}
 	done()
 
-	// A link for the Ping screen: Ping, topology (the groups) and the stage,
-	// redacted; nothing of the players' screen.
-	cred = data(oper.do("POST", "/api/v2/workspaces/demo/kiosk-credentials", map[string]any{"ttl_seconds": 3600, "name": "wall", "screens": []string{"ping"}}, 201, "X-CSRF-Token", oper.csrf))
+	// The Ping screen: Ping, topology (the groups) and the stage, redacted.
 	pingTV := &client{env: &e2}
-	pingTV.do("POST", "/api/v2/auth/kiosk", map[string]string{"token": cred["token"].(string)}, 200)
-	_, ch, done = stream(t, url, pingTV)
+	_, ch, done = stream(t, url+"?domains=ping,topology,stage", pingTV)
 	ks = next(t, ch, "snapshot")
 	kv.Domains = nil
 	if err := json.Unmarshal([]byte(ks.data), &kv); err != nil || len(kv.Domains) != 3 || kv.Domains["ping"] == nil || kv.Domains["topology"] == nil || kv.Domains["stage"] == nil || strings.Contains(ks.data, "192.0.2.7") {
-		t.Fatalf("ping kiosk snapshot: %s", ks.data)
+		t.Fatalf("ping screen snapshot: %s", ks.data)
 	}
 	f.bump(live.DomainTournament)
 	f.bump(live.DomainPing)
 	comp.ComposeOne("demo")
 	if ke := next(t, ch, "domain"); !strings.Contains(ke.data, `"domain":"ping"`) || strings.Contains(ke.data, "192.0.2.7") {
-		t.Fatalf("ping kiosk event: %s", ke.data)
+		t.Fatalf("ping screen event: %s", ke.data)
 	}
 	done()
 

@@ -55,6 +55,36 @@ interface Store {
 
 const stores = new Map<string, Store>();
 
+// A big screen asks only for the domains it draws; the console for all.
+let query = "";
+export function limitDomains(domains: readonly string[]) {
+  query = `?domains=${domains.join(",")}`;
+}
+
+// The server ended a stream: the session behind it is over, or the
+// Workspace no longer runs.
+let revoked = () => undefined as void;
+export function onRevoked(f: () => void) {
+  revoked = f;
+}
+
+// Signing in or out changes what may be read: every open page starts again
+// with what the reader may see now.
+export function reconnect() {
+  for (const s of stores.values()) {
+    s.es?.close();
+    if (s.timer) clearTimeout(s.timer);
+    s.snap = undefined;
+    s.error = undefined;
+    s.phase = "loading";
+    s.connected = false;
+    s.retries = 0;
+    void load(s);
+    connect(s);
+    emit(s);
+  }
+}
+
 function emit(s: Store) {
   s.version++;
   for (const l of s.listeners) l();
@@ -101,7 +131,7 @@ async function load(s: Store) {
   const ac = new AbortController();
   s.abort = ac;
   try {
-    const snap = await api<LiveSnapshot>("GET", `/api/v2/workspaces/${encodeURIComponent(s.ws)}/live`, undefined, ac.signal);
+    const snap = await api<LiveSnapshot>("GET", `/api/v2/workspaces/${encodeURIComponent(s.ws)}/live${query}`, undefined, ac.signal);
     if (s.closed || ac.signal.aborted) return;
     setSnapshot(s, snap);
   } catch (e) {
@@ -122,7 +152,7 @@ const POLL_MS = 10_000;
 
 function connect(s: Store) {
   if (s.closed || typeof EventSource === "undefined") return;
-  const es = new EventSource(`/api/v2/workspaces/${encodeURIComponent(s.ws)}/stream`, { withCredentials: true });
+  const es = new EventSource(`/api/v2/workspaces/${encodeURIComponent(s.ws)}/stream${query}`, { withCredentials: true });
   s.es = es;
   es.onopen = () => {
     s.retries = 0;
@@ -155,6 +185,7 @@ function connect(s: Store) {
     s.connected = false;
     s.phase = "denied";
     emit(s);
+    revoked();
   });
   es.onerror = () => {
     s.connected = false;

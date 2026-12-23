@@ -1,24 +1,24 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useTranslation, I18nextProvider } from "react-i18next";
-import { Activity, Gauge, LogOut, Menu, Network, Radar, Shield, Stethoscope, Trophy, Maximize, X } from "lucide-react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Activity, Gauge, LogOut, Menu, Network, Radar, Shield, Stethoscope, Trophy, X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type Preferences, type Workspace } from "@/lib/api";
-import { screenWorkspace } from "@/lib/screen";
+import { api, type Workspace } from "@/lib/api";
+import { movedTo, screenAt } from "@/lib/screen";
+import { setVisitorLanguage, setVisitorWorkspace, visitorWorkspace } from "@/lib/visitor";
 import { roleFor, useLogout, usePreferences, useSession, useSetPreferences } from "@/lib/session";
-import { LANGUAGES, isLanguage, type Language } from "@/i18n";
+import { LANGUAGES, type Language } from "@/i18n";
 import { Account } from "@/components/Account";
+import { BrandIcon } from "@/components/Brand";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { ErrorText } from "@/components/ErrorText";
 import { AlertsEntry, ScreensEntry } from "@/components/TopEntries";
-import { LoginPage } from "@/pages/Login";
-import { KioskPage, kioskToken } from "@/pages/Kiosk";
-import { screenAddress } from "@/lib/kiosk";
-import { oldAddress } from "@/lib/oldAddress";
+import { SignIn } from "@/pages/Login";
+import { SCREEN_DOMAINS, ScreenPage } from "@/pages/Screen";
+import { limitDomains, onRevoked, reconnect } from "@/live/live";
 import { cn } from "@/lib/utils";
 import { TimeProvider, useHashRoute } from "@/proto/time";
-import { ScaleContext, useScreenScale } from "@/proto/scale";
 import { TimePicker } from "@/proto/ui";
 import { InfraWall } from "@/proto/views/InfraWall";
 import { PingView } from "@/proto/views/Ping";
@@ -44,7 +44,7 @@ const VIEWS: { id: View; icon: typeof Activity }[] = [
   { id: "health", icon: Radar },
 ];
 
-// RC.4 G2: the only brand mark of the pages, tiny, bottom right, under
+// RC.4 G2: who made it, tiny, bottom right, under
 // nothing interactive (pointer events pass through).
 function Byline() {
   const { t } = useTranslation();
@@ -66,84 +66,42 @@ export function App() {
 
 function AppBody() {
   const { t } = useTranslation();
-  const [at] = useState(() => screenAddress(window.location.pathname));
-  const [old] = useState(() => (at ? null : oldAddress(window.location.pathname)));
-  const [token] = useState(kioskToken);
+  const [moved] = useState(() => movedTo(window.location.pathname, window.location.hash));
+  const [screen] = useState(() => {
+    const kind = screenAt(window.location.pathname);
+    if (kind) limitDomains(SCREEN_DOMAINS[kind]);
+    return kind;
+  });
   const session = useSession();
-  const route = useHashRoute();
-  // An address of the previous system, bookmarked or passed on: who is
-  // signed in goes to the page that took its place.
-  const signedIn = session.data?.kind === "user";
+  // Who reads changed (signed in, signed out, session over): what the pages
+  // hold came with the rights of before.
+  const who = session.data === undefined ? undefined : (session.data?.id ?? "");
+  const last = useRef(who);
   useEffect(() => {
-    if (old && signedIn) window.location.replace(old);
-  }, [old, signedIn]);
-  if (token) return <KioskPage token={token} />;
-  if (at) return <KioskPage at={at} />;
+    if (last.current !== undefined && last.current !== who) reconnect();
+    last.current = who;
+  }, [who]);
+  useEffect(() => {
+    if (moved) window.location.replace(moved);
+  }, [moved]);
+  // An address inside the console typed or followed while it is open.
+  useEffect(() => {
+    const on = () => {
+      const to = movedTo(window.location.pathname, window.location.hash);
+      if (to) window.location.replace(to);
+    };
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  if (moved) return null;
+  if (screen) return <ScreenPage kind={screen} />;
   if (session.isLoading) return <p className="p-6 text-sm text-slate-400">{t("common.loading")}</p>;
   if (session.error) return (
     <div className="p-6">
       <ErrorText error={session.error} />
     </div>
   );
-  if (!session.data) return <LoginPage old={!!old} />;
-  if (session.data.kind === "kiosk") return <KioskPage />;
-  if (route.path.startsWith("/screen/")) return <Screen kind={route.path.slice(8)} params={route.params} />;
   return <Shell />;
-}
-
-// Fullscreen big screens (tournament, infra, Ping): no navigation, LIVE
-// only, their own language (the screen's, not the operator's).
-function Screen({ kind, params }: { kind: string; params: URLSearchParams }) {
-  const { i18n } = useTranslation();
-  const lang = params.get("lang");
-  const inst = useMemo(() => i18n.cloneInstance({ lng: isLanguage(lang) ? lang : i18n.language }), [i18n, lang]);
-  return (
-    <I18nextProvider i18n={inst}>
-      <TimeProvider locked>
-        <ScreenFrame kind={kind} ws={params.get("ws") ?? undefined} />
-      </TimeProvider>
-    </I18nextProvider>
-  );
-}
-
-function ScreenFrame({ kind, ws: wsParam }: { kind: string; ws?: string }) {
-  const { t } = useTranslation();
-  // UX-13: without ?ws the screen shows the operator's current Workspace.
-  const list = useQuery({ queryKey: ["workspaces"], enabled: !wsParam, queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/v2/workspaces", undefined, signal) });
-  const prefs = useQuery({ queryKey: ["preferences"], enabled: !wsParam, queryFn: () => api<Preferences>("GET", "/api/v2/me/preferences") });
-  const ws = screenWorkspace(wsParam, list.data, prefs.data?.current_workspace, prefs.isFetched);
-  // The infra and Ping screens grow with the display (the tournament
-  // screen sizes itself with viewport units).
-  const scale = useScreenScale(kind !== "tournament");
-  const [full, setFull] = useState(!!document.fullscreenElement);
-  useEffect(() => {
-    const on = () => setFull(!!document.fullscreenElement);
-    document.addEventListener("fullscreenchange", on);
-    return () => document.removeEventListener("fullscreenchange", on);
-  }, []);
-  const actions = full || kind === "tournament" ? null : (
-    <span className="inline-flex gap-1 opacity-70 hover:opacity-100">
-      <button type="button" className="rounded border border-bg-3 bg-bg-1 px-1.5 py-0.5 text-xs text-slate-300" onClick={() => void document.documentElement.requestFullscreen?.().catch(() => undefined)} data-testid="screen-fullscreen">
-        <span className="inline-flex items-center gap-1">
-          <Maximize className="h-3 w-3" aria-hidden />
-          {t("proto.screen.enterFullscreen")}
-        </span>
-      </button>
-      <a className="rounded border border-bg-3 bg-bg-1 px-1.5 py-0.5 text-xs text-slate-300" href={`#/${kind === "ping" ? "ping" : "infra"}`} data-testid="screen-exit">
-        {t("proto.screen.exit")}
-      </a>
-    </span>
-  );
-  // The controls sit in the flow (tournament: inside its header), never over
-  // the clock or the data.
-  return (
-    <div className={cn("flex h-screen flex-col overflow-hidden", kind !== "tournament" ? "overflow-y-auto" : "max-md:overflow-y-auto [@media(max-height:500px)]:overflow-y-auto")} data-testid={`screen-${kind}`}>
-      {kind !== "tournament" && actions ? <div className="flex justify-end px-2 pt-1">{actions}</div> : null}
-      <ScaleContext.Provider value={scale}>
-        {kind === "tournament" ? <TournamentScreen ws={ws} lead={<EventLead />} /> : kind === "ping" ? <PingView ws={ws} screen /> : <InfraWall ws={ws} />}
-      </ScaleContext.Provider>
-    </div>
-  );
 }
 
 function useMinWidth(px: number): boolean {
@@ -161,7 +119,10 @@ function useMinWidth(px: number): boolean {
 function Shell() {
   const { t, i18n } = useTranslation();
   const session = useSession();
-  const prefs = usePreferences(true);
+  // Watching needs no account. Signed in, the language and the Workspace
+  // are the account's; otherwise this browser remembers them.
+  const signedIn = !!session.data;
+  const prefs = usePreferences(signedIn);
   const setPrefs = useSetPreferences();
   const logout = useLogout();
   const qc = useQueryClient();
@@ -178,18 +139,59 @@ function Shell() {
   // dirty: the configuration page holds unsaved draft text.
   const [dirty, setDirty] = useState(false);
 
+  // A session that ended is asked for again, and the page goes on as a
+  // visitor's; not while unsaved text would be lost with it.
+  const unsaved = useRef(dirty);
+  unsaved.current = dirty;
+  useEffect(() => {
+    onRevoked(() => {
+      if (!unsaved.current) void qc.invalidateQueries({ queryKey: ["session"] });
+    });
+    return () => onRevoked(() => undefined);
+  }, [qc]);
+
   // The stored Workspace is restored only once preferences have settled
   // (success or failure): choosing the first Workspace before the
   // preference arrives would override it.
+  const settled = !signedIn || prefs.isFetched;
+  // Everybody sees every running Workspace; an account starts with one it
+  // has a part in.
+  const own = useCallback((list: Workspace[]) => list.find((w) => roleFor(session.data, w.id)), [session.data]);
   useEffect(() => {
-    if (ws || !workspaces.data?.length || !prefs.isFetched) return;
-    const stored = prefs.data?.current_workspace;
-    setWs(workspaces.data.find((w) => w.id === stored)?.id ?? workspaces.data[0]?.id);
-  }, [workspaces.data, prefs.data, prefs.isFetched, ws]);
+    if (!workspaces.data?.length || !settled) return;
+    // Signing out may leave one that only the account could see.
+    if (ws && (signedIn || workspaces.data.some((w) => w.id === ws))) return;
+    const stored = signedIn ? prefs.data?.current_workspace : visitorWorkspace();
+    setWs((workspaces.data.find((w) => w.id === stored) ?? own(workspaces.data) ?? workspaces.data[0])?.id);
+  }, [workspaces.data, prefs.data, settled, signedIn, ws, own]);
+  // Signing in on the page goes to the account's own Workspace, unless one
+  // was picked before: that is the one this is about, and the account
+  // keeps it.
+  const picked = useRef(false);
+  const adopted = useRef(signedIn);
+  useEffect(() => {
+    if (!signedIn) adopted.current = false;
+    else if (!adopted.current && prefs.isFetched && workspaces.data) {
+      adopted.current = true;
+      const stored = workspaces.data.find((w) => w.id === prefs.data?.current_workspace)?.id;
+      const theirs = roleFor(session.data, ws) ? ws : own(workspaces.data)?.id;
+      if (ws && stored !== ws) {
+        if (picked.current) setPrefs.mutate({ current_workspace: ws });
+        else if (stored ?? theirs) setWs(stored ?? theirs);
+      }
+      picked.current = false;
+    }
+  }, [signedIn, session.data, own, prefs.isFetched, prefs.data, workspaces.data, ws, setPrefs]);
+
+  // A big screen opened in this browser starts with the same one.
+  useEffect(() => {
+    if (ws) setVisitorWorkspace(ws);
+  }, [ws]);
 
   const role = roleFor(session.data, ws);
-  // A new installation has no event yet: an administrator starts with one.
-  const none = workspaces.data?.length === 0 && role === "admin";
+  // A new installation has no event yet: an administrator starts with one,
+  // and nobody else has anything to watch.
+  const none = workspaces.data?.length === 0 && (role === "admin" || !signedIn);
   useEffect(() => {
     if (none && route.path !== "/admin") route.go("/admin");
   }, [none, route]);
@@ -227,19 +229,24 @@ function Shell() {
 
   const changeLanguage = (l: string) => {
     void i18n.changeLanguage(l);
-    setPrefs.mutate({ language: l });
+    if (signedIn) setPrefs.mutate({ language: l });
+    else setVisitorLanguage(l);
+  };
+  const remember = (id: string) => {
+    if (signedIn) setPrefs.mutate({ current_workspace: id });
+    else picked.current = true;
   };
   const changeWs = (id: string) =>
     guarded(() => {
       setWs(id);
-      setPrefs.mutate({ current_workspace: id });
+      remember(id);
     })();
 
   // The list of events and the import open another one, with its draft.
   const openWs = (id: string, draft?: string) =>
     guarded(() => {
       setWs(id);
-      setPrefs.mutate({ current_workspace: id });
+      remember(id);
       route.go("/admin", { mod: "event", draft });
     })();
 
@@ -270,7 +277,7 @@ function Shell() {
       route.go(path, params);
     });
   const alerts = <AlertsEntry ws={ws} onOpen={leave("/diag", { tool: "alerts" })} />;
-  const pages = <ScreensEntry ws={ws} />;
+  const pages = <ScreensEntry ws={ws} events={workspaces.data?.length ?? 0} />;
 
   let body: ReactNode = null;
   if (view === "infra") body = <InfraWall ws={ws} framed />;
@@ -282,6 +289,7 @@ function Shell() {
     );
   else if (view === "diag") body = <DiagnosticsView ws={ws} />;
   else if (view === "health") body = <HealthView ws={ws} />;
+  else if (!signedIn) body = <SignIn />;
   else body = <ControlView ws={ws} scope={scope} role={role} onDirty={setDirty} onOpenWorkspace={openWs} />;
 
   // RC.4 D1: the event page is immersive: no navigation, no Workspace
@@ -293,18 +301,22 @@ function Shell() {
       <div className="flex min-h-screen flex-col">
         <header className="sticky top-0 z-30 border-b border-bg-3 bg-bg-1">
           <div className="flex items-center gap-2 px-3 py-1.5">
+            <span className="flex items-center gap-2 pr-1 font-semibold text-slate-50" data-testid="brand" title={t("common.appName")}>
+              <BrandIcon size={22} />
+              <span className="hidden text-lg leading-none sm:inline">{t("common.appName")}</span>
+            </span>
             {!wide ? (
               <button type="button" className="inline-flex h-8 w-8 items-center justify-center rounded text-slate-300 hover:bg-bg-2" onClick={() => setMenu((m) => !m)} aria-label={t("proto.nav.menu")} aria-expanded={menu} data-testid="nav-menu">
                 {menu ? <X className="h-4 w-4" aria-hidden /> : <Menu className="h-4 w-4" aria-hidden />}
               </button>
             ) : null}
             {workspaces.data && workspaces.data.length > 0 && ws ? (
-              <Select testId="workspace-select" label={t("common.selectWorkspace")} value={ws} onValueChange={changeWs} className="border-transparent" options={workspaces.data.map((w) => ({ value: w.id, label: w.name || w.id }))} />
+              <Select testId="workspace-select" label={t("common.selectWorkspace")} value={ws} onValueChange={changeWs} className="min-w-[5rem] border-transparent" options={workspaces.data.map((w) => ({ value: w.id, label: w.name || w.id }))} />
             ) : (
               <span className="text-xs text-slate-400">{workspaces.isLoading ? t("common.loading") : t("common.noWorkspaces")}</span>
             )}
             {wide ? navButtons : null}
-            <div className="ml-auto flex min-w-0 items-center gap-2">
+            <div className="ml-auto flex min-w-0 items-center gap-2 max-sm:shrink-0">
               {oneRow && timeVisible ? <TimePicker /> : null}
               {oneRow ? (
                 <>
@@ -312,17 +324,21 @@ function Shell() {
                   {pages}
                 </>
               ) : null}
-              <Select testId="language-select" label={t("common.language")} value={i18n.language} onValueChange={changeLanguage} className="min-w-[5.5rem] border-transparent" options={LANGUAGES.map((l: Language) => ({ value: l, label: t(`common.languages.${l}`) }))} />
+              <Select testId="language-select" label={t("common.language")} value={i18n.language} onValueChange={changeLanguage} className="min-w-[5.5rem] border-transparent max-sm:min-w-0" options={LANGUAGES.map((l: Language) => ({ value: l, label: t(`common.languages.${l}`) }))} />
               {role ? (
                 <span className="hidden sm:inline-flex">
                   <Badge testId="role-badge">{t(`common.roles.${role}` as "common.roles.viewer")}</Badge>
                 </span>
               ) : null}
-              <Account name={session.data?.username ?? ""} />
-              <Button size="sm" variant="ghost" data-testid="logout" onClick={guarded(() => logout.mutate())} aria-label={t("common.signOut")}>
-                <LogOut className="h-3.5 w-3.5" aria-hidden />
-                <span className="hidden lg:inline">{t("common.signOut")}</span>
-              </Button>
+              {signedIn ? (
+                <>
+                  <Account name={session.data?.username ?? ""} />
+                  <Button size="sm" variant="ghost" data-testid="logout" onClick={guarded(() => logout.mutate())} aria-label={t("common.signOut")}>
+                    <LogOut className="h-3.5 w-3.5" aria-hidden />
+                    <span className="hidden lg:inline">{t("common.signOut")}</span>
+                  </Button>
+                </>
+              ) : null}
             </div>
           </div>
           {!oneRow ? (
@@ -350,7 +366,7 @@ function Shell() {
 }
 
 // RC.4 D1: the immersive event page (the referees' view): the applied
-// stage (D-R01: the same source as the fullscreen screen and the Kiosk),
+// stage (D-R01: the same source as the big screen),
 // the way back to the console and the event name, nothing else. Choosing
 // the layout and positions happens in the event page of the configuration.
 function EventView({ ws }: { ws?: string }) {

@@ -1,4 +1,4 @@
-# Monitor V2 Installation and Operations Manual (English)
+# Somnus Installation and Operations Manual (English)
 
 [简体中文](INSTALL.zh-CN.md)
 
@@ -22,7 +22,7 @@ V2 supports two explicit deployment modes:
 - Linux `amd64` or `arm64` with `systemd`, `bash`, `sha256sum`, `flock`, `runuser`, `useradd`, and `curl`. `iperf3` is bundled (installed to `bin/` in both Standalone and Shadow); no system package is needed.
 - Zero Internet access needed at install time.
 - Web console (`listen`):
-  - **Standalone** installs default to `0.0.0.0:8088`: the venue's computers and big screens open `http://<server IP>:8088`, the same port as V1, and sign in. V1 still running on the same server would hold the port; the installer checks first and stops.
+  - **Standalone** installs default to `0.0.0.0:8088`: the venue's computers and big screens open `http://<server IP>:8088`, the same port as V1. Watching needs no account; Admin asks for one. V1 still running on the same server would hold the port; the installer checks first and stops.
   - **Shadow** accepts loopback addresses only (default `127.0.0.1:8080`); reach it over an SSH tunnel.
 - Prometheus (`127.0.0.1:19090`), Blackbox (`127.0.0.1:19115`) and SNMP Exporter (`127.0.0.1:19116`) stay on loopback in both modes; other computers cannot reach them.
 - The console is plain HTTP: anyone able to capture traffic on the same network can read sign-in passwords, sessions, and the SNMP communities and UniFi password typed on the pages. Use it on the venue LAN only, never publish port 8088 to the Internet, and use a VPN for remote access. When the host firewall is on, the port has to be allowed; the installer prints the command and never changes the firewall.
@@ -125,7 +125,7 @@ sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone --listen 0.0.0.
 
 The event name, team names and team positions on the screens are display settings, edited under **Admin → Event and players**. They take effect at once after "Save and apply"; no service restarts.
 
-- **Event name**: the Workspace name is the only source (`PATCH /api/v2/workspaces/{ws}`, admins only). The console title, Workspace list, event page, fullscreen, Kiosk and browser title follow. Workspace ID, history, bindings and permissions are unchanged. `basics.event_name` is only used in Feishu notification text.
+- **Event name**: the Workspace name is the only source (`PATCH /api/v2/workspaces/{ws}`, admins only). The console title, Workspace list, event page, big screens and browser title follow. Workspace ID, history, bindings and permissions are unchanged. `basics.event_name` is only used in Feishu notification text.
 - **Team names**: display metadata mapped to the fixed numeric team ID. Without a name the screen shows `TEAM 01` and so on. Names never take part in player identity, collection labels or history; renaming never reassigns seats or addresses.
   - Typed on the position itself; clearing it brings the default title back.
   - Bulk import: one `number,name` per line, two Excel columns pasted (tab separated), or a UTF-8 CSV file (≤64 KB). Leading zeros are accepted (`02` is team 2); the number must belong to the current layout.
@@ -136,7 +136,7 @@ The server decides the level from the change itself, never from the client:
 
 | Level | Content | How it applies |
 | --- | --- | --- |
-| Display (L1) | Event name, team names, positions within the same layout, screen language | No runtime restarts. Open screens and Kiosk update by live push (about 1 s measured). No target file rewrite, no SSE interruption. |
+| Display (L1) | Event name, team names, positions within the same layout, screen language | No runtime restarts. Open screens update by live push (about 1 s measured). No target file rewrite, no SSE interruption. |
 | Business (L2) | Layout changes of team count or seat range, ISP, game servers, player ranges, VLAN, targets | Only the affected runtime modules are updated (game servers touch the infra module only), usually within seconds. |
 | System (L3) | Upgrade, install directory, listen address/port, components | Section 9 upgrade or service management. |
 

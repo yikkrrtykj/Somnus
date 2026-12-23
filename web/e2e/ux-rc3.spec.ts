@@ -2,11 +2,10 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { ApiError } from "../src/lib/api";
 import { dhcpCooldownUntil, secondsLeft } from "../src/lib/cooldown";
-import { oldAddress } from "../src/lib/oldAddress";
-import { kioskFailure, kioskRetryDelay, kioskScreen, screenAddress, withoutTokens } from "../src/lib/kiosk";
 import { ACCENT, DOWN, INK, STATE, UP } from "../src/lib/palette";
-import { screenWorkspace } from "../src/lib/screen";
+import { movedTo, screenAt, screenHref, screenWorkspace } from "../src/lib/screen";
 import { liveSelection } from "../src/lib/select";
+import { dash } from "../src/live/infra";
 import { COL_GAP, layeredPositions, tierOf } from "../src/live/topoLayout";
 import { siteTraffic, trafficColumns, worstFirst } from "../src/live/wall";
 import { screenScale } from "../src/proto/scale";
@@ -15,25 +14,16 @@ import { screenScale } from "../src/proto/scale";
 // (no browser); the views are checked in ux-rc3-views.spec.ts and by the
 // visual baseline.
 
-test("UX-15 Kiosk: a refused credential is final, a busy or unreachable server retries with back-off", () => {
-  expect(kioskFailure(null)).toBeNull();
-  expect(kioskFailure(new ApiError(401, "unauthenticated", undefined, null))).toBe("invalid");
-  expect(kioskFailure(new ApiError(403, "forbidden", undefined, null))).toBe("invalid");
-  expect(kioskFailure(new ApiError(404, "not_found", undefined, null))).toBe("invalid");
-  expect(kioskFailure(new ApiError(429, "rate_limited", undefined, null))).toBe("busy");
-  expect(kioskFailure(new ApiError(0, "network", undefined, null))).toBe("offline");
-  expect(kioskFailure(new ApiError(503, "unavailable", undefined, null))).toBe("offline");
-  expect([0, 1, 2, 3, 4, 9].map(kioskRetryDelay)).toEqual([5_000, 10_000, 20_000, 40_000, 60_000, 60_000]);
-});
-
-test("UX-13 fullscreen screen: ?ws wins, else the operator's current Workspace, else the first; nothing while loading", () => {
+test("UX-13 big screen: ?ws wins, else the one it shows, else the one this browser watched last, else the first; nothing while loading", () => {
   const list = [{ id: "blank" }, { id: "demo" }];
-  expect(screenWorkspace("x", undefined, undefined, false)).toBe("x");
-  expect(screenWorkspace(null, list, "demo", true)).toBe("demo");
-  expect(screenWorkspace(null, list, "gone", true)).toBe("blank");
-  expect(screenWorkspace(null, list, undefined, true)).toBe("blank");
-  expect(screenWorkspace(null, list, "demo", false)).toBeUndefined();
-  expect(screenWorkspace(null, undefined, "demo", true)).toBeUndefined();
+  expect(screenWorkspace("x", undefined, undefined, null)).toBe("x");
+  expect(screenWorkspace(null, list, undefined, "demo")).toBe("demo");
+  expect(screenWorkspace(null, list, "blank", "demo")).toBe("blank");
+  expect(screenWorkspace(null, list, "gone", null)).toBe("blank");
+  expect(screenWorkspace(null, undefined, undefined, "demo")).toBeUndefined();
+  // The server is away for a moment: what is shown stays.
+  expect(screenWorkspace(null, undefined, "demo", null)).toBe("demo");
+  expect(screenWorkspace(null, [], undefined, "demo")).toBeUndefined();
 });
 
 test("UX-14 Ping compare: keys that no longer exist neither count toward the limit nor disable the cards", () => {
@@ -105,26 +95,36 @@ test("canvas colours are the values of the stylesheet", () => {
   for (const colour of [ACCENT, DOWN, UP, INK.page, INK.raised, INK.line, INK.text, INK.soft, INK.quiet, INK.faint]) expect(css).toContain(`"${colour}"`);
 });
 
-test("Screen addresses: short enough to type, and each opens only its own screens", () => {
-  expect(screenAddress("/s/482613")).toEqual({ code: "482613", screen: null });
-  expect(screenAddress("/s/482613/ping/")).toEqual({ code: "482613", screen: "ping" });
-  // Typed as it is read out.
-  expect(screenAddress("/s/482-613")).toEqual({ code: "482613", screen: null });
-  expect(screenAddress("/s/482613/admin")).toEqual({ code: "482613", screen: null });
-  for (const p of ["/", "/s", "/screen/ping", "/tournament-6"]) expect(screenAddress(p)).toBeNull();
-  expect(kioskScreen("ping", ["infra", "ping"])).toBe("ping");
-  expect(kioskScreen("tournament", ["infra"])).toBe("infra");
-  expect(kioskScreen(null, ["infra", "ping"])).toBeNull();
-  expect(kioskScreen(null, ["tournament"])).toBe("tournament");
-  expect(kioskScreen("ping", undefined)).toBe("tournament");
-  expect(withoutTokens("addr-0123456789ab")).toBe("");
-  expect(withoutTokens("192.0.2.1")).toBe("192.0.2.1");
+test("big screens have fixed addresses, short enough to type", () => {
+  expect(screenAt("/event")).toBe("event");
+  expect(screenAt("/Infra/")).toBe("infra");
+  expect(screenAt("/ping")).toBe("ping");
+  for (const p of ["/", "/s/482613", "/events", "/ping/x"]) expect(screenAt(p)).toBeNull();
+  // The event is named only where there is more than one.
+  expect(screenHref("ping", "demo", 1)).toBe("/ping");
+  expect(screenHref("ping", "a b", 2)).toBe("/ping?ws=a%20b");
 });
 
-test("an address of the previous system leads to the page that took its place", () => {
-  expect(oldAddress("/")).toBeNull();
-  expect(oldAddress("/index.html")).toBeNull();
-  for (const p of ["/tournament-64-2layer", "/tournament-6/", "/match-5v5"]) expect(oldAddress(p)).toBe("/#/screen/tournament");
-  expect(oldAddress("/infra")).toBe("/#/screen/infra");
-  expect(oldAddress("/control")).toBe("/");
+test("addresses handed out before lead to what took their place", () => {
+  for (const p of ["/", "/index.html", "/event", "/infra", "/ping/"]) expect(movedTo(p, ""), p).toBeNull();
+  expect(movedTo("/", "#/admin?mod=event")).toBeNull();
+  for (const p of ["/tournament-64-2layer", "/tournament-6/", "/match-5v5"]) expect(movedTo(p, "")).toBe("/event");
+  expect(movedTo("/control", "")).toBe("/#/admin");
+  expect(movedTo("/dhcp", "")).toBe("/#/diag?tool=dhcp");
+  // The login-free links and their 6 digits.
+  expect(movedTo("/s/482613", "")).toBe("/event");
+  expect(movedTo("/s/482613/ping/", "")).toBe("/ping");
+  expect(movedTo("/s/482613/tournament", "")).toBe("/event");
+  expect(movedTo("/", "#kiosk=abc")).toBe("/event");
+  // The screens inside the console.
+  expect(movedTo("/", "#/screen/tournament?ws=demo&lang=en-US")).toBe("/event?ws=demo&lang=en-US");
+  expect(movedTo("/", "#/screen/infra")).toBe("/infra");
+});
+
+test("what the reader may not see is shown as absent, never as its token", () => {
+  expect(dash("addr-0123456789ab")).toBe("—");
+  expect(dash("mac-0123456789ab")).toBe("—");
+  expect(dash("addr-mac-0123456789ab")).toBe("—");
+  expect(dash("192.0.2.1")).toBe("192.0.2.1");
+  expect(dash(null)).toBe("—");
 });

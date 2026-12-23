@@ -239,7 +239,7 @@ func run(t *testing.T, n int) report {
 	clock := func() time.Time { return time.Unix(0, clockAt.Load()).UTC() }
 	store := testutil.Store(t)
 	authSvc, err := auth.NewService(store, auth.Options{IdleTimeout: time.Hour, AbsoluteTimeout: 12 * time.Hour,
-		KioskMaxTTL: 24 * time.Hour, KioskSessionTTL: time.Hour, MaxFailures: 50, Lockout: time.Minute, PasswordIterations: 1000})
+		MaxFailures: 50, Lockout: time.Minute, PasswordIterations: 1000})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +316,7 @@ func run(t *testing.T, n int) report {
 			if !ok {
 				return live.State{}, false
 			}
-			return live.State{Version: p.Version, ConfigGeneration: p.ConfigGeneration, ValidUntil: p.ValidUntilTime(), Full: p.KioskBody(), Redacted: p.KioskBody()}, true
+			return live.State{Version: p.Version, ConfigGeneration: p.ConfigGeneration, ValidUntil: p.ValidUntilTime(), Full: p.ScreenBody(), Redacted: p.ScreenBody()}, true
 		},
 		live.DomainTopology: func(ws string) (live.State, bool) {
 			p, ok := topo.Get(ws)

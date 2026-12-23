@@ -52,7 +52,7 @@ async function open(browser: Browser, size: Size, lang: Lang, user = "admin", ws
   });
   page.on("pageerror", (e) => consoleErrors.push(`pageerror: ${e.message.slice(0, 300)}`));
   page.on("dialog", (d) => void d.accept());
-  await page.goto("/#/infra");
+  await page.goto("/#/admin");
   await page.locator('input[name="username"]').fill(user);
   await page.locator('input[name="password"]').fill(PASSWORD);
   const prefs = page.waitForResponse((r) => r.url().endsWith("/api/v2/me/preferences") && r.request().method() === "GET");
@@ -117,11 +117,6 @@ async function setMode(m: Mode) {
   await fetch(`http://127.0.0.1:${VB_PROM_PORT}/__vb/mode`, { method: "POST", body: JSON.stringify({ mode: m }) });
 }
 
-async function kioskToken(page: Page, ws = "demo"): Promise<string> {
-  const r = await page.request.post(`/api/v2/workspaces/${ws}/kiosk-credentials`, { data: { ttl_seconds: 3600 }, headers: { "X-CSRF-Token": await csrf(page) } });
-  return ((await r.json()) as { data: { token: string } }).data.token;
-}
-
 const MAIN_VIEWS: [string, string][] = [
   ["event-live", "/#/event"],
   ["infra", "/#/infra"],
@@ -147,11 +142,11 @@ const ALL_VIEWS: [string, string][] = [
   ["admin-limits", "/#/admin?mod=limits"],
   ["admin-speed", "/#/admin?mod=speed"],
   ["admin-workspaces", "/#/admin?mod=workspaces"],
-  ["screen-tournament", "/#/screen/tournament?ws=demo"],
-  ["screen-infra", "/#/screen/infra?ws=demo"],
-  ["screen-ping", "/#/screen/ping?ws=demo"],
+  ["screen-tournament", "/event?ws=demo"],
+  ["screen-infra", "/infra?ws=demo"],
+  ["screen-ping", "/ping?ws=demo"],
   // Without ?ws the screen opens the first Workspace, not the current one (evidence for the report).
-  ["screen-tournament-no-ws", "/#/screen/tournament"],
+  ["screen-tournament-no-ws", "/event"],
 ];
 
 async function topologyWithNode(c: Ctx, scenario: string) {
@@ -162,23 +157,18 @@ async function topologyWithNode(c: Ctx, scenario: string) {
 
 test.describe.configure({ mode: "serial" });
 
-test("public pages: login and Kiosk errors", async ({ browser }) => {
+test("public pages: login", async ({ browser }) => {
   for (const lang of ["zh-CN", "en-US"] as Lang[]) {
     for (const size of (QUICK ? ["1080p"] : ["1080p", "mobile"]) as Size[]) {
       const ctx = await browser.newContext({ locale: lang, viewport: SIZES[size], deviceScaleFactor: 1, timezoneId: "Asia/Shanghai" });
       const page = await ctx.newPage();
       const c: Ctx = { ctx, page, size, lang, user: "anon", console: [] };
-      await shot(c, "public", "login", { route: "/#/infra" });
+      await shot(c, "public", "login", { route: "/#/admin" });
       await page.locator('input[name="username"]').fill("admin");
       await page.locator('input[name="password"]').fill("wrong password");
       await page.getByTestId("login-submit").click();
       await shot(c, "public", "login-failed", { wait: 1500 });
       await ctx.close();
-      // A fresh browser (no form state): an invalid or expired Kiosk link.
-      const kctx = await browser.newContext({ locale: lang, viewport: SIZES[size], deviceScaleFactor: 1, timezoneId: "Asia/Shanghai" });
-      const kc: Ctx = { ctx: kctx, page: await kctx.newPage(), size, lang, user: "anon", console: [] };
-      await shot(kc, "public", "kiosk-invalid-token", { route: "/#kiosk=invalid-token-vb", note: "Invalid or expired Kiosk credential" });
-      await kctx.close();
     }
   }
 });
@@ -192,10 +182,9 @@ test("large 64-player event (tournament-64-233): every page, both languages, all
     const c = await open(browser, "1080p", lang);
     for (const [view, route] of ALL_VIEWS) await shot(c, scenario, view, { route, full: !view.startsWith("screen-") });
     await topologyWithNode(c, scenario);
-    const token = await kioskToken(c.page);
     const k = await browser.newContext({ locale: lang, viewport: SIZES["1080p"], deviceScaleFactor: 1, timezoneId: "Asia/Shanghai" });
-    const kc: Ctx = { ctx: k, page: await k.newPage(), size: "1080p", lang, user: "kiosk", console: [] };
-    await shot(kc, scenario, "kiosk", { route: `/#kiosk=${token}`, wait: 4000, full: false });
+    const kc: Ctx = { ctx: k, page: await k.newPage(), size: "1080p", lang, user: "anon", console: [] };
+    await shot(kc, scenario, "screen-event-anon", { route: "/event?ws=demo", wait: 4000, full: false });
     await k.close();
     await c.ctx.close();
     if (QUICK) break;
@@ -204,14 +193,13 @@ test("large 64-player event (tournament-64-233): every page, both languages, all
   for (const size of ["1440p", "4k", "mobile"] as Size[]) {
     for (const lang of (size === "mobile" ? ["zh-CN", "en-US"] : ["zh-CN"]) as Lang[]) {
       const c = await open(browser, size, lang);
-      for (const [view, route] of [...MAIN_VIEWS, ["screen-tournament", "/#/screen/tournament?ws=demo"], ["screen-infra", "/#/screen/infra?ws=demo"], ["screen-ping", "/#/screen/ping?ws=demo"]] as [string, string][])
+      for (const [view, route] of [...MAIN_VIEWS, ["screen-tournament", "/event?ws=demo"], ["screen-infra", "/infra?ws=demo"], ["screen-ping", "/ping?ws=demo"]] as [string, string][])
         await shot(c, scenario, view, { route, full: size === "mobile" || !view.startsWith("screen-") });
       if (size === "mobile") await topologyWithNode(c, scenario);
       if (size !== "mobile") {
-        const token = await kioskToken(c.page);
         const k = await browser.newContext({ locale: lang, viewport: SIZES[size], deviceScaleFactor: 1, timezoneId: "Asia/Shanghai" });
-        const kc: Ctx = { ctx: k, page: await k.newPage(), size, lang, user: "kiosk", console: [] };
-        await shot(kc, scenario, "kiosk", { route: `/#kiosk=${token}`, wait: 4000, full: false });
+        const kc: Ctx = { ctx: k, page: await k.newPage(), size, lang, user: "anon", console: [] };
+        await shot(kc, scenario, "screen-event-anon", { route: "/event?ws=demo", wait: 4000, full: false });
         await k.close();
       }
       await c.ctx.close();
@@ -238,19 +226,18 @@ test("other layouts: 64 two-layer, 64 3-3-2, 5v5, six teams", async ({ browser }
     await new Promise((r) => setTimeout(r, 12_000));
     for (const lang of (QUICK ? ["zh-CN"] : ["zh-CN", "en-US"]) as Lang[]) {
       const c = await open(browser, "1080p", lang);
-      for (const [view, route] of [["event-live", "/#/event"], ["admin-event", "/#/admin?mod=event"], ["screen-tournament", "/#/screen/tournament?ws=demo"], ["diag", "/#/diag?team=1&seat=1"]] as [string, string][])
+      for (const [view, route] of [["event-live", "/#/event"], ["admin-event", "/#/admin?mod=event"], ["screen-tournament", "/event?ws=demo"], ["diag", "/#/diag?team=1&seat=1"]] as [string, string][])
         await shot(c, st.id, view, { route, full: view !== "screen-tournament" });
-      const token = await kioskToken(c.page);
       const k = await browser.newContext({ locale: lang, viewport: SIZES["1080p"], deviceScaleFactor: 1, timezoneId: "Asia/Shanghai" });
-      const kc: Ctx = { ctx: k, page: await k.newPage(), size: "1080p", lang, user: "kiosk", console: [] };
-      await shot(kc, st.id, "kiosk", { route: `/#kiosk=${token}`, wait: 4000, full: false });
+      const kc: Ctx = { ctx: k, page: await k.newPage(), size: "1080p", lang, user: "anon", console: [] };
+      await shot(kc, st.id, "screen-event-anon", { route: "/event?ws=demo", wait: 4000, full: false });
       await k.close();
       await c.ctx.close();
     }
     if (QUICK) continue;
     for (const size of ["4k", "mobile"] as Size[]) {
       const c = await open(browser, size, "zh-CN");
-      await shot(c, st.id, "screen-tournament", { route: "/#/screen/tournament?ws=demo", full: size === "mobile" });
+      await shot(c, st.id, "screen-tournament", { route: "/event?ws=demo", full: size === "mobile" });
       await shot(c, st.id, "event-live", { route: "/#/event" });
       await c.ctx.close();
     }
@@ -319,8 +306,8 @@ test("unconfigured Workspace: every page with nothing configured", async ({ brow
   for (const lang of (QUICK ? ["zh-CN"] : ["zh-CN", "en-US"]) as Lang[]) {
     const c = await open(browser, "1080p", lang, "admin", "blank");
     for (const [view, route] of MAIN_VIEWS) await shot(c, "unconfigured", view, { route });
-    await shot(c, "unconfigured", "screen-tournament", { route: "/#/screen/tournament?ws=blank", full: false });
-    await shot(c, "unconfigured", "screen-infra", { route: "/#/screen/infra?ws=blank", full: false });
+    await shot(c, "unconfigured", "screen-tournament", { route: "/event?ws=blank", full: false });
+    await shot(c, "unconfigured", "screen-infra", { route: "/infra?ws=blank", full: false });
     await c.ctx.close();
   }
   // Restore the operator preference for later runs.
@@ -347,8 +334,8 @@ test("abnormal data: stale samples, no data, Prometheus down", async ({ browser 
     ["topology", "/#/topology"],
     ["diag", "/#/diag?team=2&seat=1"],
     ["health", "/#/health"],
-    ["screen-tournament", "/#/screen/tournament?ws=demo"],
-    ["screen-infra", "/#/screen/infra?ws=demo"],
+    ["screen-tournament", "/event?ws=demo"],
+    ["screen-infra", "/infra?ws=demo"],
   ];
   for (const m of ["stale", "empty", "down"] as Mode[]) {
     await setMode(m);

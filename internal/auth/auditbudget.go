@@ -15,7 +15,7 @@ import (
 // Audit budget (F-03). Critical events are always individual rows written in
 // the same transaction as the change they describe. Repeated untrusted
 // events (unauthenticated login failures, rate-limited or locked attempts,
-// kiosk exchange failures, and authorisation denials beyond a per-principal
+// and authorisation denials beyond a per-principal
 // budget) are counted in memory and written as one summary row per key per
 // flush window. Memory is bounded by MaxSummaryKeys; anything beyond is
 // counted as overflow, never dropped silently.

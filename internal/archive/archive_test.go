@@ -43,7 +43,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	f.ws = workspace.New(f.st)
 	if f.auth, err = auth.NewService(f.st, auth.Options{IdleTimeout: 30 * time.Minute, AbsoluteTimeout: 12 * time.Hour,
-		KioskMaxTTL: 24 * time.Hour, KioskSessionTTL: time.Hour, MaxFailures: 3, Lockout: 15 * time.Minute,
+		MaxFailures: 3, Lockout: 15 * time.Minute,
 		PasswordIterations: 1000, Now: func() time.Time { return f.now }}); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestScopeSecretsAndMetrics(t *testing.T) {
 	if m.Tables["devices"].Rows != 1 || m.Tables["config_drafts"].Rows != 1 || m.Tables["workspaces"].Rows != 1 {
 		t.Fatalf("tables: %+v", m.Tables)
 	}
-	for _, banned := range []string{"principals", "sessions", "role_bindings", "kiosk_tokens", "backups", "snapshots", "workspace_archives"} {
+	for _, banned := range []string{"principals", "sessions", "role_bindings", "backups", "snapshots", "workspace_archives"} {
 		if _, ok := m.Tables[banned]; ok {
 			t.Fatalf("instance table %s exported", banned)
 		}
@@ -280,7 +280,7 @@ func TestCompleteStandaloneTSDBArchiveEligibilityAndGates(t *testing.T) {
 	now := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
 	wsSvc := workspace.New(st)
 	wsSvc.Now = func() time.Time { return now }
-	authSvc, err := auth.NewService(st, auth.Options{IdleTimeout: 30 * time.Minute, AbsoluteTimeout: time.Hour, KioskMaxTTL: time.Hour, KioskSessionTTL: time.Hour, MaxFailures: 3, Lockout: time.Minute, PasswordIterations: 1000})
+	authSvc, err := auth.NewService(st, auth.Options{IdleTimeout: 30 * time.Minute, AbsoluteTimeout: time.Hour, MaxFailures: 3, Lockout: time.Minute, PasswordIterations: 1000})
 	if err != nil {
 		t.Fatal(err)
 	}

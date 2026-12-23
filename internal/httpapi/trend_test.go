@@ -54,7 +54,7 @@ func (*echoReader) QueryRange(context.Context, string, time.Time, time.Time, tim
 }
 
 // V2.0-D D-R01/D-R04: the seat trend is one projection for the event
-// view, its fullscreen and the Kiosk: team/seat keyed points with real
+// view, its fullscreen and the big screen: team/seat keyed points with real
 // timestamps, no address, MAC or target key; bounded parameters; shared.
 func TestTournamentTrendProjection(t *testing.T) {
 	e := setup(t)
@@ -102,13 +102,11 @@ func TestTournamentTrendProjection(t *testing.T) {
 	oper.do("GET", "/api/v2/workspaces/demo/projections/tournament/trend?range=7d", nil, 400)
 	oper.do("GET", "/api/v2/workspaces/demo/projections/tournament/trend?target=x", nil, 400)
 
-	cred := data(oper.do("POST", "/api/v2/workspaces/demo/kiosk-credentials", map[string]int{"ttl_seconds": 3600}, 201, "X-CSRF-Token", oper.csrf))
 	tv := &client{env: &e2}
-	tv.do("POST", "/api/v2/auth/kiosk", map[string]string{"token": cred["token"].(string)}, 200)
 	body := tv.do("GET", "/api/v2/workspaces/demo/projections/tournament/trend", nil, 200)
 	raw, _ := json.Marshal(body)
 	if ipv4.Match(raw) || macAddress.Match(raw) || strings.Contains(string(raw), "player-ping") || strings.Contains(string(raw), "key") {
-		t.Fatalf("kiosk trend leaks identity values: %s", raw)
+		t.Fatalf("screen trend leaks identity values: %s", raw)
 	}
 	d := data(body)
 	if d["range"] != "15m" {
@@ -148,9 +146,7 @@ func TestTournamentTrendProjection(t *testing.T) {
 	if rd.calls.Load() != calls {
 		t.Fatal("trend was recomputed within its TTL")
 	}
-	// Kiosk stays restricted: no per-target history.
-	tv.do("GET", "/api/v2/workspaces/demo/ping/history?target=x&range=15m", nil, 403)
-	e2.login("stranger").do("GET", "/api/v2/workspaces/demo/projections/tournament/trend", nil, 404)
+	e2.login("stranger").do("GET", "/api/v2/workspaces/demo/projections/tournament/trend", nil, 200)
 }
 
 func jsonKey(team, seat any) string {

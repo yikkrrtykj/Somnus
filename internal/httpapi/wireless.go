@@ -44,7 +44,7 @@ func (d *WirelessDevice) SetStation(name, ap, ssid string, signal int) {
 }
 
 func (s *Server) wirelessRoutes() []Route {
-	return []Route{{Method: "GET", Path: "/api/v2/workspaces/{ws}/wireless-devices", Scope: ScopeWorkspace, Action: auth.ActionSnapshotRead, Handler: s.wirelessDevices}}
+	return []Route{{Method: "GET", Path: "/api/v2/workspaces/{ws}/wireless-devices", Scope: ScopeWorkspace, Action: auth.ActionSnapshotRead, Open: true, Handler: s.wirelessDevices}}
 }
 
 func (s *Server) wirelessDevices(w http.ResponseWriter, r *http.Request, rc *requestContext) error {

@@ -17,8 +17,9 @@ func write(t *testing.T, body string) string {
 	return path
 }
 
+// The two kiosk settings are gone; a file written before still loads.
 func TestLoadAppliesDefaultsAndOverrides(t *testing.T) {
-	path := write(t, `{"data_dir": "/var/lib/monitor", "session_idle_timeout": "10m"}`)
+	path := write(t, `{"data_dir": "/var/lib/monitor", "session_idle_timeout": "10m", "kiosk_max_ttl": "2160h", "kiosk_session_ttl": "2160h"}`)
 	cfg, err := Load(path, func(key string) string {
 		if key == "MONITOR_LISTEN" {
 			return "127.0.0.1:19000"
@@ -28,7 +29,7 @@ func TestLoadAppliesDefaultsAndOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Listen != "127.0.0.1:19000" || cfg.SessionIdleTimeout.D() != 10*time.Minute || cfg.KioskMaxTTL.D() != 90*24*time.Hour {
+	if cfg.Listen != "127.0.0.1:19000" || cfg.SessionIdleTimeout.D() != 10*time.Minute {
 		t.Fatalf("config: %+v", cfg)
 	}
 	if cfg.DatabasePath() != "/var/lib/monitor/monitor.db" || cfg.KeyDir() != "/var/lib/monitor/keys" {

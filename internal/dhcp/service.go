@@ -564,8 +564,8 @@ func (s *Service) verifyScopeAfterDevice(ctx context.Context, ws string, st *wsS
 }
 
 // CachedDashboard returns the pool view of ws from the cache only: it never
-// reads the device. It serves callers without diagnostics.run (Viewer,
-// Kiosk), for whom a device login (and possibly a failed one counted by
+// reads the device. It serves callers without diagnostics.run (Viewer),
+// for whom a device login (and possibly a failed one counted by
 // the device) is not allowed; with an empty cache the state is unknown.
 func (s *Service) CachedDashboard(ctx context.Context, ws string) (View, error) {
 	cfg, fp, err := s.Provider(ctx, ws)

@@ -1,17 +1,15 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useLogin } from "@/lib/session";
+import { BrandIcon } from "@/components/Brand";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorText } from "@/components/ErrorText";
-import { Select } from "@/components/ui/select";
-import { LANGUAGES } from "@/i18n";
 
-// old: opened by an address of the previous system, whose screens needed no
-// account.
-export function LoginPage({ old }: { old?: boolean }) {
-  const { t, i18n } = useTranslation();
+// Signing in happens where it is needed: the form stands in place of the
+// page or tool that asks for an account, and gives way to it.
+export function SignIn() {
+  const { t } = useTranslation();
   const login = useLogin();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -20,40 +18,27 @@ export function LoginPage({ old }: { old?: boolean }) {
     login.mutate({ username, password });
   };
   return (
-    <div className="flex min-h-screen items-center justify-center p-4">
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle>{t("common.appName")}</CardTitle>
-          <Select
-            testId="language-select"
-            label={t("common.language")}
-            value={i18n.language}
-            onValueChange={(l) => void i18n.changeLanguage(l)}
-            options={LANGUAGES.map((l) => ({ value: l, label: t(`common.languages.${l}`) }))}
-          />
-        </CardHeader>
-        <CardBody>
-          {old ? (
-            <p className="mb-3 text-sm text-slate-200" data-testid="login-old-address">
-              {t("common.oldAddress")}
-            </p>
-          ) : null}
-          <form className="space-y-3" onSubmit={submit}>
-            <label className="block space-y-1 text-xs text-slate-400">
-              <span>{t("common.username")}</span>
-              <Input name="username" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required />
-            </label>
-            <label className="block space-y-1 text-xs text-slate-400">
-              <span>{t("common.password")}</span>
-              <Input name="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-            </label>
-            <ErrorText error={login.error} />
-            <Button type="submit" className="w-full" disabled={login.isPending} data-testid="login-submit">
-              {t("common.signIn")}
-            </Button>
-          </form>
-        </CardBody>
-      </Card>
+    <div className="flex justify-center px-2 pb-12 pt-[12vh]" data-testid="sign-in">
+      <div className="w-full max-w-sm">
+        <h1 className="mb-6 flex items-center gap-3 text-[1.75rem] font-semibold leading-none text-slate-50">
+          <BrandIcon size={44} />
+          {t("common.appName")}
+        </h1>
+        <form className="space-y-3 border-t border-bg-3 pt-4" onSubmit={submit}>
+          <label className="block space-y-1 text-xs text-slate-400">
+            <span>{t("common.username")}</span>
+            <Input name="username" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required autoFocus />
+          </label>
+          <label className="block space-y-1 text-xs text-slate-400">
+            <span>{t("common.password")}</span>
+            <Input name="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          </label>
+          <ErrorText error={login.error} />
+          <Button type="submit" className="w-full" disabled={login.isPending} data-testid="login-submit">
+            {t("common.signIn")}
+          </Button>
+        </form>
+      </div>
     </div>
   );
 }

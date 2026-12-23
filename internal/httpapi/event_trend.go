@@ -17,7 +17,7 @@ import (
 
 // RC.4 E1/E4: the Ping history of the event screen's ISP gateway probes and
 // game servers. Like the seat trend it is a projection read (the event
-// view, its fullscreen and the Kiosk): series are keyed by screen slot
+// view, its fullscreen and the big screen): series are keyed by screen slot
 // (line / server order of the event_wan projection) and carry points only,
 // never a key, address or target name.
 

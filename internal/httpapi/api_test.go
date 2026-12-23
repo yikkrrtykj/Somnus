@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -210,6 +211,9 @@ func TestRoutesMatchOpenAPI(t *testing.T) {
 		if public := len(op.Security) == 0; public != (r.Scope == httpapi.ScopePublic) {
 			t.Errorf("%s: OpenAPI security and route scope disagree", key)
 		}
+		if optional := slices.ContainsFunc(op.Security, func(m map[string][]string) bool { return len(m) == 0 }); optional != r.Open {
+			t.Errorf("%s: OpenAPI says a session is optional: %v, route open: %v", key, optional, r.Open)
+		}
 		delete(documented, key)
 	}
 	for key := range documented {
@@ -272,7 +276,7 @@ func setupWith(t *testing.T, adjust func(*httpapi.Deps)) *env {
 	store := testutil.Store(t)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	authService, err := auth.NewService(store, auth.Options{IdleTimeout: time.Hour, AbsoluteTimeout: 12 * time.Hour,
-		KioskMaxTTL: 24 * time.Hour, KioskSessionTTL: time.Hour, MaxFailures: 5, Lockout: time.Minute, PasswordIterations: 1000})
+		MaxFailures: 5, Lockout: time.Minute, PasswordIterations: 1000})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -420,7 +424,7 @@ func TestUnauthenticatedAndURLCredentialsAreRejected(t *testing.T) {
 	anon := &client{env: e}
 	anon.do("GET", "/healthz", nil, 200)
 	anon.do("GET", "/readyz", nil, 200)
-	for _, path := range []string{"/api/v2/workspaces", "/api/v2/workspaces/demo/devices", "/api/v2/workspaces/demo/projections/bigscreen", "/api/v2/system/audit"} {
+	for _, path := range []string{"/api/v2/auth/session", "/api/v2/workspaces/demo/devices", "/api/v2/workspaces/demo/snapshot", "/api/v2/system/audit"} {
 		anon.do("GET", path, nil, 401)
 	}
 	anon.do("GET", "/api/v2/workspaces/demo/devices?token=abc", nil, 400)
@@ -429,14 +433,15 @@ func TestUnauthenticatedAndURLCredentialsAreRejected(t *testing.T) {
 	anon.do("POST", "/api/v2/auth/login", map[string]string{"username": "viewer", "password": "wrong password value"}, 401)
 	anon.do("POST", "/api/v2/auth/login", map[string]any{"username": "viewer", "password": "x", "extra": 1}, 400)
 	anon.bearer = "not-a-session"
-	anon.do("GET", "/api/v2/workspaces", nil, 401)
+	anon.do("GET", "/api/v2/workspaces/demo/devices", nil, 401)
 }
 
 func TestViewerScopeAndFieldLevelAuthorisation(t *testing.T) {
 	e := setup(t)
 	viewer := e.login("viewer")
 	workspaces := list(viewer.do("GET", "/api/v2/workspaces", nil, 200))
-	if len(workspaces) != 1 || workspaces[0].(map[string]any)["id"] != "demo" {
+	// Every running Workspace can be watched; only its own opens further.
+	if len(workspaces) != 2 {
 		t.Fatalf("viewer sees workspaces %v", workspaces)
 	}
 	detail := data(viewer.do("GET", "/api/v2/workspaces/demo", nil, 200))
@@ -458,7 +463,7 @@ func TestViewerScopeAndFieldLevelAuthorisation(t *testing.T) {
 	}
 	viewer.do("GET", "/api/v2/workspaces/demo/identity-reviews", nil, 403)
 	viewer.do("GET", "/api/v2/system/audit", nil, 403)
-	viewer.do("POST", "/api/v2/workspaces/demo/kiosk-credentials", map[string]int{"ttl_seconds": 60}, 403, "X-CSRF-Token", viewer.csrf)
+	viewer.do("POST", "/api/v2/workspaces/demo/ping/custom", map[string]any{}, 403, "X-CSRF-Token", viewer.csrf)
 	// Other workspaces look absent.
 	viewer.do("GET", "/api/v2/workspaces/other", nil, 404)
 	viewer.do("GET", "/api/v2/workspaces/other/devices", nil, 404)
@@ -485,7 +490,7 @@ func TestViewerScopeAndFieldLevelAuthorisation(t *testing.T) {
 	viewer.do("GET", "/api/v2/workspaces/demo/bindings", nil, 200)
 }
 
-func TestOperatorKioskAndCSRF(t *testing.T) {
+func TestOperatorBigscreenAndCSRF(t *testing.T) {
 	e := setup(t)
 	op := e.login("oper")
 	devices := list(op.do("GET", "/api/v2/workspaces/demo/devices", nil, 200))
@@ -506,15 +511,15 @@ func TestOperatorKioskAndCSRF(t *testing.T) {
 	}
 	op.do("GET", "/api/v2/workspaces/other", nil, 404)
 	// Cookie writes need the CSRF token and a same-origin Origin.
-	op.do("POST", "/api/v2/workspaces/demo/kiosk-credentials", map[string]int{"ttl_seconds": 3600}, 403)
-	op.do("POST", "/api/v2/workspaces/demo/kiosk-credentials", map[string]int{"ttl_seconds": 3600}, 403, "X-CSRF-Token", "forged")
-	op.do("POST", "/api/v2/workspaces/demo/kiosk-credentials", map[string]int{"ttl_seconds": 3600}, 403,
-		"X-CSRF-Token", op.csrf, "Origin", "https://evil.example")
-	cred := data(op.do("POST", "/api/v2/workspaces/demo/kiosk-credentials", map[string]int{"ttl_seconds": 3600}, 201, "X-CSRF-Token", op.csrf))
-	token := cred["token"].(string)
+	const prefs = "/api/v2/me/preferences"
+	zh := map[string]string{"language": "zh-CN"}
+	op.do("PUT", prefs, zh, 403)
+	op.do("PUT", prefs, zh, 403, "X-CSRF-Token", "forged")
+	op.do("PUT", prefs, zh, 403, "X-CSRF-Token", op.csrf, "Origin", "https://evil.example")
+	op.do("PUT", prefs, zh, 200, "X-CSRF-Token", op.csrf)
 
+	// The big screen needs no session and shows no address or device.
 	tv := &client{env: e}
-	tv.do("POST", "/api/v2/auth/kiosk", map[string]string{"token": token}, 200)
 	screen := data(tv.do("GET", "/api/v2/workspaces/demo/projections/bigscreen", nil, 200))
 	raw, _ := json.Marshal(screen)
 	for _, forbidden := range []string{"192.0.2.", "FOCDEMO", "core-1", "stage-b", "02:00:5e"} {
@@ -525,22 +530,16 @@ func TestOperatorKioskAndCSRF(t *testing.T) {
 	if screen["workspace_name"] != "Synthetic Demo Event" || screen["stage_layout"] != "tournament-64-233" {
 		t.Fatalf("bigscreen: %s", raw)
 	}
-	tv.do("GET", "/api/v2/workspaces/demo/devices", nil, 403)
-	tv.do("GET", "/api/v2/workspaces/demo/snapshot", nil, 403)
-	tv.do("GET", "/api/v2/workspaces", nil, 403)
-	tv.do("GET", "/api/v2/workspaces/other/projections/bigscreen", nil, 404)
-	// The kiosk credential itself is not a bearer session.
-	(&client{env: e, bearer: token}).do("GET", "/api/v2/workspaces/demo/projections/bigscreen", nil, 401)
-	// Revocation ends the TV session.
-	op.do("DELETE", "/api/v2/workspaces/demo/kiosk-credentials/"+cred["id"].(string), nil, 204, "X-CSRF-Token", op.csrf)
-	tv.do("GET", "/api/v2/workspaces/demo/projections/bigscreen", nil, 401)
+	tv.do("GET", "/api/v2/workspaces/demo/devices", nil, 401)
+	tv.do("GET", "/api/v2/workspaces/demo/snapshot", nil, 401)
+	tv.do("GET", "/api/v2/workspaces/nowhere/projections/bigscreen", nil, 404)
 
 	// Bearer sessions carry no ambient credential, so no CSRF token is needed.
 	session, err := e.auth.Login(ctx, "oper", "correct horse battery", "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	(&client{env: e, bearer: session.Token}).do("POST", "/api/v2/workspaces/demo/kiosk-credentials", map[string]int{"ttl_seconds": 60}, 201)
+	(&client{env: e, bearer: session.Token}).do("PUT", prefs, zh, 200)
 	// Logout revokes.
 	op.do("POST", "/api/v2/auth/logout", nil, 204, "X-CSRF-Token", op.csrf)
 	op.do("GET", "/api/v2/auth/session", nil, 401)

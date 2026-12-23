@@ -97,7 +97,7 @@ V2.0-C / V2.0-D 已合并：C（[#178](https://github.com/yikkrrtykj/monitor-aut
   6. 任意端口当前状态、速率、错误及丢弃指标在 C/D 集成前补齐；
   7. 中英文国际化基础（[Frontend Contract 4.4](FRONTEND-CONTRACT.md)）。
 - 字段为 `unknown` / N/A / null 时按“无可信来源”展示，不得以 0 或上一值填充。
-- 不得使用 URL 令牌或查询参数打开 SSE；Kiosk 只消费 `tournament`；无身份值权限的读者只见脱敏令牌。
+- 不得使用 URL 令牌或查询参数打开 SSE；赛事大屏只消费 `tournament`、`event_wan` 与 `stage`；无身份值权限的读者只见脱敏令牌。
 - 保留延期与约束：#104 现场证据；真实厂商、Stack、Module、SNMPv3、CDP 能力；真实采集标签及选手终端 RTT 对比；快速重启观测延迟、ABA、Prometheus 消费延迟；SSE 单个变异测试覆盖缺口；V2 AP 自动目标发布继续关闭；全局样本预算不等于进程内存硬上限；D1–D5 OPEN；WAL、备份容量、恢复目录、swap、core dump 等既有约束。
 - C 入口前提：PR #175 已合并、B 阶段已批准带延期退出、CI 分层工程优化独立完成，**仍须 Owner 正式授权后方可启动 V2.0-C**。
 

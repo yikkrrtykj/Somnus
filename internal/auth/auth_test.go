@@ -9,7 +9,6 @@ import (
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
 	_ "modernc.org/sqlite"
 )
@@ -28,7 +27,7 @@ func newService(t *testing.T) (*auth.Service, *clock, func(string)) {
 	testutil.Workspace(t, s, "ws-b")
 	c := &clock{t: testutil.Clock(0)}
 	svc, err := auth.NewService(s, auth.Options{IdleTimeout: 30 * time.Minute, AbsoluteTimeout: 12 * time.Hour,
-		KioskMaxTTL: 24 * time.Hour, KioskSessionTTL: time.Hour, MaxFailures: 3, Lockout: 15 * time.Minute,
+		MaxFailures: 3, Lockout: 15 * time.Minute,
 		PasswordIterations: 1000, Now: c.now})
 	if err != nil {
 		t.Fatal(err)
@@ -71,9 +70,10 @@ func TestRBACMatrixDefaultDeny(t *testing.T) {
 	admin := auth.Principal{ID: "a", Kind: "user", Bindings: []auth.Binding{{Role: auth.RoleAdmin}}}
 	operator := auth.Principal{ID: "o", Kind: "user", Bindings: []auth.Binding{{Role: auth.RoleOperator, Workspace: "ws-a"}}}
 	viewer := auth.Principal{ID: "v", Kind: "user", Bindings: []auth.Binding{{Role: auth.RoleViewer, Workspace: "ws-a"}}}
-	kiosk := auth.Principal{ID: "k", Kind: "kiosk", Bindings: []auth.Binding{{Role: auth.RoleKiosk, Workspace: "ws-a"}}}
-	// A kiosk principal that somehow holds a viewer binding still gets kiosk rights only.
-	forged := auth.Principal{ID: "f", Kind: "kiosk", Bindings: []auth.Binding{{Role: auth.RoleViewer, Workspace: "ws-a"}, {Role: auth.RoleAdmin}}}
+	visitor := auth.Visitor()
+	// Whatever is written into it, a visitor only looks.
+	forged := auth.Visitor()
+	forged.Bindings = []auth.Binding{{Role: auth.RoleOperator, Workspace: "ws-a"}, {Role: auth.RoleAdmin}}
 	anonymous := auth.Principal{}
 	cases := []struct {
 		p      auth.Principal
@@ -84,7 +84,6 @@ func TestRBACMatrixDefaultDeny(t *testing.T) {
 		{admin, auth.ActionBackupRestore, "", true},
 		{admin, auth.ActionInventoryRead, "ws-b", true},
 		{operator, auth.ActionIdentityValuesRead, "ws-a", true},
-		{operator, auth.ActionKioskManage, "ws-a", true},
 		{operator, auth.ActionInventoryRead, "ws-b", false},
 		{operator, auth.ActionAuditRead, "", false},
 		{operator, auth.ActionBackupCreate, "ws-a", false},
@@ -93,11 +92,18 @@ func TestRBACMatrixDefaultDeny(t *testing.T) {
 		{viewer, auth.ActionIdentityValuesRead, "ws-a", false},
 		{viewer, auth.ActionReviewRead, "ws-a", false},
 		{viewer, auth.ActionConfigWrite, "ws-a", false},
-		{viewer, auth.ActionKioskManage, "ws-a", false},
-		{kiosk, auth.ActionProjectionRead, "ws-a", true},
-		{kiosk, auth.ActionProjectionRead, "ws-b", false},
-		{kiosk, auth.ActionInventoryRead, "ws-a", false},
-		{kiosk, auth.ActionSnapshotRead, "ws-a", false},
+		{visitor, auth.ActionProjectionRead, "ws-a", true},
+		{visitor, auth.ActionSnapshotRead, "ws-b", true},
+		{visitor, auth.ActionMetricsRead, "ws-a", true},
+		{visitor, auth.ActionMetricsRead, "", false},
+		{visitor, auth.ActionInventoryRead, "ws-a", false},
+		{visitor, auth.ActionIdentityValuesRead, "ws-a", false},
+		{visitor, auth.ActionReviewRead, "ws-a", false},
+		{visitor, auth.ActionReviewResolve, "ws-a", false},
+		{visitor, auth.ActionConfigWrite, "ws-a", false},
+		{visitor, auth.ActionDiagnosticsRun, "ws-a", false},
+		{visitor, auth.ActionWorkspaceManage, "ws-a", false},
+		{forged, auth.ActionConfigWrite, "ws-a", false},
 		{forged, auth.ActionInventoryRead, "ws-a", false},
 		{forged, auth.ActionAuditRead, "", false},
 		{anonymous, auth.ActionProjectionRead, "ws-a", false},
@@ -189,62 +195,6 @@ func TestGrantAndDisableRevokeExistingSessions(t *testing.T) {
 	}
 }
 
-func TestKioskCredentialLifecycle(t *testing.T) {
-	svc, c, _ := newService(t)
-	user(t, svc, "oper", auth.RoleOperator, "ws-a")
-	user(t, svc, "viewer", auth.RoleViewer, "ws-a")
-	opSession, _ := svc.Login(ctx, "oper", "correct horse battery", "c")
-	op, _ := svc.Authenticate(ctx, opSession.Token)
-	viewerSession, _ := svc.Login(ctx, "viewer", "correct horse battery", "c")
-	viewer, _ := svc.Authenticate(ctx, viewerSession.Token)
-
-	if _, err := svc.IssueKiosk(ctx, viewer, "ws-a", auth.KioskRequest{TTL: time.Hour}); !apperr.Is(err, apperr.CodeForbidden) {
-		t.Fatalf("viewer issued kiosk credential: %v", err)
-	}
-	if _, err := svc.IssueKiosk(ctx, op, "ws-b", auth.KioskRequest{TTL: time.Hour}); !apperr.Is(err, apperr.CodeForbidden) {
-		t.Fatalf("operator issued kiosk for another workspace: %v", err)
-	}
-	if _, err := svc.IssueKiosk(ctx, op, "ws-a", auth.KioskRequest{TTL: 48 * time.Hour}); !apperr.Is(err, apperr.CodeBadRequest) {
-		t.Fatalf("over-long kiosk ttl accepted: %v", err)
-	}
-	cred, err := svc.IssueKiosk(ctx, op, "ws-a", auth.KioskRequest{TTL: 2 * time.Hour})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.Authenticate(ctx, cred.Token); err == nil {
-		t.Fatal("a kiosk credential must not work as a session token")
-	}
-	kioskSession, err := svc.ExchangeKiosk(ctx, cred.Token, "tv-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	k, err := svc.Authenticate(ctx, kioskSession.Token)
-	if err != nil || k.Kind != "kiosk" || !k.Can(auth.ActionProjectionRead, "ws-a") || k.Can(auth.ActionInventoryRead, "ws-a") {
-		t.Fatalf("kiosk principal: %+v %v", k, err)
-	}
-	// Session lifetime never outlives the credential.
-	if kioskSession.ExpiresAt.After(cred.ExpiresAt) {
-		t.Fatal("kiosk session outlives its credential")
-	}
-	if err := svc.RevokeKiosk(ctx, op, "ws-b", cred.ID); err == nil {
-		t.Fatal("revoked through another workspace path")
-	}
-	if err := svc.RevokeKiosk(ctx, op, "ws-a", cred.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.Authenticate(ctx, kioskSession.Token); err == nil {
-		t.Fatal("revoking a kiosk credential must end its sessions")
-	}
-	if _, err := svc.ExchangeKiosk(ctx, cred.Token, "tv-1"); err == nil {
-		t.Fatal("revoked kiosk credential exchanged")
-	}
-	expiring, _ := svc.IssueKiosk(ctx, op, "ws-a", auth.KioskRequest{TTL: time.Hour})
-	c.advance(61 * time.Minute)
-	if _, err := svc.ExchangeKiosk(ctx, expiring.Token, "tv-2"); err == nil {
-		t.Fatal("expired kiosk credential exchanged")
-	}
-}
-
 func TestAuditChainDetectsTamperingAndRedactsSecrets(t *testing.T) {
 	svc, _, tamper := newService(t)
 	user(t, svc, "dave", auth.RoleViewer, "ws-a")
@@ -270,47 +220,6 @@ func TestAuditChainDetectsTamperingAndRedactsSecrets(t *testing.T) {
 	tamper(`UPDATE audit_log SET result='success' WHERE seq=3 AND result='failure'`)
 	if _, err := svc.VerifyAuditChain(ctx); !apperr.Is(err, apperr.CodeIntegrity) || !strings.Contains(err.Error(), "seq 3") {
 		t.Fatalf("tampering not detected: %v", err)
-	}
-}
-
-// A screen opened at nine in the morning still works at midnight and until
-// its link runs out, with the shipped defaults and even when it was asleep.
-func TestKioskSessionLastsAsLongAsItsCredential(t *testing.T) {
-	st := testutil.Store(t)
-	testutil.Workspace(t, st, "ws-a")
-	c := &clock{t: testutil.Clock(0)}
-	d := config.Default()
-	svc, err := auth.NewService(st, auth.Options{IdleTimeout: d.SessionIdleTimeout.D(), AbsoluteTimeout: d.SessionAbsoluteTimeout.D(),
-		KioskMaxTTL: d.KioskMaxTTL.D(), KioskSessionTTL: d.KioskSessionTTL.D(), MaxFailures: 3, Lockout: time.Minute, PasswordIterations: 1000, Now: c.now})
-	if err != nil {
-		t.Fatal(err)
-	}
-	user(t, svc, "admin1", auth.RoleAdmin, "")
-	as, err := svc.Login(ctx, "admin1", "correct horse battery", "c")
-	if err != nil {
-		t.Fatal(err)
-	}
-	admin, err := svc.Authenticate(ctx, as.Token)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cred, err := svc.IssueKiosk(ctx, admin, "ws-a", auth.KioskRequest{TTL: 3 * 24 * time.Hour})
-	if err != nil {
-		t.Fatal(err)
-	}
-	screen, err := svc.ExchangeKiosk(ctx, cred.Token, "tv")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, d := range []time.Duration{time.Minute, 13 * time.Hour, 40 * time.Hour, 18*time.Hour + 50*time.Minute} {
-		c.advance(d)
-		if _, err := svc.Authenticate(ctx, screen.Token); err != nil {
-			t.Fatalf("screen refused %s after it was opened: %v", c.t.Sub(testutil.Clock(0)), err)
-		}
-	}
-	c.advance(10 * time.Minute)
-	if _, err := svc.Authenticate(ctx, screen.Token); err == nil {
-		t.Fatal("screen outlived its credential")
 	}
 }
 

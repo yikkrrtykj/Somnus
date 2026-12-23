@@ -7,7 +7,7 @@ import { VB_PROM_PORT, type Mode } from "./scenario-prom";
 // UI-R3 (Issue #199): qualification of the UI-R2 product screens on the
 // real binary and the real frontend build (never the design prototype).
 // Every capture records measurable facts next to its screenshot: overflow,
-// clipped text, full IP coverage, Kiosk boundary and chart proportions.
+// clipped text, full IP coverage, what everybody may see and chart proportions.
 // Output goes to VB_OUT (outside the repository).
 
 const OUT = process.env.VB_OUT ?? "/tmp/monitor-visual-baseline";
@@ -39,7 +39,7 @@ async function open(browser: Browser, size: Size, lang: Lang, user = "admin") {
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(m.text().slice(0, 300));
   });
-  await page.goto("/#/infra");
+  await page.goto("/#/admin");
   await page.locator('input[name="username"]').fill(user);
   await page.locator('input[name="password"]').fill(PASSWORD);
   const prefs = page.waitForResponse((r) => r.url().endsWith("/api/v2/me/preferences") && r.request().method() === "GET");
@@ -51,11 +51,6 @@ async function open(browser: Browser, size: Size, lang: Lang, user = "admin") {
   // The unauthenticated probe before sign-in answers 401 by design.
   errors.length = 0;
   return { ctx, page, errors };
-}
-
-async function kioskToken(page: Page): Promise<string> {
-  const r = await page.request.post(`/api/v2/workspaces/demo/kiosk-credentials`, { data: { ttl_seconds: 3600 }, headers: { "X-CSRF-Token": await csrf(page) } });
-  return ((await r.json()) as { data: { token: string } }).data.token;
 }
 
 async function setMode(m: Mode) {
@@ -133,7 +128,7 @@ for (const st of STAGES) {
       for (const lang of (size === "1080p" ? ["zh-CN", "en-US"] : ["zh-CN"]) as Lang[]) {
         const c = await open(browser, size, lang);
         for (const [view, route] of [
-          ["screen", "/#/screen/tournament?ws=demo"],
+          ["screen", "/#/event"],
           ["event", "/#/event"],
         ] as const) {
           if (view === "event" && size !== "1080p" && size !== "mobile") continue;
@@ -155,21 +150,18 @@ for (const st of STAGES) {
         }
         await c.ctx.close();
       }
-      // Kiosk: no address, no link, no configuration entry.
+      // Without an account: no address, no link, no configuration entry.
       if (size === "1080p" || size === "4k") {
-        const admin = await open(browser, size, "zh-CN");
-        const token = await kioskToken(admin.page);
-        await admin.ctx.close();
         const k = await browser.newContext({ locale: "zh-CN", viewport: SIZES[size], deviceScaleFactor: 1, timezoneId: "Asia/Shanghai" });
         const page = await k.newPage();
-        await page.goto(`/#kiosk=${token}`);
+        await page.goto("/event?ws=demo");
         await expect(page.getByTestId("tournament-screen")).toHaveAttribute("data-seats", "valid", { timeout: 30_000 });
         await page.waitForTimeout(3000);
         const f = await screenFacts(page);
         const body = await page.content();
-        const file = `${st.id}/kiosk__${size}__zh-CN.png`;
+        const file = `${st.id}/anon__${size}__zh-CN.png`;
         await page.screenshot({ path: join(SHOTS, file) });
-        record({ stage: st.id, view: "kiosk", size, lang: "zh-CN", user: "kiosk", bound, file, ...f, ipInHtml: /10\.99\.\d+\.\d+/.test(body) });
+        record({ stage: st.id, view: "anon", size, lang: "zh-CN", user: "anon", bound, file, ...f, ipInHtml: /10\.99\.\d+\.\d+/.test(body) });
         expect(f.ips).toBe(0);
         expect(f.links).toBe(0);
         expect(/10\.99\.\d+\.\d+/.test(body)).toBe(false);
@@ -188,7 +180,7 @@ test("event screen: source down, stale and recovery", async ({ browser }) => {
   const c = await open(browser, "1080p", "zh-CN");
   for (const m of ["down", "stale", "normal"] as Mode[]) {
     await setMode(m);
-    await c.page.goto("/#/screen/tournament?ws=demo");
+    await c.page.goto("/#/event");
     await c.page.waitForTimeout(m === "normal" ? 20_000 : 25_000);
     const f = await screenFacts(c.page);
     const src = await c.page.getByTestId("screen-source").getAttribute("data-source").catch(() => null);

@@ -277,6 +277,9 @@ func (p *Published) Inspect(id string, identityValues bool) (json.RawMessage, bo
 	}
 	in.History = []HistoryLink{{Template: "device_scrape_up", Path: metricPath("device_scrape_up", p.Workspace, id, "")}}
 	for _, t := range in.Ping {
+		if !identityValues { // before it is escaped: an escaped address is not recognised
+			t.Key = infra.RedactString(t.Key, p.redactKey)
+		}
 		in.History = append(in.History, HistoryLink{Template: "ping_history",
 			Path: "/api/v2/workspaces/" + url.PathEscape(p.Workspace) + "/ping/history?" + url.Values{"target": {t.Key}, "range": {"1h"}}.Encode()})
 	}

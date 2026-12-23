@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Bell, ChevronDown, MonitorUp } from "lucide-react";
-import { ScreenLinks } from "@/components/ScreenLinks";
-import { roleFor, useSession } from "@/lib/session";
+import { SCREENS, SCREEN_LABEL, screenHref } from "@/lib/screen";
 import { useAlerts } from "@/live/alerts";
 import { cn } from "@/lib/utils";
 
@@ -26,19 +25,12 @@ export function AlertsEntry({ ws, onOpen }: { ws?: string; onOpen: () => void })
   );
 }
 
-const SCREENS = [
-  ["tournament", "proto.event.openTournament"],
-  ["infra", "proto.event.openInfra"],
-  ["ping", "proto.event.openPing"],
-] as const;
-
 // The fullscreen screens open in a new tab, so the console stays where it is
-// and the tab can be dragged to the display.
-export function ScreensEntry({ ws }: { ws?: string }) {
+// and the tab can be dragged to the display. Their address stands beside
+// the name: it is what is typed on another computer.
+export function ScreensEntry({ ws, events }: { ws?: string; events: number }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [links, setLinks] = useState(false);
-  const role = roleFor(useSession().data, ws);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -63,36 +55,23 @@ export function ScreensEntry({ ws }: { ws?: string }) {
         <ChevronDown className="h-3.5 w-3.5 opacity-60" aria-hidden />
       </button>
       {open ? (
-        <div className="absolute left-0 top-full z-50 mt-1 min-w-full rounded border border-bg-3 bg-bg-2 p-1 text-sm shadow-lg">
-          {SCREENS.map(([kind, label]) => (
+        <div className="absolute left-0 top-full z-50 mt-1 min-w-full min-[1800px]:left-auto min-[1800px]:right-0 rounded border border-bg-3 bg-bg-2 p-1 text-sm shadow-lg">
+          {SCREENS.map((kind) => (
             <a
               key={kind}
-              href={`#/screen/${kind}${ws ? `?ws=${encodeURIComponent(ws)}` : ""}`}
+              href={screenHref(kind, ws, events)}
               target="_blank"
               rel="noopener"
               onClick={() => setOpen(false)}
               data-testid={`top-screen-${kind}`}
-              className="block whitespace-nowrap rounded px-2 py-1.5 text-slate-200 hover:bg-bg-3"
+              className="flex items-baseline justify-between gap-6 whitespace-nowrap rounded px-2 py-1.5 text-slate-200 hover:bg-bg-3"
             >
-              {t(label)}
+              {t(SCREEN_LABEL[kind])}
+              <span className="text-xs text-slate-400">{`${window.location.host}${screenHref(kind, ws, events)}`}</span>
             </a>
           ))}
-          {ws && (role === "admin" || role === "operator") ? (
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                setLinks(true);
-              }}
-              data-testid="top-screen-links"
-              className="mt-1 block w-full whitespace-nowrap border-t border-bg-3 px-2 py-1.5 text-left text-slate-200 hover:bg-bg-3"
-            >
-              {t("screenLinks.open")}
-            </button>
-          ) : null}
         </div>
       ) : null}
-      {ws ? <ScreenLinks key={ws} ws={ws} open={links} onOpenChange={setLinks} /> : null}
     </div>
   );
 }

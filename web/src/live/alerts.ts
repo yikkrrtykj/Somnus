@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { useSignedIn } from "@/lib/session";
 
 // V2.0-E E3: alert events and Feishu notification deliveries. Reading is a
 // metrics read; a test notification is a configuration write (Admin /
@@ -86,10 +87,12 @@ export function useAlerts(ws: string | undefined, limit = 50) {
   });
 }
 
+// Where and when a message was sent is for who is signed in.
 export function useDeliveries(ws: string | undefined) {
+  const signedIn = useSignedIn();
   return useQuery({
     queryKey: ["deliveries", ws],
-    enabled: !!ws,
+    enabled: !!ws && signedIn === true,
     refetchInterval: 5000,
     queryFn: ({ signal }) =>
       api<{ deliveries: NotificationDelivery[]; shadow_mode: boolean }>(

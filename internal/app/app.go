@@ -578,7 +578,6 @@ func (a *App) WALPolicy() storage.WALPolicy {
 func authOptions(cfg config.Config) auth.Options {
 	return auth.Options{
 		IdleTimeout: cfg.SessionIdleTimeout.D(), AbsoluteTimeout: cfg.SessionAbsoluteTimeout.D(),
-		KioskMaxTTL: cfg.KioskMaxTTL.D(), KioskSessionTTL: cfg.KioskSessionTTL.D(),
 		MaxFailures: cfg.LoginMaxFailures, Lockout: cfg.LoginLockout.D(),
 	}
 }
