@@ -157,7 +157,7 @@ test("top bar entries: open alerts and fullscreen screens, on a laptop and a pho
   await expect(m.page.getByTestId("top-screens")).toHaveCount(0);
   await m.page.getByTestId("nav-menu").click();
   await m.page.getByTestId("top-screens").click();
-  await expect(m.page.getByTestId("top-screen-tournament")).toBeVisible();
+  await expect(m.page.getByTestId("top-screen-event")).toBeVisible();
   await noOverflow(m.page, false);
   await m.ctx.close();
 });

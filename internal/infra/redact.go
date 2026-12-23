@@ -196,13 +196,12 @@ func redactIdentity(s string, key []byte, idKey bool) string {
 	return s
 }
 
-var carrierNAT = netip.MustParsePrefix("100.64.0.0/10")
-
 // ownNetwork reports an address that means nothing outside the network it
-// is used in. A link-local IPv6 address is not one: it is made of the MAC.
+// is used in. A link-local IPv6 address is not one: it is made of the MAC;
+// nor is 100.64.0.0/10: a line gets it from its provider.
 func ownNetwork(a netip.Addr) bool {
 	a = a.Unmap()
-	return a.IsPrivate() || a.IsLoopback() || a.Is4() && (a.IsLinkLocalUnicast() || carrierNAT.Contains(a))
+	return a.IsPrivate() || a.IsLoopback() || a.Is4() && a.IsLinkLocalUnicast()
 }
 
 // hexRun is the longest run of hex digits in s.

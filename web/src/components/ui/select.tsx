@@ -23,7 +23,7 @@ export function Select({
       <SelectPrimitive.Trigger
         aria-label={label}
         data-testid={testId}
-        className={cn("inline-flex h-8 min-w-[7rem] items-center justify-between gap-2 rounded border border-bg-3 bg-bg-1 px-2 text-sm text-slate-200", className)}
+        className={cn("inline-flex h-8 min-w-[7rem] items-center justify-between gap-2 rounded border border-bg-3 bg-bg-1 px-2 text-sm text-slate-200 [&>span:first-child]:truncate", className)}
       >
         <SelectPrimitive.Value />
         <SelectPrimitive.Icon>

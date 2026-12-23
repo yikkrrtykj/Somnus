@@ -146,6 +146,8 @@ test("watching needs no account: every page and screen opens; the configuration 
   expect((await page.request.get("/api/v2/workspaces/demo/config")).status()).toBe(401);
 
   await page.getByTestId("top-admin").click();
+  // The form of the tool before has gone, too.
+  await expect(page.getByTestId("view-diagnostics")).toHaveCount(0);
   await page.locator('input[name="username"]').fill("oper");
   await page.locator('input[name="password"]').fill(PASSWORD);
   await page.getByTestId("login-submit").click();

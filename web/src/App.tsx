@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Activity, Gauge, LogOut, Menu, Network, Radar, Shield, Stethoscope, Trophy, X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -154,12 +154,34 @@ function Shell() {
   // (success or failure): choosing the first Workspace before the
   // preference arrives would override it.
   const settled = !signedIn || prefs.isFetched;
+  // Everybody sees every running Workspace; an account starts with one it
+  // has a part in.
+  const own = useCallback((list: Workspace[]) => list.find((w) => roleFor(session.data, w.id)), [session.data]);
   useEffect(() => {
     if (!workspaces.data?.length || !settled) return;
-    if (ws && workspaces.data.some((w) => w.id === ws)) return;
+    // Signing out may leave one that only the account could see.
+    if (ws && (signedIn || workspaces.data.some((w) => w.id === ws))) return;
     const stored = signedIn ? prefs.data?.current_workspace : visitorWorkspace();
-    setWs(workspaces.data.find((w) => w.id === stored)?.id ?? workspaces.data[0]?.id);
-  }, [workspaces.data, prefs.data, settled, signedIn, ws]);
+    setWs((workspaces.data.find((w) => w.id === stored) ?? own(workspaces.data) ?? workspaces.data[0])?.id);
+  }, [workspaces.data, prefs.data, settled, signedIn, ws, own]);
+  // Signing in on the page goes to the account's own Workspace, unless one
+  // was picked before: that is the one this is about, and the account
+  // keeps it.
+  const picked = useRef(false);
+  const adopted = useRef(signedIn);
+  useEffect(() => {
+    if (!signedIn) adopted.current = false;
+    else if (!adopted.current && prefs.isFetched && workspaces.data) {
+      adopted.current = true;
+      const stored = workspaces.data.find((w) => w.id === prefs.data?.current_workspace)?.id;
+      const theirs = roleFor(session.data, ws) ? ws : own(workspaces.data)?.id;
+      if (ws && stored !== ws) {
+        if (picked.current) setPrefs.mutate({ current_workspace: ws });
+        else if (stored ?? theirs) setWs(stored ?? theirs);
+      }
+      picked.current = false;
+    }
+  }, [signedIn, session.data, own, prefs.isFetched, prefs.data, workspaces.data, ws, setPrefs]);
 
   // A big screen opened in this browser starts with the same one.
   useEffect(() => {
@@ -212,6 +234,7 @@ function Shell() {
   };
   const remember = (id: string) => {
     if (signedIn) setPrefs.mutate({ current_workspace: id });
+    else picked.current = true;
   };
   const changeWs = (id: string) =>
     guarded(() => {
@@ -280,7 +303,7 @@ function Shell() {
           <div className="flex items-center gap-2 px-3 py-1.5">
             <span className="flex items-center gap-2 pr-1 font-semibold text-slate-50" data-testid="brand" title={t("common.appName")}>
               <BrandIcon size={22} />
-              <span className="hidden sm:inline">{t("common.appName")}</span>
+              <span className="hidden text-lg leading-none sm:inline">{t("common.appName")}</span>
             </span>
             {!wide ? (
               <button type="button" className="inline-flex h-8 w-8 items-center justify-center rounded text-slate-300 hover:bg-bg-2" onClick={() => setMenu((m) => !m)} aria-label={t("proto.nav.menu")} aria-expanded={menu} data-testid="nav-menu">
@@ -288,12 +311,12 @@ function Shell() {
               </button>
             ) : null}
             {workspaces.data && workspaces.data.length > 0 && ws ? (
-              <Select testId="workspace-select" label={t("common.selectWorkspace")} value={ws} onValueChange={changeWs} className="border-transparent" options={workspaces.data.map((w) => ({ value: w.id, label: w.name || w.id }))} />
+              <Select testId="workspace-select" label={t("common.selectWorkspace")} value={ws} onValueChange={changeWs} className="min-w-[5rem] border-transparent" options={workspaces.data.map((w) => ({ value: w.id, label: w.name || w.id }))} />
             ) : (
               <span className="text-xs text-slate-400">{workspaces.isLoading ? t("common.loading") : t("common.noWorkspaces")}</span>
             )}
             {wide ? navButtons : null}
-            <div className="ml-auto flex min-w-0 items-center gap-2">
+            <div className="ml-auto flex min-w-0 items-center gap-2 max-sm:shrink-0">
               {oneRow && timeVisible ? <TimePicker /> : null}
               {oneRow ? (
                 <>
@@ -301,7 +324,7 @@ function Shell() {
                   {pages}
                 </>
               ) : null}
-              <Select testId="language-select" label={t("common.language")} value={i18n.language} onValueChange={changeLanguage} className="min-w-[5.5rem] border-transparent" options={LANGUAGES.map((l: Language) => ({ value: l, label: t(`common.languages.${l}`) }))} />
+              <Select testId="language-select" label={t("common.language")} value={i18n.language} onValueChange={changeLanguage} className="min-w-[5.5rem] border-transparent max-sm:min-w-0" options={LANGUAGES.map((l: Language) => ({ value: l, label: t(`common.languages.${l}`) }))} />
               {role ? (
                 <span className="hidden sm:inline-flex">
                   <Badge testId="role-badge">{t(`common.roles.${role}` as "common.roles.viewer")}</Badge>
