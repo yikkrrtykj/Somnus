@@ -31,6 +31,7 @@ export interface WanLine {
   role: string;
   state: string;
   state_reason?: string; // why an unbound line has no interface
+  metric_name?: string;
   metric_target?: string;
   metric_ifindex?: number;
   device_id?: string;
@@ -197,6 +198,25 @@ export interface PingView {
 // A firewall or ISP gateway that is pinged by itself and has never answered
 // (the server decides): not down, some never answer by design.
 export const neverAnswered = (x?: { reason?: string } | null): boolean => x?.reason === "never_answered";
+
+// A line works when its gateway answers; one whose gateway answers no ping,
+// or that has none, when its traffic is read.
+export function lineReach(l: Pick<WanLine, "probe" | "in" | "out">): string {
+  if (l.probe && l.probe !== "none" && l.probe !== "unknown") return l.probe;
+  return l.in.validity === "valid" || l.out.validity === "valid" ? "up" : "unknown";
+}
+
+// The firewall interface a line is on, by the name on the device: found by
+// the line's name on it or by its address.
+export function lineInterface(l: Pick<WanLine, "metric_name" | "metric_target" | "wan_ip" | "state">, discovery: InfraSnapshot["discovery"]): string | undefined {
+  if (l.state === "unbound") return undefined;
+  const list = discovery?.find((d) => d.target === l.metric_target)?.interfaces ?? [];
+  const one = (fits: (i: WanInterface) => boolean) => {
+    const found = list.filter(fits);
+    return found.length === 1 ? found[0]?.name : undefined;
+  };
+  return one((i) => !!l.metric_name && (i.name === l.metric_name || i.alias === l.metric_name)) ?? one((i) => !!l.wan_ip && i.address?.split("/")[0] === l.wan_ip);
+}
 
 export const verdictState = (s?: string): State =>
   s === "healthy" ? "normal" : s === "degraded" ? "degraded" : s === "down" ? "critical" : s === "stale" ? "stale" : s === "unconfigured" ? "unconfigured" : "unknown";

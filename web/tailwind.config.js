@@ -23,6 +23,9 @@ export default {
           unknown: "#8C8C8C",
           unconfigured: "#9C9C9C",
         },
+        // An address somebody uses, on the DHCP map (only there: elsewhere what
+        // works has no colour).
+        inuse: "#5FA877",
         traffic: { down: "#6FA8DC", up: "#B9AFA0" },
       },
       // Square corners everywhere (round only for state dots).

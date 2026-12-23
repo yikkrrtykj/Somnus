@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { businessGraph, staleLink, type BizDevice, type BizDeviceEdge } from "../src/live/businessTopo";
+import { businessGraph, staleLink, withoutCable, type BizDevice, type BizDeviceEdge } from "../src/live/businessTopo";
 import { NODE_H, NODE_W, portLabelOffsets, portLines, type LabelBox } from "../src/live/topoLayout";
 
 // RC.4 I: the business main chain. Pure rules, no browser.
@@ -159,19 +159,34 @@ test("V1 parity: cables between two devices are one line; a port-channel or seve
 test("server under its switch (V1 parity): located by ARP + edge FDB, drawn one row below with the port; cloud server stays unlinked", () => {
   const devices = [dev("core1", "core"), dev("acc1", "access")];
   const servers = [
-    { id: "s1", name: "GS-1", status: "up", device: "acc1", port: "Gi1/0/24" },
+    { id: "s1", name: "GS-1", status: "up", at: { device: "acc1", port: "p24", name: "Gi1/0/24" } },
     { id: "s2", name: "GS-cloud", status: "up" },
-    { id: "s3", name: "GS-gone", status: "up", device: "missing-switch", port: "Gi1/0/1" },
+    { id: "s3", name: "GS-gone", status: "up", at: { device: "missing-switch", port: "p1", name: "Gi1/0/1" } },
   ];
   const g = businessGraph(devices, [link("e1", "core1", "acc1")], { ...cfg, servers });
   const row = (id: string) => g.nodes.find((n) => n.id === id)?.row;
   expect(row("srv:s1")).toBe((row("acc1") ?? 0) + 1);
-  expect(g.edges.filter((e) => e.target === "srv:s1")).toEqual([{ id: "srv:s1@acc1", source: "acc1", target: "srv:s1", link: "physical", sl: "Gi1/0/24" }]);
+  expect(g.edges.filter((e) => e.target === "srv:s1")).toEqual([{ id: "srv:s1@acc1", source: "acc1", target: "srv:s1", link: "physical", sl: "Gi1/0/24", at: { device: "acc1", port: "p24", name: "Gi1/0/24" } }]);
   // Negative controls: no evidence (cloud) or a switch not in the graph → no link, unlinked row.
   for (const id of ["srv:s2", "srv:s3"]) {
     expect(g.edges.some((e) => e.source === id || e.target === id)).toBe(false);
     expect(g.rows.find((r) => r.row === row(id))?.kind).toBe("unlinked");
   }
+});
+
+test("a firewall learned on a core port has its cable and port; a line names its firewall interface; the member not learned keeps the dashed line", () => {
+  const at = { device: "core1", port: "p1", name: "Te1/1/1" };
+  const g = businessGraph([dev("core1", "core"), dev("acc1", "access"), dev("acc9", "access")], [link("e1", "core1", "acc1")], {
+    isps: [{ id: "l1", name: "ISP-A", status: "up", port: "wan1" }],
+    firewalls: [{ id: "0", name: "fw-a", status: "up", at }, { id: "1", name: "fw-b", status: "up" }],
+    servers: [],
+  });
+  const edge = (a: string, b: string) => g.edges.find((e) => e.source === a && e.target === b);
+  expect(edge("fw:0", "core1")).toMatchObject({ link: "physical", tl: "Te1/1/1", at });
+  expect(edge("fw:1", "core1")?.link).toBe("logical");
+  expect(edge("isp:l1", "fw:0")).toMatchObject({ link: "logical", tl: "wan1" });
+  // Of the switches, only the one no cable was read for is counted.
+  expect(withoutCable(g).map((n) => n.id)).toEqual(["acc9"]);
 });
 
 test("port labels sit at their own device: nearest to it, clear of boxes, names and each other", () => {
@@ -185,7 +200,7 @@ test("port labels sit at their own device: nearest to it, clear of boxes, names 
       link("e5", "core1", "acc4", "Gi1/0/24", "Gi1/0/49"),
       link("e6", "core1", "acc5", "Gi1/0/25", "Gi1/0/49"),
     ],
-    { isps: [], firewalls: [], servers: [{ id: "s1", name: "SRV", status: "up", device: "core1", port: "Gi1/0/30" }] },
+    { isps: [], firewalls: [], servers: [{ id: "s1", name: "SRV", status: "up", at: { device: "core1", port: "p30", name: "Gi1/0/30" } }] },
   );
   const at = (id: string) => g.positions.get(id) as { x: number; y: number };
   const labels = portLabelOffsets(

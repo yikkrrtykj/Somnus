@@ -91,7 +91,6 @@ function WanPanel({ line, gateway }: { line: WanLine; gateway?: Gateway }) {
             unit="bps"
             compact
             yAxis
-            tooltip
             failed={failed}
             failedText={line.state === "unbound" ? en("reason", line.state_reason ?? "unbound") : undefined}
             height={92}

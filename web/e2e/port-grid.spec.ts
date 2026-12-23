@@ -8,8 +8,8 @@ import type { Obj } from "../src/pages/json";
 
 // Pure rules, no browser.
 
-const port = (name: string, kind = "physical", bps?: number): InspectorPort =>
-  ({ id: name, name, kind, state: "present", operational: { status: "up", reason: "" }, live: bps ? { status: "up", capacity_bps: bps, in_bps: null, out_bps: null } : undefined }) as unknown as InspectorPort;
+const port = (name: string, kind = "physical", bps?: number, status = "up"): InspectorPort =>
+  ({ id: name, name, kind, state: "present", operational: { status, reason: "" }, live: bps ? { status, capacity_bps: bps, in_bps: null, out_bps: null } : undefined }) as unknown as InspectorPort;
 
 test("the ports of a switch stand as on its front: odd over even, one block per member, the rest apart", () => {
   const ports = [...Array.from({ length: 48 }, (_, i) => port(`GigabitEthernet1/0/${i + 1}`)), port("TenGigabitEthernet1/1/1"), port("GigabitEthernet2/0/1"), port("Vlan10", "logical"), port("Port-channel1", "lag")];
@@ -22,13 +22,16 @@ test("the ports of a switch stand as on its front: odd over even, one block per 
   expect(g.other.map((p) => p.name)).toEqual(["Port-channel1", "Vlan10"]);
 });
 
-test("a port says what it runs at; one without a link what it is made for", () => {
+test("a port with a link says what it runs at, or what it is made for; one without a link has no speed", () => {
   expect(portSpeed(port("GigabitEthernet1/0/1", "physical", 100e6))).toBe(100e6);
   expect(slowPort(port("GigabitEthernet1/0/1", "physical", 100e6))).toBe(true);
   expect(slowPort(port("FastEthernet0/1", "physical", 100e6))).toBe(false);
   expect(portSpeed(port("FastEthernet0/1"))).toBe(100e6);
   expect(portSpeed(port("GigabitEthernet1/0/1"))).toBe(1e9);
   expect(portSpeed(port("ethernet0/1"))).toBeUndefined();
+  // Cisco reports 10M for a gigabit port with nothing in it.
+  expect(portSpeed(port("GigabitEthernet1/0/2", "physical", 10e6, "down"))).toBeUndefined();
+  expect(portSpeed(port("GigabitEthernet1/0/2", "physical", undefined, "down"))).toBeUndefined();
 });
 
 test("a password that has to be typed again is named with its device, and what changed", () => {

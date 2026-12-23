@@ -34,6 +34,8 @@ export interface BizNode {
   // A configured firewall or member: opens what is known of it, with the
   // ports of the cluster (device), which answer on the shared address only.
   unit?: string;
+  // An ISP line or a configured server: opens what is known of it.
+  item?: boolean;
 }
 
 export interface BizEdge {
@@ -48,6 +50,14 @@ export interface BizEdge {
   // (drawn thick) and each end lists its ports.
   ids?: string[];
   bonded?: boolean;
+  // The switch port a cable without a discovered other end opens.
+  at?: SwitchPort;
+}
+
+export interface SwitchPort {
+  device: string;
+  port: string;
+  name: string;
 }
 
 export interface BizGraph {
@@ -69,11 +79,12 @@ export interface BizDeviceEdge extends LayoutEdge {
   b: { device_id: string; port_name?: string; lag_port_id?: string };
 }
 export interface BizConfigured {
-  isps: { id: string; name: string; status: string }[];
-  firewalls: { id: string; name: string; status: string }[];
-  // device / port: the switch edge port the server is learned on (ARP +
-  // FDB evidence, RC.4 I); absent for a remote or cloud server.
-  servers: { id: string; name: string; status: string; device?: string; port?: string }[];
+  // port: the firewall interface the line is on, by name.
+  isps: { id: string; name: string; status: string; port?: string }[];
+  // at: the switch port the firewall or server is learned on (ARP + FDB
+  // evidence, RC.4 I); absent for a remote or cloud server.
+  firewalls: { id: string; name: string; status: string; at?: SwitchPort }[];
+  servers: { id: string; name: string; status: string; at?: SwitchPort }[];
 }
 
 const kindOf = (d: LayoutNode): BizKind => {
@@ -116,7 +127,7 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
 
   const nodes: BizNode[] = [];
   const edges: BizEdge[] = [];
-  for (const l of cfg.isps) nodes.push({ id: `isp:${l.id}`, name: l.name, kind: "isp", source: "configured", status: l.status, row: 0 });
+  for (const l of cfg.isps) nodes.push({ id: `isp:${l.id}`, name: l.name, kind: "isp", source: "configured", status: l.status, row: 0, item: true });
   const fwDevices = devices.filter((d) => kind.get(d.id) === "firewall");
   // Discovered links of a device stand for its box: a device drawn as an
   // HA unit node keeps its links under the unit's id.
@@ -166,12 +177,12 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
   // one without evidence (remote, cloud) has no link and sits last.
   const unlinkedRow = serverRow + 1;
   const parentOf = (s: BizConfigured["servers"][number]) => {
-    const id = s.device ? (alias.get(s.device) ?? s.device) : undefined;
+    const id = s.at ? (alias.get(s.at.device) ?? s.at.device) : undefined;
     return id ? nodes.find((n) => n.id === id) : undefined;
   };
   for (const s of cfg.servers) {
     const parent = parentOf(s);
-    nodes.push({ id: `srv:${s.id}`, name: s.name, kind: "server", source: "configured", status: s.status, row: parent ? parent.row + 1 : unlinkedRow });
+    nodes.push({ id: `srv:${s.id}`, name: s.name, kind: "server", source: "configured", status: s.status, row: parent ? parent.row + 1 : unlinkedRow, item: true });
   }
   for (const d of devices.filter((x) => kind.get(x.id) === "other")) {
     const linked = [...(nbr.get(d.id) ?? [])].some((n) => kind.get(n) !== "other");
@@ -211,18 +222,28 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
   for (const sv of cfg.servers) {
     const parent = parentOf(sv);
     if (!parent) continue;
-    edges.push({ id: `srv:${sv.id}@${parent.id}`, source: parent.id, target: `srv:${sv.id}`, link: "physical", sl: sv.port });
+    edges.push({ id: `srv:${sv.id}@${parent.id}`, source: parent.id, target: `srv:${sv.id}`, link: "physical", sl: sv.at?.name, at: sv.at });
     covered.add(pair(parent.id, `srv:${sv.id}`));
   }
   // Logical chain links (configured relation, never shown as a cable).
   const fwNodes = nodes.filter((n) => n.kind === "firewall");
   const ispNodes = nodes.filter((n) => n.kind === "isp");
   const coreNodes = nodes.filter((n) => n.kind === "core");
-  const logical = (a: BizNode, b: BizNode) => {
+  const logical = (a: BizNode, b: BizNode, tl?: string) => {
     if (covered.has(pair(a.id, b.id))) return;
     covered.add(pair(a.id, b.id));
-    edges.push({ id: `logical:${a.id}>${b.id}`, source: a.id, target: b.id, link: "logical" });
+    edges.push({ id: `logical:${a.id}>${b.id}`, source: a.id, target: b.id, link: "logical", ...(tl ? { tl } : {}) });
   };
+  // A firewall's cable into the core, from the core port it is learned on.
+  let located = false;
+  for (const f of cfg.firewalls) {
+    const box = f.at && (cfg.firewalls.length >= 2 ? fwNodes.find((n) => n.name === f.name) : fwNodes.length === 1 ? fwNodes[0] : undefined);
+    const core = coreNodes.find((c) => c.id === f.at?.device);
+    if (!box || !core || !f.at || covered.has(pair(box.id, core.id))) continue;
+    edges.push({ id: `fw:${box.id}@${core.id}`, source: box.id, target: core.id, link: "physical", tl: f.at.name, at: f.at });
+    covered.add(pair(box.id, core.id));
+    located = true;
+  }
   // The HA relation of a configured pair (V1: an "HA" bond, not a cable).
   if (cfg.firewalls.length >= 2) {
     const units = fwNodes.filter((n) => cfg.firewalls.some((f) => f.name === n.name));
@@ -233,11 +254,12 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
       covered.add(pair(a.id, b.id));
     }
   }
-  for (const f of fwNodes) for (const i of ispNodes) logical(i, f);
+  for (const f of fwNodes) for (const [i, n] of ispNodes.entries()) logical(n, f, cfg.isps[i]?.port);
   // Firewall → core only when discovery shows no link from the firewall
-  // layer into the core at all.
+  // layer into the core at all, or shows it unit by unit and misses one.
   const fwToCore = fwNodes.some((f) => coreNodes.some((c) => covered.has(pair(f.id, c.id))));
-  if (!fwToCore) for (const c of coreNodes) for (const f of fwNodes) logical(f, c);
+  const bare = (f: BizNode) => !coreNodes.some((c) => covered.has(pair(f.id, c.id)));
+  if (!fwToCore || located) for (const f of fwNodes.filter(bare)) for (const c of coreNodes) logical(f, c);
   for (const n of nodes.filter((x) => x.kind === "access" && !depth.has(x.id))) for (const c of coreNodes) logical(c, n);
 
   // Positions: rows top to bottom; within a row by the mean x of placed
@@ -264,6 +286,12 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
     rows.push({ row, kind: row === unlinkedRow ? "unlinked" : (first?.kind ?? "other"), depth: first?.kind === "access" ? first.depth : undefined });
   });
   return { nodes, edges, rows, positions };
+}
+
+// The switches on the map none of whose cables were read.
+export function withoutCable(g: BizGraph): BizNode[] {
+  const wired = new Set(g.edges.filter((e) => e.link === "physical").flatMap((e) => [e.source, e.target]));
+  return g.nodes.filter((n) => (n.kind === "core" || n.kind === "access") && !wired.has(n.id));
 }
 
 // Only a discovered link can go stale: a server's link comes from the
