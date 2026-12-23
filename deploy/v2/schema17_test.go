@@ -190,8 +190,8 @@ func TestRealSchema17ProgramUpgradeAndRollback(t *testing.T) {
 	s.monitorOK(t, oldBin, "user-grant", "-username", "owner", "-role", "admin")
 	s.monitorOK(t, oldBin, "workspace-create", "-workspace", "old-ws", "-name", "Old WS")
 	s.monitorOK(t, oldBin, "import-v1", "-workspace", "imported", "-name", "Imported",
-		"-event-config", filepath.Join(repo, "fixtures/v2/v1-import/full/event-config.yml"),
-		"-dns-state", filepath.Join(repo, "fixtures/v2/v1-import/full/custom-ping-dns.json"))
+		"-event-config", filepath.Join(repo, "fixtures/v2/upgrade-schema17/event-config.yml"),
+		"-dns-state", filepath.Join(repo, "fixtures/v2/upgrade-schema17/custom-ping-dns.json"))
 	s.monitorOK(t, oldBin, "load-fixture", "-file", filepath.Join(repo, "fixtures/v2/demo/workspace.json"))
 	before, cols17 := dumpTables(t, dbPath, nil)
 	nonEmpty := 0

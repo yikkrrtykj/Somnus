@@ -26,7 +26,6 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/v1import"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 )
 
@@ -45,7 +44,6 @@ commands:
   admin-status     print how many enabled administrators exist
   first-admin      create the first administrator (password read from stdin)
   workspace-create create an empty workspace with V2 defaults
-  import-v1        import V1 event-config (+ DNS state) into a new workspace
   load-fixture     load a synthetic fixture into a new workspace
   user-revoke      revoke admin, or operator/viewer on a workspace
   review-list      list identity reviews of a workspace (-state pending|resolved)
@@ -56,7 +54,6 @@ commands:
   backup-create    write an authenticated, verified SQLite backup
   backup-verify    verify a backup directory
   backup-restore   restore a backup to a new database path
-  import-v1-incidents  import the V1 incident store read-only (-workspace -file)
   archive-create   archive one non-active Workspace (-workspace)
   archive-list     list the archives of a Workspace (-workspace)
   archive-verify   verify a registered archive (-id)
@@ -90,8 +87,6 @@ func run(ctx context.Context, command string, args []string, stdin io.Reader, st
 	role := fs.String("role", "", "admin, operator or viewer")
 	wsID := fs.String("workspace", "", "workspace id")
 	name := fs.String("name", "", "workspace name")
-	eventConfig := fs.String("event-config", "", "V1 event-config.yml (read-only)")
-	dnsState := fs.String("dns-state", "", "V1 custom-ping-dns.json (optional, read-only)")
 	fixture := fs.String("file", "", "fixture JSON")
 	dir := fs.String("dir", "", "backup directory")
 	target := fs.String("target", "", "restore target database path (must not exist)")
@@ -254,42 +249,6 @@ func run(ctx context.Context, command string, args []string, stdin io.Reader, st
 			return err
 		}
 		return json.NewEncoder(stdout).Encode(ws)
-	case "import-v1":
-		in := v1import.Inputs{}
-		if in.EventConfig, err = readBounded(*eventConfig); err != nil {
-			return err
-		}
-		if *dnsState != "" {
-			if in.DNSState, err = readBounded(*dnsState); err != nil {
-				return err
-			}
-		}
-		plan, err := v1import.BuildPlan(in)
-		if err != nil {
-			return err
-		}
-		runID, err := v1import.Apply(ctx, a.Store, *wsID, *name, "cli", plan, time.Now())
-		if err != nil {
-			return err
-		}
-		return json.NewEncoder(stdout).Encode(map[string]any{"import_run": runID, "issues": plan.Issues, "wireless": plan.Wireless})
-	case "import-v1-incidents":
-		// The V1 incident store is read only; nothing is written back.
-		raw, err := readLimited(*fixture, v1import.MaxIncidentFileBytes)
-		if err != nil {
-			return err
-		}
-		rep, err := v1import.ImportIncidents(ctx, a.Store, *wsID, "cli", raw, time.Now())
-		outcome := "success"
-		if err != nil {
-			outcome = "failure"
-		}
-		_ = a.Auth.Audit(ctx, "cli", *wsID, "workspace.v1_incidents.import", rep.SourceSHA256, outcome,
-			map[string]any{"read": rep.Read, "imported": rep.Imported, "new_versions": rep.Versions, "unchanged": rep.Unchanged})
-		if err != nil {
-			return err
-		}
-		return json.NewEncoder(stdout).Encode(rep)
 	case "load-fixture":
 		raw, err := readBounded(*fixture)
 		if err != nil {
@@ -328,24 +287,22 @@ func run(ctx context.Context, command string, args []string, stdin io.Reader, st
 // runs alongside a server on the current schema. Ownership is taken before
 // any side effect.
 var commandModes = map[string]app.Mode{
-	"serve":               app.ModeServe,
-	"migrate":             app.ModeMigrate,
-	"user-create":         app.ModeOnline,
-	"user-password":       app.ModeOnline,
-	"admin-status":        app.ModeOnline,
-	"first-admin":         app.ModeOnline,
-	"user-grant":          app.ModeOnline,
-	"user-revoke":         app.ModeOnline,
-	"review-list":         app.ModeOnline,
-	"review-show":         app.ModeOnline,
-	"review-resolve":      app.ModeOnline,
-	"wal-status":          app.ModeOnline,
-	"observe":             app.ModeOnline,
-	"workspace-create":    app.ModeOnline,
-	"import-v1":           app.ModeOnline,
-	"import-v1-incidents": app.ModeOnline,
-	"load-fixture":        app.ModeOnline,
-	"backup-create":       app.ModeOnline,
+	"serve":            app.ModeServe,
+	"migrate":          app.ModeMigrate,
+	"user-create":      app.ModeOnline,
+	"user-password":    app.ModeOnline,
+	"admin-status":     app.ModeOnline,
+	"first-admin":      app.ModeOnline,
+	"user-grant":       app.ModeOnline,
+	"user-revoke":      app.ModeOnline,
+	"review-list":      app.ModeOnline,
+	"review-show":      app.ModeOnline,
+	"review-resolve":   app.ModeOnline,
+	"wal-status":       app.ModeOnline,
+	"observe":          app.ModeOnline,
+	"workspace-create": app.ModeOnline,
+	"load-fixture":     app.ModeOnline,
+	"backup-create":    app.ModeOnline,
 	// Workspace archives (E4) run alongside a server; the restore drill
 	// writes only a new isolated database.
 	"archive-create":        app.ModeOnline,
@@ -361,7 +318,7 @@ var commandModes = map[string]app.Mode{
 }
 
 func readBounded(path string) ([]byte, error) {
-	return readLimited(path, v1import.MaxInputBytes)
+	return readLimited(path, 4<<20)
 }
 
 func readLimited(path string, max int) ([]byte, error) {

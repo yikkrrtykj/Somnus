@@ -26,7 +26,7 @@ import (
 //
 // The far end of a tunnel is a "peer": pinged like a server, but never a key
 // device, and not reported as down before it has answered once. A "remote"
-// gateway (a V1 import) stays apart: it is measured by the custom Ping job,
+// gateway stays apart: it is measured by the custom Ping job,
 // which has targets of its own (the devices added on the Ping page).
 
 // Names finds the name of a device by its address ("" when unknown).

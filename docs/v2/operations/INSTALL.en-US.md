@@ -41,7 +41,7 @@ When V1 and V2 run on different servers, **never** expose the V1 Prometheus port
    ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -L 127.0.0.1:19190:127.0.0.1:9090 v2-reader@<V1-host>
    ```
 3. Set `"prometheus_url": "http://127.0.0.1:19190"` in the V2 `config.json`. V2 calls only the semantically read-only query APIs on this source (`/api/v1/query`, `/api/v1/query_range`, sent as form POSTs that do not change Prometheus state). In Shadow mode V2 never calls `/-/reload`; archives refuse with `tsdb_shared_scope_unprovable` before any `/api/v1/admin/*` call; and V2 never writes V1 target directories.
-4. Extra collection (SNMP/ICMP for devices V1 does not cover) needs written approval of the device scope and frequency budget first, then follows section 8. V2 does not repeat SNMP walks V1 already performs.
+4. Extra collection (SNMP/ICMP for devices V1 does not cover) needs written approval of the device scope and frequency budget first, then follows section 7. V2 does not repeat SNMP walks V1 already performs.
 
 ## 3. Verify and Install
 
@@ -146,16 +146,7 @@ Game servers are added, edited and removed in the servers table of **Admin → S
 
 The player offline grace (default 300 s, 0–3600) is under **Admin → Event and players**; ordinary events leave it unchanged.
 
-## 5. Read-Only V1 Import
-
-```bash
-sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor import-v1 -config /etc/monitor-v2/config.json -workspace <ID> -name <name> -event-config <V1 event-config.yml>
-sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor import-v1-incidents -config /etc/monitor-v2/config.json -workspace <ID> -file <V1 incident JSON>
-```
-
-Both imports strictly read V1 sources and never write back. Incident import enforces all bounds (≤1000 incidents, ≤64 KiB each, ≤200 events each, ≤16 MiB file) atomically.
-
-## 6. Alerts, Feishu Safety Fencing, and Uncertain Deliveries
+## 5. Alerts, Feishu Safety Fencing, and Uncertain Deliveries
 
 - Alert categories remain strictly separated: infrastructure, player Ping (notifications off by default), AP ICMP, and AP controller.
 - Sustained `sustain` triggers alerts and `recover` clears them; Unknown/Stale never counts as recovery and becomes `withdrawn`.
@@ -163,7 +154,7 @@ Both imports strictly read V1 sources and never write back. Incident import enfo
 - **`uncertain` state**: Send timeouts, cancellations, or malformed HTTP 200 responses after writing the request are classified as `uncertain` and are **never automatically retried** to avoid duplicate Feishu messages; operator acknowledgment clears uncertainty, and post-send persistence retries cleanly across transient DB locks.
 - **Several failures together**: device, AP and player cards wait 5 seconds; 5 or more in that time become one summary card, and the same goes for recoveries. ISP line and AP controller cards never wait and are never joined. The event list still records each alert.
 
-## 7. Backup, Complete vs Partial Archives, and Delete Eligibility
+## 6. Backup, Complete vs Partial Archives, and Delete Eligibility
 
 - **Instance backups**: Encrypted and authenticated with `/var/lib/monitor-v2/keys` (`backup-create`, `backup-verify -dir <dir>`, `backup-restore -dir <dir> -target <path>`). Off-host backups must also securely store the `keys` directory.
 - **Single-Workspace archives (non-active Workspaces only)**:
@@ -171,7 +162,7 @@ Both imports strictly read V1 sources and never write back. Incident import enfo
   - **Partial Archive (Shadow / shared TSDB)**: Records `completeness: partial`, `metrics_included: 0` when shared V1/Prometheus time series cannot be isolated to one Workspace.
 - **Strict `DeleteEligibility`**: Deleting history stays blocked (`archive_partial`, `archive_missing`, `archive_unverified`, `archive_drill_missing`, `archive_stale_generation`, etc.) until a complete verified archive for the current lifecycle generation passes its restore drill. V2 never auto-deletes history.
 
-## 8. Scrape Profiles
+## 7. Scrape Profiles
 
 - **Standalone**: Owns `/etc/monitor-v2/prometheus/prometheus.yml` directly (ISP 1s, infra/custom/player Ping 2s, AP 5s, SNMP 10s–600s) without `--v1-dir` or Docker:
   ```bash
@@ -181,7 +172,7 @@ Both imports strictly read V1 sources and never write back. Incident import enfo
   `apply` runs `promtool check rules/config` and triggers Prometheus `/-/reload`. `revert` applies only to V1 overrides and is rejected in Standalone mode.
 - **Shadow**: Keeps `--v1-dir <V1 dir>` `plan` / `apply --confirm-cutover` (requiring `shadow_mode: false`) / `revert`.
 
-## 9. Upgrade, Pre-Stop Validation, and Tiered Rollback
+## 8. Upgrade, Pre-Stop Validation, and Tiered Rollback
 
 Both `upgrade.sh` and `rollback.sh` hold `.deploy.lock`, execute all pre-stop validation **before** calling `systemctl stop`, and probe `/readyz` against `effective_listen` from `config.json`:
 
@@ -205,7 +196,7 @@ sudo /opt/monitor-v2/current/deploy/rollback.sh --level data --backup <backup di
 - `--level data` verifies the backup, stages an isolated restore in a sibling temp directory outside `DATA_DIR` on the same filesystem, and runs read-only `schema-check` on the staged copy **before stopping services**. After stopping, it preserves existing `monitor.db*` files inside `/var/lib/monitor-v2/pre-rollback-<timestamp>/` (never deleting them) before promoting the restored DB.
 - Data restored from a backup sends nothing to Feishu at first: it may carry a ticked switch. It sends again after "Start sending" on the Feishu page, also over restarts.
 
-## 10. Uninstall
+## 9. Uninstall
 
 ```bash
 # Default: removes binaries and all 4 systemd units; preserves data, keys, config, archives:
@@ -215,7 +206,7 @@ sudo /opt/monitor-v2/current/deploy/uninstall.sh
 sudo /opt/monitor-v2/current/deploy/uninstall.sh --purge-data --backup <external verified backup> --confirm-host "$(hostname)"
 ```
 
-## 11. Stability Acceptance (`v2soak`)
+## 10. Stability Acceptance (`v2soak`)
 
 `v2soak` is **fail-closed**: missing required evidence, missing auth/Prom credentials for live modes, sampling gaps, DB read errors, or unexpected process restarts yield `incomplete_evidence` or failure with a non-zero exit status.
 
@@ -249,7 +240,7 @@ Key checks:
 
 The source tree ships `tools/v2/acceptance/standalone.sh` (the CI `release` job runs it with real systemd on a fresh Ubuntu runner). It runs only on a blank, disposable, isolated host and refuses when `/opt/monitor-v2`, `/etc/monitor-v2` or `/var/lib/monitor-v2` already exists. Steps: install the offline package → cut external network (iptables allows loopback only) → simulate a firewall and core switch with net-snmp and snmpsim → create the admin and a Workspace → configure devices and enable → verify real Blackbox ICMP, Prometheus scraping and queries, SNMP IF-MIB, device identity, Ping/Players/Infra/WAN/topology/tournament layout, history, SSE and browser pages, and the actual player 2 s / ISP 1 s / Infra 2 s sample intervals → re-verify after a service restart and a cold start → short `v2soak` run → upgrade and program rollback, confirming TSDB sample counts never decrease. Evidence is JSONL (`report.jsonl`); it passes only when the final `acceptance.complete` line has `ok: true`. **Never run it on the company server or a production host.**
 
-## 12. Troubleshooting
+## 11. Troubleshooting
 
 - Read-only schema check (creates no WAL/SHM): `/opt/monitor-v2/current/bin/monitor schema-check -config /etc/monitor-v2/config.json`
 - Service logs: `journalctl -u monitor-v2 -u monitor-v2-prometheus -u monitor-v2-blackbox -u monitor-v2-snmp-exporter`

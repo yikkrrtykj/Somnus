@@ -113,7 +113,7 @@ type CustomStore struct {
 
 	// targets caches each Workspace's targets by manifest revision: every
 	// target write advances the revision in the same transaction
-	// (bumpRevision; V1 import creates the Workspace with revision 1), so
+	// (bumpRevision), so
 	// an unchanged revision means unchanged targets and Load skips the
 	// per-second re-read. DNS states are not cached.
 	cacheMu sync.Mutex

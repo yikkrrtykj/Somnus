@@ -16,7 +16,6 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/v1import"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 )
 
@@ -242,44 +241,6 @@ func (s *Service) SaveDraft(ctx context.Context, g Guard, ws string, req SaveDra
 		var err error
 		out, err = s.saveDraftTx(ctx, tx, g, ws, req, cand, now)
 		return err
-	})
-	return out, err
-}
-
-// ImportDraft creates the importing Admin's import draft of a V1 import
-// candidate (C-R04): the Schema 2 aggregate converted from the latest
-// import run's stored plan on the active revision, linked to that run in
-// the same transaction. Only applying this draft releases the enable gate
-// (v1import.EnableGateTx). Called again it recreates the draft — after a
-// failed draft creation, a deleted draft, a failed or recovered import
-// Apply, or a CLI import — and the new draft replaces the earlier link.
-func (s *Service) ImportDraft(ctx context.Context, g Guard, ws string) (Draft, error) {
-	now := s.now()
-	var out Draft
-	err := s.Store.Write(ctx, func(tx *sql.Tx) error {
-		if err := g.Authorize(ctx, tx, ws); err != nil {
-			return err
-		}
-		run, plan, err := v1import.LatestPlanTx(ctx, tx, ws)
-		if err != nil {
-			return err
-		}
-		base, _, err := ActiveTx(ctx, tx, ws)
-		if err != nil {
-			return err
-		}
-		raw, err := json.Marshal(FromV1(base, plan))
-		if err != nil {
-			return err
-		}
-		cand, err := DecodeStrict(raw)
-		if err != nil {
-			return apperr.Wrap(apperr.CodeIntegrity, "converted import is not a valid configuration document", err)
-		}
-		if out, err = s.saveDraftTx(ctx, tx, g, ws, SaveDraftRequest{}, cand, now); err != nil {
-			return err
-		}
-		return v1import.LinkDraftTx(ctx, tx, ws, run, out.ID)
 	})
 	return out, err
 }
@@ -727,9 +688,6 @@ func (s *Service) RunPreflight(ctx context.Context, g Guard, ws, draftID string)
 			return err
 		}
 		res = Preflight(ws, base, br.Revision, lc.Generation, cand, ev, now)
-		if err := importReviewTx(ctx, tx, ws, draftID, cand, &res); err != nil {
-			return err
-		}
 		red, err := redactDiff(res.Diff)
 		if err != nil {
 			return err
@@ -912,7 +870,7 @@ func (s *Service) Apply(ctx context.Context, g Guard, ws string, req ApplyReques
 			// online is enough). Only a change that matters to this draft
 			// refuses it: the same checks run again on the evidence of this
 			// transaction.
-			if err := recheckTx(ctx, tx, ws, req.DraftID, pfResult, Preflight(ws, base, act.Revision, lc.Generation, cand, ev, now), cand); err != nil {
+			if err := recheck(pfResult, Preflight(ws, base, act.Revision, lc.Generation, cand, ev, now)); err != nil {
 				return err
 			}
 		}
@@ -949,10 +907,6 @@ func (s *Service) Apply(ctx context.Context, g Guard, ws string, req ApplyReques
 		if err != nil {
 			return err
 		}
-		// Applying a V1 import draft is the import review (enable gate).
-		if err := v1import.BindApplyTx(ctx, tx, ws, req.DraftID, op.ID); err != nil {
-			return err
-		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM config_drafts WHERE workspace_id=? AND id=?`, ws, req.DraftID); err != nil {
 			return err
 		}
@@ -968,15 +922,12 @@ func (s *Service) Apply(ctx context.Context, g Guard, ws string, req ApplyReques
 	return op, repeated, err
 }
 
-// recheckTx compares now, the pre-flight run again inside the Apply
+// recheck compares now, the pre-flight run again inside the Apply
 // transaction, with the stored result the operator saw. It refuses the
 // Apply when a check fails now, or reports anything the operator was not
 // shown (a new warning); otherwise the old result still holds.
-func recheckTx(ctx context.Context, tx *sql.Tx, ws, draftID, stored string, now Result, cand Aggregate) error {
+func recheck(stored string, now Result) error {
 	stale := apperr.Reasoned(apperr.CodeConflict, ReasonPreflightStale, "the evidence changed since the pre-flight", nil)
-	if err := importReviewTx(ctx, tx, ws, draftID, cand, &now); err != nil {
-		return err
-	}
 	if !now.OK {
 		return stale
 	}

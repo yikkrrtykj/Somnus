@@ -41,7 +41,7 @@ V1 与 V2 不在同一台服务器时，**禁止**把 V1 Prometheus 端口开放
    ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -L 127.0.0.1:19190:127.0.0.1:9090 v2-reader@<V1主机>
    ```
 3. V2 `config.json` 设置 `"prometheus_url": "http://127.0.0.1:19190"`。V2 对该数据源只调用 `/api/v1/query`、`/api/v1/query_range` 等语义只读的查询接口（以表单 POST 提交，不改变 Prometheus 状态）。Shadow 模式下不调用 `/-/reload`，归档在调用 `/api/v1/admin/*` 之前即以 `tsdb_shared_scope_unprovable` 拒绝，也不写 V1 目标目录。
-4. 额外采集（对 V1 未覆盖设备的 SNMP/ICMP）须先书面批准设备范围与频率预算，再按第 8 节执行；默认不重复 V1 已有的 SNMP Walk。
+4. 额外采集（对 V1 未覆盖设备的 SNMP/ICMP）须先书面批准设备范围与频率预算，再按第 7 节执行；默认不重复 V1 已有的 SNMP Walk。
 
 ## 3. 校验与安装
 
@@ -138,7 +138,7 @@ sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone --listen 0.0.0.
 | --- | --- | --- |
 | 显示（L1） | 赛事名称、战队名称、同一布局内的队伍位置、大屏语言 | 不重启任何运行模块；已打开的大屏和 Kiosk 通过实时推送更新（实测约 1 秒）。不改写采集目标文件，不中断 SSE。 |
 | 业务（L2） | 布局（队伍数/座位范围变化）、ISP、游戏服务器、选手网段、VLAN、监控目标等 | 只更新受影响的运行模块（例如游戏服务器只触发 infra 模块），通常数秒内完成。 |
-| 系统（L3） | 版本升级、安装目录、监听地址/端口、底层组件 | 按第 9 节升级或服务管理流程处理。 |
+| 系统（L3） | 版本升级、安装目录、监听地址/端口、底层组件 | 按第 8 节升级或服务管理流程处理。 |
 
 提交带 `expected_revision`，并发冲突返回 409；相同 `request_key` 重复提交返回同一操作。提交后服务异常重启时，已提交的版本在重启后继续生效，已打开的页面自动恢复。
 
@@ -146,16 +146,7 @@ sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone --listen 0.0.0.
 
 选手断线宽限期（默认 300 秒，0–3600）在 **管理 → 赛事和选手** 中调整，普通赛事无需修改。
 
-## 5. 从 V1 导入（只读）
-
-```bash
-sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor import-v1 -config /etc/monitor-v2/config.json -workspace <ID> -name <名称> -event-config <V1 event-config.yml>
-sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor import-v1-incidents -config /etc/monitor-v2/config.json -workspace <ID> -file <V1 事故存储 JSON>
-```
-
-两项导入均只读 V1 源文件，整体校验（≤1000 条、单条 ≤64 KiB、处理记录 ≤200、文件 ≤16 MiB），不覆盖旧版且不混入 V2 告警事件。
-
-## 6. 告警、飞书外发边界与不确定态处理
+## 5. 告警、飞书外发边界与不确定态处理
 
 - 分类独立：基础设施、选手 Ping（默认关闭外发）、AP ICMP、AP 控制器状态互不混同。
 - 持续 `sustain` 触发、`recover` 恢复，Unknown/Stale 不计入恢复并在超限后撤回；Webhook 仅限官方飞书/Lark HTTPS 域名，脱敏展示与审计。
@@ -164,7 +155,7 @@ sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor import-v1-incidents -conf
 - **不确定投递（`uncertain`）**：发生发送超时、中断取消或 HTTP 200 响应格式异常等已写出请求但回执不明场景时，系统记录为 `uncertain`，**绝不盲目自动重试导致重复告警**；恢复持久化内置脱离式短暂重试与降级钩子。
 - **多台同时断开**：设备、AP 和选手的卡片会等 5 秒；期间达到 5 个，合并成一张汇总卡片，恢复时也一样。外网线路和 AP 控制器的卡片不等待、不合并。事件列表里仍然逐条记录。
 
-## 7. 备份、Workspace 归档与删除资格边界
+## 6. 备份、Workspace 归档与删除资格边界
 
 - **实例全库备份（认证+加密）**：
   - 创建：`monitor backup-create -config ...`
@@ -176,7 +167,7 @@ sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor import-v1-incidents -conf
   - **Partial 部分归档（Shadow / 无独立 TSDB）**：共享 Prometheus 或缺少独立 TSDB 证明时仅生成数据库归档，明确标为 `completeness: partial`、`metrics_included: 0`。
 - **删除资格保护（`DeleteEligibility`）**：只有在 Workspace 已 tombstone、存在已通过校验（`verified_at`）且还原演练通过（`drill_outcome=passed`）、代数匹配且为 **Complete** 归档时才解除阻断条件；**V2 绝不自动删除历史数据**。
 
-## 8. 采样与采集配置
+## 7. 采样与采集配置
 
 - **Standalone**：直接管理 `/etc/monitor-v2/prometheus/prometheus.yml`（ISP 1s、其他 Ping 2s、AP 5s、SNMP 10s–600s），无需 `--v1-dir` 或 Docker：
   ```bash
@@ -186,7 +177,7 @@ sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor import-v1-incidents -conf
   `apply` 先执行 `promtool check rules/config`，再调用回环 Prometheus `/ -/reload` 热加载；`revert` 仅适用于 V1 compose 覆盖场景，Standalone 下会拒绝。
 - **Shadow**：保持 `--v1-dir <V1目录>` 流程，`apply`/`revert` 必须带 `--confirm-cutover` 且在 `shadow_mode: false` 后方可生效。
 
-## 9. 升级、预停机校验与分级回滚
+## 8. 升级、预停机校验与分级回滚
 
 所有升级与回滚脚本均持有 `.deploy.lock`，在调用 `systemctl stop` **之前**完成严格校验与隔离预恢复：
 
@@ -213,7 +204,7 @@ sudo /opt/monitor-v2/current/deploy/rollback.sh --level data --backup <备份目
 - `--level data` 在**停服前**完成 `backup-verify`、向同文件系统兄弟临时目录隔离 `backup-restore` 以及 `schema-check`；全部通过后才停服，并将现用 `monitor.db*` 完整移入 `/var/lib/monitor-v2/pre-rollback-<时间>/`（绝不删除）后再切换。
 - 从备份恢复的数据先不往飞书发：旧数据里可能勾着发送。到飞书页点“开始发送”后才恢复，重启不影响。
 
-## 10. 卸载
+## 9. 卸载
 
 ```bash
 # 默认仅移除程序与全部 4 个 systemd 单元，保留配置、数据库、密钥与归档：
@@ -223,7 +214,7 @@ sudo /opt/monitor-v2/current/deploy/uninstall.sh
 sudo /opt/monitor-v2/current/deploy/uninstall.sh --purge-data --backup <数据目录外的备份> --confirm-host "$(hostname)"
 ```
 
-## 11. 稳定性验收（`v2soak`）
+## 10. 稳定性验收（`v2soak`）
 
 `v2soak` 默认 **fail-closed**：一旦 `-mode` 所需监控端/Prometheus/认证凭据或对比证据缺失、采样中断或出现未解释重启，将输出 `incomplete_evidence` 并返回**非零退出码**。
 
@@ -257,7 +248,7 @@ MONITOR_SOAK_PASS='...' /opt/monitor-v2/current/bin/v2soak \
 
 源码仓库附带 `tools/v2/acceptance/standalone.sh`（CI `release` 作业在全新 Ubuntu runner 上以真实 systemd 运行）。它只在空白、可丢弃的隔离主机上执行（检测到已有 `/opt/monitor-v2`、`/etc/monitor-v2` 或 `/var/lib/monitor-v2` 即拒绝）：安装离线包 → 断外网（iptables 仅放行回环）→ 用 net-snmp 与 snmpsim 模拟防火墙/核心交换 → 创建管理员与 Workspace → 配置设备并启用 → 验证真实 Blackbox ICMP、Prometheus 采集与查询、SNMP IF-MIB、设备身份、Ping/Players/Infra/WAN/拓扑/赛事布局、历史、SSE 与浏览器页面、选手 2s/ISP 1s/Infra 2s 实际采样间隔 → 服务重启与冷启动后复验 → `v2soak` 短时运行 → 升级与程序级回滚并确认 TSDB 样本不减少。证据为 JSONL（`report.jsonl`），最后一行 `acceptance.complete` 为 `ok: true` 才算通过。**禁止在公司服务器或生产主机运行。**
 
-## 12. 排障常用命令
+## 11. 排障常用命令
 
 - 只读 schema 检查（不触碰 WAL/SHM）：`/opt/monitor-v2/current/bin/monitor schema-check -config /etc/monitor-v2/config.json`
 - 服务状态与日志：`journalctl -u monitor-v2 -u monitor-v2-prometheus -u monitor-v2-blackbox -u monitor-v2-snmp-exporter`

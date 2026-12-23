@@ -71,7 +71,7 @@
 | --- | --- | --- |
 | `serve` | 实例锁（独占，立即失败）＋ schema 锁（迁移期间独占，之后共享） | 第二个服务立即被拒绝，且不产生任何副作用 |
 | `migrate` | schema 锁（独占） | 服务或其他命令在用时拒绝 |
-| `user-create`、`user-grant`、`workspace-create`、`import-v1`、`load-fixture`、`backup-create` | schema 锁（共享） | 可与服务并存；要求库已是当前 schema，从不创建或迁移数据库 |
+| `user-create`、`user-grant`、`workspace-create`、`load-fixture`、`backup-create` | schema 锁（共享） | 可与服务并存；要求库已是当前 schema，从不创建或迁移数据库 |
 | `backup-verify`、`backup-restore`、`recovery-status` | 只取备份目录锁（`recovery-status` 不取锁，只读） | 不打开活动数据库（灾备恢复，见上） |
 
 备份类命令另持备份目录锁（见上）。
