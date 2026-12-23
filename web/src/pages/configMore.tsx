@@ -280,8 +280,8 @@ function OperationView({ op }: { op: Operation }) {
 
 async function setLifecycle(ws: string, to: string): Promise<void> {
   const at = `/api/v2/workspaces/${encodeURIComponent(ws)}/lifecycle`;
-  const lc = await api<{ generation: number }>("GET", at);
-  await api("POST", `${at}/transitions`, { to, expected_generation: lc.generation });
+  const { lifecycle } = await api<{ lifecycle: { generation: number } }>("GET", at);
+  await api("POST", `${at}/transitions`, { to, expected_generation: lifecycle.generation });
 }
 
 export function useLifecycle() {
