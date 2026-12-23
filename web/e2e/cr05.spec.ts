@@ -52,11 +52,11 @@ test("unsaved draft: leaving asks first; an edit invalidates the pre-flight; onl
 
   // Leaving: dismissed keeps the page and the text; accepted leaves.
   page.once("dialog", (d) => void d.dismiss());
-  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("nav-workspaces").click();
   await expect(page.getByTestId("draft-body")).toHaveValue(edited);
   page.once("dialog", (d) => void d.accept());
-  await page.getByTestId("nav-settings").click();
-  await expect(page.getByTestId("language-hint")).toBeVisible();
+  await page.getByTestId("nav-workspaces").click();
+  await expect(page.getByTestId("control-workspaces")).toBeVisible();
 
   // Saving the edit makes a new version: the old pre-flight never applies.
   await page.getByTestId("nav-config").click();
@@ -125,7 +125,7 @@ test("Workspace switch cancels the old scope; the stored Workspace survives a sl
     released = true;
     await route.continue().catch(() => undefined);
   });
-  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("nav-workspaces").click();
   await page.getByTestId("nav-config").click();
   await page.getByTestId("workspace-select").click();
   await page.getByTestId("workspace-select-e2e-b").click();

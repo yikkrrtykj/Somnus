@@ -172,7 +172,7 @@ test("no external request; error codes are language neutral", async ({ browser }
   // The tab is listed only while a device waits for a decision.
   await page.goto("/#/admin?tab=identity");
   await expect(page.getByTestId("identity-page")).toBeVisible();
-  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("nav-workspaces").click();
   expect(external).toEqual([]);
   expect(csp).toEqual([]);
   const bad = await page.request.post("/api/v2/auth/login", { data: { username: "oper", password: "wrong" } });

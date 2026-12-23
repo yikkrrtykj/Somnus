@@ -396,10 +396,12 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
       <span>{draft ? null : t("config.needDraft")}</span>
     </div>
   );
-  const linkCard = (title: string, note: string, tab: string, testId: string) => (
+  const layoutId = String(getAt(formBody, ["bigscreen", "layout"]) ?? "");
+  const layoutName = !layoutId ? t("config.form.notSet") : i18n.exists(`proto.layouts.${layoutId}`) ? t(`proto.layouts.${layoutId}` as "proto.layouts.match-5v5") : layoutId;
+  const linkCard = (title: string, note: string | null, tab: string, testId: string) => (
     <section className="space-y-2 border-t border-bg-3 p-3" data-testid={testId}>
       <h3 className="text-sm font-semibold text-slate-100">{title}</h3>
-      <p className="max-w-2xl text-xs text-slate-400">{note}</p>
+      {note ? <p className="max-w-2xl text-xs text-slate-400">{note}</p> : null}
       <Button size="sm" variant="outline" onClick={() => goTab(tab)}>
         <ExternalLink className="h-3.5 w-3.5" aria-hidden />
         {t("config.openPage")}
@@ -485,7 +487,6 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
                   </li>
                 );
               })}
-              <li className="basis-full text-xs text-slate-500">{t("config.wizard.note")}</li>
             </ol>
           ) : null}
         </CardBody>
@@ -526,8 +527,8 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
           {mod === "ping" ? <LimitsForm {...form} /> : null}
           {mod === "players" ? <PlayersForm {...form} /> : null}
           {mod === "credentials" ? <CredentialsForm body={formBody} /> : null}
-          {mod === "layout" ? linkCard(t("config.mod.layout"), t("config.form.layoutNote", { layout: String(getAt(formBody, ["bigscreen", "layout"]) || t("config.form.notSet")) }), "stage", "config-layout-link") : null}
-          {mod === "import" ? linkCard(t("config.mod.import"), t("config.form.importNote"), "import", "config-import-link") : null}
+          {mod === "layout" ? linkCard(t("config.mod.layout"), t("config.form.layoutNote", { layout: layoutName }), "stage", "config-layout-link") : null}
+          {mod === "import" ? linkCard(t("config.mod.import"), null, "import", "config-import-link") : null}
           {draft && mod === "feishu" && feishuDraft ? <NotifyForm draft={feishuDraft} onPatch={updateFeishu} webhook={notifyWebhook} setWebhook={setNotifyWebhook} sign={notifySign} setSign={setNotifySign} /> : null}
           {draft && mod === "feishu" && botDraft ? <FeishuBotForm draft={botDraft} onPatch={updateBot} secret={botSecret} setSecret={setBotSecret} /> : null}
           {draft && mod === "dhcp" ? (
@@ -670,7 +671,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
                             />
                             <span>{t("config.dhcp.sshLegacy")}</span>
                           </label>
-                          <p className="text-xs text-state-degraded">{t("config.dhcp.sshLegacyWarn")}</p>
+                          <p className="text-xs text-slate-500">{t("config.dhcp.sshLegacyWarn")}</p>
                         </div>
                       ) : null}
                     </div>
