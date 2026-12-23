@@ -1,193 +1,211 @@
-# 赛事网络监控
+# 赛事网络监控 Monitor V2
 
-用来查看现场交换机、防火墙、AP 和选手网络的状态，也可以收飞书告警、查历史流量和记录事故。
+装在现场一台 Linux 服务器上，用浏览器看交换机、防火墙、外网线路、AP 和选手电脑通不通、快不快，掉线发飞书。
 
-第一次安装按下面做；已经装好的服务器看 [公司服务器发布与验收](docs/runbooks/company-deployment.md)。只想找网页入口，可以直接看 [打开网页](#打开网页并填写现场配置)。
+> **还没在现场验收过。** 自动检查用的是模拟设备，真交换机、真防火墙、真 UniFi 和真飞书都没试过。第一次用请照 [现场验收清单 #363](https://github.com/yikkrrtykj/monitor-autoconfig/issues/363) 逐条试，别直接上比赛。
 
-## 安装前准备
+- [能看什么](#能看什么)
+- [安装](#安装)
+- [填配置](#填配置)
+- [投大屏](#投大屏)
+- [升级和退回](#升级和退回)
+- [忘记密码](#忘记密码)
+- [常见问题](#常见问题)
+- [旧版 V1](#旧版-v1)
 
-- 一台 Linux x86_64 服务器，建议至少 4 核、8 GB 内存、100 GB 磁盘。
-- 以下命令在 Debian/Ubuntu 的 **root Bash 终端**执行，例如 Ubuntu 24.04。其它系统看 [Docker 安装说明](https://docs.docker.com/engine/install/)。
-- 服务器能访问交换机管理地址；交换机已启用 SNMP，团体字与平台配置一致。只开了 ping，不能读取名字、接口和接线。
+## 能看什么
 
-**能直接下载软件，选第一种；需要 Clash，选第二种。每一步成功后再继续。** 已有 Docker 不必重装；已有项目不要重新 clone，也不要覆盖 `.env` 和 `event-config.yml`。
+登录后，页面顶上这几项：
 
-## 第一种：服务器能直接访问外网
+- **基础设施：** 哪台掉线、断了多久，外网线路和业务 VLAN 的流量，防火墙主备。登录后先看到这一页。
+- **赛事监控：** 每个选手座位在不在线、延迟多少，还有游戏服务器和外网出口。
+- **Ping：** 每台设备的延迟、丢包和历史曲线，可以自己加地址。
+- **拓扑：** 设备怎么连的，点开交换机看每个口的通断和流量。
+- **诊断：** 查某个座位或 IP 的延迟历史，看 WiFi 设备、DHCP 地址池、交换机日志和告警记录，也能测速、检查交换机配置。
+- **管理：** 填配置。
+- **系统健康：** V2 自己有没有问题。
 
-安装 Docker、Compose、git 和 Python：
+## 安装
 
-```bash
-curl -fL --connect-timeout 10 --max-time 120 \
-  https://get.docker.com -o /tmp/get-docker.sh &&
-test -s /tmp/get-docker.sh &&
-bash /tmp/get-docker.sh &&
-systemctl daemon-reload &&
-systemctl enable --now docker &&
-docker --version &&
-docker compose version &&
-apt-get -o APT::Update::Error-Mode=any update &&
-apt-get install -y git python3
+### 准备
+
+- 一台 Linux 服务器，用 systemd，例如 Ubuntu 24.04。不需要 Docker，安装时也不用连外网。
+- 服务器能访问交换机、防火墙的管理地址。
+- 下面的命令都用 **root** 运行。
+
+交换机上要先开 SNMP，并把日志发到服务器。思科 IOS 的写法，`<团体字>` 和 `<服务器IP>` 换成你的：
+
+```text
+configure terminal
+snmp-server community <团体字> RO
+logging host <服务器IP>
+logging trap informational
+end
+write memory
 ```
 
-第一次下载项目并启动：
+### 1. 下载安装包
+
+要登录 GitHub，建议用电脑。
+
+1. 打开 [main 的检查记录](https://github.com/yikkrrtykj/monitor-autoconfig/actions/workflows/v2.yml?query=branch%3Amain+is%3Asuccess)，点最上面一条。
+2. 拉到页面最下面，下载 `monitor-v2-rc-` 开头的文件，大约 265 MB。
+3. 没有这个文件，就退回去点下一条。只改了文档的那几次不打安装包，超过 30 天的也会被删。
+4. 把下载的 zip 传到服务器的 `/root`，不用解压。
+
+### 2. 同一台服务器上有 V1，先停掉
+
+两个版本都用 8088 端口，不能一起跑。停了以后 V1 的大屏就看不到了，别在比赛中做。没有 V1 就跳过。
 
 ```bash
-cd /root &&
-git clone https://github.com/yikkrrtykj/monitor-autoconfig.git &&
-cd monitor-autoconfig/librenms+grafana &&
-cp .env.example .env &&
-cp event-config.example.yml event-config.yml &&
-chmod +x *.sh &&
-./deploy.sh
+cd /root/monitor-autoconfig/librenms+grafana && docker compose stop
 ```
 
-看到 `Platform bootstrap completed successfully` 后，继续 [打开网页](#打开网页并填写现场配置)。如果下载被重置或超时，改用下一种方式。
-
-## 第二种：通过 Clash 下载
-
-电脑和服务器要能互相访问。Clash 开启 **Allow LAN / 允许局域网连接**，找到 HTTP 或 Mixed 端口。下面的 `192.168.1.100:7890` 是例子，所有出现这个地址的地方都换成你的电脑 IP 和端口。
-
-### 1. 设置终端代理，再安装软件
+### 3. 安装
 
 ```bash
-export http_proxy="http://192.168.1.100:7890"
-export https_proxy="$http_proxy"
-export HTTP_PROXY="$http_proxy"
-export HTTPS_PROXY="$http_proxy"
-export no_proxy="localhost,127.0.0.1,::1"
-export NO_PROXY="$no_proxy"
-
-curl -fL --connect-timeout 10 --max-time 120 \
-  https://get.docker.com -o /tmp/get-docker.sh &&
-test -s /tmp/get-docker.sh &&
-bash /tmp/get-docker.sh &&
-systemctl daemon-reload &&
-systemctl enable --now docker &&
-docker --version &&
-docker compose version &&
-apt-get -o APT::Update::Error-Mode=any update &&
-apt-get install -y git python3
+zip="$(ls -t /root/monitor-v2-rc-*.zip | head -n 1)" &&
+dir="/opt/$(basename "$zip" .zip)" &&
+python3 -m zipfile -e "$zip" "$dir" &&
+cd "$dir" &&
+tar -xzf monitor-v2-*-linux-amd64.tar.gz &&
+cd monitor-v2-*-linux-amd64/ &&
+./deploy/install.sh
 ```
 
-这里 `https_proxy` 也用 `http://`。不要填电脑的 `127.0.0.1`，也不要用 Clash 的控制端口或纯 SOCKS 端口。换终端后需要重新设置代理。
+安装包解压在 `/opt` 下。ARM 服务器把两处 `amd64` 改成 `arm64`。
 
-### 2. 给 Docker 设置下载代理
+中途会让你给管理员 `admin` 设密码，至少 12 位，要输两遍。直接回车会自动生成一个，只显示这一次，记下来。
 
-Docker 不会自动使用上面的终端代理，还要单独设置。这一步会重启 Docker；已有服务时，选允许重启的时间操作。如果这个配置文件已经存在，先备份并修改原文件，不要直接覆盖。[Docker 代理说明](https://docs.docker.com/engine/daemon/proxy/)
+安装时如果提示修改 `/etc/monitor-v2/snmp/auth.yml`，不用管，团体字等会儿在网页上填。
+
+### 4. 打开网页
+
+装完会显示网址，一般是 `http://服务器IP:8088`，用 `admin` 登录。
+
+网页没有加密，只在现场内网用，不要把 8088 端口开放到公网。
+
+## 填配置
+
+第一次登录会停在“管理”。填一个赛事名称，点 **新建赛事**，然后填这五页，不用改服务器上的文件：
+
+1. **赛事和选手：** 选本场布局，填队名，勾“监控选手”。选手口的端口描述写成 `team 1-1`（1 队 1 号位），座位会自动认出来。
+2. **外网和防火墙：** 填防火墙地址，再填每条线路的名称和带宽。线路名用防火墙上外网口的名称。没填带宽的线路，跑满了不会告警。
+3. **交换机和服务器：** 填 SNMP 团体字，再填核心、舞台和其他交换机的 IP，后两种可以填一段，例如 `10.0.0.31-34`。服务器、业务 VLAN、DHCP 也在这页。
+4. **无线：** 填 UniFi 控制器地址和一个只读账号。没有 UniFi 就空着。
+5. **飞书：** 勾“发到飞书群”，填群机器人的 Webhook。不勾就不发。
+
+填完点 **保存并应用** 才生效。飞书页应用后可以发一条测试。
+
+以前用 V1 的，可以在 **更多 → 从 V1 导入** 里贴上 `event-config.yml` 的内容，看过再应用。
+
+## 投大屏
+
+不用账号就能看，手机也行，适合租来的笔记本和裁判：
+
+1. 点顶上的 **投大屏 → 免登录地址**。手机上先点左上角的菜单。
+2. 勾要放的大屏（赛事、基础设施、Ping），选 7、30 或 90 天，点 **生成地址**。
+3. 在放大屏的电脑上输入生成的地址，例如 `服务器IP:8088/s/482613`，最后是 6 位数字。
+
+同一个地址可以很多人一起看，看不到设备 IP，也改不了东西。不用了就点 **作废**，开着的也会关掉。
+
+## 升级和退回
+
+**升级：** 照 [第 1 步](#1-下载安装包) 下载新的安装包传到 `/root`，再运行下面这段。它会先备份，配置和数据都留着，升级时网页会断一会儿。没升成会自动退回原来的版本，退不回去时会显示接下来要运行的命令。
 
 ```bash
-mkdir -p /etc/systemd/system/docker.service.d &&
-cat > /etc/systemd/system/docker.service.d/http-proxy.conf <<'EOF'
-[Service]
-Environment="HTTP_PROXY=http://192.168.1.100:7890"
-Environment="HTTPS_PROXY=http://192.168.1.100:7890"
-Environment="NO_PROXY=localhost,127.0.0.1,::1"
-EOF
-systemctl daemon-reload &&
-systemctl restart docker &&
-docker pull hello-world
+zip="$(ls -t /root/monitor-v2-rc-*.zip | head -n 1)" &&
+dir="/opt/$(basename "$zip" .zip)" &&
+python3 -m zipfile -e "$zip" "$dir" &&
+cd "$dir" &&
+tar -xzf monitor-v2-*-linux-amd64.tar.gz &&
+cd monitor-v2-*-linux-amd64/ &&
+./deploy/upgrade.sh
 ```
 
-### 3. 下载项目并构建
+**退回上一个版本：**
 
 ```bash
-cd /root &&
-git clone https://github.com/yikkrrtykj/monitor-autoconfig.git &&
-cd monitor-autoconfig/librenms+grafana &&
-cp .env.example .env &&
-cp event-config.example.yml event-config.yml &&
-chmod +x *.sh &&
-docker compose --progress plain build \
-  --build-arg HTTP_PROXY=http://192.168.1.100:7890 \
-  --build-arg HTTPS_PROXY=http://192.168.1.100:7890 \
-  --build-arg http_proxy=http://192.168.1.100:7890 \
-  --build-arg https_proxy=http://192.168.1.100:7890
+/opt/monitor-v2/current/deploy/rollback.sh --level program
 ```
 
-构建时下载软件也需要代理，否则 `apk`、`apt`、`pip` 可能反复重试。不要加 `--no-cache`，已完成的部分可以复用。[Docker 构建代理说明](https://docs.docker.com/build/building/variables/#proxy-arguments)
+它说数据库太新、不能退时，要连数据一起退，见 [安装手册第 9 节](docs/v2/operations/INSTALL.zh-CN.md#9-升级预停机校验与分级回滚)。
 
-### 4. 清掉终端代理，再启动
-
-构建成功后执行。这样本机检查不会绕到 Clash，也不会取消 Docker 的下载代理。
+**换回 V1：** 先停 V2，再启动 V1。V2 的配置和数据都留着。
 
 ```bash
-unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy
-export no_proxy="localhost,127.0.0.1,::1"
-export NO_PROXY="$no_proxy"
-./deploy.sh
+systemctl disable --now monitor-v2 monitor-v2-prometheus monitor-v2-snmp-exporter monitor-v2-blackbox &&
+cd /root/monitor-autoconfig/librenms+grafana && docker compose start
 ```
 
-看到 `Platform bootstrap completed successfully` 后，继续下面的网页配置。
-
-## 打开网页并填写现场配置
-
-| 页面 | 地址 | 用来做什么 |
-|---|---|---|
-| 控制台 | `http://服务器IP:8088/control` | 填现场配置、查问题、记事故 |
-| 大屏首页 | `http://服务器IP:8088` | 选择赛制或监控页面 |
-| 网络总览 | `http://服务器IP:8088/infra` | 看关键设备状态、WAN 流量与网关探测 |
-| Ping 历史 | `http://服务器IP:8088/ping` | 查延迟、丢包、历史和多目标对比 |
-| Grafana | `http://服务器IP:3000` | 看流量和历史图表 |
-| LibreNMS | `http://服务器IP:8002` | 看设备、接口和采集情况 |
-
-控制台、Grafana 和 LibreNMS 的默认账号都是 `admin`，默认密码都是 `global123!@#`。需要修改时见 [账号说明](docs/REFERENCE.md#账号和访问)。这些页面供现场内网使用，不要直接开放到公网。
-
-在控制台的“基础配置”中填写：
-
-1. 赛事名称、核心 IP、交换机管理网段和 SNMP 团体字。
-2. 赛事交换机及选手网段；赛事交换机只填承载选手电脑的设备。
-3. 按需填写防火墙、UniFi 和飞书；暂时不用的项目可以留空。
-4. 点击 **应用配置**。只点“保存”不会让服务读取新配置。
-
-首次安装的示例没有现场设备，先不显示设备是正常的。填好并应用后，在服务器检查：
+**再用 V2：**
 
 ```bash
-cd /root/monitor-autoconfig/librenms+grafana &&
-./deploy-check.sh configured &&
-./pre-match-check.sh
+cd /root/monitor-autoconfig/librenms+grafana && docker compose stop &&
+systemctl enable --now monitor-v2-blackbox monitor-v2-snmp-exporter monitor-v2-prometheus monitor-v2
 ```
 
-没有配置 UniFi 或飞书时，对应的 `SKIP` 正常。具体字段、DHCP 页面和测速工具看 [功能与配置参考](docs/REFERENCE.md)。
+## 忘记密码
+
+记得密码、只是想换，登录后点右上角的用户名。
+
+忘了就在服务器上运行这段，再输入新密码（至少 12 位，输入时不显示）。`admin` 在所有电脑上都会退出登录。
+
+```bash
+read -rsp '新密码：' pw && echo &&
+printf '%s\n' "$pw" | runuser -u monitor-v2 -- /opt/monitor-v2/current/bin/monitor \
+  user-password -config /etc/monitor-v2/config.json -username admin &&
+echo '改好了'; unset pw
+```
 
 ## 常见问题
 
-**Docker 提示 `docker.service does not exist`**
+**安装时提示 `port 8088 is already in use`**
 
-前面的安装没成功。先处理下载或安装报错，反复启动服务解决不了。阿里云源报 `File has unexpected size` 时，看 [软件源恢复](docs/INSTALLATION.md#阿里云软件源报-file-has-unexpected-size)。
+多半是 V1 还在运行，先做 [第 2 步](#2-同一台服务器上有-v1先停掉)，再重新安装。
 
-**容器都在运行，最后检查却全部超时**
+**服务器自己能打开，别的电脑打不开**
 
-先清掉当前终端代理，再检查，不用重装：
+系统防火墙没放行 8088。安装结束时如果发现防火墙开着，会显示要运行的命令。Ubuntu 是：
 
 ```bash
-cd /root/monitor-autoconfig/librenms+grafana || exit 1
-unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy
-export no_proxy="localhost,127.0.0.1,::1"
-export NO_PROXY="$no_proxy"
-./deploy-check.sh bootstrap
+ufw allow 8088/tcp
 ```
 
-仍失败时，按 [本机服务检查](docs/INSTALLATION.md#容器都启动了但最后检查全部超时) 核对网页和服务。
+**装完没让我设密码**
 
-**交换机在线，却没有名字或接线**
+再运行一次，会提示创建管理员，已经装好的不变：
 
-能 ping 通不等于能读取 SNMP。先在交换机执行 `show snmp`；如果提示 `SNMP agent not enabled`，需要启用 SNMP。再核对团体字和访问控制，以及它是否已经进入 LibreNMS。自动添加曾失败时，不能只等 ping 恢复就认定已补加。
+```bash
+/opt/monitor-v2/current/deploy/install.sh
+```
 
-普通交换机自动发现只接纳能确认交换机身份的设备（SNMP sysDescr/sysObjectID/sysServices）。只通 ping、或 SNMP 显示是主机/打印机/路由器的地址会记为“未验证”，不会出现在大屏、拓扑和 SNMP 采集中；确认是交换机但型号无法识别时，在控制台“固定普通交换机”手工登记即可。从旧版本升级时，历史条目会在有限窗口内按 SNMP 复核：真实交换机继续 Ping 监控并转正，误收的打印机/服务器/AP 被识别后立即移出，窗口到期仍未证明身份的自动退役（默认 7 天，`SWITCH_DISCOVERY_LEGACY_GRACE_SECONDS`）。
+**交换机能 Ping 通，但没有名字、流量或连线**
 
-**UniFi 的 AP 数量和拓扑数量不一样**
+能 Ping 通不等于能读 SNMP。先在交换机上看 `show snmp`，再核对团体字，以及交换机的访问控制有没有允许这台服务器。
 
-“AP 已定位数/总数”表示找到了接入位置的数量，不是在线数量。没有可信的接入记录、位置有歧义或记录过期时，AP 不会连线。
+**“诊断 → 设备日志”是空的**
 
-**更新前提示本地文件有修改**
+先看交换机有没有配 `logging host`。服务器防火墙开着时，还要放行 UDP 514。
 
-先看 `git status --short`。不要直接覆盖、清空或删除文件；只有权限变化和有内容变化需要分别处理。已有配置、备份、日志和数据目录都要保留，也不要用 `docker compose down -v`。
+**要看 V2 自己的状态和报错**
 
-## 需要更多说明时
+```bash
+systemctl status monitor-v2 --no-pager
+journalctl -u monitor-v2 -n 100 --no-pager
+```
 
-- [完整安装、更新和排障](docs/INSTALLATION.md)：代理、本机健康检查、软件源恢复、端口和配置升级。
-- [功能与配置参考](docs/REFERENCE.md)：控制台、DHCP、测速、飞书、多赛事部署和详细采集行为。
-- [飞书应用与群排障](librenms+grafana/docs/feishu-app-chat-troubleshooting.md)。
-- [开发文档](docs/README.md)与 [AGENTS.md](AGENTS.md)：参与代码维护时再看。
+别的问题写在 [Issues](https://github.com/yikkrrtykj/monitor-autoconfig/issues)。
 
-问题和进度记录在 [Issues](https://github.com/yikkrrtykj/monitor-autoconfig/issues)，改动和测试结果在 [PR](https://github.com/yikkrrtykj/monitor-autoconfig/pulls)。
+## 旧版 V1
+
+V1 用 Docker 运行，代码在 `librenms+grafana/`，等 V2 在现场用过再删。
+
+- [V1 安装、更新和排障](docs/INSTALLATION.md)
+- [V1 功能与配置参考](docs/REFERENCE.md)
+- [V1 公司服务器发布与验收](docs/runbooks/company-deployment.md)
+
+## 更多说明
+
+- [V2 安装与运维手册](docs/v2/operations/INSTALL.zh-CN.md)：安装选项、备份、卸载和排障命令。
+- [开发文档](docs/README.md) 和 [AGENTS.md](AGENTS.md)：改代码时再看。

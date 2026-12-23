@@ -1,6 +1,6 @@
-# 安装、更新和排障说明
+# V1 安装、更新和排障说明
 
-第一次安装可以先看 [README](../README.md)。这里保留完整步骤、软件源恢复、本机检查和配置版本说明。遇到报错先停下，已有配置和数据不要覆盖。
+这里讲的是用 Docker 运行的 V1（`librenms+grafana/`）。V2 看 [README](../README.md)。这里保留完整步骤、软件源恢复、本机检查和配置版本说明。遇到报错先停下，已有配置和数据不要覆盖。
 
 ## 部署
 
@@ -176,7 +176,7 @@ docker compose ps
 ./deploy-check.sh bootstrap
 ```
 
-浏览器打开 `http://服务器IP:8088/control`，用 [README 中的默认账号](../README.md#打开网页并填写现场配置) 登录后直接进入控制台，在“基础配置”里填核心 IP、普通交换机自动发现范围、赛事交换机 IP 和 SNMP Community，点“应用配置”。
+浏览器打开 `http://服务器IP:8088/control`，用 [下面的默认账号](#打开网页并填写现场配置) 登录后直接进入控制台，在“基础配置”里填核心 IP、普通交换机自动发现范围、赛事交换机 IP 和 SNMP Community，点“应用配置”。
 
 第一次启动时没有填写现场网络，也可以完成基础检查；填好并应用后，再执行下面两条，检查配置和现场设备：
 
@@ -184,6 +184,36 @@ docker compose ps
 ./deploy-check.sh configured
 ./pre-match-check.sh
 ```
+
+### 打开网页并填写现场配置
+
+| 页面 | 地址 | 用来做什么 |
+|---|---|---|
+| 控制台 | `http://服务器IP:8088/control` | 填现场配置、查问题、记事故 |
+| 大屏首页 | `http://服务器IP:8088` | 选择赛制或监控页面 |
+| 网络总览 | `http://服务器IP:8088/infra` | 看关键设备状态、WAN 流量与网关探测 |
+| Ping 历史 | `http://服务器IP:8088/ping` | 查延迟、丢包、历史和多目标对比 |
+| Grafana | `http://服务器IP:3000` | 看流量和历史图表 |
+| LibreNMS | `http://服务器IP:8002` | 看设备、接口和采集情况 |
+
+控制台、Grafana 和 LibreNMS 的默认账号都是 `admin`，默认密码都是 `global123!@#`。需要修改时见 [账号说明](REFERENCE.md#账号和访问)。这些页面供现场内网使用，不要直接开放到公网。
+
+在控制台的“基础配置”中填写：
+
+1. 赛事名称、核心 IP、交换机管理网段和 SNMP 团体字。
+2. 赛事交换机及选手网段；赛事交换机只填承载选手电脑的设备。
+3. 按需填写防火墙、UniFi 和飞书；暂时不用的项目可以留空。
+4. 点击 **应用配置**。只点“保存”不会让服务读取新配置。
+
+首次安装的示例没有现场设备，先不显示设备是正常的。填好并应用后，在服务器检查：
+
+```bash
+cd /root/monitor-autoconfig/librenms+grafana &&
+./deploy-check.sh configured &&
+./pre-match-check.sh
+```
+
+没有配置 UniFi 或飞书时，对应的 `SKIP` 正常。具体字段、DHCP 页面和测速工具看 [功能与配置参考](REFERENCE.md)。
 
 ### 5. 安装时遇到问题
 
@@ -246,6 +276,20 @@ systemctl is-active docker
 ```
 
 安装时若只出现 `apt-news.service`、`esm-cache.service` 的 unit changed 警告，可执行 `systemctl daemon-reload` 刷新 unit；它不能修复软件源索引错误。
+
+#### 交换机在线，却没有名字或接线
+
+能 ping 通不等于能读取 SNMP。先在交换机执行 `show snmp`；如果提示 `SNMP agent not enabled`，需要启用 SNMP。再核对团体字和访问控制，以及它是否已经进入 LibreNMS。自动添加曾失败时，不能只等 ping 恢复就认定已补加。
+
+普通交换机自动发现只接纳能确认交换机身份的设备（SNMP sysDescr/sysObjectID/sysServices）。只通 ping、或 SNMP 显示是主机/打印机/路由器的地址会记为“未验证”，不会出现在大屏、拓扑和 SNMP 采集中；确认是交换机但型号无法识别时，在控制台“固定普通交换机”手工登记即可。从旧版本升级时，历史条目会在有限窗口内按 SNMP 复核：真实交换机继续 Ping 监控并转正，误收的打印机/服务器/AP 被识别后立即移出，窗口到期仍未证明身份的自动退役（默认 7 天，`SWITCH_DISCOVERY_LEGACY_GRACE_SECONDS`）。
+
+#### UniFi 的 AP 数量和拓扑数量不一样
+
+“AP 已定位数/总数”表示找到了接入位置的数量，不是在线数量。没有可信的接入记录、位置有歧义或记录过期时，AP 不会连线。
+
+#### 更新前提示本地文件有修改
+
+先看 `git status --short`。不要直接覆盖、清空或删除文件；只有权限变化和有内容变化需要分别处理。已有配置、备份、日志和数据目录都要保留，也不要用 `docker compose down -v`。
 
 ### 6. 端口放行
 
