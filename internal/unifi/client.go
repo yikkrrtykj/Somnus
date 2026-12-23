@@ -39,6 +39,16 @@ type AP struct {
 	Clients  int
 }
 
+// Station is a device on the WiFi now.
+type Station struct {
+	MAC, IP string
+	// Name is what an operator called it, or the name it gave itself.
+	Name     string
+	AP, SSID string
+	// Signal in dBm; 0 when not reported.
+	Signal int
+}
+
 // Error is a controller read that failed. It names no credential.
 type Error struct{ Code string }
 
@@ -73,6 +83,8 @@ const (
 	maxBody  = 32 << 20
 	maxSites = 64
 	maxAPs   = 4096
+	// maxStations bounds the devices kept of one controller.
+	maxStations = 4096
 )
 
 // ValidURL reports whether raw is a usable controller address.
@@ -101,6 +113,9 @@ type Client struct {
 	// the Network application under /proxy/network, a controller installed
 	// on a server directly. "" is not logged in.
 	api string
+	// stations are the devices of the last Read, nil when only that part
+	// was not answered.
+	stations []Station
 }
 
 // New returns a client; nothing is sent before Read.
@@ -143,6 +158,10 @@ func (c *Client) Read(ctx context.Context) ([]AP, []string, error) {
 	}
 	return aps, sites, err
 }
+
+// Stations are the devices on the WiFi at the last Read, by MAC. ok is
+// false when the controller did not list them.
+func (c *Client) Stations() (list []Station, ok bool) { return c.stations, c.stations != nil }
 
 // login tries both kinds of controller, as V1 did.
 func (c *Client) login(ctx context.Context) error {
@@ -211,6 +230,8 @@ func (c *Client) read(ctx context.Context) ([]AP, []string, error) {
 		}
 	}
 	byMAC := map[string]AP{}
+	c.stations = nil
+	stations, listed := map[string]Station{}, true
 	for _, s := range wanted {
 		if s.Name == "" {
 			continue
@@ -224,6 +245,24 @@ func (c *Client) read(ctx context.Context) ([]AP, []string, error) {
 				byMAC[ap.MAC] = ap
 			}
 		}
+		var sta []station
+		if err := c.get(ctx, "/s/"+url.PathEscape(s.Name)+"/stat/sta", &sta); err != nil {
+			// The APs count without them, and an account may be allowed
+			// one and not the other.
+			listed = false
+		}
+		for _, x := range sta {
+			if st, ok := x.station(byMAC); ok && len(stations) < maxStations {
+				stations[st.MAC] = st
+			}
+		}
+	}
+	if listed {
+		c.stations = make([]Station, 0, len(stations))
+		for _, st := range stations {
+			c.stations = append(c.stations, st)
+		}
+		sort.Slice(c.stations, func(i, j int) bool { return c.stations[i].MAC < c.stations[j].MAC })
 	}
 	out := make([]AP, 0, len(byMAC))
 	for _, ap := range byMAC {
@@ -262,6 +301,32 @@ func (d device) ap(site string) (AP, bool) {
 		a.LastSeen = time.Unix(int64(s), 0)
 	}
 	return a, true
+}
+
+type station struct {
+	MAC      string  `json:"mac"`
+	IP       string  `json:"ip"`
+	Name     string  `json:"name"`
+	Hostname string  `json:"hostname"`
+	APMAC    string  `json:"ap_mac"`
+	ESSID    string  `json:"essid"`
+	Signal   float64 `json:"signal"`
+	Wired    bool    `json:"is_wired"`
+}
+
+func (x station) station(aps map[string]AP) (Station, bool) {
+	mac, err := net.ParseMAC(x.MAC)
+	if err != nil || x.Wired {
+		return Station{}, false
+	}
+	s := Station{MAC: mac.String(), IP: strings.TrimSpace(x.IP), Name: strings.TrimSpace(x.Name), SSID: x.ESSID, Signal: int(x.Signal)}
+	if s.Name == "" {
+		s.Name = strings.TrimSpace(x.Hostname)
+	}
+	if m, err := net.ParseMAC(x.APMAC); err == nil {
+		s.AP = aps[m.String()].Name
+	}
+	return s, true
 }
 
 // get reads the data list of a controller answer.
