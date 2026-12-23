@@ -51,7 +51,6 @@ test("each fault names its page and box", () => {
     "wireless unifi.url url",
     "wireless unifi.username empty",
     "wireless unifi.password empty",
-    "feishu webhook empty",
     "feishu sustain_seconds range",
     "feishu mentions mention",
     "feishu bot.app_id appId",
@@ -69,6 +68,13 @@ test("a robot address that is not one is told at its box; a pasted space is take
   const ok = " https://open.feishu.cn/open-apis/bot/v2/hook/0a1b2c3d-example\n";
   expect(bad(b, { webhook: ok })).toEqual([]);
   expect(getAt(withSecrets(b, { webhook: ok }), ["notifications", "feishu", "webhook"])).toEqual({ $secret: { value: ok.trim() } });
+});
+
+test("alerts need a robot address or the app, not both", () => {
+  const on = { enabled: true };
+  expect(bad({ notifications: { feishu: on } }, {})).toEqual(["feishu webhook empty"]);
+  expect(bad({ notifications: { feishu: on, feishu_bot: { enabled: false } } }, {})).toEqual(["feishu webhook empty"]);
+  expect(bad({ notifications: { feishu: on, feishu_bot: { enabled: true, app_id: "cli_a1b2c3d4e5f6", chat: "oc_0123456789abcdef" } } }, { bot: "0123456789abcdefABCDEF0123456789" })).toEqual([]);
 });
 
 test("a pair of firewalls needs both units; a single one none", () => {

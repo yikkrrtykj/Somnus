@@ -84,3 +84,25 @@ func TestChangePasswordIsNoWayToGuess(t *testing.T) {
 	}
 	t.Fatalf("50 guesses: %v", err)
 }
+
+// A sign-in that checked the old password just before it was changed opens
+// no session after the change.
+func TestSignInDuringAPasswordChange(t *testing.T) {
+	svc, _, _ := newService(t)
+	user(t, svc, "alice", auth.RoleViewer, "ws-a")
+	auth.SetLoginHook(svc, func(stage string) {
+		if stage != "checked" {
+			return
+		}
+		auth.SetLoginHook(svc, nil)
+		if err := svc.ResetPassword(ctx, "cli", "alice", "set on the server"); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := svc.Login(ctx, "alice", "correct horse battery", "127.0.0.1"); err != auth.ErrInvalidCredentials {
+		t.Fatalf("the old password still signs in: %v", err)
+	}
+	if _, err := svc.Login(ctx, "alice", "set on the server", "127.0.0.1"); err != nil {
+		t.Fatal(err)
+	}
+}

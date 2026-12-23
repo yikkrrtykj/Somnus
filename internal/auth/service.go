@@ -332,7 +332,16 @@ func (s *Service) Login(ctx context.Context, username, password, client string) 
 	}
 	var session Session
 	err = s.store.Write(ctx, func(tx *sql.Tx) error {
-		var err error
+		// The password was checked outside: one that was changed meanwhile
+		// opens nothing any more, as the sessions it had were ended.
+		var same int
+		err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM principals WHERE id=? AND password_hash=? AND disabled=0`, id, hash).Scan(&same)
+		if err != nil {
+			return err
+		}
+		if same == 0 {
+			return ErrInvalidCredentials
+		}
 		session, err = s.issueSession(ctx, tx, id, s.opts.AbsoluteTimeout, s.opts.IdleTimeout)
 		if err != nil {
 			return err
