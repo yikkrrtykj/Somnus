@@ -122,6 +122,7 @@ type arpKey struct {
 type arpSeen struct {
 	mac  string
 	seen time.Time
+	own  bool
 }
 
 func (v arpSeen) seenAt() time.Time { return v.seen }
@@ -141,6 +142,9 @@ type ARPLocation struct {
 	Age         time.Duration `json:"age"`
 	Truncated   bool          `json:"truncated,omitempty"`
 	Incomplete  bool          `json:"incomplete,omitempty"`
+	// Own: static(4) or local(5), the switch's own address rather than a
+	// device it heard.
+	Own bool `json:"own,omitempty"`
 }
 
 // ARPCache is the bounded, workspace-isolated, memory-only SNMP ARP cache.
@@ -199,7 +203,7 @@ func (c *ARPCache) Update(ws, address string, attr FDBAttribution, readAt time.T
 			continue
 		}
 		k := arpKey{ip: ipText(ip, e.IP), ifIndex: e.IfIndex}
-		v := arpSeen{mac: mac, seen: readAt}
+		v := arpSeen{mac: mac, seen: readAt, own: e.Type == 4 || e.Type == 5}
 		if old, exists := d.entries[k]; exists {
 			if old.mac != v.mac {
 				c.removeEntry(d, k)
@@ -234,7 +238,7 @@ func ipText(ip netip.Addr, text string) string {
 func (c *ARPCache) buildLoc(d *arpDevice, k arpKey, v arpSeen, now time.Time) ARPLocation {
 	loc := ARPLocation{
 		Address: d.address, Attribution: FDBUnconfirmed, IP: k.ip, MAC: v.mac, IfIndex: k.ifIndex,
-		ObservedAt: v.seen, Age: now.Sub(v.seen), Truncated: d.truncated, Incomplete: !d.complete || d.truncated,
+		ObservedAt: v.seen, Age: now.Sub(v.seen), Truncated: d.truncated, Incomplete: !d.complete || d.truncated, Own: v.own,
 	}
 	if d.attr.Confirmed {
 		loc.Attribution, loc.DeviceID, loc.BootEpoch = FDBConfirmed, d.attr.DeviceID, d.attr.Epoch

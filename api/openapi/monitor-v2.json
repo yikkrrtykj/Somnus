@@ -7265,6 +7265,74 @@
         ]
       }
     },
+    "/api/v2/workspaces/{ws}/wireless-devices": {
+      "get": {
+        "operationId": "listWirelessDevices",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WirelessView"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ListMeta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "snapshot.read",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Devices in the configured wireless ranges, from the gateways' ARP, the Ping probe and the UniFi controller. team and seat are 0 unless the MAC is the one of a seat. Without inventory.identity_values addresses and MACs are tokens and names are empty."
+      }
+    },
     "/api/v2/workspaces/{ws}/v1-incidents": {
       "get": {
         "operationId": "listV1Incidents",
@@ -13789,6 +13857,119 @@
           "held"
         ],
         "description": "on, or why the instance sends nothing whatever its Workspaces say: shadow (config.json shadow_mode), disabled (config.json notifications_enabled false), held (restored data, not confirmed yet)"
+      },
+      "WirelessView": {
+        "type": "object",
+        "properties": {
+          "configured": {
+            "type": "boolean"
+          },
+          "controller": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "reading",
+                  "ok",
+                  "error"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "additionalProperties": false
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "address": {
+                  "type": "string"
+                },
+                "mac": {
+                  "type": "string"
+                },
+                "team": {
+                  "type": "integer"
+                },
+                "seat": {
+                  "type": "integer"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "up",
+                    "degraded",
+                    "down",
+                    "unknown"
+                  ]
+                },
+                "rtt_ms": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "loss": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "connected": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "The controller lists it now; null while the controller does not say."
+                },
+                "name": {
+                  "type": "string"
+                },
+                "ap": {
+                  "type": "string"
+                },
+                "ssid": {
+                  "type": "string"
+                },
+                "signal_dbm": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "address",
+                "mac",
+                "team",
+                "seat",
+                "state",
+                "rtt_ms",
+                "loss",
+                "connected",
+                "name",
+                "ap",
+                "ssid",
+                "signal_dbm"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "configured",
+          "controller",
+          "devices"
+        ],
+        "additionalProperties": false
       }
     },
     "responses": {
