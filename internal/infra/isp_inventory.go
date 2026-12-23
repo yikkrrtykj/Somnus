@@ -312,7 +312,7 @@ func ReconcileWith(cfg Config, inv Inventory, resolved map[string]Seg, now time.
 		add(Line{ID: "manual:" + m.Name, Name: m.Name, Origin: OriginManualNoBind, Role: role, Order: order, WANIP: m.WANIP,
 			Gateway: m.Gateway, GatewayEvidence: GatewayConfigured, State: LineUnbound, StateReason: "no_trusted_interface_identity"})
 	}
-	// Roles and order from manual metadata bound by name.
+	// Roles, order and gateway from manual metadata bound by name.
 	for i := range lines {
 		for j, m := range cfg.ISP.Lines {
 			if m.MetricTarget == "" && fold(m.Name) == fold(lines[i].Name) && lines[i].Origin == OriginDiscovered {
@@ -322,6 +322,14 @@ func ReconcileWith(cfg Config, inv Inventory, resolved map[string]Seg, now time.
 				lines[i].Order = m.Order
 				if lines[i].Order == 0 {
 					lines[i].Order = j + 1
+				}
+				if m.Gateway != "" {
+					// As for a fixed line: what was typed is pinged, and a
+					// different one on the firewall is said.
+					if lines[i].Gateway != "" && lines[i].Gateway != m.Gateway {
+						lines[i].Conflicts = append(lines[i].Conflicts, "gateway_differs_from_discovery")
+					}
+					lines[i].Gateway, lines[i].GatewayEvidence = m.Gateway, GatewayConfigured
 				}
 			}
 		}

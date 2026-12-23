@@ -273,3 +273,23 @@ func TestDiscoveryUnconfirmedAndWatermarks(t *testing.T) {
 		t.Fatalf("watermark moved back: %+v", td)
 	}
 }
+
+// A gateway typed for a found line is the one pinged; a different one on
+// the firewall is said.
+func TestTypedGatewayOfFoundLine(t *testing.T) {
+	cfg := baseConfig()
+	cfg.ISP.Lines = []ISPLineFile{{Name: "wan1", Gateway: "100.64.1.9"}}
+	inv := discover(Inventory{}, "192.0.2.1", t0, true, nil, "", dline("192.0.2.1", 1, "WAN1", "100.64.1.2", "100.64.1.1"))
+	inv = Reconcile(cfg, inv, t0)
+	if len(inv.Lines) != 1 {
+		t.Fatalf("lines %+v", inv.Lines)
+	}
+	l := inv.Lines[0]
+	if l.Gateway != "100.64.1.9" || l.GatewayEvidence != GatewayConfigured || len(l.Conflicts) != 1 || l.Conflicts[0] != "gateway_differs_from_discovery" {
+		t.Fatalf("%+v", l)
+	}
+	cfg.ISP.Lines[0].Gateway = "100.64.1.1"
+	if l = Reconcile(cfg, inv, t0).Lines[0]; l.Gateway != "100.64.1.1" || len(l.Conflicts) != 0 {
+		t.Fatalf("same gateway: %+v", l)
+	}
+}

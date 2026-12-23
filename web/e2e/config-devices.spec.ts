@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { badEntries, communityState, follow, listedSwitches, serverRows, setFirewallVIP, setServerRows, setSwitches, splitAddresses, switchEntries, withCommunity, type Obj } from "../src/pages/devices";
+import { badEntries, communityState, follow, lineRows, listedSwitches, serverRows, setFirewallVIP, setLineRows, setLineSearch, setServerRows, setSwitches, splitAddresses, switchEntries, withCommunity, type Obj } from "../src/pages/devices";
 
 // A device is filled in once on its page. Pure rules, no browser.
 
@@ -165,4 +165,52 @@ test("SNMP community: one for the switches, the firewall follows it until it get
   expect(first.collection.targets[0].credential).toBe("v1-snmp");
   expect(first.collection.credentials).toEqual({ "v1-snmp": { version: "2c", community: word } });
   expect(communityState(setSwitches({}, "core", ["10.0.0.1"]), "switch")).toBe("unset");
+});
+
+test("ISP lines from nothing: a name and its bandwidth in one row, found on the firewall", () => {
+  let b: Obj = { infra: { firewall: { name: "FW", vip: "", ha_mode: "none", units: [] } } };
+  // Either page first.
+  b = setLineRows(b, [{ name: "eth0", down_mbps: 500, up_mbps: 100 }]);
+  const vip = "10.0.0.254";
+  for (let i = 1; i <= vip.length; i++) b = setFirewallVIP(b, vip.slice(0, i));
+  const isp = () => clone(b).infra.isp;
+  // The server loads exactly this (internal/app/isplines_test.go).
+  expect(isp()).toEqual({ auto_discovery: true, discovery_targets: [vip], lines: [{ name: "eth0" }], capacity: [{ isp: "eth0", down_mbps: 500, up_mbps: 100, source: "contract" }] });
+  expect(clone(b).collection.targets[0].capabilities).toContain("wan");
+  // A second line typed key by key, through the name of the first.
+  for (const name of ["e", "eth0", "eth0b"]) b = setLineRows(b, [lineRows(b)[0]!, { ...(lineRows(b)[1] ?? {}), name, up_mbps: 20 }]);
+  expect(lineRows(b)).toEqual([{ name: "eth0", down_mbps: 500, up_mbps: 100, source: "contract" }, { name: "eth0b", up_mbps: 20, source: "contract" }]);
+  b = setLineRows(b, lineRows(b).slice(1));
+  expect(isp().capacity).toEqual([{ isp: "eth0b", up_mbps: 20, source: "contract" }]);
+  // Without a firewall there is nothing to look at; its next address is.
+  b = setFirewallVIP(b, "");
+  expect(isp().auto_discovery).toBeUndefined();
+  expect(isp().discovery_targets).toBeUndefined();
+  b = setFirewallVIP(b, vip);
+  expect(isp().auto_discovery).toBe(true);
+  // Switched off by hand it stays off, and comes back with the address.
+  b = setFirewallVIP(setLineSearch(b, false), "10.0.0.253");
+  expect(isp().auto_discovery).toBe(false);
+  expect(isp().discovery_targets).toEqual(["10.0.0.253"]);
+  expect(clone(setLineSearch({ infra: { firewall: { vip } } }, true)).infra.isp).toEqual({ auto_discovery: true, discovery_targets: [vip] });
+});
+
+test("ISP lines of a V1 import: bandwidth without a line is a row, the default for the others stays", () => {
+  const v1 = clone(imported);
+  v1.infra.isp.lines[0].wan_ip = "203.0.113.2";
+  v1.infra.isp.capacity = [
+    { isp: "*", down_mbps: 1000, up_mbps: 1000, source: "v1_default" },
+    { isp: "isp-a", down_mbps: 300, up_mbps: 300, source: "v1_port_speed" },
+    { isp: "ISP-C", down_mbps: 50, up_mbps: 50, source: "v1_port_speed" },
+  ];
+  const rows = lineRows(v1);
+  expect(rows.map((r) => `${r.name} ${r.down_mbps} ${r.wan_ip ?? ""}`)).toEqual(["ISP-A 300 203.0.113.2", "ISP-C 50 "]);
+  const saved = clone(setLineRows(v1, rows)).infra;
+  expect(saved.isp.lines).toEqual([{ name: "ISP-A", gateway: "203.0.113.1", wan_ip: "203.0.113.2" }, { name: "ISP-C" }]);
+  expect(saved.isp.capacity.map((c: Any) => `${c.isp} ${c.down_mbps} ${c.source}`)).toEqual(["ISP-A 300 v1_port_speed", "ISP-C 50 v1_port_speed", "* 1000 v1_default"]);
+  expect(saved.gateways.length).toBe(clone(imported).infra.gateways.length);
+  // Renamed: its bandwidth goes with it, the entry under the old name goes.
+  const renamed = clone(setLineRows(v1, [{ ...rows[0]!, name: "ISP-B" }, rows[1]!])).infra;
+  expect(renamed.isp.capacity[0].isp).toBe("ISP-B");
+  expect(renamed.gateways.some((g: Any) => g.kind === "isp_gateway")).toBe(false);
 });
