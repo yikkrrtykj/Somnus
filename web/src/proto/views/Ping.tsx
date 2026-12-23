@@ -1,25 +1,28 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Plus } from "lucide-react";
 import { ACCENT, INK, SERIES, STATE } from "@/lib/palette";
 import { liveSelection } from "@/lib/select";
 import { cn } from "@/lib/utils";
 import { flatten, useHistory, useHistoryMany, windowOf, MAX_TARGETS, type Flat, type HistorySeries } from "@/live/history";
-import { dash, pingState, type PingResult, type PingView as PingBody } from "@/live/infra";
+import { dash, neverAnswered, pingState, type PingResult, type PingView as PingBody } from "@/live/infra";
 import { domainView, useLive, useNow } from "@/live/live";
 import { Chart } from "../Chart";
-import { fmtDateTime, fmtMs, fmtPct } from "../format";
+import { fmtMs, fmtPct } from "../format";
 import { setParam, useHashRoute, useTime } from "../time";
 import { Panel, StatePill } from "../ui";
 import { DataState } from "./Bigscreen";
 import { pingCSVHref } from "@/live/wanHistory";
 import type { TopoPublished } from "@/live/topology";
+import { CustomForm, EditButton, IdleCard, useCanAdd, useIdleReason, type CustomRow } from "./PingCustom";
 
 // D2 Ping on the real ping domain and Ping history: V1 fixed groups and
 // the V1 responsive wall (5 / 4 / 3 / 2 / 1 columns), current reading per
 // target with its RTT + loss history (real timestamps, LIVE / HISTORY from
 // the global time context), multi-target compare (at most 4, V1
-// maxCompared and the server bound), Custom Ping DNS generations. Missing,
-// lost, unknown and a true zero are distinct readings.
+// maxCompared and the server bound). A device can be added on the page
+// itself (PingCustom.tsx). Missing, lost, unknown and a true zero are
+// distinct readings.
 
 export const MAX_COMPARE = MAX_TARGETS;
 
@@ -38,7 +41,7 @@ const GROUPS: [string, string][] = [
 ];
 const label = (g: string) => GROUPS.find(([c]) => c === g)?.[1] ?? "Custom";
 
-export type Reading = "ok" | "lost" | "missing" | "unknown";
+export type Reading = "ok" | "lost" | "missing" | "noPing" | "unknown";
 
 // VB-13: the V1 job infra-dist-ping probes distribution and access
 // switches alike. Its targets are shown as access switches when their
@@ -68,6 +71,7 @@ function useWallCols(): number {
 }
 
 function reading(p: PingResult): Reading {
+  if (neverAnswered(p)) return "noPing";
   if (p.state === "unknown") return "unknown";
   if (p.state === "stale" || p.state === "expired" || !p.sample_at) return "missing";
   if (p.state === "down") return "lost";
@@ -89,19 +93,36 @@ export function flatStats(f: Flat) {
   };
 }
 
-function Card({ p, hist, range, selected, onToggle, disabled }: { p: PingResult; hist?: HistorySeries; range?: [number, number]; selected: boolean; onToggle: () => void; disabled: boolean }) {
+// A device added by its domain name shows both the name and the address
+// that is pinged now.
+const addressOf = (p: PingResult, own?: CustomRow) => (own?.kind === "dns" ? `${own.address} (${dash(p.address)})` : dash(p.address));
+
+interface Item {
+  p: PingResult;
+  hist?: HistorySeries;
+  range?: [number, number];
+  selected: boolean;
+  onToggle: () => void;
+  disabled: boolean;
+  // The entry of a device added on this page.
+  own?: CustomRow;
+  onEdit?: (id: string) => void;
+}
+
+function Card({ p, hist, range, selected, onToggle, disabled, own, onEdit }: Item) {
   const { t } = useTranslation();
   const r = reading(p);
   const state = pingState(p.state);
   const f = useMemo(() => flatten(hist), [hist]);
-  return (
+  const card = (
     <button
       type="button"
       onClick={onToggle}
       disabled={disabled && !selected}
       aria-pressed={selected}
+      title={t("proto.ping.compareHint", { max: MAX_COMPARE })}
       className={cn(
-        "min-w-0 border p-2 text-left transition-colors hover:bg-bg-2 disabled:cursor-not-allowed disabled:opacity-60",
+        "w-full min-w-0 border p-2 text-left transition-colors hover:bg-bg-2 disabled:cursor-not-allowed disabled:opacity-60",
         selected ? "border-sky-400/80 ring-1 ring-sky-400/50" : state === "critical" ? "border-state-critical/70" : state === "degraded" ? "border-state-degraded/60" : "border-transparent border-t-bg-3",
       )}
       data-testid={`ping-card-${p.id}`}
@@ -109,10 +130,10 @@ function Card({ p, hist, range, selected, onToggle, disabled }: { p: PingResult;
       data-state={state}
       data-history-points={f.t.length}
     >
-      <div className="flex items-start justify-between gap-1">
+      <div className={cn("flex items-start justify-between gap-1", own && onEdit ? "pr-7" : "")}>
         <div className="min-w-0">
           <div className="truncate text-sm font-semibold text-slate-100">{p.name}</div>
-          <div className="truncate text-xs tabular-nums text-slate-500">{dash(p.address)}</div>
+          <div className="truncate text-xs tabular-nums text-slate-500">{addressOf(p, own)}</div>
         </div>
         <StatePill state={state} device hideText />
       </div>
@@ -138,9 +159,16 @@ function Card({ p, hist, range, selected, onToggle, disabled }: { p: PingResult;
       />
     </button>
   );
+  if (!own || !onEdit) return card;
+  return (
+    <div className="relative min-w-0">
+      {card}
+      <EditButton row={own} onEdit={onEdit} corner />
+    </div>
+  );
 }
 
-function TableRow({ p, g, hist, range, selected, onToggle, disabled }: { p: PingResult; g: string; hist?: HistorySeries; range?: [number, number]; selected: boolean; onToggle: () => void; disabled: boolean }) {
+function TableRow({ p, g, hist, range, selected, onToggle, disabled, own, onEdit }: Item & { g: string }) {
   const { t } = useTranslation();
   const r = reading(p);
   const state = pingState(p.state);
@@ -154,7 +182,8 @@ function TableRow({ p, g, hist, range, selected, onToggle, disabled }: { p: Ping
       <td className="max-w-[16rem] truncate font-medium text-slate-100" title={p.name}>
         {p.name}
       </td>
-      <td className="whitespace-nowrap tabular-nums text-slate-400">{dash(p.address)}</td>
+      <td className="w-8">{own && onEdit ? <EditButton row={own} onEdit={onEdit} /> : null}</td>
+      <td className="whitespace-nowrap tabular-nums text-slate-400">{addressOf(p, own)}</td>
       <td>
         <StatePill state={state} device />
       </td>
@@ -183,13 +212,6 @@ function Compare({ ws, targets }: { ws?: string; targets: PingResult[] }) {
   const keys = targets.map((p) => p.key);
   const hist = useHistory(ws, keys, time.from, time.to, time.range.mode === "live");
   const all = useMemo(() => targets.map((p) => ({ p, f: flatten(hist.data?.series.find((s) => s.key === p.key)) })), [targets, hist.data]);
-  if (!targets.length) {
-    return (
-      <Panel title={t("proto.ping.compare")} testId="ping-compare">
-        <p className="text-xs text-slate-400">{t("proto.ping.compareHint", { max: MAX_COMPARE })}</p>
-      </Panel>
-    );
-  }
   // One time axis: the union of every target's real timestamps.
   const tt = [...new Set(all.flatMap(({ f }) => f.t))].sort((a, b) => a - b);
   const on = (f: Flat, v: (number | null)[]) => {
@@ -275,72 +297,6 @@ function Compare({ ws, targets }: { ws?: string; targets: PingResult[] }) {
   );
 }
 
-interface CustomRow {
-  id: string;
-  name: string;
-  group: string;
-  kind: string;
-  address: string;
-  dns_status?: string;
-  dns_error?: string;
-  resolved_ips?: string[];
-  probe_ip?: string;
-  generation?: number;
-  activated_at?: string | null;
-  expires_at?: string | null;
-}
-
-function CustomDns({ rows, enabled }: { rows: CustomRow[]; enabled: boolean }) {
-  const { t, i18n } = useTranslation();
-  const at = (s?: string | null) => (s ? fmtDateTime(Date.parse(s) / 1000, i18n.language) : "—");
-  // Known DNS status and error codes read as words; an unknown code stays as is.
-  const code = (group: "dnsStatus" | "dnsError", c: string) =>
-    i18n.exists(`proto.ping.${group}.${c}`) ? t(`proto.ping.${group}.${c}` as "proto.ping.dnsStatus.DNS_OK") : c;
-  return (
-    <Panel title={t("proto.ping.custom")} testId="ping-custom" state={enabled ? undefined : "unconfigured"}>
-      {!enabled || !rows.length ? (
-        <p className="text-xs text-slate-400" data-testid="ping-custom-empty">
-          {t(enabled ? "proto.ping.customNone" : "proto.ping.customOff")}
-        </p>
-      ) : (
-        <ul className="space-y-2">
-          {rows.map((c) => (
-            <li key={c.id} className="rounded bg-bg-2 p-2 text-xs" data-testid={`custom-${c.id}`}>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium text-slate-100">{c.name}</span>
-                <span className="text-slate-400">{c.group}</span>
-                <span className="tabular-nums text-slate-400">{dash(c.address)}</span>
-                {c.dns_status ? <span className="text-xs text-slate-500" data-testid="dns-status">{code("dnsStatus", c.dns_status)}</span> : null}
-              </div>
-              {c.kind === "dns" ? (
-                <table className="mt-1 w-full tabular-nums" data-testid="dns-generations">
-                  <thead className="text-slate-500">
-                    <tr>
-                      <th className="text-left font-normal">{t("proto.ping.generation")}</th>
-                      <th className="text-left font-normal">{t("proto.ping.resolved")}</th>
-                      <th className="text-left font-normal">{t("proto.ping.since")}</th>
-                      <th className="text-left font-normal">{t("proto.ping.until")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr className="text-slate-100">
-                      <td>{c.generation ? `#${c.generation}` : "—"}</td>
-                      <td>{dash(c.probe_ip ?? c.resolved_ips?.join(", "))}</td>
-                      <td>{at(c.activated_at)}</td>
-                      <td>{c.expires_at ? at(c.expires_at) : t("proto.ping.current")}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              ) : null}
-              {c.dns_error ? <p className="mt-1 text-xs text-state-degraded" data-testid="dns-error">{code("dnsError", c.dns_error)}</p> : null}
-            </li>
-          ))}
-        </ul>
-      )}
-    </Panel>
-  );
-}
-
 export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
   const { t } = useTranslation();
   const now = useNow();
@@ -353,11 +309,20 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
   const group = params.get("group") ?? "";
   const asTable = !screen && params.get("view") === "table";
   const cols = useWallCols();
+  // Only where the server publishes such devices to the prober.
+  const canAdd = useCanAdd(ws) && !screen && !!view.body?.custom_enabled;
+  // The form: "new", the id of the device being changed, or closed.
+  const [form, setForm] = useState<string | null>(null);
+  const idleReason = useIdleReason();
   const targets = (view.body?.targets ?? []).filter((p) => p.group !== "player");
+  const custom = view.body?.custom ?? [];
+  const idle = screen ? [] : custom.filter((c) => !c.key);
+  const ownOf = (p: PingResult) => (p.custom_id ? custom.find((c) => c.id === p.custom_id) : undefined);
   const gOf = (p: PingResult) => displayGroup(p, roles);
   // UX-14: keys of targets that no longer exist neither count nor block.
   const { selected, dropped } = liveSelection(params.get("sel"), targets.map((p) => p.key), MAX_COMPARE);
-  const groups = GROUPS.map(([g]) => g).filter((g) => targets.some((p) => gOf(p) === g));
+  const count = (g: string) => targets.filter((p) => !g || gOf(p) === g).length + (!g || g === "custom" ? idle.length : 0);
+  const groups = GROUPS.map(([g]) => g).filter((g) => count(g) > 0);
   const visible = targets.filter((p) => !group || gOf(p) === group);
   const hist = useHistoryMany(ws, visible.map((p) => p.key), time.from, time.to, time.range.mode === "live");
   const toggle = (key: string) => {
@@ -371,6 +336,13 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
       </div>
     );
   const shown = group ? [group] : groups;
+  const edit = canAdd
+    ? (id: string) => {
+        setForm(id);
+        window.scrollTo({ top: 0 });
+      }
+    : undefined;
+  const editing = custom.find((c) => c.id === form);
   const bad = visible.filter((p) => pingState(p.state) === "critical").length;
   const warn = visible.filter((p) => pingState(p.state) === "degraded").length;
   return (
@@ -389,7 +361,7 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
                 data-testid={`ping-group-${g ? label(g) : "all"}`}
               >
                 {g ? t(`proto.ping.group.${label(g)}` as "proto.ping.group.Core") : t("proto.ping.all")}
-                <span className="ml-1 tabular-nums text-slate-500">{(g ? targets.filter((p) => gOf(p) === g) : targets).length}</span>
+                <span className="ml-1 tabular-nums text-slate-500">{count(g)}</span>
               </button>
             ))}
           </div>
@@ -398,7 +370,19 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
             {warn ? <span className="text-state-degraded">{t("proto.ping.countWarn", { n: warn })}</span> : null}
           </span>
           {view.status === "stale" ? <StatePill state="stale" /> : null}
-          <div className="ml-auto flex items-center rounded border border-bg-3 p-0.5" role="group" aria-label={t("proto.ping.layout")}>
+          {canAdd ? (
+            <button
+              type="button"
+              className="ml-auto inline-flex h-8 items-center gap-1 rounded border border-bg-3 px-2.5 text-xs text-slate-100 hover:bg-bg-2"
+              aria-expanded={form === "new"}
+              onClick={() => setForm(form === "new" ? null : "new")}
+              data-testid="ping-add"
+            >
+              <Plus size={14} aria-hidden />
+              {t("proto.ping.add.open")}
+            </button>
+          ) : null}
+          <div className={cn("flex items-center rounded border border-bg-3 p-0.5", canAdd ? "" : "ml-auto")} role="group" aria-label={t("proto.ping.layout")}>
             {(["cards", "table"] as const).map((m) => (
               <button
                 key={m}
@@ -414,7 +398,8 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
           </div>
         </div>
       ) : null}
-      {targets.length === 0 ? (
+      {canAdd && ws && (form === "new" || editing) ? <CustomForm key={form} ws={ws} row={editing} onClose={() => setForm(null)} /> : null}
+      {targets.length + idle.length === 0 ? (
         <p className="text-xs text-slate-400" data-testid="ping-empty">
           {t("proto.ping.noTargets")}
         </p>
@@ -440,6 +425,7 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
                 <th className="w-6" />
                 <th className="py-1 text-left font-normal">{t("proto.ping.groupCol")}</th>
                 <th className="text-left font-normal">{t("proto.ping.target")}</th>
+                <th className="w-8" />
                 <th className="text-left font-normal">{t("proto.ping.address")}</th>
                 <th className="text-left font-normal">{t("proto.ping.state")}</th>
                 <th className="text-right font-normal">{t("proto.ping.rtt")}</th>
@@ -452,9 +438,23 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
                 visible
                   .filter((p) => gOf(p) === g)
                   .map((p) => (
-                    <TableRow key={p.key} p={p} g={g} hist={hist.byKey.get(p.key)} range={hist.window} selected={selected.includes(p.key)} disabled={selected.length >= MAX_COMPARE} onToggle={() => toggle(p.key)} />
+                    <TableRow key={p.key} p={p} g={g} hist={hist.byKey.get(p.key)} range={hist.window} selected={selected.includes(p.key)} disabled={selected.length >= MAX_COMPARE} onToggle={() => toggle(p.key)} own={ownOf(p)} onEdit={edit} />
                   )),
               )}
+              {shown.includes("custom")
+                ? idle.map((c) => (
+                    <tr key={c.id} className="border-t border-bg-3" data-testid={`ping-custom-idle-${c.id}`}>
+                      <td />
+                      <td className="whitespace-nowrap text-slate-400">{t("proto.ping.group.Custom")}</td>
+                      <td className="max-w-[16rem] truncate font-medium text-slate-100">{c.name}</td>
+                      <td className="w-8">{edit ? <EditButton row={c} onEdit={edit} /> : null}</td>
+                      <td className="whitespace-nowrap tabular-nums text-slate-400">{dash(c.address)}</td>
+                      <td colSpan={4} className="text-slate-400">
+                        {idleReason(c)}
+                      </td>
+                    </tr>
+                  ))
+                : null}
             </tbody>
           </table>
         </div>
@@ -464,16 +464,20 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
         <div className="ping-wall grid gap-x-2 gap-y-1.5" style={{ gridAutoFlow: "row dense" }}>
           {shown.map((g) => {
             const items = visible.filter((p) => gOf(p) === g);
-            const span = Math.max(1, Math.min(items.length, cols));
+            const waiting = g === "custom" ? idle : [];
+            const span = Math.max(1, Math.min(items.length + waiting.length, cols));
             return (
               <section key={g} className="min-w-0" style={{ gridColumn: `span ${span} / span ${span}` }} aria-label={t(`proto.ping.group.${label(g)}` as "proto.ping.group.Core")} data-testid={`ping-section-${label(g)}`}>
                 <h2 className="mb-0.5 truncate text-xs font-semibold text-slate-400">
                   {t(`proto.ping.group.${label(g)}` as "proto.ping.group.Core")}
-                  <span className="ml-1 font-normal tabular-nums text-slate-500">{items.length}</span>
+                  <span className="ml-1 font-normal tabular-nums text-slate-500">{items.length + waiting.length}</span>
                 </h2>
                 <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${span}, minmax(0, 1fr))` }}>
                   {items.map((p) => (
-                    <Card key={p.key} p={p} hist={hist.byKey.get(p.key)} range={hist.window} selected={selected.includes(p.key)} disabled={selected.length >= MAX_COMPARE} onToggle={() => toggle(p.key)} />
+                    <Card key={p.key} p={p} hist={hist.byKey.get(p.key)} range={hist.window} selected={selected.includes(p.key)} disabled={selected.length >= MAX_COMPARE} onToggle={() => toggle(p.key)} own={ownOf(p)} onEdit={edit} />
+                  ))}
+                  {waiting.map((c) => (
+                    <IdleCard key={c.id} row={c} onEdit={edit} />
                   ))}
                 </div>
               </section>
@@ -481,12 +485,7 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
           })}
         </div>
       )}
-      {!screen ? (
-        <div className="grid grid-cols-1 gap-2 2xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <Compare ws={ws} targets={selected.map((k) => targets.find((p) => p.key === k)).filter((p): p is PingResult => !!p)} />
-          <CustomDns rows={view.body.custom ?? []} enabled={view.body.custom_enabled} />
-        </div>
-      ) : null}
+      {!screen && selected.length ? <Compare ws={ws} targets={selected.map((k) => targets.find((p) => p.key === k)).filter((p): p is PingResult => !!p)} /> : null}
     </div>
   );
 }

@@ -185,6 +185,11 @@ func pingSignals(v *ping.View, now time.Time) []notify.Signal {
 	viewValid := validAt(v.ValidUntil, now)
 	out := make([]notify.Signal, 0, len(v.Targets))
 	for _, r := range v.Targets {
+		// A device added on the Ping page is watched, not alerted on (V1
+		// kept custom Ping out of the device alerts).
+		if r.Origin == ping.OriginCustom {
+			continue
+		}
 		cat, class := notify.CategoryInfra, notify.ClassDevice
 		switch r.Group {
 		case ping.GroupPlayer:

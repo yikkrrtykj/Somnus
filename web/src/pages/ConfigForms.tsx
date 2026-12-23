@@ -1,9 +1,8 @@
 import type { ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
-import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { communityState, follow, setFirewallVIP, snmpCredential, switchEntries } from "./devices";
 
 // UI-R2-F (O10): structured forms over the configuration draft. Every form
 // edits the draft body (the same JSON the transaction saves, diffs,
@@ -282,8 +281,13 @@ export function BasicsForm(p: FormProps) {
   );
 }
 
-export function ISPForm(p: FormProps) {
+// The entries that older configurations keep of a line or a firewall follow
+// what its page says (devices.ts).
+const following = (p: FormProps): FormProps => ({ ...p, patch: (path, value) => p.patch([], follow(p.body, setAt(p.body, path, value) as Obj)) });
+
+export function ISPForm(form: FormProps) {
   const { t } = useTranslation();
+  const p = following(form);
   const roles: [string, string][] = [
     ["", t("config.form.lineRoles.independent")],
     ["active", t("config.form.lineRoles.active")],
@@ -308,21 +312,6 @@ export function ISPForm(p: FormProps) {
           ]}
         />
       </Section>
-      <Section title={t("config.form.servers")} note={t("config.form.serversNote")} testId="form-servers">
-        <Table
-          {...p}
-          path={["infra", "gateways"]}
-          testId="form-server-list"
-          emptyText={t("config.form.noServers")}
-          newRow={{ name: "", kind: "server", address: "" }}
-          only={(r) => r.kind === "server"}
-          orderable
-          columns={[
-            { key: "name", label: t("config.form.name"), width: "12rem" },
-            { key: "address", label: t("config.form.address"), placeholder: "198.51.100.10" },
-          ]}
-        />
-      </Section>
       <Section title={t("config.form.capacity")} note={t("config.form.capacityNote")} testId="form-isp-capacity">
         <Table
           {...p}
@@ -341,8 +330,9 @@ export function ISPForm(p: FormProps) {
   );
 }
 
-export function FirewallForm(p: FormProps) {
+export function FirewallForm({ community, ...form }: FormProps & { community: ReactNode }) {
   const { t } = useTranslation();
+  const p = following(form);
   const fw = getAt(p.body, ["infra", "firewall"]);
   return (
     <Section title={t("config.mod.firewall")} note={t("config.form.firewallNote")} testId="form-firewall">
@@ -353,7 +343,7 @@ export function FirewallForm(p: FormProps) {
       ) : (
         <>
           <Text {...p} path={["infra", "firewall", "name"]} label={t("config.form.name")} />
-          <Text {...p} path={["infra", "firewall", "vip"]} label={t("config.form.vip")} hint={t("config.form.vipHint")} />
+          <Text {...p} patch={(_, vip) => form.patch([], setFirewallVIP(form.body, typeof vip === "string" ? vip.trim() : ""))} path={["infra", "firewall", "vip"]} testId="form-fw-vip" label={t("config.form.vip")} hint={t("config.form.vipHint")} />
           <Choice
             {...p}
             path={["infra", "firewall", "ha_mode"]}
@@ -375,120 +365,13 @@ export function FirewallForm(p: FormProps) {
               { key: "address", label: t("config.form.address") },
             ]}
           />
+          <div className="text-xs sm:col-span-2">
+            <span className="block pb-0.5 text-slate-400">{t("config.sw.community")}</span>
+            {community}
+          </div>
         </>
       )}
     </Section>
-  );
-}
-
-const KINDS = ["switch", "router", "firewall", "server", "ap", "unknown"];
-const ROLES = ["core", "stage", "access", "firewall", "server", "ap", "other"];
-
-interface Discovery {
-  enabled: boolean;
-  addresses: number;
-  running: boolean;
-  last_sweep_at?: string;
-  switches: { address: string; name: string; last_seen_at: string; answering: boolean }[];
-  unconfirmed: { address: string; name: string }[];
-}
-
-// What the applied ranges found (the draft's ranges only count once applied).
-function FoundSwitches({ ws }: { ws: string }) {
-  const { t } = useTranslation();
-  const q = useQuery({
-    queryKey: ["collection-discovery", ws],
-    queryFn: ({ signal }) => api<Discovery>("GET", `/api/v2/workspaces/${encodeURIComponent(ws)}/collection/discovery`, undefined, signal),
-    refetchInterval: 10_000,
-    retry: false,
-  });
-  const d = q.data;
-  if (!d) return null;
-  const state = !d.enabled ? "off" : !d.last_sweep_at ? "searching" : "found";
-  return (
-    <div className="space-y-1 text-xs text-slate-300 sm:col-span-2" data-testid="discovery-result" data-state={state}>
-      <p className="text-slate-400">{t(`config.form.discovery.${state}` as "config.form.discovery.found", { n: d.switches.length, total: d.addresses })}</p>
-      {d.switches.length ? (
-        <ul className="grid gap-x-4 gap-y-0.5 sm:grid-cols-2">
-          {d.switches.map((x) => (
-            <li key={x.address} className="flex gap-2">
-              <span className="font-mono">{x.address}</span>
-              <span className="min-w-0 truncate">{x.name}</span>
-              {d.last_sweep_at && !x.answering ? <span className="text-state-degraded">{t("config.form.discovery.silent")}</span> : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {d.unconfirmed.length ? (
-        <p className="text-slate-500" data-testid="discovery-unconfirmed">
-          {t("config.form.discovery.unconfirmed")} {d.unconfirmed.map((x) => (x.name ? `${x.address} (${x.name})` : x.address)).join(", ")}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-export function SwitchesForm({ ws, ...p }: FormProps & { ws: string }) {
-  const { t } = useTranslation();
-  const creds = Object.keys((getAt(p.body, ["collection", "credentials"]) as Obj | undefined) ?? {});
-  const discovery = (getAt(p.body, ["collection", "discovery"]) as Obj | undefined) ?? {};
-  // The ranges and their credential are one change: clearing the ranges
-  // turns the search off.
-  const patchRanges = (_: Path, ranges: unknown) => p.patch(["collection", "discovery"], ranges === undefined ? undefined : { ...discovery, ranges, credential: str(discovery.credential) || (creds[0] ?? "") });
-  return (
-    <>
-      <Section title={t("config.form.discovery.title")} note={t("config.form.discovery.note")} testId="form-discovery">
-        <Lines {...p} patch={patchRanges} path={["collection", "discovery", "ranges"]} label={t("config.form.discovery.ranges")} hint={t("config.form.discovery.rangesHint")} rows={3} testId="form-discovery-ranges" />
-        {creds.length > 1 ? (
-          <Field label={t("config.form.credential")}>
-            <select className={input} value={str(discovery.credential)} disabled={p.disabled || !discovery.ranges} onChange={(e) => p.patch(["collection", "discovery", "credential"], e.target.value)}>
-              {creds.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </Field>
-        ) : null}
-        <FoundSwitches ws={ws} />
-      </Section>
-      <Section title={t("config.mod.switches")} note={t("config.form.switchesNote")} testId="form-switches">
-        <Lines {...p} path={["collection", "allowed_cidrs"]} label={t("config.form.allowedCidrs")} hint={t("config.form.allowedCidrsHint")} rows={2} testId="form-allowed-cidrs" />
-        <Table
-          {...p}
-          path={["collection", "targets"]}
-          testId="form-devices"
-          emptyText={t("config.form.noDevices")}
-          newRow={{ address: "", kind: "switch", role: "access", credential: creds[0] ?? "", capabilities: ["ifmib", "lag", "entity", "stackwise", "optics", "lldp", "cdp", "fdb"] }}
-          columns={[
-            { key: "address", label: t("config.form.address") },
-            { key: "kind", label: t("config.form.kind"), type: "select", options: KINDS.map((k) => [k, t(`config.form.kinds.${k}` as "config.form.kinds.switch")]) },
-            { key: "role", label: t("config.form.role"), type: "select", options: ROLES.map((k) => [k, t(`config.form.roles.${k}` as "config.form.roles.core")]) },
-            { key: "credential", label: t("config.form.credential"), type: "select", options: [["", "—"], ...creds.map((c): [string, string] => [c, c])] },
-          ]}
-        />
-      </Section>
-      <Section title={t("config.form.gateways")} note={t("config.form.gatewaysNote")} testId="form-gateways">
-        <Table
-          {...p}
-          path={["infra", "gateways"]}
-          testId="form-gateway-list"
-          emptyText={t("config.form.noGateways")}
-          newRow={{ name: "", kind: "core", address: "" }}
-          only={(r) => r.kind !== "server"}
-          columns={[
-            { key: "name", label: t("config.form.name") },
-            {
-              key: "kind",
-              label: t("config.form.kind"),
-              type: "select",
-              options: ["core", "distribution", "stage", "firewall_vip", "firewall_unit", "isp_gateway", "remote"].map((k) => [k, t(`config.form.gwKinds.${k}` as "config.form.gwKinds.core")]),
-            },
-            { key: "address", label: t("config.form.address") },
-          ]}
-        />
-      </Section>
-    </>
   );
 }
 
@@ -516,6 +399,10 @@ export function VLANForm(p: FormProps) {
 
 export function RemoteOBForm(p: FormProps) {
   const { t } = useTranslation();
+  // The far side of a tunnel is one of the remote devices below, by name.
+  const remotes = arr(getAt(p.body, ["infra", "gateways"])).filter((g) => g.kind === "remote");
+  const used = arr(getAt(p.body, ["infra", "tunnels"])).map((x) => str(x.remote_target));
+  const names = [...new Set([...remotes.map((g) => str(g.name)), ...used])].filter(Boolean);
   return (
     <Section title={t("config.mod.remote_ob")} note={t("config.form.remoteObNote")} testId="form-remote-ob">
       <Toggle {...p} path={["remote_ob", "enabled"]} label={t("config.form.remoteObEnabled")} testId="form-remote-ob-enabled" />
@@ -530,7 +417,20 @@ export function RemoteOBForm(p: FormProps) {
           { key: "target", label: t("config.form.tunnelDevice") },
           { key: "interface", label: t("config.form.interface"), placeholder: "tunnel.1" },
           { key: "configured_isp", label: t("config.form.configuredIsp") },
-          { key: "remote_target", label: t("config.form.remoteTarget") },
+          { key: "remote_target", label: t("config.form.remoteTarget"), type: "select", options: [["", t("config.form.remoteNone")], ...names.map((n): [string, string] => [n, n])] },
+        ]}
+      />
+      <p className="pt-1 text-xs text-slate-400 sm:col-span-2">{t("config.form.remotesNote")}</p>
+      <Table
+        {...p}
+        path={["infra", "gateways"]}
+        testId="form-remotes"
+        emptyText={t("config.form.noRemotes")}
+        newRow={{ name: "", kind: "remote", address: "" }}
+        only={(r) => r.kind === "remote"}
+        columns={[
+          { key: "name", label: t("config.form.name") },
+          { key: "address", label: t("config.sv.ip") },
         ]}
       />
     </Section>
@@ -563,29 +463,6 @@ export function WirelessForm(p: FormProps) {
   );
 }
 
-export function PingForm(p: FormProps) {
-  const { t } = useTranslation();
-  const jobs = ["infra-core-ping", "infra-dist-ping", "infra-fw-ping", "infra-fw-unit-ping", "infra-isp-ping", "infra-srv-ping"];
-  return (
-    <Section title={t("config.mod.ping")} note={t("config.form.pingNote")} testId="form-ping">
-      <Table
-        {...p}
-        path={["monitor", "targets"]}
-        testId="form-ping-targets"
-        emptyText={t("config.form.noTargets")}
-        newRow={{ job: "infra-core-ping", address: "", name: "" }}
-        columns={[
-          { key: "name", label: t("config.form.name") },
-          { key: "address", label: t("config.form.address") },
-          { key: "job", label: t("config.form.group"), type: "select", options: jobs.map((j) => [j, t(`config.form.jobs.${j}` as "config.form.jobs.infra-core-ping")]) },
-        ]}
-      />
-      <Num {...p} path={["monitor", "loss_pct"]} label={t("config.form.lossPct")} hint={t("config.form.thresholdHint")} />
-      <Num {...p} path={["monitor", "rtt_ms"]} label={t("config.form.rttMs")} hint={t("config.form.thresholdHint")} />
-    </Section>
-  );
-}
-
 export function PlayersForm(p: FormProps) {
   const { t } = useTranslation();
   return (
@@ -614,6 +491,12 @@ export const SECRET_PATHS: [string, Path][] = [
   ["unpollerPassword", ["integrations", "unpoller", "password"]],
 ];
 
+// The communities typed on the switches and firewall pages.
+function snmpSecretPaths(body: Obj): [string, Path][] {
+  const at = (of: "switch" | "firewall"): Path => ["collection", "credentials", snmpCredential(body, of), "community"];
+  return communityState(body, "firewall") === "same" ? [["snmp", at("switch")]] : [["snmp", at("switch")], ["snmpFirewall", at("firewall")]];
+}
+
 export function secretSet(body: Obj, path: Path): boolean {
   const v = getAt(body, path) as { $secret?: { set?: boolean; value?: string } } | undefined;
   return !!(v && typeof v === "object" && v.$secret && (v.$secret.set || v.$secret.value));
@@ -624,7 +507,7 @@ export function CredentialsForm({ body }: { body: Obj }) {
   return (
     <Section title={t("config.mod.credentials")} note={t("config.form.credentialsNote")} testId="form-credentials">
       <ul className="space-y-1 text-xs sm:col-span-2">
-        {SECRET_PATHS.map(([id, path]) => (
+        {[...SECRET_PATHS, ...snmpSecretPaths(body)].map(([id, path]) => (
           <li key={id} className="flex items-center justify-between gap-2 border-b border-bg-3 py-1" data-testid={`secret-${id}`} data-set={secretSet(body, path)}>
             <span className="text-slate-300">{t(`config.form.secret.${id}` as "config.form.secret.dhcpPassword")}</span>
             <span className={secretSet(body, path) ? "text-state-normal" : "text-slate-500"}>{secretSet(body, path) ? t("config.secretSet") : t("config.secretUnset")}</span>
@@ -646,15 +529,14 @@ export const MODULES = [
   "vlan",
   "remote_ob",
   "wireless",
-  "ping",
   "players",
   "layout",
   "dhcp",
   "feishu",
-  "credentials",
-  "identity",
-  "import",
   "history",
+  "ping",
+  "credentials",
+  "import",
   "json",
 ] as const;
 export type Module = (typeof MODULES)[number];
@@ -665,7 +547,7 @@ export const CHECK_MODULE: Record<string, Module> = {
   basics: "basics",
   infra: "isp",
   collection: "switches",
-  monitor: "ping",
+  monitor: "switches",
   players: "players",
   remote_ob: "remote_ob",
   business_vlan: "vlan",
@@ -690,7 +572,7 @@ export const WIZARD: { id: string; module?: Module; done: (b: Obj) => boolean }[
   { id: "basics", module: "basics", done: (b) => !!str(getAt(b, ["basics", "event_name"])) },
   { id: "isp", module: "isp", done: (b) => arr(getAt(b, ["infra", "isp", "lines"])).length > 0 },
   { id: "firewall", module: "firewall", done: (b) => !!getAt(b, ["infra", "firewall"]) },
-  { id: "switches", module: "switches", done: (b) => arr(getAt(b, ["collection", "targets"])).length > 0 || !!getAt(b, ["collection", "discovery", "ranges"]) },
+  { id: "switches", module: "switches", done: (b) => (["core", "stage", "access"] as const).some((r) => switchEntries(b, r).length > 0) },
   { id: "vlan", module: "vlan", done: (b) => getAt(b, ["business_vlan", "enabled"]) === false || arr(getAt(b, ["infra", "business_vlans"])).length > 0 },
   { id: "players", module: "players", done: (b) => getAt(b, ["monitor", "players", "enabled"]) === true },
   { id: "dhcp", module: "dhcp", done: (b) => !!str(getAt(b, ["diagnostics", "dhcp", "kind"])) },

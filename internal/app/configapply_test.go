@@ -246,14 +246,14 @@ func TestC4ManagedSectionDrivesRealRuntimes(t *testing.T) {
 	// A managed section the runtime rejects keeps the previous entry and
 	// reports the failure for that revision (never a partial plan).
 	bad := map[string]wsconfig.Managed{"demo": {Revision: 99, Monitor: json.RawMessage(`{"targets":[{"job":"infra-core-ping","address":"bad"}],"custom":{}}`)}}
-	cfgs, revs, errs := a.composeMonitor(nil, bad)
+	cfgs, revs, errs := a.composeMonitor(context.Background(), nil, bad)
 	if len(cfgs) != 1 || cfgs[0].Targets[0].Address != "192.0.2.1" || errs["demo"] != "monitor_rejected" || revs["demo"] != 99 {
 		t.Fatalf("rejected section: %+v %v %v", cfgs, revs, errs)
 	}
 	// The runtime file stays authoritative for the Workspaces it names when
 	// no section is managed.
 	file := []ping.Config{{WorkspaceID: "other", Targets: []ping.TargetFile{{Job: "infra-core-ping", Address: "192.0.2.20"}}}}
-	cfgs, _, _ = a.composeMonitor(file, map[string]wsconfig.Managed{"other": {Revision: 1}})
+	cfgs, _, _ = a.composeMonitor(context.Background(), file, map[string]wsconfig.Managed{"other": {Revision: 1}})
 	if len(cfgs) != 1 || cfgs[0].WorkspaceID != "other" {
 		t.Fatalf("file entry lost: %+v", cfgs)
 	}
@@ -288,5 +288,105 @@ func TestC4ManagedSectionDrivesRealRuntimes(t *testing.T) {
 	}
 	if l, _ := a.Loaded.Get("ping", "demo"); l.Error != ReasonManagedUndecodable {
 		t.Fatalf("undecodable revision not reported: %+v", l)
+	}
+}
+
+// Applying the switches alone (collection section) puts them on the
+// infrastructure list and into Ping with that load, not at the next reload.
+func TestAppliedSwitchesReachEveryPlan(t *testing.T) {
+	prom := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"status":"success","data":{"resultType":"vector","result":[]}}`)
+	}))
+	defer prom.Close()
+	t.Setenv("DERIVE_TEST_COMMUNITY", "public-test")
+	dir := t.TempDir()
+	write := func(name string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(`{"workspaces":[]}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	cfg := config.Default()
+	cfg.DataDir = filepath.Join(dir, "data")
+	cfg.Listen = "127.0.0.1:0"
+	cfg.PrometheusURL = prom.URL
+	cfg.ShadowCollectionApproved = true
+	cfg.CollectionEnabled, cfg.CollectionFile = true, write("collection.json")
+	cfg.InfraEnabled, cfg.InfraFile = true, write("infra.json")
+	cfg.MonitorEnabled, cfg.MonitorFile = true, filepath.Join(dir, "monitor.json")
+	if err := os.WriteFile(cfg.MonitorFile, []byte(`{"workspaces":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	a, err := Open(ctx, cfg, logging.New(io.Discard, slog.LevelError), ModeServe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	fixture, err := os.ReadFile(filepath.Join("..", "..", "fixtures", "v2", "demo", "workspace.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.LoadFixture(ctx, fixture, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	adm, err := a.Auth.CreateUser(ctx, "test", "admin", "correct horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Auth.Grant(ctx, "test", adm, auth.RoleAdmin, ""); err != nil {
+		t.Fatal(err)
+	}
+	g := a.Auth.TrustedGuard(adm, auth.ActionConfigWrite).WithStates(workspace.StateActive, workspace.StateDisabled)
+	act, rev, err := a.ConfigSvc.Active(ctx, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	act.Collection = json.RawMessage(`{"allowed_cidrs":["10.9.0.0/24"],"credentials":{"snmp":{"version":"2c","community_env":"DERIVE_TEST_COMMUNITY"}},"targets":[
+		{"address":"10.9.0.1","kind":"switch","role":"core","credential":"snmp","capabilities":["ifmib","fdb"]},
+		{"address":"10.9.0.31","kind":"switch","role":"stage","credential":"snmp","capabilities":["ifmib"]}]}`)
+	act.Infra = json.RawMessage(`{"gateways":[],"resources":[]}`)
+	act.Monitor = json.RawMessage(`{"targets":[],"custom":{},"loss_pct":7,"rtt_ms":123}`)
+	body, _ := json.Marshal(act)
+	d, err := a.ConfigSvc.SaveDraft(ctx, g, "demo", wsconfig.SaveDraftRequest{Body: body})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pf, err := a.ConfigSvc.RunPreflight(ctx, g, "demo", d.ID)
+	if err != nil || !pf.OK {
+		t.Fatalf("preflight: %+v %v", pf.Checks, err)
+	}
+	if _, _, err := a.ConfigSvc.Apply(ctx, g, "demo", wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: rev.Revision, RequestKey: "derive-plans-1"}); err != nil {
+		t.Fatal(err)
+	}
+	// The quality thresholds are set once, in the monitor section: loaded
+	// with it, the infrastructure has them at once too.
+	if err := a.configDrivers()["ping"].Load(ctx, "demo", rev.Revision+1, false); err != nil {
+		t.Fatal(err)
+	}
+	a.applyMu.Lock()
+	q := a.last.infra["demo"].ICMP.Quality
+	a.applyMu.Unlock()
+	if q.RTTMs == nil || *q.RTTMs != 123 || q.LossPct == nil || *q.LossPct != 7 {
+		t.Fatalf("infrastructure without the thresholds: %+v", q)
+	}
+	if err := a.configDrivers()["collection"].Load(ctx, "demo", rev.Revision+1, false); err != nil {
+		t.Fatal(err)
+	}
+	a.applyMu.Lock()
+	gw := a.last.infra["demo"].Gateways
+	core := a.last.collection["demo"].Targets[0]
+	a.applyMu.Unlock()
+	pc, _ := a.Ping.Config("demo")
+	if len(gw) != 2 || gw[0].Kind != "core" || gw[1].Kind != "stage" || len(pc.Targets) != 2 || pc.Targets[0].Job != "infra-core-ping" || !pc.Targets[1].Stage {
+		t.Fatalf("gateways %+v\npings %+v", gw, pc.Targets)
+	}
+	if !core.Capabilities["arp"] {
+		t.Fatalf("core without ARP: %v", core.Capabilities)
 	}
 }

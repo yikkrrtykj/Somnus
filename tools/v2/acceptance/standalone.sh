@@ -97,7 +97,7 @@ trap cleanup EXIT
 drv() { # drv PHASE
   ACC_BASE="$WEB" ACC_PROM=http://127.0.0.1:19090 ACC_WS=acc ACC_ETC="$ETC" \
     ACC_PASSWORD_FILE="${WORK}/admin.pw" ACC_REPORT="$REPORT" ACC_WEB="${repo}/web" ACC_SHOTS="$SHOTS" \
-    ACC_FW=127.0.0.1 ACC_CORE=127.0.0.12 ACC_CORE_PORT=1161 \
+    ACC_FW=127.0.0.1 ACC_FW_COMMUNITY="$FW_COMMUNITY" ACC_CORE=127.0.0.12 ACC_CORE_PORT=1161 \
     runuser -u "$DRV_USER" -- env "HOME=${DRV_HOME}" node "${here}/standalone.mjs" "$1"
 }
 
@@ -213,13 +213,13 @@ if ! { [ -x "${BIN}/iperf3" ] && "${BIN}/iperf3" --version >/dev/null 2>&1; }; t
 fi
 rec install.iperf3_bundled 1 "$(jstr "$("${BIN}/iperf3" --version | head -1)")"
 
-# Operator steps of the manual: SNMP credentials, then the first admin.
-sed -i "s/CHANGE_ME_SNMP_COMMUNITY/${FW_COMMUNITY}/" "${ETC}/snmp/auth.yml"
-printf '%s' "$FW_COMMUNITY" >"${ETC}/snmp/community-fw"
+# Operator steps of the manual, then the first admin. The firewall's community
+# is typed into the configuration (standalone.mjs), so the exporter's own
+# auth.yml keeps its placeholder: a scrape that works went through the typed
+# one. The core's comes from a file.
 printf '%s' synthetic-cisco-stack >"${ETC}/snmp/community-core"
-chown monitor-v2:monitor-v2 "${ETC}/snmp/community-fw" "${ETC}/snmp/community-core"
-chmod 600 "${ETC}/snmp/community-fw" "${ETC}/snmp/community-core"
-systemctl restart monitor-v2-snmp-exporter
+chown monitor-v2:monitor-v2 "${ETC}/snmp/community-core"
+chmod 600 "${ETC}/snmp/community-core"
 head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n' >"${WORK}/admin.pw"
 chmod 644 "${WORK}/admin.pw"
 if [[ "$("${BIN}/monitor" 2>&1 || true)" == *first-admin* ]]; then

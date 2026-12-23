@@ -1,0 +1,144 @@
+import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { Pencil, Trash2 } from "lucide-react";
+import { ErrorText } from "@/components/ErrorText";
+import { api } from "@/lib/api";
+import { roleFor, useSession } from "@/lib/session";
+import { cn } from "@/lib/utils";
+import { isAddress } from "@/pages/devices";
+import { dash } from "@/live/infra";
+
+// Devices added on the Ping page itself (V1 custom Ping): a name with an
+// address or a domain name, probed as soon as it is saved. They are not
+// part of the configuration.
+
+export interface CustomRow {
+  id: string;
+  name: string;
+  kind: string;
+  address: string;
+  enabled: boolean;
+  revision: number;
+  dns_status?: string;
+  dns_error?: string;
+  // The probing target (absent: not probed now).
+  key?: string;
+}
+
+export function useCanAdd(ws: string | undefined): boolean {
+  const s = useSession();
+  const r = roleFor(s.data, ws);
+  return r === "admin" || r === "operator";
+}
+
+export function CustomForm({ ws, row, onClose }: { ws: string; row?: CustomRow; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [name, setName] = useState(row?.name ?? "");
+  const [address, setAddress] = useState(row?.address ?? "");
+  const [busy, setBusy] = useState(false);
+  const [asked, setAsked] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const base = `/api/v2/workspaces/${encodeURIComponent(ws)}/ping/custom`;
+  const send = async (f: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await f();
+      onClose();
+    } catch (e) {
+      setError(e);
+      setBusy(false);
+    }
+  };
+  const save = (e: FormEvent) => {
+    e.preventDefault();
+    const n = name.trim();
+    const a = address.trim();
+    const endpoint = { kind: isAddress(a) ? "ipv4" : "dns", address: a };
+    void send(() =>
+      row
+        ? // A new address starts a new curve, so it is sent only when it changed.
+          api("PATCH", `${base}/${row.id}`, { expected_revision: row.revision, change: { name: n, enabled: true, ...(a === row.address ? {} : endpoint) } })
+        : api("POST", base, { name: n, group: "Other", ...endpoint }),
+    );
+  };
+  const input = "h-9 w-full min-w-0 rounded border border-bg-3 bg-bg-0 px-2 text-sm text-slate-100 disabled:opacity-60";
+  const btn = "inline-flex h-9 items-center gap-1 whitespace-nowrap rounded border border-bg-3 px-3 text-sm text-slate-200 hover:bg-bg-2 disabled:opacity-50";
+  return (
+    <form className="border-y border-bg-3 py-3" onSubmit={save} data-testid="ping-custom-form" data-mode={row ? "edit" : "add"}>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="w-full sm:w-56">
+          <span className="block pb-1 text-xs text-slate-400">{t("proto.ping.add.name")}</span>
+          <input className={input} value={name} disabled={busy} autoFocus maxLength={80} onChange={(e) => setName(e.target.value)} data-testid="ping-custom-name" />
+        </label>
+        <label className="w-full sm:w-64">
+          <span className="block pb-1 text-xs text-slate-400">{t("proto.ping.add.address")}</span>
+          <input className={input} value={address} disabled={busy} maxLength={253} spellCheck={false} autoCapitalize="none" onChange={(e) => setAddress(e.target.value)} data-testid="ping-custom-address" />
+        </label>
+        <button type="submit" className="inline-flex h-9 items-center rounded bg-sky-600 px-4 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-50" disabled={busy || !name.trim() || !address.trim()} data-testid="ping-custom-save">
+          {t(row && !row.enabled ? "proto.ping.add.enable" : "proto.ping.add.save")}
+        </button>
+        <button type="button" className={btn} disabled={busy} onClick={onClose} data-testid="ping-custom-cancel">
+          {t("proto.ping.add.cancel")}
+        </button>
+        {row ? (
+          <button
+            type="button"
+            className={cn(btn, "ml-auto", asked ? "border-state-critical text-state-critical" : "")}
+            disabled={busy}
+            onClick={() => (asked ? void send(() => api("DELETE", `${base}/${row.id}?expected_revision=${row.revision}`)) : setAsked(true))}
+            data-testid="ping-custom-delete"
+          >
+            <Trash2 size={14} aria-hidden />
+            {t(asked ? "proto.ping.add.deleteSure" : "proto.ping.add.delete")}
+          </button>
+        ) : null}
+      </div>
+      {error ? (
+        <div className="pt-2">
+          <ErrorText error={error} />
+        </div>
+      ) : null}
+    </form>
+  );
+}
+
+// corner: in the top right corner of its card.
+export function EditButton({ row, onEdit, corner }: { row: CustomRow; onEdit: (id: string) => void; corner?: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <button
+      type="button"
+      className={cn("flex h-8 w-8 items-center justify-center rounded text-slate-400 hover:bg-bg-3 hover:text-slate-100", corner ? "absolute right-1 top-1" : "")}
+      onClick={() => onEdit(row.id)}
+      aria-label={t("proto.ping.add.edit", { name: row.name, interpolation: { escapeValue: false } })}
+      title={t("proto.ping.add.edit", { name: row.name, interpolation: { escapeValue: false } })}
+      data-testid={`ping-custom-edit-${row.id}`}
+    >
+      <Pencil size={14} aria-hidden />
+    </button>
+  );
+}
+
+// Why a device that was added is not probed now.
+export function useIdleReason() {
+  const { t, i18n } = useTranslation();
+  return (r: CustomRow): string => {
+    if (!r.enabled) return t("proto.ping.add.off");
+    const known = (k: string) => (i18n.exists(k) ? t(k as "proto.ping.dnsStatus.DNS_OK") : "");
+    return known(`proto.ping.dnsError.${r.dns_error ?? ""}`) || known(`proto.ping.dnsStatus.${r.dns_status ?? ""}`) || t("proto.ping.add.waiting");
+  };
+}
+
+// A device that is not probed has no reading and no curve: its card says why.
+export function IdleCard({ row, onEdit }: { row: CustomRow; onEdit?: (id: string) => void }) {
+  const reason = useIdleReason();
+  return (
+    <div className="relative min-w-0 border border-transparent border-t-bg-3 p-2" data-testid={`ping-custom-idle-${row.id}`}>
+      <div className={cn("truncate text-sm font-semibold text-slate-100", onEdit ? "pr-8" : "")}>{row.name}</div>
+      <div className="truncate text-xs tabular-nums text-slate-500">{dash(row.address)}</div>
+      <p className="mt-1 text-sm text-slate-400">{reason(row)}</p>
+      {onEdit ? <EditButton row={row} onEdit={onEdit} corner /> : null}
+    </div>
+  );
+}

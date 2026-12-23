@@ -13,6 +13,7 @@
 //   ACC_WS             Workspace id                   (acc)
 //   ACC_ETC            installed config directory     (/etc/monitor-v2)
 //   ACC_FW             simulated firewall (net-snmp snmpd, port 161)      (127.0.0.1)
+//   ACC_FW_COMMUNITY   its SNMP community, typed into the configuration      (required)
 //   ACC_CORE           simulated core switch (snmpsim stack fixture)      (127.0.0.12)
 //   ACC_CORE_PORT      its SNMP port                                       (1161)
 //   ACC_REPORT         JSON-lines evidence file (appended)
@@ -172,7 +173,7 @@ async function configure() {
     c.collection = {
       allowed_cidrs: ["127.0.0.0/8"],
       credentials: {
-        fw: { version: "2c", community_file: `${ETC}/snmp/community-fw` },
+        fw: { version: "2c", community: { $secret: { value: env("ACC_FW_COMMUNITY", "") } } },
         core: { version: "2c", community_file: `${ETC}/snmp/community-core` },
       },
       targets: [
@@ -363,12 +364,13 @@ async function browser() {
     if (r.status() < 400) return;
     const u = new URL(r.url());
     // Expected: the session probe before sign-in, and the B3-R2-3 refusal of a
-    // history batch holding an unattributable target (core-down, no device),
-    // which the UI then reads key by key (only core-down is refused alone).
+    // history batch holding an unattributable target (core-down and the
+    // firewall unit without an agent: no device), which the UI then reads key
+    // by key (only those two are refused alone).
     const allowed = (r.status() === 401 && u.pathname === "/api/v2/auth/session") ||
       (r.status() === 409 && u.pathname === `/api/v2/workspaces/${WS}/ping/history` &&
-        (u.searchParams.getAll("target").length > 1 || u.searchParams.get("target") === `infra-core-ping|${DOWN}`));
-    http.push({ status: r.status(), path: u.pathname, targets: u.searchParams.getAll("target").length, allowed });
+        (u.searchParams.getAll("target").length > 1 || [`infra-core-ping|${DOWN}`, `infra-fw-unit-ping|${FW_UNIT}`].includes(u.searchParams.get("target"))));
+    http.push({ status: r.status(), path: u.pathname, targets: u.searchParams.getAll("target"), allowed });
   });
   try {
     await page.goto(`${BASE}/#/ping`);
@@ -402,7 +404,7 @@ async function browser() {
       record(`browser.view_${v}_valid`, true, {});
       if (shots) await page.screenshot({ path: path.join(shots, `${v}.png`) });
     }
-    record("browser.no_console_errors", errors.length === 0 && http.every((h) => h.allowed), { errors, http });
+    record("browser.no_console_errors", errors.length === 0 && http.every((h) => h.allowed), { errors, refused: http.filter((h) => !h.allowed), http });
   } finally {
     await b.close();
   }

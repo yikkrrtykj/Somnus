@@ -150,6 +150,7 @@ func probeKeysOf(schema int, body string) (map[string]string, bool) {
 	if err := json.Unmarshal(a.Infra, &wf); err != nil {
 		return nil, false
 	}
+	DeriveInfra(&wf, a.Collection, a.Monitor, nil)
 	c, err := infra.Validate(wf)
 	if err != nil {
 		return nil, false

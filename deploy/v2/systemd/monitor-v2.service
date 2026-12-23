@@ -10,6 +10,7 @@ User=@USER@
 Group=@USER@
 # The release's own tools (bundled iperf3) come first.
 Environment=PATH=@PREFIX@/current/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=MONITOR_SNMP_EXPORTER=@SNMP_LISTEN@
 ExecStart=@PREFIX@/current/bin/monitor serve -config @ETC@/config.json
 Restart=on-failure
 RestartSec=5s

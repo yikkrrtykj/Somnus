@@ -289,9 +289,18 @@ type Gateway struct {
 	GatewayFile
 }
 
+// SwitchKind is the gateway kind of a switch with a collection role.
+func SwitchKind(role string) string {
+	switch role {
+	case "core", "stage":
+		return role
+	}
+	return "distribution"
+}
+
 // FoundSwitch is the gateway of a switch found by address range.
-func FoundSwitch(name, address string) Gateway {
-	const kind = "distribution"
+func FoundSwitch(name, address, role string) Gateway {
+	kind := SwitchKind(role)
 	return Gateway{ID: "icmp:" + kind + "|" + address, Job: gatewayJobs[kind], Key: true,
 		GatewayFile: GatewayFile{Name: name, Kind: kind, Address: address}}
 }
@@ -405,11 +414,13 @@ func Validate(w WorkspaceFile) (Config, error) {
 			}
 			fw.VIP = v
 		}
-		if len(w.Firewall.Units) == 0 || len(w.Firewall.Units) > MaxUnits {
-			return c, fmt.Errorf("firewall needs 1..%d units", MaxUnits)
+		if len(w.Firewall.Units) > MaxUnits {
+			return c, fmt.Errorf("firewall has more than %d units", MaxUnits)
 		}
-		if fw.HAMode == "none" && len(w.Firewall.Units) != 1 {
-			return c, errors.New("ha_mode none needs exactly one unit")
+		// A single firewall is one address: its VIP, or its one unit (or
+		// both, where the unit is managed on an address of its own).
+		if fw.HAMode == "none" && (len(w.Firewall.Units) > 1 || len(w.Firewall.Units) == 0 && fw.VIP == "") {
+			return c, errors.New("ha_mode none needs a VIP or exactly one unit")
 		}
 		if fw.HAMode != "none" && len(w.Firewall.Units) < 2 {
 			return c, errors.New("an HA pair needs at least two units")

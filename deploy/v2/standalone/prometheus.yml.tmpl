@@ -289,6 +289,10 @@ scrape_configs:
       # for archive scope evidence only, never for identity attribution.
       - source_labels: [__meta_workspace_id]
         target_label: workspace_id
+      # The community typed on the configuration page, when there is one.
+      - source_labels: [__meta_snmp_auth]
+        regex: (.+)
+        target_label: __param_auth
       - source_labels: [__address__]
         target_label: __param_target
       - source_labels: [__param_target]
@@ -314,6 +318,10 @@ scrape_configs:
       # for archive scope evidence only, never for identity attribution.
       - source_labels: [__meta_workspace_id]
         target_label: workspace_id
+      # The community typed on the configuration page, when there is one.
+      - source_labels: [__meta_snmp_auth]
+        regex: (.+)
+        target_label: __param_auth
       - source_labels: [__address__]
         target_label: __param_target
       - source_labels: [display_name]
@@ -341,6 +349,10 @@ scrape_configs:
       # for archive scope evidence only, never for identity attribution.
       - source_labels: [__meta_workspace_id]
         target_label: workspace_id
+      # The community typed on the configuration page, when there is one.
+      - source_labels: [__meta_snmp_auth]
+        regex: (.+)
+        target_label: __param_auth
       - source_labels: [__address__]
         target_label: __param_target
       - source_labels: [display_name]
@@ -368,6 +380,10 @@ scrape_configs:
       # for archive scope evidence only, never for identity attribution.
       - source_labels: [__meta_workspace_id]
         target_label: workspace_id
+      # The community typed on the configuration page, when there is one.
+      - source_labels: [__meta_snmp_auth]
+        regex: (.+)
+        target_label: __param_auth
       - source_labels: [__address__]
         target_label: __param_target
       - source_labels: [display_name]
@@ -395,6 +411,10 @@ scrape_configs:
       # for archive scope evidence only, never for identity attribution.
       - source_labels: [__meta_workspace_id]
         target_label: workspace_id
+      # The community typed on the configuration page, when there is one.
+      - source_labels: [__meta_snmp_auth]
+        regex: (.+)
+        target_label: __param_auth
       - source_labels: [__address__]
         target_label: __param_target
       - source_labels: [display_name]
@@ -422,6 +442,10 @@ scrape_configs:
       # for archive scope evidence only, never for identity attribution.
       - source_labels: [__meta_workspace_id]
         target_label: workspace_id
+      # The community typed on the configuration page, when there is one.
+      - source_labels: [__meta_snmp_auth]
+        regex: (.+)
+        target_label: __param_auth
       - source_labels: [__address__]
         target_label: __param_target
       - source_labels: [display_name]

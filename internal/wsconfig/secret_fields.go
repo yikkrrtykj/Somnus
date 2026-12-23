@@ -6,12 +6,16 @@ import (
 	"sort"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
 )
 
 // ReasonSecretPlaintext: a credential field holds a bare value instead of a
 // secret input (VB-11). Such a value would be stored, diffed and logged in
 // clear, so it is refused before anything is written.
 const ReasonSecretPlaintext = "secret_plaintext"
+
+// ReasonCommunityMissing: switches are configured, their SNMP community is not.
+const ReasonCommunityMissing = "snmp_community_missing"
 
 // SecretFieldPaths are the aggregate's credential fields. Each accepts only
 // a secret object ({"$secret": ...}: keep / value / clear input, the
@@ -29,6 +33,17 @@ func SecretFieldPaths(a Aggregate) map[string]json.RawMessage {
 	}
 	if b := a.Notifications.FeishuBot; b != nil {
 		out[PathFeishuBotSecret] = b.AppSecret
+	}
+	// A section that does not decode is reported by its own check.
+	var coll struct {
+		Credentials map[string]struct {
+			Community json.RawMessage `json:"community"`
+		} `json:"credentials"`
+	}
+	if json.Unmarshal(a.Collection, &coll) == nil {
+		for name, c := range coll.Credentials {
+			out[collect.CommunityPath(name)] = c.Community
+		}
 	}
 	return out
 }

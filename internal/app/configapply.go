@@ -175,12 +175,13 @@ func (a *App) composeCollection(file collect.Plan, managed map[string]wsconfig.M
 				return collect.Workspace{}, err
 			}
 			wf.ID = ws
-			return collect.ValidateWorkspace(wf, collect.OSEnv())
+			wsconfig.DeriveCollection(&wf)
+			return collect.ValidateWorkspace(wf, a.collectEnv())
 		})
 	return collect.Plan{Workspaces: ws}, revs, errs
 }
 
-func (a *App) composeInfra(file infra.Plan, managed map[string]wsconfig.Managed) (infra.Plan, map[string]int, map[string]string) {
+func (a *App) composeInfra(ctx context.Context, file infra.Plan, managed map[string]wsconfig.Managed) (infra.Plan, map[string]int, map[string]string) {
 	byID, order := map[string]infra.Config{}, []string{}
 	for _, c := range file.Workspaces {
 		if _, dup := byID[c.WorkspaceID]; !dup {
@@ -200,13 +201,14 @@ func (a *App) composeInfra(file infra.Plan, managed map[string]wsconfig.Managed)
 				return infra.Config{}, errors.New("ap publication gate closed")
 			}
 			wf.ID = ws
+			wsconfig.DeriveInfra(&wf, managed[ws].Collection, managed[ws].Monitor, a.deviceNames(ctx, ws))
 			return infra.Validate(wf)
 		})
 	sortInfra(out)
 	return infra.Plan{Workspaces: out}, revs, errs
 }
 
-func (a *App) composeMonitor(file []ping.Config, managed map[string]wsconfig.Managed) ([]ping.Config, map[string]int, map[string]string) {
+func (a *App) composeMonitor(ctx context.Context, file []ping.Config, managed map[string]wsconfig.Managed) ([]ping.Config, map[string]int, map[string]string) {
 	byID, order := map[string]ping.Config{}, []string{}
 	for _, c := range file {
 		if _, dup := byID[c.WorkspaceID]; !dup {
@@ -221,6 +223,7 @@ func (a *App) composeMonitor(file []ping.Config, managed map[string]wsconfig.Man
 			if err := wsconfig.StrictInto(raw, &wf); err != nil {
 				return ping.Config{}, err
 			}
+			wsconfig.DerivePings(&wf, managed[ws].Collection, managed[ws].Infra, a.deviceNames(ctx, ws))
 			return ping.Validate(ws, wf)
 		})
 	if out == nil {
@@ -228,6 +231,40 @@ func (a *App) composeMonitor(file []ping.Config, managed map[string]wsconfig.Man
 	}
 	sortPing(out)
 	return out, revs, errs
+}
+
+// deviceNames finds the name a device of ws gave itself (SNMP sysName, as
+// the inventory holds it) by its management address. The names are read
+// once, when the first one is asked for; unread, an address stands in until
+// the next reload.
+func (a *App) deviceNames(ctx context.Context, ws string) wsconfig.Names {
+	var names map[string]string
+	return func(address string) string {
+		if names == nil {
+			names = map[string]string{}
+			err := a.Store.Read(ctx, func(tx *sql.Tx) error {
+				rows, err := tx.QueryContext(ctx, `SELECT m.address, d.display_name FROM management_addresses m
+					JOIN devices d ON d.workspace_id = m.workspace_id AND d.id = m.device_id
+					WHERE m.workspace_id = ? AND m.valid_to IS NULL`, ws)
+				if err != nil {
+					return err
+				}
+				defer rows.Close()
+				for rows.Next() {
+					var addr, name string
+					if err := rows.Scan(&addr, &name); err != nil {
+						return err
+					}
+					names[addr] = name
+				}
+				return rows.Err()
+			})
+			if err != nil {
+				a.Logger.Warn("device names unreadable; addresses are shown until the next reload", "workspace", ws, "error", err.Error())
+			}
+		}
+		return names[address]
+	}
 }
 
 // track records the loaded revisions of a module; Workspaces whose managed
@@ -312,7 +349,9 @@ func step(ok bool) string {
 func (a *App) configDrivers() map[string]wsconfig.Driver {
 	out := map[string]wsconfig.Driver{}
 	if a.Collection != nil {
-		out["collection"] = configDriver{a: a, module: "collection", apply: a.applyCollectionFile,
+		// The other plans take the switches of this section (derive.go), so
+		// they follow at once instead of at their next reload.
+		out["collection"] = configDriver{a: a, module: "collection", apply: a.applyPlans,
 			verify: func(ws string, l wsconfig.Loaded) (string, string) {
 				st := a.Collection.Status()
 				in := false
@@ -329,18 +368,29 @@ func (a *App) configDrivers() map[string]wsconfig.Driver {
 				// A range with nothing listed by hand has no target to
 				// wait for: its finished sweep is the evidence.
 				sampled = sampled || a.discoveryOnlySwept(ws)
-				return step(in && st.Plan.State == "applied"), step(in && sampled)
+				return step(in && st.Plan.State == "applied" && !a.exporterPending.Load()), step(in && sampled)
 			}}
 	}
 	if a.Infra != nil {
-		out["infra"] = configDriver{a: a, module: "infra", apply: a.applyInfraFile,
+		out["infra"] = configDriver{a: a, module: "infra", apply: func(ctx context.Context) {
+			a.applyInfraFile(ctx)
+			if a.Ping != nil {
+				a.applyMonitorFile(ctx) // pings the devices of this section
+			}
+		},
 			verify: func(ws string, _ wsconfig.Loaded) (string, string) {
 				full, _, ok := a.Infra.GetPair(ws)
-				return step(ok), step(ok && full.Freshness == "fresh")
+				return step(ok && !a.exporterPending.Load()), step(ok && full.Freshness == "fresh")
 			}}
 	}
 	if a.Ping != nil {
-		out["ping"] = configDriver{a: a, module: "ping", apply: a.applyMonitorFile,
+		thresholds := func(ctx context.Context) {
+			a.applyMonitorFile(ctx)
+			if a.Infra != nil {
+				a.applyInfraFile(ctx) // takes the quality thresholds of this section
+			}
+		}
+		out["ping"] = configDriver{a: a, module: "ping", apply: thresholds,
 			verify: func(ws string, l wsconfig.Loaded) (string, string) {
 				v, ok := a.Ping.Get(ws)
 				pub := ok && computedSince(v.ComputedAt, l)
@@ -357,7 +407,7 @@ func (a *App) configDrivers() map[string]wsconfig.Driver {
 				}
 				return step(pub), step(pub && len(v.SourceErrors) == 0 && sampled)
 			}}
-		out["ping"] = configDriver{a: a, module: "ping", apply: a.applyMonitorFile, verify: out["ping"].(configDriver).verify,
+		out["ping"] = configDriver{a: a, module: "ping", apply: thresholds, verify: out["ping"].(configDriver).verify,
 			revoked: func(ws string) bool { _, ok := a.Ping.Get(ws); return !ok || a.pingOnlyFound(ws) }}
 		out["players"] = configDriver{a: a, module: "players", apply: a.applyMonitorFile,
 			verify: func(ws string, l wsconfig.Loaded) (string, string) {
@@ -398,7 +448,7 @@ func (a *App) newConfig() {
 		}
 	}
 	a.Exec = &wsconfig.Executor{Store: a.Store, Audit: a.Auth.SystemAudit, OnRevision: onRevision}
-	a.ConfigSvc = &wsconfig.Service{Store: a.Store, Sealer: a.sealer(), Env: collect.OSEnv(), Kick: a.Exec.Kick, OnRevision: onRevision}
+	a.ConfigSvc = &wsconfig.Service{Store: a.Store, Sealer: a.sealer(), Env: a.collectEnv(), Kick: a.Exec.Kick, OnRevision: onRevision}
 	// The import gate decides before any side effect of the transition: a
 	// refused enable reports the import operation's real state (the
 	// in-flight cancellation below would otherwise be seen as "failed").

@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { BASE, PASSWORD } from "./server";
 import { DEVICE_TARGETS, STATIC_SEATS, draft, setStage, signInAdmin } from "./monitor";
+import { openModule } from "./config-nav";
 
 // V2.0-D product acceptance on the real chain: the Go binary, its SQLite
 // store, the deterministic fake Prometheus (fakeprom.ts: fixed per-address
@@ -303,7 +304,7 @@ test("Ping: V1 groups and 5/4/1 columns, compare at most 4, real states, lost vs
       const csv = await page.request.get(href ?? "");
       expect(csv.status()).toBe(200);
       expect(csv.headers()["content-type"]).toContain("text/csv");
-      await expect(page.getByTestId("ping-custom-empty")).toBeVisible();
+      await expect(page.getByTestId("ping-compare")).toBeVisible();
       await shot(page, "ping-1080p-en-US", true);
     }
     await ctx.close();
@@ -311,7 +312,45 @@ test("Ping: V1 groups and 5/4/1 columns, compare at most 4, real states, lost vs
   const { ctx, page } = await open(browser, "1440p", "en-US");
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#/ping");
+  await expect(page.getByTestId("view-ping")).toBeVisible();
+  // The comparison is there only while something is selected.
+  await expect(page.getByTestId("ping-compare")).toHaveCount(0);
   expect(await page.locator(".ping-wall").first().evaluate((e) => getComputedStyle(e).gridTemplateColumns.split(" ").length)).toBe(4);
+  await ctx.close();
+});
+
+test("Ping: a device is added, changed and deleted on the page itself", async ({ browser }) => {
+  const { ctx, page } = await open(browser, "mobile", "zh-CN");
+  await page.goto("/#/ping?group=custom");
+  await expect(page.getByTestId("ping-add")).toBeVisible();
+  await page.getByTestId("ping-add").click();
+  await page.getByTestId("ping-custom-name").fill("外网 DNS");
+  // Already pinged: said in words, nothing is saved.
+  await page.getByTestId("ping-custom-address").fill("192.0.2.60");
+  await page.getByTestId("ping-custom-save").click();
+  await expect(page.getByTestId("error")).toBeVisible();
+  await page.getByTestId("ping-custom-address").fill("10.77.0.53");
+  await page.getByTestId("ping-custom-save").click();
+  await expect(page.getByTestId("ping-custom-form")).toHaveCount(0);
+  const edit = page.locator("[data-testid^=ping-custom-edit-]");
+  await expect(edit).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.getByTestId("ping-section-Custom")).toContainText("10.77.0.53");
+  await noOverflow(page, false);
+  await edit.click();
+  await page.getByTestId("ping-custom-name").fill("DNS 2");
+  await page.getByTestId("ping-custom-save").click();
+  await expect(page.getByTestId("ping-section-Custom")).toContainText("DNS 2", { timeout: 15_000 });
+  // The wall has no buttons.
+  const wall = await ctx.newPage();
+  await wall.goto("/#/screen/ping");
+  await expect(wall.getByTestId("ping-section-Custom")).toContainText("DNS 2", { timeout: 15_000 });
+  await expect(wall.getByTestId("ping-add")).toHaveCount(0);
+  await expect(wall.locator("[data-testid^=ping-custom-edit-]")).toHaveCount(0);
+  await wall.close();
+  await edit.click();
+  await page.getByTestId("ping-custom-delete").click();
+  await page.getByTestId("ping-custom-delete").click();
+  await expect(edit).toHaveCount(0, { timeout: 15_000 });
   await ctx.close();
 });
 
@@ -772,7 +811,10 @@ test("system health on real metrics, N/A for what is not measured; control keeps
   await page.goto("/#/admin");
   await expect(page.getByTestId("nav-config")).toBeVisible();
   await expect(page.getByTestId("active-revision")).toBeVisible();
-  await page.getByTestId("nav-import").click();
+  // The V1 import is under 配置管理 → 更多.
+  await expect(page.getByTestId("nav-import")).toHaveCount(0);
+  await openModule(page, "import");
+  await page.getByTestId("config-import-link").getByRole("button").click();
   await expect(page.getByTestId("control-import")).toBeVisible();
   await ctx.close();
   // A viewer has no configuration entries (server-enforced roles).

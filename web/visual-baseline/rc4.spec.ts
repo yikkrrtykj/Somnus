@@ -277,7 +277,7 @@ test("RC.4 console: names, order, servers, event name, DHCP, topology, Infra, Pi
     await shot(c.page, "13b-stage-page__zh-CN.png", { ...(await overflow(c.page)) });
   }
   if (want("servers")) {
-    await c.page.goto("/#/admin?tab=config&mod=isp");
+    await c.page.goto("/#/admin?tab=config&mod=switches");
     await expect(c.page.getByTestId("form-servers")).toBeVisible({ timeout: 15_000 });
     await c.page.getByTestId("form-servers").scrollIntoViewIfNeeded();
     await shot(c.page.getByTestId("form-servers"), "21-game-servers-config__zh-CN.png", { servers: 5 });

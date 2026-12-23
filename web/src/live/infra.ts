@@ -158,6 +158,8 @@ export interface PingResult {
   name: string;
   address: string;
   device_id?: string;
+  // A device added on the Ping page.
+  custom_id?: string;
   state: string; // up, degraded, down, unknown, stale, expired
   reason?: string;
   rtt_ms: number | null;
@@ -175,6 +177,10 @@ export interface PingView {
   custom_enabled: boolean;
   source_errors: Record<string, string> | null;
 }
+
+// A firewall or ISP gateway that is pinged by itself and has never answered
+// (the server decides): not down, some never answer by design.
+export const neverAnswered = (x?: { reason?: string } | null): boolean => x?.reason === "never_answered";
 
 export const verdictState = (s?: string): State =>
   s === "healthy" ? "normal" : s === "degraded" ? "degraded" : s === "down" ? "critical" : s === "stale" ? "stale" : s === "unconfigured" ? "unconfigured" : "unknown";

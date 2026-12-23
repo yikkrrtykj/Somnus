@@ -300,8 +300,9 @@ func TestCR04ConflictsAreCriticalAndNotConverted(t *testing.T) {
 		var inf infra.WorkspaceFile
 		_ = json.Unmarshal(plan.Conversion.Infra, &inf)
 		inf.ID = "x"
-		if inf.Firewall != nil {
-			t.Fatalf("firewall without units converted: %+v", inf.Firewall)
+		// One address: a single firewall, shown on its page.
+		if f := inf.Firewall; f == nil || f.VIP == "" || f.HAMode != "none" || len(f.Units) != 0 {
+			t.Fatalf("firewall without units: %+v", f)
 		}
 		if _, err := infra.Validate(inf); err != nil {
 			t.Fatal(err)

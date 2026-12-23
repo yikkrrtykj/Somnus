@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"net/url"
@@ -352,8 +353,11 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 			fail("collection", "collection_invalid", err)
 		} else {
 			wf.ID = ws
+			DeriveCollection(&wf)
 			w, err := collect.ValidateWorkspace(wf, ev.Env)
-			if err != nil {
+			if errors.Is(err, collect.ErrNoCommunity) {
+				fail("collection", ReasonCommunityMissing, err)
+			} else if err != nil {
 				fail("collection", "collection_invalid", err)
 			} else {
 				add("collection", CheckPass, "", map[string]any{"targets": len(w.Targets)})
@@ -377,10 +381,14 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 			fail("infra", "infra_invalid", err)
 		} else {
 			wf.ID = ws
+			over := DeriveInfra(&wf, cand.Collection, cand.Monitor, nil)
 			if _, err := infra.Validate(wf); err != nil {
 				fail("infra", "infra_invalid", err)
 			} else {
 				add("infra", CheckPass, "", nil)
+			}
+			if over > 0 {
+				add("infra", CheckWarn, ReasonDevicesOverLimit, map[string]any{"over": over, "max": infra.MaxGateways})
 			}
 			infraAddrs = infraAddresses(wf)
 			if wf.Wireless != nil && wf.Wireless.PublishTargets {
@@ -426,7 +434,7 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 		var wf ping.WorkspaceFile
 		if err := StrictInto(cand.Monitor, &wf); err != nil {
 			fail("monitor", "monitor_invalid", err)
-		} else if c, err := ping.Validate(ws, wf); err != nil {
+		} else if c, err := validatePings(ws, wf, cand); err != nil {
 			fail("monitor", "monitor_invalid", err)
 		} else {
 			add("monitor.ping", CheckPass, "", map[string]any{"targets": len(c.Targets)})
@@ -624,6 +632,12 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 	r.Diff, _ = Compute(base, cand)
 	r.Impact = impactOf(base, cand, r.Diff)
 	return r
+}
+
+// validatePings checks the Ping section as the runtime loads it.
+func validatePings(ws string, wf ping.WorkspaceFile, cand Aggregate) (ping.Config, error) {
+	DerivePings(&wf, cand.Collection, cand.Infra, nil)
+	return ping.Validate(ws, wf)
 }
 
 // infraAddresses lists the device addresses an infra section binds

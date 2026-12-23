@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { PASSWORD } from "./server";
+import { openModule } from "./config-nav";
 
 // UI-R2-F: the module workbench over the configuration transaction. Forms
 // only edit the draft; Draft → Diff → Preflight → Apply gates stay on the
@@ -30,7 +31,7 @@ test("module form edits the draft; unsaved blocks pre-flight and apply; save and
   await expect(page.getByTestId("run-preflight")).toBeDisabled();
   await expect(page.getByTestId("apply")).toBeDisabled();
   // The form wrote the same draft JSON the advanced editor shows.
-  await page.getByTestId("config-mod-json").click();
+  await openModule(page, "json");
   expect(await page.getByTestId("draft-body").inputValue()).toContain('"event_name": "Module Form Cup"');
   await page.getByTestId("config-mod-basics").click();
   await expect(name).toHaveValue("Module Form Cup");
@@ -99,7 +100,7 @@ test("the wizard and module navigation keep the draft text; the credentials modu
   await page.getByTestId("wizard-basics").click();
   await page.getByTestId("wizard-isp").click();
   await expect(page.getByTestId("form-isp-lines-0-name")).toHaveValue("WIZ-LINE");
-  await page.getByTestId("config-mod-credentials").click();
+  await openModule(page, "credentials");
   for (const id of ["dhcpPassword", "feishuWebhook"]) await expect(page.getByTestId(`secret-${id}`)).toBeVisible();
   await expect(page.getByTestId("form-credentials")).not.toContainText("$secret");
   await ctx.close();
@@ -131,7 +132,7 @@ test("restoring a revision makes a draft that applies through the same gates", a
   await page.getByTestId(`restore-r${ra}`).click();
   // The restored body is a draft: nothing is active yet.
   await expect(page.getByTestId("active-revision")).toContainText(String(rb));
-  await page.getByTestId("config-mod-json").click();
+  await openModule(page, "json");
   await expect(page.getByTestId("draft-body")).toHaveValue(/"event_name": "Restore Cup A"/);
   // The server stored it as a draft; it still needs its own pre-flight.
   await expect(page.getByTestId("apply")).toBeDisabled();
@@ -145,24 +146,63 @@ test("restoring a revision makes a draft that applies through the same gates", a
   await ctx.close();
 });
 
-test("a switch range is one field and becomes the discovery section", async ({ browser }) => {
+test("switches are filled in once, by place; half typed addresses move nothing", async ({ browser }) => {
   const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   await signIn(page, "/#/admin?tab=config&mod=switches");
   await page.getByTestId("new-draft").click();
-  const ranges = page.getByTestId("form-discovery-ranges");
-  await expect(ranges).toBeEnabled();
-  await ranges.fill("10.20.0.10-40\n172.16.4.0/24");
-  await ranges.blur();
+  const core = page.getByTestId("form-sw-core-input");
+  const stage = page.getByTestId("form-sw-stage-input");
+  const access = page.getByTestId("form-sw-access-input");
+  await expect(stage).toBeEnabled();
+  await core.fill("");
+  await core.pressSequentially("10.20.0.1, 10.20.0.2");
+  // On the way to .11 the text is the address of the core switch.
+  await access.fill("");
+  await access.pressSequentially("10.20.0.11，172.16.4.0/24");
+  await stage.fill("10.20.0.31 - 34");
+  await stage.blur();
+  await expect(core).toHaveValue("10.20.0.1, 10.20.0.2");
+  await expect(stage).toHaveValue("10.20.0.31-34");
   // Nothing is applied yet: the page says so instead of an empty list.
-  await expect(page.getByTestId("discovery-result")).toHaveAttribute("data-state", "off");
-  await page.getByTestId("config-mod-json").click();
-  const body = JSON.parse(await page.getByTestId("draft-body").inputValue()) as { collection: { discovery: { ranges: string[] } } };
-  expect(body.collection.discovery.ranges).toEqual(["10.20.0.10-40", "172.16.4.0/24"]);
+  await expect(page.getByTestId("form-sw-stage-pending")).toBeVisible();
+  const read = async () => {
+    await openModule(page, "json");
+    return JSON.parse(await page.getByTestId("draft-body").inputValue()) as { collection: { targets: { address: string; role: string }[]; discovery?: Record<string, unknown> } };
+  };
+  const c = (await read()).collection;
+  expect(c.targets.map((t) => `${t.role} ${t.address}`)).toEqual(["core 10.20.0.1", "core 10.20.0.2", "access 10.20.0.11"]);
+  expect(c.discovery?.stage_ranges).toEqual(["10.20.0.31-34"]);
+  expect(c.discovery?.ranges).toEqual(["172.16.4.0/24"]);
   await page.getByTestId("config-mod-switches").click();
-  await ranges.fill("");
-  await ranges.blur();
-  await page.getByTestId("config-mod-json").click();
-  expect(await page.getByTestId("draft-body").inputValue()).not.toContain('"discovery"');
+  await stage.fill("10.20.0");
+  await expect(page.getByTestId("form-sw-stage-bad")).toContainText("10.20.0");
+  await stage.fill("");
+  await access.fill("10.20.0.11");
+  await access.blur();
+  expect((await read()).collection.discovery).toBeUndefined();
+  await ctx.close();
+});
+
+test("SNMP community: typed on the switches page, saved sealed, never shown", async ({ browser }) => {
+  const word = "E2E-WRITEONLY-COMMUNITY";
+  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await signIn(page, "/#/admin?tab=config&mod=switches");
+  await page.getByTestId("new-draft").click();
+  const box = page.getByTestId("form-community-switch");
+  await expect(box).toBeEnabled();
+  await expect(box).toHaveAttribute("type", "password");
+  await box.fill(word);
+  await openModule(page, "json");
+  await expect(page.getByTestId("draft-body")).not.toHaveValue(new RegExp(word));
+  await page.getByTestId("save-draft").click();
+  await expect(page.getByTestId("draft-body")).toHaveValue(/"community": \{\s*"\$secret": \{\s*"set": true/);
+  await expect(page.locator("body")).not.toContainText(word);
+  await page.getByTestId("config-mod-switches").click();
+  await expect(box).toHaveValue("");
+  await expect(box).toHaveAttribute("data-state", "set");
+  await openModule(page, "credentials");
+  await expect(page.getByTestId("secret-snmp")).toHaveAttribute("data-set", "true");
   await ctx.close();
 });

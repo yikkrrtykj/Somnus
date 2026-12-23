@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Browser } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { PASSWORD } from "./server";
+import { openModule } from "./config-nav";
 
 const SHOTS = process.env.E2E_SCREENSHOTS;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
@@ -45,7 +46,7 @@ test("the language preference is stored on the server; switching keeps Workspace
   await signIn(page, "oper");
   await expect(page.getByTestId("nav-config")).toHaveText(/配置管理/);
   await page.getByTestId("new-draft").click();
-  await page.getByTestId("config-mod-json").click();
+  await openModule(page, "json");
   const body = page.getByTestId("draft-body");
   await expect(body).toBeVisible();
   const edited = (await body.inputValue()).replace(/"event_name": "[^"]*"/, '"event_name": "Language Switch Cup"');
@@ -80,7 +81,7 @@ test("configuration transaction through the UI: draft, redacted diff, pre-flight
     await signIn(page, "oper");
     await chooseLanguage(page, lang);
     await page.getByTestId("new-draft").click();
-    await page.getByTestId("config-mod-json").click();
+    await openModule(page, "json");
     const body = page.getByTestId("draft-body");
     await expect(body).toBeVisible();
     await body.fill((await body.inputValue()).replace(/"event_name": "[^"]*"/, `"event_name": "E2E ${lang}"`));
@@ -106,7 +107,10 @@ test("identity review decision through the UI", async ({ browser }) => {
   const ctx = await newContext(browser, "en-US");
   const page = await ctx.newPage();
   await signIn(page, "oper");
+  // A waiting device shows above the management pages, and as a tab.
+  await expect(page.getByTestId("identity-notice")).toBeVisible();
   await page.getByTestId("nav-identity").click();
+  await expect(page.getByTestId("identity-notice")).toHaveCount(0);
   const rows = page.getByTestId("review-row");
   await expect(rows.first()).toBeVisible();
   const before = await rows.count();
@@ -165,7 +169,9 @@ test("no external request; error codes are language neutral", async ({ browser }
     if (!r.url().startsWith("http://127.0.0.1:")) external.push(r.url());
   });
   await signIn(page, "oper");
-  await page.getByTestId("nav-identity").click();
+  // The tab is listed only while a device waits for a decision.
+  await page.goto("/#/admin?tab=identity");
+  await expect(page.getByTestId("identity-page")).toBeVisible();
   await page.getByTestId("nav-settings").click();
   expect(external).toEqual([]);
   expect(csp).toEqual([]);

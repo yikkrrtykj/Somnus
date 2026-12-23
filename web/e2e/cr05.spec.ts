@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { PASSWORD } from "./server";
+import { openModule } from "./config-nav";
 
 // C-R05: configuration UI functional closure on the real binary.
 
@@ -20,7 +21,7 @@ async function fresh(browser: Browser, locale = "en-US") {
 
 async function newDraft(page: Page, edit: (s: string) => string) {
   await page.getByTestId("new-draft").click();
-  await page.getByTestId("config-mod-json").click();
+  await openModule(page, "json");
   const body = page.getByTestId("draft-body");
   await expect(body).toBeVisible();
   await expect(body).not.toHaveValue("");

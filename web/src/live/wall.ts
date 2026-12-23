@@ -18,10 +18,10 @@ export function siteTraffic(kind: "vlan" | "tunnel", it: Pick<BCItem, "rx" | "tx
 
 const RANK: Record<State, number> = { critical: 0, degraded: 1, stale: 2, unknown: 3, normal: 4, unconfigured: 5 };
 
-// Down first, then slow, without data, normal with a finding, normal; the
-// given order within each.
-export function worstFirst<T extends { state: State; note?: string }>(rows: T[]): T[] {
-  const rank = (r: T) => (r.state === "normal" && r.note ? 3.5 : RANK[r.state]);
+// Down first, then slow, without data, normal with a finding, normal, and
+// what never answered a ping; the given order within each.
+export function worstFirst<T extends { state: State; note?: string; noPing?: boolean }>(rows: T[]): T[] {
+  const rank = (r: T) => (r.noPing ? 9 : r.state === "normal" && r.note ? 3.5 : RANK[r.state]);
   return rows
     .map((r, i) => ({ r, i }))
     .sort((a, b) => rank(a.r) - rank(b.r) || a.i - b.i)

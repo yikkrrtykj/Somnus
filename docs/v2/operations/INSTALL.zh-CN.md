@@ -74,7 +74,7 @@ sudo ./deploy/install.sh --mode standalone
 
 Standalone 首次接入设备（不需要任何生产切换授权，2 秒采样即刻生效）：
 
-1. SNMP Exporter 指标采集：把 `/etc/monitor-v2/snmp/auth.yml` 中的占位 community 改为现场值，然后 `sudo systemctl restart monitor-v2-snmp-exporter`。
+1. SNMP 团体字：登录后在「配置 → 交换机和服务器」填一次即可，身份清点和指标采集都用它（防火墙不同时在「防火墙」页另填）。它加密保存在配置里，另写一份给 SNMP Exporter（`/var/lib/monitor-v2/snmp/auth.yml`，`0600`），无需重启。也可以沿用文件方式，页面填了的以页面为准：把 `/etc/monitor-v2/snmp/auth.yml` 中的占位 community 改为现场值，然后 `sudo systemctl restart monitor-v2-snmp-exporter`。
 2. 设备身份清点（B1 collection，安装默认 `collection_enabled: true`，`/etc/monitor-v2/collection.json` 初始为空）：每个 community 写入单独文件（例如 `/etc/monitor-v2/snmp/community-core`，属主 `monitor-v2`，权限 `0600`），在 Workspace 配置的 `collection` 段引用 `community_file`。需要强身份的设备应声明 `entity` 能力（读取 ENTITY-MIB 机箱序列号）；设备首次以弱证据（provisional）入库后再出现序列号，会进入人工身份复核，不会自动合并。
 3. 浏览器登录后创建 Workspace，按配置管理流程「草稿 → 预检 → 应用」写入设备与赛事配置，再启用 Workspace。未配置时首页显示「未配置」。
 4. iPerf3：发布包内置固定版本静态 `iperf3`（`/opt/monitor-v2/current/bin/iperf3`，服务 PATH 已包含），离线可用。
@@ -145,7 +145,7 @@ sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone --listen 0.0.0.
 
 游戏服务器在 **管理 → 配置 → ISP 线路** 的“游戏服务器”表中添加、修改、删除和排序（名称 + IP，数量不设上限，按配置容量限制）。大屏只显示探测端到服务器的 ICMP RTT、平均值、丢包和趋势，不代表游戏客户端实际延迟。
 
-选手断线宽限期（默认 300 秒，0–3600）在 **管理 → 配置 → 选手发现 → 高级** 中调整，普通赛事无需修改。
+选手断线宽限期（默认 300 秒，0–3600）在 **管理 → 配置 → 选手 → 高级** 中调整，普通赛事无需修改。
 
 ## 5. 从 V1 导入（只读）
 

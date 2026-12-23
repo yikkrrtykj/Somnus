@@ -22,10 +22,8 @@ import {
   FirewallForm,
   ISPForm,
   MODULES,
-  PingForm,
   PlayersForm,
   RemoteOBForm,
-  SwitchesForm,
   VLANForm,
   WIZARD,
   WirelessForm,
@@ -36,6 +34,8 @@ import {
   type Obj,
   type Path,
 } from "./ConfigForms";
+import { CommunityInput, LimitsForm, SwitchesForm } from "./DeviceForms";
+import { withCommunity } from "./devices";
 
 interface Revision { revision: number; source: string; actor: string; created_at: string }
 interface Runtime { module: string; applied_revision: number; verified_at?: string }
@@ -116,6 +116,8 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
   const [notifyWebhook, setNotifyWebhook] = useState("");
   const [notifySign, setNotifySign] = useState("");
   const [botSecret, setBotSecret] = useState("");
+  const [community, setCommunity] = useState("");
+  const [fwCommunity, setFwCommunity] = useState("");
   const [bound, setBound] = useState<BoundPreflight>();
   const [pending, setPending] = useState<PendingApply | null>(() => loadJSON<PendingApply>(pendingKey));
   const [trackedId, setTrackedId] = useState<string | null>(() => loadJSON<string>(trackedKey));
@@ -128,13 +130,15 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
     setNotifyWebhook("");
     setNotifySign("");
     setBotSecret("");
+    setCommunity("");
+    setFwCommunity("");
     if (!draft) return;
     setText(JSON.stringify(draft.body, null, 2));
     setLoaded(`${draft.id}@${draft.version}`);
   }, [draft?.id, draft?.version, ws]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Unsaved: the editor differs from the saved draft version it shows, or a write-only password was entered.
-  const hasSecretEdit = dhcpPassword !== "" || dhcpEnablePassword !== "" || notifyWebhook !== "" || notifySign !== "" || botSecret !== "";
+  const hasSecretEdit = dhcpPassword !== "" || dhcpEnablePassword !== "" || notifyWebhook !== "" || notifySign !== "" || botSecret !== "" || community !== "" || fwCommunity !== "";
   const dirty = !!draft && loaded === draftKey && (text !== JSON.stringify(draft.body, null, 2) || hasSecretEdit);
   useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
   useEffect(() => {
@@ -306,6 +310,10 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
       if (botSecret !== "" && body && typeof body === "object") {
         body = JSON.parse(patchFeishuBot(JSON.stringify(body), {}, botSecret)) as Record<string, unknown>;
       }
+      if (body && typeof body === "object") {
+        if (community !== "") body = withCommunity(body, "switch", community);
+        if (fwCommunity !== "") body = withCommunity(body, "firewall", fwCommunity);
+      }
       if ((dhcpPassword !== "" || dhcpEnablePassword !== "") && body && typeof body === "object") {
         const diag = (body.diagnostics && typeof body.diagnostics === "object" ? { ...(body.diagnostics as Record<string, unknown>) } : { dhcp: {}, iperf: { enabled: false } }) as Record<string, unknown>;
         const cur = (diag.dhcp && typeof diag.dhcp === "object" ? { ...(diag.dhcp as DraftDHCP) } : {}) as DraftDHCP;
@@ -321,6 +329,8 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
       setNotifyWebhook("");
       setNotifySign("");
       setBotSecret("");
+      setCommunity("");
+      setFwCommunity("");
       return body;
     } catch {
       setJsonError(true);
@@ -363,6 +373,7 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
     if (body === undefined) return;
     save.mutate(body, { onSuccess: (d) => runPreflight.mutate(d) });
   };
+  const [more, setMore] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
   const firstDeploy = !!active.data && !(active.data.config as Obj | null)?.basics;
   const showWizard = wizardOpen || (firstDeploy && route.params.get("wizard") !== "0");
@@ -397,10 +408,25 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
   );
   const groups: [string, Module[]][] = [
     ["event", ["basics", "layout", "players"]],
-    ["network", ["isp", "firewall", "switches", "vlan", "remote_ob", "wireless", "ping"]],
-    ["services", ["dhcp", "feishu", "credentials"]],
-    ["manage", ["identity", "import", "history", "json"]],
+    ["network", ["isp", "firewall", "switches", "vlan", "remote_ob", "wireless"]],
+    ["services", ["dhcp", "feishu"]],
+    ["manage", ["history"]],
   ];
+  // Rarely needed: folded until asked for, or while one of them is open.
+  const extra: Module[] = ["ping", "credentials", "import", "json"];
+  const moreOpen = more || extra.includes(mod);
+  const navItem = (m: Module) => (
+    <button
+      key={m}
+      type="button"
+      className={cn("block w-full rounded px-2 py-1 text-left text-xs", m === mod ? "bg-bg-2 text-slate-100" : "text-slate-300 hover:bg-bg-2/60")}
+      aria-current={m === mod ? "page" : undefined}
+      onClick={() => goModule(m)}
+      data-testid={`config-mod-${m}`}
+    >
+      {t(`config.mod.${m}`)}
+    </button>
+  );
 
   return (
     <div className="space-y-3 pb-2" data-testid="config-page" data-module={mod}>
@@ -478,37 +504,29 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
             {groups.map(([g, ms]) => (
               <div key={g}>
                 <div className="px-2 pb-0.5 text-xs text-slate-500">{t(`config.modGroup.${g}` as "config.modGroup.event")}</div>
-                {ms.map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    className={cn("block w-full rounded px-2 py-1 text-left text-xs", m === mod ? "bg-bg-2 text-slate-100" : "text-slate-300 hover:bg-bg-2/60")}
-                    aria-current={m === mod ? "page" : undefined}
-                    onClick={() => goModule(m)}
-                    data-testid={`config-mod-${m}`}
-                  >
-                    {t(`config.mod.${m}`)}
-                  </button>
-                ))}
+                {ms.map(navItem)}
               </div>
             ))}
+            <button type="button" className="block w-full rounded px-2 py-1 text-left text-xs text-slate-300 hover:bg-bg-2/60" aria-expanded={moreOpen} onClick={() => setMore(!moreOpen)} data-testid="config-more">
+              {t("config.more")}
+            </button>
+            {moreOpen ? extra.map(navItem) : null}
           </div>
         </nav>
 
         <main className="min-w-0 space-y-3" data-testid={`config-module-${mod}`}>
-          {!draft && mod !== "history" && mod !== "identity" && mod !== "import" && mod !== "layout" ? needDraft : null}
+          {!draft && mod !== "history" && mod !== "import" && mod !== "layout" ? needDraft : null}
           {mod === "basics" ? <BasicsForm {...form} /> : null}
           {mod === "isp" ? <ISPForm {...form} /> : null}
-          {mod === "firewall" ? <FirewallForm {...form} /> : null}
-          {mod === "switches" ? <SwitchesForm ws={ws} {...form} /> : null}
+          {mod === "firewall" ? <FirewallForm community={<CommunityInput body={formBody} of="firewall" value={fwCommunity} onChange={setFwCommunity} disabled={form.disabled} />} {...form} /> : null}
+          {mod === "switches" ? <SwitchesForm ws={ws} applied={(active.data?.config as Obj | undefined) ?? {}} community={<CommunityInput body={formBody} of="switch" value={community} onChange={setCommunity} disabled={form.disabled} />} {...form} /> : null}
           {mod === "vlan" ? <VLANForm {...form} /> : null}
           {mod === "remote_ob" ? <RemoteOBForm {...form} /> : null}
           {mod === "wireless" ? <WirelessForm {...form} /> : null}
-          {mod === "ping" ? <PingForm {...form} /> : null}
+          {mod === "ping" ? <LimitsForm {...form} /> : null}
           {mod === "players" ? <PlayersForm {...form} /> : null}
           {mod === "credentials" ? <CredentialsForm body={formBody} /> : null}
           {mod === "layout" ? linkCard(t("config.mod.layout"), t("config.form.layoutNote", { layout: String(getAt(formBody, ["bigscreen", "layout"]) || t("config.form.notSet")) }), "stage", "config-layout-link") : null}
-          {mod === "identity" ? linkCard(t("config.mod.identity"), t("config.form.identityNote"), "identity", "config-identity-link") : null}
           {mod === "import" ? linkCard(t("config.mod.import"), t("config.form.importNote"), "import", "config-import-link") : null}
           {draft && mod === "feishu" && feishuDraft ? <NotifyForm draft={feishuDraft} onPatch={updateFeishu} webhook={notifyWebhook} setWebhook={setNotifyWebhook} sign={notifySign} setSign={setNotifySign} /> : null}
           {draft && mod === "feishu" && botDraft ? <FeishuBotForm draft={botDraft} onPatch={updateBot} secret={botSecret} setSecret={setBotSecret} /> : null}
