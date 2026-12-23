@@ -89,6 +89,9 @@ type Service struct {
 	Lifecycle func(ctx context.Context, ws string) (LifecycleInfo, error)
 	// Signals returns the current signals of an active Workspace.
 	Signals func(ws string, now time.Time) []Signal
+	// Devices lists the switches, firewalls and APs of an active
+	// Workspace for the new device cards; nil: none are sent.
+	Devices func(ctx context.Context, ws string) ([]Device, error)
 	// Audit records test requests and configuration-relevant outcomes.
 	Audit func(ctx context.Context, actor, ws, action, object, result string, detail map[string]any)
 	// PersistHook is an optional test hook invoked inside the post-send DB
@@ -124,6 +127,8 @@ type Service struct {
 	sends map[string]bool
 	// outageDone: the outage each Workspace already reported (Tick only).
 	outageDone map[string]time.Time
+	// arrivals: the new devices each Workspace waits to report (Tick only).
+	arrivals map[string]*arrivals
 }
 
 // off is why this instance sends nothing whatever the Workspaces say, or "".
@@ -279,6 +284,11 @@ func (s *Service) Tick(ctx context.Context, now time.Time) error {
 	for _, sc := range scopes {
 		if err := s.Evaluate(ctx, sc, now); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", sc.ID, err))
+		}
+		if !sc.Active {
+			delete(s.arrivals, sc.ID)
+		} else if err := s.announce(ctx, sc.ID, now); err != nil {
+			errs = append(errs, fmt.Errorf("%s: new devices: %w", sc.ID, err))
 		}
 	}
 	s.Internet.use(len(s.sends) > 0 && s.Sending() == "on")

@@ -3,7 +3,7 @@ import { words, type Obj } from "./json";
 // Which alerts go to Feishu. Mirrors notify.EffectiveCategories: a default
 // category added after the list was saved is on; one the user turned off
 // stays off.
-export const CATEGORIES = ["infra", "ap_icmp", "ap_controller", "isp_bandwidth", "wan_data", "device_resource", "network", "player_ping"] as const;
+export const CATEGORIES = ["infra", "ap_icmp", "ap_controller", "isp_bandwidth", "wan_data", "device_resource", "network", "new_device", "player_ping"] as const;
 // Everything except player Ping (notify.DefaultCategories).
 const DEFAULTS: readonly string[] = CATEGORIES.filter((c) => c !== "player_ping");
 // The categories of a list saved without known_categories (notify.LegacyCategories).

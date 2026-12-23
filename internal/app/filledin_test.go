@@ -125,6 +125,20 @@ func TestFilledInOnThePagesAlone(t *testing.T) {
 		last = states()
 		return last == strings.Join(want, " up\n")+" up"
 	})
+	// The new device cards know the devices that answered SNMP and the AP,
+	// not what is only typed in.
+	var arrived []string
+	list, err := b.a.alertDevices(context.Background(), blankWS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range list {
+		arrived = append(arrived, fmt.Sprintf("%s %s %v", d.Name, d.Address, d.AP))
+	}
+	sort.Strings(arrived)
+	if got := strings.Join(arrived, ", "); got != "AP-1 198.51.100.201 true, access 192.0.2.11 false, core 192.0.2.1 false, firewall 192.0.2.254 false" {
+		t.Errorf("devices for the cards: %s", got)
+	}
 	// Prometheus is told all of it: the devices to ping, and those whose
 	// counters are read over SNMP.
 	files := func(kind string) string {
