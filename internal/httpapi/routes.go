@@ -288,10 +288,8 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, rc *requestConte
 
 func (s *Server) reviews(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
 	state := r.URL.Query().Get("state")
-	switch state {
-	case "", "pending", "resolved":
-	default:
-		return apperr.New(apperr.CodeBadRequest, "state must be pending or resolved")
+	if !inventory.ValidReviewState(state) {
+		return apperr.New(apperr.CodeBadRequest, "state must be pending, decidable or resolved")
 	}
 	return listPage(s, w, r, rc, "reviews", "state="+state, func(page inventory.Page) ([]inventory.ReviewView, string, error) {
 		return s.deps.Inventory.ReviewsPage(r.Context(), rc.ws, state, page)

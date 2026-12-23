@@ -525,6 +525,7 @@ const enUS: Messages = {
     port: "{{port}} on {{address}} is now a {{kind}}, unlike before",
     portKind: { physical: "network port", lag: "port channel", logical: "virtual port" },
     portNow: "Use the new type",
+    keep: "Change nothing",
     portBefore: "Keep the old type",
   },
   errors: {

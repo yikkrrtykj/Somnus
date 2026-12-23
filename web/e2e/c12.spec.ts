@@ -109,6 +109,7 @@ test("identity review decision through the UI", async ({ browser }) => {
   await chooseLanguage(page, "zh-CN");
   await expect(rows.first()).toContainText("edge-199");
   await shot(page, "identity-zh-CN");
+  await expect(rows.first().getByTestId("identity-keep")).toHaveText("保持原样");
   await rows.first().getByTestId("identity-new").click();
   await expect(rows).toHaveCount(before - 1);
   await ctx.close();

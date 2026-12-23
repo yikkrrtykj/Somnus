@@ -517,6 +517,18 @@ func TestNeighbourReviewsOfEarlierVersionsAskNothing(t *testing.T) {
 	if len(asked) != 2 || asked["rev_component"] || !asked["rev_device"] {
 		t.Fatalf("listed reviews (id: decidable): %v", asked)
 	}
+	// The question is on the first page, however many unanswerable records
+	// come before it.
+	for i := range 5 {
+		put(fmt.Sprintf("rev_a_component_%02d", i), "device", identity.ConflictComponentEvidence)
+	}
+	open, next, err := e.repo.ReviewsPage(ctx, "ws-a", "decidable", inventory.Page{Limit: 2})
+	if err != nil || next != "" || len(open) != 1 || open[0].ID != "rev_device" {
+		t.Fatalf("questions on the first page: %+v next %q err %v", open, next, err)
+	}
+	if none, _, err := e.repo.ReviewsPage(ctx, "ws-b", "decidable", inventory.Page{Limit: 2}); err != nil || len(none) != 0 {
+		t.Fatalf("questions of a workspace without any: %+v %v", none, err)
+	}
 	var revision int64
 	for _, rv := range reviews {
 		if rv.ID == "rev_device" {

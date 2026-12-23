@@ -106,6 +106,33 @@ func decidable(subject, conflictType string) bool {
 	return allowedDecisions(subject, conflictType)[DecisionSame]
 }
 
+// ValidReviewState reports whether reviews can be listed by state. Besides
+// the stored states, decidable lists the pending ones a person can answer.
+func ValidReviewState(state string) bool {
+	switch state {
+	case "", "pending", "decidable", "resolved":
+		return true
+	}
+	return false
+}
+
+// decidableKinds returns the kinds of pending reviews a person can answer,
+// as subject and conflict type pairs in a row (query arguments).
+func decidableKinds(ctx context.Context, tx *sql.Tx, ws string) ([]any, error) {
+	var kinds []any
+	err := eachRow(ctx, tx, `SELECT DISTINCT subject, conflict_type FROM identity_reviews WHERE workspace_id=? AND state='pending'`, []any{ws}, func(scan func(...any) error) error {
+		var subject, conflictType string
+		if err := scan(&subject, &conflictType); err != nil {
+			return err
+		}
+		if decidable(subject, conflictType) {
+			kinds = append(kinds, subject, conflictType)
+		}
+		return nil
+	})
+	return kinds, err
+}
+
 func requestHash(reviewID string, req ResolveRequest) string {
 	sum := sha256.Sum256([]byte(strings.Join([]string{reviewID, req.Decision, fmt.Sprint(req.ExpectedRevision), req.TargetDeviceID, req.TargetPortID}, "\x1f")))
 	return hex.EncodeToString(sum[:])

@@ -1174,6 +1174,7 @@
               "type": "string",
               "enum": [
                 "pending",
+                "decidable",
                 "resolved"
               ]
             }

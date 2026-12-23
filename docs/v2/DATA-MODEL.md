@@ -130,7 +130,7 @@ Network Health 为 Normal、Degraded、Critical 或 Unknown；Coverage 另存必
 
 ## 身份确认工作流（B0-1，F-08 B 前置）
 
-- 入口：`GET /api/v2/workspaces/{ws}/identity-reviews/{id}`（结构化证据与候选设备摘要，需 `inventory.reviews.read` 与 `inventory.identity_values`）、`POST …/identity-reviews/{id}/decisions`（`inventory.reviews.resolve`，Operator 本 WS 与 Admin），以及 CLI `review-list`、`review-show`、`review-resolve -actor <用户>`。页面只问人能答的（列表里 `decidable` 为真：换了设备、端口类型变了），直接列在“管理”顶上，没有就不出现；其余只留记录。早先版本留下的链路类待确认（`subject=link`）不再列出，也不计数。
+- 入口：`GET /api/v2/workspaces/{ws}/identity-reviews/{id}`（结构化证据与候选设备摘要，需 `inventory.reviews.read` 与 `inventory.identity_values`）、`POST …/identity-reviews/{id}/decisions`（`inventory.reviews.resolve`，Operator 本 WS 与 Admin），以及 CLI `review-list`、`review-show`、`review-resolve -actor <用户>`。页面只问人能答的（列表用 `state=decidable` 取，在分页前筛好：换了设备、端口类型变了），直接列在“管理”顶上，设备的问题总有一个“保持原样”（`kept_separate`），没有就不出现；其余只留记录。早先版本留下的链路类待确认（`subject=link`）不再列出，也不计数。
 - 决定：`confirmed_same`（把待确认观测归入一台候选设备）、`confirmed_replacement`（新建设备，被替换设备交出地址与本观测证明的证据窗口，历史留在原设备）、`kept_separate`、`evidence_rejected`（均不应用任何变化）。组件类待确认与迁移碰撞只接受后两者；端口类型冲突接受 `confirmed_same`（采用新类型）与拒绝。
 - 一个写事务内完成：在事务中按当前权限重新授权、核对 `revision`（每次新出现同一冲突都递增）、应用、写审计并取得序号、冻结待确认记录、写入 `identity_decisions`、记录变更事件、递增 Workspace 修订。
 - 幂等：`request_key` 相同且参数相同返回已记录结果（仍需授权）；相同键不同参数、已处理记录上的第二个决定、过期 revision 均返回 409。

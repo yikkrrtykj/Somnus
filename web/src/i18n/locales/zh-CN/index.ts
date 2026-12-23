@@ -525,6 +525,7 @@ const zhCN = {
     port: "{{address}} 的 {{port}} 现在是{{kind}}，和以前不一样",
     portKind: { physical: "普通网口", lag: "聚合口", logical: "虚拟口" },
     portNow: "按现在的",
+    keep: "保持原样",
     portBefore: "还按以前的",
   },
   errors: {

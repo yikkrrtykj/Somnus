@@ -18,7 +18,7 @@ interface ReviewDetail extends Review {
   candidate_devices: { device_id: string; display_name: string }[];
 }
 
-type Decision = "confirmed_same" | "confirmed_replacement" | "evidence_rejected";
+type Decision = "confirmed_same" | "confirmed_replacement" | "kept_separate" | "evidence_rejected";
 
 const reviewsOf = (ws: string) => `/api/v2/workspaces/${encodeURIComponent(ws)}/identity-reviews`;
 
@@ -26,12 +26,12 @@ const reviewsOf = (ws: string) => `/api/v2/workspaces/${encodeURIComponent(ws)}/
 // themselves are not among them.
 export function usePendingReviews(ws?: string): Review[] {
   const q = useQuery({
-    queryKey: ["reviews", ws, "pending"],
-    queryFn: ({ signal }) => api<Review[]>("GET", `${reviewsOf(ws ?? "")}?state=pending&limit=100`, undefined, signal),
+    queryKey: ["reviews", ws, "decidable"],
+    queryFn: ({ signal }) => api<Review[]>("GET", `${reviewsOf(ws ?? "")}?state=decidable&limit=100`, undefined, signal),
     enabled: !!ws,
     refetchInterval: 60_000,
   });
-  return ((ws && q.data) || []).filter((r) => r.decidable);
+  return (ws && q.data) || [];
 }
 
 // How many questions stand above the configuration at a time.
@@ -74,6 +74,9 @@ function Question({ ws, review }: { ws: string; review: Review }) {
   const other = d.evidence.other;
   const address = d.evidence.management_address ?? other?.management_address ?? "";
   const known = d.candidate_devices.map((c) => ({ id: c.device_id, name: c.display_name || c.device_id }));
+  // The other answers are refused while another device still holds part of
+  // what was read, so a device question always has one that changes nothing.
+  const neither = choice("keep", t("identity.keep"), choose("kept_separate"));
   const one = known.length === 1 ? known[0] : undefined;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-2 py-2" data-testid="identity-question">
@@ -89,11 +92,14 @@ function Question({ ws, review }: { ws: string; review: Review }) {
         {d.subject === "port"
           ? [choice("same", t("identity.portNow"), choose("confirmed_same")), choice("before", t("identity.portBefore"), choose("evidence_rejected"))]
           : one
-            ? [choice("same", t("identity.same"), choose("confirmed_same", one.id)), choice("new", t("identity.replaced"), choose("confirmed_replacement", one.id))]
-            : known.flatMap((k) => [
-                choice(`same-${k.id}`, t("identity.sameAs", { name: k.name }), choose("confirmed_same", k.id)),
-                choice(`new-${k.id}`, t("identity.replacedOf", { name: k.name }), choose("confirmed_replacement", k.id)),
-              ])}
+            ? [choice("same", t("identity.same"), choose("confirmed_same", one.id)), choice("new", t("identity.replaced"), choose("confirmed_replacement", one.id)), neither]
+            : [
+                ...known.flatMap((k) => [
+                  choice(`same-${k.id}`, t("identity.sameAs", { name: k.name }), choose("confirmed_same", k.id)),
+                  choice(`new-${k.id}`, t("identity.replacedOf", { name: k.name }), choose("confirmed_replacement", k.id)),
+                ]),
+                neither,
+              ]}
       </span>
     </div>
   );
