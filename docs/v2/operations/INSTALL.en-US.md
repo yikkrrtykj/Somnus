@@ -21,7 +21,11 @@ V2 supports two explicit deployment modes:
 
 - Linux `amd64` or `arm64` with `systemd`, `bash`, `sha256sum`, `flock`, `runuser`, `useradd`, and `curl`. `iperf3` is bundled (installed to `bin/` in both Standalone and Shadow); no system package is needed.
 - Zero Internet access needed at install time.
-- Monitor V2 and all Standalone exporters listen on loopback only (defaults: Monitor `127.0.0.1:8080`, Prometheus `127.0.0.1:19090`, Blackbox `127.0.0.1:19115`, SNMP Exporter `127.0.0.1:19116`). Reach the UI over an SSH tunnel or approved local reverse proxy.
+- Web console (`listen`):
+  - **Standalone** installs default to `0.0.0.0:8088`: the venue's computers and big screens open `http://<server IP>:8088`, the same port as V1, and sign in. V1 still running on the same server would hold the port; the installer checks first and stops.
+  - **Shadow** accepts loopback addresses only (default `127.0.0.1:8080`); reach it over an SSH tunnel.
+- Prometheus (`127.0.0.1:19090`), Blackbox (`127.0.0.1:19115`) and SNMP Exporter (`127.0.0.1:19116`) stay on loopback in both modes; other computers cannot reach them.
+- The console is plain HTTP: anyone able to capture traffic on the same network can read sign-in passwords, sessions, and the SNMP communities and UniFi password typed on the pages. Use it on the venue LAN only, never publish port 8088 to the Internet, and use a VPN for remote access. When the host firewall is on, the port has to be allowed; the installer prints the command and never changes the firewall.
 
 ### 2.1 Shadow Cross-Server Read-Only Access
 
@@ -62,7 +66,9 @@ The installer:
 5. Writes initial configuration files only when missing:
    - **Standalone**: `/etc/monitor-v2/config.json` (`deploy_mode: "standalone"`, `shadow_mode: false`, loopback `prometheus_url: "http://127.0.0.1:19090"`, isolated target dirs under `/var/lib/monitor-v2/targets/{custom,players,infra,snmp,ap}`); installs `monitor.json`, `infra.json`, `prometheus/prometheus.yml`, `prometheus/monitor-v2.rules.yml`, `blackbox/config.yml`, and `snmp/{upstream.yml,modules.yml,auth.yml}` (`0600` on `auth.yml`); validates config statically with `promtool check rules/config`, `blackbox_exporter --config.check`, and `snmp_exporter --dry-run`.
    - **Shadow**: `/etc/monitor-v2/config.json` (`deploy_mode: "shadow"`, `shadow_mode: true`) and `/etc/monitor-v2/v2-scrape.env`.
-6. Migrates SQLite offline, runs read-only `monitor schema-check`, installs systemd unit(s) (4 units in Standalone), waits for loopback HTTP readiness, and logs to `/var/lib/monitor-v2/deploy.log`.
+6. Migrates SQLite offline, runs read-only `monitor schema-check`, installs systemd unit(s) (4 units in Standalone), waits for HTTP readiness, and logs to `/var/lib/monitor-v2/deploy.log`.
+7. While no administrator exists, asks on the terminal for the password of `admin` (12+ characters), or generates one on Enter and shows it once; it is written to no file or log. There is no default password.
+8. Prints the address to open.
 
 > Note: Fresh Standalone installs ship with a placeholder SNMP community (`CHANGE_ME_SNMP_COMMUNITY` in `/etc/monitor-v2/snmp/auth.yml`). Enter the real community on the configuration page. Feishu sends only once "Send to the Feishu group" is ticked there; it is off by default.
 
@@ -75,11 +81,27 @@ First device onboarding in Standalone (no production cutover approval is needed;
 
 Common options: `--mode standalone|shadow`, `--prefix`, `--etc`, `--data`, `--listen`, `--prom-listen`, `--blackbox-listen`, `--snmp-listen`, `--dry-run`.
 
-Create the initial admin account (password read from stdin):
+An install without a terminal (automation) does not ask for the administrator; add it afterwards either way:
 
 ```bash
-sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-create -config /etc/monitor-v2/config.json -username admin
-sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-grant -config /etc/monitor-v2/config.json -username admin -role admin
+# Run the installer again; it asks, and changes nothing already installed:
+sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone
+
+# Or create it directly (password read from stdin; refused once an administrator exists):
+sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor first-admin -config /etc/monitor-v2/config.json -username admin
+```
+
+Forgotten administrator password: create another administrator from the command line:
+
+```bash
+sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-create -config /etc/monitor-v2/config.json -username admin2
+sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-grant -config /etc/monitor-v2/config.json -username admin2 -role admin
+```
+
+Change the console's listen address (restarts `monitor-v2`, keeps everything else):
+
+```bash
+sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone --listen 0.0.0.0:8088
 ```
 
 ## 4. Configuration Reference
@@ -88,6 +110,9 @@ sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-grant -config /etc/m
 
 | Field | Meaning |
 | --- | --- |
+| `listen` | `IP:port` of the console. Standalone installs use `0.0.0.0:8088` (every address of the server); a single interface address works too. Shadow accepts loopback addresses only and refuses to start otherwise. |
+| `allowed_hosts` | Empty by default: the console opens by IP address or `localhost` only. To open it by a domain name, list that name and every IP still in use. |
+| `secure_cookies` | `false` by default. Set `true` only behind an https reverse proxy; over plain http it makes signing in fail. |
 | `deploy_mode` | `"shadow"` or `"standalone"`. Must align with `shadow_mode` (`shadow` requires `shadow_mode: true`; `standalone` requires `shadow_mode: false`). |
 | `shadow_mode` | Hard shadow ban: deliveries record as `suppressed_shadow`, no external Feishu HTTP traffic leaves the process, V1 directories are rejected, and Standalone target dirs stay disabled. |
 | `notifications_enabled` | Leave it out: each Workspace's Feishu page decides, off by default. `false` is the server's stop switch: nothing is sent whatever the page says (recorded as `suppressed_disabled`), and the Feishu page says so. |
@@ -168,6 +193,7 @@ sudo ./deploy/upgrade.sh
 
 1. **Pre-stop check & online backup**: Runs read-only `monitor schema-check` with the new binary (never creating WAL/SHM/DB files), then runs online `backup-create` + `backup-verify`. Failures leave the live service running untouched.
 2. Stops unit(s), switches `previous`/`current`, migrates SQLite, refreshes Standalone rules/modules + unit files, starts unit(s), and verifies `effective_listen/readyz`.
+3. The console address is not changed: an installation that only the server itself could open stays that way, and the upgrade prints the command that opens it. Or change it in the same step: `sudo ./deploy/upgrade.sh --listen 0.0.0.0:8088`. A failed upgrade or a rollback returns to the old release's address.
 
 Tiered rollback:
 
@@ -197,7 +223,7 @@ sudo /opt/monitor-v2/current/deploy/uninstall.sh --purge-data --backup <external
 ```bash
 MONITOR_SOAK_PASS='...' /opt/monitor-v2/current/bin/v2soak \
   -mode standalone \
-  -url http://127.0.0.1:8080 \
+  -url http://127.0.0.1:8088 \
   -prom-url http://127.0.0.1:19090 \
   -config /etc/monitor-v2/config.json \
   -data-dir /var/lib/monitor-v2 \
@@ -228,4 +254,4 @@ The source tree ships `tools/v2/acceptance/standalone.sh` (the CI `release` job 
 
 - Read-only schema check (creates no WAL/SHM): `/opt/monitor-v2/current/bin/monitor schema-check -config /etc/monitor-v2/config.json`
 - Service logs: `journalctl -u monitor-v2 -u monitor-v2-prometheus -u monitor-v2-blackbox -u monitor-v2-snmp-exporter`
-- Readiness & recovery: `curl -s http://127.0.0.1:8080/readyz`, `monitor recovery-status`, `monitor wal-status`, `/var/lib/monitor-v2/deploy.log`.
+- Readiness & recovery: `curl -s http://127.0.0.1:8088/readyz` (Shadow: `8080`; if it works on the server but not from other computers, check that the host firewall allows 8088 and that `listen` is not `127.0.0.1`), `monitor recovery-status`, `monitor wal-status`, `/var/lib/monitor-v2/deploy.log`.

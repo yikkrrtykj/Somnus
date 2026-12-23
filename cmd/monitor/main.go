@@ -1,6 +1,6 @@
-// Command monitor is the Monitor V2 modular monolith (V2.0-A isolated
-// runtime). It listens only on loopback and never contacts production
-// collection sources.
+// Command monitor is the Monitor V2 modular monolith. Standalone instances
+// may listen on the venue LAN, Shadow instances only on loopback
+// (internal/config).
 package main
 
 import (
@@ -35,11 +35,13 @@ var version = "dev"
 const usage = `usage: monitor <command> [flags]
 
 commands:
-  serve            run the HTTP API (loopback only)
+  serve            run the web console and API on the configured listen address
   migrate          apply schema migrations and print the schema version
   schema-check     inspect database schema read-only without modifying files
   user-create      create a user (password read from stdin)
   user-grant       grant admin, or operator/viewer on a workspace
+  admin-status     print how many enabled administrators exist
+  first-admin      create the first administrator (password read from stdin)
   workspace-create create an empty workspace with V2 defaults
   import-v1        import V1 event-config (+ DNS state) into a new workspace
   load-fixture     load a synthetic fixture into a new workspace
@@ -157,12 +159,22 @@ func run(ctx context.Context, command string, args []string, stdin io.Reader, st
 		}
 		fmt.Fprintf(stdout, "schema_version=%d\n", stats.SchemaVersion)
 		return nil
-	case "user-create":
+	case "admin-status":
+		n, err := a.Auth.CountAdmins(ctx)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(stdout).Encode(map[string]int{"admins": n})
+	case "user-create", "first-admin":
 		password, err := bufio.NewReader(io.LimitReader(stdin, 2048)).ReadString('\n')
 		if err != nil && !errors.Is(err, io.EOF) {
 			return err
 		}
-		id, err := a.Auth.CreateUser(ctx, "cli", *username, strings.TrimRight(password, "\r\n"))
+		create := a.Auth.CreateUser
+		if command == "first-admin" {
+			create = a.Auth.CreateFirstAdmin
+		}
+		id, err := create(ctx, "cli", *username, strings.TrimRight(password, "\r\n"))
 		if err != nil {
 			return err
 		}
@@ -314,6 +326,8 @@ var commandModes = map[string]app.Mode{
 	"serve":               app.ModeServe,
 	"migrate":             app.ModeMigrate,
 	"user-create":         app.ModeOnline,
+	"admin-status":        app.ModeOnline,
+	"first-admin":         app.ModeOnline,
 	"user-grant":          app.ModeOnline,
 	"user-revoke":         app.ModeOnline,
 	"review-list":         app.ModeOnline,

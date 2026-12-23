@@ -1,7 +1,7 @@
 // Package config loads and validates the V2 runtime configuration.
 //
-// V2.0-A runs only as an isolated instance: the listener must be a loopback
-// address and the data directory must be an absolute local path.
+// A Standalone instance may listen on the venue LAN; a Shadow instance only on
+// loopback. The data directory must be an absolute local path.
 package config
 
 import (
@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -48,6 +49,9 @@ func (d Duration) D() time.Duration { return time.Duration(d) }
 
 // Config is the complete runtime configuration.
 type Config struct {
+	// Listen is the web address (IP:port). Standalone installs use
+	// 0.0.0.0:8088 so the venue's computers reach it by the server's IP;
+	// shadow mode accepts loopback addresses only.
 	Listen          string   `json:"listen"`
 	DataDir         string   `json:"data_dir"`
 	LogLevel        string   `json:"log_level"`
@@ -331,14 +335,18 @@ func Load(path string, getenv func(string) string) (Config, error) {
 	return cfg, cfg.Validate()
 }
 
-// Validate checks every field. It never relaxes the loopback-only rule.
+// Validate checks every field.
 func (c Config) Validate() error {
 	var problems []string
 	host, port, err := net.SplitHostPort(c.Listen)
 	if err != nil || port == "" {
 		problems = append(problems, "listen must be host:port")
-	} else if addr, err := netip.ParseAddr(host); err != nil || !addr.IsLoopback() {
-		problems = append(problems, "listen must be a loopback IP address in V2.0-A")
+	} else if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+		problems = append(problems, "listen port must be 0..65535")
+	} else if addr, err := netip.ParseAddr(host); err != nil || addr.IsMulticast() {
+		problems = append(problems, "listen must name an IP address of this server (0.0.0.0 for all of them)")
+	} else if !addr.IsLoopback() && c.EffectiveDeployMode() != "standalone" {
+		problems = append(problems, "listen must be a loopback IP address in shadow mode (only Standalone serves the venue LAN)")
 	}
 	if c.SNMPExporter != "" {
 		h, p, err := net.SplitHostPort(c.SNMPExporter)
