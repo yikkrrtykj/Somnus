@@ -73,8 +73,9 @@ type Integration struct {
 }
 
 // Integrations groups the optional platforms. The Grafana link (V2.0-E E5)
-// is retired: V2 draws every page itself; an older document's
-// integrations.grafana is dropped on decode (dropRetiredFields).
+// is retired: V2 draws every page itself; integrations.grafana and
+// integrations.unpoller of an older document are dropped on decode
+// (dropRetiredFields).
 type Integrations struct {
 	LibreNMS Integration `json:"librenms"`
 	UniFi    UniFi       `json:"unifi"`
@@ -280,10 +281,11 @@ func DecodeStrict(body []byte) (Aggregate, error) {
 }
 
 // dropRetiredFields removes integrations.grafana (the retired Grafana link)
-// from a document saved before it was retired, so stored versions, drafts
+// and integrations.unpoller (V2 signs in to the controller itself) from a
+// document saved before it was retired, so stored versions, drafts
 // and older exports still decode strictly. Anything else is left as is.
 func dropRetiredFields(body []byte) ([]byte, error) {
-	if !bytes.Contains(body, []byte(`"grafana"`)) {
+	if !bytes.Contains(body, []byte(`"grafana"`)) && !bytes.Contains(body, []byte(`"unpoller"`)) {
 		return body, nil
 	}
 	var top map[string]json.RawMessage
@@ -298,10 +300,12 @@ func dropRetiredFields(body []byte) ([]byte, error) {
 	if err := json.Unmarshal(raw, &integ); err != nil {
 		return body, nil
 	}
-	if _, ok := integ["grafana"]; !ok {
+	n := len(integ)
+	delete(integ, "grafana")
+	delete(integ, "unpoller")
+	if len(integ) == n {
 		return body, nil
 	}
-	delete(integ, "grafana")
 	b, err := json.Marshal(integ)
 	if err != nil {
 		return nil, err
