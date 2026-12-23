@@ -304,7 +304,9 @@ export function problems(body: Obj, secrets: Secrets): Problem[] {
   page = "feishu";
   const fs = getAt(body, ["notifications", "feishu"]);
   if (isObj(fs)) {
-    if (fs.enabled === true && !has("webhook")) bad("webhook", "feishu", "webhook", "empty");
+    // The app that answers the commands sends the alerts too; what it lacks
+    // is told at its own boxes.
+    if (fs.enabled === true && !has("webhook") && getAt(body, ["notifications", "feishu_bot", "enabled"]) !== true) bad("webhook", "feishu", "webhook", "empty");
     if (secrets.webhook && !WEBHOOK.test(secrets.webhook.trim())) bad("webhook", "feishu", "webhook", "webhook");
     if (secrets.sign && !/^\S{8,128}$/.test(secrets.sign.trim())) bad("sign", "feishu", "sign", "copied");
     for (const k of ["sustain_seconds", "recover_seconds"]) if (typeof fs[k] === "number" && fs[k] !== 0 && (fs[k] < 10 || fs[k] > 3600)) bad(k, "feishu", k, "range", { from: 10, to: 3600 });
