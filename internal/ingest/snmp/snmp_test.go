@@ -396,6 +396,45 @@ func TestV1CiscoFixtureFragments(t *testing.T) {
 	}
 }
 
+// A member that is down is attached to nothing: its LACP admin key still
+// names the aggregate it is configured for, unless two aggregates share it.
+func TestDetachedMemberKeepsItsAggregate(t *testing.T) {
+	const aggKey, portKey = "1.2.840.10006.300.43.1.1.1.1.6.", "1.2.840.10006.300.43.1.2.1.1.4."
+	num := func(v int) snmptest.Value { return snmptest.Value{Type: gosnmp.Integer, Value: v} }
+	parents := func(extra map[string]snmptest.Value) map[string]int {
+		table := fixture(t, "synthetic-cisco-stack.snmprec")
+		delete(table, "1.3.6.1.2.1.31.1.2.1.3.5001.10102")
+		table["1.2.840.10006.300.43.1.2.1.1.13.10102"] = num(0)
+		table["1.3.6.1.2.1.2.2.1.8.10102"] = num(2)
+		for k, v := range extra {
+			table[k] = v
+		}
+		r := collect(t, dial(t, agent(t, table), fastLimits()), map[string]bool{CapSystem: true, CapIfMIB: true, CapLAG: true})
+		if r.Sections[CapLAG].Status != SectionComplete {
+			t.Fatalf("lag section: %+v", r.Sections[CapLAG])
+		}
+		out := map[string]int{}
+		for _, itf := range r.Interfaces {
+			out[itf.Name] = itf.LagParent
+		}
+		return out
+	}
+	if got := parents(nil); got["Gi1/0/2"] != 0 || got["Gi2/0/1"] != 5001 {
+		t.Fatalf("without keys: %v", got)
+	}
+	keys := map[string]snmptest.Value{aggKey + "5001": num(1), portKey + "10102": num(1), portKey + "10101": num(7)}
+	if got := parents(keys); got["Gi1/0/2"] != 5001 || got["Gi1/0/1"] != 0 || got["Gi2/0/1"] != 5001 {
+		t.Fatalf("with keys: %v", got)
+	}
+	// A second aggregate with the same key.
+	keys["1.3.6.1.2.1.31.1.1.1.1.20101"] = snmptest.Value{Type: gosnmp.OctetString, Value: []byte("Po2")}
+	keys["1.3.6.1.2.1.2.2.1.3.20101"] = num(53)
+	keys[aggKey+"20101"] = num(1)
+	if got := parents(keys); got["Gi1/0/2"] != 0 {
+		t.Fatalf("ambiguous key: %v", got)
+	}
+}
+
 func TestEpochVerdicts(t *testing.T) {
 	t0 := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 	ticks := func(d time.Duration) uint32 { return uint32(d / (10 * time.Millisecond)) }
