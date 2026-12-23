@@ -173,6 +173,9 @@ type wsState struct {
 	bindChanges  atomic.Int64
 	red          RedactCache // redacts each publication, reusing unchanged members
 
+	// lines is the inventory's current lines as last loaded or saved.
+	lines atomic.Pointer[[]Line]
+
 	commit  sync.Mutex // linearises Store.Save, TargetDir.Publish/retire, and current.Store with Apply
 	current atomic.Pointer[published]
 	lastErr atomic.Pointer[string]
@@ -643,6 +646,45 @@ func (r *Runtime) Workspaces() []string {
 	return out
 }
 
+func (st *wsState) setInventory(inv Inventory) {
+	st.inv = inv
+	st.lines.Store(&inv.Lines)
+}
+
+// DiscoveredGateways are the gateways of the WAN lines found on the
+// firewall of ws that its configuration does not list: they are pinged like
+// the configured ones (V1 ISP_TARGETS_FILE). Before the first refresh the
+// stored inventory answers, so a restart does not stop them for a while.
+func (r *Runtime) DiscoveredGateways(ctx context.Context, ws string) ([]GatewayTarget, error) {
+	st := r.state(ws)
+	if st == nil {
+		return nil, nil
+	}
+	st.mu.Lock()
+	cfg, removed := st.cfg, st.removed
+	st.mu.Unlock()
+	if removed || !cfg.ISP.AutoDiscovery {
+		return nil, nil
+	}
+	var lines []Line
+	if p := st.lines.Load(); p != nil {
+		lines = *p
+	} else if r.o.Store != nil {
+		inv, err := r.o.Store.Load(ctx, ws)
+		if err != nil {
+			return nil, err
+		}
+		lines = inv.Lines
+	}
+	var out []GatewayTarget
+	for _, t := range GatewayTargets(cfg.Gateways, lines) {
+		if t.Origin == "isp_inventory" {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
 func wantsWAN(cfg Config, target string) bool {
 	return cfg.ISP.AutoDiscovery && inStrings(cfg.ISP.DiscoveryTargets, target)
 }
@@ -864,7 +906,8 @@ func (r *Runtime) refresh(ctx context.Context, ws string, st *wsState) error {
 			requeue()
 			return err
 		}
-		st.inv, st.loaded = inv, true
+		st.setInventory(inv)
+		st.loaded = true
 	}
 	if !st.apsLoaded {
 		st.apsLoaded = true
@@ -958,10 +1001,10 @@ func (r *Runtime) refresh(ctx context.Context, ws string, st *wsState) error {
 			saveErr = err
 		} else {
 			inv.Generation = g
-			st.inv = inv
+			st.setInventory(inv)
 		}
 	} else {
-		st.inv = inv
+		st.setInventory(inv)
 	}
 	st.commit.Unlock()
 	if saveErr != nil {

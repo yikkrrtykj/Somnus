@@ -233,7 +233,8 @@ const FIREWALL_CREDENTIAL = "v1-snmp-firewall";
 export function snmpCredential(body: Obj, of: "switch" | "firewall"): string {
   const { collection, targets } = parts(body);
   const used = (firewall: boolean) => str(targets.find((t) => (t.kind === "firewall") === firewall && str(t.credential))?.credential);
-  if (of === "firewall" && used(true)) return used(true);
+  // Members without a shared address have no polled device to name theirs.
+  if (of === "firewall" && (used(true) || isObj(obj(collection.credentials)[FIREWALL_CREDENTIAL]))) return used(true) || FIREWALL_CREDENTIAL;
   return str(obj(collection.discovery).credential) || used(false) || (Object.keys(obj(collection.credentials)).find((c) => !c.includes("firewall")) ?? DEFAULT_CREDENTIAL);
 }
 
@@ -275,7 +276,6 @@ export function setFirewallVIP(body: Obj, vip: string): Obj {
   const infra = obj(body.infra);
   const fw = obj(infra.firewall);
   const old = str(fw.vip);
-  const rename = (a: unknown) => (old && a === old ? vip : a);
   const { collection, targets } = parts(body);
   const credentials = Object.keys(obj(collection.credentials));
   const at = targets.findIndex((t) => t.kind === "firewall" && (old ? str(t.address) === old : !str(t.address)));
@@ -285,14 +285,19 @@ export function setFirewallVIP(body: Obj, vip: string): Obj {
   else if (at >= 0) next = targets.map((t, i) => (i === at ? { ...t, address: vip } : t));
   else if (!known) next = [...targets, { address: vip, kind: "firewall", role: "firewall", credential: credentials.find((c) => c.includes("firewall")) ?? credentials[0] ?? DEFAULT_CREDENTIAL, capabilities: ["ifmib", "wan"] }];
   const isp = obj(infra.isp);
+  const lines = list(isp.lines).some((l) => old && l.metric_target === old) ? { lines: list(isp.lines).map((l) => (l.metric_target === old ? { ...l, metric_target: vip || undefined } : l)) } : {};
   const out = withCollection({ ...body, infra: { ...infra, firewall: { ...fw, vip } } }, next, isObj(collection.discovery) ? collection.discovery : undefined);
-  const nextInfra = obj(out.infra);
-  if (strings(isp.discovery_targets).includes(old) && old)
-    nextInfra.isp = {
-      ...isp,
-      discovery_targets: strings(isp.discovery_targets).map(rename).filter(Boolean),
-      ...(isp.lines ? { lines: list(isp.lines).map((l) => (l.metric_target === old ? { ...l, metric_target: vip || undefined } : l)) } : {}),
-    };
+  // The WAN lines are looked for on the firewall unless that was switched
+  // off; without an address there is nothing to look at.
+  const search: Obj = { ...isp, ...lines };
+  const others = strings(isp.discovery_targets).filter((a) => a !== old);
+  const searched = vip && ((old && strings(isp.discovery_targets).includes(old)) || (isp.auto_discovery !== false && !others.length)) ? [vip, ...others] : others;
+  if (searched.length || isp.auto_discovery === false) Object.assign(search, { auto_discovery: isp.auto_discovery !== false, discovery_targets: searched });
+  else {
+    delete search.auto_discovery;
+    delete search.discovery_targets;
+  }
+  if (Object.keys(search).length) obj(out.infra).isp = search;
   return follow(body, out);
 }
 
@@ -322,6 +327,50 @@ export function follow(before: Obj, after: Obj): Obj {
   if (gateways.length) out.infra = { ...obj(after.infra), gateways: gateways.filter((g) => !((str(g.kind).startsWith("firewall_") && fw.has(str(g.address))) || (g.kind === "isp_gateway" && line.has(str(g.address))))) };
   if (pings.length) out.monitor = { ...obj(after.monitor), targets: pings.filter((p) => !((str(p.job).startsWith("infra-fw") && fw.has(str(p.address))) || (p.job === "infra-isp-ping" && line.has(str(p.address))))) };
   return out;
+}
+
+// ---- ISP lines -------------------------------------------------------------
+
+const sameLine = (a: unknown, b: unknown) => str(a).trim().toLowerCase() === str(b).trim().toLowerCase();
+// "*" is the bandwidth of every other line (V1), not a line.
+const ofLine = (c: Obj) => c.isp !== "*";
+const withoutEmpty = (o: Obj): Obj => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+
+// A line and its bandwidth are one row (down_mbps, up_mbps, source beside
+// the fields of the line), also where only the bandwidth was written: a V1
+// import of a line that is found by itself.
+export function lineRows(body: Obj): Obj[] {
+  const isp = obj(obj(body.infra).isp);
+  let left = list(isp.capacity).filter(ofLine);
+  const bandwidth = (c: Obj | undefined) => withoutEmpty({ down_mbps: c?.down_mbps, up_mbps: c?.up_mbps, source: c?.source });
+  const rows = list(isp.lines).map((line) => {
+    const capacity = left.find((c) => sameLine(c.isp, line.name));
+    left = left.filter((c) => c !== capacity);
+    return { ...line, ...bandwidth(capacity) };
+  });
+  return [...rows, ...left.map((c) => ({ name: str(c.isp), ...bandwidth(c) }))];
+}
+
+export function setLineRows(body: Obj, rows: Obj[]): Obj {
+  const out = withSections(body);
+  const infra = obj(out.infra);
+  const isp = obj(infra.isp);
+  const capacity = rows
+    // Two rows of one name, as while typing, keep their own numbers.
+    .filter((r) => r.down_mbps !== undefined || r.up_mbps !== undefined || rows.some((x) => x !== r && sameLine(x.name, r.name)))
+    .map((r) => withoutEmpty({ isp: str(r.name), down_mbps: r.down_mbps, up_mbps: r.up_mbps, source: str(r.source) || "contract" }));
+  const lines = rows.map((r) => withoutEmpty({ ...r, name: str(r.name), down_mbps: undefined, up_mbps: undefined, source: undefined }));
+  const next = { ...isp, lines, capacity: [...capacity, ...list(isp.capacity).filter((c) => !ofLine(c))] };
+  return follow(body, { ...out, infra: { ...infra, isp: next } });
+}
+
+// setLineSearch switches the search for WAN lines on the firewall.
+export function setLineSearch(body: Obj, on: boolean): Obj {
+  const infra = obj(body.infra);
+  const vip = str(obj(infra.firewall).vip);
+  const isp = obj(infra.isp);
+  const targets = strings(isp.discovery_targets);
+  return { ...body, infra: { ...infra, isp: { ...isp, auto_discovery: on, discovery_targets: on && !targets.length && vip ? [vip] : targets } } };
 }
 
 // ---- Servers ---------------------------------------------------------------

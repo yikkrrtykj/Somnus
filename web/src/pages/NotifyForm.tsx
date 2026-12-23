@@ -141,7 +141,6 @@ export function NotifyForm({
           {t("config.notify.enabled")}
         </label>
       </div>
-      <p className="text-xs text-slate-500">{t("config.notify.hint")}</p>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <label className="space-y-0.5 text-slate-400">
           <span>{t("config.notify.webhook")}</span>
@@ -242,9 +241,6 @@ export function NotifyForm({
           </label>
         ))}
       </fieldset>
-      <p className="text-xs text-slate-500">
-        {t("config.notify.playerHint")}
-      </p>
     </div>
   );
 }

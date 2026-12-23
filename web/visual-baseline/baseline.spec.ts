@@ -143,7 +143,6 @@ const ALL_VIEWS: [string, string][] = [
   ["admin-identity", "/#/admin?tab=identity"],
   ["admin-workspaces", "/#/admin?tab=workspaces"],
   ["admin-import", "/#/admin?tab=import"],
-  ["admin-settings", "/#/admin?tab=settings"],
   ["screen-tournament", "/#/screen/tournament?ws=demo"],
   ["screen-infra", "/#/screen/infra?ws=demo"],
   ["screen-ping", "/#/screen/ping?ws=demo"],

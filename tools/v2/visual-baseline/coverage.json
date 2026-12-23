@@ -18,7 +18,6 @@
     {"id": "page-admin-identity", "label": "管理 · 身份审查", "match": {"view": "admin-identity"}},
     {"id": "page-admin-workspaces", "label": "管理 · Workspace", "match": {"view": "admin-workspaces"}},
     {"id": "page-admin-import", "label": "管理 · V1 导入", "match": {"view": "admin-import"}},
-    {"id": "page-admin-settings", "label": "管理 · 个人设置", "match": {"view": "admin-settings"}},
     {"id": "page-health", "label": "系统健康", "match": {"view": "health"}},
     {"id": "layout-64-233", "label": "布局：64 人三层 233", "match": {"scenario": "large-64", "view": "screen-tournament"}},
     {"id": "layout-64-2layer", "label": "布局：64 人两层", "match": {"scenario": "large-64-2layer", "view": "screen-tournament"}},

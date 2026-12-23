@@ -105,7 +105,8 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 
 **设备只填一次**（`internal/wsconfig/derive.go`）：每台设备只写在它自己的段里，其他段加载时（预检同样）自动补上，补的内容不写进配置修订。
 - 采集段的交换机（core / stage / access）进入基础设施段的 `gateways` 和监控段的 Ping 目标；角色为 stage 的归舞台分组，不看名称。
-- ISP 线路的网关进入 `gateways` 和 Ping 目标；防火墙 VIP、成员和 `gateways` 里的服务器进入 Ping 目标。
+- 填了防火墙 VIP，页面就打开 `isp.auto_discovery` 并把 VIP 写进 `discovery_targets`；线路只要名称和带宽，接口编号只用于自动找不到时手动指定。手动关掉后不会自己打开。
+- ISP 线路的网关进入 `gateways` 和 Ping 目标；没写网关的线路，用防火墙上找到的网关做 Ping 目标（同 V1，`internal/app/discovery.go` 的 `withFoundLines`，只进运行计划）；写了的以写的为准，和找到的不同时线路标 `gateway_differs_from_discovery`；防火墙 VIP、成员和 `gateways` 里的服务器进入 Ping 目标。
 - 核心交换机开了 `fdb` 就一定读 ARP，否则找不到有线选手的 IP。
 - 监控段的 `loss_pct` / `rtt_ms` 同时用作 `icmp` 门槛；`icmp` 自己写了的以它为准。
 - 已经写出的条目优先，键仍是 `<job>|<address>`：V1 导入的运行目标不变，同一设备不会 Ping 两次。
@@ -180,7 +181,7 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 | 无线（B2-7） | `unifi` / `instance` + `site_name` + `type="uap"`；AP ICMP `infra-ap-ping` | 控制器视角与 AP ICMP 分开 | — | 控制器信息 90 s | 合同为 `fixture_only_unverified`；需 `publish_targets` 与 `label_contract_verified` 双门禁才可写文件；规则见上 |
 
 **WAN 清单（B2-1，迁移 0011）**：
-- 线路来源：手工固定（target + ifIndex）；自动发现（判定与 V1 `discover-isp-targets.py` 一致，附 V2 证据 `route_ifindex_wan_filter` 等）；两者合并；仅有名称的 `manual_unbound`。
+- 线路来源：手工固定（target + ifIndex）；自动发现（判定与 V1 `discover-isp-targets.py` 一致，附 V2 证据 `route_ifindex_wan_filter` 等；另外，名称或公网地址写在 `isp.lines` 里的接口一律算 WAN 口，不用再加关键词，如 WatchGuard 的 `eth0`）；两者合并；仅有名称的 `manual_unbound`。
 - 线路状态：current；stale（目标最近一次发现不完整、失败或过旧时，保留最后已知良好）；historical（端口变更、设备替换、移除，保留至 64 条）；unbound。
 - 写入：清单只在内容变化时写入，生成号 +1；并发变化被拒绝，不覆盖。未变化的刷新只用读事务判定。
 

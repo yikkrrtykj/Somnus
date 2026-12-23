@@ -221,3 +221,24 @@ func TestPublicAddressFollowsCPython(t *testing.T) {
 		}
 	}
 }
+
+// A port the operator wrote down, by name or by address, is a WAN port
+// whatever it is called; the others stay as V1 decides.
+func TestDiscoverWANByWrittenLine(t *testing.T) {
+	ifs := []snmp.IfRow{{IfIndex: 2, Name: "eth0", Descr: "eth0"}, {IfIndex: 3, Name: "eth1", Descr: "eth1"}, {IfIndex: 12, Name: "eth10", Descr: "eth10"}}
+	ev := snmp.WANEvidence{Addresses: []snmp.IPAddrRow{{Address: "192.168.100.2", IfIndex: 2, Mask: "255.255.255.0"}, {Address: "192.168.101.2", IfIndex: 3, Mask: "255.255.255.0"}, {Address: "10.0.0.1", IfIndex: 12, Mask: "255.255.255.0"}},
+		Routes: []snmp.DefaultRoute{{NextHop: "192.168.100.1", IfIndex: 2, Table: "cidr"}, {NextHop: "192.168.101.1", IfIndex: 3, Table: "cidr"}, {NextHop: "10.0.0.2", IfIndex: 12, Table: "cidr"}}}
+	run := func(m ManualMetadata) string {
+		var out []string
+		for _, l := range DiscoverWAN(ifs, ev, DefaultWANKeywords, m, "10.0.0.254") {
+			out = append(out, l.Name+"="+l.Gateway)
+		}
+		return strings.Join(out, " ")
+	}
+	if got := run(ManualMetadata{}); got != "" {
+		t.Errorf("nothing written: %q", got)
+	}
+	if got := run(ManualMetadata{Names: []string{"ETH1", "Telecom"}, IPs: [][2]string{{"Telecom", "192.168.100.2"}}}); got != "Telecom=192.168.100.1 ETH1=192.168.101.1" && got != "ETH1=192.168.101.1 Telecom=192.168.100.1" {
+		t.Errorf("written lines: %q", got)
+	}
+}

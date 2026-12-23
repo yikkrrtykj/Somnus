@@ -17,7 +17,6 @@
     {"id": "admin-identity", "route": "#/admin?tab=identity", "source": "web/src/pages/Identity.tsx", "data": ["GET/POST …/identity-reviews"], "roles": "admin, operator (decide)"},
     {"id": "admin-workspaces", "route": "#/admin?tab=workspaces", "source": "proto/views/Control.tsx Workspaces", "data": ["GET/POST /api/v2/workspaces", "…/lifecycle"], "roles": "all (manage: admin)"},
     {"id": "admin-import", "route": "#/admin?tab=import", "source": "proto/views/Control.tsx V1Import", "data": ["POST /api/v2/imports/v1/plan", "POST /api/v2/imports/v1"], "roles": "admin"},
-    {"id": "admin-settings", "route": "#/admin?tab=settings", "source": "web/src/pages/Settings.tsx", "data": ["GET/PUT /api/v2/me/preferences"], "roles": "all"},
     {"id": "health", "route": "#/health", "source": "proto/views/Health.tsx", "data": ["live: system_health"], "roles": "all"}
   ]
 }

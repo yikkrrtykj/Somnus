@@ -107,7 +107,7 @@ func TestTournamentTrendProjection(t *testing.T) {
 	tv.do("POST", "/api/v2/auth/kiosk", map[string]string{"token": cred["token"].(string)}, 200)
 	body := tv.do("GET", "/api/v2/workspaces/demo/projections/tournament/trend", nil, 200)
 	raw, _ := json.Marshal(body)
-	if ipv4.Match(raw) || strings.Contains(string(raw), "02:00") || strings.Contains(string(raw), "player-ping") || strings.Contains(string(raw), "key") {
+	if ipv4.Match(raw) || macAddress.Match(raw) || strings.Contains(string(raw), "player-ping") || strings.Contains(string(raw), "key") {
 		t.Fatalf("kiosk trend leaks identity values: %s", raw)
 	}
 	d := data(body)

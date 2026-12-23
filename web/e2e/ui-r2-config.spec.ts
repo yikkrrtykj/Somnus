@@ -106,6 +106,38 @@ test("the wizard and module navigation keep the draft text; the credentials modu
   await ctx.close();
 });
 
+// From an empty draft: a line is a name and its bandwidth, the firewall an
+// address; nothing else is needed to look for the line.
+test("ISP line and firewall by hand: the search for WAN ports is on without an interface index", async ({ browser }) => {
+  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await signIn(page, "/#/admin?tab=config&mod=json");
+  await page.getByTestId("new-draft").click();
+  const body = page.getByTestId("draft-body");
+  await expect(body).not.toHaveValue("");
+  const draft = JSON.parse(await body.inputValue()) as Record<string, unknown>;
+  delete draft.infra;
+  delete draft.collection;
+  await body.fill(JSON.stringify(draft, null, 2));
+  await openModule(page, "isp");
+  await expect(page.getByTestId("form-isp-no-firewall")).toBeVisible();
+  await page.getByTestId("form-isp-lines-add").click();
+  await page.getByTestId("form-isp-lines-0-name").fill("eth0");
+  await page.getByTestId("form-isp-lines-0-down_mbps").fill("500");
+  await openModule(page, "firewall");
+  await page.getByTestId("form-firewall-add").click();
+  await page.getByTestId("form-fw-vip").fill("10.0.0.254");
+  await openModule(page, "isp");
+  await expect(page.getByTestId("form-isp-no-firewall")).toHaveCount(0);
+  await expect(page.getByTestId("form-isp-lines-0-down_mbps")).toHaveValue("500");
+  await page.locator('[data-testid="form-isp-manual"] summary').click();
+  await expect(page.getByTestId("form-isp-auto")).toBeChecked();
+  await openModule(page, "json");
+  const isp = (JSON.parse(await body.inputValue()) as { infra: { isp: unknown } }).infra.isp;
+  expect(isp).toEqual({ lines: [{ name: "eth0" }], capacity: [{ isp: "eth0", down_mbps: 500, source: "contract" }], auto_discovery: true, discovery_targets: ["10.0.0.254"] });
+  await ctx.close();
+});
+
 // Restore: an earlier revision becomes a new draft that still goes through
 // pre-flight and apply (no shortcut around the transaction).
 test("restoring a revision makes a draft that applies through the same gates", async ({ browser }) => {

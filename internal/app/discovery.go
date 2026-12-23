@@ -231,6 +231,37 @@ func (a *App) withFoundPings(c ping.Config) ping.Config {
 	return c
 }
 
+// withFoundLines returns c with the gateways of the WAN lines found on the
+// firewall as Ping targets (V1 did the same). Nobody typed them, so one
+// that never answers is not reported as down.
+func (a *App) withFoundLines(ctx context.Context, c ping.Config) ping.Config {
+	if a.Infra == nil {
+		return c
+	}
+	found, err := a.Infra.DiscoveredGateways(ctx, c.WorkspaceID)
+	if err != nil {
+		a.Logger.Warn("found WAN lines unreadable; their gateways are not pinged", "workspace", c.WorkspaceID, "error", err.Error())
+		return c
+	}
+	have := map[string]bool{}
+	for _, t := range c.Targets {
+		have[t.Job+"|"+t.Address] = true
+	}
+	targets := append([]ping.TargetFile(nil), c.Targets...)
+	for _, g := range found {
+		if have[g.Job+"|"+g.Address] || len(targets) >= ping.MaxConfiguredTargets {
+			continue
+		}
+		name := g.Name
+		if !ping.ValidName(name) {
+			name = g.Address
+		}
+		targets = append(targets, ping.TargetFile{ID: g.Job + ":" + g.Address, Job: g.Job, Address: g.Address, Name: name, Auto: true})
+	}
+	c.Targets = targets
+	return c
+}
+
 // withFoundGateways returns c with the found switches in the device list
 // of the infrastructure page.
 func (a *App) withFoundGateways(c infra.Config) infra.Config {

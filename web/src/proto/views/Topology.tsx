@@ -464,7 +464,7 @@ export function TopologyView({ ws }: { ws?: string }) {
           </div>
           {view.status === "stale" ? <StatePill state="stale" /> : null}
           {unlinked ? (
-            <span className="rounded border border-bg-3 bg-bg-0/80 px-1.5 py-0.5 text-xs text-slate-400" data-testid="topo-unlinked" title={t("proto.topo.unlinkedNote")}>
+            <span className="rounded border border-bg-3 bg-bg-0/80 px-1.5 py-0.5 text-xs text-slate-400" data-testid="topo-unlinked">
               {t("proto.topo.unlinked", { n: unlinked })}
             </span>
           ) : null}

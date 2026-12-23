@@ -16,6 +16,9 @@ import (
 
 var ipv4 = regexp.MustCompile(`\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b`)
 
+// A whole MAC address: "02:00" alone also matches a time such as 03:02:00.
+var macAddress = regexp.MustCompile(`(?i)\b[0-9a-f]{2}(:[0-9a-f]{2}){5}\b`)
+
 // B3 routes over HTTP: Ping view, custom Ping writes, players view and the
 // Kiosk tournament projection (RBAC, redaction, no I/O on a GET).
 func TestB3PingAndPlayersRoutes(t *testing.T) {
@@ -96,7 +99,7 @@ func TestB3PingAndPlayersRoutes(t *testing.T) {
 	tv.do("POST", "/api/v2/auth/kiosk", map[string]string{"token": cred["token"].(string)}, 200)
 	proj := tv.do("GET", "/api/v2/workspaces/demo/projections/tournament", nil, 200)
 	raw, _ = json.Marshal(proj)
-	if ipv4.Match(raw) || strings.Contains(string(raw), "02:00") || strings.Contains(string(raw), "evidence") || !strings.Contains(string(raw), `"rows"`) {
+	if ipv4.Match(raw) || macAddress.Match(raw) || strings.Contains(string(raw), "evidence") || !strings.Contains(string(raw), `"rows"`) {
 		t.Fatalf("kiosk projection: %s", raw)
 	}
 	tv.do("GET", "/api/v2/workspaces/demo/players", nil, 403)

@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileUp, Settings2, ShieldCheck, SlidersHorizontal, Building2, LayoutGrid } from "lucide-react";
+import { FileUp, ShieldCheck, SlidersHorizontal, Building2, LayoutGrid } from "lucide-react";
 import { api, type Workspace } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ErrorText";
 import { ConfigPage } from "@/pages/Config";
 import { IdentityNotice, IdentityPage, usePendingReviews } from "@/pages/Identity";
-import { SettingsPage } from "@/pages/Settings";
 import { cn } from "@/lib/utils";
 import { setParam, useHashRoute } from "../time";
 import { Panel } from "../ui";
@@ -18,7 +17,7 @@ import { StageSetup } from "./TeamOrder";
 // guard, pre-flight binding, request_key reuse, scope reset). Workspace
 // lifecycle and V1 import call the real API.
 
-export type ControlTab = "stage" | "workspaces" | "config" | "identity" | "import" | "settings";
+export type ControlTab = "stage" | "workspaces" | "config" | "identity" | "import";
 
 interface Lifecycle {
   state: string;
@@ -119,7 +118,6 @@ function V1Import() {
         <div className="mt-2 rounded bg-bg-2 p-2 text-xs" data-testid="import-result">
           <p className="text-slate-200">{t("proto.control.candidateCreated", { id: created.workspace.id })}</p>
           <p className="text-slate-400">{created.draft ? t("proto.control.draftReady") : t("proto.control.draftMissing")}</p>
-          <p className="text-slate-400">{t("proto.control.gateNote")}</p>
           <Button size="sm" variant="outline" className="mt-1" onClick={() => recreate.mutate(created.workspace.id)} data-testid="import-recreate">
             {t("proto.control.recreateDraft")}
           </Button>
@@ -138,18 +136,17 @@ export function ControlView({ ws, scope, role, onDirty, guarded }: { ws?: string
   const reviews = usePendingReviews(canConfig ? ws : undefined);
   // listed: a page that is opened from elsewhere has a tab only while it is
   // open or has something to do.
-  const tabs: { id: ControlTab; icon: typeof Settings2; show: boolean; listed?: boolean }[] = [
+  const tabs: { id: ControlTab; icon: typeof LayoutGrid; show: boolean; listed?: boolean }[] = [
     // The event layout and team positions, set on site by an operator.
     { id: "stage", icon: LayoutGrid, show: canConfig },
     { id: "config", icon: SlidersHorizontal, show: canConfig },
     { id: "identity", icon: ShieldCheck, show: canConfig, listed: reviews.length > 0 },
     { id: "workspaces", icon: Building2, show: true },
     { id: "import", icon: FileUp, show: isAdmin, listed: false },
-    { id: "settings", icon: Settings2, show: true },
   ];
   const visible = tabs.filter((x) => x.show);
-  const wanted = (params.get("tab") as ControlTab | null) ?? (canConfig ? "config" : "settings");
-  const current = visible.some((x) => x.id === wanted) ? wanted : "settings";
+  const wanted = (params.get("tab") as ControlTab | null) ?? (canConfig ? "config" : "workspaces");
+  const current = visible.some((x) => x.id === wanted) ? wanted : "workspaces";
   return (
     <div className="grid grid-cols-1 gap-2" data-testid="view-admin">
       <nav className="flex flex-wrap gap-1" aria-label={t("proto.nav.admin")}>
@@ -176,7 +173,6 @@ export function ControlView({ ws, scope, role, onDirty, guarded }: { ws?: string
       {ws && current === "identity" ? <IdentityPage key={scope} ws={ws} canDecide={canConfig} /> : null}
       {current === "workspaces" ? <Workspaces canManage={isAdmin} /> : null}
       {current === "import" ? <V1Import /> : null}
-      {current === "settings" ? <SettingsPage /> : null}
     </div>
   );
 }
