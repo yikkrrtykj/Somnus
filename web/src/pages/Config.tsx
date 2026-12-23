@@ -45,6 +45,8 @@ interface Preflight {
   ok: boolean;
   checks: Check[];
 }
+const eventName = (o: unknown) => str(getAt(o, ["basics", "event_name"])).trim();
+
 interface PendingApply {
   draft_id: string;
   preflight_id: string;
@@ -164,12 +166,14 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
   const wanted = route.params.get("draft");
   const mergeOnto = (from0: Obj, mine: Obj, now: Active) => {
     const next = merge3(from0, mine, now.config) as Obj;
+    // A stored draft keeps the configuration it was made on: this is a new one.
+    setFrom(null);
     setEdit({ base: now, body: next });
     setMerged({ rev: now.revision.revision, clash: overridden(from0, next, now.config, w) });
   };
   const open = async (d: Draft) => {
     const now = active.data;
-    if (!now) return;
+    if (!now || step) return;
     reset();
     if (d.base_revision === now.revision.revision) {
       setEdit({ base: now, body: d.body });
@@ -178,17 +182,20 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
     }
     // It was made on an earlier configuration: only what it changed there is
     // put on top of the current one, and saved as a new draft.
+    setStep("check");
     try {
       const base0 = d.base_revision > 0 ? (await api<Active>("GET", `${base}/revisions/${d.base_revision}`)).config : {};
       mergeOnto(base0, d.body, now);
     } catch (e) {
       setError(e);
+    } finally {
+      setStep("");
     }
   };
   const opened = useRef<string | null>(null);
   useEffect(() => {
     const d = drafts.data?.find((x) => x.id === wanted);
-    if (!d || !active.data || opened.current === d.id) return;
+    if (!d || !active.data || step || opened.current === d.id) return;
     opened.current = d.id;
     void open(d);
     setParam("draft", undefined);
@@ -220,7 +227,7 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
   const pings = domainView<PingView>(live, "ping", Date.now()).body?.targets ?? [];
   const nameOf = (address: string) => pings.find((x) => x.address === address && x.name !== address)?.name ?? "";
 
-  const applying = (p: PendingApply) => {
+  const applying = (p: PendingApply, name = eventName(edit?.body)) => {
     setPending(p);
     storeJSON(pendingKey, p);
     // An older result must not read as the one of this request.
@@ -233,7 +240,7 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
         reset();
         track(r.operation.id);
         refresh();
-        await rename().catch(setError);
+        await rename(name).catch(setError);
       })
       .catch((e: unknown) => {
         // A definite refusal ends the request; without an answer it stays,
@@ -248,9 +255,8 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
   };
 
   // The event has one name: a new one is given to the Workspace too.
-  const rename = async () => {
-    const name = str(getAt(edit?.body, ["basics", "event_name"])).trim();
-    if (!edit || !admin || !name || name === getAt(edit.base.config, ["basics", "event_name"])) return;
+  const rename = async (name: string) => {
+    if (!admin || !name || name === eventName(applied)) return;
     const d = await api<{ workspace?: { name: string; lifecycle_generation: number } }>("GET", `/api/v2/workspaces/${encodeURIComponent(ws)}`);
     if (d.workspace && d.workspace.name !== name) await api("PATCH", `/api/v2/workspaces/${encodeURIComponent(ws)}`, { expected_generation: d.workspace.lifecycle_generation, name });
     void qc.invalidateQueries({ queryKey: ["workspaces"] });
@@ -263,7 +269,7 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
       await drop();
       throw e;
     });
-    if (pf.ok) return applying({ draft_id: d.id, preflight_id: pf.id, expected_revision: revision, request_key: requestKey("ui-apply") });
+    if (pf.ok) return applying({ draft_id: d.id, preflight_id: pf.id, expected_revision: revision, request_key: requestKey("ui-apply") }, eventName(d.body));
     setRefused(
       pf.checks
         .filter((c) => c.status === "fail")
@@ -297,7 +303,7 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
         return;
       }
       let next = withSecrets(withSections(edit.body), secrets);
-      next = setAt(next, ["basics", "event_name"], str(getAt(next, ["basics", "event_name"])).trim() || (workspaces.data?.find((x) => x.id === ws)?.name ?? "")) as Obj;
+      next = setAt(next, ["basics", "event_name"], eventName(next) || (workspaces.data?.find((x) => x.id === ws)?.name ?? "")) as Obj;
       const d = from
         ? await api<Draft>("PUT", `${base}/drafts/${from.id}`, { expected_version: from.version, base_revision: now.revision.revision, body: next })
         : await api<Draft>("POST", `${base}/drafts`, { expected_version: 0, base_revision: now.revision.revision, body: next });
@@ -422,15 +428,18 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
         <main className="min-w-0 pb-6" data-testid={`config-module-${page}`}>
           {form ? (
             <FormContext.Provider value={form}>
-              {page === "event" ? <EventPage /> : null}
-              {page === "wan" ? <WanPage /> : null}
-              {page === "switches" ? <SwitchPage /> : null}
-              {page === "wireless" ? <WirelessPage /> : null}
-              {page === "feishu" ? <FeishuPage /> : null}
-              {page === "limits" ? <LimitsPage /> : null}
-              {page === "speed" ? <SpeedPage /> : null}
-              {page === "json" ? <JsonPage onBad={setJsonBad} /> : null}
-              {page === "history" && active.data ? <HistoryPage ws={ws} active={active.data.revision.revision} busy={!!step} onRestore={(r) => void goBack(r)} w={w} /> : null}
+              {/* What is being saved is what was there when the button was pressed. */}
+              <fieldset className="min-w-0" disabled={!!step || !!pending} data-testid="config-form">
+                {page === "event" ? <EventPage /> : null}
+                {page === "wan" ? <WanPage /> : null}
+                {page === "switches" ? <SwitchPage /> : null}
+                {page === "wireless" ? <WirelessPage /> : null}
+                {page === "feishu" ? <FeishuPage /> : null}
+                {page === "limits" ? <LimitsPage /> : null}
+                {page === "speed" ? <SpeedPage /> : null}
+                {page === "json" ? <JsonPage onBad={setJsonBad} /> : null}
+                {page === "history" && active.data ? <HistoryPage ws={ws} active={active.data.revision.revision} busy={!!step} onRestore={(r) => void goBack(r)} w={w} /> : null}
+              </fieldset>
             </FormContext.Provider>
           ) : null}
           {page === "workspaces" ? <WorkspacesPage canManage={admin} onOpen={onOpenWorkspace} /> : null}

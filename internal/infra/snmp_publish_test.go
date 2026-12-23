@@ -69,6 +69,12 @@ func TestSNMPTargetDirPublishAndCleanup(t *testing.T) {
 		t.Fatalf("unexpected resource targets: err=%v body=%s", err, resRaw)
 	}
 
+	// The port counters of every switch, not only of the one with the VLAN.
+	portRaw, err := os.ReadFile(dir.FilePath("infra-switch-ifmib", "ws-standalone"))
+	if err != nil || !strings.Contains(string(portRaw), `"192.0.2.1"`) || !strings.Contains(string(portRaw), `"192.0.2.20"`) {
+		t.Fatalf("unexpected port counter targets: err=%v body=%s", err, portRaw)
+	}
+
 	// Clearing active Workspaces removes all managed files.
 	if err := dir.Sync(nil, nil); err != nil {
 		t.Fatal(err)
