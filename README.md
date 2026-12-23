@@ -29,7 +29,7 @@
 
 ### 准备
 
-- 一台 Linux 服务器，用 systemd，例如 Ubuntu 24.04。不需要 Docker，安装时也不用连外网。
+- 一台 Linux 服务器，用 systemd，例如 Ubuntu 24.04。不需要 Docker。
 - 服务器能访问交换机、防火墙的管理地址。
 - 下面的命令都用 **root** 运行。
 
@@ -44,16 +44,7 @@ end
 write memory
 ```
 
-### 1. 下载安装包
-
-要登录 GitHub，建议用电脑。
-
-1. 打开 [main 的检查记录](https://github.com/yikkrrtykj/monitor-autoconfig/actions/workflows/v2.yml?query=branch%3Amain+is%3Asuccess)，点最上面一条。
-2. 拉到页面最下面，下载 `monitor-v2-rc-` 开头的文件，大约 265 MB。
-3. 没有这个文件，就退回去点下一条。只改了文档的那几次不打安装包，超过 30 天的也会被删。
-4. 把下载的 zip 传到服务器的 `/root`，不用解压。
-
-### 2. 同一台服务器上有 V1，先停掉
+### 1. 同一台服务器上有 V1，先停掉
 
 两个版本都用 8088 端口，不能一起跑。停了以后 V1 的大屏就看不到了，别在比赛中做。没有 V1 就跳过。
 
@@ -61,25 +52,37 @@ write memory
 cd /root/monitor-autoconfig/librenms+grafana && docker compose stop
 ```
 
-### 3. 安装
+### 2. 下载并安装
+
+整段粘贴。它从 [Releases](https://github.com/yikkrrtykj/monitor-autoconfig/releases/latest) 下载安装包（大约 137 MB，不用登录 GitHub），核对没问题才安装。网断了会自动接着下，停了就再粘贴一次。
 
 ```bash
-zip="$(ls -t /root/monitor-v2-rc-*.zip | head -n 1)" &&
-dir="/opt/$(basename "$zip" .zip)" &&
-python3 -m zipfile -e "$zip" "$dir" &&
-cd "$dir" &&
-tar -xzf monitor-v2-*-linux-amd64.tar.gz &&
-cd monitor-v2-*-linux-amd64/ &&
-./deploy/install.sh
+f=monitor-v2-linux-amd64.tar.gz
+url=https://github.com/yikkrrtykj/monitor-autoconfig/releases/latest/download
+sum="$(curl -fsSL --retry 10 --retry-all-errors "$url/SHA256SUMS" | grep " $f\$")" &&
+mkdir -p "/opt/v2-$(echo "$sum" | cut -c1-12)" && cd "/opt/v2-$(echo "$sum" | cut -c1-12)" &&
+for i in $(seq 100); do
+  echo "$sum" | sha256sum -c --status 2>/dev/null && break
+  curl -fL -C - --connect-timeout 15 --speed-limit 1000 --speed-time 30 -O "$url/$f" || sleep 3
+done &&
+echo "$sum" | sha256sum -c - && tar -xzf "$f" && cd monitor-v2-*/ && ./deploy/install.sh
 ```
 
-安装包解压在 `/opt` 下。ARM 服务器把两处 `amd64` 改成 `arm64`。
+ARM 服务器把第一行的 `amd64` 改成 `arm64`。
 
 中途会让你给管理员 `admin` 设密码，至少 12 位，要输两遍。直接回车会自动生成一个，只显示这一次，记下来。
 
 安装时如果提示修改 `/etc/monitor-v2/snmp/auth.yml`，不用管，团体字等会儿在网页上填。
 
-### 4. 打开网页
+**服务器不能上网：** 用电脑打开 [Releases](https://github.com/yikkrrtykj/monitor-autoconfig/releases/latest)，下载 `monitor-v2-linux-amd64.tar.gz`，传到服务器的 `/opt`，再运行：
+
+```bash
+cd /opt && tar -xzf monitor-v2-linux-amd64.tar.gz && cd monitor-v2-*-linux-amd64/ && ./deploy/install.sh
+```
+
+首页绿色 Code 按钮和 Releases 里的 Source code 都是源代码，装不了。
+
+### 3. 打开网页
 
 装完会显示网址，一般是 `http://服务器IP:8088`，用 `admin` 登录。
 
@@ -111,16 +114,18 @@ cd monitor-v2-*-linux-amd64/ &&
 
 ## 升级和退回
 
-**升级：** 照 [第 1 步](#1-下载安装包) 下载新的安装包传到 `/root`，再运行下面这段。它会先备份，配置和数据都留着，升级时网页会断一会儿。没升成会自动退回原来的版本，退不回去时会显示接下来要运行的命令。
+**升级到 Releases 里最新的版本：** 整段粘贴。它会先备份，配置和数据都留着，升级时网页会断一会儿。没升成会自动退回原来的版本，退不回去时会显示接下来要运行的命令。
 
 ```bash
-zip="$(ls -t /root/monitor-v2-rc-*.zip | head -n 1)" &&
-dir="/opt/$(basename "$zip" .zip)" &&
-python3 -m zipfile -e "$zip" "$dir" &&
-cd "$dir" &&
-tar -xzf monitor-v2-*-linux-amd64.tar.gz &&
-cd monitor-v2-*-linux-amd64/ &&
-./deploy/upgrade.sh
+f=monitor-v2-linux-amd64.tar.gz
+url=https://github.com/yikkrrtykj/monitor-autoconfig/releases/latest/download
+sum="$(curl -fsSL --retry 10 --retry-all-errors "$url/SHA256SUMS" | grep " $f\$")" &&
+mkdir -p "/opt/v2-$(echo "$sum" | cut -c1-12)" && cd "/opt/v2-$(echo "$sum" | cut -c1-12)" &&
+for i in $(seq 100); do
+  echo "$sum" | sha256sum -c --status 2>/dev/null && break
+  curl -fL -C - --connect-timeout 15 --speed-limit 1000 --speed-time 30 -O "$url/$f" || sleep 3
+done &&
+echo "$sum" | sha256sum -c - && tar -xzf "$f" && cd monitor-v2-*/ && ./deploy/upgrade.sh
 ```
 
 **退回上一个版本：**
@@ -162,7 +167,15 @@ echo '改好了'; unset pw
 
 **安装时提示 `port 8088 is already in use`**
 
-多半是 V1 还在运行，先做 [第 2 步](#2-同一台服务器上有-v1先停掉)，再重新安装。
+多半是 V1 还在运行，先做 [第 1 步](#1-同一台服务器上有-v1先停掉)，再重新安装。
+
+**下载完一直说校验不对（FAILED）**
+
+下载的文件坏了，删掉再重新安装：
+
+```bash
+rm -f /opt/v2-*/monitor-v2-linux-*.tar.gz
+```
 
 **服务器自己能打开，别的电脑打不开**
 

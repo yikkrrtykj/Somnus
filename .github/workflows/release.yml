@@ -5,8 +5,6 @@
 name: 发布 V2 安装包
 
 on:
-  push:
-    branches: [codex/readme-v2]
   workflow_dispatch:
     inputs:
       run_id:
