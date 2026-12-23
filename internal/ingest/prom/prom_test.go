@@ -220,8 +220,8 @@ func newTestEnv(t *testing.T, limits Limits) *testEnv {
 	for _, ws := range []string{"ws-old", "ws-new", "ws-x"} {
 		testutil.Workspace(t, s, ws)
 	}
-	a, err := auth.NewService(s, auth.Options{IdleTimeout: time.Hour, AbsoluteTimeout: time.Hour, KioskMaxTTL: time.Hour,
-		KioskSessionTTL: time.Minute, MaxFailures: 5, Lockout: time.Minute, PasswordIterations: 1000})
+	a, err := auth.NewService(s, auth.Options{IdleTimeout: time.Hour, AbsoluteTimeout: time.Hour,
+		MaxFailures: 5, Lockout: time.Minute, PasswordIterations: 1000})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,8 +386,7 @@ func TestRequestLimits(t *testing.T) {
 	if e.fake.queryCount() != 0 {
 		t.Fatal("a refused request reached Prometheus")
 	}
-	kiosk := auth.Principal{ID: "kpr_x", Kind: "kiosk", Bindings: []auth.Binding{{Role: auth.RoleKiosk, Workspace: "ws-new"}}}
-	_, err := e.svc.Query(ctx, kiosk, "ws-new", ok)
+	_, err := e.svc.Query(ctx, auth.Principal{}, "ws-new", ok)
 	wantCode(t, err, apperr.CodeForbidden)
 	other := e.user(t, "op-x", auth.RoleOperator, "ws-x")
 	_, err = e.svc.Query(ctx, other, "ws-new", ok)

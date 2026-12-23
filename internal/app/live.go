@@ -107,8 +107,8 @@ func (a *App) liveSources() map[string]live.Source {
 	if a.Snapshots != nil {
 		// The inventory snapshot is already the snapshot.read view.
 		src[live.DomainInventory] = a.snapshotSource(&a.invCache, func(snap *snapshot.Snapshot) any { return snap })
-		// RC.4 H4: the event screen's display settings (Kiosk-safe: the
-		// names the Kiosk already shows), pushed so an applied name or
+		// RC.4 H4: the event screen's display settings (the
+		// names the screen already shows), pushed so an applied name or
 		// position reaches open screens without waiting for a poll.
 		src[live.DomainStage] = a.snapshotSource(&a.stageCache, func(snap *snapshot.Snapshot) any {
 			return stageBody{Name: snap.Body.WorkspaceName, Layout: snap.Body.StageLayout, Groups: snap.Body.StageGroups, TeamSize: snap.Body.StageTeamSize,
@@ -146,7 +146,7 @@ func (a *App) liveSources() map[string]live.Source {
 				return live.State{}, false
 			}
 			return a.eventWANCache.get(ws, full.Snapshot.Sequence, full.Snapshot.ConfigGeneration, func() (live.State, bool) {
-				body, ver, gen, built, until, ok := a.Infra.KioskWANBody(ws)
+				body, ver, gen, built, until, ok := a.Infra.EventWANBody(ws)
 				if !ok {
 					return live.State{}, false
 				}
@@ -179,7 +179,7 @@ func (a *App) liveSources() map[string]live.Source {
 				return live.State{}, false
 			}
 			return live.State{Version: p.Version, ConfigGeneration: p.ConfigGeneration, ComputedAt: p.ComputedAt, ValidUntil: p.ValidUntilTime(),
-				Full: p.KioskBody(), Redacted: p.KioskBody()}, true
+				Full: p.ScreenBody(), Redacted: p.ScreenBody()}, true
 		}
 	}
 	if a.Topology != nil {

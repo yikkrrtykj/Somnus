@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -115,8 +116,9 @@ func TestStandaloneOnTheVenueLAN(t *testing.T) {
 		}
 	}
 
-	// Without signing in: liveness words only, every other route refuses.
-	public := map[string]bool{}
+	// Without signing in: liveness words, and reading what the pages show
+	// (Open). Every other route refuses, and nothing is written.
+	public, open := map[string]bool{}, []string{}
 	for _, r := range a.API.Routes() {
 		if r.Scope == httpapi.ScopePublic {
 			public[r.Method+" "+r.Path] = true
@@ -127,12 +129,27 @@ func TestStandaloneOnTheVenueLAN(t *testing.T) {
 			path = path[:i] + "x" + path[strings.Index(path, "}")+1:]
 		}
 		resp, body := do(r.Method, path, nil, nil)
+		if r.Open {
+			open = append(open, r.Path)
+			if r.Method != http.MethodGet || resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+				t.Errorf("%s %s is open but answers %d %.200s", r.Method, r.Path, resp.StatusCode, body)
+			}
+			continue
+		}
 		if resp.StatusCode != http.StatusUnauthorized {
 			t.Errorf("%s %s without a session: %d %.200s", r.Method, r.Path, resp.StatusCode, body)
 		}
 	}
-	if len(public) != 4 || !public["GET /healthz"] || !public["GET /readyz"] || !public["POST /api/v2/auth/login"] || !public["POST /api/v2/auth/kiosk"] {
+	if len(public) != 3 || !public["GET /healthz"] || !public["GET /readyz"] || !public["POST /api/v2/auth/login"] {
 		t.Fatalf("public routes changed; check what the venue LAN sees: %v", public)
+	}
+	slices.Sort(open)
+	const ws = "/api/v2/workspaces"
+	if want := []string{ws, ws + "/{ws}/alerts", ws + "/{ws}/infra/wan/history", ws + "/{ws}/live", ws + "/{ws}/metrics/{template}",
+		ws + "/{ws}/ping/history", ws + "/{ws}/ping/history.csv", ws + "/{ws}/projections/bigscreen", ws + "/{ws}/projections/event/trend",
+		ws + "/{ws}/projections/tournament", ws + "/{ws}/projections/tournament/trend", ws + "/{ws}/stream", ws + "/{ws}/topology/nodes/{id}",
+		ws + "/{ws}/wireless-devices"}; !slices.Equal(open, want) {
+		t.Fatalf("open routes changed; check what anybody on the venue LAN reads:\n%v\nwant\n%v", open, want)
 	}
 	for _, path := range []string{"/healthz", "/readyz"} {
 		resp, body := do("GET", path, nil, nil)
@@ -184,29 +201,18 @@ func TestStandaloneOnTheVenueLAN(t *testing.T) {
 	}
 
 	// Writes need the CSRF token and this origin.
-	const kioskPath = "/api/v2/workspaces/demo/kiosk-credentials"
-	ttl := map[string]int{"ttl_seconds": 600}
-	resp, body = do("POST", kioskPath, ttl, hdr{"Cookie": cookie, "Origin": base})
+	const write = "/api/v2/me/preferences"
+	zh := map[string]string{"language": "zh-CN"}
+	resp, body = do("PUT", write, zh, hdr{"Cookie": cookie, "Origin": base})
 	want("write without CSRF token", resp, body, 403)
-	resp, body = do("POST", kioskPath, ttl, hdr{"Cookie": cookie, "X-CSRF-Token": login.Data.CSRF, "Origin": "http://" + ip + ":8000"})
+	resp, body = do("PUT", write, zh, hdr{"Cookie": cookie, "X-CSRF-Token": login.Data.CSRF, "Origin": "http://" + ip + ":8000"})
 	want("write from another port of the same server", resp, body, 403)
-	resp, body = do("POST", kioskPath, ttl, hdr{"Cookie": cookie, "X-CSRF-Token": login.Data.CSRF, "Origin": base})
-	want("write", resp, body, 201)
+	resp, body = do("PUT", write, zh, hdr{"Cookie": cookie, "X-CSRF-Token": login.Data.CSRF, "Origin": base})
+	want("write", resp, body, 200)
 
-	// A big screen elsewhere opens its link: its projection and nothing else.
-	var issued struct {
-		Data struct {
-			Token string `json:"token"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal([]byte(body), &issued); err != nil || issued.Data.Token == "" {
-		t.Fatalf("kiosk credential: %v %s", err, body)
-	}
-	resp, body = do("POST", "/api/v2/auth/kiosk", map[string]string{"token": issued.Data.Token}, hdr{"Origin": base})
-	want("kiosk exchange", resp, body, 200)
-	screen := httpapi.SessionCookie + "=" + resp.Cookies()[0].Value
-	resp, body = do("GET", "/api/v2/workspaces/demo/projections/bigscreen", nil, hdr{"Cookie": screen})
+	// A big screen elsewhere just opens; the configuration does not.
+	resp, body = do("GET", "/api/v2/workspaces/demo/projections/bigscreen", nil, nil)
 	want("big screen", resp, body, 200)
-	resp, body = do("GET", "/api/v2/workspaces/demo/config", nil, hdr{"Cookie": screen})
-	want("configuration from a big screen", resp, body, 403)
+	resp, body = do("GET", "/api/v2/workspaces/demo/config", nil, nil)
+	want("configuration without a session", resp, body, 401)
 }

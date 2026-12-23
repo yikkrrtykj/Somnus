@@ -31,8 +31,8 @@ type reviewEnv struct {
 func newReviewEnv(t *testing.T) *reviewEnv {
 	t.Helper()
 	repo, s := setup(t)
-	svc, err := auth.NewService(s, auth.Options{IdleTimeout: time.Hour, AbsoluteTimeout: time.Hour, KioskMaxTTL: time.Hour,
-		KioskSessionTTL: time.Minute, MaxFailures: 5, Lockout: time.Minute, PasswordIterations: 1000})
+	svc, err := auth.NewService(s, auth.Options{IdleTimeout: time.Hour, AbsoluteTimeout: time.Hour,
+		MaxFailures: 5, Lockout: time.Minute, PasswordIterations: 1000})
 	if err != nil {
 		t.Fatal(err)
 	}

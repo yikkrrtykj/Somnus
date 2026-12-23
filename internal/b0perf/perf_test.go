@@ -142,8 +142,8 @@ func run(t *testing.T, n int) report {
 	policy := storage.WALPolicy{Interval: time.Second, TruncateBytes: 64 << 20, HardLimitBytes: 1 << 30,
 		MaxBackoff: 5 * time.Minute, BlockedWarn: time.Minute, TruncateWait: 50 * time.Millisecond}
 	go func() { s.RunWALMaintenance(maintCtx, policy, nil); close(maintDone) }()
-	authSvc, _ := auth.NewService(s, auth.Options{IdleTimeout: time.Hour, AbsoluteTimeout: time.Hour, KioskMaxTTL: time.Hour,
-		KioskSessionTTL: time.Minute, MaxFailures: 5, Lockout: time.Minute, PasswordIterations: 1000})
+	authSvc, _ := auth.NewService(s, auth.Options{IdleTimeout: time.Hour, AbsoluteTimeout: time.Hour,
+		MaxFailures: 5, Lockout: time.Minute, PasswordIterations: 1000})
 	operator, _ := authSvc.CreateUser(ctx, "perf", "perf-operator", "correct horse battery staple")
 	for _, ws := range []string{"ws-a", "ws-b", "ws-c", "ws-d"} {
 		authSvc.Grant(ctx, "perf", operator, auth.RoleOperator, ws)

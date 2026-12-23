@@ -4,7 +4,7 @@
 //
 // Scope: only rows whose workspace_id is the archived Workspace (and its
 // workspaces row) are exported, from one read snapshot; instance tables
-// (principals, role bindings, sessions, Kiosk tokens, preferences, audit
+// (principals, role bindings, sessions, preferences, audit
 // anchors, backups, schema bookkeeping) and derived caches (snapshots) are
 // never part of it. The Workspace's audit rows are exported as evidence
 // only (the hash chain belongs to the instance). Every row is re-checked
@@ -78,7 +78,7 @@ const (
 
 // instanceTables are never part of a Workspace archive.
 var instanceTables = map[string]bool{
-	"principals": true, "role_bindings": true, "sessions": true, "kiosk_tokens": true, "principal_preferences": true,
+	"principals": true, "role_bindings": true, "sessions": true, "principal_preferences": true,
 	"audit_anchors": true, "backups": true, "schema_migrations": true, "snapshots": true, "workspace_archives": true,
 }
 

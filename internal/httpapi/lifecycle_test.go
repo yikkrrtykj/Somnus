@@ -5,7 +5,7 @@ import "testing"
 // TestC1LifecycleAPIRBACAndPreferences drives the lifecycle and preference
 // endpoints through real HTTP, SQLite and the OpenAPI schemas: Admin
 // creates (disabled), enables, disables and deletes; Operator, Viewer and
-// Kiosk cannot manage a lifecycle; a disabled Workspace is read-only for
+// a visitor cannot manage a lifecycle; a disabled Workspace is read-only for
 // its operator (structured reason, no message parsing); a deleted one is
 // hidden from everybody but Admin; the language choice persists across a
 // new login and a revoked current Workspace is not returned.
@@ -63,7 +63,7 @@ func TestC1LifecycleAPIRBACAndPreferences(t *testing.T) {
 		}
 	}
 
-	// Preferences: server-side, survive a new login; kiosk has none.
+	// Preferences: server-side, survive a new login.
 	if p := data(root.do("GET", "/api/v2/me/preferences", nil, 200)); p["language"] != nil {
 		t.Fatalf("no choice yet: %v", p)
 	}

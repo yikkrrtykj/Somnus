@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Kiosk WAN projection (V2.0-D F01; V1 bigscreen WAN panel). It is the
+// Event screen WAN projection (V2.0-D F01; V1 bigscreen WAN panel). It is the
 // only WAN data an unauthenticated event screen receives: line name, role,
 // RX/TX rate, state and the 15-minute trend. It carries no line key (the
 // key holds the firewall address), no address, MAC, device or port, no
@@ -18,8 +18,8 @@ import (
 // redaction as well, so an address typed into a line name never reaches
 // the screen.
 
-// KioskWANLine is one line on the event screen.
-type KioskWANLine struct {
+// EventWANLine is one line on the event screen.
+type EventWANLine struct {
 	Name string `json:"name"`
 	Role string `json:"role,omitempty"`
 	// State: ok, stale (last value, ageing), unknown (no trusted rate).
@@ -45,12 +45,12 @@ type KioskWANLine struct {
 	HasProbe bool `json:"has_probe"`
 }
 
-// KioskServer is one game server on the event screen (RC.4 E3/E4: the
+// EventServer is one game server on the event screen (RC.4 E3/E4: the
 // V1 SERVER_PING / infra-srv-ping targets, in configuration order). It
 // carries the configured name only: never the address. State is the
 // gateway verdict (up, degraded, down, stale, unknown); a server that
 // stays down stays down (no player grace).
-type KioskServer struct {
+type EventServer struct {
 	Name      string   `json:"name"`
 	State     string   `json:"state"`
 	RTTms     *float64 `json:"rtt_ms"`
@@ -58,9 +58,9 @@ type KioskServer struct {
 	Loss      *float64 `json:"loss"`
 }
 
-// KioskWAN is the event screen's WAN panel.
-type KioskWAN struct {
-	Lines []KioskWANLine `json:"lines"`
+// EventWAN is the event screen's WAN panel.
+type EventWAN struct {
+	Lines []EventWANLine `json:"lines"`
 	// Total is stated only when every counted line has a rate.
 	TotalRXBPS *float64 `json:"total_rx_bps"`
 	TotalTXBPS *float64 `json:"total_tx_bps"`
@@ -71,9 +71,9 @@ type KioskWAN struct {
 	// infrastructure view reads (key targets only, never APs or players),
 	// so the event screen header and that view agree (UX-02). Counts
 	// only: no target names or addresses.
-	Infra KioskInfra `json:"infra_health"`
+	Infra EventInfra `json:"infra_health"`
 	// Servers are the game servers (RC.4 E4).
-	Servers []KioskServer `json:"servers"`
+	Servers []EventServer `json:"servers"`
 	// ProbeSlotsID identifies the probe behind each line and server slot
 	// (keyed digest: no address can be read from it). The event trend
 	// carries the same ID; a trend of other slots is never drawn (R03).
@@ -85,8 +85,8 @@ type KioskWAN struct {
 	Source string `json:"source"`
 }
 
-// KioskInfra is the infrastructure health counts of the event screen.
-type KioskInfra struct {
+// EventInfra is the infrastructure health counts of the event screen.
+type EventInfra struct {
 	Total   int `json:"total"`
 	Normal  int `json:"normal"`
 	Down    int `json:"down"`
@@ -115,7 +115,7 @@ func sourceOf(s *Snapshot) string {
 	return out
 }
 
-func kioskState(q string) string {
+func eventLineState(q string) string {
 	switch q {
 	case "ok", "ok_inventory_stale":
 		return "ok"
@@ -125,18 +125,18 @@ func kioskState(q string) string {
 	return "unknown"
 }
 
-// kioskShown reports whether a line is on the event screen: the current
+// eventLineShown reports whether a line is on the event screen: the current
 // logical lines (V1 shows every configured line). HA member views,
 // historical, duplicate and ambiguous lines never are; an unbound line is
 // shown by name with state unknown and no rate or trend.
-func kioskShown(l Line) bool {
+func eventLineShown(l Line) bool {
 	return l.State != LineHistorical && l.Observation == ObservationLogical && l.DuplicateOf == "" && !l.Ambiguous
 }
 
-// KioskWANOf projects the event-screen WAN lines of s.
-func KioskWANOf(s *Snapshot) KioskWAN {
-	out := KioskWAN{Lines: []KioskWANLine{}, BuiltAt: s.BuiltAt, Source: sourceOf(s),
-		Infra: KioskInfra{Total: s.Summary.InfraTotal, Normal: s.Summary.InfraUp, Down: s.Summary.InfraDown, Unknown: s.Summary.InfraUnknown}}
+// EventWANOf projects the event-screen WAN lines of s.
+func EventWANOf(s *Snapshot) EventWAN {
+	out := EventWAN{Lines: []EventWANLine{}, BuiltAt: s.BuiltAt, Source: sourceOf(s),
+		Infra: EventInfra{Total: s.Summary.InfraTotal, Normal: s.Summary.InfraUp, Down: s.Summary.InfraDown, Unknown: s.Summary.InfraUnknown}}
 	for _, d := range s.Summary.Domains {
 		switch d.Domain {
 		case "wan":
@@ -147,20 +147,20 @@ func KioskWANOf(s *Snapshot) KioskWAN {
 	}
 	out.ProbeSlotsID = EventProbeSlotsID(s)
 	probes := map[string]GatewayResult{}
-	out.Servers = []KioskServer{}
+	out.Servers = []EventServer{}
 	for _, g := range s.Gateways {
 		switch g.Kind {
 		case "isp_gateway":
 			probes[g.Address] = g
 		case "server":
-			out.Servers = append(out.Servers, KioskServer{Name: g.Name, State: g.State, RTTms: g.RTTms, RTTMeanMs: g.RTTMeanMs, Loss: g.Loss})
+			out.Servers = append(out.Servers, EventServer{Name: g.Name, State: g.State, RTTms: g.RTTms, RTTMeanMs: g.RTTMeanMs, Loss: g.Loss})
 		}
 	}
 	for _, l := range s.WAN.Lines {
-		if !kioskShown(l.Line) {
+		if !eventLineShown(l.Line) {
 			continue
 		}
-		kl := KioskWANLine{Name: l.Name, Role: l.Role, State: kioskState(l.Quality), Probe: l.Probe, RXTrend: []Point{}, TXTrend: []Point{}}
+		kl := EventWANLine{Name: l.Name, Role: l.Role, State: eventLineState(l.Quality), Probe: l.Probe, RXTrend: []Point{}, TXTrend: []Point{}}
 		if g, ok := probes[l.Gateway]; ok && l.Gateway != "" {
 			kl.HasProbe, kl.ProbeRTTms, kl.ProbeRTTMeanMs, kl.ProbeLoss = true, g.RTTms, g.RTTMeanMs, g.Loss
 		}
@@ -199,7 +199,7 @@ func EventProbeKeys(s *Snapshot) (lines, servers []string) {
 		}
 	}
 	for _, l := range s.WAN.Lines {
-		if !kioskShown(l.Line) {
+		if !eventLineShown(l.Line) {
 			continue
 		}
 		k := ""
@@ -211,15 +211,15 @@ func EventProbeKeys(s *Snapshot) (lines, servers []string) {
 	return lines, servers
 }
 
-// KioskWANBody returns the redacted event-screen WAN body of ws with the
+// EventWANBody returns the redacted event-screen WAN body of ws with the
 // snapshot's version, configuration generation and validity.
-func (r *Runtime) KioskWANBody(ws string) (body json.RawMessage, version, gen int64, builtAt, validUntil time.Time, ok bool) {
+func (r *Runtime) EventWANBody(ws string) (body json.RawMessage, version, gen int64, builtAt, validUntil time.Time, ok bool) {
 	full, _, ok := r.GetPair(ws)
 	if !ok || full.Snapshot == nil {
 		return nil, 0, 0, time.Time{}, time.Time{}, false
 	}
 	s := full.Snapshot
-	k := KioskWANOf(s)
+	k := EventWANOf(s)
 	raw, err := json.Marshal(k)
 	if err != nil {
 		return nil, 0, 0, time.Time{}, time.Time{}, false

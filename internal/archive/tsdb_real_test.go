@@ -145,7 +145,7 @@ func disabledWorkspace(t *testing.T, ctx context.Context) (*storage.Store, *back
 	if err != nil {
 		t.Fatal(err)
 	}
-	authSvc, err := auth.NewService(st, auth.Options{IdleTimeout: 30 * time.Minute, AbsoluteTimeout: time.Hour, KioskMaxTTL: time.Hour, KioskSessionTTL: time.Hour, MaxFailures: 3, Lockout: time.Minute, PasswordIterations: 1000})
+	authSvc, err := auth.NewService(st, auth.Options{IdleTimeout: 30 * time.Minute, AbsoluteTimeout: time.Hour, MaxFailures: 3, Lockout: time.Minute, PasswordIterations: 1000})
 	if err != nil {
 		t.Fatal(err)
 	}

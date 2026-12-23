@@ -4,7 +4,8 @@ name: RC.3 Visual Baseline (RC.4 review book)
 # SQLite + embedded React build) against a deterministic scenario
 # Prometheus and a simulated Cisco IOS switch (Telnet/SSH). Research
 # evidence only: it changes no product code, asserts nothing about the
-# product and is not part of the V1/V2/Phase 0 CI gates. The offline review
+# product and is not part of the V1/V2/Phase 0 CI gates. It takes close to
+# an hour, so it runs only when started by hand. The offline review
 # book and every screenshot are uploaded as one artifact kept 30 days.
 
 on:
@@ -20,11 +21,6 @@ on:
         required: false
         type: string
         default: ""
-  pull_request:
-    paths:
-      - "web/visual-baseline/**"
-      - "tools/v2/visual-baseline/**"
-      - ".github/workflows/visual-baseline.yml"
 
 permissions:
   contents: read

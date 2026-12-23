@@ -29,8 +29,11 @@ func TestWirelessDevicesRoute(t *testing.T) {
 		}
 	}
 	raw, _ = json.Marshal(e.login("viewer").do("GET", path, nil, 200))
-	if strings.Contains(string(raw), "10.20.0.12") || strings.Contains(string(raw), "02:00:00") || strings.Contains(string(raw), "iPhone") || !strings.Contains(string(raw), "AP-left") {
+	if !strings.Contains(string(raw), "10.20.0.12") || strings.Contains(string(raw), "02:00:00") || strings.Contains(string(raw), "iPhone") || !strings.Contains(string(raw), "AP-left") {
 		t.Fatalf("viewer: %s", raw)
 	}
-	e.login("stranger").do("GET", path, nil, 404)
+	raw, _ = json.Marshal((&client{env: e}).do("GET", path, nil, 200))
+	if strings.Contains(string(raw), "02:00:00") || strings.Contains(string(raw), "iPhone") {
+		t.Fatalf("visitor: %s", raw)
+	}
 }

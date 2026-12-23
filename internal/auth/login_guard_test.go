@@ -19,7 +19,7 @@ func guardedService(t *testing.T, guard auth.GuardOptions) (*auth.Service, *cloc
 	testutil.Workspace(t, s, "ws-a")
 	c := &clock{t: testutil.Clock(0)}
 	svc, err := auth.NewService(s, auth.Options{IdleTimeout: 30 * time.Minute, AbsoluteTimeout: 12 * time.Hour,
-		KioskMaxTTL: 24 * time.Hour, KioskSessionTTL: time.Hour, MaxFailures: 5, Lockout: 15 * time.Minute,
+		MaxFailures: 5, Lockout: 15 * time.Minute,
 		PasswordIterations: 1000, Now: c.now, Guard: guard})
 	if err != nil {
 		t.Fatal(err)
@@ -149,10 +149,9 @@ func TestUnauthenticatedFloodIsSummarisedNotStoredPerRequest(t *testing.T) {
 	for i := 0; i < 3000; i++ {
 		svc.Login(ctx, fmt.Sprintf("bogus-%d", i%50), "wrong password value", "127.0.0.1")
 		svc.Login(ctx, long, "secret-pa55word!", "127.0.0.1") // invalid name, e.g. a password typed into the name field
-		svc.ExchangeKiosk(ctx, "not-a-token", "127.0.0.1")
 	}
 	if got := auditRows(t, s) - before; got != 0 {
-		t.Fatalf("9000 untrusted attempts wrote %d individual audit rows before the flush", got)
+		t.Fatalf("6000 untrusted attempts wrote %d individual audit rows before the flush", got)
 	}
 	if err := svc.FlushAudit(ctx); err != nil {
 		t.Fatal(err)
@@ -172,8 +171,8 @@ func TestUnauthenticatedFloodIsSummarisedNotStoredPerRequest(t *testing.T) {
 			total += int64(e.Detail["count"].(float64))
 		}
 	}
-	if total != 9000 {
-		t.Fatalf("summaries account for %d of 9000 attempts", total)
+	if total != 6000 {
+		t.Fatalf("summaries account for %d of 6000 attempts", total)
 	}
 	if _, err := svc.VerifyAuditChain(ctx); err != nil {
 		t.Fatal(err)

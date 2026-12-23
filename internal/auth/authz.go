@@ -10,8 +10,7 @@ import (
 
 // B0-5: role revocation and authorisation versions.
 //
-// Every change of a principal's rights (grant, revoke, disable, kiosk
-// revocation) in one transaction: increments principals.authz_version,
+// Every change of a principal's rights (grant, revoke, disable) in one transaction: increments principals.authz_version,
 // revokes every session of the principal and is audited. Requests are
 // authorised against the current database state; work that outlives the
 // authorisation check (a shared Prometheus query, a decision transaction)
@@ -34,7 +33,7 @@ func (s *Service) Revoke(ctx context.Context, actor, principalID string, role Ro
 		return apperr.New(apperr.CodeBadRequest, "admin is instance-wide; other roles need a workspace")
 	}
 	if role != RoleAdmin && role != RoleOperator && role != RoleViewer {
-		return apperr.New(apperr.CodeBadRequest, "only admin, operator and viewer roles are revoked here; kiosk credentials have their own revocation")
+		return apperr.New(apperr.CodeBadRequest, "only admin, operator and viewer roles exist")
 	}
 	return s.store.Write(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `DELETE FROM role_bindings WHERE principal_id=? AND role=? AND ifnull(workspace_id, '')=?`, principalID, string(role), ws)
@@ -95,8 +94,12 @@ func (s *Service) sessionValid(ctx context.Context, q queryer, p Principal) (boo
 // after waiting (B0-R03). For a session principal (HTTP) the original
 // session must still be valid (logout, expiry, revocation, disable and any
 // right change end it); for a principal without a session (trusted local
-// CLI) the version must be unchanged and the principal enabled.
+// CLI) the version must be unchanged and the principal enabled. A visitor
+// has nothing that could be revoked.
 func (s *Service) StillAuthorized(ctx context.Context, p Principal) (bool, error) {
+	if p.IsVisitor() {
+		return true, nil
+	}
 	if p.SessionID != "" {
 		return s.sessionValid(ctx, s.store.Reader(), p)
 	}

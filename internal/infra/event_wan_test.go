@@ -6,11 +6,11 @@ import (
 	"testing"
 )
 
-// TestKioskWANProjection: the event screen gets the current logical lines
+// TestEventWANProjection: the event screen gets the current logical lines
 // (an unbound one by name only, state unknown), with name, role, rates,
 // state and trend; no key, address, device,
 // port, capacity or diagnostics, and an address in a name is redacted.
-func TestKioskWANProjection(t *testing.T) {
+func TestEventWANProjection(t *testing.T) {
 	r50, r10 := 50e6, 10e6
 	pts := []Point{{T: "2026-12-07T10:00:00.000000000Z", BPS: &r50}}
 	mk := func(name, obs, state, quality string) WANLine {
@@ -28,7 +28,7 @@ func TestKioskWANProjection(t *testing.T) {
 			mk("联通 via 198.51.100.9", ObservationLogical, LineCurrent, "source_error"),
 			mk("移动", ObservationLogical, LineUnbound, "ok"),
 		}, Total: WANTotal{Complete: true, InBPS: &total, OutBPS: &r10}}}
-	k := KioskWANOf(s)
+	k := EventWANOf(s)
 	if len(k.Lines) != 3 || k.Lines[0].Name != "电信" || k.Lines[0].State != "ok" || *k.Lines[0].RXBPS != 50e6 || *k.Lines[0].TXBPS != 10e6 ||
 		len(k.Lines[0].RXTrend) != 1 || k.ValidUntil != "2026-12-07T10:00:31.000000000Z" || !k.Complete || *k.TotalRXBPS != 50e6 {
 		t.Fatalf("projection: %+v", k)
@@ -46,7 +46,7 @@ func TestKioskWANProjection(t *testing.T) {
 	}
 	for _, leak := range []string{"192.0.2.1", "203.0.113", "198.51.100.9", "wan:", "fw-p1", "device", "port", "capacity", "metric", "gateway", "binding"} {
 		if strings.Contains(string(red), leak) {
-			t.Fatalf("kiosk body carries %q: %s", leak, red)
+			t.Fatalf("screen body carries %q: %s", leak, red)
 		}
 	}
 	var keys map[string]json.RawMessage
@@ -63,18 +63,18 @@ func TestKioskWANProjection(t *testing.T) {
 	}
 }
 
-// TestKioskWANInfraHealthAndSource (UX-02, UX-03): the event screen reads
+// TestEventWANInfraHealthAndSource (UX-02, UX-03): the event screen reads
 // the infrastructure counts and the Prometheus source state of the same
 // snapshot as the infrastructure view; a failed domain read is "error",
 // a partly failed one "partial", never a constant healthy state.
-func TestKioskWANInfraHealthAndSource(t *testing.T) {
+func TestEventWANInfraHealthAndSource(t *testing.T) {
 	mk := func(src map[string]SourceStatus) *Snapshot {
 		return &Snapshot{BuiltAt: "2026-12-07T10:00:01.000000000Z", Sources: src,
 			Summary: Summary{InfraTotal: 4, InfraUp: 3, InfraDown: 1, InfraUnknown: 0,
 				Domains: []DomainHealth{{Domain: "wan", ValidUntil: "2026-12-07T10:00:31.000000000Z"}, {Domain: "gateway", ValidUntil: "2026-12-07T10:00:21.000000000Z"}}}}
 	}
-	k := KioskWANOf(mk(map[string]SourceStatus{"wan": {State: "ok"}, "gateway": {State: "ok"}, "ha": {State: "unconfigured"}}))
-	if k.Infra != (KioskInfra{Total: 4, Normal: 3, Down: 1, Unknown: 0, ValidUntil: "2026-12-07T10:00:21.000000000Z"}) || k.Source != "ok" {
+	k := EventWANOf(mk(map[string]SourceStatus{"wan": {State: "ok"}, "gateway": {State: "ok"}, "ha": {State: "unconfigured"}}))
+	if k.Infra != (EventInfra{Total: 4, Normal: 3, Down: 1, Unknown: 0, ValidUntil: "2026-12-07T10:00:21.000000000Z"}) || k.Source != "ok" {
 		t.Fatalf("healthy snapshot: %+v %s", k.Infra, k.Source)
 	}
 	cases := []struct {
@@ -87,7 +87,7 @@ func TestKioskWANInfraHealthAndSource(t *testing.T) {
 		{map[string]SourceStatus{}, "unconfigured"},
 	}
 	for _, c := range cases {
-		if got := KioskWANOf(mk(c.src)).Source; got != c.want {
+		if got := EventWANOf(mk(c.src)).Source; got != c.want {
 			t.Fatalf("sources %+v: source %q, want %q", c.src, got, c.want)
 		}
 	}
@@ -109,7 +109,7 @@ func TestKioskWANInfraHealthAndSource(t *testing.T) {
 // TestLineProbeState (VB-03): an ISP failure shows on its own line, on the
 // infrastructure view and the event screen, not only in the header count:
 // each line carries the state of its gateway probe (state only, never the
-// gateway address on the Kiosk body).
+// gateway address on the screen body).
 func TestLineProbeState(t *testing.T) {
 	r := 1e6
 	line := func(id, gw string) WANLine {
@@ -131,21 +131,21 @@ func TestLineProbeState(t *testing.T) {
 			t.Fatalf("line %s probe %q, want %q", s.WAN.Lines[i].ID, got, w)
 		}
 	}
-	k := KioskWANOf(s)
+	k := EventWANOf(s)
 	if k.Lines[0].Probe != Down || k.Lines[1].Probe != "up" {
-		t.Fatalf("kiosk lines: %+v", k.Lines)
+		t.Fatalf("screen lines: %+v", k.Lines)
 	}
 	raw, _ := json.Marshal(k)
 	if strings.Contains(string(raw), "203.0.113") {
-		t.Fatalf("kiosk body carries the gateway: %s", raw)
+		t.Fatalf("screen body carries the gateway: %s", raw)
 	}
 }
 
-// TestKioskWANProbesAndServers (RC.4 E1/E3/E4): a line carries its gateway
+// TestEventWANProbesAndServers (RC.4 E1/E3/E4): a line carries its gateway
 // Ping (the isp_gateway probe on its gateway address) and its utilization
 // only from the trusted capacity; the game servers come in configuration
 // order with their name only; the history keys stay on the server.
-func TestKioskWANProbesAndServers(t *testing.T) {
+func TestEventWANProbesAndServers(t *testing.T) {
 	f := func(v float64) *float64 { return &v }
 	bound := Line{Name: "电信", State: LineCurrent, Observation: ObservationLogical, Gateway: "192.0.2.1"}
 	noGW := Line{Name: "联通", State: LineCurrent, Observation: ObservationLogical}
@@ -160,7 +160,7 @@ func TestKioskWANProbesAndServers(t *testing.T) {
 			{Line: bound, Quality: "ok", In: Direction{BPS: f(50e6)}, Out: Direction{BPS: f(10e6)}, Binding: BindingBound, InUtilization: f(0.5), OutUtilization: f(0.1)},
 			{Line: noGW, Quality: "ok", In: Direction{BPS: f(1e6)}, Out: Direction{BPS: f(1e6)}, Binding: BindingBound, UtilizationReason: "capacity_unknown"},
 		}}}
-	k := KioskWANOf(s)
+	k := EventWANOf(s)
 	l0, l1 := k.Lines[0], k.Lines[1]
 	if !l0.HasProbe || l0.ProbeLoss == nil || *l0.ProbeLoss != 1 || l0.ProbeRTTms != nil || *l0.RXUtilization != 0.5 {
 		t.Fatalf("line probe / utilization: %+v", l0)
@@ -178,7 +178,7 @@ func TestKioskWANProbesAndServers(t *testing.T) {
 	}
 	for _, leak := range []string{"192.0.2.1", "198.51.100", "infra-srv-ping", "infra-isp-ping", "core"} {
 		if strings.Contains(string(red), leak) {
-			t.Fatalf("kiosk body carries %q: %s", leak, red)
+			t.Fatalf("screen body carries %q: %s", leak, red)
 		}
 	}
 	lines, servers := EventProbeKeys(s)

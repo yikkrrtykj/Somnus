@@ -71,7 +71,7 @@ func TestInfraRoute(t *testing.T) {
 	if viewer["addresses_redacted"] != true || regexp.MustCompile(`\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}`).Match(raw) {
 		t.Fatalf("viewer sees addresses: %s", raw)
 	}
-	// Other Workspace: not found; kiosk-only roles never reach it.
+	// Other Workspace: not found.
 	e2.login("stranger").do("GET", "/api/v2/workspaces/demo/infra", nil, 404)
 	if rd.calls.Load() != calls {
 		t.Fatal("a GET queried Prometheus")

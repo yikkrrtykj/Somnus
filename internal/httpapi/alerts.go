@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
@@ -24,7 +23,7 @@ import (
 // so it takes an Admin.
 func alertRoutes(s *Server) []Route {
 	return []Route{
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/alerts", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Screens: []string{auth.ScreenInfra}, Handler: withService(s.notifyService, s.alertEvents)},
+		{Method: "GET", Path: "/api/v2/workspaces/{ws}/alerts", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Handler: withService(s.notifyService, s.alertEvents)},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/notifications/deliveries", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: withService(s.notifyService, s.notifyDeliveries)},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/external-links", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: s.workspaceLinks},
 		{Method: "POST", Path: "/api/v2/workspaces/{ws}/notifications/test", Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Handler: withService(s.notifyService, s.notifyTest)},
@@ -58,17 +57,9 @@ func (s *Server) alertEvents(svc *notify.Service, w http.ResponseWriter, r *http
 	if err != nil {
 		return err
 	}
-	if rc.principal.Kind == "kiosk" {
-		events = screenEvents(events)
-	}
 	if !rc.principal.Can(auth.ActionIdentityValuesRead, rc.ws) {
-		for i := range events {
-			if _, ok := events[i].Detail["address"]; ok {
-				events[i].Detail["address"] = "redacted"
-			}
-		}
-		// The key, subject and reason carry the target address too:
-		// tokenise every address with the workspace's ping redaction key.
+		// The key, subject and reason carry the target address too: they
+		// go through the same rule, with the Workspace's Ping key.
 		if events, err = redactJSON(events, s.alertRedactKey(rc.ws)); err != nil {
 			return err
 		}
@@ -76,19 +67,6 @@ func (s *Server) alertEvents(svc *notify.Service, w http.ResponseWriter, r *http
 	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{
 		"events": events, "status": AlertStatus{ShadowMode: svc.Shadow, Sending: svc.Sending(), Stats: svc.Stats()}}})
 	return nil
-}
-
-// screenEvents is what the infrastructure screen needs of the alerts: since
-// when each device has been down. Subjects, details and every other alert
-// stay in the console.
-func screenEvents(events []notify.Event) []notify.Event {
-	out := []notify.Event{}
-	for _, e := range events {
-		if e.ResolvedAt == nil && strings.HasPrefix(e.Key, "infra:") {
-			out = append(out, notify.Event{ID: e.ID, Key: e.Key, Category: e.Category, Detail: map[string]string{}, ProblemSince: e.ProblemSince, OpenedAt: e.OpenedAt})
-		}
-	}
-	return out
 }
 
 // alertRedactKey is the key that tokenises addresses in alert events: the

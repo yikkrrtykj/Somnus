@@ -31,11 +31,11 @@ const (
 	DomainPing       = "ping"
 	DomainPlayers    = "players"
 	DomainTournament = "tournament"
-	// DomainEventWAN is the event screen's WAN panel (Kiosk-safe
-	// projection of the infra WAN domain; V2.0-D F01).
+	// DomainEventWAN is the event screen's WAN panel: a projection of the infra
+	// WAN domain without addresses (V2.0-D F01).
 	DomainEventWAN = "event_wan"
 	// DomainStage is the event screen's display settings: layout, team
-	// positions and names, event name (Kiosk-safe; RC.4 H4).
+	// positions and names, event name (no addresses; RC.4 H4).
 	DomainStage    = "stage"
 	DomainTopology = "topology"
 	DomainHealth   = "system_health"

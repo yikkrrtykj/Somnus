@@ -42,11 +42,11 @@ type Published struct {
 	Source string `json:"source"`
 	View
 
-	validUntil            time.Time
-	full, redacted, kiosk json.RawMessage
+	validUntil             time.Time
+	full, redacted, screen json.RawMessage
 }
 
-// Projection is the Kiosk (big screen) projection: layout and seat status
+// Projection is the big screen projection: layout and seat status
 // only, never addresses, MACs, ports or evidence.
 type Projection struct {
 	Version    int64            `json:"version"`
@@ -139,8 +139,8 @@ func SourceState(fetchErr string, v View) string {
 	return SourceOK
 }
 
-// KioskBody is the serialised projection.
-func (p *Published) KioskBody() json.RawMessage { return p.kiosk }
+// ScreenBody is the serialised projection.
+func (p *Published) ScreenBody() json.RawMessage { return p.screen }
 
 // Body returns the serialised view for the reader.
 func (p *Published) Body(identityValues bool) json.RawMessage {
@@ -706,11 +706,11 @@ func (r *Runtime) Refresh(ctx context.Context) {
 		if err != nil {
 			continue
 		}
-		kiosk, err := json.Marshal(p.projection())
+		screen, err := json.Marshal(p.projection())
 		if err != nil {
 			continue
 		}
-		p.full, p.redacted, p.kiosk = full, red, kiosk
+		p.full, p.redacted, p.screen = full, red, screen
 
 		// Seat bindings and the published view commit under the
 		// generation fence: a replaced configuration writes neither.
