@@ -582,6 +582,7 @@ func TestDecodeStrictDropsRetiredGrafanaLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc["integrations"].(map[string]any)["grafana"] = map[string]any{"enabled": true, "url": "https://grafana.example"}
+	doc["integrations"].(map[string]any)["unpoller"] = map[string]any{"enabled": false}
 	old, _ := json.Marshal(doc)
 	a, err := wsconfig.DecodeStrict(old)
 	if err != nil {

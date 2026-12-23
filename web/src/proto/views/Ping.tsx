@@ -398,7 +398,7 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
           </div>
         </div>
       ) : null}
-      {canAdd && ws && (form === "new" || editing) ? <CustomForm key={form} ws={ws} row={editing} onClose={() => setForm(null)} /> : null}
+      {canAdd && ws && (form === "new" || editing) ? <CustomForm key={`${ws}:${form}`} ws={ws} row={editing} onClose={() => setForm(null)} /> : null}
       {targets.length + idle.length === 0 ? (
         <p className="text-xs text-slate-400" data-testid="ping-empty">
           {t("proto.ping.noTargets")}

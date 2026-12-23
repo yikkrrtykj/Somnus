@@ -39,6 +39,26 @@ func TestViewerAlertEventsHideAddressEverywhere(t *testing.T) {
 	}
 }
 
+// Sending again on restored data concerns every Workspace of the server, so
+// an Operator of one of them cannot decide it.
+func TestOnlyAnAdminResumesSending(t *testing.T) {
+	resumed := 0
+	e := setupWith(t, func(d *httpapi.Deps) {
+		d.Notify = &notify.Service{Store: d.Store}
+		d.ResumeSending = func(context.Context) error { resumed++; return nil }
+	})
+	const path = "/api/v2/workspaces/demo/notifications/resume"
+	oper, root := e.login("oper"), e.login("root")
+	oper.do("POST", path, nil, 403, "X-CSRF-Token", oper.csrf)
+	if resumed != 0 {
+		t.Fatal("an operator of one workspace let the whole server send")
+	}
+	root.do("POST", path, nil, 200, "X-CSRF-Token", root.csrf)
+	if resumed != 1 {
+		t.Fatalf("resumed %d times", resumed)
+	}
+}
+
 // Imported V1 incidents carry free text (scope, root cause, event
 // messages): a Viewer without identity.values.read gets the addresses in
 // it tokenised.
