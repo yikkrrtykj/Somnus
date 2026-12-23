@@ -1,6 +1,6 @@
 import { findLayout, rowsFor, withTeamSize, type Layout } from "../live/layouts";
 import { checkTeamName } from "../live/teamNames";
-import { badEntries, communityState, firewallAddresses, isAddress, lineRows, listedSwitches, serverRows, span, switchEntries, withCommunity, withSections } from "./devices";
+import { badEntries, communityState, firewallAddresses, isAddress, lineRows, listedSwitches, moreFirewalls, serverRows, span, switchEntries, withCommunity, withSections } from "./devices";
 import { categoriesOn } from "./feishu";
 import { arr, getAt, isObj, same, setAt, str, words, type Obj, type Path } from "./json";
 
@@ -240,6 +240,12 @@ export function problems(body: Obj, secrets: Secrets): Problem[] {
       if (str(u.address) !== "" && (u.address === fw.vip || units.findIndex((x) => x.address === u.address) < i)) bad(`unit.${i}.address`, "firewall", "address", "twice", { value: u.address });
     });
   }
+  const more = moreFirewalls(body);
+  names(more, "fwm", "moreFirewalls");
+  more.forEach((r, i) => {
+    ip(`fwm.${i}.address`, "moreFirewalls", "address", r.address);
+    if (str(r.address) && (firewallAddresses(body).includes(str(r.address)) || more.findIndex((x) => x.address === r.address) < i)) bad(`fwm.${i}.address`, "moreFirewalls", "address", "twice", { value: r.address });
+  });
   const lines = lineRows(body);
   names(lines, "line", "lines");
   lines.forEach((l, i) => {
@@ -408,6 +414,7 @@ function facts(body: Obj, w: Words): Facts {
   const mode = str(at(["infra", "firewall", "ha_mode"]));
   if (at(["infra", "firewall"])) add("fw.mode", "firewall", "haMode", w(`haMode.${mode || "none"}`));
   add("fw.units", "firewall", "units", arr(at(["infra", "firewall", "units"])).map((u) => `${str(u.name)} ${str(u.address)}`.trim()).join(", "));
+  for (const r of moreFirewalls(body)) add(`fwm.${str(r.address)}`, "moreFirewalls", "named", str(r.address), { name: str(r.name) });
   for (const l of lineRows(body))
     add(
       `line.${str(l.name)}`,
@@ -543,6 +550,7 @@ function watched(body: Obj, found: Watched[]): Map<string, string> {
     if (ranges.some((r) => r && n >= r[0] && n <= r[1])) add(x.address, x.name);
   }
   for (const s of serverRows(body)) add(s.address, s.name);
+  for (const r of moreFirewalls(body)) add(str(r.address), str(r.name));
   const fw = getAt(body, ["infra", "firewall"]);
   if (isObj(fw)) {
     const units = arr(fw.units);

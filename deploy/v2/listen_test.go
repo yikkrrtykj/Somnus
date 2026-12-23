@@ -46,13 +46,17 @@ func TestInstallServesTheLANByServerIP(t *testing.T) {
 	next := clonePackage(t, pkg, "2.0.0-rc.lan2")
 
 	shadow := stage{t: t, root: t.TempDir()}
-	if out, err := shadow.script(pkg, "install.sh", "--listen", "0.0.0.0:8088"); err == nil || !strings.Contains(out, "loopback only") {
+	if out, err := shadow.script(pkg, "install.sh", "--mode", "shadow", "--listen", "0.0.0.0:8088"); err == nil || !strings.Contains(out, "loopback only") {
 		t.Fatalf("shadow install opened to the LAN: %v\n%s", err, out)
 	}
 	if _, err := os.Stat(filepath.Join(shadow.root, "opt/monitor-v2/current")); err == nil {
 		t.Fatal("a refused install left a release behind")
 	}
-	shadow.ok(pkg, "install.sh")
+	shadow.ok(pkg, "install.sh", "--mode", "shadow")
+	// Its configuration would stay a shadow one, which never sends.
+	if out, err := shadow.script(pkg, "install.sh", "--mode", "standalone"); err == nil || !strings.Contains(out, "installed in shadow mode") {
+		t.Fatalf("a shadow install turned into standalone by half: %v\n%s", err, out)
+	}
 	if got := shadow.listen(); got != "127.0.0.1:8080" {
 		t.Fatalf("shadow listen: %s", got)
 	}
@@ -63,7 +67,8 @@ func TestInstallServesTheLANByServerIP(t *testing.T) {
 			t.Fatalf("--listen %s: %v\n%s", bad, err, out)
 		}
 	}
-	out := s.ok(pkg, "install.sh", "--mode", "standalone")
+	// Without --mode it runs by itself.
+	out := s.ok(pkg, "install.sh")
 	if got := s.listen(); got != "0.0.0.0:8088" {
 		t.Fatalf("standalone listen: %s", got)
 	}

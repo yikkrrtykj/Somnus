@@ -55,6 +55,32 @@ test("one button saves, checks and applies; going back is one press", async ({ b
   await close();
 });
 
+test("leaving while the change is checked gives it up", async ({ browser }) => {
+  const { page, close } = await open(browser, "limits");
+  const before = await revision(page);
+  await page.getByTestId("cfg-loss").fill("9");
+  await page.getByTestId("cfg-rtt").fill("90");
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route("**/preflight", async (route) => {
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+  const asked = page.waitForRequest("**/preflight");
+  await page.getByTestId("config-save").click();
+  await asked;
+  page.once("dialog", (d) => void d.accept());
+  await page.getByTestId("top-ping").click();
+  await expect(page.getByTestId("config-page")).toHaveCount(0);
+  const dropped = page.waitForResponse((r) => /\/config\/drafts\/[^/]+$/.test(r.url()) && r.request().method() === "DELETE");
+  release();
+  expect((await dropped).ok()).toBe(true);
+  const now = (await (await page.request.get("/api/v2/workspaces/demo/config")).json()).data as { revision: { revision: number } };
+  expect(now.revision.revision).toBe(before);
+  await close();
+});
+
 test("a fault on another page is counted there and one click leads to it", async ({ browser }) => {
   const { page, close } = await open(browser, "switches");
   const before = await revision(page);

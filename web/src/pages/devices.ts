@@ -280,7 +280,8 @@ export function setFirewallVIP(body: Obj, vip: string): Obj {
   const { collection, targets } = parts(body);
   const credentials = Object.keys(obj(collection.credentials));
   const at = targets.findIndex((t) => t.kind === "firewall" && (old ? str(t.address) === old : !str(t.address)));
-  const known = targets.some((t) => t.kind === "firewall" || str(t.address) === vip);
+  const more = new Set(moreFirewalls(body).map((r) => str(r.address)));
+  const known = targets.some((t) => (t.kind === "firewall" && !more.has(str(t.address))) || str(t.address) === vip);
   let next = targets;
   if (!vip) next = targets.filter((_, i) => i !== at);
   else if (at >= 0) next = targets.map((t, i) => (i === at ? { ...t, address: vip } : t));
@@ -293,8 +294,8 @@ export function setFirewallVIP(body: Obj, vip: string): Obj {
   // The WAN lines are looked for on the firewall unless that was switched
   // off; without an address there is nothing to look at.
   const search: Obj = { ...isp, ...lines };
-  const others = strings(isp.discovery_targets).filter((a) => a !== old);
-  const searched = vip && ((old && strings(isp.discovery_targets).includes(old)) || (isp.auto_discovery !== false && !others.length)) ? [vip, ...others] : others;
+  const others = strings(isp.discovery_targets).filter((a) => a !== old || more.has(a));
+  const searched = vip && ((old && strings(isp.discovery_targets).includes(old)) || (isp.auto_discovery !== false && !others.some((a) => !more.has(a)))) ? [...new Set([vip, ...others])] : others;
   if (searched.length || isp.auto_discovery === false) Object.assign(search, { auto_discovery: isp.auto_discovery !== false, discovery_targets: searched });
   else {
     delete search.auto_discovery;
@@ -302,6 +303,65 @@ export function setFirewallVIP(body: Obj, vip: string): Obj {
   }
   if (Object.keys(search).length) obj(out.infra).isp = search;
   return follow(body, out);
+}
+
+// The firewalls that have nothing to do with the first one: a name and an
+// address each. They are gateways of the VIP kind that the firewall itself
+// does not account for.
+// An address alone does not tell them apart: one that is being typed may
+// pass through the address of the first (10.0.0.2 on the way to 10.0.0.25).
+const isMore = (g: Obj, body: Obj) => {
+  if (g.kind !== "firewall_vip") return false;
+  if (!firewallAddresses(body).includes(str(g.address))) return true;
+  const fw = obj(obj(body.infra).firewall);
+  const name = str(g.name);
+  const base = str(fw.name) || "firewall";
+  return ![base, ...list(fw.units).map((u) => str(u.name))].includes(name) && !(name.startsWith(`${base}-`) && /^\d+$/.test(name.slice(base.length + 1)));
+};
+export function moreFirewalls(body: Obj): Obj[] {
+  return parts(body).gateways.filter((g) => isMore(g, body));
+}
+
+// setMoreFirewalls writes the list: like the first firewall, each is pinged,
+// polled and searched for WAN lines.
+export function setMoreFirewalls(body: Obj, rows: Obj[]): Obj {
+  const infra = obj(body.infra);
+  const { collection, targets, gateways, pings } = parts(body);
+  const own = firewallAddresses(body);
+  const before = moreFirewalls(body);
+  // Typing changes a row in place; its device goes along.
+  const moved = new Map(before.length === rows.length ? before.map((g, i) => [str(g.address), str(rows[i]?.address)]) : []);
+  const now = new Set(rows.map((r) => str(r.address)).filter(Boolean));
+  const gone = new Set(before.map((g) => str(g.address)).filter((a) => a && !now.has(a) && !own.includes(a)));
+  let next = targets.flatMap((t) => {
+    if (t.kind !== "firewall" || !gone.has(str(t.address))) return [t];
+    const to = moved.get(str(t.address));
+    return to && !targets.some((x) => x.address === to) ? [{ ...t, address: to }] : [];
+  });
+  const credential = snmpCredential(body, "firewall");
+  for (const a of now) if (!next.some((t) => t.address === a)) next = [...next, { address: a, kind: "firewall", role: "firewall", credential, capabilities: ["ifmib", "wan"] }];
+  const isp = obj(infra.isp);
+  const was = strings(isp.discovery_targets);
+  const kept = was.filter((a) => !gone.has(a));
+  // One whose search was taken away by hand stays without it.
+  const fresh = [...now].filter((a) => !kept.includes(a) && (!before.some((g) => g.address === a) || was.includes(a)));
+  const search = isp.auto_discovery === false ? kept : [...kept, ...fresh];
+  const lines: Obj = { ...isp };
+  if (search.length) Object.assign(lines, { auto_discovery: isp.auto_discovery !== false, discovery_targets: search });
+  else if (was.length) {
+    delete lines.auto_discovery;
+    delete lines.discovery_targets;
+  }
+  const out = withCollection(
+    {
+      ...body,
+      infra: { ...infra, ...(Object.keys(lines).length ? { isp: lines } : {}), gateways: [...gateways.filter((g) => !isMore(g, body)), ...rows.map((r): Obj => ({ ...r, kind: "firewall_vip" }))] },
+    },
+    next,
+    isObj(collection.discovery) ? collection.discovery : undefined,
+  );
+  if (pings.length) out.monitor = { ...obj(out.monitor), targets: pings.filter((p) => !(str(p.job).startsWith("infra-fw") && gone.has(str(p.address)))) };
+  return out;
 }
 
 // The firewall and ISP devices of a body, as "address name".
@@ -327,7 +387,7 @@ export function follow(before: Obj, after: Obj): Obj {
   if (!fw.size && !line.size) return after;
   const { gateways, pings } = parts(after);
   const out = { ...after };
-  if (gateways.length) out.infra = { ...obj(after.infra), gateways: gateways.filter((g) => !((str(g.kind).startsWith("firewall_") && fw.has(str(g.address))) || (g.kind === "isp_gateway" && line.has(str(g.address))))) };
+  if (gateways.length) out.infra = { ...obj(after.infra), gateways: gateways.filter((g) => !((str(g.kind).startsWith("firewall_") && fw.has(str(g.address)) && !isMore(g, before)) || (g.kind === "isp_gateway" && line.has(str(g.address))))) };
   if (pings.length) out.monitor = { ...obj(after.monitor), targets: pings.filter((p) => !((str(p.job).startsWith("infra-fw") && fw.has(str(p.address))) || (p.job === "infra-isp-ping" && line.has(str(p.address))))) };
   return out;
 }

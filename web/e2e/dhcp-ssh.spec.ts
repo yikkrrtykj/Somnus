@@ -42,6 +42,8 @@ async function unusedLoopbackPort(): Promise<number> {
 }
 
 test("DHCP over SSH: the form follows the kind, the password is write-only, and Diagnostics shows it in zh-CN and en-US", async ({ browser }) => {
+  // The device rests 30 seconds between two logins, and there are two here.
+  test.setTimeout(150_000);
   const port = await unusedLoopbackPort();
   const hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
   const secretPw = "E2E-WRITEONLY-SSH-PW";
@@ -75,15 +77,22 @@ test("DHCP over SSH: the form follows the kind, the password is write-only, and 
     await page.getByTestId("cfg-dhcp.username").fill("netops");
     await page.getByTestId("cfg-dhcp.password").fill(secretPw);
     await page.getByTestId("cfg-dhcp.key").fill(hostKey);
-    // The login can be tried once this is what runs.
-    await expect(page.getByTestId("cfg-dhcp-test")).toBeDisabled();
+    // Not what runs yet: the button saves and applies first.
+    await expect(page.getByTestId("cfg-dhcp-test")).toHaveText("Save, apply and try the login");
 
     // The password never enters the JSON or the list of changes.
     expect(await readJSON(page)).not.toContain(secretPw);
     await page.getByTestId("config-show-changes").click();
     await expect(page.getByTestId("change-secret.dhcp")).toBeVisible();
     await expect(page.getByTestId("config-changes")).not.toContainText(secretPw);
-    await save(page);
+    await openModule(page, "switches");
+    const tried = page.waitForResponse((r) => r.url().endsWith("/diagnostics/dhcp/test"), { timeout: 60_000 });
+    await page.getByTestId("cfg-dhcp-test").click();
+    // Nothing listens there, so the login itself fails, and says so.
+    expect((await tried).status()).toBe(503);
+    await expect(page.getByTestId("cfg-sec-dhcp").getByTestId("error")).toBeVisible();
+    await expect(page.getByTestId("cfg-dhcp-test")).toHaveText("Try the login");
+    await expect(page.getByTestId("config-page")).toHaveAttribute("data-dirty", "false");
     const text = await readJSON(page);
     expect(text).not.toContain(secretPw);
     expect(text).toContain('"kind": "cisco_ssh"');
@@ -93,7 +102,7 @@ test("DHCP over SSH: the form follows the kind, the password is write-only, and 
 
     // Diagnostics shows the login and the trusted key in both languages.
     await page.goto("/#/diag?tool=dhcp");
-    await expect(page.getByTestId("dhcp-kind")).toContainText("Cisco IOS (SSH)");
+    await expect(page.getByTestId("dhcp-kind")).toContainText("Cisco IOS (SSH)", { timeout: 45_000 });
     await expect(page.getByTestId("dhcp-ssh-hostkey-status")).toHaveAttribute("data-status", "trusted");
 
     await setLanguage(page, "zh-CN");

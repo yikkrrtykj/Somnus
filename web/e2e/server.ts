@@ -8,7 +8,7 @@ import { FAKE_PROM_PORT } from "./fakeprom";
 export const PORT = 18191;
 export const BASE = `http://127.0.0.1:${PORT}`;
 export const PASSWORD = "e2e correct horse battery";
-export const USERS = { admin: "admin", oper: "operator", view: "viewer" } as const;
+export const USERS = { admin: "admin", oper: "operator", view: "viewer", changer: "viewer" } as const;
 
 const repo = resolve(fileURLToPath(new URL(".", import.meta.url)), "..", "..");
 

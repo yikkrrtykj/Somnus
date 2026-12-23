@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { badEntries, communityState, follow, lineRows, listedSwitches, serverRows, setFirewallVIP, setLineRows, setLineSearch, setServerRows, setSwitches, splitAddresses, switchEntries, withCommunity } from "../src/pages/devices";
+import { badEntries, communityState, follow, lineRows, listedSwitches, moreFirewalls, serverRows, setFirewallVIP, setLineRows, setLineSearch, setMoreFirewalls, setServerRows, setSwitches, splitAddresses, switchEntries, withCommunity } from "../src/pages/devices";
 import type { Obj } from "../src/pages/json";
 
 // A device is filled in once on its page. Pure rules, no browser.
@@ -198,6 +198,36 @@ test("ISP lines from nothing: a name and its bandwidth in one row, found on the 
   expect(isp().auto_discovery).toBe(false);
   expect(isp().discovery_targets).toEqual(["10.0.0.253"]);
   expect(clone(setLineSearch({ infra: { firewall: { vip } } }, true)).infra.isp).toEqual({ auto_discovery: true, discovery_targets: [vip] });
+});
+
+test("other firewalls: each is pinged, polled and searched, beside the first", () => {
+  let b: Obj = setFirewallVIP({ infra: { firewall: { name: "FW", vip: "", ha_mode: "none", units: [] } } }, "10.0.0.2");
+  b = setMoreFirewalls(b, [{ name: "OB", address: "" }]);
+  // Typed key by key, through the address of the first.
+  const address = "10.0.0.25";
+  for (let i = 1; i <= address.length; i++) {
+    b = setMoreFirewalls(b, [{ name: "OB", address: address.slice(0, i) }]);
+    expect(moreFirewalls(b)).toHaveLength(1);
+  }
+  const done = clone(b);
+  // The server loads exactly this (internal/wsconfig/derive_test.go).
+  expect(done.infra.gateways).toEqual([{ name: "OB", address, kind: "firewall_vip" }]);
+  expect(done.infra.isp).toEqual({ auto_discovery: true, discovery_targets: ["10.0.0.2", address] });
+  expect(done.collection.targets.map((t: Obj) => [t.address, t.kind, t.credential])).toEqual([["10.0.0.2", "firewall", "v1-snmp"], [address, "firewall", "v1-snmp"]]);
+  expect(done.collection.allowed_cidrs).toEqual(["10.0.0.2/32", `${address}/32`]);
+  // The first one typed through the address of the other leaves it alone.
+  for (const vip of ["10.0.0.25", "10.0.0.254"]) b = setFirewallVIP(b, vip);
+  expect(moreFirewalls(b)).toEqual([{ name: "OB", address, kind: "firewall_vip" }]);
+  expect(clone(b).infra.isp.discovery_targets).toEqual(["10.0.0.254", address]);
+  expect(clone(b).collection.targets.map((t: Obj) => t.address).sort()).toEqual([address, "10.0.0.254"]);
+  // A community of their own is that of every firewall.
+  const wall = clone(withCommunity(b, "firewall", "wall"));
+  expect(new Set(wall.collection.targets.map((t: Obj) => t.credential)).size).toBe(1);
+  // Removed, nothing of it stays.
+  const gone = clone(setMoreFirewalls(b, []));
+  expect(JSON.stringify(gone)).not.toMatch(/"10\.0\.0\.25["/]/);
+  // The gateway of an imported firewall is that firewall, not another one.
+  expect(moreFirewalls(imported)).toEqual([]);
 });
 
 test("ISP lines of a V1 import: bandwidth without a line is a row, the default for the others stays", () => {

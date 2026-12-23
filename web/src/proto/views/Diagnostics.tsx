@@ -22,6 +22,7 @@ import { DHCPPanel, IPerfPanel } from "./DiagTools";
 import { WirelessDevices } from "./WirelessDevices";
 import { InfraView } from "./Infra";
 import { LogsPanel } from "./Logs";
+import { SwitchCheckPanel } from "./SwitchCheck";
 
 // Diagnostics: the V1 latency query (team / seat → latency and
 // disconnections over the global range) on the real Ping history of the
@@ -255,6 +256,8 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
         <IPerfPanel ws={ws} />
       ) : tool === "logs" ? (
         <LogsPanel ws={ws} />
+      ) : tool === "check" ? (
+        <SwitchCheckPanel />
       ) : (
         <AlertsPanel ws={ws} />
       )}
@@ -291,5 +294,5 @@ function AddressBox({ ip }: { ip: string }) {
   );
 }
 
-const TOOLS = ["latency", "infra", "wifi", "dhcp", "iperf", "logs", "alerts"] as const;
+const TOOLS = ["latency", "infra", "wifi", "dhcp", "iperf", "logs", "alerts", "check"] as const;
 type Tool = (typeof TOOLS)[number];

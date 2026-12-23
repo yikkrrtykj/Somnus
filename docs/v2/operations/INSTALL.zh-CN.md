@@ -10,12 +10,12 @@
 
 V2 支持两种明确部署模式：
 
-- **Standalone（`--mode standalone`，推荐新装）**：面向空白主机独立运行，不依赖 V1 目录或 Docker。发布包已内置全部固定版本与 SHA-256 校验的离线组件：
+- **Standalone（默认）**：面向空白主机独立运行，不依赖 V1 目录或 Docker。发布包已内置全部固定版本与 SHA-256 校验的离线组件：
   - `monitor`、`v2soak`（CGO_ENABLED=0 静态二进制，已内嵌前端）
   - Prometheus `2.53.1`（含 `promtool`，监听回环并启用 `--web.enable-lifecycle` 与 `--web.enable-admin-api`）
   - Blackbox Exporter `0.25.0`（含 ICMP `CAP_NET_RAW` systemd 权限配置）
   - SNMP Exporter `0.26.0`（加载随包附带的 `snmp/upstream.yml`、`snmp/modules.yml` 与 `snmp/auth.yml`）
-- **Shadow（默认 / `--mode shadow`）**：与 V1 并行观察时使用，复用 V1 回环 Prometheus 只读数据源，禁止写回 V1 目录或 V1 目标位置，也不运行独立 V2 Exporter 堆栈。
+- **Shadow（要写 `--mode shadow`）**：与 V1 并行观察时使用，复用 V1 回环 Prometheus 只读数据源，禁止写回 V1 目录或 V1 目标位置，也不运行独立 V2 Exporter 堆栈。
 
 ## 2. 前提条件
 
@@ -50,8 +50,8 @@ sha256sum -c SHA256SUMS-<版本>
 tar -xzf monitor-v2-<版本>-linux-amd64.tar.gz
 cd monitor-v2-<版本>-linux-amd64
 
-# 独立完整部署（推荐空白主机）：
-sudo ./deploy/install.sh --mode standalone
+# 直接装，V2 独立运行：
+sudo ./deploy/install.sh
 
 # 并行影子部署（仅监测/只读对比）：
 # sudo ./deploy/install.sh --mode shadow
@@ -91,11 +91,10 @@ sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone
 sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor first-admin -config /etc/monitor-v2/config.json -username admin
 ```
 
-管理员密码忘了，用命令行另建一个管理员：
+改自己的密码：登录后点右上角的用户名。忘了密码，在服务器上重设（新密码从标准输入读取，至少 12 个字符；这个账号会在所有地方退出）：
 
 ```bash
-sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-create -config /etc/monitor-v2/config.json -username admin2
-sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-grant -config /etc/monitor-v2/config.json -username admin2 -role admin
+sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-password -config /etc/monitor-v2/config.json -username admin
 ```
 
 更改网页的监听地址（会重启 `monitor-v2`，其他配置不变）：

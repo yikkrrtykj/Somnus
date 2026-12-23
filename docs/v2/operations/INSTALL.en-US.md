@@ -10,12 +10,12 @@ This manual covers V2.0 offline release packages (`monitor-v2-<version>-linux-<a
 
 V2 supports two explicit deployment modes:
 
-- **Standalone (`--mode standalone`, recommended for fresh hosts)**: Self-contained full monitoring stack requiring zero V1 directories or Docker. Release packages bundle pinned, SHA-256-verified binaries and configs:
+- **Standalone (default)**: Self-contained full monitoring stack requiring zero V1 directories or Docker. Release packages bundle pinned, SHA-256-verified binaries and configs:
   - `monitor` and `v2soak` (`CGO_ENABLED=0` static Go binaries with embedded web UI)
   - Prometheus `2.53.1` (plus `promtool`, bound to loopback with `--web.enable-lifecycle` and `--web.enable-admin-api`)
   - Blackbox Exporter `0.25.0` (with systemd `CAP_NET_RAW` ICMP capabilities)
   - SNMP Exporter `0.26.0` (loads bundled `snmp/upstream.yml`, `snmp/modules.yml`, and `snmp/auth.yml`)
-- **Shadow (default / `--mode shadow`)**: Parallel read-only observation sharing V1's loopback Prometheus. Writes into V1 directories are strictly forbidden and Standalone exporter units are not installed.
+- **Shadow (only with `--mode shadow`)**: Parallel read-only observation sharing V1's loopback Prometheus. Writes into V1 directories are strictly forbidden and Standalone exporter units are not installed.
 
 ## 2. Prerequisites
 
@@ -51,7 +51,7 @@ tar -xzf monitor-v2-<version>-linux-amd64.tar.gz
 cd monitor-v2-<version>-linux-amd64
 
 # Standalone full stack (recommended on fresh hosts):
-sudo ./deploy/install.sh --mode standalone
+sudo ./deploy/install.sh
 
 # Shadow parallel observer mode:
 # sudo ./deploy/install.sh --mode shadow
@@ -91,11 +91,10 @@ sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone
 sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor first-admin -config /etc/monitor-v2/config.json -username admin
 ```
 
-Forgotten administrator password: create another administrator from the command line:
+Changing your own password: press your name at the top right. A forgotten one is set again on the server (read from stdin, at least 12 characters; the account is signed out everywhere):
 
 ```bash
-sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-create -config /etc/monitor-v2/config.json -username admin2
-sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-grant -config /etc/monitor-v2/config.json -username admin2 -role admin
+sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-password -config /etc/monitor-v2/config.json -username admin
 ```
 
 Change the console's listen address (restarts `monitor-v2`, keeps everything else):

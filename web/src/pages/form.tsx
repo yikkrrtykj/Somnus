@@ -21,6 +21,10 @@ export interface Form {
   // What is wrong with a box, by its id; empty until a save was tried.
   bad: ReadonlyMap<string, string>;
   found: Discovery | undefined;
+  // The revision that runs now, and "save and apply" from inside a page.
+  revision: number;
+  save: () => void;
+  saving: boolean;
 }
 
 export interface Discovery {

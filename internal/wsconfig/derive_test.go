@@ -79,6 +79,25 @@ func TestDevicesAreFilledInOnce(t *testing.T) {
 	}
 }
 
+// Firewalls that have nothing to do with the first one, as the page writes
+// them (web/e2e/config-devices.spec.ts): each is on the screens, pinged and
+// searched for WAN lines.
+func TestOtherFirewalls(t *testing.T) {
+	inf := `{"firewall":{"name":"FW","vip":"10.0.0.2","ha_mode":"none","units":[]},
+		"isp":{"auto_discovery":true,"discovery_targets":["10.0.0.2","10.0.0.25"]},
+		"gateways":[{"name":"OB","kind":"firewall_vip","address":"10.0.0.25"}],"resources":[]}`
+	col := `{"allowed_cidrs":["10.0.0.2/32","10.0.0.25/32"],"credentials":{"v1-snmp":{"version":"2c","community_env":"X"}},"targets":[
+		{"address":"10.0.0.2","kind":"firewall","role":"firewall","credential":"v1-snmp","capabilities":["ifmib","wan"]},
+		{"address":"10.0.0.25","kind":"firewall","role":"firewall","credential":"v1-snmp","capabilities":["ifmib","wan"]}]}`
+	g, p := derived(t, col, inf, `{"targets":[],"custom":{}}`, nil)
+	if want := "firewall_vip:OB@10.0.0.25"; g != want {
+		t.Errorf("gateways %s, want %s", g, want)
+	}
+	if job := infra.GatewayJob("firewall_vip"); p != job+":OB@10.0.0.25 "+job+":FW@10.0.0.2" {
+		t.Errorf("pings %s", p)
+	}
+}
+
 // A configuration that names every device in every list (an import from V1,
 // or one made before) keeps its entries, names and keys; nothing is pinged
 // twice.

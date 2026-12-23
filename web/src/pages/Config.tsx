@@ -103,6 +103,14 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
   const dirty = !!edit && (!same(edit.body, edit.base.config) || hasSecrets(secrets) || !!from);
   useEffect(() => onDirty?.(dirty || jsonBad), [dirty, jsonBad, onDirty]);
   useEffect(() => () => onDirty?.(false), [onDirty]);
+  // Who leaves the page while it is being checked gave the change up.
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+    };
+  }, []);
   useEffect(() => {
     if (!dirty && !jsonBad) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -158,6 +166,9 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
         },
         bad: new Map(),
         found: discovery.data,
+        revision: active.data?.revision.revision ?? 0,
+        save: () => void save(),
+        saving: !!step,
       }
     : null;
 
@@ -269,6 +280,10 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
       await drop();
       throw e;
     });
+    if (left.current) {
+      await drop();
+      return undefined;
+    }
     if (pf.ok) return applying({ draft_id: d.id, preflight_id: pf.id, expected_revision: revision, request_key: requestKey("ui-apply") }, eventName(d.body));
     setRefused(
       pf.checks

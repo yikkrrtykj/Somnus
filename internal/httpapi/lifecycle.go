@@ -18,6 +18,7 @@ func lifecycleRoutes(s *Server) []Route {
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/lifecycle/eligibility", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceManage, Handler: s.workspaceEligibility},
 		{Method: "GET", Path: "/api/v2/me/preferences", Scope: ScopeSession, Handler: s.getPreferences},
 		{Method: "PUT", Path: "/api/v2/me/preferences", Scope: ScopeSession, Handler: s.putPreferences},
+		{Method: "PUT", Path: "/api/v2/me/password", Scope: ScopeSession, Handler: s.putPassword},
 	}
 }
 
@@ -97,6 +98,21 @@ func (s *Server) workspaceEligibility(w http.ResponseWriter, r *http.Request, rc
 
 func (s *Server) getPreferences(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
 	return reply(s.deps.Auth.Preferences(r.Context(), rc.principal)).send(w, http.StatusOK)
+}
+
+func (s *Server) putPassword(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
+	var req struct {
+		Current string `json:"current"`
+		New     string `json:"new"`
+	}
+	if err := decodeJSON(r, w, &req); err != nil {
+		return err
+	}
+	if err := s.deps.Auth.ChangePassword(r.Context(), rc.principal, req.Current, req.New, s.clientAddress(r)); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request, rc *requestContext) error {

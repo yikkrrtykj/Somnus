@@ -201,7 +201,7 @@ install_units() {
 
 main() {
   local mode ver etc data cfg prom_cfg rules_cfg bb_cfg snmp_mod snmp_auth scrape_env max_schema db_schema
-  local want_listen restart_main
+  local want_listen restart_main installed
 
   parse_common "$@"
   if [ "${#REST[@]}" -gt 0 ]; then
@@ -210,7 +210,17 @@ main() {
   require_root
   verify_package
 
-  mode="${DEPLOY_MODE:-shadow}"
+  # A new install runs by itself unless --mode shadow asks for watching V1;
+  # running it again keeps what is installed.
+  installed=""
+  [ ! -f "$(config_path)" ] || installed="$(installed_deploy_mode)"
+  mode="${DEPLOY_MODE:-${installed:-standalone}}"
+  if [ -n "$installed" ] && [ "$mode" != "$installed" ]; then
+    # The configuration of the other mode would stay: shadow never sends to
+    # Feishu, whatever the pages say.
+    log "已经装成 ${installed} 模式，不能直接换成 ${mode}。先运行 uninstall.sh（数据会留着），把 $(p "$ETC_DIR") 改个名，再重新安装。"
+    die "installed in ${installed} mode; to change it, run uninstall.sh (data is kept), rename $(p "$ETC_DIR") and install again"
+  fi
   if [ "$mode" = "standalone" ]; then
     has_standalone_binaries "$PKG" || die "package missing standalone components (prometheus, promtool, blackbox_exporter, snmp_exporter, snmp-upstream.yml): ${PKG}"
   fi

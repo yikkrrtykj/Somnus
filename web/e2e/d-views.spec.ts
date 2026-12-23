@@ -495,6 +495,16 @@ async function tournamentLayouts(browser: Browser, sess: Awaited<ReturnType<type
   await expect(page.getByTestId("logs-empty").or(page.getByTestId("logs-off"))).toBeVisible();
   await expect(page.getByTestId("logs-search")).toBeVisible();
   await expect(page.getByTestId("logs-row")).toHaveCount(0);
+  // The switch configuration check works in the page alone: a pasted
+  // configuration, which holds passwords, is never sent.
+  await page.getByTestId("diag-tab-check").click();
+  const sent: string[] = [];
+  page.on("request", (r) => {
+    if (r.postData()) sent.push(r.url());
+  });
+  await page.getByTestId("check-access").fill("interface GigabitEthernet1/0/1\n switchport access vlan 41\n switchport mode access\n!\nend\n");
+  await expect(page.getByTestId("check-found").locator("[data-code=bpduguard]")).toContainText("Gi1/0/1");
+  expect(sent).toEqual([]);
   await ctx.close();
 }
 
