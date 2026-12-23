@@ -43,7 +43,8 @@ function useCanWrite(ws?: string) {
 // shadow mode, its own stop switch, or restored data nobody confirmed.
 export function FeishuNotice({ ws }: { ws?: string }) {
   const { t } = useTranslation();
-  const canWrite = useCanWrite(ws);
+  // It lets every event of this server send again: an admin's to say.
+  const admin = roleFor(useSession().data, ws) === "admin";
   const sending = useAlerts(ws).data?.status.sending;
   const resume = useNotifyResume(ws);
   if (!sending || sending === "on") return null;
@@ -53,7 +54,7 @@ export function FeishuNotice({ ws }: { ws?: string }) {
       data-testid={`alerts-${sending}`}
     >
       <span>{t(`alerts.${sending}`)}</span>
-      {sending === "held" && canWrite ? (
+      {sending === "held" && admin ? (
         <button
           type="button"
           className="rounded border border-bg-3 bg-bg-2 px-2 py-0.5 text-slate-200 hover:bg-bg-3 disabled:opacity-50"

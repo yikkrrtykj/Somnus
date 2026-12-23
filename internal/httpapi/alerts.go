@@ -20,6 +20,8 @@ import (
 // event detail only with identity-value rights); a test notification is a
 // configuration write (Admin / Operator, CSRF + Origin) and is audited. In
 // shadow mode the test is recorded as suppressed and nothing is sent.
+// Resuming on restored data lets every Workspace of the server send again,
+// so it takes an Admin.
 func alertRoutes(s *Server) []Route {
 	return []Route{
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/alerts", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: withService(s.notifyService, s.alertEvents)},
@@ -27,7 +29,7 @@ func alertRoutes(s *Server) []Route {
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/external-links", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: s.workspaceLinks},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/v1-incidents", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: s.v1Incidents},
 		{Method: "POST", Path: "/api/v2/workspaces/{ws}/notifications/test", Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Handler: withService(s.notifyService, s.notifyTest)},
-		{Method: "POST", Path: "/api/v2/workspaces/{ws}/notifications/resume", Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Handler: withService(s.notifyService, s.notifyResume)},
+		{Method: "POST", Path: "/api/v2/workspaces/{ws}/notifications/resume", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceManage, Handler: withService(s.notifyService, s.notifyResume)},
 	}
 }
 

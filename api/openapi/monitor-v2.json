@@ -6920,7 +6920,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-monitor-action": "instance.workspace.manage",
         "security": [
           {
             "cookieSession": []
