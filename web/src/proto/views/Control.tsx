@@ -5,6 +5,7 @@ import { FileUp, Settings2, ShieldCheck, SlidersHorizontal, Building2, LayoutGri
 import { api, type Workspace } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ErrorText";
+import { CreateEventForm } from "@/pages/CreateEvent";
 import { ConfigPage } from "@/pages/Config";
 import { IdentityNotice, IdentityPage, usePendingReviews } from "@/pages/Identity";
 import { SettingsPage } from "@/pages/Settings";
@@ -25,7 +26,7 @@ interface Lifecycle {
   generation: number;
 }
 
-function Workspaces({ canManage }: { canManage: boolean }) {
+function Workspaces({ canManage, onCreated }: { canManage: boolean; onCreated: (ws: Workspace) => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const list = useQuery({ queryKey: ["workspaces"], queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/v2/workspaces", undefined, signal) });
@@ -70,7 +71,13 @@ function Workspaces({ canManage }: { canManage: boolean }) {
           ))}
         </tbody>
       </table>
-      {!canManage ? <p className="mt-2 text-xs text-slate-500">{t("proto.control.manageRestricted")}</p> : null}
+      {canManage ? (
+        <div className="mt-3 max-w-md border-t border-bg-3 pt-3">
+          <CreateEventForm onCreated={onCreated} />
+        </div>
+      ) : (
+        <p className="mt-2 text-xs text-slate-500">{t("proto.control.manageRestricted")}</p>
+      )}
     </Panel>
   );
 }
@@ -130,7 +137,7 @@ function V1Import() {
   );
 }
 
-export function ControlView({ ws, scope, role, onDirty, guarded }: { ws?: string; scope: string; role?: string | null; onDirty: (d: boolean) => void; guarded: (fn: () => void) => () => void }) {
+export function ControlView({ ws, scope, role, onDirty, guarded, onCreated }: { ws?: string; scope: string; role?: string | null; onDirty: (d: boolean) => void; guarded: (fn: () => void) => () => void; onCreated: (ws: Workspace) => void }) {
   const { t } = useTranslation();
   const { params } = useHashRoute();
   const canConfig = role === "admin" || role === "operator";
@@ -174,7 +181,7 @@ export function ControlView({ ws, scope, role, onDirty, guarded }: { ws?: string
       {ws && current === "stage" ? <StageSetup key={scope} ws={ws} onDirty={onDirty} /> : null}
       {ws && current === "config" ? <ConfigPage key={scope} ws={ws} onDirty={onDirty} initialDraft={params.get("draft") ?? undefined} /> : null}
       {ws && current === "identity" ? <IdentityPage key={scope} ws={ws} canDecide={canConfig} /> : null}
-      {current === "workspaces" ? <Workspaces canManage={isAdmin} /> : null}
+      {current === "workspaces" ? <Workspaces canManage={isAdmin} onCreated={onCreated} /> : null}
       {current === "import" ? <V1Import /> : null}
       {current === "settings" ? <SettingsPage /> : null}
     </div>

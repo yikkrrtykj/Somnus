@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { ErrorText } from "@/components/ErrorText";
 import { AlertsEntry, ScreensEntry } from "@/components/TopEntries";
 import { LoginPage } from "@/pages/Login";
+import { FirstEvent } from "@/pages/CreateEvent";
 import { KioskPage, kioskToken } from "@/pages/Kiosk";
 import { cn } from "@/lib/utils";
 import { TimeProvider, useHashRoute } from "@/proto/time";
@@ -247,8 +248,18 @@ function Shell() {
   const alerts = <AlertsEntry ws={ws} onOpen={leave("/diag", { tool: "alerts" })} />;
   const pages = <ScreensEntry ws={ws} />;
 
+  // The event just created is selected at once and opens its configuration.
+  const openCreated = (w: Workspace) => {
+    setWs(w.id);
+    setPrefs.mutate({ current_workspace: w.id });
+    route.go("/admin", { tab: "config" });
+  };
+
+  // An installation without any event has nothing to show or configure yet.
+  const first = role === "admin" && workspaces.data?.length === 0;
   let body: ReactNode = null;
-  if (view === "infra") body = <InfraWall ws={ws} framed />;
+  if (first) body = <FirstEvent onCreated={openCreated} />;
+  else if (view === "infra") body = <InfraWall ws={ws} framed />;
   else if (view === "ping") body = <PingView ws={ws} />;
   else if (view === "topology") body = (
       <Suspense fallback={<p className="p-2 text-xs text-slate-400">{t("common.loading")}</p>}>
@@ -257,11 +268,11 @@ function Shell() {
     );
   else if (view === "diag") body = <DiagnosticsView ws={ws} />;
   else if (view === "health") body = <HealthView ws={ws} />;
-  else body = <ControlView ws={ws} scope={scope} role={role} onDirty={setDirty} guarded={guarded} />;
+  else body = <ControlView ws={ws} scope={scope} role={role} onDirty={setDirty} guarded={guarded} onCreated={openCreated} />;
 
   // RC.4 D1: the event page is immersive: no navigation, no Workspace
   // switcher, no product title (the way back is its own header button).
-  if (view === "event") return <EventView ws={ws} />;
+  if (view === "event" && !first) return <EventView ws={ws} />;
   const timeVisible = view !== "infra" && view !== "admin" && view !== "health";
   return (
     <TimeProvider>

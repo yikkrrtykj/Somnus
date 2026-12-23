@@ -464,6 +464,12 @@ const zhCN = {
     },
     noPermission: "当前角色只能查看，不能作出决定",
   },
+  createEvent: {
+    firstTitle: "先建一场赛事",
+    firstHint: "名称会显示在大屏上，以后可以改。建好后接着填设备。",
+    name: "赛事名称",
+    submit: "新建赛事",
+  },
   settings: {
     title: "偏好设置",
     languageHint: "语言偏好保存在服务器，刷新与重新登录后保留；赛事大屏语言在大屏配置中单独设置。",

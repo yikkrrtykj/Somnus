@@ -464,6 +464,12 @@ const enUS: Messages = {
     },
     noPermission: "Your role can view but not decide",
   },
+  createEvent: {
+    firstTitle: "Create the first event",
+    firstHint: "The name is shown on the big screens and can be changed later. Next you fill in the devices.",
+    name: "Event name",
+    submit: "Create event",
+  },
   settings: {
     title: "Preferences",
     languageHint: "Your language is stored on the server and kept across reloads and sign-ins. The tournament screen has its own language in its configuration.",
