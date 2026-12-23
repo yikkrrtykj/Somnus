@@ -1,6 +1,7 @@
 import { createServer, connect, type AddressInfo, type Server } from "node:net";
 import { networkInterfaces } from "node:os";
 import { expect, test } from "@playwright/test";
+import { save } from "./config-nav";
 import { PASSWORD, PORT } from "./server";
 
 // The console opened the way the venue does: http://<server IP>, not
@@ -48,19 +49,16 @@ test("by server IP: sign in, every page, save a team name, open the big screen l
   await page.getByTestId("login-submit").click();
   await expect(page.locator('input[name="password"]')).toHaveCount(0);
 
-  for (const route of ["infra", "ping", "topology", "event", "diag", "health", "admin?tab=config", "admin?tab=stage"]) {
+  for (const route of ["infra", "ping", "topology", "event", "diag", "health", "admin?mod=switches", "admin?mod=event"]) {
     await page.goto(`/#/${route}`);
     await page.waitForTimeout(500);
     await expect(page.locator('input[name="password"]')).toHaveCount(0);
   }
 
   // A write from the page, with its generated request key.
-  const name = page.locator('[data-testid^="team-name-"]').first();
+  const name = page.locator('input[data-testid^="cfg-team."]').first();
   await name.fill("局域网战队");
-  const saved = page.waitForResponse((r) => r.url().endsWith("/config/display"));
-  await page.getByTestId("team-names-save").click();
-  expect((await saved).ok()).toBe(true);
-  await expect(page.getByTestId("display-applied")).toBeVisible({ timeout: 15_000 });
+  await save(page);
 
   const csrf = await page.evaluate(() => sessionStorage.getItem("monitor.csrf"));
   const issued = await page.request.post("/api/v2/workspaces/demo/kiosk-credentials", { data: { ttl_seconds: 600 }, headers: { "X-CSRF-Token": csrf ?? "" } });
@@ -73,10 +71,8 @@ test("by server IP: sign in, every page, save a team name, open the big screen l
   await expect(kiosk.locator("body")).toContainText("局域网战队", { timeout: 15_000 });
   await kctx.close();
 
-  page.once("dialog", (d) => void d.accept());
-  const cleared = page.waitForResponse((r) => r.url().endsWith("/config/display"));
-  await page.getByTestId("team-names-clear").click();
-  expect((await cleared).ok()).toBe(true);
+  await name.fill("");
+  await save(page);
   expect(errors).toEqual([]);
   await ctx.close();
 });

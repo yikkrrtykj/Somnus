@@ -134,6 +134,9 @@ type Published struct {
 	ComputeMs float64 `json:"compute_ms"`
 	// Fold is the last known cabling for alert folding (not served).
 	Fold Fold `json:"-"`
+	// LAGs are the aggregates of every switch for the alerts (not served;
+	// the Inspector shows each port).
+	LAGs []LAG `json:"-"`
 
 	validUntil     time.Time
 	statusUntil    time.Time
@@ -169,6 +172,10 @@ func (p *Published) ValidUntilTime() time.Time {
 	}
 	return p.validUntil
 }
+
+// StructureValidUntil is the validity of the structure and the port states,
+// which the Ping overlay does not shorten.
+func (p *Published) StructureValidUntil() time.Time { return p.validUntil }
 
 // RedactKey is the token key of the view.
 func (p *Published) RedactKey() []byte { return p.redactKey }
@@ -534,6 +541,7 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 	var roles map[string]nodeRoles
 	var snap *infra.Snapshot
 	var foldLinks []FoldLink
+	var lagMem lagLinks
 	err := r.Store.Read(ctx, func(tx *sql.Tx) error {
 		var err error
 		var lags map[string]string
@@ -550,7 +558,10 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 		if serverAddrs, swPorts, err = loadAttachIndex(ctx, tx, ws, g, lags); err != nil {
 			return err
 		}
-		foldLinks, err = loadFoldLinks(ctx, tx, ws, g, now)
+		if foldLinks, err = loadFoldLinks(ctx, tx, ws, g, now); err != nil {
+			return err
+		}
+		lagMem, err = loadLAGLinks(ctx, tx, ws, now)
 		return err
 	})
 	if err == nil {
@@ -624,6 +635,7 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 		p.degree[e.B.Device]++
 	}
 	p.structNodes = c.Nodes
+	p.LAGs = lagsOf(c.Nodes, meta, lagMem)
 	p.roles = roles
 	var pv *ping.View
 	if r.Ping != nil {
@@ -754,7 +766,7 @@ func (r *Runtime) OverlayOne(ws string) bool {
 	began := time.Now()
 	p := &Published{Workspace: base.Workspace, ConfigGeneration: base.ConfigGeneration, Seq: base.Seq, ComputedAt: base.ComputedAt,
 		ValidUntil: base.ValidUntil, Edges: base.Edges, validUntil: base.validUntil, meta: base.meta,
-		structNodes: base.structNodes, degree: base.degree, roles: base.roles, redactKey: base.redactKey, ServerPorts: base.ServerPorts, Fold: base.Fold}
+		structNodes: base.structNodes, degree: base.degree, roles: base.roles, redactKey: base.redactKey, ServerPorts: base.ServerPorts, Fold: base.Fold, LAGs: base.LAGs}
 	p.overlay(pv, r.now())
 	p.ComputeMs = float64(time.Since(began).Microseconds()) / 1000
 	r.mu.Lock()

@@ -289,6 +289,46 @@ test("someone else applied meanwhile: their change is shown, and both are kept",
   await close();
 });
 
+test("nothing can be typed while a change is being saved, so nothing typed is lost", async ({ browser }) => {
+  const { page, close } = await open(browser, "limits");
+  const loss = page.getByTestId("cfg-loss");
+  const old = await loss.inputValue();
+  let release = () => {};
+  const held = new Promise<void>((ok) => (release = ok));
+  await page.route("**/preflight", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await loss.fill("7");
+  await page.getByTestId("cfg-rtt").fill("70");
+  await page.getByTestId("config-save").click();
+  await expect(loss).toBeDisabled();
+  await openModule(page, "wireless");
+  await expect(page.getByTestId("cfg-unifi.url")).toBeDisabled();
+  release();
+  await expect(status(page)).toHaveAttribute("data-state", "applied", { timeout: 30_000 });
+  await openModule(page, "limits");
+  await expect(loss).toBeEnabled();
+  await expect(loss).toHaveValue("7");
+  await page.unroute("**/preflight");
+  await page.getByTestId("config-undo").click();
+  await expect(loss).toHaveValue(old);
+  await expect(status(page)).toHaveAttribute("data-state", "applied", { timeout: 30_000 });
+  await close();
+});
+
+test("the name of a site may hold spaces", async ({ browser }) => {
+  const { page, close } = await open(browser, "wireless");
+  await page.getByTestId("cfg-unifi.sites").fill("Main Hall，北区 2");
+  await page.getByTestId("cfg-unifi.sites").blur();
+  await expect(page.getByTestId("cfg-unifi.sites")).toHaveValue("Main Hall, 北区 2");
+  expect(JSON.parse(await readJSON(page)).integrations.unifi.sites).toEqual(["Main Hall", "北区 2"]);
+  page.once("dialog", (d) => void d.accept());
+  await openModule(page, "wireless");
+  await page.getByTestId("config-drop").click();
+  await close();
+});
+
 test("taking a device away says which one stops being watched", async ({ browser }) => {
   const { page, close } = await open(browser, "switches");
   const before = await revision(page);
