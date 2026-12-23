@@ -135,13 +135,16 @@ export function ScreenLinks({ ws, open, onOpenChange }: { ws: string; open: bool
           <div className="flex flex-wrap gap-x-4 gap-y-1">
             {KIOSK_SCREENS.map((s) => (
               <label key={s} className="inline-flex items-center gap-1.5">
-                <input type="checkbox" checked={screens.includes(s)} onChange={(e) => setScreens(KIOSK_SCREENS.filter((x) => (x === s ? e.target.checked : screens.includes(x))))} data-testid={`screen-links-pick-${s}`} />
+                <input type="checkbox" className="h-4 w-4 shrink-0" checked={screens.includes(s)} onChange={(e) => setScreens(KIOSK_SCREENS.filter((x) => (x === s ? e.target.checked : screens.includes(x))))} data-testid={`screen-links-pick-${s}`} />
                 {t(SCREEN_LABEL[s])}
               </label>
             ))}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Input value={name} maxLength={64} onChange={(e) => setName(e.target.value)} placeholder={t("screenLinks.name")} aria-label={t("screenLinks.name")} className="min-w-0 flex-1" data-testid="screen-links-name" />
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="min-w-0 flex-1 space-y-1">
+              <span className="block text-xs text-slate-400">{t("screenLinks.name")}</span>
+              <Input value={name} maxLength={64} onChange={(e) => setName(e.target.value)} placeholder={t("screenLinks.nameExample")} data-testid="screen-links-name" />
+            </label>
             <Select label={t("screenLinks.valid")} value={days} onValueChange={setDays} options={DAYS.map((d) => ({ value: String(d), label: t("screenLinks.days", { n: d }) }))} testId="screen-links-days" />
             <Button type="submit" disabled={issue.isPending || screens.length === 0} data-testid="screen-links-create">
               {t("screenLinks.create")}
