@@ -38,3 +38,34 @@ test("a user changes their own password: the current one is asked, other compute
   await ctx.close();
   await elsewhere.close();
 });
+
+test("signing out: an answer from before it does not bring the user back", async ({ browser }) => {
+  const ctx = await browser.newContext({ locale: "zh-CN" });
+  const page = await ctx.newPage();
+  await page.goto("/");
+  await page.locator('input[name="username"]').fill("oper");
+  await page.locator('input[name="password"]').fill(PASSWORD);
+  await page.getByTestId("login-submit").click();
+  await expect(page.getByTestId("signed-in")).toBeVisible();
+  // The configuration page asks again who is signed in; the answer is late.
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  const asked = new Promise<void>((done) => {
+    void page.route("**/api/v2/auth/session", async (route) => {
+      const response = await route.fetch();
+      done();
+      await held;
+      await route.fulfill({ response });
+    });
+  });
+  await page.goto("/#/admin");
+  await asked;
+  await page.getByTestId("logout").click();
+  await expect(page.getByTestId("login-submit")).toBeVisible();
+  const late = page.waitForResponse("**/api/v2/auth/session");
+  release();
+  await late;
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("login-submit")).toBeVisible();
+  await ctx.close();
+});
