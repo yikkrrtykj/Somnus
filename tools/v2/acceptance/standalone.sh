@@ -228,9 +228,10 @@ drv verify
 # ---------------------------------------------------------------- soak
 MAINPID="$(systemctl show -p MainPID --value monitor-v2)"
 # Known down in this topology (named, never a blanket allowance): the
-# firewall unit 127.0.0.2 has no agent, and the gateway's SNMP job polls
-# 127.0.0.12:161 while the simulated core switch answers on :1161 only.
-EXPECT_DOWN="firewall-snmp/127.0.0.2,infra-fw-ha-snmp/fw-a,infra-fw-snmp/fw-a,infra-switch-snmp/core-gw"
+# firewall unit 127.0.0.2 has no agent, and the gateway's SNMP jobs (uptime,
+# CPU and memory) poll 127.0.0.12:161 while the simulated core switch answers
+# on :1161 only.
+EXPECT_DOWN="firewall-snmp/127.0.0.2,infra-fw-ha-snmp/fw-a,infra-fw-snmp/fw-a,infra-switch-snmp/core-gw,infra-switch-resources/core-gw"
 # The soak starts right after a cold start: heap and RSS fill for about
 # four minutes (measured), so the resource baseline is taken after a 5m
 # warm-up; a shorter warm-up reports the fill as growth.
