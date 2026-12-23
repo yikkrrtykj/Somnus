@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
@@ -120,7 +121,14 @@ func (b *blankInstall) apply(edit func(*wsconfig.Aggregate)) {
 		b.t.Fatalf("preflight: %+v %v", pf.Checks, err)
 	}
 	b.n++
-	op, _, err := b.a.ConfigSvc.Apply(bg, b.guard, blankWS, wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: rev.Revision, RequestKey: fmt.Sprintf("blank-install-%d", b.n)})
+	req := wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: rev.Revision, RequestKey: fmt.Sprintf("blank-install-%d", b.n)}
+	op, _, err := b.a.ConfigSvc.Apply(bg, b.guard, blankWS, req)
+	// The previous apply returned when it ran; it may still wait for its
+	// samples and holds the one slot until then (at most the verify window).
+	for end := time.Now().Add(100 * time.Second); apperr.ReasonOf(err) == wsconfig.ReasonOperationInFlight && time.Now().Before(end); {
+		time.Sleep(200 * time.Millisecond)
+		op, _, err = b.a.ConfigSvc.Apply(bg, b.guard, blankWS, req)
+	}
 	if err != nil {
 		b.t.Fatal(err)
 	}
