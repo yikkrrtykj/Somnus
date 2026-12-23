@@ -68,6 +68,7 @@ const enUS: Messages = {
       layout: "Stage layout",
       players: "Player monitoring",
       firewall: "Firewall",
+      moreFirewalls: "Other firewalls",
       lines: "WAN lines",
       remoteOb: "Remote OB",
       community: "SNMP community",
@@ -236,6 +237,8 @@ const enUS: Messages = {
     seatsFold: "Seats that are not found: fill in by hand",
     seatsLabel: "Seat IPs, one per line",
     firewallNote: "One unit: only the address. A pair: also its two units",
+    moreFirewallsNote: "Not related to the one above: a name and an address each. The SNMP community is the same",
+    addFirewall: "Add a firewall",
     fwAddress: "Address (VIP of a pair)",
     haMode: {
       none: "One",

@@ -68,6 +68,7 @@ const zhCN = {
       layout: "本场布局",
       players: "选手监控",
       firewall: "防火墙",
+      moreFirewalls: "其他防火墙",
       lines: "外网线路",
       remoteOb: "Remote OB",
       community: "SNMP 团体字",
@@ -236,6 +237,8 @@ const zhCN = {
     seatsFold: "认不到座位时手动填",
     seatsLabel: "座位 IP，每行一个",
     firewallNote: "单台只填地址；主备再填两台成员",
+    moreFirewallsNote: "和上面那台互不相干的，每台填名称和地址。团体字和上面那台一样",
+    addFirewall: "加一台防火墙",
     fwAddress: "地址（主备填 VIP）",
     haMode: {
       none: "单台",

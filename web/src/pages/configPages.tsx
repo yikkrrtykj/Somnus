@@ -15,7 +15,7 @@ import { mergeTeamNames, parseTeamNames } from "@/live/teamNames";
 import { TimeProvider } from "@/proto/time";
 import { TournamentScreen } from "@/proto/views/Bigscreen";
 import { cores, followCore, linesWithoutBandwidth, secretSet, setFirewall, setStage, setTunnelRows, setVLANs, stageOf, tunnelRows, withPlayers } from "./configModel";
-import { communityState, follow, isAddress, lineRows, listedSwitches, serverRows, setFirewallVIP, setLineRows, setLineSearch, setServerRows, setSwitches, span, splitAddresses, switchEntries, type SwitchRole } from "./devices";
+import { communityState, follow, isAddress, lineRows, listedSwitches, moreFirewalls, serverRows, setFirewallVIP, setLineRows, setLineSearch, setMoreFirewalls, setServerRows, setSwitches, span, splitAddresses, switchEntries, type SwitchRole } from "./devices";
 import { CATEGORIES, categoriesOn } from "./feishu";
 import { Bad, Box, Check, CheckAt, Field, Fold, ListAt, Pick, PickAt, Row, Rows, Sec, SecretBox, TextAt, button, useForm } from "./form";
 import { arr, getAt, isObj, same, setAt, str, words, type Obj } from "./json";
@@ -334,6 +334,19 @@ export function WanPage() {
             <Bad id="units" />
           </div>
         ) : null}
+      </Sec>
+      <Sec title={t("config.sec.moreFirewalls")} note={t("config.moreFirewallsNote")} testId="cfg-sec-moreFirewalls">
+        <Rows
+          id="fwm"
+          rows={moreFirewalls(body)}
+          onChange={(rows) => set(setMoreFirewalls(body, rows))}
+          columns={[
+            { key: "name", label: t("config.field.name"), w: "sm:w-44", placeholder: "FW-2" },
+            { key: "address", label: t("config.field.address"), w: "sm:w-44" },
+          ]}
+          add={t("config.addFirewall")}
+          fresh={() => ({ name: "", address: "" })}
+        />
       </Sec>
       <Sec title={t("config.sec.lines")} note={t("config.linesNote")} testId="cfg-sec-lines">
         {lines.length && !vip ? (
