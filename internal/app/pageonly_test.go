@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
@@ -158,10 +159,19 @@ func (b *blankInstall) applyBody(body []byte, revision int) {
 		b.t.Fatalf("preflight: %+v %v", pf.Checks, err)
 	}
 	b.n++
-	op, _, err := b.a.ConfigSvc.Apply(bg, b.guard, blankWS, wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: revision, RequestKey: fmt.Sprintf("blank-install-%d", b.n)})
-	if err != nil {
-		b.t.Fatal(err)
-	}
+	// The change before it may still be waiting for its samples: it is refused
+	// until that is settled, at the latest when its window ends.
+	var op wsconfig.Operation
+	waitUntil(b.t, wsconfig.VerifyWindow+30*time.Second, "the change before this one is not settled", func() bool {
+		op, _, err = b.a.ConfigSvc.Apply(bg, b.guard, blankWS, wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: revision, RequestKey: fmt.Sprintf("blank-install-%d", b.n)})
+		if apperr.ReasonOf(err) == wsconfig.ReasonOperationInFlight {
+			return false
+		}
+		if err != nil {
+			b.t.Fatal(err)
+		}
+		return true
+	})
 	last := ""
 	defer func() {
 		if b.t.Failed() {
