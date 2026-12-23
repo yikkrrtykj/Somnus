@@ -400,11 +400,11 @@ export function WanPage() {
           rows={lines}
           onChange={setLines}
           columns={[
-            { key: "name", label: t("config.field.line"), w: "sm:w-40", placeholder: "telecom-1" },
-            { key: "down_mbps", label: t("config.field.down_mbps"), w: "sm:w-24", type: "number" },
-            { key: "up_mbps", label: t("config.field.up_mbps"), w: "sm:w-24", type: "number" },
-            { key: "interface", label: t("config.field.lineIf"), w: "sm:w-60", options: found.length ? choices : undefined, placeholder: t("config.lineIfAuto") },
-            { key: "read", label: t("config.field.lineRead"), w: "sm:w-72", cell: (r) => <LineRead line={str(r.name)} interfaces={found} chosen={str(r.interface)} /> },
+            { key: "name", label: t("config.field.line"), w: "sm:w-32 xl:w-40", placeholder: "telecom-1" },
+            { key: "down_mbps", label: t("config.field.down_mbps"), w: "sm:w-20 xl:w-24", type: "number" },
+            { key: "up_mbps", label: t("config.field.up_mbps"), w: "sm:w-20 xl:w-24", type: "number" },
+            { key: "interface", label: t("config.field.lineIf"), w: "sm:w-44 xl:w-60", options: found.length ? choices : undefined, placeholder: t("config.lineIfAuto") },
+            { key: "read", label: t("config.field.lineRead"), w: "sm:w-40 xl:w-72", cell: (r) => <LineRead line={str(r.name)} interfaces={found} chosen={str(r.interface)} /> },
           ]}
           add={t("config.addLine")}
           fresh={() => ({ name: "" })}
