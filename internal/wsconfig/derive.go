@@ -89,6 +89,7 @@ func DeriveInfra(wf *infra.WorkspaceFile, collection, monitor json.RawMessage, n
 	// ICMP gateways are keyed by kind and address; a switch is listed once
 	// whatever its kind.
 	switches, lines, used := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	given := map[string]string{} // the name a device was given, by address
 	for _, g := range wf.Gateways {
 		used[g.Name] = true
 		switch g.Kind {
@@ -97,6 +98,7 @@ func DeriveInfra(wf *infra.WorkspaceFile, collection, monitor json.RawMessage, n
 			lines[strings.TrimSpace(g.Address)] = true
 		default:
 			switches[strings.TrimSpace(g.Address)] = true
+			given[strings.TrimSpace(g.Address)] = g.Name
 		}
 	}
 	add := func(have map[string]bool, kind, name, address string) {
@@ -127,6 +129,9 @@ func DeriveInfra(wf *infra.WorkspaceFile, collection, monitor json.RawMessage, n
 		add(switches, infra.SwitchKind(t.Role), name, t.Address)
 		if !res[t.Address] && len(wf.Resources) < infra.MaxResources {
 			res[t.Address] = true
+			if given[t.Address] != "" {
+				name = given[t.Address]
+			}
 			wf.Resources = append(wf.Resources, infra.ResourceFile{Name: name, Address: t.Address, Vendor: infra.VendorAuto})
 		}
 	}

@@ -268,9 +268,9 @@ func (a *App) withFoundGateways(c infra.Config) infra.Config {
 	if a.Finder == nil {
 		return c
 	}
-	have, names := map[string]bool{}, map[string]bool{}
+	given, names := map[string]string{}, map[string]bool{} // given: name by address
 	for _, g := range c.Gateways {
-		have[g.Address], names[g.Name] = true, true
+		given[g.Address], names[g.Name] = g.Name, true
 	}
 	gateways := append([]infra.Gateway(nil), c.Gateways...)
 	measured := map[string]bool{}
@@ -281,9 +281,13 @@ func (a *App) withFoundGateways(c infra.Config) infra.Config {
 	for _, x := range a.Finder.Found(c.WorkspaceID) {
 		addr := x.Address.String()
 		if !measured[addr] && len(resources) < infra.MaxResources {
-			resources = append(resources, infra.FoundResource(foundName(x), addr))
+			name := given[addr]
+			if name == "" {
+				name = foundName(x)
+			}
+			resources = append(resources, infra.FoundResource(name, addr))
 		}
-		if have[addr] || len(gateways) >= infra.MaxGateways {
+		if given[addr] != "" || len(gateways) >= infra.MaxGateways {
 			continue
 		}
 		// Names identify a gateway: a second "Switch" gets its address.
