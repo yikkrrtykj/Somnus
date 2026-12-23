@@ -45,8 +45,21 @@ func (a *App) wirelessDevices(ws string) httpapi.WirelessView {
 			}
 		}
 	}
+	// An address that went to another device stays with the old one in the
+	// ARP table of the gateway for a while; the controller knows better.
+	holder := map[string]string{}
+	for _, s := range stations {
+		if s.IP != "" {
+			holder[s.IP] = s.MAC
+		}
+	}
 	listed := map[string]bool{}
 	for _, d := range devices {
+		if mac := holder[d.Address]; mac != "" && mac != d.MAC {
+			if _, here := stations[d.MAC]; !here {
+				continue
+			}
+		}
 		x := httpapi.WirelessDevice{WirelessDevice: d}
 		if known {
 			s, on := stations[d.MAC]
@@ -58,12 +71,12 @@ func (a *App) wirelessDevices(ws string) httpapi.WirelessView {
 				x.SetStation(s.Name, s.AP, s.SSID, s.Signal)
 			}
 		}
-		listed[d.Address] = true
+		listed[d.Address+" "+d.MAC] = true
 		out.Devices = append(out.Devices, x)
 	}
 	for _, s := range stations {
 		ip, err := netip.ParseAddr(s.IP)
-		if err != nil || listed[s.IP] || !inRanges(ranges, ip) {
+		if err != nil || listed[s.IP+" "+s.MAC] || !inRanges(ranges, ip) {
 			continue
 		}
 		on := true

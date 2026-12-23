@@ -48,7 +48,9 @@ func TestWirelessDevicesJoinTheController(t *testing.T) {
 	row := func(ip, mac string) collect.ARPEvidenceEntry {
 		return collect.ARPEvidenceEntry{Address: "192.0.2.2", IP: ip, MAC: mac, ObservedAt: now, Confirmed: true}
 	}
-	a := &App{Players: &players.Runtime{Store: st, ARP: arpRows{row("10.20.0.12", "02:00:00:00:02:02"), row("10.20.0.22", "02:00:00:00:02:02"), row("10.20.0.30", "02:00:00:00:02:30")}}, UniFi: unifi.NewPoller()}
+	a := &App{Players: &players.Runtime{Store: st, ARP: arpRows{row("10.20.0.12", "02:00:00:00:02:02"), row("10.20.0.22", "02:00:00:00:02:02"), row("10.20.0.30", "02:00:00:00:02:30"),
+		// Its address went to "new", which the gateway has not noticed yet.
+		row("10.20.0.19", "02:00:00:00:02:18")}}, UniFi: unifi.NewPoller()}
 	if v := a.wirelessDevices("ws-p"); v.Configured || v.Controller.State != "none" {
 		t.Fatalf("without a range: %+v", v)
 	}
@@ -59,7 +61,7 @@ func TestWirelessDevicesJoinTheController(t *testing.T) {
 	a.Players.Ping = noPing{}
 	a.Players.Apply(map[string]players.Config{"ws-p": cfg})
 	a.Players.Refresh(context.Background())
-	if v := a.wirelessDevices("ws-p"); !v.Configured || v.Controller.State != "none" || len(v.Devices) != 3 || v.Devices[0].Connected != nil {
+	if v := a.wirelessDevices("ws-p"); !v.Configured || v.Controller.State != "none" || len(v.Devices) != 4 || v.Devices[0].Connected != nil {
 		t.Fatalf("without a controller: %+v", v)
 	}
 	a.UniFi.Apply(map[string]unifi.Settings{"ws-p": {URL: srv.URL, Username: "u", Password: "p"}})
@@ -75,7 +77,7 @@ func TestWirelessDevicesJoinTheController(t *testing.T) {
 	if d[0].Address != "10.20.0.12" || !*d[0].Connected || d[0].Name != "Pixel-8" || d[0].AP != "AP-左" || d[0].SSID != "Players" || *d[0].Signal != -61 || d[0].Team != 0 {
 		t.Fatalf("joined %+v", d[0])
 	}
-	if d[1].Address != "10.20.0.19" || !*d[1].Connected || d[1].Name != "new" || d[1].State != "unknown" {
+	if d[1].Address != "10.20.0.19" || d[1].MAC != "02:00:00:00:02:09" || !*d[1].Connected || d[1].Name != "new" || d[1].State != "unknown" {
 		t.Fatalf("only the controller knows it: %+v", d[1])
 	}
 	if d[2].Address != "10.20.0.22" || *d[2].Connected || d[2].Name != "" || *d[3].Connected {
