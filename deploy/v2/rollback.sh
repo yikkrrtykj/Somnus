@@ -190,7 +190,8 @@ main() {
   fi
 
   # PRE-STOP VALIDATION & ISOLATED STAGING: everything up to stop_services
-  # only reads or adds files, so an invalid argument, an unusable backup or an
+  # only reads or adds files (and lets the service account read the snapshot),
+  # so an invalid argument, an unusable backup or an
   # incompatible schema never stops the running service.
   # The target program is run with the configuration it was released with
   # (an older program may reject newer fields); that snapshot is restored.
@@ -200,6 +201,8 @@ main() {
     if has_etc_snapshot "$target_ver"; then
       restore_cfg=1
       target_cfg="$(state_dir)/etc-${target_ver}/config.json"
+      # Snapshots of earlier releases were readable by root only.
+      share_etc_snapshot "$target_ver"
     else
       log "WARNING: no configuration snapshot of ${target_ver}; the current configuration is kept"
     fi

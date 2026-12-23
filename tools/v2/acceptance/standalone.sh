@@ -291,6 +291,15 @@ if [ -n "$NEXT_TGZ" ]; then
   [ "$final" -ge "$after" ] || rec rollback.tsdb_preserved 0 "$(jstr "after=${after} final=${final}")"
   rec rollback.tsdb_preserved 1 "$(jstr "player samples after-upgrade=${after} after-rollback=${final}")"
   drv verify
+  # Back to a release with its data: the programs run as the service account,
+  # which has to read the configuration snapshot of that release. This comes
+  # last: restored data is held until somebody confirms it.
+  backup="$(find "${DATA}/backups" -mindepth 1 -maxdepth 1 -type d -name '*Z-*' | sort | tail -1)"
+  bash "${NPKG}/deploy/rollback.sh" --level data --with-program --to "$NVERSION" --backup "$backup" 2>&1 | tee "${WORK}/rollback-data.log"
+  grep -q "rollback-done level=data" "${WORK}/rollback-data.log" || rec rollback.data_done 0 "$(jstr "$(tail -3 "${WORK}/rollback-data.log")")"
+  [ "$("${BIN}/monitor" version)" = "$NVERSION" ] || rec rollback.data_version 0 "$(jstr "$("${BIN}/monitor" version)")"
+  wait_ready
+  rec rollback.data_real_systemd 1 "$(jstr "${VERSION} -> ${NVERSION}, backup=$(basename "$backup")")"
 fi
 
 rec acceptance.complete 1 "$(jstr "version=${VERSION}")"
