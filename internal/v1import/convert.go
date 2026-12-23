@@ -2,6 +2,7 @@ package v1import
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/netip"
@@ -374,9 +375,8 @@ func convert(doc map[string]any, mapping []Entry, env map[string]string, hasEnv 
 		}
 		switch len(units) {
 		case 0:
-			// No physical unit: V2 HA status needs at least one unit
-			// distinct from the VIP, so the firewall block is left out.
-			f = nil
+			// One address and no physical unit: a single firewall.
+			f.HAMode = "none"
 			c.field("devices.firewall.unit_snmp", "/infra/firewall", FieldNeedsInput, false,
 				"no HA units in V1 (V1 warns: HA member status and unit-offline alerts need them); HA status stays off until units are entered")
 		case 1:
@@ -394,9 +394,7 @@ func convert(doc map[string]any, mapping []Entry, env map[string]string, hasEnv 
 				c.field("devices.firewall.unit_snmp", "", FieldConflict, true, "an HA unit uses the VIP address")
 			}
 		}
-		if f != nil {
-			inf.Firewall = f
-		}
+		inf.Firewall = f
 		if fwVIP != "" {
 			c.field("devices.firewall.ip", "/infra/firewall/vip", FieldConverted, false, "HA logical VIP (ICMP infra-fw-ping)")
 		}
@@ -459,6 +457,10 @@ func convert(doc map[string]any, mapping []Entry, env map[string]string, hasEnv 
 	}
 	links, _ := isp["links"].([]any)
 	lineNames := map[string]bool{}
+	// V1 pings the address of a row that is no line of its own (it has no
+	// name): a device to ping, nothing more, so it goes to the Ping page.
+	type extra struct{ field, address string }
+	var extras []extra
 	for i, item := range links {
 		field := fmt.Sprintf("isp.links[%d]", i)
 		m, ok := item.(map[string]any)
@@ -482,10 +484,15 @@ func convert(doc map[string]any, mapping []Entry, env map[string]string, hasEnv 
 		if gw != "" {
 			if a, ok := ipv4(gw); ok {
 				line.Gateway = a
-				if prev, added := addGW(name, "isp_gateway", a); added {
-					c.field(field+".ping", "/infra/gateways", FieldConverted, false, "ISP gateway ICMP target (infra-isp-ping)")
-				} else {
-					c.field(field+".ping", "/infra/gateways", FieldConverted, false, "same ISP ping target as gateway %q: one ICMP gateway serves both lines", prev)
+				repeated := lineNames[strings.ToLower(name)] // reported below, not converted
+				if name == "" {
+					extras = append(extras, extra{field + ".ping", a})
+				} else if prev, added := "", false; !repeated {
+					if prev, added = addGW(name, "isp_gateway", a); added {
+						c.field(field+".ping", "/infra/gateways", FieldConverted, false, "ISP gateway ICMP target (infra-isp-ping)")
+					} else {
+						c.field(field+".ping", "/infra/gateways", FieldConverted, false, "same ISP ping target as gateway %q: one ICMP gateway serves both lines", prev)
+					}
 				}
 			} else {
 				c.field(field+".ping", "", FieldNeedsInput, false, "ISP ping target is not IPv4")
@@ -686,13 +693,39 @@ func convert(doc map[string]any, mapping []Entry, env map[string]string, hasEnv 
 				"V1 used the host resolver; V2 needs explicit nameservers (DNS targets stay pending until set)")
 		}
 	}
+	known := map[string]bool{}
+	for _, t := range custom {
+		known[t.Address] = true
+	}
+	for _, t := range mon.Targets {
+		known[t.Address] = true
+	}
+	custom = slices.Clone(custom)
+	for _, x := range extras {
+		if known[x.address] {
+			c.field(x.field, "", FieldNotApplicable, false, "unnamed row: the address is already pinged as another device")
+			continue
+		}
+		if len(custom) >= ping.MaxCustomTargets {
+			c.field(x.field, "", FieldNeedsInput, false, "unnamed row: no room left on the Ping page")
+			continue
+		}
+		known[x.address] = true
+		custom = append(custom, CustomTarget{ID: extraID(x.address), Name: x.address, Group: "Other", Kind: ping.KindIPv4, Address: x.address, PrivateCIDRs: []string{}, V1Enabled: true})
+	}
 	mon.Custom.Enabled = len(custom) > 0
 	c.out.CustomTargets = custom
 	if customErr != nil {
 		c.field("custom-ping.json", "", FieldNeedsInput, false, "%s", customErr.Error())
 	}
 	for _, t := range custom {
-		c.field("custom-ping.json targets["+t.ID+"]", "custom_ping_targets", FieldNeedsInput, false,
+		source := "custom-ping.json targets[" + t.ID + "]"
+		for _, x := range extras {
+			if t.ID == extraID(x.address) {
+				source = x.field
+			}
+		}
+		c.field(source, "custom_ping_targets", FieldNeedsInput, false,
 			"imported disabled (V1 enabled=%v): enable after review; V1 history is never a V2 probe authorization", t.V1Enabled)
 	}
 	c.field("custom Ping publication", "/monitor/custom/publish", FieldConverted, false, "off: V1 owns the production custom-ping scrape until the V2.0-E cut-over")
@@ -982,6 +1015,14 @@ func stripInlineComment(v string) string {
 }
 
 var uuid4 = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+// extraID is the id of a custom target made from another V1 row: the same
+// for the same address, so a second look at the same files plans the same.
+func extraID(address string) string {
+	h := sha256.Sum256([]byte("v1 isp.links ping " + address))
+	h[6], h[8] = h[6]&0x0f|0x40, h[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", h[:4], h[4:6], h[6:8], h[8:10], h[10:16])
+}
 
 // parseCustom reads the V1 custom Ping manifest (schema 1 or 2). Invalid
 // targets are skipped and reported; receipts (V1 audit) are not imported.

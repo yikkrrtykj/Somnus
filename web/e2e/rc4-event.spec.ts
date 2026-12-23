@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { PASSWORD } from "./server";
-import { INFRA, applyConfig, call, signInAdmin } from "./monitor";
+import { DEVICE_TARGETS, INFRA, applyConfig, call, signInAdmin } from "./monitor";
 
 // RC.4 E3/G1: game servers are edited in 管理 (name, address, order) and
 // shown on the event screen in that order; the event name is the Workspace
@@ -28,16 +28,18 @@ test("game servers: five added, reordered and removed in 管理; the event scree
   await expect(page.getByTestId("config-page")).toBeVisible();
   await page.getByTestId("new-draft").click();
   const list = page.getByTestId("form-server-list");
-  // The demo's log server is only pinged: listed below, not a server.
+  // The demo's log server is written in the Ping section only: a server
+  // like any other, and removed like one.
+  await expect(list).toHaveAttribute("data-rows", "1");
+  await expect(page.getByTestId("form-server-list-0-address")).toHaveValue("192.0.2.60");
+  await page.getByTestId("form-server-list-0-remove").click();
   await expect(list).toHaveAttribute("data-rows", "0");
-  await expect(page.getByTestId("form-other-list")).toContainText("192.0.2.60");
   for (const [i, [name, ip]] of SERVERS.entries()) {
     await page.getByTestId("form-server-list-add").click();
     await page.getByTestId(`form-server-list-${i}-name`).fill(name);
     await page.getByTestId(`form-server-list-${i}-address`).fill(ip);
   }
   await expect(list).toHaveAttribute("data-rows", "5");
-  await expect(page.getByTestId("form-other-list")).toHaveAttribute("data-rows", "1");
   // Order: Chengdu moves to the top; the first row cannot move up.
   for (let k = 0; k < 4; k++) await page.getByTestId(`form-server-list-${4 - k}-up`).click();
   await expect(page.getByTestId("form-server-list-0-name")).toHaveValue("GS-Chengdu");
@@ -54,6 +56,8 @@ test("game servers: five added, reordered and removed in 管理; the event scree
   const want = ["GS-Chengdu", "GS-Shanghai", "GS-Hangzhou", "GS-Shenzhen", "GS-Beijing"];
   const cfg = (await (await page.request.get("/api/v2/workspaces/demo/config")).json()).data.config;
   expect((cfg.infra.gateways as { kind: string; name: string }[]).filter((g) => g.kind === "server").map((g) => g.name)).toEqual(want);
+  // Removed everywhere: nothing goes on being pinged without a page.
+  expect(JSON.stringify(cfg)).not.toContain("192.0.2.60");
   // No primary / backup role anywhere.
   expect(JSON.stringify(cfg.infra.gateways)).not.toMatch(/primary|backup|standby/);
 
@@ -69,6 +73,7 @@ test("game servers: five added, reordered and removed in 管理; the event scree
   const sess = await signInAdmin();
   await applyConfig(sess, (c) => {
     c.infra = INFRA;
+    c.monitor = { ...(c.monitor ?? {}), targets: DEVICE_TARGETS };
   });
   await ctx.close();
 });

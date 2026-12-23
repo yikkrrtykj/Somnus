@@ -23,10 +23,9 @@ import (
 // same targets as before. Keys do not change either (job and address), so no
 // alert or history starts again.
 //
-// Two lists stay apart on purpose. A "remote" gateway is measured by the
-// custom Ping job, which has targets of its own. And a target written only
-// in the Ping section is not put on the infrastructure screens: it is an
-// extra device to ping, nothing more.
+// A "remote" gateway stays apart on purpose: it is measured by the custom
+// Ping job, which has targets of its own (the devices added on the Ping
+// page).
 
 // Names finds the name of a device by its address ("" when unknown).
 type Names func(address string) string
@@ -68,20 +67,22 @@ func DeriveCollection(wf *collect.WorkspaceFile) {
 // infrastructure screens, because a Workspace shows only so many.
 const ReasonDevicesOverLimit = "devices_over_limit"
 
-// DeriveInfra adds the switches of the collection section and the gateways
-// of the ISP lines to the gateways of wf, which take the quality thresholds
+// DeriveInfra adds the switches of the collection section, the servers
+// written only in the monitor section and the gateways of the ISP lines to
+// the gateways of wf, which take the quality thresholds
 // of the monitor section when they have none of their own. It returns how
 // many devices are over the limit and were left out; the pre-flight says
 // so.
 func DeriveInfra(wf *infra.WorkspaceFile, collection, monitor json.RawMessage, names Names) (over int) {
-	if wf.ICMP == nil || wf.ICMP.LossPct == nil && wf.ICMP.RTTMs == nil {
-		var mw ping.WorkspaceFile
-		if len(monitor) > 0 && StrictInto(monitor, &mw) == nil && mw.LossPct != nil && mw.RTTMs != nil {
-			if wf.ICMP == nil {
-				wf.ICMP = &infra.ICMPFile{}
-			}
-			wf.ICMP.LossPct, wf.ICMP.RTTMs = mw.LossPct, mw.RTTMs
+	var mw ping.WorkspaceFile
+	if len(monitor) > 0 && StrictInto(monitor, &mw) != nil {
+		mw = ping.WorkspaceFile{} // reported by the monitor section's own check
+	}
+	if (wf.ICMP == nil || wf.ICMP.LossPct == nil && wf.ICMP.RTTMs == nil) && mw.LossPct != nil && mw.RTTMs != nil {
+		if wf.ICMP == nil {
+			wf.ICMP = &infra.ICMPFile{}
 		}
+		wf.ICMP.LossPct, wf.ICMP.RTTMs = mw.LossPct, mw.RTTMs
 	}
 	// ICMP gateways are keyed by kind and address; a switch is listed once
 	// whatever its kind.
@@ -117,6 +118,17 @@ func DeriveInfra(wf *infra.WorkspaceFile, collection, monitor json.RawMessage, n
 	}
 	for _, t := range switchTargets(collection) {
 		add(switches, infra.SwitchKind(t.Role), nameOf(names, t.Address), t.Address)
+	}
+	for _, t := range mw.Targets {
+		a, err := ping.ParseIPv4(strings.TrimSpace(t.Address))
+		if err != nil || t.Job != infra.GatewayJob("server") {
+			continue
+		}
+		name := t.Name
+		if name == "" {
+			name = nameOf(names, a.String())
+		}
+		add(switches, "server", name, a.String())
 	}
 	for _, l := range wf.ISP.Lines {
 		if a, err := ping.ParseIPv4(strings.TrimSpace(l.Gateway)); err == nil {
@@ -176,15 +188,6 @@ func DerivePings(wf *ping.WorkspaceFile, collection, infraSection json.RawMessag
 	var inf infra.WorkspaceFile
 	if len(infraSection) > 0 && StrictInto(infraSection, &inf) != nil {
 		inf = infra.WorkspaceFile{} // reported by the infra section's own check
-	}
-	servers := map[string]bool{}
-	for _, g := range inf.Gateways {
-		if g.Kind == "server" {
-			servers[strings.TrimSpace(g.Address)] = true
-		}
-	}
-	for i, t := range wf.Targets {
-		wf.Targets[i].Other = t.Job == infra.GatewayJob("server") && !servers[t.Address]
 	}
 	// The gateways carry names, so they come before the bare switches.
 	for _, g := range inf.Gateways {
