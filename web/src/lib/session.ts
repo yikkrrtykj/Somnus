@@ -63,8 +63,10 @@ export function useLogout() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => api<void>("POST", "/api/v2/auth/logout"),
-    onSettled: () => {
+    onSettled: async () => {
       setCsrf(null);
+      // An answer from before the sign-out must not bring the user back.
+      await qc.cancelQueries({ queryKey: ["session"] });
       // The session query is kept (set to null) so every observer of it
       // re-renders to the sign-in page; everything else is dropped.
       qc.setQueryData(["session"], null);
