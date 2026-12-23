@@ -498,7 +498,7 @@ const zhCN = {
       recovery_failed: "恢复失败",
     },
     stepState: { done: "完成", pending: "等待", failed: "失败", not_applicable: "不适用" },
-    stepColumns: { persisted: "已持久化", runtime_loaded: "运行时加载", published: "已发布", sampled: "已采样", verified: "已验证" },
+    stepColumns: { module: "模块", persisted: "已持久化", runtime_loaded: "运行时加载", published: "已发布", sampled: "已采样", verified: "已验证" },
     opError: {
       runtime_load_failed: "运行时加载失败",
       verification_failed: "验证失败",

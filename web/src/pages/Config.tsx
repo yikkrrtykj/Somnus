@@ -70,7 +70,8 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
   const pendingKey = `monitor.apply.${ws}`;
   const trackedKey = `monitor.op.${ws}`;
   const admin = roleFor(useSession().data, ws) === "admin";
-  const w = useCallback<Words>((key, params) => (key.startsWith("layoutName.") ? t(`proto.layouts.${key.slice(11)}` as "proto.layouts.match-5v5") : t(`config.${key}` as "config.on", { ...params, interpolation: { escapeValue: false } } as unknown as Record<string, never>)), [t]);
+  // The rules name their texts by key; TypeScript cannot follow that far.
+  const w = useCallback<Words>((key, params) => (t as unknown as Words)(key.startsWith("layoutName.") ? `proto.layouts.${key.slice(11)}` : `config.${key}`, { ...params, interpolation: { escapeValue: false } }), [t]);
 
   const active = useQuery({ queryKey: ["config", ws], queryFn: ({ signal }) => api<Active>("GET", base, undefined, signal), refetchInterval: 30_000 });
   const drafts = useQuery({ queryKey: ["drafts", ws], queryFn: ({ signal }) => api<Draft[]>("GET", `${base}/drafts`, undefined, signal) });

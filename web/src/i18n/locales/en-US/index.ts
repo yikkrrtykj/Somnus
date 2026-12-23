@@ -498,7 +498,7 @@ const enUS: Messages = {
       recovery_failed: "Recovery failed",
     },
     stepState: { done: "Done", pending: "Waiting", failed: "Failed", not_applicable: "Not applicable" },
-    stepColumns: { persisted: "Persisted", runtime_loaded: "Runtime loaded", published: "Published", sampled: "Sampled", verified: "Verified" },
+    stepColumns: { module: "Part", persisted: "Persisted", runtime_loaded: "Runtime loaded", published: "Published", sampled: "Sampled", verified: "Verified" },
     opError: {
       runtime_load_failed: "Runtime load failed",
       verification_failed: "Verification failed",
