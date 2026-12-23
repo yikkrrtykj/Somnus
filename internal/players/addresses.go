@@ -12,9 +12,15 @@ import (
 // player-ping probes: the seat keeps its address while that answers, and
 // only when it does not are the other addresses probed as candidates.
 
-// withCandidates is every player result of v, candidates included.
+// withCandidates is every player result of v, candidates included (the
+// wireless devices without a seat are none).
 func withCandidates(v *ping.View) []ping.Result {
-	c := v.Candidates()
+	var c []ping.Result
+	for _, r := range v.Candidates() {
+		if r.Team != 0 {
+			c = append(c, r)
+		}
+	}
 	if len(c) == 0 {
 		return v.Targets
 	}
