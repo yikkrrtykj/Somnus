@@ -98,6 +98,20 @@ func TestTypedCommunityServesCollectorAndExporter(t *testing.T) {
 	}
 }
 
+// A firewall of members only has no polled device: its own community comes
+// from the name the firewall page writes.
+func TestFirewallMembersUseTheFirewallsCommunity(t *testing.T) {
+	a := snmpAuthApp(t)
+	raw := typedCollection(t, a, "ev", `{"allowed_cidrs":["192.0.2.0/24"],
+		"credentials":{"v1-snmp":{"version":"2c","community":{"$secret":{"value":"switch-word"}}},
+			"v1-snmp-firewall":{"version":"2c","community":{"$secret":{"value":"wall-word"}}}},
+		"targets":[{"address":"192.0.2.1","kind":"switch","role":"core","credential":"v1-snmp","capabilities":["ifmib"]}]}`)
+	_, byWS := a.exporterAuths(map[string]wsconfig.Managed{"ev": {Collection: raw}})
+	if fw, sw := byWS["ev"].forAddress("192.0.2.12", true), byWS["ev"].forAddress("192.0.2.31", false); fw != "ev/v1-snmp-firewall" || sw != "ev/v1-snmp" {
+		t.Fatalf("firewall %q, switch %q", fw, sw)
+	}
+}
+
 // Only the switches' community is typed: a firewall whose own one is in the
 // environment stays on the exporter's own auth.
 func TestEnvironmentCommunityKeepsTheExportersAuth(t *testing.T) {
@@ -140,9 +154,9 @@ func TestExporterAuthFile(t *testing.T) {
 	if f.known["ev/sw"] {
 		t.Fatal("no target may name an auth the exporter refused")
 	}
-	// Restarted with that file in place, the exporter has it by itself.
-	if g := newExporterAuthFile(dir, f.exporter); g.apply(ctx, auths) == nil || !g.known["ev/sw"] || !g.holds(auths) || f.holds(auths) {
-		t.Fatal("the auths of the file are known after a restart, and still confirmed")
+	// Only this service restarted: the exporter still has the old ones.
+	if g := newExporterAuthFile(dir, f.exporter); g.apply(ctx, auths) == nil || g.known["ev/sw"] || g.holds(auths) {
+		t.Fatal("a file the exporter never confirmed is not trusted after a restart")
 	}
 	reloads = 1
 	status = http.StatusOK
@@ -154,6 +168,12 @@ func TestExporterAuthFile(t *testing.T) {
 	if reloads != 2 || !f.known["ev/sw"] {
 		t.Fatalf("reloads = %d, want 2; known %v", reloads, f.known)
 	}
+	// Restarted with a confirmed file, the exporter has it by itself.
+	status = http.StatusInternalServerError
+	if g := newExporterAuthFile(dir, f.exporter); g.apply(ctx, auths) == nil || !g.known["ev/sw"] || !g.holds(auths) {
+		t.Fatal("the auths of a confirmed file are known after a restart")
+	}
+	reloads, status = 2, http.StatusOK
 	st, err := os.Stat(f.path)
 	if err != nil || st.Mode().Perm() != 0o600 {
 		t.Fatalf("%v %v", st, err)

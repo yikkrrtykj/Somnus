@@ -7,8 +7,7 @@ import { Panel, StatePill, stateText } from "../ui";
 import { DataState } from "./Bigscreen";
 
 // D5 System Health on the real system_health domain (B3-9): every value
-// is read from the process; a metric V2 does not measure is "N/A" with
-// its reason, never filled in. Latency kinds stay separate (never summed).
+// is read from the process, never filled in. Latency kinds stay separate (never summed).
 
 interface Latency {
   source_lag_ms: number | null;
@@ -87,8 +86,6 @@ export function healthMetrics(b: HealthBody): HealthMetric[] {
     measured("writesFailed", failed, "count", failed ? "degraded" : "normal"),
     measured("cpu", b.process.cpu_percent, "pct"),
     measured("mem", b.process.rss_bytes, "bytes"),
-    // Not measured: N/A with the reason, never a value.
-    { id: "disk", value: null, unit: "pct", state: "unconfigured" },
   ];
 }
 
@@ -128,7 +125,7 @@ type Kind = "normal" | "abnormal" | "unconfigured" | "unavailable" | "stale";
 const kindOf = (s?: string): Kind => (s === "ok" ? "normal" : s === "disabled" ? "unconfigured" : s === "stale" ? "stale" : s === "unknown" ? "unavailable" : "abnormal");
 const kindState: Record<Kind, State> = { normal: "normal", abnormal: "critical", unconfigured: "unconfigured", unavailable: "unknown", stale: "stale" };
 
-// Internal reason codes as words; the raw code stays next to them.
+// Internal reason codes as words; the raw code is their tooltip.
 function useReasonText() {
   const { t, i18n } = useTranslation();
   return (raw?: string): string | null => {
@@ -164,10 +161,7 @@ export function HealthView({ ws }: { ws?: string }) {
   const metrics = healthMetrics(b);
   const order: Record<Kind, number> = { abnormal: 0, stale: 1, unavailable: 2, normal: 3, unconfigured: 4 };
   const comps = Object.entries(b.component_states).sort(([a, x], [c, y]) => order[kindOf(x.state)] - order[kindOf(y.state)] || a.localeCompare(c));
-  const reasons = comps.filter(([, c]) => c.state !== "ok" && c.state !== "disabled");
   const counts = comps.reduce((m, [, c]) => ((m[kindOf(c.state)] += 1), m), { normal: 0, abnormal: 0, unconfigured: 0, unavailable: 0, stale: 0 } as Record<Kind, number>);
-  const measuredM = metrics.filter((m) => m.state !== "unconfigured" || m.value !== null);
-  const notMeasured = metrics.filter((m) => m.state === "unconfigured" && m.value === null);
   return (
     <div className="grid grid-cols-1 gap-2" data-testid="view-health" data-status={view.status}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-bg-3 px-3 py-1.5">
@@ -198,19 +192,13 @@ export function HealthView({ ws }: { ws?: string }) {
               {comps.map(([id, c]) => {
                 const k = kindOf(c.state);
                 return (
-                  <tr key={id} className="border-t border-bg-3" data-testid={`health-comp-${id}`} data-state={c.state}>
+                  <tr key={id} className="border-t border-bg-3" data-testid={`health-comp-${id}`} data-state={c.state} data-reason={c.reason}>
                     <td className="py-1 pr-2 text-slate-200">{compName(id, tt, ex)}</td>
                     <td className="pr-2">
                       <span className={cn("inline-flex items-center gap-1", stateText[kindState[k]])}>{t(`proto.health.kind.${k}` as "proto.health.kind.normal")}</span>
                     </td>
                     <td className="text-slate-400">
-                      {c.reason ? (
-                        <>
-                          {reasonText(c.reason) ?? t("proto.health.code.other")} <span className="font-mono text-xs text-slate-500">{c.reason}</span>
-                        </>
-                      ) : (
-                        "—"
-                      )}
+                      {c.reason ? <span title={c.reason}>{reasonText(c.reason) ?? t("proto.health.code.other")}</span> : "—"}
                     </td>
                   </tr>
                 );
@@ -219,24 +207,6 @@ export function HealthView({ ws }: { ws?: string }) {
           </table>
         </Panel>
         <div className="grid gap-2">
-          <Panel title={t("proto.health.reasons")} testId="health-reasons" state={reasons.length ? "degraded" : undefined}>
-            {reasons.length ? (
-              <ul className="space-y-1 text-xs">
-                {reasons.map(([id, c]) => {
-                  const k = kindOf(c.state);
-                  return (
-                    <li key={id} className="flex flex-wrap items-center gap-2" data-testid={`health-reason-${id}`} data-state={c.state}>
-                      <StatePill state={kindState[k]} />
-                      <span className="text-slate-200">{compName(id, tt, ex)}</span>
-                      <span className="text-slate-400">{reasonText(c.reason) ?? t(`proto.health.reason.${k === "abnormal" ? "critical" : k === "stale" ? "stale" : "unknown"}` as "proto.health.reason.critical")}</span>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p className="text-xs text-slate-400">{t("proto.health.allNormal")}</p>
-            )}
-          </Panel>
           <Panel title={t("proto.health.latency")} testId="health-latency">
             <table className="w-full text-xs tabular-nums">
               <thead className="text-slate-400">
@@ -272,7 +242,7 @@ export function HealthView({ ws }: { ws?: string }) {
       </div>
       <Panel title={t("proto.health.resources")} testId="health-resources">
         <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6">
-          {measuredM.map((m) => {
+          {metrics.map((m) => {
             const v = show(m, i18n.language);
             return (
               <section key={m.id} className="min-w-0 border-l-2 border-bg-3 pl-2" data-testid={`health-${m.id}`} data-state={m.state}>
@@ -286,14 +256,6 @@ export function HealthView({ ws }: { ws?: string }) {
             );
           })}
         </div>
-        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-bg-3 pt-1.5 text-xs text-slate-500" aria-label={t("proto.health.notMeasured")}>
-          <li className="text-slate-400">{t("proto.health.notMeasured")}</li>
-          {notMeasured.map((m) => (
-            <li key={m.id} data-testid={`health-${m.id}`} data-state={m.state}>
-              {t(`proto.health.metric.${m.id}` as "proto.health.metric.apiP95")}: {t("proto.common.na")} · {t(`proto.health.hint.${m.id}` as "proto.health.hint.apiP95")}
-            </li>
-          ))}
-        </ul>
       </Panel>
     </div>
   );

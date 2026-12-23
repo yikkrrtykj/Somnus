@@ -33,11 +33,12 @@ test("Prometheus down: the event screen says the source is disconnected and Syst
 
     await page.goto("/#/health");
     await expect(page.getByTestId("health-comp-prometheus")).toHaveAttribute("data-state", "down", { timeout: 60_000 });
-    await expect(page.getByTestId("health-comp-prometheus")).toContainText("query_failed:");
+    await expect(page.getByTestId("health-comp-prometheus")).toHaveAttribute("data-reason", /query_failed:/);
     await expect(page.getByTestId("health-prometheus")).toHaveAttribute("data-state", "critical");
     await expect(page.getByTestId("health-comp-ping")).toHaveAttribute("data-state", "degraded");
-    await expect(page.getByTestId("health-reason-prometheus")).toBeVisible();
-    await expect(page.getByTestId("health-reasons")).not.toContainText(/全部正常|All normal/);
+    // Words on the page, the code only in the tooltip; the worst first.
+    await expect(page.getByTestId("health-comp-prometheus")).not.toContainText("query_failed");
+    await expect(page.getByTestId("health-components").locator("tbody tr").first()).not.toHaveAttribute("data-state", "ok");
   } finally {
     await setFakePromMode("normal");
   }

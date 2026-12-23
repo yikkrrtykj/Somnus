@@ -265,7 +265,7 @@ const TZ_EXAMPLE = "Asia/Shanghai";
 export function BasicsForm(p: FormProps) {
   const { t } = useTranslation();
   return (
-    <Section title={t("config.mod.basics")} note={t("config.form.basicsNote")} testId="form-basics">
+    <Section title={t("config.mod.basics")} testId="form-basics">
       <Text {...p} path={["basics", "event_name"]} label={t("config.form.eventName")} testId="form-event-name" />
       <Text {...p} path={["basics", "timezone"]} label={t("config.form.timezone")} placeholder={TZ_EXAMPLE} />
       <Choice
@@ -281,7 +281,7 @@ export function BasicsForm(p: FormProps) {
   );
 }
 
-// The entries that older configurations keep of a line or a firewall follow
+// The entries that a V1 import writes for a line or a firewall follow
 // what its page says (devices.ts).
 const following = (p: FormProps): FormProps => ({ ...p, patch: (path, value) => p.patch([], follow(p.body, setAt(p.body, path, value) as Obj)) });
 
@@ -343,7 +343,7 @@ export function FirewallForm({ community, ...form }: FormProps & { community: Re
       ) : (
         <>
           <Text {...p} path={["infra", "firewall", "name"]} label={t("config.form.name")} />
-          <Text {...p} patch={(_, vip) => form.patch([], setFirewallVIP(form.body, typeof vip === "string" ? vip.trim() : ""))} path={["infra", "firewall", "vip"]} testId="form-fw-vip" label={t("config.form.vip")} hint={t("config.form.vipHint")} />
+          <Text {...p} patch={(_, vip) => form.patch([], setFirewallVIP(form.body, typeof vip === "string" ? vip.trim() : ""))} path={["infra", "firewall", "vip"]} testId="form-fw-vip" label={t("config.form.vip")} />
           <Choice
             {...p}
             path={["infra", "firewall", "ha_mode"]}
@@ -404,7 +404,7 @@ export function RemoteOBForm(p: FormProps) {
   const used = arr(getAt(p.body, ["infra", "tunnels"])).map((x) => str(x.remote_target));
   const names = [...new Set([...remotes.map((g) => str(g.name)), ...used])].filter(Boolean);
   return (
-    <Section title={t("config.mod.remote_ob")} note={t("config.form.remoteObNote")} testId="form-remote-ob">
+    <Section title={t("config.mod.remote_ob")} testId="form-remote-ob">
       <Toggle {...p} path={["remote_ob", "enabled"]} label={t("config.form.remoteObEnabled")} testId="form-remote-ob-enabled" />
       <Table
         {...p}
@@ -441,7 +441,7 @@ export function WirelessForm(p: FormProps) {
   const { t } = useTranslation();
   const w = getAt(p.body, ["infra", "wireless"]);
   return (
-    <Section title={t("config.mod.wireless")} note={t("config.form.wirelessNote")} testId="form-wireless">
+    <Section title={t("config.mod.wireless")} testId="form-wireless">
       {!w ? (
         <button type="button" className="h-8 rounded border border-bg-3 px-2 text-xs text-slate-200 hover:bg-bg-2 sm:col-span-2" disabled={p.disabled} onClick={() => p.patch(["infra", "wireless"], { enabled: false })}>
           {t("config.form.addWireless")}
@@ -452,11 +452,6 @@ export function WirelessForm(p: FormProps) {
           <Text {...p} path={["infra", "wireless", "controller"]} label={t("config.form.controller")} />
           <Lines {...p} path={["infra", "wireless", "sites"]} label={t("config.form.sites")} rows={2} />
           <Lines {...p} path={["infra", "wireless", "ap_ranges"]} label={t("config.form.apRanges")} rows={2} />
-          {/* Production boundary: V2 AP auto target publication stays off
-              (shown, never switched on from this form). */}
-          <p className="text-xs text-slate-500 sm:col-span-2" data-testid="form-ap-publish-off">
-            {t("config.form.apPublishOff", { state: getAt(p.body, ["infra", "wireless", "publish_targets"]) === true ? t("config.form.on") : t("config.form.off") })}
-          </p>
         </>
       )}
     </Section>
@@ -481,14 +476,13 @@ export function PlayersForm(p: FormProps) {
   );
 }
 
-// Credential status: which write-only secrets are set (never their values).
+// Credential status: which secrets that a page asks for are set (never
+// their values).
 export const SECRET_PATHS: [string, Path][] = [
   ["dhcpPassword", ["diagnostics", "dhcp", "password"]],
   ["dhcpEnable", ["diagnostics", "dhcp", "enable_password"]],
   ["feishuWebhook", ["notifications", "feishu", "webhook"]],
   ["feishuSign", ["notifications", "feishu", "sign_secret"]],
-  ["librenmsToken", ["integrations", "librenms", "token"]],
-  ["unpollerPassword", ["integrations", "unpoller", "password"]],
 ];
 
 // The communities typed on the switches and firewall pages.
@@ -514,7 +508,6 @@ export function CredentialsForm({ body }: { body: Obj }) {
           </li>
         ))}
       </ul>
-      <p className="text-xs text-slate-500 sm:col-span-2">{t("config.form.accessNote")}</p>
     </Section>
   );
 }
