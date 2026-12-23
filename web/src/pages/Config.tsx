@@ -156,6 +156,9 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
         },
         bad: new Map(),
         found: discovery.data,
+        revision: active.data?.revision.revision ?? 0,
+        save: () => void save(),
+        saving: !!step,
       }
     : null;
 

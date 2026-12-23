@@ -91,11 +91,10 @@ sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone
 sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor first-admin -config /etc/monitor-v2/config.json -username admin
 ```
 
-Forgotten administrator password: create another administrator from the command line:
+Changing your own password: press your name at the top right. A forgotten one is set again on the server (read from stdin, at least 12 characters; the account is signed out everywhere):
 
 ```bash
-sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-create -config /etc/monitor-v2/config.json -username admin2
-sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-grant -config /etc/monitor-v2/config.json -username admin2 -role admin
+sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-password -config /etc/monitor-v2/config.json -username admin
 ```
 
 Change the console's listen address (restarts `monitor-v2`, keeps everything else):

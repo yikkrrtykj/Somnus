@@ -1,6 +1,7 @@
 import type { Messages } from "../zh-CN";
 
 const enUS: Messages = {
+  account: { change: "Change password", current: "Current password", next: "New password (at least {{min}} characters)", again: "New password again", short: "At least {{min}} characters.", differs: "The two are not the same.", changed: "The password is changed. This account was signed out everywhere else." },
   common: {
     oldAddress: "This address belonged to the previous system. To watch a screen, ask an administrator for the new address; it needs no account.",
     appName: "Monitor V2",
@@ -301,7 +302,8 @@ const enUS: Messages = {
     hostKeyRead: "Read the key",
     hostKeyTrust: "This is the one",
     tryLogin: "Try the login",
-    applyFirst: "Works after save and apply.",
+    saveAndTry: "Save, apply and try the login",
+    loginWait: "The switch takes one login every 30 seconds; trying again in {{n}} s.",
     loginOk: "The login works",
     unifiNote: "A read-only account",
     sitesLabel: "Sites, with commas",
@@ -591,6 +593,8 @@ const enUS: Messages = {
       network: "Network error",
     },
     reason: {
+      password_wrong: "The current password is wrong",
+      password_too_short: "The new password is too short: at least {{min}} characters",
       secret_plaintext: "Credential fields {{paths}} hold plain values and were not saved: enter them in the module's password fields",
       csrf_invalid: "Your session expired or was refreshed elsewhere: sign in again",
       config_revision_conflict: "A newer revision exists. Review the changes and save again.",

@@ -1,10 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { KeyRound } from "lucide-react";
 import { ErrorText } from "@/components/ErrorText";
 import { FeishuNotice, FeishuTest } from "@/components/FeishuSending";
-import { api, type Workspace } from "@/lib/api";
+import { ApiError, api, type Workspace } from "@/lib/api";
 import { roleFor, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { useDHCPActions } from "@/live/diagnostics";
@@ -568,9 +568,50 @@ export function SwitchPage() {
   );
 }
 
+// One press saves, applies and tries the login. The switch takes one login
+// every 30 seconds (reading its host key is one), so a try that comes too
+// early is made again by itself instead of being an error.
+function useLoginTest(test: ReturnType<typeof useDHCPActions>["test"], ready: boolean) {
+  const { revision, save } = useForm();
+  const [after, setAfter] = useState<number | null>(null);
+  const [wait, setWait] = useState(0);
+  const again = useRef(0);
+  const { mutate } = test;
+  useEffect(() => {
+    if (after === null || !ready || revision <= after) return;
+    setAfter(null);
+    mutate();
+  }, [after, ready, revision, mutate]);
+  useEffect(() => {
+    const e = test.error;
+    if (!(e instanceof ApiError) || again.current >= 3) return;
+    const s = e.reason === "dhcp_rate_limited" ? Number(e.params?.retry_after_seconds) || 30 : e.reason === "dhcp_busy" ? 5 : 0;
+    if (!s) return;
+    again.current++;
+    setWait(s);
+  }, [test.error]);
+  useEffect(() => {
+    if (!wait) return;
+    const id = window.setTimeout(() => {
+      setWait(wait - 1);
+      if (wait === 1) mutate();
+    }, 1000);
+    return () => window.clearTimeout(id);
+  }, [wait, mutate]);
+  return {
+    wait,
+    start: () => {
+      again.current = 0;
+      if (ready) return mutate();
+      setAfter(revision);
+      save();
+    },
+  };
+}
+
 function DHCPPart() {
   const { t } = useTranslation();
-  const { ws, body, applied, set, patch, secrets } = useForm();
+  const { ws, body, applied, set, patch, secrets, saving } = useForm();
   const act = useDHCPActions(ws);
   const at = ["diagnostics", "dhcp"];
   const saved = getAt(body, at);
@@ -584,6 +625,7 @@ function DHCPPart() {
     else change({ kind: k, url: undefined, port: undefined, address: str(d.address) || cores(body)[0], ...(k === "cisco_telnet" ? { ssh_host_key: undefined, ssh_legacy_algorithms: undefined } : {}) });
   };
   const ready = kind !== "" && same(getAt(applied, at), saved) && !secrets.dhcp && !secrets.dhcpEnable;
+  const login = useLoginTest(act.test, ready);
   const probed = act.probeHostKey.data;
   const keyBox = (
     <div className="space-y-2" data-testid="cfg-hostkey">
@@ -643,11 +685,16 @@ function DHCPPart() {
       ) : null}
       {cisco ? (
         <div className="space-y-1">
-          <button type="button" className={button} disabled={!ready || act.test.isPending} onClick={() => act.test.mutate()} data-testid="cfg-dhcp-test">
-            {t("config.tryLogin")}
+          <button type="button" className={button} disabled={act.test.isPending || login.wait > 0 || saving} onClick={login.start} data-testid="cfg-dhcp-test">
+            {t(ready ? "config.tryLogin" : "config.saveAndTry")}
           </button>
-          {ready ? null : <p className="text-xs text-slate-400">{t("config.applyFirst")}</p>}
-          <ErrorText error={act.test.error} />
+          {login.wait > 0 ? (
+            <p className="text-xs text-slate-400" data-testid="cfg-dhcp-wait">
+              {t("config.loginWait", { n: login.wait })}
+            </p>
+          ) : (
+            <ErrorText error={act.test.error} />
+          )}
           {act.test.data ? (
             <p className="text-sm text-state-normal" data-testid="cfg-dhcp-test-ok">
               {t("config.loginOk")}

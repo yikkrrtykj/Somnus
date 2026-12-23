@@ -91,11 +91,10 @@ sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone
 sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor first-admin -config /etc/monitor-v2/config.json -username admin
 ```
 
-管理员密码忘了，用命令行另建一个管理员：
+改自己的密码：登录后点右上角的用户名。忘了密码，在服务器上重设（新密码从标准输入读取，至少 12 个字符；这个账号会在所有地方退出）：
 
 ```bash
-sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-create -config /etc/monitor-v2/config.json -username admin2
-sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-grant -config /etc/monitor-v2/config.json -username admin2 -role admin
+sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-password -config /etc/monitor-v2/config.json -username admin
 ```
 
 更改网页的监听地址（会重启 `monitor-v2`，其他配置不变）：

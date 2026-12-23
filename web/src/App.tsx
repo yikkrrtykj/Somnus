@@ -6,6 +6,7 @@ import { api, type Preferences, type Workspace } from "@/lib/api";
 import { screenWorkspace } from "@/lib/screen";
 import { roleFor, useLogout, usePreferences, useSession, useSetPreferences } from "@/lib/session";
 import { LANGUAGES, isLanguage, type Language } from "@/i18n";
+import { Account } from "@/components/Account";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
@@ -317,9 +318,7 @@ function Shell() {
                   <Badge testId="role-badge">{t(`common.roles.${role}` as "common.roles.viewer")}</Badge>
                 </span>
               ) : null}
-              <span className="hidden text-xs text-slate-400 md:inline" data-testid="signed-in">
-                {t("common.signedInAs", { name: session.data?.username ?? "" })}
-              </span>
+              <Account name={session.data?.username ?? ""} />
               <Button size="sm" variant="ghost" data-testid="logout" onClick={guarded(() => logout.mutate())} aria-label={t("common.signOut")}>
                 <LogOut className="h-3.5 w-3.5" aria-hidden />
                 <span className="hidden lg:inline">{t("common.signOut")}</span>

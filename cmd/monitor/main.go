@@ -40,6 +40,7 @@ commands:
   migrate          apply schema migrations and print the schema version
   schema-check     inspect database schema read-only without modifying files
   user-create      create a user (password read from stdin)
+  user-password    set the password of a user (read from stdin; ends its sessions)
   user-grant       grant admin, or operator/viewer on a workspace
   admin-status     print how many enabled administrators exist
   first-admin      create the first administrator (password read from stdin)
@@ -166,10 +167,13 @@ func run(ctx context.Context, command string, args []string, stdin io.Reader, st
 			return err
 		}
 		return json.NewEncoder(stdout).Encode(map[string]int{"admins": n})
-	case "user-create", "first-admin":
+	case "user-create", "first-admin", "user-password":
 		password, err := bufio.NewReader(io.LimitReader(stdin, 2048)).ReadString('\n')
 		if err != nil && !errors.Is(err, io.EOF) {
 			return err
+		}
+		if command == "user-password" {
+			return a.Auth.ResetPassword(ctx, "cli", strings.ToLower(*username), strings.TrimRight(password, "\r\n"))
 		}
 		create := a.Auth.CreateUser
 		if command == "first-admin" {
@@ -327,6 +331,7 @@ var commandModes = map[string]app.Mode{
 	"serve":               app.ModeServe,
 	"migrate":             app.ModeMigrate,
 	"user-create":         app.ModeOnline,
+	"user-password":       app.ModeOnline,
 	"admin-status":        app.ModeOnline,
 	"first-admin":         app.ModeOnline,
 	"user-grant":          app.ModeOnline,

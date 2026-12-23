@@ -1,6 +1,7 @@
 // zh-CN is the source language: its shape defines the typed keys; en-US
 // must provide exactly the same keys (compile-time and scripts/check-i18n).
 const zhCN = {
+  account: { change: "修改密码", current: "现在的密码", next: "新密码（至少 {{min}} 个字）", again: "新密码再填一次", short: "至少 {{min}} 个字。", differs: "两次填的不一样。", changed: "密码改好了。这个账号在别的电脑上都已退出。" },
   common: {
     oldAddress: "这是旧系统的网址，已经换了。只想看大屏的话，请找管理员要新的地址，不用账号就能打开。",
     appName: "Monitor V2",
@@ -301,7 +302,8 @@ const zhCN = {
     hostKeyRead: "读取密钥",
     hostKeyTrust: "就是这台",
     tryLogin: "试一下能不能登录",
-    applyFirst: "保存并应用以后才能试。",
+    saveAndTry: "保存、应用并试一下登录",
+    loginWait: "交换机 30 秒只能登录一次，{{n}} 秒后自动再试。",
     loginOk: "能登录",
     unifiNote: "填一个只读账号",
     sitesLabel: "站点，多个用逗号分开",
@@ -591,6 +593,8 @@ const zhCN = {
       network: "网络错误",
     },
     reason: {
+      password_wrong: "现在的密码不对",
+      password_too_short: "新密码太短，至少 {{min}} 个字",
       secret_plaintext: "凭据字段 {{paths}} 填写了明文，已拒绝保存：请在对应模块的密码框中填写",
       csrf_invalid: "登录会话已失效或在别处刷新，请重新登录后再操作",
       config_revision_conflict: "配置已有新版本，请查看变更后重新保存",
