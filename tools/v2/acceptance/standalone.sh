@@ -55,6 +55,12 @@ BIN=/opt/monitor-v2/current/bin
 UNITS=(monitor-v2-blackbox monitor-v2-snmp-exporter monitor-v2-prometheus monitor-v2)
 SIM="$(mktemp -d /tmp/monitor-v2-acc-sim.XXXXXX)"
 PIDS=()
+# The console is used the way the venue does: by the server's own address,
+# not localhost.
+LAN_IP="$(ip -4 -o addr show scope global up | awk '$2 !~ /^(docker|br-|veth)/ { sub(/\/.*/, "", $4); print $4; exit }')"
+[ -n "$LAN_IP" ] || { printf 'no LAN address on this machine\n' >&2; exit 2; }
+WEB="http://${LAN_IP}:8088"
+WEB_LOCAL="http://127.0.0.1:8088"
 
 log() { printf '[acceptance] %s\n' "$*"; }
 rec() { # rec CHECK OK(0/1) EVIDENCE_JSON
@@ -89,7 +95,7 @@ cleanup() {
 trap cleanup EXIT
 
 drv() { # drv PHASE
-  ACC_BASE=http://127.0.0.1:8080 ACC_PROM=http://127.0.0.1:19090 ACC_WS=acc ACC_ETC="$ETC" \
+  ACC_BASE="$WEB" ACC_PROM=http://127.0.0.1:19090 ACC_WS=acc ACC_ETC="$ETC" \
     ACC_PASSWORD_FILE="${WORK}/admin.pw" ACC_REPORT="$REPORT" ACC_WEB="${repo}/web" ACC_SHOTS="$SHOTS" \
     ACC_FW=127.0.0.1 ACC_CORE=127.0.0.12 ACC_CORE_PORT=1161 \
     runuser -u "$DRV_USER" -- env "HOME=${DRV_HOME}" node "${here}/standalone.mjs" "$1"
@@ -100,7 +106,7 @@ wait_ready() { # every unit active and every endpoint ready
   for u in "${UNITS[@]}"; do
     systemctl is-active --quiet "$u" || { rec "systemd.${u}.active" 0 "$(jstr "$(systemctl is-active "$u" || true)")"; }
   done
-  for url in http://127.0.0.1:19115/-/healthy http://127.0.0.1:19116/-/healthy http://127.0.0.1:19090/-/ready http://127.0.0.1:8080/readyz; do
+  for url in http://127.0.0.1:19115/-/healthy http://127.0.0.1:19116/-/healthy http://127.0.0.1:19090/-/ready "${WEB}/readyz"; do
     for _ in $(seq 1 60); do curl -fsS -o /dev/null "$url" && break; sleep 1; done
     curl -fsS -o /dev/null "$url" || rec "ready ${url}" 0 '"not ready"'
   done
@@ -176,6 +182,20 @@ bash "${PKG}/deploy/install.sh" --mode standalone 2>&1 | tee "${WORK}/install.lo
 grep -q "install-done version=${VERSION} mode=standalone schema=.* readiness=verified notifications_enabled=false" "${WORK}/install.log" ||
   rec install.readiness_verified 0 "$(jstr "$(tail -3 "${WORK}/install.log")")"
 rec install.readiness_verified 1 "$(jstr "$(grep install-done "${WORK}/install.log")")"
+if grep -q '"listen": "127.0.0.1:' "${ETC}/config.json"; then
+  # A package from before the LAN default (rc4-upgrade.yml): its address is
+  # kept by the upgrade below.
+  WEB="http://$(sed -n 's/.*"listen": "\([^"]*\)".*/\1/p' "${ETC}/config.json")"
+  WEB_LOCAL="$WEB"
+else
+  grep -qF "$WEB" "${WORK}/install.log" || rec install.prints_address 0 "$(jstr "$(tail -12 "${WORK}/install.log")")"
+  curl -fsS -o /dev/null "${WEB}/readyz" || rec install.lan_address 0 "$(jstr "$LAN_IP")"
+  [ "$(curl -s -o /dev/null -w '%{http_code}' "${WEB}/api/v2/workspaces")" = 401 ] || rec install.lan_needs_sign_in 0 '"not 401"'
+  for port in 19090 19115 19116; do
+    if curl -s -m 3 -o /dev/null "http://${LAN_IP}:${port}/"; then rec "install.port_${port}_loopback_only" 0 '"reachable on the LAN address"'; fi
+  done
+  rec install.lan_address 1 "$(jstr "${WEB} answers and needs sign-in; 19090/19115/19116 only on loopback")"
+fi
 if [ "$CUT" = 1 ]; then
   if runuser -u monitor-v2 -- curl -sS -m 8 -o /dev/null https://github.com 2>/dev/null; then rec offline.service_user_blocked 0 '"reachable"'; fi
   rec offline.service_user_blocked 1 '"monitor-v2 cannot reach github.com"'
@@ -202,8 +222,12 @@ chmod 600 "${ETC}/snmp/community-fw" "${ETC}/snmp/community-core"
 systemctl restart monitor-v2-snmp-exporter
 head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n' >"${WORK}/admin.pw"
 chmod 644 "${WORK}/admin.pw"
-runuser -u monitor-v2 -- "${BIN}/monitor" user-create -config "${ETC}/config.json" -username admin <"${WORK}/admin.pw" >/dev/null
-runuser -u monitor-v2 -- "${BIN}/monitor" user-grant -config "${ETC}/config.json" -username admin -role admin
+if [[ "$("${BIN}/monitor" 2>&1 || true)" == *first-admin* ]]; then
+  runuser -u monitor-v2 -- "${BIN}/monitor" first-admin -config "${ETC}/config.json" -username admin <"${WORK}/admin.pw" >/dev/null
+else
+  runuser -u monitor-v2 -- "${BIN}/monitor" user-create -config "${ETC}/config.json" -username admin <"${WORK}/admin.pw" >/dev/null
+  runuser -u monitor-v2 -- "${BIN}/monitor" user-grant -config "${ETC}/config.json" -username admin -role admin
+fi
 wait_ready
 
 # ---------------------------------------------------------------- monitor
@@ -234,7 +258,7 @@ EXPECT_DOWN="firewall-snmp/127.0.0.2,infra-fw-ha-snmp/fw-a,infra-fw-snmp/fw-a,in
 # The soak starts right after a cold start: heap and RSS fill for about
 # four minutes (measured), so the resource baseline is taken after a 5m
 # warm-up; a shorter warm-up reports the fill as growth.
-"${BIN}/v2soak" -mode standalone -expect-down "$EXPECT_DOWN" -url http://127.0.0.1:8080 -pid "$MAINPID" -data-dir "$DATA" -workspace acc \
+"${BIN}/v2soak" -mode standalone -expect-down "$EXPECT_DOWN" -url "$WEB_LOCAL" -pid "$MAINPID" -data-dir "$DATA" -workspace acc \
   -username admin -password-file "${WORK}/admin.pw" -prom-url http://127.0.0.1:19090 -config "${ETC}/config.json" \
   -binary-version "$("${BIN}/monitor" version)" -duration "$SOAK" -require "$SOAK" -interval 5s -warmup "$SOAK_WARMUP" \
   -out "${WORK}/soak" 2>&1 | tee "${WORK}/soak.log"

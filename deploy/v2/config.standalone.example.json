@@ -1,6 +1,6 @@
 {
   "deploy_mode": "standalone",
-  "listen": "127.0.0.1:8080",
+  "listen": "0.0.0.0:8088",
   "data_dir": "/var/lib/monitor-v2",
   "shadow_mode": false,
   "notifications_enabled": false,

@@ -1,5 +1,5 @@
 [Unit]
-Description=Monitor V2 (loopback service)
+Description=Monitor V2 web console and API
 Documentation=file://@PREFIX@/current/docs/
 After=network-online.target monitor-v2-prometheus.service
 Wants=network-online.target

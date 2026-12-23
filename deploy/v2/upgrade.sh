@@ -166,7 +166,7 @@ restore_old() {
 
 main() {
   local etc cfg cur_link old_rel old_ver mode new_ver new_rel old_schema new_schema new_max old_max
-  local backup_json backup_dir stage
+  local backup_json backup_dir stage want_listen
 
   parse_common "$@"
   if [ "${#REST[@]}" -gt 0 ]; then
@@ -194,6 +194,17 @@ main() {
 
   mode="$(installed_deploy_mode)"
   load_installed_listens
+  # The installed address is kept unless --listen names another one.
+  want_listen="$LISTEN"
+  if [ -n "$want_listen" ]; then
+    check_listen "$mode" "$want_listen"
+    if [ "$want_listen" = "$(effective_listen)" ]; then
+      want_listen=""
+    elif [ "$(listen_port "$want_listen")" != "$(listen_port "$(effective_listen)")" ]; then
+      require_free_port "$want_listen"
+    fi
+  fi
+  LISTEN="$(effective_listen)"
   if [ -n "$DEPLOY_MODE" ] && [ "$DEPLOY_MODE" != "$mode" ]; then
     die "installed deploy mode is ${mode}, refusing upgrade with --mode ${DEPLOY_MODE}"
   fi
@@ -254,6 +265,12 @@ main() {
     apply_standalone_etc "$stage"
     journal_phase config_applied
   fi
+  if [ -n "$want_listen" ]; then
+    # The old address is in the snapshot of ${old_ver}: a failed upgrade and
+    # a rollback return to it.
+    set_config_listen "$cfg" "$want_listen"
+    record "listen changed to ${want_listen}"
+  fi
   refresh_units "$new_rel" "$mode"
 
   if ! (start_services "$mode" && wait_ready 90); then
@@ -268,6 +285,7 @@ main() {
 
   journal_end
   record "upgrade-done version=${new_ver} mode=${mode} schema=${old_schema}->${new_schema} readiness=${READINESS} backup=${backup_dir}"
+  print_open_hint
 }
 
 main "$@"

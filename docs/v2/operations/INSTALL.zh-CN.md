@@ -21,7 +21,11 @@ V2 支持两种明确部署模式：
 
 - Linux `amd64` 或 `arm64`，`systemd`、`bash`、`sha256sum`、`flock`、`runuser`、`useradd`、`curl`。`iperf3` 已随包内置（Standalone 与 Shadow 均安装到 `bin/`），无需系统包。
 - 安装阶段完全离线，不访问外网。
-- V2 与 Standalone 组件全部只绑定回环地址（默认：Monitor `127.0.0.1:8080`，Prometheus `127.0.0.1:19090`，Blackbox `127.0.0.1:19115`，SNMP Exporter `127.0.0.1:19116`）；浏览器通过 SSH 隧道或受控本机反向代理访问。
+- 网页（监听地址 `listen`）：
+  - **Standalone** 新装默认 `0.0.0.0:8088`，现场电脑和大屏直接打开 `http://服务器IP:8088`，和 V1 同一个端口，要登录。V1 还在同一台服务器上运行时端口会冲突，安装脚本会先检查并停下。
+  - **Shadow** 只允许回环地址（默认 `127.0.0.1:8080`），通过 SSH 隧道访问。
+- Prometheus（`127.0.0.1:19090`）、Blackbox（`127.0.0.1:19115`）、SNMP Exporter（`127.0.0.1:19116`）在两种模式下都只绑定回环地址，别的电脑连不上。
+- 网页是 http，不加密：同一网络里能抓包的人可以看到密码和会话。只在现场内网使用，不要把 8088 端口发布到公网；远程访问走 VPN。系统防火墙开着时要放行该端口，安装脚本会打印命令但不会代为修改。
 
 ### 2.1 Shadow 跨服务器只读数据接入
 
@@ -62,7 +66,9 @@ sudo ./deploy/install.sh --mode standalone
 5. 仅当配置不存在时生成初始配置：
    - **Standalone**：`/etc/monitor-v2/config.json`（`deploy_mode: "standalone"`, `shadow_mode: false`, `notifications_enabled: false`, 回环 Prometheus `http://127.0.0.1:19090` 与独立 target 目录 `/var/lib/monitor-v2/targets/{custom,players,infra,snmp}`，**AP 自动发布保持关闭**）；同时生成 `monitor.json`、`infra.json`、`prometheus/prometheus.yml`、`prometheus/monitor-v2.rules.yml`、`blackbox/config.yml`、`snmp/{upstream.yml,modules.yml,auth.yml}`（`auth.yml` 权限 `0600`），并用 `promtool check rules/config`、`blackbox_exporter --config.check`、`snmp_exporter --dry-run` 做静态校验。
    - **Shadow**：`/etc/monitor-v2/config.json`（`deploy_mode: "shadow"`, `shadow_mode: true`, `notifications_enabled: false`）与 `/etc/monitor-v2/v2-scrape.env`。
-6. 在服务停止状态下执行数据库迁移与只读 `monitor schema-check`，安装 systemd 单元（Standalone 含 4 个单元），确认回环就绪，并记录至 `/var/lib/monitor-v2/deploy.log`。
+6. 在服务停止状态下执行数据库迁移与只读 `monitor schema-check`，安装 systemd 单元（Standalone 含 4 个单元），确认就绪，并记录至 `/var/lib/monitor-v2/deploy.log`。
+7. 还没有管理员时，在终端里提示创建 `admin`：自己输密码（至少 12 位），或直接回车自动生成一个，只显示这一次，不写入任何文件或日志。没有默认密码。
+8. 打印要打开的网址。
 
 > 注意：Standalone 新装默认使用占位 SNMP community（`/etc/monitor-v2/snmp/auth.yml` 中的 `CHANGE_ME_SNMP_COMMUNITY`）且 `notifications_enabled` 为 `false`；启用真实设备 SNMP 采集或飞书外发前必须按需完成修改。
 
@@ -75,11 +81,27 @@ Standalone 首次接入设备（不需要任何生产切换授权，2 秒采样�
 
 常用选项：`--mode standalone|shadow`、`--prefix`、`--etc`、`--data`、`--listen`、`--prom-listen`、`--blackbox-listen`、`--snmp-listen`、`--dry-run`。
 
-创建首个管理员（密码从标准输入读取）：
+安装时没在终端里（例如自动化脚本）就不会提示创建管理员，之后用下面任一方式补上：
 
 ```bash
-sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-create -config /etc/monitor-v2/config.json -username admin
-sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-grant -config /etc/monitor-v2/config.json -username admin -role admin
+# 再运行一次安装脚本，会提示创建（已装好的内容不变）：
+sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone
+
+# 或者直接创建（密码从标准输入读取；已有管理员时拒绝）：
+sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor first-admin -config /etc/monitor-v2/config.json -username admin
+```
+
+管理员密码忘了，用命令行另建一个管理员：
+
+```bash
+sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-create -config /etc/monitor-v2/config.json -username admin2
+sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-grant -config /etc/monitor-v2/config.json -username admin2 -role admin
+```
+
+更改网页的监听地址（会重启 `monitor-v2`，其他配置不变）：
+
+```bash
+sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone --listen 0.0.0.0:8088
 ```
 
 ## 4. 配置要点
@@ -88,6 +110,9 @@ sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-grant -config /etc/m
 
 | 字段 | 说明 |
 | --- | --- |
+| `listen` | 网页的 `IP:端口`。Standalone 新装为 `0.0.0.0:8088`（服务器的所有地址），也可以只写一个网卡的地址；Shadow 只接受回环地址，否则拒绝启动。 |
+| `allowed_hosts` | 默认空：只接受用 IP 或 `localhost` 打开。要用域名打开，就把域名和仍要使用的 IP 都写进来。 |
+| `secure_cookies` | 默认 `false`。只有前面有 https 反向代理时才设 `true`；直接用 http 打开时设了会登录不上。 |
 | `deploy_mode` | `"shadow"` 或 `"standalone"`。必须与 `shadow_mode` 一致；`shadow` 要求 `shadow_mode: true`，`standalone` 要求 `shadow_mode: false`。 |
 | `shadow_mode` | Shadow 硬禁令：通知仅记录为 `suppressed_shadow`，进程不执行外部飞书发送，禁止写入 V1 目标目录，且关闭 Standalone 目标发布目录。 |
 | `notifications_enabled` | 默认 `false`。即使在 Standalone 模式下，未显式设为 `true` 前不会真实外发飞书消息（投递记录为 `suppressed_disabled`）。 |
@@ -172,6 +197,7 @@ sudo ./deploy/upgrade.sh
 
 1. **停服前只读校验与在线备份**：用新版二进制只读运行 `monitor schema-check` 验证可兼容（绝不提前建库、WAL 或 SHM），接着在线创建并校验加密备份。任何失败均不停止运行中的服务。
 2. 停止服务（Standalone 按先 Prometheus 后 Exporter 顺序），迁移数据库并校验新 schema 与规则，更新单元并按配置中真实的 `effective_listen` 轮询 `/readyz`。
+3. 升级不改网页的监听地址：老版本装的仍只有服务器自己能打开，升级结束会打印放开的命令。也可以升级时一起改：`sudo ./deploy/upgrade.sh --listen 0.0.0.0:8088`。升级失败或回滚到老版本时恢复成老版本的地址。
 
 分级回滚：
 
@@ -204,7 +230,7 @@ sudo /opt/monitor-v2/current/deploy/uninstall.sh --purge-data --backup <数据�
 # Standalone 示例（推荐从环境变量/文件提供监控口令以同时核验 /live、SSE /stream 与 Prometheus）：
 MONITOR_SOAK_PASS='...' /opt/monitor-v2/current/bin/v2soak \
   -mode standalone \
-  -url http://127.0.0.1:8080 \
+  -url http://127.0.0.1:8088 \
   -prom-url http://127.0.0.1:19090 \
   -config /etc/monitor-v2/config.json \
   -data-dir /var/lib/monitor-v2 \
@@ -234,5 +260,6 @@ MONITOR_SOAK_PASS='...' /opt/monitor-v2/current/bin/v2soak \
 
 - 只读 schema 检查（不触碰 WAL/SHM）：`/opt/monitor-v2/current/bin/monitor schema-check -config /etc/monitor-v2/config.json`
 - 服务状态与日志：`journalctl -u monitor-v2 -u monitor-v2-prometheus -u monitor-v2-blackbox -u monitor-v2-snmp-exporter`
-- 本地就绪检查：`curl -s http://127.0.0.1:8080/readyz`
+- 本地就绪检查：`curl -s http://127.0.0.1:8088/readyz`（Shadow 为 `8080`）
+- 服务器上能打开、别的电脑打不开：先看系统防火墙有没有放行 8088，再看 `config.json` 的 `listen` 是不是 `127.0.0.1`
 - 恢复与 WAL：`monitor recovery-status` / `monitor wal-status` / `/var/lib/monitor-v2/deploy.log`

@@ -71,6 +71,47 @@ func TestValidationRejectsUnsafeOrInvalidValues(t *testing.T) {
 	}
 }
 
+// Standalone serves the venue LAN by the server's IP; shadow mode, which
+// shares a host with V1, stays on loopback whichever way it is selected.
+// Prometheus stays on loopback in both.
+func TestListenBeyondLoopbackIsStandaloneOnly(t *testing.T) {
+	for _, listen := range []string{"0.0.0.0:8088", "192.168.1.20:8088", "[::]:8088", "127.0.0.1:8080"} {
+		cfg, err := Load(write(t, `{"data_dir": "/d", "deploy_mode": "standalone", "shadow_mode": false, "listen": "`+listen+`"}`), nil)
+		if err != nil || cfg.Listen != listen {
+			t.Errorf("standalone %s: %v", listen, err)
+		}
+	}
+	for name, body := range map[string]string{
+		"shadow":              `{"data_dir": "/d", "deploy_mode": "shadow", "listen": "0.0.0.0:8088"}`,
+		"shadow by default":   `{"data_dir": "/d", "listen": "192.168.1.20:8088"}`,
+		"shadow, all of IPv6": `{"data_dir": "/d", "listen": "[::]:8088"}`,
+	} {
+		if _, err := Load(write(t, body), nil); err == nil || !strings.Contains(err.Error(), "shadow mode") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	const standalone = `"data_dir": "/d", "deploy_mode": "standalone", "shadow_mode": false`
+	for name, body := range map[string]string{
+		"host name":      `{` + standalone + `, "listen": "monitor.local:8088"}`,
+		"no address":     `{` + standalone + `, "listen": ":8088"}`,
+		"multicast":      `{` + standalone + `, "listen": "224.0.0.1:8088"}`,
+		"lan prometheus": `{` + standalone + `, "listen": "0.0.0.0:8088", "prometheus_url": "http://192.168.1.20:19090"}`,
+	} {
+		if _, err := Load(write(t, body), nil); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	// The environment override goes through the same check.
+	if _, err := Load(write(t, `{"data_dir": "/d"}`), func(k string) string {
+		if k == "MONITOR_LISTEN" {
+			return "0.0.0.0:8088"
+		}
+		return ""
+	}); err == nil {
+		t.Error("MONITOR_LISTEN opened a shadow instance to the LAN")
+	}
+}
+
 func TestShadowModeHardBan(t *testing.T) {
 	base := `"data_dir": "/var/lib/monitor-v2", "prometheus_url": "http://127.0.0.1:9090"`
 	for name, body := range map[string]string{

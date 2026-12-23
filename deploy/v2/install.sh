@@ -26,11 +26,72 @@ render_standalone_config() {
   esc_listen="$(sed_escape "$LISTEN")"
   esc_prom="$(sed_escape "$PROM_LISTEN")"
   sed \
-    -e "s|\"127.0.0.1:8080\"|\"${esc_listen}\"|g" \
+    -e "s|\"0.0.0.0:8088\"|\"${esc_listen}\"|g" \
     -e "s|\"http://127.0.0.1:19090\"|\"http://${esc_prom}\"|g" \
     -e "s|\": \"/etc/monitor-v2|\": \"${esc_etc}|g" \
     -e "s|\": \"/var/lib/monitor-v2|\": \"${esc_data}|g" \
     "$src" >"$dst"
+}
+
+# setup_first_admin creates the first administrator while none exists. The
+# password is typed by the operator, or random and shown once: there is no
+# default password, and it is never written to a log or a file.
+setup_first_admin() {
+  local cfg out admins
+  cfg="$1"
+  [ "$DRY_RUN" = "0" ] || return 0
+  out="$(monitor_cmd admin-status -config "$cfg")" || {
+    log "WARNING: cannot tell whether an administrator exists; see the manual to create one"
+    return 0
+  }
+  admins="$(json_int_from_text "$out" "admins" || true)"
+  [ "$admins" = "0" ] || return 0
+  # Everything below talks to the terminal itself, so a piped or logged
+  # stdout never catches the password.
+  if [ ! -t 0 ] || ! { : >/dev/tty; } 2>/dev/null; then
+    printf '\n[monitor-v2] 还没有管理员。在终端里再运行一次就会提示创建 / No administrator yet, run this in a terminal to create one:\n'
+    printf '    sudo %s/current/deploy/install.sh --mode %s\n' "$(p "$PREFIX")" "$(installed_deploy_mode)"
+    return 0
+  fi
+  if ask_first_admin "$cfg" >/dev/tty; then
+    record "first administrator created"
+  else
+    log "WARNING: no administrator was created; run install.sh again to retry"
+  fi
+}
+
+ask_first_admin() {
+  local cfg pw again generated
+  cfg="$1"
+  printf '\n[monitor-v2] 创建管理员 admin / Create the administrator "admin"\n'
+  for _ in 1 2 3; do
+    generated=0
+    printf '    密码（至少 12 位，直接回车就自动生成） / Password (12+ characters, Enter to generate): '
+    IFS= read -rs pw || return 1
+    printf '\n'
+    if [ -z "$pw" ]; then
+      generated=1
+      pw="$(od -An -N8 -tx2 /dev/urandom | tr -s ' ' '-' | tr -d '\n')"
+      pw="${pw#-}"
+    else
+      printf '    再输一次 / Again: '
+      IFS= read -rs again || return 1
+      printf '\n'
+      if [ "$pw" != "$again" ]; then
+        printf '    两次不一样，重新输 / The passwords differ.\n'
+        continue
+      fi
+    fi
+    if printf '%s\n' "$pw" | monitor_cmd first-admin -config "$cfg" -username admin >/dev/null; then
+      printf '[monitor-v2] 管理员已创建 / Administrator created: admin\n'
+      if [ "$generated" = "1" ]; then
+        printf '    密码 / Password: %s\n' "$pw"
+        printf '    只显示这一次，请记下来 / Shown only once, write it down.\n'
+      fi
+      return 0
+    fi
+  done
+  return 1
 }
 
 ensure_service_user() {
@@ -140,6 +201,7 @@ install_units() {
 
 main() {
   local mode ver etc data cfg prom_cfg rules_cfg bb_cfg snmp_mod snmp_auth scrape_env max_schema db_schema
+  local want_listen restart_main
 
   parse_common "$@"
   if [ "${#REST[@]}" -gt 0 ]; then
@@ -155,6 +217,24 @@ main() {
 
   acquire_deploy_lock
   check_journal install
+
+  # An existing configuration keeps its address unless --listen names one.
+  want_listen="$LISTEN"
+  restart_main=0
+  if [ -f "$(config_path)" ]; then
+    if [ -n "$want_listen" ]; then
+      check_listen "$(installed_deploy_mode)" "$want_listen"
+      [ "$want_listen" != "$(effective_listen)" ] || want_listen=""
+    fi
+    LISTEN="${want_listen:-$(effective_listen)}"
+  else
+    LISTEN="${want_listen:-$(default_listen "$mode")}"
+    check_listen "$mode" "$LISTEN"
+    want_listen=""
+  fi
+  if ! service_active || { [ -n "$want_listen" ] && [ "$(listen_port "$LISTEN")" != "$(listen_port "$(effective_listen)")" ]; }; then
+    require_free_port "$LISTEN"
+  fi
   ensure_service_user
 
   ver="$(package_version "$PKG")"
@@ -192,6 +272,10 @@ main() {
         render_shadow_config "$(pkg_asset "$PKG" "config.example.json")" "$cfg"
       fi
       chmod 0640 "$cfg"
+    elif [ -n "$want_listen" ]; then
+      set_config_listen "$cfg" "$want_listen"
+      restart_main=1
+      record "listen changed to ${want_listen}"
     fi
 
     scrape_env="${etc}/v2-scrape.env"
@@ -286,11 +370,16 @@ main() {
     wait_http_url "http://${SNMP_LISTEN}/-/healthy" 30
     wait_http_url "http://${PROM_LISTEN}/-/ready" 45
   fi
+  if [ "$restart_main" = "1" ] && service_active; then
+    systemctl_do restart "$UNIT_NAME"
+  fi
   systemctl_do enable --now "$UNIT_NAME"
   wait_ready 60
 
   journal_end
   record "install-done version=${ver} mode=${mode} schema=${db_schema:-dry-run} readiness=${READINESS} notifications_enabled=false"
+  setup_first_admin "$cfg"
+  print_open_hint
 }
 
 main "$@"
