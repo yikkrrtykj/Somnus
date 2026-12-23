@@ -498,7 +498,6 @@ export function DHCPPanel({ ws }: { ws?: string }) {
               </span>
             ) : null}
             {v.captured_at ? <span>{t("live.dhcp.captured", { time: fmtDateTime(Math.floor(Date.parse(v.captured_at) / 1000), i18n.language), age: Math.round(v.cache_age_seconds) })}</span> : null}
-            <span>{t("live.dhcp.every", { s: v.refresh_seconds })}</span>
             {v.refreshing ? <span className="text-sky-300">{t("live.dhcp.refreshing")}</span> : null}
           </p>
           {cooling ? (

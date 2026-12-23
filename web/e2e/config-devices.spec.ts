@@ -187,6 +187,10 @@ test("ISP lines from nothing: a name and its bandwidth in one row, found on the 
   expect(lineRows(b)).toEqual([{ name: "eth0", down_mbps: 500, up_mbps: 100, source: "contract" }, { name: "eth0b", up_mbps: 20, source: "contract" }]);
   b = setLineRows(b, lineRows(b).slice(1));
   expect(isp().capacity).toEqual([{ isp: "eth0b", up_mbps: 20, source: "contract" }]);
+  // The interface picked for a line stays with it.
+  const picked = setLineRows(b, [{ ...lineRows(b)[0]!, interface: "ethernet0/1" }]);
+  expect(clone(picked).infra.isp.lines).toEqual([{ name: "eth0b", interface: "ethernet0/1" }]);
+  expect(lineRows(picked)[0]!.interface).toBe("ethernet0/1");
   // Without a firewall there is nothing to look at; its next address is.
   b = setFirewallVIP(b, "");
   expect(isp().auto_discovery).toBeUndefined();

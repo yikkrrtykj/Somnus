@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge, type Tone } from "@/components/ui/badge";
@@ -57,7 +57,7 @@ export function SpeedPage() {
   const rows = arr(s.servers);
   const change = (v: Obj) => set(setAt(body, at, { ...s, ...v }) as Obj);
   return (
-    <Sec title={t("config.sec.speed")} note={t("config.speedNote")} testId="cfg-sec-speed">
+    <Sec title={t("config.sec.speed")} testId="cfg-sec-speed">
       <Check id="speed" checked={s.enabled === true} onChange={(v) => change({ enabled: v })}>
         {t("config.field.speedOn")}
       </Check>
@@ -96,7 +96,7 @@ export function JsonPage({ onBad }: { onBad: (bad: boolean) => void }) {
     onBad(v);
   };
   return (
-    <Sec title={t("config.page.json")} note={t("config.jsonNote")} testId="cfg-sec-json">
+    <Sec title={t("config.page.json")} testId="cfg-sec-json">
       <textarea
         className={cn("w-full rounded border bg-bg-0 px-2 py-1 font-mono text-xs text-slate-200", bad ? "border-state-critical" : "border-bg-3")}
         rows={28}
@@ -193,7 +193,7 @@ export function HistoryPage({ ws, active, onRestore, busy, w }: { ws: string; ac
   };
   return (
     <>
-      <Sec title={t("config.page.history")} note={t("config.historyNote")} testId="cfg-sec-history">
+      <Sec title={t("config.page.history")} testId="cfg-sec-history">
         <ErrorText error={list.error} />
         <ul>
           {shown.map((r, i) => (
@@ -276,7 +276,7 @@ function OperationView({ op }: { op: Operation }) {
   );
 }
 
-// ---- Workspaces and the import from V1 -------------------------------------
+// ---- Workspaces ------------------------------------------------------------
 
 async function setLifecycle(ws: string, to: string): Promise<void> {
   const at = `/api/v2/workspaces/${encodeURIComponent(ws)}/lifecycle`;
@@ -340,7 +340,7 @@ export function WorkspacesPage({ canManage, onOpen }: { canManage: boolean; onOp
   const list = useQuery({ queryKey: ["workspaces"], queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/v2/workspaces", undefined, signal) });
   const move = useLifecycle();
   return (
-    <Sec title={t("config.page.workspaces")} note={canManage ? t("config.workspacesNote") : t("config.adminOnly")} testId="control-workspaces">
+    <Sec title={t("config.page.workspaces")} note={canManage ? undefined : t("config.adminOnly")} testId="control-workspaces">
       <ErrorText error={list.error ?? move.error} />
       <ul>
         {(list.data ?? []).map((w) => (
@@ -363,68 +363,6 @@ export function WorkspacesPage({ canManage, onOpen }: { canManage: boolean; onOp
         ))}
       </ul>
       {canManage && onOpen && list.data ? <NewEvent used={list.data.map((w) => w.id)} onOpen={onOpen} /> : null}
-    </Sec>
-  );
-}
-
-interface Imported {
-  workspace: Workspace;
-  draft?: { id: string };
-  draft_error?: string;
-  conversion?: { blocking?: number };
-}
-
-export function ImportPage({ onOpen }: { onOpen: (ws: string, draft?: string) => void }) {
-  const { t } = useTranslation();
-  const qc = useQueryClient();
-  const list = useQuery({ queryKey: ["workspaces"], queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/v2/workspaces", undefined, signal) });
-  const [name, setName] = useState("");
-  const [text, setText] = useState("");
-  const plan = useMutation({ mutationFn: () => api<{ conversion?: { blocking?: number } }>("POST", "/api/v2/imports/v1/plan", { event_config: text }) });
-  const create = useMutation({
-    mutationFn: () => api<Imported>("POST", "/api/v2/imports/v1", { workspace_id: newEventId((list.data ?? []).map((w) => w.id), new Date()), name: name.trim(), event_config: text }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["workspaces"] }),
-  });
-  const again = useMutation({ mutationFn: (ws: string) => api<{ id: string }>("POST", `/api/v2/workspaces/${encodeURIComponent(ws)}/imports/v1/draft`) });
-  const made = create.data;
-  const draft = again.data?.id ?? made?.draft?.id;
-  const input = "h-8 w-full rounded border border-bg-3 bg-bg-0 px-2 text-sm text-slate-100";
-  const label = (text: string, w: string, children: ReactNode) => (
-    <label className={cn("block w-full", w)}>
-      <span className="block pb-1 text-xs text-slate-400">{text}</span>
-      {children}
-    </label>
-  );
-  return (
-    <Sec title={t("config.page.import")} note={t("config.importNote")} testId="control-import">
-      <Row>
-        {label(t("config.importName"), "sm:w-72", <input className={input} value={name} onChange={(e) => setName(e.target.value)} data-testid="import-name" />)}
-      </Row>
-      {label("event-config.yml", "max-w-3xl", <textarea className="h-48 w-full rounded border border-bg-3 bg-bg-0 p-2 font-mono text-xs text-slate-200" value={text} onChange={(e) => setText(e.target.value)} data-testid="import-event-config" />)}
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className={button} disabled={!text || plan.isPending} onClick={() => plan.mutate()} data-testid="import-plan">
-          {t("config.importCheck")}
-        </button>
-        <button type="button" className={button} disabled={!text || !name.trim() || !list.data || create.isPending} onClick={() => create.mutate()} data-testid="import-create">
-          {t("config.importRun")}
-        </button>
-        {plan.data ? <span className="text-sm text-slate-300">{plan.data.conversion?.blocking ? t("config.importBlocking", { n: plan.data.conversion.blocking }) : t("config.importClean")}</span> : null}
-      </div>
-      <ErrorText error={plan.error ?? create.error ?? again.error} />
-      {made ? (
-        <div className="space-y-2 text-sm" data-testid="import-result">
-          <p className="text-slate-200">{draft ? t("config.importDone", { name: made.workspace.name || made.workspace.id }) : t("config.importNoDraft")}</p>
-          {draft ? (
-            <button type="button" className={button} onClick={() => onOpen(made.workspace.id, draft)} data-testid="import-open">
-              {t("config.importOpen")}
-            </button>
-          ) : (
-            <button type="button" className={button} disabled={again.isPending} onClick={() => again.mutate(made.workspace.id)} data-testid="import-recreate">
-              {t("config.importAgain")}
-            </button>
-          )}
-        </div>
-      ) : null}
     </Sec>
   );
 }

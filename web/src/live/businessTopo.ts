@@ -31,6 +31,9 @@ export interface BizNode {
   row: number;
   depth?: number; // access: hops below the core (1 = directly under it)
   device?: string; // a discovered device id (opens the Inspector)
+  // A configured firewall or member: opens what is known of it, with the
+  // ports of the cluster (device), which answer on the shared address only.
+  unit?: string;
 }
 
 export interface BizEdge {
@@ -120,13 +123,15 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
   const alias = new Map<string, string>();
   if (cfg.firewalls.length >= 2) {
     // HA: one box per configured unit, the discovered unit device when its
-    // management address matches; the VIP device is the cluster, not a box.
+    // management address matches; the VIP device is the cluster, not a box,
+    // and what a member opens.
+    const cluster = fwDevices.find((x) => x.ha_vip)?.id;
     for (const f of cfg.firewalls) {
       const d = fwDevices.find((x) => x.ha_unit === f.name) ?? devices.find((x) => x.ha_unit === f.name);
       if (d) {
-        nodes.push({ id: d.id, name: f.name, kind: "firewall", source: "discovered", status: d.status, row: 1, device: d.id });
+        nodes.push({ id: d.id, name: f.name, kind: "firewall", source: "discovered", status: d.status, row: 1, device: d.id, unit: f.name });
       } else {
-        nodes.push({ id: `fw:${f.id}`, name: f.name, kind: "firewall", source: "configured", status: f.status, row: 1 });
+        nodes.push({ id: `fw:${f.id}`, name: f.name, kind: "firewall", source: "configured", status: f.status, row: 1, device: cluster, unit: f.name });
       }
     }
     const unitIds = new Set(nodes.filter((n) => n.kind === "firewall").map((n) => n.id));
@@ -139,7 +144,7 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
   } else if (fwDevices.length) {
     for (const d of fwDevices) nodes.push({ id: d.id, name: d.name || d.id, kind: "firewall", source: "discovered", status: d.status, row: 1, device: d.id });
   } else {
-    for (const f of cfg.firewalls) nodes.push({ id: `fw:${f.id}`, name: f.name, kind: "firewall", source: "configured", status: f.status, row: 1 });
+    for (const f of cfg.firewalls) nodes.push({ id: `fw:${f.id}`, name: f.name, kind: "firewall", source: "configured", status: f.status, row: 1, unit: f.name });
   }
   // A device drawn as a firewall unit is in no other row.
   const placed = new Set([...nodes.map((n) => n.id), ...alias.keys()]);

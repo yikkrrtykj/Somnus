@@ -181,7 +181,7 @@ test("two people's changes are put together", () => {
 });
 
 test("former addresses and server checks lead to a page", () => {
-  expect([pageOf("stage"), pageOf("isp"), pageOf("dhcp"), pageOf("ping"), pageOf("import"), pageOf(null), pageOf("nothing")]).toEqual(["event", "wan", "switches", "limits", "import", "event", "event"]);
+  expect([pageOf("stage"), pageOf("isp"), pageOf("dhcp"), pageOf("ping"), pageOf("import"), pageOf(null), pageOf("nothing")]).toEqual(["event", "wan", "switches", "limits", "event", "event", "event"]);
   expect([pageOfCheck("infra.firewall"), pageOfCheck("diagnostics.dhcp"), pageOfCheck("monitor.players.layout"), pageOfCheck("notifications.feishu"), pageOfCheck("integrations.unifi"), pageOfCheck("unknown")]).toEqual(["wan", "switches", "event", "feishu", "wireless", "json"]);
 });
 

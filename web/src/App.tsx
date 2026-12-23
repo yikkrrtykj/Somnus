@@ -282,7 +282,7 @@ function Shell() {
     );
   else if (view === "diag") body = <DiagnosticsView ws={ws} />;
   else if (view === "health") body = <HealthView ws={ws} />;
-  else body = <ControlView ws={ws} scope={scope} role={role} onDirty={setDirty} guarded={guarded} onOpenWorkspace={openWs} />;
+  else body = <ControlView ws={ws} scope={scope} role={role} onDirty={setDirty} onOpenWorkspace={openWs} />;
 
   // RC.4 D1: the event page is immersive: no navigation, no Workspace
   // switcher, no product title (the way back is its own header button).

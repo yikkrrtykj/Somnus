@@ -91,6 +91,12 @@ test("HA pair (V1 parity): both units drawn side by side with an HA relation; th
     ["fw:1", "fw-b", "configured"],
   ]);
   expect(fws.every((n) => n.row === 1)).toBe(true);
+  // Either box opens: a member without a device of its own shows the ports of
+  // the pair, which answer on the shared address only.
+  expect(fws.map((n) => [n.unit, n.device])).toEqual([
+    ["fw-a", "dev-fwa"],
+    ["fw-b", "dev-vip"],
+  ]);
   expect(g.nodes.some((n) => n.id === "dev-vip")).toBe(false);
   // The VIP's discovered link is drawn from the pair (first unit), as a cable with its ports.
   expect(g.edges.filter((e) => e.link === "physical")).toEqual([{ id: "e1", source: "dev-fwa", target: "core1", link: "physical", sl: "port1", tl: "Te1/1/1", ids: ["e1"], bonded: false }]);

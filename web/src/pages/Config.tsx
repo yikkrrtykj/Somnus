@@ -9,8 +9,8 @@ import type { PingView } from "@/live/infra";
 import { domainView, useLive } from "@/live/live";
 import { fmtStampDateTime } from "@/proto/format";
 import { setParam, useHashRoute } from "@/proto/time";
-import { EXTRA, MAIN, changes, hasSecrets, overridden, pageOf, pageOfCheck, problems, stopped, withSecrets, type Change, type ConfigPageId, type SecretId, type Secrets, type Watched, type Words } from "./configModel";
-import { HistoryPage, ImportPage, JsonPage, LimitsPage, SpeedPage, TERMINAL, WorkspacesPage, useLifecycle, useOpError, type Operation, type Revision } from "./configMore";
+import { EXTRA, MAIN, changes, hasSecrets, overridden, pageOf, pageOfCheck, problems, secretAgain, stopped, withSecrets, type Change, type ConfigPageId, type SecretId, type Secrets, type Watched, type Words } from "./configModel";
+import { HistoryPage, JsonPage, LimitsPage, SpeedPage, TERMINAL, WorkspacesPage, useLifecycle, useOpError, type Operation, type Revision } from "./configMore";
 import { EventPage, FeishuPage, SwitchPage, WanPage, WirelessPage } from "./configPages";
 import { withSections } from "./devices";
 import { FormContext, button, type Discovery, type Form } from "./form";
@@ -83,8 +83,7 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
 
   const [edit, setEdit] = useState<Edit | null>(null);
   const [secrets, setSecrets] = useState<Secrets>({});
-  // The draft an edit came from (an import from V1): it has to be that one
-  // that is applied, or the import would count as not looked at.
+  // The draft an edit came from: that one is applied.
   const [from, setFrom] = useState<{ id: string; version: number } | null>(null);
   const [jsonBad, setJsonBad] = useState(false);
   const [tried, setTried] = useState(false);
@@ -172,7 +171,7 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
       }
     : null;
 
-  // A draft made elsewhere (an import from V1) opens here as an edit.
+  // A draft that was left opens here as an edit.
   const route = useHashRoute();
   const wanted = route.params.get("draft");
   const mergeOnto = (from0: Obj, mine: Obj, now: Active) => {
@@ -234,7 +233,7 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
     ...(tried ? list.map((p): Fault => ({ page: p.page, id: p.id, text: `${w(`sec.${p.sec}`)}${p.field ? ` ${w(`field.${p.field}`, p.params)}` : ""}${t("config.colon")}${w(`bad.${p.text}`, p.params)}` })) : []),
     ...refused,
   ];
-  if (form) form.bad = new Map(tried ? list.map((p) => [p.id, w(`bad.${p.text}`, p.params)]) : []);
+  if (form) form.bad = new Map([...(tried ? list.map((p): [string, string] => [p.id, w(`bad.${p.text}`, p.params)]) : []), ...refused.flatMap((f): [string, string][] => (f.id ? [[f.id, t("config.fillAgain")]] : []))]);
   const pings = domainView<PingView>(live, "ping", Date.now()).body?.targets ?? [];
   const nameOf = (address: string) => pings.find((x) => x.address === address && x.name !== address)?.name ?? "";
 
@@ -325,7 +324,9 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
       if (from) setFrom({ id: d.id, version: d.version });
       await check(d, now.revision.revision, !!from);
     } catch (e) {
-      setError(e);
+      const again = e instanceof ApiError && e.reason === "secret_keep_destination_changed" ? secretAgain(edit.body, str(e.params?.path), str(e.params?.field), w) : undefined;
+      if (again) setRefused([again]);
+      else setError(e);
     } finally {
       setStep("");
     }
@@ -359,7 +360,7 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
   // ---- Page ----------------------------------------------------------------
 
   const page = pageOf(route.params.get("mod") ?? route.params.get("tab"));
-  const extras = EXTRA.filter((p) => p !== "import" || admin);
+  const extras = EXTRA;
   const [more, setMore] = useState(false);
   const moreOpen = more || (extras as readonly string[]).includes(page);
   const go = (p: ConfigPageId, id?: string) => {
@@ -458,7 +459,6 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
             </FormContext.Provider>
           ) : null}
           {page === "workspaces" ? <WorkspacesPage canManage={admin} onOpen={onOpenWorkspace} /> : null}
-          {page === "import" && admin ? <ImportPage onOpen={onOpenWorkspace} /> : null}
         </main>
       </div>
 

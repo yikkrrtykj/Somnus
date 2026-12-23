@@ -31,7 +31,7 @@ interface Cell {
   id: string;
   testId: string;
   name: string;
-  sub: string;
+  sub?: string;
   // down/up as the site sees them: down is towards the clients.
   down: Direction;
   up: Direction;
@@ -118,13 +118,12 @@ export function InfraWall({ ws, framed, title }: { ws?: string; framed?: boolean
     id: l.id,
     testId: `wan-${l.id}`,
     name: l.name,
-    sub: en("role", l.role),
     down: l.in,
     up: l.out,
     valid: [l.in.validity === "valid", l.out.validity === "valid"],
     util: l.in_utilization === null && l.out_utilization === null ? null : Math.max(l.in_utilization ?? 0, l.out_utilization ?? 0) * 100,
     broken: pingState(l.probe) === "critical",
-    reason: l.state === "unbound" ? t("proto.wall.unbound") : l.in.reason ? en("reason", l.in.reason) : undefined,
+    reason: l.state === "unbound" ? en("reason", l.state_reason ?? "unbound") : l.in.reason ? en("reason", l.in.reason) : undefined,
   });
   const itemCell = (kind: "vlan" | "tunnel") => (it: BCItem): Cell => {
     const valid = it.traffic_validity === "valid";
