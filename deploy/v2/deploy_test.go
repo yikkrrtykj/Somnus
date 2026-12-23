@@ -427,6 +427,7 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 		`"monitor_player_target_dir"`,
 		`"monitor_infra_target_dir"`,
 		`"infra_snmp_target_dir"`,
+		`"infra_ap_target_dir": "` + data + `/targets/ap"`,
 	} {
 		if !strings.Contains(cfgText, want) {
 			t.Fatalf("standalone config missing %s:\n%s", want, cfgText)
@@ -435,9 +436,6 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 	// Sending is switched on the Feishu page, not in this file.
 	if strings.Contains(cfgText, "notifications_enabled") {
 		t.Fatalf("standalone config carries a notification switch:\n%s", cfgText)
-	}
-	if strings.Contains(cfgText, "infra_ap_target_dir") {
-		t.Fatalf("standalone config must keep AP auto-publication off:\n%s", cfgText)
 	}
 	// E-R01: every installed file must load with the real parsers. rc.1
 	// wrote monitor.json as {"workspaces": []}, which the monitor rejected on

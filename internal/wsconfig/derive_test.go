@@ -197,3 +197,15 @@ func TestDevicesOverTheLimitAreNamed(t *testing.T) {
 		t.Fatalf("over the limit: %v", got)
 	}
 }
+
+// Every switch is asked for CPU and memory without being typed into a list
+// of its own; a firewall and a written entry stay as they are.
+func TestSwitchesAreMeasured(t *testing.T) {
+	iw := infra.WorkspaceFile{Resources: []infra.ResourceFile{{Name: "My core", Address: "10.0.0.1", Vendor: "cisco"}}}
+	wsconfig.DeriveInfra(&iw, json.RawMessage(deriveSwitches), nil, nil)
+	want := []infra.ResourceFile{{Name: "My core", Address: "10.0.0.1", Vendor: "cisco"},
+		{Name: "10.0.0.31", Address: "10.0.0.31", Vendor: infra.VendorAuto}, {Name: "10.0.0.11", Address: "10.0.0.11", Vendor: infra.VendorAuto}}
+	if !reflect.DeepEqual(iw.Resources, want) {
+		t.Fatalf("resources %+v", iw.Resources)
+	}
+}

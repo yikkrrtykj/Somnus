@@ -22,6 +22,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/unifi"
 )
 
 // Check statuses.
@@ -479,14 +480,28 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 	}
 
 	// Integrations and notifications.
-	integrations := map[string]Integration{"librenms": cand.Integrations.LibreNMS, "unpoller": cand.Integrations.Unpoller}
-	for name, in := range integrations {
-		if !in.Enabled {
-			continue
-		}
+	if in := cand.Integrations.LibreNMS; in.Enabled {
 		u, err := url.Parse(in.URL)
 		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
-			fail("integrations."+name, "integration_url_invalid", nil)
+			fail("integrations.librenms", "integration_url_invalid", nil)
+		}
+	}
+	if u := cand.Integrations.UniFi; u.Enabled {
+		ok := true
+		bad := func(reason string) { ok = false; fail("integrations.unifi", reason, nil) }
+		if !unifi.ValidURL(u.URL) {
+			bad("unifi_url_invalid")
+		}
+		if u.Username == "" || len(u.Password) == 0 {
+			bad("unifi_account_missing")
+		}
+		wf := infra.WorkspaceFile{ID: ws}
+		DeriveWireless(&wf, u, true)
+		if _, err := infra.Validate(wf); err != nil {
+			bad("unifi_sites_invalid")
+		}
+		if ok {
+			add("integrations.unifi", CheckPass, "", nil)
 		}
 	}
 	// Diagnostics (V2.0-D F01/R08): read on request, validated here.
@@ -745,7 +760,7 @@ var ModuleOf = map[string][]string{
 	"bigscreen":     {"projection"},
 	"remote_ob":     {"projection"},
 	"business_vlan": {"projection"},
-	"integrations":  {},
+	"integrations":  {"infra", "ping"},
 	"notifications": {},
 	"diagnostics":   {},
 }

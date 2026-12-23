@@ -20,7 +20,7 @@ func TestC8Templates(t *testing.T) {
 	// Give demo a secret and a recognisable name.
 	cfg := data(op.do("GET", base, nil, 200))["config"].(map[string]any)
 	cfg["basics"] = map[string]any{"event_name": "Template source"}
-	cfg["integrations"].(map[string]any)["unpoller"] = map[string]any{"enabled": true, "url": "https://unpoller.example",
+	cfg["integrations"].(map[string]any)["unifi"] = map[string]any{"enabled": true, "url": "https://unpoller.example",
 		"username": "ro", "password": map[string]any{"$secret": map[string]any{"value": "PW-NEVER-COPIED"}}}
 	d := data(op.do("POST", base+"/drafts", map[string]any{"expected_version": 0, "body": cfg}, 201, csrf(op)...))
 	pf := data(op.do("POST", base+"/drafts/"+d["id"].(string)+"/preflight", nil, 200, csrf(op)...))

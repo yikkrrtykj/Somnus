@@ -106,7 +106,7 @@ B3 只新增 V2 代码，不修改 V1 运行时与双语补丁；V1 继续是生
 | iPerf3 | 出口任务、约束目标、时间预算、停止与历史 | Go 原生：仅 Admin/Operator、服务器白名单（自定义与内网目标需显式允许）、参数白名单直接 argv（无 shell）、全实例单任务、总时长上限、可停止、审计、Workspace 隔离；从不自动运行（D-F01） | 一致；隔离 **更严格** | `internal/iperf` 测试、`TestD1Diagnostics` |
 | 骨干拓扑 | Collector `generate-topology-edges.py` 每次全量生成 | 来自 B0/B1 已确认的链路与证据；排除 AP 与 retired 设备；变更日志 + 检查点（摘要校验）可回放任意时刻；Inspector 按节点 | **更严格**；AP 拓扑退役 | `topology_test.go`、`TestB3TopologyRoutes` |
 | 实时更新 | 页面轮询 | 统一不可变快照 + SSE（单调 ID、`Last-Event-ID` 有界重放，超出则 resync；URL 不带令牌） | 新能力 | `live_test.go`、`sse_test.go` |
-| AP 自动目标发布 | Collector 写 `ap-ping-targets.json` | 继续关闭；统一快照与选手模块不发布 AP 目标（`ap_target_publication_v2=false`） | 维持关闭 | System Health 能力项 |
+| AP 自动目标发布 | Collector 写 `ap-ping-targets.json` | V2 登录 UniFi 控制器读 AP 列表，写自己的 AP 目标；Shadow 模式不发布（V1 已在 Ping） | 取代 Unpoller | System Health 能力项 |
 
 ## V2.0-E 终态账本
 

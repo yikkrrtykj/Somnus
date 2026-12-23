@@ -65,14 +65,20 @@ type CustomTarget struct {
 	V1Enabled bool `json:"v1_enabled"`
 }
 
+// UniFi is the controller of V1 without its account.
+type UniFi struct {
+	URL       string   `json:"url,omitempty"`
+	Sites     []string `json:"sites,omitempty"`
+	VerifyTLS bool     `json:"verify_tls,omitempty"`
+}
+
 // Conversion is the Schema 2 content built from V1. Sections are in the
 // runtime formats the aggregate carries (collection, infra, monitor).
 type Conversion struct {
 	Collection    json.RawMessage `json:"collection,omitempty"`
 	Infra         json.RawMessage `json:"infra,omitempty"`
 	Monitor       json.RawMessage `json:"monitor,omitempty"`
-	UnpollerURL   string          `json:"unpoller_url,omitempty"`
-	Unpoller      bool            `json:"unpoller_enabled"`
+	UniFi         UniFi           `json:"unifi"`
 	Fields        []Field         `json:"fields"`
 	Blocking      int             `json:"blocking"`
 	CustomTargets []CustomTarget  `json:"custom_targets"`
@@ -618,31 +624,31 @@ func convert(doc map[string]any, mapping []Entry, env map[string]string, hasEnv 
 	}
 	unifi := section(doc, "unifi")
 	if unifi["enabled"] == true {
-		c.field("unifi.enabled", "/infra/wireless", FieldNeedsInput, false,
-			"AP summary stays off until the unpoller exporter address, explicit sites and AP ranges are entered; AP target publication stays off (B2 gate)")
+		c.field("unifi.enabled", "/integrations/unifi/enabled", FieldNeedsInput, false, "enter the controller password, then switch the AP monitoring on")
 	} else {
-		c.field("unifi.enabled", "", FieldConverted, false, "wireless summary off")
-	}
-	if s := str(unifi["sites"]); s != "" {
-		status, note := FieldNeedsInput, "V1 site list needs review: V2 needs explicit site names"
-		if strings.EqualFold(s, "all") {
-			note = `V1 "all" has no V2 equivalent: list the sites of this Workspace`
-		}
-		c.field("unifi.sites", "/infra/wireless/sites", status, false, note)
+		c.field("unifi.enabled", "", FieldConverted, false, "AP monitoring off")
 	}
 	if u := str(unifi["controller_url"]); u != "" {
 		if strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://") {
 			// A user:password in the URL is a credential: it is
 			// re-entered in V2, never carried into the draft.
-			c.out.UnpollerURL = stripUserinfo(u)
-			c.out.Unpoller = unifi["enabled"] == true
-			c.field("unifi.controller_url", "/integrations/unpoller/url", FieldConverted, false, "controller URL; credentials re-entered in V2")
+			c.out.UniFi.URL = stripUserinfo(u)
+			c.field("unifi.controller_url", "/integrations/unifi/url", FieldConverted, false, "controller URL; the account is entered again in V2")
 		} else {
 			c.field("unifi.controller_url", "", FieldNeedsInput, false, "not an http(s) URL")
 		}
 	}
-	if _, present := unifi["verify_ssl"]; present {
-		c.field("unifi.verify_ssl", "", FieldNotApplicable, false, "Unpoller deployment setting (V2.0-E)")
+	if s := str(unifi["sites"]); s != "" {
+		for _, x := range strings.Split(s, ",") {
+			if x = strings.TrimSpace(x); x != "" && !strings.EqualFold(x, "all") {
+				c.out.UniFi.Sites = append(c.out.UniFi.Sites, x)
+			}
+		}
+		c.field("unifi.sites", "/integrations/unifi/sites", FieldConverted, false, "none listed: every site of the controller")
+	}
+	if v, present := unifi["verify_ssl"]; present {
+		c.out.UniFi.VerifyTLS = v == true
+		c.field("unifi.verify_ssl", "/integrations/unifi/verify_tls", FieldConverted, false, "certificate check")
 	}
 	c.field("wireless (AP placement / AP topology / FDB placement)", "", FieldRetired, false, strings.Join(RetiredWireless, "; "))
 	c.out.Infra = rawJSON(inf)

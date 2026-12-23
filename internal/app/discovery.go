@@ -263,7 +263,7 @@ func (a *App) withFoundLines(ctx context.Context, c ping.Config) ping.Config {
 }
 
 // withFoundGateways returns c with the found switches in the device list
-// of the infrastructure page.
+// of the infrastructure page, asked for CPU and memory like the typed ones.
 func (a *App) withFoundGateways(c infra.Config) infra.Config {
 	if a.Finder == nil {
 		return c
@@ -273,8 +273,16 @@ func (a *App) withFoundGateways(c infra.Config) infra.Config {
 		have[g.Address], names[g.Name] = true, true
 	}
 	gateways := append([]infra.Gateway(nil), c.Gateways...)
+	measured := map[string]bool{}
+	for _, r := range c.Resources {
+		measured[r.Address] = true
+	}
+	resources := append([]infra.Resource(nil), c.Resources...)
 	for _, x := range a.Finder.Found(c.WorkspaceID) {
 		addr := x.Address.String()
+		if !measured[addr] && len(resources) < infra.MaxResources {
+			resources = append(resources, infra.FoundResource(foundName(x), addr))
+		}
 		if have[addr] || len(gateways) >= infra.MaxGateways {
 			continue
 		}
@@ -286,7 +294,7 @@ func (a *App) withFoundGateways(c infra.Config) infra.Config {
 		names[name] = true
 		gateways = append(gateways, infra.FoundSwitch(name, addr, x.Role))
 	}
-	c.Gateways = gateways
+	c.Gateways, c.Resources = gateways, resources
 	return c
 }
 

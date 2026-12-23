@@ -19,7 +19,11 @@ import (
 //     ifIn/OutErrors or ifIn/OutDiscards increased in the window (V1
 //     network_ports.py reads these per port).
 //
-// Anything else (non-Cisco vendors, stack state) is unsupported or
+// A device of VendorAuto is asked for the same metrics. One that answers
+// SNMP but has none of them is unsupported, not unknown: its model gives no
+// CPU or memory here, and nobody has to look for a fault.
+//
+// Anything else (named non-Cisco vendors, stack state) is unsupported or
 // deferred, never a default value. Real Stack capability is unproven (B1
 // deferral).
 const (
@@ -40,11 +44,13 @@ func init() {
 	}
 }
 
+func (r Resource) collected() bool { return r.Vendor == "cisco" || r.Vendor == VendorAuto }
+
 // ResourceQueries are the bounded requests for all resource targets.
 func ResourceQueries(rs []Resource) []Query {
 	var addrs []string
 	for _, r := range rs {
-		if r.Vendor == "cisco" {
+		if r.collected() {
 			addrs = append(addrs, r.Address)
 		}
 	}
@@ -103,7 +109,7 @@ func ComputeResources(rs []Resource, series []Series, fetchErr map[string]string
 	for _, r := range rs {
 		d := DeviceResources{ID: r.ID, Name: r.Name, Address: r.Address, Vendor: r.Vendor, Source: ResourceJob + "," + UptimeJob,
 			Stack: Value{State: "unsupported", Reason: "stack_capability_unproven"}}
-		if r.Vendor != "cisco" {
+		if !r.collected() {
 			u := Value{State: "unsupported", Reason: "no_v1_resource_source_for_vendor"}
 			d.CPUPercent, d.MemoryUsedFraction, d.UptimeSeconds, d.ErrorPorts, d.DiscardPorts = u, u, u, u, u
 			out = append(out, d)
@@ -113,6 +119,13 @@ func ComputeResources(rs []Resource, series []Series, fetchErr map[string]string
 		d.CPUPercent, d.CPUCount = cpu(r.Address, resS, fetchErr[ResourceJob], now)
 		d.MemoryUsedFraction = memory(r.Address, resS, fetchErr[ResourceJob], now)
 		d.UptimeSeconds = uptime(r.Address, upS, fetchErr[UptimeJob], now)
+		if r.Vendor == VendorAuto && d.UptimeSeconds.State == "ok" {
+			for _, v := range []*Value{&d.CPUPercent, &d.MemoryUsedFraction} {
+				if v.State == "unknown" && (v.Reason == "no_samples" || v.Reason == "processor_pool_missing") {
+					*v = Value{State: "unsupported", Reason: "not_reported_by_device"}
+				}
+			}
+		}
 		d.ErrorPorts = portIncreases(r.Address, errS, fetchErr[ErrorsJob], now, "ifInErrors", "ifOutErrors")
 		d.DiscardPorts = portIncreases(r.Address, errS, fetchErr[ErrorsJob], now, "ifInDiscards", "ifOutDiscards")
 		out = append(out, d)

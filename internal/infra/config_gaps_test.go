@@ -44,7 +44,7 @@ func TestScrapeIntervalBeyondRateWindowRefused(t *testing.T) {
 // An AP over the loss or RTT threshold is degraded: it counts as lossy,
 // never as unknown.
 func TestWirelessDegradedAPCountedLossy(t *testing.T) {
-	w := ComputeWireless(true, APTargetSet{State: "current"}, nil, "", []GatewayResult{{State: Degraded}, {State: "up"}}, time.Now())
+	w := ComputeWireless(Wireless{Enabled: true}, APTargetSet{State: "current"}, nil, "", []GatewayResult{{State: Degraded}, {State: "up"}}, time.Now())
 	if w.ICMP.Lossy != 1 || w.ICMP.Unknown != 0 {
 		t.Fatalf("degraded AP: lossy=%d unknown=%d", w.ICMP.Lossy, w.ICMP.Unknown)
 	}

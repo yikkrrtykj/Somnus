@@ -26,7 +26,7 @@ func TestE5ExternalLinks(t *testing.T) {
 	integ := cfg["integrations"].(map[string]any)
 
 	integ["grafana"] = map[string]any{"enabled": true, "url": "https://grafana.example/d/abc", "username": "admin"}
-	integ["unpoller"] = map[string]any{"enabled": true, "url": "https://unifi.example:8443", "username": "ro",
+	integ["unifi"] = map[string]any{"enabled": true, "url": "https://unifi.example:8443", "username": "ro",
 		"password": map[string]any{"$secret": map[string]any{"value": "UNIFI-SECRET"}}}
 	d := data(op.do("POST", base+"/drafts", map[string]any{"expected_version": 0, "body": cfg}, 201, csrf...))
 	id := d["id"].(string)

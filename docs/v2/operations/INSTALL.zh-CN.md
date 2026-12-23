@@ -60,7 +60,7 @@ sudo ./deploy/install.sh --mode standalone
 3. Standalone 模式下强制校验 Prometheus / Blackbox Exporter / SNMP Exporter 二进制均存在（缺件即阻断）。
 4. 创建 `monitor-v2` 系统用户及目录：`/opt/monitor-v2/releases/<版本>`、`/etc/monitor-v2`（0750）、`/var/lib/monitor-v2`（0700）。
 5. 仅当配置不存在时生成初始配置：
-   - **Standalone**：`/etc/monitor-v2/config.json`（`deploy_mode: "standalone"`, `shadow_mode: false`, 回环 Prometheus `http://127.0.0.1:19090` 与独立 target 目录 `/var/lib/monitor-v2/targets/{custom,players,infra,snmp}`，**AP 自动发布保持关闭**）；同时生成 `monitor.json`、`infra.json`、`prometheus/prometheus.yml`、`prometheus/monitor-v2.rules.yml`、`blackbox/config.yml`、`snmp/{upstream.yml,modules.yml,auth.yml}`（`auth.yml` 权限 `0600`），并用 `promtool check rules/config`、`blackbox_exporter --config.check`、`snmp_exporter --dry-run` 做静态校验。
+   - **Standalone**：`/etc/monitor-v2/config.json`（`deploy_mode: "standalone"`, `shadow_mode: false`, 回环 Prometheus `http://127.0.0.1:19090` 与独立 target 目录 `/var/lib/monitor-v2/targets/{custom,players,infra,snmp,ap}`）；同时生成 `monitor.json`、`infra.json`、`prometheus/prometheus.yml`、`prometheus/monitor-v2.rules.yml`、`blackbox/config.yml`、`snmp/{upstream.yml,modules.yml,auth.yml}`（`auth.yml` 权限 `0600`），并用 `promtool check rules/config`、`blackbox_exporter --config.check`、`snmp_exporter --dry-run` 做静态校验。
    - **Shadow**：`/etc/monitor-v2/config.json`（`deploy_mode: "shadow"`, `shadow_mode: true`）与 `/etc/monitor-v2/v2-scrape.env`。
 6. 在服务停止状态下执行数据库迁移与只读 `monitor schema-check`，安装 systemd 单元（Standalone 含 4 个单元），确认回环就绪，并记录至 `/var/lib/monitor-v2/deploy.log`。
 
@@ -94,7 +94,7 @@ sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-grant -config /etc/m
 | `internet_probe_targets` | 判断外网是否断开的公网 `IP:端口` 列表，默认 `["223.5.5.5:53", "119.29.29.29:53"]`，另外总会检查飞书和 Lark 本身；只在真实发送通知时使用。全部连不上约 15 秒判为断网：期间不发卡片，恢复稳定 20 秒后每个 Workspace 只发一张汇总卡（断开、恢复、时长、还没恢复的对象）。经代理访问飞书时不启用；设为 `[]` 关闭。 |
 | `prometheus_url` | 回环地址的 Prometheus URL。 |
 | `monitor_infra_target_dir` / `infra_snmp_target_dir` | Standalone 基础设施 ICMP 与 SNMP `file_sd` 输出目录（必须互不重叠且不与 V1 重叠）。 |
-| `infra_ap_target_dir` | 独立 AP 目标发布开关保持关闭（`ap_target_publication_v2: false`）；默认不配置该字段，AP 采集维持手工/既定只读边界。 |
+| `infra_ap_target_dir` | AP 的 Ping 目标目录，默认 `/var/lib/monitor-v2/targets/ap`。页面“无线”里填好 UniFi 后，AP 自动写进这里；Shadow 模式不要配置。 |
 | `monitor_enabled` / `infra_enabled` / `collection_enabled` | 采集与计算运行时开关，Shadow 下保持保守或经批准后开启。 |
 
 ### 4.1 赛事显示设置与快速生效（RC.4）

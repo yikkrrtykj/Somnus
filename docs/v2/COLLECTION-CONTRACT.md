@@ -5,7 +5,7 @@
 | Prometheus | 抓取、时序、recording rules、历史查询 | 外部超时和空结果区分；重复查询合并，有界范围、步长、series 和标签 |
 | SNMP Exporter | 标准 IF-MIB、接口流量/错误和资源 | 复用抓取配置；按型号和指标分档，改周期前验证设备负载 |
 | Blackbox Exporter | ICMP/TCP/HTTP/DNS 标准探测 | `probe_success` 按协议解释；应用失败率独立于 ICMP 丢包 |
-| Unpoller | AP 控制器在线、客户端数、控制器观测 | 独立于 AP ICMP；缺样或陈旧产生 Unknown/Stale |
+| UniFi 控制器 | AP 在线、客户端数、控制器观测（V2 直接登录读取，不需要 Unpoller） | 独立于 AP ICMP；缺样或陈旧产生 Unknown/Stale |
 | Go 专项 | 指定 GET、身份和厂商 MIB、LLDP/CDP/FDB | 限目标、轮次、并发、请求与返回规模；按源保留证据，不无限 walk |
 | LibreNMS / Grafana | 可选资产与历史 RRD / 工程师排障 | 按兼容矩阵逐步解绑；保留 authenticated Inspector 的退化语义 |
 
@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | Cisco Catalyst（含相关 2960X/3850/C1000 夹具） | Supported：标准身份、端口与已有逐型 Inspector；两段 ifName 与聚合证据按测试处理 | 不同 IOS/IOS XE Syslog/Trap 格式、同步精度与型号负载预算 Unknown |
 | Hillstone HA | Supported：VIP 出口、成员可达/健康、指定 Tunnel/SVI 证据见 #104 | 具体固件 Trap/故障切换完整实证 Unknown |
-| UniFi | Supported：Unpoller 控制器指标与 AP ICMP 分开 | 控制器实际能力及未来专项负载按场地验证 |
+| UniFi | Supported：控制器读数与 AP ICMP 分开 | 控制器实际能力及未来专项负载按场地验证 |
 | Huawei/H3C 等 | 测试覆盖部分厂商交换机识别分类 | 生产专项 MIB、被动事件、拓扑覆盖 Unknown |
 
 Stack 与模块证据（B0-3）。夹具均为合成（`fixtures/v2/b0-stack/`），只证明处理规则，不证明设备能力：
@@ -161,9 +161,13 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 - AP 与选手不计入基础设施分母。
 
 **无线（B2-7 / B2-R05）**：
-- `unpoller_device_info` 按控制器 `instance`、`site_name` 和 `type="uap"` 限定。
+- V2 自己登录 UniFi 控制器（`internal/unifi`，UniFi OS 与旧版 Network 都支持），每 10 s 读一次 AP 列表；只读，不改控制器。地址、用户名、密码、站点在页面“无线”里填，密码封存，不回显。
+- 登录被拒后停 5 分钟、被限流后停 2 分钟再试，不会反复试错锁住账号；换了配置立即重试。
+- 控制器说 AP 在线、连接人数是一路，AP Ping 是另一路，两路分开显示。Ping 不通但控制器 30 s 内仍听到该 AP 时，不发 AP Ping 告警。
+- 填好并启用后，AP 自动进 Ping；`ap_ranges` 可不填，不填时控制器报的 IPv4 地址都算。AP 换了 IP 会跟着换。
 - 发布前批量提取全部 AP 候选地址进入 B0 `Holders`、配置网关与自动发现 ISP 网关碰撞及跨 Workspace/多站点 scope 检查；任何新增候选或已发布目标在冲突（含非无线轮询周期、大量下降暂留、Workspace 移除、无线 `scope_conflict` 或重启恢复失效）时立即剔除并撤销目标文件，不残留在有效探测文件。同 MAC 多 IP 或多站点亦剔除。
-- `publish_targets` 与 `label_contract_verified` 默认关闭：未经显式标签验证前仅以 `unverified_candidate` 明确标注候选证据、`unverified` 包含 `unpoller_label_contract`、无线置信度不高于 partial 且绝不写出或保留 AP 探测文件（同时不修改 V1 抓取配置）。
+- Shadow 模式下 AP 仍由 V1 探测，V2 不发布 AP 目标（`publish_targets` 继续被预检拒绝）。
+- `unpoller_device_info`（V1 的 Prometheus 指标，按 `instance`、`site_name`、`type="uap"` 限定）只在没填 UniFi、又手写了 `infra.wireless` 时使用；`label_contract_verified` 默认关闭，未验证前置信度不高于 partial。
 - 大量下降（≥10 个目标下降 ≥50%）需要两次读到同一集合摘要才确认（暂留集同步剔除新增冲突目标）。
 - 目标文件的写入顺序：临时文件 → fsync → rename → 目录 fsync。路径必须是受控目录内的普通文件（Lstat）。结果为 done / not_written / unconfirmed。
 - 重启后从文件恢复为 stale（`recovered_after_restart`），1 h 后或未获发布授权/冲突时立即清空失效；过期或撤销的列表绝不作为当前列表。
@@ -177,8 +181,8 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 | Remote OB（B2-4） | `firewall-snmp` / `instance`；`infra-fw-snmp` / `target_ip`（`sysUpTime`） | 隧道接口 In/Out、`ifOperStatus`、`ifCounterDiscontinuityTime`、`up`、`sysUpTime` | bit/s | 步进模式，回看 35 s；40 s 过期 | 接口按名称经 B0 `port_names` 绑定；完整当前段与 `sysUpTime` 连续性核验与 WAN 对齐；接口、运行状态、流量、SA、出口 ISP 五项事实分开；SA 固定 `unverified`，出口 ISP `unknown` |
 | 业务 VLAN SVI（B2-5） | `infra-switch-ifmib` / `target_ip`；`infra-switch-snmp` / `target_ip`（`sysUpTime`） | SVI In/Out 等及 `sysUpTime` | bit/s | 95 s 过期 | 只取 SVI 本身，不求 trunk 和；ifIndex 改变时样本按各自时刻的绑定合并；当前值与 `InterfaceStatus` 限当前有效段；名称多义为 `binding_ambiguous`，物理替换未迁移为 `port_replaced` |
 | 网关 ICMP（B2-6） | Blackbox ICMP job / `target_ip` | `probe_success`、`probe_icmp_duration_seconds{phase="rtt"}`、`up` | 比率、ms | 60 s 窗口（AP 300 s）；新鲜度 max(10 s, 3 × 间隔) | 可达性与质量分开（见上）；超出 scope 的目标不查询 |
-| 资源（B2-6） | `infra-switch-resources`、`infra-switch-ifmib`、`infra-*-snmp` | Cisco `cpmCPUTotal5minRev`（取最大）、处理器内存池、`sysUpTime`÷100、错误/丢弃端口数 | %、字节、s、个 | 360 s / 1800 s / 5 m | 只用当前有效归属段样本；仅 V1 已有证据的厂商，其他为 Unsupported；堆叠为 `stack_capability_unproven` |
-| 无线（B2-7） | `unifi` / `instance` + `site_name` + `type="uap"`；AP ICMP `infra-ap-ping` | 控制器视角与 AP ICMP 分开 | — | 控制器信息 90 s | 合同为 `fixture_only_unverified`；需 `publish_targets` 与 `label_contract_verified` 双门禁才可写文件；规则见上 |
+| 资源（B2-6） | `infra-switch-resources`、`infra-switch-ifmib`、`infra-*-snmp` | Cisco `cpmCPUTotal5minRev`（取最大）、处理器内存池、`sysUpTime`÷100、错误/丢弃端口数 | %、字节、s、个 | 360 s / 1800 s / 5 m | 只用当前有效归属段样本；填了或扫到的交换机都自动采，不用另列；能回答 SNMP 但没有这些 Cisco 指标的型号为 Unsupported（页面写“这个型号读不到”），不当成故障也不当成正常；堆叠为 `stack_capability_unproven` |
+| 无线（B2-7） | UniFi 控制器接口（每 10 s）；AP ICMP `infra-ap-ping` | 控制器视角与 AP ICMP 分开 | — | 控制器信息 90 s | 只用假控制器测过，真机待验；规则见上 |
 
 **WAN 清单（B2-1，迁移 0011）**：
 - 线路来源：手工固定（target + ifIndex）；自动发现（判定与 V1 `discover-isp-targets.py` 一致，附 V2 证据 `route_ifindex_wan_filter` 等；另外，名称或公网地址写在 `isp.lines` 里的接口一律算 WAN 口，不用再加关键词，如 WatchGuard 的 `eth0`）；两者合并；仅有名称的 `manual_unbound`。
@@ -212,7 +216,7 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 | ISP Ping 探测 | 1 s | Prometheus `ISP_PING_SCRAPE_INTERVAL` |
 | Infra / Custom Ping 探测 | 2 s | `INFRA_PING_SCRAPE_INTERVAL`、`custom-ping` job |
 | V2 Player Ping 探测 | 2 s | V2 新部署通过 [deploy/v2/prometheus/v2-scrape.env.example](../../deploy/v2/prometheus/v2-scrape.env.example) 显式启用 `PLAYER_PING_SCRAPE_INTERVAL=2s`；**V1 栈（`librenms+grafana/`）继续默认保持 `5s`**；显式 `5s` 配置继续兼容，切换衔接移交 V2.0-E |
-| AP Ping 探测 | 5 s | `infra-ap-ping` job（AP 自动发布仍关闭） |
+| AP Ping 探测 | 5 s | `infra-ap-ping` job（目标来自 UniFi 控制器） |
 | Ping 计算 / Players 计算 | 1 s | `monitor_refresh_interval` |
 | 统一快照合成 | 500 ms | 只比较已发布版本 |
 | 拓扑结构 | 15 s | Workspace `topology.refresh_seconds` |

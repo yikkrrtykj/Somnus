@@ -17,6 +17,8 @@ const (
 	// PathFeishuBotSecret is the bot app's secret; its destination is the
 	// app id and host beside it, so changing either asks for it again.
 	PathFeishuBotSecret = "/notifications/feishu_bot/app_secret"
+	// PathUniFiPassword is the password of the UniFi controller account.
+	PathUniFiPassword = "/integrations/unifi/password"
 )
 
 // MaxBotChat bounds a group name (Feishu allows 60 characters).

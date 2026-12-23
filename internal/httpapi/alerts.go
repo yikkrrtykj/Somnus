@@ -154,7 +154,7 @@ func (s *Server) workspaceLinks(w http.ResponseWriter, r *http.Request, rc *requ
 	out := map[string]*string{"unifi": nil}
 	if s.deps.Config != nil {
 		if agg, _, err := s.deps.Config.Active(r.Context(), rc.ws); err == nil {
-			if u := agg.Integrations.Unpoller; u.Enabled {
+			if u := agg.Integrations.UniFi; u.Enabled {
 				out["unifi"] = safeLink(u.URL)
 			}
 		}

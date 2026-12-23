@@ -63,7 +63,7 @@ type Bigscreen struct {
 	TeamNames map[string]string `json:"team_names,omitempty"`
 }
 
-// Integration is an optional external platform (LibreNMS, Unpoller).
+// Integration is an optional external platform (LibreNMS).
 type Integration struct {
 	Enabled  bool            `json:"enabled"`
 	URL      string          `json:"url,omitempty"`
@@ -77,7 +77,19 @@ type Integration struct {
 // integrations.grafana is dropped on decode (dropRetiredFields).
 type Integrations struct {
 	LibreNMS Integration `json:"librenms"`
-	Unpoller Integration `json:"unpoller"`
+	UniFi    UniFi       `json:"unifi"`
+}
+
+// UniFi is the controller the access points are read from (internal/unifi).
+// Its APs are pinged and alerted on; nothing is changed on the controller.
+type UniFi struct {
+	Enabled  bool            `json:"enabled"`
+	URL      string          `json:"url,omitempty"`
+	Username string          `json:"username,omitempty"`
+	Password json.RawMessage `json:"password,omitempty"`
+	// Sites by the name the controller shows; empty: all of them.
+	Sites     []string `json:"sites,omitempty"`
+	VerifyTLS bool     `json:"verify_tls,omitempty"`
 }
 
 // Notification is the Workspace's Feishu channel and alert rules (V2.0-E

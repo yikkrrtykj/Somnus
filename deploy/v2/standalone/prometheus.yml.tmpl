@@ -185,7 +185,7 @@ scrape_configs:
       - target_label: __address__
         replacement: "@BLACKBOX_LISTEN@"
 
-  # AP ICMP stays manual/opt-in only; V2 AP auto-publication remains OFF.
+  # The APs of the UniFi controller of the wireless page.
   - job_name: "infra-ap-ping"
     scrape_interval: 5s
     scrape_timeout: 4s
