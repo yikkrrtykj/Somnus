@@ -4,7 +4,7 @@ import { checkSwitches, type Level } from "@/live/switchCheck";
 import { cn } from "@/lib/utils";
 import { Panel } from "../ui";
 
-const COLOR: Record<Level, string> = { bad: "text-state-down", warn: "text-state-degraded", info: "text-slate-400" };
+const COLOR: Record<Level, string> = { bad: "text-state-critical", warn: "text-state-degraded", info: "text-slate-400" };
 
 // The switch configuration check (V1 "show run" check). A configuration
 // holds passwords: it stays in this page and goes with it.
