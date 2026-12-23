@@ -142,12 +142,17 @@ func TestD1Diagnostics(t *testing.T) {
 	viewer.do("POST", base+"/dhcp/refresh", nil, 403, csrf(viewer)...)
 	op.do("POST", base+"/dhcp/leases", nil, 403) // no CSRF token
 
-	// Immediate leases within 30 s cooldown must fail with HTTP 429 + Retry-After header.
-	rl := op.do("POST", base+"/dhcp/leases", nil, 429, csrf(op)...)
+	// The leases of the pools just read come at once; anything else within
+	// the 30 s cooldown must fail with HTTP 429 + Retry-After header.
+	leases := data(op.do("POST", base+"/dhcp/leases", nil, 200, csrf(op)...))
+	if b := leases["bindings"].([]any); len(b) != 1 || !strings.Contains(b[0].(map[string]any)["detail"].(string), "aa:bb:cc:dd:ee:ff") {
+		t.Fatalf("leases: %v", leases)
+	}
+	rl := op.do("POST", base+"/dhcp/test", nil, 429, csrf(op)...)
 	if errObj := rl["error"].(map[string]any); errObj["code"] != "rate_limited" || errObj["reason"] != dhcp.ErrRateLimited {
 		t.Fatalf("expected 429 rate_limited reason, got %v", rl)
 	}
-	req429, _ := http.NewRequest("POST", e.server.URL+base+"/dhcp/leases", nil)
+	req429, _ := http.NewRequest("POST", e.server.URL+base+"/dhcp/test", nil)
 	req429.AddCookie(op.cookie)
 	req429.Header.Set("X-CSRF-Token", op.csrf)
 	resp429, err := e.server.Client().Do(req429)
@@ -159,11 +164,6 @@ func TestD1Diagnostics(t *testing.T) {
 		t.Fatalf("expected 429 Retry-After=30, got status=%d Retry-After=%q", resp429.StatusCode, resp429.Header.Get("Retry-After"))
 	}
 
-	advance(31 * time.Second)
-	leases := data(op.do("POST", base+"/dhcp/leases", nil, 200, csrf(op)...))
-	if b := leases["bindings"].([]any); len(b) != 1 || !strings.Contains(b[0].(map[string]any)["detail"].(string), "aa:bb:cc:dd:ee:ff") {
-		t.Fatalf("leases: %v", leases)
-	}
 	advance(31 * time.Second)
 	if res := data(root.do("POST", base+"/dhcp/test", nil, 200, csrf(root)...)); res["login"] != true {
 		t.Fatalf("test: %v", res)

@@ -2,6 +2,8 @@ package topology
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -65,5 +67,52 @@ func TestLocateGatewaysByARPAndEdgeFDB(t *testing.T) {
 	got, _ = LocateGateways(context.Background(), "w1", g, addrs, ports, arp, fdb, now)
 	if len(got) != 0 {
 		t.Fatalf("suspected evidence located a server: %+v", got)
+	}
+}
+
+// A firewall is drawn on the core port its MAC is learned on, also when the
+// port carries the shared MAC of the pair too or is an aggregate; never on a
+// port that leads to a switch, nor on another switch.
+func TestLocateFirewallsOnTheCore(t *testing.T) {
+	g := NewGraph()
+	g.Nodes["core"] = Node{ID: "core", Kind: "switch", Role: "core"}
+	g.Nodes["sw"] = Node{ID: "sw", Kind: "switch", Role: "access"}
+	g.Edges["l"] = Edge{ID: "l", A: End{Device: "core", Port: "p47", LAG: "po1"}, B: End{Device: "sw", Port: "s1"}}
+	ports := map[string]SwitchPortRef{
+		"10.0.0.1|1":  {DeviceID: "core", PortID: "p1", PortName: "Gi1/0/1"},
+		"10.0.0.1|10": {DeviceID: "core", PortID: "po10", PortName: "Po10"},
+		"10.0.0.1|91": {DeviceID: "core", PortID: "po1", PortName: "Po1"},
+		"10.0.0.2|7":  {DeviceID: "sw", PortID: "s7", PortName: "Gi1/0/7"},
+	}
+	loc := func(addr string, ifIndex int, role string, reasons ...string) collect.FDBEvidenceLocation {
+		level := inventory.FDBSuspected
+		if len(reasons) == 0 {
+			level = inventory.FDBConfirmed
+		}
+		return collect.FDBEvidenceLocation{FDBLocation: snmp.FDBLocation{Address: addr, IfIndex: ifIndex}, Evidence: inventory.FDBEvidence{Level: level, PortRole: role, Reasons: reasons}}
+	}
+	arp, addrs := fakeTopologyARP{}, map[string]string{}
+	fdb := fakeTopologyFDB{byMAC: map[string][]collect.FDBEvidenceLocation{}}
+	for i, c := range []struct {
+		name string
+		locs []collect.FDBEvidenceLocation
+	}{
+		{"shared", []collect.FDBEvidenceLocation{loc("10.0.0.1", 1, inventory.PortRoleShared, "port_not_edge"), loc("10.0.0.2", 7, inventory.PortRoleEdge)}},
+		{"aggregate", []collect.FDBEvidenceLocation{loc("10.0.0.1", 10, inventory.PortRoleLAG, "port_not_edge")}},
+		{"behind a switch", []collect.FDBEvidenceLocation{loc("10.0.0.1", 91, inventory.PortRoleLAG, "port_not_edge")}},
+		{"not certain", []collect.FDBEvidenceLocation{loc("10.0.0.1", 1, inventory.PortRoleShared, "port_not_edge", "continuity_only")}},
+		{"on two ports", []collect.FDBEvidenceLocation{loc("10.0.0.1", 1, inventory.PortRoleEdge), loc("10.0.0.1", 10, inventory.PortRoleLAG, "port_not_edge")}},
+	} {
+		ip, mac := fmt.Sprintf("192.0.2.%d", i+1), fmt.Sprintf("aa:aa:aa:aa:aa:0%d", i+1)
+		addrs[c.name], fdb.byMAC[mac] = ip, c.locs
+		arp.rows = append(arp.rows, collect.ARPEvidenceEntry{IP: ip, MAC: mac, Confirmed: true})
+	}
+	got, err := LocateFirewalls(context.Background(), "w1", g, addrs, ports, arp, fdb, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []GatewayPort{{Gateway: "aggregate", DeviceID: "core", PortID: "po10", PortName: "Po10"}, {Gateway: "shared", DeviceID: "core", PortID: "p1", PortName: "Gi1/0/1"}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }

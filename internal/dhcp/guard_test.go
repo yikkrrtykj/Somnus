@@ -96,8 +96,9 @@ func TestUnifiedDeviceGuardCrossMethodCrossWorkspaceAndProtocol(t *testing.T) {
 		t.Fatalf("forced inside 30s expected cached+rate_limited retry=20, got %+v err=%v dials=%d", vf, err, dials.Load())
 	}
 
-	// 3. Leases and Test on ws-ssh inside 30 s fail with ErrRateLimited and zero dials.
-	if _, err := s.Leases(context.Background(), "ws-ssh"); CodeOf(err) != ErrRateLimited {
+	// 3. Inside 30 s of the pool read, the leases of another Workspace on
+	// the device and Test fail with ErrRateLimited and zero dials.
+	if _, err := s.Leases(context.Background(), "ws-telnet"); CodeOf(err) != ErrRateLimited {
 		t.Fatalf("leases inside 30s expected ErrRateLimited, got %v", err)
 	}
 	if _, err := s.Test(context.Background(), "ws-ssh"); CodeOf(err) != ErrRateLimited {
@@ -117,11 +118,10 @@ func TestUnifiedDeviceGuardCrossMethodCrossWorkspaceAndProtocol(t *testing.T) {
 		t.Fatalf("cross-workspace rate limit dialed: dials=%d", dials.Load())
 	}
 
-	// 5. Advance past 30 s: Leases executes (dial=2); repeating Leases <30 s reuses LeaseView cache marked RateLimited!
-	advance(21 * time.Second)
+	// 5. The leases of the pools just read need not wait (dial=2), once; repeating Leases <30 s reuses LeaseView cache marked RateLimited!
 	lv, err := s.Leases(context.Background(), "ws-ssh")
 	if err != nil || lv.Cached || lv.RateLimited || dials.Load() != 2 {
-		t.Fatalf("leases after 31s failed: %+v err=%v dials=%d", lv, err, dials.Load())
+		t.Fatalf("leases after the pools failed: %+v err=%v dials=%d", lv, err, dials.Load())
 	}
 	advance(5 * time.Second)
 	lvCached, err := s.Leases(context.Background(), "ws-ssh")

@@ -279,3 +279,65 @@ func LocateGateways(ctx context.Context, ws string, g Graph, addrs map[string]st
 	}
 	return out, nil
 }
+
+// LocateFirewalls finds the core switch port each firewall address is learned
+// on (unit name -> address). A firewall seldom speaks LLDP or CDP, but on the
+// core its MAC sits on one port: that one is its cable. The port may carry
+// several MACs (the unit's and the shared one of a pair) or be an aggregate;
+// a port that leads to another switch is not it.
+func LocateFirewalls(ctx context.Context, ws string, g Graph, addrs map[string]string, swPorts map[string]SwitchPortRef, arp ARPLookup, fdb FDBLookup, now time.Time) ([]GatewayPort, error) {
+	if arp == nil || fdb == nil || len(addrs) == 0 {
+		return nil, nil
+	}
+	rows, err := arp.LookupARPEvidence(ctx, ws, now)
+	if err != nil {
+		return nil, err
+	}
+	macs := arpIndex(rows)
+	toSwitch := map[string]bool{}
+	for _, e := range g.Edges {
+		for _, end := range []End{e.A, e.B} {
+			toSwitch[end.Port] = true
+			if end.LAG != "" {
+				toSwitch[end.LAG] = true
+			}
+		}
+	}
+	names := make([]string, 0, len(addrs))
+	for name := range addrs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var out []GatewayPort
+	for _, name := range names {
+		if len(macs[addrs[name]]) != 1 {
+			continue
+		}
+		found := map[string]SwitchPortRef{}
+		for mac := range macs[addrs[name]] {
+			locs, err := fdb.LookupFDBEvidence(ctx, ws, mac, inventory.FDBEvidencePolicy{}, now)
+			if err != nil {
+				return out, err
+			}
+			for _, loc := range locs {
+				ref, ok := swPorts[fmt.Sprintf("%s|%d", loc.Address, loc.IfIndex)]
+				if !ok || g.Nodes[ref.DeviceID].Role != "core" || toSwitch[ref.PortID] || !learnedNow(loc.Evidence) {
+					continue
+				}
+				found[ref.PortID] = ref
+			}
+		}
+		if len(found) == 1 {
+			for _, ref := range found {
+				out = append(out, GatewayPort{Gateway: name, DeviceID: ref.DeviceID, PortID: ref.PortID, PortName: ref.PortName})
+			}
+		}
+	}
+	return out, nil
+}
+
+// learnedNow: confirmed, whatever kind of port it is.
+func learnedNow(e inventory.FDBEvidence) bool {
+	return e.Level == inventory.FDBConfirmed ||
+		e.Level == inventory.FDBSuspected && (e.PortRole == inventory.PortRoleShared || e.PortRole == inventory.PortRoleLAG) && len(e.Reasons) == 1
+}

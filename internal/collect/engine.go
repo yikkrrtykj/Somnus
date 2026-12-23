@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/netip"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -628,53 +629,70 @@ func (e *Engine) refreshStale() map[string]int64 {
 // observation time; empty when it cannot be computed (always submit).
 func contentFingerprint(env intake.Envelope) string { return intake.ContentFingerprint(env) }
 
-// submitNeighbors hands resolvable LLDP neighbours to the B0 link intake,
-// which resolves the remote end by verified chassis evidence only. A
-// neighbour is re-submitted when it changes or when half its hold time
-// passed (never every poll: link evidence rows are durable).
+// submitNeighbors hands resolvable LLDP and CDP neighbours to the link
+// intake, which finds the remote end among the devices of the Workspace. A
+// port both protocols report is told by LLDP, whose chassis MAC says more,
+// and by CDP when LLDP leads nowhere. A neighbour is re-submitted when it
+// changes or when half its hold time passed (never every poll: link
+// evidence rows are durable).
 func (e *Engine) submitNeighbors(ctx context.Context, ws, device string, t Target, r snmp.Report) {
-	hold := min(3*t.InventoryPeriod, 24*time.Hour)
-	for _, n := range snmp.Neighbors(r) {
-		if n.State != snmp.NeighborResolvable {
-			e.count(e.gaps, "neighbor_"+n.State, 1)
-			continue
+	linked := map[string]bool{}
+	list := snmp.Neighbors(r)
+	for _, source := range []string{"lldp", "cdp"} {
+		for _, n := range list {
+			if n.Source != source || linked[n.LocalPort] {
+				continue
+			}
+			if n.State != snmp.NeighborResolvable {
+				e.count(e.gaps, "neighbor_"+n.State, 1)
+				continue
+			}
+			if e.submitNeighbor(ctx, ws, device, t, r, n) {
+				linked[n.LocalPort] = true
+			}
 		}
-		key := ws + "|" + device + "|" + n.LocalPort
-		remote := n.RemoteChassisMAC + "|" + n.RemotePort
-		e.mu.Lock()
-		memo, seen := e.linkMemo[key]
-		due := !seen || memo.remote != remote || r.Finished.Sub(memo.sent) >= hold/2
-		e.mu.Unlock()
-		if !due {
-			e.count(e.counters, "links_unchanged", 1)
-			continue
-		}
-		res, err := e.d.Inventory.IngestLink(ctx, ws, inventory.LinkObservation{ObservedAt: r.Finished.UTC(), Source: n.Source,
-			LocalDeviceID: device, LocalPort: n.LocalPort, RemoteChassisID: n.RemoteChassisMAC, RemotePort: n.RemotePort, HoldTime: hold,
-			RequireActive: true})
-		if err != nil {
-			e.count(e.counters, "link_errors", 1)
-			continue
-		}
-		switch {
-		case res.LinkID != "":
-			e.count(e.counters, "links_resolved", 1)
-		case res.Unresolved != "":
-			e.count(e.counters, "links_unresolved", 1)
-		default:
-			e.count(e.counters, "links_late", 1)
-		}
-		if res.LinkID == "" {
-			// Unresolved or late: retried on the next poll, never memoised
-			// as submitted.
-			continue
-		}
-		e.mu.Lock()
-		if _, exists := e.linkMemo[key]; exists || len(e.linkMemo) < maxLinkMemo {
-			e.linkMemo[key] = linkMemo{remote: remote, sent: r.Finished}
-		}
-		e.mu.Unlock()
 	}
+}
+
+// submitNeighbor reports whether the neighbour is a link of the Workspace.
+func (e *Engine) submitNeighbor(ctx context.Context, ws, device string, t Target, r snmp.Report, n snmp.Neighbor) bool {
+	hold := min(3*t.InventoryPeriod, 24*time.Hour)
+	key := ws + "|" + device + "|" + n.LocalPort
+	remote := strings.Join([]string{n.Source, n.RemoteChassisMAC, n.RemoteAddress, n.RemoteName, n.RemotePort}, "|")
+	e.mu.Lock()
+	memo, seen := e.linkMemo[key]
+	due := !seen || memo.remote != remote || r.Finished.Sub(memo.sent) >= hold/2
+	e.mu.Unlock()
+	if !due {
+		e.count(e.counters, "links_unchanged", 1)
+		return true
+	}
+	res, err := e.d.Inventory.IngestLink(ctx, ws, inventory.LinkObservation{ObservedAt: r.Finished.UTC(), Source: n.Source,
+		LocalDeviceID: device, LocalPort: n.LocalPort, RemoteChassisID: n.RemoteChassisMAC, RemoteAddress: n.RemoteAddress, RemoteName: n.RemoteName,
+		RemotePort: n.RemotePort, RemotePortAlt: n.RemotePortAlt, HoldTime: hold, RequireActive: true})
+	if err != nil {
+		e.count(e.counters, "link_errors", 1)
+		return false
+	}
+	switch {
+	case res.LinkID != "":
+		e.count(e.counters, "links_resolved", 1)
+	case res.Unresolved != "":
+		e.count(e.counters, "links_unresolved", 1)
+	default:
+		e.count(e.counters, "links_late", 1)
+	}
+	if res.LinkID == "" {
+		// Unresolved or late: retried on the next poll, never memoised
+		// as submitted.
+		return false
+	}
+	e.mu.Lock()
+	if _, exists := e.linkMemo[key]; exists || len(e.linkMemo) < maxLinkMemo {
+		e.linkMemo[key] = linkMemo{remote: remote, sent: r.Finished}
+	}
+	e.mu.Unlock()
+	return true
 }
 
 func (e *Engine) runFDB(ctx context.Context, info sched.RunInfo, ws string, t Target) sched.Outcome {

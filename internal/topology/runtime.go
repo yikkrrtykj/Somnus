@@ -130,6 +130,9 @@ type Published struct {
 	// ServerPorts: the switch edge port of each located configured server
 	// (RC.4 I); a server without ARP + FDB evidence is absent.
 	ServerPorts []GatewayPort `json:"server_ports"`
+	// FirewallPorts: the core switch port of each firewall unit (by name; a
+	// single firewall has none), found the same way.
+	FirewallPorts []GatewayPort `json:"firewall_ports"`
 	// ComputeMs: load, record and build wall time.
 	ComputeMs float64 `json:"compute_ms"`
 	// Fold is the last known cabling for alert folding (not served).
@@ -586,7 +589,7 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 			r.Logger.Warn("topology server attach failed", "workspace", ws, "error", aerr.Error())
 		}
 	}
-	var serverPorts []GatewayPort
+	var serverPorts, firewallPorts []GatewayPort
 	if err == nil && snap != nil && r.ARP != nil && r.FDB != nil {
 		addrs := map[string]string{}
 		for _, gw := range snap.Gateways {
@@ -597,6 +600,9 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 		var lerr error
 		if serverPorts, lerr = LocateGateways(ctx, ws, g, addrs, swPorts, r.ARP, r.FDB, now); lerr != nil && r.Logger != nil {
 			r.Logger.Warn("topology server locate failed", "workspace", ws, "error", lerr.Error())
+		}
+		if firewallPorts, lerr = LocateFirewalls(ctx, ws, g, firewallAddresses(snap), swPorts, r.ARP, r.FDB, now); lerr != nil && r.Logger != nil {
+			r.Logger.Warn("topology firewall locate failed", "workspace", ws, "error", lerr.Error())
 		}
 	}
 	fence := func() bool {
@@ -627,7 +633,8 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 	}
 	p := &Published{Workspace: ws, ConfigGeneration: gen, Seq: res.Seq, ComputedAt: timefmt.Format(now),
 		validUntil: now.Add(3 * time.Duration(cfg.RefreshSeconds) * time.Second), byNode: map[string]int{},
-		pingTargets: map[string][]ping.Result{}, meta: meta, Edges: []Edge{}, Nodes: []NodeView{}, ServerPorts: append([]GatewayPort{}, serverPorts...)}
+		pingTargets: map[string][]ping.Result{}, meta: meta, Edges: []Edge{}, Nodes: []NodeView{}, ServerPorts: append([]GatewayPort{}, serverPorts...),
+		FirewallPorts: append([]GatewayPort{}, firewallPorts...)}
 	p.ValidUntil = timefmt.Format(p.validUntil)
 	c := g.canonical()
 	p.Edges = append(p.Edges, c.Edges...)
@@ -672,6 +679,21 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 	}
 	r.mu.Unlock()
 	return nil
+}
+
+// firewallAddresses: the address of each unit of a pair, or the one of a
+// single firewall.
+func firewallAddresses(snap *infra.Snapshot) map[string]string {
+	out := map[string]string{}
+	for _, u := range snap.HA.Units {
+		if u.Address != "" {
+			out[u.Name] = u.Address
+		}
+	}
+	if len(snap.HA.Units) == 0 && snap.HA.VIP != "" {
+		out[""] = snap.HA.VIP
+	}
+	return out
 }
 
 // Run refreshes on tick until ctx ends.
@@ -768,7 +790,7 @@ func (r *Runtime) OverlayOne(ws string) bool {
 	began := time.Now()
 	p := &Published{Workspace: base.Workspace, ConfigGeneration: base.ConfigGeneration, Seq: base.Seq, ComputedAt: base.ComputedAt,
 		ValidUntil: base.ValidUntil, Edges: base.Edges, validUntil: base.validUntil, meta: base.meta,
-		structNodes: base.structNodes, degree: base.degree, roles: base.roles, redactKey: base.redactKey, ServerPorts: base.ServerPorts, Fold: base.Fold, LAGs: base.LAGs}
+		structNodes: base.structNodes, degree: base.degree, roles: base.roles, redactKey: base.redactKey, ServerPorts: base.ServerPorts, FirewallPorts: base.FirewallPorts, Fold: base.Fold, LAGs: base.LAGs}
 	p.overlay(pv, r.now())
 	p.ComputeMs = float64(time.Since(began).Microseconds()) / 1000
 	r.mu.Lock()
