@@ -74,6 +74,7 @@
         "wan_data",
         "device_resource",
         "network",
+        "new_device",
         "player_ping"
       ],
       "webhook": {
