@@ -263,7 +263,7 @@ func pingSignals(v *ping.View, now time.Time) []notify.Signal {
 			detail["reason"] = r.Reason
 		}
 		if r.DeviceID != "" {
-			detail["device_id"] = r.DeviceID
+			detail[notify.DetailDeviceID] = r.DeviceID
 		}
 		// The Ping key is the target identity (job|address, or custom
 		// id + generation): a new address is a new alert, never a

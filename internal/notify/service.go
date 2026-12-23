@@ -390,6 +390,8 @@ func (s *Service) Evaluate(ctx context.Context, sc Scope, now time.Time) error {
 		s.mu.Unlock()
 		return nil
 	}
+	// Without the card of a new device its alerts still go out.
+	announced := s.announceFirst(ctx, sc.ID, trans, now)
 	var lifecycleGen int64
 	if len(trans) > 0 {
 		lifecycleGen = s.resolveLifecycleGen(ctx, sc.ID)
@@ -421,7 +423,7 @@ func (s *Service) Evaluate(ctx context.Context, sc Scope, now time.Time) error {
 		delete(s.states, sc.ID)
 		s.stats.LastError = "persist"
 		s.mu.Unlock()
-		return err
+		return errors.Join(err, announced)
 	}
 	s.mu.Lock()
 	if s.states == nil {
@@ -440,6 +442,9 @@ func (s *Service) Evaluate(ctx context.Context, sc Scope, now time.Time) error {
 		}
 	}
 	s.mu.Unlock()
+	if announced != nil {
+		return fmt.Errorf("new devices: %w", announced)
+	}
 	return nil
 }
 
@@ -562,21 +567,27 @@ func (s *Service) claimDue(ctx context.Context, cfg resolvedConfig, now time.Tim
 		if err := s.mergeBursts(ctx, tx, now); err != nil {
 			return err
 		}
-
+		back, err := staysBack(ctx, tx)
+		if err != nil {
+			return err
+		}
 		rows, err := tx.QueryContext(ctx, `SELECT workspace_id, id, kind, attempts, lifecycle_generation, target_fingerprint, created_at, payload
 			FROM notification_deliveries
 			WHERE state=? AND next_attempt_at <= ? AND workspace_id NOT IN (SELECT value FROM json_each(?))
-			ORDER BY next_attempt_at, rowid LIMIT 32`, DeliveryPending, nowStr, string(skip))
+			ORDER BY next_attempt_at, rowid`, DeliveryPending, nowStr, string(skip))
 		if err != nil {
 			return err
 		}
 		var candidates []due
-		for rows.Next() {
+		for len(candidates) < 32 && rows.Next() {
 			var d due
 			var created, payload string
 			if err := rows.Scan(&d.ws, &d.id, &d.kind, &d.attempts, &d.lifecycleGen, &d.targetFingerprint, &created, &payload); err != nil {
 				rows.Close()
 				return err
+			}
+			if back[cardID{d.ws, d.id}] {
+				continue
 			}
 			d.created, _ = timefmt.Parse(created)
 			_ = json.Unmarshal([]byte(payload), &d.msg)

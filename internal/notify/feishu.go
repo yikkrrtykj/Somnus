@@ -141,6 +141,7 @@ type Message struct {
 const (
 	DetailClass      = "class"
 	DetailAddress    = "address"
+	DetailDeviceID   = "device_id"
 	DetailDownstream = "downstream" // devices folded under this root cause
 	DetailValue      = "value"      // current percentage, e.g. "93.5"
 	DetailThreshold  = "threshold"  // alert threshold percentage, e.g. "90"

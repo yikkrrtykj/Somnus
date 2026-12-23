@@ -203,3 +203,31 @@ func (f postFunc) Post(context.Context, notify.Endpoint, string, map[string]any)
 	f()
 	return nil
 }
+
+// A switch or firewall that is typed in and answers Ping before SNMP reads
+// it is listed for the new device cards as such; what is in the inventory,
+// does not answer, or is no device of its own is not.
+func TestUnreadDevices(t *testing.T) {
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	future := timefmt.Format(now.Add(5 * time.Second))
+	res := func(name, group, addr, state string) ping.Result {
+		return ping.Result{Target: ping.Target{Key: name, Group: group, Name: name, Address: addr, Scope: "ok"}, State: state, ValidUntil: &future}
+	}
+	bound := res("bound", ping.GroupCore, "10.0.0.2", "up")
+	bound.DeviceID = "d2"
+	own := res("own", ping.GroupStage, "10.0.0.3", "up")
+	own.Origin = ping.OriginCustom
+	v := &ping.View{ValidUntil: future, Targets: []ping.Result{
+		res("new", ping.GroupStage, "10.0.0.1", "up"), bound, own,
+		res("read", ping.GroupDistribution, "10.0.0.4", "up"), res("off", ping.GroupDistribution, "10.0.0.5", "down"),
+		res("unit", ping.GroupFirewallUnit, "10.0.0.6", "up"), res("server", ping.GroupServer, "10.0.0.7", "up"), res("ap", ping.GroupAP, "10.0.0.8", "up"),
+	}}
+	got := unreadDevices(v, map[string]bool{"10.0.0.4": true}, now)
+	if len(got) != 1 || got[0] != (notify.Device{ID: "at:10.0.0.1", Name: "new", Address: "10.0.0.1", Unread: true}) {
+		t.Fatalf("unread devices: %+v", got)
+	}
+	v.ValidUntil = timefmt.Format(now.Add(-time.Second))
+	if got := unreadDevices(v, nil, now); len(got) != 0 {
+		t.Fatalf("an old view lists %+v", got)
+	}
+}

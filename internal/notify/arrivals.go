@@ -3,8 +3,10 @@ package notify
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -18,12 +20,17 @@ import (
 //
 // While a site is being set up devices appear one after another, and the
 // first scan of a range finds all of them. So a card waits until nothing
-// new has appeared for ArrivalQuiet and then names all of them.
+// new has appeared for ArrivalQuiet and then names all of them. An alert of
+// a device that waits ends the wait: nobody hears that a device went down,
+// or came back, before hearing that it exists.
 const (
 	arrivalQuiet = time.Minute
 	arrivalMax   = 5 * time.Minute
 	arrivalEvery = 10 * time.Second
 	arrivalNames = 20
+	// arrivalGrace: a switch that answers Ping this soon after the start
+	// was there before, whether SNMP reads it or not.
+	arrivalGrace = 2 * time.Minute
 )
 
 // KindArrival is the Message kind of both cards (its delivery row is a
@@ -34,7 +41,19 @@ const KindArrival = "arrival"
 type Device struct {
 	ID, Name, Address, Model string
 	AP                       bool
+	// Firewall: its name is that of the unit that answers now, so another
+	// name is a failover, not a rename.
+	Firewall bool
+	// Offline: listed, but not up now. It has not arrived until it was up.
+	Offline bool
+	// Unread: a switch or firewall that answers Ping and is not in the
+	// inventory yet (UnreadID). It is only reported ahead of its alerts;
+	// otherwise the card waits for SNMP, which tells its name and model.
+	Unread bool
 }
+
+// UnreadID is the ID of an Unread device.
+func UnreadID(address string) string { return "at:" + address }
 
 // Arrival is the content of one card: new devices, or renamed ones.
 type Arrival struct {
@@ -51,69 +70,216 @@ type ArrivedDevice struct {
 	Address string `json:",omitempty"`
 	Model   string `json:",omitempty"`
 	AP      bool   `json:",omitempty"`
+	// ID finds the alerts that must not overtake the card.
+	ID string `json:",omitempty"`
 }
 
 // arrivals is what one Workspace waits to report (Tick only).
 type arrivals struct {
-	checked     time.Time
-	known       map[string]string // device ID to the name last reported
-	first, last time.Time
-	waiting     map[string]string // the changes seen so far, by device ID
+	started, checked time.Time
+	known            map[string]string // device ID to the name last reported
+	old              map[string]bool   // Unread devices that were there at the start
+	waiting          map[string]arriving
+	offline          []Device // new, and never seen up
 }
+
+// arriving is a new or renamed device that is not reported yet.
+type arriving struct {
+	Device
+	since   time.Time // first seen so
+	changed time.Time // first seen under this name
+	listed  time.Time // last seen
+}
+
+// ready: a card may name it without an alert forcing it.
+func (w arriving) ready(now time.Time) bool { return !w.Unread && w.listed.Equal(now) }
 
 // announce reports the devices of ws that are not known yet.
 func (s *Service) announce(ctx context.Context, ws string, now time.Time) error {
 	if s.Devices == nil {
 		return nil
 	}
-	if s.arrivals == nil {
-		s.arrivals = map[string]*arrivals{}
+	if a := s.arrivals[ws]; a != nil && !a.checked.IsZero() && now.Sub(a.checked) < arrivalEvery {
+		return nil
 	}
+	a, err := s.lookForArrivals(ctx, ws, now)
+	if err != nil {
+		return err
+	}
+	var out []arriving
+	var first, last time.Time
+	for _, w := range a.waiting {
+		if !w.ready(now) {
+			continue
+		}
+		if len(out) == 0 || w.since.Before(first) {
+			first = w.since
+		}
+		if w.changed.After(last) {
+			last = w.changed
+		}
+		out = append(out, w)
+	}
+	if len(out) == 0 || now.Sub(last) < arrivalQuiet && now.Sub(first) < arrivalMax {
+		return nil
+	}
+	return s.reportArrivals(ctx, ws, a, out, now)
+}
+
+// announceFirst reports what waits at once when trans tells of one of those
+// devices, so that its card is written before the alert.
+func (s *Service) announceFirst(ctx context.Context, ws string, trans []Transition, now time.Time) error {
+	var about []Transition
+	for _, tr := range trans {
+		if tr.Kind != TransitionWithdrawn && (tr.State.Detail[DetailAddress] != "" || tr.State.Detail[DetailDeviceID] != "") {
+			about = append(about, tr)
+		}
+	}
+	if s.Devices == nil || len(about) == 0 {
+		return nil
+	}
+	a, err := s.lookForArrivals(ctx, ws, now)
+	if a == nil {
+		return err
+	}
+	var out []arriving
+	found := false
+	for _, w := range a.waiting {
+		hit := slices.ContainsFunc(about, func(tr Transition) bool { return concerns(tr.State.Detail, w.ID, w.Address) })
+		found = found || hit
+		if hit || w.ready(now) {
+			out = append(out, w)
+		}
+	}
+	for _, d := range a.offline {
+		for _, tr := range about {
+			// It was up between two looks: an alert needs that.
+			if concerns(tr.State.Detail, d.ID, d.Address) {
+				found = true
+				out = append(out, arriving{Device: d, since: tr.State.ProblemSince})
+				break
+			}
+		}
+	}
+	if !found {
+		return err
+	}
+	return errors.Join(err, s.reportArrivals(ctx, ws, a, out, now))
+}
+
+// concerns reports whether an alert with detail is about the device.
+func concerns(detail map[string]string, id, address string) bool {
+	return id != "" && detail[DetailDeviceID] == id || address != "" && detail[DetailAddress] == address
+}
+
+// lookForArrivals reads the devices of ws and brings its waiting list up to
+// date. A device that is away for a moment (an AP restarts with its new
+// firmware, the controller cannot be read) keeps its place. When the read
+// fails the list is returned as it was, with the error.
+func (s *Service) lookForArrivals(ctx context.Context, ws string, now time.Time) (*arrivals, error) {
 	a := s.arrivals[ws]
 	if a == nil {
 		known, err := s.knownDevices(ctx, ws)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		a = &arrivals{known: known, waiting: map[string]string{}}
+		a = &arrivals{started: now, known: known, old: map[string]bool{}, waiting: map[string]arriving{}}
+		if s.arrivals == nil {
+			s.arrivals = map[string]*arrivals{}
+		}
 		s.arrivals[ws] = a
-	}
-	if !a.checked.IsZero() && now.Sub(a.checked) < arrivalEvery {
-		return nil
 	}
 	list, err := s.Devices(ctx, ws)
 	if err != nil {
-		return err
+		return a, err
 	}
 	a.checked = now
-	var changed []Device
-	waiting := map[string]string{}
+	a.offline = nil
+	waiting := map[string]arriving{}
+	listed := map[string]bool{}
+	read := map[string]bool{} // the addresses of the inventory
+	told := map[string]Device{}
 	for _, d := range list {
-		was, known := a.known[d.ID]
-		if d.ID == "" || known && (was == d.Name || d.Name == "") {
+		if d.ID == "" {
 			continue
 		}
-		changed = append(changed, d)
-		waiting[d.ID] = d.Name
-		if before, seen := a.waiting[d.ID]; !seen || before != d.Name {
-			a.last = now
+		listed[d.ID] = true
+		was, known := a.known[d.ID]
+		if d.Unread {
+			if !known && now.Sub(a.started) < arrivalGrace {
+				a.old[d.ID] = true
+			}
+			if known || a.old[d.ID] {
+				continue
+			}
+		} else if d.Address != "" && !d.AP {
+			read[d.Address] = true
+			if _, ok := a.known[UnreadID(d.Address)]; ok {
+				told[UnreadID(d.Address)] = d
+				continue
+			}
+		}
+		if known && (was == d.Name || d.Name == "") {
+			continue
+		}
+		w, had := a.waiting[d.ID]
+		if !had && d.Offline {
+			if !known {
+				a.offline = append(a.offline, d)
+			}
+			continue
+		}
+		if !had {
+			w.since, w.changed = now, now
+			if u, ok := a.waiting[UnreadID(d.Address)]; ok && !d.AP {
+				w.since = u.since
+			}
+		} else if w.Name != d.Name {
+			w.changed = now
+		}
+		w.Device, w.listed = d, now
+		waiting[d.ID] = w
+	}
+	for id, w := range a.waiting {
+		if !listed[id] && !(w.Unread && read[w.Address]) && now.Sub(w.listed) < arrivalMax {
+			waiting[id] = w
 		}
 	}
-	if len(a.waiting) == 0 {
-		a.first = now
-	}
 	a.waiting = waiting
-	if len(changed) == 0 || now.Sub(a.last) < arrivalQuiet && now.Sub(a.first) < arrivalMax {
-		return nil
+	if len(told) == 0 {
+		return a, nil
 	}
-	if err := s.reportArrivals(ctx, ws, a.known, changed, now); err != nil {
+	return a, s.adoptUnread(ctx, ws, a, told, now)
+}
+
+// adoptUnread remembers the switches that SNMP has now read under their
+// inventory ID: their card went out when only their address was known.
+func (s *Service) adoptUnread(ctx context.Context, ws string, a *arrivals, told map[string]Device, now time.Time) error {
+	err := s.Store.Write(ctx, func(tx *sql.Tx) error {
+		for id, d := range told {
+			if err := rememberDevice(ctx, tx, ws, d, now); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM known_devices WHERE workspace_id=? AND device_id=?`, ws, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return err
 	}
-	for _, d := range changed {
+	for id, d := range told {
 		a.known[d.ID] = d.Name
+		delete(a.known, id)
 	}
-	a.waiting = map[string]string{}
 	return nil
+}
+
+func rememberDevice(ctx context.Context, tx *sql.Tx, ws string, d Device, now time.Time) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO known_devices (workspace_id, device_id, name, known_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT (workspace_id, device_id) DO UPDATE SET name=excluded.name`, ws, d.ID, clip(d.Name, 255), timefmt.Format(now))
+	return err
 }
 
 func isAddress(s string) bool {
@@ -143,21 +309,30 @@ func (s *Service) knownDevices(ctx context.Context, ws string) (map[string]strin
 
 // reportArrivals writes the cards and remembers the devices in one
 // transaction. With the category off they are only remembered: turning it
-// on later does not report the whole site.
-func (s *Service) reportArrivals(ctx context.Context, ws string, known map[string]string, changed []Device, now time.Time) error {
+// on later does not report the whole site. A card's time is when the last
+// of its devices appeared.
+func (s *Service) reportArrivals(ctx context.Context, ws string, a *arrivals, changed []arriving, now time.Time) error {
 	ch, err := s.Channel(ctx, ws)
 	if err != nil {
 		return err
 	}
-	sort.SliceStable(changed, func(i, j int) bool {
-		if changed[i].AP != changed[j].AP {
-			return changed[j].AP
+	sort.Slice(changed, func(i, j int) bool {
+		x, y := changed[i], changed[j]
+		if x.AP != y.AP {
+			return y.AP
 		}
-		return changed[i].Name < changed[j].Name
+		if x.Name != y.Name {
+			return x.Name < y.Name
+		}
+		return x.ID < y.ID
 	})
 	var fresh, renamed Arrival
+	var freshAt, renamedAt time.Time
 	renamed.Renamed = true
-	add := func(a *Arrival, d ArrivedDevice) {
+	add := func(a *Arrival, at *time.Time, w arriving, d ArrivedDevice) {
+		if w.since.After(*at) {
+			*at = w.since
+		}
 		if len(a.Devices) == arrivalNames {
 			a.More++
 			return
@@ -165,40 +340,50 @@ func (s *Service) reportArrivals(ctx context.Context, ws string, known map[strin
 		a.Devices = append(a.Devices, d)
 	}
 	for _, d := range changed {
-		line := ArrivedDevice{Name: clip(d.Name, 80), Address: d.Address, Model: clip(d.Model, 64), AP: d.AP}
-		was, seen := known[d.ID]
+		line := ArrivedDevice{ID: d.ID, Name: clip(d.Name, 80), Address: d.Address, Model: clip(d.Model, 64), AP: d.AP}
+		was, seen := a.known[d.ID]
 		switch {
 		case !seen:
-			add(&fresh, line)
+			add(&fresh, &freshAt, d, line)
 		// A name that was only the address is the device being read for
 		// the first time, not a rename.
-		case was != "" && !d.AP && !isAddress(was):
+		case was != "" && !d.AP && !d.Firewall && !isAddress(was):
 			line.Was = clip(was, 80)
-			add(&renamed, line)
+			add(&renamed, &renamedAt, d, line)
 		}
 	}
 	gen := s.resolveLifecycleGen(ctx, ws)
-	return s.Store.Write(ctx, func(tx *sql.Tx) error {
+	err = s.Store.Write(ctx, func(tx *sql.Tx) error {
 		for _, d := range changed {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO known_devices (workspace_id, device_id, name, known_at) VALUES (?, ?, ?, ?)
-				ON CONFLICT (workspace_id, device_id) DO UPDATE SET name=excluded.name`, ws, d.ID, clip(d.Name, 255), timefmt.Format(now)); err != nil {
+			if err := rememberDevice(ctx, tx, ws, d.Device, now); err != nil {
 				return err
 			}
 		}
 		if !ch.Rules.Enabled[CategoryArrival] {
 			return nil
 		}
-		for _, a := range []Arrival{fresh, renamed} {
-			if len(a.Devices) == 0 {
+		for _, c := range []struct {
+			a  *Arrival
+			at time.Time
+		}{{&fresh, freshAt}, {&renamed, renamedAt}} {
+			if len(c.a.Devices) == 0 {
 				continue
 			}
-			msg := Message{Kind: KindArrival, Workspace: ws, EventName: ch.EventName, Category: CategoryArrival, Since: now, At: now, Arrival: &a}
+			msg := Message{Kind: KindArrival, Workspace: ws, EventName: ch.EventName, Category: CategoryArrival, Since: c.at, At: c.at, Arrival: c.a}
 			if _, _, err := s.insertMessageRow(ctx, tx, ws, "", "firing", ch, gen, msg, now, "system", nil); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	for _, d := range changed {
+		a.known[d.ID] = d.Name
+		delete(a.waiting, d.ID)
+	}
+	return nil
 }
 
 // arrivalCard is V1's card for one device, and one line each for several.
