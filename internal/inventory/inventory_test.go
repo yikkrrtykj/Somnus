@@ -507,6 +507,85 @@ func TestLinkRewireAndExpiryDoNotKeepGhostEdges(t *testing.T) {
 	}
 }
 
+// A neighbour without a known chassis MAC is found by its address, then by
+// its name, and only when that is one other device (V1 parity).
+func TestLinkRemoteByAddressAndName(t *testing.T) {
+	repo, _ := setup(t)
+	add := func(address, mac, name, kind string, ports ...string) string {
+		o := chassisObs(0, address, mac, ports...)
+		o.Hostname, o.Kind = name, kind
+		return ingest(t, repo, "ws-a", o).Decision.DeviceID
+	}
+	core := add("192.0.2.1", "02:00:00:00:00:01", "core", "switch", "Gi1/0/1", "Gi1/0/2", "Gi1/0/3", "Gi1/0/4")
+	hero := add("192.0.2.2", "02:00:00:00:00:02", "hero.example.test", "switch", "Gi1/0/24")
+	add("192.0.2.3", "02:00:00:00:00:03", "twin.a.test", "switch", "Gi1/0/24")
+	add("192.0.2.4", "02:00:00:00:00:04", "twin.b.test", "switch", "Gi1/0/24")
+	add("192.0.2.5", "02:00:00:00:00:05", "Switch", "switch", "Gi1/0/24")
+	add("192.0.2.6", "02:00:00:00:00:06", "SG-6000", "firewall", "ethernet0/1")
+	minute := 0
+	link := func(obs inventory.LinkObservation) string {
+		t.Helper()
+		minute++
+		obs.ObservedAt, obs.HoldTime, obs.LocalDeviceID = testutil.Clock(minute), time.Hour, core
+		if obs.LocalPort == "" {
+			obs.LocalPort = "Gi1/0/1"
+		}
+		if obs.Source == "" {
+			obs.Source = "cdp"
+		}
+		if obs.RemotePort == "" {
+			obs.RemotePort = "GigabitEthernet1/0/24"
+		}
+		res, err := repo.IngestLink(ctx, "ws-a", obs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.LinkID == "" {
+			return ""
+		}
+		links, _ := allLinks(t, repo, "ws-a", false)
+		for _, l := range links {
+			if l.ID == res.LinkID {
+				if l.ADeviceID == core {
+					return l.BDeviceID
+				}
+				return l.ADeviceID
+			}
+		}
+		t.Fatalf("link %s is not active", res.LinkID)
+		return ""
+	}
+	for what, obs := range map[string]inventory.LinkObservation{
+		"address":                       {RemoteAddress: "192.0.2.2", RemoteName: "renamed"},
+		"full name":                     {RemoteName: "Hero.example.test"},
+		"short name":                    {RemoteName: "hero"},
+		"name with a serial":            {RemoteName: "hero(FOC1234X)"},
+		"name behind an unknown addr":   {RemoteAddress: "198.51.100.9", RemoteName: "hero.example.test"},
+		"name behind an unknown MAC":    {Source: "lldp", RemoteChassisID: "02:00:00:00:00:98", RemoteName: "hero.example.test"},
+		"port by its other description": {Source: "lldp", RemoteName: "hero", RemotePort: "to core", RemotePortAlt: "GigabitEthernet1/0/24"},
+	} {
+		if got := link(obs); got != hero {
+			t.Errorf("%s: got %q", what, got)
+		}
+	}
+	if got := link(inventory.LinkObservation{LocalPort: "Gi1/0/2", RemoteName: "twin.b.test"}); got == "" || got == hero {
+		t.Errorf("the full name decides between equal short names: %q", got)
+	}
+	for what, obs := range map[string]inventory.LinkObservation{
+		"two devices of one short name": {RemoteName: "twin"},
+		"a name every new switch has":   {RemoteName: "Switch"},
+		"itself":                        {RemoteName: "core"},
+		"a firewall pair by name":       {RemoteName: "SG-6000", RemotePort: "ethernet0/1"},
+		"nothing collected":             {RemoteAddress: "198.51.100.7", RemoteName: "phone"},
+		"a port it does not have":       {RemoteName: "hero", RemotePort: "Gi9/0/9"},
+	} {
+		obs.LocalPort = "Gi1/0/4"
+		if got := link(obs); got != "" {
+			t.Errorf("%s: linked to %q", what, got)
+		}
+	}
+}
+
 func TestBindingsKeepHistoryAndWorkspacesAreIsolated(t *testing.T) {
 	repo, _ := setup(t)
 	res := ingest(t, repo, "ws-a", core(0, "192.0.2.1", "FOC1111A1AA", "core-1", itf(1, "Gi1/0/1", 6), itf(2, "Gi1/0/2", 6)))

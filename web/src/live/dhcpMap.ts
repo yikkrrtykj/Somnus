@@ -42,7 +42,7 @@ export function comparePools(a: DHCPPool, b: DHCPPool): number {
 
 // V1 address map states, plus "arp": seen in ARP without a lease (an ARP
 // entry is never counted as a DHCP lease).
-export type AddrState = "conflict" | "reserved-used" | "excluded" | "used" | "arp" | "unknown" | "pool";
+export type AddrState = "conflict" | "reserved-used" | "excluded" | "used" | "arp" | "inactive" | "unknown" | "pool";
 
 // What the map knows (RC.4 R02): an address is confirmed free ("pool")
 // only when the leases, the excluded addresses, the conflicts and the ARP
@@ -64,7 +64,8 @@ export function addressState(ip: string, s: AddrEvidence): AddrState {
   if (s.leased.has(ip)) return "used";
   if (s.arp.has(ip)) return "arp";
   const k = s.known;
-  if (!k.leases || !k.excluded || !k.conflicts || !k.arp || s.inactive?.has(ip)) return "unknown";
+  if (!k.leases || !k.excluded || !k.conflicts || !k.arp) return "unknown";
+  if (s.inactive?.has(ip)) return "inactive";
   return "pool";
 }
 

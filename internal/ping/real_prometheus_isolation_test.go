@@ -174,8 +174,10 @@ func runB3R01(t *testing.T, readers func([]infra.Series) (infra.Reader, RangeRea
 			now.Add(-56*time.Second), now.Add(-46*time.Second), 2*time.Second, func(time.Time) float64 { return 0 }, nil, 0),
 		probes(map[string]string{"job": "infra-core-ping", "target_ip": "192.0.2.10", "instance": "192.0.2.10"},
 			now.Add(-26*time.Second), now, 2*time.Second, always(1), nil, 5))...)
-	all = append(all, probes(map[string]string{"job": "infra-dist-ping", "target_ip": "192.0.2.11", "instance": "192.0.2.11"},
-		now.Add(-time.Minute), now, 2*time.Second, always(1), nil, 4)...)
+	for _, ip := range []string{"192.0.2.11", "192.0.2.12"} {
+		all = append(all, probes(map[string]string{"job": "infra-dist-ping", "target_ip": ip, "instance": ip},
+			now.Add(-time.Minute), now, 2*time.Second, always(1), nil, 4)...)
+	}
 	all = append(all, probes(map[string]string{"job": "infra-ap-ping", "target_ip": "192.0.2.20", "instance": "192.0.2.20"},
 		now.Add(-time.Minute), now, 2*time.Second, always(1), nil, 4)...)
 	all = append(all, probes(map[string]string{"job": "infra-isp-ping", "target_ip": "192.0.2.20", "instance": "192.0.2.20"},
@@ -250,6 +252,7 @@ func runB3R01(t *testing.T, readers func([]infra.Series) (infra.Reader, RangeRea
 	cfgA, err := Validate("ws-a", WorkspaceFile{Targets: []TargetFile{
 		{Job: "infra-core-ping", Address: "192.0.2.10", Name: "core"},
 		{Job: "infra-dist-ping", Address: "192.0.2.11", Name: "stage-sw"},
+		{Job: "infra-dist-ping", Address: "192.0.2.12", Name: "no-snmp"},
 		{Job: "infra-ap-ping", Address: "192.0.2.20", Name: "ap-held"},
 		{Job: "infra-isp-ping", Address: "192.0.2.20", Name: "isp-held"},
 		{Job: "infra-srv-ping", Address: "192.0.2.30", Name: "srv-claim"},
@@ -281,8 +284,12 @@ func runB3R01(t *testing.T, readers func([]infra.Series) (infra.Reader, RangeRea
 			violate("pre-ownership sample in the core trend: %s", pt.At)
 		}
 	}
-	if r := by["infra-dist-ping|192.0.2.11"]; r.Scope == "ok" || r.State != "unknown" {
-		violate("unverified device attributed: %+v", r)
+	// A switch that is not certain, or that no SNMP was ever read from,
+	// answers a ping all the same; no device is claimed for it.
+	for _, k := range []string{"infra-dist-ping|192.0.2.11", "infra-dist-ping|192.0.2.12"} {
+		if r := by[k]; r.DeviceID != "" || r.State != "up" {
+			violate("%s without a certain device: %+v", k, r)
+		}
 	}
 	for _, k := range []string{"infra-ap-ping|192.0.2.20", "infra-isp-ping|192.0.2.20", "infra-srv-ping|192.0.2.30"} {
 		if r := by[k]; r.Scope != "held_by_other_workspace" || r.State != "unknown" || len(r.Trend) != 0 {

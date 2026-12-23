@@ -3,6 +3,7 @@ package collect
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -173,10 +174,10 @@ func TestEngineEndToEnd(t *testing.T) {
 	waitFor(t, "repeated polls", func() bool {
 		st := r.engine.Status()
 		return st.Counters["links_resolved"] >= 1 && st.Counters["links_unchanged"] >= 1 &&
-			st.Gaps["neighbor_"+snmp.NeighborRemoteUnverified] >= 1 && st.EpochVerdict[snmp.EpochSame] >= 2
+			st.Counters["links_unresolved"] >= 1 && st.EpochVerdict[snmp.EpochSame] >= 2
 	})
 	st := r.engine.Status()
-	if st.Counters["links_resolved"] < 1 || st.Counters["links_unchanged"] < 1 || st.Gaps["neighbor_"+snmp.NeighborRemoteUnverified] < 1 {
+	if st.Counters["links_resolved"] < 1 || st.Counters["links_unchanged"] < 1 || st.Counters["links_unresolved"] < 1 {
 		t.Fatalf("status counters %+v gaps %+v", st.Counters, st.Gaps)
 	}
 	// Unchanged neighbours are not re-written every poll.
@@ -200,6 +201,44 @@ func TestEngineEndToEnd(t *testing.T) {
 	}
 	if n := count(t, r.store, `SELECT count(*) FROM inventory_events WHERE workspace_id='ws-a' AND kind='boot_epoch_changed'`); n != 0 {
 		t.Fatalf("boot epoch events %d", n)
+	}
+}
+
+// A Cisco switch out of the box speaks CDP only: the two switches still find
+// each other, by the address one gives and by the name (with its domain) the
+// other gives, the core answering CDP with another of its addresses.
+func TestCDPOnlySwitchesAreLinked(t *testing.T) {
+	r := setup(t, outcomeTimeout)
+	const cache = "1.3.6.1.4.1.9.9.23.1.2.1.1."
+	cdpOnly := func(a *snmptest.Agent, file, sysName string, ifIndex int, address []byte, name, port string) {
+		table := loadFixture(t, file)
+		for k := range table {
+			if strings.HasPrefix(k, "1.0.8802.") || strings.HasPrefix(k, cache) {
+				delete(table, k)
+			}
+		}
+		text := func(s string) snmptest.Value { return snmptest.Value{Type: gosnmp.OctetString, Value: []byte(s)} }
+		row := fmt.Sprintf(".%d.1", ifIndex)
+		table["1.3.6.1.2.1.1.5.0"] = text(sysName)
+		table["1.3.6.1.4.1.9.9.23.1.3.1.0"] = snmptest.Value{Type: gosnmp.Integer, Value: 1}
+		table[cache+"4"+row] = snmptest.Value{Type: gosnmp.OctetString, Value: address}
+		table[cache+"6"+row] = text(name)
+		table[cache+"7"+row] = text(port)
+		a.SetTable(table)
+	}
+	cdpOnly(r.stack, "synthetic-cisco-stack.snmprec", "core", 10101, []byte{127, 0, 0, 3}, "hero.example.test", "GigabitEthernet1/0/24")
+	cdpOnly(r.access, "synthetic-cisco-access.snmprec", "hero.example.test", 10124, []byte{192, 0, 2, 200}, "core.example.test", "GigabitEthernet1/0/1")
+	if err := r.engine.Apply(context.Background(), r.plan(outcomePeriod)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the link from both ends", func() bool {
+		return r.engine.Status().Counters["links_resolved"] >= 2
+	})
+	if n := count(t, r.store, `SELECT count(*) FROM links WHERE workspace_id='ws-a'`); n != 1 {
+		t.Fatalf("%d links for one cable", n)
+	}
+	if n := count(t, r.store, `SELECT count(*) FROM link_evidence WHERE workspace_id='ws-a' AND source<>'cdp'`); n != 0 {
+		t.Fatalf("%d rows not from CDP", n)
 	}
 }
 

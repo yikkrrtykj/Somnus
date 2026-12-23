@@ -220,6 +220,23 @@ as_service() {
   fi
 }
 
+# service_blocked_at PATH prints the first part of an absolute PATH the service
+# account cannot open: a folder it cannot enter, or the program itself.
+service_blocked_at() {
+  local rest part
+  rest="${1#/}/"
+  part=""
+  while [ -n "$rest" ]; do
+    part="${part}/${rest%%/*}"
+    rest="${rest#*/}"
+    if ! as_service test -x "$part"; then
+      printf '%s\n' "$part"
+      return 0
+    fi
+  done
+  return 1
+}
+
 monitor_bin() {
   printf '%s/current/bin/monitor\n' "$(p "$PREFIX")"
 }

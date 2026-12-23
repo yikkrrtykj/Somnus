@@ -1170,13 +1170,18 @@ func mapIndex(ctx context.Context, tx *sql.Tx, ws, device, port string, ifIndex 
 
 // LinkObservation is one LLDP/CDP neighbour report.
 type LinkObservation struct {
-	ObservedAt      time.Time     `json:"observed_at"`
-	Source          string        `json:"source"`
-	LocalDeviceID   string        `json:"local_device_id"`
-	LocalPort       string        `json:"local_port"`
-	RemoteChassisID string        `json:"remote_chassis_id"`
-	RemotePort      string        `json:"remote_port"`
-	HoldTime        time.Duration `json:"hold_time"`
+	ObservedAt      time.Time `json:"observed_at"`
+	Source          string    `json:"source"`
+	LocalDeviceID   string    `json:"local_device_id"`
+	LocalPort       string    `json:"local_port"`
+	RemoteChassisID string    `json:"remote_chassis_id"`
+	RemotePort      string    `json:"remote_port"`
+	// RemoteAddress and RemoteName are what the neighbour says of itself;
+	// RemotePortAlt is another name of the same port.
+	RemoteAddress string        `json:"remote_address,omitempty"`
+	RemoteName    string        `json:"remote_name,omitempty"`
+	RemotePortAlt string        `json:"remote_port_alt,omitempty"`
+	HoldTime      time.Duration `json:"hold_time"`
 	// RequireActive refuses the write unless the Workspace is active
 	// (collected links, B1-R04).
 	RequireActive bool `json:"-"`
@@ -1192,9 +1197,9 @@ type LinkResult struct {
 	Reason     string `json:"reason"`
 }
 
-// IngestLink resolves both ends to stable ports. The remote side must be
-// identified by verified chassis evidence held by exactly one device;
-// otherwise no link is recorded: the neighbour is a device this Workspace
+// IngestLink resolves both ends to stable ports. The remote side must lead to
+// exactly one device (remoteDevice) and to a port it has; otherwise no link
+// is recorded: the neighbour is a device this Workspace
 // does not collect, or has not read yet, and nobody can decide that by
 // hand, so it opens no review. A port's previous active link to
 // a different peer is expired (rewire) — never extended.
@@ -1225,19 +1230,17 @@ func (r *Repository) IngestLink(ctx context.Context, ws string, obs LinkObservat
 		if localPort == "" {
 			return unresolved("local", "local port is not a known present port")
 		}
-		chassis := identity.NormalizeMAC(obs.RemoteChassisID)
-		rows, err := tx.QueryContext(ctx, `SELECT device_id FROM device_evidence WHERE workspace_id=? AND kind='chassis_id' AND scope='' AND value=? AND confidence='strong' AND valid_to IS NULL`, ws, chassis)
+		remote, err := remoteDevice(ctx, tx, ws, obs)
 		if err != nil {
 			return err
 		}
-		remotes, err := scanStrings(rows)
-		if err != nil {
-			return err
+		if remote == "" {
+			return unresolved("remote", "remote device is not exactly one device of this workspace")
 		}
-		if len(remotes) != 1 {
-			return unresolved("remote", "remote chassis is not verified for exactly one device")
+		remotePort, err := presentPort(ctx, tx, ws, remote, obs.RemotePort)
+		if err == nil && remotePort == "" && obs.RemotePortAlt != "" {
+			remotePort, err = presentPort(ctx, tx, ws, remote, obs.RemotePortAlt)
 		}
-		remotePort, err := presentPort(ctx, tx, ws, remotes[0], obs.RemotePort)
 		if err != nil {
 			return err
 		}
@@ -1248,12 +1251,12 @@ func (r *Repository) IngestLink(ctx context.Context, ws string, obs LinkObservat
 			return unresolved("remote", "link endpoints resolve to the same port")
 		}
 		a, b := localPort, remotePort
-		aDev, bDev := obs.LocalDeviceID, remotes[0]
+		aDev, bDev := obs.LocalDeviceID, remote
 		if b < a {
 			a, b, aDev, bDev = b, a, bDev, aDev
 		}
 		expires := ts(obs.ObservedAt.Add(obs.HoldTime))
-		rows, err = tx.QueryContext(ctx, `SELECT id FROM links WHERE workspace_id=? AND state='active'
+		rows, err := tx.QueryContext(ctx, `SELECT id FROM links WHERE workspace_id=? AND state='active'
 			AND (a_port_id IN (?, ?) OR b_port_id IN (?, ?)) AND NOT (a_port_id=? AND b_port_id=?)`, ws, a, b, a, b, a, b)
 		if err != nil {
 			return err
@@ -1325,6 +1328,74 @@ func (r *Repository) IngestLink(ctx context.Context, ws string, obs LinkObservat
 		return err
 	})
 	return result, err
+}
+
+// remoteDevice finds the device a neighbour report is about: by its verified
+// chassis MAC, else by the management address it gives, else by its name with
+// and then without the domain (V1 parity). Two devices that fit, a name the
+// maker gave every switch, or the reporting device itself are no answer. A
+// firewall is never found by name: both units of a pair carry the same one.
+func remoteDevice(ctx context.Context, tx *sql.Tx, ws string, obs LinkObservation) (string, error) {
+	one := func(query string, args ...any) (id string, many bool, err error) {
+		rows, err := tx.QueryContext(ctx, query, args...)
+		if err != nil {
+			return "", false, err
+		}
+		ids, err := scanStrings(rows)
+		if err != nil || len(ids) != 1 {
+			return "", len(ids) > 1, err
+		}
+		return ids[0], false, nil
+	}
+	if chassis := identity.NormalizeMAC(obs.RemoteChassisID); chassis != "" {
+		id, many, err := one(`SELECT device_id FROM device_evidence WHERE workspace_id=? AND kind='chassis_id' AND scope='' AND value=? AND confidence='strong' AND valid_to IS NULL`, ws, chassis)
+		if err != nil || id != "" || many {
+			return id, err
+		}
+	}
+	if obs.RemoteAddress != "" {
+		id, many, err := one(`SELECT m.device_id FROM management_addresses m JOIN devices d ON d.workspace_id=m.workspace_id AND d.id=m.device_id
+			WHERE m.workspace_id=? AND m.address=? AND m.valid_to IS NULL AND d.lifecycle<>'retired' AND d.id<>?`, ws, obs.RemoteAddress, obs.LocalDeviceID)
+		if err != nil || id != "" || many {
+			return id, err
+		}
+	}
+	full, short := identity.Hostname(obs.RemoteName), identity.ShortHostname(obs.RemoteName)
+	if short == "" || short == "switch" || short == "router" {
+		return "", nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT e.device_id, e.value FROM device_evidence e JOIN devices d ON d.workspace_id=e.workspace_id AND d.id=e.device_id
+		WHERE e.workspace_id=? AND e.kind=? AND e.valid_to IS NULL AND d.lifecycle<>'retired' AND d.kind<>? AND d.id<>?`,
+		ws, identity.KindHostname, identity.KindFirewall, obs.LocalDeviceID)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	var byFull, byShort []string
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return "", err
+		}
+		if identity.Hostname(name) == full {
+			byFull = append(byFull, id)
+		}
+		if identity.ShortHostname(name) == short {
+			byShort = append(byShort, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	for _, ids := range [][]string{byFull, byShort} {
+		if len(ids) > 0 {
+			if len(ids) == 1 {
+				return ids[0], nil
+			}
+			return "", nil
+		}
+	}
+	return "", nil
 }
 
 func presentPort(ctx context.Context, tx *sql.Tx, ws, device, name string) (string, error) {

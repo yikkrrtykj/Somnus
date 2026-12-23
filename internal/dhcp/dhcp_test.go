@@ -287,15 +287,13 @@ func TestCiscoTelnetRealProtocol(t *testing.T) {
 	if f.neg.Load() < 2 {
 		t.Fatalf("telnet options not refused: %d", f.neg.Load())
 	}
-	if _, err := s.Leases(context.Background(), "ws"); CodeOf(err) != ErrRateLimited {
-		t.Fatalf("leases within 30s should rate limit, got %v", err)
-	} else if de, ok := err.(*Error); !ok || de.RetryAfterSeconds <= 0 {
-		t.Fatalf("expected RetryAfterSeconds > 0, got %+v", err)
-	}
-	advance(31 * time.Second)
+	// The leases of the pools just read come at once, but only once.
 	l, err := s.Leases(context.Background(), "ws")
 	if err != nil || len(l.Bindings) != 70 || len(l.ARP) != 1 {
 		t.Fatalf("leases: %d %d %v", len(l.Bindings), len(l.ARP), err)
+	}
+	if again, err := s.Leases(context.Background(), "ws"); err != nil || !again.RateLimited || again.RetryAfterSeconds <= 0 {
+		t.Fatalf("a second lease read within 30s: %+v %v", again, err)
 	}
 	if _, err := s.Test(context.Background(), "ws"); CodeOf(err) != ErrRateLimited {
 		t.Fatalf("test within 30s should rate limit, got %v", err)
@@ -485,10 +483,6 @@ func TestKeaControlAgent(t *testing.T) {
 	if d.Pools[1].Range != "10.20.0.0 - 10.20.0.127" {
 		t.Fatalf("prefix pool: %+v", d.Pools[1])
 	}
-	if _, err := s.Leases(context.Background(), "ws"); CodeOf(err) != ErrRateLimited {
-		t.Fatalf("kea leases within 30s should rate limit, got %v", err)
-	}
-	advance(31 * time.Second)
 	l, err := s.Leases(context.Background(), "ws")
 	if err != nil || len(l.Bindings) != 1 || !strings.Contains(l.Bindings[0].Detail, "aa:bb:cc:dd:ee:ff") {
 		t.Fatalf("kea leases: %+v %v", l, err)

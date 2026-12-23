@@ -685,17 +685,17 @@ func (r *Runtime) RefreshAll(ctx context.Context) {
 	wg.Wait()
 }
 
-// requiresB0Device: a member of a firewall cluster is asked for its HA role
-// and pinged, but only the shared address is polled for an identity, so a
-// member is judged like a server: by who else holds its address. So is the
-// shared address itself: a firewall that does not answer SNMP still answers
-// a ping.
-func requiresB0Device(cat, group string) bool {
-	return cat == CategoryLAN && group != GroupFirewallUnit && group != GroupFirewallVIP
-}
-
+// mayBindB0Device: the address may be that of a device read over SNMP, whose
+// samples are then attributed to it. An address no device was read at (SNMP
+// off, a wrong community, a member of a firewall pair), or whose device is not
+// certain, still answers a ping: withoutDevice, and it is judged by who else
+// holds it, like a server.
 func mayBindB0Device(cat string) bool {
 	return cat == CategoryLAN || cat == CategoryServer || cat == CategoryAP
+}
+
+func withoutDevice(state string) bool {
+	return state == infra.BindingUnbound || state == infra.BindingUntrusted
 }
 
 // commitTimeout bounds the final commit section of a refresh.
@@ -1324,20 +1324,12 @@ func (r *Runtime) scope(ws string, ts []Target, extra map[string]map[string]bool
 				t.Scope = "held_by_other_workspace"
 				continue
 			}
-			if requiresB0Device(t.Category, t.Group) {
-				if holders, queried := b.HoldersOf(t.Address); queried && postOtherHeld(ws, holders) {
-					t.Scope = "held_by_other_workspace"
-				} else {
-					t.Scope = bd.State
-				}
-				continue
-			}
-			if bd.State != infra.BindingUnbound {
+			if !withoutDevice(bd.State) {
 				t.Scope = bd.State
 				continue
 			}
 		}
-		// Static servers, firewall members, APs without B0 rows, ISPs, and players: verify no B0 device holder in another WS.
+		// Addresses without a device, ISPs, and players: verify no B0 device holder in another WS.
 		holders, queried := b.HoldersOf(t.Address)
 		if !queried {
 			t.Scope = "holder_unverified"

@@ -5,7 +5,7 @@ import { perSecond, portStatus, type InspectorPort } from "@/live/topology";
 import { fmtBps } from "./format";
 import { useNarrow } from "./views/Bigscreen";
 
-// useSpeed names a port speed the way people do: 千兆, 百兆.
+// useSpeed names a port speed the way people do: 1G, 100M.
 export function useSpeed() {
   const { t } = useTranslation();
   return (bps: number | undefined): string => {
@@ -37,7 +37,7 @@ function Face({ p, label, wide, line, selected, onPick }: { p: InspectorPort; la
   const speed = useSpeed();
   const look = portLook(p);
   const slow = slowPort(p);
-  const size = speed(portSpeed(p));
+  const size = look === "up" ? speed(portSpeed(p)) : "";
   const traffic = p.live && (p.live.in_bps !== null || p.live.out_bps !== null) ? `↓${fmtBps(p.live.in_bps)} ↑${fmtBps(p.live.out_bps)}` : "";
   const title = [p.name, line, t(`proto.topo.look.${look}`), size, traffic, failing(p) ? t("proto.topo.errors") : ""].filter(Boolean).join(" · ");
   return (
@@ -54,8 +54,9 @@ function Face({ p, label, wide, line, selected, onPick }: { p: InspectorPort; la
     >
       <span className={cn("block truncate", look === "up" && "font-semibold")}>{label}</span>
       {line ? <span className="block truncate">{line}</span> : null}
-      <span className="block truncate no-underline" data-testid="port-speed">
-        {size || "—"}
+      {/* "100M" just fits a 24-port row: never cut to "10…". */}
+      <span className="block whitespace-nowrap tracking-tighter no-underline" data-testid="port-speed">
+        {size || (look === "up" ? "—" : "\u00a0")}
       </span>
     </button>
   );

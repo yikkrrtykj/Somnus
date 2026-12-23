@@ -81,6 +81,10 @@ type deviceGuard struct {
 	inFlight    bool
 	lastAttempt time.Time
 	lastProbe   time.Time
+	// leasesFor: the Workspace whose pools were just read. Its one lease
+	// read need not wait: the page shows both, and pools without leases say
+	// nothing about which addresses are in use (V1 read them together).
+	leasesFor string
 }
 
 // probeInterval is the pause between two host key probes of one device. A
@@ -310,8 +314,22 @@ func (s *Service) tryAcquireDevice(dev *deviceGuard, now time.Time) (busy bool, 
 			return false, ceilRetrySeconds(minInt - elapsed), false
 		}
 	}
-	dev.inFlight = true
+	dev.inFlight, dev.leasesFor = true, ""
 	return false, 0, true
+}
+
+// tryAcquireLeases is tryAcquireDevice for the lease read of ws.
+func (s *Service) tryAcquireLeases(dev *deviceGuard, ws string, now time.Time) (busy bool, retryAfter int, ok bool) {
+	if dev != nil {
+		dev.mu.Lock()
+		if !dev.inFlight && dev.leasesFor == ws {
+			dev.leasesFor, dev.inFlight = "", true
+			dev.mu.Unlock()
+			return false, 0, true
+		}
+		dev.mu.Unlock()
+	}
+	return s.tryAcquireDevice(dev, now)
 }
 
 func (s *Service) releaseDevice(dev *deviceGuard, end time.Time) {
@@ -650,6 +668,11 @@ func (s *Service) Dashboard(ctx context.Context, ws string, force bool) (View, e
 	d, dur, rerr := s.read(ctx, cfg, func(r Reader, c context.Context) (any, error) { return r.Dashboard(c) })
 	end := s.now()
 	s.releaseDevice(dev, end)
+	if rerr == nil && dev != nil {
+		dev.mu.Lock()
+		dev.leasesFor = ws
+		dev.mu.Unlock()
+	}
 
 	st.mu.Lock()
 	st.inflight = false
@@ -723,7 +746,8 @@ type LeaseView struct {
 }
 
 // Leases reads the leases and neighbours on an operator request, sharing the
-// unified non-blocking 30 s per-device guard and reusing valid Workspace lease
+// unified non-blocking 30 s per-device guard (one read right after the pools
+// were read is free of it) and reusing valid Workspace lease
 // cache when inside the rate-limit window.
 func (s *Service) Leases(ctx context.Context, ws string) (LeaseView, error) {
 	cfg, fp, err := s.Provider(ctx, ws)
@@ -755,7 +779,7 @@ func (s *Service) Leases(ctx context.Context, ws string) (LeaseView, error) {
 	st.mu.Unlock()
 
 	dev := s.device(devKey, now)
-	busy, retryAfter, acquired := s.tryAcquireDevice(dev, now)
+	busy, retryAfter, acquired := s.tryAcquireLeases(dev, ws, now)
 	if !acquired {
 		if busy {
 			if cachedLeases != nil {

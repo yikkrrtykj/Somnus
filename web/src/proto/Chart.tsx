@@ -8,9 +8,10 @@ import { useTime } from "./time";
 import { useScale } from "./scale";
 
 // uPlot time-series chart (UI-DESIGN-SYSTEM 5): real time scale, one value
-// axis with explicit units, shared cursor (crosshair) across every chart,
-// box zoom → HISTORY range, null gaps drawn as gaps (never as zero). A
-// collection failure is an overlay over the plot, not a flat line.
+// axis with explicit units, box zoom → HISTORY range, null gaps drawn as gaps (never as zero). A
+// collection failure is an overlay over the plot, not a flat line. The large
+// charts of one page share the cursor; a compact one, of which a page has
+// many, answers only for itself.
 
 export type Unit = "bps" | "ms" | "pct" | "ratio";
 
@@ -54,7 +55,7 @@ export function Chart({
   thresholds,
   lossAt,
   missingAt,
-  tooltip,
+  tooltip = compact,
 }: {
   t: number[];
   series: ChartSeries[];
@@ -89,7 +90,8 @@ export function Chart({
   // samples (a grey band). Missing is never drawn as loss.
   lossAt?: boolean[];
   missingAt?: boolean[];
-  // A compact chart shows its values under the cursor in a tooltip.
+  // The values under the cursor in a tooltip (a large chart has them in its
+  // legend).
   tooltip?: boolean;
 }) {
   const { t: tr, i18n } = useTranslation();
@@ -121,7 +123,7 @@ export function Chart({
       height,
       legend: { show: !compact },
       cursor: {
-        sync: { key: SYNC, setSeries: false },
+        sync: compact ? undefined : { key: SYNC, setSeries: false },
         drag: { x: !compact && !time.locked, y: false, setScale: false },
         points: { size: 5 },
       },
@@ -257,7 +259,7 @@ export function Chart({
   return (
     <div className="relative min-w-0" data-testid={testId} data-failed={failed ? "true" : "false"}>
       <div ref={box} className="min-w-0" style={{ minHeight: height }} />
-      {tooltip ? <div ref={tip} className="pointer-events-none absolute top-0 z-10 hidden whitespace-nowrap rounded border border-bg-3 bg-bg-2 px-1.5 py-1 text-xs leading-tight text-slate-200 shadow" data-testid={testId ? `tooltip-${testId}` : undefined} /> : null}
+      {tooltip ? <div ref={tip} className="pointer-events-none absolute top-0 z-10 hidden whitespace-nowrap rounded border border-bg-3 bg-bg-2 px-1.5 py-1 text-left font-normal leading-tight text-slate-200 shadow" style={{ fontSize: Math.round((axisFont ?? 12) * k) }} data-testid={testId ? `tooltip-${testId}` : undefined} /> : null}
       {failed ? (
         <div className="absolute inset-0 flex items-center justify-center bg-bg-0/70 text-xs font-medium text-state-critical" data-testid={testId ? `${testId}-failed` : undefined}>
           {failedText ?? tr("proto.common.collectionFailed")}

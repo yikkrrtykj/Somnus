@@ -440,6 +440,25 @@ var abbreviations = []struct{ short, long string }{
 	{"tu", "tunnel"},
 }
 
+// Hostname is a device name as neighbours advertise it: lower case, without
+// the serial number CDP can put in brackets behind it.
+func Hostname(name string) string {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if i := strings.IndexByte(name, '('); i > 0 {
+		name = strings.TrimSpace(name[:i])
+	}
+	return name
+}
+
+// ShortHostname is Hostname without the domain.
+func ShortHostname(name string) string {
+	name = Hostname(name)
+	if i := strings.IndexByte(name, '.'); i > 0 {
+		name = name[:i]
+	}
+	return name
+}
+
 // NormalizePortName returns the stable per-device port name key. Cisco-style
 // abbreviations are expanded only when directly followed by a digit.
 func NormalizePortName(name string) string {

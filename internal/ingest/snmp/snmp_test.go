@@ -131,7 +131,7 @@ func TestStackFixtureEndToEnd(t *testing.T) {
 	for _, n := range nbs {
 		states[n.Source+"/"+n.LocalPort] = n.State
 	}
-	want := map[string]string{"lldp/Gi1/0/1": NeighborResolvable, "cdp/Gi1/0/1": NeighborRemoteUnverified, "cdp/Gi2/0/2": NeighborRemoteUnverified}
+	want := map[string]string{"lldp/Gi1/0/1": NeighborResolvable, "cdp/Gi1/0/1": NeighborResolvable, "cdp/Gi2/0/2": NeighborResolvable}
 	for k, v := range want {
 		if states[k] != v {
 			t.Fatalf("neighbours: %v", nbs)

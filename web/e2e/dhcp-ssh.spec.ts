@@ -106,9 +106,9 @@ test("DHCP over SSH: the form follows the kind, the password is write-only, and 
     await expect(page.getByTestId("dhcp-ssh-hostkey-status")).toHaveAttribute("data-status", "trusted");
 
     await setLanguage(page, "zh-CN");
-    await expect(page.getByTestId("dhcp-kind")).toContainText("Cisco IOS（SSH）");
+    await expect(page.getByTestId("dhcp-kind")).toContainText("核心交换机（SSH）");
     await expect(page.getByTestId("dhcp-ssh-hostkey-status")).toHaveAttribute("data-status", "trusted");
-    await expect(page.getByTestId("dhcp-ssh-hostkey-status")).toContainText("主机公钥已信任");
+    await expect(page.getByTestId("dhcp-ssh-hostkey-status")).toContainText("SSH 密钥已确认");
   } finally {
     // The other tests expect a Workspace without DHCP.
     await page.goto("/#/admin?mod=switches");

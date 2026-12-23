@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Play, RefreshCw, Square } from "lucide-react";
 import { ErrorText } from "@/components/ErrorText";
@@ -35,8 +35,8 @@ function useCode() {
 
 const unknownOf = (p: DHCPPool, k: string) => (p.unknown ?? []).includes(k);
 
-// Capacity as one segmented bar: leased, excluded (hatched, never the
-// leased colour), free. Unknown parts are not drawn.
+// Capacity as one segmented bar: leased, excluded, free, in the colours of the
+// address map. Unknown parts are not drawn.
 function CapacityBar({ p }: { p: DHCPPool }) {
   const { t } = useTranslation();
   const known = !unknownOf(p, "total") && !unknownOf(p, "leased") && !unknownOf(p, "excluded") && p.total > 0;
@@ -44,19 +44,23 @@ function CapacityBar({ p }: { p: DHCPPool }) {
   const pc = (n: number) => `${Math.max(0, Math.min(100, (n / p.total) * 100))}%`;
   return (
     <span className="relative flex h-2 w-full min-w-[6rem] overflow-hidden rounded-sm bg-bg-3" role="img" aria-label={`${t("live.dhcp.segLeased")} ${p.leased} · ${t("live.dhcp.segExcluded")} ${p.excluded} · ${t("live.dhcp.segFree")} ${p.available}`} data-testid={`dhcp-bar-${p.name}`}>
-      <span className={cn("h-full", p.level === "bad" ? "bg-state-critical" : p.level === "warn" ? "bg-state-degraded" : "bg-slate-400")} style={{ width: pc(p.leased) }} />
-      <span className="h-full bg-[repeating-linear-gradient(135deg,#6E6E6E_0_2px,#333333_2px_4px)]" style={{ width: pc(p.excluded) }} />
+      <span className={cn("h-full", p.level === "bad" ? "bg-state-critical" : p.level === "warn" ? "bg-state-degraded" : "bg-inuse")} style={{ width: pc(p.leased) }} />
+      <span className="h-full bg-slate-700" style={{ width: pc(p.excluded) }} />
     </span>
   );
 }
 
+// In use is filled: green for a lease, blue for an excluded address somebody
+// has all the same (V1); in use without a lease is only outlined in green.
+// What nobody uses stays dark, excluded or not.
 const cellTone: Record<AddrState, string> = {
-  pool: "border-bg-3 bg-bg-0 text-slate-500",
-  used: "border-slate-500 bg-slate-700 text-slate-50",
-  arp: "border-slate-500 bg-transparent text-slate-200",
-  excluded: "border-bg-3 bg-[repeating-linear-gradient(135deg,#333333_0_2px,#1F1F1F_2px_4px)] text-slate-400",
-  "reserved-used": "border-sky-700/80 bg-sky-900/60 text-sky-200",
+  pool: "border-bg-3 bg-bg-0 text-slate-400",
+  used: "border-inuse bg-inuse/70 font-semibold text-white",
+  arp: "border-inuse bg-bg-0 font-semibold text-inuse",
+  excluded: "border-transparent bg-bg-2 text-slate-600 line-through",
+  "reserved-used": "border-sky-400 bg-sky-600 font-semibold text-white",
   conflict: "border-state-critical bg-state-critical/30 text-white font-semibold",
+  inactive: "border-dotted border-slate-400 bg-transparent text-slate-300",
   unknown: "border-dashed border-slate-600 bg-transparent text-slate-500",
 };
 
@@ -126,11 +130,11 @@ function PoolDirectory({ pools, selected, onSelect }: { pools: DHCPPool[]; selec
 
 // The IP address map of one pool (V1 layout): one cell per address of the
 // range, by /24, coloured by lease, ARP, exclusion and conflict evidence.
-function AddressMap({ p, leases }: { p: DHCPPool; leases: DHCPLeases | null }) {
+function AddressMap({ p, leases, note }: { p: DHCPPool; leases: DHCPLeases | null; note: string }) {
   const { t } = useTranslation();
   const blocks = addressBlocks(p.range);
   const bind = new Map((leases?.bindings ?? []).map((b) => [b.ip, b]));
-  const arpBy = new Map((leases?.arp ?? []).filter((a) => a.age_minutes !== undefined).map((a) => [a.ip, a]));
+  const arpBy = new Map((leases?.arp ?? []).map((a) => [a.ip, a]));
   // R02: only active leases are leases; what was not read stays unknown.
   const active = [...bind.values()].filter((b) => activeLease(b.state)).map((b) => b.ip);
   const inactive = new Set([...bind.values()].filter((b) => !activeLease(b.state)).map((b) => b.ip));
@@ -142,7 +146,7 @@ function AddressMap({ p, leases }: { p: DHCPPool; leases: DHCPLeases | null }) {
         {poolBounds(p.range) ? t("live.dhcp.mapTooLarge", { n: MAP_LIMIT }) : t("live.dhcp.noRange")}
       </p>
     );
-  const count: Record<AddrState, number> = { pool: 0, used: 0, arp: 0, excluded: 0, "reserved-used": 0, conflict: 0, unknown: 0 };
+  const count: Record<AddrState, number> = { pool: 0, used: 0, arp: 0, excluded: 0, "reserved-used": 0, conflict: 0, inactive: 0, unknown: 0 };
   const cells = blocks.map((bl) => ({
     prefix: bl.prefix,
     cells: bl.ips.map((ip) => {
@@ -155,20 +159,21 @@ function AddressMap({ p, leases }: { p: DHCPPool; leases: DHCPLeases | null }) {
     const b = bind.get(ip);
     const a = arpBy.get(ip);
     const who = b ? [b.mac ?? b.client_id, b.expires].filter(Boolean).join(" · ") : a ? [a.mac, a.interface].filter(Boolean).join(" · ") : "";
-    const what = s === "unknown" && !leases ? t("live.dhcp.cell.wait") : s === "unknown" && inactive.has(ip) ? t("live.dhcp.cell.inactive") : t(`live.dhcp.cell.${s}` as "live.dhcp.cell.pool");
+    const what = s === "unknown" && !leases ? t("live.dhcp.cell.wait") : t(`live.dhcp.cell.${s}` as "live.dhcp.cell.pool");
     return `${ip} · ${what}${who ? ` · ${who}` : ""}`;
   };
   return (
     <section className="space-y-1" data-testid="dhcp-address-map" data-cells={JSON.stringify(count)}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-400">
-        {(["pool", "used", "arp", "excluded", "reserved-used", "conflict", "unknown"] as const).map((s) => (
+        {/* The last two are named only where the map has them. */}
+        {(["pool", "used", "arp", "excluded", "reserved-used", "conflict", "inactive", "unknown"] as const).filter((s) => count[s] > 0 || (s !== "inactive" && s !== "unknown")).map((s) => (
           <span key={s} className="inline-flex items-center gap-1">
             <i className={cn("inline-block h-2.5 w-2.5 rounded-sm border", cellTone[s])} aria-hidden />
             {t(`live.dhcp.legend.${s}` as "live.dhcp.legend.pool")}
             <span className="tabular-nums text-slate-500">{count[s]}</span>
           </span>
         ))}
-        {!leases ? <span className="text-slate-500">{t("live.dhcp.loadLeases")}</span> : null}
+        {!leases ? <span className="text-slate-300">{note}</span> : null}
         {leases?.arp_warning ? (
           <span className="text-state-degraded" data-testid="dhcp-map-arp-warning">
             {t(`live.code.${leases.arp_warning}` as "live.code.arp_unsupported")}
@@ -194,7 +199,7 @@ function AddressMap({ p, leases }: { p: DHCPPool; leases: DHCPLeases | null }) {
 // The selected pool (V1 layout, right column): capacity card, the SVI
 // evidence, excluded ranges and conflicts, the address map, then (once
 // leases were read) its leases and the ARP entries of its range.
-function PoolDetail({ p, leases, cooling, left }: { p: DHCPPool; leases: DHCPLeases | null; cooling: boolean; left: number }) {
+function PoolDetail({ p, leases, cooling, left, note }: { p: DHCPPool; leases: DHCPLeases | null; cooling: boolean; left: number; note: string }) {
   const { t } = useTranslation();
   const b = poolBounds(p.range);
   const inPool = (ip: string) => {
@@ -204,8 +209,6 @@ function PoolDetail({ p, leases, cooling, left }: { p: DHCPPool; leases: DHCPLea
   const ex = compressRanges(p.excluded_addresses ?? []);
   const cf = p.conflicts ?? [];
   const bindings = (leases?.bindings ?? []).filter((x) => inPool(x.ip));
-  const leased = new Set(bindings.map((x) => x.ip));
-  const arpOnly = (leases?.arp ?? []).filter((x) => inPool(x.ip) && !leased.has(x.ip) && x.age_minutes !== undefined);
   const num = (k: string, v: number) => (unknownOf(p, k) ? "—" : v);
   return (
     <section className="min-w-0 space-y-2 border-t border-bg-3 p-2" data-testid="dhcp-pool-detail" data-pool={p.name}>
@@ -244,17 +247,17 @@ function PoolDetail({ p, leases, cooling, left }: { p: DHCPPool; leases: DHCPLea
           {unknownOf(p, "conflicts") ? t("live.dhcp.notGiven") : cf.length ? cf.join(", ") : t("live.dhcp.noConflicts")}
         </p>
       </div>
-      <AddressMap p={p} leases={leases} />
+      <AddressMap p={p} leases={leases} note={note} />
       {leases ? (
         <div>
-          <p className="text-slate-400" data-testid="dhcp-detail-leases" data-leases={bindings.length} data-arp-only={arpOnly.length}>
-            {t("live.dhcp.leasesInPool", { n: bindings.length })} · {t("live.dhcp.arpNoLease", { n: arpOnly.length })}
+          <p className="text-slate-400" data-testid="dhcp-detail-leases" data-leases={bindings.length}>
+            {t("live.dhcp.leasesInPool", { n: bindings.length })}
           </p>
           <LeaseTables l={{ ...leases, bindings, arp: (leases.arp ?? []).filter((x) => inPool(x.ip)) }} cooling={cooling} left={left} />
         </div>
       ) : (
         <p className="text-slate-500" data-testid="dhcp-detail-no-leases">
-          {t("live.dhcp.loadLeases")}
+          {note}
         </p>
       )}
     </section>
@@ -438,6 +441,19 @@ export function DHCPPanel({ ws }: { ws?: string }) {
   const blocked = busy || cooling;
   const wait = cooling ? ` (${t("live.dhcp.waitS", { s: left })})` : "";
   const configured = !!v?.configured || rateLimited;
+  // Which addresses are in use is what the page is for, so the leases are read
+  // with the pools (V1), once for each read scope. The device may ask for a
+  // pause first; a refused login is not tried again by itself.
+  const asked = useRef<string>();
+  const leasesRefused = act.leases.error instanceof ApiError && act.leases.error.status === 429;
+  useEffect(() => {
+    if (!can || blocked || poolLeases || v?.state !== "valid" || !v.scope || (asked.current === v.scope && !leasesRefused)) return;
+    asked.current = v.scope;
+    act.leases.mutate();
+    // The mutation itself is stable.
+  }, [can, blocked, poolLeases, v?.state, v?.scope, leasesRefused]);
+  const leasesDue = !act.leases.error || leasesRefused;
+  const leaseNote = !can ? t("live.dhcp.operatorOnly") : act.leases.isPending ? t("live.dhcp.readingLeases") : cooling && leasesDue ? t("live.dhcp.leasesIn", { s: left }) : t("live.dhcp.loadLeases");
   const hostKeyStatus = v?.ssh_host_key_status;
   const hostKeyTone = hostKeyStatus === "trusted" ? "text-state-normal" : hostKeyStatus === "mismatch" ? "text-state-critical" : "text-state-degraded";
   return (
@@ -541,9 +557,9 @@ export function DHCPPanel({ ws }: { ws?: string }) {
                 </p>
               ) : null}
               {pools.length ? (
-                <div className="grid items-start gap-2 lg:grid-cols-[16rem_minmax(0,1fr)]">
+                <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-2 lg:grid-cols-[16rem_minmax(0,1fr)]">
                   <PoolDirectory pools={pools} selected={selected?.name ?? null} onSelect={setPool} />
-                  {selected ? <PoolDetail p={selected} leases={poolLeases} cooling={cooling} left={left} /> : <span />}
+                  {selected ? <PoolDetail p={selected} leases={poolLeases} cooling={cooling} left={left} note={leaseNote} /> : <span />}
                 </div>
               ) : (
                 <p className="text-slate-400">{t("live.dhcp.noPools")}</p>
@@ -573,7 +589,7 @@ export function DHCPPanel({ ws }: { ws?: string }) {
             </p>
           ) : null}
           {leases && !selected ? <LeaseTables l={leases} cooling={cooling} left={left} /> : null}
-          {!can ? <p className="text-xs text-slate-500">{t("live.dhcp.operatorOnly")}</p> : null}
+          {!can && !selected ? <p className="text-xs text-slate-500">{t("live.dhcp.operatorOnly")}</p> : null}
         </div>
       )}
     </Panel>

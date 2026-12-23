@@ -2,14 +2,13 @@ package snmp
 
 import (
 	"sort"
-	"strings"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
 )
 
-// Neighbour states (B1-6). Only "resolvable" may be submitted to the B0
-// link intake, which still decides the remote end by verified chassis
-// evidence; everything else is an evidence gap, kept and counted.
+// Neighbour states (B1-6). Only "resolvable" may be submitted to the link
+// intake, which decides the remote end among the devices of the Workspace;
+// everything else is an evidence gap, kept and counted.
 const (
 	NeighborResolvable       = "resolvable"
 	NeighborLocalUnresolved  = "local_port_unresolved"
@@ -25,8 +24,11 @@ type Neighbor struct {
 	// RemoteChassisMAC is set only for an LLDP MAC-subtype chassis ID.
 	RemoteChassisMAC string `json:"remote_chassis_mac,omitempty"`
 	RemotePort       string `json:"remote_port,omitempty"`
-	// RemoteName and RemoteAddress are display hints only: a name or an
-	// address never identifies a physical device.
+	// RemotePortAlt is the other name LLDP gave the same port.
+	RemotePortAlt string `json:"remote_port_alt,omitempty"`
+	// RemoteName and RemoteAddress find the device a cable leads to when no
+	// chassis MAC does: CDP, all that Cisco switches speak by default, has
+	// none (V1: generate-topology-edges.py).
 	RemoteName    string `json:"remote_name,omitempty"`
 	RemoteAddress string `json:"remote_address,omitempty"`
 	State         string `json:"state"`
@@ -88,6 +90,8 @@ func Neighbors(r Report) []Neighbor {
 				// Only interfaceName(5) and local(7) port IDs are names;
 				// otherwise the description names the remote port.
 				nb.RemotePort = n.PortDesc
+			} else if n.PortDesc != n.PortID {
+				nb.RemotePortAlt = n.PortDesc
 			}
 			if n.ChassisIDSubtype == 4 && identity.UsableChassisMAC(n.ChassisID) {
 				nb.RemoteChassisMAC = n.ChassisID
@@ -105,12 +109,12 @@ func Neighbors(r Report) []Neighbor {
 			if itf, ok := byIndex[n.LocalIfIndex]; ok {
 				nb.LocalIfIndex, nb.LocalPort = itf.IfIndex, itf.Name
 			}
-			// CDP carries no chassis MAC: never a verified remote identity.
 			nb.State = neighborState(nb)
 			out = append(out, nb)
 		}
 	}
 	markConflicts(out)
+	markShared(out)
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].LocalIfIndex != out[j].LocalIfIndex {
 			return out[i].LocalIfIndex < out[j].LocalIfIndex
@@ -124,7 +128,7 @@ func neighborState(n Neighbor) string {
 	switch {
 	case n.LocalPort == "":
 		return NeighborLocalUnresolved
-	case n.RemoteChassisMAC == "" || n.RemotePort == "":
+	case n.RemotePort == "" || n.RemoteChassisMAC == "" && n.RemoteAddress == "" && n.RemoteName == "":
 		return NeighborRemoteUnverified
 	}
 	return NeighborResolvable
@@ -161,6 +165,31 @@ func markConflicts(list []Neighbor) {
 	}
 }
 
+// markShared: some switches name one remote port on every member of an
+// aggregate. One of them is right and nothing here says which, so none is
+// submitted; the other end names its own ports.
+func markShared(list []Neighbor) {
+	type end struct{ source, device, port string }
+	at := func(n Neighbor) end {
+		device := n.RemoteChassisMAC
+		if device == "" {
+			device = n.RemoteAddress + "|" + hostKey(n.RemoteName)
+		}
+		return end{n.Source, device, identity.NormalizePortName(n.RemotePort)}
+	}
+	seen := map[end]int{}
+	for _, n := range list {
+		if n.State == NeighborResolvable {
+			seen[at(n)]++
+		}
+	}
+	for i, n := range list {
+		if n.State == NeighborResolvable && seen[at(n)] > 1 {
+			list[i].State = NeighborConflict
+		}
+	}
+}
+
 func lldpCDPSameName(list []Neighbor, ifIndex int) bool {
 	macs, names := map[string]bool{}, map[string]bool{}
 	for _, n := range list {
@@ -175,15 +204,5 @@ func lldpCDPSameName(list []Neighbor, ifIndex int) bool {
 	return len(macs) <= 1 && len(names) == 1
 }
 
-// hostKey compares neighbour names only for conflict detection (never for
-// identity): lower case, without a CDP "(serial)" suffix or a domain.
-func hostKey(name string) string {
-	name = strings.ToLower(strings.TrimSpace(name))
-	if i := strings.IndexByte(name, '('); i > 0 {
-		name = name[:i]
-	}
-	if i := strings.IndexByte(name, '.'); i > 0 {
-		name = name[:i]
-	}
-	return name
-}
+// hostKey compares neighbour names without their domain.
+func hostKey(name string) string { return identity.ShortHostname(name) }

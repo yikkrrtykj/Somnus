@@ -42,9 +42,10 @@ function parse(name: string) {
   return { word: m[1] as string, short: family?.[1] ?? (m[1] as string), speed: family?.[2] ?? 0, slot, number: Number(m[3]) };
 }
 
-// portSpeed is what the port runs at; one that is down, or whose speed was
-// not read, is told by its name.
+// portSpeed is what a port that is up runs at; where that was not read, its
+// name tells. One with no link has no speed: a switch reports 10M for it.
 export function portSpeed(p: Pick<InspectorPort, "name" | "live" | "operational">): number | undefined {
+  if (portStatus(p) !== "up") return undefined;
   const now = p.live?.capacity_bps;
   if (now) return now;
   return parse(p.name)?.speed || undefined;

@@ -36,6 +36,13 @@ export interface TopoEdge {
   validity: string;
 }
 
+export interface LearnedPort {
+  gateway_id: string;
+  device_id: string;
+  port_id: string;
+  port_name: string;
+}
+
 export interface TopoPublished {
   version: number;
   computed_at: string;
@@ -43,7 +50,10 @@ export interface TopoPublished {
   nodes: TopoNode[] | null;
   edges: TopoEdge[] | null;
   // Configured servers located on a switch edge port (ARP + FDB evidence).
-  server_ports?: { gateway_id: string; device_id: string; port_id: string; port_name: string }[] | null;
+  server_ports?: LearnedPort[] | null;
+  // The core switch port of each firewall unit, by its name ("" for a
+  // single firewall).
+  firewall_ports?: LearnedPort[] | null;
 }
 
 export interface PortLive {

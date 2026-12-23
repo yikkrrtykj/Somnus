@@ -166,7 +166,7 @@ restore_old() {
 
 main() {
   local etc cfg cur_link old_rel old_ver mode new_ver new_rel old_schema new_schema new_max old_max
-  local backup_json backup_dir stage want_listen
+  local backup_json backup_dir stage want_listen bin blocked
 
   parse_common "$@"
   if [ "${#REST[@]}" -gt 0 ]; then
@@ -220,8 +220,16 @@ main() {
   # Everything below up to stop_services only reads or adds files: a failure
   # leaves the running service untouched.
   new_max="$(release_max_schema "$PKG")" || die "cannot determine the schema of ${PKG}; service left running"
-  old_schema="$(db_schema_version "$cfg" "" "${PKG}/bin/monitor" "${old_rel}/bin/monitor")" || \
+  if ! old_schema="$(db_schema_version "$cfg" "" "${PKG}/bin/monitor" "${old_rel}/bin/monitor")"; then
+    # A package unpacked as root, or a folder that lost its execute bit, keeps
+    # the service account out: say which folder and how to open it.
+    for bin in "${old_rel}/bin/monitor" "$(readlink -f "$PKG")/bin/monitor"; do
+      if blocked="$(service_blocked_at "$bin")"; then
+        die "the ${SERVICE_USER} account cannot open ${blocked}; run: chmod 755 ${blocked} and upgrade again; service left running"
+      fi
+    done
     die "cannot read the database schema read-only; service left running"
+  fi
   [ "$old_schema" -le "$new_max" ] || die "database schema ${old_schema} is newer than ${new_ver} (${new_max}); service left running"
   old_max="$(release_max_schema "$old_rel" || true)"
   # A running release has migrated the database to the newest schema it knows.
