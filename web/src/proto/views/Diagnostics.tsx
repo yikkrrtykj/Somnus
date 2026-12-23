@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Info } from "lucide-react";
 import { ACCENT, STATE } from "@/lib/palette";
@@ -6,9 +6,13 @@ import { Chart } from "../Chart";
 import { fmtMs, fmtPct, fmtTime } from "../format";
 import { setParam, useHashRoute, useTime } from "../time";
 import { Panel } from "../ui";
+import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { findLayout, teamName, withTeamSize } from "@/live/layouts";
 import { domainView, useLive, useNow } from "@/live/live";
+import type { PingView as PingBody } from "@/live/infra";
+import { pingCSVHref } from "@/live/wanHistory";
+import { isAddress } from "@/pages/devices";
 import { flatten, outages as findOutages, useHistory, windowOf } from "@/live/history";
 import { slowSeats, type PlayersView } from "@/live/players";
 import { useStage } from "@/live/tournament";
@@ -39,12 +43,22 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
   const teams = layout ? [...layout.groups.flat()].sort((a, b) => a - b) : [];
   const team = Number(params.get("team") ?? 0) || (teams[0] ?? 1);
   const seat = Math.min(Number(params.get("seat") ?? 0) || 1, layout?.teamSize ?? 5);
-  const setTeam = (n: number) => setParam("team", String(n));
-  const setSeat = (n: number) => setParam("seat", String(n));
+  const pick = (what: "team" | "seat", n: number) => {
+    setParam("ip", undefined);
+    setParam(what, String(n));
+  };
+  const setTeam = (n: number) => pick("team", n);
+  const setSeat = (n: number) => pick("seat", n);
+  // An address instead of a seat (V1 /latency by IP): any device that is
+  // pinged, or a player's address that was pinged in the chosen time.
+  const ip = isAddress(params.get("ip") ?? "") ? (params.get("ip") as string) : "";
+  const pings = domainView<PingBody>(live, "ping", now);
+  const byIP = ip ? (pings.body?.targets ?? []).filter((p) => p.address === ip).sort((a, b) => (b.team ?? 0) - (a.team ?? 0))[0] : undefined;
   // Only on current data: an old reading says nothing about the cable now.
   const slow = players.status === "valid" ? slowSeats(players.body) : [];
   const ps = players.body?.teams.find((x) => x.team === team)?.seats.find((x) => x.seat === seat);
-  const entry = ps?.entries.find((e) => e.status === ps.status && e.ping_key) ?? ps?.entries.find((e) => e.ping_key);
+  const seatEntry = ps?.entries.find((e) => e.status === ps.status && e.ping_key) ?? ps?.entries.find((e) => e.ping_key);
+  const entry = ip ? { address: ip, ping_key: byIP?.key ?? `player-ping|${ip}` } : seatEntry;
   const key = entry?.ping_key;
   const hist = useHistory(ws, key ? [key] : [], time.from, time.to, time.range.mode === "live");
   const series = hist.data?.series[0];
@@ -60,8 +74,14 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
   const histStatus = hist.data ? "valid" : hist.isLoading ? "loading" : hist.error ? "error" : "loading";
 
   let body: React.ReactNode;
-  if (players.status !== "valid" && players.status !== "stale") body = <DataState status={players.status} testId="diag-state" />;
-  else if (!ps || !key)
+  if (!ip && players.status !== "valid" && players.status !== "stale") body = <DataState status={players.status} testId="diag-state" />;
+  else if (ip && hist.error instanceof ApiError && hist.error.status === 404)
+    body = (
+      <DataState status="unconfigured" testId="diag-state">
+        <span className="text-xs">{t("live.diag.noIP", { ip })}</span>
+      </DataState>
+    );
+  else if (!key || (!ip && !ps))
     body = (
       <DataState status="unconfigured" testId="diag-state">
         <span className="text-xs">{t("live.diag.noTarget")}</span>
@@ -73,7 +93,7 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
       <>
         <p className="mb-1 flex flex-wrap gap-x-3 text-xs text-slate-400">
           <span>
-            {teamName(team)} · {t("proto.screen.seat", { seat })}
+            {!ip ? `${teamName(team)} · ${t("proto.screen.seat", { seat })}` : byIP ? (byIP.team ? `${teamName(byIP.team)} · ${t("proto.screen.seat", { seat: byIP.seat ?? 0 })}` : byIP.name) : t("live.diag.gone")}
           </span>
           {entry?.address ? <span data-testid="diag-address">{t("proto.diag.address", { ip: entry.address })}</span> : null}
           {stats ? (
@@ -191,9 +211,16 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
           title={t("proto.diag.latency")}
           extra={
             <>
+              {ws && key && hist.data ? (
+                <a className="rounded border border-bg-3 px-1.5 py-0.5 text-slate-300 hover:bg-bg-2" href={pingCSVHref(ws, [key], time.range, time.now)} download data-testid="diag-export-csv">
+                  {t("proto.ping.exportCsv")}
+                </a>
+              ) : null}
+              <AddressBox key={ip} ip={ip} />
               <label className="flex items-center gap-1">
                 {t("proto.diag.team")}
-                <select className={sel} value={team} onChange={(e) => setTeam(Number(e.target.value))} data-testid="diag-team">
+                <select className={sel} value={ip ? "" : team} onChange={(e) => setTeam(Number(e.target.value))} data-testid="diag-team">
+                  {ip ? <option value="">—</option> : null}
                   {teams.map((n) => (
                     <option key={n} value={n}>
                       {teamName(n)}
@@ -203,7 +230,8 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
               </label>
               <label className="flex items-center gap-1">
                 {t("proto.diag.seat")}
-                <select className={sel} value={seat} onChange={(e) => setSeat(Number(e.target.value))} data-testid="diag-seat">
+                <select className={sel} value={ip ? "" : seat} onChange={(e) => setSeat(Number(e.target.value))} data-testid="diag-seat">
+                  {ip ? <option value="">—</option> : null}
                   {Array.from({ length: layout?.teamSize ?? 5 }, (_, i) => i + 1).map((n) => (
                     <option key={n} value={n}>
                       {n}
@@ -228,6 +256,35 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
         <AlertsPanel ws={ws} />
       )}
     </div>
+  );
+}
+
+// AddressBox looks an IP up: Enter, or leaving it with a whole address.
+function AddressBox({ ip }: { ip: string }) {
+  const { t } = useTranslation();
+  const [value, setValue] = useState(ip);
+  const v = value.trim();
+  const look = () => {
+    if (v !== ip && (!v || isAddress(v))) setParam("ip", v || undefined);
+  };
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        look();
+      }}
+    >
+      <input
+        className={cn("h-7 w-32 rounded border bg-bg-0 px-2 text-xs tabular-nums text-slate-100", v && !isAddress(v) ? "border-state-degraded" : "border-bg-3")}
+        value={value}
+        placeholder={t("live.diag.byIP")}
+        aria-label={t("live.diag.byIP")}
+        spellCheck={false}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={look}
+        data-testid="diag-ip"
+      />
+    </form>
   );
 }
 

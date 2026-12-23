@@ -798,6 +798,9 @@ const enUS: Messages = {
     },
     diag: {
       noTarget: "This seat has no Ping target to query (not configured, not discovered or no address)",
+      byIP: "By IP",
+      noIP: "{{ip}} was not pinged in this time.",
+      gone: "Not pinged now",
       unattributed: "{{n}} period(s) without data for this event, left blank",
       unattributedDetail: "It is not certain that the address belonged to this event then, so nothing is drawn or counted as 0.",
       lostProbes: "{{n}} probes lost in a row",
@@ -1071,6 +1074,7 @@ const enUS: Messages = {
     },
     ping: {
       add: {
+        inside: "The name may lead to an internal address",
         open: "Add",
         name: "Name",
         address: "IP or domain name",
@@ -1084,6 +1088,10 @@ const enUS: Messages = {
         waiting: "Waiting for the first result",
       },
       exportCsv: "Export CSV",
+      onlyBad: "Only problems",
+      search: "Name or IP",
+      noneFound: "Nothing found",
+      noneBad: "No device has a problem",
       countDown: "{{n}} down",
       countWarn: "{{n}} slow",
       layout: "Layout",

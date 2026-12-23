@@ -798,6 +798,9 @@ const zhCN = {
     },
     diag: {
       noTarget: "该座位没有可查询的 Ping 目标（未配置、未发现或无地址）",
+      byIP: "按 IP 查",
+      noIP: "这段时间没有 Ping 过 {{ip}}。",
+      gone: "现在没有在 Ping",
       unattributed: "{{n}} 段时间无本场数据，图中留空",
       unattributedDetail: "这段时间不能确定这个地址属于本场，所以不画，也不算 0。",
       lostProbes: "连续丢失 {{n}} 次探测",
@@ -1071,6 +1074,7 @@ const zhCN = {
     },
     ping: {
       add: {
+        inside: "域名解析到内网地址也可以",
         open: "添加",
         name: "名称",
         address: "IP 或域名",
@@ -1084,6 +1088,10 @@ const zhCN = {
         waiting: "等待第一次结果",
       },
       exportCsv: "导出 CSV",
+      onlyBad: "只看异常",
+      search: "搜名称或 IP",
+      noneFound: "没有找到",
+      noneBad: "没有异常的设备",
       countDown: "{{n}} 个不通",
       countWarn: "{{n}} 个变慢",
       layout: "显示方式",

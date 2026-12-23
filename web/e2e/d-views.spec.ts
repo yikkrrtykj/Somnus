@@ -294,6 +294,17 @@ test("Ping: V1 groups and 5/4/1 columns, compare at most 4, real states, lost vs
       // authorization window (the Apply), so loss stays unknown until 80%
       // of the 60 s window is covered — then it is measured, not invented.
       await expect(page.getByTestId(`ping-card-${key("log-server")}`)).toContainText("100.0%", { timeout: 75_000 });
+      // Only problems, and a search by name or address.
+      await page.getByTestId("ping-only-bad").check();
+      await expect(page.getByTestId(`ping-card-${key("log-server")}`)).toBeVisible();
+      await expect(page.getByTestId(`ping-card-${key("core-1")}`)).toHaveCount(0);
+      await page.getByTestId("ping-search").fill("no such device");
+      await expect(page.getByTestId("ping-none-found")).toBeVisible();
+      await page.getByTestId("ping-only-bad").uncheck();
+      await page.getByTestId("ping-search").fill("CORE-1");
+      await expect(page.getByTestId(`ping-card-${key("core-1")}`)).toBeVisible();
+      await expect(page.getByTestId(`ping-card-${key("log-server")}`)).toHaveCount(0);
+      await page.getByTestId("ping-search").fill("");
       for (const n of ["core-1", "fw-1", "stage-a", "stage-b"]) await page.getByTestId(`ping-card-${key(n)}`).click();
       await expect(page.getByTestId("ping-stats").locator("tbody tr")).toHaveCount(4);
       // A fifth target cannot join the comparison (V1 maxCompared = 4).
@@ -329,7 +340,11 @@ test("Ping: a device is added, changed and deleted on the page itself", async ({
   await page.getByTestId("ping-custom-address").fill("192.0.2.60");
   await page.getByTestId("ping-custom-save").click();
   await expect(page.getByTestId("error")).toBeVisible();
+  // Whether a name may lead inside is asked for names only.
+  await page.getByTestId("ping-custom-address").fill("nas.example.lan");
+  await expect(page.getByTestId("ping-custom-inside")).not.toBeChecked();
   await page.getByTestId("ping-custom-address").fill("10.77.0.53");
+  await expect(page.getByTestId("ping-custom-inside")).toHaveCount(0);
   await page.getByTestId("ping-custom-save").click();
   await expect(page.getByTestId("ping-custom-form")).toHaveCount(0);
   const edit = page.locator("[data-testid^=ping-custom-edit-]");
@@ -449,6 +464,19 @@ async function tournamentLayouts(browser: Browser, sess: Awaited<ReturnType<type
   await page.goto("/#/diag?team=1&seat=1");
   await expect(page.getByTestId("diag-address")).toContainText(STATIC_SEATS["1-1"] ?? "");
   await expect(page.getByTestId("diag-no-outages")).toBeVisible();
+  // The player's history as a file, and any address instead of a seat.
+  const csv = await page.request.get((await page.getByTestId("diag-export-csv").getAttribute("href")) ?? "");
+  expect(csv.status()).toBe(200);
+  expect(await csv.text()).toContain(STATIC_SEATS["1-1"] ?? "");
+  await page.getByTestId("diag-ip").fill("192.0.2.60");
+  await page.getByTestId("diag-ip").press("Enter");
+  await expect(page.getByTestId("diag-address")).toContainText("192.0.2.60");
+  await expect(page.getByTestId("diag-latency")).toContainText("log-server");
+  await page.getByTestId("diag-ip").fill("198.51.100.250");
+  await page.getByTestId("diag-ip").press("Enter");
+  await expect(page.getByTestId("diag-state")).toContainText("198.51.100.250");
+  await page.getByTestId("diag-seat").selectOption("1");
+  await expect(page.getByTestId("diag-address")).toContainText(STATIC_SEATS["1-1"] ?? "");
   // D-F01: real DHCP / iPerf panels. The E2E stack configures no DHCP
   // server and leaves iPerf off: honest states, never simulated data.
   // UI-R2 (O8): each tool has its own tab.
