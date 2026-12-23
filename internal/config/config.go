@@ -223,6 +223,10 @@ type Config struct {
 	NotificationsEnabled  bool   `json:"notifications_enabled"`
 	MonitorInfraTargetDir string `json:"monitor_infra_target_dir"`
 	InfraSNMPTargetDir    string `json:"infra_snmp_target_dir"`
+	// SNMPExporter is the loopback address of the Standalone SNMP Exporter,
+	// which reads the communities typed on the page. The service unit sets
+	// it (MONITOR_SNMP_EXPORTER), so an upgrade needs no edit here.
+	SNMPExporter string `json:"snmp_exporter"`
 }
 
 // Default returns the defaults used for any field the file omits.
@@ -319,6 +323,9 @@ func Load(path string, getenv func(string) string) (Config, error) {
 		if value := getenv("MONITOR_DATA_DIR"); value != "" {
 			cfg.DataDir = value
 		}
+		if value := getenv("MONITOR_SNMP_EXPORTER"); value != "" {
+			cfg.SNMPExporter = value
+		}
 	}
 	return cfg, cfg.Validate()
 }
@@ -331,6 +338,12 @@ func (c Config) Validate() error {
 		problems = append(problems, "listen must be host:port")
 	} else if addr, err := netip.ParseAddr(host); err != nil || !addr.IsLoopback() {
 		problems = append(problems, "listen must be a loopback IP address in V2.0-A")
+	}
+	if c.SNMPExporter != "" {
+		h, p, err := net.SplitHostPort(c.SNMPExporter)
+		if addr, aerr := netip.ParseAddr(h); err != nil || p == "" || aerr != nil || !addr.IsLoopback() {
+			problems = append(problems, "snmp_exporter must be a loopback IP address and port")
+		}
 	}
 	if c.DataDir == "" || !filepath.IsAbs(c.DataDir) {
 		problems = append(problems, "data_dir must be an absolute path")

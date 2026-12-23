@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"net/url"
@@ -354,7 +355,9 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 			wf.ID = ws
 			DeriveCollection(&wf)
 			w, err := collect.ValidateWorkspace(wf, ev.Env)
-			if err != nil {
+			if errors.Is(err, collect.ErrNoCommunity) {
+				fail("collection", ReasonCommunityMissing, err)
+			} else if err != nil {
 				fail("collection", "collection_invalid", err)
 			} else {
 				add("collection", CheckPass, "", map[string]any{"targets": len(w.Targets)})

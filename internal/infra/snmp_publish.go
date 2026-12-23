@@ -40,7 +40,17 @@ func (d SNMPTargetDir) FilePath(job, ws string) string { return d.d.File(filesd.
 type snmpFileSDTarget struct {
 	addr string
 	name string
+	// firewall: published for one of the firewall's jobs.
+	firewall bool
 }
+
+// SNMPAuthLabel names the exporter auth of a target; without it the job's
+// default auth is used. Prometheus drops the label after relabelling.
+const SNMPAuthLabel = "__meta_snmp_auth"
+
+// SNMPAuth names the exporter auth an address is read with ("" is the
+// default one).
+type SNMPAuth func(ws, address string, firewall bool) string
 
 func extractSNMPJobTargets(c Config) map[string][]snmpFileSDTarget {
 	out := map[string]map[string]string{}
@@ -111,7 +121,7 @@ func extractSNMPJobTargets(c Config) map[string][]snmpFileSDTarget {
 	for job, m := range out {
 		items := make([]snmpFileSDTarget, 0, len(m))
 		for addr, name := range m {
-			items = append(items, snmpFileSDTarget{addr: addr, name: name})
+			items = append(items, snmpFileSDTarget{addr: addr, name: name, firewall: job == WANJob || job == WANUptimeJob || job == HAJob})
 		}
 		sort.Slice(items, func(i, j int) bool {
 			if items[i].name != items[j].name {
@@ -124,16 +134,16 @@ func extractSNMPJobTargets(c Config) map[string][]snmpFileSDTarget {
 	return res
 }
 
-func renderSNMPFileSD(ws string, items []snmpFileSDTarget) ([]byte, error) {
+func renderSNMPFileSD(ws string, items []snmpFileSDTarget, auth SNMPAuth) ([]byte, error) {
 	groups := make([]filesd.Group, 0, len(items))
 	for _, it := range items {
-		groups = append(groups, filesd.Group{
-			Targets: []string{it.addr},
-			Labels: map[string]string{
-				"display_name":        it.name,
-				"__meta_workspace_id": ws,
-			},
-		})
+		labels := map[string]string{"display_name": it.name, "__meta_workspace_id": ws}
+		if auth != nil {
+			if name := auth(ws, it.addr, it.firewall); name != "" {
+				labels[SNMPAuthLabel] = name
+			}
+		}
+		groups = append(groups, filesd.Group{Targets: []string{it.addr}, Labels: labels})
 	}
 	return filesd.Encode(groups)
 }
@@ -145,7 +155,7 @@ func renderSNMPFileSD(ws string, items []snmpFileSDTarget) ([]byte, error) {
 // once: only the first Workspace in ID order publishes it. Readers select
 // by target_ip, so every Workspace still sees the series, and the device
 // is not polled twice per interval.
-func (d SNMPTargetDir) Sync(cfgs []Config) error {
+func (d SNMPTargetDir) Sync(cfgs []Config, auth SNMPAuth) error {
 	byWS := make(map[string]map[string][]snmpFileSDTarget, len(cfgs))
 	wss := make([]string, 0, len(cfgs))
 	for _, cfg := range cfgs {
@@ -171,6 +181,6 @@ func (d SNMPTargetDir) Sync(cfgs []Config) error {
 		if len(items) == 0 {
 			return nil, nil
 		}
-		return renderSNMPFileSD(ws, items)
+		return renderSNMPFileSD(ws, items, auth)
 	})
 }

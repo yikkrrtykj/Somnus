@@ -34,7 +34,8 @@ import {
   type Obj,
   type Path,
 } from "./ConfigForms";
-import { LimitsForm, SwitchesForm } from "./DeviceForms";
+import { CommunityInput, LimitsForm, SwitchesForm } from "./DeviceForms";
+import { withCommunity } from "./devices";
 
 interface Revision { revision: number; source: string; actor: string; created_at: string }
 interface Runtime { module: string; applied_revision: number; verified_at?: string }
@@ -115,6 +116,8 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
   const [notifyWebhook, setNotifyWebhook] = useState("");
   const [notifySign, setNotifySign] = useState("");
   const [botSecret, setBotSecret] = useState("");
+  const [community, setCommunity] = useState("");
+  const [fwCommunity, setFwCommunity] = useState("");
   const [bound, setBound] = useState<BoundPreflight>();
   const [pending, setPending] = useState<PendingApply | null>(() => loadJSON<PendingApply>(pendingKey));
   const [trackedId, setTrackedId] = useState<string | null>(() => loadJSON<string>(trackedKey));
@@ -127,13 +130,15 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
     setNotifyWebhook("");
     setNotifySign("");
     setBotSecret("");
+    setCommunity("");
+    setFwCommunity("");
     if (!draft) return;
     setText(JSON.stringify(draft.body, null, 2));
     setLoaded(`${draft.id}@${draft.version}`);
   }, [draft?.id, draft?.version, ws]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Unsaved: the editor differs from the saved draft version it shows, or a write-only password was entered.
-  const hasSecretEdit = dhcpPassword !== "" || dhcpEnablePassword !== "" || notifyWebhook !== "" || notifySign !== "" || botSecret !== "";
+  const hasSecretEdit = dhcpPassword !== "" || dhcpEnablePassword !== "" || notifyWebhook !== "" || notifySign !== "" || botSecret !== "" || community !== "" || fwCommunity !== "";
   const dirty = !!draft && loaded === draftKey && (text !== JSON.stringify(draft.body, null, 2) || hasSecretEdit);
   useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
   useEffect(() => {
@@ -305,6 +310,10 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
       if (botSecret !== "" && body && typeof body === "object") {
         body = JSON.parse(patchFeishuBot(JSON.stringify(body), {}, botSecret)) as Record<string, unknown>;
       }
+      if (body && typeof body === "object") {
+        if (community !== "") body = withCommunity(body, "switch", community);
+        if (fwCommunity !== "") body = withCommunity(body, "firewall", fwCommunity);
+      }
       if ((dhcpPassword !== "" || dhcpEnablePassword !== "") && body && typeof body === "object") {
         const diag = (body.diagnostics && typeof body.diagnostics === "object" ? { ...(body.diagnostics as Record<string, unknown>) } : { dhcp: {}, iperf: { enabled: false } }) as Record<string, unknown>;
         const cur = (diag.dhcp && typeof diag.dhcp === "object" ? { ...(diag.dhcp as DraftDHCP) } : {}) as DraftDHCP;
@@ -320,6 +329,8 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
       setNotifyWebhook("");
       setNotifySign("");
       setBotSecret("");
+      setCommunity("");
+      setFwCommunity("");
       return body;
     } catch {
       setJsonError(true);
@@ -507,8 +518,8 @@ export function ConfigPage({ ws, onDirty, initialDraft }: { ws: string; onDirty?
           {!draft && mod !== "history" && mod !== "import" && mod !== "layout" ? needDraft : null}
           {mod === "basics" ? <BasicsForm {...form} /> : null}
           {mod === "isp" ? <ISPForm {...form} /> : null}
-          {mod === "firewall" ? <FirewallForm {...form} /> : null}
-          {mod === "switches" ? <SwitchesForm ws={ws} applied={(active.data?.config as Obj | undefined) ?? {}} {...form} /> : null}
+          {mod === "firewall" ? <FirewallForm community={<CommunityInput body={formBody} of="firewall" value={fwCommunity} onChange={setFwCommunity} disabled={form.disabled} />} {...form} /> : null}
+          {mod === "switches" ? <SwitchesForm ws={ws} applied={(active.data?.config as Obj | undefined) ?? {}} community={<CommunityInput body={formBody} of="switch" value={community} onChange={setCommunity} disabled={form.disabled} />} {...form} /> : null}
           {mod === "vlan" ? <VLANForm {...form} /> : null}
           {mod === "remote_ob" ? <RemoteOBForm {...form} /> : null}
           {mod === "wireless" ? <WirelessForm {...form} /> : null}

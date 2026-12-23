@@ -13,6 +13,7 @@
 //   ACC_WS             Workspace id                   (acc)
 //   ACC_ETC            installed config directory     (/etc/monitor-v2)
 //   ACC_FW             simulated firewall (net-snmp snmpd, port 161)      (127.0.0.1)
+//   ACC_FW_COMMUNITY   its SNMP community, typed into the configuration      (required)
 //   ACC_CORE           simulated core switch (snmpsim stack fixture)      (127.0.0.12)
 //   ACC_CORE_PORT      its SNMP port                                       (1161)
 //   ACC_REPORT         JSON-lines evidence file (appended)
@@ -172,7 +173,7 @@ async function configure() {
     c.collection = {
       allowed_cidrs: ["127.0.0.0/8"],
       credentials: {
-        fw: { version: "2c", community_file: `${ETC}/snmp/community-fw` },
+        fw: { version: "2c", community: { $secret: { value: env("ACC_FW_COMMUNITY", "") } } },
         core: { version: "2c", community_file: `${ETC}/snmp/community-core` },
       },
       targets: [

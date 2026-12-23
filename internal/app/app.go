@@ -87,12 +87,16 @@ type App struct {
 	Notify *notify.Service
 	// Syslog receives switch logs for network-event alerts and the log
 	// page (V2.1); nil outside serve mode.
-	Syslog          *syslogRuntime
-	Loaded          wsconfig.Tracker
-	last            lastApplied
-	dhcpWatch       dhcpWatch
-	infraPingDir    *ping.InfraTargetDir
-	snmpTargetDir   *infra.SNMPTargetDir
+	Syslog        *syslogRuntime
+	Loaded        wsconfig.Tracker
+	last          lastApplied
+	dhcpWatch     dhcpWatch
+	infraPingDir  *ping.InfraTargetDir
+	snmpTargetDir *infra.SNMPTargetDir
+	exporterAuth  *exporterAuthFile
+	// exporterPending: the SNMP exporter has not confirmed the communities
+	// of the current configuration yet; an apply waits for it.
+	exporterPending atomic.Bool
 	windowSync      func(context.Context, []ping.Config, time.Time) error
 	activeCheck     collect.WorkspaceChecker // replaces the store status read (tests)
 	invCache        versionCache
@@ -213,6 +217,9 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 				return nil, err
 			}
 			a.snmpTargetDir = snmpDir
+			if snmpDir != nil && cfg.SNMPExporter != "" {
+				a.exporterAuth = newExporterAuthFile(cfg.DataDir, cfg.SNMPExporter)
+			}
 			a.Answered = infra.NewAnswered(filepath.Join(cfg.DataDir, "ping_answered.json"))
 			a.Infra = infra.NewRuntime(infra.Options{Reader: infraClient, History: historyClient, Store: infra.InventoryStore{Store: store},
 				Attributor: infra.StoreAttributor{Store: store}, Answered: a.Answered, TargetDir: targetDir,

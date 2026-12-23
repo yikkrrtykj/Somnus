@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { follow, setFirewallVIP, switchEntries } from "./devices";
+import { communityState, follow, setFirewallVIP, snmpCredential, switchEntries } from "./devices";
 
 // UI-R2-F (O10): structured forms over the configuration draft. Every form
 // edits the draft body (the same JSON the transaction saves, diffs,
@@ -330,7 +330,7 @@ export function ISPForm(form: FormProps) {
   );
 }
 
-export function FirewallForm(form: FormProps) {
+export function FirewallForm({ community, ...form }: FormProps & { community: ReactNode }) {
   const { t } = useTranslation();
   const p = following(form);
   const fw = getAt(p.body, ["infra", "firewall"]);
@@ -365,6 +365,10 @@ export function FirewallForm(form: FormProps) {
               { key: "address", label: t("config.form.address") },
             ]}
           />
+          <div className="text-xs sm:col-span-2">
+            <span className="block pb-0.5 text-slate-400">{t("config.sw.community")}</span>
+            {community}
+          </div>
         </>
       )}
     </Section>
@@ -487,6 +491,12 @@ export const SECRET_PATHS: [string, Path][] = [
   ["unpollerPassword", ["integrations", "unpoller", "password"]],
 ];
 
+// The communities typed on the switches and firewall pages.
+function snmpSecretPaths(body: Obj): [string, Path][] {
+  const at = (of: "switch" | "firewall"): Path => ["collection", "credentials", snmpCredential(body, of), "community"];
+  return communityState(body, "firewall") === "same" ? [["snmp", at("switch")]] : [["snmp", at("switch")], ["snmpFirewall", at("firewall")]];
+}
+
 export function secretSet(body: Obj, path: Path): boolean {
   const v = getAt(body, path) as { $secret?: { set?: boolean; value?: string } } | undefined;
   return !!(v && typeof v === "object" && v.$secret && (v.$secret.set || v.$secret.value));
@@ -497,7 +507,7 @@ export function CredentialsForm({ body }: { body: Obj }) {
   return (
     <Section title={t("config.mod.credentials")} note={t("config.form.credentialsNote")} testId="form-credentials">
       <ul className="space-y-1 text-xs sm:col-span-2">
-        {SECRET_PATHS.map(([id, path]) => (
+        {[...SECRET_PATHS, ...snmpSecretPaths(body)].map(([id, path]) => (
           <li key={id} className="flex items-center justify-between gap-2 border-b border-bg-3 py-1" data-testid={`secret-${id}`} data-set={secretSet(body, path)}>
             <span className="text-slate-300">{t(`config.form.secret.${id}` as "config.form.secret.dhcpPassword")}</span>
             <span className={secretSet(body, path) ? "text-state-normal" : "text-slate-500"}>{secretSet(body, path) ? t("config.secretSet") : t("config.secretUnset")}</span>

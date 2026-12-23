@@ -60,11 +60,25 @@ type WorkspaceFile struct {
 	Discovery *DiscoveryFile `json:"discovery,omitempty"`
 }
 
-// CredentialRef names where a community is kept; the file never holds it.
+// CredentialRef names where a community is kept; a file never holds it.
+// Community is the one typed on the configuration page, sealed; it goes
+// before the environment variable or file, which stay as the fallback.
 type CredentialRef struct {
 	Version       string `json:"version"`
 	CommunityEnv  string `json:"community_env,omitempty"`
 	CommunityFile string `json:"community_file,omitempty"`
+
+	Community json.RawMessage `json:"community,omitempty"`
+}
+
+// ErrNoCommunity: a credential has no community yet, neither typed on the
+// configuration page nor in the environment.
+var ErrNoCommunity = errors.New("no community is set")
+
+// CommunityPath is the place of a credential's community in the
+// configuration aggregate, as a JSON pointer.
+func CommunityPath(credential string) string {
+	return "/collection/credentials/" + strings.NewReplacer("~", "~0", "/", "~1").Replace(credential) + "/community"
 }
 
 // TargetFile is one polled device.
@@ -115,6 +129,9 @@ type Env struct {
 	Getenv   func(string) string
 	ReadFile func(string) ([]byte, error)
 	Stat     func(string) (os.FileInfo, error)
+	// OpenSecret opens a sealed value of the managed configuration; nil
+	// (the collection file) means there are none.
+	OpenSecret func(ws, path string, raw json.RawMessage) (string, bool, error)
 }
 
 // OSEnv is the real environment.
@@ -184,15 +201,27 @@ func (p Plan) Validate() error {
 	return nil
 }
 
-func resolveCredential(name string, ref CredentialRef, env Env) (snmp.Credentials, error) {
+func resolveCredential(ws, name string, ref CredentialRef, env Env) (snmp.Credentials, error) {
 	cred := snmp.Credentials{Version: ref.Version}
+	typed := false
+	if len(ref.Community) > 0 && string(ref.Community) != "null" {
+		if env.OpenSecret == nil {
+			return cred, fmt.Errorf("credential %s: community is accepted from the configuration page only", name)
+		}
+		v, ok, err := env.OpenSecret(ws, CommunityPath(name), ref.Community)
+		if err != nil {
+			return cred, fmt.Errorf("credential %s: the stored community cannot be opened; enter it again", name)
+		}
+		cred.Community, typed = v, ok
+	}
 	switch {
+	case typed:
 	case ref.CommunityEnv != "" && ref.CommunityFile != "":
 		return cred, fmt.Errorf("credential %s: set community_env or community_file, not both", name)
 	case ref.CommunityEnv != "":
 		cred.Community = env.Getenv(ref.CommunityEnv)
 		if cred.Community == "" {
-			return cred, fmt.Errorf("credential %s: environment variable %s is empty", name, ref.CommunityEnv)
+			return cred, fmt.Errorf("credential %s: %w: environment variable %s is empty", name, ErrNoCommunity, ref.CommunityEnv)
 		}
 	case ref.CommunityFile != "":
 		info, err := env.Stat(ref.CommunityFile)
@@ -208,7 +237,7 @@ func resolveCredential(name string, ref CredentialRef, env Env) (snmp.Credential
 		}
 		cred.Community = strings.TrimRight(string(raw), "\r\n")
 	default:
-		return cred, fmt.Errorf("credential %s: community_env or community_file is required", name)
+		return cred, fmt.Errorf("credential %s: %w", name, ErrNoCommunity)
 	}
 	if err := cred.Validate(); err != nil {
 		return cred, fmt.Errorf("credential %s: %w", name, err)
@@ -227,7 +256,7 @@ func validateWorkspace(w WorkspaceFile, env Env) (Workspace, error) {
 	}
 	creds := map[string]snmp.Credentials{}
 	for name, ref := range w.Credentials {
-		c, err := resolveCredential(name, ref, env)
+		c, err := resolveCredential(w.ID, name, ref, env)
 		if err != nil {
 			return Workspace{}, err
 		}
@@ -240,7 +269,7 @@ func validateWorkspace(w WorkspaceFile, env Env) (Workspace, error) {
 	if err != nil {
 		return Workspace{}, err
 	}
-	if len(prefixes) == 0 && disc == nil {
+	if len(prefixes) == 0 && disc == nil && (len(w.Targets) > 0 || len(creds) == 0) {
 		return Workspace{}, errors.New("allowed_cidrs is required")
 	}
 	ws := Workspace{ID: w.ID, Discovery: disc}
