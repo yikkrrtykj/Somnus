@@ -16,6 +16,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // a minimal server has no zone files: every zone on the page must work
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/app"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"

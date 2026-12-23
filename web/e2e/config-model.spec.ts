@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { changes, followCore, overridden, pageOf, pageOfCheck, problems, secretSet, setFirewall, setStage, setTunnelRows, setVLANs, stageOf, stopped, tunnelRows, withPlayers, withSecrets, type Words } from "../src/pages/configModel";
-import { serverRows, setFirewallVIP, setServerRows, setSwitches } from "../src/pages/devices";
+import { changes, followCore, linesWithoutBandwidth, overridden, pageOf, pageOfCheck, problems, secretSet, setFirewall, setStage, setTunnelRows, setVLANs, stageOf, stopped, tunnelRows, withPlayers, withSecrets, type Words } from "../src/pages/configModel";
+import { serverRows, setFirewallVIP, setLineRows, setServerRows, setSwitches } from "../src/pages/devices";
 import { getAt, merge3, same, setAt, type Obj } from "../src/pages/json";
 
 // The rules behind the configuration pages. Pure rules, no browser.
@@ -161,4 +161,16 @@ test("two people's changes are put together", () => {
 test("former addresses and server checks lead to a page", () => {
   expect([pageOf("stage"), pageOf("isp"), pageOf("dhcp"), pageOf("ping"), pageOf("import"), pageOf(null), pageOf("nothing")]).toEqual(["event", "wan", "switches", "limits", "import", "event", "event"]);
   expect([pageOfCheck("infra.firewall"), pageOfCheck("diagnostics.dhcp"), pageOfCheck("monitor.players.layout"), pageOfCheck("notifications.feishu"), pageOfCheck("integrations.unifi"), pageOfCheck("unknown")]).toEqual(["wan", "switches", "event", "feishu", "wireless", "json"]);
+});
+
+test("a line without a bandwidth is named: it never alerts when it is full", () => {
+  const none = { names: [], found: false };
+  expect(linesWithoutBandwidth({})).toEqual(none);
+  // Lines found on the firewall by themselves have none.
+  expect(linesWithoutBandwidth(onSite())).toEqual({ names: [], found: true });
+  expect(linesWithoutBandwidth(set(onSite(), ["infra", "isp", "auto_discovery"], false))).toEqual(none);
+  const b = setLineRows(onSite(), [{ name: "telecom", down_mbps: 500, up_mbps: 50 }, { name: "unicom" }, { name: "" }]);
+  expect(linesWithoutBandwidth(b)).toEqual({ names: ["unicom"], found: false });
+  const all = getAt(b, ["infra", "isp", "capacity"]) as Obj[];
+  expect(linesWithoutBandwidth(set(b, ["infra", "isp", "capacity"], [...all, { isp: "*", down_mbps: 1000, source: "manual" }]))).toEqual(none);
 });

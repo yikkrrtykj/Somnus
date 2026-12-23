@@ -553,3 +553,16 @@ export function stopped(before: Obj, after: Obj, found: Watched[], nameOf: (addr
   const now = watched(after, found);
   return [...watched(before, found)].filter(([a]) => !now.has(a)).map(([address, name]) => ({ address, name: name || nameOf(address) }));
 }
+
+// linesWithoutBandwidth: the bandwidth alert of a line is a share of what is
+// typed here, so a line without it fills up unnoticed. names are the listed
+// lines without any; found is true while lines are found on the firewall and
+// none is listed. A bandwidth for the other lines covers them all.
+export function linesWithoutBandwidth(body: Obj): { names: string[]; found: boolean } {
+  const some = (o: Obj) => Number(o.down_mbps) > 0 || Number(o.up_mbps) > 0;
+  const capacity = getAt(body, ["infra", "isp", "capacity"]);
+  if (Array.isArray(capacity) && capacity.some((c) => isObj(c) && c.isp === "*" && some(c))) return { names: [], found: false };
+  const rows = lineRows(body);
+  const found = !rows.length && !!getAt(body, ["infra", "firewall", "vip"]) && getAt(body, ["infra", "isp", "auto_discovery"]) !== false;
+  return { names: rows.filter((r) => str(r.name) && !some(r)).map((r) => str(r.name)), found };
+}

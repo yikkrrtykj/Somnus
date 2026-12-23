@@ -46,6 +46,7 @@ type botState struct {
 	chat             string
 	dryRun           bool
 	deleteAs         string
+	loc              *time.Location // zone of the card times; nil: botRunner.loc
 	lastPendingCheck time.Time
 }
 
@@ -61,7 +62,7 @@ type botRunner struct {
 	newAPI  func(lark bool, appID, secret string) feishubot.API
 	warn    func(msg string, args ...any)
 	now     func() time.Time
-	loc     *time.Location
+	loc     *time.Location // of the cards of a Workspace without a zone
 
 	// Pending deletion: open infrastructure events, whether Ping shows an
 	// address up now, the removal (or its dry run) and the long
@@ -165,7 +166,7 @@ func (a *App) runFeishuBot(ctx context.Context) {
 		pager:   feishubot.NewPager(time.Now),
 		warn:    a.Logger.Warn,
 		now:     time.Now,
-		loc:     time.Local,
+		loc:     notify.Location(""),
 		bots:    map[string]*botState{},
 		conns:   map[string]context.CancelFunc{},
 	}
@@ -261,6 +262,9 @@ func (r *botRunner) tick(ctx context.Context) {
 		lark, appID := b.Lark, b.AppID
 		s.appID, s.conn = appID, connKey(lark, appID, secret)
 		s.dryRun, s.deleteAs = !b.DeleteApply, b.DeleteAs
+		if s.loc = nil; agg.Basics.Timezone != "" {
+			s.loc = notify.Location(agg.Basics.Timezone)
+		}
 		wantConn[s.conn] = func() {
 			if r.startConn != nil && r.ctx != nil {
 				c, cancel := context.WithCancel(r.ctx)
@@ -371,7 +375,7 @@ func (r *botRunner) answer(ws string, s *botState, q feishubot.Request, now time
 	case feishubot.KindHelp:
 		return []map[string]any{feishubot.HelpCard(s.lang, s.event, feishubot.Available, "")}
 	case feishubot.KindNetwork:
-		return feishubot.NetworkCards(r.network(ws, now), s.lang, s.event, r.loc)
+		return feishubot.NetworkCards(r.network(ws, now), s.lang, s.event, r.zone(s))
 	case feishubot.KindFiber:
 		return feishubot.FiberCards(r.fiber(ws, now), s.lang, s.event)
 	case feishubot.KindUplink:
@@ -381,7 +385,7 @@ func (r *botRunner) answer(ws string, s *botState, q feishubot.Request, now time
 		if r.pending == nil {
 			return []map[string]any{feishubot.TextCard(s.lang, s.event, feishubot.NotReady(s.lang))}
 		}
-		return feishubot.PendingCards(pendingDevices(ws, r.pending.list(ws)), s.lang, s.event, now, r.loc)
+		return feishubot.PendingCards(pendingDevices(ws, r.pending.list(ws)), s.lang, s.event, now, r.zone(s))
 	default:
 		return []map[string]any{feishubot.HelpCard(s.lang, s.event, feishubot.Available, feishubot.Unknown(s.lang))}
 	}
@@ -466,4 +470,15 @@ func uplinksOf(rows []topology.UplinkRow) []feishubot.Uplink {
 			Members: append([]string(nil), r.Members...), Active: append([]string(nil), r.Active...), State: r.State})
 	}
 	return out
+}
+
+// zone is the zone of a bot's card times: the Workspace's, like the alert
+// cards. A nil s (a press of a bot that is gone) uses the default.
+func (r *botRunner) zone(s *botState) *time.Location {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if s != nil && s.loc != nil {
+		return s.loc
+	}
+	return r.loc
 }
