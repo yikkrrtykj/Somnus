@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -73,9 +74,12 @@ type Service struct {
 	Transport Transport
 	// Shadow is the instance's hard shadow-mode ban (config shadow_mode).
 	Shadow bool
-	// NotificationsDisabled suppresses all outbound deliveries even outside
-	// shadow mode unless explicitly enabled in instance config.
+	// NotificationsDisabled is the server's own stop switch
+	// ("notifications_enabled": false in config.json).
 	NotificationsDisabled bool
+	// Held stops all deliveries of an instance running on restored data
+	// until a person confirms it (Resume).
+	Held atomic.Bool
 	// Scopes lists the Workspaces (active ones are evaluated with
 	// signals; inactive ones with none, so their alerts withdraw).
 	Scopes func(ctx context.Context) ([]Scope, error)
@@ -116,8 +120,34 @@ type Service struct {
 	seen      map[string]map[string]bool
 	seenSaved time.Time
 	stats     Stats
+	// sends: the active Workspaces whose channel is on (Tick only).
+	sends map[string]bool
 	// outageDone: the outage each Workspace already reported (Tick only).
 	outageDone map[string]time.Time
+}
+
+// off is why this instance sends nothing whatever the Workspaces say, or "".
+func (s *Service) off() string {
+	switch {
+	case s.NotificationsDisabled:
+		return "notifications_disabled"
+	case s.Held.Load():
+		return "notifications_held"
+	}
+	return ""
+}
+
+// Sending is what the instance does with the cards of an enabled channel.
+func (s *Service) Sending() string {
+	switch {
+	case s.Shadow:
+		return "shadow"
+	case s.NotificationsDisabled:
+		return "disabled"
+	case s.Held.Load():
+		return "held"
+	}
+	return "on"
 }
 
 // Stats are process counters (System Health).
@@ -245,11 +275,13 @@ func (s *Service) Tick(ctx context.Context, now time.Time) error {
 		return err
 	}
 	var errs []error
+	s.sends = map[string]bool{}
 	for _, sc := range scopes {
 		if err := s.Evaluate(ctx, sc, now); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", sc.ID, err))
 		}
 	}
+	s.Internet.use(len(s.sends) > 0 && s.Sending() == "on")
 	offline, finished := s.Internet.hold()
 	// A Workspace whose report cannot be written yet keeps its cards of the
 	// outage and is tried again at the next tick; the others go on.
@@ -327,6 +359,9 @@ func (s *Service) Evaluate(ctx context.Context, sc Scope, now time.Time) error {
 	ch, err := s.Channel(ctx, sc.ID)
 	if err != nil {
 		return err
+	}
+	if sc.Active && ch.Enabled && s.sends != nil {
+		s.sends[sc.ID] = true
 	}
 	var sigs []Signal
 	if sc.Active && s.Signals != nil {
@@ -454,7 +489,7 @@ func (s *Service) insertMessageRow(ctx context.Context, tx *sql.Tx, ws, eventID,
 	switch {
 	case s.Shadow:
 		state = DeliverySuppressedShadow
-	case s.NotificationsDisabled || !ch.Enabled:
+	case s.off() != "" || !ch.Enabled:
 		state = DeliverySuppressedDisabled
 	}
 	var ev any
@@ -471,8 +506,8 @@ func (s *Service) insertMessageRow(ctx context.Context, tx *sql.Tx, ws, eventID,
 	} else if state == DeliveryPending {
 		next = timefmt.Format(at.Add(s.holdFor(msg.Detail[DetailClass])))
 	}
-	if s.NotificationsDisabled && state == DeliverySuppressedDisabled {
-		lastErr = "notifications_disabled"
+	if off := s.off(); off != "" && state == DeliverySuppressedDisabled {
+		lastErr = off
 	}
 	fp := TargetFingerprint(ws, ch.Endpoint)
 	id = newID("nd")
@@ -659,8 +694,8 @@ func (s *Service) deliverClaimed(ctx context.Context, cfg resolvedConfig, d due,
 	switch {
 	case s.Shadow:
 		state, suppressed = DeliverySuppressedShadow, true
-	case s.NotificationsDisabled:
-		state, code, suppressed = DeliverySuppressedDisabled, "notifications_disabled", true
+	case s.off() != "":
+		state, code, suppressed = DeliverySuppressedDisabled, s.off(), true
 	case ctx.Err() != nil:
 		retryLater("channel_unavailable")
 	default:

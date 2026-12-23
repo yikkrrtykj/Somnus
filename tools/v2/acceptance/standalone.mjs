@@ -342,9 +342,9 @@ async function verify() {
     return { ok: events.length >= 2 && events.some((e) => e.bytes > 200), evidence: events };
   }, 60_000);
 
-  // 9. Notifications stay off in a fresh Standalone install.
-  const health = await call("GET", `/api/v2/workspaces/${WS}/live`);
-  record("safety.notifications_off", JSON.stringify(health.domains.system_health?.body ?? {}).length > 0, { note: "notifications_enabled=false asserted by the orchestrator from config.json" });
+  // 9. The Feishu page decides, and nobody ticked it: nothing was sent.
+  const { status } = await call("GET", `/api/v2/workspaces/${WS}/alerts`);
+  record("safety.nothing_sent", status.sending === "on" && status.stats.sent === 0, { sending: status.sending, sent: status.stats.sent });
 }
 
 async function browser() {

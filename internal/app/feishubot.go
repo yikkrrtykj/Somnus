@@ -24,8 +24,8 @@ import (
 // Feishu bot (V1 feishu_bridge): each active Workspace with an enabled bot
 // reads its group every botPollInterval and answers "@bot <event>
 // <command>" with inspection cards. It runs only when notifications may
-// leave the process (not shadow mode, NotificationsEnabled): otherwise no
-// client is ever created.
+// leave the process (notify.Service.Sending): otherwise no client is ever
+// created.
 const (
 	botPollInterval = 5 * time.Second
 	botMaxBackoff   = 5 * time.Minute
@@ -83,6 +83,9 @@ func (a *App) runFeishuBot(ctx context.Context) {
 	timeout := a.Config.NotifySendTimeout.D()
 	r := &botRunner{
 		scopes: func(ctx context.Context) ([]string, error) {
+			if a.Notify.Sending() != "on" {
+				return nil, nil
+			}
 			list, err := a.Workspaces.List(ctx, nil)
 			if err != nil {
 				return nil, err

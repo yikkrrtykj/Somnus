@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
+import { FeishuNotice } from "@/components/FeishuSending";
 
 // V2.0-E E3: the Feishu channel and alert rules of the draft. The webhook
 // and the signing secret are write-only: the draft only ever shows whether
@@ -99,6 +100,7 @@ export function patchFeishu(
 }
 
 export function NotifyForm({
+  ws,
   draft,
   onPatch,
   webhook,
@@ -106,6 +108,7 @@ export function NotifyForm({
   sign,
   setSign,
 }: {
+  ws?: string;
   draft: DraftFeishu;
   onPatch: (p: Partial<DraftFeishu>) => void;
   webhook: string;
@@ -141,6 +144,7 @@ export function NotifyForm({
           {t("config.notify.enabled")}
         </label>
       </div>
+      <FeishuNotice ws={ws} />
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <label className="space-y-0.5 text-slate-400">
           <span>{t("config.notify.webhook")}</span>

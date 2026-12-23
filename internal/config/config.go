@@ -215,8 +215,9 @@ type Config struct {
 	SyslogMaxRows   int      `json:"syslog_max_rows"`
 
 	// E-R01: DeployMode is "" (inferred from shadow_mode), "shadow", or
-	// "standalone". NotificationsEnabled defaults to false so real Feishu
-	// outbound traffic remains off even in Standalone mode unless opted in.
+	// "standalone". Whether a Workspace sends to Feishu is set on its page
+	// (off until ticked); "notifications_enabled": false is the server's own
+	// stop switch over all of them.
 	// MonitorInfraTargetDir and InfraSNMPTargetDir write Standalone Prometheus
 	// file_sd target lists and are refused in shadow mode.
 	DeployMode            string `json:"deploy_mode"`
@@ -285,7 +286,7 @@ func Default() Config {
 		SSEHeartbeat: Duration(15 * time.Second), SSERevalidateInterval: Duration(5 * time.Second),
 		IPerfPath: "iperf3", IPerfTimeout: Duration(90 * time.Second),
 		DHCPStepTimeout: Duration(8 * time.Second), DHCPTotalTimeout: Duration(45 * time.Second),
-		ShadowMode: true, InternetProbeTargets: []string{"223.5.5.5:53", "119.29.29.29:53"}, NotifyInterval: Duration(time.Second), NotifySendTimeout: Duration(8 * time.Second), AlertMaxRows: 20000,
+		ShadowMode: true, NotificationsEnabled: true, InternetProbeTargets: []string{"223.5.5.5:53", "119.29.29.29:53"}, NotifyInterval: Duration(time.Second), NotifySendTimeout: Duration(8 * time.Second), AlertMaxRows: 20000,
 		SyslogListen: "auto", SyslogRetention: Duration(7 * 24 * time.Hour), SyslogMaxRows: 200_000,
 	}
 }

@@ -132,6 +132,13 @@ func TestRestoreWithoutAUsableActiveDatabase(t *testing.T) {
 		if !strings.Contains(out, `"target"`) || workspaces(t, target) != 1 {
 			t.Fatalf("%s: restored database incomplete: %s", sc.name, out)
 		}
+		if st, err := storage.Open(context.Background(), target, storage.Options{}); err != nil {
+			t.Fatal(err)
+		} else if held, err := st.Restored(context.Background()); err != nil || !held {
+			t.Fatalf("%s: a restored database is not marked: %v", sc.name, err)
+		} else if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
 		after, statErr := os.ReadFile(c.db())
 		if sc.name == "missing" && statErr == nil {
 			t.Fatalf("%s: restore created the active database", sc.name)

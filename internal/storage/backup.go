@@ -589,6 +589,9 @@ func RestoreIsolated(ctx context.Context, dir, target string, signer Signer, max
 	if schema != m.SchemaVersion {
 		return BackupManifest{}, apperr.New(apperr.CodeIntegrity, "backup schema version does not match manifest")
 	}
+	if err := markRestored(file); err != nil {
+		return BackupManifest{}, err
+	}
 	if guard != nil {
 		if err := guard(target); err != nil {
 			return BackupManifest{}, err

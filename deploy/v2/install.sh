@@ -290,7 +290,7 @@ main() {
   wait_ready 60
 
   journal_end
-  record "install-done version=${ver} mode=${mode} schema=${db_schema:-dry-run} readiness=${READINESS} notifications_enabled=false"
+  record "install-done version=${ver} mode=${mode} schema=${db_schema:-dry-run} readiness=${READINESS}"
 }
 
 main "$@"

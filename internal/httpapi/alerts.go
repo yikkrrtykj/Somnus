@@ -27,13 +27,17 @@ func alertRoutes(s *Server) []Route {
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/external-links", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: s.workspaceLinks},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/v1-incidents", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: s.v1Incidents},
 		{Method: "POST", Path: "/api/v2/workspaces/{ws}/notifications/test", Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Handler: withService(s.notifyService, s.notifyTest)},
+		{Method: "POST", Path: "/api/v2/workspaces/{ws}/notifications/resume", Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Handler: withService(s.notifyService, s.notifyResume)},
 	}
 }
 
 // AlertStatus is the instance-level notification facts shown with events.
 type AlertStatus struct {
-	ShadowMode bool         `json:"shadow_mode"`
-	Stats      notify.Stats `json:"stats"`
+	ShadowMode bool `json:"shadow_mode"`
+	// Sending is "on", or why the instance sends nothing whatever its
+	// Workspaces say: shadow, disabled (config.json), held (restored data).
+	Sending string       `json:"sending"`
+	Stats   notify.Stats `json:"stats"`
 }
 
 func (s *Server) notifyService() (*notify.Service, error) {
@@ -66,7 +70,7 @@ func (s *Server) alertEvents(svc *notify.Service, w http.ResponseWriter, r *http
 		}
 	}
 	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{
-		"events": events, "status": AlertStatus{ShadowMode: svc.Shadow, Stats: svc.Stats()}}})
+		"events": events, "status": AlertStatus{ShadowMode: svc.Shadow, Sending: svc.Sending(), Stats: svc.Stats()}}})
 	return nil
 }
 
@@ -97,6 +101,21 @@ func redactJSON[T any](v T, key []byte) (T, error) {
 	}
 	err = json.Unmarshal(raw, &out)
 	return out, err
+}
+
+// notifyResume lets an instance on restored data send again.
+func (s *Server) notifyResume(svc *notify.Service, w http.ResponseWriter, r *http.Request, rc *requestContext) error {
+	if s.deps.ResumeSending == nil {
+		return apperr.New(apperr.CodeUnavailable, "notifications are not enabled")
+	}
+	if err := s.deps.ResumeSending(r.Context()); err != nil {
+		return err
+	}
+	if svc.Audit != nil {
+		svc.Audit(r.Context(), rc.principal.ID, rc.ws, "notifications.resume", "", "success", nil)
+	}
+	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{"sending": svc.Sending()}})
+	return nil
 }
 
 func (s *Server) notifyDeliveries(svc *notify.Service, w http.ResponseWriter, r *http.Request, rc *requestContext) error {
