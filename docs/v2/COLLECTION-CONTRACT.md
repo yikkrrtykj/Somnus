@@ -275,7 +275,7 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 **选手发布与座位绑定栅栏（B3-R2-1）**：
 - 目标文件与绑定写入在同一提交锁内核对配置代次；旧刷新不重生成文件、不写绑定。发布前校验 Workspace 活动状态与跨域占用：同 Workspace 配置 / 自定义目标、其他 Workspace 的选手目标与动态声明、B0 设备持有者（原因 `occupied_by_configured_target` / `occupied_by_custom_target` / `held_by_other_workspace` / `occupied_by_device` / `holder_unverified`）；被占用地址不发布，条目显示 `player_target_<原因>`；校验失败则不写新文件。
 - 撤销失败（含目标集为空、Workspace 移除、孤儿文件）保留待重试并在 System Health `player_pending_revokes` 报告。
-- 座位匹配使用稳定的 DeviceID / PortID；同名端口被替换（同一座位、新 PortID）不静默改绑，旧绑定保留并告警 `seat_port_replaced`；ifAlias 推断的座位端口与已确认配置分开标注（`origin`）。ARP 与 FDB 观测时刻相差超过 2 min、或存在指向其他座位端口的冲突证据时不提升为已确认。静态与自动座位端口同样适用 link-down 规则。
+- 座位匹配使用稳定的 DeviceID / PortID；同名端口被替换（同一座位、新 PortID）不静默改绑，旧绑定保留并告警 `seat_port_replaced`；座位换到另一台交换机（备用交换机写着同样描述）时改绑。同一座位在几台交换机上都有描述时：只有一个口亮就用它；几个口都亮，用有电脑的（MAC 加 ARP）；都有电脑，保持原来那个，重启后也一样，没有原来的就取地址小的，并告警 `seat_port_conflict`、在 `other_port` 写出另一个口；同一台电脑先后出现在两个口，以后看到的为准；读取失败不切换，旧证据过期（默认 5 分钟）后才让给另一台；手动配置的座位端口优先；ifAlias 推断的座位端口与已确认配置分开标注（`origin`）。ARP 与 FDB 观测时刻相差超过 2 min、或存在指向其他座位端口的冲突证据时不提升为已确认。静态与自动座位端口同样适用 link-down 规则。
 
 **目标文件发布状态（B3-R02）**：自定义 Ping 与选手 Ping 目标文件各自报告 `publication`：
 

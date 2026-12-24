@@ -32,6 +32,8 @@ export interface ProjectionSeat {
   rtt_mean_ms?: number | null;
   // VB-02: loss (0..1) of the entry the status was decided on.
   loss?: number | null;
+  // Another PC is on the same seat's port of a spare switch.
+  second_pc?: boolean;
 }
 
 export interface TournamentProjection {

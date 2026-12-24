@@ -13,7 +13,7 @@ import type { PingView as PingBody } from "@/live/infra";
 import { pingCSVHref } from "@/live/wanHistory";
 import { isAddress } from "@/pages/devices";
 import { flatten, outages as findOutages, useHistory, windowOf } from "@/live/history";
-import { slowSeats, type PlayersView } from "@/live/players";
+import { doubleSeats, slowSeats, type PlayersView } from "@/live/players";
 import { useStage } from "@/live/tournament";
 import { useSignedIn } from "@/lib/session";
 import { SignIn } from "@/pages/Login";
@@ -61,6 +61,7 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
   const byIP = ip ? (pings.body?.targets ?? []).filter((p) => p.address === ip).sort((a, b) => (b.team ?? 0) - (a.team ?? 0))[0] : undefined;
   // Only on current data: an old reading says nothing about the cable now.
   const slow = players.status === "valid" ? slowSeats(players.body) : [];
+  const double = players.status === "valid" ? doubleSeats(players.body) : [];
   const ps = players.body?.teams.find((x) => x.team === team)?.seats.find((x) => x.seat === seat);
   const seatEntry = ps?.entries.find((e) => e.status === ps.status && e.ping_key) ?? ps?.entries.find((e) => e.ping_key);
   const entry = ip ? { address: ip, ping_key: byIP?.key ?? `player-ping|${ip}` } : seatEntry;
@@ -175,6 +176,19 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
           </button>
         ))}
       </nav>
+      {tool === "latency" && double.length ? (
+        <section className="px-2 text-xs" data-testid="diag-double-seats" data-n={double.length}>
+          <h2 className="text-sm font-semibold text-state-degraded">{t("proto.diag.double.title", { n: double.length })}</h2>
+          <p className="text-slate-400">{t("proto.diag.double.hint")}</p>
+          <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
+            {double.map((s) => (
+              <li key={`${s.team}-${s.seat}`} className="text-slate-200" data-testid={`diag-double-${s.team}-${s.seat}`}>
+                {teamName(s.team)} · {t("proto.screen.seat", { seat: s.seat })} · {t("proto.diag.double.at", { device: s.device ?? "—", other: s.other })}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {tool === "latency" && slow.length ? (
         <section className="px-2 text-xs" data-testid="diag-slow-ports" data-n={slow.length}>
           <h2 className="text-sm font-semibold text-state-degraded">{t("proto.diag.slow.title", { n: slow.length })}</h2>
