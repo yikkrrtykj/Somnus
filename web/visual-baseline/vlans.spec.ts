@@ -44,6 +44,8 @@ test("VLAN layout", async ({ browser }) => {
           // By row: the number of cells, and what is empty at its right end.
           rows: [...document.querySelectorAll("[data-testid=wall-traffic-row]")].map((r) => [r.children.length, Math.round(all.right - Math.max(...[...r.children].map((c) => box(c).right)))]),
           lists: Math.round(Math.max(...["wall-switches", "wall-gateways"].map((id) => box(document.querySelector(`[data-testid=${id}]`)!).bottom))),
+          share: Math.round((all.height / innerHeight) * 100),
+          row: Math.round(box(document.querySelector("[data-testid=wall-switch-table] tbody tr") ?? document.body).height),
           high: document.documentElement.scrollHeight,
           wide: document.documentElement.scrollWidth,
           cut: [...document.querySelectorAll("[data-testid=wall-traffic] section")].filter((s) => s.scrollWidth > s.clientWidth + 1).length,
@@ -55,6 +57,7 @@ test("VLAN layout", async ({ browser }) => {
       if (got.wide > width) say("runs off to the side");
       if (got.cut) say(`${got.cut} cells with cut text`);
       if (width === 1920 && got.lists > height) say(`the lists end ${got.lists - height} px below the edge`);
+      if (width === 1920 && n && height - got.lists > 60) say(`${height - got.lists} px empty below the lists`);
       await ctx.close();
     }
   }

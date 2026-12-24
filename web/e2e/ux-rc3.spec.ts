@@ -103,6 +103,17 @@ test("infrastructure screen: the way out by latency, down on top, no reading bel
   expect(keys([...pair(2.0, 2.1), row("c", 2.05)], ["a", "b"])).toBe("b c a");
 });
 
+test("infrastructure screen: about half for the traffic, the rest for the lists", () => {
+  // Nine switches, two Internet lines and 5, 8, 13, 15, 20 VLANs.
+  const of = (vlans: number) => {
+    const { rows, curves } = trafficRows(2, vlans);
+    const { chart, row, room } = wallRoom(rows.length, curves, 10, true);
+    expect(room).toBeGreaterThanOrEqual(10);
+    return [Math.round(((rows.length * 58 + (rows.length - 1) * 8 + curves * chart) / 1080) * 100), row];
+  };
+  expect([5, 8, 13, 15, 20].map(of)).toEqual([[47, 42], [47, 42], [51, 38], [51, 38], [56, 32]]);
+});
+
 test("canvas colours are the values of the stylesheet", () => {
   const css = readFileSync("tailwind.config.js", "utf8");
   for (const [state, colour] of Object.entries(STATE)) if (state !== "normal") expect(css, state).toContain(`${state}: "${colour}"`);
@@ -165,9 +176,10 @@ test("infrastructure screen: traffic rows are full and even for any number of VL
       if (n && lines) expect(rows[0]).toBeGreaterThanOrEqual(Math.min(lines, n > 24 ? 6 : 3));
       // Thirteen switches, or as many rows on the way out.
       for (const console of [false, true]) {
-        const { chart, room } = wallRoom(rows.length, curves, 14, console);
+        const { chart, room, row } = wallRoom(rows.length, curves, 14, console);
         if (n <= 18) expect(room).toBeGreaterThanOrEqual(14);
         if (curves) expect(chart).toBeGreaterThanOrEqual(50);
+        expect(row).toBeGreaterThanOrEqual(29);
       }
     }
 });

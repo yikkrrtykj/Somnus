@@ -25,22 +25,33 @@ export function trafficRows(lines: number, others: number): { rows: number[]; cu
 
 // The room below the top line of a 1920 x 1080 screen, in pixels, shared by
 // the traffic and the lists: a cell without its curve, the gap between rows,
-// a list row. The console gives some of it to its top bar.
-const ROOM = 944;
-const TOP_BAR = 45;
+// the heading of a list, a list row at its tightest and its loosest. The
+// console gives some of it to its top bar.
+const ROOM = 936;
+const TOP_BAR = 18;
 const CELL = 58;
 const GAP = 8;
-const LIST_ROW = 29;
-// Higher than this a curve tells no more.
-const HIGHEST = 440;
+const HEAD = 29;
+export const LIST_ROW = 29;
+const LOOSE_ROW = 42;
+// What the traffic takes of the screen while the lists can use the rest, by
+// its number of rows; and higher than this a curve tells no more.
+const SHARE = [0, 0.36, 0.45, 0.5, 0.55].map((x) => x * 1080);
+const HIGHEST = 480;
 
-// How high the curves are and how many list rows fit below them, when the
-// lists need so many. What the lists cannot use goes to the curves.
-export function wallRoom(rows: number, curves: number, need: number, console = false): { chart: number; room: number } {
+// How high the curves and the list rows are, and how many of these fit below
+// the traffic, when the lists need so many. The traffic gets its share, the
+// list rows grow with what is left, and only what they cannot use goes back
+// to the curves.
+export function wallRoom(rows: number, curves: number, need: number, console = false): { chart: number; room: number; row: number } {
   const least = curves < rows ? 90 : curves === 1 ? 190 : curves === 2 ? 112 : curves === 3 ? 64 : 50;
-  const fits = (chart: number) => Math.max(8, Math.floor((ROOM - (console ? TOP_BAR : 0) - rows * CELL - curves * chart - Math.max(0, rows - 1) * GAP) / LIST_ROW));
-  const chart = curves ? Math.min(HIGHEST, least + Math.floor((Math.max(0, fits(least) - need) * LIST_ROW) / curves)) : 0;
-  return { chart, room: fits(chart) };
+  const fixed = rows * CELL + Math.max(0, rows - 1) * GAP;
+  const left = ROOM - (console ? TOP_BAR : 0) - fixed - HEAD;
+  const lines = Math.max(1, need - 1);
+  const share = curves ? Math.max(least, ((SHARE[rows] ?? 0.55 * 1080) - fixed) / curves) : 0;
+  const row = Math.min(LOOSE_ROW, Math.max(LIST_ROW, Math.floor((left - curves * share) / lines)));
+  const chart = curves ? Math.min(HIGHEST, Math.max(least, Math.floor((left - lines * row) / curves))) : 0;
+  return { chart, row, room: Math.max(8, 1 + Math.floor((left - curves * chart) / row)) };
 }
 
 // Traffic as the site sees it. A switch receives on its VLAN interface what
