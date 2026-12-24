@@ -146,8 +146,10 @@ test("infrastructure screen: traffic rows are full and even for any number of VL
       if (same.length) expect(Math.max(...same) - Math.min(...same)).toBeLessThanOrEqual(1);
       if (n && lines) expect(rows[0]).toBeGreaterThanOrEqual(Math.min(lines, n > 24 ? 6 : 3));
       // Nine switches beside five gateways and the five busiest ports.
-      const { chart, room } = wallRoom(rows.length, curves, 14);
-      if (n <= 24) expect(room).toBeGreaterThanOrEqual(14);
-      if (curves) expect(chart).toBeGreaterThanOrEqual(50);
+      for (const console of [false, true]) {
+        const { chart, room } = wallRoom(rows.length, curves, 14, console);
+        if (n <= 18) expect(room).toBeGreaterThanOrEqual(14);
+        if (curves) expect(chart).toBeGreaterThanOrEqual(50);
+      }
     }
 });

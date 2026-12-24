@@ -25,17 +25,18 @@ export function trafficRows(lines: number, others: number): { rows: number[]; cu
 
 // The room below the top line of a 1920 x 1080 screen, in pixels, shared by
 // the traffic and the lists: a cell without its curve, the gap between rows,
-// a list row.
-const ROOM = 866;
+// a list row. The console gives some of it to its top bar.
+const ROOM = 960;
+const TOP_BAR = 45;
 const CELL = 58;
 const GAP = 8;
 const LIST_ROW = 29;
 
 // How high the curves are and how many list rows fit below them, when the
 // lists need so many. What the lists cannot use goes to the curves.
-export function wallRoom(rows: number, curves: number, need: number): { chart: number; room: number } {
+export function wallRoom(rows: number, curves: number, need: number, console = false): { chart: number; room: number } {
   const least = curves < rows ? 90 : curves === 1 ? 190 : curves === 2 ? 112 : curves === 3 ? 64 : 50;
-  const fits = (chart: number) => Math.max(8, Math.floor((ROOM - rows * CELL - curves * chart - Math.max(0, rows - 1) * GAP) / LIST_ROW));
+  const fits = (chart: number) => Math.max(8, Math.floor((ROOM - (console ? TOP_BAR : 0) - rows * CELL - curves * chart - Math.max(0, rows - 1) * GAP) / LIST_ROW));
   const chart = curves ? least + Math.min(140, Math.floor((Math.max(0, fits(least) - need) * LIST_ROW) / curves)) : 0;
   return { chart, room: fits(chart) };
 }

@@ -16,12 +16,12 @@ test("VLAN layout", async ({ browser }) => {
     await applyConfig(await signIn(), (c) => {
       c.infra = { ...(c.infra ?? {}), business_vlans: MANY_VLANS.slice(0, n) };
     });
-    for (const [width, height] of [[1920, 1080], [1366, 768], [390, 844]] as const) {
+    for (const [route, width, height] of [["/infra?ws=demo", 1920, 1080], ["/#/infra", 1920, 1080], ["/#/infra", 1366, 768], ["/#/infra", 390, 844]] as const) {
       const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width, height } });
       await mockPorts(ctx, "198.51.100.15"); // with the ranking
       const page = await ctx.newPage();
       page.setDefaultTimeout(30_000);
-      await page.goto("/infra?ws=demo");
+      await page.goto(route);
       await expect(page.getByTestId("wall-traffic").locator("section")).toHaveCount(2 + n);
       await expect(page.getByTestId("wall-switches")).toBeVisible();
       await expect(page.getByTestId("wall-busiest")).toBeVisible();
@@ -38,8 +38,8 @@ test("VLAN layout", async ({ browser }) => {
           cut: [...document.querySelectorAll("[data-testid=wall-traffic] section")].filter((s) => s.scrollWidth > s.clientWidth + 1).length,
         };
       });
-      console.log(`${n} VLANs ${width}x${height}: ${JSON.stringify(got)}`);
-      const say = (s: string) => wrong.push(`${n} VLANs, ${width}: ${s}`);
+      console.log(`${n} VLANs ${route} ${width}x${height}: ${JSON.stringify(got)}`);
+      const say = (s: string) => wrong.push(`${n} VLANs, ${route} ${width}: ${s}`);
       if (got.rows.some(([, gap]) => (gap ?? 0) > 1)) say("a row is not full");
       if (got.wide > width) say("runs off to the side");
       if (got.cut) say(`${got.cut} cells with cut text`);

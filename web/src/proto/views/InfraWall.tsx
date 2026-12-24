@@ -214,7 +214,7 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
   const wide = !narrow && switches.length > 0 && switches.length <= (framed ? 24 : wallRoom(rows.length, curves, Infinity).room - 1);
   // Reckoned with every switch down, so nothing moves when one goes down.
   const need = Math.max(wide ? switches.length + 1 : Math.ceil(switches.length / 2), gateways.length + 1 + (busiest.length ? busiest.length + 3 : 0));
-  const { chart: high, room } = wallRoom(rows.length, curves, need);
+  const { chart: high, room } = wallRoom(rows.length, curves, need, framed);
   const chart = narrow ? Math.min(high, 130) : high;
   const small = Math.max(...rows) > 4;
   // The ranking stands under the gateways: all of it on the console, on the
