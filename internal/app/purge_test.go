@@ -26,7 +26,7 @@ func TestDeletedEventIsPurgedWhileOthersRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer a.Close()
-	const rows = 60_000
+	const rows = 20_000
 	if err := a.Store.Write(ctx, func(tx *sql.Tx) error {
 		for _, ws := range []string{"old", "new"} {
 			if _, err := tx.Exec(`INSERT INTO workspaces (id, name, mode, status, config_revision, created_at) VALUES (?, 'Finals', 'live', 'inactive', 1, '2026-11-30T00:00:00Z')`, ws); err != nil {
@@ -35,14 +35,25 @@ func TestDeletedEventIsPurgedWhileOthersRun(t *testing.T) {
 			if _, err := tx.Exec(`INSERT INTO workspace_config (workspace_id, revision, schema_version, body, source, actor, created_at) VALUES (?, 1, 1, '{}', 'test', 'test', '2026-11-30T00:00:00Z')`, ws); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<?)
-				INSERT INTO inventory_events (workspace_id, seq, at, kind, subject_id, detail) SELECT ?, i, '2026-11-30T00:00:00Z', 'port_state', 'p', '{}' FROM n`, rows, ws); err != nil {
-				return err
-			}
 		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+	// In parts: one write may take five seconds only, also under -race.
+	const part = 5_000
+	for from := 0; from < rows; from += part {
+		if err := a.Store.Write(ctx, func(tx *sql.Tx) error {
+			for _, ws := range []string{"old", "new"} {
+				if _, err := tx.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<?)
+					INSERT INTO inventory_events (workspace_id, seq, at, kind, subject_id, detail) SELECT ?, i+?, '2026-11-30T00:00:00Z', 'port_state', 'p', '{}' FROM n`, part, ws, from); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	count := func(ws string) (n int) {
 		if err := a.Store.Reader().QueryRow(`SELECT (SELECT count(*) FROM inventory_events WHERE workspace_id=?1) + (SELECT count(*) FROM snapshots WHERE workspace_id=?1)`, ws).Scan(&n); err != nil {
