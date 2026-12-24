@@ -143,7 +143,7 @@ test("the latency chart of a switch always shows its loss, and keeps its height 
       return [...el.querySelectorAll("tr")].map((tr) => tr.getBoundingClientRect()).filter((r) => r.right > box.right + 1 || r.bottom > box.bottom + 1 || r.height === 0).length;
     });
     expect(cut).toBe(0);
-    await expect(legend.locator("tr.u-loss")).toContainText("丢包");
+    await expect(legend.locator("tr.u-loss")).toHaveText(/丢包.*\d+%/);
     await ctx.close();
   }
 });
