@@ -8,7 +8,7 @@ import { ApiError, api, type Workspace } from "@/lib/api";
 import { roleFor, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { useDHCPActions } from "@/live/diagnostics";
-import { AP_GROUP } from "@/live/infra";
+import { AP_GROUP, lineInterface } from "@/live/infra";
 import type { InfraView, PingResult, PingView, WanInterface } from "@/live/infra";
 import { LAYOUTS, teamName } from "@/live/layouts";
 import { domainView, useLive, useNow } from "@/live/live";
@@ -16,7 +16,7 @@ import { mergeTeamNames, parseTeamNames } from "@/live/teamNames";
 import { TimeProvider } from "@/proto/time";
 import { TournamentScreen } from "@/proto/views/Bigscreen";
 import { cores, followCore, linesWithoutBandwidth, secretSet, setFirewall, setStage, setTunnelRows, setVLANs, stageOf, tunnelRows, withPlayers } from "./configModel";
-import { communityState, follow, isAddress, lineRows, listedSwitches, moreFirewalls, serverRows, setFirewallVIP, setLineRows, setLineSearch, setMoreFirewalls, setServerRows, setSwitches, span, splitAddresses, switchEntries, type SwitchRole } from "./devices";
+import { WAN_KEYWORDS, communityState, follow, foundLines, hideFound, isAddress, lineRows, listedSwitches, moreFirewalls, serverRows, setFirewallVIP, setLineRows, setLineSearch, setMoreFirewalls, setServerRows, setSwitches, span, splitAddresses, switchEntries, type SwitchRole } from "./devices";
 import { CATEGORIES, categoriesOn } from "./feishu";
 import { Bad, Box, Check, CheckAt, Field, Fold, ListAt, Pick, PickAt, Row, Rows, Sec, SecretBox, TextAt, button, useForm } from "./form";
 import { arr, getAt, isObj, same, setAt, str, words, type Obj } from "./json";
@@ -92,7 +92,7 @@ export function EventPage() {
         <PlayersCheck on={players} />
         {players ? (
           <Row>
-            <TextAt id="grace" path={["monitor", "players", "offline_grace_seconds"]} label={t("config.field.grace")} w="sm:w-40" half number placeholder={"300"} />
+            <TextAt id="grace" path={["monitor", "players", "offline_grace_seconds"]} label={t("config.field.grace")} w="sm:w-40" half range={[0, 3600]} placeholder={"300"} />
           </Row>
         ) : null}
         <Fold title={t("config.seatsFold")} open={words(getAt(body, ["monitor", "players", "static"])).length > 0} testId="cfg-seats-fold">
@@ -277,19 +277,30 @@ function Community({ id, of }: { id: string; of: "switch" | "firewall" }) {
   );
 }
 
-const KEYWORDS = "telecom, telcom, unicom, isp, wan";
+const MBPS: [number, number] = [1, 1000000];
 
 // What was read for one line: its interface, address and gateway, or why
 // there is none.
-function LineRead({ line, interfaces, chosen }: { line: string; interfaces: WanInterface[]; chosen: string }) {
+function LineRead({ line, interfaces, chosen, auto }: { line: string; interfaces: WanInterface[]; chosen: string; auto?: boolean }) {
   const { t } = useTranslation();
   const { ws, applied } = useForm();
   const live = useLive(ws);
   const now = useNow();
   const cell = "block py-1.5 text-sm";
+  if (auto)
+    return (
+      <span className={cn(cell, "tabular-nums text-slate-300")} data-testid="cfg-line-auto">
+        {interfaces.find((i) => i.name === chosen)?.address || t("config.lineNoIp")}
+        <span className="block text-xs text-slate-400">{t("config.lineAuto")}</span>
+      </span>
+    );
   const l = (domainView<InfraView>(live, "infra", now).body?.snapshot.wan.lines ?? []).find((x) => x.name.toLowerCase() === line.trim().toLowerCase());
   const was = lineRows(applied).find((x) => str(x.name) === line);
   if (!l || !was || str(was.interface) !== chosen) return <span className={cn(cell, "text-slate-500")}>—</span>;
+  // An interface that is there is found with the next evaluation.
+  const label = (chosen || line).trim().toLowerCase();
+  if (l.state === "unbound" && interfaces.some((i) => i.name.toLowerCase() === label || i.alias?.toLowerCase() === label))
+    return <span className={cn(cell, "text-slate-500")}>{t("config.lineReading")}</span>;
   if (l.state === "unbound")
     return interfaces.length ? (
       <span className={cn(cell, "text-state-degraded")} data-testid="cfg-line-unbound">
@@ -330,6 +341,21 @@ export function WanPage() {
   const found = (snapshot?.discovery ?? []).flatMap((d) => d.interfaces ?? []);
   const savedVip = str(getAt(applied, ["infra", "firewall", "vip"])) === vip;
   const listed = found.map((x): [string, string] => [x.name, [x.name, x.alias].filter(Boolean).join(" · ")]);
+  // The interfaces of the firewall that are lines by their description and not
+  // written down yet follow the lines. They are no part of the configuration
+  // until something is filled in, and one that was removed stays away.
+  const on = new Map((snapshot?.wan.lines ?? []).map((l): [string, string | undefined] => [l.name.toLowerCase(), lineInterface(l, snapshot?.discovery)]));
+  const autos = foundLines(body, found, on);
+  const offered = useRef(new Map<string, string>());
+  for (const a of autos) offered.current.set(str(a.interface), str(a.name));
+  const shown = [...lines, ...autos];
+  const untouched = (r: Obj) => offered.current.get(str(r.interface)) === str(r.name) && Object.keys(r).every((k) => k === "name" || k === "interface" || r[k] === undefined);
+  const setShown = (rows: Obj[]) => {
+    const kept = rows.filter((r) => !autos.includes(r) && !(untouched(r) && !lineRows(applied).some((x) => x.name === r.name)));
+    const next = setLineRows(body, kept);
+    const again = rows.length < shown.length ? foundLines(next, found, on).filter((a) => !rows.some((r) => r.interface === a.interface)) : [];
+    set(hideFound(next, again.map((a) => str(a.interface))));
+  };
   const missing = lines.map((l) => str(l.interface)).filter((x) => x && !found.some((f) => f.name === x));
   const choices: [string, string][] = [["", t("config.lineIfAuto")], ...listed, ...[...new Set(missing)].map((x): [string, string] => [x, x])];
   return (
@@ -397,14 +423,15 @@ export function WanPage() {
         ) : null}
         <Rows
           id="line"
-          rows={lines}
-          onChange={setLines}
+          rows={shown}
+          onChange={setShown}
+          rowKey={(r, i) => (offered.current.has(str(r.interface)) && shown.findIndex((x) => x.interface === r.interface) === i ? `if:${str(r.interface)}` : i)}
           columns={[
             { key: "name", label: t("config.field.line"), w: "sm:w-32 xl:w-40", placeholder: "telecom-1" },
-            { key: "down_mbps", label: t("config.field.down_mbps"), w: "sm:w-20 xl:w-24", type: "number" },
-            { key: "up_mbps", label: t("config.field.up_mbps"), w: "sm:w-20 xl:w-24", type: "number" },
+            { key: "down_mbps", label: t("config.field.down_mbps"), w: "sm:w-20 xl:w-24", range: MBPS },
+            { key: "up_mbps", label: t("config.field.up_mbps"), w: "sm:w-20 xl:w-24", range: MBPS },
             { key: "interface", label: t("config.field.lineIf"), w: "sm:w-44 xl:w-60", options: found.length ? choices : undefined, placeholder: t("config.lineIfAuto") },
-            { key: "read", label: t("config.field.lineRead"), w: "sm:w-40 xl:w-72", cell: (r) => <LineRead line={str(r.name)} interfaces={found} chosen={str(r.interface)} /> },
+            { key: "read", label: t("config.field.lineRead"), w: "sm:w-40 xl:w-72", cell: (r) => <LineRead line={str(r.name)} interfaces={found} chosen={str(r.interface)} auto={autos.includes(r)} /> },
           ]}
           add={t("config.addLine")}
           fresh={() => ({ name: "" })}
@@ -416,8 +443,8 @@ export function WanPage() {
         ) : null}
         {others >= 0 ? (
           <Row>
-            <TextAt id="others.down" path={["infra", "isp", "capacity", others, "down_mbps"]} label={t("config.othersDown")} half number />
-            <TextAt id="others.up" path={["infra", "isp", "capacity", others, "up_mbps"]} label={t("config.othersUp")} half number />
+            <TextAt id="others.down" path={["infra", "isp", "capacity", others, "down_mbps"]} label={t("config.othersDown")} half range={MBPS} />
+            <TextAt id="others.up" path={["infra", "isp", "capacity", others, "up_mbps"]} label={t("config.othersUp")} half range={MBPS} />
           </Row>
         ) : null}
         <Fold title={t("config.linesFold")} open={lines.some((l) => !!l.metric_ifindex)} testId="cfg-lines-fold">
@@ -425,7 +452,7 @@ export function WanPage() {
             {t("config.field.lineSearch")}
           </Check>
           <Row>
-            <ListAt id="keywords" path={["infra", "isp", "wan_keywords"]} label={t("config.keywordsLabel")} w="sm:w-96" placeholder={KEYWORDS} />
+            <ListAt id="keywords" path={["infra", "isp", "wan_keywords"]} label={t("config.keywordsLabel")} w="sm:w-96" placeholder={WAN_KEYWORDS.join(", ")} />
           </Row>
           {lines.length ? (
             <Rows
@@ -437,7 +464,7 @@ export function WanPage() {
                 { key: "wan_ip", label: t("config.field.wanIp"), w: "sm:w-40" },
                 { key: "gateway", label: t("config.field.gateway"), w: "sm:w-40" },
                 { key: "metric_target", label: t("config.field.metricTarget"), w: "sm:w-40", placeholder: vip },
-                { key: "metric_ifindex", label: t("config.field.ifIndex"), w: "sm:w-28", type: "number" },
+                { key: "metric_ifindex", label: t("config.field.ifIndex"), w: "sm:w-28", range: [1, 2147483647] },
               ]}
             />
           ) : null}
@@ -609,7 +636,7 @@ export function SwitchPage() {
           rows={vlans}
           onChange={(rows) => set(setVLANs(body, rows))}
           columns={[
-            { key: "vlan", label: "VLAN", w: "sm:w-20", type: "number" },
+            { key: "vlan", label: "VLAN", w: "sm:w-20", range: [1, 4094] },
             { key: "name", label: t("config.field.name"), w: "sm:w-40" },
             { key: "purpose", label: t("config.field.purpose"), w: "sm:w-28", options: (["player", "production", "media", "server", "ob", "staff", "lops", "other"] as const).map((k) => [k, t(`config.purpose.${k}`)]) },
             { key: "target", label: t("config.field.target"), w: "sm:w-52", cell: (r, i) => <CoreBox id={`vlan.${i}.target`} value={str(r.target)} onChange={(v) => set(setVLANs(body, vlans.map((x, j) => (j === i ? { ...x, target: v } : x))))} /> },
@@ -776,11 +803,11 @@ function DHCPPart() {
           <Row>
             {cisco ? (
               <Field id="dhcp.port" label={t("config.field.port")} w="sm:w-28" half>
-                <Box id="dhcp.port" type="number" value={str(d.port)} placeholder={kind === "cisco_ssh" ? "22" : "23"} onChange={(v) => change({ port: v ? Number(v) : undefined })} />
+                <Box id="dhcp.port" range={[1, 65535]} value={str(d.port)} placeholder={kind === "cisco_ssh" ? "22" : "23"} onChange={(v) => change({ port: v ? Number(v) : undefined })} />
               </Field>
             ) : null}
             <Field id="dhcp.refresh" label={t("config.field.refresh")} w="sm:w-40" half>
-              <Box id="dhcp.refresh" type="number" value={str(d.refresh_seconds)} placeholder={"60"} onChange={(v) => change({ refresh_seconds: v ? Number(v) : undefined })} />
+              <Box id="dhcp.refresh" range={[30, 3600]} value={str(d.refresh_seconds)} placeholder={"60"} onChange={(v) => change({ refresh_seconds: v ? Number(v) : undefined })} />
             </Field>
             {kind === "cisco_ssh" ? (
               <Field id="dhcp.key" label={t("config.field.hostKey")} w="sm:w-96">
@@ -959,8 +986,8 @@ export function FeishuPage() {
           </p>
         ) : null}
         <Row>
-          <TextAt id="sustain_seconds" path={[...at, "sustain_seconds"]} label={t("config.field.sustain_seconds")} w="sm:w-40" half number placeholder={t("config.sustainDefault")} />
-          <TextAt id="recover_seconds" path={[...at, "recover_seconds"]} label={t("config.field.recover_seconds")} w="sm:w-40" half number placeholder={t("config.recoverDefault")} />
+          <TextAt id="sustain_seconds" path={[...at, "sustain_seconds"]} label={t("config.field.sustain_seconds")} w="sm:w-40" half range={[4, 3600]} placeholder={t("config.sustainDefault")} />
+          <TextAt id="recover_seconds" path={[...at, "recover_seconds"]} label={t("config.field.recover_seconds")} w="sm:w-40" half range={[10, 3600]} placeholder={t("config.recoverDefault")} />
         </Row>
         <fieldset>
           <legend className="pb-1 text-xs text-slate-400">{t("config.categoriesLabel")}</legend>

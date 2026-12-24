@@ -30,10 +30,10 @@ export function LimitsPage() {
     <Sec title={t("config.sec.limits")} note={t("config.limitsNote")} testId="cfg-sec-limits">
       <Row>
         <Field id="loss" label={t("config.field.loss")} w="sm:w-32" half>
-          <Box id="loss" type="number" value={str(getAt(body, ["monitor", "loss_pct"]))} placeholder={"5"} onChange={(v) => change("loss_pct", v)} />
+          <Box id="loss" range={[1, 100]} value={str(getAt(body, ["monitor", "loss_pct"]))} placeholder={"5"} onChange={(v) => change("loss_pct", v)} />
         </Field>
         <Field id="rtt" label={t("config.field.rtt")} w="sm:w-32" half>
-          <Box id="rtt" type="number" value={str(getAt(body, ["monitor", "rtt_ms"]))} placeholder={"50"} onChange={(v) => change("rtt_ms", v)} />
+          <Box id="rtt" range={[1, 60000]} value={str(getAt(body, ["monitor", "rtt_ms"]))} placeholder={"50"} onChange={(v) => change("rtt_ms", v)} />
         </Field>
       </Row>
     </Sec>

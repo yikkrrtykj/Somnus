@@ -423,8 +423,78 @@ export function setLineRows(body: Obj, rows: Obj[]): Obj {
     .filter((r) => r.down_mbps !== undefined || r.up_mbps !== undefined || rows.some((x) => x !== r && sameLine(x.name, r.name)))
     .map((r) => withoutEmpty({ isp: str(r.name), down_mbps: r.down_mbps, up_mbps: r.up_mbps, source: str(r.source) || "contract" }));
   const lines = rows.map((r) => withoutEmpty({ ...r, name: str(r.name), down_mbps: undefined, up_mbps: undefined, source: undefined }));
-  const next = { ...isp, lines, capacity: [...capacity, ...list(isp.capacity).filter((c) => !ofLine(c))] };
+  const all = [...capacity, ...list(isp.capacity).filter((c) => !ofLine(c))];
+  // What was typed and emptied again leaves nothing behind.
+  const next = { ...isp, lines, ...(all.length || isp.capacity ? { capacity: all } : {}) };
   return follow(body, { ...out, infra: { ...infra, isp: next } });
+}
+
+// The V1 words of a WAN interface, when none are typed in.
+export const WAN_KEYWORDS = ["telecom", "telcom", "unicom", "isp", "wan"];
+
+interface Found {
+  name: string;
+  alias?: string;
+  address?: string;
+}
+
+// Interfaces that are no line whatever they are called: the pair's own link,
+// the management port, virtual ones; and the words that say so.
+const NO_LINE = /^(ha|mgt|mgmt|management|vswitchif|loopback|lo|null|tunnel|vlan|bvi)[\d./_-]*$/i;
+const INSIDE = /(^|[^a-z])(ha|mgt|mgmt|management|lan|inside|trust|dmz)([^a-z]|$)|内网|管理|心跳/i;
+
+// saysWAN: a label holds one of the words; a short one (isp, wan) only as a
+// word of its own: "taiwan" is no line.
+function saysWAN(label: string, keywords: string[]): boolean {
+  const text = label.toLowerCase();
+  return keywords.some((k) => {
+    for (let at = text.indexOf(k); at >= 0; at = text.indexOf(k, at + 1)) {
+      const [before, after] = [text[at - 1] ?? "", text[at + k.length] ?? ""];
+      if (/\d$/.test(k) ? !/\d/.test(after) : k.length > 4 || (!/[a-z]/.test(before) && !/[a-z]/.test(after))) return true;
+    }
+    return false;
+  });
+}
+
+// foundLines are the WAN interfaces of the firewall that no line is written
+// down for, as rows to fill in the bandwidth of. on: the interface each line
+// is on, by its name. Nothing of it is in the configuration.
+export function foundLines(body: Obj, found: Found[], on: Map<string, string | undefined>): Obj[] {
+  const infra = obj(body.infra);
+  const isp = obj(infra.isp);
+  const fw = obj(infra.firewall);
+  if (!str(fw.vip) || isp.auto_discovery === false) return [];
+  const own = new Set([str(fw.vip), ...list(fw.units).map((u) => str(u.address))]);
+  const typed = strings(isp.wan_keywords).map((k) => k.trim().toLowerCase()).filter(Boolean);
+  const keywords = typed.length ? typed : WAN_KEYWORDS;
+  const low = (v: unknown) => str(v).trim().toLowerCase();
+  const hidden = new Set(strings(isp.hidden_interfaces).map(low));
+  const lines = lineRows(body);
+  const labels = new Set(lines.flatMap((l) => [low(l.name), low(l.interface), low(on.get(low(l.name)))]).filter(Boolean));
+  const addresses = new Set(lines.map((l) => str(l.wan_ip)).filter(Boolean));
+  const names = new Set(lines.map((l) => low(l.name)));
+  const out: Obj[] = [];
+  for (const f of found) {
+    const alias = str(f.alias).trim();
+    const address = str(f.address).split("/")[0] ?? "";
+    if (NO_LINE.test(f.name) || INSIDE.test(alias) || hidden.has(low(f.name)) || own.has(address)) continue;
+    if (!saysWAN(alias, keywords) && !saysWAN(f.name, keywords)) continue;
+    if (labels.has(low(f.name)) || (alias && labels.has(low(alias))) || (address && addresses.has(address))) continue;
+    if (out.some((x) => x.interface === f.name)) continue;
+    // Two interfaces of one description are told apart by their names.
+    const name = [alias, f.name, `${alias} ${f.name}`].find((n) => n && !names.has(low(n))) ?? f.name;
+    names.add(low(name));
+    out.push({ name, interface: f.name });
+  }
+  return out;
+}
+
+// hideFound keeps an interface out of foundLines for good.
+export function hideFound(body: Obj, interfaces: string[]): Obj {
+  if (!interfaces.length) return body;
+  const infra = obj(body.infra);
+  const isp = obj(infra.isp);
+  return { ...body, infra: { ...infra, isp: { ...isp, hidden_interfaces: [...new Set([...strings(isp.hidden_interfaces), ...interfaces])] } } };
 }
 
 // setLineSearch switches the search for WAN lines on the firewall.

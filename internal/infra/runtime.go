@@ -169,7 +169,12 @@ type wsState struct {
 	running atomic.Bool
 
 	// owned by the refresh (under run)
-	inv          Inventory
+	inv Inventory
+	// reads is the newest complete WAN report of each target, and readsGen
+	// the configuration its lines were worked out for: a line written down
+	// between two reads of the firewall is found in the last one.
+	reads        map[string]WANReport
+	readsGen     int64
 	loaded       bool
 	aps          APTargetSet
 	apsLoaded    bool
@@ -367,7 +372,7 @@ func (r *Runtime) Apply(p Plan) {
 		keep[c.WorkspaceID] = true
 		st := r.ws[c.WorkspaceID]
 		if st == nil {
-			st = &wsState{pending: map[string]WANReport{}, lastSuccess: map[string]string{}, dropped: map[string]int64{}, cache: map[string]*domainData{}}
+			st = &wsState{pending: map[string]WANReport{}, reads: map[string]WANReport{}, lastSuccess: map[string]string{}, dropped: map[string]int64{}, cache: map[string]*domainData{}}
 			r.ws[c.WorkspaceID] = st
 		}
 		d := configDigest(c)
@@ -992,6 +997,17 @@ func (r *Runtime) refresh(ctx context.Context, ws string, st *wsState) error {
 		var ok bool
 		if inv, ok = ApplyDiscovery(inv, d); !ok {
 			st.drop("not_newer_than_last_attempt")
+		} else if rep.Complete && rep.Error == "" {
+			st.reads[t] = rep
+		}
+	}
+	if st.readsGen != gen {
+		for t, rep := range st.reads {
+			if !wantsWAN(cfg, t) {
+				delete(st.reads, t)
+				continue
+			}
+			inv = rediscover(inv, rep, cfg)
 		}
 	}
 	resolved := map[string]Seg{}
@@ -1041,6 +1057,8 @@ func (r *Runtime) refresh(ctx context.Context, ws string, st *wsState) error {
 		requeue()
 		st.loaded = false
 		inv = st.inv
+	} else {
+		st.readsGen = gen
 	}
 	// Bindings of the subjects of this inventory, then target scopes.
 	preAddrs = uniqueStrings(append(TargetAddresses(cfg, inv, st.aps), st.apCandidates...))

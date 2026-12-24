@@ -226,6 +226,9 @@ export function problems(body: Obj, secrets: Secrets): Problem[] {
       if (!n) bad(`${list}.${i}.name`, sec, "name", "empty");
       else if (rows.findIndex((x) => str(x.name).trim().toLowerCase() === n) < i) bad(`${list}.${i}.name`, sec, "name", "twice", { value: str(r.name) });
     });
+  const within = (id: string, sec: string, field: string, v: unknown, from: number, to: number, low = "range") => {
+    if (typeof v === "number" && !(v >= from && v <= to)) bad(id, sec, field, v < from ? low : "range", { from: Math.ceil(from), to });
+  };
   const ip = (id: string, sec: string, field: string, v: unknown, optional = false) => {
     const s = str(v);
     if (s === "" ? !optional : !isAddress(s)) bad(id, sec, field, s === "" ? "empty" : "ip", { value: s });
@@ -242,7 +245,7 @@ export function problems(body: Obj, secrets: Secrets): Problem[] {
     if (wrong.length) bad(k, "players", k, "cidr", { value: wrong[0] });
   }
   const grace = getAt(body, ["monitor", "players", "offline_grace_seconds"]);
-  if (typeof grace === "number" && (grace < 0 || grace > 3600)) bad("grace", "players", "grace", "range", { from: 0, to: 3600 });
+  within("grace", "players", "grace", grace, 0, 3600);
 
   page = "wan";
   const fw = getAt(body, ["infra", "firewall"]);
@@ -269,7 +272,8 @@ export function problems(body: Obj, secrets: Secrets): Problem[] {
     ip(`line.${i}.wan_ip`, "lines", "wanIp", l.wan_ip, true);
     ip(`line.${i}.gateway`, "lines", "gateway", l.gateway, true);
     ip(`line.${i}.metric_target`, "lines", "metricTarget", l.metric_target, true);
-    for (const k of ["down_mbps", "up_mbps"]) if (typeof l[k] === "number" && l[k] <= 0) bad(`line.${i}.${k}`, "lines", k, "positive");
+    for (const k of ["down_mbps", "up_mbps"]) within(`line.${i}.${k}`, "lines", k, l[k], 0.001, 1000000, "positive");
+    within(`line.${i}.metric_ifindex`, "lines", "ifIndex", l.metric_ifindex, 1, 2147483647);
   });
   const tunnels = tunnelRows(body);
   names(tunnels, "tunnel", "remoteOb");
@@ -312,8 +316,8 @@ export function problems(body: Obj, secrets: Secrets): Problem[] {
       else if (!isAddress(host) && !HOST.test(host)) bad("dhcp.address", "dhcp", "dhcpDevice", "ip", { value: host });
       if (dhcp.kind === "cisco_ssh" && !str(dhcp.username)) bad("dhcp.username", "dhcp", "username", "empty");
     }
-    const every = dhcp.refresh_seconds;
-    if (typeof every === "number" && (every < 30 || every > 3600)) bad("dhcp.refresh", "dhcp", "refresh", "range", { from: 30, to: 3600 });
+    within("dhcp.port", "dhcp", "port", dhcp.port, 1, 65535);
+    within("dhcp.refresh", "dhcp", "refresh", dhcp.refresh_seconds, 30, 3600);
   }
 
   page = "wireless";
@@ -332,7 +336,7 @@ export function problems(body: Obj, secrets: Secrets): Problem[] {
     if (fs.enabled === true && !has("webhook") && getAt(body, ["notifications", "feishu_bot", "enabled"]) !== true) bad("webhook", "feishu", "webhook", "empty");
     if (secrets.webhook && !WEBHOOK.test(secrets.webhook.trim())) bad("webhook", "feishu", "webhook", "webhook");
     if (secrets.sign && !/^\S{8,128}$/.test(secrets.sign.trim())) bad("sign", "feishu", "sign", "copied");
-    for (const [k, from] of [["sustain_seconds", 4], ["recover_seconds", 10]] as const) if (typeof fs[k] === "number" && fs[k] !== 0 && (fs[k] < from || fs[k] > 3600)) bad(k, "feishu", k, "range", { from, to: 3600 });
+    for (const [k, from] of [["sustain_seconds", 4], ["recover_seconds", 10]] as const) if (fs[k] !== 0) within(k, "feishu", k, fs[k], from, 3600);
     const who = words(fs.mentions).find((m) => m !== "all" && !/^ou_\w+$/.test(m));
     if (who) bad("mentions", "feishu", "mentions", "mention", { value: who });
   }
@@ -348,6 +352,8 @@ export function problems(body: Obj, secrets: Secrets): Problem[] {
   page = "limits";
   const loss = getAt(body, ["monitor", "loss_pct"]);
   const rtt = getAt(body, ["monitor", "rtt_ms"]);
+  within("loss", "limits", "loss", loss, 0.001, 100);
+  within("rtt", "limits", "rtt", rtt, 0.001, 60000);
   if ((loss === undefined) !== (rtt === undefined)) bad(loss === undefined ? "loss" : "rtt", "limits", loss === undefined ? "loss" : "rtt", "both");
 
   page = "speed";
@@ -451,6 +457,7 @@ function facts(body: Obj, w: Words): Facts {
     );
   if (at(["infra", "isp"])) add("lineSearch", "lines", "lineSearch", at(["infra", "isp", "auto_discovery"]) === false ? w("off") : w("on"));
   add("keywords", "lines", "keywords", words(at(["infra", "isp", "wan_keywords"])).join(", "));
+  add("linesHidden", "lines", "linesHidden", words(at(["infra", "isp", "hidden_interfaces"])).join(", "));
   add("remote_ob", "remoteOb", "remoteObOn", flag(at(["remote_ob", "enabled"])));
   for (const r of tunnelRows(body)) add(`tunnel.${str(r.name)}`, "remoteOb", "named", [r.interface, r.configured_isp, r.peer].map(str).filter(Boolean).join(", ") || w("on"), { name: str(r.name) });
 

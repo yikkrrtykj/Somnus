@@ -45,6 +45,8 @@ export interface WanLine {
   quality: string;
   // VB-03: the line's ISP gateway probe (none without one).
   probe?: string;
+  // The state of its interface: up, down.
+  port?: string;
 }
 
 export interface WanInterface {
