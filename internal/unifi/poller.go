@@ -4,12 +4,16 @@ import (
 	"context"
 	"maps"
 	"reflect"
+	"slices"
 	"sync"
 	"time"
 )
 
 const (
-	pollEvery = 10 * time.Second // V1 UNIFI_CONTROLLER_REFRESH_SECONDS
+	// A new AP is reported soon after the controller lists it (V1 read it
+	// every 10 seconds). It costs the controller two small requests on a
+	// session that is open.
+	pollEvery = 5 * time.Second
 	// A refused login is tried again slowly: the account must not be locked
 	// while somebody corrects the password. New settings are tried at once.
 	loginPause = 5 * time.Minute
@@ -32,6 +36,10 @@ type Reading struct {
 
 // Poller reads the controller of every configured Workspace.
 type Poller struct {
+	// OnChange runs after a read that lists other APs than the one before,
+	// or an AP under another name, address or state (nil: nothing does).
+	OnChange func()
+
 	mu   sync.Mutex
 	jobs map[string]*job
 	wake chan struct{}
@@ -117,11 +125,15 @@ func (p *Poller) poll(ctx context.Context, j *job) {
 	aps, sites, err := j.client.Read(ctx)
 	stations, listed := j.client.Stations()
 	now := time.Now()
+	changed := false
 	p.mu.Lock()
 	j.busy = false
 	j.next = now.Add(pollEvery)
 	switch code := CodeOf(err); code {
 	case "":
+		changed = !slices.EqualFunc(aps, j.last.APs, func(a, b AP) bool {
+			return a.MAC == b.MAC && a.IP == b.IP && a.Name == b.Name && a.Online == b.Online
+		})
 		j.last = Reading{APs: aps, Stations: stations, StationsOK: listed, Sites: sites, At: now}
 	case ErrLogin, ErrTwoFactor:
 		j.last.Err, j.last.ErrAt, j.next = code, now, now.Add(loginPause)
@@ -131,4 +143,7 @@ func (p *Poller) poll(ctx context.Context, j *job) {
 		j.last.Err, j.last.ErrAt = code, now
 	}
 	p.mu.Unlock()
+	if changed && p.OnChange != nil {
+		p.OnChange()
+	}
 }

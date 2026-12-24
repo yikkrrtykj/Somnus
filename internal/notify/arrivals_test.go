@@ -29,7 +29,7 @@ func TestNewDeviceCards(t *testing.T) {
 	on := true
 	var list []Device
 	service := func() *Service {
-		return &Service{Store: st, Transport: tr,
+		return &Service{Store: st, Transport: tr, ArrivalQuiet: 20 * time.Second,
 			Scopes: func(context.Context) ([]Scope, error) { return []Scope{{ID: "ws-a", Active: true}}, nil },
 			Channel: func(context.Context, string) (Channel, error) {
 				return Channel{Enabled: true, Endpoint: ep, Timezone: "UTC", EventName: "冬季赛", Rules: Rules{Enabled: map[string]bool{CategoryArrival: on}}}, nil
@@ -56,7 +56,7 @@ func TestNewDeviceCards(t *testing.T) {
 	for i := 1; i <= 25; i++ {
 		list = append(list, sw(i))
 		if i%5 == 0 {
-			if got := run(20 * time.Second); len(got) != 0 {
+			if got := run(15 * time.Second); len(got) != 0 {
 				t.Fatalf("a card while devices still appear: %v", got)
 			}
 		}
@@ -69,9 +69,9 @@ func TestNewDeviceCards(t *testing.T) {
 		t.Fatalf("reported again: %v", got)
 	}
 
-	// A restart in the quiet minute loses nothing and repeats nothing.
+	// A restart in the quiet time loses nothing and repeats nothing.
 	list = append(list, Device{ID: "ap:aa", Name: "AP-1", Address: "10.0.1.1", Model: "U6-LR", AP: true})
-	if got := run(30 * time.Second); len(got) != 0 {
+	if got := run(15 * time.Second); len(got) != 0 {
 		t.Fatalf("too early: %v", got)
 	}
 	s = service()

@@ -21,7 +21,7 @@ var t0 = time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
 
 func allOn() Rules {
 	return Rules{Sustain: 60 * time.Second, Recover: 60 * time.Second, Withdraw: time.Hour,
-		Enabled: map[string]bool{CategoryInfra: true, CategoryPlayerPing: true, CategoryAPICMP: true, CategoryAPController: true}}
+		Enabled: map[string]bool{CategoryInfra: true, CategoryAPICMP: true, CategoryAPController: true}}
 }
 
 func sig(key, cat string, st Status) Signal {
@@ -101,10 +101,10 @@ func TestStepUnknownNeverRecoversOrFires(t *testing.T) {
 
 func TestStepCategoryIsolation(t *testing.T) {
 	r := allOn()
-	r.Enabled[CategoryPlayerPing] = false
-	// Every player is down; AP ICMP is up; the controller is down.
+	r.Enabled[CategoryInfra] = false
+	// Every switch is down; AP ICMP is up; the controller is down.
 	sigs := []Signal{
-		sig("player:1:1", CategoryPlayerPing, StatusProblem),
+		sig("infra:1", CategoryInfra, StatusProblem),
 		sig("ap:1", CategoryAPICMP, StatusOK),
 		sig("ap_controller", CategoryAPController, StatusProblem),
 	}
@@ -116,7 +116,7 @@ func TestStepCategoryIsolation(t *testing.T) {
 		all = append(all, tr...)
 	}
 	if len(all) != 1 || all[0].State.Category != CategoryAPController {
-		t.Fatalf("only the controller may fire (player disabled, AP ICMP up): %+v", all)
+		t.Fatalf("only the controller may fire (infrastructure disabled, AP ICMP up): %+v", all)
 	}
 	for k, s := range st {
 		if s.Category != CategoryAPController {
@@ -178,8 +178,8 @@ func TestCardRedactsAndBounds(t *testing.T) {
 		!strings.Contains(s, "Status: DOWN") {
 		t.Fatalf("card: %s", s)
 	}
-	zh, _ := json.Marshal(Card(Message{Kind: "resolved", Workspace: "ws1", Category: CategoryPlayerPing, Subject: "s", Since: t0, At: t0.Add(90 * time.Second)}))
-	if !strings.Contains(string(zh), "🟢 选手上线恢复") || !strings.Contains(string(zh), "恢复耗时：1 分 30 秒") || !strings.Contains(string(zh), `"green"`) {
+	zh, _ := json.Marshal(Card(Message{Kind: "resolved", Workspace: "ws1", Category: CategoryAPICMP, Subject: "s", Since: t0, At: t0.Add(90 * time.Second)}))
+	if !strings.Contains(string(zh), "🟢 AP 上线恢复") || !strings.Contains(string(zh), "恢复耗时：1 分 30 秒") || !strings.Contains(string(zh), `"green"`) {
 		t.Fatalf("zh card: %s", zh)
 	}
 }

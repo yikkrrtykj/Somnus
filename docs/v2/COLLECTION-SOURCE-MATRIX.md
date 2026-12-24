@@ -23,7 +23,7 @@
 | `infra-fw-ping` | Blackbox icmp | 2 s | `FIREWALL_PING`（VIP） | `target_ip` | 同上 | `icmp_fw` | B1 实现（隔离 Blackbox；真实丢包仅 CI runner 可验证） |
 | `infra-fw-unit-ping` | Blackbox icmp | 2 s | `FIREWALL_UNIT_SNMP_TARGETS`（物理单元） | `target_ip` | 同上 | `icmp_fw_unit`（HA 单元归属 B2） | B1 实现（模板单测） |
 | `infra-srv-ping` | Blackbox icmp | 2 s | `SERVER_PING` | `target_ip` | 同上 | `icmp_srv` | B1 实现（隔离 Blackbox：Exporter 不可达 = Unknown） |
-| `infra-ap-ping` | Blackbox icmp | 5 s | `ap-ping-targets.json`（Collector 原子发布） | `target_ip` | 同上 | AP ICMP 独立任务（B2 无线） | B1 映射 |
+| `infra-ap-ping` | Blackbox icmp | 2 s | `ap-ping-targets.json`（Collector 原子发布） | `target_ip` | 同上 | AP ICMP 独立任务（B2 无线） | B1 映射 |
 | `infra-switch-snmp` | SNMP Exporter `system_uptime`（GET sysUpTime、sysName） | 600 s | 核心 + 分布 + `switch_targets.json` | `target_ip` | `sysUpTime` gauge（百分之一秒，TimeTicks 32 位），`sysName` info | `switch_uptime_raw`（原始值，不换算） | B1 实现（模板单测；真实标签待证） |
 | `infra-fw-snmp` / `infra-fw-unit-snmp` | `system_uptime` | 600 s | 防火墙 VIP / 单元 | `target_ip` | 同上 | 防火墙 uptime 模板（VIP 与单元区分） | B1 映射；模板 B2 |
 | `infra-fw-ha-snmp` | `hillstone_ha`（GET 1.3.6.1.4.1.28557.2.2.1.8.0） | 60 s | 防火墙物理单元 | `target_ip` | `sysHAStatus` gauge（0 none…4 master，6 AA） | HA 状态模板 | B1 映射；模板与 HA 判定 B2 |

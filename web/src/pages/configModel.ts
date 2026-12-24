@@ -332,7 +332,7 @@ export function problems(body: Obj, secrets: Secrets): Problem[] {
     if (fs.enabled === true && !has("webhook") && getAt(body, ["notifications", "feishu_bot", "enabled"]) !== true) bad("webhook", "feishu", "webhook", "empty");
     if (secrets.webhook && !WEBHOOK.test(secrets.webhook.trim())) bad("webhook", "feishu", "webhook", "webhook");
     if (secrets.sign && !/^\S{8,128}$/.test(secrets.sign.trim())) bad("sign", "feishu", "sign", "copied");
-    for (const k of ["sustain_seconds", "recover_seconds"]) if (typeof fs[k] === "number" && fs[k] !== 0 && (fs[k] < 10 || fs[k] > 3600)) bad(k, "feishu", k, "range", { from: 10, to: 3600 });
+    for (const [k, from] of [["sustain_seconds", 4], ["recover_seconds", 10]] as const) if (typeof fs[k] === "number" && fs[k] !== 0 && (fs[k] < from || fs[k] > 3600)) bad(k, "feishu", k, "range", { from, to: 3600 });
     const who = words(fs.mentions).find((m) => m !== "all" && !/^ou_\w+$/.test(m));
     if (who) bad("mentions", "feishu", "mentions", "mention", { value: who });
   }

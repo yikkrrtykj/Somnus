@@ -149,7 +149,12 @@ func TestAPHeartbeatStandsAgainstPing(t *testing.T) {
 		at = r.At
 		return ok && len(r.APs) == 1
 	})
-	if !b.a.apAlive(blankWS, "10.0.20.11", at) || b.a.apAlive(blankWS, "10.0.20.99", at) || b.a.apAlive(blankWS, "10.0.20.11", at.Add(time.Minute)) {
+	lost := time.Unix(f.lastSeen.Load(), 0).Add(-10 * time.Second)
+	if !b.a.apAlive(blankWS, "10.0.20.11", lost, at) || b.a.apAlive(blankWS, "10.0.20.99", lost, at) || b.a.apAlive(blankWS, "10.0.20.11", lost, at.Add(time.Minute)) {
 		t.Fatal("heartbeat")
+	}
+	// The last word of an AP that lost its power came before the outage.
+	if b.a.apAlive(blankWS, "10.0.20.11", lost.Add(9*time.Second), at) {
+		t.Fatal("an old heartbeat holds the alert back")
 	}
 }

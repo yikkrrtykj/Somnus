@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"maps"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -20,6 +22,13 @@ const (
 	// Interval between two sweeps of the same ranges; a changed range is
 	// swept at once.
 	Interval = 5 * time.Minute
+	// Between two sweeps only the addresses that did not answer are tried,
+	// one request each, evenly spread over quickEvery and never closer than
+	// quickGap: a switch that is plugged in is found within seconds, those
+	// already found get no request more, and the gateway, which looks for
+	// every silent address by ARP, has ten a second to do at most.
+	quickEvery = 10 * time.Second
+	quickGap   = 100 * time.Millisecond
 	// Retention keeps a confirmed switch that stopped answering (V1
 	// DEFAULT_RETENTION_SECONDS): it stays monitored, so its outage
 	// alerts, and leaves by itself once it has clearly been taken away.
@@ -36,6 +45,15 @@ type ProbeFunc func(ctx context.Context, a netip.Addr, cred snmp.Credentials) (I
 func SNMPProbe(ctx context.Context, a netip.Addr, cred snmp.Credentials) (Identity, error) {
 	lim := snmp.DefaultLimits()
 	lim.RequestTimeout, lim.Retries = time.Second, 1
+	id, err := snmp.ReadIdentity(ctx, netip.AddrPortFrom(a, 161), cred, lim)
+	return Identity{Descr: id.SysDescr, ObjectID: id.SysObjectID, Name: id.SysName, Services: id.SysServices}, err
+}
+
+// SNMPQuickProbe is a single request. One that is lost is asked again in
+// the next round.
+func SNMPQuickProbe(ctx context.Context, a netip.Addr, cred snmp.Credentials) (Identity, error) {
+	lim := snmp.DefaultLimits()
+	lim.RequestTimeout, lim.Retries = time.Second, 0
 	id, err := snmp.ReadIdentity(ctx, netip.AddrPortFrom(a, 161), cred, lim)
 	return Identity{Descr: id.SysDescr, ObjectID: id.SysObjectID, Name: id.SysName, Services: id.SysServices}, err
 }
@@ -76,6 +94,8 @@ type wsState struct {
 	lastSweep   time.Time
 	found       map[netip.Addr]Found
 	unconfirmed []Unconfirmed
+	// spoke are the addresses that answered and are no switch to monitor.
+	spoke map[netip.Addr]bool
 	// epoch changes with the ranges and is never used twice, also when the
 	// discovery is removed and set up again: a sweep of the previous ranges
 	// never writes its result over the new ones.
@@ -87,6 +107,8 @@ type Finder struct {
 	Store  *storage.Store
 	Logger *slog.Logger
 	Probe  ProbeFunc
+	// QuickProbe tries a silent address between two sweeps (nil: none is).
+	QuickProbe ProbeFunc
 	// OnChange runs after a sweep added, renamed or removed a switch.
 	OnChange func(ctx context.Context)
 	Now      func() time.Time
@@ -134,7 +156,7 @@ func (f *Finder) Configure(ctx context.Context, specs map[string]collect.Discove
 			st.spec = spec
 			continue
 		} else {
-			st.lastSweep, st.unconfirmed = time.Time{}, nil
+			st.lastSweep, st.unconfirmed, st.spoke = time.Time{}, nil, nil
 		}
 		f.epochs++
 		st.epoch = f.epochs
@@ -304,6 +326,9 @@ func (f *Finder) Status(ws string) (Status, bool) {
 func (f *Finder) Run(ctx context.Context) {
 	tick := time.NewTicker(Interval)
 	defer tick.Stop()
+	var quick sync.WaitGroup
+	defer quick.Wait()
+	quick.Go(func() { f.runQuick(ctx) })
 	for {
 		select {
 		case <-ctx.Done():
@@ -412,9 +437,130 @@ func (f *Finder) sweep(ctx context.Context, ws string) bool {
 		// Kept in memory all the same; the next sweep writes again.
 		f.Logger.Warn("found switches not stored", "workspace", ws, "error", err.Error())
 	}
-	st.found, st.unconfirmed, st.lastSweep = found, unconfirmed, now
+	spoke := map[netip.Addr]bool{}
+	for i, a := range addrs {
+		if _, ours := found[a]; got[i].ok && !ours {
+			spoke[a] = true
+		}
+	}
+	st.found, st.unconfirmed, st.spoke, st.lastSweep = found, unconfirmed, spoke, now
 	f.rows[ws] = found
 	return !sameFound(before, f.visibleLocked(ws))
+}
+
+// silent is one address to try between two sweeps.
+type silent struct {
+	ws    string
+	epoch int
+	addr  netip.Addr
+	cred  snmp.Credentials
+}
+
+// silentLocked reports whether x is still to be tried: nothing answered
+// there, and no sweep is running that asks anyway.
+func (f *Finder) silentLocked(x silent) bool {
+	st := f.ws[x.ws]
+	if st == nil || st.epoch != x.epoch || st.lastSweep.IsZero() || st.running || st.due || f.takenLocked(x.ws, x.addr) {
+		return false
+	}
+	for _, o := range f.ws {
+		if _, ok := o.found[x.addr]; ok || o.spoke[x.addr] {
+			return false
+		}
+	}
+	return true
+}
+
+// silentAddresses lists them, by Workspace.
+func (f *Finder) silentAddresses() []silent {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []silent
+	for _, id := range slices.Sorted(maps.Keys(f.ws)) {
+		st := f.ws[id]
+		for _, a := range st.spec.Addresses {
+			if x := (silent{id, st.epoch, a, st.spec.Credential}); f.silentLocked(x) {
+				out = append(out, x)
+			}
+		}
+	}
+	return out
+}
+
+// runQuick tries the silent addresses round after round until ctx ends.
+func (f *Finder) runQuick(ctx context.Context) {
+	if f.QuickProbe == nil {
+		return
+	}
+	var probes sync.WaitGroup
+	defer probes.Wait()
+	wait := func(d time.Duration) bool {
+		t := time.NewTimer(d)
+		defer t.Stop()
+		select {
+		case <-ctx.Done():
+			return false
+		case <-t.C:
+			return true
+		}
+	}
+	for {
+		list := f.silentAddresses()
+		if len(list) == 0 {
+			if !wait(quickGap * 10) {
+				return
+			}
+			continue
+		}
+		gap := max(quickEvery/time.Duration(len(list)), quickGap)
+		for _, x := range list {
+			f.mu.Lock()
+			ask := f.silentLocked(x)
+			f.mu.Unlock()
+			if !ask {
+				continue
+			}
+			probes.Go(func() {
+				if id, err := f.QuickProbe(ctx, x.addr, x.cred); err == nil && f.quickAnswer(ctx, x, id) && f.OnChange != nil && ctx.Err() == nil {
+					f.OnChange(ctx)
+				}
+			})
+			if !wait(gap) {
+				return
+			}
+		}
+	}
+}
+
+// quickAnswer takes in the first answer of an address and reports whether
+// the switches to monitor changed. It says nothing about any other address:
+// only a sweep, which asks all of them, lets one expire.
+func (f *Finder) quickAnswer(ctx context.Context, x silent, id Identity) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	st := f.ws[x.ws]
+	if st == nil || st.epoch != x.epoch {
+		return false
+	}
+	if _, ok := st.found[x.addr]; ok || st.spoke[x.addr] {
+		return false // the sweep was first
+	}
+	before := f.visibleLocked(x.ws)
+	found, unconfirmed, _ := merge(st.found, []netip.Addr{x.addr}, []reading{{id, true}}, f.Now().UTC())
+	if _, ok := found[x.addr]; !ok {
+		if st.spoke == nil {
+			st.spoke = map[netip.Addr]bool{}
+		}
+		st.spoke[x.addr] = true
+		st.unconfirmed = append(slices.Clone(st.unconfirmed), unconfirmed...)
+		return false
+	}
+	if err := f.save(ctx, x.ws, found); err != nil {
+		f.Logger.Warn("found switches not stored", "workspace", x.ws, "error", err.Error())
+	}
+	st.found = found
+	f.rows[x.ws] = found
+	return !sameFound(before, f.visibleLocked(x.ws))
 }
 
 // merge applies one sweep's readings to the switches known before.

@@ -992,6 +992,21 @@ snapshot_etc() {
   done
   rm -rf -- "$dst"
   mv -T -- "${dst}.tmp" "$dst"
+  share_etc_snapshot "$ver"
+}
+
+# share_etc_snapshot VERSION lets the service account read the snapshot: a
+# rollback runs the target program as that account, with that configuration.
+# It may enter the folders and change nothing; the files keep their modes.
+share_etc_snapshot() {
+  local dir
+  dir="$(state_dir)/etc-${1}"
+  [ "$DRY_RUN" = "1" ] && return 0
+  if [ "$MANAGE_USER" = "1" ] && [ "$(id -u)" -eq 0 ] && id -u "$SERVICE_USER" >/dev/null 2>&1; then
+    chgrp -- "$SERVICE_USER" "$(state_dir)"
+    chmod g+x -- "$(state_dir)"
+    find "$dir" -type d -exec chown "root:${SERVICE_USER}" {} + -exec chmod 0750 {} +
+  fi
 }
 
 has_etc_snapshot() {

@@ -13,9 +13,9 @@
 //   - a suppressed problem (V1 root cause: an upstream device is down too)
 //     never fires; it keeps its start so it fires with the original
 //     outage time once the upstream recovered while it is still down;
-//   - categories are isolated: player Ping, infrastructure, AP ICMP, the
-//     AP controller, ISP bandwidth, WAN data and device resources are
-//     separate keys from separate sources;
+//   - categories are isolated: infrastructure, AP ICMP, the AP controller,
+//     ISP bandwidth, WAN data and device resources are separate keys from
+//     separate sources;
 //   - shadow mode never sends anything (deliveries are recorded only).
 package notify
 
@@ -28,7 +28,6 @@ import (
 // Categories. Each comes from its own source and never stands for another.
 const (
 	CategoryInfra        = "infra"
-	CategoryPlayerPing   = "player_ping"
 	CategoryAPICMP       = "ap_icmp"
 	CategoryAPController = "ap_controller"
 	CategoryISPBandwidth = "isp_bandwidth"
@@ -44,18 +43,27 @@ const (
 )
 
 // Categories lists every category in display order.
-var Categories = []string{CategoryInfra, CategoryPlayerPing, CategoryAPICMP, CategoryAPController,
+var Categories = []string{CategoryInfra, CategoryAPICMP, CategoryAPController,
 	CategoryISPBandwidth, CategoryWANData, CategoryResource, CategoryNetwork, CategoryArrival}
 
-// DefaultCategories are evaluated when a Workspace names none: every
-// category except player Ping (opt-in, never infrastructure health).
-var DefaultCategories = []string{CategoryInfra, CategoryAPICMP, CategoryAPController,
-	CategoryISPBandwidth, CategoryWANData, CategoryResource, CategoryNetwork, CategoryArrival}
+// RetiredCategories no longer exist: nothing raises, evaluates or sends
+// them. Lists saved while they did stay valid, and their stored events stay
+// in the history. player_ping: a player offline shows on the event screen
+// only.
+var RetiredCategories = []string{retiredPlayerPing}
+
+const (
+	retiredPlayerPing  = "player_ping"
+	retiredPlayerClass = "player" // its class in stored cards
+)
+
+// DefaultCategories are evaluated when a Workspace names none: all of them.
+var DefaultCategories = Categories
 
 // LegacyCategories are the categories that existed before the V1-parity
 // alerts were added. A saved category list with no known list was made
 // when only these existed.
-var LegacyCategories = []string{CategoryInfra, CategoryPlayerPing, CategoryAPICMP, CategoryAPController}
+var LegacyCategories = []string{CategoryInfra, CategoryAPICMP, CategoryAPController}
 
 // EffectiveCategories returns the categories evaluated for a saved list.
 // cats nil means the defaults. known lists the categories that existed when
@@ -94,7 +102,6 @@ const (
 	ClassISP          = "isp"
 	ClassAP           = "ap"
 	ClassAPController = "ap_controller"
-	ClassPlayer       = "player"
 	ClassISPBandwidth = "isp_bandwidth"
 	ClassWANData      = "wan_data"
 	ClassCPU          = "cpu"
@@ -149,6 +156,10 @@ type Signal struct {
 	// Suppressed: a problem caused by an upstream problem (V1 root cause
 	// suppression). It keeps a pending alert pending without firing.
 	Suppressed bool
+	// Proven: the source itself is sure of the problem (ProvenLosses pings
+	// in a row were lost), so classes that take its word do not wait out
+	// their Sustain.
+	Proven bool
 	// Detail is shown in the notification (bounded by the caller).
 	Detail map[string]string
 }
@@ -192,9 +203,16 @@ type State struct {
 	Detail       map[string]string
 }
 
+// ProvenLosses pings lost in a row prove a wired device or an AP down. One
+// or two are lost when a firewall pair changes over, spanning tree moves a
+// link, or a busy switch answers late.
+const ProvenLosses = 3
+
 // ClassRule is the timing of one signal class.
 type ClassRule struct {
 	Sustain time.Duration
+	// Proven: a proven problem (Signal.Proven) alerts before Sustain ends.
+	Proven  bool
 	Recover time.Duration
 	// RequireSeenOK: a key never seen OK never starts an alert (GateSeen).
 	RequireSeenOK bool
@@ -240,14 +258,15 @@ const detailFolded = "folded_at"
 // ISP_DATA_MISSING_ALERT_SECONDS=120 (recovers when data returns); CPU
 // 300 s / memory 600 s with DEVICE_RESOURCE_RECOVER_SECONDS=120. Devices,
 // ISP, AP and WAN data alert only after the key was seen OK, as in V1.
-// The AP controller and players (no V1 alert) use the device timing.
+// The AP controller (no V1 alert) waits as long. Devices and APs alert
+// sooner than in V1 when the outage is proven; ISP lines jitter, so those
+// wait.
 func DefaultClasses() map[string]ClassRule {
 	return map[string]ClassRule{
-		ClassDevice:       {Sustain: 10 * time.Second, Recover: 0, RequireSeenOK: true},
+		ClassDevice:       {Sustain: 10 * time.Second, Proven: true, Recover: 0, RequireSeenOK: true},
 		ClassISP:          {Sustain: 10 * time.Second, Recover: 10 * time.Second, RequireSeenOK: true},
-		ClassAP:           {Sustain: 10 * time.Second, Recover: 10 * time.Second, RequireSeenOK: true},
+		ClassAP:           {Sustain: 10 * time.Second, Proven: true, Recover: 10 * time.Second, RequireSeenOK: true},
 		ClassAPController: {Sustain: 10 * time.Second, Recover: 10 * time.Second, RequireSeenOK: true},
-		ClassPlayer:       {Sustain: 10 * time.Second, Recover: 0, RequireSeenOK: true},
 		ClassISPBandwidth: {Sustain: 10 * time.Second, Recover: 30 * time.Second},
 		ClassWANData:      {Sustain: 120 * time.Second, Recover: 0, RequireSeenOK: true},
 		ClassCPU:          {Sustain: 300 * time.Second, Recover: 120 * time.Second},
@@ -267,7 +286,7 @@ func DefaultClasses() map[string]ClassRule {
 // PingClasses are the classes a Workspace's sustain / recover override
 // applies to (the Ping and controller reachability alerts; the bandwidth,
 // WAN data and resource alerts keep V1's own windows).
-var PingClasses = []string{ClassDevice, ClassISP, ClassAP, ClassAPController, ClassPlayer}
+var PingClasses = []string{ClassDevice, ClassISP, ClassAP, ClassAPController}
 
 func (r Rules) timing(class string) (time.Duration, time.Duration) {
 	if c, ok := r.Classes[class]; ok && class != "" {
@@ -326,6 +345,9 @@ func Step(prev map[string]State, sigs []Signal, rules Rules, now time.Time) (map
 			st.Subject = sig.Subject
 		}
 		sustain, recover := rules.timing(sig.Class)
+		if sig.Proven && rules.Classes[sig.Class].Proven {
+			sustain = 0
+		}
 		switch st.Phase {
 		case PhasePending:
 			switch sig.Status {

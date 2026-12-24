@@ -9,7 +9,7 @@ import (
 )
 
 func burstSig(class, name string, st Status) Signal {
-	cat := map[string]string{ClassDevice: CategoryInfra, ClassAP: CategoryAPICMP, ClassPlayer: CategoryPlayerPing, ClassISP: CategoryInfra}[class]
+	cat := map[string]string{ClassDevice: CategoryInfra, ClassAP: CategoryAPICMP, ClassISP: CategoryInfra}[class]
 	return Signal{Key: cat + ":" + name, Category: cat, Class: class, Subject: name, Status: st, Detail: map[string]string{DetailAddress: "10.0.0.9"}}
 }
 
@@ -29,7 +29,7 @@ func (r *recorder) texts() []string {
 func burstHarness(t *testing.T) *harness {
 	h := newHarness(t, false)
 	h.svc.BurstHold = BurstHold
-	h.ch.Rules.Classes = map[string]ClassRule{ClassDevice: {}, ClassAP: {}, ClassPlayer: {}, ClassISP: {}}
+	h.ch.Rules.Classes = map[string]ClassRule{ClassDevice: {}, ClassAP: {}, ClassISP: {}}
 	h.ch.Rules.Sustain, h.ch.Rules.Recover = 0, 0
 	return h
 }
@@ -52,8 +52,13 @@ func TestBurstBecomesOneCard(t *testing.T) {
 			h.sigs = append(h.sigs, burstSig(class, fmt.Sprintf("SW-%d", i), s))
 		}
 	}
+	// Four seconds prove an outage, so the later ones are failing already
+	// when the first alerts.
+	for _, c := range burstClasses {
+		h.ch.Rules.Classes[c] = ClassRule{Sustain: 4 * time.Second}
+	}
 	at := t0
-	for _, n := range []int{2, 4, 6, 8} {
+	for _, n := range []int{2, 4, 6, 8, 8, 8, 8, 8} {
 		set(n, StatusProblem)
 		at = h.ticks(t, at, 1)
 	}
@@ -83,16 +88,13 @@ func TestBurstBecomesOneCard(t *testing.T) {
 	}
 }
 
+// Too few for a summary: nothing is waited for.
 func TestFewFailuresKeepTheirCards(t *testing.T) {
 	h := burstHarness(t)
 	for i := range BurstMin - 1 {
 		h.sigs = append(h.sigs, burstSig(ClassDevice, fmt.Sprintf("SW-%d", i), StatusProblem))
 	}
-	at := h.ticks(t, t0, 5)
-	if got := h.rec.texts(); len(got) != 0 {
-		t.Fatalf("sent before the hold ended: %q", got)
-	}
-	h.ticks(t, at, 2)
+	h.ticks(t, t0, 1)
 	if got := h.rec.texts(); len(got) != BurstMin-1 || !strings.Contains(got[0], "设备离线告警") {
 		t.Fatalf("%q", got)
 	}
@@ -110,9 +112,9 @@ func TestBurstCardRetriedAndFailed(t *testing.T) {
 			h.rec.fail = append(h.rec.fail, &DeliveryError{Code: "dns", Retry: true})
 		}
 		for i := range 30 {
-			h.sigs = append(h.sigs, burstSig(ClassPlayer, fmt.Sprintf("P%02d", i), StatusProblem))
+			h.sigs = append(h.sigs, burstSig(ClassAP, fmt.Sprintf("P%02d", i), StatusProblem))
 		}
-		at := h.ticks(t, t0, 6)
+		at := h.ticks(t, t0, 5)
 		if n := h.count(t, `SELECT count(*) FROM notification_deliveries WHERE state='pending'`); n != 30 {
 			t.Fatalf("%s: %d still waiting after the first failure", c.name, n)
 		}
@@ -120,7 +122,7 @@ func TestBurstCardRetriedAndFailed(t *testing.T) {
 		if n := h.count(t, `SELECT count(*) FROM notification_deliveries WHERE state=?`, c.want); n != 30 {
 			t.Fatalf("%s: %d of 30 %s", c.name, n, c.want)
 		}
-		if got := h.rec.texts(); !strings.Contains(got[0], "选手 30") || !strings.Contains(got[0], "P19") || strings.Contains(got[0], "P20") {
+		if got := h.rec.texts(); !strings.Contains(got[0], "AP 30") || !strings.Contains(got[0], "P19") || strings.Contains(got[0], "P20") {
 			t.Fatalf("%s: %q", c.name, got[0])
 		}
 	}
@@ -165,7 +167,7 @@ func TestBacklogIsNotOneBurst(t *testing.T) {
 func TestPruneKeepsTheSummaryItsAlertsWaitFor(t *testing.T) {
 	h := burstHarness(t)
 	for i := range 30 {
-		h.sigs = append(h.sigs, burstSig(ClassPlayer, fmt.Sprintf("P%02d", i), StatusOK))
+		h.sigs = append(h.sigs, burstSig(ClassAP, fmt.Sprintf("P%02d", i), StatusOK))
 	}
 	h.sigs[0].Status = StatusProblem
 	at := h.ticks(t, t0, 1)

@@ -89,14 +89,15 @@ func ValidateNotification(n Notification) []string {
 	if !validCategoryList(n.Categories) || !validCategoryList(n.KnownCategories) {
 		out = append(out, "notify_category_invalid")
 	}
-	for _, s := range []int{n.SustainSeconds, n.RecoverSeconds} {
-		if s != 0 && (s < 10 || s > 3600) {
-			out = append(out, "notify_period_invalid")
-			break
-		}
+	if s, r := n.SustainSeconds, n.RecoverSeconds; s != 0 && (s < MinSustainSeconds || s > 3600) || r != 0 && (r < 10 || r > 3600) {
+		out = append(out, "notify_period_invalid")
 	}
 	return append(out, networkEventProblems(n)...)
 }
+
+// MinSustainSeconds: one lost ping shows as an outage for up to three
+// seconds, and never is one.
+const MinSustainSeconds = 4
 
 // EventKinds is the network event kinds that are on: nil for the default
 // kinds, an empty non-nil list for none.
@@ -148,11 +149,12 @@ func networkEventProblems(n Notification) []string {
 	return out
 }
 
-// validCategoryList reports whether every entry is a known category, once.
+// validCategoryList reports whether every entry is a known category, or
+// one that was, once.
 func validCategoryList(list []string) bool {
 	seen := map[string]bool{}
 	for _, c := range list {
-		if !slices.Contains(notify.Categories, c) || seen[c] {
+		if seen[c] || !slices.Contains(notify.Categories, c) && !slices.Contains(notify.RetiredCategories, c) {
 			return false
 		}
 		seen[c] = true

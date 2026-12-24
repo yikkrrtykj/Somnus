@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { changes, followCore, linesWithoutBandwidth, overridden, pageOf, pageOfCheck, problems, secretSet, setFirewall, setStage, setTunnelRows, setVLANs, stageOf, stopped, tunnelRows, withPlayers, withSecrets, type Words } from "../src/pages/configModel";
 import { serverRows, setFirewallVIP, setLineRows, setServerRows, setSwitches } from "../src/pages/devices";
+import { CATEGORIES, categoriesOn } from "../src/pages/feishu";
 import { getAt, merge3, same, setAt, type Obj } from "../src/pages/json";
 
 // The rules behind the configuration pages. Pure rules, no browser.
@@ -27,6 +28,14 @@ test("an empty configuration has nothing wrong, and a filled one needs the commu
   expect(bad(saved)).toEqual([]);
 });
 
+test("a list saved while the player alert existed loads without it", () => {
+  const known = [...CATEGORIES, "player_ping"];
+  expect(categoriesOn({ categories: ["infra", "player_ping"], known_categories: known })).toEqual(["infra"]);
+  expect(categoriesOn({ categories: ["player_ping"], known_categories: known })).toEqual([]);
+  expect(categoriesOn({})).toEqual([...CATEGORIES]);
+  expect(bad({ notifications: { feishu: { categories: ["infra", "player_ping"], known_categories: known } } })).toEqual([]);
+});
+
 test("each fault names its page and box", () => {
   const list = bad(
     {
@@ -36,7 +45,7 @@ test("each fault names its page and box", () => {
         { name: "", address: "10.0.9.10" },
       ]),
       integrations: { unifi: { enabled: true, url: "10.0.0.5", username: "" } },
-      notifications: { feishu: { enabled: true, mentions: ["all", "someone"], sustain_seconds: 5 }, feishu_bot: { enabled: true, app_id: "x", chat: "" } },
+      notifications: { feishu: { enabled: true, mentions: ["all", "someone"], sustain_seconds: 3 }, feishu_bot: { enabled: true, app_id: "x", chat: "" } },
       diagnostics: { dhcp: { kind: "cisco_ssh", address: "", username: "" }, iperf: { enabled: true, servers: [{ server: "10.0.0.999" }, { server: "iperf.example.com", ports: "x" }] } },
     },
     { snmp: "x" },

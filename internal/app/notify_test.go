@@ -39,7 +39,7 @@ func TestPingSignalsIsolationAndValidity(t *testing.T) {
 		got[s.Key] = s
 	}
 	want := map[string][2]string{
-		"infra:core": {notify.CategoryInfra, "problem"}, "player_ping:p1": {notify.CategoryPlayerPing, "problem"},
+		"infra:core":  {notify.CategoryInfra, "problem"},
 		"ap_icmp:ap1": {notify.CategoryAPICMP, "ok"}, "infra:isp": {notify.CategoryInfra, "unknown"},
 		"infra:srv": {notify.CategoryInfra, "unknown"}, "infra:fw": {notify.CategoryInfra, "ok"}, "infra:x": {notify.CategoryInfra, "unknown"},
 	}
@@ -55,8 +55,9 @@ func TestPingSignalsIsolationAndValidity(t *testing.T) {
 	if s := pingSignals(&ping.View{ValidUntil: future, Targets: []ping.Result{own, res("nas", ping.GroupCustom, "down", "ok", &future)}}, now); len(s) != 1 || s[0].Key != "infra:nas" {
 		t.Fatalf("custom signals %+v", s)
 	}
-	if got["player_ping:p1"].Subject != "T1-S2 p1" {
-		t.Fatalf("player subject %q", got["player_ping:p1"].Subject)
+	// A player offline shows on the event screen only.
+	if len(got) != len(want) {
+		t.Fatalf("signals %+v", got)
 	}
 	// An expired view makes every target unknown.
 	v.ValidUntil = past
@@ -73,8 +74,8 @@ func TestChannelDefaultsAndDisabledWithoutWebhook(t *testing.T) {
 	if err != nil || ch.Enabled {
 		t.Fatalf("default channel must be off: %+v %v", ch, err)
 	}
-	if !ch.Rules.Enabled[notify.CategoryInfra] || !ch.Rules.Enabled[notify.CategoryAPICMP] || !ch.Rules.Enabled[notify.CategoryAPController] || ch.Rules.Enabled[notify.CategoryPlayerPing] {
-		t.Fatalf("default categories: %v (player Ping is opt-in)", ch.Rules.Enabled)
+	if !ch.Rules.Enabled[notify.CategoryInfra] || !ch.Rules.Enabled[notify.CategoryAPICMP] || !ch.Rules.Enabled[notify.CategoryAPController] {
+		t.Fatalf("default categories: %v", ch.Rules.Enabled)
 	}
 	agg.Notifications.Feishu.Enabled = true // no webhook: evaluation only
 	if ch, _ = channelOf(agg, "ws", nil); ch.Enabled {
@@ -86,15 +87,18 @@ func TestChannelDefaultsAndDisabledWithoutWebhook(t *testing.T) {
 // evaluates them; one saved with every category known is taken as is.
 func TestChannelEnablesNewCategoriesForOlderSavedList(t *testing.T) {
 	agg := wsconfig.Default()
-	agg.Notifications.Feishu.Categories = []string{notify.CategoryInfra, notify.CategoryPlayerPing}
+	agg.Notifications.Feishu.Categories = []string{notify.CategoryInfra, "player_ping"}
 	ch, err := channelOf(agg, "ws", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []string{notify.CategoryInfra, notify.CategoryPlayerPing, notify.CategoryISPBandwidth, notify.CategoryWANData, notify.CategoryResource} {
+	for _, c := range []string{notify.CategoryInfra, notify.CategoryISPBandwidth, notify.CategoryWANData, notify.CategoryResource} {
 		if !ch.Rules.Enabled[c] {
 			t.Errorf("%s off for an older saved list: %v", c, ch.Rules.Enabled)
 		}
+	}
+	if ch.Rules.Enabled["player_ping"] {
+		t.Errorf("the retired player alert is on: %v", ch.Rules.Enabled)
 	}
 	if ch.Rules.Enabled[notify.CategoryAPICMP] || ch.Rules.Enabled[notify.CategoryAPController] {
 		t.Errorf("a category the user left out came back: %v", ch.Rules.Enabled)
@@ -202,4 +206,32 @@ type postFunc func()
 func (f postFunc) Post(context.Context, notify.Endpoint, string, map[string]any) error {
 	f()
 	return nil
+}
+
+// A switch or firewall that is typed in and answers Ping before SNMP reads
+// it is listed for the new device cards as such; what is in the inventory,
+// does not answer, or is no device of its own is not.
+func TestUnreadDevices(t *testing.T) {
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	future := timefmt.Format(now.Add(5 * time.Second))
+	res := func(name, group, addr, state string) ping.Result {
+		return ping.Result{Target: ping.Target{Key: name, Group: group, Name: name, Address: addr, Scope: "ok"}, State: state, ValidUntil: &future}
+	}
+	bound := res("bound", ping.GroupCore, "10.0.0.2", "up")
+	bound.DeviceID = "d2"
+	own := res("own", ping.GroupStage, "10.0.0.3", "up")
+	own.Origin = ping.OriginCustom
+	v := &ping.View{ValidUntil: future, Targets: []ping.Result{
+		res("new", ping.GroupStage, "10.0.0.1", "up"), bound, own,
+		res("read", ping.GroupDistribution, "10.0.0.4", "up"), res("off", ping.GroupDistribution, "10.0.0.5", "down"),
+		res("unit", ping.GroupFirewallUnit, "10.0.0.6", "up"), res("server", ping.GroupServer, "10.0.0.7", "up"), res("ap", ping.GroupAP, "10.0.0.8", "up"),
+	}}
+	got := unreadDevices(v, map[string]bool{"10.0.0.4": true}, now)
+	if len(got) != 1 || got[0] != (notify.Device{ID: "at:10.0.0.1", Name: "new", Address: "10.0.0.1", Unread: true}) {
+		t.Fatalf("unread devices: %+v", got)
+	}
+	v.ValidUntil = timefmt.Format(now.Add(-time.Second))
+	if got := unreadDevices(v, nil, now); len(got) != 0 {
+		t.Fatalf("an old view lists %+v", got)
+	}
 }

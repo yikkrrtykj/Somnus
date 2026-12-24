@@ -32,12 +32,12 @@ test("Feishu channel form, alerts panel and shadow-mode test notification", asyn
     await expect(page.getByTestId("cfg-by-app")).toHaveCount(0);
     await page.getByTestId("cfg-bot").uncheck();
     await page.getByTestId("cfg-sign").fill("E2E-SIGN-SECRET");
-    await expect(page.getByTestId("cfg-category.player_ping")).not.toBeChecked();
+    await expect(page.getByTestId("cfg-category.player_ping")).toHaveCount(0);
     await expect(page.getByTestId("cfg-category.infra")).toBeChecked();
     await expect(page.getByTestId("cfg-category.isp_bandwidth")).toBeChecked();
-    // Turning player Ping on saves the list with every category it knew,
-    // and keeps the V1-parity categories on.
-    await page.getByTestId("cfg-category.player_ping").check();
+    // Turning a category off saves the list with every category it knew,
+    // and keeps the others on.
+    await page.getByTestId("cfg-category.wan_data").uncheck();
     await expect(page.getByTestId("cfg-category.device_resource")).toBeChecked();
     await expect(page.getByTestId("cfg-category.network")).toBeChecked();
     const typed = await readJSON(page);

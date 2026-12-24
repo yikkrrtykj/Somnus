@@ -15,9 +15,9 @@ func TestStepMatchesReference(t *testing.T) {
 	r := rand.New(rand.NewPCG(11, 12))
 	rules := allOn()
 	rules.Withdraw = 5 * time.Minute
-	rules.Classes = map[string]ClassRule{ClassPlayer: {Sustain: 10 * time.Second, Recover: 0}, ClassDevice: {Sustain: 30 * time.Second, Recover: 20 * time.Second}}
-	cats := []string{CategoryInfra, CategoryPlayerPing, CategoryAPICMP, CategoryNetwork, "bogus"}
-	classes := []string{"", ClassPlayer, ClassDevice, ClassAP}
+	rules.Classes = map[string]ClassRule{ClassISP: {Sustain: 10 * time.Second, Recover: 0}, ClassDevice: {Sustain: 30 * time.Second, Recover: 20 * time.Second}}
+	cats := []string{CategoryInfra, CategoryAPController, CategoryAPICMP, CategoryNetwork, "bogus"}
+	classes := []string{"", ClassISP, ClassDevice, ClassAP}
 	statuses := []Status{StatusOK, StatusOK, StatusProblem, StatusProblem, StatusUnknown, StatusHold}
 	got, want := map[string]State{}, map[string]State{}
 	transitions := 0

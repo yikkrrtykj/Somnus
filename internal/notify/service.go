@@ -101,9 +101,12 @@ type Service struct {
 	// card sent when it is back; nil: every card is tried at once.
 	Internet *InternetWatch
 
-	// BurstHold is how long a device, AP or player card waits to be joined
-	// with others (0: never joined).
+	// BurstHold is how long a device or AP card waits to be joined
+	// with others when many fail together (0: never joined).
 	BurstHold time.Duration
+	// ArrivalQuiet is how long the new device card waits for more devices
+	// (0: arrivalQuiet).
+	ArrivalQuiet time.Duration
 
 	MaxAttempts   int
 	RetryBase     time.Duration
@@ -129,6 +132,9 @@ type Service struct {
 	outageDone map[string]time.Time
 	// arrivals: the new devices each Workspace waits to report (Tick only).
 	arrivals map[string]*arrivals
+	// burstUntil: when the hold of each Workspace and card kind ends (Tick
+	// only).
+	burstUntil map[string]time.Time
 }
 
 // off is why this instance sends nothing whatever the Workspaces say, or "".
@@ -227,7 +233,8 @@ func (s *Service) Stats() Stats {
 
 // RecoverInFlight moves any stale state='sending' deliveries left by an
 // earlier worker (crash/restart) to state='uncertain' so they are never
-// automatically re-sent without operator inspection.
+// automatically re-sent without operator inspection. Cards of a retired
+// category that still wait are dropped.
 func (s *Service) RecoverInFlight(ctx context.Context, now time.Time) (int64, error) {
 	if now.IsZero() {
 		now = time.Now()
@@ -245,7 +252,7 @@ func (s *Service) RecoverInFlight(ctx context.Context, now time.Time) (int64, er
 			return err
 		}
 		recovered, _ = res.RowsAffected()
-		return nil
+		return dropRetired(ctx, tx, now)
 	})
 	if err == nil && recovered > 0 {
 		s.mu.Lock()
@@ -254,6 +261,17 @@ func (s *Service) RecoverInFlight(ctx context.Context, now time.Time) (int64, er
 		s.mu.Unlock()
 	}
 	return recovered, err
+}
+
+// dropRetired ends the waiting cards of retired categories. A summary card
+// that names other devices too goes out without them (burstCard).
+func dropRetired(ctx context.Context, tx *sql.Tx, now time.Time) error {
+	_, err := tx.ExecContext(ctx, `UPDATE notification_deliveries AS d SET state=?, next_attempt_at=NULL, updated_at=?
+		WHERE d.state=? AND d.next_attempt_at IS NOT NULL
+			AND EXISTS (SELECT 1 FROM alert_events e WHERE e.workspace_id=d.workspace_id AND e.id=d.event_id AND e.category=?)
+			AND NOT EXISTS (SELECT 1 FROM json_each(d.payload, '$.Burst.groups') g WHERE json_extract(g.value, '$.class') <> ?)`,
+		DeliverySuppressedDisabled, timefmt.Format(now), DeliveryPending, retiredPlayerPing, retiredPlayerClass)
+	return err
 }
 
 // Run evaluates and dispatches every interval until ctx ends.
@@ -390,13 +408,16 @@ func (s *Service) Evaluate(ctx context.Context, sc Scope, now time.Time) error {
 		s.mu.Unlock()
 		return nil
 	}
+	// Without the card of a new device its alerts still go out.
+	announced := s.announceFirst(ctx, sc.ID, trans, now)
 	var lifecycleGen int64
 	if len(trans) > 0 {
 		lifecycleGen = s.resolveLifecycleGen(ctx, sc.ID)
 	}
+	hold := s.holds(sc.ID, trans, prev, sigs, ch.Rules, now)
 	err = s.Store.Write(ctx, func(tx *sql.Tx) error {
-		for _, tr := range trans {
-			if err := s.persistTransition(ctx, tx, sc.ID, ch, lifecycleGen, tr, next); err != nil {
+		for i, tr := range trans {
+			if err := s.persistTransition(ctx, tx, sc.ID, ch, lifecycleGen, tr, next, hold[i]); err != nil {
 				return err
 			}
 		}
@@ -421,7 +442,7 @@ func (s *Service) Evaluate(ctx context.Context, sc Scope, now time.Time) error {
 		delete(s.states, sc.ID)
 		s.stats.LastError = "persist"
 		s.mu.Unlock()
-		return err
+		return errors.Join(err, announced)
 	}
 	s.mu.Lock()
 	if s.states == nil {
@@ -440,12 +461,15 @@ func (s *Service) Evaluate(ctx context.Context, sc Scope, now time.Time) error {
 		}
 	}
 	s.mu.Unlock()
+	if announced != nil {
+		return fmt.Errorf("new devices: %w", announced)
+	}
 	return nil
 }
 
 // persistTransition writes the event change and, for firing / resolved,
 // exactly one delivery (unique per event and kind).
-func (s *Service) persistTransition(ctx context.Context, tx *sql.Tx, ws string, ch Channel, lifecycleGen int64, tr Transition, next map[string]State) error {
+func (s *Service) persistTransition(ctx context.Context, tx *sql.Tx, ws string, ch Channel, lifecycleGen int64, tr Transition, next map[string]State, hold time.Duration) error {
 	st := tr.State
 	at := timefmt.Format(tr.At)
 	detail, _ := json.Marshal(boundDetail(st.Detail))
@@ -458,7 +482,7 @@ func (s *Service) persistTransition(ctx context.Context, tx *sql.Tx, ws string, 
 		}
 		st.EventID = id
 		next[st.Key] = st
-		return s.insertDelivery(ctx, tx, ws, id, "firing", ch, lifecycleGen, st, tr.At, "system")
+		return s.insertDelivery(ctx, tx, ws, id, "firing", ch, lifecycleGen, st, tr.At, hold)
 	case TransitionResolved, TransitionWithdrawn:
 		resolution := "recovered"
 		if tr.Kind == TransitionWithdrawn {
@@ -472,25 +496,25 @@ func (s *Service) persistTransition(ctx context.Context, tx *sql.Tx, ws string, 
 			return err
 		}
 		if tr.Kind == TransitionResolved {
-			return s.insertDelivery(ctx, tx, ws, st.EventID, "resolved", ch, lifecycleGen, st, tr.At, "system")
+			return s.insertDelivery(ctx, tx, ws, st.EventID, "resolved", ch, lifecycleGen, st, tr.At, hold)
 		}
 	}
 	return nil
 }
 
-func (s *Service) insertDelivery(ctx context.Context, tx *sql.Tx, ws, eventID, kind string, ch Channel, lifecycleGen int64, st State, at time.Time, actor string) error {
-	_, _, _, err := s.insertDeliveryRow(ctx, tx, ws, eventID, kind, ch, lifecycleGen, st, at, actor, nil)
+func (s *Service) insertDelivery(ctx context.Context, tx *sql.Tx, ws, eventID, kind string, ch Channel, lifecycleGen int64, st State, at time.Time, hold time.Duration) error {
+	_, _, _, err := s.insertDeliveryRow(ctx, tx, ws, eventID, kind, ch, lifecycleGen, st, at, "system", hold, nil)
 	return err
 }
 
-func (s *Service) insertDeliveryRow(ctx context.Context, tx *sql.Tx, ws, eventID, kind string, ch Channel, lifecycleGen int64, st State, at time.Time, actor string, claimCfg *resolvedConfig) (id, state string, msg Message, err error) {
+func (s *Service) insertDeliveryRow(ctx context.Context, tx *sql.Tx, ws, eventID, kind string, ch Channel, lifecycleGen int64, st State, at time.Time, actor string, hold time.Duration, claimCfg *resolvedConfig) (id, state string, msg Message, err error) {
 	msg = Message{Kind: kind, Workspace: ws, EventName: ch.EventName, Category: st.Category, Subject: st.Subject,
 		Since: st.ProblemSince, At: at, Detail: boundDetail(st.Detail)}
-	id, state, err = s.insertMessageRow(ctx, tx, ws, eventID, kind, ch, lifecycleGen, msg, at, actor, claimCfg)
+	id, state, err = s.insertMessageRow(ctx, tx, ws, eventID, kind, ch, lifecycleGen, msg, at, actor, hold, claimCfg)
 	return id, state, msg, err
 }
 
-func (s *Service) insertMessageRow(ctx context.Context, tx *sql.Tx, ws, eventID, kind string, ch Channel, lifecycleGen int64, msg Message, at time.Time, actor string, claimCfg *resolvedConfig) (id, state string, err error) {
+func (s *Service) insertMessageRow(ctx context.Context, tx *sql.Tx, ws, eventID, kind string, ch Channel, lifecycleGen int64, msg Message, at time.Time, actor string, hold time.Duration, claimCfg *resolvedConfig) (id, state string, err error) {
 	payload, err := json.Marshal(msg)
 	if err != nil {
 		return "", "", err
@@ -514,7 +538,7 @@ func (s *Service) insertMessageRow(ctx context.Context, tx *sql.Tx, ws, eventID,
 		claimedAt = nowStr
 		leaseUntil = timefmt.Format(at.Add(claimCfg.lease))
 	} else if state == DeliveryPending {
-		next = timefmt.Format(at.Add(s.holdFor(msg.Detail[DetailClass])))
+		next = timefmt.Format(at.Add(hold))
 	}
 	if off := s.off(); off != "" && state == DeliverySuppressedDisabled {
 		lastErr = off
@@ -562,21 +586,27 @@ func (s *Service) claimDue(ctx context.Context, cfg resolvedConfig, now time.Tim
 		if err := s.mergeBursts(ctx, tx, now); err != nil {
 			return err
 		}
-
+		back, err := staysBack(ctx, tx)
+		if err != nil {
+			return err
+		}
 		rows, err := tx.QueryContext(ctx, `SELECT workspace_id, id, kind, attempts, lifecycle_generation, target_fingerprint, created_at, payload
 			FROM notification_deliveries
 			WHERE state=? AND next_attempt_at <= ? AND workspace_id NOT IN (SELECT value FROM json_each(?))
-			ORDER BY next_attempt_at, rowid LIMIT 32`, DeliveryPending, nowStr, string(skip))
+			ORDER BY next_attempt_at, rowid`, DeliveryPending, nowStr, string(skip))
 		if err != nil {
 			return err
 		}
 		var candidates []due
-		for rows.Next() {
+		for len(candidates) < 32 && rows.Next() {
 			var d due
 			var created, payload string
 			if err := rows.Scan(&d.ws, &d.id, &d.kind, &d.attempts, &d.lifecycleGen, &d.targetFingerprint, &created, &payload); err != nil {
 				rows.Close()
 				return err
+			}
+			if back[cardID{d.ws, d.id}] {
+				continue
 			}
 			d.created, _ = timefmt.Parse(created)
 			_ = json.Unmarshal([]byte(payload), &d.msg)
@@ -831,7 +861,7 @@ func (s *Service) Test(ctx context.Context, ws, actor string, now time.Time) (De
 	var msg Message
 	err = s.Store.Write(ctx, func(tx *sql.Tx) error {
 		var werr error
-		id, initialState, msg, werr = s.insertDeliveryRow(ctx, tx, ws, "", "test", ch, lifecycleGen, State{Category: CategoryInfra, ProblemSince: now}, now, actor, &cfg)
+		id, initialState, msg, werr = s.insertDeliveryRow(ctx, tx, ws, "", "test", ch, lifecycleGen, State{Category: CategoryInfra, ProblemSince: now}, now, actor, 0, &cfg)
 		return werr
 	})
 	if err != nil {

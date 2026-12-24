@@ -225,6 +225,7 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 			a.Infra = infra.NewRuntime(infra.Options{Reader: infraClient, History: historyClient, Store: infra.InventoryStore{Store: store},
 				Attributor: infra.StoreAttributor{Store: store}, Answered: a.Answered, TargetDir: targetDir, Controller: a.controllerSeries,
 				Interval: cfg.InfraRefreshInterval.D(), Logger: logger})
+			a.UniFi.OnChange = a.Infra.Wake
 		}
 		if cfg.MonitorEnabled && mode == ModeServe {
 			if err := a.newMonitor(); err != nil {
