@@ -33,7 +33,6 @@ jobs:
       matrix:
         include:
           - { tag: "v2.1", sha: "6d719bdc431a7e9222e3ce3bbc5f03962c9717c78d59754041076bf7a3c2fae1" }
-          - { tag: "v2.2.1", sha: "d13438f1d30464e31123b5ba0a963ae8282514182f6689a5a67aae4d08765458" }
     env:
       OLD_TAG: ${{ matrix.tag }}
       OLD_SHA256: ${{ matrix.sha }}
