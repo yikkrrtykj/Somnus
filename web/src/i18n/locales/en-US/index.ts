@@ -665,7 +665,7 @@ const enUS: Messages = {
     timeline: "Status timeline",
     lane: { offline: "Offline", other: "Other alerts", total: "Time offline", more: "{{n}} more", less: "Show less" },
     record: { new_device: "New device", moved: "Moved to another port", config_changed: "Configuration changed", restarted: "Restarted", ap_channel: "AP channel change", ap_restarted: "AP restarted", ap_upgraded: "AP firmware upgrade" },
-    brief: "away for less than 30 s, not sent to Feishu",
+    brief: "short outage, not sent to Feishu",
     why: "reason: {{why}}",
     mute: {
       title: "Mute",

@@ -665,7 +665,7 @@ const zhCN = {
     timeline: "状态时间线",
     lane: { offline: "断线", other: "其他告警", total: "断线时长", more: "其余 {{n}} 台", less: "收起" },
     record: { new_device: "新设备上线", moved: "更换端口", config_changed: "配置修改", restarted: "设备重启", ap_channel: "AP 换信道", ap_restarted: "AP 重启", ap_upgraded: "AP 升级固件" },
-    brief: "断开不足 30 秒，未发飞书",
+    brief: "短暂断开，未发飞书",
     why: "原因：{{why}}",
     mute: {
       title: "静音",
