@@ -246,7 +246,7 @@ test("the console opens on the infrastructure screen under its menu, without ent
   expect(list && traffic && list.y < traffic.y).toBe(true);
   // The names keep their room next to the numbers.
   const row = m.page.getByTestId("wall-gateways").locator("tbody tr", { hasText: "fw-1" }).locator("td").first();
-  expect(await row.locator("span.truncate").evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+  expect(await row.locator(".truncate").first().evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
   await noOverflow(m.page, false);
   await shot(m.page, "infra-landing-mobile-zh-CN", true);
   await m.ctx.close();
