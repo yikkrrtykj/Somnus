@@ -1022,6 +1022,7 @@ const zhCN = {
   },
   proto: {
     chart: {
+      spread: "最低 {{lo}}，最高 {{hi}}",
       loss: "丢包",
       missing: "无数据（非丢包）",
     },
@@ -1192,6 +1193,7 @@ const zhCN = {
       clear: "清除",
       modeLive: "实时",
       modeHistory: "历史",
+      median: "延迟中间值",
       rttTrend: "延迟趋势",
       lossJitter: "抖动、丢包",
       target: "目标",

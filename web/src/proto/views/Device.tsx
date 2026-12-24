@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorText } from "@/components/ErrorText";
-import { ACCENT, DOWN, STATE, UP } from "@/lib/palette";
+import { ACCENT, DOWN, UP } from "@/lib/palette";
 import { useSignedIn } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { useAlertHistory, type AlertCategory } from "@/live/alerts";
@@ -13,6 +13,7 @@ import { naturalCompare } from "@/live/topoLayout";
 import { useInspector } from "@/live/topology";
 import { statusOf } from "@/live/tournament";
 import { Chart } from "../Chart";
+import { PingChart } from "../PingChart";
 import { useEnum } from "../enum";
 import { fmtBps, fmtDuration, fmtMs, fmtPct, fmtStampDateTime } from "../format";
 import { Bar, field, Sub, usePoE, useWho } from "../parts";
@@ -140,16 +141,7 @@ function Trends({ ws, device, pingKey, rtt, cpu, mem, uplink, window }: { ws?: s
     <div className="min-w-0 space-y-2 md:max-xl:grid md:max-xl:grid-cols-2 md:max-xl:gap-3 md:max-xl:space-y-0">
       <Trend title={t("proto.ping.rtt")} value={fmtMs(rtt)} testId="device-rtt">
         {f.t.length ? (
-          <Chart
-            t={f.t}
-            range={windowOf(hist.data)}
-            unit="ms"
-            height={height}
-            series={[
-              { label: t("proto.ping.rtt"), color: ACCENT, values: f.rtt },
-              { label: t("proto.ping.loss"), color: STATE.critical, values: f.loss.map((x) => (x !== null && x > 0 ? x : null)), bars: true },
-            ]}
-          />
+          <PingChart hist={hist.data?.series[0]} window={windowOf(hist.data)} height={height} />
         ) : hist.isLoading ? null : (
           none
         )}

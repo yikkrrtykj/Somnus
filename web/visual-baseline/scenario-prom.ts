@@ -21,7 +21,7 @@ let mode: Mode = "normal";
 const T0 = Math.floor(Date.now() / 1000) - 86_400;
 const BOOT = Math.floor(Date.now() / 1000) - Math.round(12.3 * 86_400);
 
-type Profile = "good" | "lossy" | "slow" | "warn" | "down";
+type Profile = "good" | "spiky" | "lossy" | "slow" | "warn" | "down";
 const FIXED: Record<string, Profile> = {
   "192.0.2.1": "good",
   "192.0.2.2": "good",
@@ -41,6 +41,8 @@ const FIXED: Record<string, Profile> = {
   "198.51.100.12": "slow",
   "198.51.100.13": "good",
   "198.51.100.14": "down",
+  // A switch that answers a few pings late when its CPU is busy.
+  "198.51.100.15": "spiky",
 };
 
 // RC.4 B3: an address that stops answering at a given time (before it,
@@ -75,6 +77,13 @@ function ping(addr: string, t: number, step: number): { ok: number; rtt: number 
       return n % 3 === 0 ? { ok: 0, rtt: null } : { ok: 1, rtt: 0.006 };
     case "slow":
       return { ok: 1, rtt: 0.095 };
+    case "spiky": {
+      const h = hash(`${addr}:${n}`);
+      // Now and then one answer of 60 to 150 ms; for four minutes of every
+      // forty most of them are slow.
+      const busy = t % 2400 > 1500 && t % 2400 < 1740;
+      return { ok: h % 211 === 0 ? 0 : 1, rtt: h % 211 === 0 ? null : h % 41 === 0 ? 0.06 + (h % 90) / 1000 : busy ? 0.018 + (h % 160) / 10000 : 0.0016 + (h % 22) / 10000 };
+    }
     case "warn":
       return { ok: 1, rtt: 0.038 + (hash(`${addr}:${n}`) % 60) / 10000 };
     case "good":

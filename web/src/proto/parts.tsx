@@ -30,25 +30,28 @@ export function Bar({ v, warn = 0.7, bad = 0.9, className }: { v: number | null 
   );
 }
 
-// Spark is the course of the latency in a list row: the worst value of each
-// step, with a red tick where answers were missing.
+// Spark is the course of the latency in a list row: the median of each step,
+// the slowest answers faint above it, and a red tick where answers were
+// missing.
 export function Spark({ rtt, loss, width = 150, height = 22 }: { rtt: (number | null)[]; loss: (number | null)[]; width?: number; height?: number }) {
   const n = Math.min(60, rtt.length);
   if (n < 2) return <svg width={width} height={height} aria-hidden />;
   const per = rtt.length / n;
   const pick = (v: (number | null)[], i: number) => v.slice(Math.floor(i * per), Math.max(Math.floor(i * per) + 1, Math.floor((i + 1) * per))).filter((x): x is number => x !== null);
-  const points = Array.from({ length: n }, (_, i) => ({ v: pick(rtt, i), l: pick(loss, i) })).map((p) => ({ v: p.v.length ? Math.max(...p.v) : null, lost: p.l.some((x) => x > 0) }));
-  const top = Math.max(4, ...points.map((p) => p.v ?? 0)) * 1.1;
+  const points = Array.from({ length: n }, (_, i) => ({ v: pick(rtt, i).sort((a, b) => a - b), l: pick(loss, i) })).map((p) => ({ v: p.v[Math.ceil(p.v.length / 2) - 1] ?? null, hi: p.v[p.v.length - 1] ?? null, lost: p.l.some((x) => x > 0) }));
+  const top = Math.max(4, ...points.map((p) => p.hi ?? 0)) * 1.1;
   const x = (i: number) => (i / (n - 1)) * (width - 2) + 1;
+  const y = (v: number) => height - 1 - (v / top) * (height - 2);
   let d = "";
   points.forEach((p, i) => {
     if (p.v === null) return;
     const gap = i === 0 || points[i - 1]?.v === null;
-    d += `${gap ? "M" : "L"}${x(i).toFixed(1)} ${(height - 1 - (p.v / top) * (height - 2)).toFixed(1)}`;
+    d += `${gap ? "M" : "L"}${x(i).toFixed(1)} ${y(p.v).toFixed(1)}`;
   });
   return (
     <svg width={width} height={height} className="block max-w-full" aria-hidden>
       <line x1={0} x2={width} y1={height - 0.5} y2={height - 0.5} stroke={INK.grid} />
+      {points.map((p, i) => (p.v !== null && p.hi !== null && p.hi > p.v ? <rect key={`s${i}`} x={x(i) - 1.25} y={y(p.hi)} width={2.5} height={y(p.v) - y(p.hi)} fill={ACCENT} opacity={0.35} /> : null))}
       {points.map((p, i) => (p.lost ? <rect key={i} x={x(i) - 1} y={0} width={2} height={height} fill={STATE.critical} /> : null))}
       <path d={d} fill="none" stroke={ACCENT} strokeWidth={1.25} />
     </svg>

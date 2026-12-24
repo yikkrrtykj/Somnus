@@ -4,7 +4,7 @@ import cytoscape, { type Core } from "cytoscape";
 import { Crosshair, Maximize2, Minus, Plus, X } from "lucide-react";
 import { ACCENT, DOWN, INK, STATE, UP } from "@/lib/palette";
 import { cn } from "@/lib/utils";
-import { flatten, windowOf, useHistory } from "@/live/history";
+import { windowOf, useHistory } from "@/live/history";
 import { align, dash, lineInterface, lineReach, neverAnswered, okValue, pingState, type InfraSnapshot, type InfraView, type PingView } from "@/live/infra";
 import { businessGraph, staleLink, withoutCable, type BizGraph, type SwitchPort } from "@/live/businessTopo";
 import { domainView, useLive, useNow } from "@/live/live";
@@ -14,6 +14,7 @@ import { portSpeed, slowPort } from "@/live/portGrid";
 import { deviceHref, portHref } from "@/live/ports";
 import { perSecond, useInspector, usePortTraffic, type InspectorPort, type LearnedPort, type TopoEdge, type TopoPublished } from "@/live/topology";
 import { Chart } from "../Chart";
+import { PingChart } from "../PingChart";
 import { PortGrid, portLook, useSpeed } from "../PortGrid";
 import { fmtBps, fmtDateTime, fmtDuration, fmtMs, fmtPct } from "../format";
 import { setParam, useHashRoute, useTime } from "../time";
@@ -127,20 +128,10 @@ function PingTrend({ ws, k }: { ws?: string; k: string }) {
   const { t } = useTranslation();
   const time = useTime();
   const hist = useHistory(ws, [k], time.from, time.to, time.range.mode === "live");
-  const f = useMemo(() => flatten(hist.data?.series[0]), [hist.data]);
   return (
     <div className="mt-3" data-testid="inspector-ping-trend">
       <h4 className="mb-1 text-xs font-semibold text-slate-200">{t("proto.ping.rttTrend")}</h4>
-      <Chart
-        t={f.t}
-        range={windowOf(hist.data)}
-        unit="ms"
-        height={120}
-        series={[
-          { label: t("proto.ping.rtt"), color: ACCENT, values: f.rtt },
-          { label: t("proto.ping.loss"), color: STATE.critical, values: f.loss.map((x) => (x !== null && x > 0 ? x : null)), bars: true },
-        ]}
-      />
+      <PingChart height={120} hist={hist.data?.series[0]} window={windowOf(hist.data)} />
     </div>
   );
 }

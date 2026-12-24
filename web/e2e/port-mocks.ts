@@ -117,7 +117,9 @@ function wireless() {
   return { configured: true, controller: { state: "ok" }, devices: [d(21, "judge-iPad", "AP-Stage", -81, "2.4"), d(22, "media-laptop", "AP-Hall-1", -78, "5"), d(23, "caster-phone", "AP-OB", -52, "5"), d(24, "staff-phone-1", "AP-Hall-1", -61, "5"), d(25, "staff-phone-2", "AP-Hall-2", -64, "5", "down"), d(26, "check-in-pad", "AP-Hall-2", -58, "5")] };
 }
 
-export async function mockPorts(ctx: BrowserContext, now = Math.floor(Date.now() / 1000)) {
+// ping: the address whose latency history the page of the switch shows.
+export async function mockPorts(ctx: BrowserContext, ping = "192.0.2.45") {
+  const now = Math.floor(Date.now() / 1000);
   const json = (data: unknown) => (r: Route) => (r.request().method() === "GET" ? r.fulfill({ json: { data } }) : r.continue());
   const on = (path: string, f: (r: Route) => unknown) => ctx.route((u) => new RegExp(`^/api/v2/workspaces/[^/]+${path}$`).test(u.pathname), f);
   const rows = [...Array(24).keys()].map((i) => i + 1).map((n) => ({ ...state(n), kind: "physical", errors: n === 12 ? 1264 : 0, discards: n === 12 ? 262 : n === 1 ? 14 : 0, here: PORTS[n] ? [stay(n, now)] : [], here_more: 0, limited: n === 12 }));
@@ -147,7 +149,7 @@ export async function mockPorts(ctx: BrowserContext, now = Math.floor(Date.now()
   await on(`/topology/nodes/${OB}`, json({
     node: { id: OB, kind: "switch", role: "access", name: "OB-01", identity_state: "verified", lifecycle: "active", status: "up", degree: 1 },
     edges: [], neighbours: [], management_addresses: ["10.10.10.31"], serial: "FOCDEMO0B01", components: [{ class: "chassis", slot: "1", model: "WS-C2960X-24PS-L" }], freshness: null, computed_at: iso(now),
-    ping: [{ key: "infra-dist-ping|192.0.2.45", id: "x", job: "infra-dist-ping", category: "lan", group: "distribution", name: "OB-01", address: "10.10.10.31", state: "up", rtt_ms: 2.1, loss: 0, sample_at: iso(now) }],
+    ping: [{ key: `infra-dist-ping|${ping}`, id: "x", job: "infra-dist-ping", category: "lan", group: "distribution", name: "OB-01", address: "10.10.10.31", state: "up", rtt_ms: 2.1, loss: 0, sample_at: iso(now) }],
     ports: rows.map((p) => ({ id: p.port_id, name: p.port, kind: "physical", state: "present", if_index: null, operational: { status: p.status, sampled_at: iso(now), speed_bps: null, errors: null, discards: null, source: "x" }, live: { status: p.status, sampled_at: iso(now), in_bps: p.in_bps, out_bps: p.out_bps, in_errors_per_s: 0, out_errors_per_s: 0, in_discards_per_s: 0, out_discards_per_s: 0, capacity_bps: p.speed_mbps ? p.speed_mbps * 1e6 : null, in_utilization: 0, out_utilization: 0, validity: "valid" } })),
     infra: { available: true, resources: { address: "10.10.10.31", name: "OB-01", cpu_percent: { value: 17, validity: "valid" }, memory_used_fraction: { value: 0.41, validity: "valid" }, uptime_seconds: { value: 5.2 * 86400, validity: "valid" } }, wan_lines: [] },
   }));

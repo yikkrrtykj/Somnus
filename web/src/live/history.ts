@@ -23,6 +23,9 @@ export interface Bucket {
   rtt_min_ms: number | null;
   rtt_max_ms: number | null;
   rtt_avg_ms: number | null;
+  rtt_median_ms?: number | null;
+  rtt_p10_ms?: number | null;
+  rtt_p90_ms?: number | null;
 }
 
 export interface Stats {
@@ -178,6 +181,84 @@ export function flatten(s: HistorySeries | undefined): Flat {
   }
   rows.sort((a, b) => a[0] - b[0]);
   return { t: rows.map((r) => r[0]), rtt: rows.map((r) => r[1]), loss: rows.map((r) => r[2]) };
+}
+
+// Smoke is the latency as SmokePing draws it: per step of time the median of
+// the answers, with where the others lay behind it. One slow answer shows as
+// smoke and leaves the line where it is; when most are slow, the line rises.
+export interface Smoke {
+  t: number[]; // the middle of each step
+  mid: (number | null)[];
+  // Seconds per step; 0: too few probes to a step, mid is every probe itself
+  // and there is no smoke.
+  step: number;
+  lo: (number | null)[];
+  hi: (number | null)[];
+  // Eight of ten answers lie between these.
+  p10: (number | null)[];
+  p90: (number | null)[];
+  loss: (number | null)[];
+}
+
+const STEPS = [10, 15, 20, 30, 60];
+// At most this many steps to a chart, at least this many probes to a step.
+const MAX_STEPS = 120;
+const MIN_PROBES = 4;
+
+// smokeStep is the step for probes every so many seconds over span seconds,
+// 0 to draw them as they are.
+export function smokeStep(span: number, every: number): number {
+  const step = STEPS.find((x) => span / x <= MAX_STEPS) ?? 60;
+  return span >= 600 && every > 0 && step / every >= MIN_PROBES ? step : 0;
+}
+
+const rank = (sorted: number[], q: number) => sorted[Math.max(0, Math.ceil(q * sorted.length) - 1)] ?? null;
+
+// smoke: one series over the window it was read for. Steps begin at whole
+// multiples of their length, so a live chart moves on without its bygone
+// steps changing.
+export function smoke(s: HistorySeries | undefined, window: [number, number] | undefined): Smoke {
+  const segs = s?.segments ?? [];
+  const f = flatten(s);
+  const out: Smoke = { t: [], mid: [], step: 0, lo: [], hi: [], p10: [], p90: [], loss: [] };
+  const push = (t: number, v: [number | null, number | null, number | null, number | null, number | null], loss: number | null) => {
+    out.t.push(t);
+    [out.mid, out.lo, out.hi, out.p10, out.p90].forEach((a, i) => a.push(v[i] ?? null));
+    out.loss.push(loss);
+  };
+  const buckets = segs.some((x) => x.mode !== "raw") ? segs.flatMap((x) => (x.buckets ?? []).map((b) => ({ b, step: x.step_seconds ?? 60 }))) : null;
+  if (buckets) {
+    // A short segment (an address that was only just resolved) beside long
+    // ones comes as probes: they are not drawn on the coarse steps.
+    for (const { b, step } of buckets) {
+      out.step = step;
+      push((Date.parse(b.from) + Date.parse(b.to)) / 2000, [b.rtt_median_ms ?? b.rtt_avg_ms, b.rtt_min_ms, b.rtt_max_ms, b.rtt_p10_ms ?? null, b.rtt_p90_ms ?? null], b.probes > 0 ? b.failures / b.probes : null);
+    }
+    return out;
+  }
+  const span = window ? window[1] - window[0] : (f.t[f.t.length - 1] ?? 0) - (f.t[0] ?? 0);
+  const every = f.t.slice(1).map((x, i) => x - (f.t[i] ?? 0)).sort((a, b) => a - b);
+  const step = smokeStep(span, every[every.length >> 1] ?? 0);
+  if (!step) return { ...out, t: f.t, mid: f.rtt, loss: f.loss };
+  out.step = step;
+  for (let i = 0; i < f.t.length; ) {
+    const k = Math.floor((f.t[i] ?? 0) / step);
+    const rtt: number[] = [];
+    let probes = 0;
+    let lost = 0;
+    for (; i < f.t.length && Math.floor((f.t[i] ?? 0) / step) === k; i++) {
+      const [v, l] = [f.rtt[i] ?? null, f.loss[i] ?? null];
+      if (v !== null) rtt.push(v);
+      if (l !== null) probes++;
+      if (l) lost += l;
+    }
+    rtt.sort((a, b) => a - b);
+    // A step without a probe that ended before the next one is a gap.
+    const last = out.t[out.t.length - 1];
+    if (last !== undefined && k * step + step / 2 - last > step * 1.5) push(last + step, [null, null, null, null, null], null);
+    push(k * step + step / 2, [rank(rtt, 0.5), rtt[0] ?? null, rtt[rtt.length - 1] ?? null, rank(rtt, 0.1), rank(rtt, 0.9)], probes ? lost / probes : null);
+  }
+  return out;
 }
 
 // outages: runs of at least `min` lost probes in a row (a fully lost

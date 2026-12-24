@@ -1022,6 +1022,7 @@ const enUS: Messages = {
   },
   proto: {
     chart: {
+      spread: "lowest {{lo}}, highest {{hi}}",
       loss: "Loss",
       missing: "No sample (not loss)",
     },
@@ -1192,6 +1193,7 @@ const enUS: Messages = {
       clear: "Clear",
       modeLive: "LIVE",
       modeHistory: "History",
+      median: "Median latency",
       rttTrend: "RTT trend",
       lossJitter: "Jitter and loss pulses",
       target: "Target",

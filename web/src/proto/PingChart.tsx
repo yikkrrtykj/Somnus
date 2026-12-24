@@ -1,0 +1,34 @@
+import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
+import { ACCENT, STATE } from "@/lib/palette";
+import { smoke, type HistorySeries, type Smoke } from "@/live/history";
+import { Chart, type ChartSeries } from "./Chart";
+
+// PingChart is the latency of one target: the median line in its smoke, and
+// the loss. Every latency chart of the console is this one; the event screen
+// keeps its own.
+export function PingChart({ hist, window, height, compact, yFloor, testId, service }: { hist?: HistorySeries; window?: [number, number]; height: number; compact?: boolean; yFloor?: number; testId?: string; service?: boolean }) {
+  const { t } = useTranslation();
+  const from = window?.[0];
+  const to = window?.[1];
+  const s = useMemo(() => smoke(hist, from !== undefined && to !== undefined ? [from, to] : undefined), [hist, from, to]);
+  return (
+    <Chart
+      testId={testId}
+      t={s.t}
+      range={window}
+      unit="ms"
+      compact={compact}
+      yAxis={compact && height > 40}
+      height={height}
+      yFloor={yFloor}
+      series={[
+        { label: t(s.step ? "proto.ping.median" : "proto.ping.rtt"), color: ACCENT, values: s.mid, smoke: smokeOf(s) },
+        { label: t(service ? "proto.ping.failed" : "proto.ping.loss"), color: STATE.critical, values: lossOf(s), bars: true },
+      ]}
+    />
+  );
+}
+
+export const smokeOf = (s: Smoke): ChartSeries["smoke"] => (s.step ? s : undefined);
+export const lossOf = (s: Smoke) => s.loss.map((x) => (x !== null && x > 0 ? x : null));

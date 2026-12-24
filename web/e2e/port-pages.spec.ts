@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { counted, interruptions, portSeries, shortPort, stayAt, troubles, type Stay } from "../src/live/ports";
+import { smoke, smokeStep, type HistorySeries } from "../src/live/history";
 import { mockPorts, OB, PC_PORT } from "./port-mocks";
 import { PASSWORD } from "./server";
 
@@ -32,6 +33,36 @@ test("port history: one bad period, with its packets and the interruption", () =
   expect(bad[0]).toMatchObject({ errors: 25, discards: 0, downs: 1, from: s.from + 60, to: s.from + 180 });
   expect(interruptions(s).n).toBe(1);
   expect(shortPort("GigabitEthernet1/0/12")).toBe("Gi1/0/12");
+});
+
+const probes = (rtt: (number | null)[], every = 2): HistorySeries => ({
+  key: "k", name: "n", job: "j", group: "g",
+  segments: [{ generation: 0, address: "a", from: at(0), to: at(rtt.length * every), mode: "raw", stats: {} as never, points: rtt.map((v, i) => ({ at: at(i * every), valid: true, ok: v !== null, rtt_ms: v })) }],
+});
+
+test("latency: a late answer is smoke, a slow switch moves the line, every loss is kept", () => {
+  const t0 = 1_700_000_000;
+  // 15 minutes, every 2 s: one answer of 130 ms, one lost, and slow at the end.
+  const rtt: (number | null)[] = Array(450).fill(2);
+  rtt[101] = 130;
+  rtt[202] = null;
+  for (let i = 400; i < 450; i++) rtt[i] = 40;
+  const s = smoke(probes(rtt), [t0, t0 + 900]);
+  expect(s.step).toBe(10);
+  const at130 = s.hi.indexOf(130);
+  expect(s.mid[at130]).toBe(2);
+  expect(s.lo[at130]).toBe(2);
+  expect(s.mid[s.mid.length - 2]).toBe(40);
+  expect(s.loss.filter((x) => x)).toEqual([0.2]);
+  // Few probes to a step: every probe itself, without smoke.
+  const short = smoke(probes([2, 130, 3]), [t0, t0 + 300]);
+  expect(short).toMatchObject({ step: 0, mid: [2, 130, 3], hi: [] });
+  expect(smokeStep(3600, 2)).toBe(30);
+  expect(smokeStep(900, 5)).toBe(0);
+  // Nothing was read for a while: the line has a gap.
+  const gap = probes(Array(450).fill(2));
+  gap.segments[0]!.points!.splice(100, 100);
+  expect(smoke(gap, [t0, t0 + 900]).mid.filter((x) => x === null)).toHaveLength(1);
 });
 
 test("the port of the asked time wins over the newest one", () => {

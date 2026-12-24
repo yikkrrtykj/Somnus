@@ -14,12 +14,12 @@ test("monitoring pages", async ({ browser }) => {
   await applyStage(await signIn(), STAGES[0]!);
   await applyConfig(await signIn(), (c) => {
     const m = c.monitor as { targets: { job: string; address: string; name: string }[] };
-    m.targets = [...m.targets, ...["OB-01", "OB-02", "Hall-01", "Hall-02", "Media-01"].map((name, i) => ({ job: "infra-dist-ping", address: `198.51.100.${10 + i}`, name }))];
+    m.targets = [...m.targets, ...["OB-02", "Hall-01", "Hall-02", "Media-01", "Media-02", "OB-01"].map((name, i) => ({ job: "infra-dist-ping", address: `198.51.100.${10 + i}`, name }))];
   });
   await new Promise((r) => setTimeout(r, 25_000));
   for (const [size, viewport] of [["1080p", { width: 1920, height: 1080 }], ["desktop", { width: 1440, height: 900 }], ["phone", { width: 390, height: 844 }]] as const) {
     const ctx = await browser.newContext({ locale: "zh-CN", viewport, deviceScaleFactor: size === "phone" ? 2 : 1, timezoneId: "Asia/Shanghai" });
-    await mockPorts(ctx);
+    await mockPorts(ctx, "198.51.100.15");
     const page = await ctx.newPage();
     const wrong: string[] = [];
     const shot = async (name: string, route?: string, p: Page = page) => {
@@ -41,6 +41,12 @@ test("monitoring pages", async ({ browser }) => {
     await shot("device", `/#/device?id=${OB}`);
     await shot("alerts", "/#/diag?tool=alerts");
     await shot("wifi", "/#/diag?tool=wifi");
+    // A switch that now and then answers after a hundred milliseconds.
+    await shot("ping-smoke", `/#/ping?sel=${encodeURIComponent("infra-dist-ping|198.51.100.15")}`);
+    if (size !== "phone") {
+      await page.getByTestId("ping-compare-rtt").locator(".u-over").hover({ position: { x: 200, y: 60 } });
+      await page.getByTestId("ping-compare").screenshot({ path: join(DIR, `ping-smoke-close__${size}.png`) });
+    }
     await page.goto("/#/ping?group=custom");
     if (size !== "phone") {
       await page.getByTestId("ping-add").click();
