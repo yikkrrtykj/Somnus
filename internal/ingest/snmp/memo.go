@@ -20,6 +20,8 @@ import (
 //   - An agent that answered BRIDGE-MIB but not Q-BRIDGE, or ipNetToMedia
 //     but not ipNetToPhysical, is not asked for the empty table again until
 //     memoHold passed.
+//   - The temperatures, fans, supplies and PoE ports a switch has; what they
+//     report is read every hardwareEvery.
 //   - How many rows each table had, so the last request of a walk asks for
 //     no more than that.
 //
@@ -52,6 +54,7 @@ type remembered struct {
 		at    time.Time
 		ports map[int]int
 	}
+	hardware                 hardwareMemo
 	noQBridge, noPhysicalARP time.Time
 	// sizes is how many rows each walked subtree had (Session.ask).
 	sizes map[string]int

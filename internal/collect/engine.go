@@ -96,6 +96,7 @@ type Engine struct {
 	portOper       map[string]devicePortOper           // ws|address -> port states of the last IF-MIB read
 	stacks         map[string]StackStatus              // ws|address -> latest StackWise read
 	optics         map[string]OpticsStatus             // ws|address -> latest optical power read
+	hardware       map[string]HardwareStatus           // ws|address -> latest temperatures, fans, supplies and PoE
 	memos          map[string]*snmp.Memo               // ws|address -> what need not be read again
 	fdbLast        map[string]*fdbPorts                // ws|address -> last forwarding table (MAC flaps)
 	fdbStreaks     map[string]map[fdbMacKey]*fdbStreak // ws|address -> MAC -> consecutive moves
@@ -161,7 +162,7 @@ func NewEngine(d Deps) *Engine {
 		panic(err) // crypto/rand failure is unrecoverable
 	}
 	return &Engine{d: d, credKey: key, active: map[string]Workspace{}, plan: PlanStatus{State: "none"}, submitted: map[string]obsMemo{},
-		linkMemo: map[string]linkMemo{}, seatPorts: map[string]seatDevicePorts{}, portOper: map[string]devicePortOper{}, stacks: map[string]StackStatus{}, optics: map[string]OpticsStatus{},
+		linkMemo: map[string]linkMemo{}, seatPorts: map[string]seatDevicePorts{}, portOper: map[string]devicePortOper{}, stacks: map[string]StackStatus{}, optics: map[string]OpticsStatus{}, hardware: map[string]HardwareStatus{},
 		memos:   map[string]*snmp.Memo{},
 		fdbLast: map[string]*fdbPorts{}, fdbStreaks: map[string]map[fdbMacKey]*fdbStreak{}, ifNames: map[string]map[int]string{}, counters: map[string]int64{}, gaps: map[string]int64{},
 		verdicts: map[string]int64{}, qualities: map[string]int64{}, dispositions: map[string]int64{}}
@@ -284,6 +285,7 @@ func (e *Engine) forgetTargetLocked(ws, address string) {
 	delete(e.portOper, key)
 	delete(e.stacks, key)
 	delete(e.optics, key)
+	delete(e.hardware, key)
 	delete(e.memos, key)
 	e.d.Epochs.Forget(key)
 	e.d.FDB.Forget(ws, address)
@@ -303,6 +305,9 @@ func (e *Engine) forgetLostCapsLocked(ws string, old, cur Target) {
 	}
 	if lost(snmp.CapStackWise) {
 		delete(e.stacks, ws+"|"+addr)
+	}
+	if lost(snmp.CapEntity) {
+		delete(e.hardware, ws+"|"+addr)
 	}
 	if lost(snmp.CapOptics) {
 		delete(e.optics, ws+"|"+addr)
@@ -526,7 +531,7 @@ func (e *Engine) runInventory(ctx context.Context, info sched.RunInfo, ws string
 	if err != nil {
 		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
 	}
-	r := snmp.Collector{MaxNeighbors: e.d.MaxNeighbors, Memo: e.memo(ws, t)}.Collect(ctx, s, caps)
+	r := snmp.Collector{MaxNeighbors: e.d.MaxNeighbors, Memo: e.memo(ws, t), Hardware: t.Kind == "switch"}.Collect(ctx, s, caps)
 	_ = s.Close()
 	e.hook("network_done")
 	out := outcomeOf(r)
@@ -543,6 +548,7 @@ func (e *Engine) runInventory(ctx context.Context, info sched.RunInfo, ws string
 	e.recordStack(ws, address, r)
 	e.rememberIfNames(ws, address, r)
 	e.recordOptics(ws, address, r)
+	e.recordHardware(ws, address, r)
 	e.seedEpoch(sub, ws, address)
 	// B2-R03: the WAN evidence is handed over only after this run's
 	// identity intake decided (accepted, isolated, late or failed), so a
