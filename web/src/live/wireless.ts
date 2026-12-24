@@ -17,6 +17,8 @@ export interface WirelessDevice {
   ap: string;
   ssid: string;
   signal_dbm: number | null;
+  // 2.4, 5 or 6 (GHz), "" when not known.
+  band: string;
 }
 
 export interface WirelessView {
@@ -45,3 +47,42 @@ export function splitDevices(all: WirelessDevice[]): { here: WirelessDevice[]; g
   const known = (a: WirelessDevice, b: WirelessDevice) => (seat(a) === seat(b) ? 0 : seat(a) - seat(b));
   return { here: here.sort(known), gone: gone.sort(known) };
 }
+
+export interface AccessPoint {
+  name: string;
+  model: string;
+  address: string;
+  state: "up" | "degraded" | "down" | "unknown"; // Ping
+  online: boolean; // to the controller
+  rtt_ms: number | null;
+  clients: number;
+  uptime_seconds: number | null;
+  // busy: the share of time the channel is in use, by anybody.
+  radios: { band: string; channel: number; busy: number | null; clients: number }[];
+  device_id: string;
+  device: string;
+  port_id: string;
+  port: string;
+}
+
+export interface APList {
+  controller: WirelessView["controller"];
+  aps: AccessPoint[];
+  trend: { at: string; clients: number }[];
+}
+
+export function useAccessPoints(ws: string | undefined) {
+  return useQuery({
+    queryKey: ["access-points", ws],
+    enabled: !!ws,
+    refetchInterval: 15_000,
+    queryFn: ({ signal }) => api<APList>("GET", `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/access-points`, undefined, signal),
+  });
+}
+
+// A signal this weak makes a phone slow whatever the channel does.
+export const WEAK_DBM = -75;
+export const isWeak = (d: Pick<WirelessDevice, "signal_dbm">) => d.signal_dbm !== null && d.signal_dbm <= WEAK_DBM;
+
+// weakFirst keeps the order of the rest.
+export const weakFirst = (list: WirelessDevice[]) => [...list].sort((a, b) => (isWeak(a) ? (a.signal_dbm ?? 0) : 0) - (isWeak(b) ? (b.signal_dbm ?? 0) : 0));

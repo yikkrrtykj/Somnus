@@ -33,6 +33,9 @@ type PublishTarget struct {
 	ID, Name, Group, IP string
 	Revision            int64
 	Generation          int64 // 0 for IPv4 targets
+	Check               Check
+	// Host is the domain name an HTTP check asks for ("": the address).
+	Host string
 }
 
 // FileSD renders the targets as Prometheus file_sd (V1 labels), sorted.
@@ -42,12 +45,21 @@ func FileSD(ws string, ts []PublishTarget) ([]byte, error) {
 	sort.Slice(ts, func(i, j int) bool { return ts[i].ID < ts[j].ID })
 	out := make([]filesd.Group, 0, len(ts))
 	for _, t := range ts {
-		out = append(out, filesd.Group{Targets: []string{t.IP}, Labels: map[string]string{
+		labels := map[string]string{
 			"custom_id": t.ID, "display_name": t.Name, "custom_group": t.Group,
 			"__meta_workspace_id":                      ws,
 			"__meta_custom_ping_revision":              strconv.FormatInt(t.Revision, 10),
 			"__meta_custom_ping_resolution_generation": strconv.FormatInt(t.Generation, 10),
-		}})
+		}
+		// The custom-check job takes the targets with a module, custom-ping
+		// the others (deploy/v2/standalone/prometheus.yml.tmpl).
+		if t.Check.Service() {
+			labels["__meta_check_module"], labels["__meta_check_target"] = t.Check.target(t.IP)
+			if t.Host != "" && t.Check.Probe != ProbeTCP {
+				labels["__meta_check_host"] = t.Host
+			}
+		}
+		out = append(out, filesd.Group{Targets: []string{t.IP}, Labels: labels})
 	}
 	return filesd.Encode(out)
 }

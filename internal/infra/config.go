@@ -28,16 +28,18 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
 )
 
-// Bounds of the configuration (V1 traffic_bc MAX_ITEMS = 8 for tunnels and
-// business VLANs; network_ha UNIT_LIMIT = 16).
+// Bounds of the configuration (V1 traffic_bc MAX_ITEMS = 8 for tunnels;
+// network_ha UNIT_LIMIT = 16). Events have up to 20 business VLANs; more of
+// them read nothing more from the switch, whose whole port table is read.
 const (
-	MaxISPLines     = 16
-	MaxTrafficItems = 8
-	MaxUnits        = 16
-	MaxGateways     = 256
-	MaxResources    = 256
-	MaxNameLength   = 96
-	maxFileBytes    = 1 << 20
+	MaxISPLines   = 16
+	MaxTunnels    = 8
+	MaxVLANs      = 32
+	MaxUnits      = 16
+	MaxGateways   = 256
+	MaxResources  = 256
+	MaxNameLength = 96
+	maxFileBytes  = 1 << 20
 )
 
 // File is the infrastructure configuration file. It is read-only input in
@@ -456,8 +458,8 @@ func Validate(w WorkspaceFile) (Config, error) {
 		}
 		c.Firewall = fw
 	}
-	if len(w.Tunnels) > MaxTrafficItems || len(w.BusinessVLANs) > MaxTrafficItems {
-		return c, fmt.Errorf("tunnels and business_vlans are limited to %d each", MaxTrafficItems)
+	if len(w.Tunnels) > MaxTunnels || len(w.BusinessVLANs) > MaxVLANs {
+		return c, fmt.Errorf("at most %d tunnels and %d business_vlans", MaxTunnels, MaxVLANs)
 	}
 	seenIf := map[string]bool{}
 	for _, t := range w.Tunnels {

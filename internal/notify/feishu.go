@@ -15,10 +15,12 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -36,7 +38,13 @@ var tokenPattern = regexp.MustCompile(`^[A-Za-z0-9-]{8,128}$`)
 type Endpoint struct {
 	host, token string
 	app         *App
+	// id names the delivery, so that Feishu posts a card that is sent again
+	// once only (the app; a custom bot has nothing like it).
+	id string
 }
+
+// once reports whether Feishu itself drops a card it already posted.
+func (e Endpoint) once() bool { return e.app != nil }
 
 // App is a Feishu app (the one that answers the group commands) and the
 // group it posts to, by name or oc_ id.
@@ -134,6 +142,8 @@ type Message struct {
 	Internet *InternetReport `json:",omitempty"`
 	// Arrival is the content of a KindArrival card.
 	Arrival *Arrival `json:",omitempty"`
+	// key is the alert key (for the mutes; not part of the card).
+	key string
 }
 
 // Detail keys the card renders (any other key is kept in the stored event
@@ -142,10 +152,15 @@ const (
 	DetailClass      = "class"
 	DetailAddress    = "address"
 	DetailDeviceID   = "device_id"
+	DetailMAC        = "mac"        // of an AP, which keeps it when its address changes
 	DetailDownstream = "downstream" // devices folded under this root cause
 	DetailValue      = "value"      // current percentage, e.g. "93.5"
+	DetailRate       = "rate"       // current rate with its unit, e.g. "93.5 Mbps" (ISP bandwidth)
 	DetailThreshold  = "threshold"  // alert threshold percentage, e.g. "90"
-	DetailDirection  = "direction"  // in / out (ISP bandwidth)
+	DetailDirection  = "direction"  // in / out (ISP bandwidth, port traffic)
+	DetailPortID     = "port_id"
+	DetailPort       = "port"        // port name
+	DetailPortDesc   = "description" // its description on the switch
 )
 
 // classCard is the V1 card wording of one class (feishu_bridge/*.py).
@@ -154,17 +169,20 @@ type classCard struct {
 	icon, label      string // subject line
 	warn             bool   // orange header (threshold alerts) instead of red
 	down             bool   // reachability: DOWN / UP status, outage time
+	rate             bool   // V1's bandwidth card: orange, the rate itself, no limit
 	metric           string // label of the current value line
+	unit             string // of the value and the threshold (default %)
 	note             string // last line of a firing card
 }
 
 var classCards = map[string]map[string]classCard{
 	"zh-CN": {
-		ClassDevice:       {firing: "🔴 设备离线告警", resolved: "🟢 设备上线恢复", icon: "🖥", label: "设备", down: true},
-		ClassISP:          {firing: "🔴 外网 ISP 告警", resolved: "🟢 外网 ISP 恢复", icon: "🌐", label: "ISP", down: true},
-		ClassAP:           {firing: "🔴 AP 掉线告警", resolved: "🟢 AP 上线恢复", icon: "📶", label: "AP", down: true},
-		ClassAPController: {firing: "🔴 AP 控制器告警", resolved: "🟢 AP 控制器恢复", icon: "📡", label: "控制器", down: true},
-		ClassISPBandwidth: {firing: "🟠 外网 ISP 带宽超限", resolved: "🟢 外网 ISP 带宽恢复", icon: "🌐", label: "ISP", warn: true, metric: "当前"},
+		ClassDevice: {firing: "🔴 设备离线告警", resolved: "🟢 设备上线恢复", icon: "🖥", label: "设备", down: true},
+		ClassISP:    {firing: "🔴 外网 ISP 告警", resolved: "🟢 外网 ISP 恢复", icon: "🌐", label: "ISP", down: true},
+		ClassAP:     {firing: "🔴 AP 掉线告警", resolved: "🟢 AP 上线恢复", icon: "📶", label: "AP", down: true},
+		ClassAPController: {firing: "🔴 AP 控制器连接失败", resolved: "🟢 AP 控制器连接恢复", icon: "📡", label: "控制器", down: true,
+			note: "ℹ️ 不影响 AP 工作，AP 掉线另行告警。"},
+		ClassISPBandwidth: {firing: "🟠 外网 ISP 带宽超限", resolved: "🟢 外网 ISP 带宽恢复", icon: "🌐", label: "ISP", rate: true},
 		ClassWANData: {firing: "🔴 外网流量采集中断", resolved: "🟢 外网流量采集恢复", icon: "🌐", label: "ISP",
 			note: "💡 请检查防火墙 SNMP 连接，以及基础配置中的“WAN 口识别关键词”是否匹配当前接口。"},
 		ClassCPU: {firing: "🟠 交换机 CPU 高占用", resolved: "🟢 交换机 CPU 恢复", icon: "🖥", label: "设备", warn: true, metric: "当前 CPU",
@@ -172,13 +190,15 @@ var classCards = map[string]map[string]classCard{
 		ClassMemory: {firing: "🟠 交换机内存高占用", resolved: "🟢 交换机内存恢复", icon: "🖥", label: "设备", warn: true, metric: "当前内存"},
 		ClassDHCPPool: {firing: "🟠 DHCP 地址快用完", resolved: "🟢 DHCP 地址池恢复", icon: "🔢", label: "地址池", warn: true, metric: "已使用",
 			note: "💡 用完后，新接入的设备连得上但没有网。可以清理不用的租约、缩短租期或扩大地址池。"},
+		ClassPortTraffic: {firing: "🟠 接口流量超限", resolved: "🟢 接口流量恢复", icon: "🔌", label: "接口", warn: true, metric: "当前", unit: " Mbps"},
 	},
 	"en-US": {
-		ClassDevice:       {firing: "🔴 Device offline", resolved: "🟢 Device back online", icon: "🖥", label: "Device", down: true},
-		ClassISP:          {firing: "🔴 ISP down", resolved: "🟢 ISP recovered", icon: "🌐", label: "ISP", down: true},
-		ClassAP:           {firing: "🔴 AP offline", resolved: "🟢 AP back online", icon: "📶", label: "AP", down: true},
-		ClassAPController: {firing: "🔴 AP controller unreachable", resolved: "🟢 AP controller recovered", icon: "📡", label: "Controller", down: true},
-		ClassISPBandwidth: {firing: "🟠 ISP bandwidth over limit", resolved: "🟢 ISP bandwidth recovered", icon: "🌐", label: "ISP", warn: true, metric: "Current"},
+		ClassDevice: {firing: "🔴 Device offline", resolved: "🟢 Device back online", icon: "🖥", label: "Device", down: true},
+		ClassISP:    {firing: "🔴 ISP down", resolved: "🟢 ISP recovered", icon: "🌐", label: "ISP", down: true},
+		ClassAP:     {firing: "🔴 AP offline", resolved: "🟢 AP back online", icon: "📶", label: "AP", down: true},
+		ClassAPController: {firing: "🔴 AP controller unreachable", resolved: "🟢 AP controller recovered", icon: "📡", label: "Controller", down: true,
+			note: "ℹ️ The APs keep working. An AP that goes offline has its own alert."},
+		ClassISPBandwidth: {firing: "🟠 ISP bandwidth over limit", resolved: "🟢 ISP bandwidth recovered", icon: "🌐", label: "ISP", rate: true},
 		ClassWANData: {firing: "🔴 WAN traffic data missing", resolved: "🟢 WAN traffic data recovered", icon: "🌐", label: "ISP",
 			note: "💡 Check the firewall SNMP connection and whether the WAN interface keywords in Basics match the current interface."},
 		ClassCPU: {firing: "🟠 Switch CPU high", resolved: "🟢 Switch CPU recovered", icon: "🖥", label: "Device", warn: true, metric: "Current CPU",
@@ -186,20 +206,21 @@ var classCards = map[string]map[string]classCard{
 		ClassMemory: {firing: "🟠 Switch memory high", resolved: "🟢 Switch memory recovered", icon: "🖥", label: "Device", warn: true, metric: "Current memory"},
 		ClassDHCPPool: {firing: "🟠 DHCP pool nearly full", resolved: "🟢 DHCP pool recovered", icon: "🔢", label: "Pool", warn: true, metric: "Used",
 			note: "💡 Once it is full, new devices connect but have no network. Clear unused leases, shorten the lease time or enlarge the pool."},
+		ClassPortTraffic: {firing: "🟠 Port traffic over limit", resolved: "🟢 Port traffic recovered", icon: "🔌", label: "Port", warn: true, metric: "Current", unit: " Mbps"},
 	},
 }
 
 var cardText = map[string]map[string]string{
 	"zh-CN": {
 		"colon": "：", "test": "【测试通知】", "test_body": "这是一条测试通知，用于确认飞书通道可用。", "workspace": "Workspace", "event": "赛事",
-		"status": "状态", "down": "DOWN", "up": "UP", "over": "超过阈值", "missing": "数据中断", "recovered": "已恢复",
+		"status": "状态", "down": "DOWN", "up": "UP", "over": "超过阈值", "full": "带宽超限", "current": "当前", "for": "持续时间", "missing": "数据中断", "recovered": "已恢复",
 		"outage": "断线时间", "took": "恢复耗时", "lasted": "持续", "since": "开始时间", "at": "时间", "threshold": "告警阈值",
-		"direction": "方向", "in": "下载", "out": "上传",
+		"direction": "方向", "in": "下载", "out": "上传", "rx": "接收", "tx": "发送", "description": "描述",
 		"downstream": "📉 下游 %s 台设备同时不可达（疑似受其影响，已折叠）",
 		"sec":        "%d 秒", "min": "%d 分 %d 秒", "hour": "%d 小时 %d 分",
 		"category": "类别", "subject": "对象",
 		CategoryInfra: "基础设施", CategoryAPICMP: "AP ICMP", CategoryAPController: "AP 控制器",
-		CategoryISPBandwidth: "ISP 带宽", CategoryWANData: "外网流量数据", CategoryResource: "设备资源", CategoryNetwork: "网络事件",
+		CategoryISPBandwidth: "ISP 带宽", CategoryWANData: "外网流量数据", CategoryResource: "设备资源", CategoryNetwork: "网络事件", CategoryPortTraffic: "接口流量",
 		"firing": "【告警】", "resolved": "【恢复】",
 		"burst_firing": "🔴 %d 个目标同时离线", "burst_resolved": "🟢 %d 个目标恢复", "burst_sep": "、", "burst_more": " 等",
 		"burst_note": "💡 多台同时断开，建议先检查它们共同的上级交换机、供电和主干线路。",
@@ -211,14 +232,14 @@ var cardText = map[string]map[string]string{
 	},
 	"en-US": {
 		"colon": ": ", "test": "[TEST] ", "test_body": "Test notification: the Feishu channel works.", "workspace": "Workspace", "event": "Event",
-		"status": "Status", "down": "DOWN", "up": "UP", "over": "over threshold", "missing": "no data", "recovered": "recovered",
+		"status": "Status", "down": "DOWN", "up": "UP", "over": "over threshold", "full": "over limit", "current": "Current", "for": "Lasting", "missing": "no data", "recovered": "recovered",
 		"outage": "Down for", "took": "Recovered after", "lasted": "Lasted", "since": "Since", "at": "Time", "threshold": "Threshold",
-		"direction": "Direction", "in": "download", "out": "upload",
+		"direction": "Direction", "in": "download", "out": "upload", "rx": "RX", "tx": "TX", "description": "Description",
 		"downstream": "📉 %s downstream devices unreachable at the same time (likely caused by this, folded)",
 		"sec":        "%ds", "min": "%dm %ds", "hour": "%dh %dm",
 		"category": "Category", "subject": "Subject",
 		CategoryInfra: "Infrastructure", CategoryAPICMP: "AP ICMP", CategoryAPController: "AP controller",
-		CategoryISPBandwidth: "ISP bandwidth", CategoryWANData: "WAN traffic data", CategoryResource: "Device resources", CategoryNetwork: "Network events",
+		CategoryISPBandwidth: "ISP bandwidth", CategoryWANData: "WAN traffic data", CategoryResource: "Device resources", CategoryNetwork: "Network events", CategoryPortTraffic: "Port traffic",
 		"firing": "[ALERT] ", "resolved": "[RECOVERED] ",
 		"burst_firing": "🔴 %d targets offline together", "burst_resolved": "🟢 %d targets back", "burst_sep": ", ", "burst_more": " and more",
 		"burst_note": "💡 Several failed together: check their common upstream switch, power and trunk first.",
@@ -234,7 +255,7 @@ var cardText = map[string]map[string]string{
 // (written before classes existed).
 var categoryClass = map[string]string{
 	CategoryInfra: ClassDevice, CategoryAPICMP: ClassAP, CategoryAPController: ClassAPController,
-	CategoryISPBandwidth: ClassISPBandwidth, CategoryWANData: ClassWANData,
+	CategoryISPBandwidth: ClassISPBandwidth, CategoryWANData: ClassWANData, CategoryPortTraffic: ClassPortTraffic,
 }
 
 var mentionPattern = regexp.MustCompile(`^(all|ou_[A-Za-z0-9]{8,64})$`)
@@ -325,7 +346,7 @@ func Card(m Message) map[string]any {
 		switch {
 		case !firing:
 			template = "green"
-		case cc.warn:
+		case cc.warn || cc.rate:
 			template = "orange"
 		default:
 			template = "red"
@@ -352,7 +373,13 @@ func Card(m Message) map[string]any {
 				subject += " (" + escape(a) + ")"
 			}
 			lines = append(lines, fmt.Sprintf("%s %s%s%s", cc.icon, cc.label, c, subject))
-			if d := m.Detail[DetailDirection]; d == "in" || d == "out" {
+			if d := m.Detail[DetailPortDesc]; d != "" {
+				lines = append(lines, fmt.Sprintf("🏷 %s%s%s", t["description"], c, escape(d)))
+			}
+			if d := m.Detail[DetailDirection]; class == ClassPortTraffic {
+				// As the port pages say it: seen from the switch.
+				lines = append(lines, fmt.Sprintf("📶 %s%s%s", t["direction"], c, t[map[string]string{"in": "rx", "out": "tx"}[d]]))
+			} else if d == "in" || d == "out" {
 				lines = append(lines, fmt.Sprintf("📶 %s%s%s", t["direction"], c, t[d]))
 			}
 			status := map[bool]string{true: "🔴 " + t["status"] + c, false: "🟢 " + t["status"] + c}[firing]
@@ -365,25 +392,36 @@ func Card(m Message) map[string]any {
 				status += t["down"]
 			case cc.warn:
 				status = "🟠 " + t["status"] + c + t["over"]
+			case cc.rate:
+				status = "🟠 " + t["status"] + c + t["full"]
 			default:
 				status += t["missing"]
 			}
 			lines = append(lines, status)
+			if r := m.Detail[DetailRate]; cc.rate && r != "" {
+				lines = append(lines, fmt.Sprintf("📈 %s%s%s", t["current"], c, escape(r)))
+			}
 			if cc.metric != "" {
+				unit := cc.unit
+				if unit == "" {
+					unit = "%"
+				}
 				if v := m.Detail[DetailValue]; v != "" {
-					lines = append(lines, fmt.Sprintf("📊 %s%s**%s%%**", cc.metric, c, escape(v)))
+					lines = append(lines, fmt.Sprintf("📊 %s%s**%s%s**", cc.metric, c, escape(v), unit))
 				}
 				if th := m.Detail[DetailThreshold]; th != "" && firing {
-					lines = append(lines, fmt.Sprintf("⚙️ %s%s%s%%", t["threshold"], c, escape(th)))
+					lines = append(lines, fmt.Sprintf("⚙️ %s%s%s%s", t["threshold"], c, escape(th), unit))
 				}
 			}
 			d := m.At.Sub(m.Since)
 			switch {
 			case cc.down && firing:
 				lines = append(lines, fmt.Sprintf("⏳ %s%s%s", t["outage"], c, cardDuration(d, t)))
+			case cc.rate && firing:
+				lines = append(lines, fmt.Sprintf("⏳ %s%s%s", t["for"], c, cardDuration(d, t)))
 			case firing:
 				lines = append(lines, fmt.Sprintf("⏳ %s%s%s", t["since"], c, cardTime(m.Since, m.Timezone)))
-			case cc.down:
+			case cc.down || cc.rate:
 				lines = append(lines, fmt.Sprintf("⏳ %s%s%s", t["took"], c, cardDuration(d, t)))
 			default:
 				lines = append(lines, fmt.Sprintf("⏳ %s%s%s", t["lasted"], c, cardDuration(d, t)))
@@ -434,10 +472,8 @@ type Transport interface {
 
 // DeliveryError is a classified failure: Code never contains a URL, token
 // or response body; Retry says whether a later attempt may succeed;
-// Uncertain means the request may already have reached Feishu, so automatic
-// resending must stop and the row stays uncertain instead of duplicating.
-// HTTP webhook delivery to Feishu is intentionally NOT exactly-once across
-// transport ambiguity or post-send crash windows.
+// Uncertain means the request may already have reached Feishu, so sending it
+// again may show the card twice (Service.again decides).
 type DeliveryError struct {
 	Code      string
 	Retry     bool
@@ -454,16 +490,20 @@ const MaxResponseBytes = 64 << 10
 type HTTPSender struct {
 	Client *http.Client
 	// App posts the card of an AppEndpoint; card is the card itself,
-	// without the webhook envelope.
-	App func(ctx context.Context, app App, card map[string]any) error
+	// without the webhook envelope, and id names it for Feishu.
+	App func(ctx context.Context, app App, id string, card map[string]any) error
 	Now func() time.Time
 }
 
 // NewHTTPSender returns a sender with a bounded timeout (proxy from the
-// environment, TLS verification on, no redirects).
+// environment, TLS verification on, no redirects). Every card gets a
+// connection of its own: one kept open is dead once the site changes over to
+// another Internet line, and the next card, the recovery of that line, would
+// be lost on it.
 func NewHTTPSender(timeout time.Duration) *HTTPSender {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.MaxResponseHeaderBytes = 16 << 10
+	tr.DisableKeepAlives = true
 	return &HTTPSender{Client: &http.Client{Timeout: timeout, Transport: tr,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
@@ -476,7 +516,7 @@ func (s *HTTPSender) Post(ctx context.Context, ep Endpoint, signSecret string, c
 		if s.App == nil || !ok {
 			return &DeliveryError{Code: "encode"}
 		}
-		return s.App(ctx, *ep.app, c)
+		return s.App(ctx, *ep.app, ep.id, c)
 	}
 	if !webhookHosts[ep.host] || !tokenPattern.MatchString(ep.token) {
 		return &DeliveryError{Code: ErrWebhookInvalid}
@@ -498,6 +538,8 @@ func (s *HTTPSender) Post(ctx context.Context, ep Endpoint, signSecret string, c
 	if err != nil {
 		return &DeliveryError{Code: "encode"}
 	}
+	var connected atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ep.url(), bytes.NewReader(raw))
 	if err != nil {
 		return &DeliveryError{Code: ErrWebhookInvalid}
@@ -505,7 +547,12 @@ func (s *HTTPSender) Post(ctx context.Context, ep Endpoint, signSecret string, c
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
 	resp, err := s.Client.Do(req)
 	if err != nil {
-		return ClassifyTransport(err)
+		var de *DeliveryError
+		if err = ClassifyTransport(err); errors.As(err, &de) && !connected.Load() && s.traced() {
+			// The time ran out while connecting: nothing was sent.
+			de.Retry, de.Uncertain = true, false
+		}
+		return err
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, MaxResponseBytes))
@@ -527,9 +574,16 @@ func (s *HTTPSender) Post(ctx context.Context, ep Endpoint, signSecret string, c
 	return feishuResult(data)
 }
 
+// traced reports whether the client tells when it is connected (a test's
+// RoundTripper may not).
+func (s *HTTPSender) traced() bool {
+	_, ok := s.Client.Transport.(*http.Transport)
+	return ok
+}
+
 // feishuResult reads {"code":0} (current) or {"StatusCode":0} (legacy).
 // On HTTP 200 with malformed or unreadable body, the request already reached
-// Feishu, so we report Uncertain instead of retrying and risking duplicates.
+// Feishu, so it is Uncertain.
 func feishuResult(data []byte) error {
 	var r struct {
 		Code       *int `json:"code"`
@@ -560,8 +614,7 @@ func feishuResult(data []byte) error {
 // request left this host (DNS, dial, TLS handshake, proxy CONNECT: safe to
 // retry) from everything else. A timeout, cancellation, reset or EOF after
 // the connection was established may follow a request Feishu already
-// received, so it is Uncertain and never retried automatically: internal
-// deduplication covers attempts, not external receipt.
+// received, so it is Uncertain.
 func ClassifyTransport(err error) error {
 	var (
 		dnsErr  *net.DNSError

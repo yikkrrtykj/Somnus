@@ -83,6 +83,8 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 
 **交换机负载**：每个 SNMP 请求都由交换机 CPU 处理，发给交换机自身的 Ping 也是，所以不变的内容不重复读。以下记忆按管理地址保存在内存里，身份、启动时间或接口数一变就全部作废：
 - ENTITY 表（含别名映射）：每轮只用一次 GET 核对 `entLastChangeTime` 和机箱序列号，有变化或满 1 h 才整表重读；没读全的不记。传感器表只读类型一列找出光功率传感器，随 ENTITY 一起重读；光功率读数仍每轮读。这两类表每个请求最多 10 行。
+- 设备型号（新设备上线卡片用，取值同 V1）：依次取 ENTITY 机箱型号（堆叠里不同型号用“ / ”连）、最顶层部件型号、`sysDescr`（山石、华为、H3C、思科 SMB）、`sysObjectID`（CISCO-PRODUCTS-MIB）。清单采集已读到 ENTITY 的不另外请求；没有的（防火墙不读 ENTITY、没有 `entLastChangeTime`、刚开机表还没起来）在提交之后单独读类型、型号、上级三列，每次开机只问一轮，最多 6 s，不推迟卡片。读不到留空，不补发。
+- 温度、风扇、电源（CISCO-ENVMON-MIB）和 PoE（POWER-ETHERNET-MIB，每口功率用 CISCO-POWER-ETHERNET-EXT-MIB）每 10 min 读一次，排在清单采集最后；有哪些部件、名称和告警温度 1 h 重读一次。48 口 PoE 交换机每次约 7 个请求，重读清单那次约 24 个。第一次读到的交换机不读，读不到就不显示。不读传感器大表（CISCO-ENTITY-SENSOR-MIB）里的温度。
 - 桥端口表 5 min 读一次；转发表里出现表中没有的端口时立即重读。只有 BRIDGE-MIB（没有 Q-BRIDGE）或只有 ipNetToMedia（没有 ipNetToPhysical）的设备，1 h 内不再问那张空表。
 - 每张表记住上次行数，最后一个请求只要剩下的行，不读到后面无关的表里。CPU 和内存的抓取（`cisco_resources`）每个请求 5 行。
 - 舞台座位不减：转发表和网口状态每 15 s、ARP 每 20 s 读一次，请求之间不留空。只有座位网口速率和双工改为网口刚接通时读，之后每 60 s 一次。
@@ -95,7 +97,7 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 
 文件按 Workspace 给出以下内容：ISP 线路、HA 单元、Remote OB / 业务 VLAN 条目、网关、资源目标、`icmp` 和 `wireless`。约束如下：
 - 未知字段拒绝，文件上限 1 MiB。
-- 数量上限：ISP 16 条，B/C 每域 8 项，单元 16，网关与资源各 256。
+- 数量上限：ISP 16 条，隧道 8 条，业务 VLAN 32 个，单元 16，网关与资源各 256。
 - 只对 active Workspace 生效。
 - `icmp`：`loss_pct`（0–100]、`rtt_ms`（0–60000]，对应 V1 的 `BIGSCREEN_PING_QUALITY_LOSS_PCT` / `_RTT_MS`；V1 `.env.example` 为 5 / 50。未配置时质量为 Unknown，从不假定阈值。`intervals` 可覆盖 V1 的 job 间隔（ISP 1 s、AP 5 s、其他 2 s），整秒 1 s–1 m。
 - `wireless`：控制器（unifi job 的 `instance`）、1–16 个站点、1–32 个 AP 网段（IPv4，/8 或更长，主机位为 0）为必填。一个（控制器，站点）只属于一个 Workspace；冲突时两边都为 `scope_conflict`。
@@ -174,6 +176,7 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 - 登录被拒后停 5 分钟、被限流后停 2 分钟再试，不会反复试错锁住账号；换了配置立即重试。
 - 控制器说 AP 在线、连接人数是一路，AP Ping 是另一路，两路分开显示。Ping 不通但控制器 30 s 内仍听到该 AP 时，不发 AP Ping 告警。
 - 填好并启用后，AP 自动进 Ping；`ap_ranges` 可不填，不填时控制器报的 IPv4 地址都算。AP 换了 IP 会跟着换。
+- 离线 AP（已采用待上线，或已撤走）在控制器里保留上次的 IP，该 IP 可能已分给另一台。多台 AP 同一 IP 时：只有一台在线，用在线的；都离线，保留原来在 Ping 的那台，没有则用控制器最后听到的那台；两台都在线，原来在 Ping 的那台再保留 2 分钟（刚上线的 AP 会短暂显示旧 IP），之后都不 Ping，按 IP 冲突列出（`ip_shared_by_macs`）；在线状态未知或无法区分时都不 Ping。让出 IP 的离线 AP 列为 `address_taken_over`，上线拿到自己的 IP 后照常 Ping 和报上线。
 - 发布前批量提取全部 AP 候选地址进入 B0 `Holders`、配置网关与自动发现 ISP 网关碰撞及跨 Workspace/多站点 scope 检查；任何新增候选或已发布目标在冲突（含非无线轮询周期、大量下降暂留、Workspace 移除、无线 `scope_conflict` 或重启恢复失效）时立即剔除并撤销目标文件，不残留在有效探测文件。同 MAC 多 IP 或多站点亦剔除。
 - Shadow 模式下 AP 仍由 V1 探测，V2 不发布 AP 目标（`publish_targets` 继续被预检拒绝）。
 - `unpoller_device_info`（V1 的 Prometheus 指标，按 `instance`、`site_name`、`type="uap"` 限定）只在没填 UniFi、又手写了 `infra.wireless` 时使用；`label_contract_verified` 默认关闭，未验证前置信度不高于 partial。
@@ -224,6 +227,7 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 | --- | --- | --- |
 | ISP Ping 探测 | 1 s | Prometheus `ISP_PING_SCRAPE_INTERVAL` |
 | Infra / Custom Ping 探测 | 2 s | `INFRA_PING_SCRAPE_INTERVAL`、`custom-ping` job |
+| Ping 页添加的 TCP、HTTP 检测 | 2 s | `custom-check` job，序列与 `custom-ping` 同名同标签，按 `custom_id` 区分；延迟是整次检测用时。约 1.3 s 内没有应答算失败；HTTP 不跟跳转，2xx、3xx、401、403 算正常，不校验证书；域名由 V2 解析，走同一套地址限制 |
 | V2 Player Ping 探测 | 2 s | V2 新部署通过 [deploy/v2/prometheus/v2-scrape.env.example](../../deploy/v2/prometheus/v2-scrape.env.example) 显式启用 `PLAYER_PING_SCRAPE_INTERVAL=2s`；**V1 栈（`librenms+grafana/`）继续默认保持 `5s`**；显式 `5s` 配置继续兼容，切换衔接移交 V2.0-E |
 | AP Ping 探测 | 2 s | `infra-ap-ping` job（目标来自 UniFi 控制器） |
 | Ping 计算 / Players 计算 | 1 s | `monitor_refresh_interval` |

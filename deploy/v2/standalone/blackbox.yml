@@ -12,3 +12,23 @@ modules:
       valid_status_codes: []
       method: GET
       preferred_ip_protocol: ip4
+  # Checks added on the Ping page: the port accepts a connection.
+  tcp_connect:
+    prober: tcp
+    timeout: 5s
+    tcp:
+      preferred_ip_protocol: ip4
+  # The web service answers and does not fail. A login page or a redirect is
+  # an answer (and is not followed); the certificate is not judged, as sites
+  # on the venue network have their own.
+  http_answer:
+    prober: http
+    timeout: 5s
+    http:
+      valid_http_versions: ["HTTP/1.0", "HTTP/1.1", "HTTP/2.0"]
+      valid_status_codes: [200, 201, 202, 203, 204, 206, 300, 301, 302, 303, 304, 307, 308, 401, 403]
+      method: GET
+      follow_redirects: false
+      preferred_ip_protocol: ip4
+      tls_config:
+        insecure_skip_verify: true

@@ -255,3 +255,77 @@ func TestAPsWithoutAddressAreNamed(t *testing.T) {
 		t.Fatalf("a failed read says nothing about who is left out: %+v", held.Left)
 	}
 }
+
+// A controller lists an AP that is off with the address it had last. DHCP
+// gives that address to another AP, which is pinged and reported at once and
+// not when somebody removes the first one.
+func TestAPOnTheAddressOfOneThatIsOff(t *testing.T) {
+	now := time.Now()
+	w := Wireless{Enabled: true, Direct: true, Controller: "192.0.2.5"}
+	ap := func(i int, name string, online bool, seen time.Duration) ControllerAP {
+		return ControllerAP{MAC: fmt.Sprintf("02:00:00:00:02:%02x", i), IP: "192.168.11.2", Name: name, Site: "default", Online: online, LastSeen: now.Add(-seen)}
+	}
+	read := func(prev APTargetSet, aps ...ControllerAP) (APTargetSet, string) {
+		t.Helper()
+		set := BuildAPTargets(prev, ControllerSeries("192.0.2.5", aps, "", now), "", w, nil, now)
+		var out []string
+		for _, x := range set.Targets {
+			out = append(out, x.Name)
+		}
+		for _, x := range set.Left {
+			out = append(out, x.Name+":"+x.Reason)
+		}
+		return set, strings.Join(out, " ")
+	}
+	check := func(what, got, want string) {
+		t.Helper()
+		if got != want {
+			t.Fatalf("%s: %q, want %q", what, got, want)
+		}
+	}
+	const off, conflict = "new old:address_taken_over", "new:ip_shared_by_macs old:ip_shared_by_macs"
+	set, got := read(APTargetSet{}, ap(1, "old", false, 20*time.Hour), ap(2, "new", true, 0))
+	check("the new one is online", got, off)
+	used := set
+	set, got = read(set, ap(1, "old", false, 20*time.Hour), ap(2, "new", false, 10*time.Second))
+	check("it restarts", got, off)
+	if set.Generation != used.Generation {
+		t.Fatal("a restart published the list again")
+	}
+	_, got = read(set, ap(2, "new", true, 0))
+	check("the old one is removed", got, "new")
+	// The old one was pinged until the new one came.
+	before, _ := read(APTargetSet{}, ap(1, "old", true, 0))
+	after, got := read(before, ap(1, "old", false, time.Minute), ap(2, "new", true, 0))
+	check("it takes over", got, off)
+	if after.Generation != before.Generation+1 {
+		t.Fatal("not published")
+	}
+	_, got = read(before, ap(1, "old", false, time.Minute), ap(2, "new", false, 0))
+	check("the new one never came up", got, "old new:address_taken_over")
+	// After a start nothing says who had it but the controller.
+	_, got = read(APTargetSet{}, ap(1, "old", false, 20*time.Hour), ap(2, "new", false, time.Minute))
+	check("both are off", got, off)
+	_, got = read(APTargetSet{}, ap(1, "old", false, time.Minute), ap(2, "new", false, time.Minute))
+	check("both are off since the same moment", got, conflict)
+
+	// The old one is plugged in. Until DHCP gives it another address the
+	// controller lists both with the same.
+	set, got = read(used, ap(1, "old", true, 0), ap(2, "new", true, 0))
+	check("it comes up", got, "new old:ip_shared_by_macs")
+	now = now.Add(time.Minute)
+	set, got = read(set, ap(1, "old", true, 0), ap(2, "new", true, 0))
+	check("still", got, "new old:ip_shared_by_macs")
+	moved := ap(1, "old", true, 0)
+	moved.IP = "192.168.11.9"
+	both, got := read(set, moved, ap(2, "new", true, 0))
+	check("it has its own", got, "old new")
+	if set.Generation != used.Generation || both.Generation != used.Generation+1 || !both.Targets[1].shared.IsZero() {
+		t.Fatalf("%+v", both)
+	}
+	now = now.Add(time.Minute)
+	_, got = read(set, ap(1, "old", true, 0), ap(2, "new", true, 0))
+	check("a conflict that stays", got, conflict)
+	_, got = read(APTargetSet{}, ap(1, "old", true, 0), ap(2, "new", true, 0))
+	check("a conflict from the start", got, conflict)
+}

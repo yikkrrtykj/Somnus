@@ -91,7 +91,8 @@ before=$2
 target=$3
 [[ "$before" =~ ^[0-9a-f]{40}$ && "$target" =~ ^[0-9a-f]{40}$ ]]
 test "$(git branch --show-current)" = main
-test "$(git remote get-url origin)" = https://github.com/yikkrrtykj/monitor-autoconfig.git
+origin=$(git remote get-url origin)
+[[ "$origin" = https://github.com/yikkrrtykj/somnus.git || "$origin" = https://github.com/yikkrrtykj/monitor-autoconfig.git ]]
 test "$(git rev-parse HEAD)" = "$before"
 require_clean_release_tree
 

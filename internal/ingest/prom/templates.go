@@ -66,6 +66,10 @@ type Template struct {
 	// An ICMP template only binds jobs whose module is icmp, so an
 	// application probe failure can never be read as ICMP loss.
 	Probe string
+	// CoversStep widens Window to the step of the request, so a long range
+	// with a coarse step still sees what happened between two points (a
+	// port that was down for a minute).
+	CoversStep bool
 }
 
 // trustedLabels are the labels a template may bind identity to: they are
@@ -78,7 +82,7 @@ var trustedLabels = map[string]bool{"target_ip": true, "instance": true, "ifInde
 // (prometheus-gen-config.sh write_ping_job; COLLECTION-SOURCE-MATRIX).
 var v1ICMPJobs = map[string]bool{
 	"infra-core-ping": true, "infra-dist-ping": true, "infra-fw-ping": true, "infra-fw-unit-ping": true,
-	"infra-srv-ping": true, "infra-isp-ping": true, "infra-ap-ping": true, "player-ping": true, "custom-ping": true,
+	"infra-srv-ping": true, "infra-isp-ping": true, "infra-wan-ping": true, "infra-ap-ping": true, "player-ping": true, "custom-ping": true,
 }
 
 func (t Template) targetLabel(c LabelContract) string {
@@ -106,6 +110,7 @@ var AllowedMetrics = map[string]bool{
 	"ifHCInOctets": true, "ifHCOutOctets": true, "ifInErrors": true, "ifOutErrors": true, "ifInDiscards": true, "ifOutDiscards": true, "ifOperStatus": true, "up": true,
 	"monitor_v2:interface_in_bits:rate5m": true, "monitor_v2:interface_out_bits:rate5m": true,
 	"probe_success": true, "probe_duration_seconds": true, "sysUpTime": true,
+	"ifHighSpeed": true, "cpmCPUTotal5minRev": true, "ciscoMemoryPoolUsed": true, "ciscoMemoryPoolFree": true,
 }
 
 // trafficExpressions are the in/out throughput (bits/s) of 64-bit IF-MIB
@@ -197,6 +202,31 @@ var Templates = map[string]Template{
 	"switch_port_health": {Name: "switch_port_health", Description: "switch/SVI port raw counters, operational status, errors and discards from V1 infra-switch-ifmib",
 		Scope: ScopePort, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "infra-switch-ifmib"}, TargetLabel: "target_ip",
 		Window: 2 * time.Minute, Expressions: portHealthExpressions()},
+	// The history of one port: traffic, and the counters of errors and
+	// discards as they are, so a reader gets the exact number of packets of
+	// any period from their differences. status is the worst ifOperStatus
+	// since the previous point (1: it was up all along).
+	"switch_port_history": {Name: "switch_port_history", Description: "one switch port over time: throughput, raw error and discard counters, worst ifOperStatus and negotiated speed since the previous point",
+		Scope: ScopePort, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "infra-switch-ifmib"}, TargetLabel: "target_ip",
+		Window: time.Minute, CoversStep: true, Expressions: append(trafficExpressions(),
+			Expression{Name: "in_errors", Metric: "ifInErrors", Format: "ifInErrors{%s}", Unit: "packets_counter_raw", Source: "ifInErrors"},
+			Expression{Name: "out_errors", Metric: "ifOutErrors", Format: "ifOutErrors{%s}", Unit: "packets_counter_raw", Source: "ifOutErrors"},
+			Expression{Name: "in_discards", Metric: "ifInDiscards", Format: "ifInDiscards{%s}", Unit: "packets_counter_raw", Source: "ifInDiscards"},
+			Expression{Name: "out_discards", Metric: "ifOutDiscards", Format: "ifOutDiscards{%s}", Unit: "packets_counter_raw", Source: "ifOutDiscards"},
+			Expression{Name: "status", Metric: "ifOperStatus", Format: "max_over_time(ifOperStatus{%s}[%ds])", Unit: "if_oper_status", Source: "ifOperStatus"},
+			Expression{Name: "speed", Metric: "ifHighSpeed", Format: "ifHighSpeed{%s}", Unit: "megabits_per_second", Source: "ifHighSpeed"},
+		)},
+	"switch_cpu": {Name: "switch_cpu", Description: "highest CPU (percent, 5 minute average of the device) of a switch",
+		Scope: ScopeDevice, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "infra-switch-resources"}, TargetLabel: "target_ip",
+		Expressions: []Expression{
+			{Name: "cpu", Metric: "cpmCPUTotal5minRev", Format: "max(cpmCPUTotal5minRev{%s})", Unit: "percent", Source: "cpmCPUTotal5minRev"},
+		}},
+	"switch_memory": {Name: "switch_memory", Description: "processor memory pool (bytes) of a switch",
+		Scope: ScopeDevice, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "infra-switch-resources", "ciscoMemoryPoolType": "1"}, TargetLabel: "target_ip",
+		Expressions: []Expression{
+			{Name: "used", Metric: "ciscoMemoryPoolUsed", Format: "ciscoMemoryPoolUsed{%s}", Unit: "bytes", Source: "ciscoMemoryPoolUsed"},
+			{Name: "free", Metric: "ciscoMemoryPoolFree", Format: "ciscoMemoryPoolFree{%s}", Unit: "bytes", Source: "ciscoMemoryPoolFree"},
+		}},
 	"firewall_interface_traffic": {Name: "firewall_interface_traffic", Description: "firewall interface throughput (bits/s) from V1 firewall-snmp (address in instance)",
 		Scope: ScopePort, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "firewall-snmp"}, TargetLabel: "instance",
 		Window: time.Minute, Expressions: trafficExpressions()},

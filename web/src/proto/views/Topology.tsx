@@ -4,15 +4,17 @@ import cytoscape, { type Core } from "cytoscape";
 import { Crosshair, Maximize2, Minus, Plus, X } from "lucide-react";
 import { ACCENT, DOWN, INK, STATE, UP } from "@/lib/palette";
 import { cn } from "@/lib/utils";
-import { flatten, windowOf, useHistory } from "@/live/history";
+import { windowOf, useHistory } from "@/live/history";
 import { align, dash, lineInterface, lineReach, neverAnswered, okValue, pingState, type InfraSnapshot, type InfraView, type PingView } from "@/live/infra";
 import { businessGraph, staleLink, withoutCable, type BizGraph, type SwitchPort } from "@/live/businessTopo";
 import { domainView, useLive, useNow } from "@/live/live";
 import { statusOf } from "@/live/tournament";
 import { COL_GAP, FAN_STEP, ISOLATED, layeredPositions, NODE_H, NODE_W, portLabelOffsets, portLines, tierRows } from "@/live/topoLayout";
 import { portSpeed, slowPort } from "@/live/portGrid";
+import { deviceHref, portHref } from "@/live/ports";
 import { perSecond, useInspector, usePortTraffic, type InspectorPort, type LearnedPort, type TopoEdge, type TopoPublished } from "@/live/topology";
 import { Chart } from "../Chart";
+import { PingChart } from "../PingChart";
 import { PortGrid, portLook, useSpeed } from "../PortGrid";
 import { fmtBps, fmtDateTime, fmtDuration, fmtMs, fmtPct } from "../format";
 import { setParam, useHashRoute, useTime } from "../time";
@@ -92,6 +94,9 @@ function PortInspector({ ws, device, p }: { ws?: string; device: string; p: Insp
       {(p.bindings ?? []).map((b) => (
         <Row key={b.service_id} k={b.kind} v={`${b.service} · ${en("role", b.role)}`} />
       ))}
+      <a className="mt-3 inline-flex h-7 items-center rounded border border-bg-3 px-2 text-xs font-medium text-slate-200 hover:bg-bg-2" href={portHref(p.id)} data-testid="inspector-port-history">
+        {t("ports.open")}
+      </a>
       <PortTraffic ws={ws} device={device} port={p.id} />
     </dl>
   );
@@ -123,20 +128,10 @@ function PingTrend({ ws, k }: { ws?: string; k: string }) {
   const { t } = useTranslation();
   const time = useTime();
   const hist = useHistory(ws, [k], time.from, time.to, time.range.mode === "live");
-  const f = useMemo(() => flatten(hist.data?.series[0]), [hist.data]);
   return (
     <div className="mt-3" data-testid="inspector-ping-trend">
       <h4 className="mb-1 text-xs font-semibold text-slate-200">{t("proto.ping.rttTrend")}</h4>
-      <Chart
-        t={f.t}
-        range={windowOf(hist.data)}
-        unit="ms"
-        height={120}
-        series={[
-          { label: t("proto.ping.rtt"), color: ACCENT, values: f.rtt },
-          { label: t("proto.ping.loss"), color: STATE.critical, values: f.loss.map((x) => (x !== null && x > 0 ? x : null)), bars: true },
-        ]}
-      />
+      <PingChart height={120} hist={hist.data?.series[0]} window={windowOf(hist.data)} />
     </div>
   );
 }
@@ -217,6 +212,11 @@ function NodeInspector({ ws, id, portId, unit }: { ws?: string; id: string; port
   const own = d.management_addresses?.filter((a) => a !== unit?.address) ?? [];
   return (
     <dl data-testid={`inspector-${d.node.kind}`}>
+      {d.ports?.length && !unit ? (
+        <a className="mb-2 inline-flex h-7 items-center rounded border border-bg-3 px-2 text-xs font-medium text-slate-200 hover:bg-bg-2" href={deviceHref(d.node.id)} data-testid="inspector-open-device">
+          {t("device.open")}
+        </a>
+      ) : null}
       <Row k={t("proto.topo.kind")} v={en("kind", d.node.kind)} />
       {unit ? <UnitRows u={unit} /> : <Row k={t("proto.topo.status")} v={<StatePill state={pingState(d.node.status)} device />} testId="inspector-state" />}
       {own.length || !unit ? <Row k={t(unit ? "proto.topo.sharedAddress" : "proto.topo.address")} v={own.map(dash).join(", ") || "—"} /> : null}

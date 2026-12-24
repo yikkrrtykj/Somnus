@@ -2,7 +2,7 @@
 
 [简体中文](INSTALL.zh-CN.md)
 
-This manual covers V2.0 offline release packages (`monitor-v2-<version>-linux-<amd64|arm64>.tar.gz`). The V1 stack (`librenms+grafana/`) and its company deployment runbook are separate. No V2 script mutates V1 files, the V1 database, or the V1 Auto Delete switches (which remain `true / true / true / false`).
+This manual covers V2.0 offline release packages (`somnus-<version>-linux-<amd64|arm64>.tar.gz`). The V1 stack (`librenms+grafana/`) and its company deployment runbook are separate. No V2 script mutates V1 files, the V1 database, or the V1 Auto Delete switches (which remain `true / true / true / false`).
 
 > Release status: **V2.0 RC OWNER ACCEPTANCE PENDING** and **V2.0 PRODUCTION HOLD** remain active until the 72-hour stability qualification and Owner acceptance complete. Do not switch production entry points.
 
@@ -47,8 +47,8 @@ When V1 and V2 run on different servers, **never** expose the V1 Prometheus port
 
 ```bash
 sha256sum -c SHA256SUMS-<version>
-tar -xzf monitor-v2-<version>-linux-amd64.tar.gz
-cd monitor-v2-<version>-linux-amd64
+tar -xzf somnus-<version>-linux-amd64.tar.gz
+cd somnus-<version>
 
 # Standalone full stack (recommended on fresh hosts):
 sudo ./deploy/install.sh
@@ -148,10 +148,11 @@ The player offline grace (default 300 s, 0–3600) is under **Admin → Event an
 
 ## 5. Alerts, Feishu Safety Fencing, and Uncertain Deliveries
 
-- Alert categories remain strictly separated: infrastructure, AP ICMP, and AP controller. A player offline raises no alert and shows on the event screen only.
+- Alert categories remain strictly separated: infrastructure, AP ICMP, and AP controller. The AP controller alerts after two minutes without a connection, whatever the seconds on the page say; an AP that goes down meanwhile is still told by its Ping. A player offline raises no alert and shows on the event screen only.
 - Sustained `sustain` triggers alerts and `recover` clears them; Unknown/Stale never counts as recovery and becomes `withdrawn`.
 - **Bounded concurrency & pre-send fencing**: Deliveries use atomic database lease claiming with crash recovery, bounded workers, pre-send Workspace lifecycle state/generation re-checks (`suppressed_lifecycle`), and SHA-256 webhook target fingerprint verification (`suppressed_target_changed`).
-- **`uncertain` state**: Send timeouts, cancellations, or malformed HTTP 200 responses after writing the request are classified as `uncertain` and are **never automatically retried** to avoid duplicate Feishu messages; operator acknowledgment clears uncertainty, and post-send persistence retries cleanly across transient DB locks.
+- **Sending and sending again**: Every card gets a connection of its own, so a change of the Internet line never leaves one on a dead connection. A card that was not sent (no connection, rate limit) is tried for 10 minutes, and a recovery waits for its outage card. One that was sent but not answered (timeout, reset, restart) is sent again: with the Feishu app it carries the same `uuid` and Feishu shows it once within an hour; a custom bot cannot tell, so it is sent at most twice more, may show twice, and becomes `uncertain` when there is still no answer. Test notifications are not sent again.
+- **Bandwidth alerts of a line that is down**: Once the outage of an Internet line is told, its bandwidth alert ends without a "recovered" card. Traffic over the limit after the line is back is a new alert.
 - **Several failures together**: device, AP and player cards wait 5 seconds; 5 or more in that time become one summary card, and the same goes for recoveries. ISP line and AP controller cards never wait and are never joined. The event list still records each alert.
 
 ## 6. Backup, Complete vs Partial Archives, and Delete Eligibility

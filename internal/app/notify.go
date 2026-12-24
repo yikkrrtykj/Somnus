@@ -133,10 +133,11 @@ func channelOf(agg wsconfig.Aggregate, ws string, sealer wsconfig.Sealer) (notif
 		Classes: notify.DefaultClasses(), Enabled: map[string]bool{}}
 	// The Workspace's sustain / recover override the reachability alerts
 	// (Ping and controller); bandwidth, WAN data and resources keep V1's
-	// own windows.
+	// own windows. The controller always waits its two minutes: a restart
+	// for an update is no outage.
 	for _, c := range notify.PingClasses {
 		cr := rules.Classes[c]
-		if f.SustainSeconds > 0 {
+		if f.SustainSeconds > 0 && c != notify.ClassAPController {
 			cr.Sustain, cr.Proven = time.Duration(f.SustainSeconds)*time.Second, false
 		}
 		if f.RecoverSeconds > 0 {
@@ -193,8 +194,11 @@ func (a *App) alertSignals(ws string, now time.Time) []notify.Signal {
 	if a.Ping != nil {
 		if v, ok := a.Ping.Get(ws); ok {
 			sigs := pingSignals(v, now)
-			lost := lostSince(v)
+			lost, macs := lostSince(v), a.apMACs(ws)
 			for i, s := range sigs {
+				if mac := macs[s.Detail[notify.DetailAddress]]; mac != "" && s.Class == notify.ClassAP {
+					sigs[i].Detail = withDetail(s.Detail, notify.DetailMAC, mac)
+				}
 				if s.Category == notify.CategoryAPICMP && s.Status == notify.StatusProblem && a.apAlive(ws, s.Detail[notify.DetailAddress], lost[s.Key], now) {
 					sigs[i].Status = notify.StatusOK
 				}
@@ -220,10 +224,19 @@ func (a *App) alertSignals(ws string, now time.Time) []notify.Signal {
 					st = notify.StatusProblem
 				}
 				out = append(out, notify.Signal{Key: "ap_controller", Category: notify.CategoryAPController, Class: notify.ClassAPController,
-					Subject: "AP controller", Status: st, Detail: map[string]string{"scrape": v.Snapshot.Wireless.Controller.Scrape}})
+					Subject: a.controllerName(ws), Status: st, Detail: map[string]string{"scrape": v.Snapshot.Wireless.Controller.Scrape}})
 			}
-			out = append(out, infraSignals(v)...)
+			lines := map[string]string{}
+			for _, s := range out {
+				if s.Class == notify.ClassISP {
+					lines[s.Subject], lines[s.Detail[notify.DetailAddress]] = s.Key, s.Key
+				}
+			}
+			out = append(out, infraSignals(v, lines)...)
 		}
+	}
+	if a.Ports != nil {
+		out = append(out, a.Ports.signals(ws, now)...)
 	}
 	out = append(out, a.dhcpSignals(ws, now)...)
 	return append(out, a.syslogSignals(ws, now)...)
@@ -235,8 +248,9 @@ func pingSignals(v *ping.View, now time.Time) []notify.Signal {
 	for _, r := range v.Targets {
 		// A device added on the Ping page is watched, not alerted on (V1
 		// kept custom Ping out of the device alerts). Players show on the
-		// event screen only.
-		if r.Origin == ping.OriginCustom || r.Group == ping.GroupPlayer {
+		// event screen only, and many a firewall does not answer on its
+		// outside address.
+		if r.Origin == ping.OriginCustom || r.Group == ping.GroupPlayer || r.Group == ping.GroupWAN {
 			continue
 		}
 		cat, class := notify.CategoryInfra, notify.ClassDevice
@@ -266,6 +280,32 @@ func pingSignals(v *ping.View, now time.Time) []notify.Signal {
 		key := cat + ":" + r.Key
 		out = append(out, notify.Signal{Key: key, Category: cat, Class: class, Subject: r.Name, Status: st, Detail: detail,
 			Proven: st == notify.StatusProblem && r.ConsecutiveFailures >= notify.ProvenLosses})
+	}
+	return out
+}
+
+// controllerName is the address of the AP controller, as the cards show it.
+func (a *App) controllerName(ws string) string {
+	if a.UniFi != nil {
+		if r, ok := a.UniFi.Get(ws); ok && r.Controller != "" {
+			return r.Controller
+		}
+	}
+	return "UniFi"
+}
+
+// apMACs are the MACs of the APs that are pinged, by address.
+func (a *App) apMACs(ws string) map[string]string {
+	if a.Infra == nil {
+		return nil
+	}
+	v, ok := a.Infra.Get(ws, true)
+	if !ok {
+		return nil
+	}
+	out := map[string]string{}
+	for _, p := range v.Snapshot.PublishedAPs() {
+		out[p.IP] = p.MAC
 	}
 	return out
 }
@@ -426,8 +466,9 @@ const (
 
 // infraSignals maps the Infra snapshot to the WAN and resource alerts. A
 // domain whose data expired yields unknown signals (never a recovery,
-// never an alert).
-func infraSignals(v infra.View) []notify.Signal {
+// never an alert). lines are the Ping alert keys of the lines by
+// gateway address and by name.
+func infraSignals(v infra.View, lines map[string]string) []notify.Signal {
 	expired := map[string]bool{}
 	for _, d := range v.ExpiredDomains {
 		expired[d] = true
@@ -454,21 +495,29 @@ func infraSignals(v infra.View) []notify.Signal {
 		}
 		out = append(out, notify.Signal{Key: notify.CategoryWANData + ":" + l.ID, Category: notify.CategoryWANData, Class: notify.ClassWANData,
 			Subject: name, Status: dst, Detail: map[string]string{"quality": l.Quality}})
+		line := lines[l.Gateway]
+		if line == "" {
+			line = lines[name]
+		}
 		for _, dir := range []struct {
 			name string
 			u    *float64
-		}{{"in", l.InUtilization}, {"out", l.OutUtilization}} {
+			bps  *float64
+		}{{"in", l.InUtilization, l.In.BPS}, {"out", l.OutUtilization, l.Out.BPS}} {
 			st := notify.StatusUnknown
 			detail := map[string]string{notify.DetailDirection: dir.name, notify.DetailThreshold: "90"}
 			if !expired["wan"] && dir.u != nil && *dir.u >= 0 && *dir.u < ispBandwidthMax {
 				detail[notify.DetailValue] = strconv.FormatFloat(*dir.u*100, 'f', 1, 64)
+				if dir.bps != nil {
+					detail[notify.DetailRate] = rateText(*dir.bps)
+				}
 				st = notify.StatusOK
 				if *dir.u >= ispBandwidthAlert {
 					st = notify.StatusProblem
 				}
 			}
 			out = append(out, notify.Signal{Key: notify.CategoryISPBandwidth + ":" + l.ID + ":" + dir.name, Category: notify.CategoryISPBandwidth,
-				Class: notify.ClassISPBandwidth, Subject: name, Status: st, Detail: detail})
+				Class: notify.ClassISPBandwidth, Subject: name, Status: st, Detail: detail, Line: line})
 		}
 	}
 	for _, r := range v.Snapshot.Resources {
@@ -502,6 +551,20 @@ func infraSignals(v infra.View) []notify.Signal {
 		mk(notify.ClassMemory, r.MemoryUsedFraction, 100, memAlert, memRecover, "80")
 	}
 	return out
+}
+
+// rateText is V1's format_bps.
+func rateText(bps float64) string {
+	units := []string{"bps", "Kbps", "Mbps", "Gbps", "Tbps"}
+	i := 0
+	for ; bps >= 1000 && i < len(units)-1; i++ {
+		bps /= 1000
+	}
+	digits := 0
+	if i >= 2 {
+		digits = 1
+	}
+	return strconv.FormatFloat(bps, 'f', digits, 64) + " " + units[i]
 }
 
 func validAt(s string, now time.Time) bool {

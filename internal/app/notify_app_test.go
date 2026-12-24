@@ -27,7 +27,7 @@ func (a *alertAPI) Chats(context.Context) ([]feishubot.Chat, error) {
 	return a.chats, a.chatErr
 }
 
-func (a *alertAPI) Send(_ context.Context, chat string, card map[string]any) error {
+func (a *alertAPI) Send(_ context.Context, chat, _ string, card map[string]any) error {
 	if a.sendErr != nil {
 		return a.sendErr
 	}

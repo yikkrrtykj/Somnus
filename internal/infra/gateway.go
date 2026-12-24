@@ -2,6 +2,7 @@ package infra
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"time"
 )
@@ -304,6 +305,7 @@ type GatewayResult struct {
 	QualityReason string   `json:"quality_reason,omitempty"`
 	RTTms         *float64 `json:"rtt_ms"`
 	RTTMeanMs     *float64 `json:"rtt_mean_ms"`
+	RTTMedianMs   *float64 `json:"rtt_median_ms"`
 	RTTStddevMs   *float64 `json:"rtt_stddev_ms"`
 	RTTSamples    int      `json:"rtt_samples"`
 	// Loss is a fraction (0..1); nil below MinCoverage.
@@ -495,7 +497,9 @@ func ComputeGateways(ts []GatewayTarget, series []Series, fetchErr map[string]st
 				sq += (v - mean) * (v - mean)
 			}
 			sd := math.Sqrt(sq / float64(n))
-			r.RTTMeanMs, r.RTTStddevMs = &mean, &sd
+			sorted := slices.Sorted(slices.Values(rtts))
+			median := (sorted[(n-1)/2] + sorted[n/2]) / 2
+			r.RTTMeanMs, r.RTTMedianMs, r.RTTStddevMs = &mean, &median, &sd
 		}
 		// Quality.
 		switch {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -134,6 +135,64 @@ func TestCustomCRUDRevisionsAndPolicy(t *testing.T) {
 	}
 	if len(g.audits) != 6 {
 		t.Fatalf("every successful write is audited: %v", g.audits)
+	}
+}
+
+// One target at most is on the screen: the next one takes the place, and a
+// form that was open on the earlier one is told.
+func TestCustomOnTheScreen(t *testing.T) {
+	s, _ := newCustomStore(t)
+	ctx := context.Background()
+	g := &allowGuard{}
+	yes, no := true, false
+	add := func(ws, addr string, wall *bool) CustomTarget {
+		x, err := s.Create(ctx, g, ws, CustomChange{Name: sp("DNS " + addr), Group: sp("Other"), Kind: sp(KindIPv4), Address: sp(addr), Wall: wall}, openPolicy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x
+	}
+	at := func(ws, addr string) CustomTarget {
+		ts, _, _, err := s.Load(ctx, ws)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ts[slices.IndexFunc(ts, func(x CustomTarget) bool { return x.Address == addr })]
+	}
+	shown := func(ws string) string {
+		ts, _, _, err := s.Load(ctx, ws)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := ""
+		for _, x := range ts {
+			if x.Wall {
+				out += x.Address + " "
+			}
+		}
+		return out
+	}
+	google, cloud := add("w1", "8.8.8.8", &yes), add("w1", "1.1.1.1", nil)
+	add("w2", "8.8.8.8", &yes)
+	if got := shown("w1"); got != "8.8.8.8 " {
+		t.Fatalf("first: %q", got)
+	}
+	cloud, err := s.Update(ctx, g, "w1", cloud.ID, cloud.Revision, CustomChange{Wall: &yes}, openPolicy)
+	if err != nil || shown("w1") != "1.1.1.1 " || shown("w2") != "8.8.8.8 " {
+		t.Fatalf("moved: %q %v", shown("w1"), err)
+	}
+	if _, err := s.Update(ctx, g, "w1", google.ID, google.Revision, CustomChange{Name: sp("late")}, openPolicy); code(err) != "custom_ping_revision_conflict" {
+		t.Fatalf("stale form: %v", err)
+	}
+	quad := add("w1", "9.9.9.9", &yes)
+	if got := shown("w1"); got != "9.9.9.9 " {
+		t.Fatalf("a new one: %q", got)
+	}
+	if cloud = at("w1", "1.1.1.1"); cloud.Wall || cloud.EndpointRevision == cloud.Revision {
+		t.Fatalf("its curve goes on: %+v", cloud)
+	}
+	if _, err := s.Update(ctx, g, "w1", quad.ID, quad.Revision, CustomChange{Wall: &no}, openPolicy); err != nil || shown("w1") != "" {
+		t.Fatalf("none: %q %v", shown("w1"), err)
 	}
 }
 

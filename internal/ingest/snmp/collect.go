@@ -143,7 +143,13 @@ type Report struct {
 	// Optics are the dBm sensors (CapOptics). Readings move all the time,
 	// so they are kept out of the encoded report and never change an
 	// observation's content.
-	Optics       []OpticReading `json:"-"`
+	Optics []OpticReading `json:"-"`
+	// Hardware is nil in a run that did not read it (see hardwareEvery);
+	// kept out of the encoded report like Optics.
+	Hardware *Hardware `json:"-"`
+	// Model is the hardware model (model.go), "" when the agent names none;
+	// kept out of the encoded report like Optics.
+	Model        string         `json:"-"`
 	LLDP         []LLDPNeighbor `json:"lldp,omitempty"`
 	LocalChassis LLDPChassis    `json:"local_chassis"`
 	CDP          []CDPNeighbor  `json:"cdp,omitempty"`
@@ -178,6 +184,9 @@ type Collector struct {
 	MaxARPRows int
 	// Memo is what is known of this agent from earlier runs; nil: nothing.
 	Memo *Memo
+	// Hardware also reads temperatures, fans, supplies and PoE with the
+	// ENTITY tables, now and then (hardwareEvery).
+	Hardware bool
 }
 
 // heavyRepetitions is how many rows one request asks for of the tables a
@@ -228,6 +237,11 @@ func (c Collector) Collect(ctx context.Context, s *Session, caps map[string]bool
 		}
 		st.fn(ctx, s, &r)
 	}
+	// Last, so that nothing waits for it.
+	if c.Hardware && caps[CapEntity] && ctx.Err() == nil && s.budget() == nil {
+		c.hardware(ctx, s, &r)
+	}
+	r.Model = model(r)
 	return r
 }
 

@@ -1,6 +1,6 @@
 # Agent 工作协议
 
-本文件适用于整个 `monitor-autoconfig` 仓库。使用中文沟通和维护工程文档。
+本文件适用于整个 `somnus` 仓库（原名 `monitor-autoconfig`）。使用中文沟通和维护工程文档。
 标准入口文件名为 `AGENTS.md`；不要另建 `agent.md` 或复制多份相互冲突的规则。
 
 ## 用户意图与边界
@@ -12,7 +12,7 @@
 
 ## 每次开始或恢复上下文
 
-1. 阅读本文件、[项目约束](docs/PROJECT_CONTEXT.md)，查询 GitHub 上相关的开放 Issue、PR；旧 `todo.md`、STATUS 和迭代记录已迁入 [历史 Issue #16–#24](https://github.com/yikkrrtykj/monitor-autoconfig/issues?q=is%3Aissue+is%3Aclosed+%22%E5%8E%86%E5%8F%B2%E8%B5%84%E6%96%99%22)，不在仓库继续维护。
+1. 阅读本文件、[项目约束](docs/PROJECT_CONTEXT.md)，查询 GitHub 上相关的开放 Issue、PR；旧 `todo.md`、STATUS 和迭代记录已迁入 [历史 Issue #16–#24](https://github.com/yikkrrtykj/somnus/issues?q=is%3Aissue+is%3Aclosed+%22%E5%8E%86%E5%8F%B2%E8%B5%84%E6%96%99%22)，不在仓库继续维护。
 2. 按本次范围阅读相关的 [工程标准](docs/ENGINEERING.md)、[Git 规范](docs/GIT_WORKFLOW.md)、[文档规范](docs/DOCUMENTATION.md)、源码和专题文档，不把全部历史重新灌入上下文。
 3. 检查实际分支、工作区、暂存区和近期提交；修改前记录基线。远端跟踪引用可能过期，不能据此声称 GitHub 已同步。
 4. 有他人改动时保留原样，明确归属，只提交本轮文件；暂存区已有他人内容时先解决归属，不混入提交。

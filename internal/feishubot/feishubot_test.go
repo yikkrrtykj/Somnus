@@ -94,7 +94,7 @@ func (f *fakeAPI) Reply(_ context.Context, id string, _ map[string]any) error {
 	f.replies = append(f.replies, id)
 	return nil
 }
-func (f *fakeAPI) Send(_ context.Context, chat string, _ map[string]any) error {
+func (f *fakeAPI) Send(_ context.Context, chat, _ string, _ map[string]any) error {
 	f.replies = append(f.replies, "send:"+chat)
 	return nil
 }

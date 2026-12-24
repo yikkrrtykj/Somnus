@@ -18,7 +18,8 @@ import (
 // SNMP read is listed as such.
 func (a *App) alertDevices(ctx context.Context, ws string) ([]notify.Device, error) {
 	var out []notify.Device
-	known := map[string]bool{} // every address of the inventory
+	polled := map[string][]string{} // device ID to its addresses
+	known := map[string]bool{}      // every address of the inventory
 	err := a.Store.Read(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `SELECT d.id, d.display_name,
 				coalesce((SELECT min(m.address) FROM management_addresses m WHERE m.workspace_id=d.workspace_id AND m.device_id=d.id AND m.valid_to IS NULL), ''),
@@ -40,22 +41,32 @@ func (a *App) alertDevices(ctx context.Context, ws string) ([]notify.Device, err
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		addrs, err := tx.QueryContext(ctx, `SELECT address FROM management_addresses WHERE workspace_id=? AND valid_to IS NULL`, ws)
+		addrs, err := tx.QueryContext(ctx, `SELECT address, device_id FROM management_addresses WHERE workspace_id=? AND valid_to IS NULL`, ws)
 		if err != nil {
 			return err
 		}
 		defer addrs.Close()
 		for addrs.Next() {
-			var x string
-			if err := addrs.Scan(&x); err != nil {
+			var x, id string
+			if err := addrs.Scan(&x, &id); err != nil {
 				return err
 			}
 			known[x] = true
+			polled[id] = append(polled[id], x)
 		}
 		return addrs.Err()
 	})
 	if err != nil {
 		return nil, err
+	}
+	if a.Collection != nil {
+		for i := range out {
+			for _, addr := range polled[out[i].ID] {
+				if model := a.Collection.Model(ws, addr); model != "" {
+					out[i].Model = model
+				}
+			}
+		}
 	}
 	if a.Ping != nil {
 		if v, ok := a.Ping.Get(ws); ok {

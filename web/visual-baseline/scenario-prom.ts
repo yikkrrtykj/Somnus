@@ -21,12 +21,12 @@ let mode: Mode = "normal";
 const T0 = Math.floor(Date.now() / 1000) - 86_400;
 const BOOT = Math.floor(Date.now() / 1000) - Math.round(12.3 * 86_400);
 
-type Profile = "good" | "lossy" | "slow" | "warn" | "down";
+type Profile = "near" | "good" | "spiky" | "lossy" | "slow" | "warn" | "down";
 const FIXED: Record<string, Profile> = {
   "192.0.2.1": "good",
-  "192.0.2.2": "good",
-  "192.0.2.3": "good",
-  "192.0.2.4": "good",
+  "192.0.2.2": "near",
+  "192.0.2.3": "near",
+  "192.0.2.4": "near",
   "192.0.2.45": "good",
   "192.0.2.46": "slow",
   "203.0.113.1": "good",
@@ -41,12 +41,24 @@ const FIXED: Record<string, Profile> = {
   "198.51.100.12": "slow",
   "198.51.100.13": "good",
   "198.51.100.14": "down",
+  // A switch that answers a few pings late when its CPU is busy.
+  "198.51.100.15": "spiky",
+  // The outside addresses of the firewall (the second does not answer), and
+  // the DNS servers added on the Ping page.
+  "203.0.113.2": "near",
+  "203.0.113.10": "down",
+  "8.8.8.8": "warn",
+  "1.1.1.1": "good",
+  "9.9.9.9": "good",
 };
 
 // RC.4 B3: an address that stops answering at a given time (before it,
 // its normal profile). POST /__vb/drop {"addr": "...", "ago_seconds": n}
 // marks it; {"clear": true} forgets every mark.
 const DROPPED = new Map<string, number>();
+// Devices added on the Ping page are told by their id. POST /__vb/custom
+// {"addr": "...", "id": "..."}.
+const CUSTOM = new Map<string, string>();
 
 // Players: seat t-s is 10.99.t.s. A fixed, readable spread of states:
 // most seats good, a few warn / slow / lossy / down.
@@ -75,8 +87,17 @@ function ping(addr: string, t: number, step: number): { ok: number; rtt: number 
       return n % 3 === 0 ? { ok: 0, rtt: null } : { ok: 1, rtt: 0.006 };
     case "slow":
       return { ok: 1, rtt: 0.095 };
+    case "spiky": {
+      const h = hash(`${addr}:${n}`);
+      // Now and then one answer of 60 to 150 ms; for four minutes of every
+      // forty most of them are slow.
+      const busy = t % 2400 > 1500 && t % 2400 < 1740;
+      return { ok: h % 211 === 0 ? 0 : 1, rtt: h % 211 === 0 ? null : h % 41 === 0 ? 0.06 + (h % 90) / 1000 : busy ? 0.018 + (h % 160) / 10000 : 0.0016 + (h % 22) / 10000 };
+    }
     case "warn":
       return { ok: 1, rtt: 0.038 + (hash(`${addr}:${n}`) % 60) / 10000 };
+    case "near":
+      return { ok: 1, rtt: 0.0005 + (hash(`${addr}:${n}`) % 30) / 100000 };
     case "good":
       return { ok: 1, rtt: 0.003 + (hash(`${addr}:${n}`) % 50) / 10000 };
     default:
@@ -92,6 +113,8 @@ const WAN: Record<string, [number, number]> = {
   "192.0.2.2|6": [150e6, 40e6],
   "192.0.2.2|7": [90e6, 25e6],
 };
+// The VLAN interfaces of the core: from the clients, to the clients.
+const VLAN: Record<string, [number, number]> = { "10": [38e6, 260e6], "20": [410e6, 180e6], "30": [620e6, 95e6], "40": [22e6, 145e6] };
 // Counter of a sinusoidally varying rate (bits/s) as octets.
 function octets(base: number, t: number, phase: number): number {
   const tt = t - T0;
@@ -149,7 +172,8 @@ function rawSeries(q: string, at: number): Series[] {
     const step = pingInterval(job);
     for (const addr of addrs) {
       if (!profile(addr)) continue;
-      const base = { [label]: addr };
+      const id = job === "custom-ping" ? CUSTOM.get(addr) : undefined;
+      const base = { [label]: addr, ...(id ? { custom_id: id, instance: id } : {}) };
       const times = ts(step);
       if (names.includes("up")) push("up", base, times, () => 1);
       if (names.includes("probe_success")) push("probe_success", base, times, (t) => ping(addr, t, step).ok);
@@ -187,6 +211,18 @@ function rawSeries(q: string, at: number): Series[] {
       if (names.includes("ifInErrors")) push("ifInErrors", il, times, (t) => (errs ? Math.floor((t - T0) / 60) : 0));
       for (const n of ["ifOutErrors", "ifInDiscards", "ifOutDiscards"]) if (names.includes(n)) push(n, il, times, () => 0);
     }
+    // Business VLANs are asked for by interface name.
+    if (job === "infra-switch-ifmib")
+      for (const n of new Set([...(matcher(q, "ifName") ?? []).join("|").matchAll(/vl(?:an)?(\d+)/gi)].map((m) => m[1] ?? ""))) {
+        const h = hash(`rate${n}`);
+        const [bin, bout] = VLAN[n] ?? [(2 + (h % 90)) * 1e6, (8 + (h % 310)) * 1e6];
+        const il = { ...base, ifIndex: n, ifName: `Vlan${n}` };
+        const ph = (hash(`vlan${n}`) % 628) / 100;
+        if (names.includes("ifHCInOctets")) push("ifHCInOctets", il, times, (t) => octets(bin, t, ph));
+        if (names.includes("ifHCOutOctets")) push("ifHCOutOctets", il, times, (t) => octets(bout, t, ph + 1));
+        if (names.includes("ifCounterDiscontinuityTime")) push("ifCounterDiscontinuityTime", il, times, () => 0);
+        if (names.includes("ifOperStatus")) push("ifOperStatus", il, times, () => 1);
+      }
     // Device resources ask for errors without ifIndex: report the ports.
     if (!ifIndexes.length && names.includes("ifInErrors") && addr === "192.0.2.45") {
       push("ifInErrors", { ...base, ifIndex: "10124" }, times, (t) => Math.floor((t - T0) / 60));
@@ -232,6 +268,12 @@ export function startScenarioProm(port = VB_PROM_PORT): Promise<Server> {
         if (d.clear) DROPPED.clear();
         if (d.addr) DROPPED.set(d.addr, Math.floor(Date.now() / 1000) - (d.ago_seconds ?? 0));
         res.end(JSON.stringify({ dropped: [...DROPPED.keys()] }));
+        return;
+      }
+      if (url.pathname === "/__vb/custom") {
+        const d = JSON.parse(body || "{}") as { addr?: string; id?: string };
+        if (d.addr && d.id) CUSTOM.set(d.addr, d.id);
+        res.end(JSON.stringify({ custom: [...CUSTOM.keys()] }));
         return;
       }
       if (url.pathname === "/__vb/mode") {

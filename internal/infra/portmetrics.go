@@ -176,6 +176,34 @@ type PortReader struct {
 	Attributor Attributor
 	// Budget bounds the ports of one refresh (MaxPortSubjects when 0).
 	Budget int
+	// First names ports of a Workspace that are read whatever the budget
+	// (those somebody set a traffic limit for).
+	First func(ws string) map[string]bool
+}
+
+// selectSubjects is SelectPortSubjects with the First ports kept before
+// all others.
+func (p PortReader) selectSubjects(ws string, subjects []PortSubject) (kept, over []PortSubject) {
+	kept, over = SelectPortSubjects(subjects, p.Budget)
+	if len(over) == 0 || p.First == nil {
+		return kept, over
+	}
+	first := p.First(ws)
+	var wanted, rest []PortSubject
+	for _, s := range subjects {
+		if first[s.PortID] {
+			wanted = append(wanted, s)
+		} else {
+			rest = append(rest, s)
+		}
+	}
+	budget := len(kept)
+	wanted, late := SelectPortSubjects(wanted, budget)
+	if budget == len(wanted) {
+		return wanted, append(late, rest...)
+	}
+	more, over := SelectPortSubjects(rest, budget-len(wanted))
+	return append(wanted, more...), append(late, over...)
 }
 
 func portSubjects(subjects []PortSubject) []Subject {
@@ -194,7 +222,7 @@ func portSubjects(subjects []PortSubject) []Subject {
 // unknown; a partial source never yields a rate).
 func (p PortReader) Read(ctx context.Context, ws string, subjects []PortSubject, now time.Time) (map[string]PortMetrics, error) {
 	out := make(map[string]PortMetrics, len(subjects))
-	kept, over := SelectPortSubjects(subjects, p.Budget)
+	kept, over := p.selectSubjects(ws, subjects)
 	for _, s := range over {
 		out[s.Key] = UnknownPortMetrics("budget", "port_budget_exceeded")
 	}

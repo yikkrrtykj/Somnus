@@ -62,6 +62,8 @@ B2 只新增 V2 代码，不修改 V1 运行时；V2 读取的 job、标签位�
 | 资源 | Cisco CPU/内存、uptime | 同源；非 Cisco 为 Unsupported | 一致（范围受限） | `resource_test.go` |
 | AP 目标发布 | Collector 原子写 `ap-ping-targets.json` | 受控目录内每 Workspace 一个文件；控制器 / 站点 / AP 网段限定；代际、去重；读取失败保留上一组，1 h 过期；大幅下降需两次相同集合确认；重启恢复为 stale | **更严格**；不得写 V1 文件或目录 | `wireless_test.go`、`TestTargetDirRejectsV1Overlap` |
 | 按网段发现交换机 | `discover-switch-targets.py`：网段内按 SNMP 身份确认交换机，24 h 保留 | 同一判断规则，配置页填写网段；导入时 `networks.switch_management_ranges` 直接转换 | 一致 | `internal/discover` |
+| 端口错包、流量查询 | 在 LibreNMS 里按设备和端口查 | “查端口”按 IP、MAC、座位、端口描述或交换机查；流量、错包、丢弃、断开在同一时间轴，另记每台设备接过的端口（从装上这一版开始） | V2 新增；不含 LibreNMS 的月、年曲线（历史留 30 天） | `internal/porthistory`、`port-pages.spec.ts` |
+| 端口流量告警 | LibreNMS 告警规则 | 每个端口分别设接收、发送上限（Mbps），超过约 1 分钟发飞书，回落约 1 分钟发恢复 | 一致；只有“超过” | `TestTrafficSignals` |
 | LibreNMS 驱动的发现 | V1 依赖 LibreNMS | 未迁移 | 差异（B3 之后评估） | — |
 | 仅有名称的手工线路 | 显示名称 | `manual_unbound`，无流量归属 | **更严格** | `isp_inventory_test.go` |
 
@@ -75,6 +77,7 @@ B3 只新增 V2 代码，不修改 V1 运行时与双语补丁；V1 继续是生
 | 基础设施分母 | AP 与 player 不计入基础设施统计（铁律 1/2） | 同 | 一致 | `compute_test.go`、`runtime_test.go` |
 | 质量阈值 | `.env` 5 % / 50 ms；越界回退默认 | 未配置为 Unknown；越界值拒绝（不静默回退） | **更严格** | `runtime_test.go` |
 | 自定义 Ping 存储 | `custom_ping_store`：最多 300 个、启用 100 个、私有网段 16、保留 7 d、分段 100 000、保留地址与重复地址拒绝 | 同界限与错误码；写入经授权守卫与审计、乐观修订号；和 V1 一样不进设备告警 | 一致；修订号 **更严格** | `custom_test.go`、`TestB3PingAndPlayersRoutes` |
+| TCP、HTTP 检测 | V1 无 | Ping 页添加目标时可选 TCP 端口或 HTTP 网址；已在 Ping 的地址可以再加，选手网段和其他工作区占用的地址不行 | V2 新增 | `check_test.go`、`TestMigration0030KeepsPingTargets` |
 | 自定义 Ping DNS | `custom_ping_dns.py`：仅 A 记录、不用缓存、最多 64 个应答、私有网段策略、成功刷新 max(30, min(300, ttl×0.8))、失败退避 30/60/120/300 s、票据摘要围栏 | 同规则；NXDOMAIN 与解析器错误分开；每次解析结果是新代次（generation），旧代次的应答不覆盖新状态；实时状态在 60 s 窗口内接续紧邻上一代在其自身时段的取样（同一端点、首尾相接、旧地址未被其他工作区持有），历史仍按代次分段；进程重启后立即重新核实存储的应答，核实前不探测 | 一致；代次 **更严格** | `dns_test.go`（回环 UDP DNS 服务器） |
 | Ping 历史 | `model.js`：最多对比 4 个、原始 ≤ 1 h、最长 7 d、240 个桶 | 同界限；预设 5m–24h；原始模式给 P50/P95，聚合模式不给百分位（`unavailable`）；代次切换处分段，不继承旧代次失败；CSV 公式单元格中和 | 一致；分段 **更严格** | `history_test.go`、真实 Prometheus 测试 |
 | Ping 历史边界 | — | Prometheus 2.x `*_over_time` 在桶边界两侧各算一次（3.x 左开），聚合计数在 2.x 可略高；第一个不完整的聚合桶省略 | 已知差异（标注） | 真实 Prometheus 2.53.1 / 3.5.0 对照 |

@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Plus } from "lucide-react";
-import { ACCENT, INK, SERIES, STATE } from "@/lib/palette";
+import { INK, SERIES } from "@/lib/palette";
 import { liveSelection } from "@/lib/select";
 import { cn } from "@/lib/utils";
-import { flatten, useHistory, useHistoryMany, windowOf, MAX_TARGETS, type Flat, type HistorySeries } from "@/live/history";
-import { dash, neverAnswered, pingState, type PingResult, type PingView as PingBody } from "@/live/infra";
+import { flatten, smoke, useHistory, useHistoryMany, windowOf, MAX_TARGETS, type Flat, type HistorySeries, type Smoke } from "@/live/history";
+import { bare, dash, neverAnswered, pingState, type PingResult, type PingView as PingBody } from "@/live/infra";
 import { domainView, useLive, useNow } from "@/live/live";
 import { Chart } from "../Chart";
+import { PingChart } from "../PingChart";
 import { fmtMs, fmtPct } from "../format";
 import { setParam, useHashRoute, useTime } from "../time";
 import { Panel, StatePill } from "../ui";
@@ -16,7 +17,7 @@ import { pingCSVHref } from "@/live/wanHistory";
 import type { TopoPublished } from "@/live/topology";
 import { useSignedIn } from "@/lib/session";
 import { SignIn } from "@/pages/Login";
-import { CustomForm, EditButton, IdleCard, useCanAdd, useIdleReason, type CustomRow } from "./PingCustom";
+import { askedOf, CustomForm, EditButton, IdleCard, isService, useCanAdd, useIdleReason, type CustomRow } from "./PingCustom";
 
 // D2 Ping on the real ping domain and Ping history: V1 fixed groups and
 // the V1 responsive wall (5 / 4 / 3 / 2 / 1 columns), current reading per
@@ -34,6 +35,7 @@ const GROUPS: [string, string][] = [
   ["firewall_vip", "FW"],
   ["firewall_unit", "FWUnit"],
   ["isp", "ISP"],
+  ["wan", "WAN"],
   ["stage", "Stage"],
   ["distribution", "Dist"],
   ["access", "Access"],
@@ -99,7 +101,7 @@ export function flatStats(f: Flat) {
 
 // A device added by its domain name shows both the name and the address
 // that is pinged now.
-const addressOf = (p: PingResult, own?: CustomRow) => (own?.kind === "dns" ? `${own.address} (${dash(p.address)})` : dash(p.address));
+const addressOf = (p: PingResult, own?: CustomRow) => (own?.kind === "dns" ? `${askedOf(own)} (${dash(p.address)})` : own ? askedOf(own) : dash(p.address));
 
 interface Item {
   p: PingResult;
@@ -118,6 +120,8 @@ function Card({ p, hist, range, selected, onToggle, disabled, own, onEdit }: Ite
   const r = reading(p);
   const state = pingState(p.state);
   const f = useMemo(() => flatten(hist), [hist]);
+  // A service that does not answer lost no packet.
+  const lost = isService(own) ? "proto.ping.failed" : "proto.ping.loss";
   const card = (
     <button
       type="button"
@@ -135,8 +139,11 @@ function Card({ p, hist, range, selected, onToggle, disabled, own, onEdit }: Ite
     >
       <div className={cn("flex items-start justify-between gap-1", own && onEdit ? "pr-7" : "")}>
         <div className="min-w-0">
-          <div className="truncate text-sm font-semibold text-slate-100">{p.name}</div>
-          <div className="truncate text-xs tabular-nums text-slate-500">{addressOf(p, own)}</div>
+          <div className="truncate text-sm font-semibold text-slate-100">{bare(p.name) || "—"}</div>
+          <div className="truncate text-xs tabular-nums text-slate-500">
+            {addressOf(p, own)}
+            {own?.wall ? ` · ${t("proto.ping.add.onWall")}` : ""}
+          </div>
         </div>
         <StatePill state={state} device hideText />
       </div>
@@ -145,21 +152,10 @@ function Card({ p, hist, range, selected, onToggle, disabled, own, onEdit }: Ite
           {r === "ok" ? fmtMs(p.rtt_ms) : t(`proto.ping.reading.${r}`)}
         </span>
         <span className="text-slate-400">
-          {t("proto.ping.loss")} {fmtPct(p.loss === null ? null : p.loss * 100, 1)}
+          {t(lost)} {fmtPct(p.loss === null ? null : p.loss * 100, 1)}
         </span>
       </div>
-      <Chart
-        t={f.t}
-        range={range}
-        unit="ms"
-        compact
-        yAxis
-        height={58}
-        series={[
-          { label: t("proto.ping.rtt"), color: ACCENT, values: f.rtt },
-          { label: t("proto.ping.loss"), color: STATE.critical, values: f.loss.map((x) => (x !== null && x > 0 ? x : null)), bars: true },
-        ]}
-      />
+      <PingChart hist={hist} window={range} height={58} compact service={isService(own)} />
     </button>
   );
   if (!own || !onEdit) return card;
@@ -175,7 +171,6 @@ function TableRow({ p, g, hist, range, selected, onToggle, disabled, own, onEdit
   const { t } = useTranslation();
   const r = reading(p);
   const state = pingState(p.state);
-  const f = useMemo(() => flatten(hist), [hist]);
   return (
     <tr className={cn("border-t border-bg-3", state === "critical" ? "bg-state-critical/10" : state === "degraded" ? "bg-state-degraded/5" : "")} data-testid={`ping-row-${p.id}`} data-state={state} data-reading={r}>
       <td className="py-0.5 pl-1">
@@ -193,17 +188,7 @@ function TableRow({ p, g, hist, range, selected, onToggle, disabled, own, onEdit
       <td className="whitespace-nowrap text-right font-semibold tabular-nums text-slate-100">{r === "ok" ? fmtMs(p.rtt_ms) : t(`proto.ping.reading.${r}`)}</td>
       <td className="whitespace-nowrap text-right tabular-nums text-slate-400">{fmtPct(p.loss === null ? null : p.loss * 100, 1)}</td>
       <td className="w-[38%] min-w-[12rem] py-0.5 pr-1">
-        <Chart
-          t={f.t}
-          range={range}
-          unit="ms"
-          compact
-          height={30}
-          series={[
-            { label: t("proto.ping.rtt"), color: ACCENT, values: f.rtt },
-            { label: t("proto.ping.loss"), color: STATE.critical, values: f.loss.map((x) => (x !== null && x > 0 ? x : null)), bars: true },
-          ]}
-        />
+        <PingChart hist={hist} window={range} height={30} compact service={isService(own)} />
       </td>
     </tr>
   );
@@ -215,12 +200,15 @@ function Compare({ ws, targets }: { ws?: string; targets: PingResult[] }) {
   const keys = targets.map((p) => p.key);
   const hist = useHistory(ws, keys, time.from, time.to, time.range.mode === "live");
   const all = useMemo(() => targets.map((p) => ({ p, f: flatten(hist.data?.series.find((s) => s.key === p.key)) })), [targets, hist.data]);
-  // One time axis: the union of every target's real timestamps.
-  const tt = [...new Set(all.flatMap(({ f }) => f.t))].sort((a, b) => a - b);
-  const on = (f: Flat, v: (number | null)[]) => {
-    const m = new Map(f.t.map((x, i) => [x, v[i] ?? null]));
+  const window = windowOf(hist.data);
+  const drawn = useMemo(() => targets.map((p) => ({ p, s: smoke(hist.data?.series.find((x) => x.key === p.key), windowOf(hist.data)) })), [targets, hist.data]);
+  // One time axis: the union of every target's own times.
+  const tt = [...new Set(drawn.flatMap(({ s }) => s.t))].sort((a, b) => a - b);
+  const on = (s: Smoke, v: (number | null)[]) => {
+    const m = new Map(s.t.map((x, i) => [x, v[i] ?? null]));
     return tt.map((x) => m.get(x) ?? null);
   };
+  const spread = (s: Smoke) => (s.step ? { step: s.step, lo: on(s, s.lo), hi: on(s, s.hi), p10: on(s, s.p10), p90: on(s, s.p90) } : undefined);
   return (
     <Panel
       testId="ping-compare"
@@ -246,17 +234,17 @@ function Compare({ ws, targets }: { ws?: string; targets: PingResult[] }) {
           <div className="grid grid-cols-1 gap-2 xl:grid-cols-2">
             <div className="min-w-0">
               <h3 className="mb-1 text-xs text-slate-400">{t("proto.ping.rttTrend")}</h3>
-              <Chart testId="ping-compare-rtt" t={tt} range={windowOf(hist.data)} unit="ms" height={190} series={all.map(({ p, f }, i) => ({ label: p.name, color: SERIES[i] ?? INK.quiet, values: on(f, f.rtt) }))} />
+              <Chart testId="ping-compare-rtt" t={tt} range={window} unit="ms" height={190} series={drawn.map(({ p, s }, i) => ({ label: p.name, color: SERIES[i] ?? INK.quiet, values: on(s, s.mid), smoke: spread(s) }))} />
             </div>
             <div className="min-w-0">
               <h3 className="mb-1 text-xs text-slate-400">{t("proto.ping.lossPulses")}</h3>
               <Chart
                 testId="ping-compare-loss"
                 t={tt}
-                range={windowOf(hist.data)}
+                range={window}
                 unit="ratio"
                 height={190}
-                series={all.map(({ p, f }, i) => ({ label: `${p.name} ${t("proto.ping.loss")}`, color: SERIES[i] ?? INK.quiet, values: on(f, f.loss), bars: true }))}
+                series={drawn.map(({ p, s }, i) => ({ label: `${p.name} ${t("proto.ping.loss")}`, color: SERIES[i] ?? INK.quiet, values: on(s, s.loss), bars: true }))}
               />
             </div>
           </div>
@@ -305,7 +293,7 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
   const now = useNow();
   const time = useTime();
   const live = useLive(ws);
-  const view = domainView<PingBody & { custom?: CustomRow[] | null }>(live, "ping", now);
+  const view = domainView<Omit<PingBody, "custom"> & { custom?: CustomRow[] | null }>(live, "ping", now);
   const topo = domainView<TopoPublished>(live, "topology", now);
   const roles = useMemo(() => new Map((topo.body?.nodes ?? []).map((n) => [n.id, n.role])), [topo.body]);
   const { params } = useHashRoute();
@@ -482,7 +470,7 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
                       <td className="whitespace-nowrap text-slate-400">{t("proto.ping.group.Custom")}</td>
                       <td className="max-w-[16rem] truncate font-medium text-slate-100">{c.name}</td>
                       <td className="w-8">{edit ? <EditButton row={c} onEdit={edit} /> : null}</td>
-                      <td className="whitespace-nowrap tabular-nums text-slate-400">{dash(c.address)}</td>
+                      <td className="whitespace-nowrap tabular-nums text-slate-400">{askedOf(c)}</td>
                       <td colSpan={4} className="text-slate-400">
                         {idleReason(c)}
                       </td>

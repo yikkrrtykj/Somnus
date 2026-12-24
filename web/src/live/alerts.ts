@@ -14,6 +14,7 @@ export type AlertCategory =
   | "isp_bandwidth"
   | "wan_data"
   | "device_resource"
+  | "port_traffic"
   | "network";
 
 export interface AlertEvent {
@@ -27,6 +28,10 @@ export interface AlertEvent {
   resolved_at: string | null;
   resolution: "recovered" | "withdrawn" | null;
   phase?: "pending" | "firing" | "recovering" | "";
+  // When somebody said that they look after it.
+  acked_at: string | null;
+  // The state of its card, "" without one.
+  delivery: NotificationDelivery["state"] | "";
 }
 
 export interface NotificationDelivery {
@@ -43,7 +48,8 @@ export interface NotificationDelivery {
     | "suppressed_shadow"
     | "suppressed_disabled"
     | "suppressed_lifecycle"
-    | "suppressed_target_changed";
+    | "suppressed_target_changed"
+    | "suppressed_muted";
   attempts: number;
   next_attempt_at: string | null;
   last_error: string | null;
@@ -128,4 +134,100 @@ export function useNotifyResume(ws: string | undefined) {
       ),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["alerts", ws] }),
   });
+}
+
+// SiteRecord is something that happened and is no alert.
+export interface SiteRecord {
+  at: string;
+  kind: "new_device" | "moved" | "config_changed" | "restarted";
+  subject: string;
+  device_id?: string;
+  from?: string;
+  to?: string;
+  port_id?: string;
+  text?: string;
+}
+
+export interface AlertHistory {
+  events: AlertEvent[];
+  records: SiteRecord[];
+}
+
+const iso = (s: number) => new Date(s * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+const base = (ws?: string) => `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}`;
+
+// Everything in [from, to] (Unix seconds): the alerts that were open then,
+// and the other records.
+export function useAlertHistory(ws: string | undefined, [from, to]: [number, number]) {
+  return useQuery<AlertHistory>({
+    queryKey: ["alert-history", ws, to - from, from, to],
+    enabled: !!ws && to > from,
+    retry: false,
+    placeholderData: (old, prev) => (prev?.queryKey[1] === ws && prev?.queryKey[2] === to - from ? old : undefined),
+    queryFn: ({ signal }) => api<AlertHistory>("GET", `${base(ws)}/alert-history?start=${iso(from)}&end=${iso(to)}`, undefined, signal),
+  });
+}
+
+export interface Mute {
+  id: string;
+  scope: "all" | "category" | "device" | "alert";
+  value: string;
+  label: string;
+  reason: string;
+  created_at: string;
+  until: string;
+}
+
+export function useMutes(ws: string | undefined) {
+  return useQuery({
+    queryKey: ["alert-mutes", ws],
+    enabled: !!ws,
+    refetchInterval: 15_000,
+    queryFn: async ({ signal }) => (await api<{ mutes: Mute[] }>("GET", `${base(ws)}/alert-mutes`, undefined, signal)).mutes,
+  });
+}
+
+export function useAlertActions(ws: string | undefined) {
+  const qc = useQueryClient();
+  const again = (...keys: string[]) => () => {
+    for (const k of keys) void qc.invalidateQueries({ queryKey: [k, ws] });
+  };
+  return {
+    mute: useMutation({ mutationFn: (m: Pick<Mute, "scope" | "value" | "label" | "reason"> & { minutes: number }) => api<Mute>("POST", `${base(ws)}/alert-mutes`, m), onSuccess: again("alert-mutes") }),
+    unmute: useMutation({ mutationFn: (id: string) => api("DELETE", `${base(ws)}/alert-mutes/${encodeURIComponent(id)}`), onSuccess: again("alert-mutes") }),
+    ack: useMutation({ mutationFn: (a: { id: string; acked: boolean }) => api("PUT", `${base(ws)}/alerts/${encodeURIComponent(a.id)}/ack`, { acked: a.acked }), onSuccess: again("alert-history", "alerts") }),
+  };
+}
+
+// Offline alerts are the ones that say that something did not answer.
+export const isOffline = (e: Pick<AlertEvent, "category" | "detail">) => e.category === "ap_icmp" || e.category === "ap_controller" || (e.category === "infra" && e.detail?.class !== "wan_data");
+
+export interface Lane {
+  subject: string;
+  bars: { from: number; to: number; offline: boolean }[];
+  // Seconds without an answer in the period, overlaps counted once.
+  offline: number;
+}
+
+// lanes: the alerts of a period per device, the longest outage first.
+export function lanes(events: AlertEvent[], [from, to]: [number, number]): Lane[] {
+  const by = new Map<string, Lane>();
+  for (const e of events) {
+    const a = Math.max(from, Date.parse(e.problem_since) / 1000);
+    const b = Math.min(to, e.resolved_at ? Date.parse(e.resolved_at) / 1000 : to);
+    if (!(b >= a)) continue;
+    const l = by.get(e.subject) ?? { subject: e.subject, bars: [], offline: 0 };
+    l.bars.push({ from: a, to: b, offline: isOffline(e) });
+    by.set(e.subject, l);
+  }
+  for (const l of by.values()) {
+    l.bars.sort((x, y) => x.from - y.from);
+    let end = -Infinity;
+    for (const b of l.bars) {
+      if (!b.offline) continue;
+      l.offline += Math.max(0, b.to - Math.max(b.from, end));
+      end = Math.max(end, b.to);
+    }
+  }
+  return [...by.values()].sort((x, y) => y.offline - x.offline || y.bars.length - x.bars.length || x.subject.localeCompare(y.subject, undefined, { numeric: true }));
 }

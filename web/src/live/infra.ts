@@ -108,6 +108,8 @@ export interface Gateway {
   state: string;
   reason?: string;
   rtt_ms: number | null;
+  // The middle of the window's samples.
+  rtt_median_ms?: number | null;
   // Spread of the window's samples, shown as jitter.
   rtt_stddev_ms?: number | null;
   loss: number | null;
@@ -180,6 +182,8 @@ export interface PingResult {
   state: string; // up, degraded, down, unknown, stale, expired
   reason?: string;
   rtt_ms: number | null;
+  // The middle of the window's samples.
+  rtt_median_ms?: number | null;
   // Spread of the window's samples, shown as jitter.
   rtt_stddev_ms?: number | null;
   loss: number | null;
@@ -193,6 +197,8 @@ export interface PingView {
   targets: PingResult[] | null;
   custom_enabled: boolean;
   source_errors: Record<string, string> | null;
+  // Devices added on the Ping page; key is their target while pinged.
+  custom?: { id: string; name: string; key?: string; wall?: boolean }[] | null;
 }
 
 // A firewall or ISP gateway that is pinged by itself and has never answered
@@ -259,6 +265,9 @@ export const DEVICE_GROUPS = ["core", "distribution", "stage", "firewall_vip", "
 // What the reader may not see comes as a token (addr-…, mac-…) in its
 // place: it says nothing to anyone, so it is shown as absent.
 export const dash = (s?: string | null) => (s && !/^(addr-|mac-)+[0-9a-f]{12}$/.test(s) ? s : "—");
+
+// A name somebody typed with such an address in it, without the token.
+export const bare = (name: string) => name.replace(/\s*(addr-|mac-)+[0-9a-f]{12}\b/g, "").trim();
 
 // The group of the APs in the Ping view (internal/ping GroupAP).
 export const AP_GROUP = "ap_icmp";

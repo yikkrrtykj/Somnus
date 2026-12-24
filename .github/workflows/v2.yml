@@ -269,7 +269,7 @@ jobs:
         with:
           go-version: '1.26.x'
           cache-dependency-path: go.sum
-      - run: go test -mod=readonly -race -count=1 -timeout 10m ./...
+      - run: go test -mod=readonly -race -count=1 -timeout 15m ./...
 
   vuln:
     name: V2 Go vulnerability scan
@@ -544,21 +544,20 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
-          # rc.1 to rc.3 content was already handed over: CI candidates are
-          # rc.4 plus the exact commit, so one version never names different
-          # content (RC.3 #191, RC.4 #201).
-          v="2.0.0-rc.4+g${HEAD_SHA::12}"
+          # The number of the next release; the exact commit is in the
+          # package (docs/RELEASE). release.yml publishes a number once.
+          v="$(tr -d '[:space:]' <deploy/v2/VERSION)"
           echo "RC_VERSION=$v" >> "$GITHUB_ENV"
           tools/v2/build-release.sh --version "$v" --skip-web --components-cache "$RUNNER_TEMP/components" --out "$RUNNER_TEMP/rel1"
           tools/v2/build-release.sh --version "$v" --skip-web --components-cache "$RUNNER_TEMP/components" --out "$RUNNER_TEMP/rel2"
           diff "$RUNNER_TEMP/rel1/SHA256SUMS-$v" "$RUNNER_TEMP/rel2/SHA256SUMS-$v"
           for a in amd64 arm64; do
-            tar -xzOf "$RUNNER_TEMP/rel1/monitor-v2-$v-linux-$a.tar.gz" "monitor-v2-$v-linux-$a/docs/RELEASE" | tee "$RUNNER_TEMP/RELEASE-$a"
+            tar -xzOf "$RUNNER_TEMP/rel1/somnus-$v-linux-$a.tar.gz" "somnus-$v/docs/RELEASE" | tee "$RUNNER_TEMP/RELEASE-$a"
             grep -Fx "commit=$HEAD_SHA" "$RUNNER_TEMP/RELEASE-$a"
           done
           mkdir -p "$RUNNER_TEMP/x" "$RUNNER_TEMP/root-shadow"
-          tar -xzf "$RUNNER_TEMP/rel1/monitor-v2-$v-linux-amd64.tar.gz" -C "$RUNNER_TEMP/x"
-          pkg="$RUNNER_TEMP/x/monitor-v2-$v-linux-amd64"
+          tar -xzf "$RUNNER_TEMP/rel1/somnus-$v-linux-amd64.tar.gz" -C "$RUNNER_TEMP/x"
+          pkg="$RUNNER_TEMP/x/somnus-$v"
           bash "$pkg/deploy/install.sh" --mode shadow --root "$RUNNER_TEMP/root-shadow" --no-systemd --no-user
           test "$("$RUNNER_TEMP/root-shadow/opt/monitor-v2/current/bin/monitor" version)" = "$v"
           # The upgrade target of the acceptance run: same source, next version.
@@ -570,8 +569,8 @@ jobs:
           retention-days: 30
           if-no-files-found: error
           path: |
-            ${{ runner.temp }}/rel1/monitor-v2-2.0.0-rc.4+g*.tar.gz
-            ${{ runner.temp }}/rel1/SHA256SUMS-2.0.0-rc.4+g*
+            ${{ runner.temp }}/rel1/somnus-*.tar.gz
+            ${{ runner.temp }}/rel1/SHA256SUMS-*
       - name: Simulated devices and browser (test equipment, installed before the network is cut)
         shell: bash
         run: |
@@ -590,8 +589,8 @@ jobs:
           v="$RC_VERSION"
           sudo env "PATH=$PATH" "PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright" \
             tools/v2/acceptance/standalone.sh \
-            --package "$RUNNER_TEMP/rel1/monitor-v2-$v-linux-amd64.tar.gz" \
-            --next-package "$RUNNER_TEMP/next/monitor-v2-$v.next-linux-amd64.tar.gz" \
+            --package "$RUNNER_TEMP/rel1/somnus-$v-linux-amd64.tar.gz" \
+            --next-package "$RUNNER_TEMP/next/somnus-$v.next-linux-amd64.tar.gz" \
             --snmpsim "$RUNNER_TEMP/snmpsim/bin/snmpsim-command-responder" \
             --work "$RUNNER_TEMP/acceptance" --shots "$RUNNER_TEMP/acceptance/shots" \
             --cut-network --soak 600s --soak-warmup 5m

@@ -1,8 +1,7 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Info } from "lucide-react";
-import { ACCENT, STATE } from "@/lib/palette";
-import { Chart } from "../Chart";
+import { PingChart } from "../PingChart";
 import { fmtMs, fmtPct, fmtTime } from "../format";
 import { setParam, useHashRoute, useTime } from "../time";
 import { Panel } from "../ui";
@@ -21,9 +20,10 @@ import { SignIn } from "@/pages/Login";
 import { DataState } from "./Bigscreen";
 import { AlertsPanel } from "./Alerts";
 import { DHCPPanel, IPerfPanel } from "./DiagTools";
-import { WirelessDevices } from "./WirelessDevices";
+import { WirelessPage } from "./WirelessDevices";
 import { InfraView } from "./Infra";
 import { LogsPanel } from "./Logs";
+import { PortHistory } from "./PortHistory";
 import { SwitchCheckPanel } from "./SwitchCheck";
 
 // Diagnostics: the V1 latency query (team / seat → latency and
@@ -117,18 +117,7 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
         ) : null}
         <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0">
-        <Chart
-          testId="diag-chart"
-          t={flat.t}
-          range={windowOf(hist.data)}
-          unit="ms"
-          height={300}
-          yFloor={50}
-          series={[
-            { label: t("proto.ping.rtt"), color: ACCENT, values: flat.rtt },
-            { label: t("proto.ping.loss"), color: STATE.critical, values: flat.loss.map((x) => (x !== null && x > 0 ? x : null)), bars: true },
-          ]}
-        />
+        <PingChart testId="diag-chart" height={300} yFloor={50} hist={series} window={windowOf(hist.data)} />
         </div>
         <div className="min-w-0">
         {stats ? (
@@ -249,10 +238,12 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
         >
           {body}
         </Panel>
+      ) : tool === "port" ? (
+        <PortHistory ws={ws} />
       ) : tool === "infra" ? (
         <InfraView ws={ws} />
       ) : tool === "wifi" ? (
-        <WirelessDevices ws={ws} />
+        <WirelessPage ws={ws} />
       ) : PRIVATE.has(tool) && signedIn === false ? (
         <SignIn />
       ) : tool === "dhcp" ? (
@@ -299,7 +290,7 @@ function AddressBox({ ip }: { ip: string }) {
   );
 }
 
-const TOOLS = ["latency", "infra", "wifi", "dhcp", "iperf", "logs", "alerts", "check"] as const;
+const TOOLS = ["latency", "port", "infra", "wifi", "dhcp", "iperf", "logs", "alerts", "check"] as const;
 type Tool = (typeof TOOLS)[number];
 // Who holds which address, tests that load the network, and the devices'
 // own logs need an account.

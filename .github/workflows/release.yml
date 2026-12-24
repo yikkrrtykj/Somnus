@@ -63,14 +63,14 @@ jobs:
           gh run download "$SOURCE_RUN" -n "monitor-v2-rc-$SOURCE_SHA" -D in
           (cd in && sha256sum --strict -c SHA256SUMS-*)
           for arch in amd64 arm64; do
-            files=(in/monitor-v2-*-linux-"$arch".tar.gz)
+            files=(in/somnus-*-linux-"$arch".tar.gz)
             [ "${#files[@]}" -eq 1 ]
             mkdir "x-$arch"
             tar -xzf "${files[0]}" -C "x-$arch" --strip-components=1
             (cd "x-$arch" && sha256sum --quiet --strict -c SHA256SUMS)
             grep -Fx "commit=$SOURCE_SHA" "x-$arch/docs/RELEASE"
             version="$(sed -n 's/^version=//p' "x-$arch/docs/RELEASE")"
-            [ "${files[0]}" = "in/monitor-v2-$version-linux-$arch.tar.gz" ]
+            [ "${files[0]}" = "in/somnus-$version-linux-$arch.tar.gz" ]
             # The package must be the repository's own files: no credential of
             # a venue ever goes public with it.
             if grep -rIlE 'BEGIN [A-Z ]*PRIVATE KEY|bot/v2/hook/[0-9A-Za-z-]{16}|cli_[0-9a-z]{12}' "x-$arch"; then
@@ -78,11 +78,17 @@ jobs:
               exit 1
             fi
             grep -q CHANGE_ME_SNMP_COMMUNITY "x-$arch/deploy/standalone/snmp-auth.yml.example"
-            cp "${files[0]}" "out/monitor-v2-linux-$arch.tar.gz"
+            cp "${files[0]}" "out/somnus-linux-$arch.tar.gz"
           done
-          (cd out && sha256sum monitor-v2-linux-*.tar.gz | tee SHA256SUMS)
+          (cd out && sha256sum somnus-linux-*.tar.gz | tee SHA256SUMS)
           # Same bytes as the accepted packages.
           diff <(cut -d' ' -f1 in/SHA256SUMS-* | sort) <(cut -d' ' -f1 out/SHA256SUMS | sort)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          # A server tells releases apart by the number alone.
+          if gh api "repos/$GH_REPO/git/ref/tags/v$version" >/dev/null 2>&1; then
+            echo "::error::v$version 已经发布过，先把 deploy/v2/VERSION 加 1 合进 main"
+            exit 1
+          fi
           echo "VERSION=$version" >>"$GITHUB_ENV"
       - name: Publish
         shell: bash
@@ -94,13 +100,15 @@ jobs:
 
           怎么装看[首页的说明](https://github.com/$GH_REPO#安装)，不用在这里手动下载。
 
-          - \`monitor-v2-linux-amd64.tar.gz\`：普通服务器用这个
-          - \`monitor-v2-linux-arm64.tar.gz\`：ARM 服务器
+          - \`somnus-linux-amd64.tar.gz\`：普通服务器用这个
+          - \`somnus-linux-arm64.tar.gz\`：ARM 服务器
           - \`SHA256SUMS\`：核对下载有没有坏
           - Source code 是源代码，装不了
+
+          代码版本：$SOURCE_SHA
           EOF
           gh release create "$tag" --target "$SOURCE_SHA" --title "Somnus ${VERSION}" --notes-file notes.md --latest \
-            out/monitor-v2-linux-amd64.tar.gz out/monitor-v2-linux-arm64.tar.gz out/SHA256SUMS
+            out/somnus-linux-amd64.tar.gz out/somnus-linux-arm64.tar.gz out/SHA256SUMS
       - name: Download it again without a login
         shell: bash
         run: |
@@ -108,7 +116,7 @@ jobs:
           unset GH_TOKEN
           mkdir anon && cd anon
           url="https://github.com/$GH_REPO/releases/latest/download"
-          for f in SHA256SUMS monitor-v2-linux-amd64.tar.gz monitor-v2-linux-arm64.tar.gz; do
+          for f in SHA256SUMS somnus-linux-amd64.tar.gz somnus-linux-arm64.tar.gz; do
             curl -fsSL --retry 5 --retry-all-errors -O "$url/$f"
           done
           diff SHA256SUMS ../out/SHA256SUMS

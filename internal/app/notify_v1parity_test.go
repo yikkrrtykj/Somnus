@@ -2,6 +2,7 @@ package app
 
 import (
 	"testing"
+	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
@@ -73,8 +74,13 @@ func TestInfraSignalsV1Thresholds(t *testing.T) {
 		WAN:       infra.WANResult{Lines: []infra.WANLine{line("ct", "ok", fp(0.95), fp(0.2)), line("cu", "stale", nil, nil), line("bogus", "ok", fp(6), nil), member}},
 		Resources: []infra.DeviceResources{res("a", fp(75), fp(0.85)), res("b", fp(65), fp(0.75)), res("c", fp(50), fp(0.5))},
 	}}
+	v.Snapshot.WAN.Lines[0].Gateway, v.Snapshot.WAN.Lines[0].In.BPS, v.Snapshot.WAN.Lines[0].Out.BPS = "203.0.113.1", fp(95_000_000), fp(800)
+	links := map[string]string{}
 	got := map[string]notify.Status{}
-	for _, s := range infraSignals(v) {
+	for _, s := range infraSignals(v, map[string]string{"203.0.113.1": "infra:gw", "cu": "infra:named"}) {
+		if s.Category == notify.CategoryISPBandwidth {
+			links[s.Key] = s.Line + " " + s.Detail[notify.DetailRate]
+		}
 		got[s.Key] = s.Status
 	}
 	want := map[string]notify.Status{
@@ -88,12 +94,15 @@ func TestInfraSignalsV1Thresholds(t *testing.T) {
 			t.Fatalf("%s: got %q want %q (all %v)", k, got[k], w, got)
 		}
 	}
+	if links["isp_bandwidth:ct:in"] != "infra:gw 95.0 Mbps" || links["isp_bandwidth:ct:out"] != "infra:gw 800 bps" || links["isp_bandwidth:cu:in"] != "infra:named " {
+		t.Fatalf("lines and rates: %q", links)
+	}
 	if _, ok := got["wan_data:m"]; ok {
 		t.Fatal("an HA member view must not alert")
 	}
 	// An expired domain never alerts or recovers.
 	v.ExpiredDomains = []string{"wan", "resource"}
-	for _, s := range infraSignals(v) {
+	for _, s := range infraSignals(v, nil) {
 		if s.Status != notify.StatusUnknown {
 			t.Fatalf("expired domain produced %s for %s", s.Status, s.Key)
 		}
@@ -113,6 +122,9 @@ func TestChannelV1TimingAndOverride(t *testing.T) {
 	}
 	agg.Notifications.Feishu.SustainSeconds, agg.Basics.Timezone = 30, "Asia/Tbilisi"
 	ch, _ = channelOf(agg, "ws", nil)
+	if c := ch.Rules.Classes[notify.ClassAPController]; c.Sustain != 2*time.Minute || c.Recover != 10*time.Second {
+		t.Fatalf("the controller waits two minutes whatever the page says: %+v", c)
+	}
 	if ch.Rules.Classes[notify.ClassDevice].Sustain.Seconds() != 30 || ch.Rules.Classes[notify.ClassCPU].Sustain.Seconds() != 300 || ch.Timezone != "Asia/Tbilisi" {
 		t.Fatalf("override must apply to Ping classes only: %+v", ch.Rules.Classes)
 	}

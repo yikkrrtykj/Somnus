@@ -1,0 +1,102 @@
+name: Upgrade from the published release
+
+# The upgrade a venue will really do: the package it runs (the published
+# release, downloaded unchanged and checked against its recorded sum) is
+# installed on this blank runner with the real systemd units, upgraded to the
+# package built from the exact head commit, and rolled back. Same acceptance
+# driver as the release job (tools/v2/acceptance). Not one of the gates; run
+# it before a release, or change the release below in a pull request.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/upgrade-from-release.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upgrade-from-release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OLD_TAG: "v2.0.0-rc.4%2Bgfe90b5af9c80"
+  OLD_FILE: "monitor-v2-linux-amd64.tar.gz"
+  OLD_SHA256: "def578208430fbe4d18fc1477166632ff2ad255fa8eac640cb9326639aba8801"
+
+jobs:
+  upgrade:
+    name: Published release to this commit, and back (real systemd)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.26.x'
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: The published release, unchanged
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/old.tar.gz" "https://github.com/${GITHUB_REPOSITORY}/releases/download/${OLD_TAG}/${OLD_FILE}"
+          echo "${OLD_SHA256}  $RUNNER_TEMP/old.tar.gz" | sha256sum -c -
+      - name: The package of the exact head commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          (cd web && npm ci --no-audit --no-fund && npx vite build)
+          tools/v2/build-release.sh --skip-web --arch amd64 --components-cache "$RUNNER_TEMP/components" --out "$RUNNER_TEMP/new"
+          echo "NEW_VERSION=$(tr -d '[:space:]' <deploy/v2/VERSION)" >>"$GITHUB_ENV"
+      - name: Simulated devices and browser (test equipment, installed before the network is cut)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q snmpd snmp iptables
+          sudo systemctl stop snmpd || true
+          sudo systemctl disable snmpd || true
+          python3 -m venv "$RUNNER_TEMP/snmpsim"
+          "$RUNNER_TEMP/snmpsim/bin/pip" install -q snmpsim==1.1.7
+          cd web && npx playwright install --with-deps chromium
+      - name: Blank machine with the published release, upgrade, roll back (offline)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo env "PATH=$PATH" "PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright" \
+            tools/v2/acceptance/standalone.sh \
+            --package "$RUNNER_TEMP/old.tar.gz" \
+            --next-package "$RUNNER_TEMP/new/somnus-${NEW_VERSION}-linux-amd64.tar.gz" \
+            --snmpsim "$RUNNER_TEMP/snmpsim/bin/snmpsim-command-responder" \
+            --work "$RUNNER_TEMP/acceptance" --shots "$RUNNER_TEMP/acceptance/shots" \
+            --cut-network --soak 180s --soak-warmup 3m
+          grep -F '"check":"acceptance.complete","ok":true' "$RUNNER_TEMP/acceptance/report.jsonl"
+          grep -F '"check":"upgrade.real_systemd","ok":true' "$RUNNER_TEMP/acceptance/report.jsonl" | grep -F -- "-> ${NEW_VERSION}"
+          if grep -F '"ok":false' "$RUNNER_TEMP/acceptance/report.jsonl"; then exit 1; fi
+      - name: Make the evidence readable (written as root)
+        if: always()
+        run: sudo chmod -R a+rX "$RUNNER_TEMP/acceptance" || true
+      - name: Upload the upgrade evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: upgrade-from-release-${{ env.HEAD_SHA }}
+          retention-days: 30
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/new/SHA256SUMS-*
+            ${{ runner.temp }}/acceptance/report.jsonl
+            ${{ runner.temp }}/acceptance/*.log
+            ${{ runner.temp }}/acceptance/soak/report.json

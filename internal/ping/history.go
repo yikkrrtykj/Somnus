@@ -138,7 +138,12 @@ type Bucket struct {
 	RTTMinMs       *float64 `json:"rtt_min_ms"`
 	RTTMaxMs       *float64 `json:"rtt_max_ms"`
 	RTTAvgMs       *float64 `json:"rtt_avg_ms"`
-	rttSum         float64
+	// The median and the tenths around it: where the answers lie, which a
+	// few slow ones do not move as they move the mean.
+	RTTMedianMs *float64 `json:"rtt_median_ms"`
+	RTTP10Ms    *float64 `json:"rtt_p10_ms"`
+	RTTP90Ms    *float64 `json:"rtt_p90_ms"`
+	rttSum      float64
 }
 
 // HistorySegment is the history of one probed address: for a custom DNS
@@ -1337,12 +1342,9 @@ func (h *Historian) aggregateRaw(ctx context.Context, m string, w Window, step, 
 	}
 	ranges := buildBuckets(w.From, w.To, step)
 	out := make([]Bucket, len(ranges))
-	minRTT := make([]float64, len(ranges))
-	maxRTT := make([]float64, len(ranges))
+	rtts := make([][]float64, len(ranges))
 	for i, rg := range ranges {
 		out[i] = Bucket{From: timefmt.Format(rg.from), To: timefmt.Format(rg.to)}
-		minRTT[i] = math.Inf(1)
-		maxRTT[i] = math.Inf(-1)
 	}
 	chunkDur := time.Duration(maxAggChunkProbes) * interval
 	if chunkDur < time.Minute {
@@ -1442,12 +1444,7 @@ func (h *Historian) aggregateRaw(ctx context.Context, m string, w Window, step, 
 				} else if r, ok := a.rttMs(); ok {
 					b.RTTSamples++
 					b.rttSum += r
-					if r < minRTT[bi] {
-						minRTT[bi] = r
-					}
-					if r > maxRTT[bi] {
-						maxRTT[bi] = r
-					}
+					rtts[bi] = append(rtts[bi], r)
 				}
 			} else {
 				b.ScrapeFailures++
@@ -1458,8 +1455,10 @@ func (h *Historian) aggregateRaw(ctx context.Context, m string, w Window, step, 
 	for i := range out {
 		b := &out[i]
 		if b.RTTSamples > 0 {
-			b.RTTMinMs = fptr(minRTT[i])
-			b.RTTMaxMs = fptr(maxRTT[i])
+			v := rtts[i]
+			sort.Float64s(v)
+			b.RTTMinMs, b.RTTMaxMs = fptr(v[0]), fptr(v[len(v)-1])
+			b.RTTMedianMs, b.RTTP10Ms, b.RTTP90Ms = fptr(percentile(v, 0.5)), fptr(percentile(v, 0.1)), fptr(percentile(v, 0.9))
 			b.RTTAvgMs = fptr(b.rttSum / float64(b.RTTSamples))
 		}
 	}

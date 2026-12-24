@@ -68,7 +68,7 @@ func (a *App) wirelessDevices(ws string) httpapi.WirelessView {
 			on = on && (s.IP == "" || s.IP == d.Address)
 			x.Connected = &on
 			if on {
-				x.SetStation(s.Name, s.AP, s.SSID, s.Signal)
+				x.SetStation(s.Name, s.AP, s.SSID, s.Band, s.Signal)
 			}
 		}
 		listed[d.Address+" "+d.MAC] = true
@@ -82,7 +82,7 @@ func (a *App) wirelessDevices(ws string) httpapi.WirelessView {
 		on := true
 		x := httpapi.WirelessDevice{Connected: &on}
 		x.Address, x.MAC, x.State = ip.String(), s.MAC, "unknown"
-		x.SetStation(s.Name, s.AP, s.SSID, s.Signal)
+		x.SetStation(s.Name, s.AP, s.SSID, s.Band, s.Signal)
 		out.Devices = append(out.Devices, x)
 	}
 	sort.Slice(out.Devices, func(i, j int) bool {

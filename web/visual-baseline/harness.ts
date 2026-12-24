@@ -51,6 +51,11 @@ function vbFixture(): string {
         { class: "stack_member", slot: "2", serial: "FOCDEMO0011", model: "C9300-48P", role: "standby" },
       ];
       d.observation.complete_components = true;
+      // The gateways of the business VLANs stand on the core.
+      d.observation.interfaces = [
+        ...(d.observation.interfaces as { name: string }[]).filter((i) => !/^Vlan/.test(i.name)),
+        ...MANY_VLANS.map((v) => ({ if_index: v.vlan, name: `Vlan${v.vlan}`, if_type: 53 })),
+      ];
     }
   }
   // The two HA units, so their sysHAStatus binds to a device (B2-R01).
@@ -233,6 +238,18 @@ export const DEVICE_TARGETS = [
   { job: "infra-srv-ping", address: "192.0.2.60", name: "log-server" },
 ];
 
+export const BUSINESS_VLANS = [
+  { name: "选手", purpose: "player", target: "192.0.2.1", vlan: 10 },
+  { name: "制作", purpose: "production", target: "192.0.2.1", vlan: 20 },
+  { name: "OB", purpose: "ob", target: "192.0.2.1", vlan: 30 },
+  { name: "媒体", purpose: "media", target: "192.0.2.1", vlan: 40 },
+];
+// More of them, for the layout by number.
+export const MANY_VLANS = [
+  ...BUSINESS_VLANS,
+  ...["裁判", "解说", "直播推流", "回放", "灯光", "音频", "大屏", "嘉宾", "票务", "安保", "办公", "访客 WiFi", "赞助商", "化妆间", "仓库", "餐饮", "打印", "监控", "运维", "备用"].map((name, i) => ({ name, purpose: "other", target: "192.0.2.1", vlan: 50 + 10 * i })),
+];
+
 export const INFRA = {
   isp: {
     lines: [
@@ -292,4 +309,23 @@ export async function applyDhcp(sess: Session, kind: DhcpKind, hostKey?: string,
       };
     c.diagnostics = diag;
   });
+}
+
+// The outside address of each line, and three DNS servers added on the Ping
+// page with the first one on the infrastructure screen; they stay for the
+// tests after it.
+export async function applyWayOut(sess: Session): Promise<void> {
+  await applyConfig(sess, (c) => {
+    const infra = structuredClone(c.infra ?? {}) as { isp: { lines: Json[] } };
+    infra.isp.lines.forEach((l, i) => (l.wan_ip = ["203.0.113.2", "203.0.113.10"][i]));
+    c.infra = infra;
+  });
+  for (const addr of ["8.8.8.8", "1.1.1.1", "9.9.9.9"]) {
+    const t = await call("POST", "/api/v2/workspaces/demo/ping/custom", sess, { name: `DNS ${addr}`, group: "Other", kind: "ipv4", address: addr, wall: addr === "8.8.8.8" }).catch((e: Error) => {
+      if (e.message.includes("custom_ping_duplicate_target")) return null;
+      throw e;
+    });
+    if (!t) continue;
+    await fetch(`http://127.0.0.1:${VB_PROM_PORT}/__vb/custom`, { method: "POST", body: JSON.stringify({ addr, id: t.id }) });
+  }
 }

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { INK, STATE } from "@/lib/palette";
+import type { Smoke } from "@/live/history";
 import { bitScale } from "./format";
 import { useTime } from "./time";
 import { useScale } from "./scale";
@@ -13,15 +14,21 @@ import { useScale } from "./scale";
 // charts of one page share the cursor; a compact one, of which a page has
 // many, answers only for itself.
 
-export type Unit = "bps" | "ms" | "pct" | "ratio";
+// count: whole things per point (packets, devices); its bars stand on the
+// value axis.
+export type Unit = "bps" | "ms" | "pct" | "ratio" | "count";
 
 export interface ChartSeries {
   label: string;
   color: string;
   values: (number | null)[];
-  // bars: drawn as pulses (e.g. loss) on a 0..1 scale on the right.
+  // bars: drawn as pulses (e.g. loss) on a 0..1 scale on the right; with
+  // the unit count, on the value axis.
   bars?: boolean;
   dash?: boolean;
+  // The line is a median: where the other values of each step (seconds) lay,
+  // drawn faint behind it (live/history.ts smoke).
+  smoke?: Pick<Smoke, "step" | "lo" | "hi" | "p10" | "p90">;
 }
 
 const SYNC = "monitor-v2";
@@ -34,6 +41,7 @@ function axisValues(unit: Unit) {
     }
     if (unit === "ms") return splits.map((v) => `${+v.toFixed(1)} ms`);
     if (unit === "pct") return splits.map((v) => `${+v.toFixed(0)}%`);
+    if (unit === "count") return splits.map((v) => (Number.isInteger(v) ? v.toLocaleString("en-US") : ""));
     return splits.map((v) => `${+(v * 100).toFixed(0)}%`);
   };
 }
@@ -51,11 +59,13 @@ export function Chart({
   yFloor,
   yAxis,
   axisFont,
+  tight,
   yMax,
   thresholds,
   lossAt,
   missingAt,
   tooltip = compact,
+  bands,
 }: {
   t: number[];
   series: ChartSeries[];
@@ -80,6 +90,8 @@ export function Chart({
   // axisFont: the size of that axis' labels in px, before the display scale
   // (default: follows the window width).
   axisFont?: number;
+  // tight: a low chart that uses its whole height.
+  tight?: boolean;
   // UI-R2 (O1): yMax fixes the value axis top (the event's shared ladder
   // step). Values above it are clipped and marked: a ▲ at the top with the
   // real value at the peak of each run over the top.
@@ -93,6 +105,8 @@ export function Chart({
   // The values under the cursor in a tooltip (a large chart has them in its
   // legend).
   tooltip?: boolean;
+  // Periods to point out, shaded.
+  bands?: [number, number][];
 }) {
   const { t: tr, i18n } = useTranslation();
   const time = useTime();
@@ -108,19 +122,24 @@ export function Chart({
   rangeRef.current = range;
   const yMaxRef = useRef(yMax);
   yMaxRef.current = yMax;
-  const marksRef = useRef({ thresholds, lossAt, missingAt });
-  marksRef.current = { thresholds, lossAt, missingAt };
+  const marksRef = useRef({ thresholds, lossAt, missingAt, bands });
+  marksRef.current = { thresholds, lossAt, missingAt, bands };
+  const smokeRef = useRef(series);
+  smokeRef.current = series;
   const tip = useRef<HTMLDivElement>(null);
-  const shape = `${series.map((s) => `${s.label}|${s.bars ? 1 : 0}`).join(",")}|${unit}|${compact ? 1 : 0}|${height}|${i18n.language}|${yFloor ?? ""}|${yAxis ? 1 : 0}|${axisFont ?? ""}|${k}|${tooltip ? 1 : 0}|${yMax === undefined ? 0 : 1}`;
+  const shape = `${series.map((s) => `${s.label}|${s.bars ? 1 : 0}`).join(",")}|${unit}|${compact ? 1 : 0}|${height}|${i18n.language}|${yFloor ?? ""}|${yAxis ? 1 : 0}|${axisFont ?? ""}|${tight ? 1 : 0}|${k}|${tooltip ? 1 : 0}|${yMax === undefined ? 0 : 1}`;
 
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const hasBars = series.some((s) => s.bars);
+    const onLoss = (s: ChartSeries) => !!s.bars && unit !== "count";
+    const hasBars = series.some(onLoss);
     const axisPx = axisFont ? Math.round(axisFont * k) : Math.round(Math.min(28, Math.max(10, window.innerWidth * 0.0055)));
     const opts: uPlot.Options = {
       width: Math.max(el.clientWidth, 120),
       height,
+      // No more room above and below than half a label needs.
+      ...(tight ? { padding: [Math.ceil(axisPx * 0.6), null, Math.ceil(axisPx * 0.6), null] as uPlot.Padding } : {}),
       legend: { show: !compact },
       cursor: {
         sync: compact ? undefined : { key: SYNC, setSeries: false },
@@ -131,7 +150,7 @@ export function Chart({
       scales: {
         // A short extent (one sample) still gets a readable minute axis.
         x: { time: true, range: (_u, min, max) => rangeRef.current ?? (max - min < 60 ? [max - 60, max] : [min, max]) },
-        y: { range: (_u, min, max) => (yMaxRef.current !== undefined ? [0, yMaxRef.current] : [Math.min(0, min ?? 0), Math.max(max ?? 1, yFloor ?? (unit === "ms" ? 10 : 1)) * 1.1]) },
+        y: { range: (_u, min, max) => (yMaxRef.current !== undefined ? [0, yMaxRef.current] : [Math.min(0, min ?? 0), Math.max(max ?? 1, top(smokeRef.current), yFloor ?? (unit === "ms" ? 10 : unit === "count" ? 4 : 1)) * 1.1]) },
         loss: { range: [0, 1] },
       },
       axes: [
@@ -157,7 +176,7 @@ export function Chart({
               // than the short label width, so a label is never cut.
               size: (_u: uPlot, values: string[] | null) => Math.max(axisPx * 4.6, Math.ceil(Math.max(0, ...(values ?? []).map((v) => String(v).length)) * axisPx * 0.62) + 6),
               gap: 2,
-              space: axisPx * 2.4,
+              space: axisPx * (tight && height < 110 ? 1.6 : 2.4),
               values: axisValues(unit),
             }
           : {
@@ -169,23 +188,26 @@ export function Chart({
               show: !compact,
               values: axisValues(unit),
             },
-        ...(hasBars && !compact ? [{ scale: "loss", side: 1 as const, stroke: INK.quiet, grid: { show: false }, font: `${Math.round(11 * k)}px system-ui`, size: Math.round(44 * k), values: axisValues("ratio") }] : []),
+        ...(hasBars && !compact && unit !== "ratio" ? [{ scale: "loss", side: 1 as const, stroke: INK.quiet, grid: { show: false }, font: `${Math.round(11 * k)}px system-ui`, size: Math.round(44 * k), values: axisValues("ratio") }] : []),
       ],
       series: [
-        { value: (_u, v) => (v === null ? "—" : new Date(v * 1000).toLocaleTimeString(i18n.language, { hour12: false })) },
-        ...series.map((s) => ({
+        { label: tr("proto.chart.time"), value: (_u, v) => (v === null ? "—" : new Date(v * 1000).toLocaleTimeString(i18n.language, { hour12: false })) },
+        ...series.map((s, si) => ({
           label: s.label,
           stroke: s.color,
           width: (compact ? 1.25 : 1.5) * k,
-          scale: s.bars ? "loss" : "y",
+          scale: onLoss(s) ? "loss" : "y",
           dash: s.dash ? [4, 3] : undefined,
           spanGaps: false,
           fill: s.bars ? `${s.color}AA` : undefined,
           paths: s.bars ? uPlot.paths.bars?.({ size: [0.9, 6] }) : undefined,
           points: { show: false },
-          value: (_u: uPlot, v: number | null) => {
+          value: (_u: uPlot, v: number | null, _s: number, i: number | null) => {
             if (v === null || v === undefined) return "—";
-            if (s.bars) return `${(v * 100).toFixed(0)}%`;
+            const spread = i === null ? "" : spreadOf(smokeRef.current[si], i);
+            if (spread) return `${v.toFixed(1)} ms（${spread}）`;
+            if (onLoss(s)) return `${(v * 100).toFixed(0)}%`;
+            if (unit === "count") return v.toLocaleString("en-US");
             if (unit === "bps") {
               const { div, unit: u } = bitScale(Math.abs(v));
               return `${(v / div).toFixed(2)} ${u}`;
@@ -195,6 +217,7 @@ export function Chart({
         })),
       ],
       hooks: {
+        drawAxes: [(u) => drawSmoke(u, smokeRef.current)],
         draw: [(u) => drawMarks(u, marksRef.current, yMaxRef.current, series, k)],
         setCursor: [
           (u) => {
@@ -209,8 +232,9 @@ export function Chart({
             const rows = series
               .map((s, j) => {
                 const v = u.data[j + 1]?.[i];
-                const txt = v === null || v === undefined ? "—" : s.bars ? `${(v * 100).toFixed(0)}%` : unit === "ms" ? `${v.toFixed(1)} ms` : unit === "bps" ? (() => { const b = bitScale(Math.abs(v)); return `${(v / b.div).toFixed(2)} ${b.unit}`; })() : `${v.toFixed(1)}%`;
-                return `<div><span style="color:${s.color}">■</span> ${escapeHtml(s.label)} <b>${txt}</b></div>`;
+                const txt = v === null || v === undefined ? "—" : onLoss(s) ? `${(v * 100).toFixed(0)}%` : unit === "count" ? v.toLocaleString("en-US") : unit === "ms" ? `${v.toFixed(1)} ms` : unit === "bps" ? (() => { const b = bitScale(Math.abs(v)); return `${(v / b.div).toFixed(2)} ${b.unit}`; })() : `${v.toFixed(1)}%`;
+                const spread = spreadOf(smokeRef.current[j], i);
+                return `<div><span style="color:${s.color}">■</span> ${escapeHtml(s.label)} <b>${txt}</b></div>${spread ? `<div style="color:${INK.quiet}">${escapeHtml(spread)}</div>` : ""}`;
               })
               .join("");
             const m = marksRef.current;
@@ -236,6 +260,11 @@ export function Chart({
         ],
       },
     };
+    // The lowest and the highest value of the step under the cursor.
+    function spreadOf(s: ChartSeries | undefined, i: number): string {
+      const [lo, hi] = [s?.smoke?.lo[i], s?.smoke?.hi[i]];
+      return typeof lo === "number" && typeof hi === "number" ? tr("proto.chart.spread", { lo: lo.toFixed(1), hi: `${hi.toFixed(1)} ms` }) : "";
+    }
     const u = new uPlot(opts, [t, ...series.map((s) => s.values)] as uPlot.AlignedData, el);
     plot.current = u;
     const ro = new ResizeObserver(() => {
@@ -254,7 +283,7 @@ export function Chart({
 
   useEffect(() => {
     plot.current?.setData([t, ...series.map((s) => s.values)] as uPlot.AlignedData);
-  }, [t, series, yMax, lossAt, missingAt]);
+  }, [t, series, yMax, lossAt, missingAt, bands]);
 
   return (
     <div className="relative min-w-0" data-testid={testId} data-failed={failed ? "true" : "false"}>
@@ -269,6 +298,48 @@ export function Chart({
   );
 }
 
+// The highest value of the smoke: it always fits on the axis.
+const top = (series: ChartSeries[]) => {
+  let max = 0;
+  for (const s of series) for (const v of s.smoke?.hi ?? []) if (v !== null && v > max) max = v;
+  return max;
+};
+
+// The smoke of each line: every answer of the step faint, eight of ten
+// stronger. Drawn under the lines, on the axes.
+function drawSmoke(u: uPlot, series: ChartSeries[]) {
+  const { left, top: y0, width, height } = u.bbox;
+  const shown = series.filter((s) => s.smoke?.step);
+  if (!shown.length) return;
+  const ctx = u.ctx;
+  const dpr = devicePixelRatio || 1;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(left, y0, width, height);
+  ctx.clip();
+  const xs = u.data[0];
+  for (const s of shown) {
+    if (u.series[series.indexOf(s) + 1]?.show === false) continue;
+    const k = s.smoke!;
+    ctx.fillStyle = s.color;
+    for (const [lo, hi, alpha] of [
+      [k.lo, k.hi, shown.length > 1 ? 0.18 : 0.3],
+      [k.p10, k.p90, shown.length > 1 ? 0.15 : 0.25],
+    ] as const) {
+      ctx.globalAlpha = alpha;
+      for (let i = 0; i < xs.length; i++) {
+        const [a, b, x] = [lo[i], hi[i], xs[i]];
+        if (typeof a !== "number" || typeof b !== "number" || x === undefined) continue;
+        const x0 = Math.round(u.valToPos(x - k.step / 2, "x", true));
+        const x1 = Math.max(x0 + dpr, Math.round(u.valToPos(x + k.step / 2, "x", true)));
+        const yb = u.valToPos(b, "y", true);
+        ctx.fillRect(x0, yb, x1 - x0, Math.max(dpr, u.valToPos(a, "y", true) - yb));
+      }
+    }
+  }
+  ctx.restore();
+}
+
 function escapeHtml(x: string): string {
   return x.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 }
@@ -277,7 +348,7 @@ function escapeHtml(x: string): string {
 // drawn over the plot (canvas pixels).
 function drawMarks(
   u: uPlot,
-  m: { thresholds?: { value: number; color: string }[]; lossAt?: boolean[]; missingAt?: boolean[] },
+  m: { thresholds?: { value: number; color: string }[]; lossAt?: boolean[]; missingAt?: boolean[]; bands?: [number, number][] },
   yMax: number | undefined,
   series: ChartSeries[],
   k: number,
@@ -286,6 +357,13 @@ function drawMarks(
   const { left, top, width, height } = u.bbox;
   const dpr = devicePixelRatio || 1;
   ctx.save();
+  for (const [a, b] of m.bands ?? []) {
+    const x0 = Math.max(left, u.valToPos(a, "x", true));
+    const x1 = Math.min(left + width, u.valToPos(b, "x", true));
+    if (x1 <= x0) continue;
+    ctx.fillStyle = `${STATE.critical}1F`;
+    ctx.fillRect(x0, top, Math.max(x1 - x0, 2 * dpr), height);
+  }
   for (const th of m.thresholds ?? []) {
     if (yMax !== undefined && th.value > yMax) continue;
     const y = Math.round(u.valToPos(th.value, "y", true)) + 0.5;
@@ -315,6 +393,17 @@ function drawMarks(
       ctx.fillRect(x - Math.max(dpr, half * 0.8), top + height - band, Math.max(2 * dpr, half * 1.6), band);
     }
   }
+  // One lost probe of thirty is a bar of nothing: every loss is seen.
+  series.forEach((s, j) => {
+    if (!s.bars || !u.series[j + 1]?.show || u.series[j + 1]?.scale !== "loss") return;
+    ctx.fillStyle = s.color;
+    const least = Math.max(5 * dpr, height * 0.12);
+    (u.data[j + 1] ?? []).forEach((v, i) => {
+      if (!v || u.valToPos(0, "loss", true) - u.valToPos(v, "loss", true) >= least) return;
+      const w = Math.max(2 * dpr, Math.min(6 * dpr, half * 1.8));
+      ctx.fillRect(u.valToPos(xs[i] ?? 0, "x", true) - w / 2, top + height - least, w, least);
+    });
+  });
   if (yMax !== undefined) {
     ctx.font = `${Math.round(10 * k * dpr)}px system-ui`;
     ctx.textBaseline = "top";

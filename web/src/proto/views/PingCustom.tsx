@@ -17,13 +17,44 @@ export interface CustomRow {
   name: string;
   kind: string;
   address: string;
+  // How it is asked: icmp, tcp (port), http or https (port, path).
+  probe?: string;
+  port?: number;
+  path?: string;
   enabled: boolean;
+  // Shown on the infrastructure screen; one at most.
+  wall?: boolean;
   revision: number;
   private_cidrs?: string[] | null;
   dns_status?: string;
   dns_error?: string;
   // The probing target (absent: not probed now).
   key?: string;
+}
+
+type Mode = "icmp" | "tcp" | "http";
+const modeOf = (r?: CustomRow): Mode => (r?.probe === "tcp" ? "tcp" : r?.probe === "http" || r?.probe === "https" ? "http" : "icmp");
+export const isService = (r?: CustomRow) => modeOf(r) !== "icmp";
+
+const urlOf = (r: CustomRow, host = r.address) => `${r.probe}://${host}${r.port === (r.probe === "https" ? 443 : 80) ? "" : `:${r.port}`}${r.path === "/" ? "" : (r.path ?? "")}`;
+
+// What is asked, as it is written: an address, "10.0.0.5 TCP 1935" or a URL.
+export const askedOf = (r: CustomRow) => {
+  const at = dash(r.address);
+  return modeOf(r) === "http" ? urlOf(r, at) : modeOf(r) === "tcp" ? `${at} TCP ${r.port}` : at;
+};
+
+// readURL takes a web address apart; http when it names no scheme. The path
+// is shown to everybody, so an address with a query is refused.
+export function readURL(text: string): { host: string; check: { probe: "http" | "https"; port: number; path: string } } | null {
+  try {
+    const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`);
+    if ((u.protocol !== "http:" && u.protocol !== "https:") || !u.hostname || u.username || u.password || u.search || u.hash) return null;
+    const probe = u.protocol === "https:" ? "https" : "http";
+    return { host: u.hostname, check: { probe, port: Number(u.port) || (probe === "https" ? 443 : 80), path: u.pathname || "/" } };
+  } catch {
+    return null;
+  }
 }
 
 // Every private range (the server accepts no other).
@@ -49,8 +80,11 @@ export function CustomForm({ ws, row: opened, onClose }: { ws: string; row?: Cus
     };
   }, []);
   const [name, setName] = useState(row?.name ?? "");
-  const [address, setAddress] = useState(row?.address ?? "");
+  const [mode, setMode] = useState<Mode>(modeOf(row));
+  const [address, setAddress] = useState(row ? (modeOf(row) === "http" ? urlOf(row) : row.address) : "");
+  const [port, setPort] = useState(modeOf(row) === "tcp" ? String(row?.port ?? "") : "");
   const [inside, setInside] = useState(!!row?.private_cidrs?.length);
+  const [wall, setWall] = useState(!!row?.wall);
   const [busy, setBusy] = useState(false);
   const [asked, setAsked] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -66,19 +100,23 @@ export function CustomForm({ ws, row: opened, onClose }: { ws: string; row?: Cus
       setBusy(false);
     }
   };
+  // What would be asked; null while it is not complete.
+  const typed = address.trim();
+  const target = mode === "http" ? (typed ? readURL(typed) : null) : mode === "tcp" ? (typed && /^\d{1,5}$/.test(port) && Number(port) >= 1 && Number(port) <= 65535 ? { host: typed, check: { probe: "tcp", port: Number(port), path: "" } } : null) : typed ? { host: typed, check: { probe: "icmp", port: 0, path: "" } } : null;
   const save = (e: FormEvent) => {
     e.preventDefault();
     const n = name.trim();
-    const a = address.trim();
+    if (!target) return;
+    const { host: a, check } = target;
     const dns = !isAddress(a);
     // A domain name may only lead to an internal address when that was ticked.
-    const endpoint = { kind: dns ? "dns" : "ipv4", address: a, ...(dns ? { private_cidrs: inside ? PRIVATE : [] } : {}) };
-    const same = a === row?.address && (!dns || inside === !!row?.private_cidrs?.length);
+    const endpoint = { kind: dns ? "dns" : "ipv4", address: a, check, ...(dns ? { private_cidrs: inside ? PRIVATE : [] } : {}) };
+    const same = a === row?.address && check.probe === (row?.probe ?? "icmp") && check.port === (row?.port ?? 0) && check.path === (row?.path ?? "") && (!dns || inside === !!row?.private_cidrs?.length);
     void send(() =>
       row
         ? // A new address starts a new curve, so it is sent only when it changed.
-          api("PATCH", `${base}/${row.id}`, { expected_revision: row.revision, change: { name: n, enabled: true, ...(same ? {} : endpoint) } })
-        : api("POST", base, { name: n, group: "Other", ...endpoint }),
+          api("PATCH", `${base}/${row.id}`, { expected_revision: row.revision, change: { name: n, enabled: true, ...(wall === !!row.wall ? {} : { wall }), ...(same ? {} : endpoint) } })
+        : api("POST", base, { name: n, group: "Other", ...endpoint, ...(wall ? { wall } : {}) }),
     );
   };
   const input = "h-9 w-full min-w-0 rounded border border-bg-3 bg-bg-0 px-2 text-sm text-slate-100 disabled:opacity-60";
@@ -90,11 +128,27 @@ export function CustomForm({ ws, row: opened, onClose }: { ws: string; row?: Cus
           <span className="block pb-1 text-xs text-slate-400">{t("proto.ping.add.name")}</span>
           <input className={input} value={name} disabled={busy} autoFocus maxLength={80} onChange={(e) => setName(e.target.value)} data-testid="ping-custom-name" />
         </label>
+        <label className="w-full sm:w-32">
+          <span className="block pb-1 text-xs text-slate-400">{t("proto.ping.add.check")}</span>
+          <select className={input} value={mode} disabled={busy} onChange={(e) => setMode(e.target.value as Mode)} data-testid="ping-custom-check">
+            {(["icmp", "tcp", "http"] as const).map((m) => (
+              <option key={m} value={m}>
+                {t(`proto.ping.add.mode.${m}`)}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="w-full sm:w-64">
-          <span className="block pb-1 text-xs text-slate-400">{t("proto.ping.add.address")}</span>
+          <span className="block pb-1 text-xs text-slate-400">{t(mode === "http" ? "proto.ping.add.url" : "proto.ping.add.address")}</span>
           <input className={input} value={address} disabled={busy} maxLength={253} spellCheck={false} autoCapitalize="none" onChange={(e) => setAddress(e.target.value)} data-testid="ping-custom-address" />
         </label>
-        <button type="submit" className="inline-flex h-9 items-center rounded bg-sky-600 px-4 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-50" disabled={busy || !name.trim() || !address.trim()} data-testid="ping-custom-save">
+        {mode === "tcp" ? (
+          <label className="w-full sm:w-24">
+            <span className="block pb-1 text-xs text-slate-400">{t("proto.ping.add.port")}</span>
+            <input className={input} value={port} disabled={busy} maxLength={5} inputMode="numeric" onChange={(e) => setPort(e.target.value.trim())} data-testid="ping-custom-port" />
+          </label>
+        ) : null}
+        <button type="submit" className="inline-flex h-9 items-center rounded bg-sky-600 px-4 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-50" disabled={busy || !name.trim() || !target} data-testid="ping-custom-save">
           {t(row && !row.enabled ? "proto.ping.add.enable" : "proto.ping.add.save")}
         </button>
         <button type="button" className={btn} disabled={busy} onClick={onClose} data-testid="ping-custom-cancel">
@@ -113,12 +167,17 @@ export function CustomForm({ ws, row: opened, onClose }: { ws: string; row?: Cus
           </button>
         ) : null}
       </div>
-      {address.trim() && !isAddress(address.trim()) ? (
+      {mode === "http" && typed && !target ? <p className="mt-2 text-xs text-state-degraded">{t("proto.ping.add.badUrl")}</p> : null}
+      {target && !isAddress(target.host) ? (
         <label className="mt-2 flex w-fit cursor-pointer items-center gap-2 text-xs text-slate-300">
           <input type="checkbox" checked={inside} disabled={busy} onChange={(e) => setInside(e.target.checked)} data-testid="ping-custom-inside" />
           {t("proto.ping.add.inside")}
         </label>
       ) : null}
+      <label className="mt-2 flex w-fit cursor-pointer items-center gap-2 text-xs text-slate-300">
+        <input type="checkbox" checked={wall} disabled={busy} onChange={(e) => setWall(e.target.checked)} data-testid="ping-custom-wall" />
+        {t("proto.ping.add.wall")}
+      </label>
       {error ? (
         <div className="pt-2">
           <ErrorText error={error} />
@@ -161,7 +220,7 @@ export function IdleCard({ row, onEdit }: { row: CustomRow; onEdit?: (id: string
   return (
     <div className="relative min-w-0 border border-transparent border-t-bg-3 p-2" data-testid={`ping-custom-idle-${row.id}`}>
       <div className={cn("truncate text-sm font-semibold text-slate-100", onEdit ? "pr-8" : "")}>{row.name}</div>
-      <div className="truncate text-xs tabular-nums text-slate-500">{dash(row.address)}</div>
+      <div className="truncate text-xs tabular-nums text-slate-500">{askedOf(row)}</div>
       <p className="mt-1 text-sm text-slate-400">{reason(row)}</p>
       {onEdit ? <EditButton row={row} onEdit={onEdit} corner /> : null}
     </div>

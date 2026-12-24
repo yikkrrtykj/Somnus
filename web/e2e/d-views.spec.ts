@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { BASE, PASSWORD } from "./server";
+import { topBarFaults } from "./top-bar";
 import { DEVICE_TARGETS, STATIC_SEATS, draft, setStage, signInAdmin } from "./monitor";
 import { openModule, revision, save } from "./config-nav";
 
@@ -136,12 +137,13 @@ test("top navigation replaces the left navigation; views, language and URL state
 
 test("top bar entries: open alerts and fullscreen screens, on a laptop and a phone", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
-  // Below 1800 px the entries move to a second row; nothing sticks out.
+  // One line of controls at every width; nothing sticks out.
   for (const width of [1920, 1440, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     for (const id of ["top-alerts", "top-screens"]) await expect(page.getByTestId(id)).toBeVisible();
     // The charts follow a smaller window one frame later (ResizeObserver).
     await expect(() => noOverflow(page, false)).toPass({ timeout: 5_000 });
+    expect(await topBarFaults(page)).toEqual([]);
   }
   await page.getByTestId("top-screens").click();
   for (const kind of ["event", "infra", "ping"]) await expect(page.getByTestId(`top-screen-${kind}`)).toHaveAttribute("href", new RegExp(`^/${kind}(\\?ws=demo)?$`));
@@ -155,6 +157,7 @@ test("top bar entries: open alerts and fullscreen screens, on a laptop and a pho
   const m = await open(browser, "mobile", "zh-CN");
   await expect(m.page.getByTestId("top-alerts")).toBeVisible();
   await expect(m.page.getByTestId("top-screens")).toHaveCount(0);
+  expect(await topBarFaults(m.page)).toEqual([]);
   await m.page.getByTestId("nav-menu").click();
   await m.page.getByTestId("top-screens").click();
   await expect(m.page.getByTestId("top-screen-event")).toBeVisible();
@@ -228,7 +231,9 @@ test("the console opens on the infrastructure screen under its menu, without ent
   await expect(page.getByTestId("view-infra")).toHaveAttribute("data-status", "valid");
   await expect(page.getByTestId("top-infra")).toHaveAttribute("aria-current", "page");
   await expect(page.getByTestId("wall-switches")).toBeVisible();
-  await expect(page.getByTestId("wall-gateways")).toContainText("log-server");
+  // Gateways only: a server has its Ping page and its alerts.
+  await expect(page.getByTestId("wall-gateways")).toContainText("fw-1");
+  await expect(page.getByTestId("view-infra")).not.toContainText("log-server");
   // The screen shows its own fixed 15 minutes.
   await expect(page.getByTestId("time-picker")).toHaveCount(0);
   await noOverflow(page, false);
@@ -240,8 +245,8 @@ test("the console opens on the infrastructure screen under its menu, without ent
   const traffic = await m.page.getByTestId("wall-traffic").boundingBox();
   expect(list && traffic && list.y < traffic.y).toBe(true);
   // The names keep their room next to the numbers.
-  const row = m.page.getByTestId("wall-gateways").locator("tbody tr", { hasText: "log-server" }).locator("td").first();
-  expect(await row.locator("span.truncate").evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+  const row = m.page.getByTestId("wall-gateways").locator("tbody tr", { hasText: "fw-1" }).locator("td").first();
+  expect(await row.locator(".truncate").first().evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
   await noOverflow(m.page, false);
   await shot(m.page, "infra-landing-mobile-zh-CN", true);
   await m.ctx.close();
@@ -711,9 +716,11 @@ test("infra and Ping fullscreen screens: no navigation, LIVE locked, no overflow
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
   await page.goto("/infra");
   await expect(page.getByTestId("infra-firewall")).toBeVisible();
-  const boxes = async () => page.locator("[data-testid^=wan-][data-testid$=-chart], [data-testid=infra-firewall]").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
+  // The rows of the way out change places when their delay does (slowest
+  // first, ux-rc3.spec.ts); the panels around them stay where they are.
+  const boxes = async () => page.locator("[data-testid^=wan-][data-testid$=-chart], [data-testid=wall-switches], [data-testid=wall-gateways]").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
   const before = await boxes();
-  expect(before.length).toBeGreaterThan(1);
+  expect(before.length).toBeGreaterThan(3);
   // Three refresh cycles: the snapshot never lapses into stale between
   // refreshes (infra cadence vs tick jitter) and nothing moves.
   for (let i = 0; i < 12; i++) {
@@ -724,7 +731,7 @@ test("infra and Ping fullscreen screens: no navigation, LIVE locked, no overflow
   await ctx.close();
 });
 
-test("infrastructure screen: the slow switch first among its neighbours, the server that is down first and red with its address, no empty cells for what is not configured", async ({ browser }) => {
+test("infrastructure screen: the slow switch first among its neighbours, the gateways without the servers, no empty cells for what is not configured", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
   await page.goto("/infra?ws=demo");
   const switches = page.getByTestId("wall-switches");
@@ -733,10 +740,8 @@ test("infrastructure screen: the slow switch first among its neighbours, the ser
   expect(order[0]?.[0]).toContain("stage-b");
   expect(order[0]?.[1]).toBe("degraded");
   await expect(page.getByTestId("wall-down")).toHaveCount(0);
-  const first = page.getByTestId("wall-gateways").locator("tbody tr").first();
-  await expect(first).toContainText("log-server");
-  await expect(first).toContainText("192.0.2.60");
-  await expect(first).toHaveAttribute("data-state", "critical");
+  await expect(page.getByTestId("wall-gateways")).toContainText("fw-1");
+  await expect(page.getByTestId("view-infra")).not.toContainText("log-server");
   // Two lines, no VLAN and no tunnel configured: two cells.
   await expect(page.getByTestId("wall-traffic").locator("section")).toHaveCount(2);
   await noOverflow(page, false);

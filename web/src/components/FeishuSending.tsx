@@ -19,6 +19,7 @@ export const deliveryTone: Record<NotificationDelivery["state"], string> = {
   suppressed_disabled: "text-slate-400",
   suppressed_lifecycle: "text-slate-400",
   suppressed_target_changed: "text-slate-400",
+  suppressed_muted: "text-slate-400",
 };
 
 // useDeliveryError words the error code of a delivery.

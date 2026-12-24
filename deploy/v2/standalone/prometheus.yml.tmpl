@@ -158,6 +158,34 @@ scrape_configs:
       - target_label: __address__
         replacement: "@BLACKBOX_LISTEN@"
 
+  - job_name: "infra-wan-ping"
+    scrape_interval: 2s
+    scrape_timeout: 1800ms
+    metrics_path: /probe
+    params:
+      module: [icmp]
+    static_configs:
+      - targets: []
+    file_sd_configs:
+      - files:
+          - "@TARGETS@/infra/v2-infra-wan-ping-*.json"
+        refresh_interval: 10s
+    relabel_configs:
+      # Workspace ownership written by the V2 publisher (file_sd metadata is
+      # dropped after relabelling, so it is copied into a stored label). Used
+      # for archive scope evidence only, never for identity attribution.
+      - source_labels: [__meta_workspace_id]
+        target_label: workspace_id
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [display_name]
+        target_label: instance
+      - source_labels: [__param_target]
+        target_label: target_ip
+      - target_label: __address__
+        replacement: "@BLACKBOX_LISTEN@"
+
+  # The APs of the UniFi controller of the wireless page.
   - job_name: "infra-srv-ping"
     scrape_interval: 2s
     scrape_timeout: 1800ms
@@ -255,6 +283,10 @@ scrape_configs:
           - "@TARGETS@/custom/*.json"
         refresh_interval: 10s
     relabel_configs:
+      # A TCP or HTTP check: the job custom-check.
+      - source_labels: [__meta_check_module]
+        regex: .+
+        action: drop
       # Workspace ownership written by the V2 publisher (file_sd metadata is
       # dropped after relabelling, so it is copied into a stored label). Used
       # for archive scope evidence only, never for identity attribution.
@@ -262,6 +294,55 @@ scrape_configs:
         target_label: workspace_id
       - source_labels: [__address__]
         target_label: __param_target
+      - source_labels: [__address__]
+        target_label: target_ip
+      - source_labels: [custom_id]
+        target_label: instance
+      - action: labeldrop
+        regex: display_name|custom_group
+      - target_label: __address__
+        replacement: "@BLACKBOX_LISTEN@"
+
+  # The TCP and HTTP checks added on the Ping page. Their series are those of
+  # the job custom-ping, told apart by custom_id: the time of the whole check
+  # stands where a ping has its round trip.
+  - job_name: "custom-check"
+    scrape_interval: 2s
+    scrape_timeout: 1800ms
+    metrics_path: /probe
+    static_configs:
+      - targets: []
+    file_sd_configs:
+      - files:
+          - "@TARGETS@/custom/*.json"
+        refresh_interval: 10s
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: probe_duration_seconds
+        target_label: phase
+        replacement: rtt
+      - source_labels: [__name__]
+        regex: probe_duration_seconds
+        target_label: __name__
+        replacement: probe_icmp_duration_seconds
+    relabel_configs:
+      - source_labels: [__meta_check_module]
+        regex: .+
+        action: keep
+      - target_label: job
+        replacement: custom-ping
+      # Workspace ownership written by the V2 publisher (file_sd metadata is
+      # dropped after relabelling, so it is copied into a stored label). Used
+      # for archive scope evidence only, never for identity attribution.
+      - source_labels: [__meta_workspace_id]
+        target_label: workspace_id
+      - source_labels: [__meta_check_module]
+        target_label: __param_module
+      - source_labels: [__meta_check_target]
+        target_label: __param_target
+      - source_labels: [__meta_check_host]
+        regex: (.+)
+        target_label: __param_hostname
       - source_labels: [__address__]
         target_label: target_ip
       - source_labels: [custom_id]

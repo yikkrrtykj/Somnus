@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { splitDevices, type WirelessDevice } from "../src/live/wireless";
 
-const d = (address: string, x: Partial<WirelessDevice>): WirelessDevice => ({ address, mac: "", team: 0, seat: 0, state: "unknown", rtt_ms: null, loss: null, connected: null, name: "", ap: "", ssid: "", signal_dbm: null, ...x });
+const d = (address: string, x: Partial<WirelessDevice>): WirelessDevice => ({ address, mac: "", team: 0, seat: 0, state: "unknown", rtt_ms: null, loss: null, connected: null, name: "", ap: "", ssid: "", signal_dbm: null, band: "", ...x });
 
 test("WiFi devices: here while it answers or the controller lists it; players first", () => {
   const { here, gone } = splitDevices([

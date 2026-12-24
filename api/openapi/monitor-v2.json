@@ -11,6 +11,932 @@
     }
   ],
   "paths": {
+    "/api/v2/workspaces/{ws}/port-lookup": {
+      "get": {
+        "operationId": "lookupPort",
+        "description": "Which switch port an IP or MAC is and was on (30 days back, from when the records begin), or the ports a seat, description, device or port name means. Reads the stored records and tables only, never a switch. Without inventory.identity_values MACs are tokens.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PortLookup"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "metrics.read",
+        "security": [
+          {},
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v2/workspaces/{ws}/ports/{port}/history": {
+      "get": {
+        "operationId": "portHistory",
+        "description": "One port: its current state, the devices on it and what the switch logged about it in the period (at most 7 days), and its traffic limit. Counters over time are the switch_port_history metrics template. Without inventory.identity_values MACs are tokens.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PortDetail"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "metrics.read",
+        "security": [
+          {},
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "port",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v2/workspaces/{ws}/switches/{device}/ports": {
+      "get": {
+        "operationId": "listSwitchPorts",
+        "description": "The port table of a switch, with the errors and discards counted in the period (at most 7 days). Without inventory.identity_values MACs are tokens.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DevicePorts"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "metrics.read",
+        "security": [
+          {},
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "device",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v2/workspaces/{ws}/port-loads": {
+      "get": {
+        "operationId": "portLoads",
+        "description": "The port of each switch that leads to the core, with its traffic now.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PortLoads"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "metrics.read",
+        "security": [
+          {},
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": []
+      }
+    },
+    "/api/v2/workspaces/{ws}/port-limits": {
+      "get": {
+        "operationId": "listPortLimits",
+        "description": "Every port with a traffic limit and its current traffic.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "limits": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/PortLimitRow"
+                          }
+                        }
+                      },
+                      "required": [
+                        "limits"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "metrics.read",
+        "security": [
+          {},
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": []
+      }
+    },
+    "/api/v2/workspaces/{ws}/ports/{port}/limit": {
+      "put": {
+        "operationId": "setPortLimit",
+        "description": "Sets the traffic (Mbps, as the switch counts it: in is received) above which the port alerts; a direction left out or null has no limit, and without any the port has none (audited).",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "port_id": {
+                          "type": "string"
+                        },
+                        "in_mbps": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "out_mbps": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "port_id",
+                        "in_mbps",
+                        "out_mbps"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "workspace.config.write",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "port",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "in_mbps": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "out_mbps": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/workspaces/{ws}/access-points": {
+      "get": {
+        "operationId": "listAccessPoints",
+        "description": "The access points of the UniFi controller with their radios, the switch port each is on, and the number of WiFi devices over the last day (since the start of the server). Without inventory.identity_values MACs are tokens.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AccessPoints"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "snapshot.read",
+        "security": [
+          {},
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": []
+      }
+    },
+    "/api/v2/workspaces/{ws}/alert-history": {
+      "get": {
+        "operationId": "alertHistory",
+        "description": "The alerts that were open in the period (at most 7 days and 500), and what else happened: new devices, devices that changed their port, configuration changes and restarts. Without inventory.identity_values MACs are tokens.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AlertHistory"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "metrics.read",
+        "security": [
+          {},
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v2/workspaces/{ws}/alert-mutes": {
+      "get": {
+        "operationId": "listAlertMutes",
+        "description": "The running mutes. A muted alert is evaluated and recorded, its card is not sent; if it is still open when the mute ends, the card is sent then.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "mutes": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/AlertMute"
+                          }
+                        }
+                      },
+                      "required": [
+                        "mutes"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "metrics.read",
+        "security": [
+          {},
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": []
+      },
+      "post": {
+        "operationId": "addAlertMute",
+        "description": "Starts a mute of everything, a category, a device (ID or address) or one alert key, for 1 to 10080 minutes; one of the same scope and value is replaced (audited).",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AlertMute"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "workspace.config.write",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "scope": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "minutes": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "scope",
+                  "minutes"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/workspaces/{ws}/alert-mutes/{id}": {
+      "delete": {
+        "operationId": "endAlertMute",
+        "description": "Ends a mute now (audited).",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "workspace.config.write",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v2/workspaces/{ws}/alerts/{id}/ack": {
+      "put": {
+        "operationId": "ackAlert",
+        "description": "Notes that somebody looks after an alert, or takes it back (audited). Nothing else changes.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "acked": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "acked"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "workspace.config.write",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "acked": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "acked"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
     "/healthz": {
       "get": {
         "operationId": "liveness",
@@ -2184,6 +3110,9 @@
                   },
                   "enabled": {
                     "type": "boolean"
+                  },
+                  "wall": {
+                    "type": "boolean"
                   }
                 }
               }
@@ -2315,6 +3244,9 @@
                         }
                       },
                       "enabled": {
+                        "type": "boolean"
+                      },
+                      "wall": {
                         "type": "boolean"
                       }
                     }
@@ -6461,7 +7393,7 @@
     "/api/v2/workspaces/{ws}/notifications/deliveries": {
       "get": {
         "operationId": "listNotificationDeliveries",
-        "description": "V2.0-E E3/E-R03 notification deliveries (state pending, sending, sent, failed, uncertain, suppressed_shadow, suppressed_disabled, suppressed_lifecycle, suppressed_target_changed; last_error is a classified code only).",
+        "description": "V2.0-E E3/E-R03 notification deliveries (state pending, sending, sent, failed, uncertain, suppressed_shadow, suppressed_disabled, suppressed_lifecycle, suppressed_target_changed, suppressed_muted; last_error is a classified code only).",
         "responses": {
           "200": {
             "description": "OK",
@@ -7107,6 +8039,993 @@
   },
   "components": {
     "schemas": {
+      "SwitchPort": {
+        "type": "object",
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "port_id": {
+            "type": "string"
+          },
+          "port": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_id",
+          "device",
+          "port_id",
+          "port",
+          "description"
+        ],
+        "additionalProperties": false
+      },
+      "PortStay": {
+        "type": "object",
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "port_id": {
+            "type": "string"
+          },
+          "port": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "ip": {
+            "type": "string"
+          },
+          "mac": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "port_macs": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "device_id",
+          "device",
+          "port_id",
+          "port",
+          "description",
+          "ip",
+          "mac",
+          "from",
+          "to",
+          "current",
+          "port_macs"
+        ],
+        "additionalProperties": false,
+        "description": "A device on a switch port. from and to are when the monitor saw it there; port_macs above 1 means that a small switch or an AP is behind the port."
+      },
+      "PortPoE": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "state",
+          "watts"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "on",
+              "off",
+              "idle",
+              "fault"
+            ]
+          },
+          "watts": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      },
+      "HardwarePart": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "state"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warning",
+              "failed"
+            ]
+          },
+          "celsius": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        }
+      },
+      "PortState": {
+        "type": "object",
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "port_id": {
+            "type": "string"
+          },
+          "port": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "shut",
+              "unknown"
+            ]
+          },
+          "speed_mbps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "in_bps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "out_bps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "utilization": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "peer_id": {
+            "type": "string"
+          },
+          "peer": {
+            "type": "string"
+          },
+          "peer_port": {
+            "type": "string"
+          },
+          "uplink": {
+            "type": "boolean"
+          },
+          "poe": {
+            "$ref": "#/components/schemas/PortPoE"
+          }
+        },
+        "required": [
+          "device_id",
+          "device",
+          "port_id",
+          "port",
+          "description",
+          "status",
+          "speed_mbps",
+          "in_bps",
+          "out_bps",
+          "utilization"
+        ],
+        "additionalProperties": false
+      },
+      "PortEvent": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "port": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "administratively down",
+              "err-disabled"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "port",
+          "state"
+        ],
+        "additionalProperties": false
+      },
+      "PortLookup": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ip",
+              "mac",
+              "port"
+            ]
+          },
+          "stays": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortStay"
+            }
+          },
+          "ports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SwitchPort"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "no_address",
+              "no_port",
+              "no_match"
+            ]
+          },
+          "mac": {
+            "type": "string"
+          },
+          "seen_at": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "stays",
+          "ports",
+          "more",
+          "since"
+        ],
+        "additionalProperties": false
+      },
+      "PortTrafficLimit": {
+        "type": "object",
+        "properties": {
+          "port_id": {
+            "type": "string"
+          },
+          "in_mbps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "out_mbps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "port_id",
+          "in_mbps",
+          "out_mbps",
+          "updated_at"
+        ],
+        "additionalProperties": false
+      },
+      "PortLimitRow": {
+        "type": "object",
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "port_id": {
+            "type": "string"
+          },
+          "port": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "shut",
+              "unknown"
+            ]
+          },
+          "speed_mbps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "in_bps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "out_bps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "utilization": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "peer_id": {
+            "type": "string"
+          },
+          "peer": {
+            "type": "string"
+          },
+          "peer_port": {
+            "type": "string"
+          },
+          "uplink": {
+            "type": "boolean"
+          },
+          "in_mbps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "out_mbps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_id",
+          "device",
+          "port_id",
+          "port",
+          "description",
+          "status",
+          "speed_mbps",
+          "in_bps",
+          "out_bps",
+          "utilization",
+          "in_mbps",
+          "out_mbps",
+          "updated_at"
+        ],
+        "additionalProperties": false
+      },
+      "PortDetail": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "$ref": "#/components/schemas/PortState"
+          },
+          "stays": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortStay"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortEvent"
+            }
+          },
+          "limit": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "port_id": {
+                "type": "string"
+              },
+              "in_mbps": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "out_mbps": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "port_id",
+              "in_mbps",
+              "out_mbps",
+              "updated_at"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "port",
+          "stays",
+          "more",
+          "events",
+          "limit"
+        ],
+        "additionalProperties": false
+      },
+      "DevicePort": {
+        "type": "object",
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "port_id": {
+            "type": "string"
+          },
+          "port": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "shut",
+              "unknown"
+            ]
+          },
+          "speed_mbps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "in_bps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "out_bps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "utilization": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "peer_id": {
+            "type": "string"
+          },
+          "peer": {
+            "type": "string"
+          },
+          "peer_port": {
+            "type": "string"
+          },
+          "uplink": {
+            "type": "boolean"
+          },
+          "poe": {
+            "$ref": "#/components/schemas/PortPoE"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "lag_port_id": {
+            "type": "string"
+          },
+          "errors": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "discards": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "here": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortStay"
+            }
+          },
+          "here_more": {
+            "type": "integer"
+          },
+          "limited": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "device_id",
+          "device",
+          "port_id",
+          "port",
+          "description",
+          "status",
+          "speed_mbps",
+          "in_bps",
+          "out_bps",
+          "utilization",
+          "kind",
+          "errors",
+          "discards",
+          "here",
+          "here_more",
+          "limited"
+        ],
+        "additionalProperties": false
+      },
+      "DevicePorts": {
+        "type": "object",
+        "properties": {
+          "ports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DevicePort"
+            }
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortEvent"
+            }
+          },
+          "optics": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "port": {
+                  "type": "string"
+                },
+                "dbm": {
+                  "type": "number"
+                },
+                "ok": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "port",
+                "dbm",
+                "ok"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "hardware": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "at",
+              "temperatures",
+              "fans",
+              "supplies",
+              "poe"
+            ],
+            "properties": {
+              "at": {
+                "type": "string"
+              },
+              "temperatures": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/HardwarePart"
+                }
+              },
+              "fans": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/HardwarePart"
+                }
+              },
+              "supplies": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/HardwarePart"
+                }
+              },
+              "poe": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "member",
+                    "watts",
+                    "used",
+                    "ok"
+                  ],
+                  "properties": {
+                    "member": {
+                      "type": "integer"
+                    },
+                    "watts": {
+                      "type": "integer"
+                    },
+                    "used": {
+                      "type": "integer"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "addresses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ports",
+          "events",
+          "optics",
+          "hardware",
+          "addresses"
+        ],
+        "additionalProperties": false
+      },
+      "PortLoads": {
+        "type": "object",
+        "properties": {
+          "uplinks": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PortState"
+            }
+          }
+        },
+        "required": [
+          "uplinks"
+        ],
+        "additionalProperties": false
+      },
+      "AccessPoints": {
+        "type": "object",
+        "properties": {
+          "controller": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "additionalProperties": false
+          },
+          "aps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "address": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "online": {
+                  "type": "boolean"
+                },
+                "rtt_ms": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "clients": {
+                  "type": "integer"
+                },
+                "uptime_seconds": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "radios": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "band": {
+                        "type": "string",
+                        "enum": [
+                          "2.4",
+                          "5",
+                          "6"
+                        ]
+                      },
+                      "channel": {
+                        "type": "integer"
+                      },
+                      "busy": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "clients": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "band",
+                      "channel",
+                      "busy",
+                      "clients"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "device_id": {
+                  "type": "string"
+                },
+                "device": {
+                  "type": "string"
+                },
+                "port_id": {
+                  "type": "string"
+                },
+                "port": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "model",
+                "address",
+                "state",
+                "online",
+                "rtt_ms",
+                "clients",
+                "uptime_seconds",
+                "radios",
+                "device_id",
+                "device",
+                "port_id",
+                "port"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "trend": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "string"
+                },
+                "clients": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "at",
+                "clients"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "controller",
+          "aps",
+          "trend"
+        ],
+        "additionalProperties": false
+      },
+      "SiteRecord": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "new_device",
+              "moved",
+              "config_changed",
+              "restarted"
+            ]
+          },
+          "subject": {
+            "type": "string"
+          },
+          "device_id": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "port_id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "kind",
+          "subject"
+        ],
+        "additionalProperties": false
+      },
+      "AlertMute": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "all",
+              "category",
+              "device",
+              "alert"
+            ]
+          },
+          "value": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "until": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scope",
+          "value",
+          "label",
+          "reason",
+          "created_at",
+          "until"
+        ],
+        "additionalProperties": false
+      },
+      "AlertHistory": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlertEvent"
+            }
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SiteRecord"
+            }
+          }
+        },
+        "required": [
+          "events",
+          "records"
+        ],
+        "additionalProperties": false
+      },
       "Error": {
         "type": "object",
         "properties": {
@@ -10448,6 +12367,33 @@
           "address": {
             "type": "string"
           },
+          "check": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "probe"
+            ],
+            "properties": {
+              "probe": {
+                "type": "string",
+                "enum": [
+                  "icmp",
+                  "tcp",
+                  "http",
+                  "https"
+                ]
+              },
+              "port": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 65535
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 256
+              }
+            }
+          },
           "private_cidrs": {
             "type": "array",
             "items": {
@@ -10455,6 +12401,9 @@
             }
           },
           "enabled": {
+            "type": "boolean"
+          },
+          "wall": {
             "type": "boolean"
           }
         }
@@ -10468,8 +12417,12 @@
           "group",
           "kind",
           "address",
+          "probe",
+          "port",
+          "path",
           "private_cidrs",
           "enabled",
+          "wall",
           "revision",
           "endpoint_revision",
           "created_at",
@@ -10491,6 +12444,21 @@
           "address": {
             "type": "string"
           },
+          "probe": {
+            "type": "string",
+            "enum": [
+              "icmp",
+              "tcp",
+              "http",
+              "https"
+            ]
+          },
+          "port": {
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          },
           "private_cidrs": {
             "type": "array",
             "items": {
@@ -10498,6 +12466,9 @@
             }
           },
           "enabled": {
+            "type": "boolean"
+          },
+          "wall": {
             "type": "boolean"
           },
           "revision": {
@@ -12855,7 +14826,9 @@
           "problem_since",
           "opened_at",
           "resolved_at",
-          "resolution"
+          "resolution",
+          "acked_at",
+          "delivery"
         ],
         "properties": {
           "id": {
@@ -12874,6 +14847,7 @@
               "isp_bandwidth",
               "wan_data",
               "device_resource",
+              "port_traffic",
               "network"
             ]
           },
@@ -12885,6 +14859,17 @@
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "acked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When somebody said that they look after it."
+          },
+          "delivery": {
+            "type": "string",
+            "description": "The state of the alert's card; empty without one."
           },
           "problem_since": {
             "type": "string"
@@ -12970,7 +14955,8 @@
               "suppressed_shadow",
               "suppressed_disabled",
               "suppressed_lifecycle",
-              "suppressed_target_changed"
+              "suppressed_target_changed",
+              "suppressed_muted"
             ]
           },
           "attempts": {
@@ -13125,6 +15111,10 @@
                     "integer",
                     "null"
                   ]
+                },
+                "band": {
+                  "type": "string",
+                  "description": "2.4, 5 or 6 (GHz); empty when not known."
                 }
               },
               "required": [
@@ -13139,7 +15129,8 @@
                 "name",
                 "ap",
                 "ssid",
-                "signal_dbm"
+                "signal_dbm",
+                "band"
               ],
               "additionalProperties": false
             }

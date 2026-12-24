@@ -73,6 +73,7 @@
         "isp_bandwidth",
         "wan_data",
         "device_resource",
+        "port_traffic",
         "network",
         "new_device"
       ],

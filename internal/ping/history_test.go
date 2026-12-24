@@ -194,6 +194,11 @@ func TestHistoryAggregateWeightedAndNoPercentiles(t *testing.T) {
 	if st.Probes != 2400 || st.Failures != 240 || st.ScrapeFailures != 240 || *st.RTTAvgMs != 2 || *st.RTTMinMs != 1 || *st.RTTMaxMs != 4 {
 		t.Fatalf("aggregate stats: %+v avg %v", st, *st.RTTAvgMs)
 	}
+	// Six of nine answers took 1 ms, three took 4: the slow ones move the
+	// mean and not the median.
+	if b := seg.Buckets[100]; b.RTTMedianMs == nil || *b.RTTAvgMs != 2 || *b.RTTMedianMs != 1 || *b.RTTP10Ms != 1 || *b.RTTP90Ms != 4 {
+		t.Fatalf("bucket: %+v", b)
+	}
 	for _, q := range f.ranges {
 		if !strings.Contains(q, `job="infra-core-ping",target_ip="10.0.0.1"`) {
 			t.Fatalf("query not bound to the target: %s", q)

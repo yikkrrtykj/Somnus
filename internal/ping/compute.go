@@ -86,6 +86,7 @@ type Result struct {
 	QualityReason       string   `json:"quality_reason,omitempty"`
 	RTTms               *float64 `json:"rtt_ms"`
 	RTTMeanMs           *float64 `json:"rtt_mean_ms"`
+	RTTMedianMs         *float64 `json:"rtt_median_ms"`
 	RTTStddevMs         *float64 `json:"rtt_stddev_ms"`
 	RTTSamples          int      `json:"rtt_samples"`
 	Loss                *float64 `json:"loss"`
@@ -154,7 +155,7 @@ func Compute(in Input, now time.Time) []Result {
 	for i, g := range gr {
 		t := in.Targets[i]
 		r := Result{Target: t, State: g.State, Reason: g.Reason, Reachability: g.Reachability, ReachabilityReason: g.ReachabilityReason,
-			Quality: g.Quality, QualityReason: g.QualityReason, RTTms: g.RTTms, RTTMeanMs: g.RTTMeanMs, RTTStddevMs: g.RTTStddevMs,
+			Quality: g.Quality, QualityReason: g.QualityReason, RTTms: g.RTTms, RTTMeanMs: g.RTTMeanMs, RTTMedianMs: g.RTTMedianMs, RTTStddevMs: g.RTTStddevMs,
 			RTTSamples: g.RTTSamples, Loss: g.Loss, Coverage: g.Coverage, ValidSamples: g.ValidSamples, ScrapeFailures: g.ScrapeFailures,
 			ConsecutiveFailures: g.ConsecutiveFailures, WindowSeconds: g.WindowSeconds, IntervalSeconds: g.IntervalSeconds,
 			SampleAt: g.SampleAt, Source: g.Source, InfraCounted: InfraCounted(t.Category), Answered: g.Answered}

@@ -216,6 +216,9 @@ func (s *Service) validate(req *Request) (Template, error) {
 	if req.Step < s.limits.MinStep || req.Step%time.Second != 0 {
 		return t, apperr.New(apperr.CodeBadRequest, fmt.Sprintf("step must be whole seconds and at least %s", s.limits.MinStep))
 	}
+	if t.CoversStep && req.Step > t.Window {
+		t.Window = req.Step
+	}
 	now := s.now()
 	if !req.Start.Before(req.End) || req.End.After(now.Add(time.Minute)) || req.End.Sub(req.Start) > s.limits.MaxRange {
 		return t, apperr.New(apperr.CodeBadRequest, fmt.Sprintf("time range must be increasing, not in the future and at most %s", s.limits.MaxRange))

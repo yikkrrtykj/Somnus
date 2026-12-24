@@ -1167,7 +1167,7 @@ func degradeResult(res *Result, why string) {
 	res.Scope = why
 	res.State, res.Reachability, res.Quality = "unknown", "unknown", "unknown"
 	res.Reason, res.ReachabilityReason, res.QualityReason = why, why, why
-	res.RTTms, res.RTTMeanMs, res.RTTStddevMs, res.Loss = nil, nil, nil, nil
+	res.RTTms, res.RTTMeanMs, res.RTTMedianMs, res.RTTStddevMs, res.Loss = nil, nil, nil, nil, nil
 	res.Trend = nil
 }
 
@@ -1230,7 +1230,7 @@ func (r *Runtime) configured(cfg Config) []Target {
 
 // mayBeAuto: the groups with targets nobody asked to ping (Target.Auto);
 // the far ends of the tunnels are among the servers.
-var mayBeAuto = map[string]bool{GroupFirewallVIP: true, GroupFirewallUnit: true, GroupISP: true, GroupAP: true, GroupServer: true}
+var mayBeAuto = map[string]bool{GroupFirewallVIP: true, GroupFirewallUnit: true, GroupISP: true, GroupWAN: true, GroupAP: true, GroupServer: true}
 
 // markAnswered records the targets of these groups that answered.
 func (r *Runtime) markAnswered(ws string, results []Result) {
@@ -1624,7 +1624,7 @@ func (r *Runtime) buildCustomPolicy(ws string, cfg Config, targets []Target, cus
 			if postOtherHeld(ws, wsList) {
 				if a, err := netip.ParseAddr(addr); err == nil {
 					if _, already := p.Taken[a]; !already {
-						p.Taken[a] = "held_by_other_workspace"
+						p.Taken[a] = heldByOther
 					}
 				}
 			}
@@ -1642,7 +1642,7 @@ func (r *Runtime) buildCustomPolicy(ws string, cfg Config, targets []Target, cus
 // changes.
 type customPolicySet struct {
 	base     AddressPolicy
-	taken    map[netip.Addr]bool
+	taken    map[netip.Addr]string // address -> source
 	customAt map[netip.Addr]int
 	byID     map[string]CustomTarget
 	states   map[string]DNSState
@@ -1651,14 +1651,14 @@ type customPolicySet struct {
 func newCustomPolicySet(ws string, cfg Config, targets []Target, customs []CustomTarget, states map[string]DNSState, b infra.Bindings, hasAttr bool) *customPolicySet {
 	ps := &customPolicySet{
 		base:     AddressPolicy{Allowed: cfg.Custom.AllowedCIDRs, Reserved: cfg.Custom.ReservedCIDRs},
-		taken:    map[netip.Addr]bool{},
+		taken:    map[netip.Addr]string{},
 		customAt: map[netip.Addr]int{},
 		byID:     make(map[string]CustomTarget, len(customs)),
 		states:   states,
 	}
 	for _, t := range targets {
 		if a, err := netip.ParseAddr(t.Address); err == nil {
-			ps.taken[a] = true
+			ps.taken[a] = "inventory"
 		}
 	}
 	for _, c := range customs {
@@ -1671,7 +1671,9 @@ func newCustomPolicySet(ws string, cfg Config, targets []Target, customs []Custo
 		for addr, wsList := range b.Holders {
 			if postOtherHeld(ws, wsList) {
 				if a, err := netip.ParseAddr(addr); err == nil {
-					ps.taken[a] = true
+					if ps.taken[a] == "" {
+						ps.taken[a] = heldByOther
+					}
 				}
 			}
 		}
@@ -1679,9 +1681,10 @@ func newCustomPolicySet(ws string, cfg Config, targets []Target, customs []Custo
 	return ps
 }
 
-// customAddr is the address an enabled custom target claims in policy.
+// customAddr is the address an enabled custom target claims in policy. A
+// check of a service claims none.
 func customAddr(c CustomTarget, states map[string]DNSState) (netip.Addr, bool) {
-	if !c.Enabled {
+	if !c.Enabled || c.Service() {
 		return netip.Addr{}, false
 	}
 	addr := c.Address
@@ -1692,8 +1695,9 @@ func customAddr(c CustomTarget, states map[string]DNSState) (netip.Addr, bool) {
 	return a, err == nil
 }
 
-// check is buildCustomPolicy(..., selfID).Check(a). The source of a
-// duplicate is "player-network" exactly when Check would say so.
+// check is buildCustomPolicy(..., selfID).Check(a) for the check of the
+// target. The source of a duplicate is "player-network" exactly when Check
+// would say so.
 func (ps *customPolicySet) check(a netip.Addr, selfID string) (string, string) {
 	if code, src := ps.base.Check(a); code != PolicyOK {
 		return code, src
@@ -1702,8 +1706,14 @@ func (ps *customPolicySet) check(a netip.Addr, selfID string) (string, string) {
 	if own, ok := customAddr(ps.byID[selfID], ps.states); ok && own == a {
 		n--
 	}
-	if ps.taken[a] || n > 0 {
-		return PolicyDuplicate, "inventory"
+	src := ps.taken[a]
+	if src == "" && n > 0 {
+		src = "inventory"
+	}
+	if src != "" {
+		if code := ps.byID[selfID].allowed(PolicyDuplicate, src); code != PolicyOK {
+			return code, "inventory"
+		}
 	}
 	return PolicyOK, ""
 }
@@ -1725,7 +1735,7 @@ func policy(cfg Config, targets []Target, customs []CustomTarget, states map[str
 		}
 	}
 	for _, c := range customs {
-		if c.ID == self || !c.Enabled {
+		if c.ID == self || !c.Enabled || c.Service() {
 			continue
 		}
 		addr := c.Address
@@ -1924,6 +1934,10 @@ func (r *Runtime) customTargets(st *wsPing, cfg Config, customs []CustomTarget, 
 			}
 		}
 		if ip != "" {
+			host := ""
+			if c.Kind == KindDNS {
+				host = c.Address
+			}
 			key := "custom:" + c.ID + ":" + strconv.FormatInt(gen, 10)
 			if c.Kind == KindIPv4 {
 				key = "custom:" + c.ID + ":r" + strconv.FormatInt(c.EndpointRevision, 10)
@@ -1931,7 +1945,7 @@ func (r *Runtime) customTargets(st *wsPing, cfg Config, customs []CustomTarget, 
 			v.Key, v.ProbeIP = key, ip
 			ts = append(ts, Target{Key: key, ID: c.ID, Job: "custom-ping", Category: CategoryCustom, Group: GroupCustom, Name: c.Name,
 				Address: ip, Origin: OriginCustom, CustomID: c.ID, CustomGroup: c.Group, Generation: gen, NotBefore: notBefore, Scope: "ok"})
-			pub = append(pub, PublishTarget{ID: c.ID, Name: c.Name, Group: c.Group, IP: ip, Revision: c.EndpointRevision, Generation: gen})
+			pub = append(pub, PublishTarget{ID: c.ID, Name: c.Name, Group: c.Group, IP: ip, Revision: c.EndpointRevision, Generation: gen, Check: c.Check, Host: host})
 		}
 		views = append(views, v)
 	}

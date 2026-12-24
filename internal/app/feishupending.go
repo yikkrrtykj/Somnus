@@ -421,7 +421,7 @@ func (r *botRunner) checkPending(ctx context.Context, ws string, s *botState) {
 			continue
 		}
 		d := pendingDevices(ws, []pendingEntry{p})[0]
-		if err := s.api.Send(c, chat, feishubot.PendingCard(d, p.DryRun, s.lang, s.event, now, r.zone(s))); err != nil {
+		if err := s.api.Send(c, chat, "", feishubot.PendingCard(d, p.DryRun, s.lang, s.event, now, r.zone(s))); err != nil {
 			if ctx.Err() == nil {
 				r.warn("feishu bot: sending a pending deletion card failed", "workspace", ws, "error", err.Error())
 			}
@@ -551,7 +551,7 @@ func (r *botRunner) handleCard(ctx context.Context, a feishubot.CardAction) map[
 		}
 		c, cancel := context.WithTimeout(context.Background(), botTickTimeout)
 		defer cancel()
-		if err := api.Send(c, chat, feishubot.PendingResult(res.outcome, device, res.msg, lang, event, r.now(), loc)); err != nil {
+		if err := api.Send(c, chat, "", feishubot.PendingResult(res.outcome, device, res.msg, lang, event, r.now(), loc)); err != nil {
 			r.warn("feishu bot: sending a deletion result failed", "workspace", ws, "error", err.Error())
 		}
 	}()

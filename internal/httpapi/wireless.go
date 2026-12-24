@@ -33,11 +33,12 @@ type WirelessDevice struct {
 	AP        string `json:"ap"`
 	SSID      string `json:"ssid"`
 	Signal    *int   `json:"signal_dbm"`
+	Band      string `json:"band"` // 2.4, 5 or 6 (GHz)
 }
 
 // SetStation fills in what the controller reported.
-func (d *WirelessDevice) SetStation(name, ap, ssid string, signal int) {
-	d.Name, d.AP, d.SSID = name, ap, ssid
+func (d *WirelessDevice) SetStation(name, ap, ssid, band string, signal int) {
+	d.Name, d.AP, d.SSID, d.Band = name, ap, ssid, band
 	if signal != 0 {
 		d.Signal = &signal
 	}

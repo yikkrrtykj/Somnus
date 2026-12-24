@@ -277,6 +277,9 @@ func TestWALFilesystemFull(t *testing.T) {
 	}
 	defer s.Close()
 	addWorkspace(t, s, "w")
+	// What the migrations wrote is checkpointed first, so that every new one
+	// does not take room from this test.
+	s.MaintainWAL(context.Background(), walPolicy(), nil)
 	fill(t, s, 40, 8192) // under 1 MiB of WAL, nothing checkpointed
 	filler := filepath.Join(dir, "filler")
 	f, _ := os.Create(filler)

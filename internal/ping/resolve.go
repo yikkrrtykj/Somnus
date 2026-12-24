@@ -44,6 +44,7 @@ type Ticket struct {
 	EndpointRevision int64
 	ConfigGen        int64
 	PrivateCIDRs     []netip.Prefix
+	Check            Check
 	stateDigest      string
 }
 
@@ -83,7 +84,7 @@ func (s *CustomStore) Due(ctx context.Context, ws string, now time.Time, limit i
 		if ok {
 			dg = st.digest()
 		}
-		out = append(out, due{Ticket{Workspace: ws, TargetID: t.ID, Address: t.Address, EndpointRevision: t.EndpointRevision, PrivateCIDRs: pfx, stateDigest: dg}, at})
+		out = append(out, due{Ticket{Workspace: ws, TargetID: t.ID, Address: t.Address, EndpointRevision: t.EndpointRevision, PrivateCIDRs: pfx, Check: t.Check, stateDigest: dg}, at})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].at.Before(out[j].at) })
 	if len(out) > limit {
@@ -156,7 +157,7 @@ func Decide(prev DNSState, tk Ticket, ans Answer, policy AddressPolicy, now time
 			blocked = DNSErrPolicy
 			continue
 		}
-		if code, src := policy.Check(a); code != PolicyOK {
+		if code, src := policy.Check(a); tk.Check.allowed(code, src) != PolicyOK {
 			blocked = policyDNSErr(code, src)
 			continue
 		}

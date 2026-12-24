@@ -1,0 +1,207 @@
+import { expect, test, type Page } from "@playwright/test";
+import { counted, interruptions, portSeries, shortNames, shortPort, stayAt, troubles, type Stay } from "../src/live/ports";
+import { smoke, smokeStep, type HistorySeries } from "../src/live/history";
+import { mockPorts, OB, PC_PORT } from "./port-mocks";
+import { PASSWORD } from "./server";
+
+// Looking up what is on a switch port, the page of a switch, the traffic
+// limits, mutes and the search. The routes answer from port-mocks.ts; what
+// the server makes of a real switch is tested in Go.
+
+const at = (s: number) => new Date(1_700_000_000_000 + s * 1000).toISOString();
+const line = (v: (number | null)[]) => v.flatMap((x, i) => (x === null ? [] : [{ t: at(i * 30), v: x }]));
+
+test("counters: a restart counts from zero, packets of a gap stand at its end", () => {
+  expect(counted([5, 5, 9, null, 12, 2])).toEqual([null, 0, 4, null, 3, 2]);
+});
+
+test("port history: one bad period, with its packets and the interruption", () => {
+  const s = portSeries({
+    start: at(0),
+    end: at(300),
+    step_seconds: 30,
+    series: [
+      { name: "in", points: line(Array(11).fill(1e6)) },
+      { name: "in_errors", points: line([0, 0, 0, 7, 20, 20, 25, 25, 25, 25, 25]) },
+      { name: "out_errors", points: line(Array(11).fill(3)) },
+      { name: "out_discards", points: line(Array(11).fill(1)) },
+      { name: "status", points: line([1, 1, 1, 1, 2, 2, 1, 1, null, 1, 1]) },
+    ],
+  });
+  const bad = troubles(s);
+  expect(bad).toHaveLength(1);
+  expect(bad[0]).toMatchObject({ errors: 25, discards: 0, downs: 1, from: s.from + 60, to: s.from + 180 });
+  expect(interruptions(s).n).toBe(1);
+  expect(shortPort("GigabitEthernet1/0/12")).toBe("Gi1/0/12");
+  expect(shortNames("OB-01 GigabitEthernet1/0/12")).toBe("OB-01 Gi1/0/12");
+});
+
+const probes = (rtt: (number | null)[], every = 2): HistorySeries => ({
+  key: "k", name: "n", job: "j", group: "g",
+  segments: [{ generation: 0, address: "a", from: at(0), to: at(rtt.length * every), mode: "raw", stats: {} as never, points: rtt.map((v, i) => ({ at: at(i * every), valid: true, ok: v !== null, rtt_ms: v })) }],
+});
+
+test("latency: a late answer is smoke, a slow switch moves the line, every loss is kept", () => {
+  const t0 = 1_700_000_000;
+  // 15 minutes, every 2 s: one answer of 130 ms, one lost, and slow at the end.
+  const rtt: (number | null)[] = Array(450).fill(2);
+  rtt[101] = 130;
+  rtt[202] = null;
+  for (let i = 400; i < 450; i++) rtt[i] = 40;
+  const s = smoke(probes(rtt), [t0, t0 + 900]);
+  expect(s.step).toBe(10);
+  const at130 = s.hi.indexOf(130);
+  expect(s.mid[at130]).toBe(2);
+  expect(s.lo[at130]).toBe(2);
+  expect(s.mid[s.mid.length - 2]).toBe(40);
+  expect(s.loss.filter((x) => x)).toEqual([0.2]);
+  // Few probes to a step: every probe itself, without smoke.
+  const short = smoke(probes([2, 130, 3]), [t0, t0 + 300]);
+  expect(short).toMatchObject({ step: 0, mid: [2, 130, 3], hi: [] });
+  expect(smokeStep(3600, 2)).toBe(30);
+  expect(smokeStep(900, 5)).toBe(0);
+  // Nothing was read for a while: the line has a gap.
+  const gap = probes(Array(450).fill(2));
+  gap.segments[0]!.points!.splice(100, 100);
+  expect(smoke(gap, [t0, t0 + 900]).mid.filter((x) => x === null)).toHaveLength(1);
+});
+
+test("the port of the asked time wins over the newest one", () => {
+  const stay = (port_id: string, from: number, to: number, current = false) => ({ port_id, from: at(from), to: at(to), current }) as Stay;
+  const list = [stay("now", 5000, 9000, true), stay("then", 0, 4000)];
+  const t0 = 1_700_000_000;
+  expect(stayAt(list, [t0 + 1000, t0 + 2000])).toMatchObject({ inside: true, stay: { port_id: "then" } });
+  expect(stayAt(list, [t0 + 6000, t0 + 7000])).toMatchObject({ inside: true, stay: { port_id: "now" } });
+  expect(stayAt(list, [t0 - 9000, t0 - 8000])?.inside).toBe(false);
+});
+
+async function signedIn(page: Page) {
+  await page.goto("/#/admin");
+  await page.locator('input[name="username"]').fill("admin");
+  await page.locator('input[name="password"]').fill(PASSWORD);
+  const prefs = page.waitForResponse((r) => r.url().endsWith("/api/v2/me/preferences") && r.request().method() === "GET");
+  await page.getByTestId("login-submit").click();
+  await prefs;
+  await expect(page.getByTestId("config-page")).toBeVisible();
+}
+
+test("a computer is slow: from the search to its port, the errors and a traffic limit", async ({ browser }) => {
+  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
+  await mockPorts(ctx);
+  const page = await ctx.newPage();
+  await page.goto("/#/infra");
+  await page.getByTestId("top-search").click();
+  await page.getByTestId("search-q").fill("10.10.30.57");
+  await expect(page.getByTestId("search-stays")).toContainText("OB-01 Gi1/0/12");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("port-history")).toHaveAttribute("data-port", PC_PORT);
+  await expect(page.getByTestId("port-title")).toContainText("10.10.30.57");
+  await page.getByTestId("time-w3600").click();
+  await expect(page.getByTestId("port-troubles")).toHaveAttribute("data-n", "1");
+  await expect(page.getByTestId("port-total-errors")).not.toContainText("—");
+  await expect(page.getByTestId("port-total-cut")).toContainText("1 次");
+  // A visitor sees the limit and cannot change it.
+  await expect(page.getByTestId("port-limit-view")).toContainText("150");
+  await expect(page.getByTestId("port-limit-save")).toHaveCount(0);
+
+  await signedIn(page);
+  await page.goto(`/#/diag?tool=port&port=${PC_PORT}`);
+  await expect(page.getByTestId("port-limit-out")).toHaveValue("150");
+  await expect(page.getByTestId("port-limit-save")).toBeDisabled();
+  await page.getByTestId("port-limit-in").fill("-3");
+  await expect(page.getByTestId("port-limit-save")).toBeDisabled();
+  await page.getByTestId("port-limit-in").fill("80");
+  await page.route(`**/ports/${PC_PORT}/limit`, (r) => r.fulfill({ json: { data: {} } }));
+  const [sent] = await Promise.all([page.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/limit")), page.getByTestId("port-limit-save").click()]);
+  expect(sent.postDataJSON()).toEqual({ in_mbps: 80, out_mbps: 150 });
+  await ctx.close();
+});
+
+test("the page of a switch: ports with errors first, its hardware and the way to a port", async ({ browser }) => {
+  for (const viewport of [{ width: 1920, height: 1080 }, { width: 390, height: 844 }]) {
+    const ctx = await browser.newContext({ locale: "zh-CN", viewport });
+    await mockPorts(ctx);
+    const page = await ctx.newPage();
+    await page.goto(`/#/device?id=${OB}`);
+    await expect(page.getByTestId("device-name")).toHaveText("OB-01");
+    const first = page.getByTestId("device-port").first();
+    await expect(first).toHaveAttribute("data-port", "GigabitEthernet1/0/12");
+    await expect(first).toContainText("1,264");
+    await expect(page.getByTestId("device-hardware")).toContainText("41 °C");
+    await expect(page.getByTestId("device-hardware").locator('[data-state="failed"]')).toHaveText(/Fan 2.*故障/);
+    await expect(page.getByTestId("device-port").filter({ hasText: "AP-OB" })).toContainText("11.8 W");
+    // The tables scroll in themselves; the page never runs off to the side.
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await first.getByRole("link").first().click();
+    await expect(page.getByTestId("port-history")).toHaveAttribute("data-port", PC_PORT);
+    await ctx.close();
+  }
+});
+
+test("alerts: the period, the limits and a mute", async ({ browser }) => {
+  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1920, height: 1080 } });
+  await mockPorts(ctx);
+  const page = await ctx.newPage();
+  await signedIn(page);
+  await page.goto("/#/diag?tool=alerts");
+  await expect(page.getByTestId("alerts-table")).toBeVisible();
+  await expect(page.getByTestId("alerts-summary")).toHaveAttribute("data-open", "2");
+  await expect(page.getByTestId("alerts-lane").first()).toBeVisible();
+  await expect(page.locator('[data-testid="alert-record"][data-kind="moved"]')).toContainText("10.10.30.58");
+  await page.getByTestId("alerts-filter").fill("live-stream");
+  await expect(page.getByTestId("alert-ev-traffic")).toBeVisible();
+  await expect(page.getByTestId("alert-ev-ap")).toHaveCount(0);
+  await expect(page.getByTestId("port-limit-row")).toHaveCount(2);
+  await page.route("**/alert-mutes", (r) => (r.request().method() === "POST" ? r.fulfill({ json: { data: {} } }) : r.fallback()));
+  await page.getByTestId("mute-scope").selectOption("ap_icmp");
+  await page.getByTestId("mute-reason").fill("布场");
+  const [sent] = await Promise.all([page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/alert-mutes")), page.getByTestId("mute-add").click()]);
+  expect(sent.postDataJSON()).toEqual({ scope: "category", value: "ap_icmp", label: "", reason: "布场", minutes: 120 });
+  await ctx.close();
+});
+
+test("wireless: access points with their load, weak signals first", async ({ browser }) => {
+  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
+  await mockPorts(ctx);
+  const page = await ctx.newPage();
+  await page.goto("/#/diag?tool=wifi");
+  await expect(page.getByTestId("ap")).toHaveCount(5);
+  await expect(page.locator('[data-testid="ap"][data-online="0"]')).toContainText("AP-Hall-3");
+  await expect(page.getByTestId("wifi-here").locator("tbody tr").first()).toContainText("judge-iPad");
+  await ctx.close();
+});
+
+test("a service on a pinged address: TCP and HTTP on the Ping page", async ({ browser }) => {
+  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await signedIn(page);
+  await page.goto("/#/ping?group=custom");
+  const bodies: unknown[] = [];
+  await page.route("**/ping/custom", (r) => {
+    bodies.push(r.request().postDataJSON());
+    return r.fulfill({ status: 201, json: { data: {} } });
+  });
+  const add = async (mode: string, address: string, port?: string) => {
+    await page.getByTestId("ping-add").click();
+    await page.getByTestId("ping-custom-name").fill("推流");
+    await page.getByTestId("ping-custom-check").selectOption(mode);
+    await page.getByTestId("ping-custom-address").fill(address);
+    if (mode === "tcp") await page.getByTestId("ping-custom-wall").check();
+    if (port !== undefined) await page.getByTestId("ping-custom-port").fill(port);
+  };
+  await add("tcp", "10.10.10.5", "99999");
+  await expect(page.getByTestId("ping-custom-save")).toBeDisabled();
+  await page.getByTestId("ping-custom-port").fill("1935");
+  await page.getByTestId("ping-custom-save").click();
+  await expect(page.getByTestId("ping-custom-form")).toHaveCount(0);
+  await add("http", "https://live.example.com:8443/status?token=1");
+  await expect(page.getByTestId("ping-custom-save")).toBeDisabled();
+  await page.getByTestId("ping-custom-address").fill("https://live.example.com:8443/status");
+  await page.getByTestId("ping-custom-save").click();
+  await expect(page.getByTestId("ping-custom-form")).toHaveCount(0);
+  expect(bodies).toEqual([
+    { name: "推流", group: "Other", kind: "ipv4", address: "10.10.10.5", check: { probe: "tcp", port: 1935, path: "" }, wall: true },
+    { name: "推流", group: "Other", kind: "dns", address: "live.example.com", check: { probe: "https", port: 8443, path: "/status" }, private_cidrs: [] },
+  ]);
+  await ctx.close();
+});

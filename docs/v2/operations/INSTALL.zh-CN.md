@@ -2,7 +2,7 @@
 
 [English](INSTALL.en-US.md)
 
-本手册适用于 V2.0 离线发布包（`monitor-v2-<版本>-linux-<amd64|arm64>.tar.gz`）。V1（`librenms+grafana/`）的安装与公司部署手册不在此处；V2 任何脚本均不修改 V1 文件、V1 数据库或 V1 Auto Delete 四开关（公司环境必须保持 `true / true / true / false`）。
+本手册适用于 V2.0 离线发布包（`somnus-<版本>-linux-<amd64|arm64>.tar.gz`）。V1（`librenms+grafana/`）的安装与公司部署手册不在此处；V2 任何脚本均不修改 V1 文件、V1 数据库或 V1 Auto Delete 四开关（公司环境必须保持 `true / true / true / false`）。
 
 > 发布状态：当前处于 **V2.0 RC OWNER ACCEPTANCE PENDING** 与 **V2.0 PRODUCTION HOLD**；72 小时稳定性验收与 Owner 现场验收完成前，不得切换生产入口。
 
@@ -47,8 +47,8 @@ V1 与 V2 不在同一台服务器时，**禁止**把 V1 Prometheus 端口开放
 
 ```bash
 sha256sum -c SHA256SUMS-<版本>
-tar -xzf monitor-v2-<版本>-linux-amd64.tar.gz
-cd monitor-v2-<版本>-linux-amd64
+tar -xzf somnus-<版本>-linux-amd64.tar.gz
+cd somnus-<版本>
 
 # 直接装，V2 独立运行：
 sudo ./deploy/install.sh
@@ -148,11 +148,12 @@ sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone --listen 0.0.0.
 
 ## 5. 告警、飞书外发边界与不确定态处理
 
-- 分类独立：基础设施、AP ICMP、AP 控制器状态互不混同。选手掉线不告警，仅赛事大屏显示。
+- 分类独立：基础设施、AP ICMP、AP 控制器状态互不混同。AP 控制器连续 2 分钟连不上才告警，不受页面掉线秒数影响；这期间 AP 掉线仍按 Ping 告警。选手掉线不告警，仅赛事大屏显示。
 - 持续 `sustain` 触发、`recover` 恢复，Unknown/Stale 不计入恢复并在超限后撤回；Webhook 仅限官方飞书/Lark HTTPS 域名，脱敏展示与审计。
 - **用哪个发**：填了机器人 Webhook 就用 Webhook 发；没填、但打开了飞书应用（App ID、App Secret、群名），告警也由这个应用发到它所在的群，不用另建群机器人。
 - **发送前栅栏与租约调度**：投递调度受并发上限、原子 lease 认领及恢复机制保护；每次真实 HTTP 外发前再次核验 Workspace 生命周期状态/代数（否则标记 `suppressed_lifecycle`）与发送目标（Webhook，或应用加群）的 SHA-256 指纹（变更则标记 `suppressed_target_changed`）。
-- **不确定投递（`uncertain`）**：发生发送超时、中断取消或 HTTP 200 响应格式异常等已写出请求但回执不明场景时，系统记录为 `uncertain`，**绝不盲目自动重试导致重复告警**；恢复持久化内置脱离式短暂重试与降级钩子。
+- **发送和重发**：每张卡片单独建立连接，外网线路切换后不会发到已失效的旧连接上。没发出去的卡片（连不上、被限流）在 10 分钟内一直重试，恢复卡排在掉线卡后面。已发出但没等到回执的（超时、连接中断、程序重启）也会重发：用飞书应用发送时带同一个 `uuid`，飞书 1 小时内只显示一张；自定义机器人没有去重，最多重发 2 次，偶尔会重复一张，仍没有回执的记为 `uncertain`。测试通知不自动重发。
+- **线路断开时的带宽告警**：外网线路断线告警发出后，这条线路的带宽超限告警直接结束，不发“带宽恢复”；线路恢复后再次超限会重新告警。
 - **多台同时断开**：设备、AP 和选手的卡片会等 5 秒；期间达到 5 个，合并成一张汇总卡片，恢复时也一样。外网线路和 AP 控制器的卡片不等待、不合并。事件列表里仍然逐条记录。
 
 ## 6. 备份、Workspace 归档与删除资格边界

@@ -8,22 +8,29 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
 )
 
 // fakeUniFi is a UniFi OS console with one site and the given APs
 // (name=address); lastSeen is what it says about all of them.
 type fakeUniFi struct {
-	aps      atomic.Value // []string
+	aps      atomic.Value // []string: name=address, with " off" one that is offline
 	lastSeen atomic.Int64
+	away     atomic.Bool // it restarts: its web server answers, nothing behind it does
 }
 
 func (f *fakeUniFi) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if f.away.Load() {
+		w.WriteHeader(http.StatusBadGateway)
+		return
+	}
 	switch r.URL.Path {
 	case "/api/auth/login":
 		var in struct{ Username, Password string }
@@ -37,7 +44,14 @@ func (f *fakeUniFi) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var out []string
 		for i, ap := range f.aps.Load().([]string) {
 			name, ip, _ := strings.Cut(ap, "=")
-			out = append(out, fmt.Sprintf(`{"type":"uap","mac":"02:00:00:00:00:%02x","ip":%q,"name":%q,"adopted":true,"state":1,"last_seen":%d,"num_sta":3}`, i+1, ip, name, f.lastSeen.Load()))
+			if name == "" {
+				continue
+			}
+			state, seen := 1, f.lastSeen.Load()
+			if here, off := strings.CutSuffix(ip, " off"); off {
+				ip, state, seen = here, 0, seen-72000
+			}
+			out = append(out, fmt.Sprintf(`{"type":"uap","mac":"02:00:00:00:00:%02x","ip":%q,"name":%q,"model":"U6LR","adopted":true,"state":%d,"last_seen":%d,"num_sta":3}`, i+1, ip, name, state, seen))
 		}
 		_, _ = w.Write([]byte(`{"data":[` + strings.Join(out, ",") + `]}`))
 	default:
@@ -83,7 +97,7 @@ func TestUniFiFilledInOnThePageAlone(t *testing.T) {
 	})
 	v, _ := b.a.Infra.Get(blankWS, true)
 	wl := v.Snapshot.Wireless
-	if wl.State != "ready" || wl.Controller.Scrape != "up" || wl.Controller.APsReported != 2 || wl.Targets.Targets[0].Clients == nil || *wl.Targets.Targets[0].Clients != 3 || !*wl.Targets.Targets[0].Online {
+	if wl.State != "ready" || wl.Controller.Scrape != "up" || wl.Controller.APsReported != 2 || wl.Targets.Targets[0].Model != "U6LR" || wl.Targets.Targets[0].Clients == nil || *wl.Targets.Targets[0].Clients != 3 || !*wl.Targets.Targets[0].Online {
 		t.Fatalf("wireless %+v", wl)
 	}
 	if strings.Contains(string(v.Body), "UNIFI-PASSWORD") {
@@ -157,4 +171,106 @@ func TestAPHeartbeatStandsAgainstPing(t *testing.T) {
 	if b.a.apAlive(blankWS, "10.0.20.11", lost.Add(9*time.Second), at) {
 		t.Fatal("an old heartbeat holds the alert back")
 	}
+}
+
+// An AP that is adopted and waits for its switch is listed with the address
+// it had once, which another one has now. That one is a new device at once,
+// with a Ping and a heartbeat of its own. The first is one when it comes up.
+func TestNewAPOnTheAddressOfOneThatIsOff(t *testing.T) {
+	f := &fakeUniFi{}
+	f.aps.Store([]string{"巅峰之夜2=10.0.20.11 off", "巅峰之夜1=10.0.20.11"})
+	f.lastSeen.Store(time.Now().Unix())
+	srv := httptest.NewTLSServer(f)
+	defer srv.Close()
+	b := newBlankInstall(t, (&pingAnswers{}).ServeHTTP)
+	b.apply(func(a *wsconfig.Aggregate) {
+		a.Integrations.UniFi = wsconfig.UniFi{Enabled: true, URL: srv.URL, Username: "monitor", Password: json.RawMessage(`{"$secret":{"value":"UNIFI-PASSWORD"}}`)}
+	})
+	// What is up, and what is pinged.
+	seen := func() string {
+		list, err := b.a.alertDevices(context.Background(), blankWS)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, d := range list {
+			out = append(out, fmt.Sprintf("%s %s offline=%t", d.Name, d.Address, d.Offline))
+		}
+		c, _ := b.a.Ping.Config(blankWS)
+		for _, x := range c.Targets {
+			out = append(out, "ping "+x.Name+" "+x.Address)
+		}
+		return strings.Join(out, "; ")
+	}
+	const one = "巅峰之夜1 10.0.20.11 offline=false; ping 巅峰之夜1 10.0.20.11"
+	waitUntil(t, 30*time.Second, "the new AP is not reported", func() bool { return seen() == one })
+	r, _ := b.a.UniFi.Get(blankWS)
+	if !b.a.apAlive(blankWS, "10.0.20.11", time.Unix(f.lastSeen.Load(), 0).Add(-10*time.Second), r.At) {
+		t.Fatal("the heartbeat of the new AP does not count")
+	}
+	list, err := b.a.newPorts(nil).APs(context.Background(), blankWS)
+	if err != nil || len(list.APs) != 2 {
+		t.Fatalf("%v %+v", err, list.APs)
+	}
+	for _, x := range list.APs {
+		if !x.Online && x.State != "unknown" {
+			t.Fatalf("the AP that is off has the Ping of the other: %+v", x)
+		}
+	}
+	// It comes up and is listed with the old address for a moment.
+	f.aps.Store([]string{"巅峰之夜2=10.0.20.11", "巅峰之夜1=10.0.20.11"})
+	waitUntil(t, 30*time.Second, "not read", func() bool {
+		if now := seen(); now != one {
+			t.Fatalf("the AP in use is disturbed: %s", now)
+		}
+		v, _ := b.a.Infra.Get(blankWS, true)
+		return v.Snapshot.Wireless.Targets.Excluded["ip_shared_by_macs"] == 1
+	})
+	f.aps.Store([]string{"巅峰之夜2=10.0.20.12", "巅峰之夜1=10.0.20.11"})
+	const both = "巅峰之夜2 10.0.20.12 offline=false; 巅峰之夜1 10.0.20.11 offline=false; ping 巅峰之夜2 10.0.20.12; ping 巅峰之夜1 10.0.20.11"
+	waitUntil(t, 30*time.Second, "the second AP is not reported", func() bool { return seen() == both })
+}
+
+// While the controller is away, the APs are judged by Ping alone: one that
+// answers raises nothing, one that stops is down although nobody hears from
+// it. The alert of the controller names its address.
+func TestControllerAwayLeavesTheAPAlerts(t *testing.T) {
+	f, prom := &fakeUniFi{}, &pingAnswers{}
+	f.aps.Store([]string{"AP-左=10.0.20.11", "AP-右=10.0.20.12"})
+	f.lastSeen.Store(time.Now().Unix())
+	srv := httptest.NewTLSServer(f)
+	defer srv.Close()
+	b := newBlankInstall(t, prom.ServeHTTP)
+	b.apply(func(a *wsconfig.Aggregate) {
+		a.Integrations.UniFi = wsconfig.UniFi{Enabled: true, URL: srv.URL, Username: "monitor", Password: json.RawMessage(`{"$secret":{"value":"UNIFI-PASSWORD"}}`)}
+	})
+	host := strings.TrimPrefix(srv.URL, "https://")
+	seen := func() string {
+		var out []string
+		for _, s := range b.a.alertSignals(blankWS, time.Now()) {
+			if s.Class == notify.ClassAP || s.Class == notify.ClassAPController {
+				out = append(out, strings.Replace(s.Subject, host, "controller", 1)+" "+string(s.Status))
+			}
+		}
+		slices.Sort(out)
+		return strings.Join(out, "; ")
+	}
+	wait := func(want string) {
+		t.Helper()
+		got := ""
+		defer func() {
+			if t.Failed() {
+				t.Log(got)
+			}
+		}()
+		waitUntil(t, 40*time.Second, want, func() bool { got = seen(); return got == want })
+	}
+	wait("AP-右 ok; AP-左 ok; controller ok")
+	f.away.Store(true)
+	wait("AP-右 ok; AP-左 ok; controller problem")
+	prom.down.Store("10.0.20.11")
+	wait("AP-右 ok; AP-左 problem; controller problem")
+	f.away.Store(false)
+	f.lastSeen.Store(time.Now().Add(-time.Minute).Unix())
+	wait("AP-右 ok; AP-左 problem; controller ok")
 }
