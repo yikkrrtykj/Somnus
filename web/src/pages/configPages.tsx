@@ -349,7 +349,8 @@ export function WanPage() {
   const offered = useRef(new Map<string, string>());
   for (const a of autos) offered.current.set(str(a.interface), str(a.name));
   const shown = [...lines, ...autos];
-  const untouched = (r: Obj) => offered.current.get(str(r.interface)) === str(r.name) && Object.keys(r).every((k) => k === "name" || k === "interface" || r[k] === undefined);
+  // The source of the bandwidth comes with the first number and is not typed.
+  const untouched = (r: Obj) => offered.current.get(str(r.interface)) === str(r.name) && Object.keys(r).every((k) => ["name", "interface", "source"].includes(k) || r[k] === undefined);
   const setShown = (rows: Obj[]) => {
     const kept = rows.filter((r) => !autos.includes(r) && !(untouched(r) && !lineRows(applied).some((x) => x.name === r.name)));
     const next = setLineRows(body, kept);
