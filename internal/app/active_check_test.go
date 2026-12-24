@@ -12,6 +12,7 @@ import (
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
 )
 
 // TestInfraKeepsPlanWhenStatusUnreadable: a Workspace whose status cannot
@@ -25,6 +26,7 @@ func TestInfraKeepsPlanWhenStatusUnreadable(t *testing.T) {
 	}
 	cfg := config.Default()
 	cfg.DataDir = filepath.Join(dir, "data")
+	testutil.Database(t, cfg.DatabasePath())
 	cfg.Listen = "127.0.0.1:0"
 	cfg.PrometheusURL = "http://127.0.0.1:1"
 	cfg.InfraEnabled = true

@@ -11,6 +11,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 )
 
@@ -21,6 +22,7 @@ func TestDeletedEventIsPurgedWhileOthersRun(t *testing.T) {
 	defer cancel()
 	cfg := config.Default()
 	cfg.DataDir, cfg.Listen = t.TempDir(), "127.0.0.1:0"
+	testutil.Database(t, cfg.DatabasePath())
 	a, err := Open(ctx, cfg, logging.New(io.Discard, slog.LevelError), ModeServe)
 	if err != nil {
 		t.Fatal(err)
