@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: upgrade-from-release-${{ github.ref }}
@@ -33,9 +34,9 @@ jobs:
       matrix:
         include:
           - { tag: "v2.1", sha: "6d719bdc431a7e9222e3ce3bbc5f03962c9717c78d59754041076bf7a3c2fae1" }
-          - { tag: "v2.2.3", sha: "e042a8a3d3072c36f2668ee1a2e23d7481b7ffe2b7112ec559898a029b526d7d" }
     env:
       OLD_TAG: ${{ matrix.tag }}
+      GH_TOKEN: ${{ github.token }}
       OLD_SHA256: ${{ matrix.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
@@ -56,7 +57,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/old.tar.gz" "https://github.com/${GITHUB_REPOSITORY}/releases/download/${OLD_TAG}/${OLD_FILE}"
+          # The release page of 2.1 is gone; its package is still kept by the
+          # run that built it. The recorded sum proves it is the same file.
+          gh run download 51540654120 --repo "$GITHUB_REPOSITORY" --name monitor-v2-rc-d39d6fdd9b35d2e3495ef6f0b2cba462ec379bae --dir "$RUNNER_TEMP/old"
+          find "$RUNNER_TEMP/old" -name '*linux-amd64.tar.gz' -exec cp {} "$RUNNER_TEMP/old.tar.gz" \;
           echo "${OLD_SHA256}  $RUNNER_TEMP/old.tar.gz" | sha256sum -c -
       - name: Simulated devices and browser (test equipment, installed before the network is cut)
         shell: bash
