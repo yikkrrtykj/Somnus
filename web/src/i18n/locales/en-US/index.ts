@@ -323,6 +323,7 @@ const enUS: Messages = {
     apsUnsaved: "Read once this is saved and applied.",
     apLeft: {
       invalid_identity: "no IP on the controller, so no Ping",
+      address_taken_over: "offline, another AP has its IP now",
       ip_shared_by_macs: "same IP as another AP",
       mac_with_several_ips: "several IPs, unclear which to ping",
       is_gateway_target: "this IP is pinged as another device",
@@ -1055,6 +1056,11 @@ const enUS: Messages = {
       liveWindow: "Live window",
       historyWindow: "History range",
       w300: "5m",
+      w900: "15m",
+      w1800: "30m",
+      w3600: "1h",
+      w21600: "6h",
+      w86400: "24h",
     },
     infra: {
       showNormal: "Show {{n}} normal devices",

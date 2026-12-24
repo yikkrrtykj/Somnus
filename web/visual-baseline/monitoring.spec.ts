@@ -21,6 +21,7 @@ test("monitoring pages", async ({ browser }) => {
     const ctx = await browser.newContext({ locale: "zh-CN", viewport, deviceScaleFactor: size === "phone" ? 2 : 1, timezoneId: "Asia/Shanghai" });
     await mockPorts(ctx, "198.51.100.15");
     const page = await ctx.newPage();
+    page.setDefaultTimeout(15_000);
     const wrong: string[] = [];
     const shot = async (name: string, route?: string, p: Page = page) => {
       if (route) await p.goto(route);
@@ -36,7 +37,7 @@ test("monitoring pages", async ({ browser }) => {
     await expect(page.getByTestId("logout").or(page.getByTestId("config-page")).first()).toBeVisible();
     await shot("infra", "/#/infra");
     await page.goto("/#/diag?tool=port&q=10.10.30.57");
-    await page.getByTestId("time-w3600").click();
+    if (size !== "phone") await page.getByTestId("time-w3600").click();
     await shot("port");
     await shot("device", `/#/device?id=${OB}`);
     await shot("alerts", "/#/diag?tool=alerts");

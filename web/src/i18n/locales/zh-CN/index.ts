@@ -323,6 +323,7 @@ const zhCN = {
     apsUnsaved: "保存并应用后开始读取。",
     apLeft: {
       invalid_identity: "控制器未提供 IP，无法 Ping",
+      address_taken_over: "已离线，IP 已分给另一台 AP",
       ip_shared_by_macs: "和另一台 AP 是同一个 IP",
       mac_with_several_ips: "存在多个 IP，无法确定 Ping 地址",
       is_gateway_target: "IP 已作为其他设备 Ping",
@@ -1055,6 +1056,11 @@ const zhCN = {
       liveWindow: "实时窗口",
       historyWindow: "历史范围",
       w300: "5分",
+      w900: "15分",
+      w1800: "30分",
+      w3600: "1小时",
+      w21600: "6小时",
+      w86400: "24小时",
     },
     infra: {
       showNormal: "展开 {{n}} 台正常设备",

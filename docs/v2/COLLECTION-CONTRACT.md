@@ -175,6 +175,7 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 - 登录被拒后停 5 分钟、被限流后停 2 分钟再试，不会反复试错锁住账号；换了配置立即重试。
 - 控制器说 AP 在线、连接人数是一路，AP Ping 是另一路，两路分开显示。Ping 不通但控制器 30 s 内仍听到该 AP 时，不发 AP Ping 告警。
 - 填好并启用后，AP 自动进 Ping；`ap_ranges` 可不填，不填时控制器报的 IPv4 地址都算。AP 换了 IP 会跟着换。
+- 离线 AP（已采用待上线，或已撤走）在控制器里保留上次的 IP，该 IP 可能已分给另一台。多台 AP 同一 IP 时：只有一台在线，用在线的；都离线，保留原来在 Ping 的那台，没有则用控制器最后听到的那台；两台都在线，原来在 Ping 的那台再保留 2 分钟（刚上线的 AP 会短暂显示旧 IP），之后都不 Ping，按 IP 冲突列出（`ip_shared_by_macs`）；在线状态未知或无法区分时都不 Ping。让出 IP 的离线 AP 列为 `address_taken_over`，上线拿到自己的 IP 后照常 Ping 和报上线。
 - 发布前批量提取全部 AP 候选地址进入 B0 `Holders`、配置网关与自动发现 ISP 网关碰撞及跨 Workspace/多站点 scope 检查；任何新增候选或已发布目标在冲突（含非无线轮询周期、大量下降暂留、Workspace 移除、无线 `scope_conflict` 或重启恢复失效）时立即剔除并撤销目标文件，不残留在有效探测文件。同 MAC 多 IP 或多站点亦剔除。
 - Shadow 模式下 AP 仍由 V1 探测，V2 不发布 AP 目标（`publish_targets` 继续被预检拒绝）。
 - `unpoller_device_info`（V1 的 Prometheus 指标，按 `instance`、`site_name`、`type="uap"` 限定）只在没填 UniFi、又手写了 `infra.wireless` 时使用；`label_contract_verified` 默认关闭，未验证前置信度不高于 partial。

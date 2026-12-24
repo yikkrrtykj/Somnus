@@ -576,6 +576,10 @@ func (p *ports) APs(ctx context.Context, ws string) (httpapi.APList, error) {
 			targets[t.Address] = httpapi.AP{State: t.State, RTTMs: t.RTTms}
 		}
 	}
+	taken := map[string]bool{} // addresses of APs that are online
+	for _, a := range r.APs {
+		taken[a.IP] = taken[a.IP] || a.Online
+	}
 	places := map[string]porthistory.Stay{}
 	for _, list := range p.History.Here(ctx, ws) {
 		for _, x := range list {
@@ -584,7 +588,8 @@ func (p *ports) APs(ctx context.Context, ws string) (httpapi.APList, error) {
 	}
 	for _, a := range r.APs {
 		x := httpapi.AP{Name: a.Name, Model: a.Model, Address: a.IP, State: "unknown", Online: a.Online, Clients: a.Clients, Radios: []httpapi.APRadio{}}
-		if t, ok := targets[a.IP]; ok {
+		// The Ping of an address is not that of the AP that had it before.
+		if t, ok := targets[a.IP]; ok && (a.Online || !taken[a.IP]) {
 			x.State, x.RTTMs = t.State, t.RTTMs
 		}
 		if a.Uptime > 0 && a.Online {

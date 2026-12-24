@@ -264,7 +264,8 @@ func (c *Client) read(ctx context.Context) ([]AP, []string, error) {
 			return nil, names, err
 		}
 		for _, d := range devices {
-			if ap, ok := d.ap(s.label()); ok && len(byMAC) < maxAPs {
+			// An AP that moved to another site may be left in the old one.
+			if ap, ok := d.ap(s.label()); ok && len(byMAC) < maxAPs && !(byMAC[ap.MAC].Online && !ap.Online) {
 				byMAC[ap.MAC] = ap
 			}
 		}

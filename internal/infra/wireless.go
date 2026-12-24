@@ -39,6 +39,9 @@ const (
 	MassDropMin = 10
 	MaxAPs      = 4096
 	apInfoAge   = 90 * time.Second
+	// apSharedGrace: an AP that comes up is listed with its last address
+	// until DHCP gives it one. The AP that uses that address meanwhile stays.
+	apSharedGrace = 2 * time.Minute
 )
 
 // claims are the "controller|site" pairs of the Workspaces that read them.
@@ -147,6 +150,11 @@ type APTarget struct {
 	Model   string `json:"model,omitempty"`
 	Online  *bool  `json:"online,omitempty"`
 	Clients *int   `json:"clients,omitempty"`
+	// lastSeen is when the controller last heard from it (Unix seconds, 0:
+	// it did not say).
+	lastSeen int64
+	// shared is since when another AP that is online has its address too.
+	shared time.Time
 }
 
 // APTargetSet is the published AP target list with its generation.
@@ -223,7 +231,8 @@ func FilterAPTargets(set APTargetSet, w Wireless, exclude func(ip string) string
 
 // BuildAPTargets derives the next target set from the controller series.
 // A failed read never empties a valid set (V1 published an empty list on
-// failure; labelled difference); duplicates are excluded, never chosen.
+// failure; labelled difference). Of several APs with one address the one in
+// use is chosen (addressHolder); when that is not certain none of them is.
 //
 // Only identities of the configured controller and sites with an address
 // inside the Workspace's AP ranges are trusted; exclude names a reason to
@@ -297,14 +306,15 @@ func BuildAPTargets(prev APTargetSet, series []Series, fetchErr string, w Wirele
 			on := v == "1"
 			t.Online = &on
 		}
+		t.lastSeen, _ = strconv.ParseInt(s.Labels["last_seen"], 10, 64)
 		if n, err := strconv.Atoi(s.Labels["clients"]); err == nil {
 			t.Clients = &n
 		}
 		byMAC[mac] = append(byMAC[mac], t)
 	}
-	byIP := map[string][]string{}
+	byIP := map[string][]APTarget{}
 	var cand []APTarget
-	for mac, ts := range byMAC {
+	for _, ts := range byMAC {
 		ips := map[string]bool{}
 		sites := map[string]bool{}
 		for _, t := range ts {
@@ -320,13 +330,21 @@ func BuildAPTargets(prev APTargetSet, series []Series, fetchErr string, w Wirele
 			continue
 		}
 		cand = append(cand, ts[0])
-		byIP[ts[0].IP] = append(byIP[ts[0].IP], mac)
+		byIP[ts[0].IP] = append(byIP[ts[0].IP], ts[0])
 	}
 	var targets []APTarget
 	for _, t := range cand {
-		if len(byIP[t.IP]) > 1 {
-			leave(t.Name, "ip_shared_by_macs")
-			continue
+		if same := byIP[t.IP]; len(same) > 1 {
+			has := addressHolder(same, prev.Targets, now)
+			switch {
+			case has == nil || has.MAC != t.MAC && *t.Online:
+				leave(t.Name, "ip_shared_by_macs")
+				continue
+			case has.MAC != t.MAC:
+				leave(t.Name, "address_taken_over")
+				continue
+			}
+			t = *has
 		}
 		targets = append(targets, t)
 	}
@@ -364,6 +382,61 @@ func BuildAPTargets(prev APTargetSet, series []Series, fetchErr string, w Wirele
 	}
 	next.Targets = targets // names and states change without a new generation
 	return next
+}
+
+// addressHolder is the one of several APs that uses the address they share,
+// nil when that is not certain. A controller goes on listing an AP that is
+// off (taken away, or adopted and waiting for its switch) with the address
+// it had last, which DHCP may have given to another one since.
+//
+// The only one online has it. When none is, the one that had it keeps it: an
+// AP that restarts or lost its power is still the one to report. Without
+// one, it is the last that was heard from. Two that are online are a
+// conflict, but not at once (apSharedGrace), and so is one of which the
+// controller does not say.
+func addressHolder(same, prev []APTarget, now time.Time) *APTarget {
+	var online []APTarget
+	for _, t := range same {
+		if t.Online == nil {
+			return nil
+		}
+		if *t.Online {
+			online = append(online, t)
+		}
+	}
+	if len(online) == 1 {
+		return &online[0]
+	}
+	for _, t := range same {
+		for _, p := range prev {
+			if p.MAC != t.MAC || p.IP != t.IP {
+				continue
+			}
+			if len(online) == 0 {
+				return &t
+			}
+			if t.shared = p.shared; t.shared.IsZero() {
+				t.shared = now
+			}
+			if now.Sub(t.shared) >= apSharedGrace {
+				return nil
+			}
+			return &t
+		}
+	}
+	if len(online) > 0 {
+		return nil
+	}
+	last, tie := same[0], false
+	for _, t := range same[1:] {
+		if t.lastSeen >= last.lastSeen {
+			last, tie = t, t.lastSeen == last.lastSeen
+		}
+	}
+	if tie {
+		return nil
+	}
+	return &last
 }
 
 // has reports whether a site is in scope; a direct read is already limited
@@ -537,6 +610,7 @@ type ControllerAP struct {
 	MAC, IP, Name, Model, Site string
 	Online                     bool
 	Clients                    int
+	LastSeen                   time.Time
 }
 
 // ControllerSeries shapes a direct controller read like the exporter's
@@ -554,9 +628,12 @@ func ControllerSeries(controller string, aps []ControllerAP, problem string, at 
 		if a.Online {
 			online = "1"
 		}
-		out = append(out, Series{Labels: map[string]string{"__name__": "unpoller_device_info", "job": WirelessJob, "type": "uap", "instance": controller,
-			"mac": a.MAC, "ip": a.IP, "name": a.Name, "model": a.Model, "site_name": a.Site, "online": online, "clients": strconv.Itoa(a.Clients)},
-			Samples: []Sample{{At: at, V: 1}}})
+		labels := map[string]string{"__name__": "unpoller_device_info", "job": WirelessJob, "type": "uap", "instance": controller,
+			"mac": a.MAC, "ip": a.IP, "name": a.Name, "model": a.Model, "site_name": a.Site, "online": online, "clients": strconv.Itoa(a.Clients)}
+		if !a.LastSeen.IsZero() {
+			labels["last_seen"] = strconv.FormatInt(a.LastSeen.Unix(), 10)
+		}
+		out = append(out, Series{Labels: labels, Samples: []Sample{{At: at, V: 1}}})
 	}
 	return out
 }

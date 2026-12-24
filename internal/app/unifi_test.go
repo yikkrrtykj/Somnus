@@ -19,7 +19,7 @@ import (
 // fakeUniFi is a UniFi OS console with one site and the given APs
 // (name=address); lastSeen is what it says about all of them.
 type fakeUniFi struct {
-	aps      atomic.Value // []string
+	aps      atomic.Value // []string: name=address, with " off" one that is offline
 	lastSeen atomic.Int64
 }
 
@@ -37,7 +37,14 @@ func (f *fakeUniFi) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var out []string
 		for i, ap := range f.aps.Load().([]string) {
 			name, ip, _ := strings.Cut(ap, "=")
-			out = append(out, fmt.Sprintf(`{"type":"uap","mac":"02:00:00:00:00:%02x","ip":%q,"name":%q,"adopted":true,"state":1,"last_seen":%d,"num_sta":3}`, i+1, ip, name, f.lastSeen.Load()))
+			if name == "" {
+				continue
+			}
+			state, seen := 1, f.lastSeen.Load()
+			if here, off := strings.CutSuffix(ip, " off"); off {
+				ip, state, seen = here, 0, seen-72000
+			}
+			out = append(out, fmt.Sprintf(`{"type":"uap","mac":"02:00:00:00:00:%02x","ip":%q,"name":%q,"adopted":true,"state":%d,"last_seen":%d,"num_sta":3}`, i+1, ip, name, state, seen))
 		}
 		_, _ = w.Write([]byte(`{"data":[` + strings.Join(out, ",") + `]}`))
 	default:
@@ -157,4 +164,62 @@ func TestAPHeartbeatStandsAgainstPing(t *testing.T) {
 	if b.a.apAlive(blankWS, "10.0.20.11", lost.Add(9*time.Second), at) {
 		t.Fatal("an old heartbeat holds the alert back")
 	}
+}
+
+// An AP that is adopted and waits for its switch is listed with the address
+// it had once, which another one has now. That one is a new device at once,
+// with a Ping and a heartbeat of its own. The first is one when it comes up.
+func TestNewAPOnTheAddressOfOneThatIsOff(t *testing.T) {
+	f := &fakeUniFi{}
+	f.aps.Store([]string{"巅峰之夜2=10.0.20.11 off", "巅峰之夜1=10.0.20.11"})
+	f.lastSeen.Store(time.Now().Unix())
+	srv := httptest.NewTLSServer(f)
+	defer srv.Close()
+	b := newBlankInstall(t, (&pingAnswers{}).ServeHTTP)
+	b.apply(func(a *wsconfig.Aggregate) {
+		a.Integrations.UniFi = wsconfig.UniFi{Enabled: true, URL: srv.URL, Username: "monitor", Password: json.RawMessage(`{"$secret":{"value":"UNIFI-PASSWORD"}}`)}
+	})
+	// What is up, and what is pinged.
+	seen := func() string {
+		list, err := b.a.alertDevices(context.Background(), blankWS)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, d := range list {
+			out = append(out, fmt.Sprintf("%s %s offline=%t", d.Name, d.Address, d.Offline))
+		}
+		c, _ := b.a.Ping.Config(blankWS)
+		for _, x := range c.Targets {
+			out = append(out, "ping "+x.Name+" "+x.Address)
+		}
+		return strings.Join(out, "; ")
+	}
+	const one = "巅峰之夜1 10.0.20.11 offline=false; ping 巅峰之夜1 10.0.20.11"
+	waitUntil(t, 30*time.Second, "the new AP is not reported", func() bool { return seen() == one })
+	r, _ := b.a.UniFi.Get(blankWS)
+	if !b.a.apAlive(blankWS, "10.0.20.11", time.Unix(f.lastSeen.Load(), 0).Add(-10*time.Second), r.At) {
+		t.Fatal("the heartbeat of the new AP does not count")
+	}
+	list, err := b.a.newPorts(nil).APs(context.Background(), blankWS)
+	if err != nil || len(list.APs) != 2 {
+		t.Fatalf("%v %+v", err, list.APs)
+	}
+	for _, x := range list.APs {
+		if !x.Online && x.State != "unknown" {
+			t.Fatalf("the AP that is off has the Ping of the other: %+v", x)
+		}
+	}
+	// It comes up and is listed with the old address for a moment.
+	f.aps.Store([]string{"巅峰之夜2=10.0.20.11", "巅峰之夜1=10.0.20.11"})
+	waitUntil(t, 30*time.Second, "not read", func() bool {
+		if now := seen(); now != one {
+			t.Fatalf("the AP in use is disturbed: %s", now)
+		}
+		v, _ := b.a.Infra.Get(blankWS, true)
+		return v.Snapshot.Wireless.Targets.Excluded["ip_shared_by_macs"] == 1
+	})
+	f.aps.Store([]string{"巅峰之夜2=10.0.20.12", "巅峰之夜1=10.0.20.11"})
+	const both = "巅峰之夜2 10.0.20.12 offline=false; 巅峰之夜1 10.0.20.11 offline=false; ping 巅峰之夜2 10.0.20.12; ping 巅峰之夜1 10.0.20.11"
+	waitUntil(t, 30*time.Second, "the second AP is not reported", func() bool { return seen() == both })
 }

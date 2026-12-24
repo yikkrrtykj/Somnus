@@ -117,6 +117,43 @@ function wireless() {
   return { configured: true, controller: { state: "ok" }, devices: [d(21, "judge-iPad", "AP-Stage", -81, "2.4"), d(22, "media-laptop", "AP-Hall-1", -78, "5"), d(23, "caster-phone", "AP-OB", -52, "5"), d(24, "staff-phone-1", "AP-Hall-1", -61, "5"), d(25, "staff-phone-2", "AP-Hall-2", -64, "5", "down"), d(26, "check-in-pad", "AP-Hall-2", -58, "5")] };
 }
 
+// late: the latency of a switch whose CPU is busy at times. Most answers take
+// 2 ms, one in fifty 60 to 140, and for a few minutes of every hour most of
+// them are slow. One in four hundred is lost.
+function late(t: number): number | null {
+  const h = Math.imul(t ^ 0x5bd1e995, 0x01000193) >>> 7;
+  if (h % 397 === 0) return null;
+  if (h % 53 === 0) return 60 + (h % 80);
+  return t % 3600 > 2000 && t % 3600 < 2260 ? 16 + (h % 140) / 10 : 1.6 + (h % 19) / 10;
+}
+
+function pingHistory(key: string, start: number, end: number) {
+  const at = (t: number) => iso(t);
+  const all: [number, number | null][] = [];
+  for (let t = Math.ceil(start / 2) * 2; t <= end; t += 2) all.push([t, late(t)]);
+  const rank = (v: number[], q: number) => v[Math.max(0, Math.ceil(q * v.length) - 1)] ?? null;
+  const sum = (part: [number, number | null][]) => {
+    const v = part.flatMap(([, x]) => (x === null ? [] : [x])).sort((a, b) => a - b);
+    return { probes: part.length, failures: part.length - v.length, v, avg: v.length ? v.reduce((a, b) => a + b, 0) / v.length : null };
+  };
+  const s = sum(all);
+  const stats = { probes: s.probes, failures: s.failures, loss: s.probes ? s.failures / s.probes : null, rtt_avg_ms: s.avg, rtt_p95_ms: rank(s.v, 0.95), rtt_max_ms: rank(s.v, 1), percentile_source: "raw" };
+  const seg = { generation: 0, address: "10.10.10.31", from: at(start), to: at(end), stats };
+  const step = end - start > 21600 ? 300 : 60;
+  const buckets = () => {
+    const out = [];
+    for (let t = start; t < end; t += step) {
+      const b = sum(all.filter(([x]) => x >= t && x < t + step));
+      out.push({ from: at(t), to: at(t + step), probes: b.probes, failures: b.failures, scrape_failures: 0, rtt_samples: b.v.length, rtt_min_ms: rank(b.v, 0), rtt_max_ms: rank(b.v, 1), rtt_avg_ms: b.avg, rtt_median_ms: rank(b.v, 0.5), rtt_p10_ms: rank(b.v, 0.1), rtt_p90_ms: rank(b.v, 0.9) });
+    }
+    return out;
+  };
+  return {
+    start: at(start), end: at(end),
+    series: [{ key, name: "OB-01", job: "infra-dist-ping", group: "distribution", segments: [end - start <= 3600 ? { ...seg, mode: "raw", points: all.map(([t, x]) => ({ at: at(t), valid: true, ok: x !== null, rtt_ms: x })) } : { ...seg, mode: "aggregate", step_seconds: step, buckets: buckets() }] }],
+  };
+}
+
 // ping: the address whose latency history the page of the switch shows.
 export async function mockPorts(ctx: BrowserContext, ping = "192.0.2.45") {
   const now = Math.floor(Date.now() / 1000);
@@ -153,6 +190,12 @@ export async function mockPorts(ctx: BrowserContext, ping = "192.0.2.45") {
     ports: rows.map((p) => ({ id: p.port_id, name: p.port, kind: "physical", state: "present", if_index: null, operational: { status: p.status, sampled_at: iso(now), speed_bps: null, errors: null, discards: null, source: "x" }, live: { status: p.status, sampled_at: iso(now), in_bps: p.in_bps, out_bps: p.out_bps, in_errors_per_s: 0, out_errors_per_s: 0, in_discards_per_s: 0, out_discards_per_s: 0, capacity_bps: p.speed_mbps ? p.speed_mbps * 1e6 : null, in_utilization: 0, out_utilization: 0, validity: "valid" } })),
     infra: { available: true, resources: { address: "10.10.10.31", name: "OB-01", cpu_percent: { value: 17, validity: "valid" }, memory_used_fraction: { value: 0.41, validity: "valid" }, uptime_seconds: { value: 5.2 * 86400, validity: "valid" } }, wan_lines: [] },
   }));
+  await on("/ping/history", (r) => {
+    const q = new URL(r.request().url()).searchParams;
+    const keys = q.getAll("target");
+    if (keys.length !== 1 || keys[0] !== `infra-dist-ping|${ping}`) return r.fallback();
+    return json(pingHistory(keys[0], Date.parse(q.get("start") ?? "") / 1000, Date.parse(q.get("end") ?? "") / 1000))(r);
+  });
   await on("/port-loads", json({
     top: [{ ...uplink, here: [], here_more: 0 }, ...[1, 2, 12, 10, 8, 3, 4].map((n) => ({ ...state(n), here: [stay(n, now)], here_more: 0 }))],
     uplinks: {},

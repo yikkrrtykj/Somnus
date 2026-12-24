@@ -66,7 +66,8 @@ export function Metric({ label, value, sub, state, testId }: { label: ReactNode;
   );
 }
 
-const winKey = (w: number) => `proto.time.w${w}` as "proto.time.w300";
+// Every window needs its text: the type refuses one without.
+const winKey = (w: (typeof WINDOWS)[number]) => `proto.time.w${w}` as const;
 
 function toLocalInput(ts: number): string {
   const d = new Date(ts * 1000);

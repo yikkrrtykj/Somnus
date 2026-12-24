@@ -63,7 +63,7 @@ func (a *App) controllerSeries(ws string) []infra.Series {
 	}
 	aps := make([]infra.ControllerAP, 0, len(r.APs))
 	for _, p := range r.APs {
-		aps = append(aps, infra.ControllerAP{MAC: p.MAC, IP: p.IP, Name: p.Name, Model: p.Model, Site: p.Site, Online: p.Online, Clients: p.Clients})
+		aps = append(aps, infra.ControllerAP{MAC: p.MAC, IP: p.IP, Name: p.Name, Model: p.Model, Site: p.Site, Online: p.Online, Clients: p.Clients, LastSeen: p.LastSeen})
 	}
 	return infra.ControllerSeries(r.Controller, aps, "", r.At)
 }
@@ -122,17 +122,27 @@ const apClockSlack = 2 * time.Second
 // lost power proves nothing. An AP whose address changed by DHCP stops answering at the old one
 // while its controller session goes on: V1 did not call that an outage.
 func (a *App) apAlive(ws, address string, lost, now time.Time) bool {
-	if a.UniFi == nil {
+	if a.UniFi == nil || a.Infra == nil {
 		return false
 	}
 	r, ok := a.UniFi.Get(ws)
 	if !ok || r.Err != "" || now.Sub(r.At) > apHeartbeat {
 		return false
 	}
+	// Another AP may be listed with the same address: one that is off, or
+	// that just came up and has no new one yet.
+	mac := ""
+	if v, ok := a.Infra.Get(ws, true); ok {
+		for _, p := range v.Snapshot.PublishedAPs() {
+			if p.IP == address {
+				mac = p.MAC
+			}
+		}
+	}
 	for _, p := range r.APs {
-		if p.IP == address {
-			age := now.Sub(p.LastSeen)
-			return p.Online && age >= -5*time.Second && age <= apHeartbeat && p.LastSeen.After(lost.Add(apClockSlack))
+		age := now.Sub(p.LastSeen)
+		if p.IP == address && (mac == "" || p.MAC == mac) && p.Online && age >= -5*time.Second && age <= apHeartbeat && p.LastSeen.After(lost.Add(apClockSlack)) {
+			return true
 		}
 	}
 	return false
