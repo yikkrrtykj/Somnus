@@ -770,7 +770,8 @@ test("topology on real data: URL-selected Inspector with Ping and ports, port ev
   await page.getByTestId("topo-view-discovered").click();
   await expect(page).toHaveURL(/view=discovered/);
   await expect(canvas).toHaveAttribute("data-mode", "discovered");
-  await expect(page.getByTestId("topo-legend")).toHaveCount(0);
+  // The pair stands in it as well, with what its dashed lines mean.
+  await expect(page.getByTestId("topo-legend")).toBeVisible();
   // The business view draws every discovered link between the devices it
   // shows, and no more (no invented cable).
   expect(physical).toBe(Number(await canvas.getAttribute("data-physical")));

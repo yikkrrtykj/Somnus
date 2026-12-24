@@ -35,6 +35,7 @@ var allowedRawMetrics = map[string]bool{
 	"ifHCInOctets": true, "ifHCOutOctets": true, "ifOperStatus": true, "ifCounterDiscontinuityTime": true, "up": true,
 	"probe_success": true, "probe_icmp_duration_seconds": true, "sysHAStatus": true, "sysUpTime": true,
 	"cpmCPUTotal5minRev": true, "ciscoMemoryPoolUsed": true, "ciscoMemoryPoolFree": true,
+	"sysCPU": true, "sysCurMemory": true, "sysTotalMemory": true,
 	"unpoller_device_info": true,
 }
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/netip"
 	"net/url"
+	"slices"
 	"sort"
 	"time"
 
@@ -214,6 +215,9 @@ type InfraExcerpt struct {
 	WANLines         []infra.WANLine        `json:"wan_lines"`
 	Tunnels          []infra.BCItem         `json:"tunnels"`
 	SVIs             []infra.BCItem         `json:"svis"`
+	// HARole is what a unit of a firewall pair says it is ("" for any
+	// other device).
+	HARole string `json:"ha_role,omitempty"`
 	// History links each WAN line, Tunnel and SVI with a known port to its
 	// interface history (B3-R01; the metrics API enforces attribution).
 	History []ItemHistory `json:"history"`
@@ -393,6 +397,11 @@ func applyInfra(ws string, meta map[string]nodeMeta, s *infra.Snapshot) {
 				r := s.Resources[i]
 				x.Resources = &r
 				break
+			}
+		}
+		for _, u := range s.HA.Units {
+			if slices.Contains(m.ManagementAddresses, u.Address) {
+				x.HARole = u.Role
 			}
 		}
 		for _, l := range s.WAN.Lines {

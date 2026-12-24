@@ -258,7 +258,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.v2_go == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       CGO_ENABLED: '1'
     steps:

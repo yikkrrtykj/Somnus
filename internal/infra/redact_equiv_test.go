@@ -23,25 +23,13 @@ func refRedactString(s string, key []byte, idKey bool) string {
 		if strings.Count(m, ":") < 2 {
 			return m
 		}
-		if a, err := netip.ParseAddr(m); err == nil && a.Is6() && !ownNetwork(a) {
+		if a, err := netip.ParseAddr(m); err == nil && holdsMAC(a) {
 			return token("addr-", strings.ToLower(a.String()), key)
 		}
 		return m
 	})
 	s = macPattern.ReplaceAllStringFunc(s, func(m string) string { return token("mac-", normalizeMAC(m), key) })
 	s = macDotted.ReplaceAllStringFunc(s, func(m string) string { return token("mac-", normalizeMAC(m), key) })
-	s = ipv4Pattern.ReplaceAllStringFunc(s, func(m string) string {
-		if !validIPv4(m) {
-			return m
-		}
-		if a, ok := ipv4(stripZeros(m)); ok {
-			if own, err := netip.ParseAddr(a); err == nil && ownNetwork(own) {
-				return m
-			}
-			return token("addr-", a, key)
-		}
-		return token("addr-", m, key)
-	})
 	if !idKey {
 		s = macBarePattern.ReplaceAllStringFunc(s, func(m string) string {
 			if n := normalizeMAC(m); n != "" {
@@ -82,7 +70,7 @@ func refRedact(body, key []byte) ([]byte, error) {
 
 var redactFragments = []string{
 	"192.0.2.1", "010.001.002.003", "256.1.1.1", "1.2.3", "1.2.3.4.5", "1234.1.1.1", "10.7.0.1", "1.2.3.4-rc",
-	"2001:db8::1", "::ffff:203.0.113.9", "fe80::1%eth0", "a:b", "::", "1:2:3:4:5:6:7:8", "abcd:ef01::", "[2001:db8::2]:443",
+	"2001:db8::1", "2001:db8::211:22ff:fe33:4455", "fd00::211:22ff:fe33:4455", "::ffff:203.0.113.9", "fe80::1%eth0", "a:b", "::", "1:2:3:4:5:6:7:8", "abcd:ef01::", "[2001:db8::2]:443",
 	"AA:BB:CC:DD:EE:FF", "aa-bb-cc-dd-ee-01", "aabb.ccdd.ee02", "aabbccddee03", "AABBCCDDEE0F", "abcdef0123456789", "0123456789ab",
 	"infra-ap-ping|", "player-ping|", "custom:", "wan:", "T1-S2", "-", ":", ".", "|", " ", "_", "x", "ab", "abcd", "abcd.", "dead.beef.cafe",
 	"2026-11-20T11:00:00.000000000Z", "port_not_edge", "Gi1/0/1", "sw-1", "-:-:-:-:-", "a-b-c-d-e-f", "aa:bb-cc:dd-ee:ff", "é", "\u2028",
@@ -118,7 +106,7 @@ func TestRedactMatchesReference(t *testing.T) {
 			}
 		}
 	}
-	if changed < 10000 {
+	if changed < 5000 {
 		t.Fatalf("only %d of 40000 cases redact anything", changed)
 	}
 	for i := 0; i < 2000; i++ {

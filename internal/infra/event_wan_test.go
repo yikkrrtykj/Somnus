@@ -39,6 +39,7 @@ func TestEventWANProjection(t *testing.T) {
 	if u := k.Lines[2]; u.Name != "移动" || u.State != "unknown" || u.RXBPS != nil || u.TXBPS != nil || len(u.RXTrend) != 0 || len(u.TXTrend) != 0 {
 		t.Fatalf("an unbound line carries data: %+v", u)
 	}
+	k.hideAddresses([]byte("k"))
 	raw, _ := json.Marshal(k)
 	red, err := Redact(raw, []byte("k"))
 	if err != nil {
@@ -171,6 +172,7 @@ func TestEventWANProbesAndServers(t *testing.T) {
 	if len(k.Servers) != 2 || k.Servers[0].Name != "游戏服 A" || *k.Servers[0].RTTMeanMs != 3.0 || k.Servers[1].State != "down" {
 		t.Fatalf("servers: %+v", k.Servers)
 	}
+	k.hideAddresses([]byte("k"))
 	raw, _ := json.Marshal(k)
 	red, err := Redact(raw, []byte("k"))
 	if err != nil {

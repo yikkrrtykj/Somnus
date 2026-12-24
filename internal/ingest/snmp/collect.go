@@ -44,6 +44,9 @@ type System struct {
 	UptimeTicks uint32 `json:"uptime_ticks"`
 	// IfNumber is IF-MIB ifNumber; -1 when the agent does not report it.
 	IfNumber int `json:"if_number"`
+	// Serial is the vendor's own serial object, where ENTITY-MIB is not
+	// read (Collector.Serial).
+	Serial string `json:"serial,omitempty"`
 }
 
 // IfRow is one interface.
@@ -187,6 +190,9 @@ type Collector struct {
 	// Hardware also reads temperatures, fans, supplies and PoE with the
 	// ENTITY tables, now and then (hardwareEvery).
 	Hardware bool
+	// Serial also reads the serial of a firewall whose vendor has it in an
+	// object of its own (one request a run).
+	Serial bool
 }
 
 // heavyRepetitions is how many rows one request asks for of the tables a
@@ -211,6 +217,11 @@ func (c Collector) Collect(ctx context.Context, s *Session, caps map[string]bool
 	defer c.Memo.mu.Unlock()
 	c.Memo.settle(&r)
 	s.sizes = c.Memo.sizes
+	if c.Serial && strings.HasPrefix(r.System.SysObjectID+".", oidHillstone.String()+".") && ctx.Err() == nil {
+		if vals, err := s.Get(ctx, []OID{oidHillstoneSerial}); err == nil {
+			r.System.Serial, _ = vals[oidHillstoneSerial.String()].AsString()
+		}
+	}
 	steps := []struct {
 		cap string
 		fn  func(context.Context, *Session, *Report)

@@ -3,7 +3,6 @@ package httpapi_test
 import (
 	"context"
 	"encoding/json"
-	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -65,11 +64,11 @@ func TestInfraRoute(t *testing.T) {
 	if !strings.Contains(string(raw), "192.0.2.11") {
 		t.Fatal("operator view lacks addresses")
 	}
-	// Viewer: no management or MAC address anywhere.
+	// Viewer: the addresses, no MAC anywhere.
 	viewer := data(e2.login("viewer").do("GET", "/api/v2/workspaces/demo/infra", nil, 200))
 	raw, _ = json.Marshal(viewer)
-	if viewer["addresses_redacted"] != true || regexp.MustCompile(`\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}`).Match(raw) {
-		t.Fatalf("viewer sees addresses: %s", raw)
+	if viewer["addresses_redacted"] != true || !strings.Contains(string(raw), "192.0.2.11") || macAddress.Match(raw) {
+		t.Fatalf("viewer: %s", raw)
 	}
 	// Other Workspace: not found.
 	e2.login("stranger").do("GET", "/api/v2/workspaces/demo/infra", nil, 404)

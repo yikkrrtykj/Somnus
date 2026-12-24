@@ -92,6 +92,8 @@ type TargetFile struct {
 	InventoryPeriod config.Duration `json:"inventory_period,omitempty"`
 	FDBPeriod       config.Duration `json:"fdb_period,omitempty"`
 	ARPPeriod       config.Duration `json:"arp_period,omitempty"`
+	// Unit marks one unit of a firewall pair (never written in a file).
+	Unit bool `json:"-"`
 }
 
 // Target is a validated target.
@@ -109,6 +111,9 @@ type Target struct {
 	// SeatFDB: a non-core switch with FDB and IF-MIB and no fdb_period in
 	// the file; SeatARP: an ARP source with no arp_period in the file.
 	SeatFDB, SeatARP bool
+	// Unit: one unit of a firewall pair, on an address of its own. Only
+	// there is a serial read that stays the same after a failover.
+	Unit bool
 }
 
 // Workspace is a validated Workspace plan.
@@ -318,7 +323,7 @@ func validateWorkspace(w WorkspaceFile, env Env) (Workspace, error) {
 			return Workspace{}, fmt.Errorf("target %s: invalid port", addr)
 		}
 		tgt := Target{Address: addr, Port: uint16(port), Kind: t.Kind, Role: t.Role, Credential: cred, CredentialName: t.Credential,
-			Capabilities: caps, InventoryPeriod: t.InventoryPeriod.D(), FDBPeriod: t.FDBPeriod.D(), ARPPeriod: t.ARPPeriod.D()}
+			Capabilities: caps, InventoryPeriod: t.InventoryPeriod.D(), FDBPeriod: t.FDBPeriod.D(), ARPPeriod: t.ARPPeriod.D(), Unit: t.Unit}
 		tgt.SeatFDB = tgt.FDBPeriod == 0 && t.Kind == "switch" && t.Role != "core" && caps[snmp.CapFDB] && caps[snmp.CapIfMIB]
 		tgt.SeatARP = tgt.ARPPeriod == 0 && caps[snmp.CapARP]
 		if tgt.InventoryPeriod == 0 {

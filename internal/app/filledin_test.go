@@ -178,7 +178,7 @@ func TestFilledInOnThePagesAlone(t *testing.T) {
 		resources = append(resources, r.Address)
 	}
 	sort.Strings(resources)
-	if got := strings.Join(resources, " "); got != "192.0.2.1 192.0.2.11" {
+	if got := strings.Join(resources, " "); got != "192.0.2.1 192.0.2.11 192.0.2.252 192.0.2.253" {
 		t.Errorf("CPU and memory of %q", got)
 	}
 	waitUntil(t, 60*time.Second, "the pair of firewalls is not told apart", func() bool {

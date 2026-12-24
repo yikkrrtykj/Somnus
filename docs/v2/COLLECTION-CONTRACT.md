@@ -166,6 +166,10 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
   - 可达性由最新一次抓取决定。抓取失败为 `scrape_failed`；抓取成功但无 probe 为 `probe_missing_at_scrape`；最新 probe 为 0 为 down。
   - 质量：覆盖率 ≥0.8 才给丢包率，≥30 个 RTT 才给均值 / STDDEV（否则 N/A）。最新 RTT 必须有效。达到阈值即为 degraded。
   - 连续失败计数遇到空洞（或间隔超过 1.5 倍）即停止，不跨空洞累计。
+- 主备防火墙：
+  - 配了两台成员时，每台按自己的地址单独读接口和序列号（5 分钟一次）、端口计数（30 s 一次），是各自的设备，有各自的设备页；不用另外填。共用地址仍是单独一台，外网线路、线路流量和告警只按它算。
+  - 两台报的主机名相同，页面用配置里的名称。序列号只从成员自己的地址读，共用地址换主备后不会和成员混。
+  - 成员上线不发新设备卡片，CPU、内存不发告警；掉线仍按原来的成员 Ping 告警。
 - HA：
   - VIP 不可达为 Down，不被单元状态掩盖。
   - standby 未知不算冗余。
@@ -191,11 +195,11 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 | 域 | 来源（job / 地址标签） | 指标与方向 | 单位 | 窗口 / 新鲜度 | 规则 |
 | --- | --- | --- | --- | --- | --- |
 | WAN（B2-1/B2-2） | `firewall-snmp` / `instance` + `ifIndex`；`infra-fw-snmp` / `target_ip`（`sysUpTime`） | `ifHCInOctets` = 下行，`ifHCOutOctets` = 上行；`ifCounterDiscontinuityTime`、`up`、`sysUpTime` 作连续性证据 | bit/s（×8） | 1 m 窗口（与 V1 `rate(...[1m])*8` 的取样区间相同，但不外推、按归属与连续性断开）；当前值 60 s 或 3 次抓取后过期 | 线路身份冻结为 metric_target + metric_ifindex，归属来自 B0；VIP / 单元视图需要证据才去重，仅 logical 计入总和；容量按方向，任一方向缺失即总利用率不显示，绝不默认 1 Gbps；不与 Tunnel / SVI 相加 |
-| HA（B2-3） | `infra-fw-ha-snmp` / `target_ip` | `sysHAStatus`（4 master、3 backup…） | 枚举 | 180 s | 角色只来自 sysHAStatus 与当前有效设备绑定；成员没有设备身份时（采集只读共用地址，不读成员），只要该地址没有别的 Workspace 持有或登记，就按配置的成员地址采信；VIP 不可达单独判 Down（`vip_unreachable`）；normal / standby_faulty / dual_active_suspected / no_active / mode_mismatch / single_unit / unknown |
+| HA（B2-3） | `infra-fw-ha-snmp` / `target_ip` | `sysHAStatus`（4 master、3 backup…） | 枚举 | 180 s | 角色只来自 sysHAStatus 与当前有效设备绑定；成员还没读到、没有设备身份时，只要该地址没有别的 Workspace 持有或登记，就按配置的成员地址采信；VIP 不可达单独判 Down（`vip_unreachable`）；normal / standby_faulty / dual_active_suspected / no_active / mode_mismatch / single_unit / unknown |
 | Remote OB（B2-4） | `firewall-snmp` / `instance`；`infra-fw-snmp` / `target_ip`（`sysUpTime`） | 隧道接口 In/Out、`ifOperStatus`、`ifCounterDiscontinuityTime`、`up`、`sysUpTime` | bit/s | 步进模式，回看 35 s；40 s 过期 | 接口按名称经 B0 `port_names` 绑定；完整当前段与 `sysUpTime` 连续性核验与 WAN 对齐；接口、运行状态、流量、SA、出口 ISP 五项事实分开；SA 固定 `unverified`，出口 ISP `unknown` |
 | 业务 VLAN SVI（B2-5） | `infra-switch-ifmib` / `target_ip`；`infra-switch-snmp` / `target_ip`（`sysUpTime`） | SVI In/Out 等及 `sysUpTime` | bit/s | 95 s 过期 | 只取 SVI 本身，不求 trunk 和；ifIndex 改变时样本按各自时刻的绑定合并；当前值与 `InterfaceStatus` 限当前有效段；名称多义为 `binding_ambiguous`，物理替换未迁移为 `port_replaced` |
 | 网关 ICMP（B2-6） | Blackbox ICMP job / `target_ip` | `probe_success`、`probe_icmp_duration_seconds{phase="rtt"}`、`up` | 比率、ms | 60 s 窗口（AP 300 s）；新鲜度 max(10 s, 3 × 间隔) | 可达性与质量分开（见上）；超出 scope 的目标不查询 |
-| 资源（B2-6） | `infra-switch-resources`、`infra-switch-ifmib`、`infra-*-snmp` | Cisco `cpmCPUTotal5minRev`（取最大）、处理器内存池、`sysUpTime`÷100、错误/丢弃端口数 | %、字节、s、个 | 360 s / 1800 s / 5 m | 只用当前有效归属段样本；填了或扫到的交换机都自动采，不用另列；能回答 SNMP 但没有这些 Cisco 指标的型号为 Unsupported（页面写“这个型号读不到”），不当成故障也不当成正常；堆叠为 `stack_capability_unproven` |
+| 资源（B2-6） | `infra-switch-resources`、`infra-switch-ifmib`、`infra-*-snmp` | Cisco `cpmCPUTotal5minRev`（取最大）、处理器内存池、`sysUpTime`÷100、错误/丢弃端口数 | %、字节、s、个 | 360 s / 1800 s / 5 m | 只用当前有效归属段样本；填了或扫到的交换机都自动采，不用另列；能回答 SNMP 但没有这些 Cisco 指标的型号为 Unsupported（页面写“这个型号读不到”），不当成故障也不当成正常；堆叠为 `stack_capability_unproven`。主备防火墙的两台各读各的：`infra-fw-ha-snmp` 的 `sysCPU`、`sysCurMemory`÷`sysTotalMemory`（山石），只显示，不发告警 |
 | 无线（B2-7） | UniFi 控制器接口（AP 每 5 s，WiFi 设备约每 10 s）；AP ICMP `infra-ap-ping` | 控制器视角与 AP ICMP 分开 | — | 控制器信息 90 s | 只用假控制器测过，真机待验；规则见上 |
 
 **WAN 清单（B2-1，迁移 0011）**：

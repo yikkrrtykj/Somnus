@@ -99,7 +99,7 @@ export interface Inspector {
   ports?: InspectorPort[];
   components: { class: string; slot: string; model?: string; role?: string }[] | null;
   freshness: { source: string; observed_at: string; continuity: string; complete_interfaces: boolean } | null;
-  infra: { available: boolean; resources: DeviceResources | null; wan_lines?: WanLine[] | null } | null;
+  infra: { available: boolean; ha_role?: string; resources: DeviceResources | null; wan_lines?: WanLine[] | null } | null;
   computed_at: string;
 }
 

@@ -196,6 +196,9 @@ def hillstone(out):
            (3, "ethernet0/2", "ethernet0/2", 6, 2, ""), (10, "aggregate1", "aggregate1", 161, 1, "inside")]
     system(rows, "1.3.6.1.4.1.28557.1.65535", "synthetic-fw-1", 360000, len(ifs))
     interfaces(rows, ifs)
+    # sysSerialNumber, sysCPU (percent), sysTotalMemory and sysCurMemory (KB)
+    rows += [("1.3.6.1.4.1.28557.2.2.1.1.0", "4", "SYN0000F001"), ("1.3.6.1.4.1.28557.2.2.1.3.0", "2", "3"),
+             ("1.3.6.1.4.1.28557.2.2.1.4.0", "66", "16000000"), ("1.3.6.1.4.1.28557.2.2.1.5.0", "66", "4000000")]
     rows.append(("1.3.6.1.4.1.28557.2.2.1.8.0", "2", "4"))  # sysHAStatus master (V1 hillstone_ha)
     write(os.path.join(out, "synthetic-hillstone.snmprec"), rows)
 

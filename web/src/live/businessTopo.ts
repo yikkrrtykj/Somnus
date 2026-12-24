@@ -278,6 +278,43 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
   return { nodes, edges, rows };
 }
 
+// The view of what was discovered: every device and every cable as it was
+// read. One thing is not a box of its own: the shared address of a firewall
+// pair is no device, so the pair is drawn in its place, as in the chain above
+// (businessGraph), with its HA relation and its link to the core.
+export interface DiscoveredGraph {
+  nodes: (BizDevice & { device: string; unit?: string })[];
+  links: { id: string; source: string; target: string; sl: string; tl: string; link: BizEdge["link"]; ids?: string[]; at?: SwitchPort }[];
+  // The device that stands for the pair, and the member it is drawn as.
+  cluster?: { device: string; as: string };
+}
+
+export function discoveredGraph(devices: BizDevice[], cables: BizDeviceEdge[], firewalls: BizConfigured["firewalls"]): DiscoveredGraph {
+  const cluster = firewalls.length >= 2 ? devices.find((d) => d.ha_vip && kindOf(d) === "firewall") : undefined;
+  const chain = cluster ? businessGraph(devices, cables, { isps: [], firewalls, servers: [] }) : undefined;
+  const units = chain?.nodes.filter((n) => n.unit !== undefined) ?? [];
+  const first = units[0];
+  // A member with an address of its own may be the device itself.
+  if (!cluster || !chain || !first || units.some((n) => n.id === cluster.id))
+    return {
+      nodes: devices.map((d) => ({ ...d, device: d.id, unit: units.find((n) => n.id === d.id)?.unit })),
+      links: cables.map((e) => cable(e, e.a.device_id, e.b.device_id)),
+    };
+  const drawn = new Set(units.map((n) => n.id));
+  const swap = (id: string) => (id === cluster.id ? first.id : id);
+  const nodes: DiscoveredGraph["nodes"] = [
+    ...devices.filter((d) => d.id !== cluster.id).map((d) => ({ ...d, device: d.id, unit: units.find((n) => n.id === d.id)?.unit })),
+    ...units.filter((n) => !devices.some((d) => d.id === n.id)).map((n) => ({ id: n.id, name: n.name, kind: "firewall", role: "firewall", status: n.status, device: n.device ?? "", unit: n.unit })),
+  ];
+  const links = [
+    ...cables.map((e) => cable(e, swap(e.a.device_id), swap(e.b.device_id))).filter((l) => l.source !== l.target),
+    ...chain.edges.filter((e) => !e.ids && (drawn.has(e.source) || drawn.has(e.target))).map((e) => ({ id: e.id, source: e.source, target: e.target, sl: e.sl ?? "", tl: e.tl ?? "", link: e.link, at: e.at })),
+  ];
+  return { nodes, links, cluster: { device: cluster.id, as: first.id } };
+}
+
+const cable = (e: BizDeviceEdge, source: string, target: string): DiscoveredGraph["links"][number] => ({ id: e.id, source, target, sl: e.a.port_name ?? "", tl: e.b.port_name ?? "", link: "physical", ids: [e.id] });
+
 // The switches on the map none of whose cables were read.
 export function withoutCable(g: BizGraph): BizNode[] {
   const wired = new Set(g.edges.filter((e) => e.link === "physical").flatMap((e) => [e.source, e.target]));

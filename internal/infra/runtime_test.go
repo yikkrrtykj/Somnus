@@ -205,9 +205,10 @@ func TestRuntimeRefreshPublishAndReadsDoNoIO(t *testing.T) {
 	if rd.calls.Load() != calls || st.saves != saves {
 		t.Fatal("a read caused I/O")
 	}
-	// Without identity value rights no address or MAC is served.
+	// Without identity value rights: the addresses of the lines too, no MAC.
 	red, _ := rt.Get("ws", false)
-	if !red.AddressesRedacted || regexp.MustCompile(`\d+\.\d+\.\d+\.\d+`).Match(red.Body) || !strings.Contains(string(v.Body), "192.0.2.1") {
+	if !red.AddressesRedacted || !strings.Contains(string(red.Body), `"wan_ip":"203.0.113.2"`) || !strings.Contains(string(red.Body), `"gateway":"203.0.113.1"`) ||
+		regexp.MustCompile(`(?i)[0-9a-f]{2}(:[0-9a-f]{2}){5}`).Match(red.Body) {
 		t.Fatalf("redaction: %s", red.Body)
 	}
 	// An unchanged inventory is not rewritten.

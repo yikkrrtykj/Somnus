@@ -140,9 +140,14 @@ test("watching needs no account: every page and screen opens; the configuration 
     await page.goto(`/#/diag?tool=${tool}`);
     await expect(page.getByTestId("login-submit")).toBeVisible();
   }
-  // A public address of the venue is not for everybody; the server's word.
+  // The addresses of the lines are for everybody, a MAC is not; the server's word.
   const live = JSON.stringify(await (await page.request.get("/api/v2/workspaces/demo/live")).json());
-  expect(live).not.toContain("203.0.113.1");
+  expect(live).toContain("203.0.113.1");
+  expect(live).not.toMatch(/\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b/i);
+  await page.goto("/#/ping");
+  await expect(page.getByTestId("view-ping")).toContainText("203.0.113.1", { timeout: 15_000 });
+  await page.goto("/#/diag?tool=logs");
+  await expect(page.getByTestId("login-submit")).toBeVisible();
   expect((await page.request.get("/api/v2/workspaces/demo/config")).status()).toBe(401);
 
   await page.getByTestId("top-admin").click();
@@ -153,13 +158,12 @@ test("watching needs no account: every page and screen opens; the configuration 
   await page.getByTestId("login-submit").click();
   await expect(page.getByTestId("config-page")).toBeVisible();
   await expect(page.getByTestId("signed-in")).toBeVisible();
-  // Signed in, the open pages read again with the account's rights.
   await page.getByTestId("top-ping").click();
   await expect(page.getByTestId("view-ping")).toContainText("203.0.113.1", { timeout: 15_000 });
   await page.getByTestId("logout").click();
   await expect(page.getByTestId("logout")).toHaveCount(0);
   await expect(page.getByTestId("view-ping")).toBeVisible();
-  await expect(page.getByTestId("view-ping")).not.toContainText("203.0.113.1", { timeout: 15_000 });
+  await expect(page.getByTestId("view-ping")).toContainText("203.0.113.1");
   await ctx.close();
 });
 

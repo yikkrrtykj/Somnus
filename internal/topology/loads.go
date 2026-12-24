@@ -7,7 +7,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 )
 
-// PortLoad is one switch port of the published view with its current
+// PortLoad is one port of the published view with its current
 // counters and what the cabling says is behind it.
 type PortLoad struct {
 	DeviceID, Device, Address string
@@ -36,7 +36,7 @@ func (l PortLoad) Current(now time.Time) *infra.PortMetrics {
 	return l.Live
 }
 
-// PortLoads lists the ports of every switch (no I/O).
+// PortLoads lists the ports of every switch and firewall (no I/O).
 func (p *Published) PortLoads() []PortLoad {
 	type end struct{ device, port string }
 	peer := map[string]end{}
@@ -73,7 +73,7 @@ func (p *Published) PortLoads() []PortLoad {
 	}
 	var out []PortLoad
 	for _, n := range p.Nodes {
-		if n.Kind != "switch" && n.Kind != "router" {
+		if n.Kind != "switch" && n.Kind != "router" && n.Kind != "firewall" {
 			continue
 		}
 		m := p.meta[n.ID]

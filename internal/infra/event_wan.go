@@ -211,6 +211,17 @@ func EventProbeKeys(s *Snapshot) (lines, servers []string) {
 	return lines, servers
 }
 
+// hideAddresses takes the addresses out of the names somebody typed: this
+// screen is handed to people outside the venue's team.
+func (k *EventWAN) hideAddresses(key []byte) {
+	for i := range k.Lines {
+		k.Lines[i].Name = withoutAddress(k.Lines[i].Name, key)
+	}
+	for i := range k.Servers {
+		k.Servers[i].Name = withoutAddress(k.Servers[i].Name, key)
+	}
+}
+
 // EventWANBody returns the redacted event-screen WAN body of ws with the
 // snapshot's version, configuration generation and validity.
 func (r *Runtime) EventWANBody(ws string) (body json.RawMessage, version, gen int64, builtAt, validUntil time.Time, ok bool) {
@@ -220,6 +231,7 @@ func (r *Runtime) EventWANBody(ws string) (body json.RawMessage, version, gen in
 	}
 	s := full.Snapshot
 	k := EventWANOf(s)
+	k.hideAddresses(r.redactKey)
 	raw, err := json.Marshal(k)
 	if err != nil {
 		return nil, 0, 0, time.Time{}, time.Time{}, false

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { counted, interruptions, portSeries, shortNames, shortPort, stayAt, troubles, type Stay } from "../src/live/ports";
 import { smoke, smokeStep, type HistorySeries } from "../src/live/history";
-import { mockPorts, OB, PC_PORT } from "./port-mocks";
+import { FW, mockPorts, OB, PC_PORT } from "./port-mocks";
 import { PASSWORD } from "./server";
 
 // Looking up what is on a switch port, the page of a switch, the traffic
@@ -137,6 +137,26 @@ test("the page of a switch: ports with errors first, its hardware and the way to
     await expect(page.getByTestId("port-history")).toHaveAttribute("data-port", PC_PORT);
     await ctx.close();
   }
+});
+
+test("the page of one firewall of a pair: its own ports, ping, CPU and memory", async ({ browser }) => {
+  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1920, height: 1080 } });
+  await mockPorts(ctx);
+  const page = await ctx.newPage();
+  const asked: string[] = [];
+  page.on("request", (r) => /\/metrics\//.test(r.url()) && asked.push(new URL(r.url()).pathname.split("/").pop() ?? ""));
+  await page.goto(`/#/device?id=${FW}`);
+  await expect(page.getByTestId("device-name")).toHaveText("FW-1");
+  await expect(page.getByTestId("device-role")).toHaveText("主机");
+  await expect(page.getByTestId("device-facts")).toContainText("10.10.10.251");
+  await expect(page.getByTestId("device-port")).toHaveCount(2);
+  await expect(page.getByTestId("device-port").first()).toContainText("312");
+  await expect(page.getByTestId("device-cpu")).toContainText("6%");
+  await expect(page.getByTestId("device-mem")).toContainText("21%");
+  await expect(page.getByTestId("device-cpu").locator("canvas")).toBeVisible();
+  expect(asked).toEqual(expect.arrayContaining(["firewall_unit_cpu", "firewall_unit_memory"]));
+  expect(asked.filter((x) => x.startsWith("switch_"))).toEqual([]);
+  await ctx.close();
 });
 
 test("alerts: the period, the limits and a mute", async ({ browser }) => {
