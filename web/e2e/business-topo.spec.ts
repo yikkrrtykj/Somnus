@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { businessGraph, staleLink, withoutCable, type BizDevice, type BizDeviceEdge } from "../src/live/businessTopo";
-import { COL_GAP, NODE_H, NODE_W, portLabelOffsets, portLines, ROW_GAP, type LabelBox } from "../src/live/topoLayout";
+import { businessGraph, discoveredGraph, staleLink, withoutCable, type BizDevice, type BizDeviceEdge } from "../src/live/businessTopo";
+import { insideAddress } from "../src/live/infra";
+import { COL_GAP, ISOLATED, layeredPositions, tierRows, NODE_H, NODE_W, portLabelOffsets, portLines, ROW_GAP, type LabelBox } from "../src/live/topoLayout";
 import { wiring } from "../src/live/topoWires";
 
 // RC.4 I: the business main chain. Pure rules, no browser.
@@ -97,6 +98,59 @@ test("HA pair (V1 parity): both units drawn side by side with an HA relation; th
   const place = wiring(g).positions;
   const y = (id: string) => place.get(id)?.y;
   expect(y("dev-fwa")).toBe(y("fw:1"));
+});
+
+test("discovered view: the shared address of a pair is no box; both members are on the core and nothing is left unlinked", () => {
+  const vip: BizDevice = { ...dev("dev-vip", "firewall", "firewall"), name: "SG-6000", ha_vip: true };
+  const devices = [vip, dev("core1", "core"), dev("acc1", "access")];
+  const cables = [link("e1", "core1", "acc1", "Te1/1/1", "Te1/1/4"), link("e2", "core1", "acc1", "Te1/1/2", "Te1/1/3")];
+  const at = { device: "core1", port: "p1", name: "Te1/1/7" };
+  const units = [{ id: "0", name: "fw-a", status: "up", at }, { id: "1", name: "fw-b", status: "down" }];
+  const linked = (g: ReturnType<typeof discoveredGraph>) => g.links.map((l) => ({ a: { device_id: l.source }, b: { device_id: l.target } }));
+  const g = discoveredGraph(devices, cables, units);
+  expect(g.nodes.map((n) => [n.id, n.name, n.status, n.device, n.unit])).toEqual([
+    ["core1", "core1", "up", "core1", undefined],
+    ["acc1", "acc1", "up", "acc1", undefined],
+    ["fw:0", "fw-a", "up", "dev-vip", "fw-a"],
+    ["fw:1", "fw-b", "down", "dev-vip", "fw-b"],
+  ]);
+  // Every cable stays one line; the pair is on the core: with its port where
+  // it is learned, dashed where it is not; between the two only HA.
+  expect(g.links.map((l) => [l.link, l.source, l.target, l.sl, l.tl])).toEqual([
+    ["physical", "core1", "acc1", "Te1/1/1", "Te1/1/4"],
+    ["physical", "core1", "acc1", "Te1/1/2", "Te1/1/3"],
+    ["physical", "fw:0", "core1", "", "Te1/1/7"],
+    ["ha", "fw:0", "fw:1", "", ""],
+    ["logical", "fw:1", "core1", "", ""],
+  ]);
+  expect(g.cluster).toEqual({ device: "dev-vip", as: "fw:0" });
+  expect(tierRows(g.nodes, linked(g)).some((r) => r.tier === ISOLATED)).toBe(false);
+  const place = layeredPositions(g.nodes, linked(g));
+  expect(place.get("fw:0")?.y).toBe(place.get("fw:1")?.y);
+  expect(place.get("fw:0")?.y).toBeLessThan(place.get("core1")?.y ?? 0);
+  // A cable read from the shared address starts at the first member.
+  expect(discoveredGraph(devices, [link("e3", "dev-vip", "core1", "eth0", "Te1/1/7")], units).links[0]).toMatchObject({ id: "e3", source: "fw:0", target: "core1", sl: "eth0" });
+  // A member read at its own address is its own device.
+  const own: BizDevice = { ...dev("dev-a", "firewall", "firewall"), ha_unit: "fw-a" };
+  expect(discoveredGraph([own, ...devices], cables, units).nodes.filter((n) => n.kind === "firewall").map((n) => [n.id, n.device, n.unit])).toEqual([
+    ["dev-a", "dev-a", "fw-a"],
+    ["fw:1", "dev-vip", "fw-b"],
+  ]);
+});
+
+test("discovered view: one firewall alone is drawn as it is read, linked or not", () => {
+  const fw: BizDevice = { ...dev("dev-fw", "firewall", "firewall"), ha_vip: true };
+  const g = discoveredGraph([fw, dev("core1", "core")], [], [{ id: "vip", name: "Firewall", status: "up" }]);
+  expect(g.nodes.map((n) => n.id)).toEqual(["dev-fw", "core1"]);
+  expect(g.links).toEqual([]);
+  expect(g.cluster).toBeUndefined();
+  // Two members configured, nothing read of them: nothing is added.
+  expect(discoveredGraph([dev("core1", "core")], [], cfg.firewalls).nodes.map((n) => n.id)).toEqual(["core1"]);
+});
+
+test("a line on an inside address is not called public", () => {
+  for (const ip of ["192.168.1.82", "10.0.0.1", "172.16.0.1", "172.31.9.9", "100.64.3.9", "fd00::1"]) expect(insideAddress(ip), ip).toBe(true);
+  for (const ip of ["203.0.113.2", "172.32.0.1", "100.128.0.1", "192.169.1.1", "2001:db8::1", "addr-0123456789ab", ""]) expect(insideAddress(ip), ip).toBe(false);
 });
 
 test("HA pair with only configuration: two configured units and one HA relation; a discovered heartbeat cable replaces it", () => {

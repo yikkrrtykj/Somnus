@@ -2,7 +2,6 @@ package ping
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"log/slog"
 	"maps"
@@ -58,8 +57,12 @@ type Options struct {
 	// 3 x Interval, at least 10 s); it is fixed at publication and never
 	// extended by a read.
 	ValidFor time.Duration
-	Now      func() time.Time
-	Logger   *slog.Logger
+	// RedactKey hides addresses from readers without identity values. The
+	// same key as the other views gives an address the same token in all of
+	// them, so a page can still find a line's Ping (nil: a key of its own).
+	RedactKey []byte
+	Now       func() time.Time
+	Logger    *slog.Logger
 }
 
 // CustomView is one custom target with its resolution state.
@@ -270,8 +273,10 @@ func NewRuntime(o Options) *Runtime {
 	if o.NewResolver == nil {
 		o.NewResolver = func(s []netip.AddrPort) Resolver { return WireResolver{Servers: s} }
 	}
-	key := make([]byte, 32)
-	_, _ = rand.Read(key)
+	key := o.RedactKey
+	if len(key) == 0 {
+		key = infra.NewRedactKey()
+	}
 	return &Runtime{o: o, ws: map[string]*wsPing{}, claims: map[string]map[string]bool{}, pendingRevokes: map[string]string{},
 		dnsSem: make(chan struct{}, MaxDNSInFlight), started: o.Now().UTC(), redactKey: key}
 }

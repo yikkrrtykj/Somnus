@@ -11,22 +11,22 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
 )
 
-// A Viewer without identity.values.read must not find the target address
-// anywhere in an alert event: not in its key, subject or reason either.
-func TestViewerAlertEventsHideAddressEverywhere(t *testing.T) {
+// Somebody without identity.values.read finds the address of the target in an
+// alert event, but no MAC anywhere: not in its key, subject or reason either.
+func TestAlertEventsHideMACsEverywhere(t *testing.T) {
 	e := setupWith(t, func(d *httpapi.Deps) { d.Notify = &notify.Service{Store: d.Store} })
 	err := e.store.Write(context.Background(), func(tx *sql.Tx) error {
 		_, err := tx.Exec(`INSERT INTO alert_events (workspace_id,id,key,category,subject,detail,problem_since,opened_at)
 			VALUES ('demo','evt-00001','infra:infra-core-ping|192.0.2.77','infra','192.0.2.77',
-			'{"group":"core","address":"192.0.2.77","reason":"timeout to 192.0.2.77"}','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`)
+			'{"group":"core","address":"192.0.2.77","reason":"timeout to 192.0.2.77 (aa:bb:cc:dd:ee:77)"}','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`)
 		return err
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	b, _ := json.Marshal(e.login("viewer").do("GET", "/api/v2/workspaces/demo/alerts", nil, 200))
-	if strings.Contains(string(b), "192.0.2.77") {
-		t.Fatalf("viewer sees the target address: %s", b)
+	if strings.Contains(string(b), "aa:bb") {
+		t.Fatalf("viewer sees the MAC: %s", b)
 	}
 	if !strings.Contains(string(b), "evt-00001") || !strings.Contains(string(b), `"group":"core"`) {
 		t.Fatalf("redaction dropped the rest of the event: %s", b)
@@ -34,12 +34,12 @@ func TestViewerAlertEventsHideAddressEverywhere(t *testing.T) {
 	// The same without a login: which device and since when.
 	tv := &client{env: e}
 	b, _ = json.Marshal(tv.do("GET", "/api/v2/workspaces/demo/alerts", nil, 200))
-	if !strings.Contains(string(b), `"key":"infra:infra-core-ping|addr-`) || !strings.Contains(string(b), "2026-01-01T00:00:00Z") || strings.Contains(string(b), "192.0.2.77") {
+	if !strings.Contains(string(b), `"key":"infra:infra-core-ping|192.0.2.77"`) || !strings.Contains(string(b), "2026-01-01T00:00:00Z") || strings.Contains(string(b), "aa:bb") {
 		t.Fatalf("screen alerts: %s", b)
 	}
 	b, _ = json.Marshal(e.login("root").do("GET", "/api/v2/workspaces/demo/alerts", nil, 200))
-	if !strings.Contains(string(b), "192.0.2.77") {
-		t.Fatalf("root should see the address: %s", b)
+	if !strings.Contains(string(b), "aa:bb:cc:dd:ee:77") {
+		t.Fatalf("root should see the MAC: %s", b)
 	}
 }
 

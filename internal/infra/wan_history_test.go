@@ -211,15 +211,11 @@ func TestWANHistoryFailuresAndRedaction(t *testing.T) {
 	if l := res.Lines[0]; l.Gaps["no_rate"] == 0 || l.InPoints == 0 || l.Error != "" {
 		t.Fatalf("missing samples: %+v", l)
 	}
-	// A reader without identity values names lines by their redacted key
-	// and gets no address back.
-	full := rt.mustRedacted("wan:192.0.2.1#1")
-	raw, err := rt.WANHistory(context.Background(), "ws", WANHistoryRequest{LineIDs: []string{full}, Start: req.Start, End: req.End}, false)
-	if err != nil || strings.Contains(string(raw), "192.0.2.1") || !strings.Contains(string(raw), full) {
-		t.Fatalf("redacted read: %v %s", err, raw)
-	}
-	if _, err := rt.WANHistory(context.Background(), "ws", WANHistoryRequest{LineIDs: []string{"wan:192.0.2.1#1"}, Start: req.Start, End: req.End}, false); !apperr.Is(err, apperr.CodeNotFound) {
-		t.Fatalf("raw key accepted from a redacted reader: %v", err)
+	// A reader without identity values names a line the same way: its key
+	// holds an address, which everybody sees.
+	raw, err := rt.WANHistory(context.Background(), "ws", WANHistoryRequest{LineIDs: []string{"wan:192.0.2.1#1"}, Start: req.Start, End: req.End}, false)
+	if err != nil || !strings.Contains(string(raw), `"wan:192.0.2.1#1"`) {
+		t.Fatalf("read without identity values: %v %s", err, raw)
 	}
 	if _, err := rt.WANHistory(context.Background(), "ws", WANHistoryRequest{LineIDs: []string{"wan:203.0.113.9#1"}, Start: req.Start, End: req.End}, true); !apperr.Is(err, apperr.CodeNotFound) {
 		t.Fatalf("unknown line: %v", err)

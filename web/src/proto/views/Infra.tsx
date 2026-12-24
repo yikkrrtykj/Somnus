@@ -479,9 +479,6 @@ export function InfraView({ ws }: { ws?: string }) {
             state={srcErr ? "critical" : srcPartial ? "degraded" : "normal"}
             testId="infra-sources"
           />
-          <div className="ml-auto flex items-center gap-2 text-xs text-slate-500">
-            {v.addresses_redacted ? <span data-testid="infra-redacted">{t("proto.infra.redacted")}</span> : null}
-          </div>
         </div>
         {reasons.length ? (
           <ul className="flex flex-wrap gap-1 text-xs" data-testid="infra-reasons" aria-label={t("proto.infra.reasons")}>

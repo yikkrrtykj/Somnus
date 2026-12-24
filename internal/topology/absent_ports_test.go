@@ -164,7 +164,7 @@ func TestB3R06AbsentPortsAttachServersFenceAndInspector(t *testing.T) {
 		t.Fatalf("edge counts present=%d absent=%d attach=%d", foundPresent, foundAbsent, foundAttach)
 	}
 
-	// Verify preloaded Inspector full (operator) vs redacted (viewer, hiding Serial/ChassisID and redacting IPv4s).
+	// Verify preloaded Inspector full (operator) vs redacted (viewer, hiding Serial/ChassisID, not the address).
 	fullRaw, ok := pub.Inspect("sw1", true)
 	if !ok {
 		t.Fatal("Inspect full sw1 failed")
@@ -184,14 +184,14 @@ func TestB3R06AbsentPortsAttachServersFenceAndInspector(t *testing.T) {
 		t.Fatal("Inspect redacted sw1 failed")
 	}
 	redText := string(redRaw)
-	if strings.Contains(redText, "203.0.113.11") || strings.Contains(redText, "SN-SECRET-123") || strings.Contains(redText, "00:11:22:33:44:55") {
+	if strings.Contains(redText, "SN-SECRET-123") || strings.Contains(redText, "00:11:22:33:44:55") {
 		t.Fatalf("redacted inspector leaked sensitive identity values: %s", redText)
 	}
 	var redIns Inspector
 	if err := json.Unmarshal(redRaw, &redIns); err != nil {
 		t.Fatal(err)
 	}
-	if redIns.Serial != "" || redIns.ChassisID != "" || len(redIns.ManagementAddresses) != 1 || redIns.ManagementAddresses[0] == "203.0.113.11" || len(redIns.Ports) != 3 {
+	if redIns.Serial != "" || redIns.ChassisID != "" || len(redIns.ManagementAddresses) != 1 || redIns.ManagementAddresses[0] != "203.0.113.11" || len(redIns.Ports) != 3 {
 		t.Fatalf("unexpected redacted inspector: %+v", redIns)
 	}
 
@@ -214,16 +214,16 @@ func TestB3R06AbsentPortsAttachServersFenceAndInspector(t *testing.T) {
 	}
 }
 
-// The history link of a node names its Ping target: escaped in the URL, a
-// public address must not pass the redaction.
-func TestInspectorHistoryLinkHidesTheAddress(t *testing.T) {
+// The history link of a node names its Ping target: escaped in the URL, a MAC
+// must not pass the redaction.
+func TestInspectorHistoryLinkHidesTheMAC(t *testing.T) {
 	p := &Published{Workspace: "ws", Nodes: []NodeView{{Node: Node{ID: "sw1"}}}, byNode: map[string]int{"sw1": 0}, redactKey: []byte("k"),
-		pingTargets: map[string][]ping.Result{"sw1": {{Target: ping.Target{Key: "infra-isp-ping|203.0.113.9", Address: "203.0.113.9"}}}}}
+		pingTargets: map[string][]ping.Result{"sw1": {{Target: ping.Target{Key: "custom:aa:bb:cc:dd:ee:09", Address: "203.0.113.9"}}}}}
 	raw, ok := p.Inspect("sw1", false)
-	if !ok || strings.Contains(string(raw), "203.0.113.9") || !strings.Contains(string(raw), "ping/history") {
+	if !ok || strings.Contains(string(raw), "aa%3Abb") || strings.Contains(string(raw), "aa:bb") || !strings.Contains(string(raw), "203.0.113.9") || !strings.Contains(string(raw), "ping/history") {
 		t.Fatalf("redacted: %s", raw)
 	}
-	if raw, _ = p.Inspect("sw1", true); !strings.Contains(string(raw), "203.0.113.9") {
+	if raw, _ = p.Inspect("sw1", true); !strings.Contains(string(raw), "aa:bb:cc:dd:ee:09") {
 		t.Fatalf("full: %s", raw)
 	}
 }

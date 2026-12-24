@@ -239,6 +239,7 @@ func (a *App) newMonitor() error {
 		ExtraClaims:     extraClaims,
 		Store:           a.Store,
 		Interval:        a.Config.MonitorRefreshInterval.D(),
+		RedactKey:       a.redactKey,
 		Logger:          a.Logger,
 	})
 	a.History = &ping.Historian{
