@@ -111,7 +111,6 @@ func TestEngineWANDiscoveryEndToEnd(t *testing.T) {
 	if len(lines) != 2 || lines[0].Gateway == "" || lines[1].Gateway == "" {
 		t.Fatalf("lines %+v", lines)
 	}
-	if st := e.Status(); st.Counters["wan_reports"] == 0 {
-		t.Fatalf("counters %+v", st.Counters)
-	}
+	// Counted just after the report is handed over.
+	waitFor(t, "wan_reports", func() bool { return e.Status().Counters["wan_reports"] > 0 })
 }
