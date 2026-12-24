@@ -4,9 +4,9 @@
 # SNMP devices and outbound network cut, then verifies real collection end to
 # end, restart persistence, a short v2soak run and a real upgrade/rollback.
 #
-#   sudo tools/v2/acceptance/standalone.sh --package monitor-v2-<v>-linux-amd64.tar.gz \
+#   sudo tools/v2/acceptance/standalone.sh --package somnus-<v>-linux-amd64.tar.gz \
 #        --work DIR --snmpsim /path/to/snmpsim-command-responder \
-#        [--next-package monitor-v2-<v2>-linux-amd64.tar.gz] [--cut-network] \
+#        [--next-package somnus-<v2>-linux-amd64.tar.gz] [--cut-network] \
 #        [--soak 600s] [--soak-warmup 5m] [--shots DIR]
 #
 # Runs only on a disposable machine (CI runner or lab VM): it installs into
@@ -176,14 +176,14 @@ fi
 X="${WORK}/pkg"
 mkdir -p "$X"
 tar -xzf "$PKG_TGZ" -C "$X"
-PKG="$(find "$X" -mindepth 1 -maxdepth 1 -type d -name 'monitor-v2-*' | head -1)"
+PKG="$(find "$X" -mindepth 1 -maxdepth 1 -type d | head -1)"
 VERSION="$(sed -n 's/^version=//p' "${PKG}/docs/RELEASE")"
 bash "${PKG}/deploy/install.sh" --mode standalone 2>&1 | tee "${WORK}/install.log"
 grep -q "install-done version=${VERSION} mode=standalone schema=.* readiness=verified" "${WORK}/install.log" ||
   rec install.readiness_verified 0 "$(jstr "$(tail -3 "${WORK}/install.log")")"
 rec install.readiness_verified 1 "$(jstr "$(grep install-done "${WORK}/install.log")")"
 if grep -q '"listen": "127.0.0.1:' "${ETC}/config.json"; then
-  # A package from before the LAN default (rc4-upgrade.yml): its address is
+  # A package from before the LAN default (upgrade-from-release.yml): its address is
   # kept by the upgrade below.
   WEB="http://$(sed -n 's/.*"listen": "\([^"]*\)".*/\1/p' "${ETC}/config.json")"
   WEB_LOCAL="$WEB"
@@ -272,8 +272,13 @@ if [ -n "$NEXT_TGZ" ]; then
   NX="${WORK}/next"
   mkdir -p "$NX"
   tar -xzf "$NEXT_TGZ" -C "$NX"
-  NPKG="$(find "$NX" -mindepth 1 -maxdepth 1 -type d -name 'monitor-v2-*' | head -1)"
+  NPKG="$(find "$NX" -mindepth 1 -maxdepth 1 -type d | head -1)"
   NVERSION="$(sed -n 's/^version=//p' "${NPKG}/docs/RELEASE")"
+  old_schema="$(sed -n 's/^schema_version=//p' "${PKG}/docs/RELEASE")"
+  new_schema="$(sed -n 's/^schema_version=//p' "${NPKG}/docs/RELEASE")"
+  # What the site filled in, the Feishu page included, is the same after
+  # every step below.
+  drv remember
   bash "${NPKG}/deploy/upgrade.sh" 2>&1 | tee "${WORK}/upgrade.log"
   grep -q "readiness=verified" "${WORK}/upgrade.log" || rec upgrade.readiness_verified 0 "$(jstr "$(tail -3 "${WORK}/upgrade.log")")"
   [ "$("${BIN}/monitor" version)" = "$NVERSION" ] || rec upgrade.version 0 "$(jstr "$("${BIN}/monitor" version)")"
@@ -283,6 +288,24 @@ if [ -n "$NEXT_TGZ" ]; then
   [ "$after" -ge "$before" ] || rec upgrade.tsdb_preserved 0 "$(jstr "before=${before} after=${after}")"
   rec upgrade.tsdb_preserved 1 "$(jstr "player samples before=${before} after=${after}")"
   drv verify
+  drv kept
+  if [ "$new_schema" -gt "$old_schema" ]; then
+    # The old program cannot read the new database: the plain rollback
+    # refuses and changes nothing, the one with the data of the backup works.
+    if bash "${NPKG}/deploy/rollback.sh" --level program 2>&1 | tee "${WORK}/rollback.log"; then rec rollback.newer_schema_refused 0 '"accepted"'; fi
+    [ "$("${BIN}/monitor" version)" = "$NVERSION" ] || rec rollback.refused_changes_nothing 0 "$(jstr "$("${BIN}/monitor" version)")"
+    wait_ready
+    rec rollback.newer_schema_refused 1 "$(jstr "$(tail -1 "${WORK}/rollback.log")")"
+    backup="$(sed -n 's/.*upgrade-done .* backup=\([^ ]*\).*/\1/p' "${WORK}/upgrade.log" | tail -1)"
+    bash "${BIN%/bin}/deploy/rollback.sh" --level data --with-program --backup "$backup" 2>&1 | tee "${WORK}/rollback-data.log"
+    grep -q "rollback-done level=data" "${WORK}/rollback-data.log" || rec rollback.data_done 0 "$(jstr "$(tail -3 "${WORK}/rollback-data.log")")"
+    [ "$("${BIN}/monitor" version)" = "$VERSION" ] || rec rollback.data_version 0 "$(jstr "$("${BIN}/monitor" version)")"
+    wait_ready
+    drv kept
+    rec rollback.data_real_systemd 1 "$(jstr "${NVERSION} -> ${VERSION}, backup=$(basename "$backup")")"
+    rec acceptance.complete 1 "$(jstr "version=${VERSION}")"
+    exit 0
+  fi
   bash "${NPKG}/deploy/rollback.sh" --level program --to "$VERSION" 2>&1 | tee "${WORK}/rollback.log"
   [ "$("${BIN}/monitor" version)" = "$VERSION" ] || rec rollback.version 0 "$(jstr "$("${BIN}/monitor" version)")"
   rec rollback.program_real_systemd 1 "$(jstr "${NVERSION} -> ${VERSION}")"
@@ -291,6 +314,7 @@ if [ -n "$NEXT_TGZ" ]; then
   [ "$final" -ge "$after" ] || rec rollback.tsdb_preserved 0 "$(jstr "after=${after} final=${final}")"
   rec rollback.tsdb_preserved 1 "$(jstr "player samples after-upgrade=${after} after-rollback=${final}")"
   drv verify
+  drv kept
   # Back to a release with its data: the programs run as the service account,
   # which has to read the configuration snapshot of that release. This comes
   # last: restored data is held until somebody confirms it.

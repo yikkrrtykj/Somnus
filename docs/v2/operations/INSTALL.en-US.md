@@ -2,7 +2,7 @@
 
 [简体中文](INSTALL.zh-CN.md)
 
-This manual covers V2.0 offline release packages (`monitor-v2-<version>-linux-<amd64|arm64>.tar.gz`). The V1 stack (`librenms+grafana/`) and its company deployment runbook are separate. No V2 script mutates V1 files, the V1 database, or the V1 Auto Delete switches (which remain `true / true / true / false`).
+This manual covers V2.0 offline release packages (`somnus-<version>-linux-<amd64|arm64>.tar.gz`). The V1 stack (`librenms+grafana/`) and its company deployment runbook are separate. No V2 script mutates V1 files, the V1 database, or the V1 Auto Delete switches (which remain `true / true / true / false`).
 
 > Release status: **V2.0 RC OWNER ACCEPTANCE PENDING** and **V2.0 PRODUCTION HOLD** remain active until the 72-hour stability qualification and Owner acceptance complete. Do not switch production entry points.
 
@@ -47,8 +47,8 @@ When V1 and V2 run on different servers, **never** expose the V1 Prometheus port
 
 ```bash
 sha256sum -c SHA256SUMS-<version>
-tar -xzf monitor-v2-<version>-linux-amd64.tar.gz
-cd monitor-v2-<version>-linux-amd64
+tar -xzf somnus-<version>-linux-amd64.tar.gz
+cd somnus-<version>
 
 # Standalone full stack (recommended on fresh hosts):
 sudo ./deploy/install.sh

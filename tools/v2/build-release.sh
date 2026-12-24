@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Monitor V2 offline release packages (V2.0-E E-R01 / E-R06).
 #
-#   tools/v2/build-release.sh --version 2.0.0-rc.1 [--out DIR] [--arch "amd64 arm64"] [--skip-web]
+#   tools/v2/build-release.sh [--version 2.1] [--out DIR] [--arch "amd64 arm64"] [--skip-web]
 #                             [--components-cache DIR] [--no-components]
 #
-# Produces, per architecture, monitor-v2-<version>-linux-<arch>.tar.gz with
+# The version is deploy/v2/VERSION unless one is given. Produces, per
+# architecture, somnus-<version>-linux-<arch>.tar.gz, one folder
+# somnus-<version> with
 #   bin/monitor             static (CGO_ENABLED=0), frontend embedded
 #   bin/v2soak              stability acceptance tool
 #   bin/prometheus          pinned Standalone Prometheus (unless --no-components)
@@ -25,7 +27,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=../../deploy/v2/components.env
 source "${ROOT}/deploy/v2/components.env"
 
-VERSION=""
+VERSION="$(tr -d '[:space:]' <"${ROOT}/deploy/v2/VERSION")"
 OUT="${TMPDIR:-/tmp}/monitor-v2-release"
 ARCHES="amd64 arm64"
 SKIP_WEB=0
@@ -67,7 +69,7 @@ done
 
 case "$VERSION" in
   ''|*/*|*' '*|.*)
-    printf -- '--version is required (no spaces or slashes)\n' >&2
+    printf 'invalid version (no spaces or slashes)\n' >&2
     exit 2
     ;;
 esac
@@ -238,9 +240,10 @@ fi
 mkdir -p "$OUT"
 read -ra ARCH_LIST <<< "$ARCHES"
 for arch in "${ARCH_LIST[@]}"; do
-  name="monitor-v2-${VERSION}-linux-${arch}"
+  name="somnus-${VERSION}-linux-${arch}"
+  folder="somnus-${VERSION}"
   stage="$(mktemp -d)"
-  pkg="${stage}/${name}"
+  pkg="${stage}/${folder}"
   mkdir -p "${pkg}/bin" "${pkg}/deploy" "${pkg}/docs"
   for cmd in monitor v2soak; do
     (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly -trimpath \
@@ -257,9 +260,9 @@ for arch in "${ARCH_LIST[@]}"; do
   find "$pkg" -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
   tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@${SOURCE_DATE_EPOCH}" \
     --pax-option=exthdr.name=%d/PaxHeaders/%f,delete=atime,delete=ctime \
-    -C "$stage" -cf - "$name" | gzip -n -9 >"${OUT}/${name}.tar.gz"
+    -C "$stage" -cf - "$folder" | gzip -n -9 >"${OUT}/${name}.tar.gz"
   rm -rf -- "$stage"
   printf 'built %s/%s.tar.gz\n' "$OUT" "$name"
 done
-(cd "$OUT" && sha256sum monitor-v2-"${VERSION}"-linux-*.tar.gz >"SHA256SUMS-${VERSION}")
+(cd "$OUT" && sha256sum somnus-"${VERSION}"-linux-*.tar.gz >"SHA256SUMS-${VERSION}")
 cat "${OUT}/SHA256SUMS-${VERSION}"

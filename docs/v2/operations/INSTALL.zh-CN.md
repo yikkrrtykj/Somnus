@@ -2,7 +2,7 @@
 
 [English](INSTALL.en-US.md)
 
-本手册适用于 V2.0 离线发布包（`monitor-v2-<版本>-linux-<amd64|arm64>.tar.gz`）。V1（`librenms+grafana/`）的安装与公司部署手册不在此处；V2 任何脚本均不修改 V1 文件、V1 数据库或 V1 Auto Delete 四开关（公司环境必须保持 `true / true / true / false`）。
+本手册适用于 V2.0 离线发布包（`somnus-<版本>-linux-<amd64|arm64>.tar.gz`）。V1（`librenms+grafana/`）的安装与公司部署手册不在此处；V2 任何脚本均不修改 V1 文件、V1 数据库或 V1 Auto Delete 四开关（公司环境必须保持 `true / true / true / false`）。
 
 > 发布状态：当前处于 **V2.0 RC OWNER ACCEPTANCE PENDING** 与 **V2.0 PRODUCTION HOLD**；72 小时稳定性验收与 Owner 现场验收完成前，不得切换生产入口。
 
@@ -47,8 +47,8 @@ V1 与 V2 不在同一台服务器时，**禁止**把 V1 Prometheus 端口开放
 
 ```bash
 sha256sum -c SHA256SUMS-<版本>
-tar -xzf monitor-v2-<版本>-linux-amd64.tar.gz
-cd monitor-v2-<版本>-linux-amd64
+tar -xzf somnus-<版本>-linux-amd64.tar.gz
+cd somnus-<版本>
 
 # 直接装，V2 独立运行：
 sudo ./deploy/install.sh

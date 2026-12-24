@@ -4,7 +4,7 @@
 // configuration transaction -> file_sd -> Prometheus/Blackbox/SNMP Exporter
 // -> V2 runtimes -> /live, history, SSE -> the browser.
 //
-//   node standalone.mjs <phase>     phases: unconfigured | configure | verify | browser
+//   node standalone.mjs <phase>     phases: unconfigured | configure | verify | browser | remember | kept
 //
 // Environment (all loopback / local):
 //   ACC_BASE           V2 base URL                    (http://127.0.0.1:8088)
@@ -23,7 +23,7 @@
 // Every check fails the process (exit 1) with the evidence it saw; nothing is
 // retried beyond an explicit, bounded wait for data to arrive.
 
-import { appendFileSync, readFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -206,6 +206,34 @@ async function configure() {
   const lc = await call("GET", `/api/v2/workspaces/${WS}/lifecycle`);
   const en = await call("POST", `/api/v2/workspaces/${WS}/lifecycle/transitions`, { to: "active", expected_generation: lc.lifecycle.generation, reason: "standalone acceptance" });
   record("configure.workspace_enabled", en.state === "active", { state: en.state, generation: en.generation });
+}
+
+// remember turns the Feishu page on and keeps the whole configuration as the
+// page reads it; kept finds every value of it again after an upgrade or a
+// rollback (a newer release may have fields of its own beside them).
+const KEPT = `${path.dirname(env("ACC_REPORT", "/tmp/report.jsonl"))}/config-kept.json`;
+function lost(was, is, at = "") {
+  if (Array.isArray(was)) {
+    return Array.isArray(is) && is.length === was.length ? was.flatMap((x, i) => lost(x, is[i], `${at}/${i}`)) : [{ at, was, is }];
+  }
+  if (was && typeof was === "object") return Object.keys(was).flatMap((k) => lost(was[k], is?.[k], `${at}/${k}`));
+  return was === is ? [] : [{ at, was, is }];
+}
+
+async function remember() {
+  await applyConfig((c) => {
+    c.notifications = { ...c.notifications, feishu: { ...(c.notifications?.feishu ?? {}), enabled: true, categories: ["infra", "isp_bandwidth"], webhook: { $secret: { value: "https://open.feishu.cn/open-apis/bot/v2/hook/EXAMPLE-ROBOT" } } } };
+  }, "remember.feishu");
+  const { config } = await call("GET", base);
+  record("remember.config", config.notifications.feishu.enabled === true, { feishu: config.notifications.feishu });
+  writeFileSync(KEPT, JSON.stringify(config));
+}
+
+async function kept() {
+  const was = JSON.parse(readFileSync(KEPT, "utf8"));
+  const { config } = await call("GET", base);
+  const gone = lost(was, config);
+  record("kept.configuration", gone.length === 0, { sections: Object.keys(config).length, feishu: config.notifications.feishu, lost: gone });
 }
 
 async function verify() {
@@ -414,7 +442,7 @@ async function browser() {
 }
 
 const PHASE = process.argv[2];
-const phases = { unconfigured, configure, verify, browser };
+const phases = { unconfigured, configure, verify, browser, remember, kept };
 if (!phases[PHASE]) {
   console.error(`usage: standalone.mjs ${Object.keys(phases).join("|")}`);
   process.exit(2);

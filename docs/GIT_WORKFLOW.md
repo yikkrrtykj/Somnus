@@ -48,7 +48,7 @@ git remote -v
 README 的安装和升级命令从 [Releases](https://github.com/yikkrrtykj/somnus/releases) 下载最新的正式版本。改动合进 `main` 不会自动发布：
 
 1. 等 `main` 上的 `Monitor V2` 检查全部通过。只改文档的合并不产生安装包。
-2. 在 Actions 里打开 `发布 V2 安装包`，点 `Run workflow`，不用填内容。它取 `main` 上最新一次检查过的安装包，核对校验和、提交号和有没有夹带凭据，再原样发布，最后不带登录下载一次核对。
+2. 在 Actions 里打开 `发布 V2 安装包`，点 `Run workflow`，不用填内容。它取 `main` 上最新一次检查过的安装包，核对校验和、提交号和有没有夹带凭据，再原样发布，最后不带登录下载一次核对。版本号取 `deploy/v2/VERSION`（标签 `v2.1` 这样），发布过的号不能再用；要发下一版，先在改动的 PR 里把它加 1。对应的提交号写在发布说明和包里的 `docs/RELEASE`。
 3. 发布是公开的。先获得用户同意；服务器不会自动升级，由用户运行 README 的升级命令。
 
 ## 版本与证据
