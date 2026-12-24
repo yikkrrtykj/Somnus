@@ -56,13 +56,14 @@ func TestAPTargetsDedupGenerationsAndProtection(t *testing.T) {
 	if again := build(set, s, "", end.Add(time.Minute)); again.Generation != 1 {
 		t.Fatalf("generation bumped without change: %d", again.Generation)
 	}
-	// Controller read failure: previous targets held, marked stale, then expired.
+	// Controller read failure: previous targets held, marked stale, for as
+	// long as it takes.
 	failed := build(set, nil, "timeout", end.Add(time.Minute))
 	if failed.State != "stale" || len(failed.Targets) != 12 || failed.SourceError != "timeout" {
 		t.Fatalf("failure dropped targets: %+v", failed)
 	}
-	if exp := build(failed, nil, "timeout", end.Add(2*time.Hour)); exp.State != "expired" || len(exp.Targets) != 12 {
-		t.Fatalf("expiry: %+v", exp)
+	if later := build(failed, nil, "timeout", end.Add(72*time.Hour)); later.State != "stale" || len(later.Targets) != 12 || later.Generation != 1 {
+		t.Fatalf("after three days: %+v", later)
 	}
 	// Controller scrape down: the identities are not current.
 	down := build(set, append(aps(0, end), ctrlUp(0, end)), "", end)
@@ -192,12 +193,26 @@ func TestAPTargetPublishAtomicAndWirelessSummary(t *testing.T) {
 		}
 	}
 	// Restart recovery: held (stale), never current.
-	rec, ok := dir.Recover("ws-a", time.Now())
+	rec, ok := dir.Recover("ws-a")
 	if !ok || rec.State != "stale" || len(rec.Targets) != 2 || rec.SourceError != "recovered_after_restart" {
 		t.Fatalf("recover: %+v", rec)
 	}
-	if rec, _ := dir.Recover("ws-a", time.Now().Add(2*time.Hour)); rec.State != "expired" {
+	// With their names when those were kept, whatever the age of the file.
+	if rec.Targets[0].Name != "" || rec.Targets[0].MAC != "recovered:"+rec.Targets[0].IP {
+		t.Fatalf("names from nowhere: %+v", rec.Targets)
+	}
+	if err := dir.Keep("ws-a", set); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-72 * time.Hour)
+	if err := os.Chtimes(dir.Path("ws-a"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if rec, _ := dir.Recover("ws-a"); rec.State != "stale" || len(rec.Targets) != 2 || rec.Targets[0].Name != set.Targets[0].Name || rec.Targets[0].Name == "" || !sameTargets(rec.Targets, set.Targets) {
 		t.Fatalf("old file: %+v", rec)
+	}
+	if files, _ := filepath.Glob(filepath.Join(filepath.Dir(dir.Path("ws-a")), "*.json")); len(files) != 1 && len(files) != 2 {
+		t.Fatalf("Prometheus would read %v", files)
 	}
 	icmpRes := []GatewayResult{{State: "up"}, {State: "down", GatewayTarget: GatewayTarget{Address: "10.20.0.11"}}, {State: "unknown"}}
 	w := ComputeWireless(Wireless{Enabled: true}, set, aps(2, end), "", icmpRes, end)
@@ -218,11 +233,11 @@ func TestAPTargetPublishAtomicAndWirelessSummary(t *testing.T) {
 			t.Fatalf("AP target counted as key infrastructure: %+v", g)
 		}
 	}
-	// An expired list has no ICMP targets and reports no AP.
+	// A retired list has no ICMP targets and reports no AP.
 	exp := set
-	exp.State = "expired"
+	exp.State = "retired"
 	if len(APGatewayTargets(exp)) != 0 || ComputeWireless(Wireless{Enabled: true}, exp, aps(2, end), "", nil, end).Controller.APsReported != 0 {
-		t.Fatal("expired list served as current")
+		t.Fatal("retired list served as current")
 	}
 }
 

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
-	"time"
+	"strings"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/filesd"
 )
@@ -82,11 +82,49 @@ func (d TargetDir) Holds(ws string, set APTargetSet) bool {
 	return err == nil && bytes.Equal(got, want)
 }
 
+// The target file holds addresses only (its labels end up on every series).
+// Who has them is kept beside it, in a file Prometheus does not read, so that
+// after a restart without the controller the APs still have their names.
+func (d TargetDir) keptPath(ws string) string {
+	return strings.TrimSuffix(d.name(ws), ".json") + ".aps"
+}
+
+// Keep stores the APs of set for Recover.
+func (d TargetDir) Keep(ws string, set APTargetSet) error {
+	body, err := json.Marshal(set.Targets)
+	if err != nil {
+		return err
+	}
+	_, err = d.d.Write(d.keptPath(ws), body)
+	return err
+}
+
+// kept are the APs stored by Keep, by address.
+func (d TargetDir) kept(ws string) map[string]APTarget {
+	out := map[string]APTarget{}
+	path := d.d.File(d.keptPath(ws))
+	if st, err := os.Lstat(path); err != nil || !st.Mode().IsRegular() || st.Size() > maxTargetFileBytes {
+		return out
+	}
+	body, err := os.ReadFile(path)
+	var list []APTarget
+	if err != nil || json.Unmarshal(body, &list) != nil {
+		return out
+	}
+	for _, t := range list {
+		if normalizeMAC(t.MAC) != "" {
+			// What the controller said of it then says nothing about now.
+			t.Online, t.Clients = nil, nil
+			out[t.IP] = t
+		}
+	}
+	return out
+}
+
 // Recover reads the Workspace's file left by a previous run. The targets
 // are held (state stale, last success = the file's modification time),
-// never current: the next successful controller read replaces them; once
-// older than APTargetMaxStale they are expired.
-func (d TargetDir) Recover(ws string, now time.Time) (APTargetSet, bool) {
+// never current: the next successful controller read replaces them.
+func (d TargetDir) Recover(ws string) (APTargetSet, bool) {
 	path := d.Path(ws)
 	st, err := os.Lstat(path)
 	if err != nil || !st.Mode().IsRegular() || st.Size() > maxTargetFileBytes {
@@ -107,15 +145,17 @@ func (d TargetDir) Recover(ws string, now time.Time) (APTargetSet, bool) {
 	}
 	set := APTargetSet{Targets: []APTarget{}, Excluded: map[string]int{}, State: "stale", SourceError: "recovered_after_restart",
 		LastSuccess: stamp(st.ModTime().UTC()), PublishedAt: stamp(st.ModTime().UTC())}
+	kept := d.kept(ws)
 	for _, g := range groups {
 		for _, t := range g.Targets {
 			if ip, ok := ipv4(t); ok {
-				set.Targets = append(set.Targets, APTarget{IP: ip, MAC: "recovered:" + ip})
+				ap, known := kept[ip]
+				if !known {
+					ap = APTarget{IP: ip, MAC: "recovered:" + ip}
+				}
+				set.Targets = append(set.Targets, ap)
 			}
 		}
-	}
-	if now.Sub(st.ModTime()) > APTargetMaxStale {
-		set.State = "expired"
 	}
 	return set, true
 }

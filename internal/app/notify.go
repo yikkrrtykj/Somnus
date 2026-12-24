@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
@@ -305,7 +306,9 @@ func (a *App) apMACs(ws string) map[string]string {
 	}
 	out := map[string]string{}
 	for _, p := range v.Snapshot.PublishedAPs() {
-		out[p.IP] = p.MAC
+		if !strings.HasPrefix(p.MAC, "recovered:") {
+			out[p.IP] = p.MAC
+		}
 	}
 	return out
 }

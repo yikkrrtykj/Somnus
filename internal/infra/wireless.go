@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/netip"
 	"sort"
 	"strconv"
@@ -29,10 +30,6 @@ const (
 	WirelessJob   = "unifi"
 	APPingJob     = "infra-ap-ping"
 	V1APTargetDir = "/etc/prometheus/targets/topology"
-	// APTargetMaxStale: after this long without a successful controller
-	// read the held targets are expired: the published file is emptied
-	// and the list is never shown as current (B2-R05).
-	APTargetMaxStale = time.Hour
 	// A new set losing at least half of a previous set of at least
 	// MassDropMin targets is held until a second consecutive read confirms
 	// it.
@@ -164,9 +161,10 @@ type APTargetSet struct {
 	PublishedAt string     `json:"published_at,omitempty"`
 	// LastSuccess is the last controller read that produced this set.
 	LastSuccess string `json:"last_success,omitempty"`
-	// State: current, stale (controller read failed, previous targets
-	// held), expired (held longer than APTargetMaxStale), held_mass_drop
-	// (a large drop awaits confirmation), empty, scope_conflict,
+	// State: current, stale (the controller cannot be read: the APs of the
+	// last good read stay, however long it takes, because Ping judges them
+	// without it), held_mass_drop (a large drop awaits confirmation), empty,
+	// scope_conflict,
 	// workspace_inactive, unverified_candidate, retired.
 	State string `json:"state"`
 	// Excluded counts identities left out, by reason.
@@ -250,15 +248,9 @@ func BuildAPTargets(prev APTargetSet, series []Series, fetchErr string, w Wirele
 		base.Excluded, base.Left = map[string]int{}, nil
 		filtered, _ := FilterAPTargets(base, w, exclude)
 		filtered.SourceError = reason
-		filtered.PendingDrop = ""
-		last := parseStamp(prev.LastSuccess)
-		switch {
-		case len(filtered.Targets) == 0 && prev.LastSuccess == "":
+		filtered.PendingDrop, filtered.State = "", "stale"
+		if len(filtered.Targets) == 0 && prev.LastSuccess == "" {
 			filtered.State = "empty"
-		case !last.IsZero() && now.Sub(last) > APTargetMaxStale:
-			filtered.State = "expired"
-		default:
-			filtered.State = "stale"
 		}
 		return filtered
 	}
@@ -464,6 +456,15 @@ func digest(ts []APTarget) string {
 	return hex.EncodeToString(h.Sum(nil))[:32]
 }
 
+// apNames tells one list from another by everything Keep is for.
+func apNames(ts []APTarget) string {
+	h := sha256.New()
+	for _, t := range ts {
+		fmt.Fprintf(h, "%q %q %q %q %q\n", t.MAC, t.IP, t.Name, t.Site, t.Model)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
 func normalizeMAC(s string) string {
 	h := strings.Map(func(r rune) rune {
 		switch {
@@ -565,8 +566,8 @@ func ComputeWireless(cfg Wireless, set APTargetSet, series []Series, fetchErr st
 	}
 	w.Controller.APsReported = len(set.Targets)
 	switch set.State {
-	case "expired", "retired", "scope_conflict", "workspace_inactive":
-		// An expired, retired, conflicting or inactive list is never current state.
+	case "retired", "scope_conflict", "workspace_inactive":
+		// A retired, conflicting or inactive list is never current state.
 		w.Controller.APsReported = 0
 	}
 	w.Targets = set
@@ -591,11 +592,11 @@ func ComputeWireless(cfg Wireless, set APTargetSet, series []Series, fetchErr st
 }
 
 // APGatewayTargets turns the published AP targets into ICMP targets of the
-// V1 infra-ap-ping job (never key infrastructure targets). An expired,
-// retired, conflicting, inactive or unverified list has none.
+// V1 infra-ap-ping job (never key infrastructure targets). A retired,
+// conflicting, inactive or unverified list has none.
 func APGatewayTargets(set APTargetSet) []GatewayTarget {
 	switch set.State {
-	case "expired", "retired", "scope_conflict", "workspace_inactive", "unverified_candidate":
+	case "retired", "scope_conflict", "workspace_inactive", "unverified_candidate":
 		return []GatewayTarget{}
 	}
 	out := make([]GatewayTarget, 0, len(set.Targets))
