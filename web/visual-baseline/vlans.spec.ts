@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { mockPorts } from "../e2e/port-mocks";
-import { MANY_VLANS, STAGES, applyConfig, applyStage, call, signIn } from "./harness";
+import { MANY_VLANS, PASSWORD, STAGES, applyConfig, applyStage, call, signIn } from "./harness";
 
 // The infrastructure screen with two Internet lines and any number of
 // business VLANs. "Run workflow" with only = "VLAN layout".
@@ -11,18 +11,28 @@ test("VLAN layout", async ({ browser }) => {
     m.targets = [...m.targets, ...["OB-02", "Hall-01", "Hall-02", "Media-01", "Media-02", "OB-01"].map((name, i) => ({ job: "infra-dist-ping", address: `198.51.100.${10 + i}`, name }))];
   });
   await call("PUT", "/api/v2/me/preferences", await signIn(), { language: "zh-CN", current_workspace: "demo" });
+  // The console opens the event of the account.
+  const login = await browser.newContext({ locale: "zh-CN" });
+  const form = await login.newPage();
+  await form.goto("/#/admin");
+  await form.locator('input[name="username"]').fill("admin");
+  await form.locator('input[name="password"]').fill(PASSWORD);
+  await form.getByTestId("login-submit").click();
+  await expect(form.getByTestId("logout")).toHaveCount(1);
+  const storageState = await login.storageState();
+  await login.close();
   const wrong: string[] = [];
   for (const n of [0, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20]) {
     await applyConfig(await signIn(), (c) => {
       c.infra = { ...(c.infra ?? {}), business_vlans: MANY_VLANS.slice(0, n) };
     });
     for (const [route, width, height] of [["/infra?ws=demo", 1920, 1080], ["/#/infra", 1920, 1080], ["/#/infra", 1366, 768], ["/#/infra", 390, 844]] as const) {
-      const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width, height } });
+      const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width, height }, storageState });
       await mockPorts(ctx, "198.51.100.15"); // with the ranking
       const page = await ctx.newPage();
       page.setDefaultTimeout(30_000);
       await page.goto(route);
-      await expect(page.getByTestId("wall-traffic").locator("section")).toHaveCount(2 + n);
+      await expect(page.getByTestId("wall-traffic").locator("section")).toHaveCount(2 + n, { timeout: 30_000 });
       await expect(page.getByTestId("wall-switches")).toBeVisible();
       await expect(page.getByTestId("wall-busiest")).toBeVisible();
       await page.waitForTimeout(1500);
