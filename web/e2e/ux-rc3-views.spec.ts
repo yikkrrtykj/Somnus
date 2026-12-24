@@ -146,6 +146,8 @@ test("watching needs no account: every page and screen opens; the configuration 
   expect(live).not.toMatch(/\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b/i);
   await page.goto("/#/ping");
   await expect(page.getByTestId("view-ping")).toContainText("203.0.113.1", { timeout: 15_000 });
+  await page.goto("/#/diag?tool=logs");
+  await expect(page.getByTestId("login-submit")).toBeVisible();
   expect((await page.request.get("/api/v2/workspaces/demo/config")).status()).toBe(401);
 
   await page.getByTestId("top-admin").click();
