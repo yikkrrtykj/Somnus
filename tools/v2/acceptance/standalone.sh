@@ -280,29 +280,29 @@ given() { # given NAME COMMAND: typed at a root prompt in /opt
 }
 version_is() { [ "$("${BIN}/monitor" version)" = "$1" ] || rec "version.$1" 0 "$(jstr "$("${BIN}/monitor" version)")"; }
 check() { wait_ready; drv verify; drv kept; n="$(samples)"; [ "$n" -ge "$before" ] || rec tsdb.preserved 0 "$(jstr "before=${before} after=${n}")"; rec tsdb.preserved 1 "$(jstr "before=${before} after=${n}")"; before="$n"; }
-URL=https://github.com/yikkrrtykj/Somnus/releases/download/v2.2.3
+URL=https://github.com/yikkrrtykj/Somnus/releases/download/v2.2.4
 # As the server was left by the upgrade to the old version.
 cp "$PKG_TGZ" /opt/somnus-linux-amd64.tar.gz
 (cd /opt && tar -xzf somnus-linux-amd64.tar.gz && chmod 755 "somnus-${OVERSION}")
 drv remember
 before="$(samples)"
-given download "curl -fL -C - -o somnus-2.2.3.tar.gz ${URL}/somnus-linux-amd64.tar.gz"
-given sum "sha256sum somnus-2.2.3.tar.gz"
+given download "curl -fL -C - -o somnus-2.2.4.tar.gz ${URL}/somnus-linux-amd64.tar.gz"
+given sum "sha256sum somnus-2.2.4.tar.gz"
 want="$(curl -fsSL "${URL}/SHA256SUMS" | sed -n 's/ .*amd64.*//p')"
 [ "$(cut -d' ' -f1 "${WORK}/given.sum" | head -1)" = "$want" ] || rec given.sum_matches 0 "$(jstr "$want")"
 rec given.sum_matches 1 "$(jstr "$want")"
-given upgrade "tar -xzf somnus-2.2.3.tar.gz && chmod 755 somnus-2.2.3 && ./somnus-2.2.3/deploy/upgrade.sh"
-grep -q "upgrade-done version=2.2.3 .*readiness=verified" "${WORK}/given.upgrade" || rec given.upgrade_done 0 '"no"'
-version_is 2.2.3; check
+given upgrade "tar -xzf somnus-2.2.4.tar.gz && chmod 755 somnus-2.2.4 && ./somnus-2.2.4/deploy/upgrade.sh"
+grep -q "upgrade-done version=2.2.4 .*readiness=verified" "${WORK}/given.upgrade" || rec given.upgrade_done 0 '"no"'
+version_is 2.2.4; check
 given rollback "/opt/monitor-v2/current/deploy/rollback.sh --level program"
 grep -q "rollback-done level=program target=${OVERSION} .*readiness=verified" "${WORK}/given.rollback" || rec given.rollback_done 0 '"no"'
 version_is "$OVERSION"; check
 # Downloaded on a computer and put over the old file.
-rm -rf /opt/somnus-2.2.3
-cp /opt/somnus-2.2.3.tar.gz /opt/somnus-linux-amd64.tar.gz
-given upgrade_uploaded "cd /opt && tar -xzf somnus-linux-amd64.tar.gz && chmod 755 somnus-2.2.3 && ./somnus-2.2.3/deploy/upgrade.sh"
-grep -q "upgrade-done version=2.2.3 .*readiness=verified" "${WORK}/given.upgrade_uploaded" || rec given.upgrade_uploaded_done 0 '"no"'
-version_is 2.2.3; check
+rm -rf /opt/somnus-2.2.4
+cp /opt/somnus-2.2.4.tar.gz /opt/somnus-linux-amd64.tar.gz
+given upgrade_uploaded "cd /opt && tar -xzf somnus-linux-amd64.tar.gz && chmod 755 somnus-2.2.4 && ./somnus-2.2.4/deploy/upgrade.sh"
+grep -q "upgrade-done version=2.2.4 .*readiness=verified" "${WORK}/given.upgrade_uploaded" || rec given.upgrade_uploaded_done 0 '"no"'
+version_is 2.2.4; check
 cat "${WORK}/report.jsonl" | grep page_away_seconds || true
 
 rec acceptance.complete 1 "$(jstr "version=${VERSION}")"
