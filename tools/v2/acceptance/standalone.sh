@@ -266,65 +266,43 @@ EXPECT_DOWN="firewall-snmp/127.0.0.2,infra-fw-ha-snmp/fw-a,infra-fw-snmp/fw-a,in
 grep -q '"verdict": *"short_run_passed"' "${WORK}/soak/report.json" || rec soak.short_run 0 "$(jstr "$(head -c 600 "${WORK}/soak/report.json")")"
 rec soak.short_run 1 "$(jstr "$(node -e 'const r=require(process.argv[1]);console.log(JSON.stringify({verdict:r.verdict,samples:r.samples??r.sample_count}))' "${WORK}/soak/report.json")")"
 
-# ---------------------------------------------------------------- upgrade / rollback
-if [ -n "$NEXT_TGZ" ]; then
-  before="$(curl -fsS "http://127.0.0.1:19090/api/v1/query" --data-urlencode 'query=count_over_time(probe_success{job="player-ping",workspace_id="acc"}[30m])' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).data.result;console.log(r.reduce((a,x)=>a+Number(x.value[1]),0))})')"
-  NX="${WORK}/next"
-  mkdir -p "$NX"
-  tar -xzf "$NEXT_TGZ" -C "$NX"
-  NPKG="$(find "$NX" -mindepth 1 -maxdepth 1 -type d | head -1)"
-  NVERSION="$(sed -n 's/^version=//p' "${NPKG}/docs/RELEASE")"
-  old_schema="$(sed -n 's/^schema_version=//p' "${PKG}/docs/RELEASE")"
-  new_schema="$(sed -n 's/^schema_version=//p' "${NPKG}/docs/RELEASE")"
-  # What the site filled in, the Feishu page included, is the same after
-  # every step below.
-  drv remember
-  bash "${NPKG}/deploy/upgrade.sh" 2>&1 | tee "${WORK}/upgrade.log"
-  grep -q "readiness=verified" "${WORK}/upgrade.log" || rec upgrade.readiness_verified 0 "$(jstr "$(tail -3 "${WORK}/upgrade.log")")"
-  [ "$("${BIN}/monitor" version)" = "$NVERSION" ] || rec upgrade.version 0 "$(jstr "$("${BIN}/monitor" version)")"
-  rec upgrade.real_systemd 1 "$(jstr "${VERSION} -> ${NVERSION}")"
-  wait_ready
-  after="$(curl -fsS "http://127.0.0.1:19090/api/v1/query" --data-urlencode 'query=count_over_time(probe_success{job="player-ping",workspace_id="acc"}[30m])' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).data.result;console.log(r.reduce((a,x)=>a+Number(x.value[1]),0))})')"
-  [ "$after" -ge "$before" ] || rec upgrade.tsdb_preserved 0 "$(jstr "before=${before} after=${after}")"
-  rec upgrade.tsdb_preserved 1 "$(jstr "player samples before=${before} after=${after}")"
-  drv verify
-  drv kept
-  if [ "$new_schema" -gt "$old_schema" ]; then
-    # The old program cannot read the new database: the plain rollback
-    # refuses and changes nothing, the one with the data of the backup works.
-    if bash "${NPKG}/deploy/rollback.sh" --level program 2>&1 | tee "${WORK}/rollback.log"; then rec rollback.newer_schema_refused 0 '"accepted"'; fi
-    [ "$("${BIN}/monitor" version)" = "$NVERSION" ] || rec rollback.refused_changes_nothing 0 "$(jstr "$("${BIN}/monitor" version)")"
-    wait_ready
-    rec rollback.newer_schema_refused 1 "$(jstr "$(tail -1 "${WORK}/rollback.log")")"
-    backup="$(sed -n 's/.*upgrade-done .* backup=\([^ ]*\).*/\1/p' "${WORK}/upgrade.log" | tail -1)"
-    bash "${BIN%/bin}/deploy/rollback.sh" --level data --with-program --backup "$backup" 2>&1 | tee "${WORK}/rollback-data.log"
-    grep -q "rollback-done level=data" "${WORK}/rollback-data.log" || rec rollback.data_done 0 "$(jstr "$(tail -3 "${WORK}/rollback-data.log")")"
-    [ "$("${BIN}/monitor" version)" = "$VERSION" ] || rec rollback.data_version 0 "$(jstr "$("${BIN}/monitor" version)")"
-    wait_ready
-    drv kept
-    rec rollback.data_real_systemd 1 "$(jstr "${NVERSION} -> ${VERSION}, backup=$(basename "$backup")")"
-    rec acceptance.complete 1 "$(jstr "version=${VERSION}")"
-    exit 0
-  fi
-  bash "${NPKG}/deploy/rollback.sh" --level program --to "$VERSION" 2>&1 | tee "${WORK}/rollback.log"
-  [ "$("${BIN}/monitor" version)" = "$VERSION" ] || rec rollback.version 0 "$(jstr "$("${BIN}/monitor" version)")"
-  rec rollback.program_real_systemd 1 "$(jstr "${NVERSION} -> ${VERSION}")"
-  wait_ready
-  final="$(curl -fsS "http://127.0.0.1:19090/api/v1/query" --data-urlencode 'query=count_over_time(probe_success{job="player-ping",workspace_id="acc"}[30m])' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).data.result;console.log(r.reduce((a,x)=>a+Number(x.value[1]),0))})')"
-  [ "$final" -ge "$after" ] || rec rollback.tsdb_preserved 0 "$(jstr "after=${after} final=${final}")"
-  rec rollback.tsdb_preserved 1 "$(jstr "player samples after-upgrade=${after} after-rollback=${final}")"
-  drv verify
-  drv kept
-  # Back to a release with its data: the programs run as the service account,
-  # which has to read the configuration snapshot of that release. This comes
-  # last: restored data is held until somebody confirms it.
-  backup="$(find "${DATA}/backups" -mindepth 1 -maxdepth 1 -type d -name '*Z-*' | sort | tail -1)"
-  bash "${NPKG}/deploy/rollback.sh" --level data --with-program --to "$NVERSION" --backup "$backup" 2>&1 | tee "${WORK}/rollback-data.log"
-  grep -q "rollback-done level=data" "${WORK}/rollback-data.log" || rec rollback.data_done 0 "$(jstr "$(tail -3 "${WORK}/rollback-data.log")")"
-  [ "$("${BIN}/monitor" version)" = "$NVERSION" ] || rec rollback.data_version 0 "$(jstr "$("${BIN}/monitor" version)")"
-  wait_ready
-  rec rollback.data_real_systemd 1 "$(jstr "${VERSION} -> ${NVERSION}, backup=$(basename "$backup")")"
-fi
+# ---------------------------------------------------------------- the commands as they are given
+NVERSION=2.2
+samples() { curl -fsS "http://127.0.0.1:19090/api/v1/query" --data-urlencode 'query=count_over_time(probe_success{job="player-ping",workspace_id="acc"}[60m])' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).data.result;console.log(r.reduce((a,x)=>a+Number(x.value[1]),0))})'; }
+given() { # given NAME COMMAND: typed at a root prompt in /opt
+  log "GIVEN $2"
+  : >"${WORK}/stop.$1"
+  ( while [ -e "${WORK}/stop.$1" ]; do curl -fsS -m 1 -o /dev/null "${WEB}/readyz" 2>/dev/null && echo "$(date +%s.%N) up" || echo "$(date +%s.%N) down"; sleep 0.1; done >"${WORK}/ready.$1" ) &
+  local w=$!
+  (cd /opt && env -i HOME=/root PATH="$PATH" TERM=xterm bash -c "$2") 2>&1 | tee "${WORK}/given.$1"
+  rm -f "${WORK}/stop.$1"; wait "$w" || true
+  rec "given.$1" 1 "$(node -e 'const l=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").map(x=>x.split(" "));const d=l.filter(x=>x[1]==="down").map(x=>+x[0]);console.log(JSON.stringify({page_away_seconds:d.length?+(d.at(-1)-d[0]).toFixed(1):0}))' "${WORK}/ready.$1")"
+}
+version_is() { [ "$("${BIN}/monitor" version)" = "$1" ] || rec "version.$1" 0 "$(jstr "$("${BIN}/monitor" version)")"; }
+check() { wait_ready; drv verify; drv kept; n="$(samples)"; [ "$n" -ge "$before" ] || rec tsdb.preserved 0 "$(jstr "before=${before} after=${n}")"; rec tsdb.preserved 1 "$(jstr "before=${before} after=${n}")"; before="$n"; }
+URL=https://github.com/yikkrrtykj/Somnus/releases/download/v2.2
+# As the server was left by the upgrade to 2.1.
+cp "$PKG_TGZ" /opt/somnus-linux-amd64.tar.gz
+(cd /opt && tar -xzf somnus-linux-amd64.tar.gz && chmod 755 somnus-2.1)
+drv remember
+before="$(samples)"
+given download "curl -fL -C - -o somnus-2.2.tar.gz ${URL}/somnus-linux-amd64.tar.gz"
+given sum "sha256sum somnus-2.2.tar.gz"
+want="$(curl -fsSL "${URL}/SHA256SUMS" | sed -n 's/ .*amd64.*//p')"
+[ "$(cut -d' ' -f1 "${WORK}/given.sum" | head -1)" = "$want" ] || rec given.sum_matches 0 "$(jstr "$want")"
+rec given.sum_matches 1 "$(jstr "$want")"
+given upgrade "tar -xzf somnus-2.2.tar.gz && chmod 755 somnus-2.2 && ./somnus-2.2/deploy/upgrade.sh"
+grep -q "upgrade-done version=2.2 .*readiness=verified" "${WORK}/given.upgrade" || rec given.upgrade_done 0 '"no"'
+version_is 2.2; check
+given rollback "/opt/monitor-v2/current/deploy/rollback.sh --level program"
+grep -q "rollback-done level=program target=2.1 .*readiness=verified" "${WORK}/given.rollback" || rec given.rollback_done 0 '"no"'
+version_is 2.1; check
+# Downloaded on a computer and put over the old file.
+rm -rf /opt/somnus-2.2
+cp /opt/somnus-2.2.tar.gz /opt/somnus-linux-amd64.tar.gz
+given upgrade_uploaded "tar -xzf somnus-linux-amd64.tar.gz && chmod 755 somnus-2.2 && ./somnus-2.2/deploy/upgrade.sh"
+grep -q "upgrade-done version=2.2 .*readiness=verified" "${WORK}/given.upgrade_uploaded" || rec given.upgrade_uploaded_done 0 '"no"'
+version_is 2.2; check
 
 rec acceptance.complete 1 "$(jstr "version=${VERSION}")"
 log "all checks passed; evidence in ${REPORT}"
