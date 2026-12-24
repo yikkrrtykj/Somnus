@@ -21,9 +21,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  OLD_TAG: "v2.0.0-rc.4%2Bgfe90b5af9c80"
-  OLD_FILE: "monitor-v2-linux-amd64.tar.gz"
-  OLD_SHA256: "def578208430fbe4d18fc1477166632ff2ad255fa8eac640cb9326639aba8801"
+  OLD_TAG: "v2.1"
+  OLD_FILE: "somnus-linux-amd64.tar.gz"
+  OLD_SHA256: "6d719bdc431a7e9222e3ce3bbc5f03962c9717c78d59754041076bf7a3c2fae1"
 
 jobs:
   upgrade:
