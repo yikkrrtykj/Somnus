@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { ErrorText } from "@/components/ErrorText";
-import { api, type Workspace } from "@/lib/api";
+import { ApiError, api, type Workspace } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { fmtStampDateTime } from "@/proto/format";
 import { changes, type Change, type Words } from "./configModel";
@@ -278,16 +278,16 @@ function OperationView({ op }: { op: Operation }) {
 
 // ---- Workspaces ------------------------------------------------------------
 
-async function setLifecycle(ws: string, to: string): Promise<void> {
+async function setLifecycle(ws: string, to: string, name?: string): Promise<void> {
   const at = `/api/v2/workspaces/${encodeURIComponent(ws)}/lifecycle`;
   const { lifecycle } = await api<{ lifecycle: { generation: number } }>("GET", at);
-  await api("POST", `${at}/transitions`, { to, expected_generation: lifecycle.generation });
+  await api("POST", `${at}/transitions`, { to, expected_generation: lifecycle.generation, confirm_name: name });
 }
 
 export function useLifecycle() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ ws, to }: { ws: string; to: string }) => setLifecycle(ws, to),
+    mutationFn: ({ ws, to, name }: { ws: string; to: string; name?: string }) => setLifecycle(ws, to, name),
     onSettled: () => void qc.invalidateQueries({ queryKey: ["workspaces"] }),
   });
 }
@@ -309,8 +309,19 @@ function NewEvent({ used, onOpen }: { used: string[]; onOpen: (ws: string) => vo
   const [name, setName] = useState("");
   const create = useMutation({
     mutationFn: async () => {
-      const id = newEventId(used, new Date());
-      await api("POST", "/api/v2/workspaces", { id, name: name.trim() });
+      // The id of a deleted event stays taken and is not in the list.
+      const taken = [...used];
+      let id = newEventId(taken, new Date());
+      for (;;) {
+        try {
+          await api("POST", "/api/v2/workspaces", { id, name: name.trim() });
+          break;
+        } catch (e) {
+          if (!(e instanceof ApiError && e.status === 409) || taken.length > used.length + 50) throw e;
+          taken.push(id);
+          id = newEventId(taken, new Date());
+        }
+      }
       await setLifecycle(id, "active");
       await qc.refetchQueries({ queryKey: ["workspaces"] });
       return id;
@@ -335,10 +346,52 @@ function NewEvent({ used, onOpen }: { used: string[]; onOpen: (ws: string) => vo
   );
 }
 
-export function WorkspacesPage({ canManage, onOpen }: { canManage: boolean; onOpen?: (ws: string) => void }) {
+// DeleteEvent asks for the name of the event before it is gone for good.
+function DeleteEvent({ event, pending, onDelete, onCancel }: { event: Workspace; pending: boolean; onDelete: () => void; onCancel: () => void }) {
   const { t } = useTranslation();
+  const [typed, setTyped] = useState("");
+  const right = typed.trim() === event.name.trim();
+  return (
+    <form
+      className="w-full space-y-2 border-l-2 border-state-critical pl-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (right && !pending) onDelete();
+      }}
+      data-testid={`ws-delete-form-${event.id}`}
+    >
+      <p className="text-sm text-slate-200">{t("config.deleteWhat", { name: event.name })}</p>
+      <div className="flex flex-wrap items-center gap-3">
+        <input className="h-8 w-full rounded border border-bg-3 bg-bg-0 px-2 text-sm text-slate-100 sm:w-72" value={typed} autoFocus autoComplete="off" aria-label={t("config.deleteType")} placeholder={t("config.deleteType")} onChange={(e) => setTyped(e.target.value)} data-testid="ws-delete-name" />
+        <button type="submit" className={cn(button, "border-state-critical text-state-critical")} disabled={!right || pending} data-testid="ws-delete-confirm">
+          {t("config.deleteForever")}
+        </button>
+        <button type="button" className={button} disabled={pending} onClick={onCancel} data-testid="ws-delete-cancel">
+          {t("common.cancel")}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export function WorkspacesPage({ canManage, current, onOpen }: { canManage: boolean; current?: string; onOpen?: (ws: string) => void }) {
+  const { t } = useTranslation();
+  // The event whose Delete was pressed, and why it cannot be deleted.
+  const [asked, setAsked] = useState<{ ws: string; why?: "active" | "last" } | null>(null);
   const list = useQuery({ queryKey: ["workspaces"], queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/v2/workspaces", undefined, signal) });
   const move = useLifecycle();
+  const events = (list.data ?? []).filter((w) => w.lifecycle !== "template");
+  const remove = (w: Workspace) =>
+    move.mutate(
+      { ws: w.id, to: "deleted", name: w.name },
+      {
+        onSuccess: () => {
+          setAsked(null);
+          const next = events.find((x) => x.id !== w.id && x.lifecycle === "active") ?? events.find((x) => x.id !== w.id);
+          if (w.id === current && next) onOpen?.(next.id);
+        },
+      },
+    );
   return (
     <Sec title={t("config.page.workspaces")} note={canManage ? undefined : t("config.adminOnly")} testId="control-workspaces">
       <ErrorText error={list.error ?? move.error} />
@@ -355,10 +408,25 @@ export function WorkspacesPage({ canManage, onOpen }: { canManage: boolean; onOp
               </button>
             ) : null}
             {canManage && (w.lifecycle === "disabled" || w.lifecycle === "active") ? (
-              <button type="button" className={button} disabled={move.isPending} onClick={() => move.mutate({ ws: w.id, to: w.lifecycle === "active" ? "disabled" : "active" })} data-testid={`ws-${w.lifecycle === "active" ? "disable" : "enable"}-${w.id}`}>
+              <button type="button" className={button} disabled={move.isPending} onClick={() => {
+                setAsked(null);
+                move.mutate({ ws: w.id, to: w.lifecycle === "active" ? "disabled" : "active" });
+              }} data-testid={`ws-${w.lifecycle === "active" ? "disable" : "enable"}-${w.id}`}>
                 {t(w.lifecycle === "active" ? "config.disableWorkspace" : "config.enableWorkspace")}
               </button>
             ) : null}
+            {canManage ? (
+              <button type="button" className={cn(button, "hover:text-state-critical")} disabled={move.isPending} onClick={() => setAsked(asked?.ws === w.id ? null : { ws: w.id, why: w.lifecycle === "active" ? "active" : events.length < 2 ? "last" : undefined })} data-testid={`ws-delete-${w.id}`}>
+                {t("config.deleteEvent")}
+              </button>
+            ) : null}
+            {asked?.ws !== w.id ? null : asked.why ? (
+              <p className="w-full text-sm text-state-degraded" data-testid={`ws-delete-why-${w.id}`}>
+                {t(asked.why === "active" ? "config.deleteActive" : "config.deleteLast")}
+              </p>
+            ) : (
+              <DeleteEvent event={w} pending={move.isPending} onDelete={() => remove(w)} onCancel={() => setAsked(null)} />
+            )}
           </li>
         ))}
       </ul>

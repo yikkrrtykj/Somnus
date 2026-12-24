@@ -152,6 +152,7 @@ sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone --listen 0.0.0.
 - 持续 `sustain` 触发、`recover` 恢复，Unknown/Stale 不计入恢复并在超限后撤回；Webhook 仅限官方飞书/Lark HTTPS 域名，脱敏展示与审计。
 - **用哪个发**：填了机器人 Webhook 就用 Webhook 发；没填、但打开了飞书应用（App ID、App Secret、群名），告警也由这个应用发到它所在的群，不用另建群机器人。
 - **发送前栅栏与租约调度**：投递调度受并发上限、原子 lease 认领及恢复机制保护；每次真实 HTTP 外发前再次核验 Workspace 生命周期状态/代数（否则标记 `suppressed_lifecycle`）与发送目标（Webhook，或应用加群）的 SHA-256 指纹（变更则标记 `suppressed_target_changed`）。
+- **一个飞书应用只给一套监控用**：同一个应用（App ID）不能同时给 V1 和 V2 用，否则按钮和命令会被另一套收走，例如翻页提示“页码无效”。换到 V2 后停掉 V1 的机器人，或为 V2 另建应用。
 - **发送和重发**：每张卡片单独建立连接，外网线路切换后不会发到已失效的旧连接上。没发出去的卡片（连不上、被限流）在 10 分钟内一直重试，恢复卡排在掉线卡后面。已发出但没等到回执的（超时、连接中断、程序重启）也会重发：用飞书应用发送时带同一个 `uuid`，飞书 1 小时内只显示一张；自定义机器人没有去重，最多重发 2 次，偶尔会重复一张，仍没有回执的记为 `uncertain`。测试通知不自动重发。
 - **没有可 Ping 网关的外网线路**：PPPoE、内网地址等线路没有网关，或网关从不回应 Ping 时，按防火墙接口断开告警。接口没断、只是拨号断开时发现不了；在“外网和防火墙”填写运营商网关并能 Ping 通后，就按网关判断。
 - **线路断开时的带宽告警**：外网线路断线告警发出后，这条线路的带宽超限告警直接结束，不发“带宽恢复”；线路恢复后再次超限会重新告警。
@@ -167,7 +168,10 @@ sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone --listen 0.0.0.
 - **单 Workspace 归档（仅非 active 状态）**：
   - **Complete 完整归档（Standalone）**：当提供 `-prom-data-dir /var/lib/monitor-v2/prometheus` 且单 Workspace TSDB 数据可完整隔离并生成 `/api/v1/admin/tsdb/snapshot` + `tsdb.tar.gz.enc` + `SHA256SUMS` 时，记为 `completeness: complete`、`metrics_included: 1`。可通过 `monitor archive-restore-drill -config ... -id <ID> -target <新库> -prom-bin /opt/monitor-v2/current/bin/prometheus` 拉起临时只读 Prometheus 验证还原后的时序数据。
   - **Partial 部分归档（Shadow / 无独立 TSDB）**：共享 Prometheus 或缺少独立 TSDB 证明时仅生成数据库归档，明确标为 `completeness: partial`、`metrics_included: 0`。
-- **删除资格保护（`DeleteEligibility`）**：只有在 Workspace 已 tombstone、存在已通过校验（`verified_at`）且还原演练通过（`drill_outcome=passed`）、代数匹配且为 **Complete** 归档时才解除阻断条件；**V2 绝不自动删除历史数据**。
+- **删除赛事**：管理员在“管理 → 赛事”先停用，再点“删除”并输入赛事名确认。确认后，配置、账号密码和团体字、飞书设置、设备和拓扑、告警和事件、流量和延迟历史在后台分小批清除，不影响其他赛事采集和告警；中途重启会继续清。不能恢复，最后一个赛事不能删。
+  - 仍保留：操作记录（谁、何时删除）、赛事编号（不再使用）、已处理的设备身份确认记录，页面上都看不到。
+  - 仍含旧数据：之前做的备份和归档文件，需要自己删；Prometheus 原始采样到保留期限后自动清除，新赛事读不到。
+- **归档资格（`DeleteEligibility`）**：供删除前参考，不阻止上面的删除。只有在 Workspace 已停用、存在已通过校验（`verified_at`）且还原演练通过（`drill_outcome=passed`）、代数匹配且为 **Complete** 归档时才算备齐；没有人确认删除，V2 不会清除赛事数据。
 
 ## 7. 采样与采集配置
 

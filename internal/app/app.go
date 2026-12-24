@@ -111,6 +111,7 @@ type App struct {
 	stageCache      versionCache
 	health          healthState
 	healthWake      chan struct{}
+	purge           chan struct{} // a Workspace was deleted (runPurge)
 	collectionSched *sched.Scheduler
 	draining        atomic.Bool
 	mode            Mode
@@ -168,7 +169,7 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 		closeAll()
 		return nil, err
 	}
-	a := &App{Config: cfg, Logger: logger, Store: store, Keys: keys, Auth: authService,
+	a := &App{purge: make(chan struct{}, 1), Config: cfg, Logger: logger, Store: store, Keys: keys, Auth: authService,
 		Workspaces: workspace.New(store), Inventory: inventory.New(store), mode: mode, owner: owner}
 	a.Snapshots = snapshot.NewHub(snapshot.NewBuilder(store), store, cfg.SnapshotTTL.D(), nil)
 	if cfg.PrometheusURL != "" {
@@ -369,7 +370,11 @@ func (a *App) Serve(ctx context.Context, ready func(addr string)) error {
 	background, stopBackground := context.WithCancel(ctx)
 	a.Workspaces.OnLifecycle(func(_ context.Context, lc workspace.Lifecycle) { a.withdrawLifecycle(background, lc) })
 	var workers sync.WaitGroup
-	workers.Add(4)
+	workers.Add(5)
+	go func() {
+		defer workers.Done()
+		a.runPurge(background)
+	}()
 	go func() {
 		defer workers.Done()
 		// C4: configuration operations resume by Operation ID after a

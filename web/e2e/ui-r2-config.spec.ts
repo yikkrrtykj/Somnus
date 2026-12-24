@@ -481,13 +481,41 @@ test("a new event: named, filled in and applied, all on the pages", async ({ bro
   await save(page);
   await page.getByTestId("top-ping").click();
   await expect(page.getByTestId("view-ping")).toContainText("Recorder", { timeout: 30_000 });
-  // Back to the event of the other tests.
-  const list = (await (await page.request.get("/api/v2/workspaces")).json()).data as { id: string; name: string }[];
-  const id = list.find((w) => w.name === "E2E 新赛事")?.id ?? "";
-  expect(id).toMatch(/^event-\d{8}/);
+  // Deleted: only while it is off, and only by its name.
+  const idOf = async () => {
+    const list = (await (await page.request.get("/api/v2/workspaces")).json()).data as { id: string; name: string }[];
+    return list.find((w) => w.name === "E2E 新赛事")?.id ?? "";
+  };
+  const remove = async (id: string) => {
+    await page.goto("/#/admin?mod=workspaces");
+    await page.getByTestId(`ws-delete-${id}`).click();
+    await expect(page.getByTestId(`ws-delete-why-${id}`)).toHaveText("赛事启用中，请先停用再删除。");
+    await page.getByTestId(`ws-disable-${id}`).click();
+    await expect(page.getByTestId(`ws-enable-${id}`)).toBeVisible();
+    await page.getByTestId(`ws-delete-${id}`).click();
+    await page.getByTestId("ws-delete-name").fill("E2E");
+    await expect(page.getByTestId("ws-delete-confirm")).toBeDisabled();
+    await page.getByTestId("ws-delete-name").fill("E2E 新赛事");
+    await page.getByTestId("ws-delete-confirm").click();
+    // Another event is opened in its place.
+    await expect(page.getByTestId("workspace-select")).not.toContainText("E2E 新赛事");
+    expect(await idOf()).toBe("");
+  };
+  const first = await idOf();
+  expect(first).toMatch(/^event-\d{8}/);
+  await remove(first);
+  // One of the same name starts empty.
   await page.goto("/#/admin?mod=workspaces");
-  await page.getByTestId(`ws-disable-${id}`).click();
-  await expect(page.getByTestId(`ws-enable-${id}`)).toBeVisible();
+  await page.getByTestId("ws-new-name").fill("E2E 新赛事");
+  await page.getByTestId("ws-new").click();
+  await expect(page.getByTestId("cfg-event_name")).toHaveValue("E2E 新赛事");
+  const second = await idOf();
+  expect(second).not.toBe(first);
+  await openModule(page, "switches");
+  await expect(page.getByTestId("cfg-sv")).toHaveAttribute("data-rows", "0");
+  await remove(second);
+  // Back to the event of the other tests.
+  await page.goto("/#/admin?mod=workspaces");
   await page.getByTestId("ws-open-demo").click();
   await expect(page.getByTestId("cfg-event_name")).not.toHaveValue("E2E 新赛事");
   await ctx.close();

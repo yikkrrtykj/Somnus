@@ -135,6 +135,20 @@ func (a *Answered) Mark(ws string, targets []GatewayTarget) error {
 	return nil
 }
 
+// Forget drops what is remembered of a deleted Workspace.
+func (a *Answered) Forget(ws string) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.seen[ws] == nil {
+		return
+	}
+	delete(a.seen, ws)
+	a.unsaved = a.path != "" && a.save() != nil
+}
+
 func (a *Answered) save() error {
 	m := make(map[string][]string, len(a.seen))
 	for ws, keys := range a.seen {
