@@ -66,6 +66,12 @@ type DiscoverResult struct {
 	// and port identity); PinsUnavailable: they could not be read.
 	Pins            map[SeatKey]SeatPortMeta
 	PinsUnavailable bool
+	// Spares are the other ports with the description of a seat (a spare
+	// stage switch): by "address#ifIndex", the seat. SeatConflicts are the
+	// seats with a PC on more than one of their ports, and where the PC is
+	// that is not shown (spare.go).
+	Spares        map[string]SeatKey
+	SeatConflicts map[SeatKey]SeatPort
 	// Occupied are discovered addresses the occupancy check refused (held
 	// by another Workspace or domain): never probed, never bound.
 	Occupied map[string]string
@@ -125,6 +131,12 @@ func minExp(cur, cand time.Time) time.Time {
 // bounded SNMP ARP+FDB wired discovery, and ARP-MAC wireless discovery.
 // Static golden behaviour is unchanged when arp == nil && seats == nil.
 func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats SeatPortLookup, fdb FDBLookup, now time.Time) DiscoverResult {
+	return discover(ctx, ws, c, arp, seats, fdb, nil, now)
+}
+
+// discover is Discover with the ports the seats are on so far: a seat with
+// several ports stays where it is while nothing says otherwise.
+func discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats SeatPortLookup, fdb FDBLookup, current map[SeatKey]portRef, now time.Time) DiscoverResult {
 	res := DiscoverResult{
 		Static:        append([]Entry(nil), c.Static...),
 		MACs:          make(map[netip.Addr]string, len(c.MACs)),
@@ -157,13 +169,25 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 			res.PortLinks[k] = l
 		}
 	}
+	var several map[SeatKey][]collect.DeviceSeatPort
+	addSeat := func(dsp collect.DeviceSeatPort) {
+		k, pk := SeatKey{Team: dsp.Team, Seat: dsp.Seat}, portKey(dsp)
+		res.SeatPorts[k] = SeatPort{Team: dsp.Team, Seat: dsp.Seat, Device: dsp.Address, IfIndex: dsp.IfIndex, Origin: SeatPortIfAlias}
+		portByDevIf[pk] = k
+		markLink(k, pk, dsp)
+		res.SeatPortMeta[k] = SeatPortMeta{DeviceID: dsp.DeviceID, PortID: dsp.PortID, PortName: dsp.PortName, BootEpoch: dsp.BootEpoch}
+	}
 	if seats != nil {
 		dspList, err := seats.LookupDeviceSeatPorts(ctx, ws)
 		if err != nil {
 			res.Warnings = append(res.Warnings, "seat_port_lookup_failed")
 			res.Incomplete = true
 		} else {
+			several = severalPorts(dspList, c.SeatPorts)
 			for _, dsp := range dspList {
+				if cs := several[SeatKey{Team: dsp.Team, Seat: dsp.Seat}]; cs != nil {
+					continue // decided once it is known where the PCs are
+				}
 				k := SeatKey{Team: dsp.Team, Seat: dsp.Seat}
 				pk := dsp.Address + "#" + strconv.Itoa(dsp.IfIndex)
 				sp := SeatPort{Team: dsp.Team, Seat: dsp.Seat, Device: dsp.Address, IfIndex: dsp.IfIndex, Origin: SeatPortIfAlias}
@@ -182,14 +206,34 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 					res.Warnings = append(res.Warnings, fmt.Sprintf("device_seat_port_conflict:%s", pk))
 					continue
 				}
-				res.SeatPorts[k] = sp
-				portByDevIf[pk] = k
-				markLink(k, pk, dsp)
-				res.SeatPortMeta[k] = SeatPortMeta{DeviceID: dsp.DeviceID, PortID: dsp.PortID, PortName: dsp.PortName, BootEpoch: dsp.BootEpoch}
+				addSeat(dsp)
 			}
 		}
 	}
+	settle := func(pcs map[string][]pcOnPort, known bool) {
+		for k, ports := range several {
+			chosen, other := choosePort(ports, pcs, known, current[k])
+			addSeat(ports[chosen])
+			for i, p := range ports {
+				if i != chosen {
+					if res.Spares == nil {
+						res.Spares = map[string]SeatKey{}
+					}
+					res.Spares[portKey(p)] = k
+				}
+			}
+			if other >= 0 {
+				if res.SeatConflicts == nil {
+					res.SeatConflicts = map[SeatKey]SeatPort{}
+				}
+				res.SeatConflicts[k] = SeatPort{Team: k.Team, Seat: k.Seat, Device: ports[other].Address, IfIndex: ports[other].IfIndex, Origin: SeatPortIfAlias}
+				res.Warnings = append(res.Warnings, fmt.Sprintf("seat_port_conflict:%d-%d", k.Team, k.Seat))
+			}
+		}
+		sort.Strings(res.Warnings)
+	}
 	if arp == nil {
+		settle(nil, false)
 		return res
 	}
 	res.Discovery = "arp_fdb"
@@ -200,6 +244,7 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 	if err != nil {
 		res.Warnings = append(res.Warnings, "arp_lookup_failed")
 		res.Incomplete = true
+		settle(nil, false)
 		return res
 	}
 
@@ -346,6 +391,20 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 	}
 
 	pol := inventory.FDBEvidencePolicy{FDBIDs: c.FDBIDs, MaxAge: c.FDBMaxAge}
+	if len(several) > 0 {
+		var cands []pcCand
+		for _, c := range wiredCands {
+			cands = append(cands, pcCand{c.mac, c.obsAt})
+		}
+		// A configured address is a PC at its port as well.
+		for ip := range staticIPs {
+			if c, ok := bestByIP[ip]; ok && !c.wireless {
+				cands = append(cands, pcCand{c.mac, c.obsAt})
+			}
+		}
+		pcs, ok := pcsOnPorts(ctx, ws, several, cands, fdb, pol, now)
+		settle(pcs, ok)
+	}
 	confirmedWiredMAC := map[string]SeatKey{}
 	ambiguousMAC := map[string]bool{}
 	if fdb != nil && len(res.SeatPorts) > 0 {
@@ -362,6 +421,9 @@ func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 			linkDown := false
 			for _, l := range locs {
 				pk := l.Address + "#" + strconv.Itoa(l.IfIndex)
+				if _, spare := res.Spares[pk]; spare {
+					continue
+				}
 				sk, onSeat := portByDevIf[pk]
 				if onSeat && downPorts[pk] {
 					linkDown = true

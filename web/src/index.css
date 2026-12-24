@@ -47,20 +47,36 @@ body {
 .uplot .u-legend {
   font-size: 0.6875rem;
   color: #c8c8c8;
-  /* Fixed single line: hover values never change the panel height. */
+  /* Fixed height: hover values never change the panel height. */
   display: block;
   /* uPlot sizes its root to min-content: a zero width keeps the one-line
      legend from widening the chart; min-width fills the plot width. */
   width: 0;
   min-width: 100%;
   height: 1.125rem;
+  line-height: 1.125rem;
   overflow: hidden;
   white-space: nowrap;
   text-align: left;
 }
+.uplot .u-legend tbody {
+  display: flex;
+}
 .uplot .u-legend tr {
   display: inline-flex;
+  flex: none;
   margin-right: 0.75rem;
+}
+/* Loss stands right after the time: it is never what gets cut off. */
+.uplot .u-legend tr:not(.u-loss, :first-child) {
+  order: 1;
+}
+/* A narrow chart (Chart.tsx) has two lines. */
+[data-two-lines] .u-legend {
+  height: 2.25rem;
+}
+[data-two-lines] .u-legend tbody {
+  flex-wrap: wrap;
 }
 .uplot .u-legend th,
 .uplot .u-legend td {

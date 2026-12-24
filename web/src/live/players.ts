@@ -20,6 +20,8 @@ export interface PlayerSeat {
   seat_port?: { device: string; if_index: number; origin?: string };
   // What the seat port negotiated, while it is up and the switch says so.
   link?: { speed_mbps?: number; half_duplex?: boolean; slow?: boolean };
+  // The port of a spare switch with another PC on it.
+  other_port?: { device: string; if_index: number };
   entries: PlayerEntry[];
 }
 
@@ -28,6 +30,11 @@ export interface PlayersView {
   rows: number[][];
   teams: { team: number; seats: PlayerSeat[]; counts: Record<string, number> }[];
   discovery: string;
+}
+
+// Seats with a PC on both switches: the one shown, and the other.
+export function doubleSeats(view: PlayersView | null | undefined): { team: number; seat: number; device?: string; other: string }[] {
+  return (view?.teams ?? []).flatMap((x) => x.seats.flatMap((s) => (s.other_port ? [{ team: x.team, seat: s.seat, device: s.seat_port?.device, other: s.other_port.device }] : [])));
 }
 
 // A seat can work on a bad cable: its port then negotiates less than

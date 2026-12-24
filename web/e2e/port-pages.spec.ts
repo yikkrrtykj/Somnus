@@ -100,6 +100,13 @@ test("a computer is slow: from the search to its port, the errors and a traffic 
   await expect(page.getByTestId("port-troubles")).toHaveAttribute("data-n", "1");
   await expect(page.getByTestId("port-total-errors")).not.toContainText("—");
   await expect(page.getByTestId("port-total-cut")).toContainText("1 次");
+  // What the errors were, what they come from and what to do.
+  const errors = page.getByTestId("port-trouble-errors");
+  await expect(errors).toHaveAttribute("data-course", "lasting");
+  await expect(errors).toContainText("接收错包");
+  await expect(errors).toContainText("校验错误");
+  await expect(errors).toContainText("可能原因：网线、光纤或光模块不良");
+  await expect(page.getByTestId("port-trouble-verdict")).toContainText("持续增加，请更换网线、光纤或光模块");
   // A visitor sees the limit and cannot change it.
   await expect(page.getByTestId("port-limit-view")).toContainText("150");
   await expect(page.getByTestId("port-limit-save")).toHaveCount(0);
@@ -117,6 +124,30 @@ test("a computer is slow: from the search to its port, the errors and a traffic 
   await ctx.close();
 });
 
+test("the latency chart of a switch always shows its loss, and keeps its height under the mouse", async ({ browser }) => {
+  for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }, { width: 390, height: 844 }]) {
+    const ctx = await browser.newContext({ locale: "zh-CN", viewport });
+    await mockPorts(ctx);
+    const page = await ctx.newPage();
+    await page.goto(`/#/device?id=${OB}`);
+    const chart = page.getByTestId("device-rtt");
+    const legend = chart.locator(".u-legend");
+    await expect(legend).toBeVisible();
+    const height = (await chart.boundingBox())!.height;
+    await chart.locator(".u-over").hover({ position: { x: 90, y: 40 } });
+    await expect(legend.locator("tr").nth(1)).toContainText("ms");
+    expect((await chart.boundingBox())!.height).toBe(height);
+    // Every entry, the loss first of all, stands inside the legend.
+    const cut = await legend.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return [...el.querySelectorAll("tr")].map((tr) => tr.getBoundingClientRect()).filter((r) => r.right > box.right + 1 || r.bottom > box.bottom + 1 || r.height === 0).length;
+    });
+    expect(cut).toBe(0);
+    await expect(legend.locator("tr.u-loss")).toHaveText(/丢包.*\d+%/);
+    await ctx.close();
+  }
+});
+
 test("the page of a switch: ports with errors first, its hardware and the way to a port", async ({ browser }) => {
   for (const viewport of [{ width: 1920, height: 1080 }, { width: 390, height: 844 }]) {
     const ctx = await browser.newContext({ locale: "zh-CN", viewport });
@@ -127,6 +158,8 @@ test("the page of a switch: ports with errors first, its hardware and the way to
     const first = page.getByTestId("device-port").first();
     await expect(first).toHaveAttribute("data-port", "GigabitEthernet1/0/12");
     await expect(first).toContainText("1,264");
+    // A single error is told, not alarmed at: the port keeps its place.
+    await expect(page.getByTestId("device-port").nth(1)).not.toHaveAttribute("data-port", "GigabitEthernet1/0/7");
     await expect(page.getByTestId("device-hardware")).toContainText("41 °C");
     await expect(page.getByTestId("device-hardware")).not.toContainText("°C /");
     await expect(page.getByTestId("device-hardware").locator('[data-state="failed"]')).toHaveText(/Fan 2.*故障/);

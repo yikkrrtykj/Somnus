@@ -230,7 +230,8 @@ function Parts({ h }: { h: Hardware }) {
 
 const slowLink = (p: DevicePort) => p.status === "up" && p.speed_mbps !== null && p.speed_mbps < 1000 && /^(gi|te|twe|tw|fi|hu|fo)/i.test(shortPort(p.port));
 
-// Every port in use: those with errors first, then the busiest.
+// Every port in use: those with lasting errors first, then the busiest. A few
+// single errors are normal and keep a port in its place.
 function PortTable({ rows, window: [from, to] }: { rows: DevicePort[]; window: [number, number] }) {
   const { t, i18n } = useTranslation();
   const speed = useSpeed();
@@ -240,12 +241,12 @@ function PortTable({ rows, window: [from, to] }: { rows: DevicePort[]; window: [
   const [all, setAll] = useState(false);
   const [text, setText] = useState("");
   const q = text.trim().toLowerCase();
-  const rank = (p: DevicePort) => (p.errors || p.poe?.state === "fault" ? 3 : p.discards || slowLink(p) ? 2 : p.status === "up" ? 1 : 0);
+  const rank = (p: DevicePort) => (p.errors_lasting || p.poe?.state === "fault" ? 3 : p.discards || slowLink(p) ? 2 : p.status === "up" ? 1 : 0);
   const busy = (p: DevicePort) => Math.max(p.in_bps ?? 0, p.out_bps ?? 0);
   const used = rows.filter((p) => p.status === "up" || p.errors || p.discards || p.limited || p.poe?.state === "fault");
   const list = (all || q ? rows : used)
     .filter((p) => !q || [p.port, shortPort(p.port), p.description, p.peer, ...p.here.flatMap((s) => [s.ip, s.mac])].some((s) => s?.toLowerCase().includes(q)))
-    .sort((a, b) => rank(b) - rank(a) || (b.errors ?? 0) - (a.errors ?? 0) || (b.discards ?? 0) - (a.discards ?? 0) || busy(b) - busy(a) || naturalCompare(a.port, b.port));
+    .sort((a, b) => rank(b) - rank(a) || (b.errors_lasting ? (b.errors ?? 0) : 0) - (a.errors_lasting ? (a.errors ?? 0) : 0) || (b.discards ?? 0) - (a.discards ?? 0) || busy(b) - busy(a) || naturalCompare(a.port, b.port));
   const packets = (n: number | null, tone: string) => <td className={cn("text-right tabular-nums", n ? `font-semibold ${tone}` : "text-slate-500")}>{n === null ? "—" : n.toLocaleString("en-US")}</td>;
   const span = fmtDuration(to - from, i18n.language);
   return (
@@ -285,7 +286,7 @@ function PortTable({ rows, window: [from, to] }: { rows: DevicePort[]; window: [
           <tbody>
             {list.map((p) => (
               <tr key={p.port_id} className="border-t border-bg-3 hover:bg-bg-2 [&>td]:py-1.5 [&>td]:pr-4" data-testid="device-port" data-port={p.port} data-status={p.status}>
-                <td className={cn("font-semibold", p.errors ? "text-state-critical" : p.discards || slowLink(p) ? "text-state-degraded" : "text-slate-100")}>
+                <td className={cn("font-semibold", p.errors_lasting ? "text-state-critical" : p.discards || slowLink(p) ? "text-state-degraded" : "text-slate-100")}>
                   <a className="hover:underline" href={portHref(p.port_id)}>
                     {shortPort(p.port)}
                   </a>
@@ -306,7 +307,7 @@ function PortTable({ rows, window: [from, to] }: { rows: DevicePort[]; window: [
                 <td className="text-right tabular-nums text-slate-200">{p.status === "up" ? fmtBps(p.out_bps) : ""}</td>
                 <td>{p.status === "up" ? <Bar v={p.utilization} /> : null}</td>
                 {powered ? <td className={cn("text-right tabular-nums", p.poe?.state === "fault" ? "font-semibold text-state-critical" : "text-slate-300")}>{poe(p.poe)}</td> : null}
-                {packets(p.errors, "text-state-critical")}
+                {packets(p.errors, p.errors_lasting ? "text-state-critical" : "text-slate-400")}
                 {packets(p.discards, "text-state-degraded")}
               </tr>
             ))}

@@ -26,6 +26,9 @@ export interface ChartSeries {
   // the unit count, on the value axis.
   bars?: boolean;
   dash?: boolean;
+  // told: what the legend says where nothing is drawn (no loss is 0%, not a
+  // missing value).
+  told?: (number | null)[];
   // The line is a median: where the other values of each step (seconds) lay,
   // drawn faint behind it (live/history.ts smoke).
   smoke?: Pick<Smoke, "step" | "lo" | "hi" | "p10" | "p90">;
@@ -194,6 +197,7 @@ export function Chart({
         { label: tr("proto.chart.time"), value: (_u, v) => (v === null ? "—" : new Date(v * 1000).toLocaleTimeString(i18n.language, { hour12: false })) },
         ...series.map((s, si) => ({
           label: s.label,
+          class: onLoss(s) ? "u-loss" : undefined,
           stroke: s.color,
           width: (compact ? 1.25 : 1.5) * k,
           scale: onLoss(s) ? "loss" : "y",
@@ -202,7 +206,8 @@ export function Chart({
           fill: s.bars ? `${s.color}AA` : undefined,
           paths: s.bars ? uPlot.paths.bars?.({ size: [0.9, 6] }) : undefined,
           points: { show: false },
-          value: (_u: uPlot, v: number | null, _s: number, i: number | null) => {
+          value: (_u: uPlot, drawn: number | null, _s: number, i: number | null) => {
+            const v = drawn ?? (i === null ? null : smokeRef.current[si]?.told?.[i]);
             if (v === null || v === undefined) return "—";
             const spread = i === null ? "" : spreadOf(smokeRef.current[si], i);
             if (spread) return `${v.toFixed(1)} ms（${spread}）`;
@@ -231,7 +236,7 @@ export function Chart({
             const ts = u.data[0][i];
             const rows = series
               .map((s, j) => {
-                const v = u.data[j + 1]?.[i];
+                const v = u.data[j + 1]?.[i] ?? smokeRef.current[j]?.told?.[i];
                 const txt = v === null || v === undefined ? "—" : onLoss(s) ? `${(v * 100).toFixed(0)}%` : unit === "count" ? v.toLocaleString("en-US") : unit === "ms" ? `${v.toFixed(1)} ms` : unit === "bps" ? (() => { const b = bitScale(Math.abs(v)); return `${(v / b.div).toFixed(2)} ${b.unit}`; })() : `${v.toFixed(1)}%`;
                 const spread = spreadOf(smokeRef.current[j], i);
                 return `<div><span style="color:${s.color}">■</span> ${escapeHtml(s.label)} <b>${txt}</b></div>${spread ? `<div style="color:${INK.quiet}">${escapeHtml(spread)}</div>` : ""}`;
@@ -267,8 +272,13 @@ export function Chart({
     }
     const u = new uPlot(opts, [t, ...series.map((s) => s.values)] as uPlot.AlignedData, el);
     plot.current = u;
+    // A narrow chart whose legend has more than fits on one line gets two.
+    const long = series.some((s) => s.smoke) || series.length > 2;
+    const lines = () => el.toggleAttribute("data-two-lines", long && el.clientWidth < NARROW * k);
+    lines();
     const ro = new ResizeObserver(() => {
       const w = Math.max(el.clientWidth, 120);
+      lines();
       if (w !== u.width) u.setSize({ width: w, height });
     });
     ro.observe(el);
@@ -297,6 +307,10 @@ export function Chart({
     </div>
   );
 }
+
+// Below this width (px) time, latency with its spread and loss do not fit on
+// one line.
+const NARROW = 480;
 
 // The highest value of the smoke: it always fits on the axis.
 const top = (series: ChartSeries[]) => {

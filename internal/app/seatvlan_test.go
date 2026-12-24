@@ -60,12 +60,9 @@ func iosSwitch(name, serial string, ports map[int]string) mibTable {
 // port the bridge port table does not name.
 func fdbTable(where map[byte]int, statuses bool) mibTable {
 	t := mibTable{}
-	bridge, next := map[int]int{}, 40
+	bridge := map[int]int{}
 	for m, ifIndex := range where {
-		if bridge[ifIndex] == 0 {
-			next++
-			bridge[ifIndex] = next
-		}
+		bridge[ifIndex] = 40 + ifIndex%1000
 		idx := fmt.Sprintf("2.0.0.0.100.%d", m)
 		t["1.3.6.1.2.1.17.4.3.1.2."+idx] = integer(bridge[ifIndex])
 		if statuses {
@@ -82,8 +79,9 @@ func fdbTable(where map[byte]int, statuses bool) mibTable {
 
 // The stage of a real event: Catalyst switches whose seats are in VLAN 100
 // and whose forwarding table is empty unless it is asked for that VLAN. All
-// ten seats are found; the two spare switches without descriptions have no
-// seat and are not asked by VLAN. A row typed by hand while the seats were
+// ten seats are found; the spare switch without descriptions has no
+// seat and is not asked by VLAN; the seats follow their cables to the one with
+// the same descriptions. A row typed by hand while the seats were
 // not found does no harm.
 func TestSeatsOfAPlayerVLANAreFound(t *testing.T) {
 	prom := &pingAnswers{}
@@ -114,9 +112,9 @@ func TestSeatsOfAPlayerVLANAreFound(t *testing.T) {
 		}
 		return out
 	}
-	spare := map[int]string{1: "", 2: ""}
-	tables := []mibTable{iosSwitch("core", "SN-CORE", nil), iosSwitch("stage1", "SN-1", ports(1)), iosSwitch("spare1", "SN-2", spare),
-		iosSwitch("stage2", "SN-3", ports(2)), iosSwitch("spare2", "SN-4", spare)}
+	plain := map[int]string{1: "", 2: ""}
+	tables := []mibTable{iosSwitch("core", "SN-CORE", nil), iosSwitch("stage1", "SN-1", ports(1)), iosSwitch("spare1", "SN-2", ports(1)),
+		iosSwitch("stage2", "SN-3", ports(2)), iosSwitch("spare2", "SN-4", plain)}
 	// stage1 says which VLAN its ports are in; stage2 does not, and leaves
 	// the status column out, so there the player VLANs of the page are read.
 	for n := 1; n <= 5; n++ {
@@ -150,10 +148,24 @@ func TestSeatsOfAPlayerVLANAreFound(t *testing.T) {
 	stage1[99] = 0 // an entry on a port the VLAN's port table leaves out
 	agents[1].SetVLAN(100, fdbTable(stage1, true))
 	agents[3].SetVLAN(100, fdbTable(fdb(2), false))
+	uplink := fdb(1)
+	for n := 1; n <= 5; n++ {
+		uplink[seat(1, n)] = 5001
+	}
+	agents[2].SetVLAN(100, fdbTable(uplink, true))
+	link := func(sw, oper int) {
+		for n := 1; n <= 5; n++ {
+			tables[sw][fmt.Sprintf("1.3.6.1.2.1.2.2.1.8.%d", 10100+n)] = integer(oper)
+		}
+	}
+	link(2, 2)
 	// The uptime goes on, as on a real switch.
 	started, stop := time.Now(), make(chan struct{})
 	var wg sync.WaitGroup
+	var mu sync.Mutex // tables
 	tick := func() {
+		mu.Lock()
+		defer mu.Unlock()
 		for i, a := range agents {
 			tables[i]["1.3.6.1.2.1.1.3.0"] = snmptest.Value{Type: gosnmp.TimeTicks, Value: uint32(500000 + time.Since(started)/(10*time.Millisecond))}
 			a.SetTable(tables[i])
@@ -232,15 +244,43 @@ func TestSeatsOfAPlayerVLANAreFound(t *testing.T) {
 			t.Fatalf("%d of 10 seats:\n%s", good, got)
 		}
 	}
-	for _, i := range []int{2, 4} {
-		if n := agents[i].VLANRequests(); n != 0 {
-			t.Errorf("a switch without seats was asked %d times by VLAN", n)
+	if n := agents[4].VLANRequests(); n != 0 {
+		t.Errorf("a switch without seats was asked %d times by VLAN", n)
+	}
+	// The cables of team 1 go to the spare switch, whose ports carry the same
+	// descriptions, and back: the seats follow them.
+	wait := func(what string, sw int) {
+		t.Helper()
+		at := time.Now()
+		on := func() int {
+			p, _ := b.a.Players.Get(blankWS)
+			n := 0
+			for _, s := range p.View.Teams[0].Seats {
+				if s.Port != nil && s.Port.Device == targets[sw].(map[string]any)["address"] && s.Other == nil {
+					n++
+				}
+			}
+			return n
+		}
+		for {
+			got, good := view()
+			if good == 10 && on() == 5 {
+				t.Logf("%s: ten seats after %s", what, time.Since(at).Round(time.Second))
+				return
+			}
+			if time.Since(at) > 100*time.Second {
+				t.Fatalf("%s: %d of 10 seats, %d on the switch in use:\n%s", what, good, on(), got)
+			}
+			time.Sleep(200 * time.Millisecond)
 		}
 	}
-	// It stays that way over the next reads, the VLAN without an answer too.
-	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(500 * time.Millisecond) {
-		if got, good := view(); good != 10 {
-			t.Fatalf("%d of 10 seats later:\n%s", good, got)
-		}
+	for _, now := range []int{2, 1} {
+		mu.Lock()
+		link(now, 1)
+		link(3-now, 2)
+		mu.Unlock()
+		agents[now].SetVLAN(100, fdbTable(fdb(1), true))
+		agents[3-now].SetVLAN(100, fdbTable(uplink, true))
+		wait(fmt.Sprintf("cables moved to switch %d", now), now)
 	}
 }
