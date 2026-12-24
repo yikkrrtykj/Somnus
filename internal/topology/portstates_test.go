@@ -36,3 +36,20 @@ func TestCollectorPortStatesFillUplinks(t *testing.T) {
 		t.Fatalf("%+v %+v", ports[3].Operational, ports[1].Operational)
 	}
 }
+
+// A cable is told as cut as soon as the port at either end is down, not when
+// the neighbour is forgotten; a port shut down on purpose is no cut, and a cable
+// that was moved to another port is not cut either.
+func TestDownEdges(t *testing.T) {
+	shut := physPort("c3", "Te1/1/3", "", "down")
+	shut.AdminDown = true
+	meta := map[string]nodeMeta{
+		"core": {Ports: []InspectorPort{physPort("c1", "Te1/1/1", "", "up"), physPort("c2", "Te1/1/2", "", "down"), shut, physPort("c4", "Te1/1/4", "", "unknown")}},
+		"a":    {Ports: []InspectorPort{physPort("a1", "Te1/0/1", "", "up"), physPort("a2", "Te1/0/2", "", "unknown"), physPort("a3", "Te1/0/3", "", "up")}},
+	}
+	edges := []Edge{edge("1", "a", "a1", "", "core", "c1"), edge("2", "a", "a2", "", "core", "c2"), edge("3", "b", "b1", "", "core", "c3"), edge("4", "b", "b2", "", "core", "c4"),
+		edge("5", "a", "a3", "", "core", "c2"), edge("6", "a", "a3", "", "core", "c4")}
+	if got := downEdges(edges, meta); len(got) != 1 || got[0] != "2" {
+		t.Fatalf("down: %v", got)
+	}
+}

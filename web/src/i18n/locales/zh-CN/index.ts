@@ -1331,6 +1331,7 @@ const zhCN = {
       views: { business: "总览", discovered: "自动发现" },
       legendPhysical: "已连线",
       legendLogical: "未连线（按配置显示）",
+      legendDown: "断线",
       legendBonded: "聚合链路",
       legendHA: "主备",
       firewall: "防火墙",

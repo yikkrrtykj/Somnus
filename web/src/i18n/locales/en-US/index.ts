@@ -1331,6 +1331,7 @@ const enUS: Messages = {
       views: { business: "Business chain", discovered: "Discovered" },
       legendPhysical: "Discovered link",
       legendLogical: "Link from the configuration",
+      legendDown: "Cable down",
       legendBonded: "Bonded link",
       legendHA: "HA pair",
       firewall: "Firewall",
