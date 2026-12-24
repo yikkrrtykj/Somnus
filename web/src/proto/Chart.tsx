@@ -13,13 +13,16 @@ import { useScale } from "./scale";
 // charts of one page share the cursor; a compact one, of which a page has
 // many, answers only for itself.
 
-export type Unit = "bps" | "ms" | "pct" | "ratio";
+// count: whole things per point (packets, devices); its bars stand on the
+// value axis.
+export type Unit = "bps" | "ms" | "pct" | "ratio" | "count";
 
 export interface ChartSeries {
   label: string;
   color: string;
   values: (number | null)[];
-  // bars: drawn as pulses (e.g. loss) on a 0..1 scale on the right.
+  // bars: drawn as pulses (e.g. loss) on a 0..1 scale on the right; with
+  // the unit count, on the value axis.
   bars?: boolean;
   dash?: boolean;
 }
@@ -34,6 +37,7 @@ function axisValues(unit: Unit) {
     }
     if (unit === "ms") return splits.map((v) => `${+v.toFixed(1)} ms`);
     if (unit === "pct") return splits.map((v) => `${+v.toFixed(0)}%`);
+    if (unit === "count") return splits.map((v) => (Number.isInteger(v) ? v.toLocaleString("en-US") : ""));
     return splits.map((v) => `${+(v * 100).toFixed(0)}%`);
   };
 }
@@ -56,6 +60,7 @@ export function Chart({
   lossAt,
   missingAt,
   tooltip = compact,
+  bands,
 }: {
   t: number[];
   series: ChartSeries[];
@@ -93,6 +98,8 @@ export function Chart({
   // The values under the cursor in a tooltip (a large chart has them in its
   // legend).
   tooltip?: boolean;
+  // Periods to point out, shaded.
+  bands?: [number, number][];
 }) {
   const { t: tr, i18n } = useTranslation();
   const time = useTime();
@@ -108,15 +115,16 @@ export function Chart({
   rangeRef.current = range;
   const yMaxRef = useRef(yMax);
   yMaxRef.current = yMax;
-  const marksRef = useRef({ thresholds, lossAt, missingAt });
-  marksRef.current = { thresholds, lossAt, missingAt };
+  const marksRef = useRef({ thresholds, lossAt, missingAt, bands });
+  marksRef.current = { thresholds, lossAt, missingAt, bands };
   const tip = useRef<HTMLDivElement>(null);
   const shape = `${series.map((s) => `${s.label}|${s.bars ? 1 : 0}`).join(",")}|${unit}|${compact ? 1 : 0}|${height}|${i18n.language}|${yFloor ?? ""}|${yAxis ? 1 : 0}|${axisFont ?? ""}|${k}|${tooltip ? 1 : 0}|${yMax === undefined ? 0 : 1}`;
 
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const hasBars = series.some((s) => s.bars);
+    const onLoss = (s: ChartSeries) => !!s.bars && unit !== "count";
+    const hasBars = series.some(onLoss);
     const axisPx = axisFont ? Math.round(axisFont * k) : Math.round(Math.min(28, Math.max(10, window.innerWidth * 0.0055)));
     const opts: uPlot.Options = {
       width: Math.max(el.clientWidth, 120),
@@ -131,7 +139,7 @@ export function Chart({
       scales: {
         // A short extent (one sample) still gets a readable minute axis.
         x: { time: true, range: (_u, min, max) => rangeRef.current ?? (max - min < 60 ? [max - 60, max] : [min, max]) },
-        y: { range: (_u, min, max) => (yMaxRef.current !== undefined ? [0, yMaxRef.current] : [Math.min(0, min ?? 0), Math.max(max ?? 1, yFloor ?? (unit === "ms" ? 10 : 1)) * 1.1]) },
+        y: { range: (_u, min, max) => (yMaxRef.current !== undefined ? [0, yMaxRef.current] : [Math.min(0, min ?? 0), Math.max(max ?? 1, yFloor ?? (unit === "ms" ? 10 : unit === "count" ? 4 : 1)) * 1.1]) },
         loss: { range: [0, 1] },
       },
       axes: [
@@ -177,7 +185,7 @@ export function Chart({
           label: s.label,
           stroke: s.color,
           width: (compact ? 1.25 : 1.5) * k,
-          scale: s.bars ? "loss" : "y",
+          scale: onLoss(s) ? "loss" : "y",
           dash: s.dash ? [4, 3] : undefined,
           spanGaps: false,
           fill: s.bars ? `${s.color}AA` : undefined,
@@ -185,7 +193,8 @@ export function Chart({
           points: { show: false },
           value: (_u: uPlot, v: number | null) => {
             if (v === null || v === undefined) return "—";
-            if (s.bars) return `${(v * 100).toFixed(0)}%`;
+            if (onLoss(s)) return `${(v * 100).toFixed(0)}%`;
+            if (unit === "count") return v.toLocaleString("en-US");
             if (unit === "bps") {
               const { div, unit: u } = bitScale(Math.abs(v));
               return `${(v / div).toFixed(2)} ${u}`;
@@ -209,7 +218,7 @@ export function Chart({
             const rows = series
               .map((s, j) => {
                 const v = u.data[j + 1]?.[i];
-                const txt = v === null || v === undefined ? "—" : s.bars ? `${(v * 100).toFixed(0)}%` : unit === "ms" ? `${v.toFixed(1)} ms` : unit === "bps" ? (() => { const b = bitScale(Math.abs(v)); return `${(v / b.div).toFixed(2)} ${b.unit}`; })() : `${v.toFixed(1)}%`;
+                const txt = v === null || v === undefined ? "—" : onLoss(s) ? `${(v * 100).toFixed(0)}%` : unit === "count" ? v.toLocaleString("en-US") : unit === "ms" ? `${v.toFixed(1)} ms` : unit === "bps" ? (() => { const b = bitScale(Math.abs(v)); return `${(v / b.div).toFixed(2)} ${b.unit}`; })() : `${v.toFixed(1)}%`;
                 return `<div><span style="color:${s.color}">■</span> ${escapeHtml(s.label)} <b>${txt}</b></div>`;
               })
               .join("");
@@ -254,7 +263,7 @@ export function Chart({
 
   useEffect(() => {
     plot.current?.setData([t, ...series.map((s) => s.values)] as uPlot.AlignedData);
-  }, [t, series, yMax, lossAt, missingAt]);
+  }, [t, series, yMax, lossAt, missingAt, bands]);
 
   return (
     <div className="relative min-w-0" data-testid={testId} data-failed={failed ? "true" : "false"}>
@@ -277,7 +286,7 @@ function escapeHtml(x: string): string {
 // drawn over the plot (canvas pixels).
 function drawMarks(
   u: uPlot,
-  m: { thresholds?: { value: number; color: string }[]; lossAt?: boolean[]; missingAt?: boolean[] },
+  m: { thresholds?: { value: number; color: string }[]; lossAt?: boolean[]; missingAt?: boolean[]; bands?: [number, number][] },
   yMax: number | undefined,
   series: ChartSeries[],
   k: number,
@@ -286,6 +295,13 @@ function drawMarks(
   const { left, top, width, height } = u.bbox;
   const dpr = devicePixelRatio || 1;
   ctx.save();
+  for (const [a, b] of m.bands ?? []) {
+    const x0 = Math.max(left, u.valToPos(a, "x", true));
+    const x1 = Math.min(left + width, u.valToPos(b, "x", true));
+    if (x1 <= x0) continue;
+    ctx.fillStyle = `${STATE.critical}1F`;
+    ctx.fillRect(x0, top, Math.max(x1 - x0, 2 * dpr), height);
+  }
   for (const th of m.thresholds ?? []) {
     if (yMax !== undefined && th.value > yMax) continue;
     const y = Math.round(u.valToPos(th.value, "y", true)) + 0.5;

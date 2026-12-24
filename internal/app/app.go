@@ -90,7 +90,10 @@ type App struct {
 	Notify *notify.Service
 	// Syslog receives switch logs for network-event alerts and the log
 	// page (V2.1); nil outside serve mode.
-	Syslog        *syslogRuntime
+	Syslog *syslogRuntime
+	// Ports knows the switch ports and what is on them (nil without
+	// collection or topology).
+	Ports         *ports
 	Loaded        wsconfig.Tracker
 	last          lastApplied
 	dhcpWatch     dhcpWatch
@@ -250,6 +253,15 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 		a.Topology.FDB = a.Collection
 		a.Topology.PortStates = a.collectedPortStates
 	}
+	if a.Topology != nil && a.Collection != nil {
+		// Its own client: a page never takes a refresh's request slots.
+		client, err := prom.NewClient(cfg.PrometheusURL, infra.ClientLimits())
+		if err != nil {
+			closeAll()
+			return nil, err
+		}
+		a.Ports = a.newPorts(client)
+	}
 	a.newConfig()
 	a.newDiagnostics()
 	if mode == ModeServe {
@@ -283,6 +295,10 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 	if a.Syslog != nil {
 		syslogView = a.Syslog
 	}
+	var portsView httpapi.PortsView
+	if a.Ports != nil {
+		portsView = a.Ports
+	}
 	var collection httpapi.CollectionView
 	if a.Collection != nil {
 		collection = a.Collection
@@ -297,7 +313,7 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 		Logger: logger, AllowedOrigins: cfg.AllowedOrigins, AllowedHosts: cfg.AllowedHosts, TrustedProxyHeader: cfg.TrustedProxyHeader, SecureCookies: cfg.SecureCookies,
 		Ready: a.ready, Collection: collection, Discovery: discovery, Infra: infraView, Ping: pingView, Custom: a.Custom, History: a.History,
 		Players: playersView, Topology: topoView, TopologyLog: topoLog, Config: a.ConfigSvc,
-		DHCP: a.DHCP, IPerf: a.IPerf, IPerfSettings: a.iperfSettings, WANHistory: wanHistory, Notify: a.Notify, ResumeSending: a.resumeSending, TestUniFi: a.testUniFi, Wireless: a.wirelessDevices, Syslog: syslogView,
+		DHCP: a.DHCP, IPerf: a.IPerf, IPerfSettings: a.iperfSettings, WANHistory: wanHistory, Notify: a.Notify, ResumeSending: a.resumeSending, TestUniFi: a.testUniFi, Wireless: a.wirelessDevices, Ports: portsView, Syslog: syslogView,
 		Live: a.Live, SSE: httpapi.SSEOptions{
 			MaxConnections: cfg.SSEMaxConnections, MaxPerPrincipal: cfg.SSEMaxPerPrincipal,
 			MaxPerWorkspace: cfg.SSEMaxPerWorkspace, MaxEventBytes: cfg.SSEMaxEventBytes,
@@ -386,6 +402,13 @@ func (a *App) Serve(ctx context.Context, ready func(addr string)) error {
 		go func() {
 			defer workers.Done()
 			a.runSyslog(background)
+		}()
+	}
+	if a.Ports != nil {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			a.Ports.run(background)
 		}()
 	}
 	workers.Add(1)
@@ -521,6 +544,11 @@ func (a *App) prune(ctx context.Context) {
 		}
 		if _, err := a.Notify.Prune(ctx, ws.ID, a.Config.AlertMaxRows); err != nil {
 			a.Logger.Warn("alert retention failed", "workspace", ws.ID, "error", err.Error())
+		}
+		if a.Ports != nil {
+			if err := a.Ports.History.Prune(ctx, ws.ID, time.Now()); err != nil {
+				a.Logger.Warn("port history retention failed", "workspace", ws.ID, "error", err.Error())
+			}
 		}
 		if n, err := a.Inventory.PruneHistory(ctx, ws.ID); err != nil {
 			a.Logger.Warn("inventory history retention failed", "workspace", ws.ID, "error", err.Error())

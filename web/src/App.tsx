@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Activity, Gauge, LogOut, Menu, Network, Radar, Shield, Stethoscope, Trophy, X } from "lucide-react";
+import { Activity, Gauge, LogOut, Menu, Network, Radar, Search, Shield, Stethoscope, Trophy, X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Workspace } from "@/lib/api";
 import { movedTo, screenAt } from "@/lib/screen";
@@ -28,6 +28,7 @@ import { useStage } from "@/live/tournament";
 import { ControlView } from "@/proto/views/Control";
 import { HealthView } from "@/proto/views/Health";
 import { DiagnosticsView } from "@/proto/views/Diagnostics";
+import { DeviceView } from "@/proto/views/Device";
 
 // Cytoscape is only needed on the topology view: a separate chunk keeps the
 // first load small. It is still served from the embedded bundle (offline).
@@ -218,7 +219,9 @@ function Shell() {
     setDirty(false);
     fn();
   };
-  const view: View = (VIEWS.find((v) => `/${v.id}` === route.path)?.id ?? "infra") as View;
+  // The page of one device belongs to the topology in the navigation.
+  const device = route.path === "/device";
+  const view: View = device ? "topology" : ((VIEWS.find((v) => `/${v.id}` === route.path)?.id ?? "infra") as View);
   // Permissions are enforced by the server per request (roles); a page the
   // role may not read shows its denied state, the navigation hides nothing.
   const go = (v: View) =>
@@ -277,11 +280,19 @@ function Shell() {
       route.go(path, params);
     });
   const alerts = <AlertsEntry ws={ws} onOpen={leave("/diag", { tool: "alerts" })} />;
+  // From every page to the switch port of a computer.
+  const search = (
+    <button type="button" onClick={leave("/diag", { tool: "port" })} title={t("ports.placeholder")} data-testid="top-search" className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded px-2 text-sm text-slate-300 hover:bg-bg-2">
+      <Search className="h-3.5 w-3.5" aria-hidden />
+      {t("proto.diag.tab.port")}
+    </button>
+  );
   const pages = <ScreensEntry ws={ws} events={workspaces.data?.length ?? 0} />;
 
   let body: ReactNode = null;
   if (view === "infra") body = <InfraWall ws={ws} framed />;
   else if (view === "ping") body = <PingView ws={ws} />;
+  else if (device) body = <DeviceView key={route.params.get("id")} ws={ws} />;
   else if (view === "topology") body = (
       <Suspense fallback={<p className="p-2 text-xs text-slate-400">{t("common.loading")}</p>}>
         <TopologyView ws={ws} />
@@ -295,7 +306,8 @@ function Shell() {
   // RC.4 D1: the event page is immersive: no navigation, no Workspace
   // switcher, no product title (the way back is its own header button).
   if (view === "event") return <EventView ws={ws} />;
-  const timeVisible = view !== "infra" && view !== "admin" && view !== "health";
+  // The alerts have their own, longer periods.
+  const timeVisible = view !== "infra" && view !== "admin" && view !== "health" && !(view === "diag" && route.params.get("tool") === "alerts");
   return (
     <TimeProvider>
       <div className="flex min-h-screen flex-col">
@@ -320,6 +332,7 @@ function Shell() {
               {oneRow && timeVisible ? <TimePicker /> : null}
               {oneRow ? (
                 <>
+                  {search}
                   {alerts}
                   {pages}
                 </>
@@ -344,6 +357,7 @@ function Shell() {
           {!oneRow ? (
             <div className="flex flex-wrap items-center gap-2 border-t border-bg-3 px-3 py-1">
               {alerts}
+              {search}
               {wide ? pages : null}
               {timeVisible ? (
                 <div className="ml-auto">

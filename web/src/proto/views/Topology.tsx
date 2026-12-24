@@ -11,6 +11,7 @@ import { domainView, useLive, useNow } from "@/live/live";
 import { statusOf } from "@/live/tournament";
 import { COL_GAP, FAN_STEP, ISOLATED, layeredPositions, NODE_H, NODE_W, portLabelOffsets, portLines, tierRows } from "@/live/topoLayout";
 import { portSpeed, slowPort } from "@/live/portGrid";
+import { deviceHref, portHref } from "@/live/ports";
 import { perSecond, useInspector, usePortTraffic, type InspectorPort, type LearnedPort, type TopoEdge, type TopoPublished } from "@/live/topology";
 import { Chart } from "../Chart";
 import { PortGrid, portLook, useSpeed } from "../PortGrid";
@@ -92,6 +93,9 @@ function PortInspector({ ws, device, p }: { ws?: string; device: string; p: Insp
       {(p.bindings ?? []).map((b) => (
         <Row key={b.service_id} k={b.kind} v={`${b.service} · ${en("role", b.role)}`} />
       ))}
+      <a className="mt-3 inline-flex h-7 items-center rounded border border-bg-3 px-2 text-xs font-medium text-slate-200 hover:bg-bg-2" href={portHref(p.id)} data-testid="inspector-port-history">
+        {t("ports.open")}
+      </a>
       <PortTraffic ws={ws} device={device} port={p.id} />
     </dl>
   );
@@ -217,6 +221,11 @@ function NodeInspector({ ws, id, portId, unit }: { ws?: string; id: string; port
   const own = d.management_addresses?.filter((a) => a !== unit?.address) ?? [];
   return (
     <dl data-testid={`inspector-${d.node.kind}`}>
+      {d.ports?.length && !unit ? (
+        <a className="mb-2 inline-flex h-7 items-center rounded border border-bg-3 px-2 text-xs font-medium text-slate-200 hover:bg-bg-2" href={deviceHref(d.node.id)} data-testid="inspector-open-device">
+          {t("device.open")}
+        </a>
+      ) : null}
       <Row k={t("proto.topo.kind")} v={en("kind", d.node.kind)} />
       {unit ? <UnitRows u={unit} /> : <Row k={t("proto.topo.status")} v={<StatePill state={pingState(d.node.status)} device />} testId="inspector-state" />}
       {own.length || !unit ? <Row k={t(unit ? "proto.topo.sharedAddress" : "proto.topo.address")} v={own.map(dash).join(", ") || "—"} /> : null}

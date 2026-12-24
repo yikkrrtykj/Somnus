@@ -16,10 +16,10 @@ func TestEffectiveCategories(t *testing.T) {
 		// list): the new default categories are on. player_ping no longer exists: it is
 		// left out of any list that still names it.
 		{"legacy list gets new defaults", []string{CategoryInfra, "player_ping"}, nil,
-			[]string{CategoryInfra, CategoryISPBandwidth, CategoryWANData, CategoryResource, CategoryNetwork, CategoryArrival}},
+			[]string{CategoryInfra, CategoryISPBandwidth, CategoryWANData, CategoryResource, CategoryPortTraffic, CategoryNetwork, CategoryArrival}},
 		// ap_icmp was known when saved and left out: it stays off.
 		{"legacy list keeps its own choices", []string{CategoryInfra}, nil,
-			[]string{CategoryInfra, CategoryISPBandwidth, CategoryWANData, CategoryResource, CategoryNetwork, CategoryArrival}},
+			[]string{CategoryInfra, CategoryISPBandwidth, CategoryWANData, CategoryResource, CategoryPortTraffic, CategoryNetwork, CategoryArrival}},
 		// Saved with every category known: exactly what was saved, so a
 		// new category the user turned off stays off.
 		{"current list is exact", []string{CategoryInfra, CategoryWANData}, Categories,
@@ -27,13 +27,13 @@ func TestEffectiveCategories(t *testing.T) {
 		{"empty current list is all off", []string{}, Categories, []string{}},
 		{"only the retired category was on", []string{"player_ping"}, append([]string{"player_ping"}, Categories...), []string{}},
 		{"unknown when saved", []string{}, []string{CategoryInfra}, []string{CategoryAPICMP, CategoryAPController,
-			CategoryISPBandwidth, CategoryWANData, CategoryResource, CategoryNetwork, CategoryArrival}},
+			CategoryISPBandwidth, CategoryWANData, CategoryResource, CategoryPortTraffic, CategoryNetwork, CategoryArrival}},
 		// Saved when the V1-parity categories existed but network events
 		// did not: only network events are added.
 		{"network events added to a list saved before them",
 			[]string{CategoryInfra, CategoryWANData},
 			[]string{CategoryInfra, "player_ping", CategoryAPICMP, CategoryAPController, CategoryISPBandwidth, CategoryWANData, CategoryResource},
-			[]string{CategoryInfra, CategoryWANData, CategoryNetwork, CategoryArrival}},
+			[]string{CategoryInfra, CategoryWANData, CategoryPortTraffic, CategoryNetwork, CategoryArrival}},
 	}
 	for _, c := range cases {
 		got := EffectiveCategories(c.cats, c.known)

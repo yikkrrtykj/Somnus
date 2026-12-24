@@ -37,6 +37,8 @@ const (
 	// (cross-patched access ports, MAC flaps, err-disable, BPDU guard,
 	// loopback, storm control), and DHCP pools nearly used up.
 	CategoryNetwork = "network"
+	// CategoryPortTraffic: a port over the limit somebody set for it.
+	CategoryPortTraffic = "port_traffic"
 	// CategoryArrival: new devices and renamed switches (arrivals.go). It
 	// has no signals, so it is never a category of an alert event.
 	CategoryArrival = "new_device"
@@ -44,7 +46,7 @@ const (
 
 // Categories lists every category in display order.
 var Categories = []string{CategoryInfra, CategoryAPICMP, CategoryAPController,
-	CategoryISPBandwidth, CategoryWANData, CategoryResource, CategoryNetwork, CategoryArrival}
+	CategoryISPBandwidth, CategoryWANData, CategoryResource, CategoryPortTraffic, CategoryNetwork, CategoryArrival}
 
 // RetiredCategories no longer exist: nothing raises, evaluates or sends
 // them. Lists saved while they did stay valid, and their stored events stay
@@ -107,6 +109,7 @@ const (
 	ClassCPU          = "cpu"
 	ClassMemory       = "memory"
 	ClassDHCPPool     = "dhcp_pool" // an address pool nearly used up
+	ClassPortTraffic  = "port_traffic"
 	// Network event classes (one per V1 syslog card).
 	ClassNetInterconnect = "net_interconnect" // native VLAN mismatch: cross-patched access ports
 	ClassNetMACFlap      = "net_mac_flap"
@@ -272,6 +275,8 @@ func DefaultClasses() map[string]ClassRule {
 		ClassCPU:          {Sustain: 300 * time.Second, Recover: 120 * time.Second},
 		ClassMemory:       {Sustain: 600 * time.Second, Recover: 120 * time.Second},
 		ClassDHCPPool:     {}, // read every five minutes: one reading decides
+		// Counters are read every 30 s: over the limit in two readings.
+		ClassPortTraffic: {Sustain: time.Minute, Recover: time.Minute},
 		// Network events: the syslog tracker applies V1's correlation and
 		// recovery windows itself, so the evaluator alerts and recovers at once.
 		ClassNetInterconnect: {}, ClassNetMACFlap: {}, ClassNetGatewayMAC: {}, ClassNetErrDisable: {},

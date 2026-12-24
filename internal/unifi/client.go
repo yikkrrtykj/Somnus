@@ -16,6 +16,7 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -37,6 +38,19 @@ type AP struct {
 	Online   bool
 	LastSeen time.Time
 	Clients  int
+	// Uptime is 0 when not reported.
+	Uptime time.Duration
+	Radios []Radio
+}
+
+// Radio is one radio of an AP. Band is 2.4, 5 or 6 (GHz); Busy is the
+// percentage of time the channel is in use, by anybody, -1 when the
+// controller does not say.
+type Radio struct {
+	Band    string
+	Channel int
+	Busy    int
+	Clients int
 }
 
 // Station is a device on the WiFi now.
@@ -47,6 +61,7 @@ type Station struct {
 	AP, SSID string
 	// Signal in dBm; 0 when not reported.
 	Signal int
+	Band   string // as Radio.Band, "" when not reported
 }
 
 // Error is a controller read that failed. It names no credential.
@@ -294,6 +309,56 @@ type device struct {
 	State    int     `json:"state"`
 	LastSeen float64 `json:"last_seen"`
 	NumSta   int     `json:"num_sta"`
+	Uptime   float64 `json:"uptime"`
+	// The versions differ in what they fill in, and a number may come as
+	// text: a part that cannot be read only leaves its value out.
+	Radios json.RawMessage `json:"radio_table_stats"`
+}
+
+// bandOf names the band of a radio as the controller codes it.
+func bandOf(code string) string {
+	switch code {
+	case "ng", "b", "g":
+		return "2.4"
+	case "na", "ac", "a":
+		return "5"
+	case "6e", "ax6", "6g":
+		return "6"
+	}
+	return ""
+}
+
+func (d device) radios() []Radio {
+	var list []map[string]any
+	if json.Unmarshal(d.Radios, &list) != nil {
+		return nil
+	}
+	num := func(v any) (int, bool) {
+		switch x := v.(type) {
+		case float64:
+			return int(x), true
+		case string:
+			n, err := strconv.Atoi(strings.TrimSpace(x))
+			return n, err == nil
+		}
+		return 0, false
+	}
+	var out []Radio
+	for _, m := range list[:min(len(list), 8)] {
+		code, _ := m["radio"].(string)
+		r := Radio{Band: bandOf(code), Busy: -1}
+		if r.Band == "" {
+			continue
+		}
+		r.Channel, _ = num(m["channel"])
+		r.Clients, _ = num(m["num_sta"])
+		if n, ok := num(m["cu_total"]); ok && n >= 0 && n <= 100 {
+			r.Busy = n
+		}
+		out = append(out, r)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Band < out[j].Band })
+	return out
 }
 
 func (d device) ap(site string) (AP, bool) {
@@ -302,7 +367,10 @@ func (d device) ap(site string) (AP, bool) {
 		return AP{}, false // a switch, a gateway, or somebody else's AP
 	}
 	a := AP{MAC: mac.String(), IP: strings.TrimSpace(d.IP), Name: strings.TrimSpace(d.Name), Model: d.Model, Site: site,
-		Online: d.State == 1, Clients: max(d.NumSta, 0)}
+		Online: d.State == 1, Clients: max(d.NumSta, 0), Radios: d.radios()}
+	if d.Uptime > 0 && d.Uptime < 1e9 {
+		a.Uptime = time.Duration(d.Uptime) * time.Second
+	}
 	if a.Name == "" {
 		a.Name = a.MAC
 	}
@@ -324,6 +392,7 @@ type station struct {
 	ESSID    string  `json:"essid"`
 	Signal   float64 `json:"signal"`
 	Wired    bool    `json:"is_wired"`
+	Radio    string  `json:"radio"`
 }
 
 func (x station) station(aps map[string]AP) (Station, bool) {
@@ -331,7 +400,7 @@ func (x station) station(aps map[string]AP) (Station, bool) {
 	if err != nil || x.Wired {
 		return Station{}, false
 	}
-	s := Station{MAC: mac.String(), IP: strings.TrimSpace(x.IP), Name: strings.TrimSpace(x.Name), SSID: x.ESSID, Signal: int(x.Signal)}
+	s := Station{MAC: mac.String(), IP: strings.TrimSpace(x.IP), Name: strings.TrimSpace(x.Name), SSID: x.ESSID, Signal: int(x.Signal), Band: bandOf(x.Radio)}
 	if s.Name == "" {
 		s.Name = strings.TrimSpace(x.Hostname)
 	}

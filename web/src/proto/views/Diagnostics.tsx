@@ -21,9 +21,10 @@ import { SignIn } from "@/pages/Login";
 import { DataState } from "./Bigscreen";
 import { AlertsPanel } from "./Alerts";
 import { DHCPPanel, IPerfPanel } from "./DiagTools";
-import { WirelessDevices } from "./WirelessDevices";
+import { WirelessPage } from "./WirelessDevices";
 import { InfraView } from "./Infra";
 import { LogsPanel } from "./Logs";
+import { PortHistory } from "./PortHistory";
 import { SwitchCheckPanel } from "./SwitchCheck";
 
 // Diagnostics: the V1 latency query (team / seat → latency and
@@ -249,10 +250,12 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
         >
           {body}
         </Panel>
+      ) : tool === "port" ? (
+        <PortHistory ws={ws} />
       ) : tool === "infra" ? (
         <InfraView ws={ws} />
       ) : tool === "wifi" ? (
-        <WirelessDevices ws={ws} />
+        <WirelessPage ws={ws} />
       ) : PRIVATE.has(tool) && signedIn === false ? (
         <SignIn />
       ) : tool === "dhcp" ? (
@@ -299,7 +302,7 @@ function AddressBox({ ip }: { ip: string }) {
   );
 }
 
-const TOOLS = ["latency", "infra", "wifi", "dhcp", "iperf", "logs", "alerts", "check"] as const;
+const TOOLS = ["latency", "port", "infra", "wifi", "dhcp", "iperf", "logs", "alerts", "check"] as const;
 type Tool = (typeof TOOLS)[number];
 // Who holds which address, tests that load the network, and the devices'
 // own logs need an account.

@@ -99,7 +99,7 @@ func TestSavedPlayerAlertStaysUsable(t *testing.T) {
 		if r := wsconfig.ValidateNotification(n); len(r) != 0 {
 			t.Fatalf("the saved list is refused: %v", r)
 		}
-		if on := notify.EffectiveCategories(n.Categories, n.KnownCategories); !slices.Equal(on, []string{notify.CategoryInfra}) {
+		if on := notify.EffectiveCategories(n.Categories, n.KnownCategories); !slices.Equal(on, []string{notify.CategoryInfra, notify.CategoryPortTraffic}) {
 			t.Fatalf("evaluated: %v", on)
 		}
 	}

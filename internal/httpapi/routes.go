@@ -45,6 +45,7 @@ func (s *Server) routeTable() []Route {
 	out = append(out, diagnosticsRoutes(s)...)
 	out = append(out, alertRoutes(s)...)
 	out = append(out, syslogRoutes(s)...)
+	out = append(out, portRoutes(s)...)
 	return append(out, templateRoutes(s)...)
 }
 

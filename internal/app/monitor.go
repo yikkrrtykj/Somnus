@@ -288,7 +288,12 @@ func (a *App) newMonitor() error {
 		// C9 / C-R01: port counters read at the refresh and attributed
 		// through the B0/B2 binding history (the Inspector GET only
 		// serialises the published values).
-		PortMetrics: infra.PortReader{Reader: client, Attributor: infra.StoreAttributor{Store: a.Store}}.Read}
+		PortMetrics: infra.PortReader{Reader: client, Attributor: infra.StoreAttributor{Store: a.Store}, First: func(ws string) map[string]bool {
+			if a.Ports == nil {
+				return nil
+			}
+			return a.Ports.limited(ws)
+		}}.Read}
 	a.healthWake = make(chan struct{}, 1)
 	a.Live = live.NewComposer(a.liveSources(), nil)
 	return nil

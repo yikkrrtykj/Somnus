@@ -225,6 +225,9 @@ func (a *App) alertSignals(ws string, now time.Time) []notify.Signal {
 			out = append(out, infraSignals(v)...)
 		}
 	}
+	if a.Ports != nil {
+		out = append(out, a.Ports.signals(ws, now)...)
+	}
 	out = append(out, a.dhcpSignals(ws, now)...)
 	return append(out, a.syslogSignals(ws, now)...)
 }

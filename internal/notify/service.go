@@ -53,6 +53,7 @@ const (
 	DeliverySuppressedDisabled      = "suppressed_disabled"
 	DeliverySuppressedLifecycle     = "suppressed_lifecycle"
 	DeliverySuppressedTargetChanged = "suppressed_target_changed"
+	DeliverySuppressedMuted         = "suppressed_muted"
 )
 
 // LifecycleInfo describes a Workspace's current lifecycle state and generation.
@@ -308,6 +309,11 @@ func (s *Service) Tick(ctx context.Context, now time.Time) error {
 		} else if err := s.announce(ctx, sc.ID, now); err != nil {
 			errs = append(errs, fmt.Errorf("%s: new devices: %w", sc.ID, err))
 		}
+		if sc.Active {
+			if err := s.tellUnmuted(ctx, sc.ID, now); err != nil {
+				errs = append(errs, fmt.Errorf("%s: end of a mute: %w", sc.ID, err))
+			}
+		}
 	}
 	s.Internet.use(len(s.sends) > 0 && s.Sending() == "on")
 	offline, finished := s.Internet.hold()
@@ -510,6 +516,7 @@ func (s *Service) insertDelivery(ctx context.Context, tx *sql.Tx, ws, eventID, k
 func (s *Service) insertDeliveryRow(ctx context.Context, tx *sql.Tx, ws, eventID, kind string, ch Channel, lifecycleGen int64, st State, at time.Time, actor string, hold time.Duration, claimCfg *resolvedConfig) (id, state string, msg Message, err error) {
 	msg = Message{Kind: kind, Workspace: ws, EventName: ch.EventName, Category: st.Category, Subject: st.Subject,
 		Since: st.ProblemSince, At: at, Detail: boundDetail(st.Detail)}
+	msg.key = st.Key
 	id, state, err = s.insertMessageRow(ctx, tx, ws, eventID, kind, ch, lifecycleGen, msg, at, actor, hold, claimCfg)
 	return id, state, msg, err
 }
@@ -525,6 +532,14 @@ func (s *Service) insertMessageRow(ctx context.Context, tx *sql.Tx, ws, eventID,
 		state = DeliverySuppressedShadow
 	case s.off() != "" || !ch.Enabled:
 		state = DeliverySuppressedDisabled
+	default:
+		quiet, err := muted(ctx, tx, ws, eventID, kind, msg.key, msg, at)
+		if err != nil {
+			return "", "", err
+		}
+		if quiet {
+			state = DeliverySuppressedMuted
+		}
 	}
 	var ev any
 	if eventID != "" {
@@ -961,6 +976,10 @@ type Event struct {
 	Resolution   *string           `json:"resolution"`
 	// Phase is the current evaluation phase of an open event.
 	Phase string `json:"phase,omitempty"`
+	// AckedAt: somebody looks after it.
+	AckedAt *string `json:"acked_at"`
+	// Delivery is the state of the alert's card ("" without one).
+	Delivery string `json:"delivery"`
 }
 
 // Events lists the newest events of ws (open first).
@@ -979,7 +998,8 @@ func (s *Service) OpenEvents(ctx context.Context, ws, category string) ([]Event,
 func (s *Service) queryEvents(ctx context.Context, where string, args ...any) ([]Event, error) {
 	out := []Event{}
 	err := s.Store.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT e.id, e.key, e.category, e.subject, e.detail, e.problem_since, e.opened_at, e.resolved_at, e.resolution, coalesce(s.phase, '')
+		rows, err := tx.QueryContext(ctx, `SELECT e.id, e.key, e.category, e.subject, e.detail, e.problem_since, e.opened_at, e.resolved_at, e.resolution, coalesce(s.phase, ''), e.acked_at,
+				coalesce((SELECT d.state FROM notification_deliveries d WHERE d.workspace_id=e.workspace_id AND d.event_id=e.id AND d.kind='firing'), '')
 			FROM alert_events e LEFT JOIN alert_states s ON s.workspace_id=e.workspace_id AND s.event_id=e.id
 			`+where, args...)
 		if err != nil {
@@ -989,15 +1009,34 @@ func (s *Service) queryEvents(ctx context.Context, where string, args ...any) ([
 		for rows.Next() {
 			var e Event
 			var detail string
-			if err := rows.Scan(&e.ID, &e.Key, &e.Category, &e.Subject, &detail, &e.ProblemSince, &e.OpenedAt, &e.ResolvedAt, &e.Resolution, &e.Phase); err != nil {
+			if err := rows.Scan(&e.ID, &e.Key, &e.Category, &e.Subject, &detail, &e.ProblemSince, &e.OpenedAt, &e.ResolvedAt, &e.Resolution, &e.Phase, &e.AckedAt, &e.Delivery); err != nil {
 				return err
 			}
-			_ = json.Unmarshal([]byte(detail), &e.Detail)
+			e.Detail = decodeDetail(detail)
 			out = append(out, e)
 		}
 		return rows.Err()
 	})
 	return out, err
+}
+
+// OpenKeys lists the keys of a category that have a pending or open alert,
+// as of the last evaluation.
+func (s *Service) OpenKeys(ws, category string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for k, st := range s.states[ws] {
+		if st.Category == category {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+func decodeDetail(s string) (d map[string]string) {
+	_ = json.Unmarshal([]byte(s), &d)
+	return d
 }
 
 // Prune keeps the newest maxRows resolved events and settled deliveries of

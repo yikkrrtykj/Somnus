@@ -145,9 +145,10 @@ func TestStandaloneOnTheVenueLAN(t *testing.T) {
 	}
 	slices.Sort(open)
 	const ws = "/api/v2/workspaces"
-	if want := []string{ws, ws + "/{ws}/alerts", ws + "/{ws}/infra/wan/history", ws + "/{ws}/live", ws + "/{ws}/metrics/{template}",
-		ws + "/{ws}/ping/history", ws + "/{ws}/ping/history.csv", ws + "/{ws}/projections/bigscreen", ws + "/{ws}/projections/event/trend",
-		ws + "/{ws}/projections/tournament", ws + "/{ws}/projections/tournament/trend", ws + "/{ws}/stream", ws + "/{ws}/topology/nodes/{id}",
+	if want := []string{ws, ws + "/{ws}/access-points", ws + "/{ws}/alert-history", ws + "/{ws}/alert-mutes", ws + "/{ws}/alerts", ws + "/{ws}/infra/wan/history", ws + "/{ws}/live", ws + "/{ws}/metrics/{template}",
+		ws + "/{ws}/ping/history", ws + "/{ws}/ping/history.csv", ws + "/{ws}/port-limits", ws + "/{ws}/port-loads", ws + "/{ws}/port-lookup",
+		ws + "/{ws}/ports/{port}/history", ws + "/{ws}/projections/bigscreen", ws + "/{ws}/projections/event/trend",
+		ws + "/{ws}/projections/tournament", ws + "/{ws}/projections/tournament/trend", ws + "/{ws}/stream", ws + "/{ws}/switches/{device}/ports", ws + "/{ws}/topology/nodes/{id}",
 		ws + "/{ws}/wireless-devices"}; !slices.Equal(open, want) {
 		t.Fatalf("open routes changed; check what anybody on the venue LAN reads:\n%v\nwant\n%v", open, want)
 	}

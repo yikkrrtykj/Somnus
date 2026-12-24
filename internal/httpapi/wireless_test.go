@@ -15,7 +15,7 @@ import (
 func TestWirelessDevicesRoute(t *testing.T) {
 	rtt, on := 4.5, true
 	d := httpapi.WirelessDevice{WirelessDevice: players.WirelessDevice{Address: "10.20.0.12", MAC: "02:00:00:00:02:02", State: "up", RTTms: &rtt}, Connected: &on}
-	d.SetStation("Zhang's iPhone", "AP-left", "Players", -60)
+	d.SetStation("Zhang's iPhone", "AP-left", "Players", "5", -60)
 	e := setupWith(t, func(deps *httpapi.Deps) {
 		deps.Wireless = func(string) httpapi.WirelessView {
 			return httpapi.WirelessView{Configured: true, Controller: httpapi.WirelessController{State: "ok"}, Devices: []httpapi.WirelessDevice{d}}

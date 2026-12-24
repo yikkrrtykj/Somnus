@@ -3,7 +3,7 @@ import { words, type Obj } from "./json";
 // Which alerts go to Feishu. Mirrors notify.EffectiveCategories: a default
 // category added after the list was saved is on; one the user turned off
 // stays off.
-export const CATEGORIES = ["infra", "ap_icmp", "ap_controller", "isp_bandwidth", "wan_data", "device_resource", "network", "new_device"] as const;
+export const CATEGORIES = ["infra", "ap_icmp", "ap_controller", "isp_bandwidth", "wan_data", "device_resource", "port_traffic", "network", "new_device"] as const;
 // The categories of a list saved without known_categories (notify.LegacyCategories).
 const LEGACY = ["infra", "ap_icmp", "ap_controller"];
 
