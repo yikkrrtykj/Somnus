@@ -80,6 +80,10 @@ func parseSeatAlias(alias string) (team, seat int, ok bool) {
 
 func (e *Engine) runARP(ctx context.Context, info sched.RunInfo, ws string, t Target) sched.Outcome {
 	s, err := e.session(ctx, ws, t)
+	return e.readARP(ctx, info, ws, t, s, err)
+}
+
+func (e *Engine) readARP(ctx context.Context, info sched.RunInfo, ws string, t Target, s *snmp.Session, err error) sched.Outcome {
 	if err != nil {
 		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
 	}
@@ -119,11 +123,6 @@ func (e *Engine) runARP(ctx context.Context, info sched.RunInfo, ws string, t Ta
 		return out
 	}
 	res := e.d.ARP.Update(ws, address, attr, r.Finished, r.ARP, sec.Usable())
-	if sec.Usable() {
-		e.mu.Lock()
-		e.arpRead[ws+"|"+address] = r.Finished
-		e.mu.Unlock()
-	}
 	if !e.workspaceActive(sub, ws) {
 		e.count(e.counters, "arp_publish_withdrawn_inactive", 1)
 		e.d.ARP.ForgetWorkspace(ws)
@@ -325,7 +324,7 @@ func (e *Engine) runSeatFDB(ctx context.Context, info sched.RunInfo, ws string, 
 	if len(idx) == 0 {
 		return sched.Outcome{Status: sched.StatusOK}
 	}
-	s, err := e.session(ctx, ws, t)
+	s, err := e.seatSession(ctx, t)
 	if err != nil {
 		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
 	}
@@ -353,51 +352,15 @@ func (e *Engine) runSeatFDB(ctx context.Context, info sched.RunInfo, ws string, 
 	return out
 }
 
-// seatARPQuiet is how often the seat lane reads an ARP table that has the
-// address of every device at a seat already.
-const seatARPQuiet = time.Minute
-
-// runSeatARP is the ARP seat lane (Issue #227): while the Workspace has
-// seat ports, the ARP table of an ARP source is read every SeatARPPeriod
-// as long as a device at a seat has no known address, so a new phone's
-// address is known as soon as its MAC is on a seat. Once every address is
-// known it is read every seatARPQuiet: the ARP table of a core switch is
-// long and the walk takes its CPU.
+// runSeatARP is the ARP seat lane (Issue #227): the ARP table of an ARP
+// source is read every SeatARPPeriod while the Workspace has seat ports,
+// so a new phone's address is known as soon as its MAC is on a seat.
 func (e *Engine) runSeatARP(ctx context.Context, info sched.RunInfo, ws string, t Target) sched.Outcome {
 	if !e.hasSeatPorts(ws) {
 		return sched.Outcome{Status: sched.StatusOK}
 	}
-	now := time.Now()
-	e.mu.Lock()
-	last := e.arpRead[ws+"|"+t.Address.String()]
-	e.mu.Unlock()
-	if now.Sub(last) < seatARPQuiet-SeatARPPeriod/2 && e.seatAddressesKnown(ws, now) {
-		return sched.Outcome{Status: sched.StatusOK}
-	}
-	return e.runARP(ctx, info, ws, t)
-}
-
-// seatAddressesKnown reports whether every MAC on a seat port has an
-// address in the ARP cache.
-func (e *Engine) seatAddressesKnown(ws string, now time.Time) bool {
-	ports := map[string]map[int]bool{}
-	e.mu.Lock()
-	for _, sp := range e.seatPorts {
-		if sp.ws != ws {
-			continue
-		}
-		on := map[int]bool{}
-		for _, p := range sp.ports {
-			on[p.IfIndex] = true
-		}
-		ports[sp.address] = on
-	}
-	e.mu.Unlock()
-	macs := map[string]bool{}
-	for address, on := range ports {
-		e.d.FDB.MACsOnPorts(ws, address, on, now, macs)
-	}
-	return e.d.ARP.HasAll(ws, macs, now)
+	s, err := e.seatSession(ctx, t)
+	return e.readARP(ctx, info, ws, t, s, err)
 }
 
 func (e *Engine) seatIfIndexes(ws, address string) []int {

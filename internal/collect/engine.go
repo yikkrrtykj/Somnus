@@ -97,7 +97,6 @@ type Engine struct {
 	stacks         map[string]StackStatus              // ws|address -> latest StackWise read
 	optics         map[string]OpticsStatus             // ws|address -> latest optical power read
 	memos          map[string]*snmp.Memo               // ws|address -> what need not be read again
-	arpRead        map[string]time.Time                // ws|address -> last ARP table read
 	fdbLast        map[string]*fdbPorts                // ws|address -> last forwarding table (MAC flaps)
 	fdbStreaks     map[string]map[fdbMacKey]*fdbStreak // ws|address -> MAC -> consecutive moves
 	flapMACs       int                                 // streaks held, all switches (MaxFlapMACs)
@@ -163,7 +162,7 @@ func NewEngine(d Deps) *Engine {
 	}
 	return &Engine{d: d, credKey: key, active: map[string]Workspace{}, plan: PlanStatus{State: "none"}, submitted: map[string]obsMemo{},
 		linkMemo: map[string]linkMemo{}, seatPorts: map[string]seatDevicePorts{}, portOper: map[string]devicePortOper{}, stacks: map[string]StackStatus{}, optics: map[string]OpticsStatus{},
-		memos: map[string]*snmp.Memo{}, arpRead: map[string]time.Time{},
+		memos:   map[string]*snmp.Memo{},
 		fdbLast: map[string]*fdbPorts{}, fdbStreaks: map[string]map[fdbMacKey]*fdbStreak{}, ifNames: map[string]map[int]string{}, counters: map[string]int64{}, gaps: map[string]int64{},
 		verdicts: map[string]int64{}, qualities: map[string]int64{}, dispositions: map[string]int64{}}
 }
@@ -286,7 +285,6 @@ func (e *Engine) forgetTargetLocked(ws, address string) {
 	delete(e.stacks, key)
 	delete(e.optics, key)
 	delete(e.memos, key)
-	delete(e.arpRead, key)
 	e.d.Epochs.Forget(key)
 	e.d.FDB.Forget(ws, address)
 	e.d.ARP.Forget(ws, address)
@@ -376,13 +374,19 @@ func (e *Engine) tasks(w Workspace) []sched.Task {
 // resting must not make a healthy switch look slow.
 const maxSpacing = 2500 * time.Millisecond
 
+// session opens a session that rests between its requests (spacing).
 func (e *Engine) session(ctx context.Context, ws string, t Target) (*snmp.Session, error) {
-	s, err := snmp.Dial(ctx, netip.AddrPortFrom(t.Address, t.Port), t.Credential, e.d.Limits)
-	if err != nil {
-		return nil, err
+	s, err := e.seatSession(ctx, t)
+	if err == nil {
+		s.Space(e.spacing(ctx, ws+"|"+t.Address.String()))
 	}
-	s.Space(e.spacing(ctx, ws+"|"+t.Address.String()))
-	return s, nil
+	return s, err
+}
+
+// seatSession is one of a seat lane: the stage shows what it reads, so it
+// takes no rests.
+func (e *Engine) seatSession(ctx context.Context, t Target) (*snmp.Session, error) {
+	return snmp.Dial(ctx, netip.AddrPortFrom(t.Address, t.Port), t.Credential, e.d.Limits)
 }
 
 // spacing is how long a run may rest between its requests. A switch whose

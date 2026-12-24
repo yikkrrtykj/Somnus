@@ -302,30 +302,6 @@ func sortARPLocations(out []ARPLocation) {
 	})
 }
 
-// HasAll reports whether every MAC of macs has a fresh address in ws.
-func (c *ARPCache) HasAll(ws string, macs map[string]bool, now time.Time) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	missing := make(map[string]bool, len(macs))
-	for m := range macs {
-		missing[m] = true
-	}
-	for _, d := range c.devs {
-		if d.ws != ws {
-			continue
-		}
-		for _, v := range d.entries {
-			if len(missing) == 0 {
-				return true
-			}
-			if now.Sub(v.seen) <= c.maxAge {
-				delete(missing, v.mac)
-			}
-		}
-	}
-	return len(missing) == 0
-}
-
 // Stats returns cache occupancy and counters.
 func (c *ARPCache) Stats() ARPStats {
 	c.mu.Lock()
