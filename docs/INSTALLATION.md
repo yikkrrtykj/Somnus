@@ -49,7 +49,7 @@ apt-get install -y git python3
 
 ```bash
 cd /root &&
-git clone https://github.com/yikkrrtykj/monitor-autoconfig.git &&
+git clone https://github.com/yikkrrtykj/somnus.git monitor-autoconfig &&
 cd monitor-autoconfig/librenms+grafana &&
 cp .env.example .env &&
 cp event-config.example.yml event-config.yml &&
@@ -132,7 +132,7 @@ docker pull hello-world
 
 ```bash
 cd /root &&
-git clone https://github.com/yikkrrtykj/monitor-autoconfig.git &&
+git clone https://github.com/yikkrrtykj/somnus.git monitor-autoconfig &&
 cd monitor-autoconfig/librenms+grafana &&
 cp .env.example .env &&
 cp event-config.example.yml event-config.yml &&

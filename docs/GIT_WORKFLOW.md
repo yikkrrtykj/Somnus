@@ -16,7 +16,7 @@ git remote -v
 ```
 
 确认当前分支及其对应 Issue/PR。新任务从已同步的 `main` 创建 `codex/` 分支；已有 PR 则继续它的工作分支。发现分支异常时先说明，不自动移动他人改动。
-远端应为 `https://github.com/yikkrrtykj/monitor-autoconfig.git`；核对身份后再操作。
+远端应为 `https://github.com/yikkrrtykj/somnus.git`（改名前克隆的仍是 `https://github.com/yikkrrtykj/monitor-autoconfig.git`，由 GitHub 跳转）；核对身份后再操作。
 工作区/暂存区干净且没有本地分歧时可 `git fetch origin`，在 `main` 上执行 `git pull --ff-only origin main`；不得把新任务直接写到 main。
 现有未提交内容保留并标明归属；不自动 stash、不清理 untracked、不覆盖文件。
 
@@ -45,7 +45,7 @@ git remote -v
 
 ## 发布 V2 安装包
 
-README 的安装和升级命令从 [Releases](https://github.com/yikkrrtykj/monitor-autoconfig/releases) 下载最新的正式版本。改动合进 `main` 不会自动发布：
+README 的安装和升级命令从 [Releases](https://github.com/yikkrrtykj/somnus/releases) 下载最新的正式版本。改动合进 `main` 不会自动发布：
 
 1. 等 `main` 上的 `Monitor V2` 检查全部通过。只改文档的合并不产生安装包。
 2. 在 Actions 里打开 `发布 V2 安装包`，点 `Run workflow`，不用填内容。它取 `main` 上最新一次检查过的安装包，核对校验和、提交号和有没有夹带凭据，再原样发布，最后不带登录下载一次核对。

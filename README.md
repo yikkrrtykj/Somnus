@@ -2,7 +2,7 @@
 
 装在现场一台 Linux 服务器上，用浏览器看交换机、防火墙、外网线路、AP 和选手电脑通不通、快不快，掉线发飞书。
 
-> **还没在现场验收过。** 自动检查用的是模拟设备，真交换机、真防火墙、真 UniFi 和真飞书都没试过。第一次用请照 [现场验收清单 #363](https://github.com/yikkrrtykj/monitor-autoconfig/issues/363) 逐条试，别直接上比赛。
+> **还没在现场验收过。** 自动检查用的是模拟设备，真交换机、真防火墙、真 UniFi 和真飞书都没试过。第一次用请照 [现场验收清单 #363](https://github.com/yikkrrtykj/somnus/issues/363) 逐条试，别直接上比赛。
 
 - [能看什么](#能看什么)
 - [安装](#安装)
@@ -54,11 +54,11 @@ cd /root/monitor-autoconfig/librenms+grafana && docker compose stop
 
 ### 2. 下载并安装
 
-整段粘贴。它从 [Releases](https://github.com/yikkrrtykj/monitor-autoconfig/releases/latest) 下载安装包（大约 137 MB，不用登录 GitHub），核对没问题才安装。网断了会自动接着下，停了就再粘贴一次。
+整段粘贴。它从 [Releases](https://github.com/yikkrrtykj/somnus/releases/latest) 下载安装包（大约 137 MB，不用登录 GitHub），核对没问题才安装。网断了会自动接着下，停了就再粘贴一次。
 
 ```bash
 f=monitor-v2-linux-amd64.tar.gz
-url=https://github.com/yikkrrtykj/monitor-autoconfig/releases/latest/download
+url=https://github.com/yikkrrtykj/somnus/releases/latest/download
 sum="$(curl -fsSL --retry 10 --retry-all-errors "$url/SHA256SUMS" | grep " $f\$")" &&
 mkdir -p "/opt/v2-$(echo "$sum" | cut -c1-12)" && cd "/opt/v2-$(echo "$sum" | cut -c1-12)" &&
 for i in $(seq 100); do
@@ -74,7 +74,7 @@ ARM 服务器把第一行的 `amd64` 改成 `arm64`。
 
 安装时如果提示修改 `/etc/monitor-v2/snmp/auth.yml`，不用管，团体字等会儿在网页上填。
 
-**服务器不能上网：** 用电脑打开 [Releases](https://github.com/yikkrrtykj/monitor-autoconfig/releases/latest)，下载 `monitor-v2-linux-amd64.tar.gz`，传到服务器的 `/opt`，再运行：
+**服务器不能上网：** 用电脑打开 [Releases](https://github.com/yikkrrtykj/somnus/releases/latest)，下载 `monitor-v2-linux-amd64.tar.gz`，传到服务器的 `/opt`，再运行：
 
 ```bash
 cd /opt && tar -xzf monitor-v2-linux-amd64.tar.gz && cd monitor-v2-*-linux-amd64/ && ./deploy/install.sh
@@ -118,7 +118,7 @@ V1 的大屏地址和以前发出去的 6 位数字地址还能用，会自动�
 
 ```bash
 f=monitor-v2-linux-amd64.tar.gz
-url=https://github.com/yikkrrtykj/monitor-autoconfig/releases/latest/download
+url=https://github.com/yikkrrtykj/somnus/releases/latest/download
 sum="$(curl -fsSL --retry 10 --retry-all-errors "$url/SHA256SUMS" | grep " $f\$")" &&
 mkdir -p "/opt/v2-$(echo "$sum" | cut -c1-12)" && cd "/opt/v2-$(echo "$sum" | cut -c1-12)" &&
 for i in $(seq 100); do
@@ -208,7 +208,7 @@ systemctl status monitor-v2 --no-pager
 journalctl -u monitor-v2 -n 100 --no-pager
 ```
 
-别的问题写在 [Issues](https://github.com/yikkrrtykj/monitor-autoconfig/issues)。
+别的问题写在 [Issues](https://github.com/yikkrrtykj/somnus/issues)。
 
 ## 旧版 V1
 

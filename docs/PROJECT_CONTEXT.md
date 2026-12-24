@@ -5,12 +5,12 @@
 
 ## 环境与协作
 
-- 仓库：`https://github.com/yikkrrtykj/monitor-autoconfig`。
+- 仓库：`https://github.com/yikkrrtykj/somnus`（原名 `monitor-autoconfig`，旧地址由 GitHub 跳转，不要再用旧名新建仓库）。程序名 `monitor-v2`、Go module 路径和服务器目录沿用旧名。
 - 本地主检出：`C:\Users\31313\Documents\monitor-autoconfig-main`。
 - 公司服务器仓库：`/root/monitor-autoconfig`；部署目录：`/root/monitor-autoconfig/librenms+grafana`。
 - 平台组合：LibreNMS、Prometheus、Grafana、8088 大屏/控制台、Python API、飞书 Bridge、Docker Compose。
 - Agent 分析、实施限定修复、审查提交，提供完整部署验收命令；服务器由用户复制命令执行。默认中文。
-- 当前代码更新使用 Issue + `codex/` 分支 + PR，详见 [Git 工作流](GIT_WORKFLOW.md)；历史直接 push main 的记录见 [原文归档 #44](https://github.com/yikkrrtykj/monitor-autoconfig/issues/44)。禁止 amend、rebase 和 force push。
+- 当前代码更新使用 Issue + `codex/` 分支 + PR，详见 [Git 工作流](GIT_WORKFLOW.md)；历史直接 push main 的记录见 [原文归档 #44](https://github.com/yikkrrtykj/somnus/issues/44)。禁止 amend、rebase 和 force push。
 - 不制作 Linux 验证包或单独测试镜像；本地缺 Linux Python 3.13、Node 20 或 ShellCheck 只记录未测，不单独阻止 push。
 - 不删除、移动或提交服务器既有 untracked `.env` 备份、日志、`VERSION` 和运行目录。
 - Golden appliance 已冻结且 `.git` 已故意删除；禁止访问或修改 Golden。
@@ -58,4 +58,4 @@ DEVICE_AUTO_DELETE_DRY_RUN_NOTIFY=false
 
 ## 历史证据与活跃任务
 
-迁移前本文件原文见 [归档 Issue #44](https://github.com/yikkrrtykj/monitor-autoconfig/issues/44)。历史 Batch 5.1、5.2 的验收记录分别见 [#21](https://github.com/yikkrrtykj/monitor-autoconfig/issues/21)、[#22](https://github.com/yikkrrtykj/monitor-autoconfig/issues/22)；其余迭代原文见 #18–#24。当前任务、TODO 和生产状态以 [开放 Issues](https://github.com/yikkrrtykj/monitor-autoconfig/issues) 为准。A-02.1 尚待生产验收，见 [#13](https://github.com/yikkrrtykj/monitor-autoconfig/issues/13)。
+迁移前本文件原文见 [归档 Issue #44](https://github.com/yikkrrtykj/somnus/issues/44)。历史 Batch 5.1、5.2 的验收记录分别见 [#21](https://github.com/yikkrrtykj/somnus/issues/21)、[#22](https://github.com/yikkrrtykj/somnus/issues/22)；其余迭代原文见 #18–#24。当前任务、TODO 和生产状态以 [开放 Issues](https://github.com/yikkrrtykj/somnus/issues) 为准。A-02.1 尚待生产验收，见 [#13](https://github.com/yikkrrtykj/somnus/issues/13)。
