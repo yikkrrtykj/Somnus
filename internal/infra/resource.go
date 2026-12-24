@@ -13,6 +13,8 @@ import (
 //     members) are reported as max and count;
 //   - memory: ciscoMemoryPoolUsed / Free, same job; used fraction of the
 //     processor pool (ciscoMemoryPoolType 1); other pools are not mixed in;
+//   - the two units of a Hillstone pair: sysCPU (percent) and sysCurMemory of
+//     sysTotalMemory, job infra-fw-ha-snmp, every 60 s with the HA state;
 //   - uptime: sysUpTime (hundredths of a second), job infra-switch-snmp,
 //     every 600 s;
 //   - errors / discards: ports of the target on infra-switch-ifmib whose
@@ -30,6 +32,7 @@ const (
 	ResourceJob   = "infra-switch-resources"
 	UptimeJob     = "infra-switch-snmp"
 	ErrorsJob     = "infra-switch-ifmib"
+	hillstone     = "hillstone"
 	resourceAge   = 360 * time.Second  // 3 x 120 s
 	uptimeAge     = 1800 * time.Second // 3 x 600 s
 	errorsWindow  = 5 * time.Minute
@@ -44,28 +47,38 @@ func init() {
 	}
 }
 
-func (r Resource) collected() bool { return r.Vendor == "cisco" || r.Vendor == VendorAuto }
+func (r Resource) collected() bool { return r.Vendor == "cisco" || r.Vendor == VendorAuto || r.Unit }
 
 // ResourceQueries are the bounded requests for all resource targets.
 func ResourceQueries(rs []Resource) []Query {
-	var addrs []string
+	var addrs, switches, units []string
 	for _, r := range rs {
-		if r.collected() {
-			addrs = append(addrs, r.Address)
+		if !r.collected() {
+			continue
+		}
+		addrs = append(addrs, r.Address)
+		if r.Unit {
+			units = append(units, r.Address)
+		} else {
+			switches = append(switches, r.Address)
 		}
 	}
 	if len(addrs) == 0 {
 		return nil
 	}
 	var out []Query
-	add := func(metrics []string, job string, window time.Duration) {
-		if sel, err := selector(metrics, job, [][3]string{inSet("target_ip", addrs, false)}, window); err == nil {
+	add := func(metrics []string, job string, of []string, window time.Duration) {
+		if len(of) == 0 {
+			return
+		}
+		if sel, err := selector(metrics, job, [][3]string{inSet("target_ip", of, false)}, window); err == nil {
 			out = append(out, Query{Domain: "resource", PromQL: sel})
 		}
 	}
-	add([]string{"cpmCPUTotal5minRev", "ciscoMemoryPoolUsed", "ciscoMemoryPoolFree"}, ResourceJob, resourceAge)
-	add([]string{"sysUpTime"}, UptimeJob, uptimeAge)
-	add(errorMetrics, ErrorsJob, errorsWindow+time.Minute)
+	add([]string{"cpmCPUTotal5minRev", "ciscoMemoryPoolUsed", "ciscoMemoryPoolFree"}, ResourceJob, switches, resourceAge)
+	add([]string{"sysCPU", "sysCurMemory", "sysTotalMemory"}, HAJob, units, resourceAge)
+	add([]string{"sysUpTime"}, UptimeJob, addrs, uptimeAge)
+	add(errorMetrics, ErrorsJob, addrs, errorsWindow+time.Minute)
 	return out
 }
 
@@ -99,6 +112,8 @@ type DeviceResources struct {
 	// Binding names why there is none (values are then Unknown).
 	DeviceID string `json:"device_id,omitempty"`
 	Binding  string `json:"binding,omitempty"`
+	// Unit: one unit of a firewall pair. It is shown, not alerted on.
+	Unit bool `json:"unit,omitempty"`
 }
 
 // ComputeResources computes every device. fetchErr maps a job to its
@@ -115,11 +130,18 @@ func ComputeResources(rs []Resource, series []Series, fetchErr map[string]string
 			out = append(out, d)
 			continue
 		}
+		if r.Unit {
+			d.Unit, d.Source = true, HAJob+","+UptimeJob
+		}
 		resS, upS, errS := idx[ResourceJob+"|"+r.Address], idx[UptimeJob+"|"+r.Address], idx[ErrorsJob+"|"+r.Address]
-		d.CPUPercent, d.CPUCount = cpu(r.Address, resS, fetchErr[ResourceJob], now)
-		d.MemoryUsedFraction = memory(r.Address, resS, fetchErr[ResourceJob], now)
+		if r.Unit {
+			d.CPUPercent, d.CPUCount, d.MemoryUsedFraction = unitLoad(r.Address, idx[HAJob+"|"+r.Address], fetchErr[HAJob], now)
+		} else {
+			d.CPUPercent, d.CPUCount = cpu(r.Address, resS, fetchErr[ResourceJob], now)
+			d.MemoryUsedFraction = memory(r.Address, resS, fetchErr[ResourceJob], now)
+		}
 		d.UptimeSeconds = uptime(r.Address, upS, fetchErr[UptimeJob], now)
-		if r.Vendor == VendorAuto && d.UptimeSeconds.State == "ok" {
+		if (r.Vendor == VendorAuto || r.Unit) && d.UptimeSeconds.State == "ok" {
 			for _, v := range []*Value{&d.CPUPercent, &d.MemoryUsedFraction} {
 				if v.State == "unknown" && (v.Reason == "no_samples" || v.Reason == "processor_pool_missing") {
 					*v = Value{State: "unsupported", Reason: "not_reported_by_device"}
@@ -210,6 +232,48 @@ func memory(addr string, series []Series, fetchErr string, now time.Time) Value 
 		return Value{State: "unknown", Reason: "memory_samples_inconsistent"}
 	}
 	return valueOf(u.V/(u.V+f.V), u.At)
+}
+
+// unitLoad is the CPU and memory a Hillstone unit tells of itself.
+func unitLoad(addr string, series []Series, fetchErr string, now time.Time) (Value, int, Value) {
+	if fetchErr != "" {
+		v := Value{State: "unknown", Reason: "source_error"}
+		return v, 0, v
+	}
+	read := func(metric string) (Sample, string) {
+		switch ss := pick(series, map[string]string{"__name__": metric, "job": HAJob, "target_ip": addr}); len(ss) {
+		case 0:
+			return Sample{}, "no_samples"
+		case 1:
+			return freshValue(ss[0].Samples, resourceAge, now)
+		}
+		return Sample{}, "duplicate_series"
+	}
+	bad := func(st string) Value {
+		if st == "stale" {
+			return Value{State: "stale", Reason: "not_fresh"}
+		}
+		return Value{State: "unknown", Reason: st}
+	}
+	load, count := Value{}, 0
+	if c, st := read("sysCPU"); st != "ok" {
+		load = bad(st)
+	} else if c.V < 0 || c.V > 100 {
+		load = bad("cpu_invalid")
+	} else {
+		load, count = valueOf(c.V, c.At), 1
+	}
+	used, su := read("sysCurMemory")
+	total, st := read("sysTotalMemory")
+	switch {
+	case su != "ok":
+		return load, count, bad(su)
+	case st != "ok":
+		return load, count, bad(st)
+	case !used.At.Equal(total.At) || total.V <= 0 || used.V < 0 || used.V > total.V:
+		return load, count, bad("memory_samples_inconsistent")
+	}
+	return load, count, valueOf(used.V/total.V, used.At)
 }
 
 func uptime(addr string, series []Series, fetchErr string, now time.Time) Value {

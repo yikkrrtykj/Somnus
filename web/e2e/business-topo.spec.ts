@@ -136,6 +136,25 @@ test("discovered view: the shared address of a pair is no box; both members are 
     ["dev-a", "dev-a", "fw-a"],
     ["fw:1", "dev-vip", "fw-b"],
   ]);
+  // Both read: two boxes, each opening itself, in both views; the shared
+  // address stays no box and nothing is left unlinked.
+  const pair = [own, { ...dev("dev-b", "firewall", "firewall"), ha_unit: "fw-b" }];
+  const both = discoveredGraph([...pair, ...devices], cables, units);
+  expect(both.nodes.filter((n) => n.kind === "firewall").map((n) => [n.id, n.device, n.unit])).toEqual([
+    ["dev-a", "dev-a", "fw-a"],
+    ["dev-b", "dev-b", "fw-b"],
+  ]);
+  expect(both.links.slice(2).map((l) => [l.link, l.source, l.target])).toEqual([
+    ["physical", "dev-a", "core1"],
+    ["ha", "dev-a", "dev-b"],
+    ["logical", "dev-b", "core1"],
+  ]);
+  expect(both.cluster).toEqual({ device: "dev-vip", as: "dev-a" });
+  expect(tierRows(both.nodes, linked(both)).some((r) => r.tier === ISOLATED)).toBe(false);
+  expect(businessGraph([...pair, ...devices], cables, { isps: [], firewalls: units, servers: [] }).nodes.filter((n) => n.kind === "firewall").map((n) => [n.id, n.device])).toEqual([
+    ["dev-a", "dev-a"],
+    ["dev-b", "dev-b"],
+  ]);
 });
 
 test("discovered view: one firewall alone is drawn as it is read, linked or not", () => {

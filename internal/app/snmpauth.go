@@ -58,10 +58,6 @@ func (a *App) collectEnv() collect.Env {
 	return env
 }
 
-// firewallCredential is the credential the firewall page writes when the
-// firewall has a community of its own (web/src/pages/devices.ts).
-const firewallCredential = "v1-snmp-firewall"
-
 // exporterAuths reads the typed communities of the managed configurations.
 func (a *App) exporterAuths(managed map[string]wsconfig.Managed) (map[string]exporterAuth, map[string]snmpAuths) {
 	auths, byWS := map[string]exporterAuth{}, map[string]snmpAuths{}
@@ -74,7 +70,7 @@ func (a *App) exporterAuths(managed map[string]wsconfig.Managed) (map[string]exp
 			continue
 		}
 		wf.ID = ws
-		wsconfig.DeriveCollection(&wf)
+		wsconfig.DeriveCollection(&wf, m.InfraSection())
 		names := map[string]string{}
 		for cred, ref := range wf.Credentials {
 			v, set, err := a.openSecret(ws, collect.CommunityPath(cred), ref.Community)
@@ -110,7 +106,7 @@ func (a *App) exporterAuths(managed map[string]wsconfig.Managed) (map[string]exp
 			s.firewall = s.rest
 			// Members without a shared address are not polled for their
 			// inventory, so no target names what the firewall page set.
-			if own := names[firewallCredential]; own != "" {
+			if own := names[wsconfig.FirewallCredential]; own != "" {
 				s.firewall = own
 			}
 		}

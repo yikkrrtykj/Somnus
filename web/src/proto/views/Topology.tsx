@@ -231,7 +231,7 @@ function NodeInspector({ ws, id, portId, unit }: { ws?: string; id: string; port
   const own = d.management_addresses?.filter((a) => a !== unit?.address) ?? [];
   return (
     <dl data-testid={`inspector-${d.node.kind}`}>
-      {d.ports?.length ? (
+      {d.ports?.length && !(unit && d.node.ha_vip) ? (
         <a className="mb-2 inline-flex h-7 items-center rounded border border-bg-3 px-2 text-xs font-medium text-slate-200 hover:bg-bg-2" href={deviceHref(d.node.id)} data-testid="inspector-open-device">
           {t("device.open")}
         </a>

@@ -156,11 +156,11 @@ func TestCoreReadsARP(t *testing.T) {
 	if err := wsconfig.StrictInto(json.RawMessage(deriveSwitches), &wf); err != nil {
 		t.Fatal(err)
 	}
-	wsconfig.DeriveCollection(&wf)
+	wsconfig.DeriveCollection(&wf, nil)
 	if !reflect.DeepEqual(wf.Targets[0].Capabilities, []string{"ifmib", "fdb", "arp"}) || len(wf.Targets[1].Capabilities) != 1 {
 		t.Fatalf("%+v", wf.Targets)
 	}
-	wsconfig.DeriveCollection(&wf)
+	wsconfig.DeriveCollection(&wf, nil)
 	if len(wf.Targets[0].Capabilities) != 3 {
 		t.Fatalf("added twice: %v", wf.Targets[0].Capabilities)
 	}
@@ -251,5 +251,55 @@ func TestSwitchesAreMeasured(t *testing.T) {
 		{Name: "10.0.0.31", Address: "10.0.0.31", Vendor: infra.VendorAuto}, {Name: "Hall A", Address: "10.0.0.11", Vendor: infra.VendorAuto}}
 	if !reflect.DeepEqual(iw.Resources, want) {
 		t.Fatalf("resources %+v", iw.Resources)
+	}
+}
+
+// The two units of a pair are read on their own addresses, like the shared
+// one but for the WAN lines, which stay there.
+func TestUnitsOfAPairAreRead(t *testing.T) {
+	const pair = `{"firewall":{"name":"FW","vip":"192.0.2.254","ha_mode":"active_standby","units":[{"name":"FW-1","address":"192.0.2.252"},{"name":"FW-2","address":"192.0.2.253"}]}}`
+	run := func(collection, inf string) collect.WorkspaceFile {
+		t.Helper()
+		var wf collect.WorkspaceFile
+		if err := wsconfig.StrictInto(json.RawMessage(collection), &wf); err != nil {
+			t.Fatal(err)
+		}
+		wsconfig.DeriveCollection(&wf, json.RawMessage(inf))
+		return wf
+	}
+	units := func(wf collect.WorkspaceFile) string {
+		var out []string
+		for _, x := range wf.Targets {
+			if x.Unit {
+				out = append(out, fmt.Sprintf("%s:%d %s %v", x.Address, x.Port, x.Credential, x.Capabilities))
+			}
+		}
+		return strings.Join(out, "; ")
+	}
+	vip := `{"credentials":{"a":{"version":"2c"},"b":{"version":"2c"}},"allowed_cidrs":["192.0.2.254/32"],"targets":[{"address":"192.0.2.1","kind":"switch","role":"core","credential":"a","capabilities":["ifmib"]},{"address":"192.0.2.254","port":1161,"kind":"firewall","role":"firewall","credential":"b","capabilities":["ifmib","wan"]}]}`
+	wf := run(vip, pair)
+	if got := units(wf); got != "192.0.2.252:1161 b [ifmib]; 192.0.2.253:1161 b [ifmib]" {
+		t.Errorf("with the shared address: %s", got)
+	}
+	if got := strings.Join(wf.AllowedCIDRs, " "); got != "192.0.2.254/32 192.0.2.252/32 192.0.2.253/32" {
+		t.Errorf("allowed: %s", got)
+	}
+	// Listed by hand: nothing is read twice, and what was chosen stays.
+	byHand := strings.Replace(vip, `"targets":[`, `"targets":[{"address":"192.0.2.252","kind":"firewall","role":"firewall","credential":"a","capabilities":["ifmib","entity"]},`, 1)
+	if got := units(run(byHand, pair)); got != "192.0.2.252:0 a [ifmib entity]; 192.0.2.253:1161 b [ifmib]" {
+		t.Errorf("one by hand: %s", got)
+	}
+	// Without a shared address the community of the firewall page is used.
+	noVIP := strings.Replace(pair, `"vip":"192.0.2.254",`, "", 1)
+	if got := units(run(`{"credentials":{"a":{"version":"2c"},"v1-snmp-firewall":{"version":"2c"}},"allowed_cidrs":[],"targets":[]}`, noVIP)); got != "192.0.2.252:0 v1-snmp-firewall [ifmib]; 192.0.2.253:0 v1-snmp-firewall [ifmib]" {
+		t.Errorf("no shared address: %s", got)
+	}
+	for name, inf := range map[string]string{
+		"no section": "", "no firewall": `{"gateways":[]}`,
+		"one firewall": `{"firewall":{"name":"FW","vip":"192.0.2.254","ha_mode":"none","units":[{"name":"FW-1","address":"192.0.2.252"}]}}`,
+	} {
+		if got := run(vip, inf); units(got) != "" || len(got.Targets) != 2 {
+			t.Errorf("%s: %+v", name, got.Targets)
+		}
 	}
 }

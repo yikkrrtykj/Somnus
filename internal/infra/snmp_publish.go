@@ -95,6 +95,9 @@ func extractSNMPJobTargets(c Config) map[string][]snmpFileSDTarget {
 			add(WANJob, u.Address, name)
 			add(WANUptimeJob, u.Address, name)
 			add(HAJob, u.Address, name)
+			if len(c.Firewall.Units) >= 2 {
+				firewallPorts(u.Address, name)
+			}
 		}
 	}
 	for _, dt := range c.ISP.DiscoveryTargets {
@@ -120,6 +123,9 @@ func extractSNMPJobTargets(c Config) map[string][]snmpFileSDTarget {
 	// shows the traffic of any port, and an uplink with errors is found on
 	// whichever switch it is (one walk of 12 columns every 30 s).
 	for _, r := range c.Resources {
+		if r.Unit {
+			continue // with the firewall above
+		}
 		add(PortJob, r.Address, r.Name)
 		add(ResourceJob, r.Address, r.Name)
 		add(UptimeJob, r.Address, r.Name)

@@ -2,6 +2,7 @@ package snmp
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/intake"
@@ -96,7 +97,9 @@ func Convert(ws, collector string, meta TargetMeta, r Report, epochs *EpochTrack
 	}
 	components := stackComponents(r, conv.Gaps)
 	if len(components) == 0 {
-		obs.Serial = chassisSerial(r, conv.Gaps)
+		if obs.Serial = chassisSerial(r, conv.Gaps); obs.Serial == "" {
+			obs.Serial = strings.TrimSpace(r.System.Serial)
+		}
 	}
 	obs.Components = components
 	placed := interfaceComponents(r, components, conv.Gaps)

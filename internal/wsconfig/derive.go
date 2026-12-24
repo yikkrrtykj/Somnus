@@ -56,12 +56,66 @@ func switchTargets(raw json.RawMessage) []collect.TargetFile {
 
 // DeriveCollection completes wf: a core switch is the players' gateway, and
 // their addresses are read from its ARP table, so a core whose FDB is read
-// always has its ARP read too.
-func DeriveCollection(wf *collect.WorkspaceFile) {
+// always has its ARP read too. The two units of a firewall pair are read as
+// well, each on its own address: what answers at the shared one is only the
+// unit that is active.
+func DeriveCollection(wf *collect.WorkspaceFile, infraSection json.RawMessage) {
+	deriveUnits(wf, infraSection)
 	for i, t := range wf.Targets {
 		if t.Kind == "switch" && t.Role == "core" && slices.Contains(t.Capabilities, "fdb") && !slices.Contains(t.Capabilities, "arp") {
 			wf.Targets[i].Capabilities = append(slices.Clone(t.Capabilities), "arp")
 		}
+	}
+}
+
+// unitCapabilities is what is read of a unit: its ports. The WAN lines stay
+// with the shared address.
+var unitCapabilities = []string{"ifmib"}
+
+// FirewallCredential is the credential the firewall page writes when the
+// firewall has a community of its own (web/src/pages/devices.ts).
+const FirewallCredential = "v1-snmp-firewall"
+
+func deriveUnits(wf *collect.WorkspaceFile, infraSection json.RawMessage) {
+	var in infra.WorkspaceFile
+	if len(infraSection) == 0 || StrictInto(infraSection, &in) != nil || in.Firewall == nil || len(in.Firewall.Units) < 2 {
+		return
+	}
+	at := map[string]int{}
+	for i, t := range wf.Targets {
+		if a, err := netip.ParseAddr(t.Address); err == nil {
+			at[a.Unmap().String()] = i
+		}
+	}
+	like := collect.TargetFile{}
+	if i, ok := at[strings.TrimSpace(in.Firewall.VIP)]; ok {
+		like = wf.Targets[i]
+	} else if _, own := wf.Credentials[FirewallCredential]; own {
+		like.Credential = FirewallCredential
+	} else if wf.Discovery != nil {
+		like.Credential = wf.Discovery.Credential
+	} else if len(wf.Targets) > 0 {
+		like.Credential = wf.Targets[0].Credential
+	}
+	if like.Credential == "" {
+		return
+	}
+	for _, u := range in.Firewall.Units {
+		a, err := ping.ParseIPv4(strings.TrimSpace(u.Address))
+		if err != nil || a.String() == strings.TrimSpace(in.Firewall.VIP) {
+			continue
+		}
+		if i, ok := at[a.String()]; ok {
+			wf.Targets[i].Unit = true
+			continue
+		}
+		if len(wf.Targets) >= collect.MaxTargetsPerWorkspace {
+			return
+		}
+		at[a.String()] = len(wf.Targets)
+		wf.Targets = append(slices.Clip(wf.Targets), collect.TargetFile{Address: a.String(), Port: like.Port, Kind: "firewall", Role: "firewall",
+			Credential: like.Credential, Capabilities: unitCapabilities, InventoryPeriod: like.InventoryPeriod, Unit: true})
+		wf.AllowedCIDRs = append(slices.Clip(wf.AllowedCIDRs), a.String()+"/32")
 	}
 }
 

@@ -199,3 +199,117 @@ func TestFirewallPairStaysOneThroughAFailover(t *testing.T) {
 	read(member{"fw-a", "", "a2", 34, 32})
 	check("back again, without a serial")
 }
+
+// The units are read on their own addresses beside the shared one, where the
+// active unit answers with the same name. Each stays the device it is.
+func TestFirewallUnitsAreDevicesOfTheirOwn(t *testing.T) {
+	ctx := context.Background()
+	prom := &pairCounters{}
+	b := newBlankInstall(t, prom.ServeHTTP)
+	raw, err := os.ReadFile("../../fixtures/v2/config/filled-in.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rev, err := b.a.ConfigSvc.Active(ctx, blankWS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.applyBody(raw, rev.Revision)
+	at := time.Now().Add(-30 * time.Minute)
+	read := func(address, serial, boot string) string {
+		t.Helper()
+		at = at.Add(time.Minute)
+		o := identity.Observation{ObservedAt: at, Source: "snmp", ManagementAddress: address, Hostname: "SG-6000", SysObjectID: "1.3.6.1.4.1.28557.1.1", Vendor: "hillstone", Serial: serial,
+			BootEpoch: boot, Kind: "firewall", Role: "firewall", CompleteInterfaces: true,
+			Interfaces: []identity.Interface{{IfIndex: 32, Name: "ethernet0/1", Type: 6}, {IfIndex: 34, Name: "ethernet0/2", Type: 6}}}
+		res, err := b.a.Inventory.Ingest(ctx, blankWS, o)
+		if err != nil || res.ReviewID != "" {
+			t.Fatalf("%s: %+v %v", address, res, err)
+		}
+		return res.Decision.DeviceID
+	}
+	const vip, one, two = "192.0.2.254", "192.0.2.252", "192.0.2.253"
+	ids := map[string]string{}
+	for round, active := range []string{"SN-A", "SN-A", "SN-B", "SN-B", "SN-A"} {
+		boot := map[string]string{"SN-A": "a1", "SN-B": "b1"}
+		// The shared address is read without a serial; even with one, it
+		// takes nothing from the units.
+		for _, x := range [][3]string{{vip, "", boot[active]}, {one, "SN-A", "a1"}, {two, "SN-B", "b1"}, {vip, active, boot[active]}} {
+			id := read(x[0], x[1], x[2])
+			if ids[x[0]] == "" {
+				ids[x[0]] = id
+			}
+			if ids[x[0]] != id {
+				t.Fatalf("round %d: %s became another device", round, x[0])
+			}
+		}
+	}
+	if len(ids) != 3 || ids[vip] == ids[one] || ids[one] == ids[two] || ids[vip] == ids[two] {
+		t.Fatalf("devices: %v", ids)
+	}
+	if reviews, _, err := b.a.Inventory.ReviewsPage(ctx, blankWS, "pending", inventory.Page{Limit: 100}); err != nil || len(reviews) != 0 {
+		t.Fatalf("asked %+v %v", reviews, err)
+	}
+	waitUntil(t, 20*time.Second, "each unit has its own ping", func() bool {
+		n := 0
+		if v, _ := b.a.Ping.Get(blankWS); v != nil {
+			for _, x := range v.Targets {
+				if (x.Address == one || x.Address == two || x.Address == vip) && x.DeviceID == ids[x.Address] && x.State == "up" {
+					n++
+				}
+			}
+		}
+		return n == 3
+	})
+	if err := b.a.Topology.RefreshOne(ctx, blankWS); err != nil {
+		t.Fatal(err)
+	}
+	p, ok := b.a.Topology.Get(blankWS)
+	if !ok {
+		t.Fatal("no topology")
+	}
+	for addr, want := range map[string][2]string{one: {"FW-1", "SN-A"}, two: {"FW-2", "SN-B"}} {
+		body, ok := p.Inspect(ids[addr], true)
+		var d struct {
+			Node struct {
+				Name   string `json:"name"`
+				HAUnit string `json:"ha_unit"`
+			} `json:"node"`
+			Addresses []string          `json:"management_addresses"`
+			Serial    string            `json:"serial"`
+			Ports     []json.RawMessage `json:"ports"`
+			Ping      []struct {
+				Address string `json:"address"`
+			} `json:"ping"`
+		}
+		if !ok || json.Unmarshal(body, &d) != nil || d.Node.Name != want[0] || d.Node.HAUnit != want[0] || d.Serial != want[1] || len(d.Ports) != 2 ||
+			len(d.Addresses) != 1 || d.Addresses[0] != addr || len(d.Ping) != 1 || d.Ping[0].Address != addr {
+			t.Errorf("%s: %v %s", addr, ok, body)
+		}
+	}
+	// The table of the page: the ports of the unit, none of the others.
+	for _, addr := range []string{one, two} {
+		n := 0
+		for _, l := range p.PortLoads() {
+			if l.DeviceID == ids[addr] {
+				n++
+				if l.Address != addr {
+					t.Errorf("%s: port read at %s", addr, l.Address)
+				}
+			}
+		}
+		if n != 2 {
+			t.Errorf("%s: %d ports", addr, n)
+		}
+	}
+	// The pair arrives as one.
+	devices, err := b.a.alertDevices(ctx, blankWS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range devices {
+		if d.ID == ids[one] || d.ID == ids[two] || d.Address == one || d.Address == two {
+			t.Errorf("a unit is told as a new device: %+v", d)
+		}
+	}
+}

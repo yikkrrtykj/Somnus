@@ -572,6 +572,9 @@ func infraSignals(v infra.View, lines map[string]string) []notify.Signal {
 		}
 	}
 	for _, r := range v.Snapshot.Resources {
+		if r.Unit {
+			continue
+		}
 		id := r.DeviceID
 		if id == "" {
 			id = r.ID

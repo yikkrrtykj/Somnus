@@ -95,3 +95,40 @@ func TestResourcesOfUnnamedVendor(t *testing.T) {
 		t.Fatal("an unnamed vendor is asked too")
 	}
 }
+
+// Each unit of a pair tells its own CPU and memory, with the HA state.
+func TestUnitResources(t *testing.T) {
+	c, err := Validate(WorkspaceFile{ID: "ws", Firewall: &FirewallFile{Name: "FW", VIP: "192.0.2.254", HAMode: "active_standby",
+		Units: []UnitFile{{Name: "FW-1", Address: "192.0.2.252"}, {Name: "FW-2", Address: "192.0.2.253"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs := extractSNMPJobTargets(c)
+	for job, want := range map[string]int{HAJob: 2, PortJob: 3, UptimeJob: 3, ResourceJob: 0} {
+		if len(jobs[job]) != want {
+			t.Errorf("%s: %+v, want %d", job, jobs[job], want)
+		}
+	}
+	from := end.Add(-10 * time.Minute)
+	tell := func(metric, addr string, v float64) Series {
+		return res(metric, HAJob, addr, nil, every(time.Minute, from, end, func(time.Time) float64 { return v }))
+	}
+	up := func(addr string) Series {
+		return res("sysUpTime", UptimeJob, addr, nil, every(10*time.Minute, from, end, func(time.Time) float64 { return 360000 }))
+	}
+	series := []Series{tell("sysCPU", "192.0.2.252", 12), tell("sysCurMemory", "192.0.2.252", 4000), tell("sysTotalMemory", "192.0.2.252", 16000), up("192.0.2.252"),
+		tell("sysCPU", "192.0.2.253", 1), tell("sysCurMemory", "192.0.2.253", 3200), tell("sysTotalMemory", "192.0.2.253", 16000), up("192.0.2.253")}
+	out := ComputeResources(c.Resources, series, nil, end)
+	if len(out) != 2 || !out[0].Unit || out[0].Name != "FW-1" || !near(out[0].CPUPercent.Value, 12) || !near(out[0].MemoryUsedFraction.Value, 0.25) || !near(out[0].UptimeSeconds.Value, 3600) ||
+		out[1].Name != "FW-2" || !near(out[1].CPUPercent.Value, 1) || !near(out[1].MemoryUsedFraction.Value, 0.2) {
+		t.Fatalf("%+v", out)
+	}
+	// Another make has no such object; one that is away is not known.
+	out = ComputeResources(c.Resources, []Series{up("192.0.2.252")}, nil, end)
+	if out[0].CPUPercent.State != "unsupported" || out[0].MemoryUsedFraction.State != "unsupported" || out[1].CPUPercent.State != "unknown" {
+		t.Fatalf("nothing told: %+v", out)
+	}
+	if out = ComputeResources(c.Resources, series, nil, end.Add(time.Hour)); out[0].CPUPercent.State != "stale" || out[0].MemoryUsedFraction.State != "stale" {
+		t.Fatalf("old: %+v", out)
+	}
+}

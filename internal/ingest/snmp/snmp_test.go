@@ -702,3 +702,20 @@ func TestConvertClaimsInterfacesOnlyFromCompleteSection(t *testing.T) {
 		}
 	}
 }
+
+// A unit of a firewall pair tells its serial in an object of its vendor; it
+// is asked for nowhere else.
+func TestHillstoneUnitSerial(t *testing.T) {
+	a := agent(t, fixture(t, "synthetic-hillstone.snmprec"))
+	for unit, want := range map[bool]string{true: "SYN0000F001", false: ""} {
+		r := Collector{Serial: unit}.Collect(context.Background(), dial(t, a, fastLimits()), map[string]bool{CapSystem: true, CapIfMIB: true})
+		conv := Convert("ws1", "snmp-b1", TargetMeta{Address: "192.0.2.252", Kind: "firewall", Role: "firewall"}, r, NewEpochTracker(4))
+		if !conv.OK || conv.Envelope.Observation.Serial != want || conv.Envelope.Observation.Vendor != "hillstone" {
+			t.Errorf("unit %v: %+v", unit, conv.Envelope.Observation)
+		}
+	}
+	other := agent(t, fixture(t, "synthetic-cisco-access.snmprec"))
+	if r := (Collector{Serial: true}).Collect(context.Background(), dial(t, other, fastLimits()), map[string]bool{CapSystem: true}); !r.SystemOK || r.System.Serial != "" {
+		t.Errorf("another vendor: %+v", r.System)
+	}
+}

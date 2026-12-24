@@ -547,7 +547,7 @@ func (e *Engine) runInventory(ctx context.Context, info sched.RunInfo, ws string
 }
 
 func (e *Engine) readInventory(ctx context.Context, info sched.RunInfo, ws string, t Target, caps map[string]bool, s *snmp.Session) (snmp.Report, sched.Outcome) {
-	r := snmp.Collector{MaxNeighbors: e.d.MaxNeighbors, Memo: e.memo(ws, t), Hardware: t.Kind == "switch"}.Collect(ctx, s, caps)
+	r := snmp.Collector{MaxNeighbors: e.d.MaxNeighbors, Memo: e.memo(ws, t), Hardware: t.Kind == "switch", Serial: t.Unit}.Collect(ctx, s, caps)
 	e.hook("network_done")
 	out := outcomeOf(r)
 	if !r.SystemOK {

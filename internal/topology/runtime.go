@@ -793,6 +793,10 @@ func (p *Published) overlay(pv *ping.View, now time.Time) {
 			}
 		}
 		ro := p.roles[n.ID]
+		if ro.haUnit != "" {
+			// Both units of a pair call themselves the same.
+			n.Name = ro.haUnit
+		}
 		p.Nodes = append(p.Nodes, NodeView{Node: n, Status: status, Degree: p.degree[n.ID], StackMembers: ro.stack, HAUnit: ro.haUnit, HAVIP: ro.haVIP})
 		p.byNode[n.ID] = i
 	}

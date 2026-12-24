@@ -67,6 +67,10 @@ func (a *App) alertDevices(ctx context.Context, ws string) ([]notify.Device, err
 				}
 			}
 		}
+		// The pair arrives as one firewall, at its shared address.
+		out = slices.DeleteFunc(out, func(d notify.Device) bool {
+			return slices.ContainsFunc(polled[d.ID], func(addr string) bool { return a.Collection.Unit(ws, addr) })
+		})
 	}
 	if a.Ping != nil {
 		if v, ok := a.Ping.Get(ws); ok {
@@ -94,7 +98,7 @@ func (a *App) alertDevices(ctx context.Context, ws string) ([]notify.Device, err
 }
 
 // unreadGroups are the Ping groups of switches and firewalls. The units of
-// a firewall pair are never devices of their own.
+// a firewall pair do not arrive on their own.
 var unreadGroups = map[string]bool{ping.GroupCore: true, ping.GroupDistribution: true, ping.GroupStage: true, ping.GroupFirewallVIP: true}
 
 // unreadDevices are the configured switches and firewalls that answer Ping

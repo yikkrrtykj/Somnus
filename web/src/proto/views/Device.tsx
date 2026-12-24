@@ -81,7 +81,7 @@ export function DeviceView({ ws }: { ws?: string }) {
       </header>
       <ErrorText error={ports.error} />
       <div className="grid gap-3 xl:grid-cols-[22rem_minmax(0,1fr)] min-[1700px]:grid-cols-[24rem_minmax(0,1fr)_23rem]">
-        <Trends ws={ws} device={d.node.id} pingKey={d.ping?.[0]?.key} rtt={d.ping?.[0]?.rtt_ms ?? null} cpu={okValue(r?.cpu_percent)} mem={okValue(r?.memory_used_fraction)} uplink={uplink} window={window} />
+        <Trends ws={ws} device={d.node.id} pingKey={d.ping?.[0]?.key} rtt={d.ping?.[0]?.rtt_ms ?? null} cpu={okValue(r?.cpu_percent)} mem={okValue(r?.memory_used_fraction)} uplink={uplink} window={window} unit={Boolean(d.node.ha_unit)} />
         <div className="min-w-0 space-y-3">
           {d.ports?.length ? (
             <section className="border-t border-bg-3 px-2.5 pb-1">
@@ -128,12 +128,12 @@ function Trend({ title, value, children, testId }: { title: string; value: strin
   );
 }
 
-function Trends({ ws, device, pingKey, rtt, cpu, mem, uplink, window }: { ws?: string; device: string; pingKey?: string; rtt: number | null; cpu: number | null; mem: number | null; uplink?: DevicePort; window: [number, number] }) {
+function Trends({ ws, device, pingKey, rtt, cpu, mem, uplink, window, unit }: { ws?: string; device: string; pingKey?: string; rtt: number | null; cpu: number | null; mem: number | null; uplink?: DevicePort; window: [number, number]; unit: boolean }) {
   const { t } = useTranslation();
   const time = useTime();
   const hist = useHistory(ws, pingKey ? [pingKey] : [], time.from, time.to, time.range.mode === "live");
   const f = useMemo(() => flatten(hist.data?.series[0]), [hist.data]);
-  const load = useSwitchLoad(ws, device, window);
+  const load = useSwitchLoad(ws, device, window, unit);
   const link = usePortSeries(ws, uplink ? device : undefined, uplink?.port_id, window);
   const none = <p className="py-2 text-xs text-slate-400">{t("ports.noSeries")}</p>;
   const height = 120;

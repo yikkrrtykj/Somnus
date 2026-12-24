@@ -335,7 +335,9 @@ func FoundResource(name, address string) Resource {
 
 // Resource is a validated resource target.
 type Resource struct {
-	ID string
+	// Unit: one unit of a firewall pair (FirewallUnits).
+	Unit bool
+	ID   string
 	ResourceFile
 }
 
@@ -541,6 +543,16 @@ func Validate(w WorkspaceFile) (Config, error) {
 		r.Address = a
 		r.Vendor = strings.ToLower(strings.TrimSpace(r.Vendor))
 		c.Resources = append(c.Resources, Resource{ID: "res:" + a, ResourceFile: r})
+	}
+	// The units of a pair tell their own CPU and memory.
+	if c.Firewall != nil && len(c.Firewall.Units) >= 2 {
+		for _, u := range c.Firewall.Units {
+			if i := slices.IndexFunc(c.Resources, func(r Resource) bool { return r.Address == u.Address }); i >= 0 {
+				c.Resources[i].Unit = true
+			} else if u.Address != "" && u.Address != c.Firewall.VIP && len(c.Resources) < MaxResources {
+				c.Resources = append(c.Resources, Resource{ID: "res:" + u.Address, ResourceFile: ResourceFile{Name: u.Name, Address: u.Address, Vendor: hillstone}, Unit: true})
+			}
+		}
 	}
 	if w.Wireless != nil && w.Wireless.Enabled {
 		wl := Wireless{

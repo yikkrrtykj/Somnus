@@ -274,14 +274,19 @@ export function usePortSeries(ws: string | undefined, device: string | undefined
   return useMetrics("switch_port_history", ws, device, port, window, portSeries);
 }
 
-export function useSwitchLoad(ws: string | undefined, device: string | undefined, window: [number, number]) {
-  const cpu = useMetrics("switch_cpu", ws, device, undefined, window, (r) => grid(r, ["cpu"]));
-  const mem = useMetrics("switch_memory", ws, device, undefined, window, (r) => {
+export function useSwitchLoad(ws: string | undefined, device: string | undefined, window: [number, number], unit = false) {
+  const cpu = useMetrics(unit ? "firewall_unit_cpu" : "switch_cpu", ws, device, undefined, window, (r) => grid(r, ["cpu"]));
+  const own = useMetrics("firewall_unit_memory", ws, unit ? device : undefined, undefined, window, (r) => {
+    const g = grid(r, ["used", "total"]);
+    const [used, total] = [g.values[0] ?? [], g.values[1] ?? []];
+    return { ...g, values: [used.map((u, i) => (u === null || !total[i] ? null : (u / total[i]) * 100))] };
+  });
+  const mem = useMetrics("switch_memory", ws, unit ? undefined : device, undefined, window, (r) => {
     const g = grid(r, ["used", "free"]);
     const [used, free] = [g.values[0] ?? [], g.values[1] ?? []];
     return { ...g, values: [used.map((u, i) => (u === null || (free[i] ?? null) === null || u + (free[i] ?? 0) <= 0 ? null : (u / (u + (free[i] ?? 0))) * 100))] };
   });
-  return { cpu, mem };
+  return { cpu, mem: unit ? own : mem };
 }
 
 // Trouble is a period in which the port counted errors or discards, or had
