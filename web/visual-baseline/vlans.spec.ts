@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { mockPorts } from "../e2e/port-mocks";
 import { MANY_VLANS, STAGES, applyConfig, applyStage, call, signIn } from "./harness";
 
 // The infrastructure screen with two Internet lines and any number of
@@ -17,11 +18,13 @@ test("VLAN layout", async ({ browser }) => {
     });
     for (const [width, height] of [[1920, 1080], [1366, 768], [390, 844]] as const) {
       const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width, height } });
+      await mockPorts(ctx, "198.51.100.15"); // with the ranking
       const page = await ctx.newPage();
       page.setDefaultTimeout(30_000);
       await page.goto("/infra?ws=demo");
       await expect(page.getByTestId("wall-traffic").locator("section")).toHaveCount(2 + n);
       await expect(page.getByTestId("wall-switches")).toBeVisible();
+      await expect(page.getByTestId("wall-busiest")).toBeVisible();
       await page.waitForTimeout(1500);
       const got = await page.evaluate(() => {
         const box = (e: Element) => e.getBoundingClientRect();
@@ -29,7 +32,7 @@ test("VLAN layout", async ({ browser }) => {
         return {
           // By row: the number of cells, and what is empty at its right end.
           rows: [...document.querySelectorAll("[data-testid=wall-traffic-row]")].map((r) => [r.children.length, Math.round(all.right - Math.max(...[...r.children].map((c) => box(c).right)))]),
-          lists: Math.round(Math.max(...["wall-switches", "wall-gateways"].map((id) => box(document.querySelector(`[data-testid=${id}]`)!).bottom))),
+          lists: Math.round(Math.max(...["wall-switches", "wall-gateways", "wall-busiest"].map((id) => box(document.querySelector(`[data-testid=${id}]`)!).bottom))),
           high: document.documentElement.scrollHeight,
           wide: document.documentElement.scrollWidth,
           cut: [...document.querySelectorAll("[data-testid=wall-traffic] section")].filter((s) => s.scrollWidth > s.clientWidth + 1).length,

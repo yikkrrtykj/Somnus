@@ -176,7 +176,7 @@ export function Chart({
               // than the short label width, so a label is never cut.
               size: (_u: uPlot, values: string[] | null) => Math.max(axisPx * 4.6, Math.ceil(Math.max(0, ...(values ?? []).map((v) => String(v).length)) * axisPx * 0.62) + 6),
               gap: 2,
-              space: axisPx * (tight ? 1.6 : 2.4),
+              space: axisPx * (tight && height < 110 ? 1.6 : 2.4),
               values: axisValues(unit),
             }
           : {

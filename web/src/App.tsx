@@ -330,7 +330,7 @@ function Shell() {
               <span className="text-xs text-slate-400">{workspaces.isLoading ? t("common.loading") : t("common.noWorkspaces")}</span>
             )}
             {wide ? navButtons : null}
-            <div className="ml-auto flex shrink-0 items-center gap-2">
+            <div className="ml-auto flex shrink-0 items-center gap-2 min-[1280px]:max-[1365px]:gap-0.5">
               {wide ? (
                 <>
                   {search}
