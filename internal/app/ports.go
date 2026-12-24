@@ -14,6 +14,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/porterrors"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/porthistory"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/syslog"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
@@ -28,6 +29,8 @@ type ports struct {
 	app     *App
 	History *porthistory.Service
 	Reader  infra.Reader
+	// Errors are the counters of the ports with errors lately.
+	Errors *porterrors.Book
 
 	mu    sync.Mutex
 	trend map[string][]httpapi.APTrendPoint
@@ -42,7 +45,7 @@ const (
 )
 
 func (a *App) newPorts(r infra.Reader) *ports {
-	return &ports{app: a, History: porthistory.New(a.Store, a.Collection, a.Topology), Reader: r, trend: map[string][]httpapi.APTrendPoint{}}
+	return &ports{app: a, History: porthistory.New(a.Store, a.Collection, a.Topology), Reader: r, Errors: porterrors.New(a.dataFile("port_errors.json")), trend: map[string][]httpapi.APTrendPoint{}}
 }
 
 // run records the port history and the number of WiFi devices.
@@ -54,6 +57,7 @@ func (p *ports) run(ctx context.Context) {
 			p.app.Logger.Warn("port history not recorded", "workspace", ws, "error", err.Error())
 		})
 	})
+	wg.Go(func() { p.watchErrors(ctx) })
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {
@@ -123,7 +127,7 @@ func (p *ports) Find(ctx context.Context, ws, query string) (porthistory.Lookup,
 }
 
 func (p *ports) PortDetail(ctx context.Context, ws, port string, from, to time.Time) (httpapi.PortDetail, error) {
-	out := httpapi.PortDetail{Events: []syslog.PortEvent{}}
+	out := httpapi.PortDetail{Events: []syslog.PortEvent{}, Errors: []httpapi.PortErrors{}}
 	at, ok, err := p.History.Port(ctx, ws, port)
 	if err != nil {
 		return out, err
@@ -142,6 +146,9 @@ func (p *ports) PortDetail(ctx context.Context, ws, port string, from, to time.T
 		if h, ok := p.app.Collection.Hardware(ws, l.Address, time.Now()); ok {
 			out.Port.PoE = poePorts(h.Ports)[l.Index.IfIndex]
 		}
+	}
+	if out.Errors, err = p.errorSources(ctx, ws, port, from, to); err != nil {
+		p.app.Logger.Debug("port error kinds not read", "workspace", ws, "error", err.Error())
 	}
 	limits, err := p.History.Limits(ctx, ws)
 	if l, ok := limits[port]; ok {
@@ -208,9 +215,22 @@ func (p *ports) DevicePorts(ctx context.Context, ws, device string, from, to tim
 			// The table is still worth showing; the counts stay unknown.
 			p.app.Logger.Debug("port totals not read", "workspace", ws, "error", err.Error())
 		}
+		counted := false
 		for i, row := range index {
 			if t, ok := totals[i]; ok {
 				out.Ports[row].Errors, out.Ports[row].Discards = t.Errors, t.Discards
+				counted = counted || t.Errors != nil && *t.Errors >= infra.LastingErrors
+			}
+		}
+		if counted {
+			lasting, err := infra.LastingPortErrors(ctx, p.Reader, target, from, to)
+			if err != nil {
+				p.app.Logger.Debug("port error course not read", "workspace", ws, "error", err.Error())
+			}
+			for i, row := range index {
+				e := out.Ports[row].Errors
+				// Unread, it is shown as it always was: in red.
+				out.Ports[row].ErrorsLasting = e != nil && (*e >= infra.ManyErrors || *e >= infra.LastingErrors && (err != nil || lasting[i]))
 			}
 		}
 	}

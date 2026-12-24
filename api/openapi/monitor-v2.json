@@ -8514,6 +8514,62 @@
               "updated_at"
             ],
             "additionalProperties": false
+          },
+          "error_sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "port_id": {
+                  "type": "string"
+                },
+                "port": {
+                  "type": "string"
+                },
+                "member": {
+                  "type": "boolean"
+                },
+                "total": {
+                  "type": "number"
+                },
+                "reads": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "at": {
+                        "type": "string"
+                      },
+                      "in": {
+                        "type": "integer"
+                      },
+                      "out": {
+                        "type": "integer"
+                      },
+                      "kinds": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "required": [
+                      "at",
+                      "in",
+                      "out"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "port_id",
+                "port",
+                "member",
+                "reads"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -8521,7 +8577,8 @@
           "stays",
           "more",
           "events",
-          "limit"
+          "limit",
+          "error_sources"
         ],
         "additionalProperties": false
       },
@@ -8620,6 +8677,9 @@
           },
           "limited": {
             "type": "boolean"
+          },
+          "errors_lasting": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -8638,7 +8698,8 @@
           "discards",
           "here",
           "here_more",
-          "limited"
+          "limited",
+          "errors_lasting"
         ],
         "additionalProperties": false
       },

@@ -8,6 +8,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/porterrors"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/porthistory"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/syslog"
 )
@@ -98,6 +99,20 @@ type PortDetail struct {
 	More   bool               `json:"more"`
 	Events []syslog.PortEvent `json:"events"`
 	Limit  *porthistory.Limit `json:"limit"`
+	// Errors tells what kind of errors were counted: of the port itself, or
+	// of the members of an aggregate that had some.
+	Errors []PortErrors `json:"error_sources"`
+}
+
+// PortErrors are the reads of the error counters of one port.
+type PortErrors struct {
+	PortID string `json:"port_id"`
+	Port   string `json:"port"`
+	// Member: the port belongs to the aggregate that was asked for. Total
+	// is what it counted in the period then.
+	Member bool              `json:"member"`
+	Total  *float64          `json:"total,omitempty"`
+	Reads  []porterrors.Read `json:"reads"`
 }
 
 // DevicePort is one row of a device's port table.
@@ -106,11 +121,13 @@ type DevicePort struct {
 	Kind string `json:"kind"`
 	LAG  string `json:"lag_port_id,omitempty"`
 	// Errors and Discards are the packets counted in the asked period.
-	Errors   *float64           `json:"errors"`
-	Discards *float64           `json:"discards"`
-	Here     []porthistory.Stay `json:"here"`
-	HereMore int                `json:"here_more"`
-	Limited  bool               `json:"limited"`
+	Errors   *float64 `json:"errors"`
+	Discards *float64 `json:"discards"`
+	// ErrorsLasting: they go on, or there are many (infra.LastingErrors).
+	ErrorsLasting bool               `json:"errors_lasting"`
+	Here          []porthistory.Stay `json:"here"`
+	HereMore      int                `json:"here_more"`
+	Limited       bool               `json:"limited"`
 }
 
 // Optic is the received power of a fibre port.

@@ -100,6 +100,13 @@ test("a computer is slow: from the search to its port, the errors and a traffic 
   await expect(page.getByTestId("port-troubles")).toHaveAttribute("data-n", "1");
   await expect(page.getByTestId("port-total-errors")).not.toContainText("—");
   await expect(page.getByTestId("port-total-cut")).toContainText("1 次");
+  // What the errors were, what they come from and what to do.
+  const errors = page.getByTestId("port-trouble-errors");
+  await expect(errors).toHaveAttribute("data-course", "lasting");
+  await expect(errors).toContainText("接收错包");
+  await expect(errors).toContainText("校验错误");
+  await expect(errors).toContainText("可能原因：网线、光纤或光模块不良");
+  await expect(page.getByTestId("port-trouble-verdict")).toContainText("持续增加，请更换网线、光纤或光模块");
   // A visitor sees the limit and cannot change it.
   await expect(page.getByTestId("port-limit-view")).toContainText("150");
   await expect(page.getByTestId("port-limit-save")).toHaveCount(0);
@@ -127,6 +134,8 @@ test("the page of a switch: ports with errors first, its hardware and the way to
     const first = page.getByTestId("device-port").first();
     await expect(first).toHaveAttribute("data-port", "GigabitEthernet1/0/12");
     await expect(first).toContainText("1,264");
+    // A single error is told, not alarmed at: the port keeps its place.
+    await expect(page.getByTestId("device-port").nth(1)).not.toHaveAttribute("data-port", "GigabitEthernet1/0/7");
     await expect(page.getByTestId("device-hardware")).toContainText("41 °C");
     await expect(page.getByTestId("device-hardware")).not.toContainText("°C /");
     await expect(page.getByTestId("device-hardware").locator('[data-state="failed"]')).toHaveText(/Fan 2.*故障/);

@@ -24,7 +24,9 @@ import {
   type PortDetail,
   type PortRef,
   type PortSeries,
+  type Trouble,
 } from "@/live/ports";
+import { around, CAUSE, courseOf, errorsOf, type ErrorSource } from "@/live/portErrors";
 import { Chart } from "../Chart";
 import { fmtBps, fmtDuration, fmtStampDateTime, fmtTime } from "../format";
 import { field, Pairs, Sub, useCanWrite, usePoE } from "../parts";
@@ -150,7 +152,7 @@ function Port({ ws, port, window, r }: { ws?: string; port: string; window: [num
   const d = detail.data;
   const series = usePortSeries(ws, d?.port.device_id, port, window);
   const s = series.data;
-  const bad = useMemo(() => (s ? troubles(s) : []), [s]);
+  const bad = useMemo(() => (s ? troubles(s).map((x) => ({ ...x, course: x.errors ? courseOf(s, s.errors, x) : undefined, dropped: x.discards ? courseOf(s, s.discards, x) : undefined })) : []), [s]);
   const bands = useMemo(() => bad.map((x): [number, number] => [x.from, x.to]), [bad]);
   if (!d) return detail.error ? <ErrorText error={detail.error} /> : <DataState status="loading" testId="port-state" />;
   const p = d.port;
@@ -231,7 +233,7 @@ function Port({ ws, port, window, r }: { ws?: string; port: string; window: [num
               <Pairs
                 testId="port-totals"
                 rows={[
-                  { k: t("proto.topo.errors"), v: errors === null ? "—" : t("ports.packets", { n: count(errors) }), bad: errors ? "critical" : false, id: "port-total-errors" },
+                  { k: t("proto.topo.errors"), v: errors === null ? "—" : t("ports.packets", { n: count(errors) }), bad: bad.some((x) => x.course && x.course !== "single") ? "critical" : false, id: "port-total-errors" },
                   { k: t("proto.topo.discards"), v: discards === null ? "—" : t("ports.packets", { n: count(discards) }), bad: discards ? "degraded" : false, id: "port-total-discards" },
                   { k: t("ports.cut"), v: cut && (cut.n || cut.seconds) ? t("ports.cutFor", { n: cut.n, time: cut.seconds < 60 ? t("ports.seconds", { n: cut.seconds }) : fmtDuration(cut.seconds, i18n.language) }) : t("ports.times", { n: 0 }), bad: cut?.n ? "critical" : false, id: "port-total-cut" },
                   { k: t("ports.topIn"), v: top(s.in) },
@@ -248,9 +250,16 @@ function Port({ ws, port, window, r }: { ws?: string; port: string; window: [num
                   {[...bad].reverse().slice(0, 12).map((x) => (
                     <li key={x.from} className="border-t border-bg-3">
                       <button type="button" className="flex w-full gap-3 py-1.5 text-left hover:bg-bg-2" onClick={() => zoom(x.from, x.to)}>
-                        <span className={cn("shrink-0 tabular-nums", x.errors || x.downs ? "text-state-critical" : "text-state-degraded")}>{clock(x.from) === clock(x.to) ? clock(x.to) : `${clock(x.from)} → ${clock(x.to)}`}</span>
-                        <span className="text-slate-200">
-                          {[x.errors ? t("ports.nErrors", { n: count(x.errors) }) : "", x.discards ? t("ports.nDiscards", { n: count(x.discards) }) : "", x.downs ? t("ports.nCuts", { n: x.downs }) : ""].filter(Boolean).join("，")}
+                        <span className={cn("shrink-0 tabular-nums", (x.course && x.course !== "single") || x.downs ? "text-state-critical" : x.discards ? "text-state-degraded" : "text-slate-400")}>{clock(x.from) === clock(x.to) ? clock(x.to) : `${clock(x.from)} → ${clock(x.to)}`}</span>
+                        <span className="min-w-0 space-y-0.5 text-slate-200">
+                          {x.course ? <ErrorLines x={x} course={x.course} sources={d.error_sources ?? []} until={s.to} now={time.now} /> : null}
+                          {x.dropped ? (
+                            <span className="block" data-testid="port-trouble-discards">
+                              {t(x.outDiscards * 2 > x.discards ? "ports.discardsOut" : "ports.nDiscards", { n: count(x.discards) })}
+                              <span className="block text-slate-400">{t(`ports.discarded.${x.outDiscards * 2 > x.discards ? "out" : "in"}.${x.dropped === "lasting" ? "lasting" : "single"}`)}</span>
+                            </span>
+                          ) : null}
+                          {x.downs ? <span className="block">{t("ports.nCuts", { n: x.downs })}</span> : null}
                         </span>
                       </button>
                     </li>
@@ -279,6 +288,48 @@ function Port({ ws, port, window, r }: { ws?: string; port: string; window: [num
         </div>
       </div>
     </>
+  );
+}
+
+// The errors of one trouble: received or sent, of which kind, from what, and
+// whether to do something. Those of an aggregate are told by member.
+function ErrorLines({ x, course, sources, until, now }: { x: Trouble; course: "lasting" | "many" | "single"; sources: ErrorSource[]; until: number; now: number }) {
+  const { t } = useTranslation();
+  const several = sources.length > 1;
+  const parts = sources.flatMap((s) => {
+    if (!several) return [{ s, e: errorsOf(x, s.reads, now) }];
+    const { before, after } = around(s.reads, x.from, x.to);
+    const own = { from: x.from, to: x.to, inErrors: Math.max(0, (after?.in ?? 0) - (before?.in ?? 0)), outErrors: Math.max(0, (after?.out ?? 0) - (before?.out ?? 0)) };
+    return before && after && own.inErrors + own.outErrors > 0 ? [{ s, e: errorsOf(own, s.reads, now) }] : [];
+  });
+  const list = parts.length ? parts : [{ s: undefined, e: errorsOf(x, [], now) }];
+  const top = list.flatMap((p) => p.e.kinds).sort((a, b) => b.n - a.n)[0];
+  const quiet = Math.floor((until - x.to) / 60);
+  const act = top ? t(`ports.act.${CAUSE[top.kind]}`) : t("ports.act.unknown");
+  return (
+    <span className="block" data-testid="port-trouble-errors" data-course={course}>
+      {list.map(({ s, e }) => (
+        <span className="block" key={s?.port_id ?? "-"}>
+          <span className="block">
+            {s?.member ? <span className="font-semibold">{`${t("ports.member", { port: shortPort(s.port) })} `}</span> : null}
+            {[e.rx ? t("ports.rxErrors", { n: count(e.rx) }) : "", e.tx ? t("ports.txErrors", { n: count(e.tx) }) : ""].filter(Boolean).join("，")}
+          </span>
+          <span className="block text-slate-400">
+            {[
+              ...e.kinds.map((k) => t("ports.nOfKind", { kind: t(`ports.kind.${k.kind}`), n: count(k.n) })),
+              e.why ? (e.why === "other" ? (e.kinds.length ? t("ports.unknownRest", { n: count(e.unknown) }) : t(e.noFCS ? "ports.unknown.noFCS" : "ports.unknown.other")) : t(`ports.unknown.${e.why}`)) : "",
+            ]
+              .filter(Boolean)
+              .join("，")}
+          </span>
+        </span>
+      ))}
+      {!parts.length && several ? <span className="block text-slate-400">{t("ports.members", { ports: sources.map((s) => shortPort(s.port)).join("、") })}</span> : null}
+      {top ? <span className="block text-slate-400">{t("ports.cause", { cause: t(`ports.causes.${CAUSE[top.kind]}`) })}</span> : null}
+      <span className={cn("block", course === "single" ? "text-slate-400" : "text-state-critical")} data-testid="port-trouble-verdict">
+        {course === "lasting" ? t("ports.verdict.lasting", { act }) : course === "many" ? t("ports.verdict.many", { act: top ? act : t("ports.act.moment") }) : quiet >= 2 ? t("ports.verdict.over", { n: quiet }) : t("ports.verdict.wait")}
+      </span>
+    </span>
   );
 }
 

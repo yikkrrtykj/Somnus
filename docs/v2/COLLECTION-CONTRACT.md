@@ -272,6 +272,8 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 
 **动态选手发现（B3-R04）**：仅当 B1 采集运行时开启时运行。有线：网关 IP-MIB ARP（已确认、完整、非未来、不超过 `arp_max_age_seconds`）→ MAC → FDB 证据（确认 / 疑似，按观测时刻判定身份与端口角色）→ ifAlias `team X-Y` 座位端口；同一 IP 多个 MAC、多个确认座位、同一 MAC 超过 4 个 IP 均告警且不发现；同一 MAC 有 2–4 个 IP（电脑换了地址而网关 ARP 仍留着旧的）时，座位保持原地址，只有它不通才探测其余地址，哪个通就换到哪个，探测期间其余地址不出现在 Ping 视图、统计和告警里；已知非 up 的座位端口跳过。无线：`wireless_cidrs` 内的 ARP 只与已确认座位（静态或有线确认）的 MAC 配对，位置为 `declared`，从不做 AP 定位。网段内其余的 ARP 地址（网关自己的除外，最多 512 个）只探测、不归到任何座位：不出现在 Ping 视图、赛事页、统计和告警里，只在“诊断 → WiFi 设备”（`GET …/wireless-devices`）列出。手机同时插网线和连 WiFi 时两边 MAC 不同，没有可靠办法对应，所以写“认不出是谁”，不按顺序编号（V1 的做法）。配置了 UniFi 控制器时，每 10 秒读一次设备列表（`stat/sta`），按 MAC 补上设备名、AP、SSID 和信号；账号读不到这一项时 AP 照常。静态条目优先；座位端口与静态配置冲突只告警不覆盖。座位绑定写入 `player_seat_bindings`（变化时关闭旧窗口）。视图有效期取 ARP / FDB 证据最早过期时刻。
 
+**端口错包种类**：错包总数仍来自 Prometheus 的 `ifInErrors` / `ifOutErrors`；种类由采集器另读 EtherLike-MIB（`dot3Stats`：对齐、FCS、延迟冲突、冲突过多、内部收发、载波、超长、符号）。只读最近 24 小时内出过错包的物理口，每台交换机最多 8 个（最近出错的优先）：出错后 15 分钟内每分钟一次，之后每 10 分钟一次，留作下次出错的对比；每次每口一个 GET，不做 walk。种类按出错前后两次读数的增量算，计数变小视为清零重计；出错前没有读过时，只在能确定时给出种类（全部计数都是这次的，或全部计数都是同一种），否则写“类型未知”。读数存 `port_errors.json`，保留 8 天。判断“持续增加”：15 分钟分三段，至少两段有错包且合计不少于 3 个（更长时段按比例）；一次 100 个以上也标红。聚合口取成员口的读数。飞书和大屏不使用这些数据。
+
 **选手发布与座位绑定栅栏（B3-R2-1）**：
 - 目标文件与绑定写入在同一提交锁内核对配置代次；旧刷新不重生成文件、不写绑定。发布前校验 Workspace 活动状态与跨域占用：同 Workspace 配置 / 自定义目标、其他 Workspace 的选手目标与动态声明、B0 设备持有者（原因 `occupied_by_configured_target` / `occupied_by_custom_target` / `held_by_other_workspace` / `occupied_by_device` / `holder_unverified`）；被占用地址不发布，条目显示 `player_target_<原因>`；校验失败则不写新文件。
 - 撤销失败（含目标集为空、Workspace 移除、孤儿文件）保留待重试并在 System Health `player_pending_revokes` 报告。

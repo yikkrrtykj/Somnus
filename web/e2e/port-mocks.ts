@@ -44,6 +44,13 @@ const uplink = { ...ref(1, true), description: "to-core", status: "up", speed_mb
 
 const bad = (now: number): [number, number] => [now - 1920, now - 1380];
 
+// The bad period is a bad cable: its errors are checksum errors.
+function errorReads(now: number) {
+  const [b0, b1] = bad(now);
+  const read = (at: number, n: number) => ({ at: iso(at), in: 40 + n, out: 0, kinds: { fcs: n, alignment: 0, too_long: 0, internal_rx: 0, symbol: 0, late: 0, excessive: 0, carrier: 0, internal_tx: 0 } });
+  return { port_id: PC_PORT, port: "GigabitEthernet1/0/12", member: false, reads: [read(b0 - 300, 0), read(b1 + 120, 100000)] };
+}
+
 function metrics(url: URL, now: number) {
   const [from, to, step] = [Date.parse(url.searchParams.get("start") ?? "") / 1000, Date.parse(url.searchParams.get("end") ?? "") / 1000, Number(url.searchParams.get("step") ?? 30)];
   const name = url.pathname.split("/").pop() ?? "";
@@ -166,7 +173,7 @@ export async function mockPorts(ctx: BrowserContext, ping = "192.0.2.45") {
   const now = Math.floor(Date.now() / 1000);
   const json = (data: unknown) => (r: Route) => (r.request().method() === "GET" ? r.fulfill({ json: { data } }) : r.continue());
   const on = (path: string, f: (r: Route) => unknown) => ctx.route((u) => new RegExp(`^/api/v2/workspaces/[^/]+${path}$`).test(u.pathname), f);
-  const rows = [...Array(24).keys()].map((i) => i + 1).map((n) => ({ ...state(n), kind: "physical", errors: n === 12 ? 1264 : 0, discards: n === 12 ? 262 : n === 1 ? 14 : 0, here: PORTS[n] ? [stay(n, now)] : [], here_more: 0, limited: n === 12 }));
+  const rows = [...Array(24).keys()].map((i) => i + 1).map((n) => ({ ...state(n), kind: "physical", errors: n === 12 ? 1264 : n === 7 ? 1 : 0, errors_lasting: n === 12, discards: n === 12 ? 262 : n === 1 ? 14 : 0, here: PORTS[n] ? [stay(n, now)] : [], here_more: 0, limited: n === 12 }));
   const events = [{ at: iso(bad(now)[0] + 243), port: "GigabitEthernet1/0/12", state: "down" }, { at: iso(bad(now)[0] + 291), port: "GigabitEthernet1/0/12", state: "up" }];
   await on("/port-lookup", (r) => {
     const q = (new URL(r.request().url()).searchParams.get("q") ?? "").toLowerCase();
@@ -175,10 +182,10 @@ export async function mockPorts(ctx: BrowserContext, ping = "192.0.2.45") {
     const ports = Object.keys(PORTS).map(Number).filter((k) => PORTS[k]?.[0].toLowerCase().includes(q) || "ob-01".includes(q)).map((k) => ({ ...ref(k), description: PORTS[k]?.[0] }));
     return json({ kind: /^[\d.]+$/.test(q) ? "ip" : "port", stays: [], ports, more: false, ...(ports.length ? {} : { reason: /^[\d.]+$/.test(q) ? "no_address" : "no_match" }), since: iso(now - 86400 * 2) })(r);
   });
-  await on("/ports/[^/]+/history", json({ port: state(12), stays: [stay(12, now)], more: false, events, limit: { port_id: PC_PORT, in_mbps: null, out_mbps: 150, updated_at: iso(now - 4000) } }));
+  await on("/ports/[^/]+/history", json({ port: state(12), stays: [stay(12, now)], more: false, events, error_sources: [errorReads(now)], limit: { port_id: PC_PORT, in_mbps: null, out_mbps: 150, updated_at: iso(now - 4000) } }));
   await on("/metrics/(switch_(port_history|cpu|memory)|firewall_unit_(cpu|memory))", (r) => json(metrics(new URL(r.request().url()), now))(r));
   await on(`/switches/${OB}/ports`, json({
-    ports: [...rows, { ...uplink, kind: "physical", errors: 0, discards: 0, here: [], here_more: 0, limited: false }],
+    ports: [...rows, { ...uplink, kind: "physical", errors: 0, errors_lasting: false, discards: 0, here: [], here_more: 0, limited: false }],
     events,
     optics: [{ port: "TenGigabitEthernet1/1/1", dbm: -3.2, ok: true }],
     hardware: {
@@ -197,7 +204,7 @@ export async function mockPorts(ctx: BrowserContext, ping = "192.0.2.45") {
     ports: rows.map((p) => ({ id: p.port_id, name: p.port, kind: "physical", state: "present", if_index: null, operational: { status: p.status, sampled_at: iso(now), speed_bps: null, errors: null, discards: null, source: "x" }, live: { status: p.status, sampled_at: iso(now), in_bps: p.in_bps, out_bps: p.out_bps, in_errors_per_s: 0, out_errors_per_s: 0, in_discards_per_s: 0, out_discards_per_s: 0, capacity_bps: p.speed_mbps ? p.speed_mbps * 1e6 : null, in_utilization: 0, out_utilization: 0, validity: "valid" } })),
     infra: { available: true, resources: { address: "10.10.10.31", name: "OB-01", cpu_percent: { value: 17, state: "ok" }, memory_used_fraction: { value: 0.41, state: "ok" }, uptime_seconds: { value: 5.2 * 86400, state: "ok" } }, wan_lines: [] },
   }));
-  const wan = (n: number, i: number, o: number) => ({ device_id: FW, device: "FW-1", port_id: `port_fw_${n}`, port: `ethernet0/${n}`, description: "", status: i ? "up" : "down", speed_mbps: i ? 1000 : null, in_bps: i, out_bps: o, utilization: i / 1e9, poe: null, kind: "physical", errors: 0, discards: 0, here: [], here_more: 0, limited: false });
+  const wan = (n: number, i: number, o: number) => ({ device_id: FW, device: "FW-1", port_id: `port_fw_${n}`, port: `ethernet0/${n}`, description: "", status: i ? "up" : "down", speed_mbps: i ? 1000 : null, in_bps: i, out_bps: o, utilization: i / 1e9, poe: null, kind: "physical", errors: 0, errors_lasting: false, discards: 0, here: [], here_more: 0, limited: false });
   const unit = [wan(0, 312e6, 41e6), wan(2, 88e6, 12e6), wan(4, 0, 0)];
   await on(`/switches/${FW}/ports`, json({ ports: unit, events: [], optics: [], hardware: null, addresses: ["10.10.10.251"] }));
   await on(`/topology/nodes/${FW}`, json({
