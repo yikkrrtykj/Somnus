@@ -83,7 +83,7 @@ export function AlertsPanel({ ws }: { ws?: string }) {
     const q = text.trim().toLowerCase();
     return items
       .filter((x) => (!kind || kind === (x.event ? x.event.category : x.record?.kind)) && (!openOnly || (x.event && !x.event.resolved_at)))
-      .filter((x) => !q || [x.event?.subject, x.event?.detail?.address, x.record?.subject, x.record?.from, x.record?.to].some((s) => s?.toLowerCase().includes(q)))
+      .filter((x) => !q || [x.event?.subject, shortNames(x.event?.subject ?? ""), x.event?.detail?.address, x.event?.detail?.description, x.record?.subject, x.record?.from, x.record?.to].some((s) => s?.toLowerCase().includes(q)))
       .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   }, [events, records, kind, text, openOnly]);
   const shown = all ? rows : rows.slice(0, 100);
