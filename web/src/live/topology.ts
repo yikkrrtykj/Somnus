@@ -49,6 +49,8 @@ export interface TopoPublished {
   valid_until: string;
   nodes: TopoNode[] | null;
   edges: TopoEdge[] | null;
+  // The links with a port that is down at either end.
+  down_edges?: string[] | null;
   // Configured servers located on a switch edge port (ARP + FDB evidence).
   server_ports?: LearnedPort[] | null;
   // The core switch port of each firewall unit, by its name ("" for a

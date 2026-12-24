@@ -226,6 +226,7 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 			}
 			a.Answered = infra.NewAnswered(filepath.Join(cfg.DataDir, "ping_answered.json"))
 			a.UniFi = unifi.NewPoller()
+			a.UniFi.Journal = unifi.NewJournal(filepath.Join(cfg.DataDir, "ap_events.json"))
 			a.Infra = infra.NewRuntime(infra.Options{Reader: infraClient, History: historyClient, Store: infra.InventoryStore{Store: store},
 				Attributor: infra.StoreAttributor{Store: store}, Answered: a.Answered, TargetDir: targetDir, Controller: a.controllerSeries,
 				Interval: cfg.InfraRefreshInterval.D(), Logger: logger})

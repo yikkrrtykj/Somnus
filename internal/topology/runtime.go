@@ -126,7 +126,10 @@ type Published struct {
 	StatusValidUntil *string    `json:"status_valid_until,omitempty"`
 	Nodes            []NodeView `json:"nodes"`
 	Edges            []Edge     `json:"edges"`
-	PingVersion      int64      `json:"ping_version"`
+	// DownEdges are the links with a port that is down at either end, by
+	// the port states (read far more often than the neighbours).
+	DownEdges   []string `json:"down_edges"`
+	PingVersion int64    `json:"ping_version"`
 	// ServerPorts: the switch edge port of each located configured server
 	// (RC.4 I); a server without ARP + FDB evidence is absent.
 	ServerPorts []GatewayPort `json:"server_ports"`
@@ -646,6 +649,7 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 		p.degree[e.A.Device]++
 		p.degree[e.B.Device]++
 	}
+	p.DownEdges = downEdges(c.Edges, meta)
 	p.structNodes = c.Nodes
 	p.LAGs = lagsOf(c.Nodes, meta, lagMem)
 	p.roles = roles
@@ -682,6 +686,31 @@ func (r *Runtime) RefreshOne(ctx context.Context, ws string) error {
 	}
 	r.mu.Unlock()
 	return nil
+}
+
+// downEdges lists the links with a port that is down, unless it was shut
+// down on the switch or the cable was moved: its other end is known on
+// another link that is up.
+func downEdges(edges []Edge, meta map[string]nodeMeta) []string {
+	down := map[string]bool{}
+	for _, m := range meta {
+		for _, p := range m.Ports {
+			down[p.ID] = p.currentStatus() == "down" && !p.AdminDown
+		}
+	}
+	live := map[string]bool{}
+	for _, e := range edges {
+		if e.Validity == EvidenceValid && !down[e.A.Port] && !down[e.B.Port] {
+			live[e.A.Port], live[e.B.Port] = true, true
+		}
+	}
+	out := []string{}
+	for _, e := range edges {
+		if (down[e.A.Port] || down[e.B.Port]) && !live[e.A.Port] && !live[e.B.Port] {
+			out = append(out, e.ID)
+		}
+	}
+	return out
 }
 
 // firewallAddresses: the address of each unit of a pair, or the one of a
@@ -792,7 +821,7 @@ func (r *Runtime) OverlayOne(ws string) bool {
 	}
 	began := time.Now()
 	p := &Published{Workspace: base.Workspace, ConfigGeneration: base.ConfigGeneration, Seq: base.Seq, ComputedAt: base.ComputedAt,
-		ValidUntil: base.ValidUntil, Edges: base.Edges, validUntil: base.validUntil, meta: base.meta,
+		ValidUntil: base.ValidUntil, Edges: base.Edges, DownEdges: base.DownEdges, validUntil: base.validUntil, meta: base.meta,
 		structNodes: base.structNodes, degree: base.degree, roles: base.roles, redactKey: base.redactKey, ServerPorts: base.ServerPorts, FirewallPorts: base.FirewallPorts, Fold: base.Fold, LAGs: base.LAGs}
 	p.overlay(pv, r.now())
 	p.ComputeMs = float64(time.Since(began).Microseconds()) / 1000

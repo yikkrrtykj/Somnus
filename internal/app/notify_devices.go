@@ -87,7 +87,7 @@ func (a *App) alertDevices(ctx context.Context, ws string) ([]notify.Device, err
 		if ap.MAC == "" {
 			continue
 		}
-		out = append(out, notify.Device{ID: "ap:" + ap.MAC, Name: ap.Name, Address: ap.IP, Model: ap.Model, AP: true,
+		out = append(out, notify.Device{ID: notify.APID(ap.MAC), Name: ap.Name, Address: ap.IP, Model: ap.Model, AP: true,
 			Offline: ap.Online != nil && !*ap.Online})
 	}
 	return out, nil

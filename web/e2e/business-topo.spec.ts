@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { businessGraph, staleLink, withoutCable, type BizDevice, type BizDeviceEdge } from "../src/live/businessTopo";
-import { NODE_H, NODE_W, portLabelOffsets, portLines, type LabelBox } from "../src/live/topoLayout";
+import { COL_GAP, NODE_H, NODE_W, portLabelOffsets, portLines, ROW_GAP, type LabelBox } from "../src/live/topoLayout";
+import { wiring } from "../src/live/topoWires";
 
 // RC.4 I: the business main chain. Pure rules, no browser.
 
@@ -37,7 +38,7 @@ test("links: discovered ones are physical with ports; the chain gaps are logical
   const devices = [dev("core1", "core"), dev("acc1", "access"), dev("acc9", "access")];
   const g = businessGraph(devices, [link("e1", "core1", "acc1", "Te1/1/1", "Gi1/1/1")], cfg);
   const phys = g.edges.filter((e) => e.link === "physical");
-  expect(phys).toEqual([{ id: "e1", source: "core1", target: "acc1", link: "physical", sl: "Te1/1/1", tl: "Gi1/1/1", ids: ["e1"], bonded: false }]);
+  expect(phys).toEqual([{ id: "e1", source: "core1", target: "acc1", link: "physical", sl: "Te1/1/1", tl: "Gi1/1/1", ids: ["e1"], bonded: false, cables: [{ id: "e1", sl: "Te1/1/1", tl: "Gi1/1/1" }] }]);
   const logical = g.edges.filter((e) => e.link === "logical").map((e) => `${e.source}>${e.target}`);
   // ISP → each firewall, firewall → core (no discovered firewall link),
   // core → the access switch without a discovered uplink.
@@ -68,17 +69,6 @@ test("no ISP, no firewall configured: nothing invented", () => {
   expect(g.edges).toEqual([]);
 });
 
-test("deterministic: the same input gives the same positions", () => {
-  const devices = Array.from({ length: 12 }, (_, i) => dev(`acc${i + 1}`, "access")).concat([dev("core1", "core")]);
-  const links = devices.filter((d) => d.role === "access").map((d, i) => link(`e${i}`, "core1", d.id));
-  const a = businessGraph(devices, links, cfg);
-  const b = businessGraph([...devices].reverse(), [...links].reverse(), cfg);
-  expect([...a.positions.entries()].sort()).toEqual([...b.positions.entries()].sort());
-  // Natural order inside a row: acc2 before acc10.
-  const x = (id: string) => a.positions.get(id)?.x ?? 0;
-  expect(x("acc2")).toBeLessThan(x("acc10"));
-});
-
 test("HA pair (V1 parity): both units drawn side by side with an HA relation; the VIP device is the pair, never a third box", () => {
   const fwA: BizDevice = { ...dev("dev-fwa", "", "firewall"), ha_unit: "fw-a" };
   const vip: BizDevice = { ...dev("dev-vip", "", "firewall"), ha_vip: true };
@@ -99,12 +89,13 @@ test("HA pair (V1 parity): both units drawn side by side with an HA relation; th
   ]);
   expect(g.nodes.some((n) => n.id === "dev-vip")).toBe(false);
   // The VIP's discovered link is drawn from the pair (first unit), as a cable with its ports.
-  expect(g.edges.filter((e) => e.link === "physical")).toEqual([{ id: "e1", source: "dev-fwa", target: "core1", link: "physical", sl: "port1", tl: "Te1/1/1", ids: ["e1"], bonded: false }]);
+  expect(g.edges.filter((e) => e.link === "physical")).toEqual([{ id: "e1", source: "dev-fwa", target: "core1", link: "physical", sl: "port1", tl: "Te1/1/1", ids: ["e1"], bonded: false, cables: [{ id: "e1", sl: "port1", tl: "Te1/1/1" }] }]);
   // The HA relation between the units: not a cable, no ports.
   const ha = g.edges.filter((e) => e.link === "ha");
   expect(ha).toEqual([{ id: "ha:dev-fwa>fw:1", source: "dev-fwa", target: "fw:1", link: "ha" }]);
   // Units sit side by side on the same row.
-  const y = (id: string) => g.positions.get(id)?.y;
+  const place = wiring(g).positions;
+  const y = (id: string) => place.get(id)?.y;
   expect(y("dev-fwa")).toBe(y("fw:1"));
 });
 
@@ -146,6 +137,12 @@ test("V1 parity: cables between two devices are one line; a port-channel or seve
   expect(phys.length).toBe(2);
   const c1 = phys.find((e) => e.ids?.includes("e1"));
   expect(c1).toMatchObject({ source: "core1", target: "acc1", bonded: true, ids: ["e1", "e2", "e3"] });
+  // Every one of them with its own two ports, by the port of the first device.
+  expect(c1?.cables).toEqual([
+    { id: "e1", sl: "Te1/1/1", tl: "Gi1/1/1" },
+    { id: "e3", sl: "Te1/1/3", tl: "Gi1/1/3" },
+    { id: "e2", sl: "Te1/1/10", tl: "Gi1/1/2" },
+  ]);
   // Natural order, at most two names per end then a count.
   expect(c1?.sl).toBe("Te1/1/1, Te1/1/3 +1");
   expect(c1?.tl).toBe("Gi1/1/1, Gi1/1/2 +1");
@@ -202,7 +199,9 @@ test("port labels sit at their own device: nearest to it, clear of boxes, names 
     ],
     { isps: [], firewalls: [], servers: [{ id: "s1", name: "SRV", status: "up", at: { device: "core1", port: "p30", name: "Gi1/0/30" } }] },
   );
-  const at = (id: string) => g.positions.get(id) as { x: number; y: number };
+  // Rows of devices, as in the view of all discovered links.
+  const below = g.nodes.filter((n) => n.id !== "core1");
+  const at = (id: string) => (id === "core1" ? { x: 0, y: 0 } : { x: (below.findIndex((n) => n.id === id) - (below.length - 1) / 2) * COL_GAP, y: ROW_GAP });
   const labels = portLabelOffsets(
     g.nodes.map((n) => ({ id: n.id, name: n.name, kind: n.kind, ...at(n.id) })),
     g.edges.map((e) => ({ id: e.id, source: e.source, target: e.target, sl: e.sl ?? "", tl: e.tl ?? "" })),

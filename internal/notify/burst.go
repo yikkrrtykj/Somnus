@@ -71,7 +71,7 @@ func (s *Service) holds(ws string, trans []Transition, prev map[string]State, si
 			continue
 		}
 		k := ws + "|" + tr.Kind
-		if !now.Before(s.burstUntil[k]) && follow(tr, prev, sigs, rules) >= BurstMin {
+		if !now.Before(s.burstUntil[k]) && follow(tr, prev, sigs, rules, now) >= BurstMin {
 			if s.burstUntil == nil {
 				s.burstUntil = map[string]time.Time{}
 			}
@@ -84,7 +84,7 @@ func (s *Service) holds(ws string, trans []Transition, prev map[string]State, si
 
 // follow counts the alerts that fire, or may recover, about when tr does
 // (tr itself included).
-func follow(tr Transition, prev map[string]State, sigs []Signal, rules Rules) (n int) {
+func follow(tr Transition, prev map[string]State, sigs []Signal, rules Rules, now time.Time) (n int) {
 	if tr.Kind != TransitionFiring {
 		for _, st := range prev {
 			if st.Phase != PhasePending && burstable(st.Detail[DetailClass]) {
@@ -95,6 +95,15 @@ func follow(tr Transition, prev map[string]State, sigs []Signal, rules Rules) (n
 	}
 	for _, sig := range sigs {
 		open := prev[sig.Key].Phase == PhaseFiring || prev[sig.Key].Phase == PhaseRecovering
+		since := now
+		if st, ok := prev[sig.Key]; ok {
+			since = st.ProblemSince
+		}
+		// A new AP that comes back in time is never told of: the others do
+		// not wait for it.
+		if sig.settling(since) && now.Sub(since) < settleSustain-BurstHold {
+			continue
+		}
 		if sig.Status == StatusProblem && !sig.Suppressed && !open && burstable(sig.Class) && rules.Classes[sig.Class] == rules.Classes[tr.State.Detail[DetailClass]] {
 			n++
 		}

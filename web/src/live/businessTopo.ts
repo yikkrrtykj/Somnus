@@ -17,7 +17,7 @@
 // box of its own); a core stack is one logical switch drawn as one
 // node, as in V1. Neither invents a cable.
 
-import { COL_GAP, ROW_GAP, naturalCompare, tierOf, type LayoutEdge, type LayoutNode } from "./topoLayout";
+import { naturalCompare, tierOf, type LayoutEdge, type LayoutNode } from "./topoLayout";
 
 export type BizKind = "isp" | "firewall" | "core" | "access" | "server" | "other";
 export type BizSource = "discovered" | "configured";
@@ -50,8 +50,16 @@ export interface BizEdge {
   // (drawn thick) and each end lists its ports.
   ids?: string[];
   bonded?: boolean;
+  // Each of those cables with its two ports, in the order of the ports.
+  cables?: BizCable[];
   // The switch port a cable without a discovered other end opens.
   at?: SwitchPort;
+}
+
+export interface BizCable {
+  id: string;
+  sl: string;
+  tl: string;
 }
 
 export interface SwitchPort {
@@ -64,7 +72,6 @@ export interface BizGraph {
   nodes: BizNode[];
   edges: BizEdge[];
   rows: { row: number; kind: BizKind | "unlinked"; depth?: number }[];
-  positions: Map<string, { x: number; y: number }>;
 }
 
 export interface BizDevice extends LayoutNode {
@@ -106,7 +113,6 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
     }
   }
   const kind = new Map(devices.map((d) => [d.id, kindOf(d)]));
-  const byName = (a: { name: string; id: string }, b: { name: string; id: string }) => naturalCompare(a.name || a.id, b.name || b.id) || a.id.localeCompare(b.id);
 
   // Access depth: breadth first from the core through access switches over
   // discovered links only.
@@ -193,16 +199,17 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
   const covered = new Set<string>();
   const pair = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
   const drawn = new Set(nodes.map((n) => n.id));
-  const groups = new Map<string, { a: string; b: string; ids: string[]; pa: Set<string>; pb: Set<string>; lag: boolean }>();
+  const groups = new Map<string, { a: string; b: string; ids: string[]; pa: Set<string>; pb: Set<string>; lag: boolean; cables: BizCable[] }>();
   for (const e of [...physical].sort((x, y) => x.id.localeCompare(y.id))) {
     const a = alias.get(e.a.device_id) ?? e.a.device_id;
     const b = alias.get(e.b.device_id) ?? e.b.device_id;
     if (a === b || !drawn.has(a) || !drawn.has(b)) continue;
     const k = pair(a, b);
-    const g = groups.get(k) ?? { a, b, ids: [], pa: new Set<string>(), pb: new Set<string>(), lag: false };
+    const g = groups.get(k) ?? { a, b, ids: [], pa: new Set<string>(), pb: new Set<string>(), lag: false, cables: [] };
     // Ends follow the group's first orientation.
     const [ea, eb] = g.a === a ? [e.a, e.b] : [e.b, e.a];
     g.ids.push(e.id);
+    g.cables.push({ id: e.id, sl: ea.port_name ?? "", tl: eb.port_name ?? "" });
     if (ea.port_name) g.pa.add(ea.port_name);
     if (eb.port_name) g.pb.add(eb.port_name);
     g.lag ||= Boolean(ea.lag_port_id || eb.lag_port_id);
@@ -215,7 +222,7 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
   for (const [k, g] of [...groups].sort(([x], [y]) => x.localeCompare(y))) {
     const ids = [...g.ids].sort();
     const bonded = g.lag || ids.length > 1;
-    edges.push({ id: ids[0] as string, source: g.a, target: g.b, link: "physical", sl: ports(g.pa), tl: ports(g.pb), ids, bonded });
+    edges.push({ id: ids[0] as string, source: g.a, target: g.b, link: "physical", sl: ports(g.pa), tl: ports(g.pb), ids, bonded, cables: g.cables.sort((x, y) => naturalCompare(x.sl, y.sl) || naturalCompare(x.tl, y.tl) || x.id.localeCompare(y.id)) });
     covered.add(k);
   }
   // A located server's link: the switch port with ARP + FDB evidence.
@@ -262,30 +269,13 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
   if (!fwToCore || located) for (const f of fwNodes.filter(bare)) for (const c of coreNodes) logical(f, c);
   for (const n of nodes.filter((x) => x.kind === "access" && !depth.has(x.id))) for (const c of coreNodes) logical(c, n);
 
-  // Positions: rows top to bottom; within a row by the mean x of placed
-  // neighbours (fewer crossings), then natural name order.
-  const adj = new Map<string, string[]>();
-  for (const e of edges) {
-    adj.set(e.source, [...(adj.get(e.source) ?? []), e.target]);
-    adj.set(e.target, [...(adj.get(e.target) ?? []), e.source]);
-  }
-  const used = [...new Set(nodes.map((n) => n.row))].sort((a, b) => a - b);
-  const positions = new Map<string, { x: number; y: number }>();
-  const rows: BizGraph["rows"] = [];
-  used.forEach((row, i) => {
-    const list = nodes.filter((n) => n.row === row);
-    const center = (n: BizNode): number | null => {
-      const xs = (adj.get(n.id) ?? []).map((id) => positions.get(id)?.x).filter((x): x is number => x !== undefined);
-      return xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null;
-    };
-    const keyed = list.map((n) => ({ n, c: center(n) }));
-    keyed.sort((p, q) => (p.c !== null && q.c !== null && p.c !== q.c ? p.c - q.c : p.c === null && q.c !== null ? 1 : p.c !== null && q.c === null ? -1 : byName(p.n, q.n)));
-    const y = i * ROW_GAP + (row === unlinkedRow ? ROW_GAP / 2 : 0);
-    keyed.forEach(({ n }, j) => positions.set(n.id, { x: (j - (keyed.length - 1) / 2) * COL_GAP, y }));
-    const first = list[0];
-    rows.push({ row, kind: row === unlinkedRow ? "unlinked" : (first?.kind ?? "other"), depth: first?.kind === "access" ? first.depth : undefined });
-  });
-  return { nodes, edges, rows, positions };
+  const rows: BizGraph["rows"] = [...new Set(nodes.map((n) => n.row))]
+    .sort((a, b) => a - b)
+    .map((row) => {
+      const first = nodes.find((n) => n.row === row);
+      return { row, kind: row === unlinkedRow ? "unlinked" : (first?.kind ?? "other"), depth: first?.kind === "access" ? first.depth : undefined };
+    });
+  return { nodes, edges, rows };
 }
 
 // The switches on the map none of whose cables were read.
