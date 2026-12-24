@@ -716,9 +716,11 @@ test("infra and Ping fullscreen screens: no navigation, LIVE locked, no overflow
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
   await page.goto("/infra");
   await expect(page.getByTestId("infra-firewall")).toBeVisible();
-  const boxes = async () => page.locator("[data-testid^=wan-][data-testid$=-chart], [data-testid=infra-firewall]").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
+  // The rows of the way out change places when their delay does (slowest
+  // first, ux-rc3.spec.ts); the panels around them stay where they are.
+  const boxes = async () => page.locator("[data-testid^=wan-][data-testid$=-chart], [data-testid=wall-switches], [data-testid=wall-gateways]").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
   const before = await boxes();
-  expect(before.length).toBeGreaterThan(1);
+  expect(before.length).toBeGreaterThan(3);
   // Three refresh cycles: the snapshot never lapses into stale between
   // refreshes (infra cadence vs tick jitter) and nothing moves.
   for (let i = 0; i < 12; i++) {
