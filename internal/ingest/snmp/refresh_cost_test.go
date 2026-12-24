@@ -140,7 +140,7 @@ func BenchmarkParseFDBCoreSwitch(b *testing.B) {
 	for b.Loop() {
 		t := columns{cols: []OID{oidDot1qTpFdbPort, oidDot1qTpFdbStatus}, data: [][]Varbind{port, status}, status: SectionComplete}
 		var r Report
-		if bad := parseFDB(t, true, bridge, &r); bad != 0 || len(r.FDB) != 50000 {
+		if bad, _ := parseFDB(t, true, bridge, &r); bad != 0 || len(r.FDB) != 50000 {
 			b.Fatalf("bad %d rows %d", bad, len(r.FDB))
 		}
 	}

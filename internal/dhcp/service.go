@@ -71,6 +71,7 @@ type wsState struct {
 	lastErr      string
 	lastErrAt    time.Time
 	attemptAt    time.Time // last Dashboard attempt (success or failure)
+	config       *configRead
 	lastLeases   *LeaseView
 	lastLeasesAt time.Time
 	inflight     bool
@@ -381,6 +382,7 @@ func resetWSStateLocked(st *wsState, fp string) {
 	st.lastErr = ""
 	st.lastErrAt = time.Time{}
 	st.attemptAt = time.Time{}
+	st.config = nil
 	st.lastLeases = nil
 	st.lastLeasesAt = time.Time{}
 }
@@ -665,7 +667,19 @@ func (s *Service) Dashboard(ctx context.Context, ws string, force bool) (View, e
 		return View{}, err
 	}
 
-	d, dur, rerr := s.read(ctx, cfg, func(r Reader, c context.Context) (any, error) { return r.Dashboard(c) })
+	st.mu.Lock()
+	known := st.config
+	st.mu.Unlock()
+	if known != nil && (force || now.Sub(known.at) >= configHold) {
+		known = nil
+	}
+	d, dur, rerr := s.read(ctx, cfg, func(r Reader, c context.Context) (any, error) {
+		if x, ok := r.(cisco); ok {
+			x.known = known
+			return x.Dashboard(c)
+		}
+		return r.Dashboard(c)
+	})
 	end := s.now()
 	s.releaseDevice(dev, end)
 	if rerr == nil && dev != nil {
@@ -693,6 +707,10 @@ func (s *Service) Dashboard(ctx context.Context, ws string, force bool) (View, e
 		return s.view(cfg, st, end, false, false), nil
 	}
 	dash := d.(Dashboard)
+	if dash.config != nil {
+		dash.config.at = end
+		st.config, dash.config = dash.config, nil
+	}
 	st.last, st.lastAt, st.lastDur, st.lastErr = &dash, end, dur, ""
 	return s.view(cfg, st, end, false, false), nil
 }
