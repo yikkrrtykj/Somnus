@@ -3,6 +3,7 @@ package snmp
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -190,6 +191,10 @@ type Collector struct {
 	// Hardware also reads temperatures, fans, supplies and PoE with the
 	// ENTITY tables, now and then (hardwareEvery).
 	Hardware bool
+	// Seats are the ifIndexes of the seat ports of this switch, and VLANs
+	// the configured player VLANs: a Cisco switch that places nobody on
+	// them is read VLAN by VLAN (fdb_vlan.go).
+	Seats, VLANs []int
 	// Serial also reads the serial of a firewall whose vendor has it in an
 	// object of its own (one request a run).
 	Serial bool
@@ -843,8 +848,40 @@ func (c Collector) cdp(ctx context.Context, s *Session, r *Report) {
 // fdb reads learned entries: Q-BRIDGE first, BRIDGE when Q-BRIDGE is
 // empty. Only status learned(3) entries count; bridge ports are mapped to
 // ifIndex through dot1dBasePortIfIndex (unmapped ports are parse errors,
-// never guessed).
+// never guessed). The seats' VLANs are read after it where it takes that.
 func (c Collector) fdb(ctx context.Context, s *Session, r *Report) {
+	known := len(c.Seats) > 0 && held(c.Memo.noPlainFDB, r.SystemAt, bridgeHold)
+	if known {
+		r.Sections[CapFDB] = Section{Status: SectionEmpty}
+	} else {
+		c.plainFDB(ctx, s, r)
+	}
+	plain, rows := r.Sections[CapFDB], len(r.FDB)
+	qbridge := slices.ContainsFunc(r.FDB, func(e FDBEntry) bool { return e.FDBID > 0 })
+	if plain.Status == SectionTimeout || plain.Status == SectionTruncated || ctx.Err() != nil || s.budget() != nil || !c.needsVLANs(r, qbridge) {
+		return
+	}
+	answered, err := c.vlanFDB(ctx, s, r)
+	switch {
+	case err != nil && !qbridge:
+		r.Sections[CapFDB] = failedSection(err, len(r.FDB))
+	case answered && rows == 0:
+		// What the switch says without a VLAN (nothing, or that it cannot)
+		// is not about the seats.
+		if !known && len(r.FDB) > 0 {
+			c.Memo.noPlainFDB = r.SystemAt
+		}
+		r.Sections[CapFDB] = Section{Status: SectionEmpty}
+		if len(r.FDB) > 0 {
+			r.Sections[CapFDB] = Section{Status: SectionComplete, Rows: len(r.FDB)}
+		}
+	case answered:
+		plain.Rows = len(r.FDB)
+		r.Sections[CapFDB] = plain
+	}
+}
+
+func (c Collector) plainFDB(ctx context.Context, s *Session, r *Report) {
 	m := c.Memo
 	known := held(m.bridge.at, r.SystemAt, bridgeHold)
 	if !known {

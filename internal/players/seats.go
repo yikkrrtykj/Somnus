@@ -266,7 +266,9 @@ func BuildWithDiscovery(ctx context.Context, ws string, c Config, disc DiscoverR
 			se.Status, se.Reasons = StatusDuplicateMAC, append(se.Reasons, "mac_bound_to_several_entries")
 		case se.Position == PositionConflict:
 			se.Status = StatusPositionConflict
-		case se.Status == StatusOnline && (se.Position == PositionSuspected || se.Position == PositionUnknown):
+		case se.Status == StatusOnline && se.Source != "static" && (se.Position == PositionSuspected || se.Position == PositionUnknown):
+			// An address typed for the seat needs no proof of where its MAC
+			// is: it is typed when the seat is not found by itself.
 			se.Status = StatusDiscoveredUnconfirmed
 		}
 	}
