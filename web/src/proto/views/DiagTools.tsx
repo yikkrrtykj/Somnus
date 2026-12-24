@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Play, RefreshCw, Square } from "lucide-react";
 import { ErrorText } from "@/components/ErrorText";
+import { NumberBox } from "@/components/NumberBox";
 import { ApiError } from "@/lib/api";
 import { roleFor, useSession } from "@/lib/session";
 import { dhcpCooldownUntil, secondsLeft } from "@/lib/cooldown";
@@ -694,11 +695,11 @@ export function IPerfPanel({ ws }: { ws?: string }) {
           </label>
           <label className="flex flex-col gap-0.5 text-slate-400">
             {t("live.iperf.duration", { min: lim.min_duration ?? 3, max: lim.max_duration ?? 30 })}
-            <input type="number" className={cn(sel, "w-16")} min={lim.min_duration ?? 3} max={lim.max_duration ?? 30} value={duration} onChange={(e) => setDuration(Number(e.target.value))} data-testid="iperf-duration" disabled={running} />
+            <NumberBox className={cn(sel, "w-16")} range={[lim.min_duration ?? 3, lim.max_duration ?? 30]} value={duration ? String(duration) : ""} onChange={(v) => setDuration(Number(v))} data-testid="iperf-duration" disabled={running} />
           </label>
           <label className="flex flex-col gap-0.5 text-slate-400">
             {t("live.iperf.parallel", { min: lim.min_parallel ?? 1, max: lim.max_parallel ?? 20 })}
-            <input type="number" className={cn(sel, "w-16")} min={lim.min_parallel ?? 1} max={lim.max_parallel ?? 20} value={parallel} onChange={(e) => setParallel(Number(e.target.value))} data-testid="iperf-parallel" disabled={running} />
+            <NumberBox className={cn(sel, "w-16")} range={[lim.min_parallel ?? 1, lim.max_parallel ?? 20]} value={parallel ? String(parallel) : ""} onChange={(v) => setParallel(Number(v))} data-testid="iperf-parallel" disabled={running} />
           </label>
           <label className="flex flex-col gap-0.5 text-slate-400">
             {t("live.iperf.direction")}

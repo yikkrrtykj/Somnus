@@ -21,6 +21,7 @@ import (
 	"io"
 	"net/netip"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -80,6 +81,10 @@ type ISPFile struct {
 	WANKeywords []string       `json:"wan_keywords"`
 	Lines       []ISPLineFile  `json:"lines"`
 	Capacity    []CapacityFile `json:"capacity"`
+	// HiddenInterfaces are the WAN interfaces the operator took off the
+	// configuration page: it does not offer them as lines again. Discovery
+	// goes on as before.
+	HiddenInterfaces []string `json:"hidden_interfaces,omitempty"`
 	// DiscoveryMaxAge is how long a discovered inventory stays current
 	// without a complete discovery run (default 30m).
 	DiscoveryMaxAge config.Duration `json:"discovery_max_age,omitempty"`
@@ -144,7 +149,8 @@ type TunnelFile struct {
 // VLANFile is one business VLAN SVI (V1 traffic.business_vlans).
 type VLANFile struct {
 	Name string `json:"name"`
-	// Purpose: player, production, media, server, ob or other.
+	// Purpose: player, production, media, server, ob, staff, lops (the
+	// league operations) or other.
 	Purpose string `json:"purpose"`
 	Target  string `json:"target"`
 	VLAN    int    `json:"vlan"`
@@ -239,7 +245,7 @@ var icmpJobs = func() map[string]bool {
 	return m
 }()
 
-var vlanPurposes = map[string]bool{"player": true, "production": true, "media": true, "server": true, "ob": true, "other": true}
+var vlanPurposes = map[string]bool{"player": true, "production": true, "media": true, "server": true, "ob": true, "staff": true, "lops": true, "other": true}
 
 var interfacePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._/-]{0,62}$`)
 
@@ -492,6 +498,9 @@ func Validate(w WorkspaceFile) (Config, error) {
 		v.Target = target
 		c.VLANs = append(c.VLANs, VLAN{ID: "svi:" + key, Interface: fmt.Sprintf("Vlan%d", v.VLAN), VLANFile: v})
 	}
+	// Every page shows them in this order; the configuration page keeps the
+	// one they were filled in.
+	sort.SliceStable(c.VLANs, func(i, j int) bool { return c.VLANs[i].VLAN < c.VLANs[j].VLAN })
 	if len(w.Gateways) > MaxGateways || len(w.Resources) > MaxResources {
 		return c, errors.New("too many gateways or resources")
 	}
@@ -616,6 +625,9 @@ func (c *Config) validateISP(f ISPFile) error {
 	}
 	if len(isp.WANKeywords) == 0 {
 		isp.WANKeywords = DefaultWANKeywords
+	}
+	if len(f.HiddenInterfaces) > maxWANInterfaces || slices.ContainsFunc(f.HiddenInterfaces, func(n string) bool { return !validName(n) }) {
+		return errors.New("isp hidden_interfaces must be interface names")
 	}
 	if len(f.Lines) > MaxISPLines {
 		return fmt.Errorf("at most %d manual ISP lines", MaxISPLines)

@@ -98,6 +98,7 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 文件按 Workspace 给出以下内容：ISP 线路、HA 单元、Remote OB / 业务 VLAN 条目、网关、资源目标、`icmp` 和 `wireless`。约束如下：
 - 未知字段拒绝，文件上限 1 MiB。
 - 数量上限：ISP 16 条，隧道 8 条，业务 VLAN 32 个，单元 16，网关与资源各 256。
+- 业务 VLAN 用途：`player`、`production`、`media`、`server`、`ob`、`staff`（工作人员）、`lops`（赛事）、`other`；页面都按 VLAN 编号从小到大显示，与填写顺序无关。
 - 只对 active Workspace 生效。
 - `icmp`：`loss_pct`（0–100]、`rtt_ms`（0–60000]，对应 V1 的 `BIGSCREEN_PING_QUALITY_LOSS_PCT` / `_RTT_MS`；V1 `.env.example` 为 5 / 50。未配置时质量为 Unknown，从不假定阈值。`intervals` 可覆盖 V1 的 job 间隔（ISP 1 s、AP 5 s、其他 2 s），整秒 1 s–1 m。
 - `wireless`：控制器（unifi job 的 `instance`）、1–16 个站点、1–32 个 AP 网段（IPv4，/8 或更长，主机位为 0）为必填。一个（控制器，站点）只属于一个 Workspace；冲突时两边都为 `scope_conflict`。
@@ -122,6 +123,7 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 - 已经写出的条目优先，键仍是 `<job>|<address>`：同一设备不会 Ping 两次。
 - `kind=peer` 是隧道对端（Remote OB 页面填的“对端 IP”），自动进入 Ping 目标，不算关键网关。早先导入的 `kind=remote` 仍由自定义 Ping 测量，不自动补。只写在 Ping 目标里的服务器（`infra-srv-ping`）同样进入 `gateways`。打印机、外网 DNS 等在 Ping 页添加。
 - 只有一个地址的防火墙：`ha_mode` 为 `none`，填 VIP，不用填成员。
+- 外网线路的配置改动按每台防火墙最近一次完整读取的接口、地址和默认路由立即重算，不等下一次读取，也不为此多读防火墙；监控重启后等第一次读取。`isp.hidden_interfaces` 是在配置页删掉、不再自动列出的外网口，只影响配置页，不影响自动发现。2.1 及更早版本不认这个字段。
 - 和它互不相干的其他防火墙，每台是 `infra.gateways` 里一条 `kind` 为 `firewall_vip` 的记录（页面“其他防火墙”，只填名称和地址），同时进入采集目标（`ifmib`、`wan`）和 `discovery_targets`：照样 Ping、告警、找外网线路。主备判断只看 `infra.firewall` 那一对。
 - 自动补的防火墙和 ISP 网关，从来没有回过 Ping 的不算不通：状态为 `unknown`，原因 `never_answered`，不计入健康汇总，不告警，页面写“不回 Ping”。回过一次后再断，照常不通和告警；回过的记在数据目录的 `ping_answered.json`，重启和重新应用后仍有效（`internal/infra/answered.go`）。配置里写出的条目不受影响。
 - 飞书确认删除一台交换机时，它的 Ping 目标一起删除。

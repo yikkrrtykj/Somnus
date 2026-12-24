@@ -682,11 +682,16 @@ func TestCloseout2WirelessLifecycleAndLabelGate(t *testing.T) {
 		t.Fatalf("workspace removal did not revoke file: %v", got)
 	}
 
-	// Restart recovery with expired file (> 1h mtime) and failing controller -> file emptied on first refresh.
-	if _, err := dir.Publish("ws-rec", APTargetSet{Targets: []APTarget{{MAC: "aa:bb:cc:00:00:22", IP: "10.20.0.22"}}}); err != nil {
+	// A restart while the controller cannot be read: the APs of the last good
+	// read are pinged on, by name, however long ago that was.
+	last := APTargetSet{Targets: []APTarget{{MAC: "aa:bb:cc:00:00:22", IP: "10.20.0.22", Name: "AP-22"}}}
+	if _, err := dir.Publish("ws-rec", last); err != nil {
 		t.Fatal(err)
 	}
-	oldMod := now.Add(-2 * time.Hour)
+	if err := dir.Keep("ws-rec", last); err != nil {
+		t.Fatal(err)
+	}
+	oldMod := now.Add(-72 * time.Hour)
 	if err := os.Chtimes(dir.Path("ws-rec"), oldMod, oldMod); err != nil {
 		t.Fatal(err)
 	}
@@ -698,11 +703,73 @@ func TestCloseout2WirelessLifecycleAndLabelGate(t *testing.T) {
 		Now:        func() time.Time { return now },
 	})
 	rtRec.Apply(Plan{Workspaces: []Config{{WorkspaceID: "ws-rec", Wireless: closeoutWL(true, true)}}})
-	if err := rtRec.Refresh(context.Background(), "ws-rec"); err != nil {
+	for range 3 {
+		if err := rtRec.Refresh(context.Background(), "ws-rec"); err != nil {
+			t.Fatal(err)
+		}
+		if got := readFileSDTargets(t, dir.Path("ws-rec")); len(got) != 1 {
+			t.Fatalf("the APs are not pinged any more: %v", got)
+		}
+		v, ok := rtRec.Get("ws-rec", true)
+		if aps := v.Snapshot.PublishedAPs(); !ok || len(aps) != 1 || aps[0].Name != "AP-22" || v.Snapshot.Wireless.Targets.State != "stale" {
+			t.Fatalf("held list: %+v", v.Snapshot.Wireless.Targets)
+		}
+		now = now.Add(5 * time.Hour)
+	}
+}
+
+// The controller is away for hours: its APs stay, and so does the verdict
+// that it is down. What it says when it is back replaces them at once.
+func TestAPsStayWhileTheControllerIsAway(t *testing.T) {
+	dir, err := OpenTargetDir(t.TempDir())
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := readFileSDTargets(t, dir.Path("ws-rec")); len(got) != 0 {
-		t.Fatalf("expired file after restart not emptied: %v", got)
+	now := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	var series []Series
+	open := func() *Runtime {
+		rt := NewRuntime(Options{Reader: &fakeReader{}, Store: &memStore{inv: map[string]Inventory{}}, Attributor: &autoAttributor{}, TargetDir: &dir,
+			Now: func() time.Time { return now }, Controller: func(string) []Series { return series }})
+		cfg := closeoutWL(true, true)
+		cfg.Direct, cfg.Workspace, cfg.Controller = true, "ws-a", "192.0.2.5"
+		rt.Apply(Plan{Workspaces: []Config{{WorkspaceID: "ws-a", Wireless: cfg}}})
+		return rt
+	}
+	rt := open()
+	seen := func() string {
+		t.Helper()
+		if err := rt.Refresh(context.Background(), "ws-a"); err != nil {
+			t.Fatal(err)
+		}
+		v, _ := rt.Get("ws-a", true)
+		out := []string{v.Freshness, v.Snapshot.Wireless.Controller.Scrape}
+		for _, p := range v.Snapshot.PublishedAPs() {
+			out = append(out, p.Name+"="+p.IP)
+		}
+		return strings.Join(out, " ")
+	}
+	read := func(aps ...ControllerAP) { series = ControllerSeries("192.0.2.5", aps, "", now) }
+	one, two := ControllerAP{MAC: "aa:bb:cc:00:00:01", IP: "10.20.0.1", Name: "AP-1", Site: "default", Online: true}, ControllerAP{MAC: "aa:bb:cc:00:00:02", IP: "10.20.0.2", Name: "AP-2", Site: "default", Online: true}
+	read(one, two)
+	if got := seen(); got != "fresh up AP-1=10.20.0.1 AP-2=10.20.0.2" {
+		t.Fatal(got)
+	}
+	for h := range 6 {
+		if h == 3 {
+			rt = open() // a restart meanwhile
+		}
+		now = now.Add(time.Hour)
+		series = ControllerSeries("192.0.2.5", nil, "connect", now)
+		if got := seen(); got != "fresh down AP-1=10.20.0.1 AP-2=10.20.0.2" {
+			t.Fatalf("after %d hours: %s", h+1, got)
+		}
+	}
+	// One has another address now, the other was taken away.
+	one.IP = "10.20.0.9"
+	now = now.Add(time.Minute)
+	read(one)
+	if got := seen(); got != "fresh up AP-1=10.20.0.9" {
+		t.Fatal(got)
 	}
 }
 

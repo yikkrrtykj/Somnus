@@ -169,10 +169,16 @@ type wsState struct {
 	running atomic.Bool
 
 	// owned by the refresh (under run)
-	inv          Inventory
+	inv Inventory
+	// reads is the newest complete WAN report of each target, and readsGen
+	// the configuration its lines were worked out for: a line written down
+	// between two reads of the firewall is found in the last one.
+	reads        map[string]WANReport
+	readsGen     int64
 	loaded       bool
 	aps          APTargetSet
 	apsLoaded    bool
+	apsKept      string // apNames of the list last stored (TargetDir.Keep)
 	apCandidates []string
 	prevActive   string
 	lastGen      int64
@@ -366,7 +372,7 @@ func (r *Runtime) Apply(p Plan) {
 		keep[c.WorkspaceID] = true
 		st := r.ws[c.WorkspaceID]
 		if st == nil {
-			st = &wsState{pending: map[string]WANReport{}, lastSuccess: map[string]string{}, dropped: map[string]int64{}, cache: map[string]*domainData{}}
+			st = &wsState{pending: map[string]WANReport{}, reads: map[string]WANReport{}, lastSuccess: map[string]string{}, dropped: map[string]int64{}, cache: map[string]*domainData{}}
 			r.ws[c.WorkspaceID] = st
 		}
 		d := configDigest(c)
@@ -943,12 +949,7 @@ func (r *Runtime) refresh(ctx context.Context, ws string, st *wsState) error {
 		if r.o.TargetDir != nil {
 			wlConf := cfg.Wireless.Enabled && r.wirelessConflict(cfg.Wireless)
 			if cfg.Wireless.CanPublish() && !wlConf {
-				if set, ok := r.o.TargetDir.Recover(ws, now); ok {
-					if set.State == "expired" && len(set.Targets) > 0 {
-						set.Targets = []APTarget{}
-						set.Generation++
-						r.retireIfCurrent(ws, st, gen, "expired", false)
-					}
+				if set, ok := r.o.TargetDir.Recover(ws); ok {
 					st.aps = set
 				}
 			} else if r.o.TargetDir.Exists(ws) {
@@ -996,6 +997,17 @@ func (r *Runtime) refresh(ctx context.Context, ws string, st *wsState) error {
 		var ok bool
 		if inv, ok = ApplyDiscovery(inv, d); !ok {
 			st.drop("not_newer_than_last_attempt")
+		} else if rep.Complete && rep.Error == "" {
+			st.reads[t] = rep
+		}
+	}
+	if st.readsGen != gen {
+		for t, rep := range st.reads {
+			if !wantsWAN(cfg, t) {
+				delete(st.reads, t)
+				continue
+			}
+			inv = rediscover(inv, rep, cfg)
 		}
 	}
 	resolved := map[string]Seg{}
@@ -1045,6 +1057,8 @@ func (r *Runtime) refresh(ctx context.Context, ws string, st *wsState) error {
 		requeue()
 		st.loaded = false
 		inv = st.inv
+	} else {
+		st.readsGen = gen
 	}
 	// Bindings of the subjects of this inventory, then target scopes.
 	preAddrs = uniqueStrings(append(TargetAddresses(cfg, inv, st.aps), st.apCandidates...))
@@ -1233,8 +1247,7 @@ func (r *Runtime) updateAPs(ws string, st *wsState, cfg Config, gen int64, inv I
 	if wirelessDue {
 		next = BuildAPTargets(st.aps, f.Series["wireless"], f.Errors["wireless"], cfg.Wireless, exclude, now)
 	} else {
-		var changed bool
-		next, changed = FilterAPTargets(st.aps, cfg.Wireless, exclude)
+		next, _ = FilterAPTargets(st.aps, cfg.Wireless, exclude)
 		if next.Targets == nil {
 			next.Targets = []APTarget{}
 		}
@@ -1249,20 +1262,6 @@ func (r *Runtime) updateAPs(ws string, st *wsState, cfg Config, gen int64, inv I
 			if next.SourceError == "label_contract_unverified" {
 				next.SourceError = ""
 			}
-		}
-		if last := parseStamp(next.LastSuccess); !last.IsZero() && now.Sub(last) > APTargetMaxStale &&
-			(len(next.Targets) > 0 || next.State == "stale" || next.State == "held_mass_drop" || next.State == "current") {
-			next.State = "expired"
-			if !changed && len(next.Targets) > 0 {
-				next.Generation = st.aps.Generation + 1
-			}
-		}
-	}
-	if next.State == "expired" && len(next.Targets) > 0 {
-		// Expired: the published list is emptied (never current state).
-		next.Targets = []APTarget{}
-		if next.Generation == st.aps.Generation {
-			next.Generation = st.aps.Generation + 1
 		}
 	}
 	if !cfg.Wireless.LabelContractVerified {
@@ -1308,6 +1307,11 @@ func (r *Runtime) updateAPs(ws string, st *wsState, cfg Config, gen int64, inv I
 			prev.SourceError = "publish_failed"
 			st.aps = prev
 			return
+		}
+	}
+	if r.o.TargetDir != nil && next.State == "current" {
+		if key := apNames(next.Targets); key != st.apsKept && r.o.TargetDir.Keep(ws, next) == nil {
+			st.apsKept = key
 		}
 	}
 	st.aps = next

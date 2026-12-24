@@ -16,7 +16,9 @@ func TestFiberCardsSummaryAndDetails(t *testing.T) {
 			{Sensor: "Te1/1/5 Rx", DBm: -40, OK: true, Port: PortUp},
 			{Sensor: "Te1/1/6 Rx", OK: false},
 		}},
-		{Name: "edge", Address: "10.0.0.2", Failed: true},
+		{Name: "edge", Address: "10.0.0.2", Failed: true, Reason: "timeout"},
+		{Name: "new", Address: "10.0.0.3", Failed: true, Reason: "waiting"},
+		{Name: "old", Address: "10.0.0.4", Failed: true},
 	}
 	cards := FiberCards(devs, "zh-CN", "SG")
 	if len(cards) != 2 {
@@ -26,7 +28,7 @@ func TestFiberCardsSummaryAndDetails(t *testing.T) {
 	if title != "【SG】 光功率巡检" || cards[0]["header"].(map[string]any)["template"] != colorOrange {
 		t.Fatalf("summary header: %q %v", title, cards[0]["header"])
 	}
-	for _, want := range []string{"**检查设备：** 2 台", "已检查光功率：** 3 项", "未接线/无入光：** 2 项", "发现异常：** 2 项", "发现 2 项低于 -15 dBm", "未读取成功：1 台（edge (10.0.0.2)）"} {
+	for _, want := range []string{"**检查设备：** 4 台", "已检查光功率：** 3 项", "未接线/无入光：** 2 项", "发现异常：** 2 项", "发现 2 项低于 -15 dBm", "未读取成功：2 台（edge (10.0.0.2)：SNMP 无响应、old (10.0.0.4)：数据过期）", "等待首次读取：1 台（new (10.0.0.3)）"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("summary misses %q:\n%s", want, body)
 		}

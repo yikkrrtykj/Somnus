@@ -75,3 +75,44 @@ func TestConfigVLANLimit(t *testing.T) {
 		t.Fatal("33 VLANs accepted")
 	}
 }
+
+func TestConfigVLANPurposes(t *testing.T) {
+	vlan := func(purpose string) string {
+		return `"business_vlans":[{"name":"v","purpose":"` + purpose + `","target":"192.0.2.1","vlan":10}]`
+	}
+	for _, p := range []string{"player", "production", "media", "server", "ob", "staff", "lops", "other"} {
+		if _, err := parseWS(t, vlan(p)); err != nil {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	for _, p := range []string{"", "Staff", "guest"} {
+		if _, err := parseWS(t, vlan(p)); err == nil {
+			t.Errorf("%q accepted", p)
+		}
+	}
+}
+
+// The screen shows the VLANs by number, not in the order they were filled
+// in, whatever is wrong with one of them.
+func TestVLANsAreShownByNumber(t *testing.T) {
+	var rows []string
+	for _, n := range []int{5, 10, 100, 20} {
+		rows = append(rows, fmt.Sprintf(`{"name":"v%d","purpose":"other","target":"192.0.2.1","vlan":%d}`, n, n))
+	}
+	p, err := parseWS(t, `"business_vlans":[`+strings.Join(rows, ",")+`]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for _, fetchErr := range []string{"", "timeout"} {
+		// None is bound to a port: every one of them says why it has no data.
+		r := ComputeBC(DomainBusinessVLAN, vlanItems(p.Workspaces[0].VLANs), nil, fetchErr, Bindings{Active: true}, time.Minute, now, now)
+		var got []string
+		for _, it := range r.Items {
+			got = append(got, it.Interface)
+		}
+		if strings.Join(got, " ") != "Vlan5 Vlan10 Vlan20 Vlan100" {
+			t.Errorf("source error %q: %v", fetchErr, got)
+		}
+	}
+}

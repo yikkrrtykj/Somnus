@@ -634,9 +634,6 @@ func summarize(cfg Config, s *Snapshot, inv Inventory, f Fetched, b Bindings) Su
 					vu = clampValid(vu, u.At.Add(apInfoAge))
 				}
 			}
-			if ls := parseStamp(s.Wireless.Targets.LastSuccess); !ls.IsZero() {
-				vu = clampValid(vu, ls.Add(APTargetMaxStale))
-			}
 			if s.Wireless.State == "scope_conflict" {
 				vu = clampValid(vu, t)
 			}
@@ -669,18 +666,16 @@ func summarize(cfg Config, s *Snapshot, inv Inventory, f Fetched, b Bindings) Su
 				okConfirmed++
 			}
 		}
-		if g, has := gw[l.Gateway]; has && l.Gateway != "" {
-			switch g.State {
-			case "up":
-				sum.ISPOnline++
-			case Degraded:
-				sum.ISPOnline++
-				faults++
-			case Down:
-				faults++
-				downLines++
-				sum.Anomalies = append(sum.Anomalies, "isp_gateway_down:"+l.ID)
-			}
+		switch l.Probe {
+		case "up":
+			sum.ISPOnline++
+		case Degraded:
+			sum.ISPOnline++
+			faults++
+		case Down:
+			faults++
+			downLines++
+			sum.Anomalies = append(sum.Anomalies, "isp_gateway_down:"+l.ID)
 		}
 	}
 	sum.ISPTotal = relevant
@@ -941,7 +936,8 @@ func resourceState(rs []DeviceResources) string {
 }
 
 // annotateLineProbes sets each WAN line's gateway probe state (VB-03): the
-// isp_gateway result on the line's gateway address, "none" without one.
+// isp_gateway result on the line's gateway address, "none" without one. A
+// gateway that does not tell leaves it to the interface: down is down.
 func annotateLineProbes(s *Snapshot) {
 	gw := map[string]string{}
 	for _, g := range s.Gateways {
@@ -954,6 +950,9 @@ func annotateLineProbes(s *Snapshot) {
 		l.Probe = "none"
 		if st, ok := gw[l.Gateway]; ok && l.Gateway != "" {
 			l.Probe = st
+		}
+		if l.Port == Down && (l.Probe == "none" || l.Probe == Unknown) {
+			l.Probe = Down
 		}
 	}
 }

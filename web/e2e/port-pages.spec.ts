@@ -128,6 +128,7 @@ test("the page of a switch: ports with errors first, its hardware and the way to
     await expect(first).toHaveAttribute("data-port", "GigabitEthernet1/0/12");
     await expect(first).toContainText("1,264");
     await expect(page.getByTestId("device-hardware")).toContainText("41 °C");
+    await expect(page.getByTestId("device-hardware")).not.toContainText("°C /");
     await expect(page.getByTestId("device-hardware").locator('[data-state="failed"]')).toHaveText(/Fan 2.*故障/);
     await expect(page.getByTestId("device-port").filter({ hasText: "AP-OB" })).toContainText("11.8 W");
     // The tables scroll in themselves; the page never runs off to the side.

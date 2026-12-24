@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { changes, followCore, linesWithoutBandwidth, overridden, pageOf, pageOfCheck, problems, secretSet, setFirewall, setStage, setTunnelRows, setVLANs, stageOf, stopped, tunnelRows, withPlayers, withSecrets, type Words } from "../src/pages/configModel";
-import { serverRows, setFirewallVIP, setLineRows, setServerRows, setSwitches } from "../src/pages/devices";
+import { foundLines, hideFound, lineRows, serverRows, setFirewallVIP, setLineRows, setLineSearch, setServerRows, setSwitches } from "../src/pages/devices";
 import { CATEGORIES, categoriesOn } from "../src/pages/feishu";
 import { getAt, merge3, same, setAt, type Obj } from "../src/pages/json";
 
@@ -204,4 +204,34 @@ test("a line without a bandwidth is named: it never alerts when it is full", () 
   expect(linesWithoutBandwidth(b)).toEqual({ names: ["unicom"], found: false });
   const all = getAt(b, ["infra", "isp", "capacity"]) as Obj[];
   expect(linesWithoutBandwidth(set(b, ["infra", "isp", "capacity"], [...all, { isp: "*", down_mbps: 1000, source: "manual" }]))).toEqual(none);
+});
+
+// The interfaces as a firewall on site reports them.
+test("the WAN interfaces of the firewall are offered as lines until they are written down", () => {
+  const found = [
+    { name: "vswitchif1" },
+    { name: "MGT0", alias: "isp-mgt", address: "10.0.1.1" },
+    { name: "HA0", alias: "wan" },
+    { name: "ethernet0/0", alias: "telcom-100M", address: "198.51.100.234" },
+    { name: "ethernet0/1", alias: "taiwan-office" },
+    { name: "ethernet0/2", alias: "unicom-100M", address: "203.0.113.60" },
+    { name: "ethernet0/3", alias: "LAN unicom hall" },
+    { name: "ethernet0/4", alias: "telcom-1000M" },
+    { name: "ethernet0/5", alias: "WAN2 backup", address: "10.64.3.7" },
+    { name: "ethernet0/6", alias: "wan uplink", address: "10.0.0.254" },
+    { name: "ethernet0/7", alias: "telcom-1000M" },
+  ];
+  const names = (b: Obj, on = new Map<string, string | undefined>()) => foundLines(b, found, on).map((r) => `${r.name}@${r.interface}`);
+  const b = onSite();
+  expect(names(b)).toEqual(["telcom-100M@ethernet0/0", "unicom-100M@ethernet0/2", "telcom-1000M@ethernet0/4", "WAN2 backup@ethernet0/5", "ethernet0/7@ethernet0/7"]);
+  // Written down by description, by address, by interface, or bound there.
+  const written = setLineRows(b, [{ name: "telcom-100M" }, { name: "B", wan_ip: "203.0.113.60" }, { name: "C", interface: "ethernet0/5" }, { name: "D" }]);
+  expect(names(written, new Map([["d", "ethernet0/4"]]))).toEqual(["telcom-1000M@ethernet0/7"]);
+  // Taken off the page, and switched off.
+  expect(names(hideFound(written, ["ethernet0/4", "ethernet0/7"]))).toEqual([]);
+  expect(names(setLineSearch(b, false))).toEqual([]);
+  expect(names({})).toEqual([]);
+  // Words of one's own.
+  expect(names(set(b, ["infra", "isp", "wan_keywords"], ["office"]))).toEqual(["taiwan-office@ethernet0/1"]);
+  expect(lineRows(b)).toEqual([]);
 });
