@@ -19,7 +19,7 @@ Deterministic, no inputs. Reserved addresses only. Scenarios:
     reboots at 11:00 (counter and sysUpTime restart) and misses polls
     11:20-11:29;
   - 192.0.2.86 ifIndex 9 is one port of one switch that is called "office"
-    until 10:29 and "core-1" from 10:30.
+    until 10:29:30 and "core-1" from 10:30 (10:00-11:00 only).
 """
 import datetime
 
@@ -76,7 +76,7 @@ series("sysUpTime", up, [(t, (t - T0) * 100 + 5_000_000) for t in range(T0, REUS
        + [(t, (t - REUSE) * 100) for t in range(REUSE + 180, reboot, STEP)]
        + [(t, (t - reboot) * 100) for t in range(reboot, END, STEP) if not gap[0] <= t < gap[1]])
 
-named = counter(3000, T0, END, base=7_000)
+named = [(t, 7_000 + (t - T0) * 3000) for t in range(REUSE, REUSE + 3600 + 1, 30)]  # read every 30 s, like a site
 for name, pts in (("office", [p for p in named if p[0] < REUSE + 1800]), ("core-1", [p for p in named if p[0] >= REUSE + 1800])):
     port = {"target_ip": "192.0.2.86", "ifIndex": "9", "job": "infra-switch-ifmib", "instance": name, "display_name": name}
     series("ifHCInOctets", port, pts)

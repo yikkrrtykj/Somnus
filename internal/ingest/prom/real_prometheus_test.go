@@ -272,7 +272,7 @@ func TestRealPrometheusRenamedTarget(t *testing.T) {
 	viewer := e.user(t, "viewer-new", auth.RoleViewer, "ws-new")
 	for _, tpl := range []string{"switch_port_history", "switch_port_traffic", "switch_port_health"} {
 		for _, end := range []time.Time{renamed.Add(time.Minute), renamed.Add(3 * time.Minute), renamed.Add(30 * time.Minute)} {
-			r, err := e.svc.Query(ctx, viewer, "ws-new", Request{Template: tpl, PortID: "core-p9", Start: renamed.Add(-30 * time.Minute), End: end, Step: time.Minute})
+			r, err := e.svc.Query(ctx, viewer, "ws-new", Request{Template: tpl, PortID: "core-p9", Start: renamed.Add(-20 * time.Minute), End: end, Step: time.Minute})
 			if err != nil || len(r.Errors) != 0 {
 				t.Fatalf("%s until %s: %v %v", tpl, timefmt.Format(end), err, r)
 			}
@@ -280,7 +280,7 @@ func TestRealPrometheusRenamedTarget(t *testing.T) {
 				if s.Name != "in" && s.Name != "in_errors" && s.Name != "status" && s.Name != "oper_status" || tpl == "switch_port_health" && s.Name == "in_errors" {
 					continue
 				}
-				if want := int(end.Sub(renamed)/time.Minute) + 31; len(s.Points) != want && !(s.Name == "in" && len(s.Points) == want-1) {
+				if want := int(end.Sub(renamed)/time.Minute) + 21; len(s.Points) != want && !(s.Name == "in" && len(s.Points) == want-1) {
 					// A rate over one minute needs two samples of one
 					// name: it may miss the minute of the rename itself.
 					t.Errorf("%s %s until %s: %d points, want %d", tpl, s.Name, timefmt.Format(end), len(s.Points), want)
