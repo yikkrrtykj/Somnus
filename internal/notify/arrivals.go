@@ -431,7 +431,8 @@ func arrivalCard(m Message, t map[string]string) (title string, lines []string) 
 		if d.Address != "" {
 			lines = append(lines, "🌐 IP"+c+escape(d.Address))
 		}
-		if d.Model != "" {
+		// A new device keeps the line when its model is not known.
+		if d.Model != "" || !a.Renamed {
 			lines = append(lines, "🔧 "+t["arrival_model"]+c+escape(d.Model))
 		}
 		return t[kind], lines

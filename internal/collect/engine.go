@@ -96,6 +96,7 @@ type Engine struct {
 	portOper       map[string]devicePortOper           // ws|address -> port states of the last IF-MIB read
 	stacks         map[string]StackStatus              // ws|address -> latest StackWise read
 	optics         map[string]OpticsStatus             // ws|address -> latest optical power read
+	models         map[string]string                   // ws|address -> hardware model
 	hardware       map[string]HardwareStatus           // ws|address -> latest temperatures, fans, supplies and PoE
 	memos          map[string]*snmp.Memo               // ws|address -> what need not be read again
 	fdbLast        map[string]*fdbPorts                // ws|address -> last forwarding table (MAC flaps)
@@ -162,7 +163,7 @@ func NewEngine(d Deps) *Engine {
 		panic(err) // crypto/rand failure is unrecoverable
 	}
 	return &Engine{d: d, credKey: key, active: map[string]Workspace{}, plan: PlanStatus{State: "none"}, submitted: map[string]obsMemo{},
-		linkMemo: map[string]linkMemo{}, seatPorts: map[string]seatDevicePorts{}, portOper: map[string]devicePortOper{}, stacks: map[string]StackStatus{}, optics: map[string]OpticsStatus{}, hardware: map[string]HardwareStatus{},
+		linkMemo: map[string]linkMemo{}, seatPorts: map[string]seatDevicePorts{}, portOper: map[string]devicePortOper{}, stacks: map[string]StackStatus{}, optics: map[string]OpticsStatus{}, hardware: map[string]HardwareStatus{}, models: map[string]string{},
 		memos:   map[string]*snmp.Memo{},
 		fdbLast: map[string]*fdbPorts{}, fdbStreaks: map[string]map[fdbMacKey]*fdbStreak{}, ifNames: map[string]map[int]string{}, counters: map[string]int64{}, gaps: map[string]int64{},
 		verdicts: map[string]int64{}, qualities: map[string]int64{}, dispositions: map[string]int64{}}
@@ -286,6 +287,7 @@ func (e *Engine) forgetTargetLocked(ws, address string) {
 	delete(e.stacks, key)
 	delete(e.optics, key)
 	delete(e.hardware, key)
+	delete(e.models, key)
 	delete(e.memos, key)
 	e.d.Epochs.Forget(key)
 	e.d.FDB.Forget(ws, address)
@@ -531,17 +533,29 @@ func (e *Engine) runInventory(ctx context.Context, info sched.RunInfo, ws string
 	if err != nil {
 		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
 	}
+	defer func() { _ = s.Close() }()
+	r, out := e.readInventory(ctx, info, ws, t, caps, s)
+	// After the commit: a new device is in the inventory by now, and its
+	// card does not wait for this.
+	if out.Status == sched.StatusOK || out.Status == sched.StatusPartial {
+		if caps[snmp.CapEntity] || t.Kind == "firewall" || t.Kind == "router" {
+			e.recordModel(ws, t.Address.String(), snmp.LateModel(ctx, s, e.memo(ws, t), r))
+		}
+	}
+	return out
+}
+
+func (e *Engine) readInventory(ctx context.Context, info sched.RunInfo, ws string, t Target, caps map[string]bool, s *snmp.Session) (snmp.Report, sched.Outcome) {
 	r := snmp.Collector{MaxNeighbors: e.d.MaxNeighbors, Memo: e.memo(ws, t), Hardware: t.Kind == "switch"}.Collect(ctx, s, caps)
-	_ = s.Close()
 	e.hook("network_done")
 	out := outcomeOf(r)
 	if !r.SystemOK {
-		return out
+		return r, out
 	}
 	sub, end, ok := e.commit(ctx, info)
 	if !ok {
 		out.Status, out.ErrorCategory = sched.StatusCanceled, "commit_refused"
-		return out
+		return r, out
 	}
 	defer end()
 	address := t.Address.String()
@@ -549,6 +563,7 @@ func (e *Engine) runInventory(ctx context.Context, info sched.RunInfo, ws string
 	e.rememberIfNames(ws, address, r)
 	e.recordOptics(ws, address, r)
 	e.recordHardware(ws, address, r)
+	e.recordModel(ws, address, r.Model)
 	e.seedEpoch(sub, ws, address)
 	// B2-R03: the WAN evidence is handed over only after this run's
 	// identity intake decided (accepted, isolated, late or failed), so a
@@ -582,7 +597,7 @@ func (e *Engine) runInventory(ctx context.Context, info sched.RunInfo, ws string
 			e.count(e.counters, "refresh_errors", 1)
 			out.Status, out.ErrorCategory = sched.StatusError, "intake"
 			wan(false, "intake_error")
-			return out
+			return r, out
 		}
 		switch rr.Status {
 		case inventory.RefreshApplied:
@@ -592,11 +607,11 @@ func (e *Engine) runInventory(ctx context.Context, info sched.RunInfo, ws string
 				e.updateSeatPorts(sub, ws, address, r)
 			}
 			e.submitNeighbors(sub, ws, memo.device, t, r)
-			return out
+			return r, out
 		case inventory.RefreshLate:
 			e.count(e.counters, "refresh_late", 1)
 			wan(false, "identity_late")
-			return out
+			return r, out
 		}
 		e.count(e.refreshStale(), rr.Reason, 1)
 		e.mu.Lock()
@@ -611,7 +626,7 @@ func (e *Engine) runInventory(ctx context.Context, info sched.RunInfo, ws string
 		if err == nil && state == memo.isolation {
 			e.count(e.counters, "intake_unchanged_suppressed", 1)
 			wan(false, "identity_isolated")
-			return out
+			return r, out
 		}
 		if err != nil {
 			e.count(e.counters, "isolation_check_errors", 1)
@@ -629,7 +644,7 @@ func (e *Engine) runInventory(ctx context.Context, info sched.RunInfo, ws string
 		e.count(e.counters, "intake_errors", 1)
 		out.Status, out.ErrorCategory = sched.StatusError, "intake"
 		wan(false, "intake_error")
-		return out
+		return r, out
 	}
 	e.count(e.qualities, conv.Envelope.Quality, 1)
 	e.count(e.dispositions, res.Ingest.Disposition, 1)
@@ -660,13 +675,13 @@ func (e *Engine) runInventory(ctx context.Context, info sched.RunInfo, ws string
 		// Review, rejected or late: the device's current state is not this
 		// observation, so neither are its neighbours.
 		e.count(e.gaps, "device_unresolved", 1)
-		return out
+		return r, out
 	}
 	if caps[snmp.CapIfMIB] {
 		e.updateSeatPorts(sub, ws, address, r)
 	}
 	e.submitNeighbors(sub, ws, device, t, r)
-	return out
+	return r, out
 }
 
 // refreshStale returns the counter map for refused refreshes (reasons are

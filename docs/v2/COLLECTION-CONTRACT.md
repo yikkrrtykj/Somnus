@@ -83,6 +83,7 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 
 **交换机负载**：每个 SNMP 请求都由交换机 CPU 处理，发给交换机自身的 Ping 也是，所以不变的内容不重复读。以下记忆按管理地址保存在内存里，身份、启动时间或接口数一变就全部作废：
 - ENTITY 表（含别名映射）：每轮只用一次 GET 核对 `entLastChangeTime` 和机箱序列号，有变化或满 1 h 才整表重读；没读全的不记。传感器表只读类型一列找出光功率传感器，随 ENTITY 一起重读；光功率读数仍每轮读。这两类表每个请求最多 10 行。
+- 设备型号（新设备上线卡片用，取值同 V1）：依次取 ENTITY 机箱型号（堆叠里不同型号用“ / ”连）、最顶层部件型号、`sysDescr`（山石、华为、H3C、思科 SMB）、`sysObjectID`（CISCO-PRODUCTS-MIB）。清单采集已读到 ENTITY 的不另外请求；没有的（防火墙不读 ENTITY、没有 `entLastChangeTime`、刚开机表还没起来）在提交之后单独读类型、型号、上级三列，每次开机只问一轮，最多 6 s，不推迟卡片。读不到留空，不补发。
 - 温度、风扇、电源（CISCO-ENVMON-MIB）和 PoE（POWER-ETHERNET-MIB，每口功率用 CISCO-POWER-ETHERNET-EXT-MIB）每 10 min 读一次，排在清单采集最后；有哪些部件、名称和告警温度 1 h 重读一次。48 口 PoE 交换机每次约 7 个请求，重读清单那次约 24 个。第一次读到的交换机不读，读不到就不显示。不读传感器大表（CISCO-ENTITY-SENSOR-MIB）里的温度。
 - 桥端口表 5 min 读一次；转发表里出现表中没有的端口时立即重读。只有 BRIDGE-MIB（没有 Q-BRIDGE）或只有 ipNetToMedia（没有 ipNetToPhysical）的设备，1 h 内不再问那张空表。
 - 每张表记住上次行数，最后一个请求只要剩下的行，不读到后面无关的表里。CPU 和内存的抓取（`cisco_resources`）每个请求 5 行。

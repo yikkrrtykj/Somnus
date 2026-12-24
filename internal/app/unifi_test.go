@@ -51,7 +51,7 @@ func (f *fakeUniFi) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if here, off := strings.CutSuffix(ip, " off"); off {
 				ip, state, seen = here, 0, seen-72000
 			}
-			out = append(out, fmt.Sprintf(`{"type":"uap","mac":"02:00:00:00:00:%02x","ip":%q,"name":%q,"adopted":true,"state":%d,"last_seen":%d,"num_sta":3}`, i+1, ip, name, state, seen))
+			out = append(out, fmt.Sprintf(`{"type":"uap","mac":"02:00:00:00:00:%02x","ip":%q,"name":%q,"model":"U6LR","adopted":true,"state":%d,"last_seen":%d,"num_sta":3}`, i+1, ip, name, state, seen))
 		}
 		_, _ = w.Write([]byte(`{"data":[` + strings.Join(out, ",") + `]}`))
 	default:
@@ -97,7 +97,7 @@ func TestUniFiFilledInOnThePageAlone(t *testing.T) {
 	})
 	v, _ := b.a.Infra.Get(blankWS, true)
 	wl := v.Snapshot.Wireless
-	if wl.State != "ready" || wl.Controller.Scrape != "up" || wl.Controller.APsReported != 2 || wl.Targets.Targets[0].Clients == nil || *wl.Targets.Targets[0].Clients != 3 || !*wl.Targets.Targets[0].Online {
+	if wl.State != "ready" || wl.Controller.Scrape != "up" || wl.Controller.APsReported != 2 || wl.Targets.Targets[0].Model != "U6LR" || wl.Targets.Targets[0].Clients == nil || *wl.Targets.Targets[0].Clients != 3 || !*wl.Targets.Targets[0].Online {
 		t.Fatalf("wireless %+v", wl)
 	}
 	if strings.Contains(string(v.Body), "UNIFI-PASSWORD") {

@@ -146,7 +146,10 @@ type Report struct {
 	Optics []OpticReading `json:"-"`
 	// Hardware is nil in a run that did not read it (see hardwareEvery);
 	// kept out of the encoded report like Optics.
-	Hardware     *Hardware      `json:"-"`
+	Hardware *Hardware `json:"-"`
+	// Model is the hardware model (model.go), "" when the agent names none;
+	// kept out of the encoded report like Optics.
+	Model        string         `json:"-"`
 	LLDP         []LLDPNeighbor `json:"lldp,omitempty"`
 	LocalChassis LLDPChassis    `json:"local_chassis"`
 	CDP          []CDPNeighbor  `json:"cdp,omitempty"`
@@ -238,6 +241,7 @@ func (c Collector) Collect(ctx context.Context, s *Session, caps map[string]bool
 	if c.Hardware && caps[CapEntity] && ctx.Err() == nil && s.budget() == nil {
 		c.hardware(ctx, s, &r)
 	}
+	r.Model = model(r)
 	return r
 }
 
