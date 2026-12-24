@@ -364,10 +364,10 @@ func computePort(sub PortSubject, bind Bindings, ts *targetSeries, rules RateRul
 	b := bind.Get(sub.Key)
 	seg, _ := b.SegmentAt(now)
 	m.Binding, m.IfIndex, m.Epoch = BindingBound, seg.IfIndex, seg.Epoch
-	if len(ts.up) != 1 {
-		return fail("source", "scrape_status_missing_or_duplicate")
+	if len(ts.up) == 0 {
+		return fail("source", "no_samples")
 	}
-	if len(ts.uptime) > 1 {
+	if len(ts.up) > 1 || len(ts.uptime) > 1 {
 		return fail("source", "duplicate_series")
 	}
 	indexes := segmentIndexes(b)

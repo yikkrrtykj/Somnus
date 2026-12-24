@@ -17,7 +17,9 @@ Deterministic, no inputs. Reserved addresses only. Scenarios:
     192.0.2.84 ifIndex 7 is the earlier holder's until 09:59 (counter near
     9e9), the later holder's from 10:03 (no sample 10:00-10:02), which
     reboots at 11:00 (counter and sysUpTime restart) and misses polls
-    11:20-11:29.
+    11:20-11:29;
+  - 192.0.2.86 ifIndex 9 is one port of one switch that is called "office"
+    until 10:29 and "core-1" from 10:30.
 """
 import datetime
 
@@ -73,6 +75,14 @@ up = {"target_ip": "192.0.2.84", "job": "infra-switch-snmp", "instance": "sw-84"
 series("sysUpTime", up, [(t, (t - T0) * 100 + 5_000_000) for t in range(T0, REUSE, STEP)]
        + [(t, (t - REUSE) * 100) for t in range(REUSE + 180, reboot, STEP)]
        + [(t, (t - reboot) * 100) for t in range(reboot, END, STEP) if not gap[0] <= t < gap[1]])
+
+named = counter(3000, T0, END, base=7_000)
+for name, pts in (("office", [p for p in named if p[0] < REUSE + 1800]), ("core-1", [p for p in named if p[0] >= REUSE + 1800])):
+    port = {"target_ip": "192.0.2.86", "ifIndex": "9", "job": "infra-switch-ifmib", "instance": name, "display_name": name}
+    series("ifHCInOctets", port, pts)
+    series("ifHCOutOctets", port, pts)
+    series("ifInErrors", port, [(t, 7) for t, _ in pts])
+    series("ifOperStatus", port, [(t, 1) for t, _ in pts])
 
 out = []
 for name in sorted({n for n, _ in lines}):

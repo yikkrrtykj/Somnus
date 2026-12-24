@@ -431,7 +431,11 @@ func (s *Service) execute(ctx context.Context, t Template, req Request, b Bindin
 			queried++
 			raw, err := s.client.QueryRange(ctx, promQL(t, e, s.labels, seg), first, last, req.Step)
 			if err == nil && len(raw) > 1 {
-				err = qerr("ambiguous", "%d series matched one binding; refusing to merge them", len(raw))
+				if one, ok := JoinPoints(raw, e.Format, t.exprHorizon(e, s.opts.LookbackDelta), req.Step); ok {
+					raw = []RawSeries{one}
+				} else {
+					err = qerr("ambiguous", "%d series matched one binding; refusing to merge them", len(raw))
+				}
 			}
 			if err == nil && len(raw) == 1 {
 				samples += len(raw[0].Samples)
@@ -563,10 +567,17 @@ func (s *Service) freshness(ctx context.Context, t Template, req Request, seg Se
 		switch {
 		case err != nil || len(raw) == 0:
 			p.err = err
-		case len(raw) > 1 || len(raw[0].Samples) != 1:
+		case len(bySource(raw)) > 1 || len(raw[0].Samples) != 1:
 			p.err = qerr("ambiguous", "freshness matched %d series", len(raw))
 		default:
-			p.at, p.found = time.UnixMilli(int64(math.Round(raw[0].Samples[0].V*1000))).UTC(), true
+			// More than one: the target was renamed within the lookback.
+			for _, r := range raw {
+				for _, x := range r.Samples {
+					if at := time.UnixMilli(int64(math.Round(x.V * 1000))).UTC(); at.After(p.at) {
+						p.at, p.found = at, true
+					}
+				}
+			}
 		}
 		probed[metric] = p
 		return p.at, p.found, p.err

@@ -115,10 +115,6 @@ func extractSNMPJobTargets(c Config) map[string][]snmpFileSDTarget {
 		add(WANJob, t.Target, t.Name)
 		add(WANUptimeJob, t.Target, t.Name)
 	}
-	for _, v := range c.VLANs {
-		add(PortJob, v.Target, v.Name)
-		add(UptimeJob, v.Target, v.Name)
-	}
 	// Every switch, not only the ones with a business VLAN: the topology
 	// shows the traffic of any port, and an uplink with errors is found on
 	// whichever switch it is (one walk of 12 columns every 30 s).
@@ -135,6 +131,13 @@ func extractSNMPJobTargets(c Config) map[string][]snmpFileSDTarget {
 		case "core", "distribution", "stage":
 			add(UptimeJob, g.Address, g.Name)
 		}
+	}
+	// Last: a switch goes by its own name. One that only a VLAN names is
+	// called by its address; the name of a VLAN is not the switch's, and
+	// changes with the list.
+	for _, v := range c.VLANs {
+		add(PortJob, v.Target, "")
+		add(UptimeJob, v.Target, "")
 	}
 
 	res := make(map[string][]snmpFileSDTarget, len(out))

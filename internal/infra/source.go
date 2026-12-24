@@ -93,8 +93,10 @@ func inSet(label string, values []string, ignoreCase bool) [3]string {
 
 func equal(label, value string) [3]string { return [3]string{label, "=", strconv.Quote(value)} }
 
-// convert turns raw Prometheus series into domain series.
+// convert turns raw Prometheus series into domain series. What a target
+// left behind under an earlier name is part of its series.
 func convert(raw []prom.RawSeries) []Series {
+	raw = prom.JoinRenames(raw)
 	out := make([]Series, 0, len(raw))
 	for _, r := range raw {
 		s := Series{Labels: r.Labels}
