@@ -18,6 +18,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
 )
 
 // The infra section as the pages write it from an empty draft: a firewall
@@ -46,6 +47,7 @@ func TestLineFilledInByNameIsFoundAndPinged(t *testing.T) {
 	}
 	cfg := config.Default()
 	cfg.DataDir = filepath.Join(dir, "data")
+	testutil.Database(t, cfg.DatabasePath())
 	cfg.Listen = "127.0.0.1:0"
 	cfg.PrometheusURL = prom.URL
 	cfg.InfraEnabled, cfg.InfraFile = true, write("infra.json", section(true, `{"name":"eth0"}`))

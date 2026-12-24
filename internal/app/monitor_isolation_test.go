@@ -13,6 +13,7 @@ import (
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
 )
 
 // A players section that one Workspace gets wrong must hold back only that
@@ -27,6 +28,7 @@ func TestMonitorPlanErrorStaysInItsWorkspace(t *testing.T) {
 	monitorFile := filepath.Join(dir, "monitor.json")
 	cfg := config.Default()
 	cfg.DataDir = filepath.Join(dir, "data")
+	testutil.Database(t, cfg.DatabasePath())
 	cfg.Listen = "127.0.0.1:0"
 	cfg.PrometheusURL = prom.URL
 	cfg.MonitorEnabled = true

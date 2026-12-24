@@ -80,9 +80,10 @@ func TestBuildSeatStatuses(t *testing.T) {
 		return Seat{}
 	}
 	want := map[[2]int]string{
-		{1, 1}: StatusOnline, {1, 2}: StatusDiscoveredUnconfirmed, {1, 3}: StatusPositionConflict, {1, 4}: StatusOffline,
+		// Typed by hand (static): shown although its MAC proves nothing.
+		{1, 1}: StatusOnline, {1, 2}: StatusOnline, {1, 3}: StatusPositionConflict, {1, 4}: StatusOffline,
 		{2, 1}: StatusLoss, {2, 2}: StatusLatency, {2, 3}: StatusStale, {2, 4}: StatusDuplicateIP,
-		{3, 1}: StatusDuplicateMAC, {3, 2}: StatusDuplicateMAC, {3, 3}: StatusDiscoveredUnconfirmed, {3, 4}: StatusDiscoveredUnconfirmed,
+		{3, 1}: StatusDuplicateMAC, {3, 2}: StatusDuplicateMAC, {3, 3}: StatusOnline, {3, 4}: StatusOnline,
 		{4, 1}: StatusStale, {4, 2}: StatusStale, {4, 3}: StatusNotConfigured, {5, 1}: StatusNotDiscovered,
 	}
 	for k, w := range want {

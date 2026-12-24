@@ -328,7 +328,7 @@ func (e *Engine) runSeatFDB(ctx context.Context, info sched.RunInfo, ws string, 
 	if err != nil {
 		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
 	}
-	r := snmp.Collector{MaxFDBRows: e.d.MaxFDBRows, Memo: e.memo(ws, t)}.Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapFDB: true})
+	r := snmp.Collector{MaxFDBRows: e.d.MaxFDBRows, Memo: e.memo(ws, t), Seats: idx, VLANs: t.PlayerVLANs}.Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapFDB: true})
 	var oper map[int]int
 	var links map[int]seatLink
 	if r.SystemOK {

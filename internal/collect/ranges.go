@@ -46,6 +46,8 @@ type Discovery struct {
 	Role           string
 	CredentialName string
 	Credential     snmp.Credentials
+	// PlayerVLANs: see Target.PlayerVLANs.
+	PlayerVLANs []int
 }
 
 // RoleOf is the role of a switch found at a.
@@ -60,7 +62,7 @@ func (d Discovery) RoleOf(a netip.Addr) string {
 func (d Discovery) Target(a netip.Addr) Target {
 	caps, _ := snmp.ParseCapabilities(SwitchCapabilities)
 	return Target{Address: a, Port: 161, Kind: "switch", Role: d.RoleOf(a), Credential: d.Credential, CredentialName: d.CredentialName,
-		Capabilities: caps, InventoryPeriod: DefaultInventoryPeriod, FDBPeriod: DefaultFDBPeriod, ARPPeriod: DefaultARPPeriod, SeatFDB: true}
+		Capabilities: caps, InventoryPeriod: DefaultInventoryPeriod, FDBPeriod: DefaultFDBPeriod, ARPPeriod: DefaultARPPeriod, SeatFDB: true, PlayerVLANs: d.PlayerVLANs}
 }
 
 // ParseRanges expands ranges into distinct unicast IPv4 addresses in the

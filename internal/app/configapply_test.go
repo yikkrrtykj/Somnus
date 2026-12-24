@@ -20,6 +20,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
 )
@@ -63,6 +64,7 @@ func TestC4ManagedSectionDrivesRealRuntimes(t *testing.T) {
 	}
 	cfg := config.Default()
 	cfg.DataDir = filepath.Join(dir, "data")
+	testutil.Database(t, cfg.DatabasePath())
 	cfg.Listen = "127.0.0.1:0"
 	cfg.ShutdownTimeout = config.Duration(5 * time.Second)
 	cfg.PrometheusURL = prom.URL
@@ -310,6 +312,7 @@ func TestAppliedSwitchesReachEveryPlan(t *testing.T) {
 	}
 	cfg := config.Default()
 	cfg.DataDir = filepath.Join(dir, "data")
+	testutil.Database(t, cfg.DatabasePath())
 	cfg.Listen = "127.0.0.1:0"
 	cfg.PrometheusURL = prom.URL
 	cfg.ShadowCollectionApproved = true
