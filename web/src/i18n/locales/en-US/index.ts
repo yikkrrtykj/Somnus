@@ -280,6 +280,8 @@ const enUS: Messages = {
       media: "Media",
       server: "Servers",
       ob: "OB",
+      staff: "Staff",
+      lops: "LOPS",
       other: "Other",
     },
     coreAt: "Core {{ip}}",

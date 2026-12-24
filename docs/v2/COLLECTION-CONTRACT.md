@@ -98,6 +98,7 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 文件按 Workspace 给出以下内容：ISP 线路、HA 单元、Remote OB / 业务 VLAN 条目、网关、资源目标、`icmp` 和 `wireless`。约束如下：
 - 未知字段拒绝，文件上限 1 MiB。
 - 数量上限：ISP 16 条，隧道 8 条，业务 VLAN 32 个，单元 16，网关与资源各 256。
+- 业务 VLAN 用途：`player`、`production`、`media`、`server`、`ob`、`staff`（工作人员）、`lops`（赛事）、`other`；页面都按 VLAN 编号从小到大显示，与填写顺序无关。
 - 只对 active Workspace 生效。
 - `icmp`：`loss_pct`（0–100]、`rtt_ms`（0–60000]，对应 V1 的 `BIGSCREEN_PING_QUALITY_LOSS_PCT` / `_RTT_MS`；V1 `.env.example` 为 5 / 50。未配置时质量为 Unknown，从不假定阈值。`intervals` 可覆盖 V1 的 job 间隔（ISP 1 s、AP 5 s、其他 2 s），整秒 1 s–1 m。
 - `wireless`：控制器（unifi job 的 `instance`）、1–16 个站点、1–32 个 AP 网段（IPv4，/8 或更长，主机位为 0）为必填。一个（控制器，站点）只属于一个 Workspace；冲突时两边都为 `scope_conflict`。

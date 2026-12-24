@@ -280,6 +280,8 @@ const zhCN = {
       media: "媒体",
       server: "服务器",
       ob: "OB",
+      staff: "工作人员",
+      lops: "赛事",
       other: "其他",
     },
     coreAt: "核心 {{ip}}",

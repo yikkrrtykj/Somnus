@@ -611,7 +611,7 @@ export function SwitchPage() {
           columns={[
             { key: "vlan", label: "VLAN", w: "sm:w-20", type: "number" },
             { key: "name", label: t("config.field.name"), w: "sm:w-40" },
-            { key: "purpose", label: t("config.field.purpose"), w: "sm:w-28", options: (["player", "production", "media", "server", "ob", "other"] as const).map((k) => [k, t(`config.purpose.${k}`)]) },
+            { key: "purpose", label: t("config.field.purpose"), w: "sm:w-28", options: (["player", "production", "media", "server", "ob", "staff", "lops", "other"] as const).map((k) => [k, t(`config.purpose.${k}`)]) },
             { key: "target", label: t("config.field.target"), w: "sm:w-52", cell: (r, i) => <CoreBox id={`vlan.${i}.target`} value={str(r.target)} onChange={(v) => set(setVLANs(body, vlans.map((x, j) => (j === i ? { ...x, target: v } : x))))} /> },
           ]}
           add={t("config.addVlan")}
