@@ -48,6 +48,11 @@ test("PR 378 pictures", async () => {
   await sec.screenshot({ path: join(OUT, "vlans.png") });
   const selects = sec.locator("select").filter({ has: page.locator('option[value="lops"]') });
   console.log(`purposes: ${JSON.stringify(await selects.evaluateAll((l) => l.map((s) => { const e = s as HTMLSelectElement; return [e.value, e.selectedOptions[0]?.text, e.clientWidth, e.scrollWidth]; })))}`);
+  console.log(`room: ${JSON.stringify(await selects.nth(2).evaluate((e) => {
+    const c = getComputedStyle(e), g = document.createElement("canvas").getContext("2d")!;
+    g.font = c.font;
+    return { font: c.font, width: e.clientWidth, left: c.paddingLeft, right: c.paddingRight, texts: [...(e as HTMLSelectElement).options].map((o) => [o.text, Math.ceil(g.measureText(o.text).width)]), height: e.clientHeight, line: c.lineHeight };
+  }))}`);
   await selects.nth(2).click();
   await page.waitForTimeout(1500);
   execSync(`import -window root ${join(OUT, "purpose-open.png")}`, { env: { ...process.env, DISPLAY: ":77" } });
