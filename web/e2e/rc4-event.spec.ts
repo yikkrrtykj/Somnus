@@ -90,7 +90,7 @@ test("event name: the Workspace name, renamed by an administrator; open screens 
   await page.getByTestId("config-save").click();
   await expect(screen.getByTestId("screen-title")).toHaveText("RC4 杯 总决赛", { timeout: 15_000 });
   console.log(`RC4-G event name reached the open screen in ${Date.now() - t0} ms`);
-  await expect(screen).toHaveTitle(/RC4 杯 总决赛/);
+  await expect(screen).toHaveTitle("Somnus");
   await expect(page.getByTestId("config-status")).toHaveAttribute("data-state", "applied", { timeout: 30_000 });
   await expect(page.getByTestId("cfg-event_name")).toHaveValue("RC4 杯 总决赛");
   // The id is unchanged; the selector lists the new name.

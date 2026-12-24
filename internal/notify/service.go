@@ -486,16 +486,18 @@ func (s *Service) Evaluate(ctx context.Context, sc Scope, now time.Time) error {
 		return err
 	}
 	sigs = withLineState(prev, s.gateSeen(sc.ID, prev, withMovedAPs(prev, sigs), ch.Rules, now))
+	// Not knowing which APs are new, all are told as the others are.
+	sigs, arrivalsErr := s.withArrivals(ctx, sc.ID, sigs, now)
 	next, trans := Step(prev, sigs, ch.Rules, now)
 	changed := changedStates(prev, next)
 	if len(changed) == 0 && len(trans) == 0 {
 		s.mu.Lock()
 		s.stats.Evaluations++
 		s.mu.Unlock()
-		return nil
+		return arrivalsErr
 	}
 	// Without the card of a new device its alerts still go out.
-	announced := s.announceFirst(ctx, sc.ID, trans, now)
+	announced := errors.Join(arrivalsErr, s.announceFirst(ctx, sc.ID, trans, now))
 	var lifecycleGen int64
 	if len(trans) > 0 {
 		lifecycleGen = s.resolveLifecycleGen(ctx, sc.ID)

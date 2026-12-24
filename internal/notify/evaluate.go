@@ -163,6 +163,9 @@ type Signal struct {
 	// in a row were lost), so classes that take its word do not wait out
 	// their Sustain.
 	Proven bool
+	// Arrived is when the AP was first announced, now while it has not been
+	// yet; zero for everything else (withArrivals, settling).
+	Arrived time.Time
 	// Line is the alert key of the Internet line whose traffic this is: no
 	// traffic on a line that is down is no recovery (withLineState).
 	Line string
@@ -320,6 +323,20 @@ const (
 	UpstreamGrace = time.Minute
 )
 
+// An AP that was just adopted is given its configuration, sometimes also
+// new firmware, and drops off the network meanwhile. An outage that begins
+// this soon after its arrival is told only when it lasts settleSustain.
+const (
+	settleWindow  = 5 * time.Minute
+	settleSustain = 2 * time.Minute
+)
+
+// settling reports whether a problem since then is of an AP that only just
+// arrived.
+func (sig Signal) settling(since time.Time) bool {
+	return !sig.Arrived.IsZero() && since.Sub(sig.Arrived) < settleWindow
+}
+
 // detailFolded marks a pending problem's detail with the time (within half
 // a grace) it was last folded under an upstream problem.
 const detailFolded = "folded_at"
@@ -423,6 +440,9 @@ func Step(prev map[string]State, sigs []Signal, rules Rules, now time.Time) (map
 		sustain, recover := rules.timing(sig.Class)
 		if sig.Proven && rules.Classes[sig.Class].Proven {
 			sustain = 0
+		}
+		if sig.settling(st.ProblemSince) {
+			sustain = max(sustain, settleSustain)
 		}
 		switch st.Phase {
 		case PhasePending:
