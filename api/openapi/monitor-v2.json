@@ -250,7 +250,7 @@
     "/api/v2/workspaces/{ws}/port-loads": {
       "get": {
         "operationId": "portLoads",
-        "description": "The five busiest switch ports with end devices now (not those that lead to a switch, a firewall or an Internet line), and the port of each switch that leads to the core. Without inventory.identity_values MACs are tokens.",
+        "description": "The port of each switch that leads to the core, with its traffic now.",
         "responses": {
           "200": {
             "description": "OK",
@@ -3110,6 +3110,9 @@
                   },
                   "enabled": {
                     "type": "boolean"
+                  },
+                  "wall": {
+                    "type": "boolean"
                   }
                 }
               }
@@ -3241,6 +3244,9 @@
                         }
                       },
                       "enabled": {
+                        "type": "boolean"
+                      },
+                      "wall": {
                         "type": "boolean"
                       }
                     }
@@ -8757,98 +8763,6 @@
       "PortLoads": {
         "type": "object",
         "properties": {
-          "top": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "device_id": {
-                  "type": "string"
-                },
-                "device": {
-                  "type": "string"
-                },
-                "port_id": {
-                  "type": "string"
-                },
-                "port": {
-                  "type": "string"
-                },
-                "description": {
-                  "type": "string"
-                },
-                "status": {
-                  "type": "string",
-                  "enum": [
-                    "up",
-                    "down",
-                    "shut",
-                    "unknown"
-                  ]
-                },
-                "speed_mbps": {
-                  "type": [
-                    "number",
-                    "null"
-                  ]
-                },
-                "in_bps": {
-                  "type": [
-                    "number",
-                    "null"
-                  ]
-                },
-                "out_bps": {
-                  "type": [
-                    "number",
-                    "null"
-                  ]
-                },
-                "utilization": {
-                  "type": [
-                    "number",
-                    "null"
-                  ]
-                },
-                "peer_id": {
-                  "type": "string"
-                },
-                "peer": {
-                  "type": "string"
-                },
-                "peer_port": {
-                  "type": "string"
-                },
-                "uplink": {
-                  "type": "boolean"
-                },
-                "here": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/PortStay"
-                  }
-                },
-                "here_more": {
-                  "type": "integer"
-                }
-              },
-              "required": [
-                "device_id",
-                "device",
-                "port_id",
-                "port",
-                "description",
-                "status",
-                "speed_mbps",
-                "in_bps",
-                "out_bps",
-                "utilization",
-                "here",
-                "here_more"
-              ],
-              "additionalProperties": false
-            }
-          },
           "uplinks": {
             "type": "object",
             "additionalProperties": {
@@ -8857,7 +8771,6 @@
           }
         },
         "required": [
-          "top",
           "uplinks"
         ],
         "additionalProperties": false
@@ -12489,6 +12402,9 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "wall": {
+            "type": "boolean"
           }
         }
       },
@@ -12506,6 +12422,7 @@
           "path",
           "private_cidrs",
           "enabled",
+          "wall",
           "revision",
           "endpoint_revision",
           "created_at",
@@ -12549,6 +12466,9 @@
             }
           },
           "enabled": {
+            "type": "boolean"
+          },
+          "wall": {
             "type": "boolean"
           },
           "revision": {

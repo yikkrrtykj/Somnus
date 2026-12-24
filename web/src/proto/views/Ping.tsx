@@ -5,7 +5,7 @@ import { INK, SERIES } from "@/lib/palette";
 import { liveSelection } from "@/lib/select";
 import { cn } from "@/lib/utils";
 import { flatten, smoke, useHistory, useHistoryMany, windowOf, MAX_TARGETS, type Flat, type HistorySeries, type Smoke } from "@/live/history";
-import { dash, neverAnswered, pingState, type PingResult, type PingView as PingBody } from "@/live/infra";
+import { bare, dash, neverAnswered, pingState, type PingResult, type PingView as PingBody } from "@/live/infra";
 import { domainView, useLive, useNow } from "@/live/live";
 import { Chart } from "../Chart";
 import { PingChart } from "../PingChart";
@@ -35,6 +35,7 @@ const GROUPS: [string, string][] = [
   ["firewall_vip", "FW"],
   ["firewall_unit", "FWUnit"],
   ["isp", "ISP"],
+  ["wan", "WAN"],
   ["stage", "Stage"],
   ["distribution", "Dist"],
   ["access", "Access"],
@@ -138,8 +139,11 @@ function Card({ p, hist, range, selected, onToggle, disabled, own, onEdit }: Ite
     >
       <div className={cn("flex items-start justify-between gap-1", own && onEdit ? "pr-7" : "")}>
         <div className="min-w-0">
-          <div className="truncate text-sm font-semibold text-slate-100">{p.name}</div>
-          <div className="truncate text-xs tabular-nums text-slate-500">{addressOf(p, own)}</div>
+          <div className="truncate text-sm font-semibold text-slate-100">{bare(p.name) || "—"}</div>
+          <div className="truncate text-xs tabular-nums text-slate-500">
+            {addressOf(p, own)}
+            {own?.wall ? ` · ${t("proto.ping.add.onWall")}` : ""}
+          </div>
         </div>
         <StatePill state={state} device hideText />
       </div>
@@ -289,7 +293,7 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
   const now = useNow();
   const time = useTime();
   const live = useLive(ws);
-  const view = domainView<PingBody & { custom?: CustomRow[] | null }>(live, "ping", now);
+  const view = domainView<Omit<PingBody, "custom"> & { custom?: CustomRow[] | null }>(live, "ping", now);
   const topo = domainView<TopoPublished>(live, "topology", now);
   const roles = useMemo(() => new Map((topo.body?.nodes ?? []).map((n) => [n.id, n.role])), [topo.body]);
   const { params } = useHashRoute();

@@ -23,7 +23,8 @@ import (
 // The infra section as the pages write it from an empty draft: a firewall
 // address, then a line with its name and bandwidth (web/e2e/
 // config-devices.spec.ts writes the same). The interface and the gateway
-// are found, and the gateway is pinged, also right after a restart.
+// are found, and the gateway and the line's own address are pinged, also
+// right after a restart.
 func TestLineFilledInByNameIsFoundAndPinged(t *testing.T) {
 	prom := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -91,7 +92,7 @@ func TestLineFilledInByNameIsFoundAndPinged(t *testing.T) {
 	if err := a.Infra.Refresh(ctx, "w"); err != nil {
 		t.Fatal(err)
 	}
-	const want = "infra-isp-ping eth0 192.168.100.1 auto=true"
+	const want = "infra-isp-ping eth0 192.168.100.1 auto=true; infra-wan-ping eth0 192.168.100.2 auto=true"
 	if got := pings(a); got != want {
 		t.Fatalf("found line: %q", got)
 	}
@@ -105,5 +106,10 @@ func TestLineFilledInByNameIsFoundAndPinged(t *testing.T) {
 	write("infra.json", section(false, `{"name":"eth0"}`))
 	if got := pings(a); got != "" {
 		t.Fatalf("search switched off: %q", got)
+	}
+	// A typed address is pinged without the firewall being read.
+	write("infra.json", section(false, `{"name":"eth0","wan_ip":"203.0.113.7"}`))
+	if got := pings(a); got != "infra-wan-ping eth0 203.0.113.7 auto=true" {
+		t.Fatalf("typed address: %q", got)
 	}
 }

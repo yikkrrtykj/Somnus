@@ -19,7 +19,7 @@ export function trafficRows(lines: number, others: number): { rows: number[]; cu
     const top = split(lines, Math.ceil(lines / PER_ROW));
     return { rows: [...top, ...split(others, Math.ceil(others / PER_ROW))], curves: top.length };
   }
-  const rows = split(n, n === 0 ? 0 : n <= 4 ? 1 : n <= 10 ? 2 : n <= 18 ? 3 : 4);
+  const rows = split(n, n === 0 ? 0 : n <= (lines > 2 ? 4 : 3) ? 1 : n <= 10 ? 2 : n <= 18 ? 3 : 4);
   return { rows: (rows[0] ?? 0) < lines ? rows.reverse() : rows, curves: rows.length };
 }
 
@@ -31,13 +31,15 @@ const TOP_BAR = 45;
 const CELL = 58;
 const GAP = 8;
 const LIST_ROW = 29;
+// Higher than this a curve tells no more.
+const HIGHEST = 440;
 
 // How high the curves are and how many list rows fit below them, when the
 // lists need so many. What the lists cannot use goes to the curves.
 export function wallRoom(rows: number, curves: number, need: number, console = false): { chart: number; room: number } {
   const least = curves < rows ? 90 : curves === 1 ? 190 : curves === 2 ? 112 : curves === 3 ? 64 : 50;
   const fits = (chart: number) => Math.max(8, Math.floor((ROOM - (console ? TOP_BAR : 0) - rows * CELL - curves * chart - Math.max(0, rows - 1) * GAP) / LIST_ROW));
-  const chart = curves ? least + Math.min(140, Math.floor((Math.max(0, fits(least) - need) * LIST_ROW) / curves)) : 0;
+  const chart = curves ? Math.min(HIGHEST, least + Math.floor((Math.max(0, fits(least) - need) * LIST_ROW) / curves)) : 0;
   return { chart, room: fits(chart) };
 }
 
@@ -58,4 +60,18 @@ export function worstFirst<T extends { state: State; note?: string; noPing?: boo
     .map((r, i) => ({ r, i }))
     .sort((a, b) => rank(a.r) - rank(b.r) || a.i - b.i)
     .map((x) => x.r);
+}
+
+// The way out (firewall, its outside addresses, gateways, DNS): down first,
+// then by latency, the slowest on top, last what has no reading or never
+// answers. The order there was (prev, by key) stays while nobody stands
+// clearly below a faster one, so the list does not jump with every reading.
+export function slowestFirst<T extends { key: string; state: State; median: number | null; noPing?: boolean }>(rows: T[], prev: string[] = []): T[] {
+  const rank = (r: T) => (r.state === "critical" ? 0 : r.noPing ? 3 : r.median === null || r.state === "unknown" || r.state === "stale" ? 2 : 1);
+  const of = (n: number) => rows.filter((r) => rank(r) === n);
+  const v = (r: T) => r.median ?? 0;
+  const timed = of(1).sort((a, b) => v(b) - v(a));
+  const kept = of(1).sort((a, b) => prev.indexOf(a.key) - prev.indexOf(b.key));
+  const stays = kept.every((a, i) => prev.includes(a.key) && kept.slice(i + 1).every((b) => v(b) <= v(a) + Math.max(0.2, v(a) * 0.05)));
+  return [...of(0), ...(stays ? kept : timed), ...of(2), ...of(3)];
 }

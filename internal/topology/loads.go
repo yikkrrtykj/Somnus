@@ -19,11 +19,8 @@ type PortLoad struct {
 	Status    string
 	Live      *infra.PortMetrics
 	// PeerID, Peer and PeerPort are the other end of its cable, when that
-	// is a known device; PeerKind is what that is.
-	PeerID, Peer, PeerPort, PeerKind string
-	// Link: it leads to a switch, a router or a firewall, also when the
-	// neighbour was last heard some time ago or only its address is learned.
-	Link bool
+	// is a known device.
+	PeerID, Peer, PeerPort string
 	// Uplink: the way to the core.
 	Uplink bool
 }
@@ -44,19 +41,7 @@ func (p *Published) PortLoads() []PortLoad {
 	type end struct{ device, port string }
 	peer := map[string]end{}
 	adj := map[string][]string{}
-	link := map[string]bool{}
-	for _, f := range p.FirewallPorts {
-		link[f.PortID] = true
-	}
 	for _, e := range p.Edges {
-		for _, x := range [][2]End{{e.A, e.B}, {e.B, e.A}} {
-			if i, ok := p.byNode[x[1].Device]; ok && carries(p.Nodes[i].Kind) {
-				link[x[0].Port] = true
-				if x[0].LAG != "" {
-					link[x[0].LAG] = true
-				}
-			}
-		}
 		if e.Validity != EvidenceValid {
 			continue
 		}
@@ -101,31 +86,15 @@ func (p *Published) PortLoads() []PortLoad {
 		}
 		for _, port := range m.Ports {
 			l := PortLoad{DeviceID: n.ID, Device: n.Name, Address: address, PortID: port.ID, Port: port.Name, Kind: port.Kind, LAG: port.LAG,
-				Index: port.Index, AdminDown: port.AdminDown, Status: port.Operational.Status, Live: port.Live,
-				Link: link[port.ID] || port.LAG != "" && link[port.LAG]}
+				Index: port.Index, AdminDown: port.AdminDown, Status: port.Operational.Status, Live: port.Live}
 			if x, ok := peer[port.ID]; ok {
 				l.PeerID, l.PeerPort = x.device, x.port
 				if i, ok := p.byNode[x.device]; ok {
-					l.Peer, l.PeerKind = p.Nodes[i].Name, p.Nodes[i].Kind
+					l.Peer = p.Nodes[i].Name
 				}
 				l.Uplink = up[n.ID] != "" && up[n.ID] == x.device
 			}
 			out = append(out, l)
-		}
-	}
-	return out
-}
-
-// carries: a device of this kind passes on the traffic of others.
-func carries(kind string) bool { return kind == "switch" || kind == "router" || kind == "firewall" }
-
-// NetworkAddresses are the management addresses of the switches, routers and
-// firewalls.
-func (p *Published) NetworkAddresses() []string {
-	var out []string
-	for _, n := range p.Nodes {
-		if carries(n.Kind) {
-			out = append(out, p.meta[n.ID].ManagementAddresses...)
 		}
 	}
 	return out

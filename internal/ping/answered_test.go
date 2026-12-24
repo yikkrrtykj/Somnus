@@ -9,7 +9,7 @@ import (
 // Whatever is pinged without being typed is remembered once it answered:
 // else its next outage would read "never answered" instead of down.
 func TestAutomaticTargetsAreRemembered(t *testing.T) {
-	jobs := map[string]string{GroupFirewallVIP: "infra-fw-ping", GroupFirewallUnit: "infra-fw-unit-ping", GroupISP: "infra-isp-ping", GroupAP: infra.APPingJob, GroupServer: infra.GatewayJob("peer")}
+	jobs := map[string]string{GroupFirewallVIP: "infra-fw-ping", GroupFirewallUnit: "infra-fw-unit-ping", GroupISP: "infra-isp-ping", GroupWAN: WANJob, GroupAP: infra.APPingJob, GroupServer: infra.GatewayJob("peer")}
 	a := infra.NewAnswered("")
 	r := &Runtime{o: Options{Answered: a}}
 	auto := map[string][]infra.GatewayTarget{}

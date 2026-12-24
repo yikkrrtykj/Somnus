@@ -262,6 +262,34 @@ func (a *App) withFoundLines(ctx context.Context, c ping.Config) ping.Config {
 	return c
 }
 
+// withOutsideAddresses returns c with the address of each Internet line on
+// the firewall as a Ping target: with the gateway behind it and the DNS it
+// tells where a line broke. A firewall that never answers there is not
+// shown as down, and no alert is raised for any of them.
+func (a *App) withOutsideAddresses(ctx context.Context, c ping.Config) ping.Config {
+	if a.Infra == nil {
+		return c
+	}
+	found, err := a.Infra.OutsideAddresses(ctx, c.WorkspaceID)
+	if err != nil {
+		a.Logger.Warn("WAN lines unreadable; their own addresses are not pinged", "workspace", c.WorkspaceID, "error", err.Error())
+		return c
+	}
+	targets := append([]ping.TargetFile(nil), c.Targets...)
+	for _, x := range found {
+		if len(targets) >= ping.MaxConfiguredTargets {
+			break
+		}
+		name := x.Line
+		if !ping.ValidName(name) {
+			name = x.Address
+		}
+		targets = append(targets, ping.TargetFile{ID: ping.WANJob + ":" + x.Address, Job: ping.WANJob, Address: x.Address, Name: name, Auto: true})
+	}
+	c.Targets = targets
+	return c
+}
+
 // withFoundGateways returns c with the found switches in the device list
 // of the infrastructure page, asked for CPU and memory like the typed ones.
 func (a *App) withFoundGateways(c infra.Config) infra.Config {

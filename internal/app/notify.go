@@ -247,8 +247,9 @@ func pingSignals(v *ping.View, now time.Time) []notify.Signal {
 	for _, r := range v.Targets {
 		// A device added on the Ping page is watched, not alerted on (V1
 		// kept custom Ping out of the device alerts). Players show on the
-		// event screen only.
-		if r.Origin == ping.OriginCustom || r.Group == ping.GroupPlayer {
+		// event screen only, and many a firewall does not answer on its
+		// outside address.
+		if r.Origin == ping.OriginCustom || r.Group == ping.GroupPlayer || r.Group == ping.GroupWAN {
 			continue
 		}
 		cat, class := notify.CategoryInfra, notify.ClassDevice

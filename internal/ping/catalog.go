@@ -24,6 +24,7 @@ const (
 	CategoryLAN    = "lan"
 	CategoryISP    = "isp"
 	CategoryServer = "server"
+	CategoryWAN    = "wan"
 	CategoryAP     = "ap"
 	CategoryPlayer = "player"
 	CategoryCustom = "custom"
@@ -37,10 +38,13 @@ const (
 	GroupFirewallVIP  = "firewall_vip"
 	GroupFirewallUnit = "firewall_unit"
 	GroupISP          = "isp"
-	GroupServer       = "server"
-	GroupAP           = "ap_icmp"
-	GroupPlayer       = "player"
-	GroupCustom       = "custom"
+	// GroupWAN: the outside addresses of the firewall. Many firewalls do
+	// not answer there, so they are shown and never alerted on.
+	GroupWAN    = "wan"
+	GroupServer = "server"
+	GroupAP     = "ap_icmp"
+	GroupPlayer = "player"
+	GroupCustom = "custom"
 )
 
 // Job is the V1 contract of one Blackbox ICMP job
@@ -55,6 +59,9 @@ type Job struct {
 	AddrLabel string
 }
 
+// WANJob pings the address of each Internet line on the firewall.
+const WANJob = "infra-wan-ping"
+
 // Jobs in V1 order (model.js jobOrder; custom-ping last, as the V1 wall).
 var Jobs = []Job{
 	{"infra-core-ping", CategoryLAN, GroupCore, "target_ip"},
@@ -62,6 +69,7 @@ var Jobs = []Job{
 	{"infra-fw-ping", CategoryLAN, GroupFirewallVIP, "target_ip"},
 	{"infra-fw-unit-ping", CategoryLAN, GroupFirewallUnit, "target_ip"},
 	{"infra-isp-ping", CategoryISP, GroupISP, "target_ip"},
+	{WANJob, CategoryWAN, GroupWAN, "target_ip"},
 	{"infra-srv-ping", CategoryServer, GroupServer, "target_ip"},
 	{"infra-ap-ping", CategoryAP, GroupAP, "target_ip"},
 	{"player-ping", CategoryPlayer, GroupPlayer, "instance"},
@@ -88,7 +96,7 @@ func JobByName(name string) (Job, bool) {
 // WallGroups is the V1 group order of the Ping wall (model.js wallGroups:
 // Core, FW, FW Unit, ISP, Stage, Dist, Server, AP, Custom); the player
 // domain is reported separately.
-var WallGroups = []string{GroupCore, GroupFirewallVIP, GroupFirewallUnit, GroupISP, GroupStage, GroupDistribution, GroupServer, GroupAP, GroupCustom}
+var WallGroups = []string{GroupCore, GroupFirewallVIP, GroupFirewallUnit, GroupISP, GroupWAN, GroupStage, GroupDistribution, GroupServer, GroupAP, GroupCustom}
 
 // GroupRank is the wall order of a group (unknown groups last).
 func GroupRank(g string) int {
@@ -104,7 +112,7 @@ func GroupRank(g string) int {
 }
 
 // InfraCounted reports whether a category may enter an infrastructure
-// health denominator. AP, player and custom targets never do.
+// health denominator. AP, player, outside address and custom targets never do.
 func InfraCounted(category string) bool {
 	return category == CategoryLAN || category == CategoryISP || category == CategoryServer
 }

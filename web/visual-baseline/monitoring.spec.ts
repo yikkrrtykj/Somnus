@@ -3,10 +3,10 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { mockPorts, OB } from "../e2e/port-mocks";
 import { topBarFaults } from "../e2e/top-bar";
-import { BUSINESS_VLANS, PASSWORD, STAGES, applyConfig, applyStage, call, signIn } from "./harness";
+import { BUSINESS_VLANS, PASSWORD, STAGES, applyConfig, applyStage, applyWayOut, call, signIn } from "./harness";
 
 // The port, device, alert and wireless pages with a made-up site, the
-// ranking on the infrastructure page, the search and the Ping form.
+// infrastructure page, the search and the Ping form.
 // "Run workflow" with only = "monitoring pages".
 const DIR = join(process.env.VB_OUT ?? "/tmp/monitor-visual-baseline", "shots", "monitoring");
 mkdirSync(DIR, { recursive: true });
@@ -18,6 +18,7 @@ test("monitoring pages", async ({ browser }) => {
     const m = c.monitor as { targets: { job: string; address: string; name: string }[] };
     m.targets = [...m.targets, ...["OB-02", "Hall-01", "Hall-02", "Media-01", "Media-02", "OB-01"].map((name, i) => ({ job: "infra-dist-ping", address: `198.51.100.${10 + i}`, name }))];
   });
+  await applyWayOut(await signIn());
   await call("PUT", "/api/v2/me/preferences", await signIn(), { language: "zh-CN", current_workspace: "demo" });
   await new Promise((r) => setTimeout(r, 25_000));
   for (const [size, viewport] of [["1080p", { width: 1920, height: 1080 }], ["desktop", { width: 1440, height: 900 }], ["phone", { width: 390, height: 844 }]] as const) {
@@ -39,9 +40,16 @@ test("monitoring pages", async ({ browser }) => {
     await page.getByTestId("login-submit").click();
     await expect(page.getByTestId("logout").or(page.getByTestId("config-page")).first()).toBeVisible();
     await page.goto("/#/infra");
-    // Two lines and four VLANs at the top; gateways on the right, no server.
+    // Two lines and four VLANs at the top; the way out on the right, no server.
     await expect(page.getByTestId("wall-traffic").locator("section")).toHaveCount(6);
     await expect(page.getByTestId("view-infra")).not.toContainText("log-server");
+    // The slowest on top, what never answered last, and no DNS but the one chosen.
+    const way = page.getByTestId("wall-gateways").locator("tbody tr");
+    await expect(way.first()).toContainText("DNS 8.8.8.8");
+    await expect(way.last()).toContainText("ISP-B 外网口");
+    await expect(way.last()).toContainText("不回 Ping");
+    await expect(page.getByTestId("wall-gateways")).toContainText("ISP-A 外网口");
+    await expect(page.getByTestId("wall-gateways")).not.toContainText("1.1.1.1");
     await shot("infra");
     expect.soft(await topBarFaults(page)).toEqual([]);
     await page.goto("/#/diag?tool=port&q=10.10.30.57");

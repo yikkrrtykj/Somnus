@@ -102,7 +102,7 @@ Network Health 为 Normal、Degraded、Critical 或 Unknown；Coverage 另存必
 - `0011_infra_wan_inventory`（B2-1）：每个 Workspace 一行 ISP / WAN 清单文档（线路冻结身份 metric_target + metric_ifindex、稳定的设备/端口绑定、generation、valid_from、证据，以及每个发现目标的状态与最近一次完整成功时间）。内容不变不写；变化时 generation +1，基准 generation 不一致即拒绝（不覆盖并发修改）；重启后保留最后已知良好清单及真实的最近成功时间，绝不从文件时间推断。结束的线路保留为 historical 条目（上限 64）。文档上限 1 MiB，`json_valid` 约束；Workspace 删除级联。纯新增，不修改既有表。
 - `0028_port_history`：`port_attachments` 记录每个 MAC 在哪个端口、从何时到何时（保留 30 天），`address_macs` 记录 IP 对应过的 MAC。来自已在读的 MAC 表和 ARP 表，不另读交换机；通往其他网络设备的端口不记。
 - `0029_port_alerts_mutes`：`port_traffic_limits` 端口流量上限，`alert_mutes` 告警静音，告警事件增加确认时间和 `port_traffic` 类别；既有告警和发送记录逐行保留。
-- `0030_ping_checks`：Ping 页添加的目标增加检测方式（`icmp`、`tcp`、`http`、`https`）、端口和路径，唯一性改按地址加检测方式；既有目标都是 `icmp`。
+- `0030_ping_checks`：Ping 页添加的目标增加检测方式（`icmp`、`tcp`、`http`、`https`）、端口和路径，唯一性改按地址加检测方式；既有目标都是 `icmp`。`on_wall` 是基础设施页右侧显示的那一个，每个 Workspace 最多一个。
 - `0008_binding_history`（B0-R05）：管理地址与 ifIndex 历史按时间的索引（有界读取），以及地址的时间索引（排他检查）。
 - `0007_b0_readiness`：
   - 重建 `identity_reviews`（逐行原样复制）：增加 `revision` 与 Stack/组件冲突类型，0003/0005 的索引和生命周期触发器原样重建；

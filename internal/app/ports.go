@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"database/sql"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,11 +34,6 @@ type ports struct {
 }
 
 const (
-	// topPorts is the length of the ranking.
-	topPorts = 5
-	// crowd is more MACs than are behind the port of one device: there is a
-	// switch that is not read. An access point has them too.
-	crowd = 8
 	// herePerPort bounds the devices listed for one port.
 	herePerPort = 3
 	// trendPoints is a day at one a minute, trendOut what one answer holds.
@@ -300,123 +294,24 @@ func hardwareOf(h snmp.Hardware) *httpapi.Hardware {
 }
 
 func (p *ports) PortLoads(ctx context.Context, ws string) (httpapi.PortLoads, error) {
-	out := httpapi.PortLoads{Top: []httpapi.TopPort{}, Uplinks: map[string]httpapi.PortState{}}
+	out := httpapi.PortLoads{Uplinks: map[string]httpapi.PortState{}}
 	now := time.Now()
 	alias := p.app.Collection.PortAliases(ws)
-	on := p.History.Here(ctx, ws)
-	var all []httpapi.PortState
 	loads := p.loads(ws)
-	ends := p.endpoints(ws, on)
 	for _, l := range loads {
 		// An aggregate stands for its members.
-		if l.Kind != "physical" && l.Kind != "lag" || l.LAG != "" && loads[l.LAG].Live != nil {
+		if !l.Uplink || l.Kind != "physical" && l.Kind != "lag" || l.LAG != "" && loads[l.LAG].Live != nil {
 			continue
 		}
 		st := stateOf(porthistory.Port{DeviceID: l.DeviceID, Device: l.Device, PortID: l.PortID, Port: l.Port, Description: alias[l.PortID]}, l, now)
 		if st.InBPS == nil && st.OutBPS == nil {
 			continue
 		}
-		if l.Uplink {
-			if b, ok := out.Uplinks[l.DeviceID]; !ok || busiest(st) > busiest(b) {
-				out.Uplinks[l.DeviceID] = st
-			}
+		if b, ok := out.Uplinks[l.DeviceID]; !ok || busiest(st) > busiest(b) {
+			out.Uplinks[l.DeviceID] = st
 		}
-		if busiest(st) > 0 && ends.at(l, on[l.PortID], st.Description) {
-			all = append(all, st)
-		}
-	}
-	sort.Slice(all, func(i, j int) bool {
-		if a, b := busiest(all[i]), busiest(all[j]); a != b {
-			return a > b
-		}
-		return all[i].PortID < all[j].PortID
-	})
-	for _, st := range all[:min(len(all), topPorts)] {
-		row := httpapi.TopPort{PortState: st, Here: []porthistory.Stay{}}
-		if st.Peer == "" {
-			row.Here, row.HereMore = here(on[st.PortID])
-		}
-		out.Top = append(out.Top, row)
 	}
 	return out, nil
-}
-
-// endpoints tells the ports of end devices from those between switches,
-// firewalls and Internet lines, whose traffic is only the sum of the others.
-type endpoints struct {
-	network map[string]bool // addresses of switches, firewalls and gateways
-	boxes   map[string]bool // MACs of these without the last byte
-	aps     map[string]bool // addresses of access points
-}
-
-func (p *ports) endpoints(ws string, on map[string][]porthistory.Stay) endpoints {
-	e := endpoints{network: map[string]bool{}, boxes: map[string]bool{}, aps: map[string]bool{}}
-	if pub, _ := p.app.Topology.Get(ws); pub != nil {
-		for _, a := range pub.NetworkAddresses() {
-			e.network[a] = true
-		}
-	}
-	if p.app.Infra != nil {
-		if v, ok := p.app.Infra.Get(ws, true); ok {
-			e.network[v.Snapshot.HA.VIP] = true
-			for _, u := range v.Snapshot.HA.Units {
-				e.network[u.Address] = true
-			}
-			for _, g := range v.Snapshot.Gateways {
-				if g.Kind != "server" {
-					e.network[g.Address] = true
-				}
-			}
-			for _, a := range v.Snapshot.PublishedAPs() {
-				e.aps[a.IP] = true
-			}
-		}
-	}
-	delete(e.network, "")
-	e.learn(on)
-	return e
-}
-
-// learn notes the MACs of the network's own devices: the ports of one box
-// are numbered in a row, so its other interfaces are known by their
-// neighbour.
-func (e endpoints) learn(on map[string][]porthistory.Stay) {
-	for _, list := range on {
-		for _, x := range list {
-			if e.network[x.IP] {
-				e.boxes[box(x.MAC)] = true
-			}
-		}
-	}
-}
-
-func box(mac string) string { return mac[:max(0, len(mac)-3)] }
-
-// linkWords in a port description say that it leads to other equipment.
-var linkWords = regexp.MustCompile(`(?i)防火墙|外网|运营商|互联|上联|级联|核心|汇聚|(^|[^a-z0-9])(fw|firewall|isp|wan|uplink|trunk|core|sw)[0-9]*($|[^a-z0-9])`)
-
-// at reports whether end devices are seen on the port and nothing says that
-// it leads further.
-func (e endpoints) at(l topology.PortLoad, here []porthistory.Stay, description string) bool {
-	if l.Link || linkWords.MatchString(description) {
-		return false
-	}
-	switch l.PeerKind {
-	case "":
-	case "ap", "server":
-		return true
-	default:
-		return false
-	}
-	ap, macs := false, 0
-	for _, x := range here {
-		if e.network[x.IP] || e.boxes[box(x.MAC)] {
-			return false
-		}
-		ap = ap || e.aps[x.IP]
-		macs = max(macs, x.PortMACs)
-	}
-	return len(here) > 0 && (ap || macs <= crowd)
 }
 
 // busiest is the traffic of the busier direction.

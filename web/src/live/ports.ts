@@ -109,7 +109,6 @@ export interface DevicePorts {
 }
 
 export interface PortLoads {
-  top: (PortState & { here: Stay[]; here_more: number })[];
   uplinks: Record<string, PortState>;
 }
 

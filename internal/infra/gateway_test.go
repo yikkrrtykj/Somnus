@@ -55,7 +55,7 @@ func TestGatewayQuality(t *testing.T) {
 	s := icmp(coreGW.Job, coreGW.Address, end.Add(-2*time.Minute), end, 2*time.Second, always(1), nil, 5)
 	r := gw(s, nil, v1Quality, end)
 	if r.State != "up" || r.Reachability != "up" || r.Quality != "good" || r.ValidSamples != 30 || r.Loss == nil || *r.Loss != 0 ||
-		!near(r.RTTMeanMs, 5) || r.RTTStddevMs == nil || math.Abs(*r.RTTStddevMs-1) > 1e-9 || r.RTTms == nil {
+		!near(r.RTTMeanMs, 5) || r.RTTStddevMs == nil || math.Abs(*r.RTTStddevMs-1) > 1e-9 || !near(r.RTTMedianMs, 5) || r.RTTms == nil {
 		t.Fatalf("up: %+v", r)
 	}
 	// Loss from valid ICMP samples only: a third of probes fail -> over

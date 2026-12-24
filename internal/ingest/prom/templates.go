@@ -82,7 +82,7 @@ var trustedLabels = map[string]bool{"target_ip": true, "instance": true, "ifInde
 // (prometheus-gen-config.sh write_ping_job; COLLECTION-SOURCE-MATRIX).
 var v1ICMPJobs = map[string]bool{
 	"infra-core-ping": true, "infra-dist-ping": true, "infra-fw-ping": true, "infra-fw-unit-ping": true,
-	"infra-srv-ping": true, "infra-isp-ping": true, "infra-ap-ping": true, "player-ping": true, "custom-ping": true,
+	"infra-srv-ping": true, "infra-isp-ping": true, "infra-wan-ping": true, "infra-ap-ping": true, "player-ping": true, "custom-ping": true,
 }
 
 func (t Template) targetLabel(c LabelContract) string {

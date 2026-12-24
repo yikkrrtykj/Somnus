@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"maps"
+	"net/netip"
 	"regexp"
 	"slices"
 	"sort"
@@ -648,31 +649,67 @@ func (st *wsState) setInventory(inv Inventory) {
 // the configured ones (V1 ISP_TARGETS_FILE). Before the first refresh the
 // stored inventory answers, so a restart does not stop them for a while.
 func (r *Runtime) DiscoveredGateways(ctx context.Context, ws string) ([]GatewayTarget, error) {
-	st := r.state(ws)
-	if st == nil {
-		return nil, nil
-	}
-	st.mu.Lock()
-	cfg, removed := st.cfg, st.removed
-	st.mu.Unlock()
-	if removed || !cfg.ISP.AutoDiscovery {
-		return nil, nil
-	}
-	var lines []Line
-	if p := st.lines.Load(); p != nil {
-		lines = *p
-	} else if r.o.Store != nil {
-		inv, err := r.o.Store.Load(ctx, ws)
-		if err != nil {
-			return nil, err
-		}
-		lines = inv.Lines
+	cfg, lines, err := r.lastLines(ctx, ws)
+	if err != nil || !cfg.ISP.AutoDiscovery {
+		return nil, err
 	}
 	var out []GatewayTarget
 	for _, t := range GatewayTargets(cfg.Gateways, lines) {
 		if t.Origin == "isp_inventory" {
 			out = append(out, t)
 		}
+	}
+	return out, nil
+}
+
+// lastLines are the WAN lines of ws as last seen.
+func (r *Runtime) lastLines(ctx context.Context, ws string) (Config, []Line, error) {
+	st := r.state(ws)
+	if st == nil {
+		return Config{}, nil, nil
+	}
+	st.mu.Lock()
+	cfg, removed := st.cfg, st.removed
+	st.mu.Unlock()
+	if removed {
+		return Config{}, nil, nil
+	}
+	if p := st.lines.Load(); p != nil {
+		return cfg, *p, nil
+	}
+	if r.o.Store == nil {
+		return cfg, nil, nil
+	}
+	inv, err := r.o.Store.Load(ctx, ws)
+	return cfg, inv.Lines, err
+}
+
+// OutsideAddress is the address the firewall has on an Internet line.
+type OutsideAddress struct{ Line, Address string }
+
+// OutsideAddresses are those of the lines of ws, typed or read from the
+// firewall, each address once. A line without one is not listed.
+func (r *Runtime) OutsideAddresses(ctx context.Context, ws string) ([]OutsideAddress, error) {
+	cfg, lines, err := r.lastLines(ctx, ws)
+	if err != nil {
+		return nil, err
+	}
+	var out []OutsideAddress
+	seen := map[string]bool{}
+	add := func(name, address string) {
+		if a, err := netip.ParseAddr(address); err == nil && a.Is4() && !a.IsUnspecified() && !seen[address] {
+			seen[address] = true
+			out = append(out, OutsideAddress{Line: name, Address: address})
+		}
+	}
+	for _, l := range lines {
+		if l.Counted() && (cfg.ISP.AutoDiscovery || l.Origin != OriginDiscovered) {
+			add(l.Name, l.WANIP)
+		}
+	}
+	// A typed one does not wait for the firewall to be read.
+	for _, l := range cfg.ISP.Lines {
+		add(l.Name, l.WANIP)
 	}
 	return out, nil
 }

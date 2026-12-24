@@ -18,6 +18,7 @@
 | job | 组件 / 模块 | 周期（默认） | 目标来源 | 地址标签 | 指标与类型 | V2 适配器 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `infra-isp-ping` | Blackbox icmp | 1 s（`ISP_PING_SCRAPE_INTERVAL`） | `ISP_PING` + `isp_targets.json`（file_sd，ISP 发现） | `target_ip` | `probe_success` gauge 0/1，`probe_duration_seconds`，`probe_icmp_duration_seconds{phase}` | ICMP 模板族（job 已列入 ICMP 白名单） | B1 映射；ISP 模板与业务 B2 |
+| `infra-wan-ping` | Blackbox icmp | 2 s | V1 无；每条外网线路的公网地址（`wan_ip`，手填或从防火墙读到） | `target_ip` | 同上 | ICMP 模板族（job 已列入 ICMP 白名单） | V2 新增；只显示，不参与告警和健康计数 |
 | `infra-core-ping` | Blackbox icmp | 2 s（`INFRA_PING_SCRAPE_INTERVAL`） | `CORE_SWITCH_PING` | `target_ip` | 同上 | `icmp_core` | B1 实现（隔离 Blackbox，`TestRealBlackbox`） |
 | `infra-dist-ping` | Blackbox icmp | 2 s | `DIST_SWITCH_PING` + `switch_targets.json` | `target_ip` | 同上 | `icmp_dist` | B1 实现（模板单测） |
 | `infra-fw-ping` | Blackbox icmp | 2 s | `FIREWALL_PING`（VIP） | `target_ip` | 同上 | `icmp_fw` | B1 实现（隔离 Blackbox；真实丢包仅 CI runner 可验证） |

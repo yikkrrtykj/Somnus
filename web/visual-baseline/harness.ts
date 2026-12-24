@@ -310,3 +310,17 @@ export async function applyDhcp(sess: Session, kind: DhcpKind, hostKey?: string,
     c.diagnostics = diag;
   });
 }
+
+// The outside address of each line, and three DNS servers added on the Ping
+// page with the first one on the infrastructure screen.
+export async function applyWayOut(sess: Session): Promise<void> {
+  await applyConfig(sess, (c) => {
+    const infra = structuredClone(c.infra ?? {}) as { isp: { lines: Json[] } };
+    infra.isp.lines.forEach((l, i) => (l.wan_ip = ["203.0.113.2", "203.0.113.10"][i]));
+    c.infra = infra;
+  });
+  for (const addr of ["8.8.8.8", "1.1.1.1", "9.9.9.9"]) {
+    const t = await call("POST", "/api/v2/workspaces/demo/ping/custom", sess, { name: `DNS ${addr}`, group: "Other", kind: "ipv4", address: addr, wall: addr === "8.8.8.8" });
+    await fetch(`http://127.0.0.1:${VB_PROM_PORT}/__vb/custom`, { method: "POST", body: JSON.stringify({ addr, id: t.id }) });
+  }
+}

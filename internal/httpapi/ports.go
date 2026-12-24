@@ -131,17 +131,9 @@ type DevicePorts struct {
 	Addresses []string `json:"addresses"`
 }
 
-// PortLoads are the busiest ports with end devices, and the way to the core of each switch.
+// PortLoads is the way to the core of each switch.
 type PortLoads struct {
-	Top     []TopPort            `json:"top"`
 	Uplinks map[string]PortState `json:"uplinks"` // by device
-}
-
-// TopPort is a port of the ranking with the devices on it.
-type TopPort struct {
-	PortState
-	Here     []porthistory.Stay `json:"here"`
-	HereMore int                `json:"here_more"`
 }
 
 // SiteRecord is something that happened and is no alert: new_device,

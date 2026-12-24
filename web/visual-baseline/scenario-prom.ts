@@ -21,12 +21,12 @@ let mode: Mode = "normal";
 const T0 = Math.floor(Date.now() / 1000) - 86_400;
 const BOOT = Math.floor(Date.now() / 1000) - Math.round(12.3 * 86_400);
 
-type Profile = "good" | "spiky" | "lossy" | "slow" | "warn" | "down";
+type Profile = "near" | "good" | "spiky" | "lossy" | "slow" | "warn" | "down";
 const FIXED: Record<string, Profile> = {
   "192.0.2.1": "good",
-  "192.0.2.2": "good",
-  "192.0.2.3": "good",
-  "192.0.2.4": "good",
+  "192.0.2.2": "near",
+  "192.0.2.3": "near",
+  "192.0.2.4": "near",
   "192.0.2.45": "good",
   "192.0.2.46": "slow",
   "203.0.113.1": "good",
@@ -43,12 +43,22 @@ const FIXED: Record<string, Profile> = {
   "198.51.100.14": "down",
   // A switch that answers a few pings late when its CPU is busy.
   "198.51.100.15": "spiky",
+  // The outside addresses of the firewall (the second does not answer), and
+  // the DNS servers added on the Ping page.
+  "203.0.113.2": "near",
+  "203.0.113.10": "down",
+  "8.8.8.8": "warn",
+  "1.1.1.1": "good",
+  "9.9.9.9": "good",
 };
 
 // RC.4 B3: an address that stops answering at a given time (before it,
 // its normal profile). POST /__vb/drop {"addr": "...", "ago_seconds": n}
 // marks it; {"clear": true} forgets every mark.
 const DROPPED = new Map<string, number>();
+// Devices added on the Ping page are told by their id. POST /__vb/custom
+// {"addr": "...", "id": "..."}.
+const CUSTOM = new Map<string, string>();
 
 // Players: seat t-s is 10.99.t.s. A fixed, readable spread of states:
 // most seats good, a few warn / slow / lossy / down.
@@ -86,6 +96,8 @@ function ping(addr: string, t: number, step: number): { ok: number; rtt: number 
     }
     case "warn":
       return { ok: 1, rtt: 0.038 + (hash(`${addr}:${n}`) % 60) / 10000 };
+    case "near":
+      return { ok: 1, rtt: 0.0005 + (hash(`${addr}:${n}`) % 30) / 100000 };
     case "good":
       return { ok: 1, rtt: 0.003 + (hash(`${addr}:${n}`) % 50) / 10000 };
     default:
@@ -160,7 +172,8 @@ function rawSeries(q: string, at: number): Series[] {
     const step = pingInterval(job);
     for (const addr of addrs) {
       if (!profile(addr)) continue;
-      const base = { [label]: addr };
+      const id = job === "custom-ping" ? CUSTOM.get(addr) : undefined;
+      const base = { [label]: addr, ...(id ? { custom_id: id, instance: id } : {}) };
       const times = ts(step);
       if (names.includes("up")) push("up", base, times, () => 1);
       if (names.includes("probe_success")) push("probe_success", base, times, (t) => ping(addr, t, step).ok);
@@ -255,6 +268,12 @@ export function startScenarioProm(port = VB_PROM_PORT): Promise<Server> {
         if (d.clear) DROPPED.clear();
         if (d.addr) DROPPED.set(d.addr, Math.floor(Date.now() / 1000) - (d.ago_seconds ?? 0));
         res.end(JSON.stringify({ dropped: [...DROPPED.keys()] }));
+        return;
+      }
+      if (url.pathname === "/__vb/custom") {
+        const d = JSON.parse(body || "{}") as { addr?: string; id?: string };
+        if (d.addr && d.id) CUSTOM.set(d.addr, d.id);
+        res.end(JSON.stringify({ custom: [...CUSTOM.keys()] }));
         return;
       }
       if (url.pathname === "/__vb/mode") {

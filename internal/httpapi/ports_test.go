@@ -39,7 +39,7 @@ func (o *onePort) DevicePorts(context.Context, string, string, time.Time, time.T
 	return httpapi.DevicePorts{Ports: []httpapi.DevicePort{{PortState: o.state(), Kind: "physical", Here: o.stays()}}, Events: []syslog.PortEvent{}, Optics: []httpapi.Optic{}, Addresses: []string{"10.0.0.24"}}, nil
 }
 func (o *onePort) PortLoads(context.Context, string) (httpapi.PortLoads, error) {
-	return httpapi.PortLoads{Top: []httpapi.TopPort{{PortState: o.state(), Here: o.stays()}}, Uplinks: map[string]httpapi.PortState{"d1": o.state()}}, nil
+	return httpapi.PortLoads{Uplinks: map[string]httpapi.PortState{"d1": o.state()}}, nil
 }
 func (o *onePort) PortLimits(context.Context, string) ([]httpapi.PortLimit, error) {
 	return []httpapi.PortLimit{{PortState: o.state(), OutMbps: o.out, UpdatedAt: "2026-12-24T08:00:00Z"}}, nil

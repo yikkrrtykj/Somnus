@@ -5,9 +5,9 @@ import { dhcpCooldownUntil, secondsLeft } from "../src/lib/cooldown";
 import { ACCENT, DOWN, INK, STATE, UP } from "../src/lib/palette";
 import { movedTo, screenAt, screenHref, screenWorkspace } from "../src/lib/screen";
 import { liveSelection } from "../src/lib/select";
-import { dash } from "../src/live/infra";
+import { bare, dash } from "../src/live/infra";
 import { COL_GAP, layeredPositions, tierOf } from "../src/live/topoLayout";
-import { siteTraffic, trafficRows, wallRoom, worstFirst } from "../src/live/wall";
+import { siteTraffic, slowestFirst, trafficRows, wallRoom, worstFirst } from "../src/live/wall";
 import { screenScale } from "../src/proto/scale";
 
 // RC.3 visual baseline P2/P3 fixes (Issue #191) on their pure decisions
@@ -88,6 +88,21 @@ test("infrastructure screen: down first, then slow, without data, normal with a 
   expect(siteTraffic("tunnel", it)).toEqual({ down: it.rx, up: it.tx });
 });
 
+test("infrastructure screen: the way out by latency, down on top, no reading below, never answering last", () => {
+  const row = (key: string, median: number | null, state: "normal" | "degraded" | "critical" | "unknown" = "normal", noPing = false) => ({ key, median, state, noPing });
+  const keys = (rows: ReturnType<typeof row>[], prev?: string[]) => slowestFirst(rows, prev).map((r) => r.key).join(" ");
+  const rows = [row("fw", 0.4), row("wan-a", 0.6), row("gw-a", 3.1), row("dns", 8.2), row("wan-b", null, "unknown", true), row("gw-b", 61, "degraded")];
+  expect(keys(rows)).toBe("gw-b dns gw-a wan-a fw wan-b");
+  expect(keys([...rows, row("fw-2", null, "critical"), row("fw-1", null, "unknown")])).toBe("fw-2 gw-b dns gw-a wan-a fw fw-1 wan-b");
+  // About as fast: they stay as they stood. Clearly slower: it moves up.
+  const pair = (a: number, b: number) => [row("a", a), row("b", b)];
+  expect(keys(pair(2.0, 2.1), ["a", "b"])).toBe("a b");
+  expect(keys(pair(2.0, 2.1), ["b", "a"])).toBe("b a");
+  expect(keys(pair(2.0, 2.3), ["a", "b"])).toBe("b a");
+  // A new one takes its place at once.
+  expect(keys([...pair(2.0, 2.1), row("c", 2.05)], ["a", "b"])).toBe("b c a");
+});
+
 test("canvas colours are the values of the stylesheet", () => {
   const css = readFileSync("tailwind.config.js", "utf8");
   for (const [state, colour] of Object.entries(STATE)) if (state !== "normal") expect(css, state).toContain(`${state}: "${colour}"`);
@@ -126,12 +141,15 @@ test("what the reader may not see is shown as absent, never as its token", () =>
   expect(dash("addr-mac-0123456789ab")).toBe("—");
   expect(dash("192.0.2.1")).toBe("192.0.2.1");
   expect(dash(null)).toBe("—");
+  expect(bare("DNS addr-0123456789ab")).toBe("DNS");
+  expect(bare("addr-0123456789ab")).toBe("");
+  expect(bare("telcom-100M")).toBe("telcom-100M");
 });
 
 test("infrastructure screen: traffic rows are full and even for any number of VLANs, the lists keep their room", () => {
   const at = (lines: number, vlans: number) => trafficRows(lines, vlans).rows;
   // Two Internet lines and so many VLANs.
-  expect([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 16, 20].map((v) => at(2, v))).toEqual([[2], [3], [4], [2, 3], [3, 3], [3, 4], [4, 4], [4, 5], [5, 5], [3, 4, 4], [4, 4, 4], [4, 5, 5], [6, 6, 6], [5, 5, 6, 6]]);
+  expect([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 16, 20].map((v) => at(2, v))).toEqual([[2], [3], [2, 2], [2, 3], [3, 3], [3, 4], [4, 4], [4, 5], [5, 5], [3, 4, 4], [4, 4, 4], [4, 5, 5], [6, 6, 6], [5, 5, 6, 6]]);
   // The lines stay in one row: three lines and two VLANs are three and two.
   expect(at(3, 2)).toEqual([3, 2]);
   // More than twenty-four: the lines on top with their curves, the VLANs without.
@@ -145,7 +163,7 @@ test("infrastructure screen: traffic rows are full and even for any number of VL
       const same = n > 24 ? rows.slice(curves) : rows;
       if (same.length) expect(Math.max(...same) - Math.min(...same)).toBeLessThanOrEqual(1);
       if (n && lines) expect(rows[0]).toBeGreaterThanOrEqual(Math.min(lines, n > 24 ? 6 : 3));
-      // Nine switches beside five gateways and the five busiest ports.
+      // Thirteen switches, or as many rows on the way out.
       for (const console of [false, true]) {
         const { chart, room } = wallRoom(rows.length, curves, 14, console);
         if (n <= 18) expect(room).toBeGreaterThanOrEqual(14);

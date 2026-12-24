@@ -186,6 +186,7 @@ test("a service on a pinged address: TCP and HTTP on the Ping page", async ({ br
     await page.getByTestId("ping-custom-name").fill("推流");
     await page.getByTestId("ping-custom-check").selectOption(mode);
     await page.getByTestId("ping-custom-address").fill(address);
+    if (mode === "tcp") await page.getByTestId("ping-custom-wall").check();
     if (port !== undefined) await page.getByTestId("ping-custom-port").fill(port);
   };
   await add("tcp", "10.10.10.5", "99999");
@@ -199,7 +200,7 @@ test("a service on a pinged address: TCP and HTTP on the Ping page", async ({ br
   await page.getByTestId("ping-custom-save").click();
   await expect(page.getByTestId("ping-custom-form")).toHaveCount(0);
   expect(bodies).toEqual([
-    { name: "推流", group: "Other", kind: "ipv4", address: "10.10.10.5", check: { probe: "tcp", port: 1935, path: "" } },
+    { name: "推流", group: "Other", kind: "ipv4", address: "10.10.10.5", check: { probe: "tcp", port: 1935, path: "" }, wall: true },
     { name: "推流", group: "Other", kind: "dns", address: "live.example.com", check: { probe: "https", port: 8443, path: "/status" }, private_cidrs: [] },
   ]);
   await ctx.close();

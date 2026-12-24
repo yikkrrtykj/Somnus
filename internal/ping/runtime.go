@@ -1167,7 +1167,7 @@ func degradeResult(res *Result, why string) {
 	res.Scope = why
 	res.State, res.Reachability, res.Quality = "unknown", "unknown", "unknown"
 	res.Reason, res.ReachabilityReason, res.QualityReason = why, why, why
-	res.RTTms, res.RTTMeanMs, res.RTTStddevMs, res.Loss = nil, nil, nil, nil
+	res.RTTms, res.RTTMeanMs, res.RTTMedianMs, res.RTTStddevMs, res.Loss = nil, nil, nil, nil, nil
 	res.Trend = nil
 }
 
@@ -1230,7 +1230,7 @@ func (r *Runtime) configured(cfg Config) []Target {
 
 // mayBeAuto: the groups with targets nobody asked to ping (Target.Auto);
 // the far ends of the tunnels are among the servers.
-var mayBeAuto = map[string]bool{GroupFirewallVIP: true, GroupFirewallUnit: true, GroupISP: true, GroupAP: true, GroupServer: true}
+var mayBeAuto = map[string]bool{GroupFirewallVIP: true, GroupFirewallUnit: true, GroupISP: true, GroupWAN: true, GroupAP: true, GroupServer: true}
 
 // markAnswered records the targets of these groups that answered.
 func (r *Runtime) markAnswered(ws string, results []Result) {

@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// 迁移 0030：已添加的 Ping 目标照样是 Ping；同一地址能另加服务检测，同一个只能一次。
+// 迁移 0030：已添加的 Ping 目标照样是 Ping；同一地址能另加服务检测，同一个只能一次；大屏只显示一个。
 func TestMigration0030KeepsPingTargets(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "v29.db")
@@ -44,6 +44,12 @@ func TestMigration0030KeepsPingTargets(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer raw.Close()
+	if err := insert(raw, "00000000-0000-4000-8000-000000000002", ", probe, port, on_wall", ", 'tcp', 1, 1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := insert(raw, "00000000-0000-4000-8000-000000000003", ", probe, port, on_wall", ", 'tcp', 2, 1"); err == nil {
+		t.Error("two on the screen")
+	}
 	for i, c := range []struct {
 		values string
 		ok     bool

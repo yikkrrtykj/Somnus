@@ -9,7 +9,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/filesd"
 )
 
-// StandaloneInfraJobs lists the six infrastructure ICMP Blackbox jobs written
+// StandaloneInfraJobs lists the infrastructure ICMP Blackbox jobs written
 // to Prometheus file_sd in Standalone deployments (E-R01). AP ICMP targets
 // (infra-ap-ping), player targets (player-ping), and custom targets
 // (custom-ping) are explicitly excluded so AP auto-publication stays OFF and
@@ -20,6 +20,7 @@ var StandaloneInfraJobs = []string{
 	"infra-fw-ping",
 	"infra-fw-unit-ping",
 	"infra-isp-ping",
+	WANJob,
 	"infra-srv-ping",
 }
 

@@ -1,28 +1,30 @@
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, type Workspace } from "@/lib/api";
 import { DOWN, UP } from "@/lib/palette";
 import { cn } from "@/lib/utils";
 import { useAlerts } from "@/live/alerts";
-import { align, dash, neverAnswered, okValue, pingState, reachState, type BCItem, type Direction, type InfraView as InfraBody, type PingView, type WanLine } from "@/live/infra";
+import { align, bare, dash, neverAnswered, okValue, pingState, reachState, type BCItem, type Direction, type InfraView as InfraBody, type PingResult, type PingView, type WanLine } from "@/live/infra";
 import { domainView, useLive, useNow } from "@/live/live";
 import { flatten, useHistoryMany } from "@/live/history";
-import { deviceHref, portHref, shortPort, usePortLoads, type PortLoads, type PortState } from "@/live/ports";
+import { deviceHref, usePortLoads, type PortState } from "@/live/ports";
 import type { State } from "@/live/state";
-import { siteTraffic, trafficRows, wallRoom, worstFirst } from "@/live/wall";
+import { siteTraffic, slowestFirst, trafficRows, wallRoom, worstFirst } from "@/live/wall";
 import { Chart } from "../Chart";
 import { useEnum } from "../enum";
 import { fmtBps, fmtDuration, fmtPct, fmtTime } from "../format";
 import { stateDot, stateText } from "../ui";
-import { Bar, Spark, useWho } from "../parts";
+import { Bar, Spark } from "../parts";
 import { DataState, useNarrow } from "./Bigscreen";
 import { fmtAge } from "./Health";
 import { deviceRows, rowState, type DeviceRow } from "./Infra";
 
-// The infrastructure screen, read from across the room with nobody at it: traffic per line and business VLAN on top, the switches and
-// the gateways below, and under those the busiest ports. What is down keeps the size of its
-// neighbours but stands first, in red, with its address and since when.
+// The infrastructure screen, read from across the room with nobody at it: traffic per
+// line and business VLAN on top, below them the switches and the way out
+// (firewall, its outside addresses, gateways, DNS). What is down keeps the
+// size of its neighbours but stands first, in red, with its address and
+// since when.
 // Nothing here is clicked, searched or paged. The console opens on the same
 // screen below its top bar (framed); a phone lists the devices first.
 
@@ -48,6 +50,8 @@ interface Row {
   state: State;
   pingKey?: string;
   rtt: number | null;
+  // The middle of the last minute: what the way out shows and goes by.
+  median: number | null;
   jitter: number | null;
   loss: number | null;
   // A finding that does not make the device itself slow (CPU, memory,
@@ -55,6 +59,7 @@ interface Row {
   note?: string;
   uptime?: number | null;
   uptimeId?: string;
+  firewall?: boolean;
   // Its page, for a device of the inventory.
   deviceId?: string;
   cpu?: number | null;
@@ -160,6 +165,7 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
       state: !pv.body && !src ? "unknown" : rowState(d),
       pingKey: d.ping?.key ?? pingAt(g?.address)?.key,
       rtt: src?.rtt_ms ?? null,
+      median: src?.rtt_median_ms ?? src?.rtt_ms ?? null,
       jitter: src?.rtt_stddev_ms ?? null,
       loss: src?.loss ?? null,
       noPing: neverAnswered(src),
@@ -180,22 +186,31 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
   // A firewall address without its own Ping target still shows whether it
   // answers.
   const haRow = (name: string, address: string | undefined, state: string): Row[] =>
-    (address ? firewall.some((d) => d.address === address) : firewall.length > 0) ? [] : [{ key: `ha:${name}`, name, address: address ?? "", state: reachState(state), rtt: null, jitter: null, loss: null }];
+    (address ? firewall.some((d) => d.address === address) : firewall.length > 0) ? [] : [{ key: `ha:${name}`, name, address: address ?? "", state: reachState(state), firewall: true, rtt: null, median: null, jitter: null, loss: null }];
   const roleAt = (address: string): string | undefined => {
     const u = address && s.ha.state !== "unconfigured" ? s.ha.units?.find((x) => x.address === address) : undefined;
     return u && u.role !== "unknown" ? en("role", u.role) : undefined;
   };
   const ispRows: Row[] = (s.gateways ?? [])
     .filter((g) => g.kind === "isp_gateway")
-    .map((g) => ({ key: g.id, testId: `gw-${g.id}`, name: /网关|gw|gateway/i.test(g.name) ? g.name : t("proto.wall.gatewayOf", { name: g.name }), address: g.address, state: pingState(g.state), pingKey: pingAt(g.address)?.key, rtt: g.rtt_ms, jitter: g.rtt_stddev_ms ?? null, loss: g.loss, noPing: neverAnswered(g) }));
-  const gateways = worstFirst([
+    .map((g) => ({ key: g.id, testId: `gw-${g.id}`, name: /网关|gw|gateway/i.test(g.name) ? g.name : t("proto.wall.gatewayOf", { name: g.name }), address: g.address, state: pingState(g.state), pingKey: pingAt(g.address)?.key, rtt: g.rtt_ms, median: g.rtt_median_ms ?? g.rtt_ms, jitter: g.rtt_stddev_ms ?? null, loss: g.loss, noPing: neverAnswered(g) }));
+  const pinged = (p: PingResult, name: string): Row => ({ key: p.key, testId: `way-${p.id}`, name, address: p.address, state: pingState(p.state), pingKey: p.key, rtt: p.rtt_ms, median: p.rtt_median_ms ?? p.rtt_ms, jitter: p.rtt_stddev_ms ?? null, loss: p.loss, noPing: neverAnswered(p) });
+  // Named after the line only: visitors do not see public addresses.
+  const outside = targets.filter((p) => p.group === "wan").map((p) => pinged(p, t("proto.wall.outsideOf", { name: bare(p.name) }).trim()));
+  // The one chosen on the Ping page, a DNS server mostly.
+  const chosen = pv.body?.custom?.find((c) => c.wall);
+  const dns = targets.filter((p) => chosen?.key && p.key === chosen.key).map((p) => pinged(p, bare(p.name) || "DNS"));
+  const firewallName = (name: string) => (/防火墙|fw|firewall/i.test(name) ? name : `${t("proto.infra.firewall")} ${name}`);
+  const wayOut = [
+    ...outside,
     ...ispRows,
+    ...dns,
     ...(s.ha.state === "unconfigured" || !s.ha.vip ? [] : haRow(`${t("proto.infra.firewall")} ${t("proto.infra.vip")}`, s.ha.vip, s.ha.vip_reachability.state)),
-    ...firewall.map((d) => ({ ...deviceRow(d), role: roleAt(d.address) })),
-    ...(s.ha.state === "unconfigured" ? [] : (s.ha.units ?? []).flatMap((u) => haRow(u.name, u.address, u.reachability.state).map((x) => ({ ...x, role: roleAt(u.address) })))),
+    ...firewall.map((d) => ({ ...deviceRow(d), name: firewallName(d.name), firewall: true, role: roleAt(d.address) })),
+    ...(s.ha.state === "unconfigured" ? [] : (s.ha.units ?? []).flatMap((u) => haRow(u.name, u.address, u.reachability.state).map((x) => ({ ...x, name: firewallName(x.name), role: roleAt(u.address) })))),
     // Servers have their Ping page and their alerts, not a row here.
     ...devices.filter((d) => d.tier === "other" && !isSwitch(d) && d.gateways[0]?.kind !== "server").map(deviceRow),
-  ]);
+  ];
 
   // What would make the numbers below misleading, or has no row of its own.
   const sources = Object.values(s.sources ?? {});
@@ -210,16 +225,12 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
   const { rows, curves } = trafficRows((s.wan.lines ?? []).length, cells.length - (s.wan.lines ?? []).length);
   // A few switches get a row each with their own figures, many share the
   // rows. The console scrolls, the screen does not.
-  const busiest = loads.data?.top ?? [];
   const wide = !narrow && switches.length > 0 && switches.length <= (framed ? 24 : wallRoom(rows.length, curves, Infinity).room - 1);
   // Reckoned with every switch down, so nothing moves when one goes down.
-  const need = Math.max(wide ? switches.length + 1 : Math.ceil(switches.length / 2), gateways.length + 1 + (busiest.length ? busiest.length + 3 : 0));
+  const need = Math.max(wide ? switches.length + 1 : Math.ceil(switches.length / 2), wayOut.length + 1);
   const { chart: high, room } = wallRoom(rows.length, curves, need, framed);
   const chart = narrow ? Math.min(high, 130) : high;
   const small = Math.max(...rows) > 4;
-  // The ranking stands under the gateways: all of it on the console, on the
-  // screen what there is room for.
-  const ranked = framed ? busiest : busiest.slice(0, Math.max(0, room - gateways.length - 4));
   const icmp = s.wireless.state === "unconfigured" ? null : s.wireless.icmp;
   return (
     <div className="flex flex-1 flex-col gap-2 p-2.5" data-testid="view-infra" data-status={iv.status}>
@@ -252,10 +263,7 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
         <div className="min-w-0">
           <Switches rows={switches} room={room} downSince={downSince} loaded={!!pv.body} ap={icmp && icmp.total ? { up: icmp.up + icmp.lossy, total: icmp.total } : null} detail={wide ? { ws, uplinks: loads.data?.uplinks ?? {} } : undefined} link={!!framed} />
         </div>
-        <div className="flex min-w-0 flex-col gap-2">
-          {gateways.length ? <Gateways link={!!framed} rows={gateways} room={room - 1} downSince={downSince} firstFirewall={gateways.find((r) => firewall.some((d) => d.key === r.key) || r.key.startsWith("ha:"))?.key} /> : null}
-          {ranked.length ? <Busiest rows={ranked} link={!!framed} /> : null}
-        </div>
+        <div className="min-w-0">{wayOut.length ? <WayOut link={!!framed} rows={wayOut} room={room - 1} downSince={downSince} /> : null}</div>
       </div>
     </div>
   );
@@ -398,51 +406,6 @@ function SwitchTable({ ws, rows, uplinks, link }: { ws?: string; rows: Row[]; up
   );
 }
 
-// The ports with end devices that carry the most now.
-function Busiest({ rows, link }: { rows: PortLoads["top"]; link: boolean }) {
-  const { t } = useTranslation();
-  const who = useWho();
-  return (
-    <Section testId="wall-busiest" title={t("proto.wall.busiest")}>
-      <table className="w-full table-fixed text-sm">
-        <thead>
-          <tr className="text-left text-xs text-slate-400 [&>th]:pb-1 [&>th]:font-normal">
-            <th className="w-[34%] pl-2">{t("proto.topo.port")}</th>
-            <th className="pl-4">{t("ports.device")}</th>
-            <th className="w-[7rem] text-right max-md:w-[5.5rem]" style={{ color: DOWN }}>{t("proto.infra.rx")}</th>
-            <th className="w-[7rem] text-right max-md:w-[5.5rem]" style={{ color: UP }}>{t("proto.infra.tx")}</th>
-            <th className="w-[8rem] pl-4 max-[1700px]:hidden">{t("proto.infra.utilization")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((p) => {
-            const name = `${p.device} ${shortPort(p.port)}`;
-            return (
-              <tr key={p.port_id} className="border-t border-bg-3" data-testid="wall-busy-port" data-port={p.port_id}>
-                <td className="truncate py-1 pl-2 text-slate-200">
-                  {link ? (
-                    <a className="hover:underline" href={portHref(p.port_id)}>
-                      {name}
-                    </a>
-                  ) : (
-                    name
-                  )}
-                </td>
-                <td className="truncate py-1 pl-4 text-slate-400">{p.peer || p.description || who(p.here, p.here_more)}</td>
-                <td className="whitespace-nowrap py-1 text-right tabular-nums text-slate-100">{fmtBps(p.in_bps)}</td>
-                <td className="whitespace-nowrap py-1 text-right tabular-nums text-slate-100">{fmtBps(p.out_bps)}</td>
-                <td className="py-1 pl-4 text-xs max-[1700px]:hidden">
-                  <Bar v={p.utilization} />
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </Section>
-  );
-}
-
 function Switches({ rows, room, downSince, loaded, ap, detail, link }: { rows: Row[]; room: number; downSince: DownSince; loaded: boolean; ap: { up: number; total: number } | null; detail?: { ws?: string; uplinks: Record<string, PortState> }; link: boolean }) {
   const { t, i18n } = useTranslation();
   const down = rows.filter((r) => r.state === "critical");
@@ -521,13 +484,22 @@ function Switches({ rows, room, downSince, loaded, ap, detail, link }: { rows: R
 
 const ms = (v: number | null) => (v === null ? "—" : v >= 100 ? v.toFixed(0) : v.toFixed(1));
 
-function Gateways({ rows, room, downSince, firstFirewall, link }: { rows: Row[]; room: number; downSince: DownSince; firstFirewall?: string; link: boolean }) {
+function WayOut({ rows, room, downSince, link }: { rows: Row[]; room: number; downSince: DownSince; link: boolean }) {
   const { t } = useTranslation();
-  const must = rows.filter((r) => r.state !== "normal" || r.note).length;
-  const shown = rows.length <= room ? rows : rows.slice(0, Math.max(must, room - 1));
+  // As it stood at the last reading.
+  const prev = useRef<string[]>([]);
+  const sorted = slowestFirst(rows, prev.current);
+  const order = sorted.map((r) => r.key).join("\n");
+  useEffect(() => {
+    prev.current = order ? order.split("\n") : [];
+  }, [order]);
+  // Only normal ones are ever counted instead of listed, the fastest first.
+  const drop = new Set(rows.length <= room ? [] : sorted.filter((r) => r.state === "normal" && !r.note).slice(-(rows.length - room + 1)).map((r) => r.key));
+  const shown = sorted.filter((r) => !drop.has(r.key));
+  const firstFirewall = shown.find((r) => r.firewall)?.key;
   const num = "py-1 pl-4 text-right tabular-nums max-md:pl-1";
   return (
-    <Section testId="wall-gateways" title={t("proto.wall.gateways")}>
+    <Section testId="wall-gateways" title={t("proto.wall.wayOut")}>
       <table className="w-full table-fixed text-sm">
         <thead>
           <tr className="text-xs text-slate-400 ">
@@ -562,7 +534,7 @@ function Gateways({ rows, room, downSince, firstFirewall, link }: { rows: Row[];
                   </td>
                 ) : (
                   <>
-                    <td className={num}>{ms(r.rtt)}</td>
+                    <td className={num}>{ms(r.median)}</td>
                     <td className={num}>{ms(r.jitter)}</td>
                     <td className={num}>{r.loss === null ? "—" : +(r.loss * 100).toFixed(1)}</td>
                   </>

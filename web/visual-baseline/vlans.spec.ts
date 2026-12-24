@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { mockPorts } from "../e2e/port-mocks";
-import { MANY_VLANS, PASSWORD, STAGES, applyConfig, applyStage, call, signIn } from "./harness";
+import { MANY_VLANS, PASSWORD, STAGES, applyConfig, applyStage, applyWayOut, call, signIn } from "./harness";
 
 // The infrastructure screen with two Internet lines and any number of
 // business VLANs. "Run workflow" with only = "VLAN layout".
@@ -10,6 +10,7 @@ test("VLAN layout", async ({ browser }) => {
     const m = c.monitor as { targets: { job: string; address: string; name: string }[] };
     m.targets = [...m.targets, ...["OB-02", "Hall-01", "Hall-02", "Media-01", "Media-02", "OB-01"].map((name, i) => ({ job: "infra-dist-ping", address: `198.51.100.${10 + i}`, name }))];
   });
+  await applyWayOut(await signIn());
   await call("PUT", "/api/v2/me/preferences", await signIn(), { language: "zh-CN", current_workspace: "demo" });
   // The console opens the event of the account.
   const login = await browser.newContext({ locale: "zh-CN" });
@@ -28,13 +29,13 @@ test("VLAN layout", async ({ browser }) => {
     });
     for (const [route, width, height] of [["/infra?ws=demo", 1920, 1080], ["/#/infra", 1920, 1080], ["/#/infra", 1366, 768], ["/#/infra", 390, 844]] as const) {
       const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width, height }, storageState });
-      await mockPorts(ctx, "198.51.100.15"); // with the ranking
+      await mockPorts(ctx, "198.51.100.15");
       const page = await ctx.newPage();
       page.setDefaultTimeout(30_000);
       await page.goto(route);
       await expect(page.getByTestId("wall-traffic").locator("section")).toHaveCount(2 + n, { timeout: 30_000 });
       await expect(page.getByTestId("wall-switches")).toBeVisible();
-      await expect(page.getByTestId("wall-busiest")).toBeVisible();
+      await expect(page.getByTestId("wall-gateways")).toBeVisible();
       await page.waitForTimeout(1500);
       const got = await page.evaluate(() => {
         const box = (e: Element) => e.getBoundingClientRect();
@@ -42,7 +43,7 @@ test("VLAN layout", async ({ browser }) => {
         return {
           // By row: the number of cells, and what is empty at its right end.
           rows: [...document.querySelectorAll("[data-testid=wall-traffic-row]")].map((r) => [r.children.length, Math.round(all.right - Math.max(...[...r.children].map((c) => box(c).right)))]),
-          lists: Math.round(Math.max(...["wall-switches", "wall-gateways", "wall-busiest"].map((id) => box(document.querySelector(`[data-testid=${id}]`)!).bottom))),
+          lists: Math.round(Math.max(...["wall-switches", "wall-gateways"].map((id) => box(document.querySelector(`[data-testid=${id}]`)!).bottom))),
           high: document.documentElement.scrollHeight,
           wide: document.documentElement.scrollWidth,
           cut: [...document.querySelectorAll("[data-testid=wall-traffic] section")].filter((s) => s.scrollWidth > s.clientWidth + 1).length,

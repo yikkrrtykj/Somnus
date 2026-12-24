@@ -196,10 +196,7 @@ export async function mockPorts(ctx: BrowserContext, ping = "192.0.2.45") {
     if (keys.length !== 1 || keys[0] !== `infra-dist-ping|${ping}`) return r.fallback();
     return json(pingHistory(keys[0], Date.parse(q.get("start") ?? "") / 1000, Date.parse(q.get("end") ?? "") / 1000))(r);
   });
-  await on("/port-loads", json({
-    top: [1, 2, 12, 10, 8].map((n) => ({ ...state(n), here: [stay(n, now)], here_more: 0 })),
-    uplinks: {},
-  }));
+  await on("/port-loads", json({ uplinks: {} }));
   await on("/port-limits", json({ limits: [{ ...state(12), in_mbps: null, out_mbps: 150, updated_at: iso(now - 4000) }, { ...uplink, in_mbps: 8000, out_mbps: 8000, updated_at: iso(now - 90000) }] }));
   await on("/alert-history", json(history(now)));
   await on("/alerts", json({ events: history(now).events.filter((e) => !e.resolved_at), status: { shadow_mode: false, sending: "on", stats: { sent: 6, failed: 0, suppressed: 0, fired: 4, resolved: 2 } } }));

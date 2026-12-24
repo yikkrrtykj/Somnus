@@ -22,6 +22,8 @@ export interface CustomRow {
   port?: number;
   path?: string;
   enabled: boolean;
+  // Shown on the infrastructure screen; one at most.
+  wall?: boolean;
   revision: number;
   private_cidrs?: string[] | null;
   dns_status?: string;
@@ -82,6 +84,7 @@ export function CustomForm({ ws, row: opened, onClose }: { ws: string; row?: Cus
   const [address, setAddress] = useState(row ? (modeOf(row) === "http" ? urlOf(row) : row.address) : "");
   const [port, setPort] = useState(modeOf(row) === "tcp" ? String(row?.port ?? "") : "");
   const [inside, setInside] = useState(!!row?.private_cidrs?.length);
+  const [wall, setWall] = useState(!!row?.wall);
   const [busy, setBusy] = useState(false);
   const [asked, setAsked] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -112,8 +115,8 @@ export function CustomForm({ ws, row: opened, onClose }: { ws: string; row?: Cus
     void send(() =>
       row
         ? // A new address starts a new curve, so it is sent only when it changed.
-          api("PATCH", `${base}/${row.id}`, { expected_revision: row.revision, change: { name: n, enabled: true, ...(same ? {} : endpoint) } })
-        : api("POST", base, { name: n, group: "Other", ...endpoint }),
+          api("PATCH", `${base}/${row.id}`, { expected_revision: row.revision, change: { name: n, enabled: true, ...(wall === !!row.wall ? {} : { wall }), ...(same ? {} : endpoint) } })
+        : api("POST", base, { name: n, group: "Other", ...endpoint, ...(wall ? { wall } : {}) }),
     );
   };
   const input = "h-9 w-full min-w-0 rounded border border-bg-3 bg-bg-0 px-2 text-sm text-slate-100 disabled:opacity-60";
@@ -171,6 +174,10 @@ export function CustomForm({ ws, row: opened, onClose }: { ws: string; row?: Cus
           {t("proto.ping.add.inside")}
         </label>
       ) : null}
+      <label className="mt-2 flex w-fit cursor-pointer items-center gap-2 text-xs text-slate-300">
+        <input type="checkbox" checked={wall} disabled={busy} onChange={(e) => setWall(e.target.checked)} data-testid="ping-custom-wall" />
+        {t("proto.ping.add.wall")}
+      </label>
       {error ? (
         <div className="pt-2">
           <ErrorText error={error} />

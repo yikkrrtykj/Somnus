@@ -52,7 +52,8 @@ func TestPingSignalsIsolationAndValidity(t *testing.T) {
 	// V1: a device added on the Ping page itself raises no alert.
 	own := res("custom:1", ping.GroupCustom, "down", "ok", &future)
 	own.Origin = ping.OriginCustom
-	if s := pingSignals(&ping.View{ValidUntil: future, Targets: []ping.Result{own, res("nas", ping.GroupCustom, "down", "ok", &future)}}, now); len(s) != 1 || s[0].Key != "infra:nas" {
+	// Nor the outside address of the firewall, answered before or not.
+	if s := pingSignals(&ping.View{ValidUntil: future, Targets: []ping.Result{own, res("nas", ping.GroupCustom, "down", "ok", &future), res("wan", ping.GroupWAN, "down", "ok", &future)}}, now); len(s) != 1 || s[0].Key != "infra:nas" {
 		t.Fatalf("custom signals %+v", s)
 	}
 	// A player offline shows on the event screen only.

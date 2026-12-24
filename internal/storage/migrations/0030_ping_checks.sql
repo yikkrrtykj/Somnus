@@ -6,3 +6,8 @@ ALTER TABLE custom_ping_targets ADD COLUMN path TEXT NOT NULL DEFAULT '' CHECK (
 
 DROP INDEX custom_ping_identity;
 CREATE UNIQUE INDEX custom_ping_identity ON custom_ping_targets (workspace_id, kind, address, probe, port, path);
+
+-- The one the infrastructure screen shows beside the firewall and the
+-- gateways (a DNS server, mostly).
+ALTER TABLE custom_ping_targets ADD COLUMN on_wall INTEGER NOT NULL DEFAULT 0 CHECK (on_wall IN (0, 1));
+CREATE UNIQUE INDEX custom_ping_on_wall ON custom_ping_targets (workspace_id) WHERE on_wall = 1;
