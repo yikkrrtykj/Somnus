@@ -63,7 +63,7 @@ func (r *Runtime) ValidatePlayerTargets(ctx context.Context, ws string, ts []Tar
 			// Only enabled custom targets hold an address; a disabled one
 			// (and the stale DNS state it leaves) frees it for players.
 			for _, c := range customs {
-				if !c.Enabled {
+				if !c.Enabled || c.Service() {
 					continue
 				}
 				if c.Kind == KindIPv4 {

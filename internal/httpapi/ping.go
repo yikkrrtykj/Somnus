@@ -120,7 +120,10 @@ func (s *Server) customPolicy(ctx context.Context, rc *requestContext) (ping.Pol
 	}
 	baseCheck := p.Check
 	return func(a netip.Addr) (string, string) {
-		if code, src := baseCheck(a); code != ping.PolicyOK {
+		code, src := baseCheck(a)
+		// An address that is pinged already may still be checked for a
+		// service, but not when another Workspace holds it.
+		if code != ping.PolicyOK && (code != ping.PolicyDuplicate || src == "player-network") {
 			return code, src
 		}
 		if s.deps.History != nil && s.deps.History.Attributor != nil {
@@ -138,7 +141,7 @@ func (s *Server) customPolicy(ctx context.Context, rc *requestContext) (ping.Pol
 				}
 			}
 		}
-		return ping.PolicyOK, ""
+		return code, src
 	}, nil
 }
 

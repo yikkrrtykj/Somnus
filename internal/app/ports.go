@@ -12,6 +12,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/porthistory"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/syslog"
@@ -138,6 +139,11 @@ func (p *ports) PortDetail(ctx context.Context, ws, port string, from, to time.T
 	if out.Events, err = p.events(ctx, ws, at.DeviceID, at.Port, from, to); err != nil {
 		return out, err
 	}
+	if l, ok := p.loads(ws)[port]; ok && l.Index != nil {
+		if h, ok := p.app.Collection.Hardware(ws, l.Address, time.Now()); ok {
+			out.Port.PoE = poePorts(h.Ports)[l.Index.IfIndex]
+		}
+	}
 	limits, err := p.History.Limits(ctx, ws)
 	if l, ok := limits[port]; ok {
 		out.Limit = &l
@@ -209,6 +215,17 @@ func (p *ports) DevicePorts(ctx context.Context, ws, device string, from, to tim
 			}
 		}
 	}
+	for _, a := range addresses {
+		if h, ok := p.app.Collection.Hardware(ws, a, now); ok {
+			out.Hardware = hardwareOf(h.Hardware)
+			for i, poe := range poePorts(h.Ports) {
+				if row, ok := index[i]; ok {
+					out.Ports[row].PoE = poe
+				}
+			}
+			break
+		}
+	}
 	for _, o := range p.app.Collection.Optics(ws) {
 		for _, a := range addresses {
 			if o.Address == a && !o.Failed && o.Fresh(now) {
@@ -220,6 +237,61 @@ func (p *ports) DevicePorts(ctx context.Context, ws, device string, from, to tim
 	}
 	out.Events, err = p.events(ctx, ws, device, "", from, to)
 	return out, err
+}
+
+// poePorts are the ports with power over Ethernet by ifIndex.
+func poePorts(list []snmp.PoEPort) map[int]*httpapi.PortPoE {
+	out := map[int]*httpapi.PortPoE{}
+	for _, x := range list {
+		if x.IfIndex == 0 {
+			continue
+		}
+		v := httpapi.PortPoE{State: "idle"}
+		switch x.Status {
+		case snmp.PoEDisabled:
+			v.State = "off"
+		case snmp.PoEDelivering:
+			v.State = "on"
+			if x.MilliWatts != nil {
+				w := float64(*x.MilliWatts) / 1000
+				v.Watts = &w
+			}
+		case snmp.PoEFault, snmp.PoEOtherFault:
+			v.State = "fault"
+		}
+		out[x.IfIndex] = &v
+	}
+	return out
+}
+
+// hardwareOf is h for the page, without the parts that are not there; nil
+// when nothing is left.
+func hardwareOf(h snmp.Hardware) *httpapi.Hardware {
+	parts := func(in []snmp.EnvPart) []httpapi.Part {
+		out := []httpapi.Part{}
+		for _, x := range in {
+			v := httpapi.Part{Name: x.Name, State: "ok", Celsius: x.Celsius, Limit: x.Limit}
+			switch x.State {
+			case snmp.EnvNormal:
+			case snmp.EnvWarning:
+				v.State = "warning"
+			case snmp.EnvNotPresent:
+				continue
+			default:
+				v.State = "failed"
+			}
+			out = append(out, v)
+		}
+		return out
+	}
+	out := httpapi.Hardware{At: timefmt.Format(h.At), Temperatures: parts(h.Temperatures), Fans: parts(h.Fans), Supplies: parts(h.Supplies), PoE: []httpapi.PoESupply{}}
+	for _, x := range h.PoE {
+		out.PoE = append(out.PoE, httpapi.PoESupply{Member: x.Member, Watts: x.Watts, Used: x.Used, OK: x.OK})
+	}
+	if len(out.Temperatures)+len(out.Fans)+len(out.Supplies)+len(out.PoE) == 0 {
+		return nil
+	}
+	return &out
 }
 
 func (p *ports) PortLoads(ctx context.Context, ws string) (httpapi.PortLoads, error) {

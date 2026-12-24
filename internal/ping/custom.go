@@ -41,11 +41,12 @@ const (
 
 // CustomTarget is one stored custom target.
 type CustomTarget struct {
-	ID               string   `json:"id"`
-	Name             string   `json:"name"`
-	Group            string   `json:"group"`
-	Kind             string   `json:"kind"`
-	Address          string   `json:"address"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Group   string `json:"group"`
+	Kind    string `json:"kind"`
+	Address string `json:"address"`
+	Check
 	PrivateCIDRs     []string `json:"private_cidrs"`
 	Enabled          bool     `json:"enabled"`
 	Revision         int64    `json:"revision"`
@@ -231,7 +232,7 @@ type queryer interface {
 }
 
 func loadTargets(ctx context.Context, q queryer, ws string) ([]CustomTarget, error) {
-	rows, err := q.QueryContext(ctx, `SELECT id, name, grp, kind, address, private_cidrs, enabled, revision, endpoint_revision, created_at, updated_at
+	rows, err := q.QueryContext(ctx, `SELECT id, name, grp, kind, address, probe, port, path, private_cidrs, enabled, revision, endpoint_revision, created_at, updated_at
 		FROM custom_ping_targets WHERE workspace_id=? ORDER BY created_at, id`, ws)
 	if err != nil {
 		return nil, err
@@ -242,7 +243,7 @@ func loadTargets(ctx context.Context, q queryer, ws string) ([]CustomTarget, err
 		var t CustomTarget
 		var cidrs string
 		var enabled int
-		if err := rows.Scan(&t.ID, &t.Name, &t.Group, &t.Kind, &t.Address, &cidrs, &enabled, &t.Revision, &t.EndpointRevision, &t.CreatedAt, &t.UpdatedAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &t.Group, &t.Kind, &t.Address, &t.Probe, &t.Port, &t.Path, &cidrs, &enabled, &t.Revision, &t.EndpointRevision, &t.CreatedAt, &t.UpdatedAt); err != nil {
 			return nil, err
 		}
 		t.Enabled = enabled == 1
@@ -312,10 +313,12 @@ func (s *CustomStore) Load(ctx context.Context, ws string) ([]CustomTarget, map[
 
 // CustomChange is a create or partial update. Nil fields are unchanged.
 type CustomChange struct {
-	Name         *string   `json:"name,omitempty"`
-	Group        *string   `json:"group,omitempty"`
-	Kind         *string   `json:"kind,omitempty"`
-	Address      *string   `json:"address,omitempty"`
+	Name    *string `json:"name,omitempty"`
+	Group   *string `json:"group,omitempty"`
+	Kind    *string `json:"kind,omitempty"`
+	Address *string `json:"address,omitempty"`
+	// Check: nil keeps the check of the target (a new one is pinged).
+	Check        *Check    `json:"check,omitempty"`
 	PrivateCIDRs *[]string `json:"private_cidrs,omitempty"`
 	Enabled      *bool     `json:"enabled,omitempty"`
 }
@@ -371,7 +374,7 @@ func applyChange(t CustomTarget, c CustomChange, create bool, check PolicyFunc) 
 	if !create && c == (CustomChange{}) {
 		return t, false, bad("custom_ping_invalid_fields")
 	}
-	if (c.Kind == nil) != (c.Address == nil) {
+	if (c.Kind == nil) != (c.Address == nil) || c.Check != nil && c.Kind == nil {
 		return t, false, bad("custom_ping_invalid_fields")
 	}
 	if c.Name != nil {
@@ -391,6 +394,16 @@ func applyChange(t CustomTarget, c CustomChange, create bool, check PolicyFunc) 
 	} else if create {
 		t.Enabled = true
 	}
+	if c.Check != nil || create {
+		var k Check
+		if c.Check != nil {
+			k = *c.Check
+		}
+		var ok bool
+		if t.Check, ok = k.valid(); !ok {
+			return t, false, bad("custom_ping_invalid_check")
+		}
+	}
 	if c.Kind != nil {
 		switch *c.Kind {
 		case KindIPv4:
@@ -398,7 +411,7 @@ func applyChange(t CustomTarget, c CustomChange, create bool, check PolicyFunc) 
 			if err != nil {
 				return t, false, bad("custom_ping_invalid_address")
 			}
-			if code, _ := check(a); code != PolicyOK {
+			if code := t.Check.allowed(check(a)); code != PolicyOK {
 				return t, false, conflict(code)
 			}
 			if c.PrivateCIDRs != nil {
@@ -499,8 +512,8 @@ func (s *CustomStore) Create(ctx context.Context, g Guard, ws string, c CustomCh
 		}
 		t.Revision, t.EndpointRevision = rev, rev
 		cidrs, _ := json.Marshal(t.PrivateCIDRs)
-		if _, err := tx.ExecContext(ctx, `INSERT INTO custom_ping_targets (workspace_id, id, name, grp, kind, address, private_cidrs, enabled, revision, endpoint_revision, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, ws, t.ID, t.Name, t.Group, t.Kind, t.Address, string(cidrs), b2i(t.Enabled), t.Revision, t.EndpointRevision, t.CreatedAt, t.UpdatedAt); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO custom_ping_targets (workspace_id, id, name, grp, kind, address, probe, port, path, private_cidrs, enabled, revision, endpoint_revision, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, ws, t.ID, t.Name, t.Group, t.Kind, t.Address, t.Probe, t.Port, t.Path, string(cidrs), b2i(t.Enabled), t.Revision, t.EndpointRevision, t.CreatedAt, t.UpdatedAt); err != nil {
 			if uniqueViolation(err) {
 				return conflict("custom_ping_duplicate_target")
 			}
@@ -522,7 +535,7 @@ func (s *CustomStore) Create(ctx context.Context, g Guard, ws string, c CustomCh
 			return err
 		}
 		outErr := error(nil)
-		_, outErr = g.Audit(ctx, tx, ws, "custom_ping.create", t.ID, "success", map[string]any{"kind": t.Kind, "revision": t.Revision})
+		_, outErr = g.Audit(ctx, tx, ws, "custom_ping.create", t.ID, "success", map[string]any{"kind": t.Kind, "probe": t.Probe, "revision": t.Revision})
 		return outErr
 	})
 	return t, err
@@ -559,8 +572,8 @@ func (s *CustomStore) Update(ctx context.Context, g Guard, ws, id string, expect
 			t.EndpointRevision = rev
 		}
 		cidrs, _ := json.Marshal(t.PrivateCIDRs)
-		if _, err := tx.ExecContext(ctx, `UPDATE custom_ping_targets SET name=?, grp=?, kind=?, address=?, private_cidrs=?, enabled=?, revision=?, endpoint_revision=?, updated_at=?
-			WHERE workspace_id=? AND id=? AND revision=?`, t.Name, t.Group, t.Kind, t.Address, string(cidrs), b2i(t.Enabled), t.Revision, t.EndpointRevision, t.UpdatedAt, ws, id, expected); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE custom_ping_targets SET name=?, grp=?, kind=?, address=?, probe=?, port=?, path=?, private_cidrs=?, enabled=?, revision=?, endpoint_revision=?, updated_at=?
+			WHERE workspace_id=? AND id=? AND revision=?`, t.Name, t.Group, t.Kind, t.Address, t.Probe, t.Port, t.Path, string(cidrs), b2i(t.Enabled), t.Revision, t.EndpointRevision, t.UpdatedAt, ws, id, expected); err != nil {
 			if uniqueViolation(err) {
 				return conflict("custom_ping_duplicate_target")
 			}

@@ -16,7 +16,7 @@ import { pingCSVHref } from "@/live/wanHistory";
 import type { TopoPublished } from "@/live/topology";
 import { useSignedIn } from "@/lib/session";
 import { SignIn } from "@/pages/Login";
-import { CustomForm, EditButton, IdleCard, useCanAdd, useIdleReason, type CustomRow } from "./PingCustom";
+import { askedOf, CustomForm, EditButton, IdleCard, isService, useCanAdd, useIdleReason, type CustomRow } from "./PingCustom";
 
 // D2 Ping on the real ping domain and Ping history: V1 fixed groups and
 // the V1 responsive wall (5 / 4 / 3 / 2 / 1 columns), current reading per
@@ -99,7 +99,7 @@ export function flatStats(f: Flat) {
 
 // A device added by its domain name shows both the name and the address
 // that is pinged now.
-const addressOf = (p: PingResult, own?: CustomRow) => (own?.kind === "dns" ? `${own.address} (${dash(p.address)})` : dash(p.address));
+const addressOf = (p: PingResult, own?: CustomRow) => (own?.kind === "dns" ? `${askedOf(own)} (${dash(p.address)})` : own ? askedOf(own) : dash(p.address));
 
 interface Item {
   p: PingResult;
@@ -118,6 +118,8 @@ function Card({ p, hist, range, selected, onToggle, disabled, own, onEdit }: Ite
   const r = reading(p);
   const state = pingState(p.state);
   const f = useMemo(() => flatten(hist), [hist]);
+  // A service that does not answer lost no packet.
+  const lost = isService(own) ? "proto.ping.failed" : "proto.ping.loss";
   const card = (
     <button
       type="button"
@@ -145,7 +147,7 @@ function Card({ p, hist, range, selected, onToggle, disabled, own, onEdit }: Ite
           {r === "ok" ? fmtMs(p.rtt_ms) : t(`proto.ping.reading.${r}`)}
         </span>
         <span className="text-slate-400">
-          {t("proto.ping.loss")} {fmtPct(p.loss === null ? null : p.loss * 100, 1)}
+          {t(lost)} {fmtPct(p.loss === null ? null : p.loss * 100, 1)}
         </span>
       </div>
       <Chart
@@ -157,7 +159,7 @@ function Card({ p, hist, range, selected, onToggle, disabled, own, onEdit }: Ite
         height={58}
         series={[
           { label: t("proto.ping.rtt"), color: ACCENT, values: f.rtt },
-          { label: t("proto.ping.loss"), color: STATE.critical, values: f.loss.map((x) => (x !== null && x > 0 ? x : null)), bars: true },
+          { label: t(lost), color: STATE.critical, values: f.loss.map((x) => (x !== null && x > 0 ? x : null)), bars: true },
         ]}
       />
     </button>
@@ -482,7 +484,7 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
                       <td className="whitespace-nowrap text-slate-400">{t("proto.ping.group.Custom")}</td>
                       <td className="max-w-[16rem] truncate font-medium text-slate-100">{c.name}</td>
                       <td className="w-8">{edit ? <EditButton row={c} onEdit={edit} /> : null}</td>
-                      <td className="whitespace-nowrap tabular-nums text-slate-400">{dash(c.address)}</td>
+                      <td className="whitespace-nowrap tabular-nums text-slate-400">{askedOf(c)}</td>
                       <td colSpan={4} className="text-slate-400">
                         {idleReason(c)}
                       </td>

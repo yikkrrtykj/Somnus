@@ -47,6 +47,23 @@ export interface PortState extends PortRef {
   peer?: string;
   peer_port?: string;
   uplink?: boolean;
+  // Power over Ethernet: on, off, idle (nothing wants power) or fault.
+  poe?: { state: "on" | "off" | "idle" | "fault"; watts: number | null };
+}
+
+export interface HardwarePart {
+  name: string;
+  state: "ok" | "warning" | "failed";
+  celsius?: number;
+  limit?: number;
+}
+
+export interface Hardware {
+  at: string;
+  temperatures: HardwarePart[];
+  fans: HardwarePart[];
+  supplies: HardwarePart[];
+  poe: { member: number; watts: number; used: number; ok: boolean }[];
 }
 
 export interface PortEvent {
@@ -87,6 +104,7 @@ export interface DevicePorts {
   ports: DevicePort[];
   events: PortEvent[];
   optics: { port: string; dbm: number; ok: boolean }[];
+  hardware: Hardware | null;
   addresses: string[];
 }
 

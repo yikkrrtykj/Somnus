@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { useAlertHistory, type AlertCategory } from "@/live/alerts";
 import { flatten, useHistory, windowOf } from "@/live/history";
 import { dash, okValue, pingState } from "@/live/infra";
-import { deviceHref, portHref, shortPort, useDevicePorts, usePortSeries, useSwitchLoad, windowFor, type DevicePort } from "@/live/ports";
+import { deviceHref, portHref, shortPort, useDevicePorts, usePortSeries, useSwitchLoad, windowFor, type DevicePort, type Hardware, type HardwarePart } from "@/live/ports";
 import { useSyslog } from "@/live/syslog";
 import { naturalCompare } from "@/live/topoLayout";
 import { useInspector } from "@/live/topology";
@@ -15,7 +15,7 @@ import { statusOf } from "@/live/tournament";
 import { Chart } from "../Chart";
 import { useEnum } from "../enum";
 import { fmtBps, fmtDuration, fmtMs, fmtPct, fmtStampDateTime } from "../format";
-import { Bar, field, useWho } from "../parts";
+import { Bar, field, Sub, usePoE, useWho } from "../parts";
 import { PortGrid, useSpeed } from "../PortGrid";
 import { useHashRoute, useTime } from "../time";
 import { Panel, StatePill } from "../ui";
@@ -91,6 +91,7 @@ export function DeviceView({ ws }: { ws?: string }) {
         </div>
         <div className="min-w-0 space-y-3 xl:max-[1699px]:col-span-2 xl:max-[1699px]:grid xl:max-[1699px]:grid-cols-2 xl:max-[1699px]:gap-3 xl:max-[1699px]:space-y-0">
           <Happened ws={ws} device={d.node.id} events={p?.events ?? []} window={window} />
+          {p?.hardware ? <Parts h={p.hardware} /> : null}
           {p?.optics.length ? (
             <Panel title={t("device.optics")} testId="device-optics">
               <ul className="text-sm">
@@ -185,6 +186,49 @@ function Trends({ ws, device, pingKey, rtt, cpu, mem, uplink, window }: { ws?: s
   );
 }
 
+// Temperatures, fans, power supplies and the power for its ports. What is
+// well is counted, what is not is named.
+function Parts({ h }: { h: Hardware }) {
+  const { t, i18n } = useTranslation();
+  const row = (k: string, v: string, bad?: HardwarePart["state"]) => (
+    <li key={k} className="flex justify-between gap-3 border-t border-bg-3 py-1" data-state={bad ?? "ok"}>
+      <span className="min-w-0 truncate text-slate-300" title={k}>
+        {k}
+      </span>
+      <span className={cn("shrink-0 tabular-nums", bad === "failed" ? "font-semibold text-state-critical" : bad === "warning" ? "font-semibold text-state-degraded" : "text-slate-100")}>{v}</span>
+    </li>
+  );
+  const bad = (x: HardwarePart) => (x.state === "ok" ? undefined : x.state);
+  const parts = (title: string, list: HardwarePart[]) => {
+    const well = list.filter((x) => x.state === "ok").length;
+    return [...(well ? [row(title, t("device.partsOk", { n: well }))] : []), ...list.filter(bad).map((x) => row(`${title} ${x.name}`, t(x.state === "failed" ? "device.failed" : "device.warning"), bad(x)))];
+  };
+  return (
+    <Panel title={t("device.hardware")} testId="device-hardware" extra={<span className="tabular-nums">{fmtStampDateTime(h.at, i18n.language)}</span>}>
+      <ul className="text-sm">
+        {h.temperatures.map((x) => row(h.temperatures.length > 1 ? `${t("device.temperature")} ${x.name}` : t("device.temperature"), x.celsius === undefined ? t(x.state === "ok" ? "device.normal" : x.state === "failed" ? "device.failed" : "device.warning") : `${x.celsius} °C${x.limit ? ` / ${x.limit} °C` : ""}`, bad(x)))}
+        {parts(t("device.fan"), h.fans)}
+        {parts(t("device.supply"), h.supplies)}
+      </ul>
+      {h.poe.length ? (
+        <div className="border-t border-bg-3 pt-1.5">
+          <Sub>{t("ports.poe.title")}</Sub>
+          <ul className="text-sm">
+            {h.poe.map((x) => (
+              <li key={x.member} className="flex items-center justify-between gap-3 py-0.5">
+                <span className={cn("tabular-nums", x.ok ? "text-slate-300" : "font-semibold text-state-critical")}>
+                  {[h.poe.length > 1 ? t("device.member", { n: x.member }) : "", x.ok ? `${x.used} / ${x.watts} W` : t("device.failed")].filter(Boolean).join(" ")}
+                </span>
+                {x.ok && x.watts ? <Bar v={x.used / x.watts} /> : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </Panel>
+  );
+}
+
 const slowLink = (p: DevicePort) => p.status === "up" && p.speed_mbps !== null && p.speed_mbps < 1000 && /^(gi|te|twe|tw|fi|hu|fo)/i.test(shortPort(p.port));
 
 // Every port in use: those with errors first, then the busiest.
@@ -192,12 +236,14 @@ function PortTable({ rows, window: [from, to] }: { rows: DevicePort[]; window: [
   const { t, i18n } = useTranslation();
   const speed = useSpeed();
   const who = useWho();
+  const poe = usePoE();
+  const powered = rows.some((p) => p.poe && p.poe.state !== "off");
   const [all, setAll] = useState(false);
   const [text, setText] = useState("");
   const q = text.trim().toLowerCase();
-  const rank = (p: DevicePort) => (p.errors ? 3 : p.discards || slowLink(p) ? 2 : p.status === "up" ? 1 : 0);
+  const rank = (p: DevicePort) => (p.errors || p.poe?.state === "fault" ? 3 : p.discards || slowLink(p) ? 2 : p.status === "up" ? 1 : 0);
   const busy = (p: DevicePort) => Math.max(p.in_bps ?? 0, p.out_bps ?? 0);
-  const used = rows.filter((p) => p.status === "up" || p.errors || p.discards || p.limited);
+  const used = rows.filter((p) => p.status === "up" || p.errors || p.discards || p.limited || p.poe?.state === "fault");
   const list = (all || q ? rows : used)
     .filter((p) => !q || [p.port, shortPort(p.port), p.description, p.peer, ...p.here.flatMap((s) => [s.ip, s.mac])].some((s) => s?.toLowerCase().includes(q)))
     .sort((a, b) => rank(b) - rank(a) || (b.errors ?? 0) - (a.errors ?? 0) || (b.discards ?? 0) - (a.discards ?? 0) || busy(b) - busy(a) || naturalCompare(a.port, b.port));
@@ -232,6 +278,7 @@ function PortTable({ rows, window: [from, to] }: { rows: DevicePort[]; window: [
               <th className="text-right">{t("proto.infra.rx")}</th>
               <th className="text-right">{t("proto.infra.tx")}</th>
               <th>{t("proto.infra.utilization")}</th>
+              {powered ? <th className="text-right">{t("ports.poe.title")}</th> : null}
               <th className="text-right">{t("device.errorsIn", { time: span })}</th>
               <th className="text-right">{t("device.discardsIn", { time: span })}</th>
             </tr>
@@ -259,6 +306,7 @@ function PortTable({ rows, window: [from, to] }: { rows: DevicePort[]; window: [
                 <td className="text-right tabular-nums text-slate-200">{p.status === "up" ? fmtBps(p.in_bps) : ""}</td>
                 <td className="text-right tabular-nums text-slate-200">{p.status === "up" ? fmtBps(p.out_bps) : ""}</td>
                 <td>{p.status === "up" ? <Bar v={p.utilization} /> : null}</td>
+                {powered ? <td className={cn("text-right tabular-nums", p.poe?.state === "fault" ? "font-semibold text-state-critical" : "text-slate-300")}>{poe(p.poe)}</td> : null}
                 {packets(p.errors, "text-state-critical")}
                 {packets(p.discards, "text-state-degraded")}
               </tr>

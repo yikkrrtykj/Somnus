@@ -44,6 +44,43 @@ type PortState struct {
 	Peer     string `json:"peer,omitempty"`
 	PeerPort string `json:"peer_port,omitempty"`
 	Uplink   bool   `json:"uplink,omitempty"`
+	// PoE is set for a port that can power a device, where one port is
+	// shown or a switch is.
+	PoE *PortPoE `json:"poe,omitempty"`
+}
+
+// PortPoE is the power over Ethernet of a port: State is on, off, idle (no
+// device that wants power) or fault. Watts is what the device draws, nil
+// when the switch does not say.
+type PortPoE struct {
+	State string   `json:"state"`
+	Watts *float64 `json:"watts"`
+}
+
+// Hardware are the parts of a switch, read every ten minutes.
+type Hardware struct {
+	At           string      `json:"at"`
+	Temperatures []Part      `json:"temperatures"`
+	Fans         []Part      `json:"fans"`
+	Supplies     []Part      `json:"supplies"`
+	PoE          []PoESupply `json:"poe"`
+}
+
+// Part is a temperature, a fan or a power supply. State is ok, warning or
+// failed; Celsius and Limit are set for a temperature.
+type Part struct {
+	Name    string `json:"name"`
+	State   string `json:"state"`
+	Celsius *int   `json:"celsius,omitempty"`
+	Limit   int    `json:"limit,omitempty"`
+}
+
+// PoESupply is what one stack member can give its ports and gives, in watts.
+type PoESupply struct {
+	Member int  `json:"member"`
+	Watts  int  `json:"watts"`
+	Used   int  `json:"used"`
+	OK     bool `json:"ok"`
 }
 
 // PortLimit is a traffic limit with its port as it is now.
@@ -88,6 +125,8 @@ type DevicePorts struct {
 	Ports  []DevicePort       `json:"ports"`
 	Events []syslog.PortEvent `json:"events"`
 	Optics []Optic            `json:"optics"`
+	// Hardware is nil until it was read, or when the switch does not tell.
+	Hardware *Hardware `json:"hardware"`
 	// Addresses are what its logs come from.
 	Addresses []string `json:"addresses"`
 }

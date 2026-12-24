@@ -87,6 +87,9 @@ if grep -nE 'blackbox-exporter:|snmp-exporter:|prometheus:9090' "$WORK/prometheu
   echo "non-loopback exporter left in config" >&2; exit 1
 fi
 
+# The modules V2 installs load in the pinned exporter.
+"$BB_DIR/blackbox_exporter" --config.check --config.file="$ROOT/deploy/v2/standalone/blackbox.yml"
+
 "$BB_DIR/blackbox_exporter" --config.file="$WORK/blackbox.yml" --web.listen-address="127.0.0.1:$BB_PORT" >"$WORK/bb.log" 2>&1 &
 PIDS="$PIDS $!"
 "$PROM_DIR/prometheus" --config.file="$WORK/prometheus.yml" --storage.tsdb.path="$WORK/data" \

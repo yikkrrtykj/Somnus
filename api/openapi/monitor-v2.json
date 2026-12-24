@@ -8114,6 +8114,58 @@
         "additionalProperties": false,
         "description": "A device on a switch port. from and to are when the monitor saw it there; port_macs above 1 means that a small switch or an AP is behind the port."
       },
+      "PortPoE": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "state",
+          "watts"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "on",
+              "off",
+              "idle",
+              "fault"
+            ]
+          },
+          "watts": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      },
+      "HardwarePart": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "state"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warning",
+              "failed"
+            ]
+          },
+          "celsius": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        }
+      },
       "PortState": {
         "type": "object",
         "properties": {
@@ -8176,6 +8228,9 @@
           },
           "uplink": {
             "type": "boolean"
+          },
+          "poe": {
+            "$ref": "#/components/schemas/PortPoE"
           }
         },
         "required": [
@@ -8527,6 +8582,9 @@
           "uplink": {
             "type": "boolean"
           },
+          "poe": {
+            "$ref": "#/components/schemas/PortPoE"
+          },
           "kind": {
             "type": "string"
           },
@@ -8616,6 +8674,70 @@
               "additionalProperties": false
             }
           },
+          "hardware": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "at",
+              "temperatures",
+              "fans",
+              "supplies",
+              "poe"
+            ],
+            "properties": {
+              "at": {
+                "type": "string"
+              },
+              "temperatures": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/HardwarePart"
+                }
+              },
+              "fans": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/HardwarePart"
+                }
+              },
+              "supplies": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/HardwarePart"
+                }
+              },
+              "poe": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "member",
+                    "watts",
+                    "used",
+                    "ok"
+                  ],
+                  "properties": {
+                    "member": {
+                      "type": "integer"
+                    },
+                    "watts": {
+                      "type": "integer"
+                    },
+                    "used": {
+                      "type": "integer"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
           "addresses": {
             "type": "array",
             "items": {
@@ -8627,6 +8749,7 @@
           "ports",
           "events",
           "optics",
+          "hardware",
           "addresses"
         ],
         "additionalProperties": false
@@ -12331,6 +12454,33 @@
           "address": {
             "type": "string"
           },
+          "check": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "probe"
+            ],
+            "properties": {
+              "probe": {
+                "type": "string",
+                "enum": [
+                  "icmp",
+                  "tcp",
+                  "http",
+                  "https"
+                ]
+              },
+              "port": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 65535
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 256
+              }
+            }
+          },
           "private_cidrs": {
             "type": "array",
             "items": {
@@ -12351,6 +12501,9 @@
           "group",
           "kind",
           "address",
+          "probe",
+          "port",
+          "path",
           "private_cidrs",
           "enabled",
           "revision",
@@ -12372,6 +12525,21 @@
             "type": "string"
           },
           "address": {
+            "type": "string"
+          },
+          "probe": {
+            "type": "string",
+            "enum": [
+              "icmp",
+              "tcp",
+              "http",
+              "https"
+            ]
+          },
+          "port": {
+            "type": "integer"
+          },
+          "path": {
             "type": "string"
           },
           "private_cidrs": {

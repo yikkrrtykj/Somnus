@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Activity, Gauge, LogOut, Menu, Network, Radar, Search, Shield, Stethoscope, Trophy, X } from "lucide-react";
+import { Activity, Gauge, LogOut, Menu, Network, Radar, Shield, Stethoscope, Trophy, X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Workspace } from "@/lib/api";
 import { movedTo, screenAt } from "@/lib/screen";
@@ -14,6 +14,7 @@ import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { ErrorText } from "@/components/ErrorText";
 import { AlertsEntry, ScreensEntry } from "@/components/TopEntries";
+import { TopSearch } from "@/components/TopSearch";
 import { SignIn } from "@/pages/Login";
 import { SCREEN_DOMAINS, ScreenPage } from "@/pages/Screen";
 import { limitDomains, onRevoked, reconnect } from "@/live/live";
@@ -280,12 +281,16 @@ function Shell() {
       route.go(path, params);
     });
   const alerts = <AlertsEntry ws={ws} onOpen={leave("/diag", { tool: "alerts" })} />;
-  // From every page to the switch port of a computer.
   const search = (
-    <button type="button" onClick={leave("/diag", { tool: "port" })} title={t("ports.placeholder")} data-testid="top-search" className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded px-2 text-sm text-slate-300 hover:bg-bg-2">
-      <Search className="h-3.5 w-3.5" aria-hidden />
-      {t("proto.diag.tab.port")}
-    </button>
+    <TopSearch
+      ws={ws}
+      go={(href) =>
+        guarded(() => {
+          setMenu(false);
+          window.location.hash = href.slice(1);
+        })()
+      }
+    />
   );
   const pages = <ScreensEntry ws={ws} events={workspaces.data?.length ?? 0} />;
 

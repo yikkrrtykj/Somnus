@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ACCENT, INK, STATE } from "@/lib/palette";
 import { cn } from "@/lib/utils";
 import { roleFor, useSession } from "@/lib/session";
-import type { Stay } from "@/live/ports";
+import type { PortState, Stay } from "@/live/ports";
 import { dash } from "@/live/infra";
 
 // Small pieces the port, device, alert and wireless pages share.
@@ -53,6 +53,16 @@ export function Spark({ rtt, loss, width = 150, height = 22 }: { rtt: (number | 
       <path d={d} fill="none" stroke={ACCENT} strokeWidth={1.25} />
     </svg>
   );
+}
+
+// The power a port gives, "" when it gives none.
+export function usePoE() {
+  const { t } = useTranslation();
+  return (p: PortState["poe"]): string => {
+    if (p?.state === "fault") return t("ports.poe.fault");
+    if (p?.state !== "on") return "";
+    return p.watts === null ? t("ports.poe.on") : `${p.watts.toFixed(1)} W`;
+  };
 }
 
 // Who is on a port: its addresses, or that there are many.

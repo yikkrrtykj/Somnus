@@ -27,7 +27,7 @@ import {
 } from "@/live/ports";
 import { Chart } from "../Chart";
 import { fmtBps, fmtDuration, fmtStampDateTime, fmtTime } from "../format";
-import { field, Pairs, Sub, useCanWrite } from "../parts";
+import { field, Pairs, Sub, useCanWrite, usePoE } from "../parts";
 import { useSpeed } from "../PortGrid";
 import { setParam, useHashRoute, useTime } from "../time";
 import { Panel } from "../ui";
@@ -144,6 +144,7 @@ function PortName({ p }: { p: PortRef }) {
 function Port({ ws, port, window, r }: { ws?: string; port: string; window: [number, number]; r?: Lookup }) {
   const { t, i18n } = useTranslation();
   const speed = useSpeed();
+  const poe = usePoE();
   const time = useTime();
   const detail = usePortDetail(ws, port, window);
   const d = detail.data;
@@ -184,7 +185,7 @@ function Port({ ws, port, window, r }: { ws?: string; port: string; window: [num
             <PortName p={p} />
           </span>
           <span className="text-sm text-slate-400" data-testid="port-now">
-            {[p.description, p.peer ? t("ports.leadsTo", { name: [p.peer, p.peer_port ? shortPort(p.peer_port) : ""].filter(Boolean).join(" ") }) : "", speed(p.speed_mbps ? p.speed_mbps * 1e6 : undefined), t(`ports.status.${p.status}`)].filter(Boolean).join(" · ")}
+            {[p.description, p.peer ? t("ports.leadsTo", { name: [p.peer, p.peer_port ? shortPort(p.peer_port) : ""].filter(Boolean).join(" ") }) : "", speed(p.speed_mbps ? p.speed_mbps * 1e6 : undefined), t(`ports.status.${p.status}`), poe(p.poe) ? `PoE ${poe(p.poe)}` : ""].filter(Boolean).join(" · ")}
           </span>
         </p>
       </header>
