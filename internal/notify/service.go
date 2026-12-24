@@ -486,16 +486,18 @@ func (s *Service) Evaluate(ctx context.Context, sc Scope, now time.Time) error {
 		return err
 	}
 	sigs = withLineState(prev, s.gateSeen(sc.ID, prev, withMovedAPs(prev, sigs), ch.Rules, now))
+	// Not knowing which APs are new, all are told as the others are.
+	sigs, arrivalsErr := s.withArrivals(ctx, sc.ID, sigs, now)
 	next, trans := Step(prev, sigs, ch.Rules, now)
 	changed := changedStates(prev, next)
 	if len(changed) == 0 && len(trans) == 0 {
 		s.mu.Lock()
 		s.stats.Evaluations++
 		s.mu.Unlock()
-		return nil
+		return arrivalsErr
 	}
 	// Without the card of a new device its alerts still go out.
-	announced := s.announceFirst(ctx, sc.ID, trans, now)
+	announced := errors.Join(arrivalsErr, s.announceFirst(ctx, sc.ID, trans, now))
 	var lifecycleGen int64
 	if len(trans) > 0 {
 		lifecycleGen = s.resolveLifecycleGen(ctx, sc.ID)
@@ -568,7 +570,12 @@ func (s *Service) persistTransition(ctx context.Context, tx *sql.Tx, ws string, 
 		}
 		st.EventID = id
 		next[st.Key] = st
-		return s.insertDelivery(ctx, tx, ws, id, "firing", ch, lifecycleGen, st, tr.At, hold)
+		return s.insertDelivery(ctx, tx, ws, id, "firing", ch, lifecycleGen, st, tr.At, tr.At, hold)
+	case TransitionBrief:
+		detail, _ := json.Marshal(boundDetail(withDetailKey(st.Detail, DetailBrief, "1")))
+		_, err := tx.ExecContext(ctx, `INSERT INTO alert_events (workspace_id, id, key, category, subject, detail, problem_since, opened_at, resolved_at, resolution)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'recovered')`, ws, newID("ae"), st.Key, st.Category, clip(st.Subject, 512), string(detail), timefmt.Format(st.ProblemSince), at, at)
+		return err
 	case TransitionResolved, TransitionWithdrawn:
 		resolution := "recovered"
 		if tr.Kind == TransitionWithdrawn {
@@ -578,24 +585,37 @@ func (s *Service) persistTransition(ctx context.Context, tx *sql.Tx, ws string, 
 			return nil
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE alert_events SET resolved_at=?, resolution=? WHERE workspace_id=? AND id=? AND resolved_at IS NULL`,
-			at, resolution, ws, st.EventID); err != nil {
+			timefmt.Format(tr.ended()), resolution, ws, st.EventID); err != nil {
 			return err
 		}
 		if tr.Kind == TransitionResolved {
-			return s.insertDelivery(ctx, tx, ws, st.EventID, "resolved", ch, lifecycleGen, st, tr.At, hold)
+			if st.Detail[DetailCause] != "" {
+				if _, err := tx.ExecContext(ctx, `UPDATE alert_events SET detail=? WHERE workspace_id=? AND id=?`, string(detail), ws, st.EventID); err != nil {
+					return err
+				}
+			}
+			return s.insertDelivery(ctx, tx, ws, st.EventID, "resolved", ch, lifecycleGen, st, tr.ended(), tr.At, hold)
 		}
 	}
 	return nil
 }
 
-func (s *Service) insertDelivery(ctx context.Context, tx *sql.Tx, ws, eventID, kind string, ch Channel, lifecycleGen int64, st State, at time.Time, hold time.Duration) error {
-	_, _, _, err := s.insertDeliveryRow(ctx, tx, ws, eventID, kind, ch, lifecycleGen, st, at, "system", hold, nil)
+func withDetailKey(d map[string]string, key, value string) map[string]string {
+	out := make(map[string]string, len(d)+1)
+	maps.Copy(out, d)
+	out[key] = value
+	return out
+}
+
+// insertDelivery stores the card of what happened at told, to be sent from at.
+func (s *Service) insertDelivery(ctx context.Context, tx *sql.Tx, ws, eventID, kind string, ch Channel, lifecycleGen int64, st State, told, at time.Time, hold time.Duration) error {
+	_, _, _, err := s.insertDeliveryRow(ctx, tx, ws, eventID, kind, ch, lifecycleGen, st, told, at, "system", hold, nil)
 	return err
 }
 
-func (s *Service) insertDeliveryRow(ctx context.Context, tx *sql.Tx, ws, eventID, kind string, ch Channel, lifecycleGen int64, st State, at time.Time, actor string, hold time.Duration, claimCfg *resolvedConfig) (id, state string, msg Message, err error) {
+func (s *Service) insertDeliveryRow(ctx context.Context, tx *sql.Tx, ws, eventID, kind string, ch Channel, lifecycleGen int64, st State, told, at time.Time, actor string, hold time.Duration, claimCfg *resolvedConfig) (id, state string, msg Message, err error) {
 	msg = Message{Kind: kind, Workspace: ws, EventName: ch.EventName, Category: st.Category, Subject: st.Subject,
-		Since: st.ProblemSince, At: at, Detail: boundDetail(st.Detail)}
+		Since: st.ProblemSince, At: told, Detail: boundDetail(st.Detail)}
 	msg.key = st.Key
 	id, state, err = s.insertMessageRow(ctx, tx, ws, eventID, kind, ch, lifecycleGen, msg, at, actor, hold, claimCfg)
 	return id, state, msg, err
@@ -955,7 +975,7 @@ func (s *Service) Test(ctx context.Context, ws, actor string, now time.Time) (De
 	var msg Message
 	err = s.Store.Write(ctx, func(tx *sql.Tx) error {
 		var werr error
-		id, initialState, msg, werr = s.insertDeliveryRow(ctx, tx, ws, "", "test", ch, lifecycleGen, State{Category: CategoryInfra, ProblemSince: now}, now, actor, 0, &cfg)
+		id, initialState, msg, werr = s.insertDeliveryRow(ctx, tx, ws, "", "test", ch, lifecycleGen, State{Category: CategoryInfra, ProblemSince: now}, now, now, actor, 0, &cfg)
 		return werr
 	})
 	if err != nil {
@@ -1227,7 +1247,7 @@ func changedStates(prev, next map[string]State) []string {
 	for k, n := range next {
 		p, ok := prev[k]
 		if !ok || p.Phase != n.Phase || !p.ProblemSince.Equal(n.ProblemSince) || !eqPtr(p.OKSince, n.OKSince) ||
-			!eqPtr(p.UnknownSince, n.UnknownSince) || p.EventID != n.EventID || p.Subject != n.Subject ||
+			!eqPtr(p.UnknownSince, n.UnknownSince) || p.EventID != n.EventID || p.Subject != n.Subject || p.proven != n.proven ||
 			p.Detail[detailFolded] != n.Detail[detailFolded] {
 			out = append(out, k)
 		}

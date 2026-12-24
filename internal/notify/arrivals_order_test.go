@@ -150,7 +150,7 @@ func replayNewAP(t *testing.T, h *site) {
 	h.ap("U6 LR", true)
 	h.until("19:50:21")
 	h.ap("U6 LR", false)
-	h.until("19:50:46")
+	h.until("19:50:56")
 	h.ap("U6 LR", true)
 	h.until("19:51:10")
 	h.ap("hero", true)
@@ -161,20 +161,103 @@ func replayNewAP(t *testing.T, h *site) {
 	h.until("20:20:00")
 	want := []string{
 		"新设备上线|📶 AP：U6 LR|19:50:00",
-		"AP 掉线告警|📶 AP：U6 LR (192.168.40.15)|19:50:31",
+		"AP 掉线告警|📶 AP：U6 LR (192.168.40.15)|19:50:51",
 		"AP 上线恢复|📶 AP：U6 LR (192.168.40.15)|19:50:56",
-		"AP 掉线告警|📶 AP：hero (192.168.40.15)|19:51:36",
-		"AP 上线恢复|📶 AP：hero (192.168.40.15)|19:57:10",
+		"AP 掉线告警|📶 AP：hero (192.168.40.15)|19:51:56",
+		"AP 上线恢复|📶 AP：hero (192.168.40.15)|19:57:00",
 	}
 	same(t, h.cards, want...)
 
 	// Neither another update nor a restart announces it again.
 	h.restart()
 	h.ap("hero", false)
-	h.run(20 * time.Second)
+	h.run(40 * time.Second)
 	h.restart()
 	h.ap("舞台 AP", true)
-	same(t, h.run(20*time.Minute), "AP 上线恢复|📶 AP：舞台 AP (192.168.40.15)|20:20:30")
+	same(t, h.run(20*time.Minute), "AP 上线恢复|📶 AP：舞台 AP (192.168.40.15)|20:20:40")
+}
+
+// apWithMAC is ap with the MAC that the controller gives.
+func (h *site) apWithMAC(name string, up bool) {
+	h.ap(name, up)
+	sig := h.sigs["192.168.40.15"]
+	sig.Detail[DetailMAC] = "aa"
+	sig.Proven = !up
+	h.sigs["192.168.40.15"] = sig
+}
+
+// An AP that was just adopted restarts its network: the group hears nothing
+// of it unless it stays away for two minutes.
+func TestNewAPSettlesWithoutACard(t *testing.T) {
+	h := newSite(t)
+	h.until("20:36:20")
+	h.apWithMAC("AC HD", true)
+	h.until("20:36:29")
+	h.apWithMAC("AC HD", false) // 32 s, as reported
+	h.until("20:37:01")
+	h.apWithMAC("AC HD", true)
+	h.until("20:38:00")
+	h.apWithMAC("AC HD", false) // 1:50, over a restart of the monitoring
+	h.until("20:38:30")
+	h.restart()
+	h.until("20:39:50")
+	h.apWithMAC("AC HD", true)
+	h.until("20:41:00")
+	same(t, h.cards, "新设备上线|📶 AP：AC HD|20:36:20")
+
+	// Longer than two minutes: told, from when it really went.
+	h.apWithMAC("AC HD", false)
+	h.until("20:42:59")
+	same(t, h.cards[1:])
+	h.until("20:43:30")
+	h.apWithMAC("AC HD", true)
+	h.until("20:46:00")
+	same(t, h.cards[1:], "AP 掉线告警|📶 AP：AC HD (192.168.40.15)|20:43:00", "AP 上线恢复|📶 AP：AC HD (192.168.40.15)|20:43:30")
+	var since string
+	if err := h.st.Reader().QueryRow(`SELECT problem_since FROM alert_events ORDER BY rowid DESC LIMIT 1`).Scan(&since); err != nil || !strings.Contains(since, "12:41:00") {
+		t.Fatalf("outage since %s: %v", since, err)
+	}
+}
+
+// Five minutes after its arrival, and after a restart, an AP is like any
+// other. A switch never waits, nor does an old AP beside new ones.
+func TestOnlyNewAPsSettle(t *testing.T) {
+	h := newSite(t)
+	h.until("20:36:20")
+	h.apWithMAC("AC HD", true)
+	h.until("20:41:40")
+	h.restart()
+	h.until("20:41:42")
+	h.apWithMAC("AC HD", false)
+	same(t, h.run(29*time.Second))
+	same(t, h.run(3*time.Second), "AP 掉线告警|📶 AP：AC HD (192.168.40.15)|20:42:12")
+	h.apWithMAC("AC HD", true)
+	h.until("20:43:00")
+
+	// Six new APs restart together; a switch that goes with them is told at
+	// once, not held for a summary of theirs.
+	for i := range 6 {
+		mac, addr := fmt.Sprintf("b%d", i), fmt.Sprintf("192.168.40.%d", 30+i)
+		h.list = append(h.list, Device{ID: APID(mac), Name: "new-" + mac, Address: addr, AP: true})
+		h.sigs[addr] = Signal{Key: CategoryAPICMP + ":" + addr, Category: CategoryAPICMP, Class: ClassAP, Subject: "new-" + mac, Status: StatusOK, Detail: map[string]string{DetailAddress: addr, DetailMAC: mac}}
+	}
+	h.ping(ClassDevice, "stage1", "192.168.10.11", true)
+	h.run(20 * time.Second)
+	from := len(h.cards)
+	for i := range 6 {
+		addr := fmt.Sprintf("192.168.40.%d", 30+i)
+		sig := h.sigs[addr]
+		sig.Status, sig.Proven = StatusProblem, true
+		h.sigs[addr] = sig
+	}
+	h.ping(ClassDevice, "stage1", "192.168.10.11", false)
+	sw := h.sigs["192.168.10.11"]
+	sw.Proven = true
+	h.sigs["192.168.10.11"] = sw
+	h.run(2 * time.Second)
+	if got := h.cards[from:]; len(got) != 1 || !strings.Contains(got[0], "stage1") {
+		t.Fatalf("cards: %v", got)
+	}
 }
 
 // The service restarts while the AP is down and not announced yet.
@@ -221,7 +304,7 @@ func TestAlertAnnouncesEverythingThatWaits(t *testing.T) {
 	}
 	h.run(10 * time.Second)
 	h.ping(ClassAP, "AP-2", "192.168.40.2", false)
-	same(t, h.run(3*time.Minute), "新设备上线 3 台|📶 AP-1 (192.168.40.1)|19:49:00", "AP 掉线告警|📶 AP：AP-2 (192.168.40.2)|19:49:20")
+	same(t, h.run(3*time.Minute), "新设备上线 3 台|📶 AP-1 (192.168.40.1)|19:49:00", "AP 掉线告警|📶 AP：AP-2 (192.168.40.2)|19:49:40")
 }
 
 // A switch renamed just before it goes down.
@@ -296,11 +379,11 @@ func TestCardsKeepTheirOrderWhileRetried(t *testing.T) {
 	}
 	h.ap("U6 LR", false)
 	h.ping(ClassDevice, "SW-1", "192.168.10.1", false)
-	h.run(11 * time.Second)
+	h.run(35 * time.Second)
 	h.ap("U6 LR", true)
 	h.run(2 * time.Minute)
 	same(t, h.cards, "设备离线告警|🖥 设备：SW-1 (192.168.10.1)|19:49:15", // another device does not wait
-		"新设备上线|📶 AP：U6 LR|19:49:00", "AP 掉线告警|📶 AP：U6 LR (192.168.40.15)|19:49:15", "AP 上线恢复|📶 AP：U6 LR (192.168.40.15)|19:49:26")
+		"新设备上线|📶 AP：U6 LR|19:49:00", "AP 掉线告警|📶 AP：U6 LR (192.168.40.15)|19:49:35", "AP 上线恢复|📶 AP：U6 LR (192.168.40.15)|19:49:40")
 
 	// A recovery does not overtake its outage, nor the next outage it.
 	h.cards = nil
@@ -329,7 +412,7 @@ func TestCardsKeepTheirOrderWhileRetried(t *testing.T) {
 		return false
 	}
 	h.ap("U6 LR", false)
-	h.run(12 * time.Second)
+	h.run(35 * time.Second)
 	h.ap("U6 LR", true)
 	h.run(2 * time.Minute)
 	if len(h.cards) != 2 || !strings.HasPrefix(h.cards[0], "AP 掉线告警") || !strings.HasPrefix(h.cards[1], "AP 上线恢复") {

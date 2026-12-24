@@ -40,7 +40,9 @@ type AP struct {
 	Clients  int
 	// Uptime is 0 when not reported.
 	Uptime time.Duration
-	Radios []Radio
+	// Version is its firmware, "" when not reported.
+	Version string
+	Radios  []Radio
 }
 
 // Radio is one radio of an AP. Band is 2.4, 5 or 6 (GHz); Busy is the
@@ -311,6 +313,7 @@ type device struct {
 	LastSeen float64 `json:"last_seen"`
 	NumSta   int     `json:"num_sta"`
 	Uptime   float64 `json:"uptime"`
+	Version  string  `json:"version"`
 	// The versions differ in what they fill in, and a number may come as
 	// text: a part that cannot be read only leaves its value out.
 	Radios json.RawMessage `json:"radio_table_stats"`
@@ -368,7 +371,7 @@ func (d device) ap(site string) (AP, bool) {
 		return AP{}, false // a switch, a gateway, or somebody else's AP
 	}
 	a := AP{MAC: mac.String(), IP: strings.TrimSpace(d.IP), Name: strings.TrimSpace(d.Name), Model: d.Model, Site: site,
-		Online: d.State == 1, Clients: max(d.NumSta, 0), Radios: d.radios()}
+		Online: d.State == 1, Clients: max(d.NumSta, 0), Radios: d.radios(), Version: strings.TrimSpace(d.Version)}
 	if d.Uptime > 0 && d.Uptime < 1e9 {
 		a.Uptime = time.Duration(d.Uptime) * time.Second
 	}

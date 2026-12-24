@@ -23,7 +23,8 @@ import (
 type fakeUniFi struct {
 	aps      atomic.Value // []string: name=address, with " off" one that is offline
 	lastSeen atomic.Int64
-	away     atomic.Bool // it restarts: its web server answers, nothing behind it does
+	channel  atomic.Int64 // of the 2.4 GHz radio of all of them, 0: not said
+	away     atomic.Bool  // it restarts: its web server answers, nothing behind it does
 }
 
 func (f *fakeUniFi) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +52,7 @@ func (f *fakeUniFi) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if here, off := strings.CutSuffix(ip, " off"); off {
 				ip, state, seen = here, 0, seen-72000
 			}
-			out = append(out, fmt.Sprintf(`{"type":"uap","mac":"02:00:00:00:00:%02x","ip":%q,"name":%q,"model":"U6LR","adopted":true,"state":%d,"last_seen":%d,"num_sta":3}`, i+1, ip, name, state, seen))
+			out = append(out, fmt.Sprintf(`{"type":"uap","mac":"02:00:00:00:00:%02x","ip":%q,"name":%q,"model":"U6LR","adopted":true,"state":%d,"last_seen":%d,"num_sta":3,"uptime":%d,"version":"6.6.55","radio_table_stats":[{"radio":"ng","channel":%d}]}`, i+1, ip, name, state, seen, max(seen-1790000000, 0), f.channel.Load()))
 		}
 		_, _ = w.Write([]byte(`{"data":[` + strings.Join(out, ",") + `]}`))
 	default:
@@ -170,6 +171,55 @@ func TestAPHeartbeatStandsAgainstPing(t *testing.T) {
 	// The last word of an AP that lost its power came before the outage.
 	if b.a.apAlive(blankWS, "10.0.20.11", lost.Add(9*time.Second), at) {
 		t.Fatal("an old heartbeat holds the alert back")
+	}
+}
+
+// The controller moves an AP to another channel: a record on the events page,
+// and what the recovery card of an outage at that time gives as its reason.
+func TestChannelChangeIsRecorded(t *testing.T) {
+	f := &fakeUniFi{}
+	f.aps.Store([]string{"舞台A-主=10.0.20.11"})
+	f.lastSeen.Store(time.Now().Unix())
+	f.channel.Store(6)
+	srv := httptest.NewTLSServer(f)
+	defer srv.Close()
+	b := newBlankInstall(t, (&pingAnswers{}).ServeHTTP)
+	b.apply(func(a *wsconfig.Aggregate) {
+		a.Integrations.UniFi = wsconfig.UniFi{Enabled: true, URL: srv.URL, Username: "monitor", Password: json.RawMessage(`{"$secret":{"value":"UNIFI-PASSWORD"}}`)}
+	})
+	ap := func() (s notify.Signal) {
+		for _, x := range b.a.alertSignals(blankWS, time.Now()) {
+			if x.Class == notify.ClassAP {
+				s = x
+			}
+		}
+		return s
+	}
+	waitUntil(t, 40*time.Second, "the AP is not watched", func() bool { return ap().Detail[notify.DetailMAC] != "" })
+	if got := ap().Happened; len(got) != 0 {
+		t.Fatalf("before: %+v", got)
+	}
+	f.channel.Store(1)
+	waitUntil(t, 20*time.Second, "the new channel is not noticed", func() bool { return len(ap().Happened) == 1 })
+	if h := ap().Happened[0]; h.Kind != "ap_channel" || h.Text != "2.4G 6 → 1" {
+		t.Fatalf("%+v", h)
+	}
+	now := time.Now()
+	list, err := b.a.newPorts(nil).SiteRecords(context.Background(), blankWS, now.Add(-time.Hour), now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, r := range list {
+		if r.Kind == "ap_channel" {
+			n++
+			if r.Subject != "舞台A-主" || r.Text != "2.4" || r.From != "6" || r.To != "1" {
+				t.Fatalf("%+v", r)
+			}
+		}
+	}
+	if n != 1 {
+		t.Fatalf("records: %+v", list)
 	}
 }
 

@@ -633,15 +633,6 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
   const eventWAN = domainView<EventWAN>(live, "event_wan", now);
   const eventName = stage.data?.workspace_name ?? "";
 
-  useEffect(() => {
-    if (preview || !eventName) return;
-    const prev = document.title;
-    document.title = eventName;
-    return () => {
-      document.title = prev;
-    };
-  }, [eventName, preview]);
-
   const data = useMemo(() => {
     const map = new Map<number, SeatData[]>();
     if (!layout) return { map, t: [] as number[], step: 0 };

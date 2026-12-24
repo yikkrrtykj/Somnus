@@ -56,6 +56,9 @@ type Device struct {
 	Unread bool
 }
 
+// APID is the ID of the AP with this MAC.
+func APID(mac string) string { return "ap:" + mac }
+
 // UnreadID is the ID of an Unread device.
 func UnreadID(address string) string { return "at:" + address }
 
@@ -82,6 +85,7 @@ type ArrivedDevice struct {
 type arrivals struct {
 	started, checked time.Time
 	known            map[string]string    // device ID to the name last reported
+	since            map[string]time.Time // device ID to when it was first reported
 	old              map[string]bool      // Unread devices that were there at the start
 	unread           map[string]time.Time // Unread devices listed now, since when
 	waiting          map[string]arriving
@@ -140,7 +144,7 @@ func (s *Service) announce(ctx context.Context, ws string, now time.Time) error 
 func (s *Service) announceFirst(ctx context.Context, ws string, trans []Transition, now time.Time) error {
 	var about []Transition
 	for _, tr := range trans {
-		if tr.Kind != TransitionWithdrawn && (tr.State.Detail[DetailAddress] != "" || tr.State.Detail[DetailDeviceID] != "") {
+		if tr.Kind != TransitionWithdrawn && tr.Kind != TransitionBrief && (tr.State.Detail[DetailAddress] != "" || tr.State.Detail[DetailDeviceID] != "") {
 			about = append(about, tr)
 		}
 	}
@@ -181,22 +185,61 @@ func concerns(detail map[string]string, id, address string) bool {
 	return id != "" && detail[DetailDeviceID] == id || address != "" && detail[DetailAddress] == address
 }
 
+// arrivalsOf is what ws waits to report, read from the store the first time.
+func (s *Service) arrivalsOf(ctx context.Context, ws string, now time.Time) (*arrivals, error) {
+	if a := s.arrivals[ws]; a != nil {
+		return a, nil
+	}
+	known, since, err := s.knownDevices(ctx, ws)
+	if err != nil {
+		return nil, err
+	}
+	if s.arrivals == nil {
+		s.arrivals = map[string]*arrivals{}
+	}
+	a := &arrivals{started: now, known: known, since: since, old: map[string]bool{}, waiting: map[string]arriving{}}
+	s.arrivals[ws] = a
+	return a, nil
+}
+
+// withArrivals marks the failing APs that are new (Signal.Arrived).
+func (s *Service) withArrivals(ctx context.Context, ws string, sigs []Signal, now time.Time) ([]Signal, error) {
+	if s.Devices == nil {
+		return sigs, nil
+	}
+	var out []Signal
+	for i, sig := range sigs {
+		mac := sig.Detail[DetailMAC]
+		if sig.Class != ClassAP || sig.Status != StatusProblem || mac == "" {
+			continue
+		}
+		a, err := s.arrivalsOf(ctx, ws, now)
+		if err != nil {
+			return sigs, err
+		}
+		at := now
+		if _, known := a.known[APID(mac)]; known {
+			at = a.since[APID(mac)]
+		}
+		if out == nil {
+			out = slices.Clone(sigs)
+		}
+		out[i].Arrived = at
+	}
+	if out == nil {
+		return sigs, nil
+	}
+	return out, nil
+}
+
 // lookForArrivals reads the devices of ws and brings its waiting list up to
 // date. A device that is away for a moment (an AP restarts with its new
 // firmware, the controller cannot be read) keeps its place. When the read
 // fails the list is returned as it was, with the error.
 func (s *Service) lookForArrivals(ctx context.Context, ws string, now time.Time) (*arrivals, error) {
-	a := s.arrivals[ws]
-	if a == nil {
-		known, err := s.knownDevices(ctx, ws)
-		if err != nil {
-			return nil, err
-		}
-		a = &arrivals{started: now, known: known, old: map[string]bool{}, waiting: map[string]arriving{}}
-		if s.arrivals == nil {
-			s.arrivals = map[string]*arrivals{}
-		}
-		s.arrivals[ws] = a
+	a, err := s.arrivalsOf(ctx, ws, now)
+	if err != nil {
+		return nil, err
 	}
 	list, err := s.Devices(ctx, ws)
 	if err != nil {
@@ -305,24 +348,28 @@ func isAddress(s string) bool {
 	return err == nil
 }
 
-func (s *Service) knownDevices(ctx context.Context, ws string) (map[string]string, error) {
-	out := map[string]string{}
+// knownDevices are the devices reported so far: their names, and when.
+func (s *Service) knownDevices(ctx context.Context, ws string) (map[string]string, map[string]time.Time, error) {
+	out, since := map[string]string{}, map[string]time.Time{}
 	err := s.Store.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT device_id, name FROM known_devices WHERE workspace_id=?`, ws)
+		rows, err := tx.QueryContext(ctx, `SELECT device_id, name, known_at FROM known_devices WHERE workspace_id=?`, ws)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var id, name string
-			if err := rows.Scan(&id, &name); err != nil {
+			var id, name, at string
+			if err := rows.Scan(&id, &name, &at); err != nil {
 				return err
 			}
 			out[id] = name
+			if t, err := timefmt.Parse(at); err == nil {
+				since[id] = t
+			}
 		}
 		return rows.Err()
 	})
-	return out, err
+	return out, since, err
 }
 
 // reportArrivals writes the cards and remembers the devices in one
@@ -398,6 +445,9 @@ func (s *Service) reportArrivals(ctx context.Context, ws string, a *arrivals, ch
 		return err
 	}
 	for _, d := range changed {
+		if _, seen := a.known[d.ID]; !seen {
+			a.since[d.ID] = now
+		}
 		a.known[d.ID] = d.Name
 		delete(a.waiting, d.ID)
 	}

@@ -136,11 +136,11 @@ func channelOf(agg wsconfig.Aggregate, ws string, sealer wsconfig.Sealer) (notif
 		Classes: notify.DefaultClasses(), Enabled: map[string]bool{}}
 	// The Workspace's sustain / recover override the reachability alerts
 	// (Ping and controller); bandwidth, WAN data and resources keep V1's
-	// own windows. The controller always waits its two minutes: a restart
-	// for an update is no outage.
+	// own windows. An AP always waits its half minute and the controller its
+	// two: a new channel, or a restart for an update, is no outage.
 	for _, c := range notify.PingClasses {
 		cr := rules.Classes[c]
-		if f.SustainSeconds > 0 && c != notify.ClassAPController {
+		if f.SustainSeconds > 0 && c != notify.ClassAP && c != notify.ClassAPController {
 			cr.Sustain, cr.Proven = time.Duration(f.SustainSeconds)*time.Second, false
 		}
 		if f.RecoverSeconds > 0 {
@@ -197,10 +197,11 @@ func (a *App) alertSignals(ws string, now time.Time) []notify.Signal {
 	if a.Ping != nil {
 		if v, ok := a.Ping.Get(ws); ok {
 			sigs := pingSignals(v, now)
-			lost, macs := lostSince(v), a.apMACs(ws)
+			lost, macs, happened := lostSince(v), a.apMACs(ws), a.apHappened(ws, now)
 			for i, s := range sigs {
 				if mac := macs[s.Detail[notify.DetailAddress]]; mac != "" && s.Class == notify.ClassAP {
 					sigs[i].Detail = withDetail(s.Detail, notify.DetailMAC, mac)
+					sigs[i].Happened = happened[mac]
 				}
 				if s.Category == notify.CategoryAPICMP && s.Status == notify.StatusProblem && a.apAlive(ws, s.Detail[notify.DetailAddress], lost[s.Key], now) {
 					sigs[i].Status = notify.StatusOK

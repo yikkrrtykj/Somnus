@@ -320,7 +320,7 @@ func TestAPBackWithAnotherAddress(t *testing.T) {
 	ap("192.168.11.2", StatusOK)
 	at := h.ticks(t, t0, 5)
 	ap("192.168.11.2", StatusProblem)
-	at = h.ticks(t, at, 30)
+	at = h.ticks(t, at, 40)
 	h.svc.states = nil // as after a restart
 	ap("192.168.11.7", StatusUnknown)
 	at = h.ticks(t, at, 5)

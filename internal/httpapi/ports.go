@@ -137,7 +137,8 @@ type PortLoads struct {
 }
 
 // SiteRecord is something that happened and is no alert: new_device,
-// moved, config_changed or restarted.
+// moved, config_changed, restarted, or of an AP ap_channel (Text is the band
+// in GHz), ap_restarted or ap_upgraded.
 type SiteRecord struct {
 	At       string `json:"at"`
 	Kind     string `json:"kind"`

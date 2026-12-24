@@ -6,11 +6,12 @@ import { ACCENT, DOWN, INK, STATE, UP } from "@/lib/palette";
 import { cn } from "@/lib/utils";
 import { windowOf, useHistory } from "@/live/history";
 import { align, dash, lineInterface, lineReach, neverAnswered, okValue, pingState, type InfraSnapshot, type InfraView, type PingView } from "@/live/infra";
-import { businessGraph, staleLink, withoutCable, type BizGraph, type SwitchPort } from "@/live/businessTopo";
+import { businessGraph, staleLink, withoutCable, type BizEdge, type BizGraph, type SwitchPort } from "@/live/businessTopo";
 import { domainView, useLive, useNow } from "@/live/live";
 import { statusOf } from "@/live/tournament";
 import { COL_GAP, FAN_STEP, ISOLATED, layeredPositions, NODE_H, NODE_W, portLabelOffsets, portLines, tierRows } from "@/live/topoLayout";
 import { portSpeed, slowPort } from "@/live/portGrid";
+import { wiring, type NameSide, type Side, type Wire, type Wiring } from "@/live/topoWires";
 import { deviceHref, portHref } from "@/live/ports";
 import { perSecond, useInspector, usePortTraffic, type InspectorPort, type LearnedPort, type TopoEdge, type TopoPublished } from "@/live/topology";
 import { Chart } from "../Chart";
@@ -29,6 +30,24 @@ import { DataState, useNarrow } from "./Bigscreen";
 // device's targets; a device without targets is unknown, never healthy.
 
 const shape = (kind: string) => (kind === "firewall" ? "hexagon" : kind === "router" || kind === "gateway" ? "diamond" : kind === "server" ? "ellipse" : "round-rectangle");
+// Where a device's name goes, as the canvas wants it.
+const NAME_AT: Record<NameSide, { lv: string; lh: string; lx: number; ly: number }> = {
+  below: { lv: "bottom", lh: "center", lx: 0, ly: 5 },
+  above: { lv: "top", lh: "center", lx: 0, ly: -4 },
+  left: { lv: "center", lh: "left", lx: -6, ly: 0 },
+  right: { lv: "center", lh: "right", lx: 6, ly: 0 },
+};
+// What is on the canvas but is no device.
+const NO_BOX = { w: 1, color: INK.faint, shape: "ellipse" };
+// A cable with a port that is down is red; a line that stands for several is
+// yellow while others of them still work.
+function wireColor(e: { link?: string; ids?: string[] } | undefined, ids: string[] | undefined, dashed: boolean | undefined, valid: Set<string>, down: Set<string>): string {
+  const cut = (ids ?? []).filter((id) => down.has(id)).length;
+  if (cut) return cut === ids?.length ? STATE.critical : STATE.degraded;
+  if (e?.link === "ha") return INK.quiet;
+  if (dashed || e?.link === "logical") return INK.dim;
+  return e && ids?.length && staleLink({ ids }, valid) ? STATE.stale : INK.faint;
+}
 const at = (s: string | null | undefined, lang: string) => (s ? fmtDateTime(Date.parse(s) / 1000, lang) : "—");
 
 function Row({ k, v, testId }: { k: string; v: React.ReactNode; testId?: string }) {
@@ -260,6 +279,9 @@ export function TopologyView({ ws }: { ws?: string }) {
   const narrow = useNarrow();
   const box = useRef<HTMLDivElement>(null);
   const cy = useRef<Core | null>(null);
+  // The side each switch was drawn on, and the part of the picture the viewer
+  // chose to see: both stay when a switch is added.
+  const kept = useRef<{ key: string; sides: Map<string, Side>; chosen?: boolean; zoom?: number; pan?: { x: number; y: number } }>({ key: "", sides: new Map() });
   const [width, setWidth] = useState(readWidth);
   const [query, setQuery] = useState("");
   const nodeId = params.get("node");
@@ -269,6 +291,8 @@ export function TopologyView({ ws }: { ws?: string }) {
   const portId = params.get("port");
   const nodes = useMemo(() => view.body?.nodes ?? [], [view.body]);
   const edges = useMemo(() => view.body?.edges ?? [], [view.body]);
+  const valid = useMemo(() => new Set(edges.filter((e) => e.validity === "valid").map((e) => e.id)), [edges]);
+  const down = useMemo(() => new Set(view.body?.down_edges ?? []), [view.body]);
   const learned = useMemo(() => {
     const at = (list?: LearnedPort[] | null) => new Map((list ?? []).map((p): [string, SwitchPort] => [p.gateway_id, { device: p.device_id, port: p.port_id, name: p.port_name }]));
     return { servers: at(view.body?.server_ports), firewalls: at(view.body?.firewall_ports) };
@@ -303,7 +327,7 @@ export function TopologyView({ ws }: { ws?: string }) {
   const structure = useMemo(
     () =>
       biz
-        ? `biz|${biz.nodes.map((n) => `${n.id}@${n.row}`).join(",")}|${biz.edges.map((e) => `${e.id}/${e.sl ?? ""}/${e.tl ?? ""}`).join(",")}`
+        ? `biz|${biz.nodes.map((n) => `${n.id}@${n.row}/${n.name}`).join(",")}|${biz.edges.map((e) => `${e.id}/${e.sl ?? ""}/${e.tl ?? ""}/${(e.ids ?? []).join("+")}`).join(",")}`
         : `${nodes.map((n) => n.id).join(",")}|${edges.map((e) => e.id).join(",")}`,
     [biz, nodes, edges],
   );
@@ -311,33 +335,61 @@ export function TopologyView({ ws }: { ws?: string }) {
   useEffect(() => {
     if (!box.current || !(biz ? biz.nodes.length : nodes.length)) return;
     let elements: cytoscape.ElementDefinition[];
+    let drawn: Wiring | null = null;
+    const key = `${ws}|${mode}|${narrow}`;
+    const before = kept.current.key === key ? kept.current : null;
     if (biz) {
-      const xs = [...biz.positions.values()].map((p) => p.x);
-      const left = (xs.length ? Math.min(...xs) : 0) - COL_GAP;
-      const ys = new Map(biz.nodes.map((n) => [n.row, biz.positions.get(n.id)?.y ?? 0]));
-      const valid = new Set(edges.filter((e) => e.validity === "valid").map((e) => e.id));
+      const d = (drawn = wiring(biz, { narrow, sides: before?.sides }));
+      const place = (id: string) => d.positions.get(id) ?? { x: 0, y: 0 };
       const labels = portLabelOffsets(
-        biz.nodes.map((n) => ({ id: n.id, name: n.name, kind: n.kind, ...(biz.positions.get(n.id) ?? { x: 0, y: 0 }) })),
-        biz.edges.map((e) => ({ id: e.id, source: e.source, target: e.target, sl: e.sl ?? "", tl: e.tl ?? "" })),
+        biz.nodes.map((n) => ({ id: n.id, name: n.name, kind: n.kind, ...place(n.id) })),
+        d.extras.map((e) => ({ id: e.id, source: e.source, target: e.target, sl: e.sl ?? "", tl: e.tl ?? "" })),
       );
+      const end = (id: string, at: Wire["sourceAt"]) => (at ? `${(at.side * NODE_W) / 2}px ${at.dy}px` : joints.has(id) ? "0px 0px" : "outside-to-node");
+      const joints = new Set(d.joints.map((j) => j.id));
+      const first = d.loose[0] ? place(d.loose[0]) : null;
       elements = [
         // Only the unlinked row is named: tier names (ISP, firewall, core…)
         // are evident from the icons, so they are not drawn.
-        ...biz.rows
-          .filter((r) => r.kind === "unlinked")
-          .map((r) => ({
-            data: { id: `__layer-${r.row}`, label: t("proto.topo.layer.unlinked"), layer: true },
-            position: { x: left, y: ys.get(r.row) ?? 0 },
-            selectable: false,
-            grabbable: false,
-            classes: "layer unlinked",
-          })),
+        ...(first
+          ? [
+              {
+                data: { id: "__layer-unlinked", label: t("proto.topo.layer.unlinked"), layer: true, ...NO_BOX },
+                position: narrow ? { x: first.x + 30, y: first.y - 26 } : { x: first.x - 60, y: first.y },
+                selectable: false,
+                grabbable: false,
+                classes: "layer unlinked",
+              },
+            ]
+          : []),
+        ...d.joints.map((j) => ({ data: { id: j.id, label: "", layer: true, ...NO_BOX }, position: { x: j.x, y: j.y }, selectable: false, grabbable: false, classes: j.dot ? "joint dot" : "joint" })),
         ...biz.nodes.map((n) => ({
-          data: { id: n.id, label: n.name, w: NODE_W, kind: n.kind, color: STATE[pingState(n.status)], shape: shape(n.kind === "isp" ? "router" : n.kind), device: n.device ?? "", unit: n.unit ?? "", item: n.item ?? false },
-          position: biz.positions.get(n.id),
-          classes: n.source === "configured" ? "configured" : "",
+          data: { id: n.id, label: n.name, w: NODE_W, h: d.heights.get(n.id) ?? NODE_H, ...NAME_AT[d.names.get(n.id) ?? "below"], kind: n.kind, color: STATE[pingState(n.status)], shape: shape(n.kind === "isp" ? "router" : n.kind), device: n.device ?? "", unit: n.unit ?? "", item: n.item ?? false },
+          position: place(n.id),
+          classes: n.source === "configured" ? "placed configured" : "placed",
         })),
-        ...biz.edges.map((e) => ({
+        ...d.wires.map((w) => ({
+          data: {
+            id: w.id,
+            source: w.source,
+            target: w.target,
+            sl: portLines(w.from?.text ?? ""),
+            tl: portLines(w.to?.text ?? ""),
+            so: w.from?.off ?? 0,
+            to: w.to?.off ?? 0,
+            sx: w.from?.beside ?? 0,
+            tx: w.to?.beside ?? 0,
+            sp: end(w.source, w.sourceAt),
+            tp: end(w.target, w.targetAt),
+            color: wireColor(w.edge, w.ids, w.dashed, valid, down),
+            link: w.edge?.link ?? "shared",
+            open: w.cable ?? w.edge?.id,
+            at: w.edge?.at,
+          },
+          selectable: Boolean(w.edge) && w.edge?.link !== "logical",
+          classes: cn("wire", w.dashed && "logical", w.bonded && "bonded", !w.edge && "shared"),
+        })),
+        ...d.extras.map((e: BizEdge) => ({
           data: {
             id: e.id,
             source: e.source,
@@ -347,8 +399,9 @@ export function TopologyView({ ws }: { ws?: string }) {
             so: labels.get(e.id)?.so ?? 0,
             to: labels.get(e.id)?.to ?? 0,
             label: e.link === "ha" ? "HA" : "",
-            color: e.link === "logical" ? INK.dim : e.link === "ha" ? INK.quiet : staleLink(e, valid) ? STATE.stale : INK.faint,
+            color: wireColor(e, e.ids, false, valid, down),
             link: e.link,
+            open: e.id,
             at: e.at,
           },
           classes: e.link === "logical" ? "logical" : e.link === "ha" ? "ha" : e.bonded ? "bonded" : "",
@@ -360,7 +413,7 @@ export function TopologyView({ ws }: { ws?: string }) {
       const left = (xs.length ? Math.min(...xs) : 0) - COL_GAP;
       // Only devices without a discovered link are named as a group.
       const layers = tierRows(nodes, edges).filter((r) => r.tier === ISOLATED).map((r) => ({
-        data: { id: `__layer-${r.tier}`, w: 46, label: t("proto.topo.layer.unlinked"), layer: true },
+        data: { id: `__layer-${r.tier}`, ...NO_BOX, label: t("proto.topo.layer.unlinked"), layer: true },
         position: { x: left, y: r.y },
         selectable: false,
         grabbable: false,
@@ -373,7 +426,7 @@ export function TopologyView({ ws }: { ws?: string }) {
       elements = [
         ...layers,
         ...nodes.map((n) => ({ data: { id: n.id, label: n.name || n.id, kind: n.kind, color: STATE[pingState(n.status)], shape: shape(n.kind), device: n.id, w: NODE_W }, position: positions.get(n.id) })),
-        ...edges.map((e) => ({ data: { id: e.id, source: e.a.device_id, target: e.b.device_id, sl: portLines(e.a.port_name), tl: portLines(e.b.port_name), so: labels.get(e.id)?.so ?? 0, to: labels.get(e.id)?.to ?? 0, color: e.validity === "valid" ? INK.faint : STATE.stale, link: "physical" } })),
+        ...edges.map((e) => ({ data: { id: e.id, source: e.a.device_id, target: e.b.device_id, sl: portLines(e.a.port_name), tl: portLines(e.b.port_name), so: labels.get(e.id)?.so ?? 0, to: labels.get(e.id)?.to ?? 0, color: wireColor({ link: "physical" }, [e.id], false, valid, down), link: "physical", open: e.id } })),
       ];
     }
     const c = cytoscape({
@@ -405,6 +458,13 @@ export function TopologyView({ ws }: { ws?: string }) {
           style: { shape: "rectangle", width: 1, height: 1, "background-opacity": 0, "border-width": 0, "text-valign": "center", "text-halign": "left", color: INK.faint, "font-size": 12, "font-weight": "bold" as never, "text-background-opacity": 0, events: "no" as never },
         },
         { selector: "node.unlinked", style: { color: INK.quiet } },
+        // The business view: the name beside, above or below its box.
+        {
+          selector: "node.placed",
+          style: { height: "data(h)" as never, "text-valign": "data(lv)" as never, "text-halign": "data(lh)" as never, "text-margin-x": "data(lx)" as never, "text-margin-y": "data(ly)" as never },
+        },
+        { selector: "node.joint", style: { label: "", shape: "ellipse", width: 1, height: 1, "background-opacity": 0, "border-width": 0, events: "no" as never } },
+        { selector: "node.dot", style: { width: 5, height: 5, "background-color": INK.faint, "background-opacity": 1 } },
         { selector: "node:selected", style: { "border-width": 4, "border-color": ACCENT } },
         // Parallel links fan out (bezier step); each end carries its own
         // port right at its device (see portLabelOffsets).
@@ -427,6 +487,11 @@ export function TopologyView({ ws }: { ws?: string }) {
             "text-background-padding": "1px",
           },
         },
+        {
+          selector: "edge.wire",
+          style: { "curve-style": "straight", "source-endpoint": "data(sp)" as never, "target-endpoint": "data(tp)" as never, "source-text-margin-x": "data(sx)" as never, "target-text-margin-x": "data(tx)" as never },
+        },
+        { selector: "edge.shared", style: { events: "no" as never } },
         // V1 parity: a port-channel or several cables between two devices
         // is one thick line.
         { selector: "edge.bonded", style: { width: 5 } },
@@ -441,16 +506,52 @@ export function TopologyView({ ws }: { ws?: string }) {
         { selector: `node[color = "${STATE.unknown}"]`, style: { "border-style": "dotted" } },
       ],
       // UX-11: layered by network role (see layeredPositions).
-      layout: { name: "preset", fit: true, padding: 40 },
+      layout: { name: "preset", fit: !biz, padding: 40 },
       wheelSensitivity: 0.3,
       minZoom: 0.2,
       maxZoom: 3,
     });
-    // A small graph is not blown up to fill the canvas.
-    if (c.zoom() > 1.25) {
+    if (before?.chosen && before.zoom && before.pan) c.viewport({ zoom: before.zoom, pan: before.pan });
+    else if (drawn) {
+      // All of it where that can still be read; otherwise from the top, and
+      // the rest is a drag away. Never blown up to fill the canvas.
+      const all = c.elements().boundingBox();
+      const [w, h, top] = [c.width(), c.height(), narrow ? 76 : 44];
+      const zoom = Math.min(1.25, Math.max(narrow ? 1 : 0.9, Math.min((w - 40) / all.w, (h - top - 44) / all.h)));
+      const x = all.w * zoom <= w - 20 ? (w - all.w * zoom) / 2 - all.x1 * zoom : narrow ? 14 - all.x1 * zoom : w / 2;
+      c.viewport({ zoom, pan: { x, y: Math.max(top, (h - all.h * zoom) / 2) - all.y1 * zoom } });
+    } else if (c.zoom() > 1.25) {
       c.zoom(1.25);
       c.center();
     }
+    if (drawn) {
+      // The lines follow a device that is dragged.
+      const d = drawn;
+      const near = new Map<string, typeof d.joints>();
+      for (const j of d.joints) if (j.of) near.set(j.of, [...(near.get(j.of) ?? []), j]);
+      c.on("position", "node.placed", (e) => {
+        const p = e.target.position();
+        const moved = near.get(e.target.id());
+        if (!moved) return;
+        c.batch(() => {
+          const ids = new Set(moved.map((j) => j.id));
+          for (const j of moved) {
+            if (j.dx !== undefined) c.getElementById(j.id).position("x", p.x + j.dx);
+            if (j.dy !== undefined) c.getElementById(j.id).position("y", p.y + j.dy);
+          }
+          for (const u of d.uprights) {
+            if (!u.on.some((id) => ids.has(id))) continue;
+            const ys = u.on.map((id) => c.getElementById(id).position("y"));
+            c.getElementById(u.top).position("y", Math.min(...ys));
+            c.getElementById(u.bottom).position("y", Math.max(...ys));
+          }
+        });
+      });
+    }
+    kept.current = { key, sides: drawn?.sides ?? new Map(), chosen: before?.chosen };
+    c.on("scrollzoom pinchzoom dragpan", () => {
+      kept.current.chosen = true;
+    });
     c.on("tap", "node", (e) => {
       const [device, unit, item] = [e.target.data("device"), e.target.data("unit"), e.target.data("item")];
       if (e.target.data("layer") || (!device && !unit && !item)) return;
@@ -462,7 +563,7 @@ export function TopologyView({ ws }: { ws?: string }) {
     // An edge opens its A-side port in that device's Inspector.
     c.on("tap", "edge", (e) => {
       if (e.target.data("link") === "logical") return;
-      const edge = edges.find((x) => x.id === e.target.id());
+      const edge = edges.find((x) => x.id === e.target.data("open"));
       const at: SwitchPort | undefined = e.target.data("at");
       if (!edge && !at) return;
       setParam("unit", undefined);
@@ -478,19 +579,29 @@ export function TopologyView({ ws }: { ws?: string }) {
         setParam("port", undefined);
       }
     });
+    // What each line stands for, for its colour.
+    c.scratch(
+      "ids",
+      new Map<string, { edge?: { link?: string }; ids?: string[]; dashed?: boolean }>(
+        drawn ? [...drawn.wires.map((w): [string, typeof w] => [w.id, w]), ...drawn.extras.map((e): [string, { edge: BizEdge; ids?: string[] }] => [e.id, { edge: e, ids: e.ids }])] : edges.map((e) => [e.id, { edge: { link: "physical" }, ids: [e.id] }]),
+      ),
+    );
     cy.current = c;
     return () => {
+      kept.current = { ...kept.current, zoom: c.zoom(), pan: { ...c.pan() } };
       c.destroy();
       cy.current = null;
     };
-  }, [structure, i18n.language]);
+  }, [structure, i18n.language, narrow, ws]);
 
   // Status recolour without relayout.
   useEffect(() => {
     const c = cy.current;
     if (!c) return;
     for (const n of biz ? biz.nodes : nodes) c.getElementById(n.id).data("color", STATE[pingState(n.status)]);
-  }, [nodes, biz]);
+    const ids = c.scratch("ids") as Map<string, { edge?: { link?: string }; ids?: string[]; dashed?: boolean }>;
+    for (const [id, w] of ids ?? []) c.getElementById(id).data("color", wireColor(w.edge, w.ids, w.dashed, valid, down));
+  }, [nodes, biz, valid, down]);
 
   // URL → selection.
   useEffect(() => {
@@ -505,12 +616,19 @@ export function TopologyView({ ws }: { ws?: string }) {
     cy.current?.resize();
   }, [width, narrow, nodeId, unitName, itemId, portId]);
 
+  const zoomBy = (f: number) => {
+    const c = cy.current;
+    if (!c) return;
+    kept.current.chosen = true;
+    c.zoom({ level: c.zoom() * f, renderedPosition: { x: c.width() / 2, y: c.height() / 2 } });
+  };
   const locate = () => {
     const c = cy.current;
     const q = query.trim().toLowerCase();
     if (!c || !q) return;
     const n = nodes.find((x) => x.name.toLowerCase().includes(q) || x.id.toLowerCase().includes(q));
     if (!n) return;
+    kept.current.chosen = true;
     c.animate({ center: { eles: c.getElementById(n.id) }, zoom: 1.6 }, { duration: 200 });
     setParam("port", undefined);
     setParam("item", undefined);
@@ -573,10 +691,10 @@ export function TopologyView({ ws }: { ws?: string }) {
           <button type="button" className={btn} onClick={locate} title={t("proto.topo.locate")} aria-label={t("proto.topo.locate")}>
             <Crosshair className="h-3.5 w-3.5" aria-hidden />
           </button>
-          <button type="button" className={btn} onClick={() => cy.current?.zoom((cy.current?.zoom() ?? 1) * 1.25)} title={t("proto.topo.zoomIn")} aria-label={t("proto.topo.zoomIn")} data-testid="topo-zoom-in">
+          <button type="button" className={btn} onClick={() => zoomBy(1.25)} title={t("proto.topo.zoomIn")} aria-label={t("proto.topo.zoomIn")} data-testid="topo-zoom-in">
             <Plus className="h-3.5 w-3.5" aria-hidden />
           </button>
-          <button type="button" className={btn} onClick={() => cy.current?.zoom((cy.current?.zoom() ?? 1) / 1.25)} title={t("proto.topo.zoomOut")} aria-label={t("proto.topo.zoomOut")}>
+          <button type="button" className={btn} onClick={() => zoomBy(1 / 1.25)} title={t("proto.topo.zoomOut")} aria-label={t("proto.topo.zoomOut")}>
             <Minus className="h-3.5 w-3.5" aria-hidden />
           </button>
           <button type="button" className={btn} onClick={() => cy.current?.fit(undefined, 20)} title={t("proto.topo.fit")} aria-label={t("proto.topo.fit")}>
@@ -617,6 +735,10 @@ export function TopologyView({ ws }: { ws?: string }) {
             <span className="inline-flex items-center gap-1">
               <span className="inline-block w-6 border-t-2 border-dashed border-slate-600" aria-hidden />
               {t("proto.topo.legendLogical")}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="inline-block w-6 border-t-2" style={{ borderColor: STATE.critical }} aria-hidden />
+              {t("proto.topo.legendDown")}
             </span>
             <span className="inline-flex items-center gap-1">
               <span className="inline-block w-6 border-t-2 border-dotted border-slate-400" aria-hidden />

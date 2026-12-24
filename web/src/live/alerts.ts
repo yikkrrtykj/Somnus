@@ -139,7 +139,7 @@ export function useNotifyResume(ws: string | undefined) {
 // SiteRecord is something that happened and is no alert.
 export interface SiteRecord {
   at: string;
-  kind: "new_device" | "moved" | "config_changed" | "restarted";
+  kind: "new_device" | "moved" | "config_changed" | "restarted" | "ap_channel" | "ap_restarted" | "ap_upgraded";
   subject: string;
   device_id?: string;
   from?: string;

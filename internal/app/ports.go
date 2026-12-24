@@ -483,6 +483,15 @@ func (p *ports) SiteRecords(ctx context.Context, ws string, from, to time.Time) 
 		out = append(out, httpapi.SiteRecord{At: m.At, Kind: "moved", Subject: who, From: m.From.Device + " " + m.From.Port, To: m.To.Device + " " + m.To.Port,
 			DeviceID: m.To.DeviceID, PortID: m.To.PortID})
 	}
+	if p.app.UniFi != nil {
+		var list []httpapi.SiteRecord
+		for _, h := range p.app.UniFi.Journal.Since(ws, from) {
+			if !h.At.After(to) {
+				list = append(list, httpapi.SiteRecord{At: timefmt.Format(h.At), Kind: h.Kind, Subject: h.Name, From: h.From, To: h.To, Text: h.Band})
+			}
+		}
+		out = append(out, list[max(0, len(list)-maxRecords):]...)
+	}
 	if p.app.Syslog != nil {
 		logs, err := p.app.Syslog.Store.Notices(ctx, ws, from, to, maxRecords)
 		if err != nil {
