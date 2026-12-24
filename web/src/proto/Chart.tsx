@@ -59,6 +59,7 @@ export function Chart({
   yFloor,
   yAxis,
   axisFont,
+  tight,
   yMax,
   thresholds,
   lossAt,
@@ -89,6 +90,8 @@ export function Chart({
   // axisFont: the size of that axis' labels in px, before the display scale
   // (default: follows the window width).
   axisFont?: number;
+  // tight: a low chart that uses its whole height.
+  tight?: boolean;
   // UI-R2 (O1): yMax fixes the value axis top (the event's shared ladder
   // step). Values above it are clipped and marked: a ▲ at the top with the
   // real value at the peak of each run over the top.
@@ -124,7 +127,7 @@ export function Chart({
   const smokeRef = useRef(series);
   smokeRef.current = series;
   const tip = useRef<HTMLDivElement>(null);
-  const shape = `${series.map((s) => `${s.label}|${s.bars ? 1 : 0}`).join(",")}|${unit}|${compact ? 1 : 0}|${height}|${i18n.language}|${yFloor ?? ""}|${yAxis ? 1 : 0}|${axisFont ?? ""}|${k}|${tooltip ? 1 : 0}|${yMax === undefined ? 0 : 1}`;
+  const shape = `${series.map((s) => `${s.label}|${s.bars ? 1 : 0}`).join(",")}|${unit}|${compact ? 1 : 0}|${height}|${i18n.language}|${yFloor ?? ""}|${yAxis ? 1 : 0}|${axisFont ?? ""}|${tight ? 1 : 0}|${k}|${tooltip ? 1 : 0}|${yMax === undefined ? 0 : 1}`;
 
   useEffect(() => {
     const el = box.current;
@@ -135,6 +138,8 @@ export function Chart({
     const opts: uPlot.Options = {
       width: Math.max(el.clientWidth, 120),
       height,
+      // No more room above and below than half a label needs.
+      ...(tight ? { padding: [Math.ceil(axisPx * 0.6), null, Math.ceil(axisPx * 0.6), null] as uPlot.Padding } : {}),
       legend: { show: !compact },
       cursor: {
         sync: compact ? undefined : { key: SYNC, setSeries: false },
@@ -171,7 +176,7 @@ export function Chart({
               // than the short label width, so a label is never cut.
               size: (_u: uPlot, values: string[] | null) => Math.max(axisPx * 4.6, Math.ceil(Math.max(0, ...(values ?? []).map((v) => String(v).length)) * axisPx * 0.62) + 6),
               gap: 2,
-              space: axisPx * 2.4,
+              space: axisPx * (tight ? 1.6 : 2.4),
               values: axisValues(unit),
             }
           : {

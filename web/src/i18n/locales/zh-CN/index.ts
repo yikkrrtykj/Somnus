@@ -1252,7 +1252,6 @@ const zhCN = {
       window: "最近 15 分钟",
       downlink: "下行",
       uplink: "上行",
-      used: "用了 {{value}}",
       down: "掉线",
       downFor: "断了 {{time}}",
       unbound: "未绑定接口，无流量数据",

@@ -54,7 +54,7 @@ function vbFixture(): string {
       // The gateways of the business VLANs stand on the core.
       d.observation.interfaces = [
         ...(d.observation.interfaces as { name: string }[]).filter((i) => !/^Vlan/.test(i.name)),
-        ...BUSINESS_VLANS.map((v) => ({ if_index: v.vlan, name: `Vlan${v.vlan}`, if_type: 53 })),
+        ...MANY_VLANS.map((v) => ({ if_index: v.vlan, name: `Vlan${v.vlan}`, if_type: 53 })),
       ];
     }
   }
@@ -243,6 +243,11 @@ export const BUSINESS_VLANS = [
   { name: "制作", purpose: "production", target: "192.0.2.1", vlan: 20 },
   { name: "OB", purpose: "ob", target: "192.0.2.1", vlan: 30 },
   { name: "媒体", purpose: "media", target: "192.0.2.1", vlan: 40 },
+];
+// More of them, for the layout by number.
+export const MANY_VLANS = [
+  ...BUSINESS_VLANS,
+  ...["裁判", "解说", "直播推流", "回放", "灯光", "音频", "大屏", "嘉宾", "票务", "安保", "办公", "访客 WiFi", "赞助商", "化妆间", "仓库", "餐饮", "打印", "监控", "运维", "备用"].map((name, i) => ({ name, purpose: "other", target: "192.0.2.1", vlan: 50 + 10 * i })),
 ];
 
 export const INFRA = {

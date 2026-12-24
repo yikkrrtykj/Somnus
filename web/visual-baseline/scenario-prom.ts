@@ -201,7 +201,8 @@ function rawSeries(q: string, at: number): Series[] {
     // Business VLANs are asked for by interface name.
     if (job === "infra-switch-ifmib")
       for (const n of new Set([...(matcher(q, "ifName") ?? []).join("|").matchAll(/vl(?:an)?(\d+)/gi)].map((m) => m[1] ?? ""))) {
-        const [bin, bout] = VLAN[n] ?? [0, 0];
+        const h = hash(`rate${n}`);
+        const [bin, bout] = VLAN[n] ?? [(2 + (h % 90)) * 1e6, (8 + (h % 310)) * 1e6];
         const il = { ...base, ifIndex: n, ifName: `Vlan${n}` };
         const ph = (hash(`vlan${n}`) % 628) / 100;
         if (names.includes("ifHCInOctets")) push("ifHCInOctets", il, times, (t) => octets(bin, t, ph));

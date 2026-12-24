@@ -10,7 +10,7 @@ import { domainView, useLive, useNow } from "@/live/live";
 import { flatten, useHistoryMany } from "@/live/history";
 import { deviceHref, portHref, shortPort, usePortLoads, type PortLoads, type PortState } from "@/live/ports";
 import type { State } from "@/live/state";
-import { siteTraffic, trafficColumns, worstFirst } from "@/live/wall";
+import { siteTraffic, trafficRows, wallRoom, worstFirst } from "@/live/wall";
 import { Chart } from "../Chart";
 import { useEnum } from "../enum";
 import { fmtBps, fmtDuration, fmtPct, fmtTime } from "../format";
@@ -36,7 +36,6 @@ interface Cell {
   up: Direction;
   // An interface pair is valid or not as a whole; a line per direction.
   valid: [boolean, boolean];
-  util: number | null;
   broken: boolean;
   reason?: string;
 }
@@ -81,12 +80,8 @@ function WallClock() {
   return <span className="ml-auto text-xl tabular-nums text-slate-300">{fmtTime(useNow(1000) / 1000, i18n.language)}</span>;
 }
 
-// Traffic charts give way to the lists below when there are many cells.
-const CHART_HEIGHT = [0, 190, 112, 64];
-// Traffic cells side by side (trafficColumns); fewer on a small window.
+// Traffic cells side by side (trafficRows); fewer on a small window.
 const COLUMNS: Record<number, string> = { 1: "", 2: "lg:grid-cols-2", 3: "lg:grid-cols-3", 4: "lg:grid-cols-4", 5: "lg:grid-cols-5", 6: "lg:grid-cols-6" };
-// One list row at scale 1, in pixels.
-const ROW_HEIGHT = 29;
 
 export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
   const { t } = useTranslation();
@@ -126,7 +121,6 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
     down: l.in,
     up: l.out,
     valid: [l.in.validity === "valid", l.out.validity === "valid"],
-    util: l.in_utilization === null && l.out_utilization === null ? null : Math.max(l.in_utilization ?? 0, l.out_utilization ?? 0) * 100,
     broken: pingState(l.probe) === "critical",
     reason: l.state === "unbound" ? en("reason", l.state_reason ?? "unbound") : l.in.reason ? en("reason", l.in.reason) : undefined,
   });
@@ -139,7 +133,6 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
       sub: it.interface,
       ...siteTraffic(kind, it),
       valid: [valid, valid],
-      util: null,
       broken: it.interface_status === "down" || (kind === "tunnel" && reachState(it.remote_reachability) === "critical"),
       reason: it.reason ? en("reason", it.reason) : undefined,
     };
@@ -214,19 +207,16 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
   if (s.ha.state !== "unconfigured" && !["normal", "single_unit"].includes(s.ha.status)) notices.push({ id: "ha", text: `${t("proto.infra.firewall")} ${en("haStatus", s.ha.status)}`, state: s.ha.status === "no_active" ? "critical" : "degraded" });
   if (s.ha.role_switched) notices.push({ id: "ha-switched", text: `${t("proto.infra.firewall")} ${t("proto.infra.roleSwitched")}`, state: "degraded" });
 
-  const cols = trafficColumns(cells.length);
-  const rows = Math.ceil(cells.length / cols);
-  // List rows that fit below the traffic at 16:9. What the lists cannot
-  // need goes to the charts; it is reckoned with every switch down, so
-  // nothing moves when one goes down.
-  const fits = rows === 0 ? 30 : rows === 1 ? 21 : rows === 2 ? 18 : 17;
+  const { rows, curves } = trafficRows((s.wan.lines ?? []).length, cells.length - (s.wan.lines ?? []).length);
   // A few switches get a row each with their own figures, many share the
   // rows. The console scrolls, the screen does not.
   const busiest = loads.data?.top ?? [];
-  const wide = !narrow && switches.length > 0 && switches.length <= (framed ? 24 : fits - 1);
+  const wide = !narrow && switches.length > 0 && switches.length <= (framed ? 24 : wallRoom(rows.length, curves, Infinity).room - 1);
+  // Reckoned with every switch down, so nothing moves when one goes down.
   const need = Math.max(wide ? switches.length + 1 : Math.ceil(switches.length / 2), gateways.length + 1 + (busiest.length ? busiest.length + 3 : 0));
-  const taller = rows ? Math.min(140, Math.floor((Math.max(0, fits - need) * ROW_HEIGHT) / rows)) : 0;
-  const room = fits - Math.ceil((taller * rows) / ROW_HEIGHT);
+  const { chart: high, room } = wallRoom(rows.length, curves, need);
+  const chart = narrow ? Math.min(high, 130) : high;
+  const small = Math.max(...rows) > 4;
   // The ranking stands under the gateways: all of it on the console, on the
   // screen what there is room for.
   const ranked = framed ? busiest : busiest.slice(0, Math.max(0, room - gateways.length - 4));
@@ -245,10 +235,17 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
         <WallClock />
       </header>
       {cells.length ? (
-        <div className={cn("grid gap-2 max-md:order-last", cols > 1 && "md:grid-cols-2", COLUMNS[cols])} data-testid="wall-traffic">
-          {cells.map((c) => (
-            <TrafficCell key={c.id} c={c} height={(CHART_HEIGHT[Math.min(rows, 3)] ?? 64) + taller} small={cols > 4} since={c.broken ? downSince(pingAt((s.wan.lines ?? []).find((l) => l.id === c.id)?.gateway)?.key) : null} />
-          ))}
+        <div className="grid gap-2 max-md:order-last" data-testid="wall-traffic">
+          {rows.map((n, i) => {
+            const from = rows.slice(0, i).reduce((a, b) => a + b, 0);
+            return (
+              <div key={i} className={cn("grid gap-2", n > 1 && "md:grid-cols-2 md:max-lg:[&>:last-child:nth-child(odd)]:col-span-2", COLUMNS[n])} data-testid="wall-traffic-row">
+                {cells.slice(from, from + n).map((c) => (
+                  <TrafficCell key={c.id} c={c} height={i < curves ? chart : 0} small={small} since={c.broken ? downSince(pingAt((s.wan.lines ?? []).find((l) => l.id === c.id)?.gateway)?.key) : null} />
+                ))}
+              </div>
+            );
+          })}
         </div>
       ) : null}
       <div className="grid flex-1 gap-2 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
@@ -283,29 +280,35 @@ function TrafficCell({ c, height, small, since }: { c: Cell; height: number; sma
         <span className="shrink-0 text-xs text-slate-400">{c.sub}</span>
         {c.broken ? (
           <span className="ml-auto shrink-0 text-sm font-semibold leading-tight text-state-critical"><Outage since={since} /></span>
-        ) : c.util !== null ? (
-          <span className={cn("ml-auto shrink-0 text-sm leading-tight tabular-nums", c.util >= 85 ? "font-semibold text-state-critical" : c.util >= 70 ? "font-semibold text-state-degraded" : "text-slate-300")}>{t("proto.wall.used", { value: fmtPct(c.util) })}</span>
         ) : null}
       </div>
-      <div className="flex flex-wrap items-baseline gap-x-6">
+      <div className={cn("flex flex-wrap items-baseline", small ? "gap-x-4" : "gap-x-6")}>
         {value(t("proto.wall.downlink"), c.down, c.valid[0], DOWN, `${c.testId}-down`)}
         {value(t("proto.wall.uplink"), c.up, c.valid[1], UP, `${c.testId}-up`)}
       </div>
-      <Chart
-        testId={`${c.testId}-chart`}
-        t={chart.t}
-        unit="bps"
-        compact
-        yAxis
-        axisFont={12}
-        failed={failed}
-        failedText={c.reason}
-        height={height}
-        series={[
-          { label: t("proto.wall.downlink"), color: DOWN, values: chart.values[0] ?? [] },
-          { label: t("proto.wall.uplink"), color: UP, values: chart.values[1] ?? [] },
-        ]}
-      />
+      {/* Without a curve the reason stands in its place. */}
+      {height ? (
+        <div className="mt-auto">
+          <Chart
+            testId={`${c.testId}-chart`}
+            t={chart.t}
+            unit="bps"
+            compact
+            yAxis
+            axisFont={11}
+            tight
+            failed={failed}
+            failedText={c.reason}
+            height={height}
+            series={[
+              { label: t("proto.wall.downlink"), color: DOWN, values: chart.values[0] ?? [] },
+              { label: t("proto.wall.uplink"), color: UP, values: chart.values[1] ?? [] },
+            ]}
+          />
+        </div>
+      ) : failed && c.reason ? (
+        <p className="truncate text-xs text-state-critical">{c.reason}</p>
+      ) : null}
     </section>
   );
 }

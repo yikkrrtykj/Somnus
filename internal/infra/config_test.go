@@ -1,6 +1,7 @@
 package infra
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -54,5 +55,23 @@ func TestConfigICMPAndWirelessValidation(t *testing.T) {
 	}
 	if w := p.Workspaces[0].Wireless; !w.LabelContractVerified || !w.CanPublish() {
 		t.Fatalf("verified wireless %+v", w)
+	}
+}
+
+// An event has more than eight business VLANs (V1's limit, still that of
+// the tunnels).
+func TestConfigVLANLimit(t *testing.T) {
+	list := func(n int) string {
+		var rows []string
+		for i := range n {
+			rows = append(rows, fmt.Sprintf(`{"name":"v%d","purpose":"other","target":"192.0.2.1","vlan":%d}`, i, 10+i))
+		}
+		return `"business_vlans":[` + strings.Join(rows, ",") + `]`
+	}
+	if p, err := parseWS(t, list(32)); err != nil || len(p.Workspaces[0].VLANs) != 32 {
+		t.Fatalf("32 VLANs: %v", err)
+	}
+	if _, err := parseWS(t, list(33)); err == nil {
+		t.Fatal("33 VLANs accepted")
 	}
 }

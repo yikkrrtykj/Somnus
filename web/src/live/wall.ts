@@ -3,10 +3,41 @@ import type { State } from "./state";
 
 // Decisions of the fullscreen infrastructure screen that need no page.
 
-// Columns of the traffic cells for n cells: a line of up to four, then
-// rows as even as they get (six are three and three, not four and two).
-export function trafficColumns(n: number): number {
-  return n <= 4 ? Math.max(n, 1) : n <= 6 ? 3 : n <= 8 ? 4 : n <= 10 ? 5 : 6;
+// More cells than this and only the Internet lines keep their curves.
+const CURVES = 24;
+const PER_ROW = 6;
+
+// Rows of n cells, as even as they get, the short ones first.
+const split = (n: number, rows: number) => Array.from({ length: rows }, (_, i) => Math.floor((n + i) / rows));
+
+// How the traffic cells stand: how many in each row, every row the full
+// width, and how many rows from the top have curves. The Internet lines come
+// first, so they get the wider cells and stay in one row where they can.
+export function trafficRows(lines: number, others: number): { rows: number[]; curves: number } {
+  const n = lines + others;
+  if (n > CURVES) {
+    const top = split(lines, Math.ceil(lines / PER_ROW));
+    return { rows: [...top, ...split(others, Math.ceil(others / PER_ROW))], curves: top.length };
+  }
+  const rows = split(n, n === 0 ? 0 : n <= 4 ? 1 : n <= 10 ? 2 : n <= 18 ? 3 : 4);
+  return { rows: (rows[0] ?? 0) < lines ? rows.reverse() : rows, curves: rows.length };
+}
+
+// The room below the top line of a 1920 x 1080 screen, in pixels, shared by
+// the traffic and the lists: a cell without its curve, the gap between rows,
+// a list row.
+const ROOM = 866;
+const CELL = 58;
+const GAP = 8;
+const LIST_ROW = 29;
+
+// How high the curves are and how many list rows fit below them, when the
+// lists need so many. What the lists cannot use goes to the curves.
+export function wallRoom(rows: number, curves: number, need: number): { chart: number; room: number } {
+  const least = curves < rows ? 90 : curves === 1 ? 190 : curves === 2 ? 112 : curves === 3 ? 64 : 50;
+  const fits = (chart: number) => Math.max(8, Math.floor((ROOM - rows * CELL - curves * chart - Math.max(0, rows - 1) * GAP) / LIST_ROW));
+  const chart = curves ? least + Math.min(140, Math.floor((Math.max(0, fits(least) - need) * LIST_ROW) / curves)) : 0;
+  return { chart, room: fits(chart) };
 }
 
 // Traffic as the site sees it. A switch receives on its VLAN interface what

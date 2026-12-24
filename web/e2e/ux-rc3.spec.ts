@@ -7,7 +7,7 @@ import { movedTo, screenAt, screenHref, screenWorkspace } from "../src/lib/scree
 import { liveSelection } from "../src/lib/select";
 import { dash } from "../src/live/infra";
 import { COL_GAP, layeredPositions, tierOf } from "../src/live/topoLayout";
-import { siteTraffic, trafficColumns, worstFirst } from "../src/live/wall";
+import { siteTraffic, trafficRows, wallRoom, worstFirst } from "../src/live/wall";
 import { screenScale } from "../src/proto/scale";
 
 // RC.3 visual baseline P2/P3 fixes (Issue #191) on their pure decisions
@@ -82,7 +82,6 @@ test("infrastructure screen: down first, then slow, without data, normal with a 
   expect(worstFirst([row("a", "normal"), row("b", "unknown"), row("c", "degraded"), row("d", "critical"), row("e", "normal", "CPU 95%"), row("f", "critical")]).map((r) => r.id)).toEqual(["d", "f", "c", "b", "e", "a"]);
   // A gateway that never answered a ping is no fault: it stands last.
   expect(worstFirst([{ ...row("a", "unknown"), noPing: true }, row("b", "normal")]).map((r) => r.id)).toEqual(["b", "a"]);
-  expect([0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 12].map(trafficColumns)).toEqual([1, 1, 2, 4, 3, 3, 4, 4, 5, 5, 6]);
   const dir = (bps: number) => ({ bps, sample_at: null, validity: "valid", points: null });
   const it = { rx: dir(1), tx: dir(2) };
   expect(siteTraffic("vlan", it)).toEqual({ down: it.tx, up: it.rx });
@@ -127,4 +126,28 @@ test("what the reader may not see is shown as absent, never as its token", () =>
   expect(dash("addr-mac-0123456789ab")).toBe("—");
   expect(dash("192.0.2.1")).toBe("192.0.2.1");
   expect(dash(null)).toBe("—");
+});
+
+test("infrastructure screen: traffic rows are full and even for any number of VLANs, the lists keep their room", () => {
+  const at = (lines: number, vlans: number) => trafficRows(lines, vlans).rows;
+  // Two Internet lines and so many VLANs.
+  expect([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 16, 20].map((v) => at(2, v))).toEqual([[2], [3], [4], [2, 3], [3, 3], [3, 4], [4, 4], [4, 5], [5, 5], [3, 4, 4], [4, 4, 4], [4, 5, 5], [6, 6, 6], [5, 5, 6, 6]]);
+  // The lines stay in one row: three lines and two VLANs are three and two.
+  expect(at(3, 2)).toEqual([3, 2]);
+  // More than twenty-four: the lines on top with their curves, the VLANs without.
+  expect(trafficRows(2, 23)).toEqual({ rows: [2, 5, 6, 6, 6], curves: 1 });
+  for (let lines = 0; lines <= 6; lines++)
+    for (let vlans = 0; vlans <= 32; vlans++) {
+      const { rows, curves } = trafficRows(lines, vlans);
+      const n = lines + vlans;
+      expect(rows.reduce((a, b) => a + b, 0)).toBe(n);
+      expect(Math.max(0, ...rows)).toBeLessThanOrEqual(6);
+      const same = n > 24 ? rows.slice(curves) : rows;
+      if (same.length) expect(Math.max(...same) - Math.min(...same)).toBeLessThanOrEqual(1);
+      if (n && lines) expect(rows[0]).toBeGreaterThanOrEqual(Math.min(lines, n > 24 ? 6 : 3));
+      // Nine switches beside five gateways and the five busiest ports.
+      const { chart, room } = wallRoom(rows.length, curves, 14);
+      if (n <= 24) expect(room).toBeGreaterThanOrEqual(14);
+      if (curves) expect(chart).toBeGreaterThanOrEqual(50);
+    }
 });

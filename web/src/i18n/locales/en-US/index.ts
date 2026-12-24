@@ -1252,7 +1252,6 @@ const enUS: Messages = {
       window: "Last 15 minutes",
       downlink: "Down",
       uplink: "Up",
-      used: "{{value}} used",
       down: "Down",
       downFor: "down {{time}}",
       unbound: "No interface bound, no traffic data",
