@@ -20,6 +20,7 @@
 package notify
 
 import (
+	"maps"
 	"slices"
 	"sort"
 	"time"
@@ -166,11 +167,48 @@ type Signal struct {
 	// Arrived is when the AP was first announced, now while it has not been
 	// yet; zero for everything else (withArrivals, settling).
 	Arrived time.Time
+	// Happened is what the controller lately told of the AP, oldest first.
+	Happened []Happening
 	// Line is the alert key of the Internet line whose traffic this is: no
 	// traffic on a line that is down is no recovery (withLineState).
 	Line string
 	// Detail is shown in the notification (bounded by the caller).
 	Detail map[string]string
+}
+
+// Happening is what happened to an AP: Kind is one of its records on the
+// events page, Text what changed ("2.4G 6 → 1").
+type Happening struct {
+	At         time.Time
+	Kind, Text string
+}
+
+// Kinds of a Happening, the best reason for an outage first: an AP that
+// restarts may also come back on another channel.
+var reasons = []string{"ap_upgraded", "ap_restarted", "ap_channel"}
+
+// reasonBefore is how long before the first lost ping its reason may be:
+// pings are seconds apart, and a new channel is set before it is used.
+const reasonBefore = 10 * time.Second
+
+// withReason notes in d why the AP was away from since on, when the
+// controller told of something at that time. Nothing is guessed: without a
+// match d is returned as it is.
+func withReason(d map[string]string, happened []Happening, since, now time.Time) map[string]string {
+	for _, kind := range reasons {
+		for _, h := range slices.Backward(happened) {
+			if h.Kind != kind || h.At.Before(since.Add(-reasonBefore)) || h.At.After(now) {
+				continue
+			}
+			out := maps.Clone(d)
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[DetailCause], out[DetailCauseText] = kind, h.Text
+			return out
+		}
+	}
+	return d
 }
 
 // withLatestValue carries a trusted OK sample's metric values (DetailValue,
@@ -277,6 +315,10 @@ type State struct {
 	UnknownSince *time.Time
 	EventID      string
 	Detail       map[string]string
+	// proven: the pending outage of an AP is certain (Signal.Proven), so it
+	// is recorded even when it ends too soon to be told. Not stored: a
+	// restart in that half minute loses the record, never an alert.
+	proven bool
 }
 
 // ProvenLosses pings lost in a row prove a wired device or an AP down. One
@@ -341,22 +383,26 @@ func (sig Signal) settling(since time.Time) bool {
 // a grace) it was last folded under an upstream problem.
 const detailFolded = "folded_at"
 
+// APSustain is how long an AP is away before it is told. A new channel or
+// new settings take one off the network for some twenty seconds: when the
+// card is read it is back (V1 told of an AP after about forty).
+const APSustain = 30 * time.Second
+
 // DefaultClasses returns V1's timings: devices DEVICE_DOWN_FOR_SECONDS=10
 // and DEVICE_RECOVER_STABLE_SECONDS=0; ISP 10 / ISP_RECOVER_STABLE 10; AP
-// UNIFI_AP_DOWN_FOR / RECOVER_FOR 10 / 10; ISP bandwidth
+// APSustain / RECOVER_FOR 10; ISP bandwidth
 // ISP_ALERT_FOR_SECONDS=10 / ISP_ALERT_RESOLVE_SECONDS=30; WAN data
 // ISP_DATA_MISSING_ALERT_SECONDS=120 (recovers when data returns); CPU
 // 300 s / memory 600 s with DEVICE_RESOURCE_RECOVER_SECONDS=120. Devices,
 // ISP, AP and WAN data alert only after the key was seen OK, as in V1.
 // The AP controller (no V1 alert) waits two minutes: it restarts for an
-// update in about one, and the APs work on without it. Devices and APs alert
-// sooner than in V1 when the outage is proven; ISP lines jitter, so those
-// wait.
+// update in about one, and the APs work on without it. Devices alert sooner
+// than in V1 when the outage is proven; ISP lines jitter, so those wait.
 func DefaultClasses() map[string]ClassRule {
 	return map[string]ClassRule{
 		ClassDevice:       {Sustain: 10 * time.Second, Proven: true, Recover: 0, RequireSeenOK: true},
 		ClassISP:          {Sustain: 10 * time.Second, Recover: 10 * time.Second, RequireSeenOK: true},
-		ClassAP:           {Sustain: 10 * time.Second, Proven: true, Recover: 10 * time.Second, RequireSeenOK: true},
+		ClassAP:           {Sustain: APSustain, Recover: 10 * time.Second, RequireSeenOK: true},
 		ClassAPController: {Sustain: 2 * time.Minute, Recover: 10 * time.Second, RequireSeenOK: true},
 		ClassISPBandwidth: {Sustain: 10 * time.Second, Recover: 30 * time.Second},
 		ClassWANData:      {Sustain: 120 * time.Second, Recover: 0, RequireSeenOK: true},
@@ -393,6 +439,9 @@ const (
 	TransitionFiring    = "firing"
 	TransitionResolved  = "resolved"
 	TransitionWithdrawn = "withdrawn"
+	// TransitionBrief is an outage of an AP that ended before it was told:
+	// recorded, with no card.
+	TransitionBrief = "brief"
 )
 
 // Transition is a change that must be persisted with its event (and, for
@@ -401,6 +450,15 @@ type Transition struct {
 	Kind  string
 	State State
 	At    time.Time
+}
+
+// ended is when the problem was over: a recovery is only told once it has
+// lasted (ClassRule.Recover), and that wait is no part of the outage.
+func (tr Transition) ended() time.Time {
+	if tr.Kind == TransitionResolved && tr.State.OKSince != nil {
+		return *tr.State.OKSince
+	}
+	return tr.At
 }
 
 // Step advances the states with the signals of one evaluation. prev is not
@@ -450,6 +508,7 @@ func Step(prev map[string]State, sigs []Signal, rules Rules, now time.Time) (map
 			case StatusProblem:
 				var held bool
 				st.Detail, held = foldPending(st.Detail, sig, now)
+				st.proven = st.proven || sig.Proven
 				if !held && now.Sub(st.ProblemSince) >= sustain {
 					st.Phase = PhaseFiring
 					st.UnknownSince = nil
@@ -458,6 +517,12 @@ func Step(prev map[string]State, sigs []Signal, rules Rules, now time.Time) (map
 					continue
 				}
 				next[sig.Key] = st
+			case StatusOK:
+				if st.proven && sig.Class == ClassAP && st.Detail[detailFolded] == "" {
+					st.Detail = withReason(st.Detail, sig.Happened, st.ProblemSince, now)
+					out = append(out, Transition{Kind: TransitionBrief, State: st, At: now})
+				}
+				delete(next, sig.Key)
 			default:
 				// OK ends a pending problem; unknown does not prove the
 				// problem continued, so it never completes a sustain.
@@ -479,6 +544,7 @@ func Step(prev map[string]State, sigs []Signal, rules Rules, now time.Time) (map
 					st.Phase, st.OKSince = PhaseRecovering, &t
 				}
 				if now.Sub(*st.OKSince) >= recover {
+					st.Detail = withReason(st.Detail, sig.Happened, st.ProblemSince, now)
 					delete(next, sig.Key)
 					out = append(out, Transition{Kind: TransitionResolved, State: st, At: now})
 					continue

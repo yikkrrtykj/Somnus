@@ -8,6 +8,7 @@ import (
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/unifi"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
@@ -146,6 +147,25 @@ func (a *App) apAlive(ws, address string, lost, now time.Time) bool {
 		}
 	}
 	return false
+}
+
+// apHappened is what lately happened to the APs of ws, by MAC.
+func (a *App) apHappened(ws string, now time.Time) map[string][]notify.Happening {
+	if a.UniFi == nil {
+		return nil
+	}
+	out := map[string][]notify.Happening{}
+	for _, h := range a.UniFi.Journal.Since(ws, now.Add(-24*time.Hour)) {
+		x := notify.Happening{At: h.At, Kind: h.Kind}
+		switch h.Kind {
+		case unifi.APChannel:
+			x.Text = fmt.Sprintf("%sG %s → %s", h.Band, h.From, h.To)
+		case unifi.APUpgraded:
+			x.Text = h.From + " → " + h.To
+		}
+		out[h.MAC] = append(out[h.MAC], x)
+	}
+	return out
 }
 
 // testUniFi logs in once with what is typed on the page. password "" means

@@ -39,6 +39,11 @@ func (a *App) withdrawLifecycle(ctx context.Context, lc workspace.Lifecycle) {
 	if lc.State == workspace.StateDeleted {
 		a.Answered.Forget(lc.WorkspaceID)
 		a.LAGUp.Forget(lc.WorkspaceID)
+		if a.UniFi != nil {
+			if err := a.UniFi.Journal.Forget(lc.WorkspaceID); err != nil {
+				a.Logger.Warn("events of the APs of a deleted event not removed", "workspace", lc.WorkspaceID, "error", err.Error())
+			}
+		}
 		select {
 		case a.purge <- struct{}{}:
 		default:

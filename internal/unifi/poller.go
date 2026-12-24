@@ -39,6 +39,8 @@ type Poller struct {
 	// OnChange runs after a read that lists other APs than the one before,
 	// or an AP under another name, address or state (nil: nothing does).
 	OnChange func()
+	// Journal keeps what happened to the APs (nil: nothing is kept).
+	Journal *Journal
 
 	mu   sync.Mutex
 	jobs map[string]*job
@@ -46,6 +48,8 @@ type Poller struct {
 }
 
 type job struct {
+	ws     string
+	was    map[string]*apWas // by MAC; only its poll uses it
 	set    Settings
 	client *Client
 	next   time.Time
@@ -71,7 +75,7 @@ func (p *Poller) Apply(sets map[string]Settings) {
 	})
 	for ws, s := range sets {
 		if p.jobs[ws] == nil {
-			p.jobs[ws] = &job{set: s, client: New(s)}
+			p.jobs[ws] = &job{ws: ws, was: map[string]*apWas{}, set: s, client: New(s)}
 		}
 	}
 	select {
@@ -125,6 +129,10 @@ func (p *Poller) poll(ctx context.Context, j *job) {
 	aps, sites, err := j.client.Read(ctx)
 	stations, listed := j.client.Stations()
 	now := time.Now()
+	if err == nil {
+		// Not saved now, it is with the next one.
+		_ = p.Journal.add(j.ws, compare(j.was, aps, now), now)
+	}
 	changed := false
 	p.mu.Lock()
 	j.busy = false

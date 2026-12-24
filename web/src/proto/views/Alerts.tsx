@@ -27,6 +27,9 @@ const MUTES = [30, 60, 120, 240, 480, 1440] as const;
 
 const eventTone = (e: AlertEvent) => (e.resolved_at ? (e.resolution === "withdrawn" ? "text-slate-400" : "text-state-normal") : e.phase === "recovering" || e.acked_at ? "text-state-degraded" : "text-state-critical");
 
+// What the controller told of an AP: a record, and the reason of an outage.
+const isAPRecord = (k: string): k is "ap_channel" | "ap_restarted" | "ap_upgraded" => ["ap_channel", "ap_restarted", "ap_upgraded"].includes(k);
+
 type Item = { at: string; key: string; event?: AlertEvent; record?: SiteRecord };
 
 function useWords() {
@@ -48,12 +51,14 @@ function useWords() {
       d.threshold && !d.rate ? t("alerts.limit", { value: `${d.threshold}${unit}` }) : "",
       e.category === "network" && d.port ? shortPort(d.port) : "",
       d.reason ?? "",
+      d.brief ? t("alerts.brief") : "",
+      d.cause && isAPRecord(d.cause) ? t("alerts.why", { why: [t(`alerts.record.${d.cause}`), d.cause_text].filter(Boolean).join(" ") }) : "",
       d.downstream && d.downstream !== "0" ? t("alerts.downstream", { n: d.downstream }) : "",
     ]
       .filter(Boolean)
       .join(" · ");
   };
-  const record = (r: SiteRecord) => (r.kind === "moved" ? `${r.from} → ${r.to}` : (r.text ?? ""));
+  const record = (r: SiteRecord) => (r.kind === "ap_channel" ? `${r.text}G ${r.from} → ${r.to}` : r.kind === "moved" || r.kind === "ap_upgraded" ? `${r.from} → ${r.to}` : (r.text ?? ""));
   const state = (e: AlertEvent) => (e.resolved_at ? t(`alerts.resolution.${e.resolution ?? "recovered"}`) : [t(`alerts.phase.${e.phase || "firing"}`), e.acked_at ? t("alerts.acked") : ""].filter(Boolean).join(" · "));
   return { category, lasted, about, record, state };
 }
@@ -89,7 +94,7 @@ export function AlertsPanel({ ws }: { ws?: string }) {
   const shown = all ? rows : rows.slice(0, 100);
   const event = events.find((e) => e.id === picked) ?? open.find((e) => e.id === picked);
   const kinds = [...new Set([...events.map((e) => e.category), ...records.map((r) => r.kind)])];
-  const kindName = (k: string) => (["new_device", "moved", "config_changed", "restarted"].includes(k) ? t(`alerts.record.${k}` as "alerts.record.moved") : words.category(k as AlertCategory));
+  const kindName = (k: string) => (["new_device", "moved", "config_changed", "restarted"].includes(k) || isAPRecord(k) ? t(`alerts.record.${k}` as "alerts.record.moved") : words.category(k as AlertCategory));
   const exportCSV = () => {
     const cell = (s: string) => `"${(/^[=+\-@\t]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
     const lines = rows.map((x) =>

@@ -144,7 +144,7 @@ func (s *Service) announce(ctx context.Context, ws string, now time.Time) error 
 func (s *Service) announceFirst(ctx context.Context, ws string, trans []Transition, now time.Time) error {
 	var about []Transition
 	for _, tr := range trans {
-		if tr.Kind != TransitionWithdrawn && (tr.State.Detail[DetailAddress] != "" || tr.State.Detail[DetailDeviceID] != "") {
+		if tr.Kind != TransitionWithdrawn && tr.Kind != TransitionBrief && (tr.State.Detail[DetailAddress] != "" || tr.State.Detail[DetailDeviceID] != "") {
 			about = append(about, tr)
 		}
 	}

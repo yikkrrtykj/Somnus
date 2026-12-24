@@ -161,6 +161,11 @@ const (
 	DetailPortID     = "port_id"
 	DetailPort       = "port"        // port name
 	DetailPortDesc   = "description" // its description on the switch
+	// Why an AP was away, once it is back (Happening), and the mark of an
+	// outage that ended before it was told.
+	DetailCause     = "cause"
+	DetailCauseText = "cause_text"
+	DetailBrief     = "brief"
 )
 
 // classCard is the V1 card wording of one class (feishu_bridge/*.py).
@@ -228,6 +233,7 @@ var cardText = map[string]map[string]string{
 		"net_still": "断网期间出问题，现在还没恢复", "net_back": "断网期间已恢复", "net_passed": "ℹ️ 断网期间另有 %d 条告警已自行恢复",
 		"net_clear": "✅ 现在没有断网期间遗留的告警", "list_sep": "、", "list_more": " 等 %d 个",
 		"arrival": "🔵 新设备上线", "arrival_n": "🔵 新设备上线 %d 台", "arrival_device": "设备", "arrival_model": "型号", "arrival_more": "另外还有 %d 台",
+		"why": "原因", "ap_channel": "换信道", "ap_restarted": "AP 重启", "ap_upgraded": "固件升级",
 		"renamed": "🟡 设备改名", "renamed_n": "🟡 设备改名 %d 台", "renamed_name": "名称",
 	},
 	"en-US": {
@@ -247,6 +253,7 @@ var cardText = map[string]map[string]string{
 		"net_still": "Went down meanwhile and still down", "net_back": "Recovered meanwhile", "net_passed": "ℹ️ %d more alerts came and went meanwhile",
 		"net_clear": "✅ Nothing is left open from the outage", "list_sep": ", ", "list_more": " and more, %d in total",
 		"arrival": "🔵 New device", "arrival_n": "🔵 %d new devices", "arrival_device": "Device", "arrival_model": "Model", "arrival_more": "%d more",
+		"why": "Reason", "ap_channel": "channel change", "ap_restarted": "AP restart", "ap_upgraded": "firmware upgrade",
 		"renamed": "🟡 Device renamed", "renamed_n": "🟡 %d devices renamed", "renamed_name": "Name",
 	},
 }
@@ -423,6 +430,9 @@ func Card(m Message) map[string]any {
 				lines = append(lines, fmt.Sprintf("⏳ %s%s%s", t["since"], c, cardTime(m.Since, m.Timezone)))
 			case cc.down || cc.rate:
 				lines = append(lines, fmt.Sprintf("⏳ %s%s%s", t["took"], c, cardDuration(d, t)))
+				if why := t[m.Detail[DetailCause]]; m.Detail[DetailCause] != "" && why != "" {
+					lines = append(lines, strings.TrimSpace(fmt.Sprintf("🔎 %s%s%s %s", t["why"], c, why, escape(m.Detail[DetailCauseText]))))
+				}
 			default:
 				lines = append(lines, fmt.Sprintf("⏳ %s%s%s", t["lasted"], c, cardDuration(d, t)))
 			}

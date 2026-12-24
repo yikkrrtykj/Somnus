@@ -130,7 +130,9 @@ func TestTimeFromOutageToCard(t *testing.T) {
 		worst, worstUp        time.Duration
 	}{
 		{name: "LAN device", group: ping.GroupStage, every: 2 * sec, down: "设备离线告警", up: "设备上线恢复", worst: 9 * sec, worstUp: 4 * sec},
-		{name: "AP", group: ping.GroupAP, every: 2 * sec, down: "AP 掉线告警", up: "AP 上线恢复", worst: 9 * sec, worstUp: 14 * sec},
+		{name: "AP", group: ping.GroupAP, every: 2 * sec, down: "AP 掉线告警", up: "AP 上线恢复", worst: 35 * sec, worstUp: 14 * sec},
+		{name: "AP, page 4 s", group: ping.GroupAP, every: 2 * sec, down: "AP 掉线告警", up: "AP 上线恢复", worst: 35 * sec, worstUp: 14 * sec,
+			f: wsconfig.Notification{SustainSeconds: wsconfig.MinSustainSeconds}},
 		{name: "ISP line", group: ping.GroupISP, every: sec, down: "外网 ISP 告警", up: "外网 ISP 恢复", worst: 15 * sec, worstUp: 14 * sec},
 		{name: "saved 20 s", group: ping.GroupStage, every: 2 * sec, down: "设备离线告警", up: "设备上线恢复", worst: 26 * sec, worstUp: 4 * sec,
 			f: wsconfig.Notification{SustainSeconds: 20}},
@@ -155,6 +157,9 @@ func TestTimeFromOutageToCard(t *testing.T) {
 			lo.Seconds(), hi.Seconds(), sum.Seconds()/float64(n), loUp.Seconds(), hiUp.Seconds(), sumUp.Seconds()/float64(n))
 		if hi > c.worst || hiUp > c.worstUp {
 			t.Errorf("%s: slower than %s and %s", c.name, c.worst, c.worstUp)
+		}
+		if c.group == ping.GroupAP && lo < notify.APSustain {
+			t.Errorf("%s: an AP told after %s", c.name, lo)
 		}
 		if c.f.SustainSeconds > 0 && lo < time.Duration(c.f.SustainSeconds)*sec {
 			t.Errorf("%s: a card after %s", c.name, lo)
@@ -186,9 +191,10 @@ func TestShortLossIsNoOutage(t *testing.T) {
 	}
 }
 
-// A room loses power: one summary card, still, though a device that fails
-// alone is told at once.
-func TestRoomOutageIsOneCard(t *testing.T) {
+// A room loses power: one summary card of its switches and, as APs wait half
+// a minute, one of its APs. (Those known to hang on a switch that is down
+// are only counted on its card.)
+func TestRoomOutageIsOneCardOfEachKind(t *testing.T) {
 	var room []pinged
 	for i := range 12 {
 		group := ping.GroupStage
@@ -198,11 +204,11 @@ func TestRoomOutageIsOneCard(t *testing.T) {
 		room = append(room, pinged{name: fmt.Sprint("d", i), group: group, every: 2 * sec, phase: time.Duration(i) * 160 * time.Millisecond, down: [][2]time.Duration{{30 * sec, 90 * sec}}})
 	}
 	got := venue(t, freshService(t), wsconfig.Notification{}, room, 0, 120*sec)
-	if len(got) < 2 || got[0].title != "12 个目标同时离线" || got[0].at > 45*sec {
+	if len(got) < 2 || got[0].title != "6 个目标同时离线" || got[0].at > 45*sec || got[1].title != "6 个目标同时离线" || got[1].at > 70*sec {
 		t.Fatalf("cards: %v", got)
 	}
 	t.Logf("%v", got)
-	if len(got) > 3 {
+	if len(got) > 4 {
 		t.Fatalf("cards: %v", got)
 	}
 }
