@@ -97,7 +97,38 @@ func TestOpticsListsPlannedTargetsNeverRead(t *testing.T) {
 	if len(got) != 2 || got[0].Address != "10.0.0.1" || got[0].Failed || got[0].Period != time.Minute {
 		t.Fatalf("read target: %+v", got)
 	}
+	if got[1].Reason != OpticsWaiting {
+		t.Fatalf("no run has ended yet: %+v", got[1])
+	}
 	if got[1].Address != "10.0.0.2" || !got[1].Failed || got[1].Period != 2*time.Minute || got[1].Fresh(time.Now()) {
 		t.Fatalf("never-read target: %+v", got[1])
+	}
+	// Why not: the device does not answer, or its sensors take too long; a
+	// run that was only shed says nothing.
+	targets := e.active["ev"].Targets
+	e.deviceUnread("ev", targets[1], snmp.ErrTimeout)
+	e.deviceUnread("ev", targets[1], snmp.ErrCanceled)
+	if s := e.Optics("ev")[1]; !s.Failed || s.Reason != snmp.ErrTimeout {
+		t.Fatalf("no answer: %+v", s)
+	}
+	e.recordOptics("ev", "10.0.0.2", opticsReport(snmp.SectionTimeout))
+	if s := e.Optics("ev")[1]; !s.Failed || s.Reason != OpticsSlow {
+		t.Fatalf("slow sensors: %+v", s)
+	}
+	// The last read stays, and says why there is no newer one.
+	e.deviceUnread("ev", targets[0], snmp.ErrTimeout)
+	if s := e.Optics("ev")[0]; s.Failed || len(s.Ports) != 3 || s.Reason != snmp.ErrTimeout {
+		t.Fatalf("kept read: %+v", s)
+	}
+	// One sensor without a value does not lose the others.
+	e.recordOptics("ev", "10.0.0.2", opticsReport(snmp.SectionParseError))
+	if s := e.Optics("ev")[1]; s.Failed || s.Reason != "" || len(s.Ports) != 3 {
+		t.Fatalf("partly read: %+v", s)
+	}
+	// Taken out of the plan while it was read, or without optics.
+	e.deviceUnread("ev", Target{Address: netip.MustParseAddr("10.0.0.9"), Capabilities: optics}, snmp.ErrTimeout)
+	e.deviceUnread("ev", targets[2], snmp.ErrTimeout)
+	if got := e.Optics("ev"); len(got) != 2 {
+		t.Fatalf("listed: %+v", got)
 	}
 }

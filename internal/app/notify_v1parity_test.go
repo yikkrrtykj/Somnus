@@ -1,6 +1,7 @@
 package app
 
 import (
+	"maps"
 	"testing"
 	"time"
 
@@ -106,6 +107,43 @@ func TestInfraSignalsV1Thresholds(t *testing.T) {
 		if s.Status != notify.StatusUnknown {
 			t.Fatalf("expired domain produced %s for %s", s.Status, s.Key)
 		}
+	}
+}
+
+// A line no gateway tells of alerts on its interface and recovers with it;
+// one with a gateway that answered goes by the ping alone.
+func TestLinePortSignals(t *testing.T) {
+	line := func(id, gw, port string) infra.WANLine {
+		return infra.WANLine{Line: infra.Line{ID: id, Name: id, Gateway: gw, State: infra.LineCurrent, Observation: infra.ObservationLogical}, Port: port}
+	}
+	unbound := line("typed", "", "down")
+	unbound.State = infra.LineUnbound
+	v := infra.View{Snapshot: &infra.Snapshot{
+		WAN: infra.WANResult{Lines: []infra.WANLine{line("pppoe", "", "down"), line("silent", "192.0.2.1", "down"), line("pinged", "192.0.2.5", "down"),
+			line("back", "192.0.2.5", "up"), line("unread", "", ""), unbound}},
+		Gateways: []infra.GatewayResult{
+			{GatewayTarget: infra.GatewayTarget{Kind: "isp_gateway", Address: "192.0.2.1"}, State: infra.Unknown, Reason: infra.ReasonNeverAnswered},
+			{GatewayTarget: infra.GatewayTarget{Kind: "isp_gateway", Address: "192.0.2.5"}, State: infra.Down}},
+	}}
+	lines := map[string]string{"silent": "infra:ping", "192.0.2.1": "infra:ping", "pinged": "infra:gw", "192.0.2.5": "infra:gw"}
+	got := map[string]notify.Status{}
+	for _, s := range linePortSignals(v, lines) {
+		if s.Class != notify.ClassISP || s.Category != notify.CategoryInfra {
+			t.Errorf("%+v", s)
+		}
+		got[s.Subject] = s.Status
+	}
+	want := map[string]notify.Status{"pppoe": notify.StatusProblem, "silent": notify.StatusProblem, "pinged": notify.StatusUnknown, "back": notify.StatusOK, "unread": notify.StatusUnknown}
+	if !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	// The bandwidth of a line follows the signal that tells of it.
+	if lines["pppoe"] != "infra:isp_port:pppoe" || lines["silent"] != "infra:isp_port:silent" || lines["192.0.2.1"] != "infra:isp_port:silent" || lines["pinged"] != "infra:gw" {
+		t.Errorf("lines %v", lines)
+	}
+	v.ExpiredDomains = []string{"wan"}
+	if s := linePortSignals(v, lines); len(s) != 0 {
+		t.Errorf("expired: %v", s)
 	}
 }
 

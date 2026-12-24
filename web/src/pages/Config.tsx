@@ -458,7 +458,7 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
               </fieldset>
             </FormContext.Provider>
           ) : null}
-          {page === "workspaces" ? <WorkspacesPage canManage={admin} onOpen={onOpenWorkspace} /> : null}
+          {page === "workspaces" ? <WorkspacesPage canManage={admin} current={ws} onOpen={onOpenWorkspace} /> : null}
         </main>
       </div>
 

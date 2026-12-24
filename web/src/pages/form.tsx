@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { NumberBox } from "@/components/NumberBox";
 import { cn } from "@/lib/utils";
 import { getAt, setAt, str, type Obj, type Path } from "./json";
 import type { SecretId, Secrets, Watched } from "./configModel";
@@ -85,18 +86,35 @@ interface InputProps {
   id: string;
   value: string;
   onChange: (v: string) => void;
-  type?: "text" | "number" | "password";
+  type?: "text" | "password";
+  // The smallest and largest number of a box that takes a whole number.
+  range?: [number, number];
   placeholder?: string;
   label?: string;
   disabled?: boolean;
   testId?: string;
 }
 
-export function Box({ id, value, onChange, type = "text", placeholder, label, disabled, testId }: InputProps) {
+export function Box({ id, value, onChange, type = "text", range, placeholder, label, disabled, testId }: InputProps) {
   const { bad } = useForm();
+  if (range)
+    return (
+      <NumberBox
+        className={cn(box, edge(bad.has(id)), "tabular-nums disabled:opacity-60")}
+        value={value}
+        onChange={onChange}
+        range={range}
+        quiet={bad.has(id)}
+        placeholder={placeholder}
+        disabled={disabled}
+        aria-label={label}
+        aria-invalid={bad.has(id)}
+        data-testid={testId ?? `cfg-${id}`}
+      />
+    );
   return (
     <input
-      className={cn(box, edge(bad.has(id)), type === "number" && "tabular-nums", "disabled:opacity-60")}
+      className={cn(box, edge(bad.has(id)), "disabled:opacity-60")}
       type={type}
       autoComplete={type === "password" ? "new-password" : "off"}
       spellCheck={false}
@@ -135,11 +153,11 @@ export function Check({ id, checked, onChange, children }: { id: string; checked
 
 // ---- Boxes bound to a path of the body -------------------------------------
 
-export function TextAt({ id, path, label, w, half, placeholder, number }: { id: string; path: Path; label: string; w?: string; half?: boolean; placeholder?: string; number?: boolean }) {
+export function TextAt({ id, path, label, w, half, placeholder, range }: { id: string; path: Path; label: string; w?: string; half?: boolean; placeholder?: string; range?: [number, number] }) {
   const { body, patch } = useForm();
   return (
     <Field id={id} label={label} w={w} half={half}>
-      <Box id={id} type={number ? "number" : "text"} value={str(getAt(body, path))} placeholder={placeholder} onChange={(v) => patch(path, v === "" ? undefined : number ? Number(v) : v)} />
+      <Box id={id} range={range} value={range?.[0] && getAt(body, path) === 0 ? "" : str(getAt(body, path))} placeholder={placeholder} onChange={(v) => patch(path, v === "" ? undefined : range ? Number(v) : v)} />
     </Field>
   );
 }
@@ -217,7 +235,8 @@ export interface Column {
   label: string;
   // The width on a computer.
   w: string;
-  type?: "text" | "number";
+  // A column of whole numbers in this range.
+  range?: [number, number];
   options?: [string, string][];
   placeholder?: string;
   cell?: (row: Obj, i: number) => ReactNode;
@@ -225,9 +244,9 @@ export interface Column {
 
 // Rows: a short list, one line per entry; on a phone the boxes of an entry
 // are in two columns. The id of a box is <id>.<line>.<key>.
-export function Rows({ id, rows, onChange, columns, add, fresh, movable }: { id: string; rows: Obj[]; onChange: (rows: Obj[]) => void; columns: Column[]; add?: string; fresh?: () => Obj; movable?: boolean }) {
+export function Rows({ id, rows, onChange, columns, add, fresh, movable, rowKey = (_, i) => i }: { rowKey?: (row: Obj, i: number) => string | number; id: string; rows: Obj[]; onChange: (rows: Obj[]) => void; columns: Column[]; add?: string; fresh?: () => Obj; movable?: boolean }) {
   const { t } = useTranslation();
-  const edit = (i: number, c: Column, v: string) => onChange(rows.map((r, j) => (j === i ? (setAt(r, [c.key], v === "" ? undefined : c.type === "number" ? Number(v) : v) as Obj) : r)));
+  const edit = (i: number, c: Column, v: string) => onChange(rows.map((r, j) => (j === i ? (setAt(r, [c.key], v === "" ? undefined : c.range ? Number(v) : v) as Obj) : r)));
   const move = (i: number, by: number) => {
     const next = [...rows];
     [next[i], next[i + by]] = [next[i + by] as Obj, next[i] as Obj];
@@ -246,7 +265,7 @@ export function Rows({ id, rows, onChange, columns, add, fresh, movable }: { id:
         </div>
       ) : null}
       {rows.map((r, i) => (
-        <div key={i} className="mb-2 grid grid-cols-2 items-start gap-2 max-sm:border-b max-sm:border-bg-3 max-sm:pb-3 sm:flex" data-testid={`cfg-${id}.${i}`}>
+        <div key={rowKey(r, i)} className="mb-2 grid grid-cols-2 items-start gap-2 max-sm:border-b max-sm:border-bg-3 max-sm:pb-3 sm:flex" data-testid={`cfg-${id}.${i}`}>
           {columns.map((c) => {
             const at = `${id}.${i}.${c.key}`;
             return (
@@ -257,7 +276,7 @@ export function Rows({ id, rows, onChange, columns, add, fresh, movable }: { id:
                 ) : c.options ? (
                   <Pick id={at} label={c.label} value={str(r[c.key])} options={c.options} onChange={(v) => edit(i, c, v)} />
                 ) : (
-                  <Box id={at} label={c.label} type={c.type} value={str(r[c.key])} placeholder={c.placeholder} onChange={(v) => edit(i, c, v)} />
+                  <Box id={at} label={c.label} range={c.range} value={str(r[c.key])} placeholder={c.placeholder} onChange={(v) => edit(i, c, v)} />
                 )}
                 <Bad id={at} />
               </label>

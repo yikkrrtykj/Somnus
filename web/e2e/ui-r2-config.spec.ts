@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { editJSON, openModule, readJSON, revision, save } from "./config-nav";
-import { applyConfig, call, signInAdmin } from "./monitor";
+import { INFRA, applyConfig, call, signInAdmin } from "./monitor";
 import { PASSWORD } from "./server";
 
 // The configuration pages: what is typed in is saved, checked and applied
@@ -188,6 +188,98 @@ test("ISP line and firewall by hand: the search for WAN ports is on without an i
   await expect(page.getByTestId("cfg-lineSearch")).toBeChecked();
   const isp = (JSON.parse(await readJSON(page)) as { infra: { isp: unknown } }).infra.isp;
   expect(isp).toEqual({ lines: [{ name: "eth0" }], capacity: [{ isp: "eth0", down_mbps: 500, source: "contract" }], auto_discovery: true, discovery_targets: ["10.0.0.254"] });
+  await close();
+});
+
+// What the firewall reported is put into the live snapshot; the page then
+// lives on reads alone.
+async function reported(page: Page, interfaces: object[]): Promise<void> {
+  await page.route(/\/workspaces\/demo\/stream/, (r) => r.abort());
+  await page.route(/\/workspaces\/demo\/live/, async (r) => {
+    const res = await r.fetch();
+    const json = (await res.json()) as { data?: { domains?: Record<string, { body?: { snapshot?: Record<string, unknown> } }> } };
+    const snapshot = json.data?.domains?.infra?.body?.snapshot;
+    if (snapshot) snapshot.discovery = [{ target: INFRA.firewall.vip, status: "ok", lines: [], interfaces }];
+    await r.fulfill({ response: res, json });
+  });
+}
+
+test("a WAN port of the firewall is listed by itself: nothing is changed until its bandwidth is typed, and once removed it stays away", async ({ browser }) => {
+  const sess = await signInAdmin();
+  const held = (await call("GET", "/api/v2/workspaces/demo/config", sess)) as { config?: { infra?: { firewall?: { vip?: string } } } };
+  if (held.config?.infra?.firewall?.vip !== INFRA.firewall.vip) await applyConfig(sess, (c) => void (c.infra = structuredClone(INFRA)));
+  const { page, close } = await open(browser, "event");
+  await reported(page, [
+    { name: "MGT0", up: true },
+    { name: "ethernet0/2", alias: "unicom-100M", address: "203.0.113.60", up: true },
+    { name: "ethernet0/4", alias: "telcom-1000M", up: true },
+  ]);
+  await page.reload();
+  await openModule(page, "wan");
+  const rows = page.getByTestId("cfg-line").first();
+  await expect(rows).toHaveAttribute("data-rows", "4", { timeout: 30_000 });
+  await expect(page.getByTestId("cfg-line-auto")).toHaveCount(2);
+  await expect(page.getByTestId("cfg-line-auto").nth(0)).toContainText("203.0.113.60");
+  await expect(page.getByTestId("cfg-line-auto").nth(1)).toContainText("接口无 IP");
+  await expect(page.getByTestId("cfg-line.3.name")).toHaveValue("telcom-1000M");
+  await expect(page.getByTestId("cfg-line.3.interface")).toHaveValue("ethernet0/4");
+  await expect(status(page)).toHaveAttribute("data-state", "clean");
+  // The second one first: it is typed through although the row moves up.
+  await page.getByTestId("cfg-line.3.down_mbps").focus();
+  await page.keyboard.type("1000");
+  await expect(page.getByTestId("cfg-line.2.down_mbps")).toHaveValue("1000");
+  await expect(page.getByTestId("cfg-line.2.down_mbps")).toBeFocused();
+  await expect(status(page)).toHaveAttribute("data-state", "dirty");
+  await expect(page.getByTestId("cfg-line-auto")).toHaveCount(1);
+  // Emptied again it is an offer as before.
+  await page.getByTestId("cfg-line.2.down_mbps").fill("");
+  await expect(page.getByTestId("cfg-line-auto")).toHaveCount(2);
+  await page.getByTestId("cfg-line.3.down_mbps").fill("1000");
+  // Taken away: the filled one and the one never touched.
+  await page.getByTestId("cfg-line.3.remove").click();
+  await expect(rows).toHaveAttribute("data-rows", "3");
+  await page.getByTestId("cfg-line.2.remove").click();
+  await expect(rows).toHaveAttribute("data-rows", "2");
+  const isp = (JSON.parse(await readJSON(page)) as { infra: { isp: { lines: unknown; hidden_interfaces?: string[] } } }).infra.isp;
+  expect(isp.lines).toEqual(INFRA.isp.lines);
+  expect(isp.hidden_interfaces).toEqual(["ethernet0/2", "ethernet0/4"]);
+  await openModule(page, "wan");
+  await expect(rows).toHaveAttribute("data-rows", "2");
+  page.once("dialog", (d) => void d.accept());
+  await page.getByTestId("config-drop").click();
+  await expect(rows).toHaveAttribute("data-rows", "4");
+  await close();
+});
+
+test("a number box has no arrows and takes whole numbers of its range only", async ({ browser }) => {
+  const { page, close } = await open(browser, "wan");
+  await expect(page.locator('input[type="number"]')).toHaveCount(0);
+  await page.getByTestId("cfg-line.add").click();
+  const at = Number(await page.getByTestId("cfg-line").first().getAttribute("data-rows")) - 1;
+  const box = page.getByTestId(`cfg-line.${at}.down_mbps`);
+  const hint = page.getByTestId(`cfg-line.${at}.down_mbps-hint`);
+  await box.fill("100");
+  await box.press("ArrowUp");
+  await box.press("ArrowDown");
+  await box.hover();
+  await page.mouse.wheel(0, 120);
+  await expect(box).toHaveValue("100");
+  for (const wrong of ["-2", "1.5", "1e3", "abc", "１２"]) {
+    await box.fill(wrong);
+    await expect(box).toHaveValue("100");
+    await expect(hint).toHaveText("只能填整数");
+  }
+  await box.fill("0");
+  await expect(hint).toHaveText("要在 1 到 1000000 之间");
+  await box.fill("200");
+  await expect(hint).toHaveCount(0);
+  await openModule(page, "feishu");
+  await page.getByTestId("cfg-sustain_seconds").fill("3");
+  await expect(page.getByTestId("cfg-sustain_seconds-hint")).toHaveText("要在 4 到 3600 之间");
+  await expect(page.locator('input[type="number"]')).toHaveCount(0);
+  await openModule(page, "wan");
+  page.once("dialog", (d) => void d.accept());
+  await page.getByTestId("config-drop").click();
   await close();
 });
 
@@ -389,13 +481,41 @@ test("a new event: named, filled in and applied, all on the pages", async ({ bro
   await save(page);
   await page.getByTestId("top-ping").click();
   await expect(page.getByTestId("view-ping")).toContainText("Recorder", { timeout: 30_000 });
-  // Back to the event of the other tests.
-  const list = (await (await page.request.get("/api/v2/workspaces")).json()).data as { id: string; name: string }[];
-  const id = list.find((w) => w.name === "E2E 新赛事")?.id ?? "";
-  expect(id).toMatch(/^event-\d{8}/);
+  // Deleted: only while it is off, and only by its name.
+  const idOf = async () => {
+    const list = (await (await page.request.get("/api/v2/workspaces")).json()).data as { id: string; name: string }[];
+    return list.find((w) => w.name === "E2E 新赛事")?.id ?? "";
+  };
+  const remove = async (id: string) => {
+    await page.goto("/#/admin?mod=workspaces");
+    await page.getByTestId(`ws-delete-${id}`).click();
+    await expect(page.getByTestId(`ws-delete-why-${id}`)).toHaveText("赛事启用中，请先停用再删除。");
+    await page.getByTestId(`ws-disable-${id}`).click();
+    await expect(page.getByTestId(`ws-enable-${id}`)).toBeVisible();
+    await page.getByTestId(`ws-delete-${id}`).click();
+    await page.getByTestId("ws-delete-name").fill("E2E");
+    await expect(page.getByTestId("ws-delete-confirm")).toBeDisabled();
+    await page.getByTestId("ws-delete-name").fill("E2E 新赛事");
+    await page.getByTestId("ws-delete-confirm").click();
+    // Another event is opened in its place.
+    await expect(page.getByTestId("workspace-select")).not.toContainText("E2E 新赛事");
+    expect(await idOf()).toBe("");
+  };
+  const first = await idOf();
+  expect(first).toMatch(/^event-\d{8}/);
+  await remove(first);
+  // One of the same name starts empty.
   await page.goto("/#/admin?mod=workspaces");
-  await page.getByTestId(`ws-disable-${id}`).click();
-  await expect(page.getByTestId(`ws-enable-${id}`)).toBeVisible();
+  await page.getByTestId("ws-new-name").fill("E2E 新赛事");
+  await page.getByTestId("ws-new").click();
+  await expect(page.getByTestId("cfg-event_name")).toHaveValue("E2E 新赛事");
+  const second = await idOf();
+  expect(second).not.toBe(first);
+  await openModule(page, "switches");
+  await expect(page.getByTestId("cfg-sv")).toHaveAttribute("data-rows", "0");
+  await remove(second);
+  // Back to the event of the other tests.
+  await page.goto("/#/admin?mod=workspaces");
   await page.getByTestId("ws-open-demo").click();
   await expect(page.getByTestId("cfg-event_name")).not.toHaveValue("E2E 新赛事");
   await ctx.close();

@@ -235,6 +235,27 @@ func ApplyDiscovery(inv Inventory, d Discovery) (Inventory, bool) {
 	return out, true
 }
 
+// rediscover works out the lines of a report that was already applied once
+// more, for the present configuration. The state of the target (its times,
+// its device) stays as the report left it.
+func rediscover(inv Inventory, rep WANReport, cfg Config) Inventory {
+	at := timefmt.Format(rep.At)
+	for i, td := range inv.Discovery {
+		if td.Target != rep.Target || td.LastSuccess != at && td.UnconfirmedAt != at {
+			continue
+		}
+		lines := DiscoverWAN(rep.Interfaces, rep.Evidence, cfg.ISP.WANKeywords, cfg.ISP.Manual(), rep.Target)
+		if td.LastSuccess == at {
+			td.Lines = append([]DiscoveredLine{}, lines...)
+		} else {
+			td.Unconfirmed = lines
+		}
+		inv.Discovery = append([]TargetDiscovery(nil), inv.Discovery...)
+		inv.Discovery[i] = td
+	}
+	return inv
+}
+
 // Reconcile builds the current lines from the configuration and the
 // per-target discovery state. Identity is frozen on metric_target +
 // metric_ifindex and the stable port behind it: when the same key comes

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 )
@@ -30,8 +31,51 @@ func (a *App) withdrawLifecycle(ctx context.Context, lc workspace.Lifecycle) {
 	if a.Syslog != nil && lc.State != workspace.StateActive {
 		a.Syslog.Tracker.Forget(lc.WorkspaceID)
 	}
-	if a.Snapshots != nil {
+	if a.Snapshots != nil && lc.State == workspace.StateDeleted {
+		a.Snapshots.Forget(lc.WorkspaceID)
+	} else if a.Snapshots != nil {
 		a.Snapshots.Notify(lc.WorkspaceID)
 	}
+	if lc.State == workspace.StateDeleted {
+		a.Answered.Forget(lc.WorkspaceID)
+		a.LAGUp.Forget(lc.WorkspaceID)
+		select {
+		case a.purge <- struct{}{}:
+		default:
+		}
+	}
 	a.Logger.Info("workspace lifecycle applied to runtimes", "workspace", lc.WorkspaceID, "state", lc.State, "generation", lc.Generation)
+}
+
+// purgeEvery is how often deleted Workspaces are looked at again: what was
+// cut off by a restart, and rows still written while one was being deleted.
+const purgeEvery = 10 * time.Minute
+
+// runPurge removes the data of deleted Workspaces in the background.
+func (a *App) runPurge(ctx context.Context) {
+	tick := time.NewTicker(purgeEvery)
+	defer tick.Stop()
+	for {
+		ids, err := a.Workspaces.Deleted(ctx)
+		if err != nil && ctx.Err() == nil {
+			a.Logger.Warn("deleted workspaces unreadable", "error", err.Error())
+		}
+		for _, ws := range ids {
+			n, err := a.Workspaces.Purge(ctx, ws)
+			switch {
+			case ctx.Err() != nil:
+				return
+			case err != nil:
+				a.Logger.Warn("workspace purge failed; it is tried again", "workspace", ws, "rows", n, "error", err.Error())
+			case n > 0:
+				a.Logger.Info("deleted workspace purged", "workspace", ws, "rows", n)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-a.purge:
+		case <-tick.C:
+		}
+	}
 }

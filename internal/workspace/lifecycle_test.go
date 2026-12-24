@@ -192,6 +192,9 @@ func TestLifecycleTransitionsArchiveDeleteAndRBAC(t *testing.T) {
 	if _, err := f.svc.CreateDisabled(ctx, f.auth.TrustedGuard(f.admin, auth.ActionWorkspaceCreate), workspace.CreateRequest{ID: "ev-b", Name: "Event B", Metadata: map[string]string{"site": "hall-1"}}, f.now); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.svc.CreateDisabled(ctx, f.auth.TrustedGuard(f.admin, auth.ActionWorkspaceCreate), workspace.CreateRequest{ID: "ev-c", Name: "Event C"}, f.now); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.auth.Grant(ctx, "test", f.oper, auth.RoleOperator, "ev-b"); err != nil {
 		t.Fatal(err)
 	}
@@ -233,13 +236,13 @@ func TestLifecycleTransitionsArchiveDeleteAndRBAC(t *testing.T) {
 	if _, err := f.svc.Transition(ctx, f.mg(), "ev-b", workspace.TransitionRequest{To: workspace.StateDisabled, ExpectedGeneration: lc.Generation}, f.now); apperr.ReasonOf(err) != workspace.ReasonTransitionRejected {
 		t.Fatalf("deleted is terminal: %v", err)
 	}
-	if list, _ := f.svc.List(ctx, nil); len(list) != 0 {
+	if list, _ := f.svc.List(ctx, nil); len(list) != 1 || list[0].ID != "ev-c" {
 		t.Fatalf("deleted Workspace listed: %+v", list)
 	}
-	if all, _ := f.svc.ListAll(ctx, nil, true); len(all) != 1 {
+	if all, _ := f.svc.ListAll(ctx, nil, true); len(all) != 2 {
 		t.Fatalf("tombstone missing: %+v", all)
 	}
-	// The ID is never reused and history is kept.
+	// The ID is never reused; the rows go with Purge, not with the change.
 	if _, err := f.svc.CreateDisabled(ctx, f.auth.TrustedGuard(f.admin, auth.ActionWorkspaceCreate), workspace.CreateRequest{ID: "ev-b", Name: "again"}, f.now); !apperr.Is(err, apperr.CodeConflict) {
 		t.Fatalf("deleted ID reused: %v", err)
 	}

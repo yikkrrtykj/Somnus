@@ -531,6 +531,7 @@ func (e *Engine) seedEpoch(ctx context.Context, ws, address string) {
 func (e *Engine) runInventory(ctx context.Context, info sched.RunInfo, ws string, t Target, caps map[string]bool) sched.Outcome {
 	s, err := e.session(ctx, ws, t)
 	if err != nil {
+		e.deviceUnread(ws, t, snmp.Category(err))
 		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
 	}
 	defer func() { _ = s.Close() }()
@@ -550,6 +551,7 @@ func (e *Engine) readInventory(ctx context.Context, info sched.RunInfo, ws strin
 	e.hook("network_done")
 	out := outcomeOf(r)
 	if !r.SystemOK {
+		e.deviceUnread(ws, t, r.Error)
 		return r, out
 	}
 	sub, end, ok := e.commit(ctx, info)

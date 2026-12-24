@@ -64,7 +64,7 @@ function WanPanel({ line, gateway }: { line: WanLine; gateway?: Gateway }) {
           {line.name}
           {probeState ? (
             <span className={cn("inline-flex items-center gap-1 text-xs font-normal", stateText[probeState])} data-testid={`wan-${line.id}-probe`} data-probe={probe}>
-              {t("proto.infra.lineProbe")}
+              {t(line.port === "down" ? "proto.infra.linePort" : "proto.infra.lineProbe")}
               <StatePill state={probeState} device />
             </span>
           ) : null}

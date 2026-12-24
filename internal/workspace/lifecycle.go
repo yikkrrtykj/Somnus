@@ -31,6 +31,8 @@ const (
 	ReasonTransitionRejected = "lifecycle_transition_rejected"
 	ReasonNotWritable        = "workspace_not_writable"
 	ReasonConfirmMismatch    = "delete_confirmation_mismatch"
+	// The last event stays: the console and the screens show one.
+	ReasonLastWorkspace = "last_workspace"
 )
 
 // transitions lists the allowed lifecycle moves. Deleted is terminal; a
@@ -225,6 +227,15 @@ func (s *Service) Transition(ctx context.Context, g Guard, ws string, req Transi
 		if req.To == StateDeleted && req.ConfirmName != name {
 			return apperr.Reasoned(apperr.CodeBadRequest, ReasonConfirmMismatch, "confirm_name must equal the workspace name", nil)
 		}
+		if req.To == StateDeleted && cur.State != StateTemplate {
+			var others int
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM workspace_lifecycle WHERE workspace_id<>? AND state NOT IN (?, ?)`, ws, StateDeleted, StateTemplate).Scan(&others); err != nil {
+				return err
+			}
+			if others == 0 {
+				return apperr.Reasoned(apperr.CodeConflict, ReasonLastWorkspace, "the last workspace cannot be deleted; create another one first", nil)
+			}
+		}
 		gen := cur.Generation + 1
 		nowTS := timefmt.Format(now)
 		if _, err := tx.ExecContext(ctx, `UPDATE workspace_lifecycle SET state=?, generation=?, updated_at=?, updated_by=? WHERE workspace_id=?`,
@@ -262,7 +273,7 @@ func (s *Service) Transition(ctx context.Context, g Guard, ws string, req Transi
 			}
 		}
 		auditSeq, err := g.Audit(ctx, tx, ws, "workspace.lifecycle", ws, "success", map[string]any{
-			"from": cur.State, "to": req.To, "generation": gen, "reason": req.Reason})
+			"name": name, "from": cur.State, "to": req.To, "generation": gen, "reason": req.Reason})
 		if err != nil {
 			return err
 		}
@@ -409,10 +420,10 @@ func (s *Service) UpdateMeta(ctx context.Context, g Guard, ws string, req MetaUp
 }
 
 // DeleteEligibility reports whether a Workspace's data could be cleaned
-// up. V2 never cleans automatically: a delete only tombstones the
-// Workspace (its ID is never reused) and keeps every history row; physical
-// cleanup needs a fresh, verified, restore-drilled COMPLETE archive of the
-// current generation.
+// up with a full archive at hand: a fresh, verified, restore-drilled
+// COMPLETE archive of the current generation. It is information for the
+// Admin: a delete confirmed with the event's name purges the data either
+// way (Purge); the ID is never reused.
 type DeleteEligibility struct {
 	State               string   `json:"state"`
 	Eligible            bool     `json:"cleanup_eligible"`

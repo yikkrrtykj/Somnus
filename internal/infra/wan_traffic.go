@@ -46,8 +46,8 @@ func wanTargets(lines []Line) (targets, indexes []string) {
 	return targets, indexes
 }
 
-// WANQueries builds the WAN requests of a refresh: raw In/Out counters
-// and ifCounterDiscontinuityTime of every line (one request), the scrape
+// WANQueries builds the WAN requests of a refresh: raw In/Out counters,
+// ifOperStatus and ifCounterDiscontinuityTime of every line (one request), the scrape
 // up of the targets, and the firewall sysUpTime (boot evidence), over the
 // trend window plus the rate window.
 func WANQueries(lines []Line) []Query {
@@ -56,7 +56,7 @@ func WANQueries(lines []Line) []Query {
 		return nil
 	}
 	var out []Query
-	if sel, err := selector([]string{"ifHCInOctets", "ifHCOutOctets", "ifCounterDiscontinuityTime"}, WANJob,
+	if sel, err := selector([]string{"ifHCInOctets", "ifHCOutOctets", "ifOperStatus", "ifCounterDiscontinuityTime"}, WANJob,
 		[][3]string{inSet(WANTargetLabel, targets, false), inSet(WANIfIndexLabel, indexes, false)}, TrendWindow+time.Minute); err == nil {
 		out = append(out, Query{Domain: "wan", PromQL: sel})
 	}
@@ -102,8 +102,11 @@ type WANLine struct {
 	// Probe is the state of the line's ISP gateway probe (VB-03): up,
 	// degraded, down, stale, unknown; "none" when the line has no gateway
 	// probe. A line whose probe is down is a failed line even while its
-	// interface counters still read.
+	// interface counters still read. So is a line whose interface is down
+	// while no gateway tells (none, or one that never answered a ping).
 	Probe string `json:"probe"`
+	// Port is the interface's state: up, down, "" when not read.
+	Port string `json:"port,omitempty"`
 }
 
 // WANTotal is the WAN sum over counted lines (VIP / logical lines only,
@@ -194,6 +197,13 @@ func wanDirections(wl *WANLine, b Binding, curSeg Seg, idx, uptime map[string][]
 	if len(in) > 1 || len(out) > 1 || len(disc) > 1 || len(up) > 1 || len(upt) > 1 {
 		// Duplicate series of one interface are never chosen or summed.
 		return "duplicate_series"
+	}
+	if oper := pick(mine, with(want, "__name__", "ifOperStatus")); len(oper) == 1 {
+		if s, ok := latest(oper[0].Samples); ok && end.Sub(s.At) <= rules.MaxAge && now.Sub(s.At) <= rules.MaxAge {
+			if _, bound := b.SegmentAt(s.At); bound {
+				wl.Port = operStatus(s.V)
+			}
+		}
 	}
 	ev := counterEvidence(b, curSeg, samplesOf(disc), samplesOf(up), bindingBoots(b, samplesOf(upt)), end, false)
 	wl.In = ComputeDirection(samplesOf(in), ev, rules, end, now)

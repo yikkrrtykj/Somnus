@@ -1,10 +1,12 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -233,6 +235,7 @@ func (a *App) alertSignals(ws string, now time.Time) []notify.Signal {
 					lines[s.Subject], lines[s.Detail[notify.DetailAddress]] = s.Key, s.Key
 				}
 			}
+			out = append(out, linePortSignals(v, lines)...)
 			out = append(out, infraSignals(v, lines)...)
 		}
 	}
@@ -281,6 +284,50 @@ func pingSignals(v *ping.View, now time.Time) []notify.Signal {
 		key := cat + ":" + r.Key
 		out = append(out, notify.Signal{Key: key, Category: cat, Class: class, Subject: r.Name, Status: st, Detail: detail,
 			Proven: st == notify.StatusProblem && r.ConsecutiveFailures >= notify.ProvenLosses})
+	}
+	return out
+}
+
+// linePortSignals are the outages of the lines no gateway tells of (PPPoE,
+// one whose gateway never answered a ping): their interface went down. Once
+// the gateway answers, only the recovery is taken from the interface. lines
+// (by name and gateway) then lead to these signals.
+func linePortSignals(v infra.View, lines map[string]string) []notify.Signal {
+	if slices.Contains(v.ExpiredDomains, "wan") {
+		return nil
+	}
+	tells := map[string]bool{}
+	for _, g := range v.Snapshot.Gateways {
+		if g.Kind == "isp_gateway" && g.Reason != infra.ReasonNeverAnswered {
+			tells[g.Address] = true
+		}
+	}
+	var out []notify.Signal
+	for _, l := range v.Snapshot.WAN.Lines {
+		if !l.Counted() {
+			continue
+		}
+		key, name := notify.CategoryInfra+":isp_port:"+l.ID, cmp.Or(l.Name, l.ID)
+		silent := l.Gateway == "" || !tells[l.Gateway]
+		if silent {
+			lines[name] = key
+			if l.Gateway != "" {
+				lines[l.Gateway] = key
+			}
+		}
+		st := notify.StatusUnknown
+		switch {
+		case l.Port == "up":
+			st = notify.StatusOK
+		case l.Port == infra.Down && silent:
+			st = notify.StatusProblem
+		}
+		detail := map[string]string{"group": ping.GroupISP}
+		if l.WANIP != "" {
+			detail[notify.DetailAddress] = l.WANIP
+		}
+		out = append(out, notify.Signal{Key: key, Category: notify.CategoryInfra, Class: notify.ClassISP,
+			Subject: name, Status: st, Detail: detail})
 	}
 	return out
 }

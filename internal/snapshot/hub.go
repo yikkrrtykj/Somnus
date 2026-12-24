@@ -219,7 +219,7 @@ func (h *Hub) Restore(ctx context.Context) error {
 
 // RefreshAll refreshes every Workspace and returns the first error.
 func (h *Hub) RefreshAll(ctx context.Context) error {
-	rows, err := h.store.Reader().QueryContext(ctx, `SELECT id FROM workspaces ORDER BY id`)
+	rows, err := h.store.Reader().QueryContext(ctx, `SELECT workspace_id FROM workspace_lifecycle WHERE state<>'deleted' ORDER BY workspace_id`)
 	if err != nil {
 		return err
 	}
@@ -243,6 +243,16 @@ func (h *Hub) RefreshAll(ctx context.Context) error {
 		}
 	}
 	return first
+}
+
+// Forget drops the snapshot of a deleted Workspace.
+func (h *Hub) Forget(ws string) {
+	h.pendingMu.Lock()
+	delete(h.pending, ws)
+	h.pendingMu.Unlock()
+	h.mu.Lock()
+	delete(h.slots, ws)
+	h.mu.Unlock()
 }
 
 // Notify asks the run loop to refresh ws soon. It never blocks; repeated

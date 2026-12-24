@@ -21,6 +21,7 @@ import (
 	"io"
 	"net/netip"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -80,6 +81,10 @@ type ISPFile struct {
 	WANKeywords []string       `json:"wan_keywords"`
 	Lines       []ISPLineFile  `json:"lines"`
 	Capacity    []CapacityFile `json:"capacity"`
+	// HiddenInterfaces are the WAN interfaces the operator took off the
+	// configuration page: it does not offer them as lines again. Discovery
+	// goes on as before.
+	HiddenInterfaces []string `json:"hidden_interfaces,omitempty"`
 	// DiscoveryMaxAge is how long a discovered inventory stays current
 	// without a complete discovery run (default 30m).
 	DiscoveryMaxAge config.Duration `json:"discovery_max_age,omitempty"`
@@ -620,6 +625,9 @@ func (c *Config) validateISP(f ISPFile) error {
 	}
 	if len(isp.WANKeywords) == 0 {
 		isp.WANKeywords = DefaultWANKeywords
+	}
+	if len(f.HiddenInterfaces) > maxWANInterfaces || slices.ContainsFunc(f.HiddenInterfaces, func(n string) bool { return !validName(n) }) {
+		return errors.New("isp hidden_interfaces must be interface names")
 	}
 	if len(f.Lines) > MaxISPLines {
 		return fmt.Errorf("at most %d manual ISP lines", MaxISPLines)
