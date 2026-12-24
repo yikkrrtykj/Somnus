@@ -21,16 +21,22 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  OLD_TAG: "v2.1"
   OLD_FILE: "somnus-linux-amd64.tar.gz"
-  OLD_SHA256: "6d719bdc431a7e9222e3ce3bbc5f03962c9717c78d59754041076bf7a3c2fae1"
 
 jobs:
   upgrade:
     name: Published release to this commit, and back (real systemd)
     runs-on: ubuntu-24.04
     timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { tag: "v2.1", sha: "6d719bdc431a7e9222e3ce3bbc5f03962c9717c78d59754041076bf7a3c2fae1" }
+          - { tag: "v2.2", sha: "689b3a891ed2fb9a968059264fb7c132b665cc4a03fc15ca85b40c2d970f6d0d" }
     env:
+      OLD_TAG: ${{ matrix.tag }}
+      OLD_SHA256: ${{ matrix.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -82,7 +88,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: upgrade-from-release-${{ env.HEAD_SHA }}
+          name: upgrade-from-release-${{ matrix.tag }}-${{ env.HEAD_SHA }}
           retention-days: 30
           if-no-files-found: warn
           path: |

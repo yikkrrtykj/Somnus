@@ -267,7 +267,7 @@ grep -q '"verdict": *"short_run_passed"' "${WORK}/soak/report.json" || rec soak.
 rec soak.short_run 1 "$(jstr "$(node -e 'const r=require(process.argv[1]);console.log(JSON.stringify({verdict:r.verdict,samples:r.samples??r.sample_count}))' "${WORK}/soak/report.json")")"
 
 # ---------------------------------------------------------------- the commands as they are given
-NVERSION=2.2
+OVERSION="$VERSION"
 samples() { curl -fsS "http://127.0.0.1:19090/api/v1/query" --data-urlencode 'query=count_over_time(probe_success{job="player-ping",workspace_id="acc"}[60m])' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).data.result;console.log(r.reduce((a,x)=>a+Number(x.value[1]),0))})'; }
 given() { # given NAME COMMAND: typed at a root prompt in /opt
   log "GIVEN $2"
@@ -280,29 +280,30 @@ given() { # given NAME COMMAND: typed at a root prompt in /opt
 }
 version_is() { [ "$("${BIN}/monitor" version)" = "$1" ] || rec "version.$1" 0 "$(jstr "$("${BIN}/monitor" version)")"; }
 check() { wait_ready; drv verify; drv kept; n="$(samples)"; [ "$n" -ge "$before" ] || rec tsdb.preserved 0 "$(jstr "before=${before} after=${n}")"; rec tsdb.preserved 1 "$(jstr "before=${before} after=${n}")"; before="$n"; }
-URL=https://github.com/yikkrrtykj/Somnus/releases/download/v2.2
-# As the server was left by the upgrade to 2.1.
+URL=https://github.com/yikkrrtykj/Somnus/releases/download/v2.2.1
+# As the server was left by the upgrade to the old version.
 cp "$PKG_TGZ" /opt/somnus-linux-amd64.tar.gz
-(cd /opt && tar -xzf somnus-linux-amd64.tar.gz && chmod 755 somnus-2.1)
+(cd /opt && tar -xzf somnus-linux-amd64.tar.gz && chmod 755 "somnus-${OVERSION}")
 drv remember
 before="$(samples)"
-given download "curl -fL -C - -o somnus-2.2.tar.gz ${URL}/somnus-linux-amd64.tar.gz"
-given sum "sha256sum somnus-2.2.tar.gz"
+given download "curl -fL -C - -o somnus-2.2.1.tar.gz ${URL}/somnus-linux-amd64.tar.gz"
+given sum "sha256sum somnus-2.2.1.tar.gz"
 want="$(curl -fsSL "${URL}/SHA256SUMS" | sed -n 's/ .*amd64.*//p')"
 [ "$(cut -d' ' -f1 "${WORK}/given.sum" | head -1)" = "$want" ] || rec given.sum_matches 0 "$(jstr "$want")"
 rec given.sum_matches 1 "$(jstr "$want")"
-given upgrade "tar -xzf somnus-2.2.tar.gz && chmod 755 somnus-2.2 && ./somnus-2.2/deploy/upgrade.sh"
-grep -q "upgrade-done version=2.2 .*readiness=verified" "${WORK}/given.upgrade" || rec given.upgrade_done 0 '"no"'
-version_is 2.2; check
+given upgrade "tar -xzf somnus-2.2.1.tar.gz && chmod 755 somnus-2.2.1 && ./somnus-2.2.1/deploy/upgrade.sh"
+grep -q "upgrade-done version=2.2.1 .*readiness=verified" "${WORK}/given.upgrade" || rec given.upgrade_done 0 '"no"'
+version_is 2.2.1; check
 given rollback "/opt/monitor-v2/current/deploy/rollback.sh --level program"
-grep -q "rollback-done level=program target=2.1 .*readiness=verified" "${WORK}/given.rollback" || rec given.rollback_done 0 '"no"'
-version_is 2.1; check
+grep -q "rollback-done level=program target=${OVERSION} .*readiness=verified" "${WORK}/given.rollback" || rec given.rollback_done 0 '"no"'
+version_is "$OVERSION"; check
 # Downloaded on a computer and put over the old file.
-rm -rf /opt/somnus-2.2
-cp /opt/somnus-2.2.tar.gz /opt/somnus-linux-amd64.tar.gz
-given upgrade_uploaded "tar -xzf somnus-linux-amd64.tar.gz && chmod 755 somnus-2.2 && ./somnus-2.2/deploy/upgrade.sh"
-grep -q "upgrade-done version=2.2 .*readiness=verified" "${WORK}/given.upgrade_uploaded" || rec given.upgrade_uploaded_done 0 '"no"'
-version_is 2.2; check
+rm -rf /opt/somnus-2.2.1
+cp /opt/somnus-2.2.1.tar.gz /opt/somnus-linux-amd64.tar.gz
+given upgrade_uploaded "cd /opt && tar -xzf somnus-linux-amd64.tar.gz && chmod 755 somnus-2.2.1 && ./somnus-2.2.1/deploy/upgrade.sh"
+grep -q "upgrade-done version=2.2.1 .*readiness=verified" "${WORK}/given.upgrade_uploaded" || rec given.upgrade_uploaded_done 0 '"no"'
+version_is 2.2.1; check
+cat "${WORK}/report.jsonl" | grep page_away_seconds || true
 
 rec acceptance.complete 1 "$(jstr "version=${VERSION}")"
 log "all checks passed; evidence in ${REPORT}"
