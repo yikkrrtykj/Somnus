@@ -97,7 +97,7 @@ export function TimePicker({ compact }: { compact?: boolean }) {
     <div className="flex flex-wrap items-center gap-1" data-testid="time-picker" data-mode={time.range.mode}>
       <button type="button" className={cn(btn(live), live && "font-semibold text-slate-50")} data-testid="time-live" onClick={() => time.setRange({ mode: "live", window: live ? (time.range as { window: number }).window : 900 })}>
         <span className="inline-flex items-center gap-1">
-          <Radio className="h-3.5 w-3.5" aria-hidden />
+          <Radio className="h-3.5 w-3.5 max-sm:hidden" aria-hidden />
           {t("proto.time.live")}
         </span>
       </button>
@@ -117,7 +117,7 @@ export function TimePicker({ compact }: { compact?: boolean }) {
         : null}
       <button type="button" className={btn(!live)} data-testid="time-history" onClick={() => time.setRange({ mode: "history", from: time.from, to: time.to })}>
         <span className="inline-flex items-center gap-1">
-          <History className="h-3.5 w-3.5" aria-hidden />
+          <History className="h-3.5 w-3.5 max-sm:hidden" aria-hidden />
           {t("proto.time.history")}
         </span>
       </button>
@@ -132,7 +132,7 @@ export function TimePicker({ compact }: { compact?: boolean }) {
         }}
       >
         <span className="inline-flex items-center gap-1">
-          <Clock className="h-3.5 w-3.5" aria-hidden />
+          <Clock className="h-3.5 w-3.5 max-sm:hidden" aria-hidden />
           {t("proto.time.custom")}
         </span>
       </button>

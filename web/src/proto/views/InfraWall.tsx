@@ -21,7 +21,7 @@ import { fmtAge } from "./Health";
 import { deviceRows, rowState, type DeviceRow } from "./Infra";
 
 // The infrastructure screen, read from across the room with nobody at it: traffic per line and business VLAN on top, the switches and
-// the gateways and servers below. What is down keeps the size of its
+// the gateways below, and under those the busiest ports. What is down keeps the size of its
 // neighbours but stands first, in red, with its address and since when.
 // Nothing here is clicked, searched or paged. The console opens on the same
 // screen below its top bar (framed); a phone lists the devices first.
@@ -78,7 +78,7 @@ function Outage({ since }: { since: number | null }) {
 
 function WallClock() {
   const { i18n } = useTranslation();
-  return <span className="ml-auto text-[1.75rem] tabular-nums text-slate-300">{fmtTime(useNow(1000) / 1000, i18n.language)}</span>;
+  return <span className="ml-auto text-xl tabular-nums text-slate-300">{fmtTime(useNow(1000) / 1000, i18n.language)}</span>;
 }
 
 // Traffic charts give way to the lists below when there are many cells.
@@ -86,7 +86,7 @@ const CHART_HEIGHT = [0, 190, 112, 64];
 // Traffic cells side by side (trafficColumns); fewer on a small window.
 const COLUMNS: Record<number, string> = { 1: "", 2: "lg:grid-cols-2", 3: "lg:grid-cols-3", 4: "lg:grid-cols-4", 5: "lg:grid-cols-5", 6: "lg:grid-cols-6" };
 // One list row at scale 1, in pixels.
-const ROW_HEIGHT = 43;
+const ROW_HEIGHT = 29;
 
 export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
   const { t } = useTranslation();
@@ -200,7 +200,8 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
     ...(s.ha.state === "unconfigured" || !s.ha.vip ? [] : haRow(`${t("proto.infra.firewall")} ${t("proto.infra.vip")}`, s.ha.vip, s.ha.vip_reachability.state)),
     ...firewall.map((d) => ({ ...deviceRow(d), role: roleAt(d.address) })),
     ...(s.ha.state === "unconfigured" ? [] : (s.ha.units ?? []).flatMap((u) => haRow(u.name, u.address, u.reachability.state).map((x) => ({ ...x, role: roleAt(u.address) })))),
-    ...devices.filter((d) => d.tier !== "firewall" && !isSwitch(d)).map(deviceRow),
+    // Servers have their Ping page and their alerts, not a row here.
+    ...devices.filter((d) => d.tier === "other" && !isSwitch(d) && d.gateways[0]?.kind !== "server").map(deviceRow),
   ]);
 
   // What would make the numbers below misleading, or has no row of its own.
@@ -218,44 +219,46 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
   // List rows that fit below the traffic at 16:9. What the lists cannot
   // need goes to the charts; it is reckoned with every switch down, so
   // nothing moves when one goes down.
-  const fits = rows === 0 ? 20 : rows === 1 ? 14 : rows === 2 ? 11 : 10;
+  const fits = rows === 0 ? 30 : rows === 1 ? 21 : rows === 2 ? 18 : 17;
   // A few switches get a row each with their own figures, many share the
   // rows. The console scrolls, the screen does not.
   const busiest = loads.data?.top ?? [];
-  const wide = !narrow && switches.length > 0 && switches.length <= (framed ? 16 : fits - (busiest.length ? 6 : 1));
-  const need = Math.max(wide ? switches.length + 1 + (busiest.length ? 5 : 0) : Math.ceil(switches.length / 2), gateways.length + 1);
-  const taller = rows ? Math.min(60, Math.floor((Math.max(0, fits - need) * ROW_HEIGHT) / rows)) : 0;
+  const wide = !narrow && switches.length > 0 && switches.length <= (framed ? 24 : fits - 1);
+  const need = Math.max(wide ? switches.length + 1 : Math.ceil(switches.length / 2), gateways.length + 1 + (busiest.length ? busiest.length + 3 : 0));
+  const taller = rows ? Math.min(140, Math.floor((Math.max(0, fits - need) * ROW_HEIGHT) / rows)) : 0;
   const room = fits - Math.ceil((taller * rows) / ROW_HEIGHT);
-  // The ranking takes what the switches leave, four ports at least.
-  const left = room - (wide ? switches.length + 1 : Math.ceil(switches.length / 3) + 1) - 2;
-  const ranked = busiest.slice(0, framed ? 10 : Math.min(10, left));
+  // The ranking stands under the gateways: all of it on the console, on the
+  // screen what there is room for.
+  const ranked = framed ? busiest : busiest.slice(0, Math.max(0, room - gateways.length - 4));
   const icmp = s.wireless.state === "unconfigured" ? null : s.wireless.icmp;
   return (
-    <div className="flex flex-1 flex-col gap-3 p-3" data-testid="view-infra" data-status={iv.status}>
+    <div className="flex flex-1 flex-col gap-2 p-2.5" data-testid="view-infra" data-status={iv.status}>
       <header className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-1">
         {/* The console's top bar names the event already. */}
-        {framed ? null : <h1 className="text-[1.75rem] font-semibold text-slate-50">{names.data?.find((w) => w.id === ws)?.name ?? ""}</h1>}
-        {cells.length ? <span className="text-sm text-slate-400">{t("proto.wall.window")}</span> : null}
+        {framed ? null : <h1 className="text-2xl font-semibold text-slate-50">{names.data?.find((w) => w.id === ws)?.name ?? ""}</h1>}
+        {cells.length ? <span className="text-xs text-slate-400">{t("proto.wall.window")}</span> : null}
         {notices.map((n) => (
-          <span key={n.id} className={cn("text-lg font-semibold", stateText[n.state])} data-testid={`wall-notice-${n.id}`}>
+          <span key={n.id} className={cn("text-base font-semibold", stateText[n.state])} data-testid={`wall-notice-${n.id}`}>
             {n.text}
           </span>
         ))}
         <WallClock />
       </header>
       {cells.length ? (
-        <div className={cn("grid gap-3 max-md:order-last", cols > 1 && "md:grid-cols-2", COLUMNS[cols])} data-testid="wall-traffic">
+        <div className={cn("grid gap-2 max-md:order-last", cols > 1 && "md:grid-cols-2", COLUMNS[cols])} data-testid="wall-traffic">
           {cells.map((c) => (
             <TrafficCell key={c.id} c={c} height={(CHART_HEIGHT[Math.min(rows, 3)] ?? 64) + taller} small={cols > 4} since={c.broken ? downSince(pingAt((s.wan.lines ?? []).find((l) => l.id === c.id)?.gateway)?.key) : null} />
           ))}
         </div>
       ) : null}
-      <div className="grid flex-1 gap-3 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
-        <div className="flex min-w-0 flex-col gap-3">
+      <div className="grid flex-1 gap-2 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+        <div className="min-w-0">
           <Switches rows={switches} room={room} downSince={downSince} loaded={!!pv.body} ap={icmp && icmp.total ? { up: icmp.up + icmp.lossy, total: icmp.total } : null} detail={wide ? { ws, uplinks: loads.data?.uplinks ?? {} } : undefined} link={!!framed} />
-          {ranked.length >= 4 || (framed && ranked.length) ? <Busiest rows={ranked} link={!!framed} /> : null}
         </div>
-        {gateways.length ? <Gateways link={!!framed} rows={gateways} room={room - 1} downSince={downSince} firstFirewall={gateways.find((r) => firewall.some((d) => d.key === r.key) || r.key.startsWith("ha:"))?.key} /> : null}
+        <div className="flex min-w-0 flex-col gap-2">
+          {gateways.length ? <Gateways link={!!framed} rows={gateways} room={room - 1} downSince={downSince} firstFirewall={gateways.find((r) => firewall.some((d) => d.key === r.key) || r.key.startsWith("ha:"))?.key} /> : null}
+          {ranked.length ? <Busiest rows={ranked} link={!!framed} /> : null}
+        </div>
       </div>
     </div>
   );
@@ -267,21 +270,21 @@ function TrafficCell({ c, height, small, since }: { c: Cell; height: number; sma
   const failed = !c.valid[0] && !c.valid[1];
   const value = (label: string, d: Direction, valid: boolean, color: string, testId: string) => (
     <span className="whitespace-nowrap">
-      <span className="text-sm" style={{ color }}>{label} </span>
-      <span className={cn("font-semibold tabular-nums text-slate-50", small ? "text-lg" : "text-lg min-[1800px]:text-[1.75rem]")} data-testid={testId}>
+      <span className="text-xs" style={{ color }}>{label} </span>
+      <span className={cn("font-semibold tabular-nums text-slate-50", small ? "text-base" : "text-[1.1875rem]")} data-testid={testId}>
         {fmtBps(valid ? d.bps : null)}
       </span>
     </span>
   );
   return (
-    <section className={cn("flex min-w-0 flex-col border px-4 pb-1 pt-2.5", c.broken ? "border-state-critical" : "border-transparent border-t-bg-3")} data-testid={c.testId} data-state={c.broken ? "critical" : failed ? "unknown" : "normal"}>
+    <section className={cn("flex min-w-0 flex-col border px-3 pb-1 pt-2", c.broken ? "border-state-critical" : "border-transparent border-t-bg-3")} data-testid={c.testId} data-state={c.broken ? "critical" : failed ? "unknown" : "normal"}>
       <div className="flex items-baseline gap-2">
-        <h2 className="truncate text-lg font-semibold leading-tight text-slate-50">{c.name}</h2>
-        <span className="shrink-0 text-sm text-slate-400">{c.sub}</span>
+        <h2 className="truncate text-[0.9375rem] font-semibold leading-tight text-slate-50">{c.name}</h2>
+        <span className="shrink-0 text-xs text-slate-400">{c.sub}</span>
         {c.broken ? (
-          <span className="ml-auto shrink-0 text-lg font-semibold leading-tight text-state-critical"><Outage since={since} /></span>
+          <span className="ml-auto shrink-0 text-sm font-semibold leading-tight text-state-critical"><Outage since={since} /></span>
         ) : c.util !== null ? (
-          <span className={cn("ml-auto shrink-0 text-lg leading-tight tabular-nums", c.util >= 85 ? "font-semibold text-state-critical" : c.util >= 70 ? "font-semibold text-state-degraded" : "text-slate-300")}>{t("proto.wall.used", { value: fmtPct(c.util) })}</span>
+          <span className={cn("ml-auto shrink-0 text-sm leading-tight tabular-nums", c.util >= 85 ? "font-semibold text-state-critical" : c.util >= 70 ? "font-semibold text-state-degraded" : "text-slate-300")}>{t("proto.wall.used", { value: fmtPct(c.util) })}</span>
         ) : null}
       </div>
       <div className="flex flex-wrap items-baseline gap-x-6">
@@ -294,7 +297,7 @@ function TrafficCell({ c, height, small, since }: { c: Cell; height: number; sma
         unit="bps"
         compact
         yAxis
-        axisFont={14}
+        axisFont={12}
         failed={failed}
         failedText={c.reason}
         height={height}
@@ -309,18 +312,18 @@ function TrafficCell({ c, height, small, since }: { c: Cell; height: number; sma
 
 function Section({ title, summary, extra, children, testId }: { title: string; summary?: ReactNode; extra?: ReactNode; children: ReactNode; testId: string }) {
   return (
-    <section className="min-w-0 border-t border-bg-3 px-5 py-3.5 max-md:px-3" data-testid={testId}>
-      <header className="mb-2 flex flex-wrap items-baseline gap-x-4">
-        <h2 className="text-lg font-semibold text-slate-50">{title}</h2>
+    <section className="min-w-0 border-t border-bg-3 px-4 py-2 max-md:px-3" data-testid={testId}>
+      <header className="mb-1 flex flex-wrap items-baseline gap-x-4">
+        <h2 className="text-[1.0625rem] font-semibold leading-snug text-slate-50">{title}</h2>
         {summary}
-        {extra ? <span className="ml-auto text-lg tabular-nums text-slate-400">{extra}</span> : null}
+        {extra ? <span className="ml-auto text-sm tabular-nums text-slate-400">{extra}</span> : null}
       </header>
       {children}
     </section>
   );
 }
 
-const Dot = ({ state }: { state: State }) => <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", stateDot[state])} aria-hidden />;
+const Dot = ({ state }: { state: State }) => <span className={cn("h-2 w-2 shrink-0 rounded-full", stateDot[state])} aria-hidden />;
 
 // A name leads to the page of the device where there is somebody to click.
 function Name({ r, link, className }: { r: Row; link: boolean; className?: string }) {
@@ -341,18 +344,18 @@ function SwitchTable({ ws, rows, uplinks, link }: { ws?: string; rows: Row[]; up
   const to = Math.floor(useNow(5000) / 60_000) * 60;
   const keys = rows.flatMap((r) => (r.pingKey && !r.noPing ? [r.pingKey] : []));
   const past = useHistoryMany(ws, keys, to - 900, to, false);
-  const cell = "py-[0.4375rem] pl-4";
+  const cell = "py-1 pl-4";
   return (
-    <table className="w-full table-fixed text-lg" data-testid="wall-switch-table">
+    <table className="w-full table-fixed text-sm" data-testid="wall-switch-table">
       <thead>
-        <tr className="text-left text-sm text-slate-400 [&>th]:pb-1 [&>th]:font-normal">
+        <tr className="text-left text-xs text-slate-400 [&>th]:pb-1 [&>th]:font-normal">
           <th />
-          <th className="w-[5.5rem] text-right">{t("proto.wall.rtt")}</th>
+          <th className="w-[4.5rem] text-right">{t("proto.wall.rtt")}</th>
           <th className="w-[11rem] pl-4 max-[1500px]:hidden">{t("proto.ping.rttTrend")}</th>
-          <th className="w-[8rem] pl-4">{t("proto.infra.cpu")}</th>
-          <th className="w-[8rem] pl-4">{t("proto.infra.mem")}</th>
-          <th className="w-[8rem] pl-4">{t("proto.wall.uplinkUse")}</th>
-          <th className="w-[7.5rem] pr-2 text-right">{t("proto.topo.uptime")}</th>
+          <th className="w-[7.5rem] pl-4">{t("proto.infra.cpu")}</th>
+          <th className="w-[7.5rem] pl-4">{t("proto.infra.mem")}</th>
+          <th className="w-[7.5rem] pl-4">{t("proto.wall.uplinkUse")}</th>
+          <th className="w-[6rem] pr-2 text-right">{t("proto.topo.uptime")}</th>
         </tr>
       </thead>
       <tbody>
@@ -361,27 +364,27 @@ function SwitchTable({ ws, rows, uplinks, link }: { ws?: string; rows: Row[]; up
           const quiet = r.state === "unknown" || r.state === "stale";
           return (
             <tr key={r.key} className="border-t border-bg-3" data-testid={r.testId} data-state={r.state}>
-              <td className="py-[0.4375rem] pl-2">
+              <td className="py-1 pl-2">
                 <span className="flex min-w-0 items-center gap-x-2.5">
                   <Dot state={r.state} />
                   <Name r={r} link={link} className={r.state === "normal" ? "text-slate-200" : cn("font-semibold", stateText[r.state])} />
-                  {r.note ? <span className="shrink-0 text-sm text-state-degraded">{r.note}</span> : null}
+                  {r.note ? <span className="shrink-0 text-xs text-state-degraded">{r.note}</span> : null}
                 </span>
               </td>
               <td className={cn(cell, "whitespace-nowrap text-right tabular-nums", r.state === "normal" ? "text-slate-200" : cn("font-semibold", stateText[r.state]))}>{quiet ? t("proto.wall.silent") : ms(r.rtt)}</td>
               <td className={cn(cell, "max-[1500px]:hidden")}>
-                <Spark rtt={f.rtt} loss={f.loss} />
+                <Spark rtt={f.rtt} loss={f.loss} height={18} />
               </td>
-              <td className={cn(cell, "text-sm")}>
+              <td className={cn(cell, "text-xs")}>
                 <Bar v={r.cpu === null || r.cpu === undefined ? null : r.cpu / 100} />
               </td>
-              <td className={cn(cell, "text-sm")}>
+              <td className={cn(cell, "text-xs")}>
                 <Bar v={r.mem} />
               </td>
-              <td className={cn(cell, "text-sm")}>
+              <td className={cn(cell, "text-xs")}>
                 <Bar v={r.deviceId ? uplinks[r.deviceId]?.utilization : null} />
               </td>
-              <td className={cn("whitespace-nowrap py-[0.4375rem] pr-2 text-right text-sm tabular-nums", r.uptime !== null && r.uptime !== undefined && r.uptime < 3600 ? "text-state-degraded" : "text-slate-400")} data-testid={r.uptimeId}>
+              <td className={cn("whitespace-nowrap py-1 pr-2 text-right text-xs tabular-nums", r.uptime !== null && r.uptime !== undefined && r.uptime < 3600 ? "text-state-degraded" : "text-slate-400")} data-testid={r.uptimeId}>
                 {r.uptime === null || r.uptime === undefined ? "—" : r.uptime >= 86400 ? t("proto.wall.days", { n: Math.floor(r.uptime / 86400) }) : fmtDuration(r.uptime, i18n.language)}
               </td>
             </tr>
@@ -392,20 +395,20 @@ function SwitchTable({ ws, rows, uplinks, link }: { ws?: string; rows: Row[]; up
   );
 }
 
-// The ports that carry the most now, one row per cable.
+// The ports with end devices that carry the most now.
 function Busiest({ rows, link }: { rows: PortLoads["top"]; link: boolean }) {
   const { t } = useTranslation();
   const who = useWho();
   return (
     <Section testId="wall-busiest" title={t("proto.wall.busiest")}>
-      <table className="w-full table-fixed text-lg max-md:text-sm">
+      <table className="w-full table-fixed text-sm">
         <thead>
-          <tr className="text-left text-sm text-slate-400 [&>th]:pb-1 [&>th]:font-normal">
+          <tr className="text-left text-xs text-slate-400 [&>th]:pb-1 [&>th]:font-normal">
             <th className="w-[34%] pl-2">{t("proto.topo.port")}</th>
             <th className="pl-4">{t("ports.device")}</th>
-            <th className="w-[8rem] text-right max-md:w-[5.5rem]" style={{ color: DOWN }}>{t("proto.infra.rx")}</th>
-            <th className="w-[8rem] text-right max-md:w-[5.5rem]" style={{ color: UP }}>{t("proto.infra.tx")}</th>
-            <th className="w-[8rem] pl-4 max-md:hidden">{t("proto.infra.utilization")}</th>
+            <th className="w-[7rem] text-right max-md:w-[5.5rem]" style={{ color: DOWN }}>{t("proto.infra.rx")}</th>
+            <th className="w-[7rem] text-right max-md:w-[5.5rem]" style={{ color: UP }}>{t("proto.infra.tx")}</th>
+            <th className="w-[8rem] pl-4 max-[1700px]:hidden">{t("proto.infra.utilization")}</th>
           </tr>
         </thead>
         <tbody>
@@ -413,7 +416,7 @@ function Busiest({ rows, link }: { rows: PortLoads["top"]; link: boolean }) {
             const name = `${p.device} ${shortPort(p.port)}`;
             return (
               <tr key={p.port_id} className="border-t border-bg-3" data-testid="wall-busy-port" data-port={p.port_id}>
-                <td className="truncate py-[0.4375rem] pl-2 text-slate-200">
+                <td className="truncate py-1 pl-2 text-slate-200">
                   {link ? (
                     <a className="hover:underline" href={portHref(p.port_id)}>
                       {name}
@@ -422,10 +425,10 @@ function Busiest({ rows, link }: { rows: PortLoads["top"]; link: boolean }) {
                     name
                   )}
                 </td>
-                <td className="truncate py-[0.4375rem] pl-4 text-slate-400">{p.peer || p.description || who(p.here, p.here_more)}</td>
-                <td className="whitespace-nowrap py-[0.4375rem] text-right tabular-nums text-slate-100">{fmtBps(p.in_bps)}</td>
-                <td className="whitespace-nowrap py-[0.4375rem] text-right tabular-nums text-slate-100">{fmtBps(p.out_bps)}</td>
-                <td className="py-[0.4375rem] pl-4 text-sm max-md:hidden">
+                <td className="truncate py-1 pl-4 text-slate-400">{p.peer || p.description || who(p.here, p.here_more)}</td>
+                <td className="whitespace-nowrap py-1 text-right tabular-nums text-slate-100">{fmtBps(p.in_bps)}</td>
+                <td className="whitespace-nowrap py-1 text-right tabular-nums text-slate-100">{fmtBps(p.out_bps)}</td>
+                <td className="py-1 pl-4 text-xs max-[1700px]:hidden">
                   <Bar v={p.utilization} />
                 </td>
               </tr>
@@ -455,7 +458,7 @@ function Switches({ rows, room, downSince, loaded, ap, detail, link }: { rows: R
       title={t("proto.wall.switches")}
       summary={
         rows.length ? (
-          <span className="flex flex-wrap items-baseline gap-x-4 text-lg font-semibold" data-testid="wall-switches-summary" data-down={down.length}>
+          <span className="flex flex-wrap items-baseline gap-x-4 text-sm font-semibold" data-testid="wall-switches-summary" data-down={down.length}>
             {down.length ? <span className="text-state-critical">{t("proto.wall.downCount", { n: down.length })}</span> : null}
             {slow ? <span className="text-state-degraded">{t("proto.wall.slowCount", { n: slow })}</span> : null}
             {silent ? <span className="text-slate-400">{t("proto.wall.silentCount", { n: silent })}</span> : null}
@@ -471,11 +474,11 @@ function Switches({ rows, room, downSince, loaded, ap, detail, link }: { rows: R
         </>
       }
     >
-      {!rows.length ? <p className="text-lg text-slate-400">{t(loaded ? "proto.wall.noSwitches" : "proto.wall.noPing")}</p> : null}
+      {!rows.length ? <p className="text-sm text-slate-400">{t(loaded ? "proto.wall.noSwitches" : "proto.wall.noPing")}</p> : null}
       {down.length ? (
         <ul className="grid gap-x-8 lg:grid-cols-2" data-testid="wall-down">
           {down.map((r) => (
-            <li key={r.key} className="flex min-w-0 items-center gap-x-2.5 border-t border-bg-3 bg-state-critical/15 max-md:flex-wrap px-2 py-[0.4375rem] text-lg font-semibold text-state-critical" data-testid={r.testId} data-state={r.state}>
+            <li key={r.key} className="flex min-w-0 items-center gap-x-2.5 border-t border-bg-3 bg-state-critical/15 max-md:flex-wrap px-2 py-1 text-sm font-semibold text-state-critical" data-testid={r.testId} data-state={r.state}>
               <Dot state={r.state} />
               <Name r={r} link={link} />
               <span className="shrink-0 font-normal tabular-nums text-slate-200">{dash(r.address)}</span>
@@ -487,13 +490,13 @@ function Switches({ rows, room, downSince, loaded, ap, detail, link }: { rows: R
       {detail && rest.length ? <SwitchTable ws={detail.ws} rows={rest} uplinks={detail.uplinks} link={link} /> : null}
       {detail ? null : <ul className="grid gap-x-8 lg:grid-cols-3">
         {shown.map((r) => (
-          <li key={r.key} className="flex min-w-0 items-center gap-2.5 border-t border-bg-3 px-2 py-[0.4375rem] text-lg" data-testid={r.testId} data-state={r.state}>
+          <li key={r.key} className="flex min-w-0 items-center gap-2.5 border-t border-bg-3 px-2 py-1 text-sm" data-testid={r.testId} data-state={r.state}>
             <Dot state={r.state} />
             <Name r={r} link={link} className={cn("flex-1", r.state === "normal" ? "text-slate-200" : cn("font-semibold", stateText[r.state]))} />
             {r.note ? (
-              <span className="shrink-0 text-sm text-state-degraded">{r.note}</span>
+              <span className="shrink-0 text-xs text-state-degraded">{r.note}</span>
             ) : r.state === "normal" && r.uptime !== undefined ? (
-              <span className={cn("shrink-0 text-sm tabular-nums", r.uptime !== null && r.uptime < 3600 ? "text-state-degraded" : "text-slate-500")} data-testid={r.uptimeId}>
+              <span className={cn("shrink-0 text-xs tabular-nums", r.uptime !== null && r.uptime < 3600 ? "text-state-degraded" : "text-slate-500")} data-testid={r.uptimeId}>
                 {r.uptime !== null && r.uptime >= 86400 ? t("proto.wall.upDays", { n: Math.floor(r.uptime / 86400) }) : t("proto.infra.uptime", { value: r.uptime === null ? "—" : fmtDuration(r.uptime, i18n.language) })}
               </span>
             ) : null}
@@ -505,7 +508,7 @@ function Switches({ rows, room, downSince, loaded, ap, detail, link }: { rows: R
         ))}
       </ul>}
       {more > 0 && !detail ? (
-        <p className="border-t border-bg-3 px-2 pt-2 text-lg text-slate-400" data-testid="wall-switches-more">
+        <p className="border-t border-bg-3 px-2 pt-2 text-sm text-slate-400" data-testid="wall-switches-more">
           {t("proto.wall.moreNormal", { n: more })}
         </p>
       ) : null}
@@ -519,16 +522,16 @@ function Gateways({ rows, room, downSince, firstFirewall, link }: { rows: Row[];
   const { t } = useTranslation();
   const must = rows.filter((r) => r.state !== "normal" || r.note).length;
   const shown = rows.length <= room ? rows : rows.slice(0, Math.max(must, room - 1));
-  const num = "py-[0.4375rem] pl-4 text-right tabular-nums max-md:pl-1";
+  const num = "py-1 pl-4 text-right tabular-nums max-md:pl-1";
   return (
     <Section testId="wall-gateways" title={t("proto.wall.gateways")}>
-      <table className="w-full table-fixed text-lg max-md:text-sm">
+      <table className="w-full table-fixed text-sm">
         <thead>
-          <tr className="text-sm text-slate-400 ">
+          <tr className="text-xs text-slate-400 ">
             <th className="pb-1" />
-            <th className="w-[6.5rem] pb-1 max-md:w-[3.75rem] text-right font-normal">{t("proto.wall.rtt")}</th>
-            <th className="w-[6.5rem] pb-1 max-md:w-[3.75rem] text-right font-normal">{t("proto.wall.jitter")}</th>
-            <th className="w-[5.5rem] pb-1 max-md:w-[3.75rem] text-right font-normal">{t("proto.wall.loss")}</th>
+            <th className="w-[5.5rem] pb-1 max-md:w-[3.75rem] text-right font-normal">{t("proto.wall.rtt")}</th>
+            <th className="w-[5.5rem] pb-1 max-md:w-[3.75rem] text-right font-normal">{t("proto.wall.jitter")}</th>
+            <th className="w-[4.5rem] pb-1 max-md:w-[3.75rem] text-right font-normal">{t("proto.wall.loss")}</th>
           </tr>
         </thead>
         <tbody>
@@ -537,13 +540,13 @@ function Gateways({ rows, room, downSince, firstFirewall, link }: { rows: Row[];
             const down = r.state === "critical";
             return (
               <tr key={r.key} className={cn("border-t border-bg-3", down ? "bg-state-critical/15" : r.state === "degraded" ? "bg-state-degraded/10" : "", bad ? cn("font-semibold", stateText[r.state]) : r.noPing ? "text-slate-400" : "text-slate-200")} data-testid={r.key === firstFirewall ? "infra-firewall" : r.testId} data-state={r.state}>
-                <td className="py-[0.4375rem] pl-2">
+                <td className="py-1 pl-2">
                   <span className="flex min-w-0 items-center gap-x-2.5 max-md:flex-wrap max-md:gap-x-1.5">
                     <Dot state={r.state} />
                     <Name r={r} link={link} />
-                    {r.role ? <span className="shrink-0 text-sm font-normal text-slate-400">{r.role}</span> : null}
-                    {down ? <span className="shrink-0 text-sm font-normal tabular-nums text-slate-200">{dash(r.address)}</span> : null}
-                    {!down && r.note ? <span className="shrink-0 text-sm font-normal text-state-degraded">{r.note}</span> : null}
+                    {r.role ? <span className="shrink-0 text-xs font-normal text-slate-400">{r.role}</span> : null}
+                    {down ? <span className="shrink-0 text-xs font-normal tabular-nums text-slate-200">{dash(r.address)}</span> : null}
+                    {!down && r.note ? <span className="shrink-0 text-xs font-normal text-state-degraded">{r.note}</span> : null}
                   </span>
                 </td>
                 {down ? (
@@ -566,7 +569,7 @@ function Gateways({ rows, room, downSince, firstFirewall, link }: { rows: Row[];
           })}
         </tbody>
       </table>
-      {rows.length > shown.length ? <p className="border-t border-bg-3 px-2 pt-2 text-lg text-slate-400">{t("proto.wall.moreNormal", { n: rows.length - shown.length })}</p> : null}
+      {rows.length > shown.length ? <p className="border-t border-bg-3 px-2 pt-2 text-sm text-slate-400">{t("proto.wall.moreNormal", { n: rows.length - shown.length })}</p> : null}
     </Section>
   );
 }

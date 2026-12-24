@@ -82,7 +82,7 @@ test("infrastructure screen: down first, then slow, without data, normal with a 
   expect(worstFirst([row("a", "normal"), row("b", "unknown"), row("c", "degraded"), row("d", "critical"), row("e", "normal", "CPU 95%"), row("f", "critical")]).map((r) => r.id)).toEqual(["d", "f", "c", "b", "e", "a"]);
   // A gateway that never answered a ping is no fault: it stands last.
   expect(worstFirst([{ ...row("a", "unknown"), noPing: true }, row("b", "normal")]).map((r) => r.id)).toEqual(["b", "a"]);
-  expect([0, 1, 2, 4, 5, 8, 9, 10, 12].map(trafficColumns)).toEqual([1, 1, 2, 4, 4, 4, 5, 5, 6]);
+  expect([0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 12].map(trafficColumns)).toEqual([1, 1, 2, 4, 3, 3, 4, 4, 5, 5, 6]);
   const dir = (bps: number) => ({ bps, sample_at: null, validity: "valid", points: null });
   const it = { rx: dir(1), tx: dir(2) };
   expect(siteTraffic("vlan", it)).toEqual({ down: it.tx, up: it.rx });

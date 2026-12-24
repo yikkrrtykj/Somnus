@@ -2,7 +2,8 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { mockPorts, OB } from "../e2e/port-mocks";
-import { PASSWORD, STAGES, applyConfig, applyStage, call, signIn } from "./harness";
+import { topBarFaults } from "../e2e/top-bar";
+import { BUSINESS_VLANS, PASSWORD, STAGES, applyConfig, applyStage, call, signIn } from "./harness";
 
 // The port, device, alert and wireless pages with a made-up site, the
 // ranking on the infrastructure page, the search and the Ping form.
@@ -13,6 +14,7 @@ mkdirSync(DIR, { recursive: true });
 test("monitoring pages", async ({ browser }) => {
   await applyStage(await signIn(), STAGES[0]!);
   await applyConfig(await signIn(), (c) => {
+    c.infra = { ...(c.infra ?? {}), business_vlans: BUSINESS_VLANS };
     const m = c.monitor as { targets: { job: string; address: string; name: string }[] };
     m.targets = [...m.targets, ...["OB-02", "Hall-01", "Hall-02", "Media-01", "Media-02", "OB-01"].map((name, i) => ({ job: "infra-dist-ping", address: `198.51.100.${10 + i}`, name }))];
   });
@@ -36,7 +38,12 @@ test("monitoring pages", async ({ browser }) => {
     await page.locator('input[name="password"]').fill(PASSWORD);
     await page.getByTestId("login-submit").click();
     await expect(page.getByTestId("logout").or(page.getByTestId("config-page")).first()).toBeVisible();
-    await shot("infra", "/#/infra");
+    await page.goto("/#/infra");
+    // Two lines and four VLANs at the top; gateways on the right, no server.
+    await expect(page.getByTestId("wall-traffic").locator("section")).toHaveCount(6);
+    await expect(page.getByTestId("view-infra")).not.toContainText("log-server");
+    await shot("infra");
+    expect.soft(await topBarFaults(page)).toEqual([]);
     await page.goto("/#/diag?tool=port&q=10.10.30.57");
     if (size !== "phone") await page.getByTestId("time-w3600").click();
     await shot("port");
@@ -60,6 +67,14 @@ test("monitoring pages", async ({ browser }) => {
       await page.keyboard.press("Escape");
       const wall = await ctx.newPage();
       await shot("wall", "/infra?ws=demo", wall);
+      // One screenful, and its rows are of one height.
+      const fit = await wall.evaluate(() => ({
+        page: document.documentElement.scrollHeight,
+        window: window.innerHeight,
+        rows: [...new Set([...document.querySelectorAll("[data-testid=view-infra] tbody tr")].map((r) => Math.round(r.getBoundingClientRect().height)))],
+      }));
+      console.log(`wall ${size}: ${JSON.stringify(fit)}`);
+      if (size === "1080p" && fit.page > fit.window) wrong.push(`wall: ${fit.page - fit.window} px below the edge`);
       await wall.close();
     }
     expect.soft(wrong).toEqual([]);

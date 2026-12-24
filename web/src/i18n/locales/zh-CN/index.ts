@@ -1257,7 +1257,7 @@ const zhCN = {
       downFor: "断了 {{time}}",
       unbound: "未绑定接口，无流量数据",
       switches: "交换机",
-      gateways: "网关和服务器",
+      gateways: "网关",
       gatewayOf: "{{name}} 网关",
       allNormal: "全部正常",
       downCount: "{{n}} 台掉线",

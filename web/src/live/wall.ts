@@ -4,9 +4,9 @@ import type { State } from "./state";
 // Decisions of the fullscreen infrastructure screen that need no page.
 
 // Columns of the traffic cells for n cells: a line of up to four, then
-// rows as even as they get.
+// rows as even as they get (six are three and three, not four and two).
 export function trafficColumns(n: number): number {
-  return n <= 4 ? Math.max(n, 1) : n <= 8 ? 4 : n <= 10 ? 5 : 6;
+  return n <= 4 ? Math.max(n, 1) : n <= 6 ? 3 : n <= 8 ? 4 : n <= 10 ? 5 : 6;
 }
 
 // Traffic as the site sees it. A switch receives on its VLAN interface what

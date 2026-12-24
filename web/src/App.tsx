@@ -130,9 +130,6 @@ function Shell() {
   const qc = useQueryClient();
   const route = useHashRoute();
   const wide = useMinWidth(1280);
-  // Below this the entries and the time range share a second row: next to
-  // the navigation they would wrap or push the page sideways.
-  const oneRow = useMinWidth(1800);
   const [menu, setMenu] = useState(false);
   const workspaces = useQuery({ queryKey: ["workspaces"], queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/v2/workspaces", undefined, signal) });
   // UI state lives here: a language switch re-renders text only and never
@@ -268,7 +265,7 @@ function Shell() {
             view === id ? "bg-bg-3 text-slate-50" : "text-slate-400 hover:bg-bg-2 hover:text-slate-200",
           )}
         >
-          <Icon className="h-3.5 w-3.5" aria-hidden />
+          <Icon className="h-3.5 w-3.5 min-[1280px]:max-[1599px]:hidden" aria-hidden />
           {t(`proto.nav.${id}`)}
         </button>
       ))}
@@ -316,9 +313,9 @@ function Shell() {
   return (
     <TimeProvider>
       <div className="flex min-h-screen flex-col">
-        <header className="sticky top-0 z-30 border-b border-bg-3 bg-bg-1">
-          <div className="flex items-center gap-2 px-3 py-1.5">
-            <span className="flex items-center gap-2 pr-1 font-semibold text-slate-50" data-testid="brand" title={t("common.appName")}>
+        <header className="sticky top-0 z-30 border-b border-bg-3 bg-bg-1" data-testid="top-bar">
+          <div className="flex items-center gap-2 px-3 py-1.5" data-testid="top-row-1">
+            <span className="flex shrink-0 items-center gap-2 pr-1 font-semibold text-slate-50" data-testid="brand" title={t("common.appName")}>
               <BrandIcon size={22} />
               <span className="hidden text-lg leading-none sm:inline">{t("common.appName")}</span>
             </span>
@@ -328,14 +325,13 @@ function Shell() {
               </button>
             ) : null}
             {workspaces.data && workspaces.data.length > 0 && ws ? (
-              <Select testId="workspace-select" label={t("common.selectWorkspace")} value={ws} onValueChange={changeWs} className="min-w-[5rem] border-transparent" options={workspaces.data.map((w) => ({ value: w.id, label: w.name || w.id }))} />
+              <Select testId="workspace-select" label={t("common.selectWorkspace")} value={ws} onValueChange={changeWs} className="min-w-[5rem] max-w-[16rem] border-transparent" options={workspaces.data.map((w) => ({ value: w.id, label: w.name || w.id }))} />
             ) : (
               <span className="text-xs text-slate-400">{workspaces.isLoading ? t("common.loading") : t("common.noWorkspaces")}</span>
             )}
             {wide ? navButtons : null}
-            <div className="ml-auto flex min-w-0 items-center gap-2 max-sm:shrink-0">
-              {oneRow && timeVisible ? <TimePicker /> : null}
-              {oneRow ? (
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              {wide ? (
                 <>
                   {search}
                   {alerts}
@@ -344,7 +340,7 @@ function Shell() {
               ) : null}
               <Select testId="language-select" label={t("common.language")} value={i18n.language} onValueChange={changeLanguage} className="min-w-[5.5rem] border-transparent max-sm:min-w-0" options={LANGUAGES.map((l: Language) => ({ value: l, label: t(`common.languages.${l}`) }))} />
               {role ? (
-                <span className="hidden sm:inline-flex">
+                <span className="hidden sm:inline-flex min-[1280px]:max-[1599px]:hidden">
                   <Badge testId="role-badge">{t(`common.roles.${role}` as "common.roles.viewer")}</Badge>
                 </span>
               ) : null}
@@ -359,11 +355,11 @@ function Shell() {
               ) : null}
             </div>
           </div>
-          {!oneRow ? (
-            <div className="flex flex-wrap items-center gap-2 border-t border-bg-3 px-3 py-1">
-              {alerts}
-              {search}
-              {wide ? pages : null}
+          {/* The time has a row of its own: it is longer for a past period. */}
+          {!wide || timeVisible ? (
+            <div className="flex flex-wrap items-center gap-2 border-t border-bg-3 px-3 py-1" data-testid="top-row-2">
+              {wide ? null : alerts}
+              {wide ? null : search}
               {timeVisible ? (
                 <div className="ml-auto">
                   <TimePicker compact={!wide} />

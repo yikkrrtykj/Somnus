@@ -51,6 +51,11 @@ function vbFixture(): string {
         { class: "stack_member", slot: "2", serial: "FOCDEMO0011", model: "C9300-48P", role: "standby" },
       ];
       d.observation.complete_components = true;
+      // The gateways of the business VLANs stand on the core.
+      d.observation.interfaces = [
+        ...(d.observation.interfaces as { name: string }[]).filter((i) => !/^Vlan/.test(i.name)),
+        ...BUSINESS_VLANS.map((v) => ({ if_index: v.vlan, name: `Vlan${v.vlan}`, if_type: 53 })),
+      ];
     }
   }
   // The two HA units, so their sysHAStatus binds to a device (B2-R01).
@@ -231,6 +236,13 @@ export const DEVICE_TARGETS = [
   { job: "infra-isp-ping", address: "203.0.113.1", name: "ISP-A" },
   { job: "infra-isp-ping", address: "203.0.113.9", name: "ISP-B" },
   { job: "infra-srv-ping", address: "192.0.2.60", name: "log-server" },
+];
+
+export const BUSINESS_VLANS = [
+  { name: "选手", purpose: "player", target: "192.0.2.1", vlan: 10 },
+  { name: "制作", purpose: "production", target: "192.0.2.1", vlan: 20 },
+  { name: "OB", purpose: "ob", target: "192.0.2.1", vlan: 30 },
+  { name: "媒体", purpose: "media", target: "192.0.2.1", vlan: 40 },
 ];
 
 export const INFRA = {

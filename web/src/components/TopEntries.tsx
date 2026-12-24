@@ -48,14 +48,14 @@ export function ScreensEntry({ ws, events }: { ws?: string; events: number }) {
     };
   }, [open]);
   return (
-    <div ref={box} className="relative">
+    <div ref={box} className="relative flex">
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} data-testid="top-screens" className={cn(btn, quiet)}>
         <MonitorUp className="h-3.5 w-3.5" aria-hidden />
         {t("proto.nav.screens")}
         <ChevronDown className="h-3.5 w-3.5 opacity-60" aria-hidden />
       </button>
       {open ? (
-        <div className="absolute left-0 top-full z-50 mt-1 min-w-full min-[1800px]:left-auto min-[1800px]:right-0 rounded border border-bg-3 bg-bg-2 p-1 text-sm shadow-lg">
+        <div className="absolute left-0 top-full z-50 mt-1 min-w-full rounded min-[1280px]:left-auto min-[1280px]:right-0 border border-bg-3 bg-bg-2 p-1 text-sm shadow-lg">
           {SCREENS.map((kind) => (
             <a
               key={kind}

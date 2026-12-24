@@ -250,7 +250,7 @@
     "/api/v2/workspaces/{ws}/port-loads": {
       "get": {
         "operationId": "portLoads",
-        "description": "The busiest switch ports now, and the port of each switch that leads to the core. Without inventory.identity_values MACs are tokens.",
+        "description": "The five busiest switch ports with end devices now (not those that lead to a switch, a firewall or an Internet line), and the port of each switch that leads to the core. Without inventory.identity_values MACs are tokens.",
         "responses": {
           "200": {
             "description": "OK",

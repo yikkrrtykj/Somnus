@@ -90,3 +90,45 @@ func TestHardware(t *testing.T) {
 		t.Fatalf("%+v", poe)
 	}
 }
+
+// The ranking lists end devices: not what leads to a switch, a firewall or
+// the Internet, told by the neighbour, the learned address, the numbering of
+// the firewall's own MACs, a crowd of MACs or the description.
+func TestPortsOfEndDevices(t *testing.T) {
+	on := map[string][]porthistory.Stay{}
+	stay := func(port, ip, mac string, macs int) {
+		on[port] = append(on[port], porthistory.Stay{IP: ip, MAC: mac, PortMACs: macs})
+	}
+	stay("pc", "10.10.30.57", "02:00:5e:00:30:57", 1)
+	stay("fw", "10.10.0.253", "02:aa:00:00:10:01", 1)
+	stay("fw-transit", "172.16.0.2", "02:aa:00:00:10:05", 1)
+	stay("hub", "10.10.30.60", "02:00:5e:00:30:60", 5)
+	stay("unread switch", "10.10.30.61", "02:00:5e:00:30:61", 24)
+	stay("ap", "10.10.90.11", "02:00:5e:00:90:11", 40)
+	stay("named", "10.10.30.62", "02:00:5e:00:30:62", 1)
+	e := endpoints{network: map[string]bool{"10.10.0.253": true}, boxes: map[string]bool{}, aps: map[string]bool{"10.10.90.11": true}}
+	e.learn(on)
+	for _, c := range []struct {
+		port, description, peer string
+		link, want              bool
+	}{
+		{port: "pc", description: "OB-switcher", want: true},
+		{port: "pc", link: true},
+		{port: "hub", want: true},
+		{port: "ap", want: true},
+		{port: "server", peer: "server", want: true},
+		{port: "fw"},
+		{port: "fw-transit"},
+		{port: "unread switch"},
+		{port: "nothing seen"},
+		{port: "stranger", peer: "unknown"},
+		{port: "named", description: "to_FW1"},
+		{port: "named", description: "电信外网"},
+		{port: "named", description: "TO-CORE"},
+		{port: "named", description: "swimming cam", want: true},
+	} {
+		if got := e.at(topology.PortLoad{PortID: c.port, PeerKind: c.peer, Link: c.link}, on[c.port], c.description); got != c.want {
+			t.Errorf("%+v: %v", c, got)
+		}
+	}
+}

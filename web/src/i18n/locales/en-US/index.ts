@@ -1257,7 +1257,7 @@ const enUS: Messages = {
       downFor: "down {{time}}",
       unbound: "No interface bound, no traffic data",
       switches: "Switches",
-      gateways: "Gateways and servers",
+      gateways: "Gateways",
       gatewayOf: "{{name}} gateway",
       allNormal: "All normal",
       downCount: "{{n}} down",

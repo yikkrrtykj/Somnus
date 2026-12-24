@@ -197,7 +197,7 @@ export async function mockPorts(ctx: BrowserContext, ping = "192.0.2.45") {
     return json(pingHistory(keys[0], Date.parse(q.get("start") ?? "") / 1000, Date.parse(q.get("end") ?? "") / 1000))(r);
   });
   await on("/port-loads", json({
-    top: [{ ...uplink, here: [], here_more: 0 }, ...[1, 2, 12, 10, 8, 3, 4].map((n) => ({ ...state(n), here: [stay(n, now)], here_more: 0 }))],
+    top: [1, 2, 12, 10, 8].map((n) => ({ ...state(n), here: [stay(n, now)], here_more: 0 })),
     uplinks: {},
   }));
   await on("/port-limits", json({ limits: [{ ...state(12), in_mbps: null, out_mbps: 150, updated_at: iso(now - 4000) }, { ...uplink, in_mbps: 8000, out_mbps: 8000, updated_at: iso(now - 90000) }] }));

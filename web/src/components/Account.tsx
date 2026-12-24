@@ -17,7 +17,10 @@ export function Account({ name }: { name: string }) {
   return (
     <>
       <button type="button" className="hidden rounded px-1 text-xs text-slate-400 hover:text-slate-200 hover:underline md:inline" title={t("account.change")} onClick={() => setOpen(true)} data-testid="signed-in">
-        {t("common.signedInAs", { name })}
+        <span className="inline-block max-w-[12rem] truncate align-bottom">
+          <span className="min-[1280px]:max-[1599px]:hidden">{t("common.signedInAs", { name: "" })}</span>
+          {name}
+        </span>
       </button>
       <Dialog open={open} onOpenChange={setOpen} title={t("account.change")} closeLabel={t("common.close")}>
         {open ? <PasswordForm name={name} onClose={() => setOpen(false)} /> : null}

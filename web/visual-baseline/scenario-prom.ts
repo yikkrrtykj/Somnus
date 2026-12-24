@@ -101,6 +101,8 @@ const WAN: Record<string, [number, number]> = {
   "192.0.2.2|6": [150e6, 40e6],
   "192.0.2.2|7": [90e6, 25e6],
 };
+// The VLAN interfaces of the core: from the clients, to the clients.
+const VLAN: Record<string, [number, number]> = { "10": [38e6, 260e6], "20": [410e6, 180e6], "30": [620e6, 95e6], "40": [22e6, 145e6] };
 // Counter of a sinusoidally varying rate (bits/s) as octets.
 function octets(base: number, t: number, phase: number): number {
   const tt = t - T0;
@@ -196,6 +198,17 @@ function rawSeries(q: string, at: number): Series[] {
       if (names.includes("ifInErrors")) push("ifInErrors", il, times, (t) => (errs ? Math.floor((t - T0) / 60) : 0));
       for (const n of ["ifOutErrors", "ifInDiscards", "ifOutDiscards"]) if (names.includes(n)) push(n, il, times, () => 0);
     }
+    // Business VLANs are asked for by interface name.
+    if (job === "infra-switch-ifmib")
+      for (const n of new Set([...(matcher(q, "ifName") ?? []).join("|").matchAll(/vl(?:an)?(\d+)/gi)].map((m) => m[1] ?? ""))) {
+        const [bin, bout] = VLAN[n] ?? [0, 0];
+        const il = { ...base, ifIndex: n, ifName: `Vlan${n}` };
+        const ph = (hash(`vlan${n}`) % 628) / 100;
+        if (names.includes("ifHCInOctets")) push("ifHCInOctets", il, times, (t) => octets(bin, t, ph));
+        if (names.includes("ifHCOutOctets")) push("ifHCOutOctets", il, times, (t) => octets(bout, t, ph + 1));
+        if (names.includes("ifCounterDiscontinuityTime")) push("ifCounterDiscontinuityTime", il, times, () => 0);
+        if (names.includes("ifOperStatus")) push("ifOperStatus", il, times, () => 1);
+      }
     // Device resources ask for errors without ifIndex: report the ports.
     if (!ifIndexes.length && names.includes("ifInErrors") && addr === "192.0.2.45") {
       push("ifInErrors", { ...base, ifIndex: "10124" }, times, (t) => Math.floor((t - T0) / 60));

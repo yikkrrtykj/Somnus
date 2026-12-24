@@ -131,7 +131,7 @@ type DevicePorts struct {
 	Addresses []string `json:"addresses"`
 }
 
-// PortLoads are the busiest ports, and the way to the core of each switch.
+// PortLoads are the busiest ports with end devices, and the way to the core of each switch.
 type PortLoads struct {
 	Top     []TopPort            `json:"top"`
 	Uplinks map[string]PortState `json:"uplinks"` // by device
