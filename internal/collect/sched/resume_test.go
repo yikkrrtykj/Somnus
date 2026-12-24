@@ -3,6 +3,7 @@ package sched
 import (
 	"context"
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -190,6 +191,67 @@ func TestAddedTargetRunsAtOnce(t *testing.T) {
 			t.Fatalf("%s: a known target is read sooner", k)
 		} else if !known && e.next.Sub(start) > 2*time.Second {
 			t.Fatalf("%s: first run in %s", k, e.next.Sub(start))
+		}
+	}
+}
+
+// Switches that come back together are read at once, and then each at its own
+// time again: never in the same second for good.
+func TestResumeKeepsTheSpread(t *testing.T) {
+	s, err := New(DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	now := time.Unix(1_700_000_000, 0)
+	s.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	const period = 5 * time.Minute
+	var ts []Task
+	var runs atomic.Int64
+	run := func(context.Context, RunInfo) Outcome { runs.Add(1); return Outcome{Status: StatusOK} }
+	for i := range 6 {
+		ts = append(ts, task("ws", fmt.Sprintf("192.0.2.%d", 11+i), "inventory", period, time.Minute, run))
+	}
+	if err := s.Replace("ws", ts); err != nil {
+		t.Fatal(err)
+	}
+	s.Start()
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = s.Stop(ctx)
+	}()
+	// at moves the clock and waits until everything due was read.
+	at := func(d time.Duration, want int64) {
+		t.Helper()
+		mu.Lock()
+		now = now.Add(d)
+		mu.Unlock()
+		s.mu.Lock()
+		s.signal()
+		s.mu.Unlock()
+		waitFor(t, func() bool { return runs.Load() >= want })
+	}
+	at(time.Minute, 6)
+	home := map[string]time.Duration{}
+	s.mu.Lock()
+	for _, e := range s.tasks {
+		home[e.task.Target] = time.Duration(e.next.UnixNano() % int64(period))
+	}
+	s.mu.Unlock()
+	was := runs.Load()
+	for _, x := range ts {
+		s.Resume("ws", "snmp", x.Target)
+	}
+	at(time.Millisecond, was+6)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.tasks {
+		if got := time.Duration(e.next.UnixNano() % int64(period)); got != home[e.task.Target] {
+			t.Errorf("%s: read at %s of its period after a resume, before at %s", e.task.Target, got, home[e.task.Target])
+		}
+		if in := e.next.Sub(now); in < period/2-time.Second || in > period+period/2 {
+			t.Errorf("%s: read again in %s", e.task.Target, in)
 		}
 	}
 }

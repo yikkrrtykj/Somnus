@@ -381,6 +381,7 @@ func (s *Scheduler) replace(plan map[string][]Task, all bool) error {
 				s.stats.replaced(t.Key)
 			}
 			e := &entry{task: t, next: now.Add(stagger(t.Key, min(t.Period, within))), first: t.Period > s.cfg.FirstRunWithin, index: -1}
+			e.home = e.next
 			s.tasks[t.Key] = e
 			heap.Push(&s.queue, e)
 		}
