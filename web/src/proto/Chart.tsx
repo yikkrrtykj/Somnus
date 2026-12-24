@@ -194,6 +194,7 @@ export function Chart({
         { label: tr("proto.chart.time"), value: (_u, v) => (v === null ? "—" : new Date(v * 1000).toLocaleTimeString(i18n.language, { hour12: false })) },
         ...series.map((s, si) => ({
           label: s.label,
+          class: onLoss(s) ? "u-loss" : undefined,
           stroke: s.color,
           width: (compact ? 1.25 : 1.5) * k,
           scale: onLoss(s) ? "loss" : "y",
@@ -267,8 +268,13 @@ export function Chart({
     }
     const u = new uPlot(opts, [t, ...series.map((s) => s.values)] as uPlot.AlignedData, el);
     plot.current = u;
+    // A narrow chart whose legend has more than fits on one line gets two.
+    const long = series.some((s) => s.smoke) || series.length > 2;
+    const lines = () => el.toggleAttribute("data-two-lines", long && el.clientWidth < NARROW * k);
+    lines();
     const ro = new ResizeObserver(() => {
       const w = Math.max(el.clientWidth, 120);
+      lines();
       if (w !== u.width) u.setSize({ width: w, height });
     });
     ro.observe(el);
@@ -297,6 +303,10 @@ export function Chart({
     </div>
   );
 }
+
+// Below this width (px) time, latency with its spread and loss do not fit on
+// one line.
+const NARROW = 480;
 
 // The highest value of the smoke: it always fits on the axis.
 const top = (series: ChartSeries[]) => {

@@ -124,6 +124,30 @@ test("a computer is slow: from the search to its port, the errors and a traffic 
   await ctx.close();
 });
 
+test("the latency chart of a switch always shows its loss, and keeps its height under the mouse", async ({ browser }) => {
+  for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }, { width: 390, height: 844 }]) {
+    const ctx = await browser.newContext({ locale: "zh-CN", viewport });
+    await mockPorts(ctx);
+    const page = await ctx.newPage();
+    await page.goto(`/#/device?id=${OB}`);
+    const chart = page.getByTestId("device-rtt");
+    const legend = chart.locator(".u-legend");
+    await expect(legend).toBeVisible();
+    const height = (await chart.boundingBox())!.height;
+    await chart.locator(".u-over").hover({ position: { x: 90, y: 40 } });
+    await expect(legend.locator("tr").nth(1)).toContainText("ms");
+    expect((await chart.boundingBox())!.height).toBe(height);
+    // Every entry, the loss first of all, stands inside the legend.
+    const cut = await legend.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return [...el.querySelectorAll("tr")].map((tr) => tr.getBoundingClientRect()).filter((r) => r.right > box.right + 1 || r.bottom > box.bottom + 1 || r.height === 0).length;
+    });
+    expect(cut).toBe(0);
+    await expect(legend.locator("tr.u-loss")).toContainText("丢包");
+    await ctx.close();
+  }
+});
+
 test("the page of a switch: ports with errors first, its hardware and the way to a port", async ({ browser }) => {
   for (const viewport of [{ width: 1920, height: 1080 }, { width: 390, height: 844 }]) {
     const ctx = await browser.newContext({ locale: "zh-CN", viewport });
