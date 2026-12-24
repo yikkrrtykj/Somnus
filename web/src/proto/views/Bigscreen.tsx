@@ -82,6 +82,7 @@ interface SeatData {
   // VB-02: the loss of the seat's deciding entry, the same measurement its
   // status comes from (projection, 0..1); null without one.
   loss: number | null;
+  secondPC?: boolean;
   values: (number | null)[];
   lossAt: boolean[];
   missingAt: boolean[];
@@ -220,7 +221,13 @@ function SeatRow({ d, i, wall, ws, density, ipInline }: { d: SeatData; i: number
   const cells = (
     <>
       <span className="h-[0.6em] w-[0.6em] rounded-full" style={{ background: SEAT_COLORS[i] }} aria-hidden />
-      <span className={cn("leading-tight", density === "large" ? "text-slate-300" : "truncate text-slate-200")}>{density === "large" ? d.seat : label}</span>
+      <span className={cn("leading-tight", density === "large" ? "text-slate-300" : "truncate text-slate-200")}>{density === "large" ? d.seat : label}
+        {d.secondPC ? (
+          <span className="ml-[0.3em] text-[0.8em] text-state-degraded" title={t("proto.screen.state.secondPC")} data-testid={`seat-${d.team}-${d.seat}-second`}>
+            {t("proto.screen.state.conflict")}
+          </span>
+        ) : null}
+      </span>
       {ipInline ? ip : <span />}
       <span className={cn("text-right font-semibold", r.measured ? "text-[1.12em]" : "", stateText[state])} data-testid={`seat-${d.team}-${d.seat}-rtt`}>
         {r.text}
@@ -673,6 +680,7 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
           rtt: p?.rtt_ms ?? null,
           mean: p?.rtt_mean_ms ?? null,
           loss: p?.loss ?? null,
+          secondPC: p?.second_pc,
           values: gs?.v ?? new Array(g.t.length).fill(null),
           lossAt: gs?.loss ?? new Array(g.t.length).fill(false),
           missingAt: gs?.missing ?? new Array(g.t.length).fill(false),

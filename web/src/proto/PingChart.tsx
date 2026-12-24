@@ -24,7 +24,7 @@ export function PingChart({ hist, window, height, compact, yFloor, testId, servi
       yFloor={yFloor}
       series={[
         { label: t(s.step ? "proto.ping.median" : "proto.ping.rtt"), color: ACCENT, values: s.mid, smoke: smokeOf(s) },
-        { label: t(service ? "proto.ping.failed" : "proto.ping.loss"), color: STATE.critical, values: lossOf(s), bars: true },
+        { label: t(service ? "proto.ping.failed" : "proto.ping.loss"), color: STATE.critical, values: lossOf(s), told: s.loss, bars: true },
       ]}
     />
   );

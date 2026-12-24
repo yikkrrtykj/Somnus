@@ -61,3 +61,31 @@ func TestPortTotals(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
+
+func TestLastingPortErrors(t *testing.T) {
+	to := time.Date(2026, 12, 24, 13, 0, 0, 0, time.UTC)
+	from := to.Add(-15 * time.Minute)
+	f := fakeCounters{}
+	for port, v := range map[string][4]float64{
+		"1": {0, 0, 1, 1},     // a single one
+		"2": {5, 9, 9, 12},    // goes on
+		"3": {0, 0, 60, 60},   // a burst
+		"4": {0, 1, 1, 2},     // too few
+		"5": {900, 903, 2, 4}, // restarted, and goes on
+	} {
+		for i, x := range v {
+			at := from.Add(time.Duration(i) * 5 * time.Minute)
+			f[at] = append(f[at], prom.RawSeries{Labels: map[string]string{"__name__": "ifInErrors", "ifIndex": port, "target_ip": "10.0.0.24"}, Samples: []prom.Sample{{T: float64(at.Unix()), V: x}}},
+				prom.RawSeries{Labels: map[string]string{"__name__": "ifInDiscards", "ifIndex": port, "target_ip": "10.0.0.24"}, Samples: []prom.Sample{{T: float64(at.Unix()), V: float64(100 * i)}}})
+		}
+	}
+	got, err := LastingPortErrors(context.Background(), f, "10.0.0.24", from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for port, want := range map[int]bool{1: false, 2: true, 3: false, 4: false, 5: true} {
+		if got[port] != want {
+			t.Errorf("port %d: %v, want %v", port, got[port], want)
+		}
+	}
+}

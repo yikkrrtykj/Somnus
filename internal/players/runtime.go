@@ -80,6 +80,8 @@ type ProjectionSeat struct {
 	// that decided Status (VB-02: the screen shows the loss % and the
 	// colour from one source); nil without a current sample.
 	Loss *float64 `json:"loss"`
+	// SecondPC: another PC is on the same seat's port of a spare switch.
+	SecondPC bool `json:"second_pc,omitempty"`
 }
 
 func (p *Published) projection() Projection {
@@ -88,7 +90,7 @@ func (p *Published) projection() Projection {
 	for _, t := range p.Teams {
 		pt := ProjectionTeam{Team: t.Team}
 		for _, s := range t.Seats {
-			ps := ProjectionSeat{Seat: s.Seat, Status: s.Status, LatencyLevel: "unknown"}
+			ps := ProjectionSeat{Seat: s.Seat, Status: s.Status, LatencyLevel: "unknown", SecondPC: s.Other != nil}
 			// The entry that decided the status (V1: one entry per seat).
 			for _, e := range s.Entries {
 				if e.Status == s.Status {
@@ -167,6 +169,8 @@ type wsState struct {
 	pubStatus  PublicationStatus
 	pubDigest  string
 	pubAttempt time.Time
+	// places are the ports chosen for the seats that have several.
+	places map[SeatKey]portRef
 	// pubGen is the generation whose target set the file durably holds
 	// (published or revoked); any other value forces a publish.
 	pubGen int64
@@ -597,8 +601,15 @@ func (r *Runtime) Refresh(ctx context.Context) {
 			fdb = newFDBMemo(fdb, j.ws, inventory.FDBEvidencePolicy{FDBIDs: j.cfg.FDBIDs, MaxAge: j.cfg.FDBMaxAge}, now)
 		}
 
+		// The confirmed bindings say where each seat was before a restart.
+		var pins map[SeatKey]SeatPortMeta
+		var pinsErr error
+		if r.Store != nil {
+			pins, pinsErr = loadPins(ctx, r.Store, j.ws)
+		}
 		// Discover active seat ports and dynamic wired/wireless player candidates.
-		disc := Discover(ctx, j.ws, j.cfg, r.ARP, r.SeatPorts, fdb, now)
+		disc := discover(ctx, j.ws, j.cfg, r.ARP, r.SeatPorts, fdb, r.seatPlaces(j.ws, pins), now)
+		r.keepSeatPlaces(j.ws, &disc)
 		var prevResults []ping.Result
 		var srcErr string
 		if pv0, ok := r.Ping.Get(j.ws); ok {
@@ -610,12 +621,11 @@ func (r *Runtime) Refresh(ctx context.Context) {
 		r.chooseAddresses(j.ws, j.gen, j.cfg, &disc, prevResults, srcErr, now)
 		r.carryDiscovered(j.ws, j.gen, j.cfg, &disc, prevResults, srcErr, now)
 		if r.Store != nil {
-			pins, err := loadPins(ctx, r.Store, j.ws)
-			if err != nil {
+			if pinsErr != nil {
 				disc.Warnings = append(disc.Warnings, "seat_binding_lookup_failed")
 				disc.PinsUnavailable = true
 			}
-			disc.Pins = pins
+			disc.Pins = releasedPins(pins, &disc)
 		}
 		nextTargets := withCandidateTargets(TargetsFromEntries(disc.Static, disc.Wired, disc.Wireless), disc.Candidates)
 		nextTargets = withGuests(nextTargets, r.keepWireless(j.ws, j.gen, &disc))
@@ -737,6 +747,50 @@ func (r *Runtime) Refresh(ctx context.Context) {
 		r.mu.Unlock()
 		r.commit.Unlock()
 	}
+}
+
+// seatPlaces is where every seat is so far: what this process chose last, or
+// the confirmed binding from before it started.
+func (r *Runtime) seatPlaces(ws string, pins map[SeatKey]SeatPortMeta) map[SeatKey]portRef {
+	out := map[SeatKey]portRef{}
+	for k, p := range pins {
+		out[k] = portRef{p.DeviceID, p.PortID}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if st := r.ws[ws]; st != nil {
+		maps.Copy(out, st.places)
+	}
+	return out
+}
+
+func (r *Runtime) keepSeatPlaces(ws string, disc *DiscoverResult) {
+	places := map[SeatKey]portRef{}
+	for _, k := range disc.Spares {
+		if m := disc.SeatPortMeta[k]; m.PortID != "" {
+			places[k] = portRef{m.DeviceID, m.PortID}
+		}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if st := r.ws[ws]; st != nil {
+		st.places = places
+	}
+}
+
+// releasedPins leaves out the bindings a seat may leave: one with a spare
+// port, and one whose port is on a switch that is not the seat's any more (a
+// spare put in its place while this process was not running). A port replaced
+// within the switch still keeps its binding.
+func releasedPins(pins map[SeatKey]SeatPortMeta, disc *DiscoverResult) map[SeatKey]SeatPortMeta {
+	out := maps.Clone(pins)
+	for _, k := range disc.Spares {
+		delete(out, k)
+	}
+	maps.DeleteFunc(out, func(k SeatKey, p SeatPortMeta) bool {
+		return disc.SeatPorts[k].Origin == SeatPortIfAlias && disc.SeatPortMeta[k].DeviceID != p.DeviceID
+	})
+	return out
 }
 
 // fdbMemo answers the FDB evidence of each MAC once per refresh job (one

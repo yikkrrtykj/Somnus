@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { slowSeats, type PlayerSeat, type PlayersView } from "../src/live/players";
+import { doubleSeats, slowSeats, type PlayerSeat, type PlayersView } from "../src/live/players";
 
 // The hint "seats on a slow port" of the latency tool (no browser).
 
@@ -13,4 +13,9 @@ test("slow seats: less than 1 Gbit/s or half duplex, never a normal or unknown l
     { team: 7, seat: 1, half: false, mbps: 100, device: "stage-a" },
     { team: 7, seat: 3, half: true, mbps: undefined, device: "stage-a" },
   ]);
+});
+
+test("seats with a PC on both switches: the switch in use and the other one", () => {
+  expect(doubleSeats(null)).toEqual([]);
+  expect(doubleSeats(view([seat(1), { ...seat(2), other_port: { device: "spare-a", if_index: 2 } }]))).toEqual([{ team: 7, seat: 2, device: "stage-a", other: "spare-a" }]);
 });

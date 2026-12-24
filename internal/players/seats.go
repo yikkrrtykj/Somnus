@@ -99,6 +99,7 @@ type posInput struct {
 	hasPin    bool
 	pinsUnav  bool
 	seatPorts map[string]bool // device#ifIndex of every seat port
+	spares    map[string]SeatKey
 }
 
 // LocationRef is one classified FDB location of an entry's MAC.
@@ -135,11 +136,14 @@ func portLink(p collect.DeviceSeatPort) (PortLink, bool) {
 
 // Seat is one stage seat.
 type Seat struct {
-	Team    int         `json:"team"`
-	Seat    int         `json:"seat"`
-	Status  string      `json:"status"`
-	Port    *SeatPort   `json:"seat_port,omitempty"`
-	Link    *PortLink   `json:"link,omitempty"`
+	Team   int       `json:"team"`
+	Seat   int       `json:"seat"`
+	Status string    `json:"status"`
+	Port   *SeatPort `json:"seat_port,omitempty"`
+	Link   *PortLink `json:"link,omitempty"`
+	// Other is the port of a spare switch with another PC on it, while the
+	// seat stays on Port.
+	Other   *SeatPort   `json:"other_port,omitempty"`
 	Entries []SeatEntry `json:"entries"`
 }
 
@@ -257,7 +261,7 @@ func BuildWithDiscovery(ctx context.Context, ws string, c Config, disc DiscoverR
 		sp, hasPort := seatPorts[sk]
 		pin, hasPin := disc.Pins[sk]
 		in := posInput{meta: disc.SeatPortMeta[sk], down: disc.DownPorts[sk], arpAt: disc.ARPObservedAt[se.Address],
-			pin: pin, hasPin: hasPin && se.Network == NetworkWired, pinsUnav: disc.PinsUnavailable, seatPorts: seatPortSet}
+			pin: pin, hasPin: hasPin && se.Network == NetworkWired, pinsUnav: disc.PinsUnavailable, seatPorts: seatPortSet, spares: disc.Spares}
 		se.position(ctx, ws, sp, hasPort, in, fdb, pol, now, &v)
 		se.health(byAddr[se.Address], byAddr)
 		se.grace(disc.LastOK, disc.Grace, disc.LastOK != nil, now)
@@ -291,6 +295,9 @@ func BuildWithDiscovery(ctx context.Context, ws string, c Config, disc DiscoverR
 		seats[k].Port = &p
 		if l, ok := disc.PortLinks[k]; ok {
 			seats[k].Link = &l
+		}
+		if o, ok := disc.SeatConflicts[k]; ok {
+			seats[k].Other = &o
 		}
 	}
 	inLayout := map[int]bool{}
@@ -473,6 +480,14 @@ func (se *SeatEntry) position(ctx context.Context, ws string, sp SeatPort, hasPo
 		return
 	}
 	locs, err := fdb.LookupFDBEvidence(ctx, ws, se.MAC, pol, now)
+	if len(in.spares) > 0 {
+		// The seat's port on the spare switch: where the PC was, or a
+		// second one, which SeatConflicts tells.
+		locs = slices.DeleteFunc(slices.Clone(locs), func(l collect.FDBEvidenceLocation) bool {
+			k, spare := in.spares[l.Address+"#"+strconv.Itoa(l.IfIndex)]
+			return spare && k == SeatKey{se.Team, se.Seat}
+		})
+	}
 	if err == nil && se.Retained {
 		// Kept within the red grace: its seat was confirmed and nothing
 		// contradicts it yet; a MAC confirmed on another edge port does.

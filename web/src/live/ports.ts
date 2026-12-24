@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { Range } from "@/proto/time";
+import type { ErrorSource } from "./portErrors";
 import { trafficStep } from "./topology";
 
 // Switch ports: who is on them, what they carried and counted, and the
@@ -88,6 +89,8 @@ export interface PortDetail {
   more: boolean;
   events: PortEvent[];
   limit: Limit | null;
+  // The port itself, or the members of an aggregate that had errors.
+  error_sources: ErrorSource[];
 }
 
 export interface DevicePort extends PortState {
@@ -95,6 +98,7 @@ export interface DevicePort extends PortState {
   lag_port_id?: string;
   errors: number | null;
   discards: number | null;
+  errors_lasting: boolean;
   here: Stay[];
   here_more: number;
   limited: boolean;
@@ -244,6 +248,8 @@ export interface PortSeries {
   discards: Values;
   inErrors: Values;
   outErrors: Values;
+  inDiscards: Values;
+  outDiscards: Values;
   // null: no reading.
   up: (boolean | null)[];
   speed: number | null;
@@ -265,6 +271,8 @@ export function portSeries(r: MetricsResult): PortSeries {
     discards: add(id, od),
     inErrors: ie,
     outErrors: oe,
+    inDiscards: id,
+    outDiscards: od,
     up: v(6).map((x) => (x === null ? null : x === 1)),
     speed: speeds[speeds.length - 1] ?? null,
   };
@@ -295,7 +303,10 @@ export interface Trouble {
   from: number;
   to: number;
   errors: number;
+  inErrors: number;
+  outErrors: number;
   discards: number;
+  outDiscards: number;
   downs: number;
 }
 
@@ -311,6 +322,7 @@ export function troubles(s: PortSeries): Trouble[] {
   s.t.forEach((t, i) => {
     const errors = s.errors[i] ?? 0;
     const discards = s.discards[i] ?? 0;
+    const n = { inErrors: s.inErrors[i] ?? 0, outErrors: s.outErrors[i] ?? 0, outDiscards: s.outDiscards[i] ?? 0 };
     const down = s.up[i] === false;
     // A port without a link all along was not interrupted.
     const cut = down && was === true;
@@ -320,9 +332,12 @@ export function troubles(s: PortSeries): Trouble[] {
     if (last && t - s.step - last.to <= gap) {
       last.to = t;
       last.errors += errors;
+      last.inErrors += n.inErrors;
+      last.outErrors += n.outErrors;
+      last.outDiscards += n.outDiscards;
       last.discards += discards;
       last.downs += cut ? 1 : 0;
-    } else out.push({ from: t - s.step, to: t, errors, discards, downs: cut ? 1 : 0 });
+    } else out.push({ from: t - s.step, to: t, errors, discards, ...n, downs: cut ? 1 : 0 });
   });
   return out;
 }

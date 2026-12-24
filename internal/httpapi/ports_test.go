@@ -10,6 +10,7 @@ import (
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/porterrors"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/porthistory"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/syslog"
 )
@@ -33,7 +34,9 @@ func (o *onePort) Find(context.Context, string, string) (porthistory.Lookup, err
 	return porthistory.Lookup{Kind: porthistory.KindIP, MAC: portMAC, Stays: o.stays(), Ports: []porthistory.Port{}}, nil
 }
 func (o *onePort) PortDetail(context.Context, string, string, time.Time, time.Time) (httpapi.PortDetail, error) {
-	return httpapi.PortDetail{Port: o.state(), Stays: o.stays(), Events: []syslog.PortEvent{}}, nil
+	total := 1.0
+	return httpapi.PortDetail{Port: o.state(), Stays: o.stays(), Events: []syslog.PortEvent{}, Errors: []httpapi.PortErrors{{PortID: "p1", Port: "Gi1/0/8", Member: true, Total: &total,
+		Reads: []porterrors.Read{{At: time.Unix(0, 0).UTC(), In: 1, Kinds: map[string]uint64{"fcs": 0}}}}}}, nil
 }
 func (o *onePort) DevicePorts(context.Context, string, string, time.Time, time.Time) (httpapi.DevicePorts, error) {
 	return httpapi.DevicePorts{Ports: []httpapi.DevicePort{{PortState: o.state(), Kind: "physical", Here: o.stays()}}, Events: []syslog.PortEvent{}, Optics: []httpapi.Optic{}, Addresses: []string{"10.0.0.24"}}, nil
