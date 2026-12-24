@@ -89,13 +89,22 @@ jobs:
             echo "::error::v$version 已经发布过，先把 deploy/v2/VERSION 加 1 合进 main"
             exit 1
           fi
+          # What is new in it, from the CHANGELOG.md of the same commit.
+          gh api "repos/$GH_REPO/contents/CHANGELOG.md?ref=$SOURCE_SHA" -H 'Accept: application/vnd.github.raw' >CHANGELOG.md
+          awk -v h="## $version" '$0 == h { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md | sed '/./,$!d' >changes.md
+          if ! grep -q '^- ' changes.md; then
+            echo "::error::CHANGELOG.md 里没有 $version 的更新说明，先写好合进 main"
+            exit 1
+          fi
           echo "VERSION=$version" >>"$GITHUB_ENV"
       - name: Publish
         shell: bash
         run: |
           set -euo pipefail
           tag="v$VERSION"
-          cat >notes.md <<EOF
+          cat >about.md <<EOF
+          **安装包**
+
           Somnus 的离线安装包，自动检查全部通过，**还没在现场验收过**，要试的在 #363。
 
           怎么装看[首页的说明](https://github.com/$GH_REPO#安装)，不用在这里手动下载。
@@ -107,6 +116,7 @@ jobs:
 
           代码版本：$SOURCE_SHA
           EOF
+          { cat changes.md; echo; cat about.md; } >notes.md
           gh release create "$tag" --target "$SOURCE_SHA" --title "Somnus ${VERSION}" --notes-file notes.md --latest \
             out/somnus-linux-amd64.tar.gz out/somnus-linux-arm64.tar.gz out/SHA256SUMS
       - name: Download it again without a login

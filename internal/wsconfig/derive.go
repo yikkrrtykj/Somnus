@@ -61,11 +61,27 @@ func switchTargets(raw json.RawMessage) []collect.TargetFile {
 // unit that is active.
 func DeriveCollection(wf *collect.WorkspaceFile, infraSection json.RawMessage) {
 	deriveUnits(wf, infraSection)
+	derivePlayerVLANs(wf, infraSection)
 	for i, t := range wf.Targets {
 		if t.Kind == "switch" && t.Role == "core" && slices.Contains(t.Capabilities, "fdb") && !slices.Contains(t.Capabilities, "arp") {
 			wf.Targets[i].Capabilities = append(slices.Clone(t.Capabilities), "arp")
 		}
 	}
+}
+
+// derivePlayerVLANs hands on the business VLANs the players are in: a switch
+// that shows its forwarding table VLAN by VLAN is asked for those.
+func derivePlayerVLANs(wf *collect.WorkspaceFile, infraSection json.RawMessage) {
+	var in infra.WorkspaceFile
+	if len(infraSection) == 0 || StrictInto(infraSection, &in) != nil {
+		return
+	}
+	for _, v := range in.BusinessVLANs {
+		if v.Purpose == "player" && v.VLAN >= 1 && v.VLAN <= 4094 && !slices.Contains(wf.PlayerVLANs, v.VLAN) {
+			wf.PlayerVLANs = append(wf.PlayerVLANs, v.VLAN)
+		}
+	}
+	slices.Sort(wf.PlayerVLANs)
 }
 
 // unitCapabilities is what is read of a unit: its ports. The WAN lines stay

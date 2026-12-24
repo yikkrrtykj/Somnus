@@ -58,6 +58,9 @@ type WorkspaceFile struct {
 	Targets      []TargetFile             `json:"targets"`
 	// Discovery finds the switches of an address range (ranges.go).
 	Discovery *DiscoveryFile `json:"discovery,omitempty"`
+	// PlayerVLANs are the business VLANs of the players (never written in a
+	// file; wsconfig.DeriveCollection).
+	PlayerVLANs []int `json:"-"`
 }
 
 // CredentialRef names where a community is kept; a file never holds it.
@@ -114,6 +117,9 @@ type Target struct {
 	// Unit: one unit of a firewall pair, on an address of its own. Only
 	// there is a serial read that stays the same after a failover.
 	Unit bool
+	// PlayerVLANs: where to look for the seats of a switch that shows its
+	// forwarding table VLAN by VLAN (snmp.Collector.VLANs).
+	PlayerVLANs []int
 }
 
 // Workspace is a validated Workspace plan.
@@ -277,6 +283,9 @@ func validateWorkspace(w WorkspaceFile, env Env) (Workspace, error) {
 	if len(prefixes) == 0 && disc == nil && (len(w.Targets) > 0 || len(creds) == 0) {
 		return Workspace{}, errors.New("allowed_cidrs is required")
 	}
+	if disc != nil {
+		disc.PlayerVLANs = w.PlayerVLANs
+	}
 	ws := Workspace{ID: w.ID, Discovery: disc}
 	inRange := map[netip.Addr]bool{}
 	if disc != nil {
@@ -324,6 +333,9 @@ func validateWorkspace(w WorkspaceFile, env Env) (Workspace, error) {
 		}
 		tgt := Target{Address: addr, Port: uint16(port), Kind: t.Kind, Role: t.Role, Credential: cred, CredentialName: t.Credential,
 			Capabilities: caps, InventoryPeriod: t.InventoryPeriod.D(), FDBPeriod: t.FDBPeriod.D(), ARPPeriod: t.ARPPeriod.D(), Unit: t.Unit}
+		if t.Kind == "switch" {
+			tgt.PlayerVLANs = w.PlayerVLANs
+		}
 		tgt.SeatFDB = tgt.FDBPeriod == 0 && t.Kind == "switch" && t.Role != "core" && caps[snmp.CapFDB] && caps[snmp.CapIfMIB]
 		tgt.SeatARP = tgt.ARPPeriod == 0 && caps[snmp.CapARP]
 		if tgt.InventoryPeriod == 0 {

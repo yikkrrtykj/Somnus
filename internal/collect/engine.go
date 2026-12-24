@@ -332,10 +332,14 @@ func (e *Engine) version(t Target, class string) string {
 		caps = append(caps, c)
 	}
 	sort.Strings(caps)
+	var vlans []int
+	if class == ClassFDB || class == ClassSeatFDB {
+		vlans = t.PlayerVLANs
+	}
 	mac := hmac.New(sha256.New, e.credKey)
 	fmt.Fprintf(mac, "%s\x00%s", t.Credential.Version, t.Credential.Community)
-	return fmt.Sprintf("%s|%d|%s|%s|%s|%s|%v|%s|%s|%s|%v|%v", class, t.Port, t.Kind, t.Role, t.CredentialName, hex.EncodeToString(mac.Sum(nil)),
-		caps, t.InventoryPeriod, t.FDBPeriod, t.ARPPeriod, t.SeatFDB, t.SeatARP)
+	return fmt.Sprintf("%s|%d|%s|%s|%s|%s|%v|%s|%s|%s|%v|%v|%v", class, t.Port, t.Kind, t.Role, t.CredentialName, hex.EncodeToString(mac.Sum(nil)),
+		caps, t.InventoryPeriod, t.FDBPeriod, t.ARPPeriod, t.SeatFDB, t.SeatARP, vlans)
 }
 
 func timeoutFor(period time.Duration) time.Duration { return min(period/2, 2*time.Minute) }
@@ -772,7 +776,7 @@ func (e *Engine) runFDB(ctx context.Context, info sched.RunInfo, ws string, t Ta
 	if err != nil {
 		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
 	}
-	r := snmp.Collector{MaxFDBRows: e.d.MaxFDBRows, Memo: e.memo(ws, t)}.Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapFDB: true})
+	r := snmp.Collector{MaxFDBRows: e.d.MaxFDBRows, Memo: e.memo(ws, t), Seats: e.seatIfIndexes(ws, t.Address.String()), VLANs: t.PlayerVLANs}.Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapFDB: true})
 	_ = s.Close()
 	e.hook("network_done")
 	out := outcomeOf(r)

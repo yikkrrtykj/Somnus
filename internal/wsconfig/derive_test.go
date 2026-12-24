@@ -3,7 +3,9 @@ package wsconfig_test
 import (
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -301,5 +303,26 @@ func TestUnitsOfAPairAreRead(t *testing.T) {
 		if got := run(vip, inf); units(got) != "" || len(got.Targets) != 2 {
 			t.Errorf("%s: %+v", name, got.Targets)
 		}
+	}
+}
+
+// The player VLANs of the infrastructure page reach every switch, found or
+// typed in: a Cisco switch shows its seats only when it is asked for them.
+func TestPlayerVLANsReachTheSwitches(t *testing.T) {
+	wf := collect.WorkspaceFile{ID: "w", AllowedCIDRs: []string{"192.0.2.0/24"}, Credentials: map[string]collect.CredentialRef{"c": {Version: "2c", CommunityEnv: "X"}},
+		Targets:   []collect.TargetFile{{Address: "192.0.2.11", Kind: "switch", Role: "stage", Credential: "c", Capabilities: []string{"ifmib", "fdb"}}, {Address: "192.0.2.254", Kind: "firewall", Role: "firewall", Credential: "c", Capabilities: []string{"ifmib"}}},
+		Discovery: &collect.DiscoveryFile{StageRanges: []string{"192.0.2.31-34"}, Credential: "c"}}
+	wsconfig.DeriveCollection(&wf, json.RawMessage(`{"business_vlans":[{"name":"b","purpose":"player","target":"192.0.2.1","vlan":101},
+		{"name":"a","purpose":"player","target":"192.0.2.1","vlan":100},{"name":"s","purpose":"staff","target":"192.0.2.1","vlan":50}]}`))
+	w, err := collect.ValidateWorkspace(wf, collect.Env{Getenv: func(string) string { return "public-test" }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []int{100, 101}
+	if !slices.Equal(w.Targets[0].PlayerVLANs, want) || w.Targets[1].PlayerVLANs != nil {
+		t.Errorf("typed switch %v, firewall %v", w.Targets[0].PlayerVLANs, w.Targets[1].PlayerVLANs)
+	}
+	if got := w.Discovery.Target(netip.MustParseAddr("192.0.2.31")); !slices.Equal(got.PlayerVLANs, want) || !got.SeatFDB {
+		t.Errorf("found switch: %+v", got.PlayerVLANs)
 	}
 }

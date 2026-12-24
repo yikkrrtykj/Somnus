@@ -18,6 +18,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/dhcp"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
 )
 
 func TestDHCPPoolSignals(t *testing.T) {
@@ -56,6 +57,7 @@ func TestDHCPPoolSignals(t *testing.T) {
 	defer srv.Close()
 	cfg := config.Default()
 	cfg.DataDir = filepath.Join(t.TempDir(), "data")
+	testutil.Database(t, cfg.DatabasePath())
 	cfg.Listen = "127.0.0.1:0"
 	ctx := context.Background()
 	a, err := Open(ctx, cfg, logging.New(io.Discard, slog.LevelError), ModeServe)

@@ -20,6 +20,8 @@ import (
 //   - An agent that answered BRIDGE-MIB but not Q-BRIDGE, or ipNetToMedia
 //     but not ipNetToPhysical, is not asked for the empty table again until
 //     memoHold passed.
+//   - The VLANs of the seat ports, their bridge ports, and that a switch
+//     which shows its forwarding tables by VLAN has none without one.
 //   - The temperatures, fans, supplies and PoE ports a switch has; what they
 //     report is read every hardwareEvery.
 //   - Whether the model was asked for by itself (LateModel).
@@ -55,6 +57,12 @@ type remembered struct {
 		at    time.Time
 		ports map[int]int
 	}
+	// vlans and seatVLANs belong to the read VLAN by VLAN (fdb_vlan.go);
+	// noPlainFDB is when the tables without a VLAN were last found empty
+	// although the VLANs had entries.
+	vlans                    map[int]*vlanMemo
+	seatVLANs                seatVLANMemo
+	noPlainFDB               time.Time
 	hardware                 hardwareMemo
 	modelAsked               bool
 	noQBridge, noPhysicalARP time.Time

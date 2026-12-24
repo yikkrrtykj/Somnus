@@ -20,6 +20,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/discover"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
 )
 
 // A range in the collection section is enough to monitor its switches:
@@ -47,6 +48,7 @@ func TestFoundSwitchesAreMonitored(t *testing.T) {
 	}
 	cfg := config.Default()
 	cfg.DataDir = filepath.Join(dir, "data")
+	testutil.Database(t, cfg.DatabasePath())
 	cfg.Listen = "127.0.0.1:0"
 	cfg.PrometheusURL = prom.URL
 	cfg.ShadowCollectionApproved = true
@@ -170,6 +172,7 @@ func TestRangeOnlyWorkspaceIsMonitoredAndLeavesOthersDevices(t *testing.T) {
 	}
 	cfg := config.Default()
 	cfg.DataDir = filepath.Join(dir, "data")
+	testutil.Database(t, cfg.DatabasePath())
 	cfg.Listen = "127.0.0.1:0"
 	cfg.PrometheusURL = prom.URL
 	cfg.ShadowCollectionApproved = true

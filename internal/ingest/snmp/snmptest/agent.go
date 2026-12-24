@@ -53,12 +53,14 @@ type Agent struct {
 	Community string
 	mu        sync.RWMutex
 	table     []entry
+	vlans     map[string][]entry // by "community@VLAN"
 	mode      Mode
 	delay     time.Duration
 	// TooBigLimit applies to TooBigOver.
 	TooBigLimit int
 	conn        *net.UDPConn
 	requests    atomic.Int64
+	byVLAN      atomic.Int64
 	done        chan struct{}
 }
 
@@ -84,8 +86,35 @@ func (a *Agent) Addr() *net.UDPAddr { return a.conn.LocalAddr().(*net.UDPAddr) }
 // Requests is the number of requests received.
 func (a *Agent) Requests() int64 { return a.requests.Load() }
 
+// VLANRequests is the number of requests received with "community@VLAN".
+func (a *Agent) VLANRequests() int64 { return a.byVLAN.Load() }
+
 // SetTable replaces the served table.
 func (a *Agent) SetTable(table map[string]Value) {
+	entries := sorted(table)
+	a.mu.Lock()
+	a.table = entries
+	a.mu.Unlock()
+}
+
+// SetVLAN serves table to whoever asks with "community@vlan", as a Cisco
+// switch serves the BRIDGE-MIB of each VLAN; nil: the switch does not have
+// the VLAN and stays silent.
+func (a *Agent) SetVLAN(vlan int, table map[string]Value) {
+	key := a.Community + "@" + strconv.Itoa(vlan)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if table == nil {
+		delete(a.vlans, key)
+		return
+	}
+	if a.vlans == nil {
+		a.vlans = map[string][]entry{}
+	}
+	a.vlans[key] = sorted(table)
+}
+
+func sorted(table map[string]Value) []entry {
 	entries := make([]entry, 0, len(table))
 	for k, v := range table {
 		oid, err := parse(k)
@@ -95,9 +124,7 @@ func (a *Agent) SetTable(table map[string]Value) {
 		entries = append(entries, entry{oid: oid, key: join(oid), val: v})
 	}
 	sort.Slice(entries, func(i, j int) bool { return compare(entries[i].oid, entries[j].oid) < 0 })
-	a.mu.Lock()
-	a.table = entries
-	a.mu.Unlock()
+	return entries
 }
 
 // SetMode sets the misbehaviour.
@@ -124,7 +151,10 @@ func (a *Agent) serve() {
 		}
 		a.requests.Add(1)
 		pkt, err := dec.SnmpDecodePacket(append([]byte(nil), buf[:n]...))
-		if err != nil || pkt.Version != gosnmp.Version2c || pkt.Community != a.Community {
+		if err == nil && strings.HasPrefix(pkt.Community, a.Community+"@") {
+			a.byVLAN.Add(1)
+		}
+		if err != nil || pkt.Version != gosnmp.Version2c || !a.knows(pkt.Community) {
 			continue // wrong community: silence, as real agents do
 		}
 		a.mu.RLock()
@@ -149,8 +179,15 @@ func (a *Agent) serve() {
 	}
 }
 
+func (a *Agent) knows(community string) bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	_, vlan := a.vlans[community]
+	return vlan || community == a.Community
+}
+
 func (a *Agent) answer(req *gosnmp.SnmpPacket, mode Mode) *gosnmp.SnmpPacket {
-	resp := &gosnmp.SnmpPacket{Version: gosnmp.Version2c, Community: a.Community, PDUType: gosnmp.GetResponse,
+	resp := &gosnmp.SnmpPacket{Version: gosnmp.Version2c, Community: req.Community, PDUType: gosnmp.GetResponse,
 		RequestID: req.RequestID}
 	if mode == GenErr {
 		resp.Error, resp.ErrorIndex = gosnmp.GenErr, 1
@@ -159,16 +196,20 @@ func (a *Agent) answer(req *gosnmp.SnmpPacket, mode Mode) *gosnmp.SnmpPacket {
 	}
 	a.mu.RLock()
 	defer a.mu.RUnlock()
+	table := a.table
+	if t, ok := a.vlans[req.Community]; ok {
+		table = t
+	}
 	switch req.PDUType {
 	case gosnmp.GetRequest:
 		for _, v := range req.Variables {
 			oid, _ := parse(v.Name)
-			resp.Variables = append(resp.Variables, a.get(oid))
+			resp.Variables = append(resp.Variables, get(table, oid))
 		}
 	case gosnmp.GetNextRequest:
 		for _, v := range req.Variables {
 			oid, _ := parse(v.Name)
-			resp.Variables = append(resp.Variables, a.next(oid, mode))
+			resp.Variables = append(resp.Variables, next(table, oid, mode))
 		}
 	case gosnmp.GetBulkRequest:
 		// On the wire a GETBULK PDU carries non-repeaters and
@@ -185,7 +226,7 @@ func (a *Agent) answer(req *gosnmp.SnmpPacket, mode Mode) *gosnmp.SnmpPacket {
 		for _, v := range req.Variables {
 			cur, _ := parse(v.Name)
 			for i := 0; i < reps; i++ {
-				pdu := a.next(cur, mode)
+				pdu := next(table, cur, mode)
 				if mode == Oversize && pdu.Type == gosnmp.OctetString {
 					pdu.Value = make([]byte, 60000/reps)
 				}
@@ -200,32 +241,32 @@ func (a *Agent) answer(req *gosnmp.SnmpPacket, mode Mode) *gosnmp.SnmpPacket {
 	return resp
 }
 
-func (a *Agent) get(oid []uint32) gosnmp.SnmpPDU {
-	i := sort.Search(len(a.table), func(i int) bool { return compare(a.table[i].oid, oid) >= 0 })
-	if i < len(a.table) && compare(a.table[i].oid, oid) == 0 {
-		return pdu(a.table[i])
+func get(table []entry, oid []uint32) gosnmp.SnmpPDU {
+	i := sort.Search(len(table), func(i int) bool { return compare(table[i].oid, oid) >= 0 })
+	if i < len(table) && compare(table[i].oid, oid) == 0 {
+		return pdu(table[i])
 	}
 	return gosnmp.SnmpPDU{Name: "." + join(oid), Type: gosnmp.NoSuchObject}
 }
 
-func (a *Agent) next(oid []uint32, mode Mode) gosnmp.SnmpPDU {
+func next(table []entry, oid []uint32, mode Mode) gosnmp.SnmpPDU {
 	switch mode {
 	case Loop:
 		if len(oid) > 0 {
-			i := sort.Search(len(a.table), func(i int) bool { return compare(a.table[i].oid, oid) > 0 })
-			if i < len(a.table) && i > 0 && compare(a.table[i-1].oid, oid) == 0 {
-				return pdu(a.table[i-1])
+			i := sort.Search(len(table), func(i int) bool { return compare(table[i].oid, oid) > 0 })
+			if i < len(table) && i > 0 && compare(table[i-1].oid, oid) == 0 {
+				return pdu(table[i-1])
 			}
 		}
 	case Decrease:
-		i := sort.Search(len(a.table), func(i int) bool { return compare(a.table[i].oid, oid) > 0 })
+		i := sort.Search(len(table), func(i int) bool { return compare(table[i].oid, oid) > 0 })
 		if i >= 2 {
-			return pdu(a.table[i-2])
+			return pdu(table[i-2])
 		}
 	}
-	i := sort.Search(len(a.table), func(i int) bool { return compare(a.table[i].oid, oid) > 0 })
-	if i < len(a.table) {
-		return pdu(a.table[i])
+	i := sort.Search(len(table), func(i int) bool { return compare(table[i].oid, oid) > 0 })
+	if i < len(table) {
+		return pdu(table[i])
 	}
 	return gosnmp.SnmpPDU{Name: "." + join(oid), Type: gosnmp.EndOfMibView}
 }

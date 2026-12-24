@@ -320,6 +320,10 @@ func TestConcurrentReadsDuringWritesSeeConsistentSnapshots(t *testing.T) {
 		}()
 	}
 	time.Sleep(300 * time.Millisecond)
+	// A slow machine gets the time it needs for the writes.
+	for end := time.Now().Add(30 * time.Second); committed.Load() < 10*batch && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
 	close(stop)
 	wg.Wait()
 	close(readErrs)
