@@ -26,7 +26,7 @@ export function trafficRows(lines: number, others: number): { rows: number[]; cu
 // The room below the top line of a 1920 x 1080 screen, in pixels, shared by
 // the traffic and the lists: a cell without its curve, the gap between rows,
 // a list row. The console gives some of it to its top bar.
-const ROOM = 960;
+const ROOM = 944;
 const TOP_BAR = 45;
 const CELL = 58;
 const GAP = 8;
