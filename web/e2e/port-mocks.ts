@@ -205,7 +205,7 @@ export async function mockPorts(ctx: BrowserContext, ping = "192.0.2.45") {
     edges: [], neighbours: [], management_addresses: ["10.10.10.251"], serial: "SYN0000F001", components: [], freshness: null, computed_at: iso(now),
     ping: [{ key: "infra-fw-unit-ping|10.10.10.251", id: "y", job: "infra-fw-unit-ping", category: "lan", group: "firewall_unit", name: "FW-1", address: "10.10.10.251", state: "up", rtt_ms: 0.8, loss: 0, sample_at: iso(now) }],
     ports: unit.map((p) => ({ id: p.port_id, name: p.port, kind: "physical", state: "present", if_index: null, operational: { status: p.status, sampled_at: iso(now), speed_bps: null, errors: null, discards: null, source: "x" }, live: null })),
-    infra: { available: true, resources: { address: "10.10.10.251", name: "FW-1", unit: true, cpu_percent: { value: 6, state: "ok" }, memory_used_fraction: { value: 0.21, state: "ok" }, uptime_seconds: { value: 2.3 * 86400, state: "ok" } }, wan_lines: [] },
+    infra: { available: true, ha_role: "master", resources: { address: "10.10.10.251", name: "FW-1", unit: true, cpu_percent: { value: 6, state: "ok" }, memory_used_fraction: { value: 0.21, state: "ok" }, uptime_seconds: { value: 2.3 * 86400, state: "ok" } }, wan_lines: [] },
   }));
   await on("/ping/history", (r) => {
     const q = new URL(r.request().url()).searchParams;

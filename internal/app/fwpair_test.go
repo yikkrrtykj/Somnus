@@ -261,6 +261,10 @@ func TestFirewallUnitsAreDevicesOfTheirOwn(t *testing.T) {
 		}
 		return n == 3
 	})
+	waitUntil(t, 60*time.Second, "each unit says which one it is", func() bool {
+		v, ok := b.a.Infra.Get(blankWS, true)
+		return ok && v.Snapshot != nil && len(v.Snapshot.HA.Units) == 2 && v.Snapshot.HA.Units[0].Role == "master" && v.Snapshot.HA.Units[1].Role == "backup"
+	})
 	if err := b.a.Topology.RefreshOne(ctx, blankWS); err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +272,7 @@ func TestFirewallUnitsAreDevicesOfTheirOwn(t *testing.T) {
 	if !ok {
 		t.Fatal("no topology")
 	}
-	for addr, want := range map[string][2]string{one: {"FW-1", "SN-A"}, two: {"FW-2", "SN-B"}} {
+	for addr, want := range map[string][3]string{one: {"FW-1", "SN-A", "master"}, two: {"FW-2", "SN-B", "backup"}} {
 		body, ok := p.Inspect(ids[addr], true)
 		var d struct {
 			Node struct {
@@ -281,9 +285,12 @@ func TestFirewallUnitsAreDevicesOfTheirOwn(t *testing.T) {
 			Ping      []struct {
 				Address string `json:"address"`
 			} `json:"ping"`
+			Infra struct {
+				HARole string `json:"ha_role"`
+			} `json:"infra"`
 		}
 		if !ok || json.Unmarshal(body, &d) != nil || d.Node.Name != want[0] || d.Node.HAUnit != want[0] || d.Serial != want[1] || len(d.Ports) != 2 ||
-			len(d.Addresses) != 1 || d.Addresses[0] != addr || len(d.Ping) != 1 || d.Ping[0].Address != addr {
+			len(d.Addresses) != 1 || d.Addresses[0] != addr || len(d.Ping) != 1 || d.Ping[0].Address != addr || d.Infra.HARole != want[2] {
 			t.Errorf("%s: %v %s", addr, ok, body)
 		}
 	}

@@ -147,6 +147,7 @@ test("the page of one firewall of a pair: its own ports, ping, CPU and memory", 
   page.on("request", (r) => /\/metrics\//.test(r.url()) && asked.push(new URL(r.url()).pathname.split("/").pop() ?? ""));
   await page.goto(`/#/device?id=${FW}`);
   await expect(page.getByTestId("device-name")).toHaveText("FW-1");
+  await expect(page.getByTestId("device-role")).toHaveText("主机");
   await expect(page.getByTestId("device-facts")).toContainText("10.10.10.251");
   await expect(page.getByTestId("device-port")).toHaveCount(2);
   await expect(page.getByTestId("device-port").first()).toContainText("312");

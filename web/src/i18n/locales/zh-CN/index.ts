@@ -818,6 +818,7 @@ const zhCN = {
     open: "打开设备页",
     uplink: "上联",
     onMap: "在拓扑中查看",
+    role: { master: "主机", backup: "备机" },
     uplinkTraffic: "上联流量 {{port}}",
     ports: "端口明细",
     portsHint: "异常在前",

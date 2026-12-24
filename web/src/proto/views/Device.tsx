@@ -45,6 +45,8 @@ export function DeviceView({ ws }: { ws?: string }) {
       </div>
     );
   const r = d.infra?.resources;
+  const ha = d.infra?.ha_role;
+  const role = ha === "master" || ha === "backup" ? t(`device.role.${ha}`) : "";
   const up = okValue(r?.uptime_seconds);
   const uplink = p?.ports.filter((x) => x.uplink).sort((a, b) => Number(b.kind === "lag") - Number(a.kind === "lag") || (b.speed_mbps ?? 0) - (a.speed_mbps ?? 0))[0];
   const lines = new Map((d.infra?.wan_lines ?? []).flatMap((l): [string, string][] => (l.port_id ? [[l.port_id, l.name]] : [])));
@@ -54,6 +56,11 @@ export function DeviceView({ ws }: { ws?: string }) {
         <h1 className="text-2xl font-semibold text-slate-50" data-testid="device-name">
           {d.node.name || d.node.id}
         </h1>
+        {role ? (
+          <span className="text-sm font-semibold text-slate-100" data-testid="device-role" data-role={d.infra?.ha_role}>
+            {role}
+          </span>
+        ) : null}
         <StatePill state={pingState(d.node.status)} device />
         <span className="text-sm tabular-nums text-slate-400" data-testid="device-facts">
           {[

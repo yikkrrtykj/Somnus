@@ -818,6 +818,7 @@ const enUS: Messages = {
     open: "Open device page",
     uplink: "Uplink",
     onMap: "Show on the topology",
+    role: { master: "Master", backup: "Backup" },
     uplinkTraffic: "Uplink traffic {{port}}",
     ports: "Port details",
     portsHint: "Trouble first",
