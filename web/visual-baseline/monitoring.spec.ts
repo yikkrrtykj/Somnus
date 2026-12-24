@@ -1,0 +1,60 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { mockPorts, OB } from "../e2e/port-mocks";
+import { PASSWORD, STAGES, applyConfig, applyStage, signIn } from "./harness";
+
+// The port, device, alert and wireless pages with a made-up site, the
+// ranking on the infrastructure page, the search and the Ping form.
+// "Run workflow" with only = "monitoring pages".
+const DIR = join(process.env.VB_OUT ?? "/tmp/monitor-visual-baseline", "shots", "monitoring");
+mkdirSync(DIR, { recursive: true });
+
+test("monitoring pages", async ({ browser }) => {
+  await applyStage(await signIn(), STAGES[0]!);
+  await applyConfig(await signIn(), (c) => {
+    const m = c.monitor as { targets: { job: string; address: string; name: string }[] };
+    m.targets = [...m.targets, ...["OB-01", "OB-02", "Hall-01", "Hall-02", "Media-01"].map((name, i) => ({ job: "infra-dist-ping", address: `198.51.100.${10 + i}`, name }))];
+  });
+  await new Promise((r) => setTimeout(r, 25_000));
+  for (const [size, viewport] of [["1080p", { width: 1920, height: 1080 }], ["desktop", { width: 1440, height: 900 }], ["phone", { width: 390, height: 844 }]] as const) {
+    const ctx = await browser.newContext({ locale: "zh-CN", viewport, deviceScaleFactor: size === "phone" ? 2 : 1, timezoneId: "Asia/Shanghai" });
+    await mockPorts(ctx);
+    const page = await ctx.newPage();
+    const wrong: string[] = [];
+    const shot = async (name: string, route?: string, p: Page = page) => {
+      if (route) await p.goto(route);
+      await p.waitForTimeout(2500);
+      await p.screenshot({ path: join(DIR, `${name}__${size}.png`), fullPage: true });
+      if (!(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))) wrong.push(`${name} ${size}: runs off to the side`);
+    };
+    page.on("pageerror", (e) => wrong.push(`${size}: ${e.message}`));
+    await page.goto("/#/admin");
+    await page.locator('input[name="username"]').fill("admin");
+    await page.locator('input[name="password"]').fill(PASSWORD);
+    await page.getByTestId("login-submit").click();
+    await expect(page.getByTestId("logout").or(page.getByTestId("config-page")).first()).toBeVisible();
+    await shot("infra", "/#/infra");
+    await page.goto("/#/diag?tool=port&q=10.10.30.57");
+    await page.getByTestId("time-w3600").click();
+    await shot("port");
+    await shot("device", `/#/device?id=${OB}`);
+    await shot("alerts", "/#/diag?tool=alerts");
+    await shot("wifi", "/#/diag?tool=wifi");
+    await page.goto("/#/ping?group=custom");
+    if (size !== "phone") {
+      await page.getByTestId("ping-add").click();
+      await page.getByTestId("ping-custom-check").selectOption("tcp");
+      await shot("ping-form");
+      await page.getByTestId("top-search").click();
+      await page.getByTestId("search-q").fill("ob-01");
+      await shot("search");
+      await page.keyboard.press("Escape");
+      const wall = await ctx.newPage();
+      await shot("wall", "/infra?ws=demo", wall);
+      await wall.close();
+    }
+    expect.soft(wrong).toEqual([]);
+    await ctx.close();
+  }
+});

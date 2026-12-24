@@ -486,9 +486,11 @@ const maxRecords = 200
 
 func (p *ports) SiteRecords(ctx context.Context, ws string, from, to time.Time) ([]httpapi.SiteRecord, error) {
 	out := []httpapi.SiteRecord{}
+	// The devices of the first list were there before Somnus was.
 	if err := p.app.Store.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT device_id, name, known_at FROM known_devices WHERE workspace_id=? AND known_at BETWEEN ? AND ? ORDER BY known_at DESC LIMIT ?`,
-			ws, timefmt.Format(from), timefmt.Format(to), maxRecords)
+		rows, err := tx.QueryContext(ctx, `SELECT device_id, name, known_at FROM known_devices WHERE workspace_id=? AND known_at BETWEEN ? AND ?
+			AND known_at > (SELECT min(known_at) FROM known_devices WHERE workspace_id=?) ORDER BY known_at DESC LIMIT ?`,
+			ws, timefmt.Format(from), timefmt.Format(to), ws, maxRecords)
 		if err != nil {
 			return err
 		}

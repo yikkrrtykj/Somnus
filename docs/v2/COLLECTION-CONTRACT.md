@@ -83,6 +83,7 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 
 **交换机负载**：每个 SNMP 请求都由交换机 CPU 处理，发给交换机自身的 Ping 也是，所以不变的内容不重复读。以下记忆按管理地址保存在内存里，身份、启动时间或接口数一变就全部作废：
 - ENTITY 表（含别名映射）：每轮只用一次 GET 核对 `entLastChangeTime` 和机箱序列号，有变化或满 1 h 才整表重读；没读全的不记。传感器表只读类型一列找出光功率传感器，随 ENTITY 一起重读；光功率读数仍每轮读。这两类表每个请求最多 10 行。
+- 温度、风扇、电源（CISCO-ENVMON-MIB）和 PoE（POWER-ETHERNET-MIB，每口功率用 CISCO-POWER-ETHERNET-EXT-MIB）每 10 min 读一次，排在清单采集最后；有哪些部件、名称和告警温度 1 h 重读一次。48 口 PoE 交换机每次约 7 个请求，重读清单那次约 24 个。第一次读到的交换机不读，读不到就不显示。不读传感器大表（CISCO-ENTITY-SENSOR-MIB）里的温度。
 - 桥端口表 5 min 读一次；转发表里出现表中没有的端口时立即重读。只有 BRIDGE-MIB（没有 Q-BRIDGE）或只有 ipNetToMedia（没有 ipNetToPhysical）的设备，1 h 内不再问那张空表。
 - 每张表记住上次行数，最后一个请求只要剩下的行，不读到后面无关的表里。CPU 和内存的抓取（`cisco_resources`）每个请求 5 行。
 - 舞台座位不减：转发表和网口状态每 15 s、ARP 每 20 s 读一次，请求之间不留空。只有座位网口速率和双工改为网口刚接通时读，之后每 60 s 一次。
@@ -224,6 +225,7 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 | --- | --- | --- |
 | ISP Ping 探测 | 1 s | Prometheus `ISP_PING_SCRAPE_INTERVAL` |
 | Infra / Custom Ping 探测 | 2 s | `INFRA_PING_SCRAPE_INTERVAL`、`custom-ping` job |
+| Ping 页添加的 TCP、HTTP 检测 | 2 s | `custom-check` job，序列与 `custom-ping` 同名同标签，按 `custom_id` 区分；延迟是整次检测用时。约 1.3 s 内没有应答算失败；HTTP 不跟跳转，2xx、3xx、401、403 算正常，不校验证书；域名由 V2 解析，走同一套地址限制 |
 | V2 Player Ping 探测 | 2 s | V2 新部署通过 [deploy/v2/prometheus/v2-scrape.env.example](../../deploy/v2/prometheus/v2-scrape.env.example) 显式启用 `PLAYER_PING_SCRAPE_INTERVAL=2s`；**V1 栈（`librenms+grafana/`）继续默认保持 `5s`**；显式 `5s` 配置继续兼容，切换衔接移交 V2.0-E |
 | AP Ping 探测 | 2 s | `infra-ap-ping` job（目标来自 UniFi 控制器） |
 | Ping 计算 / Players 计算 | 1 s | `monitor_refresh_interval` |
