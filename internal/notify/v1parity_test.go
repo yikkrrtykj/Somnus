@@ -145,6 +145,18 @@ func TestCardV1Shapes(t *testing.T) {
 			t.Fatalf("bandwidth card lacks %q: %s", w, over)
 		}
 	}
+	for _, c := range []struct {
+		kind string
+		want []string
+	}{{"firing", []string{`🔴 AP 控制器连接失败`, `📡 控制器：192.0.2.5`, `🔴 状态：DOWN`, `⏳ 断线时间：2 分 0 秒`, `ℹ️ 不影响 AP 工作，AP 掉线另行告警。`}},
+		{"resolved", []string{`🟢 AP 控制器连接恢复`, `📡 控制器：192.0.2.5`, `🟢 状态：UP`, `⏳ 恢复耗时：2 分 0 秒`}}} {
+		got := card(Message{Kind: c.kind, Category: CategoryAPController, Subject: "192.0.2.5", Since: t0, At: t0.Add(2 * time.Minute), Detail: map[string]string{"class": ClassAPController}})
+		for _, w := range c.want {
+			if !strings.Contains(got, w) {
+				t.Fatalf("controller card lacks %q: %s", w, got)
+			}
+		}
+	}
 	if strings.Contains(over+bw, "%") || strings.Contains(over, "阈值") {
 		t.Fatalf("the bandwidth card shows a percentage or the limit: %s", over)
 	}

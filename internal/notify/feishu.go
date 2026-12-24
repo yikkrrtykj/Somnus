@@ -177,10 +177,11 @@ type classCard struct {
 
 var classCards = map[string]map[string]classCard{
 	"zh-CN": {
-		ClassDevice:       {firing: "🔴 设备离线告警", resolved: "🟢 设备上线恢复", icon: "🖥", label: "设备", down: true},
-		ClassISP:          {firing: "🔴 外网 ISP 告警", resolved: "🟢 外网 ISP 恢复", icon: "🌐", label: "ISP", down: true},
-		ClassAP:           {firing: "🔴 AP 掉线告警", resolved: "🟢 AP 上线恢复", icon: "📶", label: "AP", down: true},
-		ClassAPController: {firing: "🔴 AP 控制器告警", resolved: "🟢 AP 控制器恢复", icon: "📡", label: "控制器", down: true},
+		ClassDevice: {firing: "🔴 设备离线告警", resolved: "🟢 设备上线恢复", icon: "🖥", label: "设备", down: true},
+		ClassISP:    {firing: "🔴 外网 ISP 告警", resolved: "🟢 外网 ISP 恢复", icon: "🌐", label: "ISP", down: true},
+		ClassAP:     {firing: "🔴 AP 掉线告警", resolved: "🟢 AP 上线恢复", icon: "📶", label: "AP", down: true},
+		ClassAPController: {firing: "🔴 AP 控制器连接失败", resolved: "🟢 AP 控制器连接恢复", icon: "📡", label: "控制器", down: true,
+			note: "ℹ️ 不影响 AP 工作，AP 掉线另行告警。"},
 		ClassISPBandwidth: {firing: "🟠 外网 ISP 带宽超限", resolved: "🟢 外网 ISP 带宽恢复", icon: "🌐", label: "ISP", rate: true},
 		ClassWANData: {firing: "🔴 外网流量采集中断", resolved: "🟢 外网流量采集恢复", icon: "🌐", label: "ISP",
 			note: "💡 请检查防火墙 SNMP 连接，以及基础配置中的“WAN 口识别关键词”是否匹配当前接口。"},
@@ -192,10 +193,11 @@ var classCards = map[string]map[string]classCard{
 		ClassPortTraffic: {firing: "🟠 接口流量超限", resolved: "🟢 接口流量恢复", icon: "🔌", label: "接口", warn: true, metric: "当前", unit: " Mbps"},
 	},
 	"en-US": {
-		ClassDevice:       {firing: "🔴 Device offline", resolved: "🟢 Device back online", icon: "🖥", label: "Device", down: true},
-		ClassISP:          {firing: "🔴 ISP down", resolved: "🟢 ISP recovered", icon: "🌐", label: "ISP", down: true},
-		ClassAP:           {firing: "🔴 AP offline", resolved: "🟢 AP back online", icon: "📶", label: "AP", down: true},
-		ClassAPController: {firing: "🔴 AP controller unreachable", resolved: "🟢 AP controller recovered", icon: "📡", label: "Controller", down: true},
+		ClassDevice: {firing: "🔴 Device offline", resolved: "🟢 Device back online", icon: "🖥", label: "Device", down: true},
+		ClassISP:    {firing: "🔴 ISP down", resolved: "🟢 ISP recovered", icon: "🌐", label: "ISP", down: true},
+		ClassAP:     {firing: "🔴 AP offline", resolved: "🟢 AP back online", icon: "📶", label: "AP", down: true},
+		ClassAPController: {firing: "🔴 AP controller unreachable", resolved: "🟢 AP controller recovered", icon: "📡", label: "Controller", down: true,
+			note: "ℹ️ The APs keep working. An AP that goes offline has its own alert."},
 		ClassISPBandwidth: {firing: "🟠 ISP bandwidth over limit", resolved: "🟢 ISP bandwidth recovered", icon: "🌐", label: "ISP", rate: true},
 		ClassWANData: {firing: "🔴 WAN traffic data missing", resolved: "🟢 WAN traffic data recovered", icon: "🌐", label: "ISP",
 			note: "💡 Check the firewall SNMP connection and whether the WAN interface keywords in Basics match the current interface."},

@@ -2,6 +2,7 @@ package app
 
 import (
 	"testing"
+	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
@@ -121,6 +122,9 @@ func TestChannelV1TimingAndOverride(t *testing.T) {
 	}
 	agg.Notifications.Feishu.SustainSeconds, agg.Basics.Timezone = 30, "Asia/Tbilisi"
 	ch, _ = channelOf(agg, "ws", nil)
+	if c := ch.Rules.Classes[notify.ClassAPController]; c.Sustain != 2*time.Minute || c.Recover != 10*time.Second {
+		t.Fatalf("the controller waits two minutes whatever the page says: %+v", c)
+	}
 	if ch.Rules.Classes[notify.ClassDevice].Sustain.Seconds() != 30 || ch.Rules.Classes[notify.ClassCPU].Sustain.Seconds() != 300 || ch.Timezone != "Asia/Tbilisi" {
 		t.Fatalf("override must apply to Ping classes only: %+v", ch.Rules.Classes)
 	}

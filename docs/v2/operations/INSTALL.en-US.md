@@ -148,7 +148,7 @@ The player offline grace (default 300 s, 0–3600) is under **Admin → Event an
 
 ## 5. Alerts, Feishu Safety Fencing, and Uncertain Deliveries
 
-- Alert categories remain strictly separated: infrastructure, AP ICMP, and AP controller. A player offline raises no alert and shows on the event screen only.
+- Alert categories remain strictly separated: infrastructure, AP ICMP, and AP controller. The AP controller alerts after two minutes without a connection, whatever the seconds on the page say; an AP that goes down meanwhile is still told by its Ping. A player offline raises no alert and shows on the event screen only.
 - Sustained `sustain` triggers alerts and `recover` clears them; Unknown/Stale never counts as recovery and becomes `withdrawn`.
 - **Bounded concurrency & pre-send fencing**: Deliveries use atomic database lease claiming with crash recovery, bounded workers, pre-send Workspace lifecycle state/generation re-checks (`suppressed_lifecycle`), and SHA-256 webhook target fingerprint verification (`suppressed_target_changed`).
 - **Sending and sending again**: Every card gets a connection of its own, so a change of the Internet line never leaves one on a dead connection. A card that was not sent (no connection, rate limit) is tried for 10 minutes, and a recovery waits for its outage card. One that was sent but not answered (timeout, reset, restart) is sent again: with the Feishu app it carries the same `uuid` and Feishu shows it once within an hour; a custom bot cannot tell, so it is sent at most twice more, may show twice, and becomes `uncertain` when there is still no answer. Test notifications are not sent again.

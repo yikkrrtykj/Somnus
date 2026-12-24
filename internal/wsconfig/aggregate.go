@@ -111,8 +111,9 @@ type Notification struct {
 	// saved (nil: notify.LegacyCategories). A default category missing from
 	// it was added later and is on (notify.EffectiveCategories).
 	KnownCategories []string `json:"known_categories,omitempty"`
-	// SustainSeconds / RecoverSeconds override the Ping and AP controller
-	// alerts (0: V1's per-class timing, notify.DefaultClasses; 10-3600).
+	// SustainSeconds / RecoverSeconds override the Ping alerts (0: V1's
+	// per-class timing, notify.DefaultClasses; 10-3600). RecoverSeconds
+	// counts for the AP controller too, whose alert always waits two minutes.
 	SustainSeconds int `json:"sustain_seconds,omitempty"`
 	RecoverSeconds int `json:"recover_seconds,omitempty"`
 	// Network event rules (device syslog, #231; V1 alerts.syslog_alert_types,

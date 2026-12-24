@@ -338,7 +338,7 @@ const zhCN = {
     category: {
       infra: "设备掉线",
       ap_icmp: "AP 不通",
-      ap_controller: "AP 从控制器掉线",
+      ap_controller: "AP 控制器连接失败",
       isp_bandwidth: "外网带宽跑满",
       wan_data: "外网流量数据中断",
       device_resource: "CPU 和内存过高",

@@ -8,11 +8,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
 )
 
@@ -21,9 +23,14 @@ import (
 type fakeUniFi struct {
 	aps      atomic.Value // []string: name=address, with " off" one that is offline
 	lastSeen atomic.Int64
+	away     atomic.Bool // it restarts: its web server answers, nothing behind it does
 }
 
 func (f *fakeUniFi) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if f.away.Load() {
+		w.WriteHeader(http.StatusBadGateway)
+		return
+	}
 	switch r.URL.Path {
 	case "/api/auth/login":
 		var in struct{ Username, Password string }
@@ -222,4 +229,48 @@ func TestNewAPOnTheAddressOfOneThatIsOff(t *testing.T) {
 	f.aps.Store([]string{"巅峰之夜2=10.0.20.12", "巅峰之夜1=10.0.20.11"})
 	const both = "巅峰之夜2 10.0.20.12 offline=false; 巅峰之夜1 10.0.20.11 offline=false; ping 巅峰之夜2 10.0.20.12; ping 巅峰之夜1 10.0.20.11"
 	waitUntil(t, 30*time.Second, "the second AP is not reported", func() bool { return seen() == both })
+}
+
+// While the controller is away, the APs are judged by Ping alone: one that
+// answers raises nothing, one that stops is down although nobody hears from
+// it. The alert of the controller names its address.
+func TestControllerAwayLeavesTheAPAlerts(t *testing.T) {
+	f, prom := &fakeUniFi{}, &pingAnswers{}
+	f.aps.Store([]string{"AP-左=10.0.20.11", "AP-右=10.0.20.12"})
+	f.lastSeen.Store(time.Now().Unix())
+	srv := httptest.NewTLSServer(f)
+	defer srv.Close()
+	b := newBlankInstall(t, prom.ServeHTTP)
+	b.apply(func(a *wsconfig.Aggregate) {
+		a.Integrations.UniFi = wsconfig.UniFi{Enabled: true, URL: srv.URL, Username: "monitor", Password: json.RawMessage(`{"$secret":{"value":"UNIFI-PASSWORD"}}`)}
+	})
+	host := strings.TrimPrefix(srv.URL, "https://")
+	seen := func() string {
+		var out []string
+		for _, s := range b.a.alertSignals(blankWS, time.Now()) {
+			if s.Class == notify.ClassAP || s.Class == notify.ClassAPController {
+				out = append(out, strings.Replace(s.Subject, host, "controller", 1)+" "+string(s.Status))
+			}
+		}
+		slices.Sort(out)
+		return strings.Join(out, "; ")
+	}
+	wait := func(want string) {
+		t.Helper()
+		got := ""
+		defer func() {
+			if t.Failed() {
+				t.Log(got)
+			}
+		}()
+		waitUntil(t, 40*time.Second, want, func() bool { got = seen(); return got == want })
+	}
+	wait("AP-右 ok; AP-左 ok; controller ok")
+	f.away.Store(true)
+	wait("AP-右 ok; AP-左 ok; controller problem")
+	prom.down.Store("10.0.20.11")
+	wait("AP-右 ok; AP-左 problem; controller problem")
+	f.away.Store(false)
+	f.lastSeen.Store(time.Now().Add(-time.Minute).Unix())
+	wait("AP-右 ok; AP-左 problem; controller ok")
 }

@@ -331,7 +331,8 @@ const detailFolded = "folded_at"
 // ISP_DATA_MISSING_ALERT_SECONDS=120 (recovers when data returns); CPU
 // 300 s / memory 600 s with DEVICE_RESOURCE_RECOVER_SECONDS=120. Devices,
 // ISP, AP and WAN data alert only after the key was seen OK, as in V1.
-// The AP controller (no V1 alert) waits as long. Devices and APs alert
+// The AP controller (no V1 alert) waits two minutes: it restarts for an
+// update in about one, and the APs work on without it. Devices and APs alert
 // sooner than in V1 when the outage is proven; ISP lines jitter, so those
 // wait.
 func DefaultClasses() map[string]ClassRule {
@@ -339,7 +340,7 @@ func DefaultClasses() map[string]ClassRule {
 		ClassDevice:       {Sustain: 10 * time.Second, Proven: true, Recover: 0, RequireSeenOK: true},
 		ClassISP:          {Sustain: 10 * time.Second, Recover: 10 * time.Second, RequireSeenOK: true},
 		ClassAP:           {Sustain: 10 * time.Second, Proven: true, Recover: 10 * time.Second, RequireSeenOK: true},
-		ClassAPController: {Sustain: 10 * time.Second, Recover: 10 * time.Second, RequireSeenOK: true},
+		ClassAPController: {Sustain: 2 * time.Minute, Recover: 10 * time.Second, RequireSeenOK: true},
 		ClassISPBandwidth: {Sustain: 10 * time.Second, Recover: 30 * time.Second},
 		ClassWANData:      {Sustain: 120 * time.Second, Recover: 0, RequireSeenOK: true},
 		ClassCPU:          {Sustain: 300 * time.Second, Recover: 120 * time.Second},

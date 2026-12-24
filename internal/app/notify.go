@@ -133,10 +133,11 @@ func channelOf(agg wsconfig.Aggregate, ws string, sealer wsconfig.Sealer) (notif
 		Classes: notify.DefaultClasses(), Enabled: map[string]bool{}}
 	// The Workspace's sustain / recover override the reachability alerts
 	// (Ping and controller); bandwidth, WAN data and resources keep V1's
-	// own windows.
+	// own windows. The controller always waits its two minutes: a restart
+	// for an update is no outage.
 	for _, c := range notify.PingClasses {
 		cr := rules.Classes[c]
-		if f.SustainSeconds > 0 {
+		if f.SustainSeconds > 0 && c != notify.ClassAPController {
 			cr.Sustain, cr.Proven = time.Duration(f.SustainSeconds)*time.Second, false
 		}
 		if f.RecoverSeconds > 0 {
@@ -223,7 +224,7 @@ func (a *App) alertSignals(ws string, now time.Time) []notify.Signal {
 					st = notify.StatusProblem
 				}
 				out = append(out, notify.Signal{Key: "ap_controller", Category: notify.CategoryAPController, Class: notify.ClassAPController,
-					Subject: "AP controller", Status: st, Detail: map[string]string{"scrape": v.Snapshot.Wireless.Controller.Scrape}})
+					Subject: a.controllerName(ws), Status: st, Detail: map[string]string{"scrape": v.Snapshot.Wireless.Controller.Scrape}})
 			}
 			lines := map[string]string{}
 			for _, s := range out {
@@ -281,6 +282,16 @@ func pingSignals(v *ping.View, now time.Time) []notify.Signal {
 			Proven: st == notify.StatusProblem && r.ConsecutiveFailures >= notify.ProvenLosses})
 	}
 	return out
+}
+
+// controllerName is the address of the AP controller, as the cards show it.
+func (a *App) controllerName(ws string) string {
+	if a.UniFi != nil {
+		if r, ok := a.UniFi.Get(ws); ok && r.Controller != "" {
+			return r.Controller
+		}
+	}
+	return "UniFi"
 }
 
 // apMACs are the MACs of the APs that are pinged, by address.

@@ -338,7 +338,7 @@ const enUS: Messages = {
     category: {
       infra: "Device down",
       ap_icmp: "AP without an answer",
-      ap_controller: "AP lost by the controller",
+      ap_controller: "AP controller unreachable",
       isp_bandwidth: "WAN line full",
       wan_data: "No WAN traffic data",
       device_resource: "High CPU or memory",
