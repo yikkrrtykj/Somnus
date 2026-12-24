@@ -191,6 +191,10 @@ type entry struct {
 	// first: the next occurrence is the prompt first one; the one after it
 	// takes the task's own phase, so tasks do not keep running in a burst.
 	first bool
+	// home is an instant of the task's own phase. An occurrence that a
+	// Resume or a backoff moved does not take the phase with it: switches
+	// that come back together would be read in the same second ever after.
+	home time.Time
 	// resumed is the last accepted Resume; until eager, failures retry
 	// after resumeRetry instead of backing off.
 	resumed, eager time.Time
@@ -505,12 +509,15 @@ func (s *Scheduler) loop() {
 		for len(s.queue) > 0 && !s.queue[0].next.After(now) {
 			e := s.queue[0]
 			due := e.next
-			step := e.task.Period
 			if e.first {
 				e.first = false
-				step = max(stagger(e.task.Key, step), s.cfg.FirstRunWithin)
+				e.home = due.Add(max(stagger(e.task.Key, e.task.Period), s.cfg.FirstRunWithin))
+				e.next = advance(e.home, now, e.task.Period)
+			} else {
+				// On its phase, but not twice within half a period.
+				e.next = advance(e.home, due.Add(e.task.Period/2), e.task.Period)
+				e.next = advance(e.next, now, e.task.Period)
 			}
-			e.next = advance(due.Add(step), now, e.task.Period)
 			heap.Fix(&s.queue, 0)
 			switch {
 			case e.queued || e.running:
