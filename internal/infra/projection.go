@@ -634,9 +634,6 @@ func summarize(cfg Config, s *Snapshot, inv Inventory, f Fetched, b Bindings) Su
 					vu = clampValid(vu, u.At.Add(apInfoAge))
 				}
 			}
-			if ls := parseStamp(s.Wireless.Targets.LastSuccess); !ls.IsZero() {
-				vu = clampValid(vu, ls.Add(APTargetMaxStale))
-			}
 			if s.Wireless.State == "scope_conflict" {
 				vu = clampValid(vu, t)
 			}

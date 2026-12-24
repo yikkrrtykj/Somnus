@@ -233,7 +233,8 @@ func TestNewAPOnTheAddressOfOneThatIsOff(t *testing.T) {
 
 // While the controller is away, the APs are judged by Ping alone: one that
 // answers raises nothing, one that stops is down although nobody hears from
-// it. The alert of the controller names its address.
+// it. The alert of the controller names its address. APs that were taken away or
+// have another address since are not down once it is back.
 func TestControllerAwayLeavesTheAPAlerts(t *testing.T) {
 	f, prom := &fakeUniFi{}, &pingAnswers{}
 	f.aps.Store([]string{"AP-左=10.0.20.11", "AP-右=10.0.20.12"})
@@ -270,7 +271,17 @@ func TestControllerAwayLeavesTheAPAlerts(t *testing.T) {
 	wait("AP-右 ok; AP-左 ok; controller problem")
 	prom.down.Store("10.0.20.11")
 	wait("AP-右 ok; AP-左 problem; controller problem")
+	// Back again, it lists one AP with another address and the other not at
+	// all: neither is down.
+	prom.down.Store("10.0.20.12")
+	f.aps.Store([]string{"AP-左=10.0.20.31"})
+	f.lastSeen.Store(time.Now().Unix())
 	f.away.Store(false)
-	f.lastSeen.Store(time.Now().Add(-time.Minute).Unix())
-	wait("AP-右 ok; AP-左 problem; controller ok")
+	wait("AP-左 ok; controller ok")
+	for range 30 {
+		if got := seen(); got != "AP-左 ok; controller ok" {
+			t.Fatal(got)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
