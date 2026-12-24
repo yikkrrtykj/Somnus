@@ -79,7 +79,7 @@ func parseSeatAlias(alias string) (team, seat int, ok bool) {
 }
 
 func (e *Engine) runARP(ctx context.Context, info sched.RunInfo, ws string, t Target) sched.Outcome {
-	s, err := e.session(ctx, t)
+	s, err := e.session(ctx, ws, t)
 	if err != nil {
 		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
 	}
@@ -325,7 +325,7 @@ func (e *Engine) runSeatFDB(ctx context.Context, info sched.RunInfo, ws string, 
 	if len(idx) == 0 {
 		return sched.Outcome{Status: sched.StatusOK}
 	}
-	s, err := e.session(ctx, t)
+	s, err := e.session(ctx, ws, t)
 	if err != nil {
 		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
 	}

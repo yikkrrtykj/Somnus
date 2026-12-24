@@ -38,7 +38,13 @@ func TestSeatARPRestsWhenAddressesAreKnown(t *testing.T) {
 			t.Fatalf("%s: %+v, want a read: %v", what, out, reads)
 		}
 	}
+	if d := r.engine.spacing(ctx, key); d != 0 {
+		t.Fatalf("a new switch is read with rests of %s", d)
+	}
 	r.inventoryOnce(t, tg)
+	if d := r.engine.spacing(ctx, key); d != maxSpacing {
+		t.Fatalf("a known switch is read with rests of %s", d)
+	}
 	_ = r.engine.runSeatFDB(ctx, sched.RunInfo{}, "ws-a", tg)
 	lane("first", true)
 	lane("nobody new at a seat", false)

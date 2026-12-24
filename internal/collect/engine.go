@@ -376,17 +376,29 @@ func (e *Engine) tasks(w Workspace) []sched.Task {
 // resting must not make a healthy switch look slow.
 const maxSpacing = 2500 * time.Millisecond
 
-func (e *Engine) session(ctx context.Context, t Target) (*snmp.Session, error) {
+func (e *Engine) session(ctx context.Context, ws string, t Target) (*snmp.Session, error) {
 	s, err := snmp.Dial(ctx, netip.AddrPortFrom(t.Address, t.Port), t.Credential, e.d.Limits)
 	if err != nil {
 		return nil, err
 	}
-	spacing := maxSpacing
-	if end, ok := ctx.Deadline(); ok {
-		spacing = min(spacing, time.Until(end)/6)
-	}
-	s.Space(spacing)
+	s.Space(e.spacing(ctx, ws+"|"+t.Address.String()))
 	return s, nil
+}
+
+// spacing is how long a run may rest between its requests. A switch whose
+// inventory was not read yet is read without rests: its arrival is reported
+// once its name is known.
+func (e *Engine) spacing(ctx context.Context, key string) time.Duration {
+	e.mu.Lock()
+	_, read := e.submitted[key]
+	e.mu.Unlock()
+	if !read {
+		return 0
+	}
+	if end, ok := ctx.Deadline(); ok {
+		return min(maxSpacing, time.Until(end)/6)
+	}
+	return maxSpacing
 }
 
 // memo is what earlier runs read from a target and later ones need not
@@ -506,7 +518,7 @@ func (e *Engine) seedEpoch(ctx context.Context, ws, address string) {
 }
 
 func (e *Engine) runInventory(ctx context.Context, info sched.RunInfo, ws string, t Target, caps map[string]bool) sched.Outcome {
-	s, err := e.session(ctx, t)
+	s, err := e.session(ctx, ws, t)
 	if err != nil {
 		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
 	}
@@ -729,7 +741,7 @@ func (e *Engine) submitNeighbor(ctx context.Context, ws, device string, t Target
 }
 
 func (e *Engine) runFDB(ctx context.Context, info sched.RunInfo, ws string, t Target) sched.Outcome {
-	s, err := e.session(ctx, t)
+	s, err := e.session(ctx, ws, t)
 	if err != nil {
 		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
 	}
@@ -1007,7 +1019,7 @@ func (e *Engine) PortStates(ctx context.Context, ws string, addr netip.Addr) (ma
 	if target == nil {
 		return nil, errors.New("device is not in the applied collection plan")
 	}
-	s, err := e.session(ctx, *target)
+	s, err := e.session(ctx, ws, *target)
 	if err != nil {
 		return nil, err
 	}
