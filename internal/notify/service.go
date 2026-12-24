@@ -64,10 +64,10 @@ type LifecycleInfo struct {
 
 // Service evaluates signals and delivers notifications.
 //
-// Delivery guarantee: HTTP webhook calls to Feishu are NOT strictly
-// exactly-once under transport timeout/ambiguous response or post-send
-// persistence crash windows; uncertain rows fail closed to state='uncertain'
-// instead of automatically resending.
+// Delivery guarantee: a card is rather shown twice than lost. One whose
+// answer never came (timeout, reset, restart while it was sent) is sent
+// again: Feishu drops the second one of an app, a custom bot shows it, so
+// there it is sent at most maxRepeats more times and then stays 'uncertain'.
 type Service struct {
 	Store *storage.Store
 	// Transport posts cards; in shadow mode or when NotificationsDisabled is
@@ -127,13 +127,15 @@ type Service struct {
 	seen      map[string]map[string]bool
 	seenSaved time.Time
 	stats     Stats
-	// sends: the active Workspaces whose channel is on (Tick only).
+	// sends: the active Workspaces whose channel is on (assess only).
 	sends map[string]bool
-	// outageDone: the outage each Workspace already reported (Tick only).
+	// outageDone: the outage each Workspace already reported (deliver only).
 	outageDone map[string]time.Time
-	// arrivals: the new devices each Workspace waits to report (Tick only).
+	// arrivals: the new devices each Workspace waits to report (assess only).
 	arrivals map[string]*arrivals
-	// burstUntil: when the hold of each Workspace and card kind ends (Tick
+	// repeats counts the sends without an answer of each card on its way.
+	repeats map[string]int
+	// burstUntil: when the hold of each Workspace and card kind ends (assess
 	// only).
 	burstUntil map[string]time.Time
 }
@@ -190,7 +192,7 @@ func (s *Service) defaults() resolvedConfig {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.MaxAttempts <= 0 {
-		s.MaxAttempts = 5
+		s.MaxAttempts = 30 // MaxAge ends them first
 	}
 	if s.RetryBase <= 0 {
 		s.RetryBase = 2 * time.Second
@@ -232,32 +234,77 @@ func (s *Service) Stats() Stats {
 	return s.stats
 }
 
-// RecoverInFlight moves any stale state='sending' deliveries left by an
-// earlier worker (crash/restart) to state='uncertain' so they are never
-// automatically re-sent without operator inspection. Cards of a retired
-// category that still wait are dropped.
+const (
+	// maxRepeats bounds how often a card of a custom bot is sent again
+	// although an earlier send may have arrived.
+	maxRepeats = 2
+	// maxRetryWait bounds the growing wait between two attempts.
+	maxRetryWait = 30 * time.Second
+)
+
+// retryWait is the wait after the n-th attempt.
+func retryWait(base time.Duration, n int) time.Duration {
+	for ; n > 1 && base < maxRetryWait; n-- {
+		base *= 2
+	}
+	return min(base, maxRetryWait)
+}
+
+// again reports whether a card whose send had no answer is sent once more.
+func (s *Service) again(d due, ep Endpoint) bool {
+	if d.kind == "test" {
+		return false // the person who asked sees the result and can ask again
+	}
+	if ep.once() {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.repeats == nil {
+		s.repeats = map[string]int{}
+	}
+	s.repeats[d.id]++
+	return s.repeats[d.id] <= maxRepeats
+}
+
+// interrupted settles the deliveries that match where and were being sent
+// when their worker went away: they are sent again while they are young
+// enough, else (and test cards) they are uncertain.
+func (s *Service) interrupted(ctx context.Context, tx *sql.Tx, cfg resolvedConfig, now time.Time, code, where string, args ...any) (uncertain, all int64, err error) {
+	const free = `, attempts=attempts+1, last_error=coalesce(nullif(last_error, ''), ?), claimed_by=NULL, claimed_at=NULL, lease_until=NULL, updated_at=?
+		WHERE state='sending' AND `
+	at := timefmt.Format(now)
+	res, err := tx.ExecContext(ctx, `UPDATE notification_deliveries SET state='pending', next_attempt_at=?`+free+where+` AND kind <> 'test' AND created_at > ? AND attempts+1 < ?`,
+		append(append([]any{at, code, at}, args...), timefmt.Format(now.Add(-cfg.maxAge)), cfg.maxAttempts)...)
+	if err != nil {
+		return 0, 0, err
+	}
+	again, _ := res.RowsAffected()
+	if res, err = tx.ExecContext(ctx, `UPDATE notification_deliveries SET state='uncertain', next_attempt_at=NULL`+free+where, append([]any{code, at}, args...)...); err != nil {
+		return 0, 0, err
+	}
+	uncertain, _ = res.RowsAffected()
+	return uncertain, uncertain + again, nil
+}
+
+// RecoverInFlight settles the deliveries an earlier worker (crash/restart)
+// was sending (interrupted) and returns how many there were. Cards of a
+// retired category that still wait are dropped.
 func (s *Service) RecoverInFlight(ctx context.Context, now time.Time) (int64, error) {
 	if now.IsZero() {
 		now = time.Now()
 	}
 	cfg := s.defaults()
-	var recovered int64
-	err := s.Store.Write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE notification_deliveries
-			SET state=?, next_attempt_at=NULL,
-				last_error=coalesce(nullif(last_error, ''), 'interrupted_in_flight'),
-				claimed_by=NULL, claimed_at=NULL, lease_until=NULL, updated_at=?
-			WHERE state=? AND (claimed_by IS NULL OR claimed_by <> ?)`,
-			DeliveryUncertain, timefmt.Format(now), DeliverySending, cfg.workerID)
-		if err != nil {
+	var recovered, uncertain int64
+	err := s.Store.Write(ctx, func(tx *sql.Tx) (err error) {
+		if uncertain, recovered, err = s.interrupted(ctx, tx, cfg, now, "interrupted_in_flight", `(claimed_by IS NULL OR claimed_by <> ?)`, cfg.workerID); err != nil {
 			return err
 		}
-		recovered, _ = res.RowsAffected()
 		return dropRetired(ctx, tx, now)
 	})
 	if err == nil && recovered > 0 {
 		s.mu.Lock()
-		s.stats.Uncertain += recovered
+		s.stats.Uncertain += uncertain
 		s.stats.LastError = "interrupted_in_flight"
 		s.mu.Unlock()
 	}
@@ -275,17 +322,33 @@ func dropRetired(ctx context.Context, tx *sql.Tx, now time.Time) error {
 	return err
 }
 
-// Run evaluates and dispatches every interval until ctx ends.
+// Run evaluates every interval until ctx ends, and delivers beside it: while
+// Feishu does not answer, the alerts go on being evaluated in time.
 func (s *Service) Run(ctx context.Context, interval time.Duration, onErr func(error)) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
+	report := func(err error) {
+		if err != nil && ctx.Err() == nil && onErr != nil {
+			onErr(err)
+		}
+	}
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	one := make(chan struct{}, 1)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if err := s.Tick(ctx, time.Now()); err != nil && ctx.Err() == nil && onErr != nil {
-				onErr(err)
+			scopes, err := s.assess(ctx, time.Now())
+			report(err)
+			select {
+			case one <- struct{}{}:
+				wg.Go(func() {
+					defer func() { <-one }()
+					report(s.deliver(ctx, scopes, time.Now()))
+				})
+			default: // the last round is still sending
 			}
 		}
 	}
@@ -293,10 +356,16 @@ func (s *Service) Run(ctx context.Context, interval time.Duration, onErr func(er
 
 // Tick evaluates every Workspace, then delivers due notifications.
 func (s *Service) Tick(ctx context.Context, now time.Time) error {
+	scopes, err := s.assess(ctx, now)
+	return errors.Join(err, s.deliver(ctx, scopes, now))
+}
+
+// assess evaluates every Workspace and lists them.
+func (s *Service) assess(ctx context.Context, now time.Time) ([]Scope, error) {
 	s.defaults()
 	scopes, err := s.Scopes(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var errs []error
 	s.sends = map[string]bool{}
@@ -316,6 +385,22 @@ func (s *Service) Tick(ctx context.Context, now time.Time) error {
 		}
 	}
 	s.Internet.use(len(s.sends) > 0 && s.Sending() == "on")
+	// The seen keys are stored while the internet is down too: a restart
+	// during an outage still knows which devices were up.
+	if err := s.keepSeen(now); err != nil {
+		errs = append(errs, fmt.Errorf("seen devices not stored: %w", err))
+	}
+	return scopes, errors.Join(errs...)
+}
+
+// deliver reports the finished outages of the Internet and sends the due
+// cards. Only one runs at a time. Without scopes (they could not be read)
+// there is nobody to report to, and it waits.
+func (s *Service) deliver(ctx context.Context, scopes []Scope, now time.Time) error {
+	if scopes == nil {
+		return nil
+	}
+	var errs []error
 	offline, finished := s.Internet.hold()
 	// A Workspace whose report cannot be written yet keeps its cards of the
 	// outage and is tried again at the next tick; the others go on.
@@ -342,11 +427,6 @@ func (s *Service) Tick(ctx context.Context, now time.Time) error {
 	}
 	if done > 0 {
 		s.Internet.reported(finished[done-1].To)
-	}
-	// The seen keys are stored while the internet is down too: a restart
-	// during an outage still knows which devices were up.
-	if err := s.keepSeen(now); err != nil {
-		errs = append(errs, fmt.Errorf("seen devices not stored: %w", err))
 	}
 	if offline {
 		return errors.Join(errs...)
@@ -405,7 +485,7 @@ func (s *Service) Evaluate(ctx context.Context, sc Scope, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	sigs = s.gateSeen(sc.ID, prev, sigs, ch.Rules, now)
+	sigs = withLineState(prev, s.gateSeen(sc.ID, prev, withMovedAPs(prev, sigs), ch.Rules, now))
 	next, trans := Step(prev, sigs, ch.Rules, now)
 	changed := changedStates(prev, next)
 	if len(changed) == 0 && len(trans) == 0 {
@@ -588,16 +668,10 @@ func (s *Service) claimDue(ctx context.Context, cfg resolvedConfig, now time.Tim
 	var claimed []due
 	var expired int64
 	err = s.Store.Write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE notification_deliveries
-			SET state=?, next_attempt_at=NULL,
-				last_error=coalesce(nullif(last_error, ''), 'lease_expired'),
-				claimed_by=NULL, claimed_at=NULL, lease_until=NULL, updated_at=?
-			WHERE state=? AND lease_until IS NOT NULL AND lease_until <= ?`,
-			DeliveryUncertain, nowStr, DeliverySending, nowStr)
+		expired, _, err = s.interrupted(ctx, tx, cfg, now, "lease_expired", `lease_until IS NOT NULL AND lease_until <= ?`, nowStr)
 		if err != nil {
 			return err
 		}
-		expired, _ = res.RowsAffected()
 		if err := s.mergeBursts(ctx, tx, now); err != nil {
 			return err
 		}
@@ -778,7 +852,9 @@ func (s *Service) deliverClaimed(ctx context.Context, cfg resolvedConfig, d due,
 		msg := d.msg
 		msg.Mentions, msg.Language, msg.EventName, msg.Timezone = ch.Mentions, ch.Language, ch.EventName, ch.Timezone
 		sendCtx, cancel := context.WithTimeout(ctx, cfg.sendTimeout)
-		perr := s.Transport.Post(sendCtx, ch.Endpoint, ch.SignSecret, Card(msg))
+		ep := ch.Endpoint
+		ep.id = d.id
+		perr := s.Transport.Post(sendCtx, ep, ch.SignSecret, Card(msg))
 		cancel()
 		attempts++
 		var de *DeliveryError
@@ -788,11 +864,11 @@ func (s *Service) deliverClaimed(ctx context.Context, cfg resolvedConfig, d due,
 		case errors.As(perr, &de):
 			code = de.Code
 			switch {
-			case de.Uncertain:
+			case de.Uncertain && !s.again(d, ep):
 				state = DeliveryUncertain
-			case de.Retry && attempts < cfg.maxAttempts && now.Sub(d.created) < cfg.maxAge:
+			case (de.Retry || de.Uncertain) && attempts < cfg.maxAttempts && now.Sub(d.created) < cfg.maxAge:
 				state = DeliveryPending
-				next = timefmt.Format(now.Add(cfg.retryBase << (attempts - 1)))
+				next = timefmt.Format(now.Add(retryWait(cfg.retryBase, attempts)))
 			default:
 				state = DeliveryFailed
 			}
@@ -843,6 +919,9 @@ func (s *Service) deliverClaimed(ctx context.Context, cfg resolvedConfig, d due,
 	}
 
 	s.mu.Lock()
+	if state != DeliveryPending {
+		delete(s.repeats, d.id)
+	}
 	switch {
 	case state == DeliverySent:
 		s.stats.Sent++

@@ -25,7 +25,7 @@ type appSender struct {
 // the old one behind.
 const appSenderMax = 64
 
-func (s *appSender) post(ctx context.Context, app notify.App, card map[string]any) error {
+func (s *appSender) post(ctx context.Context, app notify.App, id string, card map[string]any) error {
 	s.mu.Lock()
 	if s.api == nil || len(s.api) > appSenderMax {
 		s.api, s.chats = map[notify.App]feishubot.API{}, map[notify.App]string{}
@@ -45,7 +45,7 @@ func (s *appSender) post(ctx context.Context, app notify.App, card map[string]an
 		s.chats[app] = chat
 		s.mu.Unlock()
 	}
-	err := api.Send(ctx, chat, card)
+	err := api.Send(ctx, chat, id, card)
 	if err == nil {
 		return nil
 	}
@@ -63,10 +63,11 @@ const (
 	feishuNotInChat = 230002
 	feishuBadToken  = 99991663
 	feishuNoToken   = 99991668
+	feishuSending   = 230049 // "the message is being sent"
 )
 
 // feishuBusy are Feishu's codes for "slow down": the card was not posted.
-var feishuBusy = map[int]bool{99991400: true, 11232: true, 230020: true, 9499: true}
+var feishuBusy = map[int]bool{99991400: true, 11232: true, 230020: true, 9499: true, feishuSending: true}
 
 // appDeliveryError classifies a failed call as notify.HTTPSender does. Only
 // the last call posts the card: whatever fails before it (the token, the
@@ -86,7 +87,7 @@ func appDeliveryError(err error) error {
 		if !errors.As(notify.ClassifyTransport(fe.Cause), &de) {
 			return &notify.DeliveryError{Code: "error"}
 		}
-		if !posting {
+		if !posting || fe.Unsent {
 			return &notify.DeliveryError{Code: de.Code, Retry: true}
 		}
 		return de

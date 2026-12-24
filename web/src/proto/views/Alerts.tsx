@@ -40,12 +40,12 @@ function useWords() {
   const about = (e: AlertEvent): string => {
     const d = e.detail ?? {};
     const unit = e.category === "port_traffic" ? " Mbps" : "%";
-    const value = d.value && Number.isFinite(Number(d.value)) ? `${d.value}${unit}` : "";
+    const value = d.rate ? d.rate : d.value && Number.isFinite(Number(d.value)) ? `${d.value}${unit}` : "";
     return [
       d.description ?? "",
       d.direction === "in" || d.direction === "out" ? (e.category === "port_traffic" ? t(d.direction === "in" ? "proto.infra.rx" : "proto.infra.tx") : t(d.direction === "in" ? "proto.wall.downlink" : "proto.wall.uplink")) : "",
       value,
-      d.threshold ? t("alerts.limit", { value: `${d.threshold}${unit}` }) : "",
+      d.threshold && !d.rate ? t("alerts.limit", { value: `${d.threshold}${unit}` }) : "",
       e.category === "network" && d.port ? shortPort(d.port) : "",
       d.reason ?? "",
       d.downstream && d.downstream !== "0" ? t("alerts.downstream", { n: d.downstream }) : "",

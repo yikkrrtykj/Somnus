@@ -13,11 +13,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -55,7 +57,9 @@ type API interface {
 	Chats(ctx context.Context) ([]Chat, error)
 	Messages(ctx context.Context, chatID string) ([]Message, error)
 	Reply(ctx context.Context, messageID string, card map[string]any) error
-	Send(ctx context.Context, chatID string, card map[string]any) error
+	// Send posts card to a group. Feishu posts requests with the same id
+	// (up to 50 characters) once within an hour.
+	Send(ctx context.Context, chatID, id string, card map[string]any) error
 }
 
 // Chat is a group the app is in.
@@ -74,6 +78,8 @@ type Error struct {
 	// Cause is the transport error when there was no answer. It may name
 	// the address, so it is for errors.As only and never printed.
 	Cause error
+	// Unsent: the request never left this host.
+	Unsent bool
 }
 
 func (e *Error) Unwrap() error { return e.Cause }
@@ -90,8 +96,11 @@ type Client struct {
 	base      string
 	appID     string
 	appSecret string
-	http      *http.Client
-	now       func() time.Time
+	// http reads; post sends each request over a connection of its own: one
+	// kept open is dead once the site changes over to another Internet
+	// line, and what is sent on it is lost.
+	http, post *http.Client
+	now        func() time.Time
 
 	mu      sync.Mutex
 	token   string
@@ -111,11 +120,14 @@ func New(lark bool, appID, appSecret string, timeout time.Duration) *Client {
 }
 
 func newClient(base, appID, appSecret string, timeout time.Duration) *Client {
-	tr := http.DefaultTransport.(*http.Transport).Clone()
-	tr.MaxResponseHeaderBytes = 16 << 10
-	return &Client{base: base, appID: appID, appSecret: strings.TrimSpace(appSecret), now: time.Now,
-		http: &http.Client{Timeout: timeout, Transport: tr,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	client := func(reuse bool) *http.Client {
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.MaxResponseHeaderBytes = 16 << 10
+		tr.DisableKeepAlives = !reuse
+		return &http.Client{Timeout: timeout, Transport: tr,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	}
+	return &Client{base: base, appID: appID, appSecret: strings.TrimSpace(appSecret), now: time.Now, http: client(true), post: client(false)}
 }
 
 type envelope struct {
@@ -151,9 +163,17 @@ func (c *Client) call(ctx context.Context, op, method, path string, body any, au
 		}
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
-	resp, err := c.http.Do(req)
+	hc := c.http
+	if method == http.MethodPost {
+		hc = c.post
+	}
+	var sent atomic.Bool
+	req = req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { sent.Store(true) }}))
+	resp, err := hc.Do(req)
 	if err != nil {
-		return env, &Error{Op: op, Msg: "request failed", Cause: err}
+		// The next read starts on a new connection.
+		hc.CloseIdleConnections()
+		return env, &Error{Op: op, Msg: "request failed", Cause: err, Unsent: !sent.Load()}
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, MaxResponse+1))
@@ -274,7 +294,7 @@ func (c *Client) Reply(ctx context.Context, messageID string, card map[string]an
 }
 
 // Send posts an interactive card to the group chatID (oc_ id).
-func (c *Client) Send(ctx context.Context, chatID string, card map[string]any) error {
+func (c *Client) Send(ctx context.Context, chatID, id string, card map[string]any) error {
 	if !IsChatID(chatID) {
 		return &Error{Op: "send", Msg: "invalid chat id"}
 	}
@@ -282,8 +302,11 @@ func (c *Client) Send(ctx context.Context, chatID string, card map[string]any) e
 	if err != nil {
 		return err
 	}
-	_, err = c.call(ctx, "send", http.MethodPost, "/open-apis/im/v1/messages?receive_id_type=chat_id",
-		map[string]string{"receive_id": chatID, "msg_type": "interactive", "content": string(content)}, true)
+	body := map[string]string{"receive_id": chatID, "msg_type": "interactive", "content": string(content)}
+	if id != "" {
+		body["uuid"] = id
+	}
+	_, err = c.call(ctx, "send", http.MethodPost, "/open-apis/im/v1/messages?receive_id_type=chat_id", body, true)
 	return err
 }
 

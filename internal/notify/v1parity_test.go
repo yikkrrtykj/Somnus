@@ -132,11 +132,21 @@ func TestCardV1Shapes(t *testing.T) {
 		}
 	}
 	bw := card(Message{Kind: "resolved", Category: CategoryISPBandwidth, Subject: "电信", Since: t0, At: t0.Add(2 * time.Hour), Timezone: "UTC",
-		Detail: map[string]string{"class": ClassISPBandwidth, "direction": "in", "value": "40.0", "threshold": "90"}})
-	for _, w := range []string{`🟢 外网 ISP 带宽恢复`, `📶 方向：下载`, `⏳ 持续：2 小时 0 分`} {
+		Detail: map[string]string{"class": ClassISPBandwidth, "direction": "in", "value": "40.0", "rate": "40.0 Mbps", "threshold": "90"}})
+	for _, w := range []string{`🟢 外网 ISP 带宽恢复`, `📶 方向：下载`, `🟢 状态：已恢复`, `📈 当前：40.0 Mbps`, `⏳ 恢复耗时：2 小时 0 分`} {
 		if !strings.Contains(bw, w) {
 			t.Fatalf("bandwidth card lacks %q: %s", w, bw)
 		}
+	}
+	over := card(Message{Kind: "firing", Category: CategoryISPBandwidth, Subject: "电信", Since: t0, At: at, Timezone: "UTC",
+		Detail: map[string]string{"class": ClassISPBandwidth, "direction": "in", "value": "131.2", "rate": "131.2 Mbps", "threshold": "90"}})
+	for _, w := range []string{`🟠 外网 ISP 带宽超限`, `🟠 状态：带宽超限`, `📈 当前：131.2 Mbps`, `⏳ 持续时间：13 秒`, `"orange"`} {
+		if !strings.Contains(over, w) {
+			t.Fatalf("bandwidth card lacks %q: %s", w, over)
+		}
+	}
+	if strings.Contains(over+bw, "%") || strings.Contains(over, "阈值") {
+		t.Fatalf("the bandwidth card shows a percentage or the limit: %s", over)
 	}
 	if strings.Contains(bw, "告警阈值") || strings.Contains(card(Message{Kind: "resolved", Category: CategoryInfra, Subject: "x", Since: t0, At: at,
 		Detail: map[string]string{"downstream": "2"}}), "下游") {

@@ -163,24 +163,94 @@ type Signal struct {
 	// in a row were lost), so classes that take its word do not wait out
 	// their Sustain.
 	Proven bool
+	// Line is the alert key of the Internet line whose traffic this is: no
+	// traffic on a line that is down is no recovery (withLineState).
+	Line string
 	// Detail is shown in the notification (bounded by the caller).
 	Detail map[string]string
 }
 
-// withLatestValue carries a trusted OK sample's metric value (DetailValue)
-// into an open alert's detail, so a recovery card shows the value at
-// recovery instead of the last problem value. Every other key (threshold,
+// withLatestValue carries a trusted OK sample's metric values (DetailValue,
+// DetailRate) into an open alert's detail, so a recovery card shows the value
+// at recovery instead of the last problem value. Every other key (threshold,
 // direction, address, downstream list) stays as the problem left it.
 func withLatestValue(d, sample map[string]string) map[string]string {
-	v, ok := sample[DetailValue]
-	if !ok || v == "" || d[DetailValue] == v {
-		return d
+	out := d
+	for _, key := range []string{DetailValue, DetailRate} {
+		v := sample[key]
+		if v == "" || out[key] == v {
+			continue
+		}
+		next := make(map[string]string, len(out)+1)
+		for k, x := range out {
+			next[k] = x
+		}
+		next[key] = v
+		out = next
 	}
-	out := make(map[string]string, len(d)+1)
-	for k, x := range d {
-		out[k] = x
+	return out
+}
+
+// withMovedAPs adds a signal for the open alert of each AP that came back
+// with another address: the alert is about its old one, which nobody pings
+// any more, so without it the recovery would never be told.
+func withMovedAPs(prev map[string]State, sigs []Signal) []Signal {
+	var gone []State
+	for _, st := range prev {
+		if st.Phase != PhasePending && st.Detail[DetailClass] == ClassAP && st.Detail[DetailMAC] != "" {
+			gone = append(gone, st)
+		}
 	}
-	out[DetailValue] = v
+	if len(gone) == 0 {
+		return sigs
+	}
+	out := slices.Clone(sigs)
+	for _, st := range gone {
+		if slices.ContainsFunc(sigs, func(s Signal) bool { return s.Key == st.Key }) {
+			continue
+		}
+		if i := slices.IndexFunc(sigs, func(s Signal) bool { return s.Class == ClassAP && s.Detail[DetailMAC] == st.Detail[DetailMAC] }); i >= 0 {
+			moved := sigs[i]
+			moved.Key, moved.Suppressed = st.Key, false
+			out = append(out, moved)
+		}
+	}
+	return out
+}
+
+// withLineState judges the traffic of an Internet line by the line itself.
+// While its alert is open, the bandwidth alert ends without a card: the group
+// knows that the line is down, and traffic over the limit once it is back is
+// a new alert. Before that (its pings only just fail) the traffic that went
+// away does not count as a recovery.
+func withLineState(prev map[string]State, sigs []Signal) []Signal {
+	failing := map[string]bool{}
+	for _, sig := range sigs {
+		if sig.Class == ClassISP && sig.Status == StatusProblem {
+			failing[sig.Key] = true
+		}
+	}
+	var out []Signal
+	for i, sig := range sigs {
+		if sig.Line == "" {
+			continue
+		}
+		st := sig.Status
+		if p := prev[sig.Line].Phase; p == PhaseFiring || p == PhaseRecovering {
+			st = StatusVoid
+		} else if failing[sig.Line] && st == StatusOK {
+			st = StatusUnknown
+		}
+		if st != sig.Status {
+			if out == nil {
+				out = slices.Clone(sigs)
+			}
+			out[i].Status = st
+		}
+	}
+	if out == nil {
+		return sigs
+	}
 	return out
 }
 

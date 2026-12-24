@@ -42,7 +42,7 @@ func (f *botAPI) Reply(_ context.Context, id string, card map[string]any) error 
 	return nil
 }
 
-func (f *botAPI) Send(_ context.Context, chat string, card map[string]any) error {
+func (f *botAPI) Send(_ context.Context, chat, _ string, card map[string]any) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	title := card["header"].(map[string]any)["title"].(map[string]any)["content"].(string)

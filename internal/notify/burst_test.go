@@ -108,6 +108,7 @@ func TestBurstCardRetriedAndFailed(t *testing.T) {
 		want  string
 	}{{"sent at the second try", 1, "sent"}, {"never sent", 50, "failed"}} {
 		h := burstHarness(t)
+		h.svc.MaxAttempts = 5
 		for range c.fails {
 			h.rec.fail = append(h.rec.fail, &DeliveryError{Code: "dns", Retry: true})
 		}

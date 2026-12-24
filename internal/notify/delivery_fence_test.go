@@ -79,7 +79,7 @@ func TestTargetFingerprintFenceSuppressesChangedWebhook(t *testing.T) {
 	}
 }
 
-func TestPostSendDBFailureAndRecoverInFlightNeverResend(t *testing.T) {
+func TestPostSendDBFailureAndRecoverInFlight(t *testing.T) {
 	h := newHarness(t, false)
 	h.svc.WorkerID = "worker-a"
 	h.svc.LeaseDuration = 30 * time.Second
@@ -112,7 +112,8 @@ func TestPostSendDBFailureAndRecoverInFlightNeverResend(t *testing.T) {
 		t.Fatalf("re-sent while lease active: %d", len(h.rec.posts))
 	}
 
-	// Simulate process restart with new WorkerID -> RecoverInFlight marks it uncertain.
+	// Simulate process restart with new WorkerID -> RecoverInFlight has it sent
+	// again: the group rather sees it twice than never.
 	restarted := &Service{Store: h.svc.Store, Transport: h.rec, WorkerID: "worker-b", Scopes: h.svc.Scopes, Channel: h.svc.Channel}
 	recovered, err := restarted.RecoverInFlight(context.Background(), at.Add(12*time.Second))
 	if err != nil || recovered != 1 {
@@ -121,11 +122,11 @@ func TestPostSendDBFailureAndRecoverInFlightNeverResend(t *testing.T) {
 	if err := restarted.Dispatch(context.Background(), at.Add(15*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if len(h.rec.posts) != 1 || h.count(t, `SELECT count(*) FROM notification_deliveries WHERE state='uncertain' AND last_error='interrupted_in_flight'`) != 1 {
+	if len(h.rec.posts) != 2 || h.count(t, `SELECT count(*) FROM notification_deliveries WHERE state='sent' AND attempts=2`) != 1 {
 		t.Fatalf("unexpected state after RecoverInFlight: posts=%d", len(h.rec.posts))
 	}
 
-	// Also verify lease expiry path directly on another sending row.
+	// One that is over ten minutes old is not: nobody waits for it any more.
 	if err := h.svc.Store.Write(context.Background(), func(tx *sql.Tx) error {
 		_, err := tx.Exec(`UPDATE notification_deliveries SET state='sending', claimed_by='worker-c', lease_until=?`,
 			"2026-12-08T10:02:00.000000000Z")
@@ -136,8 +137,8 @@ func TestPostSendDBFailureAndRecoverInFlightNeverResend(t *testing.T) {
 	if err := restarted.Dispatch(context.Background(), at.Add(10*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if len(h.rec.posts) != 1 || h.count(t, `SELECT count(*) FROM notification_deliveries WHERE state='uncertain'`) != 1 {
-		t.Fatalf("lease expiry failed to settle uncertain without resending")
+	if len(h.rec.posts) != 2 || h.count(t, `SELECT count(*) FROM notification_deliveries WHERE state='uncertain'`) != 1 {
+		t.Fatalf("lease expiry failed to settle uncertain")
 	}
 }
 
