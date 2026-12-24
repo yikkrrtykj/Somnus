@@ -1,0 +1,90 @@
+package snmp
+
+import (
+	"sync"
+	"time"
+)
+
+// Memo keeps what one agent reported and does not change between two
+// reads, so that a periodic read does not walk it again: every request is
+// answered by the switch's CPU, which also answers the pings sent to the
+// switch. It belongs to one agent address and holds only while the agent
+// keeps its identity, boot and interface count (settle).
+//
+//   - The ENTITY tables are walked again when entLastChangeTime moved, a
+//     chassis answers with another serial or the walk is older than memoHold.
+//   - The sensor list (which entities are dBm sensors, their scale and
+//     precision) follows the ENTITY walk; the readings are always read.
+//   - The bridge port table is walked again after bridgeHold, and at once
+//     when a forwarding entry names a port it does not have.
+//   - An agent that answered BRIDGE-MIB but not Q-BRIDGE, or ipNetToMedia
+//     but not ipNetToPhysical, is not asked for the empty table again until
+//     memoHold passed.
+//   - How many rows each table had, so the last request of a walk asks for
+//     no more than that.
+//
+// A nil *Memo remembers nothing: every read walks everything.
+type Memo struct {
+	mu sync.Mutex
+	remembered
+}
+
+type remembered struct {
+	system System
+	boot   time.Time
+
+	entity struct {
+		at      time.Time
+		change  uint64
+		rows    []EntityRow
+		section Section
+		aliases []EntityAlias
+		alias   string
+	}
+	sensors struct {
+		at   time.Time
+		std  bool // ENTITY-SENSOR-MIB instead of the Cisco MIB
+		list []sensorMeta
+		// unread: dBm sensors whose scale or precision was not answered.
+		unread int
+	}
+	bridge struct {
+		at    time.Time
+		ports map[int]int
+	}
+	noQBridge, noPhysicalARP time.Time
+	// sizes is how many rows each walked subtree had (Session.ask).
+	sizes map[string]int
+}
+
+const (
+	memoHold   = time.Hour
+	bridgeHold = 5 * time.Minute
+	// memoBootSkew is how far the boot time computed from two sysUpTime
+	// readings may differ within one boot (clock drift, a slow answer).
+	memoBootSkew = time.Minute
+)
+
+type sensorMeta struct{ entity, scale, precision int }
+
+// settle forgets everything unless r continues the boot, identity and
+// interface count the memory was read from.
+func (m *Memo) settle(r *Report) {
+	boot := r.SystemAt.Add(-time.Duration(r.System.UptimeTicks) * 10 * time.Millisecond)
+	was, now := m.system, r.System
+	skew := boot.Sub(m.boot).Abs()
+	was.UptimeTicks, now.UptimeTicks = 0, 0
+	if was != now || skew > memoBootSkew {
+		m.remembered = remembered{}
+	}
+	if m.sizes == nil {
+		m.sizes = map[string]int{}
+	}
+	m.system, m.boot = now, boot
+}
+
+// held reports whether something read at t is still remembered.
+func held(t, now time.Time, hold time.Duration) bool {
+	age := now.Sub(t)
+	return !t.IsZero() && age >= 0 && age < hold
+}

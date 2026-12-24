@@ -124,6 +124,9 @@ type Dashboard struct {
 	Statistics *Statistics `json:"statistics"`
 	Summary    Summary     `json:"summary"`
 	Warnings   []string    `json:"warnings"`
+	// config is the configuration this read got from the switch, for the
+	// next ones; nil when it was not read.
+	config *configRead
 }
 
 // Summary totals the pools (V1 summary).
@@ -222,6 +225,31 @@ type cisco struct {
 	cfg  Config
 	dial Dialer
 	step time.Duration
+	// known is the configuration read last (Service.configRead); nil: read
+	// it from the switch.
+	known *configRead
+}
+
+// configRead is one answer to CiscoConfigCommand and the pools it was read
+// with.
+type configRead struct {
+	text, pools string
+	at          time.Time
+}
+
+// configHold is how long the exclusions and SVI addresses are used before
+// "show running-config" is asked for again: they change when somebody
+// configures the switch, while the pools are read every few minutes. A new
+// or changed pool, and a refresh asked for on the page, read it at once.
+const configHold = 30 * time.Minute
+
+// poolKey names the pools and their ranges.
+func poolKey(pools []Pool) string {
+	var b strings.Builder
+	for _, p := range pools {
+		b.WriteString(p.Name + "|" + p.Subnet + "|" + p.Range + "\n")
+	}
+	return b.String()
 }
 
 func (c cisco) open(ctx context.Context) (*cliSession, error) {
@@ -237,7 +265,8 @@ func (c cisco) open(ctx context.Context) (*cliSession, error) {
 
 // CiscoConfigCommand reads the DHCP exclusions and the SVI addresses in one
 // pass: "show running-config" makes IOS build the whole configuration, which
-// is CPU-heavy on the switch, so it is requested once per dashboard read.
+// is CPU-heavy on the switch, so it is requested once per dashboard read,
+// and only when the last answer is older than configHold.
 const CiscoConfigCommand = "show running-config | include ^ip dhcp excluded-address|^interface |^ ip address"
 
 func (c cisco) Dashboard(ctx context.Context) (Dashboard, error) {
@@ -256,7 +285,8 @@ func (c cisco) Dashboard(ctx context.Context) (Dashboard, error) {
 	if unsupported.MatchString(poolOut) {
 		return Dashboard{}, fail(ErrUnsupported, "show ip dhcp pool")
 	}
-	d := Dashboard{Kind: c.cfg.Kind, Warnings: []string{}}
+	d := Dashboard{Kind: c.cfg.Kind, Warnings: []string{}, Pools: ParseCiscoPools(poolOut)}
+	pools := poolKey(d.Pools)
 	optional := map[string]string{}
 	failed := false
 	for _, kv := range [][2]string{{"conflicts", "show ip dhcp conflict"}, {"statistics", "show ip dhcp server statistics"},
@@ -266,6 +296,10 @@ func (c cisco) Dashboard(ctx context.Context) (Dashboard, error) {
 		// only costs its own column. The session is out of step after a
 		// failure, so the remaining commands are not sent.
 		var out string
+		if kv[1] == CiscoConfigCommand && c.known != nil && c.known.pools == pools {
+			optional[kv[0]] = c.known.text
+			continue
+		}
 		if !failed {
 			out, err = s.command(kv[1])
 			if failed = err != nil; failed && errors.Is(ctx.Err(), context.Canceled) {
@@ -279,8 +313,10 @@ func (c cisco) Dashboard(ctx context.Context) (Dashboard, error) {
 			d.Warnings, out = append(d.Warnings, "unsupported:"+kv[1]), ""
 		}
 		optional[kv[0]] = out
+		if kv[1] == CiscoConfigCommand && out != "" {
+			d.config = &configRead{text: out, pools: pools}
+		}
 	}
-	d.Pools = ParseCiscoPools(poolOut)
 	d.Conflicts = ParseCiscoConflicts(optional["conflicts"])
 	missing := func(cmd string) bool {
 		return slices.Contains(d.Warnings, "unsupported:"+cmd) || slices.Contains(d.Warnings, "failed:"+cmd)

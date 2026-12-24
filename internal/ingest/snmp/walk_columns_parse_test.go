@@ -210,7 +210,7 @@ func TestColumnWiseParseMatchesTableParse(t *testing.T) {
 			lens := []int{6, 7, 5, 8, 1}
 			ct := randomColumns(r, oidDot1qTpFdbPort, oidDot1qTpFdbStatus, lens, intValue(0, 1, 2, 3, 4, 9), intValue(1, 2, 3, 3, 3, 5))
 			var got, want Report
-			gb := parseFDB(ct, qbridge, bridge, &got)
+			gb, _ := parseFDB(ct, qbridge, bridge, &got)
 			wb := tableFDB(tableOf(ct), qbridge, bridge, &want)
 			if gb != wb || !reflect.DeepEqual(got, want) {
 				t.Fatalf("seed %d qbridge %v: bad %d vs %d\n got %+v\nwant %+v", seed, qbridge, gb, wb, got, want)

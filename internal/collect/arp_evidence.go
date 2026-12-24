@@ -55,6 +55,8 @@ type seatDevicePorts struct {
 	bootEpoch   string
 	updatedAt   time.Time
 	ports       []DeviceSeatPort
+	// linksAt is the last read of the ports' speed and duplex.
+	linksAt time.Time
 }
 
 // seatAliasRe is V1 TEAM_RE (generate-player-targets.py): "team X-Y" anywhere
@@ -77,11 +79,15 @@ func parseSeatAlias(alias string) (team, seat int, ok bool) {
 }
 
 func (e *Engine) runARP(ctx context.Context, info sched.RunInfo, ws string, t Target) sched.Outcome {
-	s, err := e.session(ctx, t)
+	s, err := e.session(ctx, ws, t)
+	return e.readARP(ctx, info, ws, t, s, err)
+}
+
+func (e *Engine) readARP(ctx context.Context, info sched.RunInfo, ws string, t Target, s *snmp.Session, err error) sched.Outcome {
 	if err != nil {
 		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
 	}
-	r := snmp.Collector{MaxARPRows: e.d.MaxARPRows}.Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapARP: true})
+	r := snmp.Collector{MaxARPRows: e.d.MaxARPRows, Memo: e.memo(ws, t)}.Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapARP: true})
 	_ = s.Close()
 	e.hook("network_done")
 	out := outcomeOf(r)
@@ -237,15 +243,17 @@ func (e *Engine) updateSeatPorts(ctx context.Context, ws, address string, r snmp
 		})
 	}
 	e.mu.Lock()
+	var linksAt time.Time
 	if old, ok := e.seatPorts[ws+"|"+address]; ok && old.deviceID == attr.DeviceID && old.bootEpoch == attr.Epoch {
 		keepSeatLinks(found, old.ports)
+		linksAt = old.linksAt
 	}
 	if len(found) == 0 {
 		delete(e.seatPorts, ws+"|"+address)
 	} else {
 		e.seatPorts[ws+"|"+address] = seatDevicePorts{
 			ws: ws, address: address, deviceID: attr.DeviceID, bootEpoch: attr.Epoch,
-			updatedAt: r.Finished, ports: found,
+			updatedAt: r.Finished, ports: found, linksAt: linksAt,
 		}
 	}
 	e.mu.Unlock()
@@ -316,16 +324,18 @@ func (e *Engine) runSeatFDB(ctx context.Context, info sched.RunInfo, ws string, 
 	if len(idx) == 0 {
 		return sched.Outcome{Status: sched.StatusOK}
 	}
-	s, err := e.session(ctx, t)
+	s, err := e.seatSession(ctx, t)
 	if err != nil {
 		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
 	}
-	r := snmp.Collector{MaxFDBRows: e.d.MaxFDBRows}.Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapFDB: true})
+	r := snmp.Collector{MaxFDBRows: e.d.MaxFDBRows, Memo: e.memo(ws, t)}.Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapFDB: true})
 	var oper map[int]int
 	var links map[int]seatLink
 	if r.SystemOK {
 		oper = seatOperStatus(ctx, s, idx)
-		links = seatLinks(ctx, s, idx, oper)
+		if e.seatLinksDue(ws, address, oper, time.Now()) {
+			links = seatLinks(ctx, s, idx, oper)
+		}
 	}
 	u := s.Usage()
 	_ = s.Close()
@@ -349,7 +359,8 @@ func (e *Engine) runSeatARP(ctx context.Context, info sched.RunInfo, ws string, 
 	if !e.hasSeatPorts(ws) {
 		return sched.Outcome{Status: sched.StatusOK}
 	}
-	return e.runARP(ctx, info, ws, t)
+	s, err := e.seatSession(ctx, t)
+	return e.readARP(ctx, info, ws, t, s, err)
 }
 
 func (e *Engine) seatIfIndexes(ws, address string) []int {
@@ -410,6 +421,28 @@ var (
 type seatLink struct {
 	speedMbps  int
 	halfDuplex bool
+}
+
+// seatLinksEvery is how often the speed and duplex of seat ports that
+// stayed up are read again: they only change when the port comes up anew,
+// which a read every SeatFDBPeriod can miss.
+const seatLinksEvery = time.Minute
+
+// seatLinksDue reports whether to read what the seat ports negotiated: a
+// port came up, one that is up has no speed yet, or seatLinksEvery passed.
+func (e *Engine) seatLinksDue(ws, address string, oper map[int]int, now time.Time) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	sp := e.seatPorts[ws+"|"+address]
+	if now.Sub(sp.linksAt) >= seatLinksEvery {
+		return true
+	}
+	for _, p := range sp.ports {
+		if oper[p.IfIndex] == 1 && (p.OperStatus != 1 || p.SpeedMbps == 0) {
+			return true
+		}
+	}
+	return false
 }
 
 // seatLinks GETs the speed and duplex of the seat ports that are up (a
@@ -486,5 +519,8 @@ func (e *Engine) updateSeatOper(ws, address string, attr snmp.FDBAttribution, op
 		}
 	}
 	sp.ports = ports
+	if links != nil {
+		sp.linksAt = time.Now()
+	}
 	e.seatPorts[ws+"|"+address] = sp
 }

@@ -336,6 +336,36 @@ type Session struct {
 	conn *countingConn
 	lim  Limits
 	reps uint32
+	// took is how long the last answer took; spare is what is left of the
+	// time the session may rest between requests (Space).
+	took, spare time.Duration
+	// sizes is how many rows each walked subtree had last time (Memo).
+	sizes map[string]int
+}
+
+const (
+	minRest = 5 * time.Millisecond
+	maxRest = 100 * time.Millisecond
+)
+
+// Space spreads the session's requests: before each one it rests about as
+// long as the switch worked on the last, so a walk of many requests never
+// keeps the switch's CPU busy without a break. All rests together stay
+// below total; they get shorter as it is used up.
+func (s *Session) Space(total time.Duration) { s.spare = total }
+
+func (s *Session) rest(ctx context.Context) {
+	d := min(max(s.took, minRest), maxRest, s.spare/8)
+	if s.took == 0 || d <= 0 {
+		return
+	}
+	s.spare -= d
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+	case <-ctx.Done():
+	}
 }
 
 // Dial opens a session (UDP: no packet is sent until the first request).
@@ -358,6 +388,18 @@ func Dial(ctx context.Context, target netip.AddrPort, cred Credentials, lim Limi
 	cc := &countingConn{Conn: g.Conn}
 	g.Conn = cc
 	return &Session{g: g, conn: cc, lim: lim, reps: lim.MaxRepetitions}, nil
+}
+
+// gentle asks for fewer rows per request until the returned function runs.
+func (s *Session) gentle() (restore func()) {
+	was := s.reps
+	s.reps = min(was, heavyRepetitions)
+	low := s.reps
+	return func() {
+		if s.reps == low { // a tooBig answer lowered it for good
+			s.reps = was
+		}
+	}
 }
 
 // Close releases the socket.
@@ -389,11 +431,14 @@ func (s *Session) send(ctx context.Context, fn func() (*gosnmp.SnmpPacket, error
 	if err := s.budget(); err != nil {
 		return nil, err
 	}
+	s.rest(ctx)
 	if ctx.Err() != nil {
 		return nil, classify(ctx, ctx.Err())
 	}
 	s.g.Context = ctx
+	sent := time.Now()
 	pkt, err := fn()
+	s.took = time.Since(sent)
 	if err != nil {
 		return nil, classify(ctx, err)
 	}
@@ -452,6 +497,18 @@ type WalkResult struct {
 	Err    *Error
 }
 
+// ask is how many rows the next request of a walk asks for: what is still
+// missing from the size known from the last walk, and a little more. A
+// GETBULK that runs past the end of a small table makes the switch look up
+// rows of whatever table comes next, only for them to be thrown away.
+func (s *Session) ask(root string, have int) uint32 {
+	size, known := s.sizes[root]
+	if left := size + 1 + size/16 - have; known && left > 0 {
+		return min(s.reps, uint32(left))
+	}
+	return s.reps
+}
+
 // Walk reads the subtree under root with GETBULK. It stops at the end of
 // the subtree; a non-increasing OID (looping or out-of-order agent) fails
 // the walk instead of looping. maxRows <= 0 uses the session limit.
@@ -459,6 +516,18 @@ func (s *Session) Walk(ctx context.Context, root OID, maxRows int) WalkResult {
 	if maxRows <= 0 || maxRows > s.lim.MaxRowsPerWalk {
 		maxRows = s.lim.MaxRowsPerWalk
 	}
+	subtree := root.String()
+	res := s.walk(ctx, root, subtree, maxRows)
+	if s.sizes != nil {
+		delete(s.sizes, subtree)
+		if res.Status == WalkComplete || res.Status == WalkEmpty {
+			s.sizes[subtree] = len(res.Rows)
+		}
+	}
+	return res
+}
+
+func (s *Session) walk(ctx context.Context, root OID, subtree string, maxRows int) WalkResult {
 	var res WalkResult
 	cursor := root
 	for step := 0; ; step++ {
@@ -467,7 +536,7 @@ func (s *Session) Walk(ctx context.Context, root OID, maxRows int) WalkResult {
 			return res
 		}
 		name := "." + cursor.String()
-		reps := s.reps
+		reps := s.ask(subtree, len(res.Rows))
 		pkt, err := s.send(ctx, func() (*gosnmp.SnmpPacket, error) { return s.g.GetBulk([]string{name}, 0, reps) })
 		if err != nil {
 			res.Status, res.Err = WalkFailed, classify(ctx, err)

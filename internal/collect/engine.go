@@ -96,6 +96,7 @@ type Engine struct {
 	portOper       map[string]devicePortOper           // ws|address -> port states of the last IF-MIB read
 	stacks         map[string]StackStatus              // ws|address -> latest StackWise read
 	optics         map[string]OpticsStatus             // ws|address -> latest optical power read
+	memos          map[string]*snmp.Memo               // ws|address -> what need not be read again
 	fdbLast        map[string]*fdbPorts                // ws|address -> last forwarding table (MAC flaps)
 	fdbStreaks     map[string]map[fdbMacKey]*fdbStreak // ws|address -> MAC -> consecutive moves
 	flapMACs       int                                 // streaks held, all switches (MaxFlapMACs)
@@ -161,6 +162,7 @@ func NewEngine(d Deps) *Engine {
 	}
 	return &Engine{d: d, credKey: key, active: map[string]Workspace{}, plan: PlanStatus{State: "none"}, submitted: map[string]obsMemo{},
 		linkMemo: map[string]linkMemo{}, seatPorts: map[string]seatDevicePorts{}, portOper: map[string]devicePortOper{}, stacks: map[string]StackStatus{}, optics: map[string]OpticsStatus{},
+		memos:   map[string]*snmp.Memo{},
 		fdbLast: map[string]*fdbPorts{}, fdbStreaks: map[string]map[fdbMacKey]*fdbStreak{}, ifNames: map[string]map[int]string{}, counters: map[string]int64{}, gaps: map[string]int64{},
 		verdicts: map[string]int64{}, qualities: map[string]int64{}, dispositions: map[string]int64{}}
 }
@@ -282,6 +284,7 @@ func (e *Engine) forgetTargetLocked(ws, address string) {
 	delete(e.portOper, key)
 	delete(e.stacks, key)
 	delete(e.optics, key)
+	delete(e.memos, key)
 	e.d.Epochs.Forget(key)
 	e.d.FDB.Forget(ws, address)
 	e.d.ARP.Forget(ws, address)
@@ -366,8 +369,54 @@ func (e *Engine) tasks(w Workspace) []sched.Task {
 	return out
 }
 
-func (e *Engine) session(ctx context.Context, t Target) (*snmp.Session, error) {
+// maxSpacing bounds the rests between the requests of one run. It stays
+// well inside the scheduler's slot hold (10 s, or half a shorter deadline):
+// resting must not make a healthy switch look slow.
+const maxSpacing = 2500 * time.Millisecond
+
+// session opens a session that rests between its requests (spacing).
+func (e *Engine) session(ctx context.Context, ws string, t Target) (*snmp.Session, error) {
+	s, err := e.seatSession(ctx, t)
+	if err == nil {
+		s.Space(e.spacing(ctx, ws+"|"+t.Address.String()))
+	}
+	return s, err
+}
+
+// seatSession is one of a seat lane: the stage shows what it reads, so it
+// takes no rests.
+func (e *Engine) seatSession(ctx context.Context, t Target) (*snmp.Session, error) {
 	return snmp.Dial(ctx, netip.AddrPortFrom(t.Address, t.Port), t.Credential, e.d.Limits)
+}
+
+// spacing is how long a run may rest between its requests. A switch whose
+// inventory was not read yet is read without rests: its arrival is reported
+// once its name is known.
+func (e *Engine) spacing(ctx context.Context, key string) time.Duration {
+	e.mu.Lock()
+	_, read := e.submitted[key]
+	e.mu.Unlock()
+	if !read {
+		return 0
+	}
+	if end, ok := ctx.Deadline(); ok {
+		return min(maxSpacing, time.Until(end)/6)
+	}
+	return maxSpacing
+}
+
+// memo is what earlier runs read from a target and later ones need not
+// read again. The scheduler runs one task of a target at a time.
+func (e *Engine) memo(ws string, t Target) *snmp.Memo {
+	key := ws + "|" + t.Address.String()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	m := e.memos[key]
+	if m == nil {
+		m = &snmp.Memo{}
+		e.memos[key] = m
+	}
+	return m
 }
 
 func outcomeOf(r snmp.Report) sched.Outcome {
@@ -473,11 +522,11 @@ func (e *Engine) seedEpoch(ctx context.Context, ws, address string) {
 }
 
 func (e *Engine) runInventory(ctx context.Context, info sched.RunInfo, ws string, t Target, caps map[string]bool) sched.Outcome {
-	s, err := e.session(ctx, t)
+	s, err := e.session(ctx, ws, t)
 	if err != nil {
 		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
 	}
-	r := snmp.Collector{MaxNeighbors: e.d.MaxNeighbors}.Collect(ctx, s, caps)
+	r := snmp.Collector{MaxNeighbors: e.d.MaxNeighbors, Memo: e.memo(ws, t)}.Collect(ctx, s, caps)
 	_ = s.Close()
 	e.hook("network_done")
 	out := outcomeOf(r)
@@ -696,11 +745,11 @@ func (e *Engine) submitNeighbor(ctx context.Context, ws, device string, t Target
 }
 
 func (e *Engine) runFDB(ctx context.Context, info sched.RunInfo, ws string, t Target) sched.Outcome {
-	s, err := e.session(ctx, t)
+	s, err := e.session(ctx, ws, t)
 	if err != nil {
 		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
 	}
-	r := snmp.Collector{MaxFDBRows: e.d.MaxFDBRows}.Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapFDB: true})
+	r := snmp.Collector{MaxFDBRows: e.d.MaxFDBRows, Memo: e.memo(ws, t)}.Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapFDB: true})
 	_ = s.Close()
 	e.hook("network_done")
 	out := outcomeOf(r)
@@ -974,7 +1023,7 @@ func (e *Engine) PortStates(ctx context.Context, ws string, addr netip.Addr) (ma
 	if target == nil {
 		return nil, errors.New("device is not in the applied collection plan")
 	}
-	s, err := e.session(ctx, *target)
+	s, err := e.session(ctx, ws, *target)
 	if err != nil {
 		return nil, err
 	}
