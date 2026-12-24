@@ -159,6 +159,7 @@ export async function mockPorts(ctx: BrowserContext, ping = "192.0.2.45") {
   }));
   await on("/port-limits", json({ limits: [{ ...state(12), in_mbps: null, out_mbps: 150, updated_at: iso(now - 4000) }, { ...uplink, in_mbps: 8000, out_mbps: 8000, updated_at: iso(now - 90000) }] }));
   await on("/alert-history", json(history(now)));
+  await on("/alerts", json({ events: history(now).events.filter((e) => !e.resolved_at), status: { shadow_mode: false, sending: "on", stats: { sent: 6, failed: 0, suppressed: 0, fired: 4, resolved: 2 } } }));
   await on("/alert-mutes", json({ mutes: [{ id: "am-1", scope: "category", value: "ap_icmp", label: "", reason: "布场", created_at: iso(now - 1200), until: iso(now + 2400) }] }));
   await on("/access-points", json(accessPoints(now)));
   await on("/wireless-devices", json(wireless()));
