@@ -9,6 +9,8 @@ import type { BrowserContext, Route } from "@playwright/test";
 export const OB = "dev_0b0b0b0b0b0b0b0b0b0b0b01";
 const CORE = "dev_c0c0c0c0c0c0c0c0c0c0c001";
 export const PC_PORT = "port_ob01_12";
+// One unit of a firewall pair, on its own address.
+export const FW = "dev_f1f1f1f1f1f1f1f1f1f1f101";
 const iso = (s: number) => new Date(s * 1000).toISOString();
 const wave = (x: number, period: number, seed: number) => 0.5 + 0.35 * Math.sin((x / period) * 2 * Math.PI + seed) + 0.15 * Math.sin((x / period) * 7 + seed * 3);
 
@@ -52,6 +54,11 @@ function metrics(url: URL, now: number) {
   if (name === "switch_memory") {
     series.used = () => 612e6;
     series.free = () => 880e6;
+  }
+  if (name === "firewall_unit_cpu") series.cpu = (t) => 5 + 3 * wave(t, 1500, 1);
+  if (name === "firewall_unit_memory") {
+    series.used = () => 3.4e6;
+    series.total = () => 16e6;
   }
   if (name === "switch_port_history") {
     const own = port === PC_PORT;
@@ -169,7 +176,7 @@ export async function mockPorts(ctx: BrowserContext, ping = "192.0.2.45") {
     return json({ kind: /^[\d.]+$/.test(q) ? "ip" : "port", stays: [], ports, more: false, ...(ports.length ? {} : { reason: /^[\d.]+$/.test(q) ? "no_address" : "no_match" }), since: iso(now - 86400 * 2) })(r);
   });
   await on("/ports/[^/]+/history", json({ port: state(12), stays: [stay(12, now)], more: false, events, limit: { port_id: PC_PORT, in_mbps: null, out_mbps: 150, updated_at: iso(now - 4000) } }));
-  await on("/metrics/switch_(port_history|cpu|memory)", (r) => json(metrics(new URL(r.request().url()), now))(r));
+  await on("/metrics/(switch_(port_history|cpu|memory)|firewall_unit_(cpu|memory))", (r) => json(metrics(new URL(r.request().url()), now))(r));
   await on(`/switches/${OB}/ports`, json({
     ports: [...rows, { ...uplink, kind: "physical", errors: 0, discards: 0, here: [], here_more: 0, limited: false }],
     events,
@@ -189,6 +196,16 @@ export async function mockPorts(ctx: BrowserContext, ping = "192.0.2.45") {
     ping: [{ key: `infra-dist-ping|${ping}`, id: "x", job: "infra-dist-ping", category: "lan", group: "distribution", name: "OB-01", address: "10.10.10.31", state: "up", rtt_ms: 2.1, loss: 0, sample_at: iso(now) }],
     ports: rows.map((p) => ({ id: p.port_id, name: p.port, kind: "physical", state: "present", if_index: null, operational: { status: p.status, sampled_at: iso(now), speed_bps: null, errors: null, discards: null, source: "x" }, live: { status: p.status, sampled_at: iso(now), in_bps: p.in_bps, out_bps: p.out_bps, in_errors_per_s: 0, out_errors_per_s: 0, in_discards_per_s: 0, out_discards_per_s: 0, capacity_bps: p.speed_mbps ? p.speed_mbps * 1e6 : null, in_utilization: 0, out_utilization: 0, validity: "valid" } })),
     infra: { available: true, resources: { address: "10.10.10.31", name: "OB-01", cpu_percent: { value: 17, state: "ok" }, memory_used_fraction: { value: 0.41, state: "ok" }, uptime_seconds: { value: 5.2 * 86400, state: "ok" } }, wan_lines: [] },
+  }));
+  const wan = (n: number, i: number, o: number) => ({ device_id: FW, device: "FW-1", port_id: `port_fw_${n}`, port: `ethernet0/${n}`, description: "", status: i ? "up" : "down", speed_mbps: i ? 1000 : null, in_bps: i, out_bps: o, utilization: i / 1e9, poe: null, kind: "physical", errors: 0, discards: 0, here: [], here_more: 0, limited: false });
+  const unit = [wan(0, 312e6, 41e6), wan(2, 88e6, 12e6), wan(4, 0, 0)];
+  await on(`/switches/${FW}/ports`, json({ ports: unit, events: [], optics: [], hardware: null, addresses: ["10.10.10.251"] }));
+  await on(`/topology/nodes/${FW}`, json({
+    node: { id: FW, kind: "firewall", role: "firewall", name: "FW-1", ha_unit: "FW-1", identity_state: "verified", lifecycle: "active", status: "up", degree: 0 },
+    edges: [], neighbours: [], management_addresses: ["10.10.10.251"], serial: "SYN0000F001", components: [], freshness: null, computed_at: iso(now),
+    ping: [{ key: "infra-fw-unit-ping|10.10.10.251", id: "y", job: "infra-fw-unit-ping", category: "lan", group: "firewall_unit", name: "FW-1", address: "10.10.10.251", state: "up", rtt_ms: 0.8, loss: 0, sample_at: iso(now) }],
+    ports: unit.map((p) => ({ id: p.port_id, name: p.port, kind: "physical", state: "present", if_index: null, operational: { status: p.status, sampled_at: iso(now), speed_bps: null, errors: null, discards: null, source: "x" }, live: null })),
+    infra: { available: true, ha_role: "master", resources: { address: "10.10.10.251", name: "FW-1", unit: true, cpu_percent: { value: 6, state: "ok" }, memory_used_fraction: { value: 0.21, state: "ok" }, uptime_seconds: { value: 2.3 * 86400, state: "ok" } }, wan_lines: [] },
   }));
   await on("/ping/history", (r) => {
     const q = new URL(r.request().url()).searchParams;

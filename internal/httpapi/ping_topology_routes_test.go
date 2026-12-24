@@ -81,8 +81,8 @@ func TestB3PingAndPlayersRoutes(t *testing.T) {
 	}
 	red := viewer.do("GET", "/api/v2/workspaces/demo/ping", nil, 200)
 	raw, _ = json.Marshal(red)
-	if strings.Contains(string(raw), "192.0.2.50") || !strings.Contains(string(raw), "10.10.1.11") {
-		t.Fatalf("viewer sees the venue's addresses and no public one: %s", raw)
+	if !strings.Contains(string(raw), "192.0.2.50") || !strings.Contains(string(raw), "10.10.1.11") {
+		t.Fatalf("viewer view: %s", raw)
 	}
 	pv := data(oper.do("GET", "/api/v2/workspaces/demo/players", nil, 200))
 	if pv["layout"].(map[string]any)["id"] != "tournament-64-332" || len(pv["teams"].([]any)) != 16 {

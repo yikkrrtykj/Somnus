@@ -271,5 +271,12 @@ export const dash = (s?: string | null) => (s && !/^(addr-|mac-)+[0-9a-f]{12}$/.
 // A name somebody typed with such an address in it, without the token.
 export const bare = (name: string) => name.replace(/\s*(addr-|mac-)+[0-9a-f]{12}\b/g, "").trim();
 
+// An address that is not one of the public Internet: a private range, or the
+// one a provider shares between its customers (100.64.0.0/10).
+export function insideAddress(ip: string): boolean {
+  const [a = 0, b = 0] = ip.split(".").map(Number);
+  return /^\d+(\.\d+){3}$/.test(ip) ? a === 10 || a === 127 || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b < 128) : /^f[cd]/i.test(ip);
+}
+
 // The group of the APs in the Ping view (internal/ping GroupAP).
 export const AP_GROUP = "ap_icmp";

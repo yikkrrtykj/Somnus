@@ -3,6 +3,7 @@ package infra
 import (
 	"bytes"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -16,23 +17,23 @@ import (
 	"unicode/utf8"
 )
 
-// Management addresses (IPv4, IPv6) and MAC addresses are identity values
-// (inventory.identity_values). For readers without that right every
-// occurrence in any string of the snapshot — values at any depth, object
-// keys, IDs, anomaly codes and free text — is replaced by a keyed digest:
-// stable within the process (the same address maps to the same token, so
-// the view stays consistent) and not reversible without the key, which
-// never leaves the process (B2-R06).
+// MAC addresses and serials are identity values (inventory.identity_values).
+// For readers without that right every MAC in any string of the snapshot —
+// values at any depth, object keys, IDs, anomaly codes and free text — is
+// replaced by a keyed digest: stable within the process (the same address
+// maps to the same token, so the view stays consistent) and not reversible
+// without the key, which never leaves the process (B2-R06).
 //
-// Addresses of the venue's own network (private ranges) are kept: who looks
-// at a page has to know which device it is about, and only somebody on that
-// network can use them. Public addresses, MAC addresses and serials are not.
+// IP addresses are kept, public ones too: who looks at a page has to know
+// which device and which Internet line it is about, without an account (the
+// venue's decision, 2.2.2). An IPv6 address made of a MAC (link-local, or
+// with ff:fe in its interface part) outside the venue's own ranges is
+// replaced like one. The event screen shows no address at all (event_wan.go).
 //
-// Forms covered: dotted IPv4 (leading zeros included, every octet <= 255),
-// IPv6 in any textual form (validated by netip, embedded IPv4 included),
-// MAC as six colon or hyphen separated pairs, Cisco dotted triples
-// (aabb.ccdd.eeff) and bare 12 hex digits. A bare 12-hex token in the
-// value of an ID key (*_id, id) is an identifier, not a MAC, and is kept.
+// Forms covered: MAC as six colon or hyphen separated pairs, Cisco dotted
+// triples (aabb.ccdd.eeff), bare 12 hex digits, and such an IPv6 address in
+// any textual form (validated by netip). A bare 12-hex token in the value of
+// an ID key (*_id, id) is an identifier, not a MAC, and is kept.
 var (
 	ipv4Pattern    = regexp.MustCompile(`\b\d{1,3}(?:\.\d{1,3}){3}\b`)
 	ipv6Candidate  = regexp.MustCompile(`(?i)[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}(?:(?::|\b)\d{1,3}(?:\.\d{1,3}){3})?`)
@@ -40,6 +41,15 @@ var (
 	macDotted      = regexp.MustCompile(`(?i)\b[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}\b`)
 	macBarePattern = regexp.MustCompile(`(?i)\b[0-9a-f]{12}\b`)
 )
+
+// NewRedactKey returns a key for this run of the program.
+func NewRedactKey() []byte {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		panic(err)
+	}
+	return key
+}
 
 func token(prefix, m string, key []byte) string {
 	h := hmac.New(sha256.New, key)
@@ -157,7 +167,7 @@ func redactIdentity(s string, key []byte, idKey bool) string {
 			if strings.Count(m, ":") < 2 {
 				return m
 			}
-			if a, err := netip.ParseAddr(m); err == nil && a.Is6() && !ownNetwork(a) {
+			if a, err := netip.ParseAddr(m); err == nil && holdsMAC(a) {
 				return token("addr-", strings.ToLower(a.String()), key)
 			}
 			return m
@@ -170,20 +180,6 @@ func redactIdentity(s string, key []byte, idKey bool) string {
 		if hexRun(s) >= 4 {
 			s = macDotted.ReplaceAllStringFunc(s, func(m string) string { return token("mac-", normalizeMAC(m), key) })
 		}
-		if strings.Count(s, ".") >= 3 {
-			s = ipv4Pattern.ReplaceAllStringFunc(s, func(m string) string {
-				if !validIPv4(m) {
-					return m
-				}
-				if a, ok := ipv4(stripZeros(m)); ok {
-					if own, err := netip.ParseAddr(a); err == nil && ownNetwork(own) {
-						return m
-					}
-					return token("addr-", a, key)
-				}
-				return token("addr-", m, key)
-			})
-		}
 	}
 	if !idKey && hexRun(s) >= 12 {
 		s = macBarePattern.ReplaceAllStringFunc(s, func(m string) string {
@@ -194,6 +190,40 @@ func redactIdentity(s string, key []byte, idKey bool) string {
 		})
 	}
 	return s
+}
+
+// holdsMAC reports an IPv6 address that tells the MAC of its device.
+func holdsMAC(a netip.Addr) bool {
+	if !a.Is6() || a.Is4In6() || ownNetwork(a) {
+		return false
+	}
+	b := a.As16()
+	return a.IsLinkLocalUnicast() || b[11] == 0xff && b[12] == 0xfe
+}
+
+// withoutAddress replaces the public addresses in s as well.
+func withoutAddress(s string, key []byte) string {
+	s = ipv6Candidate.ReplaceAllStringFunc(s, func(m string) string {
+		if strings.Count(m, ":") < 2 {
+			return m
+		}
+		if a, err := netip.ParseAddr(m); err == nil && a.Is6() && !ownNetwork(a) {
+			return token("addr-", strings.ToLower(a.String()), key)
+		}
+		return m
+	})
+	return ipv4Pattern.ReplaceAllStringFunc(s, func(m string) string {
+		if !validIPv4(m) {
+			return m
+		}
+		if a, ok := ipv4(stripZeros(m)); ok {
+			if own, err := netip.ParseAddr(a); err == nil && ownNetwork(own) {
+				return m
+			}
+			return token("addr-", a, key)
+		}
+		return token("addr-", m, key)
+	})
 }
 
 // ownNetwork reports an address that means nothing outside the network it
@@ -284,7 +314,7 @@ func RedactString(s string, key []byte) string {
 	return ""
 }
 
-// Redact returns body with every address replaced.
+// Redact returns body with every identity value replaced.
 func Redact(body []byte, key []byte) ([]byte, error) {
 	var tree any
 	if err := json.Unmarshal(body, &tree); err != nil {

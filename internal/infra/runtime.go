@@ -2,7 +2,6 @@ package infra
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -97,8 +96,12 @@ type Options struct {
 	// often (default 5 m); in between only the samples since the last
 	// read (plus an overlap) are requested.
 	FullRefetch time.Duration
-	Now         func() time.Time
-	Logger      *slog.Logger
+	// RedactKey hides addresses from readers without identity values. The
+	// same key as the other views gives an address the same token in all of
+	// them, so a page can still find a line's Ping (nil: a key of its own).
+	RedactKey []byte
+	Now       func() time.Time
+	Logger    *slog.Logger
 }
 
 // InventoryPersistence is the persistence the runtime needs
@@ -252,9 +255,9 @@ func NewRuntime(o Options) *Runtime {
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
-		panic(err)
+	key := o.RedactKey
+	if len(key) == 0 {
+		key = NewRedactKey()
 	}
 	return &Runtime{
 		o:              o,

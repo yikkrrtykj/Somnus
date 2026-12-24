@@ -111,6 +111,7 @@ var AllowedMetrics = map[string]bool{
 	"monitor_v2:interface_in_bits:rate5m": true, "monitor_v2:interface_out_bits:rate5m": true,
 	"probe_success": true, "probe_duration_seconds": true, "sysUpTime": true,
 	"ifHighSpeed": true, "cpmCPUTotal5minRev": true, "ciscoMemoryPoolUsed": true, "ciscoMemoryPoolFree": true,
+	"sysCPU": true, "sysCurMemory": true, "sysTotalMemory": true,
 }
 
 // trafficExpressions are the in/out throughput (bits/s) of 64-bit IF-MIB
@@ -226,6 +227,17 @@ var Templates = map[string]Template{
 		Expressions: []Expression{
 			{Name: "used", Metric: "ciscoMemoryPoolUsed", Format: "ciscoMemoryPoolUsed{%s}", Unit: "bytes", Source: "ciscoMemoryPoolUsed"},
 			{Name: "free", Metric: "ciscoMemoryPoolFree", Format: "ciscoMemoryPoolFree{%s}", Unit: "bytes", Source: "ciscoMemoryPoolFree"},
+		}},
+	"firewall_unit_cpu": {Name: "firewall_unit_cpu", Description: "CPU (percent) of one unit of a Hillstone pair",
+		Scope: ScopeDevice, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "infra-fw-ha-snmp"}, TargetLabel: "target_ip",
+		Expressions: []Expression{
+			{Name: "cpu", Metric: "sysCPU", Format: "sysCPU{%s}", Unit: "percent", Source: "sysCPU"},
+		}},
+	"firewall_unit_memory": {Name: "firewall_unit_memory", Description: "memory of one unit of a Hillstone pair",
+		Scope: ScopeDevice, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "infra-fw-ha-snmp"}, TargetLabel: "target_ip",
+		Expressions: []Expression{
+			{Name: "used", Metric: "sysCurMemory", Format: "sysCurMemory{%s}", Unit: "kilobytes", Source: "sysCurMemory"},
+			{Name: "total", Metric: "sysTotalMemory", Format: "sysTotalMemory{%s}", Unit: "kilobytes", Source: "sysTotalMemory"},
 		}},
 	"firewall_interface_traffic": {Name: "firewall_interface_traffic", Description: "firewall interface throughput (bits/s) from V1 firewall-snmp (address in instance)",
 		Scope: ScopePort, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "firewall-snmp"}, TargetLabel: "instance",

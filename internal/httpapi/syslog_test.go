@@ -63,12 +63,12 @@ func TestSyslogMessagesFiltersAndRedacts(t *testing.T) {
 
 	viewer := e.login("viewer")
 	b, _ := json.Marshal(viewer.do("GET", "/api/v2/workspaces/demo/syslog", nil, 200))
-	for _, leak := range []string{"192.0.2.31", "192.0.2.32", "00aa.bbcc.ddee", "198.51.100.9"} {
+	for _, leak := range []string{"00aa.bbcc.ddee", "00aabbccddee"} {
 		if strings.Contains(string(b), leak) {
 			t.Fatalf("viewer sees %s: %s", leak, b)
 		}
 	}
-	if !strings.Contains(string(b), "flapping between port") {
+	if !strings.Contains(string(b), "flapping between port") || !strings.Contains(string(b), "192.0.2.31") {
 		t.Fatalf("redaction dropped the message: %s", b)
 	}
 	viewer.do("GET", "/api/v2/workspaces/demo/syslog?source=192.0.2.31", nil, 403)

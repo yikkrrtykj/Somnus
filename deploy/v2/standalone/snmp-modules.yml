@@ -18,10 +18,25 @@ modules:
 
   hillstone_ha:
     get:
+      - 1.3.6.1.4.1.28557.2.2.1.3.0
+      - 1.3.6.1.4.1.28557.2.2.1.4.0
+      - 1.3.6.1.4.1.28557.2.2.1.5.0
       - 1.3.6.1.4.1.28557.2.2.1.8.0
     retries: 0
     timeout: 2s
     metrics:
+      - name: sysCPU
+        oid: 1.3.6.1.4.1.28557.2.2.1.3
+        type: gauge
+        help: CPU in use, percent.
+      - name: sysTotalMemory
+        oid: 1.3.6.1.4.1.28557.2.2.1.4
+        type: gauge
+        help: Memory, kilobytes.
+      - name: sysCurMemory
+        oid: 1.3.6.1.4.1.28557.2.2.1.5
+        type: gauge
+        help: Memory in use, kilobytes.
       - name: sysHAStatus
         oid: 1.3.6.1.4.1.28557.2.2.1.8
         type: gauge

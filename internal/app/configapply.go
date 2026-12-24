@@ -174,7 +174,7 @@ func (a *App) composeCollection(file collect.Plan, managed map[string]wsconfig.M
 				return collect.Workspace{}, err
 			}
 			wf.ID = ws
-			wsconfig.DeriveCollection(&wf)
+			wsconfig.DeriveCollection(&wf, managed[ws].InfraSection())
 			return collect.ValidateWorkspace(wf, a.collectEnv())
 		})
 	return collect.Plan{Workspaces: ws}, revs, errs

@@ -45,6 +45,7 @@ type App struct {
 	// applyMu serialises plan re-applies (periodic reload and the
 	// lifecycle hook).
 	applyMu    sync.Mutex
+	redactKey  []byte // hides addresses alike in every view (infra.NewRedactKey)
 	Config     config.Config
 	Logger     *slog.Logger
 	Store      *storage.Store
@@ -169,7 +170,7 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 		closeAll()
 		return nil, err
 	}
-	a := &App{purge: make(chan struct{}, 1), Config: cfg, Logger: logger, Store: store, Keys: keys, Auth: authService,
+	a := &App{purge: make(chan struct{}, 1), redactKey: infra.NewRedactKey(), Config: cfg, Logger: logger, Store: store, Keys: keys, Auth: authService,
 		Workspaces: workspace.New(store), Inventory: inventory.New(store), mode: mode, owner: owner}
 	a.Snapshots = snapshot.NewHub(snapshot.NewBuilder(store), store, cfg.SnapshotTTL.D(), nil)
 	if cfg.PrometheusURL != "" {
@@ -229,7 +230,7 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 			a.UniFi.Journal = unifi.NewJournal(filepath.Join(cfg.DataDir, "ap_events.json"))
 			a.Infra = infra.NewRuntime(infra.Options{Reader: infraClient, History: historyClient, Store: infra.InventoryStore{Store: store},
 				Attributor: infra.StoreAttributor{Store: store}, Answered: a.Answered, TargetDir: targetDir, Controller: a.controllerSeries,
-				Interval: cfg.InfraRefreshInterval.D(), Logger: logger})
+				Interval: cfg.InfraRefreshInterval.D(), RedactKey: a.redactKey, Logger: logger})
 			a.UniFi.OnChange = a.Infra.Wake
 		}
 		if cfg.MonitorEnabled && mode == ModeServe {

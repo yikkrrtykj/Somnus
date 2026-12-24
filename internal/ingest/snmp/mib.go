@@ -13,6 +13,10 @@ var (
 	oidSysServices = mustOID("1.3.6.1.2.1.1.7.0")
 	oidIfNumber    = mustOID("1.3.6.1.2.1.2.1.0")
 
+	// HILLSTONE-SYSTEM-MIB sysSerialNumber, of the unit that answers.
+	oidHillstone       = mustOID("1.3.6.1.4.1.28557")
+	oidHillstoneSerial = mustOID("1.3.6.1.4.1.28557.2.2.1.1.0")
+
 	// IF-MIB columns (index ifIndex).
 	oidIfDescr       = mustOID("1.3.6.1.2.1.2.2.1.2")
 	oidIfType        = mustOID("1.3.6.1.2.1.2.2.1.3")
