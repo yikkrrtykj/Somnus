@@ -1023,6 +1023,7 @@ const enUS: Messages = {
   },
   proto: {
     chart: {
+      time: "Time",
       spread: "lowest {{lo}}, highest {{hi}}",
       loss: "Loss",
       missing: "No sample (not loss)",

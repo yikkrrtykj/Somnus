@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { useAlertHistory, type AlertCategory } from "@/live/alerts";
 import { flatten, useHistory, windowOf } from "@/live/history";
 import { dash, okValue, pingState } from "@/live/infra";
-import { deviceHref, portHref, shortPort, useDevicePorts, usePortSeries, useSwitchLoad, windowFor, type DevicePort, type Hardware, type HardwarePart } from "@/live/ports";
+import { deviceHref, portHref, shortNames, shortPort, useDevicePorts, usePortSeries, useSwitchLoad, windowFor, type DevicePort, type Hardware, type HardwarePart } from "@/live/ports";
 import { useSyslog } from "@/live/syslog";
 import { naturalCompare } from "@/live/topoLayout";
 import { useInspector } from "@/live/topology";
@@ -330,7 +330,7 @@ function Happened({ ws, device, events, window }: { ws?: string; device: string;
     ...(history.data?.events ?? [])
       .filter((e) => e.detail?.device_id === device)
       .flatMap((e) => [
-        { at: e.problem_since, key: `a|${e.id}`, node: <span className="text-state-critical">{`${name(e.category)}${e.category === "port_traffic" || e.category === "network" ? ` · ${e.subject}` : ""}`}</span> },
+        { at: e.problem_since, key: `a|${e.id}`, node: <span className="text-state-critical">{`${name(e.category)}${e.category === "port_traffic" || e.category === "network" ? ` · ${shortNames(e.subject)}` : ""}`}</span> },
         ...(e.resolved_at ? [{ at: e.resolved_at, key: `r|${e.id}`, node: `${name(e.category)} · ${t("alerts.resolution.recovered")}` }] : []),
       ]),
     ...(history.data?.records ?? [])

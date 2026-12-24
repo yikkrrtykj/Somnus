@@ -365,6 +365,9 @@ export function shortPort(name: string): string {
   return m?.[1] ? `${short[m[1].toLowerCase()] ?? m[1]}${name.slice(m[1].length)}` : name;
 }
 
+// shortNames does so for each name in a text: "OB-01 GigabitEthernet1/0/8".
+export const shortNames = (text: string) => text.split(" ").map(shortPort).join(" ");
+
 // The address of the page of a port, and of a device.
 export const portHref = (port: string) => `#/diag?tool=port&port=${encodeURIComponent(port)}`;
 export const lookupHref = (q: string) => `#/diag?tool=port&q=${encodeURIComponent(q)}`;

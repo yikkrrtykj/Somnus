@@ -1023,6 +1023,7 @@ const zhCN = {
   },
   proto: {
     chart: {
+      time: "时间",
       spread: "最低 {{lo}}，最高 {{hi}}",
       loss: "丢包",
       missing: "无数据（非丢包）",

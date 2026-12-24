@@ -118,12 +118,12 @@ function wireless() {
 }
 
 // late: the latency of a switch whose CPU is busy at times. Most answers take
-// 2 ms, one in fifty 60 to 140, and for a few minutes of every hour most of
+// 2 ms, one in two hundred 60 to 140, and for a few minutes of every hour most of
 // them are slow. One in four hundred is lost.
 function late(t: number): number | null {
   const h = Math.imul(t ^ 0x5bd1e995, 0x01000193) >>> 7;
   if (h % 397 === 0) return null;
-  if (h % 53 === 0) return 60 + (h % 80);
+  if (h % 199 === 0) return 60 + (h % 80);
   return t % 3600 > 2000 && t % 3600 < 2260 ? 16 + (h % 140) / 10 : 1.6 + (h % 19) / 10;
 }
 
@@ -188,7 +188,7 @@ export async function mockPorts(ctx: BrowserContext, ping = "192.0.2.45") {
     edges: [], neighbours: [], management_addresses: ["10.10.10.31"], serial: "FOCDEMO0B01", components: [{ class: "chassis", slot: "1", model: "WS-C2960X-24PS-L" }], freshness: null, computed_at: iso(now),
     ping: [{ key: `infra-dist-ping|${ping}`, id: "x", job: "infra-dist-ping", category: "lan", group: "distribution", name: "OB-01", address: "10.10.10.31", state: "up", rtt_ms: 2.1, loss: 0, sample_at: iso(now) }],
     ports: rows.map((p) => ({ id: p.port_id, name: p.port, kind: "physical", state: "present", if_index: null, operational: { status: p.status, sampled_at: iso(now), speed_bps: null, errors: null, discards: null, source: "x" }, live: { status: p.status, sampled_at: iso(now), in_bps: p.in_bps, out_bps: p.out_bps, in_errors_per_s: 0, out_errors_per_s: 0, in_discards_per_s: 0, out_discards_per_s: 0, capacity_bps: p.speed_mbps ? p.speed_mbps * 1e6 : null, in_utilization: 0, out_utilization: 0, validity: "valid" } })),
-    infra: { available: true, resources: { address: "10.10.10.31", name: "OB-01", cpu_percent: { value: 17, validity: "valid" }, memory_used_fraction: { value: 0.41, validity: "valid" }, uptime_seconds: { value: 5.2 * 86400, validity: "valid" } }, wan_lines: [] },
+    infra: { available: true, resources: { address: "10.10.10.31", name: "OB-01", cpu_percent: { value: 17, state: "ok" }, memory_used_fraction: { value: 0.41, state: "ok" }, uptime_seconds: { value: 5.2 * 86400, state: "ok" } }, wan_lines: [] },
   }));
   await on("/ping/history", (r) => {
     const q = new URL(r.request().url()).searchParams;

@@ -9,7 +9,7 @@ import { INK, STATE } from "@/lib/palette";
 import { lanes, useAlertActions, useAlertHistory, useAlerts, useDeliveries, useMutes, type AlertCategory, type AlertEvent, type Mute, type SiteRecord } from "@/live/alerts";
 import { dash } from "@/live/infra";
 import { useNow } from "@/live/live";
-import { deviceHref, portHref, shortPort, usePortLimits, useSetPortLimit } from "@/live/ports";
+import { deviceHref, portHref, shortNames, shortPort, usePortLimits, useSetPortLimit } from "@/live/ports";
 import { CATEGORIES } from "@/pages/feishu";
 import { fmtBps, fmtDuration, fmtStampDateTime } from "../format";
 import { field, Pairs, useCanWrite } from "../parts";
@@ -178,7 +178,7 @@ export function AlertsPanel({ ws }: { ws?: string }) {
                         </td>
                         <td className="max-w-[18rem] truncate font-semibold text-slate-100">
                           <button type="button" className="hover:underline" onClick={() => setPicked(e.id)}>
-                            {dash(e.subject)}
+                            {shortNames(dash(e.subject))}
                           </button>
                         </td>
                         <td className="text-slate-300">{words.category(e.category)}</td>
@@ -261,7 +261,7 @@ function Timeline({ events, window: [from, to], onPick }: { events: AlertEvent[]
         {(all ? list : list.slice(0, LANES)).map((l) => (
           <li key={l.subject} className={row} data-testid="alerts-lane">
             <button type="button" className="truncate text-left text-sm text-slate-200 hover:underline" onClick={() => onPick(l.subject)}>
-              {dash(l.subject)}
+              {shortNames(dash(l.subject))}
             </button>
             <span className="relative h-4 bg-bg-3">
               {l.bars.map((b, i) => (
@@ -320,7 +320,7 @@ function Detail({ ws, e, now, onClose }: { ws?: string; e: AlertEvent; now: numb
       testId="alert-detail"
       title={
         <span className={e.resolved_at ? undefined : "text-state-critical"}>
-          {dash(e.subject)} · {words.category(e.category)}
+          {shortNames(dash(e.subject))} · {words.category(e.category)}
         </span>
       }
       extra={

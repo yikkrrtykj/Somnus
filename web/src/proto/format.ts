@@ -76,7 +76,7 @@ export function fmtDuration(sec: number | null | undefined, lang: string): strin
   const d = Math.floor(sec / 86400);
   const h = Math.floor((sec % 86400) / 3600);
   const m = Math.floor((sec % 3600) / 60);
-  if (d > 0) return zh ? `${d}天${h}小时` : `${d}d ${h}h`;
-  if (h > 0) return zh ? `${h}小时${m}分` : `${h}h ${m}m`;
+  if (d > 0) return zh ? `${d}天${h ? `${h}小时` : ""}` : `${d}d${h ? ` ${h}h` : ""}`;
+  if (h > 0) return zh ? `${h}小时${m ? `${m}分` : ""}` : `${h}h${m ? ` ${m}m` : ""}`;
   return zh ? `${m}分` : `${m}m`;
 }

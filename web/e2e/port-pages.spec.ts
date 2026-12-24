@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { counted, interruptions, portSeries, shortPort, stayAt, troubles, type Stay } from "../src/live/ports";
+import { counted, interruptions, portSeries, shortNames, shortPort, stayAt, troubles, type Stay } from "../src/live/ports";
 import { smoke, smokeStep, type HistorySeries } from "../src/live/history";
 import { mockPorts, OB, PC_PORT } from "./port-mocks";
 import { PASSWORD } from "./server";
@@ -33,6 +33,7 @@ test("port history: one bad period, with its packets and the interruption", () =
   expect(bad[0]).toMatchObject({ errors: 25, discards: 0, downs: 1, from: s.from + 60, to: s.from + 180 });
   expect(interruptions(s).n).toBe(1);
   expect(shortPort("GigabitEthernet1/0/12")).toBe("Gi1/0/12");
+  expect(shortNames("OB-01 GigabitEthernet1/0/12")).toBe("OB-01 Gi1/0/12");
 });
 
 const probes = (rtt: (number | null)[], every = 2): HistorySeries => ({

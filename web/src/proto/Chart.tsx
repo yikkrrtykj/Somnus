@@ -183,10 +183,10 @@ export function Chart({
               show: !compact,
               values: axisValues(unit),
             },
-        ...(hasBars && !compact ? [{ scale: "loss", side: 1 as const, stroke: INK.quiet, grid: { show: false }, font: `${Math.round(11 * k)}px system-ui`, size: Math.round(44 * k), values: axisValues("ratio") }] : []),
+        ...(hasBars && !compact && unit !== "ratio" ? [{ scale: "loss", side: 1 as const, stroke: INK.quiet, grid: { show: false }, font: `${Math.round(11 * k)}px system-ui`, size: Math.round(44 * k), values: axisValues("ratio") }] : []),
       ],
       series: [
-        { value: (_u, v) => (v === null ? "—" : new Date(v * 1000).toLocaleTimeString(i18n.language, { hour12: false })) },
+        { label: tr("proto.chart.time"), value: (_u, v) => (v === null ? "—" : new Date(v * 1000).toLocaleTimeString(i18n.language, { hour12: false })) },
         ...series.map((s, si) => ({
           label: s.label,
           stroke: s.color,
