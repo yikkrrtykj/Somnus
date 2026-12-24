@@ -198,7 +198,7 @@ function Parts({ h }: { h: Hardware }) {
   return (
     <Panel title={t("device.hardware")} testId="device-hardware" extra={<span className="tabular-nums">{fmtStampDateTime(h.at, i18n.language)}</span>}>
       <ul className="text-sm">
-        {h.temperatures.map((x) => row(h.temperatures.length > 1 ? `${t("device.temperature")} ${x.name}` : t("device.temperature"), x.celsius === undefined ? t(x.state === "ok" ? "device.normal" : x.state === "failed" ? "device.failed" : "device.warning") : `${x.celsius} °C${x.limit ? ` / ${x.limit} °C` : ""}`, bad(x)))}
+        {h.temperatures.map((x) => row(h.temperatures.length > 1 ? `${t("device.temperature")} ${x.name}` : t("device.temperature"), x.celsius === undefined ? t(x.state === "ok" ? "device.normal" : x.state === "failed" ? "device.failed" : "device.warning") : `${x.celsius} °C`, bad(x)))}
         {parts(t("device.fan"), h.fans)}
         {parts(t("device.supply"), h.supplies)}
       </ul>
