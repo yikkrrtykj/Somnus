@@ -103,8 +103,8 @@ func (m Message) Command() string {
 
 // Route strips this event's name from the front of a command (V1
 // route_event_command). The name must be the whole leading word or words,
-// followed by whitespace or one of ":", "：", "-", so "SG" never matches
-// "SG2". A command for another event answers ok=false. With no event name
+// followed by whitespace, one of ":", "：", "-", or right away by a command
+// word ("SG网络巡检"), so "SG" never matches "SG2". A command for another event answers ok=false. With no event name
 // every command is this Workspace's.
 func Route(command, event string) (string, bool) {
 	text := strings.Join(strings.Fields(command), " ")
@@ -121,7 +121,10 @@ func Route(command, event string) (string, bool) {
 	}
 	r := []rune(rest)[0]
 	if !unicode.IsSpace(r) && r != ':' && r != '：' && r != '-' {
-		return "", false
+		if Kind(rest) == KindUnknown {
+			return "", false
+		}
+		return rest, true
 	}
 	rest = strings.TrimSpace(rest)
 	for _, sep := range []string{":", "：", "-"} {

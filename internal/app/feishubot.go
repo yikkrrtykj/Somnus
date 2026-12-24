@@ -449,7 +449,7 @@ func fiberOf(v *ping.View, optics []collect.OpticsStatus, now time.Time) []feish
 	var out []feishubot.FiberDevice
 	for _, o := range optics {
 		// A read kept after the target stopped answering is not a check.
-		d := feishubot.FiberDevice{Name: names[o.Address], Address: o.Address, Failed: o.Failed || !o.Fresh(now)}
+		d := feishubot.FiberDevice{Name: names[o.Address], Address: o.Address, Failed: o.Failed || !o.Fresh(now), Reason: o.Reason}
 		if d.Failed {
 			out = append(out, d)
 			continue

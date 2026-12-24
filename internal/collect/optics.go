@@ -2,6 +2,7 @@ package collect
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -35,8 +36,17 @@ type OpticsStatus struct {
 	Ports   []OpticPort
 	At      time.Time
 	Failed  bool
-	Period  time.Duration
+	// Reason of the last run that did not read the sensors: OpticsWaiting,
+	// OpticsSlow, or the category of the SNMP error; "" after a read.
+	Reason string
+	Period time.Duration
 }
+
+// Reasons beside the SNMP error categories.
+const (
+	OpticsWaiting = "waiting" // no run has ended yet: the device was just added
+	OpticsSlow    = "slow"    // the device answers, its sensors not in time
+)
 
 // Fresh reports whether the read is recent enough to show as current (see
 // StackStatus.Fresh): a target that stopped answering keeps its last read.
@@ -68,15 +78,26 @@ func (e *Engine) recordOptics(ws, address string, r snmp.Report) {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	switch sec.Status {
+	status := sec.Status
+	if status == snmp.SectionParseError && len(r.Optics) > 0 {
+		// A sensor without a usable value (a module just taken out, one
+		// that tells no scale) is left out; the others were read.
+		status = snmp.SectionComplete
+	}
+	switch status {
 	case snmp.SectionComplete, snmp.SectionEmpty, snmp.SectionTruncated:
 	case snmp.SectionUnsupported, snmp.SectionNotRequested:
 		delete(e.optics, key)
 		return
 	default:
-		if prev, ok := e.optics[key]; !ok || prev.Failed {
-			e.optics[key] = OpticsStatus{Address: address, Failed: true, At: r.Finished}
+		reason := sec.Error
+		switch status {
+		case snmp.SectionTimeout:
+			reason = OpticsSlow
+		case snmp.SectionParseError:
+			reason = snmp.ErrProtocol
 		}
+		e.opticsUnread(key, address, reason, r.Finished)
 		return
 	}
 	ports := map[string]int{}
@@ -108,6 +129,32 @@ func (e *Engine) recordOptics(ws, address string, r snmp.Report) {
 	e.optics[key] = st
 }
 
+// opticsUnread keeps why a run did not read the sensors, beside the last
+// read when there is one. The caller holds e.mu.
+func (e *Engine) opticsUnread(key, address, reason string, at time.Time) {
+	st, ok := e.optics[key]
+	if !ok || st.Failed {
+		st = OpticsStatus{Address: address, Failed: true, At: at}
+	}
+	st.Reason = reason
+	e.optics[key] = st
+}
+
+// deviceUnread is opticsUnread for a run that ended before the sensors: the
+// device did not answer at all.
+func (e *Engine) deviceUnread(ws string, t Target, category string) {
+	if category == "" || category == snmp.ErrCanceled || !t.Capabilities[snmp.CapOptics] {
+		return
+	}
+	address := t.Address.String()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	// Taken out of the plan meanwhile: it is not listed again.
+	if slices.ContainsFunc(e.active[ws].Targets, func(x Target) bool { return x.Address == t.Address }) {
+		e.opticsUnread(ws+"|"+address, address, category, time.Now())
+	}
+}
+
 // Optics returns the Workspace's latest optical power reads, sorted by
 // address.
 func (e *Engine) Optics(ws string) []OpticsStatus {
@@ -119,10 +166,9 @@ func (e *Engine) Optics(ws string) []OpticsStatus {
 		address := t.Address.String()
 		periods[address] = t.InventoryPeriod
 		if _, ok := e.optics[prefix+address]; !ok && t.Capabilities[snmp.CapOptics] {
-			// Planned but never read: a run that fails before the optics
-			// step (no session, no sysUpTime) records nothing, and the
-			// inspection must still list it as not read.
-			out = append(out, OpticsStatus{Address: address, Failed: true, Period: t.InventoryPeriod})
+			// Planned, and no run has ended yet: the inspection must still
+			// list it.
+			out = append(out, OpticsStatus{Address: address, Failed: true, Reason: OpticsWaiting, Period: t.InventoryPeriod})
 		}
 	}
 	for k, s := range e.optics {
