@@ -162,27 +162,29 @@ export interface Flat {
   rtt: (number | null)[];
   // loss per point, 0 to 1; null no valid probe / no data
   loss: (number | null)[];
+  // The probe itself, or every one of a bucket, went unanswered.
+  dead: boolean[];
 }
 
 // flatten: every segment's points (raw) or buckets (aggregate) on their
 // own real timestamps, in time order; a gap between segments stays a gap.
 export function flatten(s: HistorySeries | undefined): Flat {
-  const rows: [number, number | null, number | null][] = [];
+  const rows: [number, number | null, number | null, boolean][] = [];
   for (const seg of s?.segments ?? []) {
     if (seg.mode === "raw") {
       for (const p of seg.points ?? []) {
         const t = Math.floor(Date.parse(p.at) / 1000);
-        rows.push([t, p.valid && p.ok ? p.rtt_ms : null, p.valid ? (p.loss ?? (p.ok ? 0 : 1)) : null]);
+        rows.push([t, p.valid && p.ok ? p.rtt_ms : null, p.valid ? (p.loss ?? (p.ok ? 0 : 1)) : null, p.valid && !p.ok]);
       }
     } else {
       for (const b of seg.buckets ?? []) {
         const t = Math.floor(Date.parse(b.from) / 1000);
-        rows.push([t, b.rtt_avg_ms, b.probes > 0 ? b.failures / b.probes : null]);
+        rows.push([t, b.rtt_avg_ms, b.probes > 0 ? b.failures / b.probes : null, b.probes > 0 && b.failures === b.probes]);
       }
     }
   }
   rows.sort((a, b) => a[0] - b[0]);
-  return { t: rows.map((r) => r[0]), rtt: rows.map((r) => r[1]), loss: rows.map((r) => r[2]) };
+  return { t: rows.map((r) => r[0]), rtt: rows.map((r) => r[1]), loss: rows.map((r) => r[2]), dead: rows.map((r) => r[3]) };
 }
 
 // Smoke is the latency as SmokePing draws it: per step of time the median of
@@ -284,7 +286,9 @@ export function align(axis: number[], own: number[], values: (number | null)[]):
 }
 
 // outages: runs of at least `min` lost probes in a row (a fully lost
-// bucket counts as lost), with their real start and end.
+// bucket counts as lost), with their real start and end. By the probes, not
+// the dense pings: those also tell the part of a step before the cable was
+// out, and one of them may get through.
 export function outages(f: Flat, min = 3): { from: number; to: number; n: number }[] {
   const out: { from: number; to: number; n: number }[] = [];
   let start = -1;
@@ -292,11 +296,11 @@ export function outages(f: Flat, min = 3): { from: number; to: number; n: number
     if (start >= 0 && i - start >= min) out.push({ from: f.t[start] ?? 0, to: f.t[i - 1] ?? 0, n: i - start });
     start = -1;
   };
-  f.loss.forEach((l, i) => {
-    if (l === 1) {
+  f.dead.forEach((x, i) => {
+    if (x) {
       if (start < 0) start = i;
     } else close(i);
   });
-  close(f.loss.length);
+  close(f.dead.length);
   return out;
 }

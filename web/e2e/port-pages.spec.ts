@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { counted, interruptions, portSeries, shortNames, shortPort, stayAt, troubles, type Stay } from "../src/live/ports";
-import { smoke, smokeStep, type HistorySeries } from "../src/live/history";
+import { flatten, outages, smoke, smokeStep, type HistorySeries } from "../src/live/history";
 import { FW, mockPorts, OB, PC_PORT } from "./port-mocks";
 import { PASSWORD } from "./server";
 
@@ -62,6 +62,11 @@ test("latency: a late answer is smoke, a slow switch moves the line, every loss 
   const dense = probes(Array(12).fill(2));
   dense.segments[0]?.points?.forEach((p, i) => (p.loss = i === 3 ? 0.1 : 0));
   const l = smoke(dense, [t0, t0 + 300]).loss;
+  // Three probes without an answer are an outage, the dense pings around its
+  // ends or not.
+  const cut = probes([2, 2, null, null, null, 2, null, 2]);
+  cut.segments[0]?.points?.forEach((p, i) => (p.loss = [0, 0, 0.6, 1, 0.8, 0, 0.1, 0][i]));
+  expect(outages(flatten(cut))).toEqual([{ from: t0 + 4, to: t0 + 8, n: 3 }]);
   expect(l.map((x) => Math.round((x ?? 0) * 1000))).toEqual([0, 0, 0, 25, 20, 20, 20, 20, 0, 0, 0, 0]);
   expect(smokeStep(3600, 2)).toBe(30);
   expect(smokeStep(900, 5)).toBe(0);
