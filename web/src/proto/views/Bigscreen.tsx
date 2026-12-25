@@ -93,6 +93,8 @@ interface SeatData {
 function latencyHref(ws: string | undefined, d: SeatData): string {
   const q = new URLSearchParams({ team: String(d.team), seat: String(d.seat) });
   if (ws) q.set("ws", ws);
+  // The hour, not the minute the screen shows.
+  q.set("range", "live:3600");
   return `#/diag?${q.toString()}`;
 }
 
@@ -567,8 +569,9 @@ const sourceTone: Record<ScreenSource, string> = {
   partial: "border-state-degraded/60 text-state-degraded",
 };
 
-// O2: the event trend window (the trend projection's 15m range).
-const TREND_WINDOW_S = 900;
+// The seats show the last minute; what was before is one click away.
+const TREND = "1m";
+const TREND_WINDOW_S = 60;
 
 export interface PreviewStage {
   layoutId: string;
@@ -587,7 +590,7 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
   const now = useNow();
   const stage = useStage(preview ? undefined : ws);
   const live = useLive(preview ? undefined : ws);
-  const trend = useTrend(preview ? undefined : ws, "15m");
+  const trend = useTrend(preview ? undefined : ws, TREND);
   const evTrend = useEventTrend(preview ? undefined : ws);
   const narrow = useNarrow(PHONE);
 

@@ -124,3 +124,33 @@ test("300 switches are drawn in a moment", () => {
   wiring(g);
   expect(Date.now() - t0).toBeLessThan(1000);
 });
+
+test("the APs stand below their switch, after what else is there, each with its switch port; one that is nowhere stands last", () => {
+  const on = (n: number) => ({ device: "s1", port: `p${n}`, name: `Gi1/0/${n}` });
+  const g = graph([dev("core", "core"), dev("s1", "access"), dev("s2", "access"), dev("s3", "access")], [link("1", "core", "s1"), link("2", "core", "s2"), link("3", "s1", "s3")], {
+    ...none,
+    aps: [{ id: "a", name: "舞台A-主", status: "up", at: on(5) }, { id: "b", name: "舞台A-备", status: "down", at: on(6) }, { id: "c", name: "仓库", status: "down" }],
+  });
+  const d = draw(g);
+  const spot = (id: string) => at(d, id);
+  expect(d.wires.filter((w) => w.target.startsWith("ap:")).map((w) => [w.target, w.from?.text])).toEqual([["ap:b", "Gi1/0/6"], ["ap:a", "Gi1/0/5"]].sort());
+  expect(spot("ap:a").x).toBe(spot("s3").x);
+  expect(Math.abs(spot("ap:a").x)).toBeGreaterThan(Math.abs(spot("s1").x));
+  expect(Math.min(spot("ap:a").y, spot("ap:b").y)).toBeGreaterThan(spot("s3").y);
+  expect(d.loose).toEqual(["ap:c"]);
+});
+
+test("30 APs on five switches: nothing covers anything, and the switches keep their distance", () => {
+  const sw = Array.from({ length: 12 }, (_, i) => `stage${i + 1}`);
+  const g = graph([dev("core", "core"), ...sw.map((x) => dev(x, "access"))], sw.map((x, i) => link(`u${i}`, "core", x, `Te1/1/${i}`, "Te1/1/1")), {
+    ...none,
+    aps: Array.from({ length: 30 }, (_, i) => ({ id: `${i}`, name: `AP-${i + 1}`, status: "up", at: { device: sw[i % 5] as string, port: `p${i}`, name: `Gi1/0/${i + 1}` } })),
+  });
+  for (const o of [{}, { narrow: true }]) {
+    const d = draw(g, o);
+    for (const s of [-1, 1]) {
+      const ys = sw.filter((id) => d.sides.get(id) === s).map((id) => at(d, id).y).sort((a, b) => a - b);
+      for (let i = 1; i < ys.length; i++) expect((ys[i] as number) - (ys[i - 1] as number)).toBeGreaterThanOrEqual(50);
+    }
+  }
+});

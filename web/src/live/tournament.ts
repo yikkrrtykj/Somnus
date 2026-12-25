@@ -105,11 +105,12 @@ export function useStage(ws?: string) {
   });
 }
 
-export function useTrend(ws: string | undefined, range: "5m" | "15m" | "30m", enabled = true) {
+export function useTrend(ws: string | undefined, range: "1m" | "5m" | "15m" | "30m", enabled = true) {
   return useQuery({
     queryKey: ["trend", ws, range],
     enabled: !!ws && enabled,
-    refetchInterval: 15_000,
+    // The last minute moves on with every probe of the seats.
+    refetchInterval: range === "1m" ? 2_000 : 15_000,
     retry: false,
     queryFn: async ({ signal }) => {
       const r = await fetch(`${wsPath(ws ?? "")}/projections/tournament/trend?range=${range}`, { credentials: "same-origin", signal, headers: { Accept: "application/json" } });

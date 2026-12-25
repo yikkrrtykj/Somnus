@@ -21,7 +21,7 @@ import { ask, AskHost } from "@/components/Ask";
 import { limitDomains, onRevoked, reconnect } from "@/live/live";
 import { cn } from "@/lib/utils";
 import { leaveQuestion } from "@/lib/questions";
-import { TimeProvider, useHashRoute } from "@/proto/time";
+import { parseRange, TimeProvider, useHashRoute } from "@/proto/time";
 import { TimePicker } from "@/proto/ui";
 import { InfraWall } from "@/proto/views/InfraWall";
 import { PingView } from "@/proto/views/Ping";
@@ -314,7 +314,7 @@ function Shell() {
   // The alerts have their own, longer periods.
   const timeVisible = view !== "infra" && view !== "admin" && view !== "health" && !(view === "diag" && route.params.get("tool") === "alerts");
   return (
-    <TimeProvider>
+    <TimeProvider initial={parseRange(route.params.get("range"))}>
       <div className="flex min-h-screen flex-col">
         <header className="sticky top-0 z-30 border-b border-bg-3 bg-bg-1" data-testid="top-bar">
           <div className="flex items-center gap-2 px-3 py-1.5" data-testid="top-row-1">

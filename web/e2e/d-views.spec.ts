@@ -524,7 +524,7 @@ test("event view is read-only for referees: it shows the applied layout; the big
   await expect(page.getByTestId("tournament-screen")).toHaveAttribute("data-layout", configured);
   // RC.4 D1: the header holds the way back and the event name only.
   await expect(page.getByTestId("screen-title")).toHaveText(detail.data.workspace.name);
-  await expect(page.getByTestId("screen-exit")).toBeVisible();
+  await expect(page.getByTestId("screen-exit")).toHaveAttribute("href", "#/infra");
   for (const id of ["event-mode-live", "event-mode-precheck", "top-precheck", "workspace-select", "screen-clock", "open-screen-tournament"]) await expect(page.getByTestId(id)).toHaveCount(0);
   // No configuration on the referees' page, even for an administrator.
   for (const id of ["event-edit-order", "event-change-layout", "team-order-editor", "event-preview"]) await expect(page.getByTestId(id)).toHaveCount(0);
@@ -759,24 +759,15 @@ test("topology on real data: URL-selected Inspector with Ping and ports, port ev
     await page.waitForTimeout(1000);
   }
   // RC.4 I: the business main chain by default: configured ISP lines and
-  // the HA pair joined by dashed logical links, discovered links solid; the
-  // discovered graph is one click away.
+  // the HA pair joined by dashed logical links, discovered links solid.
   const canvas = page.getByTestId("topo-canvas");
-  await expect(canvas).toHaveAttribute("data-mode", "business");
   await expect(page.getByTestId("topo-legend")).toBeVisible();
   expect(Number(await canvas.getAttribute("data-logical"))).toBeGreaterThanOrEqual(4); // 2 ISP lines × 2 firewall units
   const physical = Number(await canvas.getAttribute("data-physical"));
   await shot(page, "topology-business-1080p-en-US");
-  await page.getByTestId("topo-view-discovered").click();
-  await expect(page).toHaveURL(/view=discovered/);
-  await expect(canvas).toHaveAttribute("data-mode", "discovered");
-  // The pair stands in it as well, with what its dashed lines mean.
-  await expect(page.getByTestId("topo-legend")).toBeVisible();
-  // The business view draws every discovered link between the devices it
-  // shows, and no more (no invented cable).
-  expect(physical).toBe(Number(await canvas.getAttribute("data-physical")));
-  await page.getByTestId("topo-view-business").click();
-  await expect(canvas).toHaveAttribute("data-mode", "business");
+  expect(physical).toBeGreaterThan(0);
+  // One picture: no view of what was discovered beside it.
+  await expect(page.getByRole("tab")).toHaveCount(0);
   const ns = await nodes(page);
   const core = ns.find((n) => n.name === "core-1");
   if (!core) throw new Error("no core-1");

@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"sort"
 	"strconv"
@@ -22,8 +24,9 @@ import (
 // that decided its status in the published players view (the same entry
 // the tournament projection shows).
 
-// trendRanges are the windows the screen offers (V1 trend panel: 15 min).
-var trendRanges = map[string]time.Duration{"5m": 5 * time.Minute, "15m": 15 * time.Minute, "30m": 30 * time.Minute}
+// trendRanges are the windows a trend is given for: the seats of the screen
+// show the last minute, its lines and servers the last 15.
+var trendRanges = map[string]time.Duration{"1m": time.Minute, "5m": 5 * time.Minute, "15m": 15 * time.Minute, "30m": 30 * time.Minute}
 
 // maxTrendSeats bounds one read (the largest layout has 18 teams x 5).
 const maxTrendSeats = 128
@@ -31,6 +34,10 @@ const maxTrendSeats = 128
 // trendTTL is how long one computed trend is shared by every screen of a
 // Workspace (players are probed every 2 s; each screen refreshes on its own).
 const trendTTL = 10 * time.Second
+
+// trendMinuteTTL: the last minute moves on with every probe (2 s), and however
+// many screens are open, one read a second serves them all.
+const trendMinuteTTL = time.Second
 
 // trendFailTTL is how long a trend with unavailable seats or probes is
 // shared: a history source that recovers shows on every screen within a
@@ -67,8 +74,54 @@ type trendEntry struct {
 }
 
 type trendCache struct {
-	mu sync.Mutex
-	m  map[string]trendEntry
+	mu   sync.Mutex
+	m    map[string]trendEntry
+	busy map[string]*trendRead
+}
+
+// trendRead is a trend being computed; body and err are set before done
+// closes.
+type trendRead struct {
+	done chan struct{}
+	body json.RawMessage
+	err  error
+}
+
+// share returns the trend of key, computed by one request for all that ask
+// meanwhile. The work goes on when the request that started it is gone.
+func (c *trendCache) share(ctx context.Context, key string, now time.Time, compute func(context.Context) (json.RawMessage, time.Duration, error)) (json.RawMessage, error) {
+	if body, ok := c.get(key, now); ok {
+		return body, nil
+	}
+	c.mu.Lock()
+	b := c.busy[key]
+	if b == nil {
+		b = &trendRead{done: make(chan struct{})}
+		if c.busy == nil {
+			c.busy = map[string]*trendRead{}
+		}
+		c.busy[key] = b
+		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		go func() {
+			defer cancel()
+			var ttl time.Duration
+			b.body, ttl, b.err = compute(work)
+			if b.err == nil {
+				c.put(key, now, b.body, ttl)
+			}
+			c.mu.Lock()
+			delete(c.busy, key)
+			c.mu.Unlock()
+			close(b.done)
+		}()
+	}
+	c.mu.Unlock()
+	select {
+	case <-b.done:
+		return b.body, b.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func (c *trendCache) get(key string, now time.Time) (json.RawMessage, bool) {
@@ -143,7 +196,10 @@ func segmentPoints(seg ping.HistorySegment) [][3]*float64 {
 		var rtt, loss *float64
 		if p.Valid {
 			if p.OK {
-				rtt, loss = p.RTTms, f64(0)
+				loss = f64(0)
+				if p.RTTms != nil {
+					rtt = f64(math.Round(*p.RTTms*100) / 100)
+				}
 			} else {
 				loss = f64(1)
 			}
@@ -218,20 +274,31 @@ func (s *Server) tournamentTrend(w http.ResponseWriter, r *http.Request, rc *req
 		return apperr.New(apperr.CodeUnavailable, "ping history is not enabled")
 	}
 	now := s.now()
-	ckey := rc.ws + "|" + rg + "|" + strconv.FormatInt(p.Version, 10)
-	if body, ok := s.trend.get(ckey, now); ok {
-		writeView(w, body, p.Expired(now))
-		return nil
+	ckey := rc.ws + "|" + rg
+	if rg != "1m" { // the last minute is read again before a new version matters
+		ckey += "|" + strconv.FormatInt(p.Version, 10)
 	}
+	body, err := s.trend.share(r.Context(), ckey, now, func(ctx context.Context) (json.RawMessage, time.Duration, error) {
+		return s.computeTrend(ctx, rc.ws, rg, span, p, now)
+	})
+	if err != nil {
+		return err
+	}
+	writeView(w, body, p.Expired(now))
+	return nil
+}
+
+// computeTrend reads the seat trends of p and how long they are shared.
+func (s *Server) computeTrend(ctx context.Context, ws, rg string, span time.Duration, p *players.Published, now time.Time) (json.RawMessage, time.Duration, error) {
 	started := time.Now()
 	seats, keys := seatTargets(p)
 	if len(seats) > maxTrendSeats {
-		return apperr.New(apperr.CodeBadRequest, "too many seats for one trend")
+		return nil, 0, apperr.New(apperr.CodeBadRequest, "too many seats for one trend")
 	}
 	end := now.Truncate(time.Second)
 	out := trendBody{Start: timefmt.Format(end.Add(-span)), End: timefmt.Format(end), Range: rg, PlayersVer: p.Version, Seats: seats}
-	v, vOK := s.deps.Ping.Get(rc.ws)
-	cfg, _ := s.deps.Ping.Config(rc.ws)
+	v, vOK := s.deps.Ping.Get(ws)
+	cfg, _ := s.deps.Ping.Config(ws)
 	interval := func(job string) time.Duration { return infra.JobInterval(job, cfg.Intervals) }
 	idx := map[string][]int{}
 	var uniq []string
@@ -255,14 +322,14 @@ func (s *Server) tournamentTrend(w http.ResponseWriter, r *http.Request, rc *req
 	}
 	if len(uniq) > 0 && vOK {
 		req := ping.HistoryRequest{Keys: uniq, Start: end.Add(-span), End: end}
-		res, err := s.deps.History.Read(r.Context(), rc.ws, v, req, interval)
+		res, err := s.deps.History.Read(ctx, ws, v, req, interval)
 		if err == nil {
 			apply(res.Series)
 		} else {
 			// Isolate the failing seats: read one by one (bounded by the
 			// seat count) so one target's conflict never blanks the screen.
 			for _, k := range uniq {
-				one, err := s.deps.History.Read(r.Context(), rc.ws, v, ping.HistoryRequest{Keys: []string{k}, Start: req.Start, End: req.End}, interval)
+				one, err := s.deps.History.Read(ctx, ws, v, ping.HistoryRequest{Keys: []string{k}, Start: req.Start, End: req.End}, interval)
 				if err != nil {
 					for _, i := range idx[k] {
 						out.Seats[i].Status = "unavailable"
@@ -287,15 +354,13 @@ func (s *Server) tournamentTrend(w http.ResponseWriter, r *http.Request, rc *req
 	out.Mode = trendMode(modes)
 	out.ComputedAt = timefmt.Format(now)
 	out.ComputeMillis = float64(time.Since(started).Microseconds()) / 1000
-	body, err := json.Marshal(out)
-	if err != nil {
-		return err
-	}
 	ttl := trendTTL
-	if out.Unavailable > 0 {
+	switch {
+	case out.Unavailable > 0:
 		ttl = trendFailTTL
+	case rg == "1m":
+		ttl = trendMinuteTTL
 	}
-	s.trend.put(ckey, now, body, ttl)
-	writeView(w, body, p.Expired(now))
-	return nil
+	body, err := json.Marshal(out)
+	return body, ttl, err
 }
