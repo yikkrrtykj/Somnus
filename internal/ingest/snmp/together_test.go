@@ -114,10 +114,10 @@ func TestTogetherAfterATableGrew(t *testing.T) {
 func TestTogetherWithABrokenAgent(t *testing.T) {
 	for _, mode := range []snmptest.Mode{snmptest.Columnwise, snmptest.TooBigOver} {
 		tbl := fixture(t, "synthetic-cisco-access.snmprec")
+		apart, _ := readWith(t, agent(t, tbl), nil, everyCap...)
 		a := agent(t, tbl)
-		apart, _ := readWith(t, a, nil, everyCap...)
-		a.SetMode(mode)
 		a.TooBigLimit = 1
+		a.SetMode(mode)
 		var m Memo
 		readWith(t, a, &m, everyCap...)
 		for range 2 {

@@ -335,11 +335,11 @@ jobs:
           # A second server on the same data directory is refused.
           if "$bin" serve -config "$work/config.json" 2> "$work/second.log"; then exit 1; fi
           grep -F 'another monitor server is serving this data directory' "$work/second.log"
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18391/api/v2/workspaces/demo/snapshot)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18391/api/v2/workspaces/demo/devices)" = 401
           password=$(tr -d '\n' < "$work/pw")
           curl -sf -c "$work/jar" -H 'Content-Type: application/json' \
             -d "{\"username\":\"admin\",\"password\":\"$password\"}" http://127.0.0.1:18391/api/v2/auth/login > /dev/null
-          curl -sf -b "$work/jar" http://127.0.0.1:18391/api/v2/workspaces/demo/snapshot | grep -F '"workspace_name":"Synthetic Demo Event"'
+          curl -sf -b "$work/jar" http://127.0.0.1:18391/api/v2/workspaces | grep -F '"Synthetic Demo Event"'
           kill -TERM "$pid"
           wait "$pid"
           trap - EXIT
@@ -400,9 +400,9 @@ jobs:
           # Prometheus unreachable: views publish with the source error, never healthy.
           for i in $(seq 100); do curl -sf -b "$work/jar" "$base/live" | grep -qF '"players":{"available":true' && break; sleep 0.1; done
           curl -sf -b "$work/jar" "$base/live" | grep -F '"topology":{"available":true' > /dev/null
-          curl -sf -b "$work/jar" "$base/ping" | grep -F '"source_errors":{"' > /dev/null
-          curl -sf -b "$work/jar" "$base/players" | grep -F '"status":"stale"' > /dev/null
-          curl -sf -b "$work/jar" "$base/topology" | grep -F '"nodes":[' > /dev/null
+          curl -sf -b "$work/jar" "$base/live?domains=ping" | grep -F '"source_errors":{"' > /dev/null
+          curl -sf -b "$work/jar" "$base/live?domains=players" | grep -F '"status":"stale"' > /dev/null
+          curl -sf -b "$work/jar" "$base/live?domains=topology" | grep -F '"nodes":[' > /dev/null
           test "$(curl -s -o /dev/null -w '%{http_code}' -b "$work/jar" "$base/stream?token=x")" = 400
           curl -s -N --max-time 2 -b "$work/jar" "$base/stream" > "$work/sse.txt" || true
           grep -F 'event: snapshot' "$work/sse.txt" > /dev/null

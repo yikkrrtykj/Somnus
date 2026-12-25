@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { align } from "../src/live/history";
-import { LATENCY_BAD_MS, LATENCY_WARN_MS, PLAYER_TREND_MAX_MS, grid, meanOf, percentile, sampleKind, trendStep } from "../src/live/trendAxis";
+import { LATENCY_BAD_MS, LATENCY_WARN_MS, PLAYER_TREND_MAX_MS, grid, meanOf, sampleKind, trendStep } from "../src/live/trendAxis";
 
 // RC.4 D5: pure rules of the event trend axis. No browser needed.
 
@@ -9,7 +9,6 @@ test("axis: fixed 0-10 ms for players; thresholds stay the product's", () => {
   // the axis is a drawing range only: the health levels are unchanged
   expect(LATENCY_WARN_MS).toBe(40);
   expect(LATENCY_BAD_MS).toBe(80);
-  expect(percentile([null, null], 0.95)).toBeNull();
 });
 
 test("mean: measured values only, a failed probe never counts as 0 ms", () => {

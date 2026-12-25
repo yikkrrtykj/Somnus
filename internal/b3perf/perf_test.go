@@ -479,24 +479,19 @@ func run(t *testing.T, n int) report {
 				ws := wss[rng.Intn(W)]
 				base := srv.URL + "/api/v2/workspaces/" + ws
 				var class, url string
-				switch rng.Intn(8) {
+				switch rng.Intn(7) {
 				case 0:
-					class, url = "ping", base+"/ping"
+					class, url = "ping", base+"/live?domains=ping"
 				case 1:
-					class, url = "players", base+"/players"
+					class, url = "players", base+"/live?domains=players"
 				case 2:
-					class, url = "tournament", base+"/projections/tournament"
+					class, url = "tournament", base+"/live?domains=tournament"
 				case 3:
-					class, url = "topology", base+"/topology"
+					class, url = "topology", base+"/live?domains=topology"
 				case 4:
 					class, url = "inspector", base+fmt.Sprintf("/topology/nodes/dev-%05d", rng.Intn(n))
 				case 5:
 					class, url = "live", base+"/live"
-				case 6:
-					class, url = "ping_target", base+"/ping/targets/"+strings.ReplaceAll(keys[rng.Intn(len(keys))], "|", "%7C")
-					if ws != wss[0] {
-						class, url = "ping", base+"/ping"
-					}
 				default:
 					class, url = "history", srv.URL+"/api/v2/workspaces/"+wss[0]+"/ping/history?range=24h&target="+strings.ReplaceAll(keys[rng.Intn(len(keys))], "|", "%7C")
 				}
