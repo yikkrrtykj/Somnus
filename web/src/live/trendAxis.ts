@@ -50,15 +50,65 @@ export function sampleKind(rtt: number | null, loss: number | null): SampleKind 
 }
 
 // The probe step to grid the trend on: the projection's step_seconds; with
-// none, the spacing of the data itself (smallest positive gap), never a
-// fixed period. 1 s is the floor.
-export function trendStep(stepSeconds: number | undefined, times: readonly number[]): number {
+// none, the usual spacing within one series, never a fixed period. Every
+// target is probed at its own moment, so the times of two series say nothing
+// about the step. 1 s is the floor.
+export function trendStep(stepSeconds: number | undefined, series: readonly (readonly number[])[]): number {
   if (stepSeconds && stepSeconds > 0) return Math.max(1, Math.round(stepSeconds));
-  let best = Infinity;
-  const ts = [...times].sort((a, b) => a - b);
-  for (let i = 1; i < ts.length; i++) {
-    const d = (ts[i] ?? 0) - (ts[i - 1] ?? 0);
-    if (d > 0 && d < best) best = d;
+  const steps = series.flatMap((times) => {
+    const ts = [...times].sort((a, b) => a - b);
+    const gaps = ts.slice(1).map((x, i) => x - (ts[i] ?? x)).filter((d) => d > 0).sort((a, b) => a - b);
+    return gaps.length ? [gaps[(gaps.length - 1) >> 1] ?? 1] : [];
+  });
+  return steps.length ? Math.max(1, Math.round(Math.min(...steps))) : 1;
+}
+
+// The trends of several targets on one time grid: a value per step, the
+// steps with a loss, and the steps without any sample (never counted as
+// loss).
+export interface GridSeries {
+  key: string;
+  status: string;
+  points: readonly (readonly [number, number | null, number | null])[];
+}
+export interface GridLine {
+  v: (number | null)[];
+  loss: boolean[];
+  missing: boolean[];
+}
+
+export function grid(seats: GridSeries[], step: number, end: number, windowS: number) {
+  const at = new Map<string, GridLine>();
+  if (!seats.some((s) => s.points.length)) return { t: [] as number[], at };
+  const stop = Math.floor(end / step) * step;
+  const start = stop - Math.floor(windowS / step) * step;
+  const n = Math.min(2000, Math.floor((stop - start) / step) + 1);
+  const t = Array.from({ length: n }, (_, i) => start + i * step);
+  for (const s of seats) {
+    const v: (number | null)[] = new Array(n).fill(null);
+    const loss: boolean[] = new Array(n).fill(false);
+    const seen: boolean[] = new Array(n).fill(false);
+    // From the moment this target is probed at: a probe a little early or
+    // late stays in its own step.
+    const newest = s.points.at(-1)?.[0] ?? start;
+    const at0 = start + ((((newest - start) % step) + step) % step);
+    for (const [ts, rtt, l] of s.points) {
+      const i = Math.round((ts - at0) / step);
+      if (i < 0 || i >= n) continue;
+      const kind = sampleKind(rtt, l);
+      if (kind === "missing") continue;
+      seen[i] = true;
+      if (rtt !== null) v[i] = rtt;
+      if (kind === "loss") loss[i] = true;
+    }
+    // Missing only inside the span the series has data for: before its
+    // first sample nothing was expected yet (a seat bound mid-window), and
+    // after its last one the history is not written yet (the series' own
+    // state says when it stopped: stale, offline, source failure).
+    const first = seen.indexOf(true);
+    const last = seen.lastIndexOf(true);
+    const missing = seen.map((x, i) => s.status === "ok" && first >= 0 && i >= first && i <= last && !x);
+    at.set(s.key, { v, loss, missing });
   }
-  return Number.isFinite(best) ? Math.max(1, Math.round(best)) : 1;
+  return { t, at };
 }

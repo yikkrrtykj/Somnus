@@ -29,7 +29,7 @@ var trendRanges = map[string]time.Duration{"5m": 5 * time.Minute, "15m": 15 * ti
 const maxTrendSeats = 128
 
 // trendTTL is how long one computed trend is shared by every screen of a
-// Workspace (players are probed every 5 s; each screen refreshes on its own).
+// Workspace (players are probed every 2 s; each screen refreshes on its own).
 const trendTTL = 10 * time.Second
 
 // trendFailTTL is how long a trend with unavailable seats or probes is
@@ -148,7 +148,8 @@ func segmentPoints(seg ping.HistorySegment) [][3]*float64 {
 				loss = f64(1)
 			}
 		}
-		out = append(out, [3]*float64{f64(float64(at.Unix())), rtt, loss})
+		// To the millisecond: every seat is probed at its own moment.
+		out = append(out, [3]*float64{f64(float64(at.UnixMilli()) / 1000), rtt, loss})
 	}
 	return out
 }

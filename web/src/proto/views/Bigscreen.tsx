@@ -10,7 +10,7 @@ import type { State } from "@/live/state";
 import { LAYOUTS, findLayout, rowsFor as rowsForLayout, teamName, withTeamSize, type Layout } from "@/live/layouts";
 import { domainView, useLive, useNow, type DataStatus } from "@/live/live";
 import { ONLINE_STATUSES, countHealth, sameSlots, seatHealth, statusOf, useEventTrend, useStage, useTrend, type EventTrendSeries, type ProjectionSeat, type SeatHealth, type TournamentProjection, type TrendSeat } from "@/live/tournament";
-import { LATENCY_BAD_MS, LATENCY_WARN_MS, PLAYER_TREND_MAX_MS, meanOf, sampleKind, trendStep } from "@/live/trendAxis";
+import { LATENCY_BAD_MS, LATENCY_WARN_MS, PLAYER_TREND_MAX_MS, grid, meanOf, trendStep } from "@/live/trendAxis";
 
 // V2.0-D tournament screen on real data. D-R01: the stage (layout + team
 // order) comes from one source, the big screen projection of the applied
@@ -88,44 +88,6 @@ interface SeatData {
   missingAt: boolean[];
   trend: TrendSeat["status"] | "none";
   address?: string; // operators only (identity values)
-}
-
-// The trend of every seat on one time grid (uPlot needs aligned x values),
-// bucketed by the probe step of the projection (never a fixed period).
-// Per bucket: the RTT, real loss (the measurement's own loss) and missing
-// (no sample at all; never counted as loss).
-type GridSeries = Pick<TrendSeat, "status" | "points"> & { key: string };
-
-function grid(seats: GridSeries[], step: number, end: number, windowS: number) {
-  const at = new Map<string, { v: (number | null)[]; loss: boolean[]; missing: boolean[] }>();
-  if (!seats.some((s) => s.points.length)) return { t: [] as number[], at };
-  const stop = Math.floor(end / step) * step;
-  const start = stop - Math.floor(windowS / step) * step;
-  const n = Math.min(2000, Math.floor((stop - start) / step) + 1);
-  const t = Array.from({ length: n }, (_, i) => start + i * step);
-  for (const s of seats) {
-    const v: (number | null)[] = new Array(n).fill(null);
-    const loss: boolean[] = new Array(n).fill(false);
-    const seen: boolean[] = new Array(n).fill(false);
-    for (const [ts, rtt, l] of s.points) {
-      const i = Math.round((ts - start) / step);
-      if (i < 0 || i >= n) continue;
-      const kind = sampleKind(rtt, l);
-      if (kind === "missing") continue;
-      seen[i] = true;
-      if (rtt !== null) v[i] = rtt;
-      if (kind === "loss") loss[i] = true;
-    }
-    // Missing only inside the span the series has data for: before its
-    // first sample nothing was expected yet (a seat bound mid-window), and
-    // after its last one the history is not written yet (the series' own
-    // state says when it stopped: stale, offline, source failure).
-    const first = seen.indexOf(true);
-    const last = seen.lastIndexOf(true);
-    const missing = seen.map((x, i) => s.status === "ok" && first >= 0 && i >= first && i <= last && !x);
-    at.set(s.key, { v, loss, missing });
-  }
-  return { t, at };
 }
 
 function latencyHref(ws: string | undefined, d: SeatData): string {
@@ -445,7 +407,7 @@ interface ProbeSeries {
 function probeSeries(all: EventTrendSeries[] | undefined, slot: number, stepSeconds: number | undefined, end: number, start: number): ProbeSeries {
   const s = all?.find((x) => x.slot === slot);
   if (!s) return { t: [], v: [], loss: [], missing: [], status: "none" };
-  const step = trendStep(stepSeconds, s.points.map((p) => p[0]));
+  const step = trendStep(stepSeconds, [s.points.map((p) => p[0])]);
   const g = grid([{ key: "p", status: s.status, points: s.points }], step, end, Math.max(60, end - start || TREND_WINDOW_S));
   const a = g.at.get("p");
   return { t: g.t, v: a?.v ?? [], loss: a?.loss ?? [], missing: a?.missing ?? [], status: s.status };
@@ -653,7 +615,7 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
       }
     const ts = trend.data?.seats ?? [];
     const byKey = new Map(ts.map((s) => [`${s.team}-${s.seat}`, s]));
-    const step = trendStep(trend.data?.step_seconds, ts.flatMap((s) => s.points.map((p) => p[0])));
+    const step = trendStep(trend.data?.step_seconds, ts.map((s) => s.points.map((p) => p[0])));
     const end = trend.data ? Date.parse(trend.data.end) / 1000 : 0;
     const start = trend.data ? Date.parse(trend.data.start) / 1000 : 0;
     const g = grid(
