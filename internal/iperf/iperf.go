@@ -43,7 +43,6 @@ const (
 
 // Error codes (stable; the UI translates them).
 const (
-	ErrDisabled        = "iperf_disabled"
 	ErrPorts           = "iperf_ports_invalid"
 	ErrDuration        = "iperf_duration_invalid"
 	ErrParallel        = "iperf_parallel_invalid"
@@ -90,12 +89,22 @@ type Server struct {
 	Ports  string `json:"ports"`
 }
 
-// Settings are a Workspace's iPerf settings (configuration aggregate).
+// Settings are a Workspace's iPerf settings (configuration aggregate): its
+// own servers, beside the public ones that are always there. Enabled is
+// whether those own servers and addresses may be tested.
 type Settings struct {
 	Enabled       bool     `json:"enabled"`
 	AllowCustom   bool     `json:"allow_custom"`
 	AllowInternal bool     `json:"allow_internal"`
 	Servers       []Server `json:"servers"`
+}
+
+// Own are the servers of the Workspace that may be tested.
+func (s Settings) Own() []Server {
+	if !s.Enabled {
+		return []Server{}
+	}
+	return append([]Server{}, s.Servers...)
 }
 
 var portSpec = regexp.MustCompile(`^(\d{1,5})(?:\s*-\s*(\d{1,5}))?$`)
@@ -212,9 +221,6 @@ type Checked struct {
 
 // Check validates r against the Workspace settings (no network access).
 func Check(s Settings, r Request) (Checked, error) {
-	if !s.Enabled {
-		return Checked{}, fail(ErrDisabled, "")
-	}
 	c := Checked{Server: strings.TrimSpace(r.Server), Duration: r.Duration, Parallel: r.Parallel, Direction: strings.ToLower(strings.TrimSpace(r.Direction))}
 	if c.Duration == 0 {
 		c.Duration = 10
@@ -228,16 +234,18 @@ func Check(s Settings, r Request) (Checked, error) {
 	if !ValidHost(c.Server) {
 		return Checked{}, fail(ErrTarget, "")
 	}
-	configured := false
-	for _, sv := range s.Servers {
+	known, ok := publicServer(c.Server)
+	for _, sv := range s.Own() {
 		if strings.EqualFold(sv.Server, c.Server) {
-			configured, c.Label = true, sv.Label
-			if strings.TrimSpace(r.Ports) == "" {
-				r.Ports = sv.Ports
-			}
+			known, ok = sv, true
 		}
 	}
-	if !configured && !s.AllowCustom {
+	if ok {
+		c.Label = known.Label
+		if strings.TrimSpace(r.Ports) == "" {
+			r.Ports = known.Ports
+		}
+	} else if !s.Enabled || !s.AllowCustom {
 		return Checked{}, fail(ErrTargetForbidden, "")
 	}
 	ports, err := ParsePorts(r.Ports)

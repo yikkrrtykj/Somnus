@@ -3841,6 +3841,7 @@
             "schema": {
               "type": "string",
               "enum": [
+                "1m",
                 "5m",
                 "15m",
                 "30m"
@@ -14635,6 +14636,28 @@
               "$ref": "#/components/schemas/IPerfServer"
             }
           },
+          "public": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "servers": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/IPerfServer"
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "servers"
+              ]
+            }
+          },
           "busy": {
             "type": "boolean"
           },
@@ -14673,6 +14696,7 @@
           "allow_custom",
           "allow_internal",
           "servers",
+          "public",
           "busy",
           "busy_elsewhere",
           "current",

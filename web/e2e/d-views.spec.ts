@@ -484,15 +484,16 @@ async function tournamentLayouts(browser: Browser, sess: Awaited<ReturnType<type
   await page.getByTestId("diag-seat").selectOption("1");
   await expect(page.getByTestId("diag-address")).toContainText(STATIC_SEATS["1-1"] ?? "");
   // D-F01: real DHCP / iPerf panels. The E2E stack configures no DHCP
-  // server and leaves iPerf off: honest states, never simulated data.
+  // server and no iPerf server of its own: honest states, never simulated data.
   // UI-R2 (O8): each tool has its own tab.
   await page.getByTestId("diag-tab-dhcp").click();
   await expect(page.getByTestId("dhcp-state")).toHaveAttribute("data-state", "unconfigured");
   await expect(page.getByTestId("dhcp-unconfigured")).toBeVisible();
   await expect(page.getByTestId("dhcp-pools")).toHaveCount(0);
   await page.getByTestId("diag-tab-iperf").click();
-  await expect(page.getByTestId("iperf-disabled")).toBeVisible();
-  await expect(page.getByTestId("iperf-start")).toHaveCount(0);
+  // The public servers of V1 are there without any configuration.
+  await expect(page.getByTestId("iperf-server").locator("option")).toHaveCount(12);
+  await expect(page.getByTestId("iperf-start")).toBeEnabled();
   // V2.1: device logs from V2's own syslog intake. The E2E stack sends no
   // switch logs: an honest empty list (or intake off), with the search an
   // Admin may use.

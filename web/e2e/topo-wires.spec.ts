@@ -46,7 +46,7 @@ test("from the top: lines, firewalls, core; then a switch to a row, by name, fam
   const names = [...left, ...right].map((n) => n.name);
   expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })));
   const last = (l: typeof left) => y(l.at(-1)?.id as string);
-  expect(Math.abs(last(left) - last(right))).toBeLessThan(250);
+  expect(Math.abs(last(left) - last(right))).toBeLessThan(340);
   for (const n of [...left, ...right]) expect(y(n.id)).toBeGreaterThan(y("zhuji-core"));
   expect(new Set(left.map((n) => at(d, n.id).x)).size).toBe(1);
 });

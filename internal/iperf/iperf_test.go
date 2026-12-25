@@ -49,7 +49,7 @@ func TestCheckWhitelist(t *testing.T) {
 		r    Request
 		code string
 	}{
-		"disabled":       {Settings{}, Request{Server: "a.example"}, ErrDisabled},
+		"not enabled":    {Settings{AllowCustom: true, Servers: []Server{{Server: "own.example"}}}, Request{Server: "own.example"}, ErrTargetForbidden},
 		"not configured": {s, Request{Server: "other.example"}, ErrTargetForbidden},
 		"option inject":  {Settings{Enabled: true, AllowCustom: true}, Request{Server: "-R"}, ErrTarget},
 		"shell meta":     {Settings{Enabled: true, AllowCustom: true}, Request{Server: "a.example;rm -rf /"}, ErrTarget},
@@ -64,6 +64,25 @@ func TestCheckWhitelist(t *testing.T) {
 	}
 	if got := ValidateSettings(Settings{Servers: []Server{{Server: "10.0.0.1", Ports: "5201"}, {Server: "x", Ports: "1-99"}}}); len(got) != 2 {
 		t.Fatalf("validate: %v", got)
+	}
+}
+
+// The public servers need no settings, and are valid themselves.
+func TestPublicServers(t *testing.T) {
+	seen := map[string]bool{}
+	for _, r := range PublicRegions() {
+		if codes := ValidateSettings(Settings{Servers: r.Servers}); len(codes) > 0 {
+			t.Errorf("%s: %v", r.Name, codes)
+		}
+		for _, s := range r.Servers {
+			if seen[s.Server] {
+				t.Errorf("%s twice", s.Server)
+			}
+			seen[s.Server] = true
+			if c, err := Check(Settings{}, Request{Server: s.Server}); err != nil || c.Label != s.Label {
+				t.Errorf("%s: %+v %v", s.Server, c, err)
+			}
+		}
 	}
 }
 

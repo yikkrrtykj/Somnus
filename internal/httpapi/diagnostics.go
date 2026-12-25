@@ -160,7 +160,7 @@ func iperfError(err error) error {
 		return apperr.Reasoned(apperr.CodeConflict, code, "an iperf3 test is already running", nil)
 	case iperf.ErrNotFound:
 		return apperr.Reasoned(apperr.CodeNotFound, code, "iperf3 task not found", nil)
-	case iperf.ErrDisabled, iperf.ErrUnavailable:
+	case iperf.ErrUnavailable:
 		return apperr.Reasoned(apperr.CodeUnavailable, code, "iperf3 is not available", nil)
 	case iperf.ErrTargetForbidden, iperf.ErrTargetInternal:
 		return apperr.Reasoned(apperr.CodeForbidden, code, "target not allowed", nil)
@@ -185,7 +185,8 @@ type iperfStatus struct {
 	Enabled       bool           `json:"enabled"`
 	AllowCustom   bool           `json:"allow_custom"`
 	AllowInternal bool           `json:"allow_internal"`
-	Servers       []iperf.Server `json:"servers"`
+	Servers       []iperf.Server `json:"servers"` // of the Workspace itself
+	Public        []iperf.Region `json:"public"`
 	Busy          bool           `json:"busy"`
 	BusyElsewhere bool           `json:"busy_elsewhere"`
 	Current       *iperf.Task    `json:"current"`
@@ -198,13 +199,10 @@ func (s *Server) iperfView(w http.ResponseWriter, r *http.Request, rc *requestCo
 	if err != nil {
 		return err
 	}
-	st := iperfStatus{Enabled: set.Enabled, AllowCustom: set.AllowCustom, AllowInternal: set.AllowInternal, Servers: set.Servers,
+	st := iperfStatus{Enabled: true, AllowCustom: set.Enabled && set.AllowCustom, AllowInternal: set.Enabled && set.AllowInternal, Servers: set.Own(), Public: iperf.PublicRegions(),
 		History: run.History(rc.ws), Limits: map[string]int{"max_ports": iperf.MaxPorts, "min_duration": iperf.MinDuration,
 			"max_duration": iperf.MaxDuration, "min_parallel": iperf.MinParallel, "max_parallel": iperf.MaxParallel,
 			"max_seconds": int(run.Total.Seconds())}}
-	if st.Servers == nil {
-		st.Servers = []iperf.Server{}
-	}
 	busy, own := run.Busy(rc.ws)
 	st.Busy, st.BusyElsewhere = busy, busy && !own
 	if t, ok := run.Status(rc.ws, ""); ok {
