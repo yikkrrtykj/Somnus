@@ -15,6 +15,7 @@ type FDBSnapshotDevice struct {
 // FDBSnapshotEntry is one MAC on one port.
 type FDBSnapshotEntry struct {
 	MAC      string
+	FDBID    int // the VLAN on most switches; 0: not known
 	IfIndex  int
 	PortID   string
 	PortMACs int
@@ -39,7 +40,7 @@ func (c *FDBCache) SnapshotWorkspace(ws string, now time.Time) []FDBSnapshotDevi
 			if v.port == "" || now.Sub(v.seen) > c.maxAge {
 				continue
 			}
-			s.Entries = append(s.Entries, FDBSnapshotEntry{MAC: k.mac, IfIndex: v.ifIndex, PortID: v.port, PortMACs: d.perPort[v.ifIndex], Seen: v.seen})
+			s.Entries = append(s.Entries, FDBSnapshotEntry{MAC: k.mac, FDBID: k.fid, IfIndex: v.ifIndex, PortID: v.port, PortMACs: d.perPort[v.ifIndex], Seen: v.seen})
 		}
 		out = append(out, s)
 	}

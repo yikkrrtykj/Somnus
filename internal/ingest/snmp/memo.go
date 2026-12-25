@@ -27,7 +27,8 @@ import (
 //   - Whether the model was asked for by itself (LateModel).
 //   - How many rows each table had, so the last request of a walk asks for
 //     no more than that and the columns of a table share their requests.
-//   - The names and types of the interfaces and of the LLDP ports.
+//   - The names and types of the interfaces and of the LLDP ports, and which
+//     interface belongs to which VLAN.
 //
 // A nil *Memo remembers nothing: every read walks everything.
 type Memo struct {
@@ -74,6 +75,10 @@ type remembered struct {
 	// says that the agent is asked for one column at a time (walkTogether).
 	fixed map[string]fixedTable
 	apart bool
+	// ifChange is the Report.ifChange the interface names were read at.
+	ifChange uint64
+	// svis is the interface the agent has in each VLAN.
+	svis map[int]int
 }
 
 const (

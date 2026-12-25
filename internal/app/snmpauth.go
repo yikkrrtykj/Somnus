@@ -70,7 +70,7 @@ func (a *App) exporterAuths(managed map[string]wsconfig.Managed) (map[string]exp
 			continue
 		}
 		wf.ID = ws
-		wsconfig.DeriveCollection(&wf, m.InfraSection())
+		wsconfig.DeriveCollection(&wf, m.InfraSection(), m.MonitorSection())
 		names := map[string]string{}
 		for cred, ref := range wf.Credentials {
 			v, set, err := a.openSecret(ws, collect.CommunityPath(cred), ref.Community)

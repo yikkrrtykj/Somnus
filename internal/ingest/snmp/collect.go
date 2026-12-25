@@ -167,7 +167,11 @@ type Report struct {
 	// ARP is the IPv4 neighbor cache read when arp capability is requested.
 	ARP        []ARPEntry `json:"arp,omitempty"`
 	ARPInvalid int        `json:"arp_invalid,omitempty"`
-	Usage      Usage      `json:"usage"`
+	// ARPInterfaces: only the entries of these interfaces were read.
+	ARPInterfaces []int `json:"arp_interfaces,omitempty"`
+	// ifChange is ifTableLastChange (0: the agent does not have it).
+	ifChange uint64
+	Usage    Usage `json:"usage"`
 	// Error is the category of the failure that ended the run early.
 	Error string `json:"error,omitempty"`
 }
@@ -199,6 +203,9 @@ type Collector struct {
 	// be in: a Cisco switch is asked for each of them (fdb_ap.go).
 	APs     []string
 	APVLANs []int
+	// ARPVLANs: only the ARP entries of the interfaces in these VLANs are
+	// read, when the agent has one in each of them (Report.ARPInterfaces).
+	ARPVLANs []int
 	// Serial also reads the serial of a firewall whose vendor has it in an
 	// object of its own (one request a run).
 	Serial bool
@@ -216,7 +223,7 @@ const heavyRepetitions = 10
 func (c Collector) Collect(ctx context.Context, s *Session, caps map[string]bool) (r Report) {
 	r = Report{Started: time.Now(), Sections: map[string]Section{}}
 	defer func() { r.Finished, r.Usage = time.Now(), s.Usage() }()
-	if !c.system(ctx, s, &r) {
+	if !c.system(ctx, s, &r, caps[CapIfMIB]) {
 		return r
 	}
 	if c.Memo == nil {
@@ -284,8 +291,12 @@ func (r Report) UptimeAt() time.Time {
 	return r.Finished
 }
 
-func (c Collector) system(ctx context.Context, s *Session, r *Report) bool {
-	vals, err := s.Get(ctx, []OID{oidSysObjectID, oidSysUpTime, oidSysName, oidSysDescr, oidIfNumber})
+func (c Collector) system(ctx context.Context, s *Session, r *Report, interfaces bool) bool {
+	oids := []OID{oidSysObjectID, oidSysUpTime, oidSysName, oidSysDescr, oidIfNumber}
+	if interfaces {
+		oids = append(oids, oidIfTableLastChange)
+	}
+	vals, err := s.Get(ctx, oids)
 	if err != nil {
 		r.Sections[CapSystem] = failedSection(classify(ctx, err), 0)
 		r.Error = r.Sections[CapSystem].Error
@@ -304,6 +315,7 @@ func (c Collector) system(ctx context.Context, s *Session, r *Report) bool {
 	r.System.UptimeTicks = uint32(up.Uint)
 	r.System.SysName, _ = vals[oidSysName.String()].AsString()
 	r.System.SysDescr, _ = vals[oidSysDescr.String()].AsString()
+	r.ifChange = vals[oidIfTableLastChange.String()].Uint
 	r.System.IfNumber = -1
 	if n, ok := vals[oidIfNumber.String()].AsInt(); ok && n >= 0 && n <= 1<<20 {
 		r.System.IfNumber = int(n)
@@ -498,7 +510,9 @@ func (c Collector) ifmib(ctx context.Context, s *Session, r *Report) {
 	}
 	t := walkColumns(ctx, s, 0, oidIfAdminStatus, oidIfOperStatus, oidIfAlias)
 	if t.err == nil {
-		names := walkFixed(ctx, s, func(old table) bool { return sameRows(old, t) }, oidIfDescr, oidIfType, oidIfName)
+		same := c.Memo.ifChange == r.ifChange
+		c.Memo.ifChange = r.ifChange
+		names := walkFixed(ctx, s, func(old table) bool { return same && sameRows(old, t) }, oidIfDescr, oidIfType, oidIfName)
 		t.status, t.err, t.count = worst(t.status, names.status), names.err, t.count+names.count
 		for idx, row := range names.rows {
 			if t.rows[idx] == nil {
@@ -509,7 +523,7 @@ func (c Collector) ifmib(ctx context.Context, s *Session, r *Report) {
 			}
 		}
 	}
-	bad := 0
+	bad, svis := 0, map[int]int{}
 	for _, idx := range sortedIndexes(t.rows) {
 		row := t.rows[idx]
 		ifIndex, ok := singleIndex(idx)
@@ -530,7 +544,12 @@ func (c Collector) ifmib(ctx context.Context, s *Session, r *Report) {
 			continue
 		}
 		r.Interfaces = append(r.Interfaces, itf)
+		if m := vlanInterface.FindStringSubmatch(itf.Name); m != nil {
+			vlan, _ := strconv.Atoi(m[1])
+			svis[vlan] = itf.IfIndex
+		}
 	}
+	c.Memo.svis = svis
 	finish(r, CapIfMIB, t, len(r.Interfaces), bad)
 }
 

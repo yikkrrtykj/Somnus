@@ -272,10 +272,11 @@ func TestSilentTargetNeverRemovesPorts(t *testing.T) {
 	// A truncated walk is partial: ports are not marked absent either.
 	r.stack.SetMode(snmptest.Normal)
 	table := loadFixture(t, "synthetic-cisco-stack.snmprec")
-	for k := range table {
-		if strings.HasPrefix(k, "1.3.6.1.2.1.31.1.1.1.1.2") { // drop ifName of member 2: ifNumber now disagrees
-			delete(table, k)
-			delete(table, strings.Replace(k, "1.3.6.1.2.1.31.1.1.1.1.", "1.3.6.1.2.1.2.2.1.2.", 1))
+	for k := range table { // drop the interfaces of member 2: ifNumber now disagrees
+		for _, col := range []string{"1.3.6.1.2.1.31.1.1.1.1", "1.3.6.1.2.1.31.1.1.1.18", "1.3.6.1.2.1.2.2.1.2", "1.3.6.1.2.1.2.2.1.3", "1.3.6.1.2.1.2.2.1.7", "1.3.6.1.2.1.2.2.1.8"} {
+			if strings.HasPrefix(k, col+".2") {
+				delete(table, k)
+			}
 		}
 	}
 	r.stack.SetTable(table)

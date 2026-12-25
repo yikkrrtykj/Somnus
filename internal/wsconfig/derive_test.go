@@ -158,11 +158,11 @@ func TestCoreReadsARP(t *testing.T) {
 	if err := wsconfig.StrictInto(json.RawMessage(deriveSwitches), &wf); err != nil {
 		t.Fatal(err)
 	}
-	wsconfig.DeriveCollection(&wf, nil)
+	wsconfig.DeriveCollection(&wf, nil, nil)
 	if !reflect.DeepEqual(wf.Targets[0].Capabilities, []string{"ifmib", "fdb", "arp"}) || len(wf.Targets[1].Capabilities) != 1 {
 		t.Fatalf("%+v", wf.Targets)
 	}
-	wsconfig.DeriveCollection(&wf, nil)
+	wsconfig.DeriveCollection(&wf, nil, nil)
 	if len(wf.Targets[0].Capabilities) != 3 {
 		t.Fatalf("added twice: %v", wf.Targets[0].Capabilities)
 	}
@@ -266,7 +266,7 @@ func TestUnitsOfAPairAreRead(t *testing.T) {
 		if err := wsconfig.StrictInto(json.RawMessage(collection), &wf); err != nil {
 			t.Fatal(err)
 		}
-		wsconfig.DeriveCollection(&wf, json.RawMessage(inf))
+		wsconfig.DeriveCollection(&wf, json.RawMessage(inf), nil)
 		return wf
 	}
 	units := func(wf collect.WorkspaceFile) string {
@@ -313,7 +313,7 @@ func TestPlayerVLANsReachTheSwitches(t *testing.T) {
 		Targets:   []collect.TargetFile{{Address: "192.0.2.11", Kind: "switch", Role: "stage", Credential: "c", Capabilities: []string{"ifmib", "fdb"}}, {Address: "192.0.2.254", Kind: "firewall", Role: "firewall", Credential: "c", Capabilities: []string{"ifmib"}}},
 		Discovery: &collect.DiscoveryFile{StageRanges: []string{"192.0.2.31-34"}, Credential: "c"}}
 	wsconfig.DeriveCollection(&wf, json.RawMessage(`{"business_vlans":[{"name":"b","purpose":"player","target":"192.0.2.1","vlan":101},
-		{"name":"a","purpose":"player","target":"192.0.2.1","vlan":100},{"name":"s","purpose":"staff","target":"192.0.2.1","vlan":50}]}`))
+		{"name":"a","purpose":"player","target":"192.0.2.1","vlan":100},{"name":"s","purpose":"staff","target":"192.0.2.1","vlan":50}]}`), json.RawMessage(`{"players":{"layout":"5v5"}}`))
 	w, err := collect.ValidateWorkspace(wf, collect.Env{Getenv: func(string) string { return "public-test" }})
 	if err != nil {
 		t.Fatal(err)
@@ -321,6 +321,14 @@ func TestPlayerVLANsReachTheSwitches(t *testing.T) {
 	want := []int{100, 101}
 	if !slices.Equal(w.Targets[0].PlayerVLANs, want) || w.Targets[1].PlayerVLANs != nil {
 		t.Errorf("typed switch %v, firewall %v", w.Targets[0].PlayerVLANs, w.Targets[1].PlayerVLANs)
+	}
+	if !w.Targets[0].SeatsByPort {
+		t.Error("players without an address are found by their port")
+	}
+	for _, players := range []string{`{"static":["1-1=192.0.2.60"]}`, `{"wired_cidrs":["192.0.2.0/24"]}`, `{"wireless_cidrs":["192.0.2.0/24"]}`, `{"macs":{"192.0.2.60":"00:00:5e:00:53:01"}}`} {
+		if wsconfig.DeriveCollection(&wf, nil, json.RawMessage(`{"players":`+players+`}`)); wf.SeatsByPort {
+			t.Errorf("%s: an address is written down", players)
+		}
 	}
 	if got := w.Discovery.Target(netip.MustParseAddr("192.0.2.31")); !slices.Equal(got.PlayerVLANs, want) || !got.SeatFDB {
 		t.Errorf("found switch: %+v", got.PlayerVLANs)

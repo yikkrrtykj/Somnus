@@ -3,6 +3,7 @@ package collect
 import (
 	"context"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -80,14 +81,15 @@ func parseSeatAlias(alias string) (team, seat int, ok bool) {
 
 func (e *Engine) runARP(ctx context.Context, info sched.RunInfo, ws string, t Target) sched.Outcome {
 	s, err := e.session(ctx, ws, t)
-	return e.readARP(ctx, info, ws, t, s, err)
+	return e.readARP(ctx, info, ws, t, s, err, nil)
 }
 
-func (e *Engine) readARP(ctx context.Context, info sched.RunInfo, ws string, t Target, s *snmp.Session, err error) sched.Outcome {
+// readARP reads the ARP table, or its part in vlans when the rest is known.
+func (e *Engine) readARP(ctx context.Context, info sched.RunInfo, ws string, t Target, s *snmp.Session, err error, vlans []int) sched.Outcome {
 	if err != nil {
 		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
 	}
-	r := snmp.Collector{MaxARPRows: e.d.MaxARPRows, Memo: e.memo(ws, t)}.Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapARP: true})
+	r := snmp.Collector{MaxARPRows: e.d.MaxARPRows, ARPVLANs: vlans, Memo: e.memo(ws, t)}.Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapARP: true})
 	_ = s.Close()
 	e.hook("network_done")
 	out := outcomeOf(r)
@@ -122,7 +124,7 @@ func (e *Engine) readARP(ctx context.Context, info sched.RunInfo, ws string, t T
 		out.Status, out.ErrorCategory = sched.StatusCanceled, "workspace_inactive"
 		return out
 	}
-	res := e.d.ARP.Update(ws, address, attr, r.Finished, r.ARP, sec.Usable())
+	res := e.d.ARP.UpdateInterfaces(ws, address, attr, r.Finished, r.ARP, sec.Usable(), r.ARPInterfaces)
 	if !e.workspaceActive(sub, ws) {
 		e.count(e.counters, "arp_publish_withdrawn_inactive", 1)
 		e.d.ARP.ForgetWorkspace(ws)
@@ -360,7 +362,32 @@ func (e *Engine) runSeatARP(ctx context.Context, info sched.RunInfo, ws string, 
 		return sched.Outcome{Status: sched.StatusOK}
 	}
 	s, err := e.seatSession(ctx, t)
-	return e.readARP(ctx, info, ws, t, s, err)
+	return e.readARP(ctx, info, ws, t, s, err, e.seatVLANs(ws, t, time.Now()))
+}
+
+// seatVLANs are the VLANs the seat lane reads the ARP entries of: those of
+// the players and any other that a device on a seat port is in now. nil, the
+// whole table, when that is not known of every device, a player may be
+// known by address alone, or the rest of the table is not cached. The rest
+// is read every ARP period (runARP).
+func (e *Engine) seatVLANs(ws string, t Target, now time.Time) []int {
+	if !t.SeatsByPort || len(t.PlayerVLANs) == 0 || !e.d.ARP.HasTable(ws, t.Address.String()) {
+		return nil
+	}
+	vlans := slices.Clone(t.PlayerVLANs)
+	for _, d := range e.d.FDB.SnapshotWorkspace(ws, now) {
+		seats := e.seatIfIndexes(ws, d.Address)
+		for _, x := range d.Entries {
+			switch {
+			case !slices.Contains(seats, x.IfIndex) || slices.Contains(vlans, x.FDBID):
+			case x.FDBID == 0:
+				return nil
+			default:
+				vlans = append(vlans, x.FDBID)
+			}
+		}
+	}
+	return vlans
 }
 
 func (e *Engine) seatIfIndexes(ws, address string) []int {

@@ -12,6 +12,8 @@ var (
 	oidSysName     = mustOID("1.3.6.1.2.1.1.5.0")
 	oidSysServices = mustOID("1.3.6.1.2.1.1.7.0")
 	oidIfNumber    = mustOID("1.3.6.1.2.1.2.1.0")
+	// oidIfTableLastChange moves when an interface is added or removed.
+	oidIfTableLastChange = mustOID("1.3.6.1.2.1.31.1.5.0")
 
 	// HILLSTONE-SYSTEM-MIB sysSerialNumber, of the unit that answers.
 	oidHillstone       = mustOID("1.3.6.1.4.1.28557")

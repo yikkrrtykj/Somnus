@@ -59,9 +59,10 @@ func switchTargets(raw json.RawMessage) []collect.TargetFile {
 // always has its ARP read too. The two units of a firewall pair are read as
 // well, each on its own address: what answers at the shared one is only the
 // unit that is active.
-func DeriveCollection(wf *collect.WorkspaceFile, infraSection json.RawMessage) {
+func DeriveCollection(wf *collect.WorkspaceFile, infraSection, monitorSection json.RawMessage) {
 	deriveUnits(wf, infraSection)
 	derivePlayerVLANs(wf, infraSection)
+	wf.SeatsByPort = seatsByPort(monitorSection)
 	for i, t := range wf.Targets {
 		if t.Kind == "switch" && t.Role == "core" && slices.Contains(t.Capabilities, "fdb") && !slices.Contains(t.Capabilities, "arp") {
 			wf.Targets[i].Capabilities = append(slices.Clone(t.Capabilities), "arp")
@@ -82,6 +83,25 @@ func derivePlayerVLANs(wf *collect.WorkspaceFile, infraSection json.RawMessage) 
 		}
 	}
 	slices.Sort(wf.PlayerVLANs)
+}
+
+// seatsByPort reports whether the monitor section finds every player by the
+// switch port of the seat: no player address or address range is written
+// down in it.
+func seatsByPort(monitorSection json.RawMessage) bool {
+	var in struct {
+		Players *struct {
+			Static   []any          `json:"static"`
+			Wired    []any          `json:"wired_cidrs"`
+			Wireless []any          `json:"wireless_cidrs"`
+			MACs     map[string]any `json:"macs"`
+		} `json:"players"`
+	}
+	if len(monitorSection) == 0 || json.Unmarshal(monitorSection, &in) != nil || in.Players == nil {
+		return false
+	}
+	p := in.Players
+	return len(p.Static)+len(p.Wired)+len(p.Wireless)+len(p.MACs) == 0
 }
 
 // unitCapabilities is what is read of a unit: its ports. The WAN lines stay

@@ -354,7 +354,7 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 			fail("collection", "collection_invalid", err)
 		} else {
 			wf.ID = ws
-			DeriveCollection(&wf, cand.Infra)
+			DeriveCollection(&wf, cand.Infra, cand.Monitor)
 			w, err := collect.ValidateWorkspace(wf, ev.Env)
 			if errors.Is(err, collect.ErrNoCommunity) {
 				fail("collection", ReasonCommunityMissing, err)

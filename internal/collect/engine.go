@@ -335,7 +335,7 @@ func (e *Engine) version(t Target, class string) string {
 	}
 	sort.Strings(caps)
 	var vlans []int
-	if class == ClassFDB || class == ClassSeatFDB {
+	if class == ClassFDB || class == ClassSeatFDB || class == ClassSeatARP && t.SeatsByPort {
 		vlans = t.PlayerVLANs
 	}
 	mac := hmac.New(sha256.New, e.credKey)
