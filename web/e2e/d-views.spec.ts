@@ -469,7 +469,7 @@ test("Ping: a device is added, changed and deleted on the page itself", async ({
 test("tournament screens on every V1 layout (applied, D-R01): team order, real seat states, trends, D-R02 counts, one screen at 1080p/1440p/4K", async ({ browser }) => {
   test.setTimeout(600_000);
   const sess = await signInAdmin();
-  const original = (await (await fetch(`${BASE}/api/v2/workspaces/demo`, { headers: { Cookie: sess.cookie } })).json()).data as { stage_layout: string; stage_groups: number[][] };
+  const original = (await (await fetch(`${BASE}/api/v2/workspaces/demo/projections/bigscreen`, { headers: { Cookie: sess.cookie } })).json()).data as { stage_layout: string; stage_groups: number[][] };
   test.info().attach("original stage", { body: JSON.stringify(original) });
   try {
     await tournamentLayouts(browser, sess);
@@ -616,16 +616,20 @@ async function tournamentLayouts(browser: Browser, sess: Awaited<ReturnType<type
   await ctx.close();
 }
 
+// What the event screens show: name, layout and positions as published.
+async function stage(page: Page): Promise<{ workspace_name: string; stage_layout: string; stage_groups: number[][] }> {
+  return (await (await page.request.get("/api/v2/workspaces/demo/projections/bigscreen")).json()).data;
+}
+
 test("event view is read-only for referees: it shows the applied layout; the big screen follows; no layout or order controls", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
-  const detail = await (await page.request.get("/api/v2/workspaces/demo")).json();
-  const configured: string = detail.data.stage_layout;
+  const configured = (await stage(page)).stage_layout;
   expect(Object.keys(V1_LAYOUTS)).toContain(configured);
   await page.goto("/#/event");
   await expect(page.getByTestId("view-event")).toHaveAttribute("data-configured", configured);
   await expect(page.getByTestId("tournament-screen")).toHaveAttribute("data-layout", configured);
   // RC.4 D1: the header holds the way back and the event name only.
-  await expect(page.getByTestId("screen-title")).toHaveText(detail.data.workspace.name);
+  await expect(page.getByTestId("screen-title")).toHaveText((await stage(page)).workspace_name);
   await expect(page.getByTestId("screen-exit")).toHaveAttribute("href", "#/infra");
   for (const id of ["event-mode-live", "event-mode-precheck", "top-precheck", "workspace-select", "screen-clock", "open-screen-tournament"]) await expect(page.getByTestId(id)).toHaveCount(0);
   // No configuration on the referees' page, even for an administrator.
@@ -653,7 +657,7 @@ test("event view is read-only for referees: it shows the applied layout; the big
 
 test("D-R03: a draft whose seat runtime layout differs from the event layout fails pre-flight and cannot be applied", async ({ request }) => {
   const sess = await signInAdmin();
-  const current = (await (await request.get("/api/v2/workspaces/demo", { headers: { Cookie: sess.cookie } })).json()).data.stage_layout as string;
+  const current = (await (await request.get("/api/v2/workspaces/demo/projections/bigscreen", { headers: { Cookie: sess.cookie } })).json()).data.stage_layout as string;
   const other = current === "tournament-6" ? "match-5v5" : "tournament-6";
   const { draftId, preflight, revision } = await draft(sess, (c) => {
     c.bigscreen = { ...(c.bigscreen ?? {}), layout: other, stage_groups: V1_LAYOUTS[other] };
@@ -666,14 +670,14 @@ test("D-R03: a draft whose seat runtime layout differs from the event layout fai
   });
   expect(r.ok()).toBe(false);
   // Nothing changed: the event layout is the one before.
-  const after = (await (await request.get("/api/v2/workspaces/demo", { headers: { Cookie: sess.cookie } })).json()).data.stage_layout;
+  const after = (await (await request.get("/api/v2/workspaces/demo/projections/bigscreen", { headers: { Cookie: sess.cookie } })).json()).data.stage_layout;
   expect(after).toBe(current);
 });
 
 test("event layout, positions and team names are set on the event page (all layouts, 5v5 included); event view and the big screen follow", async ({ browser }) => {
   test.setTimeout(180_000);
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
-  const original = (await (await page.request.get("/api/v2/workspaces/demo")).json()).data.stage_layout as string;
+  const original = (await stage(page)).stage_layout;
   const rowOrder = (p: Page, ri: number, scope = "") =>
     p.locator(`${scope} [data-testid=screen-row-${ri}]`).locator("[data-team]").evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-team"))));
   const order = (ri: number) => page.getByTestId(`cfg-order-${ri}`);
@@ -699,9 +703,7 @@ test("event layout, positions and team names are set on the event page (all layo
     await page.getByTestId("cfg-preview").locator("summary").click();
     await expect.poll(() => rowOrder(page, 0, "[data-testid=cfg-preview]")).toEqual([2, 1]);
   });
-  let detail = (await (await page.request.get("/api/v2/workspaces/demo")).json()).data;
-  expect(detail.stage_layout).toBe("match-5v5");
-  expect(detail.stage_groups).toEqual([[2, 1]]);
+  await expect.poll(() => stage(page)).toMatchObject({ stage_layout: "match-5v5", stage_groups: [[2, 1]] });
   await page.goto("/#/event");
   await expect(page.getByTestId("tournament-screen")).toHaveAttribute("data-layout", "match-5v5");
   await expect.poll(() => rowOrder(page, 0)).toEqual([2, 1]);
@@ -717,10 +719,8 @@ test("event layout, positions and team names are set on the event page (all layo
     await swap(1, 4);
     await swap(11, 16);
   });
-  detail = (await (await page.request.get("/api/v2/workspaces/demo")).json()).data;
   const want = [[16, 12, 13, 14, 15, 11], [5, 6, 7, 8, 9, 10], [4, 2, 3, 1]];
-  expect(detail.stage_layout).toBe("tournament-64-233");
-  expect(detail.stage_groups).toEqual(want);
+  await expect.poll(() => stage(page)).toMatchObject({ stage_layout: "tournament-64-233", stage_groups: want });
   for (const url of ["/#/event", "/event?ws=demo"]) {
     await page.goto(url);
     await expect(page.getByTestId("tournament-screen")).toHaveAttribute("data-layout", "tournament-64-233");
@@ -746,7 +746,7 @@ test("event layout, positions and team names are set on the event page (all layo
   console.log(`team name reached the open screen in ${Date.now() - saved} ms`);
   await expect(page.getByTestId("config-status")).toHaveAttribute("data-state", "applied", { timeout: 30_000 });
   const moved = [[16, 12, 13, 14, 15, 11], [6, 5, 7, 8, 9, 10], [4, 2, 3, 1]];
-  expect((await (await page.request.get("/api/v2/workspaces/demo")).json()).data.stage_groups).toEqual(moved);
+  await expect.poll(async () => (await stage(page)).stage_groups).toEqual(moved);
   await expect.poll(() => revision(page)).toBeGreaterThan(rev0);
   expect((await (await page.request.get("/api/v2/workspaces/demo/projections/bigscreen")).json()).data.team_names).toEqual({ "16": "Alpha 战队" });
   await expect(watcher.getByTestId("team-16-number")).toBeVisible();
@@ -766,7 +766,7 @@ test("event layout, positions and team names are set on the event page (all layo
   await swap(5, 6);
   await save(page);
   await expect(watcher.getByTestId("team-16-name")).toHaveText(/TEAM 16/i, { timeout: 15_000 });
-  expect((await (await page.request.get("/api/v2/workspaces/demo")).json()).data.stage_groups).toEqual(want);
+  await expect.poll(async () => (await stage(page)).stage_groups).toEqual(want);
   await watcher.close();
 
   // Another layout starts from its physical order; dropping the change
