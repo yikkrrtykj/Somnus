@@ -38,8 +38,8 @@ type tokens struct {
 }
 
 const (
-	visitorBurst        = 600
-	visitorPerSecond    = 60
+	visitorBurst        = 1200
+	visitorPerSecond    = 150 // 200 event screens, each asking about 0.7 times a second
 	visitorCostlyBurst  = 200
 	visitorCostlyPerSec = 10
 	visitorCostly       = 2

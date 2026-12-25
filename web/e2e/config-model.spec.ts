@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { changes, followCore, linesWithoutBandwidth, overridden, pageOf, pageOfCheck, problems, secretSet, setFirewall, setStage, setTunnelRows, setVLANs, stageOf, stopped, tunnelRows, withPlayers, withSecrets, type Words } from "../src/pages/configModel";
+import { changes, followCore, linesWithoutBandwidth, overridden, pageOf, pageOfCheck, problems, secretSet, setFirewall, setStage, setTunnelRows, setVLANs, stageOf, stopped, taken, tunnelRows, withPlayers, withSecrets, type Words } from "../src/pages/configModel";
 import { foundLines, hideFound, lineRows, serverRows, setFirewallVIP, setLineRows, setLineSearch, setServerRows, setSwitches } from "../src/pages/devices";
 import { CATEGORIES, categoriesOn } from "../src/pages/feishu";
 import { getAt, merge3, same, setAt, type Obj } from "../src/pages/json";
@@ -15,7 +15,7 @@ function onSite(): Obj {
   let b = setSwitches({}, "core", ["10.0.0.1"]);
   b = setSwitches(b, "stage", ["10.0.0.31-34"]);
   b = setServerRows(b, [{ name: "Recorder", address: "10.0.9.10" }]);
-  return setFirewall(setFirewallVIP(b, "10.0.0.254"), { name: "FW" });
+  return setFirewall(setFirewallVIP(b, "10.0.0.254"), { name: "FW", ha_mode: "none" });
 }
 
 test("an empty configuration has nothing wrong, and a filled one needs the community", () => {
@@ -144,6 +144,22 @@ test("a tunnel row carries its far end", () => {
   expect(JSON.stringify(setTunnelRows(b, []))).not.toContain("Studio");
 });
 
+test("a new event: a pair of firewalls and the APs are offered, and nothing filled in is no mistake", () => {
+  const fresh: Obj = { basics: { event_name: "New" }, integrations: { unifi: { enabled: true } } };
+  const bad = (b: Obj, secrets = {}) => problems(b, secrets).map((p) => `${p.page} ${p.id} ${p.text}`);
+  expect(bad(fresh)).toEqual([]);
+  // One box of either asks for the rest.
+  const vip = setFirewall(setFirewallVIP(fresh, "10.0.0.254"), {});
+  expect(getAt(vip, ["infra", "firewall", "ha_mode"])).toBe("active_standby");
+  expect(bad(vip)).toEqual(["wan unit.0.name empty", "wan unit.1.name empty", "wan unit.0.address empty", "wan unit.1.address empty"]);
+  // One firewall alone.
+  expect(bad(setFirewall(setFirewallVIP(fresh, "10.0.0.254"), { ha_mode: "none" }))).toEqual([]);
+  // Emptied again: no firewall.
+  expect(getAt(setFirewall(setFirewallVIP(vip, ""), {}), ["infra", "firewall"])).toBeUndefined();
+  expect(bad(setAt(fresh, ["integrations", "unifi", "url"], "https://10.0.0.5") as Obj)).toEqual(["wireless unifi.username empty", "wireless unifi.password empty"]);
+  expect(bad(fresh, { unifi: "word" })).toEqual(["wireless unifi.url url", "wireless unifi.username empty"]);
+});
+
 test("the layout is written to the screen and to the seats", () => {
   const b = withPlayers(setStage({}, "tournament-64-2layer", null, 0), { enabled: true });
   const { rows, size } = stageOf(b);
@@ -234,4 +250,12 @@ test("the WAN interfaces of the firewall are offered as lines until they are wri
   // Words of one's own.
   expect(names(set(b, ["infra", "isp", "wan_keywords"], ["office"]))).toEqual(["taiwan-office@ethernet0/1"]);
   expect(lineRows(b)).toEqual([]);
+});
+
+test("a second event for the same site: told once whose the devices are", () => {
+  const at = (reason: string, address: string, workspace = "a") => ({ reason, params: { address, workspace, claim: "config" } });
+  expect(taken([at("collection_target_in_other_workspace", "10.0.0.1"), at("infra_address_in_other_workspace", "10.0.0.254"), at("collection_target_in_other_workspace", "10.0.0.254"), at("player_address_in_other_workspace", "10.0.9.1", "b"), { reason: "topology_invalid" }])).toEqual([
+    { ws: "a", addresses: ["10.0.0.1", "10.0.0.254"] },
+    { ws: "b", addresses: ["10.0.9.1"] },
+  ]);
 });

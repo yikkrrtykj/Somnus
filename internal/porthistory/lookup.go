@@ -410,11 +410,42 @@ func natural(a, b string) int {
 	return 0
 }
 
-// Port returns a present switch port.
+// Port returns a present port of any device: the page of a firewall leads to
+// its ports as well, though nothing is looked for on them (ports).
 func (s *Service) Port(ctx context.Context, ws, port string) (Port, bool, error) {
+	var p Port
+	err := s.Store.Read(ctx, func(tx *sql.Tx) error {
+		return each(ctx, tx, func(r *sql.Rows) error { return r.Scan(&p.PortID, &p.Port, &p.DeviceID, &p.Device) },
+			`SELECT p.id, p.display_name, d.id, d.display_name FROM ports p JOIN devices d ON d.workspace_id=p.workspace_id AND d.id=p.device_id
+			WHERE p.workspace_id=? AND p.id=? AND p.state='present' AND d.lifecycle<>'retired'`, ws, port)
+	})
+	if err != nil || p.PortID == "" {
+		return Port{}, false, err
+	}
+	p.Description = s.Source.PortAliases(ws)[port]
+	return p, true, nil
+}
+
+// Last is where each MAC is plugged in, or was last since then.
+func (s *Service) Last(ctx context.Context, ws string, macs []string, since time.Time) (map[string]Port, error) {
+	out := map[string]Port{}
+	if len(macs) == 0 {
+		return out, nil
+	}
 	ports, err := s.ports(ctx, ws)
-	p, ok := ports[port]
-	return p, ok, err
+	if err != nil {
+		return nil, err
+	}
+	for _, mac := range macs {
+		list, err := s.stays(ctx, ws, "mac=?", mac, ports)
+		if err != nil {
+			return nil, err
+		}
+		if len(list) > 0 && !parse(list[0].To).Before(since) {
+			out[mac] = list[0].Port
+		}
+	}
+	return out, nil
 }
 
 // Here returns the devices on each port now, by port ID, the ones with an

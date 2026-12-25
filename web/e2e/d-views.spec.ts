@@ -311,7 +311,11 @@ test("Ping: V1 groups and 5/4/1 columns, compare at most 4, real states, lost vs
       await expect(page.getByTestId(`ping-card-${key("core-1")}`)).toBeVisible();
       await expect(page.getByTestId(`ping-card-${key("log-server")}`)).toHaveCount(0);
       await page.getByTestId("ping-search").fill("");
-      for (const n of ["core-1", "fw-1", "stage-a", "stage-b"]) await page.getByTestId(`ping-card-${key(n)}`).click();
+      // The chart of a device is on the screen as soon as it is picked, and
+      // the others can still be reached.
+      await page.getByTestId(`ping-card-${key("core-1")}`).click();
+      await expect(page.getByTestId("ping-compare-rtt")).toBeInViewport({ ratio: 0.9 });
+      for (const n of ["fw-1", "stage-a", "stage-b"]) await page.getByTestId(`ping-card-${key(n)}`).click();
       await expect(page.getByTestId("ping-stats").locator("tbody tr")).toHaveCount(4);
       // A fifth target cannot join the comparison (V1 maxCompared = 4).
       await expect(page.getByTestId(`ping-card-${key("ISP-A")}`)).toBeDisabled();
@@ -484,15 +488,26 @@ async function tournamentLayouts(browser: Browser, sess: Awaited<ReturnType<type
   await page.getByTestId("diag-seat").selectOption("1");
   await expect(page.getByTestId("diag-address")).toContainText(STATIC_SEATS["1-1"] ?? "");
   // D-F01: real DHCP / iPerf panels. The E2E stack configures no DHCP
-  // server and leaves iPerf off: honest states, never simulated data.
+  // server and no iPerf server of its own: honest states, never simulated data.
   // UI-R2 (O8): each tool has its own tab.
   await page.getByTestId("diag-tab-dhcp").click();
   await expect(page.getByTestId("dhcp-state")).toHaveAttribute("data-state", "unconfigured");
   await expect(page.getByTestId("dhcp-unconfigured")).toBeVisible();
   await expect(page.getByTestId("dhcp-pools")).toHaveCount(0);
   await page.getByTestId("diag-tab-iperf").click();
-  await expect(page.getByTestId("iperf-disabled")).toBeVisible();
-  await expect(page.getByTestId("iperf-start")).toHaveCount(0);
+  // The public servers are there without any configuration, and an address
+  // may be typed in.
+  await expect(page.getByTestId("iperf-server").locator("option")).toHaveCount(24);
+  await expect(page.getByTestId("iperf-start")).toBeEnabled();
+  await page.getByTestId("iperf-server").selectOption("__custom");
+  await expect(page.getByTestId("iperf-start")).toBeDisabled();
+  await page.getByTestId("iperf-host").fill("10.1.2.3");
+  await page.getByTestId("iperf-ports").fill("5201");
+  const refused = page.waitForResponse((r) => r.url().endsWith("/diagnostics/iperf") && r.request().method() === "POST");
+  await page.getByTestId("iperf-start").click();
+  // An address on site stays refused until it is allowed.
+  expect((await refused).status()).toBe(403);
+  await expect(page.getByTestId("diag-iperf")).toContainText("内网地址不能测速");
   // V2.1: device logs from V2's own syslog intake. The E2E stack sends no
   // switch logs: an honest empty list (or intake off), with the search an
   // Admin may use.
@@ -524,7 +539,7 @@ test("event view is read-only for referees: it shows the applied layout; the big
   await expect(page.getByTestId("tournament-screen")).toHaveAttribute("data-layout", configured);
   // RC.4 D1: the header holds the way back and the event name only.
   await expect(page.getByTestId("screen-title")).toHaveText(detail.data.workspace.name);
-  await expect(page.getByTestId("screen-exit")).toBeVisible();
+  await expect(page.getByTestId("screen-exit")).toHaveAttribute("href", "#/infra");
   for (const id of ["event-mode-live", "event-mode-precheck", "top-precheck", "workspace-select", "screen-clock", "open-screen-tournament"]) await expect(page.getByTestId(id)).toHaveCount(0);
   // No configuration on the referees' page, even for an administrator.
   for (const id of ["event-edit-order", "event-change-layout", "team-order-editor", "event-preview"]) await expect(page.getByTestId(id)).toHaveCount(0);
@@ -671,8 +686,8 @@ test("event layout, positions and team names are set on the event page (all layo
   // returns to the applied one.
   await page.getByTestId("cfg-layout").selectOption("tournament-64-332");
   await expect(order(0)).toHaveAttribute("data-order", /^13,/);
-  page.once("dialog", (d) => void d.accept());
   await page.getByTestId("config-drop").click();
+  await page.getByTestId("ask-yes").click();
   await expect(page.getByTestId("cfg-layout")).toHaveValue("tournament-64-233");
   await expect(order(0)).toHaveAttribute("data-order", "16,12,13,14,15,11");
 
@@ -759,24 +774,15 @@ test("topology on real data: URL-selected Inspector with Ping and ports, port ev
     await page.waitForTimeout(1000);
   }
   // RC.4 I: the business main chain by default: configured ISP lines and
-  // the HA pair joined by dashed logical links, discovered links solid; the
-  // discovered graph is one click away.
+  // the HA pair joined by dashed logical links, discovered links solid.
   const canvas = page.getByTestId("topo-canvas");
-  await expect(canvas).toHaveAttribute("data-mode", "business");
   await expect(page.getByTestId("topo-legend")).toBeVisible();
   expect(Number(await canvas.getAttribute("data-logical"))).toBeGreaterThanOrEqual(4); // 2 ISP lines × 2 firewall units
   const physical = Number(await canvas.getAttribute("data-physical"));
   await shot(page, "topology-business-1080p-en-US");
-  await page.getByTestId("topo-view-discovered").click();
-  await expect(page).toHaveURL(/view=discovered/);
-  await expect(canvas).toHaveAttribute("data-mode", "discovered");
-  // The pair stands in it as well, with what its dashed lines mean.
-  await expect(page.getByTestId("topo-legend")).toBeVisible();
-  // The business view draws every discovered link between the devices it
-  // shows, and no more (no invented cable).
-  expect(physical).toBe(Number(await canvas.getAttribute("data-physical")));
-  await page.getByTestId("topo-view-business").click();
-  await expect(canvas).toHaveAttribute("data-mode", "business");
+  expect(physical).toBeGreaterThan(0);
+  // One picture: no view of what was discovered beside it.
+  await expect(page.getByRole("tab")).toHaveCount(0);
   const ns = await nodes(page);
   const core = ns.find((n) => n.name === "core-1");
   if (!core) throw new Error("no core-1");

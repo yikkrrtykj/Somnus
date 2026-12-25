@@ -177,3 +177,37 @@ func TestFDBWithoutVLANsWhereNotNeeded(t *testing.T) {
 		}
 	}
 }
+
+// The APs are asked for by their MAC in the VLANs they may be in, with a
+// few requests every five minutes, on a switch with seats and without.
+func TestFDBFindsTheAPs(t *testing.T) {
+	for _, seats := range [][]int{nil, {10101}} {
+		v := newVLANRig(t, ios)
+		v.c.Seats, v.c.VLANs = seats, []int{100}
+		v.c.APs, v.c.APVLANs = []string{"02:00:00:00:00:21", "02:00:00:00:00:22", "02:00:00:00:00:23"}, []int{1, 60, 61}
+		v.agent.SetVLAN(100, vlanTable(3, [3]int{1, 1, 10101}))
+		v.agent.SetVLAN(60, vlanTable(3, [3]int{0x21, 5, 10105}, [3]int{0x22, 9, 10109}, [3]int{0x30, 9, 10109}))
+		want := "21@60=10105 22@60=10109"
+		if len(seats) > 0 {
+			want = "01@100=10101 " + want
+		}
+		var requests int64
+		for i := 0; i < 5; i++ {
+			got, sec, n := v.read()
+			if got != want || sec.Status != snmp.SectionComplete {
+				t.Fatalf("seats %v, read %d: %q %+v, want %q", seats, i, got, sec, want)
+			}
+			requests = n
+		}
+		if requests > 5 {
+			t.Errorf("seats %v: %d requests once the APs are known", seats, requests)
+		}
+	}
+	// Not a Cisco: its table is not read by VLAN, so nothing is asked.
+	v := newVLANRig(t, "1.3.6.1.4.1.41112.1.6")
+	v.c.Seats, v.c.APs, v.c.APVLANs = nil, []string{"02:00:00:00:00:21"}, []int{60}
+	v.agent.SetVLAN(60, vlanTable(3, [3]int{0x21, 5, 10105}))
+	if got, _, _ := v.read(); got != "" {
+		t.Errorf("not a Cisco: %q", got)
+	}
+}

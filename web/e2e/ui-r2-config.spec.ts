@@ -70,8 +70,8 @@ test("leaving while the change is checked gives it up", async ({ browser }) => {
   const asked = page.waitForRequest("**/preflight");
   await page.getByTestId("config-save").click();
   await asked;
-  page.once("dialog", (d) => void d.accept());
   await page.getByTestId("top-ping").click();
+  await page.getByTestId("ask-yes").click();
   await expect(page.getByTestId("config-page")).toHaveCount(0);
   const dropped = page.waitForResponse((r) => /\/config\/drafts\/[^/]+$/.test(r.url()) && r.request().method() === "DELETE");
   release();
@@ -94,8 +94,8 @@ test("a fault on another page is counted there and one click leads to it", async
   await page.getByTestId(`config-fault-sv.${row}.address`).click();
   await expect(page.getByTestId("config-page")).toHaveAttribute("data-module", "switches");
   await expect(page.getByTestId(`cfg-sv.${row}.address`)).toBeInViewport();
-  page.once("dialog", (d) => void d.accept());
   await page.getByTestId("config-drop").click();
+  await page.getByTestId("ask-yes").click();
   await expect(status(page)).toHaveAttribute("data-state", "clean");
   await expect(page.getByTestId("cfg-sv")).toHaveAttribute("data-rows", String(row));
   expect(await revision(page)).toBe(before);
@@ -123,8 +123,8 @@ test("a save that is refused keeps everything that was filled in, on every page"
   await openModule(page, "limits");
   await expect(page.getByTestId("cfg-loss")).toHaveValue("9");
   expect(await revision(page)).toBe(before);
-  page.once("dialog", (d) => void d.accept());
   await page.getByTestId("config-drop").click();
+  await page.getByTestId("ask-yes").click();
   await expect(status(page)).toHaveAttribute("data-state", "clean");
   await close();
 });
@@ -160,8 +160,8 @@ test("VB-11: a plain credential typed into the JSON is refused by the server and
   // Text that is no JSON cannot be saved, and leaving the page asks.
   await page.getByTestId("cfg-json").fill("{");
   await expect(status(page)).toHaveAttribute("data-state", "bad");
-  page.once("dialog", (d) => void d.dismiss());
   await page.getByTestId("config-mod-event").click();
+  await page.getByTestId("ask-no").click();
   await expect(page.getByTestId("cfg-json")).toHaveValue("{");
   await close();
 });
@@ -245,8 +245,8 @@ test("a WAN port of the firewall is listed by itself: nothing is changed until i
   expect(isp.hidden_interfaces).toEqual(["ethernet0/2", "ethernet0/4"]);
   await openModule(page, "wan");
   await expect(rows).toHaveAttribute("data-rows", "2");
-  page.once("dialog", (d) => void d.accept());
   await page.getByTestId("config-drop").click();
+  await page.getByTestId("ask-yes").click();
   await expect(rows).toHaveAttribute("data-rows", "4");
   await close();
 });
@@ -278,8 +278,8 @@ test("a number box has no arrows and takes whole numbers of its range only", asy
   await expect(page.getByTestId("cfg-sustain_seconds-hint")).toHaveText("要在 4 到 3600 之间");
   await expect(page.locator('input[type="number"]')).toHaveCount(0);
   await openModule(page, "wan");
-  page.once("dialog", (d) => void d.accept());
   await page.getByTestId("config-drop").click();
+  await page.getByTestId("ask-yes").click();
   await close();
 });
 
@@ -375,10 +375,10 @@ test("a password is sent once, kept sealed and never shown; a configuration left
   const text = await readJSON(page);
   expect(text).toMatch(/"community": \{\s*"\$secret": \{\s*"set": true/);
   expect(text).not.toContain(word);
-  page.once("dialog", (d) => void d.accept());
   await page.getByTestId("config-drop").click();
-  page.once("dialog", (d) => void d.accept());
+  await page.getByTestId("ask-yes").click();
   await page.getByTestId("config-waiting-drop").click();
+  await page.getByTestId("ask-yes").click();
   await expect(page.getByTestId("config-waiting")).toHaveCount(0);
   await close();
 });
@@ -441,9 +441,9 @@ test("the name of a site may hold spaces", async ({ browser }) => {
   await page.getByTestId("cfg-unifi.sites").blur();
   await expect(page.getByTestId("cfg-unifi.sites")).toHaveValue("Main Hall, 北区 2");
   expect(JSON.parse(await readJSON(page)).integrations.unifi.sites).toEqual(["Main Hall", "北区 2"]);
-  page.once("dialog", (d) => void d.accept());
   await openModule(page, "wireless");
   await page.getByTestId("config-drop").click();
+  await page.getByTestId("ask-yes").click();
   await close();
 });
 

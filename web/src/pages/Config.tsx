@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ask } from "@/components/Ask";
 import { ErrorText } from "@/components/ErrorText";
 import { api, ApiError, loadJSON, requestKey, storeJSON, type Workspace } from "@/lib/api";
 import { roleFor, useSession } from "@/lib/session";
+import { leaveQuestion } from "@/lib/questions";
 import { cn } from "@/lib/utils";
 import type { PingView } from "@/live/infra";
 import { domainView, useLive } from "@/live/live";
 import { fmtStampDateTime } from "@/proto/format";
 import { setParam, useHashRoute } from "@/proto/time";
-import { EXTRA, MAIN, changes, hasSecrets, overridden, pageOf, pageOfCheck, problems, secretAgain, stopped, withSecrets, type Change, type ConfigPageId, type SecretId, type Secrets, type Watched, type Words } from "./configModel";
-import { HistoryPage, JsonPage, LimitsPage, SpeedPage, TERMINAL, WorkspacesPage, useLifecycle, useOpError, type Operation, type Revision } from "./configMore";
+import { EXTRA, MAIN, changes, hasSecrets, isTaken, overridden, pageOf, pageOfCheck, problems, secretAgain, stopped, taken, withSecrets, type Change, type ConfigPageId, type SecretId, type Secrets, type Watched, type Words } from "./configModel";
+import { HistoryPage, JsonPage, LimitsPage, SeatsPage, SpeedPage, TERMINAL, WorkspacesPage, useLifecycle, useOpError, type Operation, type Revision } from "./configMore";
 import { EventPage, FeishuPage, SwitchPage, WanPage, WirelessPage } from "./configPages";
 import { withSections } from "./devices";
 import { FormContext, button, type Discovery, type Form } from "./form";
@@ -284,15 +286,20 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
       return undefined;
     }
     if (pf.ok) return applying({ draft_id: d.id, preflight_id: pf.id, expected_revision: revision, request_key: requestKey("ui-apply") }, eventName(d.body));
-    setRefused(
-      pf.checks
-        .filter((c) => c.status === "fail")
+    const failed = pf.checks.filter((c) => c.status === "fail");
+    setRefused([
+      ...taken(failed).map((x): Fault => ({
+        page: "workspaces",
+        text: t("config.takenBy", { n: x.addresses.length, event: workspaces.data?.find((e) => e.id === x.ws)?.name || x.ws, list: x.addresses.slice(0, 3).join(t("config.listSep")) + (x.addresses.length > 3 ? t("config.listMore") : ""), interpolation: { escapeValue: false } }),
+      })),
+      ...failed
+        .filter((c) => !isTaken(c.reason))
         .map((c) => ({
           page: pageOfCheck(c.id),
           text: c.reason && i18n.exists(`config.checkReason.${c.reason}`) ? w(`checkReason.${c.reason}`, c.params) : (c.reason ?? c.id),
           detail: str(c.params?.detail),
         })),
-    );
+    ]);
     await drop();
     return undefined;
   };
@@ -336,7 +343,7 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
   // any other, and what ran until now stays in the list.
   const goBack = async (revision: number) => {
     if (step || !active.data) return;
-    if (dirty && !window.confirm(t("config.leaveUnsaved"))) return;
+    if (dirty && !(await ask(leaveQuestion(t)))) return;
     reset();
     setStep("check");
     try {
@@ -363,8 +370,8 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
   const extras = EXTRA;
   const [more, setMore] = useState(false);
   const moreOpen = more || (extras as readonly string[]).includes(page);
-  const go = (p: ConfigPageId, id?: string) => {
-    if (jsonBad && p !== page && !window.confirm(t("config.leaveJson"))) return;
+  const go = async (p: ConfigPageId, id?: string) => {
+    if (jsonBad && p !== page && !(await ask({ text: t("config.leaveJson"), yes: t("config.leaveYes"), no: t("config.leaveNo") }))) return;
     if (p !== page) setJsonBad(false);
     setParam("mod", p);
     if (id) window.setTimeout(() => document.getElementById(`f-${id}`)?.scrollIntoView({ block: "center" }), 50);
@@ -376,7 +383,7 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
       type="button"
       className={cn("flex w-full items-center rounded px-2 py-1.5 text-left text-sm", inset && "pl-5", p === page ? "bg-bg-2 font-semibold text-slate-100" : "text-slate-300 hover:bg-bg-2/60")}
       aria-current={p === page ? "page" : undefined}
-      onClick={() => go(p)}
+      onClick={() => void go(p)}
       data-testid={`config-mod-${p}`}
     >
       {t(`config.page.${p}`)}
@@ -407,15 +414,17 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
       {waiting.map((d) => (
         <div key={d.id} className="mb-3 flex flex-wrap items-center gap-3 border-t border-bg-3 py-2 text-sm text-slate-300" data-testid="config-waiting">
           <span>{t("config.waitingDraft", { time: fmtStampDateTime(d.updated_at, i18n.language) })}</span>
-          <button type="button" className={button} onClick={() => (!dirty || window.confirm(t("config.leaveUnsaved"))) && void open(d)} data-testid="config-waiting-open">
+          <button type="button" className={button} onClick={() => void (async () => (!dirty || (await ask(leaveQuestion(t)))) && open(d))()} data-testid="config-waiting-open">
             {t("config.waitingOpen")}
           </button>
           <button
             type="button"
             className={button}
-            onClick={() => {
-              if (window.confirm(t("config.waitingDropSure"))) void api("DELETE", `${base}/drafts/${d.id}`).catch(setError).finally(refresh);
-            }}
+            onClick={() =>
+              void ask({ text: t("config.waitingDropSure"), yes: t("config.waitingDrop") }).then((yes) => {
+                if (yes) void api("DELETE", `${base}/drafts/${d.id}`).catch(setError).finally(refresh);
+              })
+            }
             data-testid="config-waiting-drop"
           >
             {t("config.waitingDrop")}
@@ -424,7 +433,7 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
       ))}
       <div className="grid flex-1 content-start gap-x-6 lg:grid-cols-[10rem_minmax(0,1fr)]">
         <nav aria-label={t("config.pages")} className="lg:sticky lg:top-2 lg:self-start" data-testid="config-modules">
-          <select className="mb-3 h-9 w-full rounded border border-bg-3 bg-bg-0 px-2 text-sm text-slate-100 lg:hidden" value={page} onChange={(e) => go(e.target.value as ConfigPageId)} aria-label={t("config.pages")} data-testid="config-module-select">
+          <select className="mb-3 h-9 w-full rounded border border-bg-3 bg-bg-0 px-2 text-sm text-slate-100 lg:hidden" value={page} onChange={(e) => void go(e.target.value as ConfigPageId)} aria-label={t("config.pages")} data-testid="config-module-select">
             {[...MAIN, ...extras].map((p) => (
               <option key={p} value={p}>
                 {t(`config.page.${p}`)}
@@ -451,6 +460,7 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
                 {page === "switches" ? <SwitchPage /> : null}
                 {page === "wireless" ? <WirelessPage /> : null}
                 {page === "feishu" ? <FeishuPage /> : null}
+                {page === "seats" ? <SeatsPage /> : null}
                 {page === "limits" ? <LimitsPage /> : null}
                 {page === "speed" ? <SpeedPage /> : null}
                 {page === "json" ? <JsonPage onBad={setJsonBad} /> : null}
@@ -491,7 +501,7 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Status step={step} op={op} faults={faults} n={changed.length} dirty={dirty} jsonBad={jsonBad} onDismiss={() => track(null)} />
           {faults.slice(0, 4).map((f, i) => (
-            <button key={i} type="button" className="text-left text-sky-300 hover:underline" onClick={() => go(f.page, f.id)} data-testid={`config-fault-${f.id ?? f.page}`}>
+            <button key={i} type="button" className="text-left text-sky-300 hover:underline" onClick={() => void go(f.page, f.id)} data-testid={`config-fault-${f.id ?? f.page}`}>
               {f.text}
             </button>
           ))}
@@ -522,7 +532,7 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
                 disabled={!!step}
                 onClick={() => {
                   if (asking) setAsking(null);
-                  else if (window.confirm(t("config.dropSure"))) reset();
+                  else void ask({ text: t("config.dropSure"), yes: t("config.drop"), no: t("config.leaveNo") }).then((yes) => yes && reset());
                 }}
                 data-testid="config-drop"
               >

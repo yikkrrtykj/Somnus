@@ -546,6 +546,9 @@ func (p *ports) SiteRecords(ctx context.Context, ws string, from, to time.Time) 
 // apListAge is how old the controller's list may be to still count.
 const apListAge = time.Minute
 
+// apPlaceAge is how long the port an AP was on is still shown for it.
+const apPlaceAge = 24 * time.Hour
+
 func (p *ports) APs(ctx context.Context, ws string) (httpapi.APList, error) {
 	out := httpapi.APList{Controller: httpapi.WirelessController{State: "none"}, APs: []httpapi.AP{}, Trend: []httpapi.APTrendPoint{}}
 	if p.app.UniFi == nil {
@@ -580,6 +583,18 @@ func (p *ports) APs(ctx context.Context, ws string) (httpapi.APList, error) {
 			places[x.MAC] = x
 		}
 	}
+	// One that is off is learned nowhere: where it was says which port to look
+	// at.
+	var off []string
+	for _, a := range r.APs {
+		if _, ok := places[a.MAC]; !ok {
+			off = append(off, a.MAC)
+		}
+	}
+	last, err := p.History.Last(ctx, ws, off, now.Add(-apPlaceAge))
+	if err != nil {
+		return out, err
+	}
 	for _, a := range r.APs {
 		x := httpapi.AP{Name: a.Name, Model: a.Model, Address: a.IP, State: "unknown", Online: a.Online, Clients: a.Clients, Radios: []httpapi.APRadio{}}
 		// The Ping of an address is not that of the AP that had it before.
@@ -598,12 +613,14 @@ func (p *ports) APs(ctx context.Context, ws string) (httpapi.APList, error) {
 			}
 			x.Radios = append(x.Radios, y)
 		}
+		port, found := last[a.MAC]
 		if at, ok := places[a.MAC]; ok {
-			if port, ok, err := p.History.Port(ctx, ws, at.PortID); err != nil {
+			if port, found, err = p.History.Port(ctx, ws, at.PortID); err != nil {
 				return out, err
-			} else if ok {
-				x.DeviceID, x.Device, x.PortID, x.Port = port.DeviceID, port.Device, port.PortID, port.Port
 			}
+		}
+		if found {
+			x.DeviceID, x.Device, x.PortID, x.Port = port.DeviceID, port.Device, port.PortID, port.Port
 		}
 		out.APs = append(out.APs, x)
 	}

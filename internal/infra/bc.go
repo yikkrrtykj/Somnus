@@ -223,11 +223,11 @@ func ComputeBC(domain string, items []bcItem, series []Series, fetchErr string, 
 				ports[k] = append(ports[k], s)
 			}
 		}
-		if len(up) != 1 {
-			fail("scrape_status_missing_or_duplicate")
+		if len(up) == 0 {
+			fail("no_samples")
 			continue
 		}
-		if len(upt) > 1 {
+		if len(up) > 1 || len(upt) > 1 {
 			fail("duplicate_series")
 			continue
 		}

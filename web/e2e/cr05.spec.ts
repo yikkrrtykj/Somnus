@@ -34,11 +34,11 @@ test("unsaved changes: leaving asks first, and leaving drops them", async ({ bro
   await expect(box).toHaveValue(edited);
 
   // Leaving: dismissed keeps the page and the change; accepted leaves.
-  page.once("dialog", (d) => void d.dismiss());
   await page.getByTestId("top-infra").click();
+  await page.getByTestId("ask-no").click();
   await expect(box).toHaveValue(edited);
-  page.once("dialog", (d) => void d.accept());
   await page.getByTestId("top-infra").click();
+  await page.getByTestId("ask-yes").click();
   await expect(page.getByTestId("config-page")).toHaveCount(0);
 
   await page.getByTestId("top-admin").click();

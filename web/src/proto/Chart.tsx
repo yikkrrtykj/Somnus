@@ -21,7 +21,8 @@ export type Unit = "bps" | "ms" | "pct" | "ratio" | "count";
 export interface ChartSeries {
   label: string;
   color: string;
-  values: (number | null)[];
+  // undefined: no moment of this series, but of another one on the same axis.
+  values: (number | null | undefined)[];
   // bars: drawn as pulses (e.g. loss) on a 0..1 scale on the right; with
   // the unit count, on the value axis.
   bars?: boolean;

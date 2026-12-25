@@ -195,6 +195,10 @@ type Collector struct {
 	// the configured player VLANs: a Cisco switch that places nobody on
 	// them is read VLAN by VLAN (fdb_vlan.go).
 	Seats, VLANs []int
+	// APs are the MACs of the access points and APVLANs the VLANs they may
+	// be in: a Cisco switch is asked for each of them (fdb_ap.go).
+	APs     []string
+	APVLANs []int
 	// Serial also reads the serial of a firewall whose vendor has it in an
 	// object of its own (one request a run).
 	Serial bool
@@ -848,8 +852,14 @@ func (c Collector) cdp(ctx context.Context, s *Session, r *Report) {
 // fdb reads learned entries: Q-BRIDGE first, BRIDGE when Q-BRIDGE is
 // empty. Only status learned(3) entries count; bridge ports are mapped to
 // ifIndex through dot1dBasePortIfIndex (unmapped ports are parse errors,
-// never guessed). The seats' VLANs are read after it where it takes that.
+// never guessed). The seats' VLANs are read after it where it takes that,
+// and the APs looked up last.
 func (c Collector) fdb(ctx context.Context, s *Session, r *Report) {
+	c.fdbTables(ctx, s, r)
+	c.apFDB(ctx, s, r)
+}
+
+func (c Collector) fdbTables(ctx context.Context, s *Session, r *Report) {
 	known := len(c.Seats) > 0 && held(c.Memo.noPlainFDB, r.SystemAt, bridgeHold)
 	if known {
 		r.Sections[CapFDB] = Section{Status: SectionEmpty}

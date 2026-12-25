@@ -6,7 +6,6 @@ import { ACCENT, DOWN, INK, STATE, UP } from "../src/lib/palette";
 import { movedTo, screenAt, screenHref, screenWorkspace } from "../src/lib/screen";
 import { liveSelection } from "../src/lib/select";
 import { bare, dash } from "../src/live/infra";
-import { COL_GAP, layeredPositions, tierOf } from "../src/live/topoLayout";
 import { siteTraffic, slowestFirst, trafficRows, wallRoom, worstFirst } from "../src/live/wall";
 import { screenScale } from "../src/proto/scale";
 
@@ -46,26 +45,6 @@ test("UX-10 DHCP cooldown: from a 429 or a cached rate-limited view, counted fro
   expect(secondsLeft(25_000, 1_500)).toBe(24);
   expect(secondsLeft(25_000, 30_000)).toBe(0);
   expect(secondsLeft(null, 0)).toBe(0);
-});
-
-test("UX-11 topology: rows by network role, linked devices between rows, unlinked devices in their own last row", () => {
-  const n = (id: string, kind: string, role: string) => ({ id, kind, role, name: id });
-  const nodes = [n("edge-x", "router", "other"), n("fw-a", "firewall", "firewall"), n("core-1", "switch", "core"), n("stage-a", "switch", "stage"), n("stage-b", "switch", "stage"), n("lonely", "switch", "access")];
-  const e = (a: string, b: string) => ({ a: { device_id: a }, b: { device_id: b } });
-  const pos = layeredPositions(nodes, [e("edge-x", "fw-a"), e("fw-a", "core-1"), e("core-1", "stage-a"), e("core-1", "stage-b")]);
-  const y = (id: string) => pos.get(id)?.y ?? NaN;
-  expect(y("edge-x")).toBeLessThan(y("fw-a"));
-  expect(y("fw-a")).toBeLessThan(y("core-1"));
-  expect(y("core-1")).toBeLessThan(y("stage-a"));
-  expect(y("stage-a")).toBe(y("stage-b"));
-  // The device without a link is not on any linked row.
-  expect(y("lonely")).toBeGreaterThan(y("stage-a"));
-  // A row is centred and spaced.
-  expect(Math.abs((pos.get("stage-a")?.x ?? 0) - (pos.get("stage-b")?.x ?? 0))).toBe(COL_GAP);
-  expect(pos.get("core-1")?.x).toBe(0);
-  // Deterministic.
-  expect([...layeredPositions(nodes, [e("core-1", "stage-a")]).entries()]).toEqual([...layeredPositions(nodes, [e("core-1", "stage-a")]).entries()]);
-  expect(tierOf({ kind: "server", role: "server" })).toBeGreaterThan(tierOf({ kind: "switch", role: "access" }));
 });
 
 test("fullscreen infra / Ping scale: 1 up to 1080p, grows with the display, bounded", () => {

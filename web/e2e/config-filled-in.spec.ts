@@ -19,7 +19,7 @@ const fresh: Obj = {
   remote_ob: { enabled: false, mappings: [], source: "v2-default" },
   business_vlan: { enabled: false, mappings: [], source: "v2-default" },
   bigscreen: { layout: "", stage_groups: [], language: "zh-CN" },
-  integrations: { librenms: { enabled: false }, unifi: { enabled: false } },
+  integrations: { librenms: { enabled: false }, unifi: { enabled: true } },
   notifications: { feishu: { enabled: false } },
   diagnostics: { dhcp: { kind: "" }, iperf: { enabled: false, allow_custom: false, allow_internal: false, servers: null } },
 };

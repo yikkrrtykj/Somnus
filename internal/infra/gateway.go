@@ -35,10 +35,16 @@ import (
 //
 // An ISP gateway that answers does not prove the public route works.
 const (
-	GatewayWindow    = 60 * time.Second
-	APWindow         = 300 * time.Second
-	MinCoverage      = 0.8
-	MinRTTSamples    = 30
+	GatewayWindow = 60 * time.Second
+	APWindow      = 300 * time.Second
+	// PlayerWindow is short: the PCs and phones of an event are plugged in
+	// and out, and the loss of that has to leave the screen soon.
+	PlayerWindow  = 60 * time.Second
+	MinCoverage   = 0.8
+	MinRTTSamples = 30
+	// minPlayerSamples: a player who just appeared gets numbers after ten
+	// seconds, counted from the first probe.
+	minPlayerSamples = 5
 	gatewayChunkSize = 200
 )
 
@@ -142,13 +148,16 @@ func JobInterval(job string, configured map[string]time.Duration) time.Duration 
 	return jobInterval(job, configured)
 }
 
-// LossWindow is the V1 loss window of an ICMP job: 300 s for AP and
-// player targets (V1 ping/model.js), 60 s otherwise.
+// LossWindow is the loss window of an ICMP job: 300 s for AP targets (V1
+// ping/model.js), 60 s otherwise.
 func LossWindow(job string) time.Duration { return lossWindow(job) }
 
 func lossWindow(job string) time.Duration {
-	if job == APPingJob || job == PlayerPingJob {
+	switch job {
+	case APPingJob:
 		return APWindow
+	case PlayerPingJob:
+		return PlayerWindow
 	}
 	return GatewayWindow
 }
@@ -473,7 +482,15 @@ func ComputeGateways(ts []GatewayTarget, series []Series, fetchErr map[string]st
 				break
 			}
 		}
-		r.Coverage = math.Min(1, covered.Seconds()/window.Seconds())
+		span, minRTT := window, MinRTTSamples
+		if t.Job == PlayerPingJob && r.ValidSamples >= minPlayerSamples {
+			// Since the first probe, when that is within the window.
+			minRTT = minPlayerSamples
+			if first := ups[0].At.Add(-interval); first.Sub(now.Add(-window)) > interval {
+				span = now.Sub(first)
+			}
+		}
+		r.Coverage = math.Min(1, covered.Seconds()/span.Seconds())
 		if r.ValidSamples > 0 && r.Coverage >= MinCoverage {
 			l := float64(failed) / float64(r.ValidSamples)
 			r.Loss = &l
@@ -485,8 +502,8 @@ func ComputeGateways(ts []GatewayTarget, series []Series, fetchErr map[string]st
 				r.RTTms = &ms
 			}
 		}
-		rttCoverage := rttCovered.Seconds() / window.Seconds()
-		if n := len(rtts); n >= MinRTTSamples && rttCoverage >= MinCoverage {
+		rttCoverage := rttCovered.Seconds() / span.Seconds()
+		if n := len(rtts); n >= minRTT && rttCoverage >= MinCoverage {
 			var sum float64
 			for _, v := range rtts {
 				sum += v

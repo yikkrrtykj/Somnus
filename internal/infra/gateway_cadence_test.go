@@ -35,22 +35,22 @@ func dropSamples(in []Series, keep func(time.Time) bool) []Series {
 // Missing scrapes (4 s, 6 s, longer holes) on a 2 s stream never inherit V1's
 // 5 s MaxProbeGap (7.5 s) and never inflate into confirmed coverage.
 func TestGatewayMixedCadenceCoverage(t *testing.T) {
-	player := GatewayTarget{ID: "p", Name: "p", Kind: "player", Address: "10.9.1.11", Job: PlayerPingJob, Key: false}
+	player := GatewayTarget{ID: "p", Name: "p", Kind: "player", Address: "10.9.1.11", Job: APPingJob, Key: false}
 	at := end
 	one := func(tg GatewayTarget, s []Series, iv map[string]time.Duration) GatewayResult {
 		return ComputeGateways([]GatewayTarget{tg}, s, nil, v1Quality, iv, at)[0]
 	}
 
-	if g := probeGapCap(jobInterval(PlayerPingJob, nil)); g != 3*time.Second {
+	if g := probeGapCap(jobInterval(APPingJob, nil)); g != 3*time.Second {
 		t.Fatalf("player default gap cap = %s, want 3s", g)
 	}
-	if g := probeGapCap(jobInterval(PlayerPingJob, map[string]time.Duration{PlayerPingJob: 5 * time.Second})); g != 7500*time.Millisecond {
+	if g := probeGapCap(jobInterval(APPingJob, map[string]time.Duration{APPingJob: 5 * time.Second})); g != 7500*time.Millisecond {
 		t.Fatalf("explicit 5s player gap cap = %s, want 7.5s", g)
 	}
 	if g := probeGapCap(jobInterval("infra-core-ping", nil)); g != 3*time.Second {
 		t.Fatalf("core gap cap %s", g)
 	}
-	if d := JobInterval(PlayerPingJob, nil); d != 2*time.Second {
+	if d := JobInterval(APPingJob, nil); d != 2*time.Second {
 		t.Fatalf("player default interval %s", d)
 	}
 
@@ -139,7 +139,7 @@ func TestGatewayMixedCadenceCoverage(t *testing.T) {
 	}
 
 	// 8. Configured interval wins cleanly over defaults.
-	r = one(player, mixed5to2, map[string]time.Duration{PlayerPingJob: 5 * time.Second})
+	r = one(player, mixed5to2, map[string]time.Duration{APPingJob: 5 * time.Second})
 	if r.IntervalSeconds != 5 || r.Coverage < 0.99 {
 		t.Fatalf("configured interval: %+v", r)
 	}
@@ -149,7 +149,7 @@ func TestGatewayMixedCadenceCoverage(t *testing.T) {
 // counterexamples where the old 7.5 s cap or naive 1.5x post-gap credit falsely
 // reported full/sufficient coverage on 2 s streams with missing samples.
 func TestGatewayDR06MissingSamplesAndCounterexamples(t *testing.T) {
-	player := GatewayTarget{ID: "p", Name: "p", Kind: "player", Address: "10.9.1.12", Job: PlayerPingJob, Key: false}
+	player := GatewayTarget{ID: "p", Name: "p", Kind: "player", Address: "10.9.1.12", Job: APPingJob, Key: false}
 	at := end
 	start := at.Add(-300 * time.Second)
 	full2s := icmp(player.Job, player.Address, start, at, 2*time.Second, always(1), nil, 5)

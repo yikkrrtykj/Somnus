@@ -393,6 +393,11 @@ func readWANHistory(ctx context.Context, rr RangeReader, attr Attributor, ws str
 					break
 				}
 				if len(raw) > 1 {
+					if one, ok := prom.JoinPoints(raw, q, window, step); ok {
+						raw = []prom.RawSeries{one} // the firewall was renamed
+					}
+				}
+				if len(raw) > 1 {
 					// Two series for one interface are never chosen or summed.
 					hg.Error = "duplicate_series"
 					break

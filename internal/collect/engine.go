@@ -105,10 +105,12 @@ type Engine struct {
 	fdbLastEntries int                                 // entries held in fdbLast, all switches (MaxFlapTableEntries)
 	ifNames        map[string]map[int]string           // ws|address -> ifIndex -> ifName
 	macFlap        MACFlapSink
-	counters       map[string]int64 // fixed counter names
-	gaps           map[string]int64 // evidence gaps by fixed reason
-	verdicts       map[string]int64 // boot epoch verdicts
-	qualities      map[string]int64 // intake qualities submitted
+	aps            func(ws string) []AP
+	apSearch       map[string]apSearch // ws -> what the switches are asked for
+	counters       map[string]int64    // fixed counter names
+	gaps           map[string]int64    // evidence gaps by fixed reason
+	verdicts       map[string]int64    // boot epoch verdicts
+	qualities      map[string]int64    // intake qualities submitted
 	dispositions   map[string]int64
 	staleReasons   map[string]int64 // refused refreshes by fixed reason
 }
@@ -771,12 +773,22 @@ func (e *Engine) submitNeighbor(ctx context.Context, ws, device string, t Target
 	return true
 }
 
+// fdbCollector reads the forwarding table of a switch, with the VLANs of
+// its seats and the APs of the Workspace.
+func (e *Engine) fdbCollector(ctx context.Context, ws string, t Target, seats []int) snmp.Collector {
+	c := snmp.Collector{MaxFDBRows: e.d.MaxFDBRows, Memo: e.memo(ws, t), Seats: seats, VLANs: t.PlayerVLANs}
+	if t.Kind == "switch" {
+		c.APs, c.APVLANs = e.apsOf(ctx, ws, t.PlayerVLANs, time.Now())
+	}
+	return c
+}
+
 func (e *Engine) runFDB(ctx context.Context, info sched.RunInfo, ws string, t Target) sched.Outcome {
 	s, err := e.session(ctx, ws, t)
 	if err != nil {
 		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
 	}
-	r := snmp.Collector{MaxFDBRows: e.d.MaxFDBRows, Memo: e.memo(ws, t), Seats: e.seatIfIndexes(ws, t.Address.String()), VLANs: t.PlayerVLANs}.Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapFDB: true})
+	r := e.fdbCollector(ctx, ws, t, e.seatIfIndexes(ws, t.Address.String())).Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapFDB: true})
 	_ = s.Close()
 	e.hook("network_done")
 	out := outcomeOf(r)

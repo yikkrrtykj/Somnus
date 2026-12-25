@@ -261,6 +261,14 @@ export function smoke(s: HistorySeries | undefined, window: [number, number] | u
   return out;
 }
 
+// align puts the values of several targets, each probed at moments of its
+// own, on one time axis. A moment of another target is undefined: the line
+// goes on across it. null stays a gap.
+export function align(axis: number[], own: number[], values: (number | null)[]): (number | null | undefined)[] {
+  const at = new Map(own.map((x, i) => [x, values[i] ?? null]));
+  return axis.map((x) => at.get(x));
+}
+
 // outages: runs of at least `min` lost probes in a row (a fully lost
 // bucket counts as lost), with their real start and end.
 export function outages(f: Flat, min = 3): { from: number; to: number; n: number }[] {

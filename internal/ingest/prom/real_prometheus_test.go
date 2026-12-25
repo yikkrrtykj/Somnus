@@ -249,3 +249,48 @@ func TestRealPrometheusMixedTemplate(t *testing.T) {
 		t.Fatalf("%d attribution violations", violations)
 	}
 }
+
+// One port of a switch that got another name at 10:30: its history goes on
+// over the rename, with the right rate all the time.
+func TestRealPrometheusRenamedTarget(t *testing.T) {
+	base := os.Getenv("MONITOR_V2_PROMETHEUS_URL")
+	if base == "" {
+		t.Skip("isolated Prometheus not provided")
+	}
+	limits := DefaultLimits()
+	limits.Timeout = 5 * time.Second
+	e := newTestEnv(t, limits)
+	client, err := NewClient(base, limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.lookback = e.svc.opts.LookbackDelta
+	e.svc.client = client
+	renamed := T0.Add(150 * time.Minute)
+	e.device(t, "ws-new", "core", "192.0.2.86", T0, nil)
+	e.port(t, "ws-new", "core", "core-p9", 9, T0, nil)
+	viewer := e.user(t, "viewer-new", auth.RoleViewer, "ws-new")
+	for _, tpl := range []string{"switch_port_history", "switch_port_traffic", "switch_port_health"} {
+		for _, end := range []time.Time{renamed.Add(time.Minute), renamed.Add(3 * time.Minute), renamed.Add(30 * time.Minute)} {
+			r, err := e.svc.Query(ctx, viewer, "ws-new", Request{Template: tpl, PortID: "core-p9", Start: renamed.Add(-20 * time.Minute), End: end, Step: time.Minute})
+			if err != nil || len(r.Errors) != 0 {
+				t.Fatalf("%s until %s: %v %v", tpl, timefmt.Format(end), err, r)
+			}
+			for _, s := range r.Series {
+				if s.Name != "in" && s.Name != "in_errors" && s.Name != "status" && s.Name != "oper_status" || tpl == "switch_port_health" && s.Name == "in_errors" {
+					continue
+				}
+				if want := int(end.Sub(renamed)/time.Minute) + 21; len(s.Points) != want && !(s.Name == "in" && len(s.Points) == want-1) {
+					// A rate over one minute needs two samples of one
+					// name: it may miss the minute of the rename itself.
+					t.Errorf("%s %s until %s: %d points, want %d", tpl, s.Name, timefmt.Format(end), len(s.Points), want)
+				}
+				for _, p := range s.Points {
+					if s.Name == "in" && (p.V < 12000 || p.V > 30000) || s.Name == "in_errors" && p.V != 7 || (s.Name == "status" || s.Name == "oper_status") && p.V != 1 {
+						t.Errorf("%s %s at %s: %v", tpl, s.Name, p.T, p.V)
+					}
+				}
+			}
+		}
+	}
+}

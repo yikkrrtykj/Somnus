@@ -35,7 +35,10 @@ type blankInstall struct {
 	dir   string
 	sent  *sentCards
 	guard auth.TxGuard
-	n     int
+	// manage switches events on and off.
+	manage auth.TxGuard
+	n      int
+	addr   string
 }
 
 const blankWS = "ev"
@@ -117,7 +120,7 @@ func newBlankInstall(t *testing.T, prom http.HandlerFunc) *blankInstall {
 	ctx, cancel := context.WithCancel(context.Background())
 	done, ready := make(chan error, 1), make(chan string, 1)
 	go func() { done <- a.Serve(ctx, func(s string) { ready <- s }) }()
-	<-ready
+	addr := <-ready
 	t.Cleanup(func() {
 		cancel()
 		<-done
@@ -134,7 +137,7 @@ func newBlankInstall(t *testing.T, prom http.HandlerFunc) *blankInstall {
 	if _, err := a.Workspaces.Create(bg, blankWS, "Event", workspace.DefaultSettings(), "test", "test", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	return &blankInstall{t: t, a: a, dir: dir, sent: sent, guard: a.Auth.TrustedGuard(adm, auth.ActionConfigWrite).WithStates(workspace.StateActive, workspace.StateDisabled)}
+	return &blankInstall{t: t, a: a, addr: addr, dir: dir, sent: sent, manage: a.Auth.TrustedGuard(adm, auth.ActionWorkspaceManage), guard: a.Auth.TrustedGuard(adm, auth.ActionConfigWrite).WithStates(workspace.StateActive, workspace.StateDisabled)}
 }
 
 func (b *blankInstall) apply(edit func(*wsconfig.Aggregate)) {

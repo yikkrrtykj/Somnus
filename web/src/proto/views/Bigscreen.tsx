@@ -4,13 +4,13 @@ import { DOWN, INK, SERIES, STATE, UP } from "@/lib/palette";
 import { cn } from "@/lib/utils";
 import { Chart } from "../Chart";
 import { fmtBps, fmtMs, fmtPct } from "../format";
-import { ArrowLeft, Maximize } from "lucide-react";
+import { Maximize } from "lucide-react";
 import { stateText } from "../ui";
 import type { State } from "@/live/state";
 import { LAYOUTS, findLayout, rowsFor as rowsForLayout, teamName, withTeamSize, type Layout } from "@/live/layouts";
 import { domainView, useLive, useNow, type DataStatus } from "@/live/live";
 import { ONLINE_STATUSES, countHealth, sameSlots, seatHealth, statusOf, useEventTrend, useStage, useTrend, type EventTrendSeries, type ProjectionSeat, type SeatHealth, type TournamentProjection, type TrendSeat } from "@/live/tournament";
-import { LATENCY_BAD_MS, LATENCY_WARN_MS, PLAYER_TREND_MAX_MS, meanOf, sampleKind, trendStep } from "@/live/trendAxis";
+import { LATENCY_BAD_MS, LATENCY_WARN_MS, PLAYER_TREND_MAX_MS, grid, meanOf, trendStep } from "@/live/trendAxis";
 
 // V2.0-D tournament screen on real data. D-R01: the stage (layout + team
 // order) comes from one source, the big screen projection of the applied
@@ -90,47 +90,11 @@ interface SeatData {
   address?: string; // operators only (identity values)
 }
 
-// The trend of every seat on one time grid (uPlot needs aligned x values),
-// bucketed by the probe step of the projection (never a fixed period).
-// Per bucket: the RTT, real loss (the measurement's own loss) and missing
-// (no sample at all; never counted as loss).
-type GridSeries = Pick<TrendSeat, "status" | "points"> & { key: string };
-
-function grid(seats: GridSeries[], step: number, end: number, windowS: number) {
-  const at = new Map<string, { v: (number | null)[]; loss: boolean[]; missing: boolean[] }>();
-  if (!seats.some((s) => s.points.length)) return { t: [] as number[], at };
-  const stop = Math.floor(end / step) * step;
-  const start = stop - Math.floor(windowS / step) * step;
-  const n = Math.min(2000, Math.floor((stop - start) / step) + 1);
-  const t = Array.from({ length: n }, (_, i) => start + i * step);
-  for (const s of seats) {
-    const v: (number | null)[] = new Array(n).fill(null);
-    const loss: boolean[] = new Array(n).fill(false);
-    const seen: boolean[] = new Array(n).fill(false);
-    for (const [ts, rtt, l] of s.points) {
-      const i = Math.round((ts - start) / step);
-      if (i < 0 || i >= n) continue;
-      const kind = sampleKind(rtt, l);
-      if (kind === "missing") continue;
-      seen[i] = true;
-      if (rtt !== null) v[i] = rtt;
-      if (kind === "loss") loss[i] = true;
-    }
-    // Missing only inside the span the series has data for: before its
-    // first sample nothing was expected yet (a seat bound mid-window), and
-    // after its last one the history is not written yet (the series' own
-    // state says when it stopped: stale, offline, source failure).
-    const first = seen.indexOf(true);
-    const last = seen.lastIndexOf(true);
-    const missing = seen.map((x, i) => s.status === "ok" && first >= 0 && i >= first && i <= last && !x);
-    at.set(s.key, { v, loss, missing });
-  }
-  return { t, at };
-}
-
 function latencyHref(ws: string | undefined, d: SeatData): string {
   const q = new URLSearchParams({ team: String(d.team), seat: String(d.seat) });
   if (ws) q.set("ws", ws);
+  // The hour, not the minute the screen shows.
+  q.set("range", "live:3600");
   return `#/diag?${q.toString()}`;
 }
 
@@ -211,8 +175,11 @@ function SeatRow({ d, i, wall, ws, density, ipInline }: { d: SeatData; i: number
   const state = healthState[d.health];
   const r = readingOf(d, t as unknown as (k: string) => string);
   const label = t("proto.screen.seat", { seat: d.seat });
+  // Six teams side by side: the longest address and a three-digit latency
+  // still fit on one line.
+  const tight = density === "large" && ipInline;
   const ip = !wall && d.address ? (
-    <span className={cn("truncate text-slate-400", ipInline ? "" : "col-span-5 col-start-2 text-[0.86em] leading-tight")} data-testid={`seat-${d.team}-${d.seat}-ip`}>
+    <span className={cn("truncate text-slate-400", ipInline ? tight && "text-[0.92em]" : "col-span-5 col-start-2 text-[0.86em] leading-tight")} data-testid={`seat-${d.team}-${d.seat}-ip`}>
       {d.address}
     </span>
   ) : !wall && ipInline ? (
@@ -242,8 +209,9 @@ function SeatRow({ d, i, wall, ws, density, ipInline }: { d: SeatData; i: number
     </>
   );
   const cls = cn(
-    "grid items-center gap-x-[0.5em] gap-y-0 rounded px-[0.35em] py-[0.1em] tabular-nums",
-    ipInline || wall ? "grid-cols-[auto_auto_minmax(0,1fr)_auto_4.2em_3.2em]" : "grid-cols-[auto_minmax(0,auto)_minmax(0,1fr)_auto_4.2em_3.2em]",
+    "grid items-center gap-y-0 rounded px-[0.35em] py-[0.1em] tabular-nums",
+    tight ? "gap-x-[0.4em]" : "gap-x-[0.5em]",
+    tight ? "grid-cols-[auto_auto_minmax(0,1fr)_auto_4.2em_2.6em]" : ipInline || wall ? "grid-cols-[auto_auto_minmax(0,1fr)_auto_4.2em_3.2em]" : "grid-cols-[auto_minmax(0,auto)_minmax(0,1fr)_auto_4.2em_3.2em]",
     d.health === "critical" ? "bg-state-critical/15" : d.health === "degraded" ? "bg-state-degraded/10" : "",
   );
   const title = t("proto.screen.openLatency", { player: label, ip: d.address ?? "" });
@@ -445,7 +413,7 @@ interface ProbeSeries {
 function probeSeries(all: EventTrendSeries[] | undefined, slot: number, stepSeconds: number | undefined, end: number, start: number): ProbeSeries {
   const s = all?.find((x) => x.slot === slot);
   if (!s) return { t: [], v: [], loss: [], missing: [], status: "none" };
-  const step = trendStep(stepSeconds, s.points.map((p) => p[0]));
+  const step = trendStep(stepSeconds, [s.points.map((p) => p[0])]);
   const g = grid([{ key: "p", status: s.status, points: s.points }], step, end, Math.max(60, end - start || TREND_WINDOW_S));
   const a = g.at.get("p");
   return { t: g.t, v: a?.v ?? [], loss: a?.loss ?? [], missing: a?.missing ?? [], status: s.status };
@@ -605,8 +573,9 @@ const sourceTone: Record<ScreenSource, string> = {
   partial: "border-state-degraded/60 text-state-degraded",
 };
 
-// O2: the event trend window (the trend projection's 15m range).
-const TREND_WINDOW_S = 900;
+// The seats show the last minute; what was before is one click away.
+const TREND = "1m";
+const TREND_WINDOW_S = 60;
 
 export interface PreviewStage {
   layoutId: string;
@@ -625,7 +594,7 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
   const now = useNow();
   const stage = useStage(preview ? undefined : ws);
   const live = useLive(preview ? undefined : ws);
-  const trend = useTrend(preview ? undefined : ws, "15m");
+  const trend = useTrend(preview ? undefined : ws, TREND);
   const evTrend = useEventTrend(preview ? undefined : ws);
   const narrow = useNarrow(PHONE);
 
@@ -653,7 +622,7 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
       }
     const ts = trend.data?.seats ?? [];
     const byKey = new Map(ts.map((s) => [`${s.team}-${s.seat}`, s]));
-    const step = trendStep(trend.data?.step_seconds, ts.flatMap((s) => s.points.map((p) => p[0])));
+    const step = trendStep(trend.data?.step_seconds, ts.map((s) => s.points.map((p) => p[0])));
     const end = trend.data ? Date.parse(trend.data.end) / 1000 : 0;
     const start = trend.data ? Date.parse(trend.data.start) / 1000 : 0;
     const g = grid(
@@ -731,7 +700,15 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
     <header className="flex min-w-0 items-center gap-2 px-1" data-testid="screen-header">
       {lead}
       <h1 className="min-w-0 truncate text-[clamp(15px,min(1.15vw,2vh),64px)] font-semibold text-slate-100" title={eventName} data-testid="screen-title">
-        {preview ? t(`proto.layouts.${layout?.id ?? "match-5v5"}` as "proto.layouts.match-5v5") : eventName}
+        {preview ? (
+          t(`proto.layouts.${layout?.id ?? "match-5v5"}` as "proto.layouts.match-5v5")
+        ) : lead ? (
+          <a className="hover:underline" href="#/infra" title={t("proto.nav.home")} data-testid="screen-exit">
+            {eventName}
+          </a>
+        ) : (
+          eventName
+        )}
       </h1>
       {preview ? (
         <span className="rounded border border-sky-500/50 px-1.5 text-xs text-sky-300" data-testid="screen-preview">
@@ -849,8 +826,8 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
   );
 }
 
-// RC.4 D1: the way back to the console and the fullscreen switch (hidden
-// while fullscreen), the only controls of the event page.
+// The fullscreen switch (hidden while fullscreen): with the event name,
+// which leads back to the console, the only controls of the event page.
 export function EventLead() {
   const { t } = useTranslation();
   const [full, setFull] = useState(!!document.fullscreenElement);
@@ -862,10 +839,6 @@ export function EventLead() {
   if (full) return null;
   return (
     <span className="inline-flex shrink-0 items-center gap-1">
-      <a className="inline-flex h-7 items-center gap-1 px-2 text-xs text-slate-300 hover:bg-bg-2" href="#/infra" data-testid="screen-exit">
-        <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
-        {t("proto.screen.back")}
-      </a>
       <button
         type="button"
         className="inline-flex h-7 w-7 items-center justify-center text-slate-400 hover:bg-bg-2"

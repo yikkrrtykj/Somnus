@@ -7,11 +7,27 @@ import { ApiError, api, type Workspace } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { fmtStampDateTime } from "@/proto/format";
 import { changes, type Change, type Words } from "./configModel";
-import { Check, CheckAt, Field, Box, Row, Rows, Sec, button, useForm } from "./form";
+import { Check, Field, Box, ListAt, Row, Rows, Sec, button, useForm } from "./form";
 import { arr, getAt, isObj, setAt, str, type Obj } from "./json";
 import { span } from "./devices";
 
 // The rarely used configuration pages, under "more".
+
+// ---- Seats by hand ---------------------------------------------------------
+
+// For the event whose seats are not found by the port descriptions.
+export function SeatsPage() {
+  const { t } = useTranslation();
+  return (
+    <Sec title={t("config.sec.seats")} note={t("config.seatsNote")} testId="cfg-sec-seats">
+      <Row>
+        <ListAt id="seats" path={["monitor", "players", "static"]} label={t("config.seatsLabel")} w="sm:w-72" lines={10} placeholder={"1-1=10.0.1.11\n1-2=10.0.1.12"} />
+        <ListAt id="wired_cidrs" path={["monitor", "players", "wired_cidrs"]} label={t("config.field.wired_cidrs")} w="sm:w-56" placeholder={"10.0.1.0/24"} />
+        <ListAt id="wireless_cidrs" path={["monitor", "players", "wireless_cidrs"]} label={t("config.field.wireless_cidrs")} w="sm:w-56" placeholder={"10.0.2.0/24"} />
+      </Row>
+    </Sec>
+  );
+}
 
 // ---- When a reading turns yellow -------------------------------------------
 
@@ -74,12 +90,9 @@ export function SpeedPage() {
         add={t("config.addServer")}
         fresh={() => ({ server: "", label: "", ports: "" })}
       />
-      <CheckAt id="speed.custom" path={[...at, "allow_custom"]}>
-        {t("config.field.allowCustom")}
-      </CheckAt>
-      <CheckAt id="speed.internal" path={[...at, "allow_internal"]}>
+      <Check id="speed.internal" checked={s.enabled === true && s.allow_internal === true} onChange={(v) => change({ allow_internal: v, enabled: s.enabled === true || v })}>
         {t("config.field.allowInternal")}
-      </CheckAt>
+      </Check>
     </Sec>
   );
 }

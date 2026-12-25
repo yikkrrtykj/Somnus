@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { ask } from "@/components/Ask";
 import { ErrorText } from "@/components/ErrorText";
 import { deliveryTone, FeishuNotice, FeishuTest, useDeliveryError } from "@/components/FeishuSending";
 import { Button } from "@/components/ui/button";
@@ -470,7 +471,7 @@ function Limits({ ws }: { ws?: string }) {
                       <a className="shrink-0 text-xs text-sky-300 hover:underline" href={portHref(l.port_id)}>
                         {t("ports.limit.edit")}
                       </a>
-                      <button type="button" className="shrink-0 text-xs text-sky-300 hover:underline" disabled={save.isPending} onClick={() => window.confirm(t("ports.limit.confirm", { name: `${l.device} ${shortPort(l.port)}`, interpolation: { escapeValue: false } })) && save.mutate({ port: l.port_id, in_mbps: null, out_mbps: null })} data-testid="port-limit-remove">
+                      <button type="button" className="shrink-0 text-xs text-sky-300 hover:underline" disabled={save.isPending} onClick={() => void ask({ text: t("ports.limit.confirm", { name: `${l.device} ${shortPort(l.port)}`, interpolation: { escapeValue: false } }), yes: t("ports.limit.remove") }).then((yes) => yes && save.mutate({ port: l.port_id, in_mbps: null, out_mbps: null }))} data-testid="port-limit-remove">
                         {t("ports.limit.remove")}
                       </button>
                     </>

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { businessGraph, discoveredGraph, staleLink, withoutCable, type BizDevice, type BizDeviceEdge } from "../src/live/businessTopo";
+import { businessGraph, staleLink, withoutCable, type BizDevice, type BizDeviceEdge } from "../src/live/businessTopo";
 import { insideAddress } from "../src/live/infra";
-import { COL_GAP, ISOLATED, layeredPositions, tierRows, NODE_H, NODE_W, portLabelOffsets, portLines, ROW_GAP, type LabelBox } from "../src/live/topoLayout";
+import { NODE_H, NODE_W, portLabelOffsets, portLines, type LabelBox } from "../src/live/topoLayout";
 import { wiring } from "../src/live/topoWires";
 
 // RC.4 I: the business main chain. Pure rules, no browser.
@@ -98,73 +98,6 @@ test("HA pair (V1 parity): both units drawn side by side with an HA relation; th
   const place = wiring(g).positions;
   const y = (id: string) => place.get(id)?.y;
   expect(y("dev-fwa")).toBe(y("fw:1"));
-});
-
-test("discovered view: the shared address of a pair is no box; both members are on the core and nothing is left unlinked", () => {
-  const vip: BizDevice = { ...dev("dev-vip", "firewall", "firewall"), name: "SG-6000", ha_vip: true };
-  const devices = [vip, dev("core1", "core"), dev("acc1", "access")];
-  const cables = [link("e1", "core1", "acc1", "Te1/1/1", "Te1/1/4"), link("e2", "core1", "acc1", "Te1/1/2", "Te1/1/3")];
-  const at = { device: "core1", port: "p1", name: "Te1/1/7" };
-  const units = [{ id: "0", name: "fw-a", status: "up", at }, { id: "1", name: "fw-b", status: "down" }];
-  const linked = (g: ReturnType<typeof discoveredGraph>) => g.links.map((l) => ({ a: { device_id: l.source }, b: { device_id: l.target } }));
-  const g = discoveredGraph(devices, cables, units);
-  expect(g.nodes.map((n) => [n.id, n.name, n.status, n.device, n.unit])).toEqual([
-    ["core1", "core1", "up", "core1", undefined],
-    ["acc1", "acc1", "up", "acc1", undefined],
-    ["fw:0", "fw-a", "up", "dev-vip", "fw-a"],
-    ["fw:1", "fw-b", "down", "dev-vip", "fw-b"],
-  ]);
-  // Every cable stays one line; the pair is on the core: with its port where
-  // it is learned, dashed where it is not; between the two only HA.
-  expect(g.links.map((l) => [l.link, l.source, l.target, l.sl, l.tl])).toEqual([
-    ["physical", "core1", "acc1", "Te1/1/1", "Te1/1/4"],
-    ["physical", "core1", "acc1", "Te1/1/2", "Te1/1/3"],
-    ["physical", "fw:0", "core1", "", "Te1/1/7"],
-    ["ha", "fw:0", "fw:1", "", ""],
-    ["logical", "fw:1", "core1", "", ""],
-  ]);
-  expect(g.cluster).toEqual({ device: "dev-vip", as: "fw:0" });
-  expect(tierRows(g.nodes, linked(g)).some((r) => r.tier === ISOLATED)).toBe(false);
-  const place = layeredPositions(g.nodes, linked(g));
-  expect(place.get("fw:0")?.y).toBe(place.get("fw:1")?.y);
-  expect(place.get("fw:0")?.y).toBeLessThan(place.get("core1")?.y ?? 0);
-  // A cable read from the shared address starts at the first member.
-  expect(discoveredGraph(devices, [link("e3", "dev-vip", "core1", "eth0", "Te1/1/7")], units).links[0]).toMatchObject({ id: "e3", source: "fw:0", target: "core1", sl: "eth0" });
-  // A member read at its own address is its own device.
-  const own: BizDevice = { ...dev("dev-a", "firewall", "firewall"), ha_unit: "fw-a" };
-  expect(discoveredGraph([own, ...devices], cables, units).nodes.filter((n) => n.kind === "firewall").map((n) => [n.id, n.device, n.unit])).toEqual([
-    ["dev-a", "dev-a", "fw-a"],
-    ["fw:1", "dev-vip", "fw-b"],
-  ]);
-  // Both read: two boxes, each opening itself, in both views; the shared
-  // address stays no box and nothing is left unlinked.
-  const pair = [own, { ...dev("dev-b", "firewall", "firewall"), ha_unit: "fw-b" }];
-  const both = discoveredGraph([...pair, ...devices], cables, units);
-  expect(both.nodes.filter((n) => n.kind === "firewall").map((n) => [n.id, n.device, n.unit])).toEqual([
-    ["dev-a", "dev-a", "fw-a"],
-    ["dev-b", "dev-b", "fw-b"],
-  ]);
-  expect(both.links.slice(2).map((l) => [l.link, l.source, l.target])).toEqual([
-    ["physical", "dev-a", "core1"],
-    ["ha", "dev-a", "dev-b"],
-    ["logical", "dev-b", "core1"],
-  ]);
-  expect(both.cluster).toEqual({ device: "dev-vip", as: "dev-a" });
-  expect(tierRows(both.nodes, linked(both)).some((r) => r.tier === ISOLATED)).toBe(false);
-  expect(businessGraph([...pair, ...devices], cables, { isps: [], firewalls: units, servers: [] }).nodes.filter((n) => n.kind === "firewall").map((n) => [n.id, n.device])).toEqual([
-    ["dev-a", "dev-a"],
-    ["dev-b", "dev-b"],
-  ]);
-});
-
-test("discovered view: one firewall alone is drawn as it is read, linked or not", () => {
-  const fw: BizDevice = { ...dev("dev-fw", "firewall", "firewall"), ha_vip: true };
-  const g = discoveredGraph([fw, dev("core1", "core")], [], [{ id: "vip", name: "Firewall", status: "up" }]);
-  expect(g.nodes.map((n) => n.id)).toEqual(["dev-fw", "core1"]);
-  expect(g.links).toEqual([]);
-  expect(g.cluster).toBeUndefined();
-  // Two members configured, nothing read of them: nothing is added.
-  expect(discoveredGraph([dev("core1", "core")], [], cfg.firewalls).nodes.map((n) => n.id)).toEqual(["core1"]);
 });
 
 test("a line on an inside address is not called public", () => {
@@ -272,9 +205,9 @@ test("port labels sit at their own device: nearest to it, clear of boxes, names 
     ],
     { isps: [], firewalls: [], servers: [{ id: "s1", name: "SRV", status: "up", at: { device: "core1", port: "p30", name: "Gi1/0/30" } }] },
   );
-  // Rows of devices, as in the view of all discovered links.
+  // Two rows of devices.
   const below = g.nodes.filter((n) => n.id !== "core1");
-  const at = (id: string) => (id === "core1" ? { x: 0, y: 0 } : { x: (below.findIndex((n) => n.id === id) - (below.length - 1) / 2) * COL_GAP, y: ROW_GAP });
+  const at = (id: string) => (id === "core1" ? { x: 0, y: 0 } : { x: (below.findIndex((n) => n.id === id) - (below.length - 1) / 2) * 160, y: 130 });
   const labels = portLabelOffsets(
     g.nodes.map((n) => ({ id: n.id, name: n.name, kind: n.kind, ...at(n.id) })),
     g.edges.map((e) => ({ id: e.id, source: e.source, target: e.target, sl: e.sl ?? "", tl: e.tl ?? "" })),

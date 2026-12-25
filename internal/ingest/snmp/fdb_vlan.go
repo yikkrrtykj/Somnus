@@ -45,6 +45,19 @@ type seatVLANMemo struct {
 	vlans []int
 }
 
+// vlan is what is remembered of one VLAN, new if nothing is.
+func (r *remembered) vlan(v int) *vlanMemo {
+	m := r.vlans[v]
+	if m == nil {
+		m = &vlanMemo{sizes: map[string]int{}}
+		if r.vlans == nil {
+			r.vlans = map[int]*vlanMemo{}
+		}
+		r.vlans[v] = m
+	}
+	return m
+}
+
 // inVLAN makes the session ask for one VLAN until the returned function
 // runs.
 func (s *Session) inVLAN(vlan int, sizes map[string]int) (restore func()) {
@@ -122,14 +135,7 @@ func (c Collector) vlanFDB(ctx context.Context, s *Session, r *Report) (answered
 		if i >= named && len(r.FDB) > before {
 			break
 		}
-		m := c.Memo.vlans[v]
-		if m == nil {
-			m = &vlanMemo{sizes: map[string]int{}}
-			if c.Memo.vlans == nil {
-				c.Memo.vlans = map[int]*vlanMemo{}
-			}
-			c.Memo.vlans[v] = m
-		}
+		m := c.Memo.vlan(v)
 		if m.seen && !held(m.good, r.SystemAt, bridgeHold) {
 			m.seen = false // gone from the switch
 		}

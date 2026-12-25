@@ -320,10 +320,10 @@ func DeriveWireless(wf *infra.WorkspaceFile, u UniFi, publish bool) {
 
 // InfraSection is the infra section, which a UniFi controller alone needs
 // too.
-func (m Managed) InfraSection() json.RawMessage { return orEmpty(m.Infra, m.UniFi.Enabled) }
+func (m Managed) InfraSection() json.RawMessage { return orEmpty(m.Infra, m.UniFi.Filled()) }
 
 // MonitorSection is the monitor section, likewise.
-func (m Managed) MonitorSection() json.RawMessage { return orEmpty(m.Monitor, m.UniFi.Enabled) }
+func (m Managed) MonitorSection() json.RawMessage { return orEmpty(m.Monitor, m.UniFi.Filled()) }
 
 func orEmpty(raw json.RawMessage, needed bool) json.RawMessage {
 	if raw == nil && needed {

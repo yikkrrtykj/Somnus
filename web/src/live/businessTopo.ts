@@ -1,6 +1,6 @@
 // RC.4 I: the business main chain of an event network (V1 topology.js):
 //
-//   ISP → Firewall / HA → Core → Aggregation / Access (by depth) → Servers
+//   ISP → Firewall / HA → Core → Aggregation / Access (by depth) → Servers, APs
 //
 // Devices and their physical links come from discovery (the topology
 // projection); ISP lines, the firewall when discovery has none, and the
@@ -19,7 +19,7 @@
 
 import { naturalCompare, tierOf, type LayoutEdge, type LayoutNode } from "./topoLayout";
 
-export type BizKind = "isp" | "firewall" | "core" | "access" | "server" | "other";
+export type BizKind = "isp" | "firewall" | "core" | "access" | "server" | "ap" | "other";
 export type BizSource = "discovered" | "configured";
 
 export interface BizNode {
@@ -34,7 +34,7 @@ export interface BizNode {
   // A configured firewall or member: opens what is known of it, with the
   // ports of the cluster (device), which answer on the shared address only.
   unit?: string;
-  // An ISP line or a configured server: opens what is known of it.
+  // An ISP line, a configured server or an AP: opens what is known of it.
   item?: boolean;
 }
 
@@ -92,6 +92,8 @@ export interface BizConfigured {
   // evidence, RC.4 I); absent for a remote or cloud server.
   firewalls: { id: string; name: string; status: string; at?: SwitchPort }[];
   servers: { id: string; name: string; status: string; at?: SwitchPort }[];
+  // The APs of the controller, on the switch port each is learned on.
+  aps?: { id: string; name: string; status: string; at?: SwitchPort }[];
 }
 
 const kindOf = (d: LayoutNode): BizKind => {
@@ -182,13 +184,14 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
   // V1 parity: a located server sits under the switch it is learned on;
   // one without evidence (remote, cloud) has no link and sits last.
   const unlinkedRow = serverRow + 1;
-  const parentOf = (s: BizConfigured["servers"][number]) => {
+  const parentOf = (s: { at?: SwitchPort }) => {
     const id = s.at ? (alias.get(s.at.device) ?? s.at.device) : undefined;
     return id ? nodes.find((n) => n.id === id) : undefined;
   };
-  for (const s of cfg.servers) {
+  const located = [...cfg.servers.map((s) => ({ ...s, node: `srv:${s.id}`, kind: "server" as const })), ...(cfg.aps ?? []).map((s) => ({ ...s, node: `ap:${s.id}`, kind: "ap" as const }))];
+  for (const s of located) {
     const parent = parentOf(s);
-    nodes.push({ id: `srv:${s.id}`, name: s.name, kind: "server", source: "configured", status: s.status, row: parent ? parent.row + 1 : unlinkedRow, item: true });
+    nodes.push({ id: s.node, name: s.name, kind: s.kind, source: "configured", status: s.status, row: parent ? parent.row + 1 : unlinkedRow, item: true });
   }
   for (const d of devices.filter((x) => kind.get(x.id) === "other")) {
     const linked = [...(nbr.get(d.id) ?? [])].some((n) => kind.get(n) !== "other");
@@ -225,12 +228,12 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
     edges.push({ id: ids[0] as string, source: g.a, target: g.b, link: "physical", sl: ports(g.pa), tl: ports(g.pb), ids, bonded, cables: g.cables.sort((x, y) => naturalCompare(x.sl, y.sl) || naturalCompare(x.tl, y.tl) || x.id.localeCompare(y.id)) });
     covered.add(k);
   }
-  // A located server's link: the switch port with ARP + FDB evidence.
-  for (const sv of cfg.servers) {
-    const parent = parentOf(sv);
+  // The link of a located server or AP: the switch port with the evidence.
+  for (const s of located) {
+    const parent = parentOf(s);
     if (!parent) continue;
-    edges.push({ id: `srv:${sv.id}@${parent.id}`, source: parent.id, target: `srv:${sv.id}`, link: "physical", sl: sv.at?.name, at: sv.at });
-    covered.add(pair(parent.id, `srv:${sv.id}`));
+    edges.push({ id: `${s.node}@${parent.id}`, source: parent.id, target: s.node, link: "physical", sl: s.at?.name, at: s.at });
+    covered.add(pair(parent.id, s.node));
   }
   // Logical chain links (configured relation, never shown as a cable).
   const fwNodes = nodes.filter((n) => n.kind === "firewall");
@@ -242,14 +245,14 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
     edges.push({ id: `logical:${a.id}>${b.id}`, source: a.id, target: b.id, link: "logical", ...(tl ? { tl } : {}) });
   };
   // A firewall's cable into the core, from the core port it is learned on.
-  let located = false;
+  let cabled = false;
   for (const f of cfg.firewalls) {
     const box = f.at && (cfg.firewalls.length >= 2 ? fwNodes.find((n) => n.name === f.name) : fwNodes.length === 1 ? fwNodes[0] : undefined);
     const core = coreNodes.find((c) => c.id === f.at?.device);
     if (!box || !core || !f.at || covered.has(pair(box.id, core.id))) continue;
     edges.push({ id: `fw:${box.id}@${core.id}`, source: box.id, target: core.id, link: "physical", tl: f.at.name, at: f.at });
     covered.add(pair(box.id, core.id));
-    located = true;
+    cabled = true;
   }
   // The HA relation of a configured pair (V1: an "HA" bond, not a cable).
   if (cfg.firewalls.length >= 2) {
@@ -266,7 +269,7 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
   // layer into the core at all, or shows it unit by unit and misses one.
   const fwToCore = fwNodes.some((f) => coreNodes.some((c) => covered.has(pair(f.id, c.id))));
   const bare = (f: BizNode) => !coreNodes.some((c) => covered.has(pair(f.id, c.id)));
-  if (!fwToCore || located) for (const f of fwNodes.filter(bare)) for (const c of coreNodes) logical(f, c);
+  if (!fwToCore || cabled) for (const f of fwNodes.filter(bare)) for (const c of coreNodes) logical(f, c);
   for (const n of nodes.filter((x) => x.kind === "access" && !depth.has(x.id))) for (const c of coreNodes) logical(c, n);
 
   const rows: BizGraph["rows"] = [...new Set(nodes.map((n) => n.row))]
@@ -277,43 +280,6 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
     });
   return { nodes, edges, rows };
 }
-
-// The view of what was discovered: every device and every cable as it was
-// read. One thing is not a box of its own: the shared address of a firewall
-// pair is no device, so the pair is drawn in its place, as in the chain above
-// (businessGraph), with its HA relation and its link to the core.
-export interface DiscoveredGraph {
-  nodes: (BizDevice & { device: string; unit?: string })[];
-  links: { id: string; source: string; target: string; sl: string; tl: string; link: BizEdge["link"]; ids?: string[]; at?: SwitchPort }[];
-  // The device that stands for the pair, and the member it is drawn as.
-  cluster?: { device: string; as: string };
-}
-
-export function discoveredGraph(devices: BizDevice[], cables: BizDeviceEdge[], firewalls: BizConfigured["firewalls"]): DiscoveredGraph {
-  const cluster = firewalls.length >= 2 ? devices.find((d) => d.ha_vip && kindOf(d) === "firewall") : undefined;
-  const chain = cluster ? businessGraph(devices, cables, { isps: [], firewalls, servers: [] }) : undefined;
-  const units = chain?.nodes.filter((n) => n.unit !== undefined) ?? [];
-  const first = units[0];
-  // A member with an address of its own may be the device itself.
-  if (!cluster || !chain || !first || units.some((n) => n.id === cluster.id))
-    return {
-      nodes: devices.map((d) => ({ ...d, device: d.id, unit: units.find((n) => n.id === d.id)?.unit })),
-      links: cables.map((e) => cable(e, e.a.device_id, e.b.device_id)),
-    };
-  const drawn = new Set(units.map((n) => n.id));
-  const swap = (id: string) => (id === cluster.id ? first.id : id);
-  const nodes: DiscoveredGraph["nodes"] = [
-    ...devices.filter((d) => d.id !== cluster.id).map((d) => ({ ...d, device: d.id, unit: units.find((n) => n.id === d.id)?.unit })),
-    ...units.filter((n) => !devices.some((d) => d.id === n.id)).map((n) => ({ id: n.id, name: n.name, kind: "firewall", role: "firewall", status: n.status, device: n.device ?? "", unit: n.unit })),
-  ];
-  const links = [
-    ...cables.map((e) => cable(e, swap(e.a.device_id), swap(e.b.device_id))).filter((l) => l.source !== l.target),
-    ...chain.edges.filter((e) => !e.ids && (drawn.has(e.source) || drawn.has(e.target))).map((e) => ({ id: e.id, source: e.source, target: e.target, sl: e.sl ?? "", tl: e.tl ?? "", link: e.link, at: e.at })),
-  ];
-  return { nodes, links, cluster: { device: cluster.id, as: first.id } };
-}
-
-const cable = (e: BizDeviceEdge, source: string, target: string): DiscoveredGraph["links"][number] => ({ id: e.id, source, target, sl: e.a.port_name ?? "", tl: e.b.port_name ?? "", link: "physical", ids: [e.id] });
 
 // The switches on the map none of whose cables were read.
 export function withoutCable(g: BizGraph): BizNode[] {

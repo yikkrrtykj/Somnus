@@ -660,26 +660,32 @@ export function IPerfPanel({ ws }: { ws?: string }) {
   const sel = "h-7 rounded border border-bg-3 bg-bg-1 px-1 text-xs text-slate-200";
   const current = st?.current ?? null;
   const running = iperfActive(current);
-  const target = server === "__custom" ? custom.trim() : server || st?.servers[0]?.server || "";
+  const offered = [...(st?.servers ?? []), ...(st?.public ?? []).flatMap((r) => r.servers)];
+  const target = server === "__custom" ? custom.trim() : server || offered[0]?.server || "";
   const lim = st?.limits ?? {};
 
   let body: React.ReactNode;
   if (!can) body = <p className="text-xs text-slate-400" data-testid="iperf-denied">{t("live.iperf.operatorOnly")}</p>;
   else if (q.error) body = q.error instanceof ApiError && q.error.status === 503 ? <p className="text-xs text-slate-400" data-testid="iperf-unavailable">{t("live.iperf.unavailable")}</p> : <ErrorText error={q.error} />;
   else if (!st) body = <p className="text-xs text-slate-400">{t("live.status.loading")}</p>;
-  else if (!st.enabled) body = <p className="text-xs text-slate-400" data-testid="iperf-disabled">{t("live.iperf.disabled")}</p>;
   else
     body = (
       <div className="space-y-2 text-xs">
         <div className="flex flex-wrap items-end gap-2">
           <label className="flex flex-col gap-0.5 text-slate-400">
             {t("live.iperf.server")}
-            <select className={sel} value={server || st.servers[0]?.server || ""} onChange={(e) => setServer(e.target.value)} data-testid="iperf-server" disabled={running}>
-              {st.servers.map((s) => (
-                <option key={s.server} value={s.server}>
-                  {s.label || s.server}
-                </option>
-              ))}
+            <select className={sel} value={server || offered[0]?.server || ""} onChange={(e) => (setServer(e.target.value), setPorts(""))} data-testid="iperf-server" disabled={running}>
+              {[{ name: "own", servers: st.servers }, ...st.public].map((r) =>
+                r.servers.length ? (
+                  <optgroup key={r.name} label={t(`live.iperf.region.${r.name}` as "live.iperf.region.own")}>
+                    {r.servers.map((s) => (
+                      <option key={s.server} value={s.server}>
+                        {s.label || s.server}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null,
+              )}
               {st.allow_custom ? <option value="__custom">{t("live.iperf.custom")}</option> : null}
             </select>
           </label>
@@ -691,7 +697,7 @@ export function IPerfPanel({ ws }: { ws?: string }) {
           ) : null}
           <label className="flex flex-col gap-0.5 text-slate-400">
             {t("live.iperf.ports")}
-            <input className={cn(sel, "w-24")} placeholder={st.servers.find((s) => s.server === target)?.ports ?? "5201-5210"} value={ports} onChange={(e) => setPorts(e.target.value)} data-testid="iperf-ports" disabled={running} />
+            <input className={cn(sel, "w-24")} placeholder={offered.find((s) => s.server === target)?.ports ?? "5201-5210"} value={ports} onChange={(e) => setPorts(e.target.value)} data-testid="iperf-ports" disabled={running} />
           </label>
           <label className="flex flex-col gap-0.5 text-slate-400">
             {t("live.iperf.duration", { min: lim.min_duration ?? 3, max: lim.max_duration ?? 30 })}

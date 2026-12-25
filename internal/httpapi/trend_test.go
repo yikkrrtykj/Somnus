@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -147,6 +148,32 @@ func TestTournamentTrendProjection(t *testing.T) {
 		t.Fatal("trend was recomputed within its TTL")
 	}
 	e2.login("stranger").do("GET", "/api/v2/workspaces/demo/projections/tournament/trend", nil, 200)
+
+	// The last minute, asked for by 100 screens at once: one read (a read of
+	// two seats is a few queries; the next second may begin meanwhile).
+	const minute = "/api/v2/workspaces/demo/projections/tournament/trend?range=1m"
+	calls = rd.calls.Load()
+	if d := data(tv.do("GET", minute, nil, 200)); d["range"] != "1m" {
+		t.Fatalf("range: %v", d["range"])
+	}
+	one1 := rd.calls.Load() - calls
+	time.Sleep(1100 * time.Millisecond)
+	calls = rd.calls.Load()
+	began := time.Now()
+	var wg sync.WaitGroup
+	for range 100 {
+		wg.Go(func() { tv.do("GET", minute, nil, 200) })
+	}
+	wg.Wait()
+	if n := rd.calls.Load() - calls; n > one1*int64(1+time.Since(began)/time.Second) {
+		t.Errorf("100 screens made %d queries, one makes %d", n, one1)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	calls = rd.calls.Load()
+	tv.do("GET", minute, nil, 200)
+	if rd.calls.Load() == calls {
+		t.Error("the last minute was not read again after a second")
+	}
 }
 
 func jsonKey(team, seat any) string {

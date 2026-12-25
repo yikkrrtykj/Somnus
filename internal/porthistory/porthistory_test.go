@@ -243,6 +243,35 @@ func TestStaysSurviveARestart(t *testing.T) {
 	}
 }
 
+// The device page of a firewall leads to its ports: their page opens, while a
+// search still answers with switch ports only.
+func TestFirewallPortOpens(t *testing.T) {
+	_, svc := newSite(t)
+	at := timefmt.Format(t0)
+	err := svc.Store.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`INSERT INTO devices (workspace_id, id, kind, role, identity_state, lifecycle, display_name, created_at, updated_at) VALUES ('ws1', 'fw', 'firewall', 'firewall', 'verified', 'active', 'FW-251', ?, ?)`, at, at); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`INSERT INTO ports (workspace_id, device_id, id, name_key, display_name, kind, state, created_at, updated_at) VALUES ('ws1', 'fw', 'fw-4', 'ethernet0/4', 'ethernet0/4', 'physical', 'present', ?, ?)`, at, at)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, ok, err := svc.Port(ctx, "ws1", "fw-4"); err != nil || !ok || p.Device != "FW-251" || p.Port != "ethernet0/4" {
+		t.Errorf("firewall port: %+v %v %v", p, ok, err)
+	}
+	if _, _, err := svc.OnPort(ctx, "ws1", "fw-4", t0.Add(-time.Hour), t0); err != nil {
+		t.Error(err)
+	}
+	if l := find(t, svc, "ethernet0/4", t0); len(l.Ports) != 0 {
+		t.Errorf("search: %+v", l.Ports)
+	}
+	if _, ok, err := svc.Port(ctx, "ws1", "gone"); ok || err != nil {
+		t.Errorf("no such port: %v %v", ok, err)
+	}
+}
+
 func TestFindsPortsByName(t *testing.T) {
 	_, svc := newSite(t)
 	for q, want := range map[string][]string{

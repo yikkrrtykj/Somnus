@@ -22,20 +22,10 @@ export interface Point {
 export type NameSide = "below" | "above" | "left" | "right";
 export type Side = -1 | 1; // left or right of the line down from the core
 
-// A point on an upright line. dx/dy: it keeps this distance from the device
-// "of" when that is moved, along the axis that is given.
+// A point on an upright line.
 export interface Joint extends Point {
   id: string;
-  of?: string;
-  dx?: number;
-  dy?: number;
   dot?: boolean; // drawn: here a cable joins, it does not only cross
-}
-// An upright line: from the highest to the lowest of its joints.
-export interface Upright {
-  top: string;
-  bottom: string;
-  on: string[];
 }
 export interface WireText {
   text: string;
@@ -62,10 +52,9 @@ export interface Wire {
 export interface Wiring {
   positions: Map<string, Point>;
   names: Map<string, NameSide>;
-  heights: Map<string, number>; // of the boxes that are higher than usual
+  heights: Map<string, number>; // of the boxes that are not NODE_H high
   sides: Map<string, Side>;
   joints: Joint[];
-  uprights: Upright[];
   wires: Wire[];
   extras: BizEdge[];
   loose: string[]; // the devices without a link, at the bottom
@@ -84,8 +73,10 @@ const SLOT = 14; // px between two cables of one device
 const MAX_CABLES = 4;
 const LANE = 10; // px between two upright lines
 const PAD = 5; // px around a port on its wire
-const ROW = 6; // px between two devices
-const FAMILY = 10; // px more between stage… and office…
+const ROW = 20; // px between two devices
+const AP_H = 22; // the circle of an AP
+const AP_ROW = 6; // px between two APs
+const FAMILY = 14; // px more between stage… and office…
 const NAME = 18; // px a name takes below a box
 const HALF_W = NODE_W / 2;
 const HALF_H = NODE_H / 2;
@@ -111,11 +102,12 @@ interface Slot {
 }
 
 export function wiring(g: BizGraph, opt: WiringOptions = {}): Wiring {
-  const out: Wiring = { positions: new Map(), names: new Map(), heights: new Map(), sides: new Map(), joints: [], uprights: [], wires: [], extras: [], loose: [], labels: [] };
+  const out: Wiring = { positions: new Map(), names: new Map(), heights: new Map(), sides: new Map(), joints: [], wires: [], extras: [], loose: [], labels: [] };
   const node = new Map(g.nodes.map((n) => [n.id, n]));
   const nameOf = (id: string) => node.get(id)?.name ?? "";
-  // Servers after the switches; then by name.
-  const last = (id: string) => (node.get(id)?.kind === "server" ? 1 : 0);
+  // Servers after the switches, then the APs; then by name.
+  const last = (id: string) => ({ server: 1, ap: 2 })[node.get(id)?.kind as string] ?? 0;
+  const isAP = (id: string) => node.get(id)?.kind === "ap";
   const byName = (a: string, b: string) => last(a) - last(b) || naturalCompare(nameOf(a) || a, nameOf(b) || b) || a.localeCompare(b);
   const used = new Set<BizEdge>();
   const portAt = (e: BizEdge, id: string) => (e.source === id ? e.sl : e.tl) ?? "";
@@ -138,7 +130,6 @@ export function wiring(g: BizGraph, opt: WiringOptions = {}): Wiring {
     const ys = on.map((id) => (out.joints.find((j) => j.id === id) as Joint).y);
     const x = (out.joints.find((j) => j.id === on[0]) as Joint).x;
     const [top, bottom] = [joint({ x, y: Math.min(...ys) }), joint({ x, y: Math.max(...ys) })];
-    out.uprights.push({ top, bottom, on });
     wire({ source: top, target: bottom, dashed });
   };
 
@@ -237,7 +228,7 @@ export function wiring(g: BizGraph, opt: WiringOptions = {}): Wiring {
   for (const [id, list] of kids) kids.set(id, groupsOf([...list].sort(byName), pairs).flat());
 
   // ---- how much room each device needs, with all that hangs on it ----------
-  const boxH = (id: string) => Math.max(NODE_H, ((slots.get(id)?.length ?? 1) - 1) * SLOT + 18);
+  const boxH = (id: string) => (isAP(id) ? AP_H : Math.max(NODE_H, ((slots.get(id)?.length ?? 1) - 1) * SLOT + 18));
   interface Block {
     up: number; // px from its middle
     down: number;
@@ -248,7 +239,7 @@ export function wiring(g: BizGraph, opt: WiringOptions = {}): Wiring {
     const blocks = ids.map(block);
     let y = 0;
     const mids = blocks.map((b, i) => {
-      y += (i ? ROW : 0) + b.up;
+      y += (i ? (isAP(ids[i] as string) && isAP(ids[i - 1] as string) ? AP_ROW : ROW) : 0) + b.up;
       const mid = y;
       y += b.down;
       return mid;
@@ -280,7 +271,7 @@ export function wiring(g: BizGraph, opt: WiringOptions = {}): Wiring {
   }
 
   // ---- left and right ------------------------------------------------------
-  const units = groupsOf(first, pairs).map((ids) => ({ ids, h: stack(ids).h + ROW, fam: last(ids[0] as string) ? "\u0000server" : family(nameOf(ids[0] as string)) }));
+  const units = groupsOf(first, pairs).map((ids) => ({ ids, h: stack(ids).h + ROW, fam: last(ids[0] as string) ? `\u0000${last(ids[0] as string)}` : family(nameOf(ids[0] as string)) }));
   const total = units.reduce((s, u) => s + u.h, 0);
   const sideOf = new Map<(typeof units)[number], Side>();
   const lean = () => units.reduce((s, u) => s + u.h * (sideOf.get(u) ?? 0), 0);
@@ -351,7 +342,7 @@ export function wiring(g: BizGraph, opt: WiringOptions = {}): Wiring {
     const links = g.edges.filter((e) => !used.has(e) && e.link !== "ha" && ((above.includes(e.source) && lower.includes(e.target)) || (above.includes(e.target) && lower.includes(e.source))));
     const ids = [...above, ...lower].filter((id) => links.some((e) => e.source === id || e.target === id)).sort((a, b) => at(a).x - at(b).x);
     const cabled = (id: string) => links.some((e) => e.link === "physical" && (e.source === id || e.target === id));
-    const js = ids.map((id) => joint({ x: at(id).x, y: level_, of: id, dx: 0 }));
+    const js = ids.map((id) => joint({ x: at(id).x, y: level_ }));
     const real = ids.map((id, i) => (cabled(id) ? i : -1)).filter((i) => i >= 0);
     for (let i = 1; i < ids.length; i++)
       if (at(ids[i - 1] as string).x !== at(ids[i] as string).x) wire({ source: js[i - 1] as string, target: js[i] as string, dashed: !(real.length && i - 1 >= (real[0] as number) && i <= (real.at(-1) as number)) });
@@ -485,7 +476,7 @@ export function wiring(g: BizGraph, opt: WiringOptions = {}): Wiring {
       const X = (d: number) => middle + side * d;
       for (const id of col) {
         const h = boxH(id);
-        if (h > NODE_H) out.heights.set(id, h);
+        if (h !== NODE_H) out.heights.set(id, h);
         place(id, X(box), rowY.get(id) as number, upper.has(id) ? "below" : side < 0 ? "left" : "right");
         out.sides.set(id, side);
       }
@@ -503,13 +494,13 @@ export function wiring(g: BizGraph, opt: WiringOptions = {}): Wiring {
             const mine = (slots.get(id) as Slot[]).filter((x) => x.edge === s.edge).indexOf(s);
             const key = `${s.edge.id}/${mine}`;
             const px = box - HALF_W - tail - (cross.at.get(key) ?? 0) * LANE - 2;
-            const j = joint({ x: X(px), y: sy, of: id, dy });
+            const j = joint({ x: X(px), y: sy });
             onLane.set(key, [...(onLane.get(key) ?? []), j]);
             wire({ source: j, target: id, edge: s.edge, cable: s.cable, ids: s.ids, bonded: s.bonded, targetAt: { side: inside, dy }, ...text });
             continue;
           }
           const lane = above.length ? base + (outer?.at.get(s.other) ?? 0) * LANE : side * ((trunkX.get(s.other) as number) - middle);
-          const j = joint({ x: X(lane), y: sy, of: id, dy, dot: dots });
+          const j = joint({ x: X(lane), y: sy, dot: dots });
           const list = above.length ? onLane : tops;
           list.set(s.other, [...(list.get(s.other) ?? []), j]);
           const off = free - lane + PAD + portWidth(s.far) / 2;
@@ -520,7 +511,7 @@ export function wiring(g: BizGraph, opt: WiringOptions = {}): Wiring {
         const from = ups.includes(key);
         const dashed = from && out.wires.filter((w) => list.includes(w.source)).every((w) => w.dashed);
         if (from) {
-          const p = joint({ x: X(base + (outer?.at.get(key) ?? 0) * LANE), y: rowY.get(key) as number, of: key, dy: 0 });
+          const p = joint({ x: X(base + (outer?.at.get(key) ?? 0) * LANE), y: rowY.get(key) as number });
           wire({ source: key, target: p, dashed, sourceAt: { side, dy: 0 } });
           list.push(p);
         }
@@ -539,7 +530,7 @@ export function wiring(g: BizGraph, opt: WiringOptions = {}): Wiring {
     const ly = y + 8 + (x === at(id).x ? 0 : i * LANE);
     const head = joint({ x, y: ly });
     if (x !== at(id).x) {
-      const c = joint({ x: at(id).x, y: ly, of: id, dx: 0 });
+      const c = joint({ x: at(id).x, y: ly });
       wire({ source: id, target: c, dashed });
       wire({ source: c, target: head, dashed });
     } else wire({ source: id, target: head, dashed });

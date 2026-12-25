@@ -188,7 +188,8 @@ export interface IPerfStatus {
   enabled: boolean;
   allow_custom: boolean;
   allow_internal: boolean;
-  servers: IPerfServer[];
+  servers: IPerfServer[]; // those of the event itself
+  public: { name: string; servers: IPerfServer[] }[];
   busy: boolean;
   busy_elsewhere: boolean;
   current: IPerfTask | null;

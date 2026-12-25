@@ -10,7 +10,7 @@ import { arr, getAt, isObj, same, setAt, str, words, type Obj, type Path } from 
 // server checks everything again before it applies.
 
 export const MAIN = ["event", "wan", "switches", "wireless", "feishu"] as const;
-export const EXTRA = ["history", "limits", "speed", "workspaces", "json"] as const;
+export const EXTRA = ["seats", "history", "limits", "speed", "workspaces", "json"] as const;
 export type ConfigPageId = (typeof MAIN)[number] | (typeof EXTRA)[number];
 
 // Addresses of the former pages, as in bookmarks and older links.
@@ -36,7 +36,7 @@ export function pageOf(id: string | null | undefined): ConfigPageId {
 
 // Typed passwords are kept beside the body and put into it only for the
 // save; the server seals them and never sends one back.
-export type SecretId = "snmp" | "snmpFirewall" | "dhcp" | "dhcpEnable" | "unifi" | "webhook" | "sign" | "bot";
+export type SecretId = "snmp" | "dhcp" | "dhcpEnable" | "unifi" | "webhook" | "sign" | "bot";
 export type Secrets = Partial<Record<SecretId, string>>;
 const SECRET_AT: Partial<Record<SecretId, Path>> = {
   dhcp: ["diagnostics", "dhcp", "password"],
@@ -49,7 +49,6 @@ const SECRET_AT: Partial<Record<SecretId, Path>> = {
 
 export function secretSet(body: Obj, id: SecretId): boolean {
   if (id === "snmp") return communityState(body, "switch") !== "unset";
-  if (id === "snmpFirewall") return communityState(body, "firewall") !== "unset";
   const v = getAt(body, [...(SECRET_AT[id] as Path), "$secret"]);
   return isObj(v) && (!!v.set || !!v.value);
 }
@@ -58,8 +57,7 @@ export function withSecrets(body: Obj, secrets: Secrets): Obj {
   let out = body;
   // Pasted ones come with a space or a line break; a password may hold one.
   secrets = { ...secrets, webhook: secrets.webhook?.trim(), sign: secrets.sign?.trim(), bot: secrets.bot?.trim() };
-  if (secrets.snmp) out = withCommunity(out, "switch", secrets.snmp);
-  if (secrets.snmpFirewall) out = withCommunity(out, "firewall", secrets.snmpFirewall);
+  if (secrets.snmp) out = withCommunity(out, secrets.snmp);
   for (const [id, path] of Object.entries(SECRET_AT)) {
     const v = secrets[id as SecretId];
     if (v) out = setAt(out, path as Path, { $secret: { value: v } }) as Obj;
@@ -114,12 +112,19 @@ export function setVLANs(body: Obj, rows: Obj[]): Obj {
   return setAt({ ...body, business_vlan: { ...module, mappings: module.mappings ?? [], enabled: rows.length > 0 || (mapped && module.enabled === true) } }, ["infra", "business_vlans"], rows) as Obj;
 }
 
-// The firewall has no switch either: with every box empty there is none.
+// The firewall has no switch either: with every box empty there is none. A
+// new one is a pair, with a row for each of the two.
+export const NEW_UNITS: Obj[] = [
+  { name: "", address: "" },
+  { name: "", address: "" },
+];
 export function setFirewall(body: Obj, change: Obj): Obj {
   const old = getAt(body, ["infra", "firewall"]);
-  const fw: Obj = { name: "", vip: "", ha_mode: "none", units: [], ...(isObj(old) ? old : {}), ...change };
+  const fw: Obj = { name: "", vip: "", units: [], ...(isObj(old) ? old : {}), ...change };
+  if (!str(fw.ha_mode)) fw.ha_mode = "active_standby";
   if (fw.ha_mode === "none" && str(fw.vip)) fw.units = [];
-  return setAt(body, ["infra", "firewall"], str(fw.name) || str(fw.vip) || arr(fw.units).length ? fw : undefined) as Obj;
+  if (fw.ha_mode !== "none" && !arr(fw.units).length) fw.units = NEW_UNITS;
+  return setAt(body, ["infra", "firewall"], str(fw.name) || str(fw.vip) || arr(fw.units).some((u) => str(u.name) || str(u.address)) ? fw : undefined) as Obj;
 }
 
 const isPeer = (g: Obj) => g.kind === "remote" || g.kind === "peer";
@@ -238,14 +243,16 @@ export function problems(body: Obj, secrets: Secrets): Problem[] {
   if (getAt(body, ["monitor", "players", "enabled"]) === true && !stage.layout) bad("layout", "layout", "layout", "layoutFirst");
   const teamNames = getAt(body, ["bigscreen", "team_names"]);
   if (isObj(teamNames)) for (const [n, v] of Object.entries(teamNames)) if (checkTeamName(str(v))) bad(`team.${n}`, "layout", "teamName", "teamName", { n });
-  const seats = words(getAt(body, ["monitor", "players", "static"])).filter((s) => s.trim() && !isAddress(SEAT.exec(s)?.[1] ?? ""));
-  if (seats.length) bad("seats", "players", "seats", "seat", { value: seats[0] });
-  for (const k of ["wired_cidrs", "wireless_cidrs"]) {
-    const wrong = words(getAt(body, ["monitor", "players", k])).filter((s) => s.trim() && !cidr(s.trim()));
-    if (wrong.length) bad(k, "players", k, "cidr", { value: wrong[0] });
-  }
   const grace = getAt(body, ["monitor", "players", "offline_grace_seconds"]);
   within("grace", "players", "grace", grace, 0, 3600);
+
+  page = "seats";
+  const seats = words(getAt(body, ["monitor", "players", "static"])).filter((s) => s.trim() && !isAddress(SEAT.exec(s)?.[1] ?? ""));
+  if (seats.length) bad("seats", "seats", "seats", "seat", { value: seats[0] });
+  for (const k of ["wired_cidrs", "wireless_cidrs"]) {
+    const wrong = words(getAt(body, ["monitor", "players", k])).filter((s) => s.trim() && !cidr(s.trim()));
+    if (wrong.length) bad(k, "seats", k, "cidr", { value: wrong[0] });
+  }
 
   page = "wan";
   const fw = getAt(body, ["infra", "firewall"]);
@@ -322,7 +329,8 @@ export function problems(body: Obj, secrets: Secrets): Problem[] {
 
   page = "wireless";
   const unifi = getAt(body, ["integrations", "unifi"]);
-  if (isObj(unifi) && unifi.enabled === true) {
+  // On with nothing filled in, as in a new event: there is no controller.
+  if (isObj(unifi) && unifi.enabled === true && (str(unifi.url) || str(unifi.username) || has("unifi"))) {
     if (!/^https?:\/\/[^/\s@?#]+\/?$/i.test(str(unifi.url))) bad("unifi.url", "unifi", "unifiUrl", "url");
     if (!str(unifi.username)) bad("unifi.username", "unifi", "username", "empty");
     if (!has("unifi")) bad("unifi.password", "unifi", "password", "empty");
@@ -388,6 +396,16 @@ const CHECK_PAGE: [string, ConfigPageId][] = [
 ];
 export const pageOfCheck = (id: string): ConfigPageId => CHECK_PAGE.find(([p]) => id === p || id.startsWith(`${p}.`))?.[1] ?? "json";
 
+// taken gathers the addresses another event holds, per event: a second event
+// for the same site is refused once per device otherwise.
+const TAKEN = /^(collection_target|infra_address|player_address)_in_other_workspace$/;
+export const isTaken = (reason?: string) => TAKEN.test(reason ?? "");
+export function taken(checks: { reason?: string; params?: Record<string, unknown> }[]): { ws: string; addresses: string[] }[] {
+  const by = new Map<string, Set<string>>();
+  for (const c of checks) if (isTaken(c.reason)) by.set(str(c.params?.workspace), (by.get(str(c.params?.workspace)) ?? new Set()).add(str(c.params?.address)));
+  return [...by].map(([ws, a]) => ({ ws, addresses: [...a] }));
+}
+
 // ---- What was changed ------------------------------------------------------
 
 export type Words = (key: string, params?: Record<string, unknown>) => string;
@@ -427,16 +445,18 @@ function facts(body: Obj, w: Words): Facts {
   if (isObj(teams)) for (const [n, v] of Object.entries(teams)) add(`team.${n}`, "layout", "teamN", str(v), { n });
   add("players", "players", "playersOn", flag(at(["monitor", "players", "enabled"])));
   text("grace", "players", "grace", ["monitor", "players", "offline_grace_seconds"]);
-  add("seats", "players", "seats", words(at(["monitor", "players", "static"])).join(", "));
-  add("wired", "players", "wired_cidrs", words(at(["monitor", "players", "wired_cidrs"])).join(", "));
-  add("wifi", "players", "wireless_cidrs", words(at(["monitor", "players", "wireless_cidrs"])).join(", "));
+
+  page = "seats";
+  add("seats", "seats", "seats", words(at(["monitor", "players", "static"])).join(", "));
+  add("wired", "seats", "wired_cidrs", words(at(["monitor", "players", "wired_cidrs"])).join(", "));
+  add("wifi", "seats", "wireless_cidrs", words(at(["monitor", "players", "wireless_cidrs"])).join(", "));
 
   page = "wan";
   text("fw.name", "firewall", "name", ["infra", "firewall", "name"]);
   text("fw.vip", "firewall", "address", ["infra", "firewall", "vip"]);
   const mode = str(at(["infra", "firewall", "ha_mode"]));
   if (at(["infra", "firewall"])) add("fw.mode", "firewall", "haMode", w(`haMode.${mode || "none"}`));
-  add("fw.units", "firewall", "units", arr(at(["infra", "firewall", "units"])).map((u) => `${str(u.name)} ${str(u.address)}`.trim()).join(", "));
+  add("fw.units", "firewall", "units", arr(at(["infra", "firewall", "units"])).map((u) => `${str(u.name)} ${str(u.address)}`.trim()).filter(Boolean).join(", "));
   for (const r of moreFirewalls(body)) add(`fwm.${str(r.address)}`, "moreFirewalls", "named", str(r.address), { name: str(r.name) });
   for (const l of lineRows(body))
     add(
@@ -507,14 +527,12 @@ function facts(body: Obj, w: Words): Facts {
   page = "speed";
   add("speed", "speed", "speedOn", flag(at(["diagnostics", "iperf", "enabled"])));
   for (const r of arr(at(["diagnostics", "iperf", "servers"]))) add(`speed.${str(r.server)}`, "speed", "named", [str(r.label), str(r.ports)].filter(Boolean).join(", ") || w("on"), { name: str(r.server) });
-  add("speed.custom", "speed", "allowCustom", flag(at(["diagnostics", "iperf", "allow_custom"])));
   add("speed.internal", "speed", "allowInternal", flag(at(["diagnostics", "iperf", "allow_internal"])));
   return out;
 }
 
 const SECRET_PAGE: Record<SecretId, [ConfigPageId, string, string | undefined]> = {
   snmp: ["switches", "community", undefined],
-  snmpFirewall: ["wan", "firewall", "community"],
   dhcp: ["switches", "dhcp", "password"],
   dhcpEnable: ["switches", "dhcp", "enablePassword"],
   unifi: ["wireless", "unifi", "password"],

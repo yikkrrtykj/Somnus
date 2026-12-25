@@ -304,7 +304,8 @@ func TestRealPrometheusDR06MixedCadence(t *testing.T) {
 			emitProbe("10.9.2.7", at, true, true)
 		}
 	}
-	// 8. 10.9.2.8: address reuse stream cut at NotBefore = t0 - 60 s (~20% coverage).
+	// 8. 10.9.2.8: address reuse stream cut at NotBefore = t0 - 6 s: too few probes
+	// to say anything, whatever the ones before it were.
 	for at := start; at.Before(t0); at = at.Add(2 * time.Second) {
 		emitProbe("10.9.2.8", at, true, true)
 	}
@@ -316,7 +317,7 @@ func TestRealPrometheusDR06MixedCadence(t *testing.T) {
 	for i, ip := range ips {
 		tg := Target{Key: infra.PlayerPingJob + "|" + ip, Job: infra.PlayerPingJob, Category: CategoryPlayer, Group: GroupPlayer, Address: ip, Scope: "ok"}
 		if i == 7 {
-			tg.NotBefore = t0.Add(-60 * time.Second)
+			tg.NotBefore = t0.Add(-6 * time.Second)
 		}
 		targets = append(targets, tg)
 	}
@@ -341,7 +342,8 @@ func TestRealPrometheusDR06MixedCadence(t *testing.T) {
 	}
 	for _, ip := range []string{"10.9.2.1", "10.9.2.2", "10.9.2.3", "10.9.2.4"} {
 		r := got[ip]
-		check(r.Coverage >= 0.97 && r.Loss != nil && *r.Loss == 0 && r.Quality == "good", "%s expected full good coverage, got %+v", ip, r)
+		// Of a minute; a 5 s stream leaves its last interval open.
+		check(r.Coverage >= 0.9 && r.Loss != nil && *r.Loss == 0 && r.Quality == "good", "%s expected full good coverage, got %+v", ip, r)
 	}
 	r5 := got["10.9.2.5"]
 	check(r5.Coverage < 0.60 && r5.Loss == nil && r5.QualityReason == "insufficient_coverage", "10.9.2.5 4s gap inflated: %+v", r5)

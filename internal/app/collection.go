@@ -34,6 +34,16 @@ func (a *App) newCollection() (*collect.Engine, *sched.Scheduler, error) {
 	if a.Infra != nil {
 		e.SetWANSink(a.Infra)
 	}
+	if a.UniFi != nil {
+		e.SetAPs(func(ws string) []collect.AP {
+			r, _ := a.UniFi.Get(ws)
+			out := make([]collect.AP, 0, len(r.APs))
+			for _, x := range r.APs {
+				out = append(out, collect.AP{MAC: snmp.NormalizeMAC(x.MAC), Address: x.IP})
+			}
+			return out
+		})
+	}
 	a.Finder = discover.New(a.Store, a.Logger)
 	a.Finder.QuickProbe = discover.SNMPQuickProbe
 	a.Finder.OnChange = a.applyFoundSwitches

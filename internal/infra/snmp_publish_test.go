@@ -168,3 +168,43 @@ func TestSNMPTargetDirNamesTheAuth(t *testing.T) {
 		t.Fatalf("default auth expected: %v %s", err, res)
 	}
 }
+
+// A switch goes by its own name in every job, whatever VLANs are on it: the
+// order and the names of the VLANs change with the page.
+func TestSNMPTargetsAreNamedAfterTheSwitch(t *testing.T) {
+	sub := filepath.Join(t.TempDir(), "snmp")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := infra.OpenSNMPTargetDir(sub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vlan := func(id int, name, target string) infra.VLAN {
+		return infra.VLAN{VLANFile: infra.VLANFile{Name: name, Target: target, VLAN: id}}
+	}
+	files := func(vlans ...infra.VLAN) string {
+		t.Helper()
+		cfg := infra.Config{WorkspaceID: "ws", VLANs: vlans, Resources: []infra.Resource{
+			{ID: "res:core", ResourceFile: infra.ResourceFile{Name: "core-1", Address: "192.0.2.1", Vendor: "cisco"}}}}
+		if err := dir.Sync([]infra.Config{cfg}, nil); err != nil {
+			t.Fatal(err)
+		}
+		var all strings.Builder
+		for _, job := range []string{infra.PortJob, infra.UptimeJob} {
+			raw, err := os.ReadFile(dir.FilePath(job, "ws"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			all.Write(raw)
+		}
+		return all.String()
+	}
+	a := files(vlan(100, "players", "192.0.2.1"), vlan(10, "office", "192.0.2.1"), vlan(20, "media", "192.0.2.9"))
+	if b := files(vlan(5, "guests", "192.0.2.1"), vlan(10, "staff", "192.0.2.1"), vlan(20, "press", "192.0.2.9")); a != b {
+		t.Fatalf("the VLANs name the switch:\n%s\n%s", a, b)
+	}
+	if strings.Count(a, `"core-1"`) != 2 || strings.Contains(a, "media") {
+		t.Fatalf("names: %s", a)
+	}
+}

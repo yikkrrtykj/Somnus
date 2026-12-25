@@ -486,7 +486,7 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 			fail("integrations.librenms", "integration_url_invalid", nil)
 		}
 	}
-	if u := cand.Integrations.UniFi; u.Enabled {
+	if u := cand.Integrations.UniFi; u.Filled() {
 		ok := true
 		bad := func(reason string) { ok = false; fail("integrations.unifi", reason, nil) }
 		if !unifi.ValidURL(u.URL) {

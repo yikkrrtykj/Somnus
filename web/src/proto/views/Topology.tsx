@@ -2,17 +2,19 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import cytoscape, { type Core } from "cytoscape";
 import { Crosshair, Maximize2, Minus, Plus, X } from "lucide-react";
-import { ACCENT, DOWN, INK, STATE, UP } from "@/lib/palette";
+import { ACCENT, DOWN, INK, TOPO, UP } from "@/lib/palette";
 import { cn } from "@/lib/utils";
 import { windowOf, useHistory } from "@/live/history";
 import { align, dash, insideAddress, lineInterface, lineReach, neverAnswered, okValue, pingState, type InfraSnapshot, type InfraView, type PingView } from "@/live/infra";
-import { businessGraph, discoveredGraph, staleLink, withoutCable, type BizEdge, type BizGraph, type SwitchPort } from "@/live/businessTopo";
+import { businessGraph, staleLink, withoutCable, type BizEdge, type BizGraph, type SwitchPort } from "@/live/businessTopo";
 import { domainView, useLive, useNow } from "@/live/live";
 import { statusOf } from "@/live/tournament";
-import { COL_GAP, FAN_STEP, ISOLATED, layeredPositions, NODE_H, NODE_W, portLabelOffsets, portLines, tierRows } from "@/live/topoLayout";
+import { FAN_STEP, NODE_H, NODE_W, portLabelOffsets, portLines } from "@/live/topoLayout";
 import { portSpeed, slowPort } from "@/live/portGrid";
-import { wiring, type NameSide, type Side, type Wire, type Wiring } from "@/live/topoWires";
-import { deviceHref, portHref } from "@/live/ports";
+import { wiring, type NameSide, type Side, type Wire } from "@/live/topoWires";
+import { deviceHref, portHref, shortPort } from "@/live/ports";
+import { apID, distinctAPs, useAccessPoints, type AccessPoint } from "@/live/wireless";
+import type { State } from "@/live/state";
 import { perSecond, useInspector, usePortTraffic, type InspectorPort, type LearnedPort, type TopoEdge, type TopoPublished } from "@/live/topology";
 import { Chart } from "../Chart";
 import { PingChart } from "../PingChart";
@@ -29,7 +31,7 @@ import { DataState, useNarrow } from "./Bigscreen";
 // history by IP or ifIndex. Node colour is the worst Ping state of the
 // device's targets; a device without targets is unknown, never healthy.
 
-const shape = (kind: string) => (kind === "firewall" ? "hexagon" : kind === "router" || kind === "gateway" ? "diamond" : kind === "server" ? "ellipse" : "round-rectangle");
+const shape = (kind: string) => (kind === "firewall" ? "hexagon" : kind === "router" || kind === "gateway" ? "diamond" : kind === "server" || kind === "ap" ? "ellipse" : "round-rectangle");
 // Where a device's name goes, as the canvas wants it.
 const NAME_AT: Record<NameSide, { lv: string; lh: string; lx: number; ly: number }> = {
   below: { lv: "bottom", lh: "center", lx: 0, ly: 5 },
@@ -39,14 +41,16 @@ const NAME_AT: Record<NameSide, { lv: string; lh: string; lx: number; ly: number
 };
 // What is on the canvas but is no device.
 const NO_BOX = { w: 1, color: INK.faint, shape: "ellipse" };
-// A cable with a port that is down is red; a line that stands for several is
-// yellow while others of them still work.
-function wireColor(e: { link?: string; ids?: string[] } | undefined, ids: string[] | undefined, dashed: boolean | undefined, valid: Set<string>, down: Set<string>): string {
+// A line is as good as what it leads to, as in V1: red where a port of it is
+// down, yellow while others of its cables still work. ends are the states of
+// the devices it joins; a line that several share has none.
+function wireColor(e: { link?: string; ids?: string[] } | undefined, ids: string[] | undefined, valid: Set<string>, down: Set<string>, ends: State[], known: boolean): string {
   const cut = (ids ?? []).filter((id) => down.has(id)).length;
-  if (cut) return cut === ids?.length ? STATE.critical : STATE.degraded;
+  if (cut) return cut === ids?.length ? TOPO.critical : TOPO.degraded;
   if (e?.link === "ha") return INK.quiet;
-  if (dashed || e?.link === "logical") return INK.dim;
-  return e && ids?.length && staleLink({ ids }, valid) ? STATE.stale : INK.faint;
+  if (e && ids?.length && staleLink({ ids }, valid)) return TOPO.stale;
+  const worst = (["critical", "degraded", "unknown", "stale", "unconfigured"] as const).find((x) => ends.includes(x));
+  return worst ? TOPO[worst] : known ? TOPO.normal : INK.faint;
 }
 const at = (s: string | null | undefined, lang: string) => (s ? fmtDateTime(Date.parse(s) / 1000, lang) : "—");
 
@@ -151,6 +155,41 @@ function PingTrend({ ws, k }: { ws?: string; k: string }) {
     <div className="mt-3" data-testid="inspector-ping-trend">
       <h4 className="mb-1 text-xs font-semibold text-slate-200">{t("proto.ping.rttTrend")}</h4>
       <PingChart height={120} hist={hist.data?.series[0]} window={windowOf(hist.data)} />
+    </div>
+  );
+}
+
+// How an AP does: the controller lost it, or it does not answer, either way it
+// is off.
+const apState = (a: AccessPoint) => (a.online ? a.state : "down");
+
+function APInspector({ ws, a, ping }: { ws?: string; a: AccessPoint; ping?: PingView }) {
+  const { t, i18n } = useTranslation();
+  const key = ping?.targets?.find((p) => p.address === a.address)?.key;
+  return (
+    <div data-testid="inspector-ap">
+      <dl>
+        <Row k={t("proto.topo.rtt")} v={<span className="text-lg font-semibold leading-6 text-slate-50">{fmtMs(a.rtt_ms)}</span>} />
+        <Row k={t("proto.topo.status")} v={<StatePill state={pingState(apState(a))} device />} testId="inspector-ap-state" />
+        <Row
+          k={t("proto.wifi.port")}
+          v={
+            a.port_id ? (
+              <a className="text-sky-300 hover:underline" href={portHref(a.port_id)}>
+                {`${a.device} ${shortPort(a.port)}`}
+              </a>
+            ) : (
+              t("proto.topo.apPortUnknown")
+            )
+          }
+          testId="inspector-ap-port"
+        />
+        <Row k={t("proto.topo.address")} v={dash(a.address)} />
+        <Row k={t("proto.wifi.model")} v={dash(a.model)} />
+        <Row k={t("proto.wifi.clients")} v={a.online ? a.clients : "—"} />
+        <Row k={t("proto.topo.uptime")} v={a.uptime_seconds === null ? "—" : fmtDuration(a.uptime_seconds, i18n.language)} />
+      </dl>
+      {key ? <PingTrend ws={ws} k={key} /> : null}
     </div>
   );
 }
@@ -270,6 +309,13 @@ function readWidth(): number {
   return Math.round(Math.min(760, window.innerWidth * 0.55));
 }
 
+// What a line on the canvas stands for.
+interface Line {
+  edge?: { link?: string; ids?: string[] };
+  ids?: string[];
+  ends: string[];
+}
+
 export function TopologyView({ ws }: { ws?: string }) {
   const { t, i18n } = useTranslation();
   const now = useNow();
@@ -297,9 +343,8 @@ export function TopologyView({ ws }: { ws?: string }) {
     const at = (list?: LearnedPort[] | null) => new Map((list ?? []).map((p): [string, SwitchPort] => [p.gateway_id, { device: p.device_id, port: p.port_id, name: p.port_name }]));
     return { servers: at(view.body?.server_ports), firewalls: at(view.body?.firewall_ports) };
   }, [view.body]);
-  // RC.4 I: the business main chain is the default view; the discovered
-  // graph is the detailed view (?view=discovered).
-  const mode = params.get("view") === "discovered" ? "discovered" : "business";
+  const listed = useAccessPoints(ws).data?.aps;
+  const aps = useMemo(() => listed && distinctAPs(listed), [listed]);
   const infra = domainView<InfraView>(live, "infra", now).body?.snapshot;
   const pingBody = domainView<PingView>(live, "ping", now).body;
   const devices = useMemo(() => nodes.map((n) => ({ id: n.id, kind: n.kind, role: n.role, name: n.name, status: n.status, stack_members: n.stack_members, ha_unit: n.ha_unit, ha_vip: n.ha_vip })), [nodes]);
@@ -312,133 +357,100 @@ export function TopologyView({ ws }: { ws?: string }) {
         ? [{ id: "vip", name: t("proto.topo.firewall"), status: ha.vip_reachability.state, at: learned.firewalls.get("") }]
         : [];
   }, [infra, learned, t]);
-  const found = useMemo(() => (mode === "discovered" ? discoveredGraph(devices, edges, firewalls) : null), [mode, devices, edges, firewalls]);
-  const laid = useMemo(() => found?.links.map((l) => ({ a: { device_id: l.source }, b: { device_id: l.target } })) ?? [], [found]);
-  const biz: BizGraph | null = useMemo(() => {
-    if (mode !== "business") return null;
-    return businessGraph(
-      devices,
-      edges,
-      {
+  const biz: BizGraph = useMemo(
+    () =>
+      businessGraph(devices, edges, {
         isps: (infra?.wan.lines ?? []).map((l) => ({ id: l.id, name: l.name, status: lineReach(l), port: lineInterface(l, infra?.discovery) })),
         firewalls,
         servers: (infra?.gateways ?? [])
           .filter((g) => g.kind === "server")
           .map((g) => ({ id: g.id, name: g.name, status: g.state, at: learned.servers.get(g.id) })),
-      },
-    );
-  }, [mode, devices, edges, infra, learned, firewalls]);
+        // By name, not in the order of the controller's list (by clients).
+        aps: [...(aps ?? [])].sort((a, b) => apID(a).localeCompare(apID(b))).map((a) => ({ id: apID(a), name: a.name || a.address, status: apState(a), at: a.port_id ? { device: a.device_id, port: a.port_id, name: shortPort(a.port) } : undefined })),
+      }),
+    [devices, edges, infra, learned, firewalls, aps],
+  );
   // Rebuild the graph only when its structure changes; status changes
   // recolour in place (no layout jump on every publication).
   const structure = useMemo(
-    () =>
-      biz
-        ? `biz|${biz.nodes.map((n) => `${n.id}@${n.row}/${n.name}`).join(",")}|${biz.edges.map((e) => `${e.id}/${e.sl ?? ""}/${e.tl ?? ""}/${(e.ids ?? []).join("+")}`).join(",")}`
-        : `${found?.nodes.map((n) => `${n.id}/${n.unit ?? ""}`).join(",")}|${found?.links.map((e) => `${e.id}/${e.sl}/${e.tl}`).join(",")}`,
-    [biz, found],
+    () => `${biz.nodes.map((n) => `${n.id}@${n.row}/${n.name}`).join(",")}|${biz.edges.map((e) => `${e.id}/${e.sl ?? ""}/${e.tl ?? ""}/${(e.ids ?? []).join("+")}`).join(",")}`,
+    [biz],
   );
 
   useEffect(() => {
-    if (!box.current || !(biz ?? found)?.nodes.length) return;
-    let elements: cytoscape.ElementDefinition[];
-    let drawn: Wiring | null = null;
-    const key = `${ws}|${mode}|${narrow}`;
+    if (!box.current || !biz.nodes.length) return;
+    const key = `${ws}|${narrow}`;
     const before = kept.current.key === key ? kept.current : null;
-    if (biz) {
-      const d = (drawn = wiring(biz, { narrow, sides: before?.sides }));
-      const place = (id: string) => d.positions.get(id) ?? { x: 0, y: 0 };
-      const labels = portLabelOffsets(
-        biz.nodes.map((n) => ({ id: n.id, name: n.name, kind: n.kind, ...place(n.id) })),
-        d.extras.map((e) => ({ id: e.id, source: e.source, target: e.target, sl: e.sl ?? "", tl: e.tl ?? "" })),
-      );
-      const end = (id: string, at: Wire["sourceAt"]) => (at ? `${(at.side * NODE_W) / 2}px ${at.dy}px` : joints.has(id) ? "0px 0px" : "outside-to-node");
-      const joints = new Set(d.joints.map((j) => j.id));
-      const first = d.loose[0] ? place(d.loose[0]) : null;
-      elements = [
-        // Only the unlinked row is named: tier names (ISP, firewall, core…)
-        // are evident from the icons, so they are not drawn.
-        ...(first
-          ? [
-              {
-                data: { id: "__layer-unlinked", label: t("proto.topo.layer.unlinked"), layer: true, ...NO_BOX },
-                position: narrow ? { x: first.x + 30, y: first.y - 26 } : { x: first.x - 60, y: first.y },
-                selectable: false,
-                grabbable: false,
-                classes: "layer unlinked",
-              },
-            ]
-          : []),
-        ...d.joints.map((j) => ({ data: { id: j.id, label: "", layer: true, ...NO_BOX }, position: { x: j.x, y: j.y }, selectable: false, grabbable: false, classes: j.dot ? "joint dot" : "joint" })),
-        ...biz.nodes.map((n) => ({
-          data: { id: n.id, label: n.name, w: NODE_W, h: d.heights.get(n.id) ?? NODE_H, ...NAME_AT[d.names.get(n.id) ?? "below"], kind: n.kind, color: STATE[pingState(n.status)], shape: shape(n.kind === "isp" ? "router" : n.kind), device: n.device ?? "", unit: n.unit ?? "", item: n.item ?? false },
-          position: place(n.id),
-          classes: n.source === "configured" ? "placed configured" : "placed",
-        })),
-        ...d.wires.map((w) => ({
-          data: {
-            id: w.id,
-            source: w.source,
-            target: w.target,
-            sl: portLines(w.from?.text ?? ""),
-            tl: portLines(w.to?.text ?? ""),
-            so: w.from?.off ?? 0,
-            to: w.to?.off ?? 0,
-            sx: w.from?.beside ?? 0,
-            tx: w.to?.beside ?? 0,
-            sp: end(w.source, w.sourceAt),
-            tp: end(w.target, w.targetAt),
-            color: wireColor(w.edge, w.ids, w.dashed, valid, down),
-            link: w.edge?.link ?? "shared",
-            open: w.cable ?? w.edge?.id,
-            at: w.edge?.at,
-          },
-          selectable: Boolean(w.edge) && w.edge?.link !== "logical",
-          classes: cn("wire", w.dashed && "logical", w.bonded && "bonded", !w.edge && "shared"),
-        })),
-        ...d.extras.map((e: BizEdge) => ({
-          data: {
-            id: e.id,
-            source: e.source,
-            target: e.target,
-            sl: portLines(e.sl ?? ""),
-            tl: portLines(e.tl ?? ""),
-            so: labels.get(e.id)?.so ?? 0,
-            to: labels.get(e.id)?.to ?? 0,
-            label: e.link === "ha" ? "HA" : "",
-            color: wireColor(e, e.ids, false, valid, down),
-            link: e.link,
-            open: e.id,
-            at: e.at,
-          },
-          classes: e.link === "logical" ? "logical" : e.link === "ha" ? "ha" : e.bonded ? "bonded" : "",
-        })),
-      ];
-    } else {
-      const { nodes: boxes, links } = found ?? { nodes: [], links: [] };
-      const positions = layeredPositions(boxes, laid);
-      const xs = [...positions.values()].map((p) => p.x);
-      const left = (xs.length ? Math.min(...xs) : 0) - COL_GAP;
-      // Only devices without a discovered link are named as a group.
-      const layers = tierRows(boxes, laid).filter((r) => r.tier === ISOLATED).map((r) => ({
-        data: { id: `__layer-${r.tier}`, ...NO_BOX, label: t("proto.topo.layer.unlinked"), layer: true },
-        position: { x: left, y: r.y },
-        selectable: false,
-        grabbable: false,
-        classes: r.tier === ISOLATED ? "layer unlinked" : "layer",
-      }));
-      const labels = portLabelOffsets(
-        boxes.map((n) => ({ id: n.id, name: n.name || n.id, kind: n.kind, ...(positions.get(n.id) ?? { x: 0, y: 0 }) })),
-        links,
-      );
-      elements = [
-        ...layers,
-        ...boxes.map((n) => ({ data: { id: n.id, label: n.name || n.id, kind: n.kind, color: STATE[pingState(n.status)], shape: shape(n.kind), device: n.device, unit: n.unit ?? "", w: NODE_W }, position: positions.get(n.id) })),
-        ...links.map((e) => ({
-          data: { ...e, sl: portLines(e.sl), tl: portLines(e.tl), so: labels.get(e.id)?.so ?? 0, to: labels.get(e.id)?.to ?? 0, label: e.link === "ha" ? "HA" : "", color: wireColor(e, e.ids, false, valid, down), open: e.id },
-          classes: e.link === "logical" ? "logical" : e.link === "ha" ? "ha" : "",
-        })),
-      ];
-    }
+    const d = wiring(biz, { narrow, sides: before?.sides });
+    const place = (id: string) => d.positions.get(id) ?? { x: 0, y: 0 };
+    const labels = portLabelOffsets(
+      biz.nodes.map((n) => ({ id: n.id, name: n.name, kind: n.kind, ...place(n.id) })),
+      d.extras.map((e) => ({ id: e.id, source: e.source, target: e.target, sl: e.sl ?? "", tl: e.tl ?? "" })),
+    );
+    const widthOf = (kind?: string) => (kind === "ap" ? 22 : NODE_W);
+    const kindOf = new Map(biz.nodes.map((n) => [n.id, n.kind]));
+    const end = (id: string, at: Wire["sourceAt"]) => (at ? `${(at.side * widthOf(kindOf.get(id))) / 2}px ${at.dy}px` : joints.has(id) ? "0px 0px" : "outside-to-node");
+    const joints = new Set(d.joints.map((j) => j.id));
+    const first = d.loose[0] ? place(d.loose[0]) : null;
+    const elements: cytoscape.ElementDefinition[] = [
+      // Only the unlinked row is named: tier names (ISP, firewall, core…)
+      // are evident from the icons, so they are not drawn.
+      ...(first
+        ? [
+            {
+              data: { id: "__layer-unlinked", label: t("proto.topo.layer.unlinked"), layer: true, ...NO_BOX },
+              position: narrow ? { x: first.x + 30, y: first.y - 26 } : { x: first.x - 60, y: first.y },
+              selectable: false,
+              grabbable: false,
+              classes: "layer unlinked",
+            },
+          ]
+        : []),
+      ...d.joints.map((j) => ({ data: { id: j.id, label: "", layer: true, ...NO_BOX }, position: { x: j.x, y: j.y }, selectable: false, grabbable: false, classes: j.dot ? "joint dot" : "joint" })),
+      ...biz.nodes.map((n) => ({
+        data: { id: n.id, label: n.name, w: widthOf(n.kind), h: d.heights.get(n.id) ?? NODE_H, ...NAME_AT[d.names.get(n.id) ?? "below"], kind: n.kind, color: TOPO[pingState(n.status)], shape: shape(n.kind === "isp" ? "router" : n.kind), device: n.device ?? "", unit: n.unit ?? "", item: n.item ?? false },
+        position: place(n.id),
+        classes: n.source === "configured" ? "placed configured" : "placed",
+      })),
+      ...d.wires.map((w) => ({
+        data: {
+          id: w.id,
+          source: w.source,
+          target: w.target,
+          sl: portLines(w.from?.text ?? ""),
+          tl: portLines(w.to?.text ?? ""),
+          so: w.from?.off ?? 0,
+          to: w.to?.off ?? 0,
+          sx: w.from?.beside ?? 0,
+          tx: w.to?.beside ?? 0,
+          sp: end(w.source, w.sourceAt),
+          tp: end(w.target, w.targetAt),
+          color: INK.faint, // below
+          link: w.edge?.link ?? "shared",
+          open: w.cable ?? w.edge?.id,
+          at: w.edge?.at,
+        },
+        selectable: Boolean(w.edge) && w.edge?.link !== "logical",
+        classes: cn("wire", w.dashed && "logical", w.bonded && "bonded", !w.edge && "shared"),
+      })),
+      ...d.extras.map((e: BizEdge) => ({
+        data: {
+          id: e.id,
+          source: e.source,
+          target: e.target,
+          sl: portLines(e.sl ?? ""),
+          tl: portLines(e.tl ?? ""),
+          so: labels.get(e.id)?.so ?? 0,
+          to: labels.get(e.id)?.to ?? 0,
+          label: e.link === "ha" ? "HA" : "",
+          color: INK.faint,
+          link: e.link,
+          open: e.id,
+          at: e.at,
+        },
+        classes: e.link === "logical" ? "logical" : e.link === "ha" ? "ha" : e.bonded ? "bonded" : "",
+      })),
+    ];
     const c = cytoscape({
       container: box.current,
       elements,
@@ -513,16 +525,17 @@ export function TopologyView({ ws }: { ws?: string }) {
         { selector: "edge.ha", style: { "line-style": "dotted", width: 2, label: "data(label)", "font-size": 10, color: INK.soft, "text-background-color": INK.page, "text-background-opacity": 1, "text-background-padding": "2px" } },
         { selector: "node.configured", style: { "border-style": "dashed" } },
         // Unknown is told from normal by its outline, not by the shade alone.
-        { selector: `node[color = "${STATE.unknown}"]`, style: { "border-style": "dotted" } },
+        { selector: `node[color = "${TOPO.unknown}"]`, style: { "border-style": "dotted" } },
       ],
-      // UX-11: layered by network role (see layeredPositions).
-      layout: { name: "preset", fit: !biz, padding: 40 },
+      layout: { name: "preset", fit: false },
+      // The picture moves as a whole; a device has its place.
+      autoungrabify: true,
       wheelSensitivity: 0.3,
       minZoom: 0.2,
       maxZoom: 3,
     });
     if (before?.chosen && before.zoom && before.pan) c.viewport({ zoom: before.zoom, pan: before.pan });
-    else if (drawn) {
+    else {
       // All of it where that can still be read; otherwise from the top, and
       // the rest is a drag away. Never blown up to fill the canvas.
       const all = c.elements().boundingBox();
@@ -530,35 +543,8 @@ export function TopologyView({ ws }: { ws?: string }) {
       const zoom = Math.min(1.25, Math.max(narrow ? 1 : 0.9, Math.min((w - 40) / all.w, (h - top - 44) / all.h)));
       const x = all.w * zoom <= w - 20 ? (w - all.w * zoom) / 2 - all.x1 * zoom : narrow ? 14 - all.x1 * zoom : w / 2;
       c.viewport({ zoom, pan: { x, y: Math.max(top, (h - all.h * zoom) / 2) - all.y1 * zoom } });
-    } else if (c.zoom() > 1.25) {
-      c.zoom(1.25);
-      c.center();
     }
-    if (drawn) {
-      // The lines follow a device that is dragged.
-      const d = drawn;
-      const near = new Map<string, typeof d.joints>();
-      for (const j of d.joints) if (j.of) near.set(j.of, [...(near.get(j.of) ?? []), j]);
-      c.on("position", "node.placed", (e) => {
-        const p = e.target.position();
-        const moved = near.get(e.target.id());
-        if (!moved) return;
-        c.batch(() => {
-          const ids = new Set(moved.map((j) => j.id));
-          for (const j of moved) {
-            if (j.dx !== undefined) c.getElementById(j.id).position("x", p.x + j.dx);
-            if (j.dy !== undefined) c.getElementById(j.id).position("y", p.y + j.dy);
-          }
-          for (const u of d.uprights) {
-            if (!u.on.some((id) => ids.has(id))) continue;
-            const ys = u.on.map((id) => c.getElementById(id).position("y"));
-            c.getElementById(u.top).position("y", Math.min(...ys));
-            c.getElementById(u.bottom).position("y", Math.max(...ys));
-          }
-        });
-      });
-    }
-    kept.current = { key, sides: drawn?.sides ?? new Map(), chosen: before?.chosen };
+    kept.current = { key, sides: d.sides, chosen: before?.chosen };
     c.on("scrollzoom pinchzoom dragpan", () => {
       kept.current.chosen = true;
     });
@@ -590,11 +576,13 @@ export function TopologyView({ ws }: { ws?: string }) {
       }
     });
     // What each line stands for, for its colour.
+    const real = (...ids: (string | undefined)[]) => ids.filter((id): id is string => !!id && kindOf.has(id));
     c.scratch(
-      "ids",
-      new Map<string, { edge?: { link?: string }; ids?: string[]; dashed?: boolean }>(
-        drawn ? [...drawn.wires.map((w): [string, typeof w] => [w.id, w]), ...drawn.extras.map((e): [string, { edge: BizEdge; ids?: string[] }] => [e.id, { edge: e, ids: e.ids }])] : (found?.links ?? []).map((e) => [e.id, { edge: e, ids: e.ids }]),
-      ),
+      "lines",
+      new Map<string, Line>([
+        ...d.wires.map((w): [string, Line] => [w.id, { edge: w.edge, ids: w.ids, ends: real(w.source, w.target, w.edge?.source, w.edge?.target) }]),
+        ...d.extras.map((e): [string, Line] => [e.id, { edge: e, ids: e.ids, ends: [e.source, e.target] }]),
+      ]),
     );
     cy.current = c;
     return () => {
@@ -608,10 +596,12 @@ export function TopologyView({ ws }: { ws?: string }) {
   useEffect(() => {
     const c = cy.current;
     if (!c) return;
-    for (const n of (biz ?? found)?.nodes ?? []) c.getElementById(n.id).data("color", STATE[pingState(n.status)]);
-    const ids = c.scratch("ids") as Map<string, { edge?: { link?: string }; ids?: string[]; dashed?: boolean }>;
-    for (const [id, w] of ids ?? []) c.getElementById(id).data("color", wireColor(w.edge, w.ids, w.dashed, valid, down));
-  }, [found, biz, valid, down]);
+    const states = new Map(biz.nodes.map((n) => [n.id, pingState(n.status)]));
+    for (const [id, st] of states) c.getElementById(id).data("color", TOPO[st]);
+    const known = [...states.values()].includes("normal");
+    const lines = c.scratch("lines") as Map<string, Line>;
+    for (const [id, l] of lines) c.getElementById(id).data("color", wireColor(l.edge, l.ids, valid, down, l.ends.flatMap((x) => states.get(x) ?? []), known));
+  }, [biz, valid, down, structure, i18n.language, narrow, ws]);
 
   // URL → selection.
   useEffect(() => {
@@ -685,8 +675,9 @@ export function TopologyView({ ws }: { ws?: string }) {
       ? { name: member.name, address: member.address, state: member.reachability.state, role: member.role }
       : { name: unitName, address: ha?.vip, state: ha?.vip_reachability.state ?? "unknown" };
   const item = itemId && infra ? (itemId.startsWith("isp:") ? infra.wan.lines?.find((l) => `isp:${l.id}` === itemId) : infra.gateways?.find((g) => `srv:${g.id}` === itemId)) : undefined;
-  const bare = biz ? withoutCable(biz).map((n) => n.name) : [];
-  const unlinked = biz ? bare.length : (tierRows(found?.nodes ?? [], laid).find((r) => r.tier === ISOLATED)?.count ?? 0);
+  const ap = itemId?.startsWith("ap:") ? aps?.find((a) => `ap:${apID(a)}` === itemId) : undefined;
+  const bare = withoutCable(biz).map((n) => n.name);
+  const unlinked = bare.length;
   const edge: TopoEdge | undefined = portId ? edges.find((e) => (e.a.device_id === nodeId && e.a.port_id === portId) || (e.b.device_id === nodeId && e.b.port_id === portId)) : undefined;
   const btn = "inline-flex h-7 w-7 items-center justify-center rounded border border-bg-3 bg-bg-1 text-slate-300 hover:bg-bg-2";
   return (
@@ -714,21 +705,6 @@ export function TopologyView({ ws }: { ws?: string }) {
           <button type="button" className={btn} onClick={() => cy.current?.fit(undefined, 20)} title={t("proto.topo.fit")} aria-label={t("proto.topo.fit")}>
             <Maximize2 className="h-3.5 w-3.5" aria-hidden />
           </button>
-          <div className="ml-1 inline-flex overflow-hidden rounded border border-bg-3 text-xs" role="tablist" aria-label={t("proto.topo.viewMode")}>
-            {(["business", "discovered"] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                role="tab"
-                aria-selected={mode === m}
-                className={cn("h-7 px-2", mode === m ? "bg-bg-3 text-slate-100" : "bg-bg-1 text-slate-400 hover:bg-bg-2")}
-                onClick={() => setParam("view", m === "business" ? undefined : m)}
-                data-testid={`topo-view-${m}`}
-              >
-                {t(`proto.topo.views.${m}`)}
-              </button>
-            ))}
-          </div>
           {view.status === "stale" ? <StatePill state="stale" /> : null}
           {unlinked ? (
             <span className="rounded border border-bg-3 bg-bg-0/80 px-1.5 py-0.5 text-xs text-slate-400" title={t("proto.topo.unlinkedWhy", { names: bare.join(", ") })} data-testid="topo-unlinked">
@@ -736,32 +712,28 @@ export function TopologyView({ ws }: { ws?: string }) {
             </span>
           ) : null}
         </div>
-        {biz || found?.cluster ? (
-          <div className="absolute bottom-2 left-2 z-10 flex flex-wrap items-center gap-3 rounded border border-bg-3 bg-bg-0/80 px-2 py-1 text-xs text-slate-400" data-testid="topo-legend">
-            <span className="inline-flex items-center gap-1">
-              <span className="inline-block w-6 border-t-2 border-slate-500" aria-hidden />
-              {t("proto.topo.legendPhysical")}
+        <div className="absolute bottom-2 left-2 z-10 flex flex-wrap items-center gap-3 rounded border border-bg-3 bg-bg-0/80 px-2 py-1 text-xs text-slate-400" data-testid="topo-legend">
+          {(["normal", "degraded", "critical"] as const).map((k) => (
+            <span key={k} className="inline-flex items-center gap-1">
+              <span className="inline-block w-6 border-t-2" style={{ borderColor: TOPO[k] }} aria-hidden />
+              {t(({ normal: "proto.topo.legendPhysical", degraded: "proto.topo.legendDegraded", critical: "proto.topo.legendDown" } as const)[k])}
             </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="inline-block w-6 border-t-[5px] border-slate-500" aria-hidden />
-              {t("proto.topo.legendBonded")}
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="inline-block w-6 border-t-2 border-dashed border-slate-600" aria-hidden />
-              {t("proto.topo.legendLogical")}
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="inline-block w-6 border-t-2" style={{ borderColor: STATE.critical }} aria-hidden />
-              {t("proto.topo.legendDown")}
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="inline-block w-6 border-t-2 border-dotted border-slate-400" aria-hidden />
-              {t("proto.topo.legendHA")}
-            </span>
-          </div>
-        ) : null}
-        {(biz ?? found)?.nodes.length ? (
-          <div ref={box} className="absolute inset-0" data-testid="topo-canvas" data-mode={mode} data-logical={(biz?.edges ?? found?.links ?? []).filter((e) => e.link === "logical").length} data-physical={(biz?.edges ?? found?.links ?? []).filter((e) => e.link === "physical").length} data-unlinked={unlinked} data-server-ports={biz ? biz.edges.filter((e) => e.target.startsWith("srv:")).map((e) => e.sl ?? "").join(",") : ""} />
+          ))}
+          <span className="inline-flex items-center gap-1">
+            <span className="inline-block w-6 border-t-[5px] border-slate-500" aria-hidden />
+            {t("proto.topo.legendBonded")}
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="inline-block w-6 border-t-2 border-dashed border-slate-600" aria-hidden />
+            {t("proto.topo.legendLogical")}
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="inline-block w-6 border-t-2 border-dotted border-slate-400" aria-hidden />
+            {t("proto.topo.legendHA")}
+          </span>
+        </div>
+        {biz.nodes.length ? (
+          <div ref={box} className="absolute inset-0" data-testid="topo-canvas" data-logical={biz.edges.filter((e) => e.link === "logical").length} data-physical={biz.edges.filter((e) => e.link === "physical" && !e.target.startsWith("ap:")).length} data-aps={biz.edges.filter((e) => e.target.startsWith("ap:")).map((e) => e.sl ?? "").join(",")} data-unlinked={unlinked} data-server-ports={biz.edges.filter((e) => e.target.startsWith("srv:")).map((e) => e.sl ?? "").join(",")} />
         ) : (
           <p className="absolute inset-0 grid place-items-center text-xs text-slate-400" data-testid="topo-empty">
             {t("proto.topo.empty")}
@@ -787,7 +759,7 @@ export function TopologyView({ ws }: { ws?: string }) {
           ) : null}
           <header className="flex items-center justify-between gap-2 border-b border-bg-3 px-3 py-2">
             <h2 className="min-w-0 truncate text-sm font-semibold text-slate-100" data-testid="inspector-title">
-              {unit?.name ?? item?.name ?? node?.name ?? nodeId}
+              {unit?.name ?? ap?.name ?? item?.name ?? node?.name ?? nodeId}
               {portId ? ` · ${t("proto.topo.port")} ${edge ? (edge.a.port_id === portId ? edge.a.port_name : edge.b.port_name) : (inspected.data?.ports?.find((p) => p.id === portId)?.name ?? t("proto.topo.portUnnamed"))}` : ""}
             </h2>
             <button
@@ -807,7 +779,9 @@ export function TopologyView({ ws }: { ws?: string }) {
             </button>
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
-            {itemId && infra ? (
+            {ap ? (
+              <APInspector ws={ws} a={ap} ping={pingBody} />
+            ) : itemId && infra ? (
               <ItemInspector key={itemId} ws={ws} id={itemId} s={infra} ping={pingBody} />
             ) : nodeId ? (
               <NodeInspector ws={ws} id={nodeId} portId={portId} unit={unit} />

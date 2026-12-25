@@ -63,7 +63,7 @@ func keaStub(t *testing.T) string {
 // login test, a forced refresh and every iPerf action need
 // diagnostics.run (Admin/Operator, CSRF); no session gets none; another
 // Workspace sees neither the configuration nor the tasks; iPerf targets
-// come from the Workspace whitelist only.
+// are public ones only.
 func TestD1Diagnostics(t *testing.T) {
 	kea := keaStub(t)
 	release := make(chan struct{})
@@ -178,16 +178,16 @@ func TestD1Diagnostics(t *testing.T) {
 		t.Fatalf("other workspace view: %v", o)
 	}
 
-	// iPerf: never for Viewer; whitelist only; one task; isolation.
+	// iPerf: never for Viewer; no address on site; one task; isolation.
 	viewer.do("GET", base+"/iperf", nil, 403)
 	viewer.do("POST", base+"/iperf", map[string]any{"server": "iperf.example.net"}, 403, csrf(viewer)...)
 	st := data(op.do("GET", base+"/iperf", nil, 200))
 	if st["enabled"] != true || st["busy"] != false || len(st["servers"].([]any)) != 1 {
 		t.Fatalf("iperf status: %v", st)
 	}
-	bad := op.do("POST", base+"/iperf", map[string]any{"server": "evil.example.org"}, 403, csrf(op)...)
-	if bad["error"].(map[string]any)["reason"] != iperf.ErrTargetForbidden {
-		t.Fatalf("custom target: %v", bad)
+	bad := op.do("POST", base+"/iperf", map[string]any{"server": "10.1.2.3"}, 403, csrf(op)...)
+	if bad["error"].(map[string]any)["reason"] != iperf.ErrTargetInternal {
+		t.Fatalf("internal target: %v", bad)
 	}
 	op.do("POST", base+"/iperf", map[string]any{"server": "iperf.example.net", "cmd": "; rm -rf /"}, 400, csrf(op)...)
 	task := data(op.do("POST", base+"/iperf", map[string]any{"server": "iperf.example.net", "duration": 3, "direction": "upload"}, 202, csrf(op)...))
