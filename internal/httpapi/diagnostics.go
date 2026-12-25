@@ -162,7 +162,7 @@ func iperfError(err error) error {
 		return apperr.Reasoned(apperr.CodeNotFound, code, "iperf3 task not found", nil)
 	case iperf.ErrUnavailable:
 		return apperr.Reasoned(apperr.CodeUnavailable, code, "iperf3 is not available", nil)
-	case iperf.ErrTargetForbidden, iperf.ErrTargetInternal:
+	case iperf.ErrTargetInternal:
 		return apperr.Reasoned(apperr.CodeForbidden, code, "target not allowed", nil)
 	}
 	return apperr.Reasoned(apperr.CodeBadRequest, code, "invalid iperf3 request", nil)
@@ -199,7 +199,7 @@ func (s *Server) iperfView(w http.ResponseWriter, r *http.Request, rc *requestCo
 	if err != nil {
 		return err
 	}
-	st := iperfStatus{Enabled: true, AllowCustom: set.Enabled && set.AllowCustom, AllowInternal: set.Enabled && set.AllowInternal, Servers: set.Own(), Public: iperf.PublicRegions(),
+	st := iperfStatus{Enabled: true, AllowCustom: true, AllowInternal: set.Internal(), Servers: set.Own(), Public: iperf.PublicRegions(),
 		History: run.History(rc.ws), Limits: map[string]int{"max_ports": iperf.MaxPorts, "min_duration": iperf.MinDuration,
 			"max_duration": iperf.MaxDuration, "min_parallel": iperf.MinParallel, "max_parallel": iperf.MaxParallel,
 			"max_seconds": int(run.Total.Seconds())}}

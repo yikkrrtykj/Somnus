@@ -49,18 +49,20 @@ func TestCheckWhitelist(t *testing.T) {
 		r    Request
 		code string
 	}{
-		"not enabled":    {Settings{AllowCustom: true, Servers: []Server{{Server: "own.example"}}}, Request{Server: "own.example"}, ErrTargetForbidden},
-		"not configured": {s, Request{Server: "other.example"}, ErrTargetForbidden},
-		"option inject":  {Settings{Enabled: true, AllowCustom: true}, Request{Server: "-R"}, ErrTarget},
-		"shell meta":     {Settings{Enabled: true, AllowCustom: true}, Request{Server: "a.example;rm -rf /"}, ErrTarget},
-		"11 ports":       {s, Request{Server: s.Servers[0].Server, Ports: "5201-5211"}, ErrPorts},
-		"duration":       {s, Request{Server: s.Servers[0].Server, Duration: 31}, ErrDuration},
-		"parallel":       {s, Request{Server: s.Servers[0].Server, Parallel: 21}, ErrParallel},
-		"direction":      {s, Request{Server: s.Servers[0].Server, Direction: "sideways"}, ErrDirection},
+		"option inject": {Settings{}, Request{Server: "-R"}, ErrTarget},
+		"shell meta":    {Settings{}, Request{Server: "a.example;rm -rf /"}, ErrTarget},
+		"11 ports":      {s, Request{Server: s.Servers[0].Server, Ports: "5201-5211"}, ErrPorts},
+		"duration":      {s, Request{Server: s.Servers[0].Server, Duration: 31}, ErrDuration},
+		"parallel":      {s, Request{Server: s.Servers[0].Server, Parallel: 21}, ErrParallel},
+		"direction":     {s, Request{Server: s.Servers[0].Server, Direction: "sideways"}, ErrDirection},
 	} {
 		if _, err := Check(c.s, c.r); CodeOf(err) != c.code {
 			t.Fatalf("%s: %v", name, err)
 		}
+	}
+	// Without any settings an address may be typed in, with its ports.
+	if c, err := Check(Settings{}, Request{Server: "other.example", Ports: "5300"}); err != nil || c.Server != "other.example" || len(c.Ports) != 1 || c.Ports[0] != 5300 {
+		t.Fatalf("typed in: %+v %v", c, err)
 	}
 	if got := ValidateSettings(Settings{Servers: []Server{{Server: "10.0.0.1", Ports: "5201"}, {Server: "x", Ports: "1-99"}}}); len(got) != 2 {
 		t.Fatalf("validate: %v", got)
@@ -173,11 +175,15 @@ func TestRunnerRefusesInternalAndRebinding(t *testing.T) {
 	if _, err := r.Start(context.Background(), "ws", "u", s, Request{Server: "iperf.example.net"}); CodeOf(err) != ErrTargetInternal {
 		t.Fatalf("mixed answers: %v", err)
 	}
-	s.AllowCustom = true
 	for _, a := range []string{"127.0.0.1", "192.168.1.1", "169.254.1.1", "100.64.0.1", "::1", "fd00::1", "0.0.0.0"} {
 		if _, err := r.Start(context.Background(), "ws", "u", s, Request{Server: a}); CodeOf(err) != ErrTargetInternal {
 			t.Fatalf("%s: %v", a, err)
 		}
+	}
+	// Allowed, but the settings are switched off.
+	off := Settings{AllowInternal: true}
+	if _, err := r.Start(context.Background(), "ws", "u", off, Request{Server: "10.1.2.3"}); CodeOf(err) != ErrTargetInternal {
+		t.Fatalf("switched off: %v", err)
 	}
 	// Explicitly allowed internal targets run.
 	s.AllowInternal = true

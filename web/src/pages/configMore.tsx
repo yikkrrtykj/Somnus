@@ -7,7 +7,7 @@ import { ApiError, api, type Workspace } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { fmtStampDateTime } from "@/proto/format";
 import { changes, type Change, type Words } from "./configModel";
-import { Check, CheckAt, Field, Box, ListAt, Row, Rows, Sec, button, useForm } from "./form";
+import { Check, Field, Box, ListAt, Row, Rows, Sec, button, useForm } from "./form";
 import { arr, getAt, isObj, setAt, str, type Obj } from "./json";
 import { span } from "./devices";
 
@@ -90,12 +90,9 @@ export function SpeedPage() {
         add={t("config.addServer")}
         fresh={() => ({ server: "", label: "", ports: "" })}
       />
-      <CheckAt id="speed.custom" path={[...at, "allow_custom"]}>
-        {t("config.field.allowCustom")}
-      </CheckAt>
-      <CheckAt id="speed.internal" path={[...at, "allow_internal"]}>
+      <Check id="speed.internal" checked={s.enabled === true && s.allow_internal === true} onChange={(v) => change({ allow_internal: v, enabled: s.enabled === true || v })}>
         {t("config.field.allowInternal")}
-      </CheckAt>
+      </Check>
     </Sec>
   );
 }

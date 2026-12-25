@@ -527,7 +527,6 @@ function facts(body: Obj, w: Words): Facts {
   page = "speed";
   add("speed", "speed", "speedOn", flag(at(["diagnostics", "iperf", "enabled"])));
   for (const r of arr(at(["diagnostics", "iperf", "servers"]))) add(`speed.${str(r.server)}`, "speed", "named", [str(r.label), str(r.ports)].filter(Boolean).join(", ") || w("on"), { name: str(r.server) });
-  add("speed.custom", "speed", "allowCustom", flag(at(["diagnostics", "iperf", "allow_custom"])));
   add("speed.internal", "speed", "allowInternal", flag(at(["diagnostics", "iperf", "allow_internal"])));
   return out;
 }

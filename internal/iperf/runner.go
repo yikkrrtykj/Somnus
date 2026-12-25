@@ -155,7 +155,7 @@ func SystemResolver(ctx context.Context, host string) ([]netip.Addr, error) {
 // vet resolves the target once and returns the address to test.
 func (r *Runner) vet(ctx context.Context, s Settings, host string) (netip.Addr, error) {
 	if a, err := netip.ParseAddr(host); err == nil {
-		if !s.AllowInternal && !Public(a) {
+		if !s.Internal() && !Public(a) {
 			return netip.Addr{}, fail(ErrTargetInternal, "")
 		}
 		return a.Unmap(), nil
@@ -175,7 +175,7 @@ func (r *Runner) vet(ctx context.Context, s Settings, host string) (netip.Addr, 
 	var pick netip.Addr
 	for _, a := range addrs {
 		a = a.Unmap()
-		if !s.AllowInternal && !Public(a) {
+		if !s.Internal() && !Public(a) {
 			return netip.Addr{}, fail(ErrTargetInternal, "")
 		}
 		if !pick.IsValid() || (a.Is4() && !pick.Is4()) {

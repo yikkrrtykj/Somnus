@@ -5,11 +5,11 @@
 //   - parameters are whitelisted and bounded: ports one or a range of at
 //     most 10, duration 3–30 s, 1–20 parallel streams, direction
 //     upload/download/both;
-//   - the target must be one of the Workspace's configured servers unless
-//     the Workspace allows custom targets; it is resolved once and every
-//     resolved address must be public unless internal targets are
-//     allowed; the vetted address (not the name) is passed to iperf3, so a
-//     later DNS answer cannot redirect the test;
+//   - the target is a public server, one of the Workspace's own or an
+//     address typed in for the test, as in V1; it is resolved once and
+//     every resolved address must be public unless the Workspace allows
+//     internal targets; the vetted address (not the name) is passed to
+//     iperf3, so a later DNS answer cannot redirect the test;
 //   - iperf3 is executed directly with an argument vector (no shell, no
 //     string concatenation); its output is bounded;
 //   - one test at a time on the instance (the egress is shared), one
@@ -43,19 +43,18 @@ const (
 
 // Error codes (stable; the UI translates them).
 const (
-	ErrPorts           = "iperf_ports_invalid"
-	ErrDuration        = "iperf_duration_invalid"
-	ErrParallel        = "iperf_parallel_invalid"
-	ErrDirection       = "iperf_direction_invalid"
-	ErrTarget          = "iperf_target_invalid"
-	ErrTargetForbidden = "iperf_target_not_allowed"
-	ErrTargetInternal  = "iperf_target_internal"
-	ErrResolve         = "iperf_resolve_failed"
-	ErrBusy            = "iperf_busy"
-	ErrUnavailable     = "iperf_unavailable"
-	ErrNotFound        = "iperf_task_not_found"
-	ErrAllPorts        = "iperf_all_ports_failed"
-	ErrDeadline        = "iperf_deadline"
+	ErrPorts          = "iperf_ports_invalid"
+	ErrDuration       = "iperf_duration_invalid"
+	ErrParallel       = "iperf_parallel_invalid"
+	ErrDirection      = "iperf_direction_invalid"
+	ErrTarget         = "iperf_target_invalid"
+	ErrTargetInternal = "iperf_target_internal"
+	ErrResolve        = "iperf_resolve_failed"
+	ErrBusy           = "iperf_busy"
+	ErrUnavailable    = "iperf_unavailable"
+	ErrNotFound       = "iperf_task_not_found"
+	ErrAllPorts       = "iperf_all_ports_failed"
+	ErrDeadline       = "iperf_deadline"
 )
 
 // Error is a refused or failed test with a stable code.
@@ -91,9 +90,11 @@ type Server struct {
 
 // Settings are a Workspace's iPerf settings (configuration aggregate): its
 // own servers, beside the public ones that are always there. Enabled is
-// whether those own servers and addresses may be tested.
+// whether those own servers are offered and AllowInternal counts.
 type Settings struct {
-	Enabled       bool     `json:"enabled"`
+	Enabled bool `json:"enabled"`
+	// AllowCustom is kept for saved configurations and changes nothing: an
+	// address may always be typed in.
 	AllowCustom   bool     `json:"allow_custom"`
 	AllowInternal bool     `json:"allow_internal"`
 	Servers       []Server `json:"servers"`
@@ -106,6 +107,9 @@ func (s Settings) Own() []Server {
 	}
 	return append([]Server{}, s.Servers...)
 }
+
+// Internal is whether addresses that are not public may be tested.
+func (s Settings) Internal() bool { return s.Enabled && s.AllowInternal }
 
 var portSpec = regexp.MustCompile(`^(\d{1,5})(?:\s*-\s*(\d{1,5}))?$`)
 
@@ -245,8 +249,6 @@ func Check(s Settings, r Request) (Checked, error) {
 		if strings.TrimSpace(r.Ports) == "" {
 			r.Ports = known.Ports
 		}
-	} else if !s.Enabled || !s.AllowCustom {
-		return Checked{}, fail(ErrTargetForbidden, "")
 	}
 	ports, err := ParsePorts(r.Ports)
 	if err != nil {

@@ -495,9 +495,19 @@ async function tournamentLayouts(browser: Browser, sess: Awaited<ReturnType<type
   await expect(page.getByTestId("dhcp-unconfigured")).toBeVisible();
   await expect(page.getByTestId("dhcp-pools")).toHaveCount(0);
   await page.getByTestId("diag-tab-iperf").click();
-  // The public servers of V1 are there without any configuration.
-  await expect(page.getByTestId("iperf-server").locator("option")).toHaveCount(12);
+  // The public servers are there without any configuration, and an address
+  // may be typed in.
+  await expect(page.getByTestId("iperf-server").locator("option")).toHaveCount(24);
   await expect(page.getByTestId("iperf-start")).toBeEnabled();
+  await page.getByTestId("iperf-server").selectOption("__custom");
+  await expect(page.getByTestId("iperf-start")).toBeDisabled();
+  await page.getByTestId("iperf-host").fill("10.1.2.3");
+  await page.getByTestId("iperf-ports").fill("5201");
+  const refused = page.waitForResponse((r) => r.url().endsWith("/diagnostics/iperf") && r.request().method() === "POST");
+  await page.getByTestId("iperf-start").click();
+  // An address on site stays refused until it is allowed.
+  expect((await refused).status()).toBe(403);
+  await expect(page.getByTestId("diag-iperf")).toContainText("内网地址不能测速");
   // V2.1: device logs from V2's own syslog intake. The E2E stack sends no
   // switch logs: an honest empty list (or intake off), with the search an
   // Admin may use.

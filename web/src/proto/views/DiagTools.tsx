@@ -674,7 +674,7 @@ export function IPerfPanel({ ws }: { ws?: string }) {
         <div className="flex flex-wrap items-end gap-2">
           <label className="flex flex-col gap-0.5 text-slate-400">
             {t("live.iperf.server")}
-            <select className={sel} value={server || offered[0]?.server || ""} onChange={(e) => setServer(e.target.value)} data-testid="iperf-server" disabled={running}>
+            <select className={sel} value={server || offered[0]?.server || ""} onChange={(e) => (setServer(e.target.value), setPorts(""))} data-testid="iperf-server" disabled={running}>
               {[{ name: "own", servers: st.servers }, ...st.public].map((r) =>
                 r.servers.length ? (
                   <optgroup key={r.name} label={t(`live.iperf.region.${r.name}` as "live.iperf.region.own")}>
