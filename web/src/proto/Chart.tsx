@@ -70,6 +70,7 @@ export function Chart({
   missingAt,
   tooltip = compact,
   bands,
+  legendList,
 }: {
   t: number[];
   series: ChartSeries[];
@@ -111,6 +112,8 @@ export function Chart({
   tooltip?: boolean;
   // Periods to point out, shaded.
   bands?: [number, number][];
+  // The legend gives every series a place of its own (several long names).
+  legendList?: boolean;
 }) {
   const { t: tr, i18n } = useTranslation();
   const time = useTime();
@@ -164,11 +167,14 @@ export function Chart({
           ticks: { stroke: INK.grid },
           font: `${Math.round(11 * k)}px system-ui`,
           size: Math.round(50 * k),
-          // Labels are HH:MM: keep ticks a label-width apart at any scale so
-          // they never overlap or repeat the same minute.
+          // Ticks stand a label-width apart at any scale; less than a minute
+          // apart they say the seconds, so no two read the same.
           space: Math.round(64 * k),
           show: !compact,
-          values: (_u, splits) => splits.map((v) => new Date(v * 1000).toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit", hour12: false })),
+          values: (_u, splits) => {
+            const second = splits.some((v) => v % 60 !== 0) ? ("2-digit" as const) : undefined;
+            return splits.map((v) => new Date(v * 1000).toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit", second, hour12: false }));
+          },
         },
         compact && yAxis
           ? {
@@ -274,7 +280,7 @@ export function Chart({
     const u = new uPlot(opts, [t, ...series.map((s) => s.values)] as uPlot.AlignedData, el);
     plot.current = u;
     // A narrow chart whose legend has more than fits on one line gets two.
-    const long = series.some((s) => s.smoke) || series.length > 2;
+    const long = !legendList && (series.some((s) => s.smoke) || series.length > 2);
     const lines = () => el.toggleAttribute("data-two-lines", long && el.clientWidth < NARROW * k);
     lines();
     const ro = new ResizeObserver(() => {
@@ -297,7 +303,7 @@ export function Chart({
   }, [t, series, yMax, lossAt, missingAt, bands]);
 
   return (
-    <div className="relative min-w-0" data-testid={testId} data-failed={failed ? "true" : "false"}>
+    <div className="relative min-w-0" data-testid={testId} data-failed={failed ? "true" : "false"} data-legend={legendList ? "list" : undefined}>
       <div ref={box} className="min-w-0" style={{ minHeight: height }} />
       {tooltip ? <div ref={tip} className="pointer-events-none absolute top-0 z-10 hidden whitespace-nowrap rounded border border-bg-3 bg-bg-2 px-1.5 py-1 text-left font-normal leading-tight text-slate-200 shadow" style={{ fontSize: Math.round((axisFont ?? 12) * k) }} data-testid={testId ? `tooltip-${testId}` : undefined} /> : null}
       {failed ? (

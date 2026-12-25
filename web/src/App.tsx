@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { ErrorText } from "@/components/ErrorText";
-import { AlertsEntry, ScreensEntry } from "@/components/TopEntries";
+import { AlertsEntry } from "@/components/TopEntries";
 import { TopSearch } from "@/components/TopSearch";
 import { SignIn } from "@/pages/Login";
 import { SCREEN_DOMAINS, ScreenPage } from "@/pages/Screen";
@@ -292,7 +292,6 @@ function Shell() {
       }
     />
   );
-  const pages = <ScreensEntry ws={ws} events={workspaces.data?.length ?? 0} />;
 
   let body: ReactNode = null;
   if (view === "infra") body = <InfraWall ws={ws} framed />;
@@ -338,7 +337,6 @@ function Shell() {
                 <>
                   {search}
                   {alerts}
-                  {pages}
                 </>
               ) : null}
               <Select testId="language-select" label={t("common.language")} value={i18n.language} onValueChange={changeLanguage} className="min-w-[5.5rem] border-transparent max-sm:min-w-0" options={LANGUAGES.map((l: Language) => ({ value: l, label: t(`common.languages.${l}`) }))} />
@@ -373,7 +371,6 @@ function Shell() {
           {!wide && menu ? (
             <div className="grid gap-2 border-t border-bg-3 px-3 py-2">
               {navButtons}
-              <div className="flex flex-wrap gap-2 border-t border-bg-3 pt-2">{pages}</div>
             </div>
           ) : null}
         </header>

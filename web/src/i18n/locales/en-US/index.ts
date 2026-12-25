@@ -1079,7 +1079,6 @@ const enUS: Messages = {
       admin: "Admin",
       health: "System health",
       alerts: "Alerts",
-      screens: "Screens",
     },
     time: {
       live: "LIVE",
@@ -1315,6 +1314,8 @@ const enUS: Messages = {
       moreNormal: "{{n}} more, all normal",
       noSwitches: "No switches configured yet",
       noPing: "No Ping data right now",
+      state: "State",
+      is: { normal: "OK", slow: "Slow", loss: "Loss", down: "Down" },
       rtt: "RTT ms",
       jitter: "Jitter ms",
       loss: "Loss %",
@@ -1343,11 +1344,6 @@ const enUS: Messages = {
       trendIssue: { source: "Data source failure: no trend", stale: "Trend data stale" },
       probe: { down: "Line down: gateway unreachable", degraded: "Line degraded", up: "Up", stale: "Probe stale", unknown: "Unknown", none: "No probe" },
       source: { error: "Source disconnected", no_samples: "No live data", partial: "Source partly failing" },
-    },
-    event: {
-      openTournament: "Tournament screen",
-      openInfra: "Infra screen",
-      openPing: "Ping screen",
     },
     topo: {
       legendPhysical: "Working",

@@ -1079,7 +1079,6 @@ const zhCN = {
       admin: "管理",
       health: "系统健康",
       alerts: "告警",
-      screens: "投大屏",
     },
     time: {
       live: "实时",
@@ -1315,6 +1314,8 @@ const zhCN = {
       moreNormal: "其余 {{n}} 台正常",
       noSwitches: "未配置交换机",
       noPing: "暂时拿不到 Ping 数据",
+      state: "状态",
+      is: { normal: "正常", slow: "延迟高", loss: "丢包", down: "断线" },
       rtt: "延迟 ms",
       jitter: "抖动 ms",
       loss: "丢包 %",
@@ -1343,11 +1344,6 @@ const zhCN = {
       trendIssue: { source: "数据源故障：趋势不可用", stale: "趋势数据过期" },
       probe: { down: "线路故障：网关不通", degraded: "线路劣化", up: "正常", stale: "探测过期", unknown: "未知", none: "无探测" },
       source: { error: "数据源断开", no_samples: "无实时数据", partial: "数据源部分异常" },
-    },
-    event: {
-      openTournament: "赛事大屏",
-      openInfra: "基础设施大屏",
-      openPing: "Ping 大屏",
     },
     topo: {
       legendPhysical: "正常",

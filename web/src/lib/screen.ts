@@ -5,17 +5,10 @@
 export const SCREENS = ["event", "infra", "ping"] as const;
 export type ScreenKind = (typeof SCREENS)[number];
 
-export const SCREEN_LABEL = { event: "proto.event.openTournament", infra: "proto.event.openInfra", ping: "proto.event.openPing" } as const satisfies Record<ScreenKind, string>;
-
 const clean = (path: string) => path.replace(/\/+$/, "").toLowerCase();
 
 export function screenAt(path: string): ScreenKind | null {
   return SCREENS.find((s) => `/${s}` === clean(path)) ?? null;
-}
-
-// ws only where there is more than one to choose from.
-export function screenHref(kind: ScreenKind, ws: string | undefined, events: number): string {
-  return `/${kind}${ws && events > 1 ? `?ws=${encodeURIComponent(ws)}` : ""}`;
 }
 
 // Addresses that were handed out before: V1's pages (/tournament-64-2layer,

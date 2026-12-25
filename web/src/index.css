@@ -78,6 +78,21 @@ body {
 [data-two-lines] .u-legend tbody {
   flex-wrap: wrap;
 }
+/* Long names, each in a place of its own: a hover value moves nothing. */
+[data-legend="list"] .u-legend {
+  height: auto;
+}
+[data-legend="list"] .u-legend tbody {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
+}
+[data-legend="list"] .u-legend tr {
+  min-width: 0;
+  overflow: hidden;
+}
+[data-legend="list"] .u-legend tr:first-child {
+  grid-column: 1 / -1;
+}
 .uplot .u-legend th,
 .uplot .u-legend td {
   padding: 0 0.25rem 0 0;

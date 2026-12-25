@@ -135,32 +135,24 @@ test("top navigation replaces the left navigation; views, language and URL state
   await ctx.close();
 });
 
-test("top bar entries: open alerts and fullscreen screens, on a laptop and a phone", async ({ browser }) => {
+test("top bar: the open alerts, on a laptop and a phone", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
   // One line of controls at every width; nothing sticks out.
   for (const width of [1920, 1440, 1280]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const id of ["top-alerts", "top-screens"]) await expect(page.getByTestId(id)).toBeVisible();
+    await expect(page.getByTestId("top-alerts")).toBeVisible();
     // The charts follow a smaller window one frame later (ResizeObserver).
     await expect(() => noOverflow(page, false)).toPass({ timeout: 5_000 });
     expect(await topBarFaults(page)).toEqual([]);
   }
-  await page.getByTestId("top-screens").click();
-  for (const kind of ["event", "infra", "ping"]) await expect(page.getByTestId(`top-screen-${kind}`)).toHaveAttribute("href", new RegExp(`^/${kind}(\\?ws=demo)?$`));
-  const [screen] = await Promise.all([ctx.waitForEvent("page"), page.getByTestId("top-screen-infra").click()]);
-  await expect(screen.getByTestId("screen-infra")).toBeVisible();
-  await screen.close();
-  await expect(page.getByTestId("top-screen-infra")).toHaveCount(0);
   await page.getByTestId("top-alerts").click();
   await expect(page.getByTestId("view-diagnostics")).toHaveAttribute("data-tool", "alerts");
   await ctx.close();
   const m = await open(browser, "mobile", "zh-CN");
   await expect(m.page.getByTestId("top-alerts")).toBeVisible();
-  await expect(m.page.getByTestId("top-screens")).toHaveCount(0);
   expect(await topBarFaults(m.page)).toEqual([]);
   await m.page.getByTestId("nav-menu").click();
-  await m.page.getByTestId("top-screens").click();
-  await expect(m.page.getByTestId("top-screen-event")).toBeVisible();
+  await expect(m.page.getByTestId("top-ping")).toBeVisible();
   await noOverflow(m.page, false);
   await m.ctx.close();
 });
@@ -234,10 +226,19 @@ test("the console opens on the infrastructure screen under its menu, without ent
   // Gateways only: a server has its Ping page and its alerts.
   await expect(page.getByTestId("wall-gateways")).toContainText("fw-1");
   await expect(page.getByTestId("view-infra")).not.toContainText("log-server");
+  // Every row says its state in a word.
+  const words = await page.getByTestId("way-state").allTextContents();
+  expect(words.length).toBeGreaterThan(1);
+  for (const w of words) expect(w).toMatch(/^(正常|延迟高|丢包|断线|不回 Ping|无数据)$/);
   // The screen shows its own fixed 15 minutes.
   await expect(page.getByTestId("time-picker")).toHaveCount(0);
   await noOverflow(page, false);
   await shot(page, "infra-landing-1080p-zh-CN");
+  // A gateway leads to its latency on the Ping page.
+  await page.getByTestId("wall-gateways").locator("tbody tr[data-testid^=gw-]").first().getByTestId("way-state").click();
+  await expect(page.getByTestId("ping-compare-rtt")).toBeInViewport({ ratio: 0.9 });
+  await expect(page.getByTestId("ping-stats").locator("tbody tr")).toHaveCount(1);
+  await expect(page.getByTestId("ping-stats")).toContainText("ISP 网关");
   await ctx.close();
   const m = await open(browser, "mobile", "zh-CN");
   await m.page.goto("/#/infra");
@@ -317,6 +318,13 @@ test("Ping: V1 groups and 5/4/1 columns, compare at most 4, real states, lost vs
       await expect(page.getByTestId("ping-compare-rtt")).toBeInViewport({ ratio: 0.9 });
       for (const n of ["fw-1", "stage-a", "stage-b"]) await page.getByTestId(`ping-card-${key(n)}`).click();
       await expect(page.getByTestId("ping-stats").locator("tbody tr")).toHaveCount(4);
+      // Beside the name what it is and its address, in the table and under
+      // the charts; every name of the legend is there to read.
+      await expect(page.getByTestId("ping-stats").locator("tbody tr").first()).toContainText(/core-1\s*Core\s*\d+\.\d+\.\d+\.\d+/);
+      const names = page.getByTestId("ping-compare-rtt").locator(".u-legend tr:not(:first-child)");
+      await expect(names.first()).toContainText(/core-1 Core \d+\.\d+\.\d+\.\d+/);
+      const box = await page.getByTestId("ping-compare-rtt").boundingBox();
+      for (const b of await names.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()))) expect(b.right <= (box?.x ?? 0) + (box?.width ?? 0) + 1 && b.bottom <= (box?.y ?? 0) + (box?.height ?? 0) + 1).toBe(true);
       // A fifth target cannot join the comparison (V1 maxCompared = 4).
       await expect(page.getByTestId(`ping-card-${key("ISP-A")}`)).toBeDisabled();
       // D-F01: the V1 CSV export of the compared targets over the range.

@@ -25,12 +25,6 @@ test("open view: without an account, signing in, signed in", async ({ browser })
     await page.getByTestId("workspace-select").click();
     await page.getByTestId("workspace-select-demo").click();
     for (const [name, route] of [["infra", "/#/infra"], ["ping", "/#/ping"], ["diag", "/#/diag"], ["alerts", "/#/diag?tool=alerts"], ["dhcp", "/#/diag?tool=dhcp"], ["health", "/#/health"]] as const) await shot(page, `visitor-${name}`, route);
-    if (size !== "phone") {
-      await page.goto("/#/infra");
-      await page.getByTestId("top-screens").click();
-      await shot(page, "visitor-screens-menu");
-      await page.keyboard.press("Escape");
-    }
     await shot(page, "sign-in", "/#/admin");
     const wall = await ctx.newPage();
     for (const kind of ["event", "infra", "ping"]) await shot(wall, `screen-${kind}`, `/${kind}?ws=demo`);
