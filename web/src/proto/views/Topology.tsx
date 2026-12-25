@@ -13,7 +13,7 @@ import { FAN_STEP, NODE_H, NODE_W, portLabelOffsets, portLines } from "@/live/to
 import { portSpeed, slowPort } from "@/live/portGrid";
 import { wiring, type NameSide, type Side, type Wire } from "@/live/topoWires";
 import { deviceHref, portHref, shortPort } from "@/live/ports";
-import { useAccessPoints, type AccessPoint } from "@/live/wireless";
+import { apID, distinctAPs, useAccessPoints, type AccessPoint } from "@/live/wireless";
 import type { State } from "@/live/state";
 import { perSecond, useInspector, usePortTraffic, type InspectorPort, type LearnedPort, type TopoEdge, type TopoPublished } from "@/live/topology";
 import { Chart } from "../Chart";
@@ -159,9 +159,8 @@ function PingTrend({ ws, k }: { ws?: string; k: string }) {
   );
 }
 
-// What an AP is called on the map, and how it does: the controller lost it, or
-// it does not answer, either way it is off.
-const apID = (a: AccessPoint) => `${a.name}|${a.address}`;
+// How an AP does: the controller lost it, or it does not answer, either way it
+// is off.
 const apState = (a: AccessPoint) => (a.online ? a.state : "down");
 
 function APInspector({ ws, a, ping }: { ws?: string; a: AccessPoint; ping?: PingView }) {
@@ -344,7 +343,8 @@ export function TopologyView({ ws }: { ws?: string }) {
     const at = (list?: LearnedPort[] | null) => new Map((list ?? []).map((p): [string, SwitchPort] => [p.gateway_id, { device: p.device_id, port: p.port_id, name: p.port_name }]));
     return { servers: at(view.body?.server_ports), firewalls: at(view.body?.firewall_ports) };
   }, [view.body]);
-  const aps = useAccessPoints(ws).data?.aps;
+  const listed = useAccessPoints(ws).data?.aps;
+  const aps = useMemo(() => listed && distinctAPs(listed), [listed]);
   const infra = domainView<InfraView>(live, "infra", now).body?.snapshot;
   const pingBody = domainView<PingView>(live, "ping", now).body;
   const devices = useMemo(() => nodes.map((n) => ({ id: n.id, kind: n.kind, role: n.role, name: n.name, status: n.status, stack_members: n.stack_members, ha_unit: n.ha_unit, ha_vip: n.ha_vip })), [nodes]);

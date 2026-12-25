@@ -583,6 +583,18 @@ func (p *ports) APs(ctx context.Context, ws string) (httpapi.APList, error) {
 			places[x.MAC] = x
 		}
 	}
+	// One that is off is learned nowhere: where it was says which port to look
+	// at.
+	var off []string
+	for _, a := range r.APs {
+		if _, ok := places[a.MAC]; !ok {
+			off = append(off, a.MAC)
+		}
+	}
+	last, err := p.History.Last(ctx, ws, off, now.Add(-apPlaceAge))
+	if err != nil {
+		return out, err
+	}
 	for _, a := range r.APs {
 		x := httpapi.AP{Name: a.Name, Model: a.Model, Address: a.IP, State: "unknown", Online: a.Online, Clients: a.Clients, Radios: []httpapi.APRadio{}}
 		// The Ping of an address is not that of the AP that had it before.
@@ -601,17 +613,11 @@ func (p *ports) APs(ctx context.Context, ws string) (httpapi.APList, error) {
 			}
 			x.Radios = append(x.Radios, y)
 		}
-		var port porthistory.Port
-		found, err := false, error(nil)
+		port, found := last[a.MAC]
 		if at, ok := places[a.MAC]; ok {
-			port, found, err = p.History.Port(ctx, ws, at.PortID)
-		} else {
-			// One that is off is learned nowhere: where it was says which
-			// port to look at.
-			port, found, err = p.History.Last(ctx, ws, a.MAC, now.Add(-apPlaceAge))
-		}
-		if err != nil {
-			return out, err
+			if port, found, err = p.History.Port(ctx, ws, at.PortID); err != nil {
+				return out, err
+			}
 		}
 		if found {
 			x.DeviceID, x.Device, x.PortID, x.Port = port.DeviceID, port.Device, port.PortID, port.Port

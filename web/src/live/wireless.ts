@@ -65,6 +65,17 @@ export interface AccessPoint {
   port: string;
 }
 
+// apID is what an AP is told by where its MAC is not shown.
+export const apID = (a: Pick<AccessPoint, "name" | "address">) => `${a.name}|${a.address}`;
+
+// distinctAPs leaves out an AP that is listed twice, as the controller does
+// with one that was set up again: the one that is online counts.
+export function distinctAPs<T extends Pick<AccessPoint, "name" | "address" | "online">>(list: T[]): T[] {
+  const by = new Map<string, T>();
+  for (const a of list) if (a.online || !by.has(apID(a))) by.set(apID(a), a);
+  return [...by.values()];
+}
+
 export interface APList {
   controller: WirelessView["controller"];
   aps: AccessPoint[];

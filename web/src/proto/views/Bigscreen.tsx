@@ -175,8 +175,11 @@ function SeatRow({ d, i, wall, ws, density, ipInline }: { d: SeatData; i: number
   const state = healthState[d.health];
   const r = readingOf(d, t as unknown as (k: string) => string);
   const label = t("proto.screen.seat", { seat: d.seat });
+  // Six teams side by side: the longest address and a three-digit latency
+  // still fit on one line.
+  const tight = density === "large" && ipInline;
   const ip = !wall && d.address ? (
-    <span className={cn("truncate text-slate-400", ipInline ? "" : "col-span-5 col-start-2 text-[0.86em] leading-tight")} data-testid={`seat-${d.team}-${d.seat}-ip`}>
+    <span className={cn("truncate text-slate-400", ipInline ? tight && "text-[0.92em]" : "col-span-5 col-start-2 text-[0.86em] leading-tight")} data-testid={`seat-${d.team}-${d.seat}-ip`}>
       {d.address}
     </span>
   ) : !wall && ipInline ? (
@@ -206,8 +209,9 @@ function SeatRow({ d, i, wall, ws, density, ipInline }: { d: SeatData; i: number
     </>
   );
   const cls = cn(
-    "grid items-center gap-x-[0.5em] gap-y-0 rounded px-[0.35em] py-[0.1em] tabular-nums",
-    ipInline || wall ? "grid-cols-[auto_auto_minmax(0,1fr)_auto_4.2em_3.2em]" : "grid-cols-[auto_minmax(0,auto)_minmax(0,1fr)_auto_4.2em_3.2em]",
+    "grid items-center gap-y-0 rounded px-[0.35em] py-[0.1em] tabular-nums",
+    tight ? "gap-x-[0.4em]" : "gap-x-[0.5em]",
+    tight ? "grid-cols-[auto_auto_minmax(0,1fr)_auto_4.2em_2.6em]" : ipInline || wall ? "grid-cols-[auto_auto_minmax(0,1fr)_auto_4.2em_3.2em]" : "grid-cols-[auto_minmax(0,auto)_minmax(0,1fr)_auto_4.2em_3.2em]",
     d.health === "critical" ? "bg-state-critical/15" : d.health === "degraded" ? "bg-state-degraded/10" : "",
   );
   const title = t("proto.screen.openLatency", { player: label, ip: d.address ?? "" });

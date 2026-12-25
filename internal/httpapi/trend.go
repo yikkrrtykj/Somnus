@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/http"
 	"sort"
@@ -104,15 +105,20 @@ func (c *trendCache) share(ctx context.Context, key string, now time.Time, compu
 		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		go func() {
 			defer cancel()
+			defer func() {
+				// Outside of a request nothing else would stop a panic.
+				if r := recover(); r != nil {
+					b.body, b.err = nil, fmt.Errorf("trend: %v", r)
+				}
+				c.mu.Lock()
+				delete(c.busy, key)
+				c.mu.Unlock()
+				close(b.done)
+			}()
 			var ttl time.Duration
-			b.body, ttl, b.err = compute(work)
-			if b.err == nil {
+			if b.body, ttl, b.err = compute(work); b.err == nil {
 				c.put(key, now, b.body, ttl)
 			}
-			c.mu.Lock()
-			delete(c.busy, key)
-			c.mu.Unlock()
-			close(b.done)
 		}()
 	}
 	c.mu.Unlock()

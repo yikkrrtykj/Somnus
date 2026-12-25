@@ -426,17 +426,26 @@ func (s *Service) Port(ctx context.Context, ws, port string) (Port, bool, error)
 	return p, true, nil
 }
 
-// Last is where a MAC is plugged in, or was last since then.
-func (s *Service) Last(ctx context.Context, ws, mac string, since time.Time) (Port, bool, error) {
+// Last is where each MAC is plugged in, or was last since then.
+func (s *Service) Last(ctx context.Context, ws string, macs []string, since time.Time) (map[string]Port, error) {
+	out := map[string]Port{}
+	if len(macs) == 0 {
+		return out, nil
+	}
 	ports, err := s.ports(ctx, ws)
 	if err != nil {
-		return Port{}, false, err
+		return nil, err
 	}
-	list, err := s.stays(ctx, ws, "mac=?", mac, ports)
-	if err != nil || len(list) == 0 || parse(list[0].To).Before(since) {
-		return Port{}, false, err
+	for _, mac := range macs {
+		list, err := s.stays(ctx, ws, "mac=?", mac, ports)
+		if err != nil {
+			return nil, err
+		}
+		if len(list) > 0 && !parse(list[0].To).Before(since) {
+			out[mac] = list[0].Port
+		}
 	}
-	return list[0].Port, true, nil
+	return out, nil
 }
 
 // Here returns the devices on each port now, by port ID, the ones with an
