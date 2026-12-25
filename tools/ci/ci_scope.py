@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Classify changed repository paths into tiered V1, V2, and Phase 0 CI gates."""
+"""Classify changed repository paths into the V2 and Phase 0 CI gates."""
 from __future__ import annotations
 
 import argparse
@@ -9,65 +9,15 @@ import subprocess
 import sys
 
 ALL_FLAGS = (
-    "v1_pytest",
-    "v1_python_syntax",
-    "v1_shell",
-    "v1_js",
-    "v1_compose",
-    "v1_smoke",
-    "v1_dashboards",
-    "v1_browser_ping",
-    "v1_browser_bilingual",
     "v2_go",
     "v2_prometheus",
     "v2_snmp",
     "v2_contracts",
     "phase0_contracts",
-    "phase0_replay",
-    "phase0_benchmark",
     "phase0_sqlite",
 )
 
 ZERO_SHA = "0" * 40
-
-V1_PYTEST_ROOT_DEPS = frozenset({
-    "VERSION",
-    ".gitignore",
-    "README.md",
-    "docs/INSTALLATION.md",
-    "docs/REFERENCE.md",
-    "docs/runbooks/company-deployment.md",
-})
-
-V1_COMPOSE_EXACT = frozenset({
-    "librenms+grafana/docker-compose.yml",
-    "librenms+grafana/.env.example",
-    "librenms+grafana/event-config.example.yml",
-    "librenms+grafana/bigscreen/nginx.conf",
-    "librenms+grafana/bigscreen/index.html",
-    "librenms+grafana/snmp.yml",
-    "librenms+grafana/loki-config.yml",
-    "librenms+grafana/promtail-config.yml",
-    "librenms+grafana/rsyslog.conf",
-    "VERSION",
-})
-
-V1_SMOKE_EXACT = frozenset({
-    "librenms+grafana/scripts/smoke-test.sh",
-    "librenms+grafana/deploy.sh",
-    "librenms+grafana/docker-compose.yml",
-    "librenms+grafana/.env.example",
-})
-
-V1_BROWSER_PING_EXACT = frozenset({
-    "librenms+grafana/platform_config.py",
-    "librenms+grafana/prometheus-gen-config.sh",
-    "librenms+grafana/requirements-dev.txt",
-    "librenms+grafana/tests/conftest.py",
-    "librenms+grafana/tests/chromium_infra_overview.js",
-    "librenms+grafana/tests/ping_domain_browser_fixture.py",
-    "librenms+grafana/tests/test_traffic_bc_browser.py",
-})
 
 V2_GO_PREFIXES = (
     "cmd/",
@@ -75,25 +25,12 @@ V2_GO_PREFIXES = (
     "api/",
     "deploy/v2/",
     "fixtures/v2/",
-    "fixtures/v1/",
     "tools/v2/",
-    "librenms+grafana/tests/fixtures/config/",
-    "librenms+grafana/tests/fixtures/snmp/",
 )
 
 V2_GO_EXACT = frozenset({
     "go.mod",
     "go.sum",
-    "librenms+grafana/event-config.example.yml",
-})
-
-V2_GOLDEN_V1_SOURCES = frozenset({
-    "librenms+grafana/discover-isp-targets.py",
-    "librenms+grafana/generate-player-targets.py",
-    "librenms+grafana/target_utils.py",
-    "librenms+grafana/librenms_client.py",
-    "librenms+grafana/bigscreen/pages.js",
-    "librenms+grafana/prometheus-gen-config.sh",
 })
 
 KNOWN_TOP_LEVEL_DIRS = frozenset({
@@ -104,7 +41,6 @@ KNOWN_TOP_LEVEL_DIRS = frozenset({
     "docs",
     "fixtures",
     "internal",
-    "librenms+grafana",
     "tools",
     "web",
 })
@@ -137,32 +73,6 @@ def _all_true_result(reason: str, changed: list[str] | None = None) -> dict[str,
     }
 
 
-def _is_top_level_v1_python(path: str) -> bool:
-    parts = PurePosixPath(path).parts
-    return len(parts) == 2 and parts[0] == "librenms+grafana" and parts[1].endswith(".py")
-
-
-def _is_dashboard_json(path: str) -> bool:
-    parts = PurePosixPath(path).parts
-    return (
-        len(parts) == 4
-        and parts[0] == "librenms+grafana"
-        and parts[1] == "grafana-provisioning"
-        and parts[2] == "dashboard-json"
-        and parts[3].endswith(".json")
-    )
-
-
-def _is_v1_pytest_excluded_js(path: str) -> bool:
-    name = PurePosixPath(path).name
-    if path == "librenms+grafana/tests/fixtures/topology/ap-browser-acceptance.js":
-        return True
-    if path.startswith("librenms+grafana/tests/") and name.endswith(".js"):
-        if name.startswith("test_bigscreen_") or name.startswith("chromium_"):
-            return True
-    return False
-
-
 def _is_frontend_or_package_path(path: str) -> bool:
     if path.startswith("web/"):
         return True
@@ -187,21 +97,15 @@ def classify_paths(paths: list[str], *, force_all: bool = False, reason: str = "
     normalized = sorted({p for p in (normalize_path(item) for item in paths) if p})
 
     for path in normalized:
-        name = PurePosixPath(path).name
         in_tools_ci = path.startswith("tools/ci/")
         is_full_qual_wf = path == ".github/workflows/full-qualification.yml"
         unknown_dir = _is_unknown_top_level_dir(path)
 
         # Common triggers per workflow (fail-closed on unknown new product dirs or full-qualification.yml)
         common_all = in_tools_ci or is_full_qual_wf or unknown_dir
-        common_v1 = common_all or path == ".github/workflows/ci.yml"
         common_v2 = common_all or path == ".github/workflows/v2.yml"
         common_p0 = common_all or path == ".github/workflows/phase0.yml"
 
-        if common_v1:
-            for k in ALL_FLAGS:
-                if k.startswith("v1_"):
-                    flags[k] = True
         if common_v2:
             for k in ALL_FLAGS:
                 if k.startswith("v2_"):
@@ -211,54 +115,6 @@ def classify_paths(paths: list[str], *, force_all: bool = False, reason: str = "
                 if k.startswith("phase0_"):
                     flags[k] = True
 
-        # --- V1 flags ---
-        if (
-            (path.startswith("librenms+grafana/") and not path.startswith("librenms+grafana/docs/") and not _is_v1_pytest_excluded_js(path))
-            or path in V1_PYTEST_ROOT_DEPS
-        ):
-            flags["v1_pytest"] = True
-
-        if path.startswith("librenms+grafana/") and path.endswith(".py"):
-            flags["v1_python_syntax"] = True
-
-        if path.startswith("librenms+grafana/") and path.endswith(".sh"):
-            flags["v1_shell"] = True
-
-        if (path.startswith("librenms+grafana/") and path.endswith(".js")) or path.startswith("librenms+grafana/bigscreen/"):
-            flags["v1_js"] = True
-
-        if (
-            path in V1_COMPOSE_EXACT
-            or path.startswith("librenms+grafana/docker/")
-            or (path.startswith("librenms+grafana/requirements") and path.endswith(".txt"))
-            or _is_top_level_v1_python(path)
-        ):
-            flags["v1_compose"] = True
-
-        if path in V1_SMOKE_EXACT or _is_top_level_v1_python(path) or _is_dashboard_json(path):
-            flags["v1_smoke"] = True
-
-        if _is_dashboard_json(path):
-            flags["v1_dashboards"] = True
-
-        if (
-            path in V1_BROWSER_PING_EXACT
-            or path.startswith("librenms+grafana/bigscreen/")
-            or path.startswith("librenms+grafana/platform_api/")
-            or (path.startswith("librenms+grafana/tests/") and name.startswith("chromium_ping_") and name.endswith(".js"))
-            or (path.startswith("librenms+grafana/tests/") and name.startswith("test_custom_ping_") and name.endswith(".py"))
-        ):
-            flags["v1_browser_ping"] = True
-
-        if (
-            path.startswith("librenms+grafana/bigscreen/")
-            or path in {
-                "librenms+grafana/tests/test_bigscreen_bilingual_geometry.py",
-                "librenms+grafana/tests/chromium_bilingual_ui.py",
-            }
-        ):
-            flags["v1_browser_bilingual"] = True
-
         # --- V2 flags ---
         v2_go_base = path.startswith(V2_GO_PREFIXES) or path in V2_GO_EXACT or _is_frontend_or_package_path(path)
         if v2_go_base:
@@ -267,48 +123,17 @@ def classify_paths(paths: list[str], *, force_all: bool = False, reason: str = "
             flags["v2_snmp"] = True
             flags["v2_contracts"] = True
 
-        if path == "librenms+grafana/prometheus-gen-config.sh":
-            flags["v2_prometheus"] = True
-            flags["v2_contracts"] = True
-
         if (
             v2_go_base
             or path.startswith("docs/v2/")
             or path in {"AGENTS.md", "docs/PROJECT_CONTEXT.md", "tools/phase0/check_contract.py"}
-            or path in V2_GOLDEN_V1_SOURCES
             or (path.startswith(".github/workflows/") and path.endswith(".yml"))
         ):
             flags["v2_contracts"] = True
 
-        # --- Phase 0 flags (separated: contracts / replay / benchmark / sqlite) ---
-        if (
-            path.startswith("docs/v2/")
-            or path.startswith("fixtures/v1/")
-            or path in {"AGENTS.md", "docs/PROJECT_CONTEXT.md", "tools/phase0/check_contract.py", "tools/phase0/test_contract.py"}
-        ):
+        # --- Phase 0 flags ---
+        if path.startswith("docs/v2/") or path in {"AGENTS.md", "docs/PROJECT_CONTEXT.md", "tools/phase0/check_contract.py"}:
             flags["phase0_contracts"] = True
-
-        if (
-            path.startswith("fixtures/v1/")
-            or path in {
-                "tools/phase0/replay.py",
-                "tools/phase0/replay-expected.json",
-                "tools/phase0/test_contract.py",
-                "tools/phase0/requirements.lock",
-            }
-            or (path.startswith("librenms+grafana/") and not path.startswith("librenms+grafana/docs/"))
-        ):
-            flags["phase0_replay"] = True
-
-        if (
-            (path.startswith("tools/phase0/") and name.startswith("benchmark") and name.endswith(".py"))
-            or path in {
-                "tools/phase0/benchmark_browser.mjs",
-                "tools/phase0/test_benchmark.py",
-                "tools/phase0/requirements.lock",
-            }
-        ):
-            flags["phase0_benchmark"] = True
 
         if path.startswith("tools/phase0/sqlite/"):
             flags["phase0_sqlite"] = True
@@ -433,36 +258,22 @@ def build_trigger_matrix() -> list[tuple[str, list[str], bool]]:
     return [
         ("仅修改 Go (`internal/ping/runtime.go`)", ["internal/ping/runtime.go"], False),
         ("仅修改 V2 文档 (`docs/v2/RELEASE-GATES.md`, `AGENTS.md`)", ["docs/v2/RELEASE-GATES.md", "AGENTS.md"], False),
-        ("仅修改 V1 Python 业务 (`librenms+grafana/platform_api/read_api.py`)", ["librenms+grafana/platform_api/read_api.py"], False),
-        ("仅修改 V1 Python Golden 源 (`librenms+grafana/discover-isp-targets.py`)", ["librenms+grafana/discover-isp-targets.py"], False),
-        ("仅修改 V2 Golden 间接依赖 (`librenms+grafana/target_utils.py`)", ["librenms+grafana/target_utils.py"], False),
-        ("仅修改 V1 JS 业务 (`librenms+grafana/bigscreen/app.js`)", ["librenms+grafana/bigscreen/app.js"], False),
-        ("仅修改 V1 JS 测试 (`librenms+grafana/tests/test_bigscreen_ping_monitor.js`)", ["librenms+grafana/tests/test_bigscreen_ping_monitor.js"], False),
         ("修改共享 V2 Golden (`fixtures/v2/b3-players/static-golden.json`)", ["fixtures/v2/b3-players/static-golden.json"], False),
-        ("修改共享 V1 Fixture (`fixtures/v1/v1.0.1/stage-layout.json`)", ["fixtures/v1/v1.0.1/stage-layout.json"], False),
-        ("修改共享 V1 SNMP Fixture (`librenms+grafana/tests/fixtures/snmp/cisco-2960x.json`)", ["librenms+grafana/tests/fixtures/snmp/cisco-2960x.json"], False),
         ("未来前端目录与包配置 (`web/src/App.tsx`, `package.json`)", ["web/src/App.tsx", "package.json"], False),
         ("新增未知顶层产品目录 (`frontend/src/main.tsx`)", ["frontend/src/main.tsx"], False),
         ("仅修改 V2 Workflow (`.github/workflows/v2.yml`)", [".github/workflows/v2.yml"], False),
-        ("仅修改 V1 Workflow (`.github/workflows/ci.yml`)", [".github/workflows/ci.yml"], False),
         ("仅修改完整验收入口 (`.github/workflows/full-qualification.yml`)", [".github/workflows/full-qualification.yml"], False),
         ("仅修改 Phase 0 SQLite (`tools/phase0/sqlite/wal_test.go`)", ["tools/phase0/sqlite/wal_test.go"], False),
-        ("仅修改 Phase 0 Benchmark (`tools/phase0/benchmark.py`)", ["tools/phase0/benchmark.py"], False),
         ("手动完整验收 (`workflow_dispatch` / `workflow_call force_all=true`)", [], True),
     ]
 
 
 def render_matrix_markdown() -> str:
     cols = [
-        ("V1 Pytest", "v1_pytest"),
-        ("V1 Lint/Smoke", ("v1_python_syntax", "v1_shell", "v1_js", "v1_compose", "v1_smoke", "v1_dashboards")),
-        ("V1 Browser", ("v1_browser_ping", "v1_browser_bilingual")),
         ("V2 Go/Race/Vuln/Static", "v2_go"),
         ("V2 Prom/SNMP", ("v2_prometheus", "v2_snmp")),
         ("V2 Contracts/Golden", "v2_contracts"),
         ("P0 Contracts", "phase0_contracts"),
-        ("P0 Replay", "phase0_replay"),
-        ("P0 Bench", "phase0_benchmark"),
         ("P0 SQLite", "phase0_sqlite"),
     ]
     header = "| 场景 | " + " | ".join(title for title, _ in cols) + " |"

@@ -5,8 +5,8 @@
 | 文档 | 职责 |
 |---|---|
 | [V2 安装与运维手册](v2/operations/INSTALL.zh-CN.md) | V2 安装选项、升级、退回、备份、卸载和排障 |
-| [V1 安装、更新和排障](INSTALLATION.md) | V1 的两种安装方式、打开网页、本机检查、软件源恢复和配置升级 |
-| [V1 功能与配置参考](REFERENCE.md) | 控制台、配置字段、告警和采集细节 |
+| [V1 安装、更新和排障](https://github.com/yikkrrtykj/somnus/blob/v2.2.5/docs/INSTALLATION.md) | V1 的两种安装方式、打开网页、本机检查、软件源恢复和配置升级 |
+| [V1 功能与配置参考](https://github.com/yikkrrtykj/somnus/blob/v2.2.5/docs/REFERENCE.md) | 控制台、配置字段、告警和采集细节 |
 | [AGENTS.md](../AGENTS.md) | Agent 必须遵守的启动、实施、交付、压缩顺序 |
 | [PROJECT_CONTEXT](PROJECT_CONTEXT.md) | 长期业务约束、冻结与安全边界、历史证据入口 |
 | [ENGINEERING](ENGINEERING.md) | 架构边界、代码、安全、测试与完成标准 |
@@ -14,12 +14,12 @@
 | [DOCUMENTATION](DOCUMENTATION.md) | 文档分类、更新触发、证据和上下文持久化 |
 | [旧 TODO 与 STATUS 归档](https://github.com/yikkrrtykj/somnus/issues/16) | 原文快照见 #16、#17；旧迭代记录见 #18–#24 |
 | [A-02.1 生产验收](https://github.com/yikkrrtykj/somnus/issues/13) | 尚未收口的 Hotfix 审计、部署和现场验收 |
-| [A-02.1 部署与验收](runbooks/a-02.1-unifi-mac-hotfix.md) | Hotfix 历史交付、兼容边界和待验收项 |
-| [公司部署与验收](runbooks/company-deployment.md) | 现行公司服务器发布规范及 Batch 5.2 历史入口 |
+| [A-02.1 部署与验收](https://github.com/yikkrrtykj/somnus/blob/v2.2.5/docs/runbooks/a-02.1-unifi-mac-hotfix.md) | Hotfix 历史交付、兼容边界和待验收项 |
+| [公司部署与验收](https://github.com/yikkrrtykj/somnus/blob/v2.2.5/docs/runbooks/company-deployment.md) | 现行公司服务器发布规范及 Batch 5.2 历史入口 |
 
-专题文档保留在既有位置，避免为了整理目录打断已有链接：
+V1 的代码和文档已从 main 删除，上面和下面的 V1 链接都指向标签 `v2.2.5`：
 
-- [飞书应用与群排障](../librenms+grafana/docs/feishu-app-chat-troubleshooting.md)
-- [拓扑采集负载评估](../librenms+grafana/docs/topology-load-assessment.md)
+- [飞书应用与群排障](https://github.com/yikkrrtykj/somnus/blob/v2.2.5/librenms%2Bgrafana/docs/feishu-app-chat-troubleshooting.md)
+- [拓扑采集负载评估](https://github.com/yikkrrtykj/somnus/blob/v2.2.5/librenms%2Bgrafana/docs/topology-load-assessment.md)
 
 新会话最小入口：`AGENTS.md` → `docs/PROJECT_CONTEXT.md` → 对应 Issue/PR → 实际 Git/CI。历史记录按需查阅归档 Issue。

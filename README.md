@@ -224,11 +224,17 @@ journalctl -u monitor-v2 -n 100 --no-pager
 
 ## 旧版 V1
 
-V1 用 Docker 运行，代码在 `librenms+grafana/`，等 V2 在现场用过再删。
+V1 用 Docker 运行，代码已从这里删除，全部留在标签 [v2.2.5](https://github.com/yikkrrtykj/somnus/tree/v2.2.5/librenms%2Bgrafana)。
 
-- [V1 安装、更新和排障](docs/INSTALLATION.md)
-- [V1 功能与配置参考](docs/REFERENCE.md)
-- [V1 公司服务器发布与验收](docs/runbooks/company-deployment.md)
+还在用 V1 的服务器照常运行，但别再用 `git pull` 更新，会把 V1 的文件删掉。要更新或已经拉过，在 `/root/monitor-autoconfig` 运行：
+
+```bash
+git fetch --tags && git checkout v2.2.5
+```
+
+- [V1 安装、更新和排障](https://github.com/yikkrrtykj/somnus/blob/v2.2.5/docs/INSTALLATION.md)
+- [V1 功能与配置参考](https://github.com/yikkrrtykj/somnus/blob/v2.2.5/docs/REFERENCE.md)
+- [V1 公司服务器发布与验收](https://github.com/yikkrrtykj/somnus/blob/v2.2.5/docs/runbooks/company-deployment.md)
 
 ## 更多说明
 

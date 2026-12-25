@@ -22,7 +22,7 @@ import (
 
 func fixture(t testing.TB, name string) string {
 	t.Helper()
-	b, err := os.ReadFile("../../librenms+grafana/tests/fixtures/" + name)
+	b, err := os.ReadFile("../../fixtures/v2/cisco/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}

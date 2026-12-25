@@ -12,7 +12,7 @@
 | 稳定领域模型、冻结与安全约束 | `docs/PROJECT_CONTEXT.md` | 明确批准的约束变更或新增事实 |
 | 代码/测试、Git、文档制度 | 对应工程规范 | 工作制度或工具链确实改变 |
 | 本轮改动、测试、CI、审查和部署边界 | GitHub PR，关联 `Refs #编号` | 每次代码更新 |
-| 可复制的部署/恢复/验收命令 | `docs/runbooks/` | 对应操作或目标版本改变 |
+| 可复制的部署/恢复/验收命令 | `docs/v2/operations/` | 对应操作或目标版本改变 |
 | 跨模块长期设计决策 | `docs/decisions/NNNN-<主题>.md`，需要时创建 | API/架构/持久化/兼容策略有长期取舍 |
 
 旧 `todo.md`、STATUS 和迭代记录已按原文迁入 [历史 Issue #16–#24](https://github.com/yikkrrtykj/somnus/issues/16)，文件从仓库移除；项目上下文原文归档在 [#44](https://github.com/yikkrrtykj/somnus/issues/44)。发现旧结论不准确时在对应 Issue/PR 说明来源和更正；稳定领域约束需要调整时才更新其专属文档。跨模块长期设计决策仍可单独建立决策文档。

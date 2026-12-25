@@ -134,7 +134,7 @@ func keywordsOf(raw string) []string {
 
 // TestDiscoverWANMatchesV1Golden: every case's expected output is what V1
 // discover_from_walks returned for the same walks
-// (tools/v2/gen_b2_isp_golden.py).
+// (golden made at tag v2.2.5).
 func TestDiscoverWANMatchesV1Golden(t *testing.T) {
 	g := loadISPGolden(t)
 	if len(g.Cases) < 18 {

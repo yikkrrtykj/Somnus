@@ -7,22 +7,21 @@
 
 | 目录/文件 | 责任 |
 |---|---|
-| `librenms+grafana/platform_api/` | 认证、读写 API、配置事务、Apply 生命周期、事故与网络工具 |
-| `librenms+grafana/bigscreen/` | 原生 JavaScript 页面、控制器、模型和图表；当前无 npm 构建链 |
-| `librenms+grafana/feishu_bridge/` 及 bridge 入口 | 监控事件、通知和设备生命周期 |
-| `librenms+grafana/*targets*.py`、发现脚本 | 设备发现、采集目标和拓扑生成 |
-| `librenms+grafana/docker-compose.yml`、部署脚本 | 服务组装、配置生成、部署与健康验收 |
-| `librenms+grafana/tests/` | Python/JavaScript 回归测试与脱敏样例 |
+| `cmd/monitor/` | 程序入口和命令行工具 |
+| `internal/` | 采集、身份、告警、通知、配置、存储和 HTTP 接口，每个目录一个领域 |
+| `web/` | React + TypeScript 页面，构建后嵌入程序 |
+| `deploy/v2/` | 安装、升级、退回脚本和 systemd、Prometheus、Exporter 配置 |
+| `fixtures/v2/` | 脱敏或合成样例；其中的 V1 对照结果由标签 `v2.2.5` 的 V1 代码生成，不再重新生成 |
 | `.github/workflows/` 与 `tools/ci/` | 分层自动验证与汇总门禁，具体触发规则见 [发布门禁](v2/RELEASE-GATES.md) |
 
-新增逻辑优先放入对应领域模块，入口只做编排。不要把业务逻辑堆进大屏入口或新增一套重复配置模型。
+新增逻辑优先放入对应领域模块，入口只做编排。不要新增一套重复配置模型。
 配置/API/持久化格式修改必须说明旧数据如何读取、何时写回、失败如何保留原数据；必要时提供迁移及恢复步骤。
 
 ## 代码约定
 
 - 编码 UTF-8、换行 LF、文件末尾换行，遵循 `.editorconfig` 和 `.gitattributes`。只格式化本次修改范围。
 - Python 使用 4 空格、函数/变量 `snake_case`、类 `PascalCase`、常量大写。新增公共边界写清输入输出类型；异常在能处理它的边界转换，保留安全的错误语义。
-- JavaScript 使用 2 空格、现有引号/分号和模块导出风格；优先 `const`，必要时 `let`，不引入无关框架或打包工具。DOM 渲染、数据模型、请求编排分离。
+- Go 由 `gofmt` 格式化。TypeScript 使用 2 空格、现有引号/分号风格；优先 `const`，不引入无关依赖。渲染、数据模型、请求编排分离。
 - Shell 遵循声明的解释器，不在 `sh` 脚本加入 Bash 专用语法。变量和路径必须正确引用；检查退出码、管道失败、超时与子进程清理；按脚本语义使用严格模式，不能仅靠 `set -e` 推断成功。
 - YAML/JSON 遵循现有结构；示例配置与运行配置分离。新增配置说明默认值、单位、范围、兼容 alias 及冲突策略。
 - 命名表达业务含义，注释解释原因、边界和不变量，不复述代码。避免大段重复逻辑、无关依赖及未使用的抽象。
@@ -47,14 +46,12 @@
 
 | 变更 | 最低针对性验证 |
 |---|---|
-| Python 逻辑 | `python -m pytest -q librenms+grafana/tests/test_<相关模块>.py`；修改文件语法检查 |
-| 控制台生命周期 | `node librenms+grafana/tests/test_bigscreen_auth_controller.js`、`test_bigscreen_config_editor.js`、`test_bigscreen_apply_recovery.js`（后两项同目录，均使用 node 执行） |
-| 前端其他模块 | 对应 `test_bigscreen_*.js`，修改 JS 使用 `node --check <文件>` |
-| 部署/Shell | 声明解释器的 `-n`、`shellcheck --severity=error <脚本>`、相关部署 Python 测试 |
-| Compose/配置 | 隔离测试目录使用 example 配置执行 `docker compose config --quiet`；禁止覆盖真实 `.env` 或 `event-config.yml` |
+| Go | `gofmt -l cmd internal deploy`、`go vet ./...`、`go test ./internal/<相关包>` |
+| 页面 | 在 `web/`：`npm run typecheck`、`npm run check:i18n`、`npx vite build`、相关 `npx playwright test e2e/<文件>` |
+| 部署/Shell | `shellcheck -x deploy/v2/*.sh`、`go test ./deploy/v2` |
 | 纯文档/编辑器规范 | diff 检查、相对链接存在性、命令/源码路径核对、规则冲突及敏感内容检查 |
 
-GitHub CI 按变更范围分层执行适用工作流，并由常驻汇总检查 `V1 CI Gate`、`V2 CI Gate`、`Phase 0 CI Gate` 判定全部适用任务通过（不再要求纯 V2 修改重复执行完整 V1 Python、Chromium 与 Phase 0 历史基准）；需要跨栈全量验证时可通过 `Full Compatibility Qualification` 手动触发完整 V1/V2/Phase 0 对等验收。V1 回归采用 Ubuntu、Python 3.13、Node 20，覆盖 pytest、Python/JS/Shell 语法、ShellCheck warning、Compose、Linux static smoke 和 dashboard JSON；开发依赖入口为 `librenms+grafana/requirements-dev.txt`，Python 全量为 `python -m pytest -q`。
+GitHub CI 按变更范围分层执行适用工作流，并由常驻汇总检查 `V2 CI Gate`、`Phase 0 CI Gate` 判定全部适用任务通过；需要全量验证时手动触发 `Full Compatibility Qualification`。
 已有 CI 保留；不得为了“变绿”删除断言或降低门槛。测试契约确已改变时先确认需求和行为，再更新过期断言。
 
 本地缺工具/版本不符：记录“未运行/非目标环境”，继续可做的验证和普通 push，随后核对 CI。
