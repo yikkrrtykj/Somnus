@@ -136,37 +136,29 @@ test("firewall and lines: the address is typed once, entries under the old one g
   expect([...listedSwitches(imported).keys()]).toEqual(["10.0.0.1", "10.0.0.31"]);
 });
 
-test("SNMP community: one for the switches, the firewall follows it until it gets its own", () => {
+test("SNMP community: one for all, unless the firewall was given its own in the whole body", () => {
   const word = { $secret: { value: "word" } };
   expect(communityState(imported, "switch")).toBe("env");
   expect(communityState(imported, "firewall")).toBe("same");
-  const one = clone(withCommunity(imported, "switch", "word"));
+  const one = clone(withCommunity(imported, "word"));
   // The environment named before stays as the fallback.
   expect(one.collection.credentials).toEqual({ "v1-snmp": { version: "2c", community_env: "X", community: word } });
   expect(one.collection.targets).toEqual((imported.collection as Any).targets);
   expect(communityState(one, "switch")).toBe("set");
   expect(communityState(one, "firewall")).toBe("same");
-  const two = clone(withCommunity(one, "firewall", "wall"));
-  expect(two.collection.credentials["v1-snmp-firewall"]).toEqual({ version: "2c", community: { $secret: { value: "wall" } } });
-  expect(two.collection.targets.map((t: Any) => t.credential)).toEqual(["v1-snmp", "v1-snmp", "v1-snmp-firewall"]);
-  expect(two.collection.discovery.credential).toBe("v1-snmp");
-  expect(communityState(two, "firewall")).toBe("set");
-  // Typed again: the same place.
-  expect(Object.keys(clone(withCommunity(two, "firewall", "new")).collection.credentials)).toEqual(["v1-snmp", "v1-snmp-firewall"]);
-  // Members without a shared address: what was typed is still the firewall's.
-  const members = withCommunity(setSwitches({ infra: { firewall: { name: "FW", vip: "", ha_mode: "active_standby", units: [{ name: "a", address: "10.0.0.2" }] } } }, "core", ["10.0.0.1"]), "firewall", "wall");
-  expect(communityState(members, "firewall")).toBe("set");
-  expect(communityState(members, "switch")).toBe("unset");
-  // A firewall first, with its own: no other community is asked for, and
-  // switches added later get theirs.
-  const wall = clone(withCommunity(setFirewallVIP({ infra: { firewall: { name: "FW", vip: "", ha_mode: "none", units: [] } } }, "10.0.0.254"), "firewall", "wall"));
-  expect(Object.keys(wall.collection.credentials)).toEqual(["v1-snmp-firewall"]);
-  const later = clone(setSwitches(wall, "core", ["10.0.0.1"]));
-  expect(later.collection.targets.map((t: Any) => t.credential)).toEqual(["v1-snmp-firewall", "v1-snmp"]);
-  expect(Object.keys(later.collection.credentials)).toEqual(["v1-snmp-firewall", "v1-snmp"]);
-  expect(communityState(later, "switch")).toBe("unset");
+  // One that the firewall has already keeps its place and value, whatever is
+  // typed for the switches.
+  const wall = { version: "2c", community: { $secret: { set: true } } };
+  const own = clone(one);
+  own.collection.credentials["v1-snmp-firewall"] = wall;
+  own.collection.targets = own.collection.targets.map((t: Any) => (t.kind === "firewall" ? { ...t, credential: "v1-snmp-firewall" } : t));
+  expect(communityState(own, "firewall")).toBe("set");
+  const again = clone(withCommunity(own, "other"));
+  expect(again.collection.credentials["v1-snmp-firewall"]).toEqual(wall);
+  expect(again.collection.credentials["v1-snmp"].community).toEqual({ $secret: { value: "other" } });
+  expect(again.collection.targets).toEqual(own.collection.targets);
   // Before any switch: the ones added later are read with it.
-  const first = clone(setSwitches(withCommunity({}, "switch", "word"), "core", ["10.0.0.1"]));
+  const first = clone(setSwitches(withCommunity({}, "word"), "core", ["10.0.0.1"]));
   expect(first.collection.targets[0].credential).toBe("v1-snmp");
   expect(first.collection.credentials).toEqual({ "v1-snmp": { version: "2c", community: word } });
   expect(communityState(setSwitches({}, "core", ["10.0.0.1"]), "switch")).toBe("unset");

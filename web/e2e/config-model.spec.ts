@@ -15,7 +15,7 @@ function onSite(): Obj {
   let b = setSwitches({}, "core", ["10.0.0.1"]);
   b = setSwitches(b, "stage", ["10.0.0.31-34"]);
   b = setServerRows(b, [{ name: "Recorder", address: "10.0.9.10" }]);
-  return setFirewall(setFirewallVIP(b, "10.0.0.254"), { name: "FW" });
+  return setFirewall(setFirewallVIP(b, "10.0.0.254"), { name: "FW", ha_mode: "none" });
 }
 
 test("an empty configuration has nothing wrong, and a filled one needs the community", () => {
@@ -142,6 +142,22 @@ test("a tunnel row carries its far end", () => {
   expect(tunnelRows(other)[0]?.peer).toBe("10.9.0.2");
   expect(JSON.stringify(other)).not.toContain("10.9.0.1");
   expect(JSON.stringify(setTunnelRows(b, []))).not.toContain("Studio");
+});
+
+test("a new event: a pair of firewalls and the APs are offered, and nothing filled in is no mistake", () => {
+  const fresh: Obj = { basics: { event_name: "New" }, integrations: { unifi: { enabled: true } } };
+  const bad = (b: Obj, secrets = {}) => problems(b, secrets).map((p) => `${p.page} ${p.id} ${p.text}`);
+  expect(bad(fresh)).toEqual([]);
+  // One box of either asks for the rest.
+  const vip = setFirewall(setFirewallVIP(fresh, "10.0.0.254"), {});
+  expect(getAt(vip, ["infra", "firewall", "ha_mode"])).toBe("active_standby");
+  expect(bad(vip)).toEqual(["wan unit.0.name empty", "wan unit.1.name empty", "wan unit.0.address empty", "wan unit.1.address empty"]);
+  // One firewall alone.
+  expect(bad(setFirewall(setFirewallVIP(fresh, "10.0.0.254"), { ha_mode: "none" }))).toEqual([]);
+  // Emptied again: no firewall.
+  expect(getAt(setFirewall(setFirewallVIP(vip, ""), {}), ["infra", "firewall"])).toBeUndefined();
+  expect(bad(setAt(fresh, ["integrations", "unifi", "url"], "https://10.0.0.5") as Obj)).toEqual(["wireless unifi.username empty", "wireless unifi.password empty"]);
+  expect(bad(fresh, { unifi: "word" })).toEqual(["wireless unifi.url url", "wireless unifi.username empty"]);
 });
 
 test("the layout is written to the screen and to the seats", () => {

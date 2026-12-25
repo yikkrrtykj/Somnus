@@ -93,6 +93,13 @@ type UniFi struct {
 	VerifyTLS bool     `json:"verify_tls,omitempty"`
 }
 
+// Filled reports a controller that is switched on and has something filled
+// in. A new event has it on with nothing filled in, which reads no
+// controller and is no mistake; one box alone is one.
+func (u UniFi) Filled() bool {
+	return u.Enabled && (u.URL != "" || u.Username != "" || len(u.Password) > 0)
+}
+
 // Notification is the Workspace's Feishu channel and alert rules (V2.0-E
 // E3). Webhook (bot token or an allowed https URL) and SignSecret are
 // secrets ({"$secret": ...}). Alerts are evaluated and recorded whether or
@@ -207,13 +214,15 @@ var Sections = []string{"basics", "collection", "infra", "monitor", "remote_ob",
 
 // Default is the configuration of a new (not imported) Workspace: Remote
 // OB and Business VLAN off, no managed runtime sections, AP target
-// publication off (it lives in infra.wireless and defaults false).
+// publication off (it lives in infra.wireless and defaults false). The APs
+// are watched as soon as their controller is filled in.
 func Default() Aggregate {
 	return Aggregate{
 		SchemaVersion: SchemaVersion,
 		RemoteOB:      Module{Enabled: false, Mappings: []Mapping{}, Source: "v2-default"},
 		BusinessVLAN:  Module{Enabled: false, Mappings: []Mapping{}, Source: "v2-default"},
 		Bigscreen:     Bigscreen{StageGroups: [][]int{}, Language: "zh-CN"},
+		Integrations:  Integrations{UniFi: UniFi{Enabled: true}},
 	}
 }
 

@@ -229,8 +229,9 @@ export function setSwitches(body: Obj, role: SwitchRole, typed: string[]): Obj {
 
 const FIREWALL_CREDENTIAL = "v1-snmp-firewall";
 
-// The credential the switches (or the firewall) are read with. The switches
-// have one; the firewall follows it until it gets its own.
+// The credential the switches (or the firewall) are read with. The firewall
+// follows the switches unless it was given its own, which is done in the
+// whole body (or by an earlier version, whose page had a box for it).
 export function snmpCredential(body: Obj, of: "switch" | "firewall"): string {
   const { collection, targets } = parts(body);
   const used = (firewall: boolean) => str(targets.find((t) => (t.kind === "firewall") === firewall && str(t.credential))?.credential);
@@ -251,21 +252,15 @@ export function communityState(body: Obj, of: "switch" | "firewall"): "set" | "e
   return str(c.community_file) || (str(c.community_env) && c.community_env !== DEFAULT_CREDENTIAL_ENV) ? "env" : "unset";
 }
 
-// withCommunity puts a typed community into the body that is saved. The
-// environment or file named before stays as it is; the typed one goes first.
-export function withCommunity(body: Obj, of: "switch" | "firewall", value: string): Obj {
+// withCommunity puts the typed community of the switches into the body that
+// is saved. The environment or file named before stays as it is; the typed
+// one goes first.
+export function withCommunity(body: Obj, value: string): Obj {
   const old = obj(body.collection);
-  const own = of === "firewall" && snmpCredential(body, of) === snmpCredential(body, "switch");
-  const name = own ? FIREWALL_CREDENTIAL : snmpCredential(body, of);
+  const name = snmpCredential(body, "switch");
   const credentials = obj(old.credentials);
   const before = isObj(credentials[name]) ? credentials[name] : { version: "2c" };
-  const targets = list(old.targets).map((t) => (own && t.kind === "firewall" ? { ...t, credential: name } : t));
-  const next: Obj = { ...old, allowed_cidrs: old.allowed_cidrs ?? [], targets, credentials: { ...credentials, [name]: { ...before, community: { $secret: { value } } } } };
-  // The one the firewall leaves behind, never filled in and used by nothing
-  // else, would keep asking for a community nobody needs.
-  const left = obj(credentials[DEFAULT_CREDENTIAL]);
-  if (own && !left.community && left.community_env === DEFAULT_CREDENTIAL_ENV && !targets.some((t) => t.credential === DEFAULT_CREDENTIAL) && str(obj(old.discovery).credential) !== DEFAULT_CREDENTIAL)
-    delete (next.credentials as Obj)[DEFAULT_CREDENTIAL];
+  const next: Obj = { ...old, allowed_cidrs: old.allowed_cidrs ?? [], targets: list(old.targets), credentials: { ...credentials, [name]: { ...before, community: { $secret: { value } } } } };
   return { ...withSections(body), collection: next };
 }
 
@@ -464,7 +459,7 @@ export function foundLines(body: Obj, found: Found[], on: Map<string, string | u
   const isp = obj(infra.isp);
   const fw = obj(infra.firewall);
   if (!str(fw.vip) || isp.auto_discovery === false) return [];
-  const own = new Set([str(fw.vip), ...list(fw.units).map((u) => str(u.address))]);
+  const own = new Set(firewallAddresses(body));
   const typed = strings(isp.wan_keywords).map((k) => k.trim().toLowerCase()).filter(Boolean);
   const keywords = typed.length ? typed : WAN_KEYWORDS;
   const low = (v: unknown) => str(v).trim().toLowerCase();

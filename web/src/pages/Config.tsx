@@ -12,7 +12,7 @@ import { domainView, useLive } from "@/live/live";
 import { fmtStampDateTime } from "@/proto/format";
 import { setParam, useHashRoute } from "@/proto/time";
 import { EXTRA, MAIN, changes, hasSecrets, overridden, pageOf, pageOfCheck, problems, secretAgain, stopped, withSecrets, type Change, type ConfigPageId, type SecretId, type Secrets, type Watched, type Words } from "./configModel";
-import { HistoryPage, JsonPage, LimitsPage, SpeedPage, TERMINAL, WorkspacesPage, useLifecycle, useOpError, type Operation, type Revision } from "./configMore";
+import { HistoryPage, JsonPage, LimitsPage, SeatsPage, SpeedPage, TERMINAL, WorkspacesPage, useLifecycle, useOpError, type Operation, type Revision } from "./configMore";
 import { EventPage, FeishuPage, SwitchPage, WanPage, WirelessPage } from "./configPages";
 import { withSections } from "./devices";
 import { FormContext, button, type Discovery, type Form } from "./form";
@@ -455,6 +455,7 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
                 {page === "switches" ? <SwitchPage /> : null}
                 {page === "wireless" ? <WirelessPage /> : null}
                 {page === "feishu" ? <FeishuPage /> : null}
+                {page === "seats" ? <SeatsPage /> : null}
                 {page === "limits" ? <LimitsPage /> : null}
                 {page === "speed" ? <SpeedPage /> : null}
                 {page === "json" ? <JsonPage onBad={setJsonBad} /> : null}

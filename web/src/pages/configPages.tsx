@@ -15,7 +15,7 @@ import { domainView, useLive, useNow } from "@/live/live";
 import { mergeTeamNames, parseTeamNames } from "@/live/teamNames";
 import { TimeProvider } from "@/proto/time";
 import { TournamentScreen } from "@/proto/views/Bigscreen";
-import { cores, followCore, linesWithoutBandwidth, secretSet, setFirewall, setStage, setTunnelRows, setVLANs, stageOf, tunnelRows, withPlayers } from "./configModel";
+import { NEW_UNITS, cores, followCore, linesWithoutBandwidth, secretSet, setFirewall, setStage, setTunnelRows, setVLANs, stageOf, tunnelRows, withPlayers } from "./configModel";
 import { WAN_KEYWORDS, communityState, follow, foundLines, hideFound, isAddress, lineRows, listedSwitches, moreFirewalls, serverRows, setFirewallVIP, setLineRows, setLineSearch, setMoreFirewalls, setServerRows, setSwitches, span, splitAddresses, switchEntries, type SwitchRole } from "./devices";
 import { CATEGORIES, categoriesOn } from "./feishu";
 import { Bad, Box, Check, CheckAt, Field, Fold, ListAt, Pick, PickAt, Row, Rows, Sec, SecretBox, TextAt, button, useForm } from "./form";
@@ -95,13 +95,6 @@ export function EventPage() {
             <TextAt id="grace" path={["monitor", "players", "offline_grace_seconds"]} label={t("config.field.grace")} w="sm:w-40" half range={[0, 3600]} placeholder={"300"} />
           </Row>
         ) : null}
-        <Fold title={t("config.seatsFold")} open={words(getAt(body, ["monitor", "players", "static"])).length > 0} testId="cfg-seats-fold">
-          <Row>
-            <ListAt id="seats" path={["monitor", "players", "static"]} label={t("config.seatsLabel")} w="sm:w-72" lines={6} placeholder={"1-1=10.0.1.11\n1-2=10.0.1.12"} />
-            <ListAt id="wired_cidrs" path={["monitor", "players", "wired_cidrs"]} label={t("config.field.wired_cidrs")} w="sm:w-56" placeholder={"10.0.1.0/24"} />
-            <ListAt id="wireless_cidrs" path={["monitor", "players", "wireless_cidrs"]} label={t("config.field.wireless_cidrs")} w="sm:w-56" placeholder={"10.0.2.0/24"} />
-          </Row>
-        </Fold>
       </Sec>
       {stage.layout ? <StagePreview /> : null}
     </>
@@ -262,16 +255,15 @@ function StagePreview() {
 
 // ---- WAN and firewall ------------------------------------------------------
 
-// The firewall is read with the community of the switches until it has its
-// own.
-function Community({ id, of }: { id: string; of: "switch" | "firewall" }) {
+// The firewall is read with the community of the switches; one of its own is
+// set in the whole body.
+function Community({ id }: { id: string }) {
   const { t } = useTranslation();
   const { body, secrets, setSecret } = useForm();
-  const state = communityState(body, of);
-  const name = of === "switch" ? "snmp" : "snmpFirewall";
+  const state = communityState(body, "switch");
   return (
     <>
-      <Box id={id} type="password" value={secrets[name] ?? ""} placeholder={state === "set" ? t("config.keep") : state === "same" ? t("config.communitySame") : undefined} onChange={(v) => setSecret(name, v)} />
+      <Box id={id} type="password" value={secrets.snmp ?? ""} placeholder={state === "set" ? t("config.keep") : undefined} onChange={(v) => setSecret("snmp", v)} />
       {state === "env" ? <span className="block pt-1 text-xs text-slate-400">{t("config.communityEnv")}</span> : null}
     </>
   );
@@ -323,8 +315,12 @@ export function WanPage() {
   const fw = getAt(body, ["infra", "firewall"]);
   const f: Obj = isObj(fw) ? fw : {};
   const vip = str(f.vip);
-  const units = arr(f.units);
-  const mode = str(f.ha_mode) || "none";
+  // A new firewall is a pair; what is chosen before anything is filled in is
+  // kept here, since an empty firewall is none.
+  const [picked, setPicked] = useState("active_standby");
+  const mode = isObj(fw) ? str(f.ha_mode) || "none" : picked;
+  const units = isObj(fw) ? arr(f.units) : mode === "none" ? [] : NEW_UNITS;
+  const as = isObj(fw) ? {} : { ha_mode: mode };
   // The entries that a V1 import writes for a firewall or line follow it.
   const change = (next: Obj) => set(follow(body, next));
   const lines = lineRows(body);
@@ -364,29 +360,34 @@ export function WanPage() {
       <Sec title={t("config.sec.firewall")} testId="cfg-sec-firewall">
         <Row>
           <Field id="fw.name" label={t("config.field.name")}>
-            <Box id="fw.name" value={str(f.name)} onChange={(v) => change(setFirewall(body, { name: v }))} />
+            <Box id="fw.name" value={str(f.name)} onChange={(v) => change(setFirewall(body, { ...as, name: v }))} />
           </Field>
           <Field id="fw.vip" label={t("config.fwAddress")}>
-            <Box id="fw.vip" value={vip} onChange={(v) => set(setFirewall(setFirewallVIP(body, v.trim()), {}))} />
+            <Box id="fw.vip" value={vip} onChange={(v) => set(setFirewall(setFirewallVIP(body, v.trim()), as))} />
           </Field>
           <Field id="fw.mode" label={t("config.field.haMode")} w="sm:w-32" half>
             <Pick
               id="fw.mode"
               value={mode}
-              onChange={(v) => change(setFirewall(body, { ha_mode: v, units: v !== "none" && !units.length ? [{ name: "", address: "" }, { name: "", address: "" }] : units }))}
+              onChange={(v) => {
+                setPicked(v);
+                if (isObj(fw)) change(setFirewall(body, { ha_mode: v }));
+              }}
               options={(["none", "active_standby", "active_active"] as const).map((k) => [k, t(`config.haMode.${k}`)])}
             />
           </Field>
-          <Field id="fw.community" label={t("config.sec.community")} w="sm:w-52">
-            <Community id="fw.community" of="firewall" />
-          </Field>
         </Row>
+        {communityState(body, "firewall") !== "same" ? (
+          <p className="text-xs text-slate-400" data-testid="cfg-fw-community">
+            {t("config.communityOwn")}
+          </p>
+        ) : null}
         {mode !== "none" || units.length ? (
           <div id="f-units">
             <Rows
               id="unit"
               rows={units}
-              onChange={(rows) => change(setFirewall(body, { units: rows }))}
+              onChange={(rows) => change(setFirewall(body, { ...as, units: rows }))}
               columns={[
                 { key: "name", label: t("config.field.unit"), w: "sm:w-44", placeholder: "FW-A" },
                 { key: "address", label: t("config.field.unitAddress"), w: "sm:w-44" },
@@ -605,7 +606,7 @@ export function SwitchPage() {
     <>
       <Sec title={t("config.sec.community")} testId="cfg-sec-community">
         <div id="f-snmp" className="sm:w-56">
-          <Community id="snmp" of="switch" />
+          <Community id="snmp" />
           <Bad id="snmp" />
         </div>
       </Sec>
@@ -855,7 +856,7 @@ export function WirelessPage() {
   const snapshot = domainView<InfraView>(live, "infra", now).body?.snapshot;
   const aps = useMemo(() => (domainView<PingView>(live, "ping", now).body?.targets ?? []).filter((x) => x.group === AP_GROUP), [live, now]);
   const [all, setAll] = useState(false);
-  const on = getAt(applied, [...at, "enabled"]) === true;
+  const on = getAt(applied, [...at, "enabled"]) === true && str(getAt(applied, [...at, "url"])) !== "";
   const wireless = snapshot?.wireless;
   const error = wireless?.controller.error;
   const left = wireless?.targets?.left ?? [];
@@ -895,7 +896,7 @@ export function WirelessPage() {
           <ErrorText error={test.error} />
         </div>
       </Sec>
-      {u.enabled === true && !on ? (
+      {u.enabled === true && str(u.url) && !on ? (
         <Sec title={t("config.apsTitle")} testId="cfg-sec-aps">
           <p className="text-sm text-slate-300" data-testid="cfg-aps-unsaved">
             {t("config.apsUnsaved")}
