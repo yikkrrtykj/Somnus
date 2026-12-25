@@ -7,7 +7,6 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 // the context to LIVE.
 
 export const WINDOWS = [300, 900, 1800, 3600, 21600, 86400] as const;
-export type Window = (typeof WINDOWS)[number];
 
 export type Range = { mode: "live"; window: number } | { mode: "history"; from: number; to: number };
 
@@ -43,10 +42,6 @@ export function parseRange(s: string | null): Range | null {
   const h = /^(\d+)-(\d+)$/.exec(s);
   if (h && Number(h[1]) < Number(h[2])) return { mode: "history", from: Number(h[1]), to: Number(h[2]) };
   return null;
-}
-
-export function formatRange(r: Range): string {
-  return r.mode === "live" ? `live:${r.window}` : `${Math.floor(r.from)}-${Math.floor(r.to)}`;
 }
 
 export function TimeProvider({ children, locked = false, initial }: { children: ReactNode; locked?: boolean; initial?: Range | null }) {

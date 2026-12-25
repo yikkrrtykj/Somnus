@@ -46,7 +46,13 @@ func (a *App) applyMonitorFile(ctx context.Context) {
 		}
 	}()
 	active := a.workspaceActive()
-	a.ownMonitor(ctx, cfgs, active)
+	own(ctx, a, "monitor", cfgs, active, func(c ping.Config) (string, []string) {
+		var out []string
+		for _, t := range c.Targets {
+			out = append(out, t.Address)
+		}
+		return c.WorkspaceID, out
+	})
 	a.last.foundPing = foundOnly
 	var keep []ping.Config
 	pcfgs := map[string]players.Config{}

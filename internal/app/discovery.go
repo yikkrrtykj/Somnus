@@ -140,39 +140,24 @@ func (o ownedDevices) add(ws, addr string) {
 	o[x][ws] = true
 }
 
-// ownInfra and ownMonitor tell the finder which devices the active
-// Workspaces list by hand, before the found ones are added: one device in
-// the plans of two Workspaces is a conflict that stops both.
-func (a *App) ownInfra(ctx context.Context, list []infra.Config, active collect.WorkspaceChecker) {
+// own tells the finder which devices the active Workspaces list by hand,
+// before the found ones are added: one device in the plans of two
+// Workspaces is a conflict that stops both.
+func own[C any](ctx context.Context, a *App, plan string, list []C, active collect.WorkspaceChecker, listed func(C) (ws string, addresses []string)) {
 	if a.Finder == nil {
 		return
 	}
-	own := ownedDevices{}
+	o := ownedDevices{}
 	for _, c := range list {
-		if ok, err := active(ctx, c.WorkspaceID); !ok && err == nil {
+		ws, addresses := listed(c)
+		if ok, err := active(ctx, ws); !ok && err == nil {
 			continue
 		}
-		for _, g := range c.Gateways {
-			own.add(c.WorkspaceID, g.Address)
+		for _, x := range addresses {
+			o.add(ws, x)
 		}
 	}
-	a.Finder.Own("infra", own)
-}
-
-func (a *App) ownMonitor(ctx context.Context, list []ping.Config, active collect.WorkspaceChecker) {
-	if a.Finder == nil {
-		return
-	}
-	own := ownedDevices{}
-	for _, c := range list {
-		if ok, err := active(ctx, c.WorkspaceID); !ok && err == nil {
-			continue
-		}
-		for _, t := range c.Targets {
-			own.add(c.WorkspaceID, t.Address)
-		}
-	}
-	a.Finder.Own("monitor", own)
+	a.Finder.Own(plan, o)
 }
 
 func foundName(x discover.Found) string {

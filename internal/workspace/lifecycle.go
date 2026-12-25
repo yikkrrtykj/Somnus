@@ -343,6 +343,26 @@ type MetaUpdate struct {
 	Metadata           map[string]string `json:"metadata,omitempty"`
 }
 
+// checkMeta checks a description and metadata, and encodes the metadata
+// (nil without any).
+func checkMeta(description string, metadata map[string]string) ([]byte, error) {
+	if len(description) > 1024 {
+		return nil, apperr.New(apperr.CodeBadRequest, "description must be at most 1024 bytes")
+	}
+	if metadata == nil {
+		return nil, nil
+	}
+	if len(metadata) > 32 {
+		return nil, apperr.New(apperr.CodeBadRequest, "at most 32 metadata keys")
+	}
+	for k, v := range metadata {
+		if k == "" || len(k) > 64 || len(v) > 256 {
+			return nil, apperr.New(apperr.CodeBadRequest, "metadata keys are 1-64 bytes and values at most 256 bytes")
+		}
+	}
+	return json.Marshal(metadata)
+}
+
 // UpdateMeta applies a MetaUpdate in one write transaction. Deleted
 // Workspaces cannot be edited.
 func (s *Service) UpdateMeta(ctx context.Context, g Guard, ws string, req MetaUpdate, now time.Time) (Lifecycle, error) {
@@ -353,23 +373,16 @@ func (s *Service) UpdateMeta(ctx context.Context, g Guard, ws string, req MetaUp
 		}
 		req.Name = &n
 	}
-	if req.Description != nil && len(*req.Description) > 1024 {
-		return Lifecycle{}, apperr.New(apperr.CodeBadRequest, "description must be at most 1024 bytes")
+	var desc string
+	if req.Description != nil {
+		desc = *req.Description
 	}
-	var meta []byte
-	if req.Metadata != nil {
-		if len(req.Metadata) > 32 {
-			return Lifecycle{}, apperr.New(apperr.CodeBadRequest, "at most 32 metadata keys")
-		}
-		for k, v := range req.Metadata {
-			if k == "" || len(k) > 64 || len(v) > 256 {
-				return Lifecycle{}, apperr.New(apperr.CodeBadRequest, "metadata keys are 1-64 bytes and values at most 256 bytes")
-			}
-		}
-		meta, _ = json.Marshal(req.Metadata)
+	meta, err := checkMeta(desc, req.Metadata)
+	if err != nil {
+		return Lifecycle{}, err
 	}
 	var out Lifecycle
-	err := s.store.Write(ctx, func(tx *sql.Tx) error {
+	err = s.store.Write(ctx, func(tx *sql.Tx) error {
 		if err := g.Authorize(ctx, tx, ws); err != nil {
 			return err
 		}
@@ -450,24 +463,16 @@ func (s *Service) CreateDisabled(ctx context.Context, g Guard, req CreateRequest
 	if req.Source == "" {
 		req.Source = "api"
 	}
-	if len(req.Description) > 1024 {
-		return Workspace{}, apperr.New(apperr.CodeBadRequest, "description must be at most 1024 bytes")
+	meta, err := checkMeta(req.Description, req.Metadata)
+	if err != nil {
+		return Workspace{}, err
 	}
-	meta := []byte("{}")
-	if req.Metadata != nil {
-		if len(req.Metadata) > 32 {
-			return Workspace{}, apperr.New(apperr.CodeBadRequest, "at most 32 metadata keys")
-		}
-		for k, v := range req.Metadata {
-			if k == "" || len(k) > 64 || len(v) > 256 {
-				return Workspace{}, apperr.New(apperr.CodeBadRequest, "metadata keys are 1-64 bytes and values at most 256 bytes")
-			}
-		}
-		meta, _ = json.Marshal(req.Metadata)
+	if req.Metadata == nil {
+		meta = []byte("{}")
 	}
 	s.hooks.mu.Lock()
 	defer s.hooks.mu.Unlock()
-	err := s.store.Write(ctx, func(tx *sql.Tx) error {
+	err = s.store.Write(ctx, func(tx *sql.Tx) error {
 		if err := g.Authorize(ctx, tx, ""); err != nil {
 			return err
 		}

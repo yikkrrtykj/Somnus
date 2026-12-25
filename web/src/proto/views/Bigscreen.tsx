@@ -7,7 +7,7 @@ import { fmtBps, fmtMs, fmtPct } from "../format";
 import { Maximize } from "lucide-react";
 import { stateText } from "../ui";
 import type { State } from "@/live/state";
-import { LAYOUTS, findLayout, rowsFor as rowsForLayout, teamName, withTeamSize, type Layout } from "@/live/layouts";
+import { findLayout, rowsFor as rowsForLayout, teamName, withTeamSize } from "@/live/layouts";
 import { domainView, useLive, useNow, type DataStatus } from "@/live/live";
 import { ONLINE_STATUSES, countHealth, sameSlots, seatHealth, statusOf, useEventTrend, useStage, useTrend, type EventTrendSeries, type ProjectionSeat, type SeatHealth, type TournamentProjection, type TrendSeat } from "@/live/tournament";
 import { LATENCY_BAD_MS, LATENCY_WARN_MS, PLAYER_TREND_MAX_MS, grid, meanOf, trendStep } from "@/live/trendAxis";
@@ -22,10 +22,6 @@ import { LATENCY_BAD_MS, LATENCY_WARN_MS, PLAYER_TREND_MAX_MS, grid, meanOf, tre
 // healthy. D-R04: the big screen shows no address and links nowhere.
 
 export { rowsForLayout as rowsFor };
-
-export function layoutById(id: string | null | undefined): Layout {
-  return findLayout(id) ?? (LAYOUTS[2] as Layout);
-}
 
 // Series colours of the seats of one team (UI-R2-A: series colours are
 // never state colours; state is the reading's colour and word).

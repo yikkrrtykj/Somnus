@@ -14,14 +14,6 @@ export const PLAYER_TREND_MAX_MS = 10;
 export const LATENCY_WARN_MS = 40;
 export const LATENCY_BAD_MS = 80;
 
-// The p-th percentile (0..1) of the finite values; null without any.
-export function percentile(values: readonly (number | null)[], p: number): number | null {
-  const xs = values.filter((v): v is number => v !== null && Number.isFinite(v)).sort((a, b) => a - b);
-  if (!xs.length) return null;
-  const i = Math.min(xs.length - 1, Math.max(0, Math.ceil(p * xs.length) - 1));
-  return xs[i] ?? null;
-}
-
 // The mean of the measured values (null without any): failed probes have
 // no RTT and never count as 0 ms.
 export function meanOf(values: readonly (number | null)[]): number | null {
