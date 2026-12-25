@@ -8,19 +8,21 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq iperf3 jq >/dev/null
       - shell: bash
         run: |
           # One stream for 3 seconds each way, one server at a time: enough to
           # know it answers.
+          set +e +o pipefail
+          iperf3 --version | head -1
           while read -r where host from to; do
             for dir in up down; do
               r="no answer"
               for p in $(seq "$from" "$to" | head -4); do
                 [ $dir = up ] && f="" || f="-R"
-                out=$(timeout 15 iperf3 -4 -J -c "$host" -p "$p" -t 3 -P 1 --connect-timeout 4000 $f 2>/dev/null)
+                out=$(timeout 15 iperf3 -4 -J -c "$host" -p "$p" -t 3 -P 1 --connect-timeout 4000 $f 2>/dev/null </dev/null)
                 e=$(jq -r '.error // empty' <<<"$out" 2>/dev/null | head -1 | cut -c1-90)
                 b=$(jq -r '.end.sum_received.bits_per_second // 0 | ./1e6 | floor' <<<"$out" 2>/dev/null)
                 if [ -z "$e" ] && [ -n "$b" ] && [ "$b" -gt 0 ]; then r="ok port=$p ${b}Mbps"; break; fi
