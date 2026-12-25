@@ -157,6 +157,35 @@ test("top bar: the open alerts, on a laptop and a phone", async ({ browser }) =>
   await m.ctx.close();
 });
 
+// The red of the open alerts reaches past the count, however long it is.
+for (const [lang, word] of [["zh-CN", "告警"], ["en-US", "Alerts"]] as const)
+  test(`top bar: the red of the open alerts holds the count (${lang})`, async ({ browser }) => {
+    const { ctx, page } = await open(browser, "1080p", lang);
+    for (const [n, told] of [[1, "1"], [2, "2"], [50, "50+"]] as const) {
+      await page.unroute("**/workspaces/*/alerts?*");
+      await page.route("**/workspaces/*/alerts?*", (r) =>
+        r.fulfill({ json: { data: { events: Array.from({ length: n }, (_, i) => ({ id: `e${i}`, key: `k${i}`, category: "infra", subject: "sw", detail: {}, problem_since: new Date().toISOString(), opened_at: new Date().toISOString(), resolved_at: null, resolution: null, acked_at: null, delivery: "" })) } } }),
+      );
+      await page.goto("/#/ping");
+      await page.reload();
+      const button = page.getByTestId("top-alerts");
+      await expect(button).toHaveText(`${word}${told}`);
+      const m = await button.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const text = document.createRange();
+        text.selectNodeContents(el);
+        const parts = [...text.getClientRects()];
+        const css = getComputedStyle(el);
+        return { left: Math.min(...parts.map((r) => r.left)) - box.left, right: box.right - Math.max(...parts.map((r) => r.right)), top: Math.min(...parts.map((r) => r.top)) - box.top, bottom: box.bottom - Math.max(...parts.map((r) => r.bottom)), width: box.width, red: css.backgroundColor };
+      });
+      console.log(`alerts ${lang} ${told}: ${JSON.stringify(m)}`);
+      expect(m.red).not.toBe("rgba(0, 0, 0, 0)");
+      for (const side of [m.left, m.right]) expect(side, `${told}: ${JSON.stringify(m)}`).toBeGreaterThanOrEqual(6);
+      for (const side of [m.top, m.bottom]) expect(side, `${told}: ${JSON.stringify(m)}`).toBeGreaterThanOrEqual(2);
+    }
+    await ctx.close();
+  });
+
 test("Infra on real data: configured lines without a traffic source are unknown (never zero), device Ping from the runtime, HA and gateways", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
   await page.goto("/#/diag?tool=infra");
