@@ -435,9 +435,6 @@ func (s *Store) Close() error {
 // Path returns the database file path.
 func (s *Store) Path() string { return s.path }
 
-// ReadOnly reports whether writes are disabled because the schema is too new.
-func (s *Store) ReadOnly() bool { return s.readOnly }
-
 // Reader returns the query_only pool for read repositories.
 func (s *Store) Reader() *sql.DB { return s.reader }
 
@@ -543,31 +540,6 @@ func classify(op string, err error) error {
 		return apperr.Wrap(apperr.CodeUnavailable, "database operation cancelled or timed out", err)
 	}
 	return fmt.Errorf("%s: %w", op, err)
-}
-
-// CheckpointResult reports PRAGMA wal_checkpoint output.
-type CheckpointResult struct {
-	Busy         bool
-	LogFrames    int
-	Checkpointed int
-}
-
-// Checkpoint runs a WAL checkpoint in mode PASSIVE, FULL, RESTART or TRUNCATE.
-func (s *Store) Checkpoint(ctx context.Context, mode string) (CheckpointResult, error) {
-	switch mode {
-	case "PASSIVE", "FULL", "RESTART", "TRUNCATE":
-	default:
-		return CheckpointResult{}, fmt.Errorf("invalid checkpoint mode %q", mode)
-	}
-	if s.writer == nil {
-		return CheckpointResult{}, apperr.New(apperr.CodeSchemaTooNew, "checkpoint disabled on a read-only database")
-	}
-	var busy, log, done int
-	err := s.writer.QueryRowContext(ctx, "PRAGMA wal_checkpoint("+mode+")").Scan(&busy, &log, &done)
-	if err != nil {
-		return CheckpointResult{}, classify("checkpoint", err)
-	}
-	return CheckpointResult{Busy: busy != 0, LogFrames: log, Checkpointed: done}, nil
 }
 
 // Stats is the storage self-observation used by System Health.

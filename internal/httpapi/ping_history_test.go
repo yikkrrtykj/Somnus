@@ -165,8 +165,16 @@ func TestB3PingHTTPPostQueryRevalidationJSONAndCSV(t *testing.T) {
 	setWS("active")
 
 	// 3. Mid-query session/role revocation -> 403 for BOTH JSON and CSV.
-	vPing := data(viewer.do("GET", "/api/v2/workspaces/demo/ping", nil, 200))
-	vKey := vPing["targets"].([]any)[0].(map[string]any)["key"].(string)
+	pv, _ := rt.Get("demo")
+	var vPing struct {
+		Targets []struct {
+			Key string `json:"key"`
+		} `json:"targets"`
+	}
+	if err := json.Unmarshal(pv.Body(false), &vPing); err != nil {
+		t.Fatal(err)
+	}
+	vKey := vPing.Targets[0].Key
 	viewerURL := "/api/v2/workspaces/demo/ping/history?target=" + url.QueryEscape(vKey) + "&range=1h"
 	viewerCSV := "/api/v2/workspaces/demo/ping/history.csv?target=" + url.QueryEscape(vKey) + "&range=1h"
 	var uid string
@@ -235,9 +243,10 @@ func TestB3CustomPolicyCrossWSB0HolderRejected(t *testing.T) {
 	}, 409, "X-CSRF-Token", oper.csrf)
 }
 
-// B3-R06 HTTP: change-log redaction for principals without identity-value
-// read, and per-route HTTP metrics including the unmatched 404 fallback.
-func TestB3R06TopologyChangesRedactionAndHTTPStats(t *testing.T) {
+// B3-R06 HTTP: redaction of a topology node for principals without
+// identity-value read, and per-route HTTP metrics including the unmatched
+// 404 fallback.
+func TestB3R06TopologyRedactionAndHTTPStats(t *testing.T) {
 	e := setup(t)
 	nowS := timefmt.Format(time.Now().UTC().Add(-time.Minute))
 	if err := e.store.Write(ctx, func(tx *sql.Tx) error {
@@ -251,7 +260,7 @@ func TestB3R06TopologyChangesRedactionAndHTTPStats(t *testing.T) {
 	rt := &topology.Runtime{Store: e.store, Recorder: rec}
 	rt.Apply(map[string]topology.Config{"demo": {Enabled: true, RefreshSeconds: 15}})
 	api := httpapi.New(httpapi.Deps{Store: e.store, Auth: e.auth, Workspaces: workspace.New(e.store), Inventory: e.inv, Snapshots: e.hub,
-		Topology: rt, TopologyLog: rec, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Topology: rt, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Ready: func(context.Context) map[string]string { return map[string]string{"storage": "ok"} }})
 	srv := httptest.NewServer(api.Handler())
 	defer srv.Close()
@@ -261,13 +270,13 @@ func TestB3R06TopologyChangesRedactionAndHTTPStats(t *testing.T) {
 	if err := rt.RefreshOne(context.Background(), "demo"); err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := json.Marshal(data(oper.do("GET", "/api/v2/workspaces/demo/topology/changes?after_seq=0", nil, 200)))
+	raw, _ := json.Marshal(data(oper.do("GET", "/api/v2/workspaces/demo/topology/nodes/r06-core", nil, 200)))
 	if !strings.Contains(string(raw), "aa:bb:cc:dd:ee:60") {
-		t.Fatalf("operator change log lacks identity value: %s", raw)
+		t.Fatalf("operator node lacks identity value: %s", raw)
 	}
-	raw, _ = json.Marshal(data(viewer.do("GET", "/api/v2/workspaces/demo/topology/changes?after_seq=0", nil, 200)))
+	raw, _ = json.Marshal(data(viewer.do("GET", "/api/v2/workspaces/demo/topology/nodes/r06-core", nil, 200)))
 	if strings.Contains(string(raw), "aa:bb:cc:dd:ee:60") {
-		t.Fatalf("viewer change log leaks identity value: %s", raw)
+		t.Fatalf("viewer node leaks identity value: %s", raw)
 	}
 	resp, err := http.Get(srv.URL + "/api/v2/does-not-exist-xyz")
 	if err != nil {
@@ -284,7 +293,7 @@ func TestB3R06TopologyChangesRedactionAndHTTPStats(t *testing.T) {
 	if st.Unmatched404 < 1 || st.Requests < 3 || st.Status4xx < 1 {
 		t.Fatalf("stats: %+v", st)
 	}
-	if r, ok := st.Routes["GET /api/v2/workspaces/{ws}/topology/changes"]; !ok || r.Status2xx < 2 {
-		t.Fatalf("changes route stats: %+v ok=%v", r, ok)
+	if r, ok := st.Routes["GET /api/v2/workspaces/{ws}/topology/nodes/{id}"]; !ok || r.Status2xx < 2 {
+		t.Fatalf("node route stats: %+v ok=%v", r, ok)
 	}
 }

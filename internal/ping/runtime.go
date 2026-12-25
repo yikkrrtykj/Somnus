@@ -160,34 +160,6 @@ func (v *View) AttributionDigest(key string) string {
 	return v.attribDigests[key]
 }
 
-// TargetBody returns one target with its trend, serialised for the
-// reader (a redacted reader addresses it by its redacted key).
-func (v *View) TargetBody(key string, identityValues bool) (json.RawMessage, bool) {
-	i, ok := v.byKey[key]
-	if !identityValues {
-		i, ok = v.redKeys[key]
-	}
-	if !ok {
-		return nil, false
-	}
-	t := v.Targets[i]
-	body, err := json.Marshal(struct {
-		Result
-		Trend      []Point `json:"trend"`
-		ComputedAt string  `json:"computed_at"`
-		ValidUntil string  `json:"valid_until"`
-	}{t, t.Trend, v.ComputedAt, v.ValidUntil})
-	if err != nil {
-		return nil, false
-	}
-	if !identityValues {
-		if body, err = infra.Redact(body, v.redactKey); err != nil {
-			return nil, false
-		}
-	}
-	return body, true
-}
-
 // Expired reports whether the view is past its validity at now.
 func (v *View) Expired(now time.Time) bool { return !now.Before(v.validUntil) }
 

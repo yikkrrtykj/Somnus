@@ -34,9 +34,6 @@ func OpenSNMPTargetDir(dir string) (SNMPTargetDir, error) {
 	return SNMPTargetDir{d}, err
 }
 
-// FilePath returns the controlled file_sd JSON path for (job, workspace).
-func (d SNMPTargetDir) FilePath(job, ws string) string { return d.d.File(filesd.JobFile(job, ws)) }
-
 type snmpFileSDTarget struct {
 	addr string
 	name string

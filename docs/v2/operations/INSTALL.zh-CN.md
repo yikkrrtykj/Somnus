@@ -158,20 +158,16 @@ sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone --listen 0.0.0.
 - **线路断开时的带宽告警**：外网线路断线告警发出后，这条线路的带宽超限告警直接结束，不发“带宽恢复”；线路恢复后再次超限会重新告警。
 - **多台同时断开**：设备、AP 和选手的卡片会等 5 秒；期间达到 5 个，合并成一张汇总卡片，恢复时也一样。外网线路和 AP 控制器的卡片不等待、不合并。事件列表里仍然逐条记录。
 
-## 6. 备份、Workspace 归档与删除资格边界
+## 6. 备份和删除赛事
 
 - **实例全库备份（认证+加密）**：
   - 创建：`monitor backup-create -config ...`
   - 校验：`monitor backup-verify -config ... -dir <目录>`
   - 隔离恢复：`monitor backup-restore -config ... -dir <目录> -target <新路径>`
   - 密钥位于 `/var/lib/monitor-v2/keys`，异机保存备份必须同时安全备份密钥目录。
-- **单 Workspace 归档（仅非 active 状态）**：
-  - **Complete 完整归档（Standalone）**：当提供 `-prom-data-dir /var/lib/monitor-v2/prometheus` 且单 Workspace TSDB 数据可完整隔离并生成 `/api/v1/admin/tsdb/snapshot` + `tsdb.tar.gz.enc` + `SHA256SUMS` 时，记为 `completeness: complete`、`metrics_included: 1`。可通过 `monitor archive-restore-drill -config ... -id <ID> -target <新库> -prom-bin /opt/monitor-v2/current/bin/prometheus` 拉起临时只读 Prometheus 验证还原后的时序数据。
-  - **Partial 部分归档（Shadow / 无独立 TSDB）**：共享 Prometheus 或缺少独立 TSDB 证明时仅生成数据库归档，明确标为 `completeness: partial`、`metrics_included: 0`。
 - **删除赛事**：管理员在“管理 → 赛事”先停用，再点“删除”并输入赛事名确认。确认后，配置、账号密码和团体字、飞书设置、设备和拓扑、告警和事件、流量和延迟历史在后台分小批清除，不影响其他赛事采集和告警；中途重启会继续清。不能恢复，最后一个赛事不能删。
   - 仍保留：操作记录（谁、何时删除）、赛事编号（不再使用）、已处理的设备身份确认记录，页面上都看不到。
-  - 仍含旧数据：之前做的备份和归档文件，需要自己删；Prometheus 原始采样到保留期限后自动清除，新赛事读不到。
-- **归档资格（`DeleteEligibility`）**：供删除前参考，不阻止上面的删除。只有在 Workspace 已停用、存在已通过校验（`verified_at`）且还原演练通过（`drill_outcome=passed`）、代数匹配且为 **Complete** 归档时才算备齐；没有人确认删除，V2 不会清除赛事数据。
+  - 仍含旧数据：之前做的备份，需要自己删；Prometheus 原始采样到保留期限后自动清除，新赛事读不到。
 
 ## 7. 采样与采集配置
 
@@ -213,7 +209,7 @@ sudo /opt/monitor-v2/current/deploy/rollback.sh --level data --backup <备份目
 ## 9. 卸载
 
 ```bash
-# 默认仅移除程序与全部 4 个 systemd 单元，保留配置、数据库、密钥与归档：
+# 默认仅移除程序与全部 4 个 systemd 单元，保留配置、数据库和密钥：
 sudo /opt/monitor-v2/current/deploy/uninstall.sh
 
 # 彻底清除（必须全部满足：外部已校验备份 + 本机主机名确认，并先导出 .keys 旁路副本）：

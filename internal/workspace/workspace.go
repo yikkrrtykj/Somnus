@@ -92,28 +92,12 @@ func DefaultSettings() Settings {
 
 // Service is the Workspace repository.
 type Service struct {
-	store               *storage.Store
-	hooks               lifecycleHooks
-	Now                 func() time.Time
-	ArchiveVerifyMaxAge time.Duration
+	store *storage.Store
+	hooks lifecycleHooks
 }
 
 // New returns a Workspace service.
 func New(store *storage.Store) *Service { return &Service{store: store} }
-
-func (s *Service) nowTime() time.Time {
-	if s.Now != nil {
-		return s.Now()
-	}
-	return time.Now()
-}
-
-func (s *Service) verifyMaxAge() time.Duration {
-	if s.ArchiveVerifyMaxAge > 0 {
-		return s.ArchiveVerifyMaxAge
-	}
-	return 30 * 24 * time.Hour
-}
 
 func ts(t time.Time) string { return timefmt.Format(t) }
 
@@ -197,25 +181,6 @@ func (s *Service) ListAll(ctx context.Context, ids map[string]bool, deleted bool
 		}
 	}
 	return out, rows.Err()
-}
-
-// Settings returns the active configuration and its revision.
-func (s *Service) Settings(ctx context.Context, id string) (Settings, int, error) {
-	var body string
-	var revision, schema int
-	err := s.store.Reader().QueryRowContext(ctx, `SELECT c.body, c.revision, c.schema_version FROM workspace_config c JOIN workspaces w
-		ON w.id=c.workspace_id AND w.config_revision=c.revision WHERE w.id=?`, id).Scan(&body, &revision, &schema)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Settings{}, 0, apperr.New(apperr.CodeNotFound, "workspace not found")
-	}
-	if err != nil {
-		return Settings{}, 0, err
-	}
-	settings, err := DecodeSettings(schema, []byte(body))
-	if err != nil {
-		return Settings{}, 0, apperr.Wrap(apperr.CodeIntegrity, "stored workspace configuration is invalid", err)
-	}
-	return settings, revision, nil
 }
 
 // projectionV2 is the part of a schema 2 aggregate body (package wsconfig)

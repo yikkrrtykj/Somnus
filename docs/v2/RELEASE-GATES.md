@@ -108,7 +108,7 @@ E 只做发布工程，不新增产品功能、不改 V2 界面设计。开发�
 | E1 安装与服务 | 支持 `--mode standalone` 与 `--mode shadow`：`install.sh` 依据 `components.env` 内置 Prometheus 2.53.1（含 `promtool`）、Blackbox Exporter 0.25.0 与 SNMP Exporter 0.26.0，生成配置（网页默认 `0.0.0.0:8088`，其余组件只监听回环）与 4 个加固 systemd 单元（`promtool` / exporter 静态校验 + `systemd-analyze verify`）；填好 UniFi 后 AP 自动 Ping（Shadow 模式不发布）；飞书外发由页面决定，默认不发；V1 默认 5 s 不变 | 隔离验证（`TestStandaloneInstallScrapeProfileAndSystemdVerify`、CI） |
 | E2 升级与回滚 | 排他 `.deploy.lock`（`flock`）；停服前严格只读 `monitor schema-check`、在线 `backup-create`/`backup-verify`、同文件系统隔离预恢复校验与真实 `effective_listen` `/readyz`；Schema 17→20 迁移实测；原库移入 `pre-rollback-<时间>/` 保留；`uninstall.sh` 默认保留数据，purge 需外置已校验备份 + 主机名确认并先导出 `.keys` | 隔离验证（`TestDeployLifecycle`、`TestCrossVersionUpgradeRollbackPreStopAndLock`） |
 | E3 告警与飞书 | 迁移 0018；四类独立告警、页面开关、`notifications_enabled: false` 急停、恢复旧数据后先停发、有界并发 + 原子 lease 认领 + 恢复；发前生命周期代数与 Webhook SHA-256 指纹双栅栏；没有回执的卡片有界重发（应用带 `uuid` 去重，自定义机器人最多 2 次后记为 `uncertain`）；影子模式无外发 | 隔离验证（`internal/notify -race`、E2E `alerts.spec.ts`）；未向真实飞书群发送 |
-| E4 Workspace 归档 | 迁移 0019；单 Workspace 加密签名归档，Standalone 下隔离提取 Prometheus `/api/v1/admin/tsdb/snapshot` 打包 `tsdb.tar.gz.enc`（`completeness=complete`，`metrics_included=1`），并在恢复演练中拉起真实 Prometheus 校验；Shadow/缺 TSDB 记为 `partial` 保持 `DeleteEligibility` 阻断；无自动/物理删除 | 隔离验证（`internal/archive -race`、`TestRealPrometheusArchiveTSDB`） |
+| E4 Workspace 归档 | 迁移 0019；单 Workspace 加密签名归档，Standalone 下隔离提取 Prometheus `/api/v1/admin/tsdb/snapshot` 打包 `tsdb.tar.gz.enc`（`completeness=complete`，`metrics_included=1`），并在恢复演练中拉起真实 Prometheus 校验；Shadow/缺 TSDB 记为 `partial` 保持 `DeleteEligibility` 阻断；无自动/物理删除 | 隔离验证（`internal/archive -race`、`TestRealPrometheusArchiveTSDB`）；2.2.6 起已删除（#389） |
 | E5 外链与兼容账本 | UniFi 只读外链（Grafana 外链已退役）；[V1 兼容矩阵终态账本与六条铁律](V1-COMPATIBILITY-MATRIX.md#v20-e-终态账本) | 隔离验证 |
 | E6 事故导入、隔离与稳定性 | 迁移 0020 不可变事故版本；影子模式硬禁令；加固版 `v2soak`（`-mode self-test\|standalone\|shadow`、`/proc/<pid>/stat` 重启检测、采样间隔/DB 读取错误计数、认证 `/live`+`/stream`+Prom+`-v1-parity-file` 探针，缺证直接返回非零 `incomplete_evidence`） | 72 h 现场运行未启动：**PENDING** |
 | E7 发布包 | `tools/v2/build-release.sh`：amd64 / arm64 静态、内嵌前端、绑定三大上游组件、可复现 tar.gz 与 SHA256SUMS；[中英文安装运维手册](operations/INSTALL.zh-CN.md)；CI 两次构建比对、双模式离线安装验证与 30 天 RC 制品上传 | 隔离验证 |
@@ -121,7 +121,7 @@ E 只做发布工程，不新增产品功能、不改 V2 界面设计。开发�
 | E-R01 完整 Standalone | 离线包内置 Prometheus / Blackbox / SNMP Exporter / 静态 iperf3，独立服务名、端口、目录、TSDB、file_sd 与服务账户；无设备时显示未配置；空白机验收脚本 `tools/v2/acceptance/standalone.sh` 在 CI `release` 作业以真实 systemd、断外网运行：真实 ICMP、Prometheus、SNMP IF-MIB、身份、Live/SSE、浏览器 Ping 趋势/Infra/拓扑/赛事布局、选手 2 s / ISP 1 s / Infra 2 s 实测间隔、重启与冷启动复验 | CI 验证（非现场） |
 | E-R02 升级回滚 | 真实 Schema 17→20 升级（`d27b91e`）、停服前预检、互斥与日志；空白机上真实 systemd 升级与程序级回滚，TSDB 样本不减少 | CI 验证 |
 | E-R03 通知 | 原子领取、代次/目标指纹栅栏、没有回执的有界重发；仅模拟接收端，未向真实飞书发送 | 隔离验证 |
-| E-R04 归档 | Standalone 独立 TSDB 快照归档为 `complete`；Shadow/共享 TSDB 记为 `partial` 并保持清理门禁；无物理删除 | 隔离验证；共享 TSDB 范围导出为生产前延期项 |
+| E-R04 归档 | Standalone 独立 TSDB 快照归档为 `complete`；Shadow/共享 TSDB 记为 `partial` 并保持清理门禁；无物理删除 | 隔离验证；共享 TSDB 范围导出为生产前延期项；2.2.6 起已删除（#389） |
 | E-R05 v2soak | 按目标自身采集间隔判断新鲜度，`-expect-down` 逐个点名；资源增长以预热后窗口最大值比较（冷启动约 4 分钟填充）；缺证非零退出 | CI 短时真实链路 `short_run_passed`；72 h 未运行 |
 | E-R06 发布物 | 候选版本 `2.0.0-rc.3+g<commit>`（rc.1、rc.2 已交付内容不复用），amd64/arm64 两次构建一致、SHA256SUMS、组件清单；CI 上传 30 天 Workflow Artifact | CI 验证 |
 | 前端缺陷 | 单个无法归属的目标（409）不再使同批其余 Ping 趋势变空；拓扑 CSP 报错修复 | CI E2E + 空白机浏览器验证 |

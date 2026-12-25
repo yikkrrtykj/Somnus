@@ -164,7 +164,7 @@ Network Health 为 Normal、Degraded、Critical 或 Unknown；Coverage 另存必
 - WAL 超过 `wal_truncate_bytes`（64 MiB）时升级为 TRUNCATE，即使 PASSIVE 因读事务持续重叠而无法到达日志末尾（checkpoint 饥饿）。TRUNCATE 只等待已打开的读事务，最长 `wal_truncate_wait`（默认 50 ms，上限 2 s）：日志完全回填后新开始的读事务读取数据库文件，不再占用日志。等待期间写入最多被推迟这么久；超时记为 busy，下一周期再试，不循环。B0 的 1000 台隔离运行中未加升级时峰值 WAL 达 856 MiB，即由此问题导致（见[性能合同](PERFORMANCE-CONTRACT.md)）。
 - 状态机（B0-R07）：PASSIVE 或 TRUNCATE 任一出错即为 failing 并退避，只有无错误的一轮才是 ok；`risk` 用一句话说明非 ok 的原因，System Health、CLI 与日志使用同一文本。`wal_hard_limit_bytes` 是告警阈值（critical），不是容量上限，不会拒绝写入；磁盘容量仍为独立的生产门禁。
 - PASSIVE 未到达日志末尾即“被阻塞”：记录活动读事务数、最老读事务的时长与类别（`read`、`backup`），超过 `wal_blocked_warn` 告警一次。错误（含磁盘满）记录时间与内容，按 2 的幂退避至 `wal_max_backoff`；超过 `wal_hard_limit_bytes`（1 GiB）为 critical。
-- 状态（level、WAL/DB 大小与峰值、最近一次及最近一次 TRUNCATE 结果、计数、退避、阻塞起点、读事务）经 `GET /api/v2/system/storage` 与 CLI `wal-status` 提供。退出时尝试一次 TRUNCATE。
+- 状态（level、WAL/DB 大小与峰值、最近一次及最近一次 TRUNCATE 结果、计数、退避、阻塞起点、读事务）经 CLI `wal-status` 提供。退出时尝试一次 TRUNCATE。
 
 ## 观测接入合同（B0-6）
 

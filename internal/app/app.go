@@ -75,12 +75,11 @@ type App struct {
 	LAGUp *infra.Answered
 	// Ping is the B3 Ping runtime and Custom its target store (nil unless
 	// monitor_enabled).
-	Ping        *ping.Runtime
-	Custom      *ping.CustomStore
-	History     *ping.Historian
-	Players     *players.Runtime
-	Topology    *topology.Runtime
-	TopologyLog *topology.Recorder
+	Ping     *ping.Runtime
+	Custom   *ping.CustomStore
+	History  *ping.Historian
+	Players  *players.Runtime
+	Topology *topology.Runtime
 	// Live composes the unified snapshot and feeds SSE (B3-7/8).
 	Live *live.Composer
 	// ConfigSvc and Exec are the configuration transactions (V2.0-C
@@ -295,9 +294,8 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 		playersView = a.Players
 	}
 	var topoView httpapi.TopologyView
-	var topoLog httpapi.TopologyLog
 	if a.Topology != nil {
-		topoView, topoLog = a.Topology, a.TopologyLog
+		topoView = a.Topology
 	}
 	var infraView httpapi.InfraView
 	var wanHistory func(context.Context, string, infra.WANHistoryRequest, bool) (json.RawMessage, error)
@@ -316,10 +314,6 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 	if a.Ports != nil {
 		portsView = a.Ports
 	}
-	var collection httpapi.CollectionView
-	if a.Collection != nil {
-		collection = a.Collection
-	}
 	var discovery httpapi.DiscoveryView
 	if a.Finder != nil {
 		discovery = a.Finder
@@ -328,8 +322,8 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 		Web:   web.Dist(),
 		Store: store, Auth: authService, Workspaces: a.Workspaces, Inventory: a.Inventory, Snapshots: a.Snapshots, Metrics: a.Metrics,
 		Logger: logger, AllowedOrigins: cfg.AllowedOrigins, AllowedHosts: cfg.AllowedHosts, TrustedProxyHeader: cfg.TrustedProxyHeader, SecureCookies: cfg.SecureCookies,
-		Ready: a.ready, Collection: collection, Discovery: discovery, Infra: infraView, Ping: pingView, Custom: a.Custom, History: a.History,
-		Players: playersView, Topology: topoView, TopologyLog: topoLog, Config: a.ConfigSvc,
+		Ready: a.ready, Discovery: discovery, Infra: infraView, Ping: pingView, Custom: a.Custom, History: a.History,
+		Players: playersView, Topology: topoView, Config: a.ConfigSvc,
 		DHCP: a.DHCP, IPerf: a.IPerf, IPerfSettings: a.iperfSettings, WANHistory: wanHistory, Notify: a.Notify, ResumeSending: a.resumeSending, TestUniFi: a.testUniFi, Wireless: a.wirelessDevices, Ports: portsView, Syslog: syslogView,
 		Live: a.Live, SSE: httpapi.SSEOptions{
 			MaxConnections: cfg.SSEMaxConnections, MaxPerPrincipal: cfg.SSEMaxPerPrincipal,

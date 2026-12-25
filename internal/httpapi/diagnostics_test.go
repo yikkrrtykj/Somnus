@@ -527,7 +527,7 @@ func TestD1DHCPHangDoesNotBlockCoreViews(t *testing.T) {
 	start := time.Now()
 	viewer.do("GET", "/healthz", nil, 200)
 	viewer.do("GET", "/readyz", nil, 200)
-	viewer.do("GET", "/api/v2/workspaces/demo/snapshot", nil, 200)
+	viewer.do("GET", "/api/v2/workspaces/demo/projections/bigscreen", nil, 200)
 	viewer.do("GET", "/api/v2/workspaces/demo/live", nil, 200)
 	resp, ch, stopSSE := stream(t, srv.URL+"/api/v2/workspaces/demo/stream", viewer)
 	if resp.StatusCode != 200 {

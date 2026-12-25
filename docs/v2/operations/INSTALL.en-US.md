@@ -155,13 +155,10 @@ The player offline grace (default 300 s, 0–3600) is under **Admin → Event an
 - **Bandwidth alerts of a line that is down**: Once the outage of an Internet line is told, its bandwidth alert ends without a "recovered" card. Traffic over the limit after the line is back is a new alert.
 - **Several failures together**: device, AP and player cards wait 5 seconds; 5 or more in that time become one summary card, and the same goes for recoveries. ISP line and AP controller cards never wait and are never joined. The event list still records each alert.
 
-## 6. Backup, Complete vs Partial Archives, and Delete Eligibility
+## 6. Backups and Deleting an Event
 
 - **Instance backups**: Encrypted and authenticated with `/var/lib/monitor-v2/keys` (`backup-create`, `backup-verify -dir <dir>`, `backup-restore -dir <dir> -target <path>`). Off-host backups must also securely store the `keys` directory.
-- **Single-Workspace archives (non-active Workspaces only)**:
-  - **Complete Archive (Standalone)**: Pass `-prom-data-dir /var/lib/monitor-v2/prometheus` (and optionally `-require-complete`) to capture single-Workspace isolated TSDB blocks via Prometheus `/api/v1/admin/tsdb/snapshot` alongside encrypted SQLite rows (`completeness: complete`, `metrics_included: 1`, `tsdb.tar.gz.enc` + `SHA256SUMS`). Use `archive-restore-drill -id <ID> -target <path> -prom-bin /opt/monitor-v2/current/bin/prometheus` to verify restored PromQL queries against real Prometheus.
-  - **Partial Archive (Shadow / shared TSDB)**: Records `completeness: partial`, `metrics_included: 0` when shared V1/Prometheus time series cannot be isolated to one Workspace.
-- **Strict `DeleteEligibility`**: Deleting history stays blocked (`archive_partial`, `archive_missing`, `archive_unverified`, `archive_drill_missing`, `archive_stale_generation`, etc.) until a complete verified archive for the current lifecycle generation passes its restore drill. V2 never auto-deletes history.
+- **Deleting an event**: under Manage, Events, an Admin disables it, then deletes it and types its name. Its configuration, credentials, devices, alerts and history are purged in the background and cannot be restored; the audit log and the ID stay. Backups made before still hold the data.
 
 ## 7. Scrape Profiles
 
@@ -200,7 +197,7 @@ sudo /opt/monitor-v2/current/deploy/rollback.sh --level data --backup <backup di
 ## 9. Uninstall
 
 ```bash
-# Default: removes binaries and all 4 systemd units; preserves data, keys, config, archives:
+# Default: removes binaries and all 4 systemd units; preserves data, keys, config:
 sudo /opt/monitor-v2/current/deploy/uninstall.sh
 
 # Full purge (requires verified external backup outside DATA_DIR + hostname confirmation; exports .keys first):

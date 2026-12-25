@@ -279,8 +279,7 @@ func (a *App) newMonitor() error {
 	// Player targets are checked for occupancy before any file write.
 	a.Players.Validator = a.Ping
 	a.Players.Ping = a.Ping
-	a.TopologyLog = &topology.Recorder{Store: a.Store}
-	a.Topology = &topology.Runtime{Store: a.Store, Recorder: a.TopologyLog, Ping: a.Ping, Logger: a.Logger,
+	a.Topology = &topology.Runtime{Store: a.Store, Recorder: &topology.Recorder{Store: a.Store}, Ping: a.Ping, Logger: a.Logger,
 		// The Inspector excerpts the current-generation B2 snapshot (in
 		// memory; nothing when B2 is off).
 		Infra: func(ws string) (*infra.Snapshot, bool) {

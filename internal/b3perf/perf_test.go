@@ -329,7 +329,7 @@ func run(t *testing.T, n int) report {
 	comp := live.NewComposer(srcs, clock)
 	comp.SetWorkspaces(wss)
 	api := httpapi.New(httpapi.Deps{Store: store, Auth: authSvc, Workspaces: workspace.New(store), Inventory: inventory.New(store), Snapshots: hub,
-		Ping: rt, History: ping.NewHistorian(mp, nil), Players: pl, Topology: topo, TopologyLog: rec, Live: comp, Now: clock,
+		Ping: rt, History: ping.NewHistorian(mp, nil), Players: pl, Topology: topo, Live: comp, Now: clock,
 		SSE:    httpapi.SSEOptions{MaxConnections: 256, MaxPerPrincipal: 64, Revalidate: time.Second, QueueSize: 16},
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Ready: func(context.Context) map[string]string { return map[string]string{"storage": "ok"} }})
 	srv := httptest.NewServer(api.Handler())

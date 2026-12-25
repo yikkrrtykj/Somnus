@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
@@ -19,13 +18,11 @@ var ipv4 = regexp.MustCompile(`\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b`)
 // A whole MAC address: "02:00" alone also matches a time such as 03:02:00.
 var macAddress = regexp.MustCompile(`(?i)\b[0-9a-f]{2}(:[0-9a-f]{2}){5}\b`)
 
-// B3 routes over HTTP: Ping view, custom Ping writes, players view and the
-// The tournament projection (RBAC, redaction, no I/O on a GET).
+// B3 over HTTP: custom Ping writes (RBAC), and what the published Ping,
+// players and screen views hold for a reader with and without identity
+// values.
 func TestB3PingAndPlayersRoutes(t *testing.T) {
 	e := setup(t)
-	e.login("oper").do("GET", "/api/v2/workspaces/demo/ping", nil, 503)
-	e.login("oper").do("GET", "/api/v2/workspaces/demo/players", nil, 503)
-
 	rd := &emptyReader{}
 	pl := &players.Runtime{}
 	custom := &ping.CustomStore{Store: e.store}
@@ -47,7 +44,6 @@ func TestB3PingAndPlayersRoutes(t *testing.T) {
 	rt.Apply([]ping.Config{pcfg})
 	e2 := e.serve(httpapi.Deps{Ping: rt, Custom: custom, History: ping.NewHistorian(nil, custom), Players: pl})
 	oper, viewer := e2.login("oper"), e2.login("viewer")
-	oper.do("GET", "/api/v2/workspaces/demo/ping", nil, 503)
 	ctx := context.Background()
 	// C-R02: player targets are offered by the players refresh (after
 	// validation), then the Ping refresh sees them.
@@ -73,56 +69,50 @@ func TestB3PingAndPlayersRoutes(t *testing.T) {
 	rt.Refresh(ctx, "demo")
 	pl.Refresh(ctx)
 
-	calls := rd.calls.Load()
-	full := data(oper.do("GET", "/api/v2/workspaces/demo/ping", nil, 200))
-	raw, _ := json.Marshal(full)
-	if !strings.Contains(string(raw), "192.0.2.50") || !strings.Contains(string(raw), "10.10.1.11") {
-		t.Fatalf("operator view: %s", raw)
+	pingView, _ := rt.Get("demo")
+	for _, identity := range []bool{true, false} {
+		if raw := string(pingView.Body(identity)); !strings.Contains(raw, "192.0.2.50") || !strings.Contains(raw, "10.10.1.11") {
+			t.Fatalf("ping view (identity %v): %s", identity, raw)
+		}
 	}
-	red := viewer.do("GET", "/api/v2/workspaces/demo/ping", nil, 200)
-	raw, _ = json.Marshal(red)
-	if !strings.Contains(string(raw), "192.0.2.50") || !strings.Contains(string(raw), "10.10.1.11") {
-		t.Fatalf("viewer view: %s", raw)
+	published, _ := pl.Get("demo")
+	var pv map[string]any
+	if err := json.Unmarshal(published.Body(true), &pv); err != nil {
+		t.Fatal(err)
 	}
-	pv := data(oper.do("GET", "/api/v2/workspaces/demo/players", nil, 200))
 	if pv["layout"].(map[string]any)["id"] != "tournament-64-332" || len(pv["teams"].([]any)) != 16 {
 		t.Fatalf("players: %v", pv["layout"])
 	}
-	raw, _ = json.Marshal(viewer.do("GET", "/api/v2/workspaces/demo/players", nil, 200))
-	if macAddress.Match(raw) {
+	if raw := published.Body(false); macAddress.Match(raw) {
 		t.Fatalf("viewer players view leaks identity values: %s", raw)
 	}
-	e2.login("stranger").do("GET", "/api/v2/workspaces/demo/players", nil, 404)
-	// Without a session: the projection, and nothing that writes.
-	tv := &client{env: &e2}
-	proj := tv.do("GET", "/api/v2/workspaces/demo/projections/tournament", nil, 200)
-	raw, _ = json.Marshal(proj)
-	if ipv4.Match(raw) || macAddress.Match(raw) || strings.Contains(string(raw), "evidence") || !strings.Contains(string(raw), `"rows"`) {
+	// Without a session: the screen, and nothing that writes.
+	if raw := published.ScreenBody(); ipv4.Match(raw) || macAddress.Match(raw) || strings.Contains(string(raw), "evidence") || !strings.Contains(string(raw), `"rows"`) {
 		t.Fatalf("screen projection: %s", raw)
 	}
-	tv.do("GET", "/api/v2/workspaces/demo/players", nil, 401)
-	tv.do("GET", "/api/v2/workspaces/demo/ping", nil, 401)
+	tv := &client{env: &e2}
 	tv.do("POST", "/api/v2/workspaces/demo/ping/custom", change, 401)
-	if rd.calls.Load() != calls {
-		t.Fatal("a GET queried Prometheus")
-	}
 	// Delete with the expected revision.
 	oper.do("DELETE", "/api/v2/workspaces/demo/ping/custom/"+id+"?expected_revision=1", nil, 204, "X-CSRF-Token", oper.csrf)
 }
 
-// B3-6 over HTTP: published topology, Inspector, change log, replay.
+// B3-6 over HTTP: the published topology and its Inspector.
 func TestB3TopologyRoutes(t *testing.T) {
 	e := setup(t)
 	rec := &topology.Recorder{Store: e.store}
 	rt := &topology.Runtime{Store: e.store, Recorder: rec}
 	rt.Apply(map[string]topology.Config{"demo": {Enabled: true, RefreshSeconds: 15}})
-	e2 := e.serve(httpapi.Deps{Topology: rt, TopologyLog: rec})
+	e2 := e.serve(httpapi.Deps{Topology: rt})
 	oper, viewer := e2.login("oper"), e2.login("viewer")
-	oper.do("GET", "/api/v2/workspaces/demo/topology", nil, 503)
+	oper.do("GET", "/api/v2/workspaces/demo/topology/nodes/x", nil, 503)
 	if err := rt.RefreshOne(context.Background(), "demo"); err != nil {
 		t.Fatal(err)
 	}
-	v := data(oper.do("GET", "/api/v2/workspaces/demo/topology", nil, 200))
+	published, _ := rt.Get("demo")
+	var v map[string]any
+	if err := json.Unmarshal(published.Body(true), &v); err != nil {
+		t.Fatal(err)
+	}
 	nodes := v["nodes"].([]any)
 	if len(nodes) == 0 || v["seq"].(float64) < 1 {
 		t.Fatalf("topology: %v", v)
@@ -138,17 +128,5 @@ func TestB3TopologyRoutes(t *testing.T) {
 		t.Fatalf("inspector: %v", in)
 	}
 	oper.do("GET", "/api/v2/workspaces/demo/topology/nodes/nope", nil, 404)
-	ch := data(viewer.do("GET", "/api/v2/workspaces/demo/topology/changes?after_seq=0", nil, 200))
-	if len(ch["changes"].([]any)) == 0 {
-		t.Fatal("empty change log")
-	}
-	viewer.do("GET", "/api/v2/workspaces/demo/topology/changes?after_seq=-1", nil, 400)
-	at := data(viewer.do("GET", "/api/v2/workspaces/demo/topology/at?time="+time.Now().UTC().Format(time.RFC3339Nano), nil, 200))
-	raw, _ := json.Marshal(at)
-	if at["seq"].(float64) < 1 || ipv4.Match(raw) {
-		t.Fatalf("replay: %s", raw)
-	}
-	viewer.do("GET", "/api/v2/workspaces/demo/topology/at?time=2000-01-01T00:00:00Z", nil, 404)
-	viewer.do("GET", "/api/v2/workspaces/demo/topology/at?time=x", nil, 400)
-	e2.login("stranger").do("GET", "/api/v2/workspaces/demo/topology", nil, 404)
+	viewer.do("GET", "/api/v2/workspaces/demo/topology/nodes/"+id, nil, 200)
 }

@@ -127,13 +127,6 @@ func minExp(cur, cand time.Time) time.Time {
 	return cur
 }
 
-// Discover merges static configuration with confirmed IF-MIB seat ports,
-// bounded SNMP ARP+FDB wired discovery, and ARP-MAC wireless discovery.
-// Static golden behaviour is unchanged when arp == nil && seats == nil.
-func Discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats SeatPortLookup, fdb FDBLookup, now time.Time) DiscoverResult {
-	return discover(ctx, ws, c, arp, seats, fdb, nil, now)
-}
-
 // discover is Discover with the ports the seats are on so far: a seat with
 // several ports stays where it is while nothing says otherwise.
 func discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats SeatPortLookup, fdb FDBLookup, current map[SeatKey]portRef, now time.Time) DiscoverResult {

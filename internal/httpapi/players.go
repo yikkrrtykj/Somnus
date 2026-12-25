@@ -1,8 +1,6 @@
 package httpapi
 
 import (
-	"net/http"
-
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
@@ -17,8 +15,6 @@ type PlayersView interface {
 
 func playerRoutes(s *Server) []Route {
 	return []Route{
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/players", Scope: ScopeWorkspace, Action: auth.ActionSnapshotRead, Handler: s.playersView},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/projections/tournament", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Open: true, Handler: s.tournamentProjection},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/projections/tournament/trend", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Open: true, Handler: s.tournamentTrend},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/projections/event/trend", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Open: true, Handler: s.eventTrend},
 	}
@@ -33,17 +29,4 @@ func (s *Server) playersPublished(rc *requestContext) (*players.Published, error
 		return nil, apperr.New(apperr.CodeUnavailable, "players view not yet available")
 	}
 	return p, nil
-}
-
-func (s *Server) playersView(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	return writePublished(s, w, rc, s.playersPublished)
-}
-
-func (s *Server) tournamentProjection(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	p, err := s.playersPublished(rc)
-	if err != nil {
-		return err
-	}
-	writeView(w, p.ScreenBody(), p.Expired(s.now()))
-	return nil
 }
