@@ -409,7 +409,7 @@ function SwitchTable({ ws, rows, row, uplinks, link }: { ws?: string; rows: Row[
                 <Bar v={r.deviceId ? uplinks[r.deviceId]?.utilization : null} />
               </td>
               <td className={cn("whitespace-nowrap py-1 pr-2 text-right text-xs tabular-nums", r.uptime !== null && r.uptime !== undefined && r.uptime < 3600 ? "text-state-degraded" : "text-slate-400")} data-testid={r.uptimeId}>
-                {r.uptime === null || r.uptime === undefined ? "—" : r.uptime >= 86400 ? t("proto.wall.days", { n: Math.floor(r.uptime / 86400) }) : fmtDuration(r.uptime, i18n.language)}
+                {fmtDuration(r.uptime, i18n.language)}
               </td>
             </tr>
           );
@@ -476,7 +476,7 @@ function Switches({ rows, room, row, downSince, loaded, ap, detail, link }: { ro
               <span className="shrink-0 text-xs text-state-degraded">{r.note}</span>
             ) : r.state === "normal" && r.uptime !== undefined ? (
               <span className={cn("shrink-0 text-xs tabular-nums", r.uptime !== null && r.uptime < 3600 ? "text-state-degraded" : "text-slate-500")} data-testid={r.uptimeId}>
-                {r.uptime !== null && r.uptime >= 86400 ? t("proto.wall.upDays", { n: Math.floor(r.uptime / 86400) }) : t("proto.infra.uptime", { value: r.uptime === null ? "—" : fmtDuration(r.uptime, i18n.language) })}
+                {t("proto.infra.uptime", { value: fmtDuration(r.uptime, i18n.language) })}
               </span>
             ) : null}
             <span className={cn("shrink-0 tabular-nums", r.state === "normal" ? "text-slate-300" : cn("font-semibold", stateText[r.state]))}>

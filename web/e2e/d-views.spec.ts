@@ -186,6 +186,56 @@ for (const [lang, word] of [["zh-CN", "告警"], ["en-US", "Alerts"]] as const)
     await ctx.close();
   });
 
+// How long a switch runs, to the hour, on one line and whole, in the table of
+// a few switches and in the short list of many, on a screen and a phone.
+for (const [lang, told] of [["zh-CN", "128天23小时"], ["en-US", "128d 23h"]] as const)
+  test(`infrastructure page: the uptime of a switch has its hours (${lang})`, async ({ browser }) => {
+    for (const size of ["1080p", "mobile"] as const)
+      for (const more of [0, 40]) {
+        const { ctx, page } = await open(browser, size, lang);
+        await page.route("**/api/v2/workspaces/demo/stream*", (r) => r.abort());
+        await page.route("**/api/v2/workspaces/demo/live*", async (route) => {
+          const r = await route.fetch();
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const j = (await r.json()) as any;
+          for (const d of Object.values(j.data.domains) as { valid_until?: string }[]) if (d.valid_until) d.valid_until = new Date(Date.now() + 600_000).toISOString();
+          const targets = j.data.domains.ping.body.targets as { id: string; key: string; name: string; address: string; group: string; device_id?: string; state: string }[];
+          const core = targets.find((x) => x.group === "core");
+          if (core) for (let i = 1; i <= more; i++) targets.push({ ...core, id: `sw${i}`, key: `infra-dist-ping|10.9.0.${i}`, group: "distribution", name: `WUTAI-SW-${i}`, address: `10.9.0.${i}`, device_id: "", state: "up" });
+          const ok = (value: number) => ({ value, state: "ok" });
+          j.data.domains.infra.body.snapshot.resources = targets
+            .filter((x) => ["core", "distribution", "stage"].includes(x.group))
+            .map((x) => ({ id: `res-${x.address}`, name: x.name, address: x.address, device_id: "", cpu_percent: ok(17), memory_used_fraction: ok(0.4), uptime_seconds: ok(128 * 86400 + 23 * 3600 + 900), error_ports: ok(0), discard_ports: ok(0) }));
+          await route.fulfill({ response: r, json: j });
+        });
+        await page.goto("/#/infra");
+        await page.reload();
+        const where = `${size}, ${more} more`;
+        const up = page.getByTestId("wall-switches").locator("[data-testid^=device-][data-testid$=-uptime]:visible");
+        await expect(up.first(), where).toContainText(told);
+        await page.waitForTimeout(500);
+        const faults = await up.evaluateAll((els) =>
+          els.flatMap((e) => {
+            const text = document.createRange();
+            text.selectNodeContents(e);
+            const [t, box] = [text.getBoundingClientRect(), e.getBoundingClientRect()];
+            const row = (e.closest("[data-state]") ?? e).getBoundingClientRect();
+            const name = e.closest("[data-state]")?.querySelector(".truncate");
+            const bad = [
+              t.height > 1.9 * parseFloat(getComputedStyle(e).fontSize) ? "wrapped" : "",
+              t.left < box.left - 1 || t.right > row.right + 1 ? "outside" : "",
+              name && name.scrollWidth > name.clientWidth + 1 ? `name cut: ${name.textContent}` : "",
+            ].filter(Boolean);
+            return bad.length ? [`${e.textContent}: ${bad.join(", ")}`] : [];
+          }),
+        );
+        expect(faults, where).toEqual([]);
+        await noOverflow(page, false);
+        await shot(page, `infra-uptime-${more}-${size}-${lang}`);
+        await ctx.close();
+      }
+  });
+
 test("Infra on real data: configured lines without a traffic source are unknown (never zero), device Ping from the runtime, HA and gateways", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
   await page.goto("/#/diag?tool=infra");

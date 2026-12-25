@@ -1308,8 +1308,6 @@ const enUS: Messages = {
       lost: "{{value}} lost",
       online: "{{up}} / {{total}} online",
       ap: "APs {{up}} / {{total}} online",
-      upDays: "Up {{n}} d",
-      days: "{{n}} d",
       uplinkUse: "Uplink use",
       moreNormal: "{{n}} more, all normal",
       noSwitches: "No switches configured yet",

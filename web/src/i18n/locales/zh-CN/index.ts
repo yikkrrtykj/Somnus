@@ -1308,8 +1308,6 @@ const zhCN = {
       lost: "丢 {{value}}",
       online: "{{up}} / {{total}} 在线",
       ap: "无线 AP {{up}} / {{total}} 在线",
-      upDays: "运行 {{n}} 天",
-      days: "{{n}} 天",
       uplinkUse: "上联占用",
       moreNormal: "其余 {{n}} 台正常",
       noSwitches: "未配置交换机",
