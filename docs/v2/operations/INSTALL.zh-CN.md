@@ -74,7 +74,7 @@ sudo ./deploy/install.sh
 
 Standalone 首次接入设备（不需要任何生产切换授权，2 秒采样即刻生效）：
 
-1. SNMP 团体字：登录后在「管理 → 交换机和服务器」填一次即可，身份清点和指标采集都用它（防火墙不同时在「外网和防火墙」页另填）。它加密保存在配置里，另写一份给 SNMP Exporter（`/var/lib/monitor-v2/snmp/auth.yml`，`0600`），无需重启。也可以沿用文件方式，页面填了的以页面为准：把 `/etc/monitor-v2/snmp/auth.yml` 中的占位 community 改为现场值，然后 `sudo systemctl restart monitor-v2-snmp-exporter`。
+1. SNMP 团体字：登录后在「管理 → 交换机和服务器」填一次即可，身份清点和指标采集都用它（防火墙默认用同一个；不同时在「更多 → 高级 JSON」的 `collection.credentials` 加 `v1-snmp-firewall`，并把防火墙 target 的 `credential` 改成它）。它加密保存在配置里，另写一份给 SNMP Exporter（`/var/lib/monitor-v2/snmp/auth.yml`，`0600`），无需重启。也可以沿用文件方式，页面填了的以页面为准：把 `/etc/monitor-v2/snmp/auth.yml` 中的占位 community 改为现场值，然后 `sudo systemctl restart monitor-v2-snmp-exporter`。
 2. 设备身份清点（B1 collection，安装默认 `collection_enabled: true`，`/etc/monitor-v2/collection.json` 初始为空）：每个 community 写入单独文件（例如 `/etc/monitor-v2/snmp/community-core`，属主 `monitor-v2`，权限 `0600`），在 Workspace 配置的 `collection` 段引用 `community_file`。需要强身份的设备应声明 `entity` 能力（读取 ENTITY-MIB 机箱序列号）；设备首次以弱证据（provisional）入库后再出现序列号，会进入人工身份复核，不会自动合并。
 3. 浏览器登录后新建一个赛事（只填名称），在「管理」的五页里填交换机、防火墙、线路、服务器、UniFi 和飞书，点「保存并应用」就开始监控。
 4. iPerf3：发布包内置固定版本静态 `iperf3`（`/opt/monitor-v2/current/bin/iperf3`，服务 PATH 已包含），离线可用。
