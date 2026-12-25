@@ -107,10 +107,10 @@ type Engine struct {
 	macFlap        MACFlapSink
 	aps            func(ws string) []AP
 	apSearch       map[string]apSearch // ws -> what the switches are asked for
-	counters       map[string]int64 // fixed counter names
-	gaps           map[string]int64 // evidence gaps by fixed reason
-	verdicts       map[string]int64 // boot epoch verdicts
-	qualities      map[string]int64 // intake qualities submitted
+	counters       map[string]int64    // fixed counter names
+	gaps           map[string]int64    // evidence gaps by fixed reason
+	verdicts       map[string]int64    // boot epoch verdicts
+	qualities      map[string]int64    // intake qualities submitted
 	dispositions   map[string]int64
 	staleReasons   map[string]int64 // refused refreshes by fixed reason
 }
