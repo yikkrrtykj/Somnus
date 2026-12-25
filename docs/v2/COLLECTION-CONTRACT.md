@@ -166,6 +166,8 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 - 网关 ICMP：
   - 可达性由最新一次抓取决定。抓取失败为 `scrape_failed`；抓取成功但无 probe 为 `probe_missing_at_scrape`；最新 probe 为 0 为 down。
   - 质量：覆盖率 ≥0.8 才给丢包率，≥30 个 RTT 才给均值 / STDDEV（否则 N/A）。最新 RTT 必须有效。达到阈值即为 degraded。
+  - 密集 Ping（仅 Standalone，`internal/fastping`）：监控进程自己向每个答过 Ping 的目标发 ICMP，选手、防火墙每秒 5 个，外网、交换机、AP、服务器、自定义每秒 2 个；连续 10 个不通后降为每秒 1 个，答了立即恢复。页面上的丢包是最近 10 秒的比例，丢包历史来自计数器 `monitor_ping_seconds_total` / `monitor_ping_lost_seconds_total`（Prometheus 每 2 秒读一次）。
+  - 状态与告警仍只看 Blackbox 的探测，不因包多变敏感；密集 Ping 连续 30 秒没有丢包时，丢包状态提前结束。没有权限打开 ICMP 套接字，或计数器读不到时，丢包仍用 Blackbox 的数据。
   - 连续失败计数遇到空洞（或间隔超过 1.5 倍）即停止，不跨空洞累计。
 - 主备防火墙：
   - 配了两台成员时，每台按自己的地址单独读接口和序列号（5 分钟一次）、端口计数（30 s 一次），是各自的设备，有各自的设备页；不用另外填。共用地址仍是单独一台，外网线路、线路流量和告警只按它算。
@@ -246,7 +248,7 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 - 加速不延长任何有效期：Ping 结果有效期仍为 `max(10 s, 3 x 间隔)`，过期即 stale / expired，不靠更长的 TTL 掩盖。
 
 `monitor_file` 每个 Workspace 的段：
-- `targets`：最多 1000 个（job、地址、名称）；`stage_terms`（≤ 16）；`loss_pct` / `rtt_ms` 阈值（未配置为 Unknown）与 `intervals` 同 B2。
+- `targets`：最多 1000 个（job、地址、名称）；`stage_terms`（≤ 16）；`loss_pct` / `rtt_ms` 阈值（未配置为 Unknown）与 `intervals` 同 B2；`ping_per_second` 按类别调密集 Ping 的频率（`player`、`firewall`、`isp`、`switch`、`ap`、`server`、`custom`；0.1 到 5，0 为不发）。
 - `custom`：`enabled`、`publish`（默认 false）、`allowed_cidrs` / `reserved_cidrs`（各 ≤ 64）、`nameservers`（≤ 4）。
 - `players`：`enabled`、`layout`（默认 `tournament-64-2layer`）、`team_order`、`static`、`static_network`、`wired_cidrs` / `wireless_cidrs`、`macs`（IP→MAC）、`seat_ports`、`fdb_ids`、`fdb_max_age_seconds`（30–3600，默认 300）、`arp_max_age_seconds`（30–3600，默认 300）；静态条目最多 1024。
 - `topology`：`enabled`、`refresh_seconds`（5–300，默认 15）。

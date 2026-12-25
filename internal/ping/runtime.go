@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/fastping"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
@@ -40,7 +41,10 @@ type Options struct {
 	Attributor infra.Attributor
 	// Answered tells a target that never answered from one that is down;
 	// the answers of every refresh are recorded in it.
-	Answered        *infra.Answered
+	Answered *infra.Answered
+	// Pinger sends the dense pings the loss is read from; nil: loss is that
+	// of the probes.
+	Pinger          *fastping.Pinger
 	ActiveWorkspace func(ctx context.Context, ws string) (bool, error)
 	// ExtraClaims supplies dynamic non-configured address claims per address
 	// -> set of Workspace IDs (e.g. discovered ISP gateways).
@@ -371,6 +375,7 @@ func (r *Runtime) Apply(cfgs []Config) {
 			hadFile := st.lastPublish != "" || st.retryPending
 			st.mu.Unlock()
 			delete(r.ws, id)
+			r.o.Pinger.Want("ping:"+id, nil)
 			if r.o.TargetDir != nil {
 				ex, exErr := r.o.TargetDir.Exists(id)
 				if ex || exErr != nil || hadFile || r.pendingRevokes[id] != "" {
@@ -539,6 +544,9 @@ func configDigest(c Config) string {
 	sort.Strings(keys)
 	for _, k := range keys {
 		s += "|i:" + k + "=" + c.Intervals[k].String()
+	}
+	for _, k := range slices.Sorted(maps.Keys(c.PingPerSecond)) {
+		s += "|n:" + k + "=" + strconv.FormatFloat(c.PingPerSecond[k], 'g', -1, 64)
 	}
 	s += "|c:" + strconv.FormatBool(c.Custom.Enabled) + strconv.FormatBool(c.Custom.Publish)
 	for _, p := range c.Custom.AllowedCIDRs {
@@ -735,6 +743,7 @@ func (r *Runtime) Refresh(ctx context.Context, ws string) {
 		st.mu.Lock()
 		st.current.Store(nil)
 		st.mu.Unlock()
+		r.o.Pinger.Want("ping:"+ws, nil)
 		r.revokeFileLocked(ws, st)
 		if r.o.Custom != nil {
 			_, _ = r.o.Custom.CloseBlockedOrExpiredDNS(ctx, ws, nil, now)
@@ -850,7 +859,7 @@ func (r *Runtime) Refresh(ctx context.Context, ws string) {
 	rawSeries := r.fetch(ctx, targets, srcErr, now)
 	filtered := filterAttributedSeries(targets, rawSeries, preBind, hasAttr && srcErr["attribution"] == "", now)
 	results := Compute(Input{Targets: targets, Series: filtered, FetchErr: srcErr, LossPct: cfg.LossPct, RTTMs: cfg.RTTMs, Intervals: cfg.Intervals,
-		Silent: func(job, address string) bool { return r.o.Answered.Silent(ws, job, address) }}, now)
+		Silent: func(job, address string) bool { return r.o.Answered.Silent(ws, job, address) }, Recent: r.o.Pinger.Loss}, now)
 	r.markAnswered(ws, results)
 	ownSampled := currentGenerationSampled(cfg, targets, rawSeries, preBind, hasAttr && srcErr["attribution"] == "", srcErr, now)
 
@@ -1054,6 +1063,27 @@ func (r *Runtime) Refresh(ctx context.Context, ws string) {
 		return
 	}
 	st.current.Store(v)
+	// Not the candidates: nobody said yet that they are to be pinged. What
+	// never answered is left alone too, the probes will notice when it does.
+	if r.o.Pinger != nil && srcErr["attribution"] == "" {
+		want := map[netip.Addr]time.Duration{}
+		for _, t := range results {
+			if t.Scope == "ok" && t.Reason != infra.ReasonNeverAnswered {
+				if a, err := netip.ParseAddr(t.Address); err == nil {
+					want[a] = shorter(want[a], cfg.PingEvery(t.Job))
+				}
+			}
+		}
+		r.o.Pinger.Want("ping:"+ws, want)
+	}
+}
+
+// shorter of two spacings, 0 being none.
+func shorter(a, b time.Duration) time.Duration {
+	if a <= 0 || b > 0 && b < a {
+		return b
+	}
+	return a
 }
 
 // mergeHolders returns b with the holders of more added (copy).

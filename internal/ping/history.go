@@ -124,6 +124,9 @@ type RawPoint struct {
 	Valid bool     `json:"valid"`
 	OK    bool     `json:"ok"`
 	RTTms *float64 `json:"rtt_ms"`
+	// Loss (0..1) since the probe before, the dense pings of the monitor
+	// counted in; absent where there are none (OK alone tells it then).
+	Loss *float64 `json:"loss,omitempty"`
 }
 
 // Bucket is one downsampled interval: min, max, count, failures and the
@@ -1097,6 +1100,7 @@ func (h *Historian) segment(ctx context.Context, t Target, w Window, interval ti
 		}
 		seg.Mode = "raw"
 		seg.Points, seg.Stats = rawStatsBounded(raw, w.From, w.To, w.ExcludeFrom, w.EndExclusive)
+		h.denseLoss(ctx, &seg, w, secs)
 		return seg, nil
 	}
 	step := time.Duration(math.Ceil(span.Seconds()/HistoryBuckets)) * time.Second

@@ -5,6 +5,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/fastping"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
@@ -104,6 +105,7 @@ type Result struct {
 	InfraCounted bool    `json:"infra_counted"`
 	Trend        []Point `json:"-"`
 	Answered     bool    `json:"-"` // infra.GatewayResult.Answered
+	Lossy        bool    `json:"-"` // infra.GatewayResult.Lossy
 }
 
 // Input is everything one computation needs.
@@ -117,6 +119,8 @@ type Input struct {
 	// Silent reports a target nobody asked for that never answered
 	// (infra.Answered of the Workspace); nil: none.
 	Silent func(job, address string) bool
+	// Recent: infra.ICMPQuality.Recent.
+	Recent func(address string) (fastping.Loss, bool)
 }
 
 func gatewayTarget(t Target) infra.GatewayTarget {
@@ -149,7 +153,7 @@ func Compute(in Input, now time.Time) []Result {
 		gts[i].Silent = in.Silent != nil && t.Origin == OriginConfigured && in.Silent(t.Job, t.Address)
 	}
 	loss, rtt := in.LossPct, in.RTTMs
-	gr := infra.ComputeGateways(gts, in.Series, in.FetchErr, infra.ICMPQuality{LossPct: &loss, RTTMs: &rtt}, in.Intervals, now)
+	gr := infra.ComputeGateways(gts, in.Series, in.FetchErr, infra.ICMPQuality{LossPct: &loss, RTTMs: &rtt, Recent: in.Recent}, in.Intervals, now)
 	idx := indexSeries(in.Series)
 	out := make([]Result, len(gr))
 	for i, g := range gr {
@@ -158,7 +162,7 @@ func Compute(in Input, now time.Time) []Result {
 			Quality: g.Quality, QualityReason: g.QualityReason, RTTms: g.RTTms, RTTMeanMs: g.RTTMeanMs, RTTMedianMs: g.RTTMedianMs, RTTStddevMs: g.RTTStddevMs,
 			RTTSamples: g.RTTSamples, Loss: g.Loss, Coverage: g.Coverage, ValidSamples: g.ValidSamples, ScrapeFailures: g.ScrapeFailures,
 			ConsecutiveFailures: g.ConsecutiveFailures, WindowSeconds: g.WindowSeconds, IntervalSeconds: g.IntervalSeconds,
-			SampleAt: g.SampleAt, Source: g.Source, InfraCounted: InfraCounted(t.Category), Answered: g.Answered}
+			SampleAt: g.SampleAt, Source: g.Source, InfraCounted: InfraCounted(t.Category), Answered: g.Answered, Lossy: g.Lossy}
 		if t.Scope == "ok" || t.Scope == "" {
 			r.Trend = trend(idx, gts[i], now)
 		}

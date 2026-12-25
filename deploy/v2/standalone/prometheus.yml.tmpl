@@ -23,6 +23,13 @@ scrape_configs:
     static_configs:
       - targets: ["@SNMP_LISTEN@"]
 
+  # Time covered and lost by the monitor's own pings, per target_ip.
+  - job_name: "monitor-ping"
+    scrape_interval: 2s
+    scrape_timeout: 1s
+    static_configs:
+      - targets: ["@PING_LISTEN@"]
+
   - job_name: "infra-isp-ping"
     scrape_interval: 1s
     scrape_timeout: 900ms

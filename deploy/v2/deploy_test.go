@@ -412,6 +412,7 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 		"--prom-listen", promListen,
 		"--blackbox-listen", "127.0.0.1:29115",
 		"--snmp-listen", "127.0.0.1:29116",
+		"--ping-listen", "127.0.0.1:29120",
 	)
 
 	etc := filepath.Join(s.root, "etc/monitor-v2")
@@ -473,7 +474,7 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 	parse("collection.json", func(f *os.File) error { _, err := collect.ParseFile(f, collect.OSEnv()); return err })
 
 	promCfg := read(t, filepath.Join(etc, "prometheus/prometheus.yml"))
-	for _, want := range []string{promListen, "127.0.0.1:29115", "127.0.0.1:29116", filepath.Join(etc, "prometheus/monitor-v2.rules.yml")} {
+	for _, want := range []string{promListen, "127.0.0.1:29115", "127.0.0.1:29116", "127.0.0.1:29120", filepath.Join(etc, "prometheus/monitor-v2.rules.yml")} {
 		if !strings.Contains(promCfg, want) {
 			t.Fatalf("prometheus.yml missing %s", want)
 		}
@@ -800,17 +801,17 @@ func TestCrossVersionUpgradeRollbackPreStopAndLock(t *testing.T) {
 	}
 }
 
-// The server unit keeps exactly one capability, the low-port bind for
-// switch syslog: nothing else may be granted, and privileges stay
-// impossible to regain.
-func TestServerUnitGrantsOnlyLowPortBind(t *testing.T) {
+// The server unit keeps exactly two capabilities, the low-port bind for
+// switch syslog and the ICMP socket of its pings: nothing else may be
+// granted, and privileges stay impossible to regain.
+func TestServerUnitGrantsOnlyLowPortBindAndPing(t *testing.T) {
 	unit := read(t, "systemd/monitor-v2.service")
-	for _, want := range []string{"CapabilityBoundingSet=CAP_NET_BIND_SERVICE\n", "AmbientCapabilities=CAP_NET_BIND_SERVICE\n", "NoNewPrivileges=yes\n"} {
+	for _, want := range []string{"CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_RAW\n", "AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_RAW\n", "NoNewPrivileges=yes\n"} {
 		if !strings.Contains(unit, want) {
 			t.Fatalf("monitor-v2.service lacks %q", want)
 		}
 	}
-	if n := strings.Count(unit, "CAP_"); n != 2 {
-		t.Fatalf("monitor-v2.service names %d capabilities, want only the two CAP_NET_BIND_SERVICE lines", n)
+	if n := strings.Count(unit, "CAP_"); n != 4 {
+		t.Fatalf("monitor-v2.service names %d capabilities, want only the two in each of the two lines", n)
 	}
 }

@@ -103,9 +103,10 @@ export function Chart({
   yMax?: number;
   // Reference lines (the product's latency levels), dashed.
   thresholds?: { value: number; color: string }[];
-  // Per time index: real loss (a red tick on the time axis) and missing
+  // Per time index: real loss (a red tick on the time axis, taller the more
+  // was lost, 0 to 1) and missing
   // samples (a grey band). Missing is never drawn as loss.
-  lossAt?: boolean[];
+  lossAt?: number[];
   missingAt?: boolean[];
   // The values under the cursor in a tooltip (a large chart has them in its
   // legend).
@@ -369,7 +370,7 @@ function escapeHtml(x: string): string {
 // drawn over the plot (canvas pixels).
 function drawMarks(
   u: uPlot,
-  m: { thresholds?: { value: number; color: string }[]; lossAt?: boolean[]; missingAt?: boolean[]; bands?: [number, number][] },
+  m: { thresholds?: { value: number; color: string }[]; lossAt?: number[]; missingAt?: boolean[]; bands?: [number, number][] },
   yMax: number | undefined,
   series: ChartSeries[],
   k: number,
@@ -409,9 +410,11 @@ function drawMarks(
       ctx.fillStyle = "rgba(140,140,140,0.35)";
       ctx.fillRect(x - half, top, half * 2, height);
     }
-    if (m.lossAt?.[i]) {
+    const lost = m.lossAt?.[i];
+    if (lost) {
+      const tall = Math.max(2 * dpr, Math.round(band * (0.4 + 0.6 * Math.min(1, lost))));
       ctx.fillStyle = STATE.critical;
-      ctx.fillRect(x - Math.max(dpr, half * 0.8), top + height - band, Math.max(2 * dpr, half * 1.6), band);
+      ctx.fillRect(x - Math.max(dpr, half * 0.8), top + height - tall, Math.max(2 * dpr, half * 1.6), tall);
     }
   }
   // One lost probe of thirty is a bar of nothing: every loss is seen.

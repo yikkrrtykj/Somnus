@@ -191,6 +191,7 @@ jobs:
             -e "s|@PROM_LISTEN@|127.0.0.1:19090|g" \
             -e "s|@BLACKBOX_LISTEN@|127.0.0.1:19115|g" \
             -e "s|@SNMP_LISTEN@|127.0.0.1:19116|g" \
+            -e "s|@PING_LISTEN@|127.0.0.1:19120|g" \
             deploy/v2/standalone/prometheus.yml.tmpl >"$tmp_cfg/prometheus/prometheus.yml"
           "$RUNNER_TEMP/prometheus-${PROM_VERSION}.linux-amd64/promtool" check config "$tmp_cfg/prometheus/prometheus.yml"
           # Every file_sd job stores the publisher's Workspace (archive scope evidence).

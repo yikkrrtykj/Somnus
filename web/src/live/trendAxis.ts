@@ -73,7 +73,8 @@ export interface GridSeries {
 }
 export interface GridLine {
   v: (number | null)[];
-  loss: boolean[];
+  // How much was lost in the step, 0 to 1.
+  loss: number[];
   missing: boolean[];
 }
 
@@ -86,7 +87,7 @@ export function grid(seats: GridSeries[], step: number, end: number, windowS: nu
   const t = Array.from({ length: n }, (_, i) => start + i * step);
   for (const s of seats) {
     const v: (number | null)[] = new Array(n).fill(null);
-    const loss: boolean[] = new Array(n).fill(false);
+    const loss: number[] = new Array(n).fill(0);
     const seen: boolean[] = new Array(n).fill(false);
     // From the moment this target is probed at: a probe a little early or
     // late stays in its own step.
@@ -99,7 +100,7 @@ export function grid(seats: GridSeries[], step: number, end: number, windowS: nu
       if (kind === "missing") continue;
       seen[i] = true;
       if (rtt !== null) v[i] = rtt;
-      if (kind === "loss") loss[i] = true;
+      if (kind === "loss") loss[i] = Math.max(loss[i] ?? 0, l ?? 0);
     }
     // Missing only inside the span the series has data for: before its
     // first sample nothing was expected yet (a seat bound mid-window), and

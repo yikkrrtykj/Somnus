@@ -24,7 +24,7 @@ V2 支持两种明确部署模式：
 - 网页（监听地址 `listen`）：
   - **Standalone** 新装默认 `0.0.0.0:8088`，现场电脑和大屏直接打开 `http://服务器IP:8088`，和 V1 同一个端口。看不用登录，点“管理”才登录。V1 还在同一台服务器上运行时端口会冲突，安装脚本会先检查并停下。
   - **Shadow** 只允许回环地址（默认 `127.0.0.1:8080`），通过 SSH 隧道访问。
-- Prometheus（`127.0.0.1:19090`）、Blackbox（`127.0.0.1:19115`）、SNMP Exporter（`127.0.0.1:19116`）在两种模式下都只绑定回环地址，别的电脑连不上。
+- Prometheus（`127.0.0.1:19090`）、Blackbox（`127.0.0.1:19115`）、SNMP Exporter（`127.0.0.1:19116`）和监控自己的 Ping 计数（`127.0.0.1:19120`，仅 Standalone）都只绑定回环地址，别的电脑连不上。
 - 网页是 http，不加密：同一网络里能抓包的人可以看到登录密码、会话，以及在页面上填写的团体字和 UniFi 密码。只在现场内网使用，不要把 8088 端口发布到公网；远程访问走 VPN。系统防火墙开着时要放行该端口，安装脚本会打印命令但不会代为修改。
 
 ### 2.1 Shadow 跨服务器只读数据接入
@@ -79,7 +79,7 @@ Standalone 首次接入设备（不需要任何生产切换授权，2 秒采样�
 3. 浏览器登录后新建一个赛事（只填名称），在「管理」的五页里填交换机、防火墙、线路、服务器、UniFi 和飞书，点「保存并应用」就开始监控。
 4. iPerf3：发布包内置固定版本静态 `iperf3`（`/opt/monitor-v2/current/bin/iperf3`，服务 PATH 已包含），离线可用。
 
-常用选项：`--mode standalone|shadow`、`--prefix`、`--etc`、`--data`、`--listen`、`--prom-listen`、`--blackbox-listen`、`--snmp-listen`、`--dry-run`。
+常用选项：`--mode standalone|shadow`、`--prefix`、`--etc`、`--data`、`--listen`、`--prom-listen`、`--blackbox-listen`、`--snmp-listen`、`--ping-listen`、`--dry-run`。
 
 安装时没在终端里（例如自动化脚本）就不会提示创建管理员，之后用下面任一方式补上：
 

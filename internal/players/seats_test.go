@@ -33,7 +33,7 @@ func loc(dev string, idx int, level, role string) collect.FDBEvidenceLocation {
 func f64(v float64) *float64 { return &v }
 
 func res(ip, state string, rtt, loss float64) ping.Result {
-	return ping.Result{Target: ping.Target{Key: infra.PlayerPingJob + "|" + ip, Job: infra.PlayerPingJob, Address: ip, Scope: "ok"}, State: state, RTTms: f64(rtt), Loss: f64(loss)}
+	return ping.Result{Target: ping.Target{Key: infra.PlayerPingJob + "|" + ip, Job: infra.PlayerPingJob, Address: ip, Scope: "ok"}, State: state, RTTms: f64(rtt), Loss: f64(loss), Lossy: loss > 0}
 }
 
 func TestBuildSeatStatuses(t *testing.T) {

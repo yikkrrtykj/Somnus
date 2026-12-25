@@ -84,7 +84,7 @@ interface SeatData {
   loss: number | null;
   secondPC?: boolean;
   values: (number | null)[];
-  lossAt: boolean[];
+  lossAt: number[];
   missingAt: boolean[];
   trend: TrendSeat["status"] | "none";
   address?: string; // operators only (identity values)
@@ -202,7 +202,7 @@ function SeatRow({ d, i, wall, ws, density, ipInline }: { d: SeatData; i: number
       <span className="text-right text-slate-400" title={t("proto.screen.avgTitle")} data-testid={`seat-${d.team}-${d.seat}-avg`}>
         {r.measured ? fmtMs(d.mean) : "—"}
       </span>
-      <span className={cn("text-right", d.loss && d.loss > 0 && r.measured ? "text-state-degraded" : "text-slate-400")} data-testid={`seat-${d.team}-${d.seat}-loss`}>
+      <span className={cn("text-right", d.status === "loss" && d.loss && r.measured ? "text-state-degraded" : "text-slate-400")} data-testid={`seat-${d.team}-${d.seat}-loss`}>
         {lossText(d, r.measured)}
       </span>
       {ipInline ? null : ip}
@@ -250,7 +250,7 @@ function Team({ team, name, data, t: times, shape, narrow, wall, ws, trendIssue,
     chartH = Math.round(Math.min(Math.max(avail, 48), vh * (density === "large" ? 0.18 : 0.22)));
   }
   const ready = narrow || size.h > 0;
-  const lossAtTeam = useMemo(() => times.map((_, i) => data.some((d) => d.lossAt[i])), [times, data]);
+  const lossAtTeam = useMemo(() => times.map((_, i) => Math.max(0, ...data.map((d) => d.lossAt[i] ?? 0))), [times, data]);
   const missAtTeam = useMemo(() => times.map((_, i) => data.length > 0 && data.every((d) => d.missingAt[i] || d.trend !== "ok") && data.some((d) => d.missingAt[i])), [times, data]);
   // RC.4 D3: online seats and their average RTT (V1 team header: online /
   // seats and the mean of the online seats' latency).
@@ -405,7 +405,7 @@ const probeState: Record<string, State> = { up: "normal", degraded: "degraded", 
 interface ProbeSeries {
   t: number[];
   v: (number | null)[];
-  loss: boolean[];
+  loss: number[];
   missing: boolean[];
   status: EventTrendSeries["status"] | "none";
 }
@@ -520,7 +520,7 @@ function ServerList({ servers, trend, step, end, start, rowH }: { servers: Event
               <span className="text-right text-slate-400" title={t("proto.screen.avgTitle")}>
                 {fmtMs(s.rtt_mean_ms)}
               </span>
-              <span className={cn("w-[3.2em] text-right", s.loss ? "text-state-degraded" : "text-slate-400")} data-testid={`screen-server-${i}-loss`}>
+              <span className={cn("w-[3.2em] text-right", s.loss && s.state === "degraded" ? "text-state-degraded" : "text-slate-400")} data-testid={`screen-server-${i}-loss`}>
                 {lossFmt(s.loss)}
               </span>
               <Chart testId={`screen-server-${i}-chart`} t={p.t} unit="ms" compact height={rowH} lossAt={p.loss} missingAt={p.missing} series={[{ label: s.name, color: INK.quiet, values: p.v }]} />
@@ -651,7 +651,7 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
           loss: p?.loss ?? null,
           secondPC: p?.second_pc,
           values: gs?.v ?? new Array(g.t.length).fill(null),
-          lossAt: gs?.loss ?? new Array(g.t.length).fill(false),
+          lossAt: gs?.loss ?? new Array(g.t.length).fill(0),
           missingAt: gs?.missing ?? new Array(g.t.length).fill(false),
           trend: tr?.status ?? "none",
           address: addr.get(k),

@@ -24,7 +24,7 @@ V2 supports two explicit deployment modes:
 - Web console (`listen`):
   - **Standalone** installs default to `0.0.0.0:8088`: the venue's computers and big screens open `http://<server IP>:8088`, the same port as V1. Watching needs no account; Admin asks for one. V1 still running on the same server would hold the port; the installer checks first and stops.
   - **Shadow** accepts loopback addresses only (default `127.0.0.1:8080`); reach it over an SSH tunnel.
-- Prometheus (`127.0.0.1:19090`), Blackbox (`127.0.0.1:19115`) and SNMP Exporter (`127.0.0.1:19116`) stay on loopback in both modes; other computers cannot reach them.
+- Prometheus (`127.0.0.1:19090`), Blackbox (`127.0.0.1:19115`) SNMP Exporter (`127.0.0.1:19116`) and the counters of the monitor's own pings (`127.0.0.1:19120`, Standalone only) stay on loopback; other computers cannot reach them.
 - The console is plain HTTP: anyone able to capture traffic on the same network can read sign-in passwords, sessions, and the SNMP communities and UniFi password typed on the pages. Use it on the venue LAN only, never publish port 8088 to the Internet, and use a VPN for remote access. When the host firewall is on, the port has to be allowed; the installer prints the command and never changes the firewall.
 
 ### 2.1 Shadow Cross-Server Read-Only Access
@@ -79,7 +79,7 @@ First device onboarding in Standalone (no production cutover approval is needed;
 3. Sign in and make a new event (only its name). Fill in switches, firewall, lines, servers, UniFi and Feishu on the five pages under Admin and press "Save and apply"; monitoring starts.
 4. iPerf3: the package bundles a pinned static `iperf3` (`/opt/monitor-v2/current/bin/iperf3`, already on the service PATH) that works offline.
 
-Common options: `--mode standalone|shadow`, `--prefix`, `--etc`, `--data`, `--listen`, `--prom-listen`, `--blackbox-listen`, `--snmp-listen`, `--dry-run`.
+Common options: `--mode standalone|shadow`, `--prefix`, `--etc`, `--data`, `--listen`, `--prom-listen`, `--blackbox-listen`, `--snmp-listen`, `--ping-listen`, `--dry-run`.
 
 An install without a terminal (automation) does not ask for the administrator; add it afterwards either way:
 

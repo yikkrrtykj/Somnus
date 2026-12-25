@@ -2,9 +2,12 @@ package infra
 
 import (
 	"math"
+	"net/netip"
 	"slices"
 	"sort"
 	"time"
+
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/fastping"
 )
 
 // Gateway ICMP (B1 icmp_* templates, V1 Blackbox jobs with module icmp,
@@ -52,6 +55,10 @@ const (
 type ICMPQuality struct {
 	LossPct *float64
 	RTTMs   *float64
+	// Recent is the loss of an address over the last seconds from the dense
+	// pings (internal/fastping), false when there are none; nil: never any. It
+	// is no part of the configuration.
+	Recent func(address string) (fastping.Loss, bool) `json:"-"`
 }
 
 // jobInterval is the probe interval of an ICMP job unless configured
@@ -317,14 +324,19 @@ type GatewayResult struct {
 	RTTMedianMs   *float64 `json:"rtt_median_ms"`
 	RTTStddevMs   *float64 `json:"rtt_stddev_ms"`
 	RTTSamples    int      `json:"rtt_samples"`
-	// Loss is a fraction (0..1); nil below MinCoverage.
+	// Loss is a fraction (0..1), of the last ten seconds where the target is
+	// pinged densely, else of the window; nil below MinCoverage.
 	Loss                *float64 `json:"loss"`
 	Coverage            float64  `json:"coverage"`
 	ValidSamples        int      `json:"valid_samples"`
 	ScrapeFailures      int      `json:"scrape_failures"`
 	ConsecutiveFailures int      `json:"consecutive_failures"`
 	// Answered: some probe of the window succeeded.
-	Answered        bool    `json:"-"`
+	Answered bool `json:"-"`
+	// Lossy is the settled word on loss: a probe of the window was lost, and
+	// the dense pings have not been without loss since for long enough. Loss
+	// moves with every ping and says nothing about the state.
+	Lossy           bool    `json:"-"`
 	WindowSeconds   int     `json:"window_seconds"`
 	IntervalSeconds float64 `json:"interval_seconds"`
 	SampleAt        *string `json:"sample_at"`
@@ -495,6 +507,18 @@ func ComputeGateways(ts []GatewayTarget, series []Series, fetchErr map[string]st
 			l := float64(failed) / float64(r.ValidSamples)
 			r.Loss = &l
 		}
+		// A state keeps to the probes, so a single lost ping turns nothing
+		// yellow; it ends once the dense pings have lost none for a while.
+		slow := r.Loss
+		if q.Recent != nil {
+			if l, ok := q.Recent(t.Address); ok {
+				r.Loss = &l.Fraction
+				if l.Clean && slow != nil {
+					slow = new(float64)
+				}
+			}
+		}
+		r.Lossy = slow != nil && *slow > 0
 		r.RTTSamples = len(rtts)
 		if pv == 1 {
 			if x, ok := valueAt(rs, newest.At); ok && x > 0 && !math.IsInf(x, 0) && !math.IsNaN(x) {
@@ -524,11 +548,11 @@ func ComputeGateways(ts []GatewayTarget, series []Series, fetchErr map[string]st
 			r.Quality, r.QualityReason = Unknown, "target_down"
 		case q.LossPct == nil || q.RTTMs == nil:
 			r.Quality, r.QualityReason = Unknown, "thresholds_unconfigured"
-		case r.Loss != nil && *r.Loss*100 >= *q.LossPct:
+		case slow != nil && *slow*100 >= *q.LossPct:
 			r.Quality, r.QualityReason = Degraded, "loss_over_threshold"
 		case r.RTTms != nil && *r.RTTms >= *q.RTTMs:
 			r.Quality, r.QualityReason = Degraded, "rtt_over_threshold"
-		case r.Loss == nil:
+		case slow == nil:
 			r.Quality, r.QualityReason = Unknown, "insufficient_coverage"
 		case r.RTTms == nil:
 			r.Quality, r.QualityReason = Unknown, "newest_rtt_invalid"
@@ -544,6 +568,23 @@ func ComputeGateways(ts []GatewayTarget, series []Series, fetchErr map[string]st
 			r.State = "up"
 		}
 		out = append(out, r)
+	}
+	return out
+}
+
+// DensePings are the gateways to ping densely, with the spacing of their job
+// (0: none). What never answered is left alone: the probes will notice when
+// it does.
+func DensePings(rs []GatewayResult, every func(job string) time.Duration) map[netip.Addr]time.Duration {
+	out := map[netip.Addr]time.Duration{}
+	for _, r := range rs {
+		a, err := netip.ParseAddr(r.Address)
+		if err != nil || r.Scope != "" && r.Scope != "ok" || r.Reason == ReasonNeverAnswered {
+			continue
+		}
+		if d := every(r.Job); d > 0 && (out[a] == 0 || d < out[a]) {
+			out[a] = d
+		}
 	}
 	return out
 }

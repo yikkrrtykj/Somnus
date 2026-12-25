@@ -2,6 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
+	"net"
+	"net/http"
 	"path/filepath"
 	"sync"
 	"time"
@@ -230,6 +233,7 @@ func (a *App) newMonitor() error {
 	}
 	a.Ping = ping.NewRuntime(ping.Options{
 		Answered:        a.Answered,
+		Pinger:          a.Pinger,
 		Reader:          client,
 		Custom:          a.Custom,
 		TargetDir:       dir,
@@ -316,5 +320,23 @@ func (a *App) runLive(ctx context.Context) {
 			return
 		case <-t.C:
 		}
+	}
+}
+
+// servePingCounters offers the counters of the dense pings to the local
+// Prometheus. Without them the charts show the loss of the probes.
+func (a *App) servePingCounters(ctx context.Context) {
+	l, err := net.Listen("tcp", a.Config.PingListen)
+	if err != nil {
+		a.Logger.Warn("ping counters are not offered, charts show the loss of the 2 s probes", "error", err.Error())
+		return
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", a.Pinger)
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second}
+	stop := context.AfterFunc(ctx, func() { _ = srv.Close() })
+	defer stop()
+	if err := srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		a.Logger.Warn("ping counters stopped", "error", err.Error())
 	}
 }

@@ -11,6 +11,8 @@ export interface RawPoint {
   valid: boolean;
   ok: boolean;
   rtt_ms: number | null;
+  // 0..1 since the point before, where the monitor pings densely.
+  loss?: number;
 }
 
 export interface Bucket {
@@ -158,7 +160,7 @@ export async function readChunk(read: (keys: string[]) => Promise<HistoryResult>
 export interface Flat {
   t: number[];
   rtt: (number | null)[];
-  // loss per point: 1 lost, 0 answered, null no valid probe / no data
+  // loss per point, 0 to 1; null no valid probe / no data
   loss: (number | null)[];
 }
 
@@ -170,7 +172,7 @@ export function flatten(s: HistorySeries | undefined): Flat {
     if (seg.mode === "raw") {
       for (const p of seg.points ?? []) {
         const t = Math.floor(Date.parse(p.at) / 1000);
-        rows.push([t, p.valid && p.ok ? p.rtt_ms : null, p.valid ? (p.ok ? 0 : 1) : null]);
+        rows.push([t, p.valid && p.ok ? p.rtt_ms : null, p.valid ? (p.loss ?? (p.ok ? 0 : 1)) : null]);
       }
     } else {
       for (const b of seg.buckets ?? []) {
@@ -212,6 +214,18 @@ export function smokeStep(span: number, every: number): number {
   return span >= 600 && every > 0 && step / every >= MIN_PROBES ? step : 0;
 }
 
+// recent: the loss of the ten seconds up to every point, as the pages tell it
+// beside the chart. A single lost ping is a low bar, not a tall one.
+function recent(f: Flat): (number | null)[] {
+  let from = 0;
+  return f.loss.map((l, i) => {
+    if (l === null) return null;
+    while ((f.t[from] ?? 0) <= (f.t[i] ?? 0) - 10) from++;
+    const w = f.loss.slice(from, i + 1).filter((x): x is number => x !== null);
+    return w.reduce((a, b) => a + b, 0) / w.length;
+  });
+}
+
 const rank = (sorted: number[], q: number) => sorted[Math.max(0, Math.ceil(q * sorted.length) - 1)] ?? null;
 
 // smoke: one series over the window it was read for. Steps begin at whole
@@ -239,7 +253,7 @@ export function smoke(s: HistorySeries | undefined, window: [number, number] | u
   const span = window ? window[1] - window[0] : (f.t[f.t.length - 1] ?? 0) - (f.t[0] ?? 0);
   const every = f.t.slice(1).map((x, i) => x - (f.t[i] ?? 0)).sort((a, b) => a - b);
   const step = smokeStep(span, every[every.length >> 1] ?? 0);
-  if (!step) return { ...out, t: f.t, mid: f.rtt, loss: f.loss };
+  if (!step) return { ...out, t: f.t, mid: f.rtt, loss: segs.some((x) => x.points?.some((p) => p.loss !== undefined)) ? recent(f) : f.loss };
   out.step = step;
   for (let i = 0; i < f.t.length; ) {
     const k = Math.floor((f.t[i] ?? 0) / step);

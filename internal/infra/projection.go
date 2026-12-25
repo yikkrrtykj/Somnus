@@ -3,6 +3,8 @@ package infra
 import (
 	"sort"
 	"time"
+
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/fastping"
 )
 
 // Domain health states (language-neutral IDs).
@@ -217,6 +219,8 @@ type BuildInput struct {
 	// Silent reports a target nobody asked for that never answered
 	// (Answered.Silent of the Workspace); nil: none.
 	Silent func(job, address string) bool
+	// Recent: ICMPQuality.Recent.
+	Recent func(address string) (fastping.Loss, bool)
 }
 
 // Domain cadences (B2-R06): each domain is requested at its own period
@@ -369,7 +373,9 @@ func Build(in BuildInput, now time.Time) *Snapshot {
 		all = append(append([]GatewayTarget{}, gws...), apTargets...)
 	}
 	gat := f.at("gateway")
-	icmp := ComputeGateways(all, f.Series["gateway"], f.ByJob["gateway"], cfg.ICMP.Quality, cfg.ICMP.Intervals, gat)
+	quality := cfg.ICMP.Quality
+	quality.Recent = in.Recent
+	icmp := ComputeGateways(all, f.Series["gateway"], f.ByJob["gateway"], quality, cfg.ICMP.Intervals, gat)
 	var infraICMP, apICMP, fwICMP []GatewayResult
 	for _, r := range icmp {
 		switch {

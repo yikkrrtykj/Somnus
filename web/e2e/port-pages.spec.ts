@@ -58,6 +58,11 @@ test("latency: a late answer is smoke, a slow switch moves the line, every loss 
   // Few probes to a step: every probe itself, without smoke.
   const short = smoke(probes([2, 130, 3]), [t0, t0 + 300]);
   expect(short).toMatchObject({ step: 0, mid: [2, 130, 3], hi: [] });
+  // Dense pings: a lost one of ten is a low bar that is gone ten seconds on.
+  const dense = probes(Array(12).fill(2));
+  dense.segments[0]?.points?.forEach((p, i) => (p.loss = i === 3 ? 0.1 : 0));
+  const l = smoke(dense, [t0, t0 + 300]).loss;
+  expect(l.map((x) => Math.round((x ?? 0) * 1000))).toEqual([0, 0, 0, 25, 20, 20, 20, 20, 0, 0, 0, 0]);
   expect(smokeStep(3600, 2)).toBe(30);
   expect(smokeStep(900, 5)).toBe(0);
   // Nothing was read for a while: the line has a gap.

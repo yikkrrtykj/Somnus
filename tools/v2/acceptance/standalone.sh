@@ -112,6 +112,20 @@ wait_ready() { # every unit active and every endpoint ready
   done
 }
 
+dense_pings() { # dense_pings CHECK: the monitor's own pings run and reach Prometheus
+  local n
+  grep -q '^Environment=MONITOR_PING_LISTEN=' /etc/systemd/system/monitor-v2.service || return 0
+  for _ in $(seq 1 90); do
+    n="$(curl -fsS http://127.0.0.1:19120/metrics 2>/dev/null | grep -c '^monitor_ping_seconds_total{' || true)"
+    if [ "${n:-0}" -gt 0 ] && curl -fsS -G --data-urlencode 'query=count(monitor_ping_seconds_total{job="monitor-ping"})' http://127.0.0.1:19090/api/v1/query | grep -q '"value"'; then
+      rec "$1" 1 "$(jstr "${n} addresses pinged densely, counters in Prometheus")"
+      return 0
+    fi
+    sleep 1
+  done
+  rec "$1" 0 "$(jstr "no counters: $(journalctl -u monitor-v2 --no-pager -n 40 | grep -i 'ping' | tail -2)")"
+}
+
 # ---------------------------------------------------------------- devices
 # Simulated firewall: net-snmp snmpd on 127.0.0.1:161 with a registered
 # vendor sysObjectID and an ENTITY-MIB chassis serial (strong identity);
@@ -191,10 +205,10 @@ else
   grep -qF "$WEB" "${WORK}/install.log" || rec install.prints_address 0 "$(jstr "$(tail -12 "${WORK}/install.log")")"
   curl -fsS -o /dev/null "${WEB}/readyz" || rec install.lan_address 0 "$(jstr "$LAN_IP")"
   [ "$(curl -s -o /dev/null -w '%{http_code}' "${WEB}/api/v2/system/audit")" = 401 ] || rec install.lan_needs_sign_in 0 '"not 401"'
-  for port in 19090 19115 19116; do
+  for port in 19090 19115 19116 19120; do
     if curl -s -m 3 -o /dev/null "http://${LAN_IP}:${port}/"; then rec "install.port_${port}_loopback_only" 0 '"reachable on the LAN address"'; fi
   done
-  rec install.lan_address 1 "$(jstr "${WEB} answers, and asks for an account beyond watching; 19090/19115/19116 only on loopback")"
+  rec install.lan_address 1 "$(jstr "${WEB} answers, and asks for an account beyond watching; 19090/19115/19116/19120 only on loopback")"
 fi
 if [ "$CUT" = 1 ]; then
   if runuser -u monitor-v2 -- curl -sS -m 8 -o /dev/null https://github.com 2>/dev/null; then rec offline.service_user_blocked 0 '"reachable"'; fi
@@ -283,6 +297,7 @@ if [ -n "$NEXT_TGZ" ]; then
   grep -q "readiness=verified" "${WORK}/upgrade.log" || rec upgrade.readiness_verified 0 "$(jstr "$(tail -3 "${WORK}/upgrade.log")")"
   [ "$("${BIN}/monitor" version)" = "$NVERSION" ] || rec upgrade.version 0 "$(jstr "$("${BIN}/monitor" version)")"
   rec upgrade.real_systemd 1 "$(jstr "${VERSION} -> ${NVERSION}")"
+  dense_pings upgrade.dense_pings
   wait_ready
   after="$(curl -fsS "http://127.0.0.1:19090/api/v1/query" --data-urlencode 'query=count_over_time(probe_success{job="player-ping",workspace_id="acc"}[30m])' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).data.result;console.log(r.reduce((a,x)=>a+Number(x.value[1]),0))})')"
   [ "$after" -ge "$before" ] || rec upgrade.tsdb_preserved 0 "$(jstr "before=${before} after=${after}")"

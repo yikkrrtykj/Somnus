@@ -419,7 +419,7 @@ func (se *SeatEntry) health(r ping.Result, _ map[string]ping.Result) {
 		}
 	}
 	switch {
-	case r.Loss != nil && *r.Loss > 0:
+	case r.Lossy:
 		se.Status = StatusLoss
 	case se.LatencyLevel == "bad":
 		se.Status = StatusLatency

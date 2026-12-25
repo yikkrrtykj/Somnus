@@ -31,6 +31,35 @@ const (
 	V1DefaultRTTMs   = 50.0
 )
 
+// MaxPingPerSecond bounds the dense pings to one target.
+const MaxPingPerSecond = 5.0
+
+// classRates are the dense pings a second to a target of each class. What a
+// match hangs on is told apart to 2 %; switches answer pings with a weak
+// processor, and a carrier drops what comes too fast, which looks like loss.
+var classRates = map[string]float64{"player": 5, "firewall": 5, "isp": 2, "switch": 2, "ap": 2, "server": 2, "custom": 2}
+
+var classOfGroup = map[string]string{GroupCore: "switch", GroupDistribution: "switch", GroupStage: "switch", GroupFirewallVIP: "firewall", GroupFirewallUnit: "firewall",
+	GroupISP: "isp", GroupWAN: "isp", GroupServer: "server", GroupAP: "ap", GroupPlayer: "player", GroupCustom: "custom"}
+
+// PingEvery is the spacing of the dense pings to the targets of a job, 0 for
+// none.
+func (c Config) PingEvery(job string) time.Duration {
+	j, ok := JobByName(job)
+	if !ok {
+		return 0
+	}
+	class := classOfGroup[j.Group]
+	n, ok := c.PingPerSecond[class]
+	if !ok {
+		n = classRates[class]
+	}
+	if n <= 0 {
+		return 0
+	}
+	return time.Duration(float64(time.Second) / n)
+}
+
 // TargetFile is one configured infrastructure ICMP target.
 type TargetFile struct {
 	ID      string `json:"id,omitempty"`
@@ -70,7 +99,10 @@ type WorkspaceFile struct {
 	LossPct    *float64                   `json:"loss_pct,omitempty"`
 	RTTMs      *float64                   `json:"rtt_ms,omitempty"`
 	Intervals  map[string]config.Duration `json:"intervals,omitempty"`
-	Custom     CustomFile                 `json:"custom"`
+	// PingPerSecond overrides how many dense pings a second a class gets
+	// (classRates); 0 sends none and its loss is that of the probes.
+	PingPerSecond map[string]float64 `json:"ping_per_second,omitempty"`
+	Custom        CustomFile         `json:"custom"`
 	// Players and Topology are owned by their domains (B3-5, B3-6); the
 	// Ping file only carries them, bounded by MaxFileBytes.
 	Players  json.RawMessage `json:"players,omitempty"`
@@ -86,6 +118,7 @@ type Config struct {
 	// ThresholdSource: configured or v1_default.
 	ThresholdSource string
 	Intervals       map[string]time.Duration
+	PingPerSecond   map[string]float64
 	Custom          CustomConfig
 	// Players / Topology: the raw sections, validated by their domains.
 	Players, Topology json.RawMessage
@@ -202,6 +235,12 @@ func Validate(ws string, f WorkspaceFile) (Config, error) {
 		}
 		c.Intervals[job] = d.D()
 	}
+	for class, n := range f.PingPerSecond {
+		if _, ok := classRates[class]; !ok || !(n >= 0 && n <= MaxPingPerSecond) || n > 0 && n < 0.1 {
+			return c, fmt.Errorf("ping_per_second of %q is invalid (0, or 0.1 to %g)", class, MaxPingPerSecond)
+		}
+	}
+	c.PingPerSecond = f.PingPerSecond
 	var err error
 	c.Custom.Enabled, c.Custom.Publish = f.Custom.Enabled, f.Custom.Publish
 	if c.Custom.AllowedCIDRs, err = prefixes(f.Custom.AllowedCIDRs, "custom.allowed_cidrs"); err != nil {

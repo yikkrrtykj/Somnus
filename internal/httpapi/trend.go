@@ -209,6 +209,9 @@ func segmentPoints(seg ping.HistorySegment) [][3]*float64 {
 			} else {
 				loss = f64(1)
 			}
+			if p.Loss != nil {
+				loss = f64(math.Round(*p.Loss*1000) / 1000)
+			}
 		}
 		// To the millisecond: every seat is probed at its own moment.
 		out = append(out, [3]*float64{f64(float64(at.UnixMilli()) / 1000), rtt, loss})

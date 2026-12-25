@@ -22,6 +22,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/dhcp"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/discover"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/fastping"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
@@ -65,6 +66,9 @@ type App struct {
 	Infra *infra.Runtime
 	// UniFi reads the controllers of the wireless page.
 	UniFi *unifi.Poller
+	// Pinger sends the dense pings the loss figures are read from (nil beside
+	// V1, whose devices are pinged enough).
+	Pinger *fastping.Pinger
 	// Answered are the automatic Ping targets that ever answered.
 	Answered *infra.Answered
 	// LAGUp are the port-channels, and their members, that were ever up.
@@ -226,10 +230,20 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 				a.exporterAuth = newExporterAuthFile(cfg.DataDir, cfg.SNMPExporter)
 			}
 			a.Answered = infra.NewAnswered(filepath.Join(cfg.DataDir, "ping_answered.json"))
+			if cfg.PingListen != "" && !cfg.ShadowMode {
+				a.Pinger = fastping.New(logger)
+			}
 			a.UniFi = unifi.NewPoller()
 			a.UniFi.Journal = unifi.NewJournal(filepath.Join(cfg.DataDir, "ap_events.json"))
 			a.Infra = infra.NewRuntime(infra.Options{Reader: infraClient, History: historyClient, Store: infra.InventoryStore{Store: store},
 				Attributor: infra.StoreAttributor{Store: store}, Answered: a.Answered, TargetDir: targetDir, Controller: a.controllerSeries,
+				Pinger: a.Pinger, PingEvery: func(ws, job string) time.Duration {
+					if a.Ping == nil {
+						return 0
+					}
+					c, _ := a.Ping.Config(ws)
+					return c.PingEvery(job)
+				},
 				Interval: cfg.InfraRefreshInterval.D(), RedactKey: a.redactKey, Logger: logger})
 			a.UniFi.OnChange = a.Infra.Wake
 		}
@@ -395,6 +409,17 @@ func (a *App) Serve(ctx context.Context, ready func(addr string)) error {
 		go func() {
 			defer workers.Done()
 			a.runInfra(background)
+		}()
+	}
+	if a.Pinger != nil && a.Ping != nil {
+		workers.Add(2)
+		go func() {
+			defer workers.Done()
+			a.Pinger.Run(background)
+		}()
+		go func() {
+			defer workers.Done()
+			a.servePingCounters(background)
 		}()
 	}
 	if a.Ping != nil {
