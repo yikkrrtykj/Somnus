@@ -149,7 +149,10 @@ function rawSeries(q: string, at: number): Series[] {
   const job = matcher(q, "job")?.[0] ?? "";
   const label = matcher(q, "target_ip") ? "target_ip" : matcher(q, "instance") ? "instance" : "";
   const addrs = label ? (matcher(q, label) ?? []) : [];
-  const ifIndexes = matcher(q, "ifIndex") ?? [];
+  // The interfaces of the business VLANs on the core have the VLAN number
+  // as their index; the ports of the switches start far above.
+  const vlans = new Set((matcher(q, "ifIndex") ?? []).filter((i) => job === "infra-switch-ifmib" && Number(i) <= 4094));
+  const ifIndexes = (matcher(q, "ifIndex") ?? []).filter((i) => !vlans.has(i));
   const win = Number(/\[(\d+)s\]\s*$/.exec(q)?.[1] ?? 0);
   if (!win || !addrs.length) return [];
   const end = mode === "stale" ? at - 1200 : at;
@@ -211,9 +214,9 @@ function rawSeries(q: string, at: number): Series[] {
       if (names.includes("ifInErrors")) push("ifInErrors", il, times, (t) => (errs ? Math.floor((t - T0) / 60) : 0));
       for (const n of ["ifOutErrors", "ifInDiscards", "ifOutDiscards"]) if (names.includes(n)) push(n, il, times, () => 0);
     }
-    // Business VLANs are asked for by interface name.
+    // Releases up to 2.2.5 ask for business VLANs by interface name.
     if (job === "infra-switch-ifmib")
-      for (const n of new Set([...(matcher(q, "ifName") ?? []).join("|").matchAll(/vl(?:an)?(\d+)/gi)].map((m) => m[1] ?? ""))) {
+      for (const n of new Set([...vlans, ...[...(matcher(q, "ifName") ?? []).join("|").matchAll(/vl(?:an)?(\d+)/gi)].map((m) => m[1] ?? "")])) {
         const h = hash(`rate${n}`);
         const [bin, bout] = VLAN[n] ?? [(2 + (h % 90)) * 1e6, (8 + (h % 310)) * 1e6];
         const il = { ...base, ifIndex: n, ifName: `Vlan${n}` };
@@ -224,7 +227,7 @@ function rawSeries(q: string, at: number): Series[] {
         if (names.includes("ifOperStatus")) push("ifOperStatus", il, times, () => 1);
       }
     // Device resources ask for errors without ifIndex: report the ports.
-    if (!ifIndexes.length && names.includes("ifInErrors") && addr === "192.0.2.45") {
+    if (!ifIndexes.length && !vlans.size && names.includes("ifInErrors") && addr === "192.0.2.45") {
       push("ifInErrors", { ...base, ifIndex: "10124" }, times, (t) => Math.floor((t - T0) / 60));
       push("ifInErrors", { ...base, ifIndex: "10101" }, times, () => 0);
     }
@@ -291,8 +294,11 @@ export function startScenarioProm(port = VB_PROM_PORT): Promise<Server> {
       const q = form.get("query") ?? "";
       const at = Number(form.get("time") ?? Date.now() / 1000);
       if (url.pathname === "/api/v1/query") {
-        const ranged = /\[\d+s\]\s*$/.test(q);
-        const result = ranged && mode !== "empty" ? rawSeries(q, at) : [];
+        // The totals of the ports ask for the last value of each series.
+        const last = /^last_over_time\((.*)\)\[1s:1s\]$/s.exec(q)?.[1];
+        const ranged = last !== undefined || /\[\d+s\]\s*$/.test(q);
+        const series = ranged && mode !== "empty" ? rawSeries(last ?? q, at) : [];
+        const result = last === undefined ? series : series.map((s) => ({ ...s, values: s.values.slice(-1).map((v) => [at, v[1]]) }));
         res.end(JSON.stringify({ status: "success", data: { resultType: ranged ? "matrix" : "vector", result } }));
         return;
       }
