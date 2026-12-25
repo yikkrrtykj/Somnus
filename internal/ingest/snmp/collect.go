@@ -225,7 +225,7 @@ func (c Collector) Collect(ctx context.Context, s *Session, caps map[string]bool
 	c.Memo.mu.Lock()
 	defer c.Memo.mu.Unlock()
 	c.Memo.settle(&r)
-	s.sizes = c.Memo.sizes
+	s.sizes, s.mem = c.Memo.sizes, &c.Memo.remembered
 	if c.Serial && strings.HasPrefix(r.System.SysObjectID+".", oidHillstone.String()+".") && ctx.Err() == nil {
 		if vals, err := s.Get(ctx, []OID{oidHillstoneSerial}); err == nil {
 			r.System.Serial, _ = vals[oidHillstoneSerial.String()].AsString()
@@ -347,8 +347,14 @@ type columns struct {
 func walkColumnRows(ctx context.Context, s *Session, maxRows int, cols ...OID) columns {
 	ct := columns{cols: cols, data: make([][]Varbind, len(cols)), status: SectionComplete}
 	empty := true
+	joint := s.walkTogether(ctx, cols, maxRows)
 	for pos, col := range cols {
-		res := s.Walk(ctx, col, maxRows)
+		var res WalkResult
+		if joint != nil {
+			res = joint[pos]
+		} else {
+			res = s.Walk(ctx, col, maxRows)
+		}
 		ct.data[pos] = res.Rows
 		ct.count += len(res.Rows)
 		switch res.Status {
@@ -490,7 +496,19 @@ func (c Collector) ifmib(ctx context.Context, s *Session, r *Report) {
 		r.Sections[CapIfMIB] = Section{Status: SectionUnsupported}
 		return
 	}
-	t := walkColumns(ctx, s, 0, oidIfDescr, oidIfType, oidIfAdminStatus, oidIfOperStatus, oidIfName, oidIfAlias)
+	t := walkColumns(ctx, s, 0, oidIfAdminStatus, oidIfOperStatus, oidIfAlias)
+	if t.err == nil {
+		names := walkFixed(ctx, s, func(old table) bool { return sameRows(old, t) }, oidIfDescr, oidIfType, oidIfName)
+		t.status, t.err, t.count = worst(t.status, names.status), names.err, t.count+names.count
+		for idx, row := range names.rows {
+			if t.rows[idx] == nil {
+				t.rows[idx] = map[int]Varbind{}
+			}
+			for pos, v := range row {
+				t.rows[idx][3+pos] = v
+			}
+		}
+	}
 	bad := 0
 	for _, idx := range sortedIndexes(t.rows) {
 		row := t.rows[idx]
@@ -499,14 +517,14 @@ func (c Collector) ifmib(ctx context.Context, s *Session, r *Report) {
 			bad++
 			continue
 		}
-		itf := IfRow{IfIndex: ifIndex, Descr: strOf(row[0]), Alias: strOf(row[5])}
-		itf.Name = strOf(row[4])
+		itf := IfRow{IfIndex: ifIndex, Descr: strOf(row[3]), Alias: strOf(row[2])}
+		itf.Name = strOf(row[5])
 		if itf.Name == "" {
 			itf.Name = itf.Descr
 		}
-		itf.Type, _ = intOf(row[1])
-		itf.AdminStatus, _ = intOf(row[2])
-		itf.OperStatus, _ = intOf(row[3])
+		itf.Type, _ = intOf(row[4])
+		itf.AdminStatus, _ = intOf(row[0])
+		itf.OperStatus, _ = intOf(row[1])
 		if itf.Name == "" || len(itf.Name) > 128 {
 			bad++
 			continue
@@ -773,9 +791,19 @@ func (c Collector) lldp(ctx context.Context, s *Session, r *Report) {
 			r.LocalChassis.ID = printable(raw.Bytes)
 		}
 	}
-	loc := walkColumns(ctx, s, 0, oidLldpLocPortIDSubtype, oidLldpLocPortID, oidLldpLocPortDesc)
 	rem := walkColumns(ctx, s, c.MaxNeighbors, oidLldpRemChassisSubtype, oidLldpRemChassisID, oidLldpRemPortIDSubtype,
 		oidLldpRemPortID, oidLldpRemPortDesc, oidLldpRemSysName)
+	loc := table{status: SectionEmpty}
+	if rem.err == nil && len(rem.rows) > 0 {
+		loc = walkFixed(ctx, s, func(old table) bool {
+			for idx := range rem.rows {
+				if o, _ := ParseOID(idx); len(o) == 3 && old.rows[strconv.Itoa(int(o[1]))] == nil {
+					return false
+				}
+			}
+			return true
+		}, oidLldpLocPortIDSubtype, oidLldpLocPortID, oidLldpLocPortDesc)
+	}
 	status, terr := rem.status, firstErr(rem.err, loc.err)
 	if loc.status != SectionComplete && loc.status != SectionEmpty {
 		status = worst(status, loc.status)

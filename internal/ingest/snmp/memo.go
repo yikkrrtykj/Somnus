@@ -26,7 +26,8 @@ import (
 //     report is read every hardwareEvery.
 //   - Whether the model was asked for by itself (LateModel).
 //   - How many rows each table had, so the last request of a walk asks for
-//     no more than that.
+//     no more than that and the columns of a table share their requests.
+//   - The names and types of the interfaces and of the LLDP ports.
 //
 // A nil *Memo remembers nothing: every read walks everything.
 type Memo struct {
@@ -69,6 +70,10 @@ type remembered struct {
 	noQBridge, noPhysicalARP time.Time
 	// sizes is how many rows each walked subtree had (Session.ask).
 	sizes map[string]int
+	// fixed are the tables whose values do not change (walkFixed); apart
+	// says that the agent is asked for one column at a time (walkTogether).
+	fixed map[string]fixedTable
+	apart bool
 }
 
 const (
@@ -92,7 +97,7 @@ func (m *Memo) settle(r *Report) {
 		m.remembered = remembered{}
 	}
 	if m.sizes == nil {
-		m.sizes = map[string]int{}
+		m.sizes, m.fixed = map[string]int{}, map[string]fixedTable{}
 	}
 	m.system, m.boot = now, boot
 }
