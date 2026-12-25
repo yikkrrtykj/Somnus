@@ -785,7 +785,7 @@ test("event layout, positions and team names are set on the event page (all layo
   for (const [ri, row] of want.entries()) await expect.poll(() => rowOrder(wall, ri)).toEqual(row);
   // D-R04: real seat states, but no address and no link on the big screen.
   await expect(wall.getByTestId("seat-2-1")).toHaveAttribute("data-status", "offline_expired", { timeout: 45_000 });
-  await expect(wall.locator("[data-testid$=-ip], [data-testid$=-link]")).toHaveCount(0);
+  await expect(wall.locator("[data-testid$=-ip]")).toHaveCount(0);
   await expect(wall.locator("body")).not.toContainText(/\b10\.99\.\d+\.\d+\b/);
   // D-F01: the WAN panel comes from event_wan (names and rates only).
   await expect(wall.getByTestId("screen-traffic")).toBeVisible();

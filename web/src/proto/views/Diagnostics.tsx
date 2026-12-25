@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Info } from "lucide-react";
+import { ArrowLeft, Info } from "lucide-react";
 import { PingChart } from "../PingChart";
 import { fmtMs, fmtPct, fmtTime } from "../format";
 import { setParam, useHashRoute, useTime } from "../time";
@@ -32,7 +32,7 @@ import { SwitchCheckPanel } from "./SwitchCheck";
 // timestamps; unattributed ranges are not data), the V1 DHCP pool view and
 // iPerf3 on their Go runtimes (D-F01; never simulated).
 
-export function DiagnosticsView({ ws }: { ws?: string }) {
+export function DiagnosticsView({ ws, seatOnly }: { ws?: string; seatOnly?: boolean }) {
   const { t, i18n } = useTranslation();
   const time = useTime();
   const now = useNow();
@@ -101,7 +101,7 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
           <span>
             {!ip ? `${teamName(team)} · ${t("proto.screen.seat", { seat })}` : byIP ? (byIP.team ? `${teamName(byIP.team)} · ${t("proto.screen.seat", { seat: byIP.seat ?? 0 })}` : byIP.name) : t("live.diag.gone")}
           </span>
-          {entry?.address ? <span data-testid="diag-address">{t("proto.diag.address", { ip: entry.address })}</span> : null}
+          {entry?.address && isAddress(entry.address) ? <span data-testid="diag-address">{t("proto.diag.address", { ip: entry.address })}</span> : null}
           {stats ? (
             <span data-testid="diag-stats" data-segments={segs.length}>
               {segs.length > 1 && lastSeg ? `${t("live.diag.statsSince", { time: fmtTime(Math.floor(Date.parse(lastSeg.from) / 1000), i18n.language) })} ` : ""}
@@ -157,11 +157,18 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
       </>
     );
 
-  const tool = (TOOLS as readonly string[]).includes(params.get("tool") ?? "") ? (params.get("tool") as Tool) : "latency";
+  // seatOnly: opened from the big screen, the seats and nothing else.
+  const tool = seatOnly ? "latency" : (TOOLS as readonly string[]).includes(params.get("tool") ?? "") ? (params.get("tool") as Tool) : "latency";
   return (
     <div className="grid grid-cols-1 gap-2" data-testid="view-diagnostics" data-tool={tool}>
+      {!seatOnly && tool === "latency" && params.get("from") === "event" ? (
+        <a className="inline-flex h-10 items-center gap-1.5 justify-self-start rounded border border-bg-3 px-3 text-sm text-slate-100 hover:bg-bg-2" href="#/event" data-testid="diag-back">
+          <ArrowLeft className="h-4 w-4" aria-hidden />
+          {t("proto.screen.back")}
+        </a>
+      ) : null}
       {/* O8: one tool per tab, each with the whole work area. */}
-      <nav className="flex flex-wrap items-center gap-1 border-b border-bg-3" role="tablist" aria-label={t("proto.diag.tools")}>
+      {seatOnly ? null : <nav className="flex flex-wrap items-center gap-1 border-b border-bg-3" role="tablist" aria-label={t("proto.diag.tools")}>
         {TOOLS.map((x) => (
           <button
             key={x}
@@ -175,8 +182,8 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
             {t(`proto.diag.tab.${x}` as "proto.diag.tab.latency")}
           </button>
         ))}
-      </nav>
-      {tool === "latency" && double.length ? (
+      </nav>}
+      {!seatOnly && tool === "latency" && double.length ? (
         <section className="px-2 text-xs" data-testid="diag-double-seats" data-n={double.length}>
           <h2 className="text-sm font-semibold text-state-degraded">{t("proto.diag.double.title", { n: double.length })}</h2>
           <p className="text-slate-400">{t("proto.diag.double.hint")}</p>
@@ -189,7 +196,7 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
           </ul>
         </section>
       ) : null}
-      {tool === "latency" && slow.length ? (
+      {!seatOnly && tool === "latency" && slow.length ? (
         <section className="px-2 text-xs" data-testid="diag-slow-ports" data-n={slow.length}>
           <h2 className="text-sm font-semibold text-state-degraded">{t("proto.diag.slow.title", { n: slow.length })}</h2>
           <p className="text-slate-400">{t("proto.diag.slow.hint")}</p>
@@ -219,12 +226,12 @@ export function DiagnosticsView({ ws }: { ws?: string }) {
           title={t("proto.diag.latency")}
           extra={
             <>
-              {ws && key && hist.data ? (
+              {!seatOnly && ws && key && hist.data ? (
                 <a className="rounded border border-bg-3 px-1.5 py-0.5 text-slate-300 hover:bg-bg-2" href={pingCSVHref(ws, [key], time.range, time.now)} download data-testid="diag-export-csv">
                   {t("proto.ping.exportCsv")}
                 </a>
               ) : null}
-              <AddressBox key={ip} ip={ip} />
+              {seatOnly ? null : <AddressBox key={ip} ip={ip} />}
               <label className="flex items-center gap-1">
                 {t("proto.diag.team")}
                 <select className={sel} value={ip ? "" : team} onChange={(e) => setTeam(Number(e.target.value))} data-testid="diag-team">

@@ -198,3 +198,72 @@ test("the event screen on a phone, upright and sideways", async ({ browser }) =>
   }
   await ctx.close();
 });
+
+// A referee from abroad: the address asks for English, a seat leads to its
+// last hour and one step back, on a laptop and a phone, without an account.
+for (const size of [{ width: 1920, height: 1080 }, { width: 390, height: 844 }])
+  test(`a referee opens /event/en, looks at a seat and goes back (${size.width}x${size.height})`, async ({ browser }) => {
+    const ctx = await browser.newContext({ locale: "zh-CN", viewport: size });
+    const page = await ctx.newPage();
+    const console_: string[] = [];
+    page.on("pageerror", (e) => console_.push(e.message));
+    await page.goto("/event/en?ws=demo");
+    await expect(page.getByTestId("screen-online")).toContainText("Online");
+    const seat = page.getByTestId("seat-1-1-link");
+    if (size.width < 500) expect((await seat.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(40);
+    await seat.click();
+    await expect(page.getByTestId("screen-seat")).toBeVisible();
+    await expect(page.getByTestId("screen-back")).toHaveText("Back to the screen");
+    await expect(page.getByTestId("diag-team")).toHaveValue("1");
+    await expect(page.getByTestId("diag-seat")).toHaveValue("1");
+    await expect(page.getByTestId("time-w3600")).toHaveClass(/bg-bg-3/);
+    await expect(page.getByTestId("diag-chart").locator("canvas")).toHaveCount(1);
+    // Nothing of the console: no menu, no other tools, no files.
+    for (const id of ["top-bar", "diag-tab-dhcp", "diag-export-csv", "diag-ip"]) await expect(page.getByTestId(id)).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.reload();
+    await expect(page.getByTestId("screen-back")).toHaveText("Back to the screen");
+    await expect(page.getByTestId("diag-chart").locator("canvas")).toHaveCount(1);
+    await page.getByTestId("screen-back").click();
+    await expect(page.getByTestId("tournament-screen")).toHaveAttribute("data-wall", "true");
+    await expect(page.getByTestId("screen-online")).toContainText("Online");
+    await expect(page.getByTestId("seat-1-1")).toBeVisible();
+    expect(page.url()).toMatch(/\/event\/en\?ws=demo$/);
+    // The browser's own way back leads to the seat, and on to the screen.
+    await page.goBack();
+    await expect(page.getByTestId("screen-seat")).toBeVisible();
+    // Another page of this browser keeps its language.
+    const other = await ctx.newPage();
+    await other.goto("/#/event");
+    await expect(other.getByTestId("screen-online")).toContainText("在线");
+    // The same inside the console.
+    await other.goto("/#/event/en");
+    await expect(other.getByTestId("screen-online")).toContainText("Online");
+    await other.getByTestId("seat-1-1-link").click();
+    await expect(other.getByTestId("diag-tab-latency")).toHaveText("Latency history");
+    await other.reload();
+    await expect(other.getByTestId("diag-back")).toHaveText("Back to the screen");
+    await other.getByTestId("diag-back").click();
+    await expect(other).toHaveURL(/#\/event\/en$/);
+    await expect(other.getByTestId("screen-online")).toContainText("Online");
+    await other.goto("/#/event");
+    await expect(other.getByTestId("screen-online")).toContainText("在线");
+    expect(console_).toEqual([]);
+    await ctx.close();
+  });
+
+test("a chosen language wins over the one the address asked for, and the account keeps its own", async ({ browser }) => {
+  const { page, close } = await signedIn(browser);
+  await setPrefs(page, { language: "zh-CN" });
+  await page.goto("/#/ping/en");
+  await expect(page.getByTestId("top-topology")).toHaveText("Topology");
+  expect((await (await page.request.get("/api/v2/me/preferences")).json()).data.language).toBe("zh-CN");
+  await page.getByTestId("top-topology").click();
+  await expect(page).toHaveURL(/#\/topology\?lang=en$/);
+  await expect(page.getByTestId("top-topology")).toHaveText("Topology");
+  await page.getByTestId("language-select").click();
+  await page.getByTestId("language-select-zh-CN").click();
+  await expect(page.getByTestId("top-topology")).toHaveText("拓扑");
+  await expect(page).toHaveURL(/#\/topology$/);
+  await close();
+});

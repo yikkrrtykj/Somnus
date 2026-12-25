@@ -159,7 +159,8 @@ test("big-screen language through a real Apply, read and refresh without an acco
   await expect(wall.getByTestId("tournament-screen")).toHaveAttribute("data-wall", "true");
   await expect(wall.locator("li[data-testid^=seat-]").first()).toBeVisible();
   await expect(wall.locator("[data-testid$=-ip]")).toHaveCount(0);
-  await expect(wall.locator("[data-testid^=seat-][data-testid$=-link]")).toHaveCount(0);
+  // A seat leads to its history on the same screen, not into the console.
+  for (const h of await wall.locator("[data-testid^=seat-][data-testid$=-link]").evaluateAll((els) => els.map((e) => e.getAttribute("href")))) expect(h).toMatch(/^#\/seat\?/);
   await expect(wall.locator("body")).not.toContainText(/\b10\.99\.\d+\.\d+\b/);
   const shown = await (await wall.request.get("/api/v2/workspaces/demo/projections/bigscreen")).json();
   expect(shown.data.language).toBe("en-US");

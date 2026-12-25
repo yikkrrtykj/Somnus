@@ -90,12 +90,14 @@ interface SeatData {
   address?: string; // operators only (identity values)
 }
 
-function latencyHref(ws: string | undefined, d: SeatData): string {
+// On the big screen it opens in place (pages/Screen.tsx), without the console.
+function latencyHref(ws: string | undefined, d: SeatData, wall?: boolean): string {
   const q = new URLSearchParams({ team: String(d.team), seat: String(d.seat) });
-  if (ws) q.set("ws", ws);
+  if (ws && !wall) q.set("ws", ws);
   // The hour, not the minute the screen shows.
   q.set("range", "live:3600");
-  return `#/diag?${q.toString()}`;
+  if (!wall) q.set("from", "event");
+  return `#/${wall ? "seat" : "diag"}?${q.toString()}`;
 }
 
 // The reading of a seat: its RTT while it is measured, else its state in
@@ -144,6 +146,7 @@ interface TeamProps {
   shape: TrendShape;
   narrow?: boolean;
   wall?: boolean;
+  preview?: boolean; // the seats lead nowhere
   ws?: string;
   trendIssue?: string; // source failure / stale trend: overlay text
   density: Density;
@@ -170,7 +173,7 @@ function fontPx(density: Density, vw: number, vh: number): number {
 
 // One seat: number, full IP (operators), RTT, average, loss, in the state
 // colour of its status (RC.4 D3).
-function SeatRow({ d, i, wall, ws, density, ipInline }: { d: SeatData; i: number; wall?: boolean; ws?: string; density: Density; ipInline: boolean }) {
+function SeatRow({ d, i, wall, preview, ws, density, ipInline }: { d: SeatData; i: number; wall?: boolean; preview?: boolean; ws?: string; density: Density; ipInline: boolean }) {
   const { t } = useTranslation();
   const state = healthState[d.health];
   const r = readingOf(d, t as unknown as (k: string) => string);
@@ -214,11 +217,11 @@ function SeatRow({ d, i, wall, ws, density, ipInline }: { d: SeatData; i: number
     tight ? "grid-cols-[auto_auto_minmax(0,1fr)_auto_4.2em_2.6em]" : ipInline || wall ? "grid-cols-[auto_auto_minmax(0,1fr)_auto_4.2em_3.2em]" : "grid-cols-[auto_minmax(0,auto)_minmax(0,1fr)_auto_4.2em_3.2em]",
     d.health === "critical" ? "bg-state-critical/15" : d.health === "degraded" ? "bg-state-degraded/10" : "",
   );
-  const title = t("proto.screen.openLatency", { player: label, ip: d.address ?? "" });
-  return wall ? (
+  const title = d.address ? t("proto.screen.openLatency", { player: label, ip: d.address }) : `${label} · ${t("proto.diag.latency")}`;
+  return preview ? (
     <div className={cls}>{cells}</div>
   ) : (
-    <a className={cn(cls, "hover:bg-bg-2 focus-visible:outline focus-visible:outline-1 focus-visible:outline-sky-500")} href={latencyHref(ws, d)} title={title} aria-label={title} data-testid={`seat-${d.team}-${d.seat}-link`}>
+    <a className={cn(cls, "max-md:min-h-10 hover:bg-bg-2 focus-visible:outline focus-visible:outline-1 focus-visible:outline-sky-500")} href={latencyHref(ws, d, wall)} title={title} aria-label={title} data-testid={`seat-${d.team}-${d.seat}-link`}>
       {cells}
     </a>
   );
@@ -226,7 +229,7 @@ function SeatRow({ d, i, wall, ws, density, ipInline }: { d: SeatData; i: number
 
 const isOnline = (d: SeatData) => d.status !== undefined && ONLINE_STATUSES.has(d.status) && d.health !== "unknown";
 
-function Team({ team, name, data, t: times, shape, narrow, wall, ws, trendIssue, density, vh }: TeamProps) {
+function Team({ team, name, data, t: times, shape, narrow, wall, preview, ws, trendIssue, density, vh }: TeamProps) {
   const { t } = useTranslation();
   const [body, size] = useSize<HTMLDivElement>();
   const [rowRef, row] = useSize<HTMLDivElement>();
@@ -287,7 +290,7 @@ function Team({ team, name, data, t: times, shape, narrow, wall, ws, trendIssue,
             {data.map((d, i) => (
               <li key={d.seat} className="min-w-0" data-testid={`seat-${team}-${d.seat}`} data-state={healthState[d.health]} data-status={d.status ?? "none"} data-trend={d.trend}>
                 <div ref={i === 0 ? rowRef : undefined}>
-                  <SeatRow d={d} i={i} wall={wall} ws={ws} density={density} ipInline={ipInline} />
+                  <SeatRow d={d} i={i} wall={wall} preview={preview} ws={ws} density={density} ipInline={ipInline} />
                 </div>
                 <div className="mt-0.5" data-testid={i === 0 ? `trend-team-${team}` : undefined}>
                   {ready ? (
@@ -318,7 +321,7 @@ function Team({ team, name, data, t: times, shape, narrow, wall, ws, trendIssue,
               {data.map((d, i) => (
                 <li key={d.seat} className="min-w-0" data-testid={`seat-${team}-${d.seat}`} data-state={healthState[d.health]} data-status={d.status ?? "none"} data-trend={d.trend}>
                   <div ref={i === 0 ? rowRef : undefined}>
-                    <SeatRow d={d} i={i} wall={wall} ws={ws} density={density} ipInline={ipInline} />
+                    <SeatRow d={d} i={i} wall={wall} preview={preview} ws={ws} density={density} ipInline={ipInline} />
                   </div>
                 </li>
               ))}
@@ -814,6 +817,7 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
                 density={layout.kind === "match" ? "match" : layout.groups.flat().length <= 6 ? "six" : "large"}
                 narrow={narrow}
                 wall={wall || !!preview}
+                preview={!!preview}
                 ws={ws}
                 trendIssue={trendIssue}
                 vh={vp.h}

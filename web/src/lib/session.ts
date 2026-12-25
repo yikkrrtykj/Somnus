@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import i18n, { startLanguage, isLanguage, type Language } from "@/i18n";
 import { api, ApiError, setCsrf, type Preferences, type Principal } from "./api";
+import { languageAsked } from "./screen";
 
 export function useSession() {
   return useQuery({
@@ -36,7 +37,7 @@ export function usePreferences(enabled: boolean) {
   const q = useQuery({ queryKey: ["preferences"], enabled, queryFn: () => api<Preferences>("GET", "/api/v2/me/preferences") });
   useEffect(() => {
     if (!q.data) return;
-    const lng: Language = isLanguage(q.data.language) ? q.data.language : startLanguage();
+    const lng: Language = languageAsked(window.location) ?? (isLanguage(q.data.language) ? q.data.language : startLanguage());
     if (i18n.language !== lng) void i18n.changeLanguage(lng);
   }, [q.data]);
   return q;
