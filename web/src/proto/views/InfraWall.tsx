@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, type Workspace } from "@/lib/api";
 import { DOWN, UP } from "@/lib/palette";
+import { inLanguage, languageAsked } from "@/lib/screen";
 import { cn } from "@/lib/utils";
 import { useAlerts } from "@/live/alerts";
 import { align, bare, dash, neverAnswered, okValue, pingState, reachState, type BCItem, type Direction, type InfraView as InfraBody, type PingResult, type PingView, type WanLine } from "@/live/infra";
@@ -546,7 +547,7 @@ function WayOut({ rows, room, row, downSince, link }: { rows: Row[]; room: numbe
               <tr
                 key={r.key}
                 style={{ height: row }}
-                onClick={href ? () => (window.location.hash = href.slice(1)) : undefined}
+                onClick={href ? () => (window.location.hash = inLanguage(href, languageAsked(window.location))) : undefined}
                 className={cn("border-t border-bg-3", href && "cursor-pointer hover:bg-bg-2", down ? "bg-state-critical/15" : r.state === "degraded" ? "bg-state-degraded/10" : "", bad ? cn("font-semibold", stateText[r.state]) : r.noPing ? "text-slate-400" : "text-slate-200")}
                 data-testid={r.key === firstFirewall ? "infra-firewall" : r.testId}
                 data-state={r.state}

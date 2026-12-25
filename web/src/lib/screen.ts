@@ -7,8 +7,49 @@ export type ScreenKind = (typeof SCREENS)[number];
 
 const clean = (path: string) => path.replace(/\/+$/, "").toLowerCase();
 
+// The language an address may ask for: /event/en, #/event/en, ?lang=en. It
+// is that page's alone and changes neither the account's language nor the
+// one set for the screens.
+const ASKED: Record<string, "zh-CN" | "en-US"> = { en: "en-US", "en-us": "en-US", zh: "zh-CN", "zh-cn": "zh-CN" };
+const asked = (v: string | null | undefined) => ASKED[(v ?? "").toLowerCase()] ?? null;
+
+function parts(path: string): { kind: ScreenKind; lang: "zh-CN" | "en-US" | null } | null {
+  const m = /^\/([a-z]+)(?:\/([a-z-]+))?$/.exec(clean(path));
+  const kind = SCREENS.find((s) => s === m?.[1]);
+  const lang = asked(m?.[2]);
+  return kind && (lang || !m?.[2]) ? { kind, lang } : null;
+}
+
 export function screenAt(path: string): ScreenKind | null {
-  return SCREENS.find((s) => `/${s}` === clean(path)) ?? null;
+  return parts(path)?.kind ?? null;
+}
+
+// The language the address asks for; null: none.
+export function languageAsked(at: { pathname: string; search: string; hash: string }): "zh-CN" | "en-US" | null {
+  const screen = parts(at.pathname);
+  if (screen) return screen.lang ?? asked(new URLSearchParams(at.search).get("lang"));
+  const [path, query] = at.hash.replace(/^#/, "").split("?");
+  return parts(path ?? "")?.lang ?? asked(new URLSearchParams(query ?? "").get("lang"));
+}
+
+// A path of the console without the language in it.
+export function pathOf(path: string): string {
+  const s = parts(path);
+  return s?.lang ? `/${s.kind}` : path;
+}
+
+// A link inside the console from a page whose address asks for a language
+// asks for it too.
+export function inLanguage(href: string, lang: "zh-CN" | "en-US" | null): string {
+  if (!lang || !href.startsWith("#/")) return href;
+  const [path = "", query] = href.slice(1).split("?");
+  const short = lang === "en-US" ? "en" : "zh";
+  const q = new URLSearchParams(query ?? "");
+  q.delete("lang");
+  const s = parts(path);
+  if (!s) q.set("lang", short);
+  const rest = q.toString();
+  return `#${s ? `/${s.kind}/${short}` : path}${rest ? `?${rest}` : ""}`;
 }
 
 // Addresses that were handed out before: V1's pages (/tournament-64-2layer,
@@ -23,7 +64,7 @@ export function movedTo(path: string, hash: string): string | null {
   if (p === "" || p === "/index.html" || screenAt(path)) return null;
   const code = /^\/s(?:\/[^/]*)?(?:\/([^/]*))?$/.exec(p);
   if (code) return `/${SCREENS.find((s) => s === code[1]) ?? "event"}`;
-  if (/^\/(tournament|match)/.test(p)) return "/event";
+  if (/^\/(tournament|match|event\/)/.test(p)) return "/event";
   if (/^\/infra/.test(p)) return "/infra";
   if (/^\/ping/.test(p)) return "/ping";
   if (/^\/topology/.test(p)) return "/#/topology";

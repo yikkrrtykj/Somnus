@@ -1335,6 +1335,7 @@ const enUS: Messages = {
       seat: "Seat {{seat}}",
       unbound: "Unbound",
       enterFullscreen: "Fullscreen",
+      back: "Back to the screen",
       offline: "Cannot reach the server, retrying",
       traffic: "WAN traffic",
       openLatency: "{{player}} ({{ip}}): open latency analysis",

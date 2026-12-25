@@ -1,3 +1,4 @@
+import { inLanguage, languageAsked, pathOf } from "@/lib/screen";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 // Global time context (UI-DESIGN-SYSTEM 6): LIVE with a trailing window,
@@ -81,7 +82,7 @@ export function useHashRoute(): { path: string; params: URLSearchParams; go: (pa
   const read = () => {
     const raw = window.location.hash.replace(/^#/, "") || "/infra";
     const [p, q] = raw.split("?");
-    return { path: p || "/infra", params: new URLSearchParams(q ?? "") };
+    return { path: pathOf(p || "/infra"), params: new URLSearchParams(q ?? "") };
   };
   const [state, setState] = useState(read);
   useEffect(() => {
@@ -93,7 +94,7 @@ export function useHashRoute(): { path: string; params: URLSearchParams; go: (pa
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(params ?? {})) if (v !== undefined && v !== "") q.set(k, v);
     const s = q.toString();
-    window.location.hash = `${path}${s ? `?${s}` : ""}`;
+    window.location.hash = inLanguage(`#${path}${s ? `?${s}` : ""}`, languageAsked(window.location));
   };
   return { ...state, go };
 }

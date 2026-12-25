@@ -1335,6 +1335,7 @@ const zhCN = {
       seat: "{{seat}} 号位",
       unbound: "未绑定",
       enterFullscreen: "全屏",
+      back: "返回大屏",
       offline: "服务器连接失败，正在重试",
       traffic: "出口流量",
       openLatency: "{{player}}（{{ip}}）：查看延迟分析",
