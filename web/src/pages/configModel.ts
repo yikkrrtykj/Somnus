@@ -396,6 +396,16 @@ const CHECK_PAGE: [string, ConfigPageId][] = [
 ];
 export const pageOfCheck = (id: string): ConfigPageId => CHECK_PAGE.find(([p]) => id === p || id.startsWith(`${p}.`))?.[1] ?? "json";
 
+// taken gathers the addresses another event holds, per event: a second event
+// for the same site is refused once per device otherwise.
+const TAKEN = /^(collection_target|infra_address|player_address)_in_other_workspace$/;
+export const isTaken = (reason?: string) => TAKEN.test(reason ?? "");
+export function taken(checks: { reason?: string; params?: Record<string, unknown> }[]): { ws: string; addresses: string[] }[] {
+  const by = new Map<string, Set<string>>();
+  for (const c of checks) if (isTaken(c.reason)) by.set(str(c.params?.workspace), (by.get(str(c.params?.workspace)) ?? new Set()).add(str(c.params?.address)));
+  return [...by].map(([ws, a]) => ({ ws, addresses: [...a] }));
+}
+
 // ---- What was changed ------------------------------------------------------
 
 export type Words = (key: string, params?: Record<string, unknown>) => string;

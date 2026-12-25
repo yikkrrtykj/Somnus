@@ -311,7 +311,11 @@ test("Ping: V1 groups and 5/4/1 columns, compare at most 4, real states, lost vs
       await expect(page.getByTestId(`ping-card-${key("core-1")}`)).toBeVisible();
       await expect(page.getByTestId(`ping-card-${key("log-server")}`)).toHaveCount(0);
       await page.getByTestId("ping-search").fill("");
-      for (const n of ["core-1", "fw-1", "stage-a", "stage-b"]) await page.getByTestId(`ping-card-${key(n)}`).click();
+      // The chart of a device is on the screen as soon as it is picked, and
+      // the others can still be reached.
+      await page.getByTestId(`ping-card-${key("core-1")}`).click();
+      await expect(page.getByTestId("ping-compare-rtt")).toBeInViewport({ ratio: 0.9 });
+      for (const n of ["fw-1", "stage-a", "stage-b"]) await page.getByTestId(`ping-card-${key(n)}`).click();
       await expect(page.getByTestId("ping-stats").locator("tbody tr")).toHaveCount(4);
       // A fifth target cannot join the comparison (V1 maxCompared = 4).
       await expect(page.getByTestId(`ping-card-${key("ISP-A")}`)).toBeDisabled();

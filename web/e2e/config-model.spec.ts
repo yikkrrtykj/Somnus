@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { changes, followCore, linesWithoutBandwidth, overridden, pageOf, pageOfCheck, problems, secretSet, setFirewall, setStage, setTunnelRows, setVLANs, stageOf, stopped, tunnelRows, withPlayers, withSecrets, type Words } from "../src/pages/configModel";
+import { changes, followCore, linesWithoutBandwidth, overridden, pageOf, pageOfCheck, problems, secretSet, setFirewall, setStage, setTunnelRows, setVLANs, stageOf, stopped, taken, tunnelRows, withPlayers, withSecrets, type Words } from "../src/pages/configModel";
 import { foundLines, hideFound, lineRows, serverRows, setFirewallVIP, setLineRows, setLineSearch, setServerRows, setSwitches } from "../src/pages/devices";
 import { CATEGORIES, categoriesOn } from "../src/pages/feishu";
 import { getAt, merge3, same, setAt, type Obj } from "../src/pages/json";
@@ -250,4 +250,12 @@ test("the WAN interfaces of the firewall are offered as lines until they are wri
   // Words of one's own.
   expect(names(set(b, ["infra", "isp", "wan_keywords"], ["office"]))).toEqual(["taiwan-office@ethernet0/1"]);
   expect(lineRows(b)).toEqual([]);
+});
+
+test("a second event for the same site: told once whose the devices are", () => {
+  const at = (reason: string, address: string, workspace = "a") => ({ reason, params: { address, workspace, claim: "config" } });
+  expect(taken([at("collection_target_in_other_workspace", "10.0.0.1"), at("infra_address_in_other_workspace", "10.0.0.254"), at("collection_target_in_other_workspace", "10.0.0.254"), at("player_address_in_other_workspace", "10.0.9.1", "b"), { reason: "topology_invalid" }])).toEqual([
+    { ws: "a", addresses: ["10.0.0.1", "10.0.0.254"] },
+    { ws: "b", addresses: ["10.0.9.1"] },
+  ]);
 });

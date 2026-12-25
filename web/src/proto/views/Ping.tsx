@@ -4,7 +4,7 @@ import { Plus } from "lucide-react";
 import { INK, SERIES } from "@/lib/palette";
 import { liveSelection } from "@/lib/select";
 import { cn } from "@/lib/utils";
-import { flatten, smoke, useHistory, useHistoryMany, windowOf, MAX_TARGETS, type Flat, type HistorySeries, type Smoke } from "@/live/history";
+import { align, flatten, smoke, useHistory, useHistoryMany, windowOf, MAX_TARGETS, type Flat, type HistorySeries, type Smoke } from "@/live/history";
 import { bare, dash, neverAnswered, pingState, type PingResult, type PingView as PingBody } from "@/live/infra";
 import { domainView, useLive, useNow } from "@/live/live";
 import { Chart } from "../Chart";
@@ -204,15 +204,23 @@ function Compare({ ws, targets }: { ws?: string; targets: PingResult[] }) {
   const drawn = useMemo(() => targets.map((p) => ({ p, s: smoke(hist.data?.series.find((x) => x.key === p.key), windowOf(hist.data)) })), [targets, hist.data]);
   // One time axis: the union of every target's own times.
   const tt = [...new Set(drawn.flatMap(({ s }) => s.t))].sort((a, b) => a - b);
-  const on = (s: Smoke, v: (number | null)[]) => {
-    const m = new Map(s.t.map((x, i) => [x, v[i] ?? null]));
-    return tt.map((x) => m.get(x) ?? null);
-  };
-  const spread = (s: Smoke) => (s.step ? { step: s.step, lo: on(s, s.lo), hi: on(s, s.hi), p10: on(s, s.p10), p90: on(s, s.p90) } : undefined);
+  const on = (s: Smoke, v: (number | null)[]) => align(tt, s.t, v);
+  const band = (s: Smoke, v: (number | null)[]) => on(s, v).map((x) => x ?? null);
+  const spread = (s: Smoke) => (s.step ? { step: s.step, lo: band(s, s.lo), hi: band(s, s.hi), p10: band(s, s.p10), p90: band(s, s.p90) } : undefined);
   return (
+    // At the bottom of the window as long as the page goes on below, so that
+    // a click on any card is answered where it is made.
     <Panel
       testId="ping-compare"
-      title={t("proto.ping.compare")}
+      className="sticky bottom-0 z-20 max-h-[55vh] overflow-y-auto border-sky-400/60 bg-bg-1 shadow-[0_-8px_24px_rgba(0,0,0,0.5)]"
+      title={
+        <>
+          {targets.length === 1 ? bare(targets[0]?.name ?? "") : t("proto.ping.compare")}
+          <span className="ml-2 text-xs font-normal text-slate-400" data-testid="ping-compare-count">
+            {targets.length < MAX_COMPARE ? t("proto.ping.pickMore", { n: MAX_COMPARE - targets.length }) : t("proto.ping.pickFull", { n: MAX_COMPARE })}
+          </span>
+        </>
+      }
       extra={
         <>
           <span>{t(time.range.mode === "live" ? "proto.ping.modeLive" : "proto.ping.modeHistory")}</span>
@@ -234,7 +242,7 @@ function Compare({ ws, targets }: { ws?: string; targets: PingResult[] }) {
           <div className="grid grid-cols-1 gap-2 xl:grid-cols-2">
             <div className="min-w-0">
               <h3 className="mb-1 text-xs text-slate-400">{t("proto.ping.rttTrend")}</h3>
-              <Chart testId="ping-compare-rtt" t={tt} range={window} unit="ms" height={190} series={drawn.map(({ p, s }, i) => ({ label: p.name, color: SERIES[i] ?? INK.quiet, values: on(s, s.mid), smoke: spread(s) }))} />
+              <Chart testId="ping-compare-rtt" t={tt} range={window} unit="ms" height={150} series={drawn.map(({ p, s }, i) => ({ label: p.name, color: SERIES[i] ?? INK.quiet, values: on(s, s.mid), smoke: spread(s) }))} />
             </div>
             <div className="min-w-0">
               <h3 className="mb-1 text-xs text-slate-400">{t("proto.ping.lossPulses")}</h3>
@@ -243,7 +251,7 @@ function Compare({ ws, targets }: { ws?: string; targets: PingResult[] }) {
                 t={tt}
                 range={window}
                 unit="ratio"
-                height={190}
+                height={150}
                 series={drawn.map(({ p, s }, i) => ({ label: `${p.name} ${t("proto.ping.loss")}`, color: SERIES[i] ?? INK.quiet, values: on(s, s.loss), bars: true }))}
               />
             </div>
@@ -349,7 +357,7 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
   const bad = inGroup.filter((p) => pingState(p.state) === "critical").length;
   const warn = inGroup.filter((p) => pingState(p.state) === "degraded").length;
   return (
-    <div className={cn("grid gap-2", screen ? "p-2" : "")} data-testid="view-ping" data-status={view.status} data-layout={asTable ? "table" : "cards"}>
+    <div className={cn("flex flex-col gap-2", screen ? "p-2" : "")} data-testid="view-ping" data-status={view.status} data-layout={asTable ? "table" : "cards"}>
       {!screen ? (
         <div className="flex flex-wrap items-center gap-1">
           <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label={t("proto.ping.groups")}>

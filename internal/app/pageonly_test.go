@@ -35,7 +35,9 @@ type blankInstall struct {
 	dir   string
 	sent  *sentCards
 	guard auth.TxGuard
-	n     int
+	// manage switches events on and off.
+	manage auth.TxGuard
+	n      int
 }
 
 const blankWS = "ev"
@@ -134,7 +136,7 @@ func newBlankInstall(t *testing.T, prom http.HandlerFunc) *blankInstall {
 	if _, err := a.Workspaces.Create(bg, blankWS, "Event", workspace.DefaultSettings(), "test", "test", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	return &blankInstall{t: t, a: a, dir: dir, sent: sent, guard: a.Auth.TrustedGuard(adm, auth.ActionConfigWrite).WithStates(workspace.StateActive, workspace.StateDisabled)}
+	return &blankInstall{t: t, a: a, dir: dir, sent: sent, manage: a.Auth.TrustedGuard(adm, auth.ActionWorkspaceManage), guard: a.Auth.TrustedGuard(adm, auth.ActionConfigWrite).WithStates(workspace.StateActive, workspace.StateDisabled)}
 }
 
 func (b *blankInstall) apply(edit func(*wsconfig.Aggregate)) {

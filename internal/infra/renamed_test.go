@@ -105,3 +105,87 @@ func gridTimes(from, to time.Time, step time.Duration) (out []time.Time) {
 	}
 	return out
 }
+
+// eventOf is series as they are stored when the events in turn publish the
+// device: every one leaves its own series, told apart by workspace_id.
+func eventOf(series []Series, at func(time.Time) string) []Series {
+	var out []Series
+	for _, s := range series {
+		byEvent := map[string][]Sample{}
+		for _, x := range s.Samples {
+			byEvent[at(x.At)] = append(byEvent[at(x.At)], x)
+		}
+		for _, ev := range []string{"a", "b"} {
+			if len(byEvent[ev]) == 0 {
+				continue
+			}
+			n := Series{Labels: map[string]string{"workspace_id": ev, "display_name": "FW " + ev}, Samples: byEvent[ev]}
+			for k, v := range s.Labels {
+				n.Labels[k] = v
+			}
+			if n.Labels["target_ip"] != "" {
+				n.Labels["instance"] = n.Labels["display_name"]
+			}
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// On site a second event was tried with the firewall of the first, and the
+// lines on the first page showed a duplicate instead of their traffic.
+func TestWANGoesOnWhenAnotherEventTakesTheFirewall(t *testing.T) {
+	lines, series := wanFixture()
+	for _, x := range []struct {
+		target  string
+		ifIndex int
+	}{{"192.0.2.1", 1}, {"192.0.2.1", 2}, {"192.0.2.11", 5}} {
+		series = append(series, evidenceSeries(x.target, x.ifIndex, end.Add(-20*time.Minute), end, end.Add(-24*time.Hour))...)
+	}
+	// up and sysUpTime of 192.0.2.1 came twice.
+	seen, once := map[string]bool{}, series[:0:0]
+	for _, s := range series {
+		k := s.Labels["__name__"] + s.Labels["instance"] + s.Labels["target_ip"] + s.Labels["ifIndex"]
+		if !seen[k] {
+			seen[k] = true
+			once = append(once, s)
+		}
+	}
+	check := func(name string, at func(time.Time) string) {
+		t.Helper()
+		res := ComputeWAN(lines, convert(raw(eventOf(once, at))), "", wanBind(lines), 10*time.Second, end, end)
+		if !res.Total.Complete || !near(res.Total.InBPS, 80e6) || !near(res.Total.OutBPS, 15e6) {
+			t.Errorf("%s: %+v", name, res.Total)
+		}
+		for _, l := range res.Lines {
+			if l.Quality != "ok" {
+				t.Errorf("%s: %s %s", name, l.ID, l.Quality)
+			}
+		}
+	}
+	for _, ago := range []time.Duration{0, 1, 5, 15, 19} {
+		check("the second event", func(at time.Time) string {
+			if at.Before(end.Add(-ago * time.Minute)) {
+				return "a"
+			}
+			return "b"
+		})
+	}
+	check("there and back", func(at time.Time) string {
+		if m := end.Sub(at).Minutes(); m < 9 && m > 4 {
+			return "b"
+		}
+		return "a"
+	})
+	check("back and forth every two minutes", func(at time.Time) string {
+		if int(end.Sub(at).Minutes())/2%2 == 1 {
+			return "b"
+		}
+		return "a"
+	})
+	// Both at once is still two sources.
+	both := append(eventOf(once, func(time.Time) string { return "a" }), eventOf(once, func(time.Time) string { return "b" })...)
+	if l := ComputeWAN(lines, convert(raw(both)), "", wanBind(lines), 10*time.Second, end, end).Lines[0]; l.Quality != "duplicate_series" || l.In.BPS != nil {
+		t.Errorf("both at once: %+v", l)
+	}
+}

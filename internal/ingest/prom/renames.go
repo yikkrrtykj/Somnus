@@ -13,8 +13,13 @@ import (
 // that tells sources apart (job, target_ip, ifIndex, ...) is another label.
 
 // maxRenames bounds the changes of name one read takes for renames. Two
-// sources scraped side by side alternate all the time.
-const maxRenames = 3
+// sources scraped side by side alternate all the time; someone who tries a
+// second event on the same devices goes back and forth, and each stays for
+// a while (minRun samples on average).
+const (
+	maxRenames = 3
+	minRun     = 8
+)
 
 // sourceOf is what identifies the source of a series: its labels without
 // the name shown and without the event that publishes it. instance is a
@@ -97,11 +102,11 @@ func joinSamples(raw []RawSeries, group []int) (RawSeries, bool) {
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].T < all[j].T })
 	s := RawSeries{Labels: raw[all[len(all)-1].series].Labels, Invalid: invalid, Samples: make([]Sample, len(all))}
-	changes := 0
+	changes, most := 0, max(maxRenames, len(all)/minRun)
 	for i, x := range all {
 		s.Samples[i] = x.Sample
 		if i > 0 && x.series != all[i-1].series {
-			if changes++; changes > maxRenames || x.T == all[i-1].T {
+			if changes++; changes > most || x.T == all[i-1].T {
 				return RawSeries{}, false
 			}
 		}
@@ -138,7 +143,8 @@ func JoinPoints(raw []RawSeries, expr string, reach, step time.Duration) (_ RawS
 		if prev := order[i]; first(s) == first(prev) && last(s) == last(prev) {
 			return RawSeries{}, false
 		}
-		at := make(map[float64]int, len(out.Samples))
+		before := len(out.Samples)
+		at := make(map[float64]int, before)
 		for i, x := range out.Samples {
 			at[x.T] = i
 		}
@@ -159,8 +165,9 @@ func JoinPoints(raw []RawSeries, expr string, reach, step time.Duration) (_ RawS
 				out.Samples[i].V = x.V
 			}
 		}
-		// Twice: a name changed and changed back.
-		if time.Duration(both)*step > 2*(reach+step) {
+		// Twice: a name changed and changed back. More often: still most of
+		// the time only one of them is there.
+		if time.Duration(both)*step > 2*(reach+step) && 2*both > min(before, len(s.Samples)) {
 			return RawSeries{}, false
 		}
 		sort.Slice(out.Samples, func(i, j int) bool { return out.Samples[i].T < out.Samples[j].T })

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { align } from "../src/live/history";
 import { LATENCY_BAD_MS, LATENCY_WARN_MS, PLAYER_TREND_MAX_MS, grid, meanOf, percentile, sampleKind, trendStep } from "../src/live/trendAxis";
 
 // RC.4 D5: pure rules of the event trend axis. No browser needed.
@@ -55,4 +56,12 @@ test("seats probed at different moments: every one has its line, nothing is miss
   // Ten probes that really are missing are shown as such.
   const holed = grid([{ key: "a", status: "ok", points: at(1, (i) => i >= 100 && i < 110) }], step, end, 900).at.get("a");
   expect(holed?.missing.filter(Boolean)).toHaveLength(10);
+});
+
+test("compared targets probed at different moments: no line is broken by another one's moments", () => {
+  const a = { t: [1, 3, 5], v: [2, null, 4] };
+  const b = { t: [2, 4, 6], v: [7, 8, 9] };
+  const axis = [1, 2, 3, 4, 5, 6];
+  expect(align(axis, a.t, a.v)).toEqual([2, undefined, null, undefined, 4, undefined]);
+  expect(align(axis, b.t, b.v)).toEqual([undefined, 7, undefined, 8, undefined, 9]);
 });

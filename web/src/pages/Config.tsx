@@ -11,7 +11,7 @@ import type { PingView } from "@/live/infra";
 import { domainView, useLive } from "@/live/live";
 import { fmtStampDateTime } from "@/proto/format";
 import { setParam, useHashRoute } from "@/proto/time";
-import { EXTRA, MAIN, changes, hasSecrets, overridden, pageOf, pageOfCheck, problems, secretAgain, stopped, withSecrets, type Change, type ConfigPageId, type SecretId, type Secrets, type Watched, type Words } from "./configModel";
+import { EXTRA, MAIN, changes, hasSecrets, isTaken, overridden, pageOf, pageOfCheck, problems, secretAgain, stopped, taken, withSecrets, type Change, type ConfigPageId, type SecretId, type Secrets, type Watched, type Words } from "./configModel";
 import { HistoryPage, JsonPage, LimitsPage, SeatsPage, SpeedPage, TERMINAL, WorkspacesPage, useLifecycle, useOpError, type Operation, type Revision } from "./configMore";
 import { EventPage, FeishuPage, SwitchPage, WanPage, WirelessPage } from "./configPages";
 import { withSections } from "./devices";
@@ -286,15 +286,20 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
       return undefined;
     }
     if (pf.ok) return applying({ draft_id: d.id, preflight_id: pf.id, expected_revision: revision, request_key: requestKey("ui-apply") }, eventName(d.body));
-    setRefused(
-      pf.checks
-        .filter((c) => c.status === "fail")
+    const failed = pf.checks.filter((c) => c.status === "fail");
+    setRefused([
+      ...taken(failed).map((x): Fault => ({
+        page: "workspaces",
+        text: t("config.takenBy", { n: x.addresses.length, event: workspaces.data?.find((e) => e.id === x.ws)?.name || x.ws, list: x.addresses.slice(0, 3).join(t("config.listSep")) + (x.addresses.length > 3 ? t("config.listMore") : ""), interpolation: { escapeValue: false } }),
+      })),
+      ...failed
+        .filter((c) => !isTaken(c.reason))
         .map((c) => ({
           page: pageOfCheck(c.id),
           text: c.reason && i18n.exists(`config.checkReason.${c.reason}`) ? w(`checkReason.${c.reason}`, c.params) : (c.reason ?? c.id),
           detail: str(c.params?.detail),
         })),
-    );
+    ]);
     await drop();
     return undefined;
   };
