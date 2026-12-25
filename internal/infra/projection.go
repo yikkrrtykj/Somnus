@@ -311,15 +311,16 @@ func ScopeTargets(ts []GatewayTarget, scopes map[string]string) []GatewayTarget 
 }
 
 // DomainQueries returns the fixed request set of each domain for cfg /
-// inv (targets outside their scope are not requested).
-func DomainQueries(cfg Config, inv Inventory, aps APTargetSet, scopes map[string]string) map[string][]Query {
+// inv (targets outside their scope are not requested); bind says which
+// interface a business VLAN has.
+func DomainQueries(cfg Config, inv Inventory, aps APTargetSet, scopes map[string]string, bind Bindings) map[string][]Query {
 	qs := map[string][]Query{}
 	qs["wan"] = WANQueries(inv.Lines)
 	if q, ok := HAQuery(cfg.Firewall); ok {
 		qs["ha"] = []Query{q}
 	}
-	qs[DomainRemoteOB] = BCQueries(DomainRemoteOB, tunnelItems(cfg.Tunnels))
-	qs[DomainBusinessVLAN] = BCQueries(DomainBusinessVLAN, vlanItems(cfg.VLANs))
+	qs[DomainRemoteOB] = BCQueries(DomainRemoteOB, tunnelItems(cfg.Tunnels), bind)
+	qs[DomainBusinessVLAN] = BCQueries(DomainBusinessVLAN, vlanItems(cfg.VLANs), bind)
 	gws := ICMPTargets(cfg, inv.Lines)
 	if cfg.Wireless.Enabled {
 		gws = append(gws, APGatewayTargets(aps)...)

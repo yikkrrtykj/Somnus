@@ -38,6 +38,22 @@ test("traffic: a missing instant is a gap, never zero", () => {
   expect(portTraffic({ start: at(0), end: at(90), step_seconds: 30, series: [] }).t).toHaveLength(0);
 });
 
+test("traffic: a port without a link carries nothing, one not read is a gap", () => {
+  const at = (s: number) => new Date(1_700_000_000_000 + s * 1000).toISOString();
+  const r = portTraffic({
+    start: at(0),
+    end: at(120),
+    step_seconds: 30,
+    series: [
+      { name: "in", points: [{ t: at(0), v: 5 }, { t: at(120), v: 7 }] },
+      { name: "out", points: [] },
+      { name: "status", points: [{ t: at(0), v: 1 }, { t: at(30), v: 2 }, { t: at(60), v: 7 }, { t: at(120), v: 2 }] },
+    ],
+  });
+  expect(r.in).toEqual([5, 0, 0, null, 7]);
+  expect(r.out).toEqual([null, 0, 0, null, 0]);
+});
+
 test("step: every scrape for 15 minutes, at most 240 points for a day", () => {
   expect(trafficStep(900)).toBe(30);
   expect(trafficStep(86400)).toBe(360);

@@ -36,6 +36,21 @@ test("port history: one bad period, with its packets and the interruption", () =
   expect(shortNames("OB-01 GigabitEthernet1/0/12")).toBe("OB-01 Gi1/0/12");
 });
 
+test("port history: nothing is counted without a link, and nothing is lost over it", () => {
+  const s = portSeries({
+    start: at(0),
+    end: at(150),
+    step_seconds: 30,
+    series: [
+      { name: "in", points: line([1e6, null, null, null, null, 2e6]) },
+      { name: "in_errors", points: line([3, null, null, null, 5, 5]) },
+      { name: "status", points: line([1, 2, 2, null, 2, 1]) },
+    ],
+  });
+  expect(s.in).toEqual([1e6, 0, 0, null, 0, 2e6]);
+  expect(s.inErrors).toEqual([null, 0, 0, null, 2, 0]);
+});
+
 const probes = (rtt: (number | null)[], every = 2): HistorySeries => ({
   key: "k", name: "n", job: "j", group: "g",
   segments: [{ generation: 0, address: "a", from: at(0), to: at(rtt.length * every), mode: "raw", stats: {} as never, points: rtt.map((v, i) => ({ at: at(i * every), valid: true, ok: v !== null, rtt_ms: v })) }],

@@ -1098,7 +1098,7 @@ func (r *Runtime) refresh(ctx context.Context, ws string, st *wsState) error {
 		queryAPs = APTargetSet{State: "scope_conflict", Targets: []APTarget{}, Excluded: map[string]int{}}
 	}
 	// Requests of the due domains (no transaction is held meanwhile).
-	qs := DomainQueries(cfg, inv, queryAPs, preScopes)
+	qs := DomainQueries(cfg, inv, queryAPs, preScopes, pre)
 	if wlConflict {
 		delete(qs, "wireless")
 	}

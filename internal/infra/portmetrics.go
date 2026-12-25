@@ -431,6 +431,14 @@ func computePort(sub PortSubject, bind Bindings, ts *targetSeries, rules RateRul
 	}
 	have, unverified, stale := 0, false, false
 	for _, f := range fields {
+		if m.Status == "down" {
+			// Nothing passes a port without a link. Its counters stand
+			// still and are not read (snmp-modules.yml, switch_port).
+			*f.dst = new(float64)
+			m.FieldSampledAt[f.field] = *m.SampledAt
+			have++
+			continue
+		}
 		samples := counters[f.name]
 		if len(samples) == 0 {
 			m.Reasons[f.field] = "no_samples"

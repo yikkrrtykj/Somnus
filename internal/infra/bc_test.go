@@ -66,6 +66,23 @@ func TestBCNormalAndFiveFactsStayApart(t *testing.T) {
 	}
 }
 
+// The series of a switch have no interface names, and only the status of an
+// interface that is down.
+func TestBCVLANByIndex(t *testing.T) {
+	from := end.Add(-20 * time.Minute)
+	s := append(port(DomainBusinessVLAN, "192.0.2.5", "", "120", 100, from, end), upSeries(DomainBusinessVLAN, "192.0.2.5", from, end))
+	c := ComputeBC(DomainBusinessVLAN, vItems, s, "", vBind(), 30*time.Second, end, end).Items[0]
+	if c.InterfaceStatus != "up" || !near(c.RX.BPS, 100e6) || !near(c.TX.BPS, 50e6) {
+		t.Fatalf("%+v", c)
+	}
+	down := []Series{upSeries(DomainBusinessVLAN, "192.0.2.5", from, end),
+		bcSeries(DomainBusinessVLAN, "ifOperStatus", "192.0.2.5", map[string]string{"ifIndex": "120"}, constant(2, from, end))}
+	c = ComputeBC(DomainBusinessVLAN, vItems, down, "", vBind(), 30*time.Second, end, end).Items[0]
+	if c.InterfaceStatus != "down" || c.RX.BPS != nil || c.RX.Reason != "interface_not_active" || c.TX.Reason != "interface_not_active" {
+		t.Fatalf("%+v", c)
+	}
+}
+
 func TestBCVLANRequiresDiscontinuityAndIsSVI(t *testing.T) {
 	from := end.Add(-20 * time.Minute)
 	s := append(port(DomainBusinessVLAN, "192.0.2.5", "Vl20", "120", 100, from, end), upSeries(DomainBusinessVLAN, "192.0.2.5", from, end))
@@ -213,13 +230,13 @@ func TestBCSourceErrorUnconfiguredAndQueries(t *testing.T) {
 	if r := ComputeBC(DomainBusinessVLAN, nil, nil, "", vBind(), 30*time.Second, end, end); r.State != "unconfigured" {
 		t.Fatalf("unconfigured: %+v", r)
 	}
-	qs := BCQueries(DomainBusinessVLAN, vItems)
-	if len(qs) != 4 || !strings.Contains(qs[0].PromQL, `job="infra-switch-ifmib"`) || !strings.Contains(qs[0].PromQL, `target_ip=~"192\\.0\\.2\\.5"`) ||
-		!strings.Contains(qs[1].PromQL, `ifName=""`) || !strings.Contains(qs[2].PromQL, `__name__=~"up"`) ||
-		!strings.Contains(qs[3].PromQL, `job="infra-switch-snmp"`) || !strings.Contains(qs[3].PromQL, `sysUpTime`) {
+	qs := BCQueries(DomainBusinessVLAN, vItems, vBind())
+	if len(qs) != 3 || !strings.Contains(qs[0].PromQL, `job="infra-switch-ifmib"`) || !strings.Contains(qs[0].PromQL, `target_ip=~"192\\.0\\.2\\.5"`) ||
+		!strings.Contains(qs[0].PromQL, `ifIndex=~"120"`) || strings.Contains(qs[0].PromQL, "ifName") || !strings.Contains(qs[1].PromQL, `__name__=~"up"`) ||
+		!strings.Contains(qs[2].PromQL, `job="infra-switch-snmp"`) || !strings.Contains(qs[2].PromQL, `sysUpTime`) {
 		t.Fatalf("queries %+v", qs)
 	}
-	if qs := BCQueries(DomainRemoteOB, obItems); len(qs) != 4 || !strings.Contains(qs[0].PromQL, `instance=~`) ||
+	if qs := BCQueries(DomainRemoteOB, obItems, obBind()); len(qs) != 4 || !strings.Contains(qs[0].PromQL, `instance=~`) ||
 		!strings.Contains(qs[3].PromQL, `job="infra-fw-snmp"`) || !strings.Contains(qs[3].PromQL, `sysUpTime`) {
 		t.Fatalf("ob queries %+v", qs)
 	}
