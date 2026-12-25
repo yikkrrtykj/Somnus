@@ -83,15 +83,16 @@ body {
   height: auto;
 }
 [data-legend="list"] .u-legend tbody {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
+  flex-wrap: wrap;
 }
 [data-legend="list"] .u-legend tr {
-  min-width: 0;
+  flex: 0 0 21rem;
+  max-width: 100%;
+  margin-right: 0;
   overflow: hidden;
 }
 [data-legend="list"] .u-legend tr:first-child {
-  grid-column: 1 / -1;
+  flex-basis: 100%;
 }
 .uplot .u-legend th,
 .uplot .u-legend td {
