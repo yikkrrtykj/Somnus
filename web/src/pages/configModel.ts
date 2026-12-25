@@ -456,7 +456,7 @@ function facts(body: Obj, w: Words): Facts {
   text("fw.vip", "firewall", "address", ["infra", "firewall", "vip"]);
   const mode = str(at(["infra", "firewall", "ha_mode"]));
   if (at(["infra", "firewall"])) add("fw.mode", "firewall", "haMode", w(`haMode.${mode || "none"}`));
-  add("fw.units", "firewall", "units", arr(at(["infra", "firewall", "units"])).map((u) => `${str(u.name)} ${str(u.address)}`.trim()).join(", "));
+  add("fw.units", "firewall", "units", arr(at(["infra", "firewall", "units"])).map((u) => `${str(u.name)} ${str(u.address)}`.trim()).filter(Boolean).join(", "));
   for (const r of moreFirewalls(body)) add(`fwm.${str(r.address)}`, "moreFirewalls", "named", str(r.address), { name: str(r.name) });
   for (const l of lineRows(body))
     add(
