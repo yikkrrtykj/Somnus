@@ -90,8 +90,8 @@ test("configuration through the UI: a change is saved, applied and in the histor
     await page.getByTestId("cfg-operations").locator("summary").click();
     await expect(page.locator(`[data-testid="operation"][data-op-id="${opId}"]`)).toHaveAttribute("data-state", "applied", { timeout: 30_000 });
     await shot(page, `config-applied-${lang}`);
-    const active = await (await page.request.get("/api/v2/workspaces/demo/config")).json();
-    expect(active.data.config.basics.event_name).toBe(`E2E ${lang}`);
+    const ws = await (await page.request.get("/api/v2/workspaces/demo")).json();
+    expect(ws.data.event_name).toBe(`E2E ${lang}`);
     await ctx.close();
   }
 });

@@ -191,18 +191,16 @@ test("RC.4 H5: twelve configuration changes, measured on the real binary", async
   r = await measure("3 清空全部名称", "L1", () => viaDisplay({ team_names: {} }), async (p) => /TEAM/i.test(await teamTitle(p, firstTeam)));
   expect(r.target_files_changed).toBe(false);
   // 4. Event name (Workspace name).
-  const generation = async (s: Session) => ((await call("GET", "/api/v2/workspaces/demo/lifecycle", s)).lifecycle as { generation: number }).generation;
-  const stage = await call("GET", "/api/v2/workspaces/demo/projections/bigscreen", sess);
-  const before = stage.workspace_name as string;
-  const gen = await generation(sess);
+  const ws = await call("GET", "/api/v2/workspaces/demo", sess);
+  const before = (ws.workspace as { name: string }).name;
   r = await measure("4 赛事名称", "L1", async () => {
     const t0 = Date.now();
-    await call("PATCH", "/api/v2/workspaces/demo", sess, { expected_generation: gen, name: "测量赛事" });
+    await call("PATCH", "/api/v2/workspaces/demo", sess, { expected_generation: (ws.workspace as { lifecycle_generation: number }).lifecycle_generation, name: "测量赛事" });
     return { api_ms: Date.now() - t0, state: "committed", modules: "workspace" };
   }, async (p) => (await title(p)) === "测量赛事");
   expect(r.target_files_changed).toBe(false);
   // 5. Positions within the applied layout.
-  const groups = stage.stage_groups as number[][];
+  const groups = (await call("GET", "/api/v2/workspaces/demo", sess)).stage_groups as number[][];
   const swapped = groups.map((row, i) => (i === 0 ? [...row].reverse() : row));
   r = await measure("5 单纯大屏排列", "L1", () => viaDisplay({ stage_groups: swapped }), async (p) => Number(await p.getByTestId("screen-row-0").locator("[data-team]").first().getAttribute("data-team")) === swapped[0]?.[0]);
   expect(r.target_files_changed).toBe(false);
@@ -336,7 +334,8 @@ test("RC.4 H5: twelve configuration changes, measured on the real binary", async
   // Restore the demo for later specs.
   const s4 = await signInAdmin();
   await viaDisplay({ team_names: {} }).catch(() => undefined);
-  await call("PATCH", "/api/v2/workspaces/demo", s4, { expected_generation: await generation(s4), name: before });
+  const w2 = await call("GET", "/api/v2/workspaces/demo", s4);
+  await call("PATCH", "/api/v2/workspaces/demo", s4, { expected_generation: (w2.workspace as { lifecycle_generation: number }).lifecycle_generation, name: before });
   void sess2;
   const back = await apply(s4, (c) => {
     c.bigscreen = { ...(c.bigscreen ?? {}), layout, stage_groups: groups };

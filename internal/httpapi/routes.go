@@ -55,6 +55,7 @@ func (s *Server) baseRoutes() []Route {
 		{Method: "POST", Path: "/api/v2/auth/logout", Scope: ScopeSession, Handler: s.logout},
 		{Method: "GET", Path: "/api/v2/auth/session", Scope: ScopeSession, Handler: s.session},
 		{Method: "GET", Path: "/api/v2/workspaces", Scope: ScopeSession, Open: true, Handler: s.listWorkspaces},
+		{Method: "GET", Path: "/api/v2/workspaces/{ws}", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceRead, Handler: s.getWorkspace},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/devices", Scope: ScopeWorkspace, Action: auth.ActionInventoryRead, Handler: s.devices},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/identity-reviews", Scope: ScopeWorkspace, Action: auth.ActionReviewRead, Handler: s.reviews},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/identity-reviews/{id}", Scope: ScopeWorkspace, Action: auth.ActionReviewRead, Handler: s.review},
@@ -148,6 +149,38 @@ func (s *Server) visibleWorkspaces(ctx context.Context, p auth.Principal) ([]wor
 		}
 	}
 	return out, nil
+}
+
+type moduleView struct {
+	Enabled  bool   `json:"enabled"`
+	Status   string `json:"status"`
+	Mappings int    `json:"mappings"`
+	Source   string `json:"source"`
+}
+
+func (s *Server) getWorkspace(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
+	ws, err := s.deps.Workspaces.Get(r.Context(), rc.ws)
+	if err != nil {
+		return err
+	}
+	settings, revision, err := s.deps.Workspaces.Settings(r.Context(), rc.ws)
+	if err != nil {
+		return err
+	}
+	data := map[string]any{
+		"workspace":       ws,
+		"config_revision": revision,
+		"event_name":      settings.EventName,
+		"stage_layout":    settings.StageLayout,
+		"stage_groups":    settings.StageGroups,
+		"team_size":       settings.StageTeamSize,
+		"modules": map[string]moduleView{
+			"remote_ob":     {settings.RemoteOB.Enabled, settings.RemoteOB.Status(), len(settings.RemoteOB.Mappings), settings.RemoteOB.Source},
+			"business_vlan": {settings.BusinessVLAN.Enabled, settings.BusinessVLAN.Status(), len(settings.BusinessVLAN.Mappings), settings.BusinessVLAN.Source},
+		},
+	}
+	writeJSON(w, http.StatusOK, envelope{Data: data})
+	return nil
 }
 
 func meta(ws string, n int) *listMeta {

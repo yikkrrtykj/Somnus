@@ -2,7 +2,6 @@ package httpapi_test
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 	"testing"
 )
@@ -81,8 +80,9 @@ func TestC2ConfigTransactionAPI(t *testing.T) {
 	if got["state"] != "applied" {
 		t.Fatalf("operation: %v", got)
 	}
-	if cur := data(op.do("GET", base, nil, 200)); !strings.Contains(fmt.Sprint(cur), "Renamed event") || !strings.Contains(fmt.Sprint(cur), layout.(string)) {
-		t.Fatalf("configuration after the apply: %v", cur)
+	ws := data(op.do("GET", "/api/v2/workspaces/demo", nil, 200))
+	if ws["event_name"] != "Renamed event" || ws["stage_layout"] != layout {
+		t.Fatalf("workspace view of the schema 2 revision: %v", ws)
 	}
 	if revs := list(op.do("GET", base+"/revisions", nil, 200)); len(revs) != 2 {
 		t.Fatalf("revisions: %v", revs)

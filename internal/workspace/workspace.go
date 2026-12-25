@@ -183,6 +183,25 @@ func (s *Service) ListAll(ctx context.Context, ids map[string]bool, deleted bool
 	return out, rows.Err()
 }
 
+// Settings returns the active configuration and its revision.
+func (s *Service) Settings(ctx context.Context, id string) (Settings, int, error) {
+	var body string
+	var revision, schema int
+	err := s.store.Reader().QueryRowContext(ctx, `SELECT c.body, c.revision, c.schema_version FROM workspace_config c JOIN workspaces w
+		ON w.id=c.workspace_id AND w.config_revision=c.revision WHERE w.id=?`, id).Scan(&body, &revision, &schema)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Settings{}, 0, apperr.New(apperr.CodeNotFound, "workspace not found")
+	}
+	if err != nil {
+		return Settings{}, 0, err
+	}
+	settings, err := DecodeSettings(schema, []byte(body))
+	if err != nil {
+		return Settings{}, 0, apperr.Wrap(apperr.CodeIntegrity, "stored workspace configuration is invalid", err)
+	}
+	return settings, revision, nil
+}
+
 // projectionV2 is the part of a schema 2 aggregate body (package wsconfig)
 // that the Workspace view and the big-screen projection read.
 type projectionV2 struct {

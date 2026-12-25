@@ -444,6 +444,11 @@ func TestViewerScopeAndFieldLevelAuthorisation(t *testing.T) {
 	if len(workspaces) != 2 {
 		t.Fatalf("viewer sees workspaces %v", workspaces)
 	}
+	detail := data(viewer.do("GET", "/api/v2/workspaces/demo", nil, 200))
+	modules := detail["modules"].(map[string]any)
+	if modules["remote_ob"].(map[string]any)["status"] != "configured" || modules["business_vlan"].(map[string]any)["status"] != "unconfigured" {
+		t.Fatalf("module states: %v", modules)
+	}
 	devices := list(viewer.do("GET", "/api/v2/workspaces/demo/devices", nil, 200))
 	if len(devices) != 6 {
 		t.Fatalf("devices: %d", len(devices))
@@ -460,7 +465,7 @@ func TestViewerScopeAndFieldLevelAuthorisation(t *testing.T) {
 	viewer.do("GET", "/api/v2/system/audit", nil, 403)
 	viewer.do("POST", "/api/v2/workspaces/demo/ping/custom", map[string]any{}, 403, "X-CSRF-Token", viewer.csrf)
 	// Other workspaces look absent.
-	viewer.do("GET", "/api/v2/workspaces/other/lifecycle", nil, 404)
+	viewer.do("GET", "/api/v2/workspaces/other", nil, 404)
 	viewer.do("GET", "/api/v2/workspaces/other/devices", nil, 404)
 	stranger := e.login("stranger")
 	stranger.do("GET", "/api/v2/workspaces/demo/devices", nil, 404)
@@ -485,7 +490,7 @@ func TestOperatorBigscreenAndCSRF(t *testing.T) {
 	if len(reviews) != 1 || reviews[0].(map[string]any)["reason"] != "only weak evidence (address or hostname) matches existing devices" {
 		t.Fatalf("reviews: %v", reviews)
 	}
-	op.do("GET", "/api/v2/workspaces/other/lifecycle", nil, 404)
+	op.do("GET", "/api/v2/workspaces/other", nil, 404)
 	// Cookie writes need the CSRF token and a same-origin Origin.
 	const prefs = "/api/v2/me/preferences"
 	zh := map[string]string{"language": "zh-CN"}

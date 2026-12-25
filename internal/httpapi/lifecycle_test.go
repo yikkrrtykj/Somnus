@@ -53,7 +53,7 @@ func TestC1LifecycleAPIRBACAndPreferences(t *testing.T) {
 	// Delete: confirmation, then hidden from non-Admins, kept for Admin.
 	root.do("POST", "/api/v2/workspaces/demo/lifecycle/transitions", map[string]any{"to": "deleted", "expected_generation": 2, "confirm_name": "nope"}, 400, csrf(root)...)
 	root.do("POST", "/api/v2/workspaces/demo/lifecycle/transitions", map[string]any{"to": "deleted", "expected_generation": 2, "confirm_name": "Synthetic Demo Event"}, 200, csrf(root)...)
-	op.do("GET", "/api/v2/workspaces/demo/lifecycle", nil, 404)
+	op.do("GET", "/api/v2/workspaces/demo", nil, 404)
 	viewer.do("GET", "/api/v2/workspaces/demo/devices", nil, 404)
 	root.do("GET", "/api/v2/workspaces/demo/devices", nil, 200)
 	for _, w := range list(root.do("GET", "/api/v2/workspaces", nil, 200)) {

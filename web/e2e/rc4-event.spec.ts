@@ -76,7 +76,7 @@ test("game servers: five added, reordered and removed in 管理; the event scree
 
 test("event name: the Workspace name, renamed by an administrator; open screens and the title follow", async ({ browser }) => {
   const sess = await signInAdmin();
-  const before = (await call("GET", "/api/v2/workspaces/demo/projections/bigscreen", sess)).workspace_name as string;
+  const before = ((await call("GET", "/api/v2/workspaces/demo", sess)).workspace as { name: string }).name;
   const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1920, height: 1080 } });
   const page = await ctx.newPage();
   await signIn(page, "/#/admin?mod=event");
@@ -94,6 +94,8 @@ test("event name: the Workspace name, renamed by an administrator; open screens 
   await expect(page.getByTestId("config-status")).toHaveAttribute("data-state", "applied", { timeout: 30_000 });
   await expect(page.getByTestId("cfg-event_name")).toHaveValue("RC4 杯 总决赛");
   // The id is unchanged; the selector lists the new name.
+  const detail = await call("GET", "/api/v2/workspaces/demo", sess);
+  expect((detail.workspace as { id: string; name: string }).id).toBe("demo");
   const list = (await (await page.request.get("/api/v2/workspaces")).json()).data as { id: string; name: string }[];
   expect(list.find((w) => w.id === "demo")?.name).toBe("RC4 杯 总决赛");
 

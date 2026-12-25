@@ -1266,6 +1266,67 @@
       }
     },
     "/api/v2/workspaces/{ws}": {
+      "get": {
+        "operationId": "getWorkspace",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WorkspaceDetail"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "workspace.read",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
       "patch": {
         "operationId": "updateWorkspaceMeta",
         "responses": {
@@ -7544,6 +7605,92 @@
           "created_at",
           "lifecycle",
           "lifecycle_generation"
+        ],
+        "additionalProperties": false
+      },
+      "Module": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "disabled",
+              "unconfigured",
+              "configured"
+            ]
+          },
+          "mappings": {
+            "type": "integer"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "status",
+          "mappings",
+          "source"
+        ],
+        "additionalProperties": false
+      },
+      "WorkspaceDetail": {
+        "type": "object",
+        "properties": {
+          "workspace": {
+            "$ref": "#/components/schemas/Workspace"
+          },
+          "config_revision": {
+            "type": "integer"
+          },
+          "event_name": {
+            "type": "string"
+          },
+          "stage_layout": {
+            "type": "string"
+          },
+          "stage_groups": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            }
+          },
+          "team_size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "description": "Players per team (0: the layout's default; Issue #224)."
+          },
+          "modules": {
+            "type": "object",
+            "properties": {
+              "remote_ob": {
+                "$ref": "#/components/schemas/Module"
+              },
+              "business_vlan": {
+                "$ref": "#/components/schemas/Module"
+              }
+            },
+            "required": [
+              "remote_ob",
+              "business_vlan"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "workspace",
+          "config_revision",
+          "event_name",
+          "stage_layout",
+          "stage_groups",
+          "modules"
         ],
         "additionalProperties": false
       },
