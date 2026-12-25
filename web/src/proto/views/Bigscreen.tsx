@@ -4,7 +4,7 @@ import { DOWN, INK, SERIES, STATE, UP } from "@/lib/palette";
 import { cn } from "@/lib/utils";
 import { Chart } from "../Chart";
 import { fmtBps, fmtMs, fmtPct } from "../format";
-import { ArrowLeft, Maximize } from "lucide-react";
+import { Maximize } from "lucide-react";
 import { stateText } from "../ui";
 import type { State } from "@/live/state";
 import { LAYOUTS, findLayout, rowsFor as rowsForLayout, teamName, withTeamSize, type Layout } from "@/live/layouts";
@@ -693,7 +693,15 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
     <header className="flex min-w-0 items-center gap-2 px-1" data-testid="screen-header">
       {lead}
       <h1 className="min-w-0 truncate text-[clamp(15px,min(1.15vw,2vh),64px)] font-semibold text-slate-100" title={eventName} data-testid="screen-title">
-        {preview ? t(`proto.layouts.${layout?.id ?? "match-5v5"}` as "proto.layouts.match-5v5") : eventName}
+        {preview ? (
+          t(`proto.layouts.${layout?.id ?? "match-5v5"}` as "proto.layouts.match-5v5")
+        ) : lead ? (
+          <a className="hover:underline" href="#/infra" title={t("proto.nav.home")} data-testid="screen-exit">
+            {eventName}
+          </a>
+        ) : (
+          eventName
+        )}
       </h1>
       {preview ? (
         <span className="rounded border border-sky-500/50 px-1.5 text-xs text-sky-300" data-testid="screen-preview">
@@ -811,8 +819,8 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
   );
 }
 
-// RC.4 D1: the way back to the console and the fullscreen switch (hidden
-// while fullscreen), the only controls of the event page.
+// The fullscreen switch (hidden while fullscreen): with the event name,
+// which leads back to the console, the only controls of the event page.
 export function EventLead() {
   const { t } = useTranslation();
   const [full, setFull] = useState(!!document.fullscreenElement);
@@ -824,10 +832,6 @@ export function EventLead() {
   if (full) return null;
   return (
     <span className="inline-flex shrink-0 items-center gap-1">
-      <a className="inline-flex h-7 items-center gap-1 px-2 text-xs text-slate-300 hover:bg-bg-2" href="#/infra" data-testid="screen-exit">
-        <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
-        {t("proto.screen.back")}
-      </a>
       <button
         type="button"
         className="inline-flex h-7 w-7 items-center justify-center text-slate-400 hover:bg-bg-2"

@@ -17,8 +17,10 @@ import { AlertsEntry, ScreensEntry } from "@/components/TopEntries";
 import { TopSearch } from "@/components/TopSearch";
 import { SignIn } from "@/pages/Login";
 import { SCREEN_DOMAINS, ScreenPage } from "@/pages/Screen";
+import { ask, AskHost } from "@/components/Ask";
 import { limitDomains, onRevoked, reconnect } from "@/live/live";
 import { cn } from "@/lib/utils";
+import { leaveQuestion } from "@/lib/questions";
 import { TimeProvider, useHashRoute } from "@/proto/time";
 import { TimePicker } from "@/proto/ui";
 import { InfraWall } from "@/proto/views/InfraWall";
@@ -61,6 +63,7 @@ export function App() {
   return (
     <>
       <AppBody />
+      <AskHost />
       <Byline />
     </>
   );
@@ -212,8 +215,8 @@ function Shell() {
   useEffect(() => setDirty(false), [scope]);
 
   // Leaving unsaved draft text (Workspace, view, tab, sign-out) asks first.
-  const guarded = (fn: () => void) => () => {
-    if (dirty && !window.confirm(t("config.leaveUnsaved"))) return;
+  const guarded = (fn: () => void) => async () => {
+    if (dirty && !(await ask(leaveQuestion(t)))) return;
     setDirty(false);
     fn();
   };
@@ -306,7 +309,7 @@ function Shell() {
   else body = <ControlView ws={ws} scope={scope} role={role} onDirty={setDirty} onOpenWorkspace={openWs} />;
 
   // RC.4 D1: the event page is immersive: no navigation, no Workspace
-  // switcher, no product title (the way back is its own header button).
+  // switcher, no product title (the event name is the way back).
   if (view === "event") return <EventView ws={ws} />;
   // The alerts have their own, longer periods.
   const timeVisible = view !== "infra" && view !== "admin" && view !== "health" && !(view === "diag" && route.params.get("tool") === "alerts");
@@ -315,10 +318,10 @@ function Shell() {
       <div className="flex min-h-screen flex-col">
         <header className="sticky top-0 z-30 border-b border-bg-3 bg-bg-1" data-testid="top-bar">
           <div className="flex items-center gap-2 px-3 py-1.5" data-testid="top-row-1">
-            <span className="flex shrink-0 items-center gap-2 pr-1 font-semibold text-slate-50" data-testid="brand" title={t("common.appName")}>
+            <button type="button" className="flex shrink-0 items-center gap-2 rounded pr-1 font-semibold text-slate-50 hover:text-white" onClick={() => go("infra")} data-testid="brand" title={t("proto.nav.home")} aria-label={`${t("common.appName")} ${t("proto.nav.home")}`}>
               <BrandIcon size={22} />
               <span className="hidden text-lg leading-none sm:inline">{t("common.appName")}</span>
-            </span>
+            </button>
             {!wide ? (
               <button type="button" className="inline-flex h-8 w-8 items-center justify-center rounded text-slate-300 hover:bg-bg-2" onClick={() => setMenu((m) => !m)} aria-label={t("proto.nav.menu")} aria-expanded={menu} data-testid="nav-menu">
                 {menu ? <X className="h-4 w-4" aria-hidden /> : <Menu className="h-4 w-4" aria-hidden />}
@@ -382,7 +385,7 @@ function Shell() {
 
 // RC.4 D1: the immersive event page (the referees' view): the applied
 // stage (D-R01: the same source as the big screen),
-// the way back to the console and the event name, nothing else. Choosing
+// the event name (the way back to the console), nothing else. Choosing
 // the layout and positions happens in the event page of the configuration.
 function EventView({ ws }: { ws?: string }) {
   const stage = useStage(ws);

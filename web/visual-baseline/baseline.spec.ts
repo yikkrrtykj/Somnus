@@ -51,7 +51,7 @@ async function open(browser: Browser, size: Size, lang: Lang, user = "admin", ws
     if (m.type() === "error") consoleErrors.push(m.text().slice(0, 300));
   });
   page.on("pageerror", (e) => consoleErrors.push(`pageerror: ${e.message.slice(0, 300)}`));
-  page.on("dialog", (d) => void d.accept());
+  await page.addLocatorHandler(page.getByTestId("ask-yes"), (yes) => yes.click());
   await page.goto("/#/admin");
   await page.locator('input[name="username"]').fill(user);
   await page.locator('input[name="password"]').fill(PASSWORD);

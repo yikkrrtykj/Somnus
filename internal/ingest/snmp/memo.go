@@ -62,6 +62,7 @@ type remembered struct {
 	// although the VLANs had entries.
 	vlans                    map[int]*vlanMemo
 	seatVLANs                seatVLANMemo
+	aps                      apMemo // fdb_ap.go
 	noPlainFDB               time.Time
 	hardware                 hardwareMemo
 	modelAsked               bool

@@ -671,8 +671,8 @@ test("event layout, positions and team names are set on the event page (all layo
   // returns to the applied one.
   await page.getByTestId("cfg-layout").selectOption("tournament-64-332");
   await expect(order(0)).toHaveAttribute("data-order", /^13,/);
-  page.once("dialog", (d) => void d.accept());
   await page.getByTestId("config-drop").click();
+  await page.getByTestId("ask-yes").click();
   await expect(page.getByTestId("cfg-layout")).toHaveValue("tournament-64-233");
   await expect(order(0)).toHaveAttribute("data-order", "16,12,13,14,15,11");
 
