@@ -1,0 +1,67 @@
+name: Probe public iPerf3 servers
+on:
+  push:
+    branches: [codex/v2-release-check]
+    paths: [".github/workflows/iperf-probe.yml"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq iperf3 jq >/dev/null
+      - shell: bash
+        run: |
+          # One stream for 3 seconds each way, one server at a time: enough to
+          # know it answers.
+          while read -r where host from to; do
+            for dir in up down; do
+              r="no answer"
+              for p in $(seq "$from" "$to" | head -4); do
+                [ $dir = up ] && f="" || f="-R"
+                out=$(timeout 15 iperf3 -4 -J -c "$host" -p "$p" -t 3 -P 1 --connect-timeout 4000 $f 2>/dev/null)
+                e=$(jq -r '.error // empty' <<<"$out" 2>/dev/null | head -1 | cut -c1-90)
+                b=$(jq -r '.end.sum_received.bits_per_second // 0 | ./1e6 | floor' <<<"$out" 2>/dev/null)
+                if [ -z "$e" ] && [ -n "$b" ] && [ "$b" -gt 0 ]; then r="ok port=$p ${b}Mbps"; break; fi
+                [ -n "$e" ] && r="fail: $e"
+              done
+              echo "RESULT $where $host $from-$to $dir $r"
+            done
+          done <<'L'
+          v1-hk speedtest.hkg12.hk.leaseweb.net 5201 5210
+          v1-hk 23.249.58.14 30000 30000
+          v1-hk 84.17.57.129 5201 5201
+          v1-sg speedtest.sin1.sg.leaseweb.net 5201 5210
+          v1-sg sgp.proof.ovh.net 5201 5210
+          v1-sg 96.45.38.22 30000 30000
+          v1-sg 89.187.162.1 5201 5201
+          v1-tr 69.48.237.66 30000 30000
+          v1-tr 156.146.52.1 5201 5201
+          v1-tr iperf.pendc.com 5201 5209
+          v1-id iperf.scbd.net.id 5201 5209
+          v1-id speedtest.tangerang2.myrepublic.net.id 9200 9209
+          cn-chengdu 116.169.118.91 5201 5210
+          cn-fuzhou 59.56.22.40 5201 5210
+          cn-nanjing 114.230.93.99 5201 5210
+          cn-ningbo 122.228.230.122 5201 5210
+          cn-zhengzhou 123.53.44.221 5201 5210
+          hk lg-hkg.fdcservers.net 5201 5202
+          tw 189.25.98.63 30001 30009
+          jp speedtest.tyo11.jp.leaseweb.net 5201 5210
+          jp 66.35.31.81 30001 30009
+          jp 89.187.160.1 5201 5201
+          sg 176.23.128.102 30002 30009
+          sg 96.45.38.22 30001 30009
+          tr 69.48.237.66 30001 30009
+          id speedtest.tangerang2.myrepublic.net.id 9205 9214
+          in 69.48.236.198 30001 30009
+          in sp2.realtel.in 5201 5203
+          mn coverage1.mobicom.mn 5201 5202
+          ae 189.25.101.151 30001 30009
+          ae 189.25.97.217 30001 30009
+          uz speedtest.uztelecom.uz 5200 5209
+          au speedtest.syd12.au.leaseweb.net 5201 5210
+          de speedtest.fra1.de.leaseweb.net 5201 5210
+          us speedtest.lax12.us.leaseweb.net 5201 5210
+          L
