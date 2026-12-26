@@ -134,11 +134,16 @@ func neighborState(n Neighbor) string {
 	return NeighborResolvable
 }
 
-// markConflicts: several different remote devices on one local port (by
-// chassis MAC where known, else by name) cannot all be right; none of
-// them is submitted.
+// markConflicts: several different remote devices one protocol reports on one
+// local port (by chassis MAC where known, else by name) cannot all be right;
+// none of them is submitted. What CDP and LLDP say of a port is weighed where
+// links are made (collect.nearest).
 func markConflicts(list []Neighbor) {
-	remotes := map[int]map[string]bool{}
+	type end struct {
+		ifIndex int
+		source  string
+	}
+	remotes := map[end]map[string]bool{}
 	for _, n := range list {
 		if n.LocalPort == "" {
 			continue
@@ -147,21 +152,16 @@ func markConflicts(list []Neighbor) {
 		if key == "" {
 			key = "name:" + hostKey(n.RemoteName)
 		}
-		if remotes[n.LocalIfIndex] == nil {
-			remotes[n.LocalIfIndex] = map[string]bool{}
+		at := end{n.LocalIfIndex, n.Source}
+		if remotes[at] == nil {
+			remotes[at] = map[string]bool{}
 		}
-		remotes[n.LocalIfIndex][key] = true
+		remotes[at][key] = true
 	}
 	for i, n := range list {
-		if n.LocalPort == "" || len(remotes[n.LocalIfIndex]) < 2 {
-			continue
+		if n.LocalPort != "" && len(remotes[end{n.LocalIfIndex, n.Source}]) > 1 {
+			list[i].State = NeighborConflict
 		}
-		// An LLDP MAC and a CDP name of the same device differ in kind,
-		// not in device: compare names when both sides have one.
-		if lldpCDPSameName(list, n.LocalIfIndex) {
-			continue
-		}
-		list[i].State = NeighborConflict
 	}
 }
 
@@ -188,20 +188,6 @@ func markShared(list []Neighbor) {
 			list[i].State = NeighborConflict
 		}
 	}
-}
-
-func lldpCDPSameName(list []Neighbor, ifIndex int) bool {
-	macs, names := map[string]bool{}, map[string]bool{}
-	for _, n := range list {
-		if n.LocalIfIndex != ifIndex || n.LocalPort == "" {
-			continue
-		}
-		if n.RemoteChassisMAC != "" {
-			macs[n.RemoteChassisMAC] = true
-		}
-		names[hostKey(n.RemoteName)] = true
-	}
-	return len(macs) <= 1 && len(names) == 1
 }
 
 // hostKey compares neighbour names without their domain.

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -145,6 +146,11 @@ func (b Binding) SegmentAt(t time.Time) (Seg, bool) {
 		}
 	}
 	return b.Current(t)
+}
+
+// HeldElsewhere reports whether another holder's window is open at t.
+func (b Binding) HeldElsewhere(t time.Time) bool {
+	return slices.ContainsFunc(b.Others, func(o Interval) bool { return o.holds(t) })
 }
 
 // OverlapsOther reports whether any other holder window intersects [a, c].

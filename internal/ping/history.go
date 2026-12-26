@@ -1031,16 +1031,15 @@ func (h *Historian) resolveWindows(ctx context.Context, ws string, meta historyT
 		others := append(append([]infra.Interval(nil), bd.Others...), authOthers...)
 		if mayBindB0Device(t.Category) {
 			if bd.State == infra.BindingBound {
-				var out []Window
+				// The device's windows, and what the address answered while
+				// it was configured and no device was known at it.
+				own := authOwn
 				for _, sg := range bd.Segments {
-					if t.DeviceID != "" && sg.DeviceID != t.DeviceID {
-						continue
+					if t.DeviceID == "" || sg.DeviceID == t.DeviceID {
+						own = append(own, infra.Interval{From: sg.From, To: sg.To})
 					}
-					from := maxTime(effStart, sg.From)
-					to, endExcl := clipEnd(sg.To, reqEnd)
-					out = append(out, subtractIntervals(Window{Address: t.Address, From: from, To: to, EndExclusive: endExcl}, others)...)
 				}
-				return out, nil
+				return intervalWindows(t.Address, own, others, effStart, reqEnd), nil
 			}
 			if !withoutDevice(bd.State) {
 				return nil, apperr.New(apperr.CodeConflict, "target is not attributable to this workspace")

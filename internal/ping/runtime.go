@@ -1328,10 +1328,13 @@ func (r *Runtime) scope(ws string, ts []Target, extra map[string]map[string]bool
 					}
 					continue
 				}
-				t.Scope = "held_by_other_workspace"
-				continue
-			}
-			if !withoutDevice(bd.State) {
+				if bd.HeldElsewhere(now) {
+					t.Scope = "held_by_other_workspace"
+					continue
+				}
+				// Its device was given another address: what answers here is
+				// judged by the address, like one no device was found for.
+			} else if !withoutDevice(bd.State) {
 				t.Scope = bd.State
 				continue
 			}

@@ -9,7 +9,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -17,6 +19,7 @@ import (
 	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect/sched"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/intake"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
@@ -662,10 +665,21 @@ func (e *Engine) readInventory(ctx context.Context, info sched.RunInfo, ws strin
 	case inventory.DispositionCreated, inventory.DispositionAttached, inventory.DispositionRefreshed:
 		e.submitted[key] = obsMemo{fingerprint: fp, sent: now, device: device, seq: res.Ingest.ObservationSeq}
 	case inventory.DispositionIsolated:
+		if res.Ingest.Waiting {
+			// The next reading tells what this device is: it is submitted
+			// even when nothing changed.
+			delete(e.submitted, key)
+			break
+		}
 		e.submitted[key] = obsMemo{fingerprint: fp, sent: now, review: res.Ingest.ReviewID, isolation: res.Ingest.IsolationState}
 	default:
 		// Late or duplicate: nothing to build on.
 		delete(e.submitted, key)
+	}
+	if res.Ingest.Disposition == inventory.DispositionCreated {
+		// A cable that led to another device, or nowhere, may lead to this
+		// one: every neighbour is looked up again when next read.
+		maps.DeleteFunc(e.linkMemo, func(k string, _ linkMemo) bool { return strings.HasPrefix(k, ws+"|") })
 	}
 	e.mu.Unlock()
 	switch res.Ingest.Disposition {
@@ -708,28 +722,46 @@ func (e *Engine) refreshStale() map[string]int64 {
 func contentFingerprint(env intake.Envelope) string { return intake.ContentFingerprint(env) }
 
 // submitNeighbors hands resolvable LLDP and CDP neighbours to the link
-// intake, which finds the remote end among the devices of the Workspace. A
-// port both protocols report is told by LLDP, whose chassis MAC says more,
-// and by CDP when LLDP leads nowhere. A neighbour is re-submitted when it
-// changes or when half its hold time passed (never every poll: link
-// evidence rows are durable).
+// intake, which finds the remote end among the devices of the Workspace; of a
+// port both protocols report, the first that leads to one (nearest). A
+// neighbour is re-submitted when it changes or when half its hold time passed
+// (never every poll: link evidence rows are durable).
 func (e *Engine) submitNeighbors(ctx context.Context, ws, device string, t Target, r snmp.Report) {
 	linked := map[string]bool{}
-	list := snmp.Neighbors(r)
-	for _, source := range []string{"lldp", "cdp"} {
-		for _, n := range list {
-			if n.Source != source || linked[n.LocalPort] {
-				continue
-			}
-			if n.State != snmp.NeighborResolvable {
-				e.count(e.gaps, "neighbor_"+n.State, 1)
-				continue
-			}
-			if e.submitNeighbor(ctx, ws, device, t, r, n) {
-				linked[n.LocalPort] = true
-			}
+	for _, n := range nearest(snmp.Neighbors(r)) {
+		if linked[n.LocalPort] {
+			continue
+		}
+		if n.State != snmp.NeighborResolvable {
+			e.count(e.gaps, "neighbor_"+n.State, 1)
+			continue
+		}
+		if e.submitNeighbor(ctx, ws, device, t, r, n) {
+			linked[n.LocalPort] = true
 		}
 	}
+}
+
+// nearest puts what CDP says of a port before what LLDP does: between Cisco
+// devices it gives the name and the address, where the chassis ID of LLDP can
+// be one that several switches use. But a switch of another maker passes CDP
+// on and never LLDP: when the two name different neighbours, LLDP's is the
+// one at the other end of the cable.
+func nearest(list []snmp.Neighbor) []snmp.Neighbor {
+	name := func(n snmp.Neighbor) string { return identity.ShortHostname(n.RemoteName) }
+	cdp, behind := map[string]string{}, map[string]bool{}
+	for _, n := range list {
+		if n.Source == "cdp" {
+			cdp[n.LocalPort] = name(n)
+		}
+	}
+	for _, n := range list {
+		if far := cdp[n.LocalPort]; n.Source == "lldp" && name(n) != "" && far != "" && far != name(n) {
+			behind[n.LocalPort] = true
+		}
+	}
+	later := func(n snmp.Neighbor) bool { return (n.Source == "cdp") == behind[n.LocalPort] }
+	return append(slices.DeleteFunc(slices.Clone(list), later), slices.DeleteFunc(slices.Clone(list), func(n snmp.Neighbor) bool { return !later(n) })...)
 }
 
 // submitNeighbor reports whether the neighbour is a link of the Workspace.

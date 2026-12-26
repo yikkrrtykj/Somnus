@@ -165,7 +165,11 @@ func TestSameDeviceSurvivesAddressAndHostnameChange(t *testing.T) {
 	if first.Decision.Action != identity.ActionCreate || first.Decision.IdentityState != "verified" {
 		t.Fatalf("first observation: %+v", first.Decision)
 	}
-	second := ingest(t, repo, "ws-a", core(10, "192.0.2.9", "FOC1111A1AA", "core-renamed"))
+	// Not told yet from a second switch that reports the same serial.
+	if first := ingest(t, repo, "ws-a", core(10, "192.0.2.9", "FOC1111A1AA", "core-renamed")); !first.Waiting {
+		t.Fatalf("one reading at a new address and by a new name: %+v", first.Decision)
+	}
+	second := ingest(t, repo, "ws-a", core(15, "192.0.2.9", "FOC1111A1AA", "core-renamed"))
 	if second.Decision.Action != identity.ActionAttach || second.Decision.DeviceID != first.Decision.DeviceID {
 		t.Fatalf("serial match must attach to the same device: %+v", second.Decision)
 	}

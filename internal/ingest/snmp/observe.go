@@ -97,8 +97,13 @@ func Convert(ws, collector string, meta TargetMeta, r Report, epochs *EpochTrack
 	}
 	components := stackComponents(r, conv.Gaps)
 	if len(components) == 0 {
-		if obs.Serial = chassisSerial(r, conv.Gaps); obs.Serial == "" {
+		if obs.Serial, obs.SerialInStack = chassisSerial(r, conv.Gaps); obs.Serial == "" {
 			obs.Serial = strings.TrimSpace(r.System.Serial)
+		}
+		if r.LocalChassis.Foreign && identity.UsableSerial(obs.Serial) {
+			// Not the switch's own address: 2960X were seen to answer with
+			// one and the same. Its serial tells what it is.
+			obs.ChassisVerified = false
 		}
 	}
 	obs.Components = components
@@ -131,25 +136,33 @@ func Convert(ws, collector string, meta TargetMeta, r Report, epochs *EpochTrack
 	return conv
 }
 
-// chassisSerial is the serial of the single top-level chassis entity; with
-// zero or several chassis there is no device serial (evidence gap).
-func chassisSerial(r Report, gaps map[string]int) string {
+// chassisSerial is the serial of the single chassis entity that is not in
+// another one, but at most in a stack (inStack): a Catalyst 2960X that stacks
+// with nothing lists its chassis inside a stack entity. With zero or several
+// chassis there is no device serial (evidence gap).
+func chassisSerial(r Report, gaps map[string]int) (serial string, inStack bool) {
 	if !r.Sections[CapEntity].Usable() {
-		return ""
+		return "", false
 	}
-	var serials []string
+	stacks := map[int]bool{}
 	for _, e := range r.Entities {
-		if e.Class == entClassChassis && e.ContainedIn == 0 {
-			serials = append(serials, e.Serial)
+		if e.Class == entClassStack && e.ContainedIn == 0 {
+			stacks[e.Index] = true
 		}
 	}
-	if len(serials) != 1 {
-		if len(serials) > 1 {
+	var found []EntityRow
+	for _, e := range r.Entities {
+		if e.Class == entClassChassis && (e.ContainedIn == 0 || stacks[e.ContainedIn]) {
+			found = append(found, e)
+		}
+	}
+	if len(found) != 1 {
+		if len(found) > 1 {
 			gaps[GapEntityChassisCount]++
 		}
-		return ""
+		return "", false
 	}
-	return serials[0]
+	return found[0].Serial, stacks[found[0].ContainedIn]
 }
 
 // stackComponents maps StackWise members (with ENTITY serial and model at

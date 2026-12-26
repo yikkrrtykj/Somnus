@@ -180,6 +180,9 @@ type Report struct {
 type LLDPChassis struct {
 	Subtype int    `json:"subtype"`
 	ID      string `json:"id,omitempty"`
+	// Foreign is set when the ID is a MAC other than the switch's own base
+	// address.
+	Foreign bool `json:"foreign,omitempty"`
 }
 
 // Collector reads the configured capabilities from one session.
@@ -792,12 +795,12 @@ func macText(b []byte) string {
 }
 
 func (c Collector) lldp(ctx context.Context, s *Session, r *Report) {
-	vals, ok, err := probe(ctx, s, oidLldpLocChassisSubtype, oidLldpLocChassisID)
+	vals, err := s.Get(ctx, []OID{oidLldpLocChassisSubtype, oidLldpLocChassisID, oidBaseBridgeAddress})
 	if err != nil {
-		r.Sections[CapLLDP] = failedSection(err, 0)
+		r.Sections[CapLLDP] = failedSection(classify(ctx, err), 0)
 		return
 	}
-	if !ok {
+	if !vals[oidLldpLocChassisSubtype.String()].Exists() || !vals[oidLldpLocChassisID.String()].Exists() {
 		r.Sections[CapLLDP] = Section{Status: SectionUnsupported}
 		return
 	}
@@ -806,6 +809,8 @@ func (c Collector) lldp(ctx context.Context, s *Session, r *Report) {
 	if raw := vals[oidLldpLocChassisID.String()]; raw.Kind == KindOctets {
 		if sub == 4 {
 			r.LocalChassis.ID = macText(raw.Bytes)
+			base := vals[oidBaseBridgeAddress.String()]
+			r.LocalChassis.Foreign = base.Kind == KindOctets && macText(base.Bytes) != "" && macText(base.Bytes) != r.LocalChassis.ID
 		} else {
 			r.LocalChassis.ID = printable(raw.Bytes)
 		}

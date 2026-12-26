@@ -87,8 +87,12 @@ func setup(t *testing.T, requestTimeout ...time.Duration) *rig {
 	testutil.Workspace(t, store, "ws-a")
 	r := &rig{store: store, inv: inventory.New(store)}
 	r.engine, r.sched, r.fdb = newEngine(t, store, requestTimeout...)
+	// Two Cisco switches: CDP names the access switch as it names itself.
+	stack := loadFixture(t, "synthetic-cisco-stack.snmprec")
+	stack["1.0.8802.1.1.2.1.4.1.1.9.0.10101.1"] = snmptest.Value{Type: gosnmp.OctetString, Value: []byte("synthetic-access-1")}
+	stack["1.3.6.1.4.1.9.9.23.1.2.1.1.6.10101.1"] = snmptest.Value{Type: gosnmp.OctetString, Value: []byte("synthetic-access-1")}
 	var err error
-	if r.stack, err = snmptest.Listen("127.0.0.2:0", community, loadFixture(t, "synthetic-cisco-stack.snmprec")); err != nil {
+	if r.stack, err = snmptest.Listen("127.0.0.2:0", community, stack); err != nil {
 		t.Fatal(err)
 	}
 	if r.access, err = snmptest.Listen("127.0.0.3:0", community, loadFixture(t, "synthetic-cisco-access.snmprec")); err != nil {

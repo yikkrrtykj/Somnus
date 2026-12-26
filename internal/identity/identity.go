@@ -55,7 +55,10 @@ type Observation struct {
 	SysObjectID       string    `json:"sys_object_id,omitempty"`
 	Vendor            string    `json:"vendor,omitempty"`
 	Serial            string    `json:"serial,omitempty"`
-	ChassisID         string    `json:"chassis_id,omitempty"`
+	// SerialInStack: the serial is of a switch that stacks with nothing,
+	// which V2 up to 2.2.5 read without one (snmp.chassisSerial).
+	SerialInStack bool   `json:"serial_in_stack,omitempty"`
+	ChassisID     string `json:"chassis_id,omitempty"`
 	// ChassisIDSubtype is the LLDP chassis ID subtype; only "mac" can be identity.
 	ChassisIDSubtype string      `json:"chassis_id_subtype,omitempty"`
 	ChassisVerified  bool        `json:"chassis_verified,omitempty"`
@@ -210,6 +213,18 @@ type Candidate struct {
 	StrongKeys    []Key  // active strong evidence
 	SysObjectID   string // active sys_object_id evidence, if any
 	Hostname      string // active hostname evidence, if any
+	Address       string // the address it holds; "": another device took it
+	LastSeen      time.Time
+}
+
+// disowned reports whether all that proves the device is a chassis ID, and
+// the observation, of the same model, gives that one or has the device's name
+// but does not vouch for the chassis ID it gives (it can change at a restart).
+func (c Candidate) disowned(o Observation) bool {
+	mac := NormalizeMAC(o.ChassisID)
+	return mac != "" && !o.ChassisVerified && len(c.StrongKeys) == 1 && c.StrongKeys[0].Kind == KindChassisID &&
+		(c.StrongKeys[0].Value == mac || o.Hostname != "" && c.Hostname == o.Hostname) &&
+		c.SysObjectID == o.SysObjectID && c.IdentityState == "verified"
 }
 
 // View is everything the resolver may consult.
@@ -223,6 +238,13 @@ type View struct {
 	MemberOwners map[ComponentKey][]string
 	// StackMembers lists each referenced device's active member serials.
 	StackMembers map[string][]string
+	// Shared are the devices known to report a strong key besides the one
+	// that owns it (shared.go).
+	Shared map[Key][]string
+	// WaitingSince is when this address first reported the keys of a device
+	// that is known at another address and by another name; zero: it has
+	// not, or that was settled.
+	WaitingSince time.Time
 }
 
 // Action is the resolver outcome.
@@ -235,6 +257,9 @@ const (
 	// ActionRefresh updates a provisional device under the weak continuity
 	// rule without changing its identity state.
 	ActionRefresh Action = "refresh"
+	// ActionWait applies nothing yet: the next readings tell whether this
+	// is a device that moved or another one with the same serial.
+	ActionWait Action = "wait"
 )
 
 // Conflict types recorded on reviews (DATA-MODEL "待确认身份").
@@ -284,6 +309,9 @@ func review(conflictType, reason string, candidates ...string) Decision {
 func Resolve(o Observation, view View) Decision {
 	if o.Kind == KindFirewall {
 		return resolveDeclared(view)
+	}
+	if d, ok := resolveShared(o, view); ok {
+		return d
 	}
 	keys := o.StrongKeys()
 	matched := map[string]bool{}
@@ -354,7 +382,7 @@ func Resolve(o Observation, view View) Decision {
 		}
 		decision := Decision{Action: ActionAttach, DeviceID: device.DeviceID, IdentityState: "verified",
 			Reason: "matched by strong evidence", Continuity: "strong"}
-		if stack && (len(matchedIDs) == 0 || stackChanged(o, device)) {
+		if stack && (len(matchedIDs) == 0 || differs(o, device)) {
 			decision.Reason, decision.Continuity = "stack continuity proven by its members", "stack"
 		}
 		if view.AddressHolder != "" && view.AddressHolder != device.DeviceID {
@@ -367,9 +395,17 @@ func Resolve(o Observation, view View) Decision {
 	// No strong match.
 	if len(keys) > 0 {
 		if holder := view.AddressHolder; holder != "" {
+			if d := view.Devices[holder]; d.disowned(o) {
+				return Decision{Action: ActionAttach, DeviceID: holder, IdentityState: "verified", Continuity: "strong",
+					Reason: "known by a chassis ID that turned out not to be its own; its serial takes over"}
+			}
 			if len(view.Devices[holder].StrongKeys) > 0 {
 				return Decision{Action: ActionCreate, IdentityState: "verified", ReleaseFrom: holder,
 					Reason: "new strong identity at an address reused from a different verified device"}
+			}
+			if o.SerialInStack && weakContinuity(o, view, holder) {
+				return Decision{Action: ActionAttach, DeviceID: holder, IdentityState: "verified", Continuity: "strong",
+					Reason: "same address, name and model, and a serial that was not read before"}
 			}
 			return review(ConflictProvisionalStrong, "provisional device at this address cannot be proven to be the same device", holder)
 		}

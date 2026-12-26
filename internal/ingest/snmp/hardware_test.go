@@ -1,7 +1,9 @@
 package snmp
 
 import (
+	"encoding/hex"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/gosnmp/gosnmp"
@@ -139,5 +141,52 @@ func TestInterfacePlacementNeedsCompleteEvidence(t *testing.T) {
 	access := collect(t, dial(t, agent(t, fixture(t, "synthetic-cisco-access.snmprec")), fastLimits()), allCaps())
 	if got, gaps := placement(t, access); len(got) != 0 || gaps[GapInterfaceComponentUnmap] != 0 {
 		t.Fatalf("single switch: %v %v", got, gaps)
+	}
+}
+
+// A 2960X that stacks with nothing: its chassis is inside a stack entity, and
+// with a chassis ID that is not its base address the serial alone tells what
+// it is.
+func TestLoneStackableSwitchIsKnownByItsSerial(t *testing.T) {
+	const own, other = "00005e005302", "00005e0053ff"
+	for _, c := range []struct {
+		name, chassis, base string
+		verified            bool
+	}{
+		{"its own chassis ID", own, own, true},
+		{"the chassis ID of others", other, own, false},
+		{"no base address", other, "", true},
+		{"no chassis ID", "", own, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			table := fixture(t, "synthetic-cisco-access.snmprec")
+			for oid := range table {
+				if strings.HasPrefix(oid, "1.3.6.1.2.1.47.1.1.1.1.") || strings.HasPrefix(oid, "1.0.8802.1.1.2.1.3.") {
+					delete(table, oid)
+				}
+			}
+			mac := func(s string) snmptest.Value {
+				b, _ := hex.DecodeString(s)
+				return snmptest.Value{Type: gosnmp.OctetString, Value: b}
+			}
+			for col, v := range map[string]any{"4.1": 0, "5.1": entClassStack, "11.1": "", "4.1001": 1, "5.1001": entClassChassis, "11.1001": "FCW00000F0H"} {
+				val := snmptest.Value{Type: gosnmp.Integer, Value: v}
+				if _, ok := v.(string); ok {
+					val.Type = gosnmp.OctetString
+				}
+				table["1.3.6.1.2.1.47.1.1.1.1."+col] = val
+			}
+			if c.chassis != "" {
+				table["1.0.8802.1.1.2.1.3.1.0"], table["1.0.8802.1.1.2.1.3.2.0"] = snmptest.Value{Type: gosnmp.Integer, Value: 4}, mac(c.chassis)
+			}
+			if c.base != "" {
+				table["1.3.6.1.2.1.17.1.1.0"] = mac(c.base)
+			}
+			r := collect(t, dial(t, agent(t, table), fastLimits()), allCaps())
+			obs := Convert("ws-a", "c", meta, r, NewEpochTracker(10)).Envelope.Observation
+			if obs.Serial != "FCW00000F0H" || !obs.SerialInStack || obs.ChassisVerified != c.verified {
+				t.Fatalf("serial %q, chassis %q verified %v", obs.Serial, obs.ChassisID, obs.ChassisVerified)
+			}
+		})
 	}
 }
