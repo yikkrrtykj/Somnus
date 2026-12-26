@@ -59,7 +59,8 @@ function useWords() {
       .filter(Boolean)
       .join(" · ");
   };
-  const record = (r: SiteRecord) => (r.kind === "ap_channel" ? `${r.text ? `${r.text}G ` : ""}${r.from} → ${r.to}` : r.kind === "moved" || r.kind === "ap_upgraded" ? `${r.from} → ${r.to}` : (r.text ?? ""));
+  const change = (r: SiteRecord) => `${dash(r.from)} → ${dash(r.to)}`;
+  const record = (r: SiteRecord) => (r.kind === "ap_channel" ? `${r.text ? `${r.text}G ` : ""}${change(r)}` : r.kind === "moved" || r.kind === "ap_upgraded" ? change(r) : (r.text ?? ""));
   const state = (e: AlertEvent) => (e.resolved_at ? t(`alerts.resolution.${e.resolution ?? "recovered"}`) : [t(`alerts.phase.${e.phase || "firing"}`), e.acked_at ? t("alerts.acked") : ""].filter(Boolean).join(" · "));
   return { category, lasted, about, record, state };
 }
@@ -81,7 +82,15 @@ export function AlertsPanel({ ws }: { ws?: string }) {
   const [openOnly, setOpenOnly] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
   const [all, setAll] = useState(false);
-  const events = useMemo(() => history.data?.events ?? [], [history.data]);
+  // The history is read twice a minute, the running alerts every five seconds:
+  // the newer word counts, so that the number above and the list agree.
+  const live = current.data?.events;
+  const events = useMemo(() => {
+    const past = history.data?.events ?? [];
+    const known = new Set(past.map((e) => e.id));
+    const newer = new Map((live ?? []).map((e) => [e.id, e]));
+    return [...(live ?? []).filter((e) => !e.resolved_at && !known.has(e.id)), ...past.map((e) => newer.get(e.id) ?? e)];
+  }, [history.data, live]);
   const records = useMemo(() => history.data?.records ?? [], [history.data]);
   const open = (current.data?.events ?? []).filter((e) => !e.resolved_at);
   const rows = useMemo(() => {

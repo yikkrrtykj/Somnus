@@ -15,8 +15,8 @@ function cablesOf(topo?: TopoPublished): Cable[] {
     const [a, b] = [of.get(e.a.device_id), of.get(e.b.device_id)];
     if (e.validity !== "valid" || !a || !b) return [];
     return [
-      { device: a.name, port: e.a.port_name, peer: b.name, peerCore: b.role === "core" },
-      { device: b.name, port: e.b.port_name, peer: a.name, peerCore: a.role === "core" },
+      { device: a.name, port: e.a.port_name, peer: b.name, peerPort: e.b.port_name, peerCore: b.role === "core" },
+      { device: b.name, port: e.b.port_name, peer: a.name, peerPort: e.a.port_name, peerCore: a.role === "core" },
     ];
   });
 }

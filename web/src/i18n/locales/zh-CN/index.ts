@@ -1435,6 +1435,7 @@ const zhCN = {
         clean: "未发现问题。",
         found: {
           bpduguard: "未开启 BPDU Guard，选手口接入交换机时不会自动关闭",
+          bpduguardIdle: "未开启 PortFast，全局 BPDU Guard 不生效",
           portfast: "未开启 PortFast，接线后需数十秒才能连通",
           storm: "未配置广播风暴抑制（storm-control broadcast level）",
           stormAction: "已配置广播风暴抑制，超限不关闭端口（缺少 storm-control action shutdown）",
@@ -1450,6 +1451,7 @@ const zhCN = {
           snooping: "未开启 DHCP snooping，私接路由器会干扰地址分配",
           noTrust: "已开启 DHCP snooping，无 trust 端口，选手无法获取 IP",
           coreVlans: "核心 Trunk 未放行 VLAN {{vlans}}，对端正在使用",
+          coreUnsure: "未放行 VLAN {{vlans}}；未识别到对接接口，接对端时需放行",
           nativeVlan: "native VLAN 不一致：核心 {{vlans}}，对端 {{other}}",
           noPorts: "未识别端口配置，请粘贴完整 show run",
         },

@@ -46,16 +46,19 @@ test("the trunk that leads to the other switch counts, not all of them together"
   const other = "hostname office-2\n" + GLOBAL + port(1, GUARD) + uplink("41,50") + END;
   const told = (text: string, more = other) => checkSwitches(text, more).filter((f) => f.source === "both");
   const missing = (vlans: string, ports?: string): Finding[] => [{ source: "both", level: "bad", code: "coreVlans", vlans, ...(ports ? { ports } : {}) }];
-  // Issue #390: one trunk lets everything through, another has a list.
-  expect(told(core(trunk("Te1/1/6"), trunk("Te2/1/5", allowed("1,10"))))).toEqual([]);
-  expect(told(core(trunk("Te1/1/6", allowed("all")), trunk("Te2/1/5", allowed("1,10"))))).toEqual([]);
+  const unsure = (vlans: string, ports: string): Finding[] => [{ source: "both", level: "info", code: "coreUnsure", vlans, ports }];
+  // Issue #390: one trunk lets everything through, another has a list. That
+  // is no fault; which of them is the link is not known, and that is said.
+  expect(told(core(trunk("Te1/1/6"), trunk("Te2/1/5", allowed("1,10"))))).toEqual(unsure("41,50", "Te2/1/5"));
+  expect(told(core(trunk("Te1/1/6", allowed("all")), trunk("Te2/1/5", allowed("1,10"))))).toEqual(unsure("41,50", "Te2/1/5"));
+  expect(told(core(trunk("Te1/1/6"), trunk("Te2/1/5")))).toEqual([]);
   // The description says which one it is, whatever the others do.
   expect(told(core(trunk("Te1/1/6"), trunk("Te2/1/5", ` description to office-2\n${allowed("1,41")}`)))).toEqual(missing("50", "Te2/1/5"));
   expect(told(core(trunk("Te1/1/6", allowed("1")), trunk("Te2/1/5", " description office-2\n")))).toEqual([]);
-  expect(told(core(trunk("Te1/1/6"), trunk("Te2/1/5", ` description office-21\n${allowed("1")}`)))).toEqual([]);
+  expect(told(core(trunk("Te1/1/6"), trunk("Te2/1/5", ` description office-21\n${allowed("1")}`)))).toEqual(unsure("41,50", "Te2/1/5"));
   // Every trunk has a list: two halves on two links are not one link.
   expect(told(core(trunk("Te1/1/6", allowed("41")), trunk("Te2/1/5", allowed("50,60"))))).toEqual(missing("50"));
-  expect(told(core(trunk("Te1/1/6", allowed("41")), trunk("Te2/1/5", allowed("41,50"))))).toEqual([]);
+  expect(told(core(trunk("Te1/1/6", allowed("41")), trunk("Te2/1/5", allowed("41,50"))))).toEqual(unsure("50", "Te1/1/6"));
   expect(told(core(trunk("Te1/1/6", allowed("except 50"))))).toEqual(missing("50"));
   expect(told(core(trunk("Te1/1/6", allowed("none"))))).toEqual(missing("41,50"));
   // A member of a port-channel is not another link; a routed port is none.
@@ -72,8 +75,8 @@ test("the trunk that leads to the other switch counts, not all of them together"
 test("CDP says which trunk it is, before an old description", () => {
   const core = `hostname CORE\n${GLOBAL}interface TenGigabitEthernet1/1/6\n description to office-2\n switchport mode trunk\n!\ninterface TenGigabitEthernet2/1/5\n description spare\n switchport mode trunk\n switchport trunk allowed vlan 1,41\n!\n${END}`;
   const other = `hostname office-2\n${GLOBAL}${port(1, GUARD)}${port(2, GUARD).replace(/41/g, "50")}${uplink("41,50")}${END}`;
-  const cable = (p: string) => [{ device: "core.example.lan", port: p, peer: "Office-2", peerCore: false }, { device: "office-2", port: "Gi1/0/48", peer: "core", peerCore: true }];
-  expect(checkSwitches(core, other)).toEqual([]);
+  const cable = (p: string) => [{ device: "core.example.lan", port: p, peer: "Office-2", peerPort: "Gi1/0/48", peerCore: false }, { device: "office-2", port: "Gi1/0/48", peer: "core", peerPort: p, peerCore: true }];
+  expect(checkSwitches(core, other)).toEqual([]); // the description
   expect(checkSwitches(core, other, cable("Te2/1/5"))).toEqual([{ source: "both", level: "bad", code: "coreVlans", vlans: "50", ports: "Te2/1/5" }]);
   expect(checkSwitches(core, other, cable("Te1/1/6"))).toEqual([]);
   // A port this paste does not have: the description counts again.
@@ -84,6 +87,30 @@ test("CDP says which trunk it is, before an old description", () => {
   // The uplink of the switch itself, whatever its description says.
   const wrong = other.replace("description to-core\n switchport trunk allowed vlan 41,50", "description printer\n switchport trunk allowed vlan 41") + "interface GigabitEthernet1/0/47\n description uplink\n switchport mode trunk\n!\n";
   expect(checkSwitches("", wrong, cable("Te1/1/6"))).toEqual([{ source: "access", level: "bad", code: "uplinkVlans", vlans: "50" }]);
+});
+
+test("native VLANs are compared cable by cable", () => {
+  const trunk = (name: string, more = "") => `interface ${name}\n switchport mode trunk\n ip dhcp snooping trust\n${more}!\n`;
+  const native = (v: number) => ` switchport trunk native vlan ${v}\n`;
+  const core = `hostname core\n${GLOBAL}${trunk("Te1/1/1", native(9))}${trunk("Te1/1/2")}${END}`;
+  const other = (first: string) => `hostname office\n${GLOBAL}${port(1, GUARD)}${trunk("Te1/0/1", first)}${trunk("Te1/0/2")}${END}`;
+  const cables = [1, 2].map((n) => ({ device: "core", port: `Te1/1/${n}`, peer: "office", peerPort: `Te1/0/${n}`, peerCore: false }));
+  // The second link fits; the first does not, whether it says 1 or nothing.
+  for (const first of [native(1), ""]) expect(checkSwitches(core, other(first), cables)).toEqual([{ source: "both", level: "warn", code: "nativeVlan", vlans: "9", other: "1" }]);
+  expect(checkSwitches(core, other(native(9)), cables)).toEqual([]);
+});
+
+test("the global BPDU Guard works on PortFast ports only", () => {
+  const guard = "spanning-tree portfast bpduguard default\n";
+  const slow = port(1).replace(" spanning-tree portfast edge\n", "");
+  const told = (more: string, p: string) => codes(checkSwitches("", more + GLOBAL + p + uplink("41") + END));
+  expect(told(guard, port(1))).toEqual([]);
+  expect(told(guard, slow)).toEqual(["bpduguardIdle"]);
+  expect(told(`${guard}spanning-tree portfast default\n`, slow)).toEqual([]);
+  expect(told(`${guard}spanning-tree portfast default\n`, port(1).replace("portfast edge", "portfast disable"))).toEqual(["bpduguardIdle"]);
+  expect(told(guard, port(1, " spanning-tree bpduguard disable\n"))).toEqual(["bpduguard"]);
+  expect(told("", slow)).toEqual(["bpduguard", "portfast"]);
+  expect(told("", slow.replace("!\n", `${GUARD}!\n`))).toEqual(["portfast"]);
 });
 
 test("a bare switch is told everything; a paste without indentation reads the same", () => {

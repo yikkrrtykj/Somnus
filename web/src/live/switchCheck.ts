@@ -6,9 +6,9 @@
 export type Level = "bad" | "warn" | "info";
 export type Source = "core" | "access" | "both";
 export type Code =
-  | "bpduguard" | "portfast" | "storm" | "stormAction" | "dhcpTrust" | "trunkGuard"
+  | "bpduguard" | "bpduguardIdle" | "portfast" | "storm" | "stormAction" | "dhcpTrust" | "trunkGuard"
   | "vstack" | "logging" | "recoverBpdu" | "recoverStorm" | "recoverInterval"
-  | "noUplink" | "uplinkVlans" | "snooping" | "noTrust" | "coreVlans" | "nativeVlan" | "noPorts";
+  | "noUplink" | "uplinkVlans" | "snooping" | "noTrust" | "coreVlans" | "coreUnsure" | "nativeVlan" | "noPorts";
 export interface Finding {
   source: Source;
   level: Level;
@@ -154,6 +154,7 @@ export interface Cable {
   device: string;
   port: string;
   peer: string;
+  peerPort: string;
   peerCore: boolean;
 }
 
@@ -168,8 +169,34 @@ function cabled(c: Config, cables: Cable[], to: (x: Cable) => boolean): Trunk[] 
   const at = new Set(cables.filter((x) => name && short(x.device) === name && to(x)).map((x) => portKey(x.port)));
   const ports = c.ports.filter((p) => at.has(portKey(p.name)));
   if (!ports.length) return null;
+  return trunksAt(c, ports);
+}
+
+function trunksAt(c: Config, ports: Port[]): Trunk[] {
   const names = new Set(ports.flatMap((p) => [portKey(p.name), `po${/^channel-group (\d+)/im.exec(p.body)?.[1] ?? "-"}`]));
   return trunks(c).filter((x) => names.has(portKey(x.port.name)));
+}
+
+// The native VLANs that differ, cable by cable where CDP names both ends:
+// another link that fits says nothing of this one. Elsewhere only what both
+// configurations say is compared, and one pair that fits is enough.
+function nativeDiffers(core: Config, other: Config, link: Trunk[], cables: Cable[]): [number[], number[]] | null {
+  const [here, there] = [hostname(core), hostname(other)];
+  const at = (c: Config, name: string) => trunksAt(c, c.ports.filter((p) => portKey(p.name) === portKey(name)))[0];
+  const pairs = cables
+    .filter((x) => here && there && short(x.device) === here && short(x.peer) === there)
+    .flatMap((x) => {
+      const [a, b] = [at(core, x.port), at(other, x.peerPort)];
+      return a && b ? [[a, b] as const] : [];
+    });
+  if (pairs.length) {
+    const wrong = pairs.filter(([a, b]) => a.native !== b.native);
+    return wrong.length ? [wrong.map(([a]) => a.native), wrong.map(([, b]) => b.native)] : null;
+  }
+  const says = (list: Trunk[]) => list.filter((x) => x.explicit).map((x) => x.native);
+  const up = towardsCore(other, cables);
+  const [a, b] = [says(link), says(up)];
+  return a.length && b.length && !up.some((x) => link.some((y) => y.native === x.native)) ? [a, b] : null;
 }
 
 // The trunks of a switch towards the core: the cabled ones, those that say
@@ -208,10 +235,17 @@ function checkOne(c: Config, source: "core" | "access", cables: Cable[]): Findin
 
   // The core has no players on it: its ports are not held to these.
   const access = source === "core" ? [] : c.ports.filter((p) => p.access !== undefined);
-  if (!g(/^spanning-tree portfast (edge )?bpduguard default$/im)) at("bad", "bpduguard", without(access, /^spanning-tree bpduguard enable/im));
+  // The global BPDU Guard works on PortFast ports only (Catalyst 2960-X
+  // Layer 2 guide), and a port can switch either off for itself.
+  const fast = (p: Port) => /^spanning-tree portfast( edge)?( trunk)?$/im.test(p.body) || (g(/^spanning-tree portfast (edge )?default$/im) && !/^spanning-tree portfast (disable|network)/im.test(p.body));
+  const guard = g(/^spanning-tree portfast (edge )?bpduguard default$/im);
+  const open = without(access, /^spanning-tree bpduguard enable/im);
+  const idle = open.filter((p) => guard && !fast(p) && !/^spanning-tree bpduguard disable/im.test(p.body));
+  at("bad", "bpduguard", open.filter((p) => !idle.includes(p) && !(guard && fast(p) && !/^spanning-tree bpduguard disable/im.test(p.body))));
+  at("bad", "bpduguardIdle", idle);
   at("bad", "dhcpTrust", having(access, /^ip dhcp snooping trust/im));
   at("bad", "trunkGuard", having(c.ports.filter((p) => p.trunk), /^spanning-tree bpduguard enable/im));
-  if (!g(/^spanning-tree portfast (edge )?default$/im)) at("warn", "portfast", without(access, /^spanning-tree portfast/im));
+  at("warn", "portfast", access.filter((p) => !fast(p) && !idle.includes(p)));
   at("warn", "storm", without(access, /^storm-control broadcast level/im));
   at("warn", "stormAction", without(having(access, /^storm-control broadcast level/im), /^storm-control action shutdown/im));
 
@@ -247,9 +281,12 @@ export function checkSwitches(coreText: string, accessText: string, cables: Cabl
     // trunk it is, one that does is enough, and the best of them is told of.
     const missing = link.list.map((x) => used.filter((v) => !passes(x, v))).sort((x, y) => x.length - y.length)[0] ?? [];
     if (missing.length) out.push({ source: "both", level: "bad", code: "coreVlans", vlans: spans(missing), ...(link.sure ? { ports: portRanges(link.list.map((x) => x.port.name)) } : {}) });
-    const [a, b] = [link.list, towardsCore(other, cables)];
-    if (a.some((x) => x.explicit) && b.some((x) => x.explicit) && !b.some((x) => a.some((y) => y.native === x.native)))
-      out.push({ source: "both", level: "warn", code: "nativeVlan", vlans: spans(a.filter((x) => x.explicit).map((x) => x.native)), other: spans(b.filter((x) => x.explicit).map((x) => x.native)) });
+    else if (!link.sure) {
+      const tight = link.list.filter((x) => used.some((v) => !passes(x, v)));
+      if (tight.length) out.push({ source: "both", level: "info", code: "coreUnsure", vlans: spans(used.filter((v) => tight.some((x) => !passes(x, v)))), ports: portRanges(tight.map((x) => x.port.name)) });
+    }
+    const native = nativeDiffers(core, other, link.list, cables);
+    if (native) out.push({ source: "both", level: "warn", code: "nativeVlan", vlans: spans(native[0]), other: spans(native[1]) });
   }
   return out.sort((x, y) => RANK[x.level] - RANK[y.level]);
 }
