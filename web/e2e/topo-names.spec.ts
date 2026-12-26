@@ -133,7 +133,8 @@ const DOMAIN = ".test.local";
 // two of one name, one that has the short name of another, a deeper one.
 async function withDomain(page: Page) {
   const state = { reads: 0 };
-  await page.route("**/api/v2/workspaces/demo/stream*", (r) => r.abort());
+  // Refused, not cut off: the page then reads /live again and again.
+  await page.route("**/api/v2/workspaces/demo/stream*", (r) => r.fulfill({ status: 503, body: "" }));
   await page.route("**/api/v2/workspaces/demo/live*", async (route) => {
     const r = await route.fetch();
     const j = (await r.json()) as Any;
@@ -231,6 +232,7 @@ for (const [size, viewport] of [["1080p", { width: 1920, height: 1080 }], ["mobi
 
     // A click on the box opens it too.
     await page.getByTestId("inspector-close").click();
+    await expect(page.getByTestId("inspector")).toHaveCount(0);
     const spot = await page.getByTestId("topo-canvas").evaluate((el, id) => {
       const n = (el as Any)._cyreg.cy.getElementById(id);
       n.cy().center(n);
