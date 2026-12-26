@@ -7,7 +7,10 @@
 #   sudo tools/v2/acceptance/standalone.sh --package somnus-<v>-linux-amd64.tar.gz \
 #        --work DIR --snmpsim /path/to/snmpsim-command-responder \
 #        [--next-package somnus-<v2>-linux-amd64.tar.gz] [--cut-network] \
-#        [--soak 600s] [--soak-warmup 5m] [--shots DIR]
+#        [--soak 600s] [--soak-warmup 5m] [--shots DIR] [--no-browser]
+#
+# --soak 0 leaves the soak run out, --no-browser the pages in a real browser:
+# CI runs the two parts on two machines at once.
 #
 # Runs only on a disposable machine (CI runner or lab VM): it installs into
 # /opt, /etc and /var/lib, adds iptables rules with --cut-network, and starts
@@ -18,7 +21,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "${here}/../../.." && pwd)"
-PKG_TGZ="" NEXT_TGZ="" WORK="" SNMPSIM="" CUT=0 SOAK="600s" SOAK_WARMUP="5m" SHOTS=""
+PKG_TGZ="" NEXT_TGZ="" WORK="" SNMPSIM="" CUT=0 SOAK="600s" SOAK_WARMUP="5m" SHOTS="" BROWSER=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --package) PKG_TGZ="$2"; shift 2 ;;
@@ -29,6 +32,7 @@ while [ $# -gt 0 ]; do
     --soak) SOAK="$2"; shift 2 ;;
     --soak-warmup) SOAK_WARMUP="$2"; shift 2 ;;
     --shots) SHOTS="$2"; shift 2 ;;
+    --no-browser) BROWSER=0; shift ;;
     *) printf 'unknown option: %s\n' "$1" >&2; exit 2 ;;
   esac
 done
@@ -248,7 +252,7 @@ wait_ready
 drv unconfigured
 drv configure
 drv verify
-drv browser
+[ "$BROWSER" = 0 ] || drv browser
 
 # ---------------------------------------------------------------- restart
 systemctl restart "${UNITS[@]}"
@@ -264,21 +268,23 @@ rec coldstart.services 1 '"stop all, start all"'
 drv verify
 
 # ---------------------------------------------------------------- soak
-MAINPID="$(systemctl show -p MainPID --value monitor-v2)"
-# Known down in this topology (named, never a blanket allowance): the
-# firewall unit 127.0.0.2 has no agent, and the gateway's SNMP jobs (uptime,
-# CPU and memory, ports) poll 127.0.0.12:161 while the simulated core switch answers
-# on :1161 only.
-EXPECT_DOWN="firewall-snmp/127.0.0.2,infra-fw-ha-snmp/fw-a,infra-fw-snmp/fw-a,infra-switch-snmp/core-gw,infra-switch-resources/core-gw,infra-switch-ifmib/core-gw"
-# The soak starts right after a cold start: heap and RSS fill for about
-# four minutes (measured), so the resource baseline is taken after a 5m
-# warm-up; a shorter warm-up reports the fill as growth.
-"${BIN}/v2soak" -mode standalone -expect-down "$EXPECT_DOWN" -url "$WEB_LOCAL" -pid "$MAINPID" -data-dir "$DATA" -workspace acc \
-  -username admin -password-file "${WORK}/admin.pw" -prom-url http://127.0.0.1:19090 -config "${ETC}/config.json" \
-  -binary-version "$("${BIN}/monitor" version)" -duration "$SOAK" -require "$SOAK" -interval 5s -warmup "$SOAK_WARMUP" \
-  -out "${WORK}/soak" 2>&1 | tee "${WORK}/soak.log"
-grep -q '"verdict": *"short_run_passed"' "${WORK}/soak/report.json" || rec soak.short_run 0 "$(jstr "$(head -c 600 "${WORK}/soak/report.json")")"
-rec soak.short_run 1 "$(jstr "$(node -e 'const r=require(process.argv[1]);console.log(JSON.stringify({verdict:r.verdict,samples:r.samples??r.sample_count}))' "${WORK}/soak/report.json")")"
+if [ "$SOAK" != 0 ]; then
+  MAINPID="$(systemctl show -p MainPID --value monitor-v2)"
+  # Known down in this topology (named, never a blanket allowance): the
+  # firewall unit 127.0.0.2 has no agent, and the gateway's SNMP jobs (uptime,
+  # CPU and memory, ports) poll 127.0.0.12:161 while the simulated core switch answers
+  # on :1161 only.
+  EXPECT_DOWN="firewall-snmp/127.0.0.2,infra-fw-ha-snmp/fw-a,infra-fw-snmp/fw-a,infra-switch-snmp/core-gw,infra-switch-resources/core-gw,infra-switch-ifmib/core-gw"
+  # The soak starts right after a cold start: heap and RSS fill for about
+  # four minutes (measured), so the resource baseline is taken after a 5m
+  # warm-up; a shorter warm-up reports the fill as growth.
+  "${BIN}/v2soak" -mode standalone -expect-down "$EXPECT_DOWN" -url "$WEB_LOCAL" -pid "$MAINPID" -data-dir "$DATA" -workspace acc \
+    -username admin -password-file "${WORK}/admin.pw" -prom-url http://127.0.0.1:19090 -config "${ETC}/config.json" \
+    -binary-version "$("${BIN}/monitor" version)" -duration "$SOAK" -require "$SOAK" -interval 5s -warmup "$SOAK_WARMUP" \
+    -out "${WORK}/soak" 2>&1 | tee "${WORK}/soak.log"
+  grep -q '"verdict": *"short_run_passed"' "${WORK}/soak/report.json" || rec soak.short_run 0 "$(jstr "$(head -c 600 "${WORK}/soak/report.json")")"
+  rec soak.short_run 1 "$(jstr "$(node -e 'const r=require(process.argv[1]);console.log(JSON.stringify({verdict:r.verdict,samples:r.samples??r.sample_count}))' "${WORK}/soak/report.json")")"
+fi
 
 # ---------------------------------------------------------------- upgrade / rollback
 if [ -n "$NEXT_TGZ" ]; then
