@@ -20,7 +20,6 @@ type devicePortOper struct {
 	status map[string]int    // port ID
 	shut   map[string]bool   // port ID: shut down on the switch
 	alias  map[string]string // port ID: its description, when it has one
-	name   string            // the switch's own name
 	next   map[string][]neighbour
 }
 
@@ -38,8 +37,7 @@ type PortOper struct {
 // Prometheus only scrapes the ports of the devices that carry business
 // VLANs, while the collector reads every switch.
 func (e *Engine) rememberPortOper(ws, address string, attr snmp.FDBAttribution, r snmp.Report) {
-	d := devicePortOper{device: attr.DeviceID, at: r.Finished, status: make(map[string]int, len(r.Interfaces)), shut: map[string]bool{}, alias: map[string]string{},
-		name: identity.ShortHostname(r.System.SysName), next: neighbours(attr, r)}
+	d := devicePortOper{device: attr.DeviceID, at: r.Finished, status: make(map[string]int, len(r.Interfaces)), shut: map[string]bool{}, alias: map[string]string{}, next: neighbours(attr, r)}
 	for _, itf := range r.Interfaces {
 		if id := attr.Ports[itf.IfIndex]; id != "" {
 			d.status[id] = itf.OperStatus
@@ -93,8 +91,8 @@ func (e *Engine) PortsToSwitches(ws string, now time.Time) map[string]bool {
 	for _, t := range e.active[ws].Targets {
 		if t.Kind == "switch" || t.Kind == "router" {
 			addresses[t.Address.String()] = true
-			if d := e.portOper[ws+"|"+t.Address.String()]; d.name != "" && d.name != "switch" && d.name != "router" {
-				names[d.name] = true
+			if n := e.sysNames[ws+"|"+t.Address.String()]; n != "" && n != "switch" && n != "router" {
+				names[n] = true
 			}
 		}
 	}

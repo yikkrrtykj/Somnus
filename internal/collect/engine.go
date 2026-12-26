@@ -97,6 +97,7 @@ type Engine struct {
 	linkMemo       map[string]linkMemo                 // ws|device|local port -> last submitted neighbour
 	seatPorts      map[string]seatDevicePorts          // ws|address -> discovered ifAlias seat ports
 	portOper       map[string]devicePortOper           // ws|address -> port states of the last IF-MIB read
+	sysNames       map[string]string                   // ws|address -> its short name, whatever it was taken for
 	stacks         map[string]StackStatus              // ws|address -> latest StackWise read
 	optics         map[string]OpticsStatus             // ws|address -> latest optical power read
 	models         map[string]string                   // ws|address -> hardware model
@@ -168,7 +169,7 @@ func NewEngine(d Deps) *Engine {
 		panic(err) // crypto/rand failure is unrecoverable
 	}
 	return &Engine{d: d, credKey: key, active: map[string]Workspace{}, plan: PlanStatus{State: "none"}, submitted: map[string]obsMemo{},
-		linkMemo: map[string]linkMemo{}, seatPorts: map[string]seatDevicePorts{}, portOper: map[string]devicePortOper{}, stacks: map[string]StackStatus{}, optics: map[string]OpticsStatus{}, hardware: map[string]HardwareStatus{}, models: map[string]string{},
+		linkMemo: map[string]linkMemo{}, seatPorts: map[string]seatDevicePorts{}, portOper: map[string]devicePortOper{}, sysNames: map[string]string{}, stacks: map[string]StackStatus{}, optics: map[string]OpticsStatus{}, hardware: map[string]HardwareStatus{}, models: map[string]string{},
 		memos:   map[string]*snmp.Memo{},
 		fdbLast: map[string]*fdbPorts{}, fdbStreaks: map[string]map[fdbMacKey]*fdbStreak{}, ifNames: map[string]map[int]string{}, counters: map[string]int64{}, gaps: map[string]int64{},
 		verdicts: map[string]int64{}, qualities: map[string]int64{}, dispositions: map[string]int64{}}
@@ -289,6 +290,7 @@ func (e *Engine) forgetTargetLocked(ws, address string) {
 	delete(e.submitted, key)
 	delete(e.seatPorts, key)
 	delete(e.portOper, key)
+	delete(e.sysNames, key)
 	delete(e.stacks, key)
 	delete(e.optics, key)
 	delete(e.hardware, key)
@@ -570,6 +572,9 @@ func (e *Engine) readInventory(ctx context.Context, info sched.RunInfo, ws strin
 	}
 	defer end()
 	address := t.Address.String()
+	e.mu.Lock()
+	e.sysNames[ws+"|"+address] = identity.ShortHostname(r.System.SysName)
+	e.mu.Unlock()
 	e.recordStack(ws, address, r)
 	e.rememberIfNames(ws, address, r)
 	e.recordOptics(ws, address, r)
