@@ -11,6 +11,7 @@ import { domainView, useLive, useNow } from "@/live/live";
 import { statusOf } from "@/live/tournament";
 import { FAN_STEP, NODE_H, NODE_W, portLabelOffsets, portLines } from "@/live/topoLayout";
 import { portSpeed, slowPort } from "@/live/portGrid";
+import { findNode, pingAddresses, shortNames } from "@/live/topoNames";
 import { wiring, type NameSide, type Side, type Wire } from "@/live/topoWires";
 import { deviceHref, portHref, shortPort } from "@/live/ports";
 import { apID, distinctAPs, useAccessPoints, type AccessPoint } from "@/live/wireless";
@@ -328,6 +329,9 @@ export function TopologyView({ ws }: { ws?: string }) {
   // The side each switch was drawn on, and the part of the picture the viewer
   // chose to see: both stay when a switch is added.
   const kept = useRef<{ key: string; sides: Map<string, Side>; chosen?: boolean; zoom?: number; pan?: { x: number; y: number } }>({ key: "", sides: new Map() });
+  // The last address of each device: it tells switches of one name apart, and
+  // the picture is not drawn anew when a Ping is missing for a moment.
+  const addresses = useRef(new Map<string, string>());
   const [width, setWidth] = useState(readWidth);
   const [query, setQuery] = useState("");
   const nodeId = params.get("node");
@@ -357,7 +361,7 @@ export function TopologyView({ ws }: { ws?: string }) {
         ? [{ id: "vip", name: t("proto.topo.firewall"), status: ha.vip_reachability.state, at: learned.firewalls.get("") }]
         : [];
   }, [infra, learned, t]);
-  const biz: BizGraph = useMemo(
+  const graph: BizGraph = useMemo(
     () =>
       businessGraph(devices, edges, {
         isps: (infra?.wan.lines ?? []).map((l) => ({ id: l.id, name: l.name, status: lineReach(l), port: lineInterface(l, infra?.discovery) })),
@@ -370,6 +374,11 @@ export function TopologyView({ ws }: { ws?: string }) {
       }),
     [devices, edges, infra, learned, firewalls, aps],
   );
+  const biz = useMemo(() => {
+    for (const [id, a] of pingAddresses(pingBody?.targets)) addresses.current.set(id, a);
+    const switches = new Set(devices.filter((d) => d.kind === "switch").map((d) => d.id));
+    return shortNames(graph, (id) => switches.has(id), (id) => addresses.current.get(id));
+  }, [graph, devices, pingBody]);
   // Rebuild the graph only when its structure changes; status changes
   // recolour in place (no layout jump on every publication).
   const structure = useMemo(
@@ -628,7 +637,8 @@ export function TopologyView({ ws }: { ws?: string }) {
     if (!c || !q) return;
     // What is on the picture first; the name of a firewall pair's shared
     // address leads to the pair.
-    const box = c.nodes().filter((x) => !x.data("layer") && [x.data("label"), x.id()].some((s) => String(s ?? "").toLowerCase().includes(q)))[0];
+    const found = findNode(biz.nodes, q);
+    const box = found ? c.getElementById(found.id) : undefined;
     const n = box ? undefined : nodes.find((x) => x.name.toLowerCase().includes(q) || x.id.toLowerCase().includes(q));
     const at = box ?? (n ? c.nodes().filter((x) => x.data("device") === n.id)[0] : undefined);
     if (!at) return;
