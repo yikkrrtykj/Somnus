@@ -241,6 +241,16 @@ func TestCDPOnlySwitchesAreLinked(t *testing.T) {
 	if n := count(t, r.store, `SELECT count(*) FROM links WHERE workspace_id='ws-a'`); n != 1 {
 		t.Fatalf("%d links for one cable", n)
 	}
+	// The port is also known as one that leads to a switch of the plan (the
+	// stack gives no chassis ID here, so nothing is said of its own ports).
+	waitFor(t, "the port to lead to a switch", func() bool {
+		ports := r.engine.PortsToSwitches("ws-a", time.Now())
+		n := 0
+		for id := range ports {
+			n += count(t, r.store, `SELECT count(*) FROM links WHERE workspace_id='ws-a' AND ? IN (a_port_id, b_port_id)`, id)
+		}
+		return n == 1 && len(ports) == 1
+	})
 	if n := count(t, r.store, `SELECT count(*) FROM link_evidence WHERE workspace_id='ws-a' AND source<>'cdp'`); n != 0 {
 		t.Fatalf("%d rows not from CDP", n)
 	}

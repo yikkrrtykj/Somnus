@@ -48,6 +48,7 @@ type Source interface {
 	FDBTables(ctx context.Context, ws string, now time.Time) ([]snmp.FDBSnapshotDevice, error)
 	LookupARPEvidence(ctx context.Context, ws string, now time.Time) ([]collect.ARPEvidenceEntry, error)
 	PortAliases(ws string) map[string]string
+	PortsToSwitches(ws string, now time.Time) map[string]bool
 }
 
 // Topology is the published cabling: a port that leads to another switch
@@ -162,11 +163,8 @@ func (s *Service) Tick(ctx context.Context, ws string, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	var pub *topology.Published
-	if s.Topology != nil {
-		pub, _ = s.Topology.Get(ws)
-	}
-	found := place(tables, pub)
+	uplink, core := s.uplinks(ws, now)
+	found := place(tables, uplink, core)
 	read := map[string]time.Time{}
 	for _, t := range tables {
 		read[t.DeviceID] = t.ReadAt
@@ -231,32 +229,47 @@ func (w *tracked) follow(m map[string]*stay, key string, now stay, addr bool) {
 	}
 }
 
-// place finds the port each MAC is plugged into: of the ports it is
-// learned on, those that lead to another switch are left out and the one
-// with the fewest MACs is taken, an access switch before the core. Two
-// equally good ports are no answer.
-func place(tables []snmp.FDBSnapshotDevice, pub *topology.Published) map[string]stay {
-	uplink, core := map[string]bool{}, map[string]bool{}
-	if pub != nil {
-		isSwitch := map[string]bool{}
-		for _, n := range pub.Nodes {
-			core[n.ID] = n.Role == "core"
-			isSwitch[n.ID] = (n.Kind == "switch" || n.Kind == "router") && n.IdentityState == "verified"
+// uplinks are the ports that lead to another switch: those the topology has a
+// cable for, and those whose neighbour is a switch it could not link yet. core
+// are the core switches.
+func (s *Service) uplinks(ws string, now time.Time) (uplink, core map[string]bool) {
+	uplink, core = s.Source.PortsToSwitches(ws, now), map[string]bool{}
+	if uplink == nil {
+		uplink = map[string]bool{}
+	}
+	var pub *topology.Published
+	if s.Topology != nil {
+		pub, _ = s.Topology.Get(ws)
+	}
+	if pub == nil {
+		return uplink, core
+	}
+	isSwitch := map[string]bool{}
+	for _, n := range pub.Nodes {
+		core[n.ID] = n.Role == "core"
+		isSwitch[n.ID] = (n.Kind == "switch" || n.Kind == "router") && n.IdentityState == "verified"
+	}
+	for _, e := range pub.Edges {
+		if e.Validity != topology.EvidenceValid {
+			continue
 		}
-		for _, e := range pub.Edges {
-			if e.Validity != topology.EvidenceValid {
-				continue
-			}
-			for _, x := range [][2]topology.End{{e.A, e.B}, {e.B, e.A}} {
-				if isSwitch[x[1].Device] {
-					uplink[x[0].Port] = true
-					if x[0].LAG != "" {
-						uplink[x[0].LAG] = true
-					}
+		for _, x := range [][2]topology.End{{e.A, e.B}, {e.B, e.A}} {
+			if isSwitch[x[1].Device] {
+				uplink[x[0].Port] = true
+				if x[0].LAG != "" {
+					uplink[x[0].LAG] = true
 				}
 			}
 		}
 	}
+	return uplink, core
+}
+
+// place finds the port each MAC is plugged into: of the ports it is
+// learned on, those that lead to another switch are left out and the one
+// with the fewest MACs is taken, an access switch before the core. Two
+// equally good ports are no answer.
+func place(tables []snmp.FDBSnapshotDevice, uplink, core map[string]bool) map[string]stay {
 	type candidate struct {
 		stay
 		tie bool
