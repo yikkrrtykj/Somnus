@@ -1,6 +1,8 @@
 package infra
 
 import (
+	"context"
+	"maps"
 	"testing"
 	"time"
 
@@ -187,5 +189,68 @@ func TestWANGoesOnWhenAnotherEventTakesTheFirewall(t *testing.T) {
 	both := append(eventOf(once, func(time.Time) string { return "a" }), eventOf(once, func(time.Time) string { return "b" })...)
 	if l := ComputeWAN(lines, convert(raw(both)), "", wanBind(lines), 10*time.Second, end, end).Lines[0]; l.Quality != "duplicate_series" || l.In.BPS != nil {
 		t.Errorf("both at once: %+v", l)
+	}
+}
+
+// After the upgrade to 2.2.6 the ports of a switch were scraped without the
+// names of the interfaces, and the VLANs showed a duplicate for minutes: the
+// monitor had read the old series before the first scrape without names, and
+// kept what it read next beside it. The same when a switch is renamed while
+// the monitor runs.
+func TestKeptSamplesGoOnUnderANewName(t *testing.T) {
+	const addr = "192.0.2.5"
+	from, to := end.Add(-60*time.Minute), end.Add(20*time.Minute)
+	base := append(port(DomainBusinessVLAN, addr, "Vl20", "120", 100, from, to), upSeries(DomainBusinessVLAN, addr, from, to),
+		uptimeSeries(addr, from.Add(-24*time.Hour), gridTimes(from, to, 10*time.Minute)...))
+	unnamed := func(at time.Time) []Series {
+		var out []Series
+		for _, s := range base {
+			if s.Labels["ifName"] == "" {
+				out = append(out, s)
+				continue
+			}
+			now := Series{Labels: maps.Clone(s.Labels)}
+			delete(now.Labels, "ifName")
+			delete(now.Labels, "ifDescr")
+			old := Series{Labels: s.Labels}
+			for _, x := range s.Samples {
+				if x.At.Before(at) {
+					old.Samples = append(old.Samples, x)
+				} else {
+					now.Samples = append(now.Samples, x)
+				}
+			}
+			out = append(out, old, now)
+		}
+		return out
+	}
+	twice := append(append([]Series(nil), renamed(to.Add(time.Hour), base)...), renamed(end.Add(2*time.Minute), base)...)
+	for name, c := range map[string]struct {
+		series []Series
+		dup    bool // read twice from two minutes on
+	}{
+		"upgraded":   {series: unnamed(end.Add(20 * time.Second))},
+		"renamed":    {series: renamed(end.Add(20*time.Second), base)},
+		"read twice": {series: twice, dup: true},
+	} {
+		clock := end
+		rt := NewRuntime(Options{Reader: &fakeReader{series: c.series}, Store: &memStore{inv: map[string]Inventory{}}, Attributor: &autoAttributor{ifIndex: map[string]int{"vlan-20": 120}}, Now: func() time.Time { return clock }})
+		rt.Apply(Plan{Workspaces: []Config{{WorkspaceID: "ws", FirewallScrapeInterval: 10 * time.Second, SwitchIfmibInterval: 30 * time.Second,
+			VLANs: []VLAN{{ID: "vlan-20", Interface: "Vlan20", VLANFile: VLANFile{Name: "选手", Purpose: "player", Target: addr, VLAN: 20}}}}}})
+		bad := 0
+		for ; clock.Before(to.Add(-time.Minute)); clock = clock.Add(5 * time.Second) {
+			if err := rt.Refresh(context.Background(), "ws"); err != nil {
+				t.Fatal(err)
+			}
+			v, _ := rt.Get("ws", true)
+			if x := v.Snapshot.VLANs.Items[0]; x.TrafficValidity != "valid" || !near(x.RX.BPS, 100e6) {
+				if bad++; bad == 1 {
+					t.Logf("%s: %s after: %s", name, clock.Sub(end), x.Reason)
+				}
+			}
+		}
+		if (bad > 0) != c.dup {
+			t.Errorf("%s: no traffic for %s", name, time.Duration(bad)*5*time.Second)
+		}
 	}
 }

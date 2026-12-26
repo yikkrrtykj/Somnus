@@ -112,6 +112,7 @@ function history(now: number) {
     records: [
       { at: iso(now - 2700), kind: "moved", subject: "10.10.30.58", device_id: OB, port_id: "port_ob01_13", from: "OB-01 Gi1/0/14", to: "OB-01 Gi1/0/13" },
       { at: iso(now - 7300), kind: "config_changed", subject: "OB-01", device_id: OB, text: "console by admin" },
+      { at: iso(now - 8000), kind: "ap_channel", subject: "AP-Hall-1", from: "44", to: "153", text: "5" },
       { at: iso(now - 11000), kind: "new_device", subject: "OB-01", device_id: OB },
     ],
   };

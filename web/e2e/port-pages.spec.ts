@@ -227,6 +227,15 @@ test("alerts: the period, the limits and a mute", async ({ browser }) => {
   await expect(page.getByTestId("alerts-summary")).toHaveAttribute("data-open", "2");
   await expect(page.getByTestId("alerts-lane").first()).toBeVisible();
   await expect(page.locator('[data-testid="alert-record"][data-kind="moved"]')).toContainText("10.10.30.58");
+  await expect(page.locator('[data-testid="alert-record"][data-kind="ap_channel"]')).toContainText("5G 44 → 153");
+  // One that began after the list was read: the number and the list agree.
+  await page.route(/\/alerts\?limit=50$/, async (r) => {
+    const now = new Date().toISOString();
+    await r.fulfill({ json: { data: { events: [{ id: "ev-new", workspace_id: "w", category: "infra", subject: "stage-new", phase: "firing", problem_since: now, detail: {} }, { id: "ev-ap", workspace_id: "w", category: "ap_icmp", subject: "AP-Hall-3", phase: "resolved", problem_since: now, resolved_at: now, resolution: "recovered", detail: {} }], status: { shadow_mode: false, sending: "on", stats: { sent: 0, failed: 0, suppressed: 0, fired: 0, resolved: 0 } } } } });
+  });
+  await expect(page.getByTestId("alert-ev-new")).toHaveAttribute("data-open", "1", { timeout: 15_000 });
+  await expect(page.getByTestId("alert-ev-ap")).toHaveAttribute("data-open", "0");
+  await page.unroute(/\/alerts\?limit=50$/);
   await page.getByTestId("alerts-filter").fill("live-stream");
   await expect(page.getByTestId("alert-ev-traffic")).toBeVisible();
   await expect(page.getByTestId("alert-ev-ap")).toHaveCount(0);

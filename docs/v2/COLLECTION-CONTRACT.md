@@ -36,6 +36,8 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 
 先独立迁移 infra-ap-ping 目标生成，保留去重、原子发布、陈旧降级和 System Health。AP 控制器在线/ICMP 各有来源与时刻，AP 不计入原基础设施分母。退役 AP 定位及影子之前，逐项验证 Unpoller、Grafana、告警、AP 纳管、选手机位及非 AP 的 FDB 消费者。证据和处置见 [V1 兼容矩阵](V1-COMPATIBILITY-MATRIX.md)。
 
+AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启动后头一次读表时，AP 名单、AP 所在 VLAN 或交换机身份可能还没读到；每 15 秒检查一次，有没查过的 AP 或 VLAN、或读表后才认出交换机，就提前读一次，同一台相隔至少 30 秒，各台错开 0.2 秒（#391）。
+
 ## Prometheus 查询底座（B0-4）
 
 - 只有服务端模板：B0 代表性模板 `interface_traffic`、`interface_errors`、`device_scrape_up`、`interface_traffic_recorded`；B1 V1 合同模板见下文“B1 采集运行时”（WAN、HA、Tunnel、SVI、DNS 与选手业务属 B2/B3）。请求只能指定模板、本 Workspace 的设备或端口、时间范围与步长；任何 PromQL、匹配器或额外参数一律拒绝。

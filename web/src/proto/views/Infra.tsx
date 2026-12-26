@@ -252,6 +252,7 @@ function DeviceTier({ title, rows, testId, detail, empty, fold }: { title: strin
 
 function BCList({ r, testId, kind }: { r: BCResult; testId: string; kind: "tunnel" | "vlan" }) {
   const { t } = useTranslation();
+  const en = useEnum();
   if (r.state === "unconfigured")
     return (
       <p className="text-xs text-slate-400" data-testid={kind === "tunnel" ? "remote-ob-off" : "vlans-off"}>
@@ -291,7 +292,7 @@ function BCList({ r, testId, kind }: { r: BCResult; testId: string; kind: "tunne
               ) : null}
             </div>
             {chart && chart.t.length ? (
-              <Chart t={chart.t} unit="bps" failed={!valid} height={72} compact series={[{ label: t("proto.infra.rx"), color: DOWN, values: chart.values[0] ?? [] }, { label: t("proto.infra.tx"), color: UP, values: chart.values[1] ?? [] }]} />
+              <Chart t={chart.t} unit="bps" failed={!valid} failedText={it.reason ? en("reason", it.reason) : undefined} height={72} compact series={[{ label: t("proto.infra.rx"), color: DOWN, values: chart.values[0] ?? [] }, { label: t("proto.infra.tx"), color: UP, values: chart.values[1] ?? [] }]} />
             ) : null}
           </li>
         );

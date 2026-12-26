@@ -15,6 +15,7 @@ const PortOperMaxAge = 2*DefaultInventoryPeriod + 2*time.Minute
 
 // devicePortOper is the ifOperStatus of every known port of one device.
 type devicePortOper struct {
+	kept   time.Time // when this was put here, the device being known then
 	device string
 	at     time.Time
 	status map[string]int    // port ID
@@ -37,7 +38,7 @@ type PortOper struct {
 // Prometheus only scrapes the ports of the devices that carry business
 // VLANs, while the collector reads every switch.
 func (e *Engine) rememberPortOper(ws, address string, attr snmp.FDBAttribution, r snmp.Report) {
-	d := devicePortOper{device: attr.DeviceID, at: r.Finished, status: make(map[string]int, len(r.Interfaces)), shut: map[string]bool{}, alias: map[string]string{}, next: neighbours(attr, r)}
+	d := devicePortOper{device: attr.DeviceID, at: r.Finished, kept: time.Now(), status: make(map[string]int, len(r.Interfaces)), shut: map[string]bool{}, alias: map[string]string{}, next: neighbours(attr, r)}
 	for _, itf := range r.Interfaces {
 		if id := attr.Ports[itf.IfIndex]; id != "" {
 			d.status[id] = itf.OperStatus

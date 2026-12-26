@@ -1,18 +1,34 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { checkSwitches, type Level } from "@/live/switchCheck";
+import { checkSwitches, type Cable, type Level } from "@/live/switchCheck";
+import type { TopoPublished } from "@/live/topology";
 import { cn } from "@/lib/utils";
 import { Panel } from "../ui";
 
 const COLOR: Record<Level, string> = { bad: "text-state-critical", warn: "text-state-degraded", info: "text-slate-400" };
 
+// The cables of the topology by name. Two devices of one name say nothing.
+function cablesOf(topo?: TopoPublished): Cable[] {
+  const nodes = topo?.nodes ?? [];
+  const of = new Map(nodes.filter((n) => nodes.every((x) => x === n || x.name.toLowerCase() !== n.name.toLowerCase())).map((n) => [n.id, n]));
+  return (topo?.edges ?? []).flatMap((e) => {
+    const [a, b] = [of.get(e.a.device_id), of.get(e.b.device_id)];
+    if (e.validity !== "valid" || !a || !b) return [];
+    return [
+      { device: a.name, port: e.a.port_name, peer: b.name, peerPort: e.b.port_name, peerCore: b.role === "core" },
+      { device: b.name, port: e.b.port_name, peer: a.name, peerPort: e.a.port_name, peerCore: a.role === "core" },
+    ];
+  });
+}
+
 // The switch configuration check (V1 "show run" check). A configuration
 // holds passwords: it stays in this page and goes with it.
-export function SwitchCheckPanel() {
+export function SwitchCheckPanel({ topo }: { topo?: TopoPublished }) {
   const { t } = useTranslation();
+  const cables = useMemo(() => cablesOf(topo), [topo]);
   const [core, setCore] = useState("");
   const [access, setAccess] = useState("");
-  const found = useMemo(() => checkSwitches(core, access), [core, access]);
+  const found = useMemo(() => checkSwitches(core, access, cables), [core, access, cables]);
   const box = (id: "core" | "access", value: string, set: (v: string) => void) => (
     <label className="block min-w-0">
       <span className="mb-1 block text-xs text-slate-300">{t(`proto.diag.check.box.${id}`)}</span>

@@ -21,10 +21,10 @@ const (
 	minRun     = 8
 )
 
-// sourceOf is what identifies the source of a series: its labels without
+// SourceOf is what identifies the source of a series: its labels without
 // the name shown and without the event that publishes it. instance is a
 // name only next to target_ip; without it, instance is the address.
-func sourceOf(labels map[string]string) string {
+func SourceOf(labels map[string]string) string {
 	id := make([]string, 0, len(labels))
 	for k, v := range labels {
 		switch k {
@@ -55,7 +55,7 @@ func bySource(raw []RawSeries) [][]int {
 	at := map[string]int{}
 	var out [][]int
 	for i, s := range raw {
-		k := sourceOf(s.Labels)
+		k := SourceOf(s.Labels)
 		g, ok := at[k]
 		if !ok {
 			g = len(out)

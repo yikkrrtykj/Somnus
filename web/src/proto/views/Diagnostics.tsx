@@ -24,6 +24,7 @@ import { WirelessPage } from "./WirelessDevices";
 import { InfraView } from "./Infra";
 import { LogsPanel } from "./Logs";
 import { PortHistory } from "./PortHistory";
+import type { TopoPublished } from "@/live/topology";
 import { SwitchCheckPanel } from "./SwitchCheck";
 
 // Diagnostics: the V1 latency query (team / seat → latency and
@@ -274,7 +275,7 @@ export function DiagnosticsView({ ws, seatOnly }: { ws?: string; seatOnly?: bool
       ) : tool === "logs" ? (
         <LogsPanel ws={ws} />
       ) : tool === "check" ? (
-        <SwitchCheckPanel />
+        <SwitchCheckPanel topo={domainView<TopoPublished>(live, "topology", now).body ?? undefined} />
       ) : (
         <AlertsPanel ws={ws} />
       )}

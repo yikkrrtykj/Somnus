@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/fastping"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
 )
 
@@ -1457,15 +1458,7 @@ func (r *Runtime) fetchDue(ctx context.Context, st *wsState, qs map[string][]Que
 		if j.q.Controller != "" {
 			dd.series = map[string]*Series{} // the whole answer, not samples to add
 		}
-		for _, s := range res.series {
-			k := seriesKey(s.Labels)
-			c := dd.series[k]
-			if c == nil {
-				c = &Series{Labels: s.Labels}
-				dd.series[k] = c
-			}
-			c.Samples = mergeSamples(c.Samples, s.Samples)
-		}
+		dd.add(res.series)
 	}
 	if st.isRemoved() {
 		st.cache = map[string]*domainData{}
@@ -1566,6 +1559,43 @@ func seriesKey(l map[string]string) string {
 		b = append(b, 0)
 	}
 	return string(b)
+}
+
+// add merges the series of one answer into those kept. A target that got
+// another name since goes on in the series it had: the answer holds what it
+// left under both as one (prom.JoinRenames), and beside the kept one it would
+// count as a second source until the next full read.
+func (dd *domainData) add(answer []Series) {
+	inAnswer, kept := map[string]int{}, map[string][]string{}
+	for _, s := range answer {
+		if dd.series[seriesKey(s.Labels)] == nil {
+			inAnswer[prom.SourceOf(s.Labels)] = 0
+		}
+	}
+	if len(inAnswer) > 0 && len(dd.series) > 0 {
+		for _, s := range answer {
+			inAnswer[prom.SourceOf(s.Labels)]++
+		}
+		for k, s := range dd.series {
+			src := prom.SourceOf(s.Labels)
+			if _, ok := inAnswer[src]; ok {
+				kept[src] = append(kept[src], k)
+			}
+		}
+	}
+	for _, s := range answer {
+		k := seriesKey(s.Labels)
+		c := dd.series[k]
+		if c == nil {
+			c = &Series{Labels: s.Labels}
+			if src := prom.SourceOf(s.Labels); inAnswer[src] == 1 && len(kept[src]) == 1 {
+				c.Samples = dd.series[kept[src][0]].Samples
+				delete(dd.series, kept[src][0])
+			}
+			dd.series[k] = c
+		}
+		c.Samples = mergeSamples(c.Samples, s.Samples)
+	}
 }
 
 // mergeSamples merges two time-ordered sample lists of one series; a

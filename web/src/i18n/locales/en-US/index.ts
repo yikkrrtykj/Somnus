@@ -1435,6 +1435,7 @@ const enUS: Messages = {
         clean: "Nothing found.",
         found: {
           bpduguard: "No BPDU Guard: a switch plugged into a player port is not cut off",
+          bpduguardIdle: "PortFast is off, so the global BPDU Guard does nothing here",
           portfast: "No PortFast: a cable takes some thirty seconds to come up",
           storm: "No limit on broadcast storms (storm-control broadcast level)",
           stormAction: "Broadcast storms are limited, but do not close the port (no storm-control action shutdown)",
@@ -1450,6 +1451,7 @@ const enUS: Messages = {
           snooping: "No DHCP snooping: a private router could hand out addresses",
           noTrust: "DHCP snooping is on but no port is trusted: players get no address",
           coreVlans: "The trunks of the core do not carry VLAN {{vlans}}, which the other switch uses",
+          coreUnsure: "Does not carry VLAN {{vlans}}; which port leads to the other switch is not known, that one needs it",
           nativeVlan: "The native VLAN differs: {{vlans}} on the core, {{other}} on the other switch",
           noPorts: "No ports recognized: is this the whole show run?",
         },
