@@ -2,7 +2,7 @@
 // simulated Cisco IOS DHCP server reachable over Telnet and SSH on the
 // loopback, answering the read-only commands the monitor's Cisco DHCP
 // source sends with the sanitized V1 C3850 recordings
-// (librenms+grafana/tests/fixtures/c3850_dhcp_*_sanitized.txt).
+// (fixtures/v2/cisco/c3850_dhcp_*_sanitized.txt).
 //
 // It is never part of the product or the release: the visual baseline
 // starts it next to the real binary so the Diagnostics DHCP panel can be
@@ -41,7 +41,7 @@ const (
 func main() {
 	telnetAddr := flag.String("telnet", "127.0.0.1:18293", "Telnet listen address (empty: off)")
 	sshAddr := flag.String("ssh", "127.0.0.1:18294", "SSH listen address (empty: off)")
-	fixtures := flag.String("fixtures", "librenms+grafana/tests/fixtures", "directory of the sanitized C3850 recordings")
+	fixtures := flag.String("fixtures", "fixtures/v2/cisco", "directory of the sanitized C3850 recordings")
 	hostKeyOut := flag.String("hostkey-out", "", "write the SSH host key (authorized_keys line) to this file")
 	flag.Parse()
 

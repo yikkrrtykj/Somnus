@@ -7,7 +7,10 @@
 #   sudo tools/v2/acceptance/standalone.sh --package somnus-<v>-linux-amd64.tar.gz \
 #        --work DIR --snmpsim /path/to/snmpsim-command-responder \
 #        [--next-package somnus-<v2>-linux-amd64.tar.gz] [--cut-network] \
-#        [--soak 600s] [--soak-warmup 5m] [--shots DIR]
+#        [--soak 600s] [--soak-warmup 5m] [--shots DIR] [--no-browser]
+#
+# --soak 0 leaves the soak run out, --no-browser the pages in a real browser:
+# CI runs the two parts on two machines at once.
 #
 # Runs only on a disposable machine (CI runner or lab VM): it installs into
 # /opt, /etc and /var/lib, adds iptables rules with --cut-network, and starts
@@ -18,7 +21,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "${here}/../../.." && pwd)"
-PKG_TGZ="" NEXT_TGZ="" WORK="" SNMPSIM="" CUT=0 SOAK="600s" SOAK_WARMUP="5m" SHOTS=""
+PKG_TGZ="" NEXT_TGZ="" WORK="" SNMPSIM="" CUT=0 SOAK="600s" SOAK_WARMUP="5m" SHOTS="" BROWSER=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --package) PKG_TGZ="$2"; shift 2 ;;
@@ -29,6 +32,7 @@ while [ $# -gt 0 ]; do
     --soak) SOAK="$2"; shift 2 ;;
     --soak-warmup) SOAK_WARMUP="$2"; shift 2 ;;
     --shots) SHOTS="$2"; shift 2 ;;
+    --no-browser) BROWSER=0; shift ;;
     *) printf 'unknown option: %s\n' "$1" >&2; exit 2 ;;
   esac
 done
@@ -112,6 +116,20 @@ wait_ready() { # every unit active and every endpoint ready
   done
 }
 
+dense_pings() { # dense_pings CHECK: the monitor's own pings run and reach Prometheus
+  local n
+  grep -q '^Environment=MONITOR_PING_LISTEN=' /etc/systemd/system/monitor-v2.service || return 0
+  for _ in $(seq 1 90); do
+    n="$(curl -fsS http://127.0.0.1:19120/metrics 2>/dev/null | grep -c '^monitor_ping_seconds_total{' || true)"
+    if [ "${n:-0}" -gt 0 ] && curl -fsS -G --data-urlencode 'query=count(monitor_ping_seconds_total{job="monitor-ping"})' http://127.0.0.1:19090/api/v1/query | grep -q '"value"'; then
+      rec "$1" 1 "$(jstr "${n} addresses pinged densely, counters in Prometheus")"
+      return 0
+    fi
+    sleep 1
+  done
+  rec "$1" 0 "$(jstr "no counters: $(journalctl -u monitor-v2 --no-pager -n 40 | grep -i 'ping' | tail -2)")"
+}
+
 # ---------------------------------------------------------------- devices
 # Simulated firewall: net-snmp snmpd on 127.0.0.1:161 with a registered
 # vendor sysObjectID and an ENTITY-MIB chassis serial (strong identity);
@@ -191,10 +209,10 @@ else
   grep -qF "$WEB" "${WORK}/install.log" || rec install.prints_address 0 "$(jstr "$(tail -12 "${WORK}/install.log")")"
   curl -fsS -o /dev/null "${WEB}/readyz" || rec install.lan_address 0 "$(jstr "$LAN_IP")"
   [ "$(curl -s -o /dev/null -w '%{http_code}' "${WEB}/api/v2/system/audit")" = 401 ] || rec install.lan_needs_sign_in 0 '"not 401"'
-  for port in 19090 19115 19116; do
+  for port in 19090 19115 19116 19120; do
     if curl -s -m 3 -o /dev/null "http://${LAN_IP}:${port}/"; then rec "install.port_${port}_loopback_only" 0 '"reachable on the LAN address"'; fi
   done
-  rec install.lan_address 1 "$(jstr "${WEB} answers, and asks for an account beyond watching; 19090/19115/19116 only on loopback")"
+  rec install.lan_address 1 "$(jstr "${WEB} answers, and asks for an account beyond watching; 19090/19115/19116/19120 only on loopback")"
 fi
 if [ "$CUT" = 1 ]; then
   if runuser -u monitor-v2 -- curl -sS -m 8 -o /dev/null https://github.com 2>/dev/null; then rec offline.service_user_blocked 0 '"reachable"'; fi
@@ -234,7 +252,7 @@ wait_ready
 drv unconfigured
 drv configure
 drv verify
-drv browser
+[ "$BROWSER" = 0 ] || drv browser
 
 # ---------------------------------------------------------------- restart
 systemctl restart "${UNITS[@]}"
@@ -250,21 +268,23 @@ rec coldstart.services 1 '"stop all, start all"'
 drv verify
 
 # ---------------------------------------------------------------- soak
-MAINPID="$(systemctl show -p MainPID --value monitor-v2)"
-# Known down in this topology (named, never a blanket allowance): the
-# firewall unit 127.0.0.2 has no agent, and the gateway's SNMP jobs (uptime,
-# CPU and memory, ports) poll 127.0.0.12:161 while the simulated core switch answers
-# on :1161 only.
-EXPECT_DOWN="firewall-snmp/127.0.0.2,infra-fw-ha-snmp/fw-a,infra-fw-snmp/fw-a,infra-switch-snmp/core-gw,infra-switch-resources/core-gw,infra-switch-ifmib/core-gw"
-# The soak starts right after a cold start: heap and RSS fill for about
-# four minutes (measured), so the resource baseline is taken after a 5m
-# warm-up; a shorter warm-up reports the fill as growth.
-"${BIN}/v2soak" -mode standalone -expect-down "$EXPECT_DOWN" -url "$WEB_LOCAL" -pid "$MAINPID" -data-dir "$DATA" -workspace acc \
-  -username admin -password-file "${WORK}/admin.pw" -prom-url http://127.0.0.1:19090 -config "${ETC}/config.json" \
-  -binary-version "$("${BIN}/monitor" version)" -duration "$SOAK" -require "$SOAK" -interval 5s -warmup "$SOAK_WARMUP" \
-  -out "${WORK}/soak" 2>&1 | tee "${WORK}/soak.log"
-grep -q '"verdict": *"short_run_passed"' "${WORK}/soak/report.json" || rec soak.short_run 0 "$(jstr "$(head -c 600 "${WORK}/soak/report.json")")"
-rec soak.short_run 1 "$(jstr "$(node -e 'const r=require(process.argv[1]);console.log(JSON.stringify({verdict:r.verdict,samples:r.samples??r.sample_count}))' "${WORK}/soak/report.json")")"
+if [ "$SOAK" != 0 ]; then
+  MAINPID="$(systemctl show -p MainPID --value monitor-v2)"
+  # Known down in this topology (named, never a blanket allowance): the
+  # firewall unit 127.0.0.2 has no agent, and the gateway's SNMP jobs (uptime,
+  # CPU and memory, ports) poll 127.0.0.12:161 while the simulated core switch answers
+  # on :1161 only.
+  EXPECT_DOWN="firewall-snmp/127.0.0.2,infra-fw-ha-snmp/fw-a,infra-fw-snmp/fw-a,infra-switch-snmp/core-gw,infra-switch-resources/core-gw,infra-switch-ifmib/core-gw"
+  # The soak starts right after a cold start: heap and RSS fill for about
+  # four minutes (measured), so the resource baseline is taken after a 5m
+  # warm-up; a shorter warm-up reports the fill as growth.
+  "${BIN}/v2soak" -mode standalone -expect-down "$EXPECT_DOWN" -url "$WEB_LOCAL" -pid "$MAINPID" -data-dir "$DATA" -workspace acc \
+    -username admin -password-file "${WORK}/admin.pw" -prom-url http://127.0.0.1:19090 -config "${ETC}/config.json" \
+    -binary-version "$("${BIN}/monitor" version)" -duration "$SOAK" -require "$SOAK" -interval 5s -warmup "$SOAK_WARMUP" \
+    -out "${WORK}/soak" 2>&1 | tee "${WORK}/soak.log"
+  grep -q '"verdict": *"short_run_passed"' "${WORK}/soak/report.json" || rec soak.short_run 0 "$(jstr "$(head -c 600 "${WORK}/soak/report.json")")"
+  rec soak.short_run 1 "$(jstr "$(node -e 'const r=require(process.argv[1]);console.log(JSON.stringify({verdict:r.verdict,samples:r.samples??r.sample_count}))' "${WORK}/soak/report.json")")"
+fi
 
 # ---------------------------------------------------------------- upgrade / rollback
 if [ -n "$NEXT_TGZ" ]; then
@@ -283,6 +303,7 @@ if [ -n "$NEXT_TGZ" ]; then
   grep -q "readiness=verified" "${WORK}/upgrade.log" || rec upgrade.readiness_verified 0 "$(jstr "$(tail -3 "${WORK}/upgrade.log")")"
   [ "$("${BIN}/monitor" version)" = "$NVERSION" ] || rec upgrade.version 0 "$(jstr "$("${BIN}/monitor" version)")"
   rec upgrade.real_systemd 1 "$(jstr "${VERSION} -> ${NVERSION}")"
+  dense_pings upgrade.dense_pings
   wait_ready
   after="$(curl -fsS "http://127.0.0.1:19090/api/v1/query" --data-urlencode 'query=count_over_time(probe_success{job="player-ping",workspace_id="acc"}[30m])' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).data.result;console.log(r.reduce((a,x)=>a+Number(x.value[1]),0))})')"
   [ "$after" -ge "$before" ] || rec upgrade.tsdb_preserved 0 "$(jstr "before=${before} after=${after}")"

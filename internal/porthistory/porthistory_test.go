@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 	"testing"
 	"time"
 
@@ -30,6 +31,7 @@ type site struct {
 	tables []snmp.FDBSnapshotDevice
 	arp    []collect.ARPEvidenceEntry
 	alias  map[string]string
+	next   map[string]bool // PortsToSwitches
 	pub    *topology.Published
 }
 
@@ -39,8 +41,9 @@ func (s *site) FDBTables(context.Context, string, time.Time) ([]snmp.FDBSnapshot
 func (s *site) LookupARPEvidence(context.Context, string, time.Time) ([]collect.ARPEvidenceEntry, error) {
 	return s.arp, nil
 }
-func (s *site) PortAliases(string) map[string]string   { return s.alias }
-func (s *site) Get(string) (*topology.Published, bool) { return s.pub, s.pub != nil }
+func (s *site) PortAliases(string) map[string]string              { return s.alias }
+func (s *site) PortsToSwitches(string, time.Time) map[string]bool { return maps.Clone(s.next) }
+func (s *site) Get(string) (*topology.Published, bool)            { return s.pub, s.pub != nil }
 
 type entry struct {
 	mac, port string
@@ -315,5 +318,44 @@ func TestLimits(t *testing.T) {
 	}
 	if l, _ := svc.Limits(ctx, "ws1"); len(l) != 0 {
 		t.Fatalf("%+v", l)
+	}
+}
+
+// An AP behind a switch that has no cable in the topology yet: the core port
+// the switch is on is not the AP's, not now and not from what was recorded
+// before; once the switch is read the AP is on that one's port.
+func TestAPBehindASwitchIsNotOnTheCore(t *testing.T) {
+	s, h := newSite(t)
+	s.pub.Edges = s.pub.Edges[:1] // office is not linked
+	now := time.Now().UTC().Truncate(time.Second)
+	s.see(now.Add(-2*time.Minute), map[string][]entry{"core": {{pc, "core-4", 1}}})
+	tick(t, h, now.Add(-2*time.Minute))
+	at := func(ticked time.Time) string {
+		t.Helper()
+		tick(t, h, ticked)
+		for port, list := range h.Here(ctx, "ws1") {
+			for _, x := range list {
+				if x.MAC == pc {
+					return port
+				}
+			}
+		}
+		last, err := h.Last(ctx, "ws1", []string{pc}, now.Add(-time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return last[pc].PortID
+	}
+	if got := at(now.Add(-2 * time.Minute)); got != "core-4" {
+		t.Fatalf("nothing says a switch is there: %q", got)
+	}
+	s.next = map[string]bool{"core-4": true}
+	s.see(now.Add(-time.Minute), map[string][]entry{"core": {{pc, "core-4", 1}}})
+	if got := at(now.Add(-time.Minute)); got != "" {
+		t.Fatalf("on the core port of a switch: %q", got)
+	}
+	s.see(now, map[string][]entry{"core": {{pc, "core-4", 1}}, "office": {{pc, "office-1", 1}}})
+	if got := at(now); got != "office-1" {
+		t.Fatalf("on %q", got)
 	}
 }

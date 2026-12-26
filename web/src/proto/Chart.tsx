@@ -70,6 +70,7 @@ export function Chart({
   missingAt,
   tooltip = compact,
   bands,
+  legendList,
 }: {
   t: number[];
   series: ChartSeries[];
@@ -102,15 +103,18 @@ export function Chart({
   yMax?: number;
   // Reference lines (the product's latency levels), dashed.
   thresholds?: { value: number; color: string }[];
-  // Per time index: real loss (a red tick on the time axis) and missing
+  // Per time index: real loss (a red tick on the time axis, taller the more
+  // was lost, 0 to 1) and missing
   // samples (a grey band). Missing is never drawn as loss.
-  lossAt?: boolean[];
+  lossAt?: number[];
   missingAt?: boolean[];
   // The values under the cursor in a tooltip (a large chart has them in its
   // legend).
   tooltip?: boolean;
   // Periods to point out, shaded.
   bands?: [number, number][];
+  // The legend gives every series a place of its own (several long names).
+  legendList?: boolean;
 }) {
   const { t: tr, i18n } = useTranslation();
   const time = useTime();
@@ -164,11 +168,14 @@ export function Chart({
           ticks: { stroke: INK.grid },
           font: `${Math.round(11 * k)}px system-ui`,
           size: Math.round(50 * k),
-          // Labels are HH:MM: keep ticks a label-width apart at any scale so
-          // they never overlap or repeat the same minute.
+          // Ticks stand a label-width apart at any scale; less than a minute
+          // apart they say the seconds, so no two read the same.
           space: Math.round(64 * k),
           show: !compact,
-          values: (_u, splits) => splits.map((v) => new Date(v * 1000).toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit", hour12: false })),
+          values: (_u, splits) => {
+            const second = splits.some((v) => v % 60 !== 0) ? ("2-digit" as const) : undefined;
+            return splits.map((v) => new Date(v * 1000).toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit", second, hour12: false }));
+          },
         },
         compact && yAxis
           ? {
@@ -274,7 +281,7 @@ export function Chart({
     const u = new uPlot(opts, [t, ...series.map((s) => s.values)] as uPlot.AlignedData, el);
     plot.current = u;
     // A narrow chart whose legend has more than fits on one line gets two.
-    const long = series.some((s) => s.smoke) || series.length > 2;
+    const long = !legendList && (series.some((s) => s.smoke) || series.length > 2);
     const lines = () => el.toggleAttribute("data-two-lines", long && el.clientWidth < NARROW * k);
     lines();
     const ro = new ResizeObserver(() => {
@@ -297,7 +304,7 @@ export function Chart({
   }, [t, series, yMax, lossAt, missingAt, bands]);
 
   return (
-    <div className="relative min-w-0" data-testid={testId} data-failed={failed ? "true" : "false"}>
+    <div className="relative min-w-0" data-testid={testId} data-failed={failed ? "true" : "false"} data-legend={legendList ? "list" : undefined}>
       <div ref={box} className="min-w-0" style={{ minHeight: height }} />
       {tooltip ? <div ref={tip} className="pointer-events-none absolute top-0 z-10 hidden whitespace-nowrap rounded border border-bg-3 bg-bg-2 px-1.5 py-1 text-left font-normal leading-tight text-slate-200 shadow" style={{ fontSize: Math.round((axisFont ?? 12) * k) }} data-testid={testId ? `tooltip-${testId}` : undefined} /> : null}
       {failed ? (
@@ -363,7 +370,7 @@ function escapeHtml(x: string): string {
 // drawn over the plot (canvas pixels).
 function drawMarks(
   u: uPlot,
-  m: { thresholds?: { value: number; color: string }[]; lossAt?: boolean[]; missingAt?: boolean[]; bands?: [number, number][] },
+  m: { thresholds?: { value: number; color: string }[]; lossAt?: number[]; missingAt?: boolean[]; bands?: [number, number][] },
   yMax: number | undefined,
   series: ChartSeries[],
   k: number,
@@ -403,9 +410,11 @@ function drawMarks(
       ctx.fillStyle = "rgba(140,140,140,0.35)";
       ctx.fillRect(x - half, top, half * 2, height);
     }
-    if (m.lossAt?.[i]) {
+    const lost = m.lossAt?.[i];
+    if (lost) {
+      const tall = Math.max(2 * dpr, Math.round(band * (0.4 + 0.6 * Math.min(1, lost))));
       ctx.fillStyle = STATE.critical;
-      ctx.fillRect(x - Math.max(dpr, half * 0.8), top + height - band, Math.max(2 * dpr, half * 1.6), band);
+      ctx.fillRect(x - Math.max(dpr, half * 0.8), top + height - tall, Math.max(2 * dpr, half * 1.6), tall);
     }
   }
   // One lost probe of thirty is a bar of nothing: every loss is seen.

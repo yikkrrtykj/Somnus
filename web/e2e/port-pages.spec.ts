@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { counted, interruptions, portSeries, shortNames, shortPort, stayAt, troubles, type Stay } from "../src/live/ports";
-import { smoke, smokeStep, type HistorySeries } from "../src/live/history";
+import { flatten, outages, smoke, smokeStep, type HistorySeries } from "../src/live/history";
 import { FW, mockPorts, OB, PC_PORT } from "./port-mocks";
 import { PASSWORD } from "./server";
 
@@ -36,6 +36,21 @@ test("port history: one bad period, with its packets and the interruption", () =
   expect(shortNames("OB-01 GigabitEthernet1/0/12")).toBe("OB-01 Gi1/0/12");
 });
 
+test("port history: nothing is counted without a link, and nothing is lost over it", () => {
+  const s = portSeries({
+    start: at(0),
+    end: at(150),
+    step_seconds: 30,
+    series: [
+      { name: "in", points: line([1e6, null, null, null, null, 2e6]) },
+      { name: "in_errors", points: line([3, null, null, null, 5, 5]) },
+      { name: "status", points: line([1, 2, 2, null, 2, 1]) },
+    ],
+  });
+  expect(s.in).toEqual([1e6, 0, 0, null, 0, 2e6]);
+  expect(s.inErrors).toEqual([null, 0, 0, null, 2, 0]);
+});
+
 const probes = (rtt: (number | null)[], every = 2): HistorySeries => ({
   key: "k", name: "n", job: "j", group: "g",
   segments: [{ generation: 0, address: "a", from: at(0), to: at(rtt.length * every), mode: "raw", stats: {} as never, points: rtt.map((v, i) => ({ at: at(i * every), valid: true, ok: v !== null, rtt_ms: v })) }],
@@ -58,6 +73,16 @@ test("latency: a late answer is smoke, a slow switch moves the line, every loss 
   // Few probes to a step: every probe itself, without smoke.
   const short = smoke(probes([2, 130, 3]), [t0, t0 + 300]);
   expect(short).toMatchObject({ step: 0, mid: [2, 130, 3], hi: [] });
+  // Dense pings: a lost one of ten is a low bar that is gone ten seconds on.
+  const dense = probes(Array(12).fill(2));
+  dense.segments[0]?.points?.forEach((p, i) => (p.loss = i === 3 ? 0.1 : 0));
+  const l = smoke(dense, [t0, t0 + 300]).loss;
+  // Three probes without an answer are an outage, the dense pings around its
+  // ends or not.
+  const cut = probes([2, 2, null, null, null, 2, null, 2]);
+  cut.segments[0]?.points?.forEach((p, i) => (p.loss = [0, 0, 0.6, 1, 0.8, 0, 0.1, 0][i]));
+  expect(outages(flatten(cut))).toEqual([{ from: t0 + 4, to: t0 + 8, n: 3 }]);
+  expect(l.map((x) => Math.round((x ?? 0) * 1000))).toEqual([0, 0, 0, 25, 20, 20, 20, 20, 0, 0, 0, 0]);
   expect(smokeStep(3600, 2)).toBe(30);
   expect(smokeStep(900, 5)).toBe(0);
   // Nothing was read for a while: the line has a gap.

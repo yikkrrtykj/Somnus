@@ -235,6 +235,10 @@ type Config struct {
 	// which reads the communities typed on the page. The service unit sets
 	// it (MONITOR_SNMP_EXPORTER), so an upgrade needs no edit here.
 	SNMPExporter string `json:"snmp_exporter"`
+	// PingListen is the loopback address the counters of the dense pings are
+	// scraped at. The Standalone service unit sets it (MONITOR_PING_LISTEN);
+	// empty: no dense pings, loss is that of the probes.
+	PingListen string `json:"ping_listen"`
 }
 
 // Default returns the defaults used for any field the file omits.
@@ -332,6 +336,9 @@ func Load(path string, getenv func(string) string) (Config, error) {
 		if value := getenv("MONITOR_SNMP_EXPORTER"); value != "" {
 			cfg.SNMPExporter = value
 		}
+		if value := getenv("MONITOR_PING_LISTEN"); value != "" {
+			cfg.PingListen = value
+		}
 	}
 	return cfg, cfg.Validate()
 }
@@ -349,10 +356,13 @@ func (c Config) Validate() error {
 	} else if !addr.IsLoopback() && c.EffectiveDeployMode() != "standalone" {
 		problems = append(problems, "listen must be a loopback IP address in shadow mode (only Standalone serves the venue LAN)")
 	}
-	if c.SNMPExporter != "" {
-		h, p, err := net.SplitHostPort(c.SNMPExporter)
+	for _, l := range []struct{ name, addr string }{{"snmp_exporter", c.SNMPExporter}, {"ping_listen", c.PingListen}} {
+		if l.addr == "" {
+			continue
+		}
+		h, p, err := net.SplitHostPort(l.addr)
 		if addr, aerr := netip.ParseAddr(h); err != nil || p == "" || aerr != nil || !addr.IsLoopback() {
-			problems = append(problems, "snmp_exporter must be a loopback IP address and port")
+			problems = append(problems, l.name+" must be a loopback IP address and port")
 		}
 	}
 	if c.DataDir == "" || !filepath.IsAbs(c.DataDir) {

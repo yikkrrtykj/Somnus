@@ -876,6 +876,3 @@ func (r *Runtime) seal(p *Published) error {
 	p.full, p.redacted = full, red
 	return nil
 }
-
-// Overlays counts overlay-only republications.
-func (r *Runtime) Overlays() int64 { return r.overlays.Load() }

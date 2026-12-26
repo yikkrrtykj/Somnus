@@ -21,11 +21,8 @@ import (
 const (
 	// DefaultCiscoSSHPort is the standard TCP port for Cisco SSH.
 	DefaultCiscoSSHPort = 22
-	// DefaultCiscoTelnetPort is the standard TCP port for Cisco Telnet.
-	DefaultCiscoTelnetPort = 23
-
-	maxHostKeyBytes   = 2048
-	maxKbdInteractive = 4
+	maxHostKeyBytes     = 2048
+	maxKbdInteractive   = 4
 )
 
 // HostKeyProbeResult is returned by ProbeHostKey after a KEX-only SSH

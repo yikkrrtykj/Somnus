@@ -1,0 +1,64 @@
+# The ICMP jobs as V1 wrote them (tag v2.2.5, prometheus-gen-config.sh), kept
+# for tools/v2/blackbox_isolated.sh, which points the exporter at loopback.
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+
+scrape_configs:
+  - job_name: "infra-core-ping"
+    scrape_interval: 2s
+    metrics_path: /probe
+    params:
+      module: [icmp]
+    static_configs:
+      - targets:
+          - "127.0.0.1"
+        labels:
+          display_name: "core-a"
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [display_name]
+        target_label: instance
+      - source_labels: [__param_target]
+        target_label: target_ip
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+  - job_name: "infra-fw-ping"
+    scrape_interval: 2s
+    metrics_path: /probe
+    params:
+      module: [icmp]
+    static_configs:
+      - targets:
+          - "192.0.2.1"
+        labels:
+          display_name: "fw-a"
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [display_name]
+        target_label: instance
+      - source_labels: [__param_target]
+        target_label: target_ip
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+  - job_name: "infra-srv-ping"
+    scrape_interval: 2s
+    metrics_path: /probe
+    params:
+      module: [icmp]
+    static_configs:
+      - targets:
+          - "127.0.0.2"
+        labels:
+          display_name: "srv-a"
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [display_name]
+        target_label: instance
+      - source_labels: [__param_target]
+        target_label: target_ip
+      - target_label: __address__
+        replacement: blackbox-exporter:9115

@@ -1,6 +1,6 @@
 # V1 兼容矩阵
 
-证据基线为 [V1 提交](https://github.com/yikkrrtykj/monitor-autoconfig/commit/3ec8ff1d8a50851431ae84414bbbf87c247c13a7)，Tree `a80814c65f9e078888053400fd07ed1da8b7af0f`，[CI 9/9](https://github.com/yikkrrtykj/monitor-autoconfig/actions/runs/45975413107)。源码路径相对 [V1 部署目录](../../librenms+grafana/)。BS 为 `bigscreen/`，API 为 `platform_api/`，测试位于 `tests/`。专项现场范围见[遗留验收](V1-LEGACY-ACCEPTANCE.md)。表中 Issue／PR 编号均为本仓库。
+证据基线为 [V1 提交](https://github.com/yikkrrtykj/monitor-autoconfig/commit/3ec8ff1d8a50851431ae84414bbbf87c247c13a7)，Tree `a80814c65f9e078888053400fd07ed1da8b7af0f`，[CI 9/9](https://github.com/yikkrrtykj/monitor-autoconfig/actions/runs/45975413107)。源码路径相对 [V1 部署目录](https://github.com/yikkrrtykj/somnus/tree/v2.2.5/librenms%2Bgrafana)。BS 为 `bigscreen/`，API 为 `platform_api/`，测试位于 `tests/`。专项现场范围见[遗留验收](V1-LEGACY-ACCEPTANCE.md)。表中 Issue／PR 编号均为本仓库。
 
 | 功能 | V1 实现、语义与追踪 | V1 测试证据 | V2 处置 |
 | --- | --- | --- | --- |

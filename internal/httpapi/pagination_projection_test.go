@@ -101,30 +101,14 @@ func TestPaginationIsBoundedStableAndCursorsAreBound(t *testing.T) {
 		op.do("GET", "/api/v2/workspaces/demo/devices?cursor="+url.QueryEscape(bad), nil, 400)
 	}
 	// A cursor is bound to its list, filter and Workspace.
-	op.do("GET", "/api/v2/workspaces/demo/ports?cursor="+url.QueryEscape(cursor), nil, 400)
+	op.do("GET", "/api/v2/workspaces/demo/identity-reviews?cursor="+url.QueryEscape(cursor), nil, 400)
 	admin := e.login("root")
 	admin.do("GET", "/api/v2/workspaces/other/devices?cursor="+url.QueryEscape(cursor), nil, 400)
-	linkPage := op.do("GET", "/api/v2/workspaces/demo/events?limit=1", nil, 200)
-	eventCursor := meta(linkPage)["next_cursor"].(string)
-	op.do("GET", "/api/v2/workspaces/demo/events?limit=1&cursor="+url.QueryEscape(eventCursor), nil, 200)
-	op.do("GET", "/api/v2/workspaces/demo/devices?cursor="+url.QueryEscape(eventCursor), nil, 400)
 	reviews := op.do("GET", "/api/v2/workspaces/demo/identity-reviews?state=pending&limit=1", nil, 200)
 	if c, _ := meta(reviews)["next_cursor"].(string); c != "" {
 		op.do("GET", "/api/v2/workspaces/demo/identity-reviews?state=resolved&cursor="+url.QueryEscape(c), nil, 400)
 	}
 	op.do("GET", "/api/v2/workspaces/demo/identity-reviews?state=bogus", nil, 400)
-	// Port filter is part of the binding.
-	devices := list(op.do("GET", "/api/v2/workspaces/demo/devices?limit=500", nil, 200))
-	var core string
-	for _, d := range devices {
-		if d.(map[string]any)["display_name"] == "core-1" {
-			core = d.(map[string]any)["id"].(string)
-		}
-	}
-	portPage := op.do("GET", "/api/v2/workspaces/demo/ports?limit=1&device_id="+core, nil, 200)
-	portCursor := meta(portPage)["next_cursor"].(string)
-	op.do("GET", "/api/v2/workspaces/demo/ports?limit=1&device_id="+core+"&cursor="+url.QueryEscape(portCursor), nil, 200)
-	op.do("GET", "/api/v2/workspaces/demo/ports?limit=1&cursor="+url.QueryEscape(portCursor), nil, 400)
 	// Audit is paged too.
 	audit := admin.do("GET", "/api/v2/system/audit?limit=1", nil, 200)
 	if len(list(audit)) != 1 || meta(audit)["next_cursor"] == nil {
@@ -138,8 +122,8 @@ func TestPaginationIsBoundedStableAndCursorsAreBound(t *testing.T) {
 var sensitiveValues = []string{"FOCDEMO", "HSDEMO", "UBDEMO", "02:00:5e:00:00", "PGSERIAL", "1.3.6.1.4.1.9.1.2066"}
 
 // F-10: every GET route × every principal kind. Principals without
-// inventory.identity_values never receive an identity value in any field,
-// including event details; no principal ever receives review observations.
+// inventory.identity_values never receive an identity value in any field;
+// no principal ever receives review observations.
 func TestFieldProjectionAcrossAllRoutesAndRoles(t *testing.T) {
 	e := setup(t)
 	e.seedDevices("demo", 3)
@@ -156,8 +140,6 @@ func TestFieldProjectionAcrossAllRoutesAndRoles(t *testing.T) {
 		t.Fatal(err)
 	}
 	op := e.login("oper")
-	devices := list(op.do("GET", "/api/v2/workspaces/demo/devices?limit=500", nil, 200))
-	deviceID := devices[0].(map[string]any)["id"].(string)
 
 	principals := []struct {
 		name           string
@@ -171,12 +153,11 @@ func TestFieldProjectionAcrossAllRoutesAndRoles(t *testing.T) {
 		{"anonymous", &client{env: e}, false},
 	}
 	checked := 0
-	sawIdentityEvent := false
 	for _, route := range e.routes {
 		if route.Method != "GET" {
 			continue
 		}
-		path := strings.NewReplacer("{ws}", "demo", "{device}", deviceID, "{id}", "none").Replace(route.Path)
+		path := strings.NewReplacer("{ws}", "demo", "{id}", "none").Replace(route.Path)
 		for _, p := range principals {
 			status, body := p.c.raw("GET", path)
 			checked++
@@ -186,9 +167,6 @@ func TestFieldProjectionAcrossAllRoutesAndRoles(t *testing.T) {
 			}
 			if status != 200 {
 				continue
-			}
-			if strings.HasSuffix(path, "/events") && p.identityValues && strings.Contains(text, `"identity":{`) {
-				sawIdentityEvent = true
 			}
 			if p.identityValues {
 				continue
@@ -207,20 +185,12 @@ func TestFieldProjectionAcrossAllRoutesAndRoles(t *testing.T) {
 	if checked < 5*10 {
 		t.Fatalf("matrix too small: %d", checked)
 	}
-	if !sawIdentityEvent {
-		t.Fatal("positive control: operator must see the identity block of evidence-change events")
-	}
 	// Positive control: the same data is present for privileged roles.
 	_, body := principals[1].c.raw("GET", "/api/v2/workspaces/demo/devices?limit=500")
 	for _, v := range []string{"FOCDEMO", "PGSERIAL"} {
 		if !strings.Contains(string(body), v) {
 			t.Fatalf("operator must see %s", v)
 		}
-	}
-	// Viewer receives the redaction marker instead of identity values.
-	_, body = principals[2].c.raw("GET", "/api/v2/workspaces/demo/events?limit=500")
-	if !strings.Contains(string(body), `"identity_redacted":true`) {
-		t.Fatalf("viewer events must carry the redaction marker: %s", body)
 	}
 }
 
@@ -229,11 +199,11 @@ func TestHostAllowlistAndSnapshotNotReady(t *testing.T) {
 	viewer := e.login("viewer")
 	// A Workspace without a published snapshot returns 503, never computes.
 	admin := e.login("root")
-	status, body := admin.raw("GET", "/api/v2/workspaces/other/snapshot")
+	status, body := admin.raw("GET", "/api/v2/workspaces/other/projections/bigscreen")
 	if status != http.StatusServiceUnavailable || !strings.Contains(string(body), "unavailable") {
 		t.Fatalf("unpublished snapshot: %d %s", status, body)
 	}
-	viewer.do("GET", "/api/v2/workspaces/demo/snapshot", nil, 200)
+	viewer.do("GET", "/api/v2/workspaces/demo/projections/bigscreen", nil, 200)
 
 	srv := httptest.NewServer(httpapi.New(httpapi.Deps{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		AllowedHosts: []string{"monitor.local"}}).Handler())
@@ -270,7 +240,7 @@ func TestHostAllowlistAndSnapshotNotReady(t *testing.T) {
 	}
 }
 
-// R-04: the read path of snapshot and bigscreen, broken down by component.
+// R-04: the read path of the big screen, signed in or not, by component.
 // Snapshot content comes from the hub's memory (no snapshot query, no
 // snapshot write, no new version); each request still authenticates
 // (session + principal, so revocation is immediate) and checks the
@@ -280,7 +250,7 @@ func TestSnapshotReadPathQueriesAndWritesByComponent(t *testing.T) {
 	e := setup(t)
 	viewer := e.login("viewer")
 	tv := &client{env: e}
-	viewer.do("GET", "/api/v2/workspaces/demo/snapshot", nil, 200) // first touch settles session activity
+	viewer.do("GET", "/api/v2/workspaces/demo/projections/bigscreen", nil, 200) // first touch settles session activity
 
 	auditRows := func() (n int) {
 		e.store.Reader().QueryRow(`SELECT count(*) FROM audit_log`).Scan(&n)
@@ -294,7 +264,7 @@ func TestSnapshotReadPathQueriesAndWritesByComponent(t *testing.T) {
 	audit0, snaps0 := auditRows(), snapshotRows()
 	const n = 50
 	for i := 0; i < n; i++ {
-		viewer.do("GET", "/api/v2/workspaces/demo/snapshot", nil, 200)
+		viewer.do("GET", "/api/v2/workspaces/demo/projections/bigscreen", nil, 200)
 		tv.do("GET", "/api/v2/workspaces/demo/projections/bigscreen", nil, 200)
 	}
 	after := e.store.OpCounts()
@@ -306,7 +276,7 @@ func TestSnapshotReadPathQueriesAndWritesByComponent(t *testing.T) {
 		"workspace.read": delta("workspace.read"), "write_tx": writesAfter - writesBefore,
 		"audit_rows": int64(auditRows() - audit0), "snapshot_rows": int64(snapshotRows() - snaps0),
 	}
-	t.Logf("%d snapshot + %d bigscreen GETs: %v", n, n, report)
+	t.Logf("%d signed-in + %d open bigscreen GETs: %v", n, n, report)
 	if report["snapshot.compute_read"] != 0 || report["snapshot.persist_write"] != 0 || report["snapshot_rows"] != 0 {
 		t.Fatalf("GET must not compute or persist snapshots: %v", report)
 	}

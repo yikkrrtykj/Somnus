@@ -54,10 +54,6 @@ commands:
   backup-create    write an authenticated, verified SQLite backup
   backup-verify    verify a backup directory
   backup-restore   restore a backup to a new database path
-  archive-create   archive one non-active Workspace (-workspace)
-  archive-list     list the archives of a Workspace (-workspace)
-  archive-verify   verify a registered archive (-id)
-  archive-restore-drill  restore an archive into a new isolated database (-id -target)
   recovery-status  show recovery operations without a finished record
   version          print the version`
 
@@ -99,9 +95,6 @@ func run(ctx context.Context, command string, args []string, stdin io.Reader, st
 	targetPort := fs.String("target-port", "", "candidate port id")
 	requestKey := fs.String("request-key", "", "idempotency key (8-128 characters)")
 	actor := fs.String("actor", "", "username the decision is made as")
-	promDataDir := fs.String("prom-data-dir", "", "archive-create: Standalone Prometheus data directory containing TSDB snapshots")
-	requireComplete := fs.Bool("require-complete", false, "archive-create: fail unless Standalone TSDB snapshot can be included")
-	promBin := fs.String("prom-bin", "", "archive-restore-drill: optional prometheus binary path to verify restored TSDB queries")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -260,12 +253,6 @@ func run(ctx context.Context, command string, args []string, stdin io.Reader, st
 		}
 		fmt.Fprintln(stdout, id)
 		return nil
-	case "archive-create", "archive-verify", "archive-restore-drill", "archive-list":
-		return archiveCommand(ctx, a, command, *wsID, *reviewID, *target, archiveCmdOpts{
-			PromDataDir:     *promDataDir,
-			RequireComplete: *requireComplete,
-			PromBin:         *promBin,
-		}, stdout)
 	case "backup-create":
 		manifest, path, err := a.Store.Backup(ctx, cfg.BackupDir(), a.Keys, time.Now())
 		outcome := "success"
@@ -303,12 +290,6 @@ var commandModes = map[string]app.Mode{
 	"workspace-create": app.ModeOnline,
 	"load-fixture":     app.ModeOnline,
 	"backup-create":    app.ModeOnline,
-	// Workspace archives (E4) run alongside a server; the restore drill
-	// writes only a new isolated database.
-	"archive-create":        app.ModeOnline,
-	"archive-verify":        app.ModeOnline,
-	"archive-restore-drill": app.ModeOnline,
-	"archive-list":          app.ModeOnline,
 	// Recovery commands do not open the active database at all (R-07);
 	// they are listed only so that the command is known.
 	"schema-check":    0,

@@ -341,6 +341,8 @@ type Session struct {
 	took, spare time.Duration
 	// sizes is how many rows each walked subtree had last time (Memo).
 	sizes map[string]int
+	// mem is the memory of this agent; nil: nothing is remembered.
+	mem *remembered
 }
 
 const (

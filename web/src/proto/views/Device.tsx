@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorText } from "@/components/ErrorText";
 import { ACCENT, DOWN, UP } from "@/lib/palette";
+import { inLanguage, languageAsked } from "@/lib/screen";
 import { useSignedIn } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { useAlertHistory, type AlertCategory } from "@/live/alerts";
@@ -120,7 +121,7 @@ export function DeviceView({ ws }: { ws?: string }) {
 }
 
 function openPort(id: string) {
-  window.location.hash = portHref(id).slice(1);
+  window.location.hash = inLanguage(portHref(id), languageAsked(window.location));
 }
 
 function Trend({ title, value, children, testId }: { title: string; value: string; children: ReactNode; testId: string }) {

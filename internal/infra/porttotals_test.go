@@ -2,6 +2,7 @@ package infra
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,7 +39,10 @@ func TestLimitedPortsAreReadBeyondTheBudget(t *testing.T) {
 // fakeCounters answers with the readings of one time.
 type fakeCounters map[time.Time][]prom.RawSeries
 
-func (f fakeCounters) QueryRawSamples(_ context.Context, _ string, at time.Time) ([]prom.RawSeries, error) {
+func (f fakeCounters) QueryRawSamples(_ context.Context, q string, at time.Time) ([]prom.RawSeries, error) {
+	if !strings.HasPrefix(q, "last_over_time(") {
+		return f[time.Time{}], nil // the samples of the period
+	}
 	return f[at], nil
 }
 
@@ -58,6 +62,34 @@ func TestPortTotals(t *testing.T) {
 	add(to, "10", "ifInErrors", 7)
 	got, err := PortTotals(context.Background(), f, "10.0.0.24", from, to)
 	if err != nil || len(got) != 3 || *got[8].Errors != 1200 || got[8].Discards != nil || *got[9].Errors != 7 || got[10].Errors != nil {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// A port without a link is not read; what it counted before is not lost.
+func TestPortTotalsOfPortsWithoutALink(t *testing.T) {
+	to := time.Date(2026, 12, 24, 13, 0, 0, 0, time.UTC)
+	from := to.Add(-time.Hour)
+	f := fakeCounters{}
+	add := func(at time.Time, index, metric string, v ...float64) {
+		s := prom.RawSeries{Labels: map[string]string{"__name__": metric, "ifIndex": index, "target_ip": "10.0.0.24"}}
+		for i, x := range v {
+			s.Samples = append(s.Samples, prom.Sample{T: float64(from.Unix() + int64(30*i)), V: x})
+		}
+		f[at] = append(f[at], s)
+	}
+	for _, i := range []string{"1", "2", "3"} {
+		add(from, i, "ifOperStatus", 2)
+		add(to, i, "ifOperStatus", 2)
+	}
+	add(from, "1", "ifInErrors", 40) // had a link before the period, and in it
+	add(to, "1", "ifInErrors", 90)
+	add(to, "2", "ifInErrors", 77) // its first link for hours
+	add(time.Time{}, "2", "ifInErrors", 70, 71, 77)
+	add(to, "4", "ifOperStatus", 1) // a switch not read before
+	add(to, "4", "ifInErrors", 5)
+	got, err := PortTotals(context.Background(), f, "10.0.0.24", from, to)
+	if err != nil || len(got) != 4 || *got[1].Errors != 50 || *got[2].Errors != 7 || *got[3].Errors != 0 || *got[3].Discards != 0 || got[4].Errors != nil {
 		t.Fatalf("%+v %v", got, err)
 	}
 }

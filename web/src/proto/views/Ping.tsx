@@ -194,8 +194,12 @@ function TableRow({ p, g, hist, range, selected, onToggle, disabled, own, onEdit
   );
 }
 
-function Compare({ ws, targets }: { ws?: string; targets: PingResult[] }) {
+// What a target is, beside its name: a line's gateway and its outside address
+// carry the name of the line both.
+function Compare({ ws, targets, gOf, ownOf }: { ws?: string; targets: PingResult[]; gOf: (p: PingResult) => string; ownOf: (p: PingResult) => CustomRow | undefined }) {
   const { t } = useTranslation();
+  const kind = (p: PingResult) => t(`proto.ping.group.${label(gOf(p))}` as "proto.ping.group.Core");
+  const told = (p: PingResult) => `${bare(p.name)} ${kind(p)} ${addressOf(p, ownOf(p))}`;
   const time = useTime();
   const keys = targets.map((p) => p.key);
   const hist = useHistory(ws, keys, time.from, time.to, time.range.mode === "live");
@@ -215,7 +219,7 @@ function Compare({ ws, targets }: { ws?: string; targets: PingResult[] }) {
       className="sticky bottom-0 z-20 max-h-[55vh] overflow-y-auto border-sky-400/60 bg-bg-1 shadow-[0_-8px_24px_rgba(0,0,0,0.5)]"
       title={
         <>
-          {targets.length === 1 ? bare(targets[0]?.name ?? "") : t("proto.ping.compare")}
+          {targets.length === 1 && targets[0] ? told(targets[0]) : t("proto.ping.compare")}
           <span className="ml-2 text-xs font-normal text-slate-400" data-testid="ping-compare-count">
             {targets.length < MAX_COMPARE ? t("proto.ping.pickMore", { n: MAX_COMPARE - targets.length }) : t("proto.ping.pickFull", { n: MAX_COMPARE })}
           </span>
@@ -242,7 +246,7 @@ function Compare({ ws, targets }: { ws?: string; targets: PingResult[] }) {
           <div className="grid grid-cols-1 gap-2 xl:grid-cols-2">
             <div className="min-w-0">
               <h3 className="mb-1 text-xs text-slate-400">{t("proto.ping.rttTrend")}</h3>
-              <Chart testId="ping-compare-rtt" t={tt} range={window} unit="ms" height={150} series={drawn.map(({ p, s }, i) => ({ label: p.name, color: SERIES[i] ?? INK.quiet, values: on(s, s.mid), smoke: spread(s) }))} />
+              <Chart testId="ping-compare-rtt" t={tt} range={window} unit="ms" height={150} legendList series={drawn.map(({ p, s }, i) => ({ label: told(p), color: SERIES[i] ?? INK.quiet, values: on(s, s.mid), smoke: spread(s) }))} />
             </div>
             <div className="min-w-0">
               <h3 className="mb-1 text-xs text-slate-400">{t("proto.ping.lossPulses")}</h3>
@@ -252,15 +256,18 @@ function Compare({ ws, targets }: { ws?: string; targets: PingResult[] }) {
                 range={window}
                 unit="ratio"
                 height={150}
-                series={drawn.map(({ p, s }, i) => ({ label: `${p.name} ${t("proto.ping.loss")}`, color: SERIES[i] ?? INK.quiet, values: on(s, s.loss), bars: true }))}
+                legendList
+                series={drawn.map(({ p, s }, i) => ({ label: `${told(p)} ${t("proto.ping.loss")}`, color: SERIES[i] ?? INK.quiet, values: on(s, s.loss), bars: true }))}
               />
             </div>
           </div>
           <div className="relative mt-2 overflow-x-auto">
-            <table className="w-full min-w-[560px] text-xs tabular-nums" data-testid="ping-stats">
+            <table className="w-full min-w-[720px] text-xs tabular-nums [&_td]:pr-3 [&_th]:pr-3" data-testid="ping-stats">
               <thead className="text-slate-400">
                 <tr>
                   <th className="py-1 text-left font-normal">{t("proto.ping.target")}</th>
+                  <th className="text-left font-normal">{t("proto.ping.groupCol")}</th>
+                  <th className="text-left font-normal">{t("proto.ping.address")}</th>
                   <th className="text-right font-normal">{t("proto.ping.avg")}</th>
                   <th className="text-right font-normal">{t("proto.ping.p95")}</th>
                   <th className="text-right font-normal">{t("proto.ping.max")}</th>
@@ -276,8 +283,10 @@ function Compare({ ws, targets }: { ws?: string; targets: PingResult[] }) {
                     <tr key={p.key} className="border-t border-bg-3">
                       <td className="py-1">
                         <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: SERIES[i] }} aria-hidden />
-                        {p.name}
+                        {bare(p.name)}
                       </td>
+                      <td className="text-slate-400">{kind(p)}</td>
+                      <td className="text-slate-400">{addressOf(p, ownOf(p))}</td>
                       <td className="text-right">{fmtMs(st.avg)}</td>
                       <td className="text-right">{fmtMs(st.p95)}</td>
                       <td className="text-right">{fmtMs(st.max)}</td>
@@ -515,7 +524,7 @@ export function PingView({ ws, screen }: { ws?: string; screen?: boolean }) {
           })}
         </div>
       )}
-      {!screen && selected.length ? <Compare ws={ws} targets={selected.map((k) => targets.find((p) => p.key === k)).filter((p): p is PingResult => !!p)} /> : null}
+      {!screen && selected.length ? <Compare ws={ws} gOf={gOf} ownOf={ownOf} targets={selected.map((k) => targets.find((p) => p.key === k)).filter((p): p is PingResult => !!p)} /> : null}
     </div>
   );
 }

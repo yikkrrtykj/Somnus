@@ -1,8 +1,6 @@
 package httpapi
 
 import (
-	"encoding/json"
-
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
 )
@@ -44,29 +42,6 @@ func (p projector) devices(list []inventory.DeviceView) []inventory.DeviceView {
 	out := make([]inventory.DeviceView, len(list))
 	for i, d := range list {
 		out[i] = p.device(d)
-	}
-	return out
-}
-
-func (p projector) events(list []inventory.EventView) []inventory.EventView {
-	out := make([]inventory.EventView, len(list))
-	for i, ev := range list {
-		out[i] = ev
-		if p.identityValues || len(ev.Detail) == 0 {
-			continue
-		}
-		var detail map[string]any
-		if err := json.Unmarshal(ev.Detail, &detail); err != nil {
-			// Not an object: nothing identity-bearing may pass unchecked.
-			out[i].Detail = json.RawMessage(`{"redacted":true}`)
-			continue
-		}
-		if _, has := detail[inventory.IdentityDetailKey]; has {
-			delete(detail, inventory.IdentityDetailKey)
-			detail["identity_redacted"] = true
-			raw, _ := json.Marshal(detail)
-			out[i].Detail = raw
-		}
 	}
 	return out
 }

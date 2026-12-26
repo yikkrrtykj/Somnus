@@ -1,6 +1,7 @@
 package infra
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -57,25 +58,36 @@ func vlanItems(vs []VLAN) []bcItem {
 }
 
 // BCQueries returns the bounded requests of one domain: counters and
-// status matched by ifName, the same matched by ifDescr where ifName is
-// empty (V1), the scrape up of the targets, and sysUpTime for boot-epoch
-// continuity evidence.
-func BCQueries(domain string, items []bcItem) []Query {
+// status, the scrape up of the targets, and sysUpTime for boot-epoch
+// continuity evidence. A tunnel is matched by ifName, or by ifDescr where
+// ifName is empty (V1). The series of a switch have no names, only the
+// ifIndex, which the binding of a VLAN gives.
+func BCQueries(domain string, items []bcItem, bind Bindings) []Query {
 	if len(items) == 0 {
 		return nil
 	}
 	j := bcJobs[domain]
-	var targets, names []string
+	var targets, names, indexes []string
 	for _, it := range items {
 		targets = append(targets, it.Target)
 		names = append(names, it.Names...)
+		for i := range segmentIndexes(bind.Get(it.ID)) {
+			indexes = append(indexes, strconv.Itoa(i))
+		}
+	}
+	by := [][][3]string{
+		{inSet("ifName", names, true)},
+		{equal("ifName", ""), inSet("ifDescr", names, true)},
+	}
+	if domain == DomainBusinessVLAN {
+		sort.Strings(indexes)
+		if by = nil; len(indexes) > 0 {
+			by = [][][3]string{{inSet("ifIndex", slices.Compact(indexes), false)}}
+		}
 	}
 	window := TrendWindow + time.Minute
 	var out []Query
-	for _, extra := range [][][3]string{
-		{inSet("ifName", names, true)},
-		{equal("ifName", ""), inSet("ifDescr", names, true)},
-	} {
+	for _, extra := range by {
 		m := append([][3]string{inSet(j.label, targets, false)}, extra...)
 		if sel, err := selector(bcMetrics, j.job, m, window); err == nil {
 			out = append(out, Query{Domain: domain, PromQL: sel})
@@ -218,7 +230,7 @@ func ComputeBC(domain string, items []bcItem, series []Series, fetchErr string, 
 			}
 			if s.Labels["__name__"] == "up" {
 				up = append(up, s)
-			} else if matchesName(s, it.Names) {
+			} else if domain == DomainBusinessVLAN || matchesName(s, it.Names) {
 				k := s.Labels["__name__"] + "|" + s.Labels["ifIndex"]
 				ports[k] = append(ports[k], s)
 			}
@@ -255,6 +267,14 @@ func ComputeBC(domain string, items []bcItem, series []Series, fetchErr string, 
 		}
 		card.RX = ComputeDirection(in, ev, rules, end, now)
 		card.TX = ComputeDirection(out, ev, rules, end, now)
+		if o, ok := latest(oper); ok && o.V != 1 && domain == DomainBusinessVLAN {
+			// The counters of a port that is down are not read.
+			for _, d := range []*Direction{&card.RX, &card.TX} {
+				if d.BPS == nil {
+					d.Reason = "interface_not_active"
+				}
+			}
+		}
 		switch {
 		case card.RX.Validity == "valid" && card.TX.Validity == "valid":
 			card.TrafficValidity = "valid"

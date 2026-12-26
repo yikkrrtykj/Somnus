@@ -143,7 +143,7 @@ export function startServer(): { procs: ChildProcess[]; dir: string; hostKey: st
   }
   const keyFile = join(dir, "cisco-hostkey.pub");
   const ciscoProc = spawn(cisco, ["-telnet", `127.0.0.1:${TELNET_PORT}`, "-ssh", `127.0.0.1:${SSH_PORT}`, "-hostkey-out", keyFile,
-    "-fixtures", join(repo, "librenms+grafana/tests/fixtures")], { cwd: repo, stdio: ["ignore", "pipe", "inherit"] });
+    "-fixtures", join(repo, "fixtures/v2/cisco")], { cwd: repo, stdio: ["ignore", "pipe", "inherit"] });
   const snmpProc = spawn(fakesnmp, ["-community", community, "-stack", `127.0.0.2:${SNMP_PORT}`, "-access", `127.0.0.3:${SNMP_PORT}`, "-fixtures", join(repo, "fixtures/v2/b1-snmp")], {
     cwd: repo,
     stdio: ["ignore", "pipe", "inherit"],

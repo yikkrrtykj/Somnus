@@ -343,6 +343,26 @@ type MetaUpdate struct {
 	Metadata           map[string]string `json:"metadata,omitempty"`
 }
 
+// checkMeta checks a description and metadata, and encodes the metadata
+// (nil without any).
+func checkMeta(description string, metadata map[string]string) ([]byte, error) {
+	if len(description) > 1024 {
+		return nil, apperr.New(apperr.CodeBadRequest, "description must be at most 1024 bytes")
+	}
+	if metadata == nil {
+		return nil, nil
+	}
+	if len(metadata) > 32 {
+		return nil, apperr.New(apperr.CodeBadRequest, "at most 32 metadata keys")
+	}
+	for k, v := range metadata {
+		if k == "" || len(k) > 64 || len(v) > 256 {
+			return nil, apperr.New(apperr.CodeBadRequest, "metadata keys are 1-64 bytes and values at most 256 bytes")
+		}
+	}
+	return json.Marshal(metadata)
+}
+
 // UpdateMeta applies a MetaUpdate in one write transaction. Deleted
 // Workspaces cannot be edited.
 func (s *Service) UpdateMeta(ctx context.Context, g Guard, ws string, req MetaUpdate, now time.Time) (Lifecycle, error) {
@@ -353,23 +373,16 @@ func (s *Service) UpdateMeta(ctx context.Context, g Guard, ws string, req MetaUp
 		}
 		req.Name = &n
 	}
-	if req.Description != nil && len(*req.Description) > 1024 {
-		return Lifecycle{}, apperr.New(apperr.CodeBadRequest, "description must be at most 1024 bytes")
+	var desc string
+	if req.Description != nil {
+		desc = *req.Description
 	}
-	var meta []byte
-	if req.Metadata != nil {
-		if len(req.Metadata) > 32 {
-			return Lifecycle{}, apperr.New(apperr.CodeBadRequest, "at most 32 metadata keys")
-		}
-		for k, v := range req.Metadata {
-			if k == "" || len(k) > 64 || len(v) > 256 {
-				return Lifecycle{}, apperr.New(apperr.CodeBadRequest, "metadata keys are 1-64 bytes and values at most 256 bytes")
-			}
-		}
-		meta, _ = json.Marshal(req.Metadata)
+	meta, err := checkMeta(desc, req.Metadata)
+	if err != nil {
+		return Lifecycle{}, err
 	}
 	var out Lifecycle
-	err := s.store.Write(ctx, func(tx *sql.Tx) error {
+	err = s.store.Write(ctx, func(tx *sql.Tx) error {
 		if err := g.Authorize(ctx, tx, ws); err != nil {
 			return err
 		}
@@ -419,102 +432,6 @@ func (s *Service) UpdateMeta(ctx context.Context, g Guard, ws string, req MetaUp
 	return out, err
 }
 
-// DeleteEligibility reports whether a Workspace's data could be cleaned
-// up with a full archive at hand: a fresh, verified, restore-drilled
-// COMPLETE archive of the current generation. It is information for the
-// Admin: a delete confirmed with the event's name purges the data either
-// way (Purge); the ID is never reused.
-type DeleteEligibility struct {
-	State               string   `json:"state"`
-	Eligible            bool     `json:"cleanup_eligible"`
-	Blockers            []string `json:"blockers"`
-	OpenWindows         int      `json:"open_windows"`
-	HistoryRows         int      `json:"history_rows"`
-	VerifiedBackup      bool     `json:"verified_backup"`
-	Archive             string   `json:"archive,omitempty"`
-	ArchiveCompleteness string   `json:"archive_completeness,omitempty"`
-	MetricsArchived     bool     `json:"metrics_archived"`
-	PartialArchive      string   `json:"partial_archive,omitempty"`
-}
-
-// Eligibility computes the delete/cleanup eligibility of ws.
-func (s *Service) Eligibility(ctx context.Context, ws string) (DeleteEligibility, error) {
-	var e DeleteEligibility
-	now := s.nowTime()
-	maxAge := s.verifyMaxAge()
-	err := s.store.Read(ctx, func(tx *sql.Tx) error {
-		lc, err := LoadLifecycleTx(ctx, tx, ws)
-		if err != nil {
-			return err
-		}
-		e.State = lc.State
-		if err := tx.QueryRowContext(ctx, `SELECT
-			(SELECT count(*) FROM ping_target_windows WHERE workspace_id=? AND valid_to IS NULL) +
-			(SELECT count(*) FROM custom_ping_endpoint_windows WHERE workspace_id=? AND ended_at IS NULL)`, ws, ws).Scan(&e.OpenWindows); err != nil {
-			return err
-		}
-		if err := tx.QueryRowContext(ctx, `SELECT
-			(SELECT count(*) FROM devices WHERE workspace_id=?) +
-			(SELECT count(*) FROM inventory_events WHERE workspace_id=?) +
-			(SELECT count(*) FROM workspace_config WHERE workspace_id=?)`, ws, ws, ws).Scan(&e.HistoryRows); err != nil {
-			return err
-		}
-		var n int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM backups WHERE verified_at IS NOT NULL`).Scan(&n); err == nil {
-			e.VerifiedBackup = n > 0
-		}
-		e.Blockers = []string{}
-		if lc.State == StateActive {
-			e.Blockers = append(e.Blockers, "workspace_active")
-		}
-		if e.OpenWindows > 0 {
-			e.Blockers = append(e.Blockers, "open_authorization_windows")
-		}
-		if e.HistoryRows > 0 {
-			var id, path, manifestSHA256, verifiedAt, completeness string
-			var metricsIncluded int
-			err := tx.QueryRowContext(ctx, `SELECT id, path, manifest_sha256, verified_at, completeness, metrics_included
-				FROM workspace_archives
-				WHERE workspace_id=? AND lifecycle_generation=?
-					AND lifecycle_state<>'active' AND verified_at IS NOT NULL
-					AND drill_outcome='passed' AND created_at>=?
-				ORDER BY (completeness='complete' AND metrics_included=1) DESC, created_at DESC
-				LIMIT 1`, ws, lc.Generation, lc.UpdatedAt).Scan(&id, &path, &manifestSHA256, &verifiedAt, &completeness, &metricsIncluded)
-			switch {
-			case errors.Is(err, sql.ErrNoRows):
-				e.Blockers = append(e.Blockers, "archive_missing")
-			case err != nil:
-				return err
-			default:
-				isComplete := completeness == "complete" && metricsIncluded == 1
-				if isComplete {
-					e.ArchiveCompleteness = "complete"
-				} else {
-					e.ArchiveCompleteness = "partial"
-					e.PartialArchive = id
-				}
-				vt, perr := timefmt.Parse(verifiedAt)
-				if perr != nil || now.Sub(vt) > maxAge {
-					e.Blockers = append(e.Blockers, "archive_verification_expired")
-					if !isComplete {
-						e.Blockers = append(e.Blockers, "archive_metrics_missing")
-					}
-					break
-				}
-				if blocker := inspectArchiveDisk(path, manifestSHA256, completeness == "complete", metricsIncluded == 1); blocker != "" {
-					e.Blockers = append(e.Blockers, blocker)
-					break
-				}
-				e.Archive = id
-				e.MetricsArchived = true
-			}
-		}
-		e.Eligible = len(e.Blockers) == 0
-		return nil
-	})
-	return e, err
-}
-
 // CreateRequest creates a Workspace through the API.
 type CreateRequest struct {
 	ID          string
@@ -546,24 +463,16 @@ func (s *Service) CreateDisabled(ctx context.Context, g Guard, req CreateRequest
 	if req.Source == "" {
 		req.Source = "api"
 	}
-	if len(req.Description) > 1024 {
-		return Workspace{}, apperr.New(apperr.CodeBadRequest, "description must be at most 1024 bytes")
+	meta, err := checkMeta(req.Description, req.Metadata)
+	if err != nil {
+		return Workspace{}, err
 	}
-	meta := []byte("{}")
-	if req.Metadata != nil {
-		if len(req.Metadata) > 32 {
-			return Workspace{}, apperr.New(apperr.CodeBadRequest, "at most 32 metadata keys")
-		}
-		for k, v := range req.Metadata {
-			if k == "" || len(k) > 64 || len(v) > 256 {
-				return Workspace{}, apperr.New(apperr.CodeBadRequest, "metadata keys are 1-64 bytes and values at most 256 bytes")
-			}
-		}
-		meta, _ = json.Marshal(req.Metadata)
+	if req.Metadata == nil {
+		meta = []byte("{}")
 	}
 	s.hooks.mu.Lock()
 	defer s.hooks.mu.Unlock()
-	err := s.store.Write(ctx, func(tx *sql.Tx) error {
+	err = s.store.Write(ctx, func(tx *sql.Tx) error {
 		if err := g.Authorize(ctx, tx, ""); err != nil {
 			return err
 		}

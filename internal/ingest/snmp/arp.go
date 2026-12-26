@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -27,6 +28,15 @@ func (c Collector) arp(ctx context.Context, s *Session, r *Report) {
 		maxRows = DefaultMaxARPRows
 	}
 	physTable := !held(c.Memo.noPhysicalARP, r.SystemAt, memoHold)
+	if svis := c.Memo.svisOf(c.ARPVLANs); len(svis) > 0 {
+		t := c.arpOf(ctx, s, maxRows, physTable, svis)
+		if entries, bad, _, _ := c.parseARPTbl(t, physTable, r); len(entries) > 0 || t.err != nil {
+			r.ARP, r.ARPInterfaces = entries, svis
+			finish(r, CapARP, t.meta(), len(r.ARP), bad)
+			return
+		}
+		r.ARPInvalid = 0
+	}
 	t := columns{status: SectionEmpty}
 	if physTable {
 		t = walkColumnRows(ctx, s, maxRows, oidIPNetToPhysicalPhysAddress, oidIPNetToPhysicalType)
@@ -50,6 +60,55 @@ func (c Collector) arp(ctx context.Context, s *Session, r *Report) {
 	}
 	r.ARP = entries
 	finish(r, CapARP, t.meta(), len(r.ARP), bad)
+}
+
+// arpOf reads the part of the ARP table that belongs to the interfaces: the
+// index of both tables begins with the interface.
+func (c Collector) arpOf(ctx context.Context, s *Session, maxRows int, physTable bool, interfaces []int) columns {
+	cols, version := []OID{oidIPNetToMediaPhysAddress, oidIPNetToMediaType}, []uint32(nil)
+	if physTable {
+		cols, version = []OID{oidIPNetToPhysicalPhysAddress, oidIPNetToPhysicalType}, []uint32{1} // ipv4(1)
+	}
+	out := columns{cols: cols, data: make([][]Varbind, len(cols)), status: SectionEmpty}
+	for _, i := range interfaces { // in order, as each expects the rows
+		of := make([]OID, len(cols))
+		for n, col := range cols {
+			of[n] = append(append(slices.Clone(col), uint32(i)), version...)
+		}
+		t := walkColumnRows(ctx, s, maxRows, of...)
+		for n := range cols {
+			out.data[n] = append(out.data[n], t.data[n]...)
+		}
+		out.count += t.count
+		if out.status == SectionEmpty {
+			out.status = t.status
+		} else if t.status != SectionEmpty {
+			out.status = worst(out.status, t.status)
+		}
+		if out.err = t.err; t.err != nil {
+			break
+		}
+	}
+	return out
+}
+
+// vlanInterface matches the name of the interface a layer 3 switch has in a
+// VLAN: Vlan100, Vl100, Vlanif100, Vlan-interface100.
+var vlanInterface = regexp.MustCompile(`(?i)^vl(?:an)?(?:if|-interface)?(\d{1,4})$`)
+
+// svisOf are the interfaces the agent has in the VLANs, in order; nil when
+// it has none in one of them, or its interfaces were not read yet.
+func (m *Memo) svisOf(vlans []int) []int {
+	var out []int
+	for _, v := range vlans {
+		i, ok := m.svis[v]
+		if !ok {
+			return nil
+		}
+		out = append(out, i)
+	}
+	slices.Sort(out)
+	return out
 }
 
 func (c Collector) parseARPTbl(t columns, physTable bool, r *Report) (out []ARPEntry, bad int, sawIPv4, sawOther bool) {
@@ -176,8 +235,23 @@ func NewARPCache(limits ARPLimits, maxAge time.Duration) *ARPCache {
 	return c
 }
 
+// HasTable reports whether the whole ARP table of a known device is cached,
+// so that a read of some of its interfaces can bring it up to date.
+func (c *ARPCache) HasTable(ws, address string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	d := c.devs[devKey(ws, address)]
+	return d != nil && d.complete && !d.truncated && d.attr.Confirmed
+}
+
 // Update applies one read of an agent's ARP table taken at readAt.
 func (c *ARPCache) Update(ws, address string, attr FDBAttribution, readAt time.Time, entries []ARPEntry, complete bool) UpdateResult {
+	return c.UpdateInterfaces(ws, address, attr, readAt, entries, complete, nil)
+}
+
+// UpdateInterfaces applies a read of the entries of some interfaces; those
+// of the others stay as they are (HasTable). No interfaces: the whole table.
+func (c *ARPCache) UpdateInterfaces(ws, address string, attr FDBAttribution, readAt time.Time, entries []ARPEntry, complete bool, interfaces []int) UpdateResult {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	d, attr, res, ok := c.begin(ws, address, attr, readAt)
@@ -192,7 +266,14 @@ func (c *ARPCache) Update(ws, address string, attr FDBAttribution, readAt time.T
 		res.Discarded = c.clear(d)
 		c.stats.AttributionDropped += int64(res.Discarded)
 		d.truncated = false
-		d.complete = complete
+		d.complete = complete && interfaces == nil
+	case complete && attr.Confirmed && interfaces != nil:
+		for k := range d.entries {
+			if slices.Contains(interfaces, k.ifIndex) {
+				c.removeEntry(d, k)
+			}
+		}
+		replaced = false
 	case complete || !attr.Confirmed:
 		c.clear(d)
 		d.truncated = false

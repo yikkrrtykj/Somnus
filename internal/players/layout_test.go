@@ -8,7 +8,7 @@ import (
 )
 
 // The layouts and team-order rules match V1 pages.js executed by node
-// (tools/v2/gen_b3_layout_golden.js), except the Owner's V2 changes
+// (golden made at tag v2.2.5), except the Owner's V2 changes
 // (layout.go): tournament-6 has 3 players per team and every layout's
 // team order can be set. The golden stays V1's; the deltas are applied
 // here explicitly and tested in TestV2TeamOrderOnEveryLayout.

@@ -34,7 +34,7 @@ func TestParseCiscoSVIs(t *testing.T) {
 }
 
 func TestAttachPoolVLANsFromCapture(t *testing.T) {
-	raw, err := os.ReadFile("../../librenms+grafana/tests/fixtures/c3850_dhcp_pool_sanitized.txt")
+	raw, err := os.ReadFile("../../fixtures/v2/cisco/c3850_dhcp_pool_sanitized.txt")
 	if err != nil {
 		t.Fatal(err)
 	}

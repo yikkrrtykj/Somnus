@@ -22,8 +22,6 @@ import (
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect/sched"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/dhcp"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
@@ -103,8 +101,6 @@ type Deps struct {
 	SecureCookies  bool
 	Ready          func(ctx context.Context) map[string]string
 	RequestTimeout time.Duration
-	// Collection is the B1 collection runtime (nil when disabled).
-	Collection CollectionView
 	// Discovery finds switches by address range (nil when disabled).
 	Discovery DiscoveryView
 	// Infra is the B2 infrastructure runtime (nil when disabled).
@@ -119,10 +115,8 @@ type Deps struct {
 	// SSE bounds the streams.
 	Live *live.Composer
 	SSE  SSEOptions
-	// Topology is the published view; TopologyLog its change log and
-	// replay (bounded history reads).
-	Topology    TopologyView
-	TopologyLog TopologyLog
+	// Topology is the published view.
+	Topology TopologyView
 	// Config is the V2.0-C configuration transaction service.
 	Config *wsconfig.Service
 	// DHCP, IPerf and IPerfSettings are the operator diagnostics (V2.0-D
@@ -156,12 +150,6 @@ type Deps struct {
 // view only (no Prometheus, SNMP or database access on a read).
 type InfraView interface {
 	Get(ws string, identityValues bool) (infra.View, bool)
-}
-
-// CollectionView is what the API reads from the collection runtime.
-type CollectionView interface {
-	Status() collect.Status
-	Targets(ws string) []sched.TargetStatus
 }
 
 // HTTPRouteStats are the bounded per-route HTTP counters and latencies.

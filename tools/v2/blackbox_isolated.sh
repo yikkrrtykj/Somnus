@@ -1,9 +1,9 @@
 #!/bin/sh
 # Run TestRealBlackbox against a real Blackbox Exporter and Prometheus on
-# loopback only. The Prometheus configuration is produced by the V1
-# generator (librenms+grafana/prometheus-gen-config.sh, without its final
-# exec) so job names and relabelling are V1's own; only exporter addresses
-# are pointed at loopback, and one extra http_2xx job is appended.
+# loopback only. The ICMP jobs are the ones V1 wrote
+# (fixtures/v2/b1-blackbox/prometheus.yml), so job names and relabelling are
+# V1's own; only exporter addresses are pointed at loopback, and one extra
+# http_2xx job is appended.
 #
 # usage: blackbox_isolated.sh <prometheus dir> <blackbox dir> <prom.test>
 set -eu
@@ -27,7 +27,7 @@ free_port() {
 BB_PORT=$(free_port)
 PROM_PORT=$(free_port)
 
-# Blackbox modules exactly as V1 docker-compose.yml writes them.
+# Blackbox modules as V1 wrote them.
 cat > "$WORK/blackbox.yml" <<'BB'
 modules:
   icmp:
@@ -45,14 +45,9 @@ modules:
       preferred_ip_protocol: ip4
 BB
 
-sed '/^exec \/bin\/prometheus/,$d' "$ROOT/librenms+grafana/prometheus-gen-config.sh" > "$WORK/gen.sh"
-PROMETHEUS_CONFIG_FILE="$WORK/v1.yml" \
-  CORE_SWITCH_PING="core-a:127.0.0.1" FIREWALL_PING="fw-a:192.0.2.1" SERVER_PING="srv-a:127.0.0.2" \
-  PLAYER_TARGETS_FILE="$WORK/none.json" sh "$WORK/gen.sh" >/dev/null
-
-python3 -I - "$WORK/v1.yml" "$WORK/prometheus.yml" "$BB_PORT" "$PROM_PORT" <<'PY'
+python3 -I - "$ROOT/fixtures/v2/b1-blackbox/prometheus.yml" "$WORK/prometheus.yml" "$BB_PORT" <<'PY'
 import sys
-src, dst, bb, prom = sys.argv[1:]
+src, dst, bb = sys.argv[1:]
 out, job = [], None
 for line in open(src):
     s = line.strip()
@@ -62,7 +57,6 @@ for line in open(src):
         # infra-srv-ping: its exporter address is closed (exporter down).
         port = '1' if job == 'infra-srv-ping' else bb
         line = line.replace('blackbox-exporter:9115', '127.0.0.1:' + port)
-    line = line.replace('snmp-exporter:9116', '127.0.0.1:1').replace('prometheus:9090', '127.0.0.1:' + prom)
     out.append(line)
 out.append('''  - job_name: "app-http"
     scrape_interval: 2s
@@ -83,7 +77,7 @@ out.append('''  - job_name: "app-http"
 ''' % bb)
 open(dst, 'w').write(''.join(out))
 PY
-if grep -nE 'blackbox-exporter:|snmp-exporter:|prometheus:9090' "$WORK/prometheus.yml"; then
+if grep -n 'blackbox-exporter:' "$WORK/prometheus.yml"; then
   echo "non-loopback exporter left in config" >&2; exit 1
 fi
 

@@ -135,35 +135,106 @@ test("top navigation replaces the left navigation; views, language and URL state
   await ctx.close();
 });
 
-test("top bar entries: open alerts and fullscreen screens, on a laptop and a phone", async ({ browser }) => {
+test("top bar: the open alerts, on a laptop and a phone", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
   // One line of controls at every width; nothing sticks out.
   for (const width of [1920, 1440, 1280]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const id of ["top-alerts", "top-screens"]) await expect(page.getByTestId(id)).toBeVisible();
+    await expect(page.getByTestId("top-alerts")).toBeVisible();
     // The charts follow a smaller window one frame later (ResizeObserver).
     await expect(() => noOverflow(page, false)).toPass({ timeout: 5_000 });
     expect(await topBarFaults(page)).toEqual([]);
   }
-  await page.getByTestId("top-screens").click();
-  for (const kind of ["event", "infra", "ping"]) await expect(page.getByTestId(`top-screen-${kind}`)).toHaveAttribute("href", new RegExp(`^/${kind}(\\?ws=demo)?$`));
-  const [screen] = await Promise.all([ctx.waitForEvent("page"), page.getByTestId("top-screen-infra").click()]);
-  await expect(screen.getByTestId("screen-infra")).toBeVisible();
-  await screen.close();
-  await expect(page.getByTestId("top-screen-infra")).toHaveCount(0);
   await page.getByTestId("top-alerts").click();
   await expect(page.getByTestId("view-diagnostics")).toHaveAttribute("data-tool", "alerts");
   await ctx.close();
   const m = await open(browser, "mobile", "zh-CN");
   await expect(m.page.getByTestId("top-alerts")).toBeVisible();
-  await expect(m.page.getByTestId("top-screens")).toHaveCount(0);
   expect(await topBarFaults(m.page)).toEqual([]);
   await m.page.getByTestId("nav-menu").click();
-  await m.page.getByTestId("top-screens").click();
-  await expect(m.page.getByTestId("top-screen-event")).toBeVisible();
+  await expect(m.page.getByTestId("top-ping")).toBeVisible();
   await noOverflow(m.page, false);
   await m.ctx.close();
 });
+
+// The red of the open alerts reaches past the count, however long it is.
+for (const [lang, word] of [["zh-CN", "告警"], ["en-US", "Alerts"]] as const)
+  test(`top bar: the red of the open alerts holds the count (${lang})`, async ({ browser }) => {
+    const { ctx, page } = await open(browser, "1080p", lang);
+    for (const [n, told] of [[1, "1"], [2, "2"], [50, "50+"]] as const) {
+      await page.unroute("**/workspaces/*/alerts?*");
+      await page.route("**/workspaces/*/alerts?*", (r) =>
+        r.fulfill({ json: { data: { events: Array.from({ length: n }, (_, i) => ({ id: `e${i}`, key: `k${i}`, category: "infra", subject: "sw", detail: {}, problem_since: new Date().toISOString(), opened_at: new Date().toISOString(), resolved_at: null, resolution: null, acked_at: null, delivery: "" })) } } }),
+      );
+      await page.goto("/#/ping");
+      await page.reload();
+      const button = page.getByTestId("top-alerts");
+      await expect(button).toHaveText(`${word}${told}`);
+      const m = await button.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const text = document.createRange();
+        text.selectNodeContents(el);
+        const parts = [...text.getClientRects()];
+        const css = getComputedStyle(el);
+        return { left: Math.min(...parts.map((r) => r.left)) - box.left, right: box.right - Math.max(...parts.map((r) => r.right)), top: Math.min(...parts.map((r) => r.top)) - box.top, bottom: box.bottom - Math.max(...parts.map((r) => r.bottom)), width: box.width, red: css.backgroundColor };
+      });
+      console.log(`alerts ${lang} ${told}: ${JSON.stringify(m)}`);
+      expect(m.red).not.toBe("rgba(0, 0, 0, 0)");
+      for (const side of [m.left, m.right]) expect(side, `${told}: ${JSON.stringify(m)}`).toBeGreaterThanOrEqual(6);
+      for (const side of [m.top, m.bottom]) expect(side, `${told}: ${JSON.stringify(m)}`).toBeGreaterThanOrEqual(2);
+    }
+    await ctx.close();
+  });
+
+// How long a switch runs, to the hour, on one line and whole, in the table of
+// a few switches and in the short list of many, on a screen and a phone.
+for (const [lang, told] of [["zh-CN", "128天23小时"], ["en-US", "128d 23h"]] as const)
+  test(`infrastructure page: the uptime of a switch has its hours (${lang})`, async ({ browser }) => {
+    for (const size of ["1080p", "mobile"] as const)
+      for (const more of [0, 40]) {
+        const { ctx, page } = await open(browser, size, lang);
+        await page.route("**/api/v2/workspaces/demo/stream*", (r) => r.abort());
+        await page.route("**/api/v2/workspaces/demo/live*", async (route) => {
+          const r = await route.fetch();
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const j = (await r.json()) as any;
+          for (const d of Object.values(j.data.domains) as { valid_until?: string }[]) if (d.valid_until) d.valid_until = new Date(Date.now() + 600_000).toISOString();
+          const targets = j.data.domains.ping.body.targets as { id: string; key: string; name: string; address: string; group: string; device_id?: string; state: string }[];
+          const core = targets.find((x) => x.group === "core");
+          if (core) for (let i = 1; i <= more; i++) targets.push({ ...core, id: `sw${i}`, key: `infra-dist-ping|10.9.0.${i}`, group: "distribution", name: `WUTAI-SW-${i}`, address: `10.9.0.${i}`, device_id: "", state: "up" });
+          const ok = (value: number) => ({ value, state: "ok" });
+          j.data.domains.infra.body.snapshot.resources = targets
+            .filter((x) => ["core", "distribution", "stage"].includes(x.group))
+            .map((x) => ({ id: `res-${x.address}`, name: x.name, address: x.address, device_id: "", cpu_percent: ok(17), memory_used_fraction: ok(0.4), uptime_seconds: ok(128 * 86400 + 23 * 3600 + 900), error_ports: ok(0), discard_ports: ok(0) }));
+          await route.fulfill({ response: r, json: j });
+        });
+        await page.goto("/#/infra");
+        await page.reload();
+        const where = `${size}, ${more} more`;
+        const up = page.getByTestId("wall-switches").locator("[data-testid^=device-][data-testid$=-uptime]:visible");
+        await expect(up.first(), where).toContainText(told);
+        await page.waitForTimeout(500);
+        const faults = await up.evaluateAll((els) =>
+          els.flatMap((e) => {
+            const text = document.createRange();
+            text.selectNodeContents(e);
+            const [t, box] = [text.getBoundingClientRect(), e.getBoundingClientRect()];
+            const row = (e.closest("[data-state]") ?? e).getBoundingClientRect();
+            const name = e.closest("[data-state]")?.querySelector(".truncate");
+            const bad = [
+              t.height > 1.9 * parseFloat(getComputedStyle(e).fontSize) ? "wrapped" : "",
+              t.left < box.left - 1 || t.right > row.right + 1 ? "outside" : "",
+              name && name.scrollWidth > name.clientWidth + 1 ? `name cut: ${name.textContent}` : "",
+            ].filter(Boolean);
+            return bad.length ? [`${e.textContent}: ${bad.join(", ")}`] : [];
+          }),
+        );
+        expect(faults, where).toEqual([]);
+        await noOverflow(page, false);
+        await shot(page, `infra-uptime-${more}-${size}-${lang}`);
+        await ctx.close();
+      }
+  });
 
 test("Infra on real data: configured lines without a traffic source are unknown (never zero), device Ping from the runtime, HA and gateways", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
@@ -234,10 +305,19 @@ test("the console opens on the infrastructure screen under its menu, without ent
   // Gateways only: a server has its Ping page and its alerts.
   await expect(page.getByTestId("wall-gateways")).toContainText("fw-1");
   await expect(page.getByTestId("view-infra")).not.toContainText("log-server");
+  // Every row says its state in a word.
+  const words = await page.getByTestId("way-state").allTextContents();
+  expect(words.length).toBeGreaterThan(1);
+  for (const w of words) expect(w).toMatch(/^(正常|延迟高|丢包|断线|不回 Ping|无数据)$/);
   // The screen shows its own fixed 15 minutes.
   await expect(page.getByTestId("time-picker")).toHaveCount(0);
   await noOverflow(page, false);
   await shot(page, "infra-landing-1080p-zh-CN");
+  // A gateway leads to its latency on the Ping page.
+  await page.getByTestId("wall-gateways").locator("tbody tr[data-testid^=gw-]").first().getByTestId("way-state").click();
+  await expect(page.getByTestId("ping-compare-rtt")).toBeInViewport({ ratio: 0.9 });
+  await expect(page.getByTestId("ping-stats").locator("tbody tr")).toHaveCount(1);
+  await expect(page.getByTestId("ping-stats")).toContainText("ISP 网关");
   await ctx.close();
   const m = await open(browser, "mobile", "zh-CN");
   await m.page.goto("/#/infra");
@@ -317,6 +397,13 @@ test("Ping: V1 groups and 5/4/1 columns, compare at most 4, real states, lost vs
       await expect(page.getByTestId("ping-compare-rtt")).toBeInViewport({ ratio: 0.9 });
       for (const n of ["fw-1", "stage-a", "stage-b"]) await page.getByTestId(`ping-card-${key(n)}`).click();
       await expect(page.getByTestId("ping-stats").locator("tbody tr")).toHaveCount(4);
+      // Beside the name what it is and its address, in the table and under
+      // the charts; every name of the legend is there to read.
+      await expect(page.getByTestId("ping-stats").locator("tbody tr").first()).toContainText(/core-1\s*Core\s*\d+\.\d+\.\d+\.\d+/);
+      const names = page.getByTestId("ping-compare-rtt").locator(".u-legend tr:not(:first-child)");
+      await expect(names.first()).toContainText(/core-1 Core \d+\.\d+\.\d+\.\d+/);
+      const box = await page.getByTestId("ping-compare-rtt").boundingBox();
+      for (const b of await names.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()))) expect(b.right <= (box?.x ?? 0) + (box?.width ?? 0) + 1 && b.bottom <= (box?.y ?? 0) + (box?.height ?? 0) + 1).toBe(true);
       // A fifth target cannot join the comparison (V1 maxCompared = 4).
       await expect(page.getByTestId(`ping-card-${key("ISP-A")}`)).toBeDisabled();
       // D-F01: the V1 CSV export of the compared targets over the range.
@@ -698,7 +785,7 @@ test("event layout, positions and team names are set on the event page (all layo
   for (const [ri, row] of want.entries()) await expect.poll(() => rowOrder(wall, ri)).toEqual(row);
   // D-R04: real seat states, but no address and no link on the big screen.
   await expect(wall.getByTestId("seat-2-1")).toHaveAttribute("data-status", "offline_expired", { timeout: 45_000 });
-  await expect(wall.locator("[data-testid$=-ip], [data-testid$=-link]")).toHaveCount(0);
+  await expect(wall.locator("[data-testid$=-ip]")).toHaveCount(0);
   await expect(wall.locator("body")).not.toContainText(/\b10\.99\.\d+\.\d+\b/);
   // D-F01: the WAN panel comes from event_wan (names and rates only).
   await expect(wall.getByTestId("screen-traffic")).toBeVisible();

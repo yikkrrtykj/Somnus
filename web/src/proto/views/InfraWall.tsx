@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, type Workspace } from "@/lib/api";
 import { DOWN, UP } from "@/lib/palette";
+import { inLanguage, languageAsked } from "@/lib/screen";
 import { cn } from "@/lib/utils";
 import { useAlerts } from "@/live/alerts";
 import { align, bare, dash, neverAnswered, okValue, pingState, reachState, type BCItem, type Direction, type InfraView as InfraBody, type PingResult, type PingView, type WanLine } from "@/live/infra";
@@ -26,7 +27,8 @@ import { deviceRows, rowState, type DeviceRow } from "./Infra";
 // size of its neighbours but stands first, in red, with its address and
 // since when.
 // Nothing here is clicked, searched or paged. The console opens on the same
-// screen below its top bar (framed); a phone lists the devices first.
+// screen below its top bar (framed), where a device leads to its page and
+// the rest of the way out to its latency; a phone lists the devices first.
 
 interface Cell {
   id: string;
@@ -66,6 +68,8 @@ interface Row {
   mem?: number | null; // 0..1
   // Never answered a ping: no fault, so it stands last.
   noPing?: boolean;
+  // Why it is degraded, as the server says.
+  reason?: string;
   // Active or standby, for a unit of the firewall pair.
   role?: string;
 }
@@ -169,6 +173,7 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
       jitter: src?.rtt_stddev_ms ?? null,
       loss: src?.loss ?? null,
       noPing: neverAnswered(src),
+      reason: src?.reason,
       note: note(d),
       uptime: d.res ? okValue(d.res.uptime_seconds) : undefined,
       uptimeId: `device-${d.id}-uptime`,
@@ -193,8 +198,8 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
   };
   const ispRows: Row[] = (s.gateways ?? [])
     .filter((g) => g.kind === "isp_gateway")
-    .map((g) => ({ key: g.id, testId: `gw-${g.id}`, name: /网关|gw|gateway/i.test(g.name) ? g.name : t("proto.wall.gatewayOf", { name: g.name }), address: g.address, state: pingState(g.state), pingKey: pingAt(g.address)?.key, rtt: g.rtt_ms, median: g.rtt_median_ms ?? g.rtt_ms, jitter: g.rtt_stddev_ms ?? null, loss: g.loss, noPing: neverAnswered(g) }));
-  const pinged = (p: PingResult, name: string): Row => ({ key: p.key, testId: `way-${p.id}`, name, address: p.address, state: pingState(p.state), pingKey: p.key, rtt: p.rtt_ms, median: p.rtt_median_ms ?? p.rtt_ms, jitter: p.rtt_stddev_ms ?? null, loss: p.loss, noPing: neverAnswered(p) });
+    .map((g) => ({ key: g.id, testId: `gw-${g.id}`, name: /网关|gw|gateway/i.test(g.name) ? g.name : t("proto.wall.gatewayOf", { name: g.name }), address: g.address, state: pingState(g.state), pingKey: pingAt(g.address)?.key, rtt: g.rtt_ms, median: g.rtt_median_ms ?? g.rtt_ms, jitter: g.rtt_stddev_ms ?? null, loss: g.loss, noPing: neverAnswered(g), reason: g.reason }));
+  const pinged = (p: PingResult, name: string): Row => ({ key: p.key, testId: `way-${p.id}`, name, address: p.address, state: pingState(p.state), pingKey: p.key, rtt: p.rtt_ms, median: p.rtt_median_ms ?? p.rtt_ms, jitter: p.rtt_stddev_ms ?? null, loss: p.loss, noPing: neverAnswered(p), reason: p.reason });
   // Named after the line only: visitors do not see public addresses.
   const outside = targets.filter((p) => p.group === "wan").map((p) => pinged(p, t("proto.wall.outsideOf", { name: bare(p.name) }).trim()));
   // The one chosen on the Ping page, a DNS server mostly.
@@ -340,10 +345,15 @@ const listText = (row: number) => (row >= 34 ? "text-[0.9375rem]" : "text-sm");
 
 const Dot = ({ state }: { state: State }) => <span className={cn("h-2 w-2 shrink-0 rounded-full", stateDot[state])} aria-hidden />;
 
-// A name leads to the page of the device where there is somebody to click.
+// Where a click on a row leads: the page of the device, or else its latency
+// on the Ping page.
+const hrefOf = (r: Row) => (r.deviceId ? deviceHref(r.deviceId) : r.pingKey ? `#/ping?sel=${encodeURIComponent(r.pingKey)}` : undefined);
+
+// A name leads there where there is somebody to click.
 function Name({ r, link, className }: { r: Row; link: boolean; className?: string }) {
-  return link && r.deviceId ? (
-    <a className={cn("min-w-0 truncate hover:underline", className)} href={deviceHref(r.deviceId)}>
+  const href = link ? hrefOf(r) : undefined;
+  return href ? (
+    <a className={cn("min-w-0 truncate hover:underline", className)} href={href}>
       {r.name}
     </a>
   ) : (
@@ -400,7 +410,7 @@ function SwitchTable({ ws, rows, row, uplinks, link }: { ws?: string; rows: Row[
                 <Bar v={r.deviceId ? uplinks[r.deviceId]?.utilization : null} />
               </td>
               <td className={cn("whitespace-nowrap py-1 pr-2 text-right text-xs tabular-nums", r.uptime !== null && r.uptime !== undefined && r.uptime < 3600 ? "text-state-degraded" : "text-slate-400")} data-testid={r.uptimeId}>
-                {r.uptime === null || r.uptime === undefined ? "—" : r.uptime >= 86400 ? t("proto.wall.days", { n: Math.floor(r.uptime / 86400) }) : fmtDuration(r.uptime, i18n.language)}
+                {fmtDuration(r.uptime, i18n.language)}
               </td>
             </tr>
           );
@@ -467,7 +477,7 @@ function Switches({ rows, room, row, downSince, loaded, ap, detail, link }: { ro
               <span className="shrink-0 text-xs text-state-degraded">{r.note}</span>
             ) : r.state === "normal" && r.uptime !== undefined ? (
               <span className={cn("shrink-0 text-xs tabular-nums", r.uptime !== null && r.uptime < 3600 ? "text-state-degraded" : "text-slate-500")} data-testid={r.uptimeId}>
-                {r.uptime !== null && r.uptime >= 86400 ? t("proto.wall.upDays", { n: Math.floor(r.uptime / 86400) }) : t("proto.infra.uptime", { value: r.uptime === null ? "—" : fmtDuration(r.uptime, i18n.language) })}
+                {t("proto.infra.uptime", { value: fmtDuration(r.uptime, i18n.language) })}
               </span>
             ) : null}
             <span className={cn("shrink-0 tabular-nums", r.state === "normal" ? "text-slate-300" : cn("font-semibold", stateText[r.state]))}>
@@ -488,6 +498,18 @@ function Switches({ rows, room, row, downSince, loaded, ap, detail, link }: { ro
 
 const ms = (v: number | null) => (v === null ? "—" : v >= 100 ? v.toFixed(0) : v.toFixed(1));
 
+// The state in a word. Slow and losing packets have one color; the word says
+// which it is.
+function useStateWord() {
+  const { t } = useTranslation();
+  return (r: Row): string => {
+    if (r.noPing) return t("proto.wall.neverAnswered");
+    if (r.state === "critical") return t("proto.wall.is.down");
+    if (r.state === "degraded") return t(r.reason === "loss_over_threshold" ? "proto.wall.is.loss" : "proto.wall.is.slow");
+    return t(r.state === "normal" ? "proto.wall.is.normal" : "proto.wall.silent");
+  };
+}
+
 function WayOut({ rows, room, row, downSince, link }: { rows: Row[]; room: number; row: number; downSince: DownSince; link: boolean }) {
   const { t } = useTranslation();
   // As it stood at the last reading.
@@ -502,14 +524,16 @@ function WayOut({ rows, room, row, downSince, link }: { rows: Row[]; room: numbe
   const shown = sorted.filter((r) => !drop.has(r.key));
   const firstFirewall = shown.find((r) => r.firewall)?.key;
   const num = "py-1 pl-4 text-right tabular-nums max-md:pl-1";
+  const word = useStateWord();
   return (
     <Section testId="wall-gateways" title={t("proto.wall.wayOut")}>
       <table className={cn("w-full table-fixed", listText(row))}>
         <thead>
           <tr className="text-xs text-slate-400 ">
             <th className="pb-1" />
+            <th className="w-[5.5rem] pb-1 pl-4 text-left font-normal max-md:w-[4.25rem] max-md:pl-1">{t("proto.wall.state")}</th>
             <th className="w-[5.5rem] pb-1 max-md:w-[3.75rem] text-right font-normal">{t("proto.wall.rtt")}</th>
-            <th className="w-[5.5rem] pb-1 max-md:w-[3.75rem] text-right font-normal">{t("proto.wall.jitter")}</th>
+            <th className="w-[5.5rem] pb-1 max-md:hidden text-right font-normal">{t("proto.wall.jitter")}</th>
             <th className="w-[4.5rem] pb-1 max-md:w-[3.75rem] text-right font-normal">{t("proto.wall.loss")}</th>
           </tr>
         </thead>
@@ -517,8 +541,17 @@ function WayOut({ rows, room, row, downSince, link }: { rows: Row[]; room: numbe
           {shown.map((r) => {
             const bad = r.state !== "normal" && !r.noPing;
             const down = r.state === "critical";
+            const since = down ? downSince(r.pingKey) : null;
+            const href = link ? hrefOf(r) : undefined;
             return (
-              <tr key={r.key} style={{ height: row }} className={cn("border-t border-bg-3", down ? "bg-state-critical/15" : r.state === "degraded" ? "bg-state-degraded/10" : "", bad ? cn("font-semibold", stateText[r.state]) : r.noPing ? "text-slate-400" : "text-slate-200")} data-testid={r.key === firstFirewall ? "infra-firewall" : r.testId} data-state={r.state}>
+              <tr
+                key={r.key}
+                style={{ height: row }}
+                onClick={href ? () => (window.location.hash = inLanguage(href, languageAsked(window.location))) : undefined}
+                className={cn("border-t border-bg-3", href && "cursor-pointer hover:bg-bg-2", down ? "bg-state-critical/15" : r.state === "degraded" ? "bg-state-degraded/10" : "", bad ? cn("font-semibold", stateText[r.state]) : r.noPing ? "text-slate-400" : "text-slate-200")}
+                data-testid={r.key === firstFirewall ? "infra-firewall" : r.testId}
+                data-state={r.state}
+              >
                 <td className="py-1 pl-2">
                   <span className="flex min-w-0 items-center gap-x-2.5 max-md:flex-wrap max-md:gap-x-1.5">
                     <Dot state={r.state} />
@@ -528,18 +561,21 @@ function WayOut({ rows, room, row, downSince, link }: { rows: Row[]; room: numbe
                     {!down && r.note ? <span className="shrink-0 text-xs font-normal text-state-degraded">{r.note}</span> : null}
                   </span>
                 </td>
-                {down ? (
+                <td className={cn("whitespace-nowrap py-1 pl-4 max-md:pl-1", r.state === "normal" && "text-state-normal")} data-testid="way-state">
+                  {word(r)}
+                </td>
+                {since !== null ? (
                   <td className={num} colSpan={3}>
-                    <Outage since={downSince(r.pingKey)} />
+                    <Outage since={since} />
                   </td>
-                ) : r.state === "unknown" || r.state === "stale" ? (
+                ) : down || r.state === "unknown" || r.state === "stale" ? (
                   <td className={num} colSpan={3}>
-                    {t(r.noPing ? "proto.wall.neverAnswered" : "proto.wall.silent")}
+                    —
                   </td>
                 ) : (
                   <>
                     <td className={num}>{ms(r.median)}</td>
-                    <td className={num}>{ms(r.jitter)}</td>
+                    <td className={cn(num, "max-md:hidden")}>{ms(r.jitter)}</td>
                     <td className={num}>{r.loss === null ? "—" : +(r.loss * 100).toFixed(1)}</td>
                   </>
                 )}

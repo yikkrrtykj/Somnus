@@ -39,112 +39,11 @@ class TestScopeClassification(unittest.TestCase):
         res = ci_scope.classify_paths(["docs/v2/RELEASE-GATES.md", "AGENTS.md"])
         self.assertEqual(active_flags(res), {"v2_contracts", "phase0_contracts"})
 
-    def test_v1_python_platform_api(self) -> None:
-        res = ci_scope.classify_paths(["librenms+grafana/platform_api/read_api.py"])
-        self.assertEqual(
-            active_flags(res),
-            {"v1_pytest", "v1_python_syntax", "v1_browser_ping", "phase0_replay"},
-        )
-
-    def test_v1_python_top_level_bridge(self) -> None:
-        res = ci_scope.classify_paths(["librenms+grafana/alertmanager-feishu-bridge.py"])
-        self.assertEqual(
-            active_flags(res),
-            {"v1_pytest", "v1_python_syntax", "v1_compose", "v1_smoke", "phase0_replay"},
-        )
-
-    def test_v1_python_golden_source(self) -> None:
-        res = ci_scope.classify_paths(["librenms+grafana/discover-isp-targets.py"])
-        self.assertEqual(
-            active_flags(res),
-            {
-                "v1_pytest",
-                "v1_python_syntax",
-                "v1_compose",
-                "v1_smoke",
-                "phase0_replay",
-                "v2_contracts",
-            },
-        )
-
-    def test_v1_js_bigscreen_app(self) -> None:
-        res = ci_scope.classify_paths(["librenms+grafana/bigscreen/app.js"])
-        self.assertEqual(
-            active_flags(res),
-            {
-                "v1_js",
-                "v1_browser_ping",
-                "v1_browser_bilingual",
-                "v1_pytest",
-                "phase0_replay",
-            },
-        )
-
-    def test_v1_js_bigscreen_pages_golden_source(self) -> None:
-        res = ci_scope.classify_paths(["librenms+grafana/bigscreen/pages.js"])
-        self.assertEqual(
-            active_flags(res),
-            {
-                "v1_js",
-                "v1_browser_ping",
-                "v1_browser_bilingual",
-                "v1_pytest",
-                "phase0_replay",
-                "v2_contracts",
-            },
-        )
-
-    def test_v1_js_unit_test_only(self) -> None:
-        res = ci_scope.classify_paths(["librenms+grafana/tests/test_bigscreen_ping_monitor.js"])
-        self.assertEqual(active_flags(res), {"v1_js", "phase0_replay"})
-
     def test_shared_v2_golden(self) -> None:
         res = ci_scope.classify_paths(["fixtures/v2/b3-players/static-golden.json"])
         self.assertEqual(
             active_flags(res),
             {"v2_go", "v2_prometheus", "v2_snmp", "v2_contracts"},
-        )
-
-    def test_shared_v1_fixture(self) -> None:
-        res = ci_scope.classify_paths(["fixtures/v1/v1.0.1/stage-layout.json"])
-        self.assertEqual(
-            active_flags(res),
-            {
-                "phase0_contracts",
-                "phase0_replay",
-                "v2_go",
-                "v2_prometheus",
-                "v2_snmp",
-                "v2_contracts",
-            },
-        )
-
-    def test_shared_v1_snmp_fixture(self) -> None:
-        res = ci_scope.classify_paths(["librenms+grafana/tests/fixtures/snmp/cisco-2960x.json"])
-        self.assertEqual(
-            active_flags(res),
-            {
-                "v1_pytest",
-                "phase0_replay",
-                "v2_go",
-                "v2_prometheus",
-                "v2_snmp",
-                "v2_contracts",
-            },
-        )
-
-    def test_shared_prometheus_generator(self) -> None:
-        res = ci_scope.classify_paths(["librenms+grafana/prometheus-gen-config.sh"])
-        self.assertEqual(
-            active_flags(res),
-            {
-                "v1_pytest",
-                "v1_shell",
-                "v1_browser_ping",
-                "phase0_replay",
-                "v2_prometheus",
-                "v2_contracts",
-            },
         )
 
     def test_workflow_v2_only(self) -> None:
@@ -154,11 +53,6 @@ class TestScopeClassification(unittest.TestCase):
             {"v2_go", "v2_prometheus", "v2_snmp", "v2_contracts"},
         )
 
-    def test_workflow_ci_only(self) -> None:
-        res = ci_scope.classify_paths([".github/workflows/ci.yml"])
-        expected = {f for f in ci_scope.ALL_FLAGS if f.startswith("v1_")} | {"v2_contracts"}
-        self.assertEqual(active_flags(res), expected)
-
     def test_workflow_phase0_only(self) -> None:
         res = ci_scope.classify_paths([".github/workflows/phase0.yml"])
         expected = {f for f in ci_scope.ALL_FLAGS if f.startswith("phase0_")} | {"v2_contracts"}
@@ -167,98 +61,6 @@ class TestScopeClassification(unittest.TestCase):
     def test_workflow_full_qualification_only(self) -> None:
         res = ci_scope.classify_paths([".github/workflows/full-qualification.yml"])
         self.assertEqual(active_flags(res), set(ci_scope.ALL_FLAGS))
-
-    def test_v2_golden_indirect_v1_dependencies(self) -> None:
-        for path in (
-            "librenms+grafana/target_utils.py",
-            "librenms+grafana/librenms_client.py",
-        ):
-            res = ci_scope.classify_paths([path])
-            self.assertIn("v2_contracts", active_flags(res), f"missing v2_contracts for {path}")
-            self.assertIn("v1_pytest", active_flags(res), f"missing v1_pytest for {path}")
-
-    def test_v2_golden_v1_sources_cover_actual_transitive_imports(self) -> None:
-        import ast
-
-        v1_root = ROOT / "librenms+grafana"
-        v2_tools_dir = ROOT / "tools" / "v2"
-
-        def resolve_module(mod_name: str, base_dir: Path) -> set[Path]:
-            found: set[Path] = set()
-            parts = [p for p in mod_name.split(".") if p]
-            if not parts:
-                return found
-            for i in range(1, len(parts) + 1):
-                init_file = base_dir.joinpath(*parts[:i], "__init__.py")
-                if init_file.is_file():
-                    found.add(init_file)
-            mod_file = base_dir.joinpath(*parts[:-1], f"{parts[-1]}.py")
-            if mod_file.is_file():
-                found.add(mod_file)
-            return found
-
-        def direct_v1_refs(py_file: Path, *, allow_string_filenames: bool) -> set[Path]:
-            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
-            refs: set[Path] = set()
-            in_v1 = v1_root in py_file.parents
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Import):
-                    for alias in node.names:
-                        refs.update(resolve_module(alias.name, v1_root))
-                elif isinstance(node, ast.ImportFrom):
-                    if node.level > 0 and in_v1:
-                        base_dir = py_file.parent
-                        for _ in range(node.level - 1):
-                            base_dir = base_dir.parent
-                        if base_dir != v1_root and v1_root not in base_dir.parents:
-                            continue
-                    else:
-                        base_dir = v1_root
-                    if node.module:
-                        refs.update(resolve_module(node.module, base_dir))
-                    for alias in node.names:
-                        if alias.name == "*":
-                            continue
-                        sub_mod = f"{node.module}.{alias.name}" if node.module else alias.name
-                        refs.update(resolve_module(sub_mod, base_dir))
-                elif allow_string_filenames and isinstance(node, ast.Constant) and isinstance(node.value, str):
-                    val = node.value.replace("\\", "/")
-                    if val.endswith(".py"):
-                        candidate = (v1_root / Path(val).name)
-                        if candidate.is_file():
-                            refs.add(candidate)
-                        rel_candidate = ROOT / val.lstrip("./")
-                        if rel_candidate.is_file() and v1_root in rel_candidate.parents:
-                            refs.add(rel_candidate)
-            return refs
-
-        queue = []
-        for tool_py in sorted(v2_tools_dir.glob("*.py")):
-            queue.extend(sorted(direct_v1_refs(tool_py, allow_string_filenames=True)))
-
-        discovered: set[str] = set()
-        seen_files: set[Path] = set()
-        while queue:
-            current = queue.pop(0)
-            if current in seen_files:
-                continue
-            seen_files.add(current)
-            discovered.add(current.relative_to(ROOT).as_posix())
-            for nxt in sorted(direct_v1_refs(current, allow_string_filenames=False)):
-                if nxt not in seen_files:
-                    queue.append(nxt)
-
-        expected_core = {
-            "librenms+grafana/discover-isp-targets.py",
-            "librenms+grafana/generate-player-targets.py",
-            "librenms+grafana/target_utils.py",
-            "librenms+grafana/librenms_client.py",
-        }
-        self.assertTrue(expected_core <= discovered, f"unexpectedly missed {expected_core - discovered}")
-        missing_in_scope = discovered - set(ci_scope.V2_GOLDEN_V1_SOURCES)
-        self.assertEqual(missing_in_scope, set(), f"V2_GOLDEN_V1_SOURCES missing transitive deps: {missing_in_scope}")
-        for dep in sorted(discovered):
-            self.assertIn("v2_contracts", active_flags(ci_scope.classify_paths([dep])), dep)
 
     def test_future_frontend_and_package_configs_trigger_v2(self) -> None:
         expected_v2 = {"v2_go", "v2_prometheus", "v2_snmp", "v2_contracts"}
@@ -274,7 +76,7 @@ class TestScopeClassification(unittest.TestCase):
             self.assertEqual(active_flags(res), expected_v2, f"unexpected flags for {path}")
 
     def test_unknown_top_level_product_directory_fails_closed(self) -> None:
-        for path in ("frontend/src/main.tsx", "pkg/collector/x.go"):
+        for path in ("frontend/src/main.tsx", "pkg/collector/x.go", "librenms+grafana/target_utils.py"):
             res = ci_scope.classify_paths([path])
             self.assertEqual(active_flags(res), set(ci_scope.ALL_FLAGS), f"expected ALL_FLAGS for {path}")
 
@@ -286,25 +88,10 @@ class TestScopeClassification(unittest.TestCase):
         res = ci_scope.classify_paths(["tools/phase0/sqlite/wal_test.go"])
         self.assertEqual(active_flags(res), {"phase0_sqlite"})
 
-    def test_phase0_benchmark_only(self) -> None:
-        res = ci_scope.classify_paths(["tools/phase0/benchmark.py"])
-        self.assertEqual(active_flags(res), {"phase0_benchmark"})
-
-    def test_root_v1_deps(self) -> None:
-        self.assertEqual(active_flags(ci_scope.classify_paths(["VERSION"])), {"v1_pytest", "v1_compose"})
-        self.assertEqual(active_flags(ci_scope.classify_paths([".gitignore"])), {"v1_pytest"})
-        self.assertEqual(
-            active_flags(ci_scope.classify_paths(["docs/runbooks/company-deployment.md"])),
-            {"v1_pytest"},
-        )
-
-    def test_v1_docs_excluded(self) -> None:
-        self.assertEqual(active_flags(ci_scope.classify_paths(["librenms+grafana/docs/notes.md"])), set())
-
     def test_leading_dot_slash_normalized_without_corrupting_dotfiles(self) -> None:
         res = ci_scope.classify_paths(["./.github/workflows/v2.yml", "./.gitignore"])
         self.assertIn("v2_go", active_flags(res))
-        self.assertIn("v1_pytest", active_flags(res))
+        self.assertEqual(res["changed_files"], [".github/workflows/v2.yml", ".gitignore"])
 
     def test_manual_full_qualification(self) -> None:
         res1 = ci_scope.resolve_from_env({"CALL_FORCE_ALL": "true"})
@@ -321,9 +108,9 @@ class TestFailClosedAndGitResolution(unittest.TestCase):
         git("init")
         git("config", "user.name", "CI Test")
         git("config", "user.email", "ci@example.invalid")
-        (tmp / "librenms+grafana").mkdir()
+        (tmp / "docs" / "v2").mkdir(parents=True)
         (tmp / "internal").mkdir()
-        (tmp / "librenms+grafana" / "old.py").write_text("print('v1')\n", encoding="utf-8")
+        (tmp / "docs" / "v2" / "OLD.md").write_text("# old\n", encoding="utf-8")
         git("add", ".")
         git("commit", "-m", "base")
         base_sha = git("rev-parse", "HEAD")
@@ -332,8 +119,8 @@ class TestFailClosedAndGitResolution(unittest.TestCase):
         git("commit", "--allow-empty", "-m", "empty")
         empty_sha = git("rev-parse", "HEAD")
 
-        # Rename file out of V1 into internal/ -> --no-renames must emit both paths
-        git("mv", "librenms+grafana/old.py", "internal/moved.go")
+        # Rename a file out of docs/ into internal/ -> --no-renames must emit both paths
+        git("mv", "docs/v2/OLD.md", "internal/moved.go")
         git("commit", "-m", "rename")
         rename_sha = git("rev-parse", "HEAD")
         return base_sha, empty_sha, rename_sha
@@ -363,7 +150,7 @@ class TestFailClosedAndGitResolution(unittest.TestCase):
                 cwd=tmp,
             )
             flags = active_flags(rename_res)
-            self.assertIn("v1_pytest", flags)
+            self.assertIn("phase0_contracts", flags)
             self.assertIn("v2_go", flags)
 
             push_res = ci_scope.resolve_from_env(
@@ -392,7 +179,6 @@ class TestFailClosedAndGitResolution(unittest.TestCase):
             )
             self.assertEqual(res["scope_reason"], "workflow_dispatch(mode=auto:origin/main...HEAD)")
             flags = active_flags(res)
-            self.assertIn("v1_pytest", flags)
             self.assertIn("v2_go", flags)
             self.assertIn("v2_contracts", flags)
             self.assertIn("phase0_contracts", flags)
@@ -508,7 +294,7 @@ class TestGateEvaluator(unittest.TestCase):
             timeout=15,
         )
         self.assertIn("| `v2_go` | `true` |", proc.stdout)
-        self.assertIn("| `v1_pytest` | `false` |", proc.stdout)
+        self.assertIn("| `phase0_sqlite` | `false` |", proc.stdout)
 
 
 class TestWorkflowStructure(unittest.TestCase):
@@ -542,7 +328,6 @@ class TestWorkflowStructure(unittest.TestCase):
 
     def test_scoped_workflows_consistent_with_ci_scope_and_gates(self) -> None:
         workflows = {
-            "ci.yml": "ci-gate",
             "v2.yml": "v2-gate",
             "phase0.yml": "phase0-gate",
         }
@@ -599,7 +384,7 @@ class TestWorkflowStructure(unittest.TestCase):
         self.assertEqual(cancel, "false")
         self.assertIn("qualification-gate", jobs)
         self.assertIn("QUALIFICATION_REASON: ${{ inputs.reason }}", str(jobs["qualification-gate"]["text"]))
-        for job_id, expected_wf in (("v1", "ci.yml"), ("v2", "v2.yml"), ("phase0", "phase0.yml")):
+        for job_id, expected_wf in (("v2", "v2.yml"), ("phase0", "phase0.yml")):
             jtext = str(jobs[job_id]["text"])
             self.assertIn(f"uses: ./.github/workflows/{expected_wf}", jtext)
             self.assertIn("force_all: true", jtext)

@@ -24,7 +24,7 @@ V2 支持两种明确部署模式：
 - 网页（监听地址 `listen`）：
   - **Standalone** 新装默认 `0.0.0.0:8088`，现场电脑和大屏直接打开 `http://服务器IP:8088`，和 V1 同一个端口。看不用登录，点“管理”才登录。V1 还在同一台服务器上运行时端口会冲突，安装脚本会先检查并停下。
   - **Shadow** 只允许回环地址（默认 `127.0.0.1:8080`），通过 SSH 隧道访问。
-- Prometheus（`127.0.0.1:19090`）、Blackbox（`127.0.0.1:19115`）、SNMP Exporter（`127.0.0.1:19116`）在两种模式下都只绑定回环地址，别的电脑连不上。
+- Prometheus（`127.0.0.1:19090`）、Blackbox（`127.0.0.1:19115`）、SNMP Exporter（`127.0.0.1:19116`）和监控自己的 Ping 计数（`127.0.0.1:19120`，仅 Standalone）都只绑定回环地址，别的电脑连不上。
 - 网页是 http，不加密：同一网络里能抓包的人可以看到登录密码、会话，以及在页面上填写的团体字和 UniFi 密码。只在现场内网使用，不要把 8088 端口发布到公网；远程访问走 VPN。系统防火墙开着时要放行该端口，安装脚本会打印命令但不会代为修改。
 
 ### 2.1 Shadow 跨服务器只读数据接入
@@ -79,7 +79,7 @@ Standalone 首次接入设备（不需要任何生产切换授权，2 秒采样�
 3. 浏览器登录后新建一个赛事（只填名称），在「管理」的五页里填交换机、防火墙、线路、服务器、UniFi 和飞书，点「保存并应用」就开始监控。
 4. iPerf3：发布包内置固定版本静态 `iperf3`（`/opt/monitor-v2/current/bin/iperf3`，服务 PATH 已包含），离线可用。
 
-常用选项：`--mode standalone|shadow`、`--prefix`、`--etc`、`--data`、`--listen`、`--prom-listen`、`--blackbox-listen`、`--snmp-listen`、`--dry-run`。
+常用选项：`--mode standalone|shadow`、`--prefix`、`--etc`、`--data`、`--listen`、`--prom-listen`、`--blackbox-listen`、`--snmp-listen`、`--ping-listen`、`--dry-run`。
 
 安装时没在终端里（例如自动化脚本）就不会提示创建管理员，之后用下面任一方式补上：
 
@@ -158,20 +158,16 @@ sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone --listen 0.0.0.
 - **线路断开时的带宽告警**：外网线路断线告警发出后，这条线路的带宽超限告警直接结束，不发“带宽恢复”；线路恢复后再次超限会重新告警。
 - **多台同时断开**：设备、AP 和选手的卡片会等 5 秒；期间达到 5 个，合并成一张汇总卡片，恢复时也一样。外网线路和 AP 控制器的卡片不等待、不合并。事件列表里仍然逐条记录。
 
-## 6. 备份、Workspace 归档与删除资格边界
+## 6. 备份和删除赛事
 
 - **实例全库备份（认证+加密）**：
   - 创建：`monitor backup-create -config ...`
   - 校验：`monitor backup-verify -config ... -dir <目录>`
   - 隔离恢复：`monitor backup-restore -config ... -dir <目录> -target <新路径>`
   - 密钥位于 `/var/lib/monitor-v2/keys`，异机保存备份必须同时安全备份密钥目录。
-- **单 Workspace 归档（仅非 active 状态）**：
-  - **Complete 完整归档（Standalone）**：当提供 `-prom-data-dir /var/lib/monitor-v2/prometheus` 且单 Workspace TSDB 数据可完整隔离并生成 `/api/v1/admin/tsdb/snapshot` + `tsdb.tar.gz.enc` + `SHA256SUMS` 时，记为 `completeness: complete`、`metrics_included: 1`。可通过 `monitor archive-restore-drill -config ... -id <ID> -target <新库> -prom-bin /opt/monitor-v2/current/bin/prometheus` 拉起临时只读 Prometheus 验证还原后的时序数据。
-  - **Partial 部分归档（Shadow / 无独立 TSDB）**：共享 Prometheus 或缺少独立 TSDB 证明时仅生成数据库归档，明确标为 `completeness: partial`、`metrics_included: 0`。
 - **删除赛事**：管理员在“管理 → 赛事”先停用，再点“删除”并输入赛事名确认。确认后，配置、账号密码和团体字、飞书设置、设备和拓扑、告警和事件、流量和延迟历史在后台分小批清除，不影响其他赛事采集和告警；中途重启会继续清。不能恢复，最后一个赛事不能删。
   - 仍保留：操作记录（谁、何时删除）、赛事编号（不再使用）、已处理的设备身份确认记录，页面上都看不到。
-  - 仍含旧数据：之前做的备份和归档文件，需要自己删；Prometheus 原始采样到保留期限后自动清除，新赛事读不到。
-- **归档资格（`DeleteEligibility`）**：供删除前参考，不阻止上面的删除。只有在 Workspace 已停用、存在已通过校验（`verified_at`）且还原演练通过（`drill_outcome=passed`）、代数匹配且为 **Complete** 归档时才算备齐；没有人确认删除，V2 不会清除赛事数据。
+  - 仍含旧数据：之前做的备份，需要自己删；Prometheus 原始采样到保留期限后自动清除，新赛事读不到。
 
 ## 7. 采样与采集配置
 
@@ -213,7 +209,7 @@ sudo /opt/monitor-v2/current/deploy/rollback.sh --level data --backup <备份目
 ## 9. 卸载
 
 ```bash
-# 默认仅移除程序与全部 4 个 systemd 单元，保留配置、数据库、密钥与归档：
+# 默认仅移除程序与全部 4 个 systemd 单元，保留配置、数据库和密钥：
 sudo /opt/monitor-v2/current/deploy/uninstall.sh
 
 # 彻底清除（必须全部满足：外部已校验备份 + 本机主机名确认，并先导出 .keys 旁路副本）：

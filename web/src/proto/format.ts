@@ -62,13 +62,6 @@ export function fmtStampDateTime(s: string | null | undefined, lang: string): st
   return Number.isFinite(ms) ? fmtDateTime(Math.floor(ms / 1000), lang) : "—";
 }
 
-// last: the newest non-null value of a series (and its index), so a gap at
-// the end reads as "no sample", not as the previous value.
-export function last(v: (number | null)[]): number | null {
-  const x = v[v.length - 1];
-  return x === undefined ? null : x;
-}
-
 // Uptime: whole days and hours, minutes below one hour.
 export function fmtDuration(sec: number | null | undefined, lang: string): string {
   if (sec === null || sec === undefined || !Number.isFinite(sec)) return "—";

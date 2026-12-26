@@ -14,14 +14,6 @@ export const PLAYER_TREND_MAX_MS = 10;
 export const LATENCY_WARN_MS = 40;
 export const LATENCY_BAD_MS = 80;
 
-// The p-th percentile (0..1) of the finite values; null without any.
-export function percentile(values: readonly (number | null)[], p: number): number | null {
-  const xs = values.filter((v): v is number => v !== null && Number.isFinite(v)).sort((a, b) => a - b);
-  if (!xs.length) return null;
-  const i = Math.min(xs.length - 1, Math.max(0, Math.ceil(p * xs.length) - 1));
-  return xs[i] ?? null;
-}
-
 // The mean of the measured values (null without any): failed probes have
 // no RTT and never count as 0 ms.
 export function meanOf(values: readonly (number | null)[]): number | null {
@@ -73,7 +65,8 @@ export interface GridSeries {
 }
 export interface GridLine {
   v: (number | null)[];
-  loss: boolean[];
+  // How much was lost in the step, 0 to 1.
+  loss: number[];
   missing: boolean[];
 }
 
@@ -86,7 +79,7 @@ export function grid(seats: GridSeries[], step: number, end: number, windowS: nu
   const t = Array.from({ length: n }, (_, i) => start + i * step);
   for (const s of seats) {
     const v: (number | null)[] = new Array(n).fill(null);
-    const loss: boolean[] = new Array(n).fill(false);
+    const loss: number[] = new Array(n).fill(0);
     const seen: boolean[] = new Array(n).fill(false);
     // From the moment this target is probed at: a probe a little early or
     // late stays in its own step.
@@ -99,7 +92,7 @@ export function grid(seats: GridSeries[], step: number, end: number, windowS: nu
       if (kind === "missing") continue;
       seen[i] = true;
       if (rtt !== null) v[i] = rtt;
-      if (kind === "loss") loss[i] = true;
+      if (kind === "loss") loss[i] = Math.max(loss[i] ?? 0, l ?? 0);
     }
     // Missing only inside the span the series has data for: before its
     // first sample nothing was expected yet (a seat bound mid-window), and

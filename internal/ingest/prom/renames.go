@@ -30,6 +30,12 @@ func sourceOf(labels map[string]string) string {
 		switch k {
 		case "display_name", "custom_group":
 			continue
+		case "ifName", "ifDescr", "ifAlias":
+			// Names of the interface; ifIndex says which it is. The series
+			// of the switches had them until 2.2.6.
+			if labels["ifIndex"] != "" {
+				continue
+			}
 		case "workspace_id":
 			// Which event publishes it. Without one it is not ours.
 			v = strconv.FormatBool(v != "")

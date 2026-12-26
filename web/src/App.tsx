@@ -3,20 +3,20 @@ import { useTranslation } from "react-i18next";
 import { Activity, Gauge, LogOut, Menu, Network, Radar, Shield, Stethoscope, Trophy, X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Workspace } from "@/lib/api";
-import { movedTo, screenAt } from "@/lib/screen";
+import { inLanguage, languageAsked, movedTo, screenAt } from "@/lib/screen";
 import { setVisitorLanguage, setVisitorWorkspace, visitorWorkspace } from "@/lib/visitor";
 import { roleFor, useLogout, usePreferences, useSession, useSetPreferences } from "@/lib/session";
-import { LANGUAGES, type Language } from "@/i18n";
+import { LANGUAGES, isLanguage, startLanguage, type Language } from "@/i18n";
 import { Account } from "@/components/Account";
 import { BrandIcon } from "@/components/Brand";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { ErrorText } from "@/components/ErrorText";
-import { AlertsEntry, ScreensEntry } from "@/components/TopEntries";
+import { AlertsEntry } from "@/components/TopEntries";
 import { TopSearch } from "@/components/TopSearch";
 import { SignIn } from "@/pages/Login";
-import { SCREEN_DOMAINS, ScreenPage } from "@/pages/Screen";
+import { ScreenPage, screenDomains } from "@/pages/Screen";
 import { ask, AskHost } from "@/components/Ask";
 import { limitDomains, onRevoked, reconnect } from "@/live/live";
 import { cn } from "@/lib/utils";
@@ -74,7 +74,7 @@ function AppBody() {
   const [moved] = useState(() => movedTo(window.location.pathname, window.location.hash));
   const [screen] = useState(() => {
     const kind = screenAt(window.location.pathname);
-    if (kind) limitDomains(SCREEN_DOMAINS[kind]);
+    if (kind) limitDomains(screenDomains(kind, window.location.hash));
     return kind;
   });
   const session = useSession();
@@ -231,7 +231,42 @@ function Shell() {
       route.go(`/${v}`);
     })();
 
+  // A page whose address asks for a language is shown in it, and so is what
+  // is opened from there; elsewhere the reader's own applies again.
+  const asked = languageAsked(window.location);
+  const theirs = signedIn && isLanguage(prefs.data?.language) ? prefs.data.language : undefined;
+  const account = useRef(theirs);
+  account.current = theirs;
+  // was: the language the page before asked for; chose: picked on the page.
+  const was = useRef<string | null>(null);
+  const chose = useRef(false);
+  useEffect(() => {
+    const lang = asked ?? (was.current && !chose.current ? (account.current ?? startLanguage()) : null);
+    was.current = asked;
+    chose.current = false;
+    if (lang && i18n.language !== lang) void i18n.changeLanguage(lang);
+  }, [asked, i18n]);
+  useEffect(() => {
+    if (!asked) return;
+    const on = (e: Event) => {
+      const a = e.target instanceof Element ? e.target.closest('a[href^="#/"]') : null;
+      if (a) a.setAttribute("href", inLanguage(a.getAttribute("href") ?? "", asked));
+    };
+    const events = ["pointerdown", "click"] as const;
+    for (const n of events) document.addEventListener(n, on, true);
+    return () => events.forEach((n) => document.removeEventListener(n, on, true));
+  }, [asked]);
+
   const changeLanguage = (l: string) => {
+    // Chosen on the page: the address no longer asks for another one.
+    if (asked) {
+      chose.current = true;
+      const q = new URLSearchParams(route.params);
+      q.delete("lang");
+      const s = q.toString();
+      history.replaceState(null, "", `#${route.path}${s ? `?${s}` : ""}`);
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    }
     void i18n.changeLanguage(l);
     if (signedIn) setPrefs.mutate({ language: l });
     else setVisitorLanguage(l);
@@ -287,12 +322,11 @@ function Shell() {
       go={(href) =>
         guarded(() => {
           setMenu(false);
-          window.location.hash = href.slice(1);
+          window.location.hash = inLanguage(href, languageAsked(window.location));
         })()
       }
     />
   );
-  const pages = <ScreensEntry ws={ws} events={workspaces.data?.length ?? 0} />;
 
   let body: ReactNode = null;
   if (view === "infra") body = <InfraWall ws={ws} framed />;
@@ -338,7 +372,6 @@ function Shell() {
                 <>
                   {search}
                   {alerts}
-                  {pages}
                 </>
               ) : null}
               <Select testId="language-select" label={t("common.language")} value={i18n.language} onValueChange={changeLanguage} className="min-w-[5.5rem] border-transparent max-sm:min-w-0" options={LANGUAGES.map((l: Language) => ({ value: l, label: t(`common.languages.${l}`) }))} />
@@ -373,7 +406,6 @@ function Shell() {
           {!wide && menu ? (
             <div className="grid gap-2 border-t border-bg-3 px-3 py-2">
               {navButtons}
-              <div className="flex flex-wrap gap-2 border-t border-bg-3 pt-2">{pages}</div>
             </div>
           ) : null}
         </header>

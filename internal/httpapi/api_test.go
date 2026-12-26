@@ -424,7 +424,7 @@ func TestUnauthenticatedAndURLCredentialsAreRejected(t *testing.T) {
 	anon := &client{env: e}
 	anon.do("GET", "/healthz", nil, 200)
 	anon.do("GET", "/readyz", nil, 200)
-	for _, path := range []string{"/api/v2/auth/session", "/api/v2/workspaces/demo/devices", "/api/v2/workspaces/demo/snapshot", "/api/v2/system/audit"} {
+	for _, path := range []string{"/api/v2/auth/session", "/api/v2/workspaces/demo/devices", "/api/v2/workspaces/demo/lifecycle", "/api/v2/system/audit"} {
 		anon.do("GET", path, nil, 401)
 	}
 	anon.do("GET", "/api/v2/workspaces/demo/devices?token=abc", nil, 400)
@@ -468,26 +468,7 @@ func TestViewerScopeAndFieldLevelAuthorisation(t *testing.T) {
 	viewer.do("GET", "/api/v2/workspaces/other", nil, 404)
 	viewer.do("GET", "/api/v2/workspaces/other/devices", nil, 404)
 	stranger := e.login("stranger")
-	stranger.do("GET", "/api/v2/workspaces/demo/snapshot", nil, 404)
-	deviceID := devices[0].(map[string]any)["id"].(string)
-	stranger.do("GET", "/api/v2/workspaces/other/devices/"+deviceID, nil, 404)
-	viewer.do("GET", "/api/v2/workspaces/demo/devices/"+deviceID, nil, 200)
-
-	snap := data(viewer.do("GET", "/api/v2/workspaces/demo/snapshot", nil, 200))
-	if snap["workspace_name"] != "Synthetic Demo Event" || snap["stage_layout"] != "tournament-64-233" || snap["freshness"] != "fresh" {
-		t.Fatalf("demo snapshot: %v", snap)
-	}
-	ports := list(viewer.do("GET", "/api/v2/workspaces/demo/ports", nil, 200))
-	links := list(viewer.do("GET", "/api/v2/workspaces/demo/links", nil, 200))
-	if len(ports) != 6 || len(links) != 1 {
-		t.Fatalf("ports=%d links=%d", len(ports), len(links))
-	}
-	viewer.do("GET", "/api/v2/workspaces/demo/links?include_expired=maybe", nil, 400)
-	viewer.do("GET", "/api/v2/workspaces/demo/events?limit=0", nil, 400)
-	if events := list(viewer.do("GET", "/api/v2/workspaces/demo/events?limit=5", nil, 200)); len(events) != 5 {
-		t.Fatalf("events limit: %d", len(events))
-	}
-	viewer.do("GET", "/api/v2/workspaces/demo/bindings", nil, 200)
+	stranger.do("GET", "/api/v2/workspaces/demo/devices", nil, 404)
 }
 
 func TestOperatorBigscreenAndCSRF(t *testing.T) {
@@ -531,7 +512,6 @@ func TestOperatorBigscreenAndCSRF(t *testing.T) {
 		t.Fatalf("bigscreen: %s", raw)
 	}
 	tv.do("GET", "/api/v2/workspaces/demo/devices", nil, 401)
-	tv.do("GET", "/api/v2/workspaces/demo/snapshot", nil, 401)
 	tv.do("GET", "/api/v2/workspaces/nowhere/projections/bigscreen", nil, 404)
 
 	// Bearer sessions carry no ambient credential, so no CSRF token is needed.
@@ -564,10 +544,6 @@ func TestAdminInstanceRoutesAndDenialAudit(t *testing.T) {
 	}
 	if denied < 2 {
 		t.Fatalf("denied requests must be audited, got %d", denied)
-	}
-	stats := data(admin.do("GET", "/api/v2/system/storage", nil, 200))
-	if stats["schema_version"] != stats["latest_schema_version"] {
-		t.Fatalf("storage stats: %v", stats)
 	}
 	if n, err := e.auth.VerifyAuditChain(ctx); err != nil || n == 0 {
 		t.Fatalf("audit chain: %d %v", n, err)

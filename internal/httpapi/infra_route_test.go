@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
 )
@@ -27,11 +26,8 @@ const infraFile = `{"workspaces":[{"workspace_id":"demo",
  "firewall":{"name":"fw","vip":"192.0.2.1","ha_mode":"active_standby","units":[{"name":"fw-a","address":"192.0.2.11"},{"name":"fw-b","address":"192.0.2.12"}]},
  "gateways":[{"name":"core","kind":"core","address":"192.0.2.50"}]}]}`
 
-func TestInfraRoute(t *testing.T) {
-	e := setup(t)
-	// Disabled: 503, never an empty "healthy" body.
-	e.login("oper").do("GET", "/api/v2/workspaces/demo/infra", nil, 503)
-
+// The published infrastructure view, with and without identity values.
+func TestInfraView(t *testing.T) {
 	plan, err := infra.ParseFile(strings.NewReader(infraFile))
 	if err != nil {
 		t.Fatal(err)
@@ -39,14 +35,29 @@ func TestInfraRoute(t *testing.T) {
 	rd := &emptyReader{}
 	rt := infra.NewRuntime(infra.Options{Reader: rd})
 	rt.Apply(plan)
-	e2 := e.serve(httpapi.Deps{Infra: rt})
-	oper := e2.login("oper")
-	oper.do("GET", "/api/v2/workspaces/demo/infra", nil, 503) // nothing published yet
+	view := func(identity bool) map[string]any {
+		v, ok := rt.Get("demo", identity)
+		if !ok {
+			t.Fatal("no view")
+		}
+		raw, err := json.Marshal(v)
+		var out map[string]any
+		if err == nil {
+			err = json.Unmarshal(raw, &out)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if _, ok := rt.Get("demo", true); ok {
+		t.Fatal("a view before the first refresh")
+	}
 	if err := rt.Refresh(context.Background(), "demo"); err != nil {
 		t.Fatal(err)
 	}
 	calls := rd.calls.Load()
-	full := data(oper.do("GET", "/api/v2/workspaces/demo/infra", nil, 200))
+	full := view(true)
 	snap := full["snapshot"].(map[string]any)
 	sum := snap["summary"].(map[string]any)
 	// No data: unknown, never healthy, never zero traffic.
@@ -65,14 +76,12 @@ func TestInfraRoute(t *testing.T) {
 		t.Fatal("operator view lacks addresses")
 	}
 	// Viewer: the addresses, no MAC anywhere.
-	viewer := data(e2.login("viewer").do("GET", "/api/v2/workspaces/demo/infra", nil, 200))
+	viewer := view(false)
 	raw, _ = json.Marshal(viewer)
 	if viewer["addresses_redacted"] != true || !strings.Contains(string(raw), "192.0.2.11") || macAddress.Match(raw) {
 		t.Fatalf("viewer: %s", raw)
 	}
-	// Other Workspace: not found.
-	e2.login("stranger").do("GET", "/api/v2/workspaces/demo/infra", nil, 404)
 	if rd.calls.Load() != calls {
-		t.Fatal("a GET queried Prometheus")
+		t.Fatal("a read queried Prometheus")
 	}
 }

@@ -165,7 +165,11 @@ func TestSameDeviceSurvivesAddressAndHostnameChange(t *testing.T) {
 	if first.Decision.Action != identity.ActionCreate || first.Decision.IdentityState != "verified" {
 		t.Fatalf("first observation: %+v", first.Decision)
 	}
-	second := ingest(t, repo, "ws-a", core(10, "192.0.2.9", "FOC1111A1AA", "core-renamed"))
+	// Not told yet from a second switch that reports the same serial.
+	if first := ingest(t, repo, "ws-a", core(10, "192.0.2.9", "FOC1111A1AA", "core-renamed")); !first.Waiting {
+		t.Fatalf("one reading at a new address and by a new name: %+v", first.Decision)
+	}
+	second := ingest(t, repo, "ws-a", core(15, "192.0.2.9", "FOC1111A1AA", "core-renamed"))
 	if second.Decision.Action != identity.ActionAttach || second.Decision.DeviceID != first.Decision.DeviceID {
 		t.Fatalf("serial match must attach to the same device: %+v", second.Decision)
 	}
@@ -647,14 +651,14 @@ func TestPersistedIdentitySurvivesReopen(t *testing.T) {
 	}
 }
 
-// Frozen V1 SNMP fixtures (fixtures/v1/v1.0.0, sanitized-real): ifName
+// Frozen V1 SNMP fixtures (fixtures/v2/cisco, sanitized-real): ifName
 // walks use Cisco short names while LLDP reports full names; both must
 // resolve to the same stable port. The small-business alias "Ethernet 1" is
 // deliberately NOT equated with gi1, matching V1's golden assertion.
 func TestFrozenV1SNMPFixturesResolveStablePorts(t *testing.T) {
 	repo, _ := setup(t)
 	line := regexp.MustCompile(`^\.1\.3\.6\.1\.2\.1\.31\.1\.1\.1\.1\.(\d+) = STRING: (.+)$`)
-	root := filepath.Join("..", "..", "librenms+grafana", "tests", "fixtures", "snmp")
+	root := filepath.Join("..", "..", "fixtures", "v2", "cisco")
 	type sample struct {
 		name, ifName, lldpName string
 		lldpResolves           bool

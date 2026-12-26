@@ -7,7 +7,7 @@ import (
 )
 
 // ifAlias seat parsing matches V1 parse_ifalias (TEAM_RE, re.search) run by
-// tools/v2/gen_b3_player_dynamic_golden.py; V2 additionally rejects team
+// V1 itself at tag v2.2.5; V2 additionally rejects team
 // outside 1..999 and seat outside 1..99.
 func TestSeatAliasMatchesV1Golden(t *testing.T) {
 	raw, err := os.ReadFile("../../fixtures/v2/b3-players/dynamic-golden.json")

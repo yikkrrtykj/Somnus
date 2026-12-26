@@ -29,7 +29,6 @@ func TestC1LifecycleAPIRBACAndPreferences(t *testing.T) {
 	for _, c := range []*client{op, viewer} {
 		c.do("POST", "/api/v2/workspaces/demo/lifecycle/transitions", map[string]any{"to": "disabled", "expected_generation": 1}, 403, csrf(c)...)
 		c.do("PATCH", "/api/v2/workspaces/demo", map[string]any{"expected_generation": 1, "name": "x"}, 403, csrf(c)...)
-		c.do("GET", "/api/v2/workspaces/demo/lifecycle/eligibility", nil, 403)
 	}
 	moved := data(root.do("POST", "/api/v2/workspaces/demo/lifecycle/transitions", map[string]any{"to": "disabled", "expected_generation": 1, "reason": "event over"}, 200, csrf(root)...))
 	if moved["state"] != "disabled" || moved["generation"].(float64) != 2 {

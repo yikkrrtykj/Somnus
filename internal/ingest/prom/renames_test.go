@@ -30,6 +30,8 @@ func TestJoinRenames(t *testing.T) {
 		"renamed":              {[]RawSeries{now, old}, 1},
 		"renamed and back":     {[]RawSeries{old, now, rawOf(called("office"), 600, 700, 30, 1)}, 1},
 		"another port":         {[]RawSeries{old, rawOf(called("core-1", "ifIndex", "7"), 300, 600, 30, 1)}, 2},
+		"names left out":       {[]RawSeries{rawOf(called("office", "ifIndex", "7", "ifName", "Gi1/0/7", "ifDescr", "GigabitEthernet1/0/7", "ifAlias", "team 1-1"), 0, 300, 30, 1), rawOf(called("office", "ifIndex", "7"), 300, 600, 30, 1)}, 1},
+		"names only":           {[]RawSeries{rawOf(called("office", "ifName", "Gi1/0/7"), 0, 300, 30, 1), rawOf(called("office", "ifName", "Gi1/0/8"), 300, 600, 30, 1)}, 2},
 		"another switch":       {[]RawSeries{old, rawOf(called("core-1", "target_ip", "192.0.2.6"), 300, 600, 30, 1)}, 2},
 		"at the same instants": {[]RawSeries{old, rawOf(called("core-1"), 0, 300, 30, 1)}, 2},
 		"side by side":         {[]RawSeries{old, rawOf(called("core-1"), 10, 300, 30, 1)}, 2},

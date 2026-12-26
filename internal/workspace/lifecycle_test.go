@@ -222,14 +222,10 @@ func TestLifecycleTransitionsArchiveDeleteAndRBAC(t *testing.T) {
 	if w.Mode != "archived" || w.Status != "inactive" {
 		t.Fatalf("archived row: %+v", w)
 	}
-	el, err := f.svc.Eligibility(ctx, "ev-b")
-	if err != nil || el.Eligible || len(el.Blockers) == 0 {
-		t.Fatalf("eligibility must never allow cleanup without an archive: %+v %v", el, err)
-	}
 	if _, err := f.svc.Transition(ctx, f.mg(), "ev-b", workspace.TransitionRequest{To: workspace.StateDeleted, ExpectedGeneration: lc.Generation, ConfirmName: "wrong"}, f.now); apperr.ReasonOf(err) != workspace.ReasonConfirmMismatch {
 		t.Fatalf("delete without the confirmation: %v", err)
 	}
-	lc, err = f.svc.Transition(ctx, f.mg(), "ev-b", workspace.TransitionRequest{To: workspace.StateDeleted, ExpectedGeneration: lc.Generation, ConfirmName: newName}, f.now)
+	lc, err := f.svc.Transition(ctx, f.mg(), "ev-b", workspace.TransitionRequest{To: workspace.StateDeleted, ExpectedGeneration: lc.Generation, ConfirmName: newName}, f.now)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,6 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
+	"net"
+	"net/http"
 	"path/filepath"
 	"sync"
 	"time"
@@ -43,7 +46,13 @@ func (a *App) applyMonitorFile(ctx context.Context) {
 		}
 	}()
 	active := a.workspaceActive()
-	a.ownMonitor(ctx, cfgs, active)
+	own(ctx, a, "monitor", cfgs, active, func(c ping.Config) (string, []string) {
+		var out []string
+		for _, t := range c.Targets {
+			out = append(out, t.Address)
+		}
+		return c.WorkspaceID, out
+	})
 	a.last.foundPing = foundOnly
 	var keep []ping.Config
 	pcfgs := map[string]players.Config{}
@@ -230,6 +239,7 @@ func (a *App) newMonitor() error {
 	}
 	a.Ping = ping.NewRuntime(ping.Options{
 		Answered:        a.Answered,
+		Pinger:          a.Pinger,
 		Reader:          client,
 		Custom:          a.Custom,
 		TargetDir:       dir,
@@ -275,8 +285,7 @@ func (a *App) newMonitor() error {
 	// Player targets are checked for occupancy before any file write.
 	a.Players.Validator = a.Ping
 	a.Players.Ping = a.Ping
-	a.TopologyLog = &topology.Recorder{Store: a.Store}
-	a.Topology = &topology.Runtime{Store: a.Store, Recorder: a.TopologyLog, Ping: a.Ping, Logger: a.Logger,
+	a.Topology = &topology.Runtime{Store: a.Store, Recorder: &topology.Recorder{Store: a.Store}, Ping: a.Ping, Logger: a.Logger,
 		// The Inspector excerpts the current-generation B2 snapshot (in
 		// memory; nothing when B2 is off).
 		Infra: func(ws string) (*infra.Snapshot, bool) {
@@ -316,5 +325,23 @@ func (a *App) runLive(ctx context.Context) {
 			return
 		case <-t.C:
 		}
+	}
+}
+
+// servePingCounters offers the counters of the dense pings to the local
+// Prometheus. Without them the charts show the loss of the probes.
+func (a *App) servePingCounters(ctx context.Context) {
+	l, err := net.Listen("tcp", a.Config.PingListen)
+	if err != nil {
+		a.Logger.Warn("ping counters are not offered, charts show the loss of the 2 s probes", "error", err.Error())
+		return
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", a.Pinger)
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second}
+	stop := context.AfterFunc(ctx, func() { _ = srv.Close() })
+	defer stop()
+	if err := srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		a.Logger.Warn("ping counters stopped", "error", err.Error())
 	}
 }

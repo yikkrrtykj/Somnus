@@ -26,26 +26,12 @@ type PingView interface {
 
 func pingRoutes(s *Server) []Route {
 	return []Route{
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/ping", Scope: ScopeWorkspace, Action: auth.ActionSnapshotRead, Handler: s.pingView},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/ping/targets/{key}", Scope: ScopeWorkspace, Action: auth.ActionSnapshotRead, Handler: s.pingTarget},
 		{Method: "POST", Path: "/api/v2/workspaces/{ws}/ping/custom", Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Handler: s.customCreate},
 		{Method: "PATCH", Path: "/api/v2/workspaces/{ws}/ping/custom/{id}", Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Handler: s.customUpdate},
 		{Method: "DELETE", Path: "/api/v2/workspaces/{ws}/ping/custom/{id}", Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Handler: s.customDelete},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/ping/history", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Costly: true, Handler: s.pingHistory},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/ping/history.csv", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Costly: true, Handler: s.pingHistoryCSV},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/ping/custom/{id}/resolutions", Scope: ScopeWorkspace, Action: auth.ActionIdentityValuesRead, Handler: s.customHistory},
 	}
-}
-
-func (s *Server) pingPublished(rc *requestContext) (*ping.View, error) {
-	if s.deps.Ping == nil {
-		return nil, apperr.New(apperr.CodeUnavailable, "ping monitoring is not enabled")
-	}
-	v, ok := s.deps.Ping.Get(rc.ws)
-	if !ok {
-		return nil, apperr.New(apperr.CodeUnavailable, "ping view not yet available")
-	}
-	return v, nil
 }
 
 // writeView writes a published body with its read-time freshness: the
@@ -55,40 +41,6 @@ func writeView(w http.ResponseWriter, body json.RawMessage, expired bool) {
 		Data    json.RawMessage `json:"data"`
 		Expired bool            `json:"expired"`
 	}{body, expired})
-}
-
-// publishedView is a domain's published view as the API reads it.
-type publishedView interface {
-	Body(identityValues bool) json.RawMessage
-	Expired(now time.Time) bool
-}
-
-// writePublished writes the view get returns, with identity values only for
-// a principal allowed to read them.
-func writePublished[V publishedView](s *Server, w http.ResponseWriter, rc *requestContext, get func(*requestContext) (V, error)) error {
-	v, err := get(rc)
-	if err != nil {
-		return err
-	}
-	writeView(w, v.Body(rc.principal.Can(auth.ActionIdentityValuesRead, rc.ws)), v.Expired(s.now()))
-	return nil
-}
-
-func (s *Server) pingView(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	return writePublished(s, w, rc, s.pingPublished)
-}
-
-func (s *Server) pingTarget(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	v, err := s.pingPublished(rc)
-	if err != nil {
-		return err
-	}
-	body, ok := v.TargetBody(r.PathValue("key"), rc.principal.Can(auth.ActionIdentityValuesRead, rc.ws))
-	if !ok {
-		return apperr.New(apperr.CodeNotFound, "ping target not found")
-	}
-	writeView(w, body, v.Expired(s.now()))
-	return nil
 }
 
 // customPolicy is the address policy of a write: the Workspace's
@@ -208,35 +160,6 @@ func (s *Server) customDelete(w http.ResponseWriter, r *http.Request, rc *reques
 		return s.customWriteError(r, rc, err)
 	}
 	w.WriteHeader(http.StatusNoContent)
-	return nil
-}
-
-// customHistory pages the resolution windows of one target (addresses:
-// identity values only).
-func (s *Server) customHistory(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	if s.deps.Custom == nil {
-		return apperr.New(apperr.CodeUnavailable, "custom ping is not enabled")
-	}
-	id := r.PathValue("id")
-	var after int64
-	if c := r.URL.Query().Get("after_generation"); c != "" {
-		v, err := strconv.ParseInt(c, 10, 64)
-		if err != nil || v < 0 {
-			return apperr.New(apperr.CodeBadRequest, "invalid after_generation")
-		}
-		after = v
-	}
-	if !ping.ValidCustomID(id) {
-		return apperr.New(apperr.CodeBadRequest, "invalid id")
-	}
-	segs, more, err := s.deps.Custom.History(r.Context(), rc.ws, id, after)
-	if err != nil {
-		return err
-	}
-	if segs == nil {
-		segs = []ping.Segment{}
-	}
-	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{"windows": segs, "more": more}})
 	return nil
 }
 

@@ -167,7 +167,11 @@ type Report struct {
 	// ARP is the IPv4 neighbor cache read when arp capability is requested.
 	ARP        []ARPEntry `json:"arp,omitempty"`
 	ARPInvalid int        `json:"arp_invalid,omitempty"`
-	Usage      Usage      `json:"usage"`
+	// ARPInterfaces: only the entries of these interfaces were read.
+	ARPInterfaces []int `json:"arp_interfaces,omitempty"`
+	// ifChange is ifTableLastChange (0: the agent does not have it).
+	ifChange uint64
+	Usage    Usage `json:"usage"`
 	// Error is the category of the failure that ended the run early.
 	Error string `json:"error,omitempty"`
 }
@@ -176,6 +180,9 @@ type Report struct {
 type LLDPChassis struct {
 	Subtype int    `json:"subtype"`
 	ID      string `json:"id,omitempty"`
+	// Foreign is set when the ID is a MAC other than the switch's own base
+	// address.
+	Foreign bool `json:"foreign,omitempty"`
 }
 
 // Collector reads the configured capabilities from one session.
@@ -199,6 +206,9 @@ type Collector struct {
 	// be in: a Cisco switch is asked for each of them (fdb_ap.go).
 	APs     []string
 	APVLANs []int
+	// ARPVLANs: only the ARP entries of the interfaces in these VLANs are
+	// read, when the agent has one in each of them (Report.ARPInterfaces).
+	ARPVLANs []int
 	// Serial also reads the serial of a firewall whose vendor has it in an
 	// object of its own (one request a run).
 	Serial bool
@@ -216,7 +226,7 @@ const heavyRepetitions = 10
 func (c Collector) Collect(ctx context.Context, s *Session, caps map[string]bool) (r Report) {
 	r = Report{Started: time.Now(), Sections: map[string]Section{}}
 	defer func() { r.Finished, r.Usage = time.Now(), s.Usage() }()
-	if !c.system(ctx, s, &r) {
+	if !c.system(ctx, s, &r, caps[CapIfMIB]) {
 		return r
 	}
 	if c.Memo == nil {
@@ -225,7 +235,7 @@ func (c Collector) Collect(ctx context.Context, s *Session, caps map[string]bool
 	c.Memo.mu.Lock()
 	defer c.Memo.mu.Unlock()
 	c.Memo.settle(&r)
-	s.sizes = c.Memo.sizes
+	s.sizes, s.mem = c.Memo.sizes, &c.Memo.remembered
 	if c.Serial && strings.HasPrefix(r.System.SysObjectID+".", oidHillstone.String()+".") && ctx.Err() == nil {
 		if vals, err := s.Get(ctx, []OID{oidHillstoneSerial}); err == nil {
 			r.System.Serial, _ = vals[oidHillstoneSerial.String()].AsString()
@@ -284,8 +294,12 @@ func (r Report) UptimeAt() time.Time {
 	return r.Finished
 }
 
-func (c Collector) system(ctx context.Context, s *Session, r *Report) bool {
-	vals, err := s.Get(ctx, []OID{oidSysObjectID, oidSysUpTime, oidSysName, oidSysDescr, oidIfNumber})
+func (c Collector) system(ctx context.Context, s *Session, r *Report, interfaces bool) bool {
+	oids := []OID{oidSysObjectID, oidSysUpTime, oidSysName, oidSysDescr, oidIfNumber}
+	if interfaces {
+		oids = append(oids, oidIfTableLastChange)
+	}
+	vals, err := s.Get(ctx, oids)
 	if err != nil {
 		r.Sections[CapSystem] = failedSection(classify(ctx, err), 0)
 		r.Error = r.Sections[CapSystem].Error
@@ -304,6 +318,7 @@ func (c Collector) system(ctx context.Context, s *Session, r *Report) bool {
 	r.System.UptimeTicks = uint32(up.Uint)
 	r.System.SysName, _ = vals[oidSysName.String()].AsString()
 	r.System.SysDescr, _ = vals[oidSysDescr.String()].AsString()
+	r.ifChange = vals[oidIfTableLastChange.String()].Uint
 	r.System.IfNumber = -1
 	if n, ok := vals[oidIfNumber.String()].AsInt(); ok && n >= 0 && n <= 1<<20 {
 		r.System.IfNumber = int(n)
@@ -347,8 +362,14 @@ type columns struct {
 func walkColumnRows(ctx context.Context, s *Session, maxRows int, cols ...OID) columns {
 	ct := columns{cols: cols, data: make([][]Varbind, len(cols)), status: SectionComplete}
 	empty := true
+	joint := s.walkTogether(ctx, cols, maxRows)
 	for pos, col := range cols {
-		res := s.Walk(ctx, col, maxRows)
+		var res WalkResult
+		if joint != nil {
+			res = joint[pos]
+		} else {
+			res = s.Walk(ctx, col, maxRows)
+		}
 		ct.data[pos] = res.Rows
 		ct.count += len(res.Rows)
 		switch res.Status {
@@ -490,8 +511,22 @@ func (c Collector) ifmib(ctx context.Context, s *Session, r *Report) {
 		r.Sections[CapIfMIB] = Section{Status: SectionUnsupported}
 		return
 	}
-	t := walkColumns(ctx, s, 0, oidIfDescr, oidIfType, oidIfAdminStatus, oidIfOperStatus, oidIfName, oidIfAlias)
-	bad := 0
+	t := walkColumns(ctx, s, 0, oidIfAdminStatus, oidIfOperStatus, oidIfAlias)
+	if t.err == nil {
+		same := c.Memo.ifChange == r.ifChange
+		c.Memo.ifChange = r.ifChange
+		names := walkFixed(ctx, s, func(old table) bool { return same && sameRows(old, t) }, oidIfDescr, oidIfType, oidIfName)
+		t.status, t.err, t.count = worst(t.status, names.status), names.err, t.count+names.count
+		for idx, row := range names.rows {
+			if t.rows[idx] == nil {
+				t.rows[idx] = map[int]Varbind{}
+			}
+			for pos, v := range row {
+				t.rows[idx][3+pos] = v
+			}
+		}
+	}
+	bad, svis := 0, map[int]int{}
 	for _, idx := range sortedIndexes(t.rows) {
 		row := t.rows[idx]
 		ifIndex, ok := singleIndex(idx)
@@ -499,20 +534,25 @@ func (c Collector) ifmib(ctx context.Context, s *Session, r *Report) {
 			bad++
 			continue
 		}
-		itf := IfRow{IfIndex: ifIndex, Descr: strOf(row[0]), Alias: strOf(row[5])}
-		itf.Name = strOf(row[4])
+		itf := IfRow{IfIndex: ifIndex, Descr: strOf(row[3]), Alias: strOf(row[2])}
+		itf.Name = strOf(row[5])
 		if itf.Name == "" {
 			itf.Name = itf.Descr
 		}
-		itf.Type, _ = intOf(row[1])
-		itf.AdminStatus, _ = intOf(row[2])
-		itf.OperStatus, _ = intOf(row[3])
+		itf.Type, _ = intOf(row[4])
+		itf.AdminStatus, _ = intOf(row[0])
+		itf.OperStatus, _ = intOf(row[1])
 		if itf.Name == "" || len(itf.Name) > 128 {
 			bad++
 			continue
 		}
 		r.Interfaces = append(r.Interfaces, itf)
+		if m := vlanInterface.FindStringSubmatch(itf.Name); m != nil {
+			vlan, _ := strconv.Atoi(m[1])
+			svis[vlan] = itf.IfIndex
+		}
 	}
+	c.Memo.svis = svis
 	finish(r, CapIfMIB, t, len(r.Interfaces), bad)
 }
 
@@ -755,12 +795,12 @@ func macText(b []byte) string {
 }
 
 func (c Collector) lldp(ctx context.Context, s *Session, r *Report) {
-	vals, ok, err := probe(ctx, s, oidLldpLocChassisSubtype, oidLldpLocChassisID)
+	vals, err := s.Get(ctx, []OID{oidLldpLocChassisSubtype, oidLldpLocChassisID, oidBaseBridgeAddress})
 	if err != nil {
-		r.Sections[CapLLDP] = failedSection(err, 0)
+		r.Sections[CapLLDP] = failedSection(classify(ctx, err), 0)
 		return
 	}
-	if !ok {
+	if !vals[oidLldpLocChassisSubtype.String()].Exists() || !vals[oidLldpLocChassisID.String()].Exists() {
 		r.Sections[CapLLDP] = Section{Status: SectionUnsupported}
 		return
 	}
@@ -769,13 +809,25 @@ func (c Collector) lldp(ctx context.Context, s *Session, r *Report) {
 	if raw := vals[oidLldpLocChassisID.String()]; raw.Kind == KindOctets {
 		if sub == 4 {
 			r.LocalChassis.ID = macText(raw.Bytes)
+			base := vals[oidBaseBridgeAddress.String()]
+			r.LocalChassis.Foreign = base.Kind == KindOctets && macText(base.Bytes) != "" && macText(base.Bytes) != r.LocalChassis.ID
 		} else {
 			r.LocalChassis.ID = printable(raw.Bytes)
 		}
 	}
-	loc := walkColumns(ctx, s, 0, oidLldpLocPortIDSubtype, oidLldpLocPortID, oidLldpLocPortDesc)
 	rem := walkColumns(ctx, s, c.MaxNeighbors, oidLldpRemChassisSubtype, oidLldpRemChassisID, oidLldpRemPortIDSubtype,
 		oidLldpRemPortID, oidLldpRemPortDesc, oidLldpRemSysName)
+	loc := table{status: SectionEmpty}
+	if rem.err == nil && len(rem.rows) > 0 {
+		loc = walkFixed(ctx, s, func(old table) bool {
+			for idx := range rem.rows {
+				if o, _ := ParseOID(idx); len(o) == 3 && old.rows[strconv.Itoa(int(o[1]))] == nil {
+					return false
+				}
+			}
+			return true
+		}, oidLldpLocPortIDSubtype, oidLldpLocPortID, oidLldpLocPortDesc)
+	}
 	status, terr := rem.status, firstErr(rem.err, loc.err)
 	if loc.status != SectionComplete && loc.status != SectionEmpty {
 		status = worst(status, loc.status)

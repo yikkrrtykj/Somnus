@@ -753,11 +753,6 @@ func (s *Service) claimDue(ctx context.Context, cfg resolvedConfig, now time.Tim
 	return claimed, nil
 }
 
-// Dispatch claims and sends due pending deliveries using bounded concurrency.
-func (s *Service) Dispatch(ctx context.Context, now time.Time) error {
-	return s.dispatch(ctx, now, nil)
-}
-
 // dispatch is Dispatch without the deliveries of the held Workspaces.
 func (s *Service) dispatch(ctx context.Context, now time.Time, held map[string]bool) error {
 	if now.IsZero() {

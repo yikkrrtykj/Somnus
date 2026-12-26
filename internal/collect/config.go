@@ -61,6 +61,9 @@ type WorkspaceFile struct {
 	// PlayerVLANs are the business VLANs of the players (never written in a
 	// file; wsconfig.DeriveCollection).
 	PlayerVLANs []int `json:"-"`
+	// SeatsByPort: every player is found by the switch port of the seat;
+	// no address or address range is written down (likewise).
+	SeatsByPort bool `json:"-"`
 }
 
 // CredentialRef names where a community is kept; a file never holds it.
@@ -114,6 +117,9 @@ type Target struct {
 	// SeatFDB: a non-core switch with FDB and IF-MIB and no fdb_period in
 	// the file; SeatARP: an ARP source with no arp_period in the file.
 	SeatFDB, SeatARP bool
+	// SeatsByPort: see WorkspaceFile; the ARP seat lane then needs the
+	// VLANs of the players only.
+	SeatsByPort bool
 	// Unit: one unit of a firewall pair, on an address of its own. Only
 	// there is a serial read that stays the same after a failover.
 	Unit bool
@@ -334,7 +340,7 @@ func validateWorkspace(w WorkspaceFile, env Env) (Workspace, error) {
 		tgt := Target{Address: addr, Port: uint16(port), Kind: t.Kind, Role: t.Role, Credential: cred, CredentialName: t.Credential,
 			Capabilities: caps, InventoryPeriod: t.InventoryPeriod.D(), FDBPeriod: t.FDBPeriod.D(), ARPPeriod: t.ARPPeriod.D(), Unit: t.Unit}
 		if t.Kind == "switch" {
-			tgt.PlayerVLANs = w.PlayerVLANs
+			tgt.PlayerVLANs, tgt.SeatsByPort = w.PlayerVLANs, w.SeatsByPort
 		}
 		tgt.SeatFDB = tgt.FDBPeriod == 0 && t.Kind == "switch" && t.Role != "core" && caps[snmp.CapFDB] && caps[snmp.CapIfMIB]
 		tgt.SeatARP = tgt.ARPPeriod == 0 && caps[snmp.CapARP]

@@ -12,6 +12,8 @@ Config Revision 比较、快照、operation 唯一键与状态写入按 [数据�
 
 ## 归档与切换
 
+2.2.6 起不再提供单赛事归档命令：没有页面用到，赛事结束后数据不再保留（#389）。旧实现在标签 v2.2.5。下面归档要求留作以后重做时参考。
+
 Template 剥离历史及凭据；Backup 包含恢复所需状态，保护所需秘密；Archive 保有 SQLite 一致性备份、TSDB 块、拓扑、报告、脱敏配置、窗口与 SHA256SUMS。TSDB Snapshot 的管理端只允许内部隔离调用；包含所需 head 时段，恢复试读确认完整性。原生完整 TSDB 快照限实例级灾备权限。只有证明确含单一已授权 Workspace 的隔离实例才可直接用于 Workspace Archive；共享实例必须生成并复核仅含目标 Workspace 的 SQLite 与时序导出。范围无法证明时阻断导出、跨 Workspace 恢复、清理。通过校验与隔离恢复演练才可归档后清理对应范围。在线保留按 30 天评估，另定归档生命周期。
 
 影子期至少 72 小时，复用原抓取，V2 只读 V1 且模拟通知。隔离输出与 V1 运行目录，比较对等、资源、告警和快照；仅 Owner 可授权流量切换。需要专项采集的设备范围和预算单独审核。
@@ -23,6 +25,6 @@ Template 剥离历史及凭据；Backup 包含恢复所需状态，保护所需�
 | 配置或规则错误 | 回退匹配 revision 和规则快照，复查后定向恢复受影响模块 | 操作状态明确，健康服务保持身份 |
 | 已切 V2 后回退 V1 | 停 V2 写入，封存其 DB/告警/审计增量及 TSDB；恢复 V1 投影和告警所有权 | 双向保全时间窗，无重复通知与静默数据丢失 |
 
-V2.0-E 实现（[#182](https://github.com/yikkrrtykj/somnus/issues/182)）：单 Workspace 归档见 `internal/archive`，命令为 `archive-create`、`archive-verify`、`archive-restore-drill`。共享 Prometheus 无法证明单一 Workspace 范围，因此时序数据不导出，在 manifest 中记录为排除，不解除任何时序清理。程序和数据的分级回滚见 `deploy/v2/{upgrade,rollback,uninstall}.sh`，操作步骤见 [安装运维手册](operations/INSTALL.zh-CN.md)。
+V2.0-E 实现（[#182](https://github.com/yikkrrtykj/somnus/issues/182)）：程序和数据的分级回滚见 `deploy/v2/{upgrade,rollback,uninstall}.sh`，操作步骤见 [安装运维手册](operations/INSTALL.zh-CN.md)。
 
 [Prometheus TSDB API](https://prometheus.io/docs/prometheus/latest/querying/api/#tsdb-admin-apis)

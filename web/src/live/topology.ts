@@ -147,16 +147,24 @@ export function trafficStep(seconds: number): number {
   return Math.max(30, Math.ceil(seconds / MAX_POINTS / 30) * 30);
 }
 
+// withoutLink fills in what a port without a link carries and counts: its
+// counters are not read, and nothing passes it. status is the ifOperStatus
+// at the same instants; with a link, or unknown, a gap stays a gap.
+export function withoutLink(values: (number | null)[], status: (number | null)[]): (number | null)[] {
+  return values.map((v, i) => (v === null && (status[i] ?? 1) !== 1 ? 0 : v));
+}
+
 // portTraffic lays both directions on the steps of the served range; a
 // missing instant is a gap, never zero.
 export function portTraffic(r: MetricsResult): PortTraffic {
   const at = (s: string) => Math.round(Date.parse(s) / 1000);
   const [from, to] = [at(r.start), at(r.end)];
   const values = (name: string) => new Map((r.series.find((s) => s.name === name)?.points ?? []).map((p) => [at(p.t), p.v]));
-  const [rx, tx] = [values("in"), values("out")];
+  const [rx, tx, status] = [values("in"), values("out"), values("status")];
   const t: number[] = [];
-  if (rx.size || tx.size) for (let x = from; x <= to; x += r.step_seconds) t.push(x);
-  return { from, to, t, in: t.map((x) => rx.get(x) ?? null), out: t.map((x) => tx.get(x) ?? null) };
+  if (rx.size || tx.size || status.size) for (let x = from; x <= to; x += r.step_seconds) t.push(x);
+  const read = (m: Map<number, number>) => withoutLink(t.map((x) => m.get(x) ?? null), t.map((x) => status.get(x) ?? null));
+  return { from, to, t, in: read(rx), out: read(tx) };
 }
 
 export function usePortTraffic(ws: string | undefined, device: string, port: string, range: Range, now: number) {
@@ -170,6 +178,6 @@ export function usePortTraffic(ws: string | undefined, device: string, port: str
     enabled: !!ws,
     retry: false,
     placeholderData: (old, prev) => (prev?.queryKey[3] === port ? old : undefined),
-    queryFn: async ({ signal }) => portTraffic(await api<MetricsResult>("GET", `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/metrics/switch_port_traffic?${q}`, undefined, signal)),
+    queryFn: async ({ signal }) => portTraffic(await api<MetricsResult>("GET", `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/metrics/switch_port_history?${q}`, undefined, signal)),
   });
 }

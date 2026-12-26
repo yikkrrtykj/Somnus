@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { Range } from "@/proto/time";
 import type { ErrorSource } from "./portErrors";
-import { trafficStep } from "./topology";
+import { trafficStep, withoutLink } from "./topology";
 
 // Switch ports: who is on them, what they carried and counted, and the
 // traffic limits set for them (internal/porthistory, internal/app/ports.go).
@@ -258,15 +258,16 @@ export interface PortSeries {
 export function portSeries(r: MetricsResult): PortSeries {
   const g = grid(r, ["in", "out", "in_errors", "out_errors", "in_discards", "out_discards", "status", "speed"]);
   const v = (i: number) => g.values[i] ?? [];
-  const [ie, oe, id, od] = [counted(v(2)), counted(v(3)), counted(v(4)), counted(v(5))];
+  const read = (values: Values) => withoutLink(values, v(6));
+  const [ie, oe, id, od] = [read(counted(v(2))), read(counted(v(3))), read(counted(v(4))), read(counted(v(5)))];
   const speeds = v(7).filter((x): x is number => x !== null && x > 0);
   return {
     from: g.from,
     to: g.to,
     step: g.step,
     t: g.t,
-    in: v(0),
-    out: v(1),
+    in: read(v(0)),
+    out: read(v(1)),
     errors: add(ie, oe),
     discards: add(id, od),
     inErrors: ie,

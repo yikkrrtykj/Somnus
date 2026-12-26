@@ -32,7 +32,13 @@ func (a *App) applyInfraFile(ctx context.Context) {
 	foundOnly := a.addFoundInfra(&plan, errs)
 	now := time.Now()
 	active := a.workspaceActive()
-	a.ownInfra(ctx, plan.Workspaces, active)
+	own(ctx, a, "infra", plan.Workspaces, active, func(c infra.Config) (string, []string) {
+		var out []string
+		for _, g := range c.Gateways {
+			out = append(out, g.Address)
+		}
+		return c.WorkspaceID, out
+	})
 	var keep infra.Plan
 	for _, c := range plan.Workspaces {
 		ok, err := active(ctx, c.WorkspaceID)

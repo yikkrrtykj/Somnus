@@ -34,13 +34,16 @@ Network Health 为 Normal、Degraded、Critical 或 Unknown；Coverage 另存必
 | 证据 | 强度 | 用途 |
 | --- | --- | --- |
 | 机箱序列号（限定厂商作用域，排除空值、占位值和重复字符） | 强 | 认定同一设备 |
-| 经过验证的 LLDP 本机 Chassis ID（排除全零、广播、组播） | 强 | 认定同一设备；解析链路对端 |
+| 经过验证的 LLDP 本机 Chassis ID（排除全零、广播、组播；等于本机 `dot1dBaseBridgeAddress`，或没有序列号可用） | 强 | 认定同一设备；解析链路对端 |
 | sysObjectID | 弱 | 型号一致性校验 |
 | 管理 IP、Hostname、单一 ifIndex、未验证 MAC | 弱 | 仅作历史与展示，不能合并历史 |
 
 1. 强证据唯一命中一个设备时归属该设备。命中多个设备、同类强证据值冲突、型号不一致或该设备处于冲突状态时，一律进入待确认，不改动任何设备。
 2. 无强命中而带新的强证据时：地址由一台已验证设备持有，视为设备更换或地址复用，新建设备并把地址从旧设备迁出，不继承历史；地址由临时设备持有，进入待确认。
    - 例外是防火墙：配置里填的地址就是它的身份，不看序列号、Chassis ID、Hostname 和型号。主备共用的虚拟地址由当前主机应答，切换后这些都会变，仍是同一台：不新建设备，不待确认，端口按接口名延续，部件序列号不参与。这个地址以前属于别的类型的设备时，新建防火墙并迁出地址。
+   - Chassis ID 不是本机基础地址、又读到序列号时，只当弱证据（现场两台 WS-C2960X 报同一个编号）。以前只靠它认定的设备，在同一地址补上序列号，仍是原来那台。
+   - 单台可堆叠交换机（WS-C2960X）的机箱在堆叠实体下面，2.2.5 之前没读它的序列号。临时设备的地址、Hostname、型号都不变、只多出这个序列号时，直接认定为原来那台，不待确认。
+   - 不同地址、不同 Hostname 报同一强证据：另有一项强证据不同，马上新建设备；没有别的证据时，等各地址再读一次，都有应答算两台，旧地址 12 分钟没有应答或已被别的设备占用算换了地址（`identity/shared.go`）。
 3. 只有弱证据：命中已有地址或 Hostname 时进入待确认；都不命中时新建临时设备（provisional）。相同的待确认请求去重，不重复创建。
 4. 管理地址、Hostname 和证据各按有效窗保存。同一活动地址、同一活动强证据只能属于一台设备，由唯一索引强制。
 5. 端口身份 = 设备 + 规范化接口名：Cisco 缩写只在其后紧跟数字时展开，并区分 LAG、物理和逻辑接口。
@@ -164,7 +167,7 @@ Network Health 为 Normal、Degraded、Critical 或 Unknown；Coverage 另存必
 - WAL 超过 `wal_truncate_bytes`（64 MiB）时升级为 TRUNCATE，即使 PASSIVE 因读事务持续重叠而无法到达日志末尾（checkpoint 饥饿）。TRUNCATE 只等待已打开的读事务，最长 `wal_truncate_wait`（默认 50 ms，上限 2 s）：日志完全回填后新开始的读事务读取数据库文件，不再占用日志。等待期间写入最多被推迟这么久；超时记为 busy，下一周期再试，不循环。B0 的 1000 台隔离运行中未加升级时峰值 WAL 达 856 MiB，即由此问题导致（见[性能合同](PERFORMANCE-CONTRACT.md)）。
 - 状态机（B0-R07）：PASSIVE 或 TRUNCATE 任一出错即为 failing 并退避，只有无错误的一轮才是 ok；`risk` 用一句话说明非 ok 的原因，System Health、CLI 与日志使用同一文本。`wal_hard_limit_bytes` 是告警阈值（critical），不是容量上限，不会拒绝写入；磁盘容量仍为独立的生产门禁。
 - PASSIVE 未到达日志末尾即“被阻塞”：记录活动读事务数、最老读事务的时长与类别（`read`、`backup`），超过 `wal_blocked_warn` 告警一次。错误（含磁盘满）记录时间与内容，按 2 的幂退避至 `wal_max_backoff`；超过 `wal_hard_limit_bytes`（1 GiB）为 critical。
-- 状态（level、WAL/DB 大小与峰值、最近一次及最近一次 TRUNCATE 结果、计数、退避、阻塞起点、读事务）经 `GET /api/v2/system/storage` 与 CLI `wal-status` 提供。退出时尝试一次 TRUNCATE。
+- 状态（level、WAL/DB 大小与峰值、最近一次及最近一次 TRUNCATE 结果、计数、退避、阻塞起点、读事务）经 CLI `wal-status` 提供。退出时尝试一次 TRUNCATE。
 
 ## 观测接入合同（B0-6）
 

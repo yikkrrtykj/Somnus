@@ -15,7 +15,6 @@ func lifecycleRoutes(s *Server) []Route {
 		{Method: "PATCH", Path: "/api/v2/workspaces/{ws}", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceManage, Handler: s.patchWorkspace},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/lifecycle", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceRead, Handler: s.getLifecycle},
 		{Method: "POST", Path: "/api/v2/workspaces/{ws}/lifecycle/transitions", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceManage, Handler: s.transitionWorkspace},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/lifecycle/eligibility", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceManage, Handler: s.workspaceEligibility},
 		{Method: "GET", Path: "/api/v2/me/preferences", Scope: ScopeSession, Handler: s.getPreferences},
 		{Method: "PUT", Path: "/api/v2/me/preferences", Scope: ScopeSession, Handler: s.putPreferences},
 		{Method: "PUT", Path: "/api/v2/me/password", Scope: ScopeSession, Handler: s.putPassword},
@@ -90,10 +89,6 @@ func (s *Server) transitionWorkspace(w http.ResponseWriter, r *http.Request, rc 
 		return err
 	}
 	return reply(s.deps.Workspaces.Transition(r.Context(), s.deps.Auth.Guard(rc.principal, auth.ActionWorkspaceManage), rc.ws, req, s.now())).send(w, http.StatusOK)
-}
-
-func (s *Server) workspaceEligibility(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	return reply(s.deps.Workspaces.Eligibility(r.Context(), rc.ws)).send(w, http.StatusOK)
 }
 
 func (s *Server) getPreferences(w http.ResponseWriter, r *http.Request, rc *requestContext) error {

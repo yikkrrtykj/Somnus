@@ -87,8 +87,12 @@ func setup(t *testing.T, requestTimeout ...time.Duration) *rig {
 	testutil.Workspace(t, store, "ws-a")
 	r := &rig{store: store, inv: inventory.New(store)}
 	r.engine, r.sched, r.fdb = newEngine(t, store, requestTimeout...)
+	// Two Cisco switches: CDP names the access switch as it names itself.
+	stack := loadFixture(t, "synthetic-cisco-stack.snmprec")
+	stack["1.0.8802.1.1.2.1.4.1.1.9.0.10101.1"] = snmptest.Value{Type: gosnmp.OctetString, Value: []byte("synthetic-access-1")}
+	stack["1.3.6.1.4.1.9.9.23.1.2.1.1.6.10101.1"] = snmptest.Value{Type: gosnmp.OctetString, Value: []byte("synthetic-access-1")}
 	var err error
-	if r.stack, err = snmptest.Listen("127.0.0.2:0", community, loadFixture(t, "synthetic-cisco-stack.snmprec")); err != nil {
+	if r.stack, err = snmptest.Listen("127.0.0.2:0", community, stack); err != nil {
 		t.Fatal(err)
 	}
 	if r.access, err = snmptest.Listen("127.0.0.3:0", community, loadFixture(t, "synthetic-cisco-access.snmprec")); err != nil {
@@ -237,6 +241,16 @@ func TestCDPOnlySwitchesAreLinked(t *testing.T) {
 	if n := count(t, r.store, `SELECT count(*) FROM links WHERE workspace_id='ws-a'`); n != 1 {
 		t.Fatalf("%d links for one cable", n)
 	}
+	// The port is also known as one that leads to a switch of the plan (the
+	// stack gives no chassis ID here, so nothing is said of its own ports).
+	waitFor(t, "the port to lead to a switch", func() bool {
+		ports := r.engine.PortsToSwitches("ws-a", time.Now())
+		n := 0
+		for id := range ports {
+			n += count(t, r.store, `SELECT count(*) FROM links WHERE workspace_id='ws-a' AND ? IN (a_port_id, b_port_id)`, id)
+		}
+		return n == 1 && len(ports) == 1
+	})
 	if n := count(t, r.store, `SELECT count(*) FROM link_evidence WHERE workspace_id='ws-a' AND source<>'cdp'`); n != 0 {
 		t.Fatalf("%d rows not from CDP", n)
 	}
@@ -272,10 +286,11 @@ func TestSilentTargetNeverRemovesPorts(t *testing.T) {
 	// A truncated walk is partial: ports are not marked absent either.
 	r.stack.SetMode(snmptest.Normal)
 	table := loadFixture(t, "synthetic-cisco-stack.snmprec")
-	for k := range table {
-		if strings.HasPrefix(k, "1.3.6.1.2.1.31.1.1.1.1.2") { // drop ifName of member 2: ifNumber now disagrees
-			delete(table, k)
-			delete(table, strings.Replace(k, "1.3.6.1.2.1.31.1.1.1.1.", "1.3.6.1.2.1.2.2.1.2.", 1))
+	for k := range table { // drop the interfaces of member 2: ifNumber now disagrees
+		for _, col := range []string{"1.3.6.1.2.1.31.1.1.1.1", "1.3.6.1.2.1.31.1.1.1.18", "1.3.6.1.2.1.2.2.1.2", "1.3.6.1.2.1.2.2.1.3", "1.3.6.1.2.1.2.2.1.7", "1.3.6.1.2.1.2.2.1.8"} {
+			if strings.HasPrefix(k, col+".2") {
+				delete(table, k)
+			}
 		}
 	}
 	r.stack.SetTable(table)

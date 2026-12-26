@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gosnmp/gosnmp"
+
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect/sched"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
@@ -151,6 +153,7 @@ func TestFDBLookupChecksTheCurrentState(t *testing.T) {
 		r.setAccess(t, map[string]snmptest.Value{
 			"1.3.6.1.2.1.31.1.1.1.1.10101": str("TenGigabitEthernet1/1/1"),
 			"1.3.6.1.2.1.2.2.1.2.10101":    str("TenGigabitEthernet1/1/1"),
+			"1.3.6.1.2.1.31.1.5.0":         {Type: gosnmp.TimeTicks, Value: uint32(4711)}, // ifTableLastChange
 		})
 		r.inventoryOnce(t, tg)
 		var now string

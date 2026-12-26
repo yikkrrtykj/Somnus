@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/fastping"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
 )
 
@@ -72,6 +73,10 @@ type Options struct {
 	// Controller returns the APs a Workspace's UniFi controller reports, as
 	// the series an exporter would give (Wireless.Direct).
 	Controller func(ws string) []Series
+	// Pinger sends the dense pings the loss is read from, PingEvery their
+	// spacing per job (0: none); nil: loss is that of the probes.
+	Pinger    *fastping.Pinger
+	PingEvery func(ws, job string) time.Duration
 	// Interval is the scheduler tick (default 5 s); every domain is
 	// refreshed at its own cadence (Cadence), never faster than a tick.
 	Interval time.Duration
@@ -420,6 +425,7 @@ func (r *Runtime) Apply(p Plan) {
 			st.current.Store(nil)
 			st.mu.Unlock()
 			delete(r.ws, ws)
+			r.o.Pinger.Want("infra:"+ws, nil)
 			r.unclaimLocked(ws, nil)
 			r.dropBudget(st)
 			if wasPublishing || (r.o.TargetDir != nil && r.o.TargetDir.Exists(ws)) {
@@ -1092,7 +1098,7 @@ func (r *Runtime) refresh(ctx context.Context, ws string, st *wsState) error {
 		queryAPs = APTargetSet{State: "scope_conflict", Targets: []APTarget{}, Excluded: map[string]int{}}
 	}
 	// Requests of the due domains (no transaction is held meanwhile).
-	qs := DomainQueries(cfg, inv, queryAPs, preScopes)
+	qs := DomainQueries(cfg, inv, queryAPs, preScopes, pre)
 	if wlConflict {
 		delete(qs, "wireless")
 	}
@@ -1148,7 +1154,7 @@ func (r *Runtime) refresh(ctx context.Context, ws string, st *wsState) error {
 	}
 	snap := Build(BuildInput{Config: cfg, Inventory: inv, Fetched: f, APTargets: st.aps, PreviousActive: st.prevActive,
 		LastSuccess: maps.Clone(st.lastSuccess), Sequence: r.seq.Add(1), Bindings: post, Scopes: postScopes, Generation: gen, WirelessConflict: wlConflict,
-		Silent: func(job, address string) bool { return r.o.Answered.Silent(ws, job, address) }}, r.o.Now())
+		Silent: func(job, address string) bool { return r.o.Answered.Silent(ws, job, address) }, Recent: r.o.Pinger.Loss}, r.o.Now())
 	snap.FetchMillis = float64(fetchDur.Microseconds()) / 1000
 	if snap.HA.Active != "" {
 		st.prevActive = snap.HA.Active
@@ -1174,6 +1180,9 @@ func (r *Runtime) refresh(ctx context.Context, ws string, st *wsState) error {
 	}
 	r.callHook("in_snapshot_store")
 	st.current.Store(&published{snap: snap, full: full, redacted: red})
+	if r.o.Pinger != nil && r.o.PingEvery != nil && f.Errors["gateway"] == "" {
+		r.o.Pinger.Want("infra:"+ws, DensePings(snap.Gateways, func(job string) time.Duration { return r.o.PingEvery(ws, job) }))
+	}
 	if st.loaded {
 		st.lastErr.Store(nil)
 	}

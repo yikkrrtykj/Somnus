@@ -213,16 +213,3 @@ func stackContinuity(o Observation, view View, d string) bool {
 	}
 	return true
 }
-
-// stackChanged reports whether the observation's strong evidence differs
-// from the device's (a switchover the members proved).
-func stackChanged(o Observation, d Candidate) bool {
-	for _, held := range d.StrongKeys {
-		for _, seen := range o.StrongKeys() {
-			if held.Kind == seen.Kind && (held.Value != seen.Value || held.Scope != seen.Scope) {
-				return true
-			}
-		}
-	}
-	return false
-}

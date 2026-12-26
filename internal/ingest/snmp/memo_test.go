@@ -66,7 +66,9 @@ func TestMemoSkipsUnchangedHardware(t *testing.T) {
 	caps := []string{CapIfMIB, CapEntity, CapOptics}
 	var m Memo
 	full, _ := readWith(t, a, nil, CapIfMIB)
-	_, base := readWith(t, a, nil, CapIfMIB)
+	var alone Memo
+	_, unknown := readWith(t, a, &alone, CapIfMIB)
+	_, base := readWith(t, a, &alone, CapIfMIB)
 	first, n1 := readWith(t, a, &m, caps...)
 	again, n2 := readWith(t, a, &m, caps...)
 	sameContent(t, "hardware", first, again)
@@ -85,7 +87,8 @@ func TestMemoSkipsUnchangedHardware(t *testing.T) {
 		t.Fatalf("optical power is not current: %+v", r.Optics)
 	}
 
-	// Each of these makes the next read a full one.
+	// Each of these makes the next read a full one, of the hardware at least.
+	hardware := n1 - (unknown - base) - 5
 	serial := ""
 	for _, e := range first.Entities {
 		if e.Class == entClassChassis {
@@ -103,8 +106,8 @@ func TestMemoSkipsUnchangedHardware(t *testing.T) {
 	} {
 		c.change()
 		a.SetTable(tbl)
-		if _, n := readWith(t, a, &m, caps...); n < n1 {
-			t.Fatalf("%s: %d requests, want a full read (%d)", c.name, n, n1)
+		if _, n := readWith(t, a, &m, caps...); n < hardware {
+			t.Fatalf("%s: %d requests, want a full read (%d)", c.name, n, hardware)
 		}
 		if _, n := readWith(t, a, &m, caps...); n != n2 {
 			t.Fatalf("after %s: %d requests, want %d", c.name, n, n2)
@@ -112,7 +115,7 @@ func TestMemoSkipsUnchangedHardware(t *testing.T) {
 	}
 	// And so does its age.
 	m.entity.at = m.entity.at.Add(-memoHold)
-	if _, n := readWith(t, a, &m, caps...); n < n1 {
+	if _, n := readWith(t, a, &m, caps...); n < hardware {
 		t.Fatalf("an old walk was used: %d requests", n)
 	}
 
@@ -196,7 +199,8 @@ func TestMemoARPTable(t *testing.T) {
 	first, n1 := readWith(t, a, &m, CapARP)
 	again, n2 := readWith(t, a, &m, CapARP)
 	sameContent(t, "ARP table", first, again)
-	if len(first.ARP) != 1 || n2 != n1-2 {
+	// Not the table of ipNetToPhysical again, and both columns at once.
+	if len(first.ARP) != 1 || n2 != n1-3 {
 		t.Fatalf("entries %d, requests %d then %d", len(first.ARP), n1, n2)
 	}
 }
@@ -248,7 +252,7 @@ func TestMemoStopsAtTheEndOfATable(t *testing.T) {
 	var m Memo
 	first, n1 := readWith(t, a, &m, CapCDP)
 	again, n2 := readWith(t, a, &m, CapCDP)
-	if !reflect.DeepEqual(first.CDP, again.CDP) || len(first.CDP) < 3 || n1 != n2 || again.Usage.BytesReceived*2 > first.Usage.BytesReceived {
+	if !reflect.DeepEqual(first.CDP, again.CDP) || len(first.CDP) < 3 || n1 != n2+2 || again.Usage.BytesReceived*2 > first.Usage.BytesReceived {
 		t.Fatalf("%d neighbours, requests %d then %d, bytes %d then %d", len(first.CDP), n1, n2, first.Usage.BytesReceived, again.Usage.BytesReceived)
 	}
 	for i := 103; i < 160; i++ {

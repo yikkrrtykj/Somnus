@@ -426,7 +426,8 @@ func (s *Service) Port(ctx context.Context, ws, port string) (Port, bool, error)
 	return p, true, nil
 }
 
-// Last is where each MAC is plugged in, or was last since then.
+// Last is where each MAC is plugged in, or was last since then. A port that
+// turned out to lead to another switch is not where.
 func (s *Service) Last(ctx context.Context, ws string, macs []string, since time.Time) (map[string]Port, error) {
 	out := map[string]Port{}
 	if len(macs) == 0 {
@@ -436,11 +437,13 @@ func (s *Service) Last(ctx context.Context, ws string, macs []string, since time
 	if err != nil {
 		return nil, err
 	}
+	uplink, _ := s.uplinks(ws, time.Now())
 	for _, mac := range macs {
 		list, err := s.stays(ctx, ws, "mac=?", mac, ports)
 		if err != nil {
 			return nil, err
 		}
+		list = slices.DeleteFunc(list, func(x Stay) bool { return uplink[x.PortID] })
 		if len(list) > 0 && !parse(list[0].To).Before(since) {
 			out[mac] = list[0].Port
 		}

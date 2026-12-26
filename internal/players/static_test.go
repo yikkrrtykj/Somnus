@@ -16,7 +16,7 @@ type goldenEntry struct {
 }
 
 // Static parsing and dedupe match V1 generate-player-targets.py executed by
-// python (tools/v2/gen_b3_player_golden.py).
+// python (golden made at tag v2.2.5).
 func TestStaticMatchesV1Golden(t *testing.T) {
 	raw, err := os.ReadFile("../../fixtures/v2/b3-players/static-golden.json")
 	if err != nil {

@@ -337,10 +337,10 @@ func TestRunDeadlineIsTimeoutNotEmpty(t *testing.T) {
 }
 
 func TestV1CiscoFixtureFragments(t *testing.T) {
-	// The de-identified V1 fixtures (librenms+grafana/tests/fixtures/snmp)
+	// The de-identified V1 fixtures (fixtures/v2/cisco)
 	// are snmpwalk text. They lack ifType for the aggregates; the
 	// synthetic additions below are marked as such.
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "librenms+grafana", "tests", "fixtures", "snmp", "cisco-2960x.json"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "fixtures", "v2", "cisco", "cisco-2960x.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

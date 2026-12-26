@@ -13,7 +13,7 @@ func TestProjectionLossFollowsStatus(t *testing.T) {
 	rtt := 12.0
 	mk := func(loss *float64) SeatEntry {
 		var se SeatEntry
-		se.health(ping.Result{Target: ping.Target{Key: "player-ping|10.0.0.1", Scope: "ok"}, State: "up", RTTms: &rtt, Loss: loss}, nil)
+		se.health(ping.Result{Target: ping.Target{Key: "player-ping|10.0.0.1", Scope: "ok"}, State: "up", RTTms: &rtt, Loss: loss, Lossy: loss != nil && *loss > 0}, nil)
 		return se
 	}
 	l23, l0 := 0.23, 0.0

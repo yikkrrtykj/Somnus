@@ -124,6 +124,9 @@ type RawPoint struct {
 	Valid bool     `json:"valid"`
 	OK    bool     `json:"ok"`
 	RTTms *float64 `json:"rtt_ms"`
+	// Loss (0..1) since the probe before, the dense pings of the monitor
+	// counted in; absent where there are none (OK alone tells it then).
+	Loss *float64 `json:"loss,omitempty"`
 }
 
 // Bucket is one downsampled interval: min, max, count, failures and the
@@ -1028,16 +1031,15 @@ func (h *Historian) resolveWindows(ctx context.Context, ws string, meta historyT
 		others := append(append([]infra.Interval(nil), bd.Others...), authOthers...)
 		if mayBindB0Device(t.Category) {
 			if bd.State == infra.BindingBound {
-				var out []Window
+				// The device's windows, and what the address answered while
+				// it was configured and no device was known at it.
+				own := authOwn
 				for _, sg := range bd.Segments {
-					if t.DeviceID != "" && sg.DeviceID != t.DeviceID {
-						continue
+					if t.DeviceID == "" || sg.DeviceID == t.DeviceID {
+						own = append(own, infra.Interval{From: sg.From, To: sg.To})
 					}
-					from := maxTime(effStart, sg.From)
-					to, endExcl := clipEnd(sg.To, reqEnd)
-					out = append(out, subtractIntervals(Window{Address: t.Address, From: from, To: to, EndExclusive: endExcl}, others)...)
 				}
-				return out, nil
+				return intervalWindows(t.Address, own, others, effStart, reqEnd), nil
 			}
 			if !withoutDevice(bd.State) {
 				return nil, apperr.New(apperr.CodeConflict, "target is not attributable to this workspace")
@@ -1097,6 +1099,7 @@ func (h *Historian) segment(ctx context.Context, t Target, w Window, interval ti
 		}
 		seg.Mode = "raw"
 		seg.Points, seg.Stats = rawStatsBounded(raw, w.From, w.To, w.ExcludeFrom, w.EndExclusive)
+		h.denseLoss(ctx, &seg, w, secs)
 		return seg, nil
 	}
 	step := time.Duration(math.Ceil(span.Seconds()/HistoryBuckets)) * time.Second

@@ -17,7 +17,7 @@ import (
 )
 
 // Dynamic wired / wireless discovery matches V1 join_gateway_arp_to_teams
-// (tools/v2/gen_b3_player_dynamic_golden.py) when every V1 input is current
+// (golden made at tag v2.2.5) when every V1 input is current
 // evidence: confirmed fresh ARP, confirmed edge FDB on the alias seat port,
 // and link-down seat ports skipped.
 func TestDynamicDiscoveryMatchesV1Golden(t *testing.T) {

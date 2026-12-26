@@ -46,6 +46,7 @@ const (
 	Oversize        // GETBULK answers carry ~60 KB of padding values
 	GenErr          // every answer carries error-status genErr(5)
 	TooBigOver      // GETBULK with more than TooBigLimit repetitions gets tooBig(1)
+	Columnwise      // GETBULK answers variable by variable instead of row by row
 )
 
 // Agent serves one table on one UDP socket.
@@ -223,18 +224,35 @@ func (a *Agent) answer(req *gosnmp.SnmpPacket, mode Mode) *gosnmp.SnmpPacket {
 			resp.Error = gosnmp.TooBig
 			return resp
 		}
-		for _, v := range req.Variables {
-			cur, _ := parse(v.Name)
-			for i := 0; i < reps; i++ {
-				pdu := next(table, cur, mode)
+		// Row by row, as RFC 3416 has it: one row holds the next object of
+		// every variable asked for.
+		cur := make([][]uint32, len(req.Variables))
+		for i, v := range req.Variables {
+			cur[i], _ = parse(v.Name)
+		}
+		for r := 0; r < reps; r++ {
+			ended := 0
+			for i := range cur {
+				pdu := next(table, cur[i], mode)
 				if mode == Oversize && pdu.Type == gosnmp.OctetString {
 					pdu.Value = make([]byte, 60000/reps)
 				}
 				resp.Variables = append(resp.Variables, pdu)
 				if pdu.Type == gosnmp.EndOfMibView {
-					break
+					ended++
+					continue
 				}
-				cur, _ = parse(pdu.Name)
+				cur[i], _ = parse(pdu.Name)
+			}
+			if ended == len(cur) {
+				break
+			}
+		}
+		if n := len(cur); mode == Columnwise && n > 1 {
+			rows := resp.Variables
+			resp.Variables = nil
+			for i := range rows {
+				resp.Variables = append(resp.Variables, rows[i%reps*n+i/reps])
 			}
 		}
 	}

@@ -15,9 +15,12 @@ LISTEN="${LISTEN:-}"
 PROM_LISTEN="${PROM_LISTEN:-127.0.0.1:19090}"
 BLACKBOX_LISTEN="${BLACKBOX_LISTEN:-127.0.0.1:19115}"
 SNMP_LISTEN="${SNMP_LISTEN:-127.0.0.1:19116}"
+# Counters of the monitor's own pings, scraped by the local Prometheus.
+PING_LISTEN="${PING_LISTEN:-127.0.0.1:19120}"
 PROM_LISTEN_SET=0
 BLACKBOX_LISTEN_SET=0
 SNMP_LISTEN_SET=0
+PING_LISTEN_SET=0
 DEPLOY_MODE="${DEPLOY_MODE:-}"
 USE_SYSTEMD="${USE_SYSTEMD:-1}"
 MANAGE_USER="${MANAGE_USER:-1}"
@@ -138,6 +141,12 @@ parse_common() {
         [ $# -ge 2 ] || die "$1 requires host:port"
         SNMP_LISTEN="$2"
         SNMP_LISTEN_SET=1
+        shift 2
+        ;;
+      --ping-listen)
+        [ $# -ge 2 ] || die "$1 requires host:port"
+        PING_LISTEN="$2"
+        PING_LISTEN_SET=1
         shift 2
         ;;
       --mode)
@@ -648,6 +657,13 @@ load_installed_listens() {
       SNMP_LISTEN="$val"
     fi
   fi
+
+  if [ "$PING_LISTEN_SET" = "0" ]; then
+    val="$(sed -n 's/^Environment=MONITOR_PING_LISTEN=//p' "${unit_dir}/${UNIT_NAME}" 2>/dev/null | head -n1 || true)"
+    if [ -n "$val" ]; then
+      PING_LISTEN="$val"
+    fi
+  fi
 }
 
 effective_listen() {
@@ -787,7 +803,7 @@ sed_escape() {
 }
 
 render_template() {
-  local src dst esc_prefix esc_etc esc_data esc_user esc_listen esc_prom esc_bb esc_snmp esc_targets
+  local src dst esc_prefix esc_etc esc_data esc_user esc_listen esc_prom esc_bb esc_snmp esc_ping esc_targets
   src="$1"
   dst="$2"
   esc_prefix="$(sed_escape "$(p "$PREFIX")")"
@@ -798,6 +814,7 @@ render_template() {
   esc_prom="$(sed_escape "$PROM_LISTEN")"
   esc_bb="$(sed_escape "$BLACKBOX_LISTEN")"
   esc_snmp="$(sed_escape "$SNMP_LISTEN")"
+  esc_ping="$(sed_escape "$PING_LISTEN")"
   esc_targets="$(sed_escape "$(p "$DATA_DIR")/targets")"
   sed \
     -e "s|@PREFIX@|${esc_prefix}|g" \
@@ -809,6 +826,7 @@ render_template() {
     -e "s|@PROM_LISTEN@|${esc_prom}|g" \
     -e "s|@BLACKBOX_LISTEN@|${esc_bb}|g" \
     -e "s|@SNMP_LISTEN@|${esc_snmp}|g" \
+    -e "s|@PING_LISTEN@|${esc_ping}|g" \
     "$src" >"$dst"
 }
 

@@ -24,7 +24,7 @@ V2 supports two explicit deployment modes:
 - Web console (`listen`):
   - **Standalone** installs default to `0.0.0.0:8088`: the venue's computers and big screens open `http://<server IP>:8088`, the same port as V1. Watching needs no account; Admin asks for one. V1 still running on the same server would hold the port; the installer checks first and stops.
   - **Shadow** accepts loopback addresses only (default `127.0.0.1:8080`); reach it over an SSH tunnel.
-- Prometheus (`127.0.0.1:19090`), Blackbox (`127.0.0.1:19115`) and SNMP Exporter (`127.0.0.1:19116`) stay on loopback in both modes; other computers cannot reach them.
+- Prometheus (`127.0.0.1:19090`), Blackbox (`127.0.0.1:19115`) SNMP Exporter (`127.0.0.1:19116`) and the counters of the monitor's own pings (`127.0.0.1:19120`, Standalone only) stay on loopback; other computers cannot reach them.
 - The console is plain HTTP: anyone able to capture traffic on the same network can read sign-in passwords, sessions, and the SNMP communities and UniFi password typed on the pages. Use it on the venue LAN only, never publish port 8088 to the Internet, and use a VPN for remote access. When the host firewall is on, the port has to be allowed; the installer prints the command and never changes the firewall.
 
 ### 2.1 Shadow Cross-Server Read-Only Access
@@ -79,7 +79,7 @@ First device onboarding in Standalone (no production cutover approval is needed;
 3. Sign in and make a new event (only its name). Fill in switches, firewall, lines, servers, UniFi and Feishu on the five pages under Admin and press "Save and apply"; monitoring starts.
 4. iPerf3: the package bundles a pinned static `iperf3` (`/opt/monitor-v2/current/bin/iperf3`, already on the service PATH) that works offline.
 
-Common options: `--mode standalone|shadow`, `--prefix`, `--etc`, `--data`, `--listen`, `--prom-listen`, `--blackbox-listen`, `--snmp-listen`, `--dry-run`.
+Common options: `--mode standalone|shadow`, `--prefix`, `--etc`, `--data`, `--listen`, `--prom-listen`, `--blackbox-listen`, `--snmp-listen`, `--ping-listen`, `--dry-run`.
 
 An install without a terminal (automation) does not ask for the administrator; add it afterwards either way:
 
@@ -155,13 +155,10 @@ The player offline grace (default 300 s, 0–3600) is under **Admin → Event an
 - **Bandwidth alerts of a line that is down**: Once the outage of an Internet line is told, its bandwidth alert ends without a "recovered" card. Traffic over the limit after the line is back is a new alert.
 - **Several failures together**: device, AP and player cards wait 5 seconds; 5 or more in that time become one summary card, and the same goes for recoveries. ISP line and AP controller cards never wait and are never joined. The event list still records each alert.
 
-## 6. Backup, Complete vs Partial Archives, and Delete Eligibility
+## 6. Backups and Deleting an Event
 
 - **Instance backups**: Encrypted and authenticated with `/var/lib/monitor-v2/keys` (`backup-create`, `backup-verify -dir <dir>`, `backup-restore -dir <dir> -target <path>`). Off-host backups must also securely store the `keys` directory.
-- **Single-Workspace archives (non-active Workspaces only)**:
-  - **Complete Archive (Standalone)**: Pass `-prom-data-dir /var/lib/monitor-v2/prometheus` (and optionally `-require-complete`) to capture single-Workspace isolated TSDB blocks via Prometheus `/api/v1/admin/tsdb/snapshot` alongside encrypted SQLite rows (`completeness: complete`, `metrics_included: 1`, `tsdb.tar.gz.enc` + `SHA256SUMS`). Use `archive-restore-drill -id <ID> -target <path> -prom-bin /opt/monitor-v2/current/bin/prometheus` to verify restored PromQL queries against real Prometheus.
-  - **Partial Archive (Shadow / shared TSDB)**: Records `completeness: partial`, `metrics_included: 0` when shared V1/Prometheus time series cannot be isolated to one Workspace.
-- **Strict `DeleteEligibility`**: Deleting history stays blocked (`archive_partial`, `archive_missing`, `archive_unverified`, `archive_drill_missing`, `archive_stale_generation`, etc.) until a complete verified archive for the current lifecycle generation passes its restore drill. V2 never auto-deletes history.
+- **Deleting an event**: under Manage, Events, an Admin disables it, then deletes it and types its name. Its configuration, credentials, devices, alerts and history are purged in the background and cannot be restored; the audit log and the ID stay. Backups made before still hold the data.
 
 ## 7. Scrape Profiles
 
@@ -200,7 +197,7 @@ sudo /opt/monitor-v2/current/deploy/rollback.sh --level data --backup <backup di
 ## 9. Uninstall
 
 ```bash
-# Default: removes binaries and all 4 systemd units; preserves data, keys, config, archives:
+# Default: removes binaries and all 4 systemd units; preserves data, keys, config:
 sudo /opt/monitor-v2/current/deploy/uninstall.sh
 
 # Full purge (requires verified external backup outside DATA_DIR + hostname confirmation; exports .keys first):

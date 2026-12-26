@@ -92,28 +92,12 @@ func DefaultSettings() Settings {
 
 // Service is the Workspace repository.
 type Service struct {
-	store               *storage.Store
-	hooks               lifecycleHooks
-	Now                 func() time.Time
-	ArchiveVerifyMaxAge time.Duration
+	store *storage.Store
+	hooks lifecycleHooks
 }
 
 // New returns a Workspace service.
 func New(store *storage.Store) *Service { return &Service{store: store} }
-
-func (s *Service) nowTime() time.Time {
-	if s.Now != nil {
-		return s.Now()
-	}
-	return time.Now()
-}
-
-func (s *Service) verifyMaxAge() time.Duration {
-	if s.ArchiveVerifyMaxAge > 0 {
-		return s.ArchiveVerifyMaxAge
-	}
-	return 30 * 24 * time.Hour
-}
 
 func ts(t time.Time) string { return timefmt.Format(t) }
 

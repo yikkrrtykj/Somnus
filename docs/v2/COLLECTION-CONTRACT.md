@@ -89,8 +89,13 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 - 思科 IOS 每个 VLAN 一份 BRIDGE-MIB，普通团体字只给 VLAN 1（有的型号全空）。交换机有座位端口、又没有在座位端口上读到 MAC 时，用“团体字@VLAN”读转发表和桥端口表（V1 相同做法）。只读座位端口所在的 VLAN（`vmVlan`，5 min 问一次）；交换机不答，或在那里没读到 MAC 时，读用途为“选手”的业务 VLAN。对应不上接口的桥端口跳过；从没应答过的 VLAN 当作交换机没有，5 min 再问一次；应答过又不应答的按没读到处理，不当成没人。普通转发表为空的，5 min 内不再读。每次多 2 个请求，其他厂商、没有座位的交换机、Q-BRIDGE 已读到座位的都不按 VLAN 读。
 - 每张表记住上次行数，最后一个请求只要剩下的行，不读到后面无关的表里。CPU 和内存的抓取（`cisco_resources`）每个请求 5 行。
 - 舞台座位不减：转发表和网口状态每 15 s、ARP 每 20 s 读一次，请求之间不留空。只有座位网口速率和双工改为网口刚接通时读，之后每 60 s 一次。
+- 同一张表几列合成一个 GETBULK（RFC 3416 按行回答，每次最多 40 个值）；第一次读、答案不按行回来或报 tooBig 时逐列读，这台设备重启前不再合并。
+- 接口名、描述、类型和 LLDP 本地端口 1 小时读一次；`ifNumber`、`ifTableLastChange`、接口编号集合有变化或设备重启时马上重读。
+- ARP 每 20 s 只读选手 VLAN 接口，加上座位网口上电脑实际所在 VLAN；整张表每 5 分钟读一次。没填选手 VLAN、写了选手 IP 或网段、座位电脑 VLAN 未知、核心没有该 VLAN 接口、或还没有完整 ARP 表时，读整张表。
 - 座位以外，同一次采集的请求之间留空，时长约等于交换机上一次应答用时（5–100 ms），一次采集合计不超过期限的 1/6 和 2.5 s。第一次清单还没读到的交换机不留空，新交换机上线告警不会因此变慢。
 - DHCP 的 `show running-config`（排除地址和 VLAN 接口）30 min 读一次；地址池有变化或在页面上点刷新时立即重读。地址池、冲突和统计仍按原周期读。
+
+**连线**：两端都是思科设备（`sysObjectID` 企业号 9）时只用 CDP，按对方管理地址、再按名称找设备，并核对端口；没开 CDP 就没有连线。LLDP 只用于一端不是思科的连线。同一端口两种协议报的名称不同，先看 LLDP：CDP 会穿过别家交换机，LLDP 不会。
 
 ## B1 采集运行时
 
@@ -166,6 +171,8 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 - 网关 ICMP：
   - 可达性由最新一次抓取决定。抓取失败为 `scrape_failed`；抓取成功但无 probe 为 `probe_missing_at_scrape`；最新 probe 为 0 为 down。
   - 质量：覆盖率 ≥0.8 才给丢包率，≥30 个 RTT 才给均值 / STDDEV（否则 N/A）。最新 RTT 必须有效。达到阈值即为 degraded。
+  - 密集 Ping（仅 Standalone，`internal/fastping`）：监控进程自己向每个答过 Ping 的目标发 ICMP，选手、防火墙每秒 5 个，外网、交换机、AP、服务器、自定义每秒 2 个；连续 10 个不通后降为每秒 1 个，答了立即恢复。页面上的丢包是最近 10 秒的比例，丢包历史来自计数器 `monitor_ping_seconds_total` / `monitor_ping_lost_seconds_total`（Prometheus 每 2 秒读一次）。
+  - 状态与告警仍只看 Blackbox 的探测，不因包多变敏感；密集 Ping 连续 30 秒没有丢包时，丢包状态提前结束。没有权限打开 ICMP 套接字，或计数器读不到时，丢包仍用 Blackbox 的数据。
   - 连续失败计数遇到空洞（或间隔超过 1.5 倍）即停止，不跨空洞累计。
 - 主备防火墙：
   - 配了两台成员时，每台按自己的地址单独读接口和序列号（5 分钟一次）、端口计数（30 s 一次），是各自的设备，有各自的设备页；不用另外填。共用地址仍是单独一台，外网线路、线路流量和告警只按它算。
@@ -246,7 +253,7 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 - 加速不延长任何有效期：Ping 结果有效期仍为 `max(10 s, 3 x 间隔)`，过期即 stale / expired，不靠更长的 TTL 掩盖。
 
 `monitor_file` 每个 Workspace 的段：
-- `targets`：最多 1000 个（job、地址、名称）；`stage_terms`（≤ 16）；`loss_pct` / `rtt_ms` 阈值（未配置为 Unknown）与 `intervals` 同 B2。
+- `targets`：最多 1000 个（job、地址、名称）；`stage_terms`（≤ 16）；`loss_pct` / `rtt_ms` 阈值（未配置为 Unknown）与 `intervals` 同 B2；`ping_per_second` 按类别调密集 Ping 的频率（`player`、`firewall`、`isp`、`switch`、`ap`、`server`、`custom`；0.1 到 5，0 为不发）。
 - `custom`：`enabled`、`publish`（默认 false）、`allowed_cidrs` / `reserved_cidrs`（各 ≤ 64）、`nameservers`（≤ 4）。
 - `players`：`enabled`、`layout`（默认 `tournament-64-2layer`）、`team_order`、`static`、`static_network`、`wired_cidrs` / `wireless_cidrs`、`macs`（IP→MAC）、`seat_ports`、`fdb_ids`、`fdb_max_age_seconds`（30–3600，默认 300）、`arp_max_age_seconds`（30–3600，默认 300）；静态条目最多 1024。
 - `topology`：`enabled`、`refresh_seconds`（5–300，默认 15）。

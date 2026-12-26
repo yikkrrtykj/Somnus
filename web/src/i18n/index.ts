@@ -2,6 +2,7 @@ import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import zhCN from "./locales/zh-CN";
 import enUS from "./locales/en-US";
+import { languageAsked } from "@/lib/screen";
 import { visitorLanguage } from "@/lib/visitor";
 
 export const LANGUAGES = ["zh-CN", "en-US"] as const;
@@ -23,9 +24,11 @@ export function isLanguage(v: unknown): v is Language {
   return typeof v === "string" && (LANGUAGES as readonly string[]).includes(v);
 }
 
-// Before (or without) signing in: the language chosen in this browser,
-// otherwise the browser's own.
+// Before (or without) signing in: the language the address asks for, the one
+// chosen in this browser, otherwise the browser's own.
 export function startLanguage(): Language {
+  const asked = typeof window === "undefined" ? null : languageAsked(window.location);
+  if (asked) return asked;
   const l = visitorLanguage();
   return isLanguage(l) ? l : browserLanguage();
 }

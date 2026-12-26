@@ -1,3 +1,4 @@
+import { inLanguage, languageAsked, pathOf } from "@/lib/screen";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 // Global time context (UI-DESIGN-SYSTEM 6): LIVE with a trailing window,
@@ -6,7 +7,6 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 // the context to LIVE.
 
 export const WINDOWS = [300, 900, 1800, 3600, 21600, 86400] as const;
-export type Window = (typeof WINDOWS)[number];
 
 export type Range = { mode: "live"; window: number } | { mode: "history"; from: number; to: number };
 
@@ -44,10 +44,6 @@ export function parseRange(s: string | null): Range | null {
   return null;
 }
 
-export function formatRange(r: Range): string {
-  return r.mode === "live" ? `live:${r.window}` : `${Math.floor(r.from)}-${Math.floor(r.to)}`;
-}
-
 export function TimeProvider({ children, locked = false, initial }: { children: ReactNode; locked?: boolean; initial?: Range | null }) {
   const now = useClock();
   const [range, setRangeState] = useState<Range>(initial ?? { mode: "live", window: 900 });
@@ -81,7 +77,7 @@ export function useHashRoute(): { path: string; params: URLSearchParams; go: (pa
   const read = () => {
     const raw = window.location.hash.replace(/^#/, "") || "/infra";
     const [p, q] = raw.split("?");
-    return { path: p || "/infra", params: new URLSearchParams(q ?? "") };
+    return { path: pathOf(p || "/infra"), params: new URLSearchParams(q ?? "") };
   };
   const [state, setState] = useState(read);
   useEffect(() => {
@@ -93,7 +89,7 @@ export function useHashRoute(): { path: string; params: URLSearchParams; go: (pa
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(params ?? {})) if (v !== undefined && v !== "") q.set(k, v);
     const s = q.toString();
-    window.location.hash = `${path}${s ? `?${s}` : ""}`;
+    window.location.hash = inLanguage(`#${path}${s ? `?${s}` : ""}`, languageAsked(window.location));
   };
   return { ...state, go };
 }

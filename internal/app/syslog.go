@@ -2,9 +2,10 @@ package app
 
 import (
 	"context"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
 	"net/netip"
 	"time"
+
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/syslog"

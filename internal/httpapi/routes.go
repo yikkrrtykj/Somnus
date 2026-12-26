@@ -9,12 +9,10 @@ import (
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect/sched"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/discover"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/snapshot"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 )
@@ -46,7 +44,7 @@ func (s *Server) routeTable() []Route {
 	out = append(out, alertRoutes(s)...)
 	out = append(out, syslogRoutes(s)...)
 	out = append(out, portRoutes(s)...)
-	return append(out, templateRoutes(s)...)
+	return out
 }
 
 func (s *Server) baseRoutes() []Route {
@@ -59,22 +57,12 @@ func (s *Server) baseRoutes() []Route {
 		{Method: "GET", Path: "/api/v2/workspaces", Scope: ScopeSession, Open: true, Handler: s.listWorkspaces},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceRead, Handler: s.getWorkspace},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/devices", Scope: ScopeWorkspace, Action: auth.ActionInventoryRead, Handler: s.devices},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/devices/{device}", Scope: ScopeWorkspace, Action: auth.ActionInventoryRead, Handler: s.device},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/ports", Scope: ScopeWorkspace, Action: auth.ActionInventoryRead, Handler: s.ports},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/links", Scope: ScopeWorkspace, Action: auth.ActionInventoryRead, Handler: s.links},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/bindings", Scope: ScopeWorkspace, Action: auth.ActionInventoryRead, Handler: s.bindings},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/events", Scope: ScopeWorkspace, Action: auth.ActionInventoryRead, Handler: s.events},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/identity-reviews", Scope: ScopeWorkspace, Action: auth.ActionReviewRead, Handler: s.reviews},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/identity-reviews/{id}", Scope: ScopeWorkspace, Action: auth.ActionReviewRead, Handler: s.review},
 		{Method: "POST", Path: "/api/v2/workspaces/{ws}/identity-reviews/{id}/decisions", Scope: ScopeWorkspace, Action: auth.ActionReviewResolve, Handler: s.resolveReview},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/snapshot", Scope: ScopeWorkspace, Action: auth.ActionSnapshotRead, Handler: s.snapshot},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/infra", Scope: ScopeWorkspace, Action: auth.ActionSnapshotRead, Handler: s.infra},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/projections/bigscreen", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Open: true, Handler: s.bigscreen},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/metrics/{template}", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Costly: true, Handler: s.metrics},
 		{Method: "GET", Path: "/api/v2/system/audit", Scope: ScopeInstance, Action: auth.ActionAuditRead, Handler: s.audit},
-		{Method: "GET", Path: "/api/v2/system/storage", Scope: ScopeInstance, Action: auth.ActionAuditRead, Handler: s.storage},
-		{Method: "GET", Path: "/api/v2/system/collection", Scope: ScopeInstance, Action: auth.ActionAuditRead, Handler: s.collectionStatus},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/collection/targets", Scope: ScopeWorkspace, Action: auth.ActionIdentityValuesRead, Handler: s.collectionTargets},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/collection/discovery", Scope: ScopeWorkspace, Action: auth.ActionIdentityValuesRead, Handler: s.collectionDiscovery},
 	}
 }
@@ -233,48 +221,6 @@ func (s *Server) devices(w http.ResponseWriter, r *http.Request, rc *requestCont
 	}, func(list []inventory.DeviceView) any { return s.projector(rc).devices(list) })
 }
 
-func (s *Server) device(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	d, err := s.deps.Inventory.Device(r.Context(), rc.ws, r.PathValue("device"))
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusOK, envelope{Data: s.projector(rc).device(d)})
-	return nil
-}
-
-func (s *Server) ports(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	deviceID := r.URL.Query().Get("device_id")
-	if len(deviceID) > 128 {
-		return apperr.New(apperr.CodeBadRequest, "device_id is too long")
-	}
-	return listPage(s, w, r, rc, "ports", deviceID, func(page inventory.Page) ([]inventory.PortView, string, error) {
-		return s.deps.Inventory.PortsPage(r.Context(), rc.ws, deviceID, page)
-	}, nil)
-}
-
-func (s *Server) links(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	include := r.URL.Query().Get("include_expired")
-	if include != "" && include != "true" && include != "false" {
-		return apperr.New(apperr.CodeBadRequest, "include_expired must be true or false")
-	}
-	filter := "include_expired=" + strconv.FormatBool(include == "true")
-	return listPage(s, w, r, rc, "links", filter, func(page inventory.Page) ([]inventory.LinkView, string, error) {
-		return s.deps.Inventory.LinksPage(r.Context(), rc.ws, include == "true", page)
-	}, nil)
-}
-
-func (s *Server) bindings(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	return listPage(s, w, r, rc, "bindings", "", func(page inventory.Page) ([]inventory.BindingView, string, error) {
-		return s.deps.Inventory.BindingsPage(r.Context(), rc.ws, page)
-	}, nil)
-}
-
-func (s *Server) events(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	return listPage(s, w, r, rc, "events", "", func(page inventory.Page) ([]inventory.EventView, string, error) {
-		return s.deps.Inventory.EventsPage(r.Context(), rc.ws, page)
-	}, func(list []inventory.EventView) any { return s.projector(rc).events(list) })
-}
-
 func (s *Server) reviews(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
 	state := r.URL.Query().Get("state")
 	if !inventory.ValidReviewState(state) {
@@ -293,26 +239,6 @@ func (s *Server) published(ws string) (*snapshot.Snapshot, error) {
 		return nil, apperr.New(apperr.CodeUnavailable, "snapshot not yet available")
 	}
 	return snap, err
-}
-
-func (s *Server) snapshot(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	return reply(s.published(rc.ws)).send(w, http.StatusOK)
-}
-
-// infra serves the published B2 infrastructure snapshot of the Workspace.
-// The read only computes the snapshot's age (stale after the runtime's
-// limit); it never queries Prometheus, SNMP or the database.
-func (s *Server) infra(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	if s.deps.Infra == nil {
-		return apperr.New(apperr.CodeUnavailable, "infrastructure monitoring is not enabled")
-	}
-	// Management and MAC addresses are identity values (F-10).
-	v, ok := s.deps.Infra.Get(rc.ws, rc.principal.Can(auth.ActionIdentityValuesRead, rc.ws))
-	if !ok {
-		return apperr.New(apperr.CodeUnavailable, "infrastructure snapshot not yet available")
-	}
-	writeJSON(w, http.StatusOK, envelope{Data: v})
-	return nil
 }
 
 // bigscreenProjection carries only fields safe for an audience-facing screen:
@@ -383,57 +309,6 @@ func (s *Server) audit(w http.ResponseWriter, r *http.Request, rc *requestContex
 	}
 	m := &listMeta{Count: len(entries), Source: "audit_log", AsOf: now(), Limit: page.Limit, NextCursor: s.cursors.encode("", "audit", "", next)}
 	writeJSON(w, http.StatusOK, envelope{Data: entries, Meta: m})
-	return nil
-}
-
-func (s *Server) storage(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	stats, err := s.deps.Store.Stats(r.Context())
-	if err != nil {
-		return err
-	}
-	wal, err := s.deps.Store.WALStatus(r.Context())
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusOK, envelope{Data: struct {
-		storage.Stats
-		LatestSchema int               `json:"latest_schema_version"`
-		WAL          storage.WALStatus `json:"wal_maintenance"`
-	}{stats, storage.LatestSchemaVersion(), wal}})
-	return nil
-}
-
-// collectionStatus is the collection runtime's self-monitoring view (B1-7):
-// aggregated by source and class, no per-target series. Disabled
-// collection reports enabled=false, never zeros that look like data.
-func (s *Server) collectionStatus(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	if s.deps.Collection == nil {
-		writeJSON(w, http.StatusOK, envelope{Data: struct {
-			Enabled bool `json:"enabled"`
-		}{false}})
-		return nil
-	}
-	writeJSON(w, http.StatusOK, envelope{Data: s.deps.Collection.Status()})
-	return nil
-}
-
-// collectionTargets lists the per-target task state of one Workspace. The
-// targets are management addresses, so identity value rights are needed.
-func (s *Server) collectionTargets(w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	if s.deps.Collection == nil {
-		writeJSON(w, http.StatusOK, envelope{Data: struct {
-			Enabled bool `json:"enabled"`
-		}{false}})
-		return nil
-	}
-	targets := s.deps.Collection.Targets(rc.ws)
-	if targets == nil {
-		targets = []sched.TargetStatus{}
-	}
-	writeJSON(w, http.StatusOK, envelope{Data: struct {
-		Enabled bool                 `json:"enabled"`
-		Targets []sched.TargetStatus `json:"targets"`
-	}{true, targets}})
 	return nil
 }
 

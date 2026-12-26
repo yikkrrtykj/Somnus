@@ -163,7 +163,7 @@ func TestCR01PortMetricsAttribution(t *testing.T) {
 		portSeries("ifHCInOctets", "10.0.0.1", "6", start, step, 5e9, 5.0001e9, 5.0002e9, 5.0003e9, 5.0004e9, 5.0005e9, 5.0006e9, 5.0007e9, 5.0008e9, 10, 20),
 		portSeries("ifHCOutOctets", "10.0.0.1", "6", start, step, ramp(n, 100, 150)...),
 		portSeries("ifCounterDiscontinuityTime", "10.0.0.1", "6", start, step, c(0)...),
-		portSeries("ifOperStatus", "10.0.0.1", "6", start, step, c(2)...),
+		portSeries("ifOperStatus", "10.0.0.1", "6", start, step, c(1)...),
 		// ifIndex 7: p7's heavy traffic before the re-assignment, p7b's
 		// counter (80 bps) after it.
 		portSeries("ifHCInOctets", "10.0.0.1", "7", start, step, 1e9, 2e9, 3e9, 1000, 1150, 1300, 1450, 1600, 1750, 1900, 2050),
@@ -232,7 +232,7 @@ func TestCR01PortMetricsAttribution(t *testing.T) {
 	}
 
 	p6 := got["sw1|p6"]
-	if p6.Status != "down" || p6.InBPS != nil || p6.Reasons["in_bps"] != "reset" || !near(p6.OutBPS, 80) || p6.Validity != "partial" {
+	if p6.Status != "up" || p6.InBPS != nil || p6.Reasons["in_bps"] != "reset" || !near(p6.OutBPS, 80) || p6.Validity != "partial" {
 		t.Fatalf("p6 counter reset: in %v out %v %+v", deref(p6.InBPS), deref(p6.OutBPS), p6.Reasons)
 	}
 	if p6.CapacityBPS != nil || p6.Reasons["capacity_bps"] != "capacity_unknown" || p6.OutUtilization != nil {
@@ -301,6 +301,34 @@ func TestCR01PortMetricsAttribution(t *testing.T) {
 
 // failingAttributor fails every read.
 type failingAttributor struct{}
+
+// The counters of a port without a link are not read: nothing passes it.
+func TestPortWithoutALinkCarriesNothing(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 10, 0, 0, time.UTC)
+	start := now.Add(-150 * time.Second)
+	sub := []PortSubject{{Key: "p", DeviceID: "dev-sw", PortID: "port-1", Address: "10.0.0.1", IfIndex: 1}}
+	bind := bindings().with("p", seg("dev-sw", "port-1", 1))
+	read := func(status ...float64) PortMetrics {
+		return ComputePortMetrics([]Series{
+			portSeries("ifOperStatus", "10.0.0.1", "1", start, 30*time.Second, status...),
+			portSeries("ifHCInOctets", "10.0.0.1", "1", start, 30*time.Second, 1000, 4000, 7000), // up until then
+			portUp("10.0.0.1", start, 30*time.Second, 6),
+		}, sub, bind, now)["p"]
+	}
+	m := read(1, 1, 1, 2, 2, 2)
+	for _, v := range []*float64{m.InBPS, m.OutBPS, m.InErrors, m.OutErrors, m.InDiscards, m.OutDiscards} {
+		if v == nil || *v != 0 {
+			t.Fatalf("%+v", m)
+		}
+	}
+	if m.Status != "down" || m.Validity != "valid" || m.Reasons["in_bps"] != "" || m.FieldSampledAt["in_bps"] != stamp(now) || m.ValidUntil == nil {
+		t.Fatalf("%+v", m)
+	}
+	// Up, and not read yet: that is not zero.
+	if m = read(2, 2, 2, 2, 2, 1); m.Status != "up" || m.OutBPS != nil || m.Reasons["out_bps"] != "no_samples" {
+		t.Fatalf("%+v", m)
+	}
+}
 
 func (failingAttributor) Resolve(context.Context, string, []Subject, []string, time.Time, time.Time) (Bindings, error) {
 	return Bindings{}, sql.ErrConnDone

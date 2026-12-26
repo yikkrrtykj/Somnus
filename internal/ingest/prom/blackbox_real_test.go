@@ -11,8 +11,8 @@ import (
 
 // TestRealBlackbox runs the B1 ICMP templates against a real, isolated
 // Blackbox Exporter and Prometheus (loopback only) configured by
-// tools/v2/blackbox_isolated.sh from the V1 generator
-// (librenms+grafana/prometheus-gen-config.sh) with these targets:
+// tools/v2/blackbox_isolated.sh from the jobs V1 wrote
+// (fixtures/v2/b1-blackbox/prometheus.yml) with these targets:
 //
 //	infra-core-ping 127.0.0.1  replies
 //	infra-fw-ping   192.0.2.1  TEST-NET-1, never replies (real ICMP loss)

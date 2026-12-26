@@ -12,6 +12,8 @@ var (
 	oidSysName     = mustOID("1.3.6.1.2.1.1.5.0")
 	oidSysServices = mustOID("1.3.6.1.2.1.1.7.0")
 	oidIfNumber    = mustOID("1.3.6.1.2.1.2.1.0")
+	// oidIfTableLastChange moves when an interface is added or removed.
+	oidIfTableLastChange = mustOID("1.3.6.1.2.1.31.1.5.0")
 
 	// HILLSTONE-SYSTEM-MIB sysSerialNumber, of the unit that answers.
 	oidHillstone       = mustOID("1.3.6.1.4.1.28557")
@@ -49,6 +51,7 @@ var (
 	oidCswSwitchState        = mustOID("1.3.6.1.4.1.9.9.500.1.2.1.1.6")
 	oidLldpLocChassisSubtype = mustOID("1.0.8802.1.1.2.1.3.1.0")
 	oidLldpLocChassisID      = mustOID("1.0.8802.1.1.2.1.3.2.0")
+	oidBaseBridgeAddress     = mustOID("1.3.6.1.2.1.17.1.1.0")
 	oidLldpLocPortIDSubtype  = mustOID("1.0.8802.1.1.2.1.3.7.1.2")
 	oidLldpLocPortID         = mustOID("1.0.8802.1.1.2.1.3.7.1.3")
 	oidLldpLocPortDesc       = mustOID("1.0.8802.1.1.2.1.3.7.1.4")

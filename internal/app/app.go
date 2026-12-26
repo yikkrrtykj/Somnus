@@ -22,6 +22,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/dhcp"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/discover"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/fastping"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
@@ -65,18 +66,20 @@ type App struct {
 	Infra *infra.Runtime
 	// UniFi reads the controllers of the wireless page.
 	UniFi *unifi.Poller
+	// Pinger sends the dense pings the loss figures are read from (nil beside
+	// V1, whose devices are pinged enough).
+	Pinger *fastping.Pinger
 	// Answered are the automatic Ping targets that ever answered.
 	Answered *infra.Answered
 	// LAGUp are the port-channels, and their members, that were ever up.
 	LAGUp *infra.Answered
 	// Ping is the B3 Ping runtime and Custom its target store (nil unless
 	// monitor_enabled).
-	Ping        *ping.Runtime
-	Custom      *ping.CustomStore
-	History     *ping.Historian
-	Players     *players.Runtime
-	Topology    *topology.Runtime
-	TopologyLog *topology.Recorder
+	Ping     *ping.Runtime
+	Custom   *ping.CustomStore
+	History  *ping.Historian
+	Players  *players.Runtime
+	Topology *topology.Runtime
 	// Live composes the unified snapshot and feeds SSE (B3-7/8).
 	Live *live.Composer
 	// ConfigSvc and Exec are the configuration transactions (V2.0-C
@@ -226,10 +229,20 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 				a.exporterAuth = newExporterAuthFile(cfg.DataDir, cfg.SNMPExporter)
 			}
 			a.Answered = infra.NewAnswered(filepath.Join(cfg.DataDir, "ping_answered.json"))
+			if cfg.PingListen != "" && !cfg.ShadowMode {
+				a.Pinger = fastping.New(logger)
+			}
 			a.UniFi = unifi.NewPoller()
 			a.UniFi.Journal = unifi.NewJournal(filepath.Join(cfg.DataDir, "ap_events.json"))
 			a.Infra = infra.NewRuntime(infra.Options{Reader: infraClient, History: historyClient, Store: infra.InventoryStore{Store: store},
 				Attributor: infra.StoreAttributor{Store: store}, Answered: a.Answered, TargetDir: targetDir, Controller: a.controllerSeries,
+				Pinger: a.Pinger, PingEvery: func(ws, job string) time.Duration {
+					if a.Ping == nil {
+						return 0
+					}
+					c, _ := a.Ping.Config(ws)
+					return c.PingEvery(job)
+				},
 				Interval: cfg.InfraRefreshInterval.D(), RedactKey: a.redactKey, Logger: logger})
 			a.UniFi.OnChange = a.Infra.Wake
 		}
@@ -281,9 +294,8 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 		playersView = a.Players
 	}
 	var topoView httpapi.TopologyView
-	var topoLog httpapi.TopologyLog
 	if a.Topology != nil {
-		topoView, topoLog = a.Topology, a.TopologyLog
+		topoView = a.Topology
 	}
 	var infraView httpapi.InfraView
 	var wanHistory func(context.Context, string, infra.WANHistoryRequest, bool) (json.RawMessage, error)
@@ -302,10 +314,6 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 	if a.Ports != nil {
 		portsView = a.Ports
 	}
-	var collection httpapi.CollectionView
-	if a.Collection != nil {
-		collection = a.Collection
-	}
 	var discovery httpapi.DiscoveryView
 	if a.Finder != nil {
 		discovery = a.Finder
@@ -314,8 +322,8 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 		Web:   web.Dist(),
 		Store: store, Auth: authService, Workspaces: a.Workspaces, Inventory: a.Inventory, Snapshots: a.Snapshots, Metrics: a.Metrics,
 		Logger: logger, AllowedOrigins: cfg.AllowedOrigins, AllowedHosts: cfg.AllowedHosts, TrustedProxyHeader: cfg.TrustedProxyHeader, SecureCookies: cfg.SecureCookies,
-		Ready: a.ready, Collection: collection, Discovery: discovery, Infra: infraView, Ping: pingView, Custom: a.Custom, History: a.History,
-		Players: playersView, Topology: topoView, TopologyLog: topoLog, Config: a.ConfigSvc,
+		Ready: a.ready, Discovery: discovery, Infra: infraView, Ping: pingView, Custom: a.Custom, History: a.History,
+		Players: playersView, Topology: topoView, Config: a.ConfigSvc,
 		DHCP: a.DHCP, IPerf: a.IPerf, IPerfSettings: a.iperfSettings, WANHistory: wanHistory, Notify: a.Notify, ResumeSending: a.resumeSending, TestUniFi: a.testUniFi, Wireless: a.wirelessDevices, Ports: portsView, Syslog: syslogView,
 		Live: a.Live, SSE: httpapi.SSEOptions{
 			MaxConnections: cfg.SSEMaxConnections, MaxPerPrincipal: cfg.SSEMaxPerPrincipal,
@@ -395,6 +403,17 @@ func (a *App) Serve(ctx context.Context, ready func(addr string)) error {
 		go func() {
 			defer workers.Done()
 			a.runInfra(background)
+		}()
+	}
+	if a.Pinger != nil && a.Ping != nil {
+		workers.Add(2)
+		go func() {
+			defer workers.Done()
+			a.Pinger.Run(background)
+		}()
+		go func() {
+			defer workers.Done()
+			a.servePingCounters(background)
 		}()
 	}
 	if a.Ping != nil {

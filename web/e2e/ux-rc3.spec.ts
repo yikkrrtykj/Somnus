@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { ApiError } from "../src/lib/api";
 import { dhcpCooldownUntil, secondsLeft } from "../src/lib/cooldown";
 import { ACCENT, DOWN, INK, STATE, UP } from "../src/lib/palette";
-import { movedTo, screenAt, screenHref, screenWorkspace } from "../src/lib/screen";
+import { inLanguage, languageAsked, movedTo, pathOf, screenAt, screenWorkspace } from "../src/lib/screen";
 import { liveSelection } from "../src/lib/select";
 import { bare, dash } from "../src/live/infra";
 import { siteTraffic, slowestFirst, trafficRows, wallRoom, worstFirst } from "../src/live/wall";
@@ -105,8 +105,36 @@ test("big screens have fixed addresses, short enough to type", () => {
   expect(screenAt("/ping")).toBe("ping");
   for (const p of ["/", "/s/482613", "/events", "/ping/x"]) expect(screenAt(p)).toBeNull();
   // The event is named only where there is more than one.
-  expect(screenHref("ping", "demo", 1)).toBe("/ping");
-  expect(screenHref("ping", "a b", 2)).toBe("/ping?ws=a%20b");
+});
+
+test("an address may ask for the language of its page", () => {
+  const at = (url: string) => {
+    const u = new URL(url, "http://10.0.0.1:8088");
+    return [screenAt(u.pathname), languageAsked(u), movedTo(u.pathname, u.hash)];
+  };
+  expect(at("/event/en")).toEqual(["event", "en-US", null]);
+  expect(at("/Event/EN/?ws=demo")).toEqual(["event", "en-US", null]);
+  expect(at("/infra/en")).toEqual(["infra", "en-US", null]);
+  expect(at("/ping/zh")).toEqual(["ping", "zh-CN", null]);
+  // As it was, and shorter.
+  for (const l of ["en-US", "en", "EN", "en-us"]) expect(at(`/event?lang=${l}`)).toEqual(["event", "en-US", null]);
+  expect(at("/event")).toEqual(["event", null, null]);
+  expect(at("/event?lang=xx")).toEqual(["event", null, null]);
+  expect(at("/event/en#/seat?team=1&seat=2")).toEqual(["event", "en-US", null]);
+  // Mistyped: the screen all the same.
+  expect(at("/event/england")).toEqual([null, null, "/event"]);
+  // Inside the console.
+  expect(at("/#/event/en")).toEqual([null, "en-US", null]);
+  expect(at("/#/diag?team=1&lang=en")).toEqual([null, "en-US", null]);
+  expect(at("/#/event")).toEqual([null, null, null]);
+  expect(pathOf("/event/en")).toBe("/event");
+  expect(pathOf("/device")).toBe("/device");
+  // What is opened from there keeps it.
+  expect(inLanguage("#/diag?team=1&seat=2", "en-US")).toBe("#/diag?team=1&seat=2&lang=en");
+  expect(inLanguage("#/event", "en-US")).toBe("#/event/en");
+  expect(inLanguage("#/event/zh?x=1", "en-US")).toBe("#/event/en?x=1");
+  expect(inLanguage("#/event", null)).toBe("#/event");
+  expect(inLanguage("/event", "en-US")).toBe("/event");
 });
 
 test("addresses handed out before lead to what took their place", () => {
