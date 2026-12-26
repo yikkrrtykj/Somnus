@@ -6,6 +6,9 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect/sched"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
 )
 
 // AP is an access point of a Workspace as its controller lists it.
@@ -14,6 +17,16 @@ type AP struct{ MAC, Address string }
 // apSearchAge is how long one answer to "which APs, in which VLANs" is
 // used: it changes when an AP is added or moved to another network.
 const apSearchAge = time.Minute
+
+// apAsked is what a switch was asked for in its table reads since the start.
+type apAsked struct {
+	at          time.Time
+	known       bool // the last read was put to a device
+	macs, vlans map[string]bool
+}
+
+// apReadGap is the least time between two table reads of a switch for APs.
+const apReadGap = 30 * time.Second
 
 type apSearch struct {
 	at    time.Time
@@ -38,7 +51,11 @@ func (e *Engine) apsOf(ctx context.Context, ws string, playerVLANs []int, now ti
 	e.mu.Lock()
 	known, ok := e.apSearch[ws]
 	e.mu.Unlock()
-	if ok && now.Sub(known.at) < apSearchAge {
+	age := apSearchAge
+	if len(known.vlans) == 0 {
+		age = apReadGap / 2 // just started: the next answer has more
+	}
+	if ok && now.Sub(known.at) < age {
 		return known.macs, known.vlans
 	}
 	next := apSearch{at: now}
@@ -90,4 +107,75 @@ func (e *Engine) apsOf(ctx context.Context, ws string, playerVLANs []int, now ti
 	e.apSearch[ws] = next
 	e.mu.Unlock()
 	return next.macs, next.vlans
+}
+
+func (e *Engine) askedForAPs(ws, address string, c snmp.Collector, known bool, at time.Time) {
+	key := ws + "|" + address
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.apAsked == nil {
+		e.apAsked = map[string]*apAsked{}
+	}
+	a := e.apAsked[key]
+	if a == nil {
+		a = &apAsked{macs: map[string]bool{}, vlans: map[string]bool{}}
+		e.apAsked[key] = a
+	}
+	a.at, a.known = at, known
+	if !known || len(c.APVLANs) == 0 {
+		return
+	}
+	for _, m := range c.APs {
+		a.macs[m] = true
+	}
+	for _, v := range c.APVLANs {
+		a.vlans[strconv.Itoa(v)] = true
+	}
+}
+
+// LookForAPs reads the table of a switch now, and not at its next turn up to
+// five minutes later, when the last read could not have found an AP: after a
+// start the switches are read before the controller has listed its APs and
+// before anybody knows their VLANs, and the first table of a new switch comes
+// before the switch is known. Every AP and VLAN is worth one such read.
+func (e *Engine) LookForAPs(ctx context.Context, now time.Time) {
+	if e.aps == nil {
+		return
+	}
+	e.mu.Lock()
+	active := make(map[string]Workspace, len(e.active))
+	for id, w := range e.active {
+		active[id] = w
+	}
+	e.mu.Unlock()
+	for ws, w := range active {
+		n := 0
+		for _, t := range w.Targets {
+			if t.Kind != "switch" || !t.Capabilities[snmp.CapFDB] {
+				continue
+			}
+			macs, vlans := e.apsOf(ctx, ws, t.PlayerVLANs, now)
+			if len(macs) == 0 || len(vlans) == 0 {
+				break
+			}
+			address := t.Address.String()
+			e.mu.Lock()
+			a := e.apAsked[ws+"|"+address]
+			due := false
+			if a != nil && now.Sub(a.at) >= apReadGap {
+				if a.known {
+					due = slices.ContainsFunc(macs, func(m string) bool { return !a.macs[m] }) ||
+						slices.ContainsFunc(vlans, func(v int) bool { return !a.vlans[strconv.Itoa(v)] })
+				} else {
+					due = e.portOper[ws+"|"+address].kept.After(a.at)
+				}
+			}
+			e.mu.Unlock()
+			// One after another: the reads of all switches at once would show
+			// in their Ping.
+			if due && e.d.Scheduler.Sooner(sched.Key{Workspace: ws, Source: SourceSNMP, Target: address, Class: ClassFDB}, time.Now().Add(time.Duration(n)*200*time.Millisecond)) {
+				n++
+			}
+		}
+	}
 }

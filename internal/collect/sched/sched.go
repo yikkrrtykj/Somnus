@@ -432,6 +432,22 @@ func (s *Scheduler) Resume(ws, source, target string) int {
 	return n
 }
 
+// Sooner makes one task due at at, if it would run later. A task that backed
+// off, runs or waits in the queue stays as it is. It reports whether the task
+// was brought forward.
+func (s *Scheduler) Sooner(k Key, at time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.tasks[k]
+	if e == nil || e.running || e.queued || e.index < 0 || e.failures > 0 || !e.next.After(at) {
+		return false
+	}
+	e.next = at
+	heap.Fix(&s.queue, e.index)
+	s.signal()
+	return true
+}
+
 func (s *Scheduler) removeLocked(e *entry) {
 	e.removed = true
 	if e.cancel != nil {

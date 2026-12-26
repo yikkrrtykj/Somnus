@@ -59,7 +59,7 @@ function useWords() {
       .filter(Boolean)
       .join(" · ");
   };
-  const record = (r: SiteRecord) => (r.kind === "ap_channel" ? `${r.text}G ${r.from} → ${r.to}` : r.kind === "moved" || r.kind === "ap_upgraded" ? `${r.from} → ${r.to}` : (r.text ?? ""));
+  const record = (r: SiteRecord) => (r.kind === "ap_channel" ? `${r.text ? `${r.text}G ` : ""}${r.from} → ${r.to}` : r.kind === "moved" || r.kind === "ap_upgraded" ? `${r.from} → ${r.to}` : (r.text ?? ""));
   const state = (e: AlertEvent) => (e.resolved_at ? t(`alerts.resolution.${e.resolution ?? "recovered"}`) : [t(`alerts.phase.${e.phase || "firing"}`), e.acked_at ? t("alerts.acked") : ""].filter(Boolean).join(" · "));
   return { category, lasted, about, record, state };
 }

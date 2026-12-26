@@ -330,7 +330,8 @@ func (e *Engine) runSeatFDB(ctx context.Context, info sched.RunInfo, ws string, 
 	if err != nil {
 		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
 	}
-	r := e.fdbCollector(ctx, ws, t, idx).Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapFDB: true})
+	c := e.fdbCollector(ctx, ws, t, idx)
+	r := c.Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapFDB: true})
 	var oper map[int]int
 	var links map[int]seatLink
 	if r.SystemOK {
@@ -348,6 +349,9 @@ func (e *Engine) runSeatFDB(ctx context.Context, info sched.RunInfo, ws string, 
 		return out
 	}
 	out, attr, published := e.publishFDB(ctx, info, ws, t, r, out)
+	if published {
+		e.askedForAPs(ws, address, c, attr.Confirmed, r.Finished)
+	}
 	if published && attr.Confirmed {
 		e.updateSeatOper(ws, address, attr, oper, links)
 	}

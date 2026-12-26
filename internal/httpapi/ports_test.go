@@ -52,7 +52,8 @@ func (o *onePort) SetPortLimit(_ context.Context, _, actor, _ string, in, out *f
 	return nil
 }
 func (o *onePort) SiteRecords(context.Context, string, time.Time, time.Time) ([]httpapi.SiteRecord, error) {
-	return []httpapi.SiteRecord{{At: "2026-12-24T08:00:00Z", Kind: "config_changed", Subject: "OB-01", Text: "console by lee on vty0 (10.0.0.5)"}}, nil
+	return []httpapi.SiteRecord{{At: "2026-12-24T08:00:00Z", Kind: "config_changed", Subject: "OB-01", Text: "console by lee on vty0 (10.0.0.5)"},
+		{At: "2026-12-24T08:01:00Z", Kind: "ap_channel", Subject: "AP-1", From: "44", To: "153", Text: "5"}}, nil
 }
 func (o *onePort) APs(context.Context, string) (httpapi.APList, error) {
 	return httpapi.APList{Controller: httpapi.WirelessController{State: "ok"}, APs: []httpapi.AP{{Name: "AP-1", Radios: []httpapi.APRadio{{Band: "5", Channel: 44}}}}, Trend: []httpapi.APTrendPoint{}}, nil
@@ -79,6 +80,10 @@ func TestPortRoutes(t *testing.T) {
 			}
 			if strings.Contains(path, "port-lookup") && (!strings.Contains(string(raw), "172.16.30.8") || !strings.Contains(string(raw), "导播间 PC-3")) {
 				t.Errorf("%s misses the port: %s", who, raw)
+			}
+			// The band of an AP's channel change is no secret.
+			if strings.Contains(path, "alert-history") && !strings.Contains(string(raw), `"text":"5"`) {
+				t.Errorf("%s misses the band: %s", who, raw)
 			}
 			if who == "operator" && strings.Contains(path, "/ports") && !strings.Contains(string(raw), portMAC) {
 				t.Errorf("the operator misses the MAC at %s: %s", path, raw)

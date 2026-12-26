@@ -372,7 +372,9 @@ func (s *Server) alertHistory(w http.ResponseWriter, r *http.Request, rc *reques
 	if !rc.principal.Can(auth.ActionIdentityValuesRead, rc.ws) {
 		// Who logged in to a switch from where.
 		for i := range v.Records {
-			v.Records[i].Text = ""
+			if v.Records[i].Kind != "ap_channel" { // the band
+				v.Records[i].Text = ""
+			}
 		}
 	}
 	return sendIdentity(s, w, rc, v, nil)

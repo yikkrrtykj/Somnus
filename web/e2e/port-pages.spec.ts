@@ -227,6 +227,7 @@ test("alerts: the period, the limits and a mute", async ({ browser }) => {
   await expect(page.getByTestId("alerts-summary")).toHaveAttribute("data-open", "2");
   await expect(page.getByTestId("alerts-lane").first()).toBeVisible();
   await expect(page.locator('[data-testid="alert-record"][data-kind="moved"]')).toContainText("10.10.30.58");
+  await expect(page.locator('[data-testid="alert-record"][data-kind="ap_channel"]')).toContainText("5G 44 → 153");
   await page.getByTestId("alerts-filter").fill("live-stream");
   await expect(page.getByTestId("alert-ev-traffic")).toBeVisible();
   await expect(page.getByTestId("alert-ev-ap")).toHaveCount(0);

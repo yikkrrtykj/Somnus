@@ -39,6 +39,53 @@ test("the core: no rules for player ports, and the VLANs of the other switch", (
   expect(checkSwitches(core("41,50", " switchport trunk native vlan 1\n"), other)).toEqual([{ source: "both", level: "warn", code: "nativeVlan", vlans: "1", other: "9" }]);
 });
 
+test("the trunk that leads to the other switch counts, not all of them together", () => {
+  const trunk = (name: string, more = "") => `interface ${name}\n switchport mode trunk\n${more}!\n`;
+  const allowed = (v: string) => ` switchport trunk allowed vlan ${v}\n`;
+  const core = (...ports: string[]) => GLOBAL + ports.join("") + END;
+  const other = "hostname office-2\n" + GLOBAL + port(1, GUARD) + uplink("41,50") + END;
+  const told = (text: string, more = other) => checkSwitches(text, more).filter((f) => f.source === "both");
+  const missing = (vlans: string, ports?: string): Finding[] => [{ source: "both", level: "bad", code: "coreVlans", vlans, ...(ports ? { ports } : {}) }];
+  // Issue #390: one trunk lets everything through, another has a list.
+  expect(told(core(trunk("Te1/1/6"), trunk("Te2/1/5", allowed("1,10"))))).toEqual([]);
+  expect(told(core(trunk("Te1/1/6", allowed("all")), trunk("Te2/1/5", allowed("1,10"))))).toEqual([]);
+  // The description says which one it is, whatever the others do.
+  expect(told(core(trunk("Te1/1/6"), trunk("Te2/1/5", ` description to office-2\n${allowed("1,41")}`)))).toEqual(missing("50", "Te2/1/5"));
+  expect(told(core(trunk("Te1/1/6", allowed("1")), trunk("Te2/1/5", " description office-2\n")))).toEqual([]);
+  expect(told(core(trunk("Te1/1/6"), trunk("Te2/1/5", ` description office-21\n${allowed("1")}`)))).toEqual([]);
+  // Every trunk has a list: two halves on two links are not one link.
+  expect(told(core(trunk("Te1/1/6", allowed("41")), trunk("Te2/1/5", allowed("50,60"))))).toEqual(missing("50"));
+  expect(told(core(trunk("Te1/1/6", allowed("41")), trunk("Te2/1/5", allowed("41,50"))))).toEqual([]);
+  expect(told(core(trunk("Te1/1/6", allowed("except 50"))))).toEqual(missing("50"));
+  expect(told(core(trunk("Te1/1/6", allowed("none"))))).toEqual(missing("41,50"));
+  // A member of a port-channel is not another link; a routed port is none.
+  const member = "interface Te1/1/1\n switchport mode trunk\n channel-group 1 mode active\n!\n";
+  expect(told(core(member, trunk("Port-channel1", allowed("41")), "interface Te1/1/2\n no switchport\n channel-group 2 mode on\n!\n"))).toEqual(missing("50"));
+  // The same on the switch itself: a trunk to an AP says nothing of the uplink.
+  const ap = trunk("GigabitEthernet1/0/20", " description AP-Hall\n");
+  expect(codes(checkSwitches("", GLOBAL + port(1, GUARD) + ap + uplink("40") + END))).toEqual(["uplinkVlans"]);
+  expect(checkSwitches("", GLOBAL + port(1, GUARD) + ap + uplink("40").replace(/ switchport trunk allowed.*\n/, "") + END)).toEqual([]);
+  // The native VLAN of a port to an AP is not that of the link.
+  expect(told(core(trunk("Te1/1/6", " switchport trunk native vlan 9\n")), other.replace("!\n", "!\n" + trunk("GigabitEthernet1/0/20", " switchport trunk native vlan 60\n")))).toEqual([]);
+});
+
+test("CDP says which trunk it is, before an old description", () => {
+  const core = `hostname CORE\n${GLOBAL}interface TenGigabitEthernet1/1/6\n description to office-2\n switchport mode trunk\n!\ninterface TenGigabitEthernet2/1/5\n description spare\n switchport mode trunk\n switchport trunk allowed vlan 1,41\n!\n${END}`;
+  const other = `hostname office-2\n${GLOBAL}${port(1, GUARD)}${port(2, GUARD).replace(/41/g, "50")}${uplink("41,50")}${END}`;
+  const cable = (p: string) => [{ device: "core.example.lan", port: p, peer: "Office-2", peerCore: false }, { device: "office-2", port: "Gi1/0/48", peer: "core", peerCore: true }];
+  expect(checkSwitches(core, other)).toEqual([]);
+  expect(checkSwitches(core, other, cable("Te2/1/5"))).toEqual([{ source: "both", level: "bad", code: "coreVlans", vlans: "50", ports: "Te2/1/5" }]);
+  expect(checkSwitches(core, other, cable("Te1/1/6"))).toEqual([]);
+  // A port this paste does not have: the description counts again.
+  expect(checkSwitches(core, other, cable("Te3/1/1"))).toEqual([]);
+  // The members of a port-channel are cabled, the port-channel has the list.
+  const lag = core.replace(" description spare\n", " description spare\n channel-group 7 mode active\n") + "interface Port-channel7\n switchport mode trunk\n switchport trunk allowed vlan 41\n!\n";
+  expect(checkSwitches(lag, other, cable("TenGigabitEthernet2/1/5"))).toEqual([{ source: "both", level: "bad", code: "coreVlans", vlans: "50", ports: "Po7" }]);
+  // The uplink of the switch itself, whatever its description says.
+  const wrong = other.replace("description to-core\n switchport trunk allowed vlan 41,50", "description printer\n switchport trunk allowed vlan 41") + "interface GigabitEthernet1/0/47\n description uplink\n switchport mode trunk\n!\n";
+  expect(checkSwitches("", wrong, cable("Te1/1/6"))).toEqual([{ source: "access", level: "bad", code: "uplinkVlans", vlans: "50" }]);
+});
+
 test("a bare switch is told everything; a paste without indentation reads the same", () => {
   const bare = "interface GigabitEthernet1/0/1\n switchport access vlan 41\n switchport mode access\n!\nend\n";
   expect(codes(checkSwitches("", bare))).toEqual(["bpduguard", "portfast", "storm", "snooping", "logging", "noUplink", "recoverBpdu", "recoverStorm", "recoverInterval", "vstack"]);

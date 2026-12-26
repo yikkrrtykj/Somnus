@@ -7275,7 +7275,10 @@
               "new_device",
               "moved",
               "config_changed",
-              "restarted"
+              "restarted",
+              "ap_channel",
+              "ap_restarted",
+              "ap_upgraded"
             ]
           },
           "subject": {

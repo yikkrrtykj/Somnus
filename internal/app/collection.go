@@ -113,10 +113,14 @@ func (a *App) runCollection(ctx context.Context) {
 	finding.Go(func() { a.Finder.Run(ctx) })
 	tick := time.NewTicker(a.Config.CollectionReloadInterval.D())
 	defer tick.Stop()
+	look := time.NewTicker(15 * time.Second)
+	defer look.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case now := <-look.C:
+			a.Collection.LookForAPs(ctx, now)
 		case now := <-tick.C:
 			a.applyCollectionFile(ctx)
 			a.Collection.ExpireLinks(ctx, now)

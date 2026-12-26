@@ -111,6 +111,7 @@ type Engine struct {
 	macFlap        MACFlapSink
 	aps            func(ws string) []AP
 	apSearch       map[string]apSearch // ws -> what the switches are asked for
+	apAsked        map[string]*apAsked // ws|address -> what the switch was asked for
 	counters       map[string]int64    // fixed counter names
 	gaps           map[string]int64    // evidence gaps by fixed reason
 	verdicts       map[string]int64    // boot epoch verdicts
@@ -290,6 +291,7 @@ func (e *Engine) forgetTargetLocked(ws, address string) {
 	delete(e.submitted, key)
 	delete(e.seatPorts, key)
 	delete(e.portOper, key)
+	delete(e.apAsked, key)
 	delete(e.sysNames, key)
 	delete(e.stacks, key)
 	delete(e.optics, key)
@@ -825,14 +827,18 @@ func (e *Engine) runFDB(ctx context.Context, info sched.RunInfo, ws string, t Ta
 	if err != nil {
 		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
 	}
-	r := e.fdbCollector(ctx, ws, t, e.seatIfIndexes(ws, t.Address.String())).Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapFDB: true})
+	c := e.fdbCollector(ctx, ws, t, e.seatIfIndexes(ws, t.Address.String()))
+	r := c.Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapFDB: true})
 	_ = s.Close()
 	e.hook("network_done")
 	out := outcomeOf(r)
 	if !r.SystemOK {
 		return out
 	}
-	out, _, _ = e.publishFDB(ctx, info, ws, t, r, out)
+	out, attr, published := e.publishFDB(ctx, info, ws, t, r, out)
+	if published {
+		e.askedForAPs(ws, t.Address.String(), c, attr.Confirmed, r.Finished)
+	}
 	return out
 }
 
