@@ -95,6 +95,8 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 - 座位以外，同一次采集的请求之间留空，时长约等于交换机上一次应答用时（5–100 ms），一次采集合计不超过期限的 1/6 和 2.5 s。第一次清单还没读到的交换机不留空，新交换机上线告警不会因此变慢。
 - DHCP 的 `show running-config`（排除地址和 VLAN 接口）30 min 读一次；地址池有变化或在页面上点刷新时立即重读。地址池、冲突和统计仍按原周期读。
 
+**连线**：两端都是思科设备（`sysObjectID` 企业号 9）时只用 CDP，按对方管理地址、再按名称找设备，并核对端口；没开 CDP 就没有连线。LLDP 只用于一端不是思科的连线。同一端口两种协议报的名称不同，先看 LLDP：CDP 会穿过别家交换机，LLDP 不会。
+
 ## B1 采集运行时
 
 **开启与配置**：默认关闭（`infra_enabled=false`）。开启时必须给出绝对路径的 `infra_file` 与 `prometheus_url`。`infra_refresh_interval` 是调度节拍，1–30 s，默认 5 s；各域按自己的节奏刷新（网关 5 s，WAN / Remote OB 10 s，业务 VLAN / HA / 资源 / 无线 30 s），不会每个节拍都重查 15 min 趋势。`infra_ap_target_dir` 是 AP 目标文件的受控目录，必须是绝对路径，且不能与 V1 目录 `/etc/prometheus/targets/topology` 重叠（含符号链接解析后）。

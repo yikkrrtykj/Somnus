@@ -150,7 +150,8 @@ for (const st of STAGES) {
         }
         await c.ctx.close();
       }
-      // Without an account: no address, no link, no configuration entry.
+      // Without an account: no address, no configuration entry. The seats lead
+      // to their history.
       if (size === "1080p" || size === "4k") {
         const k = await browser.newContext({ locale: "zh-CN", viewport: SIZES[size], deviceScaleFactor: 1, timezoneId: "Asia/Shanghai" });
         const page = await k.newPage();
@@ -163,7 +164,6 @@ for (const st of STAGES) {
         await page.screenshot({ path: join(SHOTS, file) });
         record({ stage: st.id, view: "anon", size, lang: "zh-CN", user: "anon", bound, file, ...f, ipInHtml: /10\.99\.\d+\.\d+/.test(body) });
         expect(f.ips).toBe(0);
-        expect(f.links).toBe(0);
         expect(/10\.99\.\d+\.\d+/.test(body)).toBe(false);
         expect(f.overflowY).toBe(0);
         await k.close();
