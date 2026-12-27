@@ -21,9 +21,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  OLD_TAG: "v2.2.8"
+  OLD_TAG: "v2.2.9"
   OLD_FILE: "somnus-linux-amd64.tar.gz"
-  OLD_SHA256: "fb3b5ae34e19a3610338f57d9507a0c4b3d682037d440aeb977d45c2bca6581e"
+  OLD_SHA256: "ea7c45870e7d096f0e804d939c01ae0122985e7803e7900b200626c26d8cbbb8"
 
 jobs:
   upgrade:
