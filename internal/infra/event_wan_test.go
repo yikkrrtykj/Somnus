@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestEventWANProjection: the event screen gets the current logical lines
@@ -57,7 +58,7 @@ func TestEventWANProjection(t *testing.T) {
 	for k := range lines[0] {
 		switch k {
 		case "name", "role", "state", "probe", "rx_bps", "tx_bps", "rx_trend", "tx_trend",
-			"probe_rtt_ms", "probe_rtt_mean_ms", "probe_loss", "rx_utilization", "tx_utilization", "has_probe":
+			"probe_rtt_ms", "probe_rtt_mean_ms", "probe_loss", "rx_utilization", "tx_utilization", "has_probe", "probe_newest":
 		default:
 			t.Fatalf("unexpected line field %s", k)
 		}
@@ -215,5 +216,43 @@ func TestEventProbeSlotsID(t *testing.T) {
 		if strings.Contains(id, "198.51") || strings.Contains(id, "srv") {
 			t.Errorf("%s: ID carries an identity value: %s", name, id)
 		}
+	}
+}
+
+// The curve beside a gateway's number ends with the probe the number is from:
+// the newest probes come with it, a lost one as lost, a failed scrape not.
+func TestEventNewestProbes(t *testing.T) {
+	now := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+	lost := now.Add(-3 * time.Second)
+	hole := now.Add(-5 * time.Second)
+	series := icmp("infra-isp-ping", "203.0.113.1", now.Add(-2*time.Minute), now, time.Second,
+		func(at time.Time) float64 {
+			if at.Equal(lost) {
+				return 0
+			}
+			return 1
+		}, func(at time.Time) bool { return !at.Equal(hole) }, 4)
+	g := ComputeGateways([]GatewayTarget{{Kind: "isp_gateway", Address: "203.0.113.1", Job: "infra-isp-ping"}}, series, nil, ICMPQuality{LossPct: f64(20), RTTMs: f64(100)}, nil, now)[0]
+	pts := probePoints(g.Newest)
+	if len(pts) < 38 || len(pts) > 41 {
+		t.Fatalf("%d points", len(pts))
+	}
+	last := pts[len(pts)-1]
+	if *last[0] != float64(now.Unix()) || *last[1] != *g.RTTms || g.Newest[len(pts)-1].At.Format(time.RFC3339) != now.Format(time.RFC3339) {
+		t.Fatalf("the curve ends with %v at %v, the number is %v", *last[1], *last[0], *g.RTTms)
+	}
+	for _, p := range pts {
+		switch int64(*p[0]) {
+		case lost.Unix():
+			if p[1] != nil || *p[2] != 1 {
+				t.Fatalf("lost probe: %v %v", p[1], *p[2])
+			}
+		case hole.Unix():
+			t.Fatal("a failed scrape is drawn as a probe")
+		}
+	}
+	// Other targets are not on that screen.
+	if g := ComputeGateways([]GatewayTarget{{Kind: "core", Address: "203.0.113.1", Job: "infra-isp-ping"}}, series, nil, ICMPQuality{LossPct: f64(20), RTTMs: f64(100)}, nil, now)[0]; g.Newest != nil {
+		t.Fatal("newest probes kept for a target no screen draws")
 	}
 }

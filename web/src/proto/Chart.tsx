@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
@@ -299,8 +299,11 @@ export function Chart({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shape, time.locked]);
 
-  useEffect(() => {
-    plot.current?.setData([t, ...series.map((s) => s.values)] as uPlot.AlignedData);
+  // Drawn before the browser paints: the numbers around the chart change in
+  // the same picture. Another set of series gets a new plot above.
+  useLayoutEffect(() => {
+    const u = plot.current;
+    if (u?.series.length === series.length + 1) u.setData([t, ...series.map((s) => s.values)] as uPlot.AlignedData);
   }, [t, series, yMax, lossAt, missingAt, bands]);
 
   return (

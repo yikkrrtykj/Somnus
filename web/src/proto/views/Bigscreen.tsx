@@ -8,9 +8,9 @@ import { Maximize } from "lucide-react";
 import { stateText } from "../ui";
 import type { State } from "@/live/state";
 import { findLayout, rowsFor as rowsForLayout, teamName, withTeamSize } from "@/live/layouts";
-import { domainView, useLive, useNow, type DataStatus } from "@/live/live";
-import { ONLINE_STATUSES, countHealth, sameSlots, seatHealth, statusOf, useEventTrend, useStage, useTrend, type EventTrendSeries, type ProjectionSeat, type SeatHealth, type TournamentProjection, type TrendSeat } from "@/live/tournament";
-import { LATENCY_BAD_MS, LATENCY_WARN_MS, PLAYER_TREND_MAX_MS, grid, meanOf, trendStep } from "@/live/trendAxis";
+import { domainView, useLive, useNow, useNowFrom, type DataStatus } from "@/live/live";
+import { ONLINE_STATUSES, behind, countHealth, inStep, sameSlots, seatHealth, statusOf, useEventTrend, useStage, useTrend, type EventTrendSeries, type ProjectionSeat, type SeatHealth, type TournamentProjection, type TrendSeat } from "@/live/tournament";
+import { LATENCY_BAD_MS, LATENCY_WARN_MS, PLAYER_TREND_MAX_MS, grid, meanOf, trendStep, upToNewest, type Point } from "@/live/trendAxis";
 
 // V2.0-D tournament screen on real data. D-R01: the stage (layout + team
 // order) comes from one source, the big screen projection of the applied
@@ -369,6 +369,8 @@ export interface EventWANLine {
   probe_rtt_ms?: number | null;
   probe_rtt_mean_ms?: number | null;
   probe_loss?: number | null;
+  // The probes probe_rtt_ms ends with.
+  probe_newest?: Point[];
   // Fractions of the trusted capacity; null when it is unknown.
   rx_utilization?: number | null;
   tx_utilization?: number | null;
@@ -381,6 +383,8 @@ export interface EventServer {
   rtt_ms: number | null;
   rtt_mean_ms: number | null;
   loss: number | null;
+  // The probes rtt_ms ends with.
+  newest?: Point[];
 }
 
 export interface EventWAN {
@@ -400,7 +404,8 @@ export interface EventWAN {
 
 const probeState: Record<string, State> = { up: "normal", degraded: "degraded", down: "critical", stale: "stale" as State, unknown: "unknown", none: "unknown" };
 
-// A probe's 15-minute Ping history on its own time grid.
+// A probe's 15-minute Ping history on its own time grid. It is read now and
+// then; the newest probes come with the number, so both move together.
 interface ProbeSeries {
   t: number[];
   v: (number | null)[];
@@ -409,11 +414,12 @@ interface ProbeSeries {
   status: EventTrendSeries["status"] | "none";
 }
 
-function probeSeries(all: EventTrendSeries[] | undefined, slot: number, stepSeconds: number | undefined, end: number, start: number): ProbeSeries {
+function probeSeries(all: EventTrendSeries[] | undefined, slot: number, newest: Point[] | undefined, stepSeconds: number | undefined, end: number, start: number): ProbeSeries {
   const s = all?.find((x) => x.slot === slot);
   if (!s) return { t: [], v: [], loss: [], missing: [], status: "none" };
-  const step = trendStep(stepSeconds, [s.points.map((p) => p[0])]);
-  const g = grid([{ key: "p", status: s.status, points: s.points }], step, end, Math.max(60, end - start || TREND_WINDOW_S));
+  const points = upToNewest(s.points, newest);
+  const step = trendStep(stepSeconds, [points.map((p) => p[0])]);
+  const g = grid([{ key: "p", status: s.status, points }], step, newest?.at(-1)?.[0] ?? end, Math.max(60, end - start || TREND_WINDOW_S));
   const a = g.at.get("p");
   return { t: g.t, v: a?.v ?? [], loss: a?.loss ?? [], missing: a?.missing ?? [], status: s.status };
 }
@@ -501,7 +507,7 @@ function ServerList({ servers, trend, step, end, start, rowH }: { servers: Event
       <div className="grid gap-x-3" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
         {servers.map((s, i) => {
           const st = probeState[s.state] ?? "unknown";
-          const p = probeSeries(trend, i, step, end, start);
+          const p = probeSeries(trend, i, s.newest, step, end, start);
           const down = s.state === "down";
           return (
             <div
@@ -573,7 +579,6 @@ const sourceTone: Record<ScreenSource, string> = {
 };
 
 // The seats show the last minute; what was before is one click away.
-const TREND = "1m";
 const TREND_WINDOW_S = 60;
 
 export interface PreviewStage {
@@ -593,7 +598,6 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
   const now = useNow();
   const stage = useStage(preview ? undefined : ws);
   const live = useLive(preview ? undefined : ws);
-  const trend = useTrend(preview ? undefined : ws, TREND);
   const evTrend = useEventTrend(preview ? undefined : ws);
   const narrow = useNarrow(PHONE);
 
@@ -603,9 +607,15 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
   const layout = useMemo(() => (base ? withTeamSize(base, sizeWanted) : null), [base, sizeWanted]);
   const rows = layout ? rowsForLayout(layout, preview ? preview.groups : stage.data?.stage_groups) : [];
   const names = (preview ? preview.teamNames : stage.data?.team_names) ?? {};
-  const tour = domainView<TournamentProjection>(live, "tournament", now);
+  const pushed = domainView<TournamentProjection>(live, "tournament", now);
+  const trend = useTrend(preview ? undefined : ws, pushed.body, live.connected);
+  // Without the server the numbers and the curves stop together and are both
+  // marked the moment they run out.
+  const seatsNow = useNowFrom(now, inStep(pushed, trend.data, now).validUntil);
+  const tour = inStep(domainView<TournamentProjection>(live, "tournament", seatsNow), trend.data, seatsNow);
   const players = wall ? undefined : domainView<{ teams?: { team: number; seats: { seat: number; status: string; entries: { address?: string; status: string }[] }[] }[] }>(live, "players", now);
-  const eventWAN = domainView<EventWAN>(live, "event_wan", now);
+  const wanNow = useNowFrom(now, live.snap?.domains.event_wan?.valid_until);
+  const eventWAN = domainView<EventWAN>(live, "event_wan", wanNow);
   const eventName = stage.data?.workspace_name ?? "";
 
   const data = useMemo(() => {
@@ -666,7 +676,7 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
     ? undefined
     : trendStatus === "error" || trendStatus === "unavailable" || tour.body?.source === "error"
       ? t("proto.screen.trendIssue.source")
-      : (trend.data as { expired?: boolean } | undefined)?.expired
+      : trend.data?.expired || tour.status === "stale" || behind(tour.body, trend.data)
         ? t("proto.screen.trendIssue.stale")
         : undefined;
   const vp = useViewport();
@@ -679,8 +689,10 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
   const countKnown = !preview && tour.status === "valid" && tour.body?.source !== "error";
   const onlineSeats = all.filter(isOnline);
   const eventAvg = meanOf(onlineSeats.map((d) => d.rtt));
-  const lines = !preview ? (eventWAN.body?.lines ?? []) : [];
-  const servers = !preview ? (eventWAN.body?.servers ?? []) : [];
+  // So are those of the lines and servers.
+  const wanStale = eventWAN.status === "stale";
+  const lines = (!preview ? (eventWAN.body?.lines ?? []) : []).map((l) => (wanStale && l.state === "ok" ? { ...l, state: "stale" as const } : l));
+  const servers = (!preview ? (eventWAN.body?.servers ?? []) : []).map((s) => (wanStale ? { ...s, state: "stale" as const } : s));
   // R03: a trend is drawn only for the probes the slots show now; after
   // servers or lines were added, removed, reordered or re-addressed an
   // older (or late) trend response is dropped, never drawn on another slot.
@@ -792,7 +804,7 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
           {lines.length ? (
             <div className="grid min-w-0 gap-1" style={{ gridTemplateColumns: `repeat(${narrow ? 1 : lines.length}, minmax(0, 1fr))` }} data-testid="screen-traffic" data-status={eventWAN.status} aria-label={t("proto.screen.traffic")}>
               {lines.map((l, i) => (
-                <IspCard key={`${i}-${l.name}`} line={l} index={i} chartH={bandChartH} ping={probeSeries(evData?.lines, i, evData?.step_seconds, evEnd, evStart)} />
+                <IspCard key={`${i}-${l.name}`} line={l} index={i} chartH={bandChartH} ping={probeSeries(evData?.lines, i, l.probe_newest, evData?.step_seconds, evEnd, evStart)} />
               ))}
             </div>
           ) : null}

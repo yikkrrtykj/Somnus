@@ -1,7 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "@/lib/api";
-import { useLive, type DataStatus } from "./live";
+import { expiredAt, useLive, type DataStatus, type DomainView } from "./live";
 
 // V2.0-D tournament data. D-R01: the event view, its fullscreen and the
 // big screen take the stage (layout + team order) from one source, the big
@@ -69,6 +69,8 @@ export interface TrendProjection {
   step_seconds?: number;
   seats: TrendSeat[];
   unavailable: number;
+  // The last minute only: the readings the curves end with.
+  projection?: TournamentProjection;
 }
 
 const wsPath = (ws: string) => `/api/v2/workspaces/${encodeURIComponent(ws)}`;
@@ -105,20 +107,57 @@ export function useStage(ws?: string) {
   });
 }
 
-export function useTrend(ws: string | undefined, range: "1m" | "5m" | "15m" | "30m", enabled = true) {
-  return useQuery({
-    queryKey: ["trend", ws, range],
-    enabled: !!ws && enabled,
-    // The last minute moves on with every probe of the seats.
-    refetchInterval: range === "1m" ? 2_000 : 15_000,
+// The seats are probed every two seconds. The screen moves on once in that
+// time, whichever half of them the readings pushed in between are from.
+export const BEAT_MS = 2_000;
+const beatOf = (p: TournamentProjection) => Math.floor(Date.parse(p.computed_at) / BEAT_MS);
+
+// The readings wait for their curves this long. Without curves (the history
+// does not answer) they are shown alone.
+export const HOLD_MS = 5_000;
+
+// inStep chooses the readings to draw beside the curves of trend: those that
+// came with them, so that a number and its curve change in one step. pushed
+// are the newest readings.
+export function inStep(pushed: DomainView<TournamentProjection>, trend: TrendProjection | undefined, now: number): DomainView<TournamentProjection> {
+  const own = trend?.projection;
+  if (!own || (pushed.status !== "valid" && pushed.status !== "stale") || !pushed.body) return pushed;
+  if (pushed.body.layout !== own.layout || pushed.body.team_size !== own.team_size) return pushed;
+  if (behind(pushed.body, trend)) return pushed;
+  return { status: expiredAt(own.valid_until, now) ? "stale" : "valid", body: own, computedAt: own.computed_at, validUntil: own.valid_until };
+}
+
+// behind: the curves of trend stopped while the readings went on.
+export function behind(p: TournamentProjection | undefined, trend: TrendProjection | undefined): boolean {
+  return !!p && !!trend?.projection && Date.parse(p.computed_at) - Date.parse(trend.projection.computed_at) > HOLD_MS;
+}
+
+// useTrend reads the last minute of the seats with every beat of the pushed
+// readings, and by itself while none are pushed.
+export function useTrend(ws: string | undefined, pushed: TournamentProjection | undefined, live: boolean) {
+  const q = useQuery({
+    queryKey: ["trend", ws, "1m"],
+    enabled: !!ws,
+    refetchInterval: live ? HOLD_MS : BEAT_MS,
     retry: false,
     queryFn: async ({ signal }) => {
-      const r = await fetch(`${wsPath(ws ?? "")}/projections/tournament/trend?range=${range}`, { credentials: "same-origin", signal, headers: { Accept: "application/json" } });
+      const r = await fetch(`${wsPath(ws ?? "")}/projections/tournament/trend?range=1m`, { credentials: "same-origin", signal, headers: { Accept: "application/json" } });
       const j = (await r.json().catch(() => null)) as { data?: TrendProjection; expired?: boolean; error?: { code?: string; reason?: string } } | null;
       if (!r.ok || !j?.data) throw new ApiError(r.status, j?.error?.code ?? "internal", j?.error?.reason, null);
       return { ...j.data, expired: !!j.expired };
     },
   });
+  // One read a beat, and none while one is under way.
+  const asked = useRef<number>();
+  const { refetch, isFetching } = q;
+  const beat = pushed ? beatOf(pushed) : undefined;
+  const shown = q.data?.projection ? beatOf(q.data.projection) : undefined;
+  useEffect(() => {
+    if (!live || !ws || beat === undefined || isFetching || document.hidden || beat === asked.current || (shown !== undefined && shown === beat)) return;
+    asked.current = beat;
+    void refetch();
+  }, [live, ws, beat, shown, isFetching, refetch]);
+  return q;
 }
 
 // RC.4 E1/E4: the Ping history of the event screen's ISP gateway probes

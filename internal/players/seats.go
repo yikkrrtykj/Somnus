@@ -80,6 +80,9 @@ type SeatEntry struct {
 	LatencyLevel string   `json:"latency_level"`
 	// Probed: the entry is a player-ping target (V1 dedupe kept it).
 	Probed bool `json:"probed"`
+	// SampleAt is the probe the readings end with (nil: no trusted one); the
+	// trend drawn beside them ends with the same one.
+	SampleAt *string `json:"-"`
 
 	// boundDevice / boundPort: the stable identity of the seat port that
 	// confirmed the position (persisted with the seat binding).
@@ -395,7 +398,7 @@ func (se *SeatEntry) health(r ping.Result, _ map[string]ping.Result) {
 		se.Status, se.Reasons = StatusStale, append(se.Reasons, "no_ping_result")
 		return
 	}
-	se.PingKey, se.PingState, se.RTTms, se.RTTMeanMs, se.Loss = r.Key, r.State, r.RTTms, r.RTTMeanMs, r.Loss
+	se.PingKey, se.PingState, se.RTTms, se.RTTMeanMs, se.Loss, se.SampleAt = r.Key, r.State, r.RTTms, r.RTTMeanMs, r.Loss, r.SampleAt
 	if r.Scope != "ok" {
 		se.Status, se.Reasons = StatusStale, append(se.Reasons, r.Scope)
 		return

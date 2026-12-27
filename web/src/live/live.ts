@@ -271,6 +271,18 @@ export function useNow(periodMs = 5000): number {
   return now;
 }
 
+// useNowFrom is now, and moves on by itself the moment validUntil has passed.
+export function useNowFrom(now: number, validUntil: string | undefined): number {
+  const [at, setAt] = useState(0);
+  useEffect(() => {
+    const left = Date.parse(validUntil ?? "") - Date.now();
+    if (!(left > 0)) return;
+    const id = setTimeout(() => setAt(Date.now()), left + 20);
+    return () => clearTimeout(id);
+  }, [validUntil]);
+  return Math.max(now, at);
+}
+
 export function expiredAt(validUntil: string | undefined, now: number): boolean {
   if (!validUntil) return true;
   const t = Date.parse(validUntil);

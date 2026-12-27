@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"strconv"
 	"time"
 )
@@ -43,6 +44,26 @@ type EventWANLine struct {
 	// HasProbe reports a configured gateway probe (its history is served
 	// by the event trend under the line's slot).
 	HasProbe bool `json:"has_probe"`
+	// ProbeNewest: the probes ProbeRTTms ends with, for the curve beside it.
+	ProbeNewest []ProbePoint `json:"probe_newest,omitempty"`
+}
+
+// ProbePoint is one probe as a trend point: [unix seconds, rtt ms | null,
+// loss 0 or 1].
+type ProbePoint [3]*float64
+
+func probePoints(ps []Probe) []ProbePoint {
+	var out []ProbePoint
+	for _, p := range ps {
+		at, lost := float64(p.At.UnixMilli())/1000, 1.0
+		var rtt *float64
+		if p.RTTms != nil {
+			v := math.Round(*p.RTTms*100) / 100
+			rtt, lost = &v, 0
+		}
+		out = append(out, ProbePoint{&at, rtt, &lost})
+	}
+	return out
 }
 
 // EventServer is one game server on the event screen (RC.4 E3/E4: the
@@ -56,6 +77,8 @@ type EventServer struct {
 	RTTms     *float64 `json:"rtt_ms"`
 	RTTMeanMs *float64 `json:"rtt_mean_ms"`
 	Loss      *float64 `json:"loss"`
+	// Newest: the probes RTTms ends with, for the curve beside it.
+	Newest []ProbePoint `json:"newest,omitempty"`
 }
 
 // EventWAN is the event screen's WAN panel.
@@ -153,7 +176,7 @@ func EventWANOf(s *Snapshot) EventWAN {
 		case "isp_gateway":
 			probes[g.Address] = g
 		case "server":
-			out.Servers = append(out.Servers, EventServer{Name: g.Name, State: g.State, RTTms: g.RTTms, RTTMeanMs: g.RTTMeanMs, Loss: g.Loss})
+			out.Servers = append(out.Servers, EventServer{Name: g.Name, State: g.State, RTTms: g.RTTms, RTTMeanMs: g.RTTMeanMs, Loss: g.Loss, Newest: probePoints(g.Newest)})
 		}
 	}
 	for _, l := range s.WAN.Lines {
@@ -163,6 +186,7 @@ func EventWANOf(s *Snapshot) EventWAN {
 		kl := EventWANLine{Name: l.Name, Role: l.Role, State: eventLineState(l.Quality), Probe: l.Probe, RXTrend: []Point{}, TXTrend: []Point{}}
 		if g, ok := probes[l.Gateway]; ok && l.Gateway != "" {
 			kl.HasProbe, kl.ProbeRTTms, kl.ProbeRTTMeanMs, kl.ProbeLoss = true, g.RTTms, g.RTTMeanMs, g.Loss
+			kl.ProbeNewest = probePoints(g.Newest)
 		}
 		if !l.Counted() {
 			kl.State = "unknown"
