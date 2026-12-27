@@ -138,6 +138,7 @@ export interface PortTraffic {
   t: number[];
   in: (number | null)[];
   out: (number | null)[];
+  off: boolean[]; // no link
 }
 
 const MAX_POINTS = 240;
@@ -147,11 +148,11 @@ export function trafficStep(seconds: number): number {
   return Math.max(30, Math.ceil(seconds / MAX_POINTS / 30) * 30);
 }
 
-// withoutLink fills in what a port without a link carries and counts: its
-// counters are not read, and nothing passes it. status is the ifOperStatus
-// at the same instants; with a link, or unknown, a gap stays a gap.
-export function withoutLink(values: (number | null)[], status: (number | null)[]): (number | null)[] {
-  return values.map((v, i) => (v === null && (status[i] ?? 1) !== 1 ? 0 : v));
+// noLink tells the instants at which a port had no link and nothing was read:
+// its counters are not asked for then. status is the ifOperStatus at the same
+// instants; where that is not known, a gap stays a gap.
+export function noLink(status: (number | null)[], read: (number | null)[][]): boolean[] {
+  return status.map((x, i) => (x ?? 1) !== 1 && read.every((v) => (v[i] ?? null) === null));
 }
 
 // portTraffic lays both directions on the steps of the served range; a
@@ -163,8 +164,9 @@ export function portTraffic(r: MetricsResult): PortTraffic {
   const [rx, tx, status] = [values("in"), values("out"), values("status")];
   const t: number[] = [];
   if (rx.size || tx.size || status.size) for (let x = from; x <= to; x += r.step_seconds) t.push(x);
-  const read = (m: Map<number, number>) => withoutLink(t.map((x) => m.get(x) ?? null), t.map((x) => status.get(x) ?? null));
-  return { from, to, t, in: read(rx), out: read(tx) };
+  const on = (m: Map<number, number>) => t.map((x) => m.get(x) ?? null);
+  const [i, o] = [on(rx), on(tx)];
+  return { from, to, t, in: i, out: o, off: noLink(on(status), [i, o]) };
 }
 
 export function usePortTraffic(ws: string | undefined, device: string, port: string, range: Range, now: number) {

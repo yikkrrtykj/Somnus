@@ -1,3 +1,5 @@
+import { heardFrom } from "./clock";
+
 // Thin client of the V2 API. Error handling uses only the stable,
 // language-neutral error.code / error.reason (never the English message).
 export class ApiError extends Error {
@@ -49,6 +51,7 @@ export async function api<T>(method: string, path: string, body?: unknown, signa
     if (signal?.aborted) throw e;
     throw new ApiError(0, "network", undefined, null);
   }
+  heardFrom(res);
   if (res.status === 204) return undefined as T;
   const json = (await res.json().catch(() => null)) as {
     data?: T;

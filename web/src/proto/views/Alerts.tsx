@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useSignedIn } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { INK, STATE } from "@/lib/palette";
-import { lanes, useAlertActions, useAlertHistory, useAlerts, useDeliveries, useMutes, type AlertCategory, type AlertEvent, type Mute, type SiteRecord } from "@/live/alerts";
+import { isLine, lanes, useAlertActions, useAlertHistory, useAlerts, useDeliveries, useMutes, type AlertCategory, type AlertEvent, type Mute, type SiteRecord } from "@/live/alerts";
 import { dash } from "@/live/infra";
 import { useNow } from "@/live/live";
 import { deviceHref, portHref, shortNames, shortPort, usePortLimits, useSetPortLimit } from "@/live/ports";
@@ -35,7 +35,7 @@ type Item = { at: string; key: string; event?: AlertEvent; record?: SiteRecord }
 
 function useWords() {
   const { t, i18n } = useTranslation();
-  const category = (c: AlertCategory) => (c === "player_ping" ? t("alerts.category.player_ping") : t(`config.category.${c}`));
+  const category = (c: AlertCategory, line = false) => (line ? t("alerts.lineDown") : c === "player_ping" ? t("alerts.category.player_ping") : t(`config.category.${c}`));
   const lasted = (e: AlertEvent, now: number) => {
     const s = Math.max(0, ((e.resolved_at ? Date.parse(e.resolved_at) : now) - Date.parse(e.problem_since)) / 1000);
     return s < 60 ? t("ports.seconds", { n: Math.round(s) }) : fmtDuration(s, i18n.language);
@@ -109,7 +109,7 @@ export function AlertsPanel({ ws }: { ws?: string }) {
     const cell = (s: string) => `"${(/^[=+\-@\t]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
     const lines = rows.map((x) =>
       x.event
-        ? [fmtStampDateTime(x.at, i18n.language), dash(x.event.subject), words.category(x.event.category), words.lasted(x.event, now), words.state(x.event), words.about(x.event)]
+        ? [fmtStampDateTime(x.at, i18n.language), dash(x.event.subject), words.category(x.event.category, isLine(x.event)), words.lasted(x.event, now), words.state(x.event), words.about(x.event)]
         : [fmtStampDateTime(x.at, i18n.language), dash(x.record?.subject), kindName(x.record?.kind ?? ""), "", t("alerts.recorded"), x.record ? words.record(x.record) : ""],
     );
     const head = [t("alerts.col.since"), t("alerts.col.subject"), t("alerts.col.category"), t("alerts.col.lasted"), t("alerts.col.state"), t("alerts.col.about")];
@@ -196,7 +196,7 @@ export function AlertsPanel({ ws }: { ws?: string }) {
                             {shortNames(dash(e.subject))}
                           </button>
                         </td>
-                        <td className="text-slate-300">{words.category(e.category)}</td>
+                        <td className="text-slate-300">{words.category(e.category, isLine(e))}</td>
                         <td className="text-right tabular-nums text-slate-200">{words.lasted(e, now)}</td>
                         <td className={eventTone(e)}>{words.state(e)}</td>
                         <td className="max-w-0 truncate text-slate-400" title={words.about(e)}>{words.about(e)}</td>
@@ -335,7 +335,7 @@ function Detail({ ws, e, now, onClose }: { ws?: string; e: AlertEvent; now: numb
       testId="alert-detail"
       title={
         <span className={e.resolved_at ? undefined : "text-state-critical"}>
-          {shortNames(dash(e.subject))} · {words.category(e.category)}
+          {shortNames(dash(e.subject))} · {words.category(e.category, isLine(e))}
         </span>
       }
       extra={
@@ -353,7 +353,7 @@ function Detail({ ws, e, now, onClose }: { ws?: string; e: AlertEvent; now: numb
         ) : null}
         {can && !muted ? (
           <span className="inline-flex">
-            <Button size="sm" variant="outline" disabled={act.mute.isPending} onClick={() => act.mute.mutate({ scope: "alert", value: e.key, label: `${e.subject} · ${words.category(e.category)}`, reason: "", minutes })} data-testid="alert-mute">
+            <Button size="sm" variant="outline" disabled={act.mute.isPending} onClick={() => act.mute.mutate({ scope: "alert", value: e.key, label: `${e.subject} · ${words.category(e.category, isLine(e))}`, reason: "", minutes })} data-testid="alert-mute">
               {t("alerts.mute.this")}
             </Button>
             <Length value={minutes} onChange={setMinutes} />

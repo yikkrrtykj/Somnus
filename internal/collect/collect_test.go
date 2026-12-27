@@ -177,24 +177,22 @@ func TestEngineEndToEnd(t *testing.T) {
 	// fixed sleep (bounded by waitTimeout).
 	waitFor(t, "repeated polls", func() bool {
 		st := r.engine.Status()
-		return st.Counters["links_resolved"] >= 1 && st.Counters["links_unchanged"] >= 1 &&
+		return st.Counters["links_resolved"] >= 3 &&
 			st.Counters["links_unresolved"] >= 1 && st.EpochVerdict[snmp.EpochSame] >= 2
 	})
 	st := r.engine.Status()
-	if st.Counters["links_resolved"] < 1 || st.Counters["links_unchanged"] < 1 || st.Counters["links_unresolved"] < 1 {
+	if st.Counters["links_resolved"] < 3 || st.Counters["links_unresolved"] < 1 {
 		t.Fatalf("status counters %+v gaps %+v", st.Counters, st.Gaps)
 	}
-	// Unchanged neighbours are not re-written every poll.
-	// Hold time is three periods, so each direction is re-submitted at
-	// most every second poll.
+	// A neighbour is written once a poll, not once per protocol or port.
 	var runs int64
 	for _, c := range st.Scheduler.Classes {
 		if c.Class == ClassInventory {
 			runs = c.ByStatus[sched.StatusOK] + c.ByStatus[sched.StatusPartial]
 		}
 	}
-	if n := count(t, r.store, `SELECT count(*) FROM link_evidence WHERE workspace_id='ws-a'`); int64(n) > runs/2+2 {
-		t.Fatalf("link evidence rows %d for %d inventory runs: written every poll", n, runs)
+	if n := count(t, r.store, `SELECT count(*) FROM link_evidence WHERE workspace_id='ws-a'`); int64(n) > runs+2 {
+		t.Fatalf("link evidence rows %d for %d inventory runs", n, runs)
 	}
 	if st.Scheduler.Workspaces["ws-a"].Tasks != 4 || st.Targets != 2 {
 		t.Fatalf("tasks %+v", st.Scheduler.Workspaces)
@@ -205,6 +203,74 @@ func TestEngineEndToEnd(t *testing.T) {
 	}
 	if n := count(t, r.store, `SELECT count(*) FROM inventory_events WHERE workspace_id='ws-a' AND kind='boot_epoch_changed'`); n != 0 {
 		t.Fatalf("boot epoch events %d", n)
+	}
+}
+
+// A link goes after two reads that do not show it. One that misses it leaves it
+// as it is, whichever read that is and however late the next one comes: the
+// topology must not lose the cable and find it again.
+func TestLinkOutlivesOneMissedRead(t *testing.T) {
+	r := setup(t, outcomeTimeout)
+	ctx := context.Background()
+	if err := r.engine.Apply(ctx, r.plan(outcomePeriod)); err != nil {
+		t.Fatal(err)
+	}
+	active := func() int {
+		return count(t, r.store, `SELECT count(*) FROM links WHERE workspace_id='ws-a' AND state='active'`)
+	}
+	waitFor(t, "the link", func() bool { return active() == 1 })
+	// From here on the reads are those of the test.
+	plan := r.plan(DefaultInventoryPeriod)
+	if err := r.engine.Apply(ctx, plan); err != nil {
+		t.Fatal(err)
+	}
+	core := plan.Workspaces[0].Targets[0]
+	s, err := r.engine.seatSession(ctx, core)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	read := snmp.Collector{MaxNeighbors: 100}.Collect(ctx, s, core.Capabilities)
+	r.engine.mu.Lock()
+	device := r.engine.submitted["ws-a|"+core.Address.String()].device
+	r.engine.mu.Unlock()
+	events := func(kind string) int {
+		return count(t, r.store, `SELECT count(*) FROM inventory_events WHERE workspace_id='ws-a' AND kind=?`, kind)
+	}
+	// seen: the reads of the two switches that show the cable, in minutes from
+	// now, a little early or late as they are on site.
+	start := time.Now().Add(90 * time.Second)
+	run := func(until float64, seen ...float64) {
+		for at := 0.0; at <= until; at += 0.25 {
+			now := start.Add(time.Duration(at * float64(time.Minute)))
+			for _, x := range seen {
+				if x == at {
+					one := read
+					one.Finished = now
+					r.engine.submitNeighbors(ctx, "ws-a", device, core, one)
+				}
+			}
+			r.engine.ExpireLinks(ctx, now)
+			if active() != 1 {
+				t.Fatalf("the link was gone after %.2f minutes, seen at %v", at, seen)
+			}
+		}
+		start = start.Add(time.Duration(until * float64(time.Minute)))
+	}
+	run(60, 0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60)   // every read
+	run(60, 0, 10, 15, 25, 35, 45, 60-5, 60)                    // each time one missed
+	run(60, 0, 4.75, 10.25, 21.75, 25, 36.5, 40, 51.75, 55, 60) // missed, and the next one late
+	if n, gone := events("link_created"), events("link_expired"); n != 1 || gone != 0 {
+		t.Fatalf("%d links made, %d ended: it came and went", n, gone)
+	}
+	// Pulled out: gone after the second read without it, not before.
+	r.engine.ExpireLinks(ctx, start.Add(10*time.Minute))
+	if active() != 1 {
+		t.Fatal("gone before the second read was over")
+	}
+	r.engine.ExpireLinks(ctx, start.Add(12*time.Minute+time.Second))
+	if active() != 0 {
+		t.Fatal("still there after two reads without it")
 	}
 }
 

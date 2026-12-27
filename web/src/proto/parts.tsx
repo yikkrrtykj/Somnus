@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ACCENT, INK, STATE } from "@/lib/palette";
 import { cn } from "@/lib/utils";
 import { roleFor, useSession } from "@/lib/session";
+import type { Course } from "@/live/history";
 import type { PortState, Stay } from "@/live/ports";
 import { dash } from "@/live/infra";
 
@@ -33,12 +34,9 @@ export function Bar({ v, warn = 0.7, bad = 0.9, className }: { v: number | null 
 // Spark is the course of the latency in a list row: the median of each step,
 // the slowest answers faint above it, and a red tick where answers were
 // missing.
-export function Spark({ rtt, loss, width = 150, height = 22 }: { rtt: (number | null)[]; loss: (number | null)[]; width?: number; height?: number }) {
-  const n = Math.min(60, rtt.length);
-  if (n < 2) return <svg width={width} height={height} aria-hidden />;
-  const per = rtt.length / n;
-  const pick = (v: (number | null)[], i: number) => v.slice(Math.floor(i * per), Math.max(Math.floor(i * per) + 1, Math.floor((i + 1) * per))).filter((x): x is number => x !== null);
-  const points = Array.from({ length: n }, (_, i) => ({ v: pick(rtt, i).sort((a, b) => a - b), l: pick(loss, i) })).map((p) => ({ v: p.v[Math.ceil(p.v.length / 2) - 1] ?? null, hi: p.v[p.v.length - 1] ?? null, lost: p.l.some((x) => x > 0) }));
+export function Spark({ course, width = 150, height = 22 }: { course: Course; width?: number; height?: number }) {
+  const n = course.rtt.length;
+  const points = course.rtt.map((r, i) => ({ v: [...r].sort((a, b) => a - b), lost: course.lost[i] })).map((p) => ({ v: p.v[Math.ceil(p.v.length / 2) - 1] ?? null, hi: p.v[p.v.length - 1] ?? null, lost: p.lost }));
   const top = Math.max(4, ...points.map((p) => p.hi ?? 0)) * 1.1;
   const x = (i: number) => (i / (n - 1)) * (width - 2) + 1;
   const y = (v: number) => height - 1 - (v / top) * (height - 2);

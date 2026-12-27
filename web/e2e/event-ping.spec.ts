@@ -80,6 +80,12 @@ for (const c of [
     expect((r?.x ?? 0) + (r?.width ?? 1e9)).toBeLessThanOrEqual(c.viewport.width);
     expect((r?.y ?? 0) + (r?.height ?? 1e9)).toBeLessThanOrEqual((seats?.y ?? 0) + 1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(c.viewport.width);
+    // The figures of the rows stand in the same columns.
+    if (c.server)
+      for (const cell of ["rtt", "mean", "loss", "chart"]) {
+        const [a, b] = await Promise.all([0, 1].map((n) => page.getByTestId(`screen-server-${n}-${cell}`).boundingBox()));
+        expect(Math.abs((a?.x ?? 0) + (a?.width ?? 0) - (b?.x ?? 1e9) - (b?.width ?? 0)), cell).toBeLessThan(1);
+      }
     // The number and the curve change in one step.
     await page.waitForTimeout(1_000);
     const { out: log, seen, widths } = await page.evaluate(async (n) => {

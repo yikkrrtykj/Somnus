@@ -11,6 +11,7 @@ import { packageHref, plain, useReport, useReportActions, useReports, useTimelin
 import { dash } from "@/live/infra";
 import { useNow } from "@/live/live";
 import { deviceHref, portHref, shortNames, shortPort } from "@/live/ports";
+import { serverNow } from "@/lib/clock";
 import { cn } from "@/lib/utils";
 import { fmtDuration, fmtStampDateTime } from "../format";
 import { field, useCanWrite } from "../parts";
@@ -52,7 +53,7 @@ function useWords() {
   const { t, i18n } = useTranslation();
   const at = (s?: string) => fmtStampDateTime(s, i18n.language);
   const lasted = (s: number) => (s < 60 ? t("ports.seconds", { n: Math.round(s) }) : fmtDuration(s, i18n.language));
-  const category = (c?: AlertCategory) => (!c ? "" : c === "player_ping" ? t("alerts.category.player_ping") : t(`config.category.${c}`));
+  const category = (c?: AlertCategory, line = false) => (!c ? "" : line ? t("alerts.lineDown") : c === "player_ping" ? t("alerts.category.player_ping") : t(`config.category.${c}`));
   const known = (k: string) => i18n.exists(`incidents.kind.${k}`);
   const kind = (k: string) => (known(k) ? t(`incidents.kind.${k}` as "incidents.kind.port") : k);
   const gap = (g: Pick<RecordGap, "reason">) => t(`incidents.gap.${g.reason}`);
@@ -61,9 +62,9 @@ function useWords() {
   const about = (e: TimelineEntry): string => {
     switch (e.kind) {
       case "alert":
-        return category(e.category);
+        return category(e.category, e.line);
       case "alert_ended":
-        return [category(e.category), e.text === "withdrawn" ? t("alerts.resolution.withdrawn") : ""].filter(Boolean).join(" · ");
+        return [category(e.category, e.line), e.text === "withdrawn" ? t("alerts.resolution.withdrawn") : ""].filter(Boolean).join(" · ");
       case "port":
         return [shortPort(e.port ?? ""), i18n.exists(`incidents.port.${e.to}`) ? t(`incidents.port.${e.to}` as "incidents.port.up") : (e.to ?? ""), e.text].filter(Boolean).join(" · ");
       case "link_added":
@@ -230,7 +231,7 @@ function Faults({ list }: { list: FaultGroup[] }) {
 }
 
 const day = (back: number) => {
-  const d = new Date();
+  const d = new Date(serverNow());
   d.setDate(d.getDate() - back);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };

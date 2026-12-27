@@ -200,6 +200,9 @@ export function useAlertActions(ws: string | undefined) {
 }
 
 // Offline alerts are the ones that say that something did not answer.
+// An Internet line, not a device.
+export const isLine = (e: Pick<AlertEvent, "category" | "detail">) => e.category === "infra" && e.detail?.class === "isp";
+
 export const isOffline = (e: Pick<AlertEvent, "category" | "detail">) => e.category === "ap_icmp" || e.category === "ap_controller" || (e.category === "infra" && e.detail?.class !== "wan_data");
 
 export interface Lane {

@@ -57,7 +57,7 @@ func TestEventWANProjection(t *testing.T) {
 	_ = json.Unmarshal(keys["lines"], &lines)
 	for k := range lines[0] {
 		switch k {
-		case "name", "role", "state", "probe", "rx_bps", "tx_bps", "rx_trend", "tx_trend",
+		case "name", "role", "state", "probe", "rx_bps", "tx_bps", "sample_at", "rx_trend", "tx_trend",
 			"probe_rtt_ms", "probe_rtt_mean_ms", "probe_loss", "rx_utilization", "tx_utilization", "has_probe", "probe_newest":
 		default:
 			t.Fatalf("unexpected line field %s", k)

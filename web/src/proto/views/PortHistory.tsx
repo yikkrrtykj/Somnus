@@ -204,6 +204,7 @@ function Port({ ws, port, window, r }: { ws?: string; port: string; window: [num
                   unit="bps"
                   height={210}
                   bands={bands}
+                  offAt={s.off}
                   series={[
                     { label: t("proto.infra.rx"), color: DOWN, values: s.in },
                     { label: t("proto.infra.tx"), color: UP, values: s.out },
@@ -211,10 +212,10 @@ function Port({ ws, port, window, r }: { ws?: string; port: string; window: [num
                 />
               </Panel>
               <Panel title={<>{t("proto.topo.errors")} <span className="text-xs font-normal text-slate-400">{step}</span></>} testId="port-errors">
-                <Chart testId="port-errors-chart" t={s.t} range={[s.from, s.to]} unit="count" height={130} bands={bands} series={[{ label: t("proto.topo.errors"), color: STATE.critical, values: s.errors, bars: true }]} />
+                <Chart testId="port-errors-chart" t={s.t} range={[s.from, s.to]} unit="count" height={130} bands={bands} offAt={s.off} series={[{ label: t("proto.topo.errors"), color: STATE.critical, values: s.errors, bars: true }]} />
               </Panel>
               <Panel title={<>{t("proto.topo.discards")} <span className="text-xs font-normal text-slate-400">{step}</span></>} testId="port-discards">
-                <Chart testId="port-discards-chart" t={s.t} range={[s.from, s.to]} unit="count" height={130} bands={bands} series={[{ label: t("proto.topo.discards"), color: STATE.degraded, values: s.discards, bars: true }]} />
+                <Chart testId="port-discards-chart" t={s.t} range={[s.from, s.to]} unit="count" height={130} bands={bands} offAt={s.off} series={[{ label: t("proto.topo.discards"), color: STATE.degraded, values: s.discards, bars: true }]} />
               </Panel>
               <LinkBar s={s} />
             </>

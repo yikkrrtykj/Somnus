@@ -12,12 +12,13 @@ const iso = (s: number) => new Date((t0 + s) * 1000).toISOString();
 const fault = { id: "event-01", subject: "FOH-24P", category: "infra", since: iso(0), until: iso(95), alerts: ["event-01", "event-02"], outage: true, seconds: 95 };
 const entry = (at: number, at_kind: string, precision_s: number, kind: string, subject: string, more = {}) => ({ at: iso(at), at_kind, precision_s, kind, source: "x", subject, ...more });
 const timeline = {
-  start: iso(-3600), end: iso(3600), total: 5, gaps_known: true, faults: [fault], missing: ["switch_log_cut"],
+  start: iso(-3600), end: iso(3600), total: 6, gaps_known: true, faults: [fault], missing: ["switch_log_cut"],
   gaps: [{ from: iso(600), to: iso(900), reason: "monitor_stopped", precision_s: 15 }],
   entries: [
     entry(600, "found", 15, "gap", "", { until: iso(900), text: "monitor_stopped" }),
     entry(95, "probed", 5, "alert_ended", "FOH-24P", { category: "infra", text: "recovered", ref: "event-01", fault: "event-01" }),
     entry(0, "probed", 5, "alert", "FOH-24P", { category: "infra", ref: "event-01", fault: "event-01" }),
+    entry(-1, "probed", 5, "alert", "电信-1000M", { category: "infra", line: true, ref: "event-02" }),
     entry(-2, "received", 1, "port", "core-1", { port: "TenGigabitEthernet1/1/1", to: "down", device_id: "dev_1" }),
     entry(-900, "found", 60, "ha_active", "FW-2", { from: "FW-1", to: "FW-2" }),
   ],
@@ -67,11 +68,14 @@ test("timeline, fault report, note, save and send", async ({ browser }) => {
   await signIn(page);
   await page.goto("/#/diag?tool=alerts");
   await page.getByTestId("alerts-view-timeline").click();
-  await expect(page.getByTestId("timeline-row")).toHaveCount(5);
+  await expect(page.getByTestId("timeline-row")).toHaveCount(6);
   // What each time is, and how far off it may be.
   await expect(page.locator('[data-testid="timeline-row"][data-kind="port"]')).toContainText("收到 · 误差 1秒");
   await expect(page.locator('[data-testid="timeline-row"][data-kind="port"]')).toContainText("Te1/1/1 · 断开");
   await expect(page.locator('[data-testid="timeline-row"][data-kind="ha_active"]')).toContainText("发现 · 误差 60秒");
+  // An Internet line is no device.
+  await expect(page.getByTestId("timeline-row").filter({ hasText: "电信-1000M" })).toContainText("外网线路断开");
+  await expect(page.getByTestId("timeline-row").filter({ hasText: "FOH-24P" }).last()).toContainText("设备掉线");
   // A gap is no outage, and what was cut is told.
   await expect(page.getByTestId("timeline-gap")).toContainText("监控服务停止");
   await expect(page.getByTestId("timeline-gap")).toContainText("不代表设备断开");
@@ -113,7 +117,7 @@ test("without a login the reports are read only", async ({ browser }) => {
   await expect(page.getByTestId("report")).toContainText("Fault report FOH-24P");
   for (const id of ["report-save", "report-send", "report-note"]) await expect(page.getByTestId(id)).toHaveCount(0);
   await page.goto("/#/diag?tool=alerts&view=timeline");
-  await expect(page.getByTestId("timeline-row")).toHaveCount(5);
+  await expect(page.getByTestId("timeline-row")).toHaveCount(6);
   await expect(page.getByTestId("timeline-package")).toHaveCount(0);
   // The page itself is no wider than the phone.
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

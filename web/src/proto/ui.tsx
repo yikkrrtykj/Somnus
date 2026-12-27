@@ -33,13 +33,14 @@ export const stateDot: Record<State, string> = {
 // An area is open: a line above it, and a full frame only while its state is
 // not normal. State is never colour alone: a dot plus the state word (UI-DESIGN-SYSTEM 3.2).
 // device: the state of one device, line or interface, in the words used for
-// them everywhere (reach.*); without it the overall words (status.*).
-export function StatePill({ state, testId, hideText, device }: { state: State; testId?: string; hideText?: boolean; device?: boolean }) {
+// them everywhere (reach.*); without it the overall words (status.*). text:
+// what is known instead, where the word would say too much.
+export function StatePill({ state, testId, hideText, device, text }: { state: State; testId?: string; hideText?: boolean; device?: boolean; text?: string }) {
   const { t } = useTranslation();
   return (
     <span className={cn("inline-flex shrink-0 items-center gap-1 text-xs", stateText[state])} data-testid={testId} data-state={state}>
       <span className={cn("h-2 w-2 rounded-full", stateDot[state])} aria-hidden />
-      <span className={hideText ? "sr-only" : undefined}>{t(device ? `reach.${state}` : `status.${state}`)}</span>
+      <span className={hideText ? "sr-only" : undefined}>{text ?? t(device ? `reach.${state}` : `status.${state}`)}</span>
     </span>
   );
 }

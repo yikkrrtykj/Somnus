@@ -53,9 +53,11 @@ type Entry struct {
 	// PeerID is the device at the other end of a link.
 	PeerID   string `json:"peer_id,omitempty"`
 	Category string `json:"category,omitempty"` // of an alert
-	From     string `json:"from,omitempty"`
-	To       string `json:"to,omitempty"`
-	Text     string `json:"text,omitempty"`
+	// Line: the alert is of an Internet line, not of a device.
+	Line bool   `json:"line,omitempty"`
+	From string `json:"from,omitempty"`
+	To   string `json:"to,omitempty"`
+	Text string `json:"text,omitempty"`
 	// Ref is the alert the entry is from.
 	Ref string `json:"ref,omitempty"`
 	// Fault is the first alert of the group the entry's alert belongs to.
@@ -212,7 +214,7 @@ func AlertEntries(events []notify.Event, from, to time.Time) []Entry {
 	}
 	for _, e := range events {
 		kind, p := precisionOf(e)
-		x := Entry{AtKind: kind, PrecisionS: p, Source: "alert", Subject: e.Subject, Category: e.Category, DeviceID: e.Detail[notify.DetailDeviceID],
+		x := Entry{AtKind: kind, PrecisionS: p, Source: "alert", Subject: e.Subject, Category: e.Category, Line: isLine(e), DeviceID: e.Detail[notify.DetailDeviceID],
 			PortID: e.Detail[notify.DetailPortID], Port: e.Detail[notify.DetailPort], Ref: e.ID}
 		if in(e.ProblemSince) {
 			x.At, x.Kind = e.ProblemSince, KindAlert

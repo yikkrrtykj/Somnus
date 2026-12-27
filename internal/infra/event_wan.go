@@ -28,11 +28,13 @@ type EventWANLine struct {
 	State string `json:"state"`
 	// Probe: the line's gateway probe state (up, degraded, down, stale,
 	// unknown, none); a down probe is a failed line (VB-03).
-	Probe   string   `json:"probe"`
-	RXBPS   *float64 `json:"rx_bps"`
-	TXBPS   *float64 `json:"tx_bps"`
-	RXTrend []Point  `json:"rx_trend"`
-	TXTrend []Point  `json:"tx_trend"`
+	Probe string   `json:"probe"`
+	RXBPS *float64 `json:"rx_bps"`
+	TXBPS *float64 `json:"tx_bps"`
+	// SampleAt is when the counters behind both rates were read.
+	SampleAt *string `json:"sample_at"`
+	RXTrend  []Point `json:"rx_trend"`
+	TXTrend  []Point `json:"tx_trend"`
 	// RC.4 E1: the line's gateway Ping (the isp_gateway probe on its
 	// gateway address; null without a probe or a trusted sample) and the
 	// utilization of the trusted capacity (null when the capacity is
@@ -214,6 +216,9 @@ func EventWANOf(s *Snapshot, chosen *EventPing) EventWAN {
 		}
 		if kl.State != "unknown" {
 			kl.RXBPS, kl.TXBPS = l.In.BPS, l.Out.BPS
+			if kl.SampleAt = l.In.SampleAt; kl.SampleAt == nil {
+				kl.SampleAt = l.Out.SampleAt
+			}
 			kl.RXUtilization, kl.TXUtilization = l.InUtilization, l.OutUtilization
 			if l.In.Points != nil {
 				kl.RXTrend = l.In.Points

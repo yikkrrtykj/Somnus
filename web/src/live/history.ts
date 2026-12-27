@@ -204,6 +204,36 @@ export interface Smoke {
   loss: (number | null)[];
 }
 
+// Reading is a pushed result: the newest probe of a target.
+export interface Reading {
+  t: number; // Unix seconds
+  rtt: number | null;
+}
+
+// lastMinutes is the course of a list row: SPARK steps of SPARK_S seconds, the
+// last of them the one the newest reading of the screen (end) is in. What was
+// pushed since the history was read goes on from it.
+export const SPARK = 60;
+export const SPARK_S = 15;
+export interface Course {
+  rtt: number[][];
+  lost: boolean[];
+}
+export function lastMinutes(past: Flat, own: readonly Reading[], end: number): Course {
+  const c: Course = { rtt: Array.from({ length: SPARK }, () => []), lost: new Array(SPARK).fill(false) };
+  const first = Math.floor(end / SPARK_S) - SPARK + 1;
+  const put = (t: number, rtt: number | null, lost: boolean) => {
+    const i = Math.floor(t / SPARK_S) - first;
+    if (t > end || i < 0) return;
+    if (rtt !== null) c.rtt[i]?.push(rtt);
+    if (lost) c.lost[i] = true;
+  };
+  past.t.forEach((t, i) => put(t, past.rtt[i] ?? null, (past.loss[i] ?? 0) > 0));
+  const read = past.t.at(-1) ?? -Infinity;
+  for (const r of own) if (r.t > read) put(r.t, r.rtt, r.rtt === null);
+  return c;
+}
+
 const STEPS = [10, 15, 20, 30, 60];
 // At most this many steps to a chart, at least this many probes to a step.
 const MAX_STEPS = 120;

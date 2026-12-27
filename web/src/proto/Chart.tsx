@@ -68,6 +68,7 @@ export function Chart({
   thresholds,
   lossAt,
   missingAt,
+  offAt,
   tooltip = compact,
   bands,
   legendList,
@@ -108,6 +109,8 @@ export function Chart({
   // samples (a grey band). Missing is never drawn as loss.
   lossAt?: number[];
   missingAt?: boolean[];
+  // Per time index: a port without a link. It says so instead of a value.
+  offAt?: boolean[];
   // The values under the cursor in a tooltip (a large chart has them in its
   // legend).
   tooltip?: boolean;
@@ -130,8 +133,8 @@ export function Chart({
   rangeRef.current = range;
   const yMaxRef = useRef(yMax);
   yMaxRef.current = yMax;
-  const marksRef = useRef({ thresholds, lossAt, missingAt, bands });
-  marksRef.current = { thresholds, lossAt, missingAt, bands };
+  const marksRef = useRef({ thresholds, lossAt, missingAt, offAt, bands });
+  marksRef.current = { thresholds, lossAt, missingAt, offAt, bands };
   const smokeRef = useRef(series);
   smokeRef.current = series;
   const tip = useRef<HTMLDivElement>(null);
@@ -216,7 +219,7 @@ export function Chart({
           points: { show: false },
           value: (_u: uPlot, drawn: number | null, _s: number, i: number | null) => {
             const v = drawn ?? (i === null ? null : smokeRef.current[si]?.told?.[i]);
-            if (v === null || v === undefined) return "—";
+            if (v === null || v === undefined) return i !== null && marksRef.current.offAt?.[i] ? tr("proto.chart.off") : "—";
             const spread = i === null ? "" : spreadOf(smokeRef.current[si], i);
             if (spread) return `${v.toFixed(1)} ms（${spread}）`;
             if (onLoss(s)) return `${(v * 100).toFixed(0)}%`;
@@ -231,7 +234,7 @@ export function Chart({
       ],
       hooks: {
         drawAxes: [(u) => drawSmoke(u, smokeRef.current)],
-        draw: [(u) => drawMarks(u, marksRef.current, yMaxRef.current, series, k)],
+        draw: [(u) => drawMarks(u, marksRef.current, yMaxRef.current, series, k, tr("proto.chart.off"))],
         setCursor: [
           (u) => {
             const el = tip.current;
@@ -251,7 +254,7 @@ export function Chart({
               })
               .join("");
             const m = marksRef.current;
-            const note = m.lossAt?.[i] ? `<div style="color:${STATE.critical}">${escapeHtml(tr("proto.chart.loss"))}</div>` : m.missingAt?.[i] ? `<div style="color:${INK.quiet}">${escapeHtml(tr("proto.chart.missing"))}</div>` : "";
+            const note = m.lossAt?.[i] ? `<div style="color:${STATE.critical}">${escapeHtml(tr("proto.chart.loss"))}</div>` : m.missingAt?.[i] ? `<div style="color:${INK.quiet}">${escapeHtml(tr("proto.chart.missing"))}</div>` : m.offAt?.[i] ? `<div style="color:${INK.quiet}">${escapeHtml(tr("proto.chart.off"))}</div>` : "";
             el.innerHTML = `<div style="color:${INK.quiet}">${ts === undefined ? "" : new Date(ts * 1000).toLocaleTimeString(i18n.language, { hour12: false })}</div>${rows}${note}`;
             el.style.display = "block";
             const box = u.over.getBoundingClientRect();
@@ -304,7 +307,7 @@ export function Chart({
   useLayoutEffect(() => {
     const u = plot.current;
     if (u?.series.length === series.length + 1) u.setData([t, ...series.map((s) => s.values)] as uPlot.AlignedData);
-  }, [t, series, yMax, lossAt, missingAt, bands]);
+  }, [t, series, yMax, lossAt, missingAt, offAt, bands]);
 
   return (
     <div className="relative min-w-0" data-testid={testId} data-failed={failed ? "true" : "false"} data-legend={legendList ? "list" : undefined}>
@@ -369,19 +372,45 @@ function escapeHtml(x: string): string {
   return x.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 }
 
+// The time without a link is grey, and says so where there is room.
+function drawOff(u: uPlot, offAt: boolean[], word: string, px: number) {
+  const ctx = u.ctx;
+  const { left, top, width, height } = u.bbox;
+  const xs = u.data[0];
+  const at = (i: number) => Math.min(left + width, Math.max(left, u.valToPos(xs[i] ?? 0, "x", true)));
+  ctx.font = `${px}px system-ui`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const wide = ctx.measureText(word).width + px;
+  for (let i = 0; i < xs.length; i++) {
+    if (!offAt[i]) continue;
+    const from = i;
+    while (offAt[i + 1]) i++;
+    const [x0, x1] = [at(Math.max(0, from - 1)), at(i)];
+    ctx.fillStyle = "rgba(140,140,140,0.16)";
+    ctx.fillRect(x0, top, Math.max(x1 - x0, 2), height);
+    if (x1 - x0 < wide) continue;
+    ctx.fillStyle = INK.quiet;
+    ctx.fillText(word, (x0 + x1) / 2, top + height / 2);
+  }
+  ctx.textAlign = "start";
+}
+
 // Reference lines, loss ticks, missing bands and over-the-top markers,
 // drawn over the plot (canvas pixels).
 function drawMarks(
   u: uPlot,
-  m: { thresholds?: { value: number; color: string }[]; lossAt?: number[]; missingAt?: boolean[]; bands?: [number, number][] },
+  m: { thresholds?: { value: number; color: string }[]; lossAt?: number[]; missingAt?: boolean[]; offAt?: boolean[]; bands?: [number, number][] },
   yMax: number | undefined,
   series: ChartSeries[],
   k: number,
+  off: string,
 ) {
   const ctx = u.ctx;
   const { left, top, width, height } = u.bbox;
   const dpr = devicePixelRatio || 1;
   ctx.save();
+  if (m.offAt?.includes(true)) drawOff(u, m.offAt, off, Math.round(11 * k * dpr));
   for (const [a, b] of m.bands ?? []) {
     const x0 = Math.max(left, u.valToPos(a, "x", true));
     const x1 = Math.min(left + width, u.valToPos(b, "x", true));

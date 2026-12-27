@@ -6,6 +6,7 @@ import { Chart } from "../Chart";
 import { fmtBps, fmtMs, fmtPct } from "../format";
 import { Maximize } from "lucide-react";
 import { stateText } from "../ui";
+import { course } from "@/live/infra";
 import type { State } from "@/live/state";
 import { findLayout, rowsFor as rowsForLayout, teamName, withTeamSize } from "@/live/layouts";
 import { domainView, useLive, useNow, useNowFrom, type DataStatus } from "@/live/live";
@@ -359,6 +360,8 @@ export interface EventWANLine {
   state: "ok" | "stale" | "unknown";
   rx_bps: number | null;
   tx_bps: number | null;
+  // When both were read.
+  sample_at?: string | null;
   rx_trend: { t: string; bps: number | null }[];
   tx_trend: { t: string; bps: number | null }[];
   // VB-03: the line's ISP gateway probe (up, degraded, down, stale,
@@ -441,9 +444,7 @@ function utilFmt(u: number | null | undefined): string {
 function IspCard({ line, index, ping, chartH }: { line: EventWANLine; index: number; ping: ProbeSeries; chartH: number }) {
   const { t } = useTranslation();
   const [ref, size] = useSize<HTMLDivElement>();
-  const rx = line.rx_trend;
-  const tx = new Map(line.tx_trend.map((p) => [p.t, p.bps]));
-  const times = rx.map((p) => Math.floor(Date.parse(p.t) / 1000));
+  const traffic = course({ bps: line.rx_bps, sample_at: line.sample_at, points: line.rx_trend }, { bps: line.tx_bps, sample_at: line.sample_at, points: line.tx_trend });
   const probe = line.probe ?? "none";
   const fault = probe === "down" ? "critical" : probe === "degraded" ? "degraded" : null;
   const side = size.w >= 360;
@@ -491,7 +492,7 @@ function IspCard({ line, index, ping, chartH }: { line: EventWANLine; index: num
         ) : null}
       </div>
       <div className={cn("grid gap-1", side && line.has_probe ? "grid-cols-2" : "grid-cols-1")}>
-        <Chart t={times} unit="bps" compact height={h} series={[{ label: t("proto.infra.rx"), color: DOWN, values: rx.map((p) => p.bps) }, { label: t("proto.infra.tx"), color: UP, values: rx.map((p) => tx.get(p.t) ?? null) }]} />
+        <Chart testId={`screen-wan-${index}-traffic-chart`} t={traffic.t} unit="bps" compact height={h} series={[{ label: t("proto.infra.rx"), color: DOWN, values: traffic.values[0] ?? [] }, { label: t("proto.infra.tx"), color: UP, values: traffic.values[1] ?? [] }]} />
         {line.has_probe ? <Chart testId={`screen-wan-${index}-ping-chart`} t={ping.t} unit="ms" compact height={h} lossAt={ping.loss} missingAt={ping.missing} series={[{ label: t("proto.screen.gwPing"), color: SERIES[2], values: ping.v }]} /> : null}
       </div>
     </div>
@@ -500,7 +501,9 @@ function IspCard({ line, index, ping, chartH }: { line: EventWANLine; index: num
 
 // RC.4 E3/E4: the game servers, in configuration order: name, Ping now,
 // mean, loss and the 15-minute history. A server that stays down stays
-// red (no player grace). No primary / backup roles.
+// red (no player grace). No primary / backup roles. The figures of all rows
+// stand in the same columns, so their widths are given and not those of the
+// text.
 function ServerList({ servers, trend, step, end, start, rowH }: { servers: EventServer[]; trend?: EventTrendSeries[]; step?: number; end: number; start: number; rowH: number }) {
   const { t } = useTranslation();
   const cols = servers.length > 5 ? 2 : 1;
@@ -514,20 +517,22 @@ function ServerList({ servers, trend, step, end, start, rowH }: { servers: Event
           return (
             <div
               key={`${i}-${s.name}`}
-              className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto_auto_minmax(4rem,40%)] items-center gap-x-2 rounded px-1 tabular-nums", down ? "bg-state-critical/15" : s.state === "degraded" ? "bg-state-degraded/10" : "")}
+              className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)_4.6em_4.6em_3.2em_minmax(4rem,40%)] items-center gap-x-2 rounded px-1 tabular-nums", down ? "bg-state-critical/15" : s.state === "degraded" ? "bg-state-degraded/10" : "")}
               data-testid={`screen-server-${i}`}
               data-state={s.state}
             >
               <span className="truncate text-slate-200" title={s.name}>
                 {s.name}
               </span>
-              <span className={cn("text-right font-semibold", stateText[st])} data-testid={`screen-server-${i}-rtt`}>
+              <span className={cn("whitespace-nowrap text-right font-semibold", down && "col-span-2", stateText[st])} data-testid={`screen-server-${i}-rtt`}>
                 {down ? t("proto.screen.state.unreachable") : fmtMs(s.rtt_ms)}
               </span>
-              <span className="text-right text-slate-400" title={t("proto.screen.avgTitle")}>
-                {fmtMs(s.rtt_mean_ms)}
-              </span>
-              <span className={cn("w-[3.2em] text-right", s.loss && s.state === "degraded" ? "text-state-degraded" : "text-slate-400")} data-testid={`screen-server-${i}-loss`}>
+              {down ? null : (
+                <span className="whitespace-nowrap text-right text-slate-400" title={t("proto.screen.avgTitle")} data-testid={`screen-server-${i}-mean`}>
+                  {fmtMs(s.rtt_mean_ms)}
+                </span>
+              )}
+              <span className={cn("text-right", s.loss && s.state === "degraded" ? "text-state-degraded" : "text-slate-400")} data-testid={`screen-server-${i}-loss`}>
                 {lossFmt(s.loss)}
               </span>
               <Chart testId={`screen-server-${i}-chart`} t={p.t} unit="ms" compact height={rowH} lossAt={p.loss} missingAt={p.missing} series={[{ label: s.name, color: INK.quiet, values: p.v }]} />

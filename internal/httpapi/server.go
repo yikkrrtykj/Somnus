@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -279,6 +280,7 @@ type Server struct {
 	httpStats httpMetrics
 	trend     trendCache
 	visitors  *visitorGate
+	webZip    sync.Map // file of the frontend -> its compressed form
 }
 
 type requestContext struct {

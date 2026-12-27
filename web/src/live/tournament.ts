@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "@/lib/api";
+import { heardFrom } from "@/lib/clock";
 import { expiredAt, useLive, type DataStatus, type DomainView } from "./live";
 
 // V2.0-D tournament data. D-R01: the event view, its fullscreen and the
@@ -142,6 +143,7 @@ export function useTrend(ws: string | undefined, pushed: TournamentProjection | 
     retry: false,
     queryFn: async ({ signal }) => {
       const r = await fetch(`${wsPath(ws ?? "")}/projections/tournament/trend?range=1m`, { credentials: "same-origin", signal, headers: { Accept: "application/json" } });
+      heardFrom(r);
       const j = (await r.json().catch(() => null)) as { data?: TrendProjection; expired?: boolean; error?: { code?: string; reason?: string } } | null;
       if (!r.ok || !j?.data) throw new ApiError(r.status, j?.error?.code ?? "internal", j?.error?.reason, null);
       return { ...j.data, expired: !!j.expired };
@@ -191,6 +193,7 @@ export function useEventTrend(ws: string | undefined, enabled = true) {
     retry: false,
     queryFn: async ({ signal }) => {
       const r = await fetch(`${wsPath(ws ?? "")}/projections/event/trend?range=15m`, { credentials: "same-origin", signal, headers: { Accept: "application/json" } });
+      heardFrom(r);
       const j = (await r.json().catch(() => null)) as { data?: EventTrend; error?: { code?: string; reason?: string } } | null;
       if (!r.ok || !j?.data) throw new ApiError(r.status, j?.error?.code ?? "internal", j?.error?.reason, null);
       return j.data;

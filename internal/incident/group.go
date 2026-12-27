@@ -86,6 +86,7 @@ type Group struct {
 	ID       string `json:"id"`
 	Subject  string `json:"subject"`
 	Category string `json:"category"`
+	Line     bool   `json:"line,omitempty"` // of an Internet line
 	DeviceID string `json:"device_id,omitempty"`
 	Since    string `json:"since"`
 	// Until is when the last of them ended, "" while one is open.
@@ -93,6 +94,10 @@ type Group struct {
 	Alerts  []string `json:"alerts"`
 	Outage  bool     `json:"outage"`
 	Seconds float64  `json:"seconds"`
+}
+
+func isLine(e notify.Event) bool {
+	return e.Category == notify.CategoryInfra && e.Detail[notify.DetailClass] == notify.ClassISP
 }
 
 func since(e notify.Event) time.Time {
@@ -150,7 +155,7 @@ func Groups(events []notify.Event, net Net, now time.Time) []Group {
 				head = e
 			}
 		}
-		g := Group{ID: first.ID, Subject: head.Subject, Category: head.Category, DeviceID: head.Detail[notify.DetailDeviceID], Since: first.ProblemSince}
+		g := Group{ID: first.ID, Subject: head.Subject, Category: head.Category, Line: isLine(head), DeviceID: head.Detail[notify.DetailDeviceID], Since: first.ProblemSince}
 		open := false
 		end := since(first)
 		for _, e := range list {

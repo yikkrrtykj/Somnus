@@ -20,6 +20,7 @@ export interface TimelineEntry {
   port_id?: string;
   port?: string;
   category?: AlertCategory;
+  line?: boolean; // of an Internet line
   from?: string;
   to?: string;
   text?: string;
@@ -39,6 +40,7 @@ export interface FaultGroup {
   id: string;
   subject: string;
   category: AlertCategory;
+  line?: boolean;
   since: string;
   until?: string;
   alerts: string[];
