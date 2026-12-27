@@ -59,21 +59,32 @@ func (a *App) applyInfraFile(ctx context.Context) {
 	a.Infra.Apply(keep)
 	if a.snmpTargetDir != nil {
 		auth := func(string, string, bool) string { return "" }
+		var typed map[string]exporterAuth
 		if a.exporterAuth != nil {
 			auths, byWS := a.exporterAuths(managed)
+			typed = auths
+			// somnus-snmp takes any name at once and is told again when it
+			// starts; the exporter has to have loaded it.
+			own := a.SNMPReader.label() != ""
 			err := a.exporterAuth.apply(ctx, auths)
 			a.exporterPending.Store(!a.exporterAuth.holds(auths))
 			if err != nil {
 				a.Logger.Warn("snmp exporter credentials not applied; trying again", "error", err.Error())
 			}
 			auth = func(ws, address string, firewall bool) string {
-				if name := byWS[ws].forAddress(address, firewall); a.exporterAuth.known[name] {
+				if name := byWS[ws].forAddress(address, firewall); own || a.exporterAuth.known[name] {
 					return name
 				}
 				return "" // the exporter would refuse a name it does not know
 			}
 		}
-		if err := a.snmpTargetDir.Sync(keep.Workspaces, auth); err != nil {
+		targets := infra.PublishedSNMP(keep.Workspaces, auth)
+		if a.SNMPReader != nil {
+			if known := a.SNMPReader.configure(ctx, typed, targets); a.SNMPReader.label() != "" {
+				a.exporterPending.Store(!known)
+			}
+		}
+		if err := a.snmpTargetDir.Sync(keep.Workspaces, targets, a.SNMPReader.label()); err != nil {
 			a.Logger.Warn("standalone snmp target publish failed", "error", err.Error())
 		}
 	}
@@ -96,6 +107,9 @@ func (a *App) runInfra(ctx context.Context) {
 	defer wg.Wait() // see runMonitor
 	wg.Go(func() { a.Infra.Run(ctx) })
 	wg.Go(func() { a.UniFi.Run(ctx) })
+	if a.SNMPReader != nil {
+		wg.Go(func() { a.SNMPReader.Run(ctx) })
+	}
 	tick := time.NewTicker(a.Config.CollectionReloadInterval.D())
 	defer tick.Stop()
 	for {

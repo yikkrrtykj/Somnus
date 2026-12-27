@@ -5,6 +5,7 @@ import { fmtBytes, fmtDuration, fmtMs, fmtPct, fmtTime } from "../format";
 import { cn } from "@/lib/utils";
 import { Panel, StatePill, stateText } from "../ui";
 import { DataState } from "./Bigscreen";
+import { SnmpReader } from "./SnmpReader";
 
 // D5 System Health on the real system_health domain (B3-9): every value
 // is read from the process, never filled in. Latency kinds stay separate (never summed).
@@ -154,6 +155,7 @@ export function HealthView({ ws }: { ws?: string }) {
       <div className="grid gap-2" data-testid="view-health">
         <h1 className="text-sm font-semibold text-slate-100">{t("proto.nav.health")}</h1>
         <DataState status={view.status} testId="health-state" />
+        <SnmpReader />
       </div>
     );
   const tt = t as unknown as (k: string) => string;
@@ -240,6 +242,7 @@ export function HealthView({ ws }: { ws?: string }) {
           </Panel>
         </div>
       </div>
+      <SnmpReader />
       <Panel title={t("proto.health.resources")} testId="health-resources">
         <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6">
           {metrics.map((m) => {

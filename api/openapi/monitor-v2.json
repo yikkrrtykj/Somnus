@@ -90,6 +90,95 @@
         ]
       }
     },
+    "/api/v2/workspaces/{ws}/seat-replay": {
+      "get": {
+        "operationId": "seatReplay",
+        "description": "What was recorded of one seat around a moment of the last 7 days: the device that was there, its port, every switch to the core, the firewall, the Internet lines and the game servers, each over the 5 minutes before, the minute itself and the 5 minutes after, with what was wrong, the events and the switch logs. Nothing is measured for it, and null is not known, never zero. Logs are null without identity-value rights.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SeatReplay"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "metrics.read",
+        "security": [
+          {},
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "team",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "seat",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "at",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/v2/workspaces/{ws}/timeline/package": {
       "get": {
         "operationId": "timelinePackage",
@@ -6914,7 +7003,7 @@
     "/api/v2/workspaces/{ws}/syslog": {
       "get": {
         "operationId": "listSyslogMessages",
-        "description": "V2.1 switch logs received by this Workspace, newest first, with the instance intake status. Source addresses and addresses or MACs in the text are tokenised without identity-value rights; filtering by source or searching the text then answers 403.",
+        "description": "V2.1 switch logs received by this Workspace, newest first, with the instance intake status; start and end bound the time they were received. Source addresses and addresses or MACs in the text are tokenised without identity-value rights; filtering by source or searching the text then answers 403.",
         "responses": {
           "200": {
             "description": "OK",
@@ -7018,6 +7107,22 @@
             }
           },
           {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "before",
             "in": "query",
             "required": false,
@@ -7037,6 +7142,214 @@
             }
           }
         ]
+      }
+    },
+    "/api/v2/system/snmp-reader": {
+      "get": {
+        "operationId": "getSNMPReader",
+        "description": "Which of the two programs reads the switches and firewalls for Prometheus, how it fares, and the comparison with the other one. 404 with reason snmp_reader_disabled outside Standalone.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SNMPReader"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "instance.snmp_reader.manage",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "useSNMPReader",
+        "description": "Changes over to the other program; the stored series go on. somnus is refused (409 snmp_reader_not_compared) until a comparison agreed in the last 48 hours, unless force is set; exporter needs none. 503 snmp_reader_down when the program does not answer.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SNMPReader"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "instance.snmp_reader.manage",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reader": {
+                    "type": "string",
+                    "enum": [
+                      "exporter",
+                      "somnus"
+                    ]
+                  },
+                  "force": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "reader"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/system/snmp-reader/comparison": {
+      "post": {
+        "operationId": "compareSNMPReaders",
+        "description": "Starts or ends the comparison: the program not in use is asked the same questions as often as Prometheus asks the one in use, halfway between two of its reads. It ends by itself after 24 hours.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SNMPReader"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "instance.snmp_reader.manage",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "running": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "running"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
       }
     }
   },
@@ -12606,6 +12919,809 @@
         },
         "required": [
           "rows"
+        ],
+        "additionalProperties": false
+      },
+      "SeatDevice": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ip",
+          "network",
+          "from",
+          "to"
+        ],
+        "properties": {
+          "ip": {
+            "type": "string"
+          },
+          "mac": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string",
+            "enum": [
+              "wired",
+              "wireless"
+            ]
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        }
+      },
+      "SeatPing": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "every_s",
+          "periods",
+          "bad_rtt",
+          "bad_loss"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "every_s": {
+            "type": "number"
+          },
+          "periods": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "probes",
+                    "loss",
+                    "rtt_ms",
+                    "max_ms"
+                  ],
+                  "properties": {
+                    "probes": {
+                      "type": "integer"
+                    },
+                    "loss": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "rtt_ms": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "max_ms": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "bad_rtt": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "string",
+              "enum": [
+                "",
+                "degraded",
+                "critical"
+              ]
+            }
+          },
+          "bad_loss": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "string",
+              "enum": [
+                "",
+                "degraded",
+                "critical"
+              ]
+            }
+          },
+          "off": {
+            "type": "array",
+            "description": "When the device was not on its seat: these pings do not count.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "from",
+                "to"
+              ],
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "SeatPort": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "device_id",
+          "port_id",
+          "port",
+          "speed_mbps",
+          "every_s",
+          "periods",
+          "bad"
+        ],
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "port_id": {
+            "type": "string"
+          },
+          "port": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "peer": {
+            "type": "string"
+          },
+          "peer_port": {
+            "type": "string"
+          },
+          "speed_mbps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "every_s": {
+            "type": "integer"
+          },
+          "periods": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "up",
+                    "in_bps",
+                    "out_bps",
+                    "errors",
+                    "discards"
+                  ],
+                  "properties": {
+                    "up": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "in_bps": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "out_bps": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "errors": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "discards": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "bad": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "string",
+              "enum": [
+                "",
+                "degraded",
+                "critical"
+              ]
+            }
+          }
+        }
+      },
+      "SeatHop": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "ping"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "player",
+              "switch",
+              "core",
+              "firewall",
+              "line",
+              "server"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "device_id": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "ping": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeatPing"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "no_probe",
+              "no_data",
+              "failed"
+            ]
+          },
+          "ports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeatPort"
+            }
+          },
+          "rate": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "every_s",
+              "periods"
+            ],
+            "properties": {
+              "every_s": {
+                "type": "integer"
+              },
+              "periods": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "in_bps",
+                        "out_bps"
+                      ],
+                      "properties": {
+                        "in_bps": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "out_bps": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "SeatFinding": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "hop",
+          "kind",
+          "bad",
+          "from",
+          "to",
+          "value"
+        ],
+        "properties": {
+          "hop": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "lost",
+              "loss",
+              "slow",
+              "port_down",
+              "errors",
+              "discards",
+              "speed",
+              "busy"
+            ]
+          },
+          "bad": {
+            "type": "string",
+            "enum": [
+              "degraded",
+              "critical"
+            ]
+          },
+          "port": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      },
+      "SeatReplay": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "team",
+          "seat",
+          "at",
+          "from",
+          "to",
+          "device",
+          "devices",
+          "access",
+          "hops",
+          "way",
+          "findings",
+          "events",
+          "logs",
+          "logs_more",
+          "missing"
+        ],
+        "properties": {
+          "team": {
+            "type": "integer"
+          },
+          "seat": {
+            "type": "integer"
+          },
+          "at": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeatDevice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeatDevice"
+            }
+          },
+          "access": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeatPort"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeatHop"
+            }
+          },
+          "way": {
+            "type": "string",
+            "enum": [
+              "then",
+              "now",
+              "unknown"
+            ]
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeatFinding"
+            }
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimelineEntry"
+            }
+          },
+          "logs": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SyslogMessage"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "logs_more": {
+            "type": "boolean"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SNMPReaderDifference": {
+        "type": "object",
+        "properties": {
+          "metric": {
+            "type": "string"
+          },
+          "port": {
+            "type": "string"
+          },
+          "stored": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "read": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "metric",
+          "stored",
+          "read"
+        ],
+        "additionalProperties": false
+      },
+      "SNMPReaderDevice": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "same",
+              "differs",
+              "unread",
+              "alone",
+              "silent"
+            ]
+          },
+          "reads": {
+            "type": "integer"
+          },
+          "values": {
+            "type": "integer"
+          },
+          "once": {
+            "type": "integer"
+          },
+          "missed": {
+            "type": "integer"
+          },
+          "why": {
+            "type": "string"
+          },
+          "differences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SNMPReaderDifference"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "address",
+          "state",
+          "reads",
+          "values",
+          "once",
+          "missed"
+        ],
+        "additionalProperties": false
+      },
+      "SNMPReaderComparison": {
+        "type": "object",
+        "properties": {
+          "running": {
+            "type": "boolean"
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "same",
+              "differs",
+              "none"
+            ]
+          },
+          "reads": {
+            "type": "integer"
+          },
+          "values": {
+            "type": "integer"
+          },
+          "once": {
+            "type": "integer"
+          },
+          "missed": {
+            "type": "integer"
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SNMPReaderDevice"
+            }
+          },
+          "progress": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "running",
+          "from",
+          "verdict",
+          "reads",
+          "values",
+          "once",
+          "missed",
+          "devices",
+          "progress"
+        ],
+        "additionalProperties": false
+      },
+      "SNMPReaderLast": {
+        "type": "object",
+        "properties": {
+          "reader": {
+            "type": "string",
+            "enum": [
+              "exporter",
+              "somnus"
+            ]
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "same",
+              "differs",
+              "none"
+            ]
+          },
+          "devices": {
+            "type": "integer"
+          },
+          "values": {
+            "type": "integer"
+          },
+          "once": {
+            "type": "integer"
+          },
+          "missed": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reader",
+          "from",
+          "to",
+          "verdict",
+          "devices",
+          "values",
+          "once",
+          "missed"
+        ],
+        "additionalProperties": false
+      },
+      "SNMPReader": {
+        "type": "object",
+        "properties": {
+          "reader": {
+            "type": "string",
+            "enum": [
+              "exporter",
+              "somnus"
+            ]
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "programs": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            }
+          },
+          "agreed": {
+            "type": "boolean"
+          },
+          "reading": {
+            "type": "object",
+            "properties": {
+              "known": {
+                "type": "boolean"
+              },
+              "total": {
+                "type": "integer"
+              },
+              "ok": {
+                "type": "integer"
+              },
+              "failing": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "address": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "address"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "known",
+              "total",
+              "ok",
+              "failing"
+            ],
+            "additionalProperties": false
+          },
+          "comparison": {
+            "$ref": "#/components/schemas/SNMPReaderComparison"
+          },
+          "compared": {
+            "type": "string",
+            "enum": [
+              "exporter",
+              "somnus"
+            ]
+          },
+          "last": {
+            "$ref": "#/components/schemas/SNMPReaderLast"
+          }
+        },
+        "required": [
+          "reader",
+          "programs",
+          "agreed",
+          "reading"
         ],
         "additionalProperties": false
       }

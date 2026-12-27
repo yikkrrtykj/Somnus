@@ -16,11 +16,15 @@ PROM_LISTEN="${PROM_LISTEN:-127.0.0.1:19090}"
 # somnus-probe, at the address Blackbox had before 2.2.9.
 PROBE_LISTEN="${PROBE_LISTEN:-127.0.0.1:19115}"
 SNMP_LISTEN="${SNMP_LISTEN:-127.0.0.1:19116}"
+# somnus-snmp, beside the SNMP Exporter; the System health page says which of
+# the two reads.
+SOMNUS_SNMP_LISTEN="${SOMNUS_SNMP_LISTEN:-127.0.0.1:19117}"
 # Counters of the monitor's own pings, scraped by the local Prometheus.
 PING_LISTEN="${PING_LISTEN:-127.0.0.1:19120}"
 PROM_LISTEN_SET=0
 PROBE_LISTEN_SET=0
 SNMP_LISTEN_SET=0
+SOMNUS_SNMP_LISTEN_SET=0
 PING_LISTEN_SET=0
 DEPLOY_MODE="${DEPLOY_MODE:-}"
 USE_SYSTEMD="${USE_SYSTEMD:-1}"
@@ -142,6 +146,12 @@ parse_common() {
         [ $# -ge 2 ] || die "$1 requires host:port"
         SNMP_LISTEN="$2"
         SNMP_LISTEN_SET=1
+        shift 2
+        ;;
+      --somnus-snmp-listen)
+        [ $# -ge 2 ] || die "$1 requires host:port"
+        SOMNUS_SNMP_LISTEN="$2"
+        SOMNUS_SNMP_LISTEN_SET=1
         shift 2
         ;;
       --ping-listen)
@@ -532,7 +542,20 @@ has_standalone_binaries() {
     [ -x "${rel_dir}/bin/promtool" ] &&
     { [ -x "${rel_dir}/bin/somnus-probe" ] || [ -x "${rel_dir}/bin/blackbox_exporter" ]; } &&
     [ -x "${rel_dir}/bin/snmp_exporter" ] &&
+    { [ -x "${rel_dir}/bin/somnus-snmp" ] || ! has_somnus_snmp "$rel_dir"; } &&
     pkg_has_asset "$rel_dir" "standalone/snmp-upstream.yml" >/dev/null
+}
+
+# has_somnus_snmp REL: the release has somnus-snmp (2.3.0 on).
+has_somnus_snmp() {
+  pkg_has_asset "$1" "systemd/monitor-v2-snmp.service" >/dev/null
+}
+
+# somnus_snmp_unit prints its service when it is installed.
+somnus_snmp_unit() {
+  if [ -f "$(p "$UNIT_DIR")/monitor-v2-snmp.service" ]; then
+    printf 'monitor-v2-snmp.service\n'
+  fi
 }
 
 # release_probe_unit REL names the service of a release that asks the devices:
@@ -577,33 +600,47 @@ write_units() {
       rm -f -- "${unit_dir:?}/${name}"
     fi
   done
-  for name in "$probe" monitor-v2-prometheus.service monitor-v2-snmp-exporter.service; do
+  # Back to a release without it: Prometheus asks the SNMP Exporter again,
+  # because the prometheus.yml of that release knows nothing else.
+  if ! has_somnus_snmp "$rel_dir" && [ -f "${unit_dir}/monitor-v2-snmp.service" ]; then
+    systemctl_do disable --now monitor-v2-snmp.service || true
+    rm -f -- "${unit_dir:?}/monitor-v2-snmp.service"
+  fi
+  for name in "$probe" monitor-v2-prometheus.service monitor-v2-snmp-exporter.service monitor-v2-snmp.service; do
+    [ "$name" != "monitor-v2-snmp.service" ] || has_somnus_snmp "$rel_dir" || continue
     src="$(pkg_asset "$rel_dir" "systemd/${name}")"
     render_template "$src" "${unit_dir}/${name}"
     chmod 0644 "${unit_dir}/${name}"
   done
 }
 
-# check_probe REL: before anything is stopped, the program runs on this server
-# and its address is one it accepts.
+# check_probe REL: before anything is stopped, the programs run on this server
+# and their addresses are ones they accept.
 check_probe() {
+  "$1/bin/somnus-snmp" --version >/dev/null || die "somnus-snmp does not run on this server"
+  is_loopback_listen "$SOMNUS_SNMP_LISTEN" || die "somnus-snmp listens on loopback only (got ${SOMNUS_SNMP_LISTEN}); name another address with --somnus-snmp-listen"
   "$1/bin/somnus-probe" --version >/dev/null || die "somnus-probe does not run on this server"
   is_loopback_listen "$PROBE_LISTEN" || die "somnus-probe listens on loopback only (got ${PROBE_LISTEN}); name another address with --probe-listen"
 }
 
 stop_services() {
+  local own
   systemctl_do stop "$UNIT_NAME" || true
   if [ "$1" = "standalone" ]; then
-    systemctl_do stop monitor-v2-prometheus.service monitor-v2-snmp-exporter.service "$(probe_unit)" || true
+    own="$(somnus_snmp_unit)"
+    systemctl_do stop monitor-v2-prometheus.service monitor-v2-snmp-exporter.service ${own:+"$own"} "$(probe_unit)" || true
   fi
 }
 
 # start_stack starts what Somnus reads from and waits until it answers.
 start_stack() {
+  local own
+  own="$(somnus_snmp_unit)"
   # Enabled as well: after an upgrade or a rollback the probe may be another.
-  systemctl_do enable --now "$(probe_unit)" monitor-v2-snmp-exporter.service monitor-v2-prometheus.service || return 1
+  systemctl_do enable --now "$(probe_unit)" monitor-v2-snmp-exporter.service ${own:+"$own"} monitor-v2-prometheus.service || return 1
   wait_http_url "http://${PROBE_LISTEN}/-/healthy" 30
   wait_http_url "http://${SNMP_LISTEN}/-/healthy" 30
+  [ -z "$own" ] || wait_http_url "http://${SOMNUS_SNMP_LISTEN}/-/healthy" 30
   wait_http_url "http://${PROM_LISTEN}/-/ready" 45
 }
 
@@ -736,6 +773,13 @@ load_installed_listens() {
     val="$(unit_listen_addr "${unit_dir}/monitor-v2-snmp-exporter.service" || true)"
     if [ -n "$val" ]; then
       SNMP_LISTEN="$val"
+    fi
+  fi
+
+  if [ "$SOMNUS_SNMP_LISTEN_SET" = "0" ]; then
+    val="$(unit_listen_addr "${unit_dir}/monitor-v2-snmp.service" || true)"
+    if [ -n "$val" ]; then
+      SOMNUS_SNMP_LISTEN="$val"
     fi
   fi
 
@@ -884,7 +928,7 @@ sed_escape() {
 }
 
 render_template() {
-  local src dst esc_prefix esc_etc esc_data esc_user esc_listen esc_prom esc_probe esc_snmp esc_ping esc_targets
+  local src dst esc_prefix esc_etc esc_data esc_user esc_listen esc_prom esc_probe esc_snmp esc_own esc_ping esc_targets
   src="$1"
   dst="$2"
   esc_prefix="$(sed_escape "$(p "$PREFIX")")"
@@ -895,6 +939,7 @@ render_template() {
   esc_prom="$(sed_escape "$PROM_LISTEN")"
   esc_probe="$(sed_escape "$PROBE_LISTEN")"
   esc_snmp="$(sed_escape "$SNMP_LISTEN")"
+  esc_own="$(sed_escape "$SOMNUS_SNMP_LISTEN")"
   esc_ping="$(sed_escape "$PING_LISTEN")"
   esc_targets="$(sed_escape "$(p "$DATA_DIR")/targets")"
   sed \
@@ -908,6 +953,7 @@ render_template() {
     -e "s|@PROBE_LISTEN@|${esc_probe}|g" \
     -e "s|@BLACKBOX_LISTEN@|${esc_probe}|g" \
     -e "s|@SNMP_LISTEN@|${esc_snmp}|g" \
+    -e "s|@SOMNUS_SNMP_LISTEN@|${esc_own}|g" \
     -e "s|@PING_LISTEN@|${esc_ping}|g" \
     "$src" >"$dst"
 }

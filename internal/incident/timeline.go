@@ -176,6 +176,18 @@ func Changeovers(roles []Role, every time.Duration) []Entry {
 	return out
 }
 
+// ActiveAt is the unit that was in charge at the moment at, by its last read
+// before or its first shortly after; empty when none tells.
+func ActiveAt(roles []Role, at time.Time) string {
+	best, away := "", time.Duration(0)
+	for _, r := range roles {
+		if d := r.At.Sub(at).Abs(); r.Active && (best == "" || d < away) {
+			best, away = r.Unit, d
+		}
+	}
+	return best
+}
+
 // IsOutage reports whether e says that something did not answer.
 func IsOutage(e notify.Event) bool {
 	switch e.Category {

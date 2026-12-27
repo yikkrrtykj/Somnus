@@ -286,3 +286,77 @@ func TestBCReasonAfterARestart(t *testing.T) {
 		}
 	}
 }
+
+// The switch whose counters are the traffic of a VLAN is out of reach: the card
+// says so, and only then. A switch that still answers and is not read, and a
+// wrong setting, keep their own reason.
+func TestVLANSaysThatItsSwitchIsOffline(t *testing.T) {
+	const sw = "192.0.2.50"
+	cut := end.Add(-3 * time.Minute)
+	of := func(kind, binding string, pingUntil, readUntil time.Time) BCItem {
+		t.Helper()
+		return verdictOf(t, func(cfg *Config, s []Series, at *autoAttributor) []Series {
+			cfg.VLANs = []VLAN{{ID: "vlan-20", Interface: "Vlan20", VLANFile: VLANFile{Name: "v", Purpose: "player", Target: sw, VLAN: 20}}}
+			cfg.Gateways[0].Kind, cfg.Gateways[0].Job = kind, GatewayJob(kind)
+			at.ifIndex["vlan-20"] = 120
+			if binding != "" {
+				at.states = map[string]string{"vlan-20": binding}
+			}
+			from := end.Add(-20 * time.Minute)
+			s = without(s, func(x Series) bool { return x.Labels["job"] == "infra-core-ping" })
+			s = append(s, icmp(GatewayJob(kind), sw, end.Add(-5*time.Minute), end, 2*time.Second, func(at time.Time) float64 {
+				if at.After(pingUntil) {
+					return 0
+				}
+				return 1
+			}, nil, 3)...)
+			s = append(s, port(DomainBusinessVLAN, sw, "", "120", 100, from, readUntil)...)
+			up := gen(from, end, 10*time.Second, func(at time.Time) (float64, bool) {
+				if at.After(readUntil) {
+					return 0, true
+				}
+				return 1, true
+			})
+			return append(s, bcSeries(DomainBusinessVLAN, "up", sw, nil, up))
+		}, end).Snapshot.VLANs.Items[0]
+	}
+	for _, c := range []struct {
+		name, kind, binding  string
+		pingUntil, readUntil time.Time
+		want                 string
+	}{
+		{"all well", "core", "", end, end, ""},
+		{"core out of reach", "core", "", cut, cut, ReasonCoreOffline},
+		{"core out of reach for less than the age of a reading", "core", "", end.Add(-time.Minute), end.Add(-time.Minute), ReasonCoreOffline},
+		{"core out of reach since before the start", "core", BindingUnbound, end.Add(-time.Hour), end.Add(-time.Hour), ReasonCoreOffline},
+		{"another switch out of reach", "distribution", "", cut, cut, ReasonSwitchOffline},
+		{"a stage switch out of reach", "stage", "", cut, cut, ReasonSwitchOffline},
+		{"answers, and is not read", "core", "", end, cut, "no_recent_sample"},
+		{"no ping for a moment, and is read", "core", "", end.Add(-4 * time.Second), end, ""},
+		{"no such VLAN on it", "core", BindingNoPort, cut, cut, "binding_" + BindingNoPort},
+	} {
+		got := of(c.kind, c.binding, c.pingUntil, c.readUntil)
+		if got.Reason != c.want || (got.TrafficValidity == "valid") != (c.want == "") {
+			t.Errorf("%s: %q %s, want %q", c.name, got.Reason, got.TrafficValidity, c.want)
+		}
+	}
+	for reason, want := range map[string]string{
+		"counter_break": ReasonCoreOffline, "counter_break_in_window": ReasonCoreOffline, "invalid_sample": "invalid_sample",
+	} {
+		it := []BCItem{{Target: sw, Reason: reason}}
+		if markOffline(it, []GatewayResult{{GatewayTarget: GatewayTarget{Kind: "core", Address: sw}, Reachability: Down}}); it[0].Reason != want {
+			t.Errorf("%s: %q", reason, it[0].Reason)
+		}
+	}
+	// One address as the core and as another switch: it is the core.
+	for _, kinds := range [][]string{{"core", "stage"}, {"stage", "core"}} {
+		it := []BCItem{{Target: sw, Reason: "no_samples"}}
+		var gws []GatewayResult
+		for _, k := range kinds {
+			gws = append(gws, GatewayResult{GatewayTarget: GatewayTarget{Kind: k, Address: sw}, Reachability: Down})
+		}
+		if markOffline(it, gws); it[0].Reason != ReasonCoreOffline {
+			t.Errorf("%v: %q", kinds, it[0].Reason)
+		}
+	}
+}

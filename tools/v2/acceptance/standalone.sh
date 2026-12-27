@@ -58,10 +58,12 @@ DATA=/var/lib/monitor-v2
 BIN=/opt/monitor-v2/current/bin
 # The services of the installed release: somnus-probe took Blackbox's place in
 # 2.2.9, so an upgrade or a rollback can change them.
+has_somnus_snmp() { [ -f /etc/systemd/system/monitor-v2-snmp.service ]; }
 units() {
   local ask=monitor-v2-probe
   [ ! -f /etc/systemd/system/monitor-v2-blackbox.service ] || ask=monitor-v2-blackbox
   UNITS=("$ask" monitor-v2-snmp-exporter monitor-v2-prometheus monitor-v2)
+  ! has_somnus_snmp || UNITS+=(monitor-v2-snmp)
 }
 units
 SIM="$(mktemp -d /tmp/monitor-v2-acc-sim.XXXXXX)"
@@ -86,7 +88,7 @@ cleanup() {
   if [ "$rc" -ne 0 ]; then
     log "failure: service state and recent logs"
     for u in "${UNITS[@]}"; do systemctl --no-pager status "$u" 2>&1 | head -15 || true; done
-    journalctl --no-pager -n 80 -u monitor-v2 -u monitor-v2-prometheus -u monitor-v2-snmp-exporter -u monitor-v2-blackbox -u monitor-v2-probe 2>&1 | tail -80 || true
+    journalctl --no-pager -n 80 -u monitor-v2 -u monitor-v2-prometheus -u monitor-v2-snmp-exporter -u monitor-v2-snmp -u monitor-v2-blackbox -u monitor-v2-probe 2>&1 | tail -80 || true
   fi
   for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null || true; done
   # snmpd saves its state into $SIM while it stops: removing the directory
@@ -108,13 +110,18 @@ trap cleanup EXIT
 drv() { # drv PHASE
   ACC_BASE="$WEB" ACC_PROM=http://127.0.0.1:19090 ACC_WS=acc ACC_ETC="$ETC" \
     ACC_PASSWORD_FILE="${WORK}/admin.pw" ACC_REPORT="$REPORT" ACC_WEB="${repo}/web" ACC_SHOTS="$SHOTS" \
-    ACC_FW=127.0.0.1 ACC_FW_COMMUNITY="$FW_COMMUNITY" ACC_CORE=127.0.0.12 ACC_CORE_PORT=1161 \
+    ACC_FW=127.0.0.1 ACC_FW_COMMUNITY="$FW_COMMUNITY" ACC_CORE=127.0.0.12 ACC_CORE_PORT=1161 ACC_READER="${ACC_READER:-exporter}" \
     runuser -u "$DRV_USER" -- env "HOME=${DRV_HOME}" node "${here}/standalone.mjs" "$1"
 }
 
 wait_ready() { # every unit active and every endpoint ready
-  local u url
+  local u url own=()
   units
+  if has_somnus_snmp; then
+    own=(http://127.0.0.1:19117/-/healthy)
+  elif systemctl is-active --quiet monitor-v2-snmp; then
+    rec systemd.monitor-v2-snmp.gone 0 '"runs without its release"'
+  fi
   for u in monitor-v2-probe monitor-v2-blackbox; do
     [ "$u" = "${UNITS[0]}" ] || ! systemctl is-active --quiet "$u" || rec "systemd.${u}.gone" 0 '"runs beside the other one"'
   done
@@ -122,7 +129,7 @@ wait_ready() { # every unit active and every endpoint ready
     [ "$(systemctl is-enabled "$u")" = enabled ] || rec "systemd.${u}.enabled" 0 '"not enabled"'
     systemctl is-active --quiet "$u" || { rec "systemd.${u}.active" 0 "$(jstr "$(systemctl is-active "$u" || true)")"; }
   done
-  for url in http://127.0.0.1:19115/-/healthy http://127.0.0.1:19116/-/healthy http://127.0.0.1:19090/-/ready "${WEB}/readyz"; do
+  for url in http://127.0.0.1:19115/-/healthy http://127.0.0.1:19116/-/healthy "${own[@]}" http://127.0.0.1:19090/-/ready "${WEB}/readyz"; do
     for _ in $(seq 1 60); do curl -fsS -o /dev/null "$url" && break; sleep 1; done
     curl -fsS -o /dev/null "$url" || rec "ready ${url}" 0 '"not ready"'
   done
@@ -221,10 +228,10 @@ else
   grep -qF "$WEB" "${WORK}/install.log" || rec install.prints_address 0 "$(jstr "$(tail -12 "${WORK}/install.log")")"
   curl -fsS -o /dev/null "${WEB}/readyz" || rec install.lan_address 0 "$(jstr "$LAN_IP")"
   [ "$(curl -s -o /dev/null -w '%{http_code}' "${WEB}/api/v2/system/audit")" = 401 ] || rec install.lan_needs_sign_in 0 '"not 401"'
-  for port in 19090 19115 19116 19120; do
+  for port in 19090 19115 19116 19117 19120; do
     if curl -s -m 3 -o /dev/null "http://${LAN_IP}:${port}/"; then rec "install.port_${port}_loopback_only" 0 '"reachable on the LAN address"'; fi
   done
-  rec install.lan_address 1 "$(jstr "${WEB} answers, and asks for an account beyond watching; 19090/19115/19116/19120 only on loopback")"
+  rec install.lan_address 1 "$(jstr "${WEB} answers, and asks for an account beyond watching; 19090/19115/19116/19117/19120 only on loopback")"
 fi
 if [ "$CUT" = 1 ]; then
   if runuser -u monitor-v2 -- curl -sS -m 8 -o /dev/null https://github.com 2>/dev/null; then rec offline.service_user_blocked 0 '"reachable"'; fi
@@ -270,7 +277,7 @@ drv verify
 # ---------------------------------------------------------------- restart
 systemctl restart "${UNITS[@]}"
 wait_ready
-rec restart.services 1 '"systemctl restart of all four units"'
+rec restart.services 1 '"systemctl restart of all units"'
 drv verify
 # Cold start: every unit stopped, then started as boot would (enabled units).
 systemctl stop "${UNITS[@]}"
@@ -308,6 +315,8 @@ without_probe
 
 # ---------------------------------------------------------------- soak
 if [ "$SOAK" != 0 ]; then
+  # The two SNMP readers are compared while it runs.
+  ! has_somnus_snmp || drv compare
   MAINPID="$(systemctl show -p MainPID --value monitor-v2)"
   # Known down in this topology (named, never a blanket allowance): the
   # firewall unit 127.0.0.2 has no agent, and the gateway's SNMP jobs (uptime,
@@ -323,6 +332,26 @@ if [ "$SOAK" != 0 ]; then
     -out "${WORK}/soak" 2>&1 | tee "${WORK}/soak.log"
   grep -q '"verdict": *"short_run_passed"' "${WORK}/soak/report.json" || rec soak.short_run 0 "$(jstr "$(head -c 600 "${WORK}/soak/report.json")")"
   rec soak.short_run 1 "$(jstr "$(node -e 'const r=require(process.argv[1]);console.log(JSON.stringify({verdict:r.verdict,samples:r.samples??r.sample_count}))' "${WORK}/soak/report.json")")"
+  if has_somnus_snmp; then
+    drv agreed
+    drv somnus
+    drv verify
+    # In use, it is killed and comes back; the exporter is not missed.
+    systemctl stop monitor-v2-snmp-exporter
+    for _ in 1 2 3; do
+      systemctl kill -s KILL monitor-v2-snmp
+      for _ in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:19117/-/healthy 2>/dev/null && break; sleep 0.2; done
+    done
+    ACC_READER=somnus drv reader
+    drv verify
+    systemctl start monitor-v2-snmp-exporter
+    # The choice is kept over a restart of everything.
+    systemctl restart "${UNITS[@]}"
+    wait_ready
+    ACC_READER=somnus drv reader
+    drv exporter
+    drv verify
+  fi
 fi
 
 # ---------------------------------------------------------------- upgrade / rollback
@@ -349,6 +378,14 @@ if [ -n "$NEXT_TGZ" ]; then
   rec upgrade.tsdb_preserved 1 "$(jstr "player samples before=${before} after=${after}")"
   drv verify
   drv kept
+  # somnus-snmp reads from here on, compared or not: what the rollback makes
+  # of that. A release without it goes back to the exporter by itself.
+  after_rollback=exporter
+  if has_somnus_snmp; then
+    drv somnus-force
+    drv verify
+    [ ! -f "${PKG}/deploy/systemd/monitor-v2-snmp.service" ] || after_rollback=somnus
+  fi
   if [ "$new_schema" -gt "$old_schema" ]; then
     # The old program cannot read the new database: the plain rollback
     # refuses and changes nothing, the one with the data of the backup works.
@@ -361,6 +398,7 @@ if [ -n "$NEXT_TGZ" ]; then
     grep -q "rollback-done level=data" "${WORK}/rollback-data.log" || rec rollback.data_done 0 "$(jstr "$(tail -3 "${WORK}/rollback-data.log")")"
     [ "$("${BIN}/monitor" version)" = "$VERSION" ] || rec rollback.data_version 0 "$(jstr "$("${BIN}/monitor" version)")"
     wait_ready
+    ACC_READER="$after_rollback" drv reader
     drv kept
     rec rollback.data_real_systemd 1 "$(jstr "${NVERSION} -> ${VERSION}, backup=$(basename "$backup")")"
     rec acceptance.complete 1 "$(jstr "version=${VERSION}")"
@@ -373,6 +411,7 @@ if [ -n "$NEXT_TGZ" ]; then
   final="$(curl -fsS "http://127.0.0.1:19090/api/v1/query" --data-urlencode 'query=count_over_time(probe_success{job="player-ping",workspace_id="acc"}[30m])' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).data.result;console.log(r.reduce((a,x)=>a+Number(x.value[1]),0))})')"
   [ "$final" -ge "$after" ] || rec rollback.tsdb_preserved 0 "$(jstr "after=${after} final=${final}")"
   rec rollback.tsdb_preserved 1 "$(jstr "player samples after-upgrade=${after} after-rollback=${final}")"
+  ACC_READER="$after_rollback" drv reader
   drv verify
   drv kept
   # Back to a release with its data: the programs run as the service account,

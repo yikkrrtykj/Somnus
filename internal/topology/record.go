@@ -254,6 +254,16 @@ func replay(ctx context.Context, tx *sql.Tx, ws, at string) (Graph, int64, int64
 	return g, seq, cpSeq, t, rows.Err()
 }
 
+// At is the graph as it was recorded at the moment at; NotFound when the
+// record begins later.
+func At(ctx context.Context, db *storage.Store, ws string, at time.Time) (g Graph, err error) {
+	err = db.Read(ctx, func(tx *sql.Tx) error {
+		g, _, _, _, err = replay(ctx, tx, ws, timefmt.Format(at))
+		return err
+	})
+	return g, err
+}
+
 // Forget drops the in-memory state of ws (deactivation).
 func (r *Recorder) Forget(ws string) {
 	r.mu.Lock()

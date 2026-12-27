@@ -136,6 +136,9 @@ type Deps struct {
 	// Ports knows the switch ports and what is on them (nil without
 	// collection and topology).
 	Ports PortsView
+	// SNMPReader changes the program that reads the devices for Prometheus
+	// and compares the two (nil outside Standalone).
+	SNMPReader SNMPReaderView
 	// Incidents makes the timeline and the reports (nil without topology).
 	Incidents IncidentsView
 	// Syslog serves received switch logs (V2.1; nil disables the page).

@@ -11,6 +11,7 @@
 | `internal/` | 采集、身份、告警、通知、配置、存储和 HTTP 接口，每个目录一个领域 |
 | `web/` | React + TypeScript 页面，构建后嵌入程序 |
 | `probe/` | somnus-probe（Rust）：发 Ping、TCP 和网页检测，范围和数据格式见 [probe/README.md](../probe/README.md) |
+| `probe/snmp/` | somnus-snmp（Rust）：按 SNMP Exporter 的接口和指标名读 SNMP，见 [probe/snmp/README.md](../probe/snmp/README.md) |
 | `deploy/v2/` | 安装、升级、退回脚本和 systemd、Prometheus、Exporter 配置 |
 | `fixtures/v2/` | 脱敏或合成样例；其中的 V1 对照结果由标签 `v2.2.5` 的 V1 代码生成，不再重新生成 |
 | `.github/workflows/` 与 `tools/ci/` | 分层自动验证与汇总门禁，具体触发规则见 [发布门禁](v2/RELEASE-GATES.md) |

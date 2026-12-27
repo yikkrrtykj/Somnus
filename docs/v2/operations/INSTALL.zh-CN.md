@@ -12,13 +12,14 @@
 - Prometheus `2.53.1`（含 `promtool`，监听回环并启用 `--web.enable-lifecycle` 与 `--web.enable-admin-api`）
 - `somnus-probe`（Ping、TCP 和网页检测，本仓库 `probe/` 编译，服务只有 `CAP_NET_RAW` 一项权限）
 - SNMP Exporter `0.26.0`（加载随包附带的 `snmp/upstream.yml`、`snmp/modules.yml` 与 `snmp/auth.yml`）
+- `somnus-snmp`（自己的 SNMP 采集程序，本仓库 `probe/snmp` 编译，服务没有任何特权）；和 SNMP Exporter 一起安装，由哪个采集在系统健康页选，见第 12 节
 
 ## 2. 前提条件
 
 - Linux `amd64` 或 `arm64`，`systemd`、`bash`、`sha256sum`、`flock`、`runuser`、`useradd`、`curl`。`iperf3` 已随包内置，无需系统包。
 - 安装阶段完全离线，不访问外网。
 - 网页（监听地址 `listen`）：新装默认 `0.0.0.0:8088`，现场电脑和大屏打开 `http://服务器IP:8088`。查看不用登录，点“管理”才登录。端口已被其他程序占用时，安装脚本会先检查并停下。
-- Prometheus（`127.0.0.1:19090`）、somnus-probe（`127.0.0.1:19115`）、SNMP Exporter（`127.0.0.1:19116`）和丢包计数（`127.0.0.1:19120`）都只绑定回环地址，别的电脑连不上。
+- Prometheus（`127.0.0.1:19090`）、somnus-probe（`127.0.0.1:19115`）、SNMP Exporter（`127.0.0.1:19116`）、somnus-snmp（`127.0.0.1:19117`）和丢包计数（`127.0.0.1:19120`）都只绑定回环地址，别的电脑连不上。
 - 网页是 http，不加密：同一网络里能抓包的人可以看到登录密码、会话，以及在页面上填写的团体字和 UniFi 密码。只在现场内网使用，不要把 8088 端口发布到公网；远程访问走 VPN。系统防火墙开着时要放行该端口，安装脚本会打印命令但不会代为修改。
 
 ## 3. 校验与安装
@@ -35,10 +36,10 @@ sudo ./deploy/install.sh
 
 1. 检查包内 `SHA256SUMS` 并防路径穿越，校验不通过立即中止。
 2. 在 `/var/lib/monitor-v2/.deploy.lock` 上获取排他 `flock`，防止并发安装/升级/回滚冲突。
-3. 校验 Prometheus / somnus-probe / SNMP Exporter 二进制均存在（缺件即阻断）。
+3. 校验 Prometheus / somnus-probe / somnus-snmp / SNMP Exporter 二进制均存在（缺件即阻断）。
 4. 创建 `monitor-v2` 系统用户及目录：`/opt/monitor-v2/releases/<版本>`、`/etc/monitor-v2`（0750）、`/var/lib/monitor-v2`（0700）。
 5. 仅当配置不存在时生成初始配置：`/etc/monitor-v2/config.json`（`deploy_mode: "standalone"`, `shadow_mode: false`, 回环 Prometheus `http://127.0.0.1:19090` 与独立 target 目录 `/var/lib/monitor-v2/targets/{custom,players,infra,snmp,ap}`）；同时生成 `monitor.json`、`infra.json`、`prometheus/prometheus.yml`、`prometheus/monitor-v2.rules.yml`、`snmp/{upstream.yml,modules.yml,auth.yml}`（`auth.yml` 权限 `0600`），并用 `promtool check rules/config`、`snmp_exporter --dry-run` 做静态校验。
-6. 在服务停止状态下执行数据库迁移与只读 `monitor schema-check`，安装 4 个 systemd 单元，确认就绪，并记录至 `/var/lib/monitor-v2/deploy.log`。
+6. 在服务停止状态下执行数据库迁移与只读 `monitor schema-check`，安装 5 个 systemd 单元，确认就绪，并记录至 `/var/lib/monitor-v2/deploy.log`。
 7. 还没有管理员时，在终端里提示创建 `admin`：自己输密码（至少 12 位），或直接回车自动生成一个，只显示这一次，不写入任何文件或日志。没有默认密码。
 8. 打印要打开的网址。
 
@@ -46,12 +47,12 @@ sudo ./deploy/install.sh
 
 首次接入设备：
 
-1. SNMP 团体字：登录后在「管理 → 交换机和服务器」填一次即可，身份清点和指标采集都用它（防火墙默认用同一个；不同时在「更多 → 高级 JSON」的 `collection.credentials` 加 `v1-snmp-firewall`，并把防火墙 target 的 `credential` 改成它）。它加密保存在配置里，另写一份给 SNMP Exporter（`/var/lib/monitor-v2/snmp/auth.yml`，`0600`），无需重启。也可以沿用文件方式，页面填了的以页面为准：把 `/etc/monitor-v2/snmp/auth.yml` 中的占位 community 改为现场值，然后 `sudo systemctl restart monitor-v2-snmp-exporter`。
+1. SNMP 团体字：登录后在「管理 → 交换机和服务器」填一次即可，身份清点和指标采集都用它（防火墙默认用同一个；不同时在「更多 → 高级 JSON」的 `collection.credentials` 加 `v1-snmp-firewall`，并把防火墙 target 的 `credential` 改成它）。它加密保存在配置里，另写一份给 SNMP Exporter（`/var/lib/monitor-v2/snmp/auth.yml`，`0600`），somnus-snmp 由 Somnus 直接在内存里给，不写文件，都无需重启。也可以沿用文件方式，页面填了的以页面为准：把 `/etc/monitor-v2/snmp/auth.yml` 中的占位 community 改为现场值，然后 `sudo systemctl restart monitor-v2-snmp-exporter`。
 2. 设备身份清点（安装默认 `collection_enabled: true`，`/etc/monitor-v2/collection.json` 初始为空）：每个 community 写入单独文件（例如 `/etc/monitor-v2/snmp/community-core`，属主 `monitor-v2`，权限 `0600`），在 Workspace 配置的 `collection` 段引用 `community_file`。需要强身份的设备应声明 `entity` 能力（读取 ENTITY-MIB 机箱序列号）；设备首次以弱证据（provisional）入库后再出现序列号，会进入人工身份复核，不会自动合并。
 3. 浏览器登录后新建一个赛事（只填名称），在「管理」的五页里填交换机、防火墙、线路、服务器、UniFi 和飞书，点「保存并应用」就开始监控。
 4. iPerf3：发布包内置固定版本静态 `iperf3`（`/opt/monitor-v2/current/bin/iperf3`，服务 PATH 已包含），离线可用。
 
-常用选项：`--prefix`、`--etc`、`--data`、`--listen`、`--prom-listen`、`--probe-listen`、`--snmp-listen`、`--ping-listen`、`--dry-run`。
+常用选项：`--prefix`、`--etc`、`--data`、`--listen`、`--prom-listen`、`--probe-listen`、`--snmp-listen`、`--somnus-snmp-listen`、`--ping-listen`、`--dry-run`。
 
 安装时没在终端里（例如自动化脚本）就不会提示创建管理员，之后用下面任一方式补上：
 
@@ -163,6 +164,7 @@ sudo ./deploy/upgrade.sh
 2. 停止服务（先 Prometheus，后 Exporter），迁移数据库并校验新 schema 与规则，更新单元并按配置中真实的 `effective_listen` 轮询 `/readyz`。
 3. 升级不改网页监听地址。要一起改：`sudo ./deploy/upgrade.sh --listen 0.0.0.0:8088`。升级失败或回滚时恢复成原来的地址。
 4. 从 2.2.8 及以前升级时，`monitor-v2-blackbox` 服务停用并移除，由 `monitor-v2-probe` 接替，地址和历史曲线不变；回滚到这些版本时换回 Blackbox。
+5. 从 2.2.9 及以前升级时，增加 `monitor-v2-snmp` 服务（somnus-snmp），采集仍由 SNMP Exporter 做，切换由管理员在页面上决定；回滚到这些版本时自动回到 SNMP Exporter，不用先切回。
 
 分级回滚：
 
@@ -181,7 +183,7 @@ sudo /opt/monitor-v2/current/deploy/rollback.sh --level data --backup <备份目
 ## 9. 卸载
 
 ```bash
-# 默认仅移除程序与全部 4 个 systemd 单元，保留配置、数据库和密钥：
+# 默认仅移除程序与全部 5 个 systemd 单元，保留配置、数据库和密钥：
 sudo /opt/monitor-v2/current/deploy/uninstall.sh
 
 # 彻底清除（必须全部满足：外部已校验备份 + 本机主机名确认，并先导出 .keys 旁路副本）：
@@ -219,12 +221,41 @@ MONITOR_SOAK_PASS='...' /opt/monitor-v2/current/bin/v2soak \
 
 ### 10.1 空白主机完整链路验收脚本
 
-源码仓库附带 `tools/v2/acceptance/standalone.sh`（CI `release` 作业在全新 Ubuntu runner 上以真实 systemd 运行）。它只在空白、可丢弃的隔离主机上执行（检测到已有 `/opt/monitor-v2`、`/etc/monitor-v2` 或 `/var/lib/monitor-v2` 即拒绝）：安装离线包 → 断外网（iptables 仅放行回环）→ 用 net-snmp 与 snmpsim 模拟防火墙/核心交换 → 创建管理员与 Workspace → 配置设备并启用 → 验证真实 ICMP、Prometheus 采集与查询、SNMP IF-MIB、设备身份、Ping/Players/Infra/WAN/拓扑/赛事布局、历史、SSE 与浏览器页面、选手 2s/ISP 1s/Infra 2s 实际采样间隔 → 服务重启与冷启动后复验 → 探测程序被强行结束后自动恢复，停止时页面为未知且不告警 → `v2soak` 短时运行 → 升级与程序级回滚并确认 TSDB 样本不减少。证据为 JSONL（`report.jsonl`），最后一行 `acceptance.complete` 为 `ok: true` 才算通过。**禁止在公司服务器或生产主机运行。**
+源码仓库附带 `tools/v2/acceptance/standalone.sh`（CI `release` 作业在全新 Ubuntu runner 上以真实 systemd 运行）。它只在空白、可丢弃的隔离主机上执行（检测到已有 `/opt/monitor-v2`、`/etc/monitor-v2` 或 `/var/lib/monitor-v2` 即拒绝）：安装离线包 → 断外网（iptables 仅放行回环）→ 用 net-snmp 与 snmpsim 模拟防火墙/核心交换 → 创建管理员与 Workspace → 配置设备并启用 → 验证真实 ICMP、Prometheus 采集与查询、SNMP IF-MIB、设备身份、Ping/Players/Infra/WAN/拓扑/赛事布局、历史、SSE 与浏览器页面、选手 2s/ISP 1s/Infra 2s 实际采样间隔 → 服务重启与冷启动后复验 → 探测程序被强行结束后自动恢复，停止时页面为未知且不告警 → SNMP Exporter 和 somnus-snmp 同时读取并对比、切换、切回 → `v2soak` 短时运行 → 升级与程序级回滚并确认 TSDB 样本不减少。证据为 JSONL（`report.jsonl`），最后一行 `acceptance.complete` 为 `ok: true` 才算通过。**禁止在公司服务器或生产主机运行。**
 
 ## 11. 排障常用命令
 
 - 只读 schema 检查（不触碰 WAL/SHM）：`/opt/monitor-v2/current/bin/monitor schema-check -config /etc/monitor-v2/config.json`
-- 服务状态与日志：`journalctl -u monitor-v2 -u monitor-v2-prometheus -u monitor-v2-probe -u monitor-v2-snmp-exporter`
+- 服务状态与日志：`journalctl -u monitor-v2 -u monitor-v2-prometheus -u monitor-v2-probe -u monitor-v2-snmp-exporter -u monitor-v2-snmp`
 - 本地就绪检查：`curl -s http://127.0.0.1:8088/readyz`
 - 服务器上能打开、别的电脑打不开：先看系统防火墙有没有放行 8088，再看 `config.json` 的 `listen` 是不是 `127.0.0.1`
 - 恢复与 WAL：`monitor recovery-status` / `monitor wal-status` / `/var/lib/monitor-v2/deploy.log`
+
+## 12. SNMP 采集程序：对比、切换、切回
+
+2.3.0 起安装包带两个 SNMP 采集程序：SNMP Exporter 和自己的 somnus-snmp。升级后仍由 SNMP Exporter 采集，两个程序都在运行，没在用的那个不向设备发请求。
+
+位置：登录后「系统健康 → SNMP 采集程序」，只有管理员能看到。
+
+1. **开始对比**：两个程序同时读所有设备，页面显示已对比设备数、数值数和不一致数。一般 5 到 10 分钟出结果，期间监控照常。
+2. **看结论**：
+   - “读数一致，可以切换”：所有设备都读够次数，没有不一致。
+   - “读数不一致”：列出设备、指标和两边数值。先不要切换，把这一段截图发给维护人员。
+   - “设备没有应答”：两个程序都读不到时不算不一致，先看设备 SNMP 是否正常。
+3. **切换到 somnus-snmp**：几秒内生效，不用重启，曲线接着画；切换那一刻两次读取间隔不均匀，流量曲线约 2 分钟内可能偏低，之后正常，切回时也一样。对比一致后 48 小时内可直接切换；没有对比过也能强制切换，页面会先提醒。
+4. **切回 SNMP Exporter**：同一位置，随时可以，不需要先对比。
+
+对比期间设备要多回答请求。模拟设备实测，每台每分钟请求数：
+
+| 设备 | 只有 SNMP Exporter | 两个同时读 | 只有 somnus-snmp |
+| --- | --- | --- | --- |
+| Catalyst 9300 堆叠 | 88 | 132 | 46 |
+| Catalyst 3850 | 58 | 90 | 30 |
+| Catalyst 2960X | 25 | 40 | 13 |
+| Catalyst 2960L | 16 | 26 | 9 |
+| Catalyst 1000 | 25 | 36 | 11 |
+| 山石防火墙（单机） | 319 | 388 | 69 |
+
+对比 24 小时后自动停止，也可以随时停止；切换后自动停止。
+
+somnus-snmp 异常退出 1 秒内自动恢复；停止期间流量等 SNMP 指标没有新数据，不算设备掉线。范围、数据格式和对比办法见 [probe/snmp/README.md](../../../probe/snmp/README.md)。

@@ -1,0 +1,277 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/snmpread"
+)
+
+func TestTheExportersOwnCommunity(t *testing.T) {
+	installed, err := os.ReadFile(filepath.Join("..", "..", "deploy", "v2", "standalone", "snmp-auth.yml.example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct{ file, want string }{
+		"as installed":    {string(installed), "CHANGE_ME_SNMP_COMMUNITY"},
+		"quoted, others":  {"# note\nauths:\n  old:\n    community: no\n    version: 2\n  global:\n    community: \"a \\\"b\\\" # c\"  # the switches\n    security_level: noAuthNoPriv\n    version: 2\n", `a "b" # c`},
+		"single quotes":   {"---\nauths:\n    global:\n        version: 2\n        community: 'it''s'\n", "it's"},
+		"comment behind":  {"auths:\n  global:\n    community: word # the core\n    version: 2 # c\n", "word"},
+		"json":            {`{"auths":{"global":{"community":"word","version":2}}}`, "word"},
+		"version 3":       {"auths:\n  global:\n    version: 3\n    username: u\n    password: p\n", ""},
+		"version 1":       {"auths:\n  global:\n    version: 1\n    community: word\n", ""},
+		"laid out anyhow": {"auths: {global: {version: 2, community: word}}\n", ""},
+		"other name":      {"auths:\n  core:\n    version: 2\n    community: word\n", ""},
+		"empty":           {"", ""},
+		"nonsense":        {"- a\n- b\n", ""},
+	} {
+		if got := exporterCommunity([]byte(c.file), "global"); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// program is one of the two, as far as it is asked here.
+type program struct {
+	*httptest.Server
+	mu   sync.Mutex
+	down bool
+	told string
+	n    int
+}
+
+func newProgram(t *testing.T) *program {
+	p := &program{}
+	p.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if p.down {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		if r.URL.Path == "/v1/auths" {
+			raw, _ := io.ReadAll(r.Body)
+			p.told, p.n = string(raw), p.n+1
+		}
+	}))
+	t.Cleanup(p.Close)
+	return p
+}
+
+func (p *program) address() string { return strings.TrimPrefix(p.URL, "http://") }
+
+func (p *program) set(down bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.down = down
+}
+
+type storedUp []prom.RawSeries
+
+func (s storedUp) QueryRawSamples(context.Context, string, time.Time) ([]prom.RawSeries, error) {
+	if s == nil {
+		return nil, errors.New("down")
+	}
+	return s, nil
+}
+
+func testReader(t *testing.T, dir string, exporter, somnus *program) (*snmpReader, *int) {
+	t.Helper()
+	r := newSNMPReader(dir, exporter.address(), somnus.address(), filepath.Join(dir, "etc-auth.yml"), storedUp(nil), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	published := new(int)
+	r.publish = func(context.Context) { *published++ }
+	return r, published
+}
+
+func reason(err error) string {
+	var e *apperr.Error
+	if errors.As(err, &e) {
+		return e.Reason
+	}
+	return ""
+}
+
+func TestChoiceOfTheReader(t *testing.T) {
+	dir, ctx := t.TempDir(), context.Background()
+	exporter, somnus := newProgram(t), newProgram(t)
+	r, published := testReader(t, dir, exporter, somnus)
+	if r.current() != readerExporter || r.label() != "" {
+		t.Fatal("an upgrade keeps the exporter")
+	}
+	if err := r.Use(ctx, readerSomnus, false); reason(err) != reasonNotCompared {
+		t.Fatalf("not compared: %v", err)
+	}
+	if err := r.Use(ctx, "other", true); reason(err) != reasonReaderUnknown {
+		t.Fatalf("unknown: %v", err)
+	}
+	somnus.set(true)
+	if err := r.Use(ctx, readerSomnus, true); reason(err) != reasonReaderDown {
+		t.Fatalf("down: %v", err)
+	}
+	if err := r.Compare(ctx, true); reason(err) != reasonReaderDown {
+		t.Fatalf("down: %v", err)
+	}
+	somnus.set(false)
+	if *published != 0 || r.current() != readerExporter {
+		t.Fatal("a refused change changes nothing")
+	}
+	if err := r.Use(ctx, readerSomnus, true); err != nil || r.label() != "somnus" || *published != 1 {
+		t.Fatalf("%v, published %d", err, *published)
+	}
+	if st, err := os.Stat(r.path); err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("%v %v", st, err)
+	}
+	// It stays over a restart, and goes back without a comparison.
+	r, published = testReader(t, dir, exporter, somnus)
+	if r.current() != readerSomnus || r.file.Since == nil {
+		t.Fatalf("%+v", r.file)
+	}
+	if err := r.Use(ctx, readerExporter, false); err != nil || r.label() != "" || *published != 1 {
+		t.Fatalf("%v", err)
+	}
+	// Unreadable: the exporter.
+	if err := os.WriteFile(r.path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ = testReader(t, dir, exporter, somnus); r.current() != readerExporter {
+		t.Fatal("exporter expected")
+	}
+}
+
+// A comparison that agreed lets somnus-snmp take over, also after a restart,
+// but not days later.
+func TestAgreedOnce(t *testing.T) {
+	dir, ctx := t.TempDir(), context.Background()
+	exporter, somnus := newProgram(t), newProgram(t)
+	keep := func(l comparisonResult) *snmpReader {
+		r, _ := testReader(t, dir, exporter, somnus)
+		if err := r.save(readerFile{Reader: readerExporter, Last: &l}); err != nil {
+			t.Fatal(err)
+		}
+		r, _ = testReader(t, dir, exporter, somnus)
+		return r
+	}
+	now := time.Now().UTC()
+	for _, c := range []struct {
+		l    comparisonResult
+		want bool
+	}{
+		{comparisonResult{Reader: readerSomnus, Verdict: snmpread.Same, To: now.Add(-time.Hour)}, true},
+		{comparisonResult{Reader: readerSomnus, Verdict: snmpread.Same, To: now.Add(-72 * time.Hour)}, false},
+		{comparisonResult{Reader: readerSomnus, Verdict: snmpread.Differs, To: now}, false},
+		{comparisonResult{Reader: readerSomnus, Verdict: snmpread.Waiting, To: now}, false},
+		{comparisonResult{Reader: readerExporter, Verdict: snmpread.Same, To: now}, false},
+	} {
+		r := keep(c.l)
+		if st := r.Status(ctx); st.Agreed != c.want || st.Last == nil {
+			t.Errorf("%+v: %v", c.l, st.Agreed)
+		}
+		if err := r.Use(ctx, readerSomnus, false); (err == nil) != c.want {
+			t.Errorf("%+v: %v", c.l, err)
+		}
+	}
+}
+
+func TestComparisonStartsAndEnds(t *testing.T) {
+	dir, ctx := t.TempDir(), context.Background()
+	exporter, somnus := newProgram(t), newProgram(t)
+	r, _ := testReader(t, dir, exporter, somnus)
+	run, stop := context.WithCancel(ctx)
+	ended := make(chan struct{})
+	go func() { r.Run(run); close(ended) }()
+	r.configure(ctx, nil, []infra.SNMPTarget{{WorkspaceID: "ev", Job: infra.PortJob, Address: "192.0.2.1", Name: "sw"}})
+	for range 2 {
+		if err := r.Compare(ctx, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st := r.Status(ctx)
+	if st.Comparison == nil || !st.Comparison.Running || st.Compared != readerSomnus || st.Agreed || len(st.Comparison.Devices) != 1 {
+		t.Fatalf("%+v", st)
+	}
+	if err := r.Compare(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if st = r.Status(ctx); st.Comparison.Running || st.Last == nil || st.Last.Verdict != snmpread.Waiting || st.Last.Devices != 1 {
+		t.Fatalf("%+v", st)
+	}
+	if err := r.Compare(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	stop()
+	<-ended
+	var file readerFile
+	if raw, err := os.ReadFile(r.path); err != nil || json.Unmarshal(raw, &file) != nil || file.Last == nil || !file.Last.From.After(st.Last.From) {
+		t.Fatalf("the service stopped: %v %+v", err, file)
+	}
+}
+
+func TestSomnusSNMPIsToldTheCommunities(t *testing.T) {
+	dir, ctx := t.TempDir(), context.Background()
+	exporter, somnus := newProgram(t), newProgram(t)
+	r, _ := testReader(t, dir, exporter, somnus)
+	if r.tell(ctx) || somnus.n != 0 {
+		t.Fatal("nothing is told before the configuration is read")
+	}
+	if err := os.WriteFile(r.authFile, []byte("auths:\n  global:\n    version: 2\n    community: g\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !r.configure(ctx, map[string]exporterAuth{"ev/sw": {Community: `a b+%"`, Version: 2}}, nil) {
+		t.Fatal("told")
+	}
+	if want := "ev%2Fsw a+b%2B%25%22\nglobal g\n"; somnus.told != want {
+		t.Fatalf("%q", somnus.told)
+	}
+	somnus.set(true)
+	if !r.configure(ctx, map[string]exporterAuth{"ev/sw": {Community: `a b+%"`, Version: 2}}, nil) {
+		t.Fatal("it is down and has nothing to learn: no reason to hold an apply")
+	}
+	if r.configure(ctx, map[string]exporterAuth{}, nil) {
+		t.Fatal("it does not know that one was taken back")
+	}
+	somnus.set(false)
+	if !r.tell(ctx) || somnus.told != "global g\n" {
+		t.Fatalf("%q", somnus.told)
+	}
+}
+
+func TestHowTheReaderFares(t *testing.T) {
+	dir, ctx := t.TempDir(), context.Background()
+	r, _ := testReader(t, dir, newProgram(t), newProgram(t))
+	r.targets = []infra.SNMPTarget{
+		{Job: infra.PortJob, Address: "192.0.2.1", Name: "sw-1"}, {Job: infra.UptimeJob, Address: "192.0.2.1", Name: "sw-1"},
+		{Job: infra.PortJob, Address: "192.0.2.2", Name: "sw-2"}, {Job: infra.WANJob, Address: "192.0.2.3", Name: "fw"}, {Job: infra.PortJob, Address: "192.0.2.4", Name: "sw-4"}}
+	if st := r.Status(ctx).Reading; st.Known {
+		t.Fatalf("Prometheus is down: %+v", st)
+	}
+	now := time.Now()
+	at := func(ago time.Duration, v float64) prom.Sample {
+		return prom.Sample{T: float64(now.Add(-ago).Unix()), V: v}
+	}
+	r.stored = storedUp{
+		{Labels: map[string]string{"job": infra.PortJob, "target_ip": "192.0.2.1"}, Samples: []prom.Sample{at(40*time.Second, 0), at(10*time.Second, 1)}},
+		{Labels: map[string]string{"job": infra.UptimeJob, "target_ip": "192.0.2.1"}, Samples: []prom.Sample{at(9*time.Minute, 0)}},
+		{Labels: map[string]string{"job": infra.PortJob, "target_ip": "192.0.2.2"}, Samples: []prom.Sample{at(10*time.Second, 0)}},
+		{Labels: map[string]string{"job": infra.WANJob, "instance": "192.0.2.3"}, Samples: []prom.Sample{at(time.Second, 1)}},
+	}
+	since := now.Add(-time.Minute)
+	r.file.Since = &since
+	st := r.Status(ctx).Reading
+	if !st.Known || st.Total != 4 || st.OK != 2 || len(st.Failing) != 1 || st.Failing[0].Name != "sw-2" {
+		t.Fatalf("%+v", st)
+	}
+}

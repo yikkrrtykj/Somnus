@@ -24,6 +24,8 @@ import { WirelessPage } from "./WirelessDevices";
 import { InfraView } from "./Infra";
 import { LogsPanel } from "./Logs";
 import { PortHistory } from "./PortHistory";
+import { SeatReplayView } from "./SeatReplay";
+import { replayHref } from "@/live/seatReplay";
 import type { TopoPublished } from "@/live/topology";
 import { SwitchCheckPanel } from "./SwitchCheck";
 
@@ -260,11 +262,18 @@ export function DiagnosticsView({ ws, seatOnly }: { ws?: string; seatOnly?: bool
                   ))}
                 </select>
               </label>
+              {!ip ? (
+                <a className="text-sky-300 hover:underline" href={replayHref(team, seat)} data-testid="diag-replay">
+                  {t("proto.diag.tab.replay")}
+                </a>
+              ) : null}
             </>
           }
         >
           {body}
         </Panel>
+      ) : tool === "replay" ? (
+        <SeatReplayView ws={ws} teams={teams} seats={layout?.teamSize ?? 5} />
       ) : tool === "port" ? (
         <PortHistory ws={ws} />
       ) : tool === "infra" ? (
@@ -317,7 +326,7 @@ function AddressBox({ ip }: { ip: string }) {
   );
 }
 
-const TOOLS = ["latency", "port", "infra", "wifi", "dhcp", "iperf", "logs", "alerts", "check"] as const;
+const TOOLS = ["latency", "replay", "port", "infra", "wifi", "dhcp", "iperf", "logs", "alerts", "check"] as const;
 type Tool = (typeof TOOLS)[number];
 // Who holds which address, tests that load the network, and the devices'
 // own logs need an account.

@@ -235,6 +235,12 @@ type Config struct {
 	// which reads the communities typed on the page. The service unit sets
 	// it (MONITOR_SNMP_EXPORTER), so an upgrade needs no edit here.
 	SNMPExporter string `json:"snmp_exporter"`
+	// SomnusSNMP is the loopback address of somnus-snmp, the other program
+	// that can read the devices (MONITOR_SOMNUS_SNMP), and SNMPAuthFile the
+	// exporter's own community file (MONITOR_SNMP_AUTH_FILE), which it needs
+	// as well. Both are set by the service unit.
+	SomnusSNMP   string `json:"somnus_snmp"`
+	SNMPAuthFile string `json:"snmp_auth_file"`
 	// PingListen is the loopback address the counters of the dense pings are
 	// scraped at. The Standalone service unit sets it (MONITOR_PING_LISTEN);
 	// empty: no dense pings, loss is that of the probes.
@@ -299,7 +305,7 @@ func Default() Config {
 		IPerfPath: "iperf3", IPerfTimeout: Duration(90 * time.Second),
 		DHCPStepTimeout: Duration(8 * time.Second), DHCPTotalTimeout: Duration(45 * time.Second),
 		ShadowMode: true, NotificationsEnabled: true, InternetProbeTargets: []string{"223.5.5.5:53", "119.29.29.29:53"}, NotifyInterval: Duration(time.Second), NotifySendTimeout: Duration(8 * time.Second), AlertMaxRows: 20000,
-		SyslogListen: "auto", SyslogRetention: Duration(7 * 24 * time.Hour), SyslogMaxRows: 200_000,
+		SyslogListen: "auto", SyslogRetention: Duration(7 * 24 * time.Hour), SyslogMaxRows: 1_000_000,
 	}
 }
 
@@ -339,6 +345,12 @@ func Load(path string, getenv func(string) string) (Config, error) {
 		if value := getenv("MONITOR_SNMP_EXPORTER"); value != "" {
 			cfg.SNMPExporter = value
 		}
+		if value := getenv("MONITOR_SOMNUS_SNMP"); value != "" {
+			cfg.SomnusSNMP = value
+		}
+		if value := getenv("MONITOR_SNMP_AUTH_FILE"); value != "" {
+			cfg.SNMPAuthFile = value
+		}
 		if value := getenv("MONITOR_PING_LISTEN"); value != "" {
 			cfg.PingListen = value
 		}
@@ -362,7 +374,7 @@ func (c Config) Validate() error {
 	} else if !addr.IsLoopback() && c.EffectiveDeployMode() != "standalone" {
 		problems = append(problems, "listen must be a loopback IP address in shadow mode (only Standalone serves the venue LAN)")
 	}
-	for _, l := range []struct{ name, addr string }{{"snmp_exporter", c.SNMPExporter}, {"ping_listen", c.PingListen}, {"probe", c.Probe}} {
+	for _, l := range []struct{ name, addr string }{{"snmp_exporter", c.SNMPExporter}, {"somnus_snmp", c.SomnusSNMP}, {"ping_listen", c.PingListen}, {"probe", c.Probe}} {
 		if l.addr == "" {
 			continue
 		}

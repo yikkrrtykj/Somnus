@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/incident"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/seatreplay"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
@@ -29,6 +31,7 @@ type IncidentsView interface {
 	Save(ctx context.Context, ws string, by auth.Principal, kind, ref string) (incident.Saved, error)
 	Saved(ctx context.Context, ws string) ([]incident.Saved, error)
 	Report(ctx context.Context, ws, id string) (incident.Saved, incident.Body, error)
+	SeatReplay(ctx context.Context, ws string, by auth.Principal, team, seat int, at time.Time) (seatreplay.Replay, error)
 }
 
 // ReportView is a report as a page shows it.
@@ -50,6 +53,7 @@ func incidentRoutes(s *Server) []Route {
 	}
 	return []Route{
 		read("/timeline", s.timeline),
+		read("/seat-replay", s.seatReplay),
 		{Method: "GET", Path: ws + "/timeline/package", Scope: ScopeWorkspace, Action: auth.ActionIdentityValuesRead, Handler: withService(s.incidentsView, s.timelinePackage)},
 		read("/faults/{id}/report", s.faultReport),
 		write("PUT", "/faults/{id}/note", s.writeFaultNote),
@@ -74,14 +78,43 @@ func (s *Server) timeline(v IncidentsView, w http.ResponseWriter, r *http.Reques
 		return err
 	}
 	t, err := v.Timeline(r.Context(), rc.ws, from, to)
-	if err == nil && !rc.principal.Can(auth.ActionIdentityValuesRead, rc.ws) {
-		for i := range t.Entries {
-			if t.Entries[i].Kind == "config_changed" { // who logged in from where
-				t.Entries[i].Text = ""
-			}
-		}
+	if err == nil {
+		withoutLogins(rc, t.Entries)
 	}
 	return sendIdentity(s, w, rc, t, err)
+}
+
+// withoutLogins hides from a visitor who changed a configuration from where.
+func withoutLogins(rc *requestContext, list []incident.Entry) {
+	if rc.principal.Can(auth.ActionIdentityValuesRead, rc.ws) {
+		return
+	}
+	for i := range list {
+		if list[i].Kind == "config_changed" {
+			list[i].Text = ""
+		}
+	}
+}
+
+// seatReplay is what was recorded of a seat at a moment, open to everybody
+// like the rest of the page; the logs are for who is signed in.
+func (s *Server) seatReplay(v IncidentsView, w http.ResponseWriter, r *http.Request, rc *requestContext) error {
+	q := r.URL.Query()
+	team, err1 := strconv.Atoi(q.Get("team"))
+	seat, err2 := strconv.Atoi(q.Get("seat"))
+	at, err3 := time.Parse(time.RFC3339, q.Get("at"))
+	now := s.now()
+	if errors.Join(err1, err2, err3) != nil || team < 1 || seat < 1 || at.After(now.Add(time.Minute)) {
+		return apperr.New(apperr.CodeBadRequest, "team and seat must be numbers and at an RFC 3339 time that has passed")
+	}
+	if now.Sub(at) > seatreplay.Kept {
+		return apperr.Reasoned(apperr.CodeBadRequest, "seat_replay_range", "at must be within the last 7 days", nil)
+	}
+	out, err := v.SeatReplay(r.Context(), rc.ws, rc.principal, team, seat, at)
+	if err == nil {
+		withoutLogins(rc, out.Events)
+	}
+	return sendIdentity(s, w, rc, out, err)
 }
 
 // maxPackage bounds the period of an evidence package.

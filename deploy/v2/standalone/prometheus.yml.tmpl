@@ -23,6 +23,10 @@ scrape_configs:
     static_configs:
       - targets: ["@SNMP_LISTEN@"]
 
+  - job_name: "somnus-snmp"
+    static_configs:
+      - targets: ["@SOMNUS_SNMP_LISTEN@"]
+
   # Time covered and lost by the monitor's own pings, per target_ip.
   - job_name: "monitor-ping"
     scrape_interval: 2s
@@ -359,6 +363,9 @@ scrape_configs:
       - target_label: __address__
         replacement: "@PROBE_LISTEN@"
 
+  # The SNMP jobs: the SNMP Exporter reads, or somnus-snmp when Somnus writes
+  # __meta_snmp_reader into the target lists (System health page). The series
+  # are the same either way.
   - job_name: "firewall-snmp"
     scrape_interval: 10s
     metrics_path: /snmp
@@ -387,6 +394,10 @@ scrape_configs:
         target_label: instance
       - target_label: __address__
         replacement: "@SNMP_LISTEN@"
+      - source_labels: [__meta_snmp_reader]
+        regex: somnus
+        target_label: __address__
+        replacement: "@SOMNUS_SNMP_LISTEN@"
 
   - job_name: "infra-fw-snmp"
     scrape_interval: 600s
@@ -418,6 +429,10 @@ scrape_configs:
         target_label: target_ip
       - target_label: __address__
         replacement: "@SNMP_LISTEN@"
+      - source_labels: [__meta_snmp_reader]
+        regex: somnus
+        target_label: __address__
+        replacement: "@SOMNUS_SNMP_LISTEN@"
 
   - job_name: "infra-fw-ha-snmp"
     scrape_interval: 60s
@@ -449,6 +464,10 @@ scrape_configs:
         target_label: target_ip
       - target_label: __address__
         replacement: "@SNMP_LISTEN@"
+      - source_labels: [__meta_snmp_reader]
+        regex: somnus
+        target_label: __address__
+        replacement: "@SOMNUS_SNMP_LISTEN@"
 
   - job_name: "infra-switch-ifmib"
     scrape_interval: 30s
@@ -480,6 +499,10 @@ scrape_configs:
         target_label: target_ip
       - target_label: __address__
         replacement: "@SNMP_LISTEN@"
+      - source_labels: [__meta_snmp_reader]
+        regex: somnus
+        target_label: __address__
+        replacement: "@SOMNUS_SNMP_LISTEN@"
 
   - job_name: "infra-switch-snmp"
     scrape_interval: 600s
@@ -511,6 +534,10 @@ scrape_configs:
         target_label: target_ip
       - target_label: __address__
         replacement: "@SNMP_LISTEN@"
+      - source_labels: [__meta_snmp_reader]
+        regex: somnus
+        target_label: __address__
+        replacement: "@SOMNUS_SNMP_LISTEN@"
 
   - job_name: "infra-switch-resources"
     scrape_interval: 120s
@@ -542,3 +569,7 @@ scrape_configs:
         target_label: target_ip
       - target_label: __address__
         replacement: "@SNMP_LISTEN@"
+      - source_labels: [__meta_snmp_reader]
+        regex: somnus
+        target_label: __address__
+        replacement: "@SOMNUS_SNMP_LISTEN@"

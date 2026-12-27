@@ -447,6 +447,7 @@ func Build(in BuildInput, now time.Time) *Snapshot {
 		}
 	}
 	s.VLANs = ComputeBC(DomainBusinessVLAN, vlanItems(cfg.VLANs), f.Series[DomainBusinessVLAN], f.Errors[DomainBusinessVLAN], b, cfg.SwitchIfmibInterval, f.at(DomainBusinessVLAN), evalNow(DomainBusinessVLAN))
+	markOffline(s.VLANs.Items, s.Gateways)
 	var resSeries []Series
 	resAt := f.at("resource")
 	byTarget := map[string][]Series{}

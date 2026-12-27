@@ -250,3 +250,94 @@ func SeatAddresses(ctx context.Context, st *storage.Store, ws string, from, to t
 	}
 	return out, rows.Err()
 }
+
+// SeatStay is a device on a seat, and from when to when (To zero: still).
+// The port is where it was found, empty for WiFi and where none was proven.
+type SeatStay struct {
+	Network, Address, MAC      string
+	DeviceID, PortID, PortName string
+	From, To                   time.Time
+}
+
+// SeatStays are the devices a seat had in [from, to], the oldest first. A
+// device that went on under a new binding (its port became known, a pause of
+// less than a minute) is one stay.
+func SeatStays(ctx context.Context, st *storage.Store, ws string, seat SeatKey, from, to time.Time) ([]SeatStay, error) {
+	rows, err := st.Reader().QueryContext(ctx, `SELECT network, ip, mac, device_id, port_id, port_name, valid_from, coalesce(valid_to, '') FROM player_seat_bindings
+		WHERE workspace_id=? AND team=? AND seat=? AND valid_from<=? AND (valid_to IS NULL OR valid_to>?) ORDER BY valid_from`,
+		ws, seat.Team, seat.Seat, timefmt.Format(to), timefmt.Format(from))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	last := map[[2]string]int{}
+	var out []SeatStay
+	for rows.Next() {
+		var s SeatStay
+		var a, b string
+		if err := rows.Scan(&s.Network, &s.Address, &s.MAC, &s.DeviceID, &s.PortID, &s.PortName, &a, &b); err != nil {
+			return nil, err
+		}
+		if s.From, err = timefmt.Parse(a); err != nil {
+			return nil, err
+		}
+		if b != "" {
+			if s.To, err = timefmt.Parse(b); err != nil {
+				return nil, err
+			}
+			if !s.To.After(s.From) {
+				continue // replaced in the same moment
+			}
+		}
+		k := [2]string{s.Network, s.Address}
+		if i, ok := last[k]; ok && !out[i].To.IsZero() && s.From.Sub(out[i].To) < time.Minute && (out[i].MAC == s.MAC || out[i].MAC == "" || s.MAC == "") {
+			o := &out[i]
+			o.To = s.To
+			if s.MAC != "" {
+				o.MAC = s.MAC
+			}
+			if s.PortID != "" {
+				o.DeviceID, o.PortID, o.PortName = s.DeviceID, s.PortID, s.PortName
+			}
+			continue
+		}
+		last[k] = len(out)
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// SeatHome is the switch port the seat was last found on before at, ok false
+// when it never was.
+func SeatHome(ctx context.Context, st *storage.Store, ws string, seat SeatKey, at time.Time) (SeatPortMeta, bool, error) {
+	var m SeatPortMeta
+	err := st.Reader().QueryRowContext(ctx, `SELECT device_id, port_id, port_name FROM player_seat_bindings
+		WHERE workspace_id=? AND team=? AND seat=? AND network=? AND port_id<>'' ORDER BY valid_from>?, abs(julianday(valid_from)-julianday(?)) LIMIT 1`,
+		ws, seat.Team, seat.Seat, NetworkWired, timefmt.Format(at), timefmt.Format(at)).Scan(&m.DeviceID, &m.PortID, &m.PortName)
+	if errors.Is(err, sql.ErrNoRows) {
+		return m, false, nil
+	}
+	return m, err == nil, err
+}
+
+// SeatsOn are the seats that had a device on each switch at the moment at, by
+// device ID.
+func SeatsOn(ctx context.Context, st *storage.Store, ws string, at time.Time) (map[string][]SeatKey, error) {
+	ts := timefmt.Format(at)
+	rows, err := st.Reader().QueryContext(ctx, `SELECT DISTINCT device_id, team, seat FROM player_seat_bindings
+		WHERE workspace_id=? AND network=? AND device_id<>'' AND valid_from<=? AND (valid_to IS NULL OR valid_to>?) ORDER BY team, seat`, ws, NetworkWired, ts, ts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]SeatKey{}
+	for rows.Next() {
+		var d string
+		var k SeatKey
+		if err := rows.Scan(&d, &k.Team, &k.Seat); err != nil {
+			return nil, err
+		}
+		out[d] = append(out[d], k)
+	}
+	return out, rows.Err()
+}

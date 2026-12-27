@@ -182,6 +182,7 @@ jobs:
             -e "s|@PROM_LISTEN@|127.0.0.1:19090|g" \
             -e "s|@PROBE_LISTEN@|127.0.0.1:19115|g" \
             -e "s|@SNMP_LISTEN@|127.0.0.1:19116|g" \
+            -e "s|@SOMNUS_SNMP_LISTEN@|127.0.0.1:19117|g" \
             -e "s|@PING_LISTEN@|127.0.0.1:19120|g" \
             deploy/v2/standalone/prometheus.yml.tmpl >"$tmp_cfg/prometheus/prometheus.yml"
           "$RUNNER_TEMP/prometheus-${PROM_VERSION}.linux-amd64/promtool" check config "$tmp_cfg/prometheus/prometheus.yml"
@@ -191,8 +192,9 @@ jobs:
           test "$jobs" -gt 0 && test "$jobs" = "$owned"
 
   probe:
-    # somnus-probe (probe/, Rust) on both architectures: its own tests, then
-    # the real program under Prometheus and under the client in Go.
+    # somnus-probe and somnus-snmp (probe/, Rust) on both architectures: their
+    # own tests, then the real probe under Prometheus and under the client in
+    # Go. The acceptance jobs compare somnus-snmp with SNMP Exporter.
     name: V2 somnus-probe (${{ matrix.arch }})
     needs: scope
     if: needs.scope.outputs.v2_go == 'true'
@@ -220,7 +222,7 @@ jobs:
       - name: Formatting and lints
         if: matrix.arch == 'amd64'
         working-directory: probe
-        run: cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings
+        run: cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Libraries without known vulnerabilities, licences, sources
         if: matrix.arch == 'amd64'
         working-directory: probe
@@ -232,10 +234,10 @@ jobs:
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/deny.tgz" "https://github.com/EmbarkStudios/cargo-deny/releases/download/${DENY_VERSION}/cargo-deny-${DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz"
           echo "${DENY_SHA256}  $RUNNER_TEMP/deny.tgz" | sha256sum -c -
           tar xzf "$RUNNER_TEMP/deny.tgz" -C "$RUNNER_TEMP" --strip-components=1
-          "$RUNNER_TEMP/cargo-deny" --locked check
+          "$RUNNER_TEMP/cargo-deny" --locked --workspace check
       - name: Tests
         working-directory: probe
-        run: cargo test --locked && cargo build --locked --release
+        run: cargo test --locked --workspace && cargo build --locked --release && cargo build --locked --profile snmp -p somnus-snmp
       - name: ICMP templates and dense pings against the real program
         shell: bash
         run: |

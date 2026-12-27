@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Builds somnus-probe (probe/) for the offline package.
+# Builds somnus-probe and somnus-snmp (probe/) for the offline package.
 #
-#   tools/v2/build-probe.sh --arch amd64|arm64 --out FILE [--version V] [--cache DIR]
+#   tools/v2/build-probe.sh --arch amd64|arm64 --out DIR [--version V] [--cache DIR]
 #
-# A static musl binary: the compiler is the one probe/rust-toolchain.toml
+# Static musl binaries: the compiler is the one probe/rust-toolchain.toml
 # pins, the libraries are those of probe/Cargo.lock, and the C parts of the
 # cryptography library are compiled with the Zig toolchain pinned in
 # deploy/v2/components.env. Built in a fixed path, so it is reproducible.
@@ -61,7 +61,9 @@ cargo_home="${CARGO_HOME:-${HOME}/.cargo}"
   export "CFLAGS_${target//-/_}=-ffile-prefix-map=${cargo_home}=cargo"
   export CARGO_ENCODED_RUSTFLAGS="-Clinker=rust-lld"$'\x1f'"--remap-path-prefix=${cargo_home}=cargo"$'\x1f'"--remap-path-prefix=${work}/probe=probe"
   cargo build --quiet --locked --release --target "$target"
+  cargo build --quiet --locked --profile snmp -p somnus-snmp --target "$target"
 )
-install -D -m 0755 "${work}/target/${target}/release/somnus-probe" "$OUT"
+install -D -m 0755 "${work}/target/${target}/release/somnus-probe" "${OUT}/somnus-probe"
+install -D -m 0755 "${work}/target/${target}/snmp/somnus-snmp" "${OUT}/somnus-snmp"
 rm -rf -- "$work"
-printf 'built %s (%s, %s)\n' "$OUT" "$target" "$VERSION"
+printf 'built %s/somnus-probe, somnus-snmp (%s, %s)\n' "$OUT" "$target" "$VERSION"
