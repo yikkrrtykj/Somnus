@@ -262,3 +262,14 @@ func TestPlayed(t *testing.T) {
 		}
 	}
 }
+
+// The counters got another label with 2.2.9: on the day of that update a seat
+// has two series, and one loss.
+func TestLossByMinuteIsOneSeriesToASeat(t *testing.T) {
+	q := lossByMinute([]string{`10\.0\.0\.1`, `10\.0\.0\.2`})
+	for _, m := range []string{"monitor_ping_lost_seconds_total", "monitor_ping_seconds_total"} {
+		if !strings.Contains(q, `sum by (target_ip) (increase(`+m+`{job="monitor-ping",target_ip=~"10\\.0\\.0\\.1|10\\.0\\.0\\.2"}[1m]))`) {
+			t.Errorf("%s", q)
+		}
+	}
+}

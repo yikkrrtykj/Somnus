@@ -778,6 +778,13 @@ func played(samples []prom.Sample) (loss float64, minutes int) {
 	return sum / float64(max(1, minutes)), minutes
 }
 
+// lossByMinute is one series to an address, also on the day of an update that
+// gave its counters another label.
+func lossByMinute(addresses []string) string {
+	match := fmt.Sprintf(`{job=%q,target_ip=~%q}[1m]`, fastping.JobName, strings.Join(addresses, "|"))
+	return "sum by (target_ip) (increase(" + fastping.MetricLostSeconds + match + ")) / sum by (target_ip) (increase(" + fastping.MetricSeconds + match + "))"
+}
+
 // seatLoss is the loss of each seat over the minutes it was connected.
 func (x *incidents) seatLoss(ctx context.Context, ws string, from, to time.Time) ([]incident.SeatLoss, error) {
 	if x.app.Players == nil || x.Reader == nil || to.Sub(from) < 2*time.Minute {
@@ -803,8 +810,7 @@ func (x *incidents) seatLoss(ctx context.Context, ws string, from, to time.Time)
 	if len(addresses) == 0 {
 		return nil, nil
 	}
-	match := fmt.Sprintf(`{job=%q,target_ip=~%q}[1m]`, fastping.JobName, strings.Join(addresses, "|"))
-	series, err := x.Reader.QueryRange(ctx, "increase("+fastping.MetricLostSeconds+match+") / increase("+fastping.MetricSeconds+match+")", from.Add(time.Minute), to, time.Minute)
+	series, err := x.Reader.QueryRange(ctx, lossByMinute(addresses), from.Add(time.Minute), to, time.Minute)
 	if err != nil {
 		return nil, err
 	}
