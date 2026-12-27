@@ -353,17 +353,33 @@ func (x *seatRead) probeKey(h seatreplay.Hop, s *infra.Snapshot) string {
 			return ""
 		}
 		return infra.PlayerPingJob + "|" + h.Address
-	case s == nil:
-		return ""
 	}
 	addresses := []string{h.Address}
 	if _, more, ok := x.pub.Device(h.DeviceID); ok {
 		addresses = append(addresses, more...)
 	}
+	var gateways []infra.GatewayResult
+	if s != nil {
+		gateways = s.Gateways
+	}
 	for _, a := range addresses {
-		for _, g := range s.Gateways {
+		for _, g := range gateways {
 			if a != "" && g.Address == a && (g.Kind == "isp_gateway") == (h.Kind == seatreplay.HopLine) {
 				return g.Job + "|" + a
+			}
+		}
+	}
+	if x.app.Ping == nil {
+		return ""
+	}
+	v, ok := x.app.Ping.Get(x.ws)
+	if !ok {
+		return ""
+	}
+	for _, a := range addresses {
+		for _, t := range v.Targets {
+			if a != "" && t.Address == a && t.Job != infra.PlayerPingJob && (t.Job == "infra-isp-ping") == (h.Kind == seatreplay.HopLine) {
+				return t.Key
 			}
 		}
 	}
@@ -501,6 +517,10 @@ func (x *seatRead) portSeries(ctx context.Context, p seatreplay.Port) (s seatrep
 	if err != nil {
 		return s, err
 	}
+	return seriesOf(res), nil
+}
+
+func seriesOf(res *prom.Result) (s seatreplay.PortSeries) {
 	s.Errors, s.Discards = make([][]seatreplay.Reading, 2), make([][]seatreplay.Reading, 2)
 	into := map[string]*[]seatreplay.Reading{"in": &s.In, "out": &s.Out, "status": &s.Status, "speed": &s.Speed,
 		"in_errors": &s.Errors[0], "out_errors": &s.Errors[1], "in_discards": &s.Discards[0], "out_discards": &s.Discards[1]}
@@ -518,7 +538,7 @@ func (x *seatRead) portSeries(ctx context.Context, p seatreplay.Port) (s seatrep
 	for _, list := range into {
 		slices.SortStableFunc(*list, func(a, b seatreplay.Reading) int { return a.At.Compare(b.At) })
 	}
-	return s, nil
+	return s
 }
 
 // rates are the traffic of the lines, by hop.

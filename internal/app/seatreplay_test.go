@@ -10,6 +10,7 @@ import (
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/incident"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/seatreplay"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/syslog"
@@ -137,5 +138,23 @@ func TestSeatReplayLogs(t *testing.T) {
 	x.logs(context.Background())
 	if x.out.Logs == nil {
 		t.Error("no logs are an empty list for who may read them")
+	}
+}
+
+// The answer of the port history, by the names it gives its series.
+func TestSeriesOf(t *testing.T) {
+	at := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	res := &prom.Result{}
+	for i, e := range prom.Templates["switch_port_history"].Expressions {
+		// Two segments, the later one first.
+		for _, d := range []int{30, 0} {
+			res.Series = append(res.Series, prom.SeriesResult{Name: e.Name, Points: []prom.Point{{T: timefmt.Format(at.Add(time.Duration(d) * time.Second)), V: float64(i + d)}}})
+		}
+	}
+	s := seriesOf(res)
+	for name, list := range map[string][]seatreplay.Reading{"in": s.In, "out": s.Out, "status": s.Status, "speed": s.Speed, "errors in": s.Errors[0], "errors out": s.Errors[1], "discards in": s.Discards[0], "discards out": s.Discards[1]} {
+		if len(list) != 2 || !list[0].At.Equal(at) || list[1].V != list[0].V+30 {
+			t.Errorf("%s: %+v", name, list)
+		}
 	}
 }
