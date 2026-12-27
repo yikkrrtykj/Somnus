@@ -188,7 +188,7 @@ main() {
 
   new_ver="$(package_version "$PKG")"
   if [ "$old_ver" = "$new_ver" ]; then
-    printf 'Monitor V2 %s is already active; nothing to do\n' "$new_ver"
+    printf 'Somnus %s is already active; nothing to do\n' "$new_ver"
     return 0
   fi
 

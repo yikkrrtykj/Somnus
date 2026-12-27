@@ -1,5 +1,5 @@
 [Unit]
-Description=Monitor V2 Standalone Prometheus (loopback)
+Description=Somnus Prometheus (loopback)
 Documentation=file://@PREFIX@/current/docs/
 After=network-online.target monitor-v2-blackbox.service monitor-v2-snmp-exporter.service
 Wants=network-online.target monitor-v2-blackbox.service monitor-v2-snmp-exporter.service

@@ -105,14 +105,14 @@ jobs:
           cat >about.md <<EOF
           **安装包**
 
-          Somnus 的离线安装包，自动检查全部通过，**还没在现场验收过**，要试的在 #363。
+          Somnus 离线安装包，自动检查全部通过。首次用于正式比赛前，请按 #363 逐项确认。
 
-          怎么装看[首页的说明](https://github.com/$GH_REPO#安装)，不用在这里手动下载。
+          安装和升级命令见[首页说明](https://github.com/$GH_REPO#安装)。
 
-          - \`somnus-linux-amd64.tar.gz\`：普通服务器用这个
-          - \`somnus-linux-arm64.tar.gz\`：ARM 服务器
-          - \`SHA256SUMS\`：核对下载有没有坏
-          - Source code 是源代码，装不了
+          - \`somnus-linux-amd64.tar.gz\`：amd64 服务器
+          - \`somnus-linux-arm64.tar.gz\`：arm64 服务器
+          - \`SHA256SUMS\`：校验下载是否完整
+          - Source code 是源代码，不能用于安装
 
           代码版本：$SOURCE_SHA
           EOF

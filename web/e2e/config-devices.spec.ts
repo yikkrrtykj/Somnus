@@ -10,24 +10,24 @@ const clone = (o: unknown) => JSON.parse(JSON.stringify(o)) as Any;
 // What a V1 import writes: every device in every list.
 const imported: Obj = {
   collection: {
-    allowed_cidrs: ["10.0.0.0/24", "192.168.9.1/32"],
+    allowed_cidrs: ["10.0.0.0/24", "10.0.9.1/32"],
     credentials: { "v1-snmp": { version: "2c", community_env: "X" } },
     targets: [
       { address: "10.0.0.1", kind: "switch", role: "core", credential: "v1-snmp", capabilities: ["ifmib", "fdb", "arp"] },
       { address: "10.0.0.31", kind: "switch", role: "stage", credential: "v1-snmp", capabilities: ["ifmib"] },
-      { address: "192.168.9.1", kind: "firewall", role: "firewall", credential: "v1-snmp", capabilities: ["ifmib", "wan"] },
+      { address: "10.0.9.1", kind: "firewall", role: "firewall", credential: "v1-snmp", capabilities: ["ifmib", "wan"] },
     ],
     discovery: { ranges: ["10.0.0.10-40"], credential: "v1-snmp" },
   },
   infra: {
-    isp: { auto_discovery: true, discovery_targets: ["192.168.9.1"], wan_keywords: [], lines: [{ name: "ISP-A", gateway: "203.0.113.1" }] },
-    firewall: { name: "FW", vip: "192.168.9.1", ha_mode: "active_standby", units: [{ name: "FW-1", address: "192.168.9.2" }, { name: "FW-2", address: "192.168.9.3" }] },
+    isp: { auto_discovery: true, discovery_targets: ["10.0.9.1"], wan_keywords: [], lines: [{ name: "ISP-A", gateway: "203.0.113.1" }] },
+    firewall: { name: "FW", vip: "10.0.9.1", ha_mode: "active_standby", units: [{ name: "FW-1", address: "10.0.9.2" }, { name: "FW-2", address: "10.0.9.3" }] },
     gateways: [
       { name: "Core", kind: "core", address: "10.0.0.1" },
       { name: "Stage-1", kind: "stage", address: "10.0.0.31" },
       { name: "GS-1", kind: "server", address: "198.51.100.10" },
       { name: "ISP-A", kind: "isp_gateway", address: "203.0.113.1" },
-      { name: "FW", kind: "firewall_vip", address: "192.168.9.1" },
+      { name: "FW", kind: "firewall_vip", address: "10.0.9.1" },
       { name: "Relay", kind: "remote", address: "198.51.100.77" },
     ],
     resources: [],
@@ -39,8 +39,8 @@ const imported: Obj = {
       { job: "infra-srv-ping", address: "198.51.100.10", name: "GS-1" },
       { job: "infra-srv-ping", address: "10.0.0.200", name: "NAS" },
       { job: "infra-isp-ping", address: "203.0.113.1", name: "ISP-A" },
-      { job: "infra-fw-ping", address: "192.168.9.1", name: "FW" },
-      { job: "infra-fw-ping", address: "192.168.9.2", name: "FW-1" },
+      { job: "infra-fw-ping", address: "10.0.9.1", name: "FW" },
+      { job: "infra-fw-ping", address: "10.0.9.2", name: "FW-1" },
     ],
     custom: {},
   },
@@ -115,11 +115,11 @@ test("servers: one list in screen order, one written only for Ping is in it, rem
 });
 
 test("firewall and lines: the address is typed once, entries under the old one go", () => {
-  const b = clone(setFirewallVIP(imported, "192.168.9.10"));
-  expect(b.collection.targets.filter((t: Any) => t.kind === "firewall").map((t: Any) => t.address)).toEqual(["192.168.9.10"]);
-  expect(b.collection.allowed_cidrs).toEqual(["10.0.0.0/24", "192.168.9.10/32"]);
-  expect(b.infra.isp.discovery_targets).toEqual(["192.168.9.10"]);
-  expect(JSON.stringify(b).includes('"192.168.9.1"')).toBe(false);
+  const b = clone(setFirewallVIP(imported, "10.0.9.10"));
+  expect(b.collection.targets.filter((t: Any) => t.kind === "firewall").map((t: Any) => t.address)).toEqual(["10.0.9.10"]);
+  expect(b.collection.allowed_cidrs).toEqual(["10.0.0.0/24", "10.0.9.10/32"]);
+  expect(b.infra.isp.discovery_targets).toEqual(["10.0.9.10"]);
+  expect(JSON.stringify(b).includes('"10.0.9.1"')).toBe(false);
   // Typed key by key into an empty draft, one device comes out.
   let typed: Obj = { infra: { firewall: { name: "", vip: "", ha_mode: "none", units: [] } } };
   const vip = "10.0.0.254";

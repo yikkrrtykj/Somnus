@@ -89,7 +89,7 @@ main() {
   systemctl_do daemon-reload || true
 
   if [ "$DRY_RUN" = "1" ]; then
-    record "dry-run: uninstall Monitor V2 prefix=${prefix} purge_data=${purge_data}"
+    record "dry-run: uninstall Somnus prefix=${prefix} purge_data=${purge_data}"
     return 0
   fi
 
@@ -100,7 +100,7 @@ main() {
   if [ "$purge_data" = "1" ]; then
     release_deploy_lock
     rm -rf --one-file-system -- "$data" "$etc"
-    log "uninstalled Monitor V2 and purged ${data} and ${etc} (backup at ${backup_real}, keys at ${keys_copy})"
+    log "uninstalled Somnus and purged ${data} and ${etc} (backup at ${backup_real}, keys at ${keys_copy})"
   else
     record "uninstall-done preserved ${data} and ${etc}"
   fi

@@ -1,43 +1,63 @@
-# Somnus 赛事网络监控
+# Somnus
 
-装在现场一台 Linux 服务器上，用浏览器看交换机、防火墙、外网线路、AP 和选手电脑通不通、快不快，掉线发飞书。
+面向赛事现场的网络监控系统，在浏览器中集中展示交换机、防火墙、外网线路、无线 AP 和选手终端的连通性、延迟、丢包与流量，并通过飞书发送告警。
 
-> **正在现场试用，还没验收完。** 正式比赛前，请照 [现场验收清单 #363](https://github.com/yikkrrtykj/somnus/issues/363) 逐条试一遍。
+Somnus 部署在单台 Linux 服务器上，不依赖 Docker，支持离线安装。
 
-- [能看什么](#能看什么)
+[下载](https://github.com/yikkrrtykj/somnus/releases/latest) · [安装与运维手册](docs/v2/operations/INSTALL.zh-CN.md) · [更新记录](CHANGELOG.md) · [问题反馈](https://github.com/yikkrrtykj/somnus/issues)
+
+> [!NOTE]
+> 当前处于现场试运行阶段。首次用于正式比赛前，请按[现场验收清单](https://github.com/yikkrrtykj/somnus/issues/363)逐项确认。
+
+## 目录
+
+- [功能特性](#功能特性)
+- [兼容设备](#兼容设备)
 - [安装](#安装)
-- [填配置](#填配置)
-- [投大屏](#投大屏)
-- [升级和退回](#升级和退回)
-- [忘记密码](#忘记密码)
-- [常见问题](#常见问题)
-- [旧版 V1](#旧版-v1)
+- [配置](#配置)
+- [大屏展示](#大屏展示)
+- [升级](#升级)
+- [回退](#回退)
+- [重置管理员密码](#重置管理员密码)
+- [故障排查](#故障排查)
+- [系统组成](#系统组成)
+- [开发](#开发)
+- [文档](#文档)
 
-## 能看什么
+## 功能特性
 
-打开网页就能看，不用登录。页面顶上这几项：
+- **基础设施监控：** 设备在线状态与中断时长，外网线路和业务 VLAN 流量，防火墙主备状态；设备详情包含端口流量、错包、温度和 PoE 供电。
+- **赛事监控：** 按队伍和座位显示选手在线状态、延迟和丢包，支持 5v5、6 队和 64 人布局；同屏显示外网线路、游戏服务器和指定 Ping 目标。
+- **延迟检测：** 支持 ICMP、TCP 端口和网页检测，提供历史曲线，最多同时对比 4 个目标。
+- **网络拓扑：** 自动发现外网、防火墙、交换机和 AP 之间的连接关系，显示端口状态与流量。
+- **故障分析：** 将告警、端口通断、连线变化和防火墙主备切换合并为时间线，支持导出证据包，生成故障报告和日报。
+- **诊断工具：** 按 IP、MAC 或座位查询端口，查看 DHCP 地址池和交换机日志，进行 iPerf3 测速，检查思科交换机配置。
+- **飞书通知：** 设备、AP 和外网线路中断与恢复，带宽超限，CPU 和内存过高，DHCP 地址不足，交换机环路及电源、风扇异常，新设备上线；机器人支持网络、光功率和上联冗余巡检。
+- **免登录查看：** 监控页面和大屏无需登录，支持手机访问和中英文切换；修改配置、查看 DHCP 和交换机日志、测速及导出证据包需要登录。
 
-- **基础设施：** 哪台掉线、断了多久，外网线路和业务 VLAN 流量，外网和防火墙延迟，防火墙主备。打开先看到这一页，点设备看端口、错包、温度、供电和谁插在哪个口。
-- **赛事监控：** 每个选手座位在不在线、延迟和丢包，点座位看最近 1 小时，还有游戏服务器和外网出口。
-- **Ping：** 每台设备延迟、丢包和历史曲线，最多选 4 台对比；可以自己加地址，也能测 TCP 端口和网页。
-- **拓扑：** 外网、防火墙、核心、交换机和 AP 怎么连，点开看每个口通断和流量。
-- **诊断：** 座位延迟历史、按 IP 或 MAC 查端口、无线设备、告警和事件、检查交换机配置。DHCP 地址池、交换机日志和 iPerf3 测速要登录。
-- **管理：** 填配置，要登录。
-- **系统健康：** 监控自己有没有问题。
+## 兼容设备
 
-顶上的 **搜索** 可以查设备、IP、MAC、座位和端口描述。
-
-发飞书：设备、AP、外网线路掉线和恢复，外网带宽和指定接口流量超限，CPU、内存过高，DHCP 地址快用完，交换机环路和电源风扇等异常，新设备上线。飞书机器人还能查交换机、光功率和上联。
+| 类型 | 支持范围 |
+| --- | --- |
+| 交换机 | 思科 IOS / IOS XE；其他品牌支持标准 SNMP 接口数据，不含 CPU、内存等厂商专有指标 |
+| 防火墙 | 山石网科，支持主备部署 |
+| 无线 | UniFi 控制器 |
+| DHCP | 思科交换机（SSH 或 Telnet）、Kea |
+| 通知 | 飞书、Lark，支持群机器人 Webhook 和飞书应用 |
 
 ## 安装
 
-### 准备
+### 环境要求
 
-- 一台 Linux 服务器，用 systemd，例如 Ubuntu 24.04。不需要 Docker。
-- 服务器能访问交换机、防火墙的管理地址。
-- 下面的命令都用 **root** 运行。
+- 使用 systemd 的 Linux 服务器，amd64 或 arm64 架构，例如 Ubuntu 24.04。
+- 服务器可访问交换机、防火墙和 UniFi 控制器的管理地址。
+- 服务器的 TCP 8088 端口（网页）和 UDP 514 端口（交换机日志）未被占用。
 
-交换机上要先开 SNMP，并把日志发到服务器。思科 IOS 的写法，`<团体字>` 和 `<服务器IP>` 换成你的：
+以下命令均以 **root** 用户执行。
+
+### 1. 配置交换机
+
+在交换机上启用 SNMP，并将日志发送到服务器。以下为思科 IOS 示例，请替换 `<团体字>` 和 `<服务器IP>`：
 
 ```text
 configure terminal
@@ -48,23 +68,19 @@ end
 write memory
 ```
 
-### 1. 同一台服务器上有 V1，先停掉
+### 2. 安装程序
 
-两个版本都用 8088 端口，不能一起跑。停了以后 V1 的大屏就看不到了，别在比赛中做。没有 V1 就跳过。
+根据服务器能否访问 GitHub，选择一种方式。
 
-```bash
-cd /root/monitor-autoconfig/librenms+grafana && docker compose stop
-```
+**在线安装**
 
-### 2. 下载并安装
-
-整段粘贴。它从 [Releases](https://github.com/yikkrrtykj/somnus/releases/latest) 下载安装包（大约 137 MB，不用登录 GitHub），核对没问题才安装。网断了会自动接着下，停了就再粘贴一次。
+以下命令下载最新安装包（约 137 MB），校验通过后开始安装。下载支持断点续传，中断后可重新执行。
 
 ```bash
 f=somnus-linux-amd64.tar.gz
 url=https://github.com/yikkrrtykj/somnus/releases/latest/download
 sum="$(curl -fsSL --retry 10 --retry-all-errors "$url/SHA256SUMS" | grep " $f\$")" &&
-mkdir -p "/opt/v2-$(echo "$sum" | cut -c1-12)" && cd "/opt/v2-$(echo "$sum" | cut -c1-12)" &&
+dir="/opt/somnus-packages/$(echo "$sum" | cut -c1-12)" && mkdir -p "$dir" && cd "$dir" &&
 for i in $(seq 100); do
   echo "$sum" | sha256sum -c --status 2>/dev/null && break
   curl -fL -C - --connect-timeout 15 --speed-limit 1000 --speed-time 30 -O "$url/$f" || sleep 3
@@ -72,63 +88,71 @@ done &&
 echo "$sum" | sha256sum -c - && tar -xzf "$f" && cd somnus-*/ && ./deploy/install.sh
 ```
 
-ARM 服务器把第一行的 `amd64` 改成 `arm64`。
+**离线安装**
 
-中途会让你给管理员 `admin` 设密码，至少 12 位，要输两遍。直接回车会自动生成一个，只显示这一次，记下来。
-
-安装时如果提示修改 `/etc/monitor-v2/snmp/auth.yml`，不用管，团体字等会儿在网页上填。
-
-**服务器不能上网：** 用电脑打开 [Releases](https://github.com/yikkrrtykj/somnus/releases/latest)，下载 `somnus-linux-amd64.tar.gz`，传到服务器的 `/opt`，再运行：
+在其他电脑上从 [Releases](https://github.com/yikkrrtykj/somnus/releases/latest) 下载 `somnus-linux-amd64.tar.gz`，上传到服务器的 `/opt` 目录，然后执行：
 
 ```bash
-cd /opt && d="$(tar -tzf somnus-linux-amd64.tar.gz | head -1)" && tar -xzf somnus-linux-amd64.tar.gz && chmod 755 "$d" && cd "$d" && ./deploy/install.sh
+cd /opt && f=somnus-linux-amd64.tar.gz && d="$(tar -tzf "$f" | head -1)" &&
+tar -xzf "$f" && chmod 755 "$d" && cd "$d" && ./deploy/install.sh
 ```
 
-首页绿色 Code 按钮和 Releases 里的 Source code 都是源代码，装不了。
+> [!TIP]
+> arm64 服务器请将命令中的 `amd64` 替换为 `arm64`。Releases 中的 Source code 为源代码，不能用于安装。
 
-### 3. 打开网页
+### 3. 设置管理员密码
 
-装完会显示网址，一般是 `http://服务器IP:8088`。点顶上的 **管理**，用 `admin` 登录。
+安装过程中会提示为管理员 `admin` 设置密码，至少 12 位。直接按回车将自动生成密码，该密码仅显示一次，请妥善保存。
 
-同一个网络里谁都能打开看，但看不到 MAC、序列号和任何密码，也改不了东西。网页没有加密，只在现场内网用，不要把 8088 端口开放到公网。
+安装程序提示修改 `/etc/monitor-v2/snmp/auth.yml` 时可忽略，SNMP 团体字在网页中配置。
 
-## 填配置
+### 4. 访问网页
 
-登录后填一个赛事名称，点 **新建赛事**，然后填这五页，不用改服务器上的文件：
+安装完成后，在浏览器中打开 `http://<服务器IP>:8088`，进入 **管理** 页面，使用 `admin` 登录。未登录时可查看监控页面，但不显示 MAC 地址和序列号。
 
-1. **赛事和选手：** 选本场布局，填队名，勾“监控选手”。选手口的端口描述写成 `team 1-1`（1 队 1 号位），座位会自动认出来。
-2. **外网和防火墙：** 填防火墙地址，再给每条线路起名、选防火墙上的接口、填带宽。IP 和网关自己从防火墙读。没填带宽的线路，跑满了不会告警。
-3. **交换机和服务器：** 填 SNMP 团体字，再填核心、舞台和其他交换机的 IP，后两种可以填一段，例如 `10.0.0.31-34`。服务器、业务 VLAN、DHCP 也在这页。
-4. **无线：** 填 UniFi 控制器地址和一个只读账号。没有 UniFi 就空着。
-5. **飞书：** 勾“发到飞书群”，填群机器人的 Webhook，或者启用飞书应用。不勾就不发。
+> [!WARNING]
+> 网页使用 HTTP，传输内容未加密。请仅在现场内网使用，不要将 8088 端口开放到公网，远程访问请使用 VPN。
 
-填完点 **保存并应用** 才生效。飞书页应用后可以发一条测试。
+## 配置
 
-## 投大屏
+首次登录后，填写赛事名称并点击 **新建赛事**，然后依次完成以下五个页面。点击 **保存并应用** 后配置生效。
 
-不用登录，手机也能看。在放大屏的电脑上输入：
+| 页面 | 配置内容 |
+| --- | --- |
+| 赛事和选手 | 选择布局，填写队名，启用选手监控 |
+| 外网和防火墙 | 填写防火墙地址，为每条外网线路选择接口并填写带宽，IP 和网关自动读取；未填写带宽的线路不会触发带宽告警 |
+| 交换机和服务器 | 填写 SNMP 团体字和交换机地址，支持地址段，例如 `10.0.0.31-34`；游戏服务器、业务 VLAN 和 DHCP 也在此页配置 |
+| 无线 | 填写 UniFi 控制器地址和只读账号；未使用 UniFi 时留空 |
+| 飞书 | 启用 **发到飞书群**，填写群机器人 Webhook 或飞书应用信息；应用后可发送测试通知 |
 
-- **赛事：** `服务器IP:8088/event`
-- **基础设施：** `服务器IP:8088/infra`
-- **Ping：** `服务器IP:8088/ping`
+选手座位根据交换机端口描述自动识别，格式为 `team 队伍-座位`，例如 `team 1-1` 表示 1 队 1 号位。
 
-地址最后加 `/en` 直接显示英文，加 `/zh` 显示中文，例如给国外裁判 `服务器IP:8088/event/en`；只影响打开这一页，不改大屏语言设置。
+## 大屏展示
 
-在赛事大屏点座位，看这个座位最近 1 小时延迟和断线记录，点 **返回大屏** 回来；不用登录，手机也能用。
+大屏无需登录，在展示电脑或手机的浏览器中输入地址即可打开：
 
-打开后点右上角 **全屏**。同时开着几场赛事时，地址后面加 `?ws=赛事编号`，例如 `/event?ws=demo`；编号在 **管理 → 更多 → 赛事列表** 里，赛事名后面。
+| 大屏 | 地址 |
+| --- | --- |
+| 赛事 | `http://<服务器IP>:8088/event` |
+| 基础设施 | `http://<服务器IP>:8088/infra` |
+| Ping | `http://<服务器IP>:8088/ping` |
 
-V1 的大屏地址和以前发出去的 6 位数字地址还能用，会自动转过去。
+- **指定语言：** 在地址末尾添加 `/en` 或 `/zh`，例如 `/event/en`，仅对当前页面生效。
+- **指定赛事：** 同时运行多个赛事时，添加 `?ws=<赛事编号>`，例如 `/event?ws=demo`。编号可在 **管理 → 更多 → 赛事列表** 中查看。
+- **全屏显示：** 点击页面右上角的 **全屏**。
+- **座位详情：** 在赛事大屏中点击座位，可查看最近 1 小时的延迟和断线记录。
 
-## 升级和退回
+## 升级
 
-**升级到 Releases 里最新的版本：** 整段粘贴。它会先备份，配置和数据都留着，升级时网页会断一会儿。没升成会自动退回原来的版本，退不回去时会显示接下来要运行的命令。
+升级前会自动备份，现有配置和历史数据均保留。升级期间网页会短暂中断；升级失败时自动恢复到原版本，无法自动恢复时会显示后续处理命令。
+
+**在线升级**
 
 ```bash
 f=somnus-linux-amd64.tar.gz
 url=https://github.com/yikkrrtykj/somnus/releases/latest/download
 sum="$(curl -fsSL --retry 10 --retry-all-errors "$url/SHA256SUMS" | grep " $f\$")" &&
-mkdir -p "/opt/v2-$(echo "$sum" | cut -c1-12)" && cd "/opt/v2-$(echo "$sum" | cut -c1-12)" &&
+dir="/opt/somnus-packages/$(echo "$sum" | cut -c1-12)" && mkdir -p "$dir" && cd "$dir" &&
 for i in $(seq 100); do
   echo "$sum" | sha256sum -c --status 2>/dev/null && break
   curl -fL -C - --connect-timeout 15 --speed-limit 1000 --speed-time 30 -O "$url/$f" || sleep 3
@@ -136,115 +160,140 @@ done &&
 echo "$sum" | sha256sum -c - && tar -xzf "$f" && cd somnus-*/ && ./deploy/upgrade.sh
 ```
 
-**服务器下载慢：** 用电脑下载 `somnus-linux-amd64.tar.gz`，传到服务器的 `/opt`，再运行：
+**离线升级**
+
+将新版 `somnus-linux-amd64.tar.gz` 上传到服务器的 `/opt` 目录，覆盖旧文件，然后执行：
 
 ```bash
-cd /opt && d="$(tar -tzf somnus-linux-amd64.tar.gz | head -1)" && tar -xzf somnus-linux-amd64.tar.gz && chmod 755 "$d" && cd "$d" && ./deploy/upgrade.sh
+cd /opt && f=somnus-linux-amd64.tar.gz && d="$(tar -tzf "$f" | head -1)" &&
+tar -xzf "$f" && chmod 755 "$d" && cd "$d" && ./deploy/upgrade.sh
 ```
 
-**退回上一个版本：**
+输出 `upgrade-done version=<版本号>` 表示升级成功。各版本的变更内容见[更新记录](CHANGELOG.md)。
+
+## 回退
+
+**仅回退程序**
+
+恢复到上一个版本，网页中的配置和监控数据均保留：
 
 ```bash
 /opt/monitor-v2/current/deploy/rollback.sh --level program
 ```
 
-提示 `newer than` 时，说明新版改过数据库，连数据一起退回升级前，升级后改的配置会没有：
+**同时回退数据**
+
+新版本修改过数据库结构时，上述命令会提示 `newer than` 并退出，当前服务不受影响。此时需使用升级时自动创建的备份，将程序和数据库一并恢复到升级前，流量和延迟历史不受影响。2.2.8 回退到 2.2.7 属于这种情况。
 
 ```bash
-/opt/monitor-v2/current/deploy/rollback.sh --level data --with-program --backup "$(ls -d /var/lib/monitor-v2/backups/*Z-* | tail -1)"
+/opt/monitor-v2/current/deploy/rollback.sh --level data --with-program \
+  --backup "$(ls -d /var/lib/monitor-v2/backups/*Z-* | tail -1)"
 ```
 
-它说数据库太新、不能退时，要连数据一起退，见 [安装手册第 8 节](docs/v2/operations/INSTALL.zh-CN.md#8-升级预停机校验与分级回滚)。
+> [!IMPORTANT]
+> 升级后的配置修改和告警记录不会保留，原数据库移至 `/var/lib/monitor-v2/pre-rollback-<时间>/`。回退后飞书通知处于暂停状态，需在 **管理 → 飞书** 中点击 **开始发送** 恢复。
 
-**换回 V1：** 先停 V2，再启动 V1。V2 的配置和数据都留着。
+详细说明见[安装与运维手册第 8 节](docs/v2/operations/INSTALL.zh-CN.md#8-升级预停机校验与分级回滚)。
 
-```bash
-systemctl disable --now monitor-v2 monitor-v2-prometheus monitor-v2-snmp-exporter monitor-v2-blackbox &&
-cd /root/monitor-autoconfig/librenms+grafana && docker compose start
-```
+## 重置管理员密码
 
-**再用 V2：**
-
-```bash
-cd /root/monitor-autoconfig/librenms+grafana && docker compose stop &&
-systemctl enable --now monitor-v2-blackbox monitor-v2-snmp-exporter monitor-v2-prometheus monitor-v2
-```
-
-## 忘记密码
-
-记得密码、只是想换，登录后点右上角的用户名。
-
-忘了就在服务器上运行这段，再输入新密码（至少 12 位，输入时不显示）。`admin` 在所有电脑上都会退出登录。
+已登录时，点击右上角的用户名修改密码。忘记密码时，在服务器上执行以下命令并输入新密码（至少 12 位，输入内容不显示）。重置后，该账号在所有设备上退出登录。
 
 ```bash
 read -rsp '新密码：' pw && echo &&
 printf '%s\n' "$pw" | runuser -u monitor-v2 -- /opt/monitor-v2/current/bin/monitor \
   user-password -config /etc/monitor-v2/config.json -username admin &&
-echo '改好了'; unset pw
+echo '密码已重置'; unset pw
 ```
 
-## 常见问题
+## 故障排查
 
-**安装时提示 `port 8088 is already in use`**
-
-多半是 V1 还在运行，先做 [第 1 步](#1-同一台服务器上有-v1先停掉)，再重新安装。
-
-**下载完一直说校验不对（FAILED）**
-
-下载的文件坏了，删掉再重新安装：
-
-```bash
-rm -f /opt/v2-*/somnus-linux-*.tar.gz
-```
-
-**服务器自己能打开，别的电脑打不开**
-
-系统防火墙没放行 8088。安装结束时如果发现防火墙开着，会显示要运行的命令。Ubuntu 是：
-
-```bash
-ufw allow 8088/tcp
-```
-
-**装完没让我设密码**
-
-再运行一次，会提示创建管理员，已经装好的不变：
-
-```bash
-/opt/monitor-v2/current/deploy/install.sh
-```
-
-**交换机能 Ping 通，但没有名字、流量或连线**
-
-能 Ping 通不等于能读 SNMP。先在交换机上看 `show snmp`，再核对团体字，以及交换机的访问控制有没有允许这台服务器。
-
-**“诊断 → 设备日志”是空的**
-
-先看交换机有没有配 `logging host`。服务器防火墙开着时，还要放行 UDP 514。
-
-**要看 V2 自己的状态和报错**
+### 查看运行状态和日志
 
 ```bash
 systemctl status monitor-v2 --no-pager
 journalctl -u monitor-v2 -n 100 --no-pager
 ```
 
-别的问题写在 [Issues](https://github.com/yikkrrtykj/somnus/issues)。
+### 提示 `port 8088 is already in use`
 
-## 旧版 V1
-
-V1 用 Docker 运行，代码已从这里删除，全部留在标签 [v2.2.5](https://github.com/yikkrrtykj/somnus/tree/v2.2.5/librenms%2Bgrafana)。
-
-还在用 V1 的服务器照常运行，但别再用 `git pull` 更新，会把 V1 的文件删掉。要更新或已经拉过，在 `/root/monitor-autoconfig` 运行：
+8088 端口已被其他程序占用。使用以下命令查看占用端口的程序，停止该程序后重新安装：
 
 ```bash
-git fetch --tags && git checkout v2.2.5
+ss -ltnp 'sport = :8088'
 ```
 
-- [V1 安装、更新和排障](https://github.com/yikkrrtykj/somnus/blob/v2.2.5/docs/INSTALLATION.md)
-- [V1 功能与配置参考](https://github.com/yikkrrtykj/somnus/blob/v2.2.5/docs/REFERENCE.md)
-- [V1 公司服务器发布与验收](https://github.com/yikkrrtykj/somnus/blob/v2.2.5/docs/runbooks/company-deployment.md)
+如需改用其他端口，在安装命令末尾添加 `--listen 0.0.0.0:<端口>`。
 
-## 更多说明
+### 安装包校验失败（`FAILED`）
 
-- [V2 安装与运维手册](docs/v2/operations/INSTALL.zh-CN.md)：安装选项、备份、卸载和排障命令。
-- [开发文档](docs/README.md) 和 [AGENTS.md](AGENTS.md)：改代码时再看。
+安装包下载不完整或已损坏，删除后重新执行安装或升级命令：
+
+```bash
+rm -f /opt/somnus-packages/*/somnus-linux-*.tar.gz
+```
+
+### 其他电脑无法打开网页
+
+服务器防火墙未放行 8088 端口。根据系统使用的防火墙执行对应命令：
+
+```bash
+# Ubuntu（ufw）
+ufw allow 8088/tcp
+
+# firewalld
+firewall-cmd --permanent --add-port=8088/tcp && firewall-cmd --reload
+```
+
+### 安装后未提示设置管理员密码
+
+重新执行安装程序，已安装的内容不受影响：
+
+```bash
+/opt/monitor-v2/current/deploy/install.sh
+```
+
+### 交换机可以 Ping 通，但没有名称、流量或连线
+
+服务器未能通过 SNMP 读取交换机。请在交换机上执行 `show snmp`，核对团体字，并确认访问控制列表已允许服务器地址。
+
+### 设备日志为空
+
+确认交换机已配置 `logging host`，且服务器防火墙已放行 UDP 514 端口。
+
+## 系统组成
+
+程序名、服务名和安装目录均为 `monitor-v2`。
+
+| 服务 | 用途 | 监听地址 |
+| --- | --- | --- |
+| `monitor-v2` | 网页、数据采集、告警和配置管理 | `0.0.0.0:8088`、UDP `514` |
+| `monitor-v2-prometheus` | 监控数据存储，保留 30 天 | `127.0.0.1:19090` |
+| `monitor-v2-blackbox` | 延迟和可用性探测 | `127.0.0.1:19115` |
+| `monitor-v2-snmp-exporter` | SNMP 数据采集 | `127.0.0.1:19116` |
+
+| 目录 | 内容 |
+| --- | --- |
+| `/opt/monitor-v2` | 程序文件，按版本保存 |
+| `/etc/monitor-v2` | 服务配置 |
+| `/var/lib/monitor-v2` | 数据库、监控数据和备份 |
+
+## 开发
+
+后端使用 Go，前端使用 React 和 TypeScript，构建后嵌入同一个可执行文件。构建需要 Go 1.26 和 Node.js 20 或更高版本：
+
+```bash
+(cd web && npm ci && npx vite build)
+go build -o /tmp/monitor ./cmd/monitor
+go test ./...
+```
+
+提交代码前请阅读[工程标准](docs/ENGINEERING.md)和 [Git 工作流](docs/GIT_WORKFLOW.md)。
+
+## 文档
+
+- [安装与运维手册](docs/v2/operations/INSTALL.zh-CN.md)（[English](docs/v2/operations/INSTALL.en-US.md)）：安装选项、配置字段、备份、卸载和排障命令
+- [更新记录](CHANGELOG.md)：各版本新增、改进和修复
+- [开发文档索引](docs/README.md)：架构、工程规范和设计文档
+
+问题和建议请提交到 [Issues](https://github.com/yikkrrtykj/somnus/issues)。
