@@ -1,0 +1,87 @@
+# somnus-probe
+
+单独的 Rust 程序，只做一件事：向指定的地址发 Ping、连 TCP 端口、请求网页，如实报告结果。2.2.9 起取代 Blackbox Exporter 和 Somnus 进程自己发的 Ping。
+
+本文是它和 Somnus 之间的约定。改任何一边都先看这里；两边的测试读同一组样例 [`fixtures/v2/probe`](../fixtures/v2/probe)，格式对不上时检查不通过。
+
+## 各管什么
+
+| somnus-probe | Somnus（Go） |
+| --- | --- |
+| 发包、收包、计时，每个包的发送时刻随机错开 | 决定 Ping 谁、多久一次 |
+| 算往返时间、最近 10 秒丢包 | 名称、设备身份、赛事、历史 |
+| TCP 端口能否连上，网页是否应答 | 在线、掉线、变慢的判断，告警，页面 |
+| | 域名解析：给过来的都是 IPv4 地址 |
+
+它不读配置、不写文件、不记历史，也不知道设备名称。重启后从零开始，由 Somnus 在 1 秒内重新给出地址。
+
+## 运行
+
+`somnus-probe --listen 127.0.0.1:19115`，只接受回环地址；`--version` 显示版本。服务 `monitor-v2-probe` 只有 `CAP_NET_RAW` 一项权限，退出后 1 秒内自动启动，次数不限。
+
+它停了，Somnus 照常运行：Prometheus 抓取失败，延迟和丢包显示无数据，不算设备掉线，不发告警。
+
+## 接口
+
+均为回环上的 HTTP/1.1。
+
+### `GET /probe`：问一次
+
+Prometheus 按各 job 的间隔来问，一问一答，历史和告警只看这里。
+
+| 参数 | 取值 |
+| --- | --- |
+| `module` | `icmp`、`tcp_connect`、`http_answer` |
+| `target` | `10.0.0.1`；`10.0.0.1:443`；`http://10.0.0.1:80/路径` 或 `https://…` |
+| `hostname` | 网页检测可选：请求用的域名（Host 和 TLS 名称） |
+
+回答是 Prometheus 文本格式（[Ping 样例](../fixtures/v2/probe/probe-icmp.txt)、[网页样例](../fixtures/v2/probe/probe-http.txt)）：
+
+| 指标 | 含义 |
+| --- | --- |
+| `probe_success` | 1 应答，0 没有应答 |
+| `probe_duration_seconds` | 用时 |
+| `probe_icmp_duration_seconds{phase="rtt"}` | Ping 往返时间，没有应答为 0 |
+| `probe_http_status_code` | 网页状态码，没有为 0 |
+
+- 时限：Ping 1 秒，TCP 和网页 5 秒；请求头 `X-Prometheus-Scrape-Timeout-Seconds` 减 0.5 秒更短时用它。
+- 网页：200、201、202、203、204、206、300 到 304、307、308、401、403 算应答；不跟随跳转，不判断证书，读完正文才算。
+- 参数不对返回 400，同时进行的 TCP 和网页检测超过 256 个返回 503；两种都不是“没有应答”。
+
+### `POST /v1/pings`：密集 Ping，只用来算丢包
+
+Somnus 每秒发一次完整列表，每行 `地址 间隔毫秒`（100 到 10000），[样例](../fixtures/v2/probe/pings-request.txt)。有一行不对就整个拒绝（400）。30 秒没再收到列表就停止发送。
+
+回答每个地址一行，用空格分开，[样例](../fixtures/v2/probe/pings-response.txt)：
+
+| 字段 | 含义 |
+| --- | --- |
+| 地址 | IPv4 |
+| 覆盖秒数 | 从列入起累计，有结果的时间 |
+| 丢失秒数 | 其中丢包的部分 |
+| 最近 10 秒丢包 | 0 到 1；结果少于 5 个为 `-` |
+| 干净 | 最近 30 秒没有丢包为 1，否则 0 |
+
+以后只能在行尾加字段，旧的一边忽略不认识的字段。连续 10 个没有应答的地址降为每秒 1 个，应答后立即恢复。
+
+### `GET /-/healthy`、`GET /metrics`
+
+前者返回 200 表示能用（ICMP 套接字打不开时程序直接退出）；后者是它自己的计数。
+
+## 计时
+
+- 往返时间从内核记下的收包时刻算，服务器忙时也不会偏大。
+- 每个包比整点晚 0 到 50 毫秒，随机、均匀，平均频率不变。有些交换机约每 10 毫秒才回一次 Ping，固定间隔会和它慢慢错位，曲线几分钟内从 1 毫秒涨到 10 毫秒再回落，设备其实没有变化。
+
+## 和 Blackbox 0.25.0 的差别
+
+用 77 种情况逐项对比（状态码、TLS 版本和加密方式、证书、不完整的回答、TCP、Ping），以下 3 种 Blackbox 算应答，这里算没有应答：只支持 3DES 加密的网站、只支持 P-521 曲线的网站、只支持 HTTP/2 的网站。
+
+## 开发
+
+```bash
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+cargo deny check
+```
+
+编译器版本固定在 `rust-toolchain.toml`，库固定在 `Cargo.lock`。安装包里的程序由 `tools/v2/build-probe.sh` 编译（amd64、arm64，静态）。真实程序和 Prometheus、Go 一起的测试：`tools/v2/probe_isolated.sh`。

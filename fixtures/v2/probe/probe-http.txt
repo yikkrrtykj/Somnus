@@ -1,0 +1,6 @@
+# TYPE probe_success gauge
+probe_success 0
+# TYPE probe_duration_seconds gauge
+probe_duration_seconds 0.025
+# TYPE probe_http_status_code gauge
+probe_http_status_code 502
