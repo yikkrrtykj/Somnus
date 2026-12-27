@@ -69,17 +69,24 @@ async function site(page: Page, validS: number) {
         l[k] = { bps: median(now) * f, sample_at: at(now), validity: "valid", points: Array.from({ length: 31 }, (_, i) => ({ t: at(Math.floor(now / 30) * 30 - 900 + i * 30), bps: (10 + (i % 5)) * f })) };
     return now;
   };
-  await page.route("**/api/v2/workspaces/demo/live*", async (route) => {
-    const r = await route.fetch();
-    const j = (await r.json()) as Any;
-    change(j.data.domains);
-    await route.fulfill({ response: r, json: j });
-  });
+  // Every answer within a beat is the same snapshot, as the server's are: the
+  // demo server probes the other switches meanwhile.
+  let last: { beat: number; answer: Promise<Any> } | undefined;
+  const snapshot = () => {
+    if (last?.beat !== beat())
+      last = {
+        beat: beat(),
+        answer: page.request.get("/api/v2/workspaces/demo/live").then(async (r) => {
+          const j = (await r.json()) as Any;
+          return { j, now: change(j.data.domains) };
+        }),
+      };
+    return last.answer;
+  };
+  await page.route("**/api/v2/workspaces/demo/live*", async (route) => route.fulfill({ json: (await snapshot()).j }));
   // No stream: the page asks, and gets what is new.
   await page.route("**/api/v2/workspaces/demo/stream*", async (route) => {
-    const r = await page.request.get("/api/v2/workspaces/demo/live");
-    const j = (await r.json()) as Any;
-    const now = change(j.data.domains);
+    const { j, now } = await snapshot();
     const events = ["ping", "infra"].map((domain) => `event: domain\ndata: ${JSON.stringify({ domain, seq: now, state: { ...j.data.domains[domain], version: now } })}\n\n`).join("");
     await route.fulfill({ headers: { "Content-Type": "text/event-stream" }, body: `retry: 400\n\n${events}` });
   });
