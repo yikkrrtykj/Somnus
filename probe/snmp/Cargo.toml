@@ -1,0 +1,12 @@
+[package]
+name = "somnus-snmp"
+version = "0.0.0" # the release's number is given by the build (SOMNUS_VERSION)
+edition = "2024"
+publish = false
+description = "Reads the ports, CPU, memory and uptime of switches and firewalls by SNMP for Prometheus."
+
+[dependencies]
+httparse = "1.10"
+
+[lints]
+workspace = true

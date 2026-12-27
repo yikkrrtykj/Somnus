@@ -12,6 +12,7 @@
 #   bin/prometheus          pinned Standalone Prometheus (unless --no-components)
 #   bin/promtool            pinned Standalone promtool (unless --no-components)
 #   bin/somnus-probe        static, from probe/ (unless --no-components)
+#   bin/somnus-snmp         static, from probe/snmp (unless --no-components)
 #   bin/snmp_exporter       pinned Standalone SNMP Exporter (unless --no-components)
 #   bin/iperf3              static iperf3 built from pinned source (unless --no-components)
 #   deploy/                 install, upgrade, rollback, uninstall, scrape profile, systemd units,
@@ -163,7 +164,7 @@ bundle_components() {
     "${pkg}/deploy/standalone/snmp-upstream.yml"
   rm -rf -- "$work"
   "${ROOT}/tools/v2/build-iperf3.sh" --arch "$arch" --out "${pkg}/bin/iperf3" --cache "$COMPONENTS_CACHE"
-  "${ROOT}/tools/v2/build-probe.sh" --arch "$arch" --out "${pkg}/bin/somnus-probe" --version "$VERSION" --cache "$COMPONENTS_CACHE"
+  "${ROOT}/tools/v2/build-probe.sh" --arch "$arch" --out "${pkg}/bin" --version "$VERSION" --cache "$COMPONENTS_CACHE"
 }
 
 write_release_metadata() {
@@ -210,6 +211,7 @@ write_release_metadata() {
       printf 'iperf3_toolchain=zig-%s (%s)\n' "$ZIG_VERSION" "$ZIG_SHA256"
       printf 'somnus_probe_toolchain=rust-%s, zig-%s\n' "$RUST_VERSION" "$ZIG_VERSION"
       printf 'somnus_probe_binary_sha256=%s\n' "$(sha256sum "${pkg}/bin/somnus-probe" | cut -d' ' -f1)"
+      printf 'somnus_snmp_binary_sha256=%s\n' "$(sha256sum "${pkg}/bin/somnus-snmp" | cut -d' ' -f1)"
       printf 'iperf3_binary_sha256=%s\n' "$(sha256sum "${pkg}/bin/iperf3" | cut -d' ' -f1)"
     else
       printf 'bundled_components=false\n'

@@ -35,7 +35,7 @@ pub enum Parsed {
     Whole(Request, usize),
 }
 
-fn unescape(s: &str) -> Option<String> {
+pub fn unescape(s: &str) -> Option<String> {
     let mut out = Vec::with_capacity(s.len());
     let mut b = s.bytes();
     while let Some(c) = b.next() {
@@ -117,6 +117,8 @@ pub fn respond(out: &mut Vec<u8>, status: u16, body: &str, close: bool) {
         405 => "Method Not Allowed",
         411 => "Length Required",
         413 => "Content Too Large",
+        500 => "Internal Server Error",
+        503 => "Service Unavailable",
         431 => "Request Header Fields Too Large",
         _ => "Error",
     };

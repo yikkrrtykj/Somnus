@@ -19,7 +19,18 @@ codegen-units = 1
 panic = "abort" # the service manager starts it again
 strip = true
 
-[lints.clippy]
+# somnus-snmp (snmp/): what one device says must not end the reads of all.
+[profile.snmp]
+inherits = "release"
+panic = "unwind"
+
+[workspace]
+members = ["snmp"]
+
+[lints]
+workspace = true
+
+[workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
 cast_possible_truncation = "allow"
 cast_possible_wrap = "allow"

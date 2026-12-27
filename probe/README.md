@@ -83,8 +83,8 @@ Somnus 每秒发一次完整列表，每行 `地址 间隔毫秒`（100 到 1000
 ## 开发
 
 ```bash
-cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
-cargo deny check
+cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+cargo deny --workspace check
 ```
 
-编译器版本固定在 `rust-toolchain.toml`，库固定在 `Cargo.lock`。安装包里的程序由 `tools/v2/build-probe.sh` 编译（amd64、arm64，静态）。真实程序和 Prometheus、Go 一起的测试：`tools/v2/probe_isolated.sh`。
+同一目录下的 [somnus-snmp](snmp/README.md) 是另一个独立程序，读 SNMP。编译器版本固定在 `rust-toolchain.toml`，库固定在 `Cargo.lock`。安装包里的程序由 `tools/v2/build-probe.sh` 编译（amd64、arm64，静态）。真实程序和 Prometheus、Go 一起的测试：`tools/v2/probe_isolated.sh`。
