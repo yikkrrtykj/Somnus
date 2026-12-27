@@ -313,11 +313,14 @@ const haEvery = 60 * time.Second
 
 func (x *incidents) changeovers(ctx context.Context, ws string, from, to time.Time) ([]incident.Entry, error) {
 	roles, err := x.roles(ctx, ws, from, to)
-	return incident.Changeovers(roles, haStep(from, to)), err
+	return incident.Changeovers(roles, max(haEvery, haStep(from, to))), err
 }
 
+// haStep is finer than the reads: looked at once a minute as well, a
+// changeover would be told up to two minutes late, and at another time with
+// every period that is asked for.
 func haStep(from, to time.Time) time.Duration {
-	return max(haEvery, to.Sub(from)/5000).Truncate(time.Second)
+	return max(haEvery/4, to.Sub(from)/5000).Truncate(time.Second)
 }
 
 // roles are the reads of the roles of the firewall units.

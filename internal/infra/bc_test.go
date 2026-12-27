@@ -340,6 +340,14 @@ func TestVLANSaysThatItsSwitchIsOffline(t *testing.T) {
 			t.Errorf("%s: %q %s, want %q", c.name, got.Reason, got.TrafficValidity, c.want)
 		}
 	}
+	for reason, want := range map[string]string{
+		"counter_break": ReasonCoreOffline, "counter_break_in_window": ReasonCoreOffline, "invalid_sample": "invalid_sample",
+	} {
+		it := []BCItem{{Target: sw, Reason: reason}}
+		if markOffline(it, []GatewayResult{{GatewayTarget: GatewayTarget{Kind: "core", Address: sw}, Reachability: Down}}); it[0].Reason != want {
+			t.Errorf("%s: %q", reason, it[0].Reason)
+		}
+	}
 	// One address as the core and as another switch: it is the core.
 	for _, kinds := range [][]string{{"core", "stage"}, {"stage", "core"}} {
 		it := []BCItem{{Target: sw, Reason: "no_samples"}}

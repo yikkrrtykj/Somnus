@@ -10,7 +10,7 @@ import { useHistory, windowOf } from "@/live/history";
 import { dash } from "@/live/infra";
 import { teamName } from "@/live/layouts";
 import { deviceHref, portHref, shortNames, shortPort, usePortSeries } from "@/live/ports";
-import { AROUND, useSeatReplay, type Bad, type Finding, type Hop, type PingFigures, type PortFigures, type ReplayPort, type SeatDevice, type SeatReplay } from "@/live/seatReplay";
+import { AROUND, counted, useSeatReplay, type Bad, type Finding, type Hop, type PingFigures, type PortFigures, type ReplayPort, type SeatDevice, type SeatReplay } from "@/live/seatReplay";
 import { logTone } from "@/live/syslog";
 import { Chart } from "../Chart";
 import { fmtBps, fmtMs, fmtStampDateTime, fmtTime, localInput } from "../format";
@@ -374,12 +374,13 @@ function PingCourse({ ws, hop, at, window }: { ws?: string; hop: Hop; at: number
   const key = hop.ping?.key ?? "";
   const hist = useHistory(ws, key ? [key] : [], window[0], window[1], false);
   const mark = useMemo(() => moment(at), [at]);
+  const course = useMemo(() => counted(hist.data?.series[0], hop.ping?.off), [hist.data, hop.ping?.off]);
   return (
     <Panel title={<>{name(hop)} <span className="text-xs font-normal text-slate-400">{t("replay.pingCourse")}</span></>} testId="replay-course">
       <ErrorText error={hist.error} />
       {!key ? (
         <p className="text-sm text-slate-400" data-testid="replay-course-private">{t("replay.logsPrivate")}</p>
-      ) : hist.data ? <PingChart testId="replay-chart" height={220} yFloor={hop.kind === "player" ? 50 : 10} hist={hist.data.series[0]} window={windowOf(hist.data)} moment={mark} /> : hist.isLoading ? <DataState status="loading" testId="replay-course-state" /> : null}
+      ) : hist.data ? <PingChart testId="replay-chart" height={220} yFloor={hop.kind === "player" ? 50 : 10} hist={course} window={windowOf(hist.data)} moment={mark} /> : hist.isLoading ? <DataState status="loading" testId="replay-course-state" /> : null}
     </Panel>
   );
 }

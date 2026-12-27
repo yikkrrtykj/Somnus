@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import type { HistorySeries } from "./history";
 import type { TimelineEntry } from "./incidents";
 import type { SyslogMessage } from "./syslog";
 
@@ -35,6 +36,8 @@ export interface ReplayPing {
   periods: Periods<PingFigures>;
   bad_rtt: [Bad, Bad, Bad];
   bad_loss: [Bad, Bad, Bad];
+  // When the device was not there: these pings do not count.
+  off?: { from: string; to: string }[];
 }
 
 export interface ReplayPort {
@@ -125,6 +128,15 @@ export function useSeatReplay(ws: string | undefined, team: number, seat: number
     refetchInterval: (q) => (q.state.data && Date.parse(q.state.data.to) < Date.parse(q.state.data.at) + AROUND * 1000 ? 15_000 : false),
     queryFn: ({ signal }) => api<SeatReplay>("GET", `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/seat-replay?team=${team}&seat=${seat}&at=${iso(at)}`, undefined, signal),
   });
+}
+
+// counted is the course without the pings that do not count: a device that is
+// unplugged has no loss.
+export function counted(s: HistorySeries | undefined, off: ReplayPing["off"]): HistorySeries | undefined {
+  if (!s || !off?.length) return s;
+  const spans = off.map((o) => [Date.parse(o.from), Date.parse(o.to)] as const);
+  const gone = (at: string) => spans.some(([a, b]) => Date.parse(at) >= a && Date.parse(at) <= b);
+  return { ...s, segments: s.segments.map((g) => ({ ...g, points: g.points?.map((p) => (gone(p.at) ? { ...p, valid: false } : p)) })) };
 }
 
 export const replayHref = (team: number, seat: number, at?: number) => `#/diag?tool=replay&team=${team}&seat=${seat}${at ? `&at=${Math.floor(at)}` : ""}`;

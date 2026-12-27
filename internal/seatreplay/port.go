@@ -125,18 +125,7 @@ func PortOf(p Port, role Role, w Window, s PortSeries, down []Span, known bool) 
 			}
 		}
 	} else {
-		down = nil
-		for k, r := range s.Status {
-			if r.V == 1 || w.told(r.At) < 0 {
-				continue
-			}
-			from := r.At.Add(-lag)
-			if n := len(down); n > 0 && k > 0 && s.Status[k-1].V != 1 {
-				down[n-1].To = r.At
-			} else {
-				down = append(down, Span{from, r.At})
-			}
-		}
+		down = DownRead(w, s.Status)
 	}
 	for _, r := range s.Speed { // a port that is down may name any speed
 		off := slices.ContainsFunc(s.Status, func(o Reading) bool { return o.At.Equal(r.At) && o.V != 1 })
@@ -201,6 +190,23 @@ func PortOf(p Port, role Role, w Window, s PortSeries, down []Span, known bool) 
 		add(Speed, Degraded, Span{w.From, w.To}, *p.SpeedMbps)
 	}
 	return p, list
+}
+
+// DownRead are the times the port was down by the readings of its status, for
+// a switch that sends no logs: half a minute is all they tell.
+func DownRead(w Window, status []Reading) []Span {
+	var out []Span
+	for k, r := range status {
+		if r.V == 1 || w.told(r.At) < 0 {
+			continue
+		}
+		if n := len(out); n > 0 && k > 0 && status[k-1].V != 1 {
+			out[n-1].To = r.At
+		} else {
+			out = append(out, Span{r.At.Add(-lag), r.At})
+		}
+	}
+	return out
 }
 
 // Change is the state a port took: up, or anything else.

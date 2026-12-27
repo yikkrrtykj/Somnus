@@ -115,6 +115,15 @@ type Ping struct {
 	Periods [3]*Figures `json:"periods"`
 	BadRTT  [3]string   `json:"bad_rtt"`
 	BadLoss [3]string   `json:"bad_loss"`
+	// Off are the pings that do not count, from the first to the last of each
+	// run: the device was not there. Its curve leaves them out as well.
+	Off []Off `json:"off,omitempty"`
+}
+
+// Off is a time a device was not on its seat or its port was down.
+type Off struct {
+	From string `json:"from"`
+	To   string `json:"to"`
 }
 
 // Figures sum up the pings of a period.

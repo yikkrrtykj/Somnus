@@ -332,6 +332,7 @@ const (
 // setting or a failed request keeps its own.
 var awaitsSwitch = map[string]bool{
 	"no_samples": true, "no_recent_sample": true, "sample_too_old": true, ReasonNextRead: true, "single_sample": true,
+	"counter_break": true, "counter_break_in_window": true,
 	"current_segment_pending": true, "interface_not_active": true,
 	"binding_" + BindingUnbound: true, "binding_" + BindingChanged: true, "binding_not_current": true,
 }

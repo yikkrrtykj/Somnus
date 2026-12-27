@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { flatten, type HistorySeries } from "../src/live/history";
+import { counted } from "../src/live/seatReplay";
 import { STATIC_SEATS } from "./monitor";
 import { mockReplay, replay, T0 } from "./replay-mocks";
 import { PASSWORD } from "./server";
@@ -43,6 +45,14 @@ test("a seat is looked back at: what was wrong, the way out, the phone that was 
   await page.getByTestId("replay-earlier").click();
   await expect.poll(() => Date.parse(new URLSearchParams(asked[2]).get("at") ?? "") / 1000).toBe(T0 + 1010);
   await ctx.close();
+});
+
+test("the curve has no loss while the phone is unplugged", () => {
+  const point = (s: number, ok: boolean) => ({ at: new Date((T0 + s) * 1000).toISOString(), ok, valid: true, rtt_ms: ok ? 4 : null });
+  const hist = { segments: [{ mode: "raw", points: [point(0, true), point(2, false), point(4, false), point(6, false), point(8, true)] }] } as unknown as HistorySeries;
+  const off = [{ from: point(4, false).at, to: point(6, false).at }];
+  expect(flatten(counted(hist, off)).loss).toEqual([0, 1, null, null, 0]);
+  expect(counted(hist, undefined)).toBe(hist);
 });
 
 test("on a phone nothing lies over the page, and what is unknown is said", async ({ browser }) => {

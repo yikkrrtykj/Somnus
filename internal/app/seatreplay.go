@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/netip"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/incident"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/seatreplay"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/syslog"
@@ -113,7 +115,7 @@ func (x *seatRead) read(ctx context.Context, key players.SeatKey) error {
 	up := map[string][]seatreplay.Port{}
 	var wg sync.WaitGroup
 	var pings, ports []seatreplay.Finding
-	wg.Go(func() { pings = x.pings(ctx, stay, there, changes) })
+	wg.Go(func() { pings = x.pings(ctx, stay, there, access, changes) })
 	wg.Go(func() { ports = x.ports(ctx, access, changes, cables, up) })
 	rates := map[string]*seatreplay.Rate{}
 	wg.Go(func() { rates = x.rates(ctx) })
@@ -392,7 +394,7 @@ func (x *seatRead) probeKey(h seatreplay.Hop, s *infra.Snapshot) string {
 	return ""
 }
 
-func (x *seatRead) pings(ctx context.Context, stay players.SeatStay, there bool, changes []seatreplay.Change) []seatreplay.Finding {
+func (x *seatRead) pings(ctx context.Context, stay players.SeatStay, there bool, access *seatreplay.Port, changes []seatreplay.Change) []seatreplay.Finding {
 	var out []seatreplay.Finding
 	s := x.snapshot()
 	cfg := struct {
@@ -430,16 +432,25 @@ func (x *seatRead) pings(ctx context.Context, stay players.SeatStay, there bool,
 			continue
 		}
 		limits := seatreplay.LossLimits(cfg.rtt, 0, cfg.loss)
+		var off []seatreplay.Off
 		if h.Kind == seatreplay.HopPlayer {
 			limits = seatreplay.LossLimits(players.LatencyWarnMs, players.LatencyBadMs, cfg.loss)
 			down := seatreplay.DownOf(changes, x.w.From, x.w.To)
-			points = seatreplay.Trim(seatreplay.Present(points, stay.From, stay.To, down), there && stay.From.After(x.w.From), there && !stay.To.IsZero() && stay.To.Before(x.w.To))
+			all := points
+			points = seatreplay.Present(points, stay.From, stay.To, down)
+			if access != nil && len(changes) == 0 { // the switch sends no logs
+				s, _ := x.portSeries(ctx, *access) // what fails is told by ports
+				points = seatreplay.Plugged(points, seatreplay.DownRead(x.w, s.Status))
+			}
+			points = seatreplay.Trim(points, there && stay.From.After(x.w.From), there && !stay.To.IsZero() && stay.To.Before(x.w.To))
+			off = seatreplay.Left(all, points)
 		}
 		if len(points) == 0 {
 			h.Reason = seatreplay.NoData
 			continue
 		}
 		p, found := seatreplay.PingOf(h.ID, x.w, points, infra.JobInterval(job, cfg.every), limits)
+		p.Off = off
 		if p.Key = key; !x.by.Can(auth.ActionIdentityValuesRead, x.ws) {
 			// The key of a device that left opens nothing for a visitor.
 			if v, ok := x.app.Ping.Get(x.ws); ok {
@@ -454,18 +465,24 @@ func (x *seatRead) pings(ctx context.Context, stay players.SeatStay, there bool,
 	return out
 }
 
-// probesOf are the stored pings of a target around the window. The reads of
-// everybody share a few places: a full house is asked again shortly.
-func (x *seatRead) probesOf(ctx context.Context, key string) ([]seatreplay.Probe, error) {
-	raw, err := x.history(ctx, x.ws, key, x.w.From, x.w.To)
-	for n := 0; n < 5 && apperr.Is(err, apperr.CodeRateLimited); n++ {
+// again reads something once more shortly after it was refused because too
+// many were reading: the reads of everybody share a few places.
+func again[T any](ctx context.Context, full apperr.Code, read func() (T, error)) (T, error) {
+	v, err := read()
+	for n := 0; n < 5 && apperr.Is(err, full); n++ {
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return v, ctx.Err()
 		case <-time.After(200 * time.Millisecond):
 		}
-		raw, err = x.history(ctx, x.ws, key, x.w.From, x.w.To)
+		v, err = read()
 	}
+	return v, err
+}
+
+// probesOf are the stored pings of a target around the window.
+func (x *seatRead) probesOf(ctx context.Context, key string) ([]seatreplay.Probe, error) {
+	raw, err := again(ctx, apperr.CodeRateLimited, func() ([]ping.RawPoint, error) { return x.history(ctx, x.ws, key, x.w.From, x.w.To) })
 	var out []seatreplay.Probe
 	for _, p := range raw {
 		if at, perr := timefmt.Parse(p.At); perr == nil && p.Valid {
@@ -527,12 +544,23 @@ func (x *seatRead) portSeries(ctx context.Context, p seatreplay.Port) (s seatrep
 	if x.app.Metrics == nil || p.PortID == "" {
 		return s, apperr.New(apperr.CodeUnavailable, "metrics are not enabled")
 	}
-	res, err := x.app.Metrics.Query(ctx, x.by, x.ws, prom.Request{Template: "switch_port_history", DeviceID: p.DeviceID, PortID: p.PortID,
-		Start: x.w.From, End: x.w.ReadUntil(x.now), Step: 30 * time.Second})
+	res, err := again(ctx, apperr.CodeUnavailable, func() (*prom.Result, error) {
+		return x.app.Metrics.Query(ctx, x.by, x.ws, prom.Request{Template: "switch_port_history", DeviceID: p.DeviceID, PortID: p.PortID,
+			Start: x.w.From, End: x.w.ReadUntil(x.now), Step: 30 * time.Second})
+	})
 	if err != nil {
 		return s, err
 	}
-	return seriesOf(res), nil
+	return seriesOf(res), failed(res)
+}
+
+// failed is what of res could not be read: such an answer is no error, and
+// what is missing of it must not pass for nothing recorded.
+func failed(res *prom.Result) error {
+	if res.Status != "error" && res.Status != "partial" {
+		return nil
+	}
+	return errors.New(strings.Join(res.Errors, "; "))
 }
 
 func seriesOf(res *prom.Result) (s seatreplay.PortSeries) {
@@ -570,7 +598,9 @@ func (x *seatRead) rates(ctx context.Context) map[string]*seatreplay.Rate {
 		}
 	}
 	for some := range slices.Chunk(slices.Sorted(maps.Keys(id)), infra.WANHistoryMaxLines) {
-		raw, err := x.app.Infra.WANHistory(ctx, x.ws, infra.WANHistoryRequest{LineIDs: some, Start: x.w.From, End: x.w.ReadUntil(x.now)}, true)
+		raw, err := again(ctx, apperr.CodeRateLimited, func() (json.RawMessage, error) {
+			return x.app.Infra.WANHistory(ctx, x.ws, infra.WANHistoryRequest{LineIDs: some, Start: x.w.From, End: x.w.ReadUntil(x.now)}, true)
+		})
 		var res infra.WANHistoryResult
 		if err == nil {
 			err = json.Unmarshal(raw, &res)
@@ -580,6 +610,9 @@ func (x *seatRead) rates(ctx context.Context) map[string]*seatreplay.Rate {
 			continue
 		}
 		for _, l := range res.Lines {
+			if l.Error != "" {
+				x.miss("lines", errors.New(l.Error))
+			}
 			var in, sent []seatreplay.Reading
 			for _, p := range l.Points {
 				at, err := timefmt.Parse(p.T)

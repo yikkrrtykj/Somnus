@@ -13040,6 +13040,26 @@
                 "critical"
               ]
             }
+          },
+          "off": {
+            "type": "array",
+            "description": "When the device was not on its seat: these pings do not count.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "from",
+                "to"
+              ],
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       },

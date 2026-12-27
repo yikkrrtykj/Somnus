@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/incident"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
@@ -156,5 +157,32 @@ func TestSeriesOf(t *testing.T) {
 		if len(list) != 2 || !list[0].At.Equal(at) || list[1].V != list[0].V+30 {
 			t.Errorf("%s: %+v", name, list)
 		}
+	}
+}
+
+// An answer that is only partly there says so.
+func TestFailedPortHistory(t *testing.T) {
+	for status, want := range map[string]bool{"ok": false, "no_data": false, "partial": true, "error": true} {
+		if err := failed(&prom.Result{Status: status, Errors: []string{"in: timeout"}}); (err != nil) != want {
+			t.Errorf("%s: %v", status, err)
+		}
+	}
+}
+
+// Who is refused because too many read asks again, for a while.
+func TestAgain(t *testing.T) {
+	full, n := apperr.New(apperr.CodeRateLimited, "full"), 0
+	v, err := again(context.Background(), apperr.CodeRateLimited, func() (int, error) {
+		if n++; n < 3 {
+			return 0, full
+		}
+		return n, nil
+	})
+	if v != 3 || err != nil {
+		t.Errorf("%d %v", v, err)
+	}
+	n = 0
+	if _, err = again(context.Background(), apperr.CodeUnavailable, func() (int, error) { n++; return 0, full }); n != 1 || err == nil {
+		t.Errorf("%d %v", n, err)
 	}
 }

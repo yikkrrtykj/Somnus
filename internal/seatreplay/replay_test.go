@@ -3,6 +3,7 @@ package seatreplay
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -70,6 +71,15 @@ func TestPingOf(t *testing.T) {
 			}
 			return 4
 		}, "lost critical -16..-8 8", 4.0 / 30},
+		{"partly lost right before and after it", func(s int) float64 {
+			switch {
+			case s >= -14 && s < -6:
+				return -1
+			case s == -16 || s == -6:
+				return -1.6
+			}
+			return 4
+		}, "lost critical -16..-8 8", 5.2 / 30},
 		{"loses here and there", func(s int) float64 {
 			if s >= -20 && s <= 20 && s%4 == 0 {
 				return -1.4
@@ -146,6 +156,71 @@ func TestPresent(t *testing.T) {
 	}
 	if got := Trim(pinged(0, 10, func(int) float64 { return -1 }), true, false); got != nil {
 		t.Errorf("%v", got)
+	}
+}
+
+// The same phone goes in again before the next round: until it has its address
+// back nothing is lost, but one that stays silent is told.
+func TestPluggedInAgain(t *testing.T) {
+	for _, c := range []struct {
+		back int
+		want string
+	}{{66, ""}, {300, "lost critical 90..200 110"}} {
+		list := pinged(-300, 300, func(s int) float64 {
+			if s >= 20 && s < c.back && s <= 200 {
+				return -1
+			}
+			return 4
+		})
+		got := Present(list, time.Time{}, time.Time{}, []Span{{sec(20), sec(60)}})
+		if _, found := PingOf("player", window(), got, 2*time.Second, LossLimits(40, 80, 5)); told(found) != c.want {
+			t.Errorf("back after %d: %q", c.back, told(found))
+		}
+	}
+}
+
+// What does not count is left out of the curve too, and only that.
+func TestLeft(t *testing.T) {
+	list := pinged(-10, 10, always(4))
+	kept := Present(list, sec(-6), time.Time{}, []Span{{sec(2), sec(5)}})
+	got := Left(list, kept)
+	at := func(a, b int) Off { return Off{timefmt.Format(sec(a)), timefmt.Format(sec(b))} }
+	if want := []Off{at(-10, -8), at(2, 4)}; !slices.Equal(got, want) {
+		t.Errorf("%v, want %v", got, want)
+	}
+	if got := Left(list, list); got != nil {
+		t.Errorf("%v", got)
+	}
+	if got := Left(list, nil); !slices.Equal(got, []Off{at(-10, 10)}) {
+		t.Errorf("%v", got)
+	}
+}
+
+// A switch that sends no logs: the port is read every half minute, and that
+// the phone is gone is no loss either.
+func TestPlugged(t *testing.T) {
+	list := pinged(-300, 300, func(s int) float64 {
+		if s >= 40 && s <= 130 || s >= -200 && s <= -180 {
+			return -1
+		}
+		return 4
+	})
+	status := readings(-300, 330, func(s int) float64 {
+		if s >= 60 && s <= 120 {
+			return 2
+		}
+		return 1
+	})
+	down := DownRead(window(), status)
+	if len(down) != 1 || !down[0].From.Equal(sec(30)) || !down[0].To.Equal(sec(120)) {
+		t.Fatalf("%v", down)
+	}
+	_, found := PingOf("player", window(), Plugged(list, down), 2*time.Second, LossLimits(40, 80, 5))
+	if len(found) != 1 || found[0].Kind != Lost || *found[0].Value > 25 {
+		t.Errorf("only what was lost with the port up is told: %s", told(found))
+	}
+	if got := Plugged(list, nil); len(got) != len(list) {
+		t.Errorf("%d of %d", len(got), len(list))
 	}
 }
 

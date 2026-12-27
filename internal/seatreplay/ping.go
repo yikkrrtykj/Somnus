@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"slices"
 	"time"
+
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
 // Probe is one ping, or the pings since the one before.
@@ -65,16 +67,48 @@ func (l Limits) lost(share *float64) string {
 	return Fine
 }
 
-// Present are the probes while the device was on the seat with its port up.
-// What was lost before its first answer and after its last is it coming and
-// going: the binding of a seat ends minutes after the cable was pulled.
+// settle is how long a device may take to have an address again after its
+// cable went in: only what it does not answer after that is a loss.
+const settle = 30 * time.Second
+
+// Present are the probes while the device was on the seat with its port up
+// and had answered since. What was lost before its first answer and after its
+// last is it coming and going: the binding of a seat ends minutes after the
+// cable was pulled.
 func Present(probes []Probe, came, left time.Time, down []Span) []Probe {
 	var out []Probe
 	for _, p := range probes {
 		if p.At.Before(came) || !left.IsZero() && p.At.After(left) || inside(down, p.At) {
 			continue
 		}
+		if p.loss() > 0 && slices.ContainsFunc(down, func(d Span) bool {
+			return p.At.After(d.To) && p.At.Sub(d.To) <= settle && (len(out) == 0 || out[len(out)-1].At.Before(d.To))
+		}) {
+			continue
+		}
 		out = append(out, p)
+	}
+	return out
+}
+
+// Plugged leaves out the probes nobody answered while the port was read to be
+// down (DownRead), and those right before and after: the device was unplugged
+// somewhere between two readings.
+func Plugged(probes []Probe, down []Span) []Probe {
+	var out []Probe
+	for i := 0; i < len(probes); {
+		k := i
+		for k < len(probes) && probes[k].gone() {
+			k++
+		}
+		if k == i {
+			k++
+		} else if a, b := probes[i].At.Add(-lag), probes[k-1].At.Add(lag); slices.ContainsFunc(down, func(d Span) bool { return !a.After(d.To) && !b.Before(d.From) }) {
+			i = k
+			continue
+		}
+		out = append(out, probes[i:k]...)
+		i = k
 	}
 	return out
 }
@@ -95,6 +129,23 @@ func Trim(probes []Probe, came, left bool) []Probe {
 		}
 	}
 	return probes
+}
+
+// Left are the runs of probes that are not in kept, a part of them.
+func Left(probes, kept []Probe) []Off {
+	var out []Off
+	open := false
+	for _, p := range probes {
+		if len(kept) > 0 && kept[0].At.Equal(p.At) {
+			kept, open = kept[1:], false
+			continue
+		}
+		if !open {
+			out, open = append(out, Off{From: timefmt.Format(p.At)}), true
+		}
+		out[len(out)-1].To = timefmt.Format(p.At)
+	}
+	return out
 }
 
 func figures(probes []Probe) *Figures {
@@ -169,7 +220,8 @@ func outages(probes []Probe, every time.Duration) []Span {
 }
 
 // scattered is the loss besides the outages: one finding for neighbouring
-// periods with too much of it, from its first lost ping to its last.
+// periods with too much of it, from its first lost ping to its last. The probe
+// right before an outage and the one right after are partly lost with it.
 func scattered(hop string, parts [3][]Probe, runs []Span, every time.Duration, l Limits) []Finding {
 	var out []Finding
 	var some []Probe
@@ -191,7 +243,7 @@ func scattered(hop string, parts [3][]Probe, runs []Span, every time.Duration, l
 	for _, part := range parts {
 		var rest []Probe
 		for _, p := range part {
-			if !slices.ContainsFunc(runs, func(r Span) bool { return p.At.After(r.From) && !p.At.After(r.To) }) {
+			if !slices.ContainsFunc(runs, func(r Span) bool { return p.At.After(r.From.Add(-every/2)) && p.At.Before(r.To.Add(every*3/2)) }) {
 				rest = append(rest, p)
 			}
 		}
