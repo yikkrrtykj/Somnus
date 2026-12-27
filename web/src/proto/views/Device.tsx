@@ -89,7 +89,7 @@ export function DeviceView({ ws }: { ws?: string }) {
       </header>
       <ErrorText error={ports.error} />
       <div className="grid gap-3 xl:grid-cols-[22rem_minmax(0,1fr)] min-[1700px]:grid-cols-[24rem_minmax(0,1fr)_23rem]">
-        <Trends ws={ws} device={d.node.id} pingKey={d.ping?.[0]?.key} rtt={d.ping?.[0]?.rtt_ms ?? null} cpu={okValue(r?.cpu_percent)} mem={okValue(r?.memory_used_fraction)} uplink={uplink} window={window} unit={Boolean(d.node.ha_unit)} />
+        <Trends ws={ws} device={d.node.id} pingKey={d.ping?.[0]?.key} rtt={d.ping?.[0]?.rtt_median_ms ?? d.ping?.[0]?.rtt_ms ?? null} cpu={okValue(r?.cpu_percent)} mem={okValue(r?.memory_used_fraction)} uplink={uplink} window={window} unit={Boolean(d.node.ha_unit)} />
         <div className="min-w-0 space-y-3">
           {d.ports?.length ? (
             <section className="border-t border-bg-3 px-2.5 pb-1">

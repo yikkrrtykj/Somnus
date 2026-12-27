@@ -2,11 +2,12 @@ package fastping
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
-	"math"
-	"net"
+	"io"
+	"net/http"
 	"net/netip"
+	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -14,251 +15,216 @@ import (
 	"time"
 )
 
-// wire answers what drop lets through, after delay.
-type wire struct {
-	mu    sync.Mutex
-	drop  func(a netip.Addr, n int) bool
-	delay time.Duration
-	sent  map[netip.Addr]int
-	back  chan [2][]byte
-	done  chan struct{}
-}
-
-func newWire() *wire {
-	return &wire{sent: map[netip.Addr]int{}, back: make(chan [2][]byte, 1024), done: make(chan struct{}), delay: 3 * time.Millisecond}
-}
-
-func (w *wire) WriteTo(b []byte, to net.Addr) (int, error) {
-	a, _ := netip.AddrFromSlice(to.(*net.IPAddr).IP)
-	w.mu.Lock()
-	w.sent[a]++
-	n, drop := w.sent[a], w.drop
-	w.mu.Unlock()
-	if checksum(b) != 0 {
-		return 0, errors.New("bad checksum")
-	}
-	if drop != nil && drop(a, n) {
-		return len(b), nil
-	}
-	r := append([]byte(nil), b...)
-	r[0] = 0
-	time.AfterFunc(w.delay, func() {
-		select {
-		case w.back <- [2][]byte{r, a.AsSlice()}:
-		case <-w.done:
-		}
-	})
-	return len(b), nil
-}
-
-func (w *wire) ReadFrom(b []byte) (int, net.Addr, error) {
-	select {
-	case m := <-w.back:
-		return copy(b, m[0]), &net.IPAddr{IP: m[1]}, nil
-	case <-w.done:
-		return 0, nil, net.ErrClosed
-	}
-}
-
-func (w *wire) Close() error { close(w.done); return nil }
-
-func (w *wire) count(a netip.Addr) int {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.sent[a]
-}
-
-func (w *wire) cut(f func(netip.Addr, int) bool) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.drop = f
-}
-
 var seat, sw = netip.MustParseAddr("10.10.1.11"), netip.MustParseAddr("10.0.0.1")
 
-func run(t *testing.T, f func(p *Pinger, w *wire)) {
-	synctest.Test(t, func(t *testing.T) {
-		w := newWire()
-		p := New(nil)
-		p.listen = func() (conn, error) { return w, nil }
-		ctx, stop := context.WithCancel(t.Context())
-		ended := make(chan struct{})
-		go func() { p.Run(ctx); close(ended) }()
-		f(p, w)
-		stop()
-		<-ended
-	})
+// program stands in for somnus-probe.
+type program struct {
+	mu     sync.Mutex
+	list   string
+	answer func() (*http.Response, error)
+	asked  int
 }
 
-func at(t *testing.T, p *Pinger, a netip.Addr) float64 {
-	t.Helper()
-	l, ok := p.Loss(a.String())
-	if !ok {
-		t.Fatalf("no loss of %s", a)
+func (s *program) RoundTrip(r *http.Request) (*http.Response, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.asked++
+	b, _ := io.ReadAll(r.Body)
+	lines := strings.SplitAfter(string(b), "\n")
+	slices.Sort(lines)
+	s.list = r.Method + " " + r.URL.Path + "\n" + strings.Join(lines, "")
+	return s.answer()
+}
+
+func (s *program) now(answer func() (*http.Response, error)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.answer = answer
+}
+
+// heard is the last list, and how many came.
+func (s *program) heard() (string, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.list, s.asked
+}
+
+func says(status int, body string) func() (*http.Response, error) {
+	return func() (*http.Response, error) {
+		return &http.Response{StatusCode: status, Status: http.StatusText(status), Body: io.NopCloser(strings.NewReader(body))}, nil
 	}
-	return math.Round(l.Fraction * 100)
 }
 
-// One lost ping is 2 % at five a second and 5 % at two, and gone from the
-// figure after ten seconds.
-func TestOneLostPing(t *testing.T) {
-	run(t, func(p *Pinger, w *wire) {
-		p.Want("ws", map[netip.Addr]time.Duration{seat: 200 * time.Millisecond, sw: 500 * time.Millisecond})
-		if _, ok := p.Loss(seat.String()); ok {
-			t.Fatal("a loss before any answer")
-		}
-		time.Sleep(20 * time.Second)
-		if n := w.count(seat); n < 95 || n > 101 {
-			t.Fatalf("%d pings in 20 s to the seat", n)
-		}
-		if n := w.count(sw); n < 37 || n > 41 {
-			t.Fatalf("%d pings in 20 s to the switch", n)
-		}
-		if at(t, p, seat) != 0 || at(t, p, sw) != 0 {
-			t.Fatal("loss with every ping answered")
-		}
-		from := map[netip.Addr]int{seat: w.count(seat), sw: w.count(sw)}
-		w.cut(func(a netip.Addr, n int) bool { return n == from[a]+1 })
-		time.Sleep(3 * time.Second)
-		if a, b := at(t, p, seat), at(t, p, sw); a != 2 || b != 5 {
-			t.Fatalf("one lost ping: %v %% and %v %%", a, b)
-		}
-		time.Sleep(9 * time.Second)
-		if at(t, p, seat) != 0 || at(t, p, sw) != 0 {
-			t.Fatal("still lossy ten seconds later")
-		}
-		if l, _ := p.Loss(seat.String()); l.Clean {
-			t.Fatal("clean ten seconds after a loss")
-		}
-		time.Sleep(20 * time.Second)
-		if l, _ := p.Loss(seat.String()); !l.Clean {
-			t.Fatal("not clean half a minute after a loss")
-		}
-	})
+func shared(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile("../../fixtures/v2/probe/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
-// A cable out for half a minute: 100 %, and from the moment it is back the
-// figure falls step by step to 0 within some ten seconds. Meanwhile the
-// absent host is asked for once a second only.
-func TestOutageAndRecovery(t *testing.T) {
-	run(t, func(p *Pinger, w *wire) {
-		p.Want("ws", map[netip.Addr]time.Duration{seat: 200 * time.Millisecond})
-		time.Sleep(20 * time.Second)
-		w.cut(func(netip.Addr, int) bool { return true })
-		time.Sleep(13 * time.Second)
-		if at(t, p, seat) != 100 {
-			t.Fatalf("out for 13 s: %v %%", at(t, p, seat))
-		}
-		before := w.count(seat)
-		time.Sleep(17 * time.Second)
-		if n := w.count(seat) - before; n < 15 || n > 19 {
-			t.Fatalf("%d pings in 17 s to an absent host", n)
-		}
-		w.cut(nil)
-		time.Sleep(2 * time.Second)
-		last := at(t, p, seat)
-		if last < 60 || last >= 100 {
-			t.Fatalf("back for 2 s: %v %%", last)
-		}
-		steps := 0
-		for range 10 {
-			time.Sleep(time.Second)
-			now := at(t, p, seat)
-			if now > last {
-				t.Fatalf("rose from %v to %v after recovery", last, now)
-			}
-			if now < last {
-				steps++
-			}
-			last = now
-		}
-		if last != 0 || steps < 6 {
-			t.Fatalf("12 s after recovery %v %%, in %d steps", last, steps)
-		}
-	})
-}
-
-// The counters add up to the time covered, and what nobody wants is left.
-func TestCountersAndOwners(t *testing.T) {
-	run(t, func(p *Pinger, w *wire) {
-		p.Want("a", map[netip.Addr]time.Duration{seat: 500 * time.Millisecond})
-		p.Want("b", map[netip.Addr]time.Duration{seat: 200 * time.Millisecond, sw: 500 * time.Millisecond})
-		w.cut(func(a netip.Addr, n int) bool { return a == sw && n%4 == 0 })
-		time.Sleep(60 * time.Second)
-		var b strings.Builder
-		p.write(&b)
-		p.mu.Lock()
-		s, l := p.targets[sw].seconds, p.targets[sw].lostSeconds
-		p.mu.Unlock()
-		if s < 57 || s > 61 || l/s < 0.22 || l/s > 0.27 || !strings.Contains(b.String(), `monitor_ping_lost_seconds_total{target_ip="10.0.0.1"} `) {
-			t.Fatalf("%v s, %v lost:\n%s", s, l, b.String())
-		}
-		// Missing from one round it goes on; its owner gone, it stops.
-		p.Want("b", map[netip.Addr]time.Duration{seat: 200 * time.Millisecond, sw: 500 * time.Millisecond})
-		p.Want("b", map[netip.Addr]time.Duration{seat: 200 * time.Millisecond})
-		if _, ok := p.Loss(sw.String()); !ok {
-			t.Fatal("one round without it ended a target")
-		}
-		p.Want("b", nil)
-		if _, ok := p.Loss(sw.String()); ok {
-			t.Fatal("a target without owners goes on")
-		}
-		before := w.count(seat)
-		time.Sleep(10 * time.Second)
-		if n := w.count(seat) - before; n < 19 || n > 22 {
-			t.Fatalf("%d pings in 10 s once only the slower owner is left", n)
-		}
-	})
-}
-
-// Late, foreign and repeated answers count for nothing.
-func TestAnswersThatDoNotCount(t *testing.T) {
-	run(t, func(p *Pinger, w *wire) {
-		w.delay = 1200 * time.Millisecond
-		p.Want("ws", map[netip.Addr]time.Duration{seat: 200 * time.Millisecond})
-		time.Sleep(15 * time.Second)
-		if at(t, p, seat) != 100 {
-			t.Fatalf("answers after the timeout: %v %%", at(t, p, seat))
-		}
-		b := make([]byte, size)
-		binary.BigEndian.PutUint16(b[4:], p.id)
-		p.receive(b, &net.IPAddr{IP: seat.AsSlice()})
-		p.receive(b[:9], &net.IPAddr{IP: seat.AsSlice()})
-		if at(t, p, seat) != 100 {
-			t.Fatal("a stranger's reply counted")
-		}
-	})
-}
-
-// Without the right to a socket there is no figure, and it is tried again.
-func TestNoSocket(t *testing.T) {
+func run(t *testing.T, f func(p *Pinger, s *program)) {
 	synctest.Test(t, func(t *testing.T) {
-		p := New(nil)
-		w, tries := newWire(), 0
-		p.listen = func() (conn, error) {
-			if tries++; tries < 3 {
-				return nil, errors.New("operation not permitted")
-			}
-			return w, nil
-		}
+		s := &program{answer: says(200, "")}
+		p := New("127.0.0.1:1", nil)
+		p.client.Transport = s
 		ctx, stop := context.WithCancel(t.Context())
 		ended := make(chan struct{})
 		go func() { p.Run(ctx); close(ended) }()
-		p.Want("ws", map[netip.Addr]time.Duration{seat: 200 * time.Millisecond})
-		time.Sleep(90 * time.Second)
-		if _, ok := p.Loss(seat.String()); ok {
-			t.Fatal("loss without a socket")
-		}
-		time.Sleep(60 * time.Second)
-		if at(t, p, seat) != 0 {
-			t.Fatal("no figure once the socket opened")
-		}
+		f(p, s)
 		stop()
 		<-ended
 	})
+}
+
+func metrics(p *Pinger) string {
+	var b strings.Builder
+	p.write(&b)
+	return b.String()
+}
+
+// The very bytes the program is tested with (probe/src/api.rs).
+func TestSharedExamples(t *testing.T) {
+	run(t, func(p *Pinger, s *program) {
+		s.now(says(200, shared(t, "pings-response.txt")))
+		silent := netip.MustParseAddr("10.0.0.9")
+		p.Want("ws", map[netip.Addr]time.Duration{seat: 200 * time.Millisecond, sw: 500 * time.Millisecond, silent: 500 * time.Millisecond})
+		time.Sleep(1500 * time.Millisecond)
+		want := "POST /v1/pings\n" + shared(t, "pings-request.txt")
+		if got, _ := s.heard(); got != want {
+			t.Fatalf("asked %q, want %q", got, want)
+		}
+		if l, ok := p.Loss(sw.String()); !ok || l != (Loss{Fraction: 0.05}) {
+			t.Fatalf("switch: %v %v", l, ok)
+		}
+		if l, ok := p.Loss(seat.String()); !ok || l != (Loss{Clean: true}) {
+			t.Fatalf("seat: %v %v", l, ok)
+		}
+		if _, ok := p.Loss(silent.String()); ok {
+			t.Fatal("a loss from no results")
+		}
+		m := metrics(p)
+		for _, want := range []string{
+			`monitor_ping_seconds_total{target_ip="10.0.0.1",probes="in"} 61.5`, `monitor_ping_lost_seconds_total{target_ip="10.0.0.1",probes="in"} 1.5`,
+			`monitor_ping_seconds_total{target_ip="10.10.1.11",probes="in"} 3600.2`, `monitor_ping_lost_seconds_total{target_ip="10.10.1.11",probes="in"} 0`} {
+			if !strings.Contains(m, want+"\n") {
+				t.Errorf("lacks %s:\n%s", want, m)
+			}
+		}
+		if strings.Contains(m, silent.String()) {
+			t.Errorf("counters of an address never covered:\n%s", m)
+		}
+	})
+}
+
+// An address wanted by several goes out once, at the denser rate; missing
+// from one round it goes on, and its owner gone, it stops.
+func TestOwners(t *testing.T) {
+	run(t, func(p *Pinger, s *program) {
+		expect := func(want ...string) {
+			t.Helper()
+			time.Sleep(1100 * time.Millisecond)
+			list, _ := s.heard()
+			if got := strings.TrimPrefix(list, "POST /v1/pings\n"); got != strings.Join(want, "") {
+				t.Fatalf("list %q, want %q", got, want)
+			}
+		}
+		b := map[netip.Addr]time.Duration{seat: 200 * time.Millisecond, sw: 500 * time.Millisecond}
+		p.Want("a", map[netip.Addr]time.Duration{seat: 500 * time.Millisecond, netip.MustParseAddr("::1"): time.Second, netip.MustParseAddr("10.0.0.7"): 0})
+		p.Want("b", b)
+		expect("10.0.0.1 500\n", "10.10.1.11 200\n")
+		delete(b, sw)
+		p.Want("b", b)
+		expect("10.0.0.1 500\n", "10.10.1.11 200\n")
+		time.Sleep(31 * time.Second)
+		p.Want("a", map[netip.Addr]time.Duration{seat: 500 * time.Millisecond})
+		p.Want("b", b)
+		expect("10.10.1.11 200\n")
+		p.Want("b", nil)
+		expect("10.10.1.11 500\n")
+		p.Want("a", map[netip.Addr]time.Duration{seat: time.Millisecond})
+		expect("10.10.1.11 100\n")
+		p.Want("a", nil)
+		expect()
+	})
+}
+
+// The program stops, answers nonsense, comes back: no figure is made up, and
+// the counters are gone and not zero meanwhile.
+func TestNoAnswer(t *testing.T) {
+	good := "10.10.1.11 20 1 0.05 0\n"
+	for name, answer := range map[string]func() (*http.Response, error){
+		"stopped":       func() (*http.Response, error) { return nil, errors.New("connection refused") },
+		"refuses":       says(400, "bad line"),
+		"another":       says(200, "<html>"),
+		"half a line":   says(200, good+"10.0.0.1 20"),
+		"not a number":  says(200, "10.10.1.11 x 1 0.05 0\n"),
+		"NaN":           says(200, "10.10.1.11 20 1 NaN 0\n"),
+		"more than all": says(200, "10.10.1.11 20 1 1.5 0\n"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			run(t, func(p *Pinger, s *program) {
+				s.now(says(200, good))
+				p.Want("ws", map[netip.Addr]time.Duration{seat: 200 * time.Millisecond})
+				time.Sleep(1500 * time.Millisecond)
+				s.now(answer)
+				time.Sleep(time.Second)
+				if _, ok := p.Loss(seat.String()); !ok {
+					t.Fatal("one missed round ended the figure")
+				}
+				time.Sleep(4 * time.Second)
+				if l, ok := p.Loss(seat.String()); ok {
+					t.Fatalf("a figure without an answer: %v", l)
+				}
+				if m := metrics(p); strings.Contains(m, "10.10.1.11") {
+					t.Fatalf("counters without an answer:\n%s", m)
+				}
+				_, before := s.heard()
+				s.now(says(200, good[:len(good)-1]+" field of a newer program\n"))
+				time.Sleep(1100 * time.Millisecond)
+				_, after := s.heard()
+				if l, ok := p.Loss(seat.String()); !ok || l.Fraction != 0.05 || after == before {
+					t.Fatalf("back: %v %v", l, ok)
+				}
+			})
+		})
+	}
+}
+
+func TestNil(t *testing.T) {
 	var none *Pinger
 	none.Want("ws", nil)
 	if _, ok := none.Loss("10.0.0.1"); ok {
 		t.Fatal("a figure from nothing")
+	}
+}
+
+// TestRealProbeDensePings drives the program itself: MONITOR_V2_PROBE is where it
+// listens, on a machine whose loopback answers pings.
+func TestRealProbeDensePings(t *testing.T) {
+	at := os.Getenv("MONITOR_V2_PROBE")
+	if at == "" {
+		t.Skip("MONITOR_V2_PROBE is not set")
+	}
+	p := New(at, nil)
+	go p.Run(t.Context())
+	here, gone := netip.MustParseAddr("127.0.0.31"), netip.MustParseAddr("192.0.2.99")
+	want := map[netip.Addr]time.Duration{here: 100 * time.Millisecond, gone: 100 * time.Millisecond}
+	p.Want("ws", want)
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		h, ok1 := p.Loss(here.String())
+		g, ok2 := p.Loss(gone.String())
+		if ok1 && ok2 && h.Fraction == 0 && g.Fraction == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%v %v, %v %v\n%s", h, ok1, g, ok2, metrics(p))
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if m := metrics(p); !strings.Contains(m, `monitor_ping_seconds_total{target_ip="127.0.0.31",probes="in"}`) {
+		t.Fatal(m)
 	}
 }

@@ -1,0 +1,6 @@
+# TYPE probe_success gauge
+probe_success 1
+# TYPE probe_duration_seconds gauge
+probe_duration_seconds 0.001234567
+# TYPE probe_icmp_duration_seconds gauge
+probe_icmp_duration_seconds{phase="rtt"} 0.001234567

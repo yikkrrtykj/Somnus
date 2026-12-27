@@ -58,8 +58,12 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
           (cd web && npm ci --no-audit --no-fund && npx vite build)
-          tools/v2/build-release.sh --skip-web --arch amd64 --components-cache "$RUNNER_TEMP/components" --out "$RUNNER_TEMP/new"
-          echo "NEW_VERSION=$(tr -d '[:space:]' <deploy/v2/VERSION)" >>"$GITHUB_ENV"
+          # Until the number is raised for the next release, it is that of the
+          # published one, which an upgrade would take for the same.
+          v="$(tr -d '[:space:]' <deploy/v2/VERSION)"
+          [ "v$v" != "$OLD_TAG" ] || v="$v.next"
+          tools/v2/build-release.sh --version "$v" --skip-web --arch amd64 --components-cache "$RUNNER_TEMP/components" --out "$RUNNER_TEMP/new"
+          echo "NEW_VERSION=$v" >>"$GITHUB_ENV"
       - name: Simulated devices and browser (test equipment, installed before the network is cut)
         shell: bash
         run: |

@@ -1,16 +1,17 @@
 #!/bin/sh
-# Run TestRealBlackbox against a real Blackbox Exporter and Prometheus on
+# Run TestRealProbe against the real somnus-probe and Prometheus on
 # loopback only. The ICMP jobs are the ones V1 wrote
 # (fixtures/v2/b1-blackbox/prometheus.yml), so job names and relabelling are
-# V1's own; only exporter addresses are pointed at loopback, and one extra
-# http_2xx job is appended.
+# V1's own; only the exporter's address is pointed at loopback, and one extra
+# web check is appended. Then the dense pings: the client in Go against it.
 #
-# usage: blackbox_isolated.sh <prometheus dir> <blackbox dir> <prom.test>
+# usage: probe_isolated.sh <prometheus dir> <somnus-probe> <prom.test> <fastping.test>
 set -eu
 
 PROM_DIR=$1
-BB_DIR=$2
+PROBE=$2
 TEST_BIN=$3
+PING_BIN=$4
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 WORK=$(mktemp -d)
 PIDS=""
@@ -24,28 +25,10 @@ trap cleanup EXIT INT TERM
 free_port() {
   python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()'
 }
-BB_PORT=$(free_port)
+PROBE_PORT=$(free_port)
 PROM_PORT=$(free_port)
 
-# Blackbox modules as V1 wrote them.
-cat > "$WORK/blackbox.yml" <<'BB'
-modules:
-  icmp:
-    prober: icmp
-    timeout: 1s
-    icmp:
-      preferred_ip_protocol: ip4
-  http_2xx:
-    prober: http
-    timeout: 5s
-    http:
-      valid_http_versions: ["HTTP/1.1", "HTTP/2.0"]
-      valid_status_codes: []
-      method: GET
-      preferred_ip_protocol: ip4
-BB
-
-python3 -I - "$ROOT/fixtures/v2/b1-blackbox/prometheus.yml" "$WORK/prometheus.yml" "$BB_PORT" <<'PY'
+python3 -I - "$ROOT/fixtures/v2/b1-blackbox/prometheus.yml" "$WORK/prometheus.yml" "$PROBE_PORT" <<'PY'
 import sys
 src, dst, bb = sys.argv[1:]
 out, job = [], None
@@ -62,7 +45,7 @@ out.append('''  - job_name: "app-http"
     scrape_interval: 2s
     metrics_path: /probe
     params:
-      module: [http_2xx]
+      module: [http_answer]
     static_configs:
       - targets: ["127.0.0.3"]
     relabel_configs:
@@ -81,10 +64,7 @@ if grep -n 'blackbox-exporter:' "$WORK/prometheus.yml"; then
   echo "non-loopback exporter left in config" >&2; exit 1
 fi
 
-# The modules V2 installs load in the pinned exporter.
-"$BB_DIR/blackbox_exporter" --config.check --config.file="$ROOT/deploy/v2/standalone/blackbox.yml"
-
-"$BB_DIR/blackbox_exporter" --config.file="$WORK/blackbox.yml" --web.listen-address="127.0.0.1:$BB_PORT" >"$WORK/bb.log" 2>&1 &
+"$PROBE" --listen "127.0.0.1:$PROBE_PORT" >"$WORK/probe.log" 2>&1 &
 PIDS="$PIDS $!"
 "$PROM_DIR/prometheus" --config.file="$WORK/prometheus.yml" --storage.tsdb.path="$WORK/data" \
   --web.listen-address="127.0.0.1:$PROM_PORT" >"$WORK/prom.log" 2>&1 &
@@ -94,10 +74,10 @@ PIDS="$PIDS $!"
 # pretending the loss case was verified (CI requires the verified line).
 FAKE_ICMP=0
 i=0
-until curl -fsS "http://127.0.0.1:$BB_PORT/-/healthy" >/dev/null 2>&1; do
-  i=$((i+1)); [ $i -lt 30 ] || { cat "$WORK/bb.log" >&2; exit 1; }; sleep 1
+until curl -fsS "http://127.0.0.1:$PROBE_PORT/-/healthy" >/dev/null 2>&1; do
+  i=$((i+1)); [ $i -lt 30 ] || { cat "$WORK/probe.log" >&2; exit 1; }; sleep 1
 done
-if curl -fsS "http://127.0.0.1:$BB_PORT/probe?module=icmp&target=192.0.2.1" | grep -qx 'probe_success 1'; then
+if curl -fsS "http://127.0.0.1:$PROBE_PORT/probe?module=icmp&target=192.0.2.1" | grep -qx 'probe_success 1'; then
   FAKE_ICMP=1
   echo "WARNING: this environment answers ICMP to 192.0.2.1; the loss case cannot be verified here" >&2
 fi
@@ -109,5 +89,6 @@ until curl -fsS "http://127.0.0.1:$PROM_PORT/-/ready" >/dev/null 2>&1; do
 done
 sleep 30
 "$PROM_DIR/prometheus" --version 2>&1 | head -1
-"$BB_DIR/blackbox_exporter" --version 2>&1 | head -1
-MONITOR_V2_BLACKBOX_FAKE_ICMP=$FAKE_ICMP MONITOR_V2_BLACKBOX_PROM_URL="http://127.0.0.1:$PROM_PORT" "$TEST_BIN" -test.run '^TestRealBlackbox$' -test.v
+echo "somnus-probe $("$PROBE" --version)"
+MONITOR_V2_PROBE_FAKE_ICMP=$FAKE_ICMP MONITOR_V2_PROBE_PROM_URL="http://127.0.0.1:$PROM_PORT" "$TEST_BIN" -test.run '^TestRealProbe$' -test.v
+MONITOR_V2_PROBE="127.0.0.1:$PROBE_PORT" "$PING_BIN" -test.run '^TestRealProbeDensePings$' -test.v

@@ -71,9 +71,21 @@ test("latency: a late answer is smoke, a slow switch moves the line, every loss 
   expect(s.lo[at130]).toBe(2);
   expect(s.mid[s.mid.length - 2]).toBe(40);
   expect(s.loss.filter((x) => x)).toEqual([0.2]);
-  // Few probes to a step: every probe itself, without smoke.
+  // Few probes to a step: every probe itself, and the median as the line.
   const short = smoke(probes([2, 130, 3]), [t0, t0 + 300]);
-  expect(short).toMatchObject({ step: 0, mid: [2, 130, 3], hi: [] });
+  expect(short).toMatchObject({ step: 0, mid: [3, 3, 3], own: [2, 130, 3], hi: [] });
+  // A switch that answers pings every 10 ms: the readings jump, the line does
+  // not, and slow for good it follows within the minute.
+  const beat = [...Array(120)].map((_, i) => (i * 7919) % 100 / 10);
+  for (const span of [240, 900]) {
+    const b = smoke(probes(beat), [t0, t0 + span]);
+    const line = b.mid.filter((x): x is number => x !== null);
+    expect(line.length).toBeGreaterThan(10);
+    expect(Math.max(...line) - Math.min(...line)).toBeLessThan(2);
+  }
+  const slow = smoke(probes([...Array(60).fill(2), ...Array(30).fill(60), null]), [t0, t0 + 182]);
+  expect([slow.mid[62], slow.mid[80], slow.mid[89], slow.mid[90]]).toEqual([2, 60, 60, null]);
+  expect(slow.own[60]).toBe(60);
   // Dense pings: a lost one of ten is a low bar that is gone ten seconds on.
   const dense = probes(Array(12).fill(2));
   dense.segments[0]?.points?.forEach((p, i) => (p.loss = i === 3 ? 0.1 : 0));

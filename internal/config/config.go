@@ -239,6 +239,9 @@ type Config struct {
 	// scraped at. The Standalone service unit sets it (MONITOR_PING_LISTEN);
 	// empty: no dense pings, loss is that of the probes.
 	PingListen string `json:"ping_listen"`
+	// Probe is the loopback address of somnus-probe, which sends the pings.
+	// The Standalone service unit sets it (MONITOR_PROBE).
+	Probe string `json:"probe"`
 }
 
 // Default returns the defaults used for any field the file omits.
@@ -339,6 +342,9 @@ func Load(path string, getenv func(string) string) (Config, error) {
 		if value := getenv("MONITOR_PING_LISTEN"); value != "" {
 			cfg.PingListen = value
 		}
+		if value := getenv("MONITOR_PROBE"); value != "" {
+			cfg.Probe = value
+		}
 	}
 	return cfg, cfg.Validate()
 }
@@ -356,7 +362,7 @@ func (c Config) Validate() error {
 	} else if !addr.IsLoopback() && c.EffectiveDeployMode() != "standalone" {
 		problems = append(problems, "listen must be a loopback IP address in shadow mode (only Standalone serves the venue LAN)")
 	}
-	for _, l := range []struct{ name, addr string }{{"snmp_exporter", c.SNMPExporter}, {"ping_listen", c.PingListen}} {
+	for _, l := range []struct{ name, addr string }{{"snmp_exporter", c.SNMPExporter}, {"ping_listen", c.PingListen}, {"probe", c.Probe}} {
 		if l.addr == "" {
 			continue
 		}

@@ -11,7 +11,7 @@
 #   bin/v2soak              stability acceptance tool
 #   bin/prometheus          pinned Standalone Prometheus (unless --no-components)
 #   bin/promtool            pinned Standalone promtool (unless --no-components)
-#   bin/blackbox_exporter   pinned Standalone Blackbox Exporter (unless --no-components)
+#   bin/somnus-probe        static, from probe/ (unless --no-components)
 #   bin/snmp_exporter       pinned Standalone SNMP Exporter (unless --no-components)
 #   bin/iperf3              static iperf3 built from pinned source (unless --no-components)
 #   deploy/                 install, upgrade, rollback, uninstall, scrape profile, systemd units,
@@ -80,6 +80,7 @@ fi
 export SOURCE_DATE_EPOCH TZ=UTC LC_ALL=C
 COMMIT="$(git -C "$ROOT" rev-parse HEAD)"
 TREE_SHA="$(git -C "$ROOT" rev-parse 'HEAD^{tree}')"
+RUST_VERSION="$(sed -n 's/^channel = "\(.*\)"/\1/p' "${ROOT}/probe/rust-toolchain.toml")"
 SCHEMA_VERSION="$(find "${ROOT}/internal/storage/migrations" -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d '[:space:]')"
 
 expand_template() {
@@ -116,25 +117,22 @@ fetch_component() {
 }
 
 bundle_components() {
-  local arch pkg cache_dir prom_url bb_url snmp_url prom_sha bb_sha snmp_sha
-  local prom_tgz bb_tgz snmp_tgz work
+  local arch pkg cache_dir prom_url snmp_url prom_sha snmp_sha
+  local prom_tgz snmp_tgz work
   arch="$1"
   pkg="$2"
   cache_dir="${COMPONENTS_CACHE}/${arch}"
 
   prom_url="$(expand_template "$PROMETHEUS_URL_TEMPLATE" "$PROMETHEUS_VERSION" "$arch")"
-  bb_url="$(expand_template "$BLACKBOX_EXPORTER_URL_TEMPLATE" "$BLACKBOX_EXPORTER_VERSION" "$arch")"
   snmp_url="$(expand_template "$SNMP_EXPORTER_URL_TEMPLATE" "$SNMP_EXPORTER_VERSION" "$arch")"
 
   case "$arch" in
     amd64)
       prom_sha="$PROMETHEUS_SHA256_AMD64"
-      bb_sha="$BLACKBOX_EXPORTER_SHA256_AMD64"
       snmp_sha="$SNMP_EXPORTER_SHA256_AMD64"
       ;;
     arm64)
       prom_sha="$PROMETHEUS_SHA256_ARM64"
-      bb_sha="$BLACKBOX_EXPORTER_SHA256_ARM64"
       snmp_sha="$SNMP_EXPORTER_SHA256_ARM64"
       ;;
     *)
@@ -144,24 +142,18 @@ bundle_components() {
   esac
 
   prom_tgz="${cache_dir}/prometheus-${PROMETHEUS_VERSION}.linux-${arch}.tar.gz"
-  bb_tgz="${cache_dir}/blackbox_exporter-${BLACKBOX_EXPORTER_VERSION}.linux-${arch}.tar.gz"
   snmp_tgz="${cache_dir}/snmp_exporter-${SNMP_EXPORTER_VERSION}.linux-${arch}.tar.gz"
 
   fetch_component "$prom_url" "$prom_sha" "$prom_tgz"
-  fetch_component "$bb_url" "$bb_sha" "$bb_tgz"
   fetch_component "$snmp_url" "$snmp_sha" "$snmp_tgz"
 
   work="$(mktemp -d)"
   tar -xzf "$prom_tgz" -C "$work"
-  tar -xzf "$bb_tgz" -C "$work"
   tar -xzf "$snmp_tgz" -C "$work"
 
   install -m 0755 \
     "${work}/prometheus-${PROMETHEUS_VERSION}.linux-${arch}/prometheus" \
     "${work}/prometheus-${PROMETHEUS_VERSION}.linux-${arch}/promtool" \
-    "${pkg}/bin/"
-  install -m 0755 \
-    "${work}/blackbox_exporter-${BLACKBOX_EXPORTER_VERSION}.linux-${arch}/blackbox_exporter" \
     "${pkg}/bin/"
   install -m 0755 \
     "${work}/snmp_exporter-${SNMP_EXPORTER_VERSION}.linux-${arch}/snmp_exporter" \
@@ -171,31 +163,28 @@ bundle_components() {
     "${pkg}/deploy/standalone/snmp-upstream.yml"
   rm -rf -- "$work"
   "${ROOT}/tools/v2/build-iperf3.sh" --arch "$arch" --out "${pkg}/bin/iperf3" --cache "$COMPONENTS_CACHE"
+  "${ROOT}/tools/v2/build-probe.sh" --arch "$arch" --out "${pkg}/bin/somnus-probe" --version "$VERSION" --cache "$COMPONENTS_CACHE"
 }
 
 write_release_metadata() {
-  local pkg arch prom_url bb_url snmp_url prom_sha bb_sha snmp_sha
+  local pkg arch prom_url snmp_url prom_sha snmp_sha
   pkg="$1"
   arch="$2"
 
   prom_url="$(expand_template "$PROMETHEUS_URL_TEMPLATE" "$PROMETHEUS_VERSION" "$arch")"
-  bb_url="$(expand_template "$BLACKBOX_EXPORTER_URL_TEMPLATE" "$BLACKBOX_EXPORTER_VERSION" "$arch")"
   snmp_url="$(expand_template "$SNMP_EXPORTER_URL_TEMPLATE" "$SNMP_EXPORTER_VERSION" "$arch")"
 
   case "$arch" in
     amd64)
       prom_sha="$PROMETHEUS_SHA256_AMD64"
-      bb_sha="$BLACKBOX_EXPORTER_SHA256_AMD64"
       snmp_sha="$SNMP_EXPORTER_SHA256_AMD64"
       ;;
     arm64)
       prom_sha="$PROMETHEUS_SHA256_ARM64"
-      bb_sha="$BLACKBOX_EXPORTER_SHA256_ARM64"
       snmp_sha="$SNMP_EXPORTER_SHA256_ARM64"
       ;;
     *)
       prom_sha="n/a"
-      bb_sha="n/a"
       snmp_sha="n/a"
       ;;
   esac
@@ -212,9 +201,6 @@ write_release_metadata() {
       printf 'prometheus_version=%s\n' "$PROMETHEUS_VERSION"
       printf 'prometheus_url=%s\n' "$prom_url"
       printf 'prometheus_sha256=%s\n' "$prom_sha"
-      printf 'blackbox_exporter_version=%s\n' "$BLACKBOX_EXPORTER_VERSION"
-      printf 'blackbox_exporter_url=%s\n' "$bb_url"
-      printf 'blackbox_exporter_sha256=%s\n' "$bb_sha"
       printf 'snmp_exporter_version=%s\n' "$SNMP_EXPORTER_VERSION"
       printf 'snmp_exporter_url=%s\n' "$snmp_url"
       printf 'snmp_exporter_sha256=%s\n' "$snmp_sha"
@@ -222,6 +208,8 @@ write_release_metadata() {
       printf 'iperf3_source_url=%s\n' "$IPERF3_URL"
       printf 'iperf3_source_sha256=%s\n' "$IPERF3_SHA256"
       printf 'iperf3_toolchain=zig-%s (%s)\n' "$ZIG_VERSION" "$ZIG_SHA256"
+      printf 'somnus_probe_toolchain=rust-%s, zig-%s\n' "$RUST_VERSION" "$ZIG_VERSION"
+      printf 'somnus_probe_binary_sha256=%s\n' "$(sha256sum "${pkg}/bin/somnus-probe" | cut -d' ' -f1)"
       printf 'iperf3_binary_sha256=%s\n' "$(sha256sum "${pkg}/bin/iperf3" | cut -d' ' -f1)"
     else
       printf 'bundled_components=false\n'
@@ -268,6 +256,10 @@ pack() {
 }
 
 mkdir -p "$OUT"
+if [ "$BUNDLE_COMPONENTS" = "1" ]; then
+  # Once, before both architectures ask for it at the same time.
+  (cd "${ROOT}/probe" && cargo --version && cargo fetch --quiet --locked)
+fi
 read -ra ARCH_LIST <<< "$ARCHES"
 # Side by side: most of the time is the compression, which uses one core.
 running=()

@@ -4,8 +4,8 @@ import { ACCENT, STATE } from "@/lib/palette";
 import { smoke, type HistorySeries, type Smoke } from "@/live/history";
 import { Chart, type ChartSeries } from "./Chart";
 
-// PingChart is the latency of one target: the median line in its smoke, and
-// the loss. Every latency chart of the console is this one; the event screen
+// PingChart is the latency of one target: the median line, the single
+// answers behind it, and the loss. Every latency chart of the console is this one; the event screen
 // keeps its own.
 export function PingChart({ hist, window, height, compact, yFloor, testId, service }: { hist?: HistorySeries; window?: [number, number]; height: number; compact?: boolean; yFloor?: number; testId?: string; service?: boolean }) {
   const { t } = useTranslation();
@@ -23,7 +23,7 @@ export function PingChart({ hist, window, height, compact, yFloor, testId, servi
       height={height}
       yFloor={yFloor}
       series={[
-        { label: t(s.step ? "proto.ping.median" : "proto.ping.rtt"), color: ACCENT, values: s.mid, smoke: smokeOf(s) },
+        { label: t("proto.ping.median"), color: ACCENT, values: s.mid, smoke: smokeOf(s), dots: s.step ? undefined : s.own },
         { label: t(service ? "proto.ping.failed" : "proto.ping.loss"), color: STATE.critical, values: lossOf(s), told: s.loss, bars: true },
       ]}
     />

@@ -1,0 +1,30 @@
+[package]
+name = "somnus-probe"
+version = "0.0.0" # the release's number is given by the build (SOMNUS_VERSION)
+edition = "2024"
+publish = false
+description = "Asks the devices of a venue whether they answer: ping, TCP port, web service."
+
+[dependencies]
+aes = "0.9"
+httparse = "1.10"
+libc = "0.2"
+ring = "0.17" # what rustls works with
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort" # the service manager starts it again
+strip = true
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+many_single_char_names = "allow"
+missing_errors_doc = "allow"
+similar_names = "allow"

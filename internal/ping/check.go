@@ -55,7 +55,7 @@ func (c Check) valid() (Check, bool) {
 	return c, c.Port >= 1 && c.Port <= 65535 && c.Path[0] == '/' && len(c.Path) <= maxPath
 }
 
-// target is the Blackbox module and target of a check of ip.
+// target is the somnus-probe module and target of a check of ip.
 func (c Check) target(ip string) (module, target string) {
 	at := net.JoinHostPort(ip, strconv.Itoa(c.Port))
 	if c.Probe == ProbeTCP {
