@@ -237,9 +237,11 @@ fi
   exit 1
 }
 
-mkdir -p "$OUT"
-read -ra ARCH_LIST <<< "$ARCHES"
-for arch in "${ARCH_LIST[@]}"; do
+# pack builds the package of one architecture. Nothing it writes is shared with
+# the other one but the downloads, which move into the cache whole.
+pack() {
+  local arch name folder stage pkg cmd
+  arch="$1"
   name="somnus-${VERSION}-linux-${arch}"
   folder="somnus-${VERSION}"
   stage="$(mktemp -d)"
@@ -263,6 +265,20 @@ for arch in "${ARCH_LIST[@]}"; do
     -C "$stage" -cf - "$folder" | gzip -n -9 >"${OUT}/${name}.tar.gz"
   rm -rf -- "$stage"
   printf 'built %s/%s.tar.gz\n' "$OUT" "$name"
+}
+
+mkdir -p "$OUT"
+read -ra ARCH_LIST <<< "$ARCHES"
+# Side by side: most of the time is the compression, which uses one core.
+running=()
+for arch in "${ARCH_LIST[@]}"; do
+  pack "$arch" &
+  running+=("$!")
 done
+failed=0
+for pid in "${running[@]}"; do
+  wait "$pid" || failed=1
+done
+[ "$failed" = "0" ] || { printf 'a package could not be built\n' >&2; exit 1; }
 (cd "$OUT" && sha256sum somnus-"${VERSION}"-linux-*.tar.gz >"SHA256SUMS-${VERSION}")
 cat "${OUT}/SHA256SUMS-${VERSION}"
