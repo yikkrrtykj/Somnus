@@ -224,6 +224,18 @@ func TestPlugged(t *testing.T) {
 	}
 }
 
+// Logs of another hour of the day tell nothing of the window.
+func TestLogged(t *testing.T) {
+	for s, want := range map[int]bool{-3600: false, -301: false, -300: true, 0: true, 300: true, 301: false} {
+		if got := window().Logged([]Change{{At: sec(s)}}); got != want {
+			t.Errorf("%d: %v", s, got)
+		}
+	}
+	if window().Logged(nil) {
+		t.Error("nothing was logged")
+	}
+}
+
 func readings(from, to int, v func(s int) float64) []Reading {
 	var out []Reading
 	for s := from; s <= to; s += 30 {

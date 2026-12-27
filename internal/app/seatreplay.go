@@ -438,7 +438,7 @@ func (x *seatRead) pings(ctx context.Context, stay players.SeatStay, there bool,
 			down := seatreplay.DownOf(changes, x.w.From, x.w.To)
 			all := points
 			points = seatreplay.Present(points, stay.From, stay.To, down)
-			if access != nil && len(changes) == 0 { // the switch sends no logs
+			if access != nil && !x.w.Logged(changes) { // the switch sends no logs
 				s, _ := x.portSeries(ctx, *access) // what fails is told by ports
 				points = seatreplay.Plugged(points, seatreplay.DownRead(x.w, s.Status))
 			}
@@ -500,8 +500,7 @@ func (x *seatRead) ports(ctx context.Context, access *seatreplay.Port, changes [
 		if err != nil {
 			x.miss("ports", err)
 		}
-		known := slices.ContainsFunc(changes, func(c seatreplay.Change) bool { return !c.At.Before(x.w.From) && !c.At.After(x.w.To) })
-		p, found := seatreplay.PortOf(p, role, x.w, s, seatreplay.DownOf(changes, x.w.From, x.w.To), known)
+		p, found := seatreplay.PortOf(p, role, x.w, s, seatreplay.DownOf(changes, x.w.From, x.w.To), x.w.Logged(changes))
 		out = append(out, found...)
 		return p
 	}

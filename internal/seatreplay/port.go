@@ -215,6 +215,12 @@ type Change struct {
 	Up bool
 }
 
+// Logged: the switch logged a change of the port within the window, so its
+// logs tell when it was down, and not the readings.
+func (w Window) Logged(changes []Change) bool {
+	return slices.ContainsFunc(changes, func(c Change) bool { return !c.At.Before(w.From) && !c.At.After(w.To) })
+}
+
 // DownOf are the times the port was down by its logged changes, sorted by
 // time, up to end.
 func DownOf(changes []Change, begin, end time.Time) []Span {
