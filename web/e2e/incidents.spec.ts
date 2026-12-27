@@ -12,7 +12,7 @@ const iso = (s: number) => new Date((t0 + s) * 1000).toISOString();
 const fault = { id: "event-01", subject: "FOH-24P", category: "infra", since: iso(0), until: iso(95), alerts: ["event-01", "event-02"], outage: true, seconds: 95 };
 const entry = (at: number, at_kind: string, precision_s: number, kind: string, subject: string, more = {}) => ({ at: iso(at), at_kind, precision_s, kind, source: "x", subject, ...more });
 const timeline = {
-  start: iso(-3600), end: iso(3600), total: 6, gaps_known: true, faults: [fault], missing: ["switch_log_cut"],
+  start: iso(-3600), end: iso(3600), total: 8, gaps_known: true, faults: [fault], missing: ["switch_log_cut"],
   gaps: [{ from: iso(600), to: iso(900), reason: "monitor_stopped", precision_s: 15 }],
   entries: [
     entry(600, "found", 15, "gap", "", { until: iso(900), text: "monitor_stopped" }),
@@ -20,6 +20,8 @@ const timeline = {
     entry(0, "probed", 5, "alert", "FOH-24P", { category: "infra", ref: "event-01", fault: "event-01" }),
     entry(-1, "probed", 5, "alert", "电信-1000M", { category: "infra", line: true, ref: "event-02" }),
     entry(-2, "received", 1, "port", "core-1", { port: "TenGigabitEthernet1/1/1", to: "down", device_id: "dev_1" }),
+    entry(-600, "received", 1, "port", "stage-1", { port: "GigabitEthernet1/0/3", to: "down", device_id: "dev_2", seat: true }),
+    entry(-601, "received", 1, "port", "stage-1", { port: "GigabitEthernet1/0/4", to: "down", device_id: "dev_2", seat: true }),
     entry(-900, "found", 60, "ha_active", "FW-2", { from: "FW-1", to: "FW-2" }),
   ],
 };
@@ -94,6 +96,13 @@ test("timeline, fault report, note, and the saved report as a page", async ({ br
   await expect(page.getByTestId("timeline-gap")).toContainText("不代表设备断开");
   await expect(page.getByTestId("timeline-notes")).toContainText("仅含最近部分");
   await expect(page.getByTestId("timeline-package")).toHaveAttribute("href", /\/timeline\/package\?start=/);
+  // Phones pulled after a round are folded away, not lost.
+  await expect(page.getByTestId("timeline-seats")).toContainText("2 条");
+  await page.getByTestId("timeline-seats").click();
+  await expect(page.getByTestId("timeline-row")).toHaveCount(8);
+  await page.getByTestId("timeline-seats").click();
+  await page.getByTestId("timeline-filter").fill("gi1/0/3");
+  await expect(page.getByTestId("timeline-row")).toHaveCount(1);
   await page.getByTestId("timeline-filter").fill("te1/1/1");
   await expect(page.getByTestId("timeline-row")).toHaveCount(1);
   await page.getByTestId("timeline-48h").click();

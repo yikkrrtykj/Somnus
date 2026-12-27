@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -14,12 +15,15 @@ import (
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/fastping"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/incident"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/syslog"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
@@ -235,13 +239,14 @@ func (x *incidents) portEntries(ctx context.Context, ws string, from, to time.Ti
 	if x.app.Syslog == nil {
 		return nil, false, nil
 	}
-	list, more, err := x.app.Syslog.Store.PortChanges(ctx, ws, from, to, 3000)
+	list, more, err := x.app.Syslog.Store.PortChanges(ctx, ws, from, to, 10000)
 	if err != nil {
 		return nil, false, err
 	}
 	type where struct{ id, name string }
 	at := map[string]where{}
 	ids := map[string]string{}
+	var seat map[string]bool
 	if pub, ok := x.source(ws); ok {
 		for _, n := range pub.Nodes {
 			name, addresses, _ := pub.Device(n.ID)
@@ -249,17 +254,57 @@ func (x *incidents) portEntries(ctx context.Context, ws string, from, to time.Ti
 				at[a] = where{n.ID, name}
 			}
 		}
-		for _, l := range pub.PortLoads() {
+		loads := pub.PortLoads()
+		for _, l := range loads {
 			ids[l.DeviceID+"|"+syslog.NormalizeIface(l.Port)] = l.PortID
 		}
+		var alias map[string]string
+		if x.app.Collection != nil {
+			alias = x.app.Collection.PortAliases(ws)
+		}
+		var teams []players.Team
+		if x.app.Players != nil {
+			if v, ok := x.app.Players.Get(ws); ok {
+				teams = v.Teams
+			}
+		}
+		seat = seatPorts(loads, alias, teams)
 	}
 	out := make([]incident.Entry, 0, len(list))
 	for _, c := range list {
 		w := at[c.Source]
+		id := ids[w.id+"|"+syslog.NormalizeIface(c.Port)]
 		out = append(out, incident.Entry{At: c.At, AtKind: incident.AtReceived, PrecisionS: 1, Kind: incident.KindPort, Source: "switch_log", Subject: cmp.Or(w.name, c.Source),
-			DeviceID: w.id, PortID: ids[w.id+"|"+syslog.NormalizeIface(c.Port)], Port: c.Port, To: c.State, Text: c.Reason})
+			DeviceID: w.id, PortID: id, Port: c.Port, To: c.State, Text: c.Reason, Seat: seat[id] && plugged(c.State)})
 	}
 	return out, more, nil
+}
+
+// plugged: a cable was put in or pulled, nothing the switch or a person did.
+func plugged(state string) bool { return state == "up" || state == "down" }
+
+// seatPorts are the ports of the players: those a seat uses, and those whose
+// description names one, which a seat without a PC does not tell.
+func seatPorts(loads []topology.PortLoad, alias map[string]string, teams []players.Team) map[string]bool {
+	used := map[string]bool{}
+	for _, t := range teams {
+		for _, s := range t.Seats {
+			for _, p := range []*players.SeatPort{s.Port, s.Other} {
+				if p != nil {
+					used[p.Device+"|"+strconv.Itoa(p.IfIndex)] = true
+				}
+			}
+		}
+	}
+	out := map[string]bool{}
+	for _, l := range loads {
+		if l.PortID == "" || l.PeerID != "" {
+			continue
+		}
+		_, _, named := collect.ParseSeatAlias(alias[l.PortID])
+		out[l.PortID] = named || l.Index != nil && used[l.Address+"|"+strconv.Itoa(l.Index.IfIndex)]
+	}
+	return out
 }
 
 // haEvery is how often the roles of the firewall units are read.
@@ -712,7 +757,28 @@ const (
 	playedMinutes = 5
 )
 
-// seatLoss is the loss of each seat over the minutes its PC answered.
+// played is the mean loss over the minutes a PC or a phone was connected: not
+// those it was off, and not the ones it was unplugged or came back in.
+func played(samples []prom.Sample) (loss float64, minutes int) {
+	const minute = 60
+	gone := func(i, by int) bool {
+		k := i + by
+		if k < 0 || k >= len(samples) {
+			return false
+		}
+		return !(samples[k].V < off) || math.Abs(samples[k].T-samples[i].T) > 1.5*minute
+	}
+	sum := 0.0
+	for i, p := range samples {
+		if p.V >= 0 && p.V < off && !gone(i, -1) && !gone(i, 1) {
+			sum += p.V
+			minutes++
+		}
+	}
+	return sum / float64(max(1, minutes)), minutes
+}
+
+// seatLoss is the loss of each seat over the minutes it was connected.
 func (x *incidents) seatLoss(ctx context.Context, ws string, from, to time.Time) ([]incident.SeatLoss, error) {
 	if x.app.Players == nil || x.Reader == nil || to.Sub(from) < 2*time.Minute {
 		return nil, nil
@@ -744,15 +810,9 @@ func (x *incidents) seatLoss(ctx context.Context, ws string, from, to time.Time)
 	}
 	var out []incident.SeatLoss
 	for _, s := range series {
-		sum, n := 0.0, 0
-		for _, p := range s.Samples {
-			if p.V >= 0 && p.V < off {
-				sum += p.V
-				n++
-			}
-		}
+		mean, n := played(s.Samples)
 		if at, ok := seats[s.Labels["target_ip"]]; ok && n >= playedMinutes {
-			out = append(out, incident.SeatLoss{Seat: at, Loss: sum / float64(n)})
+			out = append(out, incident.SeatLoss{Seat: at, Loss: mean})
 		}
 	}
 	return out, nil

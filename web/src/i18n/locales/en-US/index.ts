@@ -647,6 +647,8 @@ const enUS: Messages = {
     view: { alerts: "Alerts", timeline: "Timeline", reports: "Reports" },
     hours: "{{n}} h",
     filter: "Device name, port",
+    seatsShow: "{{n}} player port changes folded, show",
+    seatsHide: "Fold player port changes",
     package: "Export evidence",
     packageHint: "The timeline, the stored pings around each outage, the read intervals and checksums",
     cut: "Newest {{n}} of {{total}}",

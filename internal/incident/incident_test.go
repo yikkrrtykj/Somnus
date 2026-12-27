@@ -332,3 +332,15 @@ func TestPackage(t *testing.T) {
 		}
 	}
 }
+
+// When there are too many entries, the oldest of the players' ports go first.
+func TestTimelineKeepsWhatMatters(t *testing.T) {
+	entries := []Entry{{At: ts(0), Kind: "restarted", Subject: "FOH"}}
+	for i := range MaxEntries + 10 {
+		entries = append(entries, Entry{At: ts(i + 1), Kind: KindPort, Seat: true, To: "down"})
+	}
+	line := Assemble(t0, t0.Add(time.Hour), entries, nil, nil)
+	if n := len(line.Entries); n != MaxEntries || line.Entries[n-1].Subject != "FOH" || line.Entries[0].At != ts(MaxEntries+10) || line.Total != MaxEntries+11 {
+		t.Errorf("%d of %d, last %+v", n, line.Total, line.Entries[len(line.Entries)-1])
+	}
+}

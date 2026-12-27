@@ -712,7 +712,7 @@ func (d Day) Text(lang string, loc *time.Location) Text {
 		notes = append(notes, s)
 	}
 	if d.Seats > 0 {
-		notes = append(notes, w.say("选手丢包率只统计终端有响应时段，座位按报告生成时地址对应。", "Loss is counted while a PC answered; seats go by their addresses when the report was made."))
+		notes = append(notes, w.say("选手丢包率只统计终端连接时段，断开时段及断开前后各 1 分钟不计入；座位按报告生成时地址对应。选手终端断开不计为网络故障。", "Loss is counted while a PC or phone was connected, without the minute before and after it was off; seats go by their addresses when the report was made. A player who disconnects is no fault."))
 	}
 	add("说明", "Notes", Section{Lines: listed(notes)})
 	return out.mapped(short)

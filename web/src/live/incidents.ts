@@ -19,6 +19,7 @@ export interface TimelineEntry {
   device_id?: string;
   port_id?: string;
   port?: string;
+  seat?: boolean; // a cable put in or pulled at a player's port
   category?: AlertCategory;
   line?: boolean; // of an Internet line
   from?: string;

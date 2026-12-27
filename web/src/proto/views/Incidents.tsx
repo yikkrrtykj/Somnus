@@ -113,12 +113,17 @@ function TimelinePanel({ ws }: { ws?: string }) {
   const [kind, setKind] = useState("");
   const [text, setText] = useState("");
   const [all, setAll] = useState(false);
+  // The players' ports, which phones leave after every round: folded away
+  // until somebody asks or looks for one.
+  const [seats, setSeats] = useState(false);
   const data = read.data;
-  const rows = useMemo(() => {
+  const found = useMemo(() => {
     const q = text.trim().toLowerCase();
     return (data?.entries ?? []).filter((e) => (!kind || e.kind === kind) && (!q || [e.subject, shortNames(e.subject), e.port, shortPort(e.port ?? ""), e.from, e.to].some((s) => s?.toLowerCase().includes(q))));
   }, [data, kind, text]);
   const kinds = [...new Set((data?.entries ?? []).map((e) => e.kind))].sort();
+  const folded = seats || text.trim() ? 0 : found.filter((e) => e.seat).length;
+  const rows = useMemo(() => (folded ? found.filter((e) => !e.seat) : found), [found, folded]);
   const shown = all ? rows : rows.slice(0, SHOWN);
   return (
     <div className="grid grid-cols-1 gap-3" data-testid="timeline-panel">
@@ -132,6 +137,11 @@ function TimelinePanel({ ws }: { ws?: string }) {
           ))}
         </select>
         <input className={cn(field, "w-40")} value={text} placeholder={t("incidents.filter")} aria-label={t("incidents.filter")} onChange={(e) => setText(e.target.value)} data-testid="timeline-filter" />
+        {folded || seats ? (
+          <button type="button" className={link} aria-expanded={seats} onClick={() => setSeats(!seats)} data-testid="timeline-seats">
+            {seats ? t("incidents.seatsHide") : t("incidents.seatsShow", { n: folded })}
+          </button>
+        ) : null}
         <span className="ml-auto flex items-center gap-1">
           {HOURS.map((h) => (
             <button key={h} type="button" className={seg(h === hours)} aria-pressed={h === hours} onClick={() => setParam("hours", h === 6 ? undefined : String(h))} data-testid={`timeline-${h}h`}>

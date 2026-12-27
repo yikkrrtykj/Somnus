@@ -7102,6 +7102,10 @@
           },
           "fault": {
             "type": "string"
+          },
+          "seat": {
+            "type": "boolean",
+            "description": "A cable put in or pulled at a player's port."
           }
         },
         "required": [

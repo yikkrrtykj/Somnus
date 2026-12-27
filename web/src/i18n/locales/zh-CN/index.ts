@@ -647,6 +647,8 @@ const zhCN = {
     view: { alerts: "告警", timeline: "时间线", reports: "报告" },
     hours: "{{n}}小时",
     filter: "设备名、端口",
+    seatsShow: "已收起选手端口通断 {{n}} 条，显示",
+    seatsHide: "收起选手端口通断",
     package: "导出证据包",
     packageHint: "时间线、断线前后 Ping 原始记录、采样间隔和校验值",
     cut: "只显示最近 {{n}} 条，共 {{total}} 条",
