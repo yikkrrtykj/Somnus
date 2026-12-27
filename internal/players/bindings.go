@@ -201,3 +201,52 @@ func loadPins(ctx context.Context, st *storage.Store, ws string) (map[SeatKey]Se
 	}
 	return out, rows.Err()
 }
+
+// SeatSpan is an address a seat had, and from when to when.
+type SeatSpan struct {
+	SeatKey
+	Network, Address string
+	From, To         time.Time
+}
+
+// SeatAddresses are the addresses the seats had in [from, to], also of those
+// who left since, the oldest first. One that went on under a new binding (its
+// port became known, a pause of less than a minute) is one span.
+func SeatAddresses(ctx context.Context, st *storage.Store, ws string, from, to time.Time) ([]SeatSpan, error) {
+	rows, err := st.Reader().QueryContext(ctx, `SELECT team, seat, network, ip, valid_from, coalesce(valid_to, '') FROM player_seat_bindings
+		WHERE workspace_id=? AND valid_from<? AND (valid_to IS NULL OR valid_to>?) ORDER BY valid_from`, ws, timefmt.Format(to), timefmt.Format(from))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	type whose struct {
+		SeatKey
+		network, address string
+	}
+	last := map[whose]int{}
+	var out []SeatSpan
+	for rows.Next() {
+		var s SeatSpan
+		var a, b string
+		if err := rows.Scan(&s.Team, &s.Seat, &s.Network, &s.Address, &a, &b); err != nil {
+			return nil, err
+		}
+		if s.From, err = timefmt.Parse(a); err != nil {
+			return nil, err
+		}
+		s.To = to
+		if b != "" {
+			if s.To, err = timefmt.Parse(b); err != nil {
+				return nil, err
+			}
+		}
+		k := whose{s.SeatKey, s.Network, s.Address}
+		if i, ok := last[k]; ok && s.From.Sub(out[i].To) < time.Minute {
+			out[i].To = s.To
+			continue
+		}
+		last[k] = len(out)
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}

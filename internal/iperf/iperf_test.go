@@ -136,19 +136,19 @@ func TestRunnerArgvFallbackAndHistory(t *testing.T) {
 	}
 	r.Wait()
 	got, ok := r.Status("ws-a", task.ID)
-	if !ok || got.State != StateComplete || len(got.Results) != 2 || got.Results[1].Direction != "download" || got.Percent != 100 {
+	if !ok || got.State != StateComplete || len(got.Results) != 2 || got.Results[0].Direction != "download" || got.Results[1].Direction != "upload" || got.Percent != 100 {
 		t.Fatalf("status: %+v", got)
 	}
 	// The vetted address, never the name, and an argument vector.
 	first := fe.calls[0]
-	want := []string{"/usr/bin/iperf3", "-c", "23.249.58.14", "-p", "5201", "--connect-timeout", "3000", "-t", "3", "-P", "2", "-J"}
+	want := []string{"/usr/bin/iperf3", "-c", "23.249.58.14", "-p", "5201", "--connect-timeout", "3000", "-t", "3", "-P", "2", "-J", "-R"}
 	if strings.Join(first, " ") != strings.Join(want, " ") {
 		t.Fatalf("argv: %v", first)
 	}
-	// Download reuses the port that worked first (V1) and adds -R.
+	// The upload comes second, to the port that worked, without -R.
 	last := fe.calls[len(fe.calls)-1]
-	if last[4] != "5202" || last[len(last)-1] != "-R" {
-		t.Fatalf("download argv: %v", last)
+	if last[4] != "5202" || last[len(last)-1] == "-R" {
+		t.Fatalf("upload argv: %v", last)
 	}
 	// Workspace isolation: another Workspace sees no such task.
 	if _, ok := r.Status("ws-b", task.ID); ok {
@@ -216,7 +216,7 @@ func TestRunnerSingleTaskStopAndDeadline(t *testing.T) {
 		t.Fatalf("busy: %v %v", busy, own)
 	}
 	live, _ := r.Status("ws-a", "")
-	if live.State != StateRunning || live.Phase != "upload" || live.CurrentPort != 5201 {
+	if live.State != StateRunning || live.Phase != "download" || live.CurrentPort != 5201 {
 		t.Fatalf("live: %+v", live)
 	}
 	got, err := r.Stop(context.Background(), "ws-a", "u", task.ID)
@@ -247,7 +247,7 @@ func TestRunnerRealProcess(t *testing.T) {
 	argsFile := filepath.Join(dir, "args")
 	script := filepath.Join(dir, "iperf3")
 	body := "#!" + sh + "\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >> " + argsFile + "; done\n" +
-		"case \"$*\" in *-R*) sleep 30;; esac\ncat <<'EOF'\n" + sampleJSON + "\nEOF\n"
+		"case \"$*\" in *-R*) ;; *) sleep 30;; esac\ncat <<'EOF'\n" + sampleJSON + "\nEOF\n"
 	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,7 @@ func TestRunnerRealProcess(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		st, _ := r.Status("ws", task.ID)
-		if st.Direction == "download" || time.Now().After(deadline) {
+		if st.Direction == "upload" || time.Now().After(deadline) {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)

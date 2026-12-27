@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Standalone blank-machine acceptance driver (E-R01). It talks only to the
 // installed services on loopback and asserts real collection end to end:
-// configuration transaction -> file_sd -> Prometheus/Blackbox/SNMP Exporter
+// configuration transaction -> file_sd -> Prometheus/somnus-probe/SNMP Exporter
 // -> V2 runtimes -> /live, history, SSE -> the browser.
 //
-//   node standalone.mjs <phase>     phases: unconfigured | configure | verify | browser | remember | kept
+//   node standalone.mjs <phase>     phases: unconfigured | configure | verify | browser | probeless | remember | kept
 //
 // Environment (all loopback / local):
 //   ACC_BASE           V2 base URL                    (http://127.0.0.1:8088)
@@ -156,7 +156,7 @@ async function unconfigured() {
   record("unconfigured.no_workspace", Array.isArray(wss) && wss.length === 0, { workspaces: wss });
   const t = await (await fetch(`${PROM}/api/v1/targets?state=active`)).json();
   const jobs = [...new Set(t.data.activeTargets.map((x) => x.labels.job))].sort();
-  record("unconfigured.only_self_scrapes", jobs.every((j) => ["prometheus", "blackbox-exporter", "snmp-exporter"].includes(j)), { jobs });
+  record("unconfigured.only_self_scrapes", jobs.every((j) => ["prometheus", "somnus-probe", "blackbox-exporter", "snmp-exporter"].includes(j)), { jobs });
   for (const p of ["/healthz", "/readyz"]) {
     const r = await fetch(BASE + p);
     record(`unconfigured${p}`, r.status === 200, { status: r.status });
@@ -248,8 +248,8 @@ async function verify() {
     return { ok, evidence: byJob };
   }, 120_000);
 
-  // 2. Real Blackbox ICMP: reachable targets succeed, the unreachable one fails.
-  await waitFor("collect.blackbox_icmp", async () => {
+  // 2. Real ICMP: reachable targets succeed, the unreachable one fails.
+  await waitFor("collect.icmp", async () => {
     const d = await prom(`probe_success{workspace_id="${WS}"}`);
     const v = Object.fromEntries(d.result.map((r) => [`${r.metric.job}|${r.metric.instance}`, Number(r.value[1])]));
     const ok = v["infra-isp-ping|ISP-A"] === 1 && v["infra-core-ping|core-1"] === 1 && v[`player-ping|${PLAYERS["1-1"]}`] === 1 &&
@@ -375,6 +375,26 @@ async function verify() {
   record("safety.nothing_sent", status.sending === "on" && status.stats.sent === 0, { sending: status.sending, sent: status.stats.sent });
 }
 
+// The probe is stopped: what it asked is unknown, on the pages and in the
+// alerts, and never down.
+async function probeless() {
+  const alerts = async () => (await call("GET", `/api/v2/workspaces/${WS}/alerts`)).events ?? [];
+  const before = new Set((await alerts()).map((e) => JSON.stringify([e.id, e.state])));
+  await waitFor("probeless.unknown", async () => {
+    const live = await call("GET", `/api/v2/workspaces/${WS}/live`);
+    const targets = live.domains.ping.body.targets.map((t) => `${t.key}:${t.state}`);
+    const seat = live.domains.tournament.body.teams.find((x) => x.team === 1).seats.find((s) => s.seat === 1);
+    const ok = targets.length > 0 && targets.every((t) => t.endsWith(":unknown")) && seat.status !== "offline" && seat.status !== "online";
+    return { ok, evidence: { targets, seat: seat.status } };
+  }, 60_000);
+  // Longer than the ten seconds after which a device that is down is one.
+  await sleep(20_000);
+  const live = await call("GET", `/api/v2/workspaces/${WS}/live`);
+  const down = live.domains.ping.body.targets.filter((t) => t.state === "down");
+  const raised = (await alerts()).filter((e) => !before.has(JSON.stringify([e.id, e.state])));
+  record("probeless.no_alert", down.length === 0 && raised.length === 0, { down: down.map((t) => t.key), raised });
+}
+
 async function browser() {
   const req = createRequire(path.join(env("ACC_WEB", "web"), "package.json"));
   const { chromium } = req("playwright");
@@ -442,7 +462,7 @@ async function browser() {
 }
 
 const PHASE = process.argv[2];
-const phases = { unconfigured, configure, verify, browser, remember, kept };
+const phases = { unconfigured, configure, verify, browser, probeless, remember, kept };
 if (!phases[PHASE]) {
   console.error(`usage: standalone.mjs ${Object.keys(phases).join("|")}`);
   process.exit(2);

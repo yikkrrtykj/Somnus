@@ -140,7 +140,7 @@ function StagePart() {
           <Pick
             id="layout"
             value={layout?.id ?? ""}
-            onChange={(id) => id && set(setStage(body, id, null, size))}
+            onChange={(id) => id && set(setStage(body, id, null, 0))}
             options={[...(layout ? [] : [["", t("config.notChosen")] as [string, string]]), ...LAYOUTS.map((l): [string, string] => [l.id, t(`proto.layouts.${l.id}` as "proto.layouts.match-5v5")])]}
           />
         </Field>
@@ -192,7 +192,8 @@ function StagePart() {
       ) : null}
       {paste === null ? null : (
         <div className="max-w-md space-y-2">
-          <textarea className="w-full rounded border border-bg-3 bg-bg-0 px-2 py-1 text-sm text-slate-100" rows={6} value={paste} placeholder={t("config.pasteHint")} onChange={(e) => setPaste(e.target.value)} data-testid="cfg-paste-text" />
+          <p className="text-xs text-slate-400">{t("config.pasteHint")}</p>
+          <textarea className="w-full rounded border border-bg-3 bg-bg-0 px-2 py-1 text-sm text-slate-100" rows={6} value={paste} placeholder={t("config.pasteExample")} onChange={(e) => setPaste(e.target.value)} data-testid="cfg-paste-text" />
           {wrong.map((r) => (
             <p key={r.line} className="text-xs text-state-critical" data-testid={`cfg-paste-bad-${r.line}`}>
               {t("config.pasteLine", { n: r.line })}: {t(`config.nameBad.${r.error ?? "format"}` as "config.nameBad.format")}

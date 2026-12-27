@@ -144,11 +144,10 @@ install_release_dir() {
 }
 
 validate_standalone_stack() {
-  local etc prom_cfg rules_cfg bb_cfg snmp_up snmp_mod snmp_auth promtool_bin bb_bin snmp_bin
+  local etc prom_cfg rules_cfg snmp_up snmp_mod snmp_auth promtool_bin snmp_bin
   etc="$(p "$ETC_DIR")"
   prom_cfg="${etc}/prometheus/prometheus.yml"
   rules_cfg="${etc}/prometheus/monitor-v2.rules.yml"
-  bb_cfg="${etc}/blackbox/config.yml"
   snmp_up="${etc}/snmp/upstream.yml"
   snmp_mod="${etc}/snmp/modules.yml"
   snmp_auth="${etc}/snmp/auth.yml"
@@ -157,12 +156,11 @@ validate_standalone_stack() {
   # (has_standalone_binaries); every check below is mandatory, so a missing
   # tool or config can never be reported as a validated install.
   promtool_bin="${PKG}/bin/promtool"
-  bb_bin="${PKG}/bin/blackbox_exporter"
   snmp_bin="${PKG}/bin/snmp_exporter"
   [ -f "$snmp_up" ] || die "standalone SNMP upstream modules missing: ${snmp_up}"
   "$promtool_bin" check rules "$rules_cfg" >/dev/null || die "promtool check rules failed: ${rules_cfg}"
   "$promtool_bin" check config "$prom_cfg" >/dev/null || die "promtool check config failed: ${prom_cfg}"
-  "$bb_bin" --config.file="$bb_cfg" --config.check >/dev/null || die "blackbox_exporter config check failed: ${bb_cfg}"
+  check_probe "$PKG"
   "$snmp_bin" --config.file="$snmp_up" --config.file="$snmp_mod" --config.file="$snmp_auth" --dry-run >/dev/null || \
     die "snmp_exporter config dry-run failed"
   # The modules the published SNMP jobs request must resolve (an absent
@@ -173,34 +171,8 @@ validate_standalone_stack() {
   done
 }
 
-install_units() {
-  local mode unit_dir src_main src_prom src_bb src_snmp
-  mode="$1"
-  unit_dir="$(p "$UNIT_DIR")"
-  if [ "$DRY_RUN" = "1" ]; then
-    record "dry-run: render systemd units into ${unit_dir} (mode=${mode})"
-    return 0
-  fi
-  mkdir -p "$unit_dir"
-  src_main="$(pkg_asset "$PKG" "systemd/monitor-v2.service")"
-  render_template "$src_main" "${unit_dir}/${UNIT_NAME}"
-  chmod 0644 "${unit_dir}/${UNIT_NAME}"
-  if [ "$mode" = "standalone" ]; then
-    src_prom="$(pkg_asset "$PKG" "systemd/monitor-v2-prometheus.service")"
-    src_bb="$(pkg_asset "$PKG" "systemd/monitor-v2-blackbox.service")"
-    src_snmp="$(pkg_asset "$PKG" "systemd/monitor-v2-snmp-exporter.service")"
-    render_template "$src_prom" "${unit_dir}/monitor-v2-prometheus.service"
-    render_template "$src_bb" "${unit_dir}/monitor-v2-blackbox.service"
-    render_template "$src_snmp" "${unit_dir}/monitor-v2-snmp-exporter.service"
-    chmod 0644 \
-      "${unit_dir}/monitor-v2-prometheus.service" \
-      "${unit_dir}/monitor-v2-blackbox.service" \
-      "${unit_dir}/monitor-v2-snmp-exporter.service"
-  fi
-}
-
 main() {
-  local mode ver etc data cfg prom_cfg rules_cfg bb_cfg snmp_mod snmp_auth scrape_env max_schema db_schema
+  local mode ver etc data cfg prom_cfg rules_cfg snmp_mod snmp_auth scrape_env max_schema db_schema
   local want_listen restart_main installed
 
   parse_common "$@"
@@ -222,7 +194,7 @@ main() {
     die "installed in ${installed} mode; to change it, run uninstall.sh (data is kept), rename $(p "$ETC_DIR") and install again"
   fi
   if [ "$mode" = "standalone" ]; then
-    has_standalone_binaries "$PKG" || die "package missing standalone components (prometheus, promtool, blackbox_exporter, snmp_exporter, snmp-upstream.yml): ${PKG}"
+    has_standalone_binaries "$PKG" || die "package missing standalone components (prometheus, promtool, somnus-probe, snmp_exporter, snmp-upstream.yml): ${PKG}"
   fi
 
   acquire_deploy_lock
@@ -264,7 +236,6 @@ main() {
     if [ "$mode" = "standalone" ]; then
       mkdir -p \
         "${etc}/prometheus" \
-        "${etc}/blackbox" \
         "${etc}/snmp" \
         "${data}/prometheus" \
         "${data}/targets/custom" \
@@ -272,7 +243,7 @@ main() {
         "${data}/targets/infra" \
         "${data}/targets/snmp" \
         "${data}/targets/ap"
-      chmod 0750 "${etc}/prometheus" "${etc}/blackbox" "${etc}/snmp"
+      chmod 0750 "${etc}/prometheus" "${etc}/snmp"
     fi
 
     if [ ! -f "$cfg" ]; then
@@ -322,12 +293,6 @@ main() {
         chmod 0644 "$prom_cfg"
       fi
 
-      bb_cfg="${etc}/blackbox/config.yml"
-      if [ ! -f "$bb_cfg" ]; then
-        cp "$(pkg_asset "$PKG" "standalone/blackbox.yml")" "$bb_cfg"
-        chmod 0644 "$bb_cfg"
-      fi
-
       cp "$(pkg_asset "$PKG" "standalone/snmp-upstream.yml")" "${etc}/snmp/upstream.yml"
       chmod 0644 "${etc}/snmp/upstream.yml"
 
@@ -365,7 +330,7 @@ main() {
     snapshot_etc "$ver"
   fi
 
-  install_units "$mode"
+  write_units "$PKG" "$mode"
 
   if [ -x "$(p "$PREFIX")/current/bin/iperf3" ]; then
     log "iperf3: bundled $(p "$PREFIX")/current/bin/iperf3 (first on the service PATH)"
@@ -375,10 +340,7 @@ main() {
 
   systemctl_do daemon-reload
   if [ "$mode" = "standalone" ]; then
-    systemctl_do enable --now monitor-v2-blackbox.service monitor-v2-snmp-exporter.service monitor-v2-prometheus.service
-    wait_http_url "http://${BLACKBOX_LISTEN}/-/healthy" 30
-    wait_http_url "http://${SNMP_LISTEN}/-/healthy" 30
-    wait_http_url "http://${PROM_LISTEN}/-/ready" 45
+    start_stack
   fi
   if [ "$restart_main" = "1" ] && service_active; then
     systemctl_do restart "$UNIT_NAME"

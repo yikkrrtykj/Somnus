@@ -195,6 +195,14 @@ func TestB3LiveSnapshotAndSSE(t *testing.T) {
 		done()
 	}
 
+	// The server frees the place of a stream a moment after the reader left:
+	// the next one waits for it, or it is one too many.
+	leave := func(done func()) {
+		t.Helper()
+		done()
+		waitSSEOpen(t, api, 0)
+	}
+
 	// Stream: snapshot first, then domain events with monotonic ids, the
 	// stream outliving RequestTimeout (200 ms).
 	resp, ch, done := stream(t, url, viewer)
@@ -212,7 +220,7 @@ func TestB3LiveSnapshotAndSSE(t *testing.T) {
 	if n1, _ := comp.ParseWorkspaceID("demo", snap.id); !strings.Contains(ev.data, `"domain":"ping"`) || func() bool { n2, _ := comp.ParseWorkspaceID("demo", ev.id); return n2 <= n1 }() {
 		t.Fatalf("event %+v after %s", ev, snap.id)
 	}
-	done()
+	leave(done)
 
 	// Replay from Last-Event-ID: coalesced changes since, no snapshot.
 	f.bump(live.DomainPing)
@@ -223,12 +231,12 @@ func TestB3LiveSnapshotAndSSE(t *testing.T) {
 	if !strings.Contains(r1.data+r2.data, `"ping"`) || !strings.Contains(r1.data+r2.data, `"system_health"`) {
 		t.Fatalf("replay: %v %v", r1, r2)
 	}
-	done()
+	leave(done)
 	// Unknown / foreign id: resync then a full snapshot.
 	_, ch, done = stream(t, url, viewer, "Last-Event-ID", "ffff-1")
 	next(t, ch, "resync")
 	next(t, ch, "snapshot")
-	done()
+	leave(done)
 
 	// The event screen, without a session: it asks for the three domains it
 	// draws and gets no others.
@@ -247,7 +255,7 @@ func TestB3LiveSnapshotAndSSE(t *testing.T) {
 	if ke := next(t, ch, "domain"); !strings.Contains(ke.data, `"domain":"tournament"`) {
 		t.Fatalf("screen event: %s", ke.data)
 	}
-	done()
+	leave(done)
 
 	// The Ping screen: Ping, topology (the groups) and the stage, redacted.
 	pingTV := &client{env: &e2}
@@ -263,7 +271,7 @@ func TestB3LiveSnapshotAndSSE(t *testing.T) {
 	if ke := next(t, ch, "domain"); !strings.Contains(ke.data, `"domain":"ping"`) || strings.Contains(ke.data, "192.0.2.7") {
 		t.Fatalf("ping screen event: %s", ke.data)
 	}
-	done()
+	leave(done)
 
 	// Per-principal limit (2): the third concurrent stream is refused.
 	_, c1, d1 := stream(t, url, oper)
@@ -287,7 +295,7 @@ func TestB3LiveSnapshotAndSSE(t *testing.T) {
 	// Revocation: logout ends the stream within the revalidation interval.
 	oper.do("POST", "/api/v2/auth/logout", nil, 204, "X-CSRF-Token", oper.csrf)
 	next(t, c1, "revoked")
-	d1()
+	leave(d1)
 	// Shutdown: Close ends open streams.
 	_, ch, done = stream(t, url, viewer)
 	next(t, ch, "snapshot")

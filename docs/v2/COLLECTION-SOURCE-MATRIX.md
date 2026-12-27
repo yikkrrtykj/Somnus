@@ -11,7 +11,7 @@
 
 ## 1. Prometheus 抓取（`prometheus-gen-config.sh`，镜像 `prom/prometheus:v2.53.1`）
 
-全局 `scrape_interval` 默认 10 s（`PROMETHEUS_SCRAPE_INTERVAL`），保留 15 天。所有 ICMP job 走 Blackbox（`module: [icmp]`），所有 SNMP job 走 SNMP Exporter（`auth: [${SNMP_AUTH}]`）。
+全局 `scrape_interval` 默认 10 s（`PROMETHEUS_SCRAPE_INTERVAL`），保留 15 天。所有 ICMP job 走 Blackbox（`module: [icmp]`）；V2 Standalone 自 2.2.9 起由 [somnus-probe](../../probe/README.md) 回答同一请求，job、标签和指标名不变，所有 SNMP job 走 SNMP Exporter（`auth: [${SNMP_AUTH}]`）。
 
 **标签合同（关键）**：除下表注明者外，V1 的 relabel 把 `instance` 改写为**显示名**（`display_name`，无显示名时为地址），真实地址放在 `target_ip`。因此 V2 适配器按 job 选择可信地址标签，不能统一用 `instance`。
 
@@ -19,11 +19,11 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `infra-isp-ping` | Blackbox icmp | 1 s（`ISP_PING_SCRAPE_INTERVAL`） | `ISP_PING` + `isp_targets.json`（file_sd，ISP 发现） | `target_ip` | `probe_success` gauge 0/1，`probe_duration_seconds`，`probe_icmp_duration_seconds{phase}` | ICMP 模板族（job 已列入 ICMP 白名单） | B1 映射；ISP 模板与业务 B2 |
 | `infra-wan-ping` | Blackbox icmp | 2 s | V1 无；每条外网线路的公网地址（`wan_ip`，手填或从防火墙读到） | `target_ip` | 同上 | ICMP 模板族（job 已列入 ICMP 白名单） | V2 新增；只显示，不参与告警和健康计数 |
-| `infra-core-ping` | Blackbox icmp | 2 s（`INFRA_PING_SCRAPE_INTERVAL`） | `CORE_SWITCH_PING` | `target_ip` | 同上 | `icmp_core` | B1 实现（隔离 Blackbox，`TestRealBlackbox`） |
+| `infra-core-ping` | Blackbox icmp | 2 s（`INFRA_PING_SCRAPE_INTERVAL`） | `CORE_SWITCH_PING` | `target_ip` | 同上 | `icmp_core` | B1 实现（隔离 somnus-probe，`TestRealProbe`） |
 | `infra-dist-ping` | Blackbox icmp | 2 s | `DIST_SWITCH_PING` + `switch_targets.json` | `target_ip` | 同上 | `icmp_dist` | B1 实现（模板单测） |
-| `infra-fw-ping` | Blackbox icmp | 2 s | `FIREWALL_PING`（VIP） | `target_ip` | 同上 | `icmp_fw` | B1 实现（隔离 Blackbox；真实丢包仅 CI runner 可验证） |
+| `infra-fw-ping` | Blackbox icmp | 2 s | `FIREWALL_PING`（VIP） | `target_ip` | 同上 | `icmp_fw` | B1 实现（隔离 somnus-probe；真实丢包仅 CI runner 可验证） |
 | `infra-fw-unit-ping` | Blackbox icmp | 2 s | `FIREWALL_UNIT_SNMP_TARGETS`（物理单元） | `target_ip` | 同上 | `icmp_fw_unit`（HA 单元归属 B2） | B1 实现（模板单测） |
-| `infra-srv-ping` | Blackbox icmp | 2 s | `SERVER_PING` | `target_ip` | 同上 | `icmp_srv` | B1 实现（隔离 Blackbox：Exporter 不可达 = Unknown） |
+| `infra-srv-ping` | Blackbox icmp | 2 s | `SERVER_PING` | `target_ip` | 同上 | `icmp_srv` | B1 实现（隔离 somnus-probe：Exporter 不可达 = Unknown） |
 | `infra-ap-ping` | Blackbox icmp | 2 s | `ap-ping-targets.json`（Collector 原子发布） | `target_ip` | 同上 | AP ICMP 独立任务（B2 无线） | B1 映射 |
 | `infra-switch-snmp` | SNMP Exporter `system_uptime`（GET sysUpTime、sysName） | 600 s | 核心 + 分布 + `switch_targets.json` | `target_ip` | `sysUpTime` gauge（百分之一秒，TimeTicks 32 位），`sysName` info | `switch_uptime_raw`（原始值，不换算） | B1 实现（模板单测；真实标签待证） |
 | `infra-fw-snmp` / `infra-fw-unit-snmp` | `system_uptime` | 600 s | 防火墙 VIP / 单元 | `target_ip` | 同上 | 防火墙 uptime 模板（VIP 与单元区分） | B1 映射；模板 B2 |
@@ -39,7 +39,7 @@
 
 SNMP Exporter（`prom/snmp-exporter:v0.26.0`）：`snmp.yml` 只定义 `if_mib`（ifTable、ifXTable，`max_repetitions` 25，`retries` 0，`timeout` 2 s）；`system_uptime`、`hillstone_ha`、`if_stack`、`cisco_stackwise`、`cisco_resources` 由 `docker-compose.yml` 在容器启动时写出。认证为 **SNMP v2c community**（`SNMP_COMMUNITY`），源码中没有 SNMPv3 的使用证据。
 
-V2 独立部署（[deploy/v2/standalone](../../deploy/v2/standalone/)）与 V1 有一处不同：`infra-switch-ifmib` 改用 V2 自己的 `switch_port` 模块，每 30 s 只 walk `ifAdminStatus` 和 `ifOperStatus` 两列，流量、错包、丢弃、速率和计数中断时间只用 GET 读在用端口（`ifOperStatus` 为 1），不再走整张 ifTable、ifXTable 和 `if_stack`。指标名、类型与上游 `if_mib` 一致；2.2.6 起序列不带 `ifName`、`ifDescr`、`ifAlias` 标签，按 `ifIndex` 认接口，V2 读取时把升级前后两段接成一条。断开端口没有计数样本，V2 按通断状态显示 0。LAG 归属由 V2 采集器每 5 分钟自己读取（`ifmib`/`lag` 能力），Prometheus 不再重复采。V2 对每台填了或扫到的交换机都采这个任务（V1 只采核心），拓扑页据此显示任意端口的通断、流量和错包；24 口交换机 9 口在用时，每次约 250 个值（原约 650 个，模拟）。
+V2 独立部署（[deploy/v2/standalone](../../deploy/v2/standalone/)）与 V1 有一处不同：`infra-switch-ifmib` 改用 V2 自己的 `switch_port` 模块，每 30 s 只 walk `ifAdminStatus` 和 `ifOperStatus` 两列，流量、错包、丢弃、速率和计数中断时间只用 GET 读在用端口（`ifOperStatus` 为 1），不再走整张 ifTable、ifXTable 和 `if_stack`。指标名、类型与上游 `if_mib` 一致；2.2.6 起序列不带 `ifName`、`ifDescr`、`ifAlias` 标签，按 `ifIndex` 认接口，V2 读取时把升级前后两段接成一条。断开端口没有计数样本，页面写“未连接”或“—”，不填 0。LAG 归属由 V2 采集器每 5 分钟自己读取（`ifmib`/`lag` 能力），Prometheus 不再重复采。V2 对每台填了或扫到的交换机都采这个任务（V1 只采核心），拓扑页据此显示任意端口的通断、流量和错包；24 口交换机 9 口在用时，每次约 250 个值（原约 650 个，模拟）。
 
 Blackbox（`prom/blackbox-exporter:v0.25.0`）：模块只有 `icmp`（`BLACKBOX_ICMP_TIMEOUT` 默认 1 s，ip4）与 `http_2xx`（未被任何 job 使用）。**没有 DNS 探测模块**：V1 的 “DNS” 指 Platform 按 A 记录解析域名后，以 ICMP 探测解析结果（见第 3 节）。
 

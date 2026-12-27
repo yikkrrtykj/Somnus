@@ -56,7 +56,14 @@ chown "$DRV_USER" "$WORK" "$REPORT"
 ETC=/etc/monitor-v2
 DATA=/var/lib/monitor-v2
 BIN=/opt/monitor-v2/current/bin
-UNITS=(monitor-v2-blackbox monitor-v2-snmp-exporter monitor-v2-prometheus monitor-v2)
+# The services of the installed release: somnus-probe took Blackbox's place in
+# 2.2.9, so an upgrade or a rollback can change them.
+units() {
+  local ask=monitor-v2-probe
+  [ ! -f /etc/systemd/system/monitor-v2-blackbox.service ] || ask=monitor-v2-blackbox
+  UNITS=("$ask" monitor-v2-snmp-exporter monitor-v2-prometheus monitor-v2)
+}
+units
 SIM="$(mktemp -d /tmp/monitor-v2-acc-sim.XXXXXX)"
 PIDS=()
 # The console is used the way the venue does: by the server's own address,
@@ -79,7 +86,7 @@ cleanup() {
   if [ "$rc" -ne 0 ]; then
     log "failure: service state and recent logs"
     for u in "${UNITS[@]}"; do systemctl --no-pager status "$u" 2>&1 | head -15 || true; done
-    journalctl --no-pager -n 80 -u monitor-v2 -u monitor-v2-prometheus -u monitor-v2-snmp-exporter -u monitor-v2-blackbox 2>&1 | tail -80 || true
+    journalctl --no-pager -n 80 -u monitor-v2 -u monitor-v2-prometheus -u monitor-v2-snmp-exporter -u monitor-v2-blackbox -u monitor-v2-probe 2>&1 | tail -80 || true
   fi
   for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null || true; done
   # snmpd saves its state into $SIM while it stops: removing the directory
@@ -107,7 +114,12 @@ drv() { # drv PHASE
 
 wait_ready() { # every unit active and every endpoint ready
   local u url
+  units
+  for u in monitor-v2-probe monitor-v2-blackbox; do
+    [ "$u" = "${UNITS[0]}" ] || ! systemctl is-active --quiet "$u" || rec "systemd.${u}.gone" 0 '"runs beside the other one"'
+  done
   for u in "${UNITS[@]}"; do
+    [ "$(systemctl is-enabled "$u")" = enabled ] || rec "systemd.${u}.enabled" 0 '"not enabled"'
     systemctl is-active --quiet "$u" || { rec "systemd.${u}.active" 0 "$(jstr "$(systemctl is-active "$u" || true)")"; }
   done
   for url in http://127.0.0.1:19115/-/healthy http://127.0.0.1:19116/-/healthy http://127.0.0.1:19090/-/ready "${WEB}/readyz"; do
@@ -218,6 +230,7 @@ if [ "$CUT" = 1 ]; then
   if runuser -u monitor-v2 -- curl -sS -m 8 -o /dev/null https://github.com 2>/dev/null; then rec offline.service_user_blocked 0 '"reachable"'; fi
   rec offline.service_user_blocked 1 '"monitor-v2 cannot reach github.com"'
 fi
+units
 for u in "${UNITS[@]}"; do
   [ "$(systemctl is-enabled "$u")" = enabled ] || rec "systemd.${u}.enabled" 0 '"not enabled"'
 done
@@ -266,6 +279,32 @@ systemctl start "${UNITS[@]}"
 wait_ready
 rec coldstart.services 1 '"stop all, start all"'
 drv verify
+
+# ---------------------------------------------------------------- the probe ends
+# Killed, it is back within seconds and nothing else restarts; stopped, what it
+# asked is unknown and no device goes down for it.
+without_probe() {
+  local was pid
+  [ "${UNITS[0]}" = monitor-v2-probe ] || return 0
+  was="$(systemctl show -p MainPID --value monitor-v2)"
+  for _ in 1 2 3 4 5 6 7 8; do
+    systemctl kill -s KILL monitor-v2-probe
+    for _ in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:19115/-/healthy 2>/dev/null && break; sleep 0.2; done
+  done
+  curl -fsS -o /dev/null http://127.0.0.1:19115/-/healthy || rec probe.killed_comes_back 0 '"not healthy after eight kills"'
+  rec probe.killed_comes_back 1 '"killed eight times in a row"'
+  drv verify
+  systemctl stop monitor-v2-probe
+  drv probeless
+  systemctl start monitor-v2-probe
+  wait_ready
+  drv verify
+  dense_pings probe.dense_pings_again
+  pid="$(systemctl show -p MainPID --value monitor-v2)"
+  [ "$pid" = "$was" ] || rec probe.monitor_kept_running 0 "$(jstr "${was} -> ${pid}")"
+  rec probe.monitor_kept_running 1 "$(jstr "pid ${pid}")"
+}
+without_probe
 
 # ---------------------------------------------------------------- soak
 if [ "$SOAK" != 0 ]; then

@@ -1,0 +1,20 @@
+# What the libraries of somnus-probe may be (cargo deny check, in CI): none
+# with a known vulnerability or withdrawn, from crates.io only, under licences
+# that let the program be passed on.
+[graph]
+targets = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"]
+
+[advisories]
+yanked = "deny"
+
+[licenses]
+allow = ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT"]
+private = { ignore = true }
+
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

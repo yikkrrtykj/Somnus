@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"math"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -14,12 +16,15 @@ import (
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/fastping"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/incident"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/syslog"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
@@ -235,13 +240,14 @@ func (x *incidents) portEntries(ctx context.Context, ws string, from, to time.Ti
 	if x.app.Syslog == nil {
 		return nil, false, nil
 	}
-	list, more, err := x.app.Syslog.Store.PortChanges(ctx, ws, from, to, 3000)
+	list, more, err := x.app.Syslog.Store.PortChanges(ctx, ws, from, to, 10000)
 	if err != nil {
 		return nil, false, err
 	}
 	type where struct{ id, name string }
 	at := map[string]where{}
 	ids := map[string]string{}
+	var seat map[string]bool
 	if pub, ok := x.source(ws); ok {
 		for _, n := range pub.Nodes {
 			name, addresses, _ := pub.Device(n.ID)
@@ -249,17 +255,57 @@ func (x *incidents) portEntries(ctx context.Context, ws string, from, to time.Ti
 				at[a] = where{n.ID, name}
 			}
 		}
-		for _, l := range pub.PortLoads() {
+		loads := pub.PortLoads()
+		for _, l := range loads {
 			ids[l.DeviceID+"|"+syslog.NormalizeIface(l.Port)] = l.PortID
 		}
+		var alias map[string]string
+		if x.app.Collection != nil {
+			alias = x.app.Collection.PortAliases(ws)
+		}
+		var teams []players.Team
+		if x.app.Players != nil {
+			if v, ok := x.app.Players.Get(ws); ok {
+				teams = v.Teams
+			}
+		}
+		seat = seatPorts(loads, alias, teams)
 	}
 	out := make([]incident.Entry, 0, len(list))
 	for _, c := range list {
 		w := at[c.Source]
+		id := ids[w.id+"|"+syslog.NormalizeIface(c.Port)]
 		out = append(out, incident.Entry{At: c.At, AtKind: incident.AtReceived, PrecisionS: 1, Kind: incident.KindPort, Source: "switch_log", Subject: cmp.Or(w.name, c.Source),
-			DeviceID: w.id, PortID: ids[w.id+"|"+syslog.NormalizeIface(c.Port)], Port: c.Port, To: c.State, Text: c.Reason})
+			DeviceID: w.id, PortID: id, Port: c.Port, To: c.State, Text: c.Reason, Seat: seat[id] && plugged(c.State)})
 	}
 	return out, more, nil
+}
+
+// plugged: a cable was put in or pulled, nothing the switch or a person did.
+func plugged(state string) bool { return state == "up" || state == "down" }
+
+// seatPorts are the ports of the players: those a seat uses, and those whose
+// description names one, which a seat without a PC does not tell.
+func seatPorts(loads []topology.PortLoad, alias map[string]string, teams []players.Team) map[string]bool {
+	used := map[string]bool{}
+	for _, t := range teams {
+		for _, s := range t.Seats {
+			for _, p := range []*players.SeatPort{s.Port, s.Other} {
+				if p != nil {
+					used[p.Device+"|"+strconv.Itoa(p.IfIndex)] = true
+				}
+			}
+		}
+	}
+	out := map[string]bool{}
+	for _, l := range loads {
+		if l.PortID == "" || l.PeerID != "" {
+			continue
+		}
+		_, _, named := collect.ParseSeatAlias(alias[l.PortID])
+		out[l.PortID] = named || l.Index != nil && used[l.Address+"|"+strconv.Itoa(l.Index.IfIndex)]
+	}
+	return out
 }
 
 // haEvery is how often the roles of the firewall units are read.
@@ -449,6 +495,69 @@ func (x *incidents) zone(ctx context.Context, ws string) (string, *time.Location
 	return cmp.Or(zone, notify.DefaultTimezone), notify.Location(zone)
 }
 
+// event is the name of the event.
+func (x *incidents) event(ctx context.Context, ws string) string {
+	if x.app.ConfigSvc != nil {
+		if agg, _, err := x.app.ConfigSvc.Active(ctx, ws); err == nil {
+			return agg.Basics.EventName
+		}
+	}
+	return ""
+}
+
+// drawn is how many devices and how many lines of a fault have a chart.
+const drawn = 2
+
+// curves are the pings of the devices of a fault that fell first, and the
+// traffic of its lines. What cannot be read has no chart.
+func (x *incidents) curves(ctx context.Context, ws string, events []notify.Event, from, to time.Time) []incident.Curve {
+	var out []incident.Curve
+	seen := map[string]bool{}
+	for _, e := range events {
+		key := pingKey(e)
+		if key == "" || seen[key] || x.app.Ping == nil {
+			continue
+		}
+		if len(seen) == drawn {
+			break
+		}
+		seen[key] = true
+		// Probes one by one are read for an hour at most.
+		end := earliest(to, from.Add(ping.MaxRawSpan))
+		// Every step has a ping, so that only what was lost leaves a hole.
+		job, _, _ := strings.Cut(key, "|")
+		cfg, _ := x.app.Ping.Config(ws)
+		c := incident.NewCurve(e.Subject, "ms", 1, from, end, infra.JobInterval(job, cfg.Intervals)*3/2+time.Second)
+		points, err := x.history(ctx, ws, key, from, end)
+		if err != nil {
+			x.app.Logger.Debug("fault course not read", "workspace", ws, "error", err.Error())
+			continue
+		}
+		for _, p := range points {
+			if at, err := timefmt.Parse(p.At); err == nil && p.Valid && p.OK && p.RTTms != nil {
+				c.Add(0, at, *p.RTTms)
+			}
+		}
+		out = append(out, c)
+	}
+	var names []string
+	for _, e := range events {
+		if e.Detail[notify.DetailClass] == notify.ClassISP || e.Category == notify.CategoryISPBandwidth {
+			names = append(names, e.Subject)
+		}
+	}
+	if len(names) > 0 {
+		lines, err := x.lines(ctx, ws, from, to, names...)
+		if err != nil {
+			x.app.Logger.Debug("fault traffic not read", "workspace", ws, "error", err.Error())
+		}
+		for _, l := range lines[:min(len(lines), drawn)] {
+			out = append(out, l.Traffic)
+		}
+	}
+	return out
+}
+
 // Fault reports on the fault an alert belongs to.
 func (x *incidents) Fault(ctx context.Context, ws, id string) (incident.Saved, incident.Body, []incident.Note, error) {
 	fail := func(err error) (incident.Saved, incident.Body, []incident.Note, error) {
@@ -493,13 +602,13 @@ func (x *incidents) Fault(ctx context.Context, ws, id string) (incident.Saved, i
 		x.app.Logger.Debug("fault pings not read", "workspace", ws, "error", perr.Error())
 		p.line.Missing = append(p.line.Missing, "probes")
 	}
-	in := incident.FaultInput{Group: g, Events: p.events, Timeline: p.line, Net: p.net, Seats: x.seats(ws), Probes: probes, Now: now}
+	in := incident.FaultInput{Group: g, Events: p.events, Timeline: p.line, Net: p.net, Seats: x.seats(ws), Probes: probes, Now: now, Event: x.event(ctx, ws)}
 	if len(notes) > 0 {
 		in.Note = &notes[0]
 	}
-	f := incident.NewFault(in)
+	in.Curves = x.curves(ctx, ws, mine, from, to)
 	_, loc := x.zone(ctx, ws)
-	b, err := incident.NewBody(f, func(lang string) incident.Text { return f.Text(lang, loc) })
+	b, err := incident.NewBody(incident.NewFault(in), loc)
 	return incident.Saved{Kind: incident.KindFault, Ref: g.ID, Subject: g.Subject}, b, notes, err
 }
 
@@ -562,13 +671,13 @@ func (x *incidents) Day(ctx context.Context, ws, day string) (incident.Saved, in
 	if in.Written, err = x.Store.WithAction(ctx, ws); err != nil {
 		miss("notes", err)
 	}
-	d := incident.NewDay(in)
-	b, err := incident.NewBody(d, func(lang string) incident.Text { return d.Text(lang, loc) })
+	in.Event = x.event(ctx, ws)
+	b, err := incident.NewBody(incident.NewDay(in), loc)
 	return incident.Saved{Kind: incident.KindDaily, Ref: day, Subject: day}, b, err
 }
 
-// lines are the Internet lines with their highest rates.
-func (x *incidents) lines(ctx context.Context, ws string, from, to time.Time) ([]incident.Line, error) {
+// lines are the Internet lines, or those of only, with their rates.
+func (x *incidents) lines(ctx context.Context, ws string, from, to time.Time, only ...string) ([]incident.Line, error) {
 	if x.app.Infra == nil {
 		return nil, nil
 	}
@@ -579,11 +688,17 @@ func (x *incidents) lines(ctx context.Context, ws string, from, to time.Time) ([
 	var out []incident.Line
 	var ids []string
 	for _, l := range v.Snapshot.WAN.Lines {
-		if l.Counted() {
+		if name := cmp.Or(l.Name, l.ID); l.Counted() && (len(only) == 0 || slices.Contains(only, name)) {
 			ids = append(ids, l.ID)
-			out = append(out, incident.Line{Name: cmp.Or(l.Name, l.ID)})
+			out = append(out, incident.Line{Name: name, Traffic: incident.NewCurve(name, "bps", 2, from, to, 30*time.Second)})
 		}
 	}
+	means := make([][2]mean, len(ids))
+	defer func() {
+		for i := range out {
+			out[i].MeanIn, out[i].MeanOut = means[i][0].value(), means[i][1].value()
+		}
+	}()
 	const part = 6 * time.Hour
 	for i := 0; i < len(ids); i += infra.WANHistoryMaxLines {
 		some := ids[i:min(len(ids), i+infra.WANHistoryMaxLines)]
@@ -601,11 +716,32 @@ func (x *incidents) lines(ctx context.Context, ws string, from, to time.Time) ([
 				o.PeakOverS = max(o.PeakOverS, res.RateWindowSeconds)
 				for _, p := range l.Points {
 					o.PeakIn, o.PeakOut = higher(o.PeakIn, p.InBPS), higher(o.PeakOut, p.OutBPS)
+					at, err := timefmt.Parse(p.T)
+					for way, v := range []*float64{p.InBPS, p.OutBPS} {
+						if v != nil && err == nil {
+							o.Traffic.Add(way, at, *v)
+							means[i+k][way].add(*v)
+						}
+					}
 				}
 			}
 		}
 	}
 	return out, nil
+}
+
+type mean struct {
+	sum float64
+	n   int
+}
+
+func (m *mean) add(v float64) { m.sum, m.n = m.sum+v, m.n+1 }
+func (m mean) value() *float64 {
+	if m.n == 0 {
+		return nil
+	}
+	v := m.sum / float64(m.n)
+	return &v
 }
 
 func higher(a, b *float64) *float64 {
@@ -622,50 +758,102 @@ const (
 	playedMinutes = 5
 )
 
-// seatLoss is the loss of each seat over the minutes its PC answered.
+// played are the minutes a PC or a phone was connected, with the share lost in
+// each: not those it was off, and not the ones it was unplugged or came back in.
+func played(samples []prom.Sample) []prom.Sample {
+	const minute = 60
+	gone := func(i, by int) bool {
+		k := i + by
+		if k < 0 || k >= len(samples) {
+			return false
+		}
+		return !(samples[k].V < off) || math.Abs(samples[k].T-samples[i].T) > 1.5*minute
+	}
+	var out []prom.Sample
+	for i, p := range samples {
+		if p.V >= 0 && p.V < off && !gone(i, -1) && !gone(i, 1) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// lossByMinute is one series to an address, also on the day of an update that
+// gave its counters another label.
+func lossByMinute(addresses []string) string {
+	match := fmt.Sprintf(`{job=%q,target_ip=~%q}[1m]`, fastping.JobName, strings.Join(addresses, "|"))
+	return "sum by (target_ip) (increase(" + fastping.MetricLostSeconds + match + ")) / sum by (target_ip) (increase(" + fastping.MetricSeconds + match + "))"
+}
+
+// lossRead is how many addresses the loss is read of at once.
+const lossRead = 50
+
+// seatLoss is the loss of each seat over the minutes it was connected, by the
+// addresses it had at the time: when the day is over the players have left.
 func (x *incidents) seatLoss(ctx context.Context, ws string, from, to time.Time) ([]incident.SeatLoss, error) {
 	if x.app.Players == nil || x.Reader == nil || to.Sub(from) < 2*time.Minute {
 		return nil, nil
 	}
-	v, ok := x.app.Players.Get(ws)
-	if !ok {
-		return nil, nil
-	}
-	seats := map[string]incident.Seat{}
-	var addresses []string
-	for _, t := range v.Teams {
-		for _, s := range t.Seats {
-			for _, e := range s.Entries {
-				if a, err := netip.ParseAddr(e.Address); err == nil && e.Status == s.Status && e.PingKey != "" {
-					seats[a.String()] = incident.Seat{Team: t.Team, Seat: s.Seat}
-					addresses = append(addresses, regexp.QuoteMeta(a.String()))
-					break
-				}
-			}
-		}
-	}
-	if len(addresses) == 0 {
-		return nil, nil
-	}
-	match := fmt.Sprintf(`{job=%q,target_ip=~%q}[1m]`, fastping.JobName, strings.Join(addresses, "|"))
-	series, err := x.Reader.QueryRange(ctx, "increase("+fastping.MetricLostSeconds+match+") / increase("+fastping.MetricSeconds+match+")", from.Add(time.Minute), to, time.Minute)
+	spans, err := players.SeatAddresses(ctx, x.app.Store, ws, from, to)
 	if err != nil {
 		return nil, err
 	}
-	var out []incident.SeatLoss
-	for _, s := range series {
-		sum, n := 0.0, 0
-		for _, p := range s.Samples {
-			if p.V >= 0 && p.V < off {
-				sum += p.V
-				n++
-			}
-		}
-		if at, ok := seats[s.Labels["target_ip"]]; ok && n >= playedMinutes {
-			out = append(out, incident.SeatLoss{Seat: at, Loss: sum / float64(n)})
+	// A cable goes before WiFi where a phone has both.
+	slices.SortStableFunc(spans, func(a, b players.SeatSpan) int {
+		return cmp.Compare(a.Network, b.Network) // wired, wireless
+	})
+	of := map[string][]prom.Sample{}
+	var addresses []string
+	for _, s := range spans {
+		if a, err := netip.ParseAddr(s.Address); err == nil && !slices.Contains(addresses, a.String()) {
+			addresses = append(addresses, a.String())
 		}
 	}
-	return out, nil
+	for some := range slices.Chunk(addresses, lossRead) {
+		for i := range some {
+			some[i] = regexp.QuoteMeta(some[i])
+		}
+		series, err := x.Reader.QueryRange(ctx, lossByMinute(some), from.Add(time.Minute), to, time.Minute)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range series {
+			of[s.Labels["target_ip"]] = played(s.Samples)
+		}
+	}
+	return seatMeans(spans, of), nil
+}
+
+// seatMeans is the mean loss of each seat over its minutes, those of the first
+// of its addresses where several have one.
+func seatMeans(spans []players.SeatSpan, of map[string][]prom.Sample) []incident.SeatLoss {
+	minutes := map[incident.Seat]map[float64]float64{}
+	var seats []incident.Seat
+	unix := func(t time.Time) float64 { return float64(t.UnixMilli()) / 1000 }
+	for _, s := range spans {
+		seat := incident.Seat{Team: s.Team, Seat: s.Seat}
+		if minutes[seat] == nil {
+			minutes[seat] = map[float64]float64{}
+			seats = append(seats, seat)
+		}
+		for _, p := range of[s.Address] {
+			// The minute that ends at T, whole.
+			if _, ok := minutes[seat][p.T]; !ok && p.T-60 >= unix(s.From) && p.T <= unix(s.To) {
+				minutes[seat][p.T] = p.V
+			}
+		}
+	}
+	var out []incident.SeatLoss
+	for _, seat := range seats {
+		sum := 0.0
+		for _, t := range slices.Sorted(maps.Keys(minutes[seat])) { // the same sum each time
+			sum += minutes[seat][t]
+		}
+		if n := len(minutes[seat]); n >= playedMinutes {
+			out = append(out, incident.SeatLoss{Seat: seat, Loss: sum / float64(n)})
+		}
+	}
+	return out
 }
 
 // Save keeps a report as it is now.
@@ -696,21 +884,6 @@ func (x *incidents) Saved(ctx context.Context, ws string) ([]incident.Saved, err
 
 func (x *incidents) Report(ctx context.Context, ws, id string) (incident.Saved, incident.Body, error) {
 	return x.Store.Get(ctx, ws, id)
-}
-
-// Send sends a saved report to the group of the Workspace, as it was saved.
-func (x *incidents) Send(ctx context.Context, ws, by, id string) (notify.Delivery, error) {
-	_, b, err := x.Store.Get(ctx, ws, id)
-	if err != nil {
-		return notify.Delivery{}, err
-	}
-	return x.app.Notify.SendReport(ctx, ws, by, time.Now(), func(lang string) (string, []string) {
-		t, ok := b.Text[lang]
-		if !ok {
-			t = b.Text[incident.Languages[0]]
-		}
-		return t.Title, t.Lines()
-	})
 }
 
 // Package is the evidence of a period as a file.

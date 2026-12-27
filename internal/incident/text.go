@@ -2,7 +2,7 @@ package incident
 
 import (
 	"fmt"
-	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,26 +12,104 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
-// Text is a report in words: the same report always gives the same words.
+// Text is a report in words: the same report always gives the same words. A
+// report saved by 2.2.8 has a title and sections of lines only.
 type Text struct {
-	Title    string    `json:"title"`
+	Title string `json:"title"`
+	// Info is what the report is about: a table without a head.
+	Info     *Table    `json:"info,omitempty"`
 	Sections []Section `json:"sections"`
 }
 
-// Section is one part of a report.
+// Section is one part of a report: its paragraphs, then its tables, then its
+// charts.
 type Section struct {
-	Title string   `json:"title"`
-	Lines []string `json:"lines"`
+	Title  string   `json:"title"`
+	Lines  []string `json:"lines"`
+	Tables []Table  `json:"tables,omitempty"`
+	Plots  []Plot   `json:"plots,omitempty"`
 }
 
-// Lines are the sections as a card takes them.
+// Plot names a chart and its lines or strips.
+type Plot struct {
+	Chart string   `json:"chart"`
+	Title string   `json:"title"`
+	Names []string `json:"names"`
+}
+
+// Table is a table. Without a head every other cell names the one after it.
+type Table struct {
+	Title string     `json:"title,omitempty"`
+	Head  []string   `json:"head,omitempty"`
+	Rows  [][]string `json:"rows"`
+}
+
+// mapped is the text with f applied to all of its words.
+func (t Text) mapped(f func(string) string) Text {
+	all := func(list []string) []string {
+		if list == nil {
+			return nil
+		}
+		return names(list, f)
+	}
+	table := func(t Table) Table {
+		return Table{f(t.Title), all(t.Head), names(t.Rows, all)}
+	}
+	t.Title = f(t.Title)
+	if t.Info != nil {
+		x := table(*t.Info)
+		t.Info = &x
+	}
+	t.Sections = slices.Clone(t.Sections)
+	for i := range t.Sections {
+		s := &t.Sections[i]
+		s.Title, s.Lines = f(s.Title), all(s.Lines)
+		if s.Tables != nil {
+			s.Tables = names(s.Tables, table)
+		}
+		if s.Plots != nil {
+			s.Plots = names(s.Plots, func(p Plot) Plot { return Plot{p.Chart, f(p.Title), all(p.Names)} })
+		}
+	}
+	return t
+}
+
+// Lines are all the words of a report, a heading marked by "# ".
 func (t Text) Lines() []string {
-	var out []string
+	out := []string{t.Title}
+	sheet := func(t Table) {
+		if t.Title != "" {
+			out = append(out, t.Title)
+		}
+		for _, r := range t.Rows {
+			out = append(out, strings.Join(r, " | "))
+		}
+	}
+	if t.Info != nil {
+		sheet(*t.Info)
+	}
 	for _, s := range t.Sections {
-		out = append(out, "# "+s.Title)
-		out = append(out, s.Lines...)
+		out = append(append(out, "# "+s.Title), s.Lines...)
+		for _, x := range s.Tables {
+			sheet(x)
+		}
+		for _, p := range s.Plots {
+			out = append(out, p.Title+" "+strings.Join(p.Names, " "))
+		}
 	}
 	return out
+}
+
+var iface = regexp.MustCompile(`(?i)\b(GigabitEthernet|TenGigabitEthernet|TwentyFiveGigE|HundredGigE|FortyGigabitEthernet|TwoGigabitEthernet|FiveGigabitEthernet|FastEthernet|Port-channel)(\d)`)
+
+var shortIface = map[string]string{"gigabitethernet": "Gi", "tengigabitethernet": "Te", "twentyfivegige": "Twe", "hundredgige": "Hu", "fortygigabitethernet": "Fo", "twogigabitethernet": "Tw", "fivegigabitethernet": "Fi", "fastethernet": "Fa", "port-channel": "Po"}
+
+// short writes the names of interfaces as the pages do: Te1/1/1.
+func short(s string) string {
+	return iface.ReplaceAllStringFunc(s, func(m string) string {
+		x := iface.FindStringSubmatch(m)
+		return shortIface[strings.ToLower(x[1])] + x[2]
+	})
 }
 
 // Languages a report is written in.
@@ -40,7 +118,8 @@ var Languages = []string{"zh-CN", "en-US"}
 type writer struct {
 	en  bool
 	loc *time.Location
-	now time.Time
+	// today is the day the report is about: its times stand without a date.
+	today string
 }
 
 func (w writer) say(zh, en string, args ...any) string {
@@ -55,7 +134,10 @@ func (w writer) at(s string) string {
 	if err != nil {
 		return "—"
 	}
-	return t.In(w.loc).Format("01-02 15:04:05")
+	if t = t.In(w.loc); w.today == t.Format(time.DateOnly) {
+		return t.Format("15:04:05")
+	}
+	return t.Format("01-02 15:04:05")
 }
 
 func (w writer) lasted(seconds float64) string {
@@ -141,7 +223,7 @@ func (w writer) missing(list []string) string {
 	return w.join(out)
 }
 
-// entry is one line of the timeline in words.
+// entry is what a line of the timeline tells, in words.
 func (w writer) entry(x Entry) string {
 	what := ""
 	switch x.Kind {
@@ -185,7 +267,18 @@ func (w writer) entry(x Entry) string {
 	default:
 		what = x.Subject + " " + x.Kind
 	}
-	return w.say("%s %s（%s，误差 %d 秒内）", "%s %s (%s, within %d s)", w.at(x.At), what, w.atKind(x.AtKind), x.PrecisionS)
+	return what
+}
+
+func (w writer) entries(list []Entry) Table {
+	t := Table{Title: w.say("相关事件", "Events"), Head: []string{w.say("时间", "Time"), w.say("事件", "Event"), w.say("时间依据", "Time taken from")}}
+	for i, x := range list {
+		if i == textEntries {
+			break
+		}
+		t.Rows = append(t.Rows, []string{w.at(x.At), w.entry(x), w.atKind(x.AtKind)})
+	}
+	return t
 }
 
 func (w writer) suspect(s Suspect) string {
@@ -212,8 +305,8 @@ func (w writer) suspect(s Suspect) string {
 	return s.Rule
 }
 
-func names[T any](list []T, f func(T) string) []string {
-	out := make([]string, len(list))
+func names[T, V any](list []T, f func(T) V) []V {
+	out := make([]V, len(list))
 	for i, x := range list {
 		out[i] = f(x)
 	}
@@ -223,230 +316,3 @@ func names[T any](list []T, f func(T) string) []string {
 func newWriter(lang string, loc *time.Location) writer { return writer{en: lang == "en-US", loc: loc} }
 
 const textEntries = 20
-
-// Text writes a fault report.
-func (f Fault) Text(lang string, loc *time.Location) Text {
-	w := newWriter(lang, loc)
-	g := f.Fault
-	state := w.say("已恢复", "over")
-	if g.Until == "" {
-		state = w.say("未恢复", "not over")
-	}
-	out := Text{Title: w.say("故障报告 %s %s %s", "Fault report %s %s, %s", g.Subject, w.at(g.Since), state)}
-	add := func(zh, en string, lines ...string) {
-		out.Sections = append(out.Sections, Section{Title: w.say(zh, en), Lines: lines})
-	}
-
-	var when []string
-	for _, a := range f.Alerts {
-		end := w.say("未恢复", "not over")
-		if a.Until != "" {
-			end = w.say("%s 恢复", "over %s", w.at(a.Until))
-			if a.Resolution == notify.TransitionWithdrawn {
-				end = w.say("%s 目标已移除，告警结束", "ended %s, target removed", w.at(a.Until))
-			}
-		}
-		when = append(when, w.say("%s %s：%s 开始，%s 发出告警，%s，持续 %s（误差 %d 秒内）", "%s %s: began %s, alerted %s, %s, lasted %s (within %d s)",
-			a.Subject, w.category(a.Category), w.at(a.Since), w.at(a.OpenedAt), end, w.lasted(a.Seconds), a.PrecisionS))
-	}
-	if len(when) > textEntries {
-		when = append(when[:textEntries], w.say("另有 %d 条告警", "%d more alerts", len(f.Alerts)-textEntries))
-	}
-	if len(f.Alerts) > 1 {
-		when = append(when, w.say("以上开始时间相差 60 秒内，只表示同时发生", "All began within 60 s of each other; that says no more than that they happened together"))
-	}
-	add("起止", "Time", when...)
-
-	hit := []string{}
-	if len(f.Devices) > 0 {
-		hit = append(hit, w.say("设备：%s（按当前拓扑）", "Devices: %s (by the present cabling)", w.some(names(f.Devices, func(d Named) string { return d.Name }), 12)))
-	}
-	if len(f.Seats) > 0 {
-		hit = append(hit, w.say("座位：%s（按当前座位接口）", "Seats: %s (by the present seat ports)", w.some(names(f.Seats, func(s Seat) string { return fmt.Sprintf("%d-%d", s.Team, s.Seat) }), 20)))
-	}
-	if len(f.Lines) > 0 {
-		hit = append(hit, w.say("外网线路：%s", "Internet lines: %s", w.join(f.Lines)))
-	}
-	add("影响", "Affected", append(hit, w.say("业务影响未知", "Effect on services: not known"))...)
-
-	var proof []string
-	for _, p := range f.Probes {
-		or := func(s string) string {
-			if s == "" {
-				return w.say("无记录", "no record")
-			}
-			return w.at(s)
-		}
-		proof = append(proof, w.say("%s Ping 每 %s 秒一次：最后有回应 %s，首次无回应 %s，重新有回应 %s", "%s, a ping every %s s: last answer %s, first lost %s, answering again %s",
-			p.Subject, strconv.FormatFloat(p.EveryS, 'f', -1, 64), or(p.LastOK), or(p.FirstLost), or(p.Back)))
-	}
-	for i, x := range f.Entries {
-		if i == textEntries {
-			break
-		}
-		proof = append(proof, w.entry(x))
-	}
-	if f.Total > textEntries {
-		proof = append(proof, w.say("相关记录共 %d 条，其余见时间线", "%d records in all, the others are on the timeline", f.Total))
-	}
-	if len(proof) == 0 {
-		proof = []string{w.say("没有相关记录", "No records")}
-	}
-	add("证据", "Evidence", proof...)
-
-	why := names(f.Suspects, w.suspect)
-	if len(why) == 0 {
-		why = []string{w.say("原因未知，没有符合规则的证据", "Not known: no record meets a rule")}
-	}
-	add("疑似原因", "Suspected cause", why...)
-
-	cause, action, remark := w.say("未确认", "Not confirmed"), w.say("未记录", "Not recorded"), ""
-	if n := f.Note; n != nil {
-		who := w.at(n.At)
-		if n.By != "" {
-			who = n.By + " " + who
-		}
-		if s := strings.TrimSpace(n.Cause); s != "" {
-			cause = w.say("%s（%s）", "%s (%s)", s, who)
-		}
-		if s := strings.TrimSpace(n.Action); s != "" {
-			action = w.say("%s（%s）", "%s (%s)", s, who)
-		}
-		remark = strings.TrimSpace(n.Remark)
-	}
-	add("确认原因", "Confirmed cause", cause)
-	add("实际处置", "What was done", action)
-	if remark != "" {
-		add("备注", "Remark", remark)
-	}
-
-	var left []string
-	for _, o := range f.Open {
-		switch o {
-		case OpenRunning:
-			left = append(left, w.say("故障未恢复", "The fault is not over"))
-		case OpenWithdraw:
-			left = append(left, w.say("有告警因目标移除结束，设备是否恢复未知", "An alert ended because its target was removed; whether it answers is not known"))
-		case OpenGap:
-			for _, g := range f.Gaps {
-				left = append(left, w.gap(g))
-			}
-		case OpenMissing:
-			if s := w.missing(f.Missing); s != "" {
-				left = append(left, w.say("数据不全：%s", "Incomplete: %s", s))
-			} else {
-				left = append(left, w.say("监控停机记录未知", "Whether the record has gaps is not known"))
-			}
-		case OpenCause:
-			left = append(left, w.say("原因待确认", "The cause is to be confirmed"))
-		case OpenAction:
-			left = append(left, w.say("处置待填写", "What was done is to be written down"))
-		}
-	}
-	if len(left) == 0 {
-		left = []string{w.say("无", "Nothing")}
-	}
-	add("遗留", "Left open", left...)
-	return out
-}
-
-func (w writer) group(g Group) string {
-	if g.Until == "" {
-		return w.say("%s %s，%s 开始，未恢复", "%s %s, since %s, not over", g.Subject, w.category(g.Category), w.at(g.Since))
-	}
-	return w.say("%s %s，%s 开始，持续 %s", "%s %s, began %s, lasted %s", g.Subject, w.category(g.Category), w.at(g.Since), w.lasted(g.Seconds))
-}
-
-// Text writes a day report.
-func (d Day) Text(lang string, loc *time.Location) Text {
-	w := newWriter(lang, loc)
-	out := Text{Title: w.say("日报 %s", "Day report %s", d.Day)}
-	add := func(zh, en string, lines ...string) {
-		out.Sections = append(out.Sections, Section{Title: w.say(zh, en), Lines: lines})
-	}
-	share := func() string {
-		if d.Complete == nil {
-			return w.say("数据完整度未知", "Whether the record is complete is not known")
-		}
-		// Rounded down: 100 % is the whole day.
-		return w.say("数据完整度 %s%%", "Record complete to %s%%", strconv.FormatFloat(float64(int(*d.Complete*1000))/10, 'f', -1, 64))
-	}
-	span := w.say("%s 到 %s（%s）", "%s to %s (%s)", w.at(d.Start), w.at(d.End), d.Zone)
-	if d.Partial {
-		span += w.say("，当天未结束", ", the day is not over")
-	}
-	var data []string
-	if d.Complete == nil || *d.Complete < 0.95 {
-		data = append(data, share(), span)
-	} else {
-		data = append(data, span, share())
-	}
-	for i, g := range d.Gaps {
-		if i == textEntries {
-			data = append(data, w.say("另有 %d 段", "%d more", len(d.Gaps)-i))
-			break
-		}
-		data = append(data, w.gap(g))
-	}
-	if s := w.missing(d.Missing); s != "" {
-		data = append(data, w.say("数据不全：%s", "Incomplete: %s", s))
-	}
-	add("数据", "Record", data...)
-
-	faults := []string{w.say("故障 %d 次，合计 %s", "%d faults, %s in all", d.Outages, w.lasted(d.OutageS))}
-	if d.Longest != nil {
-		faults = append(faults, w.say("最长：", "Longest: ")+w.group(*d.Longest))
-	}
-	for i, g := range d.Running {
-		if i == textEntries {
-			faults = append(faults, w.say("另有 %d 个未恢复", "%d more are not over", len(d.Running)-i))
-			break
-		}
-		faults = append(faults, w.say("未恢复：", "Not over: ")+w.group(g))
-	}
-	add("故障", "Faults", faults...)
-
-	var lines []string
-	for _, l := range d.Lines {
-		s := w.say("%s：断开 %d 次，合计 %s", "%s: down %d times, %s in all", l.Name, l.Outages, w.lasted(l.DownS))
-		if l.PeakOverS > 0 {
-			s += w.say("；峰值下载 %s，上传 %s（%d 秒平均）", "; peak download %s, upload %s (means of %d s)", w.rate(l.PeakIn), w.rate(l.PeakOut), l.PeakOverS)
-		}
-		lines = append(lines, s)
-	}
-	if len(lines) == 0 {
-		lines = []string{w.say("没有外网线路", "No Internet lines")}
-	}
-	add("外网线路", "Internet lines", lines...)
-
-	seats := names(d.SeatLoss, func(s SeatLoss) string {
-		return w.say("%d 队 %d 号：丢包 %s%%", "Team %d seat %d: %s%% lost", s.Team, s.Seat.Seat, strconv.FormatFloat(max(0.01, s.Loss*100), 'f', 2, 64))
-	})
-	if len(seats) == 0 {
-		seats = []string{w.say("没有丢包记录", "No loss recorded")}
-	} else {
-		seats = append(seats, w.say("按当前座位地址计算，只算电脑有回应时段", "By the present addresses of the seats, while the PC answered"))
-	}
-	add("选手丢包最多", "Players with the most loss", seats...)
-	add("AP", "APs", w.say("断开 %d 次，短断 %d 次", "%d outages, %d brief ones", d.APOutages, d.APBrief))
-
-	var others []string
-	for _, k := range slices.Sorted(maps.Keys(d.Others)) {
-		others = append(others, w.say("%s %d 次", "%s: %d", w.category(k), d.Others[k]))
-	}
-	if len(others) > 0 {
-		add("其他告警", "Other alerts", others...)
-	}
-	if len(d.Unwritten) > 0 {
-		var left []string
-		for i, g := range d.Unwritten {
-			if i == textEntries {
-				left = append(left, w.say("另有 %d 个", "%d more", len(d.Unwritten)-i))
-				break
-			}
-			left = append(left, w.group(g))
-		}
-		add("未填处置", "Not written down", left...)
-	}
-	return out
-}

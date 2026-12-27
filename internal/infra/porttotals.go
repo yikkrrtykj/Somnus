@@ -94,11 +94,9 @@ func firstReadings(ctx context.Context, r Reader, target string, a, b map[string
 }
 
 // counted is what the metric of a port counted from the readings a to the
-// readings b. Counters that were not read are those of a port that had no
-// link; ok is false when the port itself was not read at both.
+// readings b; ok is false when it was not read at both. A port without a link
+// is not read: nothing is known of one that had none for hours.
 func counted(a, b map[string]float64, idx, metric string) (_ float64, ok bool) {
-	_, was := a[idx+"|ifOperStatus"]
-	_, is := b[idx+"|ifOperStatus"]
 	x, ok1 := a[idx+"|"+metric]
 	y, ok2 := b[idx+"|"+metric]
 	switch {
@@ -106,8 +104,6 @@ func counted(a, b map[string]float64, idx, metric string) (_ float64, ok bool) {
 		return y - x, true
 	case ok1 && ok2:
 		return y, true
-	case was && is && !ok2:
-		return 0, true
 	}
 	return 0, false
 }

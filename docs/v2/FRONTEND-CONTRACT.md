@@ -178,7 +178,7 @@ Owner 批准的交互与视图合同。使用 [UI Design System](UI-DESIGN-SYSTE
 * **Snapshot Age vs 数据新鲜度**：独立展示“快照生成时间”与“分数据源/设备/指标类别的底层真实采集年龄”。
 * **CPU / Memory**：明确区分 Go 进程（Heap / RSS / CPU）与整台宿主机资源。
 * **缓存命中率**：标明缓存类型与统计窗口。
-* **组件 Polling Times**：覆盖 Go Core、Prometheus、SNMP Exporter、Blackbox Exporter、Unpoller、LibreNMS、SQLite WAL、SSE Pipeline 及**独立拆离后的 `infra-ap-ping` 目标生成任务**，展示最近耗时、成功率、超时与积压。
+* **组件 Polling Times**：覆盖 Go Core、Prometheus、SNMP Exporter、somnus-probe、Unpoller、LibreNMS、SQLite WAL、SSE Pipeline 及**独立拆离后的 `infra-ap-ping` 目标生成任务**，展示最近耗时、成功率、超时与积压。
 * **SSE 与 SQLite WAL 诊断**：SSE 连接数、队列积压、慢客户端丢弃与重连次数；SQLite WAL 文件大小、最近 Checkpoint 时间与写入延迟。
 
 

@@ -1,6 +1,7 @@
 package infra
 
 import (
+	"cmp"
 	"slices"
 	"sort"
 	"strconv"
@@ -285,6 +286,10 @@ func ComputeBC(domain string, items []bcItem, series []Series, fetchErr string, 
 			}
 		case card.RX.Validity == "stale" || card.TX.Validity == "stale":
 			card.TrafficValidity = "stale"
+		}
+		if card.TrafficValidity != "valid" {
+			// Why, as told by the direction that has no rate.
+			card.Reason = cmp.Or(card.RX.Reason, card.TX.Reason)
 		}
 		// Interface status: the newest attributed oper sample in the
 		// current segment with no intervening holder and matching boot

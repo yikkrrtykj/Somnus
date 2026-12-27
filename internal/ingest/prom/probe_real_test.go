@@ -9,21 +9,21 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
 )
 
-// TestRealBlackbox runs the B1 ICMP templates against a real, isolated
-// Blackbox Exporter and Prometheus (loopback only) configured by
-// tools/v2/blackbox_isolated.sh from the jobs V1 wrote
+// TestRealProbe runs the B1 ICMP templates against a real, isolated
+// somnus-probe and Prometheus (loopback only) configured by
+// tools/v2/probe_isolated.sh from the jobs V1 wrote
 // (fixtures/v2/b1-blackbox/prometheus.yml) with these targets:
 //
 //	infra-core-ping 127.0.0.1  replies
 //	infra-fw-ping   192.0.2.1  TEST-NET-1, never replies (real ICMP loss)
-//	infra-srv-ping  127.0.0.2  its Blackbox address is closed (exporter down)
-//	app-http        127.0.0.3  http_2xx against a closed port (app failure)
+//	infra-srv-ping  127.0.0.2  its probe address is closed (probe down)
+//	app-http        127.0.0.3  a web check of a closed port (app failure)
 //
-// It needs MONITOR_V2_BLACKBOX_PROM_URL; CI asserts that it PASSes.
-func TestRealBlackbox(t *testing.T) {
-	base := os.Getenv("MONITOR_V2_BLACKBOX_PROM_URL")
+// It needs MONITOR_V2_PROBE_PROM_URL; CI asserts that it PASSes.
+func TestRealProbe(t *testing.T) {
+	base := os.Getenv("MONITOR_V2_PROBE_PROM_URL")
 	if base == "" {
-		t.Skip("isolated Blackbox/Prometheus not provided")
+		t.Skip("isolated somnus-probe/Prometheus not provided")
 	}
 	limits := DefaultLimits()
 	limits.Timeout = 5 * time.Second
@@ -83,14 +83,14 @@ func TestRealBlackbox(t *testing.T) {
 	if q := quality(r, "reply"); q != "ok" {
 		t.Fatalf("core reply quality %s", q)
 	}
-	// Real loss: the exporter answered (scrape 1) and the probe failed (0).
+	// Real loss: the probe program answered (scrape 1) and the probe failed (0).
 	// Some sandboxes answer every raw ICMP echo themselves; the script
 	// checks the environment first and CI requires the verified line.
 	r = query(svc, "icmp_fw", "fw")
 	if n, m := values(r, "scrape"); n == 0 || m[1] != n {
 		t.Fatalf("fw scrape: %d points %v", n, m)
 	}
-	if os.Getenv("MONITOR_V2_BLACKBOX_FAKE_ICMP") == "1" {
+	if os.Getenv("MONITOR_V2_PROBE_FAKE_ICMP") == "1" {
 		t.Log("ICMP LOSS CASE NOT VERIFIED: this environment answers ICMP to TEST-NET-1")
 	} else {
 		if n, m := values(r, "reply"); n == 0 || m[0] != n {
@@ -107,7 +107,7 @@ func TestRealBlackbox(t *testing.T) {
 	if n, m := values(r, "scrape"); n == 0 || m[0] != n {
 		t.Fatalf("srv scrape: %d points %v", n, m)
 	}
-	// Application probe failure: the http_2xx series exists with 0, but no
+	// Application check failure: the web series exists with 0, but no
 	// ICMP template reads it.
 	raw, err := client.QueryInstant(ctx, `probe_success{job="app-http",target_ip="127.0.0.3"}`, now)
 	if err != nil || len(raw) != 1 || raw[0].Samples[0].V != 0 {

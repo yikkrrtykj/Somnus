@@ -66,7 +66,8 @@ func TestPortTotals(t *testing.T) {
 	}
 }
 
-// A port without a link is not read; what it counted before is not lost.
+// A port without a link is not read; what it counted before is not lost, and
+// one that had none for hours has no count at all.
 func TestPortTotalsOfPortsWithoutALink(t *testing.T) {
 	to := time.Date(2026, 12, 24, 13, 0, 0, 0, time.UTC)
 	from := to.Add(-time.Hour)
@@ -89,7 +90,7 @@ func TestPortTotalsOfPortsWithoutALink(t *testing.T) {
 	add(to, "4", "ifOperStatus", 1) // a switch not read before
 	add(to, "4", "ifInErrors", 5)
 	got, err := PortTotals(context.Background(), f, "10.0.0.24", from, to)
-	if err != nil || len(got) != 4 || *got[1].Errors != 50 || *got[2].Errors != 7 || *got[3].Errors != 0 || *got[3].Discards != 0 || got[4].Errors != nil {
+	if err != nil || len(got) != 4 || *got[1].Errors != 50 || *got[2].Errors != 7 || got[3].Errors != nil || got[3].Discards != nil || got[4].Errors != nil {
 		t.Fatalf("%+v %v", got, err)
 	}
 }

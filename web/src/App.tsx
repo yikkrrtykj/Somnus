@@ -32,6 +32,7 @@ import { ControlView } from "@/proto/views/Control";
 import { HealthView } from "@/proto/views/Health";
 import { DiagnosticsView } from "@/proto/views/Diagnostics";
 import { DeviceView } from "@/proto/views/Device";
+import { ReportPage } from "@/proto/views/Incidents";
 
 // Cytoscape is only needed on the topology view: a separate chunk keeps the
 // first load small. It is still served from the embedded bundle (offline).
@@ -49,11 +50,11 @@ const VIEWS: { id: View; icon: typeof Activity }[] = [
 ];
 
 // RC.4 G2: who made it, tiny, bottom right, under
-// nothing interactive (pointer events pass through).
+// nothing interactive (pointer events pass through). Not over a report.
 function Byline() {
   const { t } = useTranslation();
   return (
-    <span className="pointer-events-none fixed bottom-0.5 right-1.5 z-50 select-none text-xs leading-none text-slate-600" data-testid="byline" aria-hidden>
+    <span className="pointer-events-none print:hidden [body:has([data-testid=report])_&]:hidden fixed bottom-0.5 right-1.5 z-50 select-none text-xs leading-none text-slate-600" data-testid="byline" aria-hidden>
       {t("common.byline")}
     </span>
   );
@@ -345,6 +346,8 @@ function Shell() {
   // RC.4 D1: the event page is immersive: no navigation, no Workspace
   // switcher, no product title (the event name is the way back).
   if (view === "event") return <EventView ws={ws} />;
+  // A saved report is a document, not a page of the console.
+  if (route.path === "/report") return <ReportPage ws={route.params.get("ws") ?? ws} id={route.params.get("id") ?? ""} />;
   // The alerts have their own, longer periods.
   const timeVisible = view !== "infra" && view !== "admin" && view !== "health" && !(view === "diag" && route.params.get("tool") === "alerts");
   return (

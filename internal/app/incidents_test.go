@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"log/slog"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +16,8 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/incident"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/syslog"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
@@ -159,5 +163,203 @@ func TestCabling(t *testing.T) {
 	}
 	if b := n.Below("d2"); len(b) != 1 || b[0] != "d3" {
 		t.Errorf("%v", b)
+	}
+}
+
+// Six rounds a day, and after each every phone is unplugged: the ports of the
+// players are told apart, and nothing of it is a fault or an alert.
+func TestPhonesBetweenRounds(t *testing.T) {
+	ctx := context.Background()
+	noon := time.Now().AddDate(0, 0, -1).Truncate(time.Hour)
+	x := incidentsOf(t, record{})
+	x.app.Syslog = &syslogRuntime{Store: &syslog.Store{DB: x.app.Store}}
+	if err := x.app.Store.Write(ctx, func(tx *sql.Tx) error {
+		for round := range 6 {
+			for port := 1; port <= 8; port++ {
+				for i, state := range []string{"down", "up"} {
+					at := noon.Add(time.Duration(round*30+i*5) * time.Minute).Add(time.Duration(port) * time.Second)
+					for _, what := range []string{"%%LINEPROTO-5-UPDOWN: Line protocol on Interface GigabitEthernet1/0/%d, changed state to %s", "%%LINK-3-UPDOWN: Interface GigabitEthernet1/0/%d, changed state to %s"} {
+						if _, err := tx.Exec(`INSERT INTO syslog_messages (workspace_id, received_at, source, severity, text) VALUES ('w', ?, '10.0.0.3', 3, ?)`, timefmt.Format(at), fmt.Sprintf(what, port, state)); err != nil {
+							return err
+						}
+					}
+				}
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	line, err := x.Timeline(ctx, "w", noon.Add(-time.Minute), noon.Add(4*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes := 0
+	for _, e := range line.Entries {
+		if e.Kind == incident.KindPort {
+			changes++
+		}
+	}
+	if changes != 6*8*2 || len(line.Faults) != 0 {
+		t.Errorf("%d changes, faults %+v", changes, line.Faults)
+	}
+	_, body, err := x.Day(ctx, "w", noon.In(notify.Location("")).Format(time.DateOnly))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d incident.Day
+	if err := json.Unmarshal(body.Report, &d); err != nil || d.Outages != 0 || len(d.Faults) != 0 || len(d.Often) != 0 || len(d.Unwritten) != 0 || len(d.Others) != 0 {
+		t.Errorf("%+v %v", d, err)
+	}
+}
+
+func TestSeatPorts(t *testing.T) {
+	loads := []topology.PortLoad{
+		{PortID: "by-seat", Address: "10.0.0.3", Index: &topology.IndexWindow{IfIndex: 3}},
+		{PortID: "by-name", Address: "10.0.0.3", Index: &topology.IndexWindow{IfIndex: 4}},
+		{PortID: "other", Address: "10.0.0.3", Index: &topology.IndexWindow{IfIndex: 5}},
+		{PortID: "elsewhere", Address: "10.0.0.4", Index: &topology.IndexWindow{IfIndex: 3}},
+		{PortID: "uplink", Address: "10.0.0.3", PeerID: "d1", Index: &topology.IndexWindow{IfIndex: 6}},
+	}
+	got := seatPorts(loads, map[string]string{"by-name": "Team 1-2", "other": "camera", "uplink": "team 1-3"}, []players.Team{{Team: 1, Seats: []players.Seat{{Team: 1, Seat: 1, Port: &players.SeatPort{Device: "10.0.0.3", IfIndex: 3}}}}})
+	for id, want := range map[string]bool{"by-seat": true, "by-name": true, "other": false, "elsewhere": false, "uplink": false} {
+		if got[id] != want {
+			t.Errorf("%s: %v", id, got[id])
+		}
+	}
+	for state, want := range map[string]bool{"up": true, "down": true, "administratively down": false, "err-disabled": false} {
+		if plugged(state) != want {
+			t.Errorf("%s: %v", state, !want)
+		}
+	}
+}
+
+// The minutes a phone is unplugged and comes back in are no loss; what is lost
+// while it is connected is.
+func TestPlayed(t *testing.T) {
+	at := func(v ...float64) []prom.Sample {
+		out := make([]prom.Sample, len(v))
+		for i, x := range v {
+			out[i] = prom.Sample{T: float64(60 * i), V: x}
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name    string
+		in      []prom.Sample
+		loss    float64
+		minutes int
+	}{
+		{"unplugged twice", at(0, 0, 0.6, 1, 1, 0.3, 0, 0, 0.9, 1, 0.2, 0), 0, 5},
+		{"loses while connected", at(0, 0.1, 0.3, 0, 0), 0.08, 5},
+		{"both", at(0.1, 0.1, 0.5, 1, 0.5, 0.1), 0.1, 3},
+		{"another address meanwhile", append(at(0, 0, 0.4), prom.Sample{T: 600, V: 0.7}, prom.Sample{T: 660, V: 0}), 0, 3},
+		{"never there", at(1, 1, 1), 0, 0},
+		{"not probed", at(0, 0.2, math.NaN(), 0.2, 0), 0, 2},
+	} {
+		out, sum := played(c.in), 0.0
+		for _, p := range out {
+			sum += p.V
+		}
+		if n := len(out); math.Abs(sum/float64(max(1, n))-c.loss) > 1e-9 || n != c.minutes {
+			t.Errorf("%s: %v over %d", c.name, sum, n)
+		}
+	}
+}
+
+// lossOf is a Prometheus with the loss of each address by the minute.
+type lossOf struct {
+	record
+	by map[string]func(at time.Time) (float64, bool)
+}
+
+func (r lossOf) QueryRange(ctx context.Context, q string, start, end time.Time, step time.Duration) ([]prom.RawSeries, error) {
+	if !strings.Contains(q, "monitor_ping_lost_seconds_total") {
+		return r.record.QueryRange(ctx, q, start, end, step)
+	}
+	var out []prom.RawSeries
+	for a, f := range r.by {
+		if !strings.Contains(q, strings.ReplaceAll(a, ".", `\\.`)) {
+			continue
+		}
+		s := prom.RawSeries{Labels: map[string]string{"target_ip": a}}
+		for t := start; !t.After(end); t = t.Add(step) {
+			if v, ok := f(t); ok {
+				s.Samples = append(s.Samples, prom.Sample{T: float64(t.Unix()), V: v})
+			}
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+// The report of a day is made at night, when everybody has left: the seats are
+// those of the day, each with the addresses it had, and no other's minutes.
+func TestSeatsOfADayThatIsOver(t *testing.T) {
+	ctx := context.Background()
+	day := time.Now().In(notify.Location("")).AddDate(0, 0, -1)
+	from := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, day.Location())
+	at := func(h, m int) time.Time { return from.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute) }
+	x := incidentsOf(t, record{})
+	x.app.Players = &players.Runtime{} // nobody is there now
+	during := func(a, b time.Time, v float64) func(time.Time) (float64, bool) {
+		return func(t time.Time) (float64, bool) { return v, !t.Before(a) && !t.After(b) }
+	}
+	x.Reader = lossOf{by: map[string]func(time.Time) (float64, bool){
+		"10.0.1.1": func(t time.Time) (float64, bool) { // seat 1 loses nothing, then seat 2 has the address
+			if t.After(at(16, 0)) {
+				return 0.1, true
+			}
+			return 0, t.After(at(14, 0))
+		},
+		"10.0.1.2": during(at(14, 0), at(15, 0), 0.02),
+		"10.0.1.3": during(at(14, 0), at(15, 0), 0.5), // WiFi of the phone of 1-2
+		"10.0.1.4": during(at(14, 0), at(15, 0), 0.3), // the day before
+	}}
+	if err := x.app.Store.Write(ctx, func(tx *sql.Tx) error {
+		for _, b := range []struct {
+			team, seat  int
+			network, ip string
+			from        time.Time
+			to          any
+		}{
+			{1, 1, "wired", "10.0.1.1", at(14, 0), timefmt.Format(at(14, 30))},
+			{1, 1, "wired", "10.0.1.1", at(14, 30), timefmt.Format(at(15, 55))}, // its port became known
+			{1, 2, "wireless", "10.0.1.3", at(13, 0), timefmt.Format(at(18, 0))},
+			{1, 2, "wired", "10.0.1.2", at(14, 0), timefmt.Format(at(15, 0))},
+			{1, 2, "wired", "10.0.1.1", at(16, 0), nil},
+			{1, 3, "wired", "10.0.1.4", from.Add(-9 * time.Hour), timefmt.Format(from.Add(-time.Hour))},
+		} {
+			if _, err := tx.Exec(`INSERT INTO player_seat_bindings (workspace_id, team, seat, network, ip, source, evidence_level, bound_at, valid_from, valid_to) VALUES ('w', ?, ?, ?, ?, 'arp_fdb', 'confirmed', ?, ?, ?)`,
+				b.team, b.seat, b.network, b.ip, timefmt.Format(b.from), timefmt.Format(b.from), b.to); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, body, err := x.Day(ctx, "w", from.Format(time.DateOnly))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d incident.Day
+	if err := json.Unmarshal(body.Report, &d); err != nil {
+		t.Fatal(err)
+	}
+	// 1-2: an hour of 2 % and eight of 10 %.
+	if d.Seats != 2 || len(d.SeatLoss) != 1 || d.SeatLoss[0].Seat != (incident.Seat{Team: 1, Seat: 2}) || math.Abs(d.SeatLoss[0].Loss-0.091) > 0.001 {
+		t.Errorf("%d %+v", d.Seats, d.SeatLoss)
+	}
+}
+
+// The counters got another label with 2.2.9: on the day of that update a seat
+// has two series, and one loss.
+func TestLossByMinuteIsOneSeriesToASeat(t *testing.T) {
+	q := lossByMinute([]string{`10\.0\.0\.1`, `10\.0\.0\.2`})
+	for _, m := range []string{"monitor_ping_lost_seconds_total", "monitor_ping_seconds_total"} {
+		if !strings.Contains(q, `sum by (target_ip) (increase(`+m+`{job="monitor-ping",target_ip=~"10\\.0\\.0\\.1|10\\.0\\.0\\.2"}[1m]))`) {
+			t.Errorf("%s", q)
+		}
 	}
 }

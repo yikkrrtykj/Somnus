@@ -267,7 +267,8 @@ func Check(s Settings, r Request) (Checked, error) {
 	case "download":
 		c.Reverse = []bool{true}
 	case "both":
-		c.Reverse = []bool{false, true}
+		// Download first, as other speed tests do.
+		c.Reverse = []bool{true, false}
 	default:
 		return Checked{}, fail(ErrDirection, "")
 	}

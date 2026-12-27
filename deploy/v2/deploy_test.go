@@ -334,7 +334,7 @@ func makeStandaloneMockPackage(t *testing.T, version string) string {
 	t.Helper()
 	pkg := makePackage(t, version)
 	mockBin := "#!/usr/bin/env bash\nexit 0\n"
-	for _, name := range []string{"prometheus", "promtool", "blackbox_exporter", "snmp_exporter"} {
+	for _, name := range []string{"prometheus", "promtool", "somnus-probe", "snmp_exporter"} {
 		must(t, os.WriteFile(filepath.Join(pkg, "bin", name), []byte(mockBin), 0o755))
 	}
 	must(t, os.WriteFile(filepath.Join(pkg, "deploy", "standalone", "snmp-upstream.yml"), []byte("modules:\n  if_mib:\n    walk:\n      - 1.3.6.1.2.1.2.2\n"), 0o644))
@@ -410,7 +410,7 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 	s.ok(standalonePkg, "install.sh",
 		"--mode", "standalone",
 		"--prom-listen", promListen,
-		"--blackbox-listen", "127.0.0.1:29115",
+		"--probe-listen", "127.0.0.1:29115",
 		"--snmp-listen", "127.0.0.1:29116",
 		"--ping-listen", "127.0.0.1:29120",
 	)
@@ -443,9 +443,14 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 	if !strings.Contains(cfgText, `"listen": "0.0.0.0:8088"`) {
 		t.Fatalf("standalone install does not serve the LAN:\n%s", cfgText)
 	}
-	for _, name := range []string{"monitor-v2-prometheus.service", "monitor-v2-blackbox.service", "monitor-v2-snmp-exporter.service"} {
-		if unit := read(t, filepath.Join(unitDir, name)); !strings.Contains(unit, "--web.listen-address=127.0.0.1:") {
-			t.Fatalf("%s is not bound to loopback:\n%s", name, unit)
+	for name, want := range map[string]string{
+		"monitor-v2-prometheus.service":    "--web.listen-address=" + promListen,
+		"monitor-v2-probe.service":         "/current/bin/somnus-probe --listen 127.0.0.1:29115\n",
+		"monitor-v2-snmp-exporter.service": "--web.listen-address=127.0.0.1:29116",
+		"monitor-v2.service":               "\nEnvironment=MONITOR_PROBE=127.0.0.1:29115\n",
+	} {
+		if unit := read(t, filepath.Join(unitDir, name)); !strings.Contains(unit, want) {
+			t.Fatalf("%s lacks %q:\n%s", name, want, unit)
 		}
 	}
 	// E-R01: every installed file must load with the real parsers. rc.1
@@ -483,7 +488,6 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 		filepath.Join(etc, "monitor.json"),
 		filepath.Join(etc, "infra.json"),
 		filepath.Join(etc, "prometheus/monitor-v2.rules.yml"),
-		filepath.Join(etc, "blackbox/config.yml"),
 		filepath.Join(etc, "snmp/upstream.yml"),
 		filepath.Join(etc, "snmp/modules.yml"),
 		filepath.Join(etc, "snmp/auth.yml"),
@@ -499,7 +503,7 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 	unitNames := []string{
 		"monitor-v2.service",
 		"monitor-v2-prometheus.service",
-		"monitor-v2-blackbox.service",
+		"monitor-v2-probe.service",
 		"monitor-v2-snmp-exporter.service",
 	}
 	for _, name := range unitNames {
@@ -801,17 +805,123 @@ func TestCrossVersionUpgradeRollbackPreStopAndLock(t *testing.T) {
 	}
 }
 
-// The server unit keeps exactly two capabilities, the low-port bind for
-// switch syslog and the ICMP socket of its pings: nothing else may be
-// granted, and privileges stay impossible to regain.
-func TestServerUnitGrantsOnlyLowPortBindAndPing(t *testing.T) {
-	unit := read(t, "systemd/monitor-v2.service")
-	for _, want := range []string{"CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_RAW\n", "AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_RAW\n", "NoNewPrivileges=yes\n"} {
-		if !strings.Contains(unit, want) {
-			t.Fatalf("monitor-v2.service lacks %q", want)
+// The server binds the low port of switch syslog and nothing more; the ICMP
+// socket is the probe's, which has nothing else.
+func TestUnitPrivileges(t *testing.T) {
+	for name, capability := range map[string]string{"monitor-v2.service": "CAP_NET_BIND_SERVICE", "monitor-v2-probe.service": "CAP_NET_RAW"} {
+		unit := read(t, "systemd/"+name)
+		for _, want := range []string{"CapabilityBoundingSet=" + capability + "\n", "AmbientCapabilities=" + capability + "\n", "NoNewPrivileges=yes\n"} {
+			if !strings.Contains(unit, want) {
+				t.Errorf("%s lacks %q", name, want)
+			}
+		}
+		if n := strings.Count(unit, "CAP_"); n != 2 {
+			t.Errorf("%s names %d capabilities, want the one in each of the two lines", name, n)
 		}
 	}
-	if n := strings.Count(unit, "CAP_"); n != 4 {
-		t.Fatalf("monitor-v2.service names %d capabilities, want only the two in each of the two lines", n)
+	// It ends or is killed: it is started again, however often.
+	unit := read(t, "systemd/monitor-v2-probe.service")
+	for _, want := range []string{"\nRestart=always\n", "\nRestartSec=1s\n", "\nStartLimitIntervalSec=0\n"} {
+		if !strings.Contains(unit, want) {
+			t.Errorf("monitor-v2-probe.service lacks %q", want)
+		}
+	}
+	// Nothing of Somnus stops with it.
+	for _, name := range []string{"monitor-v2.service", "monitor-v2-prometheus.service"} {
+		for _, tie := range []string{"Requires=", "BindsTo=", "PartOf="} {
+			if strings.Contains(read(t, "systemd/"+name), tie) {
+				t.Errorf("%s has %s", name, tie)
+			}
+		}
+	}
+}
+
+// TestBlackboxGivesWayToTheProbe goes from a release with Blackbox to one with
+// somnus-probe, fails there once, and goes back: the installed address stays,
+// exactly one of the two services is there, and it is the enabled one.
+func TestBlackboxGivesWayToTheProbe(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds monitor binary")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	at := strings.TrimPrefix(srv.URL, "http://")
+
+	now := makeStandaloneMockPackage(t, "2.2.90")
+	old := clonePackage(t, now, "2.2.80")
+	oldUnit := "[Service]\nUser=@USER@\nExecStart=@PREFIX@/current/bin/blackbox_exporter --config.file=@ETC@/blackbox/config.yml --web.listen-address=@BLACKBOX_LISTEN@\n"
+	must(t, os.WriteFile(filepath.Join(old, "deploy/systemd/monitor-v2-blackbox.service"), []byte(oldUnit), 0o644))
+	must(t, os.Remove(filepath.Join(old, "deploy/systemd/monitor-v2-probe.service")))
+	must(t, os.Rename(filepath.Join(old, "bin/somnus-probe"), filepath.Join(old, "bin/blackbox_exporter")))
+	tmpl := filepath.Join(old, "deploy/standalone/prometheus.yml.tmpl")
+	must(t, os.WriteFile(tmpl, []byte(strings.ReplaceAll(read(t, tmpl), "@PROBE_LISTEN@", "@BLACKBOX_LISTEN@")), 0o644))
+	// The installer of that release did not know the program that came later.
+	installer := filepath.Join(old, "deploy/install.sh")
+	must(t, os.WriteFile(installer, []byte(strings.ReplaceAll(read(t, installer), "  check_probe \"$PKG\"\n", "")), 0o755))
+	writeSums(t, old)
+
+	s := stage{t: t, root: t.TempDir()}
+	s.ok(old, "install.sh", "--mode", "standalone", "--listen", at, "--prom-listen", at, "--blackbox-listen", at, "--snmp-listen", at)
+	units := filepath.Join(s.root, "etc/systemd/system")
+	bbConfig := filepath.Join(s.root, "etc/monitor-v2/blackbox/config.yml")
+	must(t, os.MkdirAll(filepath.Dir(bbConfig), 0o750))
+	must(t, os.WriteFile(bbConfig, []byte("modules: {}\n"), 0o644))
+
+	mock := t.TempDir()
+	sysLog, fail := filepath.Join(mock, "log"), filepath.Join(mock, "fail")
+	must(t, os.WriteFile(filepath.Join(mock, "systemctl"), []byte("#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >>'"+sysLog+
+		"'\ncase \"$*\" in 'enable --now monitor-v2-probe'*) [ ! -e '"+fail+"' ] ;; esac\n"), 0o755))
+	env := append(os.Environ(), "PATH="+mock+string(os.PathListSeparator)+os.Getenv("PATH"))
+	run := func(pkg, name string, args ...string) (string, error) {
+		must(t, os.WriteFile(sysLog, nil, 0o644))
+		return runScriptEnv(env, filepath.Join(pkg, "deploy", name), append([]string{"--root", s.root, "--no-user"}, args...)...)
+	}
+	expect := func(release, here, gone string) {
+		t.Helper()
+		if got := s.link("current"); got != "releases/"+release {
+			t.Fatalf("current is %s, want %s", got, release)
+		}
+		if unit := read(t, filepath.Join(units, "monitor-v2-"+here+".service")); !strings.Contains(unit, "="+at+"\n") && !strings.Contains(unit, "--listen "+at+"\n") {
+			t.Fatalf("%s left its address %s:\n%s", here, at, unit)
+		}
+		if _, err := os.Stat(filepath.Join(units, "monitor-v2-"+gone+".service")); !os.IsNotExist(err) {
+			t.Fatalf("the unit of %s is still there: %v", gone, err)
+		}
+		if prom := read(t, filepath.Join(s.root, "etc/monitor-v2/prometheus/prometheus.yml")); !strings.Contains(prom, at) || strings.Contains(prom, "@") {
+			t.Fatal("prometheus.yml does not ask at the installed address")
+		}
+		log := read(t, sysLog)
+		off, on := strings.LastIndex(log, "disable --now monitor-v2-"+gone+".service"), strings.LastIndex(log, "enable --now monitor-v2-"+here+".service")
+		if off < 0 || on < off || strings.Count(log[on:], "monitor-v2-"+gone) > 0 {
+			t.Fatalf("want %s stopped for good, then %s enabled:\n%s", gone, here, log)
+		}
+	}
+
+	must(t, os.WriteFile(fail, nil, 0o644))
+	if out, err := run(now, "upgrade.sh"); err == nil || !strings.Contains(out, "2.2.80 restored") {
+		t.Fatalf("an upgrade whose probe does not start: %v\n%s", err, out)
+	}
+	expect("2.2.80", "blackbox", "probe")
+	must(t, os.Remove(fail))
+	if out, err := run(now, "upgrade.sh"); err != nil {
+		t.Fatalf("upgrade: %v\n%s", err, out)
+	}
+	expect("2.2.90", "probe", "blackbox")
+	if out, err := run(now, "rollback.sh", "--level", "program"); err != nil {
+		t.Fatalf("rollback: %v\n%s", err, out)
+	}
+	expect("2.2.80", "blackbox", "probe")
+	if read(t, bbConfig) != "modules: {}\n" {
+		t.Fatal("the configuration Blackbox reads is gone")
+	}
+	if out, err := run(now, "upgrade.sh"); err != nil {
+		t.Fatalf("second upgrade: %v\n%s", err, out)
+	}
+	expect("2.2.90", "probe", "blackbox")
+	if out, err := run(now, "uninstall.sh"); err != nil {
+		t.Fatalf("uninstall: %v\n%s", err, out)
+	}
+	if left, _ := filepath.Glob(filepath.Join(units, "monitor-v2*")); len(left) != 0 {
+		t.Fatalf("units left behind: %v", left)
 	}
 }

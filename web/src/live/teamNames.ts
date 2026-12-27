@@ -28,10 +28,10 @@ export interface ImportRow {
   error?: "format" | "team_unknown" | "team_duplicate" | NameIssue;
 }
 
-// One CSV / pasted line: "number,name" or "number<TAB>name" (Excel), the
-// name optionally quoted ("a, b" with "" for a quote).
+// One CSV / pasted line: "number,name" (a Chinese comma as well) or
+// "number<TAB>name" (Excel), the name optionally quoted ("a, b" with "" for a quote).
 function splitLine(line: string): [string, string] | null {
-  const m = /^\s*([^,\t]*?)\s*[,\t](.*)$/.exec(line);
+  const m = /^\s*([^,，\t]*?)\s*[,，\t](.*)$/.exec(line);
   if (!m) return null;
   let name = (m[2] ?? "").trim();
   if (name.length >= 2 && name.startsWith('"') && name.endsWith('"')) name = name.slice(1, -1).replace(/""/g, '"');

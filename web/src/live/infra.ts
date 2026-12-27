@@ -305,3 +305,19 @@ export function insideAddress(ip: string): boolean {
 
 // The group of the APs in the Ping view (internal/ping GroupAP).
 export const AP_GROUP = "ap_icmp";
+
+// noRateYet: a rate takes two reads in a row and there will be one soon, as after
+// a restart. That is no failure.
+const SOON = new Set(["awaiting_next_read", "single_sample", "current_segment_pending", "binding_changed", "binding_not_current"]);
+export const noRateYet = (reason?: string | null): boolean => !!reason && SOON.has(reason);
+
+// wanTop is the top of a traffic chart of these lines: the largest bandwidth
+// set for them, or a little above the traffic where that is more. Undefined,
+// for a chart that scales by itself, when one has none.
+export function wanTop(lines: Pick<WanLine, "capacity">[], values: (number | null | undefined)[][]): number | undefined {
+  const set = lines.map((l) => Math.max(l.capacity.down_bps ?? 0, l.capacity.up_bps ?? 0));
+  if (!set.length || set.some((v) => v <= 0)) return undefined;
+  const top = Math.max(...set);
+  const most = values.reduce((a, l) => l.reduce<number>((b, v) => Math.max(b, v ?? 0), a), 0);
+  return most > top ? most * 1.05 : top;
+}

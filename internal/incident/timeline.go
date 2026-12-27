@@ -50,6 +50,9 @@ type Entry struct {
 	DeviceID string `json:"device_id,omitempty"`
 	PortID   string `json:"port_id,omitempty"`
 	Port     string `json:"port,omitempty"`
+	// Seat: a player's port that was plugged in or out, as phones are after
+	// every round. The timeline folds these away.
+	Seat bool `json:"seat,omitempty"`
 	// PeerID is the device at the other end of a link.
 	PeerID   string `json:"peer_id,omitempty"`
 	Category string `json:"category,omitempty"` // of an alert
@@ -266,6 +269,18 @@ func Assemble(from, to time.Time, entries []Entry, gaps []Gap, faults []Group) T
 		return cmp.Or(cmp.Compare(b.At, a.At), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Subject, b.Subject), cmp.Compare(a.Port, b.Port), cmp.Compare(a.Ref, b.Ref))
 	})
 	t := Timeline{Start: timefmt.Format(from), End: timefmt.Format(to), Entries: entries, Total: len(entries), Gaps: gaps, Faults: faults, Missing: []string{}}
+	if n := len(t.Entries) - MaxEntries; n > 0 {
+		// The oldest of the players' ports go first.
+		slices.Reverse(t.Entries)
+		t.Entries = slices.DeleteFunc(t.Entries, func(e Entry) bool {
+			if e.Seat && n > 0 {
+				n--
+				return true
+			}
+			return false
+		})
+		slices.Reverse(t.Entries)
+	}
 	if len(t.Entries) > MaxEntries {
 		t.Entries = t.Entries[:MaxEntries]
 	}

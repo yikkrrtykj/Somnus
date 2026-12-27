@@ -118,3 +118,67 @@ func TestPingEvery(t *testing.T) {
 		t.Error("a changed rate is no change")
 	}
 }
+
+// Since 2.2.9 the probes are some of the counted pings: a lost one weighs as
+// any other and once, at its own point. The counters from before it, without
+// them, are read as before.
+func TestHistoryOfOneStreamOfPings(t *testing.T) {
+	t0 := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	const addr = "10.0.0.1"
+	mk := func(name, job string, in bool) infra.Series {
+		l := map[string]string{"__name__": name, "job": job, "target_ip": addr}
+		if in {
+			l[fastping.LabelProbes] = "in"
+		}
+		return infra.Series{Labels: l}
+	}
+	up, ok := mk("up", "infra-core-ping", false), mk("probe_success", "infra-core-ping", false)
+	var all, lost [2]infra.Series
+	for k, in := range []bool{false, true} {
+		all[k], lost[k] = mk(fastping.MetricSeconds, fastping.JobName, in), mk(fastping.MetricLostSeconds, fastping.JobName, in)
+	}
+	const upgrade = 30
+	a, l := 100.0, 7.0
+	late := 0.0 // lost pings are counted a second after they were sent
+	for i := range 90 {
+		at := t0.Add(time.Duration(i) * 2 * time.Second)
+		v := 1.0
+		if i == 10 || i == 50 || i >= 70 && i < 80 || i == 89 {
+			v = 0
+		}
+		up.Samples = append(up.Samples, infra.Sample{At: at, V: 1})
+		ok.Samples = append(ok.Samples, infra.Sample{At: at, V: v})
+		if i == upgrade {
+			a, l = 0, 0
+		}
+		a += 2
+		l += late
+		late = 0
+		switch {
+		case i == 50, i == 60, i == 89: // the one of the probe; another one
+			late = 0.5
+		case i >= 70 && i < 80:
+			late = 2
+		}
+		k := 0
+		if i >= upgrade {
+			k = 1
+		}
+		c := at.Add(700 * time.Millisecond)
+		all[k].Samples = append(all[k].Samples, infra.Sample{At: c, V: a})
+		lost[k].Samples = append(lost[k].Samples, infra.Sample{At: c, V: l})
+	}
+	h := NewHistorian(&rangeFake{series: []infra.Series{up, ok, all[0], lost[0], all[1], lost[1]}}, nil)
+	seg, err := h.segment(context.Background(), Target{Job: "infra-core-ping", Address: addr}, Window{Address: addr, From: t0, To: t0.Add(178 * time.Second)}, 2*time.Second)
+	if err != nil || len(seg.Points) != 90 {
+		t.Fatalf("%d points, %v", len(seg.Points), err)
+	}
+	for i, want := range map[int]float64{9: 0, 10: 0.09, 11: 0, 49: 0, 50: 0.25, 51: 0, 59: 0, 60: 0.25, 61: 0, 69: 0, 70: 1, 79: 1, 80: 0, 89: 0.09} {
+		if p := seg.Points[i]; p.Loss == nil || math.Abs(*p.Loss-want) > 0.01 {
+			t.Errorf("point %d: %v, want %v", i, p.Loss, want)
+		}
+	}
+	if s := seg.Stats.Loss; s == nil || math.Abs(*s-(0.09+0.25+0.25+10+0.09)/90) > 0.002 {
+		t.Errorf("stats %v", seg.Stats.Loss)
+	}
+}

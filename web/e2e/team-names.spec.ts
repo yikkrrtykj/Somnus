@@ -11,6 +11,12 @@ test("import: numbers map explicitly (leading zeros), Excel tabs, CSV quotes, he
     [14, "Ωmega 🐉", null],
     [3, 'Alpha, Bravo "A"', null],
   ]);
+  // The comma of a Chinese keyboard, and only the first one parts.
+  expect(parseTeamNames("1，雷霆\n 02 ， 猎鹰，二队\n3,甲，乙", TEAMS).map((r) => [r.team, r.name, r.error ?? null])).toEqual([
+    [1, "雷霆", null],
+    [2, "猎鹰，二队", null],
+    [3, "甲，乙", null],
+  ]);
 });
 
 test("import: every error is reported per line, nothing is merged from an erroneous import", () => {

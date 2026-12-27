@@ -187,15 +187,20 @@ export function flatten(s: HistorySeries | undefined): Flat {
   return { t: rows.map((r) => r[0]), rtt: rows.map((r) => r[1]), loss: rows.map((r) => r[2]), dead: rows.map((r) => r[3]) };
 }
 
-// Smoke is the latency as SmokePing draws it: per step of time the median of
-// the answers, with where the others lay behind it. One slow answer shows as
-// smoke and leaves the line where it is; when most are slow, the line rises.
+// Smoke is the latency as SmokePing draws it: the median of the answers, with
+// where the others lay behind it. One slow answer shows as smoke and leaves
+// the line where it is; when most are slow, the line rises.
 export interface Smoke {
   t: number[]; // the middle of each step
+  // The median of the last minute (of the step, if that is longer), which is
+  // the number beside the chart too: a switch that answers pings only every
+  // 10 ms makes a shorter one jump.
   mid: (number | null)[];
-  // Seconds per step; 0: too few probes to a step, mid is every probe itself
-  // and there is no smoke.
+  // Seconds per step; 0: too few probes to a step, every one has a moment of
+  // its own and there is no smoke.
   step: number;
+  // Every answer itself, with step 0.
+  own: (number | null)[];
   lo: (number | null)[];
   hi: (number | null)[];
   // Eight of ten answers lie between these.
@@ -258,6 +263,21 @@ function recent(f: Flat): (number | null)[] {
   });
 }
 
+const MINUTE = 60;
+
+// lastMinute: the median of the answers of the minute up to every moment. The
+// first minute read, and a step only just begun, have the whole minute too.
+function lastMinute(f: Flat, until: number[]): (number | null)[] {
+  let [from, to] = [0, 0];
+  const [first, last] = [(f.t[0] ?? 0) + MINUTE - 1, f.t.at(-1) ?? 0];
+  return until.map((x) => {
+    const end = Math.min(Math.max(x, first), last);
+    while (to < f.t.length && (f.t[to] ?? 0) <= end) to++;
+    while (from < to && (f.t[from] ?? 0) <= end - MINUTE) from++;
+    return rank(f.rtt.slice(from, to).filter((x): x is number => x !== null).sort((a, b) => a - b), 0.5);
+  });
+}
+
 const rank = (sorted: number[], q: number) => sorted[Math.max(0, Math.ceil(q * sorted.length) - 1)] ?? null;
 
 // smoke: one series over the window it was read for. Steps begin at whole
@@ -266,7 +286,7 @@ const rank = (sorted: number[], q: number) => sorted[Math.max(0, Math.ceil(q * s
 export function smoke(s: HistorySeries | undefined, window: [number, number] | undefined): Smoke {
   const segs = s?.segments ?? [];
   const f = flatten(s);
-  const out: Smoke = { t: [], mid: [], step: 0, lo: [], hi: [], p10: [], p90: [], loss: [] };
+  const out: Smoke = { t: [], mid: [], step: 0, own: [], lo: [], hi: [], p10: [], p90: [], loss: [] };
   const push = (t: number, v: [number | null, number | null, number | null, number | null, number | null], loss: number | null) => {
     out.t.push(t);
     [out.mid, out.lo, out.hi, out.p10, out.p90].forEach((a, i) => a.push(v[i] ?? null));
@@ -285,7 +305,7 @@ export function smoke(s: HistorySeries | undefined, window: [number, number] | u
   const span = window ? window[1] - window[0] : (f.t[f.t.length - 1] ?? 0) - (f.t[0] ?? 0);
   const every = f.t.slice(1).map((x, i) => x - (f.t[i] ?? 0)).sort((a, b) => a - b);
   const step = smokeStep(span, every[every.length >> 1] ?? 0);
-  if (!step) return { ...out, t: f.t, mid: f.rtt, loss: segs.some((x) => x.points?.some((p) => p.loss !== undefined)) ? recent(f) : f.loss };
+  if (!step) return { ...out, t: f.t, mid: lastMinute(f, f.t).map((m, i) => (f.rtt[i] === null ? null : m)), own: f.rtt, loss: segs.some((x) => x.points?.some((p) => p.loss !== undefined)) ? recent(f) : f.loss };
   out.step = step;
   for (let i = 0; i < f.t.length; ) {
     const k = Math.floor((f.t[i] ?? 0) / step);
@@ -302,8 +322,10 @@ export function smoke(s: HistorySeries | undefined, window: [number, number] | u
     // A step without a probe that ended before the next one is a gap.
     const last = out.t[out.t.length - 1];
     if (last !== undefined && k * step + step / 2 - last > step * 1.5) push(last + step, [null, null, null, null, null], null);
-    push(k * step + step / 2, [rank(rtt, 0.5), rtt[0] ?? null, rtt[rtt.length - 1] ?? null, rank(rtt, 0.1), rank(rtt, 0.9)], probes ? lost / probes : null);
+    push(k * step + step / 2, [null, rtt[0] ?? null, rtt[rtt.length - 1] ?? null, rank(rtt, 0.1), rank(rtt, 0.9)], probes ? lost / probes : null);
   }
+  // A step without an answer has no line, whatever came before it.
+  out.mid = lastMinute(f, out.t.map((x) => x + step / 2 - 0.001)).map((m, i) => (out.lo[i] === null ? null : m));
   return out;
 }
 

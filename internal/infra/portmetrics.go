@@ -527,6 +527,12 @@ func newestCurrent(s []Sample, current, scraped func(time.Time) bool) (Sample, b
 // of counter break (reset, discontinuity, reboot, gap, invalid) when the
 // window has one, otherwise the rate rules' reason.
 func directionReason(d Direction) string {
+	if d.Reason == ReasonNextRead {
+		if d.Steps["gap"] > 0 {
+			return "gap"
+		}
+		return "no_recent_sample"
+	}
 	if d.Reason == "counter_break_in_window" || d.Reason == "" {
 		// The continuity key includes ifCounterDiscontinuityTime and the
 		// boot instant: a key change (counter.Reboot) is a discontinuity.

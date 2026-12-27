@@ -231,8 +231,8 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 				a.exporterAuth = newExporterAuthFile(cfg.DataDir, cfg.SNMPExporter)
 			}
 			a.Answered = infra.NewAnswered(filepath.Join(cfg.DataDir, "ping_answered.json"))
-			if cfg.PingListen != "" && !cfg.ShadowMode {
-				a.Pinger = fastping.New(logger)
+			if cfg.PingListen != "" && cfg.Probe != "" && !cfg.ShadowMode {
+				a.Pinger = fastping.New(cfg.Probe, logger)
 			}
 			a.UniFi = unifi.NewPoller()
 			a.UniFi.Journal = unifi.NewJournal(filepath.Join(cfg.DataDir, "ap_events.json"))

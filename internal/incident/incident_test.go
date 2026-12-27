@@ -159,7 +159,7 @@ func TestFaultCauses(t *testing.T) {
 	// One device alone, and no record: unknown, in words.
 	alone := faultOf(events[:1], nil, nil, nil)
 	zh := strings.Join(alone.Text("zh-CN", time.UTC).Lines(), "\n")
-	if len(alone.Suspects) != 0 || !strings.Contains(zh, "原因未知") || !strings.Contains(zh, "未确认") || !strings.Contains(zh, "未记录") {
+	if len(alone.Suspects) != 0 || !strings.Contains(zh, "现有记录不足以判断原因") || !strings.Contains(zh, "确认原因 | 待确认") || !strings.Contains(zh, "处置措施 | 待填写") {
 		t.Errorf("%+v\n%s", alone.Suspects, zh)
 	}
 	// Below it hangs Stage-1 with its seats.
@@ -168,7 +168,7 @@ func TestFaultCauses(t *testing.T) {
 	}
 	written := faultOf(events, nil, nil, &Note{Cause: "光纤被踩断", Action: "换跳线", By: "ops", At: ts(600), Rev: 1})
 	zh = strings.Join(written.Text("zh-CN", time.UTC).Lines(), "\n")
-	if len(written.Open) != 0 || !strings.Contains(zh, "光纤被踩断（ops ") || !strings.Contains(zh, "换跳线（ops ") {
+	if len(written.Open) != 0 || !strings.Contains(zh, "故障原因：光纤被踩断。处置情况：换跳线。") || !strings.Contains(zh, "填写人 | ops | ") {
 		t.Errorf("%v\n%s", written.Open, zh)
 	}
 }
@@ -196,15 +196,16 @@ func TestReportsAreDeterministic(t *testing.T) {
 		}
 	}
 	d := day()
-	// 95 s together, and Media from second 700 to the end of the day.
-	if d.Outages != 2 || d.OutageS != 95+20*3600-700 || d.Longest.Subject != "Media" || len(d.Running) != 1 || len(d.Unwritten) != 1 || d.Unwritten[0].Subject != "Media" {
+	// 95 s together, and Media from second 700 to the end of the day, without
+	// the gap.
+	if d.Outages != 2 || d.OutageS != 95+20*3600-700-8640 || d.Longest.Subject != "Media" || len(d.Running) != 1 || len(d.Unwritten) != 1 || d.Unwritten[0].Subject != "Media" {
 		t.Errorf("%+v", d)
 	}
 	if d.Complete == nil || *d.Complete != 0.9 || len(d.SeatLoss) != 2 || d.SeatLoss[0].Team != 1 {
 		t.Errorf("%v %+v", d.Complete, d.SeatLoss)
 	}
-	zh := d.Text("zh-CN", time.UTC).Lines()
-	if zh[1] != "数据完整度 90%" { // told first when much is missing
+	// Told with the conclusion when much is missing.
+	if zh := d.Text("zh-CN", time.UTC).Sections[0].Lines[0]; !strings.Contains(zh, "仅覆盖统计时段 90%") {
 		t.Errorf("%q", zh)
 	}
 }
@@ -256,7 +257,7 @@ func TestStore(t *testing.T) {
 	}
 
 	f := faultOf([]notify.Event{event("event-01", "d2", "FOH", 0, 90)}, nil, nil, &notes[0])
-	body, err := NewBody(f, func(lang string) Text { return f.Text(lang, time.UTC) })
+	body, err := NewBody(f, time.UTC)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,5 +331,17 @@ func TestPackage(t *testing.T) {
 		if strings.HasPrefix(c, "=") {
 			t.Errorf("a formula: %q", c)
 		}
+	}
+}
+
+// When there are too many entries, the oldest of the players' ports go first.
+func TestTimelineKeepsWhatMatters(t *testing.T) {
+	entries := []Entry{{At: ts(0), Kind: "restarted", Subject: "FOH"}}
+	for i := range MaxEntries + 10 {
+		entries = append(entries, Entry{At: ts(i + 1), Kind: KindPort, Seat: true, To: "down"})
+	}
+	line := Assemble(t0, t0.Add(time.Hour), entries, nil, nil)
+	if n := len(line.Entries); n != MaxEntries || line.Entries[n-1].Subject != "FOH" || line.Entries[0].At != ts(MaxEntries+10) || line.Total != MaxEntries+11 {
+		t.Errorf("%d of %d, last %+v", n, line.Total, line.Entries[len(line.Entries)-1])
 	}
 }

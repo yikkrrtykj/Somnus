@@ -6,7 +6,7 @@ import { DOWN, UP } from "@/lib/palette";
 import { inLanguage, languageAsked } from "@/lib/screen";
 import { cn } from "@/lib/utils";
 import { useAlerts } from "@/live/alerts";
-import { bare, course, dash, neverAnswered, okValue, pingState, reachState, type BCItem, type Direction, type InfraView as InfraBody, type PingResult, type PingView, type WanLine } from "@/live/infra";
+import { bare, course, dash, neverAnswered, noRateYet, wanTop, okValue, pingState, reachState, type BCItem, type Direction, type InfraView as InfraBody, type PingResult, type PingView, type WanLine } from "@/live/infra";
 import { domainView, useLive, useNow } from "@/live/live";
 import { flatten, lastMinutes, useHistoryMany, type Reading } from "@/live/history";
 import { deviceHref, usePortLoads, type PortState } from "@/live/ports";
@@ -42,6 +42,8 @@ interface Cell {
   valid: [boolean, boolean];
   broken: boolean;
   reason?: string;
+  waiting?: boolean; // there will be a rate soon
+  line?: WanLine; // its chart ends at the bandwidth set for it
 }
 
 interface Row {
@@ -129,15 +131,17 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
     return Number.isFinite(since) ? since : null;
   };
 
+  const why = (reason?: string) => ({ reason: reason ? en("reason", reason) : undefined, waiting: noRateYet(reason) });
   const lineCell = (l: WanLine): Cell => ({
     id: l.id,
+    line: l,
     testId: `wan-${l.id}`,
     name: l.name,
     down: l.in,
     up: l.out,
     valid: [l.in.validity === "valid", l.out.validity === "valid"],
     broken: pingState(l.probe) === "critical",
-    reason: l.state === "unbound" ? en("reason", l.state_reason ?? "unbound") : l.in.reason ? en("reason", l.in.reason) : undefined,
+    ...why(l.state === "unbound" ? (l.state_reason ?? "unbound") : (l.in.reason ?? l.out.reason)),
   });
   const itemCell = (kind: "vlan" | "tunnel") => (it: BCItem): Cell => {
     const valid = it.traffic_validity === "valid";
@@ -149,7 +153,7 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
       ...siteTraffic(kind, it),
       valid: [valid, valid],
       broken: it.interface_status === "down" || (kind === "tunnel" && reachState(it.remote_reachability) === "critical"),
-      reason: it.reason ? en("reason", it.reason) : undefined,
+      ...why(it.reason),
     };
   };
   const cells = [...(s.wan.lines ?? []).map(lineCell), ...(s.business_vlans.items ?? []).map(itemCell("vlan")), ...(s.remote_ob.items ?? []).map(itemCell("tunnel"))];
@@ -319,6 +323,8 @@ function TrafficCell({ c, height, small, since }: { c: Cell; height: number; sma
             tight
             failed={failed}
             failedText={c.reason}
+            waiting={c.waiting}
+            yMax={c.line ? wanTop([c.line], chart.values) : undefined}
             height={height}
             series={[
               { label: t("proto.wall.downlink"), color: DOWN, values: chart.values[0] ?? [] },
@@ -327,7 +333,7 @@ function TrafficCell({ c, height, small, since }: { c: Cell; height: number; sma
           />
         </div>
       ) : failed && c.reason ? (
-        <p className="truncate text-xs text-state-critical">{c.reason}</p>
+        <p className={cn("truncate text-xs", c.waiting ? "text-slate-400" : "text-state-critical")}>{c.reason}</p>
       ) : null}
     </section>
   );

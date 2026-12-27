@@ -10,6 +10,7 @@
 | `cmd/monitor/` | 程序入口和命令行工具 |
 | `internal/` | 采集、身份、告警、通知、配置、存储和 HTTP 接口，每个目录一个领域 |
 | `web/` | React + TypeScript 页面，构建后嵌入程序 |
+| `probe/` | somnus-probe（Rust）：发 Ping、TCP 和网页检测，范围和数据格式见 [probe/README.md](../probe/README.md) |
 | `deploy/v2/` | 安装、升级、退回脚本和 systemd、Prometheus、Exporter 配置 |
 | `fixtures/v2/` | 脱敏或合成样例；其中的 V1 对照结果由标签 `v2.2.5` 的 V1 代码生成，不再重新生成 |
 | `.github/workflows/` 与 `tools/ci/` | 分层自动验证与汇总门禁，具体触发规则见 [发布门禁](v2/RELEASE-GATES.md) |
@@ -46,6 +47,7 @@
 
 | 变更 | 最低针对性验证 |
 |---|---|
+| Rust | 在 `probe/` 内：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` |
 | Go | `gofmt -l cmd internal deploy`、`go vet ./...`、`go test ./internal/<相关包>` |
 | 页面 | 在 `web/`：`npm run typecheck`、`npm run check:i18n`、`npx vite build`、相关 `npx playwright test e2e/<文件>` |
 | 部署/Shell | `shellcheck -x deploy/v2/*.sh`、`go test ./deploy/v2` |

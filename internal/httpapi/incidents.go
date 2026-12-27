@@ -3,19 +3,21 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/incident"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
 // The timeline of a period, and the fault and day reports. Reading is open
 // like the alert page; addresses, and who wrote what, are for who is signed
-// in. Writing down what was done, saving and sending are configuration writes
-// (Admin / Operator) and audited. A report is sent only when somebody sends it.
+// in. Writing down what was done and saving are configuration writes
+// (Admin / Operator) and audited.
 
 // IncidentsView makes timelines and reports.
 type IncidentsView interface {
@@ -27,7 +29,6 @@ type IncidentsView interface {
 	Save(ctx context.Context, ws string, by auth.Principal, kind, ref string) (incident.Saved, error)
 	Saved(ctx context.Context, ws string) ([]incident.Saved, error)
 	Report(ctx context.Context, ws, id string) (incident.Saved, incident.Body, error)
-	Send(ctx context.Context, ws, by, id string) (notify.Delivery, error)
 }
 
 // ReportView is a report as a page shows it.
@@ -55,8 +56,8 @@ func incidentRoutes(s *Server) []Route {
 		read("/day-reports/{day}", s.dayReport),
 		read("/reports", s.savedReports),
 		read("/reports/{id}", s.savedReport),
+		read("/reports/{id}/word", s.wordReport),
 		write("POST", "/reports", s.saveReport),
-		write("POST", "/reports/{id}/send", s.sendReport),
 	}
 }
 
@@ -105,20 +106,28 @@ func (s *Server) timelinePackage(v IncidentsView, w http.ResponseWriter, r *http
 	return nil
 }
 
-// sendReportView writes a report; who wrote it is no business of a visitor.
+// sendReportView writes a report.
 func (s *Server) sendReportView(w http.ResponseWriter, rc *requestContext, v ReportView, err error) error {
-	if err == nil && !rc.principal.Can(auth.ActionIdentityValuesRead, rc.ws) {
+	if err == nil {
+		v, err = visible(rc, v)
+	}
+	return sendIdentity(s, w, rc, v, err)
+}
+
+// visible is the report as the caller may read it: who wrote it is no business
+// of a visitor.
+func visible(rc *requestContext, v ReportView) (ReportView, error) {
+	var err error
+	if !rc.principal.Can(auth.ActionIdentityValuesRead, rc.ws) {
 		if v.CreatedBy != "system" {
 			v.CreatedBy = ""
 		}
 		for i := range v.Notes {
 			v.Notes[i].By = ""
 		}
-		if v.Body, err = v.Body.Anonymous(); err != nil {
-			return err
-		}
+		v.Body, err = v.Body.Anonymous()
 	}
-	return sendIdentity(s, w, rc, v, err)
+	return v, err
 }
 
 func (s *Server) faultReport(v IncidentsView, w http.ResponseWriter, r *http.Request, rc *requestContext) error {
@@ -167,6 +176,51 @@ func (s *Server) saveReport(v IncidentsView, w http.ResponseWriter, r *http.Requ
 	return reply(v.Save(r.Context(), rc.ws, rc.principal, req.Kind, req.Ref)).send(w, http.StatusOK)
 }
 
-func (s *Server) sendReport(v IncidentsView, w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	return reply(v.Send(r.Context(), rc.ws, rc.principal.ID, r.PathValue("id"))).send(w, http.StatusOK)
+// wordReport is a saved report as a Word file, with what the caller would read
+// on the page.
+func (s *Server) wordReport(v IncidentsView, w http.ResponseWriter, r *http.Request, rc *requestContext) error {
+	head, b, err := v.Report(r.Context(), rc.ws, r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	view, err := visible(rc, ReportView{Saved: head, Body: b})
+	if err == nil && !rc.principal.Can(auth.ActionIdentityValuesRead, rc.ws) {
+		view, err = redactJSON(view, s.alertRedactKey(rc.ws))
+	}
+	if err != nil {
+		return err
+	}
+	lang := r.URL.Query().Get("lang")
+	text, ok := view.Text[lang]
+	if !ok {
+		text = view.Text[incident.Languages[0]]
+	}
+	saved, _ := timefmt.Parse(view.CreatedAt)
+	raw, err := incident.Word(text, view.Charts, saved)
+	if err != nil {
+		return err
+	}
+	name := text.Title
+	if !strings.Contains(name, view.Subject) { // it does in one 2.2.8 saved
+		name += " " + view.Subject
+	}
+	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+	w.Header().Set("Content-Length", strconv.Itoa(len(raw)))
+	w.Header().Set("Content-Disposition", `attachment; filename="report.docx"; filename*=UTF-8''`+url.PathEscape(fileName(name))+".docx")
+	_, _ = w.Write(raw)
+	return nil
+}
+
+// fileName leaves out what a file name may not hold.
+func fileName(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r < ' ' || strings.ContainsRune(`\/:*?"<>|`, r) {
+			return '-'
+		}
+		return r
+	}, s)
+	if c := []rune(s); len(c) > 80 {
+		s = string(c[:80])
+	}
+	return strings.TrimSpace(s)
 }

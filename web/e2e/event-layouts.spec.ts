@@ -29,7 +29,7 @@ function points(team: number, seat: number, end: number, windowS: number): Point
 const CASES = LAYOUTS.flatMap((l) => (l.teamSizes ?? [l.teamSize]).map((size) => ({ id: l.id, groups: l.groups, size })));
 
 test("seats probed at different moments: whole lines on every layout, no empty step", () => {
-  expect(CASES.map((c) => `${c.id}/${c.size}`)).toEqual(expect.arrayContaining(["tournament-6/3", "tournament-6/4", "tournament-64-2layer/3", "tournament-64-2layer/4", "tournament-64-233/4", "tournament-64-332/4"]));
+  expect(CASES.map((c) => `${c.id}/${c.size}`)).toEqual(expect.arrayContaining(["tournament-6/3", "tournament-6/4", "tournament-64-2layer/4", "tournament-64-233/4", "tournament-64-332/4"]));
   for (const c of CASES)
     // Whenever the screen asks.
     for (let end = 1_800_000_000; end < 1_800_000_004; end += 0.7) {
