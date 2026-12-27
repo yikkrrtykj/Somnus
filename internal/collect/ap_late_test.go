@@ -60,14 +60,12 @@ func TestAPsListedAfterTheFirstReadAreFoundSoon(t *testing.T) {
 	listed.Store(&[]AP{{MAC: ap, Address: "10.0.60.21"}})
 	// The engine is asked every 15 s. The first table may have come before
 	// the switch was known; that is one read more.
-	waitFor(t, "the AP", func() bool {
+	// A table is there a moment before it is noted that it was read.
+	waitFor(t, "the AP, by another read", func() bool {
 		r.engine.LookForAPs(ctx, time.Now().Add(2*time.Minute))
-		return found()
+		return found() && read().After(first)
 	})
 	second := read()
-	if !second.After(first) {
-		t.Fatalf("found without another read: %s, %s", first, second)
-	}
 	// Everything was asked for: the switch is left alone until its turn.
 	for i := 4; i < 8; i++ {
 		r.engine.LookForAPs(ctx, time.Now().Add(time.Duration(i)*time.Minute))
