@@ -142,6 +142,8 @@ type Message struct {
 	Internet *InternetReport `json:",omitempty"`
 	// Arrival is the content of a KindArrival card.
 	Arrival *Arrival `json:",omitempty"`
+	// Report are the lines of a KindReport card.
+	Report []string `json:",omitempty"`
 	// key is the alert key (for the mutes; not part of the card).
 	key string
 }
@@ -335,6 +337,8 @@ func Card(m Message) map[string]any {
 		var name string
 		name, lines = arrivalCard(m, t)
 		title, template = prefix+name, map[bool]string{true: "yellow", false: "blue"}[m.Arrival.Renamed]
+	} else if m.Kind == KindReport {
+		title, template, lines = prefix+escape(m.Subject), "blue", reportLines(m.Report)
 	} else if m.Kind == "test" {
 		title, template = prefix+t["test"]+escape(m.Workspace), "blue"
 		lines = append(lines, fmt.Sprintf("**%s**: %s", t["workspace"], escape(m.Workspace)), t["test_body"])
@@ -445,7 +449,9 @@ func Card(m Message) map[string]any {
 		}
 	}
 	title = clip(title, 200)
-	if m.Kind != KindInternet {
+	if m.Kind == KindReport {
+		m.Mentions = nil // a report calls nobody
+	} else if m.Kind != KindInternet {
 		lines = append(lines, fmt.Sprintf("⏰ %s%s%s", t["at"], c, cardTime(m.At, m.Timezone)))
 	}
 	for _, mention := range m.Mentions {
@@ -466,6 +472,35 @@ func Card(m Message) map[string]any {
 			"elements": []any{map[string]any{"tag": "markdown", "content": strings.Join(lines, "\n")}},
 		},
 	}
+}
+
+// KindReport is the kind of a report somebody chose to send.
+const KindReport = "report"
+
+// boundReport keeps the lines that fit in MaxReportText.
+func boundReport(in []string) []string {
+	n := 0
+	for i, l := range in {
+		if n += len(clip(l, 256)) + 1; n > MaxReportText {
+			return append(in[:i:i], "…")
+		}
+	}
+	return in
+}
+
+// reportLines are the lines of a report as the card writes them: a "# " line
+// is a heading.
+func reportLines(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, l := range in {
+		if head, ok := strings.CutPrefix(l, "# "); ok {
+			l = "**" + escape(head) + "**"
+		} else {
+			l = escape(l)
+		}
+		out = append(out, l)
+	}
+	return out
 }
 
 var feishuEscaper = strings.NewReplacer("<", "＜", ">", "＞", "*", "＊", "\r", " ", "\n", " ")

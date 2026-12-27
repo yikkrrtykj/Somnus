@@ -135,6 +135,8 @@ type Deps struct {
 	// Ports knows the switch ports and what is on them (nil without
 	// collection and topology).
 	Ports PortsView
+	// Incidents makes the timeline and the reports (nil without Ports).
+	Incidents IncidentsView
 	// Syslog serves received switch logs (V2.1; nil disables the page).
 	Syslog SyslogView
 	// WANHistory reads WAN line history (V2.0-D F01; nil disables it).

@@ -359,6 +359,9 @@ function Detail({ ws, e, now, onClose }: { ws?: string; e: AlertEvent; now: numb
             <Length value={minutes} onChange={setMinutes} />
           </span>
         ) : null}
+        <a className={linkBtn} href={`#/diag?tool=alerts&view=reports&fault=${encodeURIComponent(e.id)}`} data-testid="alert-report">
+          {t("incidents.report")}
+        </a>
         {d.port_id ? (
           <a className={linkBtn} href={portHref(d.port_id)}>
             {t("alerts.openPort")}

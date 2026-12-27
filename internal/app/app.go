@@ -24,6 +24,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/discover"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/fastping"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/incident"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
@@ -98,6 +99,7 @@ type App struct {
 	// Ports knows the switch ports and what is on them (nil without
 	// collection or topology).
 	Ports         *ports
+	Incidents     *incidents
 	Loaded        wsconfig.Tracker
 	last          lastApplied
 	dhcpWatch     dhcpWatch
@@ -277,6 +279,7 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 			return nil, err
 		}
 		a.Ports = a.newPorts(client)
+		a.Incidents = &incidents{app: a, Reader: client, Store: incident.Store{DB: store}}
 	}
 	a.newConfig()
 	a.newDiagnostics()
@@ -318,13 +321,17 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 	if a.Finder != nil {
 		discovery = a.Finder
 	}
+	var incidentsView httpapi.IncidentsView
+	if a.Incidents != nil {
+		incidentsView = a.Incidents
+	}
 	a.API = httpapi.New(httpapi.Deps{
 		Web:   web.Dist(),
 		Store: store, Auth: authService, Workspaces: a.Workspaces, Inventory: a.Inventory, Snapshots: a.Snapshots, Metrics: a.Metrics,
 		Logger: logger, AllowedOrigins: cfg.AllowedOrigins, AllowedHosts: cfg.AllowedHosts, TrustedProxyHeader: cfg.TrustedProxyHeader, SecureCookies: cfg.SecureCookies,
 		Ready: a.ready, Discovery: discovery, Infra: infraView, Ping: pingView, Custom: a.Custom, History: a.History,
 		Players: playersView, Topology: topoView, Config: a.ConfigSvc,
-		DHCP: a.DHCP, IPerf: a.IPerf, IPerfSettings: a.iperfSettings, WANHistory: wanHistory, Notify: a.Notify, ResumeSending: a.resumeSending, TestUniFi: a.testUniFi, Wireless: a.wirelessDevices, Ports: portsView, Syslog: syslogView,
+		DHCP: a.DHCP, IPerf: a.IPerf, IPerfSettings: a.iperfSettings, WANHistory: wanHistory, Notify: a.Notify, ResumeSending: a.resumeSending, TestUniFi: a.testUniFi, Wireless: a.wirelessDevices, Ports: portsView, Incidents: incidentsView, Syslog: syslogView,
 		Live: a.Live, SSE: httpapi.SSEOptions{
 			MaxConnections: cfg.SSEMaxConnections, MaxPerPrincipal: cfg.SSEMaxPerPrincipal,
 			MaxPerWorkspace: cfg.SSEMaxPerWorkspace, MaxEventBytes: cfg.SSEMaxEventBytes,
@@ -435,6 +442,13 @@ func (a *App) Serve(ctx context.Context, ready func(addr string)) error {
 		go func() {
 			defer workers.Done()
 			a.Ports.run(background)
+		}()
+	}
+	if a.Incidents != nil {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			a.Incidents.run(background)
 		}()
 	}
 	workers.Add(1)

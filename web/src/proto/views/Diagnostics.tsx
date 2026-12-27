@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, Info } from "lucide-react";
 import { PingChart } from "../PingChart";
-import { fmtMs, fmtPct, fmtTime } from "../format";
+import { fmtDuration, fmtMs, fmtPct, fmtTime } from "../format";
 import { setParam, useHashRoute, useTime } from "../time";
 import { Panel } from "../ui";
 import { ApiError } from "@/lib/api";
@@ -18,7 +18,7 @@ import { useStage } from "@/live/tournament";
 import { useSignedIn } from "@/lib/session";
 import { SignIn } from "@/pages/Login";
 import { DataState } from "./Bigscreen";
-import { AlertsPanel } from "./Alerts";
+import { AlertsTool } from "./Incidents";
 import { DHCPPanel, IPerfPanel } from "./DiagTools";
 import { WirelessPage } from "./WirelessDevices";
 import { InfraView } from "./Infra";
@@ -103,6 +103,11 @@ export function DiagnosticsView({ ws, seatOnly }: { ws?: string; seatOnly?: bool
             {!ip ? `${teamName(team)} · ${t("proto.screen.seat", { seat })}` : byIP ? (byIP.team ? `${teamName(byIP.team)} · ${t("proto.screen.seat", { seat: byIP.seat ?? 0 })}` : byIP.name) : t("live.diag.gone")}
           </span>
           {entry?.address && isAddress(entry.address) ? <span data-testid="diag-address">{t("proto.diag.address", { ip: entry.address })}</span> : null}
+          {lastSeg ? (
+            <span data-testid="diag-resolution" data-mode={lastSeg.mode}>
+              {lastSeg.mode === "raw" ? t("live.diag.raw") : t("live.diag.perBucket", { time: (lastSeg.step_seconds ?? 60) < 60 ? t("ports.seconds", { n: lastSeg.step_seconds }) : fmtDuration(lastSeg.step_seconds, i18n.language) })}
+            </span>
+          ) : null}
           {stats ? (
             <span data-testid="diag-stats" data-segments={segs.length}>
               {segs.length > 1 && lastSeg ? `${t("live.diag.statsSince", { time: fmtTime(Math.floor(Date.parse(lastSeg.from) / 1000), i18n.language) })} ` : ""}
@@ -277,7 +282,7 @@ export function DiagnosticsView({ ws, seatOnly }: { ws?: string; seatOnly?: bool
       ) : tool === "check" ? (
         <SwitchCheckPanel topo={domainView<TopoPublished>(live, "topology", now).body ?? undefined} />
       ) : (
-        <AlertsPanel ws={ws} />
+        <AlertsTool ws={ws} />
       )}
     </div>
   );

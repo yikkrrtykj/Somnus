@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
@@ -61,12 +62,8 @@ func (s *Store) PortEvents(ctx context.Context, ws string, sources []string, por
 	last := map[string]string{}
 	var all []PortEvent
 	for i := len(rows) - 1; i >= 0; i-- { // oldest first
-		ev := PortEvent{At: rows[i].ReceivedAt}
-		if l, ok := ParseLinkState(rows[i].Text); ok {
-			ev.Port, ev.State = l.Port, l.State
-		} else if e, ok := ParseEvent(rows[i].Text); ok && e.Kind == KindErrDisable {
-			ev.Port, ev.State, ev.Reason = e.Port, StateErrDisabled, e.Reason
-		} else {
+		ev, ok := portEvent(rows[i])
+		if !ok {
 			continue
 		}
 		k := NormalizeIface(ev.Port)
@@ -105,4 +102,65 @@ func (s *Store) Notices(ctx context.Context, ws string, from, to time.Time, limi
 		return rs.Err()
 	})
 	return out, err
+}
+
+// PortChange is a PortEvent of any switch, by the address its logs come from.
+type PortChange struct {
+	Source string
+	PortEvent
+}
+
+// PortChanges lists what every device logged about its ports in [from, to],
+// the newest first; more tells that there were more than limit lines, of which
+// it read the newest.
+func (s *Store) PortChanges(ctx context.Context, ws string, from, to time.Time, limit int) (out []PortChange, more bool, err error) {
+	var rows []Row
+	err = s.DB.Read(ctx, func(tx *sql.Tx) error {
+		rs, err := tx.QueryContext(ctx, `SELECT received_at, source, text FROM syslog_messages
+			WHERE workspace_id=? AND received_at BETWEEN ? AND ? AND (text LIKE '%changed state to%' OR text LIKE '%err-disable state%')
+			ORDER BY id DESC LIMIT ?`, ws, timefmt.Format(from), timefmt.Format(to), limit+1)
+		if err != nil {
+			return err
+		}
+		defer rs.Close()
+		for rs.Next() {
+			var r Row
+			if err := rs.Scan(&r.ReceivedAt, &r.Source, &r.Text); err != nil {
+				return err
+			}
+			rows = append(rows, r)
+		}
+		return rs.Err()
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	if more = len(rows) > limit; more {
+		rows = rows[:limit]
+	}
+	last := map[string]string{}
+	for i := len(rows) - 1; i >= 0; i-- { // oldest first
+		ev, ok := portEvent(rows[i])
+		k := rows[i].Source + "|" + NormalizeIface(ev.Port)
+		if !ok || last[k] == ev.State {
+			continue
+		}
+		last[k] = ev.State
+		out = append(out, PortChange{Source: rows[i].Source, PortEvent: ev})
+	}
+	slices.Reverse(out)
+	return out, more, nil
+}
+
+// portEvent reads the change of a port out of a log line.
+func portEvent(r Row) (PortEvent, bool) {
+	ev := PortEvent{At: r.ReceivedAt}
+	if l, ok := ParseLinkState(r.Text); ok {
+		ev.Port, ev.State = l.Port, l.State
+	} else if e, ok := ParseEvent(r.Text); ok && e.Kind == KindErrDisable {
+		ev.Port, ev.State, ev.Reason = e.Port, StateErrDisabled, e.Reason
+	} else {
+		return ev, false
+	}
+	return ev, true
 }

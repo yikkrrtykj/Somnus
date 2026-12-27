@@ -37,7 +37,7 @@ export interface AlertEvent {
 export interface NotificationDelivery {
   id: string;
   event_id: string | null;
-  kind: "firing" | "resolved" | "test";
+  kind: "firing" | "resolved" | "test" | "report";
   channel: "feishu";
   state:
     | "pending"
