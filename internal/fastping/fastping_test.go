@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -18,18 +19,34 @@ var seat, sw = netip.MustParseAddr("10.10.1.11"), netip.MustParseAddr("10.0.0.1"
 
 // program stands in for somnus-probe.
 type program struct {
+	mu     sync.Mutex
 	list   string
 	answer func() (*http.Response, error)
 	asked  int
 }
 
 func (s *program) RoundTrip(r *http.Request) (*http.Response, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.asked++
 	b, _ := io.ReadAll(r.Body)
 	lines := strings.SplitAfter(string(b), "\n")
 	slices.Sort(lines)
 	s.list = r.Method + " " + r.URL.Path + "\n" + strings.Join(lines, "")
 	return s.answer()
+}
+
+func (s *program) now(answer func() (*http.Response, error)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.answer = answer
+}
+
+// heard is the last list, and how many came.
+func (s *program) heard() (string, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.list, s.asked
 }
 
 func says(status int, body string) func() (*http.Response, error) {
@@ -70,12 +87,13 @@ func metrics(p *Pinger) string {
 // The very bytes the program is tested with (probe/src/api.rs).
 func TestSharedExamples(t *testing.T) {
 	run(t, func(p *Pinger, s *program) {
-		s.answer = says(200, shared(t, "pings-response.txt"))
+		s.now(says(200, shared(t, "pings-response.txt")))
 		silent := netip.MustParseAddr("10.0.0.9")
 		p.Want("ws", map[netip.Addr]time.Duration{seat: 200 * time.Millisecond, sw: 500 * time.Millisecond, silent: 500 * time.Millisecond})
 		time.Sleep(1500 * time.Millisecond)
-		if want := "POST /v1/pings\n" + shared(t, "pings-request.txt"); s.list != want {
-			t.Fatalf("asked %q, want %q", s.list, want)
+		want := "POST /v1/pings\n" + shared(t, "pings-request.txt")
+		if got, _ := s.heard(); got != want {
+			t.Fatalf("asked %q, want %q", got, want)
 		}
 		if l, ok := p.Loss(sw.String()); !ok || l != (Loss{Fraction: 0.05}) {
 			t.Fatalf("switch: %v %v", l, ok)
@@ -107,7 +125,8 @@ func TestOwners(t *testing.T) {
 		expect := func(want ...string) {
 			t.Helper()
 			time.Sleep(1100 * time.Millisecond)
-			if got := strings.TrimPrefix(s.list, "POST /v1/pings\n"); got != strings.Join(want, "") {
+			list, _ := s.heard()
+			if got := strings.TrimPrefix(list, "POST /v1/pings\n"); got != strings.Join(want, "") {
 				t.Fatalf("list %q, want %q", got, want)
 			}
 		}
@@ -146,10 +165,10 @@ func TestNoAnswer(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			run(t, func(p *Pinger, s *program) {
-				s.answer = says(200, good)
+				s.now(says(200, good))
 				p.Want("ws", map[netip.Addr]time.Duration{seat: 200 * time.Millisecond})
 				time.Sleep(1500 * time.Millisecond)
-				s.answer = answer
+				s.now(answer)
 				time.Sleep(time.Second)
 				if _, ok := p.Loss(seat.String()); !ok {
 					t.Fatal("one missed round ended the figure")
@@ -161,10 +180,11 @@ func TestNoAnswer(t *testing.T) {
 				if m := metrics(p); strings.Contains(m, "10.10.1.11") {
 					t.Fatalf("counters without an answer:\n%s", m)
 				}
-				before := s.asked
-				s.answer = says(200, good[:len(good)-1]+" field of a newer program\n")
+				_, before := s.heard()
+				s.now(says(200, good[:len(good)-1]+" field of a newer program\n"))
 				time.Sleep(1100 * time.Millisecond)
-				if l, ok := p.Loss(seat.String()); !ok || l.Fraction != 0.05 || s.asked == before {
+				_, after := s.heard()
+				if l, ok := p.Loss(seat.String()); !ok || l.Fraction != 0.05 || after == before {
 					t.Fatalf("back: %v %v", l, ok)
 				}
 			})
