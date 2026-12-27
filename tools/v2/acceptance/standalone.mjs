@@ -5,6 +5,7 @@
 // -> V2 runtimes -> /live, history, SSE -> the browser.
 //
 //   node standalone.mjs <phase>     phases: unconfigured | configure | verify | browser | probeless | remember | kept
+//                                   | compare | agreed | somnus | somnus-force | exporter | reader
 //
 // Environment (all loopback / local):
 //   ACC_BASE           V2 base URL                    (http://127.0.0.1:8088)
@@ -156,7 +157,7 @@ async function unconfigured() {
   record("unconfigured.no_workspace", Array.isArray(wss) && wss.length === 0, { workspaces: wss });
   const t = await (await fetch(`${PROM}/api/v1/targets?state=active`)).json();
   const jobs = [...new Set(t.data.activeTargets.map((x) => x.labels.job))].sort();
-  record("unconfigured.only_self_scrapes", jobs.every((j) => ["prometheus", "somnus-probe", "blackbox-exporter", "snmp-exporter"].includes(j)), { jobs });
+  record("unconfigured.only_self_scrapes", jobs.every((j) => ["prometheus", "somnus-probe", "blackbox-exporter", "snmp-exporter", "somnus-snmp"].includes(j)), { jobs });
   for (const p of ["/healthz", "/readyz"]) {
     const r = await fetch(BASE + p);
     record(`unconfigured${p}`, r.status === 200, { status: r.status });
@@ -257,7 +258,7 @@ async function verify() {
     return { ok, evidence: v };
   }, 120_000);
 
-  // 3. Real SNMP protocol scrape through SNMP Exporter: lo counters grow.
+  // 3. Real SNMP protocol scrape, whichever program reads: lo counters grow.
   await waitFor("collect.snmp_if_mib", async () => {
     // The VIP (simulated firewall) answers; the configured unit address has
     // no agent and must be scraped as down (a failed scrape is not data).
@@ -395,11 +396,64 @@ async function probeless() {
   record("probeless.no_alert", down.length === 0 && raised.length === 0, { down: down.map((t) => t.key), raised });
 }
 
+// The two programs that read by SNMP: compared beside each other, changed
+// over to somnus-snmp and back, with the series going on.
+const READER = "/api/v2/system/snmp-reader";
+const READER_PORT = { exporter: 19116, somnus: 19117 };
+
+async function compare() {
+  const s = await call("POST", `${READER}/comparison`, { running: true });
+  record("reader.comparison_started", s.reader === "exporter" && s.comparison.running && s.programs.exporter && s.programs.somnus, { reader: s.reader, programs: s.programs });
+}
+
+async function agreed() {
+  await waitFor("reader.agreed", async () => {
+    const s = await call("GET", READER);
+    const { devices, ...sum } = s.comparison ?? { devices: [] };
+    const state = Object.fromEntries(devices.map((d) => [d.address, d.state]));
+    // The firewall answers both programs; the unit and the gateway have no
+    // agent on port 161 and answer neither.
+    const ok = s.agreed && sum.verdict === "same" && sum.once === 0 && sum.missed === 0 && sum.values > 100 && state[FW] === "same" && state[FW_UNIT] === "silent" && state[CORE] === "silent";
+    return { ok, evidence: { agreed: s.agreed, ...sum, state, details: devices.filter((d) => d.differences || d.why) } };
+  }, 600_000, 5000);
+}
+
+// readBy waits until Prometheus asks this program for every SNMP target and
+// has its answers, and finds each series once.
+async function readBy(reader) {
+  await waitFor(`reader.read_by_${reader}`, async () => {
+    const t = await (await fetch(`${PROM}/api/v1/targets?state=active`)).json();
+    const snmp = t.data.activeTargets.filter((x) => new URL(x.scrapeUrl).pathname === "/snmp");
+    const ports = [...new Set(snmp.map((x) => Number(new URL(x.scrapeUrl).port)))];
+    const fw = snmp.filter((x) => x.labels.instance === FW && x.labels.job === "firewall-snmp");
+    const twice = await prom(`count by (job, ifIndex) (ifHCInOctets{workspace_id="${WS}"}) > 1`);
+    const ok = snmp.length >= 4 && ports.length === 1 && ports[0] === READER_PORT[reader] && fw.length === 1 && fw[0].health === "up" && Date.parse(fw[0].lastScrape) > 0 && twice.result.length === 0;
+    return { ok, evidence: { targets: snmp.length, ports, firewall: fw[0]?.health, error: fw[0]?.lastError, twice: twice.result.length } };
+  }, 120_000);
+}
+
+const use = (reader, force) => async () => {
+  const s = await call("PUT", READER, { reader, force });
+  record(`reader.use_${reader}`, s.reader === reader, { reader: s.reader, since: s.since });
+  await readBy(reader);
+  // No gap: the ten second counters of the last minute are all there.
+  await waitFor(`reader.no_gap_${reader}`, async () => {
+    const s = await sampleSpacing(`ifHCInOctets{job="firewall-snmp",instance="${FW}",ifIndex="${WAN_IFINDEX}",workspace_id="${WS}"}`, "60s");
+    return { ok: s.n >= 5 && s.max_s <= 20.5, evidence: s };
+  }, 90_000, 5000);
+};
+
+// reader finds the program in use where it was left.
+async function reader() {
+  await readBy(env("ACC_READER", "exporter"));
+}
+
 async function browser() {
   const req = createRequire(path.join(env("ACC_WEB", "web"), "package.json"));
   const { chromium } = req("playwright");
   const shots = env("ACC_SHOTS", "");
   if (shots) mkdirSync(shots, { recursive: true });
+  await login();
   const b = await chromium.launch();
   const page = await b.newPage({ viewport: { width: 1920, height: 1080 } });
   // HTTP failures are judged per request (url, status) against a short
@@ -455,6 +509,14 @@ async function browser() {
       record(`browser.view_${v}_valid`, true, {});
       if (shots) await page.screenshot({ path: path.join(shots, `${v}.png`) });
     }
+    // The page of the two SNMP readers, where the release has one.
+    await page.goto(`${BASE}/#/health`);
+    await page.getByTestId("view-health").waitFor({ timeout: 30_000 });
+    if ((await fetch(`${BASE}/api/v2/system/snmp-reader`, { headers: { Cookie: session?.cookie ?? "" } })).status === 200) {
+      await page.waitForFunction(() => document.querySelector('[data-testid="reader-now"]')?.textContent === "SNMP Exporter", undefined, { timeout: 30_000 });
+      record("browser.snmp_reader", true, { text: await page.getByTestId("reader-body").textContent() });
+    }
+    if (shots) await page.screenshot({ path: path.join(shots, "health.png") });
     record("browser.no_console_errors", errors.length === 0 && http.every((h) => h.allowed), { errors, refused: http.filter((h) => !h.allowed), http });
   } finally {
     await b.close();
@@ -462,7 +524,8 @@ async function browser() {
 }
 
 const PHASE = process.argv[2];
-const phases = { unconfigured, configure, verify, browser, probeless, remember, kept };
+const phases = { unconfigured, configure, verify, browser, probeless, remember, kept, compare, agreed, reader,
+  somnus: use("somnus", false), "somnus-force": use("somnus", true), exporter: use("exporter", false) };
 if (!phases[PHASE]) {
   console.error(`usage: standalone.mjs ${Object.keys(phases).join("|")}`);
   process.exit(2);

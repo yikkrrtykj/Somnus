@@ -4,6 +4,7 @@
 | --- | --- | --- |
 | Prometheus | 抓取、时序、recording rules、历史查询 | 外部超时和空结果区分；重复查询合并，有界范围、步长、series 和标签 |
 | SNMP Exporter | 标准 IF-MIB、接口流量/错误和资源 | 复用抓取配置；按型号和指标分档，改周期前验证设备负载 |
+| [somnus-snmp](../../probe/snmp/README.md) | 2.3.0 起和 SNMP Exporter 一起安装，module、指标名、标签相同；由哪个采集在系统健康页切换，默认 SNMP Exporter | 同一时刻 Prometheus 只问其中一个；对比期间另一个由 Somnus 按相同间隔问，结果只用来对比，不入库 |
 | [somnus-probe](../../probe/README.md) | ICMP/TCP/HTTP 探测（2.2.8 及以前为 Blackbox Exporter，job 和指标名不变） | `probe_success` 按协议解释；应用失败率独立于 ICMP 丢包 |
 | UniFi 控制器 | AP 在线、客户端数、控制器观测（V2 直接登录读取，不需要 Unpoller） | 独立于 AP ICMP；缺样或陈旧产生 Unknown/Stale |
 | Go 专项 | 指定 GET、身份和厂商 MIB、LLDP/CDP/FDB | 限目标、轮次、并发、请求与返回规模；按源保留证据，不无限 walk |

@@ -180,6 +180,7 @@ Owner 批准的交互与视图合同。使用 [UI Design System](UI-DESIGN-SYSTE
 * **CPU / Memory**：明确区分 Go 进程（Heap / RSS / CPU）与整台宿主机资源。
 * **缓存命中率**：标明缓存类型与统计窗口。
 * **组件 Polling Times**：覆盖 Go Core、Prometheus、SNMP Exporter、somnus-probe、Unpoller、LibreNMS、SQLite WAL、SSE Pipeline 及**独立拆离后的 `infra-ap-ping` 目标生成任务**，展示最近耗时、成功率、超时与积压。
+* **SNMP 采集程序**（仅管理员）：显示正在用的程序和读取情况；开始/停止对比、进度、结论、不一致的设备和两边数值；对比一致后切换，没有对比过须确认才能强制切换，切回不需要对比。
 * **SSE 与 SQLite WAL 诊断**：SSE 连接数、队列积压、慢客户端丢弃与重连次数；SQLite WAL 文件大小、最近 Checkpoint 时间与写入延迟。
 
 

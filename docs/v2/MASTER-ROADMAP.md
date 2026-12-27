@@ -60,6 +60,8 @@ docs/v2/
 
 核心原则：**成熟采集组件负责标准采集，Go Core 负责自研业务能力与专项采集**。严禁重新开发整套标准 SNMP Exporter 或黑盒拨测系统。
 
+> 2.2.9 和 2.3.0 起有两处例外，由项目所有者决定：拨测改用自己的 somnus-probe；SNMP 增加自己的 somnus-snmp，只实现 V2 用到的几个 module，和 SNMP Exporter 并存，对比一致后由管理员切换。
+
 | 组件 | 定位与处置 | 职责边界 |
 | --- | --- | --- |
 | **Prometheus** | 保留 | 时序存储、抓取调度、Recording Rules 预聚合与历史查询引擎。 |

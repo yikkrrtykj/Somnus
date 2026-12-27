@@ -272,6 +272,7 @@ firewall-cmd --permanent --add-port=8088/tcp && firewall-cmd --reload
 | `monitor-v2-prometheus` | 监控数据存储，保留 30 天 | `127.0.0.1:19090` |
 | `monitor-v2-probe` | 延迟、丢包和可用性探测（[somnus-probe](probe/README.md)） | `127.0.0.1:19115` |
 | `monitor-v2-snmp-exporter` | SNMP 数据采集 | `127.0.0.1:19116` |
+| `monitor-v2-snmp` | 自己的 SNMP 采集程序（[somnus-snmp](probe/snmp/README.md)），系统健康页对比后可切换 | `127.0.0.1:19117` |
 
 | 目录 | 内容 |
 | --- | --- |
