@@ -194,7 +194,7 @@ main() {
     die "installed in ${installed} mode; to change it, run uninstall.sh (data is kept), rename $(p "$ETC_DIR") and install again"
   fi
   if [ "$mode" = "standalone" ]; then
-    has_standalone_binaries "$PKG" || die "package missing standalone components (prometheus, promtool, somnus-probe, snmp_exporter, snmp-upstream.yml): ${PKG}"
+    has_standalone_binaries "$PKG" || die "package missing standalone components (prometheus, promtool, somnus-probe, somnus-snmp, snmp_exporter, snmp-upstream.yml): ${PKG}"
   fi
 
   acquire_deploy_lock

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/filesd"
 )
@@ -17,6 +18,24 @@ var StandaloneSNMPJobs = []string{
 	PortJob,      // "infra-switch-ifmib"
 	UptimeJob,    // "infra-switch-snmp"
 	ResourceJob,  // "infra-switch-resources"
+}
+
+// SNMPJob is how Prometheus asks for one job (prometheus.yml.tmpl): the
+// module read, how often, and the label that holds the address.
+type SNMPJob struct {
+	Module string
+	Every  time.Duration
+	Label  string
+}
+
+// SNMPJobs are the jobs of StandaloneSNMPJobs.
+var SNMPJobs = map[string]SNMPJob{
+	WANJob:       {"if_mib", 10 * time.Second, "instance"},
+	WANUptimeJob: {"system_uptime", 600 * time.Second, "target_ip"},
+	HAJob:        {"hillstone_ha", 60 * time.Second, "target_ip"},
+	PortJob:      {"switch_port", 30 * time.Second, "target_ip"},
+	UptimeJob:    {"system_uptime", 600 * time.Second, "target_ip"},
+	ResourceJob:  {"cisco_resources", 120 * time.Second, "target_ip"},
 }
 
 var v1SNMPOverlapDirs = []string{"/etc/prometheus/targets/custom", "/etc/prometheus/targets/topology", "/var/lib/docker/volumes"}
@@ -44,6 +63,11 @@ type snmpFileSDTarget struct {
 // SNMPAuthLabel names the exporter auth of a target; without it the job's
 // default auth is used. Prometheus drops the label after relabelling.
 const SNMPAuthLabel = "__meta_snmp_auth"
+
+// SNMPReaderLabel on a target has Prometheus ask somnus-snmp for it; without
+// it the SNMP Exporter is asked. Dropped after relabelling as well, so the
+// series are the same whoever reads.
+const SNMPReaderLabel = "__meta_snmp_reader"
 
 // SNMPAuth names the exporter auth an address is read with ("" is the
 // default one).
@@ -154,53 +178,83 @@ func extractSNMPJobTargets(c Config) map[string][]snmpFileSDTarget {
 	return res
 }
 
-func renderSNMPFileSD(ws string, items []snmpFileSDTarget, auth SNMPAuth) ([]byte, error) {
-	groups := make([]filesd.Group, 0, len(items))
-	for _, it := range items {
-		labels := map[string]string{"display_name": it.name, "__meta_workspace_id": ws}
-		if auth != nil {
-			if name := auth(ws, it.addr, it.firewall); name != "" {
-				labels[SNMPAuthLabel] = name
+// SNMPTarget is one published target: a device read for one job.
+type SNMPTarget struct {
+	WorkspaceID, Job, Address, Name string
+	// Auth names what it is read with; "" is the job's default.
+	Auth string
+}
+
+// NameAddr names a device.
+type NameAddr struct {
+	Name    string `json:"name"`
+	Address string `json:"address"`
+}
+
+// PublishedSNMP lists what is published for the Workspaces, by Workspace and
+// job in a fixed order.
+//
+// A device that several Workspaces configure for the same job is scraped
+// once: only the first Workspace in ID order publishes it. Readers select
+// by target_ip, so every Workspace still sees the series, and the device
+// is not polled twice per interval.
+func PublishedSNMP(cfgs []Config, auth SNMPAuth) []SNMPTarget {
+	cfgs = append([]Config(nil), cfgs...)
+	sort.Slice(cfgs, func(i, j int) bool { return cfgs[i].WorkspaceID < cfgs[j].WorkspaceID })
+	published := map[[2]string]bool{} // job, address
+	var out []SNMPTarget
+	for _, c := range cfgs {
+		byJob := extractSNMPJobTargets(c)
+		for _, job := range StandaloneSNMPJobs {
+			for _, it := range byJob[job] {
+				if k := [2]string{job, it.addr}; !published[k] {
+					published[k] = true
+					t := SNMPTarget{WorkspaceID: c.WorkspaceID, Job: job, Address: it.addr, Name: it.name}
+					if auth != nil {
+						t.Auth = auth(c.WorkspaceID, it.addr, it.firewall)
+					}
+					out = append(out, t)
+				}
 			}
 		}
-		groups = append(groups, filesd.Group{Targets: []string{it.addr}, Labels: labels})
+	}
+	return out
+}
+
+func renderSNMPFileSD(items []SNMPTarget, reader string) ([]byte, error) {
+	groups := make([]filesd.Group, 0, len(items))
+	for _, it := range items {
+		labels := map[string]string{"display_name": it.Name, "__meta_workspace_id": it.WorkspaceID}
+		if it.Auth != "" {
+			labels[SNMPAuthLabel] = it.Auth
+		}
+		if reader != "" {
+			labels[SNMPReaderLabel] = reader
+		}
+		groups = append(groups, filesd.Group{Targets: []string{it.Address}, Labels: labels})
 	}
 	return filesd.Encode(groups)
 }
 
 // Sync atomically writes file_sd SNMP target files for all active Workspaces and
 // removes stale/orphan files for deactivated Workspaces or cleared jobs.
-//
-// A device that several Workspaces configure for the same job is scraped
-// once: only the first Workspace in ID order publishes it. Readers select
-// by target_ip, so every Workspace still sees the series, and the device
-// is not polled twice per interval.
-func (d SNMPTargetDir) Sync(cfgs []Config, auth SNMPAuth) error {
-	byWS := make(map[string]map[string][]snmpFileSDTarget, len(cfgs))
+// reader is the value of SNMPReaderLabel ("": the SNMP Exporter reads).
+func (d SNMPTargetDir) Sync(cfgs []Config, targets []SNMPTarget, reader string) error {
 	wss := make([]string, 0, len(cfgs))
 	for _, cfg := range cfgs {
-		byWS[cfg.WorkspaceID] = extractSNMPJobTargets(cfg)
 		wss = append(wss, cfg.WorkspaceID)
 	}
 	sort.Strings(wss)
-	published := map[[2]string]bool{} // job, address
-	for _, ws := range wss {
-		for job, items := range byWS[ws] {
-			kept := items[:0:0]
-			for _, it := range items {
-				if k := [2]string{job, it.addr}; !published[k] {
-					published[k] = true
-					kept = append(kept, it)
-				}
-			}
-			byWS[ws][job] = kept
-		}
+	byFile := map[[2]string][]SNMPTarget{}
+	for _, t := range targets {
+		k := [2]string{t.WorkspaceID, t.Job}
+		byFile[k] = append(byFile[k], t)
 	}
 	return d.d.SyncJobs(StandaloneSNMPJobs, wss, func(ws, job string) ([]byte, error) {
-		items := byWS[ws][job]
+		items := byFile[[2]string{ws, job}]
 		if len(items) == 0 {
 			return nil, nil
 		}
-		return renderSNMPFileSD(ws, items, auth)
+		return renderSNMPFileSD(items, reader)
 	})
 }

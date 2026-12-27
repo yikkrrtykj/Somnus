@@ -106,7 +106,10 @@ type App struct {
 	infraPingDir  *ping.InfraTargetDir
 	snmpTargetDir *infra.SNMPTargetDir
 	exporterAuth  *exporterAuthFile
-	// exporterPending: the SNMP exporter has not confirmed the communities
+	// SNMPReader says which program reads the devices for Prometheus and
+	// compares the two (nil outside Standalone).
+	SNMPReader *snmpReader
+	// exporterPending: the program that reads has not confirmed the communities
 	// of the current configuration yet; an apply waits for it.
 	exporterPending atomic.Bool
 	windowSync      func(context.Context, []ping.Config, time.Time) error
@@ -229,6 +232,15 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 			a.snmpTargetDir = snmpDir
 			if snmpDir != nil && cfg.SNMPExporter != "" {
 				a.exporterAuth = newExporterAuthFile(cfg.DataDir, cfg.SNMPExporter)
+				if cfg.SomnusSNMP != "" {
+					client, err := prom.NewClient(cfg.PrometheusURL, infra.ClientLimits())
+					if err != nil {
+						closeAll()
+						return nil, err
+					}
+					a.SNMPReader = newSNMPReader(cfg.DataDir, cfg.SNMPExporter, cfg.SomnusSNMP, cfg.SNMPAuthFile, client, logger)
+					a.SNMPReader.publish = a.applyInfraFile
+				}
 			}
 			a.Answered = infra.NewAnswered(filepath.Join(cfg.DataDir, "ping_answered.json"))
 			if cfg.PingListen != "" && cfg.Probe != "" && !cfg.ShadowMode {
@@ -327,9 +339,14 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 	if a.Incidents != nil {
 		incidentsView = a.Incidents
 	}
+	var readerView httpapi.SNMPReaderView
+	if a.SNMPReader != nil {
+		readerView = snmpReaderView{a.SNMPReader}
+	}
 	a.API = httpapi.New(httpapi.Deps{
-		Web:   web.Dist(),
-		Store: store, Auth: authService, Workspaces: a.Workspaces, Inventory: a.Inventory, Snapshots: a.Snapshots, Metrics: a.Metrics,
+		SNMPReader: readerView,
+		Web:        web.Dist(),
+		Store:      store, Auth: authService, Workspaces: a.Workspaces, Inventory: a.Inventory, Snapshots: a.Snapshots, Metrics: a.Metrics,
 		Logger: logger, AllowedOrigins: cfg.AllowedOrigins, AllowedHosts: cfg.AllowedHosts, TrustedProxyHeader: cfg.TrustedProxyHeader, SecureCookies: cfg.SecureCookies,
 		Ready: a.ready, Discovery: discovery, Infra: infraView, Ping: pingView, Custom: a.Custom, History: a.History,
 		Players: playersView, Topology: topoView, Config: a.ConfigSvc,

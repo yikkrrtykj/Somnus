@@ -1,6 +1,7 @@
 package infra_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,10 @@ import (
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 )
+
+func sync(dir infra.SNMPTargetDir, cfgs []infra.Config, auth infra.SNMPAuth) error {
+	return dir.Sync(cfgs, infra.PublishedSNMP(cfgs, auth), "")
+}
 
 func TestSNMPTargetDirPublishAndCleanup(t *testing.T) {
 	base := t.TempDir()
@@ -49,7 +54,7 @@ func TestSNMPTargetDirPublishAndCleanup(t *testing.T) {
 			}},
 		},
 	}
-	if err := dir.Sync(cfgs, nil); err != nil {
+	if err := sync(dir, cfgs, nil); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := os.ReadDir(sub)
@@ -76,7 +81,7 @@ func TestSNMPTargetDirPublishAndCleanup(t *testing.T) {
 	}
 
 	// Clearing active Workspaces removes all managed files.
-	if err := dir.Sync(nil, nil); err != nil {
+	if err := sync(dir, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	entries, err = os.ReadDir(sub)
@@ -121,13 +126,13 @@ func TestSNMPTargetDirScrapesSharedDeviceOnce(t *testing.T) {
 		}
 		return n
 	}
-	if err := dir.Sync([]infra.Config{cfg("ws-b", "core-b"), cfg("ws-a", "core-a")}, nil); err != nil {
+	if err := sync(dir, []infra.Config{cfg("ws-b", "core-b"), cfg("ws-a", "core-a")}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := count(); got["192.0.2.1@ws-a"] != 1 || got["192.0.2.1@ws-b"] != 0 || got["192.0.2.2@ws-a"] != 1 || got["192.0.2.3@ws-b"] != 1 {
 		t.Fatalf("shared device must be published once, by ws-a: %v", got)
 	}
-	if err := dir.Sync([]infra.Config{cfg("ws-b", "core-b")}, nil); err != nil {
+	if err := sync(dir, []infra.Config{cfg("ws-b", "core-b")}, nil); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(dir.FilePath("infra-switch-resources", "ws-b"))
@@ -156,7 +161,7 @@ func TestSNMPTargetDirNamesTheAuth(t *testing.T) {
 		}
 		return ""
 	}
-	if err := dir.Sync([]infra.Config{cfg}, auth); err != nil {
+	if err := sync(dir, []infra.Config{cfg}, auth); err != nil {
 		t.Fatal(err)
 	}
 	fw, err := os.ReadFile(dir.FilePath("firewall-snmp", "ws-a"))
@@ -187,7 +192,7 @@ func TestSNMPTargetsAreNamedAfterTheSwitch(t *testing.T) {
 		t.Helper()
 		cfg := infra.Config{WorkspaceID: "ws", VLANs: vlans, Resources: []infra.Resource{
 			{ID: "res:core", ResourceFile: infra.ResourceFile{Name: "core-1", Address: "192.0.2.1", Vendor: "cisco"}}}}
-		if err := dir.Sync([]infra.Config{cfg}, nil); err != nil {
+		if err := sync(dir, []infra.Config{cfg}, nil); err != nil {
 			t.Fatal(err)
 		}
 		var all strings.Builder
@@ -206,5 +211,56 @@ func TestSNMPTargetsAreNamedAfterTheSwitch(t *testing.T) {
 	}
 	if strings.Count(a, `"core-1"`) != 2 || strings.Contains(a, "media") {
 		t.Fatalf("names: %s", a)
+	}
+}
+
+// The jobs as Prometheus has them: what the comparison of the two programs
+// asks for has to be what Prometheus asks for.
+func TestSNMPJobsAreThoseOfPrometheus(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "deploy", "v2", "standalone", "prometheus.yml.tmpl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(infra.SNMPJobs) != len(infra.StandaloneSNMPJobs) {
+		t.Fatalf("%d jobs published, %d described", len(infra.StandaloneSNMPJobs), len(infra.SNMPJobs))
+	}
+	for _, job := range infra.StandaloneSNMPJobs {
+		_, rest, ok := strings.Cut(string(raw), `job_name: "`+job+`"`)
+		if !ok {
+			t.Fatalf("%s is not in prometheus.yml", job)
+		}
+		part, _, _ := strings.Cut(rest, "- job_name:")
+		want := infra.SNMPJobs[job]
+		for _, s := range []string{
+			fmt.Sprintf("scrape_interval: %ds", int(want.Every.Seconds())), "module: [" + want.Module + "]", "target_label: " + want.Label,
+			// Which program reads: the label decides, the exporter without it.
+			"replacement: \"@SNMP_LISTEN@\"\n      - source_labels: [" + infra.SNMPReaderLabel + "]\n        regex: somnus\n        target_label: __address__\n        replacement: \"@SOMNUS_SNMP_LISTEN@\"",
+		} {
+			if !strings.Contains(part, s) {
+				t.Errorf("%s: %q missing", job, s)
+			}
+		}
+	}
+}
+
+func TestSNMPTargetsNameTheReader(t *testing.T) {
+	sub := filepath.Join(t.TempDir(), "snmp")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := infra.OpenSNMPTargetDir(sub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfgs := []infra.Config{{WorkspaceID: "ws", Resources: []infra.Resource{
+		{ID: "res:core", ResourceFile: infra.ResourceFile{Name: "core-1", Address: "192.0.2.1", Vendor: "cisco"}}}}}
+	for reader, want := range map[string]int{"": 0, "somnus": 1} {
+		if err := dir.Sync(cfgs, infra.PublishedSNMP(cfgs, nil), reader); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(dir.FilePath(infra.PortJob, "ws"))
+		if err != nil || strings.Count(string(raw), `"`+infra.SNMPReaderLabel+`": "somnus"`) != want {
+			t.Fatalf("reader %q: %v %s", reader, err, raw)
+		}
 	}
 }

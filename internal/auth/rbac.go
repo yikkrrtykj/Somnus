@@ -33,6 +33,9 @@ const (
 	// ActionWorkspaceManage changes a Workspace's lifecycle state, name and
 	// metadata (V2.0-C C1); Admin only.
 	ActionWorkspaceManage Action = "instance.workspace.manage"
+	// ActionSNMPReaderManage chooses the program that reads the devices for
+	// the whole instance, and compares the two; Admin only.
+	ActionSNMPReaderManage Action = "instance.snmp_reader.manage"
 	// ActionDiagnosticsRun starts operator diagnostics that touch the
 	// network on request (DHCP lease reads, iPerf3 tests): Admin and
 	// Operator only, never automatic.
@@ -42,7 +45,7 @@ const (
 // instanceActions apply to the whole instance and are only granted to Admin.
 var instanceActions = map[Action]bool{
 	ActionAuditRead: true, ActionBackupCreate: true, ActionBackupRestore: true,
-	ActionUserManage: true, ActionWorkspaceCreate: true, ActionWorkspaceManage: true,
+	ActionUserManage: true, ActionWorkspaceCreate: true, ActionWorkspaceManage: true, ActionSNMPReaderManage: true,
 }
 
 // Matrix is the role × action table for Workspace-scoped actions. Anything

@@ -85,6 +85,7 @@ main() {
   remove_unit_file "$UNIT_NAME"
   remove_unit_file "monitor-v2-prometheus.service"
   remove_unit_file "monitor-v2-snmp-exporter.service"
+  remove_unit_file "monitor-v2-snmp.service"
   remove_unit_file "$(probe_unit)"
   systemctl_do daemon-reload || true
 

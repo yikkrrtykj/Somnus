@@ -7143,6 +7143,214 @@
           }
         ]
       }
+    },
+    "/api/v2/system/snmp-reader": {
+      "get": {
+        "operationId": "getSNMPReader",
+        "description": "Which of the two programs reads the switches and firewalls for Prometheus, how it fares, and the comparison with the other one. 404 with reason snmp_reader_disabled outside Standalone.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SNMPReader"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "instance.snmp_reader.manage",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "useSNMPReader",
+        "description": "Changes over to the other program; the stored series go on. somnus is refused (409 snmp_reader_not_compared) until a comparison agreed in the last 48 hours, unless force is set; exporter needs none. 503 snmp_reader_down when the program does not answer.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SNMPReader"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "instance.snmp_reader.manage",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reader": {
+                    "type": "string",
+                    "enum": [
+                      "exporter",
+                      "somnus"
+                    ]
+                  },
+                  "force": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "reader"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/system/snmp-reader/comparison": {
+      "post": {
+        "operationId": "compareSNMPReaders",
+        "description": "Starts or ends the comparison: the program not in use is asked the same questions as often as Prometheus asks the one in use, halfway between two of its reads. It ends by itself after 24 hours.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SNMPReader"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-monitor-action": "instance.snmp_reader.manage",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "running": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "running"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -13217,6 +13425,285 @@
             }
           }
         }
+      },
+      "SNMPReaderDifference": {
+        "type": "object",
+        "properties": {
+          "metric": {
+            "type": "string"
+          },
+          "port": {
+            "type": "string"
+          },
+          "stored": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "read": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "metric",
+          "stored",
+          "read"
+        ],
+        "additionalProperties": false
+      },
+      "SNMPReaderDevice": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "same",
+              "differs",
+              "unread",
+              "alone",
+              "silent"
+            ]
+          },
+          "reads": {
+            "type": "integer"
+          },
+          "values": {
+            "type": "integer"
+          },
+          "once": {
+            "type": "integer"
+          },
+          "missed": {
+            "type": "integer"
+          },
+          "why": {
+            "type": "string"
+          },
+          "differences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SNMPReaderDifference"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "address",
+          "state",
+          "reads",
+          "values",
+          "once",
+          "missed"
+        ],
+        "additionalProperties": false
+      },
+      "SNMPReaderComparison": {
+        "type": "object",
+        "properties": {
+          "running": {
+            "type": "boolean"
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "same",
+              "differs",
+              "none"
+            ]
+          },
+          "reads": {
+            "type": "integer"
+          },
+          "values": {
+            "type": "integer"
+          },
+          "once": {
+            "type": "integer"
+          },
+          "missed": {
+            "type": "integer"
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SNMPReaderDevice"
+            }
+          },
+          "progress": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "running",
+          "from",
+          "verdict",
+          "reads",
+          "values",
+          "once",
+          "missed",
+          "devices",
+          "progress"
+        ],
+        "additionalProperties": false
+      },
+      "SNMPReaderLast": {
+        "type": "object",
+        "properties": {
+          "reader": {
+            "type": "string",
+            "enum": [
+              "exporter",
+              "somnus"
+            ]
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "same",
+              "differs",
+              "none"
+            ]
+          },
+          "devices": {
+            "type": "integer"
+          },
+          "values": {
+            "type": "integer"
+          },
+          "once": {
+            "type": "integer"
+          },
+          "missed": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reader",
+          "from",
+          "to",
+          "verdict",
+          "devices",
+          "values",
+          "once",
+          "missed"
+        ],
+        "additionalProperties": false
+      },
+      "SNMPReader": {
+        "type": "object",
+        "properties": {
+          "reader": {
+            "type": "string",
+            "enum": [
+              "exporter",
+              "somnus"
+            ]
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "programs": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            }
+          },
+          "agreed": {
+            "type": "boolean"
+          },
+          "reading": {
+            "type": "object",
+            "properties": {
+              "known": {
+                "type": "boolean"
+              },
+              "total": {
+                "type": "integer"
+              },
+              "ok": {
+                "type": "integer"
+              },
+              "failing": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "address": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "address"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "known",
+              "total",
+              "ok",
+              "failing"
+            ],
+            "additionalProperties": false
+          },
+          "comparison": {
+            "$ref": "#/components/schemas/SNMPReaderComparison"
+          },
+          "compared": {
+            "type": "string",
+            "enum": [
+              "exporter",
+              "somnus"
+            ]
+          },
+          "last": {
+            "$ref": "#/components/schemas/SNMPReaderLast"
+          }
+        },
+        "required": [
+          "reader",
+          "programs",
+          "agreed",
+          "reading"
+        ],
+        "additionalProperties": false
       }
     },
     "responses": {

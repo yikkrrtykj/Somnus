@@ -1,0 +1,44 @@
+[Unit]
+Description=Somnus SNMP reader: ports, CPU, memory and uptime of switches and firewalls (loopback)
+Documentation=file://@PREFIX@/current/docs/
+After=network-online.target
+Wants=network-online.target
+# It is always started again, however often it ends.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+ExecStart=@PREFIX@/current/bin/somnus-snmp --listen @SOMNUS_SNMP_LISTEN@
+Restart=always
+RestartSec=1s
+# It needs no privilege and reads and writes no file: Somnus tells it the
+# communities.
+AmbientCapabilities=
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+UMask=0077
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+InaccessiblePaths=-@DATA@ -@ETC@
+RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

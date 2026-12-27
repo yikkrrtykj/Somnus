@@ -334,7 +334,7 @@ func makeStandaloneMockPackage(t *testing.T, version string) string {
 	t.Helper()
 	pkg := makePackage(t, version)
 	mockBin := "#!/usr/bin/env bash\nexit 0\n"
-	for _, name := range []string{"prometheus", "promtool", "somnus-probe", "snmp_exporter"} {
+	for _, name := range []string{"prometheus", "promtool", "somnus-probe", "somnus-snmp", "snmp_exporter"} {
 		must(t, os.WriteFile(filepath.Join(pkg, "bin", name), []byte(mockBin), 0o755))
 	}
 	must(t, os.WriteFile(filepath.Join(pkg, "deploy", "standalone", "snmp-upstream.yml"), []byte("modules:\n  if_mib:\n    walk:\n      - 1.3.6.1.2.1.2.2\n"), 0o644))
@@ -412,6 +412,7 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 		"--prom-listen", promListen,
 		"--probe-listen", "127.0.0.1:29115",
 		"--snmp-listen", "127.0.0.1:29116",
+		"--somnus-snmp-listen", "127.0.0.1:29117",
 		"--ping-listen", "127.0.0.1:29120",
 	)
 
@@ -447,6 +448,7 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 		"monitor-v2-prometheus.service":    "--web.listen-address=" + promListen,
 		"monitor-v2-probe.service":         "/current/bin/somnus-probe --listen 127.0.0.1:29115\n",
 		"monitor-v2-snmp-exporter.service": "--web.listen-address=127.0.0.1:29116",
+		"monitor-v2-snmp.service":          "/current/bin/somnus-snmp --listen 127.0.0.1:29117\n",
 		"monitor-v2.service":               "\nEnvironment=MONITOR_PROBE=127.0.0.1:29115\n",
 	} {
 		if unit := read(t, filepath.Join(unitDir, name)); !strings.Contains(unit, want) {
@@ -479,7 +481,7 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 	parse("collection.json", func(f *os.File) error { _, err := collect.ParseFile(f, collect.OSEnv()); return err })
 
 	promCfg := read(t, filepath.Join(etc, "prometheus/prometheus.yml"))
-	for _, want := range []string{promListen, "127.0.0.1:29115", "127.0.0.1:29116", "127.0.0.1:29120", filepath.Join(etc, "prometheus/monitor-v2.rules.yml")} {
+	for _, want := range []string{promListen, "127.0.0.1:29115", "127.0.0.1:29116", "127.0.0.1:29117", "127.0.0.1:29120", filepath.Join(etc, "prometheus/monitor-v2.rules.yml")} {
 		if !strings.Contains(promCfg, want) {
 			t.Fatalf("prometheus.yml missing %s", want)
 		}
@@ -505,6 +507,7 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 		"monitor-v2-prometheus.service",
 		"monitor-v2-probe.service",
 		"monitor-v2-snmp-exporter.service",
+		"monitor-v2-snmp.service",
 	}
 	for _, name := range unitNames {
 		if _, err := os.Stat(filepath.Join(unitDir, name)); err != nil {
@@ -819,14 +822,20 @@ func TestUnitPrivileges(t *testing.T) {
 			t.Errorf("%s names %d capabilities, want the one in each of the two lines", name, n)
 		}
 	}
-	// It ends or is killed: it is started again, however often.
-	unit := read(t, "systemd/monitor-v2-probe.service")
-	for _, want := range []string{"\nRestart=always\n", "\nRestartSec=1s\n", "\nStartLimitIntervalSec=0\n"} {
-		if !strings.Contains(unit, want) {
-			t.Errorf("monitor-v2-probe.service lacks %q", want)
+	// They end or are killed: they are started again, however often.
+	for _, name := range []string{"monitor-v2-probe.service", "monitor-v2-snmp.service"} {
+		unit := read(t, "systemd/"+name)
+		for _, want := range []string{"\nRestart=always\n", "\nRestartSec=1s\n", "\nStartLimitIntervalSec=0\n"} {
+			if !strings.Contains(unit, want) {
+				t.Errorf("%s lacks %q", name, want)
+			}
 		}
 	}
-	// Nothing of Somnus stops with it.
+	// somnus-snmp needs no privilege at all.
+	if unit := read(t, "systemd/monitor-v2-snmp.service"); strings.Contains(unit, "CAP_") || !strings.Contains(unit, "\nCapabilityBoundingSet=\n") {
+		t.Errorf("monitor-v2-snmp.service has a privilege:\n%s", unit)
+	}
+	// Nothing of Somnus stops with them.
 	for _, name := range []string{"monitor-v2.service", "monitor-v2-prometheus.service"} {
 		for _, tie := range []string{"Requires=", "BindsTo=", "PartOf="} {
 			if strings.Contains(read(t, "systemd/"+name), tie) {
@@ -839,6 +848,7 @@ func TestUnitPrivileges(t *testing.T) {
 // TestBlackboxGivesWayToTheProbe goes from a release with Blackbox to one with
 // somnus-probe, fails there once, and goes back: the installed address stays,
 // exactly one of the two services is there, and it is the enabled one.
+// somnus-snmp, which came later still, is there with the new release only.
 func TestBlackboxGivesWayToTheProbe(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds monitor binary")
@@ -853,6 +863,8 @@ func TestBlackboxGivesWayToTheProbe(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(old, "deploy/systemd/monitor-v2-blackbox.service"), []byte(oldUnit), 0o644))
 	must(t, os.Remove(filepath.Join(old, "deploy/systemd/monitor-v2-probe.service")))
 	must(t, os.Rename(filepath.Join(old, "bin/somnus-probe"), filepath.Join(old, "bin/blackbox_exporter")))
+	must(t, os.Remove(filepath.Join(old, "deploy/systemd/monitor-v2-snmp.service")))
+	must(t, os.Remove(filepath.Join(old, "bin/somnus-snmp")))
 	tmpl := filepath.Join(old, "deploy/standalone/prometheus.yml.tmpl")
 	must(t, os.WriteFile(tmpl, []byte(strings.ReplaceAll(read(t, tmpl), "@PROBE_LISTEN@", "@BLACKBOX_LISTEN@")), 0o644))
 	// The installer of that release did not know the program that came later.
@@ -891,6 +903,10 @@ func TestBlackboxGivesWayToTheProbe(t *testing.T) {
 			t.Fatal("prometheus.yml does not ask at the installed address")
 		}
 		log := read(t, sysLog)
+		_, err := os.Stat(filepath.Join(units, "monitor-v2-snmp.service"))
+		if own := here == "probe"; own != (err == nil) || own != strings.Contains(log[strings.LastIndex(log, "enable --now"):], "monitor-v2-snmp.service") {
+			t.Fatalf("somnus-snmp with %s: %v\n%s", release, err, log)
+		}
 		off, on := strings.LastIndex(log, "disable --now monitor-v2-"+gone+".service"), strings.LastIndex(log, "enable --now monitor-v2-"+here+".service")
 		if off < 0 || on < off || strings.Count(log[on:], "monitor-v2-"+gone) > 0 {
 			t.Fatalf("want %s stopped for good, then %s enabled:\n%s", gone, here, log)
@@ -898,12 +914,12 @@ func TestBlackboxGivesWayToTheProbe(t *testing.T) {
 	}
 
 	must(t, os.WriteFile(fail, nil, 0o644))
-	if out, err := run(now, "upgrade.sh"); err == nil || !strings.Contains(out, "2.2.80 restored") {
+	if out, err := run(now, "upgrade.sh", "--somnus-snmp-listen", at); err == nil || !strings.Contains(out, "2.2.80 restored") {
 		t.Fatalf("an upgrade whose probe does not start: %v\n%s", err, out)
 	}
 	expect("2.2.80", "blackbox", "probe")
 	must(t, os.Remove(fail))
-	if out, err := run(now, "upgrade.sh"); err != nil {
+	if out, err := run(now, "upgrade.sh", "--somnus-snmp-listen", at); err != nil {
 		t.Fatalf("upgrade: %v\n%s", err, out)
 	}
 	expect("2.2.90", "probe", "blackbox")
@@ -914,7 +930,7 @@ func TestBlackboxGivesWayToTheProbe(t *testing.T) {
 	if read(t, bbConfig) != "modules: {}\n" {
 		t.Fatal("the configuration Blackbox reads is gone")
 	}
-	if out, err := run(now, "upgrade.sh"); err != nil {
+	if out, err := run(now, "upgrade.sh", "--somnus-snmp-listen", at); err != nil {
 		t.Fatalf("second upgrade: %v\n%s", err, out)
 	}
 	expect("2.2.90", "probe", "blackbox")
