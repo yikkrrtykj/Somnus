@@ -10,7 +10,7 @@ The package is made for a blank host and needs no Docker. It brings pinned, SHA-
 
 - `monitor` and `v2soak` (`CGO_ENABLED=0` static Go binaries with embedded web UI)
 - Prometheus `2.53.1` (plus `promtool`, bound to loopback with `--web.enable-lifecycle` and `--web.enable-admin-api`)
-- Blackbox Exporter `0.25.0` (with systemd `CAP_NET_RAW` ICMP capabilities)
+- `somnus-probe` (pings, TCP and web checks; built from `probe/` in this repository, its service has the one privilege `CAP_NET_RAW`)
 - SNMP Exporter `0.26.0` (loads bundled `snmp/upstream.yml`, `snmp/modules.yml`, and `snmp/auth.yml`)
 
 ## 2. Prerequisites
@@ -18,7 +18,7 @@ The package is made for a blank host and needs no Docker. It brings pinned, SHA-
 - Linux `amd64` or `arm64` with `systemd`, `bash`, `sha256sum`, `flock`, `runuser`, `useradd`, and `curl`. `iperf3` is bundled; no system package is needed.
 - Zero Internet access needed at install time.
 - Web console (`listen`): `0.0.0.0:8088` by default; the venue's computers and big screens open `http://<server IP>:8088`. Watching needs no account; Admin asks for one. When another program holds the port, the installer checks first and stops.
-- Prometheus (`127.0.0.1:19090`), Blackbox (`127.0.0.1:19115`), SNMP Exporter (`127.0.0.1:19116`) and the counters of Somnus's own pings (`127.0.0.1:19120`) stay on loopback; other computers cannot reach them.
+- Prometheus (`127.0.0.1:19090`), somnus-probe (`127.0.0.1:19115`), SNMP Exporter (`127.0.0.1:19116`) and the packet loss counters (`127.0.0.1:19120`) stay on loopback; other computers cannot reach them.
 - The console is plain HTTP: anyone able to capture traffic on the same network can read sign-in passwords, sessions, and the SNMP communities and UniFi password typed on the pages. Use it on the venue LAN only, never publish port 8088 to the Internet, and use a VPN for remote access. When the host firewall is on, the port has to be allowed; the installer prints the command and never changes the firewall.
 
 ## 3. Verify and Install
@@ -35,9 +35,9 @@ The installer:
 
 1. Verifies package `SHA256SUMS` and rejects any path traversal.
 2. Acquires an exclusive `flock` on `/var/lib/monitor-v2/.deploy.lock` to serialize lifecycle operations.
-3. Checks that `prometheus`, `blackbox_exporter`, and `snmp_exporter` binaries are present in the package.
+3. Checks that `prometheus`, `somnus-probe`, and `snmp_exporter` binaries are present in the package.
 4. Creates user `monitor-v2` and directories `/opt/monitor-v2/releases/<version>`, `/etc/monitor-v2` (0750), and `/var/lib/monitor-v2` (0700).
-5. Writes initial configuration files only when missing: `/etc/monitor-v2/config.json` (`deploy_mode: "standalone"`, `shadow_mode: false`, loopback `prometheus_url: "http://127.0.0.1:19090"`, isolated target dirs under `/var/lib/monitor-v2/targets/{custom,players,infra,snmp,ap}`); installs `monitor.json`, `infra.json`, `prometheus/prometheus.yml`, `prometheus/monitor-v2.rules.yml`, `blackbox/config.yml`, and `snmp/{upstream.yml,modules.yml,auth.yml}` (`0600` on `auth.yml`); validates config statically with `promtool check rules/config`, `blackbox_exporter --config.check`, and `snmp_exporter --dry-run`.
+5. Writes initial configuration files only when missing: `/etc/monitor-v2/config.json` (`deploy_mode: "standalone"`, `shadow_mode: false`, loopback `prometheus_url: "http://127.0.0.1:19090"`, isolated target dirs under `/var/lib/monitor-v2/targets/{custom,players,infra,snmp,ap}`); installs `monitor.json`, `infra.json`, `prometheus/prometheus.yml`, `prometheus/monitor-v2.rules.yml`, and `snmp/{upstream.yml,modules.yml,auth.yml}` (`0600` on `auth.yml`); validates config statically with `promtool check rules/config` and `snmp_exporter --dry-run`.
 6. Migrates SQLite offline, runs read-only `monitor schema-check`, installs the 4 systemd units, waits for HTTP readiness, and logs to `/var/lib/monitor-v2/deploy.log`.
 7. While no administrator exists, asks on the terminal for the password of `admin` (12+ characters), or generates one on Enter and shows it once; it is written to no file or log. There is no default password.
 8. Prints the address to open.
@@ -51,7 +51,7 @@ First devices:
 3. Sign in and make a new event (only its name). Fill in switches, firewall, lines, servers, UniFi and Feishu on the five pages under Admin and press "Save and apply"; monitoring starts.
 4. iPerf3: the package bundles a pinned static `iperf3` (`/opt/monitor-v2/current/bin/iperf3`, already on the service PATH) that works offline.
 
-Common options: `--prefix`, `--etc`, `--data`, `--listen`, `--prom-listen`, `--blackbox-listen`, `--snmp-listen`, `--ping-listen`, `--dry-run`.
+Common options: `--prefix`, `--etc`, `--data`, `--listen`, `--prom-listen`, `--probe-listen`, `--snmp-listen`, `--ping-listen`, `--dry-run`.
 
 An install without a terminal (automation) does not ask for the administrator; add it afterwards either way:
 
@@ -153,6 +153,7 @@ sudo ./deploy/upgrade.sh
 1. **Pre-stop check & online backup**: Runs read-only `monitor schema-check` with the new binary (never creating WAL/SHM/DB files), then runs online `backup-create` + `backup-verify`. Failures leave the live service running untouched.
 2. Stops unit(s), switches `previous`/`current`, migrates SQLite, refreshes rules, modules and unit files, starts unit(s), and verifies `effective_listen/readyz`.
 3. The console address is not changed. To change it in the same step: `sudo ./deploy/upgrade.sh --listen 0.0.0.0:8088`. A failed upgrade or a rollback returns to the old address.
+4. From 2.2.8 or earlier, `monitor-v2-blackbox` is stopped and removed and `monitor-v2-probe` takes its place, at the same address and with the same history; a rollback to those releases brings Blackbox back.
 
 Tiered rollback:
 
@@ -207,10 +208,10 @@ Key checks:
 
 ### 10.1 Blank-Machine Full-Chain Acceptance Script
 
-The source tree ships `tools/v2/acceptance/standalone.sh` (the CI `release` job runs it with real systemd on a fresh Ubuntu runner). It runs only on a blank, disposable, isolated host and refuses when `/opt/monitor-v2`, `/etc/monitor-v2` or `/var/lib/monitor-v2` already exists. Steps: install the offline package → cut external network (iptables allows loopback only) → simulate a firewall and core switch with net-snmp and snmpsim → create the admin and a Workspace → configure devices and enable → verify real Blackbox ICMP, Prometheus scraping and queries, SNMP IF-MIB, device identity, Ping/Players/Infra/WAN/topology/tournament layout, history, SSE and browser pages, and the actual player 2 s / ISP 1 s / Infra 2 s sample intervals → re-verify after a service restart and a cold start → short `v2soak` run → upgrade and program rollback, confirming TSDB sample counts never decrease. Evidence is JSONL (`report.jsonl`); it passes only when the final `acceptance.complete` line has `ok: true`. **Never run it on the company server or a production host.**
+The source tree ships `tools/v2/acceptance/standalone.sh` (the CI `release` job runs it with real systemd on a fresh Ubuntu runner). It runs only on a blank, disposable, isolated host and refuses when `/opt/monitor-v2`, `/etc/monitor-v2` or `/var/lib/monitor-v2` already exists. Steps: install the offline package → cut external network (iptables allows loopback only) → simulate a firewall and core switch with net-snmp and snmpsim → create the admin and a Workspace → configure devices and enable → verify real ICMP, Prometheus scraping and queries, SNMP IF-MIB, device identity, Ping/Players/Infra/WAN/topology/tournament layout, history, SSE and browser pages, and the actual player 2 s / ISP 1 s / Infra 2 s sample intervals → re-verify after a service restart and a cold start → kill the probe (it comes back by itself) and stop it (unknown, no alert) → short `v2soak` run → upgrade and program rollback, confirming TSDB sample counts never decrease. Evidence is JSONL (`report.jsonl`); it passes only when the final `acceptance.complete` line has `ok: true`. **Never run it on the company server or a production host.**
 
 ## 11. Troubleshooting
 
 - Read-only schema check (creates no WAL/SHM): `/opt/monitor-v2/current/bin/monitor schema-check -config /etc/monitor-v2/config.json`
-- Service logs: `journalctl -u monitor-v2 -u monitor-v2-prometheus -u monitor-v2-blackbox -u monitor-v2-snmp-exporter`
+- Service logs: `journalctl -u monitor-v2 -u monitor-v2-prometheus -u monitor-v2-probe -u monitor-v2-snmp-exporter`
 - Readiness & recovery: `curl -s http://127.0.0.1:8088/readyz` (if it works on the server but not from other computers, check that the host firewall allows 8088 and that `listen` is not `127.0.0.1`), `monitor recovery-status`, `monitor wal-status`, `/var/lib/monitor-v2/deploy.log`.

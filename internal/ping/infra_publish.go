@@ -9,7 +9,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/filesd"
 )
 
-// StandaloneInfraJobs lists the infrastructure ICMP Blackbox jobs written
+// StandaloneInfraJobs lists the infrastructure ICMP jobs written
 // to Prometheus file_sd in Standalone deployments (E-R01). AP ICMP targets
 // (infra-ap-ping), player targets (player-ping), and custom targets
 // (custom-ping) are explicitly excluded so AP auto-publication stays OFF and
@@ -35,7 +35,7 @@ var standaloneInfraJobSet = func() map[string]bool {
 var v1InfraOverlapDirs = []string{"/etc/prometheus/targets/custom", "/etc/prometheus/targets/topology", "/var/lib/docker/volumes"}
 
 // InfraTargetDir is a controlled directory where Standalone Monitor V2 writes
-// per-Workspace infrastructure ICMP file_sd JSON files for Blackbox scraping.
+// per-Workspace infrastructure ICMP file_sd JSON files for the probes.
 type InfraTargetDir struct{ d filesd.Dir }
 
 // OpenInfraTargetDir resolves symlinks and ensures dir is safe and non-overlapping

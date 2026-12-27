@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | Prometheus | 抓取、时序、recording rules、历史查询 | 外部超时和空结果区分；重复查询合并，有界范围、步长、series 和标签 |
 | SNMP Exporter | 标准 IF-MIB、接口流量/错误和资源 | 复用抓取配置；按型号和指标分档，改周期前验证设备负载 |
-| Blackbox Exporter | ICMP/TCP/HTTP/DNS 标准探测 | `probe_success` 按协议解释；应用失败率独立于 ICMP 丢包 |
+| [somnus-probe](../../probe/README.md) | ICMP/TCP/HTTP 探测（2.2.8 及以前为 Blackbox Exporter，job 和指标名不变） | `probe_success` 按协议解释；应用失败率独立于 ICMP 丢包 |
 | UniFi 控制器 | AP 在线、客户端数、控制器观测（V2 直接登录读取，不需要 Unpoller） | 独立于 AP ICMP；缺样或陈旧产生 Unknown/Stale |
 | Go 专项 | 指定 GET、身份和厂商 MIB、LLDP/CDP/FDB | 限目标、轮次、并发、请求与返回规模；按源保留证据，不无限 walk |
 | LibreNMS / Grafana | 可选资产与历史 RRD / 工程师排障 | 按兼容矩阵逐步解绑；保留 authenticated Inspector 的退化语义 |
@@ -173,8 +173,8 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 - 网关 ICMP：
   - 可达性由最新一次抓取决定。抓取失败为 `scrape_failed`；抓取成功但无 probe 为 `probe_missing_at_scrape`；最新 probe 为 0 为 down。
   - 质量：覆盖率 ≥0.8 才给丢包率，≥30 个 RTT 才给均值 / STDDEV（否则 N/A）。最新 RTT 必须有效。达到阈值即为 degraded。
-  - 密集 Ping（仅 Standalone，`internal/fastping`）：监控进程自己向每个答过 Ping 的目标发 ICMP，选手、防火墙每秒 5 个，外网、交换机、AP、服务器、自定义每秒 2 个；连续 10 个不通后降为每秒 1 个，答了立即恢复。页面上的丢包是最近 10 秒的比例，丢包历史来自计数器 `monitor_ping_seconds_total` / `monitor_ping_lost_seconds_total`（Prometheus 每 2 秒读一次）。
-  - 状态与告警仍只看 Blackbox 的探测，不因包多变敏感；密集 Ping 连续 30 秒没有丢包时，丢包状态提前结束。没有权限打开 ICMP 套接字，或计数器读不到时，丢包仍用 Blackbox 的数据。
+  - 密集 Ping（仅 Standalone）：`internal/fastping` 每秒把地址列表交给 somnus-probe，由它向每个答过 Ping 的目标发 ICMP，选手、防火墙每秒 5 个，外网、交换机、AP、服务器、自定义每秒 2 个；连续 10 个不通后降为每秒 1 个，答了立即恢复。页面上的丢包是最近 10 秒的比例，丢包历史来自计数器 `monitor_ping_seconds_total` / `monitor_ping_lost_seconds_total`（Prometheus 每 2 秒读一次）。
+  - 状态与告警只看 Prometheus 按 job 间隔发起的探测，不因包多变敏感；密集 Ping 连续 30 秒没有丢包时，丢包状态提前结束。somnus-probe 超过 3 秒没有应答时，密集 Ping 没有数据；探测同时抓取失败，状态为未知，不算掉线。
   - 连续失败计数遇到空洞（或间隔超过 1.5 倍）即停止，不跨空洞累计。
 - 主备防火墙：
   - 配了两台成员时，每台按自己的地址单独读接口和序列号（5 分钟一次）、端口计数（30 s 一次），是各自的设备，有各自的设备页；不用另外填。共用地址仍是单独一台，外网线路、线路流量和告警只按它算。
@@ -208,7 +208,7 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 | HA（B2-3） | `infra-fw-ha-snmp` / `target_ip` | `sysHAStatus`（4 master、3 backup…） | 枚举 | 180 s | 角色只来自 sysHAStatus 与当前有效设备绑定；成员还没读到、没有设备身份时，只要该地址没有别的 Workspace 持有或登记，就按配置的成员地址采信；VIP 不可达单独判 Down（`vip_unreachable`）；normal / standby_faulty / dual_active_suspected / no_active / mode_mismatch / single_unit / unknown |
 | Remote OB（B2-4） | `firewall-snmp` / `instance`；`infra-fw-snmp` / `target_ip`（`sysUpTime`） | 隧道接口 In/Out、`ifOperStatus`、`ifCounterDiscontinuityTime`、`up`、`sysUpTime` | bit/s | 步进模式，回看 35 s；40 s 过期 | 接口按名称经 B0 `port_names` 绑定；完整当前段与 `sysUpTime` 连续性核验与 WAN 对齐；接口、运行状态、流量、SA、出口 ISP 五项事实分开；SA 固定 `unverified`，出口 ISP `unknown` |
 | 业务 VLAN SVI（B2-5） | `infra-switch-ifmib` / `target_ip`；`infra-switch-snmp` / `target_ip`（`sysUpTime`） | SVI In/Out 等及 `sysUpTime` | bit/s | 95 s 过期 | 只取 SVI 本身，不求 trunk 和；ifIndex 改变时样本按各自时刻的绑定合并；当前值与 `InterfaceStatus` 限当前有效段；名称多义为 `binding_ambiguous`，物理替换未迁移为 `port_replaced` |
-| 网关 ICMP（B2-6） | Blackbox ICMP job / `target_ip` | `probe_success`、`probe_icmp_duration_seconds{phase="rtt"}`、`up` | 比率、ms | 60 s 窗口（AP 300 s）；新鲜度 max(10 s, 3 × 间隔) | 可达性与质量分开（见上）；超出 scope 的目标不查询 |
+| 网关 ICMP（B2-6） | ICMP job / `target_ip` | `probe_success`、`probe_icmp_duration_seconds{phase="rtt"}`、`up` | 比率、ms | 60 s 窗口（AP 300 s）；新鲜度 max(10 s, 3 × 间隔) | 可达性与质量分开（见上）；超出 scope 的目标不查询 |
 | 资源（B2-6） | `infra-switch-resources`、`infra-switch-ifmib`、`infra-*-snmp` | Cisco `cpmCPUTotal5minRev`（取最大）、处理器内存池、`sysUpTime`÷100、错误/丢弃端口数 | %、字节、s、个 | 360 s / 1800 s / 5 m | 只用当前有效归属段样本；填了或扫到的交换机都自动采，不用另列；能回答 SNMP 但没有这些 Cisco 指标的型号为 Unsupported（页面写“这个型号读不到”），不当成故障也不当成正常；堆叠为 `stack_capability_unproven`。主备防火墙的两台各读各的：`infra-fw-ha-snmp` 的 `sysCPU`、`sysCurMemory`÷`sysTotalMemory`（山石），只显示，不发告警 |
 | 无线（B2-7） | UniFi 控制器接口（AP 每 5 s，WiFi 设备约每 10 s）；AP ICMP `infra-ap-ping` | 控制器视角与 AP ICMP 分开 | — | 控制器信息 90 s | 只用假控制器测过，真机待验；规则见上 |
 

@@ -25,6 +25,7 @@ V2_GO_PREFIXES = (
     "api/",
     "deploy/v2/",
     "fixtures/v2/",
+    "probe/",
     "tools/v2/",
 )
 
@@ -41,6 +42,7 @@ KNOWN_TOP_LEVEL_DIRS = frozenset({
     "docs",
     "fixtures",
     "internal",
+    "probe",
     "tools",
     "web",
 })

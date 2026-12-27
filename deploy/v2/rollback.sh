@@ -52,51 +52,6 @@ pick_previous_release() {
   printf '%s\n' "$cand"
 }
 
-refresh_units() {
-  local rel_dir mode unit_dir src_main src_prom src_bb src_snmp
-  rel_dir="$1"
-  mode="$2"
-  unit_dir="$(p "$UNIT_DIR")"
-  mkdir -p "$unit_dir"
-  src_main="$(pkg_asset "$rel_dir" "systemd/monitor-v2.service")"
-  render_template "$src_main" "${unit_dir}/${UNIT_NAME}"
-  chmod 0644 "${unit_dir}/${UNIT_NAME}"
-  if [ "$mode" = "standalone" ]; then
-    src_prom="$(pkg_asset "$rel_dir" "systemd/monitor-v2-prometheus.service")"
-    src_bb="$(pkg_asset "$rel_dir" "systemd/monitor-v2-blackbox.service")"
-    src_snmp="$(pkg_asset "$rel_dir" "systemd/monitor-v2-snmp-exporter.service")"
-    render_template "$src_prom" "${unit_dir}/monitor-v2-prometheus.service"
-    render_template "$src_bb" "${unit_dir}/monitor-v2-blackbox.service"
-    render_template "$src_snmp" "${unit_dir}/monitor-v2-snmp-exporter.service"
-    chmod 0644 \
-      "${unit_dir}/monitor-v2-prometheus.service" \
-      "${unit_dir}/monitor-v2-blackbox.service" \
-      "${unit_dir}/monitor-v2-snmp-exporter.service"
-  fi
-}
-
-stop_services() {
-  local mode
-  mode="$1"
-  systemctl_do stop "$UNIT_NAME" || true
-  if [ "$mode" = "standalone" ]; then
-    systemctl_do stop monitor-v2-prometheus.service monitor-v2-snmp-exporter.service monitor-v2-blackbox.service || true
-  fi
-}
-
-start_services() {
-  local mode
-  mode="$1"
-  systemctl_do daemon-reload
-  if [ "$mode" = "standalone" ]; then
-    systemctl_do start monitor-v2-blackbox.service monitor-v2-snmp-exporter.service monitor-v2-prometheus.service
-    wait_http_url "http://${BLACKBOX_LISTEN}/-/healthy" 30
-    wait_http_url "http://${SNMP_LISTEN}/-/healthy" 30
-    wait_http_url "http://${PROM_LISTEN}/-/ready" 45
-  fi
-  systemctl_do start "$UNIT_NAME"
-}
-
 main() {
   local level to_rel backup_dir with_program i ts
   local cfg data cur_link cur_real target_rel mode stage_dir pre_dir db_file ext
@@ -268,7 +223,7 @@ main() {
     fi
     switch_link "releases/${cur_ver}" "$(p "$PREFIX")/previous"
     switch_link "releases/${target_ver}" "$cur_link"
-    refresh_units "$target_rel" "$mode"
+    write_units "$target_rel" "$mode"
     journal_phase switched
   fi
 

@@ -15,7 +15,7 @@ import (
 // scrape failed) say nothing about the time between.
 const denseGap = 6 * time.Second
 
-// probeWeight is what a Blackbox probe counts beside the dense pings: one
+// probeWeight is what one probe of Prometheus counts beside the dense pings: one
 // more ping, in the seconds the densest class sends them at.
 const probeWeight = 0.2
 

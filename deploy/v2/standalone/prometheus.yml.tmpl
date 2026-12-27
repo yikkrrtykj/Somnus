@@ -15,9 +15,9 @@ scrape_configs:
         labels:
           app: "prometheus"
 
-  - job_name: "blackbox-exporter"
+  - job_name: "somnus-probe"
     static_configs:
-      - targets: ["@BLACKBOX_LISTEN@"]
+      - targets: ["@PROBE_LISTEN@"]
 
   - job_name: "snmp-exporter"
     static_configs:
@@ -55,7 +55,7 @@ scrape_configs:
       - source_labels: [__param_target]
         target_label: target_ip
       - target_label: __address__
-        replacement: "@BLACKBOX_LISTEN@"
+        replacement: "@PROBE_LISTEN@"
 
   - job_name: "infra-core-ping"
     scrape_interval: 2s
@@ -82,7 +82,7 @@ scrape_configs:
       - source_labels: [__param_target]
         target_label: target_ip
       - target_label: __address__
-        replacement: "@BLACKBOX_LISTEN@"
+        replacement: "@PROBE_LISTEN@"
 
   - job_name: "infra-dist-ping"
     scrape_interval: 2s
@@ -109,7 +109,7 @@ scrape_configs:
       - source_labels: [__param_target]
         target_label: target_ip
       - target_label: __address__
-        replacement: "@BLACKBOX_LISTEN@"
+        replacement: "@PROBE_LISTEN@"
 
   - job_name: "infra-fw-ping"
     scrape_interval: 2s
@@ -136,7 +136,7 @@ scrape_configs:
       - source_labels: [__param_target]
         target_label: target_ip
       - target_label: __address__
-        replacement: "@BLACKBOX_LISTEN@"
+        replacement: "@PROBE_LISTEN@"
 
   - job_name: "infra-fw-unit-ping"
     scrape_interval: 2s
@@ -163,7 +163,7 @@ scrape_configs:
       - source_labels: [__param_target]
         target_label: target_ip
       - target_label: __address__
-        replacement: "@BLACKBOX_LISTEN@"
+        replacement: "@PROBE_LISTEN@"
 
   - job_name: "infra-wan-ping"
     scrape_interval: 2s
@@ -190,7 +190,7 @@ scrape_configs:
       - source_labels: [__param_target]
         target_label: target_ip
       - target_label: __address__
-        replacement: "@BLACKBOX_LISTEN@"
+        replacement: "@PROBE_LISTEN@"
 
   # The APs of the UniFi controller of the wireless page.
   - job_name: "infra-srv-ping"
@@ -218,7 +218,7 @@ scrape_configs:
       - source_labels: [__param_target]
         target_label: target_ip
       - target_label: __address__
-        replacement: "@BLACKBOX_LISTEN@"
+        replacement: "@PROBE_LISTEN@"
 
   # The APs of the UniFi controller of the wireless page.
   - job_name: "infra-ap-ping"
@@ -246,7 +246,7 @@ scrape_configs:
       - source_labels: [__param_target]
         target_label: target_ip
       - target_label: __address__
-        replacement: "@BLACKBOX_LISTEN@"
+        replacement: "@PROBE_LISTEN@"
 
   - job_name: "player-ping"
     scrape_interval: 2s
@@ -275,7 +275,7 @@ scrape_configs:
         target_label: ip_last
         replacement: '${1}'
       - target_label: __address__
-        replacement: "@BLACKBOX_LISTEN@"
+        replacement: "@PROBE_LISTEN@"
 
   - job_name: "custom-ping"
     scrape_interval: 2s
@@ -308,7 +308,7 @@ scrape_configs:
       - action: labeldrop
         regex: display_name|custom_group
       - target_label: __address__
-        replacement: "@BLACKBOX_LISTEN@"
+        replacement: "@PROBE_LISTEN@"
 
   # The TCP and HTTP checks added on the Ping page. Their series are those of
   # the job custom-ping, told apart by custom_id: the time of the whole check
@@ -357,7 +357,7 @@ scrape_configs:
       - action: labeldrop
         regex: display_name|custom_group
       - target_label: __address__
-        replacement: "@BLACKBOX_LISTEN@"
+        replacement: "@PROBE_LISTEN@"
 
   - job_name: "firewall-snmp"
     scrape_interval: 10s

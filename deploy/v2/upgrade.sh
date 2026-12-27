@@ -33,50 +33,19 @@ copy_release_dir() {
   printf '%s\n' "$rel_dir"
 }
 
-refresh_units() {
-  local rel_dir mode unit_dir src_main src_prom src_bb src_snmp
-  rel_dir="$1"
-  mode="$2"
-  unit_dir="$(p "$UNIT_DIR")"
-  if [ "$DRY_RUN" = "1" ]; then
-    return 0
-  fi
-  mkdir -p "$unit_dir"
-  src_main="$(pkg_asset "$rel_dir" "systemd/monitor-v2.service")"
-  render_template "$src_main" "${unit_dir}/${UNIT_NAME}"
-  chmod 0644 "${unit_dir}/${UNIT_NAME}"
-  if [ "$mode" = "standalone" ]; then
-    src_prom="$(pkg_asset "$rel_dir" "systemd/monitor-v2-prometheus.service")"
-    src_bb="$(pkg_asset "$rel_dir" "systemd/monitor-v2-blackbox.service")"
-    src_snmp="$(pkg_asset "$rel_dir" "systemd/monitor-v2-snmp-exporter.service")"
-    render_template "$src_prom" "${unit_dir}/monitor-v2-prometheus.service"
-    render_template "$src_bb" "${unit_dir}/monitor-v2-blackbox.service"
-    render_template "$src_snmp" "${unit_dir}/monitor-v2-snmp-exporter.service"
-    chmod 0644 \
-      "${unit_dir}/monitor-v2-prometheus.service" \
-      "${unit_dir}/monitor-v2-blackbox.service" \
-      "${unit_dir}/monitor-v2-snmp-exporter.service"
-  fi
-}
-
 # stage_standalone_etc REL DIR renders the configuration the new release
 # would install (rules, SNMP modules, Prometheus config) into DIR and checks
 # it with the release's own tools, before anything is stopped.
 stage_standalone_etc() {
-  local rel_dir stage etc promtool_bin bb_bin snmp_bin
+  local rel_dir stage etc promtool_bin snmp_bin
   rel_dir="$1"
   stage="$2"
   etc="$(p "$ETC_DIR")"
-  install -d -m 0700 "${stage}/prometheus" "${stage}/blackbox" "${stage}/snmp"
+  install -d -m 0700 "${stage}/prometheus" "${stage}/snmp"
   cp "$(pkg_asset "$rel_dir" "prometheus/monitor-v2.rules.yml")" "${stage}/prometheus/monitor-v2.rules.yml"
   # Rendered with the real paths (it is installed as is); checked with
   # --syntax-only because the referenced rule file is the staged copy.
   render_template "$(pkg_asset "$rel_dir" "standalone/prometheus.yml.tmpl")" "${stage}/prometheus/prometheus.yml"
-  if [ -f "${etc}/blackbox/config.yml" ]; then
-    cp -p "${etc}/blackbox/config.yml" "${stage}/blackbox/config.yml"
-  else
-    cp "$(pkg_asset "$rel_dir" "standalone/blackbox.yml")" "${stage}/blackbox/config.yml"
-  fi
   cp "$(pkg_asset "$rel_dir" "standalone/snmp-upstream.yml")" "${stage}/snmp/upstream.yml"
   cp "$(pkg_asset "$rel_dir" "standalone/snmp-modules.yml")" "${stage}/snmp/modules.yml"
 
@@ -85,8 +54,7 @@ stage_standalone_etc() {
   [ -n "$promtool_bin" ] && [ -x "$promtool_bin" ] || die "promtool missing: cannot validate the new Prometheus configuration; service left running"
   "$promtool_bin" check rules "${stage}/prometheus/monitor-v2.rules.yml" >/dev/null || die "new rules fail promtool check; service left running"
   "$promtool_bin" check config --syntax-only "${stage}/prometheus/prometheus.yml" >/dev/null || die "new prometheus.yml fails promtool check; service left running"
-  bb_bin="${rel_dir}/bin/blackbox_exporter"
-  "$bb_bin" --config.file="${stage}/blackbox/config.yml" --config.check >/dev/null 2>&1 || die "blackbox configuration rejected by the new exporter; service left running"
+  check_probe "$rel_dir"
   snmp_bin="${rel_dir}/bin/snmp_exporter"
   [ -f "${etc}/snmp/auth.yml" ] || die "SNMP auth missing: ${etc}/snmp/auth.yml; service left running"
   "$snmp_bin" --config.file="${stage}/snmp/upstream.yml" --config.file="${stage}/snmp/modules.yml" --config.file="${etc}/snmp/auth.yml" --dry-run >/dev/null 2>&1 || \
@@ -94,7 +62,8 @@ stage_standalone_etc() {
 }
 
 # apply_standalone_etc DIR installs the staged files (the old ones are in the
-# etc snapshot). blackbox/config.yml and snmp/auth.yml stay as they are.
+# etc snapshot). snmp/auth.yml stays as it is, and so does the Blackbox
+# configuration of a release before 2.2.9: a rollback reads it again.
 apply_standalone_etc() {
   local stage etc f
   stage="$1"
@@ -118,28 +87,6 @@ apply_standalone_etc() {
   fi
 }
 
-stop_services() {
-  local mode
-  mode="$1"
-  systemctl_do stop "$UNIT_NAME" || true
-  if [ "$mode" = "standalone" ]; then
-    systemctl_do stop monitor-v2-prometheus.service monitor-v2-snmp-exporter.service monitor-v2-blackbox.service || true
-  fi
-}
-
-start_services() {
-  local mode
-  mode="$1"
-  systemctl_do daemon-reload
-  if [ "$mode" = "standalone" ]; then
-    systemctl_do start monitor-v2-blackbox.service monitor-v2-snmp-exporter.service monitor-v2-prometheus.service
-    wait_http_url "http://${BLACKBOX_LISTEN}/-/healthy" 30
-    wait_http_url "http://${SNMP_LISTEN}/-/healthy" 30
-    wait_http_url "http://${PROM_LISTEN}/-/ready" 45
-  fi
-  systemctl_do start "$UNIT_NAME"
-}
-
 # restore_old ... returns the previous program, configuration and units and
 # starts them when the database is still within what the old program opens.
 restore_old() {
@@ -153,7 +100,7 @@ restore_old() {
   stop_services "$mode"
   switch_link "releases/${old_ver}" "$cur_link"
   restore_etc "$old_ver"
-  refresh_units "$old_rel" "$mode"
+  write_units "$old_rel" "$mode"
   db_now="$(db_schema_version "$cfg" "" "${PKG}/bin/monitor" || true)"
   if [ -z "$db_now" ] || [ "$db_now" -gt "$old_max" ]; then
     journal_phase "needs_data_rollback"
@@ -279,7 +226,7 @@ main() {
     set_config_listen "$cfg" "$want_listen"
     record "listen changed to ${want_listen}"
   fi
-  refresh_units "$new_rel" "$mode"
+  write_units "$new_rel" "$mode"
 
   if ! (start_services "$mode" && wait_ready 90); then
     log "ERROR: ${new_ver} failed its readiness check; restoring ${old_ver}"

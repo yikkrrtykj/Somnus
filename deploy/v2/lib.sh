@@ -13,12 +13,13 @@ UNIT_DIR="${UNIT_DIR:-/etc/systemd/system}"
 # Web address of the console. Empty: the mode's default (default_listen).
 LISTEN="${LISTEN:-}"
 PROM_LISTEN="${PROM_LISTEN:-127.0.0.1:19090}"
-BLACKBOX_LISTEN="${BLACKBOX_LISTEN:-127.0.0.1:19115}"
+# somnus-probe, at the address Blackbox had before 2.2.9.
+PROBE_LISTEN="${PROBE_LISTEN:-127.0.0.1:19115}"
 SNMP_LISTEN="${SNMP_LISTEN:-127.0.0.1:19116}"
 # Counters of the monitor's own pings, scraped by the local Prometheus.
 PING_LISTEN="${PING_LISTEN:-127.0.0.1:19120}"
 PROM_LISTEN_SET=0
-BLACKBOX_LISTEN_SET=0
+PROBE_LISTEN_SET=0
 SNMP_LISTEN_SET=0
 PING_LISTEN_SET=0
 DEPLOY_MODE="${DEPLOY_MODE:-}"
@@ -131,10 +132,10 @@ parse_common() {
         PROM_LISTEN_SET=1
         shift 2
         ;;
-      --blackbox-listen)
+      --probe-listen|--blackbox-listen)
         [ $# -ge 2 ] || die "$1 requires host:port"
-        BLACKBOX_LISTEN="$2"
-        BLACKBOX_LISTEN_SET=1
+        PROBE_LISTEN="$2"
+        PROBE_LISTEN_SET=1
         shift 2
         ;;
       --snmp-listen)
@@ -529,9 +530,89 @@ has_standalone_binaries() {
   [ -x "${rel_dir}/bin/monitor" ] &&
     [ -x "${rel_dir}/bin/prometheus" ] &&
     [ -x "${rel_dir}/bin/promtool" ] &&
-    [ -x "${rel_dir}/bin/blackbox_exporter" ] &&
+    { [ -x "${rel_dir}/bin/somnus-probe" ] || [ -x "${rel_dir}/bin/blackbox_exporter" ]; } &&
     [ -x "${rel_dir}/bin/snmp_exporter" ] &&
     pkg_has_asset "$rel_dir" "standalone/snmp-upstream.yml" >/dev/null
+}
+
+# release_probe_unit REL names the service of a release that asks the devices:
+# somnus-probe, and Blackbox before 2.2.9.
+release_probe_unit() {
+  if pkg_has_asset "$1" "systemd/monitor-v2-blackbox.service" >/dev/null; then
+    printf 'monitor-v2-blackbox.service\n'
+  else
+    printf 'monitor-v2-probe.service\n'
+  fi
+}
+
+# probe_unit names the one that is installed.
+probe_unit() {
+  if [ -f "$(p "$UNIT_DIR")/monitor-v2-blackbox.service" ]; then
+    printf 'monitor-v2-blackbox.service\n'
+  else
+    printf 'monitor-v2-probe.service\n'
+  fi
+}
+
+# write_units REL MODE installs the service units of a release. Going from
+# 2.2.8 to 2.2.9 Blackbox leaves for somnus-probe, going back it returns.
+write_units() {
+  local rel_dir mode unit_dir name src probe
+  rel_dir="$1"
+  mode="$2"
+  unit_dir="$(p "$UNIT_DIR")"
+  if [ "$DRY_RUN" = "1" ]; then
+    record "dry-run: render systemd units into ${unit_dir} (mode=${mode})"
+    return 0
+  fi
+  mkdir -p "$unit_dir"
+  src="$(pkg_asset "$rel_dir" "systemd/monitor-v2.service")"
+  render_template "$src" "${unit_dir}/${UNIT_NAME}"
+  chmod 0644 "${unit_dir}/${UNIT_NAME}"
+  [ "$mode" = "standalone" ] || return 0
+  probe="$(release_probe_unit "$rel_dir")"
+  for name in monitor-v2-blackbox.service monitor-v2-probe.service; do
+    if [ "$name" != "$probe" ] && [ -f "${unit_dir}/${name}" ]; then
+      systemctl_do disable --now "$name" || true
+      rm -f -- "${unit_dir:?}/${name}"
+    fi
+  done
+  for name in "$probe" monitor-v2-prometheus.service monitor-v2-snmp-exporter.service; do
+    src="$(pkg_asset "$rel_dir" "systemd/${name}")"
+    render_template "$src" "${unit_dir}/${name}"
+    chmod 0644 "${unit_dir}/${name}"
+  done
+}
+
+# check_probe REL: before anything is stopped, the program runs on this server
+# and its address is one it accepts.
+check_probe() {
+  "$1/bin/somnus-probe" --version >/dev/null || die "somnus-probe does not run on this server"
+  is_loopback_listen "$PROBE_LISTEN" || die "somnus-probe listens on loopback only (got ${PROBE_LISTEN}); name another address with --probe-listen"
+}
+
+stop_services() {
+  systemctl_do stop "$UNIT_NAME" || true
+  if [ "$1" = "standalone" ]; then
+    systemctl_do stop monitor-v2-prometheus.service monitor-v2-snmp-exporter.service "$(probe_unit)" || true
+  fi
+}
+
+# start_stack starts what Somnus reads from and waits until it answers.
+start_stack() {
+  # Enabled as well: after an upgrade or a rollback the probe may be another.
+  systemctl_do enable --now "$(probe_unit)" monitor-v2-snmp-exporter.service monitor-v2-prometheus.service || return 1
+  wait_http_url "http://${PROBE_LISTEN}/-/healthy" 30
+  wait_http_url "http://${SNMP_LISTEN}/-/healthy" 30
+  wait_http_url "http://${PROM_LISTEN}/-/ready" 45
+}
+
+start_services() {
+  systemctl_do daemon-reload
+  if [ "$1" = "standalone" ]; then
+    start_stack || return 1
+  fi
+  systemctl_do start "$UNIT_NAME"
 }
 
 switch_link() {
@@ -618,7 +699,7 @@ unit_listen_addr() {
   local unit_file
   unit_file="$1"
   [ -f "$unit_file" ] || return 1
-  sed -n 's/.*--web\.listen-address=\([^[:space:]]*\).*/\1/p' "$unit_file" | head -n1
+  sed -n 's/^ExecStart=.*--\(web\.listen-address=\|listen \)\([^[:space:]]*\).*/\2/p' "$unit_file" | head -n1
 }
 
 load_installed_listens() {
@@ -644,10 +725,10 @@ load_installed_listens() {
     fi
   fi
 
-  if [ "$BLACKBOX_LISTEN_SET" = "0" ]; then
-    val="$(unit_listen_addr "${unit_dir}/monitor-v2-blackbox.service" || true)"
+  if [ "$PROBE_LISTEN_SET" = "0" ]; then
+    val="$(unit_listen_addr "${unit_dir}/$(probe_unit)" || true)"
     if [ -n "$val" ]; then
-      BLACKBOX_LISTEN="$val"
+      PROBE_LISTEN="$val"
     fi
   fi
 
@@ -803,7 +884,7 @@ sed_escape() {
 }
 
 render_template() {
-  local src dst esc_prefix esc_etc esc_data esc_user esc_listen esc_prom esc_bb esc_snmp esc_ping esc_targets
+  local src dst esc_prefix esc_etc esc_data esc_user esc_listen esc_prom esc_probe esc_snmp esc_ping esc_targets
   src="$1"
   dst="$2"
   esc_prefix="$(sed_escape "$(p "$PREFIX")")"
@@ -812,7 +893,7 @@ render_template() {
   esc_user="$(sed_escape "$SERVICE_USER")"
   esc_listen="$(sed_escape "$LISTEN")"
   esc_prom="$(sed_escape "$PROM_LISTEN")"
-  esc_bb="$(sed_escape "$BLACKBOX_LISTEN")"
+  esc_probe="$(sed_escape "$PROBE_LISTEN")"
   esc_snmp="$(sed_escape "$SNMP_LISTEN")"
   esc_ping="$(sed_escape "$PING_LISTEN")"
   esc_targets="$(sed_escape "$(p "$DATA_DIR")/targets")"
@@ -824,7 +905,8 @@ render_template() {
     -e "s|@USER@|${esc_user}|g" \
     -e "s|@LISTEN@|${esc_listen}|g" \
     -e "s|@PROM_LISTEN@|${esc_prom}|g" \
-    -e "s|@BLACKBOX_LISTEN@|${esc_bb}|g" \
+    -e "s|@PROBE_LISTEN@|${esc_probe}|g" \
+    -e "s|@BLACKBOX_LISTEN@|${esc_probe}|g" \
     -e "s|@SNMP_LISTEN@|${esc_snmp}|g" \
     -e "s|@PING_LISTEN@|${esc_ping}|g" \
     "$src" >"$dst"
