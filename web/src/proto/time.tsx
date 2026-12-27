@@ -1,3 +1,4 @@
+import { onClockSet, serverNow } from "@/lib/clock";
 import { inLanguage, languageAsked, pathOf } from "@/lib/screen";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
@@ -22,15 +23,20 @@ interface Ctx {
 
 const TimeCtx = createContext<Ctx | null>(null);
 
-// The wall clock in whole 2 s ticks (the cadence of the snapshot stream):
+// The clock of the server in whole 2 s ticks (the cadence of the snapshot stream):
 // LIVE windows end at the real "now". Values change in place; the layout
 // never depends on the tick.
 function useClock(): number {
-  const tick = () => Math.floor(Date.now() / 2000) * 2;
+  const tick = () => Math.floor(serverNow() / 2000) * 2;
   const [now, setNow] = useState(tick);
   useEffect(() => {
-    const id = window.setInterval(() => setNow(tick()), 2000);
-    return () => window.clearInterval(id);
+    const step = () => setNow(tick());
+    const id = window.setInterval(step, 2000);
+    const off = onClockSet(step);
+    return () => {
+      window.clearInterval(id);
+      off();
+    };
   }, []);
   return now;
 }

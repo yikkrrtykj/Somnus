@@ -72,8 +72,10 @@ func (p *ports) run(ctx context.Context) {
 	}
 }
 
-func (p *ports) active(ctx context.Context) ([]string, error) {
-	list, err := p.app.Workspaces.List(ctx, nil)
+func (p *ports) active(ctx context.Context) ([]string, error) { return p.app.activeWorkspaces(ctx) }
+
+func (a *App) activeWorkspaces(ctx context.Context) ([]string, error) {
+	list, err := a.Workspaces.List(ctx, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -13,6 +13,8 @@ import (
 const (
 	HAJob          = "infra-fw-ha-snmp"
 	HAFreshSeconds = 180
+	// HAMaster is the sysHAStatus of the active unit (haStates).
+	HAMaster = 4
 )
 
 // haStates is the V1 enumeration; any other value is unknown.

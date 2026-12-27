@@ -341,7 +341,19 @@ type GatewayResult struct {
 	IntervalSeconds float64 `json:"interval_seconds"`
 	SampleAt        *string `json:"sample_at"`
 	Source          string  `json:"source"`
+	// Newest are the valid probes of the last NewestSpan, up to SampleAt.
+	Newest []Probe `json:"-"`
 }
+
+// Probe is one valid probe; RTTms is nil when it was lost.
+type Probe struct {
+	At    time.Time
+	RTTms *float64
+}
+
+// NewestSpan is how far back GatewayResult.Newest goes: longer than a screen
+// waits between two reads of the history.
+const NewestSpan = 40 * time.Second
 
 // ComputeGateways computes every target. fetchErr maps a job to the
 // error of its request(s); intervals are the configured job intervals.
@@ -466,13 +478,21 @@ func ComputeGateways(ts []GatewayTarget, series []Series, fetchErr map[string]st
 			r.ValidSamples++
 			covered += span
 			probes = append(probes, probe{at: u.At, ok: v == 1, gapBefore: gapHole})
+			one := Probe{At: u.At}
 			if v == 1 {
 				if x, ok := valueAt(rs, u.At); ok && x > 0 && !math.IsInf(x, 0) && !math.IsNaN(x) {
-					rtts = append(rtts, x*1000)
+					ms := x * 1000
+					one.RTTms = &ms
+					rtts = append(rtts, ms)
 					rttCovered += span
 				}
 			} else {
 				failed++
+			}
+			if t.Kind == "isp_gateway" || t.Kind == "server" { // drawn on the event screen
+				if newest.At.Sub(u.At) <= NewestSpan && (one.RTTms != nil || v == 0) {
+					r.Newest = append(r.Newest, one)
+				}
 			}
 		}
 		r.Answered = failed < r.ValidSamples

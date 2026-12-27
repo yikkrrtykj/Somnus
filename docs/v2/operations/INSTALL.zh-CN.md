@@ -2,46 +2,24 @@
 
 [English](INSTALL.en-US.md)
 
-本手册适用于 V2.0 离线发布包（`somnus-<版本>-linux-<amd64|arm64>.tar.gz`）。V1（`librenms+grafana/`）的安装与公司部署手册不在此处；V2 任何脚本均不修改 V1 文件、V1 数据库或 V1 Auto Delete 四开关（公司环境必须保持 `true / true / true / false`）。
+本手册适用于 Somnus 离线安装包（`somnus-<版本>-linux-<amd64|arm64>.tar.gz`）。程序、服务和目录名称仍为 `monitor`、`monitor-v2`、`/opt/monitor-v2`。
 
-> 发布状态：当前处于 **V2.0 RC OWNER ACCEPTANCE PENDING** 与 **V2.0 PRODUCTION HOLD**；72 小时稳定性验收与 Owner 现场验收完成前，不得切换生产入口。
+## 1. 离线组件
 
-## 1. 部署模式与离线组件
+安装包面向空白主机，不依赖 Docker，已内置全部固定版本、经 SHA-256 校验的组件：
 
-V2 支持两种明确部署模式：
-
-- **Standalone（默认）**：面向空白主机独立运行，不依赖 V1 目录或 Docker。发布包已内置全部固定版本与 SHA-256 校验的离线组件：
-  - `monitor`、`v2soak`（CGO_ENABLED=0 静态二进制，已内嵌前端）
-  - Prometheus `2.53.1`（含 `promtool`，监听回环并启用 `--web.enable-lifecycle` 与 `--web.enable-admin-api`）
-  - Blackbox Exporter `0.25.0`（含 ICMP `CAP_NET_RAW` systemd 权限配置）
-  - SNMP Exporter `0.26.0`（加载随包附带的 `snmp/upstream.yml`、`snmp/modules.yml` 与 `snmp/auth.yml`）
-- **Shadow（要写 `--mode shadow`）**：与 V1 并行观察时使用，复用 V1 回环 Prometheus 只读数据源，禁止写回 V1 目录或 V1 目标位置，也不运行独立 V2 Exporter 堆栈。
+- `monitor`、`v2soak`（CGO_ENABLED=0 静态二进制，已内嵌前端）
+- Prometheus `2.53.1`（含 `promtool`，监听回环并启用 `--web.enable-lifecycle` 与 `--web.enable-admin-api`）
+- Blackbox Exporter `0.25.0`（含 ICMP `CAP_NET_RAW` systemd 权限配置）
+- SNMP Exporter `0.26.0`（加载随包附带的 `snmp/upstream.yml`、`snmp/modules.yml` 与 `snmp/auth.yml`）
 
 ## 2. 前提条件
 
-- Linux `amd64` 或 `arm64`，`systemd`、`bash`、`sha256sum`、`flock`、`runuser`、`useradd`、`curl`。`iperf3` 已随包内置（Standalone 与 Shadow 均安装到 `bin/`），无需系统包。
+- Linux `amd64` 或 `arm64`，`systemd`、`bash`、`sha256sum`、`flock`、`runuser`、`useradd`、`curl`。`iperf3` 已随包内置，无需系统包。
 - 安装阶段完全离线，不访问外网。
-- 网页（监听地址 `listen`）：
-  - **Standalone** 新装默认 `0.0.0.0:8088`，现场电脑和大屏直接打开 `http://服务器IP:8088`，和 V1 同一个端口。看不用登录，点“管理”才登录。V1 还在同一台服务器上运行时端口会冲突，安装脚本会先检查并停下。
-  - **Shadow** 只允许回环地址（默认 `127.0.0.1:8080`），通过 SSH 隧道访问。
-- Prometheus（`127.0.0.1:19090`）、Blackbox（`127.0.0.1:19115`）、SNMP Exporter（`127.0.0.1:19116`）和监控自己的 Ping 计数（`127.0.0.1:19120`，仅 Standalone）都只绑定回环地址，别的电脑连不上。
+- 网页（监听地址 `listen`）：新装默认 `0.0.0.0:8088`，现场电脑和大屏打开 `http://服务器IP:8088`。查看不用登录，点“管理”才登录。端口已被其他程序占用时，安装脚本会先检查并停下。
+- Prometheus（`127.0.0.1:19090`）、Blackbox（`127.0.0.1:19115`）、SNMP Exporter（`127.0.0.1:19116`）和 Somnus 自身 Ping 计数（`127.0.0.1:19120`）都只绑定回环地址，别的电脑连不上。
 - 网页是 http，不加密：同一网络里能抓包的人可以看到登录密码、会话，以及在页面上填写的团体字和 UniFi 密码。只在现场内网使用，不要把 8088 端口发布到公网；远程访问走 VPN。系统防火墙开着时要放行该端口，安装脚本会打印命令但不会代为修改。
-
-### 2.1 Shadow 跨服务器只读数据接入
-
-V1 与 V2 不在同一台服务器时，**禁止**把 V1 Prometheus 端口开放到场馆网络或公网；`prometheus_url` 在代码层强制只接受回环地址（非回环配置启动即拒绝）。经批准后使用受限 SSH 本地转发：
-
-1. 在 V1 主机创建专用无 shell 账户（例如 `v2-reader`），`~/.ssh/authorized_keys` 只放 V2 主机的专用公钥并加限制：
-   ```text
-   restrict,port-forwarding,permitopen="127.0.0.1:9090",command="/bin/false" ssh-ed25519 AAAA... monitor-v2-shadow
-   ```
-   `restrict` 关闭 PTY、Agent/X11 转发及远程命令，`permitopen` 只允许转发到 V1 回环 Prometheus。
-2. 在 V2 主机建立回环转发（建议由运维用 systemd 或 autossh 守护，Agent 不代为部署）：
-   ```bash
-   ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -L 127.0.0.1:19190:127.0.0.1:9090 v2-reader@<V1主机>
-   ```
-3. V2 `config.json` 设置 `"prometheus_url": "http://127.0.0.1:19190"`。V2 对该数据源只调用 `/api/v1/query`、`/api/v1/query_range` 等语义只读的查询接口（以表单 POST 提交，不改变 Prometheus 状态）。Shadow 模式下不调用 `/-/reload`，归档在调用 `/api/v1/admin/*` 之前即以 `tsdb_shared_scope_unprovable` 拒绝，也不写 V1 目标目录。
-4. 额外采集（对 V1 未覆盖设备的 SNMP/ICMP）须先书面批准设备范围与频率预算，再按第 7 节执行；默认不重复 V1 已有的 SNMP Walk。
 
 ## 3. 校验与安装
 
@@ -50,42 +28,36 @@ sha256sum -c SHA256SUMS-<版本>
 tar -xzf somnus-<版本>-linux-amd64.tar.gz
 cd somnus-<版本>
 
-# 直接装，V2 独立运行：
 sudo ./deploy/install.sh
-
-# 并行影子部署（仅监测/只读对比）：
-# sudo ./deploy/install.sh --mode shadow
 ```
 
 安装脚本执行流程：
 
 1. 检查包内 `SHA256SUMS` 并防路径穿越，校验不通过立即中止。
 2. 在 `/var/lib/monitor-v2/.deploy.lock` 上获取排他 `flock`，防止并发安装/升级/回滚冲突。
-3. Standalone 模式下强制校验 Prometheus / Blackbox Exporter / SNMP Exporter 二进制均存在（缺件即阻断）。
+3. 校验 Prometheus / Blackbox Exporter / SNMP Exporter 二进制均存在（缺件即阻断）。
 4. 创建 `monitor-v2` 系统用户及目录：`/opt/monitor-v2/releases/<版本>`、`/etc/monitor-v2`（0750）、`/var/lib/monitor-v2`（0700）。
-5. 仅当配置不存在时生成初始配置：
-   - **Standalone**：`/etc/monitor-v2/config.json`（`deploy_mode: "standalone"`, `shadow_mode: false`, 回环 Prometheus `http://127.0.0.1:19090` 与独立 target 目录 `/var/lib/monitor-v2/targets/{custom,players,infra,snmp,ap}`）；同时生成 `monitor.json`、`infra.json`、`prometheus/prometheus.yml`、`prometheus/monitor-v2.rules.yml`、`blackbox/config.yml`、`snmp/{upstream.yml,modules.yml,auth.yml}`（`auth.yml` 权限 `0600`），并用 `promtool check rules/config`、`blackbox_exporter --config.check`、`snmp_exporter --dry-run` 做静态校验。
-   - **Shadow**：`/etc/monitor-v2/config.json`（`deploy_mode: "shadow"`, `shadow_mode: true`）与 `/etc/monitor-v2/v2-scrape.env`。
-6. 在服务停止状态下执行数据库迁移与只读 `monitor schema-check`，安装 systemd 单元（Standalone 含 4 个单元），确认就绪，并记录至 `/var/lib/monitor-v2/deploy.log`。
+5. 仅当配置不存在时生成初始配置：`/etc/monitor-v2/config.json`（`deploy_mode: "standalone"`, `shadow_mode: false`, 回环 Prometheus `http://127.0.0.1:19090` 与独立 target 目录 `/var/lib/monitor-v2/targets/{custom,players,infra,snmp,ap}`）；同时生成 `monitor.json`、`infra.json`、`prometheus/prometheus.yml`、`prometheus/monitor-v2.rules.yml`、`blackbox/config.yml`、`snmp/{upstream.yml,modules.yml,auth.yml}`（`auth.yml` 权限 `0600`），并用 `promtool check rules/config`、`blackbox_exporter --config.check`、`snmp_exporter --dry-run` 做静态校验。
+6. 在服务停止状态下执行数据库迁移与只读 `monitor schema-check`，安装 4 个 systemd 单元，确认就绪，并记录至 `/var/lib/monitor-v2/deploy.log`。
 7. 还没有管理员时，在终端里提示创建 `admin`：自己输密码（至少 12 位），或直接回车自动生成一个，只显示这一次，不写入任何文件或日志。没有默认密码。
 8. 打印要打开的网址。
 
-> 注意：Standalone 新装默认使用占位 SNMP community（`/etc/monitor-v2/snmp/auth.yml` 中的 `CHANGE_ME_SNMP_COMMUNITY`）。真实团体字在配置页填；飞书在配置页勾上“发到飞书群”才会发，默认不勾。
+> 注意：新装默认使用占位 SNMP community（`/etc/monitor-v2/snmp/auth.yml` 中的 `CHANGE_ME_SNMP_COMMUNITY`）。真实团体字在配置页填；飞书在配置页勾上“发到飞书群”才会发，默认不勾。
 
-Standalone 首次接入设备（不需要任何生产切换授权，2 秒采样即刻生效）：
+首次接入设备：
 
 1. SNMP 团体字：登录后在「管理 → 交换机和服务器」填一次即可，身份清点和指标采集都用它（防火墙默认用同一个；不同时在「更多 → 高级 JSON」的 `collection.credentials` 加 `v1-snmp-firewall`，并把防火墙 target 的 `credential` 改成它）。它加密保存在配置里，另写一份给 SNMP Exporter（`/var/lib/monitor-v2/snmp/auth.yml`，`0600`），无需重启。也可以沿用文件方式，页面填了的以页面为准：把 `/etc/monitor-v2/snmp/auth.yml` 中的占位 community 改为现场值，然后 `sudo systemctl restart monitor-v2-snmp-exporter`。
-2. 设备身份清点（B1 collection，安装默认 `collection_enabled: true`，`/etc/monitor-v2/collection.json` 初始为空）：每个 community 写入单独文件（例如 `/etc/monitor-v2/snmp/community-core`，属主 `monitor-v2`，权限 `0600`），在 Workspace 配置的 `collection` 段引用 `community_file`。需要强身份的设备应声明 `entity` 能力（读取 ENTITY-MIB 机箱序列号）；设备首次以弱证据（provisional）入库后再出现序列号，会进入人工身份复核，不会自动合并。
+2. 设备身份清点（安装默认 `collection_enabled: true`，`/etc/monitor-v2/collection.json` 初始为空）：每个 community 写入单独文件（例如 `/etc/monitor-v2/snmp/community-core`，属主 `monitor-v2`，权限 `0600`），在 Workspace 配置的 `collection` 段引用 `community_file`。需要强身份的设备应声明 `entity` 能力（读取 ENTITY-MIB 机箱序列号）；设备首次以弱证据（provisional）入库后再出现序列号，会进入人工身份复核，不会自动合并。
 3. 浏览器登录后新建一个赛事（只填名称），在「管理」的五页里填交换机、防火墙、线路、服务器、UniFi 和飞书，点「保存并应用」就开始监控。
 4. iPerf3：发布包内置固定版本静态 `iperf3`（`/opt/monitor-v2/current/bin/iperf3`，服务 PATH 已包含），离线可用。
 
-常用选项：`--mode standalone|shadow`、`--prefix`、`--etc`、`--data`、`--listen`、`--prom-listen`、`--blackbox-listen`、`--snmp-listen`、`--ping-listen`、`--dry-run`。
+常用选项：`--prefix`、`--etc`、`--data`、`--listen`、`--prom-listen`、`--blackbox-listen`、`--snmp-listen`、`--ping-listen`、`--dry-run`。
 
 安装时没在终端里（例如自动化脚本）就不会提示创建管理员，之后用下面任一方式补上：
 
 ```bash
 # 再运行一次安装脚本，会提示创建（已装好的内容不变）：
-sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone
+sudo /opt/monitor-v2/current/deploy/install.sh
 
 # 或者直接创建（密码从标准输入读取；已有管理员时拒绝）：
 sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor first-admin -config /etc/monitor-v2/config.json -username admin
@@ -100,7 +72,7 @@ sudo -u monitor-v2 /opt/monitor-v2/current/bin/monitor user-password -config /et
 更改网页的监听地址（会重启 `monitor-v2`，其他配置不变）：
 
 ```bash
-sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone --listen 0.0.0.0:8088
+sudo /opt/monitor-v2/current/deploy/install.sh --listen 0.0.0.0:8088
 ```
 
 ## 4. 配置要点
@@ -109,19 +81,17 @@ sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone --listen 0.0.0.
 
 | 字段 | 说明 |
 | --- | --- |
-| `listen` | 网页的 `IP:端口`。Standalone 新装为 `0.0.0.0:8088`（服务器的所有地址），也可以只写一个网卡的地址；Shadow 只接受回环地址，否则拒绝启动。 |
+| `listen` | 网页的 `IP:端口`。新装为 `0.0.0.0:8088`（服务器所有地址），也可以只写一个网卡地址。 |
 | `allowed_hosts` | 默认空：只接受用 IP 或 `localhost` 打开。要用域名打开，就把域名和仍要使用的 IP 都写进来。 |
 | `secure_cookies` | 默认 `false`。只有前面有 https 反向代理时才设 `true`；直接用 http 打开时设了会登录不上。 |
-| `deploy_mode` | `"shadow"` 或 `"standalone"`。必须与 `shadow_mode` 一致；`shadow` 要求 `shadow_mode: true`，`standalone` 要求 `shadow_mode: false`。 |
-| `shadow_mode` | Shadow 硬禁令：通知仅记录为 `suppressed_shadow`，进程不执行外部飞书发送，禁止写入 V1 目标目录，且关闭 Standalone 目标发布目录。 |
 | `notifications_enabled` | 不写即可：发不发由每个 Workspace 的飞书页决定，默认不发。写成 `false` 是服务器急停，页面勾了也不发（投递记录为 `suppressed_disabled`），飞书页会写明。 |
 | `internet_probe_targets` | 判断外网是否断开的公网 `IP:端口` 列表，默认 `["223.5.5.5:53", "119.29.29.29:53"]`，另外总会检查飞书和 Lark 本身；只在真实发送通知时使用。全部连不上约 15 秒判为断网：期间不发卡片，恢复稳定 20 秒后每个 Workspace 只发一张汇总卡（断开、恢复、时长、还没恢复的对象）。经代理访问飞书时不启用；设为 `[]` 关闭。 |
 | `prometheus_url` | 回环地址的 Prometheus URL。 |
-| `monitor_infra_target_dir` / `infra_snmp_target_dir` | Standalone 基础设施 ICMP 与 SNMP `file_sd` 输出目录（必须互不重叠且不与 V1 重叠）。 |
-| `infra_ap_target_dir` | AP 的 Ping 目标目录，默认 `/var/lib/monitor-v2/targets/ap`。页面“无线”里填好 UniFi 后，AP 自动写进这里；Shadow 模式不要配置。 |
-| `monitor_enabled` / `infra_enabled` / `collection_enabled` | 采集与计算运行时开关，Shadow 下保持保守或经批准后开启。 |
+| `monitor_infra_target_dir` / `infra_snmp_target_dir` | 基础设施 ICMP 与 SNMP `file_sd` 输出目录，必须互不重叠。 |
+| `infra_ap_target_dir` | AP 的 Ping 目标目录，默认 `/var/lib/monitor-v2/targets/ap`。页面“无线”里填好 UniFi 后，AP 自动写进这里。 |
+| `monitor_enabled` / `infra_enabled` / `collection_enabled` | 采集与计算开关，安装后默认全部开启。 |
 
-### 4.1 赛事显示设置与快速生效（RC.4）
+### 4.1 赛事显示设置与快速生效
 
 赛事名称、战队名称和大屏上的队伍位置属于“显示设置”，在控制台 **管理 → 赛事和选手** 修改，保存并应用后马上生效，无需重启任何服务。
 
@@ -148,11 +118,11 @@ sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone --listen 0.0.0.
 
 ## 5. 告警、飞书外发边界与不确定态处理
 
-- 分类独立：基础设施、AP ICMP、AP 控制器状态互不混同。AP 控制器连续 2 分钟连不上才告警，不受页面掉线秒数影响；这期间 AP 掉线仍按 Ping 告警：控制器断开多久都用最后一次读到的 AP 名单，监控重启后也在；控制器恢复后换成新名单。AP 连续断开满 30 秒才告警，不受页面掉线秒数影响：换信道、下发配置会断约 20 秒；不满 30 秒的页面照常显示掉线，并记在“诊断 → 告警与通知”，不发飞书。新 AP 上线后 5 分钟内断开，满 2 分钟才告警。AP 换信道、重启、升级固件也记在那里，来自每 5 秒读一次的 AP 清单，不读 UniFi 系统日志；发过掉线告警的，恢复卡写明原因，没读到不写。恢复耗时从断开算到重新 Ping 通，不含确认等待。选手掉线不告警，仅赛事大屏显示。
+- 分类独立：基础设施、AP ICMP、AP 控制器状态互不混同。AP 控制器连续 2 分钟连不上才告警，不受页面掉线秒数影响；这期间 AP 掉线仍按 Ping 告警：控制器断开多久都用最后一次读到的 AP 名单，监控重启后也在；控制器恢复后换成新名单。AP 连续断开满 30 秒才告警，不受页面掉线秒数影响：换信道、下发配置会断约 20 秒；不满 30 秒的页面照常显示掉线，并记在“诊断 → 告警与通知”，不发飞书。新 AP 上线后 5 分钟内断开，满 2 分钟才告警。AP 换信道、重启、升级固件也记在那里，来自定时读取的 AP 清单，不读 UniFi 系统日志；发过掉线告警的，恢复卡写明原因，没读到不写。恢复耗时从断开算到重新 Ping 通，不含确认等待。选手掉线不告警，仅赛事大屏显示。
 - 持续 `sustain` 触发、`recover` 恢复，Unknown/Stale 不计入恢复并在超限后撤回；Webhook 仅限官方飞书/Lark HTTPS 域名，脱敏展示与审计。
 - **用哪个发**：填了机器人 Webhook 就用 Webhook 发；没填、但打开了飞书应用（App ID、App Secret、群名），告警也由这个应用发到它所在的群，不用另建群机器人。
 - **发送前栅栏与租约调度**：投递调度受并发上限、原子 lease 认领及恢复机制保护；每次真实 HTTP 外发前再次核验 Workspace 生命周期状态/代数（否则标记 `suppressed_lifecycle`）与发送目标（Webhook，或应用加群）的 SHA-256 指纹（变更则标记 `suppressed_target_changed`）。
-- **一个飞书应用只给一套监控用**：同一个应用（App ID）不能同时给 V1 和 V2 用，否则按钮和命令会被另一套收走，例如翻页提示“页码无效”。换到 V2 后停掉 V1 的机器人，或为 V2 另建应用。
+- **一个飞书应用只给一套监控用**：同一个应用（App ID）不能同时给两套监控用，否则按钮和命令会被另一套收走，例如翻页提示“页码无效”。
 - **发送和重发**：每张卡片单独建立连接，外网线路切换后不会发到已失效的旧连接上。没发出去的卡片（连不上、被限流）在 10 分钟内一直重试，恢复卡排在掉线卡后面。已发出但没等到回执的（超时、连接中断、程序重启）也会重发：用飞书应用发送时带同一个 `uuid`，飞书 1 小时内只显示一张；自定义机器人没有去重，最多重发 2 次，偶尔会重复一张，仍没有回执的记为 `uncertain`。测试通知不自动重发。
 - **没有可 Ping 网关的外网线路**：PPPoE、内网地址等线路没有网关，或网关从不回应 Ping 时，按防火墙接口断开告警。接口没断、只是拨号断开时发现不了；在“外网和防火墙”填写运营商网关并能 Ping 通后，就按网关判断。
 - **线路断开时的带宽告警**：外网线路断线告警发出后，这条线路的带宽超限告警直接结束，不发“带宽恢复”；线路恢复后再次超限会重新告警。
@@ -171,13 +141,14 @@ sudo /opt/monitor-v2/current/deploy/install.sh --mode standalone --listen 0.0.0.
 
 ## 7. 采样与采集配置
 
-- **Standalone**：直接管理 `/etc/monitor-v2/prometheus/prometheus.yml`（ISP 1s、其他 Ping 2s、AP 5s、SNMP 10s–600s），无需 `--v1-dir` 或 Docker：
-  ```bash
-  sudo /opt/monitor-v2/current/deploy/scrape-profile.sh plan
-  sudo /opt/monitor-v2/current/deploy/scrape-profile.sh apply
-  ```
-  `apply` 先执行 `promtool check rules/config`，再调用回环 Prometheus `/ -/reload` 热加载；`revert` 仅适用于 V1 compose 覆盖场景，Standalone 下会拒绝。
-- **Shadow**：保持 `--v1-dir <V1目录>` 流程，`apply`/`revert` 必须带 `--confirm-cutover` 且在 `shadow_mode: false` 后方可生效。
+采样间隔在 `/etc/monitor-v2/prometheus/prometheus.yml`：外网线路网关 1 秒，其他 Ping（含 AP）2 秒，SNMP 10 到 600 秒。检查并重新加载：
+
+```bash
+sudo /opt/monitor-v2/current/deploy/scrape-profile.sh plan
+sudo /opt/monitor-v2/current/deploy/scrape-profile.sh apply
+```
+
+`apply` 先执行 `promtool check rules/config`，再调用回环 Prometheus `/-/reload` 热加载。
 
 ## 8. 升级、预停机校验与分级回滚
 
@@ -189,8 +160,8 @@ sudo ./deploy/upgrade.sh
 ```
 
 1. **停服前只读校验与在线备份**：用新版二进制只读运行 `monitor schema-check` 验证可兼容（绝不提前建库、WAL 或 SHM），接着在线创建并校验加密备份。任何失败均不停止运行中的服务。
-2. 停止服务（Standalone 按先 Prometheus 后 Exporter 顺序），迁移数据库并校验新 schema 与规则，更新单元并按配置中真实的 `effective_listen` 轮询 `/readyz`。
-3. 升级不改网页的监听地址：老版本装的仍只有服务器自己能打开，升级结束会打印放开的命令。也可以升级时一起改：`sudo ./deploy/upgrade.sh --listen 0.0.0.0:8088`。升级失败或回滚到老版本时恢复成老版本的地址。
+2. 停止服务（先 Prometheus，后 Exporter），迁移数据库并校验新 schema 与规则，更新单元并按配置中真实的 `effective_listen` 轮询 `/readyz`。
+3. 升级不改网页监听地址。要一起改：`sudo ./deploy/upgrade.sh --listen 0.0.0.0:8088`。升级失败或回滚时恢复成原来的地址。
 
 分级回滚：
 
@@ -221,7 +192,7 @@ sudo /opt/monitor-v2/current/deploy/uninstall.sh --purge-data --backup <数据�
 `v2soak` 默认 **fail-closed**：一旦 `-mode` 所需监控端/Prometheus/认证凭据或对比证据缺失、采样中断或出现未解释重启，将输出 `incomplete_evidence` 并返回**非零退出码**。
 
 ```bash
-# Standalone 示例（推荐从环境变量/文件提供监控口令以同时核验 /live、SSE /stream 与 Prometheus）：
+# 口令从环境变量或文件提供，才能同时核验 /live、SSE /stream 与 Prometheus：
 MONITOR_SOAK_PASS='...' /opt/monitor-v2/current/bin/v2soak \
   -mode standalone \
   -url http://127.0.0.1:8088 \
@@ -242,11 +213,10 @@ MONITOR_SOAK_PASS='...' /opt/monitor-v2/current/bin/v2soak \
 - 记录最大采样间隔（`max_sample_gap_seconds`）及显式 SQLite 读取错误（`db_read_errors`）；
 - Prometheus 新鲜度按每个目标自身的采集间隔判断（`/api/v1/targets` 的 `lastScrape` 与 `scrapeInterval`；超出自身间隔 `-max-prom-stale`（默认 30s）即失败，600s 的 SNMP 任务在 290s 时不算过期）；任何 `up=0` 目标都判失败，除非用 `-expect-down job/instance,...` 逐个点名（报告分别列出 `prom_expected_down` 与 `prom_unexpected_down`，不提供笼统豁免）；
 - RSS、Heap、FD、Goroutine 的增长在 `-warmup`（默认 10m）之后判断，并以窗口最大值比较（各取预热后样本的前后各 1/10，报告字段 `resource_window_samples`），避免 GC 锯齿把单点读数误判为增长；冷启动后内存约 4 分钟才稳定，预热不得短于此；
-- Shadow 模式额外可传入 `-v1-parity-file` 进行基线对等比较，若出现外部通知外发即判失败；
-- 结论取值：`passed_72h`（仅 standalone/shadow 且连续满 `-require` ≥72h）、`short_run_passed`（时长不足但证据齐全，**不构成** 72h 验收）、`self_test_passed`（仅证明工具本身，永不作为验收结论）、`incomplete_evidence`、`failed`、`no_samples`；后三者 CLI 返回非零退出码；
-- 空载 `/readyz` 连续通过不构成影子验收：standalone 必须同时取得 Prometheus 目标与新鲜样本、`/live` 各域及 SSE 事件证据；shadow 还须提供 `-v1-parity-file` 语义对比输入并证明零外发。
+- 结论取值：`passed_72h`（连续满 `-require` ≥72h）、`short_run_passed`（时长不足但证据齐全，**不构成** 72h 验收）、`self_test_passed`（仅证明工具本身，永不作为验收结论）、`incomplete_evidence`、`failed`、`no_samples`；后三者 CLI 返回非零退出码；
+- 只有 `/readyz` 连续通过不算验收：必须同时取得 Prometheus 目标与新鲜样本、`/live` 各域及 SSE 事件证据。
 
-### 11.1 空白主机完整链路验收脚本
+### 10.1 空白主机完整链路验收脚本
 
 源码仓库附带 `tools/v2/acceptance/standalone.sh`（CI `release` 作业在全新 Ubuntu runner 上以真实 systemd 运行）。它只在空白、可丢弃的隔离主机上执行（检测到已有 `/opt/monitor-v2`、`/etc/monitor-v2` 或 `/var/lib/monitor-v2` 即拒绝）：安装离线包 → 断外网（iptables 仅放行回环）→ 用 net-snmp 与 snmpsim 模拟防火墙/核心交换 → 创建管理员与 Workspace → 配置设备并启用 → 验证真实 Blackbox ICMP、Prometheus 采集与查询、SNMP IF-MIB、设备身份、Ping/Players/Infra/WAN/拓扑/赛事布局、历史、SSE 与浏览器页面、选手 2s/ISP 1s/Infra 2s 实际采样间隔 → 服务重启与冷启动后复验 → `v2soak` 短时运行 → 升级与程序级回滚并确认 TSDB 样本不减少。证据为 JSONL（`report.jsonl`），最后一行 `acceptance.complete` 为 `ok: true` 才算通过。**禁止在公司服务器或生产主机运行。**
 
@@ -254,6 +224,6 @@ MONITOR_SOAK_PASS='...' /opt/monitor-v2/current/bin/v2soak \
 
 - 只读 schema 检查（不触碰 WAL/SHM）：`/opt/monitor-v2/current/bin/monitor schema-check -config /etc/monitor-v2/config.json`
 - 服务状态与日志：`journalctl -u monitor-v2 -u monitor-v2-prometheus -u monitor-v2-blackbox -u monitor-v2-snmp-exporter`
-- 本地就绪检查：`curl -s http://127.0.0.1:8088/readyz`（Shadow 为 `8080`）
+- 本地就绪检查：`curl -s http://127.0.0.1:8088/readyz`
 - 服务器上能打开、别的电脑打不开：先看系统防火墙有没有放行 8088，再看 `config.json` 的 `listen` 是不是 `127.0.0.1`
 - 恢复与 WAL：`monitor recovery-status` / `monitor wal-status` / `/var/lib/monitor-v2/deploy.log`

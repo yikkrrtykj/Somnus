@@ -121,7 +121,7 @@ install_release_dir() {
   if [ -e "$cur_link" ]; then
     cur_ver="$(basename "$(readlink -f "$cur_link")")"
     if [ "$cur_ver" != "$ver" ]; then
-      die "Monitor V2 ${cur_ver} is already installed at ${cur_link}; use upgrade.sh to upgrade to ${ver}"
+      die "Somnus ${cur_ver} is already installed at ${cur_link}; use upgrade.sh to upgrade to ${ver}"
     fi
   fi
   if [ -d "$rel_dir" ]; then

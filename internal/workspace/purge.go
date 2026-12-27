@@ -15,7 +15,7 @@ import (
 // (TestEveryTableIsPurgedOrKept).
 var purgeTables = []string{
 	"config_drafts", "config_preflights", "config_operations", "config_runtime_state", "workspace_config", "role_bindings",
-	"alert_mutes", "notification_deliveries", "alert_states", "alert_events", "v1_incidents", "syslog_messages",
+	"reports", "incident_notes", "alert_mutes", "notification_deliveries", "alert_states", "alert_events", "v1_incidents", "syslog_messages",
 	"port_traffic_limits", "port_attachments", "address_macs", "known_devices", "discovered_switches",
 	"player_seat_bindings", "ping_target_windows", "custom_ping_dns_state", "custom_ping_endpoint_windows", "custom_ping_meta", "custom_ping_targets",
 	"dns_generations", "dns_targets", "topology_changes", "topology_checkpoints", "topology_meta", "infra_wan_inventory",

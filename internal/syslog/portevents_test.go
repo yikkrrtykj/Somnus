@@ -40,6 +40,13 @@ func TestPortEventsListEachChangeOnce(t *testing.T) {
 	if got, err = s.PortEvents(ctx, "ws1", []string{"10.0.0.24"}, "Gi1/0/8", at.Add(time.Hour), at.Add(2*time.Hour)); err != nil || len(got) != 0 {
 		t.Fatalf("another time: %+v %v", got, err)
 	}
+	changes, more, err := s.PortChanges(ctx, "ws1", at, at.Add(time.Minute), 100)
+	if err != nil || more || len(changes) != 5 || changes[0].Source != "10.0.0.24" || changes[0].Reason != "bpduguard" || changes[2].Source != "10.0.0.25" {
+		t.Fatalf("every switch: %+v %v", changes, err)
+	}
+	if changes, more, err = s.PortChanges(ctx, "ws1", at, at.Add(time.Minute), 2); err != nil || !more || len(changes) != 1 && len(changes) != 2 || changes[0].State != StateErrDisabled {
+		t.Fatalf("the newest: %+v %v %v", changes, more, err)
+	}
 	notices, err := s.Notices(ctx, "ws1", at, at.Add(time.Minute), 10)
 	if err != nil || len(notices) != 2 {
 		t.Fatalf("%+v %v", notices, err)

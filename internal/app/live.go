@@ -146,7 +146,15 @@ func (a *App) liveSources() map[string]live.Source {
 				return live.State{}, false
 			}
 			return a.eventWANCache.get(ws, full.Snapshot.Sequence, full.Snapshot.ConfigGeneration, func() (live.State, bool) {
-				body, ver, gen, built, until, ok := a.Infra.EventWANBody(ws)
+				// The target chosen on the Ping page, as it is when the
+				// lines are read: its number and curve change with theirs.
+				var chosen *infra.EventPing
+				if a.Ping != nil {
+					if v, ok := a.Ping.Get(ws); ok {
+						chosen = v.EventPing(time.Now())
+					}
+				}
+				body, ver, gen, built, until, ok := a.Infra.EventWANBody(ws, chosen)
 				if !ok {
 					return live.State{}, false
 				}

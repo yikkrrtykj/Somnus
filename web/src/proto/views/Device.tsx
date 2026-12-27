@@ -171,6 +171,7 @@ function Trends({ ws, device, pingKey, rtt, cpu, mem, uplink, window, unit }: { 
               t={link.data.t}
               range={[link.data.from, link.data.to]}
               unit="bps"
+              offAt={link.data.off}
               height={height}
               series={[
                 { label: t("proto.infra.rx"), color: DOWN, values: link.data.in },

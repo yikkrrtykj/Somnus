@@ -730,9 +730,7 @@ func contentFingerprint(env intake.Envelope) string { return intake.ContentFinge
 
 // submitNeighbors hands resolvable LLDP and CDP neighbours to the link
 // intake, which finds the remote end among the devices of the Workspace; of a
-// port both protocols report, the first that leads to one (nearest). A
-// neighbour is re-submitted when it changes or when half its hold time passed
-// (never every poll: link evidence rows are durable).
+// port both protocols report, the first that leads to one (nearest).
 func (e *Engine) submitNeighbors(ctx context.Context, ws, device string, t Target, r snmp.Report) {
 	linked := map[string]bool{}
 	for _, n := range nearest(snmp.Neighbors(r)) {
@@ -771,14 +769,24 @@ func nearest(list []snmp.Neighbor) []snmp.Neighbor {
 	return append(slices.DeleteFunc(slices.Clone(list), later), slices.DeleteFunc(slices.Clone(list), func(n snmp.Neighbor) bool { return !later(n) })...)
 }
 
+// linkMargin is how much later than planned a read may end: what it waits for
+// and takes itself, and the retry of one that failed (sched MaxBackoff).
+const linkMargin = 2 * time.Minute
+
+// linkHold is how long a link lasts that no read shows any more: two reads. One
+// that misses it (a lost packet, a switch that is busy) changes nothing.
+func linkHold(period time.Duration) time.Duration {
+	return min(2*period+linkMargin, 24*time.Hour)
+}
+
 // submitNeighbor reports whether the neighbour is a link of the Workspace.
 func (e *Engine) submitNeighbor(ctx context.Context, ws, device string, t Target, r snmp.Report, n snmp.Neighbor) bool {
-	hold := min(3*t.InventoryPeriod, 24*time.Hour)
+	hold := linkHold(t.InventoryPeriod)
 	key := ws + "|" + device + "|" + n.LocalPort
 	remote := strings.Join([]string{n.Source, n.RemoteChassisMAC, n.RemoteAddress, n.RemoteName, n.RemotePort}, "|")
 	e.mu.Lock()
 	memo, seen := e.linkMemo[key]
-	due := !seen || memo.remote != remote || r.Finished.Sub(memo.sent) >= hold/2
+	due := !seen || memo.remote != remote || r.Finished.Sub(memo.sent) >= min(t.InventoryPeriod, linkMargin)/2
 	e.mu.Unlock()
 	if !due {
 		e.count(e.counters, "links_unchanged", 1)

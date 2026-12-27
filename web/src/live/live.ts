@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { ApiError, api } from "@/lib/api";
+import { onClockSet, serverNow } from "@/lib/clock";
 
 // V2.0-D D1: the unified live snapshot of a Workspace (GET /live) kept
 // current by its event stream (GET /stream, SSE). One store per Workspace
@@ -261,14 +262,31 @@ export function useLive(ws?: string): Live {
   return { phase: store.phase, snap: store.snap, error: store.error, connected: store.connected, polling: !store.connected && store.retries > 2 };
 }
 
-// now ticks every 5 s so validity is re-evaluated without new events.
+// now is the time on the server; it ticks every 5 s so validity is re-evaluated without new events.
 export function useNow(periodMs = 5000): number {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => serverNow());
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), periodMs);
-    return () => clearInterval(id);
+    const tick = () => setNow(serverNow());
+    const id = setInterval(tick, periodMs);
+    const off = onClockSet(tick);
+    return () => {
+      clearInterval(id);
+      off();
+    };
   }, [periodMs]);
   return now;
+}
+
+// useNowFrom is now, and moves on by itself the moment validUntil has passed.
+export function useNowFrom(now: number, validUntil: string | undefined): number {
+  const [at, setAt] = useState(0);
+  useEffect(() => {
+    const left = Date.parse(validUntil ?? "") - serverNow();
+    if (!(left > 0)) return;
+    const id = setTimeout(() => setAt(serverNow()), left + 20);
+    return () => clearTimeout(id);
+  }, [validUntil]);
+  return Math.max(now, at);
 }
 
 export function expiredAt(validUntil: string | undefined, now: number): boolean {

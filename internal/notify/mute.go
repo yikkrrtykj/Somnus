@@ -155,7 +155,7 @@ func (s *Service) EndMute(ctx context.Context, ws, actor, id string) error {
 // muted reports whether the card of msg stays back. A recovery also does
 // when its alert was never told.
 func muted(ctx context.Context, tx *sql.Tx, ws, eventID, kind, key string, msg Message, now time.Time) (bool, error) {
-	if kind == "test" {
+	if asked(kind) {
 		return false, nil
 	}
 	if kind == "resolved" && eventID != "" {
@@ -254,9 +254,24 @@ func (s *Service) Ack(ctx context.Context, ws, actor, id string, on bool, now ti
 	return err
 }
 
+// MaxBetween is how many alerts Between gives at most.
+const MaxBetween = 500
+
 // Between lists the alerts that were open at some time in [from, to],
-// newest first, at most 500.
+// newest first, at most MaxBetween.
 func (s *Service) Between(ctx context.Context, ws string, from, to time.Time) ([]Event, error) {
 	return s.queryEvents(ctx, `WHERE e.workspace_id=? AND e.problem_since<=? AND (e.resolved_at IS NULL OR e.resolved_at>=?)
-		ORDER BY e.problem_since DESC, e.rowid DESC LIMIT 500`, ws, timefmt.Format(to), timefmt.Format(from))
+		ORDER BY e.problem_since DESC, e.rowid DESC LIMIT ?`, ws, timefmt.Format(to), timefmt.Format(from), MaxBetween)
+}
+
+// Event is one alert.
+func (s *Service) Event(ctx context.Context, ws, id string) (Event, error) {
+	list, err := s.queryEvents(ctx, `WHERE e.workspace_id=? AND e.id=?`, ws, id)
+	if err == nil && len(list) == 0 {
+		err = apperr.New(apperr.CodeNotFound, "alert not found")
+	}
+	if err != nil {
+		return Event{}, err
+	}
+	return list[0], nil
 }

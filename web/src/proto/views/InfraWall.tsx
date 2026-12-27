@@ -6,9 +6,9 @@ import { DOWN, UP } from "@/lib/palette";
 import { inLanguage, languageAsked } from "@/lib/screen";
 import { cn } from "@/lib/utils";
 import { useAlerts } from "@/live/alerts";
-import { align, bare, dash, neverAnswered, okValue, pingState, reachState, type BCItem, type Direction, type InfraView as InfraBody, type PingResult, type PingView, type WanLine } from "@/live/infra";
+import { bare, course, dash, neverAnswered, okValue, pingState, reachState, type BCItem, type Direction, type InfraView as InfraBody, type PingResult, type PingView, type WanLine } from "@/live/infra";
 import { domainView, useLive, useNow } from "@/live/live";
-import { flatten, useHistoryMany } from "@/live/history";
+import { flatten, lastMinutes, useHistoryMany, type Reading } from "@/live/history";
 import { deviceHref, usePortLoads, type PortState } from "@/live/ports";
 import type { State } from "@/live/state";
 import { LIST_ROW, siteTraffic, slowestFirst, trafficRows, wallRoom, worstFirst } from "@/live/wall";
@@ -51,9 +51,10 @@ interface Row {
   address: string;
   state: State;
   pingKey?: string;
-  rtt: number | null;
-  // The middle of the last minute: what the way out shows and goes by.
+  // The middle of the last minute.
   median: number | null;
+  // The newest probe.
+  last?: Reading;
   jitter: number | null;
   loss: number | null;
   // A finding that does not make the device itself slow (CPU, memory,
@@ -73,6 +74,11 @@ interface Row {
   // Active or standby, for a unit of the firewall pair.
   role?: string;
 }
+
+const reading = (p: PingResult): Reading | undefined => {
+  const t = Math.floor(Date.parse(p.sample_at ?? "") / 1000);
+  return Number.isFinite(t) ? { t, rtt: p.rtt_ms } : undefined;
+};
 
 // When a Ping target went down (Unix ms), null when it is not known.
 type DownSince = (pingKey?: string) => number | null;
@@ -168,8 +174,8 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
       // "normal" here.
       state: !pv.body && !src ? "unknown" : rowState(d),
       pingKey: d.ping?.key ?? pingAt(g?.address)?.key,
-      rtt: src?.rtt_ms ?? null,
       median: src?.rtt_median_ms ?? src?.rtt_ms ?? null,
+      last: d.ping ? reading(d.ping) : undefined,
       jitter: src?.rtt_stddev_ms ?? null,
       loss: src?.loss ?? null,
       noPing: neverAnswered(src),
@@ -191,15 +197,15 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
   // A firewall address without its own Ping target still shows whether it
   // answers.
   const haRow = (name: string, address: string | undefined, state: string): Row[] =>
-    (address ? firewall.some((d) => d.address === address) : firewall.length > 0) ? [] : [{ key: `ha:${name}`, name, address: address ?? "", state: reachState(state), firewall: true, rtt: null, median: null, jitter: null, loss: null }];
+    (address ? firewall.some((d) => d.address === address) : firewall.length > 0) ? [] : [{ key: `ha:${name}`, name, address: address ?? "", state: reachState(state), firewall: true, median: null, jitter: null, loss: null }];
   const roleAt = (address: string): string | undefined => {
     const u = address && s.ha.state !== "unconfigured" ? s.ha.units?.find((x) => x.address === address) : undefined;
     return u && u.role !== "unknown" ? en("role", u.role) : undefined;
   };
   const ispRows: Row[] = (s.gateways ?? [])
     .filter((g) => g.kind === "isp_gateway")
-    .map((g) => ({ key: g.id, testId: `gw-${g.id}`, name: /网关|gw|gateway/i.test(g.name) ? g.name : t("proto.wall.gatewayOf", { name: g.name }), address: g.address, state: pingState(g.state), pingKey: pingAt(g.address)?.key, rtt: g.rtt_ms, median: g.rtt_median_ms ?? g.rtt_ms, jitter: g.rtt_stddev_ms ?? null, loss: g.loss, noPing: neverAnswered(g), reason: g.reason }));
-  const pinged = (p: PingResult, name: string): Row => ({ key: p.key, testId: `way-${p.id}`, name, address: p.address, state: pingState(p.state), pingKey: p.key, rtt: p.rtt_ms, median: p.rtt_median_ms ?? p.rtt_ms, jitter: p.rtt_stddev_ms ?? null, loss: p.loss, noPing: neverAnswered(p), reason: p.reason });
+    .map((g) => ({ key: g.id, testId: `gw-${g.id}`, name: /网关|gw|gateway/i.test(g.name) ? g.name : t("proto.wall.gatewayOf", { name: g.name }), address: g.address, state: pingState(g.state), pingKey: pingAt(g.address)?.key, median: g.rtt_median_ms ?? g.rtt_ms, jitter: g.rtt_stddev_ms ?? null, loss: g.loss, noPing: neverAnswered(g), reason: g.reason }));
+  const pinged = (p: PingResult, name: string): Row => ({ key: p.key, testId: `way-${p.id}`, name, address: p.address, state: pingState(p.state), pingKey: p.key, median: p.rtt_median_ms ?? p.rtt_ms, jitter: p.rtt_stddev_ms ?? null, loss: p.loss, noPing: neverAnswered(p), reason: p.reason });
   // Named after the line only: visitors do not see public addresses.
   const outside = targets.filter((p) => p.group === "wan").map((p) => pinged(p, t("proto.wall.outsideOf", { name: bare(p.name) }).trim()));
   // The one chosen on the Ping page, a DNS server mostly.
@@ -267,7 +273,7 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
       ) : null}
       <div className="grid flex-1 gap-2 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
         <div className="min-w-0">
-          <Switches rows={switches} room={room} row={row} downSince={downSince} loaded={!!pv.body} ap={icmp && icmp.total ? { up: icmp.up + icmp.lossy, total: icmp.total } : null} detail={wide ? { ws, uplinks: loads.data?.uplinks ?? {} } : undefined} link={!!framed} />
+          <Switches rows={switches} room={room} row={row} downSince={downSince} loaded={!!pv.body} ap={icmp && icmp.total ? { up: icmp.up + icmp.lossy, total: icmp.total } : null} detail={wide ? { ws, beat: pv.computedAt, uplinks: loads.data?.uplinks ?? {} } : undefined} link={!!framed} />
         </div>
         <div className="min-w-0">{wayOut.length ? <WayOut link={!!framed} rows={wayOut} room={room - 1} row={row} downSince={downSince} /> : null}</div>
       </div>
@@ -277,7 +283,7 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
 
 function TrafficCell({ c, height, small, since }: { c: Cell; height: number; small: boolean; since: number | null }) {
   const { t } = useTranslation();
-  const chart = align([c.down.points, c.up.points]);
+  const chart = course(c.down, c.up);
   const failed = !c.valid[0] && !c.valid[1];
   const value = (label: string, d: Direction, valid: boolean, color: string, testId: string) => (
     <span className="whitespace-nowrap">
@@ -361,21 +367,47 @@ function Name({ r, link, className }: { r: Row; link: boolean; className?: strin
   );
 }
 
+// useReadings keeps the readings of the last minutes, a little longer than the
+// history goes without being read.
+function useReadings(rows: Row[]): Map<string, Reading[]> {
+  const kept = useRef(new Map<string, Reading[]>());
+  return useMemo(() => {
+    const next = new Map<string, Reading[]>();
+    for (const { key, last } of rows) {
+      const old = kept.current.get(key) ?? [];
+      next.set(key, last && last.t > (old.at(-1)?.t ?? 0) ? [...old.filter((r) => r.t > last.t - 180), last] : old);
+    }
+    kept.current = next;
+    return next;
+  }, [rows]);
+}
+
+// useWith holds what was read until beat moves on, so that it is drawn with the
+// next numbers and not between two of them.
+function useWith<T>(read: { byKey: Map<string, T>; loading: boolean }, beat: string | undefined): Map<string, T> {
+  const shown = useRef({ beat, map: read.byKey, whole: false });
+  // The first reading comes in parts, which are drawn as they come.
+  if (!shown.current.whole || !shown.current.map.size || (shown.current.beat !== beat && !read.loading)) shown.current = { beat, map: read.byKey, whole: !read.loading };
+  return shown.current.map;
+}
+
 // The switches that answer, one per row: how the latency went, CPU, memory,
 // and how full the way to the core is.
-function SwitchTable({ ws, rows, row, uplinks, link }: { ws?: string; rows: Row[]; row: number; uplinks: Record<string, PortState>; link: boolean }) {
+function SwitchTable({ ws, beat, rows, row, uplinks, link }: { ws?: string; beat?: string; rows: Row[]; row: number; uplinks: Record<string, PortState>; link: boolean }) {
   const { t, i18n } = useTranslation();
-  // The course is redrawn once a minute.
+  // The history is read once a minute; the readings pushed since go on from it.
   const to = Math.floor(useNow(5000) / 60_000) * 60;
   const keys = rows.flatMap((r) => (r.pingKey && !r.noPing ? [r.pingKey] : []));
-  const past = useHistoryMany(ws, keys, to - 900, to, false);
+  const past = useWith(useHistoryMany(ws, keys, to - 900, to, false), beat);
+  const own = useReadings(rows);
+  const end = Math.max(0, ...rows.map((r) => r.last?.t ?? 0));
   const cell = "py-1 pl-4";
   return (
     <table className={cn("w-full table-fixed", listText(row))} data-testid="wall-switch-table">
       <thead>
         <tr className="text-left text-xs text-slate-400 [&>th]:pb-1 [&>th]:font-normal">
           <th />
-          <th className="w-[4.5rem] text-right">{t("proto.wall.rtt")}</th>
+          <th className="w-[6.25rem] text-right">{t("proto.wall.rtt")}</th>
           <th className="w-[11rem] pl-4 max-[1500px]:hidden">{t("proto.ping.rttTrend")}</th>
           <th className="w-[7.5rem] pl-4">{t("proto.infra.cpu")}</th>
           <th className="w-[7.5rem] pl-4">{t("proto.infra.mem")}</th>
@@ -385,7 +417,6 @@ function SwitchTable({ ws, rows, row, uplinks, link }: { ws?: string; rows: Row[
       </thead>
       <tbody>
         {rows.map((r) => {
-          const f = flatten(r.pingKey ? past.byKey.get(r.pingKey) : undefined);
           const quiet = r.state === "unknown" || r.state === "stale";
           return (
             <tr key={r.key} style={{ height: row }} className="border-t border-bg-3" data-testid={r.testId} data-state={r.state}>
@@ -396,9 +427,9 @@ function SwitchTable({ ws, rows, row, uplinks, link }: { ws?: string; rows: Row[
                   {r.note ? <span className="shrink-0 text-xs text-state-degraded">{r.note}</span> : null}
                 </span>
               </td>
-              <td className={cn(cell, "whitespace-nowrap text-right tabular-nums", r.state === "normal" ? "text-slate-200" : cn("font-semibold", stateText[r.state]))}>{quiet ? t("proto.wall.silent") : ms(r.rtt)}</td>
+              <td className={cn(cell, "whitespace-nowrap text-right tabular-nums", r.state === "normal" ? "text-slate-200" : cn("font-semibold", stateText[r.state]))}>{quiet ? t("proto.wall.silent") : ms(r.median)}</td>
               <td className={cn(cell, "max-[1500px]:hidden")}>
-                <Spark rtt={f.rtt} loss={f.loss} height={Math.min(28, row - 11)} />
+                <Spark course={lastMinutes(flatten(r.pingKey ? past.get(r.pingKey) : undefined), own.get(r.key) ?? [], end)} height={Math.min(28, row - 11)} />
               </td>
               <td className={cn(cell, "text-xs")}>
                 <Bar v={r.cpu === null || r.cpu === undefined ? null : r.cpu / 100} />
@@ -420,7 +451,7 @@ function SwitchTable({ ws, rows, row, uplinks, link }: { ws?: string; rows: Row[
   );
 }
 
-function Switches({ rows, room, row, downSince, loaded, ap, detail, link }: { rows: Row[]; room: number; row: number; downSince: DownSince; loaded: boolean; ap: { up: number; total: number } | null; detail?: { ws?: string; uplinks: Record<string, PortState> }; link: boolean }) {
+function Switches({ rows, room, row, downSince, loaded, ap, detail, link }: { rows: Row[]; room: number; row: number; downSince: DownSince; loaded: boolean; ap: { up: number; total: number } | null; detail?: { ws?: string; beat?: string; uplinks: Record<string, PortState> }; link: boolean }) {
   const { t, i18n } = useTranslation();
   const down = rows.filter((r) => r.state === "critical");
   const slow = rows.filter((r) => r.state === "degraded").length;
@@ -467,7 +498,7 @@ function Switches({ rows, room, row, downSince, loaded, ap, detail, link }: { ro
           ))}
         </ul>
       ) : null}
-      {detail && rest.length ? <SwitchTable ws={detail.ws} rows={rest} row={row} uplinks={detail.uplinks} link={link} /> : null}
+      {detail && rest.length ? <SwitchTable ws={detail.ws} beat={detail.beat} rows={rest} row={row} uplinks={detail.uplinks} link={link} /> : null}
       {detail ? null : <ul className="grid gap-x-8 lg:grid-cols-3">
         {shown.map((r) => (
           <li key={r.key} style={{ minHeight: row }} className={cn("flex min-w-0 items-center gap-2.5 border-t border-bg-3 px-2 py-1", listText(row))} data-testid={r.testId} data-state={r.state}>
@@ -481,7 +512,7 @@ function Switches({ rows, room, row, downSince, loaded, ap, detail, link }: { ro
               </span>
             ) : null}
             <span className={cn("shrink-0 tabular-nums", r.state === "normal" ? "text-slate-300" : cn("font-semibold", stateText[r.state]))}>
-              {r.state === "unknown" || r.state === "stale" ? t("proto.wall.silent") : `${ms(r.rtt)} ms`}
+              {r.state === "unknown" || r.state === "stale" ? t("proto.wall.silent") : `${ms(r.median)} ms`}
               {r.state === "degraded" && r.loss ? ` · ${t("proto.wall.lost", { value: fmtPct(r.loss * 100) })}` : ""}
             </span>
           </li>
@@ -532,7 +563,7 @@ function WayOut({ rows, room, row, downSince, link }: { rows: Row[]; room: numbe
           <tr className="text-xs text-slate-400 ">
             <th className="pb-1" />
             <th className="w-[5.5rem] pb-1 pl-4 text-left font-normal max-md:w-[4.25rem] max-md:pl-1">{t("proto.wall.state")}</th>
-            <th className="w-[5.5rem] pb-1 max-md:w-[3.75rem] text-right font-normal">{t("proto.wall.rtt")}</th>
+            <th className="w-[6.25rem] pb-1 max-md:w-[4rem] text-right font-normal">{t("proto.wall.rtt")}</th>
             <th className="w-[5.5rem] pb-1 max-md:hidden text-right font-normal">{t("proto.wall.jitter")}</th>
             <th className="w-[4.5rem] pb-1 max-md:w-[3.75rem] text-right font-normal">{t("proto.wall.loss")}</th>
           </tr>

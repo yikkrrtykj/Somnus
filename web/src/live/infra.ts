@@ -214,6 +214,10 @@ export function lineReach(l: Pick<WanLine, "probe" | "in" | "out">): string {
   return l.in.validity === "valid" || l.out.validity === "valid" ? "up" : "unknown";
 }
 
+// A line that is known to work by its traffic alone: its gateway has never
+// answered a ping.
+export const byTraffic = (l: Pick<WanLine, "probe" | "in" | "out">, gateway?: { reason?: string } | null): boolean => neverAnswered(gateway) && lineReach(l) === "up";
+
 // The firewall interface a line is on, by the name on the device: found by
 // the line's name on it or by its address.
 export function lineInterface(l: Pick<WanLine, "metric_name" | "metric_target" | "wan_ip" | "state">, discovery: InfraSnapshot["discovery"]): string | undefined {
@@ -259,6 +263,27 @@ export function align(series: (InfraPoint[] | null | undefined)[]): { t: number[
     return v;
   });
   return { t, values };
+}
+
+// A rate and its course as they come: the points every STEP seconds, and the
+// reading beside them, which is newer.
+export interface Rate {
+  bps: number | null;
+  sample_at?: string | null;
+  points: InfraPoint[] | null;
+}
+const STEP = 30;
+const SPAN = 900;
+
+// course: two directions of one line. It ends with the readings shown beside
+// it and hangs on them alone, so both change in one step.
+export function course(a: Rate, b: Rate): { t: number[]; values: (number | null)[][] } {
+  const c = align([a.points, b.points]);
+  const last = Math.max(...[a, b].map((x) => (x.bps === null || !x.sample_at ? 0 : ts(x.sample_at) || 0)));
+  if (!last) return c;
+  const from = Math.floor(last / STEP) * STEP - SPAN + STEP;
+  const kept = c.t.flatMap((t, i) => (t >= from && t < last ? [i] : []));
+  return { t: [...kept.map((i) => c.t[i] ?? 0), last], values: c.values.map((v, k) => [...kept.map((i) => v[i] ?? null), (k ? b : a).bps]) };
 }
 
 // The V1 overview device Ping groups: network devices and servers.

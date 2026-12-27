@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { Range } from "@/proto/time";
 import type { ErrorSource } from "./portErrors";
-import { trafficStep, withoutLink } from "./topology";
+import { noLink, trafficStep } from "./topology";
 
 // Switch ports: who is on them, what they carried and counted, and the
 // traffic limits set for them (internal/porthistory, internal/app/ports.go).
@@ -250,6 +250,8 @@ export interface PortSeries {
   outErrors: Values;
   inDiscards: Values;
   outDiscards: Values;
+  // No link, so nothing to read.
+  off: boolean[];
   // null: no reading.
   up: (boolean | null)[];
   speed: number | null;
@@ -258,22 +260,22 @@ export interface PortSeries {
 export function portSeries(r: MetricsResult): PortSeries {
   const g = grid(r, ["in", "out", "in_errors", "out_errors", "in_discards", "out_discards", "status", "speed"]);
   const v = (i: number) => g.values[i] ?? [];
-  const read = (values: Values) => withoutLink(values, v(6));
-  const [ie, oe, id, od] = [read(counted(v(2))), read(counted(v(3))), read(counted(v(4))), read(counted(v(5)))];
+  const [ie, oe, id, od] = [counted(v(2)), counted(v(3)), counted(v(4)), counted(v(5))];
   const speeds = v(7).filter((x): x is number => x !== null && x > 0);
   return {
     from: g.from,
     to: g.to,
     step: g.step,
     t: g.t,
-    in: read(v(0)),
-    out: read(v(1)),
+    in: v(0),
+    out: v(1),
     errors: add(ie, oe),
     discards: add(id, od),
     inErrors: ie,
     outErrors: oe,
     inDiscards: id,
     outDiscards: od,
+    off: noLink(v(6), [v(0), v(1)]),
     up: v(6).map((x) => (x === null ? null : x === 1)),
     speed: speeds[speeds.length - 1] ?? null,
   };

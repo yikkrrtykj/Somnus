@@ -6,11 +6,12 @@ import { Chart } from "../Chart";
 import { fmtBps, fmtMs, fmtPct } from "../format";
 import { Maximize } from "lucide-react";
 import { stateText } from "../ui";
+import { course } from "@/live/infra";
 import type { State } from "@/live/state";
 import { findLayout, rowsFor as rowsForLayout, teamName, withTeamSize } from "@/live/layouts";
-import { domainView, useLive, useNow, type DataStatus } from "@/live/live";
-import { ONLINE_STATUSES, countHealth, sameSlots, seatHealth, statusOf, useEventTrend, useStage, useTrend, type EventTrendSeries, type ProjectionSeat, type SeatHealth, type TournamentProjection, type TrendSeat } from "@/live/tournament";
-import { LATENCY_BAD_MS, LATENCY_WARN_MS, PLAYER_TREND_MAX_MS, grid, meanOf, trendStep } from "@/live/trendAxis";
+import { domainView, useLive, useNow, useNowFrom, type DataStatus } from "@/live/live";
+import { ONLINE_STATUSES, behind, countHealth, inStep, sameSlots, seatHealth, statusOf, useEventTrend, useStage, useTrend, type EventTrendSeries, type ProjectionSeat, type SeatHealth, type TournamentProjection, type TrendSeat } from "@/live/tournament";
+import { LATENCY_BAD_MS, LATENCY_WARN_MS, PLAYER_TREND_MAX_MS, grid, meanOf, trendStep, upToNewest, type Point } from "@/live/trendAxis";
 
 // V2.0-D tournament screen on real data. D-R01: the stage (layout + team
 // order) comes from one source, the big screen projection of the applied
@@ -359,6 +360,8 @@ export interface EventWANLine {
   state: "ok" | "stale" | "unknown";
   rx_bps: number | null;
   tx_bps: number | null;
+  // When both were read.
+  sample_at?: string | null;
   rx_trend: { t: string; bps: number | null }[];
   tx_trend: { t: string; bps: number | null }[];
   // VB-03: the line's ISP gateway probe (up, degraded, down, stale,
@@ -369,18 +372,24 @@ export interface EventWANLine {
   probe_rtt_ms?: number | null;
   probe_rtt_mean_ms?: number | null;
   probe_loss?: number | null;
+  // The probes probe_rtt_ms ends with.
+  probe_newest?: Point[];
   // Fractions of the trusted capacity; null when it is unknown.
   rx_utilization?: number | null;
   tx_utilization?: number | null;
 }
 
-// RC.4 E4: a game server (configured name only, never its address).
+// RC.4 E4: a game server (configured name only, never its address). The
+// target chosen on the Ping page is the last one, without a name when it was
+// given an address only.
 export interface EventServer {
   name: string;
   state: "up" | "degraded" | "down" | "stale" | "unknown";
   rtt_ms: number | null;
   rtt_mean_ms: number | null;
   loss: number | null;
+  // The probes rtt_ms ends with.
+  newest?: Point[];
 }
 
 export interface EventWAN {
@@ -400,7 +409,8 @@ export interface EventWAN {
 
 const probeState: Record<string, State> = { up: "normal", degraded: "degraded", down: "critical", stale: "stale" as State, unknown: "unknown", none: "unknown" };
 
-// A probe's 15-minute Ping history on its own time grid.
+// A probe's 15-minute Ping history on its own time grid. It is read now and
+// then; the newest probes come with the number, so both move together.
 interface ProbeSeries {
   t: number[];
   v: (number | null)[];
@@ -409,11 +419,12 @@ interface ProbeSeries {
   status: EventTrendSeries["status"] | "none";
 }
 
-function probeSeries(all: EventTrendSeries[] | undefined, slot: number, stepSeconds: number | undefined, end: number, start: number): ProbeSeries {
+function probeSeries(all: EventTrendSeries[] | undefined, slot: number, newest: Point[] | undefined, stepSeconds: number | undefined, end: number, start: number): ProbeSeries {
   const s = all?.find((x) => x.slot === slot);
   if (!s) return { t: [], v: [], loss: [], missing: [], status: "none" };
-  const step = trendStep(stepSeconds, [s.points.map((p) => p[0])]);
-  const g = grid([{ key: "p", status: s.status, points: s.points }], step, end, Math.max(60, end - start || TREND_WINDOW_S));
+  const points = upToNewest(s.points, newest);
+  const step = trendStep(stepSeconds, [points.map((p) => p[0])]);
+  const g = grid([{ key: "p", status: s.status, points }], step, newest?.at(-1)?.[0] ?? end, Math.max(60, end - start || TREND_WINDOW_S));
   const a = g.at.get("p");
   return { t: g.t, v: a?.v ?? [], loss: a?.loss ?? [], missing: a?.missing ?? [], status: s.status };
 }
@@ -433,9 +444,7 @@ function utilFmt(u: number | null | undefined): string {
 function IspCard({ line, index, ping, chartH }: { line: EventWANLine; index: number; ping: ProbeSeries; chartH: number }) {
   const { t } = useTranslation();
   const [ref, size] = useSize<HTMLDivElement>();
-  const rx = line.rx_trend;
-  const tx = new Map(line.tx_trend.map((p) => [p.t, p.bps]));
-  const times = rx.map((p) => Math.floor(Date.parse(p.t) / 1000));
+  const traffic = course({ bps: line.rx_bps, sample_at: line.sample_at, points: line.rx_trend }, { bps: line.tx_bps, sample_at: line.sample_at, points: line.tx_trend });
   const probe = line.probe ?? "none";
   const fault = probe === "down" ? "critical" : probe === "degraded" ? "degraded" : null;
   const side = size.w >= 360;
@@ -483,7 +492,7 @@ function IspCard({ line, index, ping, chartH }: { line: EventWANLine; index: num
         ) : null}
       </div>
       <div className={cn("grid gap-1", side && line.has_probe ? "grid-cols-2" : "grid-cols-1")}>
-        <Chart t={times} unit="bps" compact height={h} series={[{ label: t("proto.infra.rx"), color: DOWN, values: rx.map((p) => p.bps) }, { label: t("proto.infra.tx"), color: UP, values: rx.map((p) => tx.get(p.t) ?? null) }]} />
+        <Chart testId={`screen-wan-${index}-traffic-chart`} t={traffic.t} unit="bps" compact height={h} series={[{ label: t("proto.infra.rx"), color: DOWN, values: traffic.values[0] ?? [] }, { label: t("proto.infra.tx"), color: UP, values: traffic.values[1] ?? [] }]} />
         {line.has_probe ? <Chart testId={`screen-wan-${index}-ping-chart`} t={ping.t} unit="ms" compact height={h} lossAt={ping.loss} missingAt={ping.missing} series={[{ label: t("proto.screen.gwPing"), color: SERIES[2], values: ping.v }]} /> : null}
       </div>
     </div>
@@ -492,7 +501,9 @@ function IspCard({ line, index, ping, chartH }: { line: EventWANLine; index: num
 
 // RC.4 E3/E4: the game servers, in configuration order: name, Ping now,
 // mean, loss and the 15-minute history. A server that stays down stays
-// red (no player grace). No primary / backup roles.
+// red (no player grace). No primary / backup roles. The figures of all rows
+// stand in the same columns, so their widths are given and not those of the
+// text.
 function ServerList({ servers, trend, step, end, start, rowH }: { servers: EventServer[]; trend?: EventTrendSeries[]; step?: number; end: number; start: number; rowH: number }) {
   const { t } = useTranslation();
   const cols = servers.length > 5 ? 2 : 1;
@@ -501,25 +512,27 @@ function ServerList({ servers, trend, step, end, start, rowH }: { servers: Event
       <div className="grid gap-x-3" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
         {servers.map((s, i) => {
           const st = probeState[s.state] ?? "unknown";
-          const p = probeSeries(trend, i, step, end, start);
+          const p = probeSeries(trend, i, s.newest, step, end, start);
           const down = s.state === "down";
           return (
             <div
               key={`${i}-${s.name}`}
-              className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto_auto_minmax(4rem,40%)] items-center gap-x-2 rounded px-1 tabular-nums", down ? "bg-state-critical/15" : s.state === "degraded" ? "bg-state-degraded/10" : "")}
+              className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)_4.6em_4.6em_3.2em_minmax(4rem,40%)] items-center gap-x-2 rounded px-1 tabular-nums", down ? "bg-state-critical/15" : s.state === "degraded" ? "bg-state-degraded/10" : "")}
               data-testid={`screen-server-${i}`}
               data-state={s.state}
             >
               <span className="truncate text-slate-200" title={s.name}>
                 {s.name}
               </span>
-              <span className={cn("text-right font-semibold", stateText[st])} data-testid={`screen-server-${i}-rtt`}>
+              <span className={cn("whitespace-nowrap text-right font-semibold", down && "col-span-2", stateText[st])} data-testid={`screen-server-${i}-rtt`}>
                 {down ? t("proto.screen.state.unreachable") : fmtMs(s.rtt_ms)}
               </span>
-              <span className="text-right text-slate-400" title={t("proto.screen.avgTitle")}>
-                {fmtMs(s.rtt_mean_ms)}
-              </span>
-              <span className={cn("w-[3.2em] text-right", s.loss && s.state === "degraded" ? "text-state-degraded" : "text-slate-400")} data-testid={`screen-server-${i}-loss`}>
+              {down ? null : (
+                <span className="whitespace-nowrap text-right text-slate-400" title={t("proto.screen.avgTitle")} data-testid={`screen-server-${i}-mean`}>
+                  {fmtMs(s.rtt_mean_ms)}
+                </span>
+              )}
+              <span className={cn("text-right", s.loss && s.state === "degraded" ? "text-state-degraded" : "text-slate-400")} data-testid={`screen-server-${i}-loss`}>
                 {lossFmt(s.loss)}
               </span>
               <Chart testId={`screen-server-${i}-chart`} t={p.t} unit="ms" compact height={rowH} lossAt={p.loss} missingAt={p.missing} series={[{ label: s.name, color: INK.quiet, values: p.v }]} />
@@ -573,7 +586,6 @@ const sourceTone: Record<ScreenSource, string> = {
 };
 
 // The seats show the last minute; what was before is one click away.
-const TREND = "1m";
 const TREND_WINDOW_S = 60;
 
 export interface PreviewStage {
@@ -593,7 +605,6 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
   const now = useNow();
   const stage = useStage(preview ? undefined : ws);
   const live = useLive(preview ? undefined : ws);
-  const trend = useTrend(preview ? undefined : ws, TREND);
   const evTrend = useEventTrend(preview ? undefined : ws);
   const narrow = useNarrow(PHONE);
 
@@ -603,9 +614,15 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
   const layout = useMemo(() => (base ? withTeamSize(base, sizeWanted) : null), [base, sizeWanted]);
   const rows = layout ? rowsForLayout(layout, preview ? preview.groups : stage.data?.stage_groups) : [];
   const names = (preview ? preview.teamNames : stage.data?.team_names) ?? {};
-  const tour = domainView<TournamentProjection>(live, "tournament", now);
+  const pushed = domainView<TournamentProjection>(live, "tournament", now);
+  const trend = useTrend(preview ? undefined : ws, pushed.body, live.connected);
+  // Without the server the numbers and the curves stop together and are both
+  // marked the moment they run out.
+  const seatsNow = useNowFrom(now, inStep(pushed, trend.data, now).validUntil);
+  const tour = inStep(domainView<TournamentProjection>(live, "tournament", seatsNow), trend.data, seatsNow);
   const players = wall ? undefined : domainView<{ teams?: { team: number; seats: { seat: number; status: string; entries: { address?: string; status: string }[] }[] }[] }>(live, "players", now);
-  const eventWAN = domainView<EventWAN>(live, "event_wan", now);
+  const wanNow = useNowFrom(now, live.snap?.domains.event_wan?.valid_until);
+  const eventWAN = domainView<EventWAN>(live, "event_wan", wanNow);
   const eventName = stage.data?.workspace_name ?? "";
 
   const data = useMemo(() => {
@@ -666,7 +683,7 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
     ? undefined
     : trendStatus === "error" || trendStatus === "unavailable" || tour.body?.source === "error"
       ? t("proto.screen.trendIssue.source")
-      : (trend.data as { expired?: boolean } | undefined)?.expired
+      : trend.data?.expired || tour.status === "stale" || behind(tour.body, trend.data)
         ? t("proto.screen.trendIssue.stale")
         : undefined;
   const vp = useViewport();
@@ -679,8 +696,10 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
   const countKnown = !preview && tour.status === "valid" && tour.body?.source !== "error";
   const onlineSeats = all.filter(isOnline);
   const eventAvg = meanOf(onlineSeats.map((d) => d.rtt));
-  const lines = !preview ? (eventWAN.body?.lines ?? []) : [];
-  const servers = !preview ? (eventWAN.body?.servers ?? []) : [];
+  // So are those of the lines and servers.
+  const wanStale = eventWAN.status === "stale";
+  const lines = (!preview ? (eventWAN.body?.lines ?? []) : []).map((l) => (wanStale && l.state === "ok" ? { ...l, state: "stale" as const } : l));
+  const servers = (!preview ? (eventWAN.body?.servers ?? []) : []).map((s) => ({ ...s, name: s.name || t("proto.screen.chosenPing"), ...(wanStale ? { state: "stale" as const } : {}) }));
   // R03: a trend is drawn only for the probes the slots show now; after
   // servers or lines were added, removed, reordered or re-addressed an
   // older (or late) trend response is dropped, never drawn on another slot.
@@ -779,20 +798,22 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
           <div className="flex flex-col gap-1 tabular-nums">
             <div className="flex flex-1 flex-col justify-center border-t border-bg-3 px-3 py-1" data-testid="screen-online" data-online={countKnown ? onlineSeats.length : undefined} data-total={total}>
               <span className="text-slate-400">{t("proto.screen.online")}</span>
-              <span className="whitespace-nowrap text-[2.2em] font-semibold leading-tight text-slate-50" data-testid="screen-online-count">
+              {/* Both figures keep their room whatever they read: a wider one
+                  would push the lines and servers and draw their curves anew. */}
+              <span className="whitespace-nowrap text-[2.2em] font-semibold leading-tight text-slate-50" style={{ minWidth: `${2 * String(total).length + 2}ch` }} data-testid="screen-online-count">
                 {countKnown ? onlineSeats.length : "—"}
                 <span className="text-slate-500"> / {total}</span>
               </span>
             </div>
             <div className="flex items-baseline justify-between gap-2 whitespace-nowrap border-t border-bg-3 px-3 py-0.5" data-testid="screen-avg">
               <span className="text-slate-400">{t("proto.screen.eventAvg")}</span>
-              <span className="text-[1.15em] font-semibold text-slate-100">{countKnown ? fmtMs(eventAvg) : "—"}</span>
+              <span className="min-w-[4.6em] text-right text-[1.15em] font-semibold text-slate-100" data-testid="screen-avg-value">{countKnown ? fmtMs(eventAvg) : "—"}</span>
             </div>
           </div>
           {lines.length ? (
             <div className="grid min-w-0 gap-1" style={{ gridTemplateColumns: `repeat(${narrow ? 1 : lines.length}, minmax(0, 1fr))` }} data-testid="screen-traffic" data-status={eventWAN.status} aria-label={t("proto.screen.traffic")}>
               {lines.map((l, i) => (
-                <IspCard key={`${i}-${l.name}`} line={l} index={i} chartH={bandChartH} ping={probeSeries(evData?.lines, i, evData?.step_seconds, evEnd, evStart)} />
+                <IspCard key={`${i}-${l.name}`} line={l} index={i} chartH={bandChartH} ping={probeSeries(evData?.lines, i, l.probe_newest, evData?.step_seconds, evEnd, evStart)} />
               ))}
             </div>
           ) : null}

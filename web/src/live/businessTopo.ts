@@ -25,6 +25,7 @@ export type BizSource = "discovered" | "configured";
 export interface BizNode {
   id: string;
   name: string;
+  full?: string; // the name of the device where a shorter one is drawn (topoNames)
   kind: BizKind;
   source: BizSource;
   status: string; // up, down, degraded, unknown (the caller's state words)

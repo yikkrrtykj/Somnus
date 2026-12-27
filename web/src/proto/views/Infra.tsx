@@ -5,7 +5,7 @@ import { useEnum } from "../enum";
 import { ErrorText } from "@/components/ErrorText";
 import { ArrowDownLeft, ArrowUpRight, Wifi } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { DEVICE_GROUPS, align, dash, ifState, neverAnswered, okValue, pingState, reachState, resState, verdictState, type BCResult, type DeviceResources, type Gateway, type InfraView as InfraBody, type PingResult, type PingView, type WanLine } from "@/live/infra";
+import { DEVICE_GROUPS, byTraffic, course, dash, ifState, neverAnswered, okValue, pingState, reachState, resState, verdictState, type BCResult, type DeviceResources, type Gateway, type InfraView as InfraBody, type PingResult, type PingView, type WanLine } from "@/live/infra";
 import { domainView, useLive, useNow } from "@/live/live";
 import type { State } from "@/live/state";
 import { Chart } from "../Chart";
@@ -41,7 +41,7 @@ function WanPanel({ line, gateway }: { line: WanLine; gateway?: Gateway }) {
   const { t } = useTranslation();
   const en = useEnum();
   const time = useTime();
-  const chart = align([line.in.points, line.out.points]);
+  const chart = course(line.in, line.out);
   const rx = line.in.validity === "valid" ? line.in.bps : null;
   const tx = line.out.validity === "valid" ? line.out.bps : null;
   const cap = line.capacity.down_bps;
@@ -54,6 +54,7 @@ function WanPanel({ line, gateway }: { line: WanLine; gateway?: Gateway }) {
   // on the line itself (whatever its traffic counters say).
   const probe = line.probe ?? "none";
   const probeState: State | null = probe === "none" ? null : pingState(probe);
+  const silent = byTraffic(line, gateway);
   const cardState: State = probeState === "critical" ? "critical" : failed ? "unknown" : probeState === "degraded" && utilState === "normal" ? "degraded" : utilState;
   return (
     <Panel
@@ -63,9 +64,9 @@ function WanPanel({ line, gateway }: { line: WanLine; gateway?: Gateway }) {
         <span className="inline-flex flex-wrap items-center gap-2">
           {line.name}
           {probeState ? (
-            <span className={cn("inline-flex items-center gap-1 text-xs font-normal", stateText[probeState])} data-testid={`wan-${line.id}-probe`} data-probe={probe}>
-              {t(line.port === "down" ? "proto.infra.linePort" : "proto.infra.lineProbe")}
-              <StatePill state={probeState} device />
+            <span className={cn("inline-flex items-center gap-1 text-xs font-normal", stateText[silent ? "normal" : probeState])} data-testid={`wan-${line.id}-probe`} data-probe={probe}>
+              {silent ? null : t(line.port === "down" ? "proto.infra.linePort" : "proto.infra.lineProbe")}
+              <StatePill state={silent ? "normal" : probeState} text={silent ? t("proto.infra.byTraffic") : undefined} device />
             </span>
           ) : null}
         </span>
@@ -270,7 +271,7 @@ function BCList({ r, testId, kind }: { r: BCResult; testId: string; kind: "tunne
       {(r.items ?? []).map((it) => {
         const st = ifState(it.interface_status);
         const valid = it.traffic_validity === "valid";
-        const chart = kind === "vlan" ? align([it.rx.points, it.tx.points]) : null;
+        const chart = kind === "vlan" ? course(it.rx, it.tx) : null;
         return (
           <li key={it.id} className="min-w-0 rounded bg-bg-2 px-2 py-1 text-xs" data-testid={`${kind}-${it.id}`} data-state={st}>
             <div className="flex flex-wrap items-center justify-between gap-x-2">

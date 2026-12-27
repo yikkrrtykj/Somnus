@@ -36,10 +36,6 @@ const maxTrendSeats = 128
 // Workspace (players are probed every 2 s; each screen refreshes on its own).
 const trendTTL = 10 * time.Second
 
-// trendMinuteTTL: the last minute moves on with every probe (2 s), and however
-// many screens are open, one read a second serves them all.
-const trendMinuteTTL = time.Second
-
 // trendFailTTL is how long a trend with unavailable seats or probes is
 // shared: a history source that recovers shows on every screen within a
 // couple of seconds, while a source that stays down is not hit by every
@@ -66,6 +62,10 @@ type trendBody struct {
 	Unavailable   int         `json:"unavailable"`
 	ComputedAt    string      `json:"computed_at"`
 	ComputeMillis float64     `json:"compute_ms"`
+	// Projection is the seats' readings of players_version, the last minute's
+	// companion: each curve ends with the probe its reading is from, so a
+	// screen that draws both moves them in one step.
+	Projection json.RawMessage `json:"projection,omitempty"`
 }
 
 type trendEntry struct {
@@ -155,25 +155,40 @@ func (c *trendCache) put(key string, now time.Time, body json.RawMessage, ttl ti
 }
 
 // seatTargets returns each placed seat with the ping key of its deciding
-// entry ("" when the seat has none).
-func seatTargets(p *players.Published) ([]trendSeat, []string) {
-	var seats []trendSeat
-	var keys []string
+// entry ("" when the seat has none) and the probe its reading is from.
+func seatTargets(p *players.Published) (seats []trendSeat, keys []string, until []time.Time) {
 	for _, t := range p.Teams {
 		for _, s := range t.Seats {
 			ts := trendSeat{Team: t.Team, Seat: s.Seat, Status: "no_target", Points: [][3]*float64{}}
 			key := ""
+			var at time.Time
 			for _, e := range s.Entries {
 				if e.Status == s.Status && e.PingKey != "" {
 					key = e.PingKey
+					if e.SampleAt != nil {
+						at, _ = timefmt.Parse(*e.SampleAt)
+					}
 					break
 				}
 			}
 			seats = append(seats, ts)
 			keys = append(keys, key)
+			until = append(until, at)
 		}
 	}
-	return seats, keys
+	return seats, keys, until
+}
+
+// upTo leaves out the points after at (zero: none are).
+func upTo(pts [][3]*float64, at time.Time) [][3]*float64 {
+	if at.IsZero() {
+		return pts
+	}
+	end := float64(at.UnixMilli())/1000 + 0.0005
+	for len(pts) > 0 && *pts[len(pts)-1][0] > end {
+		pts = pts[:len(pts)-1]
+	}
+	return pts
 }
 
 func f64(v float64) *float64 { return &v }
@@ -283,10 +298,7 @@ func (s *Server) tournamentTrend(w http.ResponseWriter, r *http.Request, rc *req
 		return apperr.New(apperr.CodeUnavailable, "ping history is not enabled")
 	}
 	now := s.now()
-	ckey := rc.ws + "|" + rg
-	if rg != "1m" { // the last minute is read again before a new version matters
-		ckey += "|" + strconv.FormatInt(p.Version, 10)
-	}
+	ckey := rc.ws + "|" + rg + "|" + strconv.FormatInt(p.Version, 10)
 	body, err := s.trend.share(r.Context(), ckey, now, func(ctx context.Context) (json.RawMessage, time.Duration, error) {
 		return s.computeTrend(ctx, rc.ws, rg, span, p, now)
 	})
@@ -300,12 +312,21 @@ func (s *Server) tournamentTrend(w http.ResponseWriter, r *http.Request, rc *req
 // computeTrend reads the seat trends of p and how long they are shared.
 func (s *Server) computeTrend(ctx context.Context, ws, rg string, span time.Duration, p *players.Published, now time.Time) (json.RawMessage, time.Duration, error) {
 	started := time.Now()
-	seats, keys := seatTargets(p)
+	seats, keys, until := seatTargets(p)
 	if len(seats) > maxTrendSeats {
 		return nil, 0, apperr.New(apperr.CodeBadRequest, "too many seats for one trend")
 	}
 	end := now.Truncate(time.Second)
-	out := trendBody{Start: timefmt.Format(end.Add(-span)), End: timefmt.Format(end), Range: rg, PlayersVer: p.Version, Seats: seats}
+	out := trendBody{Range: rg, PlayersVer: p.Version, Seats: seats}
+	paired := rg == "1m"
+	if paired {
+		// The minute up to the readings, not up to whenever a screen asks.
+		if at, err := timefmt.Parse(p.ComputedAt); err == nil && at.Before(now) {
+			end = at
+		}
+		out.Projection = p.ScreenBody()
+	}
+	out.Start, out.End = timefmt.Format(end.Add(-span)), timefmt.Format(end)
 	v, vOK := s.deps.Ping.Get(ws)
 	cfg, _ := s.deps.Ping.Config(ws)
 	interval := func(job string) time.Duration { return infra.JobInterval(job, cfg.Intervals) }
@@ -326,6 +347,9 @@ func (s *Server) computeTrend(ctx context.Context, ws, rg string, span time.Dura
 			pts, status := seriesPoints(hs, modes, &out.StepSeconds)
 			for _, i := range idx[hs.Key] {
 				out.Seats[i].Status, out.Seats[i].Points = status, pts
+				if paired {
+					out.Seats[i].Points = upTo(pts, until[i])
+				}
 			}
 		}
 	}
@@ -364,11 +388,8 @@ func (s *Server) computeTrend(ctx context.Context, ws, rg string, span time.Dura
 	out.ComputedAt = timefmt.Format(now)
 	out.ComputeMillis = float64(time.Since(started).Microseconds()) / 1000
 	ttl := trendTTL
-	switch {
-	case out.Unavailable > 0:
+	if out.Unavailable > 0 {
 		ttl = trendFailTTL
-	case rg == "1m":
-		ttl = trendMinuteTTL
 	}
 	body, err := json.Marshal(out)
 	return body, ttl, err

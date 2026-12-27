@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ask } from "@/components/Ask";
 import { ErrorText } from "@/components/ErrorText";
 import { api, ApiError, loadJSON, requestKey, storeJSON, type Workspace } from "@/lib/api";
+import { serverNow } from "@/lib/clock";
 import { roleFor, useSession } from "@/lib/session";
 import { leaveQuestion } from "@/lib/questions";
 import { cn } from "@/lib/utils";
@@ -236,7 +237,7 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
     ...refused,
   ];
   if (form) form.bad = new Map([...(tried ? list.map((p): [string, string] => [p.id, w(`bad.${p.text}`, p.params)]) : []), ...refused.flatMap((f): [string, string][] => (f.id ? [[f.id, t("config.fillAgain")]] : []))]);
-  const pings = domainView<PingView>(live, "ping", Date.now()).body?.targets ?? [];
+  const pings = domainView<PingView>(live, "ping", serverNow()).body?.targets ?? [];
   const nameOf = (address: string) => pings.find((x) => x.address === address && x.name !== address)?.name ?? "";
 
   const applying = (p: PendingApply, name = eventName(edit?.body)) => {

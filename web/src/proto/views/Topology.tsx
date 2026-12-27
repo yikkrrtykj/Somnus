@@ -5,12 +5,13 @@ import { Crosshair, Maximize2, Minus, Plus, X } from "lucide-react";
 import { ACCENT, DOWN, INK, TOPO, UP } from "@/lib/palette";
 import { cn } from "@/lib/utils";
 import { windowOf, useHistory } from "@/live/history";
-import { align, dash, insideAddress, lineInterface, lineReach, neverAnswered, okValue, pingState, type InfraSnapshot, type InfraView, type PingView } from "@/live/infra";
+import { byTraffic, course, dash, insideAddress, lineInterface, lineReach, neverAnswered, okValue, pingState, type InfraSnapshot, type InfraView, type PingView } from "@/live/infra";
 import { businessGraph, staleLink, withoutCable, type BizEdge, type BizGraph, type SwitchPort } from "@/live/businessTopo";
 import { domainView, useLive, useNow } from "@/live/live";
 import { statusOf } from "@/live/tournament";
 import { FAN_STEP, NODE_H, NODE_W, portLabelOffsets, portLines } from "@/live/topoLayout";
 import { portSpeed, slowPort } from "@/live/portGrid";
+import { findNode, pingAddresses, shortNames } from "@/live/topoNames";
 import { wiring, type NameSide, type Side, type Wire } from "@/live/topoWires";
 import { deviceHref, portHref, shortPort } from "@/live/ports";
 import { apID, distinctAPs, useAccessPoints, type AccessPoint } from "@/live/wireless";
@@ -79,6 +80,7 @@ function PortTraffic({ ws, device, port }: { ws?: string; device: string; port: 
           range={[h.from, h.to]}
           unit="bps"
           height={130}
+          offAt={h.off}
           series={[
             { label: t("proto.infra.rx"), color: DOWN, values: h.in },
             { label: t("proto.infra.tx"), color: UP, values: h.out },
@@ -98,6 +100,8 @@ function PortInspector({ ws, device, p }: { ws?: string; device: string; p: Insp
   const l = p.live;
   const util = l && (l.in_utilization !== null || l.out_utilization !== null) ? Math.max(l.in_utilization ?? 0, l.out_utilization ?? 0) * 100 : null;
   const look = portLook(p);
+  // Without a link there is nothing to read; the state says so.
+  const idle = look === "down" || look === "off";
   const errors = perSecond(l?.in_errors_per_s, l?.out_errors_per_s);
   const discards = perSecond(l?.in_discards_per_s, l?.out_discards_per_s);
   const rate = (v: number | null) => (v === null ? "—" : t("proto.topo.perSecond", { n: v > 0 && v < 0.1 ? "<0.1" : +v.toFixed(1) }));
@@ -108,11 +112,11 @@ function PortInspector({ ws, device, p }: { ws?: string; device: string; p: Insp
       <Row k={t("proto.topo.port")} v={p.name} />
       <Row k={t("proto.topo.status")} v={t(`proto.topo.look.${look}`)} testId="inspector-port-status" />
       <Row k={t("proto.topo.speedLabel")} v={`${speed(portSpeed(p)) || "—"}${slowPort(p) ? ` · ${t("proto.topo.slow")}` : ""}`} testId="inspector-port-speed" />
-      <Row k={t("proto.infra.rx")} v={fmtBps(l?.in_bps)} testId="inspector-port-rx" />
-      <Row k={t("proto.infra.tx")} v={fmtBps(l?.out_bps)} />
-      <Row k={t("proto.infra.utilization")} v={fmtPct(util, 1)} />
-      <Row k={t("proto.topo.errors")} v={rate(errors)} testId="inspector-port-errors" />
-      <Row k={t("proto.topo.discards")} v={rate(discards)} />
+      <Row k={t("proto.infra.rx")} v={fmtBps(idle ? null : l?.in_bps)} testId="inspector-port-rx" />
+      <Row k={t("proto.infra.tx")} v={fmtBps(idle ? null : l?.out_bps)} />
+      <Row k={t("proto.infra.utilization")} v={fmtPct(idle ? null : util, 1)} />
+      <Row k={t("proto.topo.errors")} v={rate(idle ? null : errors)} testId="inspector-port-errors" />
+      <Row k={t("proto.topo.discards")} v={rate(idle ? null : discards)} />
       <Row k={t("proto.topo.sampleAt")} v={[at(l?.sampled_at ?? p.operational.sampled_at, i18n.language), why].filter((x) => x && x !== "—").join(" · ") || "—"} testId="inspector-port-sample" />
       {(p.bindings ?? []).map((b) => (
         <Row key={b.service_id} k={b.kind} v={`${b.service} · ${en("role", b.role)}`} />
@@ -204,7 +208,7 @@ export function ItemInspector({ ws, id, s, ping }: { ws?: string; id: string; s:
   if (!line && !gw) return <p className="text-sm text-slate-400">{t("proto.topo.itemGone")}</p>;
   const key = gw ? ping?.targets?.find((p) => p.address === gw.address)?.key : undefined;
   const silent = neverAnswered(gw);
-  const traffic = line ? align([line.in.points, line.out.points]) : null;
+  const traffic = line ? course(line.in, line.out) : null;
   const rate = (d: { bps: number | null; validity: string }) => fmtBps(d.validity === "valid" ? d.bps : null);
   return (
     <div data-testid="inspector-item">
@@ -215,7 +219,7 @@ export function ItemInspector({ ws, id, s, ping }: { ws?: string; id: string; s:
           testId="inspector-item-rtt"
         />
         {gw && !silent ? <Row k={t("proto.ping.loss")} v={fmtPct(gw.loss === null ? null : gw.loss * 100, 1)} testId="inspector-item-loss" /> : null}
-        <Row k={t("proto.topo.status")} v={<StatePill state={pingState(line ? lineReach(line) : gw?.state)} device />} testId="inspector-item-state" />
+        <Row k={t("proto.topo.status")} v={<StatePill state={pingState(line ? lineReach(line) : gw?.state)} text={line && byTraffic(line, gw) ? t("proto.infra.byTraffic") : undefined} device />} testId="inspector-item-state" />
         {gw ? <Row k={t(line ? "proto.infra.gateway" : "proto.topo.address")} v={dash(gw.address)} /> : null}
         {line ? (
           <>
@@ -328,6 +332,9 @@ export function TopologyView({ ws }: { ws?: string }) {
   // The side each switch was drawn on, and the part of the picture the viewer
   // chose to see: both stay when a switch is added.
   const kept = useRef<{ key: string; sides: Map<string, Side>; chosen?: boolean; zoom?: number; pan?: { x: number; y: number } }>({ key: "", sides: new Map() });
+  // The last address of each device: it tells switches of one name apart, and
+  // the picture is not drawn anew when a Ping is missing for a moment.
+  const addresses = useRef(new Map<string, string>());
   const [width, setWidth] = useState(readWidth);
   const [query, setQuery] = useState("");
   const nodeId = params.get("node");
@@ -357,7 +364,7 @@ export function TopologyView({ ws }: { ws?: string }) {
         ? [{ id: "vip", name: t("proto.topo.firewall"), status: ha.vip_reachability.state, at: learned.firewalls.get("") }]
         : [];
   }, [infra, learned, t]);
-  const biz: BizGraph = useMemo(
+  const graph: BizGraph = useMemo(
     () =>
       businessGraph(devices, edges, {
         isps: (infra?.wan.lines ?? []).map((l) => ({ id: l.id, name: l.name, status: lineReach(l), port: lineInterface(l, infra?.discovery) })),
@@ -370,6 +377,11 @@ export function TopologyView({ ws }: { ws?: string }) {
       }),
     [devices, edges, infra, learned, firewalls, aps],
   );
+  const biz = useMemo(() => {
+    for (const [id, a] of pingAddresses(pingBody?.targets)) addresses.current.set(id, a);
+    const switches = new Set(devices.filter((d) => d.kind === "switch").map((d) => d.id));
+    return shortNames(graph, (id) => switches.has(id), (id) => addresses.current.get(id));
+  }, [graph, devices, pingBody]);
   // Rebuild the graph only when its structure changes; status changes
   // recolour in place (no layout jump on every publication).
   const structure = useMemo(
@@ -628,7 +640,8 @@ export function TopologyView({ ws }: { ws?: string }) {
     if (!c || !q) return;
     // What is on the picture first; the name of a firewall pair's shared
     // address leads to the pair.
-    const box = c.nodes().filter((x) => !x.data("layer") && [x.data("label"), x.id()].some((s) => String(s ?? "").toLowerCase().includes(q)))[0];
+    const found = findNode(biz.nodes, q, addresses.current);
+    const box = found ? c.getElementById(found.id) : undefined;
     const n = box ? undefined : nodes.find((x) => x.name.toLowerCase().includes(q) || x.id.toLowerCase().includes(q));
     const at = box ?? (n ? c.nodes().filter((x) => x.data("device") === n.id)[0] : undefined);
     if (!at) return;

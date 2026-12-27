@@ -81,12 +81,12 @@ export function grid(seats: GridSeries[], step: number, end: number, windowS: nu
     const v: (number | null)[] = new Array(n).fill(null);
     const loss: number[] = new Array(n).fill(0);
     const seen: boolean[] = new Array(n).fill(false);
-    // From the moment this target is probed at: a probe a little early or
-    // late stays in its own step.
+    // Counted back from the newest probe, which stands in the last step while
+    // no other one is due: a probe a little early or late stays in its own.
     const newest = s.points.at(-1)?.[0] ?? start;
-    const at0 = start + ((((newest - start) % step) + step) % step);
+    const last = n - 1 - Math.max(0, Math.floor((end - newest) / step));
     for (const [ts, rtt, l] of s.points) {
-      const i = Math.round((ts - at0) / step);
+      const i = last - Math.round((newest - ts) / step);
       if (i < 0 || i >= n) continue;
       const kind = sampleKind(rtt, l);
       if (kind === "missing") continue;
@@ -99,9 +99,21 @@ export function grid(seats: GridSeries[], step: number, end: number, windowS: nu
     // after its last one the history is not written yet (the series' own
     // state says when it stopped: stale, offline, source failure).
     const first = seen.indexOf(true);
-    const last = seen.lastIndexOf(true);
-    const missing = seen.map((x, i) => s.status === "ok" && first >= 0 && i >= first && i <= last && !x);
+    const until = seen.lastIndexOf(true);
+    const missing = seen.map((x, i) => s.status === "ok" && first >= 0 && i >= first && i <= until && !x);
     at.set(s.key, { v, loss, missing });
   }
   return { t, at };
+}
+
+export type Point = readonly [number, number | null, number | null];
+
+// upToNewest continues a history that was read some time ago with the newest
+// probes, those the number beside the curve is from, and ends it with them.
+export function upToNewest(points: readonly Point[], newest: readonly Point[] | undefined): readonly Point[] {
+  const end = newest?.at(-1)?.[0];
+  if (!newest || end === undefined) return points;
+  const own = points.filter((p) => p[0] <= end + 0.0005);
+  const read = own.at(-1)?.[0] ?? -Infinity;
+  return [...own, ...newest.filter((p) => p[0] > read + 0.0005)];
 }

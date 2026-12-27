@@ -17,7 +17,8 @@ import (
 
 // RC.4 E1/E4: the Ping history of the event screen's ISP gateway probes and
 // game servers. Like the seat trend it is a projection read (the event
-// view, its fullscreen and the big screen): series are keyed by screen slot
+// view, its fullscreen and the big screen), with the target chosen on the Ping
+// page after the servers: series are keyed by screen slot
 // (line / server order of the event_wan projection) and carry points only,
 // never a key, address or target name.
 
@@ -142,13 +143,20 @@ func (s *Server) eventTrend(w http.ResponseWriter, r *http.Request, rc *requestC
 	}
 	snap := iv.Snapshot
 	now := s.now()
-	ckey := "event|" + rc.ws + "|" + rg + "|" + strconv.FormatInt(snap.Sequence, 10)
+	var chosen *infra.EventPing
+	if s.deps.Ping != nil {
+		if v, ok := s.deps.Ping.Get(rc.ws); ok {
+			chosen = v.EventPing(now)
+		}
+	}
+	slots := infra.EventProbeSlotsID(snap, chosen)
+	ckey := "event|" + rc.ws + "|" + rg + "|" + strconv.FormatInt(snap.Sequence, 10) + "|" + slots
 	if body, ok := s.trend.get(ckey, now); ok {
 		writeView(w, body, false)
 		return nil
 	}
 	started := time.Now()
-	lineKeys, serverKeys := infra.EventProbeKeys(snap)
+	lineKeys, serverKeys := infra.EventProbeKeys(snap, chosen)
 	if len(lineKeys)+len(serverKeys) > maxEventProbes {
 		return apperr.New(apperr.CodeBadRequest, "too many probes for one trend")
 	}
@@ -168,7 +176,7 @@ func (s *Server) eventTrend(w http.ResponseWriter, r *http.Request, rc *requestC
 		}
 		return out
 	}
-	out := eventTrendBody{Start: timefmt.Format(end.Add(-span)), End: timefmt.Format(end), Range: rg, InfraVer: snap.Sequence, ProbeSlotsID: infra.EventProbeSlotsID(snap),
+	out := eventTrendBody{Start: timefmt.Format(end.Add(-span)), End: timefmt.Format(end), Range: rg, InfraVer: snap.Sequence, ProbeSlotsID: slots,
 		StepSeconds: step, Lines: series(lineKeys), Servers: series(serverKeys)}
 	out.Mode = trendMode(modes)
 	out.ComputedAt = timefmt.Format(now)

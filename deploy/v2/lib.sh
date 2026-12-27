@@ -356,7 +356,7 @@ require_free_port() {
   port="$(listen_port "$addr")"
   # shellcheck disable=SC2016
   if timeout 2 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$host" "$port" 2>/dev/null; then
-    die "port ${port} is already in use (is V1 still running?). Stop that program, or choose another port with --listen 0.0.0.0:<port>"
+    die "port ${port} is already in use. Stop that program, or choose another port with --listen 0.0.0.0:<port>"
   fi
 }
 

@@ -1,5 +1,5 @@
 [Unit]
-Description=Monitor V2 Standalone SNMP Exporter (loopback)
+Description=Somnus SNMP Exporter (loopback)
 Documentation=file://@PREFIX@/current/docs/
 After=network-online.target
 Wants=network-online.target
