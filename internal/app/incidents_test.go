@@ -74,7 +74,7 @@ func TestFaultFromTheStore(t *testing.T) {
 	if err := json.Unmarshal(body.Report, &f); err != nil {
 		t.Fatal(err)
 	}
-	if f.Fault.Seconds != 80 || len(f.Gaps) != 1 || f.Gaps[0].Reason != incident.GapMonitor || len(f.Suspects) != 0 || strings.Join(f.Missing, " ") != "probes" {
+	if f.Fault.Seconds != 80 || len(f.Gaps) != 1 || f.Gaps[0].Reason != incident.GapMonitor || len(f.Suspects) != 0 || strings.Join(f.Missing, " ") != "records probes" {
 		t.Errorf("%+v", f)
 	}
 	if _, _, _, err := x.Fault(ctx, "w", "event-09"); !apperr.Is(err, apperr.CodeNotFound) {

@@ -271,14 +271,16 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 		a.Topology.FDB = a.Collection
 		a.Topology.PortStates = a.collectedPortStates
 	}
-	if a.Topology != nil && a.Collection != nil {
+	if a.Topology != nil {
 		// Its own client: a page never takes a refresh's request slots.
 		client, err := prom.NewClient(cfg.PrometheusURL, infra.ClientLimits())
 		if err != nil {
 			closeAll()
 			return nil, err
 		}
-		a.Ports = a.newPorts(client)
+		if a.Collection != nil {
+			a.Ports = a.newPorts(client)
+		}
 		a.Incidents = &incidents{app: a, Reader: client, Store: incident.Store{DB: store}}
 	}
 	a.newConfig()

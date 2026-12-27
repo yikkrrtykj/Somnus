@@ -94,6 +94,14 @@ func TestGaps(t *testing.T) {
 	}
 }
 
+// Nothing recorded is an empty list, never null.
+func TestEmptyTimeline(t *testing.T) {
+	raw, err := json.Marshal(Assemble(t0, t0.Add(time.Hour), nil, Gaps(nil, t0, t0.Add(time.Hour), time.Minute), Groups(nil, site(), t0)))
+	if err != nil || strings.Contains(string(raw), "null") {
+		t.Errorf("%s %v", raw, err)
+	}
+}
+
 func TestChangeovers(t *testing.T) {
 	var roles []Role
 	for i := range 10 {

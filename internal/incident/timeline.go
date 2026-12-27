@@ -256,7 +256,7 @@ func Assemble(from, to time.Time, entries []Entry, gaps []Gap, faults []Group) T
 			of[id] = g.ID
 		}
 	}
-	entries = append(slices.Clone(entries), GapEntries(gaps)...)
+	entries = append(append([]Entry{}, entries...), GapEntries(gaps)...)
 	for i := range entries {
 		entries[i].Fault = of[entries[i].Ref]
 	}

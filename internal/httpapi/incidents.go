@@ -62,7 +62,7 @@ func incidentRoutes(s *Server) []Route {
 
 func (s *Server) incidentsView() (IncidentsView, error) {
 	if s.deps.Incidents == nil {
-		return nil, apperr.New(apperr.CodeUnavailable, "switch monitoring is not enabled")
+		return nil, apperr.New(apperr.CodeUnavailable, "topology is not enabled")
 	}
 	return s.deps.Incidents, nil
 }

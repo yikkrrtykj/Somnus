@@ -148,7 +148,9 @@ func (x *incidents) read(ctx context.Context, ws string, from, to time.Time) (pe
 		miss("alerts_cut", nil)
 	}
 	entries := incident.AlertEntries(p.events, from, to)
-	if x.app.Ports != nil {
+	if x.app.Ports == nil {
+		miss("records", nil)
+	} else {
 		list, err := x.app.Ports.SiteRecords(ctx, ws, from, to)
 		if err != nil {
 			miss("records", err)
@@ -768,10 +770,7 @@ func (x *incidents) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case now := <-t.C:
-			if x.app.Ports == nil {
-				continue
-			}
-			list, err := x.app.Ports.active(ctx)
+			list, err := x.app.activeWorkspaces(ctx)
 			if err != nil {
 				continue
 			}
