@@ -106,17 +106,23 @@ func (x *seatRead) read(ctx context.Context, key players.SeatKey) error {
 	cables := x.way(ctx, access)
 	x.beyond(ctx)
 
+	// Each part is read by itself. Only pings touches the hops meanwhile: what
+	// the others need of them is taken here, what they find is put in after.
+	way := x.onWay()
+	x.behindCore(cables)
+	up := map[string][]seatreplay.Port{}
 	var wg sync.WaitGroup
 	var pings, ports []seatreplay.Finding
 	wg.Go(func() { pings = x.pings(ctx, stay, there, changes) })
-	wg.Go(func() { ports = x.ports(ctx, access, changes, cables) })
+	wg.Go(func() { ports = x.ports(ctx, access, changes, cables, up) })
 	rates := map[string]*seatreplay.Rate{}
 	wg.Go(func() { rates = x.rates(ctx) })
-	wg.Go(func() { x.events(ctx, access, wireless) })
-	wg.Go(func() { x.logs(ctx) })
+	wg.Go(func() { x.events(ctx, way, access, wireless) })
+	wg.Go(func() { x.logs(ctx, way) })
 	wg.Wait()
 	for i := range x.out.Hops {
-		x.out.Hops[i].Rate = rates[x.out.Hops[i].ID]
+		h := &x.out.Hops[i]
+		h.Rate, h.Ports = rates[h.ID], up[h.ID]
 	}
 	x.out.Findings = seatreplay.Order(append(ports, pings...))
 	slices.Sort(x.out.Missing)
@@ -470,7 +476,7 @@ func (x *seatRead) probesOf(ctx context.Context, key string) ([]seatreplay.Probe
 }
 
 // ports fills in the port of the seat and the ports that lead on.
-func (x *seatRead) ports(ctx context.Context, access *seatreplay.Port, changes []seatreplay.Change, cables map[string][]seatreplay.Link) []seatreplay.Finding {
+func (x *seatRead) ports(ctx context.Context, access *seatreplay.Port, changes []seatreplay.Change, cables map[string][]seatreplay.Link, up map[string][]seatreplay.Port) []seatreplay.Finding {
 	var out []seatreplay.Finding
 	one := func(p seatreplay.Port, role seatreplay.Role, changes []seatreplay.Change) seatreplay.Port {
 		s, err := x.portSeries(ctx, p)
@@ -486,26 +492,35 @@ func (x *seatRead) ports(ctx context.Context, access *seatreplay.Port, changes [
 		p := one(*access, seatreplay.Role{Access: true}, changes)
 		x.out.Access = &p
 	}
-	for i := range x.out.Hops {
-		h := &x.out.Hops[i]
-		links := cables[h.ID]
-		if h.Kind == seatreplay.HopCore {
-			for _, f := range x.pub.FirewallPorts {
-				if f.DeviceID == h.ID && slices.ContainsFunc(x.out.Hops, func(o seatreplay.Hop) bool { return o.Kind == seatreplay.HopFirewall && o.Name == f.Gateway }) {
-					links = append(links, seatreplay.Link{Port: f.PortID, PortName: f.PortName, Peer: f.Gateway})
-				}
-			}
-		}
-		for _, l := range links {
-			p := x.port(ctx, h.ID, l.Port, l.PortName)
+	for _, id := range slices.Sorted(maps.Keys(cables)) {
+		for _, l := range cables[id] {
+			p := x.port(ctx, id, l.Port, l.PortName)
 			p.Description, p.Peer, p.PeerPort = "", l.Peer, l.PeerPort
 			if name, _, ok := x.pub.Device(l.PeerID); ok {
 				p.Peer = name
 			}
-			h.Ports = append(h.Ports, one(p, seatreplay.Role{Hop: h.ID}, x.changes(ctx, p, x.w.From, x.w.To)))
+			up[id] = append(up[id], one(p, seatreplay.Role{Hop: id}, x.changes(ctx, p, x.w.From, x.w.To)))
 		}
 	}
 	return out
+}
+
+// behindCore adds the ports of the cores that lead to the firewall.
+func (x *seatRead) behindCore(cables map[string][]seatreplay.Link) {
+	firewall, core := map[string]bool{}, map[string]bool{}
+	for _, h := range x.out.Hops {
+		switch h.Kind {
+		case seatreplay.HopFirewall:
+			firewall[h.Name] = true
+		case seatreplay.HopCore:
+			core[h.ID] = true
+		}
+	}
+	for _, f := range x.pub.FirewallPorts {
+		if core[f.DeviceID] && firewall[f.Gateway] {
+			cables[f.DeviceID] = append(cables[f.DeviceID], seatreplay.Link{Port: f.PortID, PortName: f.PortName, Peer: f.Gateway})
+		}
+	}
 }
 
 func (x *seatRead) portSeries(ctx context.Context, p seatreplay.Port) (s seatreplay.PortSeries, err error) {
@@ -597,7 +612,7 @@ func (x *seatRead) onWay() map[string]bool {
 
 // events lists what happened around the moment: every alert, and of the
 // devices of the way what else is recorded, without the other seats' cables.
-func (x *seatRead) events(ctx context.Context, access *seatreplay.Port, wireless bool) {
+func (x *seatRead) events(ctx context.Context, way map[string]bool, access *seatreplay.Port, wireless bool) {
 	p, err := x.incidents.read(ctx, x.ws, x.w.From, x.w.To)
 	if err != nil {
 		x.miss("events", err)
@@ -609,7 +624,6 @@ func (x *seatRead) events(ctx context.Context, access *seatreplay.Port, wireless
 	if len(p.line.Missing) > 0 {
 		x.miss("events", nil)
 	}
-	way := x.onWay()
 	mine := func(e incident.Entry) bool { return access != nil && e.PortID != "" && e.PortID == access.PortID }
 	for _, e := range p.line.Entries {
 		keep := true
@@ -632,12 +646,12 @@ func (x *seatRead) events(ctx context.Context, access *seatreplay.Port, wireless
 }
 
 // logs lists what the devices of the way logged, for who may read addresses.
-func (x *seatRead) logs(ctx context.Context) {
+func (x *seatRead) logs(ctx context.Context, way map[string]bool) {
 	if x.app.Syslog == nil || !x.by.Can(auth.ActionIdentityValuesRead, x.ws) {
 		return
 	}
 	var sources []string
-	for id := range x.onWay() {
+	for id := range way {
 		_, addresses, _ := x.pub.Device(id)
 		for _, a := range addresses {
 			if ip, err := netip.ParseAddr(a); err == nil {

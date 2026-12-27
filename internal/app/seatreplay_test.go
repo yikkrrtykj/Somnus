@@ -130,12 +130,12 @@ func TestSeatReplayIsOfThatTime(t *testing.T) {
 func TestSeatReplayLogs(t *testing.T) {
 	x := &seatRead{incidents: incidentsOf(t, record{}), by: auth.Visitor(), pub: &topology.Published{}}
 	x.app.Syslog = &syslogRuntime{Store: &syslog.Store{DB: x.app.Store}}
-	x.logs(context.Background())
+	x.logs(context.Background(), nil)
 	if x.out.Logs != nil {
 		t.Error("a visitor reads the logs")
 	}
 	x.by = auth.Principal{ID: "a", Kind: "user", Bindings: []auth.Binding{{Role: auth.RoleAdmin}}}
-	x.logs(context.Background())
+	x.logs(context.Background(), nil)
 	if x.out.Logs == nil {
 		t.Error("no logs are an empty list for who may read them")
 	}
