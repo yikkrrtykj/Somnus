@@ -793,14 +793,16 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
           <div className="flex flex-col gap-1 tabular-nums">
             <div className="flex flex-1 flex-col justify-center border-t border-bg-3 px-3 py-1" data-testid="screen-online" data-online={countKnown ? onlineSeats.length : undefined} data-total={total}>
               <span className="text-slate-400">{t("proto.screen.online")}</span>
-              <span className="whitespace-nowrap text-[2.2em] font-semibold leading-tight text-slate-50" data-testid="screen-online-count">
+              {/* Both figures keep their room whatever they read: a wider one
+                  would push the lines and servers and draw their curves anew. */}
+              <span className="whitespace-nowrap text-[2.2em] font-semibold leading-tight text-slate-50" style={{ minWidth: `${2 * String(total).length + 2}ch` }} data-testid="screen-online-count">
                 {countKnown ? onlineSeats.length : "—"}
                 <span className="text-slate-500"> / {total}</span>
               </span>
             </div>
             <div className="flex items-baseline justify-between gap-2 whitespace-nowrap border-t border-bg-3 px-3 py-0.5" data-testid="screen-avg">
               <span className="text-slate-400">{t("proto.screen.eventAvg")}</span>
-              <span className="text-[1.15em] font-semibold text-slate-100">{countKnown ? fmtMs(eventAvg) : "—"}</span>
+              <span className="min-w-[4.6em] text-right text-[1.15em] font-semibold text-slate-100" data-testid="screen-avg-value">{countKnown ? fmtMs(eventAvg) : "—"}</span>
             </div>
           </div>
           {lines.length ? (

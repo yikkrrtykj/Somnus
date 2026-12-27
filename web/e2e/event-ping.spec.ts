@@ -19,6 +19,17 @@ async function site(page: Page, o: { line: boolean; server: boolean; name: strin
     servers: [...(o.server ? [{ name: "GS-1", state: "up", rtt_ms: 5, rtt_mean_ms: 5, loss: 0, newest: newest(at) }] : []), { name: o.name, state: "up", rtt_ms: rtt(at), rtt_mean_ms: 30, loss: 0.004, newest: newest(at) }],
     total_rx_bps: null, total_tx_bps: null, complete: false, built_at: iso(at), infra_health: { total: 0, normal: 0, down: 0, unknown: 0 }, probe_slots_id: "slots-1", source: "ok",
   });
+  // The seats' average gets wider and narrower between two snapshots: that
+  // must not move the lines and servers beside it.
+  const seatsAt = () => Math.floor((Date.now() / 1000 + 3) / STEP);
+  const seats = () => {
+    const n = seatsAt();
+    const projection = {
+      version: n, computed_at: iso(Date.now() / 1000), valid_until: iso(Date.now() / 1000 + 600), layout: "match-5v5", team_size: 5, rows: [[1, 2]], counts: {}, source: "ok",
+      teams: [1, 2].map((team) => ({ team, seats: [1, 2, 3, 4, 5].map((seat) => ({ seat, status: "online", latency_level: "good", rtt_ms: n % 2 ? 1.5 : 188.8, rtt_mean_ms: 2, loss: 0 })) })),
+    };
+    return { available: true, version: n, config_generation: 1, computed_at: projection.computed_at, valid_until: projection.valid_until, expired: false, body: projection };
+  };
   const state = (at: number) => ({ available: true, version: at, config_generation: 1, computed_at: iso(at), valid_until: iso(at + 600), expired: false, body: body(at) });
   await page.route("**/api/v2/workspaces/demo/projections/bigscreen", async (route) => {
     const r = await route.fetch();
@@ -29,13 +40,14 @@ async function site(page: Page, o: { line: boolean; server: boolean; name: strin
   await page.route("**/api/v2/workspaces/demo/live*", async (route) => {
     const r = await route.fetch();
     const j = (await r.json()) as Any;
-    j.data.domains = { ...j.data.domains, event_wan: state(beat()) };
+    j.data.domains = { ...j.data.domains, event_wan: state(beat()), tournament: seats() };
     await route.fulfill({ response: r, json: j });
   });
   await page.route("**/api/v2/workspaces/demo/stream*", (route) => {
     const at = beat();
-    return route.fulfill({ headers: { "Content-Type": "text/event-stream" }, body: `retry: 400\n\nevent: domain\ndata: ${JSON.stringify({ domain: "event_wan", seq: at, state: state(at) })}\n\n` });
+    return route.fulfill({ headers: { "Content-Type": "text/event-stream" }, body: `retry: 400\n\nevent: domain\ndata: ${JSON.stringify({ domain: "event_wan", seq: at, state: state(at) })}\n\nevent: domain\ndata: ${JSON.stringify({ domain: "tournament", seq: seatsAt(), state: seats() })}\n\n` });
   });
+  await page.route("**/projections/tournament/trend?*", (r) => r.fulfill({ status: 503, json: {} }));
   await page.route("**/projections/event/trend?*", (route) => {
     const at = beat();
     const one = (slot: number) => ({ slot, status: "ok", points: Array.from({ length: 500 }, (_, i) => at - 998 + i * 2).map((t) => [t, rtt(t), 0]) });
@@ -70,9 +82,12 @@ for (const c of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(c.viewport.width);
     // The number and the curve change in one step.
     await page.waitForTimeout(1_000);
-    const log = await page.evaluate(async (n) => {
+    const { out: log, seen, widths } = await page.evaluate(async (n) => {
       const cv = document.querySelector(`[data-testid="screen-server-${n}"] canvas`) as HTMLCanvasElement;
       const num = document.querySelector(`[data-testid="screen-server-${n}-rtt"]`);
+      const avg = document.querySelector('[data-testid="screen-avg-value"]');
+      const seen = new Set<string>();
+      const widths = new Set<number>();
       const pic = () => cv.toDataURL();
       let last = { n: num?.textContent, c: pic() };
       const out: { n: boolean; c: boolean }[] = [];
@@ -82,9 +97,13 @@ for (const c of [
         const now = { n: num?.textContent, c: pic() };
         if (now.n !== last.n || now.c !== last.c) out.push({ n: now.n !== last.n, c: now.c !== last.c });
         last = now;
+        seen.add(avg?.textContent ?? "");
+        widths.add(cv.width);
       }
-      return out;
+      return { out, seen: [...seen], widths: [...widths] };
     }, i);
+    expect(seen.length, `averages shown: ${seen}`).toBeGreaterThanOrEqual(2);
+    expect(widths, "the curve keeps its width").toHaveLength(1);
     expect(log.length, JSON.stringify(log)).toBeGreaterThanOrEqual(2);
     for (const e of log) expect(e, JSON.stringify(log)).toEqual({ n: true, c: true });
     await ctx.close();
