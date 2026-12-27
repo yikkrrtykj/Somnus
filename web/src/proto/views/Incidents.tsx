@@ -51,7 +51,8 @@ export function AlertsTool({ ws }: { ws?: string }) {
 const seg = (on: boolean) => cn("h-7 px-2 text-xs", on ? "bg-bg-3 text-slate-50" : "text-slate-400 hover:bg-bg-2 hover:text-slate-200");
 const link = "text-sky-300 hover:underline";
 
-function useWords() {
+// What the entries of a timeline say, on every page that lists some.
+export function useWords() {
   const { t, i18n } = useTranslation();
   const at = (s?: string) => fmtStampDateTime(s, i18n.language);
   const lasted = (s: number) => (s < 60 ? t("ports.seconds", { n: Math.round(s) }) : fmtDuration(s, i18n.language));
@@ -90,7 +91,7 @@ function useWords() {
 const HOURS = [1, 6, 24, 48] as const;
 const SHOWN = 200;
 
-const tone = (e: TimelineEntry) =>
+export const tone = (e: TimelineEntry) =>
   e.kind === "alert" || (e.kind === "port" && e.to !== "up") || e.kind === "link_removed" || e.kind === "link_expired"
     ? "text-state-critical"
     : e.kind === "gap" || e.kind === "ha_active"

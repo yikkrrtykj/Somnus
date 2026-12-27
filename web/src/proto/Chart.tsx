@@ -75,6 +75,7 @@ export function Chart({
   offAt,
   tooltip = compact,
   bands,
+  moment,
   legendList,
 }: {
   t: number[];
@@ -122,6 +123,8 @@ export function Chart({
   tooltip?: boolean;
   // Periods to point out, shaded.
   bands?: [number, number][];
+  // moment: the time the page is about, in a colour that says nothing is wrong.
+  moment?: [number, number];
   // The legend gives every series a place of its own (several long names).
   legendList?: boolean;
 }) {
@@ -139,8 +142,8 @@ export function Chart({
   rangeRef.current = range;
   const yMaxRef = useRef(yMax);
   yMaxRef.current = yMax;
-  const marksRef = useRef({ thresholds, lossAt, missingAt, offAt, bands });
-  marksRef.current = { thresholds, lossAt, missingAt, offAt, bands };
+  const marksRef = useRef({ thresholds, lossAt, missingAt, offAt, bands, moment });
+  marksRef.current = { thresholds, lossAt, missingAt, offAt, bands, moment };
   const smokeRef = useRef(series);
   smokeRef.current = series;
   const tip = useRef<HTMLDivElement>(null);
@@ -315,7 +318,7 @@ export function Chart({
   useLayoutEffect(() => {
     const u = plot.current;
     if (u?.series.length === series.length + 1) u.setData([t, ...series.map((s) => s.values)] as uPlot.AlignedData);
-  }, [t, series, yMax, lossAt, missingAt, offAt, bands]);
+  }, [t, series, yMax, lossAt, missingAt, offAt, bands, moment]);
 
   return (
     <div className="relative min-w-0" data-testid={testId} data-failed={failed ? "true" : "false"} data-legend={legendList ? "list" : undefined}>
@@ -419,7 +422,7 @@ function drawOff(u: uPlot, offAt: boolean[], word: string, px: number) {
 // drawn over the plot (canvas pixels).
 function drawMarks(
   u: uPlot,
-  m: { thresholds?: { value: number; color: string }[]; lossAt?: number[]; missingAt?: boolean[]; offAt?: boolean[]; bands?: [number, number][] },
+  m: { thresholds?: { value: number; color: string }[]; lossAt?: number[]; missingAt?: boolean[]; offAt?: boolean[]; bands?: [number, number][]; moment?: [number, number] },
   yMax: number | undefined,
   series: ChartSeries[],
   k: number,
@@ -430,11 +433,11 @@ function drawMarks(
   const dpr = devicePixelRatio || 1;
   ctx.save();
   if (m.offAt?.includes(true)) drawOff(u, m.offAt, off, Math.round(11 * k * dpr));
-  for (const [a, b] of m.bands ?? []) {
+  for (const [i, [a, b]] of [...(m.moment ? [m.moment] : []), ...(m.bands ?? [])].entries()) {
     const x0 = Math.max(left, u.valToPos(a, "x", true));
     const x1 = Math.min(left + width, u.valToPos(b, "x", true));
     if (x1 <= x0) continue;
-    ctx.fillStyle = `${STATE.critical}1F`;
+    ctx.fillStyle = m.moment && !i ? `${INK.strong}1A` : `${STATE.critical}1F`;
     ctx.fillRect(x0, top, Math.max(x1 - x0, 2 * dpr), height);
   }
   for (const th of m.thresholds ?? []) {
