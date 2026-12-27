@@ -7,7 +7,7 @@ import { ask } from "@/components/Ask";
 import { ErrorText } from "@/components/ErrorText";
 import { Button } from "@/components/ui/button";
 import type { State } from "@/live/state";
-import { fmtTime } from "../format";
+import { fmtStampDateTime } from "../format";
 import { Panel, StatePill } from "../ui";
 
 // Which program reads the switches and firewalls for Prometheus: the SNMP
@@ -83,7 +83,7 @@ export function SnmpReader() {
   if (!s) return q.error ? <Panel title={t("proto.reader.title")}><ErrorText error={q.error} /></Panel> : null;
 
   const lang = i18n.language;
-  const time = (x: string) => fmtTime(Date.parse(x) / 1000, lang);
+  const time = (x: string) => fmtStampDateTime(x, lang);
   const n = (x: number) => x.toLocaleString(lang);
   const next = other(s.reader);
   const busy = compare.isPending || use.isPending;
@@ -93,8 +93,13 @@ export function SnmpReader() {
     const text = next === "exporter" ? t("proto.reader.askBack") : force ? t("proto.reader.askForce") : t("proto.reader.askUse");
     if (await ask({ text, yes: t("proto.reader.use", { name: NAME[next] }) })) use.mutate({ reader: next, force });
   };
-  const bad = c ? c.devices.filter((d) => d.state === "differs" || d.state === "unread").length : 0;
-  const verdict = !c ? "" : c.verdict === "differs" ? t("proto.reader.verdict.differs", { n: bad }) : c.verdict === "waiting" ? t(c.running ? "proto.reader.verdict.waiting" : "proto.reader.verdict.unfinished", { pct: c.progress }) : c.verdict === "same" ? t(s.reader === "exporter" ? "proto.reader.verdict.ready" : "proto.reader.verdict.same") : t("proto.reader.verdict.none");
+  // How many devices are in the way, and why.
+  const bad = (["differs", "unread"] as const)
+    .map((k) => ({ k, n: c?.devices.filter((d) => d.state === k).length ?? 0 }))
+    .filter((x) => x.n > 0)
+    .map((x) => t(`proto.reader.verdict.${x.k}`, { n: x.n }))
+    .join(t("proto.reader.comma"));
+  const verdict = !c ? "" : c.verdict === "differs" ? bad : c.verdict === "waiting" ? t(c.running ? "proto.reader.verdict.waiting" : "proto.reader.verdict.unfinished", { pct: c.progress }) : c.verdict === "same" ? t(s.reader === "exporter" ? "proto.reader.verdict.ready" : "proto.reader.verdict.same") : t("proto.reader.verdict.none");
   const rows = c ? (all ? c.devices : c.devices.filter((d) => d.state !== "same" && d.state !== "waiting").slice(0, 20)) : [];
   const metric = (m: string) => {
     const k = `proto.reader.metric.${m}`;

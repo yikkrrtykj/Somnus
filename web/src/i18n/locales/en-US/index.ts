@@ -1641,6 +1641,7 @@ const enUS: Messages = {
         ready: "Readings agree, ready to switch",
         same: "Readings agree",
         differs: "{{n}} devices differ",
+        unread: "{{n}} devices not read",
         none: "No device answers, nothing to compare",
       },
       figures: "{{values}} values compared, {{once}} differed once, {{missed}} failed reads",

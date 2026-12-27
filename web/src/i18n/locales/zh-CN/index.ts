@@ -1641,6 +1641,7 @@ const zhCN = {
         ready: "读数一致，可以切换",
         same: "读数一致",
         differs: "{{n}} 台不一致",
+        unread: "{{n}} 台读取失败",
         none: "无设备应答，无法对比",
       },
       figures: "已对比 {{values}} 个值，单次不一致 {{once}} 个，读取失败 {{missed}} 次",
