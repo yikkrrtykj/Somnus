@@ -174,6 +174,7 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
   - 可达性由最新一次抓取决定。抓取失败为 `scrape_failed`；抓取成功但无 probe 为 `probe_missing_at_scrape`；最新 probe 为 0 为 down。
   - 质量：覆盖率 ≥0.8 才给丢包率，≥30 个 RTT 才给均值 / STDDEV（否则 N/A）。最新 RTT 必须有效。达到阈值即为 degraded。
   - 密集 Ping（仅 Standalone）：`internal/fastping` 每秒把地址列表交给 somnus-probe，由它向每个答过 Ping 的目标发 ICMP，选手、防火墙每秒 5 个，外网、交换机、AP、服务器、自定义每秒 2 个；连续 10 个不通后降为每秒 1 个，答了立即恢复。页面上的丢包是最近 10 秒的比例，丢包历史来自计数器 `monitor_ping_seconds_total` / `monitor_ping_lost_seconds_total`（Prometheus 每 2 秒读一次）。
+  - 每个地址只有一批 Ping：Prometheus 每次探测都现发一个包，顶替密集 Ping 的下一个，两边都计入。计数器标签 `probes="in"` 表示已含探测，读历史时不再另加；2.2.8 及以前没有这个标签的计数器不含探测，仍按旧算法加上，升级前后的丢包历史可以连着看。
   - 状态与告警只看 Prometheus 按 job 间隔发起的探测，不因包多变敏感；密集 Ping 连续 30 秒没有丢包时，丢包状态提前结束。somnus-probe 超过 3 秒没有应答时，密集 Ping 没有数据；探测同时抓取失败，状态为未知，不算掉线。
   - 连续失败计数遇到空洞（或间隔超过 1.5 倍）即停止，不跨空洞累计。
 - 主备防火墙：

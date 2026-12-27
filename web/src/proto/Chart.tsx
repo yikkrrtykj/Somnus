@@ -33,6 +33,8 @@ export interface ChartSeries {
   // The line is a median: where the other values of each step (seconds) lay,
   // drawn faint behind it (live/history.ts smoke).
   smoke?: Pick<Smoke, "step" | "lo" | "hi" | "p10" | "p90">;
+  // The line is a median: every value itself, as faint points.
+  dots?: (number | null | undefined)[];
 }
 
 const SYNC = "monitor-v2";
@@ -278,13 +280,15 @@ export function Chart({
     };
     // The lowest and the highest value of the step under the cursor.
     function spreadOf(s: ChartSeries | undefined, i: number): string {
+      const own = s?.dots?.[i];
+      if (typeof own === "number") return tr("proto.chart.own", { own: `${own.toFixed(1)} ms` });
       const [lo, hi] = [s?.smoke?.lo[i], s?.smoke?.hi[i]];
       return typeof lo === "number" && typeof hi === "number" ? tr("proto.chart.spread", { lo: lo.toFixed(1), hi: `${hi.toFixed(1)} ms` }) : "";
     }
     const u = new uPlot(opts, [t, ...series.map((s) => s.values)] as uPlot.AlignedData, el);
     plot.current = u;
     // A narrow chart whose legend has more than fits on one line gets two.
-    const long = !legendList && (series.some((s) => s.smoke) || series.length > 2);
+    const long = !legendList && (series.some((s) => s.smoke || s.dots) || series.length > 2);
     const lines = () => el.toggleAttribute("data-two-lines", long && el.clientWidth < NARROW * k);
     lines();
     const ro = new ResizeObserver(() => {
@@ -326,18 +330,18 @@ export function Chart({
 // one line.
 const NARROW = 480;
 
-// The highest value of the smoke: it always fits on the axis.
+// The highest value of the smoke or the points: it always fits on the axis.
 const top = (series: ChartSeries[]) => {
   let max = 0;
-  for (const s of series) for (const v of s.smoke?.hi ?? []) if (v !== null && v > max) max = v;
+  for (const s of series) for (const v of s.smoke?.hi ?? s.dots ?? []) if (typeof v === "number" && v > max) max = v;
   return max;
 };
 
 // The smoke of each line: every answer of the step faint, eight of ten
-// stronger. Drawn under the lines, on the axes.
+// stronger, or each as a point. Drawn under the lines, on the axes.
 function drawSmoke(u: uPlot, series: ChartSeries[]) {
   const { left, top: y0, width, height } = u.bbox;
-  const shown = series.filter((s) => s.smoke?.step);
+  const shown = series.filter((s) => s.smoke?.step || s.dots);
   if (!shown.length) return;
   const ctx = u.ctx;
   const dpr = devicePixelRatio || 1;
@@ -348,8 +352,19 @@ function drawSmoke(u: uPlot, series: ChartSeries[]) {
   const xs = u.data[0];
   for (const s of shown) {
     if (u.series[series.indexOf(s) + 1]?.show === false) continue;
-    const k = s.smoke!;
     ctx.fillStyle = s.color;
+    if (s.dots) {
+      ctx.globalAlpha = 0.55;
+      const r = (height < 80 * dpr ? 1 : 1.5) * dpr;
+      s.dots.forEach((v, i) => {
+        if (typeof v !== "number") return;
+        ctx.beginPath();
+        ctx.arc(u.valToPos(xs[i] ?? 0, "x", true), u.valToPos(v, "y", true), r, 0, 2 * Math.PI);
+        ctx.fill();
+      });
+    }
+    const k = s.smoke;
+    if (!k?.step) continue;
     for (const [lo, hi, alpha] of [
       [k.lo, k.hi, shown.length > 1 ? 0.18 : 0.3],
       [k.p10, k.p90, shown.length > 1 ? 0.15 : 0.25],

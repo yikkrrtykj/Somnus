@@ -1107,6 +1107,7 @@ const enUS: Messages = {
     chart: {
       time: "Time",
       spread: "lowest {{lo}}, highest {{hi}}",
+      own: "this one {{own}}",
       loss: "Loss",
       missing: "No sample (not loss)",
       off: "Not connected",

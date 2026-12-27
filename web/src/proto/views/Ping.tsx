@@ -246,7 +246,7 @@ function Compare({ ws, targets, gOf, ownOf }: { ws?: string; targets: PingResult
           <div className="grid grid-cols-1 gap-2 xl:grid-cols-2">
             <div className="min-w-0">
               <h3 className="mb-1 text-xs text-slate-400">{t("proto.ping.rttTrend")}</h3>
-              <Chart testId="ping-compare-rtt" t={tt} range={window} unit="ms" height={150} legendList series={drawn.map(({ p, s }, i) => ({ label: told(p), color: SERIES[i] ?? INK.quiet, values: on(s, s.mid), smoke: spread(s) }))} />
+              <Chart testId="ping-compare-rtt" t={tt} range={window} unit="ms" height={150} legendList series={drawn.map(({ p, s }, i) => ({ label: told(p), color: SERIES[i] ?? INK.quiet, values: on(s, s.mid), smoke: spread(s), dots: s.step ? undefined : on(s, s.own) }))} />
             </div>
             <div className="min-w-0">
               <h3 className="mb-1 text-xs text-slate-400">{t("proto.ping.lossPulses")}</h3>

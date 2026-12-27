@@ -15,17 +15,23 @@ import (
 // scrape failed) say nothing about the time between.
 const denseGap = 6 * time.Second
 
-// probeWeight is what one probe of Prometheus counts beside the dense pings: one
-// more ping, in the seconds the densest class sends them at.
+// probeWeight is what one probe of Prometheus counts beside the dense pings
+// where it was not one of them (before 2.2.9): one more ping, in the seconds
+// the densest class sends them at.
 const probeWeight = 0.2
+
+// settled: so long after a probe the counters have its outcome.
+const settled = 1100 * time.Millisecond
 
 // totals are the counters of one address at one moment.
 type totals struct {
 	at        time.Time
 	all, lost float64
+	// probes: those of Prometheus are among the pings.
+	probes bool
 }
 
-// denseLoss adds the loss of the dense pings to the probes of a segment.
+// denseLoss gives the points of a segment the loss of all pings to the target.
 // Probes from before there were any keep to themselves, so a chart runs on
 // across the upgrade. The probes are the history: without the counters it is
 // given as it is.
@@ -45,7 +51,7 @@ func (h *Historian) denseLoss(ctx context.Context, seg *HistorySegment, w Window
 			k := int64(p.T * 1000)
 			t := byAt[k]
 			if t == nil {
-				t = &totals{at: time.UnixMilli(k)}
+				t = &totals{at: time.UnixMilli(k), probes: s.Labels[fastping.LabelProbes] != ""}
 				byAt[k] = t
 			}
 			switch s.Labels["__name__"] {
@@ -80,14 +86,25 @@ func addDenseLoss(seg *HistorySegment, c []totals) {
 			own = 1
 		}
 		// The counters are read at moments of their own: the pair around the
-		// probe, or the last one before it.
-		j := sort.Search(len(c), func(j int) bool { return c[j].at.After(at) })
+		// probe (where it is in them, around its outcome), or the last one
+		// before it.
+		j := sort.Search(len(c), func(j int) bool {
+			if c[j].probes {
+				return c[j].at.After(at.Add(settled))
+			}
+			return c[j].at.After(at)
+		})
 		if j == len(c) {
 			j--
 		}
-		if j >= 1 && at.Sub(c[j].at).Abs() <= denseGap && c[j].at.Sub(c[j-1].at) <= denseGap {
+		if j >= 1 && at.Sub(c[j].at).Abs() <= denseGap && c[j].at.Sub(c[j-1].at) <= denseGap && c[j].probes == c[j-1].probes {
 			if all, lost := c[j].all-c[j-1].all, c[j].lost-c[j-1].lost; all > 0 && lost >= 0 && lost <= all*1.0001 {
-				own = min(1, (lost+own*probeWeight)/(all+probeWeight))
+				if c[j].probes && (lost > 0 || own == 0) {
+					own = min(1, lost/all)
+				} else {
+					// Not in the counters, or not yet.
+					own = min(1, (lost+own*probeWeight)/(all+probeWeight))
+				}
 				l := own
 				p.Loss = &l
 			}

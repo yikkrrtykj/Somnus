@@ -1107,6 +1107,7 @@ const zhCN = {
     chart: {
       time: "时间",
       spread: "最低 {{lo}}，最高 {{hi}}",
+      own: "本次 {{own}}",
       loss: "丢包",
       missing: "无数据（非丢包）",
       off: "未连接",

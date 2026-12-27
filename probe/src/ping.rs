@@ -1,10 +1,11 @@
 //! What is pinged when, and what the answers say. It knows no socket and no
 //! clock of its own, so the tests run minutes in no time.
 //!
-//! Two kinds of pings share the socket. An *asked* one is sent the moment
-//! Prometheus asks and answers that one question. The *listed* ones go out
-//! several times a second to the addresses Somnus lists, and only how much of
-//! them is lost is told.
+//! The *listed* pings go out several times a second to the addresses Somnus
+//! lists, and how much of them is lost is told. An *asked* one is sent when
+//! Prometheus asks and answers that one question. To a listed address it is
+//! one of the listed pings, sent in the place of the next: the round trip and
+//! the loss are of the same pings, and asking sends no more of them.
 
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
@@ -98,8 +99,10 @@ pub struct Loss {
     pub clean: bool,
 }
 
+/// A ping on its way: to whom, and its ICMP id and number.
+type Key = (u32, u16, u16);
+
 struct Ask<T> {
-    ip: u32,
     sent: Sent,
     until: i64,
     who: T,
@@ -129,7 +132,8 @@ impl Dice {
 pub type Done<T> = (T, Option<i64>);
 
 pub struct Pinger<T> {
-    /// ICMP ids of the listed and of the asked pings, and the mark of both.
+    /// ICMP ids of the pings to listed addresses and to others, and the mark
+    /// of both.
     ids: [u16; 2],
     mark: [u8; 8],
     targets: HashMap<u32, Target>,
@@ -137,8 +141,8 @@ pub struct Pinger<T> {
     listed_until: i64,
     dice: Dice,
     later: Vec<Later<T>>,
-    asks: HashMap<u16, Ask<T>>,
-    asks_end: BinaryHeap<Reverse<(i64, u16)>>,
+    asks: HashMap<Key, Ask<T>>,
+    asks_end: BinaryHeap<Reverse<(i64, Key)>>,
     ask_seq: u16,
     pub sent: u64,
     pub answered: u64,
@@ -170,6 +174,15 @@ fn round_trip(sent: Sent, stamp: i64, now: i64) -> i64 {
 }
 
 impl Target {
+    /// The spacing of its pings as things are.
+    fn pace(&self) -> i64 {
+        if self.row >= QUIET_AFTER {
+            self.every.max(QUIET_EVERY)
+        } else {
+            self.every
+        }
+    }
+
     fn expire(&mut self, now: i64) {
         while self.open != self.seq.wrapping_add(1) {
             let p = &mut self.pings[usize::from(self.open) % RING];
@@ -305,31 +318,60 @@ impl<T> Pinger<T> {
         });
     }
 
+    /// Sends the next listed ping to an address: its number, and what became
+    /// of it.
+    fn send_listed(&mut self, ip: u32, wire: &mut impl Wire) -> Option<(u16, Sent, bool)> {
+        let t = self.targets.get_mut(&ip)?;
+        t.seq = t.seq.wrapping_add(1);
+        let (seq, every) = (t.seq, t.pace());
+        // A ping the system refuses (no route, no neighbour) got no answer
+        // either: it runs into its timeout like any other.
+        let (sent, gone) = wire.send(&self.packet(self.ids[0], seq, ip), ip);
+        self.sent += 1;
+        self.targets.get_mut(&ip)?.pings[usize::from(seq) % RING] = Listed {
+            sent,
+            every,
+            state: State::Waiting,
+        };
+        Some((seq, sent, gone))
+    }
+
     /// Sends the ping of a question; the answer is here already when the
     /// packet could not go out.
-    fn send_asked(&mut self, l: Later<T>, wire: &mut impl Wire) -> Option<Done<T>> {
-        let seq = self.ask_seq.wrapping_add(1);
-        if self.asks.contains_key(&seq) {
-            return Some((l.who, None)); // 65 536 open questions
-        }
-        self.ask_seq = seq;
-        let (sent, gone) = wire.send(&self.packet(self.ids[1], seq, l.ip), l.ip);
-        self.sent += 1;
+    fn send_asked(&mut self, l: Later<T>, now: i64, wire: &mut impl Wire) -> Option<Done<T>> {
+        let listed = self.targets.get_mut(&l.ip).map(|t| {
+            t.expire(now);
+            let every = t.pace();
+            // It takes the turn of the next one. That has none left to give
+            // when questions come faster than the listed pings.
+            if t.turn - now <= every {
+                t.turn += every;
+                t.next = t.turn + self.dice.below(SPREAD);
+                self.due.push(Reverse((t.next, l.ip)));
+            }
+        });
+        let (key, sent, gone) = if listed.is_some() {
+            let (seq, sent, gone) = self.send_listed(l.ip, wire)?;
+            ((l.ip, self.ids[0], seq), sent, gone)
+        } else {
+            self.ask_seq = self.ask_seq.wrapping_add(1);
+            let (id, seq) = (self.ids[1], self.ask_seq);
+            let (sent, gone) = wire.send(&self.packet(id, seq, l.ip), l.ip);
+            self.sent += 1;
+            ((l.ip, id, seq), sent, gone)
+        };
         if !gone {
             return Some((l.who, None));
         }
         let until = sent.mono + l.timeout.min(TIMEOUT);
-        self.asks_end.push(Reverse((until, seq)));
-        self.asks.insert(
-            seq,
-            Ask {
-                ip: l.ip,
-                sent,
-                until,
-                who: l.who,
-            },
-        );
-        None
+        self.asks_end.push(Reverse((until, key)));
+        let ask = Ask {
+            sent,
+            until,
+            who: l.who,
+        };
+        // 65 536 pings later the number comes again: long over.
+        self.asks.insert(key, ask).map(|old| (old.who, None))
     }
 
     /// Sends what is due, ends the questions whose time is up, and returns
@@ -345,37 +387,22 @@ impl<T> Pinger<T> {
                 break;
             }
             self.due.pop();
-            let packet = match self.targets.get_mut(&ip) {
-                // An entry left behind by an address that went or sped up.
+            match self.targets.get_mut(&ip) {
                 Some(t) if t.next == at => {
                     t.expire(now);
-                    let every = if t.row >= QUIET_AFTER {
-                        t.every.max(QUIET_EVERY)
-                    } else {
-                        t.every
-                    };
-                    t.seq = t.seq.wrapping_add(1);
-                    t.pings[usize::from(t.seq) % RING].every = every;
                     // On from its turn, unless we were held up.
+                    let every = t.pace();
                     t.turn += every;
                     if t.turn < now {
                         t.turn = now + every;
                     }
                     t.next = t.turn + self.dice.below(SPREAD);
                     self.due.push(Reverse((t.next, ip)));
-                    t.seq
                 }
+                // Left behind by an address that went, sped up or was asked.
                 _ => continue,
-            };
-            // A ping the system refuses (no route, no neighbour) got no answer
-            // either: it runs into its timeout like any other.
-            let (sent, _) = wire.send(&self.packet(self.ids[0], packet, ip), ip);
-            self.sent += 1;
-            if let Some(t) = self.targets.get_mut(&ip) {
-                let p = &mut t.pings[usize::from(packet) % RING];
-                p.sent = sent;
-                p.state = State::Waiting;
             }
+            self.send_listed(ip, wire);
         }
         let mut i = 0;
         while let Some(l) = self.later.get(i) {
@@ -384,17 +411,17 @@ impl<T> Pinger<T> {
                 i += 1;
             } else {
                 let l = self.later.swap_remove(i);
-                done.extend(self.send_asked(l, wire));
+                done.extend(self.send_asked(l, now, wire));
             }
         }
-        while let Some(&Reverse((until, seq))) = self.asks_end.peek() {
+        while let Some(&Reverse((until, key))) = self.asks_end.peek() {
             if until > now {
                 next = next.min(until);
                 break;
             }
             self.asks_end.pop();
-            if self.asks.get(&seq).is_some_and(|a| a.until == until)
-                && let Some(a) = self.asks.remove(&seq)
+            if self.asks.get(&key).is_some_and(|a| a.until == until)
+                && let Some(a) = self.asks.remove(&key)
             {
                 done.push((a.who, None));
             }
@@ -416,25 +443,33 @@ impl<T> Pinger<T> {
         }
         let ip = u32::from_be_bytes([h[12], h[13], h[14], h[15]]);
         let (id, seq) = (word(b, 4), word(b, 6));
-        if id == self.ids[1] {
-            let a = self.asks.get(&seq).filter(|a| a.ip == ip)?;
-            let took = round_trip(a.sent, stamp, now);
-            if took > a.until - a.sent.mono {
-                return None; // tick ends it
+        let key = (ip, id, seq);
+        let done = match self.asks.get(&key) {
+            // Later than that `tick` ends it.
+            Some(a) if round_trip(a.sent, stamp, now) <= a.until - a.sent.mono => {
+                let took = round_trip(a.sent, stamp, now);
+                self.asks.remove(&key).map(|a| (a.who, Some(took)))
             }
-            self.answered += 1;
-            return self.asks.remove(&seq).map(|a| (a.who, Some(took)));
+            _ => None,
+        };
+        if id == self.ids[0] {
+            self.answer_listed(ip, seq, stamp, now);
+        } else {
+            self.answered += u64::from(done.is_some());
         }
-        if id != self.ids[0] {
-            return None;
-        }
-        let t = self.targets.get_mut(&ip)?;
+        done
+    }
+
+    fn answer_listed(&mut self, ip: u32, seq: u16, stamp: i64, now: i64) {
+        let Some(t) = self.targets.get_mut(&ip) else {
+            return;
+        };
         let p = &mut t.pings[usize::from(seq) % RING];
         if usize::from(t.seq.wrapping_sub(seq)) >= RING
             || p.state != State::Waiting
             || round_trip(p.sent, stamp, now) > TIMEOUT
         {
-            return None;
+            return;
         }
         p.state = State::Answered;
         t.covered += p.every;
@@ -444,7 +479,6 @@ impl<T> Pinger<T> {
             self.due.push(Reverse((now, ip)));
         }
         t.row = 0;
-        None
     }
 }
 
@@ -530,12 +564,10 @@ mod tests {
 
         fn run(&mut self, ns: i64) {
             let end = self.net.now + ns;
-            let mut said = self.net.now;
             while self.net.now < end {
-                if self.net.now - said >= SECOND {
-                    said = self.net.now;
-                    let w = self.want.clone();
-                    self.p.list(&w, said);
+                // Somnus repeats its list.
+                if self.net.now % SECOND == 0 && !self.want.is_empty() {
+                    self.p.list(&self.want, self.net.now);
                 }
                 self.step();
             }
@@ -707,6 +739,80 @@ mod tests {
         s.p.ask(SEAT, SECOND, "d", s.net.now);
         s.run(60 * MS);
         assert_eq!(s.done[3..], [("d", None)]);
+    }
+
+    /// Asked every two seconds (every second: a line), a listed address gets
+    /// no more pings than unasked, each question the round trip of a ping of
+    /// its own, and a lost one weighs the same whichever it was.
+    #[test]
+    fn asked_of_a_listed_address() {
+        for (every, ask) in [(200, 2), (500, 2), (500, 1), (100, 1)] {
+            let mut s = Sim::new();
+            s.want(&[(SEAT, every)]);
+            s.run(SECOND);
+            let before = s.count(SEAT);
+            for i in 0..300 {
+                // Each round trip is another one, so none can be told twice.
+                s.net.delay = (1 + i % 400) * MS / 10;
+                s.p.ask(SEAT, SECOND, "a", s.net.now);
+                s.run(ask * SECOND);
+                assert_eq!(s.done.len() as i64, i + 1);
+                assert_eq!(s.done.last(), Some(&("a", Some(s.net.delay))));
+            }
+            let (n, even) = (s.count(SEAT) - before, (300 * ask * 1000 / every) as u32);
+            assert!((even - 2..=even + 2).contains(&n), "{n} for {even}");
+            // The one that answers a question is lost, and nothing else.
+            let was = s.loss(SEAT).unwrap();
+            let next = s.count(SEAT);
+            s.p.ask(SEAT, 400 * MS, "lost", s.net.now);
+            while !s.p.later.is_empty() {
+                let n = s.count(SEAT) + 1;
+                s.net.drop = Box::new(move |_, i| i == n);
+                s.step();
+            }
+            assert!(s.count(SEAT) > next);
+            s.net.drop = Box::new(|_, _| false);
+            s.run(1500 * MS);
+            assert_eq!(s.done.last(), Some(&("lost", None)));
+            let l = s.loss(SEAT).unwrap();
+            assert_eq!(l.lost - was.lost, every * MS);
+            assert_eq!(s.percent(SEAT), every / 100);
+        }
+    }
+
+    /// Questions faster than the list: each has its ping, and the listed ones
+    /// between them are left out.
+    #[test]
+    fn asked_more_often_than_listed() {
+        let mut s = Sim::new();
+        s.want(&[(SWITCH, 10_000)]);
+        for _ in 0..60 {
+            s.p.ask(SWITCH, SECOND, "a", s.net.now);
+            s.run(2 * SECOND);
+        }
+        assert_eq!(s.done.len(), 60);
+        assert!((60..=74).contains(&s.count(SWITCH)), "{}", s.count(SWITCH));
+        // Absent: once a second with the questions, not beside them.
+        s.want(&[(SWITCH, 500)]);
+        s.net.drop = Box::new(|_, _| true);
+        s.run(20 * SECOND);
+        let before = s.count(SWITCH);
+        for _ in 0..30 {
+            s.p.ask(SWITCH, 400 * MS, "b", s.net.now);
+            s.run(SECOND);
+        }
+        assert!((29..=32).contains(&(s.count(SWITCH) - before)));
+        assert_eq!(s.percent(SWITCH), 100);
+        // Taken off the list while a question is open: it is answered.
+        s.net.drop = Box::new(|_, _| false);
+        s.done.clear();
+        s.p.ask(SWITCH, SECOND, "c", s.net.now);
+        while !s.p.later.is_empty() {
+            s.step();
+        }
+        s.want(&[]);
+        s.run(60 * MS);
+        assert_eq!(s.done, [("c", Some(3 * MS))]);
     }
 
     /// The server was busy for 50 ms: the network was not slower for it. When

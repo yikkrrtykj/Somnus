@@ -1,10 +1,11 @@
 // Package fastping keeps the figures of the dense pings: several a second to
-// every address, where a probe asks once every two seconds. somnus-probe (the
-// program in probe/, whose README.md is the contract) sends them; this side
-// says to what addresses and how often, and keeps what it answers. Whether a
-// device is up, and every alert, keeps to the probes; only how much is lost is
-// read here. When the program does not answer there is no figure, and loss is
-// that of the probes, which it does not answer either then: unknown, not down.
+// every address, where Prometheus asks once every two seconds. somnus-probe
+// (the program in probe/, whose README.md is the contract) sends them; this
+// side says to what addresses and how often, and keeps what it answers. The
+// probes of Prometheus are some of these pings. Whether a device is up, and
+// every alert, keeps to the probes; only how much is lost is read here. When
+// the program does not answer there is no figure, and loss is that of the
+// probes, which it does not answer either then: unknown, not down.
 package fastping
 
 import (
@@ -242,6 +243,9 @@ const (
 	MetricLostSeconds = "monitor_ping_lost_seconds_total"
 	// JobName of the scrape.
 	JobName = "monitor-ping"
+	// LabelProbes is on totals that hold the pings of the probes as well.
+	// Before 2.2.9 those were sent beside the dense ones and not in them.
+	LabelProbes = "probes"
 )
 
 // ServeHTTP writes the totals of every address in the Prometheus text format.
@@ -265,10 +269,10 @@ func (p *Pinger) write(w io.Writer) {
 	p.mu.Unlock()
 	fmt.Fprintf(w, "# HELP %s Time covered by the dense pings to a target.\n# TYPE %[1]s counter\n", MetricSeconds)
 	for _, r := range rows {
-		fmt.Fprintf(w, "%s{target_ip=%q} %g\n", MetricSeconds, r.addr, r.seconds)
+		fmt.Fprintf(w, "%s{target_ip=%q,%s=\"in\"} %g\n", MetricSeconds, r.addr, LabelProbes, r.seconds)
 	}
 	fmt.Fprintf(w, "# HELP %s The part of it whose pings were lost.\n# TYPE %[1]s counter\n", MetricLostSeconds)
 	for _, r := range rows {
-		fmt.Fprintf(w, "%s{target_ip=%q} %g\n", MetricLostSeconds, r.addr, r.lost)
+		fmt.Fprintf(w, "%s{target_ip=%q,%s=\"in\"} %g\n", MetricLostSeconds, r.addr, LabelProbes, r.lost)
 	}
 }
