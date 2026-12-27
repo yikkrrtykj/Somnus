@@ -17,7 +17,7 @@ const PHONE = "10.10.100.23";
 export const BAD: [number, number] = [T0 - 22, T0 + 6];
 
 const figures = (rtt: number, loss = 0, max = rtt * 2.4) => ({ probes: 150, loss, rtt_ms: rtt, max_ms: max });
-const ping = (key: string, every_s: number, rtt: number, over: object = {}) => ({ key, every_s, periods: [figures(rtt), figures(rtt * 1.1), figures(rtt)], bad: ["", "", ""], ...over });
+const ping = (key: string, every_s: number, rtt: number, over: object = {}) => ({ key, every_s, periods: [figures(rtt), figures(rtt * 1.1), figures(rtt)], bad_rtt: ["", "", ""], bad_loss: ["", "", ""], ...over });
 const port = (device_id: string, port_id: string, name: string, more: object, mbps: [number, number], over: object = {}) => {
   const f = (k: number) => ({ up: true, in_bps: mbps[0] * k * 1e6, out_bps: mbps[1] * k * 1e6, errors: 0, discards: 0 });
   return { device_id, port_id, port: name, speed_mbps: 1000, every_s: 30, periods: [f(1), f(0.96), f(1.03)], bad: ["", "", ""], ...more, ...over };
@@ -43,7 +43,7 @@ export const replay = {
   ],
   access,
   hops: [
-    { id: "player", kind: "player", name: "", address: PHONE, ping: ping(`player-ping|${PHONE}`, 2, 4.2, { periods: [figures(4.2, 0.004, 21), figures(5.8, 0.38, 94), figures(4.4, 0, 18)], bad: ["", "critical", ""] }) },
+    { id: "player", kind: "player", name: "", address: PHONE, ping: ping(`player-ping|${PHONE}`, 2, 4.2, { periods: [figures(4.2, 0.004, 21), figures(5.8, 0.38, 94), figures(4.4, 0, 18)], bad_loss: ["", "critical", ""] }) },
     { id: STAGE, kind: "switch", name: "stage1", address: "10.10.10.11", device_id: STAGE, ping: ping("infra-dist-ping|10.10.10.11", 2, 2.6), ports: [port(STAGE, "port_stage1_u1", "TenGigabitEthernet1/1/1", { peer: "FOH-24P", peer_port: "TenGigabitEthernet1/1/2", speed_mbps: 10000 }, [18, 96])] },
     { id: FOH, kind: "switch", name: "FOH-24P", address: "10.10.10.25", device_id: FOH, ping: ping("infra-dist-ping|10.10.10.25", 2, 2.1), ports: [port(FOH, "port_foh_u1", "TenGigabitEthernet1/1/1", { peer: "core-1", peer_port: "TenGigabitEthernet2/1/1", speed_mbps: 10000 }, [64, 412])] },
     { id: CORE, kind: "core", name: "core-1", address: "10.10.10.254", device_id: CORE, ping: ping("infra-core-ping|10.10.10.254", 2, 0.9) },
@@ -53,7 +53,7 @@ export const replay = {
     { id: "server|0", kind: "server", name: "游戏服务器", address: "10.10.50.10", ping: ping("infra-srv-ping|10.10.50.10", 2, 1.2) },
   ],
   findings: [
-    { hop: "player", kind: "lost", bad: "critical", from: iso(T0 - 14), to: iso(T0 - 6), value: 5 },
+    { hop: "player", kind: "lost", bad: "critical", from: iso(T0 - 14), to: iso(T0 - 6), value: 8 },
     { hop: "player", kind: "loss", bad: "critical", from: iso(BAD[0]), to: iso(BAD[1]), value: 0.38 },
     { hop: "", kind: "errors", bad: "critical", port: "GigabitEthernet1/0/3", from: iso(T0 - 30), to: iso(T0 + 30), value: 128 },
   ],

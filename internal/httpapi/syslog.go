@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strconv"
+	"time"
 	"unicode/utf8"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
@@ -85,6 +86,16 @@ func syslogQuery(r *http.Request, identity bool) (syslog.Query, error) {
 			return q, apperr.New(apperr.CodeBadRequest, "severity must be 0..7")
 		}
 		q.MaxSeverity = n
+	}
+	// A time shows which messages came when, not what is in them.
+	for name, to := range map[string]*time.Time{"start": &q.From, "end": &q.To} {
+		if t := v.Get(name); t != "" {
+			at, err := time.Parse(time.RFC3339, t)
+			if err != nil {
+				return q, apperr.New(apperr.CodeBadRequest, name+" must be an RFC 3339 time")
+			}
+			*to = at
+		}
 	}
 	if before := v.Get("before"); before != "" {
 		n, err := strconv.ParseInt(before, 10, 64)

@@ -561,6 +561,7 @@ const zhCN = {
     },
     reason: {
       report_day: "日期无效，只能查看今天和前 30 天",
+      seat_replay_range: "只能查看最近 7 天",
       note_too_long: "每项最多 2000 字",
       note_revisions: "修改次数已达上限",
       visitor_limit: "访问人数过多，请稍后重试",
@@ -651,7 +652,7 @@ const zhCN = {
     findings: "异常 {{n}} 项",
     nothing: "此时段未发现异常",
     found: {
-      lost: "连续 {{n}} 次 Ping 无应答",
+      lost: "无应答 {{n}} 秒",
       loss: "丢包 {{value}}",
       slow: "延迟偏高 {{value}}",
       port_down: "端口断开",
@@ -668,7 +669,7 @@ const zhCN = {
       lines: "外网流量读取失败",
       events: "同时段事件不完整",
       logs: "交换机日志读取失败",
-      logs_cut: "当时日志已被清理",
+      logs_cut: "当时没有交换机日志",
       gaps: "监控服务当时有中断，数据不完整",
     },
     player: "选手设备",
@@ -728,7 +729,7 @@ const zhCN = {
     gap: { monitor_stopped: "监控服务停止", prometheus_stopped: "数据库无记录" },
     gapLine: "{{what}}：{{from}} 至 {{to}}，误差 {{n}}秒，不代表设备断开",
     gapsUnknown: "监控停机记录读取失败，数据是否完整未知",
-    missing: { alerts_cut: "告警超过 500 条，仅含最近 500 条", switch_log: "交换机日志读取失败", switch_log_cut: "端口记录过多，仅含最近部分", topology: "拓扑变化读取失败", topology_cut: "拓扑变化过多，仅含最近部分", records: "其他事件读取失败", records_cut: "其他事件每类仅含最近 200 条", firewall: "防火墙主备记录读取失败", record_gaps: "监控停机记录读取失败", probes: "Ping 记录读取失败", wan: "外网流量读取失败", seats: "选手丢包读取失败", notes: "处置记录读取失败" },
+    missing: { alerts_cut: "告警超过 500 条，仅含最近 500 条", switch_log: "交换机日志读取失败", switch_log_cut: "端口记录过多，仅含最近部分", topology: "拓扑变化读取失败", topology_cut: "拓扑变化过多，仅含最近部分", records: "其他事件读取失败", records_cut: "其他事件每类仅含最近 200 条", firewall: "防火墙主备记录读取失败", record_gaps: "监控停机记录读取失败", probes: "Ping 记录读取失败", wan: "外网流量读取失败", seats: "选手丢包读取失败", fault_seats: "受影响座位读取失败", notes: "处置记录读取失败" },
     faults: "故障",
     together: "60 秒内归为一次",
     togetherHint: "上下级设备 60 秒内先后断开归为一次，不代表因果",
@@ -1592,7 +1593,7 @@ const zhCN = {
       noOutages: "所选范围内无断线",
       dhcp: "DHCP 地址池",
       iperf: "iperf 测速",
-      logs: {
+      logs: { around: "时间（前后 {{n}} 分钟）", newest: "最新",
         title: "设备日志",
         search: "搜索日志内容",
         go: "搜索",

@@ -14,6 +14,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/incident"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/seatreplay"
 )
 
 // oneFault is a site with one fault, about which lee wrote.
@@ -59,6 +60,16 @@ func (o *oneFault) Saved(context.Context, string) ([]incident.Saved, error) {
 func (o *oneFault) Report(context.Context, string, string) (incident.Saved, incident.Body, error) {
 	s, b := o.report()
 	return s, b, nil
+}
+
+func (o *oneFault) SeatReplay(_ context.Context, _ string, by auth.Principal, team, seat int, at time.Time) (seatreplay.Replay, error) {
+	line, _ := o.Timeline(context.Background(), "", at, at)
+	ping, _ := seatreplay.PingOf("player", seatreplay.NewWindow(at, at), []seatreplay.Probe{{At: at}}, time.Second, seatreplay.Limits{})
+	ping.Key = "infra-core-ping|10.0.0.1"
+	return seatreplay.Replay{Team: team, Seat: seat, At: at.Format(time.RFC3339), Way: seatreplay.WayThen, Events: line.Entries, Device: &seatreplay.Device{IP: "10.0.1.23", MAC: "3c:52:82:1a:4f:23", Network: "wired"},
+		Devices: []seatreplay.Device{}, Hops: []seatreplay.Hop{{ID: "core", Kind: seatreplay.HopCore, Name: by.Kind, Address: "10.0.0.1", Ping: ping}},
+		Access:   &seatreplay.Port{Port: "Gi1/0/3", Periods: [3]*seatreplay.PortFigures{nil, {}, nil}},
+		Findings: []seatreplay.Finding{}, Missing: []string{}}, nil
 }
 
 // Anybody may read the timeline and the reports, without who wrote or logged
@@ -112,6 +123,29 @@ func TestIncidentRoutes(t *testing.T) {
 	}
 	if got := strings.Join(site.did, ", "); got != "note event-01 oper x, save fault event-01 oper" {
 		t.Errorf("%s", got)
+	}
+}
+
+// Anybody may look back at a seat, without its MAC and who logged in.
+func TestSeatReplayRoute(t *testing.T) {
+	e := setupWith(t, func(d *httpapi.Deps) { d.Incidents = &oneFault{} })
+	const path = "/api/v2/workspaces/demo/seat-replay"
+	now := time.Now().UTC()
+	ask := func(at time.Time) string { return path + "?team=1&seat=2&at=" + at.Format(time.RFC3339) }
+	visitor, oper := &client{env: e}, e.login("oper")
+	for who, c := range map[string]*client{"visitor": visitor, "user": oper} {
+		raw, _ := json.Marshal(c.do("GET", ask(now.Add(-time.Hour)), nil, 200))
+		for _, secret := range []string{"3c:52:82:1a:4f:23", "kim"} {
+			if strings.Contains(string(raw), secret) != (who == "user") {
+				t.Errorf("%s and %s: %s", who, secret, raw)
+			}
+		}
+		if !strings.Contains(string(raw), `"name":"`+who+`"`) || !strings.Contains(string(raw), `"seat":2`) {
+			t.Errorf("%s: %s", who, raw)
+		}
+	}
+	for _, bad := range []string{path, path + "?team=0&seat=1&at=" + now.Format(time.RFC3339), path + "?team=1&seat=x&at=" + now.Format(time.RFC3339), path + "?team=1&seat=1&at=noon", ask(now.Add(time.Hour)), ask(now.Add(-8 * 24 * time.Hour))} {
+		oper.do("GET", bad, nil, http.StatusBadRequest)
 	}
 }
 

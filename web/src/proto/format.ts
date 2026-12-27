@@ -73,3 +73,10 @@ export function fmtDuration(sec: number | null | undefined, lang: string): strin
   if (h > 0) return zh ? `${h}小时${m ? `${m}分` : ""}` : `${h}h${m ? ` ${m}m` : ""}`;
   return zh ? `${m}分` : `${m}m`;
 }
+
+// localInput writes Unix seconds the way <input type="datetime-local"> has it.
+export function localInput(ts: number): string {
+  const d = new Date(ts * 1000);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}

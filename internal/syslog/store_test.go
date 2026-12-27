@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -57,12 +58,94 @@ func TestStoreWritesQueriesAndPrunes(t *testing.T) {
 	if got, _ := s.List(ctx, "ws1", Query{MaxSeverity: -1}); len(got) != 2 {
 		t.Fatalf("age prune: %+v", got)
 	}
-	s.MaxRows = 1
-	if err := s.Prune(ctx, at); err != nil {
+}
+
+// A switch that floods the log pushes out its own messages, not those of the
+// others.
+func TestPruneKeepsTheQuietDevices(t *testing.T) {
+	ctx := context.Background()
+	db := testutil.Store(t)
+	testutil.Workspace(t, db, "ws1")
+	s := NewStore(db, 24*time.Hour, 100)
+	at := time.Now().UTC().Truncate(time.Second)
+	s.Enqueue("ws1", "192.0.2.10", Frame{Text: "quiet", Severity: 5}, at)
+	for i := range 300 {
+		s.Enqueue("ws1", "192.0.2.11", Frame{Text: "storm " + strconv.Itoa(i), Severity: 5}, at.Add(time.Duration(i)*time.Millisecond))
+	}
+	for range 20 {
+		s.Enqueue("ws1", "192.0.2.12", Frame{Text: "some", Severity: 5}, at.Add(time.Second))
+	}
+	if _, err := s.flush(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := s.List(ctx, "ws1", Query{MaxSeverity: -1}); len(got) != 1 || got[0].Text != "plain text" {
-		t.Fatalf("row prune: %+v", got)
+	if err := s.Prune(ctx, at.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	for source, want := range map[string]int{"192.0.2.10": 1, "192.0.2.11": 79, "192.0.2.12": 20} {
+		got, err := s.List(ctx, "ws1", Query{Source: source, MaxSeverity: -1, Limit: 500})
+		if err != nil || len(got) != want {
+			t.Errorf("%s keeps %d, want %d (%v)", source, len(got), want, err)
+		}
+		if source == "192.0.2.11" && got[0].Text != "storm 299" {
+			t.Errorf("the newest are kept: %q", got[0].Text)
+		}
+	}
+	if n := fairShare([]int{5, 5}, 100); n < 5 {
+		t.Errorf("nothing to delete below the limit: %d", n)
+	}
+}
+
+func TestMessagesOfATime(t *testing.T) {
+	ctx := context.Background()
+	db := testutil.Store(t)
+	testutil.Workspace(t, db, "ws1")
+	s := NewStore(db, 24*time.Hour, 1000)
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	if got, err := s.Since(ctx, "ws1"); err != nil || !got.IsZero() {
+		t.Fatalf("%v %v", got, err)
+	}
+	for i := range 60 {
+		s.Enqueue("ws1", "192.0.2.1"+strconv.Itoa(i%2), Frame{Text: strconv.Itoa(i), Severity: 5}, at.Add(time.Duration(i)*time.Second))
+	}
+	if _, err := s.flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	texts := func(rows []Row) string {
+		var out []string
+		for _, r := range rows {
+			out = append(out, r.Text)
+		}
+		return strings.Join(out, " ")
+	}
+	sec := func(n int) time.Time { return at.Add(time.Duration(n) * time.Second) }
+	for _, c := range []struct {
+		q    Query
+		want string
+	}{
+		{Query{From: sec(10), To: sec(13)}, "13 12 11 10"},
+		{Query{From: sec(10), To: sec(13), Oldest: true, Limit: 2}, "10 11"},
+		{Query{From: sec(56)}, "59 58 57 56"},
+		{Query{To: sec(2)}, "2 1 0"},
+		{Query{From: sec(10), To: sec(13), Sources: []string{"192.0.2.11"}}, "13 11"},
+		{Query{From: sec(10), To: sec(13), Sources: []string{}}, ""},
+		{Query{From: sec(200)}, ""},
+		{Query{To: sec(-5)}, ""},
+	} {
+		c.q.MaxSeverity = -1
+		got, err := s.List(ctx, "ws1", c.q)
+		if err != nil || texts(got) != c.want {
+			t.Errorf("%+v: %q, want %q (%v)", c.q, texts(got), c.want, err)
+		}
+	}
+	got, more, err := s.Around(ctx, "ws1", []string{"192.0.2.10"}, sec(0), sec(20), sec(60), 3)
+	if err != nil || !more || texts(got) != "24 22 20 18 16 14" {
+		t.Errorf("%q %v %v", texts(got), more, err)
+	}
+	if got, more, err = s.Around(ctx, "ws1", []string{"192.0.2.10"}, sec(17), sec(20), sec(23), 3); err != nil || more || texts(got) != "22 20 18" {
+		t.Errorf("%q %v %v", texts(got), more, err)
+	}
+	if got, err := s.Since(ctx, "ws1"); err != nil || !got.Equal(at) {
+		t.Errorf("%v %v", got, err)
 	}
 }
 

@@ -30,10 +30,11 @@ export type Periods<T> = [T | null, T | null, T | null];
 export type Bad = "" | "degraded" | "critical";
 
 export interface ReplayPing {
-  key: string;
+  key: string; // of its curve, empty when the reader cannot open it
   every_s: number;
   periods: Periods<PingFigures>;
-  bad: [Bad, Bad, Bad];
+  bad_rtt: [Bad, Bad, Bad];
+  bad_loss: [Bad, Bad, Bad];
 }
 
 export interface ReplayPort {

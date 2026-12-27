@@ -54,7 +54,7 @@ const VIEWS: { id: View; icon: typeof Activity }[] = [
 function Byline() {
   const { t } = useTranslation();
   return (
-    <span className="pointer-events-none print:hidden [body:has([data-testid=report])_&]:hidden fixed bottom-0.5 right-1.5 z-50 select-none text-xs leading-none text-slate-600" data-testid="byline" aria-hidden>
+    <span className="pointer-events-none print:hidden [body:has([data-testid=report])_&]:hidden max-md:[body:has([data-testid=seat-replay])_&]:hidden fixed bottom-0.5 right-1.5 z-50 select-none text-xs leading-none text-slate-600" data-testid="byline" aria-hidden>
       {t("common.byline")}
     </span>
   );
@@ -349,7 +349,7 @@ function Shell() {
   // A saved report is a document, not a page of the console.
   if (route.path === "/report") return <ReportPage ws={route.params.get("ws") ?? ws} id={route.params.get("id") ?? ""} />;
   // The alerts have their own, longer periods, and the replay its moment.
-  const timeVisible = view !== "infra" && view !== "admin" && view !== "health" && !(view === "diag" && ["alerts", "replay"].includes(route.params.get("tool") ?? ""));
+  const timeVisible = view !== "infra" && view !== "admin" && view !== "health" && !(view === "diag" && ["alerts", "replay", "logs"].includes(route.params.get("tool") ?? ""));
   return (
     <TimeProvider initial={parseRange(route.params.get("range"))}>
       <div className="flex min-h-screen flex-col">

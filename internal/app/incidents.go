@@ -312,6 +312,16 @@ func seatPorts(loads []topology.PortLoad, alias map[string]string, teams []playe
 const haEvery = 60 * time.Second
 
 func (x *incidents) changeovers(ctx context.Context, ws string, from, to time.Time) ([]incident.Entry, error) {
+	roles, err := x.roles(ctx, ws, from, to)
+	return incident.Changeovers(roles, haStep(from, to)), err
+}
+
+func haStep(from, to time.Time) time.Duration {
+	return max(haEvery, to.Sub(from)/5000).Truncate(time.Second)
+}
+
+// roles are the reads of the roles of the firewall units.
+func (x *incidents) roles(ctx context.Context, ws string, from, to time.Time) ([]incident.Role, error) {
 	if x.app.Infra == nil || x.Reader == nil {
 		return nil, nil
 	}
@@ -330,8 +340,7 @@ func (x *incidents) changeovers(ctx context.Context, ws string, from, to time.Ti
 	if len(addresses) == 0 {
 		return nil, nil
 	}
-	step := max(haEvery, to.Sub(from)/5000).Truncate(time.Second)
-	series, err := x.Reader.QueryRange(ctx, fmt.Sprintf(`sysHAStatus{job=%q,target_ip=~%q}`, infra.HAJob, strings.Join(addresses, "|")), from, to, step)
+	series, err := x.Reader.QueryRange(ctx, fmt.Sprintf(`sysHAStatus{job=%q,target_ip=~%q}`, infra.HAJob, strings.Join(addresses, "|")), from, to, haStep(from, to))
 	if err != nil {
 		return nil, err
 	}
@@ -341,7 +350,7 @@ func (x *incidents) changeovers(ctx context.Context, ws string, from, to time.Ti
 			roles = append(roles, incident.Role{At: time.UnixMilli(int64(p.T * 1000)), Unit: unit[s.Labels["target_ip"]], Active: p.V == infra.HAMaster})
 		}
 	}
-	return incident.Changeovers(roles, step), nil
+	return roles, nil
 }
 
 // gaps finds when the monitor or Prometheus did not run: Prometheus reads the
@@ -372,32 +381,20 @@ func (x *incidents) Timeline(ctx context.Context, ws string, from, to time.Time)
 	return p.line, err
 }
 
-// seats are the seats on each switch, as the players view has them now.
-func (x *incidents) seats(ws string) map[string][]incident.Seat {
+// seats are the seats that had a device on each switch when the fault began:
+// a report is mostly written when the players have left.
+func (x *incidents) seats(ctx context.Context, ws string, at time.Time) (map[string][]incident.Seat, error) {
 	out := map[string][]incident.Seat{}
-	pub, ok := x.source(ws)
-	if !ok || x.app.Players == nil {
-		return out
+	if x.app.Players == nil {
+		return out, nil
 	}
-	v, ok := x.app.Players.Get(ws)
-	if !ok {
-		return out
-	}
-	at := map[string]string{}
-	for _, n := range pub.Nodes {
-		_, addresses, _ := pub.Device(n.ID)
-		for _, a := range addresses {
-			at[a] = n.ID
+	on, err := players.SeatsOn(ctx, x.app.Store, ws, at)
+	for d, list := range on {
+		for _, k := range list {
+			out[d] = append(out[d], incident.Seat{Team: k.Team, Seat: k.Seat})
 		}
 	}
-	for _, t := range v.Teams {
-		for _, s := range t.Seats {
-			if s.Port != nil && at[s.Port.Device] != "" {
-				out[at[s.Port.Device]] = append(out[at[s.Port.Device]], incident.Seat{Team: t.Team, Seat: s.Seat})
-			}
-		}
-	}
-	return out
+	return out, err
 }
 
 // pingKey is the Ping target of an outage, "" when a ping did not tell it.
@@ -602,7 +599,13 @@ func (x *incidents) Fault(ctx context.Context, ws, id string) (incident.Saved, i
 		x.app.Logger.Debug("fault pings not read", "workspace", ws, "error", perr.Error())
 		p.line.Missing = append(p.line.Missing, "probes")
 	}
-	in := incident.FaultInput{Group: g, Events: p.events, Timeline: p.line, Net: p.net, Seats: x.seats(ws), Probes: probes, Now: now, Event: x.event(ctx, ws)}
+	began, _ := timefmt.Parse(g.Since)
+	seats, err := x.seats(ctx, ws, began)
+	if err != nil {
+		x.app.Logger.Debug("fault seats not read", "workspace", ws, "error", err.Error())
+		p.line.Missing = append(p.line.Missing, "fault_seats")
+	}
+	in := incident.FaultInput{Group: g, Events: p.events, Timeline: p.line, Net: p.net, Seats: seats, Probes: probes, Now: now, Event: x.event(ctx, ws)}
 	if len(notes) > 0 {
 		in.Note = &notes[0]
 	}

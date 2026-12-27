@@ -561,6 +561,7 @@ const enUS: Messages = {
     },
     reason: {
       report_day: "Pick today or one of the last 30 days",
+      seat_replay_range: "Pick one of the last 7 days",
       note_too_long: "At most 2000 characters each",
       note_revisions: "This was changed too many times",
       visitor_limit: "Too many readers right now, try again in a few seconds",
@@ -651,7 +652,7 @@ const enUS: Messages = {
     findings: "Abnormal: {{n}}",
     nothing: "Nothing abnormal in this period",
     found: {
-      lost: "{{n}} pings in a row unanswered",
+      lost: "Unanswered for {{n}} s",
       loss: "Loss {{value}}",
       slow: "High latency {{value}}",
       port_down: "Port down",
@@ -668,7 +669,7 @@ const enUS: Messages = {
       lines: "Internet traffic could not be read",
       events: "Events of the period are incomplete",
       logs: "Switch logs could not be read",
-      logs_cut: "The logs of that time were already removed",
+      logs_cut: "No switch logs are kept from that time",
       gaps: "The monitor was interrupted then, the data is incomplete",
     },
     player: "Player device",
@@ -728,7 +729,7 @@ const enUS: Messages = {
     gap: { monitor_stopped: "Monitor stopped", prometheus_stopped: "Nothing recorded" },
     gapLine: "{{what}}: {{from}} to {{to}}, within {{n}} s; says nothing about the devices",
     gapsUnknown: "Could not read whether the record has gaps",
-    missing: { alerts_cut: "More than 500 alerts, the newest 500 only", switch_log: "Switch logs could not be read", switch_log_cut: "Too many port events, the newest only", topology: "Topology changes could not be read", topology_cut: "Too many topology changes, the newest only", records: "Other events could not be read", records_cut: "At most 200 other events of each kind", firewall: "Firewall roles could not be read", record_gaps: "Gaps of the record could not be read", probes: "Ping record could not be read", wan: "Line traffic could not be read", seats: "Player loss could not be read", notes: "Notes could not be read" },
+    missing: { alerts_cut: "More than 500 alerts, the newest 500 only", switch_log: "Switch logs could not be read", switch_log_cut: "Too many port events, the newest only", topology: "Topology changes could not be read", topology_cut: "Too many topology changes, the newest only", records: "Other events could not be read", records_cut: "At most 200 other events of each kind", firewall: "Firewall roles could not be read", record_gaps: "Gaps of the record could not be read", probes: "Ping record could not be read", wan: "Line traffic could not be read", seats: "Player loss could not be read", fault_seats: "Affected seats could not be read", notes: "Notes could not be read" },
     faults: "Faults",
     together: "Within 60 s: one",
     togetherHint: "Devices above and below each other that went down within 60 seconds count as one; no cause is implied",
@@ -1592,7 +1593,7 @@ const enUS: Messages = {
       noOutages: "No disconnections in this range",
       dhcp: "DHCP pools",
       iperf: "iperf throughput",
-      logs: {
+      logs: { around: "Time (± {{n}} min)", newest: "Newest",
         title: "Device logs",
         search: "Search log text",
         go: "Search",

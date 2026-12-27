@@ -299,7 +299,7 @@ func Default() Config {
 		IPerfPath: "iperf3", IPerfTimeout: Duration(90 * time.Second),
 		DHCPStepTimeout: Duration(8 * time.Second), DHCPTotalTimeout: Duration(45 * time.Second),
 		ShadowMode: true, NotificationsEnabled: true, InternetProbeTargets: []string{"223.5.5.5:53", "119.29.29.29:53"}, NotifyInterval: Duration(time.Second), NotifySendTimeout: Duration(8 * time.Second), AlertMaxRows: 20000,
-		SyslogListen: "auto", SyslogRetention: Duration(7 * 24 * time.Hour), SyslogMaxRows: 200_000,
+		SyslogListen: "auto", SyslogRetention: Duration(7 * 24 * time.Hour), SyslogMaxRows: 1_000_000,
 	}
 }
 

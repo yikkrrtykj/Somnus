@@ -2,12 +2,14 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorText } from "@/components/ErrorText";
 import { ApiError } from "@/lib/api";
+import { serverNow } from "@/lib/clock";
 import { roleFor, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import type { PingView } from "@/live/infra";
 import { domainView, useLive, useNow } from "@/live/live";
-import { SEVERITIES, severityKey, severityTone, useSyslog, type SyslogFilter, type SyslogStatus } from "@/live/syslog";
-import { fmtStampDateTime } from "../format";
+import { LOG_AROUND, logTone, SEVERITIES, severityKey, useSyslog, type SyslogFilter, type SyslogStatus } from "@/live/syslog";
+import { fmtStampDateTime, localInput } from "../format";
+import { setParam, useHashRoute } from "../time";
 import { Panel } from "../ui";
 
 // V2.1 device logs (Refs #231): the switch logs V2 received itself, newest
@@ -37,8 +39,9 @@ export function LogsPanel({ ws }: { ws?: string }) {
   // The text box is applied on Enter or Search so each keystroke is not a
   // query; severity and device apply at once.
   const [draft, setDraft] = useState("");
-  const [f, setF] = useState<SyslogFilter>({ q: "", severity: null, source: "" });
-  const filter = identity ? f : { ...f, q: "", source: "" };
+  const [f, setF] = useState<Omit<SyslogFilter, "at">>({ q: "", severity: null, source: "" });
+  const at = Number(useHashRoute().params.get("at") ?? 0) || 0;
+  const filter = { ...(identity ? f : { ...f, q: "", source: "" }), at };
   const q = useSyslog(ws, filter);
   const pages = q.data?.pages ?? [];
   const rows = pages.flatMap((p) => p.messages ?? []);
@@ -53,6 +56,28 @@ export function LogsPanel({ ws }: { ws?: string }) {
       title={t("proto.diag.logs.title")}
       extra={
         <>
+          <form
+            key={at}
+            className="flex items-center gap-1"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const s = Math.floor(new Date(String(new FormData(e.currentTarget).get("at"))).getTime() / 1000);
+              if (s > 0) setParam("at", String(s));
+            }}
+          >
+            <label className="flex items-center gap-1">
+              {t("proto.diag.logs.around", { n: LOG_AROUND / 60 })}
+              <input type="datetime-local" name="at" step={1} required className={sel} defaultValue={at ? localInput(at) : ""} max={localInput(serverNow() / 1000)} data-testid="logs-at" />
+            </label>
+            <button type="submit" className={btn} data-testid="logs-at-go">
+              {t("incidents.open")}
+            </button>
+          </form>
+          {at ? (
+            <button type="button" className={btn} onClick={() => setParam("at", undefined)} data-testid="logs-newest">
+              {t("proto.diag.logs.newest")}
+            </button>
+          ) : null}
           {identity ? (
             <form
               className="flex items-center gap-1"
@@ -139,7 +164,7 @@ export function LogsPanel({ ws }: { ws?: string }) {
                   <tr key={r.id} className="border-t border-bg-3 align-top max-md:flex max-md:flex-wrap" data-testid="logs-row">
                     <td className="whitespace-nowrap px-1.5 py-1 text-slate-400">{fmtStampDateTime(r.received_at, i18n.language)}</td>
                     <td className="whitespace-nowrap px-1.5 py-1 text-slate-300">{label(r.source)}</td>
-                    <td className={cn("whitespace-nowrap px-1.5 py-1", severityTone(r.severity))}>{t(severityKey(r.severity))}</td>
+                    <td className={cn("whitespace-nowrap px-1.5 py-1", logTone(r))}>{t(severityKey(r.severity))}</td>
                     <td className="break-all px-1.5 py-1 font-mono text-slate-200 max-md:w-full max-md:pt-0">{r.text}</td>
                   </tr>
                 ))}

@@ -36,7 +36,12 @@ export interface SyslogFilter {
   q: string;
   severity: number | null;
   source: string;
+  // The moment around which to look, in seconds; without: the newest.
+  at?: number;
 }
+
+// How far around a moment the logs are listed, in seconds.
+export const LOG_AROUND = 300;
 
 export const SYSLOG_PAGE = 200;
 
@@ -45,6 +50,10 @@ export function syslogPath(ws: string, f: SyslogFilter, before?: number): string
   if (f.q.trim()) p.set("q", f.q.trim());
   if (f.severity !== null) p.set("severity", String(f.severity));
   if (f.source.trim()) p.set("source", f.source.trim());
+  if (f.at) {
+    p.set("start", new Date((f.at - LOG_AROUND) * 1000).toISOString());
+    p.set("end", new Date((f.at + LOG_AROUND) * 1000).toISOString());
+  }
   if (before) p.set("before", String(before));
   p.set("limit", String(SYSLOG_PAGE));
   return `/api/v2/workspaces/${encodeURIComponent(ws)}/syslog?${p.toString()}`;
@@ -58,11 +67,11 @@ export function nextBefore(page: SyslogPage): number | undefined {
 
 export function useSyslog(ws: string | undefined, f: SyslogFilter) {
   return useInfiniteQuery({
-    queryKey: ["syslog", ws, f.q.trim(), f.severity, f.source.trim()],
+    queryKey: ["syslog", ws, f.q.trim(), f.severity, f.source.trim(), f.at ?? 0],
     enabled: !!ws,
     retry: false,
     // The newest page follows new messages; older pages are read on demand.
-    refetchInterval: 10_000,
+    refetchInterval: f.at && Date.now() / 1000 > f.at + LOG_AROUND ? false : 10_000,
     initialPageParam: 0,
     getNextPageParam: (last: SyslogPage) => nextBefore(last),
     queryFn: ({ pageParam, signal }) => api<SyslogPage>("GET", syslogPath(ws ?? "", f, pageParam || undefined), undefined, signal),
@@ -78,5 +87,8 @@ type SeverityKey = (typeof SEVERITY_KEYS)[number];
 // emergency and is never shown red.
 export const severityKey = (s: number): `proto.diag.logs.sev.${SeverityKey | "none"}` =>
   s < 0 ? "proto.diag.logs.sev.none" : `proto.diag.logs.sev.${SEVERITY_KEYS[Math.min(Math.trunc(s), 7)] ?? "debug"}`;
-export const severityTone = (s: number): string =>
+const severityTone = (s: number): string =>
   s < 0 ? "text-slate-400" : s <= 3 ? "text-state-critical" : s === 4 ? "text-state-degraded" : s === 5 ? "text-slate-200" : "text-slate-400";
+
+// A port that came up is good news, whatever severity the switch gives it.
+export const logTone = (m: SyslogMessage): string => (/changed state to up\W*$/i.test(m.text) ? "text-slate-300" : severityTone(m.severity));

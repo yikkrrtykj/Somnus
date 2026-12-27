@@ -11,9 +11,9 @@ import { dash } from "@/live/infra";
 import { teamName } from "@/live/layouts";
 import { deviceHref, portHref, shortNames, shortPort, usePortSeries } from "@/live/ports";
 import { AROUND, useSeatReplay, type Bad, type Finding, type Hop, type PingFigures, type PortFigures, type ReplayPort, type SeatDevice, type SeatReplay } from "@/live/seatReplay";
-import { severityTone } from "@/live/syslog";
+import { logTone } from "@/live/syslog";
 import { Chart } from "../Chart";
-import { fmtBps, fmtMs, fmtStampDateTime, fmtTime } from "../format";
+import { fmtBps, fmtMs, fmtStampDateTime, fmtTime, localInput } from "../format";
 import { field, Pairs, Sub } from "../parts";
 import { PingChart } from "../PingChart";
 import { useSpeed } from "../PortGrid";
@@ -29,11 +29,6 @@ import { tone, useWords } from "./Incidents";
 const DAYS = 7;
 const text: Record<Bad, string> = { "": "text-slate-100", degraded: "font-semibold text-state-degraded", critical: "font-semibold text-state-critical" };
 const worst = (l: Bad[]): Bad => (l.includes("critical") ? "critical" : l.includes("degraded") ? "degraded" : "");
-const pad = (n: number) => String(n).padStart(2, "0");
-const local = (s: number) => {
-  const d = new Date(s * 1000);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-};
 const unix = (s: string) => Math.floor(Date.parse(s) / 1000);
 const pct = (v: number) => `${v > 0 && v < 0.1 ? (v * 100).toFixed(1) : Math.round(v * 100)}%`;
 
@@ -78,7 +73,7 @@ export function SeatReplayView({ ws, teams, seats }: { ws?: string; teams: numbe
 
 function Ask({ at, onGo, children }: { at: number; onGo: (s: number) => void; children: ReactNode }) {
   const { t } = useTranslation();
-  const [value, setValue] = useState(local(at));
+  const [value, setValue] = useState(localInput(at));
   const asked = Math.floor(new Date(value).getTime() / 1000);
   const now = serverNow() / 1000;
   return (
@@ -92,7 +87,7 @@ function Ask({ at, onGo, children }: { at: number; onGo: (s: number) => void; ch
       {children}
       <label className="flex items-center gap-1">
         {t("incidents.col.time")}
-        <input type="datetime-local" step={1} className={cn(field, "h-8")} value={value} min={local(now - DAYS * 86400)} max={local(now)} onChange={(e) => setValue(e.target.value)} data-testid="replay-at" />
+        <input type="datetime-local" step={1} className={cn(field, "h-8")} value={value} min={localInput(now - DAYS * 86400)} max={localInput(now)} onChange={(e) => setValue(e.target.value)} data-testid="replay-at" />
       </label>
       <Button type="submit" data-testid="replay-go">
         {t("incidents.open")}
@@ -158,7 +153,7 @@ interface Row {
 function rowsOf(r: SeatReplay): Row[] {
   const out: Row[] = [];
   for (const h of r.hops) {
-    out.push({ id: h.id, hop: h, chosen: h.ping ? { ping: h } : undefined, bad: worst(h.ping?.bad ?? []) });
+    out.push({ id: h.id, hop: h, chosen: h.ping ? { ping: h } : undefined, bad: worst(h.ping ? [...h.ping.bad_rtt, ...h.ping.bad_loss] : []) });
     const ports = h.kind === "player" ? (r.access ? [r.access] : []) : (h.ports ?? []);
     for (const p of ports) out.push({ id: `${h.id}|${p.port_id}`, hop: h, port: p, access: h.kind === "player", chosen: { port: p, name: h.name }, bad: worst(p.bad) });
   }
@@ -311,9 +306,9 @@ function PingCells({ h }: { h: Hop }) {
         const rate = h.rate?.periods[i];
         return (
           <span key={i} className={cell} role="cell">
-            <span className={cn("block", text[h.ping?.bad[i] ?? ""])}>
-              {one(f)}
-              {f?.probes && f.loss !== null && f.rtt_ms !== null ? <span className={cn("ml-2 whitespace-nowrap text-xs max-md:ml-0 max-md:block", !h.ping?.bad[i] && "text-slate-400")}>{t("replay.loss", { value: pct(f.loss) })}</span> : null}
+            <span className="block">
+              <span className={text[f?.probes && f.rtt_ms === null ? "critical" : (h.ping?.bad_rtt[i] ?? "")]}>{one(f)}</span>
+              {f?.probes && f.loss !== null && f.rtt_ms !== null ? <span className={cn("ml-2 whitespace-nowrap text-xs max-md:ml-0 max-md:block", h.ping?.bad_loss[i] ? text[h.ping.bad_loss[i]] : "text-slate-400")}>{t("replay.loss", { value: pct(f.loss) })}</span> : null}
             </span>
             {h.rate ? <Rate v={rate ?? null} /> : null}
           </span>
@@ -382,7 +377,9 @@ function PingCourse({ ws, hop, at, window }: { ws?: string; hop: Hop; at: number
   return (
     <Panel title={<>{name(hop)} <span className="text-xs font-normal text-slate-400">{t("replay.pingCourse")}</span></>} testId="replay-course">
       <ErrorText error={hist.error} />
-      {hist.data ? <PingChart testId="replay-chart" height={220} yFloor={hop.kind === "player" ? 50 : 10} hist={hist.data.series[0]} window={windowOf(hist.data)} moment={mark} /> : hist.isLoading ? <DataState status="loading" testId="replay-course-state" /> : null}
+      {!key ? (
+        <p className="text-sm text-slate-400" data-testid="replay-course-private">{t("replay.logsPrivate")}</p>
+      ) : hist.data ? <PingChart testId="replay-chart" height={220} yFloor={hop.kind === "player" ? 50 : 10} hist={hist.data.series[0]} window={windowOf(hist.data)} moment={mark} /> : hist.isLoading ? <DataState status="loading" testId="replay-course-state" /> : null}
     </Panel>
   );
 }
@@ -490,7 +487,7 @@ function Events({ r }: { r: SeatReplay }) {
               <li key={l.id} className={cn("grid grid-cols-[6rem_8rem_minmax(0,1fr)] gap-x-3 border-t border-bg-3 py-1 max-md:grid-cols-[5rem_minmax(0,1fr)]", near(l.received_at) && "bg-bg-2")} data-testid="replay-log">
                 <span className="tabular-nums text-slate-300">{fmtTime(unix(l.received_at), i18n.language)}</span>
                 <span className="truncate text-slate-300">{names.get(l.source) ?? l.source}</span>
-                <span className={cn("break-all font-mono max-md:col-span-2", severityTone(l.severity))}>{l.text}</span>
+                <span className={cn("break-all font-mono max-md:col-span-2", logTone(l))}>{l.text}</span>
               </li>
             ))}
           </ul>
