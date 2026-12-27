@@ -637,7 +637,7 @@ export function TopologyView({ ws }: { ws?: string }) {
     if (!c || !q) return;
     // What is on the picture first; the name of a firewall pair's shared
     // address leads to the pair.
-    const found = findNode(biz.nodes, q);
+    const found = findNode(biz.nodes, q, addresses.current);
     const box = found ? c.getElementById(found.id) : undefined;
     const n = box ? undefined : nodes.find((x) => x.name.toLowerCase().includes(q) || x.id.toLowerCase().includes(q));
     const at = box ?? (n ? c.nodes().filter((x) => x.data("device") === n.id)[0] : undefined);

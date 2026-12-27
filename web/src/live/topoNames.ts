@@ -44,13 +44,14 @@ export function shortNames(g: BizGraph, isSwitch: (device: string) => boolean, a
   };
 }
 
-// findNode is the box a typed name leads to: the one of just that name, short
-// or whole, before those that only contain it.
-export function findNode<T extends Pick<BizNode, "id" | "name" | "full">>(nodes: T[], typed: string): T | undefined {
+// findNode is the box a typed name or address leads to: the one of just that
+// name, short or whole, then the one at just that address (addresses: of each
+// device), before those whose name only contains it.
+export function findNode<T extends Pick<BizNode, "id" | "name" | "full" | "device">>(nodes: T[], typed: string, addresses?: ReadonlyMap<string, string>): T | undefined {
   const q = same(typed.trim());
   if (!q) return undefined;
   const names = (n: T) => [n.name, n.full ?? ""].map(same);
-  return nodes.find((n) => names(n).includes(q)) ?? nodes.find((n) => [...names(n), same(n.id)].some((s) => s.includes(q)));
+  return nodes.find((n) => names(n).includes(q)) ?? nodes.find((n) => addresses?.get(n.device ?? n.id) === q) ?? nodes.find((n) => [...names(n), same(n.id)].some((s) => s.includes(q)));
 }
 
 // pingAddresses is the address each device is pinged on (the first of several);

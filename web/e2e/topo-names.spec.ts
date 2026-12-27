@@ -86,6 +86,11 @@ test("the short and the whole name both lead to the switch, the exact one first"
   expect(id("24P-2")).toBe("a");
   expect(id("nothing")).toBeUndefined();
   expect(id("  ")).toBeUndefined();
+  // And the whole address of a switch; a part of one names nobody.
+  const at = new Map([["a", "192.168.10.14"], ["b", "192.168.10.1"]]);
+  expect(findNode(g.nodes, "192.168.10.1", at)?.id).toBe("b");
+  expect(findNode(g.nodes, " 192.168.10.14 ", at)?.id).toBe("a");
+  expect(findNode(g.nodes, "192.168.10", at)).toBeUndefined();
 });
 
 test("an address the reader may not see marks nothing", () => {

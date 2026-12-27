@@ -660,7 +660,7 @@ const zhCN = {
     gapsUnknown: "监控停机记录读取失败，数据是否完整未知",
     missing: { alerts_cut: "告警超过 500 条，仅含最近 500 条", switch_log: "交换机日志读取失败", switch_log_cut: "端口记录过多，仅含最近部分", topology: "拓扑变化读取失败", topology_cut: "拓扑变化过多，仅含最近部分", records: "其他事件读取失败", records_cut: "其他事件每类仅含最近 200 条", firewall: "防火墙主备记录读取失败", record_gaps: "监控停机记录读取失败", probes: "Ping 记录读取失败", wan: "外网流量读取失败", seats: "选手丢包读取失败", notes: "处置记录读取失败" },
     faults: "故障",
-    together: "同时发生",
+    together: "60 秒内归为一次",
     togetherHint: "上下级设备 60 秒内先后断开归为一次，不代表因果",
     running: "未恢复，已 {{time}}",
     alerts: "{{n}} 条告警",

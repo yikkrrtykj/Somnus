@@ -660,7 +660,7 @@ const enUS: Messages = {
     gapsUnknown: "Could not read whether the record has gaps",
     missing: { alerts_cut: "More than 500 alerts, the newest 500 only", switch_log: "Switch logs could not be read", switch_log_cut: "Too many port events, the newest only", topology: "Topology changes could not be read", topology_cut: "Too many topology changes, the newest only", records: "Other events could not be read", records_cut: "At most 200 other events of each kind", firewall: "Firewall roles could not be read", record_gaps: "Gaps of the record could not be read", probes: "Ping record could not be read", wan: "Line traffic could not be read", seats: "Player loss could not be read", notes: "Notes could not be read" },
     faults: "Faults",
-    together: "Same time",
+    together: "Within 60 s: one",
     togetherHint: "Devices above and below each other that went down within 60 seconds count as one; no cause is implied",
     running: "Not over, {{time}} so far",
     alerts: "{{n}} alerts",

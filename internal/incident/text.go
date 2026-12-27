@@ -149,6 +149,9 @@ func (w writer) entry(x Entry) string {
 		what = w.say("%s：%s", "%s: %s", x.Subject, w.category(x.Category))
 	case KindEnded:
 		what = w.say("%s：%s 恢复", "%s: %s over", x.Subject, w.category(x.Category))
+		if !w.en && strings.HasSuffix(w.category(x.Category), "断开") {
+			what = x.Subject + "：恢复"
+		}
 		if x.Text == notify.TransitionWithdrawn {
 			what = w.say("%s：%s 目标已移除，告警结束", "%s: %s ended, target removed", x.Subject, w.category(x.Category))
 		}
