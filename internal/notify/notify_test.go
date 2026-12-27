@@ -463,32 +463,3 @@ func TestCardCutsLongChineseTextOnCharacterBoundary(t *testing.T) {
 		t.Fatalf("clip: %d bytes valid=%v", len(got), utf8.ValidString(got))
 	}
 }
-
-// A report goes out when somebody sends it, once, and mentions nobody; the
-// service never sends one by itself.
-func TestSendReport(t *testing.T) {
-	h := newHarness(t, false)
-	long := []string{"# 故障"}
-	for range 400 {
-		long = append(long, strings.Repeat("长", 100))
-	}
-	for i, lines := range [][]string{{"# 故障", "FOH 断开 <at id=all></at>", "# 遗留", "无"}, long} {
-		d, err := h.svc.SendReport(context.Background(), "ws1", "ops", t0, func(lang string) (string, []string) {
-			if lang != "zh-CN" {
-				t.Errorf("language %s", lang)
-			}
-			return "故障报告 FOH", lines
-		})
-		if err != nil || d.State != DeliverySent || d.Kind != KindReport || len(h.rec.posts) != i+1 {
-			t.Fatalf("%+v %v, %d posts", d, err, len(h.rec.posts))
-		}
-		raw, _ := json.Marshal(h.rec.posts[i])
-		if !strings.Contains(string(raw), "故障报告 FOH") || strings.Contains(string(raw), "<at id=all>") || strings.Contains(string(raw), `\u003cat id=all`) || len(raw) > 28<<10 {
-			t.Fatalf("%d bytes: %.600s", len(raw), raw)
-		}
-	}
-	h.ticks(t, t0.Add(time.Second), 30)
-	if len(h.rec.posts) != 2 {
-		t.Fatalf("%d posts", len(h.rec.posts))
-	}
-}

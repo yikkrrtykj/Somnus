@@ -628,26 +628,18 @@
         ]
       }
     },
-    "/api/v2/workspaces/{ws}/reports/{id}/send": {
-      "post": {
-        "operationId": "sendReport",
-        "description": "Sends a saved report to the Feishu group of the Workspace, once (audited). Reports are never sent by themselves.",
+    "/api/v2/workspaces/{ws}/reports/{id}/word": {
+      "get": {
+        "operationId": "reportWord",
+        "description": "A saved report as a Word file, in the language asked for (zh-CN when there is none), with what the caller may read.",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
-              "application/json": {
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ],
-                  "additionalProperties": false
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }
@@ -677,8 +669,9 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-monitor-action": "metrics.read",
         "security": [
+          {},
           {
             "cookieSession": []
           },
@@ -693,6 +686,18 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "zh-CN",
+                "en-US"
+              ]
             }
           }
         ]
@@ -7312,10 +7317,14 @@
           "title": {
             "type": "string"
           },
+          "info": {
+            "$ref": "#/components/schemas/ReportTable"
+          },
           "sections": {
             "type": "array",
             "items": {
               "type": "object",
+              "description": "Paragraphs, then tables, then charts. One saved by 2.2.8 has lines only.",
               "properties": {
                 "title": {
                   "type": "string"
@@ -7324,6 +7333,42 @@
                   "type": "array",
                   "items": {
                     "type": "string"
+                  }
+                },
+                "tables": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReportTable"
+                  }
+                },
+                "plots": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "chart": {
+                        "type": "string",
+                        "description": "The id of one of the charts."
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "names": {
+                        "type": [
+                          "array",
+                          "null"
+                        ],
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "chart",
+                      "title",
+                      "names"
+                    ],
+                    "additionalProperties": false
                   }
                 }
               },
@@ -7372,6 +7417,12 @@
           "report": {
             "type": "object",
             "description": "The facts the text is written from."
+          },
+          "charts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportChart"
+            }
           },
           "text": {
             "type": "object",
@@ -12380,6 +12431,177 @@
           "configured",
           "controller",
           "devices"
+        ],
+        "additionalProperties": false
+      },
+      "ReportChart": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "lines",
+              "strips"
+            ]
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "ticks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "number"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "at",
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "unit": {
+            "type": "string"
+          },
+          "step_s": {
+            "type": "integer"
+          },
+          "top": {
+            "type": "number"
+          },
+          "marks": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          },
+          "down": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "a": {
+                  "type": "number"
+                },
+                "b": {
+                  "type": "number"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "down",
+                    "gap"
+                  ]
+                }
+              },
+              "required": [
+                "a",
+                "b",
+                "kind"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "strips": {
+            "type": "array",
+            "items": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "object",
+                "properties": {
+                  "a": {
+                    "type": "number"
+                  },
+                  "b": {
+                    "type": "number"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "down",
+                      "gap"
+                    ]
+                  }
+                },
+                "required": [
+                  "a",
+                  "b",
+                  "kind"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "offset_s": {
+            "type": "integer",
+            "description": "How far the clock of the site is ahead of UTC."
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "from",
+          "to",
+          "ticks",
+          "offset_s"
+        ],
+        "additionalProperties": false
+      },
+      "ReportTable": {
+        "type": "object",
+        "description": "Without a head every other cell names the one after it.",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "head": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rows": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "rows"
         ],
         "additionalProperties": false
       }

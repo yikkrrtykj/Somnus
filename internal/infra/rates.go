@@ -174,6 +174,7 @@ func ComputeDirection(raw []Sample, ev Evidence, rules RateRules, end, now time.
 	// broken[i] is true when the step from i-1 to i is not a normal
 	// increment (or either sample is unusable).
 	broken := make([]bool, len(samples))
+	missed := make([]bool, len(samples)) // broken only because a read in between is missing
 	intervalBroken := make([]bool, len(samples))
 	cr := counter.Rules{Bits: 64, MaxGap: rules.MaxGap, MaxRate: maxBps / 8}
 	for i := 1; i < len(samples); i++ {
@@ -193,7 +194,7 @@ func ComputeDirection(raw []Sample, ev Evidence, rules RateRules, end, now time.
 		default:
 			st := counter.Classify(samples[i-1], samples[i], cr)
 			d.Steps[string(st.Kind)]++
-			broken[i] = st.Kind != counter.Normal
+			broken[i], missed[i] = st.Kind != counter.Normal, st.Kind == counter.Gap
 		}
 	}
 	usable := func(i int) bool { return valid[i] && (ev.Active == nil || ev.Active(samples[i].At)) }
@@ -269,6 +270,9 @@ func ComputeDirection(raw []Sample, ev Evidence, rules RateRules, end, now time.
 			d.Validity, d.Reason = "unknown", "current_segment_pending"
 		} else {
 			d.Validity, d.Reason = "stale", "no_recent_sample"
+			if rules.MaxAge > 0 && now.Sub(samples[len(samples)-1].At) <= rules.MaxAge {
+				d.Reason = ReasonNextRead
+			}
 		}
 	case samples[lastIdx].At.After(now):
 		d.Validity, d.Reason = "stale", "sample_too_old"
@@ -278,6 +282,9 @@ func ComputeDirection(raw []Sample, ev Evidence, rules RateRules, end, now time.
 		d.Validity, d.Reason = "stale", "sample_too_old"
 	case ev.CurrentSegment != nil && ((i0 >= 0 && !ev.CurrentSegment(samples[i0].At)) || (i0 < 0 && !ev.CurrentSegment(prevBoundary))):
 		d.Validity, d.Reason = "unknown", "current_segment_pending"
+		if i0 < 0 && missed[lastIdx] { // the same interface before and after, and no read in between
+			d.Reason = ReasonNextRead
+		}
 	case ev.IntervalBlocked != nil && ev.IntervalBlocked(samples[lastIdx].At, end):
 		d.Validity, d.Reason = "unknown", "other_holder_since_sample"
 	case ev.IntervalBlocked != nil && i0 >= 0 && ev.IntervalBlocked(samples[i0].At, end):
@@ -286,7 +293,7 @@ func ComputeDirection(raw []Sample, ev Evidence, rules RateRules, end, now time.
 		if anyIntervalBlocked(i0, lastIdx) {
 			d.Validity, d.Reason = "unknown", "other_holder_in_interval"
 		} else {
-			d.Validity, d.Reason = "unknown", breakReason(broken, valid, attr, samples, ev.Active, lastIdx)
+			d.Validity, d.Reason = "unknown", breakReason(broken, missed, valid, attr, samples, ev.Active, i0, lastIdx)
 		}
 	default:
 		if ev.CurrentSegment != nil {
@@ -317,7 +324,11 @@ func ComputeDirection(raw []Sample, ev Evidence, rules RateRules, end, now time.
 	return d
 }
 
-func breakReason(broken, valid, attr []bool, samples []counter.Sample, active Active, i int) string {
+// ReasonNextRead: a rate takes two reads in a row, and one is missing, as after
+// a restart. The next read brings it, so it is no failure.
+const ReasonNextRead = "awaiting_next_read"
+
+func breakReason(broken, missed, valid, attr []bool, samples []counter.Sample, active Active, i0, i int) string {
 	switch {
 	case !attr[i]:
 		return "not_attributable"
@@ -327,8 +338,22 @@ func breakReason(broken, valid, attr []bool, samples []counter.Sample, active Ac
 		return "interface_not_active"
 	case i == 0:
 		return "single_sample"
+	case broken[i] && missed[i]:
+		return ReasonNextRead
 	case broken[i]:
 		return "counter_break"
+	}
+	// What broke before it, the newest.
+	for k := i - 1; k > 0 && k > i0; k-- {
+		if broken[k] {
+			if missed[k] {
+				return ReasonNextRead
+			}
+			break
+		}
+	}
+	if i0 < 0 {
+		return ReasonNextRead
 	}
 	return "counter_break_in_window"
 }

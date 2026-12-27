@@ -449,6 +449,69 @@ func (x *incidents) zone(ctx context.Context, ws string) (string, *time.Location
 	return cmp.Or(zone, notify.DefaultTimezone), notify.Location(zone)
 }
 
+// event is the name of the event.
+func (x *incidents) event(ctx context.Context, ws string) string {
+	if x.app.ConfigSvc != nil {
+		if agg, _, err := x.app.ConfigSvc.Active(ctx, ws); err == nil {
+			return agg.Basics.EventName
+		}
+	}
+	return ""
+}
+
+// drawn is how many devices and how many lines of a fault have a chart.
+const drawn = 2
+
+// curves are the pings of the devices of a fault that fell first, and the
+// traffic of its lines. What cannot be read has no chart.
+func (x *incidents) curves(ctx context.Context, ws string, events []notify.Event, from, to time.Time) []incident.Curve {
+	var out []incident.Curve
+	seen := map[string]bool{}
+	for _, e := range events {
+		key := pingKey(e)
+		if key == "" || seen[key] || x.app.Ping == nil {
+			continue
+		}
+		if len(seen) == drawn {
+			break
+		}
+		seen[key] = true
+		// Probes one by one are read for an hour at most.
+		end := earliest(to, from.Add(ping.MaxRawSpan))
+		// Every step has a ping, so that only what was lost leaves a hole.
+		job, _, _ := strings.Cut(key, "|")
+		cfg, _ := x.app.Ping.Config(ws)
+		c := incident.NewCurve(e.Subject, "ms", 1, from, end, infra.JobInterval(job, cfg.Intervals)*3/2+time.Second)
+		points, err := x.history(ctx, ws, key, from, end)
+		if err != nil {
+			x.app.Logger.Debug("fault course not read", "workspace", ws, "error", err.Error())
+			continue
+		}
+		for _, p := range points {
+			if at, err := timefmt.Parse(p.At); err == nil && p.Valid && p.OK && p.RTTms != nil {
+				c.Add(0, at, *p.RTTms)
+			}
+		}
+		out = append(out, c)
+	}
+	var names []string
+	for _, e := range events {
+		if e.Detail[notify.DetailClass] == notify.ClassISP || e.Category == notify.CategoryISPBandwidth {
+			names = append(names, e.Subject)
+		}
+	}
+	if len(names) > 0 {
+		lines, err := x.lines(ctx, ws, from, to, names...)
+		if err != nil {
+			x.app.Logger.Debug("fault traffic not read", "workspace", ws, "error", err.Error())
+		}
+		for _, l := range lines[:min(len(lines), drawn)] {
+			out = append(out, l.Traffic)
+		}
+	}
+	return out
+}
+
 // Fault reports on the fault an alert belongs to.
 func (x *incidents) Fault(ctx context.Context, ws, id string) (incident.Saved, incident.Body, []incident.Note, error) {
 	fail := func(err error) (incident.Saved, incident.Body, []incident.Note, error) {
@@ -493,13 +556,13 @@ func (x *incidents) Fault(ctx context.Context, ws, id string) (incident.Saved, i
 		x.app.Logger.Debug("fault pings not read", "workspace", ws, "error", perr.Error())
 		p.line.Missing = append(p.line.Missing, "probes")
 	}
-	in := incident.FaultInput{Group: g, Events: p.events, Timeline: p.line, Net: p.net, Seats: x.seats(ws), Probes: probes, Now: now}
+	in := incident.FaultInput{Group: g, Events: p.events, Timeline: p.line, Net: p.net, Seats: x.seats(ws), Probes: probes, Now: now, Event: x.event(ctx, ws)}
 	if len(notes) > 0 {
 		in.Note = &notes[0]
 	}
-	f := incident.NewFault(in)
+	in.Curves = x.curves(ctx, ws, mine, from, to)
 	_, loc := x.zone(ctx, ws)
-	b, err := incident.NewBody(f, func(lang string) incident.Text { return f.Text(lang, loc) })
+	b, err := incident.NewBody(incident.NewFault(in), loc)
 	return incident.Saved{Kind: incident.KindFault, Ref: g.ID, Subject: g.Subject}, b, notes, err
 }
 
@@ -562,13 +625,13 @@ func (x *incidents) Day(ctx context.Context, ws, day string) (incident.Saved, in
 	if in.Written, err = x.Store.WithAction(ctx, ws); err != nil {
 		miss("notes", err)
 	}
-	d := incident.NewDay(in)
-	b, err := incident.NewBody(d, func(lang string) incident.Text { return d.Text(lang, loc) })
+	in.Event = x.event(ctx, ws)
+	b, err := incident.NewBody(incident.NewDay(in), loc)
 	return incident.Saved{Kind: incident.KindDaily, Ref: day, Subject: day}, b, err
 }
 
-// lines are the Internet lines with their highest rates.
-func (x *incidents) lines(ctx context.Context, ws string, from, to time.Time) ([]incident.Line, error) {
+// lines are the Internet lines, or those of only, with their rates.
+func (x *incidents) lines(ctx context.Context, ws string, from, to time.Time, only ...string) ([]incident.Line, error) {
 	if x.app.Infra == nil {
 		return nil, nil
 	}
@@ -579,11 +642,17 @@ func (x *incidents) lines(ctx context.Context, ws string, from, to time.Time) ([
 	var out []incident.Line
 	var ids []string
 	for _, l := range v.Snapshot.WAN.Lines {
-		if l.Counted() {
+		if name := cmp.Or(l.Name, l.ID); l.Counted() && (len(only) == 0 || slices.Contains(only, name)) {
 			ids = append(ids, l.ID)
-			out = append(out, incident.Line{Name: cmp.Or(l.Name, l.ID)})
+			out = append(out, incident.Line{Name: name, Traffic: incident.NewCurve(name, "bps", 2, from, to, 30*time.Second)})
 		}
 	}
+	means := make([][2]mean, len(ids))
+	defer func() {
+		for i := range out {
+			out[i].MeanIn, out[i].MeanOut = means[i][0].value(), means[i][1].value()
+		}
+	}()
 	const part = 6 * time.Hour
 	for i := 0; i < len(ids); i += infra.WANHistoryMaxLines {
 		some := ids[i:min(len(ids), i+infra.WANHistoryMaxLines)]
@@ -601,11 +670,32 @@ func (x *incidents) lines(ctx context.Context, ws string, from, to time.Time) ([
 				o.PeakOverS = max(o.PeakOverS, res.RateWindowSeconds)
 				for _, p := range l.Points {
 					o.PeakIn, o.PeakOut = higher(o.PeakIn, p.InBPS), higher(o.PeakOut, p.OutBPS)
+					at, err := timefmt.Parse(p.T)
+					for way, v := range []*float64{p.InBPS, p.OutBPS} {
+						if v != nil && err == nil {
+							o.Traffic.Add(way, at, *v)
+							means[i+k][way].add(*v)
+						}
+					}
 				}
 			}
 		}
 	}
 	return out, nil
+}
+
+type mean struct {
+	sum float64
+	n   int
+}
+
+func (m *mean) add(v float64) { m.sum, m.n = m.sum+v, m.n+1 }
+func (m mean) value() *float64 {
+	if m.n == 0 {
+		return nil
+	}
+	v := m.sum / float64(m.n)
+	return &v
 }
 
 func higher(a, b *float64) *float64 {
@@ -696,21 +786,6 @@ func (x *incidents) Saved(ctx context.Context, ws string) ([]incident.Saved, err
 
 func (x *incidents) Report(ctx context.Context, ws, id string) (incident.Saved, incident.Body, error) {
 	return x.Store.Get(ctx, ws, id)
-}
-
-// Send sends a saved report to the group of the Workspace, as it was saved.
-func (x *incidents) Send(ctx context.Context, ws, by, id string) (notify.Delivery, error) {
-	_, b, err := x.Store.Get(ctx, ws, id)
-	if err != nil {
-		return notify.Delivery{}, err
-	}
-	return x.app.Notify.SendReport(ctx, ws, by, time.Now(), func(lang string) (string, []string) {
-		t, ok := b.Text[lang]
-		if !ok {
-			t = b.Text[incident.Languages[0]]
-		}
-		return t.Title, t.Lines()
-	})
 }
 
 // Package is the evidence of a period as a file.

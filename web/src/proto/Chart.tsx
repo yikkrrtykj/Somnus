@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { INK, STATE } from "@/lib/palette";
+import { cn } from "@/lib/utils";
 import type { Smoke } from "@/live/history";
 import { bitScale } from "./format";
 import { useTime } from "./time";
@@ -57,6 +58,7 @@ export function Chart({
   height,
   failed,
   failedText,
+  waiting,
   range,
   testId,
   compact,
@@ -81,6 +83,8 @@ export function Chart({
   // failedText: why there are no samples, when it is known (default: the
   // collection failed).
   failedText?: string;
+  // waiting: there will be samples soon, so it is no failure.
+  waiting?: boolean;
   // range: the time window the data was read for (history charts show the
   // whole window, gaps included); default: the data's own extent.
   range?: [number, number];
@@ -314,7 +318,7 @@ export function Chart({
       <div ref={box} className="min-w-0" style={{ minHeight: height }} />
       {tooltip ? <div ref={tip} className="pointer-events-none absolute top-0 z-10 hidden whitespace-nowrap rounded border border-bg-3 bg-bg-2 px-1.5 py-1 text-left font-normal leading-tight text-slate-200 shadow" style={{ fontSize: Math.round((axisFont ?? 12) * k) }} data-testid={testId ? `tooltip-${testId}` : undefined} /> : null}
       {failed ? (
-        <div className="absolute inset-0 flex items-center justify-center bg-bg-0/70 text-xs font-medium text-state-critical" data-testid={testId ? `${testId}-failed` : undefined}>
+        <div className={cn("absolute inset-0 flex items-center justify-center bg-bg-0/70 text-xs font-medium", waiting ? "text-slate-400" : "text-state-critical")} data-testid={testId ? `${testId}-failed` : undefined} data-waiting={waiting ? "true" : undefined}>
           {failedText ?? tr("proto.common.collectionFailed")}
         </div>
       ) : null}

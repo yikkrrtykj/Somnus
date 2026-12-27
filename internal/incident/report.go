@@ -12,7 +12,7 @@ import (
 
 // Version of the report template: the same records under the same version give
 // the same report.
-const Version = 1
+const Version = 2
 
 // Rules a suspected cause is written by. None met: the cause is unknown.
 const (
@@ -118,6 +118,11 @@ type Fault struct {
 	Missing  []string  `json:"missing"`
 	Start    string    `json:"start"`
 	End      string    `json:"end"`
+	Event    string    `json:"event"` // the name of the event
+
+	events []notify.Event // of the group, for the strips
+	curves []Curve
+	now    time.Time
 }
 
 // FaultInput is what a fault report is made of.
@@ -129,7 +134,10 @@ type FaultInput struct {
 	Seats    map[string][]Seat // by switch
 	Probes   []Probes
 	Note     *Note
-	Now      time.Time
+	Event    string
+	// Curves are the pings and the traffic around the fault.
+	Curves []Curve
+	Now    time.Time
 }
 
 const maxReportEntries = 60
@@ -137,7 +145,8 @@ const maxReportEntries = 60
 // NewFault makes the report of a group.
 func NewFault(in FaultInput) Fault {
 	f := Fault{Version: Version, Fault: in.Group, Alerts: []Alert{}, Devices: []Named{}, Seats: []Seat{}, Lines: []string{}, Probes: in.Probes, Entries: []Entry{},
-		Gaps: []Gap{}, Suspects: []Suspect{}, Note: in.Note, Open: []string{}, Missing: in.Timeline.Missing, Start: in.Timeline.Start, End: in.Timeline.End}
+		Gaps: []Gap{}, Suspects: []Suspect{}, Note: in.Note, Open: []string{}, Missing: in.Timeline.Missing, Start: in.Timeline.Start, End: in.Timeline.End,
+		Event: in.Event, curves: in.Curves, now: in.Now}
 	if f.Probes == nil {
 		f.Probes = []Probes{}
 	}
@@ -150,6 +159,8 @@ func NewFault(in FaultInput) Fault {
 	slices.SortStableFunc(mine, func(a, b notify.Event) int {
 		return cmp.Or(cmp.Compare(a.ProblemSince, b.ProblemSince), cmp.Compare(a.Subject, b.Subject), cmp.Compare(a.ID, b.ID))
 	})
+
+	f.events = mine
 
 	about := map[string]bool{}    // devices the alerts are about
 	affected := map[string]bool{} // these and those below them
@@ -318,6 +329,89 @@ type Line struct {
 	PeakIn    *float64 `json:"peak_in_bps"`
 	PeakOut   *float64 `json:"peak_out_bps"`
 	PeakOverS int      `json:"peak_over_s"`
+	// The means over the time there are rates of; nil when there are none.
+	MeanIn  *float64 `json:"mean_in_bps"`
+	MeanOut *float64 `json:"mean_out_bps"`
+	// Up is the share of the recorded time it was not down, by the alerts;
+	// nil when it is not known what was recorded.
+	Up *float64 `json:"up"`
+	// Traffic is the course of both rates, in and out.
+	Traffic Curve `json:"-"`
+}
+
+// Often is how many times something did not answer, and for how long.
+type Often struct {
+	Name     string  `json:"name"`
+	Category string  `json:"category"`
+	Line     bool    `json:"line,omitempty"`
+	Times    int     `json:"times"`
+	Seconds  float64 `json:"seconds"`
+}
+
+type span struct{ from, to time.Time }
+
+// merged puts spans that overlap into one, in time order: two alerts of the
+// same outage are one outage.
+func merged(list []span) []span {
+	slices.SortFunc(list, func(a, b span) int { return a.from.Compare(b.from) })
+	var out []span
+	for _, s := range list {
+		if n := len(out); n > 0 && !s.from.After(out[n-1].to) {
+			out[n-1].to = later(out[n-1].to, s.to)
+		} else {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// within counts the spans that began in [from, to] and adds up the time in it.
+func within(list []span, from, to time.Time) (began int, seconds float64) {
+	for _, s := range merged(list) {
+		if !s.from.Before(from) {
+			began++
+		}
+		seconds += max(0, earlier(s.to, to).Sub(later(s.from, from)).Seconds())
+	}
+	return began, seconds
+}
+
+// ranking are the subjects of the outages that touch a period, those longest
+// away first. Seconds count within the period only.
+func ranking(events []notify.Event, from, to, now time.Time) []Often {
+	spans := map[string][]span{}
+	out := []Often{}
+	for _, e := range events {
+		s := span{since(e), until(e, now)}
+		if !IsOutage(e) || s.to.Before(from) || s.from.After(to) {
+			continue
+		}
+		if spans[e.Subject] == nil {
+			out = append(out, Often{Name: e.Subject, Category: e.Category, Line: isLine(e)})
+		}
+		spans[e.Subject] = append(spans[e.Subject], s)
+	}
+	for i := range out {
+		list := spans[out[i].Name]
+		_, out[i].Seconds = within(list, from, to)
+		out[i].Times = len(merged(list))
+	}
+	slices.SortFunc(out, func(a, b Often) int { return cmp.Or(cmp.Compare(b.Seconds, a.Seconds), cmp.Compare(a.Name, b.Name)) })
+	return out
+}
+
+func earlier(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 // SeatLoss is the share of its pings a seat lost.
@@ -349,9 +443,17 @@ type Day struct {
 	APBrief   int            `json:"ap_brief"`
 	APOutages int            `json:"ap_outages"`
 	Others    map[string]int `json:"others"` // alerts of other kinds, by category
-	// Unwritten are the faults without a word on what was done.
+	// Faults are the groups that touch the day, the newest first; Unwritten
+	// those without a word on what was done.
+	Faults    []Group  `json:"faults"`
 	Unwritten []Group  `json:"unwritten"`
+	Often     []Often  `json:"often"`
+	Seats     int      `json:"seats"` // whose loss is known
 	Missing   []string `json:"missing"`
+	Event     string   `json:"event"`
+
+	events []notify.Event // for the strips
+	now    time.Time
 }
 
 // DayInput is what a day report is made of.
@@ -369,52 +471,31 @@ type DayInput struct {
 	// Written are the alerts whose fault has a word on what was done.
 	Written map[string]bool
 	Missing []string
+	Event   string
 	Now     time.Time
 }
 
 // maxSeats is how many seats a day names.
-const maxSeats = 5
+const maxSeats = 10
 
 // NewDay makes the report of a day.
 func NewDay(in DayInput) Day {
 	d := Day{Version: Version, Day: in.Day, Zone: in.Zone, Start: timefmt.Format(in.From), End: timefmt.Format(in.To), Partial: in.Partial, Gaps: append([]Gap{}, in.Gaps...),
-		Running: []Group{}, Lines: append([]Line{}, in.Lines...), SeatLoss: []SeatLoss{}, Others: map[string]int{}, Unwritten: []Group{}, Missing: append([]string{}, in.Missing...)}
+		Running: []Group{}, Lines: append([]Line{}, in.Lines...), SeatLoss: []SeatLoss{}, Others: map[string]int{}, Faults: []Group{}, Unwritten: []Group{}, Missing: append([]string{}, in.Missing...),
+		Seats: len(in.SeatLoss), Event: in.Event, events: in.Events, now: in.Now, Often: ranking(in.Events, in.From, in.To, in.Now)}
+	recorded := in.To.Sub(in.From).Seconds()
 	if in.GapsKnown {
 		lost := 0.0
 		for _, g := range in.Gaps {
 			lost += g.Seconds()
 		}
+		recorded -= lost
 		c := 1 - min(1, lost/max(1, in.To.Sub(in.From).Seconds()))
 		d.Complete = &c
-	}
-	type span struct{ from, to time.Time }
-	clip := func(a, b time.Time) (span, bool) {
-		if a.Before(in.From) {
-			a = in.From
-		}
-		if b.After(in.To) {
-			b = in.To
-		}
-		return span{a, b}, b.After(a)
-	}
-	union := func(list []span) float64 {
-		slices.SortFunc(list, func(a, b span) int { return a.from.Compare(b.from) })
-		total, end := 0.0, time.Time{}
-		for _, s := range list {
-			if s.from.Before(end) {
-				s.from = end
-			}
-			if s.to.After(s.from) {
-				total += s.to.Sub(s.from).Seconds()
-				end = s.to
-			}
-		}
-		return total
 	}
 	var all []span
 	lines := map[string][]span{}
 	for _, e := range in.Events {
-		s, ok := clip(since(e), until(e, in.Now))
 		began := !since(e).Before(in.From) // else it is a fault of the day before
 		if !IsOutage(e) {
 			if began {
@@ -422,21 +503,13 @@ func NewDay(in DayInput) Day {
 			}
 			continue
 		}
-		if ok {
-			all = append(all, s)
-		}
+		s := span{since(e), until(e, in.Now)}
+		all = append(all, s)
 		switch {
 		case e.Detail[notify.DetailClass] == notify.ClassISP:
-			if ok {
-				lines[e.Subject] = append(lines[e.Subject], s)
-			}
-			i := slices.IndexFunc(d.Lines, func(l Line) bool { return l.Name == e.Subject })
-			if i < 0 {
+			lines[e.Subject] = append(lines[e.Subject], s)
+			if !slices.ContainsFunc(d.Lines, func(l Line) bool { return l.Name == e.Subject }) {
 				d.Lines = append(d.Lines, Line{Name: e.Subject})
-				i = len(d.Lines) - 1
-			}
-			if began {
-				d.Lines[i].Outages++
 			}
 		case e.Category == notify.CategoryAPICMP && began:
 			if e.Detail[notify.DetailBrief] != "" {
@@ -446,14 +519,20 @@ func NewDay(in DayInput) Day {
 			}
 		}
 	}
-	d.OutageS = union(all)
-	for i, l := range d.Lines {
-		d.Lines[i].DownS = union(lines[l.Name])
+	_, d.OutageS = within(all, in.From, in.To)
+	for i := range d.Lines {
+		l := &d.Lines[i]
+		l.Outages, l.DownS = within(lines[l.Name], in.From, in.To)
+		if in.GapsKnown && recorded > 0 {
+			up := max(0, 1-l.DownS/recorded)
+			l.Up = &up
+		}
 	}
 	for _, g := range Groups(in.Events, in.Net, in.Now) {
 		if !g.Outage {
 			continue
 		}
+		d.Faults = append(d.Faults, g)
 		t, _ := timefmt.Parse(g.Since)
 		if !t.Before(in.From) {
 			d.Outages++

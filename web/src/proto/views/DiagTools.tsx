@@ -710,7 +710,7 @@ export function IPerfPanel({ ws }: { ws?: string }) {
           <label className="flex flex-col gap-0.5 text-slate-400">
             {t("live.iperf.direction")}
             <select className={sel} value={direction} onChange={(e) => setDirection(e.target.value as "both")} data-testid="iperf-direction" disabled={running}>
-              {(["both", "upload", "download"] as const).map((d) => (
+              {(["both", "download", "upload"] as const).map((d) => (
                 <option key={d} value={d}>
                   {t(`live.iperf.dir.${d}`)}
                 </option>

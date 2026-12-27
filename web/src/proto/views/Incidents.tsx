@@ -1,19 +1,18 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Download } from "lucide-react";
-import { ask } from "@/components/Ask";
+import { ArrowLeft, Download } from "lucide-react";
 import { ErrorText } from "@/components/ErrorText";
-import { deliveryTone, useDeliveryError } from "@/components/FeishuSending";
 import { Button } from "@/components/ui/button";
 import { isAddress } from "@/pages/devices";
 import type { AlertCategory } from "@/live/alerts";
-import { packageHref, plain, useReport, useReportActions, useReports, useTimeline, type FaultGroup, type FaultNote, type RecordGap, type ReportRef, type ReportView, type SavedReport, type TimelineEntry } from "@/live/incidents";
+import { packageHref, plain, useReport, useReportActions, useReports, useTimeline, wordHref, type FaultGroup, type FaultNote, type RecordGap, type ReportRef, type ReportText, type ReportView, type SavedReport, type TimelineEntry } from "@/live/incidents";
 import { dash } from "@/live/infra";
 import { useNow } from "@/live/live";
 import { deviceHref, portHref, shortNames, shortPort } from "@/live/ports";
 import { serverNow } from "@/lib/clock";
 import { cn } from "@/lib/utils";
 import { fmtDuration, fmtStampDateTime } from "../format";
+import { ReportDocument } from "../Document";
 import { field, useCanWrite } from "../parts";
 import { setParam, useHashRoute, useTime } from "../time";
 import { Panel } from "../ui";
@@ -26,6 +25,9 @@ const VIEWS = ["alerts", "timeline", "reports"] as const;
 type View = (typeof VIEWS)[number];
 
 export const reportHref = (ref: ReportRef) => `#/diag?tool=alerts&view=reports&${new URLSearchParams(ref as Record<string, string>).toString()}`;
+// A saved report has a page of its own. The address names the event, so it
+// opens for whoever it is passed on to.
+export const savedHref = (ws: string | undefined, id: string) => `#/report?${new URLSearchParams({ ws: ws ?? "", id }).toString()}`;
 
 export function AlertsTool({ ws }: { ws?: string }) {
   const { t } = useTranslation();
@@ -237,18 +239,22 @@ const day = (back: number) => {
 };
 
 function ReportsPanel({ ws }: { ws?: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const words = useWords();
   const { params, go } = useHashRoute();
   const list = useReports(ws);
   const [fault, dayOf, report] = [params.get("fault"), params.get("day"), params.get("report")];
-  const open: ReportRef = report ? { report } : fault ? { fault } : { day: dayOf ?? day(0) };
+  const open: ReportRef = fault ? { fault } : { day: dayOf ?? day(0) };
   const [date, setDate] = useState(dayOf ?? day(1));
   const show = (ref: ReportRef) => go("/diag", { tool: "alerts", view: "reports", ...ref });
+  // The address 2.2.8 gave a saved report.
+  useEffect(() => {
+    if (report && ws) window.location.replace(savedHref(ws, report));
+  }, [report, ws]);
   const name = (r: SavedReport) => (r.kind === "daily" ? t("incidents.dayOf", { day: r.ref }) : t("incidents.faultOf", { name: shortNames(dash(r.subject)), interpolation: { escapeValue: false } }));
   return (
     <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,1fr)_26rem]" data-testid="reports-panel">
-      <Report key={JSON.stringify(open)} ws={ws} target={open} onSaved={(r) => show({ report: r.id })} />
+      <Report key={JSON.stringify(open)} ws={ws} target={open} onSaved={(r) => go("/report", { ws, id: r.id })} />
       <div className="min-w-0 space-y-3">
         <Panel title={t("incidents.daily")}>
           <form
@@ -270,11 +276,16 @@ function ReportsPanel({ ws }: { ws?: string }) {
           {list.data?.length === 0 ? <p className="text-xs text-slate-400">{t("alerts.none")}</p> : null}
           <ul className="max-h-[32rem] overflow-y-auto text-sm">
             {(list.data ?? []).map((r) => (
-              <li key={r.id} className={cn("border-t border-bg-3 py-1.5", r.id === report && "bg-bg-2")} data-testid="saved-report" data-kind={r.kind}>
-                <a className="block truncate text-slate-100 hover:underline" href={reportHref({ report: r.id })}>
-                  {name(r)}
-                  {r.rev > 1 ? <span className="text-slate-400">{` · ${t("incidents.rev", { n: r.rev })}`}</span> : null}
-                </a>
+              <li key={r.id} className="border-t border-bg-3 py-1.5" data-testid="saved-report" data-kind={r.kind}>
+                <div className="flex items-baseline gap-3">
+                  <a className="min-w-0 flex-1 truncate text-slate-100 hover:underline" href={savedHref(ws, r.id)}>
+                    {name(r)}
+                    {r.rev > 1 ? <span className="text-slate-400">{` · ${t("incidents.rev", { n: r.rev })}`}</span> : null}
+                  </a>
+                  <a className={cn("shrink-0 text-xs", link)} href={wordHref(ws, r.id, i18n.language)} download data-testid="saved-word">
+                    {t("incidents.file")}
+                  </a>
+                </div>
                 <span className="text-xs tabular-nums text-slate-400">{[words.at(r.created_at), r.created_by === "system" ? t("incidents.auto") : r.created_by].filter(Boolean).join(" · ")}</span>
               </li>
             ))}
@@ -285,60 +296,80 @@ function ReportsPanel({ ws }: { ws?: string }) {
   );
 }
 
+function CopyButton({ text }: { text: ReportText }) {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button size="sm" variant="outline" onClick={() => void navigator.clipboard?.writeText(plain(text)).then(() => setCopied(true))} data-testid="report-copy">
+      {copied ? t("incidents.copied") : t("incidents.copy")}
+    </Button>
+  );
+}
+
+const inWords = (r: ReportView, lang: string) => r.text[lang] ?? r.text["zh-CN"];
+
+// A report as it would be now, to be saved.
 function Report({ ws, target, onSaved }: { ws?: string; target: ReportRef; onSaved: (r: SavedReport) => void }) {
   const { t, i18n } = useTranslation();
   const can = useCanWrite(ws);
   const read = useReport(ws, target);
   const act = useReportActions(ws);
-  const code = useDeliveryError();
-  const [copied, setCopied] = useState(false);
   const r = read.data;
-  const text = r ? (r.text[i18n.language] ?? r.text["zh-CN"]) : undefined;
-  const saved = "report" in target;
-  const send = async () => {
-    if (r && (await ask({ text: t("incidents.sendAsk"), yes: t("incidents.send") }))) act.send.mutate(r.id);
-  };
+  const text = r ? inWords(r, i18n.language) : undefined;
   const buttons: ReactNode = !r || !text ? null : (
     <>
       <LatencyLink r={r} />
-      <Button size="sm" variant="outline" onClick={() => void navigator.clipboard?.writeText(plain(text)).then(() => setCopied(true))} data-testid="report-copy">
-        {copied ? t("incidents.copied") : t("incidents.copy")}
-      </Button>
-      {can && !saved ? (
+      <CopyButton text={text} />
+      {can ? (
         <Button size="sm" disabled={act.save.isPending} onClick={() => act.save.mutate({ kind: r.kind, ref: r.ref }, { onSuccess: onSaved })} data-testid="report-save">
           {t("incidents.save")}
-        </Button>
-      ) : null}
-      {can && saved ? (
-        <Button size="sm" disabled={act.send.isPending || !!act.send.data} onClick={() => void send()} data-testid="report-send">
-          {t("incidents.send")}
         </Button>
       ) : null}
     </>
   );
   return (
     <div className="min-w-0 space-y-3">
-      <Panel testId="report" title={text ? shortNames(text.title) : t("incidents.report")} extra={buttons}>
-        <ErrorText error={read.error ?? act.save.error ?? act.send.error} />
-        {act.send.data ? (
-          <p className={cn("mb-2 text-sm", deliveryTone[act.send.data.state])} data-testid="report-sent" data-state={act.send.data.state}>
-            {t(`alerts.delivery.${act.send.data.state}`)} {code(act.send.data.last_error)}
-          </p>
-        ) : null}
+      <Panel title={t("incidents.preview")} extra={buttons}>
+        <ErrorText error={read.error ?? act.save.error} />
         {read.isLoading ? <p className="text-sm text-slate-400">{t("incidents.reading")}</p> : null}
-        {(text?.sections ?? []).map((s) => (
-          <section key={s.title} className="border-t border-bg-3 py-2 first:border-t-0 first:pt-0" data-testid="report-section">
-            <h3 className="text-xs text-slate-400">{s.title}</h3>
-            <ul className="mt-0.5 space-y-0.5 break-words text-sm text-slate-100">
-              {s.lines.map((l, i) => (
-                <li key={i}>{shortNames(l)}</li>
-              ))}
-            </ul>
-          </section>
-        ))}
-        {can && r && !saved ? <p className="mt-2 text-xs text-slate-400">{t("incidents.saveHint")}</p> : null}
+        {can && r ? <p className="mb-2 text-xs text-slate-400">{t("incidents.saveHint")}</p> : null}
+        {r && text ? <ReportDocument text={text} charts={r.charts} /> : null}
       </Panel>
-      {r?.kind === "fault" && !saved ? <Notes key={r.notes?.[0]?.rev ?? 0} ws={ws} id={r.ref} notes={r.notes ?? []} can={can} /> : null}
+      {r?.kind === "fault" ? <Notes key={r.notes?.[0]?.rev ?? 0} ws={ws} id={r.ref} notes={r.notes ?? []} can={can} /> : null}
+    </div>
+  );
+}
+
+// ReportPage is a saved report on a page of its own, like a document.
+export function ReportPage({ ws, id }: { ws?: string; id: string }) {
+  const { t, i18n } = useTranslation();
+  const read = useReport(ws, id ? { report: id } : null);
+  const r = read.data;
+  const text = r ? inWords(r, i18n.language) : undefined;
+  return (
+    <div className="min-h-screen bg-bg-1 print:bg-white" data-testid="report-page">
+      <header className="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-bg-3 bg-bg-1 px-3 py-1.5 text-sm print:hidden">
+        <a className="inline-flex h-8 items-center gap-1.5 text-slate-300 hover:text-slate-50" href="#/diag?tool=alerts&view=reports" data-testid="report-back">
+          <ArrowLeft className="h-4 w-4" aria-hidden />
+          {t("incidents.back")}
+        </a>
+        <span className="ml-auto flex items-center gap-2">
+          {text ? <CopyButton text={text} /> : null}
+          {r ? (
+            <Button size="sm" asChild>
+              <a href={wordHref(ws, r.id, i18n.language)} download data-testid="report-word">
+                <Download className="h-3.5 w-3.5" aria-hidden />
+                {t("incidents.word")}
+              </a>
+            </Button>
+          ) : null}
+        </span>
+      </header>
+      <main className="px-3 py-6 max-md:px-0 max-md:py-0 print:p-0">
+        <ErrorText error={read.error} />
+        {read.isLoading ? <p className="text-center text-sm text-slate-400">{t("common.loading")}</p> : null}
+        {r && text ? <ReportDocument text={text} charts={r.charts} /> : null}
+      </main>
     </div>
   );
 }

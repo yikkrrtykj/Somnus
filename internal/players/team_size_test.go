@@ -27,7 +27,10 @@ func TestWithTeamSize(t *testing.T) {
 		{"tournament-6", 4, 4, true},
 		{"tournament-6", 3, 3, true},
 		{"tournament-6", 5, 3, false},
-		{"tournament-64-233", 3, 3, true},
+		{"tournament-64-2layer", 3, 4, true}, // saved by 2.2.8: 4 a team now
+		{"tournament-64-233", 3, 4, true},
+		{"tournament-64-332", 3, 4, true},
+		{"tournament-64-332", 5, 4, false},
 		{"tournament-64-233", 0, 4, true},
 		{"match-5v5", 4, 5, false},
 		{"match-5v5", 5, 5, true},
@@ -51,6 +54,9 @@ func TestParseTeamSize(t *testing.T) {
 	}
 	if c, err := Parse(json.RawMessage(`{"enabled":true,"layout":"tournament-6"}`)); err != nil || c.Layout.TeamSize != 3 {
 		t.Fatalf("default: %+v %v", c.Layout, err)
+	}
+	if c, err := Parse(json.RawMessage(`{"enabled":true,"layout":"tournament-64-2layer","team_size":3}`)); err != nil || c.Layout.TeamSize != 4 {
+		t.Fatalf("saved by 2.2.8: %+v %v", c.Layout, err)
 	}
 	for _, bad := range []string{
 		`{"enabled":true,"layout":"tournament-6","team_size":5}`,

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -22,9 +23,12 @@ type Layout struct {
 	TeamSize int    `json:"team_size"`
 	// TeamSizes are the players per team an event may set on this layout
 	// (players.team_size / bigscreen.team_size); TeamSize is the default.
-	TeamSizes []int   `json:"team_sizes"`
-	Teams     []int   `json:"teams"`
-	Groups    [][]int `json:"groups"`
+	TeamSizes []int `json:"team_sizes"`
+	// retired are sizes offered before (3 of the 64-player layouts, up to
+	// 2.2.8): a configuration saved with one still loads, with the default.
+	retired []int
+	Teams   []int   `json:"teams"`
+	Groups  [][]int `json:"groups"`
 	// Configurable: the team order of this layout can be changed.
 	Configurable bool `json:"configurable"`
 }
@@ -51,15 +55,15 @@ func seq(from, to int) []int {
 var layouts = []Layout{
 	{ID: "match-5v5", Kind: "match", TeamSize: 5, TeamSizes: []int{5}, Teams: []int{1, 2}, Groups: [][]int{{1, 2}}, Configurable: true},
 	{ID: "tournament-6", Kind: "tournament", TeamSize: 3, TeamSizes: []int{3, 4}, Teams: seq(1, 6), Groups: [][]int{{1, 2, 3}, {4, 5, 6}}, Configurable: true},
-	{ID: "tournament-64-2layer", Kind: "tournament", TeamSize: 4, TeamSizes: []int{3, 4}, Teams: seq(1, 16), Groups: [][]int{seq(9, 16), seq(1, 8)}, Configurable: true},
-	{ID: "tournament-64-233", Kind: "tournament", TeamSize: 4, TeamSizes: []int{3, 4}, Teams: seq(1, 16), Groups: [][]int{seq(11, 16), seq(5, 10), seq(1, 4)}, Configurable: true},
-	{ID: "tournament-64-332", Kind: "tournament", TeamSize: 4, TeamSizes: []int{3, 4}, Teams: seq(1, 16), Groups: [][]int{seq(13, 16), seq(7, 12), seq(1, 6)}, Configurable: true},
+	{ID: "tournament-64-2layer", Kind: "tournament", TeamSize: 4, TeamSizes: []int{4}, retired: []int{3}, Teams: seq(1, 16), Groups: [][]int{seq(9, 16), seq(1, 8)}, Configurable: true},
+	{ID: "tournament-64-233", Kind: "tournament", TeamSize: 4, TeamSizes: []int{4}, retired: []int{3}, Teams: seq(1, 16), Groups: [][]int{seq(11, 16), seq(5, 10), seq(1, 4)}, Configurable: true},
+	{ID: "tournament-64-332", Kind: "tournament", TeamSize: 4, TeamSizes: []int{4}, retired: []int{3}, Teams: seq(1, 16), Groups: [][]int{seq(13, 16), seq(7, 12), seq(1, 6)}, Configurable: true},
 }
 
 // WithTeamSize returns the layout with n players per team; 0 keeps the
 // default. ok is false when the layout does not take n.
 func (l Layout) WithTeamSize(n int) (Layout, bool) {
-	if n == 0 {
+	if n == 0 || slices.Contains(l.retired, n) {
 		return l, true
 	}
 	for _, s := range l.TeamSizes {

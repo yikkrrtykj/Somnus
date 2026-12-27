@@ -251,7 +251,11 @@ func retryWait(base time.Duration, n int) time.Duration {
 }
 
 // asked reports whether somebody pressed a button for the card and waits for it.
-func asked(kind string) bool { return kind == "test" || kind == KindReport }
+func asked(kind string) bool { return kind == "test" || kind == kindReport }
+
+// kindReport are the reports 2.2.8 could send; nothing sends them any more, but
+// their rows are still there.
+const kindReport = "report"
 
 // again reports whether a card whose send had no answer is sent once more.
 func (s *Service) again(d due, ep Endpoint) bool {
@@ -955,24 +959,6 @@ func (s *Service) deliverClaimed(ctx context.Context, cfg resolvedConfig, d due,
 // once under an exclusive sending claim so concurrent Dispatch cannot race it.
 // In shadow or notifications-disabled mode it is recorded suppressed and never sent.
 func (s *Service) Test(ctx context.Context, ws, actor string, now time.Time) (Delivery, error) {
-	return s.sendNow(ctx, ws, actor, "test", "notification.test", now, func(ch Channel, now time.Time) Message {
-		return Message{Kind: "test", Workspace: ws, EventName: ch.EventName, Category: CategoryInfra, Since: now, At: now}
-	})
-}
-
-// MaxReportText bounds the text of a report card, in bytes.
-const MaxReportText = 9000
-
-// SendReport sends a report somebody chose to send, once: text gives its title
-// and lines in the language of the channel.
-func (s *Service) SendReport(ctx context.Context, ws, actor string, now time.Time, text func(lang string) (title string, lines []string)) (Delivery, error) {
-	return s.sendNow(ctx, ws, actor, KindReport, "notification.report", now, func(ch Channel, now time.Time) Message {
-		title, lines := text(ch.Language)
-		return Message{Kind: KindReport, Workspace: ws, EventName: ch.EventName, Category: CategoryInfra, Subject: title, Since: now, At: now, Report: boundReport(lines)}
-	})
-}
-
-func (s *Service) sendNow(ctx context.Context, ws, actor, kind, audit string, now time.Time, build func(Channel, time.Time) Message) (Delivery, error) {
 	if now.IsZero() {
 		now = time.Now()
 	}
@@ -982,11 +968,11 @@ func (s *Service) sendNow(ctx context.Context, ws, actor, kind, audit string, no
 		return Delivery{}, err
 	}
 	lifecycleGen := s.resolveLifecycleGen(ctx, ws)
-	msg := build(ch, now)
+	msg := Message{Kind: "test", Workspace: ws, EventName: ch.EventName, Category: CategoryInfra, Since: now, At: now}
 	var id, initialState string
 	err = s.Store.Write(ctx, func(tx *sql.Tx) error {
 		var werr error
-		id, initialState, werr = s.insertMessageRow(ctx, tx, ws, "", kind, ch, lifecycleGen, msg, now, actor, 0, &cfg)
+		id, initialState, werr = s.insertMessageRow(ctx, tx, ws, "", "test", ch, lifecycleGen, msg, now, actor, 0, &cfg)
 		return werr
 	})
 	if err != nil {
@@ -996,7 +982,7 @@ func (s *Service) sendNow(ctx context.Context, ws, actor, kind, audit string, no
 		item := due{
 			ws:                ws,
 			id:                id,
-			kind:              kind,
+			kind:              "test",
 			targetFingerprint: TargetFingerprint(ws, ch.Endpoint),
 			lifecycleGen:      lifecycleGen,
 			created:           now,
@@ -1018,7 +1004,7 @@ func (s *Service) sendNow(ctx context.Context, ws, actor, kind, audit string, no
 		case DeliveryFailed, DeliveryPending, DeliverySending, DeliveryUncertain:
 			result = "failure"
 		}
-		s.Audit(ctx, actor, ws, audit, id, result, map[string]any{"state": d.State, "error": d.LastError})
+		s.Audit(ctx, actor, ws, "notification.test", id, result, map[string]any{"state": d.State, "error": d.LastError})
 	}
 	return d, nil
 }

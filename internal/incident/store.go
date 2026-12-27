@@ -129,21 +129,28 @@ type Saved struct {
 	CreatedAt string `json:"created_at"`
 }
 
-// Body is a report with its words in every language.
+// Body is a report with its charts and its words in every language.
 type Body struct {
 	Report json.RawMessage `json:"report"`
+	Charts []Chart         `json:"charts,omitempty"`
 	Text   map[string]Text `json:"text"`
 }
 
-// NewBody is report with the words write gives for it.
-func NewBody(report any, write func(lang string) Text) (Body, error) {
+// written is a report that puts itself into words and charts.
+type written interface {
+	Text(lang string, loc *time.Location) Text
+	Charts(loc *time.Location) []Chart
+}
+
+// NewBody is report with its charts and its words, by the clock of loc.
+func NewBody(report written, loc *time.Location) (Body, error) {
 	raw, err := json.Marshal(report)
 	if err != nil {
 		return Body{}, err
 	}
-	b := Body{Report: raw, Text: map[string]Text{}}
+	b := Body{Report: raw, Charts: report.Charts(loc), Text: map[string]Text{}}
 	for _, l := range Languages {
-		b.Text[l] = write(l)
+		b.Text[l] = report.Text(l, loc)
 	}
 	return b, nil
 }
@@ -245,13 +252,17 @@ func (b Body) Anonymous() (Body, error) {
 	if b.Report, err = json.Marshal(all); err != nil {
 		return b, err
 	}
+	without := strings.NewReplacer("（"+who+" ", "（", "("+who+" ", "(").Replace
 	text := map[string]Text{}
 	for lang, t := range b.Text {
-		t.Sections = slices.Clone(t.Sections)
-		for i := range t.Sections {
-			t.Sections[i].Lines = slices.Clone(t.Sections[i].Lines)
-			for k, l := range t.Sections[i].Lines {
-				t.Sections[i].Lines[k] = strings.NewReplacer("（"+who+" ", "（", "("+who+" ", "(").Replace(l)
+		t = t.mapped(without) // as 2.2.8 wrote it
+		if t.Info != nil {
+			for _, row := range t.Info.Rows {
+				for i, cell := range row {
+					if i%2 == 1 && cell == who && slices.Contains(writtenBy, row[i-1]) {
+						row[i] = ""
+					}
+				}
 			}
 		}
 		text[lang] = t

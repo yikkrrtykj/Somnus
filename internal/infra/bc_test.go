@@ -241,3 +241,48 @@ func TestBCSourceErrorUnconfiguredAndQueries(t *testing.T) {
 		t.Fatalf("ob queries %+v", qs)
 	}
 }
+
+// While the monitor restarts nothing is read. Until there are two reads in a
+// row again the card says that it waits, and a counter that jumped, or a switch
+// that is not read any more, still says so.
+func TestBCReasonAfterARestart(t *testing.T) {
+	from := end.Add(-20 * time.Minute)
+	back := end.Add(-3 * time.Minute)
+	read := func(until time.Time, jump bool) []Series {
+		var out []Series
+		for _, s := range append(port(DomainBusinessVLAN, "192.0.2.5", "", "120", 100, from, until), upSeries(DomainBusinessVLAN, "192.0.2.5", from, until)) {
+			var kept []Sample
+			for _, x := range s.Samples {
+				if x.At.After(back.Add(-70*time.Second)) && x.At.Before(back) || x.At.Sub(from)%(30*time.Second) != 0 {
+					continue
+				}
+				if jump && x.At.After(until.Add(-30*time.Second)) && strings.HasPrefix(s.Labels["__name__"], "ifHC") {
+					x.V = 40
+				}
+				kept = append(kept, x)
+			}
+			s.Samples = kept
+			out = append(out, s)
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name  string
+		after time.Duration // since the first read
+		until time.Duration // the last one
+		jump  bool
+		want  string
+	}{
+		{"nothing read yet", -10 * time.Second, -90 * time.Second, false, ReasonNextRead},
+		{"one read", 5 * time.Second, 5 * time.Second, false, ReasonNextRead},
+		{"two reads", 35 * time.Second, 35 * time.Second, false, ""},
+		{"the counter jumped", 150 * time.Second, 150 * time.Second, true, "counter_break"},
+		{"not read for long", 5 * time.Minute, 30 * time.Second, false, "no_recent_sample"},
+	} {
+		now := back.Add(c.after)
+		got := ComputeBC(DomainBusinessVLAN, vItems, read(back.Add(c.until), c.jump), "", vBind(), 30*time.Second, now, now).Items[0]
+		if got.Reason != c.want || (got.TrafficValidity == "valid") != (c.want == "") {
+			t.Errorf("%s: %q %s, rx %+v", c.name, got.Reason, got.TrafficValidity, got.RX.Reason)
+		}
+	}
+}

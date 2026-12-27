@@ -3,8 +3,8 @@ import { plain } from "../src/live/incidents";
 import { PASSWORD } from "./server";
 
 // The timeline and the reports: what the page shows of the server's answers,
-// that only who runs the event writes, saves or sends, and that nothing is
-// sent without a yes. The rules the reports are made by are tested in Go.
+// that only who runs the event writes or saves, and that a saved report is a
+// page of its own. The rules the reports are made by are tested in Go.
 
 const t0 = Math.floor(Date.now() / 1000) - 3600;
 const iso = (s: number) => new Date((t0 + s) * 1000).toISOString();
@@ -23,8 +23,20 @@ const timeline = {
     entry(-900, "found", 60, "ha_active", "FW-2", { from: "FW-1", to: "FW-2" }),
   ],
 };
-const words = (title: string, action: string) => ({ title, sections: [{ title: "疑似原因", lines: ["FOH-24P：疑似链路或供电中断"] }, { title: "实际处置", lines: [action] }] });
-const report = (action = "未记录") => ({ id: "", kind: "fault", ref: "event-01", rev: 0, subject: "FOH-24P", created_by: "", created_at: "", report: { fault, alerts: [{ address: "10.10.10.31" }], start: iso(-300), end: iso(395) }, text: { "zh-CN": words("故障报告 FOH-24P", action), "en-US": words("Fault report FOH-24P", action) }, notes: action === "未记录" ? [] : [{ cause: "", action, remark: "", by: "oper", at: iso(500), rev: 1 }] });
+const words = (title: string, action: string) => ({
+  title,
+  info: { rows: [["故障对象", "FOH-24P", "填写人", "oper"]] },
+  sections: [
+    { title: "一、概述", lines: ["FOH-24P 断开，持续 1 分 35 秒。"] },
+    { title: "二、故障经过", lines: [], tables: [{ title: "表 1  告警记录", head: ["对象", "开始时间"], rows: [["FOH-24P", "14:03:05"]] }, { title: "表 2  原因与处置", rows: [["处置措施", action]] }], plots: [{ chart: "alerts", title: "图 1  断开时段", names: ["FOH-24P"] }, { chart: "curve-0", title: "图 2  FOH-24P Ping 延迟", names: ["延迟"] }] },
+  ],
+});
+const axis = { from: iso(-300), to: iso(300), offset_s: 28800, ticks: [{ at: 0, label: "14:00" }, { at: 0.5, label: "14:05" }, { at: 1, label: "14:10" }] };
+const charts = [
+  { id: "alerts", kind: "strips", ...axis, strips: [[{ a: 0.5, b: 0.66, kind: "down" }]] },
+  { id: "curve-0", kind: "lines", ...axis, unit: "ms", step_s: 100, top: 5, marks: [0, 5], values: [[1, 2, 1, null, null, 1]], down: [{ a: 0.5, b: 0.66, kind: "down" }] },
+];
+const report = (action = "未记录") => ({ id: "", kind: "fault", ref: "event-01", rev: 0, subject: "FOH-24P", created_by: "", created_at: "", report: { fault, alerts: [{ address: "10.10.10.31" }], start: iso(-300), end: iso(395) }, charts, text: { "zh-CN": words("网络故障报告", action), "en-US": words("Network fault report", action) }, notes: action === "未记录" ? [] : [{ cause: "", action, remark: "", by: "oper", at: iso(500), rev: 1 }] });
 const saved = { id: "report-01", kind: "fault", ref: "event-01", rev: 1, subject: "FOH-24P", created_by: "oper", created_at: iso(600) };
 
 async function mock(page: Page) {
@@ -43,7 +55,7 @@ async function mock(page: Page) {
     if (path === "/faults/event-01/report") return json(report(action));
     if (path === "/reports") return json(q.method() === "GET" ? { reports: did.some((x) => x.startsWith("POST /reports")) ? [saved] : [] } : saved);
     if (path === "/reports/report-01") return json({ ...report(action), ...saved });
-    if (path === "/reports/report-01/send") return json({ id: "d1", event_id: null, kind: "report", channel: "feishu", state: "sent", attempts: 1, next_attempt_at: null, last_error: null, created_by: "oper", created_at: iso(700), updated_at: iso(700) });
+    if (path === "/reports/report-00") return json({ ...saved, id: "report-00", report: {}, text: { "zh-CN": { title: "故障报告 FOH-24P", sections: [{ title: "实际处置", lines: ["换跳线"] }] } } });
     return r.fallback();
   });
   return did;
@@ -58,10 +70,11 @@ async function signIn(page: Page) {
 }
 
 test("a report as text keeps every line", () => {
-  expect(plain({ title: "T", sections: [{ title: "A", lines: ["1", "2"] }, { title: "B", lines: ["3"] }] })).toBe("T\n\nA\n- 1\n- 2\n\nB\n- 3");
+  expect(plain({ title: "T", sections: [{ title: "A", lines: ["1", "2"] }, { title: "B", lines: ["3"] }] })).toBe("T\n\nA\n1\n2\n\nB\n3");
+  expect(plain({ title: "T", info: { rows: [["a", "b"]] }, sections: [{ title: "A", lines: ["1"], tables: [{ title: "S", head: ["x", "y"], rows: [["2", "3"]] }] }] })).toBe("T\na\tb\n\nA\n1\nS\nx\ty\n2\t3");
 });
 
-test("timeline, fault report, note, save and send", async ({ browser }) => {
+test("timeline, fault report, note, and the saved report as a page", async ({ browser }) => {
   const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   const did = await mock(page);
@@ -87,25 +100,27 @@ test("timeline, fault report, note, save and send", async ({ browser }) => {
   await expect(page).toHaveURL(/hours=48/);
 
   await page.getByTestId("fault-report").click();
-  await expect(page.getByTestId("report")).toContainText("故障报告 FOH-24P");
+  await expect(page.getByTestId("report")).toContainText("网络故障报告");
   await expect(page.getByTestId("report")).toContainText("未记录");
-  await expect(page.getByTestId("report-send")).toHaveCount(0); // not before it is saved
+  await expect(page.getByTestId("report-word")).toHaveCount(0); // not before it is saved
   await page.getByTestId("note-action").fill("换跳线");
   await page.getByTestId("note-save").click();
   await expect(page.getByTestId("report")).toContainText("换跳线");
   expect(did).toEqual([`PUT /faults/event-01/note ${JSON.stringify({ cause: "", action: "换跳线", remark: "" })}`]);
 
+  // Saved, it opens as a document, which goes nowhere by itself.
   await page.getByTestId("report-save").click();
-  await expect(page).toHaveURL(/report=report-01/);
+  await expect(page).toHaveURL(/#\/report\?.*id=report-01/);
+  await expect(page.getByTestId("report").locator("h1")).toHaveText("网络故障报告");
+  await expect(page.getByTestId("report-chart")).toHaveCount(2);
+  await expect(page.getByTestId("report-table")).toHaveCount(3);
+  await expect(page.getByTestId("report-word")).toHaveAttribute("href", /\/reports\/report-01\/word\?lang=zh-CN/);
+  expect(did.slice(1)).toEqual([`POST /reports ${JSON.stringify({ kind: "fault", ref: "event-01" })}`]);
+  await page.getByTestId("report-back").click();
   await expect(page.getByTestId("saved-report")).toHaveCount(1);
-  // The first answer is no.
-  await page.getByTestId("report-send").click();
-  await page.getByTestId("ask-no").click();
-  expect(did).toHaveLength(2);
-  await page.getByTestId("report-send").click();
-  await page.getByTestId("ask-yes").click();
-  await expect(page.getByTestId("report-sent")).toHaveAttribute("data-state", "sent");
-  expect(did.slice(1)).toEqual([`POST /reports ${JSON.stringify({ kind: "fault", ref: "event-01" })}`, "POST /reports/report-01/send"]);
+  // One saved by 2.2.8 has lines only.
+  await page.goto("/#/report?ws=demo&id=report-00");
+  await expect(page.getByTestId("report")).toContainText("换跳线");
   await ctx.close();
 });
 
@@ -114,8 +129,11 @@ test("without a login the reports are read only", async ({ browser }) => {
   const page = await ctx.newPage();
   await mock(page);
   await page.goto("/#/diag?tool=alerts&view=reports&fault=event-01");
-  await expect(page.getByTestId("report")).toContainText("Fault report FOH-24P");
-  for (const id of ["report-save", "report-send", "report-note"]) await expect(page.getByTestId(id)).toHaveCount(0);
+  await expect(page.getByTestId("report")).toContainText("Network fault report");
+  for (const id of ["report-save", "report-note"]) await expect(page.getByTestId(id)).toHaveCount(0);
+  await page.goto("/#/report?ws=demo&id=report-01");
+  await expect(page.getByTestId("report-chart")).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.goto("/#/diag?tool=alerts&view=timeline");
   await expect(page.getByTestId("timeline-row")).toHaveCount(6);
   await expect(page.getByTestId("timeline-package")).toHaveCount(0);
@@ -133,10 +151,15 @@ test("the server makes a timeline and a day report", async ({ browser }) => {
   await expect(page.getByTestId("timeline-total")).toBeVisible();
   await expect(page.getByTestId("error")).toHaveCount(0);
   await page.getByTestId("alerts-view-reports").click();
-  await expect(page.getByTestId("report")).toContainText("日报");
-  await expect(page.getByTestId("report-section").first()).toContainText("数据完整度");
+  await expect(page.getByTestId("report")).toContainText("网络运行日报");
+  await expect(page.getByTestId("report-section").first()).toContainText("监控数据完整度");
   await page.getByTestId("report-save").click();
-  await expect(page).toHaveURL(/report=/);
-  await expect(page.getByTestId("saved-report").first()).toBeVisible();
+  await expect(page).toHaveURL(/#\/report\?.*id=rp-/);
+  await expect(page.getByTestId("report")).toContainText("网络运行日报");
+  const href = await page.getByTestId("report-word").getAttribute("href");
+  const file = await page.request.get(href ?? "");
+  expect(file.status()).toBe(200);
+  expect(file.headers()["content-type"]).toContain("wordprocessingml");
+  expect((await file.body()).subarray(0, 2).toString()).toBe("PK");
   await ctx.close();
 });

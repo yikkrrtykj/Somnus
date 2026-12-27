@@ -5,7 +5,7 @@ import { useEnum } from "../enum";
 import { ErrorText } from "@/components/ErrorText";
 import { ArrowDownLeft, ArrowUpRight, Wifi } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { DEVICE_GROUPS, byTraffic, course, dash, ifState, neverAnswered, okValue, pingState, reachState, resState, verdictState, type BCResult, type DeviceResources, type Gateway, type InfraView as InfraBody, type PingResult, type PingView, type WanLine } from "@/live/infra";
+import { DEVICE_GROUPS, byTraffic, course, dash, ifState, neverAnswered, noRateYet, wanTop, okValue, pingState, reachState, resState, verdictState, type BCResult, type DeviceResources, type Gateway, type InfraView as InfraBody, type PingResult, type PingView, type WanLine } from "@/live/infra";
 import { domainView, useLive, useNow } from "@/live/live";
 import type { State } from "@/live/state";
 import { Chart } from "../Chart";
@@ -48,6 +48,7 @@ function WanPanel({ line, gateway }: { line: WanLine; gateway?: Gateway }) {
   const utilFrac = line.in_utilization === null && line.out_utilization === null ? null : Math.max(line.in_utilization ?? 0, line.out_utilization ?? 0);
   const util = utilFrac === null ? null : utilFrac * 100;
   const failed = line.in.validity !== "valid" && line.out.validity !== "valid";
+  const why = line.state === "unbound" ? (line.state_reason ?? "unbound") : (line.in.reason ?? line.out.reason);
   const zero = !failed && rx === 0 && tx === 0;
   const utilState: State = util === null ? "unknown" : util >= 85 ? "critical" : util >= 70 ? "degraded" : "normal";
   // VB-03: a line whose ISP gateway does not answer is a line fault, shown
@@ -92,8 +93,10 @@ function WanPanel({ line, gateway }: { line: WanLine; gateway?: Gateway }) {
             unit="bps"
             compact
             yAxis
+            yMax={wanTop([line], chart.values)}
             failed={failed}
-            failedText={line.state === "unbound" ? en("reason", line.state_reason ?? "unbound") : undefined}
+            failedText={why ? en("reason", why) : undefined}
+            waiting={noRateYet(why)}
             height={92}
             series={[
               { label: t("proto.infra.rx"), color: DOWN, values: chart.values[0] ?? [] },
@@ -107,7 +110,6 @@ function WanPanel({ line, gateway }: { line: WanLine; gateway?: Gateway }) {
           {t("proto.infra.zeroTraffic")}
         </p>
       ) : null}
-      {failed && line.in.reason ? <p className="mt-1 text-xs text-slate-500" data-reason={line.in.reason}>{en("reason", line.in.reason)}</p> : null}
       {time.range.mode !== "live" ? <p className="mt-1 text-xs text-slate-500">{t("proto.infra.liveWindowOnly")}</p> : null}
     </Panel>
   );
@@ -293,7 +295,7 @@ function BCList({ r, testId, kind }: { r: BCResult; testId: string; kind: "tunne
               ) : null}
             </div>
             {chart && chart.t.length ? (
-              <Chart t={chart.t} unit="bps" failed={!valid} failedText={it.reason ? en("reason", it.reason) : undefined} height={72} compact series={[{ label: t("proto.infra.rx"), color: DOWN, values: chart.values[0] ?? [] }, { label: t("proto.infra.tx"), color: UP, values: chart.values[1] ?? [] }]} />
+              <Chart t={chart.t} unit="bps" failed={!valid} failedText={it.reason ? en("reason", it.reason) : undefined} waiting={noRateYet(it.reason)} height={72} compact series={[{ label: t("proto.infra.rx"), color: DOWN, values: chart.values[0] ?? [] }, { label: t("proto.infra.tx"), color: UP, values: chart.values[1] ?? [] }]} />
             ) : null}
           </li>
         );
@@ -323,6 +325,7 @@ function WANHistoryPanel({ ws, lines }: { ws?: string; lines: WanLine[] }) {
   const tt = r?.lines[0]?.points.map((p) => Math.floor(Date.parse(p.t) / 1000)) ?? [];
   const range: [number, number] | undefined = r ? [Date.parse(r.start) / 1000, Date.parse(r.end) / 1000] : undefined;
   const series = (dir: "in_bps" | "out_bps") => (r?.lines ?? []).map((l, i) => ({ label: l.name, color: SERIES[i] ?? INK.quiet, values: l.points.map((p) => p[dir]) }));
+  const top = wanTop(lines.filter((l) => picked.includes(l.id)), (r?.lines ?? []).flatMap((l) => [l.points.map((p) => p.in_bps), l.points.map((p) => p.out_bps)]));
   return (
     <Panel
       testId="wan-history"
@@ -360,11 +363,11 @@ function WANHistoryPanel({ ws, lines }: { ws?: string; lines: WanLine[] }) {
           <div className="grid grid-cols-1 gap-2 xl:grid-cols-2" data-testid="wan-history-charts" data-step={r.step_seconds} data-partial={r.partial ? "true" : "false"}>
             <div className="min-w-0">
               <h3 className="mb-1 text-xs text-slate-400">{t("proto.infra.rx")}</h3>
-              <Chart testId="wan-history-rx" t={tt} range={range} unit="bps" height={170} series={series("in_bps")} />
+              <Chart testId="wan-history-rx" t={tt} range={range} unit="bps" height={170} yMax={top} series={series("in_bps")} />
             </div>
             <div className="min-w-0">
               <h3 className="mb-1 text-xs text-slate-400">{t("proto.infra.tx")}</h3>
-              <Chart testId="wan-history-tx" t={tt} range={range} unit="bps" height={170} series={series("out_bps")} />
+              <Chart testId="wan-history-tx" t={tt} range={range} unit="bps" height={170} yMax={top} series={series("out_bps")} />
             </div>
           </div>
           <ul className="mt-2 space-y-0.5 text-xs text-slate-400" data-testid="wan-history-coverage">

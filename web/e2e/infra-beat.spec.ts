@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { course } from "../src/live/infra";
+import { course, wanTop } from "../src/live/infra";
 import { lastMinutes, SPARK, SPARK_S } from "../src/live/history";
 import { heard, serverNow } from "../src/lib/clock";
 
@@ -20,6 +20,20 @@ test("the traffic curve ends with the reading beside it and changes with nothing
   expect(same).toEqual(c);
   // Without a reading the course is what it was.
   expect(course({ bps: null, sample_at: null, points: [{ t: at(T), bps: 1 }] }, { bps: null, sample_at: null, points: null })).toEqual({ t: [T], values: [[1], [null]] });
+});
+
+test("the traffic chart of a line ends at the bandwidth set for it", () => {
+  const line = (down_bps: number | null, up_bps: number | null) => ({ capacity: { down_bps, up_bps } });
+  expect(wanTop([line(5e8, 1e8)], [[3e8, null], [2e8]])).toBe(5e8);
+  expect(wanTop([line(1e8, 5e8)], [[3e7]])).toBe(5e8);
+  expect(wanTop([line(null, 1e8)], [[3e7]])).toBe(1e8);
+  // More traffic than was set is not cut off.
+  expect(wanTop([line(5e8, 1e8)], [[1e8, 6e8], []])).toBeCloseTo(6.3e8);
+  // Without a bandwidth it scales by itself, also when only one of several has none.
+  expect(wanTop([line(null, null)], [[1e8]])).toBeUndefined();
+  expect(wanTop([line(1e9, null), line(null, null)], [[1e8]])).toBeUndefined();
+  expect(wanTop([line(1e9, null), line(5e8, null)], [[1e8]])).toBe(1e9);
+  expect(wanTop([], [])).toBeUndefined();
 });
 
 test("the course of a switch goes on from the history with the readings pushed since", () => {

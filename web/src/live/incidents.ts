@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import type { AlertCategory, NotificationDelivery } from "./alerts";
+import type { AlertCategory } from "./alerts";
 
 // The timeline of a period, and the fault and day reports. The server puts
 // them together and writes the words; the page shows them.
@@ -78,13 +78,52 @@ export interface SavedReport {
   created_at: string;
 }
 
+export interface ReportTable {
+  title?: string;
+  head?: string[]; // without it every other cell names the one after it
+  rows: string[][];
+}
+
+export interface ReportSection {
+  title: string;
+  lines: string[];
+  tables?: ReportTable[];
+  plots?: { chart: string; title: string; names: string[] | null }[];
+}
+
+// A report saved by 2.2.8 has a title and sections of lines only.
 export interface ReportText {
   title: string;
-  sections: { title: string; lines: string[] }[];
+  info?: ReportTable;
+  sections: ReportSection[];
+}
+
+export interface ReportSpan {
+  a: number;
+  b: number;
+  kind: "down" | "gap";
+}
+
+// What a report draws, without words; places on the time axis are 0 to 1.
+export interface ReportChart {
+  id: string;
+  kind: "lines" | "strips";
+  from: string;
+  to: string;
+  ticks: { at: number; label: string }[];
+  offset_s: number;
+  unit?: string;
+  step_s?: number;
+  top?: number;
+  marks?: number[];
+  values?: (number | null)[][];
+  down?: ReportSpan[];
+  strips?: (ReportSpan[] | null)[];
 }
 
 export interface ReportView extends SavedReport {
   report: { fault?: FaultGroup; alerts?: { address?: string }[]; start?: string; end?: string };
+  charts?: ReportChart[];
   text: Record<string, ReportText>;
   notes?: FaultNote[];
 }
@@ -137,9 +176,15 @@ export function useReportActions(ws: string | undefined) {
   return {
     note: useMutation({ mutationFn: (n: { id: string } & Pick<FaultNote, "cause" | "action" | "remark">) => api<FaultNote>("PUT", `${base(ws)}/faults/${encodeURIComponent(n.id)}/note`, { cause: n.cause, action: n.action, remark: n.remark }), onSuccess: again("report") }),
     save: useMutation({ mutationFn: (r: Pick<SavedReport, "kind" | "ref">) => api<SavedReport>("POST", `${base(ws)}/reports`, { kind: r.kind, ref: r.ref }), onSuccess: again("reports") }),
-    send: useMutation({ mutationFn: (id: string) => api<NotificationDelivery>("POST", `${base(ws)}/reports/${encodeURIComponent(id)}/send`), onSuccess: again("deliveries") }),
   };
 }
 
+export const wordHref = (ws: string | undefined, id: string, lang: string) => `${base(ws)}/reports/${encodeURIComponent(id)}/word?lang=${encodeURIComponent(lang)}`;
+
 // plain is a report as text, to be pasted somewhere.
-export const plain = (r: ReportText) => [r.title, ...r.sections.flatMap((s) => ["", s.title, ...s.lines.map((l) => `- ${l}`)])].join("\n");
+export function plain(r: ReportText): string {
+  const sheet = (t: ReportTable) => [t.title, ...[...(t.head ? [t.head] : []), ...t.rows].map((c) => c.join("\t"))].filter((x): x is string => x !== undefined);
+  const out = [r.title, ...(r.info ? sheet(r.info) : [])];
+  for (const s of r.sections) out.push("", s.title, ...s.lines, ...(s.tables ?? []).flatMap(sheet));
+  return out.join("\n");
+}

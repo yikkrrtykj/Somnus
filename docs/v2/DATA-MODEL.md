@@ -106,7 +106,7 @@ Network Health 为 Normal、Degraded、Critical 或 Unknown；Coverage 另存必
 - `0028_port_history`：`port_attachments` 记录每个 MAC 在哪个端口、从何时到何时（保留 30 天），`address_macs` 记录 IP 对应过的 MAC。来自已在读的 MAC 表和 ARP 表，不另读交换机；通往其他网络设备的端口不记。
 - `0029_port_alerts_mutes`：`port_traffic_limits` 端口流量上限，`alert_mutes` 告警静音，告警事件增加确认时间和 `port_traffic` 类别；既有告警和发送记录逐行保留。
 - `0030_ping_checks`：Ping 页添加的目标增加检测方式（`icmp`、`tcp`、`http`、`https`）、端口和路径，唯一性改按地址加检测方式；既有目标都是 `icmp`。`on_wall` 是基础设施页右侧显示的那一个，每个 Workspace 最多一个。
-- `0031_reports`：`incident_notes` 是故障报告里人工填写的原因和处置，每次修改加一行；`reports` 是保存的故障报告和日报，内容按保存时数据固定，每个 Workspace 留最近 400 份；发送记录增加 `report` 类型，既有记录逐行保留。
+- `0031_reports`：`incident_notes` 是故障报告里人工填写的原因和处置，每次修改加一行；`reports` 是保存的故障报告和日报，内容按保存时数据固定，每个 Workspace 留最近 400 份；正文是数据、图和中英文文字，网页和 Word 文件都由它生成；发送记录增加 `report` 类型，2.2.9 起报告不再发送，该类型只留给既有记录，既有记录逐行保留。
 - `0008_binding_history`（B0-R05）：管理地址与 ifIndex 历史按时间的索引（有界读取），以及地址的时间索引（排他检查）。
 - `0007_b0_readiness`：
   - 重建 `identity_reviews`（逐行原样复制）：增加 `revision` 与 Stack/组件冲突类型，0003/0005 的索引和生命周期触发器原样重建；
