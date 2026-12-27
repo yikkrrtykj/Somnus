@@ -376,7 +376,9 @@ export interface EventWANLine {
   tx_utilization?: number | null;
 }
 
-// RC.4 E4: a game server (configured name only, never its address).
+// RC.4 E4: a game server (configured name only, never its address). The
+// target chosen on the Ping page is the last one, without a name when it was
+// given an address only.
 export interface EventServer {
   name: string;
   state: "up" | "degraded" | "down" | "stale" | "unknown";
@@ -692,7 +694,7 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
   // So are those of the lines and servers.
   const wanStale = eventWAN.status === "stale";
   const lines = (!preview ? (eventWAN.body?.lines ?? []) : []).map((l) => (wanStale && l.state === "ok" ? { ...l, state: "stale" as const } : l));
-  const servers = (!preview ? (eventWAN.body?.servers ?? []) : []).map((s) => (wanStale ? { ...s, state: "stale" as const } : s));
+  const servers = (!preview ? (eventWAN.body?.servers ?? []) : []).map((s) => ({ ...s, name: s.name || t("proto.screen.chosenPing"), ...(wanStale ? { state: "stale" as const } : {}) }));
   // R03: a trend is drawn only for the probes the slots show now; after
   // servers or lines were added, removed, reordered or re-addressed an
   // older (or late) trend response is dropped, never drawn on another slot.

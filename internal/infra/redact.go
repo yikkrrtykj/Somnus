@@ -624,3 +624,23 @@ func plainName(s string) bool {
 	}
 	return true
 }
+
+var ipv4Port = regexp.MustCompile(`\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b`)
+
+// NameWithoutAddress is a typed name without any address in it, "" when
+// nothing else is left.
+func NameWithoutAddress(s string) string {
+	out := ipv4Port.ReplaceAllString(ipv6Candidate.ReplaceAllStringFunc(s, func(m string) string {
+		if a, err := netip.ParseAddr(m); err == nil && a.Is6() {
+			return ""
+		}
+		return m
+	}), "")
+	if out == s {
+		return s
+	}
+	for _, empty := range []string{"()", "（）", "[]"} {
+		out = strings.ReplaceAll(out, empty, "")
+	}
+	return strings.Trim(strings.Join(strings.Fields(out), " "), " -/·,，:：")
+}

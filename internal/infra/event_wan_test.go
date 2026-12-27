@@ -29,7 +29,7 @@ func TestEventWANProjection(t *testing.T) {
 			mk("联通 via 198.51.100.9", ObservationLogical, LineCurrent, "source_error"),
 			mk("移动", ObservationLogical, LineUnbound, "ok"),
 		}, Total: WANTotal{Complete: true, InBPS: &total, OutBPS: &r10}}}
-	k := EventWANOf(s)
+	k := EventWANOf(s, nil)
 	if len(k.Lines) != 3 || k.Lines[0].Name != "电信" || k.Lines[0].State != "ok" || *k.Lines[0].RXBPS != 50e6 || *k.Lines[0].TXBPS != 10e6 ||
 		len(k.Lines[0].RXTrend) != 1 || k.ValidUntil != "2026-12-07T10:00:31.000000000Z" || !k.Complete || *k.TotalRXBPS != 50e6 {
 		t.Fatalf("projection: %+v", k)
@@ -75,7 +75,7 @@ func TestEventWANInfraHealthAndSource(t *testing.T) {
 			Summary: Summary{InfraTotal: 4, InfraUp: 3, InfraDown: 1, InfraUnknown: 0,
 				Domains: []DomainHealth{{Domain: "wan", ValidUntil: "2026-12-07T10:00:31.000000000Z"}, {Domain: "gateway", ValidUntil: "2026-12-07T10:00:21.000000000Z"}}}}
 	}
-	k := EventWANOf(mk(map[string]SourceStatus{"wan": {State: "ok"}, "gateway": {State: "ok"}, "ha": {State: "unconfigured"}}))
+	k := EventWANOf(mk(map[string]SourceStatus{"wan": {State: "ok"}, "gateway": {State: "ok"}, "ha": {State: "unconfigured"}}), nil)
 	if k.Infra != (EventInfra{Total: 4, Normal: 3, Down: 1, Unknown: 0, ValidUntil: "2026-12-07T10:00:21.000000000Z"}) || k.Source != "ok" {
 		t.Fatalf("healthy snapshot: %+v %s", k.Infra, k.Source)
 	}
@@ -89,7 +89,7 @@ func TestEventWANInfraHealthAndSource(t *testing.T) {
 		{map[string]SourceStatus{}, "unconfigured"},
 	}
 	for _, c := range cases {
-		if got := EventWANOf(mk(c.src)).Source; got != c.want {
+		if got := EventWANOf(mk(c.src), nil).Source; got != c.want {
 			t.Fatalf("sources %+v: source %q, want %q", c.src, got, c.want)
 		}
 	}
@@ -133,7 +133,7 @@ func TestLineProbeState(t *testing.T) {
 			t.Fatalf("line %s probe %q, want %q", s.WAN.Lines[i].ID, got, w)
 		}
 	}
-	k := EventWANOf(s)
+	k := EventWANOf(s, nil)
 	if k.Lines[0].Probe != Down || k.Lines[1].Probe != "up" {
 		t.Fatalf("screen lines: %+v", k.Lines)
 	}
@@ -162,7 +162,7 @@ func TestEventWANProbesAndServers(t *testing.T) {
 			{Line: bound, Quality: "ok", In: Direction{BPS: f(50e6)}, Out: Direction{BPS: f(10e6)}, Binding: BindingBound, InUtilization: f(0.5), OutUtilization: f(0.1)},
 			{Line: noGW, Quality: "ok", In: Direction{BPS: f(1e6)}, Out: Direction{BPS: f(1e6)}, Binding: BindingBound, UtilizationReason: "capacity_unknown"},
 		}}}
-	k := EventWANOf(s)
+	k := EventWANOf(s, nil)
 	l0, l1 := k.Lines[0], k.Lines[1]
 	if !l0.HasProbe || l0.ProbeLoss == nil || *l0.ProbeLoss != 1 || l0.ProbeRTTms != nil || *l0.RXUtilization != 0.5 {
 		t.Fatalf("line probe / utilization: %+v", l0)
@@ -184,7 +184,7 @@ func TestEventWANProbesAndServers(t *testing.T) {
 			t.Fatalf("screen body carries %q: %s", leak, red)
 		}
 	}
-	lines, servers := EventProbeKeys(s)
+	lines, servers := EventProbeKeys(s, nil)
 	if len(lines) != 2 || lines[0] != "infra-isp-ping|192.0.2.1" || lines[1] != "" || len(servers) != 2 || servers[1] != "infra-srv-ping|198.51.100.11" {
 		t.Fatalf("probe keys: %v %v", lines, servers)
 	}
@@ -198,8 +198,8 @@ func TestEventProbeSlotsID(t *testing.T) {
 		return GatewayResult{GatewayTarget: GatewayTarget{Name: name, Kind: "server", Address: addr, Job: "infra-srv-ping"}}
 	}
 	snap := func(gen int64, g ...GatewayResult) *Snapshot { return &Snapshot{ConfigGeneration: gen, Gateways: g} }
-	base := EventProbeSlotsID(snap(3, srv("A", "198.51.100.1"), srv("B", "198.51.100.2")))
-	if again := EventProbeSlotsID(snap(3, srv("A", "198.51.100.1"), srv("B", "198.51.100.2"))); again != base {
+	base := EventProbeSlotsID(snap(3, srv("A", "198.51.100.1"), srv("B", "198.51.100.2")), nil)
+	if again := EventProbeSlotsID(snap(3, srv("A", "198.51.100.1"), srv("B", "198.51.100.2")), nil); again != base {
 		t.Fatalf("same slots, same generation: %s != %s", again, base)
 	}
 	for name, s := range map[string]*Snapshot{
@@ -209,7 +209,7 @@ func TestEventProbeSlotsID(t *testing.T) {
 		"added":      snap(3, srv("A", "198.51.100.1"), srv("B", "198.51.100.2"), srv("C", "198.51.100.3")),
 		"generation": snap(4, srv("A", "198.51.100.1"), srv("B", "198.51.100.2")),
 	} {
-		id := EventProbeSlotsID(s)
+		id := EventProbeSlotsID(s, nil)
 		if id == base {
 			t.Errorf("%s kept the slot ID", name)
 		}
@@ -233,7 +233,7 @@ func TestEventNewestProbes(t *testing.T) {
 			return 1
 		}, func(at time.Time) bool { return !at.Equal(hole) }, 4)
 	g := ComputeGateways([]GatewayTarget{{Kind: "isp_gateway", Address: "203.0.113.1", Job: "infra-isp-ping"}}, series, nil, ICMPQuality{LossPct: f64(20), RTTMs: f64(100)}, nil, now)[0]
-	pts := probePoints(g.Newest)
+	pts := EventProbePoints(g.Newest)
 	if len(pts) < 38 || len(pts) > 41 {
 		t.Fatalf("%d points", len(pts))
 	}
@@ -254,5 +254,35 @@ func TestEventNewestProbes(t *testing.T) {
 	// Other targets are not on that screen.
 	if g := ComputeGateways([]GatewayTarget{{Kind: "core", Address: "203.0.113.1", Job: "infra-isp-ping"}}, series, nil, ICMPQuality{LossPct: f64(20), RTTMs: f64(100)}, nil, now)[0]; g.Newest != nil {
 		t.Fatal("newest probes kept for a target no screen draws")
+	}
+}
+
+// The target chosen on the Ping page is a row after the game servers, with
+// its own slot in the trend; one that is a game server already is not told
+// twice, and its address stays here.
+func TestEventScreenShowsTheChosenPing(t *testing.T) {
+	rtt := 31.5
+	s := &Snapshot{Gateways: []GatewayResult{{GatewayTarget: GatewayTarget{Name: "游戏服 A", Kind: "server", Address: "198.51.100.10", Job: "infra-srv-ping"}, State: "up"}}}
+	chosen := &EventPing{Key: "custom:c1:1", Server: EventServer{Name: "阿里 DNS", State: "up", RTTms: &rtt}}
+	k := EventWANOf(s, chosen)
+	if len(k.Servers) != 2 || k.Servers[1].Name != "阿里 DNS" || *k.Servers[1].RTTms != rtt {
+		t.Fatalf("%+v", k.Servers)
+	}
+	if _, keys := EventProbeKeys(s, chosen); len(keys) != 2 || keys[1] != chosen.Key {
+		t.Fatalf("%v", keys)
+	}
+	if k.ProbeSlotsID != EventProbeSlotsID(s, chosen) || k.ProbeSlotsID == EventProbeSlotsID(s, nil) {
+		t.Error("another choice must be another set of slots")
+	}
+	if none := EventWANOf(&Snapshot{}, chosen); len(none.Servers) != 1 {
+		t.Errorf("without a game server: %+v", none.Servers)
+	}
+	if same := EventWANOf(s, &EventPing{Key: "infra-srv-ping|198.51.100.10", Server: chosen.Server}); len(same.Servers) != 1 {
+		t.Errorf("told twice: %+v", same.Servers)
+	}
+	for name, want := range map[string]string{"阿里 DNS": "阿里 DNS", "223.5.5.5": "", "阿里 DNS (223.5.5.5)": "阿里 DNS", "DNS 8.8.8.8:53": "DNS", "2400:3200::1": "", "Google（备）": "Google（备）"} {
+		if got := NameWithoutAddress(name); got != want {
+			t.Errorf("%q: %q, want %q", name, got, want)
+		}
 	}
 }
