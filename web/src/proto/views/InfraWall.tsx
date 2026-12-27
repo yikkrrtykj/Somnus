@@ -385,8 +385,9 @@ function useReadings(rows: Row[]): Map<string, Reading[]> {
 // useWith holds what was read until beat moves on, so that it is drawn with the
 // next numbers and not between two of them.
 function useWith<T>(read: { byKey: Map<string, T>; loading: boolean }, beat: string | undefined): Map<string, T> {
-  const shown = useRef({ beat, map: read.byKey });
-  if (!shown.current.map.size || (shown.current.beat !== beat && !read.loading)) shown.current = { beat, map: read.byKey };
+  const shown = useRef({ beat, map: read.byKey, whole: false });
+  // The first reading comes in parts, which are drawn as they come.
+  if (!shown.current.whole || !shown.current.map.size || (shown.current.beat !== beat && !read.loading)) shown.current = { beat, map: read.byKey, whole: !read.loading };
   return shown.current.map;
 }
 

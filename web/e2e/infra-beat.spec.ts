@@ -86,7 +86,7 @@ async function site(page: Page, validS: number) {
 }
 
 test("infrastructure screen: a number changes with its curve, and the latency is that of the last minute", async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
+  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   await site(page, 600);
   await page.goto("/#/infra");
