@@ -5,7 +5,7 @@ use std::io;
 use std::mem::{size_of, zeroed};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 
-use crate::ping::{Sent, Wire};
+use crate::ping::{Fate, Sent, Wire};
 
 fn clock(id: libc::clockid_t) -> i64 {
     let mut t = libc::timespec {
@@ -48,38 +48,66 @@ fn owned(fd: RawFd) -> OwnedFd {
 /// From linux/icmp.h, which libc leaves out.
 const ICMP_FILTER: libc::c_int = 1;
 
-/// The ICMP socket. It needs `CAP_NET_RAW` and nothing else.
+/// How many sockets the packets go out by. One to a host of our own network
+/// that is not there stays in the send buffer for the seconds the system looks
+/// for it. In a single buffer many of these leave no room for the packets to
+/// the hosts that are there.
+const WAYS: usize = 16;
+
+/// The ICMP sockets. They need `CAP_NET_RAW` and nothing else.
 pub struct Icmp {
     fd: OwnedFd,
+    out: Vec<OwnedFd>,
     buf: [u8; 1500],
+}
+
+fn icmp() -> io::Result<OwnedFd> {
+    // SAFETY: a plain system call.
+    let fd = unsafe {
+        libc::socket(
+            libc::AF_INET,
+            libc::SOCK_RAW | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
+            libc::IPPROTO_ICMP,
+        )
+    };
+    Ok(owned(check(fd)?))
+}
+
+fn set(fd: &OwnedFd, level: libc::c_int, option: libc::c_int, value: u32) -> io::Result<()> {
+    // SAFETY: the value outlives the call.
+    check(unsafe {
+        libc::setsockopt(
+            fd.as_raw_fd(),
+            level,
+            option,
+            (&raw const value).cast(),
+            size_of::<u32>() as libc::socklen_t,
+        )
+    })?;
+    Ok(())
 }
 
 impl Icmp {
     pub fn open() -> io::Result<Self> {
-        // SAFETY: plain system calls; the option values outlive them.
-        unsafe {
-            let fd = owned(check(libc::socket(
-                libc::AF_INET,
-                libc::SOCK_RAW | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
-                libc::IPPROTO_ICMP,
-            ))?);
-            let set = |level, option, value: u32| {
-                check(libc::setsockopt(
-                    fd.as_raw_fd(),
-                    level,
-                    option,
-                    (&raw const value).cast(),
-                    size_of::<u32>() as libc::socklen_t,
-                ))
-            };
-            // Echo replies only: every other bit is filtered in the kernel.
-            set(libc::SOL_RAW, ICMP_FILTER, !1)?;
-            // The time of arrival by the kernel, so a busy server does not
-            // make the network look slow.
-            set(libc::SOL_SOCKET, libc::SO_TIMESTAMPNS, 1)?;
-            set(libc::SOL_SOCKET, libc::SO_RCVBUF, 1 << 20)?;
-            Ok(Self { fd, buf: [0; 1500] })
+        let fd = icmp()?;
+        // Echo replies only: every other bit is filtered in the kernel.
+        set(&fd, libc::SOL_RAW, ICMP_FILTER, !1)?;
+        // The time of arrival by the kernel, so a busy server does not make
+        // the network look slow.
+        set(&fd, libc::SOL_SOCKET, libc::SO_TIMESTAMPNS, 1)?;
+        set(&fd, libc::SOL_SOCKET, libc::SO_RCVBUF, 1 << 20)?;
+        let mut out = Vec::with_capacity(WAYS);
+        for _ in 0..WAYS {
+            let fd = icmp()?;
+            set(&fd, libc::SOL_RAW, ICMP_FILTER, !0)?; // these read nothing
+            set(&fd, libc::SOL_SOCKET, libc::SO_SNDBUF, 1 << 20)?;
+            out.push(fd);
         }
+        Ok(Self {
+            fd,
+            out,
+            buf: [0; 1500],
+        })
     }
 
     /// The next packet with its IP header, and when the kernel got it.
@@ -122,9 +150,10 @@ impl AsRawFd for Icmp {
 }
 
 impl Wire for Icmp {
-    fn send(&mut self, packet: &[u8], to: u32) -> (Sent, bool) {
+    fn send(&mut self, packet: &[u8], to: u32) -> (Sent, Fate) {
+        let way = &self.out[to as usize % WAYS];
         // SAFETY: the address and the packet outlive the call.
-        unsafe {
+        let (sent, n) = unsafe {
             let mut a: libc::sockaddr_in = zeroed();
             a.sin_family = libc::AF_INET as libc::sa_family_t;
             a.sin_addr.s_addr = to.to_be();
@@ -132,15 +161,23 @@ impl Wire for Icmp {
             let mono = mono();
             let real = real();
             let n = libc::sendto(
-                self.fd.as_raw_fd(),
+                way.as_raw_fd(),
                 packet.as_ptr().cast(),
                 packet.len(),
                 0,
                 (&raw const a).cast(),
                 size_of::<libc::sockaddr_in>() as libc::socklen_t,
             );
-            (Sent { real, mono }, n >= 0)
+            (Sent { real, mono }, n)
+        };
+        if n >= 0 {
+            return (sent, Fate::Gone);
         }
+        let full = matches!(
+            io::Error::last_os_error().raw_os_error(),
+            Some(libc::EAGAIN | libc::ENOBUFS | libc::ENOMEM)
+        );
+        (sent, if full { Fate::Kept } else { Fate::Refused })
     }
 }
 

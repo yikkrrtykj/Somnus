@@ -324,6 +324,7 @@ func portBefore(in FaultInput, id string, at time.Time) (Entry, string, bool) {
 type Line struct {
 	Name    string  `json:"name"`
 	Outages int     `json:"outages"`
+	Carried int     `json:"carried,omitempty"` // began before the day
 	DownS   float64 `json:"down_s"`
 	// The highest rates, as means of PeakOverS seconds; nil when unknown.
 	PeakIn    *float64 `json:"peak_in_bps"`
@@ -339,7 +340,8 @@ type Line struct {
 	Traffic Curve `json:"-"`
 }
 
-// Often is how many times something did not answer, and for how long.
+// Often is how many times something stopped answering in a period, and for how
+// long in it. Times leaves out what began before.
 type Often struct {
 	Name     string  `json:"name"`
 	Category string  `json:"category"`
@@ -365,20 +367,35 @@ func merged(list []span) []span {
 	return out
 }
 
-// within counts the spans that began in [from, to] and adds up the time in it.
-func within(list []span, from, to time.Time) (began int, seconds float64) {
+// share is what of some outages falls into a period: how many began in it, how
+// many were carried into it, and their time in it.
+type share struct {
+	began, carried int
+	seconds        float64
+}
+
+// within is the share of [from, to] in list. The time nothing was recorded,
+// which does not overlap, is left out.
+func within(list []span, from, to time.Time, gaps []span) share {
+	var out share
 	for _, s := range merged(list) {
-		if !s.from.Before(from) {
-			began++
+		if s.from.Before(from) {
+			out.carried++
+		} else {
+			out.began++
 		}
-		seconds += max(0, earlier(s.to, to).Sub(later(s.from, from)).Seconds())
+		a, b := later(s.from, from), earlier(s.to, to)
+		out.seconds += max(0, b.Sub(a).Seconds())
+		for _, g := range gaps {
+			out.seconds -= max(0, earlier(b, g.to).Sub(later(a, g.from)).Seconds())
+		}
 	}
-	return began, seconds
+	return out
 }
 
 // ranking are the subjects of the outages that touch a period, those longest
 // away first. Seconds count within the period only.
-func ranking(events []notify.Event, from, to, now time.Time) []Often {
+func ranking(events []notify.Event, from, to, now time.Time, gaps []span) []Often {
 	spans := map[string][]span{}
 	out := []Often{}
 	for _, e := range events {
@@ -392,9 +409,8 @@ func ranking(events []notify.Event, from, to, now time.Time) []Often {
 		spans[e.Subject] = append(spans[e.Subject], s)
 	}
 	for i := range out {
-		list := spans[out[i].Name]
-		_, out[i].Seconds = within(list, from, to)
-		out[i].Times = len(merged(list))
+		s := within(spans[out[i].Name], from, to, gaps)
+		out[i].Times, out[i].Seconds = s.began, s.seconds
 	}
 	slices.SortFunc(out, func(a, b Often) int { return cmp.Or(cmp.Compare(b.Seconds, a.Seconds), cmp.Compare(a.Name, b.Name)) })
 	return out
@@ -432,9 +448,12 @@ type Day struct {
 	// Complete is the share of the day there is a record of; nil: not known.
 	Complete *float64 `json:"complete"`
 	Gaps     []Gap    `json:"gaps"`
-	// Outages: groups that something did not answer in, their time together
-	// (overlaps counted once), and the longest.
+	// Outages: groups that something did not answer in that began in the day,
+	// and Carried those of before that went on into it. OutageS is the time
+	// of both in the day, without the time nothing was recorded (overlaps
+	// counted once), and Longest the one with the most of it.
 	Outages   int            `json:"outages"`
+	Carried   int            `json:"carried"`
 	OutageS   float64        `json:"outage_s"`
 	Longest   *Group         `json:"longest"`
 	Running   []Group        `json:"running"`
@@ -454,6 +473,7 @@ type Day struct {
 
 	events []notify.Event // for the strips
 	now    time.Time
+	inDay  map[string]float64 // the time of each fault that counts, by its ID
 }
 
 // DayInput is what a day report is made of.
@@ -482,7 +502,14 @@ const maxSeats = 10
 func NewDay(in DayInput) Day {
 	d := Day{Version: Version, Day: in.Day, Zone: in.Zone, Start: timefmt.Format(in.From), End: timefmt.Format(in.To), Partial: in.Partial, Gaps: append([]Gap{}, in.Gaps...),
 		Running: []Group{}, Lines: append([]Line{}, in.Lines...), SeatLoss: []SeatLoss{}, Others: map[string]int{}, Faults: []Group{}, Unwritten: []Group{}, Missing: append([]string{}, in.Missing...),
-		Seats: len(in.SeatLoss), Event: in.Event, events: in.Events, now: in.Now, Often: ranking(in.Events, in.From, in.To, in.Now)}
+		Seats: len(in.SeatLoss), Event: in.Event, events: in.Events, now: in.Now, inDay: map[string]float64{}}
+	var gaps []span
+	for _, g := range in.Gaps {
+		a, _ := timefmt.Parse(g.From)
+		b, _ := timefmt.Parse(g.To)
+		gaps = append(gaps, span{a, b})
+	}
+	d.Often = ranking(in.Events, in.From, in.To, in.Now, gaps)
 	recorded := in.To.Sub(in.From).Seconds()
 	if in.GapsKnown {
 		lost := 0.0
@@ -493,7 +520,6 @@ func NewDay(in DayInput) Day {
 		c := 1 - min(1, lost/max(1, in.To.Sub(in.From).Seconds()))
 		d.Complete = &c
 	}
-	var all []span
 	lines := map[string][]span{}
 	for _, e := range in.Events {
 		began := !since(e).Before(in.From) // else it is a fault of the day before
@@ -504,7 +530,6 @@ func NewDay(in DayInput) Day {
 			continue
 		}
 		s := span{since(e), until(e, in.Now)}
-		all = append(all, s)
 		switch {
 		case e.Detail[notify.DetailClass] == notify.ClassISP:
 			lines[e.Subject] = append(lines[e.Subject], s)
@@ -519,25 +544,27 @@ func NewDay(in DayInput) Day {
 			}
 		}
 	}
-	_, d.OutageS = within(all, in.From, in.To)
 	for i := range d.Lines {
 		l := &d.Lines[i]
-		l.Outages, l.DownS = within(lines[l.Name], in.From, in.To)
+		s := within(lines[l.Name], in.From, in.To, gaps)
+		l.Outages, l.Carried, l.DownS = s.began, s.carried, s.seconds
 		if in.GapsKnown && recorded > 0 {
 			up := max(0, 1-l.DownS/recorded)
 			l.Up = &up
 		}
 	}
+	var all []span // the faults
 	for _, g := range Groups(in.Events, in.Net, in.Now) {
 		if !g.Outage {
 			continue
 		}
 		d.Faults = append(d.Faults, g)
 		t, _ := timefmt.Parse(g.Since)
-		if !t.Before(in.From) {
-			d.Outages++
-		}
-		if d.Longest == nil || g.Seconds > d.Longest.Seconds {
+		whole := span{t, t.Add(time.Duration(g.Seconds * float64(time.Second)))}
+		all = append(all, whole)
+		s := within([]span{whole}, in.From, in.To, gaps)
+		d.Outages, d.Carried, d.inDay[g.ID] = d.Outages+s.began, d.Carried+s.carried, s.seconds
+		if d.Longest == nil || s.seconds > d.inDay[d.Longest.ID] {
 			d.Longest = &g
 		}
 		if g.Until == "" {
@@ -547,6 +574,7 @@ func NewDay(in DayInput) Day {
 			d.Unwritten = append(d.Unwritten, g)
 		}
 	}
+	d.OutageS = within(all, in.From, in.To, gaps).seconds
 	for _, s := range in.SeatLoss {
 		if s.Loss > 0 {
 			d.SeatLoss = append(d.SeatLoss, s)

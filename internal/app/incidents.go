@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"net/netip"
 	"regexp"
@@ -757,9 +758,9 @@ const (
 	playedMinutes = 5
 )
 
-// played is the mean loss over the minutes a PC or a phone was connected: not
-// those it was off, and not the ones it was unplugged or came back in.
-func played(samples []prom.Sample) (loss float64, minutes int) {
+// played are the minutes a PC or a phone was connected, with the share lost in
+// each: not those it was off, and not the ones it was unplugged or came back in.
+func played(samples []prom.Sample) []prom.Sample {
 	const minute = 60
 	gone := func(i, by int) bool {
 		k := i + by
@@ -768,14 +769,13 @@ func played(samples []prom.Sample) (loss float64, minutes int) {
 		}
 		return !(samples[k].V < off) || math.Abs(samples[k].T-samples[i].T) > 1.5*minute
 	}
-	sum := 0.0
+	var out []prom.Sample
 	for i, p := range samples {
 		if p.V >= 0 && p.V < off && !gone(i, -1) && !gone(i, 1) {
-			sum += p.V
-			minutes++
+			out = append(out, p)
 		}
 	}
-	return sum / float64(max(1, minutes)), minutes
+	return out
 }
 
 // lossByMinute is one series to an address, also on the day of an update that
@@ -785,43 +785,75 @@ func lossByMinute(addresses []string) string {
 	return "sum by (target_ip) (increase(" + fastping.MetricLostSeconds + match + ")) / sum by (target_ip) (increase(" + fastping.MetricSeconds + match + "))"
 }
 
-// seatLoss is the loss of each seat over the minutes it was connected.
+// lossRead is how many addresses the loss is read of at once.
+const lossRead = 50
+
+// seatLoss is the loss of each seat over the minutes it was connected, by the
+// addresses it had at the time: when the day is over the players have left.
 func (x *incidents) seatLoss(ctx context.Context, ws string, from, to time.Time) ([]incident.SeatLoss, error) {
 	if x.app.Players == nil || x.Reader == nil || to.Sub(from) < 2*time.Minute {
 		return nil, nil
 	}
-	v, ok := x.app.Players.Get(ws)
-	if !ok {
-		return nil, nil
-	}
-	seats := map[string]incident.Seat{}
-	var addresses []string
-	for _, t := range v.Teams {
-		for _, s := range t.Seats {
-			for _, e := range s.Entries {
-				if a, err := netip.ParseAddr(e.Address); err == nil && e.Status == s.Status && e.PingKey != "" {
-					seats[a.String()] = incident.Seat{Team: t.Team, Seat: s.Seat}
-					addresses = append(addresses, regexp.QuoteMeta(a.String()))
-					break
-				}
-			}
-		}
-	}
-	if len(addresses) == 0 {
-		return nil, nil
-	}
-	series, err := x.Reader.QueryRange(ctx, lossByMinute(addresses), from.Add(time.Minute), to, time.Minute)
+	spans, err := players.SeatAddresses(ctx, x.app.Store, ws, from, to)
 	if err != nil {
 		return nil, err
 	}
-	var out []incident.SeatLoss
-	for _, s := range series {
-		mean, n := played(s.Samples)
-		if at, ok := seats[s.Labels["target_ip"]]; ok && n >= playedMinutes {
-			out = append(out, incident.SeatLoss{Seat: at, Loss: mean})
+	// A cable goes before WiFi where a phone has both.
+	slices.SortStableFunc(spans, func(a, b players.SeatSpan) int {
+		return cmp.Compare(a.Network, b.Network) // wired, wireless
+	})
+	of := map[string][]prom.Sample{}
+	var addresses []string
+	for _, s := range spans {
+		if a, err := netip.ParseAddr(s.Address); err == nil && !slices.Contains(addresses, a.String()) {
+			addresses = append(addresses, a.String())
 		}
 	}
-	return out, nil
+	for some := range slices.Chunk(addresses, lossRead) {
+		for i := range some {
+			some[i] = regexp.QuoteMeta(some[i])
+		}
+		series, err := x.Reader.QueryRange(ctx, lossByMinute(some), from.Add(time.Minute), to, time.Minute)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range series {
+			of[s.Labels["target_ip"]] = played(s.Samples)
+		}
+	}
+	return seatMeans(spans, of), nil
+}
+
+// seatMeans is the mean loss of each seat over its minutes, those of the first
+// of its addresses where several have one.
+func seatMeans(spans []players.SeatSpan, of map[string][]prom.Sample) []incident.SeatLoss {
+	minutes := map[incident.Seat]map[float64]float64{}
+	var seats []incident.Seat
+	unix := func(t time.Time) float64 { return float64(t.UnixMilli()) / 1000 }
+	for _, s := range spans {
+		seat := incident.Seat{Team: s.Team, Seat: s.Seat}
+		if minutes[seat] == nil {
+			minutes[seat] = map[float64]float64{}
+			seats = append(seats, seat)
+		}
+		for _, p := range of[s.Address] {
+			// The minute that ends at T, whole.
+			if _, ok := minutes[seat][p.T]; !ok && p.T-60 >= unix(s.From) && p.T <= unix(s.To) {
+				minutes[seat][p.T] = p.V
+			}
+		}
+	}
+	var out []incident.SeatLoss
+	for _, seat := range seats {
+		sum := 0.0
+		for _, t := range slices.Sorted(maps.Keys(minutes[seat])) { // the same sum each time
+			sum += minutes[seat][t]
+		}
+		if n := len(minutes[seat]); n >= playedMinutes {
+			out = append(out, incident.SeatLoss{Seat: seat, Loss: sum / float64(n)})
+		}
+	}
+	return out
 }
 
 // Save keeps a report as it is now.

@@ -179,12 +179,43 @@ func TestDaySummary(t *testing.T) {
 			in.Gaps = []Gap{{From: ts(0), To: ts(12 * 3600), Reason: GapPrometheus}}
 		})},
 		{"nothing known", "监控数据是否完整未知", day(func(in *DayInput) { in.GapsKnown = false })},
-		{"one over", "共发生故障 1 次，均已恢复，累计 1 分 30 秒。", day(func(in *DayInput) { in.Events = []notify.Event{event("event-01", "d2", "FOH", 0, 90)} })},
+		{"one over", "共发生故障 1 次，均已恢复，当日累计 1 分 30 秒。", day(func(in *DayInput) { in.Events = []notify.Event{event("event-01", "d2", "FOH", 0, 90)} })},
 		{"one open", "仍有 1 次故障未恢复", day(func(in *DayInput) { in.Events = []notify.Event{event("event-01", "d2", "FOH", 0, -1)} })},
-		{"from the day before", "未发生新故障；前一日 1 次故障延续至当日，均已恢复。", day(func(in *DayInput) { in.Events = []notify.Event{event("event-01", "d2", "FOH", -5*3600, 90)} })},
+		{"from the day before", "未发生新故障；前一日 1 次故障延续至当日，均已恢复，当日累计 4 小时 1 分。", day(func(in *DayInput) { in.Events = []notify.Event{event("event-01", "d2", "FOH", -5*3600, 90)} })},
 	} {
 		if got := c.d.Text("zh-CN", time.UTC).Sections[0].Lines[0]; !strings.Contains(got, c.want) {
 			t.Errorf("%s: %q", c.name, got)
+		}
+	}
+	// All figures of a day are of the same time: that of the day, without what
+	// was not recorded.
+	line := func(id string, a, b int) notify.Event {
+		e := event(id, "d9", "Telecom", a, b)
+		e.Detail = map[string]string{notify.DetailClass: notify.ClassISP}
+		return e
+	}
+	before := line("event-01", -8*3600, 0) // over an hour after midnight
+	over := ts(-3 * 3600)
+	before.ResolvedAt = &over
+	for _, c := range []struct {
+		name string
+		want []string
+		d    Day
+	}{
+		{"switched off at 22:00, the monitor at 22:05, both back next morning", []string{"故障 1 次，均已恢复，当日累计 5 分 0 秒。", "持续 11 小时 0 分（当日计 5 分 0 秒）", "Telecom | 99.62% | 1 次，5 分 0 秒"}, day(func(in *DayInput) {
+			in.Now = t0.Add(30 * time.Hour)
+			in.Events = []notify.Event{line("event-01", 18*3600, 29*3600)}
+			in.Gaps = []Gap{{From: ts(18*3600 + 300), To: ts(20 * 3600), Reason: GapMonitor}}
+		})},
+		{"one of the day before and one new", []string{"故障 1 次，另有前一日延续 1 次，均已恢复，当日累计 1 小时 1 分。", "外网断开 | 1 次，另有前一日延续 1 次，累计 1 小时 1 分", "持续 5 小时 0 分（当日计 1 小时 0 分）"}, day(func(in *DayInput) {
+			in.Events = []notify.Event{before, line("event-02", 3600, 3700)}
+		})},
+	} {
+		text := strings.Join(c.d.Text("zh-CN", time.UTC).Lines(), "\n")
+		for _, w := range c.want {
+			if !strings.Contains(text, w) {
+				t.Errorf("%s: no %q in\n%s", c.name, w, text)
+			}
 		}
 	}
 	gone := faultOf([]notify.Event{event("event-01", "d2", "FOH", 0, 90)}, nil, []Gap{{From: ts(-60), To: ts(20), Reason: GapMonitor}}, nil).Text("zh-CN", time.UTC).Sections[0].Lines[0]

@@ -10,7 +10,7 @@ import { dash } from "@/live/infra";
 import { useNow } from "@/live/live";
 import { deviceHref, portHref, shortNames, shortPort } from "@/live/ports";
 import { serverNow } from "@/lib/clock";
-import { cn } from "@/lib/utils";
+import { cn, copyText } from "@/lib/utils";
 import { fmtDuration, fmtStampDateTime } from "../format";
 import { ReportDocument } from "../Document";
 import { field, useCanWrite } from "../parts";
@@ -308,10 +308,10 @@ function ReportsPanel({ ws }: { ws?: string }) {
 
 function CopyButton({ text }: { text: ReportText }) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
+  const [done, setDone] = useState<"copy" | "copied" | "copyFailed">("copy");
   return (
-    <Button size="sm" variant="outline" onClick={() => void navigator.clipboard?.writeText(plain(text)).then(() => setCopied(true))} data-testid="report-copy">
-      {copied ? t("incidents.copied") : t("incidents.copy")}
+    <Button size="sm" variant="outline" onClick={() => void copyText(plain(text)).then((ok) => setDone(ok ? "copied" : "copyFailed"))} data-testid="report-copy">
+      {t(`incidents.${done}`)}
     </Button>
   );
 }

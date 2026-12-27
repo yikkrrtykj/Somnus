@@ -13,6 +13,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
@@ -465,5 +466,33 @@ func TestDisplayOnlyOrderChangeKeepsGeneration(t *testing.T) {
 	g.pl.Apply(map[string]Config{gWS: c2})
 	if p3, ok := g.pl.Get(gWS); ok && p3.ConfigGeneration == p0.ConfigGeneration {
 		t.Fatal("a runtime change kept the generation")
+	}
+}
+
+// Everybody has left, and the seats of the afternoon are still known.
+func TestSeatAddressesAfterTheyLeft(t *testing.T) {
+	g := newGraceRig(t, graceCfg)
+	g.pl.Store = testutil.Store(t)
+	testutil.Workspace(t, g.pl.Store, gWS)
+	begun := g.now
+	g.on(gIP1, gMAC1, 1)
+	g.refresh()
+	g.ping.res[gIP1] = graceRes{team: 1, seat: 1, state: "up", ok: []time.Time{g.now}}
+	g.refresh()
+	g.gone()
+	g.ping.res[gIP1] = graceRes{team: 1, seat: 1, state: "down"}
+	g.at(time.Hour)
+	g.refresh()
+	g.at(9 * time.Hour)
+	g.refresh()
+	if _, es := g.seat(1, 1); len(es) != 0 {
+		t.Fatalf("still there: %+v", es)
+	}
+	list, err := SeatAddresses(g.ctx, g.pl.Store, gWS, begun.Add(-time.Hour), g.now)
+	if err != nil || len(list) != 1 || list[0].SeatKey != (SeatKey{Team: 1, Seat: 1}) || list[0].Address != gIP1 || !list[0].From.Equal(begun) || !list[0].To.Equal(begun.Add(time.Hour)) {
+		t.Errorf("%+v %v", list, err)
+	}
+	if list, err = SeatAddresses(g.ctx, g.pl.Store, gWS, begun.Add(2*time.Hour), g.now); err != nil || len(list) != 0 {
+		t.Errorf("%+v %v", list, err)
 	}
 }

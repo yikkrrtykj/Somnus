@@ -54,6 +54,25 @@ func (w writer) long(s string) string { return strings.TrimSpace(w.day(s) + " " 
 
 func (w writer) times(n int) string { return w.say("%d 次", "%d", n) }
 
+// began is how many outages began in the day, and how many of before went on
+// into it.
+func (w writer) began(n, carried int) string {
+	if carried == 0 {
+		return w.times(n)
+	}
+	return w.say("%d 次，另有前一日延续 %d 次", "%d, and %d of the day before", n, carried)
+}
+
+// lastedInDay is how long a fault was, and how much of it counts for the day
+// when that is less.
+func (d Day) lastedInDay(w writer, g Group) string {
+	s := w.lasted(g.Seconds)
+	if in := d.inDay[g.ID]; g.Seconds-in >= 1 {
+		s += w.say("（当日计 %s）", " (%s of it in the day)", w.lasted(in))
+	}
+	return s
+}
+
 // closed ends what a person wrote with one full stop.
 func (w writer) closed(s string) string {
 	return strings.TrimRight(s, "。.；; \n") + w.say("。", ".")
@@ -124,7 +143,7 @@ func (w writer) sections(t *Text) func(zh, en string, s Section) {
 func (w writer) stripNames(list []string) []string {
 	return names(list, func(s string) string {
 		if s == "" {
-			return w.say("监控记录中断", "No record")
+			return w.say("监控数据中断", "No record")
 		}
 		return s
 	})
@@ -140,7 +159,7 @@ func (f Fault) axis() axis {
 
 func (f Fault) strips(loc *time.Location) (Chart, []string) {
 	a := f.axis()
-	rows := ranking(f.events, a.from, a.to, f.now)
+	rows := ranking(f.events, a.from, a.to, f.now, nil)
 	// As they fell, which the course of a fault is about.
 	first := func(o Often) int {
 		return slices.IndexFunc(f.events, func(e notify.Event) bool { return e.Subject == o.Name })
@@ -303,8 +322,11 @@ func (f Fault) Text(lang string, loc *time.Location) Text {
 	if len(f.Lines) > 0 {
 		row(&scope, "外网线路", "Internet lines", w.join(f.Lines))
 	}
-	row(&scope, "业务影响", "Services", w.say("监控系统不评估业务影响", "not judged by the monitor"))
-	add("影响范围", "Scope", Section{Tables: []Table{scope}})
+	if len(scope.Rows) > 0 {
+		add("影响范围", "Scope", Section{Tables: []Table{scope}})
+	} else {
+		add("影响范围", "Scope", Section{Lines: []string{w.say("现有记录未显示受影响网络设备、选手座位或外网线路。", "The records show no device, seat or Internet line that was affected.")}})
+	}
 
 	// How it went.
 	when := Table{Title: w.say("告警记录", "Alerts"), Head: []string{w.say("对象", "Subject"), w.say("类型", "Kind"), w.say("开始时间", "Began"), w.say("恢复时间", "Over"), w.say("持续时间", "Lasted")}}
@@ -485,16 +507,15 @@ func (d Day) opening(w writer) string {
 	}
 	when := w.say("%s 00:00 至 %s，", "%s 00:00 to %s: ", w.date(d.Day), till)
 	var out []string
-	carried := len(d.Faults) - d.Outages
+	over := ""
+	if len(d.Running) == 0 {
+		over = w.say("均已恢复，", " all over,")
+	}
 	switch {
-	case d.Outages > 0 && len(d.Running) == 0:
-		out = append(out, when+w.say("网络共发生故障 %d 次，均已恢复，累计 %s。", "%d faults, all over, %s in all.", d.Outages, w.lasted(d.OutageS)))
 	case d.Outages > 0:
-		out = append(out, when+w.say("网络共发生故障 %d 次，累计 %s。", "%d faults, %s in all.", d.Outages, w.lasted(d.OutageS)))
-	case carried > 0 && len(d.Running) == 0:
-		out = append(out, when+w.say("未发生新故障；前一日 %d 次故障延续至当日，均已恢复。", "no new faults; %d of the day before went on into this one and are over.", carried))
-	case carried > 0:
-		out = append(out, when+w.say("未发生新故障；前一日 %d 次故障延续至当日。", "no new faults; %d of the day before went on into this one.", carried))
+		out = append(out, when+w.say("网络共发生故障 %s，%s当日累计 %s。", "faults: %s,%s %s in the day.", w.began(d.Outages, d.Carried), over, w.lasted(d.OutageS)))
+	case d.Carried > 0:
+		out = append(out, when+w.say("未发生新故障；前一日 %d 次故障延续至当日，%s当日累计 %s。", "no new faults; %d of the day before went on into this one,%s %s in the day.", d.Carried, over, w.lasted(d.OutageS)))
 	default:
 		out = append(out, when+w.say("未发生设备或线路断开。", "no device or line went down."))
 	}
@@ -528,22 +549,27 @@ func (d Day) Text(lang string, loc *time.Location) Text {
 	// The summary.
 	var facts, fell []string
 	if g := d.Longest; g != nil {
+		which := w.say("故障对象", "It was")
+		if len(d.Faults) > 1 {
+			which = w.say("其中最长一次", "The longest was")
+		}
 		what := g.Subject + " " + w.category(g.Category)
 		if g.Line {
 			what = w.say("外网线路 %s 断开", "Internet line %s", g.Subject)
 		}
 		if g.Until == "" {
-			facts = append(facts, w.say("持续时间最长为 %s，%s 开始，尚未恢复。", "The longest was %s, from %s and not over.", what, w.at(g.Since)))
+			facts = append(facts, w.say("%s：%s，%s 开始，尚未恢复，已持续 %s。", "%s %s, from %s and not over after %s.", which, what, w.at(g.Since), d.lastedInDay(w, *g)))
 		} else {
-			facts = append(facts, w.say("持续时间最长为 %s，%s 开始，持续 %s。", "The longest was %s, from %s, for %s.", what, w.at(g.Since), w.lasted(g.Seconds)))
+			facts = append(facts, w.say("%s：%s，%s 开始，持续 %s。", "%s %s, from %s, for %s.", which, what, w.at(g.Since), d.lastedInDay(w, *g)))
 		}
 	}
-	lineTimes, lineS := 0, 0.0
+	lineTimes, lineCarried, lineS := 0, 0, 0.0
 	for _, l := range d.Lines {
 		lineTimes += l.Outages
+		lineCarried += l.Carried
 		lineS += l.DownS
-		if l.Outages > 0 || l.DownS > 0 {
-			fell = append(fell, w.say("%s 断开 %s，累计 %s", "%s down %s times, %s in all", l.Name, w.times(l.Outages), w.lasted(l.DownS)))
+		if l.Outages+l.Carried > 0 {
+			fell = append(fell, w.say("%s 断开 %s，累计 %s", "%s down %s times, %s in all", l.Name, w.began(l.Outages, l.Carried), w.lasted(l.DownS)))
 		}
 	}
 	switch {
@@ -560,7 +586,7 @@ func (d Day) Text(lang string, loc *time.Location) Text {
 	}
 	line, player, whole := unknown, w.say("无数据", "no data"), w.say("未知", "not known")
 	if len(d.Lines) > 0 {
-		if line = w.times(lineTimes); lineS > 0 {
+		if line = w.began(lineTimes, lineCarried); lineS > 0 {
 			line += w.say("，累计 %s", ", %s in all", w.lasted(lineS))
 		}
 	}
@@ -577,7 +603,7 @@ func (d Day) Text(lang string, loc *time.Location) Text {
 		aps += w.say("，另有短时断开 %d 次", ", and %d brief ones", d.APBrief)
 	}
 	add("概述", "Summary", Section{Lines: slices.DeleteFunc([]string{d.opening(w), w.text(facts...)}, func(s string) bool { return s == "" }), Tables: []Table{{Title: w.say("主要指标", "Key figures"), Rows: [][]string{
-		{w.say("故障次数", "Faults"), w.times(d.Outages), w.say("故障累计时长", "Time in all"), w.lasted(d.OutageS)},
+		{w.say("故障次数", "Faults"), w.began(d.Outages, d.Carried), w.say("故障当日累计", "Time in the day"), w.lasted(d.OutageS)},
 		{w.say("外网断开", "Internet down"), line, w.say("AP 断开", "AP outages"), aps},
 		{w.say("选手最高丢包率", "Most player loss"), player, w.say("监控数据完整度", "Record complete"), whole},
 	}}}})
@@ -606,7 +632,7 @@ func (d Day) Text(lang string, loc *time.Location) Text {
 		}
 		t := Table{Title: w.say("故障明细", "Faults"), Head: []string{w.say("开始时间", "Began"), w.say("对象", "Subject"), w.say("类型", "Kind"), w.say("持续时间", "Lasted"), w.say("处置记录", "Action")}}
 		for _, g := range slices.Backward(d.Faults[:min(len(d.Faults), mostRows)]) {
-			lasted, done := w.lasted(g.Seconds), w.say("已填写", "written")
+			lasted, done := d.lastedInDay(w, g), w.say("已填写", "written")
 			if g.Until == "" {
 				lasted = w.say("%s，未恢复", "%s, not over", lasted)
 			}
@@ -649,7 +675,7 @@ func (d Day) Text(lang string, loc *time.Location) Text {
 			if l.Up != nil {
 				up = percent(*l.Up, 2)
 			}
-			down := w.times(l.Outages)
+			down := w.began(l.Outages, l.Carried)
 			if l.DownS > 0 {
 				down += w.say("，%s", ", %s", w.lasted(l.DownS))
 			}
@@ -703,7 +729,7 @@ func (d Day) Text(lang string, loc *time.Location) Text {
 	add("待处理事项", "To do", Section{Lines: listed(left)})
 
 	notes := w.record(d.Gaps, d.Missing)
-	notes = append(notes, w.say("上下级设备在 60 秒内先后断开，按一次故障统计；故障时间重叠部分不重复累计。", "Devices on one branch that went down within 60 s are one fault; time that overlaps is counted once."))
+	notes = append(notes, w.say("上下级设备在 60 秒内先后断开，按一次故障统计。累计时长只计当日，不计监控数据中断时段，重叠部分不重复累计；前一日延续故障不计入当日次数。", "Devices on one branch that went down within 60 s are one fault. Times in all are those within the day, without the time nothing was recorded, and time that overlaps is counted once; what began the day before is not one of the faults of the day."))
 	if len(d.Lines) > 0 {
 		s := w.say("线路可用率按断开告警起止时间计算，不计监控数据中断时段。", "The share a line was up goes by its alerts, without the time nothing was recorded.")
 		if over > 0 {
@@ -712,7 +738,7 @@ func (d Day) Text(lang string, loc *time.Location) Text {
 		notes = append(notes, s)
 	}
 	if d.Seats > 0 {
-		notes = append(notes, w.say("选手丢包率只统计终端连接时段，断开时段及断开前后各 1 分钟不计入；座位按报告生成时地址对应。选手终端断开不计为网络故障。", "Loss is counted while a PC or phone was connected, without the minute before and after it was off; seats go by their addresses when the report was made. A player who disconnects is no fault."))
+		notes = append(notes, w.say("选手丢包率只统计终端连接时段，断开时段及断开前后各 1 分钟不计入；座位按当日地址使用记录对应。选手终端断开不计为网络故障。", "Loss is counted while a PC or phone was connected, without the minute before and after it was off; seats go by the addresses they had at the time. A player who disconnects is no fault."))
 	}
 	add("说明", "Notes", Section{Lines: listed(notes)})
 	return out.mapped(short)

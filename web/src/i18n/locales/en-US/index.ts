@@ -680,6 +680,7 @@ const enUS: Messages = {
     auto: "automatic",
     copy: "Copy",
     copied: "Copied",
+    copyFailed: "Not copied: select the text instead",
     save: "Save",
     saveHint: "Once saved it stays as it is, and can be opened or downloaded as Word.",
     preview: "Report preview",

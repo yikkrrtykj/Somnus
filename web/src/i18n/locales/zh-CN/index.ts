@@ -680,6 +680,7 @@ const zhCN = {
     auto: "自动保存",
     copy: "复制",
     copied: "已复制",
+    copyFailed: "复制失败，请选中文字复制",
     save: "保存",
     saveHint: "保存后内容固定，可直接打开或下载 Word。",
     preview: "报告预览",

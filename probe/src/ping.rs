@@ -47,9 +47,18 @@ pub struct Sent {
     pub mono: i64,
 }
 
+/// What became of a packet that was to go out.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Fate {
+    Gone,
+    /// The system knows no way to the address: nothing answers there.
+    Refused,
+    /// The server had no room for it. That says nothing about the address.
+    Kept,
+}
+
 pub trait Wire {
-    /// Sends a packet; false when the system refused it (no route).
-    fn send(&mut self, packet: &[u8], to: u32) -> (Sent, bool);
+    fn send(&mut self, packet: &[u8], to: u32) -> (Sent, Fate);
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -128,8 +137,16 @@ impl Dice {
     }
 }
 
-/// The answer to a question: the round trip, or nothing in time.
-pub type Done<T> = (T, Option<i64>);
+/// Why there is no round trip.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Miss {
+    Silent,
+    /// The ping never went out.
+    Unsent,
+}
+
+/// The answer to a question: the round trip, or why there is none.
+pub type Done<T> = (T, Result<i64, Miss>);
 
 pub struct Pinger<T> {
     /// ICMP ids of the pings to listed addresses and to others, and the mark
@@ -320,20 +337,22 @@ impl<T> Pinger<T> {
 
     /// Sends the next listed ping to an address: its number, and what became
     /// of it.
-    fn send_listed(&mut self, ip: u32, wire: &mut impl Wire) -> Option<(u16, Sent, bool)> {
+    fn send_listed(&mut self, ip: u32, wire: &mut impl Wire) -> Option<(u16, Sent, Fate)> {
         let t = self.targets.get_mut(&ip)?;
         t.seq = t.seq.wrapping_add(1);
         let (seq, every) = (t.seq, t.pace());
         // A ping the system refuses (no route, no neighbour) got no answer
-        // either: it runs into its timeout like any other.
-        let (sent, gone) = wire.send(&self.packet(self.ids[0], seq, ip), ip);
-        self.sent += 1;
-        self.targets.get_mut(&ip)?.pings[usize::from(seq) % RING] = Listed {
-            sent,
-            every,
-            state: State::Waiting,
+        // either: it runs into its timeout like any other. One that never went
+        // out counts for nothing.
+        let (sent, fate) = wire.send(&self.packet(self.ids[0], seq, ip), ip);
+        let state = if fate == Fate::Kept {
+            State::None
+        } else {
+            self.sent += 1;
+            State::Waiting
         };
-        Some((seq, sent, gone))
+        self.targets.get_mut(&ip)?.pings[usize::from(seq) % RING] = Listed { sent, every, state };
+        Some((seq, sent, fate))
     }
 
     /// Sends the ping of a question; the answer is here already when the
@@ -350,18 +369,20 @@ impl<T> Pinger<T> {
                 self.due.push(Reverse((t.next, l.ip)));
             }
         });
-        let (key, sent, gone) = if listed.is_some() {
-            let (seq, sent, gone) = self.send_listed(l.ip, wire)?;
-            ((l.ip, self.ids[0], seq), sent, gone)
+        let (key, sent, fate) = if listed.is_some() {
+            let (seq, sent, fate) = self.send_listed(l.ip, wire)?;
+            ((l.ip, self.ids[0], seq), sent, fate)
         } else {
             self.ask_seq = self.ask_seq.wrapping_add(1);
             let (id, seq) = (self.ids[1], self.ask_seq);
-            let (sent, gone) = wire.send(&self.packet(id, seq, l.ip), l.ip);
-            self.sent += 1;
-            ((l.ip, id, seq), sent, gone)
+            let (sent, fate) = wire.send(&self.packet(id, seq, l.ip), l.ip);
+            self.sent += u64::from(fate != Fate::Kept);
+            ((l.ip, id, seq), sent, fate)
         };
-        if !gone {
-            return Some((l.who, None));
+        match fate {
+            Fate::Gone => {}
+            Fate::Refused => return Some((l.who, Err(Miss::Silent))),
+            Fate::Kept => return Some((l.who, Err(Miss::Unsent))),
         }
         let until = sent.mono + l.timeout.min(TIMEOUT);
         self.asks_end.push(Reverse((until, key)));
@@ -371,7 +392,9 @@ impl<T> Pinger<T> {
             who: l.who,
         };
         // 65 536 pings later the number comes again: long over.
-        self.asks.insert(key, ask).map(|old| (old.who, None))
+        self.asks
+            .insert(key, ask)
+            .map(|old| (old.who, Err(Miss::Silent)))
     }
 
     /// Sends what is due, ends the questions whose time is up, and returns
@@ -423,7 +446,7 @@ impl<T> Pinger<T> {
             if self.asks.get(&key).is_some_and(|a| a.until == until)
                 && let Some(a) = self.asks.remove(&key)
             {
-                done.push((a.who, None));
+                done.push((a.who, Err(Miss::Silent)));
             }
         }
         next
@@ -448,7 +471,7 @@ impl<T> Pinger<T> {
             // Later than that `tick` ends it.
             Some(a) if round_trip(a.sent, stamp, now) <= a.until - a.sent.mono => {
                 let took = round_trip(a.sent, stamp, now);
-                self.asks.remove(&key).map(|a| (a.who, Some(took)))
+                self.asks.remove(&key).map(|a| (a.who, Ok(took)))
             }
             _ => None,
         };
@@ -498,11 +521,11 @@ mod tests {
         drop: Box<dyn Fn(u32, u32) -> bool>,
         sent: HashMap<u32, u32>,
         back: Vec<(i64, Vec<u8>)>,
-        refuse: bool,
+        fate: Fate,
     }
 
     impl Wire for Net {
-        fn send(&mut self, b: &[u8], to: u32) -> (Sent, bool) {
+        fn send(&mut self, b: &[u8], to: u32) -> (Sent, Fate) {
             assert_eq!(checksum(b), 0);
             let n = self.sent.entry(to).or_default();
             *n += 1;
@@ -510,13 +533,13 @@ mod tests {
                 real: self.now + self.ahead,
                 mono: self.now,
             };
-            if self.refuse {
-                return (sent, false);
+            if self.fate != Fate::Gone {
+                return (sent, self.fate);
             }
             if !(self.drop)(to, *n) {
                 self.back.push((self.now + self.delay, reply(b, to)));
             }
-            (sent, true)
+            (sent, Fate::Gone)
         }
     }
 
@@ -549,7 +572,7 @@ mod tests {
                     drop: Box::new(|_, _| false),
                     sent: HashMap::new(),
                     back: vec![],
-                    refuse: false,
+                    fate: Fate::Gone,
                 },
                 done: vec![],
                 late: 0,
@@ -721,24 +744,50 @@ mod tests {
         let mut s = Sim::new();
         s.p.ask(SEAT, SECOND, "a", s.net.now);
         s.run(60 * MS);
-        assert_eq!(s.done, [("a", Some(3 * MS))]);
+        assert_eq!(s.done, [("a", Ok(3 * MS))]);
         s.net.drop = Box::new(|_, _| true);
         s.p.ask(SWITCH, 400 * MS, "b", s.net.now);
         s.run(390 * MS);
         assert_eq!(s.done.len(), 1);
         s.run(70 * MS);
-        assert_eq!(s.done[1], ("b", None));
+        assert_eq!(s.done[1], ("b", Err(Miss::Silent)));
         assert_eq!((s.count(SEAT), s.count(SWITCH)), (1, 1));
         // An answer after its time is up changes nothing.
         s.net.drop = Box::new(|_, _| false);
         s.net.delay = 500 * MS;
         s.p.ask(SEAT, 400 * MS, "c", s.net.now);
         s.run(2 * SECOND);
-        assert_eq!(s.done[2..], [("c", None)]);
-        s.net.refuse = true;
+        assert_eq!(s.done[2..], [("c", Err(Miss::Silent))]);
+        s.net.fate = Fate::Refused;
         s.p.ask(SEAT, SECOND, "d", s.net.now);
         s.run(60 * MS);
-        assert_eq!(s.done[3..], [("d", None)]);
+        assert_eq!(s.done[3..], [("d", Err(Miss::Silent))]);
+        s.net.fate = Fate::Kept;
+        s.p.ask(SEAT, SECOND, "e", s.net.now);
+        s.run(60 * MS);
+        assert_eq!(s.done[4..], [("e", Err(Miss::Unsent))]);
+    }
+
+    /// The server's send buffer is full for a while: nothing is known, so
+    /// nothing is lost.
+    #[test]
+    fn not_sent_is_not_lost() {
+        let mut s = Sim::new();
+        s.want(&[(SEAT, 200)]);
+        s.run(12 * SECOND);
+        let was = s.loss(SEAT).unwrap();
+        s.net.fate = Fate::Kept;
+        s.p.ask(SEAT, SECOND, "a", s.net.now);
+        s.run(5 * SECOND);
+        assert_eq!(s.done, [("a", Err(Miss::Unsent))]);
+        assert_eq!(s.percent(SEAT), 0);
+        s.run(6 * SECOND);
+        let l = s.loss(SEAT).unwrap();
+        assert_eq!((l.lost, l.recent), (0, None));
+        assert!(l.covered - was.covered <= 200 * MS);
+        s.net.fate = Fate::Gone;
+        s.run(3 * SECOND);
+        assert_eq!(s.percent(SEAT), 0);
     }
 
     /// Asked every two seconds (every second: a line), a listed address gets
@@ -757,7 +806,7 @@ mod tests {
                 s.p.ask(SEAT, SECOND, "a", s.net.now);
                 s.run(ask * SECOND);
                 assert_eq!(s.done.len() as i64, i + 1);
-                assert_eq!(s.done.last(), Some(&("a", Some(s.net.delay))));
+                assert_eq!(s.done.last(), Some(&("a", Ok(s.net.delay))));
             }
             let (n, even) = (s.count(SEAT) - before, (300 * ask * 1000 / every) as u32);
             assert!((even - 2..=even + 2).contains(&n), "{n} for {even}");
@@ -773,7 +822,7 @@ mod tests {
             assert!(s.count(SEAT) > next);
             s.net.drop = Box::new(|_, _| false);
             s.run(1500 * MS);
-            assert_eq!(s.done.last(), Some(&("lost", None)));
+            assert_eq!(s.done.last(), Some(&("lost", Err(Miss::Silent))));
             let l = s.loss(SEAT).unwrap();
             assert_eq!(l.lost - was.lost, every * MS);
             assert_eq!(s.percent(SEAT), every / 100);
@@ -812,7 +861,7 @@ mod tests {
         }
         s.want(&[]);
         s.run(60 * MS);
-        assert_eq!(s.done, [("c", Some(3 * MS))]);
+        assert_eq!(s.done, [("c", Ok(3 * MS))]);
     }
 
     /// The server was busy for 50 ms: the network was not slower for it. When

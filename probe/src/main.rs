@@ -25,7 +25,7 @@ use std::time::Duration;
 use api::{Outcome, Question};
 use http::Parsed;
 use net::{Icmp, Poller, mono};
-use ping::{Done, Pinger, SECOND};
+use ping::{Done, Miss, Pinger, SECOND};
 
 const VERSION: &str = match option_env!("SOMNUS_VERSION") {
     Some(v) => v,
@@ -298,8 +298,12 @@ impl Server {
     }
 
     fn pinged(&mut self, (who, rtt): Done<Who>) {
+        if rtt == Err(Miss::Unsent) {
+            self.answer(who, 503, "no room to send\n");
+            return;
+        }
         let o = Outcome {
-            ok: rtt.is_some(),
+            ok: rtt.is_ok(),
             took: rtt.unwrap_or(0),
             ping: true,
             status: None,

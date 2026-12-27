@@ -143,11 +143,32 @@ test("without a login the reports are read only", async ({ browser }) => {
   await page.goto("/#/report?ws=demo&id=report-01");
   await expect(page.getByTestId("report-chart")).toHaveCount(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await expect(page.getByTestId("byline")).toBeHidden(); // it would lie on the text
   await page.goto("/#/diag?tool=alerts&view=timeline");
+  await expect(page.getByTestId("byline")).toBeVisible();
   await expect(page.getByTestId("timeline-row")).toHaveCount(6);
   await expect(page.getByTestId("timeline-package")).toHaveCount(0);
   // The page itself is no wider than the phone.
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await ctx.close();
+});
+
+// Opened by http://<address> a page has no navigator.clipboard.
+test("a report is copied without a secure page", async ({ browser }) => {
+  const ctx = await browser.newContext({ locale: "zh-CN" });
+  const page = await ctx.newPage();
+  await mock(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "clipboard", { get: () => undefined });
+    document.addEventListener("copy", () => (document.title = (document.activeElement as HTMLTextAreaElement).value));
+  });
+  await page.goto("/#/report?ws=demo&id=report-01");
+  await page.getByTestId("report-copy").click();
+  await expect(page.getByTestId("report-copy")).toHaveText("已复制");
+  expect(await page.title()).toContain("网络故障报告");
+  await page.evaluate(() => (document.execCommand = () => false));
+  await page.getByTestId("report-copy").click();
+  await expect(page.getByTestId("report-copy")).toContainText("复制失败");
   await ctx.close();
 });
 

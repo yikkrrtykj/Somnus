@@ -257,9 +257,99 @@ func TestPlayed(t *testing.T) {
 		{"never there", at(1, 1, 1), 0, 0},
 		{"not probed", at(0, 0.2, math.NaN(), 0.2, 0), 0, 2},
 	} {
-		if loss, n := played(c.in); math.Abs(loss-c.loss) > 1e-9 || n != c.minutes {
-			t.Errorf("%s: %v over %d", c.name, loss, n)
+		out, sum := played(c.in), 0.0
+		for _, p := range out {
+			sum += p.V
 		}
+		if n := len(out); math.Abs(sum/float64(max(1, n))-c.loss) > 1e-9 || n != c.minutes {
+			t.Errorf("%s: %v over %d", c.name, sum, n)
+		}
+	}
+}
+
+// lossOf is a Prometheus with the loss of each address by the minute.
+type lossOf struct {
+	record
+	by map[string]func(at time.Time) (float64, bool)
+}
+
+func (r lossOf) QueryRange(ctx context.Context, q string, start, end time.Time, step time.Duration) ([]prom.RawSeries, error) {
+	if !strings.Contains(q, "monitor_ping_lost_seconds_total") {
+		return r.record.QueryRange(ctx, q, start, end, step)
+	}
+	var out []prom.RawSeries
+	for a, f := range r.by {
+		if !strings.Contains(q, strings.ReplaceAll(a, ".", `\\.`)) {
+			continue
+		}
+		s := prom.RawSeries{Labels: map[string]string{"target_ip": a}}
+		for t := start; !t.After(end); t = t.Add(step) {
+			if v, ok := f(t); ok {
+				s.Samples = append(s.Samples, prom.Sample{T: float64(t.Unix()), V: v})
+			}
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+// The report of a day is made at night, when everybody has left: the seats are
+// those of the day, each with the addresses it had, and no other's minutes.
+func TestSeatsOfADayThatIsOver(t *testing.T) {
+	ctx := context.Background()
+	day := time.Now().In(notify.Location("")).AddDate(0, 0, -1)
+	from := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, day.Location())
+	at := func(h, m int) time.Time { return from.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute) }
+	x := incidentsOf(t, record{})
+	x.app.Players = &players.Runtime{} // nobody is there now
+	during := func(a, b time.Time, v float64) func(time.Time) (float64, bool) {
+		return func(t time.Time) (float64, bool) { return v, !t.Before(a) && !t.After(b) }
+	}
+	x.Reader = lossOf{by: map[string]func(time.Time) (float64, bool){
+		"10.0.1.1": func(t time.Time) (float64, bool) { // seat 1 loses nothing, then seat 2 has the address
+			if t.After(at(16, 0)) {
+				return 0.1, true
+			}
+			return 0, t.After(at(14, 0))
+		},
+		"10.0.1.2": during(at(14, 0), at(15, 0), 0.02),
+		"10.0.1.3": during(at(14, 0), at(15, 0), 0.5), // WiFi of the phone of 1-2
+		"10.0.1.4": during(at(14, 0), at(15, 0), 0.3), // the day before
+	}}
+	if err := x.app.Store.Write(ctx, func(tx *sql.Tx) error {
+		for _, b := range []struct {
+			team, seat  int
+			network, ip string
+			from        time.Time
+			to          any
+		}{
+			{1, 1, "wired", "10.0.1.1", at(14, 0), timefmt.Format(at(14, 30))},
+			{1, 1, "wired", "10.0.1.1", at(14, 30), timefmt.Format(at(15, 55))}, // its port became known
+			{1, 2, "wireless", "10.0.1.3", at(13, 0), timefmt.Format(at(18, 0))},
+			{1, 2, "wired", "10.0.1.2", at(14, 0), timefmt.Format(at(15, 0))},
+			{1, 2, "wired", "10.0.1.1", at(16, 0), nil},
+			{1, 3, "wired", "10.0.1.4", from.Add(-9 * time.Hour), timefmt.Format(from.Add(-time.Hour))},
+		} {
+			if _, err := tx.Exec(`INSERT INTO player_seat_bindings (workspace_id, team, seat, network, ip, source, evidence_level, bound_at, valid_from, valid_to) VALUES ('w', ?, ?, ?, ?, 'arp_fdb', 'confirmed', ?, ?, ?)`,
+				b.team, b.seat, b.network, b.ip, timefmt.Format(b.from), timefmt.Format(b.from), b.to); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, body, err := x.Day(ctx, "w", from.Format(time.DateOnly))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d incident.Day
+	if err := json.Unmarshal(body.Report, &d); err != nil {
+		t.Fatal(err)
+	}
+	// 1-2: an hour of 2 % and eight of 10 %.
+	if d.Seats != 2 || len(d.SeatLoss) != 1 || d.SeatLoss[0].Seat != (incident.Seat{Team: 1, Seat: 2}) || math.Abs(d.SeatLoss[0].Loss-0.091) > 0.001 {
+		t.Errorf("%d %+v", d.Seats, d.SeatLoss)
 	}
 }
 

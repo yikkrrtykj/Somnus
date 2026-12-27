@@ -196,8 +196,9 @@ func TestReportsAreDeterministic(t *testing.T) {
 		}
 	}
 	d := day()
-	// 95 s together, and Media from second 700 to the end of the day.
-	if d.Outages != 2 || d.OutageS != 95+20*3600-700 || d.Longest.Subject != "Media" || len(d.Running) != 1 || len(d.Unwritten) != 1 || d.Unwritten[0].Subject != "Media" {
+	// 95 s together, and Media from second 700 to the end of the day, without
+	// the gap.
+	if d.Outages != 2 || d.OutageS != 95+20*3600-700-8640 || d.Longest.Subject != "Media" || len(d.Running) != 1 || len(d.Unwritten) != 1 || d.Unwritten[0].Subject != "Media" {
 		t.Errorf("%+v", d)
 	}
 	if d.Complete == nil || *d.Complete != 0.9 || len(d.SeatLoss) != 2 || d.SeatLoss[0].Team != 1 {
