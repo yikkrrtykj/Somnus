@@ -165,3 +165,34 @@ for (const minutes of [10, -10])
     await expect(page.getByTestId("wall-notice-stale")).toBeVisible({ timeout: 30_000 });
     await ctx.close();
   });
+
+test("a VLAN whose switch is out of reach says so, on the screen and in the details", async ({ browser }) => {
+  const now = Math.floor(Date.now() / 30_000) * 30;
+  const dir = (reason: string) => ({ bps: null, sample_at: null, validity: "stale", reason, points: Array.from({ length: 31 }, (_, i) => ({ t: at(now - 900 + i * 30), bps: i < 20 ? 1e6 + i * 1e4 : null })) });
+  const vlan = (n: number, reason: string) => ({ id: `v${n}`, name: `V${n}`, interface: `Vlan${n}`, interface_status: "unknown", traffic_presence: "unknown", traffic_validity: "stale", rx: dir("no_recent_sample"), tx: dir("no_recent_sample"), reason });
+  const says = {
+    "zh-CN": { v50: "核心未连线", v70: "交换机未连线", v100: "最近无数据", v101: "等待下次采集" },
+    "en-US": { v50: "Core switch offline", v70: "Switch offline", v100: "No recent sample", v101: "Waiting for the next read" },
+  };
+  for (const [locale, want] of Object.entries(says)) {
+    const ctx = await browser.newContext({ locale, viewport: { width: 1920, height: 1080 } });
+    const page = await ctx.newPage();
+    await page.route("**/api/v2/workspaces/demo/stream*", (r) => r.abort());
+    await page.route("**/api/v2/workspaces/demo/live*", async (route) => {
+      const j = (await (await route.fetch()).json()) as Any;
+      j.data.domains.infra.body.snapshot.business_vlans = { state: "ready", items: [vlan(50, "core_offline"), vlan(70, "switch_offline"), vlan(100, "no_recent_sample"), vlan(101, "awaiting_next_read")] };
+      await route.fulfill({ json: j });
+    });
+    await page.goto("/#/infra");
+    for (const [id, text] of Object.entries(want)) {
+      const note = page.getByTestId(`vlan-${id}-chart-failed`);
+      await expect(note).toHaveText(text);
+      // Only waiting is no failure.
+      if (id === "v101") await expect(note).toHaveAttribute("data-waiting", "true");
+      else await expect(note).not.toHaveAttribute("data-waiting");
+    }
+    await page.goto("/#/diag?tool=infra");
+    for (const [id, text] of Object.entries(want)) await expect(page.getByTestId("infra-vlans").getByTestId(`vlan-${id}`)).toContainText(text);
+    await ctx.close();
+  }
+});

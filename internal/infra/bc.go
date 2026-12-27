@@ -322,6 +322,42 @@ func ComputeBC(domain string, items []bcItem, series []Series, fetchErr string, 
 	return res
 }
 
+// Reasons of a VLAN whose switch answers no ping.
+const (
+	ReasonCoreOffline   = "core_offline"
+	ReasonSwitchOffline = "switch_offline"
+)
+
+// awaitsSwitch are the reasons that a switch out of reach leads to. A wrong
+// setting or a failed request keeps its own.
+var awaitsSwitch = map[string]bool{
+	"no_samples": true, "no_recent_sample": true, "sample_too_old": true, ReasonNextRead: true, "single_sample": true,
+	"current_segment_pending": true, "interface_not_active": true,
+	"binding_" + BindingUnbound: true, "binding_" + BindingChanged: true, "binding_not_current": true,
+}
+
+// markOffline says of every VLAN without a rate that its switch is out of
+// reach, where the newest ping of that switch failed.
+func markOffline(vlans []BCItem, gws []GatewayResult) {
+	offline := map[string]string{}
+	for _, g := range gws {
+		if g.Reachability != Down {
+			continue
+		}
+		switch g.Kind {
+		case "core":
+			offline[g.Address] = ReasonCoreOffline
+		case "distribution", "stage":
+			offline[g.Address] = cmp.Or(offline[g.Address], ReasonSwitchOffline)
+		}
+	}
+	for i, it := range vlans {
+		if why := offline[it.Target]; why != "" && it.TrafficValidity != "valid" && awaitsSwitch[it.Reason] {
+			vlans[i].Reason = why
+		}
+	}
+}
+
 // segmentIndexes is the set of ifIndexes the binding's segments map.
 func segmentIndexes(b Binding) map[int]bool {
 	indexes := map[int]bool{}
