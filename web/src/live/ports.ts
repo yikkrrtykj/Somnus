@@ -285,19 +285,38 @@ export function usePortSeries(ws: string | undefined, device: string | undefined
   return useMetrics("switch_port_history", ws, device, port, window, portSeries);
 }
 
-export function useSwitchLoad(ws: string | undefined, device: string | undefined, window: [number, number], unit = false) {
-  const cpu = useMetrics(unit ? "firewall_unit_cpu" : "switch_cpu", ws, device, undefined, window, (r) => grid(r, ["cpu"]));
-  const own = useMetrics("firewall_unit_memory", ws, unit ? device : undefined, undefined, window, (r) => {
+// Whose CPU and memory: a switch's, or those of a firewall by its make.
+export type LoadOf = "switch" | "firewall_unit" | "watchguard";
+
+export function useSwitchLoad(ws: string | undefined, device: string | undefined, window: [number, number], of: LoadOf = "switch") {
+  const cpu = useMetrics(`${of}_cpu`, ws, device, undefined, window, (r) => grid(r, ["cpu"]));
+  const own = useMetrics("firewall_unit_memory", ws, of === "firewall_unit" ? device : undefined, undefined, window, (r) => {
     const g = grid(r, ["used", "total"]);
     const [used, total] = [g.values[0] ?? [], g.values[1] ?? []];
     return { ...g, values: [used.map((u, i) => (u === null || !total[i] ? null : (u / total[i]) * 100))] };
   });
-  const mem = useMetrics("switch_memory", ws, unit ? undefined : device, undefined, window, (r) => {
+  // Cache is not in use; without a figure for what is available it is free
+  // memory, buffers and cache together (internal/infra/watchguard.go).
+  const guard = useMetrics("watchguard_memory", ws, of === "watchguard" ? device : undefined, undefined, window, (r) => {
+    const g = grid(r, ["total", "available", "free", "buffers", "cached"]);
+    const at = (row: number, i: number) => g.values[row]?.[i] ?? null;
+    return {
+      ...g,
+      values: [
+        (g.values[0] ?? []).map((total, i) => {
+          const [free, buffers, cached] = [at(2, i), at(3, i), at(4, i)];
+          const left = at(1, i) ?? (free === null || buffers === null || cached === null ? null : free + buffers + cached);
+          return !total || left === null ? null : (1 - left / total) * 100;
+        }),
+      ],
+    };
+  });
+  const mem = useMetrics("switch_memory", ws, of === "switch" ? device : undefined, undefined, window, (r) => {
     const g = grid(r, ["used", "free"]);
     const [used, free] = [g.values[0] ?? [], g.values[1] ?? []];
     return { ...g, values: [used.map((u, i) => (u === null || (free[i] ?? null) === null || u + (free[i] ?? 0) <= 0 ? null : (u / (u + (free[i] ?? 0))) * 100))] };
   });
-  return { cpu, mem: unit ? own : mem };
+  return { cpu, mem: of === "firewall_unit" ? own : of === "watchguard" ? guard : mem };
 }
 
 // Trouble is a period in which the port counted errors or discards, or had

@@ -570,6 +570,15 @@ export function InfraView({ ws }: { ws?: string }) {
                   <StatePill state={reachState(u.reachability.state)} device testId={`fw-unit-${u.name}-reach`} />
                 </li>
               ))}
+              {/* The roles are known, but not which member is which unit. */}
+              {(s.ha.members ?? [])
+                .filter((m) => !m.unit)
+                .map((m) => (
+                  <li key={m.name} className="flex items-center justify-between gap-2 rounded bg-bg-2 px-2 py-1 text-xs" data-testid={`fw-member-${m.name}`}>
+                    <span className="font-medium text-slate-100">{m.name}</span>
+                    <span className="text-slate-400" data-role={m.role}>{en("role", m.role)}</span>
+                  </li>
+                ))}
             </ul>
             {fwExtra.length ? (
               <ul className="mt-1">

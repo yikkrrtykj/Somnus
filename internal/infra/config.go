@@ -335,7 +335,7 @@ func FoundResource(name, address string) Resource {
 
 // Resource is a validated resource target.
 type Resource struct {
-	// Unit: one unit of a firewall pair (FirewallUnits).
+	// Unit: a firewall, one unit of a pair or a single one.
 	Unit bool
 	ID   string
 	ResourceFile
@@ -544,13 +544,18 @@ func Validate(w WorkspaceFile) (Config, error) {
 		r.Vendor = strings.ToLower(strings.TrimSpace(r.Vendor))
 		c.Resources = append(c.Resources, Resource{ID: "res:" + a, ResourceFile: r})
 	}
-	// The units of a pair tell their own CPU and memory.
-	if c.Firewall != nil && len(c.Firewall.Units) >= 2 {
-		for _, u := range c.Firewall.Units {
+	// The units of a pair tell their own CPU and memory, a single firewall
+	// at the address it has.
+	if c.Firewall != nil {
+		units := c.Firewall.Units
+		if len(units) == 0 {
+			units = []UnitFile{{Name: c.Firewall.Name, Address: c.Firewall.VIP}}
+		}
+		for _, u := range units {
 			if i := slices.IndexFunc(c.Resources, func(r Resource) bool { return r.Address == u.Address }); i >= 0 {
-				c.Resources[i].Unit = true
-			} else if u.Address != "" && u.Address != c.Firewall.VIP && len(c.Resources) < MaxResources {
-				c.Resources = append(c.Resources, Resource{ID: "res:" + u.Address, ResourceFile: ResourceFile{Name: u.Name, Address: u.Address, Vendor: hillstone}, Unit: true})
+				c.Resources[i].Unit = c.Resources[i].Unit || len(c.Firewall.Units) >= 2
+			} else if u.Address != "" && len(c.Resources) < MaxResources {
+				c.Resources = append(c.Resources, Resource{ID: "res:" + u.Address, ResourceFile: ResourceFile{Name: u.Name, Address: u.Address, Vendor: VendorAuto}, Unit: true})
 			}
 		}
 	}

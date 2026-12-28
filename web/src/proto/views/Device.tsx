@@ -7,8 +7,8 @@ import { useSignedIn } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { useAlertHistory, type AlertCategory } from "@/live/alerts";
 import { flatten, useHistory, windowOf } from "@/live/history";
-import { dash, okValue, pingState } from "@/live/infra";
-import { deviceHref, portHref, shortNames, shortPort, useDevicePorts, usePortSeries, useSwitchLoad, windowFor, type DevicePort, type Hardware, type HardwarePart } from "@/live/ports";
+import { dash, okValue, pingState, type ResValue } from "@/live/infra";
+import { deviceHref, portHref, shortNames, shortPort, useDevicePorts, usePortSeries, useSwitchLoad, windowFor, type DevicePort, type Hardware, type HardwarePart, type LoadOf } from "@/live/ports";
 import { useSyslog } from "@/live/syslog";
 import { naturalCompare } from "@/live/topoLayout";
 import { useInspector } from "@/live/topology";
@@ -89,7 +89,7 @@ export function DeviceView({ ws }: { ws?: string }) {
       </header>
       <ErrorText error={ports.error} />
       <div className="grid gap-3 xl:grid-cols-[22rem_minmax(0,1fr)] min-[1700px]:grid-cols-[24rem_minmax(0,1fr)_23rem]">
-        <Trends ws={ws} device={d.node.id} pingKey={d.ping?.[0]?.key} rtt={d.ping?.[0]?.rtt_median_ms ?? d.ping?.[0]?.rtt_ms ?? null} cpu={okValue(r?.cpu_percent)} mem={okValue(r?.memory_used_fraction)} uplink={uplink} window={window} unit={Boolean(d.node.ha_unit)} />
+        <Trends ws={ws} device={d.node.id} pingKey={d.ping?.[0]?.key} rtt={d.ping?.[0]?.rtt_median_ms ?? d.ping?.[0]?.rtt_ms ?? null} cpu={r?.cpu_percent} mem={r?.memory_used_fraction} uplink={uplink} window={window} of={r?.vendor === "watchguard" ? "watchguard" : d.node.ha_unit || r?.unit ? "firewall_unit" : "switch"} />
         <div className="min-w-0 space-y-3">
           {d.ports?.length ? (
             <section className="border-t border-bg-3 px-2.5 pb-1">
@@ -136,12 +136,12 @@ function Trend({ title, value, children, testId }: { title: string; value: strin
   );
 }
 
-function Trends({ ws, device, pingKey, rtt, cpu, mem, uplink, window, unit }: { ws?: string; device: string; pingKey?: string; rtt: number | null; cpu: number | null; mem: number | null; uplink?: DevicePort; window: [number, number]; unit: boolean }) {
+function Trends({ ws, device, pingKey, rtt, cpu, mem, uplink, window, of }: { ws?: string; device: string; pingKey?: string; rtt: number | null; cpu?: ResValue; mem?: ResValue; uplink?: DevicePort; window: [number, number]; of: LoadOf }) {
   const { t } = useTranslation();
   const time = useTime();
   const hist = useHistory(ws, pingKey ? [pingKey] : [], time.from, time.to, time.range.mode === "live");
   const f = useMemo(() => flatten(hist.data?.series[0]), [hist.data]);
-  const load = useSwitchLoad(ws, device, window, unit);
+  const load = useSwitchLoad(ws, device, window, of);
   const link = usePortSeries(ws, uplink ? device : undefined, uplink?.port_id, window);
   const none = <p className="py-2 text-xs text-slate-400">{t("ports.noSeries")}</p>;
   const height = 120;
@@ -156,11 +156,11 @@ function Trends({ ws, device, pingKey, rtt, cpu, mem, uplink, window, unit }: { 
       </Trend>
       {(
         [
-          ["cpu", t("proto.infra.cpu"), cpu, load.cpu],
-          ["mem", t("proto.infra.mem"), mem === null ? null : mem * 100, load.mem],
+          ["cpu", t("proto.infra.cpu"), cpu, 1, load.cpu],
+          ["mem", t("proto.infra.mem"), mem, 100, load.mem],
         ] as const
-      ).map(([id, title, v, q]) => (
-        <Trend key={id} title={title} value={fmtPct(v)} testId={`device-${id}`}>
+      ).map(([id, title, v, scale, q]) => (
+        <Trend key={id} title={title} value={v?.state === "unsupported" ? t("proto.infra.notGiven") : fmtPct(okValue(v) === null ? null : (okValue(v) ?? 0) * scale)} testId={`device-${id}`}>
           {q.data?.t.length ? <Chart t={q.data.t} range={[q.data.from, q.data.to]} unit="pct" height={height} yMax={100} series={[{ label: title, color: ACCENT, values: q.data.values[0] ?? [] }]} /> : q.isLoading ? null : none}
         </Trend>
       ))}

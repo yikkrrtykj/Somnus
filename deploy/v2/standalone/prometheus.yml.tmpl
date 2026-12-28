@@ -469,6 +469,41 @@ scrape_configs:
         target_label: __address__
         replacement: "@SOMNUS_SNMP_LISTEN@"
 
+  - job_name: "infra-fw-watchguard-snmp"
+    scrape_interval: 60s
+    metrics_path: /snmp
+    params:
+      auth: [global]
+      module: [watchguard]
+    static_configs:
+      - targets: []
+    file_sd_configs:
+      - files:
+          - "@TARGETS@/snmp/v2-infra-fw-watchguard-snmp-*.json"
+        refresh_interval: 60s
+    relabel_configs:
+      # Workspace ownership written by the V2 publisher (file_sd metadata is
+      # dropped after relabelling, so it is copied into a stored label). Used
+      # for archive scope evidence only, never for identity attribution.
+      - source_labels: [__meta_workspace_id]
+        target_label: workspace_id
+      # The community typed on the configuration page, when there is one.
+      - source_labels: [__meta_snmp_auth]
+        regex: (.+)
+        target_label: __param_auth
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [display_name]
+        target_label: instance
+      - source_labels: [__param_target]
+        target_label: target_ip
+      - target_label: __address__
+        replacement: "@SNMP_LISTEN@"
+      - source_labels: [__meta_snmp_reader]
+        regex: somnus
+        target_label: __address__
+        replacement: "@SOMNUS_SNMP_LISTEN@"
+
   - job_name: "infra-switch-ifmib"
     scrape_interval: 30s
     metrics_path: /snmp

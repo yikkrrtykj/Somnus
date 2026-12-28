@@ -13,8 +13,9 @@ import (
 //     members) are reported as max and count;
 //   - memory: ciscoMemoryPoolUsed / Free, same job; used fraction of the
 //     processor pool (ciscoMemoryPoolType 1); other pools are not mixed in;
-//   - the two units of a Hillstone pair: sysCPU (percent) and sysCurMemory of
-//     sysTotalMemory, job infra-fw-ha-snmp, every 60 s with the HA state;
+//   - a firewall, each unit of a pair: a Hillstone's sysCPU (percent) and
+//     sysCurMemory of sysTotalMemory, job infra-fw-ha-snmp, every 60 s with
+//     the HA state; a WatchGuard's, see watchguard.go;
 //   - uptime: sysUpTime (hundredths of a second), job infra-switch-snmp,
 //     every 600 s;
 //   - errors / discards: ports of the target on infra-switch-ifmib whose
@@ -77,6 +78,7 @@ func ResourceQueries(rs []Resource) []Query {
 	}
 	add([]string{"cpmCPUTotal5minRev", "ciscoMemoryPoolUsed", "ciscoMemoryPoolFree"}, ResourceJob, switches, resourceAge)
 	add([]string{"sysCPU", "sysCurMemory", "sysTotalMemory"}, HAJob, units, resourceAge)
+	add(watchguardLoadMetrics, WatchGuardJob, units, resourceAge)
 	add([]string{"sysUpTime"}, UptimeJob, addrs, uptimeAge)
 	add(errorMetrics, ErrorsJob, addrs, errorsWindow+time.Minute)
 	return out
@@ -95,7 +97,8 @@ type DeviceResources struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Address string `json:"address"`
-	Vendor  string `json:"vendor"`
+	// Vendor of a firewall is the one whose values it answers with.
+	Vendor string `json:"vendor"`
 	// CPUPercent is the highest CPU (5 min) across the device's CPUs.
 	CPUPercent Value `json:"cpu_percent"`
 	CPUCount   int   `json:"cpu_count"`
@@ -112,7 +115,7 @@ type DeviceResources struct {
 	// Binding names why there is none (values are then Unknown).
 	DeviceID string `json:"device_id,omitempty"`
 	Binding  string `json:"binding,omitempty"`
-	// Unit: one unit of a firewall pair. It is shown, not alerted on.
+	// Unit: a firewall. It is shown, not alerted on.
 	Unit bool `json:"unit,omitempty"`
 }
 
@@ -135,7 +138,16 @@ func ComputeResources(rs []Resource, series []Series, fetchErr map[string]string
 		}
 		resS, upS, errS := idx[ResourceJob+"|"+r.Address], idx[UptimeJob+"|"+r.Address], idx[ErrorsJob+"|"+r.Address]
 		if r.Unit {
-			d.CPUPercent, d.CPUCount, d.MemoryUsedFraction = unitLoad(r.Address, idx[HAJob+"|"+r.Address], fetchErr[HAJob], now)
+			own := idx[HAJob+"|"+r.Address]
+			var is bool
+			if d.CPUPercent, d.CPUCount, d.MemoryUsedFraction, is = watchguardLoad(r.Address, idx[WatchGuardJob+"|"+r.Address], now); is {
+				d.Vendor, d.Source = watchguard, WatchGuardJob+","+UptimeJob
+			} else {
+				d.CPUPercent, d.CPUCount, d.MemoryUsedFraction = unitLoad(r.Address, own, fetchErr[HAJob], now)
+			}
+			if len(own) > 0 {
+				d.Vendor = hillstone
+			}
 		} else {
 			d.CPUPercent, d.CPUCount = cpu(r.Address, resS, fetchErr[ResourceJob], now)
 			d.MemoryUsedFraction = memory(r.Address, resS, fetchErr[ResourceJob], now)

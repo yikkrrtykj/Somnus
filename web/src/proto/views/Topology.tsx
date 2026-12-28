@@ -285,8 +285,8 @@ function NodeInspector({ ws, id, portId, unit }: { ws?: string; id: string; port
       {d.serial ? <Row k={t("proto.topo.serial")} v={d.serial} /> : null}
       {r ? (
         <>
-          <Row k={t("proto.infra.cpu")} v={fmtPct(cpu)} />
-          <Row k={t("proto.infra.mem")} v={fmtPct(mem === null ? null : mem * 100)} />
+          <Row k={t("proto.infra.cpu")} v={r.cpu_percent.state === "unsupported" ? t("proto.infra.notGiven") : fmtPct(cpu)} />
+          <Row k={t("proto.infra.mem")} v={r.memory_used_fraction.state === "unsupported" ? t("proto.infra.notGiven") : fmtPct(mem === null ? null : mem * 100)} />
           <Row k={t("proto.topo.uptime")} v={up === null ? "—" : fmtDuration(up, i18n.language)} />
         </>
       ) : null}

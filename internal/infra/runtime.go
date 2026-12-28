@@ -189,7 +189,7 @@ type wsState struct {
 	apsLoaded    bool
 	apsKept      string // apNames of the list last stored (TargetDir.Keep)
 	apCandidates []string
-	prevActive   string
+	haBefore     HABefore
 	lastGen      int64
 	lastSuccess  map[string]string
 	cache        map[string]*domainData
@@ -923,7 +923,7 @@ func (r *Runtime) refresh(ctx context.Context, ws string, st *wsState) error {
 		return nil
 	}
 	if st.lastGen != 0 && st.lastGen != gen {
-		st.prevActive = ""
+		st.haBefore = HABefore{}
 		st.apCandidates = nil
 		st.aps.PublishedAt = ""
 		delete(st.cache, "wireless")
@@ -1153,13 +1153,11 @@ func (r *Runtime) refresh(ctx context.Context, ws string, st *wsState) error {
 			st.lastSuccess[d] = stamp(dd.at)
 		}
 	}
-	snap := Build(BuildInput{Config: cfg, Inventory: inv, Fetched: f, APTargets: st.aps, PreviousActive: st.prevActive,
+	snap := Build(BuildInput{Config: cfg, Inventory: inv, Fetched: f, APTargets: st.aps, HABefore: st.haBefore,
 		LastSuccess: maps.Clone(st.lastSuccess), Sequence: r.seq.Add(1), Bindings: post, Scopes: postScopes, Generation: gen, WirelessConflict: wlConflict,
 		Silent: func(job, address string) bool { return r.o.Answered.Silent(ws, job, address) }, Recent: r.o.Pinger.Loss}, r.o.Now())
 	snap.FetchMillis = float64(fetchDur.Microseconds()) / 1000
-	if snap.HA.Active != "" {
-		st.prevActive = snap.HA.Active
-	}
+	st.haBefore = st.haBefore.after(snap.HA)
 	snap.BuildMillis = float64(time.Since(start).Microseconds()) / 1000
 	snap.ComputeMillis = snap.BuildMillis - snap.FetchMillis
 	full, err := json.Marshal(snap)

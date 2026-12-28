@@ -47,7 +47,7 @@ func TestHAStates(t *testing.T) {
 		{"duplicate series", []Series{haSeries("192.0.2.11", 4, end), haSeries("192.0.2.12", 3, end), haSeries("192.0.2.12", 4, end)}, allUp, "", "unknown", "unknown", false, ""},
 	}
 	for _, c := range cases {
-		r := ComputeHA(fw, c.series, "", c.reach, c.prev, end)
+		r := ComputeHA(fw, c.series, "", c.reach, HABefore{Active: c.prev}, end)
 		if r.Status != c.status || r.Redundancy != c.redundancy || r.RoleSwitched != c.switched {
 			t.Errorf("%s: status %s redundancy %s switched %v", c.name, r.Status, r.Redundancy, r.RoleSwitched)
 		}
@@ -57,17 +57,17 @@ func TestHAStates(t *testing.T) {
 	}
 	// Ping never decides a role: every unit unreachable, HA fresh, roles stand.
 	r := ComputeHA(fw, []Series{haSeries("192.0.2.11", 4, end), haSeries("192.0.2.12", 3, end)}, "",
-		map[string]Reachability{"192.0.2.11": down(end), "192.0.2.12": down(end)}, "", end)
+		map[string]Reachability{"192.0.2.11": down(end), "192.0.2.12": down(end)}, HABefore{}, end)
 	if r.Units[0].Role != "master" || r.Units[1].Role != "backup" || r.Status != "normal" {
 		t.Fatalf("ping decided a role: %+v", r)
 	}
 	// Units reachable but no HA data: roles stay unknown.
-	r = ComputeHA(fw, nil, "", allUp, "", end)
+	r = ComputeHA(fw, nil, "", allUp, HABefore{}, end)
 	if r.Units[0].Role != "unknown" || r.Status != "unknown" || r.CollectionOK {
 		t.Fatalf("roles from ping: %+v", r)
 	}
 	// Source error is not "missing".
-	r = ComputeHA(fw, nil, "timeout", allUp, "", end)
+	r = ComputeHA(fw, nil, "timeout", allUp, HABefore{}, end)
 	if r.State != "error" || r.Units[0].HAQuality != "source_error" || r.Status != "unknown" {
 		t.Fatalf("source error: %+v", r)
 	}
@@ -75,22 +75,22 @@ func TestHAStates(t *testing.T) {
 
 func TestHAModes(t *testing.T) {
 	aa := &Firewall{Name: "fw", VIP: "192.0.2.1", HAMode: "active_active", Units: []UnitFile{{Name: "a", Address: "192.0.2.11"}, {Name: "b", Address: "192.0.2.12"}}}
-	if r := ComputeHA(aa, []Series{haSeries("192.0.2.11", 6, end), haSeries("192.0.2.12", 6, end)}, "", nil, "", end); r.Status != "normal" || r.Redundancy != "redundant" {
+	if r := ComputeHA(aa, []Series{haSeries("192.0.2.11", 6, end), haSeries("192.0.2.12", 6, end)}, "", nil, HABefore{}, end); r.Status != "normal" || r.Redundancy != "redundant" {
 		t.Fatalf("AA: %+v", r)
 	}
 	single := &Firewall{Name: "fw", VIP: "192.0.2.1", HAMode: "none", Units: []UnitFile{{Name: "a", Address: "192.0.2.11"}}}
-	if r := ComputeHA(single, []Series{haSeries("192.0.2.11", 0, end)}, "", nil, "", end); r.Status != "single_unit" || r.Redundancy != "not_applicable" {
+	if r := ComputeHA(single, []Series{haSeries("192.0.2.11", 0, end)}, "", nil, HABefore{}, end); r.Status != "single_unit" || r.Redundancy != "not_applicable" {
 		t.Fatalf("single: %+v", r)
 	}
 	alone := &Firewall{Name: "fw", VIP: "192.0.2.1", HAMode: "none"}
-	if r := ComputeHA(alone, nil, "", nil, "", end); r.Status != "single_unit" || r.Redundancy != "not_applicable" || !r.CollectionOK {
+	if r := ComputeHA(alone, nil, "", nil, HABefore{}, end); r.Status != "single_unit" || r.Redundancy != "not_applicable" || !r.CollectionOK {
 		t.Fatalf("one address, no unit: %+v", r)
 	}
-	if r := ComputeHA(nil, nil, "", nil, "", end); r.State != "unconfigured" {
+	if r := ComputeHA(nil, nil, "", nil, HABefore{}, end); r.State != "unconfigured" {
 		t.Fatalf("unconfigured: %+v", r)
 	}
 	q, ok := HAQuery(baseConfig().Firewall)
-	if !ok || !strings.Contains(q.PromQL, `job="infra-fw-ha-snmp"`) || !strings.Contains(q.PromQL, `target_ip=~`) {
+	if !ok || !strings.Contains(q.PromQL, `job=~"infra-fw-ha-snmp|infra-fw-watchguard-snmp"`) || !strings.Contains(q.PromQL, `target_ip=~`) {
 		t.Fatalf("query %s", q.PromQL)
 	}
 }

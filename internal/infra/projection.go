@@ -202,13 +202,13 @@ type Snapshot struct {
 
 // BuildInput is everything one projection needs.
 type BuildInput struct {
-	Config         Config
-	Inventory      Inventory
-	Fetched        Fetched
-	APTargets      APTargetSet
-	PreviousActive string
-	LastSuccess    map[string]string
-	Sequence       int64
+	Config      Config
+	Inventory   Inventory
+	Fetched     Fetched
+	APTargets   APTargetSet
+	HABefore    HABefore
+	LastSuccess map[string]string
+	Sequence    int64
 	// Bindings is the attribution of the device subjects, re-read after
 	// the requests (B2-R01); Scopes the target scope of non-device
 	// addresses ("ok" or the reason).
@@ -253,8 +253,8 @@ func Subjects(cfg Config, inv Inventory) []Subject {
 		out = append(out, Subject{Key: it.ID, Address: it.Target, PortNames: it.Names})
 	}
 	if cfg.Firewall != nil {
-		for _, u := range cfg.Firewall.Units {
-			out = append(out, Subject{Key: haKey(u.Address), Address: u.Address})
+		for _, addr := range firewallAddresses(cfg.Firewall) {
+			out = append(out, Subject{Key: haKey(addr), Address: addr})
 		}
 	}
 	for _, r := range cfg.Resources {
@@ -277,11 +277,11 @@ func haKey(addr string) string { return "ha:" + addr }
 // this Workspace's although no device is known at its address: only the
 // shared address is polled for an identity, so a member has none. Any other
 // holder of the address, or a Workspace that lists it too, keeps it out.
-func memberUnclaimed(b Binding, scopes map[string]string, addr string) bool {
+func memberUnclaimed(b Binding, scopes map[string]string, kind, addr string) bool {
 	if b.State != BindingUnbound || len(b.Others) > 0 {
 		return false
 	}
-	return scopes[GatewayJob("firewall_unit")+"|"+addr] == "ok"
+	return scopes[GatewayJob(kind)+"|"+addr] == "ok"
 }
 
 // TargetAddresses are the non-device target addresses whose scope is
@@ -399,26 +399,33 @@ func Build(in BuildInput, now time.Time) *Snapshot {
 		haCurOK = make([]bool, len(cfg.Firewall.Units))
 		var kept []Series
 		if b.Active {
-			for i, u := range cfg.Firewall.Units {
-				if memberUnclaimed(b.Get(haKey(u.Address)), in.Scopes, u.Address) {
-					haCurOK[i] = true
-					kept = append(kept, pick(haSeries, map[string]string{"target_ip": u.Address})...)
-					continue
+			// read keeps what an address told while it was this firewall's.
+			read := func(kind, addr string) bool {
+				own := pick(haSeries, map[string]string{"target_ip": addr})
+				if memberUnclaimed(b.Get(haKey(addr)), in.Scopes, kind, addr) {
+					kept = append(kept, own...)
+					return true
 				}
-				k, _, ok := filterCurrentAttributed(pick(haSeries, map[string]string{"target_ip": u.Address}), b.Get(haKey(u.Address)), haAt)
-				haCurOK[i] = ok
+				k, _, ok := filterCurrentAttributed(own, b.Get(haKey(addr)), haAt)
 				kept = append(kept, k...)
+				return ok
+			}
+			if cfg.Firewall.VIP != "" {
+				read("firewall_vip", cfg.Firewall.VIP)
+			}
+			for i, u := range cfg.Firewall.Units {
+				haCurOK[i] = read("firewall_unit", u.Address)
 			}
 		} else {
-			for _, u := range cfg.Firewall.Units {
-				for _, x := range pick(haSeries, map[string]string{"target_ip": u.Address}) {
+			for _, addr := range firewallAddresses(cfg.Firewall) {
+				for _, x := range pick(haSeries, map[string]string{"target_ip": addr}) {
 					kept = append(kept, Series{Labels: x.Labels})
 				}
 			}
 		}
 		haSeries = kept
 	}
-	s.HA = ComputeHA(cfg.Firewall, haSeries, f.Errors["ha"], ReachabilityOf(append(append([]GatewayResult{}, infraICMP...), fwICMP...), "infra-fw-ping", "infra-fw-unit-ping"), in.PreviousActive, evalNow("ha"))
+	s.HA = ComputeHA(cfg.Firewall, haSeries, f.Errors["ha"], ReachabilityOf(append(append([]GatewayResult{}, infraICMP...), fwICMP...), "infra-fw-ping", "infra-fw-unit-ping"), in.HABefore, evalNow("ha"))
 	if cfg.Firewall != nil {
 		for i := range s.HA.Units {
 			if s.HA.Units[i].HAQuality == "missing" {
@@ -593,6 +600,7 @@ func summarize(cfg Config, s *Snapshot, inv Inventory, f Fetched, b Bindings) Su
 				vu = clampSampleAge(vu, u.HASampleAt, HAFreshSeconds*time.Second)
 				vu = clampValid(vu, b.Get(haKey(u.Address)).ValidUntil(t))
 			}
+			vu = clampSampleAge(vu, s.HA.ClusterSampleAt, HAFreshSeconds*time.Second)
 			if s.HA.VIP != "" {
 				if gt := f.DomainAt["gateway"]; !gt.IsZero() {
 					vu = clampValid(vu, gt.Add(3*Cadence("gateway")))
