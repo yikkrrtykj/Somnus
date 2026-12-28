@@ -17,20 +17,27 @@ export function screenScale(width: number, height: number): number {
   return Math.round(Math.min(2.5, Math.max(1, k)) * 100) / 100;
 }
 
+// The pages of the console are read from near by: up to 2560×1440 they keep
+// the normal size, and only a 4K display at 100% makes them larger.
+export function consoleScale(width: number, height: number): number {
+  const k = Math.min(width / 2560, height / 1440);
+  return Math.round(Math.min(2, Math.max(1, k)) * 100) / 100;
+}
+
 // useScreenScale applies the factor to the document's root font size while
 // the screen is mounted (restored on leave) and returns it.
-export function useScreenScale(enabled: boolean): number {
-  const [k, setK] = useState(() => (enabled ? screenScale(window.innerWidth, window.innerHeight) : 1));
+export function useScreenScale(enabled: boolean, of: (width: number, height: number) => number = screenScale): number {
+  const [k, setK] = useState(() => (enabled ? of(window.innerWidth, window.innerHeight) : 1));
   useEffect(() => {
     if (!enabled) {
       setK(1);
       return;
     }
-    const on = () => setK(screenScale(window.innerWidth, window.innerHeight));
+    const on = () => setK(of(window.innerWidth, window.innerHeight));
     on();
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
-  }, [enabled]);
+  }, [enabled, of]);
   useEffect(() => {
     if (!enabled) return;
     const root = document.documentElement;

@@ -398,7 +398,7 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
   const op = tracked.data;
 
   return (
-    <div className="flex min-h-[calc(100vh-6rem)] flex-col" data-testid="config-page" data-module={page} data-revision={active.data?.revision.revision} data-dirty={dirty}>
+    <div className="flex flex-1 flex-col" data-testid="config-page" data-module={page} data-revision={active.data?.revision.revision} data-dirty={dirty}>
       {reviews}
       <ErrorText error={active.error} />
       {state === "disabled" && !dirty ? (
@@ -473,7 +473,7 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
         </main>
       </div>
 
-      <div className="sticky bottom-0 z-20 -mx-2 border-t border-bg-3 bg-bg-2 px-4 py-2.5 text-sm" data-testid="config-change-bar">
+      <div className="sticky bottom-0 z-20 -mx-2 border-t border-bg-3 bg-bg-2 px-4 pb-4 pt-2.5 text-sm" data-testid="config-change-bar">
         {showChanges && changed.length ? <ChangeList list={changed} /> : null}
         {behind ? (
           <div className="pb-2" data-testid="config-behind">

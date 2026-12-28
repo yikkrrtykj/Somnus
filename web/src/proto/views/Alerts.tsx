@@ -33,9 +33,15 @@ const isAPRecord = (k: string): k is "ap_channel" | "ap_restarted" | "ap_upgrade
 
 type Item = { at: string; key: string; event?: AlertEvent; record?: SiteRecord };
 
+// Categories that hold more than one kind of alert.
+const CLASSES = ["isp_bandwidth", "isp_quality", "wan_data", "monitor_disk", "monitor_data", "monitor_clock"] as const;
+const isNamedClass = (c: string): c is (typeof CLASSES)[number] => (CLASSES as readonly string[]).includes(c);
+const STOPPED = ["prometheus", "probe", "monitor", "data"] as const;
+const isStopped = (c: string): c is (typeof STOPPED)[number] => (STOPPED as readonly string[]).includes(c);
+
 function useWords() {
   const { t, i18n } = useTranslation();
-  const category = (c: AlertCategory, line = false) => (line ? t("alerts.lineDown") : c === "player_ping" ? t("alerts.category.player_ping") : t(`config.category.${c}`));
+  const category = (c: AlertCategory, line = false, cls = "") => (line ? t("alerts.lineDown") : isNamedClass(cls) ? t(`alerts.class.${cls}`) : c === "player_ping" ? t("alerts.category.player_ping") : t(`config.category.${c}`));
   const lasted = (e: AlertEvent, now: number) => {
     const s = Math.max(0, ((e.resolved_at ? Date.parse(e.resolved_at) : now) - Date.parse(e.problem_since)) / 1000);
     return s < 60 ? t("ports.seconds", { n: Math.round(s) }) : fmtDuration(s, i18n.language);
@@ -44,6 +50,10 @@ function useWords() {
   const about = (e: AlertEvent): string => {
     const d = e.detail ?? {};
     const unit = e.category === "port_traffic" ? " Mbps" : "%";
+    if (d.class === "monitor_disk") return t("alerts.free", { v: d.value, total: d.total });
+    if (d.class === "monitor_clock") return d.value ? t("alerts.behind", { v: d.value }) : "";
+    if (d.class === "monitor_data") return d.stopped && isStopped(d.stopped) ? t(`alerts.stopped.${d.stopped}`) : "";
+    if (d.class === "isp_quality") return [d.loss ? t("alerts.loss", { v: d.loss }) : "", d.latency ? t("alerts.latency", { v: d.latency }) : ""].filter(Boolean).join(" · ");
     const value = d.rate ? d.rate : d.value && Number.isFinite(Number(d.value)) ? `${d.value}${unit}` : "";
     return [
       d.description ?? "",
@@ -51,7 +61,8 @@ function useWords() {
       value,
       d.threshold && !d.rate ? t("alerts.limit", { value: `${d.threshold}${unit}` }) : "",
       e.category === "network" && d.port ? shortPort(d.port) : "",
-      d.reason ?? "",
+      d.reason ? (i18n.exists(`enum.reason.${d.reason}`) ? t(`enum.reason.${d.reason}` as "enum.reason.unknown") : d.reason) : "",
+      d.flaps ? t("alerts.drops", { n: d.flaps }) : "",
       d.brief ? t("alerts.brief") : "",
       d.cause && isAPRecord(d.cause) ? t("alerts.why", { why: [t(`alerts.record.${d.cause}`), d.cause_text].filter(Boolean).join(" ") }) : "",
       d.downstream && d.downstream !== "0" ? t("alerts.downstream", { n: d.downstream }) : "",
@@ -109,7 +120,7 @@ export function AlertsPanel({ ws }: { ws?: string }) {
     const cell = (s: string) => `"${(/^[=+\-@\t]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
     const lines = rows.map((x) =>
       x.event
-        ? [fmtStampDateTime(x.at, i18n.language), dash(x.event.subject), words.category(x.event.category, isLine(x.event)), words.lasted(x.event, now), words.state(x.event), words.about(x.event)]
+        ? [fmtStampDateTime(x.at, i18n.language), dash(x.event.subject), words.category(x.event.category, isLine(x.event), x.event.detail?.class), words.lasted(x.event, now), words.state(x.event), words.about(x.event)]
         : [fmtStampDateTime(x.at, i18n.language), dash(x.record?.subject), kindName(x.record?.kind ?? ""), "", t("alerts.recorded"), x.record ? words.record(x.record) : ""],
     );
     const head = [t("alerts.col.since"), t("alerts.col.subject"), t("alerts.col.category"), t("alerts.col.lasted"), t("alerts.col.state"), t("alerts.col.about")];
@@ -196,10 +207,10 @@ export function AlertsPanel({ ws }: { ws?: string }) {
                             {shortNames(dash(e.subject))}
                           </button>
                         </td>
-                        <td className="text-slate-300">{words.category(e.category, isLine(e))}</td>
+                        <td className="text-slate-300">{words.category(e.category, isLine(e), e.detail?.class)}</td>
                         <td className="text-right tabular-nums text-slate-200">{words.lasted(e, now)}</td>
                         <td className={eventTone(e)}>{words.state(e)}</td>
-                        <td className="max-w-0 truncate text-slate-400" title={words.about(e)}>{words.about(e)}</td>
+                        <td className="max-w-0 truncate text-slate-400 max-md:max-w-none" title={words.about(e)}>{words.about(e)}</td>
                       </tr>
                     ) : r ? (
                       <tr key={key} className="border-t border-bg-3 [&>td]:py-1.5 [&>td]:pr-4" data-testid="alert-record" data-kind={r.kind}>
@@ -210,7 +221,7 @@ export function AlertsPanel({ ws }: { ws?: string }) {
                         <td className="text-slate-300">{kindName(r.kind)}</td>
                         <td />
                         <td className="text-slate-400">{t("alerts.recorded")}</td>
-                        <td className="max-w-0 truncate text-slate-400" title={words.record(r)}>{words.record(r)}</td>
+                        <td className="max-w-0 truncate text-slate-400 max-md:max-w-none" title={words.record(r)}>{words.record(r)}</td>
                       </tr>
                     ) : null,
                   )}
@@ -335,7 +346,7 @@ function Detail({ ws, e, now, onClose }: { ws?: string; e: AlertEvent; now: numb
       testId="alert-detail"
       title={
         <span className={e.resolved_at ? undefined : "text-state-critical"}>
-          {shortNames(dash(e.subject))} · {words.category(e.category, isLine(e))}
+          {shortNames(dash(e.subject))} · {words.category(e.category, isLine(e), e.detail?.class)}
         </span>
       }
       extra={
@@ -353,7 +364,7 @@ function Detail({ ws, e, now, onClose }: { ws?: string; e: AlertEvent; now: numb
         ) : null}
         {can && !muted ? (
           <span className="inline-flex">
-            <Button size="sm" variant="outline" disabled={act.mute.isPending} onClick={() => act.mute.mutate({ scope: "alert", value: e.key, label: `${e.subject} · ${words.category(e.category, isLine(e))}`, reason: "", minutes })} data-testid="alert-mute">
+            <Button size="sm" variant="outline" disabled={act.mute.isPending} onClick={() => act.mute.mutate({ scope: "alert", value: e.key, label: `${e.subject} · ${words.category(e.category, isLine(e), e.detail?.class)}`, reason: "", minutes })} data-testid="alert-mute">
               {t("alerts.mute.this")}
             </Button>
             <Length value={minutes} onChange={setMinutes} />

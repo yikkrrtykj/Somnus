@@ -17,6 +17,7 @@
 // box of its own); a core stack is one logical switch drawn as one
 // node, as in V1. Neither invents a cable.
 
+import { shortPort } from "./ports";
 import { naturalCompare, tierOf, type LayoutEdge, type LayoutNode } from "./topoLayout";
 
 export type BizKind = "isp" | "firewall" | "core" | "access" | "server" | "ap" | "other";
@@ -213,9 +214,9 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
     // Ends follow the group's first orientation.
     const [ea, eb] = g.a === a ? [e.a, e.b] : [e.b, e.a];
     g.ids.push(e.id);
-    g.cables.push({ id: e.id, sl: ea.port_name ?? "", tl: eb.port_name ?? "" });
-    if (ea.port_name) g.pa.add(ea.port_name);
-    if (eb.port_name) g.pb.add(eb.port_name);
+    g.cables.push({ id: e.id, sl: shortPort(ea.port_name ?? ""), tl: shortPort(eb.port_name ?? "") });
+    if (ea.port_name) g.pa.add(shortPort(ea.port_name));
+    if (eb.port_name) g.pb.add(shortPort(eb.port_name));
     g.lag ||= Boolean(ea.lag_port_id || eb.lag_port_id);
     groups.set(k, g);
   }
@@ -233,7 +234,7 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
   for (const s of located) {
     const parent = parentOf(s);
     if (!parent) continue;
-    edges.push({ id: `${s.node}@${parent.id}`, source: parent.id, target: s.node, link: "physical", sl: s.at?.name, at: s.at });
+    edges.push({ id: `${s.node}@${parent.id}`, source: parent.id, target: s.node, link: "physical", sl: s.at && shortPort(s.at.name), at: s.at });
     covered.add(pair(parent.id, s.node));
   }
   // Logical chain links (configured relation, never shown as a cable).
@@ -251,7 +252,7 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
     const box = f.at && (cfg.firewalls.length >= 2 ? fwNodes.find((n) => n.name === f.name) : fwNodes.length === 1 ? fwNodes[0] : undefined);
     const core = coreNodes.find((c) => c.id === f.at?.device);
     if (!box || !core || !f.at || covered.has(pair(box.id, core.id))) continue;
-    edges.push({ id: `fw:${box.id}@${core.id}`, source: box.id, target: core.id, link: "physical", tl: f.at.name, at: f.at });
+    edges.push({ id: `fw:${box.id}@${core.id}`, source: box.id, target: core.id, link: "physical", tl: shortPort(f.at.name), at: f.at });
     covered.add(pair(box.id, core.id));
     cabled = true;
   }

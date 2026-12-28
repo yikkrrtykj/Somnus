@@ -33,3 +33,11 @@ export async function copyText(text: string): Promise<boolean> {
   if (was instanceof HTMLElement) was.focus();
   return ok;
 }
+
+// goFull fills the display with the page (Safari before 16.4 has its own name
+// for it; an iPhone has none and does nothing).
+export function goFull(): void {
+  const page: HTMLElement & { webkitRequestFullscreen?: () => void } = document.documentElement;
+  if (page.requestFullscreen) void page.requestFullscreen().catch(() => undefined);
+  else page.webkitRequestFullscreen?.();
+}

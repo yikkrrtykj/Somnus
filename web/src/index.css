@@ -12,6 +12,39 @@ body {
 :lang(en-US) .label-caps {
   letter-spacing: 0.04em;
 }
+/* Safari draws these its own way (a glossy light list, a white box): drawn
+   here they are the same in every browser. */
+@layer base {
+  select {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%239C9C9C' stroke-width='1.5'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+    background-position: right 0.375rem center;
+    background-repeat: no-repeat;
+    background-size: 0.75rem;
+    padding-right: 1.5rem !important;
+    text-overflow: ellipsis;
+  }
+  input[type="checkbox"] {
+    appearance: none;
+    flex: none;
+    width: 0.875rem;
+    height: 0.875rem;
+    border: 1px solid #8c8c8c;
+    background: center / 100% no-repeat transparent;
+  }
+  input[type="checkbox"]:checked {
+    border-color: #6fa8dc;
+    background-color: #6fa8dc;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23151515' stroke-width='2'%3E%3Cpath d='m2.5 6 2.5 2.5 4.5-5'/%3E%3C/svg%3E");
+  }
+  input[type="checkbox"]:disabled {
+    opacity: 0.5;
+  }
+  input[type="checkbox"]:focus-visible {
+    outline: 2px solid #6fa8dc;
+    outline-offset: 1px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
@@ -65,6 +98,9 @@ body {
 .uplot .u-legend tr {
   display: inline-flex;
   flex: none;
+  align-items: center;
+  /* A line is as high as the legend counts on, whatever the font. */
+  height: 1.125rem;
   margin-right: 0.75rem;
 }
 /* Loss stands right after the time: it is never what gets cut off. */
@@ -98,6 +134,10 @@ body {
 .uplot .u-legend td {
   padding: 0 0.25rem 0 0;
   font-variant-numeric: tabular-nums;
+}
+.uplot .u-legend th {
+  display: flex;
+  align-items: center;
 }
 .uplot .u-legend .u-marker {
   width: 0.8em;

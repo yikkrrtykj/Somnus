@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DOWN, INK, SERIES, STATE, UP } from "@/lib/palette";
-import { cn } from "@/lib/utils";
+import { cn, goFull } from "@/lib/utils";
 import { Chart } from "../Chart";
 import { fmtBps, fmtMs, fmtPct } from "../format";
 import { Maximize } from "lucide-react";
@@ -45,7 +45,7 @@ function useSize<T extends HTMLElement>(): [React.RefObject<T>, { w: number; h: 
   return [ref, size];
 }
 
-function useViewport(): { w: number; h: number } {
+export function useViewport(): { w: number; h: number } {
   const [v, setV] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
   useEffect(() => {
     const on = () => setV({ w: window.innerWidth, h: window.innerHeight });
@@ -863,7 +863,7 @@ export function EventLead() {
       <button
         type="button"
         className="inline-flex h-7 w-7 items-center justify-center text-slate-400 hover:bg-bg-2"
-        onClick={() => void document.documentElement.requestFullscreen?.().catch(() => undefined)}
+        onClick={goFull}
         title={t("proto.screen.enterFullscreen")}
         aria-label={t("proto.screen.enterFullscreen")}
         data-testid="screen-fullscreen"

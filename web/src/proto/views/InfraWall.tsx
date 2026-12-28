@@ -17,7 +17,8 @@ import { useEnum } from "../enum";
 import { fmtBps, fmtDuration, fmtPct, fmtTime } from "../format";
 import { stateDot, stateText } from "../ui";
 import { Bar, Spark } from "../parts";
-import { DataState, useNarrow } from "./Bigscreen";
+import { useScale } from "../scale";
+import { DataState, useNarrow, useViewport } from "./Bigscreen";
 import { fmtAge } from "./Health";
 import { deviceRows, rowState, type DeviceRow } from "./Infra";
 
@@ -112,6 +113,8 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
   const devices = useMemo(() => deviceRows(pv.body, s), [pv.body, s]);
   const loads = usePortLoads(ws);
   const narrow = useNarrow();
+  const view = useViewport();
+  const scale = useScale();
   // All open alerts: the longest outage is the oldest event.
   const alerts = useAlerts(ws, 500);
   if (!s)
@@ -243,7 +246,9 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
   const wide = !narrow && switches.length > 0 && switches.length <= (framed ? 24 : wallRoom(rows.length, curves, Infinity).room - 1);
   // Reckoned with every switch down, so nothing moves when one goes down.
   const need = Math.max(wide ? switches.length + 1 : Math.ceil(switches.length / 2), wayOut.length + 1);
-  const { chart: high, room, row: loose } = wallRoom(rows.length, curves, need, framed);
+  const { chart: high, row: loose } = wallRoom(rows.length, curves, need, framed, framed && !narrow ? view.h / scale : undefined);
+  // What does not fit below is a scroll away in the console: nothing is left out for a low window.
+  const { room } = wallRoom(rows.length, curves, need, framed);
   const row = narrow ? LIST_ROW : loose;
   const chart = narrow ? Math.min(high, 130) : high;
   const small = Math.max(...rows) > 4;
@@ -353,6 +358,8 @@ function Section({ title, summary, extra, children, testId }: { title: string; s
 }
 
 // The writing of the lists goes a little with the height of their rows.
+// A row grows with the text of a large display.
+const rem = (px: number) => `${px / 16}rem`;
 const listText = (row: number) => (row >= 34 ? "text-[0.9375rem]" : "text-sm");
 
 const Dot = ({ state }: { state: State }) => <span className={cn("h-2 w-2 shrink-0 rounded-full", stateDot[state])} aria-hidden />;
@@ -425,7 +432,7 @@ function SwitchTable({ ws, beat, rows, row, uplinks, link }: { ws?: string; beat
         {rows.map((r) => {
           const quiet = r.state === "unknown" || r.state === "stale";
           return (
-            <tr key={r.key} style={{ height: row }} className="border-t border-bg-3" data-testid={r.testId} data-state={r.state}>
+            <tr key={r.key} style={{ height: rem(row) }} className="border-t border-bg-3" data-testid={r.testId} data-state={r.state}>
               <td className="py-1 pl-2">
                 <span className="flex min-w-0 items-center gap-x-2.5">
                   <Dot state={r.state} />
@@ -495,7 +502,7 @@ function Switches({ rows, room, row, downSince, loaded, ap, detail, link }: { ro
       {down.length ? (
         <ul className="grid gap-x-8 lg:grid-cols-2" data-testid="wall-down">
           {down.map((r) => (
-            <li key={r.key} style={{ minHeight: row }} className={cn("flex min-w-0 items-center gap-x-2.5 border-t border-bg-3 bg-state-critical/15 max-md:flex-wrap px-2 py-1 font-semibold text-state-critical", listText(row))} data-testid={r.testId} data-state={r.state}>
+            <li key={r.key} style={{ minHeight: rem(row) }} className={cn("flex min-w-0 items-center gap-x-2.5 border-t border-bg-3 bg-state-critical/15 max-md:flex-wrap px-2 py-1 font-semibold text-state-critical", listText(row))} data-testid={r.testId} data-state={r.state}>
               <Dot state={r.state} />
               <Name r={r} link={link} />
               <span className="shrink-0 font-normal tabular-nums text-slate-200">{dash(r.address)}</span>
@@ -507,7 +514,7 @@ function Switches({ rows, room, row, downSince, loaded, ap, detail, link }: { ro
       {detail && rest.length ? <SwitchTable ws={detail.ws} beat={detail.beat} rows={rest} row={row} uplinks={detail.uplinks} link={link} /> : null}
       {detail ? null : <ul className="grid gap-x-8 lg:grid-cols-3">
         {shown.map((r) => (
-          <li key={r.key} style={{ minHeight: row }} className={cn("flex min-w-0 items-center gap-2.5 border-t border-bg-3 px-2 py-1", listText(row))} data-testid={r.testId} data-state={r.state}>
+          <li key={r.key} style={{ minHeight: rem(row) }} className={cn("flex min-w-0 items-center gap-2.5 border-t border-bg-3 px-2 py-1", listText(row))} data-testid={r.testId} data-state={r.state}>
             <Dot state={r.state} />
             <Name r={r} link={link} className={cn("flex-1", r.state === "normal" ? "text-slate-200" : cn("font-semibold", stateText[r.state]))} />
             {r.note ? (
@@ -568,10 +575,10 @@ function WayOut({ rows, room, row, downSince, link }: { rows: Row[]; room: numbe
         <thead>
           <tr className="text-xs text-slate-400 ">
             <th className="pb-1" />
-            <th className="w-[5.5rem] pb-1 pl-4 text-left font-normal max-md:w-[4.25rem] max-md:pl-1">{t("proto.wall.state")}</th>
-            <th className="w-[6.25rem] pb-1 max-md:w-[4rem] text-right font-normal">{t("proto.wall.rtt")}</th>
-            <th className="w-[5.5rem] pb-1 max-md:hidden text-right font-normal">{t("proto.wall.jitter")}</th>
-            <th className="w-[4.5rem] pb-1 max-md:w-[3.75rem] text-right font-normal">{t("proto.wall.loss")}</th>
+            <th className="w-[5.5rem] pb-1 pl-4 text-left font-normal max-[1599px]:w-[4.75rem] max-md:w-[4.25rem] max-md:pl-1">{t("proto.wall.state")}</th>
+            <th className="w-[6.25rem] pb-1 max-[1599px]:w-[5.5rem] max-[1399px]:w-[5rem] max-md:w-[4rem] text-right font-normal">{t("proto.wall.rtt")}</th>
+            <th className="w-[5.5rem] pb-1 max-[1599px]:w-[4rem] max-[1399px]:w-[3.5rem] max-md:hidden text-right font-normal">{t("proto.wall.jitter")}</th>
+            <th className="w-[4.5rem] pb-1 max-[1599px]:w-[3.75rem] max-[1399px]:w-[3.25rem] max-md:w-[3.75rem] text-right font-normal">{t("proto.wall.loss")}</th>
           </tr>
         </thead>
         <tbody>
@@ -583,14 +590,14 @@ function WayOut({ rows, room, row, downSince, link }: { rows: Row[]; room: numbe
             return (
               <tr
                 key={r.key}
-                style={{ height: row }}
+                style={{ height: rem(row) }}
                 onClick={href ? () => (window.location.hash = inLanguage(href, languageAsked(window.location))) : undefined}
                 className={cn("border-t border-bg-3", href && "cursor-pointer hover:bg-bg-2", down ? "bg-state-critical/15" : r.state === "degraded" ? "bg-state-degraded/10" : "", bad ? cn("font-semibold", stateText[r.state]) : r.noPing ? "text-slate-400" : "text-slate-200")}
                 data-testid={r.key === firstFirewall ? "infra-firewall" : r.testId}
                 data-state={r.state}
               >
                 <td className="py-1 pl-2">
-                  <span className="flex min-w-0 items-center gap-x-2.5 max-md:flex-wrap max-md:gap-x-1.5">
+                  <span className="flex min-w-0 items-center gap-x-2.5 max-[1399px]:gap-x-1.5 max-md:flex-wrap">
                     <Dot state={r.state} />
                     <Name r={r} link={link} />
                     {r.role ? <span className="shrink-0 text-xs font-normal text-slate-400">{r.role}</span> : null}

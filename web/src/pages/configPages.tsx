@@ -156,12 +156,18 @@ function StagePart() {
               {rows.length > 1 ? <p className="pb-1 text-sm text-slate-300">{t("config.rowN", { n: ri + 1 })}</p> : null}
               <div className={cn("grid grid-cols-2 gap-2", COLUMNS[row.length] ?? "sm:grid-cols-4")}>
                 {row.map((n) => (
-                  <div key={n} id={`f-team.${n}`} className="min-w-0" onDragOver={(e) => e.preventDefault()} onDrop={() => held !== null && swap(held, n)}>
+                  <div key={n} id={`f-team.${n}`} className="min-w-0" onDragOver={(e) => e.preventDefault()} onDrop={(e) => {
+                    e.preventDefault();
+                    if (held !== null) swap(held, n);
+                  }}>
                     <button
                       type="button"
                       draggable
                       className={cn("mb-1 cursor-grab rounded px-1 text-xs", held === n ? "bg-sky-600 text-white" : "text-slate-400 hover:bg-bg-2")}
-                      onDragStart={() => setHeld(n)}
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData("text/plain", String(n));
+                        setHeld(n);
+                      }}
                       onDragEnd={() => setHeld(null)}
                       onClick={() => (held === null ? setHeld(n) : swap(held, n))}
                       aria-pressed={held === n}
@@ -430,11 +436,11 @@ export function WanPage() {
           onChange={setShown}
           rowKey={(r, i) => (offered.current.has(str(r.interface)) && shown.findIndex((x) => x.interface === r.interface) === i ? `if:${str(r.interface)}` : i)}
           columns={[
-            { key: "name", label: t("config.field.line"), w: "sm:w-32 xl:w-40", placeholder: "telecom-1" },
-            { key: "down_mbps", label: t("config.field.down_mbps"), w: "sm:w-20 xl:w-24", range: MBPS },
-            { key: "up_mbps", label: t("config.field.up_mbps"), w: "sm:w-20 xl:w-24", range: MBPS },
-            { key: "interface", label: t("config.field.lineIf"), w: "sm:w-44 xl:w-60", options: found.length ? choices : undefined, placeholder: t("config.lineIfAuto") },
-            { key: "read", label: t("config.field.lineRead"), w: "sm:w-40 xl:w-72", cell: (r) => <LineRead line={str(r.name)} interfaces={found} chosen={str(r.interface)} auto={autos.includes(r)} /> },
+            { key: "name", label: t("config.field.line"), w: "sm:w-32 xl:w-36 2xl:w-40", placeholder: "telecom-1" },
+            { key: "down_mbps", label: t("config.field.down_mbps"), w: "sm:w-20 2xl:w-24", range: MBPS },
+            { key: "up_mbps", label: t("config.field.up_mbps"), w: "sm:w-20 2xl:w-24", range: MBPS },
+            { key: "interface", label: t("config.field.lineIf"), w: "sm:w-44 xl:w-52 2xl:w-60", options: found.length ? choices : undefined, placeholder: t("config.lineIfAuto") },
+            { key: "read", label: t("config.field.lineRead"), w: "sm:w-40 xl:w-60 2xl:w-72", cell: (r) => <LineRead line={str(r.name)} interfaces={found} chosen={str(r.interface)} auto={autos.includes(r)} /> },
           ]}
           add={t("config.addLine")}
           fresh={() => ({ name: "" })}
@@ -989,12 +995,12 @@ export function FeishuPage() {
           </p>
         ) : null}
         <Row>
-          <TextAt id="sustain_seconds" path={[...at, "sustain_seconds"]} label={t("config.field.sustain_seconds")} w="sm:w-40" half range={[4, 3600]} placeholder={t("config.sustainDefault")} />
-          <TextAt id="recover_seconds" path={[...at, "recover_seconds"]} label={t("config.field.recover_seconds")} w="sm:w-40" half range={[10, 3600]} placeholder={t("config.recoverDefault")} />
+          <TextAt id="sustain_seconds" path={[...at, "sustain_seconds"]} label={t("config.field.sustain_seconds")} w="sm:w-64" range={[4, 3600]} placeholder={t("config.sustainDefault")} />
+          <TextAt id="recover_seconds" path={[...at, "recover_seconds"]} label={t("config.field.recover_seconds")} w="sm:w-44" range={[10, 3600]} placeholder={t("config.recoverDefault")} />
         </Row>
         <fieldset>
           <legend className="pb-1 text-xs text-slate-400">{t("config.categoriesLabel")}</legend>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-[repeat(4,11rem)]">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-[repeat(3,minmax(0,16rem))]">
             {CATEGORIES.map((c) => (
               <Check key={c} id={`category.${c}`} checked={on.includes(c)} onChange={() => toggle(c)}>
                 {t(`config.category.${c}`)}

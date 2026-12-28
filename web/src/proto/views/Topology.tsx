@@ -21,6 +21,7 @@ import { Chart } from "../Chart";
 import { PingChart } from "../PingChart";
 import { PortGrid, portLook, useSpeed } from "../PortGrid";
 import { fmtBps, fmtDateTime, fmtDuration, fmtMs, fmtPct } from "../format";
+import { useScale } from "../scale";
 import { setParam, useHashRoute, useTime } from "../time";
 import { StatePill } from "../ui";
 import { useEnum } from "../enum";
@@ -331,6 +332,7 @@ export function TopologyView({ ws }: { ws?: string }) {
   const cy = useRef<Core | null>(null);
   // The side each switch was drawn on, and the part of the picture the viewer
   // chose to see: both stay when a switch is added.
+  const scale = useScale();
   const kept = useRef<{ key: string; sides: Map<string, Side>; chosen?: boolean; zoom?: number; pan?: { x: number; y: number } }>({ key: "", sides: new Map() });
   // The last address of each device: it tells switches of one name apart, and
   // the picture is not drawn anew when a Ping is missing for a moment.
@@ -411,7 +413,7 @@ export function TopologyView({ ws }: { ws?: string }) {
         ? [
             {
               data: { id: "__layer-unlinked", label: t("proto.topo.layer.unlinked"), layer: true, ...NO_BOX },
-              position: narrow ? { x: first.x + 30, y: first.y - 26 } : { x: first.x - 60, y: first.y },
+              position: narrow ? { x: first.x + 30, y: first.y - 32 } : { x: first.x - 60, y: first.y },
               selectable: false,
               grabbable: false,
               classes: "layer unlinked",
@@ -552,7 +554,7 @@ export function TopologyView({ ws }: { ws?: string }) {
       // the rest is a drag away. Never blown up to fill the canvas.
       const all = c.elements().boundingBox();
       const [w, h, top] = [c.width(), c.height(), narrow ? 76 : 44];
-      const zoom = Math.min(1.25, Math.max(narrow ? 1 : 0.9, Math.min((w - 40) / all.w, (h - top - 44) / all.h)));
+      const zoom = Math.min(1.25 * scale, Math.max(narrow ? 1 : 0.9, Math.min((w - 40) / all.w, (h - top - 44) / all.h)));
       const x = all.w * zoom <= w - 20 ? (w - all.w * zoom) / 2 - all.x1 * zoom : narrow ? 14 - all.x1 * zoom : w / 2;
       c.viewport({ zoom, pan: { x, y: Math.max(top, (h - all.h * zoom) / 2) - all.y1 * zoom } });
     }
@@ -602,7 +604,7 @@ export function TopologyView({ ws }: { ws?: string }) {
       c.destroy();
       cy.current = null;
     };
-  }, [structure, i18n.language, narrow, ws]);
+  }, [structure, i18n.language, narrow, ws, scale]);
 
   // Status recolour without relayout.
   useEffect(() => {
@@ -625,7 +627,14 @@ export function TopologyView({ ws }: { ws?: string }) {
   }, [nodeId, unitName, itemId, structure]);
 
   useEffect(() => {
-    cy.current?.resize();
+    const c = cy.current;
+    if (!c) return;
+    c.resize();
+    // The panel takes a part of the picture: what it is about stays in view.
+    const el = c.nodes(":selected");
+    if (narrow || el.empty()) return;
+    const b = el.renderedBoundingBox();
+    if (b.x1 < 8 || b.x2 > c.width() - 8 || b.y1 < 40 || b.y2 > c.height() - 8) c.center(el);
   }, [width, narrow, nodeId, unitName, itemId, portId]);
 
   const zoomBy = (f: number) => {
@@ -646,7 +655,9 @@ export function TopologyView({ ws }: { ws?: string }) {
     const at = box ?? (n ? c.nodes().filter((x) => x.data("device") === n.id)[0] : undefined);
     if (!at) return;
     kept.current.chosen = true;
-    c.animate({ center: { eles: at }, zoom: 1.6 }, { duration: 200 });
+    // At once: the panel that opens beside it changes the size of the picture.
+    c.zoom(1.6);
+    c.center(at);
     setParam("port", undefined);
     setParam("item", at.data("item") ? at.id() : undefined);
     setParam("unit", at.data("unit") || undefined);

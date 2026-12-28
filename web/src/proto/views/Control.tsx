@@ -9,7 +9,7 @@ export function ControlView({ ws, scope, role, onDirty, onOpenWorkspace }: { ws?
   const canConfig = role === "admin" || role === "operator";
   const reviews = usePendingReviews(canConfig ? ws : undefined);
   return (
-    <div data-testid="view-admin">
+    <div className="flex flex-1 flex-col" data-testid="view-admin">
       {/* Before the first event there is only the way to make one. */}
       {!ws || !canConfig ? (
         <WorkspacesPage canManage={role === "admin"} onOpen={canConfig ? onOpenWorkspace : undefined} />

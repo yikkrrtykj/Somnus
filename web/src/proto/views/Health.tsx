@@ -31,6 +31,7 @@ export interface HealthBody {
     http_api?: { routes?: Record<string, RouteStats> };
     snmp_collection?: { targets?: number };
     prometheus_query?: Record<string, number>;
+    disk?: { free_bytes?: number };
     sqlite?: { wal?: { wal_bytes?: number; level?: string }; writes?: { failed?: number } };
   };
   capabilities: Record<string, unknown>;
@@ -85,6 +86,7 @@ export function healthMetrics(b: HealthBody): HealthMetric[] {
     measured("sse", b.delivery?.open, "count"),
     measured("walBytes", b.components.sqlite?.wal?.wal_bytes, "bytes", compState(b.component_states.sqlite?.state)),
     measured("writesFailed", failed, "count", failed ? "degraded" : "normal"),
+    measured("diskFree", b.components.disk?.free_bytes, "bytes", compState(b.component_states.disk?.state)),
     measured("cpu", b.process.cpu_percent, "pct"),
     measured("mem", b.process.rss_bytes, "bytes"),
   ];

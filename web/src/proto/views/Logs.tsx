@@ -18,7 +18,7 @@ import { Panel } from "../ui";
 // Viewer sees the logs with addresses tokenised and no such filters.
 
 const sel = "h-7 rounded border border-bg-3 bg-bg-2 px-1.5 text-xs text-slate-200";
-const btn = "inline-flex h-7 items-center gap-1 rounded border border-bg-3 bg-bg-2 px-2 text-xs text-slate-200 hover:bg-bg-3 disabled:opacity-50";
+const btn = "shrink-0 whitespace-nowrap inline-flex h-7 items-center gap-1 rounded border border-bg-3 bg-bg-2 px-2 text-xs text-slate-200 hover:bg-bg-3 disabled:opacity-50";
 
 function useIdentityRights(ws: string | undefined): boolean {
   const s = useSession();

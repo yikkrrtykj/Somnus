@@ -5,7 +5,7 @@ import { ArrowLeft, Maximize, WifiOff } from "lucide-react";
 import { api, type Workspace } from "@/lib/api";
 import { languageAsked, screenWorkspace, type ScreenKind } from "@/lib/screen";
 import { visitorWorkspace } from "@/lib/visitor";
-import { cn } from "@/lib/utils";
+import { cn, goFull } from "@/lib/utils";
 import { isLanguage } from "@/i18n";
 import { limitDomains, reconnect } from "@/live/live";
 import { useStage } from "@/live/tournament";
@@ -126,7 +126,7 @@ function FullscreenButton() {
   if (full) return null;
   return (
     <div className="flex justify-end px-2 pt-1">
-      <button type="button" className="inline-flex items-center gap-1 rounded border border-bg-3 bg-bg-1 px-1.5 py-0.5 text-xs text-slate-300 opacity-70 hover:opacity-100" onClick={() => void document.documentElement.requestFullscreen?.().catch(() => undefined)} data-testid="screen-fullscreen">
+      <button type="button" className="inline-flex items-center gap-1 rounded border border-bg-3 bg-bg-1 px-1.5 py-0.5 text-xs text-slate-300 opacity-70 hover:opacity-100" onClick={goFull} data-testid="screen-fullscreen">
         <Maximize className="h-3 w-3" aria-hidden />
         {t("proto.screen.enterFullscreen")}
       </button>
