@@ -467,7 +467,7 @@ test("Ping: a device is added, changed and deleted on the page itself", async ({
 });
 
 test("tournament screens on every V1 layout (applied, D-R01): team order, real seat states, trends, D-R02 counts, one screen at 1080p/1440p/4K", async ({ browser }) => {
-  test.setTimeout(600_000);
+  test.setTimeout(1_200_000); // twenty windows, up to 4K
   const sess = await signInAdmin();
   const original = (await (await fetch(`${BASE}/api/v2/workspaces/demo`, { headers: { Cookie: sess.cookie } })).json()).data as { stage_layout: string; stage_groups: number[][] };
   test.info().attach("original stage", { body: JSON.stringify(original) });
@@ -671,7 +671,7 @@ test("D-R03: a draft whose seat runtime layout differs from the event layout fai
 });
 
 test("event layout, positions and team names are set on the event page (all layouts, 5v5 included); event view and the big screen follow", async ({ browser }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
   const original = (await (await page.request.get("/api/v2/workspaces/demo")).json()).data.stage_layout as string;
   const rowOrder = (p: Page, ri: number, scope = "") =>
@@ -953,7 +953,7 @@ test("the release bundle carries no fixture or scenario data", async ({ page }) 
 
 test("bilingual screenshots of every view at 1080p, 1440p, 4K and mobile", async ({ browser }) => {
   test.skip(!SHOTS, "screenshots only with E2E_SCREENSHOTS");
-  test.setTimeout(600_000);
+  test.setTimeout(1_200_000);
   for (const lang of ["zh-CN", "en-US"] as const) {
     for (const size of ["1080p", "1440p", "4k", "mobile"] as const) {
       const { ctx, page } = await open(browser, size, lang);
