@@ -121,7 +121,7 @@ for (const [name, path, viewport] of [
     await expect(page.getByTestId("seat-1-1-rtt")).toContainText("ms");
     await expect(page.locator("section[data-team] canvas")).toHaveCount(10);
     await page.waitForTimeout(2_000);
-    const log = await page.evaluate(async () => {
+    const { first, log } = await page.evaluate(async () => {
       const hash = (cv: HTMLCanvasElement) => {
         const px = cv.getContext("2d")?.getImageData(0, 0, cv.width, cv.height).data ?? new Uint8ClampedArray();
         let h = 0;
@@ -131,8 +131,12 @@ for (const [name, path, viewport] of [
       const seats = [...document.querySelectorAll("li[data-testid^=seat-]")].map((li) => ({ rtt: li.querySelector("[data-testid$=-rtt]"), cv: li.querySelector("canvas") as HTMLCanvasElement }));
       const last = seats.map((s) => ({ n: s.rtt?.textContent, c: hash(s.cv) }));
       const out: { at: number; numbers: number[]; curves: number[] }[] = [];
-      const until = performance.now() + 13_000;
-      while (performance.now() < until) {
+      // The first change puts the seats in step, on a slow computer later than
+      // the two seconds above: it may be of some seats only.
+      let first: { numbers: number[]; curves: number[] } | undefined;
+      const opened = performance.now() + 10_000;
+      let until = 0;
+      while (performance.now() < (until || opened)) {
         await new Promise((r) => setTimeout(r, 100));
         const e = { at: Math.round(performance.now()), numbers: [] as number[], curves: [] as number[] };
         seats.forEach((s, i) => {
@@ -143,10 +147,13 @@ for (const [name, path, viewport] of [
           if (c !== l.c) e.curves.push(i);
           last[i] = { n, c };
         });
-        if (e.numbers.length || e.curves.length) out.push(e);
+        if (!e.numbers.length && !e.curves.length) continue;
+        if (first) out.push(e);
+        else [first, until] = [e, performance.now() + 13_000];
       }
-      return out;
+      return { first, log: out };
     });
+    expect(first?.numbers).toEqual(first?.curves);
     expect(seen.pushes).toBeGreaterThan(8);
     expect(log.length, JSON.stringify(log)).toBeGreaterThanOrEqual(5);
     // Once in two seconds, not with every push.
