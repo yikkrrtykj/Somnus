@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 import { flatten, type HistorySeries } from "../src/live/history";
 import { counted } from "../src/live/seatReplay";
 import { STATIC_SEATS } from "./monitor";

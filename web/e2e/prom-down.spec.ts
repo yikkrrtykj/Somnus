@@ -1,4 +1,4 @@
-import { expect, test, type Browser } from "@playwright/test";
+import { expect, test, type Browser } from "./test";
 import { setFakePromMode } from "./fakeprom";
 import { PASSWORD } from "./server";
 

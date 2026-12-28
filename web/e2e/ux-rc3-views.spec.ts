@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "./test";
 import { PASSWORD } from "./server";
 
 // RC.3 visual baseline P2/P3 fixes (Issue #191) in the real product: the

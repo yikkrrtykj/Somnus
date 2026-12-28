@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "./test";
 import { mkdirSync } from "node:fs";
 import { BASE, PASSWORD } from "./server";
 import { topBarFaults } from "./top-bar";
@@ -801,9 +801,11 @@ test("event layout, positions and team names are set on the event page (all layo
   await ctx.close();
 });
 
-test("infra and Ping fullscreen screens: no navigation, LIVE locked, no overflow; stays valid and does not jump across live updates", async ({ browser }) => {
-  for (const lang of ["zh-CN", "en-US"] as const) {
-    for (const size of ["1080p", "1440p", "4k"] as const) {
+// One test for every size: six windows, their screenshots at up to 4K and the
+// watching below do not fit into the time of one test on a slow computer.
+for (const lang of ["zh-CN", "en-US"] as const)
+  for (const size of ["1080p", "1440p", "4k"] as const)
+    test(`infra and Ping fullscreen screens, ${size} ${lang}: no navigation, no overflow`, async ({ browser }) => {
       const { ctx, page } = await open(browser, size, lang);
       for (const kind of ["infra", "ping"]) {
         await page.goto(`/${kind}?ws=demo&lang=${lang}`);
@@ -813,8 +815,9 @@ test("infra and Ping fullscreen screens: no navigation, LIVE locked, no overflow
         await shot(page, `screen-${kind}-${size}-${lang}`);
       }
       await ctx.close();
-    }
-  }
+    });
+
+test("infra fullscreen screen: LIVE locked, stays valid and does not jump across live updates", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
   await page.goto("/infra");
   await expect(page.getByTestId("infra-firewall")).toBeVisible();

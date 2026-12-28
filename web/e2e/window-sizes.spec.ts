@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 import { wallRoom } from "../src/live/wall";
 import { consoleScale } from "../src/proto/scale";
 import { PASSWORD } from "./server";

@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "./test";
 import { editJSON, openModule, readJSON, revision, save } from "./config-nav";
 import { INFRA, applyConfig, call, signInAdmin } from "./monitor";
 import { PASSWORD } from "./server";

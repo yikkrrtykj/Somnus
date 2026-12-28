@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 import { inStep, type TournamentProjection, type TrendProjection } from "../src/live/tournament";
 import { grid, upToNewest, type Point } from "../src/live/trendAxis";
 

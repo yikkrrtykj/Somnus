@@ -4,7 +4,9 @@ import { defineConfig, devices } from "@playwright/test";
 // directory, serving the embedded web/dist/app build (see e2e/server.ts).
 export default defineConfig({
   testDir: "e2e",
-  timeout: 60_000,
+  // Only ends a test that hangs. A busy computer takes ten times as long as CI
+  // for some of them; how soon something must show is for each expect to say.
+  timeout: 120_000,
   fullyParallel: false,
   workers: 1,
   reporter: [["list"]],

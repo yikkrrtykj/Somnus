@@ -59,13 +59,15 @@ export async function call(method: string, path: string, sess: Session, body?: u
   return (j.data ?? {}) as Json;
 }
 
-export async function signInAdmin(): Promise<Session> {
-  const login = await fetch(`${BASE}/api/v2/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "admin", password: PASSWORD }) });
+export async function signIn(username: string): Promise<Session> {
+  const login = await fetch(`${BASE}/api/v2/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password: PASSWORD }) });
   if (!login.ok) throw new Error(`login: ${login.status}`);
   const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
   const csrf = ((await login.json()) as { data: { csrf_token: string } }).data.csrf_token;
   return { cookie, csrf };
 }
+
+export const signInAdmin = () => signIn("admin");
 
 export type Config = Json & { bigscreen?: { layout?: string; stage_groups?: number[][] }; monitor?: Json & { players?: Json } };
 
