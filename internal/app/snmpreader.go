@@ -282,12 +282,12 @@ func (r *snmpReader) finish() {
 
 // resultOf is the result of a comparison so far and what it is of.
 func (r *snmpReader) resultOf(run *snmpread.Comparison, reader string) (*comparisonResult, map[string]string) {
-	rep := run.Report()
+	rep, of := run.Result()
 	res := &comparisonResult{Reader: reader, From: rep.From, To: r.now().UTC(), Verdict: rep.Verdict, Devices: len(rep.Devices), Values: rep.Values, Once: rep.Once, Missed: rep.Missed}
 	if rep.To != nil {
 		res.To = *rep.To
 	}
-	return res, comparedOf(run.Targets())
+	return res, comparedOf(of)
 }
 
 func (r *snmpReader) save(f readerFile) error {
@@ -369,11 +369,15 @@ type Stale struct {
 // are gone. A result that only fails that is told as stale.
 func (r *snmpReader) agreed() (bool, *Stale) {
 	r.mu.Lock()
-	run, reader, res, compared, now := r.cmp, r.compared, r.file.Last, r.file.Compared, r.compareTargets()
+	run, reader, res, compared := r.cmp, r.compared, r.file.Last, r.file.Compared
 	r.mu.Unlock()
 	if run != nil {
 		res, compared = r.resultOf(run, reader)
 	}
+	// After the result: a target configured meanwhile is not in it.
+	r.mu.Lock()
+	now := r.compareTargets()
+	r.mu.Unlock()
 	if res == nil || res.Reader != readerSomnus || res.Verdict != snmpread.Same || len(now) == 0 {
 		return false, nil
 	}

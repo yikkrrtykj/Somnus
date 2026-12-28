@@ -172,8 +172,8 @@ func TestComparison(t *testing.T) {
 	if r.Progress != 100 {
 		t.Errorf("progress %d", r.Progress)
 	}
-	if n := len(c.Targets()); n != len(targets) {
-		t.Errorf("%d targets", n)
+	if _, of := c.Result(); len(of) != len(targets) {
+		t.Errorf("%d targets", len(of))
 	}
 	// The others go: the rest agrees.
 	c.Follow([]Target{target(1, "ports"), target(1, "uptime"), target(2, "ports")})

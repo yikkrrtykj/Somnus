@@ -336,12 +336,16 @@ func TestAgreedOnTheseDevices(t *testing.T) {
 			t.Fatalf("%+v", r.Status(ctx).Comparison)
 		}
 	}
-	// One that is configured and not asked for yet.
-	r.targets = append(two[:2:2], device(3))
-	if r.Status(ctx).Agreed {
+	// One that is configured right while the result is looked at.
+	r.now = func() time.Time {
+		r.now = time.Now
+		r.configure(ctx, auths, append(two[:2:2], device(3)))
+		return time.Now()
+	}
+	if ok, _ := r.agreed(); ok {
 		t.Error("sw-3 was not compared")
 	}
-	r.targets = two
+	r.configure(ctx, auths, two)
 	if err := r.Compare(ctx, false); err != nil {
 		t.Fatal(err)
 	}

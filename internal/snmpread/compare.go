@@ -148,17 +148,6 @@ func (c *Comparison) Follow(targets []Target) {
 	}
 }
 
-// Targets are those the results are of.
-func (c *Comparison) Targets() []Target {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	out := make([]Target, 0, len(c.targets))
-	for _, f := range c.targets {
-		out = append(out, f.t)
-	}
-	return out
-}
-
 // Stop ends the comparison and waits for it. The results stay.
 func (c *Comparison) Stop() {
 	c.cancel()
@@ -456,8 +445,23 @@ var worst = []string{Differs, Unread, Waiting, Alone, Silent, Same}
 
 // Report sums up by device: what needs a look first.
 func (c *Comparison) Report() Report {
+	r, _ := c.Result()
+	return r
+}
+
+// Result is the report and the targets it is of, both of the same moment.
+func (c *Comparison) Result() (Report, []Target) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	targets := make([]Target, 0, len(c.targets))
+	for _, f := range c.targets {
+		targets = append(targets, f.t)
+	}
+	return c.report(), targets
+}
+
+// report under mu.
+func (c *Comparison) report() Report {
 	r := Report{Running: c.ctx.Err() == nil, From: c.from.UTC(), Devices: []Device{}}
 	if !r.Running && !c.to.IsZero() {
 		to := c.to.UTC()
