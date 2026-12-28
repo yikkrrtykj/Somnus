@@ -59,7 +59,9 @@ run_standalone_profile() {
       if [ ! -x "$promtool_bin" ]; then
         promtool_bin="$(command -v promtool || true)"
       fi
-      [ -n "$promtool_bin" ] && [ -x "$promtool_bin" ] || die "promtool binary is required for Standalone scrape-profile apply"
+      if [ -z "$promtool_bin" ] || [ ! -x "$promtool_bin" ]; then
+        die "promtool binary is required for Standalone scrape-profile apply"
+      fi
       if [ -f "$rules_cfg" ]; then
         "$promtool_bin" check rules "$rules_cfg" >/dev/null || die "promtool check rules failed: ${rules_cfg}"
       fi

@@ -51,7 +51,9 @@ stage_standalone_etc() {
 
   promtool_bin="${rel_dir}/bin/promtool"
   [ -x "$promtool_bin" ] || promtool_bin="$(command -v promtool || true)"
-  [ -n "$promtool_bin" ] && [ -x "$promtool_bin" ] || die "promtool missing: cannot validate the new Prometheus configuration; service left running"
+  if [ -z "$promtool_bin" ] || [ ! -x "$promtool_bin" ]; then
+    die "promtool missing: cannot validate the new Prometheus configuration; service left running"
+  fi
   "$promtool_bin" check rules "${stage}/prometheus/monitor-v2.rules.yml" >/dev/null || die "new rules fail promtool check; service left running"
   "$promtool_bin" check config --syntax-only "${stage}/prometheus/prometheus.yml" >/dev/null || die "new prometheus.yml fails promtool check; service left running"
   check_probe "$rel_dir"
@@ -85,6 +87,55 @@ apply_standalone_etc() {
   if [ "$MANAGE_USER" = "1" ] && [ "$(id -u)" -eq 0 ] && id -u "$SERVICE_USER" >/dev/null 2>&1; then
     chown -R "root:${SERVICE_USER}" "${etc}/prometheus" "${etc}/snmp/modules.yml" "${etc}/monitor.json"
   fi
+}
+
+# clean_old OLD NEW removes what earlier upgrades left behind: a release and
+# its download take about 500 MB each. Kept are the release in use and the
+# one before it, their configuration, and the last KEEP_BACKUPS backups made
+# by upgrades. Backups somebody else made are never touched.
+KEEP_BACKUPS=3
+clean_old() {
+  local old new dir ver base real list
+  old="$1"
+  new="$2"
+  base="$(p "$PREFIX")/releases"
+  [ -d "${base}/${old}" ] && [ -d "${base}/${new}" ] || return 0
+  for dir in "$base"/* "$base"/.*.tmp.*; do
+    ver="$(basename "$dir")"
+    [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+    if [ "$ver" != "$old" ] && [ "$ver" != "$new" ]; then
+      rm -rf -- "$dir"
+      rm -rf -- "$(state_dir)/etc-${ver}"
+      record "removed old release ${ver}"
+    fi
+  done
+  # The backups are named in the log of the upgrades that made them.
+  list="$(sed -n 's/^.* upgrade-done version=.* backup=\(.*\)$/\1/p' "$(p "$DATA_DIR")/deploy.log" 2>/dev/null | head -n "-${KEEP_BACKUPS}")"
+  real="$(readlink -f "$(p "$DATA_DIR")/backups")"
+  while IFS= read -r dir; do
+    [ -n "$dir" ] && [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+    [ "$(dirname "$(readlink -f "$dir")")" = "$real" ] || continue
+    rm -rf -- "$dir"
+    record "removed old upgrade backup $(basename "$dir")"
+  done <<<"$list"
+  clean_packages
+}
+
+# clean_packages keeps the unpacked folder this upgrade ran from and its
+# download, and drops the older ones that the install command of the README
+# made (one folder per download, named after its checksum).
+clean_packages() {
+  local dir here
+  dir="$(p "$PACKAGES_DIR")"
+  here="$(readlink -f "$PKG")"
+  [ -d "$dir" ] || return 0
+  case "$here" in "$(readlink -f "$dir")"/*) ;; *) return 0 ;; esac
+  for dir in "$dir"/*; do
+    [[ "$(basename "$dir")" =~ ^[0-9a-f]{12}$ ]] && [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+    case "$here" in "$(readlink -f "$dir")"/*) continue ;; esac
+    rm -rf -- "$dir"
+    record "removed old download $(basename "$dir")"
+  done
 }
 
 # restore_old ... returns the previous program, configuration and units and
@@ -240,6 +291,7 @@ main() {
 
   journal_end
   record "upgrade-done version=${new_ver} mode=${mode} schema=${old_schema}->${new_schema} readiness=${READINESS} backup=${backup_dir}"
+  clean_old "$old_ver" "$new_ver" || log "WARNING: old files not cleaned up; the upgrade itself is complete"
   print_open_hint
 }
 

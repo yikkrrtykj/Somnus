@@ -5,6 +5,12 @@ global:
   scrape_interval: 10s
   evaluation_interval: 10s
 
+# After the server clock was set back, new samples are older than stored ones.
+# Without this they are refused until the clock has caught up.
+storage:
+  tsdb:
+    out_of_order_time_window: 1d
+
 rule_files:
   - "@ETC@/prometheus/monitor-v2.rules.yml"
 

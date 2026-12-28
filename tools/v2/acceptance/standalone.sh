@@ -36,13 +36,18 @@ while [ $# -gt 0 ]; do
     *) printf 'unknown option: %s\n' "$1" >&2; exit 2 ;;
   esac
 done
-[ -n "$PKG_TGZ" ] && [ -n "$WORK" ] && [ -n "$SNMPSIM" ] || { printf 'usage: see header\n' >&2; exit 2; }
+if [ -z "$PKG_TGZ" ] || [ -z "$WORK" ] || [ -z "$SNMPSIM" ]; then
+  printf 'usage: see header\n' >&2
+  exit 2
+fi
 [ "$(id -u)" -eq 0 ] || { printf 'must run as root (disposable machine only)\n' >&2; exit 2; }
 for t in systemctl curl node snmpd snmpget iptables runuser; do
   command -v "$t" >/dev/null || { printf 'missing tool: %s\n' "$t" >&2; exit 2; }
 done
-[ ! -e /opt/monitor-v2 ] && [ ! -e /etc/monitor-v2 ] && [ ! -e /var/lib/monitor-v2 ] || {
-  printf 'not a blank machine: monitor-v2 already present\n' >&2; exit 2; }
+if [ -e /opt/monitor-v2 ] || [ -e /etc/monitor-v2 ] || [ -e /var/lib/monitor-v2 ]; then
+  printf 'not a blank machine: monitor-v2 already present\n' >&2
+  exit 2
+fi
 
 mkdir -p "$WORK"
 WORK="$(cd "$WORK" && pwd)"

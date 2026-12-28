@@ -449,7 +449,7 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 		"monitor-v2-probe.service":         "/current/bin/somnus-probe --listen 127.0.0.1:29115\n",
 		"monitor-v2-snmp-exporter.service": "--web.listen-address=127.0.0.1:29116",
 		"monitor-v2-snmp.service":          "/current/bin/somnus-snmp --listen 127.0.0.1:29117\n",
-		"monitor-v2.service":               "\nEnvironment=MONITOR_PROBE=127.0.0.1:29115\n",
+		"monitor-v2.service":               "\nEnvironment=MONITOR_PROBE=127.0.0.1:29115\nEnvironment=MONITOR_PROMETHEUS=" + promListen + "\n",
 	} {
 		if unit := read(t, filepath.Join(unitDir, name)); !strings.Contains(unit, want) {
 			t.Fatalf("%s lacks %q:\n%s", name, want, unit)

@@ -7,6 +7,8 @@ ROOT="${ROOT:-}"
 PREFIX="${PREFIX:-/opt/monitor-v2}"
 ETC_DIR="${ETC_DIR:-/etc/monitor-v2}"
 DATA_DIR="${DATA_DIR:-/var/lib/monitor-v2}"
+# Where the install command of the README unpacks its downloads.
+PACKAGES_DIR="${PACKAGES_DIR:-/opt/somnus-packages}"
 SERVICE_USER="${SERVICE_USER:-monitor-v2}"
 UNIT_NAME="${UNIT_NAME:-monitor-v2.service}"
 UNIT_DIR="${UNIT_DIR:-/etc/systemd/system}"
@@ -474,7 +476,9 @@ resolve_package() {
       PKG="$stage_dir"
     else
       sub="$(find "$stage_dir" -mindepth 1 -maxdepth 1 -type d | head -n1 || true)"
-      [ -n "$sub" ] && [ -f "${sub}/SHA256SUMS" ] || die "package archive missing SHA256SUMS: $PKG"
+      if [ -z "$sub" ] || [ ! -f "${sub}/SHA256SUMS" ]; then
+        die "package archive missing SHA256SUMS: $PKG"
+      fi
       PKG="$sub"
     fi
   fi
