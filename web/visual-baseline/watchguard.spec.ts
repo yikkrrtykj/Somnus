@@ -27,6 +27,11 @@ test("WatchGuard", async ({ browser }) => {
     const r = j.domains.infra.body.snapshot.resources?.find((x) => x.address === address);
     return `${r?.vendor} ${r?.memory_used_fraction.state}`;
   };
+  // The page of a device follows a little later.
+  const page = async (id: string) => {
+    const j = (await call("GET", `/api/v2/workspaces/demo/topology/nodes/${id}`, sess)) as { infra?: { resources?: { memory_used_fraction: { state: string } } } };
+    return j.infra?.resources?.memory_used_fraction.state;
+  };
   const ha = async () => ((await call("GET", "/api/v2/workspaces/demo/live", sess)) as { domains: { infra: { body: { snapshot: { ha: { vendor?: string; status: string } } } } } }).domains.infra.body.snapshot.ha;
   const shoot = async (shots: [string, string, (p: Page) => Promise<void>][]) => {
     for (const [size, viewport] of [["desktop", { width: 1440, height: 900 }], ["phone", { width: 390, height: 844 }]] as const) {
@@ -52,6 +57,7 @@ test("WatchGuard", async ({ browser }) => {
     await expect.poll(async () => (await nodes()).find((n) => n.ha_unit === "fw-a")?.id ?? "", { timeout: 60_000 }).not.toBe("");
     await expect.poll(() => memory("192.0.2.3"), { timeout: 180_000 }).toBe("watchguard ok");
     const unit = (await nodes()).find((n) => n.ha_unit === "fw-a")!;
+    await expect.poll(() => page(unit.id), { timeout: 90_000 }).toBe("ok");
     await shoot([
       ["cluster-unit", `/#/device?id=${unit.id}`, async (p) => {
         await expect(p.getByTestId("device-role")).toHaveText("主机");
@@ -71,6 +77,7 @@ test("WatchGuard", async ({ browser }) => {
     await expect.poll(async () => (await ha()).status, { timeout: 120_000 }).toBe("single_unit");
     await expect.poll(() => memory("192.0.2.2"), { timeout: 420_000 }).toBe("watchguard unsupported");
     const single = (await nodes()).find((n) => n.ha_vip) ?? (await nodes())[0]!;
+    await expect.poll(() => page(single.id), { timeout: 90_000 }).toBe("unsupported");
     await shoot([["single", `/#/device?id=${single.id}`, async (p) => expect(p.getByTestId("device-mem")).toContainText("设备不提供")]]);
   } finally {
     await firewall("hillstone");

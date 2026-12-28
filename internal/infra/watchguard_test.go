@@ -174,7 +174,7 @@ func TestFireboxLoad(t *testing.T) {
 		for m, v := range values {
 			out = append(out, res(m, job, "192.0.2.254", nil, []Sample{{At: end.Add(-time.Minute), V: v}}))
 		}
-		return append(out, res("sysUpTime", UptimeJob, "192.0.2.254", nil, []Sample{{At: end.Add(-time.Minute), V: 360000}}))
+		return append(out, res("sysUpTime", WatchGuardJob, "192.0.2.254", nil, []Sample{{At: end.Add(-2 * time.Minute), V: 354000}, {At: end.Add(-time.Minute), V: 360000}}))
 	}
 	base := func(more map[string]float64) map[string]float64 {
 		m := map[string]float64{"wgSystemCpuUtil1": 1234, "memTotalReal": 4000000, "memAvailReal": 200000}

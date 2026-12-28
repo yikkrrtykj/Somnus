@@ -2,6 +2,7 @@ package infra
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -78,7 +79,7 @@ func ResourceQueries(rs []Resource) []Query {
 	}
 	add([]string{"cpmCPUTotal5minRev", "ciscoMemoryPoolUsed", "ciscoMemoryPoolFree"}, ResourceJob, switches, resourceAge)
 	add([]string{"sysCPU", "sysCurMemory", "sysTotalMemory"}, HAJob, units, resourceAge)
-	add(watchguardLoadMetrics, WatchGuardJob, units, resourceAge)
+	add(append(slices.Clone(watchguardLoadMetrics), "sysUpTime"), WatchGuardJob, units, resourceAge)
 	add([]string{"sysUpTime"}, UptimeJob, addrs, uptimeAge)
 	add(errorMetrics, ErrorsJob, addrs, errorsWindow+time.Minute)
 	return out
@@ -153,7 +154,18 @@ func ComputeResources(rs []Resource, series []Series, fetchErr map[string]string
 			d.MemoryUsedFraction = memory(r.Address, resS, fetchErr[ResourceJob], now)
 		}
 		d.UptimeSeconds = uptime(r.Address, upS, fetchErr[UptimeJob], now)
-		if (r.Vendor == VendorAuto || r.Unit) && d.UptimeSeconds.State == "ok" {
+		// It answers, and has none of it. The uptime of a firewall is read every
+		// ten minutes and says nothing about now; every make tells its own in
+		// the same answer as a WatchGuard its CPU. Twice, so that the values of a
+		// Hillstone, read by the minute as well, have had their turn.
+		answers := r.Vendor == VendorAuto && d.UptimeSeconds.State == "ok"
+		if r.Unit {
+			answers = slices.ContainsFunc(pick(idx[WatchGuardJob+"|"+r.Address], map[string]string{"__name__": "sysUpTime", "job": WatchGuardJob, "target_ip": r.Address}), func(s Series) bool {
+				_, st := freshValue(s.Samples, resourceAge, now)
+				return st == "ok" && len(s.Samples) > 1
+			})
+		}
+		if answers {
 			for _, v := range []*Value{&d.CPUPercent, &d.MemoryUsedFraction} {
 				if v.State == "unknown" && (v.Reason == "no_samples" || v.Reason == "processor_pool_missing") {
 					*v = Value{State: "unsupported", Reason: "not_reported_by_device"}
