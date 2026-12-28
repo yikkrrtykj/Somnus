@@ -572,7 +572,7 @@ const enUS: Messages = {
       snmp_reader_down: "The program is not running",
       snmp_reader_unknown: "There is no such program",
       snmp_reader_disabled: "This installation has one program only",
-      snmp_reader_not_compared: "The two programs have not agreed yet; compare them first",
+      snmp_reader_not_compared: "The two programs have not agreed on the devices there are; compare them first",
       config_revision_conflict: "A newer revision exists. Review the changes and save again.",
       draft_version_conflict: "This configuration was just changed elsewhere; reload and change it again",
       preflight_required: "Not checked yet; press “Save and apply” again",
@@ -1641,6 +1641,7 @@ const enUS: Messages = {
       use: "Switch to {{name}}",
       askUse: "Switch to somnus-snmp? Charts continue; traffic may read slightly low for about 2 minutes. You can switch back at any time.",
       askForce: "The two programs have not agreed yet. Switch to somnus-snmp anyway?",
+      askStale: "The comparison no longer counts. Switch to somnus-snmp anyway?",
       askBack: "Switch back to SNMP Exporter? Charts continue.",
       hint: "While comparing, both programs read and switches answer more requests. It stops by itself after 24 hours.",
       verdict: {
@@ -1651,6 +1652,11 @@ const enUS: Messages = {
         differs: "{{n}} devices differ",
         unread: "{{n}} devices not read",
         none: "No device answers, nothing to compare",
+      },
+      stale: {
+        changed: "{{n}} devices added or changed since: {{names}}. Compare again",
+        old: "Compared more than 48 hours ago. Compare again",
+        unknown: "The last comparison did not note its devices. Compare again",
       },
       figures: "{{values}} values compared, {{once}} differed once, {{missed}} failed reads",
       from: "started {{from}}",

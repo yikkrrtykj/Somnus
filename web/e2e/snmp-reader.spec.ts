@@ -99,6 +99,36 @@ test("a difference is listed with both values, and changing over then has to be 
   await ctx.close();
 });
 
+test("a comparison that agreed is told to be made again when the devices changed since", async ({ browser }) => {
+  const { ctx, page, sent, answer } = await open(browser, "admin", { width: 390, height: 844 });
+  const last = { reader: "somnus", from: iso(0), to: iso(10), verdict: "same", devices: 3, values: 3600, once: 0, missed: 0 };
+  const stale = { reason: "changed", devices: [{ name: "stage-c", address: "192.0.2.4" }, { name: "stage-d", address: "192.0.2.5" }] };
+  answer(status({ stale, compared: "somnus", comparison: report({ running: false, to: iso(10) }), last }));
+  await page.goto("/#/health");
+  const verdict = page.getByTestId("reader-verdict");
+  await expect(verdict).toHaveText("对比后有 2 台新增或更改：stage-c、stage-d，需重新对比");
+  await expect(verdict).not.toContainText("可以切换");
+  await page.getByTestId("reader-use").click();
+  await expect(page.getByTestId("ask")).toContainText("对比结论已失效");
+  await page.getByTestId("ask-no").click();
+  expect(sent).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  // The same after a restart of the service, which keeps the result only.
+  answer(status({ stale, last }));
+  await page.reload();
+  await expect(page.getByTestId("reader-last")).toContainText("一致");
+  await expect(page.getByTestId("reader-stale")).toHaveText("对比后有 2 台新增或更改：stage-c、stage-d，需重新对比");
+  answer(status({ stale: { reason: "old" }, last }));
+  await page.reload();
+  await expect(page.getByTestId("reader-stale")).toHaveText("对比已超过 48 小时，需重新对比");
+  // Insisting still works.
+  await page.getByTestId("reader-use").click();
+  await page.getByTestId("ask-yes").click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body).toEqual({ reader: "somnus", force: true });
+  await ctx.close();
+});
+
 test("only an administrator sees and asks it", async ({ browser }) => {
   const { ctx, page } = await open(browser, "oper");
   let asked = 0;

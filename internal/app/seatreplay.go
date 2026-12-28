@@ -443,9 +443,10 @@ func (x *seatRead) pings(ctx context.Context, stay players.SeatStay, there bool,
 			points = seatreplay.Present(points, stay.From, stay.To, down)
 			if access != nil && !x.w.Logged(changes) { // the switch sends no logs
 				s, _ := x.portSeries(ctx, *access) // what fails is told by ports
-				points = seatreplay.Plugged(points, seatreplay.DownRead(x.w, s.Status))
+				down = seatreplay.DownRead(x.w, s.Status)
+				points = seatreplay.Plugged(points, down)
 			}
-			points = seatreplay.Trim(points, there && stay.From.After(x.w.From), there && !stay.To.IsZero() && stay.To.Before(x.w.To))
+			points = seatreplay.Trim(points, there && stay.From.After(x.w.From), there && !stay.To.IsZero() && stay.To.Before(x.w.To), down)
 			off = seatreplay.Left(all, points)
 		}
 		if len(points) == 0 {

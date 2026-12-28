@@ -147,14 +147,14 @@ func TestPresent(t *testing.T) {
 		}
 		return 4
 	})
-	got := Trim(Present(list, sec(-240), sec(120), []Span{{sec(8), sec(20)}}), true, true)
+	got := Trim(Present(list, sec(-240), sec(120), []Span{{sec(8), sec(20)}}), true, true, []Span{{sec(8), sec(20)}})
 	if len(got) == 0 || !got[0].At.Equal(sec(-200)) || !got[len(got)-1].At.Equal(sec(100)) {
 		t.Fatalf("%d", len(got))
 	}
 	if _, found := PingOf("player", window(), got, 2*time.Second, LossLimits(40, 80, 5)); len(found) != 0 {
 		t.Errorf("%s", told(found))
 	}
-	if got := Trim(pinged(0, 10, func(int) float64 { return -1 }), true, false); got != nil {
+	if got := Trim(pinged(0, 10, func(int) float64 { return -1 }), true, false, nil); got != nil {
 		t.Errorf("%v", got)
 	}
 }
@@ -221,6 +221,110 @@ func TestPlugged(t *testing.T) {
 	}
 	if got := Plugged(list, nil); len(got) != len(list) {
 		t.Errorf("%d of %d", len(got), len(list))
+	}
+}
+
+// The phone was silent long before its cable was pulled: what it lost with the
+// port up is told, and only what it lost with the port down is left out.
+func TestSilentBeforeItWasUnplugged(t *testing.T) {
+	lost := func(from, to int) []Probe {
+		return pinged(-300, 300, func(s int) float64 {
+			if s >= from && s <= to {
+				return -1
+			}
+			return 4
+		})
+	}
+	down := func(from, to int) []Span { // by the readings
+		got := DownRead(window(), readings(-300, 330, func(s int) float64 {
+			if s >= from+30 && s <= to {
+				return 2
+			}
+			return 1
+		}))
+		if len(got) != 1 || !got[0].From.Equal(sec(from)) || !got[0].To.Equal(sec(to)) {
+			t.Fatalf("%v", got)
+		}
+		return got
+	}
+	for _, c := range []struct {
+		name     string
+		from, to int
+		down     []Span
+		want     string // what is left of the silence
+	}{
+		{"silent for minutes, then pulled", -240, 120, down(30, 120), "-240..30"},
+		{"pulled between two readings", 4, 132, down(30, 120), ""},
+		{"silent just longer than that", -2, 132, down(30, 120), "-2..30"},
+		{"answers after half a minute", 40, 150, down(30, 120), ""},
+		{"silent with the port up again", 40, 240, down(30, 120), "152..240"},
+		{"both", -240, 240, down(30, 120), "-240..30, 152..240"},
+		{"it answered before it was pulled", -20, 10, down(30, 120), "-20..10"},
+		{"it answered after it came back", 124, 140, down(30, 120), "124..140"},
+		{"pulled twice", -240, 240, append(down(30, 60), down(210, 240)...), "-240..30, 92..210"},
+	} {
+		list := lost(c.from, c.to)
+		kept := Plugged(list, c.down)
+		var left []string
+		for i := 0; i < len(kept); i++ {
+			if !kept[i].gone() {
+				continue
+			}
+			k := i
+			for k+1 < len(kept) && kept[k+1].gone() && kept[k+1].At.Sub(kept[k].At) <= 2*time.Second {
+				k++
+			}
+			left = append(left, fmt.Sprintf("%d..%d", int(kept[i].At.Sub(noon).Seconds()), int(kept[k].At.Sub(noon).Seconds())))
+			i = k
+		}
+		if got := strings.Join(left, ", "); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+		if n := len(list) - len(kept); n > (c.to-c.from)/2+1 {
+			t.Errorf("%s: %d left out, some of them answered", c.name, n)
+		}
+	}
+	list := lost(-240, 120)
+	kept := Plugged(list, down(30, 120))
+	ping, found := PingOf("player", window(), kept, 2*time.Second, LossLimits(40, 80, 5))
+	if told(found) != "lost critical -242..30 272" || ping.BadLoss != [3]string{Critical, Critical, Fine} {
+		t.Errorf("%s %v", told(found), ping.BadLoss)
+	}
+	if off := Left(list, kept); len(off) != 1 || off[0] != (Off{timefmt.Format(sec(32)), timefmt.Format(sec(120))}) {
+		t.Errorf("left out of the curve: %v", off)
+	}
+}
+
+// It left when its cable was pulled, as logged or as read. What it lost before
+// that is told too; without a port that went down nothing says when it left.
+func TestLeftSilent(t *testing.T) {
+	for _, c := range []struct {
+		silent int // from then on
+		down   []Span
+		want   int // the last one that counts
+	}{
+		{-240, []Span{{sec(30), sec(300)}}, 30},
+		{-240, []Span{{sec(-290), sec(-280)}, {sec(30), sec(120)}}, 30},
+		{28, []Span{{sec(30), sec(300)}}, 26}, // the pull itself
+		{-240, []Span{{sec(-290), sec(-280)}}, -242},
+		{-240, nil, -242},
+	} {
+		list := pinged(-300, 300, func(s int) float64 {
+			if s >= c.silent {
+				return -1
+			}
+			return 4
+		})
+		for name, seen := range map[string][]Probe{"logged": Present(list, time.Time{}, sec(300), c.down), "read": Plugged(list, c.down)} {
+			got := Trim(seen, false, true, c.down)
+			want := c.want
+			if name == "logged" { // to the second: the pull itself is no loss
+				want = min(want, 28)
+			}
+			if len(got) == 0 || !got[len(got)-1].At.Equal(sec(want)) {
+				t.Errorf("%s, silent from %d, down %v: %d left", name, c.silent, c.down, len(got))
+			}
+		}
 	}
 }
 

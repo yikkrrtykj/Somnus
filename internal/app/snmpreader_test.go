@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -91,7 +92,7 @@ func (s storedUp) QueryRawSamples(context.Context, string, time.Time) ([]prom.Ra
 
 func testReader(t *testing.T, dir string, exporter, somnus *program) (*snmpReader, *int) {
 	t.Helper()
-	r := newSNMPReader(dir, exporter.address(), somnus.address(), filepath.Join(dir, "etc-auth.yml"), storedUp(nil), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	r := newSNMPReader(dir, exporter.address(), somnus.address(), filepath.Join(dir, "etc-auth.yml"), []byte("key"), storedUp(nil), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	published := new(int)
 	r.publish = func(context.Context) { *published++ }
 	return r, published
@@ -157,28 +158,42 @@ func TestChoiceOfTheReader(t *testing.T) {
 func TestAgreedOnce(t *testing.T) {
 	dir, ctx := t.TempDir(), context.Background()
 	exporter, somnus := newProgram(t), newProgram(t)
-	keep := func(l comparisonResult) *snmpReader {
+	keep := func(l comparisonResult, noted bool) *snmpReader {
+		one := []infra.SNMPTarget{{WorkspaceID: "ev", Job: infra.PortJob, Address: "192.0.2.1", Name: "sw"}}
 		r, _ := testReader(t, dir, exporter, somnus)
-		if err := r.save(readerFile{Reader: readerExporter, Last: &l}); err != nil {
+		r.configure(ctx, nil, one)
+		file := readerFile{Reader: readerExporter, Last: &l}
+		if noted {
+			file.Compared = comparedOf(r.compareTargets())
+		}
+		if err := r.save(file); err != nil {
 			t.Fatal(err)
 		}
 		r, _ = testReader(t, dir, exporter, somnus)
+		if st := r.Status(ctx); st.Agreed || st.Stale != nil {
+			t.Errorf("before the configuration is read: %+v", st)
+		}
+		r.configure(ctx, nil, one)
 		return r
 	}
 	now := time.Now().UTC()
 	for _, c := range []struct {
-		l    comparisonResult
-		want bool
+		l     comparisonResult
+		noted bool
+		want  bool
+		stale string
 	}{
-		{comparisonResult{Reader: readerSomnus, Verdict: snmpread.Same, To: now.Add(-time.Hour)}, true},
-		{comparisonResult{Reader: readerSomnus, Verdict: snmpread.Same, To: now.Add(-72 * time.Hour)}, false},
-		{comparisonResult{Reader: readerSomnus, Verdict: snmpread.Differs, To: now}, false},
-		{comparisonResult{Reader: readerSomnus, Verdict: snmpread.Waiting, To: now}, false},
-		{comparisonResult{Reader: readerExporter, Verdict: snmpread.Same, To: now}, false},
+		{comparisonResult{Reader: readerSomnus, Verdict: snmpread.Same, To: now.Add(-time.Hour)}, true, true, ""},
+		{comparisonResult{Reader: readerSomnus, Verdict: snmpread.Same, To: now.Add(-time.Hour)}, false, false, staleUnknown}, // kept by 2.3.0
+		{comparisonResult{Reader: readerSomnus, Verdict: snmpread.Same, To: now.Add(-72 * time.Hour)}, true, false, staleOld},
+		{comparisonResult{Reader: readerSomnus, Verdict: snmpread.Differs, To: now}, true, false, ""},
+		{comparisonResult{Reader: readerSomnus, Verdict: snmpread.Waiting, To: now}, true, false, ""},
+		{comparisonResult{Reader: readerExporter, Verdict: snmpread.Same, To: now}, true, false, ""},
 	} {
-		r := keep(c.l)
-		if st := r.Status(ctx); st.Agreed != c.want || st.Last == nil {
-			t.Errorf("%+v: %v", c.l, st.Agreed)
+		r := keep(c.l, c.noted)
+		st := r.Status(ctx)
+		if stale := st.Stale; st.Agreed != c.want || st.Last == nil || (stale == nil) != (c.stale == "") || stale != nil && stale.Reason != c.stale {
+			t.Errorf("%+v: %v %+v", c.l, st.Agreed, stale)
 		}
 		if err := r.Use(ctx, readerSomnus, false); (err == nil) != c.want {
 			t.Errorf("%+v: %v", c.l, err)
@@ -273,5 +288,119 @@ func TestHowTheReaderFares(t *testing.T) {
 	st := r.Status(ctx).Reading
 	if !st.Known || st.Total != 4 || st.OK != 2 || len(st.Failing) != 1 || st.Failing[0].Name != "sw-2" {
 		t.Fatalf("%+v", st)
+	}
+}
+
+// uptimes are the stored reads of system_uptime for every device asked for.
+type uptimes struct{ began time.Time }
+
+func (u uptimes) at(t time.Time) float64 { return float64(t.Sub(u.began).Milliseconds() / 10) }
+
+func (u uptimes) QueryRawSamples(_ context.Context, q string, now time.Time) ([]prom.RawSeries, error) {
+	if !strings.HasPrefix(q, "{__name__") {
+		return nil, errors.New("not asked here")
+	}
+	t := now.Add(-100 * time.Second)
+	one := func(name string, v float64) prom.RawSeries {
+		return prom.RawSeries{Labels: map[string]string{"__name__": name}, Samples: []prom.Sample{{T: float64(t.UnixMilli()) / 1000, V: v}}}
+	}
+	return []prom.RawSeries{one("up", 1), one("scrape_duration_seconds", 0.1), one("sysUpTime", u.at(t))}, nil
+}
+
+// The two agreed on the devices there were: one that came since, or is read
+// with something else, was not compared.
+func TestAgreedOnTheseDevices(t *testing.T) {
+	t.Parallel()
+	dir, ctx := t.TempDir(), context.Background()
+	up := uptimes{time.Now().Add(-time.Hour)}
+	exporter := newProgram(t)
+	somnus := &program{Server: httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/snmp" {
+			fmt.Fprintf(w, "sysUpTime %f\n", up.at(time.Now()))
+		}
+	}))}
+	t.Cleanup(somnus.Close)
+	auths := map[string]exporterAuth{"ev/sw": {Community: "one", Version: 2}}
+	device := func(n int) infra.SNMPTarget {
+		return infra.SNMPTarget{WorkspaceID: "ev", Job: infra.UptimeJob, Address: fmt.Sprintf("192.0.2.%d", n), Name: fmt.Sprintf("sw-%d", n), Auth: "ev/sw"}
+	}
+	two := []infra.SNMPTarget{device(1), device(2)}
+	r, _ := testReader(t, dir, exporter, somnus)
+	r.stored = up
+	r.configure(ctx, auths, two)
+	if err := r.Compare(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(20 * time.Second); !r.Status(ctx).Agreed; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%+v", r.Status(ctx).Comparison)
+		}
+	}
+	// One that is configured right while the result is looked at.
+	r.now = func() time.Time {
+		r.now = time.Now
+		r.configure(ctx, auths, append(two[:2:2], device(3)))
+		return time.Now()
+	}
+	if ok, _ := r.agreed(); ok {
+		t.Error("sw-3 was not compared")
+	}
+	r.configure(ctx, auths, two)
+	if err := r.Compare(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := os.ReadFile(r.path); err != nil || strings.Contains(string(raw), `"one"`) || !strings.Contains(string(raw), "192.0.2.2") {
+		t.Errorf("%v %s", err, raw)
+	}
+	restarted, _ := testReader(t, dir, exporter, somnus)
+	for name, r := range map[string]*snmpReader{"stopped": r, "restarted": restarted} {
+		renamed, other, moved := device(2), device(2), device(2)
+		renamed.Name, other.Job, moved.Address = "stage", infra.WANUptimeJob, "192.0.2.9"
+		for _, c := range []struct {
+			what  string
+			auths map[string]exporterAuth
+			now   []infra.SNMPTarget
+			want  bool
+			new   string // what was not compared
+		}{
+			{"the same", auths, two, true, ""},
+			{"one more", auths, append(two[:2:2], device(3)), false, "sw-3"},
+			{"the same again", auths, two, true, ""},
+			{"in another order", auths, []infra.SNMPTarget{device(2), device(1)}, true, ""},
+			{"one less", auths, two[:1], true, ""},
+			{"one renamed", auths, []infra.SNMPTarget{device(1), renamed}, true, ""},
+			{"one replaced", auths, []infra.SNMPTarget{device(1), moved}, false, "sw-2"},
+			{"read for something else too", auths, append(two[:2:2], other), false, "sw-2"},
+			{"another community", map[string]exporterAuth{"ev/sw": {Community: "two", Version: 2}}, two, false, "sw-1 sw-2"},
+			{"none", auths, nil, false, ""},
+		} {
+			r.configure(ctx, c.auths, c.now)
+			st, new := r.Status(ctx), []string{}
+			if st.Stale != nil {
+				for _, d := range st.Stale.Devices {
+					new = append(new, d.Name)
+				}
+			}
+			if st.Agreed != c.want || strings.Join(new, " ") != c.new || (st.Stale != nil) != (c.new != "") {
+				t.Errorf("%s, %s: agreed %v, %+v", name, c.what, st.Agreed, st.Stale)
+			}
+			if !c.want {
+				if err := r.Use(ctx, readerSomnus, false); reason(err) != reasonNotCompared {
+					t.Errorf("%s, %s: %v", name, c.what, err)
+				}
+			}
+		}
+	}
+	// It can still be insisted on, and going back needs nothing.
+	r.configure(ctx, auths, append(two[:2:2], device(3)))
+	if err := r.Use(ctx, readerSomnus, true); err != nil || r.current() != readerSomnus || r.Status(ctx).Stale != nil {
+		t.Fatalf("%v", err)
+	}
+	if err := r.Use(ctx, readerExporter, false); err != nil || r.current() != readerExporter {
+		t.Fatalf("%v", err)
+	}
+	r.configure(ctx, auths, two)
+	if err := r.Use(ctx, readerSomnus, false); err != nil {
+		t.Fatalf("%v", err)
 	}
 }

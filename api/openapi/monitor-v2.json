@@ -7196,7 +7196,7 @@
       },
       "put": {
         "operationId": "useSNMPReader",
-        "description": "Changes over to the other program; the stored series go on. somnus is refused (409 snmp_reader_not_compared) until a comparison agreed in the last 48 hours, unless force is set; exporter needs none. 503 snmp_reader_down when the program does not answer.",
+        "description": "Changes over to the other program; the stored series go on. somnus is refused (409 snmp_reader_not_compared) until a comparison agreed in the last 48 hours on every device there is now, read for the same and with the same community, unless force is set; exporter needs none. 503 snmp_reader_down when the program does not answer.",
         "responses": {
           "200": {
             "description": "OK",
@@ -13662,6 +13662,43 @@
           },
           "agreed": {
             "type": "boolean"
+          },
+          "stale": {
+            "type": "object",
+            "description": "The last comparison agreed and does not count any more: changed (devices came, or are read for or with something else, since), old (48 hours), unknown (kept by a release that did not note what was compared).",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "changed",
+                  "old",
+                  "unknown"
+                ]
+              },
+              "devices": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "address": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "address"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "additionalProperties": false
           },
           "reading": {
             "type": "object",

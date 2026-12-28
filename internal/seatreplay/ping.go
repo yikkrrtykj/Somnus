@@ -91,9 +91,16 @@ func Present(probes []Probe, came, left time.Time, down []Span) []Probe {
 	return out
 }
 
-// Plugged leaves out the probes nobody answered while the port was read to be
-// down (DownRead), and those right before and after: the device was unplugged
-// somewhere between two readings.
+// began reports whether a silence from first on may have begun with the cable
+// that was out during d: one reading before the port was read to be down it
+// may have been pulled already. A device silent for longer than that was so
+// with its port up.
+func (d Span) began(first time.Time) bool { return !first.Before(d.From.Add(-lag)) }
+
+// Plugged leaves out the probes nobody answered because the port was read to
+// be down (DownRead), from when the cable may have been pulled until the
+// device had the time to have an address again. The rest of the same silence
+// was lost with the port up, and stays.
 func Plugged(probes []Probe, down []Span) []Probe {
 	var out []Probe
 	for i := 0; i < len(probes); {
@@ -102,20 +109,29 @@ func Plugged(probes []Probe, down []Span) []Probe {
 			k++
 		}
 		if k == i {
-			k++
-		} else if a, b := probes[i].At.Add(-lag), probes[k-1].At.Add(lag); slices.ContainsFunc(down, func(d Span) bool { return !a.After(d.To) && !b.Before(d.From) }) {
-			i = k
+			out = append(out, probes[i])
+			i++
 			continue
 		}
-		out = append(out, probes[i:k]...)
+		first, last := probes[i].At, probes[k-1].At
+		for _, p := range probes[i:k] {
+			if !slices.ContainsFunc(down, func(d Span) bool {
+				// Answered in between, it is another silence.
+				same := last.After(d.From) && !first.After(d.To)
+				return same && (d.began(first) || p.At.After(d.From)) && !p.At.After(d.To.Add(settle))
+			}) {
+				out = append(out, p)
+			}
+		}
 		i = k
 	}
 	return out
 }
 
 // Trim cuts the unanswered probes at the start when the device came within
-// the window, and at the end when it left in it.
-func Trim(probes []Probe, came, left bool) []Probe {
+// the window, and at the end when it left in it: it left when its cable was
+// pulled, where the port was down then, and what it lost before stays.
+func Trim(probes []Probe, came, left bool, down []Span) []Probe {
 	if came {
 		i := slices.IndexFunc(probes, func(p Probe) bool { return !p.gone() })
 		if i < 0 {
@@ -124,9 +140,19 @@ func Trim(probes []Probe, came, left bool) []Probe {
 		probes = probes[i:]
 	}
 	if left {
-		for len(probes) > 0 && probes[len(probes)-1].gone() {
-			probes = probes[:len(probes)-1]
+		i := len(probes)
+		for i > 0 && probes[i-1].gone() {
+			i--
 		}
+		if i == len(probes) {
+			return probes
+		}
+		if k := slices.IndexFunc(down, func(d Span) bool { return d.To.After(probes[i].At) }); k >= 0 && !down[k].began(probes[i].At) {
+			for i < len(probes) && !probes[i].At.After(down[k].From) {
+				i++
+			}
+		}
+		probes = probes[:i]
 	}
 	return probes
 }

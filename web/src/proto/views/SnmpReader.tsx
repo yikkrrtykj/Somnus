@@ -50,6 +50,7 @@ export interface ReaderStatus {
   since?: string;
   programs: Record<string, boolean>;
   agreed: boolean;
+  stale?: { reason: "changed" | "old" | "unknown"; devices?: { name: string; address: string }[] };
   reading: { known: boolean; total: number; ok: number; failing: { name: string; address: string }[] };
   comparison?: Report;
   compared?: Reader;
@@ -90,7 +91,7 @@ export function SnmpReader() {
   const c = s.comparison;
   const change = async () => {
     const force = next === "somnus" && !s.agreed;
-    const text = next === "exporter" ? t("proto.reader.askBack") : force ? t("proto.reader.askForce") : t("proto.reader.askUse");
+    const text = next === "exporter" ? t("proto.reader.askBack") : s.stale ? t("proto.reader.askStale") : force ? t("proto.reader.askForce") : t("proto.reader.askUse");
     if (await ask({ text, yes: t("proto.reader.use", { name: NAME[next] }) })) use.mutate({ reader: next, force });
   };
   // How many devices are in the way, and why.
@@ -99,7 +100,10 @@ export function SnmpReader() {
     .filter((x) => x.n > 0)
     .map((x) => t(`proto.reader.verdict.${x.k}`, { n: x.n }))
     .join(t("proto.reader.comma"));
-  const verdict = !c ? "" : c.verdict === "differs" ? bad : c.verdict === "waiting" ? t(c.running ? "proto.reader.verdict.waiting" : "proto.reader.verdict.unfinished", { pct: c.progress }) : c.verdict === "same" ? t(s.reader === "exporter" ? "proto.reader.verdict.ready" : "proto.reader.verdict.same") : t("proto.reader.verdict.none");
+  // It agreed, and has to be made again before it lets the other one take over.
+  const names = s.stale?.devices ?? [];
+  const stale = s.stale && !c?.running ? t(`proto.reader.stale.${s.stale.reason}`, { n: names.length, names: names.slice(0, 5).map((d) => d.name).join(t("proto.reader.comma")) + (names.length > 5 ? "…" : "") }) : "";
+  const verdict = !c ? "" : c.verdict === "differs" ? bad : c.verdict === "waiting" ? t(c.running ? "proto.reader.verdict.waiting" : "proto.reader.verdict.unfinished", { pct: c.progress }) : c.verdict === "same" ? stale || t(s.agreed && s.reader === "exporter" ? "proto.reader.verdict.ready" : "proto.reader.verdict.same") : t("proto.reader.verdict.none");
   const rows = c ? (all ? c.devices : c.devices.filter((d) => d.state !== "same" && d.state !== "waiting").slice(0, 20)) : [];
   const metric = (m: string) => {
     const k = `proto.reader.metric.${m}`;
@@ -144,7 +148,7 @@ export function SnmpReader() {
           <>
             <div className="flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-bg-3 pt-2 tabular-nums">
               <span className="[&_span]:text-sm" data-testid="reader-verdict">
-                <StatePill state={VERDICT[c.verdict]} text={verdict} />
+                <StatePill state={c.verdict === "same" && stale ? "degraded" : VERDICT[c.verdict]} text={verdict} />
               </span>
               <span className="text-slate-400" data-testid="reader-figures">{t("proto.reader.figures", { values: n(c.values), once: n(c.once), missed: n(c.missed) })}</span>
               <span className="text-slate-400">{c.to ? t("proto.reader.span", { from: time(c.from), to: time(c.to) }) : t("proto.reader.from", { from: time(c.from) })}</span>
@@ -199,6 +203,7 @@ export function SnmpReader() {
         ) : s.last ? (
           <p className="border-t border-bg-3 pt-2 tabular-nums text-slate-400" data-testid="reader-last">
             {t("proto.reader.last", { from: time(s.last.from), to: time(s.last.to), n: s.last.devices, values: n(s.last.values), result: t(`proto.reader.lastResult.${s.last.verdict}`) })}
+            {stale ? <span className="ml-3"><StatePill state="degraded" text={stale} testId="reader-stale" /></span> : null}
           </p>
         ) : null}
         {c?.running || !c ? <p className="text-slate-500">{t("proto.reader.hint")}</p> : null}
