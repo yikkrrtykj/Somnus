@@ -2,6 +2,7 @@ package notify
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -56,6 +57,29 @@ func loadSeen(path string, now time.Time) map[string]map[string]bool {
 	return out
 }
 
+// ShiftSeen takes the times of the file back by d where they lie after now
+// (the clock was set back).
+func ShiftSeen(path string, now time.Time, d time.Duration) error {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	var m map[string]seenFile
+	if err == nil {
+		err = json.Unmarshal(raw, &m)
+	}
+	if err != nil {
+		return err
+	}
+	for ws, x := range m {
+		if at, err := timefmt.Parse(x.SavedAt); err == nil && at.After(now) {
+			x.SavedAt = timefmt.Format(at.Add(-d))
+			m[ws] = x
+		}
+	}
+	return writeSeen(path, m)
+}
+
 // saveSeen replaces the file.
 func saveSeen(path string, seen map[string][]string, now time.Time) error {
 	m := make(map[string]seenFile, len(seen))
@@ -63,6 +87,10 @@ func saveSeen(path string, seen map[string][]string, now time.Time) error {
 		sort.Strings(keys)
 		m[ws] = seenFile{SavedAt: timefmt.Format(now), Keys: keys}
 	}
+	return writeSeen(path, m)
+}
+
+func writeSeen(path string, m map[string]seenFile) error {
 	raw, err := json.Marshal(m)
 	if err != nil {
 		return err

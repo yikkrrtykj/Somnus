@@ -100,12 +100,13 @@ type Result struct {
 	SampleAt            *string  `json:"sample_at"`
 	// ValidUntil: the result is current trusted health only until this
 	// time (newest sample + fresh age, binding validity, DNS TTL).
-	ValidUntil   *string `json:"valid_until,omitempty"`
-	Source       string  `json:"source"`
-	InfraCounted bool    `json:"infra_counted"`
-	Trend        []Point `json:"-"`
-	Answered     bool    `json:"-"` // infra.GatewayResult.Answered
-	Lossy        bool    `json:"-"` // infra.GatewayResult.Lossy
+	ValidUntil   *string  `json:"valid_until,omitempty"`
+	Source       string   `json:"source"`
+	InfraCounted bool     `json:"infra_counted"`
+	Trend        []Point  `json:"-"`
+	Answered     bool     `json:"-"` // infra.GatewayResult.Answered
+	Lossy        bool     `json:"-"` // infra.GatewayResult.Lossy
+	LossMinute   *float64 `json:"-"` // infra.GatewayResult.LossMinute
 }
 
 // Input is everything one computation needs.
@@ -162,7 +163,7 @@ func Compute(in Input, now time.Time) []Result {
 			Quality: g.Quality, QualityReason: g.QualityReason, RTTms: g.RTTms, RTTMeanMs: g.RTTMeanMs, RTTMedianMs: g.RTTMedianMs, RTTStddevMs: g.RTTStddevMs,
 			RTTSamples: g.RTTSamples, Loss: g.Loss, Coverage: g.Coverage, ValidSamples: g.ValidSamples, ScrapeFailures: g.ScrapeFailures,
 			ConsecutiveFailures: g.ConsecutiveFailures, WindowSeconds: g.WindowSeconds, IntervalSeconds: g.IntervalSeconds,
-			SampleAt: g.SampleAt, Source: g.Source, InfraCounted: InfraCounted(t.Category), Answered: g.Answered, Lossy: g.Lossy}
+			SampleAt: g.SampleAt, Source: g.Source, InfraCounted: InfraCounted(t.Category), Answered: g.Answered, Lossy: g.Lossy, LossMinute: g.LossMinute}
 		if t.Scope == "ok" || t.Scope == "" {
 			r.Trend = trend(idx, gts[i], now)
 		}

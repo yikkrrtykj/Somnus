@@ -393,6 +393,13 @@ func (s *Store) List(ctx context.Context, ws string, q Query) ([]Row, error) {
 	if q.Before > 0 {
 		add("id < ?", q.Before)
 	}
+	// A search reads until it has enough: with rare words that is the whole
+	// table, which is several times faster in its own order than through the
+	// index of the Workspace.
+	table := "syslog_messages"
+	if q.Source == "" && (q.Text != "" || q.MaxSeverity >= 0 && q.MaxSeverity < 7) {
+		table += " NOT INDEXED"
+	}
 	args = append(args, q.Limit)
 	order := "DESC"
 	if q.Oldest {
@@ -400,7 +407,7 @@ func (s *Store) List(ctx context.Context, ws string, q Query) ([]Row, error) {
 	}
 	out := []Row{}
 	err := s.DB.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT id, received_at, source, severity, text FROM syslog_messages WHERE `+
+		rows, err := tx.QueryContext(ctx, `SELECT id, received_at, source, severity, text FROM `+table+` WHERE `+
 			strings.Join(where, " AND ")+` ORDER BY id `+order+` LIMIT ?`, args...)
 		if err != nil {
 			return err

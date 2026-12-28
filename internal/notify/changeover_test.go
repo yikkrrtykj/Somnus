@@ -134,6 +134,7 @@ func TestCardsSurviveALineChangeover(t *testing.T) {
 				s.set(2, false)
 				at = h.ticks(t, at, 30)
 				want = append(want, down, up)
+				at = at.Add(flapWindow) // no row of drops (TestFlappingLine)
 			}
 			if got := s.take(); !slices.Equal(got, want) {
 				t.Fatalf("cards:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

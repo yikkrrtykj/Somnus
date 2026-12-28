@@ -106,11 +106,16 @@ const (
 	ClassAP           = "ap"
 	ClassAPController = "ap_controller"
 	ClassISPBandwidth = "isp_bandwidth"
+	ClassISPQuality   = "isp_quality" // loss or latency of a line that answers
 	ClassWANData      = "wan_data"
 	ClassCPU          = "cpu"
 	ClassMemory       = "memory"
 	ClassDHCPPool     = "dhcp_pool" // an address pool nearly used up
 	ClassPortTraffic  = "port_traffic"
+	// The monitor itself (app/selfwatch.go).
+	ClassMonitorDisk  = "monitor_disk"
+	ClassMonitorData  = "monitor_data"
+	ClassMonitorClock = "monitor_clock"
 	// Network event classes (one per V1 syslog card).
 	ClassNetInterconnect = "net_interconnect" // native VLAN mismatch: cross-patched access ports
 	ClassNetMACFlap      = "net_mac_flap"
@@ -217,7 +222,7 @@ func withReason(d map[string]string, happened []Happening, since, now time.Time)
 // direction, address, downstream list) stays as the problem left it.
 func withLatestValue(d, sample map[string]string) map[string]string {
 	out := d
-	for _, key := range []string{DetailValue, DetailRate} {
+	for _, key := range []string{DetailValue, DetailRate, DetailLoss, DetailLatency} {
 		v := sample[key]
 		if v == "" || out[key] == v {
 			continue
@@ -405,6 +410,11 @@ func DefaultClasses() map[string]ClassRule {
 		ClassAP:           {Sustain: APSustain, Recover: 10 * time.Second, RequireSeenOK: true},
 		ClassAPController: {Sustain: 2 * time.Minute, Recover: 10 * time.Second, RequireSeenOK: true},
 		ClassISPBandwidth: {Sustain: 10 * time.Second, Recover: 30 * time.Second},
+		// Judged over a minute: only trouble longer than that minute lasts.
+		ClassISPQuality:   {Sustain: 65 * time.Second, Recover: 60 * time.Second, RequireSeenOK: true},
+		ClassMonitorDisk:  {Sustain: 30 * time.Second, Recover: 60 * time.Second},
+		ClassMonitorData:  {Sustain: 2 * time.Minute, Recover: 30 * time.Second},
+		ClassMonitorClock: {Sustain: 5 * time.Minute, Recover: 60 * time.Second},
 		ClassWANData:      {Sustain: 120 * time.Second, Recover: 0, RequireSeenOK: true},
 		ClassCPU:          {Sustain: 300 * time.Second, Recover: 120 * time.Second},
 		ClassMemory:       {Sustain: 600 * time.Second, Recover: 120 * time.Second},

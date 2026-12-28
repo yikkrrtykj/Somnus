@@ -248,6 +248,10 @@ type Config struct {
 	// Probe is the loopback address of somnus-probe, which sends the pings.
 	// The Standalone service unit sets it (MONITOR_PROBE).
 	Probe string `json:"probe"`
+	// OwnPrometheus is the loopback address of the Prometheus that belongs to
+	// this installation and may be restarted by it. The Standalone service
+	// unit sets it (MONITOR_PROMETHEUS).
+	OwnPrometheus string `json:"own_prometheus"`
 }
 
 // Default returns the defaults used for any field the file omits.
@@ -357,6 +361,9 @@ func Load(path string, getenv func(string) string) (Config, error) {
 		if value := getenv("MONITOR_PROBE"); value != "" {
 			cfg.Probe = value
 		}
+		if value := getenv("MONITOR_PROMETHEUS"); value != "" {
+			cfg.OwnPrometheus = value
+		}
 	}
 	return cfg, cfg.Validate()
 }
@@ -374,7 +381,7 @@ func (c Config) Validate() error {
 	} else if !addr.IsLoopback() && c.EffectiveDeployMode() != "standalone" {
 		problems = append(problems, "listen must be a loopback IP address in shadow mode (only Standalone serves the venue LAN)")
 	}
-	for _, l := range []struct{ name, addr string }{{"snmp_exporter", c.SNMPExporter}, {"somnus_snmp", c.SomnusSNMP}, {"ping_listen", c.PingListen}, {"probe", c.Probe}} {
+	for _, l := range []struct{ name, addr string }{{"snmp_exporter", c.SNMPExporter}, {"somnus_snmp", c.SomnusSNMP}, {"ping_listen", c.PingListen}, {"probe", c.Probe}, {"own_prometheus", c.OwnPrometheus}} {
 		if l.addr == "" {
 			continue
 		}

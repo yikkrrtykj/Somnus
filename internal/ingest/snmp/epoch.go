@@ -53,11 +53,22 @@ type EpochTracker struct {
 	mu  sync.Mutex
 	m   map[string]epochState
 	max int
+	// step is by how much the clock of this server was last set.
+	step time.Duration
 }
 
 // NewEpochTracker returns a tracker remembering at most max targets.
 func NewEpochTracker(max int) *EpochTracker {
 	return &EpochTracker{m: map[string]epochState{}, max: max}
+}
+
+// ClockSet tells that the clock of this server was set by step. Every boot
+// time worked out before is off by as much: a device whose boot time seems to
+// have moved by just that has not restarted.
+func (t *EpochTracker) ClockSet(step time.Duration) {
+	t.mu.Lock()
+	t.step = step
+	t.mu.Unlock()
 }
 
 // Known reports whether the tracker has state for key.
@@ -134,6 +145,9 @@ func (t *EpochTracker) Resolve(key string, observedAt time.Time, ticks uint32) (
 	next := epochState{epoch: epochName(boot, false), boot: boot, lastSeen: observedAt}
 	if ok {
 		verdict = classifyBoot(prev, boot, observedAt)
+		if verdict == EpochUndetermined && t.step != 0 && (boot.Sub(prev.boot)-t.step).Abs() <= tolerance(observedAt.Sub(boot)) {
+			verdict = EpochFirst // the same boot by the right clock
+		}
 		switch verdict {
 		case EpochSame, EpochWrapped:
 			next = epochState{epoch: prev.epoch, boot: prev.boot, lastSeen: maxTime(prev.lastSeen, observedAt)}

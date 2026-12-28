@@ -42,6 +42,7 @@ func TestPingSignalsIsolationAndValidity(t *testing.T) {
 		"infra:core":  {notify.CategoryInfra, "problem"},
 		"ap_icmp:ap1": {notify.CategoryAPICMP, "ok"}, "infra:isp": {notify.CategoryInfra, "unknown"},
 		"infra:srv": {notify.CategoryInfra, "unknown"}, "infra:fw": {notify.CategoryInfra, "ok"}, "infra:x": {notify.CategoryInfra, "unknown"},
+		"isp_bandwidth:quality:isp": {notify.CategoryISPBandwidth, "unknown"},
 	}
 	for k, w := range want {
 		s, ok := got[k]
