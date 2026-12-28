@@ -490,8 +490,8 @@ async function tournamentLayouts(browser: Browser, sess: Awaited<ReturnType<type
         await expect(screen).toHaveAttribute("data-layout", id);
         await expect(screen).toHaveAttribute("data-seats", "valid");
         await expect(page.getByTestId("time-picker")).toHaveCount(0);
-        // The first drawing of 64 seats at 4K without a graphics card can keep
-        // the page from answering for more than 5 s.
+        // On a slow computer a page of up to 64 seats and up to 4K can be busy
+        // drawing for more than 5 s before it answers.
         for (const [ri, row] of rows.entries()) {
           await expect
             .poll(() => page.getByTestId(`screen-row-${ri}`).locator("[data-team]").evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-team")))), { timeout: 15_000 })
