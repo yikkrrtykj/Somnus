@@ -9,6 +9,11 @@ on:
         required: false
         type: string
         default: ""
+      quotas:
+        description: "CPU quotas"
+        required: false
+        type: string
+        default: '["30%", "20%"]'
 
 permissions:
   contents: read
@@ -17,11 +22,11 @@ jobs:
   slow:
     name: Whole suite, CPU ${{ matrix.quota }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
-        quota: ["400%", "100%", "60%"]
+        quota: ${{ fromJSON(inputs.quotas) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
