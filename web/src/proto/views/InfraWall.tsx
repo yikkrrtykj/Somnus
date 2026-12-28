@@ -569,14 +569,16 @@ function WayOut({ rows, room, row, downSince, link }: { rows: Row[]; room: numbe
   const firstFirewall = shown.find((r) => r.firewall)?.key;
   const num = "py-1 pl-4 text-right tabular-nums max-md:pl-1";
   const word = useStateWord();
+  // A phone has no column for the jitter.
+  const figures = useNarrow() ? 2 : 3;
   return (
     <Section testId="wall-gateways" title={t("proto.wall.wayOut")}>
       <table className={cn("w-full table-fixed", listText(row))}>
         <thead>
           <tr className="text-xs text-slate-400 ">
             <th className="pb-1" />
-            <th className="w-[5.5rem] pb-1 pl-4 text-left font-normal max-[1599px]:w-[4.75rem] max-md:w-[4.25rem] max-md:pl-1">{t("proto.wall.state")}</th>
-            <th className="w-[6.25rem] pb-1 max-[1599px]:w-[5.5rem] max-[1399px]:w-[5rem] max-md:w-[4rem] text-right font-normal">{t("proto.wall.rtt")}</th>
+            <th className="w-[5.5rem] pb-1 pl-4 text-left font-normal max-[1599px]:w-[4.75rem] max-[1399px]:w-[4.5rem] max-md:w-[4.25rem] max-md:pl-1">{t("proto.wall.state")}</th>
+            <th className="w-[6.25rem] pb-1 max-[1599px]:w-[5.5rem] max-[1399px]:w-[5.25rem] max-md:w-[4rem] text-right font-normal">{t("proto.wall.rtt")}</th>
             <th className="w-[5.5rem] pb-1 max-[1599px]:w-[4rem] max-[1399px]:w-[3.5rem] max-md:hidden text-right font-normal">{t("proto.wall.jitter")}</th>
             <th className="w-[4.5rem] pb-1 max-[1599px]:w-[3.75rem] max-[1399px]:w-[3.25rem] max-md:w-[3.75rem] text-right font-normal">{t("proto.wall.loss")}</th>
           </tr>
@@ -609,11 +611,11 @@ function WayOut({ rows, room, row, downSince, link }: { rows: Row[]; room: numbe
                   {word(r)}
                 </td>
                 {since !== null ? (
-                  <td className={num} colSpan={3}>
+                  <td className={num} colSpan={figures}>
                     <Outage since={since} />
                   </td>
                 ) : down || r.state === "unknown" || r.state === "stale" ? (
-                  <td className={num} colSpan={3}>
+                  <td className={num} colSpan={figures}>
                     —
                   </td>
                 ) : (
