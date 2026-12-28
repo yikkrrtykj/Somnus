@@ -18,6 +18,8 @@ func TestModel(t *testing.T) {
 		// V1 cleaned these away.
 		{entities: []EntityRow{chassis(1, 0, "C93xx Stacking"), chassis(2, 0, "unknown"), chassis(3, 0, "0x00"), chassis(4, 0, "12345")}},
 		{want: "SG-6000-E3965", oid: "1.3.6.1.4.1.28557.1.126", descr: "Hillstone Security Appliance SG-6000-E3965"},
+		{want: "M400", oid: "1.3.6.1.4.1.3097.1.5.49", descr: "M400"},
+		{oid: "1.3.6.1.4.1.3097.1.5.49", descr: "WatchGuard Firebox appliance"},
 		{want: "SG350X-48MP", oid: sb, descr: "SG350X-48MP 48-Port Gigabit PoE Stackable Managed Switch"},
 		{want: "CBS350-24P-4G", oid: "." + sb, descr: "CBS350-24P-4G 24-Port Gigabit PoE Managed Switch"},
 		{want: "S5720", oid: huawei, descr: "S5720-28P-LI-AC\r\nHuawei Versatile Routing Platform Software\r\n VRP (R) software,Version 5.170 (S5720 V200R011C10SPC600)\r\n Copyright (C) 2007"},

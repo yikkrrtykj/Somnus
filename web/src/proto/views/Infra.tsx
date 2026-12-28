@@ -212,7 +212,7 @@ function DeviceLine({ d, detail, fold }: { d: DeviceRow; detail?: boolean; fold?
                       {t("proto.infra.cpu")} {fmtPct(cpu)}
                     </span>
                     <span>
-                      {t("proto.infra.mem")} {fmtPct(mem === null ? null : mem * 100)}
+                      {t("proto.infra.mem")} {d.res.memory_used_fraction.state === "unsupported" ? t("proto.infra.notGiven") : fmtPct(mem === null ? null : mem * 100)}
                     </span>
                   </>
                 )}

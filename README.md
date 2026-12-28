@@ -41,7 +41,7 @@ Somnus 部署在单台 Linux 服务器上，不依赖 Docker，支持离线安�
 | 类型 | 支持范围 |
 | --- | --- |
 | 交换机 | 思科 IOS / IOS XE；其他品牌支持标准 SNMP 接口数据，不含 CPU、内存等厂商专有指标 |
-| 防火墙 | 山石网科，支持主备部署 |
+| 防火墙 | 山石网科、WatchGuard（Fireware），支持单台和主备部署 |
 | 无线 | UniFi 控制器 |
 | DHCP | 思科交换机（SSH 或 Telnet）、Kea |
 | 通知 | 飞书、Lark，支持群机器人 Webhook 和飞书应用 |

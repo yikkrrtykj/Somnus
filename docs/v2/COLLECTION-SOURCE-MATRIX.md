@@ -28,6 +28,7 @@
 | `infra-switch-snmp` | SNMP Exporter `system_uptime`（GET sysUpTime、sysName） | 600 s | 核心 + 分布 + `switch_targets.json` | `target_ip` | `sysUpTime` gauge（百分之一秒，TimeTicks 32 位），`sysName` info | `switch_uptime_raw`（原始值，不换算） | B1 实现（模板单测；真实标签待证） |
 | `infra-fw-snmp` / `infra-fw-unit-snmp` | `system_uptime` | 600 s | 防火墙 VIP / 单元 | `target_ip` | 同上 | 防火墙 uptime 模板（VIP 与单元区分） | B1 映射；模板 B2 |
 | `infra-fw-ha-snmp` | `hillstone_ha`（一次 GET 1.3.6.1.4.1.28557.2.2.1 的 .3.0、.4.0、.5.0、.8.0） | 60 s | 防火墙物理单元 | `target_ip` | `sysHAStatus` gauge（0 none…4 master，6 AA）；`sysCPU`（%）、`sysTotalMemory`、`sysCurMemory`（KB） | HA 状态模板，`firewall_unit_cpu`、`firewall_unit_memory` | B1 映射；模板与 HA 判定 B2 |
+| `infra-fw-watchguard-snmp` | `watchguard`（一次 GET 12 个对象：`sysUpTime`；1.3.6.1.4.1.3097.6.3.77.0；1.3.6.1.4.1.2021.4 的 .5.0、.6.0、.14.0、.15.0、.27.0；1.3.6.1.4.1.3097.6.6 的 .1.0、.2.0、.3.0、.8.0、.9.0） | 60 s | 防火墙 VIP 和物理单元；品牌未知，都问，其他品牌只回 `sysUpTime` | `target_ip` | `wgSystemCpuUtil1`（0.01%，1 分钟平均）；`memTotalReal`、`memAvailReal`、`memBuffer`、`memCached`、`memSysAvail`（KB）；`wgClusterEnabled`、`wgFirstMemberRole`、`wgSecondMemberRole`（0 disabled、1 worker、2 backup、3 master、4 idle、5 standby）；`wgFirstMemberId`、`wgSecondMemberId`（序列号，标签） | `watchguard_cpu`、`watchguard_memory`；主备切换记录 | 2.3.1 起 |
 | `infra-switch-ifmib` | `if_mib, if_stack` | 30 s | `INTERCONNECT_SNMP_TARGETS`（默认核心） | `target_ip` | IF-MIB 计数器（`ifHCInOctets` 等 counter）、`ifOperStatus`、`ifStackStatus`、`pagpGroupIfIndex`、`dot3adAgg*` | `switch_port_traffic`（2 m rate + 原始计数器） | B1 实现（模板单测）；B/C 流量 B2 |
 | `infra-switch-stackwise` | `cisco_stackwise` | 60 s | 仅 `stackwise_targets.json`（成员数 > 1 的已确认堆叠） | `target_ip` | `cswSwitchNumCurrent`、`cswSwitchRole`、`cswSwitchState`（索引 entPhysicalIndex）、`cswRingRedundant` | 专项 SNMP `stackwise` 证据 | B1 实现（专项采集）；现场能力待证 |
 | `infra-switch-resources` | `cisco_resources` | 120 s | 核心 + 分布 + 发现 | `target_ip` | `cpmCPUTotal5min(Rev)`、`ciscoMemoryPool{Used,Free}` gauge | B2 资源模板 | B1 映射 |
@@ -91,6 +92,7 @@ V1 **没有**读取 ENTITY-MIB。Stack 只来自 CISCO-STACKWISE-MIB；成员序
 * SNMPv3：V1 无证据，B1 不启用。
 * Unpoller 指标与 AP 身份的真实标签。
 * Hillstone 固件的 HA 状态枚举实际取值。
+* WatchGuard 真机：备机的管理地址是否应答 SNMP；内存（UCD-SNMP-MIB）在各 Fireware 版本是否都有；`sysUpTime` 是整机还是 SNMP 服务的运行时间。
 
 ## 6. 设备 / MIB 能力矩阵
 

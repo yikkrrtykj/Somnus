@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { counted, interruptions, portSeries, shortNames, shortPort, stayAt, troubles, type Stay } from "../src/live/ports";
 import { flatten, outages, smoke, smokeStep, type HistorySeries } from "../src/live/history";
-import { FW, mockPorts, OB, PC_PORT } from "./port-mocks";
+import { FW, GUARDS, mockPorts, OB, PC_PORT } from "./port-mocks";
 import { PASSWORD } from "./server";
 
 // Looking up what is on a switch port, the page of a switch, the traffic
@@ -227,6 +227,27 @@ test("the page of one firewall of a pair: its own ports, ping, CPU and memory", 
   await expect(page.getByTestId("device-cpu").locator("canvas")).toBeVisible();
   expect(asked).toEqual(expect.arrayContaining(["firewall_unit_cpu", "firewall_unit_memory"]));
   expect(asked.filter((x) => x.startsWith("switch_"))).toEqual([]);
+  await ctx.close();
+});
+
+test("a WatchGuard: its own CPU and memory, and memory it does not tell is no zero", async ({ browser }) => {
+  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
+  await mockPorts(ctx);
+  const page = await ctx.newPage();
+  const asked: string[] = [];
+  page.on("request", (r) => /\/metrics\//.test(r.url()) && asked.push(new URL(r.url()).pathname.split("/").pop() ?? ""));
+  await page.goto(`/#/device?id=${GUARDS[0]}`);
+  await expect(page.getByTestId("device-name")).toHaveText("WG-1");
+  await expect(page.getByTestId("device-cpu")).toContainText("18%");
+  await expect(page.getByTestId("device-mem")).toContainText("50%");
+  await expect(page.getByTestId("device-cpu").locator("canvas")).toBeVisible();
+  await expect(page.getByTestId("device-mem").locator("canvas")).toBeVisible();
+  expect([...new Set(asked)].sort()).toEqual(["watchguard_cpu", "watchguard_memory"]);
+  await page.goto(`/#/device?id=${GUARDS[1]}`);
+  await expect(page.getByTestId("device-name")).toHaveText("WG-2");
+  await expect(page.getByTestId("device-cpu")).toContainText("18%");
+  await expect(page.getByTestId("device-mem")).toContainText("设备不提供");
+  await expect(page.getByTestId("device-mem")).not.toContainText("0%");
   await ctx.close();
 });
 

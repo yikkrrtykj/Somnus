@@ -42,6 +42,28 @@ ifHCInOctets{ifIndex="7",ifAlias="a \"b\", {c}\\\n",ifDescr="",ifName="eth7"} 90
 	}
 }
 
+// The serial numbers of a cluster are values as well: another one differs.
+func TestWatchGuardOfBothPrograms(t *testing.T) {
+	page := func(serial string) string {
+		return "wgSystemCpuUtil1 1250\nmemTotalReal 4.0e+06\nwgClusterEnabled 1\nwgFirstMemberId{wgFirstMemberId=\"" + serial + "\"} 1\nwgFirstMemberRole 3\nwgClusterOther 5\n"
+	}
+	at := time.Unix(1000, 0)
+	stored, err := parsePage(page("SYN-A"), "watchguard")
+	if err != nil || len(stored) != 5 {
+		t.Fatalf("%v %v", stored, err)
+	}
+	before, after := scrape{at: at, got: stored}, scrape{at: at.Add(time.Minute), got: stored}
+	for serial, differ := range map[string]int{"SYN-A": 0, "SYN-C": 1} {
+		read, err := parsePage(page(serial), "watchguard")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, wrong := compare("watchguard", read, at.Add(30*time.Second), before, &after); (len(wrong) > 0) != (differ > 0) {
+			t.Errorf("%s: %v", serial, wrong)
+		}
+	}
+}
+
 func p(v float64) *float64 { return &v }
 
 func TestWhatFits(t *testing.T) {
@@ -71,6 +93,9 @@ func TestWhatFits(t *testing.T) {
 		{"cpu moves", percent, 45, p(20), p(30), true},
 		{"cpu no percentage", percent, 4500, p(20), p(30), false},
 		{"cpu far off", percent, 95, p(20), p(30), false},
+		{"cpu in 0.01 percent moves", hundredths, 4500, p(2000), p(3000), true},
+		{"cpu in 0.01 percent far off", hundredths, 9500, p(2000), p(3000), false},
+		{"cpu in 0.01 percent, too much", hundredths, 10_100, p(9900), p(10_000), false},
 		{"memory", amount, 1050, p(1000), p(1000), true},
 		{"memory far off", amount, 500, p(1000), p(1000), false},
 	} {

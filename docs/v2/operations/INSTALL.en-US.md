@@ -117,6 +117,25 @@ Game servers are added, edited and removed in the servers table of **Admin → S
 
 The player offline grace (default 300 s, 0–3600) is under **Admin → Event and players**; ordinary events leave it unchanged.
 
+### 4.2 WatchGuard Firewalls
+
+Turn SNMP on in the firewall; the console is filled in as for any other firewall, and the make is found out by itself.
+
+1. In Fireware Web UI open **System > SNMP** (in Policy Manager **Setup > SNMP**), choose version **v1/v2c**, enter the community string and save.
+2. Add a firewall policy of the packet filter type **SNMP**: From is the address of the monitoring server only (Host IP; remove the default Any-Trusted), To is **Firebox** (remove the default Any-External).
+3. FireCluster: give each member its own management IP address (Interface for management IP address). On the page "Internet and firewall" the virtual IP is an interface address the two share, and the units are their management addresses. Keep the monitoring server in the subnet of the management addresses where possible: the backup may not answer other subnets.
+4. Choose the interface of an Internet line by its physical name, such as `eth0`.
+
+What is read: CPU (average of one minute), memory (what the system uses as cache is not in use), cluster roles, traffic and link state of the interfaces. When the backup does not answer SNMP, the roles come from the master and the CPU, memory and interfaces of the backup have no data. This has been tested with simulated devices only; with a real one, compare the values with the firewall's own pages first.
+
+To see whether it answers (on the monitoring server, package `snmp`):
+
+```bash
+snmpget -v2c -c '<community>' <firewall IP> 1.3.6.1.4.1.3097.6.3.77.0 1.3.6.1.4.1.2021.4.5.0 1.3.6.1.4.1.2021.4.27.0 1.3.6.1.4.1.3097.6.6.1.0
+```
+
+In turn: CPU (divide by 100 for percent), total memory (KB), available memory (KB), FireCluster on (1) or off (0).
+
 ## 5. Alerts, Feishu Safety Fencing, and Uncertain Deliveries
 
 - Alert categories remain strictly separated: infrastructure, AP ICMP, and AP controller. The AP controller alerts after two minutes without a connection, whatever the seconds on the page say; an AP that goes down meanwhile is still told by its Ping. The APs of the last good read are pinged however long the controller is away, also after a restart of the monitor, until it lists them again. An AP is told once it has been away for 30 seconds without a break, whatever the seconds on the page say: a new channel or new settings take it off for about twenty. A shorter outage shows on the pages and is recorded under Diagnostics, Alerts, without a Feishu card. Channel changes, restarts and firmware upgrades of APs are recorded there too; they come from the AP list that is read regularly, not from the UniFi system log. The recovery card of an outage that was told gives the reason if it is known by then. The outage length on it runs until the AP answered again, without the wait that confirms the recovery. An outage of a new AP that begins within five minutes of its arrival is told only after two minutes: it drops off while the controller sets it up. The pages show it as down all the same. A player offline raises no alert and shows on the event screen only.

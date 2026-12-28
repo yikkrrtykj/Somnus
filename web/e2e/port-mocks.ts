@@ -11,6 +11,8 @@ const CORE = "dev_c0c0c0c0c0c0c0c0c0c0c001";
 export const PC_PORT = "port_ob01_12";
 // One unit of a firewall pair, on its own address.
 export const FW = "dev_f1f1f1f1f1f1f1f1f1f1f101";
+// Two WatchGuards on their own: one tells its memory, the other does not.
+export const GUARDS = ["dev_f2f2f2f2f2f2f2f2f2f2f201", "dev_f2f2f2f2f2f2f2f2f2f2f202"] as const;
 const iso = (s: number) => new Date(s * 1000).toISOString();
 const wave = (x: number, period: number, seed: number) => 0.5 + 0.35 * Math.sin((x / period) * 2 * Math.PI + seed) + 0.15 * Math.sin((x / period) * 7 + seed * 3);
 
@@ -66,6 +68,15 @@ function metrics(url: URL, now: number) {
   if (name === "firewall_unit_memory") {
     series.used = () => 3.4e6;
     series.total = () => 16e6;
+  }
+  if (name === "watchguard_cpu") series.cpu = (t) => 18 + 6 * wave(t, 1500, 1);
+  if (name === "watchguard_memory" && url.searchParams.get("device") === GUARDS[0]) {
+    // The last reads have no figure for what is available: the three parts.
+    series.total = () => 4e6;
+    series.available = (t) => (t > to - 600 ? null : 2.2e6);
+    series.free = () => 3e5;
+    series.buffers = () => 2e5;
+    series.cached = () => 1.5e6;
   }
   if (name === "switch_port_history") {
     const own = port === PC_PORT;
@@ -184,7 +195,7 @@ export async function mockPorts(ctx: BrowserContext, ping = "192.0.2.45") {
     return json({ kind: /^[\d.]+$/.test(q) ? "ip" : "port", stays: [], ports, more: false, ...(ports.length ? {} : { reason: /^[\d.]+$/.test(q) ? "no_address" : "no_match" }), since: iso(now - 86400 * 2) })(r);
   });
   await on("/ports/[^/]+/history", json({ port: state(12), stays: [stay(12, now)], more: false, events, error_sources: [errorReads(now)], limit: { port_id: PC_PORT, in_mbps: null, out_mbps: 150, updated_at: iso(now - 4000) } }));
-  await on("/metrics/(switch_(port_history|cpu|memory)|firewall_unit_(cpu|memory))", (r) => json(metrics(new URL(r.request().url()), now))(r));
+  await on("/metrics/(switch_(port_history|cpu|memory)|firewall_unit_(cpu|memory)|watchguard_(cpu|memory))", (r) => json(metrics(new URL(r.request().url()), now))(r));
   await on(`/switches/${OB}/ports`, json({
     ports: [...rows, { ...uplink, kind: "physical", errors: 0, errors_lasting: false, discards: 0, here: [], here_more: 0, limited: false }],
     events,
@@ -215,6 +226,15 @@ export async function mockPorts(ctx: BrowserContext, ping = "192.0.2.45") {
     ports: unit.map((p) => ({ id: p.port_id, name: p.port, kind: "physical", state: "present", if_index: null, operational: { status: p.status, sampled_at: iso(now), speed_bps: null, errors: null, discards: null, source: "x" }, live: null })),
     infra: { available: true, ha_role: "master", resources: { address: "10.10.10.251", name: "FW-1", unit: true, cpu_percent: { value: 6, state: "ok" }, memory_used_fraction: { value: 0.21, state: "ok" }, uptime_seconds: { value: 2.3 * 86400, state: "ok" } }, wan_lines: [] },
   }));
+  for (const [i, id] of GUARDS.entries()) {
+    const address = `10.10.10.${241 + i}`;
+    await on(`/switches/${id}/ports`, json({ ports: [], events: [], optics: [], hardware: null, addresses: [address] }));
+    await on(`/topology/nodes/${id}`, json({
+      node: { id, kind: "firewall", role: "firewall", name: `WG-${i + 1}`, identity_state: "verified", lifecycle: "active", status: "up", degree: 0 },
+      edges: [], neighbours: [], management_addresses: [address], serial: "", components: [], freshness: null, computed_at: iso(now), ping: [], ports: [],
+      infra: { available: true, resources: { address, name: `WG-${i + 1}`, vendor: "watchguard", unit: true, cpu_percent: { value: 18, state: "ok" }, memory_used_fraction: i ? { value: null, state: "unsupported", reason: "not_reported_by_device" } : { value: 0.5, state: "ok" }, uptime_seconds: { value: 86400, state: "ok" } }, wan_lines: [] },
+    }));
+  }
   await on("/ping/history", (r) => {
     const q = new URL(r.request().url()).searchParams;
     const keys = q.getAll("target");
