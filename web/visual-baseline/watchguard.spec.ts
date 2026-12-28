@@ -13,7 +13,7 @@ const firewall = (make: string) => fetch(`http://127.0.0.1:${VB_PROM_PORT}/__vb/
 type Node = { id: string; kind: string; name: string; ha_unit?: string; ha_vip?: boolean };
 
 test("WatchGuard", async ({ browser }) => {
-  test.setTimeout(600_000);
+  test.setTimeout(1_200_000);
   const sess = await signIn();
   await applyStage(sess, STAGES[0]!);
   const noResource = (c: Record<string, unknown>) => {
@@ -21,6 +21,12 @@ test("WatchGuard", async ({ browser }) => {
     c.infra = { ...infra, resources: infra.resources.filter((r) => r.address !== "192.0.2.2") };
   };
   const nodes = async () => ((await call("GET", "/api/v2/workspaces/demo/live", sess)) as { domains: { topology: { body: { nodes: Node[] } } } }).domains.topology.body.nodes.filter((n) => n.kind === "firewall");
+  // The resources are read less often than the roles.
+  const memory = async (address: string) => {
+    const j = (await call("GET", "/api/v2/workspaces/demo/live", sess)) as { domains: { infra: { body: { snapshot: { resources: { address: string; vendor?: string; memory_used_fraction: { state: string } }[] | null } } } } };
+    const r = j.domains.infra.body.snapshot.resources?.find((x) => x.address === address);
+    return `${r?.vendor} ${r?.memory_used_fraction.state}`;
+  };
   const ha = async () => ((await call("GET", "/api/v2/workspaces/demo/live", sess)) as { domains: { infra: { body: { snapshot: { ha: { vendor?: string; status: string } } } } } }).domains.infra.body.snapshot.ha;
   const shoot = async (shots: [string, string, (p: Page) => Promise<void>][]) => {
     for (const [size, viewport] of [["desktop", { width: 1440, height: 900 }], ["phone", { width: 390, height: 844 }]] as const) {
@@ -44,6 +50,7 @@ test("WatchGuard", async ({ browser }) => {
     await applyConfig(sess, noResource);
     await expect.poll(async () => (await ha()).vendor, { timeout: 120_000 }).toBe("watchguard");
     await expect.poll(async () => (await nodes()).find((n) => n.ha_unit === "fw-a")?.id ?? "", { timeout: 60_000 }).not.toBe("");
+    await expect.poll(() => memory("192.0.2.3"), { timeout: 180_000 }).toBe("watchguard ok");
     const unit = (await nodes()).find((n) => n.ha_unit === "fw-a")!;
     await shoot([
       ["cluster-unit", `/#/device?id=${unit.id}`, async (p) => {
@@ -62,8 +69,9 @@ test("WatchGuard", async ({ browser }) => {
       c.infra = { ...infra, firewall: { name: "fw", vip: "192.0.2.2", ha_mode: "none", units: [] } };
     });
     await expect.poll(async () => (await ha()).status, { timeout: 120_000 }).toBe("single_unit");
+    await expect.poll(() => memory("192.0.2.2"), { timeout: 420_000 }).toBe("watchguard unsupported");
     const single = (await nodes()).find((n) => n.ha_vip) ?? (await nodes())[0]!;
-    await shoot([["single", `/#/device?id=${single.id}`, async (p) => expect(p.getByTestId("device-mem")).toContainText("设备不提供", { timeout: 60_000 })]]);
+    await shoot([["single", `/#/device?id=${single.id}`, async (p) => expect(p.getByTestId("device-mem")).toContainText("设备不提供")]]);
   } finally {
     await firewall("hillstone");
   }
