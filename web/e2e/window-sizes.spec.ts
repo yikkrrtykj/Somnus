@@ -39,21 +39,22 @@ for (const [name, width, height] of [
     await signIn(page);
     for (const lang of ["zh-CN", "en-US"]) {
       for (const mod of ["event", "wan", "switches", "wireless", "feishu"]) {
-        await page.goto(`/?lang=${lang}#/admin?mod=${mod}`);
+        await page.goto(`/#/admin?mod=${mod}&lang=${lang}`);
         await expect(page.getByTestId("cfg-form").or(page.getByTestId("config-form"))).toBeVisible();
+        await expect(page.getByTestId("language-select")).toContainText(lang === "zh-CN" ? "中文" : "English");
         const off = await page.evaluate(() => ({
           wide: document.documentElement.scrollWidth - window.innerWidth,
           // The name above a box that does not fit it.
           cut: [...document.querySelectorAll("[data-testid=config-form] label > span.truncate")].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent),
         }));
-        expect(off.wide, `${mod} ${lang} scrolls sideways`).toBeLessThanOrEqual(0);
-        expect(off.cut, `${mod} ${lang}`).toEqual([]);
+        expect.soft(off.wide, `${mod} ${lang} scrolls sideways`).toBeLessThanOrEqual(0);
+        expect.soft(off.cut, `${mod} ${lang}`).toEqual([]);
         // The maker's line in the corner lies under the button, not on it.
         const button = await page.getByTestId("config-save").boundingBox();
         const line = await page.getByTestId("byline").boundingBox();
-        expect(button && line && button.y + button.height <= line.y + 1, `${mod} ${lang}`).toBe(true);
+        expect.soft(button && line && button.y + button.height <= line.y + 1, `${mod} ${lang}`).toBe(true);
       }
-      await page.goto(`/?lang=${lang}#/infra`);
+      await page.goto(`/#/infra?lang=${lang}`);
       await expect(page.getByTestId("view-infra")).toHaveAttribute("data-status", "valid");
       // The lists begin on the first page.
       await expect(page.getByTestId("wall-switches").locator("[data-state]").first()).toBeInViewport({ ratio: 1 });
