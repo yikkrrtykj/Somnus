@@ -571,13 +571,28 @@ func (s *Service) persistTransition(ctx context.Context, tx *sql.Tx, ws string, 
 	switch tr.Kind {
 	case TransitionFiring:
 		id := newID("ae")
+		var row flap
+		if st.Detail[DetailClass] == ClassISP {
+			f, ok, err := flapping(ctx, tx, ws, st.Key, tr.At)
+			if err != nil {
+				return err
+			}
+			if ok {
+				row = f
+				st.Detail = f.detail(st.Detail)
+				detail, _ = json.Marshal(boundDetail(st.Detail))
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO alert_events (workspace_id, id, key, category, subject, detail, problem_since, opened_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, ws, id, st.Key, st.Category, clip(st.Subject, 512), string(detail), timefmt.Format(st.ProblemSince), at); err != nil {
 			return err
 		}
 		st.EventID = id
 		next[st.Key] = st
-		return s.insertDelivery(ctx, tx, ws, id, "firing", ch, lifecycleGen, st, tr.At, tr.At, hold)
+		if err := s.insertDelivery(ctx, tx, ws, id, "firing", ch, lifecycleGen, st, tr.At, tr.At, hold); err != nil || row.waiting == "" {
+			return err
+		}
+		return foldFlap(ctx, tx, ws, row.waiting, id, tr.At)
 	case TransitionBrief:
 		detail, _ := json.Marshal(boundDetail(withDetailKey(st.Detail, DetailBrief, "1")))
 		_, err := tx.ExecContext(ctx, `INSERT INTO alert_events (workspace_id, id, key, category, subject, detail, problem_since, opened_at, resolved_at, resolution)
@@ -599,6 +614,15 @@ func (s *Service) persistTransition(ctx context.Context, tx *sql.Tx, ws string, 
 			if st.Detail[DetailCause] != "" {
 				if _, err := tx.ExecContext(ctx, `UPDATE alert_events SET detail=? WHERE workspace_id=? AND id=?`, string(detail), ws, st.EventID); err != nil {
 					return err
+				}
+			}
+			if st.Detail[DetailClass] == ClassISP {
+				d, ok, err := flapEnd(ctx, tx, ws, st.EventID, st.Detail, tr.ended().Sub(st.ProblemSince))
+				if err != nil {
+					return err
+				}
+				if ok {
+					st.Detail, hold = d, flapStable
 				}
 			}
 			return s.insertDelivery(ctx, tx, ws, st.EventID, "resolved", ch, lifecycleGen, st, tr.ended(), tr.At, hold)

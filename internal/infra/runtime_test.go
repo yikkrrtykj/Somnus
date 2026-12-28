@@ -51,8 +51,10 @@ func (f *fakeReader) QueryRawSamples(ctx context.Context, promql string, at time
 			x.re = regexp.MustCompile("^(?:" + v + ")$")
 		}
 		if x.label == "job" {
-			if e := f.fail[v]; e != nil {
-				return nil, e
+			for _, job := range strings.Split(v, "|") {
+				if e := f.fail[job]; e != nil {
+					return nil, e
+				}
 			}
 		}
 		ms = append(ms, x)

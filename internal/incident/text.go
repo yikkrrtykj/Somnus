@@ -176,7 +176,7 @@ func (w writer) rate(bps *float64) string {
 
 var categories = map[string][2]string{
 	notify.CategoryInfra: {"断开", "outage"}, notify.CategoryAPICMP: {"AP 断开", "AP outage"}, notify.CategoryAPController: {"AP 控制器断开", "AP controller outage"},
-	notify.CategoryISPBandwidth: {"外网带宽", "Internet bandwidth"}, notify.CategoryWANData: {"外网流量数据中断", "line traffic data missing"},
+	notify.CategoryISPBandwidth: {"外网带宽、丢包或延迟", "Internet bandwidth, loss or latency"}, notify.CategoryWANData: {"监控或外网流量数据中断", "monitoring or line traffic data missing"},
 	notify.CategoryResource: {"设备资源", "device resources"}, notify.CategoryPortTraffic: {"接口流量", "port traffic"}, notify.CategoryNetwork: {"网络事件", "network event"},
 }
 

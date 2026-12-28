@@ -15,9 +15,10 @@ var StandaloneSNMPJobs = []string{
 	WANJob,       // "firewall-snmp"
 	WANUptimeJob, // "infra-fw-snmp"
 	HAJob,        // "infra-fw-ha-snmp"
-	PortJob,      // "infra-switch-ifmib"
-	UptimeJob,    // "infra-switch-snmp"
-	ResourceJob,  // "infra-switch-resources"
+	WatchGuardJob,
+	PortJob,     // "infra-switch-ifmib"
+	UptimeJob,   // "infra-switch-snmp"
+	ResourceJob, // "infra-switch-resources"
 }
 
 // SNMPJob is how Prometheus asks for one job (prometheus.yml.tmpl): the
@@ -30,12 +31,13 @@ type SNMPJob struct {
 
 // SNMPJobs are the jobs of StandaloneSNMPJobs.
 var SNMPJobs = map[string]SNMPJob{
-	WANJob:       {"if_mib", 10 * time.Second, "instance"},
-	WANUptimeJob: {"system_uptime", 600 * time.Second, "target_ip"},
-	HAJob:        {"hillstone_ha", 60 * time.Second, "target_ip"},
-	PortJob:      {"switch_port", 30 * time.Second, "target_ip"},
-	UptimeJob:    {"system_uptime", 600 * time.Second, "target_ip"},
-	ResourceJob:  {"cisco_resources", 120 * time.Second, "target_ip"},
+	WANJob:        {"if_mib", 10 * time.Second, "instance"},
+	WANUptimeJob:  {"system_uptime", 600 * time.Second, "target_ip"},
+	HAJob:         {"hillstone_ha", 60 * time.Second, "target_ip"},
+	WatchGuardJob: {"watchguard", 60 * time.Second, "target_ip"},
+	PortJob:       {"switch_port", 30 * time.Second, "target_ip"},
+	UptimeJob:     {"system_uptime", 600 * time.Second, "target_ip"},
+	ResourceJob:   {"cisco_resources", 120 * time.Second, "target_ip"},
 }
 
 var v1SNMPOverlapDirs = []string{"/etc/prometheus/targets/custom", "/etc/prometheus/targets/topology", "/var/lib/docker/volumes"}
@@ -104,6 +106,13 @@ func extractSNMPJobTargets(c Config) map[string][]snmpFileSDTarget {
 	if c.Firewall != nil {
 		fwName := c.Firewall.Name
 		if c.Firewall.VIP != "" {
+			// A Hillstone pair tells its load and role at the addresses of the
+			// units only, a single firewall at the one it has. A WatchGuard is
+			// asked at the shared address too: the master answers there.
+			if len(c.Firewall.Units) == 0 {
+				add(HAJob, c.Firewall.VIP, fwName)
+			}
+			add(WatchGuardJob, c.Firewall.VIP, fwName)
 			add(WANJob, c.Firewall.VIP, fwName)
 			add(WANUptimeJob, c.Firewall.VIP, fwName)
 			firewallPorts(c.Firewall.VIP, fwName)
@@ -116,8 +125,11 @@ func extractSNMPJobTargets(c Config) map[string][]snmpFileSDTarget {
 			add(WANJob, u.Address, name)
 			add(WANUptimeJob, u.Address, name)
 			add(HAJob, u.Address, name)
+			add(WatchGuardJob, u.Address, name)
 			if len(c.Firewall.Units) >= 2 {
 				firewallPorts(u.Address, name)
+			} else {
+				add(UptimeJob, u.Address, name)
 			}
 		}
 	}
@@ -165,7 +177,7 @@ func extractSNMPJobTargets(c Config) map[string][]snmpFileSDTarget {
 	for job, m := range out {
 		items := make([]snmpFileSDTarget, 0, len(m))
 		for addr, name := range m {
-			items = append(items, snmpFileSDTarget{addr: addr, name: name, firewall: job == WANJob || job == WANUptimeJob || job == HAJob || firewalls[addr]})
+			items = append(items, snmpFileSDTarget{addr: addr, name: name, firewall: job == WANJob || job == WANUptimeJob || job == HAJob || job == WatchGuardJob || firewalls[addr]})
 		}
 		sort.Slice(items, func(i, j int) bool {
 			if items[i].name != items[j].name {

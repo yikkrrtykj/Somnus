@@ -541,6 +541,7 @@ func (a *App) computeHealth(ws string, now time.Time, sh sharedHealth) healthBod
 			pe.infraSources = v.Snapshot.Sources
 		}
 	}
+	a.selfStates(ws, now, &hb)
 	prom := pe.state()
 	hb.ComponentStates["prometheus"] = prom
 	if prom.State == "down" || prom.State == "degraded" {

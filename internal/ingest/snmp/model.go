@@ -70,6 +70,7 @@ var describedModels = []struct {
 	re  *regexp.Regexp
 }{
 	{"1.3.6.1.4.1.28557.", regexp.MustCompile(`(\S+)\s*$`)},                                                   // Hillstone Security Appliance SG-6000-E3965
+	{"1.3.6.1.4.1.3097.", regexp.MustCompile(`^\s*(\S+)\s*$`)},                                                // M400
 	{"1.3.6.1.4.1.9.6.1.", regexp.MustCompile(`^(CBS\S+|S\S*-\d\S*) \d`)},                                     // CBS350-24P-4G 24-Port Gigabit PoE Managed Switch
 	{"1.3.6.1.4.1.2011.", regexp.MustCompile(`\(([^()]+?) V\d{3}R\d{3}`)},                                     // (S5720 V200R011C10SPC600)
 	{"1.3.6.1.4.1.25506.", regexp.MustCompile(`(?s)Release .*?[\r\n ](?:HPE FF |HP FF |HPE |HP |H3C )(\S+)`)}, // H3C S5130S-28S-EI

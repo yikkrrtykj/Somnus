@@ -74,7 +74,7 @@ export function Bad({ id }: { id: string }) {
 // of them share a line on a phone.
 export function Field({ id, label, w = "sm:w-44", half, children }: { id: string; label: string; w?: string; half?: boolean; children: ReactNode }) {
   return (
-    <label id={`f-${id}`} className={cn("block min-w-0 scroll-mt-24", half ? "w-[calc(50%-0.375rem)]" : "w-full", w)}>
+    <label id={`f-${id}`} className={cn("block min-w-0 scroll-mb-24 scroll-mt-24", half ? "w-[calc(50%-0.375rem)]" : "w-full", w)}>
       <span className="block truncate pb-1 text-xs text-slate-400">{label}</span>
       {children}
       <Bad id={id} />

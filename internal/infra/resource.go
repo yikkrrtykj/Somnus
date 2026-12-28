@@ -2,6 +2,7 @@ package infra
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -13,8 +14,9 @@ import (
 //     members) are reported as max and count;
 //   - memory: ciscoMemoryPoolUsed / Free, same job; used fraction of the
 //     processor pool (ciscoMemoryPoolType 1); other pools are not mixed in;
-//   - the two units of a Hillstone pair: sysCPU (percent) and sysCurMemory of
-//     sysTotalMemory, job infra-fw-ha-snmp, every 60 s with the HA state;
+//   - a firewall, each unit of a pair: a Hillstone's sysCPU (percent) and
+//     sysCurMemory of sysTotalMemory, job infra-fw-ha-snmp, every 60 s with
+//     the HA state; a WatchGuard's, see watchguard.go;
 //   - uptime: sysUpTime (hundredths of a second), job infra-switch-snmp,
 //     every 600 s;
 //   - errors / discards: ports of the target on infra-switch-ifmib whose
@@ -77,6 +79,7 @@ func ResourceQueries(rs []Resource) []Query {
 	}
 	add([]string{"cpmCPUTotal5minRev", "ciscoMemoryPoolUsed", "ciscoMemoryPoolFree"}, ResourceJob, switches, resourceAge)
 	add([]string{"sysCPU", "sysCurMemory", "sysTotalMemory"}, HAJob, units, resourceAge)
+	add(append(slices.Clone(watchguardLoadMetrics), "sysUpTime"), WatchGuardJob, units, resourceAge)
 	add([]string{"sysUpTime"}, UptimeJob, addrs, uptimeAge)
 	add(errorMetrics, ErrorsJob, addrs, errorsWindow+time.Minute)
 	return out
@@ -95,7 +98,8 @@ type DeviceResources struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Address string `json:"address"`
-	Vendor  string `json:"vendor"`
+	// Vendor of a firewall is the one whose values it answers with.
+	Vendor string `json:"vendor"`
 	// CPUPercent is the highest CPU (5 min) across the device's CPUs.
 	CPUPercent Value `json:"cpu_percent"`
 	CPUCount   int   `json:"cpu_count"`
@@ -112,7 +116,7 @@ type DeviceResources struct {
 	// Binding names why there is none (values are then Unknown).
 	DeviceID string `json:"device_id,omitempty"`
 	Binding  string `json:"binding,omitempty"`
-	// Unit: one unit of a firewall pair. It is shown, not alerted on.
+	// Unit: a firewall. It is shown, not alerted on.
 	Unit bool `json:"unit,omitempty"`
 }
 
@@ -135,13 +139,33 @@ func ComputeResources(rs []Resource, series []Series, fetchErr map[string]string
 		}
 		resS, upS, errS := idx[ResourceJob+"|"+r.Address], idx[UptimeJob+"|"+r.Address], idx[ErrorsJob+"|"+r.Address]
 		if r.Unit {
-			d.CPUPercent, d.CPUCount, d.MemoryUsedFraction = unitLoad(r.Address, idx[HAJob+"|"+r.Address], fetchErr[HAJob], now)
+			own := idx[HAJob+"|"+r.Address]
+			var is bool
+			if d.CPUPercent, d.CPUCount, d.MemoryUsedFraction, is = watchguardLoad(r.Address, idx[WatchGuardJob+"|"+r.Address], now); is {
+				d.Vendor, d.Source = watchguard, WatchGuardJob+","+UptimeJob
+			} else {
+				d.CPUPercent, d.CPUCount, d.MemoryUsedFraction = unitLoad(r.Address, own, fetchErr[HAJob], now)
+			}
+			if len(own) > 0 {
+				d.Vendor = hillstone
+			}
 		} else {
 			d.CPUPercent, d.CPUCount = cpu(r.Address, resS, fetchErr[ResourceJob], now)
 			d.MemoryUsedFraction = memory(r.Address, resS, fetchErr[ResourceJob], now)
 		}
 		d.UptimeSeconds = uptime(r.Address, upS, fetchErr[UptimeJob], now)
-		if (r.Vendor == VendorAuto || r.Unit) && d.UptimeSeconds.State == "ok" {
+		// It answers, and has none of it. The uptime of a firewall is read every
+		// ten minutes and says nothing about now; every make tells its own in
+		// the same answer as a WatchGuard its CPU. Twice, so that the values of a
+		// Hillstone, read by the minute as well, have had their turn.
+		answers := r.Vendor == VendorAuto && d.UptimeSeconds.State == "ok"
+		if r.Unit {
+			answers = slices.ContainsFunc(pick(idx[WatchGuardJob+"|"+r.Address], map[string]string{"__name__": "sysUpTime", "job": WatchGuardJob, "target_ip": r.Address}), func(s Series) bool {
+				_, st := freshValue(s.Samples, resourceAge, now)
+				return st == "ok" && len(s.Samples) > 1
+			})
+		}
+		if answers {
 			for _, v := range []*Value{&d.CPUPercent, &d.MemoryUsedFraction} {
 				if v.State == "unknown" && (v.Reason == "no_samples" || v.Reason == "processor_pool_missing") {
 					*v = Value{State: "unsupported", Reason: "not_reported_by_device"}

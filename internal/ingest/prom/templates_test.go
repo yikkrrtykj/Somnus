@@ -12,6 +12,8 @@ func TestB1TemplateLabels(t *testing.T) {
 		"switch_uptime_raw":          `sysUpTime{job="infra-switch-snmp",target_ip="192.0.2.10"}`,
 		"switch_port_traffic":        `rate(ifHCInOctets{ifIndex="7",job="infra-switch-ifmib",target_ip="192.0.2.10"}[120s]) * 8`,
 		"firewall_interface_traffic": `rate(ifHCInOctets{ifIndex="7",instance="192.0.2.10",job="firewall-snmp"}[60s]) * 8`,
+		"watchguard_cpu":             `wgSystemCpuUtil1{job="infra-fw-watchguard-snmp",target_ip="192.0.2.10"} / 100`,
+		"watchguard_memory":          `memTotalReal{job="infra-fw-watchguard-snmp",target_ip="192.0.2.10"}`,
 	}
 	for name, want := range cases {
 		tpl := Templates[name]

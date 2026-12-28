@@ -123,8 +123,17 @@ func TestUnitResources(t *testing.T) {
 		out[1].Name != "FW-2" || !near(out[1].CPUPercent.Value, 1) || !near(out[1].MemoryUsedFraction.Value, 0.2) {
 		t.Fatalf("%+v", out)
 	}
-	// Another make has no such object; one that is away is not known.
-	out = ComputeResources(c.Resources, []Series{up("192.0.2.252")}, nil, end)
+	// Another make has no such object; one that is away, or that has only just
+	// been asked, is not known, however recent its uptime.
+	asked := func(from time.Time) Series {
+		return res("sysUpTime", WatchGuardJob, "192.0.2.252", nil, every(time.Minute, from, end, func(time.Time) float64 { return 360000 }))
+	}
+	for _, s := range [][]Series{{up("192.0.2.252")}, {up("192.0.2.252"), asked(end.Add(-30 * time.Second))}} {
+		if o := ComputeResources(c.Resources, s, nil, end)[0]; o.CPUPercent.State != "unknown" || o.MemoryUsedFraction.State != "unknown" || !near(o.UptimeSeconds.Value, 3600) {
+			t.Fatalf("not known yet: %+v", o)
+		}
+	}
+	out = ComputeResources(c.Resources, []Series{asked(from)}, nil, end)
 	if out[0].CPUPercent.State != "unsupported" || out[0].MemoryUsedFraction.State != "unsupported" || out[1].CPUPercent.State != "unknown" {
 		t.Fatalf("nothing told: %+v", out)
 	}

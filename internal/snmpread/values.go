@@ -22,20 +22,23 @@ import (
 type kind int
 
 const (
-	state   kind = iota // one of the two stored values
-	counter             // between them; it may start again from zero
-	percent             // CPU: changes from read to read
-	amount              // memory in use: changes a little
-	clock               // sysUpTime: goes on with the time, 1/100 s
+	state      kind = iota // one of the two stored values
+	counter                // between them; it may start again from zero
+	percent                // CPU: changes from read to read
+	hundredths             // the same in 0.01 percent
+	amount                 // memory in use: changes a little
+	clock                  // sysUpTime: goes on with the time, 1/100 s
 )
 
 // metrics are the ones Somnus uses, by module. The SNMP Exporter answers for
 // more than these of a firewall; the rest is not stored either.
 var metrics = map[string]map[string]kind{
-	"if_mib":          interfaces,
-	"switch_port":     interfaces,
-	"system_uptime":   {"sysUpTime": clock, "sysName": state},
-	"hillstone_ha":    {"sysHAStatus": state, "sysTotalMemory": state, "sysCurMemory": amount, "sysCPU": percent},
+	"if_mib":        interfaces,
+	"switch_port":   interfaces,
+	"system_uptime": {"sysUpTime": clock, "sysName": state},
+	"hillstone_ha":  {"sysHAStatus": state, "sysTotalMemory": state, "sysCurMemory": amount, "sysCPU": percent},
+	"watchguard": {"sysUpTime": clock, "wgSystemCpuUtil1": hundredths, "memTotalReal": state, "memAvailReal": amount, "memBuffer": amount, "memCached": amount, "memSysAvail": amount,
+		"wgClusterEnabled": state, "wgFirstMemberId": state, "wgFirstMemberRole": state, "wgSecondMemberId": state, "wgSecondMemberRole": state},
 	"cisco_resources": {"cpmCPUTotal5min": percent, "cpmCPUTotal5minRev": percent, "ciscoMemoryPoolUsed": amount, "ciscoMemoryPoolFree": amount},
 }
 
@@ -300,6 +303,8 @@ func fits(how kind, v float64, b, a *float64, later time.Duration) bool {
 	switch how {
 	case percent:
 		return v >= max(0, low-percentRoom) && v <= min(100, high+percentRoom)
+	case hundredths:
+		return v >= max(0, low-100*percentRoom) && v <= min(100*100, high+100*percentRoom)
 	case amount:
 		return v >= low*(1-amountRoom) && v <= high*(1+amountRoom)
 	case clock:

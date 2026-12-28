@@ -125,6 +125,32 @@ const CPU: Record<string, number> = { "192.0.2.1": 23, "192.0.2.45": 71 };
 const MEM: Record<string, number> = { "192.0.2.1": 0.42, "192.0.2.45": 0.88 };
 const HA: Record<string, number> = { "192.0.2.3": 4, "192.0.2.4": 3 };
 
+// The firewall is a Hillstone, or a WatchGuard: a cluster, or a single one
+// that does not tell its memory (POST /__vb/firewall).
+type Make = "hillstone" | "watchguard" | "watchguard-single";
+let make: Make = "hillstone";
+const GUARD_JOB = "infra-fw-watchguard-snmp";
+const GUARD_UPTIME: Record<string, number> = { "192.0.2.2": 0, "192.0.2.3": 0, "192.0.2.4": 7200 };
+const GUARD_CPU: Record<string, (t: number) => number> = {
+  "192.0.2.2": (t) => 1800 + 700 * Math.sin(t / 700),
+  "192.0.2.3": (t) => 1800 + 700 * Math.sin(t / 700),
+  "192.0.2.4": (t) => 500 + 200 * Math.sin(t / 900),
+};
+function guard(name: string, addr: string, t: number): number | null {
+  const single = make === "watchguard-single";
+  if (make === "hillstone" || !(addr in GUARD_UPTIME)) return null;
+  const member = { wgFirstMemberId: 1, wgSecondMemberId: 1, wgFirstMemberRole: 3, wgSecondMemberRole: 2 }[name];
+  if (member !== undefined) return single ? null : member;
+  if (name === "wgClusterEnabled") return single ? 0 : 1;
+  if (name === "wgSystemCpuUtil1") return Math.round(GUARD_CPU[addr]?.(t) ?? 0);
+  if (name === "sysUpTime") return (t - BOOT + (GUARD_UPTIME[addr] ?? 0)) * 100;
+  if (single) return null;
+  if (name === "memTotalReal") return 3_900_000;
+  if (name === "memSysAvail") return 2_300_000 + Math.round(90_000 * Math.sin(t / 1100));
+  return null;
+}
+const GUARD_LABELS: Record<string, Record<string, string>> = { wgFirstMemberId: { wgFirstMemberId: "SYN-A" }, wgSecondMemberId: { wgSecondMemberId: "SYN-B" } };
+
 function unquote(s: string): string {
   return (JSON.parse(`"${s}"`) as string).replace(/\\(.)/g, "$1");
 }
@@ -146,7 +172,8 @@ type Series = { metric: Record<string, string>; values: [number, string][] };
 
 function rawSeries(q: string, at: number): Series[] {
   const names = matcher(q, "__name__") ?? [];
-  const job = matcher(q, "job")?.[0] ?? "";
+  const jobs = matcher(q, "job") ?? [];
+  const job = jobs[0] ?? "";
   const label = matcher(q, "target_ip") ? "target_ip" : matcher(q, "instance") ? "instance" : "";
   const addrs = label ? (matcher(q, label) ?? []) : [];
   // The interfaces of the business VLANs on the core have the VLAN number
@@ -189,9 +216,12 @@ function rawSeries(q: string, at: number): Series[] {
   const times = ts(step);
   for (const addr of addrs) {
     const base = { [label]: addr };
+    if (jobs.includes(GUARD_JOB))
+      for (const n of names) if (n !== "up" && !n.startsWith("sysHA")) push(n, { ...base, ...GUARD_LABELS[n], job: GUARD_JOB }, times, (t) => guard(n, addr, t));
+    if (job === GUARD_JOB) continue;
     if (names.includes("up")) push("up", base, times, () => 1);
     if (names.includes("sysUpTime")) push("sysUpTime", base, times, (t) => (t - BOOT) * 100);
-    if (names.includes("sysHAStatus") && addr in HA) push("sysHAStatus", base, times, () => HA[addr] ?? null);
+    if (names.includes("sysHAStatus") && make === "hillstone" && addr in HA) push("sysHAStatus", base, times, () => HA[addr] ?? null);
     if (names.includes("cpmCPUTotal5minRev") && addr in CPU) push("cpmCPUTotal5minRev", { ...base, cpmCPUTotalIndex: "1000" }, times, () => CPU[addr] ?? null);
     if (addr in MEM) {
       const total = 1_600_000_000;
@@ -239,6 +269,16 @@ function rawSeries(q: string, at: number): Series[] {
 // (rate(ifHC{In,Out}Octets{...}[w]) * 8) unless resets / discontinuity.
 // Answered with the exact rate of the synthetic counter at each step.
 function rangeSeries(q: string, start: number, end: number, step: number): Series[] {
+  const own = /^(\w+)(\{[^}]*\})( \/ 100)?$/.exec(q);
+  const addr = own ? (matcher(own[2] ?? "", "target_ip")?.[0] ?? "") : "";
+  if (own && step && matcher(own[2] ?? "", "job")?.[0] === GUARD_JOB) {
+    const values: [number, string][] = [];
+    for (let t = start; t <= end; t += step) {
+      const v = guard(own[1] ?? "", addr, t);
+      if (v !== null) values.push([t, String(own[3] ? v / 100 : v)]);
+    }
+    return values.length ? [{ metric: { __name__: own[1] ?? "", job: GUARD_JOB, target_ip: addr }, values }] : [];
+  }
   const m = /^\(rate\(\{([^}]*)\}\[\d+s\]\) \* 8\)/.exec(q);
   if (!m || !step || !(end >= start)) return [];
   const sel = `{${m[1]}}`;
@@ -277,6 +317,11 @@ export function startScenarioProm(port = VB_PROM_PORT): Promise<Server> {
         const d = JSON.parse(body || "{}") as { addr?: string; id?: string };
         if (d.addr && d.id) CUSTOM.set(d.addr, d.id);
         res.end(JSON.stringify({ custom: [...CUSTOM.keys()] }));
+        return;
+      }
+      if (url.pathname === "/__vb/firewall") {
+        make = (JSON.parse(body || "{}") as { make?: Make }).make ?? "hillstone";
+        res.end(JSON.stringify({ make }));
         return;
       }
       if (url.pathname === "/__vb/mode") {

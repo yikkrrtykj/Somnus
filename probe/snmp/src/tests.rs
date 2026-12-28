@@ -288,6 +288,42 @@ fn scalars_and_what_a_device_does_not_have() {
 }
 
 #[test]
+fn a_firebox_and_other_firewalls() {
+    let s = server();
+    let mut m = Mib::new();
+    m.insert(oid("1.3.6.1.2.1.1.3.0"), number(0x43, 4711));
+    m.insert(oid("1.3.6.1.4.1.3097.6.3.77.0"), number(0x46, 1234));
+    m.insert(oid("1.3.6.1.4.1.2021.4.5.0"), number(2, 3_900_000));
+    m.insert(oid("1.3.6.1.4.1.2021.4.27.0"), number(0x46, 2_100_000));
+    m.insert(oid("1.3.6.1.4.1.3097.6.6.1.0"), number(2, 1));
+    m.insert(oid("1.3.6.1.4.1.3097.6.6.2.0"), (4, b"SYN-A".to_vec()));
+    m.insert(oid("1.3.6.1.4.1.3097.6.6.3.0"), number(2, 3));
+    let (at, d) = device(8, plain(m));
+    let (status, page) = scrape(&s, &at, "watchguard");
+    assert_eq!(status, 200, "{page}");
+    for l in [
+        "sysUpTime 4711",
+        "wgSystemCpuUtil1 1234",
+        "memTotalReal 3900000",
+        "memSysAvail 2100000",
+        "wgClusterEnabled 1",
+        "wgFirstMemberId{wgFirstMemberId=\"SYN-A\"} 1",
+        "wgFirstMemberRole 3",
+    ] {
+        assert!(page.contains(&format!("\n{l}\n")), "{l} not in {page}");
+    }
+    // What it does not have is not there, and not zero.
+    assert!(!page.contains("memBuffer") && !page.contains("wgSecondMember"));
+    assert_eq!(d.asked.load(Relaxed), 1, "one request for all of it");
+    // Another make has none of it.
+    let mut m = Mib::new();
+    m.insert(oid("1.3.6.1.2.1.1.3.0"), number(0x43, 4711));
+    let (at, _) = device(10, plain(m));
+    let want = "# TYPE sysUpTime gauge\nsysUpTime 4711\n";
+    assert_eq!(scrape(&s, &at, "watchguard"), (200, want.into()));
+}
+
+#[test]
 fn questions_it_cannot_answer() {
     let s = server();
     for (path, query, want) in [

@@ -55,7 +55,7 @@ func (a *App) newNotify() {
 		Signals:               a.alertSignals,
 		Devices:               a.alertDevices,
 		BurstHold:             notify.BurstHold,
-		SeenPath:              filepath.Join(a.Config.DataDir, "alert_seen.json"),
+		SeenPath:              filepath.Join(a.Config.DataDir, seenFileName),
 		Audit: func(ctx context.Context, actor, ws, action, object, result string, detail map[string]any) {
 			if a.Auth == nil {
 				return
@@ -66,6 +66,8 @@ func (a *App) newNotify() {
 		},
 	}
 }
+
+const seenFileName = "alert_seen.json"
 
 // holdRestored keeps an instance on restored data from sending.
 func (a *App) holdRestored(ctx context.Context) error {
@@ -243,6 +245,7 @@ func (a *App) alertSignals(ws string, now time.Time) []notify.Signal {
 	if a.Ports != nil {
 		out = append(out, a.Ports.signals(ws, now)...)
 	}
+	out = append(out, a.selfSignals(ws, now)...)
 	out = append(out, a.dhcpSignals(ws, now)...)
 	return append(out, a.syslogSignals(ws, now)...)
 }
@@ -285,8 +288,52 @@ func pingSignals(v *ping.View, now time.Time) []notify.Signal {
 		key := cat + ":" + r.Key
 		out = append(out, notify.Signal{Key: key, Category: cat, Class: class, Subject: r.Name, Status: st, Detail: detail,
 			Proven: st == notify.StatusProblem && r.ConsecutiveFailures >= notify.ProvenLosses})
+		if class == notify.ClassISP {
+			out = append(out, lineQuality(v, r, key, st))
+		}
 	}
 	return out
+}
+
+// lineSilent without an answer is an outage, no longer a bad line.
+const lineSilent = 10 * time.Second
+
+// lineQuality judges an Internet line that answers by the limits of the
+// "loss and latency" page, over the last minute. The figures on the screens
+// cover ten seconds: they move with every ping. On a bad line the newest ping
+// is often a lost one, so a few of those in a row do not count as an outage.
+func lineQuality(v *ping.View, r ping.Result, line string, reach notify.Status) notify.Signal {
+	detail := map[string]string{notify.DetailAddress: r.Address}
+	st := notify.StatusUnknown
+	silent := time.Duration(float64(r.ConsecutiveFailures) * r.IntervalSeconds * float64(time.Second))
+	if reach != notify.StatusUnknown && silent < lineSilent && r.LossMinute != nil {
+		loss, rtt := *r.LossMinute*100, 0.0
+		detail[notify.DetailLoss] = strconv.FormatFloat(loss, 'f', 1, 64)
+		// Many lost pings leave too few answers for the latency of the minute.
+		if r.RTTMedianMs != nil {
+			rtt = *r.RTTMedianMs
+			detail[notify.DetailLatency] = strconv.FormatFloat(rtt, 'f', 1, 64)
+		}
+		switch {
+		case loss >= v.LossPct || rtt >= v.RTTMs:
+			st = notify.StatusProblem
+			var over []string
+			if loss >= v.LossPct {
+				over = append(over, notify.DetailLoss)
+			}
+			if rtt >= v.RTTMs {
+				over = append(over, notify.DetailLatency)
+			}
+			detail[notify.DetailOver] = strings.Join(over, ",")
+			detail[notify.DetailThreshold] = strconv.FormatFloat(v.LossPct, 'f', -1, 64) + "% / " + strconv.FormatFloat(v.RTTMs, 'f', -1, 64) + " ms"
+		case loss < v.LossPct/2 && rtt < v.RTTMs*0.9 && r.RTTMedianMs != nil:
+			st = notify.StatusOK
+		default:
+			st = notify.StatusHold
+		}
+	}
+	return notify.Signal{Key: notify.CategoryISPBandwidth + ":quality:" + r.Key, Category: notify.CategoryISPBandwidth, Class: notify.ClassISPQuality,
+		Subject: r.Name, Status: st, Detail: detail, Line: line}
 }
 
 // linePortSignals are the outages of the lines no gateway tells of (PPPoE,

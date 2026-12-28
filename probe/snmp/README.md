@@ -34,6 +34,7 @@
 | `cisco_resources` | CPU、内存 | 交换机，2 分钟 |
 | `if_mib` | 同 `switch_port` 的指标，全部接口，带接口名、说明、描述标签 | 防火墙，10 秒 |
 | `hillstone_ha` | CPU、内存、主备状态 | 防火墙，60 秒 |
+| `watchguard` | CPU、内存、FireCluster 主备状态 | 防火墙，60 秒；其他品牌只回运行时间 |
 | `system_uptime` | 运行时间、设备名 | 全部，10 分钟 |
 
 - 只支持 SNMP v2c。时限取请求头 `X-Prometheus-Scrape-Timeout-Seconds` 减 0.5 秒；每个请求 2 秒没有应答重发一次。

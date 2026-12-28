@@ -316,6 +316,9 @@ func (x *seatRead) beyond(ctx context.Context) {
 			x.app.Logger.Debug("seat replay source not read", "workspace", x.ws, "source", "firewall", "error", err.Error())
 		}
 		active := incident.ActiveAt(roles, x.w.At)
+		if !slices.ContainsFunc(units, func(u infra.HAUnit) bool { return u.Name == active }) {
+			active = "" // a cluster member, and not known which unit it is
+		}
 		for i, u := range units {
 			if active == "" || u.Name == active {
 				add(seatreplay.HopFirewall, i, seatreplay.Hop{Name: u.Name, Address: u.Address, DeviceID: x.deviceAt(u.Address), Active: active != ""})

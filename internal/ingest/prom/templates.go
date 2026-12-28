@@ -112,6 +112,7 @@ var AllowedMetrics = map[string]bool{
 	"probe_success": true, "probe_duration_seconds": true, "sysUpTime": true,
 	"ifHighSpeed": true, "cpmCPUTotal5minRev": true, "ciscoMemoryPoolUsed": true, "ciscoMemoryPoolFree": true,
 	"sysCPU": true, "sysCurMemory": true, "sysTotalMemory": true,
+	"wgSystemCpuUtil1": true, "memTotalReal": true, "memAvailReal": true, "memBuffer": true, "memCached": true, "memSysAvail": true,
 }
 
 // trafficExpressions are the in/out throughput (bits/s) of 64-bit IF-MIB
@@ -228,16 +229,30 @@ var Templates = map[string]Template{
 			{Name: "used", Metric: "ciscoMemoryPoolUsed", Format: "ciscoMemoryPoolUsed{%s}", Unit: "bytes", Source: "ciscoMemoryPoolUsed"},
 			{Name: "free", Metric: "ciscoMemoryPoolFree", Format: "ciscoMemoryPoolFree{%s}", Unit: "bytes", Source: "ciscoMemoryPoolFree"},
 		}},
-	"firewall_unit_cpu": {Name: "firewall_unit_cpu", Description: "CPU (percent) of one unit of a Hillstone pair",
+	"firewall_unit_cpu": {Name: "firewall_unit_cpu", Description: "CPU (percent) of a Hillstone, one unit of a pair or a single one",
 		Scope: ScopeDevice, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "infra-fw-ha-snmp"}, TargetLabel: "target_ip",
 		Expressions: []Expression{
 			{Name: "cpu", Metric: "sysCPU", Format: "sysCPU{%s}", Unit: "percent", Source: "sysCPU"},
 		}},
-	"firewall_unit_memory": {Name: "firewall_unit_memory", Description: "memory of one unit of a Hillstone pair",
+	"firewall_unit_memory": {Name: "firewall_unit_memory", Description: "memory of a Hillstone, one unit of a pair or a single one",
 		Scope: ScopeDevice, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "infra-fw-ha-snmp"}, TargetLabel: "target_ip",
 		Expressions: []Expression{
 			{Name: "used", Metric: "sysCurMemory", Format: "sysCurMemory{%s}", Unit: "kilobytes", Source: "sysCurMemory"},
 			{Name: "total", Metric: "sysTotalMemory", Format: "sysTotalMemory{%s}", Unit: "kilobytes", Source: "sysTotalMemory"},
+		}},
+	"watchguard_cpu": {Name: "watchguard_cpu", Description: "CPU (percent, average of a minute) of a WatchGuard",
+		Scope: ScopeDevice, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "infra-fw-watchguard-snmp"}, TargetLabel: "target_ip",
+		Expressions: []Expression{
+			{Name: "cpu", Metric: "wgSystemCpuUtil1", Format: "wgSystemCpuUtil1{%s} / 100", Unit: "percent", Source: "wgSystemCpuUtil1"},
+		}},
+	"watchguard_memory": {Name: "watchguard_memory", Description: "memory of a WatchGuard; what is cache is not in use",
+		Scope: ScopeDevice, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "infra-fw-watchguard-snmp"}, TargetLabel: "target_ip",
+		Expressions: []Expression{
+			{Name: "total", Metric: "memTotalReal", Format: "memTotalReal{%s}", Unit: "kilobytes", Source: "memTotalReal"},
+			{Name: "available", Metric: "memSysAvail", Format: "memSysAvail{%s}", Unit: "kilobytes", Source: "memSysAvail"},
+			{Name: "free", Metric: "memAvailReal", Format: "memAvailReal{%s}", Unit: "kilobytes", Source: "memAvailReal"},
+			{Name: "buffers", Metric: "memBuffer", Format: "memBuffer{%s}", Unit: "kilobytes", Source: "memBuffer"},
+			{Name: "cached", Metric: "memCached", Format: "memCached{%s}", Unit: "kilobytes", Source: "memCached"},
 		}},
 	"firewall_interface_traffic": {Name: "firewall_interface_traffic", Description: "firewall interface throughput (bits/s) from V1 firewall-snmp (address in instance)",
 		Scope: ScopePort, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "firewall-snmp"}, TargetLabel: "instance",

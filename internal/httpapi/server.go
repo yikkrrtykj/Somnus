@@ -428,6 +428,17 @@ func (s *Server) clientAddress(r *http.Request) string {
 
 var credentialQueryKeys = []string{"token", "access_token", "session", "password", "csrf"}
 
+// slowRequest is worth a line in the log.
+const slowRequest = 2 * time.Second
+
+// noteworthy keeps the log to what somebody looks for in it: changes,
+// failures and slow answers. A screen reads all day long, and each read
+// answered as usual wrote a line (11 MB a day for one screen). A 401 is a
+// page whose sign-in ended.
+func noteworthy(method string, status int, took time.Duration, stream bool) bool {
+	return method != http.MethodGet && method != http.MethodHead || status >= 400 && status != http.StatusUnauthorized || took >= slowRequest && !stream
+}
+
 func (s *Server) serve(w http.ResponseWriter, r *http.Request, route Route) {
 	started := time.Now()
 	sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
@@ -444,8 +455,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, route Route) {
 			writeError(sw, rc.id, apperr.New(apperr.CodeInternal, "internal error"))
 		}
 		s.httpStats.record(route.Method+" "+route.Path, sw.status, time.Since(started), route.Stream)
-		s.deps.Logger.Info("request", "request_id", rc.id, "method", r.Method, "route", route.Path,
-			"status", sw.status, "duration_ms", time.Since(started).Milliseconds(), "principal", rc.principal.ID)
+		took := time.Since(started)
+		level := slog.LevelDebug
+		if noteworthy(r.Method, sw.status, took, route.Stream) {
+			level = slog.LevelInfo
+		}
+		s.deps.Logger.Log(ctx, level, "request", "request_id", rc.id, "method", r.Method, "route", route.Path,
+			"status", sw.status, "duration_ms", took.Milliseconds(), "principal", rc.principal.ID)
 	}()
 	if err := s.handle(sw, r, route, rc); err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {

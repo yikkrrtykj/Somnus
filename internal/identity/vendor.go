@@ -16,6 +16,7 @@ var enterpriseVendor = map[int]string{
 	9: "cisco", 28557: "hillstone", 41112: "ubiquiti", 2011: "huawei", 25506: "h3c",
 	2636: "juniper", 14823: "aruba", 11: "hpe", 4881: "ruijie", 12356: "fortinet",
 	25461: "paloalto", 14988: "mikrotik", 11863: "tplink", 674: "dell", 6027: "dell",
+	3097: "watchguard",
 }
 
 // vendorAliases maps exact, case-insensitive vendor strings to canonical
@@ -32,6 +33,7 @@ var vendorAliases = map[string]string{
 	"aruba": "aruba", "aruba networks": "aruba", "hpe": "hpe", "hewlett packard enterprise": "hpe",
 	"ruijie": "ruijie", "ruijie networks": "ruijie", "fortinet": "fortinet", "palo alto networks": "paloalto",
 	"mikrotik": "mikrotik", "tp-link": "tplink", "dell": "dell",
+	"watchguard": "watchguard", "watchguard technologies": "watchguard", "watchguard technologies, inc.": "watchguard",
 }
 
 var oidPattern = regexp.MustCompile(`^\.?1\.3\.6\.1\.4\.1\.(\d{1,9})(\.\d+)*$`)

@@ -21,6 +21,7 @@ import { ask, AskHost } from "@/components/Ask";
 import { limitDomains, onRevoked, reconnect } from "@/live/live";
 import { cn } from "@/lib/utils";
 import { leaveQuestion } from "@/lib/questions";
+import { consoleScale, ScaleContext, useScreenScale } from "@/proto/scale";
 import { parseRange, TimeProvider, useHashRoute } from "@/proto/time";
 import { TimePicker } from "@/proto/ui";
 import { InfraWall } from "@/proto/views/InfraWall";
@@ -223,6 +224,7 @@ function Shell() {
   };
   // The page of one device belongs to the topology in the navigation.
   const device = route.path === "/device";
+  const scale = useScreenScale(route.path !== "/event" && route.path !== "/report", consoleScale);
   const view: View = device ? "topology" : ((VIEWS.find((v) => `/${v.id}` === route.path)?.id ?? "infra") as View);
   // Permissions are enforced by the server per request (roles); a page the
   // role may not read shows its denied state, the navigation hides nothing.
@@ -352,6 +354,7 @@ function Shell() {
   const timeVisible = view !== "infra" && view !== "admin" && view !== "health" && !(view === "diag" && ["alerts", "replay", "logs"].includes(route.params.get("tool") ?? ""));
   return (
     <TimeProvider initial={parseRange(route.params.get("range"))}>
+      <ScaleContext.Provider value={scale}>
       <div className="flex min-h-screen flex-col">
         <header className="sticky top-0 z-30 border-b border-bg-3 bg-bg-1" data-testid="top-bar">
           <div className="flex items-center gap-2 px-3 py-1.5" data-testid="top-row-1">
@@ -412,8 +415,9 @@ function Shell() {
             </div>
           ) : null}
         </header>
-        <main className={cn("w-full min-w-0 flex-1", view === "infra" ? "flex flex-col" : "p-2")}>{body}</main>
+        <main className={cn("w-full min-w-0 flex-1", view === "infra" ? "flex flex-col" : view === "admin" ? "flex flex-col px-2 pt-2" : "p-2")}>{body}</main>
       </div>
+      </ScaleContext.Provider>
     </TimeProvider>
   );
 }

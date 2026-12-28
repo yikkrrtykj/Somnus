@@ -64,6 +64,14 @@ export interface HAUnit {
   reachability: Reach;
 }
 
+// A member of a firewall cluster that tells the roles of both; unit: it is
+// one of the units, else the name is only a number.
+export interface HAMember {
+  name: string;
+  role: string;
+  unit: boolean;
+}
+
 export interface BCItem {
   id: string;
   name: string;
@@ -95,6 +103,8 @@ export interface DeviceResources {
   name: string;
   address: string;
   device_id?: string;
+  vendor?: string;
+  unit?: boolean; // a firewall
   cpu_percent: ResValue;
   memory_used_fraction: ResValue;
   uptime_seconds: ResValue;
@@ -137,6 +147,7 @@ export interface InfraSnapshot {
     vip?: string;
     vip_reachability: Reach;
     units: HAUnit[] | null;
+    members?: HAMember[] | null;
     status: string;
     redundancy: string;
     role_switched: boolean;

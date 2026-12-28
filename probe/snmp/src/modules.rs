@@ -75,6 +75,23 @@ pub fn parts(name: &str) -> Vec<Module> {
             ],
             ..Module::default()
         }],
+        "watchguard" => vec![Module {
+            get: &[
+                ("sysUpTime", Gauge, "1.3.6.1.2.1.1.3.0"),
+                ("wgSystemCpuUtil1", Gauge, "1.3.6.1.4.1.3097.6.3.77.0"),
+                ("memTotalReal", Gauge, "1.3.6.1.4.1.2021.4.5.0"),
+                ("memAvailReal", Gauge, "1.3.6.1.4.1.2021.4.6.0"),
+                ("memBuffer", Gauge, "1.3.6.1.4.1.2021.4.14.0"),
+                ("memCached", Gauge, "1.3.6.1.4.1.2021.4.15.0"),
+                ("memSysAvail", Gauge, "1.3.6.1.4.1.2021.4.27.0"),
+                ("wgClusterEnabled", Gauge, "1.3.6.1.4.1.3097.6.6.1.0"),
+                ("wgFirstMemberId", Text, "1.3.6.1.4.1.3097.6.6.2.0"),
+                ("wgFirstMemberRole", Gauge, "1.3.6.1.4.1.3097.6.6.3.0"),
+                ("wgSecondMemberId", Text, "1.3.6.1.4.1.3097.6.6.8.0"),
+                ("wgSecondMemberRole", Gauge, "1.3.6.1.4.1.3097.6.6.9.0"),
+            ],
+            ..Module::default()
+        }],
         "switch_port" => vec![Module {
             walk: &STATUS,
             of_up: &COUNTERS,

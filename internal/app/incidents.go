@@ -329,7 +329,7 @@ func (x *incidents) roles(ctx context.Context, ws string, from, to time.Time) ([
 		return nil, nil
 	}
 	v, ok := x.app.Infra.Get(ws, true)
-	if !ok || v.Snapshot == nil || len(v.Snapshot.HA.Units) < 2 {
+	if !ok || v.Snapshot == nil || len(v.Snapshot.HA.Units) < 2 && len(v.Snapshot.HA.Members) < 2 {
 		return nil, nil
 	}
 	unit := map[string]string{}
@@ -341,11 +341,14 @@ func (x *incidents) roles(ctx context.Context, ws string, from, to time.Time) ([
 		}
 	}
 	if len(addresses) == 0 {
-		return nil, nil
+		return x.clusterRoles(ctx, v.Snapshot.HA, from, to)
 	}
 	series, err := x.Reader.QueryRange(ctx, fmt.Sprintf(`sysHAStatus{job=%q,target_ip=~%q}`, infra.HAJob, strings.Join(addresses, "|")), from, to, haStep(from, to))
 	if err != nil {
 		return nil, err
+	}
+	if len(series) == 0 {
+		return x.clusterRoles(ctx, v.Snapshot.HA, from, to)
 	}
 	var roles []incident.Role
 	for _, s := range series {
@@ -354,6 +357,71 @@ func (x *incidents) roles(ctx context.Context, ws string, from, to time.Time) ([
 		}
 	}
 	return roles, nil
+}
+
+// clusterRoles are the roles of the members of a WatchGuard cluster. Every
+// address of it tells both, each at another second: at any moment only one is
+// listened to, the shared one before the others, or a changeover would seem to
+// go back and forth until all were read again.
+func (x *incidents) clusterRoles(ctx context.Context, ha infra.HAResult, from, to time.Time) ([]incident.Role, error) {
+	var addresses, quoted []string
+	for _, a := range append([]string{ha.VIP}, haAddresses(ha)...) {
+		if p, err := netip.ParseAddr(a); err == nil && !slices.Contains(addresses, p.String()) {
+			addresses = append(addresses, p.String())
+			quoted = append(quoted, regexp.QuoteMeta(p.String()))
+		}
+	}
+	if len(addresses) == 0 {
+		return nil, nil
+	}
+	of := fmt.Sprintf(`{job=%q,target_ip=~%q}`, infra.WatchGuardJob, strings.Join(quoted, "|"))
+	member := func(which string) string {
+		return fmt.Sprintf(`wg%[1]sMemberId%[2]s * on(target_ip) group_left() (wg%[1]sMemberRole%[2]s == bool %[3]d)`, which, of, infra.WatchGuardMaster)
+	}
+	series, err := x.Reader.QueryRange(ctx, member("First")+" or "+member("Second"), from, to, haStep(from, to))
+	if err != nil {
+		return nil, err
+	}
+	serials := map[string]bool{}
+	serial := func(s prom.RawSeries) string {
+		return cmp.Or(s.Labels["wgFirstMemberId"], s.Labels["wgSecondMemberId"])
+	}
+	first := map[float64]int{} // the address listened to
+	for _, s := range series {
+		serials[serial(s)] = true
+		at := slices.Index(addresses, s.Labels["target_ip"])
+		for _, p := range s.Samples {
+			if have, ok := first[p.T]; !ok || at < have {
+				first[p.T] = at
+			}
+		}
+	}
+	delete(serials, "")
+	name := map[string]string{}
+	for i, id := range slices.Sorted(maps.Keys(serials)) {
+		name[id] = "FireCluster " + strconv.Itoa(i+1)
+	}
+	for _, m := range ha.Members {
+		name[m.Serial] = m.Name
+	}
+	var roles []incident.Role
+	for _, s := range series {
+		at := slices.Index(addresses, s.Labels["target_ip"])
+		for _, p := range s.Samples {
+			if id := serial(s); id != "" && first[p.T] == at {
+				roles = append(roles, incident.Role{At: time.UnixMilli(int64(p.T * 1000)), Unit: name[id], Active: p.V == 1})
+			}
+		}
+	}
+	return roles, nil
+}
+
+func haAddresses(ha infra.HAResult) []string {
+	out := make([]string, 0, len(ha.Units))
+	for _, u := range ha.Units {
+		out = append(out, u.Address)
+	}
+	return out
 }
 
 // gaps finds when the monitor or Prometheus did not run: Prometheus reads the

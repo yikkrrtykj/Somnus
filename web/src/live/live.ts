@@ -52,6 +52,8 @@ interface Store {
   retries: number;
   closed: boolean;
   version: number; // bumps on every change (useSyncExternalStore snapshot)
+  heard: number; // when the stream last said something (Date.now)
+  watch?: ReturnType<typeof setInterval>;
 }
 
 const stores = new Map<string, Store>();
@@ -151,16 +153,45 @@ async function load(s: Store) {
 // How often a page without a stream reads the snapshot.
 const POLL_MS = 10_000;
 
+// A server that lost its power, a pulled cable or a laptop that slept leaves
+// a stream open that nothing will ever come through, and the browser does not
+// notice for minutes. System Health alone says something every ten seconds.
+// After SILENT_MS without a word the snapshot is read every WATCH_MS, and as
+// soon as that works the stream is opened anew.
+const SILENT_MS = 20_000;
+const WATCH_MS = 4_000;
+
+async function watch(s: Store) {
+  if (Date.now() - s.heard < SILENT_MS || s.phase === "denied" || s.es?.readyState === EventSource.CLOSED) return;
+  const ac = new AbortController();
+  const timeout = setTimeout(() => ac.abort(), WATCH_MS - 500);
+  try {
+    const snap = await api<LiveSnapshot>("GET", `/api/v2/workspaces/${encodeURIComponent(s.ws)}/live${query}`, undefined, ac.signal);
+    if (s.closed || Date.now() - s.heard < SILENT_MS) return;
+    setSnapshot(s, snap);
+    s.es?.close();
+    connect(s);
+    emit(s);
+  } catch {
+    // Not back yet, or refused: the next round, or the stream itself, tells.
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 function connect(s: Store) {
   if (s.closed || typeof EventSource === "undefined") return;
+  s.heard = Date.now();
   const es = new EventSource(`/api/v2/workspaces/${encodeURIComponent(s.ws)}/stream${query}`, { withCredentials: true });
   s.es = es;
   es.onopen = () => {
     s.retries = 0;
     s.connected = true;
+    s.heard = Date.now();
     emit(s);
   };
   const onSnapshot = (ev: MessageEvent<string>) => {
+    s.heard = Date.now();
     try {
       const d = JSON.parse(ev.data) as LiveSnapshot | { available: false };
       if ("domains" in d) setSnapshot(s, d);
@@ -172,6 +203,7 @@ function connect(s: Store) {
   };
   es.addEventListener("snapshot", onSnapshot as EventListener);
   es.addEventListener("domain", ((ev: MessageEvent<string>) => {
+    s.heard = Date.now();
     try {
       const d = JSON.parse(ev.data) as { domain: string; seq: number; state: DomainState };
       patchDomain(s, d.domain, d.seq, d.state);
@@ -209,10 +241,12 @@ function connect(s: Store) {
 function acquire(ws: string): Store {
   let s = stores.get(ws);
   if (!s) {
-    s = { ws, phase: "loading", connected: false, listeners: new Set(), refs: 0, retries: 0, closed: false, version: 0 };
+    s = { ws, phase: "loading", connected: false, listeners: new Set(), refs: 0, retries: 0, closed: false, version: 0, heard: Date.now() };
     stores.set(ws, s);
     void load(s);
     connect(s);
+    const store = s;
+    if (typeof EventSource !== "undefined") s.watch = setInterval(() => void watch(store), WATCH_MS);
   }
   s.refs++;
   return s;
@@ -224,6 +258,7 @@ function release(s: Store) {
   s.es?.close();
   s.abort?.abort();
   if (s.timer) clearTimeout(s.timer);
+  if (s.watch) clearInterval(s.watch);
   stores.delete(s.ws);
 }
 

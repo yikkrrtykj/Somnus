@@ -336,11 +336,13 @@ type GatewayResult struct {
 	// Lossy is the settled word on loss: a probe of the window was lost, and
 	// the dense pings have not been without loss since for long enough. Loss
 	// moves with every ping and says nothing about the state.
-	Lossy           bool    `json:"-"`
-	WindowSeconds   int     `json:"window_seconds"`
-	IntervalSeconds float64 `json:"interval_seconds"`
-	SampleAt        *string `json:"sample_at"`
-	Source          string  `json:"source"`
+	Lossy bool `json:"-"`
+	// LossMinute is the loss of the whole window, whatever Loss covers.
+	LossMinute      *float64 `json:"-"`
+	WindowSeconds   int      `json:"window_seconds"`
+	IntervalSeconds float64  `json:"interval_seconds"`
+	SampleAt        *string  `json:"sample_at"`
+	Source          string   `json:"source"`
 	// Newest are the valid probes of the last NewestSpan, up to SampleAt.
 	Newest []Probe `json:"-"`
 }
@@ -525,7 +527,7 @@ func ComputeGateways(ts []GatewayTarget, series []Series, fetchErr map[string]st
 		r.Coverage = math.Min(1, covered.Seconds()/span.Seconds())
 		if r.ValidSamples > 0 && r.Coverage >= MinCoverage {
 			l := float64(failed) / float64(r.ValidSamples)
-			r.Loss = &l
+			r.Loss, r.LossMinute = &l, &l
 		}
 		// A state keeps to the probes, so a single lost ping turns nothing
 		// yellow; it ends once the dense pings have lost none for a while.

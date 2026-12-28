@@ -20,16 +20,15 @@ const (
 // haStates is the V1 enumeration; any other value is unknown.
 var haStates = map[int]string{0: "none", 1: "init", 2: "hello", 3: "backup", 4: "master", 5: "vendor_unknown", 6: "aa_mode"}
 
-// HAQuery is the single bounded HA request.
+// HAQuery is the single bounded HA request, for a Hillstone and a WatchGuard
+// (watchguard.go) alike: the configuration does not say which one it is.
 func HAQuery(fw *Firewall) (Query, bool) {
-	if fw == nil || len(fw.Units) == 0 {
+	addrs := firewallAddresses(fw)
+	if len(addrs) == 0 {
 		return Query{}, false
 	}
-	var addrs []string
-	for _, u := range fw.Units {
-		addrs = append(addrs, u.Address)
-	}
-	sel, err := selector([]string{"sysHAStatus"}, HAJob, [][3]string{inSet("target_ip", addrs, false)}, (HAFreshSeconds+60)*time.Second)
+	sel, err := selector(append([]string{"sysHAStatus"}, watchguardClusterMetrics...), "",
+		[][3]string{inSet("job", []string{HAJob, WatchGuardJob}, false), inSet("target_ip", addrs, false)}, (HAFreshSeconds+60)*time.Second)
 	if err != nil {
 		return Query{}, false
 	}
@@ -47,10 +46,14 @@ type HAUnit struct {
 	Name    string `json:"name"`
 	Address string `json:"address"`
 	// Role from sysHAStatus: master, backup, init, hello, none,
-	// vendor_unknown, aa_mode, or unknown when not fresh / not valid.
-	Role       string  `json:"role"`
-	Code       *int    `json:"code"`
-	HAQuality  string  `json:"ha_quality"` // fresh, stale, missing, duplicate_series, invalid_value, source_error
+	// vendor_unknown, aa_mode, or unknown when not fresh / not valid; from a
+	// FireCluster: watchguardRoles.
+	Role string `json:"role"`
+	Code *int   `json:"code"`
+	// HAQuality: fresh, stale, missing, duplicate_series, invalid_value,
+	// source_error; unit_unknown: the roles are known, but not which member
+	// of the cluster this unit is.
+	HAQuality  string  `json:"ha_quality"`
 	HASampleAt *string `json:"ha_sample_at"`
 	// Reachability is the unit's ICMP result; it never decides the role.
 	Reachability Reachability `json:"reachability"`
@@ -67,6 +70,11 @@ type HAResult struct {
 	VIPReach     Reachability `json:"vip_reachability"`
 	Units        []HAUnit     `json:"units"`
 	CollectionOK bool         `json:"collection_ok"` // every unit fresh
+	// Vendor is watchguard when one answered, and Members then what its
+	// cluster says of each of the two; ClusterSampleAt is when.
+	Vendor          string     `json:"vendor,omitempty"`
+	Members         []HAMember `json:"members,omitempty"`
+	ClusterSampleAt *string    `json:"cluster_sample_at,omitempty"`
 	// Status: normal, standby_faulty, dual_active_suspected,
 	// no_active, mode_mismatch, single_unit, unknown.
 	Status string `json:"status"`
@@ -82,12 +90,37 @@ type HAResult struct {
 	// WANLines are the counted WAN lines measured on the VIP.
 	WANLines []string `json:"wan_lines"`
 	Error    string   `json:"error,omitempty"`
+	// For HABefore: serial numbers by unit address, and of the master.
+	serials map[string]string
+	master  string
 }
 
-// ComputeHA evaluates the cluster. reach maps an address to its ICMP
-// fact; previousActive is the active unit of the previous snapshot ("" if
-// none or not known).
-func ComputeHA(fw *Firewall, series []Series, fetchErr string, reach map[string]Reachability, previousActive string, now time.Time) HAResult {
+// HABefore is what earlier snapshots found out, empty at first.
+type HABefore struct {
+	// Active is the active unit.
+	Active string
+	// Serials are the serial numbers of a FireCluster by unit address, Master
+	// the one in charge.
+	Serials map[string]string
+	Master  string
+}
+
+// after is b with what the snapshot res says.
+func (b HABefore) after(res HAResult) HABefore {
+	if res.Active != "" {
+		b.Active = res.Active
+	}
+	if res.serials != nil {
+		b.Serials = res.serials
+	}
+	if res.master != "" {
+		b.Master = res.master
+	}
+	return b
+}
+
+// ComputeHA evaluates the cluster. reach maps an address to its ICMP fact.
+func ComputeHA(fw *Firewall, series []Series, fetchErr string, reach map[string]Reachability, before HABefore, now time.Time) HAResult {
 	res := HAResult{State: "ready", Source: "Hillstone sysHAStatus", Units: []HAUnit{}, Notes: []string{}, WANLines: []string{},
 		Status: "unknown", Redundancy: "unknown", Error: fetchErr}
 	if fw == nil {
@@ -133,8 +166,12 @@ func ComputeHA(fw *Firewall, series []Series, fetchErr string, reach map[string]
 		}
 		res.Units = append(res.Units, unit)
 	}
+	if fetchErr == "" && computeCluster(&res, fw, series, before, now) {
+		return res
+	}
 	res.CollectionOK = fresh == len(res.Units)
-	evaluate(&res, previousActive)
+	noteReach(&res, func(u HAUnit) bool { return u.HAQuality == "fresh" })
+	evaluate(&res, before.Active)
 	return res
 }
 
@@ -145,12 +182,9 @@ func reachOf(reach map[string]Reachability, addr string) Reachability {
 	return Reachability{State: "unknown"}
 }
 
-func evaluate(res *HAResult, previousActive string) {
-	roles := map[string][]string{}
-	for _, u := range res.Units {
-		roles[u.Role] = append(roles[u.Role], u.Name)
-	}
-	masters, backups := roles["master"], roles["backup"]
+// noteReach adds what ICMP says besides the roles. answers reports whether a
+// unit itself answers SNMP.
+func noteReach(res *HAResult, answers func(HAUnit) bool) {
 	if res.VIPReach.State == "down" {
 		// The VIP (the business path through the cluster) does not answer:
 		// a separate fact that roles never mask (B2-R04).
@@ -166,12 +200,20 @@ func evaluate(res *HAResult, previousActive string) {
 		}
 	}
 	for _, u := range res.Units {
-		if u.Reachability.State == "down" && u.HAQuality == "fresh" {
+		if u.Reachability.State == "down" && answers(u) {
 			// The unit answers SNMP HA but not ICMP: ICMP is filtered or
 			// its management path failed; the role stands as reported.
 			res.Notes = append(res.Notes, "unit_icmp_down_ha_fresh:"+u.Name)
 		}
 	}
+}
+
+func evaluate(res *HAResult, previousActive string) {
+	roles := map[string][]string{}
+	for _, u := range res.Units {
+		roles[u.Role] = append(roles[u.Role], u.Name)
+	}
+	masters, backups := roles["master"], roles["backup"]
 	if res.Mode == "none" {
 		// Without a unit there is no role to read: the VIP is the firewall.
 		res.Status, res.Redundancy = "single_unit", "not_applicable"

@@ -60,8 +60,9 @@ main() {
 
   if [ "$purge_data" = "1" ]; then
     real_host="$(hostname)"
-    [ -n "$confirm_host" ] && [ "$confirm_host" = "$real_host" ] || \
+    if [ -z "$confirm_host" ] || [ "$confirm_host" != "$real_host" ]; then
       die "--purge-data requires --confirm-host ${real_host}"
+    fi
     [ -n "$backup_dir" ] || die "--purge-data requires --backup DIR (a verified backup kept outside ${DATA_DIR})"
     [ -d "$backup_dir" ] || die "backup directory not found: ${backup_dir}"
     backup_real="$(readlink -f "$backup_dir")"

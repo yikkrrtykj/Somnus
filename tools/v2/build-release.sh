@@ -162,6 +162,8 @@ bundle_components() {
   install -m 0644 \
     "${work}/snmp_exporter-${SNMP_EXPORTER_VERSION}.linux-${arch}/snmp.yml" \
     "${pkg}/deploy/standalone/snmp-upstream.yml"
+  # Their debug information is as large as the programs themselves.
+  (cd "$ROOT" && go run ./tools/v2/elfstrip "${pkg}/bin/prometheus" "${pkg}/bin/promtool" "${pkg}/bin/snmp_exporter")
   rm -rf -- "$work"
   "${ROOT}/tools/v2/build-iperf3.sh" --arch "$arch" --out "${pkg}/bin/iperf3" --cache "$COMPONENTS_CACHE"
   "${ROOT}/tools/v2/build-probe.sh" --arch "$arch" --out "${pkg}/bin" --version "$VERSION" --cache "$COMPONENTS_CACHE"

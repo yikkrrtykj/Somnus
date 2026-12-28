@@ -27,6 +27,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/incident"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/iperf"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/live"
@@ -119,6 +120,8 @@ type App struct {
 	eventWANCache   versionCache
 	stageCache      versionCache
 	health          healthState
+	clock           clockGuard
+	epochs          *snmp.EpochTracker
 	healthWake      chan struct{}
 	purge           chan struct{} // a Workspace was deleted (runPurge)
 	collectionSched *sched.Scheduler
@@ -403,10 +406,16 @@ func (a *App) Serve(ctx context.Context, ready func(addr string)) error {
 	if err := a.Snapshots.RefreshAll(ctx); err != nil {
 		a.Logger.Warn("initial snapshot refresh failed", "error", err.Error())
 	}
+	ctx, stopServing := context.WithCancel(ctx)
+	defer stopServing()
 	background, stopBackground := context.WithCancel(ctx)
 	a.Workspaces.OnLifecycle(func(_ context.Context, lc workspace.Lifecycle) { a.withdrawLifecycle(background, lc) })
 	var workers sync.WaitGroup
-	workers.Add(5)
+	workers.Add(6)
+	go func() {
+		defer workers.Done()
+		a.watchClock(background, stopServing)
+	}()
 	go func() {
 		defer workers.Done()
 		a.runPurge(background)
@@ -514,6 +523,7 @@ func (a *App) Serve(ctx context.Context, ready func(addr string)) error {
 		if err := a.Auth.FlushAudit(flush); err != nil {
 			a.Logger.Warn("final audit flush failed", "error", err.Error())
 		}
+		a.correctClock(flush)
 		if run := a.Store.FinalCheckpoint(flush); run.Error != "" || run.Busy {
 			a.Logger.Warn("final WAL checkpoint incomplete", "busy", run.Busy, "error", run.Error)
 		}
@@ -562,8 +572,14 @@ func (a *App) Serve(ctx context.Context, ready func(addr string)) error {
 	if err := <-errs; err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	if a.clock.back > 0 {
+		return errClockSetBack
+	}
 	return nil
 }
+
+// errClockSetBack makes systemd start the service again (Restart=on-failure).
+var errClockSetBack = errors.New("the clock was set back: the stored times were corrected, start again")
 
 // maintain runs bounded housekeeping: audit summaries every minute, audit and
 // observation retention every hour.

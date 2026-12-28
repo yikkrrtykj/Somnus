@@ -42,15 +42,17 @@ const HIGHEST = 480;
 // How high the curves and the list rows are, and how many of these fit below
 // the traffic, when the lists need so many. The traffic gets its share, the
 // list rows grow with what is left, and only what they cannot use goes back
-// to the curves.
-export function wallRoom(rows: number, curves: number, need: number, console = false): { chart: number; room: number; row: number } {
+// to the curves. The console is given the height of its window: on a laptop
+// the curves get lower, so that the lists begin on the first page.
+export function wallRoom(rows: number, curves: number, need: number, console = false, height = 1080): { chart: number; room: number; row: number } {
+  const tall = Math.min(1440, Math.max(640, height));
   const least = curves < rows ? 90 : curves === 1 ? 190 : curves === 2 ? 112 : curves === 3 ? 64 : 50;
   const fixed = rows * CELL + Math.max(0, rows - 1) * GAP;
-  const left = ROOM - (console ? TOP_BAR : 0) - fixed - HEAD;
+  const left = ROOM + tall - 1080 - (console ? TOP_BAR : 0) - fixed - HEAD;
   const lines = Math.max(1, need - 1);
-  const share = curves ? Math.max(least, ((SHARE[rows] ?? 0.55 * 1080) - fixed) / curves) : 0;
+  const share = curves ? Math.max(least, ((SHARE[rows] ?? 0.55 * 1080) * (tall / 1080) - fixed) / curves) : 0;
   const row = Math.min(LOOSE_ROW, Math.max(LIST_ROW, Math.floor((left - curves * share) / lines)));
-  const chart = curves ? Math.min(HIGHEST, Math.max(least, Math.floor((left - lines * row) / curves))) : 0;
+  const chart = curves ? Math.min(Math.floor((HIGHEST * Math.max(1080, tall)) / 1080), Math.max(least, Math.floor((left - lines * row) / curves))) : 0;
   return { chart, row, room: Math.max(8, 1 + Math.floor((left - curves * chart) / row)) };
 }
 

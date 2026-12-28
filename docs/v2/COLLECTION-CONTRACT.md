@@ -16,6 +16,7 @@
 | --- | --- | --- |
 | Cisco Catalyst（含相关 2960X/3850/C1000 夹具） | Supported：标准身份、端口与已有逐型 Inspector；两段 ifName 与聚合证据按测试处理 | 不同 IOS/IOS XE Syslog/Trap 格式、同步精度与型号负载预算 Unknown |
 | Hillstone HA | Supported：VIP 出口、成员可达/健康、指定 Tunnel/SVI 证据见 #104 | 具体固件 Trap/故障切换完整实证 Unknown |
+| WatchGuard Firebox（Fireware） | 按公开 MIB 实现，只用模拟设备测过：CPU、内存、FireCluster 角色、接口 | 真机全部待验；不同型号和 Fireware 版本的差别 Unknown |
 | UniFi | Supported：控制器读数与 AP ICMP 分开 | 控制器实际能力及未来专项负载按场地验证 |
 | Huawei/H3C 等 | 测试覆盖部分厂商交换机识别分类 | 生产专项 MIB、被动事件、拓扑覆盖 Unknown |
 
@@ -86,7 +87,7 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 
 **交换机负载**：每个 SNMP 请求都由交换机 CPU 处理，发给交换机自身的 Ping 也是，所以不变的内容不重复读。以下记忆按管理地址保存在内存里，身份、启动时间或接口数一变就全部作废：
 - ENTITY 表（含别名映射）：每轮只用一次 GET 核对 `entLastChangeTime` 和机箱序列号，有变化或满 1 h 才整表重读；没读全的不记。传感器表只读类型一列找出光功率传感器，随 ENTITY 一起重读；光功率读数仍每轮读。这两类表每个请求最多 10 行。
-- 设备型号（新设备上线卡片用，取值同 V1）：依次取 ENTITY 机箱型号（堆叠里不同型号用“ / ”连）、最顶层部件型号、`sysDescr`（山石、华为、H3C、思科 SMB）、`sysObjectID`（CISCO-PRODUCTS-MIB）。清单采集已读到 ENTITY 的不另外请求；没有的（防火墙不读 ENTITY、没有 `entLastChangeTime`、刚开机表还没起来）在提交之后单独读类型、型号、上级三列，每次开机只问一轮，最多 6 s，不推迟卡片。读不到留空，不补发。
+- 设备型号（新设备上线卡片用，取值同 V1）：依次取 ENTITY 机箱型号（堆叠里不同型号用“ / ”连）、最顶层部件型号、`sysDescr`（山石、WatchGuard、华为、H3C、思科 SMB）、`sysObjectID`（CISCO-PRODUCTS-MIB）。清单采集已读到 ENTITY 的不另外请求；没有的（防火墙不读 ENTITY、没有 `entLastChangeTime`、刚开机表还没起来）在提交之后单独读类型、型号、上级三列，每次开机只问一轮，最多 6 s，不推迟卡片。读不到留空，不补发。
 - 温度、风扇、电源（CISCO-ENVMON-MIB）和 PoE（POWER-ETHERNET-MIB，每口功率用 CISCO-POWER-ETHERNET-EXT-MIB）每 10 min 读一次，排在清单采集最后；有哪些部件、名称和告警温度 1 h 重读一次。48 口 PoE 交换机每次约 7 个请求，重读清单那次约 24 个。第一次读到的交换机不读，读不到就不显示。不读传感器大表（CISCO-ENTITY-SENSOR-MIB）里的温度。
 - 桥端口表 5 min 读一次；转发表里出现表中没有的端口时立即重读。只有 BRIDGE-MIB（没有 Q-BRIDGE）或只有 ipNetToMedia（没有 ipNetToPhysical）的设备，1 h 内不再问那张空表。
 - 思科 IOS 每个 VLAN 一份 BRIDGE-MIB，普通团体字只给 VLAN 1（有的型号全空）。交换机有座位端口、又没有在座位端口上读到 MAC 时，用“团体字@VLAN”读转发表和桥端口表（V1 相同做法）。只读座位端口所在的 VLAN（`vmVlan`，5 min 问一次）；交换机不答，或在那里没读到 MAC 时，读用途为“选手”的业务 VLAN。对应不上接口的桥端口跳过；从没应答过的 VLAN 当作交换机没有，5 min 再问一次；应答过又不应答的按没读到处理，不当成没人。普通转发表为空的，5 min 内不再读。每次多 2 个请求，其他厂商、没有座位的交换机、Q-BRIDGE 已读到座位的都不按 VLAN 读。
@@ -131,7 +132,7 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 - 监控段的 `loss_pct` / `rtt_ms` 同时用作 `icmp` 门槛；`icmp` 自己写了的以它为准。
 - 已经写出的条目优先，键仍是 `<job>|<address>`：同一设备不会 Ping 两次。
 - `kind=peer` 是隧道对端（Remote OB 页面填的“对端 IP”），自动进入 Ping 目标，不算关键网关。早先导入的 `kind=remote` 仍由自定义 Ping 测量，不自动补。只写在 Ping 目标里的服务器（`infra-srv-ping`）同样进入 `gateways`。打印机、外网 DNS 等在 Ping 页添加。
-- 只有一个地址的防火墙：`ha_mode` 为 `none`，填 VIP，不用填成员。
+- 只有一个地址的防火墙：`ha_mode` 为 `none`，填 VIP，不用填成员；CPU、内存从这个地址读。
 - 外网线路的配置改动按每台防火墙最近一次完整读取的接口、地址和默认路由立即重算，不等下一次读取，也不为此多读防火墙；监控重启后等第一次读取。`isp.hidden_interfaces` 是在配置页删掉、不再自动列出的外网口，只影响配置页，不影响自动发现。2.1 及更早版本不认这个字段。
 - 和它互不相干的其他防火墙，每台是 `infra.gateways` 里一条 `kind` 为 `firewall_vip` 的记录（页面“其他防火墙”，只填名称和地址），同时进入采集目标（`ifmib`、`wan`）和 `discovery_targets`：照样 Ping、告警、找外网线路。主备判断只看 `infra.firewall` 那一对。
 - 自动补的防火墙和 ISP 网关，从来没有回过 Ping 的不算不通：状态为 `unknown`，原因 `never_answered`，不计入健康汇总，不告警，页面写“不回 Ping”。回过一次后再断，照常不通和告警；回过的记在数据目录的 `ping_answered.json`，重启和重新应用后仍有效（`internal/infra/answered.go`）。配置里写出的条目不受影响。
@@ -182,6 +183,7 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
   - 配了两台成员时，每台按自己的地址单独读接口和序列号（5 分钟一次）、端口计数（30 s 一次），是各自的设备，有各自的设备页；不用另外填。共用地址仍是单独一台，外网线路、线路流量和告警只按它算。
   - 两台报的主机名相同，页面用配置里的名称。序列号只从成员自己的地址读，共用地址换主备后不会和成员混。
   - 成员上线不发新设备卡片，CPU、内存不发告警；掉线仍按原来的成员 Ping 告警。
+  - WatchGuard 备机的管理地址可能不应答 SNMP，这时备机的 CPU、内存和接口没有数据，主备状态仍从主机读到。
 - HA：
   - VIP 不可达为 Down，不被单元状态掩盖。
   - standby 未知不算冗余。
@@ -208,10 +210,11 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 | --- | --- | --- | --- | --- | --- |
 | WAN（B2-1/B2-2） | `firewall-snmp` / `instance` + `ifIndex`；`infra-fw-snmp` / `target_ip`（`sysUpTime`） | `ifHCInOctets` = 下行，`ifHCOutOctets` = 上行；`ifCounterDiscontinuityTime`、`up`、`sysUpTime` 作连续性证据 | bit/s（×8） | 1 m 窗口（与 V1 `rate(...[1m])*8` 的取样区间相同，但不外推、按归属与连续性断开）；当前值 60 s 或 3 次抓取后过期 | 线路身份冻结为 metric_target + metric_ifindex，归属来自 B0；VIP / 单元视图需要证据才去重，仅 logical 计入总和；容量按方向，任一方向缺失即总利用率不显示，绝不默认 1 Gbps；不与 Tunnel / SVI 相加 |
 | HA（B2-3） | `infra-fw-ha-snmp` / `target_ip` | `sysHAStatus`（4 master、3 backup…） | 枚举 | 180 s | 角色只来自 sysHAStatus 与当前有效设备绑定；成员还没读到、没有设备身份时，只要该地址没有别的 Workspace 持有或登记，就按配置的成员地址采信；VIP 不可达单独判 Down（`vip_unreachable`）；normal / standby_faulty / dual_active_suspected / no_active / mode_mismatch / single_unit / unknown |
+| HA，WatchGuard FireCluster | `infra-fw-watchguard-snmp` / `target_ip`（VIP 和成员） | `wgFirstMemberRole`、`wgSecondMemberRole`（3 master、2 backup） | 枚举 | 180 s | 任一地址的应答都带两台成员的角色，取最新一次。MIB 只给序列号，不给管理地址；对应关系按运行时间推断：VIP 由主机应答，成员中运行时间与 VIP 相差 1 s 以内、另一台相差 5 s 以上时确定，确定后记住。推断不出时照样判断主备是否正常，成员写 FireCluster 1、2，不猜是哪台。两次读数不在同一秒，只有两台在对方之后仍各自为主才算 `dual_active_suspected`。序列号不进页面和接口 |
 | Remote OB（B2-4） | `firewall-snmp` / `instance`；`infra-fw-snmp` / `target_ip`（`sysUpTime`） | 隧道接口 In/Out、`ifOperStatus`、`ifCounterDiscontinuityTime`、`up`、`sysUpTime` | bit/s | 步进模式，回看 35 s；40 s 过期 | 接口按名称经 B0 `port_names` 绑定；完整当前段与 `sysUpTime` 连续性核验与 WAN 对齐；接口、运行状态、流量、SA、出口 ISP 五项事实分开；SA 固定 `unverified`，出口 ISP `unknown` |
 | 业务 VLAN SVI（B2-5） | `infra-switch-ifmib` / `target_ip`；`infra-switch-snmp` / `target_ip`（`sysUpTime`） | SVI In/Out 等及 `sysUpTime` | bit/s | 95 s 过期 | 只取 SVI 本身，不求 trunk 和；ifIndex 改变时样本按各自时刻的绑定合并；当前值与 `InterfaceStatus` 限当前有效段；名称多义为 `binding_ambiguous`，物理替换未迁移为 `port_replaced` |
 | 网关 ICMP（B2-6） | ICMP job / `target_ip` | `probe_success`、`probe_icmp_duration_seconds{phase="rtt"}`、`up` | 比率、ms | 60 s 窗口（AP 300 s）；新鲜度 max(10 s, 3 × 间隔) | 可达性与质量分开（见上）；超出 scope 的目标不查询 |
-| 资源（B2-6） | `infra-switch-resources`、`infra-switch-ifmib`、`infra-*-snmp` | Cisco `cpmCPUTotal5minRev`（取最大）、处理器内存池、`sysUpTime`÷100、错误/丢弃端口数 | %、字节、s、个 | 360 s / 1800 s / 5 m | 只用当前有效归属段样本；填了或扫到的交换机都自动采，不用另列；能回答 SNMP 但没有这些 Cisco 指标的型号为 Unsupported（页面写“这个型号读不到”），不当成故障也不当成正常；堆叠为 `stack_capability_unproven`。主备防火墙的两台各读各的：`infra-fw-ha-snmp` 的 `sysCPU`、`sysCurMemory`÷`sysTotalMemory`（山石），只显示，不发告警 |
+| 资源（B2-6） | `infra-switch-resources`、`infra-switch-ifmib`、`infra-*-snmp` | Cisco `cpmCPUTotal5minRev`（取最大）、处理器内存池、`sysUpTime`÷100、错误/丢弃端口数 | %、字节、s、个 | 360 s / 1800 s / 5 m | 只用当前有效归属段样本；填了或扫到的交换机都自动采，不用另列；能回答 SNMP 但没有这些 Cisco 指标的型号为 Unsupported（页面写“这个型号读不到”），不当成故障也不当成正常；堆叠为 `stack_capability_unproven`。防火墙单台或主备两台各读各的，品牌按哪一种指标有应答判断：山石为 `infra-fw-ha-snmp` 的 `sysCPU`、`sysCurMemory`÷`sysTotalMemory`；WatchGuard 为 `infra-fw-watchguard-snmp` 的 `wgSystemCpuUtil1`÷100、1－可用÷`memTotalReal`，可用取 `memSysAvail`，没有时取 `memAvailReal`＋`memBuffer`＋`memCached`，三项不全为 Unsupported，不用空闲内存代替。Unsupported 只在该地址最近两次应答了 `watchguard` 而没有这些指标时写，只读到运行时间不算；只显示，不发告警 |
 | 无线（B2-7） | UniFi 控制器接口（AP 每 5 s，WiFi 设备约每 10 s）；AP ICMP `infra-ap-ping` | 控制器视角与 AP ICMP 分开 | — | 控制器信息 90 s | 只用假控制器测过，真机待验；规则见上 |
 
 **WAN 清单（B2-1，迁移 0011）**：
@@ -320,6 +323,7 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 | 组 | 指标 | 无数据时 |
 | --- | --- | --- |
 | 域 | 每域 `source_lag_ms`、`compute_ms`、`publication_age_ms`、`expired`、`available`；`component_states`：`ok` / `stale` / `degraded` / `unknown`（`not_yet_published`）/ `disabled` | `unknown` / null，不写 0 |
+| 监控自身 | `component_states` 的 `disk`（数据盘剩余空间）、`sampling`（最近一次 Ping 数据，探测程序或 Prometheus 停止）、`clock`（服务器时间早于已有记录）；持续异常时另发告警（类别 `wan_data`） | 只影响本组件，不改其他域的值 |
 | HTTP | 每路由请求数、错误、最大时延与 P50 / P95 / P99（固定桶直方图，取桶上界并以观测最大值封顶；流式路由不计） | 无请求时 null |
 | 进程 | heap、heap_sys、GC 次数、goroutines、RSS（`/proc/self/status`）、用户 / 系统 CPU 秒、CPU%（两次采样之差） | 不可读项列入 `unavailable`；首次采样 CPU% 为 null |
 | SQLite | 文件大小、WAL 字节 / 峰值 / 级别与风险说明、最近检查点与截断、提交 / 失败写入计数 | WAL 超阈值时 `sqlite=degraded` |

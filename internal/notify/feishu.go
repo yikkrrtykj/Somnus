@@ -225,7 +225,7 @@ var cardText = map[string]map[string]string{
 		"sec":        "%d 秒", "min": "%d 分 %d 秒", "hour": "%d 小时 %d 分",
 		"category": "类别", "subject": "对象",
 		CategoryInfra: "基础设施", CategoryAPICMP: "AP ICMP", CategoryAPController: "AP 控制器",
-		CategoryISPBandwidth: "ISP 带宽", CategoryWANData: "外网流量数据", CategoryResource: "设备资源", CategoryNetwork: "网络事件", CategoryPortTraffic: "接口流量",
+		CategoryISPBandwidth: "ISP 带宽和质量", CategoryWANData: "监控和流量数据", CategoryResource: "设备资源", CategoryNetwork: "网络事件", CategoryPortTraffic: "接口流量",
 		"firing": "【告警】", "resolved": "【恢复】",
 		"burst_firing": "🔴 %d 个目标同时离线", "burst_resolved": "🟢 %d 个目标恢复", "burst_sep": "、", "burst_more": " 等",
 		"burst_note": "💡 多台同时断开，建议先检查它们共同的上级交换机、供电和主干线路。",
@@ -245,7 +245,7 @@ var cardText = map[string]map[string]string{
 		"sec":        "%ds", "min": "%dm %ds", "hour": "%dh %dm",
 		"category": "Category", "subject": "Subject",
 		CategoryInfra: "Infrastructure", CategoryAPICMP: "AP ICMP", CategoryAPController: "AP controller",
-		CategoryISPBandwidth: "ISP bandwidth", CategoryWANData: "WAN traffic data", CategoryResource: "Device resources", CategoryNetwork: "Network events", CategoryPortTraffic: "Port traffic",
+		CategoryISPBandwidth: "ISP bandwidth and quality", CategoryWANData: "Monitor and traffic data", CategoryResource: "Device resources", CategoryNetwork: "Network events", CategoryPortTraffic: "Port traffic",
 		"firing": "[ALERT] ", "resolved": "[RECOVERED] ",
 		"burst_firing": "🔴 %d targets offline together", "burst_resolved": "🟢 %d targets back", "burst_sep": ", ", "burst_more": " and more",
 		"burst_note": "💡 Several failed together: check their common upstream switch, power and trunk first.",
@@ -358,7 +358,11 @@ func Card(m Message) map[string]any {
 		default:
 			template = "red"
 		}
+		siteTitle, siteTemplate, siteLines, isSite := siteCard(m, lang, c, t)
 		switch {
+		case isSite:
+			title, template = prefix+siteTitle, siteTemplate
+			lines = append(lines, siteLines...)
 		case isNet:
 			if firing {
 				template = "orange"
