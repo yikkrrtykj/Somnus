@@ -1,52 +1,36 @@
 name: RC.3 Visual Baseline (RC.4 review book)
 
-# Issue #191: full visual baseline of the real V2 product (Go binary +
-# SQLite + embedded React build) against a deterministic scenario
-# Prometheus and a simulated Cisco IOS switch (Telnet/SSH). Research
-# evidence only: it changes no product code, asserts nothing about the
-# product and is not part of the V2/Phase 0 CI gates. It takes close to
-# an hour, so it runs only when started by hand. The offline review
-# book and every screenshot are uploaded as one artifact kept 30 days.
-
+# Temporary branch: the whole browser suite in one run on a slowed machine.
 on:
   workflow_dispatch:
     inputs:
-      quick:
-        description: "Quick run (1080p Chinese only)"
-        required: false
-        type: boolean
-        default: false
       only:
-        description: "Only the tests whose name holds this (e.g. open view): minutes instead of an hour"
+        description: "Extra Playwright arguments"
         required: false
         type: string
         default: ""
-      before_ref:
-        description: "Optional earlier ref (e.g. main): capture it first and add before/after pairs to the review book"
+      quotas:
+        description: "CPU quotas"
         required: false
         type: string
-        default: ""
+        default: '["30%", "20%"]'
 
 permissions:
   contents: read
 
-concurrency:
-  group: visual-baseline-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  baseline:
-    name: Full visual baseline and offline review book
+  slow:
+    name: Whole suite, CPU ${{ matrix.quota }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    env:
-      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-      VB_OUT: /tmp/visual-baseline-out
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        quota: ${{ fromJSON(inputs.quotas) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: '1.26.x'
@@ -56,58 +40,15 @@ jobs:
           node-version: "20"
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: Frontend build embedded in the binary
+      - run: npm ci --no-audit --no-fund && npx vite build && npx playwright install --with-deps chromium
         working-directory: web
-        run: npm ci --no-audit --no-fund && npx vite build
-      - name: Browser
+      - run: go build -o /tmp/warm ./cmd/monitor
+      - name: Whole suite
         working-directory: web
-        run: npx playwright install --with-deps chromium
-      - name: Earlier ref for before/after pairs (dispatch only)
-        if: inputs.before_ref != ''
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-          ref: ${{ inputs.before_ref }}
-          path: before-src
-      - name: Before screenshots (same scenarios, earlier ref)
-        if: inputs.before_ref != ''
-        working-directory: before-src/web
         env:
-          VB_QUICK: ${{ inputs.quick && '1' || '' }}
+          ONLY: ${{ inputs.only }}
+          QUOTA: ${{ matrix.quota }}
         run: |
-          npm ci --no-audit --no-fund && npx vite build
-          VB_OUT=/tmp/visual-baseline-before npx playwright test -c visual-baseline/playwright.config.ts --trace off || echo "::warning::before run had failures; pairs cover the captures it made"
-          mkdir -p "$VB_OUT/before"
-          cp -r /tmp/visual-baseline-before/shots/. "$VB_OUT/before/"
-      - name: Before metrics (this ref's measurement, earlier binary)
-        if: inputs.before_ref != ''
-        working-directory: web
-        env:
-          VB_LABEL: ${{ inputs.before_ref }}
-        run: |
-          (cd ../before-src && go build -o /tmp/before-monitor ./cmd/monitor)
-          VB_MONITOR_BIN=/tmp/before-monitor npx playwright test -c visual-baseline/playwright.config.ts --trace off -g "R04 metrics" || echo "::warning::before metrics failed"
-      - name: Screenshots (real binary, scenario Prometheus, simulated Cisco switch)
-        working-directory: web
-        env:
-          VB_QUICK: ${{ inputs.quick && '1' || '' }}
-          VB_ONLY: ${{ inputs.only }}
-        run: npx playwright test -c visual-baseline/playwright.config.ts --trace off ${VB_ONLY:+-g "$VB_ONLY"}
-      - name: Offline review book, coverage matrix and NOT VERIFIED list
-        if: always() && inputs.only == ''
-        env:
-          VB_BEFORE: ${{ inputs.before_ref != '' && '/tmp/visual-baseline-before' || '' }}
-        # The comparison baseline is the ref the before shots were taken from
-        # (resolved to its commit); without one it is the RC.3 main 60547d8.
-        run: |
-          BASE=60547d8
-          if [ -d before-src/.git ]; then BASE=$(git -C before-src rev-parse --short=7 HEAD); fi
-          node tools/v2/visual-baseline/build-report.mjs "$VB_OUT" "$BASE" "${HEAD_SHA::12}"
-      - name: Upload the review book
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: rc3-visual-baseline-${{ env.HEAD_SHA }}
-          retention-days: 90
-          if-no-files-found: error
-          path: ${{ env.VB_OUT }}
+          printf '#!/bin/bash\ncd %q\nexport PATH=%q HOME=%q CI=1 E2E_SCREENSHOTS=/tmp/shots GOFLAGS=-mod=readonly\nexec npx playwright test --trace off %s\n' "$PWD" "$PATH" "$HOME" "$ONLY" > /tmp/go.sh
+          chmod +x /tmp/go.sh; cat /tmp/go.sh; nproc
+          sudo systemd-run --scope --quiet -p CPUQuota="$QUOTA" -p CPUQuotaPeriodSec=20ms --uid="$(id -u)" --gid="$(id -g)" /tmp/go.sh
