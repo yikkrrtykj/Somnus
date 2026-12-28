@@ -323,6 +323,7 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 | 组 | 指标 | 无数据时 |
 | --- | --- | --- |
 | 域 | 每域 `source_lag_ms`、`compute_ms`、`publication_age_ms`、`expired`、`available`；`component_states`：`ok` / `stale` / `degraded` / `unknown`（`not_yet_published`）/ `disabled` | `unknown` / null，不写 0 |
+| 监控自身 | `component_states` 的 `disk`（数据盘剩余空间）、`sampling`（最近一次 Ping 数据，探测程序或 Prometheus 停止）、`clock`（服务器时间早于已有记录）；持续异常时另发告警（类别 `wan_data`） | 只影响本组件，不改其他域的值 |
 | HTTP | 每路由请求数、错误、最大时延与 P50 / P95 / P99（固定桶直方图，取桶上界并以观测最大值封顶；流式路由不计） | 无请求时 null |
 | 进程 | heap、heap_sys、GC 次数、goroutines、RSS（`/proc/self/status`）、用户 / 系统 CPU 秒、CPU%（两次采样之差） | 不可读项列入 `unavailable`；首次采样 CPU% 为 null |
 | SQLite | 文件大小、WAL 字节 / 峰值 / 级别与风险说明、最近检查点与截断、提交 / 失败写入计数 | WAL 超阈值时 `sqlite=degraded` |

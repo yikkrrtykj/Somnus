@@ -184,6 +184,7 @@ sudo ./deploy/upgrade.sh
 3. 升级不改网页监听地址。要一起改：`sudo ./deploy/upgrade.sh --listen 0.0.0.0:8088`。升级失败或回滚时恢复成原来的地址。
 4. 从 2.2.8 及以前升级时，`monitor-v2-blackbox` 服务停用并移除，由 `monitor-v2-probe` 接替，地址和历史曲线不变；回滚到这些版本时换回 Blackbox。
 5. 从 2.2.9 及以前升级时，增加 `monitor-v2-snmp` 服务（somnus-snmp），采集仍由 SNMP Exporter 做，切换由管理员在页面上决定；回滚到这些版本时自动回到 SNMP Exporter，不用先切回。
+6. 新版本运行正常后清理旧文件：`/opt/monitor-v2/releases` 只留当前版和上一版，升级前备份留最近 3 份，`/opt/somnus-packages` 里旧安装包删除；手动做的备份和其他文件不动。退回更早的版本需重新下载对应安装包。
 
 分级回滚：
 
@@ -198,6 +199,12 @@ sudo /opt/monitor-v2/current/deploy/rollback.sh --level data --backup <备份目
 - `--level program` 在**停服前**先对现有库执行只读 `schema-check`，若当前 schema 高于目标版本则当场拒绝而不中断在服进程。
 - `--level data` 在**停服前**完成 `backup-verify`、向同文件系统兄弟临时目录隔离 `backup-restore` 以及 `schema-check`；全部通过后才停服，并将现用 `monitor.db*` 完整移入 `/var/lib/monitor-v2/pre-rollback-<时间>/`（绝不删除）后再切换。
 - 从备份恢复的数据先不往飞书发：旧数据里可能勾着发送。到飞书页点“开始发送”后才恢复，重启不影响。
+
+### 磁盘和服务器时间
+
+- 磁盘剩余不足一成（最少 1 GiB，最多 5 GiB）时，系统健康页标黄，飞书发告警。Prometheus 历史数据保留 30 天，最多占 10 GB，超过时先删最早的。
+- 服务器时间往回调超过 20 秒时，监控自动重启 Prometheus；往回调超过 2 分钟时，监控程序自己也重启一次，并把已存的时间一起校正，约半分钟恢复。调整前那段时间的曲线可能有错位。
+- 时间偏快超过 26 小时不自动校正，系统健康页写明原因。
 
 ## 9. 卸载
 

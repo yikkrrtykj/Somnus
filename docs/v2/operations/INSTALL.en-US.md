@@ -175,6 +175,7 @@ sudo ./deploy/upgrade.sh
 3. The console address is not changed. To change it in the same step: `sudo ./deploy/upgrade.sh --listen 0.0.0.0:8088`. A failed upgrade or a rollback returns to the old address.
 4. From 2.2.8 or earlier, `monitor-v2-blackbox` is stopped and removed and `monitor-v2-probe` takes its place, at the same address and with the same history; a rollback to those releases brings Blackbox back.
 5. From 2.2.9 or earlier, the service `monitor-v2-snmp` (somnus-snmp) is added. SNMP Exporter goes on reading until an administrator switches; a rollback to those releases returns to SNMP Exporter by itself.
+6. Once the new version works, old files go: `/opt/monitor-v2/releases` keeps the running and the previous version, the backups made by upgrades keep the last 3, and old packages in `/opt/somnus-packages` are removed. Backups made by hand and anything else stay. To go back further, download that version again.
 
 Tiered rollback:
 
@@ -186,6 +187,12 @@ sudo /opt/monitor-v2/current/deploy/rollback.sh --level data --backup <backup di
 - `--level program` runs read-only `schema-check` with the target binary **before stopping services** and refuses if active schema exceeds target binary support.
 - `--level data` verifies the backup, stages an isolated restore in a sibling temp directory outside `DATA_DIR` on the same filesystem, and runs read-only `schema-check` on the staged copy **before stopping services**. After stopping, it preserves existing `monitor.db*` files inside `/var/lib/monitor-v2/pre-rollback-<timestamp>/` (never deleting them) before promoting the restored DB.
 - Data restored from a backup sends nothing to Feishu at first: it may carry a ticked switch. It sends again after "Start sending" on the Feishu page, also over restarts.
+
+### Disk and clock
+
+- With less than a tenth of the disk free (at least 1, at most 5 GiB) System Health turns yellow and Feishu gets an alert. Prometheus keeps 30 days and at most 10 GB; past that the oldest data goes first.
+- When the clock is set back by more than 20 seconds, Prometheus is restarted; by more than 2 minutes, the monitor restarts once as well and corrects the times it has stored. It takes about half a minute. The curves of the time just before may be out of place.
+- A clock that ran more than 26 hours fast is not corrected; System Health says so.
 
 ## 9. Uninstall
 
