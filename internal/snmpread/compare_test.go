@@ -172,11 +172,22 @@ func TestComparison(t *testing.T) {
 	if r.Progress != 100 {
 		t.Errorf("progress %d", r.Progress)
 	}
+	if n := len(c.Targets()); n != len(targets) {
+		t.Errorf("%d targets", n)
+	}
 	// The others go: the rest agrees.
 	c.Follow([]Target{target(1, "ports"), target(1, "uptime"), target(2, "ports")})
 	if r := c.Report(); r.Verdict != Same || len(r.Devices) != 2 {
 		t.Errorf("%+v", r)
 	}
+	// Read with another community it is compared anew.
+	again := target(1, "ports")
+	again.ReadAs = "other"
+	c.Follow([]Target{again, target(1, "uptime"), target(2, "ports")})
+	if r := c.Report(); r.Verdict != Waiting {
+		t.Errorf("%+v", r)
+	}
+	c.Follow([]Target{target(1, "uptime"), target(2, "ports")})
 	c.Stop()
 	if r := c.Report(); r.Running || r.To == nil || r.Verdict != Same {
 		t.Errorf("stopped: %+v", r)
@@ -265,5 +276,39 @@ func TestReadWithoutCounters(t *testing.T) {
 		if f.reads != x.reads || f.odd != x.odd || f.silent != x.silent || f.alone != x.alone || f.missed != x.missed {
 			t.Errorf("%s: %+v", x.name, f)
 		}
+	}
+}
+
+// What each program answers, word for word (SNMP Exporter 0.26.0, somnus-snmp).
+func TestWhatTheAnswerMeans(t *testing.T) {
+	const exporter = "An error has occurred while serving metrics:\n\nerror collecting metric Desc{fqName: \"snmp_error\", help: \"Error scraping target\", constLabels: {module=\"system_uptime\"}, variableLabels: {}}: "
+	for _, c := range []struct {
+		name   string
+		status int
+		body   string
+		want   string // "": read
+	}{
+		{"named timeout", 200, "# TYPE sysName gauge\nsysName{sysName=\"timeout-switch\"} 1\nsysUpTime 9\n", ""},
+		{"exporter, no answer", 500, exporter + "error getting target 192.0.2.1: request timeout (after 0 retries)\n", "timeout"},
+		{"exporter, given up", 500, exporter + "scrape canceled after 9.5s (possible timeout) walking target 192.0.2.1\n", "timeout"},
+		{"somnus-snmp, no answer", 500, "snmp timeout: no response\n", "timeout"},
+		{"somnus-snmp, still busy", 500, "snmp timeout: the device is still being read\n", "timeout"},
+		{"exporter, port closed", 500, exporter + "error getting target 192.0.2.1: error reading from socket: read udp 192.0.2.9:5->192.0.2.1:161: recvfrom: connection refused\n", "refused"},
+		{"somnus-snmp, port closed", 500, "snmp refused: port unreachable\n", "refused"},
+		{"exporter, a port described so, twice", 500, "An error has occurred while serving metrics:\n\ncollected metric \"ifHCInOctets\" { label:{name:\"ifAlias\" value:\"timeout test\"} counter:{value:1}} was collected before with the same name and label values\n", "refused"},
+		{"exporter, unknown auth", 400, "Unknown auth 'timeout/sw'\n", "refused"},
+		{"somnus-snmp, unknown auth", 503, "unknown auth\n", "no_community"},
+		{"no page", 200, "timeout\n", "refused"},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(c.status)
+			fmt.Fprint(w, c.body)
+		}))
+		cmp := &Comparison{other: strings.TrimPrefix(srv.URL, "http://"), client: srv.Client()}
+		got, err := cmp.ask(context.Background(), Target{Module: "system_uptime", Address: "192.0.2.1"})
+		if why := fmt.Sprint(err); err == nil && (c.want != "" || got[`sysName{sysName="timeout-switch"}`] != 1) || err != nil && why != c.want {
+			t.Errorf("%s: %v %v, want %q", c.name, got, err, c.want)
+		}
+		srv.Close()
 	}
 }

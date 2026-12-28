@@ -572,7 +572,7 @@ const zhCN = {
       snmp_reader_down: "程序未运行，无法切换或对比",
       snmp_reader_unknown: "没有此采集程序",
       snmp_reader_disabled: "当前部署方式只有一个采集程序",
-      snmp_reader_not_compared: "尚未对比一致，请先开始对比",
+      snmp_reader_not_compared: "当前设备尚未对比一致，请先开始对比",
       config_revision_conflict: "配置已有新版本，请查看变更后重新保存",
       draft_version_conflict: "配置已被他人修改，请刷新后重试",
       preflight_required: "配置未检查，请再次点击“保存并应用”",
@@ -1641,6 +1641,7 @@ const zhCN = {
       use: "切换到 {{name}}",
       askUse: "切换到 somnus-snmp？历史曲线接续，流量曲线约 2 分钟内可能略低，随时可切回。",
       askForce: "两个程序尚未对比一致，仍要切换到 somnus-snmp？",
+      askStale: "对比结论已失效，仍要切换到 somnus-snmp？",
       askBack: "切回 SNMP Exporter？历史曲线接续。",
       hint: "对比期间两个程序同时读取，交换机应答请求增加，24 小时后自动停止。",
       verdict: {
@@ -1651,6 +1652,11 @@ const zhCN = {
         differs: "{{n}} 台不一致",
         unread: "{{n}} 台读取失败",
         none: "无设备应答，无法对比",
+      },
+      stale: {
+        changed: "对比后有 {{n}} 台新增或更改：{{names}}，需重新对比",
+        old: "对比已超过 48 小时，需重新对比",
+        unknown: "上次对比未记录设备，需重新对比",
       },
       figures: "已对比 {{values}} 个值，单次不一致 {{once}} 个，读取失败 {{missed}} 次",
       from: "{{from}} 开始",

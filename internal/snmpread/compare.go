@@ -21,6 +21,9 @@ import (
 // Target is a device read for one job.
 type Target struct {
 	Job, Module, Address, Name, Auth string
+	// ReadAs is a fingerprint of what it is read for and with: another one is
+	// another question, although it has the same name.
+	ReadAs string
 	// Label holds the address in the stored series.
 	Label string
 	Every time.Duration
@@ -145,6 +148,17 @@ func (c *Comparison) Follow(targets []Target) {
 	}
 }
 
+// Targets are those the results are of.
+func (c *Comparison) Targets() []Target {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]Target, 0, len(c.targets))
+	for _, f := range c.targets {
+		out = append(out, f.t)
+	}
+	return out
+}
+
 // Stop ends the comparison and waits for it. The results stay.
 func (c *Comparison) Stop() {
 	c.cancel()
@@ -253,21 +267,33 @@ func (c *Comparison) ask(ctx context.Context, t Target) (Values, error) {
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	switch {
-	case err != nil:
+	if err != nil {
 		return nil, errors.New("unavailable")
-	case resp.StatusCode == http.StatusServiceUnavailable:
-		return nil, errors.New("no_community")
-	case strings.Contains(string(body), "timeout"):
-		return nil, errors.New("timeout")
-	case resp.StatusCode != http.StatusOK:
-		return nil, errors.New("refused")
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, errors.New(failure(resp.StatusCode, string(body)))
 	}
 	got, err := parsePage(string(body), t.Module)
 	if err != nil {
 		return nil, errors.New("refused")
 	}
 	return got, nil
+}
+
+// failure names what an answer other than 200 says went wrong. Both programs
+// answer 500 when the device did not, somnus-snmp with "snmp timeout", the SNMP
+// Exporter with "request timeout" or "(possible timeout)" after its preamble.
+// The word alone says nothing: what a device calls itself or its ports, and
+// the name of an auth, stand in answers as well.
+func failure(status int, body string) string {
+	switch {
+	case status == http.StatusServiceUnavailable:
+		return "no_community"
+	case status == http.StatusInternalServerError && (strings.HasPrefix(body, "snmp timeout") ||
+		strings.Contains(body, "request timeout") || strings.Contains(body, "possible timeout")):
+		return "timeout"
+	}
+	return "refused"
 }
 
 // judge waits for the stored read after the one made from begun to ended,

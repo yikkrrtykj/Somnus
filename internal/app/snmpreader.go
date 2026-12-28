@@ -2,7 +2,11 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -63,10 +67,14 @@ type readerFile struct {
 	Reader string            `json:"reader"`
 	Since  *time.Time        `json:"since,omitempty"`
 	Last   *comparisonResult `json:"last,omitempty"`
+	// Compared are the targets Last is of, "job address" to how they were
+	// read (snmpread.Target.ReadAs). Missing in the file of 2.3.0.
+	Compared map[string]string `json:"compared,omitempty"`
 }
 
 type snmpReader struct {
 	path     string
+	key      []byte            // of the fingerprints in Compared
 	programs map[string]string // host:port
 	authFile string            // the exporter's own auth.yml
 	stored   snmpread.Stored
@@ -78,19 +86,20 @@ type snmpReader struct {
 
 	op sync.Mutex // one change at a time
 
-	mu       sync.Mutex
-	run      context.Context // of the service; comparisons end with it
-	file     readerFile
-	targets  []infra.SNMPTarget
-	auths    []byte // for somnus-snmp; nil until the configuration is read
-	told     []byte // what it last confirmed
-	quiet    bool   // it did not answer last time
-	compared string // the program cmp asks
-	cmp      *snmpread.Comparison
+	mu          sync.Mutex
+	run         context.Context // of the service; comparisons end with it
+	file        readerFile
+	targets     []infra.SNMPTarget
+	communities map[string]string // by the name of the auth
+	auths       []byte            // for somnus-snmp; nil until the configuration is read
+	told        []byte            // what it last confirmed
+	quiet       bool              // it did not answer last time
+	compared    string            // the program cmp asks
+	cmp         *snmpread.Comparison
 }
 
-func newSNMPReader(dataDir, exporter, somnus, authFile string, stored snmpread.Stored, logger *slog.Logger) *snmpReader {
-	r := &snmpReader{path: filepath.Join(dataDir, "snmp", "reader.json"), programs: map[string]string{readerExporter: exporter, readerSomnus: somnus},
+func newSNMPReader(dataDir, exporter, somnus, authFile string, key []byte, stored snmpread.Stored, logger *slog.Logger) *snmpReader {
+	r := &snmpReader{path: filepath.Join(dataDir, "snmp", "reader.json"), key: key, programs: map[string]string{readerExporter: exporter, readerSomnus: somnus},
 		authFile: authFile, stored: stored, logger: logger, now: time.Now, run: context.Background(),
 		client: &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil, MaxIdleConns: 2, IdleConnTimeout: time.Minute}}}
 	raw, err := os.ReadFile(r.path)
@@ -130,9 +139,10 @@ func (r *snmpReader) label() string {
 // configure takes the communities and targets of an applied configuration.
 // It reports whether somnus-snmp has the communities.
 func (r *snmpReader) configure(ctx context.Context, auths map[string]exporterAuth, targets []infra.SNMPTarget) bool {
-	lines := make([]string, 0, len(auths)+1)
+	lines, communities := make([]string, 0, len(auths)+1), map[string]string{}
 	add := func(name string, community string) {
 		if community != "" {
+			communities[name] = community
 			lines = append(lines, url.QueryEscape(name)+" "+url.QueryEscape(community)+"\n")
 		}
 	}
@@ -146,12 +156,12 @@ func (r *snmpReader) configure(ctx context.Context, auths map[string]exporterAut
 	}
 	slices.Sort(lines)
 	r.mu.Lock()
-	r.auths, r.targets = []byte(strings.Join(lines, "")), targets
-	cmp := r.cmp
+	r.auths, r.communities, r.targets = []byte(strings.Join(lines, "")), communities, targets
+	cmp, compared := r.cmp, r.compareTargets()
 	r.mu.Unlock()
 	ok := r.tell(ctx)
 	if cmp != nil {
-		cmp.Follow(compareTargets(targets))
+		cmp.Follow(compared)
 	}
 	return ok
 }
@@ -225,11 +235,24 @@ func (r *snmpReader) Run(ctx context.Context) {
 	}
 }
 
-func compareTargets(all []infra.SNMPTarget) []snmpread.Target {
-	out := make([]snmpread.Target, 0, len(all))
-	for _, t := range all {
+// compareTargets are the targets there are now, for a comparison. Under mu.
+func (r *snmpReader) compareTargets() []snmpread.Target {
+	out := make([]snmpread.Target, 0, len(r.targets))
+	for _, t := range r.targets {
 		j := infra.SNMPJobs[t.Job]
-		out = append(out, snmpread.Target{Job: t.Job, Module: j.Module, Address: t.Address, Name: t.Name, Auth: t.Auth, Label: j.Label, Every: j.Every})
+		// A fingerprint, as the configuration has of its secrets: the
+		// community itself goes into no file of ours.
+		mac := hmac.New(sha256.New, r.key)
+		mac.Write([]byte(j.Module + "\x00" + r.communities[cmp.Or(t.Auth, "global")]))
+		out = append(out, snmpread.Target{Job: t.Job, Module: j.Module, Address: t.Address, Name: t.Name, Auth: t.Auth, ReadAs: hex.EncodeToString(mac.Sum(nil)[:16]), Label: j.Label, Every: j.Every})
+	}
+	return out
+}
+
+func comparedOf(targets []snmpread.Target) map[string]string {
+	out := make(map[string]string, len(targets))
+	for _, t := range targets {
+		out[t.Job+" "+t.Address] = t.ReadAs
 	}
 	return out
 }
@@ -237,29 +260,34 @@ func compareTargets(all []infra.SNMPTarget) []snmpread.Target {
 // finish ends the comparison, if one runs, and keeps its result. Under op.
 func (r *snmpReader) finish() {
 	r.mu.Lock()
-	cmp := r.cmp
+	run, reader := r.cmp, r.compared
 	r.mu.Unlock()
-	if cmp == nil {
+	if run == nil {
 		return
 	}
-	cmp.Stop()
-	rep := cmp.Report()
+	run.Stop()
+	res, compared := r.resultOf(run, reader)
 	r.mu.Lock()
-	if r.file.Last == nil || !r.file.Last.From.Equal(rep.From) {
-		res := &comparisonResult{Reader: r.compared, From: rep.From, To: r.now().UTC(), Verdict: rep.Verdict, Devices: len(rep.Devices), Values: rep.Values, Once: rep.Once, Missed: rep.Missed}
-		if rep.To != nil {
-			res.To = *rep.To
-		}
-		r.file.Last = res
-	} else {
+	if r.file.Last != nil && r.file.Last.From.Equal(res.From) {
 		r.mu.Unlock()
 		return
 	}
+	r.file.Last, r.file.Compared = res, compared
 	file := r.file
 	r.mu.Unlock()
 	if err := r.save(file); err != nil {
 		r.logger.Warn("the result of the SNMP comparison cannot be kept", "error", err.Error())
 	}
+}
+
+// resultOf is the result of a comparison so far and what it is of.
+func (r *snmpReader) resultOf(run *snmpread.Comparison, reader string) (*comparisonResult, map[string]string) {
+	rep := run.Report()
+	res := &comparisonResult{Reader: reader, From: rep.From, To: r.now().UTC(), Verdict: rep.Verdict, Devices: len(rep.Devices), Values: rep.Values, Once: rep.Once, Missed: rep.Missed}
+	if rep.To != nil {
+		res.To = *rep.To
+	}
+	return res, comparedOf(run.Targets())
 }
 
 func (r *snmpReader) save(f readerFile) error {
@@ -299,7 +327,7 @@ func (r *snmpReader) Compare(ctx context.Context, on bool) error {
 	}
 	r.mu.Lock()
 	running := r.cmp != nil && r.cmp.Running()
-	other, run, targets := otherReader(r.file.Reader), r.run, r.targets
+	other, run, targets := otherReader(r.file.Reader), r.run, r.compareTargets()
 	r.mu.Unlock()
 	if running {
 		return nil
@@ -308,25 +336,63 @@ func (r *snmpReader) Compare(ctx context.Context, on bool) error {
 		return readerDown()
 	}
 	r.finish()
-	cmp := snmpread.Start(run, r.stored, r.programs[other], compareTargets(targets))
+	started := snmpread.Start(run, r.stored, r.programs[other], targets)
 	r.mu.Lock()
-	r.cmp, r.compared = cmp, other
+	r.cmp, r.compared = started, other
+	targets = r.compareTargets()
 	r.mu.Unlock()
+	started.Follow(targets) // a configuration applied meanwhile
 	return nil
 }
 
-// lastCounts is how long the result of a comparison that ended stands for the
-// devices there are now.
+// lastCounts is how long the result of a comparison that ended stands.
 const lastCounts = 48 * time.Hour
 
-// agreed reports whether somnus-snmp read what the exporter read: in the
-// comparison there is, or in the last one when the service restarted since.
-func (r *snmpReader) agreed(file readerFile, cmp *snmpread.Comparison, compared string) bool {
-	if cmp != nil {
-		return compared == readerSomnus && cmp.Report().Verdict == snmpread.Same
+// Why a comparison that agreed no longer counts.
+const (
+	staleChanged = "changed" // a device came since, or is read with or for something else
+	staleOld     = "old"
+	staleUnknown = "unknown" // 2.3.0 did not note what was compared
+)
+
+// Stale is a result that agreed and does not count any more.
+type Stale struct {
+	Reason string `json:"reason"`
+	// Devices are what was not compared (changed).
+	Devices []infra.NameAddr `json:"devices,omitempty"`
+}
+
+// agreed reports whether somnus-snmp read what the exporter read, in the
+// comparison there is or, when the service restarted since, in the last one.
+// It has to have been asked for every target there is now, and with the same
+// community. What the devices are called does not matter, nor do those that
+// are gone. A result that only fails that is told as stale.
+func (r *snmpReader) agreed() (bool, *Stale) {
+	r.mu.Lock()
+	run, reader, res, compared, now := r.cmp, r.compared, r.file.Last, r.file.Compared, r.compareTargets()
+	r.mu.Unlock()
+	if run != nil {
+		res, compared = r.resultOf(run, reader)
 	}
-	l := file.Last
-	return l != nil && l.Reader == readerSomnus && l.Verdict == snmpread.Same && r.now().Sub(l.To) < lastCounts
+	if res == nil || res.Reader != readerSomnus || res.Verdict != snmpread.Same || len(now) == 0 {
+		return false, nil
+	}
+	if r.now().Sub(res.To) >= lastCounts {
+		return false, &Stale{Reason: staleOld}
+	}
+	if compared == nil {
+		return false, &Stale{Reason: staleUnknown}
+	}
+	st := &Stale{Reason: staleChanged}
+	for _, t := range now {
+		if compared[t.Job+" "+t.Address] != t.ReadAs && !slices.ContainsFunc(st.Devices, func(d infra.NameAddr) bool { return d.Address == t.Address }) {
+			st.Devices = append(st.Devices, infra.NameAddr{Name: t.Name, Address: t.Address})
+		}
+	}
+	if len(st.Devices) > 0 {
+		return false, st
+	}
+	return true, nil
 }
 
 // Use changes over to a program. somnus-snmp has to have agreed with the
@@ -339,7 +405,7 @@ func (r *snmpReader) Use(ctx context.Context, name string, force bool) error {
 		return apperr.Reasoned(apperr.CodeBadRequest, reasonReaderUnknown, "unknown reader", nil)
 	}
 	r.mu.Lock()
-	file, cmp, compared := r.file, r.cmp, r.compared
+	file := r.file
 	r.mu.Unlock()
 	if file.Reader == name {
 		return nil
@@ -348,7 +414,7 @@ func (r *snmpReader) Use(ctx context.Context, name string, force bool) error {
 		return readerDown()
 	}
 	if name == readerSomnus && !force {
-		if !r.agreed(file, cmp, compared) {
+		if ok, _ := r.agreed(); !ok {
 			return apperr.Reasoned(apperr.CodeConflict, reasonNotCompared, "the two programs have not agreed yet", nil)
 		}
 	}
@@ -378,6 +444,8 @@ type ReaderStatus struct {
 	Programs map[string]bool `json:"programs"` // answers
 	// Agreed: somnus-snmp may take over without being forced to.
 	Agreed bool `json:"agreed"`
+	// Stale: it might have, but its comparison has to be made again.
+	Stale *Stale `json:"stale,omitempty"`
 	// Reading is how the program in use fares, from what Prometheus stored
 	// since it is in use.
 	Reading ReadingStatus `json:"reading"`
@@ -401,12 +469,14 @@ type ReadingStatus struct {
 func (r *snmpReader) Status(ctx context.Context) ReaderStatus {
 	r.mu.Lock()
 	st := ReaderStatus{Reader: r.file.Reader, Since: r.file.Since, Programs: map[string]bool{}, Last: r.file.Last}
-	cmp, targets, file := r.cmp, r.targets, r.file
+	run, targets := r.cmp, r.targets
 	st.Compared = r.compared
 	r.mu.Unlock()
-	st.Agreed = r.agreed(file, cmp, st.Compared)
-	if cmp != nil {
-		rep := cmp.Report()
+	if st.Agreed, st.Stale = r.agreed(); st.Reader != readerExporter {
+		st.Stale = nil // it is in use
+	}
+	if run != nil {
+		rep := run.Report()
 		st.Comparison = &rep
 	} else {
 		st.Compared = ""

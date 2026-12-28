@@ -241,7 +241,12 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 						closeAll()
 						return nil, err
 					}
-					a.SNMPReader = newSNMPReader(cfg.DataDir, cfg.SNMPExporter, cfg.SomnusSNMP, cfg.SNMPAuthFile, client, logger)
+					key, err := keys.DeriveKey(keys.ActiveID(), nil, "monitor-v2 snmp comparison")
+					if err != nil {
+						closeAll()
+						return nil, err
+					}
+					a.SNMPReader = newSNMPReader(cfg.DataDir, cfg.SNMPExporter, cfg.SomnusSNMP, cfg.SNMPAuthFile, key, client, logger)
 					a.SNMPReader.publish = a.applyInfraFile
 				}
 			}
