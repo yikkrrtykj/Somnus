@@ -207,15 +207,24 @@ function SeatRow({ d, i, wall, preview, ws, density, ipInline }: { d: SeatData; 
         ) : null}
       </span>
       {ipInline ? ip : <span />}
-      <span className={cn("text-right font-semibold", r.measured ? "text-[1.12em]" : "", stateText[state])} data-testid={`seat-${d.team}-${d.seat}-rtt`}>
-        {r.text}
-      </span>
       {d.since && !r.measured ? (
-        <span className={cn("col-span-2 whitespace-nowrap text-right", stateText[state])} data-testid={`seat-${d.team}-${d.seat}-since`}>
-          <Since at={d.since} />
+        // One cell for both, so that a long reason takes no width from the
+        // address.
+        <span className={cn("col-span-3 flex justify-end gap-[0.5em] whitespace-nowrap", stateText[state])}>
+          <span className="font-semibold" data-testid={`seat-${d.team}-${d.seat}-rtt`}>
+            {r.text}
+          </span>
+          <span className="min-w-[4em] text-right" data-testid={`seat-${d.team}-${d.seat}-since`}>
+            <Since at={d.since} />
+          </span>
         </span>
       ) : (
         <>
+          {/* The larger figure makes the row no higher: the chart below is
+              sized from the first row, whatever it shows. */}
+          <span className={cn("text-right font-semibold", r.measured ? "text-[1.12em] leading-none" : "", stateText[state])} data-testid={`seat-${d.team}-${d.seat}-rtt`}>
+            {r.text}
+          </span>
           <span className="text-right text-slate-400" title={t("proto.screen.avgTitle")} data-testid={`seat-${d.team}-${d.seat}-avg`}>
             {r.measured ? fmtMs(d.mean) : "—"}
           </span>
@@ -813,9 +822,13 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
           {t("live.stage.mismatch")}
         </p>
       ) : null}
-      {(tour.body?.outages ?? []).map((o) => (
-        <OutageLine key={o.name} o={o} names={names} />
-      ))}
+      {tour.body?.outages?.length ? (
+        <div className="flex flex-wrap gap-1">
+          {tour.body.outages.map((o) => (
+            <OutageLine key={o.name} o={o} names={names} />
+          ))}
+        </div>
+      ) : null}
       {!preview ? (
         <div className={cn("grid gap-1 text-[clamp(11px,min(0.72vw,1.28vh),40px)]", narrow ? "grid-cols-1" : "items-stretch")} style={narrow ? undefined : { gridTemplateColumns: `auto ${lines.length ? `minmax(0, ${Math.max(1, lines.length) * 3}fr)` : ""} ${servers.length ? "minmax(0, 4fr)" : ""}` }} data-testid="screen-band">
           {/* D2: the online count stands alone ("64 / 64"); the event
@@ -879,7 +892,7 @@ function OutageLine({ o, names }: { o: ProjectionOutage; names: Record<string, s
   const { t } = useTranslation();
   const teams = o.teams.length > 4 ? t("proto.screen.teams", { n: o.teams.length }) : o.teams.map((n) => names[String(n)] || teamName(n)).join(t("proto.screen.and"));
   return (
-    <p className="flex flex-wrap gap-x-[0.6em] bg-state-critical/15 px-[0.6em] py-[0.15em] text-[clamp(14px,min(1.05vw,1.85vh),58px)] font-semibold tabular-nums text-state-critical" data-testid="screen-outage">
+    <p className="flex grow flex-wrap gap-x-[0.6em] bg-state-critical/15 px-[0.6em] py-[0.15em] text-[clamp(14px,min(1.05vw,1.85vh),58px)] font-semibold tabular-nums text-state-critical" data-testid="screen-outage">
       <span>{t("proto.screen.outage", { name: o.name || t("proto.screen.aSwitch"), teams, seats: o.seats })}</span>
       {o.since ? (
         <span data-testid="screen-outage-for">
