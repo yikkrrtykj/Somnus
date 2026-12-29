@@ -1,6 +1,6 @@
 import { createServer, connect, type AddressInfo, type Server } from "node:net";
 import { networkInterfaces } from "node:os";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { save } from "./config-nav";
 import { PASSWORD, PORT } from "./server";
 

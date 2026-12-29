@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 
 // The Ping target chosen for the big screens is on the event screen as well,
 // beside the lines and the game servers and like them: its number and its

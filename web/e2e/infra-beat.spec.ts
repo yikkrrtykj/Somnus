@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 import { course, wanTop } from "../src/live/infra";
 import { lastMinutes, SPARK, SPARK_S } from "../src/live/history";
 import { heard, serverNow } from "../src/lib/clock";

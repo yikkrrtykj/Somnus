@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 import { STATE } from "../src/lib/palette";
 import { grid, trendStep } from "../src/live/trendAxis";
 import { LAYOUTS } from "../src/live/layouts";

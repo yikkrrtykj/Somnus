@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Route } from "@playwright/test";
+import { expect, test, type Browser, type Route } from "./test";
 import { PASSWORD } from "./server";
 
 // System Health: which program reads the switches, compared before a change.

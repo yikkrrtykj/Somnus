@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Browser } from "@playwright/test";
+import { expect, test, type Page, type Browser } from "./test";
 import { mkdirSync } from "node:fs";
 import { PASSWORD } from "./server";
 import { editJSON, openModule, save } from "./config-nav";

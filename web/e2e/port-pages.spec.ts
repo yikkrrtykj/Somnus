@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 import { counted, interruptions, portSeries, shortNames, shortPort, stayAt, troubles, type Stay } from "../src/live/ports";
 import { flatten, outages, smoke, smokeStep, type HistorySeries } from "../src/live/history";
 import { FW, GUARDS, mockPorts, OB, PC_PORT } from "./port-mocks";
