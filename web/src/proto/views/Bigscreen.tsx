@@ -30,13 +30,17 @@ export const SEAT_COLORS = SERIES;
 
 const healthState: Record<SeatHealth, State> = { normal: "normal", degraded: "degraded", critical: "critical", unknown: "unknown", unconfigured: "unconfigured" };
 
-function useSize<T extends HTMLElement>(): [React.RefObject<T>, { w: number; h: number }] {
+// em: the font size.
+function useSize<T extends HTMLElement>(): [React.RefObject<T>, { w: number; h: number; em: number }] {
   const ref = useRef<T>(null);
-  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [size, setSize] = useState({ w: 0, h: 0, em: 16 });
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const on = () => setSize((p) => (p.w === el.clientWidth && p.h === el.clientHeight ? p : { w: el.clientWidth, h: el.clientHeight }));
+    const on = () => {
+      const now = { w: el.clientWidth, h: el.clientHeight, em: parseFloat(getComputedStyle(el).fontSize) || 16 };
+      setSize((p) => (p.w === now.w && p.h === now.h && p.em === now.em ? p : now));
+    };
     const ro = new ResizeObserver(on);
     ro.observe(el);
     on();
@@ -534,9 +538,12 @@ function IspCard({ line, index, ping, chartH }: { line: EventWANLine; index: num
 // text.
 function ServerList({ servers, trend, step, end, start, rowH }: { servers: EventServer[]; trend?: EventTrendSeries[]; step?: number; end: number; start: number; rowH: number }) {
   const { t } = useTranslation();
-  const cols = servers.length > 5 ? 2 : 1;
+  const [ref, size] = useSize<HTMLDivElement>();
+  // Beside each other only where both have room for a name, the figures and
+  // a curve.
+  const cols = servers.length > 5 && size.w >= 50 * size.em ? 2 : 1;
   return (
-    <div className="min-w-0 border-t border-bg-3 px-2 py-1" data-testid="screen-servers" aria-label={t("proto.screen.servers")}>
+    <div ref={ref} className="min-w-0 border-t border-bg-3 px-2 py-1" data-testid="screen-servers" aria-label={t("proto.screen.servers")}>
       <div className="grid gap-x-3" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
         {servers.map((s, i) => {
           const st = probeState[s.state] ?? "unknown";
@@ -545,7 +552,7 @@ function ServerList({ servers, trend, step, end, start, rowH }: { servers: Event
           return (
             <div
               key={`${i}-${s.name}`}
-              className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)_4.6em_4.6em_3.2em_minmax(4rem,40%)] items-center gap-x-2 max-md:grid-cols-[4.6em_4.6em_3.2em_minmax(4rem,1fr)] rounded px-1 tabular-nums", down ? "bg-state-critical/15" : s.state === "degraded" ? "bg-state-degraded/10" : "")}
+              className={cn("grid min-w-0 grid-cols-[minmax(5em,1fr)_4.6em_4.6em_3.2em_minmax(3rem,40%)] items-center gap-x-2 max-md:grid-cols-[4.6em_4.6em_3.2em_minmax(4rem,1fr)] rounded px-1 tabular-nums", down ? "bg-state-critical/15" : s.state === "degraded" ? "bg-state-degraded/10" : "")}
               data-testid={`screen-server-${i}`}
               data-state={s.state}
             >
@@ -830,7 +837,7 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
         </div>
       ) : null}
       {!preview ? (
-        <div className={cn("grid gap-1 text-[clamp(11px,min(0.72vw,1.28vh),40px)]", narrow ? "grid-cols-1" : "items-stretch")} style={narrow ? undefined : { gridTemplateColumns: `auto ${lines.length ? `minmax(0, ${Math.max(1, lines.length) * 3}fr)` : ""} ${servers.length ? "minmax(0, 4fr)" : ""}` }} data-testid="screen-band">
+        <div className={cn("grid gap-1 text-[clamp(11px,min(0.72vw,1.28vh),40px)]", narrow ? "grid-cols-1" : "items-stretch")} style={narrow ? undefined : { gridTemplateColumns: `auto ${lines.length ? `minmax(0, ${Math.max(1, lines.length) * 3}fr)` : ""} ${servers.length ? `minmax(0, ${servers.length > 5 ? 6 : 4}fr)` : ""}` }} data-testid="screen-band">
           {/* D2: the online count stands alone ("64 / 64"); the event
               average is its own compact figure, never inside the count. */}
           <div className="flex flex-col gap-1 tabular-nums">

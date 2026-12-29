@@ -152,11 +152,13 @@ export function Chart({
   useEffect(() => {
     const el = box.current;
     if (!el) return;
+    // A small curve beside its number is as narrow as its cell.
+    const least = compact ? 24 : 120;
     const onLoss = (s: ChartSeries) => !!s.bars && unit !== "count";
     const hasBars = series.some(onLoss);
     const axisPx = axisFont ? Math.round(axisFont * k) : Math.round(Math.min(28, Math.max(10, window.innerWidth * 0.0055)));
     const opts: uPlot.Options = {
-      width: Math.max(el.clientWidth, 120),
+      width: Math.max(el.clientWidth, least),
       height,
       // No more room above and below than half a label needs.
       ...(tight ? { padding: [Math.ceil(axisPx * 0.6), null, Math.ceil(axisPx * 0.6), null] as uPlot.Padding } : {}),
@@ -299,7 +301,7 @@ export function Chart({
     const lines = () => el.toggleAttribute("data-two-lines", long && el.clientWidth < NARROW * k);
     lines();
     const ro = new ResizeObserver(() => {
-      const w = Math.max(el.clientWidth, 120);
+      const w = Math.max(el.clientWidth, least);
       lines();
       if (w !== u.width) u.setSize({ width: w, height });
     });
