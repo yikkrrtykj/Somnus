@@ -41,7 +41,7 @@ void i18n.use(initReactI18next).init({
   fallbackLng: false,
   interpolation: { escapeValue: false },
   returnNull: false,
-  // A missing key is a defect (scripts/check-i18n.mjs), never shown as text.
+  // A missing key is a defect (scripts/check-i18n.ts), never shown as text.
   saveMissing: false,
 });
 

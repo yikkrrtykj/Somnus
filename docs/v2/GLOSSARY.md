@@ -31,5 +31,5 @@
 - API 只返回语言无关的值（状态、`error.code`、`error.reason`、`conflict_type`、`decision`、检查 `reason`）；界面按 Key 查表。错误 `message` 是英文诊断，不显示、不解析。
 - 无翻译的稳定代码按原文以等宽字体显示（例如未知的 `error_reason`），不显示 Key 文本。
 - 真实数据不翻译：设备名、接口名、IP、MAC、VLAN、型号、厂商、Hostname、配置路径与模块名（如 `/basics/event_name`、`projection`）、原始证据。
-- 允许的非语言字面量仅限记号：版本前缀 `r`（如 `r3`）、分隔符 `·`、`→`、`—`、`✓`。其余 JSX 文本和 `aria-label` / `title` / `placeholder` / `alt` / `label` 字面量由 `scripts/check-i18n.mjs` 拒绝。
+- 允许的非语言字面量仅限记号：版本前缀 `r`（如 `r3`）、分隔符 `·`、`→`、`—`、`✓`。其余 JSX 文本和 `aria-label` / `title` / `placeholder` / `alt` / `label` 字面量由 `scripts/check-i18n.ts` 拒绝。
 - 语言偏好存于服务器（`/api/v2/me/preferences`）；首访按浏览器语言 `zh*` → zh-CN、`en*` → en-US、其他 → zh-CN。赛事大屏语言是大屏配置 `bigscreen.language`，经大屏投影 `language` 下发，不跟随任何运维人员偏好。

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // RC.3 visual baseline (Issue #191), extended for RC.4 (Issue #201):
 // builds the offline review book from a baseline run. Usage:
-//   node tools/v2/visual-baseline/build-report.mjs <VB_OUT> [<baseline-sha> <screenshot-sha>]
+//   node tools/v2/visual-baseline/build-report.mts <VB_OUT> [<baseline-sha> <screenshot-sha>]
 // Reads <VB_OUT>/manifest.jsonl and the shots, plus inventory.json,
 // coverage.json and findings.json next to this script; writes
 // <VB_OUT>/index.html (self-contained, images by relative path),
@@ -13,12 +13,12 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const out = process.argv[2];
 if (!out) {
-  console.error("usage: build-report.mjs <VB_OUT> [baseline-sha screenshot-sha]");
+  console.error("usage: build-report.mts <VB_OUT> [baseline-sha screenshot-sha]");
   process.exit(2);
 }
 const baseline = process.argv[3] ?? "60547d8";
 const head = process.argv[4] ?? "unknown";
-const read = (f) => JSON.parse(readFileSync(join(here, f), "utf8"));
+const read = (f: string) => JSON.parse(readFileSync(join(here, f), "utf8"));
 const inventory = read("inventory.json");
 const coverage = read("coverage.json");
 const findings = read("findings.json");
@@ -48,7 +48,7 @@ const matrix = views.map((v) => ({ view: v, cells: scenarios.map((sc) => ok.filt
 
 writeFileSync(join(out, "coverage.json"), JSON.stringify({ baseline, head, generated_at: new Date().toISOString(), total: shots.length, ok: ok.length, failed: failed.length, items: cov }, null, 2));
 
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const esc = (s: unknown): string => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
 const sev = { P0: "#ef4444", P1: "#f97316", P2: "#eab308", P3: "#64748b" };
 const verifiedN = cov.filter((c) => c.status === "VERIFIED").length;
 

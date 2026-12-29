@@ -3,25 +3,19 @@
 // JSX/TSX outside translation calls (JSX text and user-visible attributes);
 // (3) every literal t("...") key exists. Exits non-zero on any finding.
 import ts from "typescript";
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const src = join(root, "src");
-const problems = [];
+const problems: string[] = [];
 
-async function loadLocale(lang) {
-  const file = join(src, "i18n", "locales", lang, "index.ts");
-  const out = ts.transpileModule(readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } });
-  const dir = mkdtempSync(join(tmpdir(), "i18n-"));
-  const js = join(dir, `${lang}.mjs`);
-  writeFileSync(js, out.outputText.replace(/^import type .*$/gm, ""));
-  return (await import(pathToFileURL(js).href)).default;
-}
+type Texts = { [key: string]: string | Texts };
 
-function flatten(obj, prefix = "", out = new Map()) {
+const loadLocale = async (lang: string): Promise<Texts> => (await import(pathToFileURL(join(src, "i18n", "locales", lang, "index.ts")).href)).default;
+
+function flatten(obj: Texts, prefix = "", out = new Map<string, string>()): Map<string, string> {
   for (const [k, v] of Object.entries(obj)) {
     const key = prefix ? `${prefix}.${k}` : k;
     if (v && typeof v === "object") flatten(v, key, out);
@@ -30,7 +24,7 @@ function flatten(obj, prefix = "", out = new Map()) {
   return out;
 }
 
-const placeholders = (s) => [...String(s).matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map((m) => m[1]).sort().join(",");
+const placeholders = (s?: string) => [...String(s).matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map((m) => m[1]).sort().join(",");
 
 const zh = flatten(await loadLocale("zh-CN"));
 const en = flatten(await loadLocale("en-US"));
@@ -43,7 +37,7 @@ for (const [k, v] of en) {
   if (!zh.has(k)) problems.push(`zh-CN missing key ${k}`);
   if (typeof v !== "string" || v.trim() === "") problems.push(`en-US empty text ${k}`);
 }
-const prefixes = new Set();
+const prefixes = new Set<string>();
 for (const k of zh.keys()) {
   const parts = k.split(".");
   for (let i = 1; i < parts.length; i++) prefixes.add(parts.slice(0, i).join("."));
@@ -54,7 +48,7 @@ for (const k of zh.keys()) {
 const ALLOWED_TEXT = /^[\sr·→✓—:,()\-/]*$/;
 const VISIBLE_ATTRS = new Set(["aria-label", "title", "placeholder", "alt", "label"]);
 
-function walk(dir) {
+function walk(dir: string) {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) walk(p);
@@ -62,10 +56,10 @@ function walk(dir) {
   }
 }
 
-function checkFile(file) {
+function checkFile(file: string) {
   const sf = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
-  const at = (n) => `${relative(root, file)}:${sf.getLineAndCharacterOfPosition(n.getStart()).line + 1}`;
-  const visit = (n) => {
+  const at = (n: ts.Node) => `${relative(root, file)}:${sf.getLineAndCharacterOfPosition(n.getStart()).line + 1}`;
+  const visit = (n: ts.Node) => {
     if (ts.isJsxText(n)) {
       const text = n.getText().trim();
       if (text && !ALLOWED_TEXT.test(text)) problems.push(`${at(n)} hardcoded JSX text "${text}"`);
@@ -95,36 +89,36 @@ walk(src);
 // Reasons that only Feishu cards show are listed in GO_ONLY_REASONS.
 const GO_ONLY_REASONS = new Set(["device_not_configured", "delete_as_unknown"]);
 const goRoot = join(root, "..", "internal");
-const goFiles = [];
-(function goWalk(dir) {
+const goFiles: string[] = [];
+(function goWalk(dir: string) {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) goWalk(p);
     else if (name.endsWith(".go") && !name.endsWith("_test.go")) goFiles.push(p);
   }
 })(goRoot);
-const goConsts = new Map(); // package name -> Map(const name -> value)
-const goPkg = new Map(); // file -> package name
+const goConsts = new Map<string, Map<string, string>>(); // package name -> Map(const name -> value)
+const goPkg = new Map<string, string>(); // file -> package name
 for (const f of goFiles) {
   const text = readFileSync(f, "utf8");
   const pkg = /^package (\w+)/m.exec(text)?.[1] ?? "";
   goPkg.set(f, pkg);
-  const consts = goConsts.get(pkg) ?? new Map();
+  const consts = goConsts.get(pkg) ?? new Map<string, string>();
   goConsts.set(pkg, consts);
-  const take = (body) => {
+  const take = (body: string) => {
     for (const m of body.matchAll(/^\s*(\w+)(?:\s+[\w.]+)?\s*=\s*"([a-z0-9_]+)"/gm)) consts.set(m[1], m[2]);
   };
   for (const m of text.matchAll(/^const \(\n([\s\S]*?)^\)/gm)) take(m[1]);
   for (const m of text.matchAll(/^const (\w+(?:\s+[\w.]+)?\s*=\s*"[a-z0-9_]+")/gm)) take(m[1]);
 }
-const goValue = (pkg, arg) => {
+const goValue = (pkg: string, arg: string) => {
   if (arg.startsWith('"')) return arg.slice(1, -1);
   const [a, b] = arg.includes(".") ? arg.split(".") : [pkg, arg];
   return goConsts.get(a)?.get(b);
 };
 for (const f of goFiles) {
   const text = readFileSync(f, "utf8");
-  const pkg = goPkg.get(f);
+  const pkg = goPkg.get(f) ?? "";
   const where = relative(join(root, ".."), f);
   for (const m of text.matchAll(/Reasoned\(\s*apperr\.\w+,\s*("[a-z0-9_]+"|[\w.]+)/g)) {
     const code = goValue(pkg, m[1]);

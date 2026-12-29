@@ -94,7 +94,7 @@ test("infrastructure screen: about half for the traffic, the rest for the lists"
 });
 
 test("canvas colours are the values of the stylesheet", () => {
-  const css = readFileSync("tailwind.config.js", "utf8");
+  const css = readFileSync("tailwind.config.ts", "utf8");
   for (const [state, colour] of Object.entries(STATE)) if (state !== "normal") expect(css, state).toContain(`${state}: "${colour}"`);
   for (const colour of [ACCENT, DOWN, UP, INK.page, INK.raised, INK.line, INK.text, INK.soft, INK.quiet, INK.faint]) expect(css).toContain(`"${colour}"`);
 });

@@ -4,7 +4,7 @@
 // configuration transaction -> file_sd -> Prometheus/somnus-probe/SNMP Exporter
 // -> V2 runtimes -> /live, history, SSE -> the browser.
 //
-//   node standalone.mjs <phase>     phases: unconfigured | configure | verify | browser | probeless | remember | kept
+//   node standalone.mts <phase>     phases: unconfigured | configure | verify | browser | probeless | remember | kept
 //                                   | compare | agreed | somnus | somnus-force | exporter | reader
 //
 // Environment (all loopback / local):
@@ -28,7 +28,11 @@ import { appendFileSync, readFileSync, writeFileSync, mkdirSync } from "node:fs"
 import { createRequire } from "node:module";
 import path from "node:path";
 
-const env = (k, d) => process.env[k] ?? d;
+// What the APIs answer; the checks look at the fields they need.
+type Json = any;
+type Seen = { ok: boolean; evidence?: Json };
+
+const env = (k: string, d: string) => process.env[k] ?? d;
 const BASE = env("ACC_BASE", "http://127.0.0.1:8088");
 const PROM = env("ACC_PROM", "http://127.0.0.1:19090");
 const WS = env("ACC_WS", "acc");
@@ -47,10 +51,10 @@ const DOWN = "192.0.2.99";
 const FW_UNIT = "127.0.0.2"; // configured physical unit of the single firewall (no agent)
 const WAN_IFINDEX = 1; // lo on the simulated firewall: real kernel counters
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const now = () => new Date().toISOString();
 
-function record(check, ok, evidence) {
+function record(check: string, ok: boolean, evidence: Json) {
   const line = JSON.stringify({ at: now(), phase: PHASE, check, ok, evidence });
   console.log(`${ok ? "PASS" : "FAIL"} ${check} ${JSON.stringify(evidence).slice(0, 400)}`);
   if (REPORT) appendFileSync(REPORT, line + "\n");
@@ -62,9 +66,9 @@ function record(check, ok, evidence) {
 
 // waitFor polls fn until it returns a truthy value or the deadline passes;
 // the last value/error is the evidence of a failure.
-async function waitFor(check, fn, timeoutMs, everyMs = 2000) {
+async function waitFor(check: string, fn: () => Promise<Seen>, timeoutMs: number, everyMs = 2000): Promise<Seen> {
   const deadline = Date.now() + timeoutMs;
-  let last;
+  let last: Json;
   for (;;) {
     try {
       const v = await fn();
@@ -74,7 +78,7 @@ async function waitFor(check, fn, timeoutMs, everyMs = 2000) {
       }
       last = v?.evidence ?? v;
     } catch (e) {
-      last = String(e?.message ?? e);
+      last = String((e as Error)?.message ?? e);
     }
     if (Date.now() > deadline) {
       record(check, false, { waited_ms: timeoutMs, last });
@@ -83,7 +87,7 @@ async function waitFor(check, fn, timeoutMs, everyMs = 2000) {
   }
 }
 
-let session;
+let session: { cookie: string; csrf: string };
 async function login() {
   const r = await fetch(`${BASE}/api/v2/auth/login`, {
     method: "POST",
@@ -96,7 +100,7 @@ async function login() {
   session = { cookie, csrf };
 }
 
-async function call(method, p, body) {
+async function call(method: string, p: string, body?: Json): Promise<Json> {
   if (!session) await login();
   const r = await fetch(BASE + p, {
     method,
@@ -114,7 +118,7 @@ async function call(method, p, body) {
   return j?.data ?? j;
 }
 
-async function prom(query) {
+async function prom(query: string): Promise<Json> {
   const r = await fetch(`${PROM}/api/v1/query?query=${encodeURIComponent(query)}`);
   const j = await r.json();
   if (j.status !== "success") throw new Error(`prometheus ${query}: ${JSON.stringify(j).slice(0, 200)}`);
@@ -122,7 +126,7 @@ async function prom(query) {
 }
 
 // samples returns the raw sample timestamps (s) of one series over window.
-async function sampleSpacing(selector, window) {
+async function sampleSpacing(selector: string, window: string): Promise<Json> {
   const d = await prom(`${selector}[${window}]`);
   if (d.result.length !== 1) return { n: 0, series: d.result.length };
   const ts = d.result[0].values.map((v) => Number(v[0]));
@@ -133,7 +137,7 @@ async function sampleSpacing(selector, window) {
 
 const base = `/api/v2/workspaces/${WS}/config`;
 
-async function applyConfig(edit, label) {
+async function applyConfig(edit: (config: Json) => void, label: string) {
   const act = await call("GET", base);
   const cfg = structuredClone(act.config);
   edit(cfg);
@@ -156,7 +160,7 @@ async function unconfigured() {
   const wss = await call("GET", "/api/v2/workspaces");
   record("unconfigured.no_workspace", Array.isArray(wss) && wss.length === 0, { workspaces: wss });
   const t = await (await fetch(`${PROM}/api/v1/targets?state=active`)).json();
-  const jobs = [...new Set(t.data.activeTargets.map((x) => x.labels.job))].sort();
+  const jobs = [...new Set<string>(t.data.activeTargets.map((x) => x.labels.job))].sort();
   record("unconfigured.only_self_scrapes", jobs.every((j) => ["prometheus", "somnus-probe", "blackbox-exporter", "snmp-exporter", "somnus-snmp"].includes(j)), { jobs });
   for (const p of ["/healthz", "/readyz"]) {
     const r = await fetch(BASE + p);
@@ -242,7 +246,7 @@ async function verify() {
   await waitFor("collect.prometheus_targets_up", async () => {
     const t = await (await fetch(`${PROM}/api/v1/targets?state=active`)).json();
     const ours = t.data.activeTargets.filter((x) => x.labels.workspace_id === WS);
-    const byJob = {};
+    const byJob: Record<string, string[]> = {};
     for (const x of ours) (byJob[x.labels.job] ??= []).push(`${x.labels.instance}:${x.health}`);
     const need = ["infra-isp-ping", "infra-core-ping", "infra-fw-ping", "player-ping", "firewall-snmp"];
     const ok = need.every((j) => (byJob[j] ?? []).some((s) => s.endsWith(":up")));
@@ -277,7 +281,7 @@ async function verify() {
     ["interval.player_2s", `probe_success{job="player-ping",instance="${PLAYERS["1-1"]}",workspace_id="${WS}"}`, 2],
     ["interval.isp_1s", `probe_success{job="infra-isp-ping",workspace_id="${WS}"}`, 1],
     ["interval.infra_2s", `probe_success{job="infra-core-ping",instance="core-1",workspace_id="${WS}"}`, 2],
-  ]) {
+  ] as [string, string, number][]) {
     await waitFor(check, async () => {
       const s = await sampleSpacing(sel, "40s");
       const ok = s.n >= Math.floor(30 / want) && Math.abs(s.median_s - want) <= 0.25 && s.max_s <= want * 2 + 0.5;
@@ -329,7 +333,7 @@ async function verify() {
   await waitFor("history.ping_trend", async () => {
     const live = await call("GET", `/api/v2/workspaces/${WS}/live`);
     const want = { core: CORE, isp: ISP, player: PLAYERS["1-1"] };
-    const ev = {};
+    const ev: Json = {};
     let ok = true;
     for (const [what, addr] of Object.entries(want)) {
       const tgt = live.domains.ping.body.targets.find((t) => t.address === addr);
@@ -350,11 +354,11 @@ async function verify() {
     const ctl = new AbortController();
     const r = await fetch(`${BASE}/api/v2/workspaces/${WS}/stream`, { headers: { Cookie: session.cookie, Accept: "text/event-stream" }, signal: ctl.signal });
     if (!r.ok) return { ok: false, evidence: { status: r.status } };
-    const reader = r.body.getReader();
+    const reader = r.body!.getReader();
     const dec = new TextDecoder();
     let buf = "";
     const started = Date.now();
-    const events = [];
+    const events: Json[] = [];
     while (Date.now() - started < 8000 && events.length < 3) {
       const { value, done } = await reader.read();
       if (done) break;
@@ -420,7 +424,8 @@ async function agreed() {
 
 // readBy waits until Prometheus asks this program for every SNMP target and
 // has its answers, and finds each series once.
-async function readBy(reader) {
+type Reader = "exporter" | "somnus";
+async function readBy(reader: Reader) {
   await waitFor(`reader.read_by_${reader}`, async () => {
     const t = await (await fetch(`${PROM}/api/v1/targets?state=active`)).json();
     const snmp = t.data.activeTargets.filter((x) => new URL(x.scrapeUrl).pathname === "/snmp");
@@ -432,7 +437,7 @@ async function readBy(reader) {
   }, 120_000);
 }
 
-const use = (reader, force) => async () => {
+const use = (reader: Reader, force: boolean) => async () => {
   const s = await call("PUT", READER, { reader, force });
   record(`reader.use_${reader}`, s.reader === reader, { reader: s.reader, since: s.since });
   await readBy(reader);
@@ -445,7 +450,7 @@ const use = (reader, force) => async () => {
 
 // reader finds the program in use where it was left.
 async function reader() {
-  await readBy(env("ACC_READER", "exporter"));
+  await readBy(env("ACC_READER", "exporter") as Reader);
 }
 
 async function browser() {
@@ -458,8 +463,8 @@ async function browser() {
   const page = await b.newPage({ viewport: { width: 1920, height: 1080 } });
   // HTTP failures are judged per request (url, status) against a short
   // allowlist; every other console error (CSP, script) fails the check.
-  const errors = [];
-  const http = [];
+  const errors: string[] = [];
+  const http: Json[] = [];
   page.on("console", (m) => m.type() === "error" && !m.text().startsWith("Failed to load resource") && errors.push(m.text()));
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("response", (r) => {
@@ -471,7 +476,7 @@ async function browser() {
     // by key (only those two are refused alone).
     const allowed = (r.status() === 401 && u.pathname === "/api/v2/auth/session") ||
       (r.status() === 409 && u.pathname === `/api/v2/workspaces/${WS}/ping/history` &&
-        (u.searchParams.getAll("target").length > 1 || [`infra-core-ping|${DOWN}`, `infra-fw-unit-ping|${FW_UNIT}`].includes(u.searchParams.get("target"))));
+        (u.searchParams.getAll("target").length > 1 || [`infra-core-ping|${DOWN}`, `infra-fw-unit-ping|${FW_UNIT}`].includes(u.searchParams.get("target") ?? "")));
     http.push({ status: r.status(), path: u.pathname, targets: u.searchParams.getAll("target"), allowed });
   });
   try {
@@ -490,7 +495,7 @@ async function browser() {
     // when one target of the same request batch is not attributable.
     const trendCards = [`infra-core-ping:${CORE}`, `infra-fw-ping:${FW}`, `infra-isp-ping:${ISP}`];
     await page.waitForFunction((ids) => ids.every((id) => Number(document.querySelector(`[data-testid="ping-card-${id}"]`)?.getAttribute("data-history-points") ?? 0) >= 5), trendCards, { timeout: 60_000 }).catch(() => {});
-    const pts = {};
+    const pts: Record<string, number> = {};
     for (const id of trendCards) pts[id] = Number(await page.getByTestId(`ping-card-${id}`).getAttribute("data-history-points"));
     const unavailable = await page.getByTestId("ping-history-unavailable").count();
     record("browser.ping_trend_history", unavailable === 0 && Object.values(pts).every((n) => n >= 5), { points: pts, history_unavailable_banner: unavailable });
@@ -527,12 +532,12 @@ const PHASE = process.argv[2];
 const phases = { unconfigured, configure, verify, browser, probeless, remember, kept, compare, agreed, reader,
   somnus: use("somnus", false), "somnus-force": use("somnus", true), exporter: use("exporter", false) };
 if (!phases[PHASE]) {
-  console.error(`usage: standalone.mjs ${Object.keys(phases).join("|")}`);
+  console.error(`usage: standalone.mts ${Object.keys(phases).join("|")}`);
   process.exit(2);
 }
 try {
   await phases[PHASE]();
 } catch (e) {
-  console.error(String(e?.stack ?? e));
+  console.error(String((e as Error)?.stack ?? e));
   process.exitCode = 1;
 }

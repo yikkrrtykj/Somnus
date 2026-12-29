@@ -1,7 +1,7 @@
 import type { State } from "@/live/state";
 
 // Colours for canvases (charts, topology) and inline styles. The same
-// values as tailwind.config.js (UI-DESIGN-SYSTEM 3.1): keep both in step.
+// values as tailwind.config.ts (UI-DESIGN-SYSTEM 3.1): keep both in step.
 export const INK = { page: "#151515", raised: "#1F1F1F", line: "#333333", grid: "#2A2A2A", dim: "#6E6E6E", strong: "#F2F2F2", text: "#DEDEDE", soft: "#C8C8C8", quiet: "#9C9C9C", faint: "#8C8C8C" } as const;
 
 // Only what is wrong has a colour; normal is the colour of plain text.

@@ -116,7 +116,7 @@ drv() { # drv PHASE
   ACC_BASE="$WEB" ACC_PROM=http://127.0.0.1:19090 ACC_WS=acc ACC_ETC="$ETC" \
     ACC_PASSWORD_FILE="${WORK}/admin.pw" ACC_REPORT="$REPORT" ACC_WEB="${repo}/web" ACC_SHOTS="$SHOTS" \
     ACC_FW=127.0.0.1 ACC_FW_COMMUNITY="$FW_COMMUNITY" ACC_CORE=127.0.0.12 ACC_CORE_PORT=1161 ACC_READER="${ACC_READER:-exporter}" \
-    runuser -u "$DRV_USER" -- env "HOME=${DRV_HOME}" node "${here}/standalone.mjs" "$1"
+    runuser -u "$DRV_USER" -- env "HOME=${DRV_HOME}" node "${here}/standalone.mts" "$1"
 }
 
 wait_ready() { # every unit active and every endpoint ready
@@ -257,7 +257,7 @@ fi
 rec install.iperf3_bundled 1 "$(jstr "$("${BIN}/iperf3" --version | head -1)")"
 
 # Operator steps of the manual, then the first admin. The firewall's community
-# is typed into the configuration (standalone.mjs), so the exporter's own
+# is typed into the configuration (standalone.mts), so the exporter's own
 # auth.yml keeps its placeholder: a scrape that works went through the typed
 # one. The core's comes from a file.
 printf '%s' synthetic-cisco-stack >"${ETC}/snmp/community-core"

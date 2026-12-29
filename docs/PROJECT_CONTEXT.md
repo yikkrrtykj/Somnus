@@ -10,7 +10,7 @@
 - V1 平台组合（代码在标签 `v2.2.5`，main 已删除）：LibreNMS、Prometheus、Grafana、8088 大屏/控制台、Python API、飞书 Bridge、Docker Compose。
 - Agent 分析、实施限定修复、审查提交，提供完整部署验收命令；服务器由用户复制命令执行。默认中文。
 - 当前代码更新使用 Issue + `codex/` 分支 + PR，详见 [Git 工作流](GIT_WORKFLOW.md)；历史直接 push main 的记录见 [原文归档 #44](https://github.com/yikkrrtykj/somnus/issues/44)。禁止 amend、rebase 和 force push。
-- 不制作 Linux 验证包或单独测试镜像；本地缺 Linux Python 3.13、Node 20 或 ShellCheck 只记录未测，不单独阻止 push。
+- 不制作 Linux 验证包或单独测试镜像；本地缺 Linux Python 3.13、Node 22 或 ShellCheck 只记录未测，不单独阻止 push。
 - 不删除、移动或提交服务器既有 untracked `.env` 备份、日志、`VERSION` 和运行目录。
 - Golden appliance 已冻结且 `.git` 已故意删除；禁止访问或修改 Golden。
 
