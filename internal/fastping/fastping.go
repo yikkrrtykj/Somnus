@@ -43,8 +43,10 @@ const (
 type Loss struct {
 	// Fraction lost over the last ten seconds, 0..1.
 	Fraction float64
-	// Clean: nothing was lost for half a minute.
+	// Clean: nothing was lost in them, and there are ten.
 	Clean bool
+	// Row is how many of the newest pings were lost, up to the last answer.
+	Row int
 }
 
 // wish is what one owner asked for, last at seen.
@@ -206,7 +208,7 @@ func (p *Pinger) exchange(ctx context.Context) error {
 	return nil
 }
 
-// parse reads the answer: "ADDRESS COVERED LOST RECENT CLEAN" to a line,
+// parse reads the answer: "ADDRESS COVERED LOST RECENT CLEAN ROW" to a line,
 // RECENT being "-" while there are too few results. Further fields are of a
 // newer program and left alone. A line that cannot be read spoils the answer:
 // half of the figures would look like all of them.
@@ -218,11 +220,11 @@ func parse(r io.Reader) ([]figures, error) {
 		}
 		bad := fmt.Errorf("cannot read %q", s.Text())
 		w := strings.Fields(s.Text())
-		if len(w) < 5 {
+		if len(w) < 6 {
 			return nil, bad
 		}
 		var f figures
-		var errs [4]error
+		var errs [5]error
 		f.addr, errs[0] = netip.ParseAddr(w[0])
 		f.seconds, errs[1] = strconv.ParseFloat(w[1], 64)
 		f.lost, errs[2] = strconv.ParseFloat(w[2], 64)
@@ -230,7 +232,8 @@ func parse(r io.Reader) ([]figures, error) {
 			f.loss.Fraction, errs[3] = strconv.ParseFloat(w[3], 64)
 		}
 		f.loss.Clean = w[4] == "1"
-		if errors.Join(errs[:]...) != nil || !(f.seconds >= 0 && f.lost >= 0 && f.loss.Fraction >= 0 && f.loss.Fraction <= 1) {
+		f.loss.Row, errs[4] = strconv.Atoi(w[5])
+		if errors.Join(errs[:]...) != nil || !(f.seconds >= 0 && f.lost >= 0 && f.loss.Fraction >= 0 && f.loss.Fraction <= 1 && f.loss.Row >= 0) {
 			return nil, bad
 		}
 		out = append(out, f)

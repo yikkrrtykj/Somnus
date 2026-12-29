@@ -72,8 +72,8 @@ func (o *oneFault) SeatReplay(_ context.Context, _ string, by auth.Principal, te
 		Findings: []seatreplay.Finding{}, Missing: []string{}}, nil
 }
 
-// Anybody may read the timeline and the reports, without who wrote or logged
-// in; writing and saving take the right to configure. A report is a Word file to
+// Anybody may read the timeline, without who logged in, and every account the
+// reports, a viewer without who wrote them; writing and saving take the right to configure. A report is a Word file to
 // the same extent, and goes to no other service.
 func TestIncidentRoutes(t *testing.T) {
 	site := &oneFault{}
@@ -86,6 +86,10 @@ func TestIncidentRoutes(t *testing.T) {
 	visitor, viewer, oper := &client{env: e}, e.login("viewer"), e.login("oper")
 	for _, path := range []string{"/timeline" + period(48), "/faults/event-01/report", "/day-reports/2026-12-26", "/reports", "/reports/report-01"} {
 		for who, c := range map[string]*client{"visitor": visitor, "viewer": viewer, "operator": oper} {
+			if who == "visitor" && !strings.HasPrefix(path, "/timeline") {
+				c.do("GET", ws+path, nil, http.StatusUnauthorized)
+				continue
+			}
 			raw, _ := json.Marshal(c.do("GET", ws+path, nil, 200))
 			for _, name := range []string{"lee", "kim"} {
 				if who != "operator" && strings.Contains(string(raw), name) {
@@ -100,7 +104,8 @@ func TestIncidentRoutes(t *testing.T) {
 			}
 		}
 	}
-	for who, c := range map[string]*client{"visitor": visitor, "operator": oper} {
+	visitor.do("GET", ws+"/reports/report-01/word?lang=zh-CN", nil, http.StatusUnauthorized)
+	for who, c := range map[string]*client{"viewer": viewer, "operator": oper} {
 		words := wordOf(t, c, ws+"/reports/report-01/word?lang=zh-CN")
 		if !strings.Contains(words, "换跳线") || strings.Contains(words, "lee") != (who == "operator") {
 			t.Errorf("the file of the %s: %s", who, words)

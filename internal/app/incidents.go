@@ -833,7 +833,7 @@ const (
 )
 
 // played are the minutes a PC or a phone was connected, with the share lost in
-// each: not those it was off, and not the ones it was unplugged or came back in.
+// each: not those it was off in, and not the ones beside them.
 func played(samples []prom.Sample) []prom.Sample {
 	const minute = 60
 	gone := func(i, by int) bool {
@@ -853,14 +853,20 @@ func played(samples []prom.Sample) []prom.Sample {
 }
 
 // lossByMinute is one series to an address, also on the day of an update that
-// gave its counters another label.
+// gave its counters another label. A minute with ten seconds in it that nothing
+// at all was answered in reads 1 or more: the cable was out, or the switch was
+// off, for a part of it.
 func lossByMinute(addresses []string) string {
-	match := fmt.Sprintf(`{job=%q,target_ip=~%q}[1m]`, fastping.JobName, strings.Join(addresses, "|"))
-	return "sum by (target_ip) (increase(" + fastping.MetricLostSeconds + match + ")) / sum by (target_ip) (increase(" + fastping.MetricSeconds + match + "))"
+	over := func(window string) string {
+		match := fmt.Sprintf(`{job=%q,target_ip=~%q}[%s]`, fastping.JobName, strings.Join(addresses, "|"), window)
+		return "sum by (target_ip) (increase(" + fastping.MetricLostSeconds + match + ")) / sum by (target_ip) (increase(" + fastping.MetricSeconds + match + "))"
+	}
+	return over("1m") + " + (max_over_time((" + over("10s") + ")[1m:5s]) >= bool " + strconv.FormatFloat(off, 'g', -1, 64) + ")"
 }
 
-// lossRead is how many addresses the loss is read of at once.
-const lossRead = 50
+// lossRead is how many addresses the loss is read of at once: a day of ten
+// takes Prometheus a quarter of a second, and a query may take two.
+const lossRead = 10
 
 // seatLoss is the loss of each seat over the minutes it was connected, by the
 // addresses it had at the time: when the day is over the players have left.

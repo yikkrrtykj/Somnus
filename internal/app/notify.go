@@ -245,9 +245,26 @@ func (a *App) alertSignals(ws string, now time.Time) []notify.Signal {
 	if a.Ports != nil {
 		out = append(out, a.Ports.signals(ws, now)...)
 	}
-	out = append(out, a.selfSignals(ws, now)...)
+	out = blameMonitor(append(out, a.selfSignals(ws, now)...))
 	out = append(out, a.dhcpSignals(ws, now)...)
 	return append(out, a.syslogSignals(ws, now)...)
+}
+
+// blameMonitor takes back that the traffic data of the lines is missing while
+// nothing at all is read any more: the one card about the monitor says it, and
+// the firewall is not to blame. sigs is updated in place.
+func blameMonitor(sigs []notify.Signal) []notify.Signal {
+	if !slices.ContainsFunc(sigs, func(s notify.Signal) bool {
+		return s.Class == notify.ClassMonitorData && s.Status == notify.StatusProblem && s.Detail[notify.DetailStopped] != notify.StoppedProbe
+	}) {
+		return sigs
+	}
+	for i, s := range sigs {
+		if s.Class == notify.ClassWANData && s.Status == notify.StatusProblem {
+			sigs[i].Status = notify.StatusUnknown
+		}
+	}
+	return sigs
 }
 
 func pingSignals(v *ping.View, now time.Time) []notify.Signal {
@@ -278,6 +295,11 @@ func pingSignals(v *ping.View, now time.Time) []notify.Signal {
 		detail := map[string]string{"group": r.Group, notify.DetailAddress: r.Address}
 		if r.Reason != "" {
 			detail["reason"] = r.Reason
+		}
+		// The screens wait until a target is silent; an alert has a wait of
+		// its own and counts from the first lost probe.
+		if st == notify.StatusOK && r.Lost {
+			st, detail["reason"] = notify.StatusProblem, "newest_probe_failed"
 		}
 		if r.DeviceID != "" {
 			detail[notify.DetailDeviceID] = r.DeviceID

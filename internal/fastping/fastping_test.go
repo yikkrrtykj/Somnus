@@ -95,7 +95,7 @@ func TestSharedExamples(t *testing.T) {
 		if got, _ := s.heard(); got != want {
 			t.Fatalf("asked %q, want %q", got, want)
 		}
-		if l, ok := p.Loss(sw.String()); !ok || l != (Loss{Fraction: 0.05}) {
+		if l, ok := p.Loss(sw.String()); !ok || l != (Loss{Fraction: 0.05, Row: 2}) {
 			t.Fatalf("switch: %v %v", l, ok)
 		}
 		if l, ok := p.Loss(seat.String()); !ok || l != (Loss{Clean: true}) {
@@ -153,15 +153,15 @@ func TestOwners(t *testing.T) {
 // The program stops, answers nonsense, comes back: no figure is made up, and
 // the counters are gone and not zero meanwhile.
 func TestNoAnswer(t *testing.T) {
-	good := "10.10.1.11 20 1 0.05 0\n"
+	good := "10.10.1.11 20 1 0.05 0 1\n"
 	for name, answer := range map[string]func() (*http.Response, error){
 		"stopped":       func() (*http.Response, error) { return nil, errors.New("connection refused") },
 		"refuses":       says(400, "bad line"),
 		"another":       says(200, "<html>"),
 		"half a line":   says(200, good+"10.0.0.1 20"),
-		"not a number":  says(200, "10.10.1.11 x 1 0.05 0\n"),
-		"NaN":           says(200, "10.10.1.11 20 1 NaN 0\n"),
-		"more than all": says(200, "10.10.1.11 20 1 1.5 0\n"),
+		"not a number":  says(200, "10.10.1.11 x 1 0.05 0 0\n"),
+		"NaN":           says(200, "10.10.1.11 20 1 NaN 0 0\n"),
+		"more than all": says(200, "10.10.1.11 20 1 1.5 0 0\n"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			run(t, func(p *Pinger, s *program) {

@@ -300,7 +300,6 @@
         },
         "x-monitor-action": "metrics.read",
         "security": [
-          {},
           {
             "cookieSession": []
           },
@@ -468,7 +467,6 @@
         },
         "x-monitor-action": "metrics.read",
         "security": [
-          {},
           {
             "cookieSession": []
           },
@@ -551,7 +549,6 @@
         },
         "x-monitor-action": "metrics.read",
         "security": [
-          {},
           {
             "cookieSession": []
           },
@@ -697,7 +694,6 @@
         },
         "x-monitor-action": "metrics.read",
         "security": [
-          {},
           {
             "cookieSession": []
           },
@@ -760,7 +756,6 @@
         },
         "x-monitor-action": "metrics.read",
         "security": [
-          {},
           {
             "cookieSession": []
           },

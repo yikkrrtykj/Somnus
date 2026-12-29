@@ -338,7 +338,7 @@ var awaitsSwitch = map[string]bool{
 }
 
 // markOffline says of every VLAN without a rate that its switch is out of
-// reach, where the newest ping of that switch failed.
+// reach, where that switch answers no ping.
 func markOffline(vlans []BCItem, gws []GatewayResult) {
 	offline := map[string]string{}
 	for _, g := range gws {

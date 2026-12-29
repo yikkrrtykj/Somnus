@@ -18,7 +18,10 @@ import (
 // age is at most max(10 s, 3 x the job interval). A newest scrape that
 // failed (up != 1) is an exporter / scrape failure, not an ICMP failure:
 // Unknown (scrape_failed), never masked by older successful scrapes. A
-// newest probe_success of 0 at that scrape is Down; 1 is Up.
+// newest probe_success of 1 at that scrape is Up; 0 is Down once the target
+// is silent (see silent) and not merely losing pings: a line or a player
+// with 5 % loss still works. Until then it keeps the RTT of its last answer
+// and Lost says that the newest probe failed.
 //
 // Quality is a separate fact over the loss window (60 s; 300 s for AP
 // targets) of valid probes (probe_success with up == 1 at the same
@@ -333,9 +336,11 @@ type GatewayResult struct {
 	ConsecutiveFailures int      `json:"consecutive_failures"`
 	// Answered: some probe of the window succeeded.
 	Answered bool `json:"-"`
+	// Lost: the newest probe failed, but the target is not silent yet. The
+	// alerts, which wait on their own, count from here.
+	Lost bool `json:"-"`
 	// Lossy is the settled word on loss: a probe of the window was lost, and
-	// the dense pings have not been without loss since for long enough. Loss
-	// moves with every ping and says nothing about the state.
+	// the dense pings of the last ten seconds were not all answered.
 	Lossy bool `json:"-"`
 	// LossMinute is the loss of the whole window, whatever Loss covers.
 	LossMinute      *float64 `json:"-"`
@@ -351,6 +356,14 @@ type GatewayResult struct {
 type Probe struct {
 	At    time.Time
 	RTTms *float64
+}
+
+// silent tells an outage from loss: failures are the probes that failed since
+// the last answer, l what the dense pings say (ok: there are any). Six of them in a
+// row take about two seconds for a player and four for a switch or a line;
+// at 20 % loss that happens once in 15 000 pings.
+func silent(failures int, l fastping.Loss, ok bool) bool {
+	return failures >= 5 || (ok && l.Row >= 6) || (!ok && failures >= 2)
 }
 
 // NewestSpan is how far back GatewayResult.Newest goes: longer than a screen
@@ -452,6 +465,7 @@ func ComputeGateways(ts []GatewayTarget, series []Series, fetchErr map[string]st
 		}
 		var probes []probe
 		var rtts []float64
+		var lastRTT *float64
 		failed := 0
 		// Time-weighted coverage (D-F02 / D-R06): each valid probe covers the
 		// time since the previous scrape up to 1.5 x its local cadence; any longer
@@ -484,7 +498,7 @@ func ComputeGateways(ts []GatewayTarget, series []Series, fetchErr map[string]st
 			if v == 1 {
 				if x, ok := valueAt(rs, u.At); ok && x > 0 && !math.IsInf(x, 0) && !math.IsNaN(x) {
 					ms := x * 1000
-					one.RTTms = &ms
+					one.RTTms, lastRTT = &ms, &ms
 					rtts = append(rtts, ms)
 					rttCovered += span
 				}
@@ -516,6 +530,20 @@ func ComputeGateways(ts []GatewayTarget, series []Series, fetchErr map[string]st
 				break
 			}
 		}
+		var dense fastping.Loss
+		var hasDense bool
+		if q.Recent != nil {
+			dense, hasDense = q.Recent(t.Address)
+		}
+		sinceOK := 0
+		for i := len(probes) - 1; i >= 0 && !probes[i].ok; i-- {
+			if !probes[i].hole {
+				sinceOK++
+			}
+		}
+		if pv == 0 && r.Answered && !silent(sinceOK, dense, hasDense) {
+			r.Reachability, r.Lost, r.RTTms = "up", true, lastRTT
+		}
 		span, minRTT := window, MinRTTSamples
 		if t.Job == PlayerPingJob && r.ValidSamples >= minPlayerSamples {
 			// Since the first probe, when that is within the window.
@@ -530,14 +558,12 @@ func ComputeGateways(ts []GatewayTarget, series []Series, fetchErr map[string]st
 			r.Loss, r.LossMinute = &l, &l
 		}
 		// A state keeps to the probes, so a single lost ping turns nothing
-		// yellow; it ends once the dense pings have lost none for a while.
+		// yellow; it ends when the loss shown is back at 0.
 		slow := r.Loss
-		if q.Recent != nil {
-			if l, ok := q.Recent(t.Address); ok {
-				r.Loss = &l.Fraction
-				if l.Clean && slow != nil {
-					slow = new(float64)
-				}
+		if hasDense {
+			r.Loss = &dense.Fraction
+			if dense.Clean && slow != nil {
+				slow = new(float64)
 			}
 		}
 		r.Lossy = slow != nil && *slow > 0

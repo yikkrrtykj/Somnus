@@ -57,6 +57,12 @@ func TestPingSignalsIsolationAndValidity(t *testing.T) {
 	if s := pingSignals(&ping.View{ValidUntil: future, Targets: []ping.Result{own, res("nas", ping.GroupCustom, "down", "ok", &future), res("wan", ping.GroupWAN, "down", "ok", &future)}}, now); len(s) != 1 || s[0].Key != "infra:nas" {
 		t.Fatalf("custom signals %+v", s)
 	}
+	// The screens still say up: a lost probe counts for the alerts already.
+	lost := res("sw", ping.GroupStage, "up", "ok", &future)
+	lost.Lost = true
+	if s := pingSignals(&ping.View{ValidUntil: future, Targets: []ping.Result{lost}}, now); len(s) != 1 || s[0].Status != notify.StatusProblem || s[0].Detail["reason"] != "newest_probe_failed" {
+		t.Fatalf("lost probe: %+v", s)
+	}
 	// A player offline shows on the event screen only.
 	if len(got) != len(want) {
 		t.Fatalf("signals %+v", got)
@@ -235,5 +241,29 @@ func TestUnreadDevices(t *testing.T) {
 	v.ValidUntil = timefmt.Format(now.Add(-time.Second))
 	if got := unreadDevices(v, nil, now); len(got) != 0 {
 		t.Fatalf("an old view lists %+v", got)
+	}
+}
+
+// While nothing at all is read, the lines are not blamed for it. When only the
+// pings stopped, a line without traffic data is a fault of its own.
+func TestStoppedMonitorBlamesNoLine(t *testing.T) {
+	line := notify.Signal{Key: "wan_data:1", Class: notify.ClassWANData, Status: notify.StatusProblem}
+	port := notify.Signal{Key: "infra:1", Class: notify.ClassDevice, Status: notify.StatusProblem}
+	self := func(st notify.Status, why string) notify.Signal {
+		return notify.Signal{Class: notify.ClassMonitorData, Status: st, Detail: map[string]string{notify.DetailStopped: why}}
+	}
+	for _, c := range []struct {
+		self notify.Signal
+		want notify.Status
+	}{
+		{self(notify.StatusProblem, notify.StoppedPrometheus), notify.StatusUnknown},
+		{self(notify.StatusProblem, notify.StoppedMonitor), notify.StatusUnknown},
+		{self(notify.StatusProblem, notify.StoppedProbe), notify.StatusProblem},
+		{self(notify.StatusOK, ""), notify.StatusProblem},
+	} {
+		out := blameMonitor([]notify.Signal{line, port, c.self})
+		if out[0].Status != c.want || out[1].Status != notify.StatusProblem || out[2].Status != c.self.Status {
+			t.Errorf("%v: %+v", c.self.Detail, out)
+		}
 	}
 }

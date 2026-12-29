@@ -59,7 +59,26 @@ type Projection struct {
 	Counts     map[string]int   `json:"counts"`
 	// Source: see Published.Source (no error text, no address).
 	Source string `json:"source"`
+	// Outages are the switches that are down with seats on them.
+	Outages []ProjectionOutage `json:"outages,omitempty"`
 }
+
+// ProjectionOutage is a switch without an answer and the seats it took along.
+// Since is the last answer of any of them.
+type ProjectionOutage struct {
+	Name  string `json:"name"`
+	Teams []int  `json:"teams"`
+	Seats int    `json:"seats"`
+	Since string `json:"since,omitempty"`
+}
+
+// Causes of a seat without an answer: its switch is down, its port has no
+// link (the cable is out at either end, or the device is off), or neither.
+const (
+	CauseSwitch = "switch"
+	CauseCable  = "cable"
+	CauseSilent = "silent"
+)
 
 // ProjectionTeam is one team of the projection.
 type ProjectionTeam struct {
@@ -82,11 +101,15 @@ type ProjectionSeat struct {
 	Loss *float64 `json:"loss"`
 	// SecondPC: another PC is on the same seat's port of a spare switch.
 	SecondPC bool `json:"second_pc,omitempty"`
+	// Cause and Since (its last answer) of a seat that is offline.
+	Cause string `json:"cause,omitempty"`
+	Since string `json:"since,omitempty"`
 }
 
 func (p *Published) projection() Projection {
 	out := Projection{Version: p.Version, ComputedAt: p.ComputedAt, ValidUntil: p.ValidUntil, Layout: p.Layout.ID,
 		TeamSize: p.Layout.TeamSize, Rows: p.Rows, Counts: p.Counts, Source: p.Source}
+	outages := map[string]*ProjectionOutage{}
 	for _, t := range p.Teams {
 		pt := ProjectionTeam{Team: t.Team}
 		for _, s := range t.Seats {
@@ -95,14 +118,59 @@ func (p *Published) projection() Projection {
 			for _, e := range s.Entries {
 				if e.Status == s.Status {
 					ps.Network, ps.LatencyLevel, ps.RTTms, ps.RTTMeanMs, ps.Loss = e.Network, e.LatencyLevel, e.RTTms, e.RTTMeanMs, e.Loss
+					if s.Status == StatusOffline || s.Status == StatusOfflineExpired {
+						ps.Cause = s.cause(e.Network, p.downSwitches)
+						if !e.lastOK.IsZero() {
+							ps.Since = timefmt.Format(e.lastOK)
+						}
+					}
 					break
+				}
+			}
+			if name, down := s.switchDown(p.downSwitches); down && (ps.Cause == CauseSwitch || s.Status == StatusNotDiscovered) {
+				o := outages[s.Port.Device]
+				if o == nil {
+					o = &ProjectionOutage{Name: name}
+					outages[s.Port.Device] = o
+				}
+				if !slices.Contains(o.Teams, t.Team) {
+					o.Teams = append(o.Teams, t.Team)
+				}
+				o.Seats++
+				if ps.Since != "" && (o.Since == "" || ps.Since < o.Since) {
+					o.Since = ps.Since
 				}
 			}
 			pt.Seats = append(pt.Seats, ps)
 		}
 		out.Teams = append(out.Teams, pt)
 	}
+	for _, a := range slices.Sorted(maps.Keys(outages)) {
+		out.Outages = append(out.Outages, *outages[a])
+	}
 	return out
+}
+
+// switchDown says whether the switch of the seat's port is down, and its name.
+func (s Seat) switchDown(down map[string]string) (string, bool) {
+	if s.Port == nil {
+		return "", false
+	}
+	name, ok := down[s.Port.Device]
+	return name, ok
+}
+
+func (s Seat) cause(network string, down map[string]string) string {
+	if network == NetworkWireless {
+		return CauseSilent
+	}
+	if _, ok := s.switchDown(down); ok {
+		return CauseSwitch
+	}
+	if s.linkDown {
+		return CauseCable
+	}
+	return CauseSilent
 }
 
 // Player data source states.
