@@ -127,7 +127,7 @@ func (p *Published) projection() Projection {
 					break
 				}
 			}
-			if name, down := s.switchDown(p.downSwitches); down && (ps.Cause == CauseSwitch || s.Status == StatusNotDiscovered) {
+			if name, down := s.switchDown(p.downSwitches); down && (ps.Cause == CauseSwitch || ps.Cause == CauseCable || s.Status == StatusNotDiscovered) {
 				o := outages[s.Port.Device]
 				if o == nil {
 					o = &ProjectionOutage{Name: name}
@@ -137,7 +137,9 @@ func (p *Published) projection() Projection {
 					o.Teams = append(o.Teams, t.Team)
 				}
 				o.Seats++
-				if ps.Since != "" && (o.Since == "" || ps.Since < o.Since) {
+				// The seat that answered last: another may have been off
+				// long before its switch.
+				if ps.Cause == CauseSwitch && ps.Since > o.Since {
 					o.Since = ps.Since
 				}
 			}
@@ -164,11 +166,12 @@ func (s Seat) cause(network string, down map[string]string) string {
 	if network == NetworkWireless {
 		return CauseSilent
 	}
-	if _, ok := s.switchDown(down); ok {
-		return CauseSwitch
-	}
+	// The last reading of the port: out before the switch went down.
 	if s.linkDown {
 		return CauseCable
+	}
+	if _, ok := s.switchDown(down); ok {
+		return CauseSwitch
 	}
 	return CauseSilent
 }
