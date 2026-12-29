@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { domainView, useLive, useNow } from "@/live/live";
 import type { State } from "@/live/state";
-import { fmtBytes, fmtDuration, fmtMs, fmtPct, fmtTime } from "../format";
+import { fmtBytes, fmtAge, fmtPct, fmtTime } from "../format";
 import { cn } from "@/lib/utils";
 import { Panel, StatePill, stateText } from "../ui";
 import { DataState } from "./Bigscreen";
@@ -106,22 +106,6 @@ function show(m: HealthMetric, lang: string): string | null {
     default:
       return String(m.value);
   }
-}
-
-// VB-26: a duration in the unit that reads best (ms, s, min, h), never a
-// raw millisecond count.
-export function fmtAge(ms: number | null | undefined, lang: string): string {
-  if (ms === null || ms === undefined || !Number.isFinite(ms)) return "—";
-  const zh = lang.startsWith("zh");
-  if (ms < 1000) return fmtMs(ms);
-  const s = ms / 1000;
-  if (s < 60) return `${s.toFixed(s < 10 ? 1 : 0)} ${zh ? "秒" : "s"}`;
-  if (s < 3600) {
-    const m = Math.floor(s / 60);
-    const r = Math.round(s % 60);
-    return zh ? `${m} 分 ${r} 秒` : `${m}m ${r}s`;
-  }
-  return fmtDuration(s, lang);
 }
 
 type Kind = "normal" | "abnormal" | "unconfigured" | "unavailable" | "stale";

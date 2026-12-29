@@ -133,23 +133,36 @@ test("timeline, fault report, note, and the saved report as a page", async ({ br
   await ctx.close();
 });
 
-test("without a login the reports are read only", async ({ browser }) => {
+// Why something failed and what was done is not for everybody on the network;
+// what happened is.
+test("without a login there is a timeline but no report", async ({ browser }) => {
   const ctx = await browser.newContext({ locale: "en-US", viewport: { width: 390, height: 844 } });
   const page = await ctx.newPage();
+  const asked: string[] = [];
+  page.on("request", (r) => void (/\/(faults|reports|day-reports)(\/|$)/.test(new URL(r.url()).pathname) && asked.push(r.url())));
   await mock(page);
-  await page.goto("/#/diag?tool=alerts&view=reports&fault=event-01");
-  await expect(page.getByTestId("report")).toContainText("Network fault report");
-  for (const id of ["report-save", "report-note"]) await expect(page.getByTestId(id)).toHaveCount(0);
-  await page.goto("/#/report?ws=demo&id=report-01");
-  await expect(page.getByTestId("report-chart")).toHaveCount(2);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await expect(page.getByTestId("byline")).toBeHidden(); // it would lie on the text
   await page.goto("/#/diag?tool=alerts&view=timeline");
   await expect(page.getByTestId("byline")).toBeVisible();
   await expect(page.getByTestId("timeline-row")).toHaveCount(6);
   await expect(page.getByTestId("timeline-package")).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  for (const to of ["/#/diag?tool=alerts&view=reports&fault=event-01", "/#/report?ws=demo&id=report-01"]) {
+    await page.goto(to);
+    await expect(page.getByTestId("sign-in")).toBeVisible();
+    await expect(page.getByTestId("report")).toHaveCount(0);
+  }
+  expect(asked).toEqual([]);
+  // Signed in, the page that was asked for is there.
+  await page.locator('input[name="username"]').fill("view");
+  await page.locator('input[name="password"]').fill(PASSWORD);
+  await page.getByTestId("login-submit").click();
+  await expect(page.getByTestId("report-chart")).toHaveCount(2);
   // The page itself is no wider than the phone.
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await expect(page.getByTestId("byline")).toBeHidden(); // it would lie on the text
+  await page.goto("/#/diag?tool=alerts&view=reports&fault=event-01");
+  await expect(page.getByTestId("report")).toContainText("Network fault report");
+  for (const id of ["report-save", "report-note"]) await expect(page.getByTestId(id)).toHaveCount(0);
   await ctx.close();
 });
 
@@ -162,6 +175,7 @@ test("a report is copied without a secure page", async ({ browser }) => {
     Object.defineProperty(Navigator.prototype, "clipboard", { get: () => undefined });
     document.addEventListener("copy", () => (document.title = (document.activeElement as HTMLTextAreaElement).value));
   });
+  await signIn(page);
   await page.goto("/#/report?ws=demo&id=report-01");
   await page.getByTestId("report-copy").click();
   await expect(page.getByTestId("report-copy")).toHaveText("已复制");

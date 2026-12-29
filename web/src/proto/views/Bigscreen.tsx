@@ -3,14 +3,14 @@ import { useTranslation } from "react-i18next";
 import { DOWN, INK, SERIES, STATE, UP } from "@/lib/palette";
 import { cn, goFull } from "@/lib/utils";
 import { Chart } from "../Chart";
-import { fmtBps, fmtMs, fmtPct } from "../format";
+import { fmtAge, fmtBps, fmtMs, fmtPct } from "../format";
 import { Maximize } from "lucide-react";
 import { stateText } from "../ui";
 import { course } from "@/live/infra";
 import type { State } from "@/live/state";
 import { findLayout, rowsFor as rowsForLayout, teamName, withTeamSize } from "@/live/layouts";
 import { domainView, useLive, useNow, useNowFrom, type DataStatus } from "@/live/live";
-import { ONLINE_STATUSES, behind, countHealth, inStep, sameSlots, seatHealth, statusOf, useEventTrend, useStage, useTrend, type EventTrendSeries, type ProjectionSeat, type SeatHealth, type TournamentProjection, type TrendSeat } from "@/live/tournament";
+import { ONLINE_STATUSES, behind, countHealth, inStep, sameSlots, seatHealth, statusOf, unread, useEventTrend, useStage, useTrend, type EventTrendSeries, type ProjectionOutage, type ProjectionSeat, type SeatHealth, type TournamentProjection, type TrendSeat } from "@/live/tournament";
 import { LATENCY_BAD_MS, LATENCY_WARN_MS, PLAYER_TREND_MAX_MS, grid, meanOf, trendStep, upToNewest, type Point } from "@/live/trendAxis";
 
 // V2.0-D tournament screen on real data. D-R01: the stage (layout + team
@@ -80,6 +80,8 @@ interface SeatData {
   // status comes from (projection, 0..1); null without one.
   loss: number | null;
   secondPC?: boolean;
+  cause?: ProjectionSeat["cause"];
+  since?: string;
   values: (number | null)[];
   lossAt: number[];
   missingAt: boolean[];
@@ -101,6 +103,7 @@ function latencyHref(ws: string | undefined, d: SeatData, wall?: boolean): strin
 // words (offline, stale, unbound, not discovered, conflict, unknown) —
 // never a number for a seat that has none.
 function readingOf(d: SeatData, t: (k: string) => string): { text: string; measured: boolean } {
+  if (d.cause) return { text: t(`proto.screen.cause.${d.cause}`), measured: false };
   switch (d.status) {
     case "online":
     case "loss":
@@ -132,6 +135,13 @@ function readingOf(d: SeatData, t: (k: string) => string): { text: string; measu
 
 const lossText = (d: SeatData, measured: boolean) => (measured && d.loss !== null ? fmtPct(d.loss * 100, 0) : "—");
 
+// How long ago the last answer was, counting on.
+function Since({ at }: { at: string }) {
+  const { i18n } = useTranslation();
+  const now = useNow(1000);
+  return <>{fmtAge(Math.max(1, Math.floor((now - Date.parse(at)) / 1000)) * 1000, i18n.language)}</>;
+}
+
 export type TrendShape = "seat" | "team";
 type Density = "match" | "six" | "large";
 
@@ -146,6 +156,7 @@ interface TeamProps {
   preview?: boolean; // the seats lead nowhere
   ws?: string;
   trendIssue?: string; // source failure / stale trend: overlay text
+  counted: boolean; // the readings are current
   density: Density;
   vh: number;
 }
@@ -199,12 +210,20 @@ function SeatRow({ d, i, wall, preview, ws, density, ipInline }: { d: SeatData; 
       <span className={cn("text-right font-semibold", r.measured ? "text-[1.12em]" : "", stateText[state])} data-testid={`seat-${d.team}-${d.seat}-rtt`}>
         {r.text}
       </span>
-      <span className="text-right text-slate-400" title={t("proto.screen.avgTitle")} data-testid={`seat-${d.team}-${d.seat}-avg`}>
-        {r.measured ? fmtMs(d.mean) : "—"}
-      </span>
-      <span className={cn("text-right", d.status === "loss" && d.loss && r.measured ? "text-state-degraded" : "text-slate-400")} data-testid={`seat-${d.team}-${d.seat}-loss`}>
-        {lossText(d, r.measured)}
-      </span>
+      {d.since && !r.measured ? (
+        <span className={cn("col-span-2 whitespace-nowrap text-right", stateText[state])} data-testid={`seat-${d.team}-${d.seat}-since`}>
+          <Since at={d.since} />
+        </span>
+      ) : (
+        <>
+          <span className="text-right text-slate-400" title={t("proto.screen.avgTitle")} data-testid={`seat-${d.team}-${d.seat}-avg`}>
+            {r.measured ? fmtMs(d.mean) : "—"}
+          </span>
+          <span className={cn("text-right", d.status === "loss" && d.loss && r.measured ? "text-state-degraded" : "text-slate-400")} data-testid={`seat-${d.team}-${d.seat}-loss`}>
+            {lossText(d, r.measured)}
+          </span>
+        </>
+      )}
       {ipInline ? null : ip}
     </>
   );
@@ -226,7 +245,7 @@ function SeatRow({ d, i, wall, preview, ws, density, ipInline }: { d: SeatData; 
 
 const isOnline = (d: SeatData) => d.status !== undefined && ONLINE_STATUSES.has(d.status) && d.health !== "unknown";
 
-function Team({ team, name, data, t: times, shape, narrow, wall, preview, ws, trendIssue, density, vh }: TeamProps) {
+function Team({ team, name, data, t: times, shape, narrow, wall, preview, ws, trendIssue, counted, density, vh }: TeamProps) {
   const { t } = useTranslation();
   const [body, size] = useSize<HTMLDivElement>();
   const [rowRef, row] = useSize<HTMLDivElement>();
@@ -275,7 +294,7 @@ function Team({ team, name, data, t: times, shape, narrow, wall, preview, ws, tr
           </span>
         ) : null}
         <span className="ml-auto shrink-0 text-slate-300" title={t("proto.screen.online")} data-testid={`team-${team}-online`}>
-          {online.length}/{data.length}
+          {counted && !unread(data.map((d) => d.status)) ? online.length : "—"}/{data.length}
         </span>
         <span className="shrink-0 text-slate-400" title={t("proto.screen.teamAvg")} data-testid={`team-${team}-avg`}>
           {fmtMs(avg)}
@@ -517,11 +536,11 @@ function ServerList({ servers, trend, step, end, start, rowH }: { servers: Event
           return (
             <div
               key={`${i}-${s.name}`}
-              className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)_4.6em_4.6em_3.2em_minmax(4rem,40%)] items-center gap-x-2 rounded px-1 tabular-nums", down ? "bg-state-critical/15" : s.state === "degraded" ? "bg-state-degraded/10" : "")}
+              className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)_4.6em_4.6em_3.2em_minmax(4rem,40%)] items-center gap-x-2 max-md:grid-cols-[4.6em_4.6em_3.2em_minmax(4rem,1fr)] rounded px-1 tabular-nums", down ? "bg-state-critical/15" : s.state === "degraded" ? "bg-state-degraded/10" : "")}
               data-testid={`screen-server-${i}`}
               data-state={s.state}
             >
-              <span className="truncate text-slate-200" title={s.name}>
+              <span className="truncate text-slate-200 max-md:col-span-full" title={s.name}>
                 {s.name}
               </span>
               <span className={cn("whitespace-nowrap text-right font-semibold", down && "col-span-2", stateText[st])} data-testid={`screen-server-${i}-rtt`}>
@@ -666,6 +685,8 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
           mean: p?.rtt_mean_ms ?? null,
           loss: p?.loss ?? null,
           secondPC: p?.second_pc,
+          cause: p?.cause,
+          since: p?.since,
           values: gs?.v ?? new Array(g.t.length).fill(null),
           lossAt: gs?.loss ?? new Array(g.t.length).fill(0),
           missingAt: gs?.missing ?? new Array(g.t.length).fill(false),
@@ -693,7 +714,8 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
   const source = screenSource(tour.status, tour.body?.source, eventWAN.body?.source);
   // RC.4 D2: the online count over the unique seats of the layout. Unknown
   // (source failure, stale projection) is never shown as 0.
-  const countKnown = !preview && tour.status === "valid" && tour.body?.source !== "error";
+  const current = !preview && tour.status === "valid" && tour.body?.source !== "error";
+  const countKnown = current && !unread(all.map((d) => d.status));
   const onlineSeats = all.filter(isOnline);
   const eventAvg = meanOf(onlineSeats.map((d) => d.rtt));
   // So are those of the lines and servers.
@@ -791,6 +813,9 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
           {t("live.stage.mismatch")}
         </p>
       ) : null}
+      {(tour.body?.outages ?? []).map((o) => (
+        <OutageLine key={o.name} o={o} names={names} />
+      ))}
       {!preview ? (
         <div className={cn("grid gap-1 text-[clamp(11px,min(0.72vw,1.28vh),40px)]", narrow ? "grid-cols-1" : "items-stretch")} style={narrow ? undefined : { gridTemplateColumns: `auto ${lines.length ? `minmax(0, ${Math.max(1, lines.length) * 3}fr)` : ""} ${servers.length ? "minmax(0, 4fr)" : ""}` }} data-testid="screen-band">
           {/* D2: the online count stands alone ("64 / 64"); the event
@@ -837,6 +862,7 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
                 preview={!!preview}
                 ws={ws}
                 trendIssue={trendIssue}
+                counted={current}
                 vh={vp.h}
               />
             ))}
@@ -844,6 +870,23 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
         ))}
       </div>
     </div>
+  );
+}
+
+// A switch that is down, over the seats it took along: it is the network, not
+// the players.
+function OutageLine({ o, names }: { o: ProjectionOutage; names: Record<string, string> }) {
+  const { t } = useTranslation();
+  const teams = o.teams.length > 4 ? t("proto.screen.teams", { n: o.teams.length }) : o.teams.map((n) => names[String(n)] || teamName(n)).join(t("proto.screen.and"));
+  return (
+    <p className="flex flex-wrap gap-x-[0.6em] bg-state-critical/15 px-[0.6em] py-[0.15em] text-[clamp(14px,min(1.05vw,1.85vh),58px)] font-semibold tabular-nums text-state-critical" data-testid="screen-outage">
+      <span>{t("proto.screen.outage", { name: o.name || t("proto.screen.aSwitch"), teams, seats: o.seats })}</span>
+      {o.since ? (
+        <span data-testid="screen-outage-for">
+          <Since at={o.since} />
+        </span>
+      ) : null}
+    </p>
   );
 }
 

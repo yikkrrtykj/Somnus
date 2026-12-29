@@ -74,6 +74,22 @@ export function fmtDuration(sec: number | null | undefined, lang: string): strin
   return zh ? `${m}分` : `${m}m`;
 }
 
+// VB-26: a duration in the unit that reads best (ms, s, min, h), never a
+// raw millisecond count.
+export function fmtAge(ms: number | null | undefined, lang: string): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return "—";
+  const zh = lang.startsWith("zh");
+  if (ms < 1000) return fmtMs(ms);
+  const s = ms / 1000;
+  if (s < 60) return `${s.toFixed(s < 10 && s % 1 ? 1 : 0)} ${zh ? "秒" : "s"}`;
+  if (s < 3600) {
+    const m = Math.floor(s / 60);
+    const r = Math.round(s % 60);
+    return zh ? `${m} 分 ${r} 秒` : `${m}m ${r}s`;
+  }
+  return fmtDuration(s, lang);
+}
+
 // localInput writes Unix seconds the way <input type="datetime-local"> has it.
 export function localInput(ts: number): string {
   const d = new Date(ts * 1000);

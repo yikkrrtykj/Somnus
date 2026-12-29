@@ -3,7 +3,9 @@ import { useTranslation } from "react-i18next";
 import { ArrowLeft, Download } from "lucide-react";
 import { ErrorText } from "@/components/ErrorText";
 import { Button } from "@/components/ui/button";
+import { useSignedIn } from "@/lib/session";
 import { isAddress } from "@/pages/devices";
+import { SignIn } from "@/pages/Login";
 import type { AlertCategory } from "@/live/alerts";
 import { packageHref, plain, useReport, useReportActions, useReports, useTimeline, wordHref, type FaultGroup, type FaultNote, type RecordGap, type ReportRef, type ReportText, type ReportView, type SavedReport, type TimelineEntry } from "@/live/incidents";
 import { dash } from "@/live/infra";
@@ -32,6 +34,7 @@ export const savedHref = (ws: string | undefined, id: string) => `#/report?${new
 export function AlertsTool({ ws }: { ws?: string }) {
   const { t } = useTranslation();
   const { params, go } = useHashRoute();
+  const signedIn = useSignedIn();
   const asked = params.get("view") as View;
   const view = VIEWS.includes(asked) ? asked : "alerts";
   return (
@@ -43,7 +46,7 @@ export function AlertsTool({ ws }: { ws?: string }) {
           </button>
         ))}
       </nav>
-      {view === "timeline" ? <TimelinePanel ws={ws} /> : view === "reports" ? <ReportsPanel ws={ws} /> : <AlertsPanel ws={ws} />}
+      {view === "timeline" ? <TimelinePanel ws={ws} /> : view === "reports" ? signedIn ? <ReportsPanel ws={ws} /> : signedIn === false ? <SignIn /> : null : <AlertsPanel ws={ws} />}
     </div>
   );
 }
@@ -354,7 +357,8 @@ function Report({ ws, target, onSaved }: { ws?: string; target: ReportRef; onSav
 // ReportPage is a saved report on a page of its own, like a document.
 export function ReportPage({ ws, id }: { ws?: string; id: string }) {
   const { t, i18n } = useTranslation();
-  const read = useReport(ws, id ? { report: id } : null);
+  const signedIn = useSignedIn();
+  const read = useReport(ws, id && signedIn ? { report: id } : null);
   const r = read.data;
   const text = r ? inWords(r, i18n.language) : undefined;
   return (
@@ -377,6 +381,7 @@ export function ReportPage({ ws, id }: { ws?: string; id: string }) {
         </span>
       </header>
       <main className="px-3 py-6 max-md:px-0 max-md:py-0 print:p-0">
+        {signedIn === false ? <SignIn /> : null}
         <ErrorText error={read.error} />
         {read.isLoading ? <p className="text-center text-sm text-slate-400">{t("common.loading")}</p> : null}
         {r && text ? <ReportDocument text={text} charts={r.charts} /> : null}

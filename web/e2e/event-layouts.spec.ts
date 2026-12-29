@@ -51,13 +51,13 @@ test("seats probed at different moments: whole lines on every layout, no empty s
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
 
-async function mock(page: Page, c: (typeof CASES)[number]) {
+async function mock(page: Page, c: (typeof CASES)[number], edit?: (tournament: Any) => void) {
   const reads: number[] = [];
-  const answer = (url: string, edit: (data: Any) => void) =>
+  const answer = (url: string, change: (data: Any) => void) =>
     page.route(url, async (route) => {
       const r = await route.fetch();
       const j = (await r.json()) as Any;
-      edit(j.data);
+      change(j.data);
       await route.fulfill({ response: r, json: j });
     });
   await page.route("**/api/v2/workspaces/demo/stream*", (r) => r.abort());
@@ -73,6 +73,7 @@ async function mock(page: Page, c: (typeof CASES)[number]) {
         seats: list.map((seat) => ({ seat, status: is(LOST, team, seat) ? "loss" : "online", latency_level: "good", rtt_ms: 123.4, rtt_mean_ms: 123.4, loss: is(LOST, team, seat) ? 0.23 : 0 })),
       })),
     });
+    edit?.(d.domains.tournament.body);
     // The longest address there is.
     if (d.domains.players?.body) d.domains.players.body.teams = teams.map(({ team, list }) => ({ team, seats: list.map((seat) => ({ seat, status: "online", entries: [{ address: `192.168.1${team + 10}.2${seat}4`, status: "online" }] })) }));
   });
@@ -111,6 +112,30 @@ function painted(page: Page) {
   );
 }
 
+// What does not fit, or lies on something else.
+function faults(page: Page, phone: boolean) {
+  return page.evaluate((phone) => {
+    const out: string[] = [];
+    const name = (e: Element) => e.getAttribute("data-testid") ?? e.className;
+    const doc = document.documentElement;
+    if (doc.scrollWidth > window.innerWidth) out.push(`wider than the screen: ${doc.scrollWidth}`);
+    if (!phone && doc.scrollHeight > window.innerHeight) out.push(`higher than the screen: ${doc.scrollHeight}`);
+    for (const card of document.querySelectorAll("section[data-team]")) {
+      const box = card.getBoundingClientRect();
+      const rows = [...card.querySelectorAll("li")].map((e) => e.getBoundingClientRect());
+      const charts = [...card.querySelectorAll("canvas")].map((e) => e.getBoundingClientRect());
+      for (const r of [...rows, ...charts]) if (r.bottom > box.bottom + 1 || r.right > box.right + 1) out.push(`${name(card)}: outside its card by ${Math.round(Math.max(r.bottom - box.bottom, r.right - box.right))}`);
+      for (const r of charts) if (r.height < 60 || r.width < 150) out.push(`${name(card)}: chart ${Math.round(r.width)}x${Math.round(r.height)}`);
+      // Rows and charts one below the other.
+      const texts = [...card.querySelectorAll("[data-testid$=-link]")].map((e) => e.getBoundingClientRect());
+      for (const a of texts) for (const r of charts) if (a.top < r.bottom - 1 && r.top < a.bottom - 1) out.push(`${name(card)}: chart over a seat`);
+    }
+    for (const e of document.querySelectorAll("section[data-team] [data-testid$=-ip], section[data-team] [data-testid$=-rtt], section[data-team] [data-testid$=-avg], section[data-team] [data-testid$=-loss], section[data-team] [data-testid$=-since]"))
+      if (e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().height > 2.2 * parseFloat(getComputedStyle(e).fontSize)) out.push(`cut or wrapped: ${name(e)} ${e.textContent}`);
+    return out.slice(0, 12);
+  }, phone);
+}
+
 for (const c of CASES)
   test(`event screen ${c.id} with ${c.size} per team: everything fits, lines without empty steps, new every 2 s`, async ({ browser }) => {
     const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
@@ -128,27 +153,7 @@ for (const c of CASES)
       await page.setViewportSize(size);
       const phone = size.width < 500;
       await page.waitForTimeout(500);
-      const faults = await page.evaluate((phone) => {
-        const out: string[] = [];
-        const name = (e: Element) => e.getAttribute("data-testid") ?? e.className;
-        const doc = document.documentElement;
-        if (doc.scrollWidth > window.innerWidth) out.push(`wider than the screen: ${doc.scrollWidth}`);
-        if (!phone && doc.scrollHeight > window.innerHeight) out.push(`higher than the screen: ${doc.scrollHeight}`);
-        for (const card of document.querySelectorAll("section[data-team]")) {
-          const box = card.getBoundingClientRect();
-          const rows = [...card.querySelectorAll("li")].map((e) => e.getBoundingClientRect());
-          const charts = [...card.querySelectorAll("canvas")].map((e) => e.getBoundingClientRect());
-          for (const r of [...rows, ...charts]) if (r.bottom > box.bottom + 1 || r.right > box.right + 1) out.push(`${name(card)}: outside its card by ${Math.round(Math.max(r.bottom - box.bottom, r.right - box.right))}`);
-          for (const r of charts) if (r.height < 60 || r.width < 150) out.push(`${name(card)}: chart ${Math.round(r.width)}x${Math.round(r.height)}`);
-          // Rows and charts one below the other.
-          const texts = [...card.querySelectorAll("[data-testid$=-link]")].map((e) => e.getBoundingClientRect());
-          for (const a of texts) for (const r of charts) if (a.top < r.bottom - 1 && r.top < a.bottom - 1) out.push(`${name(card)}: chart over a seat`);
-        }
-        for (const e of document.querySelectorAll("section[data-team] [data-testid$=-ip], section[data-team] [data-testid$=-rtt], section[data-team] [data-testid$=-avg], section[data-team] [data-testid$=-loss]"))
-          if (e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().height > 2.2 * parseFloat(getComputedStyle(e).fontSize)) out.push(`cut or wrapped: ${name(e)} ${e.textContent}`);
-        return out.slice(0, 12);
-      }, phone);
-      expect(faults, `${size.width}x${size.height}`).toEqual([]);
+      expect(await faults(page, phone), `${size.width}x${size.height}`).toEqual([]);
     }
 
     await page.setViewportSize({ width: 1920, height: 1080 });
@@ -163,3 +168,58 @@ for (const c of CASES)
     expect(reads.length - n).toBeGreaterThanOrEqual(3);
     await ctx.close();
   });
+
+// A switch is down, a cable is out, a phone does not answer: the row says
+// which, and for how long, on every layout in both languages.
+for (const lang of ["zh-CN", "en-US"] as const)
+  test(`event screen: why a seat is offline and since when fits every layout (${lang})`, async ({ browser }) => {
+    test.setTimeout(180_000);
+    const words = lang === "zh-CN" ? { switch: "交换机断开", cable: "网线断开", silent: "无应答", line: /stage-2 断开，影响 TEAM 02，共 \d+ 个座位/ } : { switch: "Switch down", cable: "Unplugged", silent: "No reply", line: /stage-2 is down: TEAM 02, \d+ seats affected/ };
+    for (const c of CASES) {
+      const ctx = await browser.newContext({ locale: lang, viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
+      const page = await ctx.newPage();
+      expect((await page.request.post("/api/v2/auth/login", { data: { username: "admin", password: PASSWORD } })).ok()).toBe(true);
+      const since = new Date(Date.now() - 34 * 60_000 - 25_000).toISOString();
+      await mock(page, c, (t) => {
+        for (const team of t.teams)
+          for (const s of team.seats) {
+            const cause = team.team === 2 ? "switch" : team.team === 1 && s.seat === 1 ? "cable" : team.team === 1 && s.seat === 2 ? "silent" : undefined;
+            if (cause) Object.assign(s, { status: cause === "silent" ? "offline_expired" : "offline", latency_level: "offline", rtt_ms: null, loss: 1, cause, since });
+          }
+        t.outages = [{ name: "stage-2", teams: [2], seats: c.size, since }];
+      });
+      await page.goto(`/#/event?lang=${lang}`);
+      await expect(page.getByTestId("tournament-screen")).toHaveAttribute("data-layout", c.id);
+      await expect(page.getByTestId("screen-outage")).toContainText(words.line);
+      for (const [seat, cause] of [["1-1", "cable"], ["1-2", "silent"], ["2-1", "switch"]] as const) {
+        await expect(page.getByTestId(`seat-${seat}-rtt`)).toHaveText(words[cause]);
+        await expect(page.getByTestId(`seat-${seat}-since`)).toHaveText(lang === "zh-CN" ? /^3[45] 分 \d+ 秒$/ : /^3[45]m \d+s$/);
+      }
+      await expect(page.getByTestId("team-2-online")).toHaveText(`0/${c.size}`);
+      for (const size of [{ width: 1920, height: 1080 }, { width: 390, height: 844 }]) {
+        await page.setViewportSize(size);
+        await page.waitForTimeout(500);
+        expect(await faults(page, size.width < 500), `${c.id}/${c.size} ${size.width}x${size.height}`).toEqual([]);
+      }
+      await ctx.close();
+    }
+  });
+
+// Nothing was measured: how many are online is not known, and not 0.
+test("event screen: without readings the counts are not 0", async ({ browser }) => {
+  const c = CASES[0]!;
+  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1920, height: 1080 } });
+  const page = await ctx.newPage();
+  let some = false;
+  await mock(page, c, (t) => {
+    t.source = some ? "ok" : "no_samples";
+    for (const team of t.teams) for (const s of team.seats) if (!some || s.seat > 1) Object.assign(s, { status: "stale", latency_level: "unknown", rtt_ms: null, rtt_mean_ms: null, loss: null });
+  });
+  await page.goto("/#/event");
+  await expect(page.getByTestId("screen-online-count")).toHaveText(new RegExp(`^— / ${c.groups.flat().length * c.size}$`));
+  await expect(page.getByTestId("team-1-online")).toHaveText(`—/${c.size}`);
+  some = true;
+  await page.reload();
+  await expect(page.getByTestId("team-1-online")).toHaveText(`1/${c.size}`);
+  await ctx.close();
+});

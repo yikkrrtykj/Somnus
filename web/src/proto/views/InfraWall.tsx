@@ -14,12 +14,11 @@ import type { State } from "@/live/state";
 import { LIST_ROW, siteTraffic, slowestFirst, trafficRows, wallRoom, worstFirst } from "@/live/wall";
 import { Chart } from "../Chart";
 import { useEnum } from "../enum";
-import { fmtBps, fmtDuration, fmtPct, fmtTime } from "../format";
+import { fmtAge, fmtBps, fmtDuration, fmtPct, fmtTime } from "../format";
 import { stateDot, stateText } from "../ui";
 import { Bar, Spark } from "../parts";
 import { useScale } from "../scale";
 import { DataState, useNarrow, useViewport } from "./Bigscreen";
-import { fmtAge } from "./Health";
 import { deviceRows, rowState, type DeviceRow } from "./Infra";
 
 // The infrastructure screen, read from across the room with nobody at it: traffic per
@@ -282,7 +281,7 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
       ) : null}
       <div className="grid flex-1 gap-2 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
         <div className="min-w-0">
-          <Switches rows={switches} room={room} row={row} downSince={downSince} loaded={!!pv.body} ap={icmp && icmp.total ? { up: icmp.up + icmp.lossy, total: icmp.total } : null} detail={wide ? { ws, beat: pv.computedAt, uplinks: loads.data?.uplinks ?? {} } : undefined} link={!!framed} />
+          <Switches rows={switches} room={room} row={row} downSince={downSince} loaded={!!pv.body} ap={icmp && icmp.total ? { up: icmp.up + icmp.lossy, total: icmp.total, known: icmp.up + icmp.lossy + icmp.down > 0 } : null} detail={wide ? { ws, beat: pv.computedAt, uplinks: loads.data?.uplinks ?? {} } : undefined} link={!!framed} />
         </div>
         <div className="min-w-0">{wayOut.length ? <WayOut link={!!framed} rows={wayOut} room={room - 1} row={row} downSince={downSince} /> : null}</div>
       </div>
@@ -464,7 +463,7 @@ function SwitchTable({ ws, beat, rows, row, uplinks, link }: { ws?: string; beat
   );
 }
 
-function Switches({ rows, room, row, downSince, loaded, ap, detail, link }: { rows: Row[]; room: number; row: number; downSince: DownSince; loaded: boolean; ap: { up: number; total: number } | null; detail?: { ws?: string; beat?: string; uplinks: Record<string, PortState> }; link: boolean }) {
+function Switches({ rows, room, row, downSince, loaded, ap, detail, link }: { rows: Row[]; room: number; row: number; downSince: DownSince; loaded: boolean; ap: { up: number; total: number; known: boolean } | null; detail?: { ws?: string; beat?: string; uplinks: Record<string, PortState> }; link: boolean }) {
   const { t, i18n } = useTranslation();
   const down = rows.filter((r) => r.state === "critical");
   const slow = rows.filter((r) => r.state === "degraded").length;
@@ -475,7 +474,7 @@ function Switches({ rows, room, row, downSince, loaded, ap, detail, link }: { ro
   const must = rest.filter((r) => r.state !== "normal" || r.note).length;
   const shown = rest.length <= free ? rest : rest.slice(0, Math.max(must, free - 3));
   const more = rest.length - shown.length;
-  const apText = ap ? <span className={ap.up < ap.total ? "text-state-degraded" : undefined}>{t("proto.wall.ap", { up: ap.up, total: ap.total })}</span> : null;
+  const apText = ap ? <span className={ap.known && ap.up < ap.total ? "text-state-degraded" : undefined}>{t("proto.wall.ap", { up: ap.known ? ap.up : "—", total: ap.total })}</span> : null;
   return (
     <Section
       testId="wall-switches"
@@ -492,7 +491,7 @@ function Switches({ rows, room, row, downSince, loaded, ap, detail, link }: { ro
       }
       extra={
         <>
-          {rows.length ? t("proto.wall.online", { up: rows.length - down.length - silent, total: rows.length }) : null}
+          {rows.length ? t("proto.wall.online", { up: silent < rows.length ? rows.length - down.length - silent : "—", total: rows.length }) : null}
           {rows.length && apText ? " · " : null}
           {apText}
         </>

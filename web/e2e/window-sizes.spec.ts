@@ -28,10 +28,6 @@ async function signIn(page: Page) {
   await expect(page.getByTestId("logout")).toBeVisible();
 }
 
-// A known fault: this English name (config.field.grace) does not fit its box
-// and ends in dots. Once it is shorter, it is taken out of here.
-const KNOWN_CUT = ["Grey after … seconds offline"];
-
 for (const [name, width, height] of [
   ["MacBook", 1280, 640],
   ["MacBook Pro", 1512, 860],
@@ -52,7 +48,7 @@ for (const [name, width, height] of [
           cut: [...document.querySelectorAll("[data-testid=config-form] label > span.truncate")].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent),
         }));
         expect(off.wide, `${mod} ${lang} scrolls sideways`).toBeLessThanOrEqual(0);
-        expect(off.cut.filter((name) => !KNOWN_CUT.includes(name ?? "")), `${mod} ${lang}`).toEqual([]);
+        expect(off.cut, `${mod} ${lang}`).toEqual([]);
         // The maker's line in the corner lies under the button, not on it.
         const button = await page.getByTestId("config-save").boundingBox();
         const line = await page.getByTestId("byline").boundingBox();
