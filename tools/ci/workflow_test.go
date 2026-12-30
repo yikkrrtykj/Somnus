@@ -158,3 +158,16 @@ func TestFullQualificationWorkflow(t *testing.T) {
 		contains(t, w.jobs[id], "force_all: true", id)
 	}
 }
+
+// A pull request runs three minutes, main ten, and only a run of main with the
+// ten that passed is published.
+func TestOnlyTheLongRunIsPublished(t *testing.T) {
+	soak := readWorkflow(t, "v2.yml").jobs["soak"]
+	contains(t, soak, "name: V2 Standalone ${{ github.event_name == 'pull_request' && 'three' || 'ten' }}-minute run", "soak")
+	contains(t, soak, "SOAK: ${{ github.event_name == 'pull_request' && '180s' || '600s' }}", "soak")
+	contains(t, soak, `--soak "$SOAK"`, "soak")
+	release := readWorkflow(t, "release.yml").text
+	contains(t, release, `[ "$branch" != main ] || [ "$event" != push ] || [ "$conclusion" != success ]`, "release.yml")
+	contains(t, release, `select(.name == "V2 Standalone ten-minute run") | .conclusion`, "release.yml")
+	contains(t, release, `if [ "$ran" != success ]; then`, "release.yml")
+}

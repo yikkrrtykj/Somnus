@@ -569,18 +569,25 @@ jobs:
         run: go test -count=1 ./web ./internal/httpapi -run 'TestDist|TestC10'
       - run: npx playwright install --with-deps chromium
       - name: Real Go binary + SQLite + browser E2E (four roles, both languages)
-        run: npx playwright test --trace off --shard ${{ matrix.shard }}/3
+        run: |
+          node scripts/e2e-share.ts ${{ matrix.shard }} 3 | tee "$RUNNER_TEMP/files"
+          xargs npx playwright test --trace off <"$RUNNER_TEMP/files"
 
   release:
-    # E-R01 / E-R02 / E-R06: the RC candidate of the exact PR head commit
-    # (never the merge ref), uploaded as a downloadable artifact. Three jobs
-    # test it: release-repeat builds it once more, acceptance installs,
-    # upgrades and rolls it back, soak runs it, each on a machine of its own.
-    name: V2 RC packages
+    # E-R01 / E-R02 / E-R06: the packages of the exact PR head commit (never
+    # the merge ref), each on a machine of its own: the two of the release, and
+    # the upgrade target (same source, next version). acceptance installs,
+    # upgrades and rolls them back, soak runs them, packages compares them with
+    # a second build and puts the RC candidate together.
+    name: V2 package (${{ matrix.package }})
     needs: scope
     if: needs.scope.outputs.v2_go == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [amd64, arm64, next]
     env:
       HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
@@ -600,37 +607,40 @@ jobs:
       - name: Frontend build embedded in the packages
         working-directory: web
         run: npm ci --no-audit --no-fund && npx vite build
-      - name: Offline amd64/arm64 Standalone and Shadow packages
+      - name: Offline Standalone and Shadow package
         shell: bash
+        env:
+          PACKAGE: ${{ matrix.package }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
           # The number of the next release; the exact commit is in the
           # package (docs/RELEASE). release.yml publishes a number once.
-          v="$(tr -d '[:space:]' <deploy/v2/VERSION)"
-          tools/v2/build-release.sh --version "$v" --skip-web --components-cache "$RUNNER_TEMP/components" --out "$RUNNER_TEMP/rel1"
-          for a in amd64 arm64; do
-            tar -xzOf "$RUNNER_TEMP/rel1/somnus-$v-linux-$a.tar.gz" "somnus-$v/docs/RELEASE" | tee "$RUNNER_TEMP/RELEASE-$a"
-            grep -Fx "commit=$HEAD_SHA" "$RUNNER_TEMP/RELEASE-$a"
-          done
+          v="$(tr -d '[:space:]' <deploy/v2/VERSION)" arch="$PACKAGE"
+          [ "$PACKAGE" != next ] || { v="$v.next"; arch=amd64; }
+          tools/v2/build-release.sh --version "$v" --skip-web --arch "$arch" --components-cache "$RUNNER_TEMP/components" --out "$RUNNER_TEMP/built"
+          tar -xzOf "$RUNNER_TEMP/built/somnus-$v-linux-$arch.tar.gz" "somnus-$v/docs/RELEASE" | tee "$RUNNER_TEMP/RELEASE"
+          grep -Fx "commit=$HEAD_SHA" "$RUNNER_TEMP/RELEASE"
+          [ "$PACKAGE" = amd64 ] || exit 0
           mkdir -p "$RUNNER_TEMP/x" "$RUNNER_TEMP/root-shadow"
-          tar -xzf "$RUNNER_TEMP/rel1/somnus-$v-linux-amd64.tar.gz" -C "$RUNNER_TEMP/x"
+          tar -xzf "$RUNNER_TEMP/built/somnus-$v-linux-amd64.tar.gz" -C "$RUNNER_TEMP/x"
           pkg="$RUNNER_TEMP/x/somnus-$v"
           bash "$pkg/deploy/install.sh" --mode shadow --root "$RUNNER_TEMP/root-shadow" --no-systemd --no-user
           test "$("$RUNNER_TEMP/root-shadow/opt/monitor-v2/current/bin/monitor" version)" = "$v"
-      - name: Upload the RC candidate packages
+      - name: Hand it to the jobs that test it
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: monitor-v2-rc-${{ env.HEAD_SHA }}
-          retention-days: 30
+          name: monitor-v2-package-${{ matrix.package }}-${{ env.HEAD_SHA }}
+          retention-days: 1
+          compression-level: 0
           if-no-files-found: error
           path: |
-            ${{ runner.temp }}/rel1/somnus-*.tar.gz
-            ${{ runner.temp }}/rel1/SHA256SUMS-*
+            ${{ runner.temp }}/built/somnus-*.tar.gz
+            ${{ runner.temp }}/built/SHA256SUMS-*
 
   release-repeat:
-    # Built again from the same commit on another machine; acceptance compares
-    # the sums. The upgrade target too: same source, next version.
+    # Both built again from the same commit on another machine; packages
+    # compares the sums.
     name: V2 RC packages, second build
     needs: scope
     if: needs.scope.outputs.v2_go == 'true'
@@ -655,30 +665,73 @@ jobs:
       - name: Frontend build embedded in the packages
         working-directory: web
         run: npm ci --no-audit --no-fund && npx vite build
-      - name: The same packages again, and the next version
+      - name: The same packages again
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
           v="$(tr -d '[:space:]' <deploy/v2/VERSION)"
           tools/v2/build-release.sh --version "$v" --skip-web --components-cache "$RUNNER_TEMP/components" --out "$RUNNER_TEMP/rel2"
-          tools/v2/build-release.sh --version "$v.next" --skip-web --arch amd64 --components-cache "$RUNNER_TEMP/components" --out "$RUNNER_TEMP/next"
-          mkdir "$RUNNER_TEMP/repeat"
-          cp "$RUNNER_TEMP/rel2/SHA256SUMS-$v" "$RUNNER_TEMP/next/somnus-$v.next-linux-amd64.tar.gz" "$RUNNER_TEMP/repeat/"
-      - name: Hand them to the acceptance job
+      - name: Hand over their sums
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: monitor-v2-repeat-${{ env.HEAD_SHA }}
           retention-days: 1
           if-no-files-found: error
-          path: ${{ runner.temp }}/repeat/
+          path: ${{ runner.temp }}/rel2/SHA256SUMS-*
+
+  packages:
+    # The RC candidate, uploaded as a downloadable artifact: what release.yml
+    # publishes from the run of main.
+    name: V2 RC packages
+    needs: [scope, release, release-repeat]
+    if: needs.scope.outputs.v2_go == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: monitor-v2-package-amd64-${{ env.HEAD_SHA }}
+          path: ${{ runner.temp }}/amd64
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: monitor-v2-package-arm64-${{ env.HEAD_SHA }}
+          path: ${{ runner.temp }}/arm64
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: monitor-v2-repeat-${{ env.HEAD_SHA }}
+          path: ${{ runner.temp }}/repeat
+      - name: Both builds are the same, byte for byte
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          sums="$(basename repeat/SHA256SUMS-*)"
+          mkdir rel1
+          mv amd64/somnus-*.tar.gz arm64/somnus-*.tar.gz rel1/
+          cat "amd64/$sums" "arm64/$sums" >"rel1/$sums"
+          [ "$(wc -l <"rel1/$sums")" = 2 ]
+          (cd rel1 && sha256sum --strict -c "$sums")
+          diff "rel1/$sums" "repeat/$sums"
+      - name: Upload the RC candidate packages
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: monitor-v2-rc-${{ env.HEAD_SHA }}
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/rel1/somnus-*.tar.gz
+            ${{ runner.temp }}/rel1/SHA256SUMS-*
 
   acceptance:
     # Installed offline on this blank runner with the real systemd units and
     # accepted end to end against simulated SNMP devices, upgraded and rolled
     # back (tools/v2/acceptance/standalone.sh).
     name: V2 Standalone blank-machine acceptance
-    needs: [scope, release, release-repeat]
+    needs: [scope, release]
     if: needs.scope.outputs.v2_go == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -696,19 +749,12 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: monitor-v2-rc-${{ env.HEAD_SHA }}
+          name: monitor-v2-package-amd64-${{ env.HEAD_SHA }}
           path: ${{ runner.temp }}/rel1
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: monitor-v2-repeat-${{ env.HEAD_SHA }}
-          path: ${{ runner.temp }}/repeat
-      - name: Both builds are the same, byte for byte
-        shell: bash
-        run: |
-          set -euo pipefail
-          v="$(tr -d '[:space:]' <deploy/v2/VERSION)"
-          (cd "$RUNNER_TEMP/rel1" && sha256sum --strict -c "SHA256SUMS-$v")
-          diff "$RUNNER_TEMP/rel1/SHA256SUMS-$v" "$RUNNER_TEMP/repeat/SHA256SUMS-$v"
+          name: monitor-v2-package-next-${{ env.HEAD_SHA }}
+          path: ${{ runner.temp }}/next
       - name: Test dependencies
         working-directory: web
         run: npm ci --no-audit --no-fund
@@ -731,7 +777,7 @@ jobs:
           sudo env "PATH=$PATH" "PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright" \
             tools/v2/acceptance/standalone.sh \
             --package "$RUNNER_TEMP/rel1/somnus-$v-linux-amd64.tar.gz" \
-            --next-package "$RUNNER_TEMP/repeat/somnus-$v.next-linux-amd64.tar.gz" \
+            --next-package "$RUNNER_TEMP/next/somnus-$v.next-linux-amd64.tar.gz" \
             --snmpsim "$RUNNER_TEMP/snmpsim/bin/snmpsim-command-responder" \
             --work "$RUNNER_TEMP/acceptance" --shots "$RUNNER_TEMP/acceptance/shots" \
             --cut-network --soak 0
@@ -754,8 +800,10 @@ jobs:
             ${{ runner.temp }}/acceptance/shots/
 
   soak:
-    # The same installation on another machine, watched for ten minutes.
-    name: V2 Standalone ten-minute run
+    # The same installation on another machine, watched while it runs: three
+    # minutes in a pull request, ten on main. release.yml publishes only what
+    # ran the ten. Restarts and the end of the probe are in acceptance.
+    name: V2 Standalone ${{ github.event_name == 'pull_request' && 'three' || 'ten' }}-minute run
     needs: [scope, release]
     if: needs.scope.outputs.v2_go == 'true'
     runs-on: ubuntu-24.04
@@ -774,7 +822,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: monitor-v2-rc-${{ env.HEAD_SHA }}
+          name: monitor-v2-package-amd64-${{ env.HEAD_SHA }}
           path: ${{ runner.temp }}/rel1
       - name: Test dependencies
         working-directory: web
@@ -789,8 +837,11 @@ jobs:
           sudo systemctl disable snmpd || true
           python3 -m venv "$RUNNER_TEMP/snmpsim"
           "$RUNNER_TEMP/snmpsim/bin/pip" install -q snmpsim==1.1.7
-      - name: Blank machine, ten minutes of running (real systemd, offline)
+      - name: Blank machine, running without a break (real systemd, offline)
         shell: bash
+        env:
+          SOAK: ${{ github.event_name == 'pull_request' && '180s' || '600s' }}
+          WARMUP: ${{ github.event_name == 'pull_request' && '3m' || '5m' }}
         run: |
           set -euo pipefail
           v="$(tr -d '[:space:]' <deploy/v2/VERSION)"
@@ -799,7 +850,7 @@ jobs:
             --package "$RUNNER_TEMP/rel1/somnus-$v-linux-amd64.tar.gz" \
             --snmpsim "$RUNNER_TEMP/snmpsim/bin/snmpsim-command-responder" \
             --work "$RUNNER_TEMP/acceptance" \
-            --cut-network --no-browser --soak 600s --soak-warmup 5m
+            --cut-network --no-browser --no-restarts --soak "$SOAK" --soak-warmup "$WARMUP"
           grep -F '"check":"acceptance.complete","ok":true' "$RUNNER_TEMP/acceptance/report.jsonl"
           if grep -F '"ok":false' "$RUNNER_TEMP/acceptance/report.jsonl"; then exit 1; fi
       - name: Make the acceptance evidence readable (written as root)
@@ -819,7 +870,7 @@ jobs:
 
   v2-gate:
     name: V2 CI Gate
-    needs: [scope, test, prometheus, probe, snmp, race, vuln, static, contracts, frontend, release, release-repeat, acceptance, soak]
+    needs: [scope, test, prometheus, probe, snmp, race, vuln, static, contracts, frontend, release, release-repeat, packages, acceptance, soak]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -835,5 +886,5 @@ jobs:
         env:
           GATE_NAME: V2 CI Gate
           NEEDS_JSON: ${{ toJSON(needs) }}
-          SPEC_JSON: '[{"job":"test","label":"V2 Go tests","flag":"v2_go"},{"job":"prometheus","label":"V2 isolated Prometheus","flag":"v2_prometheus"},{"job":"probe","label":"V2 somnus-probe","flag":"v2_go"},{"job":"snmp","label":"V2 real SNMP agents","flag":"v2_snmp"},{"job":"race","label":"V2 Go race detector","flag":"v2_go"},{"job":"vuln","label":"V2 Go vulnerability scan","flag":"v2_go"},{"job":"static","label":"V2 static build","flag":"v2_go"},{"job":"contracts","label":"V2 contracts, goldens and action pins","flag":"v2_contracts"},{"job":"frontend","label":"V2 frontend, i18n and browser E2E","flag":"v2_go"},{"job":"release","label":"V2 RC packages","flag":"v2_go"},{"job":"release-repeat","label":"V2 RC packages, second build","flag":"v2_go"},{"job":"acceptance","label":"V2 Standalone blank-machine acceptance","flag":"v2_go"},{"job":"soak","label":"V2 Standalone ten-minute run","flag":"v2_go"}]'
+          SPEC_JSON: '[{"job":"test","label":"V2 Go tests","flag":"v2_go"},{"job":"prometheus","label":"V2 isolated Prometheus","flag":"v2_prometheus"},{"job":"probe","label":"V2 somnus-probe","flag":"v2_go"},{"job":"snmp","label":"V2 real SNMP agents","flag":"v2_snmp"},{"job":"race","label":"V2 Go race detector","flag":"v2_go"},{"job":"vuln","label":"V2 Go vulnerability scan","flag":"v2_go"},{"job":"static","label":"V2 static build","flag":"v2_go"},{"job":"contracts","label":"V2 contracts, goldens and action pins","flag":"v2_contracts"},{"job":"frontend","label":"V2 frontend, i18n and browser E2E","flag":"v2_go"},{"job":"release","label":"V2 packages","flag":"v2_go"},{"job":"release-repeat","label":"V2 RC packages, second build","flag":"v2_go"},{"job":"packages","label":"V2 RC packages","flag":"v2_go"},{"job":"acceptance","label":"V2 Standalone blank-machine acceptance","flag":"v2_go"},{"job":"soak","label":"V2 Standalone run","flag":"v2_go"}]'
         run: go run ./tools/ci gate --mode scoped
