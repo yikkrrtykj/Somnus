@@ -98,7 +98,7 @@ func seedRealB0(t *testing.T) StoreAttributor {
 // TestRealPrometheusInfra runs the B2 refresher against a real, isolated
 // Prometheus (tools/v2/infra_prometheus_isolated.sh, synthetic
 // fixtures/v2/b2-infra/metrics.om). Skipped without
-// MONITOR_V2_PROMETHEUS_URL; CI runs it for 2.53.1 and 3.5.0.
+// MONITOR_V2_PROMETHEUS_URL; CI runs it for the version the package brings.
 func TestRealPrometheusInfra(t *testing.T) {
 	url := os.Getenv("MONITOR_V2_PROMETHEUS_URL")
 	if url == "" {

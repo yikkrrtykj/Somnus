@@ -227,7 +227,12 @@ main() {
     journal_phase switched
   fi
 
-  # The Prometheus TSDB (standalone) is never touched by a rollback.
+  # The Prometheus history (standalone) is never touched by a rollback: a
+  # release that keeps it in another folder goes on with what it had there.
+  if [ "$mode" = "standalone" ] && [ "$(release_history_dir "$cur_real")" != "$(release_history_dir "$target_rel")" ]; then
+    record "history: ${target_ver} reads $(release_history_dir "$target_rel"), $(release_history_dir "$cur_real") stays"
+    log "曲线接着 ${target_ver} 停下时的画，${cur_ver} 运行期间的那段不显示。"
+  fi
   start_services "$mode"
   wait_ready 90
   journal_end
