@@ -177,7 +177,7 @@ sudo ./deploy/upgrade.sh
 5. From 2.2.9 or earlier, the service `monitor-v2-snmp` (somnus-snmp) is added. SNMP Exporter goes on reading until an administrator switches; a rollback to those releases returns to SNMP Exporter by itself.
 6. From 2.3.1 or earlier, Prometheus goes from 2.53 to 3.17 and its data to `/var/lib/monitor-v2/prometheus-v3`, with the history up to the upgrade:
    - `/var/lib/monitor-v2/prometheus` stays exactly as it was and is used again after a rollback, so the curves then end at the upgrade and go on from the rollback. Prometheus does not support 2.53 reading what 3.x wrote.
-   - Finished blocks are shared (hard links) and only the last hours are copied, which adds seconds to the downtime. Where the data directory is mounted by itself or has no hard links everything is copied, a minute or two for 10 GB.
+   - Finished blocks are shared (hard links) and only the last hours are copied, which adds seconds to the downtime. Where the data directory is mounted by itself or has no hard links everything is copied: usually a few minutes for 10 GB, as fast as the disk is.
    - The free space is checked before anything stops: there has to be room for the existing history once more. If the copy fails afterwards, the old version is started again.
    - After a rollback and a second upgrade the blocks of both are used; what the new version had not yet written to a block (the last 3 hours or so) is not.
    - The next successful upgrade removes the old folder with the old version. To free it earlier, once no rollback is wanted: `sudo find /var/lib/monitor-v2/prometheus -mindepth 1 -delete` (empty it, keep the folder itself).
