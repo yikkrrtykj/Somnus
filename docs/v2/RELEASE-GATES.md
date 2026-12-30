@@ -52,7 +52,7 @@ V2.0-C / V2.0-D 已合并：C（[#178](https://github.com/yikkrrtykj/monitor-aut
 
 | 工作流 | 常驻汇总检查 | 触发范围与隔离原则 | 并发取消 |
 | --- | --- | --- | --- |
-| [v2.yml](../../.github/workflows/v2.yml)（V2） | `V2 CI Gate` | Go/API/部署/共享夹具、`web/` 及前端 package 配置，或 `v2.yml`/`tools/ci/**` 变更时运行全量 `V2 Go tests`、`V2 Go race detector`、独立 `V2 Go vulnerability scan`（`govulncheck`）、`V2 isolated Prometheus`（2.53.1/3.5.0）、`V2 somnus-probe`（`amd64/arm64`：somnus-probe 和 somnus-snmp 的 Rust 测试、lint、依赖审计，真实 somnus-probe 对接 Prometheus 和 Go）、`V2 real SNMP agents`、`V2 static build`（`amd64/arm64` + smoke + ENOSPC）及 `V2 contracts, goldens and action pins`；仅 V2 文档变更只触发合同检查 | 仅同一 PR 新提交自动取消过时运行 |
+| [v2.yml](../../.github/workflows/v2.yml)（V2） | `V2 CI Gate` | Go/API/部署/共享夹具、`web/` 及前端 package 配置，或 `v2.yml`/`tools/ci/**` 变更时运行全量 `V2 Go tests`、`V2 Go race detector`、独立 `V2 Go vulnerability scan`（`govulncheck`）、`V2 isolated Prometheus`（2.53.1/3.5.0）、`V2 somnus-probe`（`amd64/arm64`：somnus-probe 和 somnus-snmp 的 Rust 测试、lint、依赖审计，真实 somnus-probe 对接 Prometheus 和 Go，somnus-snmp 和 Go 读同样的模拟设备、逐条请求和逐项结果比对）、`V2 real SNMP agents`、`V2 static build`（`amd64/arm64` + smoke + ENOSPC）及 `V2 contracts, goldens and action pins`；仅 V2 文档变更只触发合同检查 | 仅同一 PR 新提交自动取消过时运行 |
 | [phase0.yml](../../.github/workflows/phase0.yml)（Phase 0） | `Phase 0 CI Gate` | 合同检查（`contracts`）与已完成 SQLite 原型（`sqlite` / `sqlite-static` / `dependency-audit`）；`sqlite*` 仅在其目录变更、工作流变更或手动全量验收时运行。冻结 V1 回放和历史 V1 基准随 V1 源码一起退役 | 仅同一 PR 新提交自动取消过时运行 |
 | [full-qualification.yml](../../.github/workflows/full-qualification.yml) | `Full Compatibility Qualification Gate` | 手动 `workflow_dispatch` 入口；强制 `force_all: true` 并行执行全部 V2 与 Phase 0 套件，供里程碑退出、最终发布验收或跨栈疑难排查使用；单独修改 `full-qualification.yml` 本身亦保守触发全量验证 | 不取消 |
 

@@ -5,7 +5,7 @@
 //! is decided here; what it means is Somnus's business.
 //!
 //! The same rules as in Go (internal/ingest/snmp), request for request, so
-//! that either program can read; internal/snmpdevice holds them together.
+//! that either program can read; internal/ingest/snmp/somnus_test.go holds them together.
 
 mod bridge;
 mod entity;

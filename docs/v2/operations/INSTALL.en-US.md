@@ -248,6 +248,10 @@ The source tree ships `tools/v2/acceptance/standalone.sh` (the CI `release` job 
 
 From 2.3.0 the package carries two SNMP readers: SNMP Exporter and Somnus' own somnus-snmp. After an upgrade SNMP Exporter goes on reading. Both run; the one not in use sends nothing to the devices.
 
+From 2.3.2 somnus-snmp reads everything: port traffic, CPU, memory and uptime, and also interfaces, serial numbers, transceivers, LLDP/CDP neighbours, MAC and ARP tables, temperatures, fans, power supplies and PoE. Before the switch Somnus itself reads the second part. Comparing, switching and switching back cover all of it together.
+
+Where 2.3.0 or 2.3.1 was switched already, somnus-snmp goes on reading the ports after the upgrade and Somnus itself the rest; the page offers both directions, and one more comparison lets the rest switch too.
+
 Where: sign in, System Health → SNMP reader (administrators only).
 
 1. **Start comparison**: both read every device at the same time; the page counts devices, values and differences. A verdict usually takes 5 to 10 minutes. Monitoring goes on.
@@ -266,6 +270,8 @@ Devices answer more requests during a comparison. Requests per device and minute
 | Catalyst 1000 | 25 | 36 | 11 |
 | Hillstone firewall (one unit) | 319 | 388 | 69 |
 
+What Somnus itself reads is not in the table: either program sends the same number of requests for it, so about twice as many during a comparison.
+
 A comparison stops by itself after 24 hours and on a switch, and can be stopped at any time.
 
-somnus-snmp restarts within a second if it fails. While it is stopped, SNMP metrics such as traffic have no new samples; no device is reported down. Scope, data format and how values are compared: [probe/snmp/README.md](../../../probe/snmp/README.md).
+somnus-snmp restarts within a second if it fails. While it is stopped, SNMP metrics such as traffic have no new samples, and neighbours, MAC and ARP tables stay as they were last read; no device is reported down. Scope, data format and how values are compared: [probe/snmp/README.md](../../../probe/snmp/README.md).

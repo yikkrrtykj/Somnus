@@ -4,10 +4,10 @@
 | --- | --- | --- |
 | Prometheus | 抓取、时序、recording rules、历史查询 | 外部超时和空结果区分；重复查询合并，有界范围、步长、series 和标签 |
 | SNMP Exporter | 标准 IF-MIB、接口流量/错误和资源 | 复用抓取配置；按型号和指标分档，改周期前验证设备负载 |
-| [somnus-snmp](../../probe/snmp/README.md) | 2.3.0 起和 SNMP Exporter 一起安装，module、指标名、标签相同；由哪个采集在系统健康页切换，默认 SNMP Exporter | 同一时刻 Prometheus 只问其中一个；对比期间另一个由 Somnus 按相同间隔问，结果只用来对比，不入库 |
+| [somnus-snmp](../../probe/snmp/README.md) | 2.3.0 起和 SNMP Exporter 一起安装，module、指标名、标签相同；由哪个采集在系统健康页切换，默认 SNMP Exporter | 同一时刻 Prometheus 只问其中一个；对比期间另一个由 Somnus 按相同间隔问，结果只用来对比，不入库。2.3.2 起“Go 专项”读的设备内容也由它读，和指标一起对比、切换、切回，默认仍由 Go 读 |
 | [somnus-probe](../../probe/README.md) | ICMP/TCP/HTTP 探测（2.2.8 及以前为 Blackbox Exporter，job 和指标名不变） | `probe_success` 按协议解释；应用失败率独立于 ICMP 丢包 |
 | UniFi 控制器 | AP 在线、客户端数、控制器观测（V2 直接登录读取，不需要 Unpoller） | 独立于 AP ICMP；缺样或陈旧产生 Unknown/Stale |
-| Go 专项 | 指定 GET、身份和厂商 MIB、LLDP/CDP/FDB | 限目标、轮次、并发、请求与返回规模；按源保留证据，不无限 walk |
+| Go 专项 | 指定 GET、身份和厂商 MIB、LLDP/CDP/FDB | 限目标、轮次、并发、请求与返回规模；按源保留证据，不无限 walk。切换后由 somnus-snmp 按同样顺序问、给同样的报告；周期、上限、身份和告警判断仍在 Go |
 | LibreNMS / Grafana | 可选资产与历史 RRD / 工程师排障 | 按兼容矩阵逐步解绑；保留 authenticated Inspector 的退化语义 |
 
 指标记录源身份、采集时间、可辨别的查询成功/失败、单位及质量。Counter64 流量使用同一身份、同一 epoch 的有效样本；下降触发 reset/重基线，缺样不补 0。WAN 冻结键保持目标+ifIndex，在 V2 内部另用稳定 Port ID 映射；VIP/物理成员不能重复汇总。Tunnel 按 per-tunnel IF-MIB 来源及 SA/重协商窗口检验，SVI 明确计数方向且不与 WAN/Tunnel 相加。禁重复抓取生产目标。阶段0只审计已合入的 ISP 输入输出契约。
