@@ -683,7 +683,9 @@ check_history_space() {
   local dir need free
   dir="$(p "$DATA_DIR")/$1"
   [ -d "$dir" ] || return 0
-  need=$(($(du -sk -- "${dir}/" | cut -f1) / 1024 + 1024))
+  # Prometheus is running: a file that goes while they are counted is no error.
+  need="$(du -sk -- "${dir}/" 2>/dev/null | cut -f1 || true)"
+  need=$((${need:-0} / 1024 + 1024))
   free=$(($(df -Pk -- "$(p "$DATA_DIR")" | awk 'NR == 2 { print $4 }') / 1024))
   if [ "$free" -lt "$need" ]; then
     log "历史曲线要留一份给退回用，需要 ${need} MB 空间，现在只剩 ${free} MB。先腾出空间再升级。"
