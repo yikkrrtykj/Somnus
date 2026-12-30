@@ -205,20 +205,22 @@ function SeatRow({ d, i, wall, preview, ws, density, ipInline, cramped }: { d: S
   // Eight teams side by side in a small window: the loss, or how long a seat
   // is offline, goes to the line of the address.
   const below = cramped && !ipInline && !wall;
+  const since = r.measured ? undefined : d.since;
+  const small = since ? "text-[0.8em] leading-tight" : "text-[0.86em] leading-tight";
   const ip = !wall && d.address ? (
-    <span className={cn("truncate text-slate-400", below ? "text-[0.86em] leading-tight" : ipInline ? tight && "text-[0.92em]" : "col-span-5 col-start-2 text-[0.86em] leading-tight")} data-testid={`seat-${d.team}-${d.seat}-ip`}>
+    <span className={cn("truncate text-slate-400", below ? small : ipInline ? tight && "text-[0.92em]" : "col-span-5 col-start-2 text-[0.86em] leading-tight")} data-testid={`seat-${d.team}-${d.seat}-ip`}>
       {d.address}
     </span>
   ) : !wall && ipInline ? (
     <span className="text-slate-600">—</span>
   ) : null;
-  const offline = d.since && !r.measured ? (
-    <span className={cn("text-right", below ? "whitespace-nowrap text-[0.86em] leading-tight" : "min-w-[4em]", below && stateText[state])} data-testid={`seat-${d.team}-${d.seat}-since`}>
-      <Since at={d.since} />
+  const offline = since ? (
+    <span className={cn("text-right", below ? ["whitespace-nowrap", small, stateText[state]] : "min-w-[4em]")} data-testid={`seat-${d.team}-${d.seat}-since`}>
+      <Since at={since} />
     </span>
   ) : null;
   const loss = (
-    <span className={cn("text-right", below && "text-[0.86em] leading-tight", d.status === "loss" && d.loss && r.measured ? "text-state-degraded" : "text-slate-400")} data-testid={`seat-${d.team}-${d.seat}-loss`}>
+    <span className={cn("text-right", below && small, d.status === "loss" && d.loss && r.measured ? "text-state-degraded" : "text-slate-400")} data-testid={`seat-${d.team}-${d.seat}-loss`}>
       {lossText(d, r.measured)}
     </span>
   );
@@ -258,7 +260,7 @@ function SeatRow({ d, i, wall, preview, ws, density, ipInline, cramped }: { d: S
         </>
       )}
       {below ? (
-        <span className="col-span-4 col-start-2 flex min-w-0 items-center justify-between gap-[0.4em]">
+        <span className="col-span-4 col-start-2 flex min-w-0 items-center justify-between gap-[0.2em]">
           {ip ?? <span />}
           {offline ?? loss}
         </span>
