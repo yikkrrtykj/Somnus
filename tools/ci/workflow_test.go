@@ -171,3 +171,38 @@ func TestOnlyTheLongRunIsPublished(t *testing.T) {
 	contains(t, release, `select(.name == "V2 Standalone ten-minute run") | .conclusion`, "release.yml")
 	contains(t, release, `if [ "$ran" != success ]; then`, "release.yml")
 }
+
+// The Go of the runner is that of go.mod: another one fetches the right one
+// into the module cache first, and the saved cache then fails to unpack, so
+// that every job compiles everything again.
+func TestWorkflowsUseTheToolchainOfGoMod(t *testing.T) {
+	mod, err := os.ReadFile(filepath.Join("..", "..", "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := first(t, regexp.MustCompile(`(?m)^toolchain go(\S+)$`), string(mod), "toolchain in go.mod")
+	files, err := filepath.Glob(filepath.Join("..", "..", ".github", "workflows", "*.yml"))
+	if err != nil || len(files) == 0 {
+		t.Fatal(files, err)
+	}
+	named := regexp.MustCompile(`go-version: '([^']+)'`)
+	cache := regexp.MustCompile(`\.github/go-cache/(\S+)`)
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range named.FindAllStringSubmatch(string(raw), -1) {
+			if m[1] != want {
+				t.Errorf("%s: Go %s, go.mod has %s", filepath.Base(f), m[1], want)
+			}
+		}
+		// A file that is not there gives the job the cache of all the others.
+		for _, m := range cache.FindAllStringSubmatch(string(raw), -1) {
+			name, _, _ := strings.Cut(m[1], "${{")
+			if found, _ := filepath.Glob(filepath.Join("..", "..", ".github", "go-cache", name+"*")); len(found) == 0 {
+				t.Errorf("%s: no .github/go-cache/%s", filepath.Base(f), m[1])
+			}
+		}
+	}
+}

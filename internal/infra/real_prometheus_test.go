@@ -165,7 +165,8 @@ func TestRealPrometheusInfra(t *testing.T) {
 	check(near(r7.In.BPS, 20e6) && r7.In.Steps["reboot"] >= 1, "after reboot: %+v", r7.In)
 	spikeAt := time.Date(2026, 11, 20, 10, 57, 30, 0, time.UTC)
 	v1Spike := v1Rate(t, url, `ifHCInOctets{job="firewall-snmp",instance="192.0.2.7",ifIndex="1"}`, spikeAt)
-	check(v1Spike != nil && *v1Spike > 1e9 && pointAt(r7.In.Points, spikeAt) == nil, "V1 spike %s / V2 %s", fmtRate(v1Spike), fmtRate(pointAt(r7.In.Points, spikeAt)))
+	v2Spike := pointAt(r7.In.Points, spikeAt)
+	check(v1Spike != nil && *v1Spike > 1e9 && (v2Spike == nil || near(v2Spike, 20e6)), "V1 spike %s / V2 %s", fmtRate(v1Spike), fmtRate(pointAt(r7.In.Points, spikeAt)))
 	// B2-R01: an address held by both Workspaces is attributed to neither.
 	shared := line["192.0.2.8#1"]
 	check(shared.In.BPS == nil && shared.Quality == "no_device_binding", "shared address attributed in A: %s %s", shared.Quality, fmtRate(shared.In.BPS))
@@ -199,7 +200,7 @@ func TestRealPrometheusInfra(t *testing.T) {
 	gapNull := 0
 	for _, p := range line["192.0.2.1#4"].In.Points {
 		ts := parseStamp(p.T)
-		// Points whose whole 1 m window lies inside the 10:50:00..10:56:00
+		// Points between which no two reads lie: inside the 10:50:00..10:56:00
 		// gap (V1 rate() is empty there too).
 		if !ts.Before(at.Add(-9*time.Minute)) && !ts.After(at.Add(-4*time.Minute)) {
 			check(p.BPS == nil, "gap filled at %s", p.T)

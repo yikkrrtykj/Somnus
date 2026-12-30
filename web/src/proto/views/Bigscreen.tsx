@@ -219,7 +219,9 @@ function SeatRow({ d, i, wall, preview, ws, density, ipInline, cramped }: { d: S
           </span>
         ) : null}
       </span>
-      {ipInline ? ip : <span />}
+      {/* A cell of its own also without an address: the figures keep their
+          columns. */}
+      {(ipInline && ip) || <span />}
       {d.since && !r.measured ? (
         // One cell for both, so that a long reason takes no width from the
         // address.
