@@ -787,14 +787,15 @@ func (x *incidents) lines(ctx context.Context, ws string, from, to time.Time, on
 			}
 			for k, l := range res.Lines {
 				o := &out[i+k]
-				o.PeakOverS = max(o.PeakOverS, res.RateWindowSeconds)
+				o.PeakOverS = max(o.PeakOverS, res.PeakWindowSeconds)
 				for _, p := range l.Points {
-					o.PeakIn, o.PeakOut = higher(o.PeakIn, p.InBPS), higher(o.PeakOut, p.OutBPS)
+					in, sent := p.Peak()
+					o.PeakIn, o.PeakOut = higher(o.PeakIn, in), higher(o.PeakOut, sent)
 					at, err := timefmt.Parse(p.T)
-					for way, v := range []*float64{p.InBPS, p.OutBPS} {
-						if v != nil && err == nil {
-							o.Traffic.Add(way, at, *v)
-							means[i+k][way].add(*v)
+					for way, v := range [][2]*float64{{p.InBPS, in}, {p.OutBPS, sent}} {
+						if v[0] != nil && err == nil {
+							means[i+k][way].add(*v[0])
+							o.Traffic.Add(way, at, *v[1])
 						}
 					}
 				}

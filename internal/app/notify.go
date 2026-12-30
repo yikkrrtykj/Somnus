@@ -619,11 +619,12 @@ func infraSignals(v infra.View, lines map[string]string) []notify.Signal {
 		if line == "" {
 			line = lines[name]
 		}
+		in, sent := l.MeanUtilization()
 		for _, dir := range []struct {
 			name string
 			u    *float64
 			bps  *float64
-		}{{"in", l.InUtilization, l.In.BPS}, {"out", l.OutUtilization, l.Out.BPS}} {
+		}{{"in", in, l.In.MeanBPS}, {"out", sent, l.Out.MeanBPS}} {
 			st := notify.StatusUnknown
 			detail := map[string]string{notify.DetailDirection: dir.name, notify.DetailThreshold: "90"}
 			if !expired["wan"] && dir.u != nil && *dir.u >= 0 && *dir.u < ispBandwidthMax {

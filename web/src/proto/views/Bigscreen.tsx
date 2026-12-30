@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DOWN, INK, SERIES, STATE, UP } from "@/lib/palette";
 import { cn, goFull } from "@/lib/utils";
@@ -49,14 +49,22 @@ function useSize<T extends HTMLElement>(): [React.RefObject<T>, { w: number; h: 
   return [ref, size];
 }
 
+// The size of the screen to draw where it is not the window: the preview in the
+// configuration (index.css --screen-w, --screen-h have it for the texts).
+export const ScreenSize = createContext<{ w: number; h: number } | null>(null);
+
+// 1080p, the display most events have; larger ones look the same.
+export const PREVIEW = { w: 1920, h: 1080 };
+
 export function useViewport(): { w: number; h: number } {
+  const drawn = useContext(ScreenSize);
   const [v, setV] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
   useEffect(() => {
     const on = () => setV({ w: window.innerWidth, h: window.innerHeight });
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
   }, []);
-  return v;
+  return drawn ?? v;
 }
 
 // A phone held sideways is wide enough and far too low for the wall layout.
@@ -162,6 +170,7 @@ interface TeamProps {
   trendIssue?: string; // source failure / stale trend: overlay text
   counted: boolean; // the readings are current
   density: Density;
+  vw: number;
   vh: number;
 }
 
@@ -173,9 +182,9 @@ const THRESHOLDS = [
 ];
 
 const fontOf: Record<Density, string> = {
-  match: "text-[clamp(13px,min(0.95vw,1.7vh),64px)]",
-  six: "text-[clamp(12px,min(0.82vw,1.48vh),56px)]",
-  large: "text-[clamp(11px,min(0.68vw,1.21vh),44px)]",
+  match: "text-[clamp(13px,min(0.95*var(--screen-w),1.7*var(--screen-h)),64px)]",
+  six: "text-[clamp(12px,min(0.82*var(--screen-w),1.48*var(--screen-h)),56px)]",
+  large: "text-[clamp(11px,min(0.68*var(--screen-w),1.21*var(--screen-h)),44px)]",
 };
 
 function fontPx(density: Density, vw: number, vh: number): number {
@@ -185,7 +194,7 @@ function fontPx(density: Density, vw: number, vh: number): number {
 
 // One seat: number, full IP (operators), RTT, average, loss, in the state
 // colour of its status (RC.4 D3).
-function SeatRow({ d, i, wall, preview, ws, density, ipInline }: { d: SeatData; i: number; wall?: boolean; preview?: boolean; ws?: string; density: Density; ipInline: boolean }) {
+function SeatRow({ d, i, wall, preview, ws, density, ipInline, cramped }: { d: SeatData; i: number; wall?: boolean; preview?: boolean; ws?: string; density: Density; ipInline: boolean; cramped: boolean }) {
   const { t } = useTranslation();
   const state = healthState[d.health];
   const r = readingOf(d, t as unknown as (k: string) => string);
@@ -226,10 +235,10 @@ function SeatRow({ d, i, wall, preview, ws, density, ipInline }: { d: SeatData; 
         <>
           {/* The larger figure makes the row no higher: the chart below is
               sized from the first row, whatever it shows. */}
-          <span className={cn("text-right font-semibold", r.measured ? "text-[1.12em] leading-none" : "", stateText[state])} data-testid={`seat-${d.team}-${d.seat}-rtt`}>
+          <span className={cn("whitespace-nowrap text-right font-semibold", r.measured ? "text-[1.12em] leading-none" : "", stateText[state])} data-testid={`seat-${d.team}-${d.seat}-rtt`}>
             {r.text}
           </span>
-          <span className="text-right text-slate-400" title={t("proto.screen.avgTitle")} data-testid={`seat-${d.team}-${d.seat}-avg`}>
+          <span className="whitespace-nowrap text-right text-slate-400" title={t("proto.screen.avgTitle")} data-testid={`seat-${d.team}-${d.seat}-avg`}>
             {r.measured ? fmtMs(d.mean) : "—"}
           </span>
           <span className={cn("text-right", d.status === "loss" && d.loss && r.measured ? "text-state-degraded" : "text-slate-400")} data-testid={`seat-${d.team}-${d.seat}-loss`}>
@@ -242,8 +251,8 @@ function SeatRow({ d, i, wall, preview, ws, density, ipInline }: { d: SeatData; 
   );
   const cls = cn(
     "grid items-center gap-y-0 rounded px-[0.35em] py-[0.1em] tabular-nums",
-    tight ? "gap-x-[0.4em]" : "gap-x-[0.5em]",
-    tight ? "grid-cols-[auto_auto_minmax(0,1fr)_auto_4.2em_2.6em]" : ipInline || wall ? "grid-cols-[auto_auto_minmax(0,1fr)_auto_4.2em_3.2em]" : "grid-cols-[auto_minmax(0,auto)_minmax(0,1fr)_auto_4.2em_3.2em]",
+    tight || cramped ? "gap-x-[0.4em]" : "gap-x-[0.5em]",
+    cramped ? "grid-cols-[auto_auto_minmax(0,1fr)_auto_3.6em_2.6em]" : tight ? "grid-cols-[auto_auto_minmax(0,1fr)_auto_4.2em_2.6em]" : ipInline || wall ? "grid-cols-[auto_auto_minmax(0,1fr)_auto_4.2em_3.2em]" : "grid-cols-[auto_minmax(0,auto)_minmax(0,1fr)_auto_4.2em_3.2em]",
     d.health === "critical" ? "bg-state-critical/15" : d.health === "degraded" ? "bg-state-degraded/10" : "",
   );
   const title = d.address ? t("proto.screen.openLatency", { player: label, ip: d.address }) : `${label} · ${t("proto.diag.latency")}`;
@@ -258,16 +267,19 @@ function SeatRow({ d, i, wall, preview, ws, density, ipInline }: { d: SeatData; 
 
 const isOnline = (d: SeatData) => d.status !== undefined && ONLINE_STATUSES.has(d.status) && d.health !== "unknown";
 
-function Team({ team, name, data, t: times, shape, narrow, wall, preview, ws, trendIssue, counted, density, vh }: TeamProps) {
+function Team({ team, name, data, t: times, shape, narrow, wall, preview, ws, trendIssue, counted, density, vw, vh }: TeamProps) {
   const { t } = useTranslation();
   const [body, size] = useSize<HTMLDivElement>();
   const [rowRef, row] = useSize<HTMLDivElement>();
   const worst: State = data.some((d) => d.health === "critical") ? "critical" : data.some((d) => d.health === "degraded") ? "degraded" : data.every((d) => d.health === "normal") ? "normal" : "unknown";
   const label = (d: SeatData) => t("proto.screen.seat", { seat: d.seat });
-  const f = fontPx(density, window.innerWidth, vh);
+  const f = fontPx(density, vw, vh);
   // Full IP on one line with the reading when the card is wide enough,
   // else on a second line: never hidden (operators), never truncated.
-  const ipInline = wall || size.w >= f * (density === "large" ? 22 : 27);
+  const ipInline = wall || size.w >= f * (density === "large" ? 23.8 : 27);
+  // Eight teams side by side in a small window: columns as narrow as the
+  // longest reading.
+  const cramped = density === "large" && size.w < f * 16.5;
   const n = Math.max(1, data.length);
   // O11 / O4 / O5: the trend height is bounded by the screen, never the
   // rest of the card: per seat ≈ 7.4 % of the height (80 px at 1080p),
@@ -319,7 +331,7 @@ function Team({ team, name, data, t: times, shape, narrow, wall, preview, ws, tr
             {data.map((d, i) => (
               <li key={d.seat} className="min-w-0" data-testid={`seat-${team}-${d.seat}`} data-state={healthState[d.health]} data-status={d.status ?? "none"} data-trend={d.trend}>
                 <div ref={i === 0 ? rowRef : undefined}>
-                  <SeatRow d={d} i={i} wall={wall} preview={preview} ws={ws} density={density} ipInline={ipInline} />
+                  <SeatRow d={d} i={i} wall={wall} preview={preview} ws={ws} density={density} ipInline={ipInline} cramped={cramped} />
                 </div>
                 <div className="mt-0.5" data-testid={i === 0 ? `trend-team-${team}` : undefined}>
                   {ready ? (
@@ -350,7 +362,7 @@ function Team({ team, name, data, t: times, shape, narrow, wall, preview, ws, tr
               {data.map((d, i) => (
                 <li key={d.seat} className="min-w-0" data-testid={`seat-${team}-${d.seat}`} data-state={healthState[d.health]} data-status={d.status ?? "none"} data-trend={d.trend}>
                   <div ref={i === 0 ? rowRef : undefined}>
-                    <SeatRow d={d} i={i} wall={wall} preview={preview} ws={ws} density={density} ipInline={ipInline} />
+                    <SeatRow d={d} i={i} wall={wall} preview={preview} ws={ws} density={density} ipInline={ipInline} cramped={cramped} />
                   </div>
                 </li>
               ))}
@@ -641,7 +653,8 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
   const stage = useStage(preview ? undefined : ws);
   const live = useLive(preview ? undefined : ws);
   const evTrend = useEventTrend(preview ? undefined : ws);
-  const narrow = useNarrow(PHONE);
+  const phone = useNarrow(PHONE);
+  const narrow = phone && !useContext(ScreenSize);
 
   const layoutId = preview ? preview.layoutId : (stage.data?.stage_layout ?? null);
   const base = findLayout(layoutId);
@@ -755,7 +768,7 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
   const header = (
     <header className="flex min-w-0 items-center gap-2 px-1" data-testid="screen-header">
       {lead}
-      <h1 className="min-w-0 truncate text-[clamp(15px,min(1.15vw,2vh),64px)] font-semibold text-slate-100" title={eventName} data-testid="screen-title">
+      <h1 className="min-w-0 truncate text-[clamp(15px,min(1.15*var(--screen-w),2*var(--screen-h)),64px)] font-semibold text-slate-100" title={eventName} data-testid="screen-title">
         {preview ? (
           t(`proto.layouts.${layout?.id ?? "match-5v5"}` as "proto.layouts.match-5v5")
         ) : lead ? (
@@ -773,17 +786,17 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
       ) : null}
       <span className="ml-auto inline-flex items-center gap-2">
         {!preview && live.polling && live.snap ? (
-          <span className="rounded border border-bg-3 px-1.5 text-[clamp(11px,min(0.7vw,1.24vh),36px)] text-slate-400" data-testid="screen-polling">
+          <span className="rounded border border-bg-3 px-1.5 text-[clamp(11px,min(0.7*var(--screen-w),1.24*var(--screen-h)),36px)] text-slate-400" data-testid="screen-polling">
             {t("proto.screen.polling")}
           </span>
         ) : null}
         {!preview && tour.status !== "valid" ? (
-          <span className="rounded border border-state-stale/60 px-1.5 text-[clamp(11px,min(0.7vw,1.24vh),36px)] text-state-stale" data-testid="screen-seats-status" data-status={tour.status}>
+          <span className="rounded border border-state-stale/60 px-1.5 text-[clamp(11px,min(0.7*var(--screen-w),1.24*var(--screen-h)),36px)] text-state-stale" data-testid="screen-seats-status" data-status={tour.status}>
             {t(`live.status.${tour.status}`)}
           </span>
         ) : null}
         {!preview && source && source !== "ok" ? (
-          <span className={cn("rounded border px-1.5 text-[clamp(11px,min(0.7vw,1.24vh),36px)]", sourceTone[source])} data-testid="screen-source" data-source={source}>
+          <span className={cn("rounded border px-1.5 text-[clamp(11px,min(0.7*var(--screen-w),1.24*var(--screen-h)),36px)]", sourceTone[source])} data-testid="screen-source" data-source={source}>
             {t(`proto.screen.source.${source}`)}
           </span>
         ) : !preview && source === "ok" ? (
@@ -794,6 +807,9 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
       </span>
     </header>
   );
+  // With the addresses below the readings a small window has no room for three
+  // rows of teams: they keep their height and the page scrolls.
+  const rowMin = !wall && !preview && layout && layout.kind !== "match" ? Math.round(fontPx(layout.groups.flat().length <= 6 ? "six" : "large", vp.w, vp.h) * (2 + 2.8 * layout.teamSize) + 70) : 0;
   if (!layout) {
     return (
       <div className="flex h-full min-h-0 flex-col p-1.5" data-testid="tournament-screen" data-layout="" data-wall={wall ? "true" : "false"}>
@@ -830,7 +846,7 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
         </p>
       ) : null}
       {!preview ? (
-        <div className={cn("grid gap-1 text-[clamp(11px,min(0.72vw,1.28vh),40px)]", narrow ? "grid-cols-1" : "items-stretch")} style={narrow ? undefined : { gridTemplateColumns: `auto ${lines.length ? `minmax(0, ${Math.max(1, lines.length) * 3}fr)` : ""} ${servers.length ? `minmax(0, ${servers.length > 5 ? 6 : 4}fr)` : ""}` }} data-testid="screen-band">
+        <div className={cn("grid gap-1 text-[clamp(11px,min(0.72*var(--screen-w),1.28*var(--screen-h)),40px)]", narrow ? "grid-cols-1" : "items-stretch")} style={narrow ? undefined : { gridTemplateColumns: `auto ${lines.length ? `minmax(0, ${Math.max(1, lines.length) * 3}fr)` : ""} ${servers.length ? `minmax(0, ${servers.length > 5 ? 6 : 4}fr)` : ""}` }} data-testid="screen-band">
           {/* D2: the online count stands alone ("64 / 64"); the event
               average is its own compact figure, never inside the count. */}
           <div className="flex flex-col gap-1 tabular-nums">
@@ -858,7 +874,7 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
           {servers.length ? <ServerList servers={servers} trend={evData?.servers} step={evData?.step_seconds} end={evEnd} start={evStart} rowH={serverRowH} /> : null}
         </div>
       ) : null}
-      <div className={cn("grid gap-1", !narrow && "min-h-0 flex-1")} style={narrow ? undefined : { gridTemplateRows: `repeat(${rows.length}, minmax(0, 1fr))` }}>
+      <div className={cn("grid gap-1", !narrow && "min-h-0 flex-1")} style={narrow ? undefined : { gridTemplateRows: `repeat(${rows.length}, minmax(${rowMin}px, 1fr))` }}>
         {rows.map((row, ri) => (
           <div key={ri} className={cn("grid gap-1", narrow ? "grid-cols-1 landscape:grid-cols-2" : "min-h-0")} style={narrow ? undefined : { gridTemplateColumns: `repeat(${row.length}, minmax(0, 1fr))` }} data-testid={`screen-row-${ri}`}>
             {row.map((team) => (
@@ -876,11 +892,36 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
                 ws={ws}
                 trendIssue={trendIssue}
                 counted={current}
+                vw={vp.w}
                 vh={vp.h}
               />
             ))}
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+// The event screen as it will look, before the stage is applied: a whole 1080p
+// screen made smaller, so every row, card and text has the place and the
+// proportions it has there. A phone shows its own list.
+export function StagePreview({ stage }: { stage: PreviewStage }) {
+  return useNarrow() ? <TournamentScreen preview={stage} /> : <SmallScreen stage={stage} />;
+}
+
+function SmallScreen({ stage }: { stage: PreviewStage }) {
+  const [box, { w }] = useSize<HTMLDivElement>();
+  const k = w / PREVIEW.w;
+  return (
+    <div ref={box} className="relative w-full overflow-hidden border border-bg-3" style={{ height: Math.round(k * PREVIEW.h) }} data-testid="stage-preview">
+      <div
+        className="absolute left-0 top-0 origin-top-left"
+        style={{ width: PREVIEW.w, height: PREVIEW.h, transform: `scale(${k})`, "--screen-w": `${PREVIEW.w / 100}px`, "--screen-h": `${PREVIEW.h / 100}px` } as CSSProperties}
+      >
+        <ScreenSize.Provider value={PREVIEW}>
+          <TournamentScreen preview={stage} />
+        </ScreenSize.Provider>
       </div>
     </div>
   );

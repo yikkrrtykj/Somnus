@@ -138,6 +138,12 @@ test("a computer is slow: from the search to its port, the errors and a traffic 
   await expect(page.getByTestId("port-troubles")).toHaveAttribute("data-n", "1");
   await expect(page.getByTestId("port-total-errors")).not.toContainText("—");
   await expect(page.getByTestId("port-total-cut")).toContainText("1 次");
+  // A burst is not lost in the means, however long the time shown.
+  for (const span of ["w3600", "w10800"]) {
+    await page.getByTestId(`time-${span}`).click();
+    await expect(page.getByTestId("port-top-in")).toContainText("940");
+  }
+  await page.getByTestId("time-w3600").click();
   // What the errors were, what they come from and what to do.
   const errors = page.getByTestId("port-trouble-errors");
   await expect(errors).toHaveAttribute("data-course", "lasting");

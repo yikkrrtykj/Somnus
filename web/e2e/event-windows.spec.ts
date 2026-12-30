@@ -55,6 +55,10 @@ for (const lang of ["zh-CN", "en-US"] as const) {
       for (const size of WINDOWS) {
         await page.setViewportSize(size);
         await page.waitForTimeout(400);
+        // A whole 16:9 screen, except on a phone.
+        const box = await page.getByTestId("stage-preview").boundingBox();
+        expect(box === null, `${size.width}`).toBe(size.width < 768);
+        if (box) expect(Math.abs(box.width / box.height - 16 / 9), `${size.width}`).toBeLessThan(0.02);
         for (const f of await faults(page, { phone: size.width < 768, small: true, within: "[data-testid=cfg-preview]" })) found.push(`${c.id}/${c.size} ${size.width}x${size.height}: ${f}`);
       }
       await page.close();

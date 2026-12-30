@@ -95,6 +95,10 @@ function metrics(url: URL, now: number) {
     }
     series.in = (t) => (cut(t) ? 0 : i * (0.7 + 0.5 * wave(t, 700, 1)) * (during(t) ? 0.5 : 1));
     series.out = (t) => (cut(t) ? 0 : o * (0.8 + 0.3 * wave(t, 500, 2)) * (during(t) ? 0.35 : 1));
+    // A speed test of seconds, twenty minutes ago: the means show little of it.
+    const burst = from + Math.floor((to - 1200 - from) / step) * step;
+    series.in_peak = (t) => (own && t === burst ? 940e6 : (series.in?.(t) ?? 0) * 1.1);
+    series.out_peak = (t) => (series.out?.(t) ?? 0) * 1.1;
     series.in_errors = (t) => count[t]?.[0] ?? null;
     series.out_errors = () => 0;
     series.in_discards = () => 0;

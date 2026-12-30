@@ -38,6 +38,9 @@ type Expression struct {
 	// Source is the raw scraped metric behind the expression; its newest
 	// sample time is the source freshness (B0-R06).
 	Source string
+	// Reach marks the highest of a step: the range is the step, and Reach how
+	// far before each moment of it the samples may lie.
+	Reach time.Duration
 }
 
 // Template is a server-defined query. Users choose a template and a
@@ -70,6 +73,8 @@ type Template struct {
 	// with a coarse step still sees what happened between two points (a
 	// port that was down for a minute).
 	CoversStep bool
+	// step of the request, for expressions with a Reach.
+	step time.Duration
 }
 
 // trustedLabels are the labels a template may bind identity to: they are
@@ -122,6 +127,20 @@ func trafficExpressions() []Expression {
 	return []Expression{
 		{Name: "in", Metric: "ifHCInOctets", Format: "rate(ifHCInOctets{%s}[%ds]) * 8", Unit: "bits_per_second", Source: "ifHCInOctets"},
 		{Name: "out", Metric: "ifHCOutOctets", Format: "rate(ifHCOutOctets{%s}[%ds]) * 8", Unit: "bits_per_second", Source: "ifHCOutOctets"},
+	}
+}
+
+// peakExpressions are the highest throughput between two reads in a row since
+// the previous point: a burst is thinned out in the mean of a window. reach
+// holds at least two reads and one missed; four looks per minute see every one
+// of a port read every 30 s.
+func peakExpressions(reach time.Duration) []Expression {
+	of := func(metric string) string {
+		return fmt.Sprintf("max_over_time((irate(%s{%%s}[%ds]) * 8)[%%ds:15s])", metric, int(reach/time.Second))
+	}
+	return []Expression{
+		{Name: "in_peak", Metric: "ifHCInOctets", Format: of("ifHCInOctets"), Unit: "bits_per_second", Source: "ifHCInOctets", Reach: reach},
+		{Name: "out_peak", Metric: "ifHCOutOctets", Format: of("ifHCOutOctets"), Unit: "bits_per_second", Source: "ifHCOutOctets", Reach: reach},
 	}
 }
 
@@ -210,7 +229,7 @@ var Templates = map[string]Template{
 	// since the previous point (1: it was up all along).
 	"switch_port_history": {Name: "switch_port_history", Description: "one switch port over time: throughput, raw error and discard counters, worst ifOperStatus and negotiated speed since the previous point",
 		Scope: ScopePort, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "infra-switch-ifmib"}, TargetLabel: "target_ip",
-		Window: time.Minute, CoversStep: true, Expressions: append(trafficExpressions(),
+		Window: time.Minute, CoversStep: true, Expressions: append(append(trafficExpressions(), peakExpressions(90*time.Second)...),
 			Expression{Name: "in_errors", Metric: "ifInErrors", Format: "ifInErrors{%s}", Unit: "packets_counter_raw", Source: "ifInErrors"},
 			Expression{Name: "out_errors", Metric: "ifOutErrors", Format: "ifOutErrors{%s}", Unit: "packets_counter_raw", Source: "ifOutErrors"},
 			Expression{Name: "in_discards", Metric: "ifInDiscards", Format: "ifInDiscards{%s}", Unit: "packets_counter_raw", Source: "ifInDiscards"},
@@ -318,6 +337,9 @@ func selector(t Template, labels LabelContract, seg Segment) string {
 // promQL renders expression e of t for one segment.
 func promQL(t Template, e Expression, labels LabelContract, seg Segment) string {
 	sel := selector(t, labels, seg)
+	if e.Reach > 0 {
+		return fmt.Sprintf(e.Format, sel, int(t.step/time.Second))
+	}
 	if usesRange(e) {
 		return fmt.Sprintf(e.Format, sel, int(t.Window/time.Second))
 	}
@@ -336,7 +358,7 @@ func validateTemplates() error {
 			}
 			// A range expression needs the template window; an expression
 			// with any other format verb is not a known shape.
-			if pct := strings.Count(e.Format, "%"); (usesRange(e) && (pct != 2 || t.Window <= 0 || t.Recorded)) || (!usesRange(e) && pct != 1) {
+			if pct := strings.Count(e.Format, "%"); (usesRange(e) && (pct != 2 || t.Window <= 0 || t.Recorded)) || (!usesRange(e) && pct != 1) || (e.Reach > 0 && !t.CoversStep) {
 				return fmt.Errorf("template %s expression %s has an unsupported shape", name, e.Name)
 			}
 			if strings.HasPrefix(e.Metric, "probe_") && (t.Probe != "icmp" || !v1ICMPJobs[t.FixedLabels["job"]]) {
@@ -374,6 +396,7 @@ func (t Template) Horizon(lookback time.Duration) time.Duration {
 
 // exprHorizon is the source window of one expression:
 //   - range-vector function over a raw series: the range window W;
+//   - the highest of a step: the step and the reach of each look in it;
 //   - instant selector on a raw series (a gauge or a raw counter): the
 //     lookback delta (the newest sample within it is returned, possibly
 //     the previous holder's);
@@ -384,6 +407,8 @@ func (t Template) exprHorizon(e Expression, lookback time.Duration) time.Duratio
 	switch {
 	case t.Recorded:
 		return lookback + t.Window
+	case e.Reach > 0:
+		return t.step + e.Reach
 	case usesRange(e):
 		return t.Window
 	}
@@ -392,7 +417,7 @@ func (t Template) exprHorizon(e Expression, lookback time.Duration) time.Duratio
 
 // usesRange reports whether the expression is a range-vector function of
 // its selector (the selector is followed by the [%ds] window).
-func usesRange(e Expression) bool { return strings.Contains(e.Format, "{%s}[%ds]") }
+func usesRange(e Expression) bool { return e.Reach > 0 || strings.Contains(e.Format, "{%s}[%ds]") }
 
 // freshnessQuery returns the PromQL giving the timestamp of the newest raw
 // sample (or recorded evaluation) of metric for one segment.

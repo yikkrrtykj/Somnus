@@ -733,7 +733,7 @@ func (d Day) Text(lang string, loc *time.Location) Text {
 	if len(d.Lines) > 0 {
 		s := w.say("线路可用率按断开告警起止时间计算，不计监控数据中断时段。", "The share a line was up goes by its alerts, without the time nothing was recorded.")
 		if over > 0 {
-			s = w.text(s, w.say("流量为 %d 秒平均值，图中每点取所在时段最大值。", "Rates are means of %d s; a point of a chart is the highest of its span.", over))
+			s = w.text(s, w.say("流量峰值取相邻两次读数（约 %d 秒）之间的速率，图中每点为所在时段峰值。", "The highest rates are those between two reads in a row, about %d s; a point of a chart is the highest of its span.", over))
 		}
 		notes = append(notes, s)
 	}
