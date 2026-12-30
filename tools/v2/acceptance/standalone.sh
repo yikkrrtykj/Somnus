@@ -326,9 +326,11 @@ without_probe() {
 
 # ---------------------------------------------------------------- soak
 if [ "$SOAK" != 0 ]; then
-  drv steady
-  # The two SNMP readers are compared while it runs.
+  # The two SNMP readers are compared while it runs. The comparison has the
+  # devices read again at once, and what that adds is published anew: before
+  # everything has to be steady.
   ! has_somnus_snmp || drv compare
+  drv steady
   MAINPID="$(systemctl show -p MainPID --value monitor-v2)"
   # Known down in this topology (named, never a blanket allowance): the
   # firewall unit 127.0.0.2 has no agent, and the gateway's SNMP jobs (uptime,
