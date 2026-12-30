@@ -2,8 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { LAYOUTS } from "../src/live/layouts";
 
 // The event screen with every seat taken: the stage and the measurements are
-// put into the answers of the real service. Used by the tests of the screen
-// and by the pictures of it (visual-baseline/stage-view.spec.ts).
+// put into the answers of the real service.
 
 export const PERIOD = 2;
 // Probed up to 1.8 s apart from each other.
@@ -75,26 +74,44 @@ export function offline(tournament: Any, since: string): void {
 }
 
 // What does not fit, or lies on something else. In a small window a chart may
-// be lower than on the big screen (small).
-export function faults(page: Page, phone: boolean, small = false) {
-  return page.evaluate(({ phone, small }) => {
-    const out: string[] = [];
-    const name = (e: Element) => e.getAttribute("data-testid") ?? e.className;
-    const doc = document.documentElement;
-    if (doc.scrollWidth > window.innerWidth) out.push(`wider than the screen: ${doc.scrollWidth}`);
-    if (!phone && doc.scrollHeight > window.innerHeight) out.push(`higher than the screen: ${doc.scrollHeight}`);
-    for (const card of document.querySelectorAll("section[data-team]")) {
-      const box = card.getBoundingClientRect();
-      const rows = [...card.querySelectorAll("li")].map((e) => e.getBoundingClientRect());
-      const charts = [...card.querySelectorAll("canvas")].map((e) => e.getBoundingClientRect());
-      for (const r of [...rows, ...charts]) if (r.bottom > box.bottom + 1 || r.right > box.right + 1) out.push(`${name(card)}: outside its card by ${Math.round(Math.max(r.bottom - box.bottom, r.right - box.right))}`);
-      for (const r of charts) if (!small && (r.height < 60 || r.width < 150)) out.push(`${name(card)}: chart ${Math.round(r.width)}x${Math.round(r.height)}`);
-      // Rows and charts one below the other.
-      const texts = [...card.querySelectorAll("[data-testid$=-link]")].map((e) => e.getBoundingClientRect());
-      for (const a of texts) for (const r of charts) if (a.top < r.bottom - 1 && r.top < a.bottom - 1) out.push(`${name(card)}: chart over a seat`);
-    }
-    for (const e of document.querySelectorAll("section[data-team] [data-testid$=-ip], section[data-team] [data-testid$=-rtt], section[data-team] [data-testid$=-avg], section[data-team] [data-testid$=-loss], section[data-team] [data-testid$=-since]"))
-      if (e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().height > 2.2 * parseFloat(getComputedStyle(e).fontSize)) out.push(`cut or wrapped: ${name(e)} ${e.textContent}`);
-    return out.slice(0, 12);
-  }, { phone, small });
+// be lower than on the big screen (small). within: the box a screen is drawn
+// in when it is not the window.
+export function faults(page: Page, { phone = false, small = false, within = "" }: { phone?: boolean; small?: boolean; within?: string }): Promise<string[]> {
+  return page.evaluate(
+    ({ phone, small, within }) => {
+      const out: string[] = [];
+      const name = (e: Element) => e.getAttribute("data-testid") ?? e.className;
+      const doc = document.documentElement;
+      if (doc.scrollWidth > window.innerWidth) out.push(`wider than the window: ${doc.scrollWidth}`);
+      const room = within ? document.querySelector(within) : null;
+      if (within && !room) return ["nothing drawn"];
+      const area = room?.getBoundingClientRect();
+      if (!phone && !room && doc.scrollHeight > window.innerHeight) out.push(`higher than the window: ${doc.scrollHeight}`);
+      const cards = [...(room ?? document).querySelectorAll("section[data-team]")];
+      if (!cards.length) out.push("no teams");
+      const boxes = cards.map((e) => e.getBoundingClientRect());
+      cards.forEach((card, i) => {
+        const box = card.getBoundingClientRect();
+        if (area && (box.bottom > area.bottom + 1 || box.right > area.right + 1)) out.push(`${name(card)}: outside the preview by ${Math.round(Math.max(box.bottom - area.bottom, box.right - area.right))}`);
+        for (const b of boxes.slice(i + 1)) if (box.left < b.right - 1 && b.left < box.right - 1 && box.top < b.bottom - 1 && b.top < box.bottom - 1) out.push(`${name(card)}: over another team`);
+        const rows = [...card.querySelectorAll("li")].map((e) => e.getBoundingClientRect());
+        const charts = [...card.querySelectorAll("canvas")].map((e) => e.getBoundingClientRect());
+        const over = Math.round(Math.max(...[...rows, ...charts].map((r) => Math.max(r.bottom - box.bottom, r.right - box.right))));
+        if (over > 1) out.push(`${name(card)}: outside its card by ${over}`);
+        for (const r of charts) if (!small && (r.height < 60 || r.width < 150)) out.push(`${name(card)}: chart ${Math.round(r.width)}x${Math.round(r.height)}`);
+        rows.forEach((r, n) => {
+          const next = rows[n + 1];
+          if (next && next.top < r.bottom - 1) out.push(`${name(card)}: rows over each other by ${Math.round(r.bottom - next.top)}`);
+        });
+        // Rows and charts one below the other.
+        const texts = [...card.querySelectorAll("li > div:first-child")].map((e) => e.getBoundingClientRect());
+        for (const a of texts) for (const r of charts) if (a.top < r.bottom - 1 && r.top < a.bottom - 1) out.push(`${name(card)}: chart over a seat`);
+      });
+      const kinds = ["-name", "-online", "-ip", "-rtt", "-avg", "-loss", "-since"].map((k) => `section[data-team] [data-testid$=${k}]`).join(",");
+      for (const e of (room ?? document).querySelectorAll<HTMLElement>(kinds))
+        if (e.scrollWidth > e.clientWidth + 1 || e.offsetHeight > 2.2 * parseFloat(getComputedStyle(e).fontSize)) out.push(`cut or wrapped: ${name(e)} ${e.textContent}`);
+      return [...new Set(out)].slice(0, 12);
+    },
+    { phone, small, within },
+  );
 }
