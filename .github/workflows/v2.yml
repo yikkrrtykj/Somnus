@@ -47,6 +47,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.26.x'
+          cache: false
       - name: Classify changed paths
         id: scope
         env:
@@ -58,7 +62,7 @@ jobs:
           PUSH_BEFORE_SHA: ${{ github.event.before }}
           PUSH_AFTER_SHA: ${{ github.event.after || github.sha }}
         run: >-
-          python3 tools/ci/ci_scope.py
+          go run ./tools/ci scope
           --github-output "$GITHUB_OUTPUT"
           --summary "$GITHUB_STEP_SUMMARY"
 
@@ -78,7 +82,7 @@ jobs:
           cache-dependency-path: go.sum
       - run: go mod verify
       - name: Formatting
-        run: test -z "$(gofmt -l cmd internal deploy)" || { gofmt -l cmd internal deploy; exit 1; }
+        run: test -z "$(gofmt -l cmd internal deploy tools)" || { gofmt -l cmd internal deploy tools; exit 1; }
       - name: ShellCheck of the V2 deployment and release scripts
         run: shellcheck -x deploy/v2/*.sh tools/v2/build-release.sh tools/v2/build-iperf3.sh tools/v2/build-probe.sh tools/v2/acceptance/standalone.sh
       - run: go vet ./...
@@ -503,15 +507,16 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          python-version: '3.13'
-      - run: python tools/phase0/check_contract.py
-      - run: python tools/v2/gen_b2_prom_fixture.py --check
+          go-version: '1.26.x'
+          cache-dependency-path: go.sum
+      - run: go run ./tools/ci docs
+      - run: go run ./tools/v2/genfixture --check
       - name: Verify CI scope classifier and gate unit tests
-        run: python -m unittest discover -s tools/ci -p 'test_*.py' -v
+        run: go test -mod=readonly -count=1 -v ./tools/ci
       - run: >-
-          python tools/v2/check_action_pins.py
+          go run ./tools/ci pins
           .github/workflows/phase0.yml
           .github/workflows/v2.yml
           .github/workflows/full-qualification.yml
@@ -822,9 +827,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.26.x'
+          cache: false
       - name: Evaluate V2 CI Gate
         env:
           GATE_NAME: V2 CI Gate
           NEEDS_JSON: ${{ toJSON(needs) }}
           SPEC_JSON: '[{"job":"test","label":"V2 Go tests","flag":"v2_go"},{"job":"prometheus","label":"V2 isolated Prometheus","flag":"v2_prometheus"},{"job":"probe","label":"V2 somnus-probe","flag":"v2_go"},{"job":"snmp","label":"V2 real SNMP agents","flag":"v2_snmp"},{"job":"race","label":"V2 Go race detector","flag":"v2_go"},{"job":"vuln","label":"V2 Go vulnerability scan","flag":"v2_go"},{"job":"static","label":"V2 static build","flag":"v2_go"},{"job":"contracts","label":"V2 contracts, goldens and action pins","flag":"v2_contracts"},{"job":"frontend","label":"V2 frontend, i18n and browser E2E","flag":"v2_go"},{"job":"release","label":"V2 RC packages","flag":"v2_go"},{"job":"release-repeat","label":"V2 RC packages, second build","flag":"v2_go"},{"job":"acceptance","label":"V2 Standalone blank-machine acceptance","flag":"v2_go"},{"job":"soak","label":"V2 Standalone ten-minute run","flag":"v2_go"}]'
-        run: python3 tools/ci/ci_gate.py --mode scoped
+        run: go run ./tools/ci gate --mode scoped
