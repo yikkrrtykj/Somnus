@@ -129,6 +129,38 @@ test("a comparison that agreed is told to be made again when the devices changed
   await ctx.close();
 });
 
+test("what Somnus itself reads is compared as well, and changes over on its own where the ports did before", async ({ browser }) => {
+  const { ctx, page, sent, answer } = await open(browser, "admin", { width: 390, height: 844 });
+  answer(status({
+    reader: "somnus", partly: true, since: iso(0), compared: "somnus",
+    comparison: report({
+      verdict: "differs", once: 3,
+      devices: [device(0, { state: "differs", differences: [
+        { metric: "interfaces.oper_status", port: "10101", stored: [1, 1], read: 2 },
+        { metric: "arp.mac", port: "10.0.0.9 100", stored: ["02:00:00:00:00:01"], read: null },
+        { metric: "sections.status", port: "lldp", stored: ["complete"], read: "timeout" },
+        { metric: "system.serial", stored: ["FOC1"], read: "" },
+      ] })],
+    }),
+  }));
+  await page.goto("/#/health");
+  await expect(page.getByTestId("reader-now")).toHaveText("somnus-snmp");
+  await expect(page.getByTestId("reader-rest")).toContainText("其余由 Somnus 读取");
+  const row = page.getByTestId("reader-device-192.0.2.1");
+  await expect(row).toContainText("接口 10101 通断：Somnus 1，somnus-snmp 2");
+  await expect(row).toContainText("ARP 表 10.0.0.9 100 MAC：Somnus 02:00:00:00:00:01，somnus-snmp 无数据");
+  await expect(row).toContainText("读取状态 LLDP 邻居：Somnus complete，somnus-snmp timeout");
+  await expect(row).toContainText("设备 序列号：Somnus FOC1，somnus-snmp 空");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await expect(page.getByTestId("reader-use")).toHaveText("切换到 somnus-snmp");
+  await page.getByTestId("reader-back").click();
+  await page.getByTestId("ask-yes").click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body).toEqual({ reader: "exporter", force: false });
+  await expect(page.getByTestId("reader-back")).toHaveCount(0);
+  await ctx.close();
+});
+
 test("only an administrator sees and asks it", async ({ browser }) => {
   const { ctx, page } = await open(browser, "oper");
   let asked = 0;
