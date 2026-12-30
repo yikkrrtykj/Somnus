@@ -326,6 +326,7 @@ without_probe() {
 
 # ---------------------------------------------------------------- soak
 if [ "$SOAK" != 0 ]; then
+  drv steady
   # The two SNMP readers are compared while it runs.
   ! has_somnus_snmp || drv compare
   MAINPID="$(systemctl show -p MainPID --value monitor-v2)"
