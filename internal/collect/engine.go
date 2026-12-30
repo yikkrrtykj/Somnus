@@ -51,6 +51,8 @@ type Deps struct {
 	Inventory *inventory.Repository
 	Active    WorkspaceChecker
 	Limits    snmp.Limits
+	// Dial opens a conversation with a device. nil: this program reads it.
+	Dial snmp.Dialer
 	// MaxFDBRows bounds one forwarding-table read; MaxNeighbors bounds
 	// LLDP/CDP rows per run; MaxARPRows bounds one ARP table walk.
 	MaxFDBRows   int
@@ -158,6 +160,9 @@ const maxLinkMemo = 100000
 func NewEngine(d Deps) *Engine {
 	if d.SubmitTimeout <= 0 {
 		d.SubmitTimeout = 10 * time.Second
+	}
+	if d.Dial == nil {
+		d.Dial = snmp.DialOwn
 	}
 	if d.UnchangedRefresh <= 0 {
 		d.UnchangedRefresh = 15 * time.Minute
@@ -395,7 +400,7 @@ func (e *Engine) tasks(w Workspace) []sched.Task {
 const maxSpacing = 2500 * time.Millisecond
 
 // session opens a session that rests between its requests (spacing).
-func (e *Engine) session(ctx context.Context, ws string, t Target) (*snmp.Session, error) {
+func (e *Engine) session(ctx context.Context, ws string, t Target) (snmp.Device, error) {
 	s, err := e.seatSession(ctx, t)
 	if err == nil {
 		s.Space(e.spacing(ctx, ws+"|"+t.Address.String()))
@@ -405,8 +410,8 @@ func (e *Engine) session(ctx context.Context, ws string, t Target) (*snmp.Sessio
 
 // seatSession is one of a seat lane: the stage shows what it reads, so it
 // takes no rests.
-func (e *Engine) seatSession(ctx context.Context, t Target) (*snmp.Session, error) {
-	return snmp.Dial(ctx, netip.AddrPortFrom(t.Address, t.Port), t.Credential, e.d.Limits)
+func (e *Engine) seatSession(ctx context.Context, t Target) (snmp.Device, error) {
+	return e.d.Dial(ctx, netip.AddrPortFrom(t.Address, t.Port), t.Credential, e.d.Limits)
 }
 
 // spacing is how long a run may rest between its requests. A switch whose
@@ -553,14 +558,14 @@ func (e *Engine) runInventory(ctx context.Context, info sched.RunInfo, ws string
 	// card does not wait for this.
 	if out.Status == sched.StatusOK || out.Status == sched.StatusPartial {
 		if caps[snmp.CapEntity] || t.Kind == "firewall" || t.Kind == "router" {
-			e.recordModel(ws, t.Address.String(), snmp.LateModel(ctx, s, e.memo(ws, t), r))
+			e.recordModel(ws, t.Address.String(), s.LateModel(ctx, e.memo(ws, t), r))
 		}
 	}
 	return out
 }
 
-func (e *Engine) readInventory(ctx context.Context, info sched.RunInfo, ws string, t Target, caps map[string]bool, s *snmp.Session) (snmp.Report, sched.Outcome) {
-	r := snmp.Collector{MaxNeighbors: e.d.MaxNeighbors, Memo: e.memo(ws, t), Hardware: t.Kind == "switch", Serial: t.Unit}.Collect(ctx, s, caps)
+func (e *Engine) readInventory(ctx context.Context, info sched.RunInfo, ws string, t Target, caps map[string]bool, s snmp.Device) (snmp.Report, sched.Outcome) {
+	r := s.Collect(ctx, snmp.Collector{MaxNeighbors: e.d.MaxNeighbors, Memo: e.memo(ws, t), Hardware: t.Kind == "switch", Serial: t.Unit}, caps)
 	e.hook("network_done")
 	out := outcomeOf(r)
 	if !r.SystemOK {
@@ -836,7 +841,7 @@ func (e *Engine) runFDB(ctx context.Context, info sched.RunInfo, ws string, t Ta
 		return sched.Outcome{Status: sched.StatusError, ErrorCategory: snmp.Category(err)}
 	}
 	c := e.fdbCollector(ctx, ws, t, e.seatIfIndexes(ws, t.Address.String()))
-	r := c.Collect(ctx, s, map[string]bool{snmp.CapSystem: true, snmp.CapFDB: true})
+	r := s.Collect(ctx, c, map[string]bool{snmp.CapSystem: true, snmp.CapFDB: true})
 	_ = s.Close()
 	e.hook("network_done")
 	out := outcomeOf(r)
@@ -1118,7 +1123,7 @@ func (e *Engine) PortStates(ctx context.Context, ws string, addr netip.Addr) (ma
 		return nil, err
 	}
 	defer func() { _ = s.Close() }()
-	return snmp.PortOperStates(ctx, s)
+	return s.PortStates(ctx)
 }
 
 // Resume reads a device again now: its Ping just recovered, so nothing

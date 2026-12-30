@@ -1,13 +1,11 @@
 package snmp
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
 	mapsof "maps"
 	"math/rand/v2"
-	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -28,52 +26,22 @@ import (
 
 // This program and somnus-snmp have the same device before them, in turn, and
 // have to ask it the same requests in the same order and to come to the same
-// report. SOMNUS_SNMP is the program (tools/v2/snmp_same.sh); without it these
-// tests are left out.
-
-var somnusOnce = sync.OnceValues(func() (string, error) {
-	program := os.Getenv("SOMNUS_SNMP")
-	if program == "" {
-		return "", nil
-	}
-	l, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		return "", err
-	}
-	at := l.Addr().String()
-	_ = l.Close()
-	cmd := exec.Command(program, "--listen", at)
-	out, err := cmd.StderrPipe()
-	if err != nil {
-		return "", err
-	}
-	if err := cmd.Start(); err != nil {
-		return "", err
-	}
-	stopSomnus = func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }
-	line, err := bufio.NewReader(out).ReadString('\n')
-	if err != nil || !strings.Contains(line, "listens on") {
-		return "", fmt.Errorf("somnus-snmp: %q %v", line, err)
-	}
-	return at, nil
-})
-
-var stopSomnus = func() {}
+// report. These tests are left out without the program (snmptest.SomnusEnv).
 
 func TestMain(m *testing.M) {
 	code := m.Run()
-	stopSomnus()
+	snmptest.StopSomnus()
 	os.Exit(code)
 }
 
 func somnusProgram(t testing.TB) *Somnus {
 	t.Helper()
-	at, err := somnusOnce()
+	at, err := snmptest.Somnus()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if at == "" {
-		t.Skip("SOMNUS_SNMP is not set")
+		t.Skip(snmptest.SomnusEnv + " is not set")
 	}
 	return NewSomnus(at)
 }
@@ -854,16 +822,13 @@ func TestSomnusRunsThatEnd(t *testing.T) {
 	}
 	a.SetDelay(0)
 
-	program := os.Getenv("SOMNUS_SNMP")
-	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	listen, err := snmptest.FreePort()
 	if err != nil {
 		t.Fatal(err)
 	}
-	listen := l.Addr().String()
-	_ = l.Close()
 	again := NewSomnus(listen)
 	d, _ = again.Dial(context.Background(), at, Credentials{Version: "2c", Community: testCommunity}, fastLimits())
-	cmd := exec.Command(program, "--listen", listen)
+	cmd := exec.Command(os.Getenv(snmptest.SomnusEnv), "--listen", listen)
 	time.AfterFunc(700*time.Millisecond, func() { _ = cmd.Start() })
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 	if r = d.Collect(context.Background(), Collector{}, capSet(CapIfMIB)); !r.SystemOK || len(r.Interfaces) != 24 {
