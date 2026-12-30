@@ -48,7 +48,7 @@ V2.0-C / V2.0-D 已合并：C（[#178](https://github.com/yikkrrtykj/monitor-aut
 
 ## 分层 CI 门禁与触发策略
 
-仓库采用基于变更路径分类器（[ci_scope.py](../../tools/ci/ci_scope.py)）与汇总判定器（[ci_gate.py](../../tools/ci/ci_gate.py)）的分层门禁，所有适用 CI 与对应常驻汇总门禁通过即构成有效 CI 证据：
+仓库采用基于变更路径分类器（[scope.go](../../tools/ci/scope.go)）与汇总判定器（[gate.go](../../tools/ci/gate.go)）的分层门禁，所有适用 CI 与对应常驻汇总门禁通过即构成有效 CI 证据：
 
 | 工作流 | 常驻汇总检查 | 触发范围与隔离原则 | 并发取消 |
 | --- | --- | --- | --- |

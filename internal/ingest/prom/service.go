@@ -216,7 +216,7 @@ func (s *Service) validate(req *Request) (Template, error) {
 	if req.Step < s.limits.MinStep || req.Step%time.Second != 0 {
 		return t, apperr.New(apperr.CodeBadRequest, fmt.Sprintf("step must be whole seconds and at least %s", s.limits.MinStep))
 	}
-	if t.CoversStep && req.Step > t.Window {
+	if t.step = req.Step; t.CoversStep && req.Step > t.Window {
 		t.Window = req.Step
 	}
 	now := s.now()

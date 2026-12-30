@@ -78,7 +78,7 @@ func TestInventoryDuplicateWANIPOnTwoLogicalTargets(t *testing.T) {
 			t.Fatalf("shared WAN IP not ambiguous: %+v", l)
 		}
 	}
-	tot := wanTotal([]WANLine{{Line: inv.Lines[0]}, {Line: inv.Lines[1]}}, end)
+	tot := wanTotal([]WANLine{{Line: inv.Lines[0]}, {Line: inv.Lines[1]}}, end, TrendStep)
 	if tot.Complete || tot.Ambiguous != 2 || tot.InBPS != nil {
 		t.Fatalf("total: %+v", tot)
 	}

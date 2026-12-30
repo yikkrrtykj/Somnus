@@ -109,7 +109,7 @@ export function faults(page: Page, { phone = false, small = false, within = "" }
       });
       const kinds = ["-name", "-online", "-ip", "-rtt", "-avg", "-loss", "-since"].map((k) => `section[data-team] [data-testid$=${k}]`).join(",");
       for (const e of (room ?? document).querySelectorAll<HTMLElement>(kinds))
-        if (e.scrollWidth > e.clientWidth + 1 || e.offsetHeight > 2.2 * parseFloat(getComputedStyle(e).fontSize)) out.push(`cut or wrapped: ${name(e)} ${e.textContent}`);
+        if (e.scrollWidth > e.clientWidth + 1 || e.offsetHeight > 1.9 * parseFloat(getComputedStyle(e).fontSize) || e.getBoundingClientRect().right > (e.closest("section")?.getBoundingClientRect().right ?? 0) + 1) out.push(`cut or wrapped: ${name(e)} ${e.textContent}`);
       return [...new Set(out)].slice(0, 12);
     },
     { phone, small, within },

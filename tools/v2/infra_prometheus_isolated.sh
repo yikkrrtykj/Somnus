@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the B2 infrastructure test against a real, isolated Prometheus:
 # loopback only, data backfilled from fixtures/v2/b2-infra/metrics.om
-# (synthetic, tools/v2/gen_b2_prom_fixture.py). Never contacts any other
+# (synthetic, tools/v2/genfixture). Never contacts any other
 # Prometheus, SNMP agent or device.
 #
 # usage: tools/v2/infra_prometheus_isolated.sh <prometheus-release-dir> <infra.test binary>

@@ -7,10 +7,12 @@
 #   sudo tools/v2/acceptance/standalone.sh --package somnus-<v>-linux-amd64.tar.gz \
 #        --work DIR --snmpsim /path/to/snmpsim-command-responder \
 #        [--next-package somnus-<v2>-linux-amd64.tar.gz] [--cut-network] \
-#        [--soak 600s] [--soak-warmup 5m] [--shots DIR] [--no-browser]
+#        [--soak 600s] [--soak-warmup 5m] [--shots DIR] [--no-browser] \
+#        [--no-restarts]
 #
-# --soak 0 leaves the soak run out, --no-browser the pages in a real browser:
-# CI runs the two parts on two machines at once.
+# --soak 0 leaves the soak run out, --no-browser the pages in a real browser,
+# --no-restarts the restart, the cold start and the end of the probe: CI runs
+# the two parts on two machines at once.
 #
 # Runs only on a disposable machine (CI runner or lab VM): it installs into
 # /opt, /etc and /var/lib, adds iptables rules with --cut-network, and starts
@@ -21,7 +23,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "${here}/../../.." && pwd)"
-PKG_TGZ="" NEXT_TGZ="" WORK="" SNMPSIM="" CUT=0 SOAK="600s" SOAK_WARMUP="5m" SHOTS="" BROWSER=1
+PKG_TGZ="" NEXT_TGZ="" WORK="" SNMPSIM="" CUT=0 SOAK="600s" SOAK_WARMUP="5m" SHOTS="" BROWSER=1 RESTARTS=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --package) PKG_TGZ="$2"; shift 2 ;;
@@ -33,6 +35,7 @@ while [ $# -gt 0 ]; do
     --soak-warmup) SOAK_WARMUP="$2"; shift 2 ;;
     --shots) SHOTS="$2"; shift 2 ;;
     --no-browser) BROWSER=0; shift ;;
+    --no-restarts) RESTARTS=0; shift ;;
     *) printf 'unknown option: %s\n' "$1" >&2; exit 2 ;;
   esac
 done
@@ -280,17 +283,20 @@ drv verify
 [ "$BROWSER" = 0 ] || drv browser
 
 # ---------------------------------------------------------------- restart
-systemctl restart "${UNITS[@]}"
-wait_ready
-rec restart.services 1 '"systemctl restart of all units"'
-drv verify
-# Cold start: every unit stopped, then started as boot would (enabled units).
-systemctl stop "${UNITS[@]}"
-for u in "${UNITS[@]}"; do systemctl is-active --quiet "$u" && rec "coldstart.${u}.stopped" 0 '"still active"'; done
-systemctl start "${UNITS[@]}"
-wait_ready
-rec coldstart.services 1 '"stop all, start all"'
-drv verify
+restarts() {
+  systemctl restart "${UNITS[@]}"
+  wait_ready
+  rec restart.services 1 '"systemctl restart of all units"'
+  drv verify
+  # Cold start: every unit stopped, then started as boot would (enabled units).
+  systemctl stop "${UNITS[@]}"
+  for u in "${UNITS[@]}"; do systemctl is-active --quiet "$u" && rec "coldstart.${u}.stopped" 0 '"still active"'; done
+  systemctl start "${UNITS[@]}"
+  wait_ready
+  rec coldstart.services 1 '"stop all, start all"'
+  drv verify
+}
+[ "$RESTARTS" = 0 ] || restarts
 
 # ---------------------------------------------------------------- the probe ends
 # Killed, it is back within seconds and nothing else restarts; stopped, what it
@@ -316,7 +322,7 @@ without_probe() {
   [ "$pid" = "$was" ] || rec probe.monitor_kept_running 0 "$(jstr "${was} -> ${pid}")"
   rec probe.monitor_kept_running 1 "$(jstr "pid ${pid}")"
 }
-without_probe
+[ "$RESTARTS" = 0 ] || without_probe
 
 # ---------------------------------------------------------------- soak
 if [ "$SOAK" != 0 ]; then

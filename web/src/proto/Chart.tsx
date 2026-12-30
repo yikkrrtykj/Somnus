@@ -34,11 +34,24 @@ export interface ChartSeries {
   // The line is a median: where the other values of each step (seconds) lay,
   // drawn faint behind it (live/history.ts smoke).
   smoke?: Pick<Smoke, "step" | "lo" | "hi" | "p10" | "p90">;
+  // The line is the mean of each step (seconds): the highest reading of the
+  // step, shaded above it, so that a burst is not lost.
+  peak?: Peak;
   // The line is a median: every value itself, as faint points.
   dots?: (number | null | undefined)[];
 }
 
+export interface Peak {
+  step: number;
+  values: (number | null)[];
+}
+
 const SYNC = "monitor-v2";
+
+const bits = (v: number) => {
+  const { div, unit } = bitScale(Math.abs(v));
+  return `${(v / div).toFixed(2)} ${unit}`;
+};
 
 function axisValues(unit: Unit) {
   return (_u: uPlot, splits: number[]) => {
@@ -232,13 +245,10 @@ export function Chart({
             const v = drawn ?? (i === null ? null : smokeRef.current[si]?.told?.[i]);
             if (v === null || v === undefined) return i !== null && marksRef.current.offAt?.[i] ? tr("proto.chart.off") : "—";
             const spread = i === null ? "" : spreadOf(smokeRef.current[si], i);
-            if (spread) return `${v.toFixed(1)} ms（${spread}）`;
+            if (spread) return `${unit === "bps" ? bits(v) : `${v.toFixed(1)} ms`}（${spread}）`;
             if (onLoss(s)) return `${(v * 100).toFixed(0)}%`;
             if (unit === "count") return v.toLocaleString("en-US");
-            if (unit === "bps") {
-              const { div, unit: u } = bitScale(Math.abs(v));
-              return `${(v / div).toFixed(2)} ${u}`;
-            }
+            if (unit === "bps") return bits(v);
             return unit === "ms" ? `${v.toFixed(1)} ms` : `${v.toFixed(1)}%`;
           },
         })),
@@ -259,7 +269,7 @@ export function Chart({
             const rows = series
               .map((s, j) => {
                 const v = u.data[j + 1]?.[i] ?? smokeRef.current[j]?.told?.[i];
-                const txt = v === null || v === undefined ? "—" : onLoss(s) ? `${(v * 100).toFixed(0)}%` : unit === "count" ? v.toLocaleString("en-US") : unit === "ms" ? `${v.toFixed(1)} ms` : unit === "bps" ? (() => { const b = bitScale(Math.abs(v)); return `${(v / b.div).toFixed(2)} ${b.unit}`; })() : `${v.toFixed(1)}%`;
+                const txt = v === null || v === undefined ? "—" : onLoss(s) ? `${(v * 100).toFixed(0)}%` : unit === "count" ? v.toLocaleString("en-US") : unit === "ms" ? `${v.toFixed(1)} ms` : unit === "bps" ? bits(v) : `${v.toFixed(1)}%`;
                 const spread = spreadOf(smokeRef.current[j], i);
                 return `<div><span style="color:${s.color}">■</span> ${escapeHtml(s.label)} <b>${txt}</b></div>${spread ? `<div style="color:${INK.quiet}">${escapeHtml(spread)}</div>` : ""}`;
               })
@@ -291,13 +301,15 @@ export function Chart({
     function spreadOf(s: ChartSeries | undefined, i: number): string {
       const own = s?.dots?.[i];
       if (typeof own === "number") return tr("proto.chart.own", { own: `${own.toFixed(1)} ms` });
+      const most = s?.peak?.values[i];
+      if (typeof most === "number") return tr("proto.chart.peak", { v: bits(most) });
       const [lo, hi] = [s?.smoke?.lo[i], s?.smoke?.hi[i]];
       return typeof lo === "number" && typeof hi === "number" ? tr("proto.chart.spread", { lo: lo.toFixed(1), hi: `${hi.toFixed(1)} ms` }) : "";
     }
     const u = new uPlot(opts, [t, ...series.map((s) => s.values)] as uPlot.AlignedData, el);
     plot.current = u;
     // A narrow chart whose legend has more than fits on one line gets two.
-    const long = !legendList && (series.some((s) => s.smoke || s.dots) || series.length > 2);
+    const long = !legendList && (series.some((s) => s.smoke || s.dots || s.peak) || series.length > 2);
     const lines = () => el.toggleAttribute("data-two-lines", long && el.clientWidth < NARROW * k);
     lines();
     const ro = new ResizeObserver(() => {
@@ -342,7 +354,7 @@ const NARROW = 480;
 // The highest value of the smoke or the points: it always fits on the axis.
 const top = (series: ChartSeries[]) => {
   let max = 0;
-  for (const s of series) for (const v of s.smoke?.hi ?? s.dots ?? []) if (typeof v === "number" && v > max) max = v;
+  for (const s of series) for (const v of s.peak?.values ?? s.smoke?.hi ?? s.dots ?? []) if (typeof v === "number" && v > max) max = v;
   return max;
 };
 
@@ -350,7 +362,7 @@ const top = (series: ChartSeries[]) => {
 // stronger, or each as a point. Drawn under the lines, on the axes.
 function drawSmoke(u: uPlot, series: ChartSeries[]) {
   const { left, top: y0, width, height } = u.bbox;
-  const shown = series.filter((s) => s.smoke?.step || s.dots);
+  const shown = series.filter((s) => s.smoke?.step || s.dots || s.peak);
   if (!shown.length) return;
   const ctx = u.ctx;
   const dpr = devicePixelRatio || 1;
@@ -370,6 +382,17 @@ function drawSmoke(u: uPlot, series: ChartSeries[]) {
         ctx.beginPath();
         ctx.arc(u.valToPos(xs[i] ?? 0, "x", true), u.valToPos(v, "y", true), r, 0, 2 * Math.PI);
         ctx.fill();
+      });
+    }
+    if (s.peak) {
+      const line = u.data[series.indexOf(s) + 1];
+      ctx.globalAlpha = shown.length > 1 ? 0.25 : 0.35;
+      s.peak.values.forEach((v, i) => {
+        const [x, mean] = [xs[i], line?.[i]];
+        if (typeof v !== "number" || typeof mean !== "number" || x === undefined) return;
+        const x0 = Math.round(u.valToPos(x - (s.peak?.step ?? 0), "x", true));
+        const top = u.valToPos(v, "y", true);
+        ctx.fillRect(x0, top, Math.max(dpr, Math.round(u.valToPos(x, "x", true)) - x0), Math.max(0, u.valToPos(mean, "y", true) - top));
       });
     }
     const k = s.smoke;

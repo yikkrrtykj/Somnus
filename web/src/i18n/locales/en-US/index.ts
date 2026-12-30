@@ -1192,6 +1192,7 @@ const enUS: Messages = {
     chart: {
       time: "Time",
       spread: "lowest {{lo}}, highest {{hi}}",
+      peak: "highest {{v}}",
       own: "this one {{own}}",
       loss: "Loss",
       missing: "No sample (not loss)",
@@ -1263,6 +1264,7 @@ const enUS: Messages = {
       wanHistoryCoverage: "{{name}}: received {{rx}}/{{total}} points, sent {{tx}}/{{total}} points",
       wanHistoryGaps: "gaps: {{list}}",
       wanHistoryStep: "One point every {{step}} s; gaps have no data",
+      wanHistoryMean: "One point every {{step}} s: the line is the mean, the shade reaches the highest; gaps have no data",
       gap: { no_generation: "line absent", not_attributed: "not attributed", no_rate: "no rate", source_error: "source error" },
       capacityUnknown: "Capacity not configured",
       liveWindowOnly: "This chart shows recent traffic only; open the WAN history for the past",
