@@ -10,7 +10,7 @@ import { course } from "@/live/infra";
 import type { State } from "@/live/state";
 import { findLayout, rowsFor as rowsForLayout, teamName, withTeamSize } from "@/live/layouts";
 import { domainView, useLive, useNow, useNowFrom, type DataStatus } from "@/live/live";
-import { ONLINE_STATUSES, behind, countHealth, inStep, sameSlots, seatHealth, statusOf, unread, useEventTrend, useStage, useTrend, type EventTrendSeries, type ProjectionOutage, type ProjectionSeat, type SeatHealth, type TournamentProjection, type TrendSeat } from "@/live/tournament";
+import { ONLINE_STATUSES, behind, countHealth, inStep, sameSlots, seatHealth, statusOf, unread, useEventTrend, useStage, useTrend, type EventTrendSeries, type ProjectionSeat, type SeatHealth, type TournamentProjection, type TrendSeat } from "@/live/tournament";
 import { LATENCY_BAD_MS, LATENCY_WARN_MS, PLAYER_TREND_MAX_MS, grid, meanOf, trendStep, upToNewest, type Point } from "@/live/trendAxis";
 
 // V2.0-D tournament screen on real data. D-R01: the stage (layout + team
@@ -829,13 +829,6 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
           {t("live.stage.mismatch")}
         </p>
       ) : null}
-      {tour.body?.outages?.length ? (
-        <div className="flex flex-wrap gap-1">
-          {tour.body.outages.map((o) => (
-            <OutageLine key={o.name} o={o} names={names} />
-          ))}
-        </div>
-      ) : null}
       {!preview ? (
         <div className={cn("grid gap-1 text-[clamp(11px,min(0.72vw,1.28vh),40px)]", narrow ? "grid-cols-1" : "items-stretch")} style={narrow ? undefined : { gridTemplateColumns: `auto ${lines.length ? `minmax(0, ${Math.max(1, lines.length) * 3}fr)` : ""} ${servers.length ? `minmax(0, ${servers.length > 5 ? 6 : 4}fr)` : ""}` }} data-testid="screen-band">
           {/* D2: the online count stands alone ("64 / 64"); the event
@@ -890,23 +883,6 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
         ))}
       </div>
     </div>
-  );
-}
-
-// A switch that is down, over the seats it took along: it is the network, not
-// the players.
-function OutageLine({ o, names }: { o: ProjectionOutage; names: Record<string, string> }) {
-  const { t } = useTranslation();
-  const teams = o.teams.length > 4 ? t("proto.screen.teams", { n: o.teams.length }) : o.teams.map((n) => names[String(n)] || teamName(n)).join(t("proto.screen.and"));
-  return (
-    <p className="flex grow flex-wrap gap-x-[0.6em] bg-state-critical/15 px-[0.6em] py-[0.15em] text-[clamp(14px,min(1.05vw,1.85vh),58px)] font-semibold tabular-nums text-state-critical" data-testid="screen-outage">
-      <span>{t("proto.screen.outage", { name: o.name || t("proto.screen.aSwitch"), teams, seats: o.seats })}</span>
-      {o.since ? (
-        <span data-testid="screen-outage-for">
-          <Since at={o.since} />
-        </span>
-      ) : null}
-    </p>
   );
 }
 

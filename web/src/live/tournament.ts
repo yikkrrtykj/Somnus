@@ -40,14 +40,6 @@ export interface ProjectionSeat {
   since?: string;
 }
 
-// A switch that is down and the seats it took along.
-export interface ProjectionOutage {
-  name: string;
-  teams: number[];
-  seats: number;
-  since?: string;
-}
-
 export interface TournamentProjection {
   version: number;
   computed_at: string;
@@ -60,7 +52,6 @@ export interface TournamentProjection {
   // no_samples (no probed seat has a current sample).
   source?: "ok" | "error" | "no_samples";
   counts: Record<string, number>;
-  outages?: ProjectionOutage[];
 }
 
 // [unix seconds, rtt ms | null, loss 0..1 | null]

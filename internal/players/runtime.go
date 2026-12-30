@@ -59,17 +59,6 @@ type Projection struct {
 	Counts     map[string]int   `json:"counts"`
 	// Source: see Published.Source (no error text, no address).
 	Source string `json:"source"`
-	// Outages are the switches that are down with seats on them.
-	Outages []ProjectionOutage `json:"outages,omitempty"`
-}
-
-// ProjectionOutage is a switch without an answer and the seats it took along.
-// Since is the last answer of any of them.
-type ProjectionOutage struct {
-	Name  string `json:"name"`
-	Teams []int  `json:"teams"`
-	Seats int    `json:"seats"`
-	Since string `json:"since,omitempty"`
 }
 
 // Causes of a seat without an answer: its switch is down, its port has no
@@ -109,7 +98,6 @@ type ProjectionSeat struct {
 func (p *Published) projection() Projection {
 	out := Projection{Version: p.Version, ComputedAt: p.ComputedAt, ValidUntil: p.ValidUntil, Layout: p.Layout.ID,
 		TeamSize: p.Layout.TeamSize, Rows: p.Rows, Counts: p.Counts, Source: p.Source}
-	outages := map[string]*ProjectionOutage{}
 	for _, t := range p.Teams {
 		pt := ProjectionTeam{Team: t.Team}
 		for _, s := range t.Seats {
@@ -127,42 +115,15 @@ func (p *Published) projection() Projection {
 					break
 				}
 			}
-			if name, down := s.switchDown(p.downSwitches); down && (ps.Cause == CauseSwitch || ps.Cause == CauseCable || s.Status == StatusNotDiscovered) {
-				o := outages[s.Port.Device]
-				if o == nil {
-					o = &ProjectionOutage{Name: name}
-					outages[s.Port.Device] = o
-				}
-				if !slices.Contains(o.Teams, t.Team) {
-					o.Teams = append(o.Teams, t.Team)
-				}
-				o.Seats++
-				// The seat that answered last: another may have been off
-				// long before its switch.
-				if ps.Cause == CauseSwitch && ps.Since > o.Since {
-					o.Since = ps.Since
-				}
-			}
 			pt.Seats = append(pt.Seats, ps)
 		}
 		out.Teams = append(out.Teams, pt)
 	}
-	for _, a := range slices.Sorted(maps.Keys(outages)) {
-		out.Outages = append(out.Outages, *outages[a])
-	}
 	return out
 }
 
-// switchDown says whether the switch of the seat's port is down, and its name.
-func (s Seat) switchDown(down map[string]string) (string, bool) {
-	if s.Port == nil {
-		return "", false
-	}
-	name, ok := down[s.Port.Device]
-	return name, ok
-}
-
-func (s Seat) cause(network string, down map[string]string) string {
+// cause: down are the addresses of the switches that are down.
+func (s Seat) cause(network string, down map[string]bool) string {
 	if network == NetworkWireless {
 		return CauseSilent
 	}
@@ -170,7 +131,7 @@ func (s Seat) cause(network string, down map[string]string) string {
 	if s.linkDown {
 		return CauseCable
 	}
-	if _, ok := s.switchDown(down); ok {
+	if s.Port != nil && down[s.Port.Device] {
 		return CauseSwitch
 	}
 	return CauseSilent

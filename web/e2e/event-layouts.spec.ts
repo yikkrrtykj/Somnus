@@ -174,7 +174,7 @@ for (const c of CASES)
 for (const lang of ["zh-CN", "en-US"] as const)
   test(`event screen: why a seat is offline and since when fits every layout (${lang})`, async ({ browser }) => {
     test.setTimeout(180_000);
-    const words = lang === "zh-CN" ? { switch: "交换机断开", cable: "网线断开", silent: "无应答", line: /stage-2 断开，影响 TEAM 02，共 \d+ 个座位/ } : { switch: "Switch down", cable: "Unplugged", silent: "No reply", line: /stage-2 is down: TEAM 02, \d+ seats affected/ };
+    const words = lang === "zh-CN" ? { switch: "交换机断开", cable: "网线断开", silent: "无应答" } : { switch: "Switch down", cable: "Unplugged", silent: "No reply" };
     for (const c of CASES) {
       const ctx = await browser.newContext({ locale: lang, viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
       const page = await ctx.newPage();
@@ -186,11 +186,9 @@ for (const lang of ["zh-CN", "en-US"] as const)
             const cause = team.team === 2 ? "switch" : team.team === 1 && s.seat === 1 ? "cable" : team.team === 1 && s.seat === 2 ? "silent" : undefined;
             if (cause) Object.assign(s, { status: cause === "silent" ? "offline_expired" : "offline", latency_level: "offline", rtt_ms: null, loss: 1, cause, since });
           }
-        t.outages = [{ name: "stage-2", teams: [2], seats: c.size, since }];
       });
       await page.goto(`/#/event?lang=${lang}`);
       await expect(page.getByTestId("tournament-screen")).toHaveAttribute("data-layout", c.id);
-      await expect(page.getByTestId("screen-outage")).toContainText(words.line);
       for (const [seat, cause] of [["1-1", "cable"], ["1-2", "silent"], ["2-1", "switch"]] as const) {
         await expect(page.getByTestId(`seat-${seat}-rtt`)).toHaveText(words[cause]);
         await expect(page.getByTestId(`seat-${seat}-since`)).toHaveText(lang === "zh-CN" ? /^3[45] 分 \d+ 秒$/ : /^3[45]m \d+s$/);

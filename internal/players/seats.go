@@ -176,8 +176,8 @@ type View struct {
 	// "arp_fdb_wireless" (plus wireless seats by a known seat MAC in ARP).
 	Discovery string `json:"discovery"`
 	FDBErrors int    `json:"fdb_errors"`
-	// downSwitches are the switches that are down: name by address.
-	downSwitches map[string]string
+	// downSwitches are the switches that are down, by address.
+	downSwitches map[string]bool
 }
 
 // TargetsFromEntries converts ordered entry slices (static, wired, wireless)
@@ -214,9 +214,9 @@ func BuildWithDiscovery(ctx context.Context, ws string, c Config, disc DiscoverR
 		case ping.GroupCore, ping.GroupDistribution, ping.GroupStage:
 			if r.State == "down" && !r.Expired(now) {
 				if v.downSwitches == nil {
-					v.downSwitches = map[string]string{}
+					v.downSwitches = map[string]bool{}
 				}
-				v.downSwitches[r.Address] = infra.NameWithoutAddress(r.Name)
+				v.downSwitches[r.Address] = true
 			}
 		}
 	}

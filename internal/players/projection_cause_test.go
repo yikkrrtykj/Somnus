@@ -1,7 +1,6 @@
 package players
 
 import (
-	"slices"
 	"testing"
 	"time"
 
@@ -10,8 +9,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
-// The event screen says why a seat is offline and since when, and which
-// switch took its seats along. No address leaves with it.
+// The event screen says why a seat is offline and since when.
 func TestProjectionTellsTheCause(t *testing.T) {
 	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
 	last, long := now.Add(-25*time.Second), now.Add(-time.Hour)
@@ -62,13 +60,5 @@ func TestProjectionTellsTheCause(t *testing.T) {
 		if s := out.Teams[c.team-1].Seats[c.seat-1]; s.Cause != c.cause || s.Since != c.since {
 			t.Errorf("%d-%d (%s): %q since %q, want %q since %q", c.team, c.seat, s.Status, s.Cause, s.Since, c.cause, c.since)
 		}
-	}
-	if len(out.Outages) != 1 {
-		t.Fatalf("outages %+v", out.Outages)
-	}
-	// The switch is down since its last seat answered, not since the first
-	// one was gone.
-	if o := out.Outages[0]; o.Name != "stage2" || !slices.Equal(o.Teams, []int{2}) || o.Seats != 4 || o.Since != since {
-		t.Fatalf("outage %+v", o)
 	}
 }
