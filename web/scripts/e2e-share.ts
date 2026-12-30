@@ -5,7 +5,7 @@ import { readdirSync } from "node:fs";
 
 // Seconds on a GitHub runner (Dec 30, 2026), those over 5 s.
 const SECONDS: Record<string, number> = {
-  "d-views": 200, "ui-r2-config": 151, "event-windows": 110, "rc4-apply-measure": 78, "event-layouts": 72, "infra-beat": 69, "event-ping": 69,
+  "d-views": 200, "ui-r2-config": 151, "event-windows": 120, "rc4-apply-measure": 78, "event-layouts": 72, "infra-beat": 69, "event-ping": 69,
   "event-beat": 61, "prom-down": 60, "rc4-event": 34, "dhcp-ssh": 34, "event-band": 16, "topo-names": 15, "cr05": 11, "port-pages": 12, "c12": 10,
   "ux-rc3-views": 9, "lan-access": 9, "alerts": 9, "snmp-reader": 8,
 };

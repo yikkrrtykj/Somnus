@@ -202,13 +202,26 @@ function SeatRow({ d, i, wall, preview, ws, density, ipInline, cramped }: { d: S
   // Six teams side by side: the longest address and a three-digit latency
   // still fit on one line.
   const tight = density === "large" && ipInline;
+  // Eight teams side by side in a small window: the loss, or how long a seat
+  // is offline, goes to the line of the address.
+  const below = cramped && !ipInline && !wall;
   const ip = !wall && d.address ? (
-    <span className={cn("truncate text-slate-400", ipInline ? tight && "text-[0.92em]" : "col-span-5 col-start-2 text-[0.86em] leading-tight")} data-testid={`seat-${d.team}-${d.seat}-ip`}>
+    <span className={cn("truncate text-slate-400", below ? "text-[0.86em] leading-tight" : ipInline ? tight && "text-[0.92em]" : "col-span-5 col-start-2 text-[0.86em] leading-tight")} data-testid={`seat-${d.team}-${d.seat}-ip`}>
       {d.address}
     </span>
   ) : !wall && ipInline ? (
     <span className="text-slate-600">—</span>
   ) : null;
+  const offline = d.since && !r.measured ? (
+    <span className={cn("text-right", below ? "whitespace-nowrap text-[0.86em] leading-tight" : "min-w-[4em]", below && stateText[state])} data-testid={`seat-${d.team}-${d.seat}-since`}>
+      <Since at={d.since} />
+    </span>
+  ) : null;
+  const loss = (
+    <span className={cn("text-right", below && "text-[0.86em] leading-tight", d.status === "loss" && d.loss && r.measured ? "text-state-degraded" : "text-slate-400")} data-testid={`seat-${d.team}-${d.seat}-loss`}>
+      {lossText(d, r.measured)}
+    </span>
+  );
   const cells = (
     <>
       <span className="h-[0.6em] w-[0.6em] rounded-full" style={{ background: SEAT_COLORS[i] }} aria-hidden />
@@ -222,16 +235,14 @@ function SeatRow({ d, i, wall, preview, ws, density, ipInline, cramped }: { d: S
       {/* A cell of its own also without an address: the figures keep their
           columns. */}
       {(ipInline && ip) || <span />}
-      {d.since && !r.measured ? (
+      {offline ? (
         // One cell for both, so that a long reason takes no width from the
         // address.
-        <span className={cn("col-span-3 flex justify-end gap-[0.5em] whitespace-nowrap", stateText[state])}>
+        <span className={cn(below ? "col-span-2" : "col-span-3", "flex justify-end gap-[0.5em] whitespace-nowrap", stateText[state])}>
           <span className="font-semibold" data-testid={`seat-${d.team}-${d.seat}-rtt`}>
             {r.text}
           </span>
-          <span className="min-w-[4em] text-right" data-testid={`seat-${d.team}-${d.seat}-since`}>
-            <Since at={d.since} />
-          </span>
+          {below ? null : offline}
         </span>
       ) : (
         <>
@@ -243,18 +254,23 @@ function SeatRow({ d, i, wall, preview, ws, density, ipInline, cramped }: { d: S
           <span className="whitespace-nowrap text-right text-slate-400" title={t("proto.screen.avgTitle")} data-testid={`seat-${d.team}-${d.seat}-avg`}>
             {r.measured ? fmtMs(d.mean) : "—"}
           </span>
-          <span className={cn("text-right", d.status === "loss" && d.loss && r.measured ? "text-state-degraded" : "text-slate-400")} data-testid={`seat-${d.team}-${d.seat}-loss`}>
-            {lossText(d, r.measured)}
-          </span>
+          {below ? null : loss}
         </>
       )}
-      {ipInline ? null : ip}
+      {below ? (
+        <span className="col-span-4 col-start-2 flex min-w-0 items-center justify-between gap-[0.4em]">
+          {ip ?? <span />}
+          {offline ?? loss}
+        </span>
+      ) : ipInline ? null : (
+        ip
+      )}
     </>
   );
   const cls = cn(
     "grid items-center gap-y-0 rounded px-[0.35em] py-[0.1em] tabular-nums",
     tight || cramped ? "gap-x-[0.4em]" : "gap-x-[0.5em]",
-    cramped ? "grid-cols-[auto_auto_minmax(0,1fr)_auto_3.6em_2.6em]" : tight ? "grid-cols-[auto_auto_minmax(0,1fr)_auto_4.2em_2.6em]" : ipInline || wall ? "grid-cols-[auto_auto_minmax(0,1fr)_auto_4.2em_3.2em]" : "grid-cols-[auto_minmax(0,auto)_minmax(0,1fr)_auto_4.2em_3.2em]",
+    below ? "grid-cols-[auto_auto_minmax(0,1fr)_auto_3.6em]" : cramped ? "grid-cols-[auto_auto_minmax(0,1fr)_auto_3.6em_2.6em]" : tight ? "grid-cols-[auto_auto_minmax(0,1fr)_auto_4.2em_2.6em]" : ipInline || wall ? "grid-cols-[auto_auto_minmax(0,1fr)_auto_4.2em_3.2em]" : "grid-cols-[auto_minmax(0,auto)_minmax(0,1fr)_auto_4.2em_3.2em]",
     d.health === "critical" ? "bg-state-critical/15" : d.health === "degraded" ? "bg-state-degraded/10" : "",
   );
   const title = d.address ? t("proto.screen.openLatency", { player: label, ip: d.address }) : `${label} · ${t("proto.diag.latency")}`;
@@ -279,8 +295,6 @@ function Team({ team, name, data, t: times, shape, narrow, wall, preview, ws, tr
   // Full IP on one line with the reading when the card is wide enough,
   // else on a second line: never hidden (operators), never truncated.
   const ipInline = wall || size.w >= f * (density === "large" ? 23.8 : 27);
-  // Eight teams side by side in a small window: columns as narrow as the
-  // longest reading.
   const cramped = density === "large" && size.w < f * 16.5;
   const n = Math.max(1, data.length);
   // O11 / O4 / O5: the trend height is bounded by the screen, never the
