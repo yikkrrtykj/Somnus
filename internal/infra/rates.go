@@ -307,6 +307,9 @@ func ComputeDirection(raw []Sample, ev Evidence, rules RateRules, end, now time.
 		k := newest(from, to)
 		if k < 0 {
 			if k = oldest(to, to.Add(rules.MaxGap)); k < 0 {
+				if n := len(samples); n > 0 && samples[n-1].At.After(to) {
+					return nil // too long without a read
+				}
 				bps, _, i := rateAt(to)
 				if i < 0 || to.Sub(samples[i].At) > rules.MaxAge/2 {
 					return nil

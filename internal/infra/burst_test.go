@@ -124,6 +124,35 @@ func TestEveryReadIsOnTheCurve(t *testing.T) {
 	}
 }
 
+// Reads that fail now and then do not cut the curve: up to a minute the next
+// one tells what passed. Longer without a read is a hole, and the curve goes on
+// after it.
+func TestMissedReadsAndTheCurve(t *testing.T) {
+	const every = 10 * time.Second
+	for _, c := range []struct{ missed, holes int }{{0, 0}, {1, 0}, {3, 0}, {5, 0}, {6, 7}, {12, 13}} {
+		for _, off := range []time.Duration{0, 4 * time.Second} { // reads on the points and between them
+			var samples []Sample
+			for i, at := 0, end.Add(-16*time.Minute-off); !at.After(end); i, at = i+1, at.Add(every) {
+				if i < 40 || i >= 40+c.missed {
+					samples = append(samples, Sample{At: at, V: at.Sub(t0).Seconds() * 80e6 / 8})
+				}
+			}
+			d := ComputeDirection(samples, Evidence{}, wanRules(every), end, end)
+			holes := 0
+			for _, p := range d.Points {
+				if p.BPS == nil {
+					holes++
+				} else if math.Abs(*p.BPS-80e6) > 1e3 {
+					t.Errorf("%d missed: %s shows %.0f", c.missed, p.T, *p.BPS)
+				}
+			}
+			if holes != c.holes {
+				t.Errorf("%d missed, reads %s off: %d empty points, want %d", c.missed, off, holes, c.holes)
+			}
+		}
+	}
+}
+
 // A firewall that renews its counters every 15 s and is read every 10 s
 // answers with nothing new at times. Between two reads that would be more
 // than the line carries: such a line keeps the mean of the minute.
