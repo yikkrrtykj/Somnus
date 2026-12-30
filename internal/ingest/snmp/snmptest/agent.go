@@ -59,10 +59,15 @@ type Agent struct {
 	delay     time.Duration
 	// TooBigLimit applies to TooBigOver.
 	TooBigLimit int
-	conn        *net.UDPConn
-	requests    atomic.Int64
-	byVLAN      atomic.Int64
-	done        chan struct{}
+	// Look sees every request that is answered, in order, and what it is
+	// answered; nil for an answer says that it is not. Send makes of an
+	// answer on the wire what is sent. Both are set before the first request.
+	Look     func(req, resp *gosnmp.SnmpPacket) *gosnmp.SnmpPacket
+	Send     func(out []byte) [][]byte
+	conn     *net.UDPConn
+	requests atomic.Int64
+	byVLAN   atomic.Int64
+	done     chan struct{}
 }
 
 // Listen starts an agent on addr (e.g. "127.0.0.1:0").
@@ -165,6 +170,11 @@ func (a *Agent) serve() {
 			continue
 		}
 		resp := a.answer(pkt, mode)
+		if a.Look != nil {
+			if resp = a.Look(pkt, resp); resp == nil {
+				continue
+			}
+		}
 		out, err := resp.MarshalMsg()
 		if err != nil {
 			continue
@@ -176,7 +186,13 @@ func (a *Agent) serve() {
 			}()
 			continue
 		}
-		_, _ = a.conn.WriteToUDP(out, from)
+		all := [][]byte{out}
+		if a.Send != nil {
+			all = a.Send(out)
+		}
+		for _, x := range all {
+			_, _ = a.conn.WriteToUDP(x, from)
+		}
 	}
 }
 

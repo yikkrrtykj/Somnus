@@ -16,7 +16,7 @@ import (
 // description says and the product that sysObjectID names.
 
 const (
-	// LateModel asks this often for this long: a card is written five
+	// lateModel asks this often for this long: a card is written five
 	// seconds after the device is in the inventory.
 	lateModelEvery = 1500 * time.Millisecond
 	lateModelFor   = 6 * time.Second
@@ -126,13 +126,13 @@ func model(r Report) string {
 	return ""
 }
 
-// LateModel reads the three ENTITY columns that name the model by
+// lateModel reads the three ENTITY columns that name the model by
 // themselves, when the run r did not have them: the agent has no
 // entLastChangeTime, a firewall is not asked for the tables, or a switch
 // that just started does not have them yet, so it is asked a few times. It
 // asks once per boot of the device and returns "" when there is nothing to
 // add.
-func LateModel(ctx context.Context, s *Session, memo *Memo, r Report) string {
+func lateModel(ctx context.Context, memo *Memo, r Report, read func(context.Context) []EntityRow) string {
 	if memo == nil || r.Sections[CapEntity].Status == SectionComplete || entityModel(r.Entities) != "" || describedModel(r.System) != "" {
 		return ""
 	}
@@ -145,7 +145,7 @@ func LateModel(ctx context.Context, s *Session, memo *Memo, r Report) string {
 	ctx, cancel := context.WithTimeout(ctx, lateModelFor)
 	defer cancel()
 	for {
-		if m := entityModel(readModel(ctx, s)); m != "" {
+		if m := entityModel(read(ctx)); m != "" {
 			return m
 		}
 		select {

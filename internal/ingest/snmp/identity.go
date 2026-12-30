@@ -15,12 +15,17 @@ type SystemIdentity struct {
 
 // ReadIdentity reads the identity of the agent at target with one GET.
 func ReadIdentity(ctx context.Context, target netip.AddrPort, cred Credentials, lim Limits) (SystemIdentity, error) {
-	var id SystemIdentity
 	s, err := Dial(ctx, target, cred, lim)
 	if err != nil {
-		return id, err
+		return SystemIdentity{}, err
 	}
 	defer func() { _ = s.Close() }()
+	return s.Identity(ctx)
+}
+
+// Identity reads the identity with one GET.
+func (s *Session) Identity(ctx context.Context) (SystemIdentity, error) {
+	var id SystemIdentity
 	vals, err := s.Get(ctx, []OID{oidSysDescr, oidSysObjectID, oidSysName, oidSysServices})
 	if err != nil {
 		return id, classify(ctx, err)

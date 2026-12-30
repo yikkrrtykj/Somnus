@@ -145,7 +145,7 @@ fn row(o: &Oid) -> u32 {
 fn number(v: &Value) -> Option<String> {
     match v {
         Value::Integer(n) => Some(n.to_string()),
-        Value::Unsigned(n) => Some(n.to_string()),
+        Value::Unsigned(n) | Value::Ticks(n) => Some(n.to_string()),
         Value::Counter64(n) => Some((n % (1 << 53)).to_string()),
         _ => None,
     }
