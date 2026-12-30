@@ -5,7 +5,7 @@
 // -> V2 runtimes -> /live, history, SSE -> the browser.
 //
 //   node standalone.mts <phase>     phases: unconfigured | configure | verify | browser | probeless | remember | kept
-//                                   | compare | agreed | somnus | somnus-force | exporter | reader
+//                                   | compare | agreed | somnus | somnus-force | exporter | reader | device-reads
 //
 // Environment (all loopback / local):
 //   ACC_BASE           V2 base URL                    (http://127.0.0.1:8088)
@@ -417,9 +417,22 @@ async function agreed() {
     const state = Object.fromEntries(devices.map((d) => [d.address, d.state]));
     // The firewall answers both programs; the unit and the gateway have no
     // agent on port 161 and answer neither.
+    // What Somnus itself reads of the firewall is in it as well: far more
+    // values than its metrics have.
     const ok = s.agreed && sum.verdict === "same" && sum.once === 0 && sum.missed === 0 && sum.values > 100 && state[FW] === "same" && state[FW_UNIT] === "silent" && state[CORE] === "silent";
     return { ok, evidence: { agreed: s.agreed, ...sum, state, details: devices.filter((d) => d.differences || d.why) } };
   }, 600_000, 5000);
+}
+
+// deviceReads waits until somnus-snmp, started again just now with everything
+// else, was asked for what Somnus itself reads of the firewall and the core.
+async function deviceReads() {
+  await waitFor("reader.device_reads", async () => {
+    const page = await (await fetch(`http://127.0.0.1:${READER_PORT.somnus}/metrics`)).text();
+    const n = Number(/^somnus_snmp_device_reads_total (\d+)$/m.exec(page)?.[1] ?? 0);
+    return { ok: n >= 2, evidence: { reads: n } };
+  }, 60_000);
+  await verify();
 }
 
 // readBy waits until Prometheus asks this program for every SNMP target and
@@ -439,7 +452,7 @@ async function readBy(reader: Reader) {
 
 const use = (reader: Reader, force: boolean) => async () => {
   const s = await call("PUT", READER, { reader, force });
-  record(`reader.use_${reader}`, s.reader === reader, { reader: s.reader, since: s.since });
+  record(`reader.use_${reader}`, s.reader === reader && !s.partly, { reader: s.reader, since: s.since });
   await readBy(reader);
   // No gap: the ten second counters of the last minute are all there.
   await waitFor(`reader.no_gap_${reader}`, async () => {
@@ -529,7 +542,7 @@ async function browser() {
 }
 
 const PHASE = process.argv[2];
-const phases = { unconfigured, configure, verify, browser, probeless, remember, kept, compare, agreed, reader,
+const phases = { unconfigured, configure, verify, browser, probeless, remember, kept, compare, agreed, reader, "device-reads": deviceReads,
   somnus: use("somnus", false), "somnus-force": use("somnus", true), exporter: use("exporter", false) };
 if (!phases[PHASE]) {
   console.error(`usage: standalone.mts ${Object.keys(phases).join("|")}`);

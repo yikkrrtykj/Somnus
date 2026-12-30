@@ -122,6 +122,26 @@ func (c *Comparison) has(job string, to netip.AddrPort) bool {
 	return c.ctx.Err() == nil && c.targets[targetKey{job, to.Addr().Unmap().String()}] != nil
 }
 
+// Wanted are the jobs of devices that a verdict waits for and that could be
+// read now: the program in use would come to them within minutes only. Each is
+// named once in deviceRest.
+func (c *Comparison) Wanted() []Target {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []Target
+	now := c.now()
+	if c.ctx.Err() != nil {
+		return nil
+	}
+	for k, f := range c.targets {
+		if deviceJob(k.job) && !now.Before(f.due) && now.Sub(f.hurried) >= c.span(deviceRest) && !c.asking[k.address] && (f.pending != nil || f.state() == Waiting) {
+			f.hurried = now
+			out = append(out, f.t)
+		}
+	}
+	return out
+}
+
 // signature tells the questions of one job apart.
 func (s seen) signature() string {
 	return fmt.Sprint(s.caps, s.c.Seats, s.c.VLANs, s.c.APs, s.c.APVLANs, s.c.ARPVLANs, s.c.Serial)

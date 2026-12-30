@@ -102,6 +102,7 @@ type follower struct {
 	// Of devices.go: not asked again before, and a read that waits for the
 	// next run of the program in use.
 	due     time.Time
+	hurried time.Time // Wanted named it
 	pending *asked
 }
 
@@ -151,7 +152,9 @@ func (c *Comparison) Follow(targets []Target) {
 		ctx, cancel := context.WithCancel(c.ctx)
 		f.cancel = cancel
 		c.targets[k] = f
-		if !deviceJob(t.Job) {
+		if deviceJob(t.Job) {
+			f.hurried = c.now().Add(rand.N(max(c.span(deviceRest), 1)) - c.span(deviceRest)) // not all at once
+		} else {
 			c.wg.Go(func() { c.follow(ctx, f) })
 		}
 	}

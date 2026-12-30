@@ -509,6 +509,9 @@ func TestWhatSomnusReadsItself(t *testing.T) {
 	if got := read(r); !slices.Equal(got, []string{"own"}) {
 		t.Fatalf("back again: %v", got)
 	}
+	if snmpread.JobInventory != collect.ClassInventory || snmpread.JobFDB != collect.ClassFDB || snmpread.JobARP != collect.ClassARP {
+		t.Fatal("what a comparison waits for is brought forward by these names")
+	}
 	// Agreed is of all that is read.
 	r.followDevices(plan)
 	r.configure(ctx, nil, []infra.SNMPTarget{{WorkspaceID: "ev", Job: infra.PortJob, Address: "127.0.0.1", Name: "core"}})

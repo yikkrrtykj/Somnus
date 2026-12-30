@@ -360,6 +360,7 @@ if [ "$SOAK" != 0 ]; then
     systemctl restart "${UNITS[@]}"
     wait_ready
     ACC_READER=somnus drv reader
+    drv device-reads
     drv exporter
     drv verify
   fi

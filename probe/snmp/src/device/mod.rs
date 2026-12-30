@@ -27,7 +27,7 @@ use crate::ber::{Oid, Value};
 use crate::snmp::{self, Error, Session};
 use json::object;
 pub use question::Question;
-use question::{Hardware, Do, PARTS, Part};
+use question::{Do, Hardware, PARTS, Part};
 use report::{Report, System};
 use table::{Section, Status, Table, exists, int, oid, text, whole};
 

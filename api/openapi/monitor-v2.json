@@ -7142,7 +7142,7 @@
     "/api/v2/system/snmp-reader": {
       "get": {
         "operationId": "getSNMPReader",
-        "description": "Which of the two programs reads the switches and firewalls for Prometheus, how it fares, and the comparison with the other one. 404 with reason snmp_reader_disabled outside Standalone.",
+        "description": "Which program reads the switches and firewalls: exporter is the SNMP Exporter for Prometheus and Somnus itself for the rest (serials, parts, neighbours, MAC and ARP tables), somnus is somnus-snmp for both. Also how it fares, and the comparison with the other one. 404 with reason snmp_reader_disabled outside Standalone.",
         "responses": {
           "200": {
             "description": "OK",
@@ -13445,7 +13445,8 @@
         "type": "object",
         "properties": {
           "metric": {
-            "type": "string"
+            "type": "string",
+            "description": "A metric of Prometheus, or part.column of what Somnus itself reads (interfaces.oper_status, arp.mac)."
           },
           "port": {
             "type": "string"
@@ -13453,12 +13454,18 @@
           "stored": {
             "type": "array",
             "items": {
-              "type": "number"
+              "type": [
+                "number",
+                "string",
+                "boolean"
+              ]
             }
           },
           "read": {
             "type": [
               "number",
+              "string",
+              "boolean",
               "null"
             ]
           }
@@ -13644,6 +13651,10 @@
               "exporter",
               "somnus"
             ]
+          },
+          "partly": {
+            "type": "boolean",
+            "description": "somnus-snmp reads only what Prometheus stores (ports, CPU, memory, uptime) and Somnus itself still the rest: it was changed over before 2.3.2. Using somnus again changes the rest over."
           },
           "since": {
             "type": "string",

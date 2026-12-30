@@ -1126,6 +1126,22 @@ func (e *Engine) PortStates(ctx context.Context, ws string, addr netip.Addr) (ma
 	return s.PortStates(ctx)
 }
 
+// ReadSoon brings the next run of a class (ClassInventory, ClassFDB, ClassARP)
+// of a device forward to now, for a comparison that waits for it.
+func (e *Engine) ReadSoon(address netip.Addr, class string) {
+	e.mu.Lock()
+	var in []string
+	for ws, w := range e.active {
+		if slices.ContainsFunc(w.Targets, func(t Target) bool { return t.Address.Unmap() == address.Unmap() }) {
+			in = append(in, ws)
+		}
+	}
+	e.mu.Unlock()
+	for _, ws := range in {
+		e.d.Scheduler.Sooner(sched.Key{Workspace: ws, Source: SourceSNMP, Target: address.String(), Class: class}, time.Now())
+	}
+}
+
 // Resume reads a device again now: its Ping just recovered, so nothing
 // waits out the delay that grew while it was down (seats come back with
 // the switch).

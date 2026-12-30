@@ -36,6 +36,9 @@ func (a *App) newCollection() (*collect.Engine, *sched.Scheduler, error) {
 		FDB:    snmp.NewFDBCache(snmp.DefaultFDBLimits(), 15*time.Minute),
 		ARP:    snmp.NewARPCache(snmp.DefaultARPLimits(), 15*time.Minute),
 		Epochs: a.epochs})
+	if a.SNMPReader != nil {
+		a.SNMPReader.soon = e.ReadSoon // the jobs have the names of the classes
+	}
 	if a.Infra != nil {
 		e.SetWANSink(a.Infra)
 	}

@@ -129,6 +129,10 @@ func (b *bench) run(edit ...func()) Device {
 func TestDevicesThatAgree(t *testing.T) {
 	for _, job := range []string{JobInventory, JobFDB, JobARP} {
 		b := newBench(t, job, nil)
+		time.Sleep(40 * time.Millisecond)
+		if w := b.c.Wanted(); len(w) != 1 || w[0].Job != job || len(b.c.Wanted()) != 0 {
+			t.Fatalf("%s: %+v", job, w)
+		}
 		if d := b.run(); d.State != Waiting || d.Reads != 1 {
 			t.Fatalf("%s: one read: %+v", job, d)
 		}
@@ -139,6 +143,10 @@ func TestDevicesThatAgree(t *testing.T) {
 		})
 		if d.State != Same || d.Once != 0 || d.Values < 10 {
 			t.Fatalf("%s: %+v", job, d)
+		}
+		time.Sleep(40 * time.Millisecond)
+		if w := b.c.Wanted(); len(w) != 0 {
+			t.Fatalf("%s: nothing waits: %+v", job, w)
 		}
 	}
 }

@@ -95,6 +95,9 @@ type snmpReader struct {
 	now      func() time.Time
 	// dial opens a conversation of either program.
 	dial map[string]snmp.Dialer
+	// soon has the program in use read a job of a device now (snmpread.JobFDB
+	// and the others); nil: nothing is collected.
+	soon func(netip.Addr, string)
 	// publish writes the target lists again.
 	publish func(context.Context)
 
@@ -275,6 +278,7 @@ func (r *snmpReader) Run(ctx context.Context) {
 			return
 		case <-tick.C:
 			r.tell(ctx)
+			r.hurry()
 			r.op.Lock()
 			if r.mu.Lock(); r.cmp != nil && !r.cmp.Running() {
 				r.mu.Unlock()
@@ -283,6 +287,21 @@ func (r *snmpReader) Run(ctx context.Context) {
 				r.mu.Unlock()
 			}
 			r.op.Unlock()
+		}
+	}
+}
+
+// hurry has what a comparison waits for read now.
+func (r *snmpReader) hurry() {
+	r.mu.Lock()
+	cmp, soon := r.cmp, r.soon
+	r.mu.Unlock()
+	if cmp == nil || soon == nil {
+		return
+	}
+	for _, t := range cmp.Wanted() {
+		if a, err := netip.ParseAddr(t.Address); err == nil {
+			soon(a, t.Job)
 		}
 	}
 }
