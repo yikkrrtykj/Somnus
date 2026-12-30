@@ -77,7 +77,7 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 - 质量：`ok`（有点且新鲜）、`stale`、`unknown`、`historical`、`no_data`（查询成功但无样本，即 Unknown，从不补 0）、`error`（超时、不可用、被拒绝、过大、歧义）。`latest_point_at` 只表示最后一个点的求值时刻。真实 0 原样返回，NaN 与无穷丢弃并计数。只缓存完整结果，且只在绑定复查通过后缓存。
 - 合并与缓存（B0-R03）：按安全合同，缓存与 Singleflight 以（主体，授权版本，Workspace）隔离，另含合同版本、模板所需权限类别、模板、对象、对齐后的时间范围与步长、绑定指纹、lookback 与新鲜度上限。合并只发生在同一主体、同一授权版本的重复查询之间（如同一页面的多个组件、周期刷新），跨主体不共享结果；Prometheus 负载由全局并发与 Flight 预算约束。每次返回前（缓存、本次查询或合并查询）都核对原会话，见[安全合同](SECURITY-CONTRACT.md)。
 - Recording Rules：`deploy/v2/prometheus/monitor-v2.rules.yml`，命名 `monitor_v2:<对象>_<量>:<运算><窗口>`，保留输入的身份标签；名称须在允许名单内并由测试核对。
-- Prometheus 地址必须是回环地址（配置校验）。验证使用隔离的 Prometheus 3.5.0（CI 下载时校验 SHA-256）、合成 TSDB 夹具 `fixtures/v2/b0-prometheus/`（`tools/v2/gen_prom_fixture.py` 生成）与 promtool 回填规则：`tools/v2/prometheus_isolated.sh`。
+- Prometheus 地址必须是回环地址（配置校验）。验证使用隔离的 Prometheus 3.5.0（CI 下载时校验 SHA-256）、合成 TSDB 夹具 `fixtures/v2/b0-prometheus/`（`tools/v2/genfixture` 生成）与 promtool 回填规则：`tools/v2/prometheus_isolated.sh`。
 
 ## 观测接入（B0-6）
 
@@ -158,8 +158,10 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 
 **原始样本与速率（B2-R02）**：
 - 所有速率由 range-vector 原始样本经 `counter` 包分类计算，不使用 Prometheus `rate()` 的 reset 修复，不补 0。
+- 外网线路、Remote OB 和交换机端口的收发速率取最近两次读数之间的速率（防火墙约 10 秒、交换机端口 30 秒），短时突发不被平均；读取频率不变。设备计数更新比读取慢（中间读数停住、随后补上）时退回 1 分钟平均，标 `averaged`。带宽和端口 Mbps 告警照旧用 1 分钟平均（`MeanBPS`），不因一次突发发告警。业务 VLAN、错误和丢弃包仍按窗口平均。
+- 外网历史：步长 30 秒以内每点就是一次读数；更长时每点为该段平均值，另带 `in_peak_bps`、`out_peak_bps`（该段最高一次读数，`peak_window_seconds` 为读数间隔），图上线为平均、浅色到最高。端口历史同样给出 `in_peak`、`out_peak`。日报和故障报告的峰值取同一口径。
 - 大于 2^53 的值、同一时刻的重复样本（两者都丢弃，并在此处断开）、不可归属或区间存在其他持有者的样本都会使序列断开。计数器下降、`ifCounterDiscontinuityTime` 变化、`sysUpTime` 推出的启动时刻变化（含重启后计数器从更高值重新开始）、无效值，所在窗口都不给速率，而不是生成尖峰。真实的 0 保留为 0。
-- 当前值在刷新时刻计算，不落在 30 s 网格上，且要求完整样本对及中间步骤均属于当前连续段。趋势固定 15 min、30 s 步长。
+- 当前值在刷新时刻计算，不落在 30 s 网格上，且要求完整样本对及中间步骤均属于当前连续段。趋势固定 15 min：外网线路和 Remote OB 每次读数一个点（10 秒），其余 30 s 步长。
 - WAN 与 Tunnel/SVI 当前值、趋势和总和使用同一归属、连续性与 `sysUpTime` 启动纪元证据。`continuity`：样本处同时有 discontinuity time、`up==1` 和已知启动时刻才为 `confirmed`，否则明确为 `unverified`，并降低置信度。保留 B0 已接受的抓取间隔内重启观测延迟与 ABA 边界。
 - 与 V1 `rate([1m])*8` 的差异见 [V1 兼容矩阵](V1-COMPATIBILITY-MATRIX.md)，两者并非处处相同。
 

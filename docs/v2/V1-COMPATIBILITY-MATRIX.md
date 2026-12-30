@@ -49,7 +49,7 @@ B2 只新增 V2 代码，不修改 V1 运行时；V2 读取的 job、标签位�
 | --- | --- | --- | --- | --- |
 | ISP 发现判定 | `discover-isp-targets.py`：WAN 过滤、默认路由、公网地址、子网首主机网关 | 同一判定，另给证据枚举与网关来源 | 一致（V1 golden 对拍） | `gen_b2_isp_golden.py --check`、`wan_discovery_test.go` |
 | 手工 ISP 元数据冲突 | 冲突时跳过覆盖并告警 | 同样跳过，线路保留原生身份并给冲突原因 | 一致 | ISP golden |
-| WAN 速率 | `rate(ifHC*[1m])*8`，按 target + ifIndex；Prometheus 在窗口边界外推 | 同窗口同单位，用窗口内首末真实样本的差除以真实时间差，不外推；当前值在刷新时刻计算 | **不完全相同**：均匀抓取时数值相同（10 s 抓取、50 Mbit/s：两者都是 5e7）；断续、reset 处不同（见下几行）。外推本身随 Prometheus 版本变化：同一 reset 窗口 10:55:30 下 2.53.1 得 2.5e7、3.5.0 得 2.4e7，V2 为空 | 真实 Prometheus 2.53.1 / 3.5.0 测试的 V1-vs-V2 表；`TestRatesUseRealSampleTimes` |
+| WAN 速率 | `rate(ifHC*[1m])*8`，按 target + ifIndex；Prometheus 在窗口边界外推 | 最近两次读数的差除以真实时间差，不外推（2.3.2 起，以前为 1 分钟窗口；带宽告警仍按 1 分钟）；当前值在刷新时刻计算 | **不完全相同**：均匀抓取时数值相同（10 s 抓取、50 Mbit/s：两者都是 5e7）；断续、reset 处不同（见下几行）。外推本身随 Prometheus 版本变化：同一 reset 窗口 10:55:30 下 2.53.1 得 2.5e7、3.5.0 得 2.4e7，V2 为空 | 真实 Prometheus 2.53.1 / 3.5.0 测试的 V1-vs-V2 表；`TestRatesUseRealSampleTimes` |
 | WAN reset / 断续 | `rate()` 自动修复 reset | 窗口内有下降、断续、无效值、重复样本或不可归属样本即不给速率；真实 0 保留 | **更严格** | `wan_traffic_test.go`、fixture `ifIndex 2` |
 | WAN 重启后计数器更高 | `rate()` 视为增长：fixture `192.0.2.7` 在 10:57:30 得 1.32e11（2.53.1）/ 1.59e11（3.5.0）bit/s 尖峰 | `sysUpTime` 推出的新启动时刻断开序列，该点为空，之后 2e7 | **更严格** | 真实 Prometheus 测试 `reboot_higher` |
 | WAN 归属 | 按 Prometheus 标签（地址 + ifIndex）直接取，不区分 Workspace 或设备更替 | 每条样本经 B0 的设备 / 端口 / ifIndex 窗口归属；另一 Workspace 同时持有的地址两边都不归属 | **更严格** | `binding_store_test.go`、真实 Prometheus fixture `192.0.2.8`（隔离违规 0） |

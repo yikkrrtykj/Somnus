@@ -70,7 +70,7 @@ for (const c of CASES)
       await page.setViewportSize(size);
       const phone = size.width < 500;
       await page.waitForTimeout(500);
-      expect(await faults(page, phone), `${size.width}x${size.height}`).toEqual([]);
+      expect(await faults(page, { phone }), `${size.width}x${size.height}`).toEqual([]);
     }
 
     await page.setViewportSize({ width: 1920, height: 1080 });
@@ -108,7 +108,7 @@ for (const lang of ["zh-CN", "en-US"] as const)
       for (const size of [{ width: 1920, height: 1080 }, { width: 390, height: 844 }]) {
         await page.setViewportSize(size);
         await page.waitForTimeout(500);
-        expect(await faults(page, size.width < 500), `${c.id}/${c.size} ${size.width}x${size.height}`).toEqual([]);
+        expect(await faults(page, { phone: size.width < 500 }), `${c.id}/${c.size} ${size.width}x${size.height}`).toEqual([]);
       }
       await ctx.close();
     }

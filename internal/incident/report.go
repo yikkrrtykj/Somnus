@@ -326,7 +326,7 @@ type Line struct {
 	Outages int     `json:"outages"`
 	Carried int     `json:"carried,omitempty"` // began before the day
 	DownS   float64 `json:"down_s"`
-	// The highest rates, as means of PeakOverS seconds; nil when unknown.
+	// The highest rates between two reads, PeakOverS seconds apart; nil when unknown.
 	PeakIn    *float64 `json:"peak_in_bps"`
 	PeakOut   *float64 `json:"peak_out_bps"`
 	PeakOverS int      `json:"peak_over_s"`

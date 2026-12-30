@@ -75,7 +75,12 @@ func TestInfraSignalsV1Thresholds(t *testing.T) {
 		WAN:       infra.WANResult{Lines: []infra.WANLine{line("ct", "ok", fp(0.95), fp(0.2)), line("cu", "stale", nil, nil), line("bogus", "ok", fp(6), nil), member}},
 		Resources: []infra.DeviceResources{res("a", fp(75), fp(0.85)), res("b", fp(65), fp(0.75)), res("c", fp(50), fp(0.5))},
 	}}
-	v.Snapshot.WAN.Lines[0].Gateway, v.Snapshot.WAN.Lines[0].In.BPS, v.Snapshot.WAN.Lines[0].Out.BPS = "203.0.113.1", fp(95_000_000), fp(800)
+	ct := &v.Snapshot.WAN.Lines[0]
+	ct.Gateway, ct.In.BPS, ct.Out.BPS = "203.0.113.1", fp(95_000_000), fp(99_000_000)
+	// The mean of the minute counts: a burst of seconds (out) is no full line.
+	ct.Capacity = infra.Capacity{DownBps: fp(100_000_000), UpBps: fp(100_000_000), State: "configured"}
+	ct.In.MeanBPS, ct.Out.MeanBPS = fp(95_000_000), fp(800)
+	ct.OutUtilization = fp(0.99)
 	links := map[string]string{}
 	got := map[string]notify.Status{}
 	for _, s := range infraSignals(v, map[string]string{"203.0.113.1": "infra:gw", "cu": "infra:named"}) {

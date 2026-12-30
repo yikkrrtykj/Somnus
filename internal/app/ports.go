@@ -420,9 +420,9 @@ func trafficSignals(limits map[string]porthistory.Limit, loads map[string]topolo
 			}
 			st := notify.StatusUnknown
 			if m != nil {
-				bps := m.InBPS
+				bps := m.InMeanBPS
 				if d.name == "out" {
-					bps = m.OutBPS
+					bps = m.OutMeanBPS
 				}
 				if bps != nil {
 					detail[notify.DetailValue] = mbps(*bps / 1e6)

@@ -430,7 +430,7 @@ function EventView({ ws }: { ws?: string }) {
   const stage = useStage(ws);
   const configured = findLayout(stage.data?.stage_layout)?.id ?? null;
   return (
-    <div className="flex h-screen flex-col overflow-hidden max-md:h-auto max-md:min-h-screen max-md:overflow-visible" data-testid="view-event" data-configured={configured ?? ""}>
+    <div className="flex h-screen flex-col overflow-y-auto overflow-x-hidden max-md:h-auto max-md:min-h-screen max-md:overflow-visible" data-testid="view-event" data-configured={configured ?? ""}>
       <TimeProvider locked>
         <TournamentScreen ws={ws} lead={<EventLead />} />
       </TimeProvider>

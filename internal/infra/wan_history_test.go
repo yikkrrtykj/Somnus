@@ -82,7 +82,7 @@ func TestParseWANHistory(t *testing.T) {
 			t.Fatalf("accepted %+v: %v", c, err)
 		}
 	}
-	if step, w := wanHistoryStep(5 * time.Minute); step != 15*time.Second || w != time.Minute {
+	if step, w := wanHistoryStep(5 * time.Minute); step != 10*time.Second || w != 0 {
 		t.Fatalf("5m: %v %v", step, w)
 	}
 	if step, w := wanHistoryStep(24 * time.Hour); step != 6*time.Minute || w != step {
@@ -140,7 +140,7 @@ func TestWANHistoryGenerationsAndAttribution(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := decodeHistory(t, raw)
-	if res.StepSeconds != 15 || res.RateWindowSeconds != 60 || len(res.Lines) != 2 || res.Partial {
+	if res.StepSeconds != 15 || res.RateWindowSeconds != 10 || res.PeakWindowSeconds != 10 || len(res.Lines) != 2 || res.Partial {
 		t.Fatalf("result: %+v", res)
 	}
 	l := res.Lines[0]
@@ -154,12 +154,12 @@ func TestWANHistoryGenerationsAndAttribution(t *testing.T) {
 			if p.InBPS == nil || *p.InBPS != 100e6 {
 				t.Fatalf("gen 1 point %s: %v", p.T, p.InBPS)
 			}
-		case at.Equal(cut) || at.After(cut) && at.Before(cut.Add(time.Minute)):
+		case at.Equal(cut) || at.After(cut) && at.Before(cut.Add(75*time.Second)):
 			// The rate window straddles the replacement: no point.
 			if p.InBPS != nil {
 				t.Fatalf("straddling point %s served: %v", p.T, *p.InBPS)
 			}
-		case !at.Before(cut.Add(time.Minute)):
+		case !at.Before(cut.Add(75 * time.Second)):
 			if p.InBPS == nil || *p.InBPS != 200e6 || p.OutBPS == nil {
 				t.Fatalf("gen 2 point %s: %v", p.T, p.InBPS)
 			}
@@ -177,7 +177,7 @@ func TestWANHistoryGenerationsAndAttribution(t *testing.T) {
 	// Strict rate: windows with a counter reset or a discontinuity change
 	// are removed by the query itself, label-exact.
 	q := fr.queries[0]
-	for _, want := range []string{`rate({__name__=~"ifHCInOctets",job="firewall-snmp",instance="192.0.2.1",ifIndex="1"}[60s]) * 8`,
+	for _, want := range []string{`max_over_time(((irate({__name__=~"ifHCInOctets",job="firewall-snmp",instance="192.0.2.1",ifIndex="1"}[60s]) * 8)`, `)[15s:5s])`,
 		`unless on(instance,ifIndex) (resets(`, `unless on(instance,ifIndex) (changes({__name__=~"ifCounterDiscontinuityTime"`} {
 		if !strings.Contains(q, want) {
 			t.Fatalf("query %s lacks %s", q, want)
@@ -185,6 +185,42 @@ func TestWANHistoryGenerationsAndAttribution(t *testing.T) {
 	}
 	if len(fr.queries) != 4 { // two directions of the two generations of line 1; line 2 never attributed
 		t.Fatalf("queries: %d", len(fr.queries))
+	}
+}
+
+// Over a long range a point is the mean of its step, and the highest read in
+// it stands beside it, so a burst is not lost.
+func TestWANHistoryKeepsThePeaksOfALongRange(t *testing.T) {
+	rt, fr, cut := historyFixture(t)
+	fr.value = func(q string, _ time.Time) (float64, bool) {
+		if strings.HasPrefix(q, "max_over_time(") {
+			return 950e6, true
+		}
+		return 40e6, true
+	}
+	req := WANHistoryRequest{LineIDs: []string{"wan:192.0.2.1#1"}, Start: cut.Add(time.Hour), End: cut.Add(7 * time.Hour)}
+	res := decodeHistory(t, must(rt.WANHistory(context.Background(), "ws", req, true)))
+	if res.StepSeconds != 90 || res.RateWindowSeconds != 90 || res.PeakWindowSeconds != 10 || len(fr.queries) != 4 {
+		t.Fatalf("%+v, %d queries", res, len(fr.queries))
+	}
+	for _, p := range res.Lines[0].Points {
+		if p.InBPS == nil || *p.InBPS != 40e6 || p.InPeakBPS == nil || *p.InPeakBPS != 950e6 {
+			t.Fatalf("%+v", p)
+		}
+		if in, out := p.Peak(); *in != 950e6 || *out != 950e6 {
+			t.Fatalf("peak %v %v", *in, *out)
+		}
+	}
+	// A short one has the reads themselves.
+	req.End = req.Start.Add(time.Hour)
+	for _, p := range decodeHistory(t, must(rt.WANHistory(context.Background(), "ws", req, true))).Lines[0].Points {
+		if in, _ := p.Peak(); p.InPeakBPS != nil || in == nil || *in != 950e6 {
+			t.Fatalf("%+v", p)
+		}
+	}
+	// A firewall that renews its counters slowly: the highest minute.
+	if q, err := wanPeakQuery("ifHCInOctets", "192.0.2.1", 1, 90*time.Second, time.Minute, true); err != nil || !strings.HasPrefix(q, "max_over_time(((rate(") {
+		t.Fatal(q, err)
 	}
 }
 
@@ -280,7 +316,7 @@ func TestWANHistoryFollowsThePortThroughAFailover(t *testing.T) {
 		}
 	}
 	// Only the minute whose rate would mix the two members is left out.
-	if gap == 0 || gap > 4 {
+	if gap == 0 || gap > 5 {
 		t.Fatalf("%d of %d points missing", gap, len(l.Points))
 	}
 }

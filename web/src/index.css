@@ -4,6 +4,10 @@
 
 :root {
   color-scheme: dark;
+  /* A hundredth of the event screen, which is the window except in the preview
+     of the configuration. */
+  --screen-w: 1vw;
+  --screen-h: 1vh;
 }
 body {
   @apply bg-bg-0 text-slate-200 antialiased;

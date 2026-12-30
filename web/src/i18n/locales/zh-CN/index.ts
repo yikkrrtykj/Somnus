@@ -1192,6 +1192,7 @@ const zhCN = {
     chart: {
       time: "时间",
       spread: "最低 {{lo}}，最高 {{hi}}",
+      peak: "最高 {{v}}",
       own: "本次 {{own}}",
       loss: "丢包",
       missing: "无数据（非丢包）",
@@ -1263,6 +1264,7 @@ const zhCN = {
       wanHistoryCoverage: "{{name}}：接收 {{rx}}/{{total}} 点，发送 {{tx}}/{{total}} 点",
       wanHistoryGaps: "断点：{{list}}",
       wanHistoryStep: "每 {{step}} 秒一个点，断开处无数据",
+      wanHistoryMean: "每 {{step}} 秒一个点，线为平均，浅色到最高，断开处无数据",
       gap: { no_generation: "线路不存在", not_attributed: "接口未确认", no_rate: "无数据", source_error: "数据源错误" },
       capacityUnknown: "未配置带宽",
       liveWindowOnly: "仅显示最近流量，历史请点“展开外网历史”",

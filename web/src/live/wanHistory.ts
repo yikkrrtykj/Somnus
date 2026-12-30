@@ -15,6 +15,9 @@ export interface WANHistoryPoint {
   t: string;
   in_bps: number | null;
   out_bps: number | null;
+  // The highest reading of a step whose point is a mean.
+  in_peak_bps?: number;
+  out_peak_bps?: number;
 }
 
 export interface WANHistoryGeneration {
@@ -46,7 +49,9 @@ export interface WANHistoryResult {
   start: string;
   end: string;
   step_seconds: number;
+  // What a point is the mean of, and its highest reading.
   rate_window_seconds: number;
+  peak_window_seconds: number;
   source: string;
   lines: WANHistoryLine[];
   partial: boolean;

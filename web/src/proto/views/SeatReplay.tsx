@@ -399,7 +399,7 @@ function PortCourse({ ws, port, name, at, window }: { ws?: string; port: ReplayP
       <ErrorText error={series.error} />
       {s ? (
         <div className="space-y-2">
-          <Chart testId="replay-chart" t={s.t} range={[s.from, s.to]} unit="bps" height={150} offAt={s.off} moment={mark} series={[{ label: t("proto.infra.rx"), color: DOWN, values: s.in }, { label: t("proto.infra.tx"), color: UP, values: s.out }]} />
+          <Chart testId="replay-chart" t={s.t} range={[s.from, s.to]} unit="bps" height={150} offAt={s.off} moment={mark} series={[{ label: t("proto.infra.rx"), color: DOWN, values: s.in, peak: s.inPeak }, { label: t("proto.infra.tx"), color: UP, values: s.out, peak: s.outPeak }]} />
           <Chart t={s.t} range={[s.from, s.to]} unit="count" height={110} offAt={s.off} moment={mark} series={[{ label: t("proto.topo.errors"), color: STATE.critical, values: s.errors, bars: true }, { label: t("proto.topo.discards"), color: STATE.degraded, values: s.discards, bars: true }]} />
         </div>
       ) : series.isLoading ? <DataState status="loading" testId="replay-course-state" /> : null}

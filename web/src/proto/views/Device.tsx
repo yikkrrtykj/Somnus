@@ -174,8 +174,8 @@ function Trends({ ws, device, pingKey, rtt, cpu, mem, uplink, window, of }: { ws
               offAt={link.data.off}
               height={height}
               series={[
-                { label: t("proto.infra.rx"), color: DOWN, values: link.data.in },
-                { label: t("proto.infra.tx"), color: UP, values: link.data.out },
+                { label: t("proto.infra.rx"), color: DOWN, values: link.data.in, peak: link.data.inPeak },
+                { label: t("proto.infra.tx"), color: UP, values: link.data.out, peak: link.data.outPeak },
               ]}
             />
           ) : link.isLoading ? null : (

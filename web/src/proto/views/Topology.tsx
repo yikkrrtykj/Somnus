@@ -83,8 +83,8 @@ function PortTraffic({ ws, device, port }: { ws?: string; device: string; port: 
           height={130}
           offAt={h.off}
           series={[
-            { label: t("proto.infra.rx"), color: DOWN, values: h.in },
-            { label: t("proto.infra.tx"), color: UP, values: h.out },
+            { label: t("proto.infra.rx"), color: DOWN, values: h.in, peak: h.inPeak },
+            { label: t("proto.infra.tx"), color: UP, values: h.out, peak: h.outPeak },
           ]}
         />
       ) : (

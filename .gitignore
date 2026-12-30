@@ -20,10 +20,5 @@ Thumbs.db
 *.swo
 *~
 
-# Python 缓存
-__pycache__/
-.pytest_cache/
-*.py[cod]
-
 # Claude Code 本地配置
 .claude/

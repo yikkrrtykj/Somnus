@@ -224,7 +224,7 @@ func TestBCIfIndexChangeReuseAndAmbiguity(t *testing.T) {
 
 func TestBCSourceErrorUnconfiguredAndQueries(t *testing.T) {
 	r := ComputeBC(DomainRemoteOB, obItems, nil, "timeout", obBind(), 10*time.Second, end, end)
-	if r.State != "error" || r.Items[0].RX.BPS != nil || r.Items[0].Reason != "source_error" || len(r.Items[0].RX.Points) != 31 {
+	if r.State != "error" || r.Items[0].RX.BPS != nil || r.Items[0].Reason != "source_error" || len(r.Items[0].RX.Points) != 91 {
 		t.Fatalf("source error: %+v", r)
 	}
 	if r := ComputeBC(DomainBusinessVLAN, nil, nil, "", vBind(), 30*time.Second, end, end); r.State != "unconfigured" {

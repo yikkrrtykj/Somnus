@@ -27,22 +27,28 @@ import (
 // joined by today's ifIndex or address: a replaced device, a re-indexed
 // port or another holder of the address yields a gap, not borrowed data.
 //
-// Rates: Prometheus rate() of ifHCIn/OutOctets x 8 over the window, with
-// every window that contains a counter decrease (resets) or a change of
-// ifCounterDiscontinuityTime removed (stricter than Prometheus' reset
-// repair, as the live view). A window with fewer than two samples has no
-// rate. A failed query is an error of that line, never zeros.
+// Rates: ifHCIn/OutOctets x 8 between two reads in a row, and of the reads of
+// one step the highest, so that a burst of seconds is not thinned out. Where a
+// step holds many reads (over 30 s) the point is the mean of the step and the
+// highest read stands beside it (in_peak_bps, out_peak_bps). A minute that
+// contains a counter decrease (resets) or a change of
+// ifCounterDiscontinuityTime is left out of the highest, and the whole step
+// of the mean (stricter than Prometheus' reset repair, as the live view). A
+// step with fewer than two samples has no rate. A failed query is an error of
+// that line, never zeros.
 
 // WAN history bounds.
 const (
 	WANHistoryMaxLines  = 4
 	WANHistoryMaxSpan   = 7 * 24 * time.Hour
 	WANHistoryPoints    = 240
-	wanHistoryMinStep   = 15 * time.Second
-	wanHistoryMinWindow = time.Minute // V1 rate(...[1m])
+	wanHistoryMinStep   = 10 * time.Second
+	wanHistoryMinWindow = time.Minute // of a mean
+	// wanHistoryPeakStep: up to this step the points are single reads.
+	wanHistoryPeakStep = 30 * time.Second
 	// wanHistoryMaxQueries bounds the Prometheus requests of one read
-	// (two per generation in range).
-	wanHistoryMaxQueries = 24
+	// (two per generation in range, four with the means).
+	wanHistoryMaxQueries = 48
 	// WANHistoryMaxInFlight bounds concurrent history reads.
 	WANHistoryMaxInFlight = 4
 )
@@ -105,19 +111,19 @@ func ParseWANHistory(ids []string, preset, start, end string, now time.Time) (WA
 	return r, nil
 }
 
-// wanHistoryStep returns the evaluation step and rate window of a span:
-// at most WANHistoryPoints points, never below the client's 15 s step;
-// the window covers the step so every sample counts.
+// wanHistoryStep returns the evaluation step of a span and the window of its
+// means, 0 when the points are single reads: at most WANHistoryPoints points,
+// never below the 10 s a firewall is read in; the window covers the step so
+// every sample counts.
 func wanHistoryStep(span time.Duration) (step, window time.Duration) {
 	step = time.Duration(math.Ceil(float64(span)/float64(WANHistoryPoints)/float64(time.Second))) * time.Second
 	if step < wanHistoryMinStep {
 		step = wanHistoryMinStep
 	}
-	window = step
-	if window < wanHistoryMinWindow {
-		window = wanHistoryMinWindow
+	if step <= wanHistoryPeakStep {
+		return step, 0
 	}
-	return step, window
+	return step, max(step, wanHistoryMinWindow)
 }
 
 // WANHistoryPoint is one point; a nil rate is a gap.
@@ -125,6 +131,21 @@ type WANHistoryPoint struct {
 	T      string   `json:"t"`
 	InBPS  *float64 `json:"in_bps"`
 	OutBPS *float64 `json:"out_bps"`
+	// The highest read of a step whose point is a mean.
+	InPeakBPS  *float64 `json:"in_peak_bps,omitempty"`
+	OutPeakBPS *float64 `json:"out_peak_bps,omitempty"`
+}
+
+// Peak returns the highest read the point stands for, per direction.
+func (p WANHistoryPoint) Peak() (in, out *float64) {
+	in, out = p.InBPS, p.OutBPS
+	if p.InPeakBPS != nil {
+		in = p.InPeakBPS
+	}
+	if p.OutPeakBPS != nil {
+		out = p.OutPeakBPS
+	}
+	return in, out
 }
 
 // WANHistoryGeneration is one generation of the line inside the range.
@@ -165,10 +186,13 @@ type WANHistoryLine struct {
 
 // WANHistoryResult is one history read.
 type WANHistoryResult struct {
-	Start             string           `json:"start"`
-	End               string           `json:"end"`
-	StepSeconds       int              `json:"step_seconds"`
+	Start       string `json:"start"`
+	End         string `json:"end"`
+	StepSeconds int    `json:"step_seconds"`
+	// RateWindowSeconds is what the rate of a point is the mean of, and
+	// PeakWindowSeconds what its highest is.
 	RateWindowSeconds int              `json:"rate_window_seconds"`
+	PeakWindowSeconds int              `json:"peak_window_seconds"`
 	Source            string           `json:"source"`
 	Lines             []WANHistoryLine `json:"lines"`
 	// Partial is true when any line had a source error.
@@ -220,9 +244,9 @@ func lineGenerations(inv Inventory, id string) (cur *Line, gens []wanGen) {
 }
 
 // wanRateQuery is the strict rate selector of one direction of one
-// interface: rate x 8, minus windows with a counter decrease or a
+// interface: fn (rate, irate) x 8, minus windows with a counter decrease or a
 // discontinuity change. Labels are validated values (IPv4, integer).
-func wanRateQuery(metric, target string, ifIndex int, window time.Duration) (string, error) {
+func wanRateQuery(fn, metric, target string, ifIndex int, window time.Duration) (string, error) {
 	m := [][3]string{equal(WANTargetLabel, target), equal(WANIfIndexLabel, strconv.Itoa(ifIndex))}
 	ctr, err := selector([]string{metric}, WANJob, m, window)
 	if err != nil {
@@ -232,8 +256,24 @@ func wanRateQuery(metric, target string, ifIndex int, window time.Duration) (str
 	if err != nil {
 		return "", err
 	}
-	return "(rate(" + ctr + ") * 8) unless on(" + WANTargetLabel + "," + WANIfIndexLabel + ") (resets(" + ctr + ") > 0)" +
+	return "(" + fn + "(" + ctr + ") * 8) unless on(" + WANTargetLabel + "," + WANIfIndexLabel + ") (resets(" + ctr + ") > 0)" +
 		" unless on(" + WANTargetLabel + "," + WANIfIndexLabel + ") (changes(" + disc + ") > 0)", nil
+}
+
+// wanPeakQuery is the highest rate between two reads within a step. averaged:
+// the firewall renews its counter too slowly for that (slowCounter); the
+// highest mean of a minute stands in.
+func wanPeakQuery(metric, target string, ifIndex int, step, reach time.Duration, averaged bool) (string, error) {
+	fn := "irate"
+	if averaged {
+		fn = "rate"
+	}
+	q, err := wanRateQuery(fn, metric, target, ifIndex, reach)
+	if err != nil {
+		return "", err
+	}
+	// Twice as often as a firewall is read, so no read falls between.
+	return "max_over_time((" + q + ")[" + strconv.Itoa(int(step/time.Second)) + "s:5s])", nil
 }
 
 // WANHistory reads the RX/TX history of up to four lines of ws. ids are the
@@ -266,7 +306,7 @@ func (r *Runtime) WANHistory(ctx context.Context, ws string, req WANHistoryReque
 		}
 		byCaller[k] = id
 	}
-	res, err := readWANHistory(ctx, r.o.History, r.o.Attributor, ws, inv, req, byCaller)
+	res, err := readWANHistory(ctx, r.o.History, r.o.Attributor, ws, inv, req, byCaller, r.wanReads(ws))
 	if err != nil {
 		return nil, err
 	}
@@ -277,8 +317,36 @@ func (r *Runtime) WANHistory(ctx context.Context, ws string, req WANHistoryReque
 	return Redact(body, r.redactKey)
 }
 
-func readWANHistory(ctx context.Context, rr RangeReader, attr Attributor, ws string, inv Inventory, req WANHistoryRequest, keys map[string]string) (WANHistoryResult, error) {
-	step, window := wanHistoryStep(req.End.Sub(req.Start))
+// wanReads is how the counters of the lines are read: how often, and the lines
+// whose firewall renews them more slowly.
+type wanReads struct {
+	every    time.Duration
+	averaged map[string]bool
+}
+
+func (r *Runtime) wanReads(ws string) wanReads {
+	how := wanReads{every: 10 * time.Second, averaged: map[string]bool{}}
+	if st := r.state(ws); st != nil {
+		st.mu.Lock()
+		how.every = max(how.every, st.cfg.FirewallScrapeInterval)
+		st.mu.Unlock()
+	}
+	if full, _, ok := r.GetPair(ws); ok && full.Snapshot != nil {
+		for _, l := range full.Snapshot.WAN.Lines {
+			how.averaged[l.ID] = l.In.Averaged || l.Out.Averaged
+		}
+	}
+	return how
+}
+
+// reach is how far back the two reads of a rate may lie: a minute, and one
+// missed read.
+func (w wanReads) reach() time.Duration { return max(time.Minute, 3*w.every) }
+
+func readWANHistory(ctx context.Context, rr RangeReader, attr Attributor, ws string, inv Inventory, req WANHistoryRequest, keys map[string]string, how wanReads) (WANHistoryResult, error) {
+	step, mean := wanHistoryStep(req.End.Sub(req.Start))
+	// What a point draws on: the reads of its step, and the one before each.
+	window := max(step+how.reach(), mean)
 	// Grid aligned to the step so equal requests share points.
 	first := req.Start.Truncate(step)
 	if first.Before(req.Start) {
@@ -289,7 +357,7 @@ func readWANHistory(ctx context.Context, rr RangeReader, attr Attributor, ws str
 		grid = append(grid, t)
 	}
 	res := WANHistoryResult{Start: timefmt.Format(req.Start), End: timefmt.Format(req.End), StepSeconds: int(step / time.Second),
-		RateWindowSeconds: int(window / time.Second), Source: WANJob, Lines: []WANHistoryLine{}}
+		RateWindowSeconds: int(max(mean, how.every) / time.Second), PeakWindowSeconds: int(how.every / time.Second), Source: WANJob, Lines: []WANHistoryLine{}}
 	queries := 0
 	for _, key := range req.LineIDs {
 		id, ok := keys[key]
@@ -305,6 +373,13 @@ func readWANHistory(ctx context.Context, rr RangeReader, attr Attributor, ws str
 		hl.Name, hl.Role, hl.Observation, hl.State, hl.Capacity = latest.Name, latest.Role, latest.Observation, latest.State, latest.Capacity
 		in := make([]*float64, len(grid))
 		out := make([]*float64, len(grid))
+		inPeak := make([]*float64, len(grid))
+		outPeak := make([]*float64, len(grid))
+		peakOver := how.every
+		if how.averaged[id] {
+			peakOver = how.reach()
+		}
+		res.PeakWindowSeconds = max(res.PeakWindowSeconds, int(peakOver/time.Second))
 		covered := make([]bool, len(grid))
 		attributed := make([]bool, len(grid))
 		failed := make([]bool, len(grid))
@@ -372,15 +447,24 @@ func readWANHistory(ctx context.Context, rr RangeReader, attr Attributor, ws str
 				hl.Generations = append(hl.Generations, hg)
 				continue
 			}
-			for _, dir := range []struct {
+			type read struct {
 				metric string
 				dst    []*float64
-			}{{"ifHCInOctets", in}, {"ifHCOutOctets", out}} {
+				peak   bool
+			}
+			reads := []read{{"ifHCInOctets", in, true}, {"ifHCOutOctets", out, true}}
+			if mean > 0 {
+				reads = []read{{"ifHCInOctets", in, false}, {"ifHCOutOctets", out, false}, {"ifHCInOctets", inPeak, true}, {"ifHCOutOctets", outPeak, true}}
+			}
+			for _, dir := range reads {
 				if queries >= wanHistoryMaxQueries {
 					hg.Error = "budget_exceeded"
 					break
 				}
-				q, err := wanRateQuery(dir.metric, g.MetricTarget, g.MetricIfIndex, window)
+				q, err := wanRateQuery("rate", dir.metric, g.MetricTarget, g.MetricIfIndex, max(mean, wanHistoryMinWindow))
+				if dir.peak {
+					q, err = wanPeakQuery(dir.metric, g.MetricTarget, g.MetricIfIndex, step, how.reach(), how.averaged[id])
+				}
 				if err != nil {
 					hg.Error = "invalid_identity"
 					break
@@ -423,7 +507,7 @@ func readWANHistory(ctx context.Context, rr RangeReader, attr Attributor, ws str
 				for i, t := range grid {
 					if pointOK(t) {
 						failed[i] = true
-						in[i], out[i] = nil, nil
+						in[i], out[i], inPeak[i], outPeak[i] = nil, nil, nil, nil
 					}
 				}
 				hl.Error = hg.Error
@@ -435,9 +519,11 @@ func readWANHistory(ctx context.Context, rr RangeReader, attr Attributor, ws str
 			hl.Points[i] = WANHistoryPoint{T: timefmt.Format(t), InBPS: in[i], OutBPS: out[i]}
 			if in[i] != nil {
 				hl.InPoints++
+				hl.Points[i].InPeakBPS = inPeak[i]
 			}
 			if out[i] != nil {
 				hl.OutPoints++
+				hl.Points[i].OutPeakBPS = outPeak[i]
 			}
 			if in[i] != nil && out[i] != nil {
 				continue

@@ -276,14 +276,13 @@ export function align(series: (InfraPoint[] | null | undefined)[]): { t: number[
   return { t, values };
 }
 
-// A rate and its course as they come: the points every STEP seconds, and the
+// A rate and its course as they come: the points, evenly spaced, and the
 // reading beside them, which is newer.
 export interface Rate {
   bps: number | null;
   sample_at?: string | null;
   points: InfraPoint[] | null;
 }
-const STEP = 30;
 const SPAN = 900;
 
 // course: two directions of one line. It ends with the readings shown beside
@@ -292,7 +291,8 @@ export function course(a: Rate, b: Rate): { t: number[]; values: (number | null)
   const c = align([a.points, b.points]);
   const last = Math.max(...[a, b].map((x) => (x.bps === null || !x.sample_at ? 0 : ts(x.sample_at) || 0)));
   if (!last) return c;
-  const from = Math.floor(last / STEP) * STEP - SPAN + STEP;
+  const step = (c.t[1] ?? 0) - (c.t[0] ?? 0) || 30;
+  const from = Math.floor(last / step) * step - SPAN + step;
   const kept = c.t.flatMap((t, i) => (t >= from && t < last ? [i] : []));
   return { t: [...kept.map((i) => c.t[i] ?? 0), last], values: c.values.map((v, k) => [...kept.map((i) => v[i] ?? null), (k ? b : a).bps]) };
 }

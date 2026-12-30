@@ -73,10 +73,13 @@ type PortSubject struct {
 type PortMetrics struct {
 	Status string `json:"status"` // up, down, unknown
 	// AdminDown: shut on the switch, on purpose. False when not read.
-	AdminDown   bool     `json:"admin_down,omitempty"`
-	SampledAt   *string  `json:"sampled_at"` // of the status
-	InBPS       *float64 `json:"in_bps"`
-	OutBPS      *float64 `json:"out_bps"`
+	AdminDown bool     `json:"admin_down,omitempty"`
+	SampledAt *string  `json:"sampled_at"` // of the status
+	InBPS     *float64 `json:"in_bps"`
+	OutBPS    *float64 `json:"out_bps"`
+	// The mean rates of the last reads, for alerts (Direction.MeanBPS).
+	InMeanBPS   *float64 `json:"-"`
+	OutMeanBPS  *float64 `json:"-"`
 	InErrors    *float64 `json:"in_errors_per_s"`
 	OutErrors   *float64 `json:"out_errors_per_s"`
 	InDiscards  *float64 `json:"in_discards_per_s"`
@@ -338,7 +341,7 @@ func ComputePortMetrics(series []Series, subjects []PortSubject, bind Bindings, 
 			ts.ports[k] = append(ts.ports[k], s)
 		}
 	}
-	rules := RateRules{Mode: ModeWindow, Window: time.Minute + 30*time.Second, MaxGap: 75 * time.Second, MaxAge: PortMaxAge}
+	rules := RateRules{Mode: ModeRead, Window: time.Minute + 30*time.Second, MaxGap: 75 * time.Second, MaxAge: PortMaxAge}
 	out := make(map[string]PortMetrics, len(subjects))
 	for _, sub := range subjects {
 		ts := byTarget[sub.Address]
@@ -420,14 +423,15 @@ func computePort(sub PortSubject, bind Bindings, ts *targetSeries, rules RateRul
 		name, field string
 		dst         **float64
 		scale       float64
+		mean        **float64
 	}{
-		{"ifHCInOctets", "in_bps", &m.InBPS, 1},
-		{"ifHCOutOctets", "out_bps", &m.OutBPS, 1},
+		{"ifHCInOctets", "in_bps", &m.InBPS, 1, &m.InMeanBPS},
+		{"ifHCOutOctets", "out_bps", &m.OutBPS, 1, &m.OutMeanBPS},
 		// Packet counters: ComputeDirection states bits (x8) per second.
-		{"ifInErrors", "in_errors_per_s", &m.InErrors, 1.0 / 8},
-		{"ifOutErrors", "out_errors_per_s", &m.OutErrors, 1.0 / 8},
-		{"ifInDiscards", "in_discards_per_s", &m.InDiscards, 1.0 / 8},
-		{"ifOutDiscards", "out_discards_per_s", &m.OutDiscards, 1.0 / 8},
+		{"ifInErrors", "in_errors_per_s", &m.InErrors, 1.0 / 8, nil},
+		{"ifOutErrors", "out_errors_per_s", &m.OutErrors, 1.0 / 8, nil},
+		{"ifInDiscards", "in_discards_per_s", &m.InDiscards, 1.0 / 8, nil},
+		{"ifOutDiscards", "out_discards_per_s", &m.OutDiscards, 1.0 / 8, nil},
 	}
 	have, unverified, stale := 0, false, false
 	for _, f := range fields {
@@ -435,6 +439,9 @@ func computePort(sub PortSubject, bind Bindings, ts *targetSeries, rules RateRul
 			// Nothing passes a port without a link. Its counters stand
 			// still and are not read (snmp-modules.yml, switch_port).
 			*f.dst = new(float64)
+			if f.mean != nil {
+				*f.mean = new(float64)
+			}
 			m.FieldSampledAt[f.field] = *m.SampledAt
 			have++
 			continue
@@ -444,7 +451,11 @@ func computePort(sub PortSubject, bind Bindings, ts *targetSeries, rules RateRul
 			m.Reasons[f.field] = "no_samples"
 			continue
 		}
-		d := ComputeDirection(samples, ev, rules, now, now)
+		by := rules
+		if f.mean == nil {
+			by.Mode = ModeWindow // a few packets, told as a rate
+		}
+		d := ComputeDirection(samples, ev, by, now, now)
 		if d.BPS == nil {
 			m.Reasons[f.field] = directionReason(d)
 			stale = stale || d.Validity == "stale"
@@ -452,6 +463,9 @@ func computePort(sub PortSubject, bind Bindings, ts *targetSeries, rules RateRul
 		}
 		v := *d.BPS * f.scale
 		*f.dst = &v
+		if f.mean != nil {
+			*f.mean = d.MeanBPS
+		}
 		have++
 		if d.SampleAt != nil {
 			m.FieldSampledAt[f.field] = *d.SampleAt
@@ -533,7 +547,7 @@ func directionReason(d Direction) string {
 		}
 		return "no_recent_sample"
 	}
-	if d.Reason == "counter_break_in_window" || d.Reason == "" {
+	if d.Reason == "counter_break" || d.Reason == "counter_break_in_window" || d.Reason == "" {
 		// The continuity key includes ifCounterDiscontinuityTime and the
 		// boot instant: a key change (counter.Reboot) is a discontinuity.
 		for _, k := range [][2]string{{"reboot", "discontinuity"}, {"reset", "reset"}, {"undetermined", "reset"}, {"gap", "gap"}, {"invalid", "invalid"}, {"duplicate", "invalid"}} {
