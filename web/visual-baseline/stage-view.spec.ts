@@ -26,6 +26,10 @@ test("stage view: big screen, signed in and the preview in the configuration", a
   const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, timezoneId: "Asia/Shanghai" });
   const page = await ctx.newPage();
   expect((await page.request.post("/api/v2/auth/login", { data: { username: "admin", password: PASSWORD } })).ok()).toBe(true);
+  await page.goto("/#/infra");
+  await page.getByTestId("workspace-select").click();
+  await page.getByTestId("workspace-select-demo").click();
+  await page.waitForTimeout(1000);
   const sizes: Record<string, unknown> = {};
   for (const c of CASES) {
     const name = `${c.id}-${c.size}`;
@@ -61,6 +65,7 @@ test("stage view: big screen, signed in and the preview in the configuration", a
     await live.close();
   }
   writeFileSync(join(DIR, "sizes.json"), JSON.stringify(sizes, null, 1));
+  for (const [k, v] of Object.entries(sizes)) console.log(`preview ${k}: ${JSON.stringify(v)}`);
   await ctx.close();
   // What the referees open.
   for (const c of CASES)
