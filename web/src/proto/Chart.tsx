@@ -386,7 +386,8 @@ function drawSmoke(u: uPlot, series: ChartSeries[]) {
     }
     if (s.peak) {
       const line = u.data[series.indexOf(s) + 1];
-      ctx.globalAlpha = shown.length > 1 ? 0.25 : 0.35;
+      // Over a day a burst is two pixels wide: strong enough to see.
+      ctx.globalAlpha = 0.5;
       s.peak.values.forEach((v, i) => {
         const [x, mean] = [xs[i], line?.[i]];
         if (typeof v !== "number" || typeof mean !== "number" || x === undefined) return;

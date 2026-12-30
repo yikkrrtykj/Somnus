@@ -400,18 +400,26 @@ async function probeless() {
   record("probeless.no_alert", down.length === 0 && raised.length === 0, { down: down.map((t) => t.key), raised });
 }
 
-// A new installation has read everything once and nothing is unknown any more:
-// from here on a component that is not well is a fault.
+// For a minute on end nothing is unknown any more. In the first minutes of a new
+// installation what discovery finds (lines, gateways) joins the configuration,
+// and the domains it goes to publish anew, unknown for one refresh. From here
+// on a component that is not well is a fault.
 async function steady() {
-  let well = 0;
+  const began = Date.now();
+  let since = 0;
+  const seen: string[] = [];
   await waitFor("steady.all_components_well", async () => {
     const body = (await call("GET", `/api/v2/workspaces/${WS}/live`)).domains.system_health?.body ?? {};
     const states = Object.entries(body.component_states ?? {}).map(([n, x]: [string, Json]) => `${n}:${x.state}`);
-    const late = ["ping", "infra", "players"].filter((d) => !body.domains?.[d]?.available || body.domains[d].expired);
     const bad = states.filter((x) => !/:(ok|disabled)$/.test(x));
-    well = states.length > 0 && bad.length === 0 && late.length === 0 ? well + 1 : 0;
-    return { ok: well >= 5, evidence: { bad, late, components: states.length } };
-  }, 120_000);
+    for (const d of ["ping", "infra", "players"]) if (!body.domains?.[d]?.available || body.domains[d].expired) bad.push(`${d}:late`);
+    const at = Math.round((Date.now() - began) / 1000);
+    if (!states.length || bad.length) {
+      since = 0;
+      seen.push(`${at}s ${bad.join(",")}`);
+    } else since ||= Date.now();
+    return { ok: since > 0 && Date.now() - since >= 60_000, evidence: { components: states.length, not_well: seen.slice(-8), after_s: at } };
+  }, 300_000);
 }
 
 // The two programs that read by SNMP: compared beside each other, changed
