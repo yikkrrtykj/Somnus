@@ -49,7 +49,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.26.x'
+          go-version: '1.26.12'
           cache: false
       - name: Classify changed paths
         id: scope
@@ -78,8 +78,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.26.x'
-          cache-dependency-path: go.sum
+          go-version: '1.26.12'
+          cache-dependency-path: |
+            go.sum
+            .github/go-cache/test
       - run: go mod verify
       - name: Formatting
         run: test -z "$(gofmt -l cmd internal deploy tools)" || { gofmt -l cmd internal deploy tools; exit 1; }
@@ -118,7 +120,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.26.x'
+          go-version: '1.26.12'
           cache-dependency-path: go.sum
       - name: Download pinned Prometheus (checksum verified)
         env:
@@ -219,7 +221,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.26.x'
+          go-version: '1.26.12'
           cache-dependency-path: go.sum
       - name: The pinned compiler
         working-directory: probe
@@ -288,7 +290,7 @@ jobs:
           python-version: '3.13'
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.26.x'
+          go-version: '1.26.12'
           cache-dependency-path: go.sum
       - name: Install snmpd and snmpsim
         run: |
@@ -326,8 +328,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.26.x'
-          cache-dependency-path: go.sum
+          go-version: '1.26.12'
+          cache-dependency-path: |
+            go.sum
+            .github/go-cache/race-${{ matrix.part }}
       - name: Go tests with the race detector
         shell: bash
         run: |
@@ -350,7 +354,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.26.x'
+          go-version: '1.26.12'
           cache-dependency-path: go.sum
       - name: Go dependency vulnerability scan
         run: |
@@ -377,8 +381,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.26.x'
-          cache-dependency-path: go.sum
+          go-version: '1.26.12'
+          cache-dependency-path: |
+            go.sum
+            .github/go-cache/static-${{ matrix.arch }}
       - name: Build and inspect the static executable
         shell: bash
         run: |
@@ -519,7 +525,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.26.x'
+          go-version: '1.26.12'
           cache-dependency-path: go.sum
       - run: go run ./tools/ci docs
       - run: go run ./tools/v2/genfixture --check
@@ -552,8 +558,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.26.x'
-          cache-dependency-path: go.sum
+          go-version: '1.26.12'
+          cache-dependency-path: |
+            go.sum
+            .github/go-cache/e2e
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
@@ -607,8 +615,10 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.26.x'
-          cache-dependency-path: go.sum
+          go-version: '1.26.12'
+          cache-dependency-path: |
+            go.sum
+            .github/go-cache/package-${{ matrix.package == 'arm64' && 'arm64' || 'amd64' }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
@@ -665,8 +675,9 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.26.x'
-          cache-dependency-path: go.sum
+          go-version: '1.26.12'
+          # Built from nothing: the first build reuses compiled packages.
+          cache: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
@@ -890,7 +901,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.26.x'
+          go-version: '1.26.12'
           cache: false
       - name: Evaluate V2 CI Gate
         env:

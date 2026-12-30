@@ -5,7 +5,7 @@
 // -> V2 runtimes -> /live, history, SSE -> the browser.
 //
 //   node standalone.mts <phase>     phases: unconfigured | configure | verify | browser | probeless | remember | kept
-//                                   | compare | agreed | somnus | somnus-force | exporter | reader | device-reads
+//                                   | steady | compare | agreed | somnus | somnus-force | exporter | reader | device-reads
 //
 // Environment (all loopback / local):
 //   ACC_BASE           V2 base URL                    (http://127.0.0.1:8088)
@@ -400,6 +400,20 @@ async function probeless() {
   record("probeless.no_alert", down.length === 0 && raised.length === 0, { down: down.map((t) => t.key), raised });
 }
 
+// A new installation has read everything once and nothing is unknown any more:
+// from here on a component that is not well is a fault.
+async function steady() {
+  let well = 0;
+  await waitFor("steady.all_components_well", async () => {
+    const body = (await call("GET", `/api/v2/workspaces/${WS}/live`)).domains.system_health?.body ?? {};
+    const states = Object.entries(body.component_states ?? {}).map(([n, x]: [string, Json]) => `${n}:${x.state}`);
+    const late = ["ping", "infra", "players"].filter((d) => !body.domains?.[d]?.available || body.domains[d].expired);
+    const bad = states.filter((x) => !/:(ok|disabled)$/.test(x));
+    well = states.length > 0 && bad.length === 0 && late.length === 0 ? well + 1 : 0;
+    return { ok: well >= 5, evidence: { bad, late, components: states.length } };
+  }, 120_000);
+}
+
 // The two programs that read by SNMP: compared beside each other, changed
 // over to somnus-snmp and back, with the series going on.
 const READER = "/api/v2/system/snmp-reader";
@@ -542,7 +556,7 @@ async function browser() {
 }
 
 const PHASE = process.argv[2];
-const phases = { unconfigured, configure, verify, browser, probeless, remember, kept, compare, agreed, reader, "device-reads": deviceReads,
+const phases = { unconfigured, configure, verify, browser, probeless, remember, kept, steady, compare, agreed, reader, "device-reads": deviceReads,
   somnus: use("somnus", false), "somnus-force": use("somnus", true), exporter: use("exporter", false) };
 if (!phases[PHASE]) {
   console.error(`usage: standalone.mts ${Object.keys(phases).join("|")}`);
