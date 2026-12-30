@@ -8,11 +8,13 @@
 #        --work DIR --snmpsim /path/to/snmpsim-command-responder \
 #        [--next-package somnus-<v2>-linux-amd64.tar.gz] [--cut-network] \
 #        [--soak 600s] [--soak-warmup 5m] [--shots DIR] [--no-browser] \
-#        [--no-restarts]
+#        [--no-restarts] [--short]
 #
 # --soak 0 leaves the soak run out, --no-browser the pages in a real browser,
 # --no-restarts the restart, the cold start and the end of the probe: CI runs
-# the two parts on two machines at once.
+# the two parts on two machines at once. --short, for a soak of minutes, does
+# not wait for the verdict of the two SNMP readers, which takes up to ten, only
+# for nothing to differ until then.
 #
 # Runs only on a disposable machine (CI runner or lab VM): it installs into
 # /opt, /etc and /var/lib, adds iptables rules with --cut-network, and starts
@@ -23,7 +25,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "${here}/../../.." && pwd)"
-PKG_TGZ="" NEXT_TGZ="" WORK="" SNMPSIM="" CUT=0 SOAK="600s" SOAK_WARMUP="5m" SHOTS="" BROWSER=1 RESTARTS=1
+PKG_TGZ="" NEXT_TGZ="" WORK="" SNMPSIM="" CUT=0 SOAK="600s" SOAK_WARMUP="5m" SHOTS="" BROWSER=1 RESTARTS=1 SHORT=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --package) PKG_TGZ="$2"; shift 2 ;;
@@ -36,6 +38,7 @@ while [ $# -gt 0 ]; do
     --shots) SHOTS="$2"; shift 2 ;;
     --no-browser) BROWSER=0; shift ;;
     --no-restarts) RESTARTS=0; shift ;;
+    --short) SHORT=1; shift ;;
     *) printf 'unknown option: %s\n' "$1" >&2; exit 2 ;;
   esac
 done
@@ -281,6 +284,13 @@ drv unconfigured
 drv configure
 drv verify
 [ "$BROWSER" = 0 ] || drv browser
+# The two SNMP readers are compared during the soak. It takes them minutes to
+# agree, so without restarts in between they begin at once.
+COMPARED=0
+if [ "$RESTARTS" = 0 ] && [ "$SOAK" != 0 ] && has_somnus_snmp; then
+  drv compare
+  COMPARED=1
+fi
 
 # ---------------------------------------------------------------- restart
 restarts() {
@@ -326,10 +336,9 @@ without_probe() {
 
 # ---------------------------------------------------------------- soak
 if [ "$SOAK" != 0 ]; then
-  # The two SNMP readers are compared while it runs. The comparison has the
-  # devices read again at once, and what that adds is published anew: before
-  # everything has to be steady.
-  ! has_somnus_snmp || drv compare
+  # A comparison has the devices read again at once, and what that adds is
+  # published anew: started before everything has to be steady.
+  [ "$COMPARED" = 1 ] || ! has_somnus_snmp || drv compare
   drv steady
   MAINPID="$(systemctl show -p MainPID --value monitor-v2)"
   # Known down in this topology (named, never a blanket allowance): the
@@ -347,8 +356,13 @@ if [ "$SOAK" != 0 ]; then
   grep -q '"verdict": *"short_run_passed"' "${WORK}/soak/report.json" || rec soak.short_run 0 "$(jstr "$(head -c 600 "${WORK}/soak/report.json")")"
   rec soak.short_run 1 "$(jstr "$(node -e 'const r=require(process.argv[1]);console.log(JSON.stringify({verdict:r.verdict,samples:r.samples??r.sample_count}))' "${WORK}/soak/report.json")")"
   if has_somnus_snmp; then
-    drv agreed
-    drv somnus
+    if [ "$SHORT" = 1 ]; then
+      drv agreeing
+      drv somnus-force
+    else
+      drv agreed
+      drv somnus
+    fi
     drv verify
     # In use, it is killed and comes back; the exporter is not missed.
     systemctl stop monitor-v2-snmp-exporter

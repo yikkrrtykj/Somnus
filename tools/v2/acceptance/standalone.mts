@@ -5,7 +5,7 @@
 // -> V2 runtimes -> /live, history, SSE -> the browser.
 //
 //   node standalone.mts <phase>     phases: unconfigured | configure | verify | browser | probeless | remember | kept
-//                                   | steady | compare | agreed | somnus | somnus-force | exporter | reader | device-reads
+//                                   | steady | compare | agreed | agreeing | somnus | somnus-force | exporter | reader | device-reads
 //
 // Environment (all loopback / local):
 //   ACC_BASE           V2 base URL                    (http://127.0.0.1:8088)
@@ -457,6 +457,18 @@ async function deviceReads() {
   await verify();
 }
 
+// The verdict takes up to ten minutes: some jobs are read that seldom. A short
+// run asks for less: nothing that was read so far differs, and the firewall
+// has been compared.
+async function agreeing() {
+  await waitFor("reader.nothing_differs", async () => {
+    const { devices, ...sum } = (await call("GET", READER)).comparison ?? { devices: [] };
+    const state = Object.fromEntries(devices.map((d) => [d.address, d.state]));
+    const ok = ["waiting", "same"].includes(sum.verdict) && sum.once === 0 && sum.missed === 0 && sum.values > 100 && ["waiting", "same"].includes(state[FW]) && ["waiting", "silent"].includes(state[FW_UNIT]) && ["waiting", "silent"].includes(state[CORE]);
+    return { ok, evidence: { ...sum, state, details: devices.filter((d) => d.differences || d.why) } };
+  }, 60_000, 5000);
+}
+
 // readBy waits until Prometheus asks this program for every SNMP target and
 // has its answers, and finds each series once.
 type Reader = "exporter" | "somnus";
@@ -564,7 +576,7 @@ async function browser() {
 }
 
 const PHASE = process.argv[2];
-const phases = { unconfigured, configure, verify, browser, probeless, remember, kept, steady, compare, agreed, reader, "device-reads": deviceReads,
+const phases = { unconfigured, configure, verify, browser, probeless, remember, kept, steady, compare, agreed, agreeing, reader, "device-reads": deviceReads,
   somnus: use("somnus", false), "somnus-force": use("somnus", true), exporter: use("exporter", false) };
 if (!phases[PHASE]) {
   console.error(`usage: standalone.mts ${Object.keys(phases).join("|")}`);
