@@ -249,8 +249,8 @@ jobs:
         run: |
           set -euo pipefail
           export SOMNUS_SNMP="$PWD/probe/target/snmp/somnus-snmp" SOMNUS_SNMP_SEEDS=1000
-          go test -mod=readonly -v -run '^TestSomnus' ./internal/ingest/snmp > "$RUNNER_TEMP/same.log" || { tail -60 "$RUNNER_TEMP/same.log"; exit 1; }
-          for t in RecordedSwitches SwitchesThatChange ByVLAN Addresses AnyDevice OnABadLine RunsThatEnd KeepsTheCommunity; do
+          go test -mod=readonly -v -run '^TestSomnus' ./internal/ingest/snmp > "$RUNNER_TEMP/same.log" || { grep -v -- '^ *--- PASS\|^=== ' "$RUNNER_TEMP/same.log" | cut -c1-2000 | head -80; exit 1; }
+          for t in RecordedSwitches SwitchesThatChange ByVLAN Addresses AnyDevice OnABadLine SurvivesNonsense RunsThatEnd KeepsTheCommunity; do
             grep -q -- "^--- PASS: TestSomnus$t " "$RUNNER_TEMP/same.log"
           done
           go test -mod=readonly ./internal/collect ./internal/snmpread

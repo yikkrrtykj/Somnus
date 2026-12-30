@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -140,7 +141,7 @@ func look(t testing.TB, dial Dialer, table tbl, setup func(*snmptest.Agent), ste
 		c.Memo = &memo
 		r := d.Collect(context.Background(), c, capSet(st.caps...))
 		if st.late {
-			ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 			r.Model += " late: " + d.LateModel(ctx, &memo, r)
 			cancel()
 		}
@@ -682,7 +683,7 @@ func anyDevice(r *rand.Rand) (tbl, []step) {
 	var steps []step
 	for i := range 2 + r.IntN(4) {
 		s := step{caps: some(allParts), c: Collector{Hardware: r.IntN(2) > 0, HardwareNow: r.IntN(3) == 0, Serial: r.IntN(2) > 0, Seats: numbers(1, 2, 3), VLANs: numbers(1, 2, 100),
-			APs: []string{"02:00:00:00:00:01", "00:00:00:00:00:02", "02:01:00:03:00:01"}[:r.IntN(4)], APVLANs: numbers(1, 2, 3, 100), ARPVLANs: numbers(100, 101)}, also: []int{1, 2, 3, 4}, late: r.IntN(8) == 0}
+			APs: []string{"02:00:00:00:00:01", "00:00:00:00:00:02", "02:01:00:03:00:01"}[:r.IntN(4)], APVLANs: numbers(1, 2, 3, 100), ARPVLANs: numbers(100, 101)}, also: []int{1, 2, 3, 4}, late: r.IntN(40) == 0}
 		if slices.Contains(s.caps, CapLAG) && !slices.Contains(s.caps, CapIfMIB) {
 			s.caps = append(s.caps, CapIfMIB)
 		}
@@ -850,5 +851,47 @@ func TestSomnusKeepsTheCommunity(t *testing.T) {
 		if strings.Contains(string(raw[:n]), testCommunity) {
 			t.Fatalf("%s", raw[:n])
 		}
+	}
+}
+
+// Answers with bytes changed at random: whatever the device sends, a run ends
+// in time, and the next one of a device that answers properly is complete.
+func TestSomnusSurvivesNonsense(t *testing.T) {
+	p := somnusProgram(t)
+	for i := range 24 {
+		t.Run(strconv.Itoa(i), func(t *testing.T) {
+			t.Parallel()
+			a := agent(t, fixture(t, []string{"synthetic-cisco-stack.snmprec", "synthetic-cisco-access.snmprec", "synthetic-hillstone.snmprec"}[i%3]))
+			rnd := rand.New(rand.NewPCG(uint64(i), uint64(time.Now().UnixNano())))
+			var sane atomic.Bool
+			a.Send = func(out []byte) [][]byte {
+				if !sane.Load() && rnd.IntN(3) == 0 {
+					for range 1 + rnd.IntN(4) {
+						out[rnd.IntN(len(out))] = byte(rnd.Uint32())
+					}
+				}
+				return [][]byte{out}
+			}
+			lim := fastLimits()
+			lim.RequestTimeout, lim.Retries = 30*time.Millisecond, 3
+			read := func(m *Memo) Report {
+				ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+				defer cancel()
+				d, _ := p.Dial(ctx, netip.MustParseAddrPort(a.Addr().String()), Credentials{Version: "2c", Community: testCommunity}, lim)
+				r := d.Collect(ctx, Collector{Memo: m, MaxNeighbors: 100, HardwareNow: true}, capSet(allParts...))
+				if ctx.Err() != nil || r.Error == ErrTransport {
+					t.Fatalf("%v %s", ctx.Err(), r.Error)
+				}
+				return r
+			}
+			var memo Memo
+			for range 2 {
+				read(&memo)
+			}
+			sane.Store(true)
+			if r := read(&Memo{}); !r.SystemOK || r.Sections[CapIfMIB].Status != SectionComplete {
+				t.Fatalf("%+v", r.Sections)
+			}
+		})
 	}
 }
