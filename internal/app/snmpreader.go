@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -442,6 +443,7 @@ const (
 	staleChanged = "changed" // a device came since, or is read with or for something else
 	staleOld     = "old"
 	staleUnknown = "unknown" // 2.3.0 did not note what was compared
+	staleMore    = "more"    // before 2.3.2 what Somnus itself reads was not compared
 )
 
 // Stale is a result that agreed and does not count any more.
@@ -475,6 +477,10 @@ func (r *snmpReader) agreed() (bool, *Stale) {
 	}
 	if compared == nil {
 		return false, &Stale{Reason: staleUnknown}
+	}
+	if of := func(job string) bool { return strings.HasPrefix(job, snmpread.JobInventory+" ") }; !slices.ContainsFunc(slices.Collect(maps.Keys(compared)), of) &&
+		slices.ContainsFunc(now, func(t snmpread.Target) bool { return t.Job == snmpread.JobInventory }) {
+		return false, &Stale{Reason: staleMore}
 	}
 	st := &Stale{Reason: staleChanged}
 	for _, t := range now {

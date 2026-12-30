@@ -1660,6 +1660,7 @@ const enUS: Messages = {
         changed: "{{n}} devices added or changed since: {{names}}. Compare again",
         old: "Compared more than 48 hours ago. Compare again",
         unknown: "The last comparison did not note its devices. Compare again",
+        more: "More is compared now. Compare again",
       },
       figures: "{{values}} values compared, {{once}} differed once, {{missed}} failed reads",
       from: "started {{from}}",

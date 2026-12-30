@@ -52,7 +52,7 @@ export interface ReaderStatus {
   since?: string;
   programs: Record<string, boolean>;
   agreed: boolean;
-  stale?: { reason: "changed" | "old" | "unknown"; devices?: { name: string; address: string }[] };
+  stale?: { reason: "changed" | "old" | "unknown" | "more"; devices?: { name: string; address: string }[] };
   reading: { known: boolean; total: number; ok: number; failing: { name: string; address: string }[] };
   comparison?: Report;
   compared?: Reader;

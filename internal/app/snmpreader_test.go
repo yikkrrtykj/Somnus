@@ -518,8 +518,12 @@ func TestWhatSomnusReadsItself(t *testing.T) {
 	last := &comparisonResult{Reader: readerSomnus, Verdict: snmpread.Same, To: time.Now()}
 	all := r.compareTargets()
 	r.file.Last, r.file.Compared = last, comparedOf(all[:1])
-	if ok, st := r.agreed(); ok || st == nil || st.Reason != staleChanged || len(all) != 2 {
+	if ok, st := r.agreed(); ok || st == nil || st.Reason != staleMore || len(all) != 2 {
 		t.Fatalf("only the ports: %v %+v %+v", ok, st, all)
+	}
+	r.file.Compared = comparedOf(all[1:])
+	if ok, st := r.agreed(); ok || st == nil || st.Reason != staleChanged {
+		t.Fatalf("only the rest: %v %+v", ok, st)
 	}
 	r.file.Compared = comparedOf(all)
 	if ok, _ := r.agreed(); !ok {

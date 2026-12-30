@@ -1660,6 +1660,7 @@ const zhCN = {
         changed: "对比后有 {{n}} 台新增或更改：{{names}}，需重新对比",
         old: "对比已超过 48 小时，需重新对比",
         unknown: "上次对比未记录设备，需重新对比",
+        more: "对比内容已增加，需重新对比",
       },
       figures: "已对比 {{values}} 个值，单次不一致 {{once}} 个，读取失败 {{missed}} 次",
       from: "{{from}} 开始",
