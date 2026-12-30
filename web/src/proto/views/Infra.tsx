@@ -324,8 +324,10 @@ function WANHistoryPanel({ ws, lines }: { ws?: string; lines: WanLine[] }) {
   const r = q.data;
   const tt = r?.lines[0]?.points.map((p) => Math.floor(Date.parse(p.t) / 1000)) ?? [];
   const range: [number, number] | undefined = r ? [Date.parse(r.start) / 1000, Date.parse(r.end) / 1000] : undefined;
-  const series = (dir: "in_bps" | "out_bps") => (r?.lines ?? []).map((l, i) => ({ label: l.name, color: SERIES[i] ?? INK.quiet, values: l.points.map((p) => p[dir]) }));
-  const top = wanTop(lines.filter((l) => picked.includes(l.id)), (r?.lines ?? []).flatMap((l) => [l.points.map((p) => p.in_bps), l.points.map((p) => p.out_bps)]));
+  const peakOf = (values: (number | null)[]) => (r && values.some((v) => v !== null) ? { step: r.step_seconds, values } : undefined);
+  const averaged = !!r?.lines.some((l) => l.points.some((p) => p.in_peak_bps !== undefined || p.out_peak_bps !== undefined));
+  const series = (dir: "in_bps" | "out_bps") => (r?.lines ?? []).map((l, i) => ({ label: l.name, color: SERIES[i] ?? INK.quiet, values: l.points.map((p) => p[dir]), peak: peakOf(l.points.map((p) => p[dir === "in_bps" ? "in_peak_bps" : "out_peak_bps"] ?? null)) }));
+  const top = wanTop(lines.filter((l) => picked.includes(l.id)), (r?.lines ?? []).flatMap((l) => [l.points.map((p) => p.in_peak_bps ?? p.in_bps), l.points.map((p) => p.out_peak_bps ?? p.out_bps)]));
   return (
     <Panel
       testId="wan-history"
@@ -383,7 +385,7 @@ function WANHistoryPanel({ ws, lines }: { ws?: string; lines: WanLine[] }) {
               );
             })}
           </ul>
-          <p className="mt-1 text-xs text-slate-500">{t("proto.infra.wanHistoryStep", { step: r.step_seconds })}</p>
+          <p className="mt-1 text-xs text-slate-500">{t(averaged ? "proto.infra.wanHistoryMean" : "proto.infra.wanHistoryStep", { step: r.step_seconds })}</p>
         </>
       )}
     </Panel>

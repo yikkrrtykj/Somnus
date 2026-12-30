@@ -253,6 +253,7 @@ func TestPlayed(t *testing.T) {
 		{"unplugged twice", at(0, 0, 0.6, 1, 1, 0.3, 0, 0, 0.9, 1, 0.2, 0), 0, 5},
 		{"loses while connected", at(0, 0.1, 0.3, 0, 0), 0.08, 5},
 		{"both", at(0.1, 0.1, 0.5, 1, 0.5, 0.1), 0.1, 3},
+		{"unplugged for 40 seconds", at(0, 0, 1.66, 0.01, 0, 0), 0, 3},
 		{"another address meanwhile", append(at(0, 0, 0.4), prom.Sample{T: 600, V: 0.7}, prom.Sample{T: 660, V: 0}), 0, 3},
 		{"never there", at(1, 1, 1), 0, 0},
 		{"not probed", at(0, 0.2, math.NaN(), 0.2, 0), 0, 2},
@@ -361,5 +362,9 @@ func TestLossByMinuteIsOneSeriesToASeat(t *testing.T) {
 		if !strings.Contains(q, `sum by (target_ip) (increase(`+m+`{job="monitor-ping",target_ip=~"10\\.0\\.0\\.1|10\\.0\\.0\\.2"}[1m]))`) {
 			t.Errorf("%s", q)
 		}
+	}
+	// Ten seconds without any answer mark their minute as one not connected.
+	if !strings.Contains(q, `[10s])))[1m:5s]) >= bool 0.99)`) {
+		t.Errorf("%s", q)
 	}
 }

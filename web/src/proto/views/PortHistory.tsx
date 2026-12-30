@@ -206,8 +206,8 @@ function Port({ ws, port, window, r }: { ws?: string; port: string; window: [num
                   bands={bands}
                   offAt={s.off}
                   series={[
-                    { label: t("proto.infra.rx"), color: DOWN, values: s.in },
-                    { label: t("proto.infra.tx"), color: UP, values: s.out },
+                    { label: t("proto.infra.rx"), color: DOWN, values: s.in, peak: s.inPeak },
+                    { label: t("proto.infra.tx"), color: UP, values: s.out, peak: s.outPeak },
                   ]}
                 />
               </Panel>
@@ -237,8 +237,8 @@ function Port({ ws, port, window, r }: { ws?: string; port: string; window: [num
                   { k: t("proto.topo.errors"), v: errors === null ? "—" : t("ports.packets", { n: count(errors) }), bad: bad.some((x) => x.course && x.course !== "single") ? "critical" : false, id: "port-total-errors" },
                   { k: t("proto.topo.discards"), v: discards === null ? "—" : t("ports.packets", { n: count(discards) }), bad: discards ? "degraded" : false, id: "port-total-discards" },
                   { k: t("ports.cut"), v: cut && (cut.n || cut.seconds) ? t("ports.cutFor", { n: cut.n, time: cut.seconds < 60 ? t("ports.seconds", { n: cut.seconds }) : fmtDuration(cut.seconds, i18n.language) }) : t("ports.times", { n: 0 }), bad: cut?.n ? "critical" : false, id: "port-total-cut" },
-                  { k: t("ports.topIn"), v: top(s.in) },
-                  { k: t("ports.topOut"), v: top(s.out) },
+                  { k: t("ports.topIn"), v: top(s.inPeak?.values ?? s.in), id: "port-top-in" },
+                  { k: t("ports.topOut"), v: top(s.outPeak?.values ?? s.out) },
                 ]}
               />
             </section>

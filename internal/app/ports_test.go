@@ -16,7 +16,7 @@ import (
 func load(id string, in, out float64, until time.Time) topology.PortLoad {
 	v := until.Format(time.RFC3339Nano)
 	return topology.PortLoad{DeviceID: "d1", Device: "OB-01", Address: "10.0.0.24", PortID: id, Port: "Gi1/0/" + id, Kind: "physical", Status: "up",
-		Live: &infra.PortMetrics{InBPS: &in, OutBPS: &out, ValidUntil: &v}}
+		Live: &infra.PortMetrics{InBPS: &in, OutBPS: &out, InMeanBPS: &in, OutMeanBPS: &out, ValidUntil: &v}}
 }
 
 func TestTrafficSignals(t *testing.T) {
@@ -31,6 +31,8 @@ func TestTrafficSignals(t *testing.T) {
 		"3": load("3", 900e6, 0, now.Add(-time.Second)),       // the reading is too old
 		"9": load("9", 900e6, 900e6, now.Add(time.Minute)),    // no limit
 	}
+	// A burst of seconds, in the last read alone, is not over a limit.
+	loads["2"].Live.InBPS = v(900e6)
 	open := []string{"port_traffic:1:out", "port_traffic:1:in", "port_traffic:4:in", "port_traffic:8:in"}
 	got := []string{}
 	for _, s := range trafficSignals(limits, loads, map[string]string{"1": "直播推流"}, open, now) {

@@ -29,7 +29,7 @@ Owner 批准的实现合同。视图与验收见 [Frontend Contract](FRONTEND-CO
   * `— Unconfigured`：`#9C9C9C`，圆点空心
 * **曲线**：下行/接收 `#6FA8DC`，上行/发送 `#B9AFA0`；一张图里多条线依次用 `#6FA8DC` `#D58DB2` `#8FB996` `#C9A26B` `#DEDEDE`。流量数字用正文颜色，线的颜色只写在“下行/上行”字上。
 * **选中、链接、焦点**：`#6FA8DC`。
-* **取值位置**：`web/tailwind.config.js`；画布（图表、拓扑）用 `web/src/lib/palette.ts`，两处数值一致。页面里不直接写颜色值。
+* **取值位置**：`web/tailwind.config.ts`；画布（图表、拓扑）用 `web/src/lib/palette.ts`，两处数值一致。页面里不直接写颜色值。
 * **数字防抖排版**：除强制 `font-variant-numeric: tabular-nums` 外，必须**固定数值区域宽度、统一单位换算与小数精度切换规则**，杜绝刷新时版面横向微抖。
 
 ### 3.2 后端双维度健康模型 + 前端四态主视图

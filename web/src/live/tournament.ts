@@ -35,6 +35,9 @@ export interface ProjectionSeat {
   loss?: number | null;
   // Another PC is on the same seat's port of a spare switch.
   second_pc?: boolean;
+  // Why an offline seat does not answer, and its last answer.
+  cause?: "switch" | "cable" | "silent";
+  since?: string;
 }
 
 export interface TournamentProjection {
@@ -205,6 +208,12 @@ export function useEventTrend(ws: string | undefined, enabled = true) {
 // loss or high latency); every other status (red grace, long offline,
 // unbound, unconfirmed, conflict, stale) is not.
 export const ONLINE_STATUSES = new Set(["online", "loss", "latency"]);
+
+// Nothing was measured: seats that should answer have no reading, and no seat
+// has one. Their count is unknown then, not 0.
+export function unread(statuses: (string | undefined)[]): boolean {
+  return statuses.includes("stale") && !statuses.some((s) => s === "offline" || s === "offline_expired" || (s !== undefined && ONLINE_STATUSES.has(s)));
+}
 
 // Seat health for the counts and colours (D-R02). Only an online seat with
 // a measured good RTT is healthy: unknown, stale, unbound, unconfirmed and

@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Run TestRealProbe against the real somnus-probe and Prometheus on
 # loopback only. The ICMP jobs are the ones V1 wrote
 # (fixtures/v2/b1-blackbox/prometheus.yml), so job names and relabelling are
@@ -22,26 +22,16 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-free_port() {
-  python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()'
-}
-PROBE_PORT=$(free_port)
-PROM_PORT=$(free_port)
+PROBE_PORT=$((20000 + RANDOM % 10000))
+PROM_PORT=$((PROBE_PORT + 1))
 
-python3 -I - "$ROOT/fixtures/v2/b1-blackbox/prometheus.yml" "$WORK/prometheus.yml" "$PROBE_PORT" <<'PY'
-import sys
-src, dst, bb = sys.argv[1:]
-out, job = [], None
-for line in open(src):
-    s = line.strip()
-    if s.startswith('- job_name:'):
-        job = s.split('"')[1]
-    if 'blackbox-exporter:9115' in line:
-        # infra-srv-ping: its exporter address is closed (exporter down).
-        port = '1' if job == 'infra-srv-ping' else bb
-        line = line.replace('blackbox-exporter:9115', '127.0.0.1:' + port)
-    out.append(line)
-out.append('''  - job_name: "app-http"
+# infra-srv-ping: its exporter address is closed (exporter down).
+awk -v probe="$PROBE_PORT" '
+  /^[ \t]*- job_name:/ { split($0, part, "\""); job = part[2] }
+  { sub(/blackbox-exporter:9115/, "127.0.0.1:" (job == "infra-srv-ping" ? 1 : probe)); print }
+' "$ROOT/fixtures/v2/b1-blackbox/prometheus.yml" >"$WORK/prometheus.yml"
+cat >>"$WORK/prometheus.yml" <<YML
+  - job_name: "app-http"
     scrape_interval: 2s
     metrics_path: /probe
     params:
@@ -56,10 +46,8 @@ out.append('''  - job_name: "app-http"
       - target_label: __param_target
         replacement: "http://127.0.0.3:1/"
       - target_label: __address__
-        replacement: 127.0.0.1:%s
-''' % bb)
-open(dst, 'w').write(''.join(out))
-PY
+        replacement: 127.0.0.1:$PROBE_PORT
+YML
 if grep -n 'blackbox-exporter:' "$WORK/prometheus.yml"; then
   echo "non-loopback exporter left in config" >&2; exit 1
 fi

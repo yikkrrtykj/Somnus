@@ -45,6 +45,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.26.12'
+          cache: false
       - name: Classify changed paths
         id: scope
         env:
@@ -56,7 +60,7 @@ jobs:
           PUSH_BEFORE_SHA: ${{ github.event.before }}
           PUSH_AFTER_SHA: ${{ github.event.after || github.sha }}
         run: >-
-          python3 tools/ci/ci_scope.py
+          go run ./tools/ci scope
           --github-output "$GITHUB_OUTPUT"
           --summary "$GITHUB_STEP_SUMMARY"
 
@@ -71,17 +75,12 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          python-version: '3.13'
-      - name: Check frozen delivery scope
-        if: github.head_ref == 'codex/monitor-v2-phase-0'
-        run: python tools/phase0/check_contract.py --phase0-scope
+          go-version: '1.26.12'
+          cache: false
       - name: Check contract references
-        if: github.head_ref != 'codex/monitor-v2-phase-0'
-        run: python tools/phase0/check_contract.py
-      - name: Verify contract check survives python -O
-        run: python -O tools/phase0/check_contract.py
+        run: go run ./tools/ci docs
 
   sqlite:
     name: SQLite WAL candidate / race
@@ -98,7 +97,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.26.x'
+          go-version: '1.26.12'
           cache-dependency-path: tools/phase0/sqlite/go.sum
       - run: go mod verify
       - run: go test -mod=readonly -v -timeout 90s ./...
@@ -131,7 +130,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.26.x'
+          go-version: '1.26.12'
           cache-dependency-path: tools/phase0/sqlite/go.sum
       - name: Compile and inspect static executable
         shell: bash
@@ -174,7 +173,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.26.x'
+          go-version: '1.26.12'
           cache-dependency-path: tools/phase0/sqlite/go.sum
       - name: Scan the isolated candidate module
         run: |
@@ -191,9 +190,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.26.12'
+          cache: false
       - name: Evaluate Phase 0 CI Gate
         env:
           GATE_NAME: Phase 0 CI Gate
           NEEDS_JSON: ${{ toJSON(needs) }}
           SPEC_JSON: '[{"job":"contracts","label":"Phase 0 contract check","flag":"phase0_contracts"},{"job":"sqlite","label":"SQLite WAL candidate / race","flag":"phase0_sqlite"},{"job":"sqlite-static","label":"SQLite candidate static Linux build","flag":"phase0_sqlite"},{"job":"dependency-audit","label":"Phase 0 Go dependency vulnerability scan","flag":"phase0_sqlite"}]'
-        run: python3 tools/ci/ci_gate.py --mode scoped
+        run: go run ./tools/ci gate --mode scoped

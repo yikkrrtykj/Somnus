@@ -17,8 +17,6 @@ const MS: i64 = 1_000_000;
 pub const TIMEOUT: i64 = SECOND;
 /// The loss is told over this time.
 const WINDOW: i64 = 10 * SECOND;
-/// With nothing lost for this long an address is clean again.
-const CLEAN_AFTER: i64 = 30 * SECOND;
 /// An address that answers nothing is pinged once a second: a router should
 /// not search for an absent host many times a second. The first answer brings
 /// the full rate back.
@@ -104,8 +102,10 @@ pub struct Loss {
     pub lost: i64,
     /// The fraction lost in the last ten seconds, once there are results.
     pub recent: Option<f64>,
-    /// Nothing was lost for half a minute.
+    /// Nothing was lost for the ten seconds, and it is listed that long.
     pub clean: bool,
+    /// How many of the newest pings were lost, up to the last answer.
+    pub row: u32,
 }
 
 /// A ping on its way: to whom, and its ICMP id and number.
@@ -228,13 +228,14 @@ impl Target {
                 }
             }
         }
-        let long = |t: i64| now - t > CLEAN_AFTER;
+        let long = |t: i64| now - t > WINDOW;
         Loss {
             ip,
             covered: self.covered,
             lost: self.lost,
             recent: (n >= MIN_RESULTS).then(|| lost as f64 / all as f64),
             clean: self.last_lost.is_none_or(long) && long(self.since),
+            row: self.row,
         }
     }
 }
@@ -636,10 +637,11 @@ mod tests {
         s.net.drop = Box::new(move |ip, n| n == if ip == SEAT { a } else { b });
         s.run(3 * SECOND);
         assert_eq!((s.percent(SEAT), s.percent(SWITCH)), (2, 5));
+        assert_eq!(s.loss(SEAT).unwrap().row, 0);
+        assert!(!s.loss(SEAT).unwrap().clean);
+        // The figure is back at 0 and the word on it with it.
         s.run(9 * SECOND);
         assert_eq!((s.percent(SEAT), s.percent(SWITCH)), (0, 0));
-        assert!(!s.loss(SEAT).unwrap().clean);
-        s.run(20 * SECOND);
         assert!(s.loss(SEAT).unwrap().clean);
     }
 
@@ -652,13 +654,17 @@ mod tests {
         s.want(&[(SEAT, 200)]);
         s.run(20 * SECOND);
         s.net.drop = Box::new(|_, _| true);
-        s.run(13 * SECOND);
+        // Told within some two seconds, long before the loss says 100 %.
+        s.run(2300 * MS);
+        assert!(s.loss(SEAT).unwrap().row >= 5);
+        s.run(10_700 * MS);
         assert_eq!(s.percent(SEAT), 100);
         let before = s.count(SEAT);
         s.run(17 * SECOND);
         assert!((15..=19).contains(&(s.count(SEAT) - before)));
         s.net.drop = Box::new(|_, _| false);
         s.run(2 * SECOND);
+        assert_eq!(s.loss(SEAT).unwrap().row, 0);
         let mut last = s.percent(SEAT);
         assert!((60..100).contains(&last), "{last}");
         let mut steps = 0;

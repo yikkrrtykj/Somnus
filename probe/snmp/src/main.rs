@@ -1,11 +1,13 @@
-//! somnus-snmp reads switches and firewalls by SNMP for Prometheus, in place
-//! of the SNMP Exporter: the same address, parameters, metric names and
-//! labels, so that the stored history goes on. ../README.md says what it does
-//! and what it leaves to Somnus.
+//! somnus-snmp reads switches and firewalls by SNMP: for Prometheus in place
+//! of the SNMP Exporter, with the same address, parameters, metric names and
+//! labels, so that the stored history goes on; and for Somnus everything else
+//! a device has to say (device). ../README.md says what it does and what it
+//! leaves to Somnus.
 //!
 //! A thread for each connection; Prometheus keeps one per target.
 
 mod ber;
+mod device;
 #[path = "../../src/http.rs"]
 mod http;
 mod modules;
@@ -14,14 +16,15 @@ mod snmp;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::{self, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use device::Question;
 use http::{Parsed, Request};
-use snmp::{Memo, Session};
+use snmp::{Limits, Line, Memo, Session};
 
 const VERSION: &str = match option_env!("SOMNUS_VERSION") {
     Some(v) => v,
@@ -41,13 +44,18 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// What is known of a device, and since when.
 type Known = (Memo, Instant);
 
-/// A device: one read at a time.
+/// A device: Prometheus reads it once at a time.
 struct Agent {
     /// None while it is being read.
     known: Mutex<Option<Known>>,
     free: Condvar,
     used: Mutex<Instant>,
+    /// Shared with the reads for Somnus.
+    line: Arc<Line>,
 }
+
+/// What reads for Somnus have learnt of a device, and when it was last used.
+type Learnt = (Mutex<device::Memo>, Mutex<Instant>);
 
 /// The right to read a device. What was learnt goes back when the read ends,
 /// however it ends.
@@ -55,7 +63,7 @@ struct Turn<'a>(&'a Agent, Known);
 
 impl Drop for Turn<'_> {
     fn drop(&mut self) {
-        let memo = std::mem::take(&mut self.1.0);
+        let memo = std::mem::replace(&mut self.1.0, Memo::counting());
         *lock(&self.0.known) = Some((memo, self.1.1));
         self.0.free.notify_one();
     }
@@ -65,9 +73,10 @@ impl Agent {
     fn new() -> Self {
         let now = Instant::now();
         Self {
-            known: Mutex::new(Some((Memo::default(), now))),
+            known: Mutex::new(Some((Memo::counting(), now))),
             free: Condvar::new(),
             used: Mutex::new(now),
+            line: Arc::default(),
         }
     }
 
@@ -85,7 +94,7 @@ impl Agent {
             if now - known.1 < HOLD {
                 known
             } else {
-                (Memo::default(), now)
+                (Memo::counting(), now)
             },
         ))
     }
@@ -96,10 +105,14 @@ struct Server {
     /// Community by name. None until Somnus has said them.
     auths: Mutex<Option<HashMap<String, String>>>,
     told: Condvar,
-    agents: Mutex<HashMap<Ipv4Addr, Arc<Agent>>>,
+    agents: Mutex<HashMap<IpAddr, Arc<Agent>>>,
+    /// By the name Somnus gives them.
+    learnt: Mutex<HashMap<String, Arc<Learnt>>>,
     connections: AtomicUsize,
     read: AtomicU64,
     failed: AtomicU64,
+    /// Reads for Somnus.
+    asked: AtomicU64,
 }
 
 /// "NAME COMMUNITY" to a line, both percent-encoded.
@@ -116,12 +129,53 @@ fn auths(body: &[u8]) -> Option<HashMap<String, String>> {
 }
 
 impl Server {
-    fn agent(&self, to: Ipv4Addr) -> Arc<Agent> {
+    fn agent(&self, to: IpAddr) -> Arc<Agent> {
         let mut all = lock(&self.agents);
         if !all.contains_key(&to) {
             all.retain(|_, a| Arc::strong_count(a) > 1 || lock(&a.used).elapsed() < 2 * HOLD);
         }
         Arc::clone(all.entry(to).or_insert_with(|| Arc::new(Agent::new())))
+    }
+
+    /// What was learnt under this name before. Somnus takes a new name when
+    /// it starts and for a device that comes back to its configuration.
+    fn learnt(&self, name: &str) -> Arc<Learnt> {
+        let mut all = lock(&self.learnt);
+        if !all.contains_key(name) {
+            all.retain(|_, m| Arc::strong_count(m) > 1 || lock(&m.1).elapsed() < 2 * HOLD);
+        }
+        let new = || Arc::new((Mutex::default(), Mutex::new(Instant::now())));
+        let one = Arc::clone(all.entry(name.to_owned()).or_insert_with(new));
+        *lock(&one.1) = Instant::now();
+        one
+    }
+
+    /// Reads a device for Somnus.
+    fn read(&self, r: &Request, peer: Option<&TcpStream>) -> (u16, String) {
+        let Some(q) = Question::parse(&r.body) else {
+            return (400, "not a question\n".into());
+        };
+        let until = Instant::now() + q.patience;
+        let mut s = match Session::open(q.to, &q.community, until, q.limits) {
+            Ok(s) => s.waited_for_by(peer),
+            Err(e) => return (500, format!("{e}\n")),
+        };
+        if q.memo.is_empty() {
+            return (
+                200,
+                device::answer(&q, &mut s, &mut device::Memo::default()),
+            );
+        }
+        let mut s = s.on(Arc::clone(&self.agent(q.to.ip()).line));
+        let learnt = self.learnt(&q.memo);
+        // Of a read that went wrong in here nothing is kept.
+        let mut m = learnt.0.lock().unwrap_or_else(|broken| {
+            learnt.0.clear_poison();
+            let mut m = broken.into_inner();
+            *m = device::Memo::default();
+            m
+        });
+        (200, device::answer(&q, &mut s, &mut m))
     }
 
     /// The community of this name. Right after the start Somnus may not have
@@ -148,15 +202,20 @@ impl Server {
         let Some(community) = self.community(r.param("auth"), until) else {
             return (503, "unknown auth\n".into());
         };
-        let agent = self.agent(to);
+        let agent = self.agent(to.into());
         let Some(mut turn) = agent.turn(until) else {
             return (500, "snmp timeout: the device is still being read\n".into());
         };
         let mut page = String::new();
-        let read = Session::open(to, &community, until, &mut turn.1.0).and_then(|mut s| {
-            parts
+        let to = SocketAddr::from((to, snmp::PORT));
+        let read = Session::open(to, &community, until, Limits::default()).and_then(|s| {
+            let mut s = s.on(Arc::clone(&agent.line));
+            s.memo = std::mem::replace(&mut turn.1.0, Memo::counting());
+            let read = parts
                 .iter()
-                .try_for_each(|m| modules::read(&mut s, m, &mut page))
+                .try_for_each(|m| modules::read(&mut s, m, &mut page));
+            turn.1.0 = s.memo;
+            read
         });
         match read {
             Ok(()) => (200, page),
@@ -164,15 +223,21 @@ impl Server {
         }
     }
 
-    fn handle(&self, r: &Request) -> (u16, String) {
+    fn handle(&self, r: &Request, peer: Option<&TcpStream>) -> (u16, String) {
+        // One read that goes wrong in here is one failed read.
+        let whole = |f: &dyn Fn() -> (u16, String)| {
+            catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| (500, "internal error\n".into()))
+        };
         match (r.method.as_str(), r.path.as_str()) {
             ("GET", "/snmp") => {
-                // One read that goes wrong in here is one failed read.
-                let a = catch_unwind(AssertUnwindSafe(|| self.scrape(r)))
-                    .unwrap_or_else(|_| (500, "internal error\n".into()));
+                let a = whole(&|| self.scrape(r));
                 let n = if a.0 == 200 { &self.read } else { &self.failed };
                 n.fetch_add(1, Relaxed);
                 a
+            }
+            ("POST", "/v1/device") => {
+                self.asked.fetch_add(1, Relaxed);
+                whole(&|| self.read(r, peer))
             }
             ("POST", "/v1/auths") => match auths(&r.body) {
                 Some(a) => {
@@ -184,7 +249,9 @@ impl Server {
             },
             ("GET", "/metrics") => (200, self.own_metrics()),
             ("GET", "/-/healthy") => (200, "ok\n".into()),
-            (_, "/snmp" | "/v1/auths" | "/metrics" | "/-/healthy") => (405, String::new()),
+            (_, "/snmp" | "/v1/device" | "/v1/auths" | "/metrics" | "/-/healthy") => {
+                (405, String::new())
+            }
             _ => (404, String::new()),
         }
     }
@@ -197,6 +264,7 @@ impl Server {
             ("requests_sent_total", "counter", snmp::sent()),
             ("reads_total", "counter", self.read.load(Relaxed)),
             ("reads_failed_total", "counter", self.failed.load(Relaxed)),
+            ("device_reads_total", "counter", self.asked.load(Relaxed)),
         ] {
             let _ = write!(
                 s,
@@ -226,7 +294,7 @@ impl Server {
                 }
                 Parsed::Whole(r, n) => {
                     input.drain(..n);
-                    let (status, body) = self.handle(&r);
+                    let (status, body) = self.handle(&r, Some(&c));
                     output.clear();
                     http::respond(&mut output, status, &body, r.close);
                     c.write_all(&output)?;

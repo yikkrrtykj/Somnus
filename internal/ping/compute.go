@@ -105,6 +105,7 @@ type Result struct {
 	InfraCounted bool     `json:"infra_counted"`
 	Trend        []Point  `json:"-"`
 	Answered     bool     `json:"-"` // infra.GatewayResult.Answered
+	Lost         bool     `json:"-"` // infra.GatewayResult.Lost
 	Lossy        bool     `json:"-"` // infra.GatewayResult.Lossy
 	LossMinute   *float64 `json:"-"` // infra.GatewayResult.LossMinute
 }
@@ -163,7 +164,7 @@ func Compute(in Input, now time.Time) []Result {
 			Quality: g.Quality, QualityReason: g.QualityReason, RTTms: g.RTTms, RTTMeanMs: g.RTTMeanMs, RTTMedianMs: g.RTTMedianMs, RTTStddevMs: g.RTTStddevMs,
 			RTTSamples: g.RTTSamples, Loss: g.Loss, Coverage: g.Coverage, ValidSamples: g.ValidSamples, ScrapeFailures: g.ScrapeFailures,
 			ConsecutiveFailures: g.ConsecutiveFailures, WindowSeconds: g.WindowSeconds, IntervalSeconds: g.IntervalSeconds,
-			SampleAt: g.SampleAt, Source: g.Source, InfraCounted: InfraCounted(t.Category), Answered: g.Answered, Lossy: g.Lossy, LossMinute: g.LossMinute}
+			SampleAt: g.SampleAt, Source: g.Source, InfraCounted: InfraCounted(t.Category), Answered: g.Answered, Lost: g.Lost, Lossy: g.Lossy, LossMinute: g.LossMinute}
 		if t.Scope == "ok" || t.Scope == "" {
 			r.Trend = trend(idx, gts[i], now)
 		}

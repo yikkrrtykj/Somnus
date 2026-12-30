@@ -7,10 +7,14 @@
 #   sudo tools/v2/acceptance/standalone.sh --package somnus-<v>-linux-amd64.tar.gz \
 #        --work DIR --snmpsim /path/to/snmpsim-command-responder \
 #        [--next-package somnus-<v2>-linux-amd64.tar.gz] [--cut-network] \
-#        [--soak 600s] [--soak-warmup 5m] [--shots DIR] [--no-browser]
+#        [--soak 600s] [--soak-warmup 5m] [--shots DIR] [--no-browser] \
+#        [--no-restarts] [--short]
 #
-# --soak 0 leaves the soak run out, --no-browser the pages in a real browser:
-# CI runs the two parts on two machines at once.
+# --soak 0 leaves the soak run out, --no-browser the pages in a real browser,
+# --no-restarts the restart, the cold start and the end of the probe: CI runs
+# the two parts on two machines at once. --short, for a soak of minutes, does
+# not wait for the verdict of the two SNMP readers, which takes up to ten, only
+# for nothing to differ until then.
 #
 # Runs only on a disposable machine (CI runner or lab VM): it installs into
 # /opt, /etc and /var/lib, adds iptables rules with --cut-network, and starts
@@ -21,7 +25,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "${here}/../../.." && pwd)"
-PKG_TGZ="" NEXT_TGZ="" WORK="" SNMPSIM="" CUT=0 SOAK="600s" SOAK_WARMUP="5m" SHOTS="" BROWSER=1
+PKG_TGZ="" NEXT_TGZ="" WORK="" SNMPSIM="" CUT=0 SOAK="600s" SOAK_WARMUP="5m" SHOTS="" BROWSER=1 RESTARTS=1 SHORT=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --package) PKG_TGZ="$2"; shift 2 ;;
@@ -33,6 +37,8 @@ while [ $# -gt 0 ]; do
     --soak-warmup) SOAK_WARMUP="$2"; shift 2 ;;
     --shots) SHOTS="$2"; shift 2 ;;
     --no-browser) BROWSER=0; shift ;;
+    --no-restarts) RESTARTS=0; shift ;;
+    --short) SHORT=1; shift ;;
     *) printf 'unknown option: %s\n' "$1" >&2; exit 2 ;;
   esac
 done
@@ -116,7 +122,7 @@ drv() { # drv PHASE
   ACC_BASE="$WEB" ACC_PROM=http://127.0.0.1:19090 ACC_WS=acc ACC_ETC="$ETC" \
     ACC_PASSWORD_FILE="${WORK}/admin.pw" ACC_REPORT="$REPORT" ACC_WEB="${repo}/web" ACC_SHOTS="$SHOTS" \
     ACC_FW=127.0.0.1 ACC_FW_COMMUNITY="$FW_COMMUNITY" ACC_CORE=127.0.0.12 ACC_CORE_PORT=1161 ACC_READER="${ACC_READER:-exporter}" \
-    runuser -u "$DRV_USER" -- env "HOME=${DRV_HOME}" node "${here}/standalone.mjs" "$1"
+    runuser -u "$DRV_USER" -- env "HOME=${DRV_HOME}" node "${here}/standalone.mts" "$1"
 }
 
 wait_ready() { # every unit active and every endpoint ready
@@ -257,7 +263,7 @@ fi
 rec install.iperf3_bundled 1 "$(jstr "$("${BIN}/iperf3" --version | head -1)")"
 
 # Operator steps of the manual, then the first admin. The firewall's community
-# is typed into the configuration (standalone.mjs), so the exporter's own
+# is typed into the configuration (standalone.mts), so the exporter's own
 # auth.yml keeps its placeholder: a scrape that works went through the typed
 # one. The core's comes from a file.
 printf '%s' synthetic-cisco-stack >"${ETC}/snmp/community-core"
@@ -278,19 +284,29 @@ drv unconfigured
 drv configure
 drv verify
 [ "$BROWSER" = 0 ] || drv browser
+# The two SNMP readers are compared during the soak. It takes them minutes to
+# agree, so without restarts in between they begin at once.
+COMPARED=0
+if [ "$RESTARTS" = 0 ] && [ "$SOAK" != 0 ] && has_somnus_snmp; then
+  drv compare
+  COMPARED=1
+fi
 
 # ---------------------------------------------------------------- restart
-systemctl restart "${UNITS[@]}"
-wait_ready
-rec restart.services 1 '"systemctl restart of all units"'
-drv verify
-# Cold start: every unit stopped, then started as boot would (enabled units).
-systemctl stop "${UNITS[@]}"
-for u in "${UNITS[@]}"; do systemctl is-active --quiet "$u" && rec "coldstart.${u}.stopped" 0 '"still active"'; done
-systemctl start "${UNITS[@]}"
-wait_ready
-rec coldstart.services 1 '"stop all, start all"'
-drv verify
+restarts() {
+  systemctl restart "${UNITS[@]}"
+  wait_ready
+  rec restart.services 1 '"systemctl restart of all units"'
+  drv verify
+  # Cold start: every unit stopped, then started as boot would (enabled units).
+  systemctl stop "${UNITS[@]}"
+  for u in "${UNITS[@]}"; do systemctl is-active --quiet "$u" && rec "coldstart.${u}.stopped" 0 '"still active"'; done
+  systemctl start "${UNITS[@]}"
+  wait_ready
+  rec coldstart.services 1 '"stop all, start all"'
+  drv verify
+}
+[ "$RESTARTS" = 0 ] || restarts
 
 # ---------------------------------------------------------------- the probe ends
 # Killed, it is back within seconds and nothing else restarts; stopped, what it
@@ -316,12 +332,14 @@ without_probe() {
   [ "$pid" = "$was" ] || rec probe.monitor_kept_running 0 "$(jstr "${was} -> ${pid}")"
   rec probe.monitor_kept_running 1 "$(jstr "pid ${pid}")"
 }
-without_probe
+[ "$RESTARTS" = 0 ] || without_probe
 
 # ---------------------------------------------------------------- soak
 if [ "$SOAK" != 0 ]; then
-  # The two SNMP readers are compared while it runs.
-  ! has_somnus_snmp || drv compare
+  # A comparison has the devices read again at once, and what that adds is
+  # published anew: started before everything has to be steady.
+  [ "$COMPARED" = 1 ] || ! has_somnus_snmp || drv compare
+  drv steady
   MAINPID="$(systemctl show -p MainPID --value monitor-v2)"
   # Known down in this topology (named, never a blanket allowance): the
   # firewall unit 127.0.0.2 has no agent, and the gateway's SNMP jobs (uptime,
@@ -338,8 +356,13 @@ if [ "$SOAK" != 0 ]; then
   grep -q '"verdict": *"short_run_passed"' "${WORK}/soak/report.json" || rec soak.short_run 0 "$(jstr "$(head -c 600 "${WORK}/soak/report.json")")"
   rec soak.short_run 1 "$(jstr "$(node -e 'const r=require(process.argv[1]);console.log(JSON.stringify({verdict:r.verdict,samples:r.samples??r.sample_count}))' "${WORK}/soak/report.json")")"
   if has_somnus_snmp; then
-    drv agreed
-    drv somnus
+    if [ "$SHORT" = 1 ]; then
+      drv agreeing
+      drv somnus-force
+    else
+      drv agreed
+      drv somnus
+    fi
     drv verify
     # In use, it is killed and comes back; the exporter is not missed.
     systemctl stop monitor-v2-snmp-exporter
@@ -354,14 +377,28 @@ if [ "$SOAK" != 0 ]; then
     systemctl restart "${UNITS[@]}"
     wait_ready
     ACC_READER=somnus drv reader
+    # Before 2.3.2 it read for Prometheus only.
+    [[ "$(curl -fsS http://127.0.0.1:19117/metrics)" != *somnus_snmp_device_reads_total* ]] || drv device-reads
     drv exporter
     drv verify
   fi
 fi
 
 # ---------------------------------------------------------------- upgrade / rollback
+player_samples() { # how many samples of the players the charts have
+  curl -fsS "http://127.0.0.1:19090/api/v1/query" --data-urlencode 'query=count_over_time(probe_success{job="player-ping",workspace_id="acc"}[60m])' |
+    node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).data.result;console.log(r.reduce((a,x)=>a+Number(x.value[1]),0))})'
+}
+history_dir() { sed -n 's|^ReadWritePaths=.*/||p' /etc/systemd/system/monitor-v2-prometheus.service; }
+history_kept() { # history_kept: after a rollback the history is at least that of the upgrade
+  local now
+  now="$(player_samples)"
+  [ "$now" -ge "$floor" ] || rec rollback.tsdb_preserved 0 "$(jstr "before=${before} after-upgrade=${after} after-rollback=${now}")"
+  rec rollback.tsdb_preserved 1 "$(jstr "player samples before=${before} after-upgrade=${after} after-rollback=${now}, folder $(history_dir)")"
+}
 if [ -n "$NEXT_TGZ" ]; then
-  before="$(curl -fsS "http://127.0.0.1:19090/api/v1/query" --data-urlencode 'query=count_over_time(probe_success{job="player-ping",workspace_id="acc"}[30m])' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).data.result;console.log(r.reduce((a,x)=>a+Number(x.value[1]),0))})')"
+  old_dir="$(history_dir)"
+  before="$(player_samples)"
   NX="${WORK}/next"
   mkdir -p "$NX"
   tar -xzf "$NEXT_TGZ" -C "$NX"
@@ -378,9 +415,16 @@ if [ -n "$NEXT_TGZ" ]; then
   rec upgrade.real_systemd 1 "$(jstr "${VERSION} -> ${NVERSION}")"
   dense_pings upgrade.dense_pings
   wait_ready
-  after="$(curl -fsS "http://127.0.0.1:19090/api/v1/query" --data-urlencode 'query=count_over_time(probe_success{job="player-ping",workspace_id="acc"}[30m])' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).data.result;console.log(r.reduce((a,x)=>a+Number(x.value[1]),0))})')"
+  after="$(player_samples)"
   [ "$after" -ge "$before" ] || rec upgrade.tsdb_preserved 0 "$(jstr "before=${before} after=${after}")"
   rec upgrade.tsdb_preserved 1 "$(jstr "player samples before=${before} after=${after}")"
+  # Another folder: the way back shows the history up to the upgrade.
+  floor="$after"
+  if [ "$(history_dir)" != "$old_dir" ]; then
+    floor="$before"
+    [ -d "${DATA}/${old_dir}/wal" ] || rec upgrade.old_history_stays 0 "$(jstr "$old_dir")"
+    rec upgrade.old_history_stays 1 "$(jstr "${old_dir} beside $(history_dir)")"
+  fi
   drv verify
   drv kept
   # somnus-snmp reads from here on, compared or not: what the rollback makes
@@ -403,6 +447,7 @@ if [ -n "$NEXT_TGZ" ]; then
     grep -q "rollback-done level=data" "${WORK}/rollback-data.log" || rec rollback.data_done 0 "$(jstr "$(tail -3 "${WORK}/rollback-data.log")")"
     [ "$("${BIN}/monitor" version)" = "$VERSION" ] || rec rollback.data_version 0 "$(jstr "$("${BIN}/monitor" version)")"
     wait_ready
+    history_kept
     ACC_READER="$after_rollback" drv reader
     drv kept
     rec rollback.data_real_systemd 1 "$(jstr "${NVERSION} -> ${VERSION}, backup=$(basename "$backup")")"
@@ -413,9 +458,7 @@ if [ -n "$NEXT_TGZ" ]; then
   [ "$("${BIN}/monitor" version)" = "$VERSION" ] || rec rollback.version 0 "$(jstr "$("${BIN}/monitor" version)")"
   rec rollback.program_real_systemd 1 "$(jstr "${NVERSION} -> ${VERSION}")"
   wait_ready
-  final="$(curl -fsS "http://127.0.0.1:19090/api/v1/query" --data-urlencode 'query=count_over_time(probe_success{job="player-ping",workspace_id="acc"}[30m])' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).data.result;console.log(r.reduce((a,x)=>a+Number(x.value[1]),0))})')"
-  [ "$final" -ge "$after" ] || rec rollback.tsdb_preserved 0 "$(jstr "after=${after} final=${final}")"
-  rec rollback.tsdb_preserved 1 "$(jstr "player samples after-upgrade=${after} after-rollback=${final}")"
+  history_kept
   ACC_READER="$after_rollback" drv reader
   drv verify
   drv kept

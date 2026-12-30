@@ -60,7 +60,7 @@ docs/v2/
 
 核心原则：**成熟采集组件负责标准采集，Go Core 负责自研业务能力与专项采集**。严禁重新开发整套标准 SNMP Exporter 或黑盒拨测系统。
 
-> 2.2.9 和 2.3.0 起有两处例外，由项目所有者决定：拨测改用自己的 somnus-probe；SNMP 增加自己的 somnus-snmp，只实现 V2 用到的几个 module，和 SNMP Exporter 并存，对比一致后由管理员切换。
+> 2.2.9 和 2.3.0 起有两处例外，由项目所有者决定：拨测改用自己的 somnus-probe；SNMP 增加自己的 somnus-snmp，只实现 V2 用到的几个 module，和 SNMP Exporter 并存，对比一致后由管理员切换；2.3.2 起它也读 Go 专项采集的设备内容，默认仍由 Go 读。
 
 | 组件 | 定位与处置 | 职责边界 |
 | --- | --- | --- |
@@ -396,7 +396,7 @@ V2.0 切换为主监控前，必须与 V1 并行完成 ≥ 72 小时隔离影子
 1. **大阶段 Goal 推进，模块边界清晰**：允许以完整里程碑或子系统作为单次大目标交付，但内部每个模块必须遵守 `internal/` 单向依赖方向与 `docs/v2/` 对应技术合同，严禁跨阶段顺手重构或悄悄引入 Non-Goals 功能。
 2. **按需更新契约**：**仅当 API 接口或持久化存储结构发生变化时**，才同步更新 `api/openapi/` 与 SQLite Migration 文件，避免无意义变更噪音。
 3. **强制 CI 门禁体系**（按变更范围分层执行适用 CI，并通过常驻汇总门禁 `V2 CI Gate`、`Phase 0 CI Gate` 区分 `passed` / `failed` / `not applicable`；里程碑与最终发布前须手动运行 [full-qualification.yml](../../.github/workflows/full-qualification.yml) 完成全量对等验收）：
-* **V2 Go 测试、竞态、静态构建与漏洞扫描 Jobs**：保留 `go test`、`go test -race ./...`（CGO 启用，与静态构建隔离）、`govulncheck`、真实 Prometheus（2.53.1/3.5.0）+ Blackbox、真实 SNMP 与 `amd64/arm64` 静态构建（`web/embed.go` 离线内嵌打包、loopback smoke 与 ENOSPC）。
+* **V2 Go 测试、竞态、静态构建与漏洞扫描 Jobs**：保留 `go test`、`go test -race ./...`（CGO 启用，与静态构建隔离）、`govulncheck`、真实 Prometheus（安装包所带版本）+ somnus-probe、真实 SNMP 与 `amd64/arm64` 静态构建（`web/embed.go` 离线内嵌打包、loopback smoke 与 ENOSPC）。
 * **前端与离线验收 Job**：执行 `tsc --noEmit`、Playwright 核心页面 0 闪烁与断外网零外部请求断言（D/E 阶段引入）。
 * **合同与回放夹具语义回归 Jobs**：基于 `fixtures/` 自动验证 6 条 V1 业务铁律、V1→V2 Golden 对等与合同一致性；历史 V1 性能基准与已完成的 SQLite 原型测试仅在对应工具/目录变更或手动全量验收时运行。
 

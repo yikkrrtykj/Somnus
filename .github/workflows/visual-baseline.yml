@@ -49,11 +49,11 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.26.x'
+          go-version: '1.26.12'
           cache-dependency-path: go.sum
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Frontend build embedded in the binary
@@ -102,7 +102,7 @@ jobs:
         run: |
           BASE=60547d8
           if [ -d before-src/.git ]; then BASE=$(git -C before-src rev-parse --short=7 HEAD); fi
-          node tools/v2/visual-baseline/build-report.mjs "$VB_OUT" "$BASE" "${HEAD_SHA::12}"
+          node tools/v2/visual-baseline/build-report.mts "$VB_OUT" "$BASE" "${HEAD_SHA::12}"
       - name: Upload the review book
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

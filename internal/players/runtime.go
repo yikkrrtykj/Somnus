@@ -61,6 +61,14 @@ type Projection struct {
 	Source string `json:"source"`
 }
 
+// Causes of a seat without an answer: its switch is down, its port has no
+// link (the cable is out at either end, or the device is off), or neither.
+const (
+	CauseSwitch = "switch"
+	CauseCable  = "cable"
+	CauseSilent = "silent"
+)
+
 // ProjectionTeam is one team of the projection.
 type ProjectionTeam struct {
 	Team  int              `json:"team"`
@@ -82,6 +90,9 @@ type ProjectionSeat struct {
 	Loss *float64 `json:"loss"`
 	// SecondPC: another PC is on the same seat's port of a spare switch.
 	SecondPC bool `json:"second_pc,omitempty"`
+	// Cause and Since (its last answer) of a seat that is offline.
+	Cause string `json:"cause,omitempty"`
+	Since string `json:"since,omitempty"`
 }
 
 func (p *Published) projection() Projection {
@@ -95,6 +106,12 @@ func (p *Published) projection() Projection {
 			for _, e := range s.Entries {
 				if e.Status == s.Status {
 					ps.Network, ps.LatencyLevel, ps.RTTms, ps.RTTMeanMs, ps.Loss = e.Network, e.LatencyLevel, e.RTTms, e.RTTMeanMs, e.Loss
+					if s.Status == StatusOffline || s.Status == StatusOfflineExpired {
+						ps.Cause = s.cause(e.Network, p.downSwitches)
+						if !e.lastOK.IsZero() {
+							ps.Since = timefmt.Format(e.lastOK)
+						}
+					}
 					break
 				}
 			}
@@ -103,6 +120,21 @@ func (p *Published) projection() Projection {
 		out.Teams = append(out.Teams, pt)
 	}
 	return out
+}
+
+// cause: down are the addresses of the switches that are down.
+func (s Seat) cause(network string, down map[string]bool) string {
+	if network == NetworkWireless {
+		return CauseSilent
+	}
+	// The last reading of the port: out before the switch went down.
+	if s.linkDown {
+		return CauseCable
+	}
+	if s.Port != nil && down[s.Port.Device] {
+		return CauseSwitch
+	}
+	return CauseSilent
 }
 
 // Player data source states.

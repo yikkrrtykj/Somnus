@@ -16,10 +16,14 @@ pub const RESPONSE: u8 = 0xa2;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Integer(i64),
-    /// `Counter32`, `Gauge32`, `TimeTicks`.
+    /// `Counter32`, `Gauge32`.
     Unsigned(u64),
+    Ticks(u64),
     Counter64(u64),
     Octets(Vec<u8>),
+    Object(Oid),
+    /// `IpAddress`: 4 bytes, also 16 or none.
+    Address(Vec<u8>),
     /// noSuchObject, noSuchInstance or null: there is no value.
     Missing,
     EndOfMib,
@@ -152,7 +156,12 @@ fn value(tag: u8, b: &[u8]) -> Option<Value> {
     Some(match tag {
         INTEGER => Value::Integer(signed(b)?),
         OCTETS => Value::Octets(b.to_vec()),
-        0x41..=0x43 => Value::Unsigned(unsigned(b, 4)?),
+        // Some agents send an empty one for 0.0.
+        OBJECT if b.is_empty() => Value::Object(vec![0, 0]),
+        OBJECT => object(b).map_or(Value::Other, Value::Object),
+        0x40 => Value::Address(b.to_vec()),
+        0x41 | 0x42 => Value::Unsigned(unsigned(b, 4)?),
+        0x43 => Value::Ticks(unsigned(b, 4)?),
         0x46 => Value::Counter64(unsigned(b, 8)?),
         NULL | 0x80 | 0x81 => Value::Missing,
         0x82 => Value::EndOfMib,

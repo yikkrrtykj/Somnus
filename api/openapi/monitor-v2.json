@@ -300,7 +300,6 @@
         },
         "x-monitor-action": "metrics.read",
         "security": [
-          {},
           {
             "cookieSession": []
           },
@@ -468,7 +467,6 @@
         },
         "x-monitor-action": "metrics.read",
         "security": [
-          {},
           {
             "cookieSession": []
           },
@@ -551,7 +549,6 @@
         },
         "x-monitor-action": "metrics.read",
         "security": [
-          {},
           {
             "cookieSession": []
           },
@@ -697,7 +694,6 @@
         },
         "x-monitor-action": "metrics.read",
         "security": [
-          {},
           {
             "cookieSession": []
           },
@@ -760,7 +756,6 @@
         },
         "x-monitor-action": "metrics.read",
         "security": [
-          {},
           {
             "cookieSession": []
           },
@@ -7147,7 +7142,7 @@
     "/api/v2/system/snmp-reader": {
       "get": {
         "operationId": "getSNMPReader",
-        "description": "Which of the two programs reads the switches and firewalls for Prometheus, how it fares, and the comparison with the other one. 404 with reason snmp_reader_disabled outside Standalone.",
+        "description": "Which program reads the switches and firewalls: exporter is the SNMP Exporter for Prometheus and Somnus itself for the rest (serials, parts, neighbours, MAC and ARP tables), somnus is somnus-snmp for both. Also how it fares, and the comparison with the other one. 404 with reason snmp_reader_disabled outside Standalone.",
         "responses": {
           "200": {
             "description": "OK",
@@ -13450,7 +13445,8 @@
         "type": "object",
         "properties": {
           "metric": {
-            "type": "string"
+            "type": "string",
+            "description": "A metric of Prometheus, or part.column of what Somnus itself reads (interfaces.oper_status, arp.mac)."
           },
           "port": {
             "type": "string"
@@ -13458,12 +13454,18 @@
           "stored": {
             "type": "array",
             "items": {
-              "type": "number"
+              "type": [
+                "number",
+                "string",
+                "boolean"
+              ]
             }
           },
           "read": {
             "type": [
               "number",
+              "string",
+              "boolean",
               "null"
             ]
           }
@@ -13650,6 +13652,10 @@
               "somnus"
             ]
           },
+          "partly": {
+            "type": "boolean",
+            "description": "somnus-snmp reads only what Prometheus stores (ports, CPU, memory, uptime) and Somnus itself still the rest: it was changed over before 2.3.2. Using somnus again changes the rest over."
+          },
           "since": {
             "type": "string",
             "format": "date-time"
@@ -13665,14 +13671,15 @@
           },
           "stale": {
             "type": "object",
-            "description": "The last comparison agreed and does not count any more: changed (devices came, or are read for or with something else, since), old (48 hours), unknown (kept by a release that did not note what was compared).",
+            "description": "The last comparison agreed and does not count any more: changed (devices came, or are read for or with something else, since), old (48 hours), unknown (kept by a release that did not note what was compared), more (kept by a release that compared only what Prometheus stores).",
             "properties": {
               "reason": {
                 "type": "string",
                 "enum": [
                   "changed",
                   "old",
-                  "unknown"
+                  "unknown",
+                  "more"
                 ]
               },
               "devices": {

@@ -181,8 +181,9 @@ func ComputeBC(domain string, items []bcItem, series []Series, fetchErr string, 
 	}
 	rules := RateRules{Mode: ModeStep, Lookback: 35 * time.Second, MaxAge: j.maxAge, MaxElapsed: min(j.maxAge, 45*time.Second), MaxGap: 45 * time.Second}
 	if domain == DomainRemoteOB {
-		// V1: no missed scrape between the two step samples.
-		rules.MaxGap = interval + interval/2
+		// As the Internet lines of the same firewall. V1: no missed scrape
+		// between the two samples.
+		rules = RateRules{Mode: ModeRead, Window: time.Minute, Step: wanStep(interval), MaxGap: interval + interval/2, MaxAge: j.maxAge}
 	}
 	for _, it := range items {
 		card := BCItem{ID: it.ID, Name: it.Name, Target: it.Target, Interface: it.Interface, Source: j.job,
@@ -195,14 +196,14 @@ func ComputeBC(domain string, items []bcItem, series []Series, fetchErr string, 
 		}
 		if fetchErr != "" {
 			card.Reason = "source_error"
-			card.RX, card.TX = emptyDirection(Direction{}, "source_error", end), emptyDirection(Direction{}, "source_error", end)
+			card.RX, card.TX = emptyDirection(Direction{}, "source_error", end, rules.step()), emptyDirection(Direction{}, "source_error", end, rules.step())
 			res.Items = append(res.Items, card)
 			continue
 		}
 		b := bind.Get(it.ID)
 		fail := func(reason string) {
 			card.Reason = reason
-			card.RX, card.TX = emptyDirection(Direction{}, reason, end), emptyDirection(Direction{}, reason, end)
+			card.RX, card.TX = emptyDirection(Direction{}, reason, end, rules.step()), emptyDirection(Direction{}, reason, end, rules.step())
 			res.Items = append(res.Items, card)
 		}
 		if !bind.Active {
@@ -338,7 +339,7 @@ var awaitsSwitch = map[string]bool{
 }
 
 // markOffline says of every VLAN without a rate that its switch is out of
-// reach, where the newest ping of that switch failed.
+// reach, where that switch answers no ping.
 func markOffline(vlans []BCItem, gws []GatewayResult) {
 	offline := map[string]string{}
 	for _, g := range gws {

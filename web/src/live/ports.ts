@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { Range } from "@/proto/time";
 import type { ErrorSource } from "./portErrors";
-import { noLink, trafficStep } from "./topology";
+import { noLink, ofReads, trafficStep } from "./topology";
 
 // Switch ports: who is on them, what they carried and counted, and the
 // traffic limits set for them (internal/porthistory, internal/app/ports.go).
@@ -243,6 +243,9 @@ export interface PortSeries {
   t: number[];
   in: Values;
   out: Values;
+  // The highest read of each step, when in and out are means.
+  inPeak?: { step: number; values: Values };
+  outPeak?: { step: number; values: Values };
   // Packets since the point before.
   errors: Values;
   discards: Values;
@@ -258,17 +261,20 @@ export interface PortSeries {
 }
 
 export function portSeries(r: MetricsResult): PortSeries {
-  const g = grid(r, ["in", "out", "in_errors", "out_errors", "in_discards", "out_discards", "status", "speed"]);
+  const g = grid(r, ["in", "out", "in_errors", "out_errors", "in_discards", "out_discards", "status", "speed", "in_peak", "out_peak"]);
   const v = (i: number) => g.values[i] ?? [];
   const [ie, oe, id, od] = [counted(v(2)), counted(v(3)), counted(v(4)), counted(v(5))];
+  const [rx, tx] = [ofReads(v(0), v(8), g.step), ofReads(v(1), v(9), g.step)];
   const speeds = v(7).filter((x): x is number => x !== null && x > 0);
   return {
     from: g.from,
     to: g.to,
     step: g.step,
     t: g.t,
-    in: v(0),
-    out: v(1),
+    in: rx.line,
+    out: tx.line,
+    inPeak: rx.peak,
+    outPeak: tx.peak,
     errors: add(ie, oe),
     discards: add(id, od),
     inErrors: ie,

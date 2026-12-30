@@ -9,16 +9,23 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/gosnmp/gosnmp"
+
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp/snmptest"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/snmpread"
 )
 
@@ -402,5 +409,124 @@ func TestAgreedOnTheseDevices(t *testing.T) {
 	r.configure(ctx, auths, two)
 	if err := r.Use(ctx, readerSomnus, false); err != nil {
 		t.Fatalf("%v", err)
+	}
+}
+
+// What Somnus itself reads changes over with the rest, and an installation
+// that had somnus-snmp read the ports before 2.3.2 has the rest compared first.
+func TestWhatSomnusReadsItself(t *testing.T) {
+	t.Parallel()
+	dir, ctx := t.TempDir(), context.Background()
+	agent, err := snmptest.Listen("127.0.0.1:0", "word", map[string]snmptest.Value{
+		"1.3.6.1.2.1.1.2.0": {Type: gosnmp.ObjectIdentifier, Value: ".1.3.6.1.4.1.9.1.1208"},
+		"1.3.6.1.2.1.1.3.0": {Type: gosnmp.TimeTicks, Value: uint32(5000)},
+		"1.3.6.1.2.1.1.5.0": {Type: gosnmp.OctetString, Value: []byte("sw")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer agent.Close()
+	at := netip.MustParseAddrPort(agent.Addr().String())
+	plan := collect.Plan{Workspaces: []collect.Workspace{{ID: "ev", Targets: []collect.Target{{Address: at.Addr(), Port: at.Port(), Credential: snmp.Credentials{Version: "2c", Community: "word"},
+		Capabilities: map[string]bool{snmp.CapSystem: true}}}}}}
+	var by []string // which program was asked
+	var mu sync.Mutex
+	asked := func(name string) snmp.Dialer {
+		return func(ctx context.Context, to netip.AddrPort, cred snmp.Credentials, lim snmp.Limits) (snmp.Device, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			by = append(by, name)
+			return snmp.DialOwn(ctx, to, cred, lim)
+		}
+	}
+	exporter, somnus := newProgram(t), newProgram(t)
+	reader := func() *snmpReader {
+		r, _ := testReader(t, dir, exporter, somnus)
+		r.dial = map[string]snmp.Dialer{readerExporter: asked("own"), readerSomnus: asked("somnus")}
+		return r
+	}
+	read := func(r *snmpReader) []string {
+		t.Helper()
+		mu.Lock()
+		by = nil
+		mu.Unlock()
+		d, err := r.Dial(ctx, at, snmp.Credentials{Version: "2c", Community: "word"}, snmp.DefaultLimits())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := d.Collect(ctx, snmp.Collector{}, map[string]bool{snmp.CapSystem: true}); got.System.SysName != "sw" {
+			t.Fatalf("%+v", got)
+		}
+		_ = d.Close()
+		time.Sleep(100 * time.Millisecond)
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(by)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "snmp"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "snmp", "reader.json"), []byte(`{"reader":"somnus"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := reader()
+	r.configure(ctx, nil, []infra.SNMPTarget{{WorkspaceID: "ev", Job: infra.PortJob, Address: "127.0.0.1", Name: "core"}})
+	r.followDevices(plan)
+	if st := r.Status(ctx); !st.Partly || st.Reader != readerSomnus || st.Agreed || r.label() != readerSomnus {
+		t.Fatalf("%+v", st)
+	}
+	if got := read(r); !slices.Equal(got, []string{"own"}) {
+		t.Fatalf("not changed over: %v", got)
+	}
+	if err := r.Use(ctx, readerSomnus, false); reason(err) != reasonNotCompared {
+		t.Fatalf("%v", err)
+	}
+	if err := r.Compare(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(r); !slices.Equal(got, []string{"own", "somnus"}) {
+		t.Fatalf("beside each other: %v", got)
+	}
+	st := r.Status(ctx)
+	if c := st.Comparison; c == nil || len(c.Devices) != 1 || c.Devices[0].Name != "core" || c.Devices[0].Reads != 1 || st.Compared != readerSomnus {
+		t.Fatalf("%+v", st.Comparison)
+	}
+	if err := r.Use(ctx, readerSomnus, true); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // and after a restart
+		if st := r.Status(ctx); st.Partly || st.Reader != readerSomnus {
+			t.Fatalf("%+v", st)
+		}
+		if got := read(r); !slices.Equal(got, []string{"somnus"}) {
+			t.Fatalf("%v", got)
+		}
+		r = reader()
+	}
+	if err := r.Use(ctx, readerExporter, false); err != nil || r.label() != "" {
+		t.Fatal(err)
+	}
+	if got := read(r); !slices.Equal(got, []string{"own"}) {
+		t.Fatalf("back again: %v", got)
+	}
+	if snmpread.JobInventory != collect.ClassInventory || snmpread.JobFDB != collect.ClassFDB || snmpread.JobARP != collect.ClassARP {
+		t.Fatal("what a comparison waits for is brought forward by these names")
+	}
+	// Agreed is of all that is read.
+	r.followDevices(plan)
+	r.configure(ctx, nil, []infra.SNMPTarget{{WorkspaceID: "ev", Job: infra.PortJob, Address: "127.0.0.1", Name: "core"}})
+	last := &comparisonResult{Reader: readerSomnus, Verdict: snmpread.Same, To: time.Now()}
+	all := r.compareTargets()
+	r.file.Last, r.file.Compared = last, comparedOf(all[:1])
+	if ok, st := r.agreed(); ok || st == nil || st.Reason != staleMore || len(all) != 2 {
+		t.Fatalf("only the ports: %v %+v %+v", ok, st, all)
+	}
+	r.file.Compared = comparedOf(all[1:])
+	if ok, st := r.agreed(); ok || st == nil || st.Reason != staleChanged {
+		t.Fatalf("only the rest: %v %+v", ok, st)
+	}
+	r.file.Compared = comparedOf(all)
+	if ok, _ := r.agreed(); !ok {
+		t.Fatal("both")
 	}
 }

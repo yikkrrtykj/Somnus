@@ -138,6 +138,8 @@ export interface PortTraffic {
   t: number[];
   in: (number | null)[];
   out: (number | null)[];
+  inPeak?: { step: number; values: (number | null)[] };
+  outPeak?: { step: number; values: (number | null)[] };
   off: boolean[]; // no link
 }
 
@@ -155,6 +157,14 @@ export function noLink(status: (number | null)[], read: (number | null)[][]): bo
   return status.map((x, i) => (x ?? 1) !== 1 && read.every((v) => (v[i] ?? null) === null));
 }
 
+// ofReads: a rate read from a switch every 30 s. Over a short range the points
+// are the reads themselves; over a longer one the mean of each step, with the
+// highest read in it beside them.
+export function ofReads(mean: (number | null)[], most: (number | null)[], step: number): { line: (number | null)[]; peak?: { step: number; values: (number | null)[] } } {
+  if (step <= 30) return { line: mean.map((v, i) => most[i] ?? v) };
+  return most.some((v) => v !== null) ? { line: mean, peak: { step, values: most } } : { line: mean };
+}
+
 // portTraffic lays both directions on the steps of the served range; a
 // missing instant is a gap, never zero.
 export function portTraffic(r: MetricsResult): PortTraffic {
@@ -166,7 +176,8 @@ export function portTraffic(r: MetricsResult): PortTraffic {
   if (rx.size || tx.size || status.size) for (let x = from; x <= to; x += r.step_seconds) t.push(x);
   const on = (m: Map<number, number>) => t.map((x) => m.get(x) ?? null);
   const [i, o] = [on(rx), on(tx)];
-  return { from, to, t, in: i, out: o, off: noLink(on(status), [i, o]) };
+  const [a, b] = [ofReads(i, on(values("in_peak")), r.step_seconds), ofReads(o, on(values("out_peak")), r.step_seconds)];
+  return { from, to, t, in: a.line, out: b.line, inPeak: a.peak, outPeak: b.peak, off: noLink(on(status), [i, o]) };
 }
 
 export function usePortTraffic(ws: string | undefined, device: string, port: string, range: Range, now: number) {

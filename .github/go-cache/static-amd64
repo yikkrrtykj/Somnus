@@ -1,0 +1,1 @@
+static-amd64: the name of a cache of compiled packages (cache-dependency-path in v2.yml); change it to begin anew.

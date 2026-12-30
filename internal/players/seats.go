@@ -80,6 +80,8 @@ type SeatEntry struct {
 	LatencyLevel string   `json:"latency_level"`
 	// Probed: the entry is a player-ping target (V1 dedupe kept it).
 	Probed bool `json:"probed"`
+	// lastOK is the last answer of an entry that is offline.
+	lastOK time.Time
 	// SampleAt is the probe the readings end with (nil: no trusted one); the
 	// trend drawn beside them ends with the same one.
 	SampleAt *string `json:"-"`
@@ -148,6 +150,8 @@ type Seat struct {
 	// seat stays on Port.
 	Other   *SeatPort   `json:"other_port,omitempty"`
 	Entries []SeatEntry `json:"entries"`
+	// linkDown: Port was last read without a link.
+	linkDown bool
 }
 
 // Team is one team with its seats.
@@ -172,6 +176,8 @@ type View struct {
 	// "arp_fdb_wireless" (plus wireless seats by a known seat MAC in ARP).
 	Discovery string `json:"discovery"`
 	FDBErrors int    `json:"fdb_errors"`
+	// downSwitches are the switches that are down, by address.
+	downSwitches map[string]bool
 }
 
 // TargetsFromEntries converts ordered entry slices (static, wired, wireless)
@@ -202,6 +208,16 @@ func BuildWithDiscovery(ctx context.Context, ws string, c Config, disc DiscoverR
 				r.State = ping.StateExpired
 			}
 			byAddr[r.Address] = r
+			continue
+		}
+		switch r.Group {
+		case ping.GroupCore, ping.GroupDistribution, ping.GroupStage:
+			if r.State == "down" && !r.Expired(now) {
+				if v.downSwitches == nil {
+					v.downSwitches = map[string]bool{}
+				}
+				v.downSwitches[r.Address] = true
+			}
 		}
 	}
 	kept, dropped := Dedupe(disc.Static, disc.Wired, disc.Wireless)
@@ -295,7 +311,7 @@ func BuildWithDiscovery(ctx context.Context, ws string, c Config, disc DiscoverR
 			seats[k] = &Seat{Team: k.Team, Seat: k.Seat}
 		}
 		p := sp
-		seats[k].Port = &p
+		seats[k].Port, seats[k].linkDown = &p, disc.DownPorts[k]
 		if l, ok := disc.PortLinks[k]; ok {
 			seats[k].Link = &l
 		}
@@ -442,6 +458,7 @@ func (se *SeatEntry) grace(lastOK map[string]time.Time, grace time.Duration, tra
 		return
 	}
 	last, ok := lastOK[se.Address]
+	se.lastOK = last
 	if ok && now.Sub(last) < grace {
 		return
 	}

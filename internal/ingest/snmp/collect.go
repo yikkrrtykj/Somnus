@@ -196,8 +196,8 @@ type Collector struct {
 	// Memo is what is known of this agent from earlier runs; nil: nothing.
 	Memo *Memo
 	// Hardware also reads temperatures, fans, supplies and PoE with the
-	// ENTITY tables, now and then (hardwareEvery).
-	Hardware bool
+	// ENTITY tables, now and then (hardwareEvery); HardwareNow in this run.
+	Hardware, HardwareNow bool
 	// Seats are the ifIndexes of the seat ports of this switch, and VLANs
 	// the configured player VLANs: a Cisco switch that places nobody on
 	// them is read VLAN by VLAN (fdb_vlan.go).
@@ -268,7 +268,7 @@ func (c Collector) Collect(ctx context.Context, s *Session, caps map[string]bool
 		st.fn(ctx, s, &r)
 	}
 	// Last, so that nothing waits for it.
-	if c.Hardware && caps[CapEntity] && ctx.Err() == nil && s.budget() == nil {
+	if (c.Hardware || c.HardwareNow) && caps[CapEntity] && ctx.Err() == nil && s.budget() == nil {
 		c.hardware(ctx, s, &r)
 	}
 	r.Model = model(r)

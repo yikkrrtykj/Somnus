@@ -160,7 +160,7 @@ func TestCR01PortMetricsAttribution(t *testing.T) {
 		portSeries("ifHighSpeed", "10.0.0.1", "5", start, step, c(1000)...),
 		portSeries("ifCounterDiscontinuityTime", "10.0.0.1", "5", start, step, c(0)...),
 		// p6: in counter cleared in the window, out keeps counting.
-		portSeries("ifHCInOctets", "10.0.0.1", "6", start, step, 5e9, 5.0001e9, 5.0002e9, 5.0003e9, 5.0004e9, 5.0005e9, 5.0006e9, 5.0007e9, 5.0008e9, 10, 20),
+		portSeries("ifHCInOctets", "10.0.0.1", "6", start, step, 5e9, 5.0001e9, 5.0002e9, 5.0003e9, 5.0004e9, 5.0005e9, 5.0006e9, 5.0007e9, 5.0008e9, 5.0009e9, 10),
 		portSeries("ifHCOutOctets", "10.0.0.1", "6", start, step, ramp(n, 100, 150)...),
 		portSeries("ifCounterDiscontinuityTime", "10.0.0.1", "6", start, step, c(0)...),
 		portSeries("ifOperStatus", "10.0.0.1", "6", start, step, c(1)...),

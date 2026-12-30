@@ -173,7 +173,7 @@ validate_standalone_stack() {
 
 main() {
   local mode ver etc data cfg prom_cfg rules_cfg snmp_mod snmp_auth scrape_env max_schema db_schema
-  local want_listen restart_main installed
+  local want_listen restart_main installed history
 
   parse_common "$@"
   if [ "${#REST[@]}" -gt 0 ]; then
@@ -228,6 +228,7 @@ main() {
   etc="$(p "$ETC_DIR")"
   data="$(p "$DATA_DIR")"
   cfg="${etc}/config.json"
+  history="$(release_history_dir "$PKG")"
 
   if [ "$DRY_RUN" = "0" ]; then
     mkdir -p "$etc" "$data" "${data}/backups"
@@ -237,13 +238,18 @@ main() {
       mkdir -p \
         "${etc}/prometheus" \
         "${etc}/snmp" \
-        "${data}/prometheus" \
         "${data}/targets/custom" \
         "${data}/targets/players" \
         "${data}/targets/infra" \
         "${data}/targets/snmp" \
         "${data}/targets/ap"
       chmod 0750 "${etc}/prometheus" "${etc}/snmp"
+      # Installed again over the data of a release that kept it elsewhere.
+      if [ -d "${data}/prometheus/wal" ] && [ ! -e "${data}/${history}" ]; then
+        check_history_space prometheus
+        carry_history prometheus "$history" || die "cannot carry over the history of ${data}/prometheus"
+      fi
+      mkdir -p "${data}/${history}"
     fi
 
     if [ ! -f "$cfg" ]; then

@@ -4,10 +4,10 @@
 | --- | --- | --- |
 | Prometheus | 抓取、时序、recording rules、历史查询 | 外部超时和空结果区分；重复查询合并，有界范围、步长、series 和标签 |
 | SNMP Exporter | 标准 IF-MIB、接口流量/错误和资源 | 复用抓取配置；按型号和指标分档，改周期前验证设备负载 |
-| [somnus-snmp](../../probe/snmp/README.md) | 2.3.0 起和 SNMP Exporter 一起安装，module、指标名、标签相同；由哪个采集在系统健康页切换，默认 SNMP Exporter | 同一时刻 Prometheus 只问其中一个；对比期间另一个由 Somnus 按相同间隔问，结果只用来对比，不入库 |
+| [somnus-snmp](../../probe/snmp/README.md) | 2.3.0 起和 SNMP Exporter 一起安装，module、指标名、标签相同；由哪个采集在系统健康页切换，默认 SNMP Exporter | 同一时刻 Prometheus 只问其中一个；对比期间另一个由 Somnus 按相同间隔问，结果只用来对比，不入库。2.3.2 起“Go 专项”读的设备内容也由它读，和指标一起对比、切换、切回，默认仍由 Go 读 |
 | [somnus-probe](../../probe/README.md) | ICMP/TCP/HTTP 探测（2.2.8 及以前为 Blackbox Exporter，job 和指标名不变） | `probe_success` 按协议解释；应用失败率独立于 ICMP 丢包 |
 | UniFi 控制器 | AP 在线、客户端数、控制器观测（V2 直接登录读取，不需要 Unpoller） | 独立于 AP ICMP；缺样或陈旧产生 Unknown/Stale |
-| Go 专项 | 指定 GET、身份和厂商 MIB、LLDP/CDP/FDB | 限目标、轮次、并发、请求与返回规模；按源保留证据，不无限 walk |
+| Go 专项 | 指定 GET、身份和厂商 MIB、LLDP/CDP/FDB | 限目标、轮次、并发、请求与返回规模；按源保留证据，不无限 walk。切换后由 somnus-snmp 按同样顺序问、给同样的报告；周期、上限、身份和告警判断仍在 Go |
 | LibreNMS / Grafana | 可选资产与历史 RRD / 工程师排障 | 按兼容矩阵逐步解绑；保留 authenticated Inspector 的退化语义 |
 
 指标记录源身份、采集时间、可辨别的查询成功/失败、单位及质量。Counter64 流量使用同一身份、同一 epoch 的有效样本；下降触发 reset/重基线，缺样不补 0。WAN 冻结键保持目标+ifIndex，在 V2 内部另用稳定 Port ID 映射；VIP/物理成员不能重复汇总。Tunnel 按 per-tunnel IF-MIB 来源及 SA/重协商窗口检验，SVI 明确计数方向且不与 WAN/Tunnel 相加。禁重复抓取生产目标。阶段0只审计已合入的 ISP 输入输出契约。
@@ -49,7 +49,7 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
   - horizon 的取值：原始 rate 为 rate 窗口；原始瞬时选择器（gauge 或原始计数器）为 lookback；Recording Rule 为 lookback 加规则窗口，无论规则在何时求值都成立；
   - 一个模板含多条表达式时，模板 horizon 取各表达式 horizon 的最大值（B1-R01）：归属起点、其他持有者拒绝、绑定读取范围与缓存键对同一模板的所有序列一致，混合 rate 与原始选择器的模板按较长的 lookback 判定；
   - Prometheus 2.x 的窗口左闭（[t − W, t]），3.x 左开；持有窗口为 [valid_from, valid_to)，重叠判定对两种语义都保守，两版本最多在同一持有者内部多返回一个边界时刻；
-  - lookback 取 `prometheus_lookback_delta`（默认 5 分钟），并随每个请求以 `lookback_delta` 参数发给 Prometheus（B0-R09）：Prometheus 实际使用的 lookback 就是归属规则假定的值，与其 `--query.lookback-delta` 配置无关，不依赖手工同步。已在 Prometheus 3.5.0 上验证该参数生效；
+  - lookback 取 `prometheus_lookback_delta`（默认 5 分钟），并随每个请求以 `lookback_delta` 参数发给 Prometheus（B0-R09）：Prometheus 实际使用的 lookback 就是归属规则假定的值，与其 `--query.lookback-delta` 配置无关，不依赖手工同步。已在 Prometheus 3.x 上验证该参数生效；
   - 已结束的窗口为左闭右开，结束时刻属于下一持有者；
   - 查询范围按步长向内对齐，从不扩大；查询时间按毫秒精度传给 Prometheus，返回的点再按同一区间复核；
   - 这条规则对任何查询范围都生效，不只是包含绑定起点的范围；
@@ -77,7 +77,7 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 - 质量：`ok`（有点且新鲜）、`stale`、`unknown`、`historical`、`no_data`（查询成功但无样本，即 Unknown，从不补 0）、`error`（超时、不可用、被拒绝、过大、歧义）。`latest_point_at` 只表示最后一个点的求值时刻。真实 0 原样返回，NaN 与无穷丢弃并计数。只缓存完整结果，且只在绑定复查通过后缓存。
 - 合并与缓存（B0-R03）：按安全合同，缓存与 Singleflight 以（主体，授权版本，Workspace）隔离，另含合同版本、模板所需权限类别、模板、对象、对齐后的时间范围与步长、绑定指纹、lookback 与新鲜度上限。合并只发生在同一主体、同一授权版本的重复查询之间（如同一页面的多个组件、周期刷新），跨主体不共享结果；Prometheus 负载由全局并发与 Flight 预算约束。每次返回前（缓存、本次查询或合并查询）都核对原会话，见[安全合同](SECURITY-CONTRACT.md)。
 - Recording Rules：`deploy/v2/prometheus/monitor-v2.rules.yml`，命名 `monitor_v2:<对象>_<量>:<运算><窗口>`，保留输入的身份标签；名称须在允许名单内并由测试核对。
-- Prometheus 地址必须是回环地址（配置校验）。验证使用隔离的 Prometheus 3.5.0（CI 下载时校验 SHA-256）、合成 TSDB 夹具 `fixtures/v2/b0-prometheus/`（`tools/v2/gen_prom_fixture.py` 生成）与 promtool 回填规则：`tools/v2/prometheus_isolated.sh`。
+- Prometheus 地址必须是回环地址（配置校验）。验证使用安装包所带版本的隔离 Prometheus（`deploy/v2/components.env`，CI 下载时校验 SHA-256）、合成 TSDB 夹具 `fixtures/v2/b0-prometheus/`（`tools/v2/genfixture` 生成）与 promtool 回填规则：`tools/v2/prometheus_isolated.sh`。
 
 ## 观测接入（B0-6）
 
@@ -158,8 +158,10 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 
 **原始样本与速率（B2-R02）**：
 - 所有速率由 range-vector 原始样本经 `counter` 包分类计算，不使用 Prometheus `rate()` 的 reset 修复，不补 0。
+- 外网线路、Remote OB 和交换机端口的收发速率取最近两次读数之间的速率（防火墙约 10 秒、交换机端口 30 秒），短时突发不被平均；读取频率不变。设备计数更新比读取慢（中间读数停住、随后补上）时退回 1 分钟平均，标 `averaged`。带宽和端口 Mbps 告警照旧用 1 分钟平均（`MeanBPS`），不因一次突发发告警。业务 VLAN、错误和丢弃包仍按窗口平均。
+- 外网历史：步长 30 秒以内每点就是一次读数；更长时每点为该段平均值，另带 `in_peak_bps`、`out_peak_bps`（该段最高一次读数，`peak_window_seconds` 为读数间隔），图上线为平均、浅色到最高。端口历史同样给出 `in_peak`、`out_peak`。日报和故障报告的峰值取同一口径。
 - 大于 2^53 的值、同一时刻的重复样本（两者都丢弃，并在此处断开）、不可归属或区间存在其他持有者的样本都会使序列断开。计数器下降、`ifCounterDiscontinuityTime` 变化、`sysUpTime` 推出的启动时刻变化（含重启后计数器从更高值重新开始）、无效值，所在窗口都不给速率，而不是生成尖峰。真实的 0 保留为 0。
-- 当前值在刷新时刻计算，不落在 30 s 网格上，且要求完整样本对及中间步骤均属于当前连续段。趋势固定 15 min、30 s 步长。
+- 当前值在刷新时刻计算，不落在 30 s 网格上，且要求完整样本对及中间步骤均属于当前连续段。趋势固定 15 min：外网线路和 Remote OB 每次读数一个点（10 秒），其余 30 s 步长。
 - WAN 与 Tunnel/SVI 当前值、趋势和总和使用同一归属、连续性与 `sysUpTime` 启动纪元证据。`continuity`：样本处同时有 discontinuity time、`up==1` 和已知启动时刻才为 `confirmed`，否则明确为 `unverified`，并降低置信度。保留 B0 已接受的抓取间隔内重启观测延迟与 ABA 边界。
 - 与 V1 `rate([1m])*8` 的差异见 [V1 兼容矩阵](V1-COMPATIBILITY-MATRIX.md)，两者并非处处相同。
 
@@ -177,7 +179,7 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
   - 质量：覆盖率 ≥0.8 才给丢包率，≥30 个 RTT 才给均值 / STDDEV（否则 N/A）。最新 RTT 必须有效。达到阈值即为 degraded。
   - 密集 Ping（仅 Standalone）：`internal/fastping` 每秒把地址列表交给 somnus-probe，由它向每个答过 Ping 的目标发 ICMP，选手、防火墙每秒 5 个，外网、交换机、AP、服务器、自定义每秒 2 个；连续 10 个不通后降为每秒 1 个，答了立即恢复。页面上的丢包是最近 10 秒的比例，丢包历史来自计数器 `monitor_ping_seconds_total` / `monitor_ping_lost_seconds_total`（Prometheus 每 2 秒读一次）。
   - 每个地址只有一批 Ping：Prometheus 每次探测都现发一个包，顶替密集 Ping 的下一个，两边都计入。计数器标签 `probes="in"` 表示已含探测，读历史时不再另加；2.2.8 及以前没有这个标签的计数器不含探测，仍按旧算法加上，升级前后的丢包历史可以连着看。
-  - 状态与告警只看 Prometheus 按 job 间隔发起的探测，不因包多变敏感；密集 Ping 连续 30 秒没有丢包时，丢包状态提前结束。somnus-probe 超过 3 秒没有应答时，密集 Ping 没有数据；探测同时抓取失败，状态为未知，不算掉线。
+  - 状态与告警只看 Prometheus 按 job 间隔发起的探测，不因包多变敏感。页面上丢包和断线分开：偶尔没有应答算丢包，密集 Ping 连续 6 个没有应答（约 1.2 到 3 秒）才算断线，告警时间不变；密集 Ping 最近 10 秒没有丢包时，丢包状态提前结束。somnus-probe 超过 3 秒没有应答时，密集 Ping 没有数据；探测同时抓取失败，状态为未知，不算掉线。
   - 连续失败计数遇到空洞（或间隔超过 1.5 倍）即停止，不跨空洞累计。
 - 主备防火墙：
   - 配了两台成员时，每台按自己的地址单独读接口和序列号（5 分钟一次）、端口计数（30 s 一次），是各自的设备，有各自的设备页；不用另外填。共用地址仍是单独一台，外网线路、线路流量和告警只按它算。

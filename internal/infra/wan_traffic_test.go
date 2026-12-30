@@ -111,11 +111,11 @@ func TestWANDuplicateSeriesAndPartialTotal(t *testing.T) {
 	// A source error: every line unknown, nothing is zero.
 	res = ComputeWAN(lines, nil, "timeout", wanBind(lines), 10*time.Second, end, end)
 	for _, l := range res.Lines {
-		if l.Quality != "source_error" || l.In.BPS != nil || len(l.In.Points) != 31 {
+		if l.Quality != "source_error" || l.In.BPS != nil || len(l.In.Points) != 91 {
 			t.Fatalf("source error: %+v", l)
 		}
 	}
-	if res.Total.InBPS != nil || res.Total.InPoints[30].BPS != nil {
+	if res.Total.InBPS != nil || res.Total.InPoints[90].BPS != nil {
 		t.Fatal("total during a source error")
 	}
 }
@@ -124,10 +124,9 @@ func TestWANDuplicateSeriesAndPartialTotal(t *testing.T) {
 // and total follow the same rule.
 func TestWANSegmentAttributionAndReplacement(t *testing.T) {
 	lines, series := wanFixture()
-	// R02-a: the device behind the line was replaced 30 s ago. The 1 m
-	// window of the current value still spans the old device's samples:
-	// no current rate, and the trend never mixes the two.
-	repl := end.Add(-30 * time.Second)
+	// R02-a: the device behind the line was replaced 5 s ago. The read before
+	// is of the old device: no current rate, and the trend never mixes the two.
+	repl := end.Add(-5 * time.Second)
 	old, cur := seg("dev-old", "port-a", 1), seg("dev-new", "port-b", 1)
 	old.To, cur.From = repl, repl
 	b := wanBind(lines).with(lines[0].ID, old, cur)
@@ -138,11 +137,11 @@ func TestWANSegmentAttributionAndReplacement(t *testing.T) {
 	}
 	for _, p := range l.In.Points {
 		at := parseStamp(p.T)
-		if p.BPS != nil && at.After(repl.Add(-time.Second)) && at.Before(repl.Add(time.Minute)) {
+		if p.BPS != nil && at.After(repl.Add(-time.Second)) && at.Before(repl.Add(10*time.Second)) {
 			t.Fatalf("trend point spanning the replacement at %s", p.T)
 		}
 	}
-	if res.Total.Complete || res.Total.InBPS != nil || res.Total.InPoints[30].BPS != nil {
+	if res.Total.Complete || res.Total.InBPS != nil || res.Total.InPoints[90].BPS != nil {
 		t.Fatalf("total uses the line: %+v", res.Total)
 	}
 	// One minute later the new device alone fills the window.
@@ -162,7 +161,7 @@ func TestWANSegmentAttributionAndReplacement(t *testing.T) {
 	other.By[lines[0].ID] = bb
 	l = ComputeWAN(lines, series, "", other, 10*time.Second, end, end).Lines[0]
 	for _, p := range l.In.Points {
-		if parseStamp(p.T).Before(end.Add(-9*time.Minute)) && p.BPS != nil {
+		if !parseStamp(p.T).After(end.Add(-10*time.Minute)) && p.BPS != nil {
 			t.Fatalf("point of the other holder at %s", p.T)
 		}
 	}

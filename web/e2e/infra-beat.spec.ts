@@ -18,6 +18,11 @@ test("the traffic curve ends with the reading beside it and changes with nothing
   // Three seconds on, the server has a step more and no new reading.
   const same = course({ ...dir(500, T + 29, T + 30), points: [...dir(500, T + 29, T).points.slice(1), { t: at(T + 30), bps: 500 }] }, { ...dir(70, T + 29, T), points: [...dir(70, T + 29, T).points.slice(1), { t: at(T + 30), bps: 70 }] });
   expect(same).toEqual(c);
+  // A firewall is read every 10 s, and every read is a point.
+  const fine = { bps: 900, sample_at: at(T + 9), points: Array.from({ length: 91 }, (_, i) => ({ t: at(T - 900 + i * 10), bps: i })) };
+  const f = course(fine, { ...fine, bps: 90 });
+  expect(f.t.length).toBe(91);
+  expect(f.t.slice(-2)).toEqual([T, T + 9]);
   // Without a reading the course is what it was.
   expect(course({ bps: null, sample_at: null, points: [{ t: at(T), bps: 1 }] }, { bps: null, sample_at: null, points: null })).toEqual({ t: [T], values: [[1], [null]] });
 });

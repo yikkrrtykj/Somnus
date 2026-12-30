@@ -52,6 +52,14 @@ type Direction struct {
 	// computed but a reboot with a counter restarting higher could not be
 	// excluded); empty when there is no current value.
 	Continuity string `json:"continuity,omitempty"`
+	// Averaged: the device renews its counter more slowly than it is read
+	// (slowCounter), so every rate is the mean of the window and a short burst
+	// shows lower than it was.
+	Averaged bool `json:"averaged,omitempty"`
+	// MeanBPS is the mean of the window up to the current value, for alerts:
+	// a burst of seconds is traffic, not a full line. nil when a break lies in
+	// the window or there is no current value.
+	MeanBPS *float64 `json:"-"`
 }
 
 // RateMode selects how a point's sample pair is chosen.
@@ -66,12 +74,20 @@ const (
 	// (t-Step-Lookback, t-Step] (V1 traffic_bc: consecutive 30 s steps,
 	// lookback 35 s).
 	ModeStep
+	// ModeRead: two reads in a row, so a burst shows as it was and not
+	// thinned out over a window. A trend point is the highest of the reads
+	// since the point before.
+	ModeRead
 )
 
 // RateRules configure one domain.
 type RateRules struct {
-	Mode     RateMode
-	Window   time.Duration // ModeWindow
+	Mode RateMode
+	// Window of ModeWindow; ModeRead takes it for MeanBPS, for a slow counter
+	// and as the reach of the current value.
+	Window time.Duration
+	// Step between the points of the trend (0: TrendStep).
+	Step     time.Duration
 	Lookback time.Duration // ModeStep
 	// MaxElapsed bounds the time between the two samples of a point
 	// (ModeStep: min(max_age, 1.5 x step) in V1).
@@ -135,8 +151,37 @@ func counterSamples(raw []Sample, ev Evidence) ([]counter.Sample, []bool, []bool
 	return out, ok, attr
 }
 
+func (r RateRules) step() time.Duration {
+	if r.Step > 0 {
+		return r.Step
+	}
+	return TrendStep
+}
+
+// slowCounter tells a device that renews its counters more slowly than they
+// are read: reads find nothing new between two that find traffic, again and
+// again. A rate between two reads would then jump between zero and more than
+// the line carries. inc are the bits per second of each step, -1 for a broken
+// one. A busy line never stands still for a whole read, a quiet one may.
+func slowCounter(inc []float64) bool {
+	const busy, pause, often = 1e6, 3, 3
+	still, last := 0, -1 // last: the busy step before
+	for i, v := range inc {
+		switch {
+		case v >= busy:
+			if last >= 0 && i-last > 1 && i-last <= pause+1 {
+				still++
+			}
+			last = i
+		case v != 0:
+			last = -1
+		}
+	}
+	return still >= often
+}
+
 // ComputeDirection computes the trend of one counter direction on the
-// grid ending at end.Truncate(TrendStep), and the current value at end
+// grid ending at the last whole step (RateRules.Step) before end, and the current value at end
 // itself (the evaluation instant of the refresh: the newest sample is
 // never ignored because it falls after the last grid point). Current
 // value, trend points and totals use the same samples and the same
@@ -213,9 +258,23 @@ func ComputeDirection(raw []Sample, ev Evidence, rules RateRules, end, now time.
 		}
 		return -1
 	}
-	rateAt := func(t time.Time) (*float64, int, int) {
+	if rules.Mode == ModeRead {
+		inc := make([]float64, len(samples))
+		for i := range samples {
+			if inc[i] = -1; i > 0 && !broken[i] {
+				inc[i] = float64(samples[i].Value-samples[i-1].Value) * 8 / samples[i].At.Sub(samples[i-1].At).Seconds()
+			}
+		}
+		if slowCounter(inc) {
+			rules.Mode, d.Averaged = ModeWindow, true
+		}
+	}
+	rateOver := func(mode RateMode, t time.Time) (*float64, int, int) {
 		var i0, i1 int
-		switch rules.Mode {
+		switch mode {
+		case ModeRead:
+			i1 = newest(t.Add(-rules.Window), t)
+			i0 = i1 - 1
 		case ModeWindow:
 			i0, i1 = oldest(t.Add(-rules.Window), t), newest(t.Add(-rules.Window), t)
 		default:
@@ -241,6 +300,37 @@ func ComputeDirection(raw []Sample, ev Evidence, rules RateRules, end, now time.
 		}
 		return &bps, i0, i1
 	}
+	rateAt := func(t time.Time) (*float64, int, int) { return rateOver(rules.Mode, t) }
+	// peakIn is the highest rate of the reads in (from, to]. Without one there
+	// the read that spans it tells, or for a moment the last one.
+	peakIn := func(from, to time.Time) *float64 {
+		k := newest(from, to)
+		if k < 0 {
+			if k = oldest(to, to.Add(rules.MaxGap)); k < 0 {
+				if n := len(samples); n > 0 && samples[n-1].At.After(to) {
+					return nil // too long without a read
+				}
+				bps, _, i := rateAt(to)
+				if i < 0 || to.Sub(samples[i].At) > rules.MaxAge/2 {
+					return nil
+				}
+				return bps
+			}
+			bps, _, _ := rateAt(samples[k].At)
+			return bps
+		}
+		var top *float64
+		for ; k >= 0 && samples[k].At.After(from); k-- {
+			bps, _, _ := rateAt(samples[k].At)
+			if bps == nil {
+				return nil
+			}
+			if top == nil || *bps > *top {
+				top = bps
+			}
+		}
+		return top
+	}
 	anyIntervalBlocked := func(a, b int) bool {
 		if a < 0 {
 			a = 0
@@ -252,14 +342,20 @@ func ComputeDirection(raw []Sample, ev Evidence, rules RateRules, end, now time.
 		}
 		return false
 	}
-	gridEnd := end.Truncate(TrendStep)
-	for t := gridEnd.Add(-TrendWindow); !t.After(gridEnd); t = t.Add(TrendStep) {
-		bps, _, _ := rateAt(t)
+	step := rules.step()
+	gridEnd := end.Truncate(step)
+	for t := gridEnd.Add(-TrendWindow); !t.After(gridEnd); t = t.Add(step) {
+		var bps *float64
+		if rules.Mode == ModeRead {
+			bps = peakIn(t.Add(-step), t)
+		} else {
+			bps, _, _ = rateAt(t)
+		}
 		d.Points = append(d.Points, Point{T: stamp(t), BPS: bps})
 	}
 	lastRate, i0, lastIdx := rateAt(end)
 	prevBoundary := end.Add(-TrendStep)
-	if rules.Mode == ModeWindow {
+	if rules.Mode != ModeStep {
 		prevBoundary = end.Add(-rules.Window)
 	}
 	switch {
@@ -308,6 +404,9 @@ func ComputeDirection(raw []Sample, ev Evidence, rules RateRules, end, now time.
 			}
 		}
 		d.Validity, d.BPS = "valid", lastRate
+		if d.MeanBPS = lastRate; rules.Mode == ModeRead {
+			d.MeanBPS, _, _ = rateOver(ModeWindow, end)
+		}
 		s := stamp(samples[lastIdx].At)
 		d.SampleAt = &s
 		d.Continuity = "confirmed"

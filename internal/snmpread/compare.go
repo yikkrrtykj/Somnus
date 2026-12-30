@@ -16,9 +16,11 @@ import (
 	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
 )
 
-// Target is a device read for one job.
+// Target is a device read for one job: one of Prometheus, or one of Somnus
+// itself (JobInventory and the others of devices.go), which has no Module.
 type Target struct {
 	Job, Module, Address, Name, Auth string
 	// ReadAs is a fingerprint of what it is read for and with: another one is
@@ -63,7 +65,9 @@ type Comparison struct {
 	stored Stored
 	client *http.Client
 	other  string // host:port of the program that is not in use
-	now    func() time.Time
+	// dial is how that one reads what Somnus itself reads.
+	dial snmp.Dialer
+	now  func() time.Time
 	// unit is one second; tests have shorter ones.
 	unit time.Duration
 
@@ -74,6 +78,10 @@ type Comparison struct {
 	mu       sync.Mutex
 	from, to time.Time
 	targets  map[targetKey]*follower
+	// Of devices.go, by address: what the other program knows of a device, and
+	// whether it is asking it now.
+	memos  map[string]*snmp.Memo
+	asking map[string]bool
 }
 
 type follower struct {
@@ -91,15 +99,21 @@ type follower struct {
 	why     string                // the last failure of the other program
 	strikes map[string]int        // values that did not fit last time: how often in a row
 	last    map[string]Difference // and what they were
+	// Of devices.go: not asked again before, and a read that waits for the
+	// next run of the program in use.
+	due     time.Time
+	hurried time.Time // Wanted named it
+	pending *asked
 }
 
-// Start compares what stands at other (host:port) with what is stored.
-func Start(ctx context.Context, stored Stored, other string, targets []Target) *Comparison {
-	return start(ctx, stored, other, targets, time.Second)
+// Start compares what stands at other (host:port) with what is stored, and
+// what dial reads with what Watch sees.
+func Start(ctx context.Context, stored Stored, other string, dial snmp.Dialer, targets []Target) *Comparison {
+	return start(ctx, stored, other, dial, targets, time.Second)
 }
 
-func start(ctx context.Context, stored Stored, other string, targets []Target, unit time.Duration) *Comparison {
-	c := &Comparison{stored: stored, other: other, now: time.Now, unit: unit, targets: map[targetKey]*follower{},
+func start(ctx context.Context, stored Stored, other string, dial snmp.Dialer, targets []Target, unit time.Duration) *Comparison {
+	c := &Comparison{stored: stored, other: other, dial: dial, memos: map[string]*snmp.Memo{}, asking: map[string]bool{}, now: time.Now, unit: unit, targets: map[targetKey]*follower{},
 		client: &http.Client{Timeout: answerTime + 2*time.Second, Transport: &http.Transport{Proxy: nil, MaxIdleConnsPerHost: 64, IdleConnTimeout: time.Minute}}}
 	c.from = c.now()
 	c.ctx, c.cancel = context.WithTimeout(ctx, MaxRun)
@@ -138,7 +152,11 @@ func (c *Comparison) Follow(targets []Target) {
 		ctx, cancel := context.WithCancel(c.ctx)
 		f.cancel = cancel
 		c.targets[k] = f
-		c.wg.Go(func() { c.follow(ctx, f) })
+		if deviceJob(t.Job) {
+			f.hurried = c.now().Add(rand.N(max(c.span(deviceRest), 1)) - c.span(deviceRest)) // not all at once
+		} else {
+			c.wg.Go(func() { c.follow(ctx, f) })
+		}
 	}
 	for k, f := range c.targets {
 		if !keep[k] {
@@ -170,8 +188,10 @@ func (c *Comparison) sleepUntil(ctx context.Context, at time.Time) bool {
 	}
 }
 
-func (c *Comparison) every(t Target) time.Duration {
-	return time.Duration(t.Every.Seconds() * float64(c.unit))
+func (c *Comparison) every(t Target) time.Duration { return c.span(t.Every) }
+
+func (c *Comparison) span(d time.Duration) time.Duration {
+	return time.Duration(d.Seconds() * float64(c.unit))
 }
 
 func (c *Comparison) slow(every time.Duration) bool { return every >= slow/time.Second*c.unit }
@@ -350,14 +370,7 @@ func (c *Comparison) keep(f *follower, at time.Time, got Values, failed error, b
 	switch {
 	case failed == nil && stored:
 		n, wrong := compare(f.t.Module, got, at, *before, after)
-		f.reads++
-		f.values += n
-		f.odd += len(wrong)
-		strikes := map[string]int{}
-		for k := range wrong {
-			strikes[k] = f.strikes[k] + 1
-		}
-		f.strikes, f.last, f.misses, f.silent, f.alone = strikes, wrong, 0, 0, 0
+		f.agreed(n, wrong)
 	case failed != nil && stored:
 		f.missed++
 		f.misses++

@@ -39,10 +39,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.26.12'
+          cache: false
       - name: Evaluate full qualification suites
         env:
           GATE_NAME: Full Compatibility Qualification Gate
           QUALIFICATION_REASON: ${{ inputs.reason }}
           NEEDS_JSON: ${{ toJSON(needs) }}
           SPEC_JSON: '[{"job":"v2","label":"Monitor V2 Suite"},{"job":"phase0","label":"Monitor V2 Phase 0 Suite"}]'
-        run: python3 tools/ci/ci_gate.py --mode suites
+        run: go run ./tools/ci gate --mode suites

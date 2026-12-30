@@ -15,16 +15,23 @@ const (
 	WANIfIndexLabel = "ifIndex"
 )
 
-// wanRules: V1 rate(ifHC*[1m])*8 by target + ifIndex. Stricter (labelled
-// in the contract): a counter decrease, a discontinuity or an invalid
-// value inside the window yields no rate instead of Prometheus' reset
-// repair; the current value is stale after 60 s or three scrapes.
+// wanRules: ifHC* x 8 by target + ifIndex, between two reads in a row. V1's
+// rate(...[1m]) showed a burst of 15 s at a quarter of what it was; that mean
+// is left to the alerts (Direction.MeanBPS). A counter decrease, a
+// discontinuity or an invalid value yields no rate instead of Prometheus'
+// reset repair; the current value is stale after 60 s or three scrapes.
 func wanRules(interval time.Duration) RateRules {
 	age := 3 * interval
 	if age < time.Minute {
 		age = time.Minute
 	}
-	return RateRules{Mode: ModeWindow, Window: time.Minute, MaxGap: time.Minute, MaxAge: age}
+	return RateRules{Mode: ModeRead, Window: time.Minute, Step: wanStep(interval), MaxGap: time.Minute, MaxAge: age}
+}
+
+// wanStep is the step of the traffic curves of the lines: every read is a
+// point, and none is left out.
+func wanStep(interval time.Duration) time.Duration {
+	return min(max(interval, 5*time.Second), TrendStep)
 }
 
 // WANUptimeJob is the V1 job of the firewall's sysUpTime (system_uptime
@@ -176,12 +183,12 @@ func ComputeWAN(lines []Line, series []Series, fetchErr string, bind Bindings, i
 			}
 		}
 		if wl.Quality != "ok" && wl.Quality != "ok_inventory_stale" {
-			wl.In, wl.Out = emptyDirection(wl.In, wl.Quality, end), emptyDirection(wl.Out, wl.Quality, end)
+			wl.In, wl.Out = emptyDirection(wl.In, wl.Quality, end, rules.step()), emptyDirection(wl.Out, wl.Quality, end, rules.step())
 		}
 		wl.InUtilization, wl.OutUtilization, wl.UtilizationReason = utilization(wl)
 		res.Lines = append(res.Lines, wl)
 	}
-	res.Total = wanTotal(res.Lines, end)
+	res.Total = wanTotal(res.Lines, end, rules.step())
 	return res
 }
 
@@ -366,14 +373,14 @@ func parseStamp(s string) time.Time {
 	return t
 }
 
-func emptyDirection(d Direction, reason string, end time.Time) Direction {
+func emptyDirection(d Direction, reason string, end time.Time, step time.Duration) Direction {
 	if len(d.Points) == 0 {
-		d.Points = grid(end)
+		d.Points = grid(end, step)
 	}
 	if d.Validity == "" || d.Validity == "valid" {
 		d.Validity = "unknown"
 	}
-	d.BPS, d.SampleAt, d.Continuity = nil, nil, ""
+	d.BPS, d.MeanBPS, d.SampleAt, d.Continuity = nil, nil, nil, ""
 	if d.Reason == "" {
 		d.Reason = reason
 	}
@@ -388,6 +395,20 @@ func directionQuality(in, out Direction) string {
 		return "stale"
 	}
 	return "unknown"
+}
+
+// MeanUtilization is what the alerts go by: the mean of a minute as a
+// fraction of the bandwidth, so a speed test or a download of seconds is no
+// full line. nil when the line's utilization is not stated either.
+func (l WANLine) MeanUtilization() (in, out *float64) {
+	share := func(now, mean, cap *float64) *float64 {
+		if now == nil || mean == nil || cap == nil || *cap <= 0 {
+			return nil
+		}
+		v := *mean / *cap
+		return &v
+	}
+	return share(l.InUtilization, l.In.MeanBPS, l.Capacity.DownBps), share(l.OutUtilization, l.Out.MeanBPS, l.Capacity.UpBps)
 }
 
 func utilization(l WANLine) (*float64, *float64, string) {
@@ -418,7 +439,7 @@ func utilization(l WANLine) (*float64, *float64, string) {
 	return in, out, reason
 }
 
-func wanTotal(lines []WANLine, end time.Time) WANTotal {
+func wanTotal(lines []WANLine, end time.Time, step time.Duration) WANTotal {
 	t := WANTotal{InPoints: []Point{}, OutPoints: []Point{}}
 	var counted []WANLine
 	for _, l := range lines {
@@ -433,7 +454,7 @@ func wanTotal(lines []WANLine, end time.Time) WANTotal {
 		}
 	}
 	if len(counted) == 0 {
-		t.InPoints, t.OutPoints = grid(end), grid(end)
+		t.InPoints, t.OutPoints = grid(end, step), grid(end, step)
 		return t
 	}
 	var in, out float64
@@ -455,7 +476,7 @@ func wanTotal(lines []WANLine, end time.Time) WANTotal {
 		t.Continuity = ""
 	}
 	sum := func(get func(WANLine) []Point) []Point {
-		ref := grid(end)
+		ref := grid(end, step)
 		pts := make([]Point, 0, len(ref))
 		for i, p := range ref {
 			var total float64
@@ -479,7 +500,7 @@ func wanTotal(lines []WANLine, end time.Time) WANTotal {
 	}
 	if t.Ambiguous > 0 {
 		// A total missing an ambiguous exit is not the WAN total.
-		t.InPoints, t.OutPoints = grid(end), grid(end)
+		t.InPoints, t.OutPoints = grid(end, step), grid(end, step)
 		return t
 	}
 	t.InPoints = sum(func(l WANLine) []Point { return l.In.Points })
@@ -488,10 +509,10 @@ func wanTotal(lines []WANLine, end time.Time) WANTotal {
 }
 
 // grid is the trend grid ending at end with no values.
-func grid(end time.Time) []Point {
-	end = end.Truncate(TrendStep)
+func grid(end time.Time, step time.Duration) []Point {
+	end = end.Truncate(step)
 	var out []Point
-	for t := end.Add(-TrendWindow); !t.After(end); t = t.Add(TrendStep) {
+	for t := end.Add(-TrendWindow); !t.After(end); t = t.Add(step) {
 		out = append(out, Point{T: stamp(t)})
 	}
 	return out

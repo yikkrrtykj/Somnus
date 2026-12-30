@@ -27,11 +27,18 @@ func (a *App) newCollection() (*collect.Engine, *sched.Scheduler, error) {
 		return nil, nil, err
 	}
 	a.epochs = snmp.NewEpochTracker(4 * collect.MaxTargetsPerWorkspace)
-	e := collect.NewEngine(collect.Deps{Scheduler: s, Intake: intake.New(a.Inventory, intake.DefaultPolicy(), nil), Inventory: a.Inventory,
+	dial := snmp.Dialer(snmp.DialOwn)
+	if a.SNMPReader != nil {
+		dial = a.SNMPReader.Dial
+	}
+	e := collect.NewEngine(collect.Deps{Scheduler: s, Dial: dial, Intake: intake.New(a.Inventory, intake.DefaultPolicy(), nil), Inventory: a.Inventory,
 		Active: collect.StoreChecker(a.Store.Reader()), Limits: snmp.DefaultLimits(), MaxFDBRows: snmp.DefaultMaxFDBRows, MaxNeighbors: 2000, MaxARPRows: 16384,
 		FDB:    snmp.NewFDBCache(snmp.DefaultFDBLimits(), 15*time.Minute),
 		ARP:    snmp.NewARPCache(snmp.DefaultARPLimits(), 15*time.Minute),
 		Epochs: a.epochs})
+	if a.SNMPReader != nil {
+		a.SNMPReader.soon = e.ReadSoon // the jobs have the names of the classes
+	}
 	if a.Infra != nil {
 		e.SetWANSink(a.Infra)
 	}
@@ -46,7 +53,7 @@ func (a *App) newCollection() (*collect.Engine, *sched.Scheduler, error) {
 		})
 	}
 	a.Finder = discover.New(a.Store, a.Logger)
-	a.Finder.QuickProbe = discover.SNMPQuickProbe
+	a.Finder.Probe, a.Finder.QuickProbe = discover.SNMPProbe(dial), discover.SNMPQuickProbe(dial)
 	a.Finder.OnChange = a.applyFoundSwitches
 	return e, s, nil
 }
@@ -78,7 +85,11 @@ func (a *App) applyCollectionFile(ctx context.Context) {
 	plan, revs, errs := a.composeCollection(base, managed)
 	now := time.Now()
 	a.configureDiscovery(ctx, plan)
-	if err := a.Collection.Apply(ctx, a.withFoundTargets(plan)); err != nil {
+	whole := a.withFoundTargets(plan)
+	if a.SNMPReader != nil {
+		a.SNMPReader.followDevices(whole)
+	}
+	if err := a.Collection.Apply(ctx, whole); err != nil {
 		a.Logger.Warn("collection plan not applied", "error", err.Error())
 		for ws := range revs {
 			errs[ws] = "collection_plan_rejected"

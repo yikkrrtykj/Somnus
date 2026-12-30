@@ -16,9 +16,9 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
-// The timeline of a period, and the fault and day reports. Reading is open
-// like the alert page; addresses, and who wrote what, are for who is signed
-// in. Writing down what was done and saving are configuration writes
+// The timeline of a period, and the fault and day reports. The timeline is open
+// like the alert page. A report says why something failed and what was done, so
+// it takes a session, whatever its role. Writing down what was done and saving are configuration writes
 // (Admin / Operator) and audited.
 
 // IncidentsView makes timelines and reports.
@@ -48,6 +48,9 @@ func incidentRoutes(s *Server) []Route {
 	read := func(path string, h func(IncidentsView, http.ResponseWriter, *http.Request, *requestContext) error) Route {
 		return Route{Method: "GET", Path: ws + path, Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Costly: true, Handler: withService(s.incidentsView, h)}
 	}
+	member := func(path string, h func(IncidentsView, http.ResponseWriter, *http.Request, *requestContext) error) Route {
+		return Route{Method: "GET", Path: ws + path, Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: withService(s.incidentsView, h)}
+	}
 	write := func(method, path string, h func(IncidentsView, http.ResponseWriter, *http.Request, *requestContext) error) Route {
 		return Route{Method: method, Path: ws + path, Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Handler: withService(s.incidentsView, h)}
 	}
@@ -55,12 +58,12 @@ func incidentRoutes(s *Server) []Route {
 		read("/timeline", s.timeline),
 		read("/seat-replay", s.seatReplay),
 		{Method: "GET", Path: ws + "/timeline/package", Scope: ScopeWorkspace, Action: auth.ActionIdentityValuesRead, Handler: withService(s.incidentsView, s.timelinePackage)},
-		read("/faults/{id}/report", s.faultReport),
+		member("/faults/{id}/report", s.faultReport),
 		write("PUT", "/faults/{id}/note", s.writeFaultNote),
-		read("/day-reports/{day}", s.dayReport),
-		read("/reports", s.savedReports),
-		read("/reports/{id}", s.savedReport),
-		read("/reports/{id}/word", s.wordReport),
+		member("/day-reports/{day}", s.dayReport),
+		member("/reports", s.savedReports),
+		member("/reports/{id}", s.savedReport),
+		member("/reports/{id}/word", s.wordReport),
 		write("POST", "/reports", s.saveReport),
 	}
 }
@@ -147,8 +150,8 @@ func (s *Server) sendReportView(w http.ResponseWriter, rc *requestContext, v Rep
 	return sendIdentity(s, w, rc, v, err)
 }
 
-// visible is the report as the caller may read it: who wrote it is no business
-// of a visitor.
+// visible is the report as the caller may read it: who wrote it, and from
+// where, is not for an account that only reads.
 func visible(rc *requestContext, v ReportView) (ReportView, error) {
 	var err error
 	if !rc.principal.Can(auth.ActionIdentityValuesRead, rc.ws) {

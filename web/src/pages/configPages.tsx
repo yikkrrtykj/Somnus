@@ -14,7 +14,7 @@ import { LAYOUTS, teamName } from "@/live/layouts";
 import { domainView, useLive, useNow } from "@/live/live";
 import { mergeTeamNames, parseTeamNames } from "@/live/teamNames";
 import { TimeProvider } from "@/proto/time";
-import { TournamentScreen } from "@/proto/views/Bigscreen";
+import { StagePreview as ScreenPreview } from "@/proto/views/Bigscreen";
 import { NEW_UNITS, cores, followCore, linesWithoutBandwidth, secretSet, setFirewall, setStage, setTunnelRows, setVLANs, stageOf, tunnelRows, withPlayers } from "./configModel";
 import { WAN_KEYWORDS, communityState, follow, foundLines, hideFound, isAddress, lineRows, listedSwitches, moreFirewalls, serverRows, setFirewallVIP, setLineRows, setLineSearch, setMoreFirewalls, setServerRows, setSwitches, span, splitAddresses, switchEntries, type SwitchRole } from "./devices";
 import { CATEGORIES, categoriesOn } from "./feishu";
@@ -250,9 +250,9 @@ function StagePreview() {
     <details className="border-t border-bg-3 py-4" onToggle={(e) => setOpen(e.currentTarget.open)} data-testid="cfg-preview">
       <summary className="w-fit cursor-pointer text-sm text-slate-300">{t("config.preview")}</summary>
       {open && layout ? (
-        <div className="mt-3 max-w-5xl sm:aspect-[16/9] sm:overflow-hidden">
+        <div className="mt-3">
           <TimeProvider locked>
-            <TournamentScreen preview={{ layoutId: layout.id, groups: rows, teamNames: (isObj(names) ? names : {}) as Record<string, string>, teamSize: size }} />
+            <ScreenPreview stage={{ layoutId: layout.id, groups: rows, teamNames: (isObj(names) ? names : {}) as Record<string, string>, teamSize: size }} />
           </TimeProvider>
         </div>
       ) : null}

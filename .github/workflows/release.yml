@@ -49,6 +49,12 @@ jobs:
             fi
             found="$(gh api "repos/$GH_REPO/actions/runs/$id/artifacts?per_page=100" --jq ".artifacts[] | select(.name == \"monitor-v2-rc-$sha\" and .expired == false) | .name")"
             if [ -n "$found" ]; then
+              # Pull requests run for three minutes only.
+              ran="$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" --jq '.jobs[] | select(.name == "V2 Standalone ten-minute run") | .conclusion')"
+              if [ "$ran" != success ]; then
+                echo "::error::run $id has no ten-minute run that passed"
+                exit 1
+              fi
               printf 'SOURCE_RUN=%s\nSOURCE_SHA=%s\n' "$id" "$sha" | tee -a "$GITHUB_ENV"
               exit 0
             fi
