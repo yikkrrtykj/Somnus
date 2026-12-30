@@ -363,7 +363,8 @@ if [ "$SOAK" != 0 ]; then
     systemctl restart "${UNITS[@]}"
     wait_ready
     ACC_READER=somnus drv reader
-    drv device-reads
+    # Before 2.3.2 it read for Prometheus only.
+    [[ "$(curl -fsS http://127.0.0.1:19117/metrics)" != *somnus_snmp_device_reads_total* ]] || drv device-reads
     drv exporter
     drv verify
   fi
