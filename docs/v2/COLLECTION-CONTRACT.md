@@ -49,7 +49,7 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
   - horizon 的取值：原始 rate 为 rate 窗口；原始瞬时选择器（gauge 或原始计数器）为 lookback；Recording Rule 为 lookback 加规则窗口，无论规则在何时求值都成立；
   - 一个模板含多条表达式时，模板 horizon 取各表达式 horizon 的最大值（B1-R01）：归属起点、其他持有者拒绝、绑定读取范围与缓存键对同一模板的所有序列一致，混合 rate 与原始选择器的模板按较长的 lookback 判定；
   - Prometheus 2.x 的窗口左闭（[t − W, t]），3.x 左开；持有窗口为 [valid_from, valid_to)，重叠判定对两种语义都保守，两版本最多在同一持有者内部多返回一个边界时刻；
-  - lookback 取 `prometheus_lookback_delta`（默认 5 分钟），并随每个请求以 `lookback_delta` 参数发给 Prometheus（B0-R09）：Prometheus 实际使用的 lookback 就是归属规则假定的值，与其 `--query.lookback-delta` 配置无关，不依赖手工同步。已在 Prometheus 3.5.0 上验证该参数生效；
+  - lookback 取 `prometheus_lookback_delta`（默认 5 分钟），并随每个请求以 `lookback_delta` 参数发给 Prometheus（B0-R09）：Prometheus 实际使用的 lookback 就是归属规则假定的值，与其 `--query.lookback-delta` 配置无关，不依赖手工同步。已在 Prometheus 3.x 上验证该参数生效；
   - 已结束的窗口为左闭右开，结束时刻属于下一持有者；
   - 查询范围按步长向内对齐，从不扩大；查询时间按毫秒精度传给 Prometheus，返回的点再按同一区间复核；
   - 这条规则对任何查询范围都生效，不只是包含绑定起点的范围；
@@ -77,7 +77,7 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 - 质量：`ok`（有点且新鲜）、`stale`、`unknown`、`historical`、`no_data`（查询成功但无样本，即 Unknown，从不补 0）、`error`（超时、不可用、被拒绝、过大、歧义）。`latest_point_at` 只表示最后一个点的求值时刻。真实 0 原样返回，NaN 与无穷丢弃并计数。只缓存完整结果，且只在绑定复查通过后缓存。
 - 合并与缓存（B0-R03）：按安全合同，缓存与 Singleflight 以（主体，授权版本，Workspace）隔离，另含合同版本、模板所需权限类别、模板、对象、对齐后的时间范围与步长、绑定指纹、lookback 与新鲜度上限。合并只发生在同一主体、同一授权版本的重复查询之间（如同一页面的多个组件、周期刷新），跨主体不共享结果；Prometheus 负载由全局并发与 Flight 预算约束。每次返回前（缓存、本次查询或合并查询）都核对原会话，见[安全合同](SECURITY-CONTRACT.md)。
 - Recording Rules：`deploy/v2/prometheus/monitor-v2.rules.yml`，命名 `monitor_v2:<对象>_<量>:<运算><窗口>`，保留输入的身份标签；名称须在允许名单内并由测试核对。
-- Prometheus 地址必须是回环地址（配置校验）。验证使用隔离的 Prometheus 3.5.0（CI 下载时校验 SHA-256）、合成 TSDB 夹具 `fixtures/v2/b0-prometheus/`（`tools/v2/gen_prom_fixture.py` 生成）与 promtool 回填规则：`tools/v2/prometheus_isolated.sh`。
+- Prometheus 地址必须是回环地址（配置校验）。验证使用安装包所带版本的隔离 Prometheus（`deploy/v2/components.env`，CI 下载时校验 SHA-256）、合成 TSDB 夹具 `fixtures/v2/b0-prometheus/`（`tools/v2/gen_prom_fixture.py` 生成）与 promtool 回填规则：`tools/v2/prometheus_isolated.sh`。
 
 ## 观测接入（B0-6）
 

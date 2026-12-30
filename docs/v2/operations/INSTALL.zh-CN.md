@@ -9,7 +9,7 @@
 安装包面向空白主机，不依赖 Docker，已内置全部固定版本、经 SHA-256 校验的组件：
 
 - `monitor`、`v2soak`（CGO_ENABLED=0 静态二进制，已内嵌前端）
-- Prometheus `2.53.1`（含 `promtool`，监听回环并启用 `--web.enable-lifecycle` 与 `--web.enable-admin-api`）
+- Prometheus `3.17.0`（含 `promtool`，监听回环并启用 `--web.enable-lifecycle` 与 `--web.enable-admin-api`）
 - `somnus-probe`（Ping、TCP 和网页检测，本仓库 `probe/` 编译，服务只有 `CAP_NET_RAW` 一项权限）
 - SNMP Exporter `0.26.0`（加载随包附带的 `snmp/upstream.yml`、`snmp/modules.yml` 与 `snmp/auth.yml`）
 - `somnus-snmp`（自己的 SNMP 采集程序，本仓库 `probe/snmp` 编译，服务没有任何特权）；和 SNMP Exporter 一起安装，由哪个采集在系统健康页选，见第 12 节
@@ -184,7 +184,13 @@ sudo ./deploy/upgrade.sh
 3. 升级不改网页监听地址。要一起改：`sudo ./deploy/upgrade.sh --listen 0.0.0.0:8088`。升级失败或回滚时恢复成原来的地址。
 4. 从 2.2.8 及以前升级时，`monitor-v2-blackbox` 服务停用并移除，由 `monitor-v2-probe` 接替，地址和历史曲线不变；回滚到这些版本时换回 Blackbox。
 5. 从 2.2.9 及以前升级时，增加 `monitor-v2-snmp` 服务（somnus-snmp），采集仍由 SNMP Exporter 做，切换由管理员在页面上决定；回滚到这些版本时自动回到 SNMP Exporter，不用先切回。
-6. 新版本运行正常后清理旧文件：`/opt/monitor-v2/releases` 只留当前版和上一版，升级前备份留最近 3 份，`/opt/somnus-packages` 里旧安装包删除；手动做的备份和其他文件不动。退回更早的版本需重新下载对应安装包。
+6. 从 2.3.1 及以前升级时，Prometheus 从 2.53 换成 3.17，曲线数据改放 `/var/lib/monitor-v2/prometheus-v3`，升级前的曲线一并带过去：
+   - 原来的 `/var/lib/monitor-v2/prometheus` 原样保留，回滚后接着用，所以回滚后有升级前的曲线，没有升级后的那一段。Prometheus 官方不支持 2.53 读取 3.x 写过的数据。
+   - 已写完的数据块两边共用（硬链接），只复制最近几小时，停服时间增加几秒。数据目录单独挂载、不支持硬链接时整份复制，10 GB 约需一两分钟。
+   - 停服前检查剩余空间，要够再放一份现有曲线数据，不够就停在升级前，服务照常运行。停服后复制失败时自动启动旧版本。
+   - 回滚后再次升级，两边的数据块合在一起；上次新版本停止前最近约 3 小时没写成数据块的部分不带过去。
+   - 下一次升级成功后，旧目录随旧版本一起删除。磁盘紧张、确定不再回滚时可以提前清空：`sudo find /var/lib/monitor-v2/prometheus -mindepth 1 -delete`（只清空，不要删目录本身）。
+7. 新版本运行正常后清理旧文件：`/opt/monitor-v2/releases` 只留当前版和上一版，升级前备份留最近 3 份，`/opt/somnus-packages` 里旧安装包删除；手动做的备份和其他文件不动。退回更早的版本需重新下载对应安装包。
 
 分级回滚：
 

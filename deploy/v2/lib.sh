@@ -584,7 +584,7 @@ probe_unit() {
 # write_units REL MODE installs the service units of a release. Going from
 # 2.2.8 to 2.2.9 Blackbox leaves for somnus-probe, going back it returns.
 write_units() {
-  local rel_dir mode unit_dir name src probe
+  local rel_dir mode unit_dir name src probe history
   rel_dir="$1"
   mode="$2"
   unit_dir="$(p "$UNIT_DIR")"
@@ -609,6 +609,14 @@ write_units() {
   if ! has_somnus_snmp "$rel_dir" && [ -f "${unit_dir}/monitor-v2-snmp.service" ]; then
     systemctl_do disable --now monitor-v2-snmp.service || true
     rm -f -- "${unit_dir:?}/monitor-v2-snmp.service"
+  fi
+  # The unit may write there and does not start without it.
+  history="$(release_history_dir "$rel_dir")"
+  if [ -n "$history" ] && [ ! -d "$(p "$DATA_DIR")/${history}" ]; then
+    mkdir -p -- "$(p "$DATA_DIR")/${history}"
+    if [ "$MANAGE_USER" = "1" ] && [ "$(id -u)" -eq 0 ] && id -u "$SERVICE_USER" >/dev/null 2>&1; then
+      chown "${SERVICE_USER}:${SERVICE_USER}" "$(p "$DATA_DIR")/${history}"
+    fi
   fi
   for name in "$probe" monitor-v2-prometheus.service monitor-v2-snmp-exporter.service monitor-v2-snmp.service; do
     [ "$name" != "monitor-v2-snmp.service" ] || has_somnus_snmp "$rel_dir" || continue
@@ -654,6 +662,64 @@ start_services() {
     start_stack || return 1
   fi
   systemctl_do start "$UNIT_NAME"
+}
+
+# release_history_dir REL names the folder below DATA_DIR in which the
+# Prometheus of a release keeps the history. 2.3.2 brought Prometheus 3 and a
+# folder of its own (prometheus-v3): Prometheus 2.53 is not made to read what
+# version 3 wrote, so the folder of the older releases (prometheus) is left as
+# it was. Going back to one of them, by whichever script, finds it there.
+release_history_dir() {
+  local unit
+  unit="$(pkg_has_asset "$1" "systemd/monitor-v2-prometheus.service" || true)"
+  [ -n "$unit" ] || return 0
+  sed -n 's|^ExecStart=.*--storage\.tsdb\.path=@DATA@/\([^[:space:]]*\).*|\1|p' "$unit" | head -n1
+}
+
+# check_history_space FROM: carrying the history over takes hardly any room at
+# first, but the files the two folders share become separate ones over the
+# weeks. There has to be room for that before anything is stopped.
+check_history_space() {
+  local dir need free
+  dir="$(p "$DATA_DIR")/$1"
+  [ -d "$dir" ] || return 0
+  need=$(($(du -sk -- "${dir}/" | cut -f1) / 1024 + 1024))
+  free=$(($(df -Pk -- "$(p "$DATA_DIR")" | awk 'NR == 2 { print $4 }') / 1024))
+  if [ "$free" -lt "$need" ]; then
+    log "历史曲线要留一份给退回用，需要 ${need} MB 空间，现在只剩 ${free} MB。先腾出空间再升级。"
+    die "not enough disk space to keep the history for a rollback: ${need} MB needed, ${free} MB free; service left running"
+  fi
+}
+
+# carry_history FROM TO gives the folder TO the history of FROM, which stays as
+# it is. Prometheus never changes a finished block, so blocks are linked, not
+# copied; the last hours (WAL and head) are copied. An earlier TO is replaced;
+# blocks only it has (from before a rollback) are kept. Prometheus is stopped.
+carry_history() {
+  local from to tmp item name
+  from="$(p "$DATA_DIR")/$1"
+  to="$(p "$DATA_DIR")/$2"
+  tmp="${to}.tmp"
+  rm -rf -- "$tmp" || return 1
+  mkdir -- "$tmp" || return 1
+  chown --reference="$from" -- "$tmp" && chmod --reference="$from" -- "$tmp" || return 1
+  for item in "$from"/* "$to"/*; do
+    name="$(basename "$item")"
+    if [ -f "${item}/meta.json" ]; then
+      [ ! -e "${tmp}/${name}" ] || continue
+      cp -al -- "$item" "${tmp}/${name}" 2>/dev/null && continue
+      # Another file system, or one without links.
+      rm -rf -- "${tmp:?}/${name}"
+    elif [ "$(dirname "$item")" != "$from" ] || [ ! -e "$item" ]; then
+      continue
+    else
+      case "$name" in lock | queries.active | *.tmp*) continue ;; esac
+    fi
+    cp -a -- "$item" "${tmp}/${name}" || return 1
+  done
+  sync -f "$tmp" || return 1
+  rm -rf -- "$to" && mv -T -- "$tmp" "$to" || return 1
+  record "history carried over from $1 to $2; $1 stays as it is for a rollback"
 }
 
 switch_link() {
