@@ -385,8 +385,20 @@ if [ "$SOAK" != 0 ]; then
 fi
 
 # ---------------------------------------------------------------- upgrade / rollback
+player_samples() { # how many samples of the players the charts have
+  curl -fsS "http://127.0.0.1:19090/api/v1/query" --data-urlencode 'query=count_over_time(probe_success{job="player-ping",workspace_id="acc"}[60m])' |
+    node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).data.result;console.log(r.reduce((a,x)=>a+Number(x.value[1]),0))})'
+}
+history_dir() { sed -n 's|^ReadWritePaths=.*/||p' /etc/systemd/system/monitor-v2-prometheus.service; }
+history_kept() { # history_kept: after a rollback the history is at least that of the upgrade
+  local now
+  now="$(player_samples)"
+  [ "$now" -ge "$floor" ] || rec rollback.tsdb_preserved 0 "$(jstr "before=${before} after-upgrade=${after} after-rollback=${now}")"
+  rec rollback.tsdb_preserved 1 "$(jstr "player samples before=${before} after-upgrade=${after} after-rollback=${now}, folder $(history_dir)")"
+}
 if [ -n "$NEXT_TGZ" ]; then
-  before="$(curl -fsS "http://127.0.0.1:19090/api/v1/query" --data-urlencode 'query=count_over_time(probe_success{job="player-ping",workspace_id="acc"}[30m])' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).data.result;console.log(r.reduce((a,x)=>a+Number(x.value[1]),0))})')"
+  old_dir="$(history_dir)"
+  before="$(player_samples)"
   NX="${WORK}/next"
   mkdir -p "$NX"
   tar -xzf "$NEXT_TGZ" -C "$NX"
@@ -403,9 +415,16 @@ if [ -n "$NEXT_TGZ" ]; then
   rec upgrade.real_systemd 1 "$(jstr "${VERSION} -> ${NVERSION}")"
   dense_pings upgrade.dense_pings
   wait_ready
-  after="$(curl -fsS "http://127.0.0.1:19090/api/v1/query" --data-urlencode 'query=count_over_time(probe_success{job="player-ping",workspace_id="acc"}[30m])' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).data.result;console.log(r.reduce((a,x)=>a+Number(x.value[1]),0))})')"
+  after="$(player_samples)"
   [ "$after" -ge "$before" ] || rec upgrade.tsdb_preserved 0 "$(jstr "before=${before} after=${after}")"
   rec upgrade.tsdb_preserved 1 "$(jstr "player samples before=${before} after=${after}")"
+  # Another folder: the way back shows the history up to the upgrade.
+  floor="$after"
+  if [ "$(history_dir)" != "$old_dir" ]; then
+    floor="$before"
+    [ -d "${DATA}/${old_dir}/wal" ] || rec upgrade.old_history_stays 0 "$(jstr "$old_dir")"
+    rec upgrade.old_history_stays 1 "$(jstr "${old_dir} beside $(history_dir)")"
+  fi
   drv verify
   drv kept
   # somnus-snmp reads from here on, compared or not: what the rollback makes
@@ -428,6 +447,7 @@ if [ -n "$NEXT_TGZ" ]; then
     grep -q "rollback-done level=data" "${WORK}/rollback-data.log" || rec rollback.data_done 0 "$(jstr "$(tail -3 "${WORK}/rollback-data.log")")"
     [ "$("${BIN}/monitor" version)" = "$VERSION" ] || rec rollback.data_version 0 "$(jstr "$("${BIN}/monitor" version)")"
     wait_ready
+    history_kept
     ACC_READER="$after_rollback" drv reader
     drv kept
     rec rollback.data_real_systemd 1 "$(jstr "${NVERSION} -> ${VERSION}, backup=$(basename "$backup")")"
@@ -438,9 +458,7 @@ if [ -n "$NEXT_TGZ" ]; then
   [ "$("${BIN}/monitor" version)" = "$VERSION" ] || rec rollback.version 0 "$(jstr "$("${BIN}/monitor" version)")"
   rec rollback.program_real_systemd 1 "$(jstr "${NVERSION} -> ${VERSION}")"
   wait_ready
-  final="$(curl -fsS "http://127.0.0.1:19090/api/v1/query" --data-urlencode 'query=count_over_time(probe_success{job="player-ping",workspace_id="acc"}[30m])' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).data.result;console.log(r.reduce((a,x)=>a+Number(x.value[1]),0))})')"
-  [ "$final" -ge "$after" ] || rec rollback.tsdb_preserved 0 "$(jstr "after=${after} final=${final}")"
-  rec rollback.tsdb_preserved 1 "$(jstr "player samples after-upgrade=${after} after-rollback=${final}")"
+  history_kept
   ACC_READER="$after_rollback" drv reader
   drv verify
   drv kept

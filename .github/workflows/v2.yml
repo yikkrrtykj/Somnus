@@ -100,20 +100,13 @@ jobs:
           grep -qx -- '--- PASS: TestRealSchema17ProgramUpgradeAndRollback ([0-9.]*s)' "$RUNNER_TEMP/schema17.log"
 
   prometheus:
-    name: V2 isolated Prometheus ${{ matrix.version }}
+    # The version the package brings (deploy/v2/components.env) and no other:
+    # the older releases carry their own Prometheus and are not tested here.
+    name: V2 isolated Prometheus
     needs: scope
     if: needs.scope.outputs.v2_prometheus == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - version: 3.5.0
-            sha256: e811827af26d822afb09a4f28314f61b618b12cff5369835a67f674d8b46f39a
-          # The version V2 installs (deploy/v2/components.env).
-          - version: 2.53.1
-            sha256: 2234aa0f66d9f9b854144f6faaaed72a316df7a680d9dad7cb48e49a6fa5332c
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -123,18 +116,15 @@ jobs:
           go-version: '1.26.12'
           cache-dependency-path: go.sum
       - name: Download pinned Prometheus (checksum verified)
-        env:
-          PROM_VERSION: ${{ matrix.version }}
-          PROM_SHA256: ${{ matrix.sha256 }}
         run: |
           set -euo pipefail
+          source deploy/v2/components.env
+          echo "PROM_VERSION=$PROMETHEUS_VERSION" >>"$GITHUB_ENV"
           cd "$RUNNER_TEMP"
-          curl -fsSL -o prom.tgz "https://github.com/prometheus/prometheus/releases/download/v${PROM_VERSION}/prometheus-${PROM_VERSION}.linux-amd64.tar.gz"
-          echo "${PROM_SHA256}  prom.tgz" | sha256sum -c -
+          curl -fsSL --retry 3 -o prom.tgz "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}/prometheus-${PROMETHEUS_VERSION}.linux-amd64.tar.gz"
+          echo "${PROMETHEUS_SHA256_AMD64}  prom.tgz" | sha256sum -c -
           tar xzf prom.tgz
       - name: Query base against a real loopback Prometheus with fixture data
-        env:
-          PROM_VERSION: ${{ matrix.version }}
         run: |
           set -euo pipefail
           go test -mod=readonly -c -o "$RUNNER_TEMP/prom.test" ./internal/ingest/prom
@@ -143,8 +133,6 @@ jobs:
           grep -qx -- '--- PASS: TestRealPrometheusMixedTemplate ([0-9.]*s)' "$RUNNER_TEMP/prom.log"
           grep -q 'B1-R01 isolation violations: 0' "$RUNNER_TEMP/prom.log"
       - name: B2 infrastructure refresher against a real loopback Prometheus
-        env:
-          PROM_VERSION: ${{ matrix.version }}
         run: |
           set -euo pipefail
           go test -mod=readonly -c -o "$RUNNER_TEMP/infra.test" ./internal/infra
@@ -152,8 +140,6 @@ jobs:
           grep -qx -- '--- PASS: TestRealPrometheusInfra ([0-9.]*s)' "$RUNNER_TEMP/infra.log"
           grep -q 'B2 real Prometheus isolation violations: 0' "$RUNNER_TEMP/infra.log"
       - name: B3 Ping runtime and history against a real loopback Prometheus
-        env:
-          PROM_VERSION: ${{ matrix.version }}
         run: |
           set -euo pipefail
           MONITOR_V2_PROM_RELEASE="$RUNNER_TEMP/prometheus-${PROM_VERSION}.linux-amd64" \
@@ -173,8 +159,6 @@ jobs:
           grep -qx -- '--- PASS: TestRealPrometheusDR06MixedCadence ([0-9.]*s)' "$RUNNER_TEMP/ping-dr06.log"
           grep -q 'D-R06 real Prometheus cadence violations: 0' "$RUNNER_TEMP/ping-dr06.log"
       - name: E-R01 Standalone Prometheus config and recording rules check
-        env:
-          PROM_VERSION: ${{ matrix.version }}
         run: |
           set -euo pipefail
           "$RUNNER_TEMP/prometheus-${PROM_VERSION}.linux-amd64/promtool" check rules deploy/v2/prometheus/monitor-v2.rules.yml

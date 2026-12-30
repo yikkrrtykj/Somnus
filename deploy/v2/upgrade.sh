@@ -92,7 +92,8 @@ apply_standalone_etc() {
 # clean_old OLD NEW removes what earlier upgrades left behind: a release and
 # its download take about 500 MB each. Kept are the release in use and the
 # one before it, their configuration, and the last KEEP_BACKUPS backups made
-# by upgrades. Backups somebody else made are never touched.
+# by upgrades. Backups somebody else made are never touched. A folder of the
+# history that neither of the two releases reads goes as well.
 KEEP_BACKUPS=3
 clean_old() {
   local old new dir ver base real list
@@ -107,6 +108,14 @@ clean_old() {
       rm -rf -- "$dir"
       rm -rf -- "$(state_dir)/etc-${ver}"
       record "removed old release ${ver}"
+    fi
+  done
+  for ver in prometheus prometheus-v3; do
+    dir="$(p "$DATA_DIR")/${ver}"
+    if [ -d "$dir" ] && [ ! -L "$dir" ] && [ -n "$(release_history_dir "${base}/${new}")" ] &&
+      [ "$ver" != "$(release_history_dir "${base}/${old}")" ] && [ "$ver" != "$(release_history_dir "${base}/${new}")" ]; then
+      rm -rf -- "$dir"
+      record "removed old history ${ver}"
     fi
   done
   # The backups are named in the log of the upgrades that made them.
@@ -164,7 +173,7 @@ restore_old() {
 
 main() {
   local etc cfg cur_link old_rel old_ver mode new_ver new_rel old_schema new_schema new_max old_max
-  local backup_json backup_dir stage want_listen bin blocked
+  local backup_json backup_dir stage want_listen bin blocked old_history new_history
 
   parse_common "$@"
   if [ "${#REST[@]}" -gt 0 ]; then
@@ -235,6 +244,17 @@ main() {
   registry_set "$old_ver" "$old_max"
   registry_set "$new_ver" "$new_max"
 
+  old_history="" new_history=""
+  if [ "$mode" = "standalone" ]; then
+    old_history="$(release_history_dir "$old_rel")"
+    new_history="$(release_history_dir "$PKG")"
+    if [ "$old_history" = "$new_history" ] || [ ! -d "$(p "$DATA_DIR")/${old_history:-none}" ]; then
+      old_history=""
+    else
+      check_history_space "$old_history"
+    fi
+  fi
+
   backup_json="$(monitor_cmd backup-create -config "$cfg")" || die "pre-stop online backup-create failed; service left running"
   backup_dir="$(json_str_from_text "$backup_json" "path" || true)"
   [ -n "$backup_dir" ] || die "backup-create did not return backup path: ${backup_json}"
@@ -251,6 +271,17 @@ main() {
   journal_begin upgrade "old=${old_ver}" "new=${new_ver}" "backup=${backup_dir}" "old_schema=${old_schema}" "mode=${mode}"
   stop_services "$mode"
   journal_phase stopped
+  if [ -n "$old_history" ]; then
+    if ! carry_history "$old_history" "$new_history"; then
+      rm -rf -- "$(p "$DATA_DIR")/${new_history:?}.tmp"
+      if start_services "$mode" && wait_ready 90; then
+        journal_end
+        die "cannot carry over the history (disk full?); nothing changed, ${old_ver} runs again"
+      fi
+      die "cannot carry over the history, and ${old_ver} did not start again; run rollback.sh --level program --to ${old_ver}"
+    fi
+    journal_phase history_carried
+  fi
   switch_link "releases/${old_ver}" "$(p "$PREFIX")/previous"
   switch_link "releases/$(basename "$new_rel")" "$cur_link"
   journal_phase switched

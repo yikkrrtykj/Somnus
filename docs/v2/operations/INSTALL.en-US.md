@@ -9,7 +9,7 @@ This manual covers the offline packages of Somnus (`somnus-<version>-linux-<amd6
 The package is made for a blank host and needs no Docker. It brings pinned, SHA-256-verified components:
 
 - `monitor` and `v2soak` (`CGO_ENABLED=0` static Go binaries with embedded web UI)
-- Prometheus `2.53.1` (plus `promtool`, bound to loopback with `--web.enable-lifecycle` and `--web.enable-admin-api`)
+- Prometheus `3.17.0` (plus `promtool`, bound to loopback with `--web.enable-lifecycle` and `--web.enable-admin-api`)
 - `somnus-probe` (pings, TCP and web checks; built from `probe/` in this repository, its service has the one privilege `CAP_NET_RAW`)
 - SNMP Exporter `0.26.0` (loads bundled `snmp/upstream.yml`, `snmp/modules.yml`, and `snmp/auth.yml`)
 - `somnus-snmp` (Somnus' own SNMP reader; built from `probe/snmp` in this repository, its service has no privileges). Installed beside SNMP Exporter; System Health chooses which one reads, see section 12
@@ -175,7 +175,13 @@ sudo ./deploy/upgrade.sh
 3. The console address is not changed. To change it in the same step: `sudo ./deploy/upgrade.sh --listen 0.0.0.0:8088`. A failed upgrade or a rollback returns to the old address.
 4. From 2.2.8 or earlier, `monitor-v2-blackbox` is stopped and removed and `monitor-v2-probe` takes its place, at the same address and with the same history; a rollback to those releases brings Blackbox back.
 5. From 2.2.9 or earlier, the service `monitor-v2-snmp` (somnus-snmp) is added. SNMP Exporter goes on reading until an administrator switches; a rollback to those releases returns to SNMP Exporter by itself.
-6. Once the new version works, old files go: `/opt/monitor-v2/releases` keeps the running and the previous version, the backups made by upgrades keep the last 3, and old packages in `/opt/somnus-packages` are removed. Backups made by hand and anything else stay. To go back further, download that version again.
+6. From 2.3.1 or earlier, Prometheus goes from 2.53 to 3.17 and its data to `/var/lib/monitor-v2/prometheus-v3`, with the history up to the upgrade:
+   - `/var/lib/monitor-v2/prometheus` stays exactly as it was and is used again after a rollback, so the curves then end at the upgrade and go on from the rollback. Prometheus does not support 2.53 reading what 3.x wrote.
+   - Finished blocks are shared (hard links) and only the last hours are copied, which adds seconds to the downtime. Where the data directory is mounted by itself or has no hard links everything is copied: usually a few minutes for 10 GB, as fast as the disk is.
+   - The free space is checked before anything stops: there has to be room for the existing history once more. If the copy fails afterwards, the old version is started again.
+   - After a rollback and a second upgrade the blocks of both are used; what the new version had not yet written to a block (the last 3 hours or so) is not.
+   - The next successful upgrade removes the old folder with the old version. To free it earlier, once no rollback is wanted: `sudo find /var/lib/monitor-v2/prometheus -mindepth 1 -delete` (empty it, keep the folder itself).
+7. Once the new version works, old files go: `/opt/monitor-v2/releases` keeps the running and the previous version, the backups made by upgrades keep the last 3, and old packages in `/opt/somnus-packages` are removed. Backups made by hand and anything else stay. To go back further, download that version again.
 
 Tiered rollback:
 
