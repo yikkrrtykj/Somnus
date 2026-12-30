@@ -853,6 +853,7 @@ jobs:
         env:
           SOAK: ${{ github.event_name == 'pull_request' && '180s' || '600s' }}
           WARMUP: ${{ github.event_name == 'pull_request' && '3m' || '5m' }}
+          SHORT: ${{ github.event_name == 'pull_request' && '--short' || '' }}
         run: |
           set -euo pipefail
           v="$(tr -d '[:space:]' <deploy/v2/VERSION)"
@@ -861,7 +862,7 @@ jobs:
             --package "$RUNNER_TEMP/rel1/somnus-$v-linux-amd64.tar.gz" \
             --snmpsim "$RUNNER_TEMP/snmpsim/bin/snmpsim-command-responder" \
             --work "$RUNNER_TEMP/acceptance" \
-            --cut-network --no-browser --no-restarts --soak "$SOAK" --soak-warmup "$WARMUP"
+            --cut-network --no-browser --no-restarts --soak "$SOAK" --soak-warmup "$WARMUP" $SHORT
           grep -F '"check":"acceptance.complete","ok":true' "$RUNNER_TEMP/acceptance/report.jsonl"
           if grep -F '"ok":false' "$RUNNER_TEMP/acceptance/report.jsonl"; then exit 1; fi
       - name: Make the acceptance evidence readable (written as root)
