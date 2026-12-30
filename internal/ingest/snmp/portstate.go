@@ -26,7 +26,8 @@ func PortOperStates(ctx context.Context, s *Session) (map[string]int, error) {
 		return nil, ErrPortStateIncomplete
 	}
 	out := make(map[string]int, len(t.rows))
-	for idx, row := range t.rows {
+	for _, idx := range sortedIndexes(t.rows) { // of two of a name always the same one
+		row := t.rows[idx]
 		if _, ok := singleIndex(idx); !ok {
 			continue
 		}

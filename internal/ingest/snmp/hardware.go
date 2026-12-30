@@ -115,11 +115,9 @@ type partMeta struct {
 
 func (c Collector) hardware(ctx context.Context, s *Session, r *Report) {
 	m := &c.Memo.hardware
-	if !m.seen {
-		m.seen = true
-		return
-	}
-	if held(m.at, r.SystemAt, hardwareEvery) {
+	seen := m.seen
+	m.seen = true
+	if !c.HardwareNow && (!seen || held(m.at, r.SystemAt, hardwareEvery)) {
 		return
 	}
 	defer s.gentle()()

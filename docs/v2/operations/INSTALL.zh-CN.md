@@ -267,6 +267,10 @@ MONITOR_SOAK_PASS='...' /opt/monitor-v2/current/bin/v2soak \
 
 2.3.0 起安装包带两个 SNMP 采集程序：SNMP Exporter 和自己的 somnus-snmp。升级后仍由 SNMP Exporter 采集，两个程序都在运行，没在用的那个不向设备发请求。
 
+2.3.2 起 somnus-snmp 读全部内容：端口流量、CPU、内存、运行时间，以及接口、序列号、光模块、LLDP/CDP 邻居、MAC 表、ARP 表、温度、风扇、电源、PoE。没切换时后一部分由 Somnus 自己读。对比、切换、切回都是全部内容一起。
+
+2.3.0 或 2.3.1 已切换过的，升级后端口流量等仍由 somnus-snmp 读，其余先由 Somnus 读；页面有“切换到 somnus-snmp”和“切换到 SNMP Exporter”两个按钮，再对比一次后切换。
+
 位置：登录后「系统健康 → SNMP 采集程序」，只有管理员能看到。
 
 1. **开始对比**：两个程序同时读所有设备，页面显示已对比设备数、数值数和不一致数。一般 5 到 10 分钟出结果，期间监控照常。
@@ -288,6 +292,8 @@ MONITOR_SOAK_PASS='...' /opt/monitor-v2/current/bin/v2soak \
 | Catalyst 1000 | 25 | 36 | 11 |
 | 山石防火墙（单机） | 319 | 388 | 69 |
 
+表中不含 Somnus 自己读的内容；这部分两种读法请求数相同，对比期间约为平时两倍。
+
 对比 24 小时后自动停止，也可以随时停止；切换后自动停止。
 
-somnus-snmp 异常退出 1 秒内自动恢复；停止期间流量等 SNMP 指标没有新数据，不算设备掉线。范围、数据格式和对比办法见 [probe/snmp/README.md](../../../probe/snmp/README.md)。
+somnus-snmp 异常退出 1 秒内自动恢复；停止期间流量等 SNMP 指标没有新数据，邻居、MAC 和 ARP 停留在上一次读数，不算设备掉线。范围、数据格式和对比办法见 [probe/snmp/README.md](../../../probe/snmp/README.md)。

@@ -24,7 +24,7 @@ import (
 //     which shows its forwarding tables by VLAN has none without one.
 //   - The temperatures, fans, supplies and PoE ports a switch has; what they
 //     report is read every hardwareEvery.
-//   - Whether the model was asked for by itself (LateModel).
+//   - Whether the model was asked for by itself (lateModel).
 //   - How many rows each table had, so the last request of a walk asks for
 //     no more than that and the columns of a table share their requests.
 //   - The names and types of the interfaces and of the LLDP ports, and which
@@ -34,6 +34,9 @@ import (
 type Memo struct {
 	mu sync.Mutex
 	remembered
+	// name is what somnus-snmp keeps its own memory of the agent under; from
+	// this one it then needs only what this program does itself (modelAsked).
+	name string
 }
 
 type remembered struct {

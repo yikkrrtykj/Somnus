@@ -39,6 +39,26 @@ func loadFixture(t testing.TB, name string) map[string]snmptest.Value {
 	return table
 }
 
+func TestMain(m *testing.M) {
+	code := m.Run()
+	snmptest.StopSomnus()
+	os.Exit(code)
+}
+
+// dialer has somnus-snmp read the devices when snmptest.SomnusEnv names it:
+// the engine is tested with either program.
+func dialer(t testing.TB) snmp.Dialer {
+	t.Helper()
+	at, err := snmptest.Somnus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at == "" {
+		return snmp.DialOwn
+	}
+	return snmp.NewSomnus(at).Dial
+}
+
 type rig struct {
 	store  *storage.Store
 	inv    *inventory.Repository
@@ -76,7 +96,7 @@ func newEngine(t *testing.T, store *storage.Store, requestTimeout ...time.Durati
 	}
 	fdb := snmp.NewFDBCache(snmp.DefaultFDBLimits(), 15*time.Minute)
 	e := NewEngine(Deps{Scheduler: s, Intake: intake.New(inv, intake.DefaultPolicy(), nil), Inventory: inv,
-		Active: StoreChecker(store.Reader()), Limits: lim, MaxFDBRows: 10000, MaxNeighbors: 1000, FDB: fdb,
+		Active: StoreChecker(store.Reader()), Limits: lim, Dial: dialer(t), MaxFDBRows: 10000, MaxNeighbors: 1000, FDB: fdb,
 		Epochs: snmp.NewEpochTracker(1000)})
 	return e, s, fdb
 }
@@ -230,7 +250,7 @@ func TestLinkOutlivesOneMissedRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	read := snmp.Collector{MaxNeighbors: 100}.Collect(ctx, s, core.Capabilities)
+	read := s.Collect(ctx, snmp.Collector{MaxNeighbors: 100}, core.Capabilities)
 	r.engine.mu.Lock()
 	device := r.engine.submitted["ws-a|"+core.Address.String()].device
 	r.engine.mu.Unlock()

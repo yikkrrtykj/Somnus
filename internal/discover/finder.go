@@ -42,20 +42,24 @@ const (
 type ProbeFunc func(ctx context.Context, a netip.Addr, cred snmp.Credentials) (Identity, error)
 
 // SNMPProbe is the real probe: one request, repeated once when lost.
-func SNMPProbe(ctx context.Context, a netip.Addr, cred snmp.Credentials) (Identity, error) {
-	lim := snmp.DefaultLimits()
-	lim.RequestTimeout, lim.Retries = time.Second, 1
-	id, err := snmp.ReadIdentity(ctx, netip.AddrPortFrom(a, 161), cred, lim)
-	return Identity{Descr: id.SysDescr, ObjectID: id.SysObjectID, Name: id.SysName, Services: id.SysServices}, err
-}
+func SNMPProbe(dial snmp.Dialer) ProbeFunc { return probeWith(dial, 1) }
 
 // SNMPQuickProbe is a single request. One that is lost is asked again in
 // the next round.
-func SNMPQuickProbe(ctx context.Context, a netip.Addr, cred snmp.Credentials) (Identity, error) {
+func SNMPQuickProbe(dial snmp.Dialer) ProbeFunc { return probeWith(dial, 0) }
+
+func probeWith(dial snmp.Dialer, retries int) ProbeFunc {
 	lim := snmp.DefaultLimits()
-	lim.RequestTimeout, lim.Retries = time.Second, 0
-	id, err := snmp.ReadIdentity(ctx, netip.AddrPortFrom(a, 161), cred, lim)
-	return Identity{Descr: id.SysDescr, ObjectID: id.SysObjectID, Name: id.SysName, Services: id.SysServices}, err
+	lim.RequestTimeout, lim.Retries = time.Second, retries
+	return func(ctx context.Context, a netip.Addr, cred snmp.Credentials) (Identity, error) {
+		d, err := dial(ctx, netip.AddrPortFrom(a, 161), cred, lim)
+		if err != nil {
+			return Identity{}, err
+		}
+		defer func() { _ = d.Close() }()
+		id, err := d.Identity(ctx)
+		return Identity{Descr: id.SysDescr, ObjectID: id.SysObjectID, Name: id.SysName, Services: id.SysServices}, err
+	}
 }
 
 // Found is one switch in a range.
@@ -127,7 +131,7 @@ type Finder struct {
 
 // New builds a finder.
 func New(st *storage.Store, log *slog.Logger) *Finder {
-	return &Finder{Store: st, Logger: log, Probe: SNMPProbe, Now: time.Now, ws: map[string]*wsState{}, rows: map[string]map[netip.Addr]Found{}, wake: make(chan struct{}, 1)}
+	return &Finder{Store: st, Logger: log, Probe: SNMPProbe(snmp.DialOwn), Now: time.Now, ws: map[string]*wsState{}, rows: map[string]map[netip.Addr]Found{}, wake: make(chan struct{}, 1)}
 }
 
 // Configure sets the ranges of every Workspace and the addresses that are

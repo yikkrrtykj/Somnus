@@ -336,8 +336,10 @@ without_probe() {
 
 # ---------------------------------------------------------------- soak
 if [ "$SOAK" != 0 ]; then
-  drv steady
+  # A comparison has the devices read again at once, and what that adds is
+  # published anew: started before everything has to be steady.
   [ "$COMPARED" = 1 ] || ! has_somnus_snmp || drv compare
+  drv steady
   MAINPID="$(systemctl show -p MainPID --value monitor-v2)"
   # Known down in this topology (named, never a blanket allowance): the
   # firewall unit 127.0.0.2 has no agent, and the gateway's SNMP jobs (uptime,
@@ -375,6 +377,8 @@ if [ "$SOAK" != 0 ]; then
     systemctl restart "${UNITS[@]}"
     wait_ready
     ACC_READER=somnus drv reader
+    # Before 2.3.2 it read for Prometheus only.
+    [[ "$(curl -fsS http://127.0.0.1:19117/metrics)" != *somnus_snmp_device_reads_total* ]] || drv device-reads
     drv exporter
     drv verify
   fi

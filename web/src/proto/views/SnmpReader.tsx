@@ -10,8 +10,8 @@ import type { State } from "@/live/state";
 import { fmtStampDateTime } from "../format";
 import { Panel, StatePill } from "../ui";
 
-// Which program reads the switches and firewalls for Prometheus: the SNMP
-// Exporter or somnus-snmp. The one not in use is asked beside the other and
+// Which program reads the switches and firewalls: the SNMP Exporter, with
+// Somnus itself for all but the ports, or somnus-snmp for everything. The one not in use is asked beside the other and
 // compared; when they agree a click changes over, and another one back.
 
 const PATH = "/api/v2/system/snmp-reader";
@@ -21,8 +21,8 @@ type DeviceState = "waiting" | "same" | "differs" | "unread" | "alone" | "silent
 interface Difference {
   metric: string;
   port?: string;
-  stored: number[];
-  read: number | null;
+  stored: (number | string | boolean)[];
+  read: number | string | boolean | null;
 }
 interface Device {
   name: string;
@@ -47,10 +47,12 @@ interface Report {
 }
 export interface ReaderStatus {
   reader: Reader;
+  /** somnus-snmp reads the ports only: it was changed over before 2.3.2. */
+  partly?: boolean;
   since?: string;
   programs: Record<string, boolean>;
   agreed: boolean;
-  stale?: { reason: "changed" | "old" | "unknown"; devices?: { name: string; address: string }[] };
+  stale?: { reason: "changed" | "old" | "unknown" | "more"; devices?: { name: string; address: string }[] };
   reading: { known: boolean; total: number; ok: number; failing: { name: string; address: string }[] };
   comparison?: Report;
   compared?: Reader;
@@ -86,13 +88,13 @@ export function SnmpReader() {
   const lang = i18n.language;
   const time = (x: string) => fmtStampDateTime(x, lang);
   const n = (x: number) => x.toLocaleString(lang);
-  const next = other(s.reader);
+  const next = s.partly ? "somnus" : other(s.reader);
   const busy = compare.isPending || use.isPending;
   const c = s.comparison;
-  const change = async () => {
-    const force = next === "somnus" && !s.agreed;
-    const text = next === "exporter" ? t("proto.reader.askBack") : s.stale ? t("proto.reader.askStale") : force ? t("proto.reader.askForce") : t("proto.reader.askUse");
-    if (await ask({ text, yes: t("proto.reader.use", { name: NAME[next] }) })) use.mutate({ reader: next, force });
+  const change = async (to: Reader) => {
+    const force = to === "somnus" && !s.agreed;
+    const text = to === "exporter" ? t("proto.reader.askBack") : s.stale ? t("proto.reader.askStale") : force ? t("proto.reader.askForce") : t("proto.reader.askUse");
+    if (await ask({ text, yes: t("proto.reader.use", { name: NAME[to] }) })) use.mutate({ reader: to, force });
   };
   // How many devices are in the way, and why.
   const bad = (["differs", "unread"] as const)
@@ -103,12 +105,18 @@ export function SnmpReader() {
   // It agreed, and has to be made again before it lets the other one take over.
   const names = s.stale?.devices ?? [];
   const stale = s.stale && !c?.running ? t(`proto.reader.stale.${s.stale.reason}`, { n: names.length, names: names.slice(0, 5).map((d) => d.name).join(t("proto.reader.comma")) + (names.length > 5 ? "…" : "") }) : "";
-  const verdict = !c ? "" : c.verdict === "differs" ? bad : c.verdict === "waiting" ? t(c.running ? "proto.reader.verdict.waiting" : "proto.reader.verdict.unfinished", { pct: c.progress }) : c.verdict === "same" ? stale || t(s.agreed && s.reader === "exporter" ? "proto.reader.verdict.ready" : "proto.reader.verdict.same") : t("proto.reader.verdict.none");
+  const verdict = !c ? "" : c.verdict === "differs" ? bad : c.verdict === "waiting" ? t(c.running ? "proto.reader.verdict.waiting" : "proto.reader.verdict.unfinished", { pct: c.progress }) : c.verdict === "same" ? stale || t(s.agreed && next === "somnus" ? "proto.reader.verdict.ready" : "proto.reader.verdict.same") : t("proto.reader.verdict.none");
   const rows = c ? (all ? c.devices : c.devices.filter((d) => d.state !== "same" && d.state !== "waiting").slice(0, 20)) : [];
-  const metric = (m: string) => {
-    const k = `proto.reader.metric.${m}`;
-    return i18n.exists(k) ? t(k as "proto.reader.metric.sysName") : m;
+  const word = (k: string, or: string) => (i18n.exists(k) ? t(k as "proto.reader.metric.sysName") : or);
+  // What Somnus itself reads has the part of the device before a dot.
+  const what = (x: Difference) => {
+    const [part = "", column] = x.metric.split(".");
+    if (column) return [word(`proto.reader.part.${part}`, part), part === "sections" ? word(`proto.reader.part.${x.port}`, x.port ?? "") : x.port, part === "sections" ? "" : word(`proto.reader.column.${column}`, column)].filter(Boolean).join(" ");
+    const name = word(`proto.reader.metric.${x.metric}`, x.metric);
+    return x.port ? t("proto.reader.ofPort", { port: x.port, metric: name }) : name;
   };
+  const program = (r: Reader, x: Difference) => (r === "exporter" && x.metric.includes(".") ? "Somnus" : NAME[r]);
+  const told = (v: number | string | boolean) => (v === "" ? t("proto.reader.empty") : String(v));
 
   return (
     <Panel
@@ -119,9 +127,14 @@ export function SnmpReader() {
           <Button size="sm" variant="outline" disabled={busy} onClick={() => compare.mutate(!c?.running)} data-testid="reader-compare">
             {c?.running ? t("proto.reader.stop") : t("proto.reader.start")}
           </Button>
-          <Button size="sm" variant={s.agreed && next === "somnus" ? "default" : "outline"} disabled={busy} onClick={() => void change()} data-testid="reader-use">
+          <Button size="sm" variant={s.agreed && next === "somnus" ? "default" : "outline"} disabled={busy} onClick={() => void change(next)} data-testid="reader-use">
             {t("proto.reader.use", { name: NAME[next] })}
           </Button>
+          {s.partly ? (
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void change("exporter")} data-testid="reader-back">
+              {t("proto.reader.use", { name: NAME.exporter })}
+            </Button>
+          ) : null}
         </>
       }
     >
@@ -129,6 +142,7 @@ export function SnmpReader() {
         <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
           <span className="text-slate-400">
             {t("proto.reader.now")} <strong className="font-semibold text-slate-100" data-testid="reader-now">{NAME[s.reader]}</strong>
+            {s.reader === "exporter" || s.partly ? <span className="ml-1.5" data-testid="reader-rest">{t("proto.reader.rest")}</span> : null}
             {s.since ? <span className="ml-1.5">{t("proto.reader.since", { time: time(s.since) })}</span> : null}
           </span>
           {s.reading.known ? (
@@ -184,11 +198,11 @@ export function SnmpReader() {
                           {d.differences?.map((x) => (
                             <div key={`${x.metric} ${x.port ?? ""}`}>
                               {t("proto.reader.difference", {
-                                what: x.port ? t("proto.reader.ofPort", { port: x.port, metric: metric(x.metric) }) : metric(x.metric),
-                                a: NAME[s.reader],
-                                stored: x.stored.length ? [...new Set(x.stored)].join(" → ") : t("proto.reader.nothing"),
-                                b: NAME[s.compared ?? next],
-                                read: x.read ?? t("proto.reader.nothing"),
+                                what: what(x),
+                                a: program(s.partly ? "exporter" : s.reader, x),
+                                stored: x.stored.length ? [...new Set(x.stored)].map(told).join(" → ") : t("proto.reader.nothing"),
+                                b: program(s.compared ?? next, x),
+                                read: x.read == null ? t("proto.reader.nothing") : told(x.read),
                               })}
                             </div>
                           ))}

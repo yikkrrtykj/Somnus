@@ -184,7 +184,7 @@ fn server() -> Server {
         "",
         b"global public\nws%2Fdefault a%20b%2B%25\n",
     );
-    assert_eq!(s.handle(&r).0, 200);
+    assert_eq!(s.handle(&r, None).0, 200);
     s
 }
 
@@ -203,7 +203,7 @@ fn scrape(s: &Server, to: &str, module: &str) -> (u16, String) {
     let q = format!("auth=ws%2Fdefault&module={module}&target={to}");
     let mut r = ask("GET", "/snmp", &q, b"");
     r.patience = Some(6.5);
-    s.handle(&r)
+    s.handle(&r, None)
 }
 
 #[test]
@@ -338,7 +338,7 @@ fn questions_it_cannot_answer() {
         ("/config", "", 404),
     ] {
         assert_eq!(
-            s.handle(&ask("GET", path, query, b"")).0,
+            s.handle(&ask("GET", path, query, b""), None).0,
             want,
             "{path} {query}"
         );
@@ -351,7 +351,7 @@ fn questions_it_cannot_answer() {
         b"\xff x\n",
     ] {
         assert_eq!(
-            s.handle(&ask("POST", "/v1/auths", "", bad)).0,
+            s.handle(&ask("POST", "/v1/auths", "", bad), None).0,
             400,
             "{bad:?}"
         );
@@ -370,7 +370,7 @@ fn it_waits_to_be_told_the_communities() {
         std::thread::spawn(move || scrape(&s, &at, "switch_port").0)
     };
     std::thread::sleep(Duration::from_millis(200));
-    s.handle(&ask("POST", "/v1/auths", "", b"ws%2Fdefault x\n"));
+    s.handle(&ask("POST", "/v1/auths", "", b"ws%2Fdefault x\n"), None);
     assert_eq!(asked.join().unwrap(), 200);
     // Nobody tells: it says so before Prometheus gives up.
     let mut r = ask(
@@ -380,7 +380,7 @@ fn it_waits_to_be_told_the_communities() {
         b"",
     );
     r.patience = Some(0.7);
-    assert_eq!(Server::default().handle(&r).0, 503);
+    assert_eq!(Server::default().handle(&r, None).0, 503);
 }
 
 #[test]

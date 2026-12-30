@@ -25,5 +25,5 @@ func (e *Engine) PortErrors(ctx context.Context, ws, address string, ports []int
 		return nil, err
 	}
 	defer s.Close()
-	return snmp.ReadPortErrors(ctx, s, ports)
+	return s.PortErrors(ctx, ports)
 }

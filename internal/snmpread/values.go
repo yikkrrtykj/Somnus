@@ -226,9 +226,10 @@ type Difference struct {
 	// the whole device).
 	Port string `json:"port,omitempty"`
 	// Stored is what the program in use read before and after, Read what the
-	// other one read between; nil where there is no value.
-	Stored []float64 `json:"stored"`
-	Read   *float64  `json:"read"`
+	// other one read between: numbers, or what Somnus itself reads as text;
+	// nil where there is no value.
+	Stored []any `json:"stored"`
+	Read   any   `json:"read"`
 }
 
 // compare holds a read against the stored one before it and, unless nil, the
@@ -267,14 +268,14 @@ func compare(module string, read Values, at time.Time, before scrape, after *scr
 		if have && fits(how, v, b, a, at.Sub(before.at)) {
 			continue
 		}
-		d := Difference{Metric: nameOf(key), Port: rowOf(key), Stored: []float64{}}
+		d := Difference{Metric: nameOf(key), Port: rowOf(key), Stored: []any{}}
 		for _, x := range []*float64{b, a} {
 			if x != nil {
 				d.Stored = append(d.Stored, *x)
 			}
 		}
 		if have {
-			d.Read = &v
+			d.Read = v
 		}
 		wrong[key] = d
 	}

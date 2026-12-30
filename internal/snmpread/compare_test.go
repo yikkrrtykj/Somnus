@@ -128,7 +128,7 @@ func TestComparison(t *testing.T) {
 	for n := 1; n <= 6; n++ {
 		targets = append(targets, target(n, "ports"), target(n, "uptime"))
 	}
-	c := start(context.Background(), v, strings.TrimPrefix(srv.URL, "http://"), targets, unit)
+	c := start(context.Background(), v, strings.TrimPrefix(srv.URL, "http://"), nil, targets, unit)
 	defer c.Stop()
 	if r := c.Report(); r.Verdict != Waiting || r.Progress != 0 || !r.Running || len(r.Devices) != 6 {
 		t.Fatalf("%+v", r)
@@ -210,13 +210,13 @@ func (broken) QueryRawSamples(context.Context, string, time.Time) ([]prom.RawSer
 
 // Without Prometheus there is nothing to compare with, and no result.
 func TestNothingStored(t *testing.T) {
-	c := start(context.Background(), broken{}, "127.0.0.1:1", []Target{{Job: "ports", Module: "switch_port", Address: "192.0.2.1", Label: "target_ip", Every: 30 * time.Second}}, unit)
+	c := start(context.Background(), broken{}, "127.0.0.1:1", nil, []Target{{Job: "ports", Module: "switch_port", Address: "192.0.2.1", Label: "target_ip", Every: 30 * time.Second}}, unit)
 	time.Sleep(50 * unit)
 	if r := c.Report(); r.Verdict != Waiting || r.Reads+r.Missed != 0 {
 		t.Fatalf("%+v", r)
 	}
 	c.Stop()
-	if r := start(context.Background(), broken{}, "127.0.0.1:1", nil, unit).Report(); r.Verdict != None {
+	if r := start(context.Background(), broken{}, "127.0.0.1:1", nil, nil, unit).Report(); r.Verdict != None {
 		t.Fatalf("no devices: %+v", r)
 	}
 }

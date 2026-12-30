@@ -1,5 +1,5 @@
 [Unit]
-Description=Somnus SNMP reader: ports, CPU, memory and uptime of switches and firewalls (loopback)
+Description=Somnus SNMP reader of switches and firewalls (loopback)
 Documentation=file://@PREFIX@/current/docs/
 After=network-online.target
 Wants=network-online.target
