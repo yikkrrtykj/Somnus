@@ -172,7 +172,7 @@ validate_standalone_stack() {
 }
 
 main() {
-  local mode ver etc data cfg prom_cfg rules_cfg snmp_mod snmp_auth scrape_env max_schema db_schema
+  local mode ver etc data cfg prom_cfg rules_cfg snmp_mod snmp_auth max_schema db_schema
   local want_listen restart_main installed history
 
   parse_common "$@"
