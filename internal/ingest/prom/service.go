@@ -14,6 +14,7 @@ import (
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/legacy"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
@@ -430,6 +431,13 @@ func (s *Service) execute(ctx context.Context, t Template, req Request, b Bindin
 		for i, e := range t.Expressions {
 			queried++
 			raw, err := s.client.QueryRange(ctx, promQL(t, e, s.labels, seg), first, last, req.Step)
+			if old, ok := legacy.Recorded[e.Metric]; ok && err == nil {
+				before := e
+				before.Format = strings.Replace(e.Format, e.Metric, old, 1)
+				var was []RawSeries
+				was, err = s.client.QueryRange(ctx, promQL(t, before, s.labels, seg), first, last, req.Step)
+				raw = continued(was, raw)
+			}
 			if err == nil && len(raw) > 1 {
 				if one, ok := JoinPoints(raw, e.Format, t.exprHorizon(e, s.opts.LookbackDelta), req.Step); ok {
 					raw = []RawSeries{one}

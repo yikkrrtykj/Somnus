@@ -19,6 +19,7 @@ import (
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/legacy"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
@@ -975,7 +976,7 @@ func TestSourceWindowAttribution(t *testing.T) {
 			t.Fatalf("%s from +%dm: %+v %v", c.tpl, c.start, r, err)
 		}
 	}
-	if e.fake.queryCount()-before != 1+2+2 { // only the three allowed queries
+	if e.fake.queryCount()-before != 1+2+4 { // only the three allowed queries, the recorded one under both names
 		t.Fatalf("refused queries reached Prometheus: %d range requests", e.fake.queryCount()-before)
 	}
 	// Freshness probe with a longer lookback reaches B although the points
@@ -1269,6 +1270,43 @@ func TestRecordedFreshnessChecksTheRuleSourceWindow(t *testing.T) {
 	for _, s := range run([]Interval{other}) {
 		if s.Freshness != "unknown" {
 			t.Fatalf("other holder inside the rule source window: freshness %s", s.Freshness)
+		}
+	}
+}
+
+// The curves of the recording rules go on over an upgrade from 2.3.1, whose
+// rules wrote under another name.
+func TestRecordedHistoryOfAnOlderRelease(t *testing.T) {
+	e := newTestEnv(t, testLimits())
+	upgrade := T0.Add(60 * time.Minute)
+	e.device(t, "ws-new", "a", "192.0.2.95", T0.Add(-time.Hour), nil)
+	e.port(t, "ws-new", "a", "pa", 5, T0.Add(-time.Hour), nil)
+	port := func(metric string) map[string]string {
+		return map[string]string{"__name__": metric, "instance": "192.0.2.95", "ifIndex": "5"}
+	}
+	one := func(time.Time) string { return "1" }
+	for _, m := range []string{"ifHCInOctets", "ifHCOutOctets"} {
+		e.fake.add(port(m), T0, e.now, time.Minute, one)
+	}
+	for now, was := range legacy.Recorded {
+		e.fake.add(port(was), T0, upgrade, time.Minute, one)
+		e.fake.add(port(now), upgrade, e.now, time.Minute, func(time.Time) string { return "2" })
+	}
+	v := e.user(t, "viewer-a", auth.RoleViewer, "ws-new")
+	for _, c := range []struct{ from, to, was, now int }{{30, 90, 30, 31}, {40, 50, 11, 0}, {60, 64, 0, 5}, {70, 90, 0, 21}} {
+		r, err := e.svc.Query(ctx, v, "ws-new", Request{Template: "interface_traffic_recorded", DeviceID: "a", PortID: "pa",
+			Start: T0.Add(time.Duration(c.from) * time.Minute), End: T0.Add(time.Duration(c.to) * time.Minute), Step: time.Minute})
+		if err != nil || len(r.Errors) != 0 {
+			t.Fatalf("%v: %v %+v", c, err, r)
+		}
+		for _, s := range r.Series {
+			got := map[float64]int{}
+			for _, p := range s.Points {
+				got[p.V]++
+			}
+			if got[1] != c.was || got[2] != c.now {
+				t.Errorf("%v %s: %v", c, s.Name, got)
+			}
 		}
 	}
 }

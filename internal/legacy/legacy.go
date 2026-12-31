@@ -33,6 +33,13 @@ const SecretPurpose = "monitor-v2 config secret"
 // Migration 32 drops them; one that has rows stays as it is.
 var Tables = []string{"v1_incidents", "import_runs"}
 
+// Recorded are the metrics that the recording rules of a release up to 2.3.1
+// wrote, by the name of today: the history of before the upgrade.
+var Recorded = map[string]string{
+	"somnus:interface_in_bits:rate5m":  "monitor_v2:interface_in_bits:rate5m",
+	"somnus:interface_out_bits:rate5m": "monitor_v2:interface_out_bits:rate5m",
+}
+
 // credentials are the names the pages gave the SNMP credentials of a
 // configuration, and what they are called now.
 var credentials = map[string]string{"v1-snmp": "snmp", "v1-snmp-firewall": "snmp-firewall"}

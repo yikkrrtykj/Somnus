@@ -92,6 +92,8 @@ const operatorSettings = `# monitor-v2 stays in a remark
 After=monitor-v2-prometheus.service
 [Service]
 Environment=MONITOR_V1_SNMP_COMMUNITY=word
+ExecStart=
+ExecStart=/opt/monitor-v2/current/bin/monitor serve -config /etc/monitor-v2/config.json
 BindReadOnlyPaths=/etc/monitor-v2/extra:/opt/monitor-v2-notes
 `
 
@@ -183,7 +185,8 @@ func TestTheNamesOf231AreRenamedAndBack(t *testing.T) {
 		}
 	}
 	settings := read(t, filepath.Join(s.root, "etc/systemd/system/somnus.service.d/local.conf"))
-	if want := strings.NewReplacer("After=monitor-v2", "After=somnus", "MONITOR_V1_SNMP", "SOMNUS_SNMP", "/etc/monitor-v2/", "/etc/somnus/").Replace(operatorSettings); settings != want {
+	if want := strings.NewReplacer("After=monitor-v2", "After=somnus", "MONITOR_V1_SNMP", "SOMNUS_SNMP", "/etc/monitor-v2/", "/etc/somnus/",
+		"/opt/monitor-v2/current/bin/monitor", "/opt/somnus/current/bin/somnus").Replace(operatorSettings); settings != want {
 		t.Errorf("settings of the operator:\n%s", settings)
 	}
 	for _, want := range []string{"/etc/cron.d/monitor", "systemctl status somnus", "/opt/somnus/current/deploy/rollback.sh"} {

@@ -1,6 +1,8 @@
 package prom
 
 import (
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -118,6 +120,33 @@ func joinSamples(raw []RawSeries, group []int) (RawSeries, bool) {
 		}
 	}
 	return s, true
+}
+
+// continued puts the points that a metric has under its older name before
+// those under the name of today; where both have one, that of today counts.
+func continued(was, now []RawSeries) []RawSeries {
+	have := map[float64]bool{}
+	for _, s := range now {
+		for _, x := range s.Samples {
+			have[x.T] = true
+		}
+	}
+	var out []RawSeries
+	for _, s := range was {
+		s.Samples = slices.DeleteFunc(slices.Clone(s.Samples), func(x Sample) bool { return have[x.T] })
+		if len(s.Samples) == 0 {
+			continue
+		}
+		s.Labels = maps.Clone(s.Labels)
+		delete(s.Labels, "__name__")
+		out = append(out, s)
+	}
+	for _, s := range now {
+		s.Labels = maps.Clone(s.Labels)
+		delete(s.Labels, "__name__")
+		out = append(out, s)
+	}
+	return out
 }
 
 // JoinPoints is JoinRenames for the points of a range query of expr. Around a

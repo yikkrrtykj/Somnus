@@ -115,20 +115,21 @@ check_move() {
   done
 }
 
-# renamed_text FROM TO <in >out: paths, services, account and the one
-# environment variable, as a configuration or a drop-in names them.
+# renamed_text FROM TO <in >out: paths, services, account, main program and the
+# one environment variable, as a configuration or a drop-in names them.
 renamed_text() {
-  local from to env_from env_to paths
+  local from to env_from env_to paths main_from main_to
   from="$1"
   to="$2"
-  env_from="$OLD_COMMUNITY_ENV" env_to="$NEW_COMMUNITY_ENV"
-  [ "$from" = "$OLD" ] || { env_from="$NEW_COMMUNITY_ENV" env_to="$OLD_COMMUNITY_ENV"; }
+  env_from="$OLD_COMMUNITY_ENV" env_to="$NEW_COMMUNITY_ENV" main_from=monitor main_to=somnus
+  [ "$from" = "$OLD" ] || { env_from="$NEW_COMMUNITY_ENV" env_to="$OLD_COMMUNITY_ENV" main_from=somnus main_to=monitor; }
   paths=""
   [ -n "$PREFIX_SET" ] || paths="${paths}|/opt"
   [ -n "$ETC_SET" ] || paths="${paths}|/etc"
   [ -n "$DATA_SET" ] || paths="${paths}|/var/lib"
   sed -E \
     ${paths:+-e "s#(${paths#|})/${from}([^A-Za-z0-9._-]|\$)#\\1/${to}\\2#g"} \
+    -e "s#(/(current|previous|releases/[^/[:space:]]+)/bin)/${main_from}([^A-Za-z0-9._-]|\$)#\\1/${main_to}\\3#g" \
     -e "s#(^|[^A-Za-z0-9._/-])${from}((-[a-z-]+)?\.service)#\\1${to}\\2#g" \
     -e "s#^((User|Group)=)$(layout_account "$from")\$#\\1$(layout_account "$to")#" \
     -e "s#\b${env_from}\b#${env_to}#g"
