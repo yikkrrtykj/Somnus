@@ -29,7 +29,6 @@ import (
 	"github.com/yikkrrtykj/somnus/internal/ingest/prom"
 	"github.com/yikkrrtykj/somnus/internal/inventory"
 	"github.com/yikkrrtykj/somnus/internal/iperf"
-	"github.com/yikkrrtykj/somnus/internal/legacy"
 	"github.com/yikkrrtykj/somnus/internal/live"
 	"github.com/yikkrrtykj/somnus/internal/notify"
 	"github.com/yikkrrtykj/somnus/internal/ping"
@@ -388,25 +387,8 @@ func (s *Server) Handler() http.Handler {
 			writeError(w, requestID(r), apperr.New(apperr.CodeBadRequest, "host not allowed"))
 			return
 		}
-		s.mux.ServeHTTP(w, currentAddress(r))
+		s.mux.ServeHTTP(w, r)
 	})
-}
-
-// currentAddress takes a request to the address the API had up to 2.3.1 to
-// the one it has now: a screen that was open during the upgrade goes on.
-func currentAddress(r *http.Request) *http.Request {
-	rest, ok := strings.CutPrefix(r.URL.Path, legacy.API)
-	if !ok {
-		return r
-	}
-	u := *r.URL
-	u.Path = "/api/" + rest
-	if raw, ok := strings.CutPrefix(u.RawPath, legacy.API); ok {
-		u.RawPath = "/api/" + raw
-	}
-	moved := *r
-	moved.URL = &u
-	return &moved
 }
 
 type requestIDKey struct{}

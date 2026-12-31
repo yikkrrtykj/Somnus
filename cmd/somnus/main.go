@@ -126,6 +126,10 @@ func run(ctx context.Context, command string, args []string, stdin io.Reader, st
 		if st.SchemaTooNew {
 			return apperr.New(apperr.CodeSchemaTooNew, fmt.Sprintf("database schema %d is newer than binary schema %d", st.SchemaVersion, st.BinarySchema))
 		}
+		if st.SchemaTooOld {
+			return apperr.New(apperr.CodeUnavailable, fmt.Sprintf(
+				"database schema %d was made by Somnus 2.3.1 or earlier: upgrade to 2.3.2 first", st.SchemaVersion))
+		}
 		return nil
 	case "backup-verify", "backup-restore":
 		return recoverCommand(ctx, command, cfg, logger, *dir, *target, *verifyMode, stdout, stderr)

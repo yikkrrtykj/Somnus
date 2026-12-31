@@ -599,56 +599,27 @@ func TestCrossVersionUpgradeRollbackPreStopAndLock(t *testing.T) {
 }
 `), 0o640))
 
-	// Seed genuine Schema 17 DB via internal/storage.CreateAtVersion and populate legacy workspace row.
+	// Data that is there before the installation.
 	dbPath := filepath.Join(data, "somnus.db")
-	must(t, storage.CreateAtVersion(context.Background(), dbPath, 17))
+	must(t, storage.CreateAtVersion(context.Background(), dbPath, storage.LatestSchemaVersion()))
 	db, err := sql.Open("sqlite", dbPath)
 	must(t, err)
-	_, err = db.Exec(`INSERT INTO workspaces (id, name, mode, status, config_revision, created_at) VALUES ('legacy-ws', 'Legacy WS', 'live', 'active', 0, '2026-12-01T00:00:00Z')`)
+	_, err = db.Exec(`INSERT INTO workspaces (id, name, mode, status, config_revision, created_at) VALUES ('kept-ws', 'Kept WS', 'live', 'active', 0, '2026-12-01T00:00:00Z')`)
 	must(t, err)
-	_, err = db.Exec(`INSERT OR IGNORE INTO workspace_lifecycle (workspace_id, state, generation, updated_at, updated_by) VALUES ('legacy-ws', 'active', 1, '2026-12-08T00:00:00Z', 'seed')`)
+	_, err = db.Exec(`INSERT OR IGNORE INTO workspace_lifecycle (workspace_id, state, generation, updated_at, updated_by) VALUES ('kept-ws', 'active', 1, '2026-12-08T00:00:00Z', 'seed')`)
 	must(t, err)
 	must(t, db.Close())
 
-	// Pre-migration read-only schema-check must report 17 -> 20 cleanly and create no WAL/SHM.
-	scCmd := exec.Command(filepath.Join(pkg1, "bin", "somnus"), "schema-check", "-config", cfgPath)
-	scOut, err := scCmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("schema-check failed on schema 17 DB: %v\n%s", err, scOut)
-	}
-	var sc struct {
-		Exists         bool `json:"exists"`
-		SchemaVersion  int  `json:"schema_version"`
-		BinarySchema   int  `json:"binary_schema"`
-		Compatible     bool `json:"compatible"`
-		NeedsMigration bool `json:"needs_migration"`
-		SchemaTooNew   bool `json:"schema_too_new"`
-	}
-	must(t, json.Unmarshal(scOut, &sc))
-	if !sc.Exists || sc.SchemaVersion != 17 || sc.BinarySchema != storage.LatestSchemaVersion() || !sc.Compatible || !sc.NeedsMigration || sc.SchemaTooNew {
-		t.Fatalf("unexpected schema-check output for schema 17 DB: %+v", sc)
-	}
-	for _, extra := range []string{dbPath + "-wal", dbPath + "-shm"} {
-		if _, err := os.Stat(extra); !os.IsNotExist(err) {
-			t.Fatalf("read-only schema-check unexpectedly created %s", extra)
-		}
-	}
-
-	// Install pkg1 over seeded Schema 17 DB: migrates cleanly 17 -> 20 keeping legacy-ws.
+	// Installing keeps it.
 	s := stage{t: t, root: root}
 	s.ok(pkg1, "install.sh", "--prom-listen", listenAddr, "--probe-listen", listenAddr, "--snmp-listen", listenAddr, "--somnus-snmp-listen", listenAddr)
 
 	db, err = sql.Open("sqlite", dbPath)
 	must(t, err)
 	var wsName string
-	must(t, db.QueryRow(`SELECT name FROM workspaces WHERE id = 'legacy-ws'`).Scan(&wsName))
-	if wsName != "Legacy WS" {
-		t.Fatalf("legacy-ws missing/corrupted after 17->20 migration: %q", wsName)
-	}
-	var dummy int
-	must(t, db.QueryRow(`SELECT COUNT(*) FROM notification_deliveries WHERE lifecycle_generation >= 0`).Scan(&dummy))
-	if _, err := db.Exec(`SELECT completeness, metrics_included FROM workspace_archives LIMIT 1`); err != nil {
-		t.Fatalf("schema 19 archive columns missing after upgrade migration: %v", err)
+	must(t, db.QueryRow(`SELECT name FROM workspaces WHERE id = 'kept-ws'`).Scan(&wsName))
+	if wsName != "Kept WS" {
+		t.Fatalf("kept-ws missing/corrupted after the installation: %q", wsName)
 	}
 	must(t, db.Close())
 
@@ -740,12 +711,12 @@ func TestCrossVersionUpgradeRollbackPreStopAndLock(t *testing.T) {
 	if len(preList) != 1 {
 		t.Fatalf("expected 1 preserved pre-rollback DB copy, got %v", preList)
 	}
-	// post-upgrade workspace should be reverted; legacy-ws must still exist.
+	// post-upgrade workspace should be reverted; kept-ws must still exist.
 	if out := s.somnus("workspace-create", "-workspace", "post-upgrade", "-name", "PostUpgrade2"); !strings.Contains(out, "post-upgrade") {
 		t.Fatalf("post-upgrade workspace still existed after data rollback: %s", out)
 	}
-	if _, err := s.try("workspace-create", "-workspace", "legacy-ws", "-name", "x"); err == nil {
-		t.Fatal("legacy-ws unexpectedly missing after data rollback")
+	if _, err := s.try("workspace-create", "-workspace", "kept-ws", "-name", "x"); err == nil {
+		t.Fatal("kept-ws unexpectedly missing after data rollback")
 	}
 
 	// Deploy lock contention: while .deploy.lock is held, install/upgrade/rollback/uninstall fail before stopping.
@@ -809,109 +780,5 @@ func TestUnitPrivileges(t *testing.T) {
 				t.Errorf("%s has %s", name, tie)
 			}
 		}
-	}
-}
-
-// TestBlackboxGivesWayToTheProbe goes from a release with Blackbox to one with
-// somnus-probe, fails there once, and goes back: the installed address stays,
-// exactly one of the two services is there, and it is the enabled one.
-// somnus-snmp, which came later still, is there with the new release only.
-func TestBlackboxGivesWayToTheProbe(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds somnus binary")
-	}
-	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	defer srv.Close()
-	at := strings.TrimPrefix(srv.URL, "http://")
-
-	now := makePackage(t, "2.2.90")
-	old := oldRelease(t, "2.2.80", filepath.Join(now, "bin/somnus"))
-	oldUnit := "[Service]\nUser=@USER@\nExecStart=@PREFIX@/current/bin/blackbox_exporter --config.file=@ETC@/blackbox/config.yml --web.listen-address=@BLACKBOX_LISTEN@\n"
-	must(t, os.WriteFile(filepath.Join(old, "deploy/systemd/monitor-v2-blackbox.service"), []byte(oldUnit), 0o644))
-	must(t, os.Remove(filepath.Join(old, "deploy/systemd/monitor-v2-probe.service")))
-	must(t, os.Rename(filepath.Join(old, "bin/somnus-probe"), filepath.Join(old, "bin/blackbox_exporter")))
-	must(t, os.Remove(filepath.Join(old, "deploy/systemd/monitor-v2-snmp.service")))
-	must(t, os.Remove(filepath.Join(old, "bin/somnus-snmp")))
-	tmpl := filepath.Join(old, "deploy/standalone/prometheus.yml.tmpl")
-	must(t, os.WriteFile(tmpl, []byte(strings.ReplaceAll(read(t, tmpl), "@PROBE_LISTEN@", "@BLACKBOX_LISTEN@")), 0o644))
-	// The installer of that release did not know the program that came later.
-	installer := filepath.Join(old, "deploy/install.sh")
-	must(t, os.WriteFile(installer, []byte(strings.ReplaceAll(read(t, installer), "  check_probe \"$PKG\"\n", "")), 0o755))
-	writeSums(t, old)
-
-	s := stage{t: t, root: t.TempDir()}
-	// The program is that of now, for a database both releases open: it takes
-	// the old name of one that is there.
-	must(t, os.MkdirAll(filepath.Join(s.root, "var/lib/monitor-v2"), 0o700))
-	must(t, os.WriteFile(filepath.Join(s.root, "var/lib/monitor-v2/monitor.db"), nil, 0o600))
-	s.ok(old, "install.sh", "--mode", "standalone", "--listen", at, "--prom-listen", at, "--blackbox-listen", at, "--snmp-listen", at)
-	units := filepath.Join(s.root, "etc/systemd/system")
-	bbConfig := filepath.Join(s.root, "etc/monitor-v2/blackbox/config.yml")
-	must(t, os.MkdirAll(filepath.Dir(bbConfig), 0o750))
-	must(t, os.WriteFile(bbConfig, []byte("modules: {}\n"), 0o644))
-
-	mock := t.TempDir()
-	sysLog, fail := filepath.Join(mock, "log"), filepath.Join(mock, "fail")
-	must(t, os.WriteFile(filepath.Join(mock, "systemctl"), []byte("#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >>'"+sysLog+
-		"'\ncase \"$*\" in 'enable --now somnus-probe'*) [ ! -e '"+fail+"' ] ;; esac\n"), 0o755))
-	env := append(os.Environ(), "PATH="+mock+string(os.PathListSeparator)+os.Getenv("PATH"))
-	run := func(pkg, name string, args ...string) (string, error) {
-		must(t, os.WriteFile(sysLog, nil, 0o644))
-		return runScriptEnv(env, filepath.Join(pkg, "deploy", name), append([]string{"--root", s.root, "--no-user"}, args...)...)
-	}
-	expect := func(release, name, here string) {
-		t.Helper()
-		gone := map[string]string{"monitor-v2": "somnus", "somnus": "monitor-v2"}[name]
-		if got, _ := os.Readlink(filepath.Join(s.root, "opt", name, "current")); got != "releases/"+release {
-			t.Fatalf("current is %s, want %s", got, release)
-		}
-		if unit := read(t, filepath.Join(units, name+"-"+here+".service")); !strings.Contains(unit, "="+at+"\n") && !strings.Contains(unit, "--listen "+at+"\n") {
-			t.Fatalf("%s left its address %s:\n%s", here, at, unit)
-		}
-		if left, _ := filepath.Glob(filepath.Join(units, gone+"*")); len(left) > 0 {
-			t.Fatalf("still there: %v", left)
-		}
-		if prom := read(t, filepath.Join(s.root, "etc", name, "prometheus/prometheus.yml")); !strings.Contains(prom, at) || strings.Contains(prom, "@") {
-			t.Fatal("prometheus.yml does not ask at the installed address")
-		}
-		log := read(t, sysLog)
-		on := strings.LastIndex(log, "enable --now "+name+"-"+here+".service")
-		if on < 0 || !strings.Contains(log[on:], "enable --now "+name+".service\n") {
-			t.Fatalf("%s is not enabled:\n%s", name, log)
-		}
-		if own := here == "probe"; own != strings.Contains(log[on:], name+"-snmp.service") {
-			t.Fatalf("somnus-snmp with %s:\n%s", release, log)
-		}
-		if off := strings.LastIndex(log, "disable --now "+gone+".service"); off < 0 || on < off || strings.Contains(log[on:], gone) {
-			t.Fatalf("want %s stopped for good, then %s enabled:\n%s", gone, name, log)
-		}
-	}
-
-	must(t, os.WriteFile(fail, nil, 0o644))
-	if out, err := run(now, "upgrade.sh", "--somnus-snmp-listen", at); err == nil || !strings.Contains(out, "2.2.80 restored") {
-		t.Fatalf("an upgrade whose probe does not start: %v\n%s", err, out)
-	}
-	expect("2.2.80", "monitor-v2", "blackbox")
-	must(t, os.Remove(fail))
-	if out, err := run(now, "upgrade.sh", "--somnus-snmp-listen", at); err != nil {
-		t.Fatalf("upgrade: %v\n%s", err, out)
-	}
-	expect("2.2.90", "somnus", "probe")
-	if out, err := run(now, "rollback.sh", "--level", "program"); err != nil {
-		t.Fatalf("rollback: %v\n%s", err, out)
-	}
-	expect("2.2.80", "monitor-v2", "blackbox")
-	if read(t, bbConfig) != "modules: {}\n" {
-		t.Fatal("the configuration Blackbox reads is gone")
-	}
-	if out, err := run(now, "upgrade.sh", "--somnus-snmp-listen", at); err != nil {
-		t.Fatalf("second upgrade: %v\n%s", err, out)
-	}
-	expect("2.2.90", "somnus", "probe")
-	if out, err := run(now, "uninstall.sh"); err != nil {
-		t.Fatalf("uninstall: %v\n%s", err, out)
-	}
-	if left, _ := filepath.Glob(filepath.Join(units, "somnus*")); len(left) != 0 {
-		t.Fatalf("units left behind: %v", left)
 	}
 }

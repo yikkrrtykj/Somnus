@@ -156,14 +156,6 @@ function readLive(s: Store, signal: AbortSignal): Promise<LiveSnapshot> {
   return api<LiveSnapshot>("GET", `/api/workspaces/${encodeURIComponent(s.ws)}/live${query}`, undefined, signal);
 }
 
-// Going back to a release up to 2.3.1 leaves this page asking addresses that
-// one does not have. The list of events tells: here it is never missing. The
-// page of the release that runs now shows the rest.
-async function reloadForOtherRelease() {
-  const r = await fetch("/api/workspaces").catch(() => undefined);
-  if (r?.status === 404) location.reload();
-}
-
 async function load(s: Store) {
   s.abort?.abort();
   const ac = new AbortController();
@@ -176,7 +168,6 @@ async function load(s: Store) {
   } catch (e) {
     if (s.closed || ac.signal.aborted) return;
     const f = failure(e);
-    if (s.snap && f.error?.status === 404) void reloadForOtherRelease();
     // Keep the last good snapshot through a transient failure (it turns
     // stale by its own valid_until), never blank the page.
     if (!s.snap || f.phase === "denied") {

@@ -13,7 +13,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -25,7 +24,6 @@ import (
 	"github.com/yikkrrtykj/somnus/internal/collect"
 	"github.com/yikkrrtykj/somnus/internal/httpapi"
 	"github.com/yikkrrtykj/somnus/internal/inventory"
-	"github.com/yikkrrtykj/somnus/internal/legacy"
 	"github.com/yikkrrtykj/somnus/internal/snapshot"
 	"github.com/yikkrrtykj/somnus/internal/storage"
 	"github.com/yikkrrtykj/somnus/internal/testutil"
@@ -420,35 +418,6 @@ func (e *env) login(name string) *client {
 
 func data(m map[string]any) map[string]any { return m["data"].(map[string]any) }
 func list(m map[string]any) []any          { return m["data"].([]any) }
-
-// A page opened before the upgrade to 2.3.2 asks at the address of then until
-// it is loaded again.
-func TestTheAddressOfOlderPagesAnswers(t *testing.T) {
-	e := setup(t)
-	get := func(path string) (int, string) {
-		t.Helper()
-		resp, err := http.Get(e.server.URL + path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		body, err := io.ReadAll(resp.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return resp.StatusCode, string(body)
-	}
-	for path, want := range map[string]int{"workspaces": 200, "workspaces/de%6do/projections/bigscreen": 200, "workspaces/a%2Fb/projections/bigscreen": 404, "system/audit": 401, "nothing": 404} {
-		now, body := get("/api/" + path)
-		then, old := get(legacy.API + path)
-		strip := func(s string) string {
-			return regexp.MustCompile(`"(request_id|as_of|checked_at|generated_at)": ?"[^"]*"`).ReplaceAllString(s, "")
-		}
-		if now != want || then != now || strip(old) != strip(body) {
-			t.Errorf("%s: %d %s, at the older address %d %s", path, now, body, then, old)
-		}
-	}
-}
 
 func TestUnauthenticatedAndURLCredentialsAreRejected(t *testing.T) {
 	e := setup(t)

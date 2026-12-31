@@ -50,9 +50,8 @@ main() {
   done
 
   require_root
-  detect_layout
+  refuse_older
   acquire_deploy_lock
-  finish_move
 
   cfg="$(config_path)"
   data="$(p "$DATA_DIR")"
@@ -89,7 +88,7 @@ main() {
   remove_unit_file "$(unit prometheus)"
   remove_unit_file "$(unit snmp-exporter)"
   remove_unit_file "$(unit snmp)"
-  remove_unit_file "$(probe_unit)"
+  remove_unit_file "$(unit probe)"
   systemctl_do daemon-reload || true
 
   if [ "$DRY_RUN" = "1" ]; then

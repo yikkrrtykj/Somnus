@@ -70,39 +70,6 @@ func TestValidationRejectsUnsafeOrInvalidValues(t *testing.T) {
 	}
 }
 
-// The names up to 2.3.1: the new program reads the configuration, the
-// variables and the database of a server the installer has not renamed yet. A
-// name of today goes first.
-func TestNamesUpTo231(t *testing.T) {
-	dir := t.TempDir()
-	path := write(t, `{"data_dir": "/d", "monitor_enabled": true, "monitor_file": "/etc/monitor-v2/monitor.json", "monitor_refresh_interval": "2s",
-		"monitor_custom_target_dir": "/t/custom", "monitor_player_target_dir": "/t/players", "monitor_infra_target_dir": "/t/infra",
-		"prometheus_url": "http://127.0.0.1:19090"}`)
-	env := map[string]string{"MONITOR_DATA_DIR": dir, "MONITOR_LISTEN": "127.0.0.1:1", "SOMNUS_LISTEN": "127.0.0.1:2", "MONITOR_SOMNUS_SNMP": "127.0.0.1:3",
-		"MONITOR_SNMP_EXPORTER": "127.0.0.1:4", "MONITOR_PING_LISTEN": "127.0.0.1:5", "MONITOR_PROBE": "127.0.0.1:6", "MONITOR_PROMETHEUS": "127.0.0.1:7",
-		"MONITOR_SNMP_AUTH_FILE": "/a"}
-	cfg, err := Load(path, func(k string) string { return env[k] })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !cfg.PingEnabled || cfg.PingFile != "/etc/monitor-v2/monitor.json" || cfg.PingRefreshInterval.D() != 2*time.Second || cfg.PingCustomTargetDir != "/t/custom" ||
-		cfg.PingPlayerTargetDir != "/t/players" || cfg.PingInfraTargetDir != "/t/infra" {
-		t.Errorf("fields: %+v", cfg)
-	}
-	if cfg.DataDir != dir || cfg.Listen != "127.0.0.1:2" || cfg.SomnusSNMP != "127.0.0.1:3" || cfg.SNMPExporter != "127.0.0.1:4" || cfg.PingListen != "127.0.0.1:5" ||
-		cfg.Probe != "127.0.0.1:6" || cfg.OwnPrometheus != "127.0.0.1:7" || cfg.SNMPAuthFile != "/a" {
-		t.Errorf("variables: %+v", cfg)
-	}
-	for _, name := range []string{"monitor.db", "somnus.db"} {
-		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if got := cfg.DatabasePath(); got != filepath.Join(dir, name) {
-			t.Errorf("with %s the database is %s", name, got)
-		}
-	}
-}
-
 // The web page is served on the venue LAN by the server's IP; Prometheus stays
 // on loopback.
 func TestListenAddresses(t *testing.T) {

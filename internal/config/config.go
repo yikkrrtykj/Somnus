@@ -19,7 +19,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/somnus/internal/legacy"
 	"github.com/yikkrrtykj/somnus/internal/logging"
 )
 
@@ -324,7 +323,7 @@ func Load(path string, getenv func(string) string) (Config, error) {
 		if len(raw) > MaxFileBytes {
 			return Config{}, errors.New("config file exceeds 1 MiB")
 		}
-		decoder := json.NewDecoder(bytes.NewReader(legacy.Settings(raw)))
+		decoder := json.NewDecoder(bytes.NewReader(raw))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&cfg); err != nil {
 			return Config{}, fmt.Errorf("decode config: %w", err)
@@ -334,28 +333,28 @@ func Load(path string, getenv func(string) string) (Config, error) {
 		}
 	}
 	if getenv != nil {
-		if value := legacy.Getenv(getenv, "SOMNUS_LISTEN"); value != "" {
+		if value := getenv("SOMNUS_LISTEN"); value != "" {
 			cfg.Listen = value
 		}
-		if value := legacy.Getenv(getenv, "SOMNUS_DATA_DIR"); value != "" {
+		if value := getenv("SOMNUS_DATA_DIR"); value != "" {
 			cfg.DataDir = value
 		}
-		if value := legacy.Getenv(getenv, "SOMNUS_SNMP_EXPORTER"); value != "" {
+		if value := getenv("SOMNUS_SNMP_EXPORTER"); value != "" {
 			cfg.SNMPExporter = value
 		}
-		if value := legacy.Getenv(getenv, "SOMNUS_SNMP"); value != "" {
+		if value := getenv("SOMNUS_SNMP"); value != "" {
 			cfg.SomnusSNMP = value
 		}
-		if value := legacy.Getenv(getenv, "SOMNUS_SNMP_AUTH_FILE"); value != "" {
+		if value := getenv("SOMNUS_SNMP_AUTH_FILE"); value != "" {
 			cfg.SNMPAuthFile = value
 		}
-		if value := legacy.Getenv(getenv, "SOMNUS_PING_LISTEN"); value != "" {
+		if value := getenv("SOMNUS_PING_LISTEN"); value != "" {
 			cfg.PingListen = value
 		}
-		if value := legacy.Getenv(getenv, "SOMNUS_PROBE"); value != "" {
+		if value := getenv("SOMNUS_PROBE"); value != "" {
 			cfg.Probe = value
 		}
-		if value := legacy.Getenv(getenv, "SOMNUS_PROMETHEUS"); value != "" {
+		if value := getenv("SOMNUS_PROMETHEUS"); value != "" {
 			cfg.OwnPrometheus = value
 		}
 	}
@@ -612,7 +611,7 @@ func subPathOf(p, base string) bool {
 }
 
 // DatabasePath is the primary SQLite database location.
-func (c Config) DatabasePath() string { return legacy.Database(filepath.Join(c.DataDir, "somnus.db")) }
+func (c Config) DatabasePath() string { return filepath.Join(c.DataDir, "somnus.db") }
 
 // KeyDir holds backup authentication keys, separate from the database.
 func (c Config) KeyDir() string { return filepath.Join(c.DataDir, "keys") }
