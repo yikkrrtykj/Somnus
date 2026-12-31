@@ -347,7 +347,7 @@ func TestFlappingAPKeepsItsReason(t *testing.T) {
 		s.Detail = map[string]string{DetailAddress: "10.0.0.9", DetailDeviceID: "d", DetailMAC: "aa:bb:cc:00:11:22", "group": "ap", "reason": "icmp_failed"}
 		s.Proven = st == StatusProblem
 		s.Happened = []Happening{{At: at, Kind: "ap_restarted"}}
-		h.sigs = []Signal{s}
+		h.sigs = []Signal{s, burstSig(ClassDevice, "other", StatusOK)}
 	}
 	set(StatusOK, t0)
 	at := h.ticks(t, t0, 5)
@@ -363,7 +363,11 @@ func TestFlappingAPKeepsItsReason(t *testing.T) {
 	for range 4 {
 		began := at
 		set(StatusProblem, began)
-		at = h.ticks(t, at, 40)
+		at = h.ticks(t, at, 36)
+		// Something else changes: the states are kept anew, with the details
+		// of the signals, which know nothing of the row.
+		h.sigs[1].Status = StatusProblem
+		at = h.ticks(t, at, 4)
 		set(StatusOK, began)
 		at = h.ticks(t, at, 40)
 	}
