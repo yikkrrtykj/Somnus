@@ -423,3 +423,28 @@ func TestFlapCardsInBothLanguages(t *testing.T) {
 		}
 	}
 }
+
+// An outage that is told on its own is told once, however long it lasts: a
+// first drop, and a second. Only what the row of drops keeps back, and the
+// card that begins it, is followed by "still down".
+func TestSingleOutageIsNotToldAgain(t *testing.T) {
+	t.Parallel()
+	for _, class := range []string{ClassDevice, ClassAP, ClassISP} {
+		h := flapHarness(t)
+		set := func(st Status) { h.sigs = []Signal{burstSig(class, "X-1", st)} }
+		set(StatusOK)
+		at := h.ticks(t, t0, 5)
+		for drop := range 2 {
+			set(StatusProblem)
+			at = h.quiet(t, h.ticks(t, at, 35), 240)
+			if got := h.rec.texts(); len(got) != 1 || strings.Contains(got[0], "仍未恢复") || strings.Contains(got[0], "反复") {
+				t.Fatalf("%s, drop %d: %q", class, drop+1, got)
+			}
+			set(StatusOK)
+			at = h.ticks(t, at, 15)
+			if got := h.rec.texts(); len(got) != 1 || strings.Contains(got[0], "稳定") {
+				t.Fatalf("%s, recovery %d: %q", class, drop+1, got)
+			}
+		}
+	}
+}
