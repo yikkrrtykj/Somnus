@@ -567,7 +567,7 @@ func (s *Service) persistTransition(ctx context.Context, tx *sql.Tx, ws string, 
 	case TransitionFiring:
 		id := newID("ae")
 		var row flap
-		if st.Detail[DetailClass] == ClassISP {
+		if flappable(st.Detail[DetailClass]) {
 			f, ok, err := flapping(ctx, tx, ws, st.Key, tr.At)
 			if err != nil {
 				return err
@@ -592,7 +592,10 @@ func (s *Service) persistTransition(ctx context.Context, tx *sql.Tx, ws string, 
 		detail, _ := json.Marshal(boundDetail(withDetailKey(st.Detail, DetailBrief, "1")))
 		_, err := tx.ExecContext(ctx, `INSERT INTO alert_events (workspace_id, id, key, category, subject, detail, problem_since, opened_at, resolved_at, resolution)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'recovered')`, ws, newID("ae"), st.Key, st.Category, clip(st.Subject, 512), string(detail), timefmt.Format(st.ProblemSince), at, at)
-		return err
+		if err != nil {
+			return err
+		}
+		return flapAgain(ctx, tx, ws, st.Key, tr.At)
 	case TransitionResolved, TransitionWithdrawn:
 		resolution := "recovered"
 		if tr.Kind == TransitionWithdrawn {
@@ -606,19 +609,22 @@ func (s *Service) persistTransition(ctx context.Context, tx *sql.Tx, ws string, 
 			return err
 		}
 		if tr.Kind == TransitionResolved {
+			// The signals know nothing of the row of drops: it is with the event.
+			row, err := storedFlap(ctx, tx, ws, st.EventID)
+			if err != nil {
+				return err
+			}
 			if st.Detail[DetailCause] != "" {
+				if row.drops > 0 {
+					detail, _ = json.Marshal(boundDetail(row.detail(st.Detail)))
+				}
 				if _, err := tx.ExecContext(ctx, `UPDATE alert_events SET detail=? WHERE workspace_id=? AND id=?`, string(detail), ws, st.EventID); err != nil {
 					return err
 				}
 			}
-			if st.Detail[DetailClass] == ClassISP {
-				d, ok, err := flapEnd(ctx, tx, ws, st.EventID, st.Detail, tr.ended().Sub(st.ProblemSince))
-				if err != nil {
-					return err
-				}
-				if ok {
-					st.Detail, hold = d, flapStable
-				}
+			if row.drops > 0 {
+				row.down += tr.ended().Sub(st.ProblemSince)
+				st.Detail, hold = row.detail(st.Detail), flapStable
 			}
 			return s.insertDelivery(ctx, tx, ws, st.EventID, "resolved", ch, lifecycleGen, st, tr.ended(), tr.At, hold)
 		}
@@ -711,8 +717,10 @@ func (s *Service) claimDue(ctx context.Context, cfg resolvedConfig, now time.Tim
 		if err != nil {
 			return err
 		}
-		if err := s.mergeBursts(ctx, tx, now); err != nil {
-			return err
+		for _, step := range []func(context.Context, *sql.Tx, time.Time) error{settleMerged, s.remindStuck, s.mergeBursts} {
+			if err := step(ctx, tx, now); err != nil {
+				return err
+			}
 		}
 		back, err := staysBack(ctx, tx)
 		if err != nil {
@@ -1298,7 +1306,7 @@ func parsePtr(s *string) *time.Time {
 	return &t
 }
 
-// boundDetail keeps at most 8 entries of at most 128 bytes.
+// boundDetail keeps at most 12 entries of at most 128 bytes.
 func boundDetail(d map[string]string) map[string]string {
 	if len(d) == 0 {
 		return map[string]string{}
@@ -1310,7 +1318,7 @@ func boundDetail(d map[string]string) map[string]string {
 	sort.Strings(keys)
 	out := map[string]string{}
 	for _, k := range keys {
-		if len(out) == 8 {
+		if len(out) == 12 {
 			break
 		}
 		out[clip(k, 32)] = clip(d[k], 128)

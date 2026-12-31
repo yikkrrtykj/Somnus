@@ -62,7 +62,7 @@ function useWords() {
       d.threshold && !d.rate ? t("alerts.limit", { value: `${d.threshold}${unit}` }) : "",
       e.category === "network" && d.port ? shortPort(d.port) : "",
       d.reason ? (i18n.exists(`enum.reason.${d.reason}`) ? t(`enum.reason.${d.reason}` as "enum.reason.unknown") : d.reason) : "",
-      d.flaps ? t("alerts.drops", { n: d.flaps }) : "",
+      d.flaps ? t(d.class === "isp" ? "alerts.drops.line" : "alerts.drops.device", { n: d.flaps }) : "",
       d.brief ? t("alerts.brief") : "",
       d.cause && isAPRecord(d.cause) ? t("alerts.why", { why: [t(`alerts.record.${d.cause}`), d.cause_text].filter(Boolean).join(" ") }) : "",
       d.downstream && d.downstream !== "0" ? t("alerts.downstream", { n: d.downstream }) : "",

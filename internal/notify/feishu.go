@@ -141,6 +141,8 @@ type Message struct {
 	Internet *InternetReport `json:",omitempty"`
 	// Arrival is the content of a KindArrival card.
 	Arrival *Arrival `json:",omitempty"`
+	// Still: a drop of a row that was already told is not over (flap.go).
+	Still bool `json:",omitempty"`
 	// key is the alert key (for the mutes; not part of the card).
 	key string
 }
@@ -227,8 +229,10 @@ var cardText = map[string]map[string]string{
 		CategoryISPBandwidth: "ISP 带宽和质量", CategoryWANData: "监控和流量数据", CategoryResource: "设备资源", CategoryNetwork: "网络事件", CategoryPortTraffic: "接口流量",
 		"firing": "【告警】", "resolved": "【恢复】",
 		"burst_firing": "🔴 %d 个目标同时离线", "burst_resolved": "🟢 %d 个目标恢复", "burst_sep": "、", "burst_more": " 等",
-		"burst_note": "💡 多台同时断开，建议先检查它们共同的上级交换机、供电和主干线路。",
-		"net_title":  "🌐 外网已恢复", "net_from": "断开", "net_to": "恢复", "net_took": "断网时长",
+		"burst_note":  "💡 多台同时断开，建议先检查它们共同的上级交换机、供电和主干线路。",
+		"burst_still": "🔴 %d 个目标仍未恢复", "burst_stable": "🟢 %d 个目标恢复稳定", "burst_flaps": "🔁 反复掉线：%d 个",
+		"flap_note": "ℹ️ 稳定 5 分钟后再发恢复，期间掉线不再逐条发送；2 分钟未恢复再提醒一次。", "still_note": "ℹ️ 恢复并稳定 5 分钟后再发恢复。",
+		"net_title": "🌐 外网已恢复", "net_from": "断开", "net_to": "恢复", "net_took": "断网时长",
 		"net_still": "断网期间出问题，现在还没恢复", "net_back": "断网期间已恢复", "net_passed": "ℹ️ 断网期间另有 %d 条告警已自行恢复",
 		"net_clear": "✅ 现在没有断网期间遗留的告警", "list_sep": "、", "list_more": " 等 %d 个",
 		"arrival": "🔵 新设备上线", "arrival_n": "🔵 新设备上线 %d 台", "arrival_device": "设备", "arrival_model": "型号", "arrival_more": "另外还有 %d 台",
@@ -247,8 +251,10 @@ var cardText = map[string]map[string]string{
 		CategoryISPBandwidth: "ISP bandwidth and quality", CategoryWANData: "Monitor and traffic data", CategoryResource: "Device resources", CategoryNetwork: "Network events", CategoryPortTraffic: "Port traffic",
 		"firing": "[ALERT] ", "resolved": "[RECOVERED] ",
 		"burst_firing": "🔴 %d targets offline together", "burst_resolved": "🟢 %d targets back", "burst_sep": ", ", "burst_more": " and more",
-		"burst_note": "💡 Several failed together: check their common upstream switch, power and trunk first.",
-		"net_title":  "🌐 Internet is back", "net_from": "Lost", "net_to": "Back", "net_took": "Down for",
+		"burst_note":  "💡 Several failed together: check their common upstream switch, power and trunk first.",
+		"burst_still": "🔴 %d targets still down", "burst_stable": "🟢 %d targets stable again", "burst_flaps": "🔁 Keep dropping: %d",
+		"flap_note": "ℹ️ The next card comes once it has held for 5 minutes. Drops until then are not sent one by one; one that lasts 2 minutes is.", "still_note": "ℹ️ The next card comes once it is back and has held for 5 minutes.",
+		"net_title": "🌐 Internet is back", "net_from": "Lost", "net_to": "Back", "net_took": "Down for",
 		"net_still": "Went down meanwhile and still down", "net_back": "Recovered meanwhile", "net_passed": "ℹ️ %d more alerts came and went meanwhile",
 		"net_clear": "✅ Nothing is left open from the outage", "list_sep": ", ", "list_more": " and more, %d in total",
 		"arrival": "🔵 New device", "arrival_n": "🔵 %d new devices", "arrival_device": "Device", "arrival_model": "Model", "arrival_more": "%d more",
@@ -378,11 +384,7 @@ func Card(m Message) map[string]any {
 			} else {
 				title = prefix + cc.resolved
 			}
-			subject := escape(m.Subject)
-			if a := m.Detail[DetailAddress]; a != "" && a != m.Subject {
-				subject += " (" + escape(a) + ")"
-			}
-			lines = append(lines, fmt.Sprintf("%s %s%s%s", cc.icon, cc.label, c, subject))
+			lines = append(lines, fmt.Sprintf("%s %s%s%s", cc.icon, cc.label, c, cardSubject(m)))
 			if d := m.Detail[DetailPortDesc]; d != "" {
 				lines = append(lines, fmt.Sprintf("🏷 %s%s%s", t["description"], c, escape(d)))
 			}
