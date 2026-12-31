@@ -181,7 +181,14 @@ sudo ./deploy/upgrade.sh
    - The free space is checked before anything stops: there has to be room for the existing history once more. If the copy fails afterwards, the old version is started again.
    - After a rollback and a second upgrade the blocks of both are used; what the new version had not yet written to a block (the last 3 hours or so) is not.
    - The next successful upgrade removes the old folder with the old version. To free it earlier, once no rollback is wanted: `sudo find /var/lib/somnus/prometheus -mindepth 1 -delete` (empty it, keep the folder itself).
-7. Once the new version works, old files go: `/opt/somnus/releases` keeps the running and the previous version, the backups made by upgrades keep the last 3, and old packages in `/opt/somnus-packages` are removed. Backups made by hand and anything else stay. To go back further, download that version again.
+7. From 2.3.1 or earlier, everything is renamed to `somnus`, with nothing to move by hand:
+   - After the services have stopped, these are renamed, not copied: the folders in `/opt`, `/etc` and `/var/lib`, the 5 services (start at boot and your own settings in `.service.d` go along), the account and its group (now `_somnus`; the number and so the ownership of files stay), the program `bin/somnus`, the rule file and the target files. The old services are disabled and removed; the two never run together.
+   - Where the folder in `/var/lib` is a disk of its own, the disk stays mounted where it is and the new name points to it; `/etc/fstab` needs no change.
+   - A failure before the new version starts renames everything back by itself. After a power cut, run `rollback.sh` of the new package as the message says; it also undoes a rename that got half way.
+   - At the end the upgrade prints the new names, and the files in `/etc` that still say the old one (cron, sudo, logrotate, firewall rules): change those by hand, and your own commands and scripts too.
+   - Pages and big screens open during the upgrade go on asking the old address, and the new version answers it; they need no reload.
+   - Folders chosen with `--prefix`, `--etc` or `--data` keep their names; go on giving the options.
+8. Once the new version works, old files go: `/opt/somnus/releases` keeps the running and the previous version, the backups made by upgrades keep the last 3, and old packages in `/opt/somnus-packages` are removed. Backups made by hand and anything else stay. To go back further, download that version again.
 
 Tiered rollback:
 
@@ -192,6 +199,7 @@ sudo /opt/somnus/current/deploy/rollback.sh --level data --backup <backup dir> -
 
 - `--level program` runs read-only `schema-check` with the target binary **before stopping services** and refuses if active schema exceeds target binary support.
 - `--level data` verifies the backup, stages an isolated restore in a sibling temp directory outside `DATA_DIR` on the same filesystem, and runs read-only `schema-check` on the staged copy **before stopping services**. After stopping, it preserves existing `monitor.db*` files inside `/var/lib/somnus/pre-rollback-<timestamp>/` (never deleting them) before promoting the restored DB.
+- From 2.3.2 back to 2.3.1 or earlier: the database has changed, so only `--level data --with-program` works. Services, folders and the account get their old names back by themselves. Configuration changed and alerts and logs recorded after the upgrade are not in the restored database (they stay in `pre-rollback-<timestamp>/`), and the curves of that time are not shown.
 - Data restored from a backup sends nothing to Feishu at first: it may carry a ticked switch. It sends again after "Start sending" on the Feishu page, also over restarts.
 
 ### Disk and clock
