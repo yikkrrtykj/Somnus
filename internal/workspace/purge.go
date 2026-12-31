@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/legacy"
 )
 
 // purgeTables are the tables emptied of a deleted Workspace: first what
@@ -15,14 +17,14 @@ import (
 // (TestEveryTableIsPurgedOrKept).
 var purgeTables = []string{
 	"config_drafts", "config_preflights", "config_operations", "config_runtime_state", "workspace_config", "role_bindings",
-	"reports", "incident_notes", "alert_mutes", "notification_deliveries", "alert_states", "alert_events", "v1_incidents", "syslog_messages",
+	"reports", "incident_notes", "alert_mutes", "notification_deliveries", "alert_states", "alert_events", "syslog_messages",
 	"port_traffic_limits", "port_attachments", "address_macs", "known_devices", "discovered_switches",
 	"player_seat_bindings", "ping_target_windows", "custom_ping_dns_state", "custom_ping_endpoint_windows", "custom_ping_meta", "custom_ping_targets",
 	"dns_generations", "dns_targets", "topology_changes", "topology_checkpoints", "topology_meta", "infra_wan_inventory",
 	"snapshots", "inventory_events", "source_watermarks", "target_status",
 	"link_evidence", "links", "port_bindings", "business_services", "port_components", "device_components", "device_live_view",
 	"device_observations", "device_evidence", "management_addresses", "lag_members", "port_index_map", "port_names", "ports", "devices",
-	"identity_reviews", "import_runs",
+	"identity_reviews",
 }
 
 // purgeBatch and purgePause keep a purge out of the way: the collection and
@@ -36,7 +38,17 @@ const (
 // returns how many. It can be cut off at any time and called again.
 func (s *Service) Purge(ctx context.Context, ws string) (int64, error) {
 	var total int64
-	for _, table := range purgeTables {
+	tables := slices.Clone(purgeTables)
+	for _, table := range legacy.Tables {
+		var left bool
+		if err := s.store.Reader().QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name=?)`, table).Scan(&left); err != nil {
+			return total, err
+		}
+		if left {
+			tables = append(tables, table)
+		}
+	}
+	for _, table := range tables {
 		where := "workspace_id=?"
 		if table == "identity_reviews" {
 			where += " AND NOT EXISTS (SELECT 1 FROM identity_decisions d WHERE d.workspace_id=identity_reviews.workspace_id AND d.review_id=identity_reviews.id)"

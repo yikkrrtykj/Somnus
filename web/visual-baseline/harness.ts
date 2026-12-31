@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { VB_PROM_PORT } from "./scenario-prom";
 
-// RC.3 visual baseline (Issue #191): the real Go binary (cmd/monitor) with
+// RC.3 visual baseline (Issue #191): the real Go binary (cmd/somnus) with
 // the embedded web/dist/app build and SQLite in a temporary directory, on
 // ports of its own so it never collides with the product E2E (18191).
 // Every scenario is applied through the real configuration transaction
@@ -27,7 +27,7 @@ export const repo = resolve(fileURLToPath(new URL(".", import.meta.url)), "..", 
 // observed an hour back, so the infra bindings cover the whole 15 minute
 // trend window (B2-R01) and trends render full.
 function vbFixture(): string {
-  const f = JSON.parse(readFileSync(join(repo, "fixtures/v2/demo/workspace.json"), "utf8")) as {
+  const f = JSON.parse(readFileSync(join(repo, "fixtures/demo/workspace.json"), "utf8")) as {
     devices: { ref: string; offset_seconds: number; observation: Record<string, unknown> }[];
     links: { offset_seconds: number }[];
   };
@@ -66,15 +66,15 @@ function vbFixture(): string {
 }
 
 export function startServer(): { procs: ChildProcess[]; dir: string; hostKey: string } {
-  const dir = mkdtempSync(join(tmpdir(), "monitor-vb-"));
-  const bin = process.env.VB_MONITOR_BIN ?? join(dir, "monitor");
-  if (!process.env.VB_MONITOR_BIN) execFileSync("go", ["build", "-o", bin, "./cmd/monitor"], { cwd: repo, stdio: "inherit" });
+  const dir = mkdtempSync(join(tmpdir(), "somnus-vb-"));
+  const bin = process.env.VB_SOMNUS_BIN ?? join(dir, "somnus");
+  if (!process.env.VB_SOMNUS_BIN) execFileSync("go", ["build", "-o", bin, "./cmd/somnus"], { cwd: repo, stdio: "inherit" });
   const cisco = join(dir, "fakecisco");
-  execFileSync("go", ["build", "-o", cisco, "./tools/v2/visual-baseline/fakecisco"], { cwd: repo, stdio: "inherit" });
+  execFileSync("go", ["build", "-o", cisco, "./tools/visual-baseline/fakecisco"], { cwd: repo, stdio: "inherit" });
   // RC.4 R04: synthetic switches over SNMP (loopback agents) so the real
   // collector gathers LLDP, FDB and ARP evidence for the topology.
   const fakesnmp = join(dir, "fakesnmp");
-  execFileSync("go", ["build", "-o", fakesnmp, "./tools/v2/visual-baseline/fakesnmp"], { cwd: repo, stdio: "inherit" });
+  execFileSync("go", ["build", "-o", fakesnmp, "./tools/visual-baseline/fakesnmp"], { cwd: repo, stdio: "inherit" });
   const community = randomBytes(9).toString("hex");
   const communityFile = join(dir, "snmp-community");
   writeFileSync(communityFile, community, { mode: 0o600 });
@@ -99,7 +99,7 @@ export function startServer(): { procs: ChildProcess[]; dir: string; hostKey: st
   mkdirSync(join(targets, "players"), { recursive: true });
   mkdirSync(join(targets, "custom"), { recursive: true });
   writeFileSync(join(dir, "infra.json"), JSON.stringify({ workspaces: [] }));
-  writeFileSync(join(dir, "monitor.json"), JSON.stringify({ workspaces: {} }));
+  writeFileSync(join(dir, "ping.json"), JSON.stringify({ workspaces: {} }));
   writeFileSync(
     cfg,
     JSON.stringify({
@@ -109,14 +109,15 @@ export function startServer(): { procs: ChildProcess[]; dir: string; hostKey: st
       prometheus_url: `http://127.0.0.1:${VB_PROM_PORT}`,
       infra_enabled: true,
       infra_file: join(dir, "infra.json"),
-      monitor_enabled: true,
-      monitor_file: join(dir, "monitor.json"),
-      monitor_player_target_dir: join(targets, "players"),
-      monitor_custom_target_dir: join(targets, "custom"),
+      ping_enabled: true,
+      ping_file: join(dir, "ping.json"),
+      ping_player_target_dir: join(targets, "players"),
+      ping_custom_target_dir: join(targets, "custom"),
       // Test harness only: the collection scope is the two loopback
       // synthetic agents above (127.0.0.2/3), nothing else is reachable.
       collection_enabled: true,
-      shadow_collection_approved: true,
+      notifications_enabled: false,
+      syslog_listen: "off",
       collection_file: join(dir, "collection.json"),
     }),
   );
@@ -143,8 +144,8 @@ export function startServer(): { procs: ChildProcess[]; dir: string; hostKey: st
   }
   const keyFile = join(dir, "cisco-hostkey.pub");
   const ciscoProc = spawn(cisco, ["-telnet", `127.0.0.1:${TELNET_PORT}`, "-ssh", `127.0.0.1:${SSH_PORT}`, "-hostkey-out", keyFile,
-    "-fixtures", join(repo, "fixtures/v2/cisco")], { cwd: repo, stdio: ["ignore", "pipe", "inherit"] });
-  const snmpProc = spawn(fakesnmp, ["-community", community, "-stack", `127.0.0.2:${SNMP_PORT}`, "-access", `127.0.0.3:${SNMP_PORT}`, "-fixtures", join(repo, "fixtures/v2/b1-snmp")], {
+    "-fixtures", join(repo, "fixtures/cisco")], { cwd: repo, stdio: ["ignore", "pipe", "inherit"] });
+  const snmpProc = spawn(fakesnmp, ["-community", community, "-stack", `127.0.0.2:${SNMP_PORT}`, "-access", `127.0.0.3:${SNMP_PORT}`, "-fixtures", join(repo, "fixtures/b1-snmp")], {
     cwd: repo,
     stdio: ["ignore", "pipe", "inherit"],
   });
@@ -170,7 +171,7 @@ export async function call(method: string, path: string, sess: Session, body?: u
 }
 
 export async function signIn(username = "admin"): Promise<Session> {
-  const login = await fetch(`${BASE}/api/v2/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password: PASSWORD }) });
+  const login = await fetch(`${BASE}/api/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password: PASSWORD }) });
   if (!login.ok) throw new Error(`login: ${login.status}`);
   const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
   const csrf = ((await login.json()) as { data: { csrf_token: string } }).data.csrf_token;
@@ -182,7 +183,7 @@ export type Config = Json & { bigscreen?: Json; monitor?: Json; diagnostics?: Js
 // applyConfig applies an edit of a Workspace configuration through the
 // real transaction and waits for the operation to be applied.
 export async function applyConfig(sess: Session, edit: (c: Config) => void, ws = "demo"): Promise<void> {
-  const base = `/api/v2/workspaces/${ws}/config`;
+  const base = `/api/workspaces/${ws}/config`;
   const active = await call("GET", base, sess);
   const config = structuredClone(active.config) as Config;
   edit(config);
@@ -321,7 +322,7 @@ export async function applyWayOut(sess: Session): Promise<void> {
     c.infra = infra;
   });
   for (const addr of ["8.8.8.8", "1.1.1.1", "9.9.9.9"]) {
-    const t = await call("POST", "/api/v2/workspaces/demo/ping/custom", sess, { name: `DNS ${addr}`, group: "Other", kind: "ipv4", address: addr, wall: addr === "8.8.8.8" }).catch((e: Error) => {
+    const t = await call("POST", "/api/workspaces/demo/ping/custom", sess, { name: `DNS ${addr}`, group: "Other", kind: "ipv4", address: addr, wall: addr === "8.8.8.8" }).catch((e: Error) => {
       if (e.message.includes("custom_ping_duplicate_target")) return null;
       throw e;
     });

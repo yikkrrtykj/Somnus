@@ -1,7 +1,7 @@
 import { appendFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 
-// V2.0-D E2E: a deterministic stand-in for the Prometheus HTTP query API
+// 2.0-D E2E: a deterministic stand-in for the Prometheus HTTP query API
 // (POST /api/v1/query and /api/v1/query_range, the subset the binary uses).
 // It answers the Blackbox ICMP raw-sample selectors of the player-ping and
 // infra Ping jobs from fixed per-address profiles on real wall-clock

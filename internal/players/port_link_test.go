@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/collect"
 )
 
 // The view carries what a seat port negotiated, for discovered and

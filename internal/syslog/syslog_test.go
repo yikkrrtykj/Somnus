@@ -8,7 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/notify"
 )
 
 // Sample lines in the shape Cisco IOS sends them (addresses are documentation

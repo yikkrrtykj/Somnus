@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/filesd"
+	"github.com/yikkrrtykj/somnus/internal/filesd"
 )
 
 // AP target files (B2-R05). Every Workspace publishes to its own file in

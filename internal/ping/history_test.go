@@ -4,14 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/ingest/prom"
 )
 
 // rangeFake serves raw reads from in-memory series by exact label match
@@ -31,7 +33,8 @@ func (f *rangeFake) QueryRawSamples(_ context.Context, q string, at time.Time) (
 		ok := true
 		for _, l := range []string{"job", "target_ip", "instance", "custom_id"} {
 			if v, has := s.Labels[l]; has && strings.Contains(q, l+"=") && !strings.Contains(q, l+`="`+v+`"`) {
-				ok = false
+				re := regexp.MustCompile(l + `=~"([^"]*)"`).FindStringSubmatch(q)
+				ok = ok && re != nil && slices.Contains(strings.Split(re[1], "|"), v)
 			}
 		}
 		if !ok {

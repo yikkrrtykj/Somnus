@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/filesd"
+	"github.com/yikkrrtykj/somnus/internal/filesd"
 )
 
 // StandaloneInfraJobs lists the infrastructure ICMP jobs written
@@ -32,7 +32,7 @@ var standaloneInfraJobSet = func() map[string]bool {
 
 var reservedInfraDirs = []string{"/etc/prometheus/targets/custom", "/etc/prometheus/targets/topology", "/var/lib/docker/volumes"}
 
-// InfraTargetDir is a controlled directory where Standalone Monitor V2 writes
+// InfraTargetDir is a controlled directory where Somnus writes
 // per-Workspace infrastructure ICMP file_sd JSON files for the probes.
 type InfraTargetDir struct{ d filesd.Dir }
 

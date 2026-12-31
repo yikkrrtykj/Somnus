@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp/snmptest"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp/snmptest"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
 )
 
 type wanSink struct {
@@ -48,14 +48,14 @@ func (s *wanSink) last() (infra.WANReport, int) {
 }
 
 // The B1 collector reads the WAN tables of a real UDP agent (synthetic
-// Hillstone fixture, fixtures/v2/b2-infra) and the engine hands the
+// Hillstone fixture, fixtures/b2-infra) and the engine hands the
 // evidence to the infra runtime inside the commit window; discovery
 // finds the two public lines and not the inside interface.
 func TestEngineWANDiscoveryEndToEnd(t *testing.T) {
 	store := testutil.Store(t)
 	testutil.Workspace(t, store, "ws-a")
 	e, _, _ := newEngine(t, store, 2*time.Second)
-	f, err := os.Open(filepath.Join("..", "..", "fixtures", "v2", "b2-infra", "synthetic-hillstone-wan.snmprec"))
+	f, err := os.Open(filepath.Join("..", "..", "fixtures", "b2-infra", "synthetic-hillstone-wan.snmprec"))
 	if err != nil {
 		t.Fatal(err)
 	}

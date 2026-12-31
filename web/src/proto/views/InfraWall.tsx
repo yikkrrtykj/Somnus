@@ -107,7 +107,7 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
   const live = useLive(ws);
   const iv = domainView<InfraBody>(live, "infra", now);
   const pv = domainView<PingView>(live, "ping", now);
-  const names = useQuery({ queryKey: ["workspaces"], enabled: !framed, queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/v2/workspaces", undefined, signal) });
+  const names = useQuery({ queryKey: ["workspaces"], enabled: !framed, queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/workspaces", undefined, signal) });
   const s = iv.body?.snapshot;
   const devices = useMemo(() => deviceRows(pv.body, s), [pv.body, s]);
   const loads = usePortLoads(ws);

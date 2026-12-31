@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// V2.0-C C9 / C-R01: current operational state, traffic, error and discard
+// 2.0-C C9 / C-R01: current operational state, traffic, error and discard
 // rates, capacity and utilisation of any port, for the Inspector.
 //
 // The values are computed at the topology refresh from the stored counters

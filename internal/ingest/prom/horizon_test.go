@@ -4,10 +4,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/counter"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/ingest/counter"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // B1-R01: a template mixing a range rate (2m) with raw instant selectors

@@ -6,21 +6,21 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // TestRealPrometheusB3R2PlayerAddressReuse reads player history from a real,
-// isolated Prometheus (MONITOR_V2_PROM_RELEASE) where the same player-ping
+// isolated Prometheus (SOMNUS_PROM_RELEASE) where the same player-ping
 // address served three events: ws-a (event 1), ws-b (event 2) and ws-a
 // again (event 3), with the next holder's first sample exactly on each
 // window end. Every returned sample outside the reader's probe
 // windows, and every in-window sample lost, counts as a violation.
 func TestRealPrometheusB3R2PlayerAddressReuse(t *testing.T) {
-	rel := os.Getenv("MONITOR_V2_PROM_RELEASE")
+	rel := os.Getenv("SOMNUS_PROM_RELEASE")
 	if rel == "" {
-		t.Skip("MONITOR_V2_PROM_RELEASE not set")
+		t.Skip("SOMNUS_PROM_RELEASE not set")
 	}
 	ctx := context.Background()
 	st := testutil.Store(t)

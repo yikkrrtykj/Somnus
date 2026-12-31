@@ -16,9 +16,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/fastping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/fastping"
+	"github.com/yikkrrtykj/somnus/internal/ingest/prom"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
 )
 
 // WANReport is the WAN evidence of one B1 collector run (wan capability).
@@ -60,7 +60,7 @@ func (c ISPConfig) Manual() ManualMetadata {
 type Options struct {
 	Reader Reader
 	// History is the range access of WAN history reads (nil disables
-	// them; V2.0-D F01).
+	// them; 2.0-D F01).
 	History RangeReader
 	Store   InventoryPersistence
 	// Attributor resolves the B0 bindings of device metrics; nil binds
@@ -1376,7 +1376,7 @@ func (r *Runtime) fetchDue(ctx context.Context, st *wsState, qs map[string][]Que
 		// A domain is due once its cadence elapsed, less half a refresh
 		// tick: tick start times jitter, and a cadence equal to the tick
 		// (gateway 5s) must not slip to every other tick, which would let
-		// its sample-age validity lapse between refreshes (V2.0-D). A
+		// its sample-age validity lapse between refreshes (2.0-D). A
 		// budget_exceeded domain waits its cadence too: requesting it in
 		// full on every tick only repeats the over-budget read. A
 		// controller's answer is already in memory: it is taken every tick.

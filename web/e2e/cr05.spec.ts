@@ -5,7 +5,7 @@ import { editJSON, openModule, revision, save } from "./config-nav";
 // C-R05: configuration UI functional closure on the real binary.
 
 async function signIn(page: Page, user: string) {
-  // V2.0-D: monitoring views are the landing page; configuration lives in
+  // 2.0-D: monitoring views are the landing page; configuration lives in
   // the Admin view.
   await page.goto("/#/admin");
   await page.locator('input[name="username"]').fill(user);
@@ -84,7 +84,7 @@ test("Apply retries reuse the request key; the operation is restored by id after
   await page.reload();
   await expect(page.getByTestId("config-status")).toHaveAttribute("data-op-id", firstOp);
   await expect(page.getByTestId("config-status")).toHaveAttribute("data-state", "applied", { timeout: 30_000 });
-  const ops = await (await page.request.get("/api/v2/workspaces/demo/config/operations?limit=50")).json();
+  const ops = await (await page.request.get("/api/workspaces/demo/config/operations?limit=50")).json();
   expect((ops.data as { request_key?: string; id: string }[]).filter((o) => o.id === firstOp)).toHaveLength(1);
   await ctx.close();
 });
@@ -92,8 +92,8 @@ test("Apply retries reuse the request key; the operation is restored by id after
 test("Workspace switch cancels the old scope; the stored Workspace survives a slow preference load; a new user starts clean", async ({ browser }) => {
   const { ctx, page } = await fresh(browser);
   await signIn(page, "admin");
-  const csrf = await page.evaluate(() => sessionStorage.getItem("monitor.csrf"));
-  const created = await page.request.post("/api/v2/workspaces", { data: { id: "e2e-b", name: "E2E B" }, headers: { "X-CSRF-Token": csrf ?? "" } });
+  const csrf = await page.evaluate(() => sessionStorage.getItem("somnus.csrf"));
+  const created = await page.request.post("/api/workspaces", { data: { id: "e2e-b", name: "E2E B" }, headers: { "X-CSRF-Token": csrf ?? "" } });
   expect([201, 409]).toContain(created.status());
   await page.reload();
   await expect(page.getByTestId("config-page")).toHaveAttribute("data-revision", /\d+/);
@@ -101,7 +101,7 @@ test("Workspace switch cancels the old scope; the stored Workspace survives a sl
 
   // demo's configuration answers slowly; the switch must not let it land.
   let released = false;
-  await page.route("**/api/v2/workspaces/demo/config", async (route) => {
+  await page.route("**/api/workspaces/demo/config", async (route) => {
     await new Promise((r) => setTimeout(r, 1500));
     released = true;
     await route.continue().catch(() => undefined);
@@ -116,16 +116,16 @@ test("Workspace switch cancels the old scope; the stored Workspace survives a sl
   await expect.poll(() => released, { timeout: 5000 }).toBe(true);
   await page.waitForTimeout(300);
   await expect(page.getByTestId("config-page")).toHaveAttribute("data-revision", "1");
-  await page.unroute("**/api/v2/workspaces/demo/config");
+  await page.unroute("**/api/workspaces/demo/config");
 
   // The preference (e2e-b) arrives after the Workspace list: it still wins.
-  await page.route("**/api/v2/me/preferences", async (route) => {
+  await page.route("**/api/me/preferences", async (route) => {
     if (route.request().method() === "GET") await new Promise((r) => setTimeout(r, 1200));
     await route.continue();
   });
   await page.reload();
   await expect(page.getByTestId("workspace-select")).toHaveText(/E2E B/);
-  await page.unroute("**/api/v2/me/preferences");
+  await page.unroute("**/api/me/preferences");
 
   // Another user in the same tab never sees the previous user's scope.
   await page.getByTestId("logout").click();
@@ -162,7 +162,7 @@ test("big-screen language through a real Apply, read and refresh without an acco
   // A seat leads to its history on the same screen, not into the console.
   for (const h of await wall.locator("[data-testid^=seat-][data-testid$=-link]").evaluateAll((els) => els.map((e) => e.getAttribute("href")))) expect(h).toMatch(/^#\/seat\?/);
   await expect(wall.locator("body")).not.toContainText(/\b10\.99\.\d+\.\d+\b/);
-  const shown = await (await wall.request.get("/api/v2/workspaces/demo/projections/bigscreen")).json();
+  const shown = await (await wall.request.get("/api/workspaces/demo/projections/bigscreen")).json();
   expect(shown.data.language).toBe("en-US");
   await wall.reload();
   await expect(wall.getByTestId("screen-online")).toContainText("Online");

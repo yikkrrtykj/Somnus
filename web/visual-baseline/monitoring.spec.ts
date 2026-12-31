@@ -8,7 +8,7 @@ import { BUSINESS_VLANS, PASSWORD, STAGES, applyConfig, applyStage, applyWayOut,
 // The port, device, alert and wireless pages with a made-up site, the
 // infrastructure page, the search and the Ping form.
 // "Run workflow" with only = "monitoring pages".
-const DIR = join(process.env.VB_OUT ?? "/tmp/monitor-visual-baseline", "shots", "monitoring");
+const DIR = join(process.env.VB_OUT ?? "/tmp/somnus-visual-baseline", "shots", "monitoring");
 mkdirSync(DIR, { recursive: true });
 
 test("monitoring pages", async ({ browser }) => {
@@ -19,7 +19,7 @@ test("monitoring pages", async ({ browser }) => {
     m.targets = [...m.targets, ...["OB-02", "Hall-01", "Hall-02", "Media-01", "Media-02", "OB-01"].map((name, i) => ({ job: "infra-dist-ping", address: `198.51.100.${10 + i}`, name }))];
   });
   await applyWayOut(await signIn());
-  await call("PUT", "/api/v2/me/preferences", await signIn(), { language: "zh-CN", current_workspace: "demo" });
+  await call("PUT", "/api/me/preferences", await signIn(), { language: "zh-CN", current_workspace: "demo" });
   await new Promise((r) => setTimeout(r, 25_000));
   for (const [size, viewport] of [["1080p", { width: 1920, height: 1080 }], ["desktop", { width: 1440, height: 900 }], ["phone", { width: 390, height: 844 }]] as const) {
     const ctx = await browser.newContext({ locale: "zh-CN", viewport, deviceScaleFactor: size === "phone" ? 2 : 1, timezoneId: "Asia/Shanghai" });

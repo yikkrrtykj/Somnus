@@ -11,14 +11,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/feishubot"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/feishubot"
+	"github.com/yikkrrtykj/somnus/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/topology"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 // Feishu bot: each active Workspace with an enabled bot reads its group
@@ -367,7 +367,7 @@ func (r *botRunner) poll(ctx context.Context, ws string, s *botState) {
 	}
 }
 
-// answer builds the cards for one command. Commands whose data V2 does not
+// answer builds the cards for one command. Commands whose data Somnus does not
 // collect yet say so instead of guessing.
 func (r *botRunner) answer(ws string, s *botState, q feishubot.Request, now time.Time) []map[string]any {
 	switch q.Kind {

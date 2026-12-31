@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
+	"github.com/yikkrrtykj/somnus/internal/config"
 )
 
 // Bounds of the Ping configuration.
@@ -112,7 +112,7 @@ type Config struct {
 	Targets        []TargetFile
 	StageTerms     []string
 	LossPct, RTTMs float64
-	// ThresholdSource: configured or v1_default.
+	// ThresholdSource: configured or default.
 	ThresholdSource string
 	Intervals       map[string]time.Duration
 	PingPerSecond   map[string]float64
@@ -174,7 +174,7 @@ func prefixes(in []string, field string) ([]netip.Prefix, error) {
 // Validate turns a Workspace section into a Config.
 func Validate(ws string, f WorkspaceFile) (Config, error) {
 	c := Config{WorkspaceID: ws, LossPct: DefaultLossPct, RTTMs: DefaultRTTMs,
-		ThresholdSource: "v1_default", Intervals: map[string]time.Duration{}, Players: f.Players, Topology: f.Topology}
+		ThresholdSource: "default", Intervals: map[string]time.Duration{}, Players: f.Players, Topology: f.Topology}
 	if len(f.Targets) > MaxConfiguredTargets {
 		return c, fmt.Errorf("at most %d ping targets", MaxConfiguredTargets)
 	}
@@ -258,15 +258,15 @@ func Validate(ws string, f WorkspaceFile) (Config, error) {
 	return c, nil
 }
 
-// MaxFileBytes bounds the monitor file.
+// MaxFileBytes bounds the ping file.
 const MaxFileBytes = 4 << 20
 
-// File is the monitor configuration file: one section per Workspace.
+// File is the ping configuration file: one section per Workspace.
 type File struct {
 	Workspaces map[string]WorkspaceFile `json:"workspaces"`
 }
 
-// ParseFile reads and validates a monitor file. Unknown fields, trailing
+// ParseFile reads and validates a ping file. Unknown fields, trailing
 // data and invalid sections reject the whole file (the current plan is
 // kept by the caller).
 func ParseFile(r io.Reader) ([]Config, error) {
@@ -274,13 +274,13 @@ func ParseFile(r io.Reader) ([]Config, error) {
 	dec.DisallowUnknownFields()
 	var f File
 	if err := dec.Decode(&f); err != nil {
-		return nil, fmt.Errorf("monitor file: %w", err)
+		return nil, fmt.Errorf("ping file: %w", err)
 	}
 	if dec.More() {
-		return nil, errors.New("monitor file: trailing data")
+		return nil, errors.New("ping file: trailing data")
 	}
 	if len(f.Workspaces) > 64 {
-		return nil, errors.New("monitor file: too many workspaces")
+		return nil, errors.New("ping file: too many workspaces")
 	}
 	ids := make([]string, 0, len(f.Workspaces))
 	for id := range f.Workspaces {
@@ -290,11 +290,11 @@ func ParseFile(r io.Reader) ([]Config, error) {
 	out := make([]Config, 0, len(ids))
 	for _, id := range ids {
 		if !idPattern.MatchString(id) {
-			return nil, errors.New("monitor file: invalid workspace id")
+			return nil, errors.New("ping file: invalid workspace id")
 		}
 		c, err := Validate(id, f.Workspaces[id])
 		if err != nil {
-			return nil, fmt.Errorf("monitor file: workspace %s: %w", id, err)
+			return nil, fmt.Errorf("ping file: workspace %s: %w", id, err)
 		}
 		out = append(out, c)
 	}

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { startScenarioProm } from "./scenario-prom";
 import { BASE, STAGES, applyStage, signIn, startServer } from "./harness";
 
-export const STATE = join(tmpdir(), "monitor-vb-state.json");
+export const STATE = join(tmpdir(), "somnus-vb-state.json");
 
 export default async function globalSetup() {
   (globalThis as { vbProm?: unknown }).vbProm = await startScenarioProm();

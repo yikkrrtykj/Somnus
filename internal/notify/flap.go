@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // An Internet line that keeps dropping would send two cards for every drop.

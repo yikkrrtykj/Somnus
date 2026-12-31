@@ -57,7 +57,7 @@ export function EventPage() {
   const { t } = useTranslation();
   const { body, applied, patch, ws } = useForm();
   const admin = roleFor(useSession().data, ws) === "admin";
-  const workspaces = useQuery({ queryKey: ["workspaces"], queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/v2/workspaces", undefined, signal) });
+  const workspaces = useQuery({ queryKey: ["workspaces"], queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/workspaces", undefined, signal) });
   const name = getAt(body, ["basics", "event_name"]);
   // The screens show the name of the Workspace; a new one is given to it
   // when it is applied.
@@ -856,7 +856,7 @@ export function WirelessPage() {
   const saved = getAt(body, at);
   const u: Obj = isObj(saved) ? saved : {};
   const test = useMutation({
-    mutationFn: () => api<UniFiTest>("POST", `/api/v2/workspaces/${encodeURIComponent(ws)}/unifi/test`, { url: str(u.url), username: str(u.username), password: secrets.unifi || undefined, sites: words(u.sites), verify_tls: u.verify_tls === true }),
+    mutationFn: () => api<UniFiTest>("POST", `/api/workspaces/${encodeURIComponent(ws)}/unifi/test`, { url: str(u.url), username: str(u.username), password: secrets.unifi || undefined, sites: words(u.sites), verify_tls: u.verify_tls === true }),
   });
   const word = (code: string) => t((i18n.exists(`config.unifiError.${code}`) ? `config.unifiError.${code}` : "config.unifiError.other") as "config.unifiError.other");
   const now = useNow();

@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect/sched"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/collect/sched"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
 )
 
 // promptPeriod is a period whose first run starts at once (the rig's
@@ -322,15 +322,15 @@ func TestFailedReloadKeepsThePreviousPlan(t *testing.T) {
 func TestCredentialDigestIsNeverExposed(t *testing.T) {
 	r := setup(t)
 	tg := target(r.access, "access", time.Hour)
-	v1 := r.engine.version(tg, ClassInventory)
+	first := r.engine.version(tg, ClassInventory)
 	rot := tg
 	rot.Credential.Community = community + "-rotated"
-	v2 := r.engine.version(rot, ClassInventory)
-	if v1 == v2 {
+	second := r.engine.version(rot, ClassInventory)
+	if first == second {
 		t.Fatal("credential rotation under the same name does not change the task version")
 	}
 	other, _, _ := newEngine(t, r.store)
-	if other.version(tg, ClassInventory) == v1 {
+	if other.version(tg, ClassInventory) == first {
 		t.Fatal("digest is not keyed per process")
 	}
 	if err := r.engine.Apply(context.Background(), r.plan(time.Hour)); err != nil {
@@ -339,7 +339,7 @@ func TestCredentialDigestIsNeverExposed(t *testing.T) {
 	bad := r.plan(time.Hour)
 	bad.Workspaces[0].Targets[1].InventoryPeriod = 0
 	err := r.engine.Apply(context.Background(), bad)
-	digest := strings.Split(v1, "|")[5]
+	digest := strings.Split(first, "|")[5]
 	status, _ := json.Marshal(r.engine.Status())
 	targets, _ := json.Marshal(r.engine.Targets("ws-a"))
 	for _, out := range []string{string(status), string(targets), err.Error()} {

@@ -77,13 +77,13 @@ async function site(page: Page, validS = 600) {
   });
   const now = () => Math.floor(Date.now() / 1000);
   const state = (at: number) => ({ available: true, version: at, config_generation: 1, computed_at: iso(at * 1000), valid_until: iso((at + validS) * 1000), expired: false, body: project(at) });
-  await page.route("**/api/v2/workspaces/demo/projections/bigscreen", async (route) => {
+  await page.route("**/api/workspaces/demo/projections/bigscreen", async (route) => {
     const r = await route.fetch();
     const j = (await r.json()) as Any;
     Object.assign(j.data, layout);
     await route.fulfill({ response: r, json: j });
   });
-  await page.route("**/api/v2/workspaces/demo/live*", async (route) => {
+  await page.route("**/api/workspaces/demo/live*", async (route) => {
     if (seen.cut) return route.abort();
     const r = await route.fetch();
     const j = (await r.json()) as Any;
@@ -91,7 +91,7 @@ async function site(page: Page, validS = 600) {
     delete j.data.domains.event_wan;
     await route.fulfill({ response: r, json: j });
   });
-  await page.route("**/api/v2/workspaces/demo/stream*", async (route) => {
+  await page.route("**/api/workspaces/demo/stream*", async (route) => {
     if (seen.cut) return route.abort();
     const at = now();
     seen.pushes++;

@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
 )
 
 // hookValidator runs hook once, inside a refresh after discovery and

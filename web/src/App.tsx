@@ -136,7 +136,7 @@ function Shell() {
   const route = useHashRoute();
   const wide = useMinWidth(1280);
   const [menu, setMenu] = useState(false);
-  const workspaces = useQuery({ queryKey: ["workspaces"], queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/v2/workspaces", undefined, signal) });
+  const workspaces = useQuery({ queryKey: ["workspaces"], queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/workspaces", undefined, signal) });
   // UI state lives here: a language switch re-renders text only and never
   // resets the Workspace, view or any page state.
   const [ws, setWs] = useState<string>();

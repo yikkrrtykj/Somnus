@@ -82,7 +82,7 @@ func TestR02ARPReadFailureKeepsLeases(t *testing.T) {
 	fp = "y"
 	s.Invalidate("ws")
 	time.Sleep(10 * time.Millisecond)
-	if v2 := s.view(Config{Kind: KindCiscoTelnet}, s.ws("ws"), time.Now(), true, false); v2.Scope == lv.Scope {
+	if second := s.view(Config{Kind: KindCiscoTelnet}, s.ws("ws"), time.Now(), true, false); second.Scope == lv.Scope {
 		t.Fatal("scope survived a configuration change")
 	}
 }

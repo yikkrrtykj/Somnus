@@ -18,13 +18,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/incident"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/config"
+	"github.com/yikkrrtykj/somnus/internal/incident"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/logging"
+	"github.com/yikkrrtykj/somnus/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
 )
 
 // Where a part of the traffic of a day could not be read, the report says so
@@ -69,7 +69,7 @@ func TestDayTellsOfTrafficNotRead(t *testing.T) {
 	cfg.Listen, cfg.PrometheusURL = "127.0.0.1:0", prom.URL
 	cfg.InfraEnabled, cfg.InfraFile = true, write("infra.json", `{"workspaces":[{"workspace_id":"w","firewall":{"name":"FW","vip":"10.0.0.254","ha_mode":"none","units":[]},
 		"isp":{"auto_discovery":true,"discovery_targets":["10.0.0.254"],"lines":[{"name":"eth0"}],"capacity":[]},"gateways":[],"resources":[]}]}`)
-	cfg.MonitorEnabled, cfg.MonitorFile = true, write("monitor.json", `{"workspaces":{"w":{"targets":[],"custom":{}}}}`)
+	cfg.PingEnabled, cfg.PingFile = true, write("ping.json", `{"workspaces":{"w":{"targets":[],"custom":{}}}}`)
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}

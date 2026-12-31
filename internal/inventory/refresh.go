@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
 )
 
 // Refresh outcomes (B1-R03).

@@ -15,14 +15,14 @@ func TestPins(t *testing.T) {
 		// v4 is an annotated tag: the commit it names counts, not itself.
 		return parseTags(c + "\trefs/tags/v4\n" + a + "\trefs/tags/v4^{}\n" + a + "\trefs/tags/v4.2.1\n" + b + "\trefs/tags/v40.0.0\n"), nil
 	}
-	exists := func(path string) bool { return path == ".github/workflows/v2.yml" }
+	exists := func(path string) bool { return path == ".github/workflows/ci.yml" }
 	for _, x := range []struct {
 		line string
 		good bool
 	}{
 		{"- uses: some/action@" + a + " # v4", true},
 		{"- uses: some/action/sub/dir@" + a + " # v4.2.1", true},
-		{"uses: ./.github/workflows/v2.yml", true},
+		{"uses: ./.github/workflows/ci.yml", true},
 		{"- uses: some/action@" + a, false},
 		{"- uses: some/action@v4", false},
 		{"- uses: some/action@" + a[:39] + " # v4", false},

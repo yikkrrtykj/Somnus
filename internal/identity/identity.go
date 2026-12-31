@@ -56,7 +56,7 @@ type Observation struct {
 	Vendor            string    `json:"vendor,omitempty"`
 	Serial            string    `json:"serial,omitempty"`
 	// SerialInStack: the serial is of a switch that stacks with nothing,
-	// which V2 up to 2.2.5 read without one (snmp.chassisSerial).
+	// which releases up to 2.2.5 read without one (snmp.chassisSerial).
 	SerialInStack bool   `json:"serial_in_stack,omitempty"`
 	ChassisID     string `json:"chassis_id,omitempty"`
 	// ChassisIDSubtype is the LLDP chassis ID subtype; only "mac" can be identity.

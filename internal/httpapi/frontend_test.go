@@ -9,7 +9,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
+	"github.com/yikkrrtykj/somnus/internal/httpapi"
 )
 
 // TestC10EmbeddedFrontend: the SPA index answers the root and client
@@ -47,7 +47,7 @@ func TestC10EmbeddedFrontend(t *testing.T) {
 	if r.StatusCode != 200 || body != "console.log(1)" || !strings.Contains(r.Header.Get("Cache-Control"), "immutable") || !strings.Contains(r.Header.Get("Content-Type"), "javascript") {
 		t.Fatalf("asset: %d %v", r.StatusCode, r.Header)
 	}
-	for _, p := range []string{"/assets/missing.js", "/favicon.ico", "/.gitkeep", "/api/v2/nope", "/api"} {
+	for _, p := range []string{"/assets/missing.js", "/favicon.ico", "/.gitkeep", "/api/nope", "/api"} {
 		if r, body := get(p); r.StatusCode != 404 || !strings.Contains(body, `"not_found"`) {
 			t.Fatalf("%s must be a JSON 404: %d %s", p, r.StatusCode, body)
 		}
@@ -67,18 +67,18 @@ func TestC11LanguageIsolation(t *testing.T) {
 	e := setup(t)
 	op := e.login("oper")
 	csrf := []string{"X-CSRF-Token", op.csrf}
-	got := data(op.do("PUT", "/api/v2/me/preferences", map[string]any{"language": "en-US"}, 200, csrf...))
+	got := data(op.do("PUT", "/api/me/preferences", map[string]any{"language": "en-US"}, 200, csrf...))
 	if got["language"] != "en-US" {
 		t.Fatalf("preference: %v", got)
 	}
-	if again := data(e.login("oper").do("GET", "/api/v2/me/preferences", nil, 200)); again["language"] != "en-US" {
+	if again := data(e.login("oper").do("GET", "/api/me/preferences", nil, 200)); again["language"] != "en-US" {
 		t.Fatalf("preference after a new sign-in: %v", again)
 	}
-	bad := op.do("PUT", "/api/v2/me/preferences", map[string]any{"language": "fr-FR"}, 400, csrf...)
+	bad := op.do("PUT", "/api/me/preferences", map[string]any{"language": "fr-FR"}, 400, csrf...)
 	if eb := bad["error"].(map[string]any); eb["code"] != "bad_request" || eb["reason"] != "unsupported_language" {
 		t.Fatalf("unsupported language: %v", eb)
 	}
-	screen := data(op.do("GET", "/api/v2/workspaces/demo/projections/bigscreen", nil, 200))
+	screen := data(op.do("GET", "/api/workspaces/demo/projections/bigscreen", nil, 200))
 	if screen["language"] != "zh-CN" {
 		t.Fatalf("big screen follows an operator preference: %v", screen["language"])
 	}

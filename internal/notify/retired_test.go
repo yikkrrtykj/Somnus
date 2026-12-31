@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // A site that had the player alert on is upgraded while players are down:

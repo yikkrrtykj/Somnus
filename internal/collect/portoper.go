@@ -4,8 +4,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/identity"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
 )
 
 // PortOperMaxAge is how long the port states of an IF-MIB read count as

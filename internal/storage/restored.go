@@ -5,13 +5,15 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"os"
+
+	"github.com/yikkrrtykj/somnus/internal/legacy"
 )
 
 // restoredMark is the application_id a restored database starts with: the
 // data in it was live somewhere else or earlier, so what it says about
 // sending messages out is confirmed once by a person first. It lives in the
 // file header, so it stays with the file wherever it is moved, on any schema.
-const restoredMark = 0x4d563252 // "MV2R"
+const restoredMark = 0x534d4e52 // "SMNR"
 
 // markRestored writes the mark into a database file nobody has open
 // (application_id: bytes 68..71 of the SQLite header, big-endian).
@@ -31,7 +33,7 @@ func (s *Store) Restored(ctx context.Context) (bool, error) {
 	err := s.Read(ctx, func(tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `PRAGMA application_id`).Scan(&id)
 	})
-	return id == restoredMark, err
+	return id == restoredMark || id == legacy.RestoredMark, err
 }
 
 // ConfirmRestored clears the mark.

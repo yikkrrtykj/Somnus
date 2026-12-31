@@ -1,7 +1,6 @@
-// Package config loads and validates the V2 runtime configuration.
+// Package config loads and validates the runtime configuration.
 //
-// A Standalone instance may listen on the venue LAN; a Shadow instance only on
-// loopback. The data directory must be an absolute local path.
+// The data directory must be an absolute local path.
 package config
 
 import (
@@ -20,7 +19,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
+	"github.com/yikkrrtykj/somnus/internal/legacy"
+	"github.com/yikkrrtykj/somnus/internal/logging"
 )
 
 // MaxFileBytes bounds the configuration file size.
@@ -49,9 +49,8 @@ func (d Duration) D() time.Duration { return time.Duration(d) }
 
 // Config is the complete runtime configuration.
 type Config struct {
-	// Listen is the web address (IP:port). Standalone installs use
-	// 0.0.0.0:8088 so the venue's computers reach it by the server's IP;
-	// shadow mode accepts loopback addresses only.
+	// Listen is the web address (IP:port). An installation uses 0.0.0.0:8088
+	// so the venue's computers reach it by the server's IP.
 	Listen          string   `json:"listen"`
 	DataDir         string   `json:"data_dir"`
 	LogLevel        string   `json:"log_level"`
@@ -66,6 +65,13 @@ type Config struct {
 	// has them is accepted, their values mean nothing.
 	RetiredKioskMaxTTL     json.RawMessage `json:"kiosk_max_ttl,omitempty"`
 	RetiredKioskSessionTTL json.RawMessage `json:"kiosk_session_ttl,omitempty"`
+
+	// Retired with the trial mode beside another program (up to 2.3.1). What
+	// an installation has in its config.json is accepted; a file that asks for
+	// the trial, which never sent anything, is not taken for a real one.
+	RetiredDeployMode         string          `json:"deploy_mode,omitempty"`
+	RetiredShadowMode         bool            `json:"shadow_mode,omitempty"`
+	RetiredShadowCollectionOK json.RawMessage `json:"shadow_collection_approved,omitempty"`
 
 	SessionIdleTimeout     Duration `json:"session_idle_timeout"`
 	SessionAbsoluteTimeout Duration `json:"session_absolute_timeout"`
@@ -159,21 +165,21 @@ type Config struct {
 
 	// B3 monitoring runtime (Ping, custom Ping DNS, players, topology,
 	// unified snapshot, SSE). Off unless enabled; needs prometheus_url.
-	// monitor_file lists the per-Workspace Ping / player configuration.
-	MonitorEnabled bool   `json:"monitor_enabled"`
-	MonitorFile    string `json:"monitor_file"`
-	// MonitorRefreshInterval is the Ping and Players compute tick (V2.0-D
+	// ping_file lists the per-Workspace Ping / player configuration.
+	PingEnabled bool   `json:"ping_enabled"`
+	PingFile    string `json:"ping_file"`
+	// PingRefreshInterval is the Ping and Players compute tick (2.0-D
 	// F02: 1 s, so a 1 s ISP probe is seen within one tick).
-	MonitorRefreshInterval Duration `json:"monitor_refresh_interval"`
-	// MonitorCustomTargetDir is the controlled directory of the
+	PingRefreshInterval Duration `json:"ping_refresh_interval"`
+	// PingCustomTargetDir is the controlled directory of the
 	// per-Workspace custom Ping target files (empty: never written). It
 	// must not overlap a reserved target directory.
-	MonitorCustomTargetDir string `json:"monitor_custom_target_dir"`
-	// MonitorPlayerTargetDir is the controlled directory of per-Workspace
+	PingCustomTargetDir string `json:"ping_custom_target_dir"`
+	// PingPlayerTargetDir is the controlled directory of per-Workspace
 	// player-ping file_sd target files (empty: never written). Must not
-	// overlap MonitorCustomTargetDir, InfraAPTargetDir, or a reserved target
+	// overlap PingCustomTargetDir, InfraAPTargetDir, or a reserved target
 	// directory.
-	MonitorPlayerTargetDir string `json:"monitor_player_target_dir"`
+	PingPlayerTargetDir string `json:"ping_player_target_dir"`
 	// SSE bounds (B3-8 / B3-R05).
 	SSEMaxConnections     int      `json:"sse_max_connections"`
 	SSEMaxPerPrincipal    int      `json:"sse_max_per_principal"`
@@ -182,7 +188,7 @@ type Config struct {
 	SSEHeartbeat          Duration `json:"sse_heartbeat"`
 	SSERevalidateInterval Duration `json:"sse_revalidate_interval"`
 
-	// V2.0-D F01 operator diagnostics (run only on request). IPerfPath is
+	// 2.0-D F01 operator diagnostics (run only on request). IPerfPath is
 	// the iperf3 binary executed directly (no shell); empty disables
 	// iPerf on this instance. IPerfTimeout bounds one whole test.
 	// DHCPStepTimeout bounds each DHCP device step (connect, login, one
@@ -192,16 +198,6 @@ type Config struct {
 	DHCPStepTimeout  Duration `json:"dhcp_step_timeout"`
 	DHCPTotalTimeout Duration `json:"dhcp_total_timeout"`
 
-	// V2.0-E E3/E6. ShadowMode (default true) is the hard ban on any
-	// external notification: alerts are evaluated and recorded, every
-	// delivery is recorded as suppressed_shadow and no request ever leaves
-	// the process. Only an explicit "shadow_mode": false enables Feishu.
-	ShadowMode bool `json:"shadow_mode"`
-	// ShadowCollectionApproved records the Owner approval of the V2 SNMP
-	// collector scope (collection_file) during shadow running (Roadmap
-	// 8.1 #1: no second full SNMP walk of the venue switches). Without it
-	// shadow mode refuses collection_enabled.
-	ShadowCollectionApproved bool `json:"shadow_collection_approved"`
 	// NotifyInterval is the alert evaluation and delivery tick;
 	// NotifySendTimeout bounds one Feishu request.
 	NotifyInterval Duration `json:"notify_interval"`
@@ -214,44 +210,41 @@ type Config struct {
 	// deliveries kept per Workspace (open events are never pruned).
 	AlertMaxRows int `json:"alert_max_rows"`
 	// SyslogListen is the UDP address device syslog is received on (#231).
-	// "auto" (default): 0.0.0.0:514 in standalone mode, off in shadow mode
-	// (another receiver may own the port there); "off" disables it. Only
-	// datagrams from addresses in the collection plan are accepted.
+	// "auto" (default) is 0.0.0.0:514, "off" disables it. Only datagrams from
+	// addresses in the collection plan are accepted.
 	SyslogListen string `json:"syslog_listen"`
 	// SyslogRetention / SyslogMaxRows bound the stored device logs.
 	SyslogRetention Duration `json:"syslog_retention"`
 	SyslogMaxRows   int      `json:"syslog_max_rows"`
 
-	// E-R01: DeployMode is "" (inferred from shadow_mode), "shadow", or
-	// "standalone". Whether a Workspace sends to Feishu is set on its page
-	// (off until ticked); "notifications_enabled": false is the server's own
-	// stop switch over all of them.
-	// MonitorInfraTargetDir and InfraSNMPTargetDir write Standalone Prometheus
-	// file_sd target lists and are refused in shadow mode.
-	DeployMode            string `json:"deploy_mode"`
-	NotificationsEnabled  bool   `json:"notifications_enabled"`
-	MonitorInfraTargetDir string `json:"monitor_infra_target_dir"`
-	InfraSNMPTargetDir    string `json:"infra_snmp_target_dir"`
+	// Whether a Workspace sends to Feishu is set on its page (off until
+	// ticked); "notifications_enabled": false is the server's own stop switch
+	// over all of them.
+	// PingInfraTargetDir and InfraSNMPTargetDir hold the file_sd target
+	// lists of the Prometheus of this installation.
+	NotificationsEnabled bool   `json:"notifications_enabled"`
+	PingInfraTargetDir   string `json:"ping_infra_target_dir"`
+	InfraSNMPTargetDir   string `json:"infra_snmp_target_dir"`
 	// SNMPExporter is the loopback address of the Standalone SNMP Exporter,
 	// which reads the communities typed on the page. The service unit sets
-	// it (MONITOR_SNMP_EXPORTER), so an upgrade needs no edit here.
+	// it (SOMNUS_SNMP_EXPORTER), so an upgrade needs no edit here.
 	SNMPExporter string `json:"snmp_exporter"`
 	// SomnusSNMP is the loopback address of somnus-snmp, the other program
-	// that can read the devices (MONITOR_SOMNUS_SNMP), and SNMPAuthFile the
-	// exporter's own community file (MONITOR_SNMP_AUTH_FILE), which it needs
+	// that can read the devices (SOMNUS_SNMP), and SNMPAuthFile the
+	// exporter's own community file (SOMNUS_SNMP_AUTH_FILE), which it needs
 	// as well. Both are set by the service unit.
 	SomnusSNMP   string `json:"somnus_snmp"`
 	SNMPAuthFile string `json:"snmp_auth_file"`
 	// PingListen is the loopback address the counters of the dense pings are
-	// scraped at. The Standalone service unit sets it (MONITOR_PING_LISTEN);
+	// scraped at. The Standalone service unit sets it (SOMNUS_PING_LISTEN);
 	// empty: no dense pings, loss is that of the probes.
 	PingListen string `json:"ping_listen"`
 	// Probe is the loopback address of somnus-probe, which sends the pings.
-	// The Standalone service unit sets it (MONITOR_PROBE).
+	// The Standalone service unit sets it (SOMNUS_PROBE).
 	Probe string `json:"probe"`
 	// OwnPrometheus is the loopback address of the Prometheus that belongs to
 	// this installation and may be restarted by it. The Standalone service
-	// unit sets it (MONITOR_PROMETHEUS).
+	// unit sets it (SOMNUS_PROMETHEUS).
 	OwnPrometheus string `json:"own_prometheus"`
 }
 
@@ -303,19 +296,19 @@ func Default() Config {
 		CollectionQueueLimit:     4096,
 		CollectionReloadInterval: Duration(time.Minute),
 
-		InfraRefreshInterval:   Duration(5 * time.Second),
-		MonitorRefreshInterval: Duration(time.Second),
-		SSEMaxConnections:      512, SSEMaxPerPrincipal: 128, SSEMaxPerWorkspace: 320, SSEMaxEventBytes: 2 << 20,
+		InfraRefreshInterval: Duration(5 * time.Second),
+		PingRefreshInterval:  Duration(time.Second),
+		SSEMaxConnections:    512, SSEMaxPerPrincipal: 128, SSEMaxPerWorkspace: 320, SSEMaxEventBytes: 2 << 20,
 		SSEHeartbeat: Duration(15 * time.Second), SSERevalidateInterval: Duration(5 * time.Second),
 		IPerfPath: "iperf3", IPerfTimeout: Duration(90 * time.Second),
 		DHCPStepTimeout: Duration(8 * time.Second), DHCPTotalTimeout: Duration(45 * time.Second),
-		ShadowMode: true, NotificationsEnabled: true, InternetProbeTargets: []string{"223.5.5.5:53", "119.29.29.29:53"}, NotifyInterval: Duration(time.Second), NotifySendTimeout: Duration(8 * time.Second), AlertMaxRows: 20000,
+		NotificationsEnabled: true, InternetProbeTargets: []string{"223.5.5.5:53", "119.29.29.29:53"}, NotifyInterval: Duration(time.Second), NotifySendTimeout: Duration(8 * time.Second), AlertMaxRows: 20000,
 		SyslogListen: "auto", SyslogRetention: Duration(7 * 24 * time.Hour), SyslogMaxRows: 1_000_000,
 	}
 }
 
 // Load reads a JSON configuration file (unknown fields rejected), applies
-// MONITOR_LISTEN / MONITOR_DATA_DIR overrides and validates the result.
+// SOMNUS_LISTEN / SOMNUS_DATA_DIR overrides and validates the result.
 func Load(path string, getenv func(string) string) (Config, error) {
 	cfg := Default()
 	if path != "" {
@@ -331,7 +324,7 @@ func Load(path string, getenv func(string) string) (Config, error) {
 		if len(raw) > MaxFileBytes {
 			return Config{}, errors.New("config file exceeds 1 MiB")
 		}
-		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder := json.NewDecoder(bytes.NewReader(legacy.Settings(raw)))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&cfg); err != nil {
 			return Config{}, fmt.Errorf("decode config: %w", err)
@@ -341,28 +334,28 @@ func Load(path string, getenv func(string) string) (Config, error) {
 		}
 	}
 	if getenv != nil {
-		if value := getenv("MONITOR_LISTEN"); value != "" {
+		if value := legacy.Getenv(getenv, "SOMNUS_LISTEN"); value != "" {
 			cfg.Listen = value
 		}
-		if value := getenv("MONITOR_DATA_DIR"); value != "" {
+		if value := legacy.Getenv(getenv, "SOMNUS_DATA_DIR"); value != "" {
 			cfg.DataDir = value
 		}
-		if value := getenv("MONITOR_SNMP_EXPORTER"); value != "" {
+		if value := legacy.Getenv(getenv, "SOMNUS_SNMP_EXPORTER"); value != "" {
 			cfg.SNMPExporter = value
 		}
-		if value := getenv("MONITOR_SOMNUS_SNMP"); value != "" {
+		if value := legacy.Getenv(getenv, "SOMNUS_SNMP"); value != "" {
 			cfg.SomnusSNMP = value
 		}
-		if value := getenv("MONITOR_SNMP_AUTH_FILE"); value != "" {
+		if value := legacy.Getenv(getenv, "SOMNUS_SNMP_AUTH_FILE"); value != "" {
 			cfg.SNMPAuthFile = value
 		}
-		if value := getenv("MONITOR_PING_LISTEN"); value != "" {
+		if value := legacy.Getenv(getenv, "SOMNUS_PING_LISTEN"); value != "" {
 			cfg.PingListen = value
 		}
-		if value := getenv("MONITOR_PROBE"); value != "" {
+		if value := legacy.Getenv(getenv, "SOMNUS_PROBE"); value != "" {
 			cfg.Probe = value
 		}
-		if value := getenv("MONITOR_PROMETHEUS"); value != "" {
+		if value := legacy.Getenv(getenv, "SOMNUS_PROMETHEUS"); value != "" {
 			cfg.OwnPrometheus = value
 		}
 	}
@@ -379,8 +372,6 @@ func (c Config) Validate() error {
 		problems = append(problems, "listen port must be 0..65535")
 	} else if addr, err := netip.ParseAddr(host); err != nil || addr.IsMulticast() {
 		problems = append(problems, "listen must name an IP address of this server (0.0.0.0 for all of them)")
-	} else if !addr.IsLoopback() && c.EffectiveDeployMode() != "standalone" {
-		problems = append(problems, "listen must be a loopback IP address in shadow mode (only Standalone serves the venue LAN)")
 	}
 	for _, l := range []struct{ name, addr string }{{"snmp_exporter", c.SNMPExporter}, {"somnus_snmp", c.SomnusSNMP}, {"ping_listen", c.PingListen}, {"probe", c.Probe}, {"own_prometheus", c.OwnPrometheus}} {
 		if l.addr == "" {
@@ -552,22 +543,22 @@ func (c Config) Validate() error {
 	if c.InfraSNMPTargetDir != "" && !filepath.IsAbs(c.InfraSNMPTargetDir) {
 		problems = append(problems, "infra_snmp_target_dir must be an absolute path")
 	}
-	if c.MonitorEnabled && (c.MonitorFile == "" || !filepath.IsAbs(c.MonitorFile) || c.PrometheusURL == "") {
-		problems = append(problems, "monitor_file must be an absolute path and prometheus_url set when monitor_enabled is true")
+	if c.PingEnabled && (c.PingFile == "" || !filepath.IsAbs(c.PingFile) || c.PrometheusURL == "") {
+		problems = append(problems, "ping_file must be an absolute path and prometheus_url set when ping_enabled is true")
 	}
-	if c.MonitorRefreshInterval.D() < time.Second || c.MonitorRefreshInterval.D() > 30*time.Second {
-		problems = append(problems, "monitor_refresh_interval must be 1s..30s")
+	if c.PingRefreshInterval.D() < time.Second || c.PingRefreshInterval.D() > 30*time.Second {
+		problems = append(problems, "ping_refresh_interval must be 1s..30s")
 	}
-	if c.MonitorCustomTargetDir != "" && !filepath.IsAbs(c.MonitorCustomTargetDir) {
-		problems = append(problems, "monitor_custom_target_dir must be an absolute path")
+	if c.PingCustomTargetDir != "" && !filepath.IsAbs(c.PingCustomTargetDir) {
+		problems = append(problems, "ping_custom_target_dir must be an absolute path")
 	}
-	if c.MonitorPlayerTargetDir != "" && !filepath.IsAbs(c.MonitorPlayerTargetDir) {
-		problems = append(problems, "monitor_player_target_dir must be an absolute path")
+	if c.PingPlayerTargetDir != "" && !filepath.IsAbs(c.PingPlayerTargetDir) {
+		problems = append(problems, "ping_player_target_dir must be an absolute path")
 	}
-	if c.MonitorInfraTargetDir != "" && !filepath.IsAbs(c.MonitorInfraTargetDir) {
-		problems = append(problems, "monitor_infra_target_dir must be an absolute path")
+	if c.PingInfraTargetDir != "" && !filepath.IsAbs(c.PingInfraTargetDir) {
+		problems = append(problems, "ping_infra_target_dir must be an absolute path")
 	}
-	targetDirs := []string{c.MonitorPlayerTargetDir, c.MonitorCustomTargetDir, c.MonitorInfraTargetDir, c.InfraAPTargetDir, c.InfraSNMPTargetDir}
+	targetDirs := []string{c.PingPlayerTargetDir, c.PingCustomTargetDir, c.PingInfraTargetDir, c.InfraAPTargetDir, c.InfraSNMPTargetDir}
 	dirOverlap := false
 	for i := 0; i < len(targetDirs) && !dirOverlap; i++ {
 		for j := i + 1; j < len(targetDirs); j++ {
@@ -580,20 +571,9 @@ func (c Config) Validate() error {
 	if dirOverlap {
 		problems = append(problems, "target directories must not overlap")
 	}
-	switch c.DeployMode {
-	case "":
-	case "shadow":
-		if !c.ShadowMode {
-			problems = append(problems, "deploy_mode shadow requires shadow_mode: true")
-		}
-	case "standalone":
-		if c.ShadowMode {
-			problems = append(problems, "deploy_mode standalone requires shadow_mode: false (real alerts stay off unless notifications_enabled is also true)")
-		}
-	default:
-		problems = append(problems, "deploy_mode must be empty, shadow or standalone")
+	if c.RetiredShadowMode || c.RetiredDeployMode != "" && c.RetiredDeployMode != "standalone" {
+		problems = append(problems, "shadow_mode (the trial mode) is gone: install anew")
 	}
-	problems = append(problems, c.shadowProblems()...)
 	if c.SSEMaxConnections < 1 || c.SSEMaxConnections > 10000 || c.SSEMaxPerPrincipal < 1 || c.SSEMaxPerPrincipal > c.SSEMaxConnections ||
 		c.SSEMaxPerWorkspace < 1 || c.SSEMaxPerWorkspace > 4096 ||
 		c.SSEMaxEventBytes < 4096 || c.SSEMaxEventBytes > 16<<20 ||
@@ -613,59 +593,9 @@ func (c Config) SyslogAddress() string {
 	case "off":
 		return ""
 	case "auto", "":
-		if c.EffectiveDeployMode() == "standalone" {
-			return "0.0.0.0:514"
-		}
-		return ""
+		return "0.0.0.0:514"
 	}
 	return c.SyslogListen
-}
-
-// EffectiveDeployMode returns "shadow" or "standalone".
-func (c Config) EffectiveDeployMode() string {
-	if c.DeployMode != "" {
-		return c.DeployMode
-	}
-	if c.ShadowMode {
-		return "shadow"
-	}
-	return "standalone"
-}
-
-// ReservedTargetDirs are the default target locations of another
-// Prometheus on the host (container path and Docker volume root). Nothing
-// is written there in shadow mode.
-var ReservedTargetDirs = []string{"/etc/prometheus/targets", "/var/lib/docker/volumes"}
-
-// shadowProblems enforces the shadow-mode hard ban (Roadmap 8.1): no
-// external notification (enforced by the runtime), no write into the
-// target locations of another Prometheus, and no SNMP collection without
-// the approved scope.
-func (c Config) shadowProblems() []string {
-	if !c.ShadowMode {
-		return nil
-	}
-	var out []string
-	if c.MonitorInfraTargetDir != "" {
-		out = append(out, "shadow_mode: monitor_infra_target_dir is disallowed in shadow mode (Standalone only)")
-	}
-	if c.InfraSNMPTargetDir != "" {
-		out = append(out, "shadow_mode: infra_snmp_target_dir is disallowed in shadow mode (Standalone only)")
-	}
-	for _, d := range []string{c.InfraAPTargetDir, c.MonitorCustomTargetDir, c.MonitorPlayerTargetDir, c.DataDir} {
-		if d == "" {
-			continue
-		}
-		for _, r := range ReservedTargetDirs {
-			if targetDirsOverlap(d, r) {
-				out = append(out, fmt.Sprintf("shadow_mode: %s overlaps the reserved location %s", d, r))
-			}
-		}
-	}
-	if c.CollectionEnabled && !c.ShadowCollectionApproved {
-		out = append(out, "shadow_mode: collection_enabled needs shadow_collection_approved (Owner-approved collection_file scope)")
-	}
-	return out
 }
 
 func targetDirsOverlap(a, b string) bool {
@@ -682,7 +612,7 @@ func subPathOf(p, base string) bool {
 }
 
 // DatabasePath is the primary SQLite database location.
-func (c Config) DatabasePath() string { return filepath.Join(c.DataDir, "monitor.db") }
+func (c Config) DatabasePath() string { return legacy.Database(filepath.Join(c.DataDir, "somnus.db")) }
 
 // KeyDir holds backup authentication keys, separate from the database.
 func (c Config) KeyDir() string { return filepath.Join(c.DataDir, "keys") }

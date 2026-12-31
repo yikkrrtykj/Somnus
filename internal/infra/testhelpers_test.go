@@ -3,7 +3,7 @@ package infra
 import (
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/filesd"
+	"github.com/yikkrrtykj/somnus/internal/filesd"
 )
 
 // Helpers only the tests use.

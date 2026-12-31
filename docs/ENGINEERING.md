@@ -7,14 +7,14 @@
 
 | 目录/文件 | 责任 |
 |---|---|
-| `cmd/monitor/` | 程序入口和命令行工具 |
+| `cmd/somnus/` | 程序入口和命令行工具 |
 | `internal/` | 采集、身份、告警、通知、配置、存储和 HTTP 接口，每个目录一个领域 |
 | `web/` | React + TypeScript 页面，构建后嵌入程序 |
 | `probe/` | somnus-probe（Rust）：发 Ping、TCP 和网页检测，范围和数据格式见 [probe/README.md](../probe/README.md) |
 | `probe/snmp/` | somnus-snmp（Rust）：读交换机和防火墙的 SNMP：给 Prometheus 的指标，和 Somnus 自己要的设备内容，见 [probe/snmp/README.md](../probe/snmp/README.md) |
-| `deploy/v2/` | 安装、升级、退回脚本和 systemd、Prometheus、Exporter 配置 |
-| `fixtures/v2/` | 脱敏或合成样例；`*-golden.json` 在标签 `v2.2.5` 生成，不再重新生成 |
-| `.github/workflows/` 与 `tools/ci/` | 分层自动验证与汇总门禁，具体触发规则见 [发布门禁](v2/RELEASE-GATES.md) |
+| `deploy/` | 安装、升级、退回脚本和 systemd、Prometheus、Exporter 配置 |
+| `fixtures/` | 脱敏或合成样例；`*-golden.json` 在标签 `v2.2.5` 生成，不再重新生成 |
+| `.github/workflows/` 与 `tools/ci/` | 分层自动验证与汇总门禁，具体触发规则见 [发布门禁](RELEASE-GATES.md) |
 
 新增逻辑优先放入对应领域模块，入口只做编排。不要新增一套重复配置模型。
 配置/API/持久化格式修改必须说明旧数据如何读取、何时写回、失败如何保留原数据；必要时提供迁移及恢复步骤。
@@ -51,10 +51,10 @@
 | Rust | 在 `probe/` 内：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` |
 | Go | `gofmt -l cmd internal deploy`、`go vet ./...`、`go test ./internal/<相关包>` |
 | 页面 | 在 `web/`：`npm run typecheck`、`npm run check:i18n`、`npx vite build`、相关 `npx playwright test e2e/<文件>` |
-| 部署/Shell | `shellcheck -x deploy/v2/*.sh`、`go test ./deploy/v2` |
+| 部署/Shell | `shellcheck -x deploy/*.sh`、`go test ./deploy` |
 | 纯文档/编辑器规范 | diff 检查、相对链接存在性、命令/源码路径核对、规则冲突及敏感内容检查 |
 
-GitHub CI 按变更范围分层执行适用工作流，并由常驻汇总检查 `V2 CI Gate`、`Phase 0 CI Gate` 判定全部适用任务通过；需要全量验证时手动触发 `Full Compatibility Qualification`。
+GitHub CI 按变更范围分层执行适用工作流，并由常驻汇总检查 `Somnus CI Gate`、`Phase 0 CI Gate` 判定全部适用任务通过；需要全量验证时手动触发 `Full Compatibility Qualification`。
 已有 CI 保留；不得为了“变绿”删除断言或降低门槛。测试契约确已改变时先确认需求和行为，再更新过期断言。
 
 本地缺工具/版本不符：记录“未运行/非目标环境”，继续可做的验证和普通 push，随后核对 CI。

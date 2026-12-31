@@ -5,9 +5,8 @@
 
 ## 环境与协作
 
-- 仓库：`https://github.com/yikkrrtykj/somnus`（原名 `monitor-autoconfig`，旧地址由 GitHub 跳转，不要再用旧名新建仓库）。程序名 `monitor-v2`、Go module 路径和服务器目录沿用旧名。
+- 仓库：`https://github.com/yikkrrtykj/somnus`（原名 `monitor-autoconfig`，旧地址由 GitHub 跳转，不要再用旧名新建仓库）。程序、服务、服务器目录和 Go module 都叫 `somnus`。
 - 公司服务器的地址和目录不写进仓库（仓库公开），需要时问用户。
-- V1 平台组合（代码在标签 `v2.2.5`，main 已删除）：LibreNMS、Prometheus、Grafana、8088 大屏/控制台、Python API、飞书 Bridge、Docker Compose。
 - Agent 分析、实施限定修复、审查提交，提供完整部署验收命令；服务器由用户复制命令执行。默认中文。
 - 当前代码更新使用 Issue + `codex/` 分支 + PR，详见 [Git 工作流](GIT_WORKFLOW.md)；历史直接 push main 的记录见 [原文归档 #44](https://github.com/yikkrrtykj/somnus/issues/44)。禁止 amend、rebase 和 force push。
 - 不制作 Linux 验证包或单独测试镜像；本地缺 Linux Python 3.13、Node 22 或 ShellCheck 只记录未测，不单独阻止 push。
@@ -23,7 +22,7 @@ ISP 已多轮生产验证，除真实生产故障外不重新审查或重构。
 | 虚拟 IP | HA logical VIP；ISP/WAN authoritative inventory source；LibreNMS ping-only |
 | 两台实机各自的管理 IP | 物理 HA 单元；full SNMP / health / uptime |
 
-V1 的配置键：`FIREWALL_PING` 和 `FIREWALL_SNMP_TARGETS` 填虚拟 IP，`FIREWALL_UNIT_SNMP_TARGETS` 填两台实机的 IP。实际地址只在服务器配置里，不写进仓库。
+实际地址只在服务器配置里，不写进仓库。
 
 `FIREWALL_SNMP_COMMUNITY` 的实际值保留在服务器配置，不把交接中的真实采集凭据复制进 Git。
 

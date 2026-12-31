@@ -9,23 +9,23 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/live"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
+	"github.com/yikkrrtykj/somnus/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/ingest/prom"
+	"github.com/yikkrrtykj/somnus/internal/live"
+	"github.com/yikkrrtykj/somnus/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/players"
+	"github.com/yikkrrtykj/somnus/internal/topology"
 )
 
-// applyMonitorFile re-reads the monitor file and applies it, composed with
+// applyPingFile re-reads the ping file and applies it, composed with
 // the managed (database) sections, for the active Workspaces. A file that
 // does not parse keeps its last parsed plan; managed sections still apply.
-func (a *App) applyMonitorFile(ctx context.Context) {
+func (a *App) applyPingFile(ctx context.Context) {
 	a.applyMu.Lock()
 	defer a.applyMu.Unlock()
 	file := a.last.monitorFile
-	if parsed, failed := readPlanFile(a, a.Config.MonitorFile, "monitor file", ping.ParseFile); failed == "" {
+	if parsed, failed := readPlanFile(a, a.Config.PingFile, "ping file", ping.ParseFile); failed == "" {
 		file = parsed
 		if file == nil {
 			file = []ping.Config{}
@@ -107,7 +107,7 @@ func (a *App) applyMonitorFile(ctx context.Context) {
 		configured["topology"][c.WorkspaceID] = tc.Enabled
 	}
 	// Authorization windows of the configured targets are persisted before
-	// any target becomes effective (V2.0-C C5, fail-closed): when they
+	// any target becomes effective (2.0-C C5, fail-closed): when they
 	// cannot be written, no new or changed target starts; each still
 	// active Workspace keeps the targets it ran with (whose windows are
 	// unchanged) and a Workspace that left active is still removed.
@@ -162,20 +162,20 @@ func (a *App) applyMonitorFile(ctx context.Context) {
 	a.signalHealth()
 }
 
-// runMonitor applies the monitor file at start and every reload interval
+// runMonitor applies the ping file at start and every reload interval
 // and runs the Ping refresher until ctx ends.
 func (a *App) runMonitor(ctx context.Context) {
 	if a.Infra != nil {
 		a.applyInfraFile(ctx) // the Ping plan includes the found WAN lines
 	}
-	a.applyMonitorFile(ctx)
+	a.applyPingFile(ctx)
 	// Shutdown waits for these: the final checkpoint and Store.Close
 	// follow this function's return, and a refresher still writing then
 	// fails.
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	wg.Go(func() { a.Ping.Run(ctx) })
-	wg.Go(func() { a.Players.Run(ctx, a.Config.MonitorRefreshInterval.D()) })
+	wg.Go(func() { a.Players.Run(ctx, a.Config.PingRefreshInterval.D()) })
 	// Topology: each Workspace refreshes on its own period; the tick only
 	// checks which are due.
 	wg.Go(func() { a.Topology.Run(ctx, time.Second) })
@@ -194,13 +194,13 @@ func (a *App) runMonitor(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			a.applyMonitorFile(ctx)
+			a.applyPingFile(ctx)
 		case <-aps.C:
 			// An AP that was just found (or left) does not wait for the
 			// next reload.
 			if now := a.apLists(); now != known {
 				known = now
-				a.applyMonitorFile(ctx)
+				a.applyPingFile(ctx)
 			}
 		}
 	}
@@ -215,15 +215,15 @@ func (a *App) newMonitor() error {
 		return err
 	}
 	var dir *ping.TargetDir
-	if a.Config.MonitorCustomTargetDir != "" {
-		d, err := ping.OpenTargetDir(a.Config.MonitorCustomTargetDir)
+	if a.Config.PingCustomTargetDir != "" {
+		d, err := ping.OpenTargetDir(a.Config.PingCustomTargetDir)
 		if err != nil {
 			return err
 		}
 		dir = &d
 	}
-	if a.Config.MonitorInfraTargetDir != "" {
-		id, err := ping.OpenInfraTargetDir(a.Config.MonitorInfraTargetDir)
+	if a.Config.PingInfraTargetDir != "" {
+		id, err := ping.OpenInfraTargetDir(a.Config.PingInfraTargetDir)
 		if err != nil {
 			return err
 		}
@@ -248,7 +248,7 @@ func (a *App) newMonitor() error {
 		ActiveWorkspace: collect.StoreChecker(a.Store.Reader()),
 		ExtraClaims:     extraClaims,
 		Store:           a.Store,
-		Interval:        a.Config.MonitorRefreshInterval.D(),
+		Interval:        a.Config.PingRefreshInterval.D(),
 		RedactKey:       a.redactKey,
 		Logger:          a.Logger,
 	})
@@ -266,8 +266,8 @@ func (a *App) newMonitor() error {
 	// Finish wiring Historian defaults cleanly.
 	a.History.Init()
 	var pdir *players.TargetDir
-	if a.Config.MonitorPlayerTargetDir != "" {
-		pd, err := players.OpenTargetDir(a.Config.MonitorPlayerTargetDir)
+	if a.Config.PingPlayerTargetDir != "" {
+		pd, err := players.OpenTargetDir(a.Config.PingPlayerTargetDir)
 		if err != nil {
 			return err
 		}

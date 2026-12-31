@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/identity"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
 )
 
 // member is one unit of a firewall pair as it answers at the shared address.
@@ -66,7 +66,7 @@ func TestFirewallPairStaysOneThroughAFailover(t *testing.T) {
 	ctx := context.Background()
 	prom := &pairCounters{}
 	b := newBlankInstall(t, prom.ServeHTTP)
-	raw, err := os.ReadFile("../../fixtures/v2/config/filled-in.json")
+	raw, err := os.ReadFile("../../fixtures/config/filled-in.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestFirewallUnitsAreDevicesOfTheirOwn(t *testing.T) {
 	ctx := context.Background()
 	prom := &pairCounters{}
 	b := newBlankInstall(t, prom.ServeHTTP)
-	raw, err := os.ReadFile("../../fixtures/v2/config/filled-in.json")
+	raw, err := os.ReadFile("../../fixtures/config/filled-in.json")
 	if err != nil {
 		t.Fatal(err)
 	}

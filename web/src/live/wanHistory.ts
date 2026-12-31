@@ -79,12 +79,12 @@ export function useWANHistory(ws: string | undefined, ids: string[], r: Range, n
     enabled: !!ws && ids.length > 0,
     retry: false,
     refetchInterval: r.mode === "live" ? 30_000 : false,
-    queryFn: ({ signal }) => api<WANHistoryResult>("GET", `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/infra/wan/history?${lines}&${q}`, undefined, signal),
+    queryFn: ({ signal }) => api<WANHistoryResult>("GET", `/api/workspaces/${encodeURIComponent(ws ?? "")}/infra/wan/history?${lines}&${q}`, undefined, signal),
   });
 }
 
 // pingCSVHref is the Ping history CSV export of keys over the time context
 // (the same query parameters as the history read).
 export function pingCSVHref(ws: string, keys: string[], r: Range, now: number): string {
-  return `/api/v2/workspaces/${encodeURIComponent(ws)}/ping/history.csv?${keys.map((k) => `target=${encodeURIComponent(k)}`).join("&")}&${rangeQuery(r, now)}`;
+  return `/api/workspaces/${encodeURIComponent(ws)}/ping/history.csv?${keys.map((k) => `target=${encodeURIComponent(k)}`).join("&")}&${rangeQuery(r, now)}`;
 }

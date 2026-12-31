@@ -1,4 +1,4 @@
-// Package infra is the V2.0-B2 infrastructure monitoring domain: ISP / WAN
+// Package infra is the 2.0-B2 infrastructure monitoring domain: ISP / WAN
 // inventory and traffic, Hillstone HA, Remote OB tunnels, business VLAN
 // SVIs, gateway ICMP and device resources, and the wireless (UniFi
 // controller and independent AP ICMP) summary.
@@ -26,7 +26,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
+	"github.com/yikkrrtykj/somnus/internal/config"
 )
 
 // Bounds of the configuration. Events have up to 20 business VLANs; more of
@@ -43,7 +43,7 @@ const (
 )
 
 // File is the infrastructure configuration file. It is read-only input in
-// B2; editing belongs to V2.0-C.
+// B2; editing belongs to 2.0-C.
 type File struct {
 	Workspaces []WorkspaceFile `json:"workspaces"`
 }

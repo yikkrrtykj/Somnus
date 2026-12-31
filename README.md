@@ -4,7 +4,7 @@
 
 Somnus 部署在单台 Linux 服务器上，不依赖 Docker，支持离线安装。
 
-[下载](https://github.com/yikkrrtykj/somnus/releases/latest) · [安装与运维手册](docs/v2/operations/INSTALL.zh-CN.md) · [更新记录](CHANGELOG.md) · [问题反馈](https://github.com/yikkrrtykj/somnus/issues)
+[下载](https://github.com/yikkrrtykj/somnus/releases/latest) · [安装与运维手册](docs/operations/INSTALL.zh-CN.md) · [更新记录](CHANGELOG.md) · [问题反馈](https://github.com/yikkrrtykj/somnus/issues)
 
 > [!NOTE]
 > 当前处于现场试运行阶段。首次用于正式比赛前，请按[现场验收清单](https://github.com/yikkrrtykj/somnus/issues/363)逐项确认。
@@ -78,9 +78,8 @@ write memory
 以下命令下载最新安装包（约 73 MB），校验通过后开始安装。下载支持断点续传，中断后可重新执行。
 
 ```bash
-f=somnus-linux-amd64.tar.gz
 url=https://github.com/yikkrrtykj/somnus/releases/latest/download
-sum="$(curl -fsSL --retry 10 --retry-all-errors "$url/SHA256SUMS" | grep " $f\$")" &&
+sum="$(curl -fsSL --retry 10 --retry-all-errors "$url/SHA256SUMS" | grep linux-amd64)" && f="${sum##* }" &&
 dir="/opt/somnus-packages/$(echo "$sum" | cut -c1-12)" && mkdir -p "$dir" && cd "$dir" &&
 for i in $(seq 100); do
   echo "$sum" | sha256sum -c --status 2>/dev/null && break
@@ -91,10 +90,10 @@ echo "$sum" | sha256sum -c - && tar -xzf "$f" && cd somnus-*/ && ./deploy/instal
 
 **离线安装**
 
-在其他电脑上从 [Releases](https://github.com/yikkrrtykj/somnus/releases/latest) 下载 `somnus-linux-amd64.tar.gz`，上传到服务器的 `/opt` 目录，然后执行：
+在其他电脑上从 [Releases](https://github.com/yikkrrtykj/somnus/releases/latest) 下载 `somnus-<版本>-linux-amd64.tar.gz`，上传到服务器的 `/opt` 目录，然后执行（有多个版本时使用最新版本）：
 
 ```bash
-cd /opt && f=somnus-linux-amd64.tar.gz && d="$(tar -tzf "$f" | head -1)" &&
+cd /opt && f="$(ls somnus-[0-9]*-linux-amd64.tar.gz | sort -V | tail -1)" && echo "$f" && d="$(tar -tzf "$f" | head -1)" &&
 tar -xzf "$f" && chmod 755 "$d" && cd "$d" && ./deploy/install.sh
 ```
 
@@ -105,7 +104,7 @@ tar -xzf "$f" && chmod 755 "$d" && cd "$d" && ./deploy/install.sh
 
 安装过程中会提示为管理员 `admin` 设置密码，至少 12 位。直接按回车将自动生成密码，该密码仅显示一次，请妥善保存。
 
-安装程序提示修改 `/etc/monitor-v2/snmp/auth.yml` 时可忽略，SNMP 团体字在网页中配置。
+安装程序提示修改 `/etc/somnus/snmp/auth.yml` 时可忽略，SNMP 团体字在网页中配置。
 
 ### 4. 访问网页
 
@@ -145,14 +144,18 @@ tar -xzf "$f" && chmod 755 "$d" && cd "$d" && ./deploy/install.sh
 
 ## 升级
 
-升级前会自动备份，现有配置和历史数据均保留。从 2.3.1 及以前升级到 2.3.2 时，会给回退保留一份旧曲线，需要与现有曲线数据（最多约 10 GB）相当的剩余空间，不足时不会开始升级。升级期间网页会短暂中断；升级失败时自动恢复到原版本，无法自动恢复时会显示后续处理命令。
+升级前会自动备份，现有配置和历史数据均保留。升级期间网页会短暂中断，已打开的大屏自动恢复；升级失败时自动恢复到原版本，无法自动恢复时会显示后续处理命令。
+
+从 2.3.1 及以前升级到 2.3.2 时：
+
+- 服务名、目录和系统账号自动改为 `somnus`，配置、数据和开机启动一并迁移，不需要手动操作。2.3.1 及以前版本的命令见[当时的说明](https://github.com/yikkrrtykj/somnus/blob/v2.3.1/README.md)。
+- 会给回退保留一份旧曲线，需要与现有曲线数据（最多约 10 GB）相当的剩余空间，不足时不会开始升级。
 
 **在线升级**
 
 ```bash
-f=somnus-linux-amd64.tar.gz
 url=https://github.com/yikkrrtykj/somnus/releases/latest/download
-sum="$(curl -fsSL --retry 10 --retry-all-errors "$url/SHA256SUMS" | grep " $f\$")" &&
+sum="$(curl -fsSL --retry 10 --retry-all-errors "$url/SHA256SUMS" | grep linux-amd64)" && f="${sum##* }" &&
 dir="/opt/somnus-packages/$(echo "$sum" | cut -c1-12)" && mkdir -p "$dir" && cd "$dir" &&
 for i in $(seq 100); do
   echo "$sum" | sha256sum -c --status 2>/dev/null && break
@@ -163,10 +166,10 @@ echo "$sum" | sha256sum -c - && tar -xzf "$f" && cd somnus-*/ && ./deploy/upgrad
 
 **离线升级**
 
-将新版 `somnus-linux-amd64.tar.gz` 上传到服务器的 `/opt` 目录，覆盖旧文件，然后执行：
+将新版 `somnus-<版本>-linux-amd64.tar.gz` 上传到服务器的 `/opt` 目录，然后执行（有多个版本时使用最新版本）：
 
 ```bash
-cd /opt && f=somnus-linux-amd64.tar.gz && d="$(tar -tzf "$f" | head -1)" &&
+cd /opt && f="$(ls somnus-[0-9]*-linux-amd64.tar.gz | sort -V | tail -1)" && echo "$f" && d="$(tar -tzf "$f" | head -1)" &&
 tar -xzf "$f" && chmod 755 "$d" && cd "$d" && ./deploy/upgrade.sh
 ```
 
@@ -176,25 +179,27 @@ tar -xzf "$f" && chmod 755 "$d" && cd "$d" && ./deploy/upgrade.sh
 
 **仅回退程序**
 
-恢复到上一个版本，网页中的配置和监控数据均保留（从 2.3.2 回退到 2.3.1 及以前，延迟和流量曲线恢复到升级前，升级后的一段不显示）：
+恢复到上一个版本，网页中的配置和监控数据均保留：
 
 ```bash
-/opt/monitor-v2/current/deploy/rollback.sh --level program
+/opt/somnus/current/deploy/rollback.sh --level program
 ```
 
 **同时回退数据**
 
-新版本修改过数据库结构时，上述命令会提示 `newer than` 并退出，当前服务不受影响。此时需使用升级时自动创建的备份，将程序和数据库一并恢复到升级前，流量和延迟历史同上。2.2.8 回退到 2.2.7 属于这种情况。
+新版本修改过数据库结构时，上述命令会提示 `newer than` 并退出，当前服务不受影响。此时需使用升级时自动创建的备份，将程序和数据库一并恢复到升级前。2.3.2 回退到 2.3.1、2.2.8 回退到 2.2.7 属于这种情况。
 
 ```bash
-/opt/monitor-v2/current/deploy/rollback.sh --level data --with-program \
-  --backup "$(ls -d /var/lib/monitor-v2/backups/*Z-* | tail -1)"
+/opt/somnus/current/deploy/rollback.sh --level data --with-program \
+  --backup "$(ls -d /var/lib/somnus/backups/*Z-* | tail -1)"
 ```
 
 > [!IMPORTANT]
-> 升级后的配置修改和告警记录不会保留，原数据库移至 `/var/lib/monitor-v2/pre-rollback-<时间>/`。回退后飞书通知处于暂停状态，需在 **管理 → 飞书** 中点击 **开始发送** 恢复。
+> 升级后的配置修改和告警记录不会保留，原数据库移至 `/var/lib/somnus/pre-rollback-<时间>/`。回退后飞书通知处于暂停状态，需在 **管理 → 飞书** 中点击 **开始发送** 恢复。
+>
+> 从 2.3.2 回退到 2.3.1 及以前时，服务名、目录和系统账号自动改回原来的名字，上述目录也随之改名；延迟和流量曲线恢复到升级前，升级后的一段不显示。
 
-详细说明见[安装与运维手册第 8 节](docs/v2/operations/INSTALL.zh-CN.md#8-升级预停机校验与分级回滚)。
+详细说明见[安装与运维手册第 8 节](docs/operations/INSTALL.zh-CN.md#8-升级预停机校验与分级回滚)。
 
 ## 重置管理员密码
 
@@ -202,8 +207,8 @@ tar -xzf "$f" && chmod 755 "$d" && cd "$d" && ./deploy/upgrade.sh
 
 ```bash
 read -rsp '新密码：' pw && echo &&
-printf '%s\n' "$pw" | runuser -u monitor-v2 -- /opt/monitor-v2/current/bin/monitor \
-  user-password -config /etc/monitor-v2/config.json -username admin &&
+printf '%s\n' "$pw" | runuser -u _somnus -- /opt/somnus/current/bin/somnus \
+  user-password -config /etc/somnus/config.json -username admin &&
 echo '密码已重置'; unset pw
 ```
 
@@ -212,8 +217,8 @@ echo '密码已重置'; unset pw
 ### 查看运行状态和日志
 
 ```bash
-systemctl status monitor-v2 --no-pager
-journalctl -u monitor-v2 -n 100 --no-pager
+systemctl status somnus --no-pager
+journalctl -u somnus -n 100 --no-pager
 ```
 
 ### 提示 `port 8088 is already in use`
@@ -231,7 +236,7 @@ ss -ltnp 'sport = :8088'
 安装包下载不完整或已损坏，删除后重新执行安装或升级命令：
 
 ```bash
-rm -f /opt/somnus-packages/*/somnus-linux-*.tar.gz
+rm -f /opt/somnus-packages/*/somnus-*.tar.gz
 ```
 
 ### 其他电脑无法打开网页
@@ -251,7 +256,7 @@ firewall-cmd --permanent --add-port=8088/tcp && firewall-cmd --reload
 重新执行安装程序，已安装的内容不受影响：
 
 ```bash
-/opt/monitor-v2/current/deploy/install.sh
+/opt/somnus/current/deploy/install.sh
 ```
 
 ### 交换机可以 Ping 通，但没有名称、流量或连线
@@ -264,21 +269,21 @@ firewall-cmd --permanent --add-port=8088/tcp && firewall-cmd --reload
 
 ## 系统组成
 
-程序名、服务名和安装目录均为 `monitor-v2`。
+程序名、服务名和安装目录均为 `somnus`。
 
 | 服务 | 用途 | 监听地址 |
 | --- | --- | --- |
-| `monitor-v2` | 网页、数据采集、告警和配置管理 | `0.0.0.0:8088`、UDP `514` |
-| `monitor-v2-prometheus` | 监控数据存储，保留 30 天 | `127.0.0.1:19090` |
-| `monitor-v2-probe` | 延迟、丢包和可用性探测（[somnus-probe](probe/README.md)） | `127.0.0.1:19115` |
-| `monitor-v2-snmp-exporter` | SNMP 数据采集 | `127.0.0.1:19116` |
-| `monitor-v2-snmp` | 自己的 SNMP 采集程序（[somnus-snmp](probe/snmp/README.md)），系统健康页对比后可切换 | `127.0.0.1:19117` |
+| `somnus` | 网页、数据采集、告警和配置管理 | `0.0.0.0:8088`、UDP `514` |
+| `somnus-prometheus` | 监控数据存储，保留 30 天 | `127.0.0.1:19090` |
+| `somnus-probe` | 延迟、丢包和可用性探测（[somnus-probe](probe/README.md)） | `127.0.0.1:19115` |
+| `somnus-snmp-exporter` | SNMP 数据采集 | `127.0.0.1:19116` |
+| `somnus-snmp` | 自己的 SNMP 采集程序（[somnus-snmp](probe/snmp/README.md)），系统健康页对比后可切换 | `127.0.0.1:19117` |
 
 | 目录 | 内容 |
 | --- | --- |
-| `/opt/monitor-v2` | 程序文件，按版本保存 |
-| `/etc/monitor-v2` | 服务配置 |
-| `/var/lib/monitor-v2` | 数据库、监控数据和备份 |
+| `/opt/somnus` | 程序文件，按版本保存 |
+| `/etc/somnus` | 服务配置 |
+| `/var/lib/somnus` | 数据库、监控数据和备份 |
 
 ## 开发
 
@@ -286,7 +291,7 @@ firewall-cmd --permanent --add-port=8088/tcp && firewall-cmd --reload
 
 ```bash
 (cd web && npm ci && npx vite build)
-go build -o /tmp/monitor ./cmd/monitor
+go build -o /tmp/somnus ./cmd/somnus
 go test ./...
 ```
 
@@ -294,7 +299,7 @@ go test ./...
 
 ## 文档
 
-- [安装与运维手册](docs/v2/operations/INSTALL.zh-CN.md)（[English](docs/v2/operations/INSTALL.en-US.md)）：安装选项、配置字段、备份、卸载和排障命令
+- [安装与运维手册](docs/operations/INSTALL.zh-CN.md)（[English](docs/operations/INSTALL.en-US.md)）：安装选项、配置字段、备份、卸载和排障命令
 - [更新记录](CHANGELOG.md)：各版本新增、改进和修复
 - [开发文档索引](docs/README.md)：架构、工程规范和设计文档
 

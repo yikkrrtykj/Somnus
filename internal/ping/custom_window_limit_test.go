@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
 )
 
 // More resolution windows than the limit must be refused explicitly, not

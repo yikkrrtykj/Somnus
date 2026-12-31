@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/infra"
 )
 
 func sync(dir infra.SNMPTargetDir, cfgs []infra.Config, auth infra.SNMPAuth) error {
@@ -217,7 +217,7 @@ func TestSNMPTargetsAreNamedAfterTheSwitch(t *testing.T) {
 // The jobs as Prometheus has them: what the comparison of the two programs
 // asks for has to be what Prometheus asks for.
 func TestSNMPJobsAreThoseOfPrometheus(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "deploy", "v2", "standalone", "prometheus.yml.tmpl"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "deploy", "standalone", "prometheus.yml.tmpl"))
 	if err != nil {
 		t.Fatal(err)
 	}

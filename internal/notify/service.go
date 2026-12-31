@@ -16,8 +16,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // Channel is the resolved notification configuration of one Workspace
@@ -49,7 +49,6 @@ const (
 	DeliverySent                    = "sent"
 	DeliveryFailed                  = "failed"
 	DeliveryUncertain               = "uncertain"
-	DeliverySuppressedShadow        = "suppressed_shadow"
 	DeliverySuppressedDisabled      = "suppressed_disabled"
 	DeliverySuppressedLifecycle     = "suppressed_lifecycle"
 	DeliverySuppressedTargetChanged = "suppressed_target_changed"
@@ -70,11 +69,9 @@ type LifecycleInfo struct {
 // there it is sent at most maxRepeats more times and then stays 'uncertain'.
 type Service struct {
 	Store *storage.Store
-	// Transport posts cards; in shadow mode or when NotificationsDisabled is
+	// Transport posts cards; when NotificationsDisabled is
 	// true it is ignored and nothing leaves the process.
 	Transport Transport
-	// Shadow is the instance's hard shadow-mode ban (config shadow_mode).
-	Shadow bool
 	// NotificationsDisabled is the server's own stop switch
 	// ("notifications_enabled": false in config.json).
 	NotificationsDisabled bool
@@ -154,8 +151,6 @@ func (s *Service) off() string {
 // Sending is what the instance does with the cards of an enabled channel.
 func (s *Service) Sending() string {
 	switch {
-	case s.Shadow:
-		return "shadow"
 	case s.NotificationsDisabled:
 		return "disabled"
 	case s.Held.Load():
@@ -654,8 +649,6 @@ func (s *Service) insertMessageRow(ctx context.Context, tx *sql.Tx, ws, eventID,
 	}
 	state = DeliveryPending
 	switch {
-	case s.Shadow:
-		state = DeliverySuppressedShadow
 	case s.off() != "" || !ch.Enabled:
 		state = DeliverySuppressedDisabled
 	default:
@@ -862,8 +855,6 @@ func (s *Service) deliverClaimed(ctx context.Context, cfg resolvedConfig, d due,
 	}
 
 	switch {
-	case s.Shadow:
-		state, suppressed = DeliverySuppressedShadow, true
 	case s.off() != "":
 		state, code, suppressed = DeliverySuppressedDisabled, s.off(), true
 	case ctx.Err() != nil:
@@ -981,7 +972,7 @@ func (s *Service) deliverClaimed(ctx context.Context, cfg resolvedConfig, d due,
 
 // Test records a test notification requested by actor and attempts it at
 // once under an exclusive sending claim so concurrent Dispatch cannot race it.
-// In shadow or notifications-disabled mode it is recorded suppressed and never sent.
+// With notifications disabled it is recorded suppressed and never sent.
 func (s *Service) Test(ctx context.Context, ws, actor string, now time.Time) (Delivery, error) {
 	if now.IsZero() {
 		now = time.Now()

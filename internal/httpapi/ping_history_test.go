@@ -15,15 +15,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/httpapi"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/ingest/prom"
+	"github.com/yikkrrtykj/somnus/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/topology"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
 )
 
 type staticPingReader struct{}
@@ -105,15 +105,15 @@ func TestB3PingHTTPPostQueryRevalidationJSONAndCSV(t *testing.T) {
 	oper, viewer := e2.login("oper"), e2.login("viewer")
 
 	// Create and then delete a custom target via HTTP so viewer deleted-target history & redaction are exercised.
-	created := data(oper.do("POST", "/api/v2/workspaces/demo/ping/custom", map[string]any{
+	created := data(oper.do("POST", "/api/workspaces/demo/ping/custom", map[string]any{
 		"name": "hist-del", "group": "Server", "kind": "ipv4", "address": "9.9.9.9", "enabled": true,
 	}, 201, "X-CSRF-Token", oper.csrf))
 	delID := created["id"].(string)
 	now = now.Add(2 * time.Minute)
-	oper.do("DELETE", fmt.Sprintf("/api/v2/workspaces/demo/ping/custom/%s?expected_revision=%d", delID, int64(created["revision"].(float64))), nil, 204, "X-CSRF-Token", oper.csrf)
+	oper.do("DELETE", fmt.Sprintf("/api/workspaces/demo/ping/custom/%s?expected_revision=%d", delID, int64(created["revision"].(float64))), nil, 204, "X-CSRF-Token", oper.csrf)
 
 	// The history of a deleted custom target works for a viewer.
-	vHist := data(viewer.do("GET", "/api/v2/workspaces/demo/ping/history?target=custom:"+delID+"&range=1h", nil, 200))
+	vHist := data(viewer.do("GET", "/api/workspaces/demo/ping/history?target=custom:"+delID+"&range=1h", nil, 200))
 	rawJSON, _ := json.Marshal(vHist)
 	if !strings.Contains(string(rawJSON), "9.9.9.9") {
 		t.Fatalf("deleted custom history: %s", rawJSON)
@@ -131,8 +131,8 @@ func TestB3PingHTTPPostQueryRevalidationJSONAndCSV(t *testing.T) {
 		return resp, string(b)
 	}
 
-	liveURL := "/api/v2/workspaces/demo/ping/history?target=infra-core-ping|192.0.2.1&range=1h"
-	csvURL := "/api/v2/workspaces/demo/ping/history.csv?target=infra-core-ping|192.0.2.1&range=1h"
+	liveURL := "/api/workspaces/demo/ping/history?target=infra-core-ping|192.0.2.1&range=1h"
+	csvURL := "/api/workspaces/demo/ping/history.csv?target=infra-core-ping|192.0.2.1&range=1h"
 
 	// 1. Mid-query ConfigGen change -> 409 for BOTH JSON and CSV.
 	var cfgStep atomic.Int64
@@ -175,8 +175,8 @@ func TestB3PingHTTPPostQueryRevalidationJSONAndCSV(t *testing.T) {
 		t.Fatal(err)
 	}
 	vKey := vPing.Targets[0].Key
-	viewerURL := "/api/v2/workspaces/demo/ping/history?target=" + url.QueryEscape(vKey) + "&range=1h"
-	viewerCSV := "/api/v2/workspaces/demo/ping/history.csv?target=" + url.QueryEscape(vKey) + "&range=1h"
+	viewerURL := "/api/workspaces/demo/ping/history?target=" + url.QueryEscape(vKey) + "&range=1h"
+	viewerCSV := "/api/workspaces/demo/ping/history.csv?target=" + url.QueryEscape(vKey) + "&range=1h"
 	var uid string
 	if err := e.store.Reader().QueryRow(`SELECT id FROM principals WHERE username='viewer'`).Scan(&uid); err != nil {
 		t.Fatal(err)
@@ -238,7 +238,7 @@ func TestB3CustomPolicyCrossWSB0HolderRejected(t *testing.T) {
 	e2 := *e
 	e2.server = srv
 	oper := e2.login("oper")
-	oper.do("POST", "/api/v2/workspaces/demo/ping/custom", map[string]any{
+	oper.do("POST", "/api/workspaces/demo/ping/custom", map[string]any{
 		"name": "cross-ws-ip", "group": "Server", "kind": "ipv4", "address": "10.10.20.77",
 	}, 409, "X-CSRF-Token", oper.csrf)
 }
@@ -270,15 +270,15 @@ func TestB3R06TopologyRedactionAndHTTPStats(t *testing.T) {
 	if err := rt.RefreshOne(context.Background(), "demo"); err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := json.Marshal(data(oper.do("GET", "/api/v2/workspaces/demo/topology/nodes/r06-core", nil, 200)))
+	raw, _ := json.Marshal(data(oper.do("GET", "/api/workspaces/demo/topology/nodes/r06-core", nil, 200)))
 	if !strings.Contains(string(raw), "aa:bb:cc:dd:ee:60") {
 		t.Fatalf("operator node lacks identity value: %s", raw)
 	}
-	raw, _ = json.Marshal(data(viewer.do("GET", "/api/v2/workspaces/demo/topology/nodes/r06-core", nil, 200)))
+	raw, _ = json.Marshal(data(viewer.do("GET", "/api/workspaces/demo/topology/nodes/r06-core", nil, 200)))
 	if strings.Contains(string(raw), "aa:bb:cc:dd:ee:60") {
 		t.Fatalf("viewer node leaks identity value: %s", raw)
 	}
-	resp, err := http.Get(srv.URL + "/api/v2/does-not-exist-xyz")
+	resp, err := http.Get(srv.URL + "/api/does-not-exist-xyz")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func TestB3R06TopologyRedactionAndHTTPStats(t *testing.T) {
 	if st.Unmatched404 < 1 || st.Requests < 3 || st.Status4xx < 1 {
 		t.Fatalf("stats: %+v", st)
 	}
-	if r, ok := st.Routes["GET /api/v2/workspaces/{ws}/topology/nodes/{id}"]; !ok || r.Status2xx < 2 {
+	if r, ok := st.Routes["GET /api/workspaces/{ws}/topology/nodes/{id}"]; !ok || r.Status2xx < 2 {
 		t.Fatalf("node route stats: %+v ok=%v", r, ok)
 	}
 }

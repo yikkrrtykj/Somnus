@@ -1,4 +1,4 @@
-name: Monitor V2 Phase 0
+name: Somnus Phase 0
 
 on:
   push:
@@ -27,7 +27,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: monitor-v2-phase0-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}', github.ref, github.run_id) }}
+  group: somnus-phase0-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}', github.ref, github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -152,7 +152,7 @@ jobs:
           volume=$(mktemp -d)
           trap 'umount "$volume" 2>/dev/null || true; rmdir "$volume"' EXIT
           mount -t tmpfs -o size=4m,mode=700,uid="$SUDO_UID",gid="$SUDO_GID",nosuid,nodev,noexec tmpfs "$volume"
-          runuser -u "$SUDO_USER" -- env MONITOR_PHASE0_ENOSPC_DIR="$volume" "$1" -test.v -test.run '^TestIsolatedFilesystemFull$' -test.timeout=30s \
+          runuser -u "$SUDO_USER" -- env SOMNUS_PHASE0_ENOSPC_DIR="$volume" "$1" -test.v -test.run '^TestIsolatedFilesystemFull$' -test.timeout=30s \
             | tee "$volume.log"
           grep -qx -- '--- PASS: TestIsolatedFilesystemFull ([0-9.]*s)' "$volume.log"
           rm -f "$volume.log"

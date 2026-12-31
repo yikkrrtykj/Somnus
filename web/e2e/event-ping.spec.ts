@@ -31,19 +31,19 @@ async function site(page: Page, o: { line: boolean; server: boolean; name: strin
     return { available: true, version: n, config_generation: 1, computed_at: projection.computed_at, valid_until: projection.valid_until, expired: false, body: projection };
   };
   const state = (at: number) => ({ available: true, version: at, config_generation: 1, computed_at: iso(at), valid_until: iso(at + 600), expired: false, body: body(at) });
-  await page.route("**/api/v2/workspaces/demo/projections/bigscreen", async (route) => {
+  await page.route("**/api/workspaces/demo/projections/bigscreen", async (route) => {
     const r = await route.fetch();
     const j = (await r.json()) as Any;
     Object.assign(j.data, { stage_layout: "match-5v5", stage_groups: [[1, 2]], team_size: 5, team_names: {} });
     await route.fulfill({ response: r, json: j });
   });
-  await page.route("**/api/v2/workspaces/demo/live*", async (route) => {
+  await page.route("**/api/workspaces/demo/live*", async (route) => {
     const r = await route.fetch();
     const j = (await r.json()) as Any;
     j.data.domains = { ...j.data.domains, event_wan: state(beat()), tournament: seats() };
     await route.fulfill({ response: r, json: j });
   });
-  await page.route("**/api/v2/workspaces/demo/stream*", (route) => {
+  await page.route("**/api/workspaces/demo/stream*", (route) => {
     const at = beat();
     return route.fulfill({ headers: { "Content-Type": "text/event-stream" }, body: `retry: 400\n\nevent: domain\ndata: ${JSON.stringify({ domain: "event_wan", seq: at, state: state(at) })}\n\nevent: domain\ndata: ${JSON.stringify({ domain: "tournament", seq: seatsAt(), state: seats() })}\n\n` });
   });

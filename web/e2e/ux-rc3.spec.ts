@@ -140,9 +140,6 @@ test("an address may ask for the language of its page", () => {
 test("addresses handed out before lead to what took their place", () => {
   for (const p of ["/", "/index.html", "/event", "/infra", "/ping/"]) expect(movedTo(p, ""), p).toBeNull();
   expect(movedTo("/", "#/admin?mod=event")).toBeNull();
-  for (const p of ["/tournament-64-2layer", "/tournament-6/", "/match-5v5"]) expect(movedTo(p, "")).toBe("/event");
-  expect(movedTo("/control", "")).toBe("/#/admin");
-  expect(movedTo("/dhcp", "")).toBe("/#/diag?tool=dhcp");
   // The login-free links and their 6 digits.
   expect(movedTo("/s/482613", "")).toBe("/event");
   expect(movedTo("/s/482613/ping/", "")).toBe("/ping");

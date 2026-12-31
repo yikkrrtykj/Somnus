@@ -7,35 +7,34 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/notify"
 )
 
-// V2.0-E E3: alert events, deliveries and the channel test.
+// 2.0-E E3: alert events, deliveries and the channel test.
 //
 // Rights: events and deliveries are a metrics read (target addresses in
 // event detail only with identity-value rights); a test notification is a
-// configuration write (Admin / Operator, CSRF + Origin) and is audited. In
-// shadow mode the test is recorded as suppressed and nothing is sent.
+// configuration write (Admin / Operator, CSRF + Origin) and is audited. On
+// an instance that may not send it is recorded as suppressed.
 // Resuming on restored data lets every Workspace of the server send again,
 // so it takes an Admin.
 func alertRoutes(s *Server) []Route {
 	return []Route{
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/alerts", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Handler: withService(s.notifyService, s.alertEvents)},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/notifications/deliveries", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: withService(s.notifyService, s.notifyDeliveries)},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/external-links", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: s.workspaceLinks},
-		{Method: "POST", Path: "/api/v2/workspaces/{ws}/notifications/test", Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Handler: withService(s.notifyService, s.notifyTest)},
-		{Method: "POST", Path: "/api/v2/workspaces/{ws}/notifications/resume", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceManage, Handler: withService(s.notifyService, s.notifyResume)},
+		{Method: "GET", Path: "/api/workspaces/{ws}/alerts", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Handler: withService(s.notifyService, s.alertEvents)},
+		{Method: "GET", Path: "/api/workspaces/{ws}/notifications/deliveries", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: withService(s.notifyService, s.notifyDeliveries)},
+		{Method: "GET", Path: "/api/workspaces/{ws}/external-links", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: s.workspaceLinks},
+		{Method: "POST", Path: "/api/workspaces/{ws}/notifications/test", Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Handler: withService(s.notifyService, s.notifyTest)},
+		{Method: "POST", Path: "/api/workspaces/{ws}/notifications/resume", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceManage, Handler: withService(s.notifyService, s.notifyResume)},
 	}
 }
 
 // AlertStatus is the instance-level notification facts shown with events.
 type AlertStatus struct {
-	ShadowMode bool `json:"shadow_mode"`
 	// Sending is "on", or why the instance sends nothing whatever its
-	// Workspaces say: shadow, disabled (config.json), held (restored data).
+	// Workspaces say: disabled (config.json), held (restored data).
 	Sending string       `json:"sending"`
 	Stats   notify.Stats `json:"stats"`
 }
@@ -65,7 +64,7 @@ func (s *Server) alertEvents(svc *notify.Service, w http.ResponseWriter, r *http
 		}
 	}
 	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{
-		"events": events, "status": AlertStatus{ShadowMode: svc.Shadow, Sending: svc.Sending(), Stats: svc.Stats()}}})
+		"events": events, "status": AlertStatus{Sending: svc.Sending(), Stats: svc.Stats()}}})
 	return nil
 }
 
@@ -118,7 +117,7 @@ func (s *Server) notifyDeliveries(svc *notify.Service, w http.ResponseWriter, r 
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{"deliveries": list, "shadow_mode": svc.Shadow}})
+	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{"deliveries": list}})
 	return nil
 }
 

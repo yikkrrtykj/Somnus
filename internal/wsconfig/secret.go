@@ -10,6 +10,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+
+	"github.com/yikkrrtykj/somnus/internal/legacy"
 )
 
 // SecretKey is the marker key of a secret value anywhere in the aggregate:
@@ -46,6 +48,11 @@ type SecretInput struct {
 type Sealer interface {
 	KeyID() string
 	Key(kid, ws string) ([]byte, error)
+}
+
+// legacySealer also opens what a release up to 2.3.1 sealed.
+type legacySealer interface {
+	LegacyKey(kid, ws string) ([]byte, error)
 }
 
 // ErrNoSealer is returned when a secret must be sealed but no keyring is
@@ -85,18 +92,6 @@ func Open(s Sealer, ws, path string, sealed Sealed) (string, error) {
 	if s == nil {
 		return "", ErrNoSealer
 	}
-	key, err := s.Key(sealed.KeyID, ws)
-	if err != nil {
-		return "", err
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return "", err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", err
-	}
 	nonce, err := base64.StdEncoding.DecodeString(sealed.Nonce)
 	if err != nil {
 		return "", err
@@ -105,11 +100,33 @@ func Open(s Sealer, ws, path string, sealed Sealed) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	pt, err := gcm.Open(nil, nonce, ct, []byte(ws+"\x00"+path))
-	if err != nil {
-		return "", errors.New("secret cannot be opened")
+	keys := []func(kid, ws string) ([]byte, error){s.Key}
+	if l, ok := s.(legacySealer); ok {
+		keys = append(keys, l.LegacyKey)
 	}
-	return string(pt), nil
+	for _, get := range keys {
+		key, err := get(sealed.KeyID, ws)
+		if err != nil {
+			return "", err
+		}
+		block, err := aes.NewCipher(key)
+		if err != nil {
+			return "", err
+		}
+		gcm, err := cipher.NewGCM(block)
+		if err != nil {
+			return "", err
+		}
+		if len(nonce) != gcm.NonceSize() {
+			break
+		}
+		for _, at := range legacy.SecretPaths(path) {
+			if pt, err := gcm.Open(nil, nonce, ct, []byte(ws+"\x00"+at)); err == nil {
+				return string(pt), nil
+			}
+		}
+	}
+	return "", errors.New("secret cannot be opened")
 }
 
 // secretObject reports whether v is {"$secret": x} and returns x.

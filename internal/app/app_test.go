@@ -3,8 +3,10 @@ package app_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,10 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/app"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
+	"github.com/yikkrrtykj/somnus/internal/app"
+	"github.com/yikkrrtykj/somnus/internal/config"
+	"github.com/yikkrrtykj/somnus/internal/dhcp"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/logging"
 )
 
 func testConfig(t *testing.T, dir string) config.Config {
@@ -40,7 +43,7 @@ func TestServeLifecycleAndRestartPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixture, err := os.ReadFile(filepath.Join("..", "..", "fixtures", "v2", "demo", "workspace.json"))
+	fixture, err := os.ReadFile(filepath.Join("..", "..", "fixtures", "demo", "workspace.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,14 +66,29 @@ func TestServeLifecycleAndRestartPersistence(t *testing.T) {
 			t.Fatalf("%s: %d %s", path, resp.StatusCode, body)
 		}
 	}
+	// A DHCP server that does not answer is not waited for.
+	asked, read := make(chan struct{}), make(chan error, 1)
+	a.DHCP.Provider = func(context.Context, string) (dhcp.Config, string, error) {
+		return dhcp.Config{Kind: dhcp.KindCiscoTelnet, Address: "192.0.2.1", Credentials: dhcp.Credentials{Password: "pw"}}, "f", nil
+	}
+	a.DHCP.Dial = func(context.Context, string, string) (net.Conn, error) {
+		near, far := net.Pipe()
+		go io.Copy(io.Discard, far)
+		close(asked)
+		return near, nil
+	}
+	go func() { _, err := a.DHCP.Dashboard(context.Background(), "demo", true); read <- err }()
+	<-asked
 	cancel()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("serve returned %v", err)
+	for _, end := range []chan error{done, read} {
+		select {
+		case err := <-end:
+			if err != nil && !errors.Is(err, context.Canceled) {
+				t.Fatalf("serve or read returned %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("graceful shutdown did not finish")
 		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("graceful shutdown did not finish")
 	}
 	if !strings.Contains(logs.String(), `"msg":"shutting down"`) {
 		t.Fatal("shutdown not logged")

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
 )
 
 // A switch without seat ports is read every 300 s although it could get

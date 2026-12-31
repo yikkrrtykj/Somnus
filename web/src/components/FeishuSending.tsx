@@ -15,7 +15,6 @@ export const deliveryTone: Record<NotificationDelivery["state"], string> = {
   sending: "text-state-degraded",
   failed: "text-state-critical",
   uncertain: "text-state-degraded",
-  suppressed_shadow: "text-slate-400",
   suppressed_disabled: "text-slate-400",
   suppressed_lifecycle: "text-slate-400",
   suppressed_target_changed: "text-slate-400",
@@ -41,7 +40,7 @@ function useCanWrite(ws?: string) {
 }
 
 // FeishuNotice says when the server sends nothing whatever the page says:
-// shadow mode, its own stop switch, or restored data nobody confirmed.
+// its own stop switch, or restored data nobody confirmed.
 export function FeishuNotice({ ws }: { ws?: string }) {
   const { t } = useTranslation();
   // It lets every event of this server send again: an admin's to say.

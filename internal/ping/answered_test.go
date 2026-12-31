@@ -3,7 +3,7 @@ package ping
 import (
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/infra"
 )
 
 // Whatever is pinged without being typed is remembered once it answered:

@@ -8,7 +8,7 @@ import (
 
 	"github.com/gosnmp/gosnmp"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp/snmptest"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp/snmptest"
 )
 
 // After a start the switches are read before the controller has listed its

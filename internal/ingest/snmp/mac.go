@@ -1,6 +1,6 @@
 package snmp
 
-import "github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
+import "github.com/yikkrrtykj/somnus/internal/identity"
 
 // normMAC is identity.NormalizeMAC with a fast path for a MAC already in
 // canonical form (six lower-case hex pairs joined by colons, as macText

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 // VB-10: business VLANs defined in the managed infra section configure the

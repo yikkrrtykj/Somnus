@@ -17,12 +17,12 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/app"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/app"
+	"github.com/yikkrrtykj/somnus/internal/config"
+	"github.com/yikkrrtykj/somnus/internal/storage"
 )
 
-const ownerChildEnv = "MONITOR_V2_OWNER_CHILD"
+const ownerChildEnv = "SOMNUS_OWNER_CHILD"
 
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 
@@ -154,11 +154,11 @@ func TestOnlineCommandsNeverMigrate(t *testing.T) {
 	if _, err := app.Open(context.Background(), cfgFor(dir), quiet, app.ModeOnline); err == nil || !strings.Contains(err.Error(), "migrate") {
 		t.Fatalf("online command on a missing database must ask for migrate: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "monitor.db")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(dir, "somnus.db")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("an online command created the database")
 	}
 	// Build a schema-2 database (an older binary's).
-	path := filepath.Join(dir, "monitor.db")
+	path := filepath.Join(dir, "somnus.db")
 	if err := storage.CreateAtVersion(context.Background(), path, 2); err != nil {
 		t.Fatal(err)
 	}

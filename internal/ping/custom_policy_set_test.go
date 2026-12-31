@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/infra"
 )
 
 func policyFixture(rng *rand.Rand, n int) (Config, []Target, []CustomTarget, map[string]DNSState, infra.Bindings) {

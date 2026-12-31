@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
-	snmp "github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/identity"
+	snmp "github.com/yikkrrtykj/somnus/internal/ingest/snmp"
 )
 
 // origMoves.track is trackFDBMoves as it was before the streak key was

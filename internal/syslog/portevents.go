@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // PortEvent is what a switch logged about one of its ports: State up, down,

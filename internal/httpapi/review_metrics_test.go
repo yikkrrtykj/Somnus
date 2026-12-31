@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
+	"github.com/yikkrrtykj/somnus/internal/httpapi"
+	"github.com/yikkrrtykj/somnus/internal/ingest/prom"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
+	"github.com/yikkrrtykj/somnus/internal/identity"
 )
 
 // B0-1 over HTTP: detail and decision routes, server-side authorisation,
@@ -30,7 +30,7 @@ func TestReviewDecisionOverHTTP(t *testing.T) {
 	if err != nil || second.ReviewID == "" {
 		t.Fatalf("expected a review: %+v %v", second, err)
 	}
-	path := "/api/v2/workspaces/demo/identity-reviews/" + second.ReviewID
+	path := "/api/workspaces/demo/identity-reviews/" + second.ReviewID
 	body := map[string]any{"decision": "confirmed_same", "expected_revision": 1, "target_device_id": first.Decision.DeviceID, "request_key": "http-req-0001"}
 
 	viewer := e.login("viewer")
@@ -77,7 +77,7 @@ func TestReviewDecisionOverHTTP(t *testing.T) {
 func TestMetricsRouteRefusesPromQLAndReportsUnavailable(t *testing.T) {
 	e := setup(t)
 	viewer := e.login("viewer")
-	base := "/api/v2/workspaces/demo/metrics/device_scrape_up?device=x&start=2026-11-20T08:00:00Z&end=2026-11-20T09:00:00Z&step=60"
+	base := "/api/workspaces/demo/metrics/device_scrape_up?device=x&start=2026-11-20T08:00:00Z&end=2026-11-20T09:00:00Z&step=60"
 	viewer.do("GET", base, nil, 503)
 	viewer.do("GET", base+"&query=up", nil, 400)
 	viewer.do("GET", base+"&match%5B%5D=up", nil, 400)
@@ -112,14 +112,14 @@ func TestMetricsRouteServesTemplateResults(t *testing.T) {
 	e.store.Reader().QueryRow(`SELECT id FROM devices WHERE workspace_id='demo' ORDER BY id LIMIT 1`).Scan(&device)
 	now := time.Now().UTC()
 	start, end := now.Add(-30*time.Minute+15*time.Second).Format(time.RFC3339), now.Format(time.RFC3339)
-	path := "/api/v2/workspaces/demo/metrics/device_scrape_up?device=" + device + "&start=" + start + "&end=" + end + "&step=60"
+	path := "/api/workspaces/demo/metrics/device_scrape_up?device=" + device + "&start=" + start + "&end=" + end + "&step=60"
 	viewer := e2.login("viewer")
 	res := data(viewer.do("GET", path, nil, 200))
 	served, _ := time.Parse(time.RFC3339Nano, res["start"].(string))
 	if requested, _ := time.Parse(time.RFC3339, start); served.Before(requested) {
 		t.Fatalf("served start %s before requested %s", served, requested)
 	}
-	viewer.do("POST", "/api/v2/auth/logout", nil, 204, "X-CSRF-Token", viewer.csrf)
+	viewer.do("POST", "/api/auth/logout", nil, 204, "X-CSRF-Token", viewer.csrf)
 	viewer.do("GET", path, nil, 200) // a chart of the open pages
-	viewer.do("GET", "/api/v2/workspaces/demo/devices", nil, 401)
+	viewer.do("GET", "/api/workspaces/demo/devices", nil, 401)
 }

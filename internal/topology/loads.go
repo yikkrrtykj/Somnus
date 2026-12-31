@@ -4,7 +4,7 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/infra"
 )
 
 // PortLoad is one port of the published view with its current

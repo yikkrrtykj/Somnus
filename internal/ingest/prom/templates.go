@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/auth"
 )
 
 // Scope is what a template is bound to.
@@ -109,11 +109,11 @@ func (t Template) ifIndexLabel(c LabelContract) string {
 var metricName = regexp.MustCompile(`^[a-zA-Z_:][a-zA-Z0-9_:]*$`)
 
 // AllowedMetrics is the metric allowlist (B0-4). Templates may only read
-// these; Recording Rule outputs follow the monitor_v2:<subject>:<op>
-// naming contract (deploy/v2/prometheus/monitor-v2.rules.yml).
+// these; Recording Rule outputs follow the somnus:<subject>:<op>
+// naming contract (deploy/prometheus/somnus.rules.yml).
 var AllowedMetrics = map[string]bool{
 	"ifHCInOctets": true, "ifHCOutOctets": true, "ifInErrors": true, "ifOutErrors": true, "ifInDiscards": true, "ifOutDiscards": true, "ifOperStatus": true, "up": true,
-	"monitor_v2:interface_in_bits:rate5m": true, "monitor_v2:interface_out_bits:rate5m": true,
+	"somnus:interface_in_bits:rate5m": true, "somnus:interface_out_bits:rate5m": true,
 	"probe_success": true, "probe_duration_seconds": true, "sysUpTime": true,
 	"ifHighSpeed": true, "cpmCPUTotal5minRev": true, "ciscoMemoryPoolUsed": true, "ciscoMemoryPoolFree": true,
 	"sysCPU": true, "sysCurMemory": true, "sysTotalMemory": true,
@@ -200,8 +200,8 @@ var Templates = map[string]Template{
 		}},
 	"interface_traffic_recorded": {Name: "interface_traffic_recorded", Description: "interface throughput from Recording Rules (5m rate)",
 		Scope: ScopePort, Action: auth.ActionMetricsRead, Recorded: true, Window: 5 * time.Minute, Expressions: []Expression{
-			{Name: "in", Metric: "monitor_v2:interface_in_bits:rate5m", Format: "monitor_v2:interface_in_bits:rate5m{%s}", Unit: "bits_per_second", Source: "ifHCInOctets"},
-			{Name: "out", Metric: "monitor_v2:interface_out_bits:rate5m", Format: "monitor_v2:interface_out_bits:rate5m{%s}", Unit: "bits_per_second", Source: "ifHCOutOctets"},
+			{Name: "in", Metric: "somnus:interface_in_bits:rate5m", Format: "somnus:interface_in_bits:rate5m{%s}", Unit: "bits_per_second", Source: "ifHCInOctets"},
+			{Name: "out", Metric: "somnus:interface_out_bits:rate5m", Format: "somnus:interface_out_bits:rate5m{%s}", Unit: "bits_per_second", Source: "ifHCOutOctets"},
 		}},
 	// B1 templates (COLLECTION-SOURCE-MATRIX). The presence of these job
 	// names and label positions on a real deployment is 待证 (real label

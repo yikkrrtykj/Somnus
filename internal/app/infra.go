@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/infra"
 )
 
 // applyInfraFile re-reads the infra file and applies it, composed with the

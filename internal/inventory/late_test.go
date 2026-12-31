@@ -4,11 +4,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/identity"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 var t0 = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
@@ -215,7 +215,7 @@ func TestExpiredLinkHistoryIsAWatermark(t *testing.T) {
 // The watermarks live in stored history, so they hold across a restart.
 func TestHistoryWatermarksSurviveRestart(t *testing.T) {
 	dir := t.TempDir()
-	path := dir + "/monitor.db"
+	path := dir + "/somnus.db"
 	s, err := storage.Open(ctx, path, storage.Options{})
 	if err != nil {
 		t.Fatal(err)

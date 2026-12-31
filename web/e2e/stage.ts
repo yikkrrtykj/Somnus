@@ -36,9 +36,9 @@ export async function mock(page: Page, c: (typeof CASES)[number], edit?: (tourna
       change(j.data);
       await route.fulfill({ response: r, json: j });
     });
-  await page.route("**/api/v2/workspaces/demo/stream*", (r) => r.abort());
-  await answer("**/api/v2/workspaces/demo/projections/bigscreen", (d) => Object.assign(d, { stage_layout: c.id, stage_groups: c.groups, team_size: c.size, team_names: {} }));
-  await answer("**/api/v2/workspaces/demo/live*", (d) => {
+  await page.route("**/api/workspaces/demo/stream*", (r) => r.abort());
+  await answer("**/api/workspaces/demo/projections/bigscreen", (d) => Object.assign(d, { stage_layout: c.id, stage_groups: c.groups, team_size: c.size, team_names: {} }));
+  await answer("**/api/workspaces/demo/live*", (d) => {
     for (const s of Object.values(d.domains) as Any[]) if (s.valid_until) s.valid_until = new Date(Date.now() + 600_000).toISOString();
     const teams = c.groups.flat().map((team) => ({ team, list: Array.from({ length: c.size }, (_, i) => i + 1) }));
     Object.assign(d.domains.tournament.body, {

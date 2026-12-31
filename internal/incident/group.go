@@ -5,8 +5,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // Net is the cabling as it is known now: which device leads each one to the

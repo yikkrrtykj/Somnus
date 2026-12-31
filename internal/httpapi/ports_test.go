@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/porterrors"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/porthistory"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/syslog"
+	"github.com/yikkrrtykj/somnus/internal/httpapi"
+	"github.com/yikkrrtykj/somnus/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/porterrors"
+	"github.com/yikkrrtykj/somnus/internal/porthistory"
+	"github.com/yikkrrtykj/somnus/internal/syslog"
 )
 
 const portMAC = "a4:bb:6d:10:22:0b"
@@ -67,7 +67,7 @@ func TestPortRoutes(t *testing.T) {
 		d.Ports = site
 		d.Notify = &notify.Service{Store: d.Store}
 	})
-	const ws = "/api/v2/workspaces/demo"
+	const ws = "/api/workspaces/demo"
 	now := time.Now().UTC()
 	period := "?start=" + now.Add(-time.Hour).Format(time.RFC3339) + "&end=" + now.Format(time.RFC3339)
 	visitor, viewer, oper := &client{env: e}, e.login("viewer"), e.login("oper")

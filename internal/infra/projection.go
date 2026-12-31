@@ -4,7 +4,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/fastping"
+	"github.com/yikkrrtykj/somnus/internal/fastping"
 )
 
 // Domain health states (language-neutral IDs).

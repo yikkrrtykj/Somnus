@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/identity"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 var ctx = context.Background()
@@ -628,7 +628,7 @@ func TestBindingsKeepHistoryAndWorkspacesAreIsolated(t *testing.T) {
 
 func TestPersistedIdentitySurvivesReopen(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "monitor.db")
+	path := filepath.Join(dir, "somnus.db")
 	s, err := storage.Open(ctx, path, storage.Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -651,14 +651,14 @@ func TestPersistedIdentitySurvivesReopen(t *testing.T) {
 	}
 }
 
-// Frozen SNMP fixtures (fixtures/v2/cisco, sanitized-real): ifName walks
+// Frozen SNMP fixtures (fixtures/cisco, sanitized-real): ifName walks
 // use Cisco short names while LLDP reports full names; both must resolve to
 // the same stable port. The small-business alias "Ethernet 1" is
 // deliberately NOT equated with gi1.
 func TestFrozenSNMPFixturesResolveStablePorts(t *testing.T) {
 	repo, _ := setup(t)
 	line := regexp.MustCompile(`^\.1\.3\.6\.1\.2\.1\.31\.1\.1\.1\.1\.(\d+) = STRING: (.+)$`)
-	root := filepath.Join("..", "..", "fixtures", "v2", "cisco")
+	root := filepath.Join("..", "..", "fixtures", "cisco")
 	type sample struct {
 		name, ifName, lldpName string
 		lldpResolves           bool
@@ -696,7 +696,7 @@ func TestFrozenSNMPFixturesResolveStablePorts(t *testing.T) {
 		t.Fatalf("expected 4 fixture devices, got %d", len(samples))
 	}
 	for i, smp := range samples {
-		obs := identity.Observation{ObservedAt: testutil.Clock(i), Source: "v1-fixture", ManagementAddress: "192.0.2." + strconv.Itoa(10+i),
+		obs := identity.Observation{ObservedAt: testutil.Clock(i), Source: "fixture", ManagementAddress: "192.0.2." + strconv.Itoa(10+i),
 			Hostname: "fixture-" + smp.name, BootEpoch: "b", Kind: "switch", Role: "stage", CompleteInterfaces: true}
 		want := map[string]bool{}
 		for _, row := range strings.Split(smp.ifName, "\n") {

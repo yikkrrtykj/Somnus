@@ -7,14 +7,14 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/discover"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/snapshot"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/discover"
+	"github.com/yikkrrtykj/somnus/internal/ingest/prom"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/snapshot"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
 )
 
 type listMeta struct {
@@ -53,19 +53,19 @@ func (s *Server) baseRoutes() []Route {
 	return []Route{
 		{Method: "GET", Path: "/healthz", Scope: ScopePublic, Handler: s.healthz},
 		{Method: "GET", Path: "/readyz", Scope: ScopePublic, Handler: s.readyz},
-		{Method: "POST", Path: "/api/v2/auth/login", Scope: ScopePublic, Handler: s.login},
-		{Method: "POST", Path: "/api/v2/auth/logout", Scope: ScopeSession, Handler: s.logout},
-		{Method: "GET", Path: "/api/v2/auth/session", Scope: ScopeSession, Handler: s.session},
-		{Method: "GET", Path: "/api/v2/workspaces", Scope: ScopeSession, Open: true, Handler: s.listWorkspaces},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceRead, Handler: s.getWorkspace},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/devices", Scope: ScopeWorkspace, Action: auth.ActionInventoryRead, Handler: s.devices},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/identity-reviews", Scope: ScopeWorkspace, Action: auth.ActionReviewRead, Handler: s.reviews},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/identity-reviews/{id}", Scope: ScopeWorkspace, Action: auth.ActionReviewRead, Handler: s.review},
-		{Method: "POST", Path: "/api/v2/workspaces/{ws}/identity-reviews/{id}/decisions", Scope: ScopeWorkspace, Action: auth.ActionReviewResolve, Handler: s.resolveReview},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/projections/bigscreen", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Open: true, Handler: s.bigscreen},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/metrics/{template}", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Costly: true, Handler: s.metrics},
-		{Method: "GET", Path: "/api/v2/system/audit", Scope: ScopeInstance, Action: auth.ActionAuditRead, Handler: s.audit},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/collection/discovery", Scope: ScopeWorkspace, Action: auth.ActionIdentityValuesRead, Handler: s.collectionDiscovery},
+		{Method: "POST", Path: "/api/auth/login", Scope: ScopePublic, Handler: s.login},
+		{Method: "POST", Path: "/api/auth/logout", Scope: ScopeSession, Handler: s.logout},
+		{Method: "GET", Path: "/api/auth/session", Scope: ScopeSession, Handler: s.session},
+		{Method: "GET", Path: "/api/workspaces", Scope: ScopeSession, Open: true, Handler: s.listWorkspaces},
+		{Method: "GET", Path: "/api/workspaces/{ws}", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceRead, Handler: s.getWorkspace},
+		{Method: "GET", Path: "/api/workspaces/{ws}/devices", Scope: ScopeWorkspace, Action: auth.ActionInventoryRead, Handler: s.devices},
+		{Method: "GET", Path: "/api/workspaces/{ws}/identity-reviews", Scope: ScopeWorkspace, Action: auth.ActionReviewRead, Handler: s.reviews},
+		{Method: "GET", Path: "/api/workspaces/{ws}/identity-reviews/{id}", Scope: ScopeWorkspace, Action: auth.ActionReviewRead, Handler: s.review},
+		{Method: "POST", Path: "/api/workspaces/{ws}/identity-reviews/{id}/decisions", Scope: ScopeWorkspace, Action: auth.ActionReviewResolve, Handler: s.resolveReview},
+		{Method: "GET", Path: "/api/workspaces/{ws}/projections/bigscreen", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Open: true, Handler: s.bigscreen},
+		{Method: "GET", Path: "/api/workspaces/{ws}/metrics/{template}", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Costly: true, Handler: s.metrics},
+		{Method: "GET", Path: "/api/system/audit", Scope: ScopeInstance, Action: auth.ActionAuditRead, Handler: s.audit},
+		{Method: "GET", Path: "/api/workspaces/{ws}/collection/discovery", Scope: ScopeWorkspace, Action: auth.ActionIdentityValuesRead, Handler: s.collectionDiscovery},
 	}
 }
 
@@ -387,7 +387,7 @@ func (s *Server) resolveReview(w http.ResponseWriter, r *http.Request, rc *reque
 	result, err := s.deps.Inventory.ResolveReview(r.Context(), rc.ws, r.PathValue("id"), req, s.deps.Auth.Guard(rc.principal, auth.ActionReviewResolve))
 	if err != nil {
 		if apperr.As(err).Code == apperr.CodeForbidden {
-			s.deny(r, rc, Route{Method: r.Method, Path: "/api/v2/workspaces/{ws}/identity-reviews/{id}/decisions", Action: auth.ActionReviewResolve}, "rights changed before the decision")
+			s.deny(r, rc, Route{Method: r.Method, Path: "/api/workspaces/{ws}/identity-reviews/{id}/decisions", Action: auth.ActionReviewResolve}, "rights changed before the decision")
 		}
 		return err
 	}

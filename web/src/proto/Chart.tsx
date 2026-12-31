@@ -46,7 +46,7 @@ export interface Peak {
   values: (number | null)[];
 }
 
-const SYNC = "monitor-v2";
+const SYNC = "somnus";
 
 const bits = (v: number) => {
   const { div, unit } = bitScale(Math.abs(v));

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 func parse(s string) time.Time {

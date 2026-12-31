@@ -57,7 +57,7 @@ func says(status int, body string) func() (*http.Response, error) {
 
 func shared(t *testing.T, name string) string {
 	t.Helper()
-	b, err := os.ReadFile("../../fixtures/v2/probe/" + name)
+	b, err := os.ReadFile("../../fixtures/probe/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,8 +106,8 @@ func TestSharedExamples(t *testing.T) {
 		}
 		m := metrics(p)
 		for _, want := range []string{
-			`monitor_ping_seconds_total{target_ip="10.0.0.1",probes="in"} 61.5`, `monitor_ping_lost_seconds_total{target_ip="10.0.0.1",probes="in"} 1.5`,
-			`monitor_ping_seconds_total{target_ip="10.10.1.11",probes="in"} 3600.2`, `monitor_ping_lost_seconds_total{target_ip="10.10.1.11",probes="in"} 0`} {
+			`somnus_ping_seconds_total{target_ip="10.0.0.1",probes="in"} 61.5`, `somnus_ping_lost_seconds_total{target_ip="10.0.0.1",probes="in"} 1.5`,
+			`somnus_ping_seconds_total{target_ip="10.10.1.11",probes="in"} 3600.2`, `somnus_ping_lost_seconds_total{target_ip="10.10.1.11",probes="in"} 0`} {
 			if !strings.Contains(m, want+"\n") {
 				t.Errorf("lacks %s:\n%s", want, m)
 			}
@@ -200,12 +200,12 @@ func TestNil(t *testing.T) {
 	}
 }
 
-// TestRealProbeDensePings drives the program itself: MONITOR_V2_PROBE is where it
+// TestRealProbeDensePings drives the program itself: SOMNUS_PROBE is where it
 // listens, on a machine whose loopback answers pings.
 func TestRealProbeDensePings(t *testing.T) {
-	at := os.Getenv("MONITOR_V2_PROBE")
+	at := os.Getenv("SOMNUS_PROBE")
 	if at == "" {
-		t.Skip("MONITOR_V2_PROBE is not set")
+		t.Skip("SOMNUS_PROBE is not set")
 	}
 	p := New(at, nil)
 	go p.Run(t.Context())
@@ -224,7 +224,7 @@ func TestRealProbeDensePings(t *testing.T) {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	if m := metrics(p); !strings.Contains(m, `monitor_ping_seconds_total{target_ip="127.0.0.31",probes="in"}`) {
+	if m := metrics(p); !strings.Contains(m, `somnus_ping_seconds_total{target_ip="127.0.0.31",probes="in"}`) {
 		t.Fatal(m)
 	}
 }

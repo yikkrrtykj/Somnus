@@ -4,13 +4,13 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/dhcp"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/iperf"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/dhcp"
+	"github.com/yikkrrtykj/somnus/internal/iperf"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
-// V2.0-D F01/R08: operator diagnostics read the active configuration at
+// 2.0-D F01/R08: operator diagnostics read the active configuration at
 // request time (no runtime reload); secrets are opened server-side only.
 
 // dhcpProvider returns ws's DHCP source with its secrets opened only when ws
@@ -55,7 +55,9 @@ func (a *App) iperfSettings(ctx context.Context, ws string) (iperf.Settings, err
 }
 
 func (a *App) newDiagnostics() {
-	a.DHCP = &dhcp.Service{Provider: a.dhcpProvider, Step: a.Config.DHCPStepTimeout.D(), Total: a.Config.DHCPTotalTimeout.D()}
+	var stopping context.Context
+	stopping, a.stopDHCP = context.WithCancel(context.Background())
+	a.DHCP = &dhcp.Service{Provider: a.dhcpProvider, Stopping: stopping, Step: a.Config.DHCPStepTimeout.D(), Total: a.Config.DHCPTotalTimeout.D()}
 	if a.Config.IPerfPath != "" {
 		a.IPerf = &iperf.Runner{Path: a.Config.IPerfPath, Total: a.Config.IPerfTimeout.D(),
 			Audit: func(ctx context.Context, actor, ws, action, object, result string, detail map[string]any) {

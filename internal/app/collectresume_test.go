@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/ping"
 )
 
 func TestResumeWatchReportsOnlyDownToUp(t *testing.T) {

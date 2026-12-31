@@ -12,7 +12,7 @@ import (
 	"sync"
 )
 
-// V2.0-C C10: the embedded frontend (web/embed.go). Paths outside /api,
+// 2.0-C C10: the embedded frontend (web/embed.go). Paths outside /api,
 // /healthz and /readyz that are not an asset of the build get the SPA
 // index (client routes). Assets under /assets/ are content hashed and
 // immutable; the index is never cached. The page CSP allows only this

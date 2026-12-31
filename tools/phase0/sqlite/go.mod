@@ -1,4 +1,4 @@
-module monitor-phase0-sqlite
+module somnus-phase0-sqlite
 
 go 1.26.0
 

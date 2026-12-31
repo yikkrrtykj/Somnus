@@ -1,6 +1,6 @@
 import type { State } from "./state";
 
-// V2.0-D D2: the infra and ping domain bodies of the unified snapshot
+// 2.0-D D2: the infra and ping domain bodies of the unified snapshot
 // (internal/infra View, internal/ping View). Only fields the views read
 // are typed; a redacted body (no identity-values right) has empty
 // addresses, shown as "—", never guessed.

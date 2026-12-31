@@ -6,8 +6,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 // A kept secret is bound to where it is sent, not only to its JSON path: a

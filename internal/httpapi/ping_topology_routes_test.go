@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
+	"github.com/yikkrrtykj/somnus/internal/httpapi"
+	"github.com/yikkrrtykj/somnus/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/players"
+	"github.com/yikkrrtykj/somnus/internal/topology"
 )
 
 var ipv4 = regexp.MustCompile(`\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b`)
@@ -53,19 +53,19 @@ func TestB3PingAndPlayersRoutes(t *testing.T) {
 
 	// Custom Ping: operator writes (CSRF), viewer cannot.
 	change := map[string]any{"name": "dns", "group": "Remote", "kind": "ipv4", "address": "9.9.9.9", "enabled": true}
-	viewer.do("POST", "/api/v2/workspaces/demo/ping/custom", change, 403, "X-CSRF-Token", viewer.csrf)
-	oper.do("POST", "/api/v2/workspaces/demo/ping/custom", change, 403)
-	created := data(oper.do("POST", "/api/v2/workspaces/demo/ping/custom", change, 201, "X-CSRF-Token", oper.csrf))
+	viewer.do("POST", "/api/workspaces/demo/ping/custom", change, 403, "X-CSRF-Token", viewer.csrf)
+	oper.do("POST", "/api/workspaces/demo/ping/custom", change, 403)
+	created := data(oper.do("POST", "/api/workspaces/demo/ping/custom", change, 201, "X-CSRF-Token", oper.csrf))
 	id := created["id"].(string)
-	oper.do("POST", "/api/v2/workspaces/demo/ping/custom", change, 409, "X-CSRF-Token", oper.csrf)
+	oper.do("POST", "/api/workspaces/demo/ping/custom", change, 409, "X-CSRF-Token", oper.csrf)
 	bad := map[string]any{"name": "x", "group": "Remote", "kind": "ipv4", "address": "10.10.1.11", "enabled": true}
 	// A player address is taken (a duplicate of the player network).
-	if m := oper.do("POST", "/api/v2/workspaces/demo/ping/custom", bad, 409, "X-CSRF-Token", oper.csrf); !strings.Contains(m["error"].(map[string]any)["message"].(string), "duplicate_ip") {
+	if m := oper.do("POST", "/api/workspaces/demo/ping/custom", bad, 409, "X-CSRF-Token", oper.csrf); !strings.Contains(m["error"].(map[string]any)["message"].(string), "duplicate_ip") {
 		t.Fatalf("player address: %v", m)
 	}
 	bad["address"] = "not-an-ip"
-	oper.do("POST", "/api/v2/workspaces/demo/ping/custom", bad, 400, "X-CSRF-Token", oper.csrf)
-	oper.do("PATCH", "/api/v2/workspaces/demo/ping/custom/"+id, map[string]any{"expected_revision": 9, "change": change}, 409, "X-CSRF-Token", oper.csrf)
+	oper.do("POST", "/api/workspaces/demo/ping/custom", bad, 400, "X-CSRF-Token", oper.csrf)
+	oper.do("PATCH", "/api/workspaces/demo/ping/custom/"+id, map[string]any{"expected_revision": 9, "change": change}, 409, "X-CSRF-Token", oper.csrf)
 	rt.Refresh(ctx, "demo")
 	pl.Refresh(ctx)
 
@@ -91,9 +91,9 @@ func TestB3PingAndPlayersRoutes(t *testing.T) {
 		t.Fatalf("screen projection: %s", raw)
 	}
 	tv := &client{env: &e2}
-	tv.do("POST", "/api/v2/workspaces/demo/ping/custom", change, 401)
+	tv.do("POST", "/api/workspaces/demo/ping/custom", change, 401)
 	// Delete with the expected revision.
-	oper.do("DELETE", "/api/v2/workspaces/demo/ping/custom/"+id+"?expected_revision=1", nil, 204, "X-CSRF-Token", oper.csrf)
+	oper.do("DELETE", "/api/workspaces/demo/ping/custom/"+id+"?expected_revision=1", nil, 204, "X-CSRF-Token", oper.csrf)
 }
 
 // B3-6 over HTTP: the published topology and its Inspector.
@@ -104,7 +104,7 @@ func TestB3TopologyRoutes(t *testing.T) {
 	rt.Apply(map[string]topology.Config{"demo": {Enabled: true, RefreshSeconds: 15}})
 	e2 := e.serve(httpapi.Deps{Topology: rt})
 	oper, viewer := e2.login("oper"), e2.login("viewer")
-	oper.do("GET", "/api/v2/workspaces/demo/topology/nodes/x", nil, 503)
+	oper.do("GET", "/api/workspaces/demo/topology/nodes/x", nil, 503)
 	if err := rt.RefreshOne(context.Background(), "demo"); err != nil {
 		t.Fatal(err)
 	}
@@ -123,10 +123,10 @@ func TestB3TopologyRoutes(t *testing.T) {
 		}
 	}
 	id := nodes[0].(map[string]any)["id"].(string)
-	in := data(oper.do("GET", "/api/v2/workspaces/demo/topology/nodes/"+id, nil, 200))
+	in := data(oper.do("GET", "/api/workspaces/demo/topology/nodes/"+id, nil, 200))
 	if in["node"].(map[string]any)["id"] != id {
 		t.Fatalf("inspector: %v", in)
 	}
-	oper.do("GET", "/api/v2/workspaces/demo/topology/nodes/nope", nil, 404)
-	viewer.do("GET", "/api/v2/workspaces/demo/topology/nodes/"+id, nil, 200)
+	oper.do("GET", "/api/workspaces/demo/topology/nodes/nope", nil, 404)
+	viewer.do("GET", "/api/workspaces/demo/topology/nodes/"+id, nil, 200)
 }

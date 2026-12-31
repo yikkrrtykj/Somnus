@@ -8,9 +8,9 @@ import (
 
 	"github.com/gosnmp/gosnmp"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect/sched"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp/snmptest"
+	"github.com/yikkrrtykj/somnus/internal/collect/sched"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp/snmptest"
 )
 
 // B1-R02: FDB identity and history isolation through the real engine path

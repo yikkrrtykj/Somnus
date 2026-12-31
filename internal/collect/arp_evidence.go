@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect/sched"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/collect/sched"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
 )
 
 // ARPEvidenceEntry is one cached SNMP ARP entry checked against current B0 device attribution.
@@ -64,7 +64,7 @@ type seatDevicePorts struct {
 // case-insensitive.
 var seatAliasRe = regexp.MustCompile(`(?i)team\s*0*(\d+)\s*[-_]\s*0*(\d+)`)
 
-// parseSeatAlias returns the team and seat an ifAlias names. V2 additionally
+// parseSeatAlias returns the team and seat an ifAlias names. It additionally
 // bounds team to 1..999 and seat to 1..99.
 func parseSeatAlias(alias string) (team, seat int, ok bool) {
 	m := seatAliasRe.FindStringSubmatch(alias)

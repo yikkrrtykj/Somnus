@@ -1,4 +1,4 @@
-// Package collect is the V2 collection runtime (B1): it turns the
+// Package collect is the collection runtime (B1): it turns the
 // operator's collection file into scheduled tasks, runs the SNMP
 // collector, and delivers results through B0 intake, the link intake and
 // the bounded FDB cache. Collection is off unless explicitly enabled, and
@@ -17,8 +17,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/config"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/legacy"
 )
 
 // Period bounds and defaults (COLLECTION-CONTRACT "采集周期分级"). Inventory is
@@ -235,7 +236,7 @@ func resolveCredential(ws, name string, ref CredentialRef, env Env) (snmp.Creden
 	case ref.CommunityEnv != "" && ref.CommunityFile != "":
 		return cred, fmt.Errorf("credential %s: set community_env or community_file, not both", name)
 	case ref.CommunityEnv != "":
-		cred.Community = env.Getenv(ref.CommunityEnv)
+		cred.Community = legacy.Getenv(env.Getenv, ref.CommunityEnv)
 		if cred.Community == "" {
 			return cred, fmt.Errorf("credential %s: %w: environment variable %s is empty", name, ErrNoCommunity, ref.CommunityEnv)
 		}
@@ -372,7 +373,7 @@ func validateWorkspace(w WorkspaceFile, env Env) (Workspace, error) {
 	return ws, nil
 }
 
-// ValidateWorkspace validates one Workspace collection section (V2.0-C
+// ValidateWorkspace validates one Workspace collection section (2.0-C
 // configuration aggregate). Credential references are resolved only to
 // check they exist; nothing is written.
 func ValidateWorkspace(w WorkspaceFile, env Env) (Workspace, error) {

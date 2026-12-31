@@ -257,12 +257,12 @@ func TestUncheckpointedWALRecoversAfterCrash(t *testing.T) {
 	}
 }
 
-// TestWALFilesystemFull needs MONITOR_V2_ENOSPC_DIR (CI: private 4 MiB
+// TestWALFilesystemFull needs SOMNUS_ENOSPC_DIR (CI: private 4 MiB
 // tmpfs). A checkpoint that cannot grow the database file fails with
 // SQLITE_FULL, is recorded, backs off, keeps every committed row, and
 // succeeds once space is free.
 func TestWALFilesystemFull(t *testing.T) {
-	mount := os.Getenv("MONITOR_V2_ENOSPC_DIR")
+	mount := os.Getenv("SOMNUS_ENOSPC_DIR")
 	if mount == "" {
 		t.Skip("isolated size-limited filesystem not provided")
 	}

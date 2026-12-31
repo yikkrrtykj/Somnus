@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
-// V2.0-E E3: the Feishu webhook is validated before sealing (an arbitrary
+// 2.0-E E3: the Feishu webhook is validated before sealing (an arbitrary
 // host can never be stored), stays sealed, and pre-flight validates the
 // alert rules.
 func TestNotificationSecretsAndPreflight(t *testing.T) {

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/infra"
 )
 
 func dnsCustom(v *View, id string) CustomView {
@@ -53,8 +53,8 @@ func TestRestartReResolvesUnleasedDNSAtOnce(t *testing.T) {
 	if res2.n != 1 {
 		t.Fatalf("restart must re-resolve at once, resolved %d times", res2.n)
 	}
-	v2, _ := rt2.Get("w1")
-	if dv := dnsCustom(v2, dnsT.ID); dv.DNSStatus != DNSOK || dv.Generation != 1 || dv.Key == "" || dv.DNSError != "" {
+	second, _ := rt2.Get("w1")
+	if dv := dnsCustom(second, dnsT.ID); dv.DNSStatus != DNSOK || dv.Generation != 1 || dv.Key == "" || dv.DNSError != "" {
 		t.Fatalf("same answer re-verified keeps the generation and probes: %+v", dv)
 	}
 

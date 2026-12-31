@@ -4,10 +4,10 @@ import (
 	"context"
 	"net/netip"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/discover"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/discover"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/ping"
 )
 
 // Switches found by address range (internal/discover) are added to the
@@ -66,7 +66,7 @@ func (a *App) applyPlans(ctx context.Context) {
 		a.applyInfraFile(ctx)
 	}
 	if a.Ping != nil {
-		a.applyMonitorFile(ctx)
+		a.applyPingFile(ctx)
 	}
 }
 

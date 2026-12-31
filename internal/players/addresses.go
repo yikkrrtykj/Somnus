@@ -3,7 +3,7 @@ package players
 import (
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/ping"
 )
 
 // A PC that got a new address keeps the old one in the gateway's ARP for

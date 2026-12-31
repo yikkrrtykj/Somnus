@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/collect"
 )
 
 // step shows the gateway's ARP (ips, all with the PC's MAC), the addresses

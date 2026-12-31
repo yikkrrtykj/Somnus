@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
 )
 
 // Stable reasons of configuration errors (language neutral).

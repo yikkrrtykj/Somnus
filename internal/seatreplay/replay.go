@@ -10,9 +10,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/incident"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/syslog"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/incident"
+	"github.com/yikkrrtykj/somnus/internal/syslog"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 const (

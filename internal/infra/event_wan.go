@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// Event screen WAN projection (V2.0-D F01). It is the only WAN data an
+// Event screen WAN projection (2.0-D F01). It is the only WAN data an
 // unauthenticated event screen receives: line name, role, RX/TX rate, state
 // and the 15-minute trend. It carries no line key (the key holds the firewall
 // address), no address, MAC, device or port, no capacity source, no

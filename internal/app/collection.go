@@ -7,12 +7,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect/sched"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/discover"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/intake"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
+	"github.com/yikkrrtykj/somnus/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/collect/sched"
+	"github.com/yikkrrtykj/somnus/internal/discover"
+	"github.com/yikkrrtykj/somnus/internal/ingest/intake"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/topology"
 )
 
 // newCollection builds the collection runtime when it is enabled (B1);

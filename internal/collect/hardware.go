@@ -3,7 +3,7 @@ package collect
 import (
 	"time"
 
-	snmp "github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	snmp "github.com/yikkrrtykj/somnus/internal/ingest/snmp"
 )
 
 // HardwareStatus is the latest read of the parts of one switch.

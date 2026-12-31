@@ -76,7 +76,7 @@ test("leaving while the change is checked gives it up", async ({ browser }) => {
   const dropped = page.waitForResponse((r) => /\/config\/drafts\/[^/]+$/.test(r.url()) && r.request().method() === "DELETE");
   release();
   expect((await dropped).ok()).toBe(true);
-  const now = (await (await page.request.get("/api/v2/workspaces/demo/config")).json()).data as { revision: { revision: number } };
+  const now = (await (await page.request.get("/api/workspaces/demo/config")).json()).data as { revision: { revision: number } };
   expect(now.revision.revision).toBe(before);
   await close();
 });
@@ -140,7 +140,7 @@ test("what only the server finds wrong is refused, told and leaves nothing behin
   await expect(status(page)).toHaveAttribute("data-state", "bad");
   await page.getByTestId("config-fault-event").click();
   await expect(page.getByTestId("config-page")).toHaveAttribute("data-module", "event");
-  const drafts = (await (await page.request.get("/api/v2/workspaces/demo/config/drafts")).json()) as { data: { body: unknown }[] };
+  const drafts = (await (await page.request.get("/api/workspaces/demo/config/drafts")).json()) as { data: { body: unknown }[] };
   expect(JSON.stringify(drafts)).not.toContain("Mars/Olympus");
   await close();
 });
@@ -156,7 +156,7 @@ test("VB-11: a plain credential typed into the JSON is refused by the server and
   await page.getByTestId("config-save").click();
   await expect(page.locator('[data-testid="config-change-bar"] [data-testid="error"]')).toHaveAttribute("data-code", "secret_plaintext");
   await expect(status(page)).toHaveAttribute("data-state", "dirty");
-  expect(await (await page.request.get("/api/v2/workspaces/demo/config/drafts")).text()).not.toContain(plain);
+  expect(await (await page.request.get("/api/workspaces/demo/config/drafts")).text()).not.toContain(plain);
   // Text that is no JSON cannot be saved, and leaving the page asks.
   await page.getByTestId("cfg-json").fill("{");
   await expect(status(page)).toHaveAttribute("data-state", "bad");
@@ -206,7 +206,7 @@ async function reported(page: Page, interfaces: object[]): Promise<void> {
 
 test("a WAN port of the firewall is listed by itself: nothing is changed until its bandwidth is typed, and once removed it stays away", async ({ browser }) => {
   const sess = await signInAdmin();
-  const held = (await call("GET", "/api/v2/workspaces/demo/config", sess)) as { config?: { infra?: { firewall?: { vip?: string } } } };
+  const held = (await call("GET", "/api/workspaces/demo/config", sess)) as { config?: { infra?: { firewall?: { vip?: string } } } };
   if (held.config?.infra?.firewall?.vip !== INFRA.firewall.vip) await applyConfig(sess, (c) => void (c.infra = structuredClone(INFRA)));
   const { page, close } = await open(browser, "event");
   await reported(page, [
@@ -359,9 +359,9 @@ test("a password is sent once, kept sealed and never shown; a configuration left
   await page.unroute("**/preflight");
 
   // One that was made elsewhere and not applied.
-  const base = "/api/v2/workspaces/demo/config";
+  const base = "/api/workspaces/demo/config";
   const active = (await (await page.request.get(base)).json()).data as { revision: { revision: number }; config: { collection?: Record<string, unknown> } };
-  const csrf = await page.evaluate(() => sessionStorage.getItem("monitor.csrf"));
+  const csrf = await page.evaluate(() => sessionStorage.getItem("somnus.csrf"));
   const body = { ...active.config, collection: { ...(active.config.collection ?? {}), credentials: { main: { version: "2c", community: { $secret: { value: word } } } } } };
   const made = await page.request.post(`${base}/drafts`, { data: { expected_version: 0, base_revision: active.revision.revision, body }, headers: { "X-CSRF-Token": csrf ?? "" } });
   expect(made.status()).toBe(201);
@@ -388,7 +388,7 @@ test("someone else applied meanwhile: their change is shown, and both are kept",
   await page.getByTestId("cfg-loss").fill("9");
   await page.getByTestId("cfg-rtt").fill("90");
   const sess = await signInAdmin();
-  const before = structuredClone(((await call("GET", "/api/v2/workspaces/demo/config", sess)).config as { basics?: Record<string, unknown> }).basics ?? {});
+  const before = structuredClone(((await call("GET", "/api/workspaces/demo/config", sess)).config as { basics?: Record<string, unknown> }).basics ?? {});
   await applyConfig(sess, (c) => {
     c.basics = { ...before, timezone: "Asia/Tokyo" };
   });
@@ -397,7 +397,7 @@ test("someone else applied meanwhile: their change is shown, and both are kept",
   await page.getByTestId("config-take-over").click();
   await expect(page.getByTestId("config-merged")).toBeVisible();
   await save(page);
-  const now = (await call("GET", "/api/v2/workspaces/demo/config", sess)).config as { basics: Record<string, unknown>; monitor: Record<string, unknown> };
+  const now = (await call("GET", "/api/workspaces/demo/config", sess)).config as { basics: Record<string, unknown>; monitor: Record<string, unknown> };
   expect([now.basics.timezone, now.monitor.loss_pct, now.monitor.rtt_ms]).toEqual(["Asia/Tokyo", 9, 90]);
   await applyConfig(sess, (c) => {
     c.basics = before;
@@ -483,7 +483,7 @@ test("a new event: named, filled in and applied, all on the pages", async ({ bro
   await expect(page.getByTestId("view-ping")).toContainText("Recorder", { timeout: 30_000 });
   // Deleted: only while it is off, and only by its name.
   const idOf = async () => {
-    const list = (await (await page.request.get("/api/v2/workspaces")).json()).data as { id: string; name: string }[];
+    const list = (await (await page.request.get("/api/workspaces")).json()).data as { id: string; name: string }[];
     return list.find((w) => w.name === "E2E 新赛事")?.id ?? "";
   };
   const remove = async (id: string) => {

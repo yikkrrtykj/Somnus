@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 // A new event has its APs on. With no controller filled in that is no

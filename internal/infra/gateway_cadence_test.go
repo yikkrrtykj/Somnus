@@ -54,13 +54,13 @@ func TestGatewayMixedCadenceCoverage(t *testing.T) {
 		t.Fatalf("player default interval %s", d)
 	}
 
-	// 1. Normal legacy 5 s and normal V2 2 s.
+	// 1. Targets read every 5 s and every 2 s.
 	legacyFull := icmp(player.Job, player.Address, at.Add(-300*time.Second), at, 5*time.Second, always(1), nil, 5)
 	if r := one(player, legacyFull, nil); r.Coverage < 0.99 || r.Loss == nil || *r.Loss != 0 || r.Quality != "good" {
 		t.Fatalf("normal 5 s: %+v", r)
 	}
-	v2Full := icmp(player.Job, player.Address, at.Add(-300*time.Second), at, 2*time.Second, always(1), nil, 5)
-	if r := one(player, v2Full, nil); r.Coverage < 0.99 || r.Loss == nil || *r.Loss != 0 || r.Quality != "good" {
+	ciFull := icmp(player.Job, player.Address, at.Add(-300*time.Second), at, 2*time.Second, always(1), nil, 5)
+	if r := one(player, ciFull, nil); r.Coverage < 0.99 || r.Loss == nil || *r.Loss != 0 || r.Quality != "good" {
 		t.Fatalf("normal 2 s: %+v", r)
 	}
 

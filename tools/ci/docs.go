@@ -42,12 +42,12 @@ func repoRoot() (string, error) {
 	}
 }
 
-// checkDocs: every contract is there, every link of docs/v2 leads to a file
+// checkDocs: every contract is there, every link of docs leads to a file
 // of the repository, and the roadmap lists the requirements 01 to 31 in order
 // without wording that was given up.
 func checkDocs(root string) []string {
 	var problems []string
-	docs := filepath.Join(root, "docs", "v2")
+	docs := filepath.Join(root, "docs")
 	for _, name := range requiredDocs {
 		if info, err := os.Stat(filepath.Join(docs, filepath.FromSlash(name))); err != nil || !info.Mode().IsRegular() {
 			problems = append(problems, "missing "+name)

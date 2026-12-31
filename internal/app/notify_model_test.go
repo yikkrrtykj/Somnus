@@ -16,11 +16,11 @@ import (
 
 	"github.com/gosnmp/gosnmp"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp/snmptest"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/config"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp/snmptest"
+	"github.com/yikkrrtykj/somnus/internal/logging"
+	"github.com/yikkrrtykj/somnus/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
 )
 
 // box is one simulated device; entities are "index class parent model".
@@ -91,7 +91,7 @@ func TestNewDeviceCardsTellTheModel(t *testing.T) {
 	cfg := config.Default()
 	cfg.DataDir, cfg.Listen, cfg.PrometheusURL = filepath.Join(dir, "data"), "127.0.0.1:0", "http://127.0.0.1:1"
 	testutil.Database(t, cfg.DatabasePath())
-	cfg.ShadowCollectionApproved, cfg.CollectionEnabled, cfg.CollectionFile = true, true, filepath.Join(dir, "collection.json")
+	cfg.CollectionEnabled, cfg.CollectionFile = true, filepath.Join(dir, "collection.json")
 	if err := os.WriteFile(cfg.CollectionFile, file, 0o600); err != nil {
 		t.Fatal(err)
 	}

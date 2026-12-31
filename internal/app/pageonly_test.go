@@ -15,14 +15,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/config"
+	"github.com/yikkrrtykj/somnus/internal/logging"
+	"github.com/yikkrrtykj/somnus/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 // blankInstall is a Standalone server as the installer leaves it: every
@@ -97,16 +97,15 @@ func newBlankInstall(t *testing.T, prom http.HandlerFunc) *blankInstall {
 	cfg.DataDir = filepath.Join(dir, "data")
 	testutil.Database(t, cfg.DatabasePath())
 	cfg.Listen = "127.0.0.1:0"
-	cfg.ShadowMode, cfg.DeployMode = false, "standalone"
 	cfg.SyslogListen = "off"
 	cfg.PrometheusURL = srv.URL
 	cfg.ShutdownTimeout = config.Duration(5 * time.Second)
-	cfg.MonitorEnabled, cfg.MonitorFile = true, file("monitor.json", `{"workspaces":{}}`)
+	cfg.PingEnabled, cfg.PingFile = true, file("ping.json", `{"workspaces":{}}`)
 	cfg.InfraEnabled, cfg.InfraFile = true, file("infra.json", `{"workspaces":[]}`)
 	cfg.CollectionEnabled, cfg.CollectionFile = true, file("collection.json", `{"workspaces":[]}`)
-	cfg.MonitorRefreshInterval, cfg.InfraRefreshInterval = config.Duration(time.Second), config.Duration(time.Second)
-	cfg.MonitorCustomTargetDir, cfg.MonitorPlayerTargetDir = targets("custom"), targets("players")
-	cfg.MonitorInfraTargetDir, cfg.InfraSNMPTargetDir, cfg.InfraAPTargetDir = targets("infra"), targets("snmp"), targets("ap")
+	cfg.PingRefreshInterval, cfg.InfraRefreshInterval = config.Duration(time.Second), config.Duration(time.Second)
+	cfg.PingCustomTargetDir, cfg.PingPlayerTargetDir = targets("custom"), targets("players")
+	cfg.PingInfraTargetDir, cfg.InfraSNMPTargetDir, cfg.InfraAPTargetDir = targets("infra"), targets("snmp"), targets("ap")
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}

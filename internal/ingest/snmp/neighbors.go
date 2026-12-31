@@ -3,7 +3,7 @@ package snmp
 import (
 	"sort"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
+	"github.com/yikkrrtykj/somnus/internal/identity"
 )
 
 // Neighbour states (B1-6). Only "resolvable" may be submitted to the link

@@ -1,10 +1,10 @@
 name: RC.3 Visual Baseline (RC.4 review book)
 
-# Issue #191: full visual baseline of the real V2 product (Go binary +
+# Issue #191: full visual baseline of the real product (Go binary +
 # SQLite + embedded React build) against a deterministic scenario
 # Prometheus and a simulated Cisco IOS switch (Telnet/SSH). Research
 # evidence only: it changes no product code, asserts nothing about the
-# product and is not part of the V2/Phase 0 CI gates. It takes close to
+# product and is not part of the CI gates. It takes close to
 # an hour, so it runs only when started by hand. The offline review
 # book and every screenshot are uploaded as one artifact kept 30 days.
 
@@ -85,8 +85,8 @@ jobs:
         env:
           VB_LABEL: ${{ inputs.before_ref }}
         run: |
-          (cd ../before-src && go build -o /tmp/before-monitor ./cmd/monitor)
-          VB_MONITOR_BIN=/tmp/before-monitor npx playwright test -c visual-baseline/playwright.config.ts --trace off -g "R04 metrics" || echo "::warning::before metrics failed"
+          (cd ../before-src && go build -o /tmp/before-somnus ./cmd/somnus)
+          VB_SOMNUS_BIN=/tmp/before-somnus npx playwright test -c visual-baseline/playwright.config.ts --trace off -g "R04 metrics" || echo "::warning::before metrics failed"
       - name: Screenshots (real binary, scenario Prometheus, simulated Cisco switch)
         working-directory: web
         env:
@@ -102,7 +102,7 @@ jobs:
         run: |
           BASE=60547d8
           if [ -d before-src/.git ]; then BASE=$(git -C before-src rev-parse --short=7 HEAD); fi
-          node tools/v2/visual-baseline/build-report.mts "$VB_OUT" "$BASE" "${HEAD_SHA::12}"
+          node tools/visual-baseline/build-report.mts "$VB_OUT" "$BASE" "${HEAD_SHA::12}"
       - name: Upload the review book
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

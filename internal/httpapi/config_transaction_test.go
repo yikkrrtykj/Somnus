@@ -19,14 +19,14 @@ func TestC2ConfigTransactionAPI(t *testing.T) {
 	e := setup(t)
 	root, op, viewer := e.login("root"), e.login("oper"), e.login("viewer")
 	csrf := func(c *client) []string { return []string{"X-CSRF-Token", c.csrf} }
-	base := "/api/v2/workspaces/demo/config"
+	base := "/api/workspaces/demo/config"
 
 	viewer.do("GET", base, nil, 403)
 	viewer.do("POST", base+"/drafts", map[string]any{"expected_version": 0, "body": map[string]any{}}, 403, csrf(viewer)...)
 	cur := data(op.do("GET", base, nil, 200))
 	rev0 := int(cur["revision"].(map[string]any)["revision"].(float64))
 	cfg := cur["config"].(map[string]any)
-	if cfg["schema_version"].(float64) != 2 || cfg["remote_ob"].(map[string]any)["enabled"] != false && cfg["remote_ob"].(map[string]any)["source"] == "v2-default" {
+	if cfg["schema_version"].(float64) != 2 || cfg["remote_ob"].(map[string]any)["enabled"] != false && cfg["remote_ob"].(map[string]any)["source"] == "default" {
 		t.Fatalf("upgraded config: %v", cfg)
 	}
 	layout := cfg["bigscreen"].(map[string]any)["layout"]
@@ -80,7 +80,7 @@ func TestC2ConfigTransactionAPI(t *testing.T) {
 	if got["state"] != "applied" {
 		t.Fatalf("operation: %v", got)
 	}
-	ws := data(op.do("GET", "/api/v2/workspaces/demo", nil, 200))
+	ws := data(op.do("GET", "/api/workspaces/demo", nil, 200))
 	if ws["event_name"] != "Renamed event" || ws["stage_layout"] != layout {
 		t.Fatalf("workspace view of the schema 2 revision: %v", ws)
 	}
@@ -96,9 +96,9 @@ func TestC2ConfigTransactionAPI(t *testing.T) {
 	}
 
 	// Disabled: configuration still accepted; archived: read-only.
-	root.do("POST", "/api/v2/workspaces/demo/lifecycle/transitions", map[string]any{"to": "disabled", "expected_generation": 1}, 200, csrf(root)...)
+	root.do("POST", "/api/workspaces/demo/lifecycle/transitions", map[string]any{"to": "disabled", "expected_generation": 1}, 200, csrf(root)...)
 	op.do("PUT", base+"/drafts/"+restored["id"].(string), map[string]any{"expected_version": 1, "body": restored["body"]}, 200, csrf(op)...)
-	root.do("POST", "/api/v2/workspaces/demo/lifecycle/transitions", map[string]any{"to": "archived", "expected_generation": 2}, 200, csrf(root)...)
+	root.do("POST", "/api/workspaces/demo/lifecycle/transitions", map[string]any{"to": "archived", "expected_generation": 2}, 200, csrf(root)...)
 	ro := op.do("PUT", base+"/drafts/"+restored["id"].(string), map[string]any{"expected_version": 2, "body": restored["body"]}, 409, csrf(op)...)
 	if ro["error"].(map[string]any)["reason"] != "workspace_not_writable" {
 		t.Fatalf("archived write: %v", ro)

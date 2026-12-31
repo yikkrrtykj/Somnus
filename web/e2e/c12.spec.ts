@@ -10,7 +10,7 @@ async function shot(page: Page, name: string) {
 }
 
 async function signIn(page: Page, user: string) {
-  // V2.0-D: monitoring views are the landing page; configuration lives in
+  // 2.0-D: monitoring views are the landing page; configuration lives in
   // the Admin view.
   await page.goto("/#/admin");
   await page.locator('input[name="username"]').fill(user);
@@ -40,6 +40,23 @@ test("first visit follows the browser language; zh* → zh-CN, en* → en-US, ot
   }
 });
 
+test("what a browser remembers from 2.3.1 goes along", async ({ browser }) => {
+  const ctx = await newContext(browser, "zh-CN");
+  const page = await ctx.newPage();
+  await page.goto("/#/admin");
+  await expect(page.getByTestId("login-submit")).toHaveText("登录");
+  await page.evaluate(() => {
+    localStorage.clear();
+    localStorage.setItem("monitor.language", "en-US");
+    localStorage.setItem("monitor.inspector.portwidth", "300");
+    localStorage.setItem("somnus.inspector.portwidth", "200");
+  });
+  await page.reload();
+  await expect(page.getByTestId("login-submit")).toHaveText("Sign in");
+  expect(await page.evaluate(() => Object.fromEntries(Object.entries(localStorage)))).toEqual({ "somnus.workspace": "demo", "somnus.language": "en-US", "somnus.inspector.portwidth": "200" });
+  await ctx.close();
+});
+
 test("the language preference is stored on the server; switching keeps Workspace, page and unsaved changes", async ({ browser }) => {
   const ctx = await newContext(browser, "zh-CN");
   const page = await ctx.newPage();
@@ -53,7 +70,7 @@ test("the language preference is stored on the server; switching keeps Workspace
   // The UI switches at once and saves the preference in the background:
   // wait for the save before the reload below, or the reload can read the
   // old preference.
-  const saved = page.waitForResponse((r) => r.url().endsWith("/api/v2/me/preferences") && r.request().method() === "PUT" && r.ok());
+  const saved = page.waitForResponse((r) => r.url().endsWith("/api/me/preferences") && r.request().method() === "PUT" && r.ok());
   await chooseLanguage(page, "en-US");
   await saved;
   await expect(tab).toHaveText(/Event and players/);
@@ -66,7 +83,7 @@ test("the language preference is stored on the server; switching keeps Workspace
   await page.getByTestId("logout").click();
   await signIn(page, "oper");
   await expect(tab).toHaveText(/Event and players/);
-  const prefs = await page.request.get("/api/v2/me/preferences");
+  const prefs = await page.request.get("/api/me/preferences");
   expect((await prefs.json()).data.language).toBe("en-US");
   await chooseLanguage(page, "zh-CN");
   await expect(tab).toHaveText(/赛事和选手/);
@@ -90,7 +107,7 @@ test("configuration through the UI: a change is saved, applied and in the histor
     await page.getByTestId("cfg-operations").locator("summary").click();
     await expect(page.locator(`[data-testid="operation"][data-op-id="${opId}"]`)).toHaveAttribute("data-state", "applied", { timeout: 30_000 });
     await shot(page, `config-applied-${lang}`);
-    const ws = await (await page.request.get("/api/v2/workspaces/demo")).json();
+    const ws = await (await page.request.get("/api/workspaces/demo")).json();
     expect(ws.data.event_name).toBe(`E2E ${lang}`);
     await ctx.close();
   }
@@ -120,13 +137,13 @@ test("RBAC: Admin and Operator configure; a Viewer and who is not signed in cann
   const admin = await (await newContext(browser, "en-US")).newPage();
   await signIn(admin, "admin");
   await expect(admin.getByTestId("config-page")).toBeVisible();
-  expect((await admin.request.get("/api/v2/workspaces/demo/config")).status()).toBe(200);
+  expect((await admin.request.get("/api/workspaces/demo/config")).status()).toBe(200);
 
   const viewer = await (await newContext(browser, "zh-CN")).newPage();
   await signIn(viewer, "view");
   await expect(viewer.getByTestId("control-workspaces")).toBeVisible();
   await expect(viewer.getByTestId("config-page")).toHaveCount(0);
-  for (const path of ["/api/v2/workspaces/demo/config", "/api/v2/workspaces/demo/identity-reviews"]) {
+  for (const path of ["/api/workspaces/demo/config", "/api/workspaces/demo/identity-reviews"]) {
     const r = await viewer.request.get(path);
     expect(r.status()).toBe(403);
     expect((await r.json()).error.code).toBe("forbidden");
@@ -138,7 +155,7 @@ test("RBAC: Admin and Operator configure; a Viewer and who is not signed in cann
   const wall = await (await newContext(browser, "en-US")).newPage();
   await wall.goto("/event?ws=demo");
   await expect(wall.getByTestId("screen-online")).toContainText("在线");
-  expect((await wall.request.get("/api/v2/workspaces/demo/config")).status()).toBe(401);
+  expect((await wall.request.get("/api/workspaces/demo/config")).status()).toBe(401);
   // Its own page of the configuration asks for an account.
   await wall.goto("/#/admin");
   await expect(wall.getByTestId("login-submit")).toBeVisible();
@@ -164,7 +181,7 @@ test("no external request; error codes are language neutral", async ({ browser }
   await openModule(page, "workspaces");
   expect(external).toEqual([]);
   expect(csp).toEqual([]);
-  const bad = await page.request.post("/api/v2/auth/login", { data: { username: "oper", password: "wrong" } });
+  const bad = await page.request.post("/api/auth/login", { data: { username: "oper", password: "wrong" } });
   const body = await bad.json();
   expect(body.error.code).toMatch(/^[a-z_]+$/);
   await ctx.close();

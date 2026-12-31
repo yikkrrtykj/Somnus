@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/live"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/httpapi"
+	"github.com/yikkrrtykj/somnus/internal/live"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
 )
 
 // A revoked stream counts once as revoked, never also as slow_closed.
@@ -32,7 +32,7 @@ func TestSSERevocationCountsOnce(t *testing.T) {
 	e2.server = srv
 	oper := e2.login("oper")
 
-	_, ch, done := stream(t, srv.URL+"/api/v2/workspaces/demo/stream", oper)
+	_, ch, done := stream(t, srv.URL+"/api/workspaces/demo/stream", oper)
 	defer done()
 	next(t, ch, "snapshot")
 	var uid string

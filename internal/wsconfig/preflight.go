@@ -15,14 +15,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/dhcp"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/iperf"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/unifi"
+	"github.com/yikkrrtykj/somnus/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/dhcp"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/iperf"
+	"github.com/yikkrrtykj/somnus/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/players"
+	"github.com/yikkrrtykj/somnus/internal/topology"
+	"github.com/yikkrrtykj/somnus/internal/unifi"
 )
 
 // Check statuses.
@@ -496,7 +496,7 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 			bad("unifi_account_missing")
 		}
 		wf := infra.WorkspaceFile{ID: ws}
-		DeriveWireless(&wf, u, true)
+		DeriveWireless(&wf, u)
 		if _, err := infra.Validate(wf); err != nil {
 			bad("unifi_sites_invalid")
 		}
@@ -504,7 +504,7 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 			add("integrations.unifi", CheckPass, "", nil)
 		}
 	}
-	// Diagnostics (V2.0-D F01/R08): read on request, validated here.
+	// Diagnostics (2.0-D F01/R08): read on request, validated here.
 	d := cand.Diagnostics.DHCP
 	if d.Kind != "" {
 		codes := dhcp.ValidateConfig(d.Config())

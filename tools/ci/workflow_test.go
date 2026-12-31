@@ -78,7 +78,7 @@ func contains(t *testing.T, text, want, where string) {
 
 func TestScopedWorkflows(t *testing.T) {
 	prefixes := map[string]string{}
-	for name, gate := range map[string]string{"v2.yml": "v2-gate", "phase0.yml": "phase0-gate"} {
+	for name, gate := range map[string]string{"ci.yml": "ci-gate", "phase0.yml": "phase0-gate"} {
 		t.Run(name, func(t *testing.T) {
 			w := readWorkflow(t, name)
 			if strings.Contains(w.group, "github.workflow") || strings.Contains(w.group, "workflow_call") {
@@ -153,7 +153,7 @@ func TestFullQualificationWorkflow(t *testing.T) {
 	}
 	contains(t, w.jobs["qualification-gate"], "QUALIFICATION_REASON: ${{ inputs.reason }}", "gate")
 	contains(t, w.jobs["qualification-gate"], "go run ./tools/ci gate --mode suites", "gate")
-	for id, file := range map[string]string{"v2": "v2.yml", "phase0": "phase0.yml"} {
+	for id, file := range map[string]string{"somnus": "ci.yml", "phase0": "phase0.yml"} {
 		contains(t, w.jobs[id], "uses: ./.github/workflows/"+file, id)
 		contains(t, w.jobs[id], "force_all: true", id)
 	}
@@ -162,14 +162,14 @@ func TestFullQualificationWorkflow(t *testing.T) {
 // A pull request runs three minutes, main ten, and only a run of main with the
 // ten that passed is published.
 func TestOnlyTheLongRunIsPublished(t *testing.T) {
-	soak := readWorkflow(t, "v2.yml").jobs["soak"]
-	contains(t, soak, "name: V2 Standalone ${{ github.event_name == 'pull_request' && 'three' || 'ten' }}-minute run", "soak")
+	soak := readWorkflow(t, "ci.yml").jobs["soak"]
+	contains(t, soak, "name: Standalone ${{ github.event_name == 'pull_request' && 'three' || 'ten' }}-minute run", "soak")
 	contains(t, soak, "SOAK: ${{ github.event_name == 'pull_request' && '180s' || '600s' }}", "soak")
 	contains(t, soak, `--soak "$SOAK"`, "soak")
 	contains(t, soak, "SHORT: ${{ github.event_name == 'pull_request' && '--short' || '' }}", "soak")
 	release := readWorkflow(t, "release.yml").text
 	contains(t, release, `[ "$branch" != main ] || [ "$event" != push ] || [ "$conclusion" != success ]`, "release.yml")
-	contains(t, release, `select(.name == "V2 Standalone ten-minute run") | .conclusion`, "release.yml")
+	contains(t, release, `select(.name == "Standalone ten-minute run") | .conclusion`, "release.yml")
 	contains(t, release, `if [ "$ran" != success ]; then`, "release.yml")
 }
 

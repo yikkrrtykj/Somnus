@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
+	"github.com/yikkrrtykj/somnus/internal/identity"
 )
 
 // rebuildUpdate is FDBCache.Update as it was before complete reads were

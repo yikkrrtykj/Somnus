@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/incident"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/seatreplay"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/httpapi"
+	"github.com/yikkrrtykj/somnus/internal/incident"
+	"github.com/yikkrrtykj/somnus/internal/seatreplay"
 )
 
 // oneFault is a site with one fault, about which lee wrote.
@@ -78,7 +78,7 @@ func (o *oneFault) SeatReplay(_ context.Context, _ string, by auth.Principal, te
 func TestIncidentRoutes(t *testing.T) {
 	site := &oneFault{}
 	e := setupWith(t, func(d *httpapi.Deps) { d.Incidents = site })
-	const ws = "/api/v2/workspaces/demo"
+	const ws = "/api/workspaces/demo"
 	now := time.Now().UTC()
 	period := func(hours int) string {
 		return "?start=" + now.Add(-time.Duration(hours)*time.Hour).Format(time.RFC3339) + "&end=" + now.Format(time.RFC3339)
@@ -134,7 +134,7 @@ func TestIncidentRoutes(t *testing.T) {
 // Anybody may look back at a seat, without its MAC and who logged in.
 func TestSeatReplayRoute(t *testing.T) {
 	e := setupWith(t, func(d *httpapi.Deps) { d.Incidents = &oneFault{} })
-	const path = "/api/v2/workspaces/demo/seat-replay"
+	const path = "/api/workspaces/demo/seat-replay"
 	now := time.Now().UTC()
 	ask := func(at time.Time) string { return path + "?team=1&seat=2&at=" + at.Format(time.RFC3339) }
 	visitor, oper := &client{env: e}, e.login("oper")

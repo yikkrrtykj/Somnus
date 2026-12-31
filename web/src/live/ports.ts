@@ -116,7 +116,7 @@ export interface PortLoads {
   uplinks: Record<string, PortState>;
 }
 
-const base = (ws?: string) => `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}`;
+const base = (ws?: string) => `/api/workspaces/${encodeURIComponent(ws ?? "")}`;
 const iso = (s: number) => new Date(s * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
 
 // windowFor is the period of a time range; a live one ends at a whole half

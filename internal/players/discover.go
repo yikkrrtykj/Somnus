@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
 )
 
 // ARPLookup provides re-verified cached SNMP ARP entries (collect.Engine.LookupARPEvidence).

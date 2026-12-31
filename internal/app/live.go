@@ -8,12 +8,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/live"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/snapshot"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/httpapi"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/live"
+	"github.com/yikkrrtykj/somnus/internal/players"
+	"github.com/yikkrrtykj/somnus/internal/snapshot"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 const maxVersionCache = 1024
@@ -566,17 +566,16 @@ func (a *App) computeHealth(ws string, now time.Time, sh sharedHealth) healthBod
 	}
 	hb.Capabilities["ping"] = a.Ping != nil
 	hb.Capabilities["custom_ping_dns"] = a.Custom != nil
-	hb.Capabilities["custom_ping_publication"] = a.Ping != nil && a.Config.MonitorCustomTargetDir != ""
+	hb.Capabilities["custom_ping_publication"] = a.Ping != nil && a.Config.PingCustomTargetDir != ""
 	hb.Capabilities["player_discovery"] = playerDiscovery
-	hb.Capabilities["player_target_publication"] = a.Players != nil && a.Config.MonitorPlayerTargetDir != ""
+	hb.Capabilities["player_target_publication"] = a.Players != nil && a.Config.PingPlayerTargetDir != ""
 	hb.Capabilities["arp_source"] = a.Collection != nil
 	hb.Capabilities["fdb_evidence"] = a.Collection != nil
 	hb.Capabilities["topology"] = a.Topology != nil
 	hb.Capabilities["infra"] = a.Infra != nil
-	hb.Capabilities["deploy_mode"] = a.Config.EffectiveDeployMode()
 	hb.Capabilities["notifications_enabled"] = a.Config.NotificationsEnabled
 	hb.Capabilities["standalone_target_publication"] = (a.infraPingDir != nil || a.snmpTargetDir != nil)
-	hb.Capabilities["ap_target_publication_v2"] = !a.Config.ShadowMode && a.Config.InfraAPTargetDir != ""
+	hb.Capabilities["ap_target_publication"] = a.Config.InfraAPTargetDir != ""
 	hb.Capabilities["sse"] = a.Live != nil
 	return hb
 }

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	snmp "github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	snmp "github.com/yikkrrtykj/somnus/internal/ingest/snmp"
 )
 
 // Port states of an optical reading's interface.

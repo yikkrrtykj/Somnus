@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
+	"github.com/yikkrrtykj/somnus/internal/config"
 )
 
 // distribution and stage share the infra-dist-ping job: one address under

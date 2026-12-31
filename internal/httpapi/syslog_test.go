@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/syslog"
+	"github.com/yikkrrtykj/somnus/internal/httpapi"
+	"github.com/yikkrrtykj/somnus/internal/syslog"
 )
 
 type syslogFake struct{ *syslog.Store }
@@ -46,23 +46,23 @@ func TestSyslogMessagesFiltersAndRedacts(t *testing.T) {
 	msgs := func(v any) []any {
 		return v.(map[string]any)["data"].(map[string]any)["messages"].([]any)
 	}
-	all := msgs(root.do("GET", "/api/v2/workspaces/demo/syslog", nil, 200))
+	all := msgs(root.do("GET", "/api/workspaces/demo/syslog", nil, 200))
 	if len(all) != 3 || all[0].(map[string]any)["severity"].(float64) != 6 {
 		t.Fatalf("all = %v", all)
 	}
-	if got := msgs(root.do("GET", "/api/v2/workspaces/demo/syslog?source=192.0.2.31&severity=4", nil, 200)); len(got) != 1 ||
+	if got := msgs(root.do("GET", "/api/workspaces/demo/syslog?source=192.0.2.31&severity=4", nil, 200)); len(got) != 1 ||
 		!strings.Contains(got[0].(map[string]any)["text"].(string), "MACFLAP") {
 		t.Fatalf("filtered = %v", got)
 	}
-	if got := msgs(root.do("GET", "/api/v2/workspaces/demo/syslog?q=updown&limit=5", nil, 200)); len(got) != 1 {
+	if got := msgs(root.do("GET", "/api/workspaces/demo/syslog?q=updown&limit=5", nil, 200)); len(got) != 1 {
 		t.Fatalf("text search = %v", got)
 	}
-	root.do("GET", "/api/v2/workspaces/demo/syslog?severity=9", nil, 400)
-	root.do("GET", "/api/v2/workspaces/demo/syslog?source=sw1", nil, 400)
-	root.do("GET", "/api/v2/workspaces/demo/syslog?limit=0", nil, 400)
+	root.do("GET", "/api/workspaces/demo/syslog?severity=9", nil, 400)
+	root.do("GET", "/api/workspaces/demo/syslog?source=sw1", nil, 400)
+	root.do("GET", "/api/workspaces/demo/syslog?limit=0", nil, 400)
 
 	viewer := e.login("viewer")
-	b, _ := json.Marshal(viewer.do("GET", "/api/v2/workspaces/demo/syslog", nil, 200))
+	b, _ := json.Marshal(viewer.do("GET", "/api/workspaces/demo/syslog", nil, 200))
 	for _, leak := range []string{"00aa.bbcc.ddee", "00aabbccddee"} {
 		if strings.Contains(string(b), leak) {
 			t.Fatalf("viewer sees %s: %s", leak, b)
@@ -71,12 +71,12 @@ func TestSyslogMessagesFiltersAndRedacts(t *testing.T) {
 	if !strings.Contains(string(b), "flapping between port") || !strings.Contains(string(b), "192.0.2.31") {
 		t.Fatalf("redaction dropped the message: %s", b)
 	}
-	viewer.do("GET", "/api/v2/workspaces/demo/syslog?source=192.0.2.31", nil, 403)
-	viewer.do("GET", "/api/v2/workspaces/demo/syslog?q=0011.2233", nil, 403)
-	viewer.do("GET", "/api/v2/workspaces/other/syslog", nil, 404)
+	viewer.do("GET", "/api/workspaces/demo/syslog?source=192.0.2.31", nil, 403)
+	viewer.do("GET", "/api/workspaces/demo/syslog?q=0011.2233", nil, 403)
+	viewer.do("GET", "/api/workspaces/other/syslog", nil, 404)
 }
 
 func TestSyslogMessagesUnavailableWithoutRuntime(t *testing.T) {
 	e := setup(t)
-	e.login("root").do("GET", "/api/v2/workspaces/demo/syslog", nil, 503)
+	e.login("root").do("GET", "/api/workspaces/demo/syslog", nil, 503)
 }

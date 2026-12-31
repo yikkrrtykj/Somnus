@@ -7,7 +7,7 @@ import (
 	"os"
 )
 
-// V2 runs on Linux only; other platforms refuse rather than run unlocked.
+// Somnus runs on Linux only; other platforms refuse rather than run unlocked.
 func openLockFile(path string) (*os.File, error) {
 	return nil, errors.New("advisory locks are not supported on this platform")
 }

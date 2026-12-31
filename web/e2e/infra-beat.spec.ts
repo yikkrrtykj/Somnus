@@ -95,16 +95,16 @@ async function site(page: Page, validS: number) {
     if (last?.beat !== beat())
       last = {
         beat: beat(),
-        answer: page.request.get("/api/v2/workspaces/demo/live").then(async (r) => {
+        answer: page.request.get("/api/workspaces/demo/live").then(async (r) => {
           const j = (await r.json()) as Any;
           return { j, now: change(j.data.domains) };
         }),
       };
     return last.answer;
   };
-  await page.route("**/api/v2/workspaces/demo/live*", async (route) => route.fulfill({ json: (await snapshot()).j }));
+  await page.route("**/api/workspaces/demo/live*", async (route) => route.fulfill({ json: (await snapshot()).j }));
   // No stream: the page asks, and gets what is new.
-  await page.route("**/api/v2/workspaces/demo/stream*", async (route) => {
+  await page.route("**/api/workspaces/demo/stream*", async (route) => {
     const { j, now } = await snapshot();
     const events = ["ping", "infra"].map((domain) => `event: domain\ndata: ${JSON.stringify({ domain, seq: now, state: { ...j.data.domains[domain], version: now } })}\n\n`).join("");
     await route.fulfill({ headers: { "Content-Type": "text/event-stream" }, body: `retry: 400\n\n${events}` });
@@ -163,10 +163,10 @@ for (const minutes of [10, -10])
       await page.waitForTimeout(1_000);
     }
     // And one that stopped is still told.
-    await page.unroute("**/api/v2/workspaces/demo/live*");
-    await page.unroute("**/api/v2/workspaces/demo/stream*");
-    await page.route("**/api/v2/workspaces/demo/live*", (r) => r.abort());
-    await page.route("**/api/v2/workspaces/demo/stream*", (r) => r.abort());
+    await page.unroute("**/api/workspaces/demo/live*");
+    await page.unroute("**/api/workspaces/demo/stream*");
+    await page.route("**/api/workspaces/demo/live*", (r) => r.abort());
+    await page.route("**/api/workspaces/demo/stream*", (r) => r.abort());
     await expect(page.getByTestId("wall-notice-stale")).toBeVisible({ timeout: 30_000 });
     await ctx.close();
   });
@@ -182,8 +182,8 @@ test("a VLAN whose switch is out of reach says so, on the screen and in the deta
   for (const [locale, want] of Object.entries(says)) {
     const ctx = await browser.newContext({ locale, viewport: { width: 1920, height: 1080 } });
     const page = await ctx.newPage();
-    await page.route("**/api/v2/workspaces/demo/stream*", (r) => r.abort());
-    await page.route("**/api/v2/workspaces/demo/live*", async (route) => {
+    await page.route("**/api/workspaces/demo/stream*", (r) => r.abort());
+    await page.route("**/api/workspaces/demo/live*", async (route) => {
       const j = (await (await route.fetch()).json()) as Any;
       j.data.domains.infra.body.snapshot.business_vlans = { state: "ready", items: [vlan(50, "core_offline"), vlan(70, "switch_offline"), vlan(100, "no_recent_sample"), vlan(101, "awaiting_next_read")] };
       await route.fulfill({ json: j });

@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/identity"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
 )
 
-// Fixture is a synthetic, isolated data set (fixtures/v2/demo). Times are
+// Fixture is a synthetic, isolated data set (fixtures/demo). Times are
 // offsets in seconds relative to the load time.
 type Fixture struct {
 	Quality   string `json:"quality"`

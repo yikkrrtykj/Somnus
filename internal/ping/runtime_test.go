@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/ingest/prom"
 )
 
 // fakeProm answers ICMP selectors from in-memory series, honouring the
@@ -152,21 +152,21 @@ func TestRuntimeViewCustomLeasesAndPublication(t *testing.T) {
 	rt2 := NewRuntime(Options{Reader: fp, Custom: cs, NewResolver: func([]netip.AddrPort) Resolver { return res2 }, Now: c.now})
 	rt2.Apply([]Config{cfg})
 	rt2.Refresh(ctx, "w1")
-	v2, _ := rt2.Get("w1")
-	for _, cv := range v2.Custom {
+	second, _ := rt2.Get("w1")
+	for _, cv := range second.Custom {
 		if cv.ID == dnsT.ID && (cv.DNSStatus != DNSStale || cv.DNSError != "restart_pending" || cv.Key != "") {
 			t.Fatalf("restart must not revive an unverified answer: %+v", cv)
 		}
 	}
-	if v2.Publication != PublishDisabled {
-		t.Fatalf("no target dir: %s", v2.Publication)
+	if second.Publication != PublishDisabled {
+		t.Fatalf("no target dir: %s", second.Publication)
 	}
 	// After the refresh time a failed resolution with a valid lease... the
 	// new process has no lease, so it stays unprobed.
 	c.add(2 * time.Minute)
 	rt2.Refresh(ctx, "w1")
 	v3, _ := rt2.Get("w1")
-	if v3.Version <= v2.Version {
+	if v3.Version <= second.Version {
 		t.Fatal("version must increase")
 	}
 	if res2.n == 0 {

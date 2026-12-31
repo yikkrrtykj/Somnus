@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/incident"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/seatreplay"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/incident"
+	"github.com/yikkrrtykj/somnus/internal/seatreplay"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // The timeline of a period, and the fault and day reports. The timeline is open
@@ -49,7 +49,7 @@ type ReportView struct {
 const reportTime = time.Minute
 
 func incidentRoutes(s *Server) []Route {
-	const ws = "/api/v2/workspaces/{ws}"
+	const ws = "/api/workspaces/{ws}"
 	long := func(r Route) Route {
 		r.Timeout = reportTime
 		return r

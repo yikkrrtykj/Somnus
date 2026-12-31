@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+
+	"github.com/yikkrrtykj/somnus/internal/legacy"
 )
 
 // Backups contain credential hashes, so the database copy is encrypted
@@ -18,9 +20,9 @@ import (
 // Encryption and decryption stream in 64 KiB chunks, so memory use does not
 // depend on the database size (F-04).
 const (
-	encMagic     = "MV2BENC1"
+	encMagic     = "SOMNBENC"
 	encChunk     = 64 << 10
-	encPurpose   = "monitor-v2 backup encryption"
+	encPurpose   = "somnus backup encryption"
 	maxCipherLen = encChunk + 16
 )
 
@@ -133,8 +135,8 @@ func decryptStream(r io.Reader, id string, key []byte, maxPlain int64, sink func
 		return 0, err
 	}
 	magic := make([]byte, len(encMagic))
-	if _, err := io.ReadFull(r, magic); err != nil || string(magic) != encMagic {
-		return 0, errors.New("backup is not an encrypted Monitor V2 backup")
+	if _, err := io.ReadFull(r, magic); err != nil || string(magic) != encMagic && string(magic) != legacy.BackupMagic {
+		return 0, errors.New("backup is not an encrypted Somnus backup")
 	}
 	sealed := make([]byte, maxCipherLen)
 	var length [4]byte

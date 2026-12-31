@@ -14,13 +14,13 @@ import (
 )
 
 // TestBackupResourceProfile measures backup resource use (F-04). It is
-// opt-in (MONITOR_V2_BACKUP_PROFILE=<MiB list>, e.g. "1,45,200") because it
+// opt-in (SOMNUS_BACKUP_PROFILE=<MiB list>, e.g. "1,45,200") because it
 // builds large databases. Peak RSS is the kernel's VmHWM, reset before each
 // backup; the Go heap peak is sampled.
 func TestBackupResourceProfile(t *testing.T) {
-	spec := os.Getenv("MONITOR_V2_BACKUP_PROFILE")
+	spec := os.Getenv("SOMNUS_BACKUP_PROFILE")
 	if spec == "" {
-		t.Skip("set MONITOR_V2_BACKUP_PROFILE to a list of database sizes in MiB")
+		t.Skip("set SOMNUS_BACKUP_PROFILE to a list of database sizes in MiB")
 	}
 	limit := int64(256 << 20)
 	for _, field := range strings.Split(spec, ",") {
@@ -61,7 +61,7 @@ func TestBackupResourceProfile(t *testing.T) {
 		t.Logf("db=%.1f MiB limit=%d MiB peak_rss=%.1f MiB peak_heap=%.1f MiB rss/db=%.2f duration=%v result=%s",
 			float64(size)/(1<<20), limit>>20, float64(hwm)/(1<<20), float64(peakHeap)/(1<<20), float64(hwm)/float64(size), elapsed.Round(time.Millisecond), outcome)
 		modes := []string{"stream", "deep"}
-		if m := os.Getenv("MONITOR_V2_VERIFY_MODES"); m != "" {
+		if m := os.Getenv("SOMNUS_VERIFY_MODES"); m != "" {
 			modes = strings.Split(m, ",")
 		}
 		for _, mode := range modes {

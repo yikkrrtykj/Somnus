@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
+	"github.com/yikkrrtykj/somnus/internal/identity"
 )
 
 // originalARPUpdate is ARPCache.Update as it was before the bulk clear,

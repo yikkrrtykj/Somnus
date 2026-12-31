@@ -15,18 +15,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/httpapi"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/ingest/prom"
+	"github.com/yikkrrtykj/somnus/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/players"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 // probeTSDB is a Prometheus stand-in for gateway probe history: series
-// carry the labels the V2 publisher and relabelling write (job,
+// carry the labels the publisher and relabelling write (job,
 // target_ip, workspace_id) and a query gets exactly the series its
 // matchers select, as Prometheus does. A query without a workspace_id
 // matcher therefore also gets other Workspaces' series.
@@ -199,7 +199,7 @@ func TestEventTrendProbeAttribution(t *testing.T) {
 	}
 	trend := func(c *client) []series {
 		t.Helper()
-		body := c.do("GET", "/api/v2/workspaces/demo/projections/event/trend", nil, 200)
+		body := c.do("GET", "/api/workspaces/demo/projections/event/trend", nil, 200)
 		raw, _ := json.Marshal(data(body)["servers"])
 		var out []series
 		if err := json.Unmarshal(raw, &out); err != nil {
@@ -284,7 +284,7 @@ func TestEventTrendProbeAttribution(t *testing.T) {
 
 	// Without a session: the same trend, no address and no probe key.
 	tv := &client{env: e}
-	raw, _ := json.Marshal(tv.do("GET", "/api/v2/workspaces/demo/projections/event/trend", nil, 200))
+	raw, _ := json.Marshal(tv.do("GET", "/api/workspaces/demo/projections/event/trend", nil, 200))
 	if ipv4.Match(raw) || strings.Contains(string(raw), "infra-srv-ping") {
 		t.Fatalf("screen event trend leaks identity values: %s", raw)
 	}

@@ -5,8 +5,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/unifi"
+	"github.com/yikkrrtykj/somnus/internal/httpapi"
+	"github.com/yikkrrtykj/somnus/internal/unifi"
 )
 
 // stationsMaxAge is how old the controller's list may be to still say who

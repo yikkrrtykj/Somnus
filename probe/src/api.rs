@@ -1,5 +1,5 @@
 //! What is asked and answered, in words (../README.md is the contract; the
-//! examples both sides are tested with are in fixtures/v2/probe).
+//! examples both sides are tested with are in fixtures/probe).
 
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -247,7 +247,7 @@ mod tests {
     /// The very bytes the Go side is tested with.
     #[test]
     fn the_shared_examples() {
-        let want = include_bytes!("../../fixtures/v2/probe/pings-request.txt");
+        let want = include_bytes!("../../fixtures/probe/pings-request.txt");
         let got = list(want).unwrap();
         assert_eq!(got.len(), 3);
         assert_eq!(got[&0x0a0a_010b], 200_000_000);
@@ -280,7 +280,7 @@ mod tests {
         ];
         assert_eq!(
             losses(&v),
-            include_str!("../../fixtures/v2/probe/pings-response.txt")
+            include_str!("../../fixtures/probe/pings-response.txt")
         );
         let ping = Outcome {
             ok: true,
@@ -290,7 +290,7 @@ mod tests {
         };
         assert_eq!(
             outcome(&ping),
-            include_str!("../../fixtures/v2/probe/probe-icmp.txt")
+            include_str!("../../fixtures/probe/probe-icmp.txt")
         );
         let web = Outcome {
             ok: false,
@@ -300,7 +300,7 @@ mod tests {
         };
         assert_eq!(
             outcome(&web),
-            include_str!("../../fixtures/v2/probe/probe-http.txt")
+            include_str!("../../fixtures/probe/probe-http.txt")
         );
     }
 

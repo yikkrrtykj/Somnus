@@ -3,7 +3,7 @@ import { defineConfig, devices } from "@playwright/test";
 // RC.3 visual baseline (Issue #191): not part of the product E2E (web/e2e).
 // Real Go binary + SQLite + embedded build, scenario Prometheus and the
 // simulated Cisco switch; screenshots go to VB_OUT (default
-// /tmp/monitor-visual-baseline), never into the repository.
+// /tmp/somnus-visual-baseline), never into the repository.
 export default defineConfig({
   testDir: ".",
   testMatch: /.*\.spec\.ts$/,

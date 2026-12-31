@@ -3,8 +3,8 @@ package ping
 import (
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // EventPing is the target chosen for the big screens as the event screen

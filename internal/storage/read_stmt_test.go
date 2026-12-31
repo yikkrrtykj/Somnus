@@ -12,7 +12,7 @@ import (
 // releases it.
 func TestReadStmtSharedAcrossReadTransactions(t *testing.T) {
 	ctx := context.Background()
-	s, err := Open(ctx, filepath.Join(t.TempDir(), "monitor.db"), Options{ReadConnections: 2})
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "somnus.db"), Options{ReadConnections: 2})
 	if err != nil {
 		t.Fatal(err)
 	}

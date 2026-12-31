@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
 )
 
 // B0-5: role revocation and authorisation versions.
@@ -192,7 +192,7 @@ func (g TxGuard) Authorize(ctx context.Context, tx *sql.Tx, ws string) error {
 	if ws == "" || g.action == ActionWorkspaceManage {
 		return nil
 	}
-	// V2.0-C C1: a Workspace write commits only in an allowed lifecycle
+	// 2.0-C C1: a Workspace write commits only in an allowed lifecycle
 	// state, checked in the same transaction (a disabled, archived,
 	// template or deleted Workspace is read-only history).
 	var state string

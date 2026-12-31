@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
+	"github.com/yikkrrtykj/somnus/internal/identity"
 )
 
 // pingAnswers is a Prometheus whose Blackbox jobs get an answer from every
@@ -73,7 +73,7 @@ func TestFilledInOnThePagesAlone(t *testing.T) {
 	defer controller.Close()
 	prom := &pingAnswers{}
 	b := newBlankInstall(t, prom.ServeHTTP)
-	body, err := os.ReadFile("../../fixtures/v2/config/filled-in.json")
+	body, err := os.ReadFile("../../fixtures/config/filled-in.json")
 	if err != nil {
 		t.Fatal(err)
 	}

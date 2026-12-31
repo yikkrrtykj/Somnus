@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 // RC.4 F: team names are display metadata of stable team numbers.

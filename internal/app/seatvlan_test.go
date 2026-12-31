@@ -13,8 +13,8 @@ import (
 
 	"github.com/gosnmp/gosnmp"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp/snmptest"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp/snmptest"
+	"github.com/yikkrrtykj/somnus/internal/players"
 )
 
 type mibTable = map[string]snmptest.Value
@@ -86,7 +86,7 @@ func fdbTable(where map[byte]int, statuses bool) mibTable {
 func TestSeatsOfAPlayerVLANAreFound(t *testing.T) {
 	prom := &pingAnswers{}
 	b := newBlankInstall(t, prom.ServeHTTP)
-	raw, err := os.ReadFile("../../fixtures/v2/config/filled-in.json")
+	raw, err := os.ReadFile("../../fixtures/config/filled-in.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestSeatsOfAPlayerVLANAreFound(t *testing.T) {
 		defer a.Close()
 		agents = append(agents, a)
 		at := netip.MustParseAddrPort(a.Addr().String())
-		targets = append(targets, map[string]any{"address": at.Addr().String(), "port": at.Port(), "kind": "switch", "role": roles[i], "credential": "v1-snmp", "capabilities": caps})
+		targets = append(targets, map[string]any{"address": at.Addr().String(), "port": at.Port(), "kind": "switch", "role": roles[i], "credential": "snmp", "capabilities": caps})
 	}
 	stage1 := fdb(1)
 	stage1[99] = 0 // an entry on a port the VLAN's port table leaves out
@@ -188,7 +188,7 @@ func TestSeatsOfAPlayerVLANAreFound(t *testing.T) {
 	defer close(stop)
 
 	doc["collection"] = map[string]any{"allowed_cidrs": []string{"127.0.40.0/24"}, "targets": targets,
-		"credentials": map[string]any{"v1-snmp": map[string]any{"version": "2c", "community_env": "MONITOR_V1_SNMP_COMMUNITY", "community": map[string]any{"$secret": map[string]any{"value": key}}}}}
+		"credentials": map[string]any{"snmp": map[string]any{"version": "2c", "community_env": "SOMNUS_SNMP_COMMUNITY", "community": map[string]any{"$secret": map[string]any{"value": key}}}}}
 	inf := doc["infra"].(map[string]any)
 	// The switch has no VLAN 101, and does not answer for it.
 	inf["business_vlans"] = []any{map[string]any{"vlan": 100, "name": "Players", "purpose": "player", "target": "127.0.40.10"},

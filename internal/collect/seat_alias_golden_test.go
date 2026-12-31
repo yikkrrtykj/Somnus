@@ -9,7 +9,7 @@ import (
 // ifAlias seat parsing matches the golden (made at tag v2.2.5) and
 // additionally rejects team outside 1..999 and seat outside 1..99.
 func TestSeatAliasMatchesGolden(t *testing.T) {
-	raw, err := os.ReadFile("../../fixtures/v2/b3-players/dynamic-golden.json")
+	raw, err := os.ReadFile("../../fixtures/b3-players/dynamic-golden.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestSeatAliasMatchesGolden(t *testing.T) {
 			}
 		case *c.Team < 1 || *c.Team > 999 || *c.Seat < 1 || *c.Seat > 99:
 			if ok {
-				t.Errorf("%q: out of V2 bounds but accepted (%d-%d)", c.Alias, team, seat)
+				t.Errorf("%q: out of bounds but accepted (%d-%d)", c.Alias, team, seat)
 			}
 		default:
 			if !ok || team != *c.Team || seat != *c.Seat {

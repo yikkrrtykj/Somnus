@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // B3-R2-4: valid_until follows the real sample time and the target's fresh
@@ -42,8 +42,8 @@ func TestB3R2ValidUntilFollowsSampleTime(t *testing.T) {
 	// A new snapshot without new samples never renews the old sample.
 	clk = now.Add(1 * time.Second)
 	rt.Refresh(context.Background(), "ws-a")
-	v2, _ := rt.Get("ws-a")
-	if v2.Version == v.Version || v2.ValidUntilTime().After(fresh) {
-		t.Fatalf("rebuilt view renewed the old sample: %s (version %d -> %d)", v2.ValidUntil, v.Version, v2.Version)
+	second, _ := rt.Get("ws-a")
+	if second.Version == v.Version || second.ValidUntilTime().After(fresh) {
+		t.Fatalf("rebuilt view renewed the old sample: %s (version %d -> %d)", second.ValidUntil, v.Version, second.Version)
 	}
 }

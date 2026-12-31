@@ -3,7 +3,7 @@ package collect
 import (
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
 )
 
 // An unchanged device has its identity confirmed only by the full read that

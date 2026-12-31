@@ -2,21 +2,21 @@ import { expect, test, type Page } from "./test";
 import { PASSWORD } from "./server";
 import { openModule, readJSON, save } from "./config-nav";
 
-// V2.0-E E3: Feishu channel form (write-only secrets), pre-flight/apply,
-// the alerts panel and the shadow-mode hard ban (the E2E server runs with
-// the default shadow_mode true: nothing can leave the process).
+// 2.0-E E3: Feishu channel form (write-only secrets), pre-flight/apply,
+// the alerts panel and the server's own stop switch (the E2E server runs with
+// notifications_enabled false: nothing can leave the process).
 
 async function signIn(page: Page) {
   await page.goto("/#/admin?mod=feishu");
   await page.locator('input[name="username"]').fill("oper");
   await page.locator('input[name="password"]').fill(PASSWORD);
-  const prefs = page.waitForResponse((r) => r.url().endsWith("/api/v2/me/preferences") && r.request().method() === "GET");
+  const prefs = page.waitForResponse((r) => r.url().endsWith("/api/me/preferences") && r.request().method() === "GET");
   await page.getByTestId("login-submit").click();
   await prefs;
   await expect(page.getByTestId("config-page")).toBeVisible();
 }
 
-test("Feishu channel form, alerts panel and shadow-mode test notification", async ({ browser }) => {
+test("Feishu channel form, alerts panel and test notification", async ({ browser }) => {
   test.setTimeout(180_000);
   const token = "E2E-WRITEONLY-HOOK-1234";
   const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
@@ -53,14 +53,14 @@ test("Feishu channel form, alerts panel and shadow-mode test notification", asyn
 
     await page.goto("/#/diag?tool=alerts");
     await expect(page.getByTestId("alerts-panel")).toBeVisible();
-    await expect(page.getByTestId("alerts-shadow")).toBeVisible();
+    await expect(page.getByTestId("alerts-disabled")).toBeVisible();
     await page.getByTestId("notify-test").click();
-    await expect(page.getByTestId("notify-test-result")).toHaveAttribute("data-state", "suppressed_shadow");
-    await expect(page.locator('[data-testid^="delivery-"][data-state="suppressed_shadow"]').first()).toBeVisible();
+    await expect(page.getByTestId("notify-test-result")).toHaveAttribute("data-state", "suppressed_disabled");
+    await expect(page.locator('[data-testid^="delivery-"][data-state="suppressed_disabled"]').first()).toBeVisible();
     await expect(page.locator('[data-testid^="delivery-"][data-state="sent"]')).toHaveCount(0);
     // UX-01: the delivery time is today's date (the API stamp is RFC 3339;
     // reading Date.parse milliseconds as seconds showed a date months off).
-    const sent = page.locator('[data-testid^="delivery-"][data-state="suppressed_shadow"]').first();
+    const sent = page.locator('[data-testid^="delivery-"][data-state="suppressed_disabled"]').first();
     const id = (await sent.getAttribute("data-testid"))?.slice("delivery-".length);
     const today = await page.evaluate(() => new Date().toLocaleString("zh-CN", { month: "2-digit", day: "2-digit" }));
     await expect(page.getByTestId(`delivery-${id}-time`)).toContainText(today);
@@ -77,7 +77,7 @@ test("Feishu channel form, alerts panel and shadow-mode test notification", asyn
     await expect(vp.getByTestId("logout")).toBeVisible();
     await vp.goto("/#/diag?tool=alerts");
     await expect(vp.getByTestId("alerts-panel")).toBeVisible();
-    await expect(vp.getByTestId("alerts-shadow")).toContainText("Shadow mode");
+    await expect(vp.getByTestId("alerts-disabled")).toBeVisible();
     await expect(vp.getByTestId("notify-test")).toHaveCount(0);
     await viewer.close();
   } finally {

@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/dhcp"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/incident"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/unifi"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/dhcp"
+	"github.com/yikkrrtykj/somnus/internal/httpapi"
+	"github.com/yikkrrtykj/somnus/internal/incident"
+	"github.com/yikkrrtykj/somnus/internal/unifi"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 // slowSite takes a while for every report; asked tells when one began.
@@ -83,7 +83,7 @@ func serveSlow(t *testing.T, site *slowSite) (*httpapi.Server, *client) {
 // and their answer still arrives.
 func TestReportsMayTakeLonger(t *testing.T) {
 	_, oper := serveSlow(t, &slowSite{takes: 500 * time.Millisecond, asked: make(chan struct{}, 1)})
-	const ws = "/api/v2/workspaces/demo"
+	const ws = "/api/workspaces/demo"
 	now := time.Now().UTC()
 	oper.do("GET", ws+"/day-reports/2026-12-26", nil, 200)
 	req, _ := http.NewRequest("GET", oper.env.server.URL+ws+"/timeline/package?start="+now.Add(-time.Hour).Format(time.RFC3339)+"&end="+now.Format(time.RFC3339), nil)
@@ -108,7 +108,7 @@ func TestStopEndsAReport(t *testing.T) {
 		api.Stop()
 	}()
 	began := time.Now()
-	oper.do("GET", "/api/v2/workspaces/demo/day-reports/2026-12-26", nil, http.StatusServiceUnavailable)
+	oper.do("GET", "/api/workspaces/demo/day-reports/2026-12-26", nil, http.StatusServiceUnavailable)
 	if took := time.Since(began); took > 20*time.Second {
 		t.Errorf("ended after %s", took)
 	}
@@ -141,7 +141,7 @@ func TestDeviceReadsOutlastTheDevice(t *testing.T) {
 		t.Errorf("%d routes read the DHCP server", n)
 	}
 	oper := e.login("oper")
-	oper.do("POST", "/api/v2/workspaces/demo/unifi/test", map[string]string{"url": "https://192.0.2.9", "username": "ro", "password": "x"}, 200, "X-CSRF-Token", oper.csrf)
+	oper.do("POST", "/api/workspaces/demo/unifi/test", map[string]string{"url": "https://192.0.2.9", "username": "ro", "password": "x"}, 200, "X-CSRF-Token", oper.csrf)
 	if d := <-left; d < unifi.ReadTimeout {
 		t.Errorf("a login has %s", d)
 	}

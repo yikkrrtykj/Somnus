@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/flock"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/flock"
 )
 
 func dbSize(t *testing.T, s *Store) int64 {
@@ -82,7 +82,7 @@ func TestBackupIsExactlyThePinnedSnapshot(t *testing.T) {
 	}
 }
 
-const pauseChildEnv = "MONITOR_V2_BACKUP_PAUSE_CHILD"
+const pauseChildEnv = "SOMNUS_BACKUP_PAUSE_CHILD"
 
 // TestBackupPauseChild is a helper process: it runs one backup that pauses
 // at the "staged" point (files written, not committed) until a release file
@@ -243,7 +243,7 @@ func TestBackupRefusesASnapshotThatFailsVerification(t *testing.T) {
 	}
 }
 
-const restoreChildEnv = "MONITOR_V2_RESTORE_PAUSE_CHILD"
+const restoreChildEnv = "SOMNUS_RESTORE_PAUSE_CHILD"
 
 // TestRestorePauseChild is a helper process: it restores a backup and
 // pauses after the plaintext temporary is written until a release file
@@ -293,7 +293,7 @@ func TestRestoreResidueIsCleanedOnlyWhenAbandoned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target := filepath.Join(dir, "restore", "monitor.db")
+	target := filepath.Join(dir, "restore", "somnus.db")
 	start := func(tag string) (*exec.Cmd, string, string) {
 		ready, release := filepath.Join(dir, tag+".ready"), filepath.Join(dir, tag+".release")
 		cmd := exec.Command(os.Args[0], "-test.run", "^TestRestorePauseChild$", "-test.timeout", "2m")

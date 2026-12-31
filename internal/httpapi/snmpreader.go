@@ -4,8 +4,8 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
 )
 
 // SNMPReaderView is the choice between the two programs that read the
@@ -17,7 +17,7 @@ type SNMPReaderView interface {
 }
 
 func snmpReaderRoutes(s *Server) []Route {
-	const path = "/api/v2/system/snmp-reader"
+	const path = "/api/system/snmp-reader"
 	return []Route{
 		{Method: "GET", Path: path, Scope: ScopeInstance, Action: auth.ActionSNMPReaderManage, Handler: s.snmpReader(nil)},
 		{Method: "POST", Path: path + "/comparison", Scope: ScopeInstance, Action: auth.ActionSNMPReaderManage, Handler: s.snmpReader(s.compareSNMPReaders)},

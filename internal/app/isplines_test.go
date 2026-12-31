@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/config"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/logging"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
 )
 
 // The infra section as the pages write it from an empty draft: a firewall
@@ -51,7 +51,7 @@ func TestLineFilledInByNameIsFoundAndPinged(t *testing.T) {
 	cfg.Listen = "127.0.0.1:0"
 	cfg.PrometheusURL = prom.URL
 	cfg.InfraEnabled, cfg.InfraFile = true, write("infra.json", section(true, `{"name":"eth0"}`))
-	cfg.MonitorEnabled, cfg.MonitorFile = true, write("monitor.json", `{"workspaces":{"w":{"targets":[],"custom":{}}}}`)
+	cfg.PingEnabled, cfg.PingFile = true, write("ping.json", `{"workspaces":{"w":{"targets":[],"custom":{}}}}`)
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestLineFilledInByNameIsFoundAndPinged(t *testing.T) {
 	}
 	pings := func(a *App) string {
 		a.applyInfraFile(ctx)
-		a.applyMonitorFile(ctx)
+		a.applyPingFile(ctx)
 		c, _ := a.Ping.Config("w")
 		var out []string
 		for _, x := range c.Targets {

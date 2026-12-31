@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/ingest/prom"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
 )
 
 type hookReader struct {
@@ -969,10 +969,10 @@ func TestCloseout3ValidUntilEarliestAndNoRenewal(t *testing.T) {
 	if err := rt.Refresh(context.Background(), "ws"); err != nil {
 		t.Fatal(err)
 	}
-	v1, _ := rt.Get("ws", true)
+	first, _ := rt.Get("ws", true)
 	wantExp := stamp(now.Add(3 * time.Second))
 	domByName := map[string]DomainHealth{}
-	for _, d := range v1.Snapshot.Summary.Domains {
+	for _, d := range first.Snapshot.Summary.Domains {
 		domByName[d.Domain] = d
 	}
 	if domByName["gateway"].ValidUntil != wantExp || domByName["ha"].ValidUntil != wantExp {

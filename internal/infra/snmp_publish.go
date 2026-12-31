@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/filesd"
+	"github.com/yikkrrtykj/somnus/internal/filesd"
 )
 
 // StandaloneSNMPJobs lists the Prometheus SNMP Exporter jobs published to
@@ -41,7 +41,7 @@ var SNMPJobs = map[string]SNMPJob{
 
 var reservedSNMPDirs = []string{"/etc/prometheus/targets/custom", "/etc/prometheus/targets/topology", "/var/lib/docker/volumes"}
 
-// SNMPTargetDir is a controlled directory where Standalone Monitor V2 writes
+// SNMPTargetDir is a controlled directory where Somnus writes
 // per-Workspace SNMP Exporter file_sd JSON files.
 type SNMPTargetDir struct{ d filesd.Dir }
 

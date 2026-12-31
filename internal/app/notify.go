@@ -12,26 +12,26 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/feishubot"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/feishubot"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/topology"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
-// V2.0-E E3 / E-R03: alert evaluation and Feishu delivery. Shadow mode and
-// NotificationsEnabled=false are hard bans: the service gets Refuse{} and no
-// HTTP client is created. Otherwise each Workspace's own switch decides,
+// Alert evaluation and Feishu delivery. NotificationsEnabled=false is a hard
+// ban: the service gets Refuse{} and no HTTP client is created. Otherwise each
+// Workspace's own switch decides,
 // which is off until ticked on the page. Restored data brings its switches
 // along, so nothing is sent on it until a person says so (resumeSending).
 func (a *App) newNotify() {
 	a.LAGUp = infra.NewAnswered(filepath.Join(a.Config.DataDir, "lag_up.json"))
 	var tr notify.Transport = notify.Refuse{}
-	if !a.Config.ShadowMode && a.Config.NotificationsEnabled {
+	if a.Config.NotificationsEnabled {
 		sender := notify.NewHTTPSender(a.Config.NotifySendTimeout.D())
 		sender.App = (&appSender{newAPI: func(lark bool, id, secret string) feishubot.API {
 			return feishubot.New(lark, id, secret, a.Config.NotifySendTimeout.D())
@@ -39,14 +39,13 @@ func (a *App) newNotify() {
 		tr = sender
 	}
 	var watch *notify.InternetWatch
-	if !a.Config.ShadowMode && a.Config.NotificationsEnabled {
+	if a.Config.NotificationsEnabled {
 		watch = notify.NewInternetWatch(a.Config.InternetProbeTargets)
 	}
 	a.Notify = &notify.Service{
 		Internet:              watch,
 		Store:                 a.Store,
 		Transport:             tr,
-		Shadow:                a.Config.ShadowMode,
 		NotificationsDisabled: !a.Config.NotificationsEnabled,
 		SendTimeout:           a.Config.NotifySendTimeout.D(),
 		Scopes:                a.alertScopes,

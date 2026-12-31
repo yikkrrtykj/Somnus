@@ -8,16 +8,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/config"
+	"github.com/yikkrrtykj/somnus/internal/logging"
+	"github.com/yikkrrtykj/somnus/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
-// V2.0-E E3: each category comes from its own Ping group; a result past
+// 2.0-E E3: each category comes from its own Ping group; a result past
 // its valid_until, out of scope or without a verdict is unknown.
 func TestPingSignalsIsolationAndValidity(t *testing.T) {
 	now := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
@@ -125,8 +125,6 @@ func TestNewNotifyStandaloneOptInAndLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Default()
-	cfg.ShadowMode = false
-	cfg.DeployMode = "standalone"
 	cfg.NotificationsEnabled = false
 
 	a := &App{Config: cfg, Store: st, Logger: logging.New(io.Discard, slog.LevelInfo)}
@@ -174,7 +172,6 @@ func TestRestoredDataSendsNothingUntilConfirmed(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Default()
-	cfg.ShadowMode, cfg.DeployMode = false, "standalone"
 	posts := 0
 	start := func() *App {
 		a := &App{Config: cfg, Store: st, Logger: logging.New(io.Discard, slog.LevelInfo)}

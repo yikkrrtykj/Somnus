@@ -26,8 +26,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 	sqlite "modernc.org/sqlite"
 )
 
@@ -354,12 +354,12 @@ func Open(ctx context.Context, path string, opts Options) (*Store, error) {
 		}
 		if opts.RequireCurrentSchema && version != LatestSchemaVersion() {
 			return nil, apperr.New(apperr.CodeUnavailable, fmt.Sprintf(
-				"database schema %d is older than this binary (%d); run `monitor migrate` with the server stopped", version, LatestSchemaVersion()))
+				"database schema %d is older than this binary (%d); run `somnus migrate` with the server stopped", version, LatestSchemaVersion()))
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	} else if opts.RequireCurrentSchema {
-		return nil, apperr.New(apperr.CodeUnavailable, "database does not exist; run `monitor migrate` first")
+		return nil, apperr.New(apperr.CodeUnavailable, "database does not exist; run `somnus migrate` first")
 	}
 	s := &Store{path: path, opts: opts}
 	s.writer = sql.OpenDB(&connector{dsn: buildDSN(path, roleWriter, opts), role: roleWriter, opts: opts,

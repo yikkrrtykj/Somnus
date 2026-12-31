@@ -8,14 +8,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // TestRealPrometheus runs the query base against a real, isolated
-// Prometheus (loopback only) loaded with fixtures/v2/b0-prometheus and the
-// recording rules backfilled by tools/v2/prometheus_isolated.sh (rules
-// evaluated until 11:30 only). It needs MONITOR_V2_PROMETHEUS_URL; CI
+// Prometheus (loopback only) loaded with fixtures/b0-prometheus and the
+// recording rules backfilled by tools/prometheus_isolated.sh (rules
+// evaluated until 11:30 only). It needs SOMNUS_PROMETHEUS_URL; CI
 // asserts that it PASSes, not skips.
 //
 // Isolation is asserted with zero tolerance: no returned point may have a
@@ -23,7 +23,7 @@ import (
 // window is entirely the current holder's, the value is the exact value of
 // that holder's data.
 func TestRealPrometheus(t *testing.T) {
-	base := os.Getenv("MONITOR_V2_PROMETHEUS_URL")
+	base := os.Getenv("SOMNUS_PROMETHEUS_URL")
 	if base == "" {
 		t.Skip("isolated Prometheus not provided")
 	}
@@ -134,13 +134,13 @@ func TestRealPrometheus(t *testing.T) {
 	e2.device(t, "ws-new", "new", "192.0.2.80", reuse, nil)
 	e2.port(t, "ws-new", "new", "new-a", 5, reuse, portMove)
 	e2.port(t, "ws-new", "new", "new-b", 5, portMove, nil)
-	v2 := e2.user(t, "viewer-new", auth.RoleViewer, "ws-new")
+	second := e2.user(t, "viewer-new", auth.RoleViewer, "ws-new")
 	for _, c := range []struct {
 		port      string
 		notBefore time.Time
 		before    time.Time
 	}{{"new-b", portMove.Add(5 * time.Minute), gapStart.Add(time.Second)}, {"new-a", reuse.Add(5 * time.Minute), portMove}} {
-		res, err := e2.svc.Query(ctx, v2, "ws-new", Request{Template: "interface_traffic", PortID: c.port, Start: reuse, End: gapStart, Step: time.Minute})
+		res, err := e2.svc.Query(ctx, second, "ws-new", Request{Template: "interface_traffic", PortID: c.port, Start: reuse, End: gapStart, Step: time.Minute})
 		if err != nil || len(res.Series[0].Points) == 0 {
 			t.Fatalf("%s: %+v %v", c.port, res, err)
 		}

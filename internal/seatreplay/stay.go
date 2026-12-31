@@ -4,7 +4,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
+	"github.com/yikkrrtykj/somnus/internal/players"
 )
 
 // foundWithin is how long after the cable went in a device is found on a seat.

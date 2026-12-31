@@ -11,13 +11,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 type testSealer struct{}
@@ -536,12 +536,12 @@ func (failingAudit) Audit(context.Context, *sql.Tx, string, string, string, stri
 }
 
 func TestSchema1UpgradeKeepsSwitches(t *testing.T) {
-	legacy := `{"event_name":"E","stage_layout":"tournament-64-233","stage_groups":[[1,2]],"remote_ob":{"enabled":true,"mappings":[{"name":"t1","target":"10.0.0.1","interface":"tunnel.1"}],"source":"v1-import"},"business_vlan":{"enabled":false,"mappings":[],"source":"v2-default"}}`
-	a, err := wsconfig.Decode(1, []byte(legacy))
+	old := `{"event_name":"E","stage_layout":"tournament-64-233","stage_groups":[[1,2]],"remote_ob":{"enabled":true,"mappings":[{"name":"t1","target":"10.0.0.1","interface":"tunnel.1"}],"source":"v1-import"},"business_vlan":{"enabled":false,"mappings":[],"source":"v2-default"}}`
+	a, err := wsconfig.Decode(1, []byte(old))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !a.RemoteOB.Enabled || len(a.RemoteOB.Mappings) != 1 || a.RemoteOB.Source != "v1-import" || a.Bigscreen.Layout != "tournament-64-233" || a.Bigscreen.Language != "zh-CN" {
+	if !a.RemoteOB.Enabled || len(a.RemoteOB.Mappings) != 1 || a.RemoteOB.Source != "import" || a.BusinessVLAN.Source != "default" || a.Bigscreen.Layout != "tournament-64-233" || a.Bigscreen.Language != "zh-CN" {
 		t.Fatalf("upgrade: %+v", a)
 	}
 	if wsconfig.Default().RemoteOB.Enabled {

@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 func derived(t *testing.T, collection, infraRaw, monitor string, names wsconfig.Names) (gateways, pings string) {
@@ -88,9 +88,9 @@ func TestOtherFirewalls(t *testing.T) {
 	inf := `{"firewall":{"name":"FW","vip":"10.0.0.2","ha_mode":"none","units":[]},
 		"isp":{"auto_discovery":true,"discovery_targets":["10.0.0.2","10.0.0.25"]},
 		"gateways":[{"name":"OB","kind":"firewall_vip","address":"10.0.0.25"}],"resources":[]}`
-	col := `{"allowed_cidrs":["10.0.0.2/32","10.0.0.25/32"],"credentials":{"v1-snmp":{"version":"2c","community_env":"X"}},"targets":[
-		{"address":"10.0.0.2","kind":"firewall","role":"firewall","credential":"v1-snmp","capabilities":["ifmib","wan"]},
-		{"address":"10.0.0.25","kind":"firewall","role":"firewall","credential":"v1-snmp","capabilities":["ifmib","wan"]}]}`
+	col := `{"allowed_cidrs":["10.0.0.2/32","10.0.0.25/32"],"credentials":{"snmp":{"version":"2c","community_env":"X"}},"targets":[
+		{"address":"10.0.0.2","kind":"firewall","role":"firewall","credential":"snmp","capabilities":["ifmib","wan"]},
+		{"address":"10.0.0.25","kind":"firewall","role":"firewall","credential":"snmp","capabilities":["ifmib","wan"]}]}`
 	g, p := derived(t, col, inf, `{"targets":[],"custom":{}}`, nil)
 	if want := "firewall_vip:OB@10.0.0.25"; g != want {
 		t.Errorf("gateways %s, want %s", g, want)
@@ -292,7 +292,7 @@ func TestUnitsOfAPairAreRead(t *testing.T) {
 	}
 	// Without a shared address the community of the firewall page is used.
 	noVIP := strings.Replace(pair, `"vip":"192.0.2.254",`, "", 1)
-	if got := units(run(`{"credentials":{"a":{"version":"2c"},"v1-snmp-firewall":{"version":"2c"}},"allowed_cidrs":[],"targets":[]}`, noVIP)); got != "192.0.2.252:0 v1-snmp-firewall [ifmib]; 192.0.2.253:0 v1-snmp-firewall [ifmib]" {
+	if got := units(run(`{"credentials":{"a":{"version":"2c"},"snmp-firewall":{"version":"2c"}},"allowed_cidrs":[],"targets":[]}`, noVIP)); got != "192.0.2.252:0 snmp-firewall [ifmib]; 192.0.2.253:0 snmp-firewall [ifmib]" {
 		t.Errorf("no shared address: %s", got)
 	}
 	for name, inf := range map[string]string{

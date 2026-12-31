@@ -85,7 +85,7 @@ function readHistory(ws: string | undefined, keys: string[], start: number, end:
   q.set("start", iso(start));
   q.set("end", iso(end));
   return queue(
-    () => api<HistoryResult>("GET", `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/ping/history?${q.toString()}`, undefined, signal),
+    () => api<HistoryResult>("GET", `/api/workspaces/${encodeURIComponent(ws ?? "")}/ping/history?${q.toString()}`, undefined, signal),
     () => signal.aborted,
   );
 }

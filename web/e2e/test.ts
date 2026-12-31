@@ -13,7 +13,7 @@ const ACCOUNTS = ["admin", "oper", "view"];
 // The language of an account is stored on the server and wins over the one of
 // the browser: a test that chose English would leave it to all after it.
 async function forgetLanguage(sessions: Map<string, Session>, name: string) {
-  const path = "/api/v2/me/preferences";
+  const path = "/api/me/preferences";
   const once = async () => {
     const sess = sessions.get(name) ?? (await signIn(name));
     sessions.set(name, sess);

@@ -11,9 +11,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/config"
+	"github.com/yikkrrtykj/somnus/internal/logging"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
 )
 
 // A players section that one Workspace gets wrong must hold back only that
@@ -25,14 +25,14 @@ func TestMonitorPlanErrorStaysInItsWorkspace(t *testing.T) {
 	}))
 	defer prom.Close()
 	dir := t.TempDir()
-	monitorFile := filepath.Join(dir, "monitor.json")
+	monitorFile := filepath.Join(dir, "ping.json")
 	cfg := config.Default()
 	cfg.DataDir = filepath.Join(dir, "data")
 	testutil.Database(t, cfg.DatabasePath())
 	cfg.Listen = "127.0.0.1:0"
 	cfg.PrometheusURL = prom.URL
-	cfg.MonitorEnabled = true
-	cfg.MonitorFile = monitorFile
+	cfg.PingEnabled = true
+	cfg.PingFile = monitorFile
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestMonitorPlanErrorStaysInItsWorkspace(t *testing.T) {
 	if err := os.WriteFile(monitorFile, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a.applyMonitorFile(context.Background())
+	a.applyPingFile(context.Background())
 	if pc, ok := a.Ping.Config("good"); !ok || len(pc.Targets) != 1 {
 		t.Fatalf("a valid Workspace was frozen by another Workspace's bad plan: %+v %v", pc.Targets, ok)
 	}

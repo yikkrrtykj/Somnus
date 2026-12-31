@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/ingest/prom"
+	"github.com/yikkrrtykj/somnus/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 type upProm struct{ last time.Time }
@@ -93,7 +93,7 @@ func (m movingProm) QueryRawSamples(ctx context.Context, q string, at time.Time)
 	return upProm{last: *m.last}.QueryRawSamples(ctx, q, at)
 }
 
-// V2.0-D F03: node statuses from Ping expire (about one Ping freshness
+// 2.0-D F03: node statuses from Ping expire (about one Ping freshness
 // age) well before the next structural refresh (15 s). Node health
 // follows every Ping version as an overlay only: same structure, Seq and
 // ComputedAt, a new Version and PingVersion, no change-log record; the

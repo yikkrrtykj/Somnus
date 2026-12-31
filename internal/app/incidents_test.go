@@ -11,16 +11,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/incident"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/syslog"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/httpapi"
+	"github.com/yikkrrtykj/somnus/internal/incident"
+	"github.com/yikkrrtykj/somnus/internal/ingest/prom"
+	"github.com/yikkrrtykj/somnus/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/players"
+	"github.com/yikkrrtykj/somnus/internal/syslog"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/topology"
 )
 
 // record is a Prometheus that reached the monitor at every step but between
@@ -275,7 +275,7 @@ type lossOf struct {
 }
 
 func (r lossOf) QueryRange(ctx context.Context, q string, start, end time.Time, step time.Duration) ([]prom.RawSeries, error) {
-	if !strings.Contains(q, "monitor_ping_lost_seconds_total") {
+	if !strings.Contains(q, "somnus_ping_lost_seconds_total") {
 		return r.record.QueryRange(ctx, q, start, end, step)
 	}
 	var out []prom.RawSeries
@@ -358,8 +358,8 @@ func TestSeatsOfADayThatIsOver(t *testing.T) {
 // has two series, and one loss.
 func TestLossByMinuteIsOneSeriesToASeat(t *testing.T) {
 	q := lossByMinute([]string{`10\.0\.0\.1`, `10\.0\.0\.2`})
-	for _, m := range []string{"monitor_ping_lost_seconds_total", "monitor_ping_seconds_total"} {
-		if !strings.Contains(q, `sum by (target_ip) (increase(`+m+`{job="monitor-ping",target_ip=~"10\\.0\\.0\\.1|10\\.0\\.0\\.2"}[1m]))`) {
+	for _, m := range []string{"somnus_ping_lost_seconds_total", "somnus_ping_seconds_total"} {
+		if !strings.Contains(q, `sum by (target_ip) (increase({__name__=~"`+m+`|monitor`+strings.TrimPrefix(m, "somnus")+`",job=~"somnus-ping|monitor-ping",target_ip=~"10\\.0\\.0\\.1|10\\.0\\.0\\.2"}[1m]))`) {
 			t.Errorf("%s", q)
 		}
 	}

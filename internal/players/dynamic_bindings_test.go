@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/ingest/prom"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
 )
 
 type fakeARPLookup struct {
@@ -86,7 +86,7 @@ func TestB3R04DynamicWiredWirelessBindingsAndTargetDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Plant an orphan managed file and ensure Apply cleans it up.
-	orphan := filepath.Join(dir, "v2-player-ping-0123456789abcdef.json")
+	orphan := filepath.Join(dir, "somnus-player-ping-0123456789abcdef.json")
 	if err := os.WriteFile(orphan, []byte("[]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

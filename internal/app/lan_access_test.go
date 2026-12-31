@@ -15,11 +15,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/app"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/app"
+	"github.com/yikkrrtykj/somnus/internal/config"
+	"github.com/yikkrrtykj/somnus/internal/httpapi"
+	"github.com/yikkrrtykj/somnus/internal/logging"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
 )
 
 // A Standalone instance on every address, used from another address of the
@@ -44,7 +44,7 @@ func TestStandaloneOnTheVenueLAN(t *testing.T) {
 	cfg := config.Default()
 	cfg.DataDir = t.TempDir()
 	testutil.Database(t, cfg.DatabasePath())
-	cfg.DeployMode, cfg.ShadowMode, cfg.SyslogListen = "standalone", false, "off"
+	cfg.SyslogListen = "off"
 	cfg.Listen = "0.0.0.0:0"
 	// A forged header from the LAN must stay ignored even when a local
 	// reverse proxy is configured.
@@ -58,7 +58,7 @@ func TestStandaloneOnTheVenueLAN(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer a.Close()
-	fixture, err := os.ReadFile(filepath.Join("..", "..", "fixtures", "v2", "demo", "workspace.json"))
+	fixture, err := os.ReadFile(filepath.Join("..", "..", "fixtures", "demo", "workspace.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,11 +142,11 @@ func TestStandaloneOnTheVenueLAN(t *testing.T) {
 			t.Errorf("%s %s without a session: %d %.200s", r.Method, r.Path, resp.StatusCode, body)
 		}
 	}
-	if len(public) != 3 || !public["GET /healthz"] || !public["GET /readyz"] || !public["POST /api/v2/auth/login"] {
+	if len(public) != 3 || !public["GET /healthz"] || !public["GET /readyz"] || !public["POST /api/auth/login"] {
 		t.Fatalf("public routes changed; check what the venue LAN sees: %v", public)
 	}
 	slices.Sort(open)
-	const ws = "/api/v2/workspaces"
+	const ws = "/api/workspaces"
 	if want := []string{ws, ws + "/{ws}/access-points", ws + "/{ws}/alert-history", ws + "/{ws}/alert-mutes", ws + "/{ws}/alerts", ws + "/{ws}/infra/wan/history", ws + "/{ws}/live", ws + "/{ws}/metrics/{template}",
 		ws + "/{ws}/ping/history", ws + "/{ws}/ping/history.csv", ws + "/{ws}/port-limits", ws + "/{ws}/port-loads", ws + "/{ws}/port-lookup",
 		ws + "/{ws}/ports/{port}/history", ws + "/{ws}/projections/bigscreen", ws + "/{ws}/projections/event/trend",
@@ -165,13 +165,13 @@ func TestStandaloneOnTheVenueLAN(t *testing.T) {
 	// Another site cannot sign this browser in, and a page that rebinds its
 	// own domain name to the server is refused by the Host check.
 	creds := map[string]string{"username": "admin", "password": password}
-	resp, body := do("POST", "/api/v2/auth/login", creds, hdr{"Origin": "http://evil.example"})
+	resp, body := do("POST", "/api/auth/login", creds, hdr{"Origin": "http://evil.example"})
 	want("cross-origin login", resp, body, 403)
 	resp, body = do("GET", "/healthz", nil, hdr{"Host": "evil.example:" + port})
 	want("rebound host", resp, body, 400)
 
 	// The browser signs in from the LAN; the cookie must work over http.
-	resp, body = do("POST", "/api/v2/auth/login", creds, hdr{"Origin": base, "X-Forwarded-For": "10.9.9.9"})
+	resp, body = do("POST", "/api/auth/login", creds, hdr{"Origin": base, "X-Forwarded-For": "10.9.9.9"})
 	want("login", resp, body, 200)
 	cookies := resp.Cookies()
 	if len(cookies) != 1 || cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode {
@@ -186,7 +186,7 @@ func TestStandaloneOnTheVenueLAN(t *testing.T) {
 		t.Fatal(err)
 	}
 	cookie := httpapi.SessionCookie + "=" + cookies[0].Value
-	resp, body = do("GET", "/api/v2/workspaces", nil, hdr{"Cookie": cookie})
+	resp, body = do("GET", "/api/workspaces", nil, hdr{"Cookie": cookie})
 	want("signed-in read", resp, body, 200)
 	entries, err := a.Auth.AuditEntries(bg, 0, 500)
 	if err != nil {
@@ -204,7 +204,7 @@ func TestStandaloneOnTheVenueLAN(t *testing.T) {
 	}
 
 	// Writes need the CSRF token and this origin.
-	const write = "/api/v2/me/preferences"
+	const write = "/api/me/preferences"
 	zh := map[string]string{"language": "zh-CN"}
 	resp, body = do("PUT", write, zh, hdr{"Cookie": cookie, "Origin": base})
 	want("write without CSRF token", resp, body, 403)
@@ -214,8 +214,8 @@ func TestStandaloneOnTheVenueLAN(t *testing.T) {
 	want("write", resp, body, 200)
 
 	// A big screen elsewhere just opens; the configuration does not.
-	resp, body = do("GET", "/api/v2/workspaces/demo/projections/bigscreen", nil, nil)
+	resp, body = do("GET", "/api/workspaces/demo/projections/bigscreen", nil, nil)
 	want("big screen", resp, body, 200)
-	resp, body = do("GET", "/api/v2/workspaces/demo/config", nil, nil)
+	resp, body = do("GET", "/api/workspaces/demo/config", nil, nil)
 	want("configuration without a session", resp, body, 401)
 }

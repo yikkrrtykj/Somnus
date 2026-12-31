@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // ConfigSchemaVersion is the Workspace configuration body version.
@@ -73,7 +73,7 @@ type Settings struct {
 	BusinessVLAN  Module `json:"business_vlan"`
 	// BigscreenLanguage is the tournament screen's own UI language
 	// (schema 2 bigscreen.language; zh-CN for schema 1), never an
-	// operator's preference (V2.0-C C11).
+	// operator's preference (2.0-C C11).
 	BigscreenLanguage string `json:"bigscreen_language,omitempty"`
 	// TeamNames are the display names of the teams (RC.4 F; schema 2
 	// bigscreen.team_names).
@@ -84,8 +84,8 @@ type Settings struct {
 // off by default (MIGRATION-ROLLBACK.md).
 func DefaultSettings() Settings {
 	return Settings{
-		RemoteOB:     Module{Enabled: false, Mappings: []Mapping{}, Source: "v2-default"},
-		BusinessVLAN: Module{Enabled: false, Mappings: []Mapping{}, Source: "v2-default"},
+		RemoteOB:     Module{Enabled: false, Mappings: []Mapping{}, Source: "default"},
+		BusinessVLAN: Module{Enabled: false, Mappings: []Mapping{}, Source: "default"},
 		StageGroups:  [][]int{},
 	}
 }
@@ -202,9 +202,9 @@ func (s *Service) Settings(ctx context.Context, id string) (Settings, int, error
 	return settings, revision, nil
 }
 
-// projectionV2 is the part of a schema 2 aggregate body (package wsconfig)
+// projection is the part of a schema 2 aggregate body (package wsconfig)
 // that the Workspace view and the big-screen projection read.
-type projectionV2 struct {
+type projection struct {
 	Basics struct {
 		EventName string `json:"event_name"`
 	} `json:"basics"`
@@ -220,8 +220,8 @@ type projectionV2 struct {
 }
 
 // DecodeSettings reads the descriptive settings of a stored configuration
-// body of any supported schema (1: V2.0-A Settings; 2: the V2.0-C
-// aggregate). Every configuration write goes through the V2.0-C
+// body of any supported schema (1: 2.0-A Settings; 2: the 2.0-C
+// aggregate). Every configuration write goes through the 2.0-C
 // transaction (package wsconfig); this package only reads.
 func DecodeSettings(schema int, body []byte) (Settings, error) {
 	switch schema {
@@ -231,7 +231,7 @@ func DecodeSettings(schema int, body []byte) (Settings, error) {
 		s.BigscreenLanguage = "zh-CN"
 		return s, err
 	case 2:
-		var p projectionV2
+		var p projection
 		if err := json.Unmarshal(body, &p); err != nil {
 			return Settings{}, err
 		}

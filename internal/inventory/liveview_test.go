@@ -6,11 +6,11 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/identity"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // R-03 / F-09: weak evidence updates only the live view; stable ports,
@@ -183,7 +183,7 @@ func TestStrongObservationMaintainsStablePortsAndLiveView(t *testing.T) {
 
 func TestLiveViewConcurrencyRestartAndWorkspaceIsolation(t *testing.T) {
 	dir := t.TempDir()
-	path := dir + "/monitor.db"
+	path := dir + "/somnus.db"
 	s, err := storage.Open(ctx, path, storage.Options{})
 	if err != nil {
 		t.Fatal(err)

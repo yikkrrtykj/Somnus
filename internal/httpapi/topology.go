@@ -3,9 +3,9 @@ package httpapi
 import (
 	"net/http"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/topology"
 )
 
 // TopologyView is what the API reads from the topology runtime.
@@ -16,7 +16,7 @@ type TopologyView interface {
 
 func topologyRoutes(s *Server) []Route {
 	return []Route{
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/topology/nodes/{id}", Scope: ScopeWorkspace, Action: auth.ActionSnapshotRead, Open: true, Handler: s.topologyInspect},
+		{Method: "GET", Path: "/api/workspaces/{ws}/topology/nodes/{id}", Scope: ScopeWorkspace, Action: auth.ActionSnapshotRead, Open: true, Handler: s.topologyInspect},
 	}
 }
 

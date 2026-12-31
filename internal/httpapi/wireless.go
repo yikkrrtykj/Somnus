@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/players"
 )
 
 // WirelessView is the devices in the wireless ranges of a Workspace.
@@ -45,7 +45,7 @@ func (d *WirelessDevice) SetStation(name, ap, ssid, band string, signal int) {
 }
 
 func (s *Server) wirelessRoutes() []Route {
-	return []Route{{Method: "GET", Path: "/api/v2/workspaces/{ws}/wireless-devices", Scope: ScopeWorkspace, Action: auth.ActionSnapshotRead, Open: true, Handler: s.wirelessDevices}}
+	return []Route{{Method: "GET", Path: "/api/workspaces/{ws}/wireless-devices", Scope: ScopeWorkspace, Action: auth.ActionSnapshotRead, Open: true, Handler: s.wirelessDevices}}
 }
 
 func (s *Server) wirelessDevices(w http.ResponseWriter, r *http.Request, rc *requestContext) error {

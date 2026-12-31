@@ -34,7 +34,7 @@ function PasswordForm({ name, onClose }: { name: string; onClose: () => void }) 
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
-  const change = useMutation({ mutationFn: () => api("PUT", "/api/v2/me/password", { current, new: next }) });
+  const change = useMutation({ mutationFn: () => api("PUT", "/api/me/password", { current, new: next }) });
   const short = next !== "" && [...next].length < MIN;
   const differs = again !== "" && again !== next;
   const submit = (e: FormEvent) => {

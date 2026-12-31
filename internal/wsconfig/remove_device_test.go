@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 // A Feishu "确认删除" takes one switch out of the configuration through
@@ -82,7 +82,7 @@ func TestRemoveDevice(t *testing.T) {
 	}
 }
 
-// Real deletion needs the V2 account that performs it.
+// Real deletion needs the account that performs it.
 func TestFeishuBotDeleteSettings(t *testing.T) {
 	cases := []struct {
 		bot  wsconfig.FeishuBot

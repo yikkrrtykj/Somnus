@@ -8,7 +8,7 @@ import (
 
 	"github.com/gosnmp/gosnmp"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp/snmptest"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp/snmptest"
 )
 
 func strV(s string) snmptest.Value {
@@ -26,7 +26,7 @@ var everyCap = []string{CapIfMIB, CapLAG, CapEntity, CapStackWise, CapOptics, Ca
 // Columns read with shared requests say the same as columns read one by
 // one, on every recorded switch, and take fewer requests.
 func TestTogetherReadsTheSame(t *testing.T) {
-	files, _ := filepath.Glob(filepath.Join("..", "..", "..", "fixtures", "v2", "b1-snmp", "*.snmprec"))
+	files, _ := filepath.Glob(filepath.Join("..", "..", "..", "fixtures", "b1-snmp", "*.snmprec"))
 	if len(files) < 3 {
 		t.Fatalf("fixtures: %v", files)
 	}

@@ -11,8 +11,8 @@ import (
 
 	"github.com/gosnmp/gosnmp"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp/snmptest"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp/snmptest"
 )
 
 func TestMain(m *testing.M) {
@@ -62,7 +62,7 @@ var inventory = map[string]bool{snmp.CapSystem: true, snmp.CapIfMIB: true, snmp.
 
 func newBench(t *testing.T, job string, change func(*snmp.Report)) *bench {
 	t.Helper()
-	f, err := os.Open(filepath.Join("..", "..", "fixtures", "v2", "b1-snmp", "synthetic-cisco-stack.snmprec"))
+	f, err := os.Open(filepath.Join("..", "..", "fixtures", "b1-snmp", "synthetic-cisco-stack.snmprec"))
 	if err != nil {
 		t.Fatal(err)
 	}

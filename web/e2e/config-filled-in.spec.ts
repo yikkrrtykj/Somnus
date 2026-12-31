@@ -16,8 +16,8 @@ const set = (b: Obj, path: (string | number)[], v: unknown) => setAt(b, path, v)
 const fresh: Obj = {
   schema_version: 2,
   basics: { event_name: "" },
-  remote_ob: { enabled: false, mappings: [], source: "v2-default" },
-  business_vlan: { enabled: false, mappings: [], source: "v2-default" },
+  remote_ob: { enabled: false, mappings: [], source: "default" },
+  business_vlan: { enabled: false, mappings: [], source: "default" },
   bigscreen: { layout: "", stage_groups: [], language: "zh-CN" },
   integrations: { librenms: { enabled: false }, unifi: { enabled: true } },
   notifications: { feishu: { enabled: false } },
@@ -62,6 +62,6 @@ const typed: Secrets = { snmp: "COMMUNITY", dhcp: "DHCP-PASSWORD", unifi: "UNIFI
 test("the document of a filled in event", () => {
   const b = filledIn();
   expect(problems(b, typed)).toEqual([]);
-  const file = new URL("../../fixtures/v2/config/filled-in.json", import.meta.url);
+  const file = new URL("../../fixtures/config/filled-in.json", import.meta.url);
   expect(JSON.parse(JSON.stringify(withSecrets(b, typed)))).toEqual(JSON.parse(readFileSync(file, "utf8")));
 });

@@ -17,11 +17,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/legacy"
+	"github.com/yikkrrtykj/somnus/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 var ctx = context.Background()
@@ -904,13 +905,13 @@ func TestResourceBudgets(t *testing.T) {
 }
 
 // Recording rules follow the naming contract and back every recorded
-// template; promtool validates the file in tools/v2/prometheus_isolated.sh.
+// template; promtool validates the file in tools/prometheus_isolated.sh.
 func TestRecordingRuleNamingContract(t *testing.T) {
-	raw, err := os.ReadFile("../../../deploy/v2/prometheus/monitor-v2.rules.yml")
+	raw, err := os.ReadFile("../../../deploy/prometheus/somnus.rules.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := regexp.MustCompile(`^monitor_v2:[a-z0-9_]+:[a-z0-9_]+$`)
+	name := regexp.MustCompile(`^somnus:[a-z0-9_]+:[a-z0-9_]+$`)
 	recorded := map[string]bool{}
 	for _, line := range strings.Split(string(raw), "\n") {
 		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "- record: "); ok {
@@ -944,7 +945,7 @@ func TestSourceWindowAttribution(t *testing.T) {
 	e.port(t, "ws-new", "a", "pa", 5, T0, nil)
 	e.device(t, "ws-x", "b", "192.0.2.95", T0.Add(118*time.Minute), ptr(T0.Add(121*time.Minute))) // B: 09:58-10:01
 	e.fake.add(map[string]string{"__name__": "up", "instance": "192.0.2.95", "job": "snmp"}, T0, e.now, time.Minute, func(time.Time) string { return "1" })
-	for _, m := range []string{"ifHCInOctets", "ifHCOutOctets", "monitor_v2:interface_in_bits:rate5m", "monitor_v2:interface_out_bits:rate5m"} {
+	for _, m := range []string{"ifHCInOctets", "ifHCOutOctets", "somnus:interface_in_bits:rate5m", "somnus:interface_out_bits:rate5m"} {
 		e.fake.add(map[string]string{"__name__": m, "instance": "192.0.2.95", "ifIndex": "5"}, T0, e.now, time.Minute, func(time.Time) string { return "1" })
 	}
 	v := e.user(t, "viewer-a", auth.RoleViewer, "ws-new")
@@ -989,8 +990,8 @@ func TestSourceWindowAttribution(t *testing.T) {
 	for _, m := range []string{"ifHCInOctets", "ifHCOutOctets"} {
 		e2.fake.add(map[string]string{"__name__": m, "instance": "192.0.2.95", "ifIndex": "5"}, T0, e2.now, time.Minute, func(time.Time) string { return "1" })
 	}
-	v2 := e2.user(t, "viewer-a", auth.RoleViewer, "ws-new")
-	r, err := e2.svc.Query(ctx, v2, "ws-new", Request{Template: "interface_traffic", PortID: "pa", Start: T0.Add(126 * time.Minute), End: T0.Add(128 * time.Minute), Step: time.Minute})
+	second := e2.user(t, "viewer-a", auth.RoleViewer, "ws-new")
+	r, err := e2.svc.Query(ctx, second, "ws-new", Request{Template: "interface_traffic", PortID: "pa", Start: T0.Add(126 * time.Minute), End: T0.Add(128 * time.Minute), Step: time.Minute})
 	if err != nil || r.Series[0].Freshness != "unknown" || r.Series[0].Quality != "unknown" || len(r.Series[0].Points) == 0 {
 		t.Fatalf("freshness probe reaching another holder: %+v %v", r, err)
 	}
@@ -1123,7 +1124,7 @@ func TestCurrentBindingWithoutAttributableData(t *testing.T) {
 		}
 		for _, ip := range addrs {
 			e.fake.add(map[string]string{"__name__": "up", "instance": ip, "job": "snmp"}, T0, e.now, time.Minute, one)
-			for _, m := range []string{"ifHCInOctets", "ifHCOutOctets", "monitor_v2:interface_in_bits:rate5m", "monitor_v2:interface_out_bits:rate5m"} {
+			for _, m := range []string{"ifHCInOctets", "ifHCOutOctets", "somnus:interface_in_bits:rate5m", "somnus:interface_out_bits:rate5m"} {
 				e.fake.add(map[string]string{"__name__": m, "instance": ip, "ifIndex": "5"}, T0, e.now, time.Minute, one)
 			}
 		}
@@ -1243,7 +1244,7 @@ func TestRecordedFreshnessChecksTheRuleSourceWindow(t *testing.T) {
 	one := func(time.Time) string { return "1" }
 	e.fake.add(map[string]string{"__name__": "ifHCInOctets", "instance": ip, "ifIndex": "5"}, T0, ref, time.Minute, one)
 	e.fake.add(map[string]string{"__name__": "ifHCOutOctets", "instance": ip, "ifIndex": "5"}, T0, ref, time.Minute, one)
-	for _, m := range []string{"monitor_v2:interface_in_bits:rate5m", "monitor_v2:interface_out_bits:rate5m"} {
+	for _, m := range []string{"somnus:interface_in_bits:rate5m", "somnus:interface_out_bits:rate5m"} {
 		e.fake.add(map[string]string{"__name__": m, "instance": ip, "ifIndex": "5"}, T0, ruleAt, time.Minute, one)
 	}
 	tpl := Templates["interface_traffic_recorded"]
@@ -1269,6 +1270,78 @@ func TestRecordedFreshnessChecksTheRuleSourceWindow(t *testing.T) {
 	for _, s := range run([]Interval{other}) {
 		if s.Freshness != "unknown" {
 			t.Fatalf("other holder inside the rule source window: freshness %s", s.Freshness)
+		}
+	}
+}
+
+// The curves of the recording rules go on over an upgrade from 2.3.1, whose
+// rules wrote under another name.
+func TestRecordedHistoryOfAnOlderRelease(t *testing.T) {
+	e := newTestEnv(t, testLimits())
+	upgrade := T0.Add(60 * time.Minute)
+	e.device(t, "ws-new", "a", "192.0.2.95", T0.Add(-time.Hour), nil)
+	e.port(t, "ws-new", "a", "pa", 5, T0.Add(-time.Hour), nil)
+	port := func(metric string) map[string]string {
+		return map[string]string{"__name__": metric, "instance": "192.0.2.95", "ifIndex": "5"}
+	}
+	one := func(time.Time) string { return "1" }
+	for _, m := range []string{"ifHCInOctets", "ifHCOutOctets"} {
+		e.fake.add(port(m), T0, e.now, time.Minute, one)
+	}
+	for now, was := range legacy.Recorded {
+		e.fake.add(port(was), T0, upgrade, time.Minute, one)
+		e.fake.add(port(now), upgrade, e.now, time.Minute, func(time.Time) string { return "2" })
+	}
+	v := e.user(t, "viewer-a", auth.RoleViewer, "ws-new")
+	// The older name is asked for only where points are missing.
+	for _, c := range []struct{ from, to, was, now, queries int }{{30, 90, 30, 31, 4}, {40, 50, 11, 0, 4}, {60, 64, 0, 5, 2}, {70, 90, 0, 21, 2}} {
+		before := e.fake.queryCount()
+		r, err := e.svc.Query(ctx, v, "ws-new", Request{Template: "interface_traffic_recorded", DeviceID: "a", PortID: "pa",
+			Start: T0.Add(time.Duration(c.from) * time.Minute), End: T0.Add(time.Duration(c.to) * time.Minute), Step: time.Minute})
+		if err != nil || len(r.Errors) != 0 {
+			t.Fatalf("%v: %v %+v", c, err, r)
+		}
+		for _, s := range r.Series {
+			got := map[float64]int{}
+			for _, p := range s.Points {
+				got[p.V]++
+			}
+			if got[1] != c.was || got[2] != c.now {
+				t.Errorf("%v %s: %v", c, s.Name, got)
+			}
+		}
+		if n := e.fake.queryCount() - before; n != c.queries {
+			t.Errorf("%v: %d queries", c, n)
+		}
+	}
+
+	// The older name cannot be read: what is there under that of today stays,
+	// and the answer says that it is not all.
+	e.fake.mu.Lock()
+	e.fake.respond = func(w http.ResponseWriter, query string) bool {
+		old := false
+		for _, was := range legacy.Recorded {
+			old = old || strings.Contains(query, was)
+		}
+		if old {
+			http.Error(w, "too much", http.StatusServiceUnavailable)
+		}
+		return old
+	}
+	e.fake.mu.Unlock()
+	for _, c := range []struct {
+		from, to, points int
+		status           string
+	}{{31, 91, 32, "partial"}, {41, 51, 0, "error"}, {71, 91, 21, "ok"}} {
+		r, err := e.svc.Query(ctx, v, "ws-new", Request{Template: "interface_traffic_recorded", DeviceID: "a", PortID: "pa",
+			Start: T0.Add(time.Duration(c.from) * time.Minute), End: T0.Add(time.Duration(c.to) * time.Minute), Step: time.Minute})
+		if err != nil || r.Status != c.status || (len(r.Errors) == 0) != (c.status == "ok") {
+			t.Fatalf("%v: %v %+v", c, err, r)
+		}
+		for _, s := range r.Series {
+			if len(s.Points) != c.points || (s.Quality == "error") != (c.points == 0) {
+				t.Errorf("%v %s: %d points, %s", c, s.Name, len(s.Points), s.Quality)
+			}
 		}
 	}
 }

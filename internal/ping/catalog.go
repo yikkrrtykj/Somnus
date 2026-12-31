@@ -1,4 +1,4 @@
-// Package ping is the V2.0-B3 Ping domain (B3-1, B3-2): the fixed
+// Package ping is the 2.0-B3 Ping domain (B3-1, B3-2): the fixed
 // targets (infrastructure, AP, player and custom ICMP targets grouped
 // and ordered), custom Ping targets with DNS resolution generations,
 // and their bounded target publication.

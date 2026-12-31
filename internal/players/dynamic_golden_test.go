@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
 )
 
 // Dynamic wired / wireless discovery matches the golden (made at tag
@@ -21,7 +21,7 @@ import (
 // confirmed edge FDB on the alias seat port, and link-down seat ports
 // skipped.
 func TestDynamicDiscoveryMatchesGolden(t *testing.T) {
-	raw, err := os.ReadFile("../../fixtures/v2/b3-players/dynamic-golden.json")
+	raw, err := os.ReadFile("../../fixtures/b3-players/dynamic-golden.json")
 	if err != nil {
 		t.Fatal(err)
 	}

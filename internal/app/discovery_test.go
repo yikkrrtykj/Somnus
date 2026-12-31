@@ -16,11 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/discover"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/config"
+	"github.com/yikkrrtykj/somnus/internal/discover"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/logging"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
 )
 
 // A range in the collection section is enough to monitor its switches:
@@ -51,11 +51,10 @@ func TestFoundSwitchesAreMonitored(t *testing.T) {
 	testutil.Database(t, cfg.DatabasePath())
 	cfg.Listen = "127.0.0.1:0"
 	cfg.PrometheusURL = prom.URL
-	cfg.ShadowCollectionApproved = true
 	cfg.CollectionEnabled, cfg.CollectionFile = true, write("collection.json", collection("10.20.0.10-40"))
 	cfg.InfraEnabled, cfg.InfraFile = true, write("infra.json", `{"workspaces":[{"workspace_id":"w","isp":{"auto_discovery":false,"discovery_targets":[],"wan_keywords":[],"lines":[]},
 		"gateways":[{"name":"core","kind":"core","address":"10.20.0.10"},{"name":"SW-11","kind":"stage","address":"10.20.0.99"}],"resources":[]}]}`)
-	cfg.MonitorEnabled, cfg.MonitorFile = true, write("monitor.json", `{"workspaces":{"w":{"targets":[{"job":"infra-core-ping","address":"10.20.0.10","name":"core"},
+	cfg.PingEnabled, cfg.PingFile = true, write("ping.json", `{"workspaces":{"w":{"targets":[{"job":"infra-core-ping","address":"10.20.0.10","name":"core"},
 		{"job":"infra-dist-ping","address":"10.20.0.12","name":"named by hand"}],"custom":{}}}}`)
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
@@ -81,7 +80,7 @@ func TestFoundSwitchesAreMonitored(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	a.applyInfraFile(ctx)
-	a.applyMonitorFile(ctx)
+	a.applyPingFile(ctx)
 	a.applyCollectionFile(ctx)
 	view := func() string {
 		snmpT := map[string]bool{}
@@ -175,12 +174,11 @@ func TestRangeOnlyWorkspaceIsMonitoredAndLeavesOthersDevices(t *testing.T) {
 	testutil.Database(t, cfg.DatabasePath())
 	cfg.Listen = "127.0.0.1:0"
 	cfg.PrometheusURL = prom.URL
-	cfg.ShadowCollectionApproved = true
 	cfg.CollectionEnabled, cfg.CollectionFile = true, write("collection.json", `{"workspaces":[{"workspace_id":"range","allowed_cidrs":[],
 		"credentials":{"snmp":{"version":"2c","community_env":"DISCOVERY_TEST_COMMUNITY"}},"targets":[],"discovery":{"ranges":["10.20.0.10-40"],"credential":"snmp"}}]}`)
 	cfg.InfraEnabled, cfg.InfraFile = true, write("infra.json", `{"workspaces":[{"workspace_id":"hand","isp":{"auto_discovery":false,"discovery_targets":[],"wan_keywords":[],"lines":[]},
 		"gateways":[{"name":"stage","kind":"stage","address":"10.20.0.12"}],"resources":[]}]}`)
-	cfg.MonitorEnabled, cfg.MonitorFile = true, write("monitor.json", `{"workspaces":{"hand":{"targets":[{"job":"infra-dist-ping","address":"10.20.0.13","name":"pinged"}],"custom":{}}}}`)
+	cfg.PingEnabled, cfg.PingFile = true, write("ping.json", `{"workspaces":{"hand":{"targets":[{"job":"infra-dist-ping","address":"10.20.0.13","name":"pinged"}],"custom":{}}}}`)
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +204,7 @@ func TestRangeOnlyWorkspaceIsMonitoredAndLeavesOthersDevices(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	a.applyInfraFile(ctx)
-	a.applyMonitorFile(ctx)
+	a.applyPingFile(ctx)
 	a.applyCollectionFile(ctx)
 	view := func(ws string) string {
 		var gw, pings []string

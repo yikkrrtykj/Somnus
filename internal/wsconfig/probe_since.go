@@ -7,8 +7,8 @@ import (
 
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // maxProbeSinceRevisions bounds the walk back through revisions.

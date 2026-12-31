@@ -16,7 +16,7 @@ import { INFRA, call, draft, signInAdmin, type Session } from "./monitor";
 // when set. Runs last among the RC.4 specs: it restarts the server once.
 
 const OUT = process.env.RC4_MEASURE;
-const API = "/api/v2/workspaces/demo/config";
+const API = "/api/workspaces/demo/config";
 type Row = Record<string, unknown>;
 const rows: Row[] = [];
 
@@ -51,7 +51,7 @@ function targets(): string {
   return h.digest("hex").slice(0, 16);
 }
 async function liveDomain(sess: Session, d: string): Promise<{ version: number; config_generation: number; computed_at: string }> {
-  const l = await call("GET", "/api/v2/workspaces/demo/live", sess);
+  const l = await call("GET", "/api/workspaces/demo/live", sess);
   return (l.domains as Record<string, { version: number; config_generation: number; computed_at: string }>)[d] ?? { version: 0, config_generation: 0, computed_at: "" };
 }
 async function waitOp(sess: Session, id: string): Promise<{ state: string; modules: string[]; ms: number }> {
@@ -125,12 +125,12 @@ test.setTimeout(480_000);
 test("RC.4 H5: twelve configuration changes, measured on the real binary", async ({ browser }) => {
   const sess = await signInAdmin();
   // Another Workspace: its configuration must never move.
-  await fetch(`${BASE}/api/v2/workspaces`, {
+  await fetch(`${BASE}/api/workspaces`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Cookie: sess.cookie, "X-CSRF-Token": sess.csrf },
     body: JSON.stringify({ id: "other", name: "Other event" }),
   });
-  const otherRev = async () => ((await call("GET", "/api/v2/workspaces/other/config", sess).catch(() => ({ revision: { revision: -1 } }))).revision as { revision: number }).revision;
+  const otherRev = async () => ((await call("GET", "/api/workspaces/other/config", sess).catch(() => ({ revision: { revision: -1 } }))).revision as { revision: number }).revision;
   const other0 = await otherRev();
 
   const admin = await screen(browser, "/#/event", "admin");
@@ -191,16 +191,16 @@ test("RC.4 H5: twelve configuration changes, measured on the real binary", async
   r = await measure("3 清空全部名称", "L1", () => viaDisplay({ team_names: {} }), async (p) => /TEAM/i.test(await teamTitle(p, firstTeam)));
   expect(r.target_files_changed).toBe(false);
   // 4. Event name (Workspace name).
-  const ws = await call("GET", "/api/v2/workspaces/demo", sess);
+  const ws = await call("GET", "/api/workspaces/demo", sess);
   const before = (ws.workspace as { name: string }).name;
   r = await measure("4 赛事名称", "L1", async () => {
     const t0 = Date.now();
-    await call("PATCH", "/api/v2/workspaces/demo", sess, { expected_generation: (ws.workspace as { lifecycle_generation: number }).lifecycle_generation, name: "测量赛事" });
+    await call("PATCH", "/api/workspaces/demo", sess, { expected_generation: (ws.workspace as { lifecycle_generation: number }).lifecycle_generation, name: "测量赛事" });
     return { api_ms: Date.now() - t0, state: "committed", modules: "workspace" };
   }, async (p) => (await title(p)) === "测量赛事");
   expect(r.target_files_changed).toBe(false);
   // 5. Positions within the applied layout.
-  const groups = (await call("GET", "/api/v2/workspaces/demo", sess)).stage_groups as number[][];
+  const groups = (await call("GET", "/api/workspaces/demo", sess)).stage_groups as number[][];
   const swapped = groups.map((row, i) => (i === 0 ? [...row].reverse() : row));
   r = await measure("5 单纯大屏排列", "L1", () => viaDisplay({ stage_groups: swapped }), async (p) => Number(await p.getByTestId("screen-row-0").locator("[data-team]").first().getAttribute("data-team")) === swapped[0]?.[0]);
   expect(r.target_files_changed).toBe(false);
@@ -253,7 +253,7 @@ test("RC.4 H5: twelve configuration changes, measured on the real binary", async
     const op = wj.data.operation.id;
     const repeat = (await again.json()) as { data?: { operation?: { id: string }; repeated?: boolean }; error?: { reason: string } };
     await waitOp(sess, op);
-    const names = ((await call("GET", "/api/v2/workspaces/demo/projections/bigscreen", sess)).team_names as Record<string, string>)["1"];
+    const names = ((await call("GET", "/api/workspaces/demo/projections/bigscreen", sess)).team_names as Record<string, string>)["1"];
     return { codes: codes.join(","), winner: won, repeat_same_op: won === "rc4-conc-a-key" ? repeat.data?.operation?.id === op && repeat.data?.repeated === true : repeat.error?.reason ?? "", stored: names };
   });
   expect(String(conc.codes)).toMatch(/^20[02],409$/);
@@ -266,7 +266,7 @@ test("RC.4 H5: twelve configuration changes, measured on the real binary", async
     const { pid, dir } = server();
     process.kill(pid, "SIGKILL");
     await until(admin, async () => !alive(pid), 10_000);
-    const proc = spawn(join(dir, "monitor"), ["serve", "-config", join(dir, "config.json")], { cwd: join(process.cwd(), ".."), stdio: ["ignore", "inherit", "inherit"], detached: false });
+    const proc = spawn(join(dir, "somnus"), ["serve", "-config", join(dir, "config.json")], { cwd: join(process.cwd(), ".."), stdio: ["ignore", "inherit", "inherit"], detached: false });
     writeFileSync(STATE, JSON.stringify({ pid: proc.pid, dir }));
     const t0 = Date.now();
     for (;;) {
@@ -293,7 +293,7 @@ test("RC.4 H5: twelve configuration changes, measured on the real binary", async
       st = (await call("GET", `${API}/operations/${opId}`, s2)).state as string;
       await new Promise((r2) => setTimeout(r2, 200));
     }
-    const name = ((await call("GET", "/api/v2/workspaces/demo/projections/bigscreen", s2)).team_names as Record<string, string>)[String(nowFirst)];
+    const name = ((await call("GET", "/api/workspaces/demo/projections/bigscreen", s2)).team_names as Record<string, string>)[String(nowFirst)];
     return { api_ms: d.ms, restart_ms: startMs, op_after_restart: st, served_name: name, pid_note: "killed by the test" };
   }, async (p) => (await teamTitle(p, nowFirst)) === "崩溃前");
   const sess2 = await signInAdmin();
@@ -302,7 +302,7 @@ test("RC.4 H5: twelve configuration changes, measured on the real binary", async
     const files0 = targets();
     const startMs = await restart();
     const s3 = await signInAdmin();
-    const bs = await call("GET", "/api/v2/workspaces/demo/projections/bigscreen", s3);
+    const bs = await call("GET", "/api/workspaces/demo/projections/bigscreen", s3);
     const okAdmin = await until(admin, async () => (await teamTitle(admin, nowFirst)) === "崩溃前", 30_000);
     const okWall = await until(wall, async () => (await teamTitle(wall, nowFirst)) === "崩溃前", 30_000);
     const row: Row = {
@@ -334,8 +334,8 @@ test("RC.4 H5: twelve configuration changes, measured on the real binary", async
   // Restore the demo for later specs.
   const s4 = await signInAdmin();
   await viaDisplay({ team_names: {} }).catch(() => undefined);
-  const w2 = await call("GET", "/api/v2/workspaces/demo", s4);
-  await call("PATCH", "/api/v2/workspaces/demo", s4, { expected_generation: (w2.workspace as { lifecycle_generation: number }).lifecycle_generation, name: before });
+  const w2 = await call("GET", "/api/workspaces/demo", s4);
+  await call("PATCH", "/api/workspaces/demo", s4, { expected_generation: (w2.workspace as { lifecycle_generation: number }).lifecycle_generation, name: before });
   void sess2;
   const back = await apply(s4, (c) => {
     c.bigscreen = { ...(c.bigscreen ?? {}), layout, stage_groups: groups };

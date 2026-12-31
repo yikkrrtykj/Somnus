@@ -7,7 +7,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
 )
 
 // Paging bounds (F-07): every list is keyset-paginated on a unique, stable

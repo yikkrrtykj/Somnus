@@ -5,7 +5,7 @@ import { startFakeProm } from "./fakeprom";
 import { enableMonitor } from "./monitor";
 import { BASE, startServer } from "./server";
 
-export const STATE = join(tmpdir(), "monitor-e2e-state.json");
+export const STATE = join(tmpdir(), "somnus-e2e-state.json");
 
 export default async function globalSetup() {
   if (process.env.E2E_BASE_URL) return; // an already running server

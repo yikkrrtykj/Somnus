@@ -9,14 +9,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
 )
 
 // Store opens a fresh database in a temporary directory.
 func Store(t testing.TB) *storage.Store {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "monitor.db")
+	path := filepath.Join(t.TempDir(), "somnus.db")
 	Database(t, path)
 	s, err := storage.Open(context.Background(), path, storage.Options{})
 	if err != nil {
@@ -56,7 +56,7 @@ func template(t testing.TB) []byte {
 			return
 		}
 		defer os.RemoveAll(dir)
-		path := filepath.Join(dir, "monitor.db")
+		path := filepath.Join(dir, "somnus.db")
 		s, err := storage.Open(context.Background(), path, storage.Options{})
 		if err != nil {
 			templateErr = err

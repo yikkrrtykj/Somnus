@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
 )
 
 var t0 = time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
@@ -288,13 +288,13 @@ type harness struct {
 	db   *sql.DB
 }
 
-func newHarness(t testing.TB, shadow bool) *harness {
+func newHarness(t testing.TB, off bool) *harness {
 	store := testutil.Store(t)
 	testutil.Workspace(t, store, "ws1")
 	ep, _ := ParseWebhook("abcdef123456")
 	h := &harness{rec: &recorder{}, db: store.Reader()}
 	h.ch = Channel{Enabled: true, Endpoint: ep, Language: "zh-CN", Rules: allOn()}
-	h.svc = &Service{Store: store, Transport: h.rec, Shadow: shadow, RetryBase: time.Second,
+	h.svc = &Service{Store: store, Transport: h.rec, NotificationsDisabled: off, RetryBase: time.Second,
 		Scopes:  func(context.Context) ([]Scope, error) { return []Scope{{ID: "ws1", Active: true}}, nil },
 		Channel: func(context.Context, string) (Channel, error) { return h.ch, nil },
 		Signals: func(string, time.Time) []Signal { return h.sigs },
@@ -369,7 +369,7 @@ func TestServiceRetriesThenFailsBounded(t *testing.T) {
 	}
 }
 
-func TestServiceShadowNeverSends(t *testing.T) {
+func TestServiceSwitchedOffNeverSends(t *testing.T) {
 	h := newHarness(t, true)
 	h.sigs = []Signal{sig("core", CategoryInfra, StatusProblem)}
 	at := h.ticks(t, t0, 90)
@@ -380,19 +380,19 @@ func TestServiceShadowNeverSends(t *testing.T) {
 		audited = append(audited, action+"|"+result+"|"+detail["state"].(string))
 	}
 	d, err := h.svc.Test(context.Background(), "ws1", "admin", at)
-	if len(audited) != 1 || audited[0] != "notification.test|success|suppressed_shadow" {
+	if len(audited) != 1 || audited[0] != "notification.test|success|suppressed_disabled" {
 		t.Fatalf("audit: %v", audited)
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(h.rec.posts) != 0 || d.State != DeliverySuppressedShadow ||
-		h.count(t, `SELECT count(*) FROM notification_deliveries WHERE state='suppressed_shadow'`) != 3 {
-		t.Fatalf("shadow mode sent %d posts (test state %s)", len(h.rec.posts), d.State)
+	if len(h.rec.posts) != 0 || d.State != DeliverySuppressedDisabled ||
+		h.count(t, `SELECT count(*) FROM notification_deliveries WHERE state='suppressed_disabled'`) != 3 {
+		t.Fatalf("a switched off server sent %d posts (test state %s)", len(h.rec.posts), d.State)
 	}
 	// Events are still recorded (raw alert history).
 	if h.count(t, `SELECT count(*) FROM alert_events WHERE resolution='recovered'`) != 1 {
-		t.Fatal("shadow mode must still record events")
+		t.Fatal("a switched off server must still record events")
 	}
 }
 

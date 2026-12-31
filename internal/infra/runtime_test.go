@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/ingest/prom"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
 )
 
 // fakeReader serves fixture series to selectors built by selector(): it
@@ -397,7 +397,7 @@ func TestRuntimeSlowWorkspaceDoesNotBlockOthers(t *testing.T) {
 	<-done
 }
 
-// V2.0-D: a refresh tick that starts a hair early (ticker jitter) still
+// 2.0-D: a refresh tick that starts a hair early (ticker jitter) still
 // refreshes a domain whose cadence equals the tick; otherwise the gateway
 // domain refreshed every other tick and its validity lapsed in between.
 func TestRuntimeCadenceToleratesTickJitter(t *testing.T) {

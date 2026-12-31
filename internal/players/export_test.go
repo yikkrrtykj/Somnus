@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/ping"
 )
 
 // Targets returns the player-ping targets of a configuration (static

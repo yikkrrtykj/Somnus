@@ -1,7 +1,7 @@
 // Package topology is the backbone topology domain (B3-6): stable nodes
 // (devices) and edges (links) with evidence validity, a change log with
 // periodic checkpoints for replay, and the Inspector. AP devices are never
-// nodes (V2.0: no AP positioning, no wireless topology).
+// nodes (2.0: no AP positioning, no wireless topology).
 package topology
 
 import (
@@ -14,7 +14,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // Bounds of one Workspace graph.

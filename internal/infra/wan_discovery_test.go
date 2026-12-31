@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
 )
 
 type ispGolden struct {
@@ -37,7 +37,7 @@ type ispGolden struct {
 
 func loadISPGolden(t *testing.T) ispGolden {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "fixtures", "v2", "b2-infra", "isp-discovery-golden.json"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "fixtures", "b2-infra", "isp-discovery-golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

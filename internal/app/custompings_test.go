@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/config"
+	"github.com/yikkrrtykj/somnus/internal/ping"
 )
 
 // The devices added on the Ping page need no switch in the configuration,
@@ -26,7 +26,7 @@ func TestCustomPingsAreOpenWherePublished(t *testing.T) {
 	if got := a.withCustomPings(c).Custom; got.Enabled || got.Publish || len(got.Nameservers) != 0 {
 		t.Fatalf("nowhere to publish: %+v", got)
 	}
-	a.Config.MonitorCustomTargetDir = "/targets/custom"
+	a.Config.PingCustomTargetDir = "/targets/custom"
 	got := a.withCustomPings(c).Custom
 	if !got.Enabled || !got.Publish || len(got.Nameservers) != 2 || got.Nameservers[0].String() != "127.0.0.53:53" || got.Nameservers[1].String() != "10.0.0.53:53" {
 		t.Fatalf("open: %+v", got)

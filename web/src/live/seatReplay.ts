@@ -126,7 +126,7 @@ export function useSeatReplay(ws: string | undefined, team: number, seat: number
     retry: false,
     // The minutes after a recent moment are still coming in.
     refetchInterval: (q) => (q.state.data && Date.parse(q.state.data.to) < Date.parse(q.state.data.at) + AROUND * 1000 ? 15_000 : false),
-    queryFn: ({ signal }) => api<SeatReplay>("GET", `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/seat-replay?team=${team}&seat=${seat}&at=${iso(at)}`, undefined, signal),
+    queryFn: ({ signal }) => api<SeatReplay>("GET", `/api/workspaces/${encodeURIComponent(ws ?? "")}/seat-replay?team=${team}&seat=${seat}&at=${iso(at)}`, undefined, signal),
   });
 }
 

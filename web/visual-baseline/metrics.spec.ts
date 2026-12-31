@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { PASSWORD, STAGES, applyDhcp, applyStage, signIn } from "./harness";
 
 // RC.4 R04: one version-neutral measurement of the event screen and the
-// DHCP workbench, run unchanged against the RC.3 binary (VB_MONITOR_BIN,
+// DHCP workbench, run unchanged against the RC.3 binary (VB_SOMNUS_BIN,
 // VB_LABEL=RC.3) and the RC.4 binary, at 1920x1080 in Chinese, logged in.
 // Only test IDs both versions have are used. Writes VB_OUT/metrics.jsonl.
 // Synthetic data; numbers compare layouts, they are not field evidence.
 
-const OUT = process.env.VB_OUT ?? "/tmp/monitor-visual-baseline";
+const OUT = process.env.VB_OUT ?? "/tmp/somnus-visual-baseline";
 const LABEL = process.env.VB_LABEL ?? "RC.4";
 const ONLY = process.env.VB_METRICS ?? "";
 mkdirSync(OUT, { recursive: true });
@@ -18,11 +18,11 @@ async function open(page: Page) {
   await page.goto("/#/admin");
   await page.locator('input[name="username"]').fill("admin");
   await page.locator('input[name="password"]').fill(PASSWORD);
-  const prefs = page.waitForResponse((r) => r.url().endsWith("/api/v2/me/preferences") && r.request().method() === "GET");
+  const prefs = page.waitForResponse((r) => r.url().endsWith("/api/me/preferences") && r.request().method() === "GET");
   await page.locator('[data-testid="login-submit"]').click();
   await prefs;
-  const csrf = (await page.evaluate(() => sessionStorage.getItem("monitor.csrf"))) ?? "";
-  await page.request.put("/api/v2/me/preferences", { data: { language: "zh-CN", current_workspace: "demo" }, headers: { "X-CSRF-Token": csrf } });
+  const csrf = (await page.evaluate(() => sessionStorage.getItem("somnus.csrf"))) ?? "";
+  await page.request.put("/api/me/preferences", { data: { language: "zh-CN", current_workspace: "demo" }, headers: { "X-CSRF-Token": csrf } });
   await page.reload();
 }
 

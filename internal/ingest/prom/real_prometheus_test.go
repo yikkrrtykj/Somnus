@@ -6,21 +6,21 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/counter"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/ingest/counter"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // TestRealPrometheusMixedTemplate (B1-R01) runs switch_port_traffic — a
 // 2m rate mixed with raw counter selectors and their sample times —
-// against the isolated Prometheus of tools/v2/prometheus_isolated.sh
+// against the isolated Prometheus of tools/prometheus_isolated.sh
 // (fixture 192.0.2.84 ifIndex 7, infra-switch-ifmib labels). Isolation is
 // asserted with zero tolerance: no point of any series may come from the
 // earlier holder or lie before the binding start plus the template
 // horizon; reboot, reset and missing polls never become traffic.
 func TestRealPrometheusMixedTemplate(t *testing.T) {
-	base := os.Getenv("MONITOR_V2_PROMETHEUS_URL")
+	base := os.Getenv("SOMNUS_PROMETHEUS_URL")
 	if base == "" {
 		t.Skip("isolated Prometheus not provided")
 	}
@@ -253,7 +253,7 @@ func TestRealPrometheusMixedTemplate(t *testing.T) {
 // One port of a switch that got another name at 10:30: its history goes on
 // over the rename, with the right rate all the time.
 func TestRealPrometheusRenamedTarget(t *testing.T) {
-	base := os.Getenv("MONITOR_V2_PROMETHEUS_URL")
+	base := os.Getenv("SOMNUS_PROMETHEUS_URL")
 	if base == "" {
 		t.Skip("isolated Prometheus not provided")
 	}

@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
 )
 
 func TestInventoryStoreRealSQLite(t *testing.T) {

@@ -19,17 +19,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/flock"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/flock"
+	"github.com/yikkrrtykj/somnus/internal/legacy"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // BackupFormat identifies an instance-level SQLite backup. It is not a
 // single-Workspace Archive and never contains TSDB data (SECURITY-CONTRACT).
-const BackupFormat = "monitor-v2-instance-sqlite-backup"
+const BackupFormat = "somnus-instance-sqlite-backup"
 
 const (
-	backupDBName       = "monitor.db.enc"
+	backupDBName       = "somnus.db.enc"
 	encryptionScheme   = "AES-256-GCM/64KiB-chunks/HKDF-SHA256"
 	backupManifestName = "manifest.json"
 	backupMACName      = "manifest.hmac"
@@ -388,21 +389,27 @@ func loadManifest(dir string, signer Signer) (BackupManifest, []byte, error) {
 	if err := decoder.Decode(&m); err != nil {
 		return BackupManifest{}, nil, apperr.Wrap(apperr.CodeIntegrity, "backup manifest malformed", err)
 	}
-	if m.Format != BackupFormat || m.FormatVersion != 1 || m.Scope != "instance" || m.DBFile != backupDBName ||
+	purpose, dbFile := encPurpose, backupDBName
+	if m.Format == legacy.BackupFormat {
+		purpose, dbFile = legacy.BackupPurpose, legacy.BackupDatabase
+	} else if m.Format != BackupFormat {
+		return BackupManifest{}, nil, apperr.New(apperr.CodeIntegrity, "unsupported backup manifest")
+	}
+	if m.FormatVersion != 1 || m.Scope != "instance" || m.DBFile != dbFile ||
 		m.KeyID != keyID || m.Encryption != encryptionScheme || len(m.PlainSHA256) != 64 || m.PlainBytes <= 0 {
 		return BackupManifest{}, nil, apperr.New(apperr.CodeIntegrity, "unsupported backup manifest")
 	}
 	if m.SchemaVersion < 1 || m.SchemaVersion > LatestSchemaVersion() {
 		return BackupManifest{}, nil, apperr.New(apperr.CodeSchemaTooNew, "backup schema version is not supported by this binary")
 	}
-	digest, size, err := fileSHA256(filepath.Join(dir, backupDBName))
+	digest, size, err := fileSHA256(filepath.Join(dir, dbFile))
 	if err != nil {
 		return BackupManifest{}, nil, apperr.Wrap(apperr.CodeIntegrity, "backup database unreadable", err)
 	}
 	if digest != m.DBSHA256 || size != m.DBBytes {
 		return BackupManifest{}, nil, apperr.New(apperr.CodeIntegrity, "backup database does not match its manifest")
 	}
-	key, err := signer.DeriveKey(m.KeyID, []byte(m.ID), encPurpose)
+	key, err := signer.DeriveKey(m.KeyID, []byte(m.ID), purpose)
 	if err != nil {
 		return BackupManifest{}, nil, apperr.Wrap(apperr.CodeIntegrity, "backup key unavailable or revoked", err)
 	}
@@ -412,7 +419,7 @@ func loadManifest(dir string, signer Signer) (BackupManifest, []byte, error) {
 // decryptTo streams the authenticated plaintext of the backup in dir to
 // sink and checks it against the manifest's SHA-256 and length.
 func decryptTo(dir string, m BackupManifest, key []byte, sink func([]byte) error) error {
-	file, err := os.Open(filepath.Join(dir, backupDBName))
+	file, err := os.Open(filepath.Join(dir, m.DBFile))
 	if err != nil {
 		return err
 	}

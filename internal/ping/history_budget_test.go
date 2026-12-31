@@ -5,12 +5,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
 )
 
-// V2.0-C C5: when the authorization windows of the requested range exceed
+// 2.0-C C5: when the authorization windows of the requested range exceed
 // the query budget (own windows or another holder's), the history read is
 // refused with an explicit, language-neutral reason instead of silently
 // truncating the windows (which could misattribute another holder's

@@ -45,13 +45,13 @@ func TestCombineSplitPayload(t *testing.T) {
 }
 
 func TestParseCardAction(t *testing.T) {
-	v2 := `{"schema":"2.0","header":{"event_type":"card.action.trigger","app_id":"cli_a1"},"event":{"operator":{"open_id":"ou_1"},
+	second := `{"schema":"2.0","header":{"event_type":"card.action.trigger","app_id":"cli_a1"},"event":{"operator":{"open_id":"ou_1"},
 		"action":{"value":{"action":"retire_keep","ws":"ev","key":"infra:k","token":"t","n":3},"tag":"button"},
 		"context":{"open_message_id":"om_1","open_chat_id":"oc_1"}}}`
-	a, ok := parseCardAction("event", []byte(v2))
+	a, ok := parseCardAction("event", []byte(second))
 	if !ok || a.AppID != "cli_a1" || a.Operator != "ou_1" || a.MessageID != "om_1" || a.ChatID != "oc_1" ||
 		a.Value["action"] != ActionKeep || a.Value["ws"] != "ev" || a.Value["n"] != "" {
-		t.Fatalf("v2: %+v %v", a, ok)
+		t.Fatalf("second: %+v %v", a, ok)
 	}
 	old := `{"app_id":"cli_a1","open_id":"ou_2","open_message_id":"om_2","open_chat_id":"oc_2","action":{"value":{"action":"retire_delete"}}}`
 	if a, ok := parseCardAction("card", []byte(old)); !ok || a.Operator != "ou_2" || a.Value["action"] != ActionDelete {

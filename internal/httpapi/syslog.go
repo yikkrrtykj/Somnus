@@ -8,12 +8,12 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/syslog"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/syslog"
 )
 
-// SyslogView serves the switch logs a Workspace received (V2.1, Refs #231).
+// SyslogView serves the switch logs a Workspace received (2.1, Refs #231).
 type SyslogView interface {
 	List(ctx context.Context, ws string, q syslog.Query) ([]syslog.Row, error)
 	Status() syslog.Status
@@ -25,7 +25,7 @@ type SyslogView interface {
 // searching the text is refused so an address cannot be probed.
 func syslogRoutes(s *Server) []Route {
 	return []Route{
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/syslog", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: s.syslogMessages},
+		{Method: "GET", Path: "/api/workspaces/{ws}/syslog", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: s.syslogMessages},
 	}
 }
 

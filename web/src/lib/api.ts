@@ -1,6 +1,6 @@
 import { heardFrom } from "./clock";
 
-// Thin client of the V2 API. Error handling uses only the stable,
+// Thin client of the API. Error handling uses only the stable,
 // language-neutral error.code / error.reason (never the English message).
 export class ApiError extends Error {
   constructor(
@@ -14,7 +14,7 @@ export class ApiError extends Error {
   }
 }
 
-const CSRF_KEY = "monitor.csrf";
+const CSRF_KEY = "somnus.csrf";
 
 // The CSRF token is returned only at sign-in (stored hashed server-side);
 // it lives in this tab's session storage, never in a cookie or URL.

@@ -32,7 +32,7 @@ export function useWirelessDevices(ws: string | undefined) {
     queryKey: ["wireless-devices", ws],
     enabled: !!ws,
     refetchInterval: 5000,
-    queryFn: ({ signal }) => api<WirelessView>("GET", `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/wireless-devices`, undefined, signal),
+    queryFn: ({ signal }) => api<WirelessView>("GET", `/api/workspaces/${encodeURIComponent(ws ?? "")}/wireless-devices`, undefined, signal),
   });
 }
 
@@ -87,7 +87,7 @@ export function useAccessPoints(ws: string | undefined) {
     queryKey: ["access-points", ws],
     enabled: !!ws,
     refetchInterval: 15_000,
-    queryFn: ({ signal }) => api<APList>("GET", `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/access-points`, undefined, signal),
+    queryFn: ({ signal }) => api<APList>("GET", `/api/workspaces/${encodeURIComponent(ws ?? "")}/access-points`, undefined, signal),
   });
 }
 

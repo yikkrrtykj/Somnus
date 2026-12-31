@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
+	"github.com/yikkrrtykj/somnus/internal/httpapi"
+	"github.com/yikkrrtykj/somnus/internal/identity"
 )
 
 // raw issues a request and returns status and body without schema checks.
@@ -59,7 +59,7 @@ func TestPaginationIsBoundedStableAndCursorsAreBound(t *testing.T) {
 	e.seedDevices("demo", 257)
 	op := e.login("oper")
 	seen := map[string]bool{}
-	path := "/api/v2/workspaces/demo/devices?limit=100"
+	path := "/api/workspaces/demo/devices?limit=100"
 	pages := 0
 	for {
 		body := op.do("GET", path, nil, 200)
@@ -79,38 +79,38 @@ func TestPaginationIsBoundedStableAndCursorsAreBound(t *testing.T) {
 		if next == "" {
 			break
 		}
-		path = "/api/v2/workspaces/demo/devices?limit=100&cursor=" + url.QueryEscape(next)
+		path = "/api/workspaces/demo/devices?limit=100&cursor=" + url.QueryEscape(next)
 	}
 	if len(seen) != 263 || pages != 3 {
 		t.Fatalf("traversal: %d devices in %d pages", len(seen), pages)
 	}
 	// Default and maximum page size.
-	if n := len(list(op.do("GET", "/api/v2/workspaces/demo/devices", nil, 200))); n != 100 {
+	if n := len(list(op.do("GET", "/api/workspaces/demo/devices", nil, 200))); n != 100 {
 		t.Fatalf("default page size %d", n)
 	}
-	op.do("GET", "/api/v2/workspaces/demo/devices?limit=501", nil, 400)
-	op.do("GET", "/api/v2/workspaces/demo/devices?limit=-1", nil, 400)
+	op.do("GET", "/api/workspaces/demo/devices?limit=501", nil, 400)
+	op.do("GET", "/api/workspaces/demo/devices?limit=-1", nil, 400)
 
-	first := op.do("GET", "/api/v2/workspaces/demo/devices?limit=10", nil, 200)
+	first := op.do("GET", "/api/workspaces/demo/devices?limit=10", nil, 200)
 	cursor := meta(first)["next_cursor"].(string)
 	// Tampering with either half is rejected.
 	body, sig, _ := strings.Cut(cursor, ".")
 	flipped := []byte(body)
 	flipped[len(flipped)-2] ^= 1
 	for _, bad := range []string{string(flipped) + "." + sig, body + ".AAAAAAAAAAAAAAAAAAAAAA", "garbage", strings.Repeat("a", 2000)} {
-		op.do("GET", "/api/v2/workspaces/demo/devices?cursor="+url.QueryEscape(bad), nil, 400)
+		op.do("GET", "/api/workspaces/demo/devices?cursor="+url.QueryEscape(bad), nil, 400)
 	}
 	// A cursor is bound to its list, filter and Workspace.
-	op.do("GET", "/api/v2/workspaces/demo/identity-reviews?cursor="+url.QueryEscape(cursor), nil, 400)
+	op.do("GET", "/api/workspaces/demo/identity-reviews?cursor="+url.QueryEscape(cursor), nil, 400)
 	admin := e.login("root")
-	admin.do("GET", "/api/v2/workspaces/other/devices?cursor="+url.QueryEscape(cursor), nil, 400)
-	reviews := op.do("GET", "/api/v2/workspaces/demo/identity-reviews?state=pending&limit=1", nil, 200)
+	admin.do("GET", "/api/workspaces/other/devices?cursor="+url.QueryEscape(cursor), nil, 400)
+	reviews := op.do("GET", "/api/workspaces/demo/identity-reviews?state=pending&limit=1", nil, 200)
 	if c, _ := meta(reviews)["next_cursor"].(string); c != "" {
-		op.do("GET", "/api/v2/workspaces/demo/identity-reviews?state=resolved&cursor="+url.QueryEscape(c), nil, 400)
+		op.do("GET", "/api/workspaces/demo/identity-reviews?state=resolved&cursor="+url.QueryEscape(c), nil, 400)
 	}
-	op.do("GET", "/api/v2/workspaces/demo/identity-reviews?state=bogus", nil, 400)
+	op.do("GET", "/api/workspaces/demo/identity-reviews?state=bogus", nil, 400)
 	// Audit is paged too.
-	audit := admin.do("GET", "/api/v2/system/audit?limit=1", nil, 200)
+	audit := admin.do("GET", "/api/system/audit?limit=1", nil, 200)
 	if len(list(audit)) != 1 || meta(audit)["next_cursor"] == nil {
 		t.Fatalf("audit paging: %v", meta(audit))
 	}
@@ -186,7 +186,7 @@ func TestFieldProjectionAcrossAllRoutesAndRoles(t *testing.T) {
 		t.Fatalf("matrix too small: %d", checked)
 	}
 	// Positive control: the same data is present for privileged roles.
-	_, body := principals[1].c.raw("GET", "/api/v2/workspaces/demo/devices?limit=500")
+	_, body := principals[1].c.raw("GET", "/api/workspaces/demo/devices?limit=500")
 	for _, v := range []string{"FOCDEMO", "PGSERIAL"} {
 		if !strings.Contains(string(body), v) {
 			t.Fatalf("operator must see %s", v)
@@ -199,16 +199,16 @@ func TestHostAllowlistAndSnapshotNotReady(t *testing.T) {
 	viewer := e.login("viewer")
 	// A Workspace without a published snapshot returns 503, never computes.
 	admin := e.login("root")
-	status, body := admin.raw("GET", "/api/v2/workspaces/other/projections/bigscreen")
+	status, body := admin.raw("GET", "/api/workspaces/other/projections/bigscreen")
 	if status != http.StatusServiceUnavailable || !strings.Contains(string(body), "unavailable") {
 		t.Fatalf("unpublished snapshot: %d %s", status, body)
 	}
-	viewer.do("GET", "/api/v2/workspaces/demo/projections/bigscreen", nil, 200)
+	viewer.do("GET", "/api/workspaces/demo/projections/bigscreen", nil, 200)
 
 	srv := httptest.NewServer(httpapi.New(httpapi.Deps{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		AllowedHosts: []string{"monitor.local"}}).Handler())
+		AllowedHosts: []string{"somnus.local"}}).Handler())
 	defer srv.Close()
-	for host, want := range map[string]int{"monitor.local": 200, "MONITOR.local:8080": 200, "attacker.example": 400, "127.0.0.1": 400} {
+	for host, want := range map[string]int{"somnus.local": 200, "SOMNUS.local:8080": 200, "attacker.example": 400, "127.0.0.1": 400} {
 		req, _ := http.NewRequest("GET", srv.URL+"/healthz", nil)
 		req.Host = host
 		resp, err := srv.Client().Do(req)
@@ -226,7 +226,7 @@ func TestHostAllowlistAndSnapshotNotReady(t *testing.T) {
 	open := httptest.NewServer(httpapi.New(httpapi.Deps{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}).Handler())
 	defer open.Close()
 	for host, want := range map[string]int{"127.0.0.1:8080": 200, "[::1]:8080": 200, "localhost": 200, "LocalHost:8080": 200,
-		"192.0.2.7": 200, "attacker.example": 400, "localhost.attacker.example": 400, "monitor.local": 400} {
+		"192.0.2.7": 200, "attacker.example": 400, "localhost.attacker.example": 400, "somnus.local": 400} {
 		req, _ := http.NewRequest("GET", open.URL+"/healthz", nil)
 		req.Host = host
 		resp, err := open.Client().Do(req)
@@ -250,7 +250,7 @@ func TestSnapshotReadPathQueriesAndWritesByComponent(t *testing.T) {
 	e := setup(t)
 	viewer := e.login("viewer")
 	tv := &client{env: e}
-	viewer.do("GET", "/api/v2/workspaces/demo/projections/bigscreen", nil, 200) // first touch settles session activity
+	viewer.do("GET", "/api/workspaces/demo/projections/bigscreen", nil, 200) // first touch settles session activity
 
 	auditRows := func() (n int) {
 		e.store.Reader().QueryRow(`SELECT count(*) FROM audit_log`).Scan(&n)
@@ -264,8 +264,8 @@ func TestSnapshotReadPathQueriesAndWritesByComponent(t *testing.T) {
 	audit0, snaps0 := auditRows(), snapshotRows()
 	const n = 50
 	for i := 0; i < n; i++ {
-		viewer.do("GET", "/api/v2/workspaces/demo/projections/bigscreen", nil, 200)
-		tv.do("GET", "/api/v2/workspaces/demo/projections/bigscreen", nil, 200)
+		viewer.do("GET", "/api/workspaces/demo/projections/bigscreen", nil, 200)
+		tv.do("GET", "/api/workspaces/demo/projections/bigscreen", nil, 200)
 	}
 	after := e.store.OpCounts()
 	delta := func(k string) int64 { return after[k] - before[k] }

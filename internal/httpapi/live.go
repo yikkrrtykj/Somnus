@@ -15,11 +15,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/live"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/live"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 // SSEOptions bound the event streams (config sse_*).
@@ -248,8 +248,8 @@ var domainAction = map[string]auth.Action{
 
 func liveRoutes(s *Server) []Route {
 	return []Route{
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/live", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Open: true, Handler: s.liveSnapshot},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/stream", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Open: true, Handler: s.liveStream, Stream: true},
+		{Method: "GET", Path: "/api/workspaces/{ws}/live", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Open: true, Handler: s.liveSnapshot},
+		{Method: "GET", Path: "/api/workspaces/{ws}/stream", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Open: true, Handler: s.liveStream, Stream: true},
 	}
 }
 

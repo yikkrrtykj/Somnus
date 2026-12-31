@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
 )
 
 // scoped lists the tables with rows of a Workspace.
@@ -127,6 +127,13 @@ func TestPurgeRemovesOneEventOnly(t *testing.T) {
 		if _, err := f.svc.CreateDisabled(ctx, f.auth.TrustedGuard(f.admin, auth.ActionWorkspaceCreate), workspace.CreateRequest{ID: id, Name: "Finals"}, f.now); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// What was imported before Somnus 2 and stayed (migration 32) goes too.
+	if err := f.st.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`CREATE TABLE import_runs (workspace_id TEXT NOT NULL REFERENCES workspaces (id), id TEXT NOT NULL, PRIMARY KEY (workspace_id, id)) STRICT`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 	tables := scoped(t, f.st)
 	fill(t, f.st, tables, "gone")

@@ -12,10 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/legacy"
+	"github.com/yikkrrtykj/somnus/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // ContractVersion is part of every cache key: changing templates, labels
@@ -407,7 +408,7 @@ func (s *Service) execute(ctx context.Context, t Template, req Request, b Bindin
 	for i, e := range t.Expressions {
 		series[i] = SeriesResult{Name: e.Name, Unit: e.Unit, Points: []Point{}}
 	}
-	failed, queried, samples := 0, 0, 0
+	failed, queried, samples, incomplete := 0, 0, 0, false
 	// B0-R12: current health is decided by the binding that holds at the
 	// end of the range (the final segment), never by an earlier one.
 	final := len(b.Segments) - 1
@@ -430,6 +431,21 @@ func (s *Service) execute(ctx context.Context, t Template, req Request, b Bindin
 		for i, e := range t.Expressions {
 			queried++
 			raw, err := s.client.QueryRange(ctx, promQL(t, e, s.labels, seg), first, last, req.Step)
+			if old, ok := legacy.Recorded[e.Metric]; ok && err == nil && gappy(raw, first, req.Step) {
+				before := e
+				before.Format = strings.Replace(e.Format, e.Metric, old, 1)
+				was, oldErr := s.client.QueryRange(ctx, promQL(t, before, s.labels, seg), first, last, req.Step)
+				switch {
+				case oldErr == nil:
+					raw = continued(was, raw)
+				case len(raw) == 0:
+					err = oldErr
+				default:
+					// What was read stays; the answer says it is not all.
+					incomplete = true
+					r.Errors = append(r.Errors, fmt.Sprintf("%s %s..%s: history from before the upgrade not read: %s", e.Name, view.From, view.To, oldErr.Error()))
+				}
+			}
 			if err == nil && len(raw) > 1 {
 				if one, ok := JoinPoints(raw, e.Format, t.exprHorizon(e, s.opts.LookbackDelta), req.Step); ok {
 					raw = []RawSeries{one}
@@ -528,7 +544,7 @@ func (s *Service) execute(ctx context.Context, t Template, req Request, b Bindin
 		r.Status = "no_data"
 	case failed == queried:
 		r.Status = "error"
-	case failed > 0:
+	case failed > 0 || incomplete:
 		r.Status = "partial"
 	case !anyData:
 		r.Status = "no_data"

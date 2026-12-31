@@ -4,14 +4,14 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/unifi"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/unifi"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 func (s *Server) unifiRoutes() []Route {
-	return []Route{{Method: "POST", Path: "/api/v2/workspaces/{ws}/unifi/test", Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Timeout: unifi.ReadTimeout + 5*time.Second, Handler: s.unifiTest}}
+	return []Route{{Method: "POST", Path: "/api/workspaces/{ws}/unifi/test", Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Timeout: unifi.ReadTimeout + 5*time.Second, Handler: s.unifiTest}}
 }
 
 // UniFiTest is the answer of one test login; Error is "" when it worked.

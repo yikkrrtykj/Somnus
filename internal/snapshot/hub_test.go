@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/snapshot"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/snapshot"
+	"github.com/yikkrrtykj/somnus/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
 )
 
 type clock struct {
@@ -99,7 +99,7 @@ func TestSameContentKeepsVersionAndChangeAddsExactlyOne(t *testing.T) {
 	f, hub, c := hubFixture(t)
 	f.rename(t, "name-2")
 	mustRefresh(t, hub, "ws-a")
-	v1, _ := hub.Get("ws-a")
+	first, _ := hub.Get("ws-a")
 	before := writes(f.store)
 	c.advance(5 * time.Second)
 	for i := 0; i < 50; i++ {
@@ -111,16 +111,16 @@ func TestSameContentKeepsVersionAndChangeAddsExactlyOne(t *testing.T) {
 		t.Fatal("re-checks with unchanged content wrote to the database")
 	}
 	recheck, _ := hub.Get("ws-a")
-	if recheck.Version != v1.Version || recheck.GeneratedAt != v1.GeneratedAt || recheck.CheckedAt == v1.CheckedAt {
-		t.Fatalf("re-check must keep version and generation time and advance check time: %+v vs %+v", recheck, v1)
+	if recheck.Version != first.Version || recheck.GeneratedAt != first.GeneratedAt || recheck.CheckedAt == first.CheckedAt {
+		t.Fatalf("re-check must keep version and generation time and advance check time: %+v vs %+v", recheck, first)
 	}
 	f.rename(t, "name-3")
 	if !mustRefresh(t, hub, "ws-a") {
 		t.Fatal("changed content did not publish a new version")
 	}
-	v2, _ := hub.Get("ws-a")
-	if v2.Version != v1.Version+1 || v2.WorkspaceName != "name-3" || v2.StateRevision <= v1.StateRevision {
-		t.Fatalf("v2: %+v", v2)
+	second, _ := hub.Get("ws-a")
+	if second.Version != first.Version+1 || second.WorkspaceName != "name-3" || second.StateRevision <= first.StateRevision {
+		t.Fatalf("second: %+v", second)
 	}
 	if got := writes(f.store) - before; got != 2 { // rename + snapshot insert
 		t.Fatalf("a content change should cost one data write and one snapshot write, got %d", got)

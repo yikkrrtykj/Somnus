@@ -5,12 +5,12 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/porterrors"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/porthistory"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/syslog"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/porterrors"
+	"github.com/yikkrrtykj/somnus/internal/porthistory"
+	"github.com/yikkrrtykj/somnus/internal/syslog"
 )
 
 // Ports, the devices on them, their traffic limits, and what happened on
@@ -207,7 +207,7 @@ type APTrendPoint struct {
 }
 
 func portRoutes(s *Server) []Route {
-	const ws = "/api/v2/workspaces/{ws}"
+	const ws = "/api/workspaces/{ws}"
 	return []Route{
 		{Method: "GET", Path: ws + "/port-lookup", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Costly: true, Handler: s.portLookup},
 		{Method: "GET", Path: ws + "/ports/{port}/history", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Costly: true, Handler: s.portHistory},

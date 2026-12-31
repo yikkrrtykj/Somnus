@@ -6,11 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
-// V2.0-D (Owner 2026-12): the event layout and the order of the teams on
+// 2.0-D (Owner 2026-12): the event layout and the order of the teams on
 // the stage are decided on site, on every layout (5v5 and 6 teams too).
 func TestPreflightStageLayoutAndTeamOrder(t *testing.T) {
 	f := newFx(t)

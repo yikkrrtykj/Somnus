@@ -20,7 +20,7 @@ interface ReviewDetail extends Review {
 
 type Decision = "confirmed_same" | "confirmed_replacement" | "kept_separate" | "evidence_rejected";
 
-const reviewsOf = (ws: string) => `/api/v2/workspaces/${encodeURIComponent(ws)}/identity-reviews`;
+const reviewsOf = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}/identity-reviews`;
 
 // The questions only a person can answer. Records the devices settle
 // themselves are not among them.

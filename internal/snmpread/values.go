@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
+	"github.com/yikkrrtykj/somnus/internal/ingest/prom"
 )
 
 // kind says how two readings of one metric are compared.

@@ -7,7 +7,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/fastping"
+	"github.com/yikkrrtykj/somnus/internal/fastping"
 )
 
 // Gateway ICMP (B1 icmp_* templates, probe jobs with module icmp,

@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// C12: real Go binary (cmd/monitor) over HTTP with SQLite in a temporary
+// C12: real Go binary (cmd/somnus) over HTTP with SQLite in a temporary
 // directory, serving the embedded web/dist/app build (see e2e/server.ts).
 export default defineConfig({
   testDir: "e2e",

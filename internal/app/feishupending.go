@@ -15,14 +15,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/feishubot"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/feishubot"
+	"github.com/yikkrrtykj/somnus/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 // Pending deletion. A distribution or stage switch whose infrastructure
@@ -283,7 +283,7 @@ func pendingDevices(ws string, list []pendingEntry) []feishubot.PendingDevice {
 }
 
 // feishuGuard is the configuration guard of a Feishu "确认删除": the
-// rights and audit actor of the configured V2 user, with the Feishu
+// rights and audit actor of the configured user, with the Feishu
 // operator added to every audit entry.
 type feishuGuard struct {
 	auth.TxGuard
@@ -317,7 +317,7 @@ func (a *App) removeDevice(ctx context.Context, ws, address, deleteAs, operator,
 		return tx.QueryRowContext(ctx, `SELECT id FROM principals WHERE username=? AND kind='user' AND disabled=0`, deleteAs).Scan(&id)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return wsconfig.RemoveResult{}, apperr.Reasoned(apperr.CodeForbidden, "delete_as_unknown", "the account that deletes is not a V2 user", nil)
+		return wsconfig.RemoveResult{}, apperr.Reasoned(apperr.CodeForbidden, "delete_as_unknown", "the account that deletes is not a user of Somnus", nil)
 	}
 	if err != nil {
 		return wsconfig.RemoveResult{}, err

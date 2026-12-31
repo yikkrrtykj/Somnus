@@ -4,7 +4,7 @@ import { ApiError, api } from "@/lib/api";
 import { heardFrom } from "@/lib/clock";
 import { expiredAt, useLive, type DataStatus, type DomainView } from "./live";
 
-// V2.0-D tournament data. D-R01: the event view, its fullscreen and the
+// 2.0-D tournament data. D-R01: the event view, its fullscreen and the
 // big screen take the stage (layout + team order) from one source, the big
 // screen projection (bigscreen.layout / stage_groups of the applied
 // configuration); seats come from the tournament projection (safe for the big screen:
@@ -77,7 +77,7 @@ export interface TrendProjection {
   projection?: TournamentProjection;
 }
 
-const wsPath = (ws: string) => `/api/v2/workspaces/${encodeURIComponent(ws)}`;
+const wsPath = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}`;
 
 export function statusOf(q: { isLoading: boolean; error: unknown; data?: unknown }): DataStatus {
   if (q.data !== undefined) return "valid";

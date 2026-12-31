@@ -17,9 +17,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  v2:
-    name: Full V2 Qualification
-    uses: ./.github/workflows/v2.yml
+  somnus:
+    name: Full Somnus Qualification
+    uses: ./.github/workflows/ci.yml
     with:
       force_all: true
 
@@ -33,7 +33,7 @@ jobs:
     name: Full Compatibility Qualification Gate
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [v2, phase0]
+    needs: [somnus, phase0]
     if: always()
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -48,5 +48,5 @@ jobs:
           GATE_NAME: Full Compatibility Qualification Gate
           QUALIFICATION_REASON: ${{ inputs.reason }}
           NEEDS_JSON: ${{ toJSON(needs) }}
-          SPEC_JSON: '[{"job":"v2","label":"Monitor V2 Suite"},{"job":"phase0","label":"Monitor V2 Phase 0 Suite"}]'
+          SPEC_JSON: '[{"job":"somnus","label":"Somnus Suite"},{"job":"phase0","label":"Somnus Phase 0 Suite"}]'
         run: go run ./tools/ci gate --mode suites

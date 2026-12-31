@@ -6,9 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/fastping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/fastping"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/legacy"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // A chart across the upgrade: the probes tell the loss until the counters
@@ -121,7 +122,7 @@ func TestPingEvery(t *testing.T) {
 
 // Since 2.2.9 the probes are some of the counted pings: a lost one weighs as
 // any other and once, at its own point. The counters from before it, without
-// them, are read as before.
+// them and with the names up to 2.3.1, are read as before.
 func TestHistoryOfOneStreamOfPings(t *testing.T) {
 	t0 := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
 	const addr = "10.0.0.1"
@@ -134,9 +135,8 @@ func TestHistoryOfOneStreamOfPings(t *testing.T) {
 	}
 	up, ok := mk("up", "infra-core-ping", false), mk("probe_success", "infra-core-ping", false)
 	var all, lost [2]infra.Series
-	for k, in := range []bool{false, true} {
-		all[k], lost[k] = mk(fastping.MetricSeconds, fastping.JobName, in), mk(fastping.MetricLostSeconds, fastping.JobName, in)
-	}
+	all[0], lost[0] = mk(legacy.PingSeconds, legacy.PingJob, false), mk(legacy.PingLostSeconds, legacy.PingJob, false)
+	all[1], lost[1] = mk(fastping.MetricSeconds, fastping.JobName, true), mk(fastping.MetricLostSeconds, fastping.JobName, true)
 	const upgrade = 30
 	a, l := 100.0, 7.0
 	late := 0.0 // lost pings are counted a second after they were sent

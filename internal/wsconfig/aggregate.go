@@ -1,5 +1,5 @@
 // Package wsconfig is the unified Workspace configuration aggregate
-// (V2.0-C C2): one versioned document per Workspace revision covering every
+// (2.0-C C2): one versioned document per Workspace revision covering every
 // configuration domain, its strict decoding, secret handling, field-level
 // redacted diff and side-effect-free pre-flight.
 //
@@ -19,11 +19,12 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/iperf"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/iperf"
+	"github.com/yikkrrtykj/somnus/internal/legacy"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
 )
 
-// SchemaVersion is the aggregate document version. Schema 1 bodies (V2.0-A
+// SchemaVersion is the aggregate document version. Schema 1 bodies (2.0-A
 // Settings) are upgraded on read; nothing is rewritten in place.
 const SchemaVersion = 2
 
@@ -72,8 +73,8 @@ type Integration struct {
 	Password json.RawMessage `json:"password,omitempty"`
 }
 
-// Integrations groups the optional platforms. The Grafana link (V2.0-E E5)
-// is retired: V2 draws every page itself; integrations.grafana and
+// Integrations groups the optional platforms. The Grafana link (2.0-E E5)
+// is retired: Somnus draws every page itself; integrations.grafana and
 // integrations.unpoller of an older document are dropped on decode
 // (dropRetiredFields).
 type Integrations struct {
@@ -100,7 +101,7 @@ func (u UniFi) Filled() bool {
 	return u.Enabled && (u.URL != "" || u.Username != "" || len(u.Password) > 0)
 }
 
-// Notification is the Workspace's Feishu channel and alert rules (V2.0-E
+// Notification is the Workspace's Feishu channel and alert rules (2.0-E
 // E3). Webhook (bot token or an allowed https URL) and SignSecret are
 // secrets ({"$secret": ...}). Alerts are evaluated and recorded whether or
 // not the channel is enabled; Enabled only controls delivery. Without a
@@ -150,7 +151,7 @@ type Notifications struct {
 // Pending deletion: a switch alerting offline for 48 hours is put to the
 // group with keep/delete buttons. DeleteApply false (the default) is a
 // dry run: "确认删除" only says what would be removed. DeleteApply true
-// removes the switch from the configuration with the rights of the V2
+// removes the switch from the configuration with the rights of the
 // user DeleteAs, who must be allowed to write the configuration; the
 // press is audited with the Feishu operator.
 type FeishuBot struct {
@@ -164,7 +165,7 @@ type FeishuBot struct {
 }
 
 // DHCPSource is the Workspace's DHCP server for the read-only pool view
-// (V2.0-D F01/R08). Kind "" disables it; Password and EnablePassword
+// (2.0-D F01/R08). Kind "" disables it; Password and EnablePassword
 // are secrets ({"$secret": ...}).
 type DHCPSource struct {
 	Kind                string          `json:"kind"`
@@ -218,8 +219,8 @@ var Sections = []string{"basics", "collection", "infra", "monitor", "remote_ob",
 func Default() Aggregate {
 	return Aggregate{
 		SchemaVersion: SchemaVersion,
-		RemoteOB:      Module{Enabled: false, Mappings: []Mapping{}, Source: "v2-default"},
-		BusinessVLAN:  Module{Enabled: false, Mappings: []Mapping{}, Source: "v2-default"},
+		RemoteOB:      Module{Enabled: false, Mappings: []Mapping{}, Source: "default"},
+		BusinessVLAN:  Module{Enabled: false, Mappings: []Mapping{}, Source: "default"},
 		Bigscreen:     Bigscreen{StageGroups: [][]int{}, Language: "zh-CN"},
 		Integrations:  Integrations{UniFi: UniFi{Enabled: true}},
 	}
@@ -253,8 +254,8 @@ func normalizeModule(m Module) Module {
 	if m.Mappings == nil {
 		m.Mappings = []Mapping{}
 	}
-	if m.Source == "" {
-		m.Source = "v2-default"
+	if m.Source = legacy.Source(m.Source); m.Source == "" {
+		m.Source = "default"
 	}
 	return m
 }
@@ -265,7 +266,7 @@ func DecodeStrict(body []byte) (Aggregate, error) {
 	if len(body) > MaxBytes {
 		return Aggregate{}, errors.New("configuration exceeds 1 MiB")
 	}
-	body, err := dropRetiredFields(body)
+	body, err := dropRetiredFields(legacy.Config(body))
 	if err != nil {
 		return Aggregate{}, err
 	}
@@ -289,7 +290,7 @@ func DecodeStrict(body []byte) (Aggregate, error) {
 }
 
 // dropRetiredFields removes integrations.grafana (the retired Grafana link)
-// and integrations.unpoller (V2 signs in to the controller itself) from a
+// and integrations.unpoller (Somnus signs in to the controller itself) from a
 // document saved before it was retired, so stored versions, drafts
 // and older exports still decode strictly. Anything else is left as is.
 func dropRetiredFields(body []byte) ([]byte, error) {

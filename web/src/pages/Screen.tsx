@@ -46,7 +46,7 @@ export function ScreenPage({ kind }: { kind: ScreenKind }) {
   const [params] = useState(() => new URLSearchParams(window.location.search));
   const list = useQuery({
     queryKey: ["workspaces"],
-    queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/v2/workspaces", undefined, signal),
+    queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/workspaces", undefined, signal),
     refetchInterval: (q) => (q.state.data?.length && !q.state.error ? FOLLOW_MS : LOOK_MS),
   });
   const shown = useRef<string>();

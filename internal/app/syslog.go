@@ -5,14 +5,14 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/collect"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/syslog"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/syslog"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
-// syslogRuntime receives switch logs (V2.1, Refs #231): the tracker turns
+// syslogRuntime receives switch logs (2.1, Refs #231): the tracker turns
 // them into network-event signals, the store keeps them for the log page.
 // The receiver exists only when a listen address is configured and the
 // collection plan can name the device a datagram came from.
@@ -189,7 +189,7 @@ func (rt *syslogRuntime) List(ctx context.Context, ws string, q syslog.Query) ([
 }
 
 // Status reports intake health; Listening stays empty when no port is
-// configured (shadow mode or syslog_listen "off").
+// configured (syslog_listen "off").
 func (rt *syslogRuntime) Status() syslog.Status {
 	st := syslog.Status{Store: rt.Store.Stats(), TrackerDropped: rt.Tracker.Dropped()}
 	if rt.Receiver != nil {

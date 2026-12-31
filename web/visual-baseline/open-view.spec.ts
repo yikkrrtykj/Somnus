@@ -6,7 +6,7 @@ import { PASSWORD, STAGES, applyStage, signIn } from "./harness";
 // What a visitor sees, where the pages ask for an account, and the same
 // signed in; on a desktop and on a phone. A short run of its own:
 // "Run workflow" with only = "open view".
-const DIR = join(process.env.VB_OUT ?? "/tmp/monitor-visual-baseline", "shots", "open-view");
+const DIR = join(process.env.VB_OUT ?? "/tmp/somnus-visual-baseline", "shots", "open-view");
 mkdirSync(DIR, { recursive: true });
 
 test("open view: without an account, signing in, signed in", async ({ browser }) => {

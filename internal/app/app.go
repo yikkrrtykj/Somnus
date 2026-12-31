@@ -15,32 +15,32 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/backupkey"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect/sched"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/dhcp"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/discover"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/fastping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/incident"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/iperf"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/live"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/snapshot"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/unifi"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
-	"github.com/yikkrrtykj/monitor-autoconfig/web"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/backupkey"
+	"github.com/yikkrrtykj/somnus/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/collect/sched"
+	"github.com/yikkrrtykj/somnus/internal/config"
+	"github.com/yikkrrtykj/somnus/internal/dhcp"
+	"github.com/yikkrrtykj/somnus/internal/discover"
+	"github.com/yikkrrtykj/somnus/internal/fastping"
+	"github.com/yikkrrtykj/somnus/internal/httpapi"
+	"github.com/yikkrrtykj/somnus/internal/incident"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/ingest/prom"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/iperf"
+	"github.com/yikkrrtykj/somnus/internal/live"
+	"github.com/yikkrrtykj/somnus/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/players"
+	"github.com/yikkrrtykj/somnus/internal/snapshot"
+	"github.com/yikkrrtykj/somnus/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/topology"
+	"github.com/yikkrrtykj/somnus/internal/unifi"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/web"
 )
 
 // App is a running instance.
@@ -68,15 +68,15 @@ type App struct {
 	Infra *infra.Runtime
 	// UniFi reads the controllers of the wireless page.
 	UniFi *unifi.Poller
-	// Pinger sends the dense pings the loss figures are read from (nil in
-	// shadow mode).
+	// Pinger sends the dense pings the loss figures are read from (nil
+	// without a probe).
 	Pinger *fastping.Pinger
 	// Answered are the automatic Ping targets that ever answered.
 	Answered *infra.Answered
 	// LAGUp are the port-channels, and their members, that were ever up.
 	LAGUp *infra.Answered
 	// Ping is the B3 Ping runtime and Custom its target store (nil unless
-	// monitor_enabled).
+	// ping_enabled).
 	Ping     *ping.Runtime
 	Custom   *ping.CustomStore
 	History  *ping.Historian
@@ -84,18 +84,19 @@ type App struct {
 	Topology *topology.Runtime
 	// Live composes the unified snapshot and feeds SSE (B3-7/8).
 	Live *live.Composer
-	// ConfigSvc and Exec are the configuration transactions (V2.0-C
+	// ConfigSvc and Exec are the configuration transactions (2.0-C
 	// C2-C4); Loaded tracks the revision each runtime module loaded.
 	ConfigSvc *wsconfig.Service
 	Exec      *wsconfig.Executor
-	// DHCP and IPerf are the operator diagnostics (V2.0-D F01; IPerf nil
+	// DHCP and IPerf are the operator diagnostics (2.0-D F01; IPerf nil
 	// when iperf_path is empty).
-	DHCP  *dhcp.Service
-	IPerf *iperf.Runner
-	// Notify evaluates alerts and delivers Feishu notifications (V2.0-E).
+	DHCP     *dhcp.Service
+	stopDHCP context.CancelFunc
+	IPerf    *iperf.Runner
+	// Notify evaluates alerts and delivers Feishu notifications (2.0-E).
 	Notify *notify.Service
 	// Syslog receives switch logs for network-event alerts and the log
-	// page (V2.1); nil outside serve mode.
+	// page (2.1); nil outside serve mode.
 	Syslog *syslogRuntime
 	// Ports knows the switch ports and what is on them (nil without
 	// collection or topology).
@@ -241,7 +242,7 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 						closeAll()
 						return nil, err
 					}
-					key, err := keys.DeriveKey(keys.ActiveID(), nil, "monitor-v2 snmp comparison")
+					key, err := keys.DeriveKey(keys.ActiveID(), nil, "somnus snmp comparison")
 					if err != nil {
 						closeAll()
 						return nil, err
@@ -251,7 +252,7 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 				}
 			}
 			a.Answered = infra.NewAnswered(filepath.Join(cfg.DataDir, "ping_answered.json"))
-			if cfg.PingListen != "" && cfg.Probe != "" && !cfg.ShadowMode {
+			if cfg.PingListen != "" && cfg.Probe != "" {
 				a.Pinger = fastping.New(cfg.Probe, logger)
 			}
 			a.UniFi = unifi.NewPoller()
@@ -268,7 +269,7 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 				Interval: cfg.InfraRefreshInterval.D(), RedactKey: a.redactKey, Logger: logger})
 			a.UniFi.OnChange = a.Infra.Wake
 		}
-		if cfg.MonitorEnabled && mode == ModeServe {
+		if cfg.PingEnabled && mode == ModeServe {
 			if err := a.newMonitor(); err != nil {
 				closeAll()
 				return nil, err
@@ -489,15 +490,14 @@ func (a *App) Serve(ctx context.Context, ready func(addr string)) error {
 		defer workers.Done()
 		a.runNotify(background)
 	}()
-	if !a.Config.ShadowMode && a.Config.NotificationsEnabled {
+	if a.Config.NotificationsEnabled {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
 			a.runFeishuBot(background)
 		}()
 	}
-	// In shadow mode no unattended login to the DHCP server.
-	if a.DHCP != nil && !a.Config.ShadowMode {
+	if a.DHCP != nil {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
@@ -567,6 +567,7 @@ func (a *App) Serve(ctx context.Context, ready func(addr string)) error {
 		a.Live.Close()
 	}
 	a.API.Stop()
+	a.stopDHCP()
 	if a.IPerf != nil {
 		a.IPerf.Shutdown() // a running test is stopped, never left behind
 	}

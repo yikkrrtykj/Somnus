@@ -19,8 +19,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/backupkey"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/backupkey"
+	"github.com/yikkrrtykj/somnus/internal/legacy"
 )
 
 func openStore(t testing.TB, path string, opts Options) *Store {
@@ -435,7 +436,7 @@ func TestCheckpointTruncatesWAL(t *testing.T) {
 
 // --- Gap 2 and 3: real uncommitted WAL frames across a SIGKILL ---
 
-const crashChildEnv = "MONITOR_V2_CRASH_CHILD"
+const crashChildEnv = "SOMNUS_CRASH_CHILD"
 
 func TestCrashChild(t *testing.T) {
 	spec := os.Getenv(crashChildEnv)
@@ -637,7 +638,7 @@ func TestBackupRestoreAsPrimary(t *testing.T) {
 			t.Fatalf("business value readable in backup file %s", e.Name())
 		}
 	}
-	target := filepath.Join(dir, "restore", "monitor.db")
+	target := filepath.Join(dir, "restore", "somnus.db")
 	if _, err := RestoreIsolated(context.Background(), backupDir, target, keys, 0, "", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -658,13 +659,63 @@ func TestBackupRestoreAsPrimary(t *testing.T) {
 	}
 }
 
+// A backup made up to 2.3.1 has the names of then.
+func TestRestoreReadsBackupsWithTheOldNames(t *testing.T) {
+	dir := t.TempDir()
+	_, keys, backupDir := backedUp(t, dir, func(s *Store) { seedBusiness(t, s) })
+	m, key, err := loadManifest(backupDir, keys)
+	if err != nil || m.Format != BackupFormat {
+		t.Fatal(m.Format, err)
+	}
+	var plain, old bytes.Buffer
+	if err := decryptTo(backupDir, m, key, func(p []byte) error { plain.Write(p); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	oldKey, err := keys.DeriveKey("k1", []byte(m.ID), legacy.BackupPurpose)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := encryptBytes(&old, plain.Bytes(), m.ID, oldKey); err != nil {
+		t.Fatal(err)
+	}
+	copy(old.Bytes(), legacy.BackupMagic)
+	write := func(name string, body []byte) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(backupDir, name), body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(filepath.Join(backupDir, backupDBName)); err != nil {
+		t.Fatal(err)
+	}
+	write(legacy.BackupDatabase, old.Bytes())
+	m.Format, m.DBFile = legacy.BackupFormat, legacy.BackupDatabase
+	if m.DBSHA256, m.DBBytes, err = fileSHA256(filepath.Join(backupDir, legacy.BackupDatabase)); err != nil {
+		t.Fatal(err)
+	}
+	raw, keyID, mac, err := signManifest(&m, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(backupManifestName, raw)
+	write(backupMACName, []byte(keyID+" "+mac+"\n"))
+	write(backupSumsName, []byte(m.DBSHA256+"  "+legacy.BackupDatabase+"\n"))
+	target := filepath.Join(dir, "restore", "somnus.db")
+	if _, err := RestoreIsolated(context.Background(), backupDir, target, keys, 0, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if count(t, openStore(t, target, Options{}).Reader(), "SELECT count(*) FROM ports WHERE id='port-1'") != 1 {
+		t.Fatal("restored copy lost business records")
+	}
+}
+
 func TestRestoreRejectsTamperingAndUntrustedKeys(t *testing.T) {
 	dir := t.TempDir()
 	_, keys, backupDir := backedUp(t, dir, func(s *Store) { seedBusiness(t, s) })
 	copyBackup := func(name string) string {
 		out := filepath.Join(dir, name)
 		os.Mkdir(out, 0o700)
-		for _, f := range []string{"monitor.db.enc", "manifest.json", "manifest.hmac", "SHA256SUMS"} {
+		for _, f := range []string{"somnus.db.enc", "manifest.json", "manifest.hmac", "SHA256SUMS"} {
 			raw, err := os.ReadFile(filepath.Join(backupDir, f))
 			if err != nil {
 				t.Fatal(err)
@@ -683,7 +734,7 @@ func TestRestoreRejectsTamperingAndUntrustedKeys(t *testing.T) {
 	}
 	// Database bytes changed: hash mismatch.
 	corrupt := copyBackup("corrupt")
-	dbPath := filepath.Join(corrupt, "monitor.db.enc")
+	dbPath := filepath.Join(corrupt, "somnus.db.enc")
 	data, _ := os.ReadFile(dbPath)
 	data[len(data)-10] ^= 0xff
 	os.WriteFile(dbPath, data, 0o600)
@@ -738,14 +789,14 @@ func TestQuotaFullKeepsCommittedRowsAfterReopen(t *testing.T) {
 	}
 }
 
-// TestFilesystemFull needs MONITOR_V2_ENOSPC_DIR on a small dedicated
+// TestFilesystemFull needs SOMNUS_ENOSPC_DIR on a small dedicated
 // filesystem (CI mounts a private 4 MiB tmpfs). CI asserts it PASSes, not skips.
 func TestFilesystemFull(t *testing.T) {
-	mount := os.Getenv("MONITOR_V2_ENOSPC_DIR")
+	mount := os.Getenv("SOMNUS_ENOSPC_DIR")
 	if mount == "" {
 		t.Skip("isolated size-limited filesystem not provided")
 	}
-	dir, err := os.MkdirTemp(mount, "v2-")
+	dir, err := os.MkdirTemp(mount, "somnus-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -955,10 +1006,10 @@ func TestBackupWritesNoPlaintextAndSurvivesConcurrentWrites(t *testing.T) {
 			t.Fatalf("%s has mode %v", e.Name(), info.Mode().Perm())
 		}
 	}
-	if strings.Join(names, ",") != "SHA256SUMS,manifest.hmac,manifest.json,monitor.db.enc" {
+	if strings.Join(names, ",") != "SHA256SUMS,manifest.hmac,manifest.json,somnus.db.enc" {
 		t.Fatalf("unexpected backup files: %v", names)
 	}
-	target := filepath.Join(dir, "restored", "monitor.db")
+	target := filepath.Join(dir, "restored", "somnus.db")
 	if _, err := RestoreIsolated(context.Background(), backupDir, target, keys, 0, "", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -1007,7 +1058,7 @@ func TestDatabasesLargerThanTheDeepCheckBoundAreStillBackedUp(t *testing.T) {
 	}
 }
 
-const backupChildEnv = "MONITOR_V2_BACKUP_CHILD"
+const backupChildEnv = "SOMNUS_BACKUP_CHILD"
 
 func TestBackupKillChild(t *testing.T) {
 	spec := os.Getenv(backupChildEnv)
@@ -1112,7 +1163,7 @@ func TestRestoreAndCleanupRefuseUnsafePaths(t *testing.T) {
 	s, keys, backupDir := backedUp(t, dir, func(s *Store) { seedBusiness(t, s) })
 	victim := filepath.Join(dir, "victim")
 	os.WriteFile(victim, []byte("keep"), 0o600)
-	target := filepath.Join(dir, "restore", "monitor.db")
+	target := filepath.Join(dir, "restore", "somnus.db")
 	os.MkdirAll(filepath.Dir(target), 0o700)
 	// A planted symlink at the target is refused; a planted link at the old
 	// fixed temporary name is irrelevant (temporary names are random and
@@ -1144,7 +1195,7 @@ func TestRestoreAndCleanupRefuseUnsafePaths(t *testing.T) {
 	os.MkdirAll(legacy, 0o700)
 	os.WriteFile(filepath.Join(legacy, ".plain.db"), []byte("SQLite format 3\x00"), 0o644)
 	os.WriteFile(filepath.Join(legacy, ".verify-1.db"), []byte("SQLite format 3\x00"), 0o600)
-	os.WriteFile(filepath.Join(legacy, "monitor.db.enc"), []byte("partial"), 0o600)
+	os.WriteFile(filepath.Join(legacy, "somnus.db.enc"), []byte("partial"), 0o600)
 	removed, err := CleanupIncompleteBackups(context.Background(), filepath.Join(dir, "backups"))
 	if err != nil {
 		t.Fatal(err)
@@ -1158,9 +1209,9 @@ func TestRestoreAndCleanupRefuseUnsafePaths(t *testing.T) {
 }
 
 // TestBackupFilesystemFull runs a backup whose ciphertext cannot fit on the
-// small dedicated filesystem in MONITOR_V2_ENOSPC_DIR (CI asserts PASS).
+// small dedicated filesystem in SOMNUS_ENOSPC_DIR (CI asserts PASS).
 func TestBackupFilesystemFull(t *testing.T) {
-	mount := os.Getenv("MONITOR_V2_ENOSPC_DIR")
+	mount := os.Getenv("SOMNUS_ENOSPC_DIR")
 	if mount == "" {
 		t.Skip("isolated size-limited filesystem not provided")
 	}
