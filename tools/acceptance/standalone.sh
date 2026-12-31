@@ -50,10 +50,12 @@ fi
 for t in systemctl curl node snmpd snmpget iptables runuser; do
   command -v "$t" >/dev/null || { printf 'missing tool: %s\n' "$t" >&2; exit 2; }
 done
-if [ -e /opt/somnus ] || [ -e /etc/somnus ] || [ -e /var/lib/somnus ]; then
-  printf 'not a blank machine: somnus already present\n' >&2
-  exit 2
-fi
+for n in somnus monitor-v2; do
+  if [ -e "/opt/$n" ] || [ -e "/etc/$n" ] || [ -e "/var/lib/$n" ]; then
+    printf 'not a blank machine: %s already present\n' "$n" >&2
+    exit 2
+  fi
+done
 
 mkdir -p "$WORK"
 WORK="$(cd "$WORK" && pwd)"
@@ -64,17 +66,28 @@ DRV_USER="${SUDO_USER:-root}"
 DRV_HOME="$(getent passwd "$DRV_USER" | cut -d: -f6)"
 chown "$DRV_USER" "$WORK" "$REPORT"
 [ -z "$SHOTS" ] || { mkdir -p "$SHOTS" && chown "$DRV_USER" "$SHOTS"; }
-ETC=/etc/somnus
-DATA=/var/lib/somnus
-BIN=/opt/somnus/current/bin
+# names OF says what the installed release calls itself. Releases up to 2.3.1
+# are named monitor-v2 everywhere (deploy/legacy.sh); an upgrade renames them
+# and a rollback renames them back.
+names() {
+  N="$1" ACCOUNT=_somnus MAIN=somnus SOAK_BIN=somnus-soak API=/api
+  [ "$N" = somnus ] || ACCOUNT="$N" MAIN=monitor SOAK_BIN=v2soak API=/api/v2
+  ETC="/etc/$N"
+  DATA="/var/lib/$N"
+  BIN="/opt/$N/current/bin"
+}
+names somnus
 # The services of the installed release: somnus-probe took Blackbox's place in
 # 2.2.9, so an upgrade or a rollback can change them.
-has_somnus_snmp() { [ -f /etc/systemd/system/somnus-snmp.service ]; }
+has_somnus_snmp() { [ -f "/etc/systemd/system/$N-snmp.service" ]; }
 units() {
-  local ask=somnus-probe
-  [ ! -f /etc/systemd/system/somnus-blackbox.service ] || ask=somnus-blackbox
-  UNITS=("$ask" somnus-snmp-exporter somnus-prometheus somnus)
-  ! has_somnus_snmp || UNITS+=(somnus-snmp)
+  local ask
+  [ ! -f /etc/systemd/system/monitor-v2.service ] || names monitor-v2
+  [ ! -f /etc/systemd/system/somnus.service ] || names somnus
+  ask="$N-probe"
+  [ ! -f "/etc/systemd/system/$N-blackbox.service" ] || ask="$N-blackbox"
+  UNITS=("$ask" "$N-snmp-exporter" "$N-prometheus" "$N")
+  ! has_somnus_snmp || UNITS+=("$N-snmp")
 }
 units
 SIM="$(mktemp -d /tmp/somnus-acc-sim.XXXXXX)"
@@ -99,7 +112,7 @@ cleanup() {
   if [ "$rc" -ne 0 ]; then
     log "failure: service state and recent logs"
     for u in "${UNITS[@]}"; do systemctl --no-pager status "$u" 2>&1 | head -15 || true; done
-    journalctl --no-pager -n 80 -u somnus -u somnus-prometheus -u somnus-snmp-exporter -u somnus-snmp -u somnus-blackbox -u somnus-probe 2>&1 | tail -80 || true
+    journalctl --no-pager -n 80 -u "$N*" 2>&1 | tail -80 || true
   fi
   for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null || true; done
   # snmpd saves its state into $SIM while it stops: removing the directory
@@ -119,21 +132,27 @@ cleanup() {
 trap cleanup EXIT
 
 drv() { # drv PHASE
-  ACC_BASE="$WEB" ACC_PROM=http://127.0.0.1:19090 ACC_WS=acc ACC_ETC="$ETC" \
+  ACC_BASE="$WEB" ACC_PROM=http://127.0.0.1:19090 ACC_WS=acc ACC_ETC="$ETC" ACC_API="$API" \
     ACC_PASSWORD_FILE="${WORK}/admin.pw" ACC_REPORT="$REPORT" ACC_WEB="${repo}/web" ACC_SHOTS="$SHOTS" \
     ACC_FW=127.0.0.1 ACC_FW_COMMUNITY="$FW_COMMUNITY" ACC_CORE=127.0.0.12 ACC_CORE_PORT=1161 ACC_READER="${ACC_READER:-exporter}" \
     runuser -u "$DRV_USER" -- env "HOME=${DRV_HOME}" node "${here}/standalone.mts" "$1"
 }
 
 wait_ready() { # every unit active and every endpoint ready
-  local u url own=()
+  local u url other left d own=()
   units
   if has_somnus_snmp; then
     own=(http://127.0.0.1:19117/-/healthy)
-  elif systemctl is-active --quiet somnus-snmp; then
-    rec systemd.somnus-snmp.gone 0 '"runs without its release"'
+  elif systemctl is-active --quiet "$N-snmp"; then
+    rec "systemd.$N-snmp.gone" 0 '"runs without its release"'
   fi
-  for u in somnus-probe somnus-blackbox; do
+  # The names of before or after a rename: two of them would fight over the ports.
+  if [ "$N" = somnus ]; then other=monitor-v2; else other=somnus; fi
+  left="$(systemctl list-units --all --plain --no-legend "$other.service" "$other-*.service" | awk '$2 != "not-found"' || true)"
+  for d in opt etc var/lib; do [ ! -e "/$d/$other" ] || left="$left /$d/$other"; done
+  ls /etc/systemd/system/"$other"* >/dev/null 2>&1 && left="$left unit files"
+  [ -z "$left" ] || rec "names.$other.gone" 0 "$(jstr "$left")"
+  for u in "$N-probe" "$N-blackbox"; do
     [ "$u" = "${UNITS[0]}" ] || ! systemctl is-active --quiet "$u" || rec "systemd.${u}.gone" 0 '"runs beside the other one"'
   done
   for u in "${UNITS[@]}"; do
@@ -148,7 +167,7 @@ wait_ready() { # every unit active and every endpoint ready
 
 dense_pings() { # dense_pings CHECK: the monitor's own pings run and reach Prometheus
   local n
-  grep -q '^Environment=MONITOR_PING_LISTEN=' /etc/systemd/system/somnus.service || return 0
+  grep -q '^Environment=MONITOR_PING_LISTEN=' "/etc/systemd/system/$N.service" || return 0
   for _ in $(seq 1 90); do
     n="$(curl -fsS http://127.0.0.1:19120/metrics 2>/dev/null | grep -c '^monitor_ping_seconds_total{' || true)"
     if [ "${n:-0}" -gt 0 ] && curl -fsS -G --data-urlencode 'query=count(monitor_ping_seconds_total{job="monitor-ping"})' http://127.0.0.1:19090/api/v1/query | grep -q '"value"'; then
@@ -157,7 +176,7 @@ dense_pings() { # dense_pings CHECK: the monitor's own pings run and reach Prome
     fi
     sleep 1
   done
-  rec "$1" 0 "$(jstr "no counters: $(journalctl -u somnus --no-pager -n 40 | grep -i 'ping' | tail -2)")"
+  rec "$1" 0 "$(jstr "no counters: $(journalctl -u "$N" --no-pager -n 40 | grep -i 'ping' | tail -2)")"
 }
 
 # ---------------------------------------------------------------- devices
@@ -226,8 +245,10 @@ mkdir -p "$X"
 tar -xzf "$PKG_TGZ" -C "$X"
 PKG="$(find "$X" -mindepth 1 -maxdepth 1 -type d | head -1)"
 VERSION="$(sed -n 's/^version=//p' "${PKG}/docs/RELEASE")"
-bash "${PKG}/deploy/install.sh" 2>&1 | tee "${WORK}/install.log"
-grep -q "install-done version=${VERSION} schema=.* readiness=verified" "${WORK}/install.log" ||
+how=()
+[ ! -f "${PKG}/deploy/systemd/monitor-v2.service" ] || { names monitor-v2 && how=(--mode standalone); }
+bash "${PKG}/deploy/install.sh" "${how[@]}" 2>&1 | tee "${WORK}/install.log"
+grep -q "install-done version=${VERSION} \(mode=standalone \)\?schema=.* readiness=verified" "${WORK}/install.log" ||
   rec install.readiness_verified 0 "$(jstr "$(tail -3 "${WORK}/install.log")")"
 rec install.readiness_verified 1 "$(jstr "$(grep install-done "${WORK}/install.log")")"
 if grep -q '"listen": "127.0.0.1:' "${ETC}/config.json"; then
@@ -238,15 +259,15 @@ if grep -q '"listen": "127.0.0.1:' "${ETC}/config.json"; then
 else
   grep -qF "$WEB" "${WORK}/install.log" || rec install.prints_address 0 "$(jstr "$(tail -12 "${WORK}/install.log")")"
   curl -fsS -o /dev/null "${WEB}/readyz" || rec install.lan_address 0 "$(jstr "$LAN_IP")"
-  [ "$(curl -s -o /dev/null -w '%{http_code}' "${WEB}/api/system/audit")" = 401 ] || rec install.lan_needs_sign_in 0 '"not 401"'
+  [ "$(curl -s -o /dev/null -w '%{http_code}' "${WEB}${API}/system/audit")" = 401 ] || rec install.lan_needs_sign_in 0 '"not 401"'
   for port in 19090 19115 19116 19117 19120; do
     if curl -s -m 3 -o /dev/null "http://${LAN_IP}:${port}/"; then rec "install.port_${port}_loopback_only" 0 '"reachable on the LAN address"'; fi
   done
   rec install.lan_address 1 "$(jstr "${WEB} answers, and asks for an account beyond watching; 19090/19115/19116/19117/19120 only on loopback")"
 fi
 if [ "$CUT" = 1 ]; then
-  if runuser -u _somnus -- curl -sS -m 8 -o /dev/null https://github.com 2>/dev/null; then rec offline.service_user_blocked 0 '"reachable"'; fi
-  rec offline.service_user_blocked 1 '"somnus cannot reach github.com"'
+  if runuser -u "$ACCOUNT" -- curl -sS -m 8 -o /dev/null https://github.com 2>/dev/null; then rec offline.service_user_blocked 0 '"reachable"'; fi
+  rec offline.service_user_blocked 1 '"the service account cannot reach github.com"'
 fi
 units
 for u in "${UNITS[@]}"; do
@@ -267,15 +288,15 @@ rec install.iperf3_bundled 1 "$(jstr "$("${BIN}/iperf3" --version | head -1)")"
 # auth.yml keeps its placeholder: a scrape that works went through the typed
 # one. The core's comes from a file.
 printf '%s' synthetic-cisco-stack >"${ETC}/snmp/community-core"
-chown _somnus:_somnus "${ETC}/snmp/community-core"
+chown "$ACCOUNT:$ACCOUNT" "${ETC}/snmp/community-core"
 chmod 600 "${ETC}/snmp/community-core"
 head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n' >"${WORK}/admin.pw"
 chmod 644 "${WORK}/admin.pw"
-if [[ "$("${BIN}/somnus" 2>&1 || true)" == *first-admin* ]]; then
-  runuser -u _somnus -- "${BIN}/somnus" first-admin -config "${ETC}/config.json" -username admin <"${WORK}/admin.pw" >/dev/null
+if [[ "$("${BIN}/${MAIN}" 2>&1 || true)" == *first-admin* ]]; then
+  runuser -u "$ACCOUNT" -- "${BIN}/${MAIN}" first-admin -config "${ETC}/config.json" -username admin <"${WORK}/admin.pw" >/dev/null
 else
-  runuser -u _somnus -- "${BIN}/somnus" user-create -config "${ETC}/config.json" -username admin <"${WORK}/admin.pw" >/dev/null
-  runuser -u _somnus -- "${BIN}/somnus" user-grant -config "${ETC}/config.json" -username admin -role admin
+  runuser -u "$ACCOUNT" -- "${BIN}/${MAIN}" user-create -config "${ETC}/config.json" -username admin <"${WORK}/admin.pw" >/dev/null
+  runuser -u "$ACCOUNT" -- "${BIN}/${MAIN}" user-grant -config "${ETC}/config.json" -username admin -role admin
 fi
 wait_ready
 
@@ -313,22 +334,22 @@ restarts() {
 # asked is unknown and no device goes down for it.
 without_probe() {
   local was pid
-  [ "${UNITS[0]}" = somnus-probe ] || return 0
-  was="$(systemctl show -p MainPID --value somnus)"
+  [ "${UNITS[0]}" = "$N-probe" ] || return 0
+  was="$(systemctl show -p MainPID --value "$N")"
   for _ in 1 2 3 4 5 6 7 8; do
-    systemctl kill -s KILL somnus-probe
+    systemctl kill -s KILL "$N-probe"
     for _ in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:19115/-/healthy 2>/dev/null && break; sleep 0.2; done
   done
   curl -fsS -o /dev/null http://127.0.0.1:19115/-/healthy || rec probe.killed_comes_back 0 '"not healthy after eight kills"'
   rec probe.killed_comes_back 1 '"killed eight times in a row"'
   drv verify
-  systemctl stop somnus-probe
+  systemctl stop "$N-probe"
   drv probeless
-  systemctl start somnus-probe
+  systemctl start "$N-probe"
   wait_ready
   drv verify
   dense_pings probe.dense_pings_again
-  pid="$(systemctl show -p MainPID --value somnus)"
+  pid="$(systemctl show -p MainPID --value "$N")"
   [ "$pid" = "$was" ] || rec probe.monitor_kept_running 0 "$(jstr "${was} -> ${pid}")"
   rec probe.monitor_kept_running 1 "$(jstr "pid ${pid}")"
 }
@@ -340,7 +361,7 @@ if [ "$SOAK" != 0 ]; then
   # published anew: started before everything has to be steady.
   [ "$COMPARED" = 1 ] || ! has_somnus_snmp || drv compare
   drv steady
-  MAINPID="$(systemctl show -p MainPID --value somnus)"
+  MAINPID="$(systemctl show -p MainPID --value "$N")"
   # Known down in this topology (named, never a blanket allowance): the
   # firewall unit 127.0.0.2 has no agent, and the gateway's SNMP jobs (uptime,
   # CPU and memory, ports) poll 127.0.0.12:161 while the simulated core switch answers
@@ -349,9 +370,9 @@ if [ "$SOAK" != 0 ]; then
   # The soak starts right after a cold start: heap and RSS fill for about
   # four minutes (measured), so the resource baseline is taken after a 5m
   # warm-up; a shorter warm-up reports the fill as growth.
-  "${BIN}/somnus-soak" -mode standalone -expect-down "$EXPECT_DOWN" -url "$WEB_LOCAL" -pid "$MAINPID" -data-dir "$DATA" -workspace acc \
+  "${BIN}/${SOAK_BIN}" -mode standalone -expect-down "$EXPECT_DOWN" -url "$WEB_LOCAL" -pid "$MAINPID" -data-dir "$DATA" -workspace acc \
     -username admin -password-file "${WORK}/admin.pw" -prom-url http://127.0.0.1:19090 -config "${ETC}/config.json" \
-    -binary-version "$("${BIN}/somnus" version)" -duration "$SOAK" -require "$SOAK" -interval 5s -warmup "$SOAK_WARMUP" \
+    -binary-version "$("${BIN}/${MAIN}" version)" -duration "$SOAK" -require "$SOAK" -interval 5s -warmup "$SOAK_WARMUP" \
     -out "${WORK}/soak" 2>&1 | tee "${WORK}/soak.log"
   grep -q '"verdict": *"short_run_passed"' "${WORK}/soak/report.json" || rec soak.short_run 0 "$(jstr "$(head -c 600 "${WORK}/soak/report.json")")"
   rec soak.short_run 1 "$(jstr "$(node -e 'const r=require(process.argv[1]);console.log(JSON.stringify({verdict:r.verdict,samples:r.samples??r.sample_count}))' "${WORK}/soak/report.json")")"
@@ -365,14 +386,14 @@ if [ "$SOAK" != 0 ]; then
     fi
     drv verify
     # In use, it is killed and comes back; the exporter is not missed.
-    systemctl stop somnus-snmp-exporter
+    systemctl stop "$N-snmp-exporter"
     for _ in 1 2 3; do
-      systemctl kill -s KILL somnus-snmp
+      systemctl kill -s KILL "$N-snmp"
       for _ in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:19117/-/healthy 2>/dev/null && break; sleep 0.2; done
     done
     ACC_READER=somnus drv reader
     drv verify
-    systemctl start somnus-snmp-exporter
+    systemctl start "$N-snmp-exporter"
     # The choice is kept over a restart of everything.
     systemctl restart "${UNITS[@]}"
     wait_ready
@@ -389,7 +410,7 @@ player_samples() { # how many samples of the players the charts have
   curl -fsS "http://127.0.0.1:19090/api/v1/query" --data-urlencode 'query=count_over_time(probe_success{job="player-ping",workspace_id="acc"}[60m])' |
     node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).data.result;console.log(r.reduce((a,x)=>a+Number(x.value[1]),0))})'
 }
-history_dir() { sed -n 's|^ReadWritePaths=.*/||p' /etc/systemd/system/somnus-prometheus.service; }
+history_dir() { sed -n 's|^ReadWritePaths=.*/||p' "/etc/systemd/system/$N-prometheus.service"; }
 history_kept() { # history_kept: after a rollback the history is at least that of the upgrade
   local now
   now="$(player_samples)"
@@ -411,7 +432,8 @@ if [ -n "$NEXT_TGZ" ]; then
   drv remember
   bash "${NPKG}/deploy/upgrade.sh" 2>&1 | tee "${WORK}/upgrade.log"
   grep -q "readiness=verified" "${WORK}/upgrade.log" || rec upgrade.readiness_verified 0 "$(jstr "$(tail -3 "${WORK}/upgrade.log")")"
-  [ "$("${BIN}/somnus" version)" = "$NVERSION" ] || rec upgrade.version 0 "$(jstr "$("${BIN}/somnus" version)")"
+  units
+  [ "$("${BIN}/${MAIN}" version)" = "$NVERSION" ] || rec upgrade.version 0 "$(jstr "$("${BIN}/${MAIN}" version)")"
   rec upgrade.real_systemd 1 "$(jstr "${VERSION} -> ${NVERSION}")"
   dense_pings upgrade.dense_pings
   wait_ready
@@ -433,19 +455,20 @@ if [ -n "$NEXT_TGZ" ]; then
   if has_somnus_snmp; then
     drv somnus-force
     drv verify
-    [ ! -f "${PKG}/deploy/systemd/somnus-snmp.service" ] || after_rollback=somnus
+    ! compgen -G "${PKG}/deploy/systemd/*-snmp.service" >/dev/null || after_rollback=somnus
   fi
   if [ "$new_schema" -gt "$old_schema" ]; then
     # The old program cannot read the new database: the plain rollback
     # refuses and changes nothing, the one with the data of the backup works.
     if bash "${NPKG}/deploy/rollback.sh" --level program 2>&1 | tee "${WORK}/rollback.log"; then rec rollback.newer_schema_refused 0 '"accepted"'; fi
-    [ "$("${BIN}/somnus" version)" = "$NVERSION" ] || rec rollback.refused_changes_nothing 0 "$(jstr "$("${BIN}/somnus" version)")"
+    [ "$("${BIN}/${MAIN}" version)" = "$NVERSION" ] || rec rollback.refused_changes_nothing 0 "$(jstr "$("${BIN}/${MAIN}" version)")"
     wait_ready
     rec rollback.newer_schema_refused 1 "$(jstr "$(tail -1 "${WORK}/rollback.log")")"
     backup="$(sed -n 's/.*upgrade-done .* backup=\([^ ]*\).*/\1/p' "${WORK}/upgrade.log" | tail -1)"
     bash "${BIN%/bin}/deploy/rollback.sh" --level data --with-program --backup "$backup" 2>&1 | tee "${WORK}/rollback-data.log"
+    units
     grep -q "rollback-done level=data" "${WORK}/rollback-data.log" || rec rollback.data_done 0 "$(jstr "$(tail -3 "${WORK}/rollback-data.log")")"
-    [ "$("${BIN}/somnus" version)" = "$VERSION" ] || rec rollback.data_version 0 "$(jstr "$("${BIN}/somnus" version)")"
+    [ "$("${BIN}/${MAIN}" version)" = "$VERSION" ] || rec rollback.data_version 0 "$(jstr "$("${BIN}/${MAIN}" version)")"
     wait_ready
     history_kept
     ACC_READER="$after_rollback" drv reader
@@ -455,7 +478,8 @@ if [ -n "$NEXT_TGZ" ]; then
     exit 0
   fi
   bash "${NPKG}/deploy/rollback.sh" --level program --to "$VERSION" 2>&1 | tee "${WORK}/rollback.log"
-  [ "$("${BIN}/somnus" version)" = "$VERSION" ] || rec rollback.version 0 "$(jstr "$("${BIN}/somnus" version)")"
+  units
+  [ "$("${BIN}/${MAIN}" version)" = "$VERSION" ] || rec rollback.version 0 "$(jstr "$("${BIN}/${MAIN}" version)")"
   rec rollback.program_real_systemd 1 "$(jstr "${NVERSION} -> ${VERSION}")"
   wait_ready
   history_kept
@@ -467,8 +491,9 @@ if [ -n "$NEXT_TGZ" ]; then
   # last: restored data is held until somebody confirms it.
   backup="$(find "${DATA}/backups" -mindepth 1 -maxdepth 1 -type d -name '*Z-*' | sort | tail -1)"
   bash "${NPKG}/deploy/rollback.sh" --level data --with-program --to "$NVERSION" --backup "$backup" 2>&1 | tee "${WORK}/rollback-data.log"
+  units
   grep -q "rollback-done level=data" "${WORK}/rollback-data.log" || rec rollback.data_done 0 "$(jstr "$(tail -3 "${WORK}/rollback-data.log")")"
-  [ "$("${BIN}/somnus" version)" = "$NVERSION" ] || rec rollback.data_version 0 "$(jstr "$("${BIN}/somnus" version)")"
+  [ "$("${BIN}/${MAIN}" version)" = "$NVERSION" ] || rec rollback.data_version 0 "$(jstr "$("${BIN}/${MAIN}" version)")"
   wait_ready
   rec rollback.data_real_systemd 1 "$(jstr "${VERSION} -> ${NVERSION}, backup=$(basename "$backup")")"
 fi

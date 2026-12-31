@@ -13,6 +13,7 @@
 //   ACC_PASSWORD_FILE  admin password file (required)
 //   ACC_WS             Workspace id                   (acc)
 //   ACC_ETC            installed config directory     (/etc/somnus)
+//   ACC_API            path of the interface          (/api; /api/v2 up to 2.3.1)
 //   ACC_FW             simulated firewall (net-snmp snmpd, port 161)      (127.0.0.1)
 //   ACC_FW_COMMUNITY   its SNMP community, typed into the configuration      (required)
 //   ACC_CORE           simulated core switch (snmpsim stack fixture)      (127.0.0.12)
@@ -37,6 +38,7 @@ const BASE = env("ACC_BASE", "http://127.0.0.1:8088");
 const PROM = env("ACC_PROM", "http://127.0.0.1:19090");
 const WS = env("ACC_WS", "acc");
 const ETC = env("ACC_ETC", "/etc/somnus");
+const API = env("ACC_API", "/api");
 const FW = env("ACC_FW", "127.0.0.1");
 const CORE = env("ACC_CORE", "127.0.0.12");
 const CORE_PORT = Number(env("ACC_CORE_PORT", "1161"));
@@ -89,7 +91,7 @@ async function waitFor(check: string, fn: () => Promise<Seen>, timeoutMs: number
 
 let session: { cookie: string; csrf: string };
 async function login() {
-  const r = await fetch(`${BASE}/api/auth/login`, {
+  const r = await fetch(`${BASE}${API}/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ username: "admin", password: PASSWORD }),
@@ -135,7 +137,7 @@ async function sampleSpacing(selector: string, window: string): Promise<Json> {
   return { n: ts.length, median_s: med, max_s: gaps.length ? gaps[gaps.length - 1] : null, labels: d.result[0].metric };
 }
 
-const base = `/api/workspaces/${WS}/config`;
+const base = `${API}/workspaces/${WS}/config`;
 
 async function applyConfig(edit: (config: Json) => void, label: string) {
   const act = await call("GET", base);
@@ -157,7 +159,7 @@ async function applyConfig(edit: (config: Json) => void, label: string) {
 async function unconfigured() {
   // A fresh install has no Workspace, publishes no target and scrapes only
   // its own components: the product shows "not configured", not data.
-  const wss = await call("GET", "/api/workspaces");
+  const wss = await call("GET", `${API}/workspaces`);
   record("unconfigured.no_workspace", Array.isArray(wss) && wss.length === 0, { workspaces: wss });
   const t = await (await fetch(`${PROM}/api/v1/targets?state=active`)).json();
   const jobs = [...new Set<string>(t.data.activeTargets.map((x) => x.labels.job))].sort();
@@ -169,7 +171,7 @@ async function unconfigured() {
 }
 
 async function configure() {
-  const created = await call("POST", "/api/workspaces", { id: WS, name: "Acceptance" });
+  const created = await call("POST", `${API}/workspaces`, { id: WS, name: "Acceptance" });
   record("configure.workspace_created", created.id === WS && created.lifecycle === "disabled", { id: created.id, lifecycle: created.lifecycle });
   await applyConfig((c) => {
     c.basics.event_name = "Standalone Acceptance";
@@ -208,8 +210,8 @@ async function configure() {
       resources: [],
     };
   }, "configure.config");
-  const lc = await call("GET", `/api/workspaces/${WS}/lifecycle`);
-  const en = await call("POST", `/api/workspaces/${WS}/lifecycle/transitions`, { to: "active", expected_generation: lc.lifecycle.generation, reason: "standalone acceptance" });
+  const lc = await call("GET", `${API}/workspaces/${WS}/lifecycle`);
+  const en = await call("POST", `${API}/workspaces/${WS}/lifecycle/transitions`, { to: "active", expected_generation: lc.lifecycle.generation, reason: "standalone acceptance" });
   record("configure.workspace_enabled", en.state === "active", { state: en.state, generation: en.generation });
 }
 
@@ -291,14 +293,14 @@ async function verify() {
 
   // 5. Device identities from real SNMP inventory (B1 collection).
   await waitFor("identity.devices_verified", async () => {
-    const dv = await call("GET", `/api/workspaces/${WS}/devices`);
+    const dv = await call("GET", `${API}/workspaces/${WS}/devices`);
     const st = Object.fromEntries(dv.map((d) => [d.management_addresses.map((a) => a.address).join(","), d.identity_state]));
     return { ok: st[FW] === "verified" && st[CORE] === "verified", evidence: st };
   }, 300_000, 5000);
 
   // 6. The runtimes on real data (Ping, Players/tournament, Infra/WAN, topology).
   await waitFor("live.ping_groups", async () => {
-    const live = await call("GET", `/api/workspaces/${WS}/live`);
+    const live = await call("GET", `${API}/workspaces/${WS}/live`);
     const p = live.domains.ping.body;
     const g = Object.fromEntries(p.groups.map((x) => [x.group, x]));
     const downSeen = p.anomalies.some((a) => a.name === "core-down");
@@ -307,7 +309,7 @@ async function verify() {
   }, 180_000);
 
   await waitFor("live.players_real_rtt", async () => {
-    const live = await call("GET", `/api/workspaces/${WS}/live`);
+    const live = await call("GET", `${API}/workspaces/${WS}/live`);
     const t = live.domains.tournament.body;
     const seat = t.teams.find((x) => x.team === 1).seats.find((s) => s.seat === 1);
     const pl = live.domains.players.body.teams[0].seats[0].entries[0];
@@ -317,13 +319,13 @@ async function verify() {
   }, 60_000);
 
   await waitFor("live.topology_real_devices", async () => {
-    const live = await call("GET", `/api/workspaces/${WS}/live`);
+    const live = await call("GET", `${API}/workspaces/${WS}/live`);
     const n = live.domains.topology.body.nodes;
     return { ok: n.length >= 2 && n.some((x) => x.name === "synthetic-stack-1"), evidence: n.map((x) => `${x.name}:${x.identity_state}:${x.status}`) };
   }, 120_000);
 
   await waitFor("live.wan_rx_tx", async () => {
-    const live = await call("GET", `/api/workspaces/${WS}/live`);
+    const live = await call("GET", `${API}/workspaces/${WS}/live`);
     const w = live.domains.event_wan.body;
     const l = w.lines.find((x) => x.name === "ISP-A");
     return { ok: !!l && l.state === "ok" && typeof l.rx_bps === "number" && l.rx_bps > 0 && typeof l.tx_bps === "number", evidence: { lines: w.lines.map(({ rx_trend, tx_trend, ...x }) => x), complete: w.complete } };
@@ -331,14 +333,14 @@ async function verify() {
 
   // 7. History from the real TSDB (Ping trend and WAN history).
   await waitFor("history.ping_trend", async () => {
-    const live = await call("GET", `/api/workspaces/${WS}/live`);
+    const live = await call("GET", `${API}/workspaces/${WS}/live`);
     const want = { core: CORE, isp: ISP, player: PLAYERS["1-1"] };
     const ev: Json = {};
     let ok = true;
     for (const [what, addr] of Object.entries(want)) {
       const tgt = live.domains.ping.body.targets.find((t) => t.address === addr);
       if (!tgt) { ok = false; ev[what] = "no_target"; continue; }
-      const h = await call("GET", `/api/workspaces/${WS}/ping/history?range=15m&target=${encodeURIComponent(tgt.key)}`);
+      const h = await call("GET", `${API}/workspaces/${WS}/ping/history?range=15m&target=${encodeURIComponent(tgt.key)}`);
       const series = h.series.find((x) => x.key === tgt.key);
       const pts = (series?.segments ?? []).flatMap((g) => g.points ?? []);
       const good = pts.filter((x) => x.valid && x.ok && typeof x.rtt_ms === "number" && x.rtt_ms > 0);
@@ -352,7 +354,7 @@ async function verify() {
   await waitFor("live.sse_frames", async () => {
     if (!session) await login();
     const ctl = new AbortController();
-    const r = await fetch(`${BASE}/api/workspaces/${WS}/stream`, { headers: { Cookie: session.cookie, Accept: "text/event-stream" }, signal: ctl.signal });
+    const r = await fetch(`${BASE}${API}/workspaces/${WS}/stream`, { headers: { Cookie: session.cookie, Accept: "text/event-stream" }, signal: ctl.signal });
     if (!r.ok) return { ok: false, evidence: { status: r.status } };
     const reader = r.body!.getReader();
     const dec = new TextDecoder();
@@ -376,17 +378,17 @@ async function verify() {
   }, 60_000);
 
   // 9. The Feishu page decides, and nobody ticked it: nothing was sent.
-  const { status } = await call("GET", `/api/workspaces/${WS}/alerts`);
+  const { status } = await call("GET", `${API}/workspaces/${WS}/alerts`);
   record("safety.nothing_sent", status.sending === "on" && status.stats.sent === 0, { sending: status.sending, sent: status.stats.sent });
 }
 
 // The probe is stopped: what it asked is unknown, on the pages and in the
 // alerts, and never down.
 async function probeless() {
-  const alerts = async () => (await call("GET", `/api/workspaces/${WS}/alerts`)).events ?? [];
+  const alerts = async () => (await call("GET", `${API}/workspaces/${WS}/alerts`)).events ?? [];
   const before = new Set((await alerts()).map((e) => JSON.stringify([e.id, e.state])));
   await waitFor("probeless.unknown", async () => {
-    const live = await call("GET", `/api/workspaces/${WS}/live`);
+    const live = await call("GET", `${API}/workspaces/${WS}/live`);
     const targets = live.domains.ping.body.targets.map((t) => `${t.key}:${t.state}`);
     const seat = live.domains.tournament.body.teams.find((x) => x.team === 1).seats.find((s) => s.seat === 1);
     const ok = targets.length > 0 && targets.every((t) => t.endsWith(":unknown")) && seat.status !== "offline" && seat.status !== "online";
@@ -394,7 +396,7 @@ async function probeless() {
   }, 60_000);
   // Longer than the ten seconds after which a device that is down is one.
   await sleep(20_000);
-  const live = await call("GET", `/api/workspaces/${WS}/live`);
+  const live = await call("GET", `${API}/workspaces/${WS}/live`);
   const down = live.domains.ping.body.targets.filter((t) => t.state === "down");
   const raised = (await alerts()).filter((e) => !before.has(JSON.stringify([e.id, e.state])));
   record("probeless.no_alert", down.length === 0 && raised.length === 0, { down: down.map((t) => t.key), raised });
@@ -409,7 +411,7 @@ async function steady() {
   let since = 0;
   const seen: string[] = [];
   await waitFor("steady.all_components_well", async () => {
-    const body = (await call("GET", `/api/workspaces/${WS}/live`)).domains.system_health?.body ?? {};
+    const body = (await call("GET", `${API}/workspaces/${WS}/live`)).domains.system_health?.body ?? {};
     const states = Object.entries(body.component_states ?? {}).map(([n, x]: [string, Json]) => `${n}:${x.state}`);
     const bad = states.filter((x) => !/:(ok|disabled)$/.test(x));
     for (const d of ["ping", "infra", "players"]) if (!body.domains?.[d]?.available || body.domains[d].expired) bad.push(`${d}:late`);
@@ -424,7 +426,7 @@ async function steady() {
 
 // The two programs that read by SNMP: compared beside each other, changed
 // over to somnus-snmp and back, with the series going on.
-const READER = "/api/system/snmp-reader";
+const READER = `${API}/system/snmp-reader`;
 const READER_PORT = { exporter: 19116, somnus: 19117 };
 
 async function compare() {
@@ -521,8 +523,8 @@ async function browser() {
     // history batch holding an unattributable target (core-down and the
     // firewall unit without an agent: no device), which the UI then reads key
     // by key (only those two are refused alone).
-    const allowed = (r.status() === 401 && u.pathname === "/api/auth/session") ||
-      (r.status() === 409 && u.pathname === `/api/workspaces/${WS}/ping/history` &&
+    const allowed = (r.status() === 401 && u.pathname === `${API}/auth/session`) ||
+      (r.status() === 409 && u.pathname === `${API}/workspaces/${WS}/ping/history` &&
         (u.searchParams.getAll("target").length > 1 || [`infra-core-ping|${DOWN}`, `infra-fw-unit-ping|${FW_UNIT}`].includes(u.searchParams.get("target") ?? "")));
     http.push({ status: r.status(), path: u.pathname, targets: u.searchParams.getAll("target"), allowed });
   });
@@ -564,7 +566,7 @@ async function browser() {
     // The page of the two SNMP readers, where the release has one.
     await page.goto(`${BASE}/#/health`);
     await page.getByTestId("view-health").waitFor({ timeout: 30_000 });
-    if ((await fetch(`${BASE}/api/system/snmp-reader`, { headers: { Cookie: session?.cookie ?? "" } })).status === 200) {
+    if ((await fetch(`${BASE}${API}/system/snmp-reader`, { headers: { Cookie: session?.cookie ?? "" } })).status === 200) {
       await page.waitForFunction(() => document.querySelector('[data-testid="reader-now"]')?.textContent === "SNMP Exporter", undefined, { timeout: 30_000 });
       record("browser.snmp_reader", true, { text: await page.getByTestId("reader-body").textContent() });
     }

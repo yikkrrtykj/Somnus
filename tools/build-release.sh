@@ -239,9 +239,9 @@ pack() {
   stage="$(mktemp -d)"
   pkg="${stage}/${folder}"
   mkdir -p "${pkg}/bin" "${pkg}/deploy" "${pkg}/docs"
-  for cmd in monitor somnus-soak; do
+  for cmd in somnus:somnus soak:somnus-soak; do
     (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly -trimpath \
-      -ldflags "-s -w -buildid= -X main.version=${VERSION}" -o "${pkg}/bin/${cmd}" "./cmd/${cmd}")
+      -ldflags "-s -w -buildid= -X main.version=${VERSION}" -o "${pkg}/bin/${cmd#*:}" "./cmd/${cmd%:*}")
   done
   (cd "${ROOT}/deploy" && find . -type f ! -name '*_test.go' -print0 | xargs -0 -I{} install -D -m 0644 {} "${pkg}/deploy/{}")
   chmod 0755 "${pkg}"/deploy/*.sh
