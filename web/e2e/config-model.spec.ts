@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { changes, followCore, linesWithoutBandwidth, overridden, pageOf, pageOfCheck, problems, secretSet, setFirewall, setStage, setTunnelRows, setVLANs, stageOf, stopped, taken, tunnelRows, unchanged, withPlayers, withSecrets, type Words } from "../src/pages/configModel";
-import { foundLines, hideFound, lineRows, serverRows, setFirewallVIP, setLineRows, setLineSearch, setServerRows, setSwitches } from "../src/pages/devices";
+import { foundLines, hideFound, lineRows, moreFirewalls, serverRows, setMoreFirewalls, setFirewallVIP, setLineRows, setLineSearch, setServerRows, setSwitches, showFound } from "../src/pages/devices";
 import { CATEGORIES, categoriesOn } from "../src/pages/feishu";
 import { getAt, merge3, same, setAt, type Obj } from "../src/pages/json";
 
@@ -276,4 +276,30 @@ test("a change taken back is none, also in a configuration that was not written 
   expect(unchanged(base, setVLANs(setVLANs(base, []), vlans))).toBe(true);
   // Anything else is one.
   expect(unchanged(base, set(base, ["basics", "event_name"], "Cup"))).toBe(false);
+});
+
+test("a device put back at the end of its list is no change; the order of switches and servers is one", () => {
+  let base = setFirewallVIP(setSwitches({}, "core", ["10.0.0.1", "10.0.0.2"]), "10.0.0.254");
+  base = setMoreFirewalls(base, [{ name: "FW2", address: "10.0.0.240" }, { name: "FW3", address: "10.0.0.241" }]);
+  base = setServerRows(base, [{ name: "A", address: "10.0.9.1" }, { name: "B", address: "10.0.9.2" }]);
+  base = JSON.parse(JSON.stringify(base)) as Obj;
+  const more = moreFirewalls(base);
+  expect(unchanged(base, setMoreFirewalls(setMoreFirewalls(base, more.slice(1)), more))).toBe(true);
+  expect(unchanged(base, setMoreFirewalls(base, more.slice(1)))).toBe(false);
+  expect(unchanged(base, setFirewallVIP(setFirewallVIP(base, "10.0.0.99"), "10.0.0.254"))).toBe(true);
+  expect(unchanged(base, setFirewallVIP(base, "10.0.0.99"))).toBe(false);
+  const core = (b: Obj, list: string[]) => setSwitches(b, "core", list);
+  expect(unchanged(base, core(core(base, ["10.0.0.3"]), ["10.0.0.1", "10.0.0.2"]))).toBe(true);
+  expect(unchanged(base, core(core(base, []), ["10.0.0.2", "10.0.0.1"]))).toBe(false);
+  expect(unchanged(base, setServerRows(base, [...serverRows(base)].reverse()))).toBe(false);
+});
+
+test("a line taken out and put back is not kept away any more", () => {
+  const base: Obj = { infra: { isp: { lines: [{ name: "ISP-A", interface: "ethernet0/1" }] } } };
+  const out = hideFound(setLineRows(base, []), ["ethernet0/1"]);
+  expect(unchanged(base, setLineRows(out, lineRows(base)))).toBe(false);
+  expect(unchanged(base, showFound(setLineRows(out, lineRows(base)), ["ethernet0/1", ""], base))).toBe(true);
+  // One that was hidden before stays so.
+  const had = hideFound(base, ["ethernet0/7"]);
+  expect(showFound(had, ["ethernet0/7"], had)).toBe(had);
 });

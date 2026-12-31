@@ -112,10 +112,24 @@ export function setVLANs(body: Obj, rows: Obj[]): Obj {
   return setAt({ ...body, business_vlan: { ...module, mappings: module.mappings ?? [], enabled: rows.length > 0 || (mapped && module.enabled === true) } }, ["infra", "business_vlans"], rows) as Obj;
 }
 
-// The lists as these pages write them. A change that was taken back is none,
-// also where the page wrote an entry in another way than an imported
-// configuration had it.
-const written = (body: Obj): Obj => setVLANs(setLineRows(setServerRows(body, serverRows(body)), lineRows(body)), arr(getAt(body, ["infra", "business_vlans"])));
+// The configuration as these pages write it. A change that was taken back is
+// none, also where the page wrote an entry in another way than an imported
+// configuration had it, or put a device back at the end of its list. The order
+// counts among the switches of a role, the gateways of a kind and the lines.
+const by = (key: (x: Obj) => string, list: Obj[]) => list.map((x): [string, Obj] => [key(x), x]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, x]) => x);
+function written(body: Obj): Obj {
+  let out = setVLANs(setLineRows(setServerRows(body, serverRows(body)), lineRows(body)), arr(getAt(body, ["infra", "business_vlans"])));
+  const sorted = (path: Path, key?: (x: Obj) => string) => {
+    const v = getAt(out, path);
+    if (Array.isArray(v)) out = setAt(out, path, key ? by(key, arr(v)) : words(v).sort()) as Obj;
+  };
+  sorted(["collection", "allowed_cidrs"]);
+  sorted(["infra", "isp", "discovery_targets"]);
+  sorted(["collection", "targets"], (x) => (x.kind === "switch" ? `switch ${str(x.role)}` : `${str(x.kind)} ${str(x.address)}`));
+  sorted(["infra", "gateways"], (x) => str(x.kind));
+  sorted(["monitor", "targets"], (x) => str(x.job));
+  return out;
+}
 export const unchanged = (base: Obj, next: Obj): boolean => same(written(base), written(next));
 
 // The firewall has no switch either: with every box empty there is none. A

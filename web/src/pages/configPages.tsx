@@ -16,7 +16,7 @@ import { mergeTeamNames, parseTeamNames } from "@/live/teamNames";
 import { TimeProvider } from "@/proto/time";
 import { StagePreview as ScreenPreview } from "@/proto/views/Bigscreen";
 import { NEW_UNITS, cores, followCore, linesWithoutBandwidth, secretSet, setFirewall, setStage, setTunnelRows, setVLANs, stageOf, tunnelRows, withPlayers } from "./configModel";
-import { WAN_KEYWORDS, communityState, follow, foundLines, hideFound, isAddress, lineRows, linesBefore, listedSwitches, moreFirewalls, serverRows, setFirewallVIP, setLineRows, setLineSearch, setMoreFirewalls, setServerRows, setSwitches, span, splitAddresses, switchEntries, type SwitchRole } from "./devices";
+import { WAN_KEYWORDS, communityState, follow, foundLines, hideFound, isAddress, lineRows, linesBefore, listedSwitches, moreFirewalls, serverRows, setFirewallVIP, setLineRows, setLineSearch, setMoreFirewalls, setServerRows, setSwitches, showFound, span, splitAddresses, switchEntries, type SwitchRole } from "./devices";
 import { CATEGORIES, categoriesOn } from "./feishu";
 import { Bad, Box, Check, CheckAt, Field, Fold, ListAt, Pick, PickAt, Row, Rows, Sec, SecretBox, TextAt, Was, WasAt, button, useForm } from "./form";
 import { arr, getAt, isObj, same, setAt, str, words, type Obj } from "./json";
@@ -364,7 +364,8 @@ export function WanPage() {
     const kept = rows.filter((r) => !autos.includes(r) && !(untouched(r) && !lineRows(applied).some((x) => x.name === r.name)));
     const next = setLineRows(body, kept);
     const again = rows.length < shown.length ? foundLines(next, found, on).filter((a) => !rows.some((r) => r.interface === a.interface)) : [];
-    set(hideFound(next, again.map((a) => str(a.interface))));
+    const back = rows.length > shown.length ? rows.filter((r) => !shown.includes(r)).flatMap((r) => [str(r.interface), on.get(str(r.name).toLowerCase()) ?? ""]) : [];
+    set(showFound(hideFound(next, again.map((a) => str(a.interface))), back, applied));
   };
   const missing = lines.map((l) => str(l.interface)).filter((x) => x && !found.some((f) => f.name === x));
   const choices: [string, string][] = [["", t("config.lineIfAuto")], ...listed, ...[...new Set(missing)].map((x): [string, string] => [x, x])];

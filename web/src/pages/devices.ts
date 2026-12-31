@@ -500,6 +500,16 @@ export function hideFound(body: Obj, interfaces: string[]): Obj {
   return { ...body, infra: { ...infra, isp: { ...isp, hidden_interfaces: [...new Set([...strings(isp.hidden_interfaces), ...interfaces])] } } };
 }
 
+// A line that is put in again is no longer one to stay away; kept: the
+// interfaces that were hidden before.
+export function showFound(body: Obj, interfaces: string[], kept: Obj): Obj {
+  const hidden = (b: Obj) => strings(obj(obj(b.infra).isp).hidden_interfaces);
+  const left = hidden(body).filter((x) => !interfaces.includes(x) || hidden(kept).includes(x));
+  if (left.length === hidden(body).length) return body;
+  const infra = obj(body.infra);
+  return { ...body, infra: { ...infra, isp: { ...obj(infra.isp), hidden_interfaces: left.length || Array.isArray(obj(obj(kept.infra).isp).hidden_interfaces) ? left : undefined } } };
+}
+
 // setLineSearch switches the search for WAN lines on the firewall.
 export function setLineSearch(body: Obj, on: boolean): Obj {
   const infra = obj(body.infra);
