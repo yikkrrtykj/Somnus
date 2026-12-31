@@ -7,7 +7,7 @@ import type { Obj } from "../src/pages/json";
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const clone = (o: unknown) => JSON.parse(JSON.stringify(o)) as Any;
 
-// What a V1 import writes: every device in every list.
+// An older configuration: every device in every list.
 const imported: Obj = {
   collection: {
     allowed_cidrs: ["10.0.0.0/24", "10.0.9.1/32"],
@@ -226,7 +226,7 @@ test("other firewalls: each is pinged, polled and searched, beside the first", (
   expect(moreFirewalls(imported)).toEqual([]);
 });
 
-test("ISP lines of a V1 import: bandwidth without a line is a row, the default for the others stays", () => {
+test("ISP lines of an older configuration: bandwidth without a line is a row, the default for the others stays", () => {
   const v1 = clone(imported);
   v1.infra.isp.lines[0].wan_ip = "203.0.113.2";
   v1.infra.isp.capacity = [

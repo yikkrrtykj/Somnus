@@ -1,9 +1,9 @@
 package snmp
 
-// OIDs read by the collector. Every OID here is either read by V1 today
-// (COLLECTION-SOURCE-MATRIX.md names the V1 file) or a standard MIB object
-// (IETF ENTITY/LLDP/BRIDGE); vendor objects are limited to the Cisco
-// objects V1 already reads. Nothing here is guessed.
+// OIDs read by the collector. Every OID here is either listed in
+// COLLECTION-SOURCE-MATRIX.md or a standard MIB object (IETF
+// ENTITY/LLDP/BRIDGE); vendor objects are limited to the Cisco objects
+// proven on site. Nothing here is guessed.
 var (
 	// SNMPv2-MIB / IF-MIB scalars.
 	oidSysDescr    = mustOID("1.3.6.1.2.1.1.1.0")
@@ -27,7 +27,7 @@ var (
 	oidIfName        = mustOID("1.3.6.1.2.1.31.1.1.1.1")
 	oidIfAlias       = mustOID("1.3.6.1.2.1.31.1.1.1.18")
 
-	// LAG evidence (V1 if_stack module, lag_ownership.py).
+	// LAG evidence.
 	oidIfStackStatus        = mustOID("1.3.6.1.2.1.31.1.2.1.3")          // index higher.lower
 	oidDot3adAttachedAggID  = mustOID("1.2.840.10006.300.43.1.2.1.1.13") // index port ifIndex
 	oidDot3adAggAdminKey    = mustOID("1.2.840.10006.300.43.1.1.1.1.6")  // index aggregate ifIndex

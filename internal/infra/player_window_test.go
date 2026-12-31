@@ -12,7 +12,7 @@ func TestPlayerLossIsTheLastMinute(t *testing.T) {
 	two := 2 * time.Second
 	at := func(ago time.Duration) time.Time { return end.Add(-ago) }
 	see := func(s []Series) GatewayResult {
-		return ComputeGateways([]GatewayTarget{player}, s, nil, v1Quality, nil, end)[0]
+		return ComputeGateways([]GatewayTarget{player}, s, nil, testQuality, nil, end)[0]
 	}
 	lossIs := func(r GatewayResult, lo, hi float64) bool { return r.Loss != nil && *r.Loss >= lo && *r.Loss <= hi }
 

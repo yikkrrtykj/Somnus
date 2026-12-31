@@ -70,7 +70,7 @@ test("no ISP, no firewall configured: nothing invented", () => {
   expect(g.edges).toEqual([]);
 });
 
-test("HA pair (V1 parity): both units drawn side by side with an HA relation; the VIP device is the pair, never a third box", () => {
+test("HA pair: both units drawn side by side with an HA relation; the VIP device is the pair, never a third box", () => {
   const fwA: BizDevice = { ...dev("dev-fwa", "", "firewall"), ha_unit: "fw-a" };
   const vip: BizDevice = { ...dev("dev-vip", "", "firewall"), ha_vip: true };
   const devices = [fwA, vip, dev("core1", "core")];
@@ -116,7 +116,7 @@ test("HA pair with only configuration: two configured units and one HA relation;
   expect(h.edges.filter((e) => e.link === "physical").map((e) => e.id)).toEqual(["hb"]);
 });
 
-test("core stack: one node like V1, no member count, no invented member nodes", () => {
+test("core stack: one node, no member count, no invented member nodes", () => {
   const stack: BizDevice = { ...dev("core1", "core"), stack_members: 2 };
   const solo: BizDevice = { ...dev("acc1", "access"), stack_members: 1 };
   const g = businessGraph([stack, solo], [link("e1", "core1", "acc1")], cfg);
@@ -126,7 +126,7 @@ test("core stack: one node like V1, no member count, no invented member nodes", 
   expect(g.nodes.filter((n) => n.kind === "core").length).toBe(1);
 });
 
-test("V1 parity: cables between two devices are one line; a port-channel or several cables is bonded, each end lists its ports", () => {
+test("cables between two devices are one line; a port-channel or several cables is bonded, each end lists its ports", () => {
   const devices = [dev("core1", "core"), dev("acc1", "access"), dev("acc2", "access")];
   const lagA = { device_id: "core1", port_name: "Te1/1/2", lag_port_id: "po1" };
   const g = businessGraph(
@@ -159,7 +159,7 @@ test("V1 parity: cables between two devices are one line; a port-channel or seve
   expect(one?.bonded).toBe(false);
 });
 
-test("server under its switch (V1 parity): located by ARP + edge FDB, drawn one row below with the port; cloud server stays unlinked", () => {
+test("server under its switch: located by ARP + edge FDB, drawn one row below with the port; cloud server stays unlinked", () => {
   const devices = [dev("core1", "core"), dev("acc1", "access")];
   const servers = [
     { id: "s1", name: "GS-1", status: "up", at: { device: "acc1", port: "p24", name: "Gi1/0/24" } },

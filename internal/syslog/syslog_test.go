@@ -37,7 +37,7 @@ func TestParseFrame(t *testing.T) {
 	}
 }
 
-func TestParseEventV1Samples(t *testing.T) {
+func TestParseEventSamples(t *testing.T) {
 	cases := []struct {
 		line string
 		want Event
@@ -133,7 +133,7 @@ func TestErrDisableWaitsForCorrelationAndHigherPriorityWins(t *testing.T) {
 	}
 
 	// A loopback on port 8 followed by a native VLAN mismatch on the same
-	// port: the pending loopback is dropped (V1 priority 3 > 2).
+	// port: the pending loopback is dropped (priority 3 > 2).
 	tr = NewTracker()
 	observe(tr, lineLoop, c.now)
 	observe(tr, "%CDP-4-NATIVE_VLAN_MISMATCH: Native VLAN mismatch discovered on Gi1/0/8 (10), with SW-B Gi1/0/2 (20).", c.add(2*time.Second))
@@ -181,7 +181,7 @@ func TestStormOffByDefault(t *testing.T) {
 	c := &clock{time.Unix(1_800_000_000, 0)}
 	observe(tr, lineStorm, c.now)
 	if len(tr.Signals(ws, c.now, nil)) != 0 {
-		t.Fatal("storm control is off by default (V1)")
+		t.Fatal("storm control is off by default")
 	}
 	tr.Configure(ws, Config{Kinds: []string{KindStorm}})
 	observe(tr, lineStorm, c.now)

@@ -12,9 +12,9 @@ import (
 // rates, capacity and utilisation of any port, for the Inspector.
 //
 // The values are computed at the topology refresh from the stored counters
-// of the V1 switch ifmib job (snmp_exporter: target_ip + ifIndex). A GET
-// only reads the published result and never queries Prometheus or starts
-// an SNMP walk.
+// of the switch ifmib job (snmp_exporter: target_ip + ifIndex). A GET only
+// reads the published result and never queries Prometheus or starts an
+// SNMP walk.
 //
 // Attribution follows B2-R01 (binding.go): a sample belongs to the port
 // only inside a segment of its binding: the window in which the Workspace's
@@ -46,8 +46,7 @@ func init() {
 const (
 	// PortMetricsWindow is the counter window read per refresh.
 	PortMetricsWindow = 3 * time.Minute
-	// PortMaxAge is the staleness bound of a current value (V1 switch
-	// ifmib, as business VLAN).
+	// PortMaxAge is the staleness bound of a current value.
 	PortMaxAge = 95 * time.Second
 	// MaxPortSubjects bounds the ports of one refresh (per Workspace).
 	MaxPortSubjects = 2048

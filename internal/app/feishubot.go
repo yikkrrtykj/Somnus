@@ -21,11 +21,10 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
 )
 
-// Feishu bot (V1 feishu_bridge): each active Workspace with an enabled bot
-// reads its group every botPollInterval and answers "@bot <event>
-// <command>" with inspection cards. It runs only when notifications may
-// leave the process (notify.Service.Sending): otherwise no client is ever
-// created.
+// Feishu bot: each active Workspace with an enabled bot reads its group
+// every botPollInterval and answers "@bot <event> <command>" with
+// inspection cards. It runs only when notifications may leave the process
+// (notify.Service.Sending): otherwise no client is ever created.
 const (
 	botPollInterval = 5 * time.Second
 	botMaxBackoff   = 5 * time.Minute

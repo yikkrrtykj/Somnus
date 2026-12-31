@@ -12,10 +12,10 @@ import { fmtStampDateTime, localInput } from "../format";
 import { setParam, useHashRoute } from "../time";
 import { Panel } from "../ui";
 
-// V2.1 device logs (Refs #231): the switch logs V2 received itself, newest
-// first, replacing V1's Grafana/Loki log page. Searching the text and
-// filtering by device need identity-value rights (Admin / Operator); a
-// Viewer sees the logs with addresses tokenised and no such filters.
+// V2.1 device logs (Refs #231): the switch logs received here, newest
+// first. Searching the text and filtering by device need identity-value
+// rights (Admin / Operator); a Viewer sees the logs with addresses
+// tokenised and no such filters.
 
 const sel = "h-7 rounded border border-bg-3 bg-bg-2 px-1.5 text-xs text-slate-200";
 const btn = "shrink-0 whitespace-nowrap inline-flex h-7 items-center gap-1 rounded border border-bg-3 bg-bg-2 px-2 text-xs text-slate-200 hover:bg-bg-3 disabled:opacity-50";

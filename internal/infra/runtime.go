@@ -41,7 +41,7 @@ type WANReport struct {
 	Reason     string
 }
 
-// Manual returns the V1 ISP_NAMES / ISP_IPS metadata of the configuration.
+// Manual returns the line names and addresses written in the configuration.
 func (c ISPConfig) Manual() ManualMetadata {
 	var m ManualMetadata
 	for _, l := range c.Lines {
@@ -662,8 +662,8 @@ func (st *wsState) setInventory(inv Inventory) {
 
 // DiscoveredGateways are the gateways of the WAN lines found on the
 // firewall of ws that its configuration does not list: they are pinged like
-// the configured ones (V1 ISP_TARGETS_FILE). Before the first refresh the
-// stored inventory answers, so a restart does not stop them for a while.
+// the configured ones. Before the first refresh the stored inventory
+// answers, so a restart does not stop them for a while.
 func (r *Runtime) DiscoveredGateways(ctx context.Context, ws string) ([]GatewayTarget, error) {
 	cfg, lines, err := r.lastLines(ctx, ws)
 	if err != nil || !cfg.ISP.AutoDiscovery {

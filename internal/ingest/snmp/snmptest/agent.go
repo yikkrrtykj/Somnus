@@ -403,7 +403,7 @@ func value(tag, raw string) (Value, error) {
 }
 
 // ParseWalk reads net-snmp snmpwalk text output ("OID = TYPE: value"), the
-// form of the de-identified V1 Cisco fixtures. Supported types: STRING,
+// form of the de-identified Cisco fixtures. Supported types: STRING,
 // INTEGER (with or without enum label), Hex-STRING, OID, Timeticks,
 // Counter32, Counter64, Gauge32, IpAddress.
 func ParseWalk(text string) (map[string]Value, error) {

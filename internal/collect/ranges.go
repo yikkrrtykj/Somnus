@@ -10,13 +10,13 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
 )
 
-// Switch discovery by address range (V1 SWITCH_DISCOVERY_RANGE): the
-// operator writes the management range once and the switches in it are
-// found by SNMP. Nothing about the range is built in: an event that uses
-// another private network only changes these values.
+// Switch discovery by address range: the operator writes the management
+// range once and the switches in it are found by SNMP. Nothing about the
+// range is built in: an event that uses another private network only
+// changes these values.
 
-// MaxDiscoveryAddresses bounds one Workspace's ranges (V1
-// DEFAULT_MAX_HOSTS); it also bounds how long one sweep takes.
+// MaxDiscoveryAddresses bounds one Workspace's ranges; it also
+// bounds how long one sweep takes.
 const MaxDiscoveryAddresses = 1024
 
 // SwitchCapabilities are read from a found switch: what the configuration

@@ -12,8 +12,7 @@ import (
 
 // The contracts other documents and reviews refer to.
 var requiredDocs = []string{
-	"MASTER-ROADMAP.md", "V1-COMPATIBILITY-MATRIX.md", "V1-LEGACY-ACCEPTANCE.md",
-	"DATA-MODEL.md", "COLLECTION-CONTRACT.md", "PERFORMANCE-CONTRACT.md",
+	"MASTER-ROADMAP.md", "DATA-MODEL.md", "COLLECTION-CONTRACT.md", "PERFORMANCE-CONTRACT.md",
 	"SECURITY-CONTRACT.md", "FIXTURE-CONTRACT.md", "MIGRATION-ROLLBACK.md",
 	"RELEASE-GATES.md", "UI-DESIGN-SYSTEM.md", "FRONTEND-CONTRACT.md",
 	"adr/001-go-runtime.md", "adr/002-react-typescript.md", "adr/003-sqlite-wal.md",

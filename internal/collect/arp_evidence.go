@@ -60,8 +60,8 @@ type seatDevicePorts struct {
 	linksAt time.Time
 }
 
-// seatAliasRe is V1 TEAM_RE (generate-player-targets.py): "team X-Y" anywhere
-// in the alias, first match (re.search), case-insensitive.
+// seatAliasRe finds "team X-Y" anywhere in the alias, first match,
+// case-insensitive.
 var seatAliasRe = regexp.MustCompile(`(?i)team\s*0*(\d+)\s*[-_]\s*0*(\d+)`)
 
 // parseSeatAlias returns the team and seat an ifAlias names. V2 additionally

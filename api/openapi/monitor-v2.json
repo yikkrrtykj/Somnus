@@ -2703,7 +2703,7 @@
             "bearerSession": []
           }
         ],
-        "description": "Runs a server-defined template (B0: interface_traffic, interface_errors, device_scrape_up, interface_traffic_recorded; B1 V1-contract: icmp_core, icmp_dist, icmp_fw, icmp_fw_unit, icmp_srv, switch_uptime_raw, switch_port_traffic, firewall_interface_traffic) for a device or port of the Workspace. No PromQL is accepted; selectors come from the trusted address/ifIndex history. Cache entries and merged flights are per principal and authorisation version; the binding is re-read after Prometheus answers and a changed binding returns 409; a changed or ended session returns 403. 503 when the flight or waiter budget is exhausted. A query is refused (409) when another holder of the target lies inside the full source window of any point (B0-R09); every Prometheus request carries an explicit lookback_delta; a template's horizon_seconds is the largest source window of its expressions (B1-R01: raw selectors reach back the lookback). Requests beyond the entry budget are refused (503) before any database read (B0-R10).",
+        "description": "Runs a server-defined template (B0: interface_traffic, interface_errors, device_scrape_up, interface_traffic_recorded; B1: icmp_core, icmp_dist, icmp_fw, icmp_fw_unit, icmp_srv, switch_uptime_raw, switch_port_traffic, firewall_interface_traffic) for a device or port of the Workspace. No PromQL is accepted; selectors come from the trusted address/ifIndex history. Cache entries and merged flights are per principal and authorisation version; the binding is re-read after Prometheus answers and a changed binding returns 409; a changed or ended session returns 403. 503 when the flight or waiter budget is exhausted. A query is refused (409) when another holder of the target lies inside the full source window of any point (B0-R09); every Prometheus request carries an explicit lookback_delta; a template's horizon_seconds is the largest source window of its expressions (B1-R01: raw selectors reach back the lookback). Requests beyond the entry budget are refused (503) before any database read (B0-R10).",
         "parameters": [
           {
             "name": "ws",
@@ -2944,7 +2944,7 @@
             }
           }
         ],
-        "description": "B3-2 create a custom Ping target (V1 bounds: 300 targets, 100 enabled; IPv4 policy; DNS names IDNA-normalised). Rights are re-checked and the write audited in one transaction.",
+        "description": "B3-2 create a custom Ping target (at most 300 targets, 100 enabled; IPv4 policy; DNS names IDNA-normalised). Rights are re-checked and the write audited in one transaction.",
         "requestBody": {
           "required": true,
           "content": {
@@ -6910,7 +6910,7 @@
     "/api/v2/workspaces/{ws}/external-links": {
       "get": {
         "operationId": "getWorkspaceExternalLinks",
-        "description": "V2.0-E E5 read-only external link (UniFi controller) from the applied configuration: http(s) URL only, never credentials; null when not enabled. The Grafana link is retired.",
+        "description": "V2.0-E E5 read-only external link (UniFi controller) from the applied configuration: http(s) URL only, never credentials; null when not enabled.",
         "responses": {
           "200": {
             "description": "OK",
@@ -11642,7 +11642,7 @@
           "refreshing",
           "refresh_seconds"
         ],
-        "description": "Read-only pool view (V1 /dhcp). Cached per Workspace: a GET refreshes at most once per 30 s; data older than 3x refresh is stale; error carries a stable dhcp_* code, never device text."
+        "description": "Read-only pool view. Cached per Workspace: a GET refreshes at most once per 30 s; data older than 3x refresh is stale; error carries a stable dhcp_* code, never device text."
       },
       "DHCPLeases": {
         "type": "object",

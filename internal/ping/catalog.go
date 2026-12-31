@@ -1,13 +1,13 @@
-// Package ping is the V2.0-B3 Ping domain (B3-1, B3-2): the V1 /ping
-// business (infrastructure, AP, player and custom ICMP targets grouped
-// and ordered as V1 does), custom Ping targets with DNS resolution
-// generations, and their bounded target publication.
+// Package ping is the V2.0-B3 Ping domain (B3-1, B3-2): the fixed
+// targets (infrastructure, AP, player and custom ICMP targets grouped
+// and ordered), custom Ping targets with DNS resolution generations,
+// and their bounded target publication.
 //
 // ICMP semantics are not re-implemented here: every result is computed by
 // infra.ComputeGateways, the B2 gateway calculation (newest scrape decides
 // reachability; scrape failure is Unknown, not loss; loss needs 80 %
 // coverage; mean / standard deviation need 30 RTTs). This package only
-// chooses which series belong to which target (V1 jobs do not share one
+// chooses which series belong to which target (the jobs do not share one
 // address label) and how targets are grouped.
 package ping
 
@@ -19,7 +19,7 @@ import (
 )
 
 // Job categories. Only infra-counted categories may ever enter an
-// infrastructure denominator; AP and player targets never do (V1 铁律 1/2).
+// infrastructure denominator; AP and player targets never do.
 const (
 	CategoryLAN    = "lan"
 	CategoryISP    = "isp"
@@ -47,22 +47,21 @@ const (
 	GroupCustom = "custom"
 )
 
-// Job is the V1 contract of one Blackbox ICMP job
-// (bigscreen/ping/model.js jobs, prometheus-gen-config.sh relabeling).
+// Job is the contract of one ICMP probe job.
 type Job struct {
 	Name     string
 	Category string
 	Group    string
 	// AddrLabel carries the probed address: target_ip for every infra job
 	// and custom-ping (whose instance is the custom_id), instance for
-	// player-ping (V1 relabels __param_target into instance there).
+	// player-ping (__param_target is relabelled into instance there).
 	AddrLabel string
 }
 
 // WANJob pings the address of each Internet line on the firewall.
 const WANJob = "infra-wan-ping"
 
-// Jobs in V1 order (model.js jobOrder; custom-ping last, as the V1 wall).
+// Jobs in the order of the wall, custom-ping last.
 var Jobs = []Job{
 	{"infra-core-ping", CategoryLAN, GroupCore, "target_ip"},
 	{"infra-dist-ping", CategoryLAN, GroupDistribution, "target_ip"},
@@ -84,7 +83,7 @@ var jobIndex = func() map[string]int {
 	return m
 }()
 
-// JobByName returns the V1 job contract.
+// JobByName returns the contract of a job.
 func JobByName(name string) (Job, bool) {
 	i, ok := jobIndex[name]
 	if !ok {
@@ -93,9 +92,9 @@ func JobByName(name string) (Job, bool) {
 	return Jobs[i], true
 }
 
-// WallGroups is the V1 group order of the Ping wall (model.js wallGroups:
-// Core, FW, FW Unit, ISP, Stage, Dist, Server, AP, Custom); the player
-// domain is reported separately.
+// WallGroups is the group order of the Ping wall (Core, FW, FW Unit, ISP,
+// Stage, Dist, Server, AP, Custom); the player domain is reported
+// separately.
 var WallGroups = []string{GroupCore, GroupFirewallVIP, GroupFirewallUnit, GroupISP, GroupWAN, GroupStage, GroupDistribution, GroupServer, GroupAP, GroupCustom}
 
 // GroupRank is the wall order of a group (unknown groups last).
@@ -117,11 +116,11 @@ func InfraCounted(category string) bool {
 	return category == CategoryLAN || category == CategoryISP || category == CategoryServer
 }
 
-// DefaultStageTerms is V1's stageDeviceFilter default.
+// DefaultStageTerms name a stage switch when none are configured.
 var DefaultStageTerms = []string{"stage", "wutai", "舞台"}
 
 // IsStage reports whether a distribution switch name marks it as a stage
-// switch (V1: case-insensitive substring of any configured term).
+// switch (case-insensitive substring of any configured term).
 func IsStage(name string, terms []string) bool {
 	low := strings.ToLower(name)
 	for _, t := range terms {
@@ -185,8 +184,8 @@ func digitRun(s string) string {
 	return s[:i]
 }
 
-// SortTargets orders targets as V1 does: job order, then name (numeric
-// aware), then the stable key.
+// SortTargets orders targets: job order, then name (numeric aware),
+// then the stable key.
 func SortTargets(ts []Result) {
 	sort.SliceStable(ts, func(i, j int) bool {
 		a, b := ts[i], ts[j]

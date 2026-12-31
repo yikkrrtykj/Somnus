@@ -10,11 +10,11 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
 )
 
-// Config is one Workspace's evaluation settings (V1 SYSLOG_* defaults).
+// Config is one Workspace's evaluation settings.
 type Config struct {
 	// Kinds are the evaluated event kinds (nil: DefaultKinds).
 	Kinds []string
-	// GatewayMACs are the critical gateway MACs (V1 SYSLOG_GATEWAY_MACS).
+	// GatewayMACs are the critical gateway MACs.
 	GatewayMACs []string
 	// UplinkPorts are the gateway's normal uplink ports
 	// (SYSLOG_GATEWAY_UPLINK_PORTS).
@@ -385,9 +385,9 @@ func (t *Tracker) clearedLocked(ws, host string, ev Event, now time.Time) {
 	}
 }
 
-// flapLocked is V1 MacFlapTracker.observe: an ordinary MAC alerts after
-// the threshold within the window; a gateway MAC moving between its uplink
-// and another port alerts at once.
+// flapLocked tells whether a MAC flaps: an ordinary MAC alerts after the
+// threshold within the window; a gateway MAC moving between its uplink and
+// another port alerts at once.
 func (t *Tracker) flapLocked(ws, host string, ev Event, cfg Config, now time.Time) {
 	mac := NormalizeMAC(ev.MAC)
 	win := cfg.window()

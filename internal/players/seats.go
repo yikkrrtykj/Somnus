@@ -22,8 +22,8 @@ const (
 	StatusPositionConflict = "position_conflict"
 	StatusOffline          = "offline"
 	// StatusOfflineExpired: unreachable with no trusted successful probe
-	// within the red grace (V1: the seat turns grey; a dynamic target is
-	// no longer kept, a static one stays probed).
+	// within the red grace (then the seat turns grey; a dynamic target
+	// is no longer kept, a static one stays probed).
 	StatusOfflineExpired        = "offline_expired"
 	StatusLoss                  = "loss"
 	StatusLatency               = "latency"
@@ -48,7 +48,7 @@ const (
 	PositionDeclared  = "declared"  // static entry without MAC binding or seat port
 )
 
-// V1 players.js latency levels (seconds 0.04 / 0.08).
+// Latency levels (seconds 0.04 / 0.08).
 const (
 	LatencyWarnMs = 40
 	LatencyBadMs  = 80
@@ -78,7 +78,7 @@ type SeatEntry struct {
 	RTTMeanMs    *float64 `json:"rtt_mean_ms"`
 	Loss         *float64 `json:"loss"`
 	LatencyLevel string   `json:"latency_level"`
-	// Probed: the entry is a player-ping target (V1 dedupe kept it).
+	// Probed: the entry is a player-ping target (the dedupe kept it).
 	Probed bool `json:"probed"`
 	// lastOK is the last answer of an entry that is offline.
 	lastOK time.Time
@@ -171,9 +171,9 @@ type View struct {
 	Counts   map[string]int `json:"counts"`
 	Warnings []string       `json:"warnings,omitempty"`
 	// Discovery is how seats are found: "static" (configured entries) or
-	// "arp_fdb" (V1 parity, B3-R04: seat ports by ifAlias "team X-Y",
-	// addresses by SNMP ARP, MACs by FDB on the seat port), or
-	// "arp_fdb_wireless" (plus wireless seats by a known seat MAC in ARP).
+	// "arp_fdb" (B3-R04: seat ports by ifAlias "team X-Y", addresses by
+	// SNMP ARP, MACs by FDB on the seat port), or "arp_fdb_wireless" (plus
+	// wireless seats by a known seat MAC in ARP).
 	Discovery string `json:"discovery"`
 	FDBErrors int    `json:"fdb_errors"`
 	// downSwitches are the switches that are down, by address.
@@ -356,8 +356,7 @@ func BuildWithDiscovery(ctx context.Context, ws string, c Config, disc DiscoverR
 }
 
 // finish sets the seat status: an alert of any entry (duplicate, conflict)
-// wins; otherwise the best entry like V1 dedupePlayersBySeat (online first,
-// then lower latency).
+// wins; otherwise the best entry (online first, then lower latency).
 func (s *Seat) finish() {
 	if s.Entries == nil {
 		s.Entries = []SeatEntry{}
@@ -406,8 +405,8 @@ func better(a, b SeatEntry) bool {
 	return statusRank[a.Status] > statusRank[b.Status]
 }
 
-// health maps the Ping result of the entry's address (V2 ping semantics:
-// failures, loss and stale data are separate; latency levels are V1's).
+// health maps the Ping result of the entry's address (failures, loss and
+// stale data are separate).
 func (se *SeatEntry) health(r ping.Result, _ map[string]ping.Result) {
 	se.LatencyLevel = "unknown"
 	if r.Key == "" {
@@ -447,12 +446,12 @@ func (se *SeatEntry) health(r ping.Result, _ map[string]ping.Result) {
 	}
 }
 
-// grace applies the red grace to an unreachable entry (V1): red while its
-// last trusted successful probe is less than grace ago, grey
-// (offline_expired) from then on or when it never succeeded. Only a
-// trusted "down" measurement is affected; stale, unknown and failed
-// sources keep their own state. Without grace tracking (Build without a
-// runtime) the state is unchanged.
+// grace applies the red grace to an unreachable entry: red while its last
+// trusted successful probe is less than grace ago, grey (offline_expired)
+// from then on or when it never succeeded. Only a trusted "down"
+// measurement is affected; stale, unknown and failed sources keep their
+// own state. Without grace tracking (Build without a runtime) the state
+// is unchanged.
 func (se *SeatEntry) grace(lastOK map[string]time.Time, grace time.Duration, tracked bool, now time.Time) {
 	if !tracked || se.Status != StatusOffline {
 		return

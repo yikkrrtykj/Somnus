@@ -48,7 +48,7 @@ func TestCR05UnreadableWorkspaceFailsClosed(t *testing.T) {
 	ctx := context.Background()
 	f := newFx(t)
 	f.activeOther(t, "w2")
-	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorV1) }))
+	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorBody) }))
 	if !pf.OK {
 		t.Fatalf("baseline pre-flight: %+v", pf.Checks)
 	}
@@ -149,7 +149,7 @@ func TestCR05DynamicEvidenceAndCustomFence(t *testing.T) {
 	name, grp, kind, addr := "edge", "Remote", ping.KindIPv4, "198.51.100.7"
 	change := ping.CustomChange{Name: &name, Group: &grp, Kind: &kind, Address: &addr}
 
-	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorV1) }))
+	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorBody) }))
 	if _, err := cs.Create(ctx, f.g(), "ev", change, allow); err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestCR05RevisionNotifiesSnapshot(t *testing.T) {
 	var told []string
 	f.svc.OnRevision = func(ws string) { told = append(told, "apply:"+ws) }
 	f.exec.OnRevision = func(ws string) { told = append(told, "recovery:"+ws) }
-	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorV1) }))
+	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorBody) }))
 	req := wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: 1, RequestKey: "req-notify-01"}
 	if _, _, err := f.svc.Apply(ctx, f.g(), "ev", req); err != nil {
 		t.Fatal(err)

@@ -201,7 +201,7 @@ export async function applyConfig(sess: Session, edit: (c: Config) => void, ws =
   }
 }
 
-// Event scenarios: layout, V1 team order and the seats with a discovered
+// Event scenarios: layout, team order and the seats with a discovered
 // player (seat t-s is 10.99.t.s; scenario-prom gives each a state).
 export interface Stage {
   id: string;

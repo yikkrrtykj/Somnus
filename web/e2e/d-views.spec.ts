@@ -45,10 +45,10 @@ async function nodes(page: Page): Promise<{ id: string; name: string; kind: stri
   return live.data.domains.topology.body.nodes;
 }
 
-// V1 team order per layout (librenms+grafana/bigscreen/pages.js).
-const V1_LAYOUTS: Record<string, number[][]> = {
+// Team order per layout.
+const LAYOUTS: Record<string, number[][]> = {
   "match-5v5": [[1, 2]],
-  // tournament-6: V1 id and order; 3 players per team (Owner, 2026-12).
+  // tournament-6: 3 players per team (Owner, 2026-12).
   "tournament-6": [[1, 2, 3], [4, 5, 6]],
   "tournament-64-2layer": [[9, 10, 11, 12, 13, 14, 15, 16], [1, 2, 3, 4, 5, 6, 7, 8]],
   "tournament-64-233": [[11, 12, 13, 14, 15, 16], [5, 6, 7, 8, 9, 10], [1, 2, 3, 4]],
@@ -247,8 +247,8 @@ test("Infra on real data: configured lines without a traffic source are unknown 
     await expect(page.getByTestId(`wan-${id}-chart`)).toHaveAttribute("data-failed", "true");
     await expect(page.getByTestId(`wan-${id}-chart-failed`)).toContainText("防火墙未匹配此线路");
   }
-  // V1 overview: device Ping (measured) and uptime (no SNMP uptime source
-  // in this chain: shown as unknown, not invented).
+  // Overview: device Ping (measured) and uptime (no SNMP uptime source in
+  // this chain: shown as unknown, not invented).
   await expect(page.getByTestId(`device-${key("core-1")}-rtt`)).toContainText("ms");
   await expect(page.getByTestId(`device-${key("core-1")}`)).toHaveAttribute("data-state", "normal");
   await expect(page.getByTestId(`device-${key("stage-b")}`)).toHaveAttribute("data-state", "degraded");
@@ -358,7 +358,7 @@ test("lines and devices in the diagnostics: faults first in their list, a phone 
   await m.ctx.close();
 });
 
-test("Ping: V1 groups and 5/4/1 columns, compare at most 4, real states, lost vs measured", async ({ browser }) => {
+test("Ping: groups and 5/4/1 columns, compare at most 4, real states, lost vs measured", async ({ browser }) => {
   for (const [size, cols] of [["1080p", 5], ["mobile", 1]] as const) {
     const { ctx, page } = await open(browser, size, "en-US");
     await page.goto("/#/ping");
@@ -374,7 +374,7 @@ test("Ping: V1 groups and 5/4/1 columns, compare at most 4, real states, lost vs
       await expect(page.getByTestId(`ping-card-${key("log-server")}`)).toHaveAttribute("data-state", "critical");
       await expect(page.getByTestId(`ping-card-${key("stage-b")}`)).toHaveAttribute("data-state", "degraded");
       await expect(page.getByTestId(`ping-card-${key("core-1")}`)).toHaveAttribute("data-reading", "ok");
-      // Loss over the V1 60 s window, from samples at the job interval.
+      // Loss over the 60 s window, from samples at the job interval.
       await expect(page.getByTestId(`ping-card-${key("core-1")}`)).toContainText("0.0%");
       // log-server is not an inventory device: its samples count from its
       // authorization window (the Apply), so loss stays unknown until 80%
@@ -404,9 +404,9 @@ test("Ping: V1 groups and 5/4/1 columns, compare at most 4, real states, lost vs
       await expect(names.first()).toContainText(/core-1 Core \d+\.\d+\.\d+\.\d+/);
       const box = await page.getByTestId("ping-compare-rtt").boundingBox();
       for (const b of await names.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()))) expect(b.right <= (box?.x ?? 0) + (box?.width ?? 0) + 1 && b.bottom <= (box?.y ?? 0) + (box?.height ?? 0) + 1).toBe(true);
-      // A fifth target cannot join the comparison (V1 maxCompared = 4).
+      // A fifth target cannot join the comparison.
       await expect(page.getByTestId(`ping-card-${key("ISP-A")}`)).toBeDisabled();
-      // D-F01: the V1 CSV export of the compared targets over the range.
+      // D-F01: the CSV export of the compared targets over the range.
       const href = await page.getByTestId("ping-export-csv").getAttribute("href");
       expect(href).toContain("/ping/history.csv?target=");
       const csv = await page.request.get(href ?? "");
@@ -466,7 +466,7 @@ test("Ping: a device is added, changed and deleted on the page itself", async ({
   await ctx.close();
 });
 
-test("tournament screens on every V1 layout (applied, D-R01): team order, real seat states, trends, D-R02 counts, one screen at 1080p/1440p/4K", async ({ browser }) => {
+test("tournament screens on every layout (applied, D-R01): team order, real seat states, trends, D-R02 counts, one screen at 1080p/1440p/4K", async ({ browser }) => {
   test.setTimeout(1_200_000); // twenty windows, up to 4K
   const sess = await signInAdmin();
   const original = (await (await fetch(`${BASE}/api/v2/workspaces/demo`, { headers: { Cookie: sess.cookie } })).json()).data as { stage_layout: string; stage_groups: number[][] };
@@ -479,7 +479,7 @@ test("tournament screens on every V1 layout (applied, D-R01): team order, real s
 });
 
 async function tournamentLayouts(browser: Browser, sess: Awaited<ReturnType<typeof signInAdmin>>) {
-  for (const [id, rows] of Object.entries(V1_LAYOUTS)) {
+  for (const [id, rows] of Object.entries(LAYOUTS)) {
     await setStage(sess, id, rows);
     for (const lang of ["zh-CN", "en-US"] as const) {
       for (const size of ["1080p", "1440p", "4k"] as const) {
@@ -504,7 +504,7 @@ async function tournamentLayouts(browser: Browser, sess: Awaited<ReturnType<type
         await expect(page.getByTestId("seat-1-1")).toHaveAttribute("data-state", "normal", { timeout: 45_000 });
         await expect(page.getByTestId("seat-1-1")).toHaveAttribute("data-trend", "ok", { timeout: 45_000 });
         // RC.4: a seat never successfully probed is grey (offline_expired,
-        // V1 red grace), not red; red needs a recent trusted success.
+        // red grace), not red; red needs a recent trusted success.
         await expect(page.getByTestId("seat-2-1")).toHaveAttribute("data-state", "unknown");
         await expect(page.getByTestId("seat-2-1")).toHaveAttribute("data-status", "offline_expired");
         await expect(page.getByTestId("seat-2-2")).toHaveAttribute("data-status", "latency");
@@ -620,7 +620,7 @@ test("event view is read-only for referees: it shows the applied layout; the big
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
   const detail = await (await page.request.get("/api/v2/workspaces/demo")).json();
   const configured: string = detail.data.stage_layout;
-  expect(Object.keys(V1_LAYOUTS)).toContain(configured);
+  expect(Object.keys(LAYOUTS)).toContain(configured);
   await page.goto("/#/event");
   await expect(page.getByTestId("view-event")).toHaveAttribute("data-configured", configured);
   await expect(page.getByTestId("tournament-screen")).toHaveAttribute("data-layout", configured);
@@ -656,7 +656,7 @@ test("D-R03: a draft whose seat runtime layout differs from the event layout fai
   const current = (await (await request.get("/api/v2/workspaces/demo", { headers: { Cookie: sess.cookie } })).json()).data.stage_layout as string;
   const other = current === "tournament-6" ? "match-5v5" : "tournament-6";
   const { draftId, preflight, revision } = await draft(sess, (c) => {
-    c.bigscreen = { ...(c.bigscreen ?? {}), layout: other, stage_groups: V1_LAYOUTS[other] };
+    c.bigscreen = { ...(c.bigscreen ?? {}), layout: other, stage_groups: LAYOUTS[other] };
   });
   expect(preflight.ok).toBe(false);
   expect(JSON.stringify(preflight)).toContain("players_stage_mismatch");
@@ -707,7 +707,7 @@ test("event layout, positions and team names are set on the event page (all layo
   await expect.poll(() => rowOrder(page, 0)).toEqual([2, 1]);
 
   // A 64-team arrangement decided on site: rows keep their physical sizes;
-  // the order inside them follows, and reset restores the V1 order.
+  // the order inside them follows, and reset restores the default order.
   await setLayout("tournament-64-233", async () => {
     await expect(order(2)).toHaveAttribute("data-order", "1,2,3,4");
     await swap(1, 4);

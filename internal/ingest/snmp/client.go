@@ -1,7 +1,7 @@
-// Package snmp is the V2 SNMP collector (B1-3): bounded GET and GETBULK
-// walks over github.com/gosnmp/gosnmp, MIB parsers for the tables V1
-// already reads, and conversion of a collection run into an intake
-// observation. It never writes an SNMP stack of its own.
+// Package snmp is the SNMP collector (B1-3): bounded GET and GETBULK
+// walks over github.com/gosnmp/gosnmp, MIB parsers for the tables it
+// reads, and conversion of a collection run into an intake observation.
+// It never writes an SNMP stack of its own.
 //
 // Bounds (COLLECTION-CONTRACT "SNMP 采集"): every session has a request,
 // response-byte and per-walk row/step budget; a walk stops at the end of
@@ -24,9 +24,9 @@ import (
 	"github.com/gosnmp/gosnmp"
 )
 
-// Credentials authenticate a session. Only SNMP v2c is supported: V1 uses
-// v2c communities only, and SNMPv3 is UNVERIFIED (no field evidence), so
-// it is refused rather than half supported.
+// Credentials authenticate a session. Only SNMP v2c is supported: SNMPv3
+// is UNVERIFIED (no field evidence), so it is refused rather than half
+// supported.
 type Credentials struct {
 	Version   string
 	Community string
@@ -58,10 +58,10 @@ func (c Credentials) Validate() error {
 type Limits struct {
 	// RequestTimeout bounds one PDU attempt.
 	RequestTimeout time.Duration
-	// Retries per PDU. V1 uses 0; one repeat keeps a single lost UDP
-	// packet from failing a whole read.
+	// Retries per PDU. One repeat keeps a single lost UDP packet
+	// from failing a whole read.
 	Retries int
-	// MaxRepetitions of a GETBULK (V1 snmp.yml uses 25).
+	// MaxRepetitions of a GETBULK.
 	MaxRepetitions uint32
 	// MaxOIDsPerGet splits larger GETs.
 	MaxOIDsPerGet int
@@ -78,7 +78,7 @@ type Limits struct {
 // DefaultMaxFDBRows bounds one forwarding-table read (a core switch).
 const DefaultMaxFDBRows = 50000
 
-// DefaultLimits mirror V1 (timeout 2 s, 25 repetitions) with one retry. A
+// DefaultLimits are a timeout of 2 s, 25 repetitions and one retry. A
 // complete FDB read of DefaultMaxFDBRows fits them: each of its two column
 // walks is one walk of up to DefaultMaxFDBRows rows, and the step and
 // request budgets hold it even when an agent's tooBig halves the

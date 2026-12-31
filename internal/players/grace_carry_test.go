@@ -7,8 +7,8 @@ import (
 )
 
 // While discovery is incomplete a carried player's success record keeps
-// moving: when it drops after answering for minutes, its seat goes red
-// for the grace from its newest success, not grey at once (V1: red 300 s).
+// moving: when it drops after answering for minutes, its seat goes red for
+// the grace from its newest success, not grey at once (red for 300 s).
 func TestCarriedPlayerGraceRunsFromNewestSuccess(t *testing.T) {
 	g := newGraceRig(t, `{"enabled":true,"layout":"match-5v5","wired_cidrs":["10.10.0.0/16"],"arp_max_age_seconds":3600}`)
 	g.on(gIP1, gMAC1, 1)

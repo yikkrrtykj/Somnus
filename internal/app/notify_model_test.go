@@ -54,7 +54,7 @@ func (b box) table() map[string]snmptest.Value {
 	return t
 }
 
-// Every device that V1 told the model of has it on its card, whatever the
+// Every device whose model is known has it on its card, whatever the
 // source: chassis, top-level entity, system description, product number.
 // Without one the line stays empty, and the card is as fast as before.
 func TestNewDeviceCardsTellTheModel(t *testing.T) {

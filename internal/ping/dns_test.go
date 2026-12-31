@@ -223,7 +223,7 @@ func TestWireResolverClassifiesEveryOutcome(t *testing.T) {
 	}
 }
 
-func TestProbeHostnameV1Rules(t *testing.T) {
+func TestProbeHostnameRules(t *testing.T) {
 	ok := map[string]string{"Example.COM": "example.com", "a-b.example.org.": "a-b.example.org", "bücher.example": "xn--bcher-kva.example"}
 	for in, want := range ok {
 		if got, err := ProbeHostname(in); err != nil || got != want {

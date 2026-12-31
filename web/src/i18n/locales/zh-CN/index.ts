@@ -439,7 +439,7 @@ const zhCN = {
       section_not_managed: "此项不支持在页面修改",
       devices_over_limit: "设备超限：大屏和告警最多 {{max}} 台，超出 {{over}} 台仅采集、不显示",
       infra_invalid: "外网和设备配置无效",
-      ap_publication_gate_closed: "和 V1 一起跑时，Somnus 不 Ping AP",
+      ap_publication_gate_closed: "影子模式，不 Ping AP",
       remote_ob_unconfigured: "Remote OB 未配置",
       business_vlan_unconfigured: "业务 VLAN 未配置",
       mapping_incomplete: "填写不完整",
@@ -1004,7 +1004,7 @@ const zhCN = {
     continuity: { strong: "连续", weak_consistent: "弱连续", none: "无连续性证据", confirmed: "已确认", unverified: "未验证" },
     validity: { valid: "有效", partial: "部分有效", stale: "过期", invalid: "无效", unknown: "未知", no_samples: "无数据", source_error: "数据读取失败" },
     port: { up: "在线", down: "离线", unknown: "未知", testing: "测试中", dormant: "休眠", notPresent: "不存在", lowerLayerDown: "下层断开" },
-    source: { operator: "操作员", recovery: "自动恢复", template: "模板", fixture: "演示数据", "v1-import": "V1 导入", api: "API", ui: "界面" },
+    source: { operator: "操作员", recovery: "自动恢复", template: "模板", fixture: "演示数据", "v1-import": "导入", api: "API", ui: "界面" },
   },
   live: {
     unconfiguredHint: "未配置，应用配置后显示数据。",

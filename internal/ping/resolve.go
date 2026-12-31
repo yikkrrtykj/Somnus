@@ -12,8 +12,8 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
-// Refresh timing (V1 DNSState: success refresh max(30, min(300, ttl*0.8));
-// failure backoff 30, 60, 120, 300 s).
+// Refresh timing (success refresh max(30, min(300, ttl*0.8)); failure
+// backoff 30, 60, 120, 300 s).
 const (
 	minRefresh = 30 * time.Second
 	maxRefresh = 300 * time.Second
@@ -34,9 +34,9 @@ func refreshAfter(ttl uint32) time.Duration {
 }
 
 // Ticket is a resolution issued for one exact endpoint and state. The
-// commit is accepted only if neither changed meanwhile (V1 ticket digest
-// fence): an answer for an old address, an old endpoint revision or a state
-// another commit already replaced is discarded, never applied.
+// commit is accepted only if neither changed meanwhile: an answer for an
+// old address, an old endpoint revision or a state another commit already
+// replaced is discarded, never applied.
 type Ticket struct {
 	Workspace        string
 	TargetID         string
@@ -104,7 +104,7 @@ const (
 	CommitFenced  = "fenced"
 )
 
-// Decision is the pure state transition of one answer (V1 DNSState.apply).
+// Decision is the pure state transition of one answer.
 type Decision struct {
 	State DNSState
 	// NewGeneration: the probed address changes; the open window closes

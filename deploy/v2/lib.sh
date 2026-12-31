@@ -189,9 +189,6 @@ parse_common() {
     esac
   done
 
-  case "${PREFIX}${ETC_DIR}${DATA_DIR}" in
-    *librenms+grafana*) die "V2 paths must not be inside the V1 deployment" ;;
-  esac
   for d in "$PREFIX" "$ETC_DIR" "$DATA_DIR"; do
     case "$d" in
       /*) ;;
@@ -283,9 +280,7 @@ monitor_cmd() {
   run_monitor_bin "$bin" "" "$@"
 }
 
-# Standalone serves the venue LAN on V1's port, so the same address works
-# after the change-over (V1 and V2 never share a server in Standalone).
-# Shadow runs beside V1 and stays on loopback.
+# Standalone serves the venue LAN on 8088, shadow stays on loopback.
 default_listen() {
   if [ "$1" = "standalone" ]; then
     printf '0.0.0.0:8088\n'
@@ -357,8 +352,8 @@ local_addr() {
   esac
 }
 
-# require_free_port ADDR: V1 left running on 8088 would answer the readiness
-# check in V2's place, so an occupied port stops the operation early.
+# require_free_port ADDR: another program on the port would answer the
+# readiness check in our place, so an occupied port stops the operation early.
 require_free_port() {
   local addr host port
   if [ "$USE_SYSTEMD" = "0" ] || [ "$DRY_RUN" = "1" ]; then
@@ -1191,7 +1186,8 @@ db_schema_version() {
 
 # snapshot_etc VERSION copies the configuration a release runs with, so a
 # rollback to that release restores it (an older program may reject newer
-# config fields). SNMP credentials are not copied.
+# config fields). SNMP credentials are not copied. v2-scrape.env is no longer
+# installed; a server that has one keeps it for the older release.
 snapshot_etc() {
   local ver etc dst f
   ver="$1"

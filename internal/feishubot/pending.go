@@ -6,24 +6,22 @@ import (
 	"time"
 )
 
-// Pending deletion (V1 build_retire_confirm_card / build_response): a
-// distribution switch that has been alerting offline for 48 hours is put
-// to the group with "保留" and "确认删除" buttons. The buttons carry the
-// Workspace, the alert key and a random token; only a press with the
-// current token is acted on.
+// Pending deletion: a distribution switch that has been alerting offline
+// for 48 hours is put to the group with "保留" and "确认删除" buttons. The
+// buttons carry the Workspace, the alert key and a random token; only a
+// press with the current token is acted on.
 
-// Card button actions (the V1 values).
+// Card button actions.
 const (
 	ActionDelete = "retire_delete"
 	ActionKeep   = "retire_keep"
 )
 
 // PendingAfter is how long a switch must alert offline before it is put to
-// the group (V1 DEVICE_REENROLL_AFTER_SECONDS); a "保留" asks again after
-// the same time.
+// the group; a "保留" asks again after the same time.
 const PendingAfter = 48 * time.Hour
 
-// MaxPendingCards bounds the cards one "待删除设备" answer sends (V1 20).
+// MaxPendingCards bounds the cards one "待删除设备" answer sends.
 const MaxPendingCards = 20
 
 // PendingDevice is one switch waiting for a decision.
@@ -139,8 +137,7 @@ func pendingButton(text, style, action string, d PendingDevice) map[string]any {
 	}
 }
 
-// PendingCard is the confirmation card of one switch (V1
-// build_retire_confirm_card with buttons).
+// PendingCard is the confirmation card of one switch.
 func PendingCard(d PendingDevice, dryRun bool, lang, event string, now time.Time, loc *time.Location) map[string]any {
 	t := pendingTextsFor(lang)
 	if loc == nil {

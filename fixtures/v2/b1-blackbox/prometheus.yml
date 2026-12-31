@@ -1,5 +1,5 @@
-# The ICMP jobs as V1 wrote them (tag v2.2.5, prometheus-gen-config.sh), kept
-# for tools/v2/probe_isolated.sh, which points the exporter at loopback.
+# The ICMP jobs (generated at tag v2.2.5), kept for
+# tools/v2/probe_isolated.sh, which points the exporter at loopback.
 global:
   scrape_interval: 10s
   evaluation_interval: 10s

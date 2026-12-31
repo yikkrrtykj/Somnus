@@ -42,7 +42,7 @@ func section(all, cmd string) string {
 	return rest
 }
 
-func TestParseCiscoV1Fixture(t *testing.T) {
+func TestParseCiscoFixture(t *testing.T) {
 	pool := fixture(t, "c3850_dhcp_pool_sanitized.txt")
 	aux := fixture(t, "c3850_dhcp_aux_sanitized.txt")
 	pools := ParseCiscoPools(section(pool, "show ip dhcp pool"))
@@ -50,7 +50,7 @@ func TestParseCiscoV1Fixture(t *testing.T) {
 		t.Fatalf("pools: %d", len(pools))
 	}
 	p := pools[0]
-	// V1: usable = 254-154 = 100, available = 100-66 = 34, 66 %.
+	// usable = 254-154 = 100, available = 100-66 = 34, 66 %.
 	if p.Name != "PLAYER-A" || p.Range != "198.18.0.1 - 198.18.0.254" || p.Total != 254 || p.Leased != 66 || p.Excluded != 154 || p.Available != 34 || p.Utilization != 66 || p.Level != LevelGood {
 		t.Fatalf("pool: %+v", p)
 	}
@@ -69,7 +69,7 @@ func TestParseCiscoV1Fixture(t *testing.T) {
 	if len(pools[0].ExcludedAddresses) != 154 || len(pools[1].ExcludedAddresses) != 36 {
 		t.Fatalf("attach: %d %d", len(pools[0].ExcludedAddresses), len(pools[1].ExcludedAddresses))
 	}
-	// A conflict inside a pool marks it for attention (V1 filter).
+	// A conflict inside a pool marks it for attention.
 	if len(pools[1].Conflicts) != 1 || pools[1].Level != LevelWarn {
 		t.Fatalf("conflict: %+v", pools[1])
 	}

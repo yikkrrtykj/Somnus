@@ -141,12 +141,12 @@ func runtimeConfig() Config {
 	cfg.Tunnels = []Tunnel{{ID: "ob-1", TunnelFile: TunnelFile{Name: "OB", Target: "192.0.2.1", Interface: "tunnel1"}}}
 	cfg.Gateways = []Gateway{{ID: "icmp:core", Job: "infra-core-ping", Key: true, GatewayFile: GatewayFile{Name: "core", Kind: "core", Address: "192.0.2.50"}},
 		{ID: "icmp:vip", Job: "infra-fw-ping", Key: true, GatewayFile: GatewayFile{Name: "vip", Kind: "firewall_vip", Address: "192.0.2.1"}}}
-	cfg.ICMP = ICMPConfig{Quality: v1Quality}
+	cfg.ICMP = ICMPConfig{Quality: testQuality}
 	return cfg
 }
 
 // wanReport: one public address on a WAN-named interface with a default
-// route through it (V1 route_ifindex_wan_filter).
+// route through it.
 func wanReport(target string, at time.Time) WANReport {
 	return WANReport{Target: target, At: at, Complete: true, Confirmed: true, DeviceID: "dev:" + target,
 		Interfaces: []snmp.IfRow{{IfIndex: 1, Name: "wan1-telecom", Type: 6}},

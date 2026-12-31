@@ -21,11 +21,11 @@ type Series struct {
 	Samples []Sample
 }
 
-// Trend constants (V1 traffic_bc STEP / WINDOW; V1 WAN 1m rate window).
+// Trend constants.
 const (
 	TrendStep   = 30 * time.Second
 	TrendWindow = 15 * time.Minute
-	// maxBps is the plausibility bound of any interface rate (V1 1e13).
+	// maxBps is the plausibility bound of any interface rate.
 	maxBps = 1e13
 )
 
@@ -66,13 +66,13 @@ type Direction struct {
 type RateMode int
 
 const (
-	// ModeWindow: the oldest and newest samples inside (t-Window, t] (the
-	// V1 WAN definition rate(ifHC*[1m])*8, without Prometheus' reset
-	// repair or boundary extrapolation).
+	// ModeWindow: the oldest and newest samples inside (t-Window, t]
+	// (rate(ifHC*[1m])*8, without Prometheus' reset repair or boundary
+	// extrapolation).
 	ModeWindow RateMode = iota
 	// ModeStep: the newest sample in (t-Lookback, t] and the newest in
-	// (t-Step-Lookback, t-Step] (V1 traffic_bc: consecutive 30 s steps,
-	// lookback 35 s).
+	// (t-Step-Lookback, t-Step] (consecutive 30 s steps, lookback 35
+	// s).
 	ModeStep
 	// ModeRead: two reads in a row, so a burst shows as it was and not
 	// thinned out over a window. A trend point is the highest of the reads
@@ -90,13 +90,13 @@ type RateRules struct {
 	Step     time.Duration
 	Lookback time.Duration // ModeStep
 	// MaxElapsed bounds the time between the two samples of a point
-	// (ModeStep: min(max_age, 1.5 x step) in V1).
+	// (ModeStep: min(max_age, 1.5 x step)).
 	MaxElapsed time.Duration
 	// MaxGap is the largest distance between consecutive samples: a
 	// larger gap (missed scrapes) breaks the rate (counter.Gap).
 	MaxGap time.Duration
-	// MaxAge is the staleness bound of the current value (V1: 40 s Remote
-	// OB, 95 s business VLAN).
+	// MaxAge is the staleness bound of the current value (40 s Remote OB,
+	// 95 s business VLAN).
 	MaxAge time.Duration
 }
 
@@ -131,9 +131,8 @@ type Evidence struct {
 }
 
 // counterSamples converts raw samples: values beyond exact float64
-// integers, negative or fractional values are invalid (V1
-// MAX_EXACT_COUNTER) and break the series, as does an unattributable
-// sample.
+// integers, negative or fractional values are invalid and break the
+// series, as does an unattributable sample.
 func counterSamples(raw []Sample, ev Evidence) ([]counter.Sample, []bool, []bool) {
 	out := make([]counter.Sample, 0, len(raw))
 	ok := make([]bool, 0, len(raw))

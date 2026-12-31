@@ -100,7 +100,7 @@ func (f *fx) g() auth.TxGuard {
 	return f.auth.TrustedGuard(f.adm, auth.ActionConfigWrite).WithStates(workspace.StateActive, workspace.StateDisabled)
 }
 
-const monitorV1 = `{"targets":[{"job":"infra-core-ping","address":"192.0.2.1","name":"core"}],"custom":{}}`
+const monitorBody = `{"targets":[{"job":"infra-core-ping","address":"192.0.2.1","name":"core"}],"custom":{}}`
 
 func body(t testing.TB, mutate func(m map[string]any)) json.RawMessage {
 	t.Helper()
@@ -265,9 +265,9 @@ func TestPreflightIsSideEffectFreeAndBound(t *testing.T) {
 		t.Fatalf("remote ob unconfigured: %+v", pf2.Checks)
 	}
 	// The draft changed after the pre-flight: stale.
-	d3, pf3 := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorV1) }))
+	d3, pf3 := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorBody) }))
 	changed := body(t, func(m map[string]any) {
-		m["monitor"] = json.RawMessage(monitorV1)
+		m["monitor"] = json.RawMessage(monitorBody)
 		m["basics"] = map[string]any{"event_name": "renamed"}
 	})
 	if _, err := f.svc.SaveDraft(ctx, f.g(), "ev", wsconfig.SaveDraftRequest{ID: d3.ID, ExpectedVersion: 1, Body: changed}); err != nil {
@@ -287,7 +287,7 @@ func TestPreflightIsSideEffectFreeAndBound(t *testing.T) {
 func TestApplyConflictIdempotencyAndStateMachine(t *testing.T) {
 	ctx := context.Background()
 	f := newFx(t)
-	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorV1) }))
+	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorBody) }))
 	// A concurrent writer moves the revision: 409 with a redacted diff of
 	// what changed since the base; nothing is overwritten.
 	other, opf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["basics"] = map[string]any{"event_name": "other"} }))
@@ -310,7 +310,7 @@ func TestApplyConflictIdempotencyAndStateMachine(t *testing.T) {
 	}
 	// Rebase: a new draft on revision 2.
 	d, pf = f.draftAndPreflight(t, body(t, func(m map[string]any) {
-		m["monitor"] = json.RawMessage(monitorV1)
+		m["monitor"] = json.RawMessage(monitorBody)
 		m["basics"] = map[string]any{"event_name": "other"}
 	}))
 	req := wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: 2, RequestKey: "req-main-002"}
@@ -334,7 +334,7 @@ func TestApplyConflictIdempotencyAndStateMachine(t *testing.T) {
 	}
 	// Second operation while one is in flight: refused.
 	d5, pf5 := f.draftAndPreflight(t, body(t, func(m map[string]any) {
-		m["monitor"] = json.RawMessage(monitorV1)
+		m["monitor"] = json.RawMessage(monitorBody)
 		m["basics"] = map[string]any{"event_name": "third"}
 	}))
 	if _, _, err := f.svc.Apply(ctx, f.g(), "ev", wsconfig.ApplyRequest{DraftID: d5.ID, PreflightID: pf5.ID, ExpectedRevision: 3, RequestKey: "req-third-01"}); apperr.ReasonOf(err) != wsconfig.ReasonOperationInFlight {
@@ -371,7 +371,7 @@ func TestVerificationTimeoutPendingAndBoundedRecheck(t *testing.T) {
 	f.drv.verify = func(int) wsconfig.Verification {
 		return wsconfig.Verification{Loaded: wsconfig.StepDone, Published: wsconfig.StepDone, Sampled: wsconfig.StepPending}
 	}
-	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorV1) }))
+	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorBody) }))
 	op, _, err := f.svc.Apply(ctx, f.g(), "ev", wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: 1, RequestKey: "req-timeout-1"})
 	if err != nil {
 		t.Fatal(err)
@@ -418,7 +418,7 @@ func TestDefiniteFailureRecoversAffectedModulesAsNewRevision(t *testing.T) {
 		}
 		return nil
 	}
-	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorV1) }))
+	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorBody) }))
 	op, _, err := f.svc.Apply(ctx, f.g(), "ev", wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: 1, RequestKey: "req-fail-0001"})
 	if err != nil {
 		t.Fatal(err)
@@ -452,7 +452,7 @@ func TestDefiniteFailureRecoversAffectedModulesAsNewRevision(t *testing.T) {
 func TestRestartResumesByOperationIDAndLifecycleCancels(t *testing.T) {
 	ctx := context.Background()
 	f := newFx(t)
-	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorV1) }))
+	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorBody) }))
 	op, _, err := f.svc.Apply(ctx, f.g(), "ev", wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: 1, RequestKey: "req-crash-001"})
 	if err != nil {
 		t.Fatal(err)
@@ -472,7 +472,7 @@ func TestRestartResumesByOperationIDAndLifecycleCancels(t *testing.T) {
 		return wsconfig.Verification{Loaded: wsconfig.StepDone, Published: wsconfig.StepPending, Sampled: wsconfig.StepPending}
 	}
 	d2, pf2 := f.draftAndPreflight(t, body(t, func(m map[string]any) {
-		m["monitor"] = json.RawMessage(monitorV1)
+		m["monitor"] = json.RawMessage(monitorBody)
 		m["basics"] = map[string]any{"event_name": "x"}
 	}))
 	op2, _, err := f.svc.Apply(ctx, f.g(), "ev", wsconfig.ApplyRequest{DraftID: d2.ID, PreflightID: pf2.ID, ExpectedRevision: 2, RequestKey: "req-cancel-01"})
@@ -495,7 +495,7 @@ func TestRestartResumesByOperationIDAndLifecycleCancels(t *testing.T) {
 	}
 	// A disabled Workspace still accepts configuration: persisted, not run.
 	d3, pf3 := f.draftAndPreflight(t, body(t, func(m map[string]any) {
-		m["monitor"] = json.RawMessage(strings.Replace(monitorV1, "192.0.2.1", "192.0.2.2", 1))
+		m["monitor"] = json.RawMessage(strings.Replace(monitorBody, "192.0.2.1", "192.0.2.2", 1))
 		m["basics"] = map[string]any{"event_name": "y"}
 	}))
 	op3, _, err := f.svc.Apply(ctx, f.g(), "ev", wsconfig.ApplyRequest{DraftID: d3.ID, PreflightID: pf3.ID, ExpectedRevision: 3, RequestKey: "req-disabled-1"})
@@ -514,7 +514,7 @@ func TestRestartResumesByOperationIDAndLifecycleCancels(t *testing.T) {
 func TestDBWriteFailureLeavesActiveConfiguration(t *testing.T) {
 	ctx := context.Background()
 	f := newFx(t)
-	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorV1) }))
+	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorBody) }))
 	// The audit write fails inside the apply transaction (as a full disk
 	// would): nothing of the apply survives.
 	failing := failingAudit{f.g()}
@@ -535,7 +535,7 @@ func (failingAudit) Audit(context.Context, *sql.Tx, string, string, string, stri
 	return 0, errors.New("database or disk is full")
 }
 
-func TestSchema1UpgradeKeepsV1Switches(t *testing.T) {
+func TestSchema1UpgradeKeepsSwitches(t *testing.T) {
 	legacy := `{"event_name":"E","stage_layout":"tournament-64-233","stage_groups":[[1,2]],"remote_ob":{"enabled":true,"mappings":[{"name":"t1","target":"10.0.0.1","interface":"tunnel.1"}],"source":"v1-import"},"business_vlan":{"enabled":false,"mappings":[],"source":"v2-default"}}`
 	a, err := wsconfig.Decode(1, []byte(legacy))
 	if err != nil {
@@ -558,7 +558,7 @@ func TestMonitorManagedFollowsTheActiveRevision(t *testing.T) {
 	if managed, err := wsconfig.MonitorManaged(ctx, f.st.Reader(), "ev"); err != nil || managed {
 		t.Fatalf("new workspace: managed=%v err=%v", managed, err)
 	}
-	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorV1) }))
+	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorBody) }))
 	if _, _, err := f.svc.Apply(ctx, f.g(), "ev", wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: 1, RequestKey: "req-ux09-001"}); err != nil {
 		t.Fatal(err)
 	}
@@ -608,7 +608,7 @@ func TestDecodeStrictDropsRetiredGrafanaLink(t *testing.T) {
 func TestDraftSavedWithRetiredGrafanaLinkStillApplies(t *testing.T) {
 	ctx := context.Background()
 	f := newFx(t)
-	d, err := f.svc.SaveDraft(ctx, f.g(), "ev", wsconfig.SaveDraftRequest{Body: body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorV1) })})
+	d, err := f.svc.SaveDraft(ctx, f.g(), "ev", wsconfig.SaveDraftRequest{Body: body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorBody) })})
 	if err != nil {
 		t.Fatal(err)
 	}

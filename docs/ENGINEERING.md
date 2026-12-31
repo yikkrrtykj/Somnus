@@ -13,7 +13,7 @@
 | `probe/` | somnus-probe（Rust）：发 Ping、TCP 和网页检测，范围和数据格式见 [probe/README.md](../probe/README.md) |
 | `probe/snmp/` | somnus-snmp（Rust）：读交换机和防火墙的 SNMP：给 Prometheus 的指标，和 Somnus 自己要的设备内容，见 [probe/snmp/README.md](../probe/snmp/README.md) |
 | `deploy/v2/` | 安装、升级、退回脚本和 systemd、Prometheus、Exporter 配置 |
-| `fixtures/v2/` | 脱敏或合成样例；其中的 V1 对照结果由标签 `v2.2.5` 的 V1 代码生成，不再重新生成 |
+| `fixtures/v2/` | 脱敏或合成样例；`*-golden.json` 在标签 `v2.2.5` 生成，不再重新生成 |
 | `.github/workflows/` 与 `tools/ci/` | 分层自动验证与汇总门禁，具体触发规则见 [发布门禁](v2/RELEASE-GATES.md) |
 
 新增逻辑优先放入对应领域模块，入口只做编排。不要新增一套重复配置模型。

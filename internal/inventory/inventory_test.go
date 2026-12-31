@@ -512,7 +512,7 @@ func TestLinkRewireAndExpiryDoNotKeepGhostEdges(t *testing.T) {
 }
 
 // A neighbour without a known chassis MAC is found by its address, then by
-// its name, and only when that is one other device (V1 parity).
+// its name, and only when that is one other device.
 func TestLinkRemoteByAddressAndName(t *testing.T) {
 	repo, _ := setup(t)
 	add := func(address, mac, name, kind string, ports ...string) string {
@@ -651,11 +651,11 @@ func TestPersistedIdentitySurvivesReopen(t *testing.T) {
 	}
 }
 
-// Frozen V1 SNMP fixtures (fixtures/v2/cisco, sanitized-real): ifName
-// walks use Cisco short names while LLDP reports full names; both must
-// resolve to the same stable port. The small-business alias "Ethernet 1" is
-// deliberately NOT equated with gi1, matching V1's golden assertion.
-func TestFrozenV1SNMPFixturesResolveStablePorts(t *testing.T) {
+// Frozen SNMP fixtures (fixtures/v2/cisco, sanitized-real): ifName walks
+// use Cisco short names while LLDP reports full names; both must resolve to
+// the same stable port. The small-business alias "Ethernet 1" is
+// deliberately NOT equated with gi1.
+func TestFrozenSNMPFixturesResolveStablePorts(t *testing.T) {
 	repo, _ := setup(t)
 	line := regexp.MustCompile(`^\.1\.3\.6\.1\.2\.1\.31\.1\.1\.1\.1\.(\d+) = STRING: (.+)$`)
 	root := filepath.Join("..", "..", "fixtures", "v2", "cisco")

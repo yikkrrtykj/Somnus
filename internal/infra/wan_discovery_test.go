@@ -62,7 +62,7 @@ func walkRows(walks map[string]map[string]string, base string) [][2]string {
 	return out
 }
 
-// fromWalks converts V1 walk dictionaries into what the B1 collector
+// fromWalks converts walk dictionaries into what the B1 collector
 // reports (IfRow, WANEvidence).
 func fromWalks(t *testing.T, oids map[string]string, walks map[string]map[string]string) ([]snmp.IfRow, snmp.WANEvidence) {
 	t.Helper()
@@ -132,10 +132,9 @@ func keywordsOf(raw string) []string {
 	return out
 }
 
-// TestDiscoverWANMatchesV1Golden: every case's expected output is what V1
-// discover_from_walks returned for the same walks
-// (golden made at tag v2.2.5).
-func TestDiscoverWANMatchesV1Golden(t *testing.T) {
+// TestDiscoverWANMatchesGolden: the walks and the expected output of
+// every case are a golden made at tag v2.2.5.
+func TestDiscoverWANMatchesGolden(t *testing.T) {
 	g := loadISPGolden(t)
 	if len(g.Cases) < 18 {
 		t.Fatalf("golden has %d cases", len(g.Cases))
@@ -145,13 +144,13 @@ func TestDiscoverWANMatchesV1Golden(t *testing.T) {
 			ifs, ev := fromWalks(t, g.OIDs, c.Walks)
 			got := DiscoverWAN(ifs, ev, keywordsOf(c.Keywords), ManualMetadata{Names: c.Names, IPs: c.IPs}, c.MetricTarget)
 			if len(got) != len(c.Expected) {
-				t.Fatalf("%s: %d lines, V1 %d: %+v", c.Source, len(got), len(c.Expected), got)
+				t.Fatalf("%s: %d lines, want %d: %+v", c.Source, len(got), len(c.Expected), got)
 			}
 			for i, e := range c.Expected {
 				l := got[i]
 				if l.Name != e.Name || l.MetricName != e.MetricName || l.MetricTarget != e.MetricTarget || l.MetricIfIndex != e.MetricIfIndex ||
 					l.Gateway != e.Gateway || l.WANIP != e.WANIP || l.Source != e.Source || l.MetadataConflict != e.MetadataConflict {
-					t.Fatalf("%s line %d:\n got %+v\n V1  %+v", c.Source, i, l, e)
+					t.Fatalf("%s line %d:\n got %+v\nwant %+v", c.Source, i, l, e)
 				}
 				if l.Evidence == "" || l.GatewayEvidence == "" {
 					t.Fatalf("line without evidence: %+v", l)
@@ -223,7 +222,7 @@ func TestPublicAddressFollowsCPython(t *testing.T) {
 }
 
 // A port the operator wrote down, by name or by address, is a WAN port
-// whatever it is called; the others stay as V1 decides.
+// whatever it is called; the others stay as the keywords decide.
 func TestDiscoverWANByWrittenLine(t *testing.T) {
 	ifs := []snmp.IfRow{{IfIndex: 2, Name: "eth0", Descr: "eth0"}, {IfIndex: 3, Name: "eth1", Descr: "eth1"}, {IfIndex: 12, Name: "eth10", Descr: "eth10"}}
 	ev := snmp.WANEvidence{Addresses: []snmp.IPAddrRow{{Address: "192.168.100.2", IfIndex: 2, Mask: "255.255.255.0"}, {Address: "192.168.101.2", IfIndex: 3, Mask: "255.255.255.0"}, {Address: "10.0.0.1", IfIndex: 12, Mask: "255.255.255.0"}},

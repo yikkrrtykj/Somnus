@@ -20,7 +20,7 @@ const sampleJSON = `{"start":{},"intervals":[
  "end":{"sum_sent":{"seconds":2,"bytes":5000000,"bits_per_second":20000000,"retransmits":3},
         "sum_received":{"seconds":2,"bytes":4900000,"bits_per_second":19600000}}}`
 
-func TestParseV1Contract(t *testing.T) {
+func TestParseContract(t *testing.T) {
 	r, err := Parse([]byte("warning: banner\n" + sampleJSON + "\ntrailer"))
 	if err != nil {
 		t.Fatal(err)

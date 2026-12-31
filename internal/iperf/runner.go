@@ -171,7 +171,7 @@ func (r *Runner) vet(ctx context.Context, s Settings, host string) (netip.Addr, 
 		return netip.Addr{}, fail(ErrResolve, "")
 	}
 	// Every answer must be allowed: a name with one internal answer is
-	// refused (V1), and the first IPv4 (else first) vetted answer is used.
+	// refused, and the first IPv4 (else first) vetted answer is used.
 	var pick netip.Addr
 	for _, a := range addrs {
 		a = a.Unmap()
@@ -265,7 +265,7 @@ func (r *Runner) run(ctx context.Context, cancel context.CancelFunc, done chan s
 			t.Results = append(t.Results, res)
 			t.Percent = float64(int(float64(i+1)/float64(len(c.Reverse))*1000)) / 10
 		})
-		// The next direction tries the working port first (V1).
+		// The next direction tries the working port first.
 		preferred = append([]int{res.Port}, without(c.Ports, res.Port)...)
 	}
 	end := r.now()

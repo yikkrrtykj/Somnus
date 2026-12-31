@@ -13,7 +13,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/iperf"
 )
 
-// V2.0-D F01 operator diagnostics (V1 /dhcp and iPerf3).
+// V2.0-D F01 operator diagnostics (DHCP and iPerf3).
 //
 // Rights: the pool view is a metrics read; only a caller that also holds
 // diagnostics.run may have it refresh from the device (at most once per

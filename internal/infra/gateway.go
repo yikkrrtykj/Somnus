@@ -10,9 +10,8 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/fastping"
 )
 
-// Gateway ICMP (B1 icmp_* templates, V1 Blackbox jobs with module icmp,
-// address in target_ip), following the frozen V1 ping contract
-// (bigscreen/ping/model.js, #104) with stricter evidence rules:
+// Gateway ICMP (B1 icmp_* templates, probe jobs with module icmp,
+// address in target_ip), by these evidence rules:
 //
 // Reachability comes from the newest scrape only. It is fresh when its
 // age is at most max(10 s, 3 x the job interval). A newest scrape that
@@ -25,15 +24,14 @@ import (
 //
 // Quality is a separate fact over the loss window (60 s; 300 s for AP
 // targets) of valid probes (probe_success with up == 1 at the same
-// timestamp): loss needs coverage (the time valid probes cover, each at
-// most MaxProbeGap, over the window) of at least 0.8; the newest RTT must be a finite value > 0 at the newest probe;
-// mean and standard deviation need at least 30 such RTTs (N/A below).
-// Degraded when loss >= loss_pct or the newest RTT >= rtt_ms (the
-// configured thresholds, V1 BIGSCREEN_PING_QUALITY_LOSS_PCT / _RTT_MS);
-// Good only when both are known and below; otherwise Unknown. Thresholds
-// are never invented: without them quality is Unknown
-// (thresholds_unconfigured). Insufficient samples never prove health
-// (V1 treated an unknown loss as not degraded; labelled difference).
+// timestamp): loss needs coverage (the time valid probes cover, each at most
+// MaxProbeGap, over the window) of at least 0.8; the newest RTT must be a
+// finite value > 0 at the newest probe; mean and standard deviation need at
+// least 30 such RTTs (N/A below). Degraded when loss >= loss_pct or the
+// newest RTT >= rtt_ms (the configured thresholds); Good only when both are
+// known and below; otherwise Unknown. Thresholds are never invented: without
+// them quality is Unknown (thresholds_unconfigured). Insufficient samples
+// never prove health.
 //
 // ConsecutiveFailures counts the newest failed probes back to the first
 // success or hole (a gap larger than MaxProbeGap or a failed scrape):
@@ -64,9 +62,8 @@ type ICMPQuality struct {
 	Recent func(address string) (fastping.Loss, bool) `json:"-"`
 }
 
-// jobInterval is the probe interval of an ICMP job unless configured
-// (ISP 1 s, every other job 2 s, players and APs included; V1 probed those
-// every 5 s).
+// jobInterval is the probe interval of an ICMP job unless configured (ISP
+// 1 s, every other job 2 s, players and APs included).
 func jobInterval(job string, configured map[string]time.Duration) time.Duration {
 	if d, ok := configured[job]; ok && d > 0 {
 		return d
@@ -77,9 +74,8 @@ func jobInterval(job string, configured map[string]time.Duration) time.Duration 
 	return 2 * time.Second
 }
 
-// legacyInterval is the V1 default interval of a job
-// (prometheus-gen-config.sh): a stack not yet moved to the F02 defaults
-// still probes at this cadence.
+// legacyInterval is the interval a job had before the F02 defaults: a
+// stack not yet moved to the F02 defaults still probes at this cadence.
 func legacyInterval(job string) time.Duration {
 	if job == PlayerPingJob || job == APPingJob {
 		return 5 * time.Second
@@ -93,12 +89,12 @@ func probeGapCap(d time.Duration) time.Duration {
 	return d + d/2
 }
 
-// sampleCadences assigns the local expected scrape cadence per sample.
-// When a job supports a slower V1 cadence (players and APs: 5 s vs V2 default 2 s),
-// a sample range switches to legacy 5 s only when at least minLegacyCadenceRun
-// consecutive scrape intervals land inside [4.5s, 5.5s] (which strictly excludes
-// missed 2 s scrapes at 4 s, 6 s, ...). A single isolated gap never alters the
-// expected cadence.
+// sampleCadences assigns the local expected scrape cadence per sample. When a
+// job supports a slower legacy cadence (players and APs: 5 s, the default is
+// 2 s), a sample range switches to legacy 5 s only when at least
+// minLegacyCadenceRun consecutive scrape intervals land inside [4.5s, 5.5s]
+// (which strictly excludes missed 2 s scrapes at 4 s, 6 s, ...). A single
+// isolated gap never alters the expected cadence.
 func sampleCadences(job string, ups []Sample, configured map[string]time.Duration) []time.Duration {
 	base := jobInterval(job, configured)
 	cadence := make([]time.Duration, len(ups))
@@ -149,17 +145,17 @@ func sampleCadences(job string, ups []Sample, configured map[string]time.Duratio
 	return cadence
 }
 
-// PlayerPingJob is the V1 player ICMP job (instance is the address).
+// PlayerPingJob is the player ICMP job (instance is the address).
 const PlayerPingJob = "player-ping"
 
-// JobInterval is the V1 scrape interval of an ICMP job (exported for the
-// B3 ping domain, which must use the same rule).
+// JobInterval is the scrape interval of an ICMP job (exported for the B3
+// ping domain, which must use the same rule).
 func JobInterval(job string, configured map[string]time.Duration) time.Duration {
 	return jobInterval(job, configured)
 }
 
-// LossWindow is the loss window of an ICMP job: 300 s for AP targets (V1
-// ping/model.js), 60 s otherwise.
+// LossWindow is the loss window of an ICMP job: 300 s for AP targets, 60
+// s otherwise.
 func LossWindow(job string) time.Duration { return lossWindow(job) }
 
 func lossWindow(job string) time.Duration {
@@ -172,7 +168,7 @@ func lossWindow(job string) time.Duration {
 	return GatewayWindow
 }
 
-// FreshAge is the V1 freshness of the newest scrape of a job.
+// FreshAge is how old the newest scrape of a job may be.
 func FreshAge(interval time.Duration) time.Duration {
 	if d := 3 * interval; d > 10*time.Second {
 		return d
@@ -191,13 +187,13 @@ type GatewayTarget struct {
 	Job     string `json:"job"`
 	Key     bool   `json:"key"`
 	// Origin: configured or isp_inventory (the gateway of a discovered
-	// WAN line, V1 ISP_TARGETS_FILE).
+	// WAN line).
 	Origin string `json:"origin"`
 	// Scope: the target scope check of the address (B2-R01): ok, or
 	// target_scope_conflict / held_by_other_workspace.
 	Scope string `json:"scope,omitempty"`
-	// AddrLabel is the label carrying Address ("" = target_ip). V1 jobs do
-	// not share one address label: player-ping keeps the address in
+	// AddrLabel is the label carrying Address ("" = target_ip). The jobs
+	// do not share one address label: player-ping keeps the address in
 	// instance (B3-1).
 	AddrLabel string `json:"-"`
 	// Match are further labels a series must carry (custom-ping: the

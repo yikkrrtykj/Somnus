@@ -2,10 +2,9 @@
 
 | 门禁 | 本阶段验收证据 | 未满足处置 |
 | --- | --- | --- |
-| 固定 V1 | 远端 commit/tree、main CI、最新生产回执和缺口矩阵；#39 长期非阻塞 | 入口状态与 V1 阻断需先处置 |
 | 冻结合同 | 31 项主表（30 项锁定 + Owner 新增双语前端）、兼容审计、ADR、文档链接、无线依赖/退役和六视图规格 | 解决冲突后重新审阅 |
 | fixture | 绑定版本、分类与哈希；确定性离线回放成功；现场缺口明确来源和等级 | 报告失败或现场待补 |
-| 性能基线 | 可重复 V1 工具、日志与样本窗口；已有现场缺证为 PENDING | 缺生产基准不能声称现场达标 |
+| 性能基线 | 可重复的工具、日志与样本窗口；已有现场缺证为 PENDING | 缺生产基准不能声称现场达标 |
 | SQLite 候选 | WAL/单写池、竞争、FULL/NORMAL、checkpoint、备份、崩溃、磁盘不足、双架构静态与独立 race | 任何失败保留候选，未验场景单独列证据；当前仅验证进程退出恢复，物理掉电/撕裂写与 arm64 原生运行为 UNVERIFIED，于目标硬件补证 |
 | Phase 0 交付 | 只含合同、回放和隔离工具；精确 Draft PR、适用 CI、独立代码/安全审查和 Owner 决定 | 完整证据才可写 PASS；其余为 PARTIAL_PASS |
 
@@ -13,12 +12,12 @@
 
 Phase 0 现场证据缺失时默认保持 PENDING。真实赛事期间可提议延期至 V2.0 性能对照前，至少在生产验收和切换前补齐。须由 Owner 在关联 Issue 明确批准，记录缺失样本、延期原因、隔离措施、风险、最晚补齐阶段和负责人。唯有获准的范围可在 Phase 0 退出时标为批准延期；其值仍属 PENDING。
 
-经过单独授权的隔离开发使用脱敏回放和合成数据，不连接生产、不提升采集负载，也不把隔离结果用于证明现场对等。V1 API 和页面延迟、真实数据新鲜度、进程及宿主机资源记录缺失时，现场性能对照及生产切换保持阻塞。合并许可、隔离实施授权和生产切换各自批准。
+经过单独授权的隔离开发使用脱敏回放和合成数据，不连接生产、不提升采集负载，也不把隔离结果用于证明现场对等。API 和页面延迟、真实数据新鲜度、进程及宿主机资源记录缺失时，现场性能对照及生产切换保持阻塞。合并许可、隔离实施授权和生产切换各自批准。
 
 ## V2.0 及以后
 
 1. Phase 0 Owner 授权后，六视图 [Prototype Gate](FRONTEND-CONTRACT.md) 先做交互样板、固定夹具和多分辨率截图，由 Owner 签字后再批量实现页面。设备/存储适配、共享 FDB 和 AP 目标解耦按各自验收，保留任何无线采集、告警、历史数据和其他领域依赖。
-2. V2.0 上线前通过 V1 对等（仅批准退役项除外）、72h 影子比对、性能、旧数据导入与分级回滚、双架构和独立竞态任务、离线零外部请求、台前电视墙可读性及大屏服务端权限，以及**中英文双语验收**：
+2. V2.0 上线前通过 72h 影子运行、性能与分级回滚、双架构和独立竞态任务、离线零外部请求、台前电视墙可读性及大屏服务端权限，以及**中英文双语验收**：
    * Prototype Gate 提供中英文样板；
    * Playwright 覆盖双语切换、语言持久化、大屏独立语言、翻译 Key 完整性与多分辨率布局；
    * 1080p / 1440p / 4K 大屏及移动端双语验收；
@@ -53,11 +52,11 @@ V2.0-C / V2.0-D 已合并：C（[#178](https://github.com/yikkrrtykj/monitor-aut
 | 工作流 | 常驻汇总检查 | 触发范围与隔离原则 | 并发取消 |
 | --- | --- | --- | --- |
 | [v2.yml](../../.github/workflows/v2.yml)（V2） | `V2 CI Gate` | Go/API/部署/共享夹具、`web/` 及前端 package 配置，或 `v2.yml`/`tools/ci/**` 变更时运行全量 `V2 Go tests`、`V2 Go race detector`、独立 `V2 Go vulnerability scan`（`govulncheck`）、`V2 isolated Prometheus`（安装包所带版本，`components.env`）、`V2 somnus-probe`（`amd64/arm64`：somnus-probe 和 somnus-snmp 的 Rust 测试、lint、依赖审计，真实 somnus-probe 对接 Prometheus 和 Go，somnus-snmp 和 Go 读同样的模拟设备、逐条请求和逐项结果比对）、`V2 real SNMP agents`、`V2 static build`（`amd64/arm64` + smoke + ENOSPC）及 `V2 contracts, goldens and action pins`；仅 V2 文档变更只触发合同检查 | 仅同一 PR 新提交自动取消过时运行 |
-| [phase0.yml](../../.github/workflows/phase0.yml)（Phase 0） | `Phase 0 CI Gate` | 合同检查（`contracts`）与已完成 SQLite 原型（`sqlite` / `sqlite-static` / `dependency-audit`）；`sqlite*` 仅在其目录变更、工作流变更或手动全量验收时运行。冻结 V1 回放和历史 V1 基准随 V1 源码一起退役 | 仅同一 PR 新提交自动取消过时运行 |
+| [phase0.yml](../../.github/workflows/phase0.yml)（Phase 0） | `Phase 0 CI Gate` | 合同检查（`contracts`）与已完成 SQLite 原型（`sqlite` / `sqlite-static` / `dependency-audit`）；`sqlite*` 仅在其目录变更、工作流变更或手动全量验收时运行 | 仅同一 PR 新提交自动取消过时运行 |
 | [full-qualification.yml](../../.github/workflows/full-qualification.yml) | `Full Compatibility Qualification Gate` | 手动 `workflow_dispatch` 入口；强制 `force_all: true` 并行执行全部 V2 与 Phase 0 套件，供里程碑退出、最终发布验收或跨栈疑难排查使用；单独修改 `full-qualification.yml` 本身亦保守触发全量验证 | 不取消 |
 
 - **Branch Protection / Required Checks**：经核查，当前仓库未启用分支保护与 Rulesets；后续启用分支保护时，**只能将常驻汇总检查 `V2 CI Gate`、`Phase 0 CI Gate` 设为 Required Checks**（不得将条件跳过子 Job 设为 Required Checks，避免路径跳过造成永久 Pending）。汇总门禁显式区分 `passed`、`failed`、`cancelled` 与 `not applicable`（任何预期运行却被跳过或取消的子 Job 一律判 `failed`，strict fail-closed）。
-- **门禁不降级与新增目录 Fail-Closed 原则**：普通 V2 Go PR 仍完整执行全部 Go 单测、Race、govulncheck、真实 Prometheus、真实 somnus-probe、真实 SNMP、双架构静态构建（含 loopback smoke 与 ENOSPC）；V1 对照结果冻结在 `fixtures/v2/`，由 Go 测试继续核对。`workflow_dispatch(mode=auto)` 在无法取得可信 `origin/main...HEAD` 比较基线（如直接在 `main` 上运行或缺少远端主干引用）时一律执行 full fallback；未知新增顶层产品目录一律保守全量触发，C/D 新增前端目录与 package 配置时须同步接入对应 CI scope 与前端构建/浏览器检查，严禁默认全部跳过。
+- **门禁不降级与新增目录 Fail-Closed 原则**：普通 V2 Go PR 仍完整执行全部 Go 单测、Race、govulncheck、真实 Prometheus、真实 somnus-probe、真实 SNMP、双架构静态构建（含 loopback smoke 与 ENOSPC）；对照结果冻结在 `fixtures/v2/`，由 Go 测试继续核对。`workflow_dispatch(mode=auto)` 在无法取得可信 `origin/main...HEAD` 比较基线（如直接在 `main` 上运行或缺少远端主干引用）时一律执行 full fallback；未知新增顶层产品目录一律保守全量触发，C/D 新增前端目录与 package 配置时须同步接入对应 CI scope 与前端构建/浏览器检查，严禁默认全部跳过。
 
 ### V2.0-B 退出资格矩阵
 
@@ -71,7 +70,7 @@ V2.0-C / V2.0-D 已合并：C（[#178](https://github.com/yikkrrtykj/monitor-aut
 | B3-R01 实时 / 历史归属 | 单元测试；真实 Prometheus 2.53.1 / 3.5.0 的 `TestRealPrometheusPing` 与 `TestRealPrometheusB3R01`（跨 Workspace 同 IP、未验证设备、他方持有、自定义 A→B→A、DNS A→B→A 晚到旧代次、退役设备），违规数 0；B2 条目历史链接 | 已合并（B3-R3 PASS WITH DEFERRALS） |
 | B3-R02 DNS 与目标发布 | 配置代次与 Workspace 活动栅栏；文件生命周期含撤销失败与重试；发布状态分段 | 已合并（B3-R3 PASS WITH DEFERRALS） |
 | B3-R03 历史聚合 | 原始与聚合同一有效性定义；块边界只计一次；百分位样本不足为 N/A；singleflight | 已合并（B3-R3 PASS WITH DEFERRALS） |
-| B3-R04 动态选手发现 | ARP / FDB / ifAlias 有线与无线配对、座位绑定、发布；V1 golden（静态 8 例、布局、动态 ifAlias 与 ARP 关联，CI 由 V1 代码重新生成比对） | 已合并（B3-R3 PASS WITH DEFERRALS） |
+| B3-R04 动态选手发现 | ARP / FDB / ifAlias 有线与无线配对、座位绑定、发布；golden（静态 8 例、布局、动态 ifAlias 与 ARP 关联） | 已合并（B3-R3 PASS WITH DEFERRALS） |
 | B3-R05 SSE | 每次发送重校验；事件 ID 绑定纪元 / Workspace / 代次；`lastSent` 为实际发送序号；域消失事件；连接与事件大小预算 | 已合并（残留风险已接受） |
 | B3-R06 快照、拓扑、Inspector、System Health | 固定有效期不续期；环按条数与字节限界；记录器事务内栅栏；Inspector 全字段；System Health 指标矩阵 | 已合并（B3-R3 PASS WITH DEFERRALS） |
 | B3-R2-1 选手发布与座位绑定 | 提交栅栏、跨域占用校验、撤销重试（含空目标集）、稳定 DeviceID / PortID、同名端口替换不改绑、ifAlias 候选分离、ARP / FDB 时差与冲突证据、静态与自动 link-down；均先在 `2fcf989` 复现 | 已合并（B3-R3 PASS WITH DEFERRALS） |
@@ -105,12 +104,12 @@ E 只做发布工程，不新增产品功能、不改 V2 界面设计。开发�
 
 | 项 | 实现与隔离验证证据 | 状态 |
 | --- | --- | --- |
-| E1 安装与服务 | 支持 `--mode standalone` 与 `--mode shadow`：`install.sh` 依据 `components.env` 内置 Prometheus 3.17.0（含 `promtool`）、SNMP Exporter 0.26.0 和本仓库的 somnus-probe、somnus-snmp，生成配置（网页默认 `0.0.0.0:8088`，其余组件只监听回环）与 5 个加固 systemd 单元（`promtool` / exporter 静态校验 + `systemd-analyze verify`）；填好 UniFi 后 AP 自动 Ping（Shadow 模式不发布）；飞书外发由页面决定，默认不发；V1 默认 5 s 不变 | 隔离验证（`TestStandaloneInstallScrapeProfileAndSystemdVerify`、CI） |
+| E1 安装与服务 | 支持 `--mode standalone` 与 `--mode shadow`：`install.sh` 依据 `components.env` 内置 Prometheus 3.17.0（含 `promtool`）、SNMP Exporter 0.26.0 和本仓库的 somnus-probe、somnus-snmp，生成配置（网页默认 `0.0.0.0:8088`，其余组件只监听回环）与 5 个加固 systemd 单元（`promtool` / exporter 静态校验 + `systemd-analyze verify`）；填好 UniFi 后 AP 自动 Ping（Shadow 模式不发布）；飞书外发由页面决定，默认不发 | 隔离验证（`TestStandaloneInstallScrapeProfileAndSystemdVerify`、CI） |
 | E2 升级与回滚 | 排他 `.deploy.lock`（`flock`）；停服前严格只读 `monitor schema-check`、在线 `backup-create`/`backup-verify`、同文件系统隔离预恢复校验与真实 `effective_listen` `/readyz`；Schema 17→20 迁移实测；新版 Prometheus 用自己的数据目录，旧目录留给回滚（`TestHistoryIsKeptForTheReleaseBefore`）；原库移入 `pre-rollback-<时间>/` 保留；`uninstall.sh` 默认保留数据，purge 需外置已校验备份 + 主机名确认并先导出 `.keys` | 隔离验证（`TestDeployLifecycle`、`TestCrossVersionUpgradeRollbackPreStopAndLock`） |
 | E3 告警与飞书 | 迁移 0018；四类独立告警、页面开关、`notifications_enabled: false` 急停、恢复旧数据后先停发、有界并发 + 原子 lease 认领 + 恢复；发前生命周期代数与 Webhook SHA-256 指纹双栅栏；没有回执的卡片有界重发（应用带 `uuid` 去重，自定义机器人最多 2 次后记为 `uncertain`）；影子模式无外发 | 隔离验证（`internal/notify -race`、E2E `alerts.spec.ts`）；未向真实飞书群发送 |
 | E4 Workspace 归档 | 迁移 0019；单 Workspace 加密签名归档，Standalone 下隔离提取 Prometheus `/api/v1/admin/tsdb/snapshot` 打包 `tsdb.tar.gz.enc`（`completeness=complete`，`metrics_included=1`），并在恢复演练中拉起真实 Prometheus 校验；Shadow/缺 TSDB 记为 `partial` 保持 `DeleteEligibility` 阻断；无自动/物理删除 | 隔离验证（`internal/archive -race`、`TestRealPrometheusArchiveTSDB`）；2.2.6 起已删除（#389） |
-| E5 外链与兼容账本 | UniFi 只读外链（Grafana 外链已退役）；[V1 兼容矩阵终态账本与六条铁律](V1-COMPATIBILITY-MATRIX.md#v20-e-终态账本) | 隔离验证 |
-| E6 事故导入、隔离与稳定性 | 迁移 0020 不可变事故版本；影子模式硬禁令；加固版 `v2soak`（`-mode self-test\|standalone\|shadow`、`/proc/<pid>/stat` 重启检测、采样间隔/DB 读取错误计数、认证 `/live`+`/stream`+Prom+`-v1-parity-file` 探针，缺证直接返回非零 `incomplete_evidence`） | 72 h 现场运行未启动：**PENDING** |
+| E5 外链 | UniFi 只读外链（Grafana 外链已退役） | 隔离验证 |
+| E6 事故导入、隔离与稳定性 | 迁移 0020 不可变事故版本；影子模式硬禁令；加固版 `v2soak`（`-mode self-test\|standalone\|shadow`、`/proc/<pid>/stat` 重启检测、采样间隔/DB 读取错误计数、认证 `/live`+`/stream`+Prom 探针，缺证直接返回非零 `incomplete_evidence`） | 72 h 现场运行未启动：**PENDING** |
 | E7 发布包 | `tools/v2/build-release.sh`：amd64 / arm64 静态、内嵌前端、绑定三大上游组件、可复现 tar.gz 与 SHA256SUMS；[中英文安装运维手册](operations/INSTALL.zh-CN.md)；CI 两次构建比对、双模式离线安装验证与 30 天 RC 制品上传 | 隔离验证 |
 | 保留延期 | #104 现场证据；真实厂商能力；D1–D5；`ap_target_publication_v2=false`；72 h 稳定性验收；现场对等与 Owner/安全签署 | OPEN |
 

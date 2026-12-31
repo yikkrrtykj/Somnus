@@ -10,7 +10,7 @@ const (
 	UplinkHealthy  = "healthy"
 	UplinkDegraded = "degraded"
 	UplinkUnknown  = "unknown"
-	// UplinkDetailMax is how many switches one detail card lists (V1: 50).
+	// UplinkDetailMax is how many switches one detail card lists.
 	UplinkDetailMax = 50
 )
 
@@ -51,8 +51,8 @@ var uplinkEN = uplinkTexts{
 	pendEnd: "Their uplink redundancy cannot be confirmed yet and is not counted as a fault.",
 }
 
-// UplinkCards renders the uplink redundancy inspection (V1
-// build_uplink_audit_cards). ready is false when no topology view exists.
+// UplinkCards renders the uplink redundancy inspection. ready is false
+// when no topology view exists.
 func UplinkCards(rows []Uplink, ready bool, lang, event string) []map[string]any {
 	t := pick(lang, uplinkZH, uplinkEN)
 	if !ready {

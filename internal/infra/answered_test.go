@@ -18,7 +18,7 @@ func TestNeverAnsweredIsNotDown(t *testing.T) {
 	look := func(a *Answered, s []Series) GatewayResult {
 		x := isp
 		x.Silent = a.Silent("w", x.Job, x.Address)
-		return ComputeGateways([]GatewayTarget{x}, s, nil, v1Quality, nil, at)[0]
+		return ComputeGateways([]GatewayTarget{x}, s, nil, testQuality, nil, at)[0]
 	}
 
 	a := NewAnswered(path)

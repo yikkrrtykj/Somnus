@@ -314,8 +314,8 @@ function Team({ team, name, data, t: times, shape, narrow, wall, preview, ws, tr
   const ready = narrow || size.h > 0;
   const lossAtTeam = useMemo(() => times.map((_, i) => Math.max(0, ...data.map((d) => d.lossAt[i] ?? 0))), [times, data]);
   const missAtTeam = useMemo(() => times.map((_, i) => data.length > 0 && data.every((d) => d.missingAt[i] || d.trend !== "ok") && data.some((d) => d.missingAt[i])), [times, data]);
-  // RC.4 D3: online seats and their average RTT (V1 team header: online /
-  // seats and the mean of the online seats' latency).
+  // RC.4 D3: online seats and their average RTT (online / seats and the
+  // mean of the online seats' latency).
   const online = data.filter(isOnline);
   const avg = meanOf(online.map((d) => d.rtt));
   const title = name ? name : teamName(team);

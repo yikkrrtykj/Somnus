@@ -32,8 +32,8 @@ export const PROFILES: Record<string, "good" | "lossy" | "slow" | "down"> = {
   // The server of the event that ui-r2-config.spec.ts creates.
   "198.51.100.61": "good",
 };
-// Seconds between probes per job: the V1 Blackbox intervals the binary
-// assumes (infra.jobInterval), so loss coverage is real.
+// Seconds between probes per job: the intervals the binary assumes
+// (infra.jobInterval), so loss coverage is real.
 function interval(job: string): number {
   if (job === "infra-isp-ping") return 1;
   if (job === "player-ping" || job === "infra-ap-ping") return 5;

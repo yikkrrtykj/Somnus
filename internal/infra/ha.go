@@ -5,11 +5,11 @@ import (
 	"time"
 )
 
-// Hillstone HA (V1 network_ha.py): sysHAStatus of each configured
-// physical unit, job infra-fw-ha-snmp, address in target_ip, fresh for
-// 180 s (three 60 s scrapes). Roles come only from sysHAStatus, never
-// from ICMP; the VIP, unit reachability, HA collection quality,
-// redundancy and WAN attribution are separate facts.
+// Hillstone HA: sysHAStatus of each configured physical unit, job
+// infra-fw-ha-snmp, address in target_ip, fresh for 180 s (three 60 s
+// scrapes). Roles come only from sysHAStatus, never from ICMP; the
+// VIP, unit reachability, HA collection quality, redundancy and WAN
+// attribution are separate facts.
 const (
 	HAJob          = "infra-fw-ha-snmp"
 	HAFreshSeconds = 180
@@ -17,7 +17,7 @@ const (
 	HAMaster = 4
 )
 
-// haStates is the V1 enumeration; any other value is unknown.
+// haStates are the known states; any other value is unknown.
 var haStates = map[int]string{0: "none", 1: "init", 2: "hello", 3: "backup", 4: "master", 5: "vendor_unknown", 6: "aa_mode"}
 
 // HAQuery is the single bounded HA request, for a Hillstone and a WatchGuard

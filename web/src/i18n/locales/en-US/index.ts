@@ -439,7 +439,7 @@ const enUS: Messages = {
       section_not_managed: "Section not managed by the configuration",
       devices_over_limit: "Too many devices: the screens and alerts take {{max}}; {{over}} more are polled but not shown",
       infra_invalid: "Invalid infrastructure configuration",
-      ap_publication_gate_closed: "Somnus does not ping the APs while it runs beside V1",
+      ap_publication_gate_closed: "Shadow mode: the APs are not pinged",
       remote_ob_unconfigured: "Remote OB not configured",
       business_vlan_unconfigured: "Business VLAN not configured",
       mapping_incomplete: "Incomplete mapping",
@@ -1004,7 +1004,7 @@ const enUS: Messages = {
     continuity: { strong: "Continuous", weak_consistent: "Weakly continuous", none: "No continuity evidence", confirmed: "Confirmed", unverified: "Unverified" },
     validity: { valid: "Valid", partial: "Partially valid", stale: "Stale", invalid: "Invalid", unknown: "Unknown", no_samples: "No samples", source_error: "Source error" },
     port: { up: "Up", down: "Down", unknown: "Unknown", testing: "Testing", dormant: "Dormant", notPresent: "Not present", lowerLayerDown: "Lower layer down" },
-    source: { operator: "Operator", recovery: "Automatic recovery", template: "Template", fixture: "Demo data", "v1-import": "V1 import", api: "API", ui: "UI" },
+    source: { operator: "Operator", recovery: "Automatic recovery", template: "Template", fixture: "Demo data", "v1-import": "Import", api: "API", ui: "UI" },
   },
   live: {
     unconfiguredHint: "Nothing is configured yet. Data appears here once a configuration is applied.",

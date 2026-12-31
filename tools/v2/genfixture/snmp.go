@@ -264,6 +264,6 @@ func hillstone() []byte {
 	r.int(hillMIB+".3.0", 3)
 	r.gauge(hillMIB+".4.0", 16000000)
 	r.gauge(hillMIB+".5.0", 4000000)
-	r.int(hillMIB+".8.0", 4) // sysHAStatus master (V1 hillstone_ha)
+	r.int(hillMIB+".8.0", 4) // sysHAStatus master
 	return r.render()
 }

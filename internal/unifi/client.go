@@ -1,6 +1,6 @@
 // Package unifi reads the access points from a UniFi controller, logged in
-// as the account of the configuration page (V1 did this with UnPoller and
-// its Feishu bridge). It reads sites and devices and never changes anything.
+// as the account of the configuration page. It reads sites and devices and
+// never changes anything.
 package unifi
 
 import (
@@ -155,7 +155,7 @@ func New(s Settings) *Client {
 			Proxy: nil, TLSHandshakeTimeout: 8 * time.Second, MaxIdleConns: 2, IdleConnTimeout: time.Minute,
 			DialContext: (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
 			// Controllers ship with a self-signed certificate; checking it
-			// is a choice on the page, as in V1.
+			// is a choice on the page.
 			TLSClientConfig: &tls.Config{InsecureSkipVerify: !s.VerifyTLS, MinVersion: tls.VersionTLS12},
 		}}}
 }
@@ -189,7 +189,7 @@ func (c *Client) Read(ctx context.Context) ([]AP, []string, error) {
 // false when the controller did not list them.
 func (c *Client) Stations() (list []Station, ok bool) { return c.stations, c.stations != nil }
 
-// login tries both kinds of controller, as V1 did.
+// login tries both kinds of controller.
 func (c *Client) login(ctx context.Context) error {
 	c.api = ""
 	var first error

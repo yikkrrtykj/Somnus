@@ -101,7 +101,7 @@ func utc(hour int) int {
 //   - gauge lookback (B0-R01): up{instance="192.0.2.88"} is 0 for the earlier
 //     holder until 09:59 and 1 for the later holder only from 10:03, so an
 //     instant selector at 10:00-10:02 would return the earlier holder's value;
-//   - B1-R01 mixed template (V1 infra-switch-ifmib, address in target_ip):
+//   - B1-R01 mixed template (infra-switch-ifmib, address in target_ip):
 //     192.0.2.84 ifIndex 7 is the earlier holder's until 09:59 (counter near
 //     9e9), the later holder's from 10:03 (no sample 10:00-10:02), which
 //     reboots at 11:00 (counter and sysUpTime restart) and misses polls
@@ -137,7 +137,7 @@ func promHistory() []byte {
 	}
 	m.add("up", labels{"instance": "192.0.2.88", "job": "snmp"}, append(each(start, reuse, step, always(0)), each(reuse+180, end, step, always(1))...))
 
-	// B1-R01: V1 job names and label positions (prometheus-gen-config.sh).
+	// B1-R01: job names and label positions.
 	missed := func(t int) bool { return t >= eleven+20*60 && t < eleven+30*60 }
 	second := reuse + 180
 	rebooting := func(rate int) []sample {
@@ -176,10 +176,10 @@ func promHistory() []byte {
 // promInfra is the data of the B2 isolated Prometheus test
 // (tools/v2/infra_prometheus_isolated.sh).
 //
-// Job and label positions follow the V1 jobs (prometheus-gen-config.sh):
-// firewall-snmp (address in instance), infra-switch-ifmib / infra-fw-ha-snmp /
-// Blackbox ICMP jobs (address in target_ip). Window: 10:00:00Z .. 11:00:00Z
-// (the test evaluates at 11:00:00Z).
+// Job and label positions: firewall-snmp (address in instance),
+// infra-switch-ifmib / infra-fw-ha-snmp / Blackbox ICMP jobs (address in
+// target_ip). Window: 10:00:00Z .. 11:00:00Z (the test evaluates at
+// 11:00:00Z).
 //
 // Workspace A (192.0.2.0/24):
 //

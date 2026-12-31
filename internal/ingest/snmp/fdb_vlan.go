@@ -9,9 +9,9 @@ import (
 )
 
 // A Cisco IOS switch keeps one BRIDGE-MIB per VLAN. The community alone
-// shows VLAN 1; another VLAN is read with the community "name@VLAN" (V1
-// generate-player-targets.py does the same). Without it a stage switch,
-// whose seats are not in VLAN 1, answers with an empty table.
+// shows VLAN 1; another VLAN is read with the community "name@VLAN".
+// Without it a stage switch, whose seats are not in VLAN 1, answers
+// with an empty table.
 
 // oidVMVlan is CISCO-VLAN-MEMBERSHIP-MIB vmVlan: the VLAN of an access
 // port, by ifIndex.

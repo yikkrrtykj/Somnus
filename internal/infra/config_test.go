@@ -58,8 +58,7 @@ func TestConfigICMPAndWirelessValidation(t *testing.T) {
 	}
 }
 
-// An event has more than eight business VLANs (V1's limit, still that of
-// the tunnels).
+// An event has more than eight business VLANs.
 func TestConfigVLANLimit(t *testing.T) {
 	list := func(n int) string {
 		var rows []string

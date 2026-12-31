@@ -7,16 +7,16 @@ import (
 	"time"
 )
 
-// WANJob is the V1 job of firewall interface counters; its address label
-// is instance (prometheus-gen-config.sh: no target_ip relabel).
+// WANJob is the job of firewall interface counters; its address label is
+// instance (no target_ip relabel).
 const (
 	WANJob          = "firewall-snmp"
 	WANTargetLabel  = "instance"
 	WANIfIndexLabel = "ifIndex"
 )
 
-// wanRules: ifHC* x 8 by target + ifIndex, between two reads in a row. V1's
-// rate(...[1m]) showed a burst of 15 s at a quarter of what it was; that mean
+// wanRules: ifHC* x 8 by target + ifIndex, between two reads in a row. A
+// rate(...[1m]) shows a burst of 15 s at a quarter of what it was; that mean
 // is left to the alerts (Direction.MeanBPS). A counter decrease, a
 // discontinuity or an invalid value yields no rate instead of Prometheus'
 // reset repair; the current value is stale after 60 s or three scrapes.
@@ -34,8 +34,8 @@ func wanStep(interval time.Duration) time.Duration {
 	return min(max(interval, 5*time.Second), TrendStep)
 }
 
-// WANUptimeJob is the V1 job of the firewall's sysUpTime (system_uptime
-// module, address in target_ip, SNMP_UPTIME_SCRAPE_INTERVAL default 600 s).
+// WANUptimeJob is the job of the firewall's sysUpTime (system_uptime
+// module, address in target_ip, every 600 s unless configured).
 const (
 	WANUptimeJob    = "infra-fw-snmp"
 	wanUptimeWindow = TrendWindow + time.Minute + 20*time.Minute
@@ -227,7 +227,7 @@ func wanDirections(wl *WANLine, b Binding, curSeg Seg, idx, uptime map[string][]
 // discontinuity value (required at every sample when the series exists or
 // forceDisc is set), the boot instant from the sysUpTime samples
 // attributed to the binding (bindingBoots), and the scrape up at the same
-// timestamp (V1 requires up at the sample time). Active is up == 1 when
+// timestamp (up is required at the sample time). Active is up == 1 when
 // the up series exists; a caller with another test replaces it.
 func counterEvidence(b Binding, curSeg Seg, disc, up []Sample, bootAt []time.Time, end time.Time, forceDisc bool) Evidence {
 	requireDisc := forceDisc || len(disc) > 0

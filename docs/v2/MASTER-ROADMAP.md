@@ -22,7 +22,6 @@
 AGENTS.md                                # AI 行为规范、开发红线与禁止事项（立即冻结）
 docs/v2/
 ├── MASTER-ROADMAP.md                    # 本文档：总体目标、架构边界与版本合同（立即冻结）
-├── V1-COMPATIBILITY-MATRIX.md           # V1 14 项功能迁移矩阵与 6 条业务铁律（立即冻结）
 ├── DATA-MODEL.md                        # 设备身份生命周期、SQLite Schema 与归档格式（立即冻结）
 ├── adr/                                 # 已锁定的架构决策记录（随 Phase 0 归档）
 │   ├── 001-go-runtime.md
@@ -69,7 +68,6 @@ docs/v2/
 | **Blackbox Exporter** | 保留并扩展 | 负责 ICMP / TCP / HTTP / DNS 标准主动合成探测；Go Core 消费其指标并关联至业务路径。 |
 | **Unpoller** | 保留 | 负责 UniFi 控制器与无线 AP 标准指标采集。 |
 | **Grafana / Loki** | 退役 | V2 页面全部自绘，不再保留 Grafana 外链；设备日志由 V2 直接接收、存储并在自有页面展示，不经 Loki。 |
-| **LibreNMS** | 逐步解除强依赖 | 退化为可选辅助资产源，不得阻塞主监控链路与高频指标刷新。 |
 | **Go SNMP Collector** | 轻量专项模块 | **仅负责**精准单点 GET、自动设备发现、厂商特殊 MIB、FDB 转发库与拓扑邻居采集，不替代 SNMP Exporter。 |
 | **Go Monitor Core** | 核心自研运行时 | 统一调度、查询聚合、内存快照、SSE 推送、业务影响分析、异常关联、告警管理与自监控。 |
 
@@ -220,30 +218,7 @@ API 响应快不等于数据实时。系统必须在自监控面板（P0）中**
 
 ---
 
-## 五、V1 完整功能迁移矩阵与核心业务铁律
-
-完整逐项验收表见独立附件 `docs/v2/V1-COMPATIBILITY-MATRIX.md`。为防止 V2.0 范围失控，14 项现有 V1 功能按**处置策略**分层迁入，每项均须在 Phase 0 补齐现有实现路径、关联历史 Issue 与黄金测试用例：
-
-### 5.1 V1 功能迁移总览（14 项）
-
-| 序号 | V1 现有功能 | 处置策略 | V2 目标归属模块 | 关键验收要点 |
-| --- | --- | --- | --- | --- |
-| 01 | `/infra` 网络总览（ISP/HA/WAN/Tunnel/VLAN） | **V2.0 原生迁移** | `snapshot` + `web/infra` | 快照 P95 ≤ 100 ms，保留 ISP/HA 流量去重逻辑 |
-| 02 | `/ping` 紧凑监控墙、自定义目标与历史对比 | **V2.0 原生迁移** | `ingest/prom` + `web/ping` | 对接 Blackbox Exporter，零刷新闪烁，全局时间联动 |
-| 03 | `/latency` 选手机位及赛事延迟监控 | **V2.0 原生迁移** | `workspace` + `web/latency` | 严格隔离选手数据与基础设施健康度 |
-| 04 | 赛事监控大屏（赛制/队伍/机位/实时态） | **V2.0 原生迁移** | `auth` + `web/bigscreen` | 独立受限只读模式，72h 连续运行无内存漂移 |
-| 05 | 无线采集、ICMP 与告警 | **V2.0 原生迁移；独立无线页和 AP 拓扑/定位退役** | ingest/prom、独立 AP 目标、notify | 保留 Unpoller/Grafana、控制器状态和 ICMP、自动纳管、告警与无线选手扫描 |
-| 06 | 飞书告警（通知/恢复/去重/设备上下线） | **V2.0 原生迁移** | `notify` + `incident` | V2.0 达 V1 对等；V2.1 增强聚合、静默与双向 Ack |
-| 07 | `/control` 配置管理、应用配置与就绪检查 | **V2.0 原生迁移** | `workspace` + `config` + `health` | 统一 Schema 校验与审计日志，支持回滚 |
-| 08 | 部署生命周期（安装/升级/诊断/回滚） | **V2.0 原生迁移** | `deploy/` + `health` | 离线包、分级数据回滚、`amd64/arm64` 构建 |
-| 09 | 安全规则（历史 Issue 建立的全部约束） | **V2.0 原生迁移** | `auth` + 全模块 | 逐条对照历史 Issue 编写自动化安全回归测试 |
-| 10 | 骨干拓扑与 Inspector | **V2.0 保底 → V2.1 三层拓扑增强** | topology、ingest/snmp | 稳定布局、端口下钻、边变更；AP 拓扑节点和定位模型退役 |
-| 11 | 自动设备发现、准入纳管与生命周期 | **V2.0 对等保底 → V2.1 深度增强** | `ingest/snmp` + `workspace` | V2.0 落地稳定设备身份指纹；V2.1 联动事件流与影响面 |
-| 12 | 事故库（现有事故记录与历史迁移） | **V2.0 数据迁移 → V2.1 新事件系统** | `storage` + `incident` | V2.0 无损导入历史事故记录；不恢复退役旧 `/incident` 页面，V2.1 挂载至新事件系统 |
-| 13 | DHCP 页面（地址池与监控） | **V2.0 兼容薄封装 / 按需迁入** | `ingest/snmp` + `web/tools` | 保留可用性，不阻塞 V2.0 核心换核主路径 |
-| 14 | iPerf3 出口测速能力 | **V2.0 兼容薄封装 / 按需迁入** | `web/tools` | 保持独立安全边界与权限控制，不阻塞主路径 |
-
-### 5.2 必须 100% 保留的 6 条 V1 业务铁律
+## 五、核心业务铁律
 
 任何重构代码或 AI 提交若违反以下任意一条，直接判定 CI / 审查不通过：
 
@@ -260,35 +235,35 @@ API 响应快不等于数据实时。系统必须在自监控面板（P0）中**
 
 采用大阶段 Goal 交付模式：按阶段推进、每个大阶段内部保持清晰模块边界与独立验收记录，达到门禁标准后方进入下一阶段。
 
-### Phase 0：V1 收口、基线冻结与工程准备（Gate：`BASELINE FROZEN`）
+### Phase 0：基线冻结与工程准备（Gate：`BASELINE FROZEN`）
 
 * **进入与退出核心任务**：
-1. **阻塞清单清零**：明确界定 V1 生产阻塞 Issue 清单并全部修复验收；非阻塞 Issue 允许登记延期，不无限期卡死 V2 启动。
-2. **合同与矩阵冻结**：签字冻结 `V1-COMPATIBILITY-MATRIX.md` 与 `DATA-MODEL.md`（含稳定设备身份生命周期与 6 条业务铁律）。
+1. **阻塞清单清零**：明确界定生产阻塞 Issue 清单并全部修复验收；非阻塞 Issue 允许登记延期。
+2. **合同冻结**：签字冻结 `DATA-MODEL.md`（含稳定设备身份生命周期与 6 条业务铁律）。
 3. **SQLite 驱动验证**：完成 `modernc.org/sqlite` 在 WAL 模式 + 单写连接池 + `VACUUM INTO` 场景下的单机并发写入与崩溃恢复压测。
 4. **脱敏回放夹具录制**：基于真实赛场环境录制 `fixtures/`（SNMP Walk、Prometheus 历史切片、拓扑样本、典型故障剧本及黄金断言输出），完成 `FIXTURE-CONTRACT.md`。
-5. **性能基线采样**：记录 V1 生产环境的 API 延迟、数据新鲜度、首页耗时与资源占用，完成 `COLLECTION-CONTRACT.md` 与 `PERFORMANCE-CONTRACT.md`。现场证据缺口按 [发布门禁](RELEASE-GATES.md) 单列，经 Owner 明确记录范围和补齐期限后方可临时放行隔离开发。
+5. **性能基线采样**：记录生产环境的 API 延迟、数据新鲜度、首页耗时与资源占用，完成 `COLLECTION-CONTRACT.md` 与 `PERFORMANCE-CONTRACT.md`。现场证据缺口按 [发布门禁](RELEASE-GATES.md) 单列，经 Owner 明确记录范围和补齐期限后方可临时放行隔离开发。
 
 
 
-### Milestone V2.0：全面架构重构与离线单体基座（Gate：`V1 PARITY / PERFORMANCE PASS`）
+### Milestone V2.0：全面架构重构与离线单体基座（Gate：`PERFORMANCE PASS`）
 
-* **交付目标**：替换 V1 生产运行时的核心换核版本，彻底解决查询慢、刷新闪、无自监控与历史无记录的问题。
+* **交付目标**：核心换核版本，彻底解决查询慢、刷新闪、无自监控与历史无记录的问题。
 * **核心交付范围**：
-* Go 模块化单体运行时、SQLite WAL 持久化层、Repository 抽象与 V1 数据无损迁移工具。
-* 对接现有 Prometheus / SNMP Exporter / Blackbox Exporter / Unpoller，剥离 LibreNMS 强依赖，上线轻量 Go 专项 SNMP 模块。
+* Go 模块化单体运行时、SQLite WAL 持久化层、Repository 抽象。
+* 对接现有 Prometheus / SNMP Exporter / Blackbox Exporter / Unpoller，上线轻量 Go 专项 SNMP 模块。
 * 内存快照缓存、Singleflight 合并、高可靠 SSE 通道（版本号、断线重连、心跳、慢客户端隔离）与 System Health（P0，故障发现延迟归属 V2.1）。
 * React + TypeScript + Vite 高密度离线前端（`web/embed.go` 内嵌）、大列表虚拟化、**全局时间选择器与多图表联动**、大屏只读模式、**简体中文 / English 双语（同一套前端，见 [Frontend Contract 4.4](FRONTEND-CONTRACT.md)）**。正式铺开前必须通过 [六视图 Prototype Gate](FRONTEND-CONTRACT.md)（中英文样板）。
 * Workspace 管理、三类归档机制（含 Prometheus TSDB Snapshot + 无明文落盘的一致性 SQLite 快照 + 完整性校验）与 **V2.0 历史记录底层落盘**（设备上下线、拓扑边变化、端口绑定变更、配置版本、原始告警）。
-* 完成 V1 兼容矩阵中全部“V2.0 原生迁移”及“保底”项（Owner 批准退役项除外），通过 72h Shadow Mode 与分级回滚演练。
+* 通过 72h Shadow Mode 与分级回滚演练。
 
 
 * **V2.0 批次**（每批独立 Issue/PR、独立审查与 Owner 验收）：
-  * V2.0-A：核心运行时、存储、身份与清单、快照发布、认证授权、备份、V1 导入映射。
+  * V2.0-A：核心运行时、存储、身份与清单、快照发布、认证授权、备份。
   * V2.0-B：采集接入、ISP/WAN/HA、B/C 流量、Ping/DNS、选手。
     * 实施批次（不新增需求、不改变冻结范围）：B1 采集接入与调度底座（运行时、真实协议适配、数据接入、设备专项采集）；B2 基础设施监控（WAN、HA、Tunnel、SVI、Gateway、无线）；B3 Ping/DNS、选手、骨干拓扑投影、快照、SSE、System Health。
   * V2.0-B 前置门禁（启用真实采集前完成）：最小身份确认与拒绝能力、冲突处理入口、设备替换确认、防止未经授权的历史合并；F-12 WAL 维护；Stack 与模块序列号证据、同名端口模块更换；Prometheus 查询隔离合同（Recording Rules、Singleflight 与缓存授权边界）；角色撤销；F-09 真实采集接入。
-  * V2.0-C：Workspace 配置写入、**身份待确认的完整管理 API/UI**（React 管理页面、冲突证据可视化）、V1 导入切换；**首次引入 React 管理界面时建立 i18n 基础**（i18next 版本锁定、类型化 Key、术语表、硬编码文案检查）。V2.0 出口前必须完成，不得延后到 V2.1。
+  * V2.0-C：Workspace 配置写入、**身份待确认的完整管理 API/UI**（React 管理页面、冲突证据可视化）；**首次引入 React 管理界面时建立 i18n 基础**（i18next 版本锁定、类型化 Key、术语表、硬编码文案检查）。V2.0 出口前必须完成，不得延后到 V2.1。
   * V2.0-D：Prototype Gate 六视图与大屏，**六个核心视图与大屏的中英文完整覆盖**（含大屏独立语言）。
   * V2.0-E：通知、部署升级回滚、Grafana、72h 影子运行，**双语发布、离线安装与双语回归验收**。
   * 国际化阶段安排（第 31 项）：B0 冻结国际化合同；正式 B 保持 API 语义结构化、语言无关；C 建立 i18n 基础；D 完成六视图与大屏双语；E 完成双语发布与回归；V2.1 / V2.2 的新功能继续遵循同一国际化体系。
@@ -341,9 +316,9 @@ API 响应快不等于数据实时。系统必须在自监控面板（P0）中**
 | 08 | System Health 与四维延迟 | P0 | V2.0 + V2.1 | V2.0 API、快照生成、真实采样新鲜度；V2.1 故障发现延迟；指标按实际能力显示 |
 | 09 | 离线部署、升级、分级回滚与双架构构建 | P0 | V2.0 | 独立 `race` CI Job，程序与数据回滚分离 |
 | 10 | 统一认证、RBAC、大屏只读、脱敏与审计 | P0 | V2.0 | 严禁凭据入日志，覆盖历史安全约束 |
-| 11 | 采集边界锁定与 LibreNMS 强依赖剥离 | P0 | V2.0 | 复用 Prom/Exporters，Go 仅做专项采集 |
-| 12 | Workspace 生命周期、V1 迁移与全量归档 | P0 | Phase 0 + V2.0 | 含 TSDB Snapshot + `workspace.db` + 校验 |
-| 13 | V1 对等、批准退役与确定性回放 | P0 | Phase 0 + V2.0 | 退役无线独立页、AP 拓扑与定位影子；保留无线采集、AP ICMP/告警/纳管与共享 FDB |
+| 11 | 采集边界锁定 | P0 | V2.0 | 复用 Prom/Exporters，Go 仅做专项采集 |
+| 12 | Workspace 生命周期与全量归档 | P0 | Phase 0 + V2.0 | 含 TSDB Snapshot + `workspace.db` + 校验 |
+| 13 | 批准退役与确定性回放 | P0 | Phase 0 + V2.0 | 退役无线独立页、AP 拓扑与定位影子；保留无线采集、AP ICMP/告警/纳管与共享 FDB |
 | 14 | 全局时间选择器与多图表光标/缩放联动 | P1 | V2.0 | 实时/历史显式区分，底层历史 V2.0 起落盘 |
 | 15 | 被动事件流（Syslog / SNMP Trap） | P1 | V2.1 | 含 NTP 偏差监控、限流与设备能力矩阵 |
 | 16 | 主动合成探测整合（Blackbox Exporter） | P1 | V2.1 | 复用 Blackbox，不混淆应用失败与 ICMP 丢包 |
@@ -369,13 +344,12 @@ API 响应快不等于数据实时。系统必须在自监控面板（P0）中**
 
 ### 8.1 72 小时影子运行（Shadow Mode）硬性禁令
 
-V2.0 切换为主监控前，必须与 V1 并行完成 ≥ 72 小时隔离影子运行。为保护老旧交换机与线上赛事安全，Shadow Mode 强制执行以下禁令：
+V2.0 切换为主监控前，必须完成 ≥ 72 小时隔离影子运行。为保护老旧交换机与线上赛事安全，Shadow Mode 强制执行以下禁令：
 
 1. **严禁双倍全量采集**：复用现有 Prometheus / Exporter 数据流；若需实测 Go 专项 SNMP 采集器，必须在批准的受控设备范围与独立采集频率预算内执行，严禁对老旧 Cisco 交换机发起双倍完整 SNMP Walk。
 2. **严禁发送真实告警**：屏蔽全部生产飞书群通知，仅使用本地记录或隔离的模拟接收端。
-3. **严禁触碰 V1 资产与配置**：不得自动添加/删除生产设备，不得写入 V1 数据库或修改 V1 配置文件。
-4. **严禁操作真实网络设备**：禁止执行任何配置变更类操作。
-5. **切换授权门禁**：跑满 72 小时且性能与语义比对通过后，**必须获得 Owner 明确签字授权**，方可正式切换生产入口。
+3. **严禁操作真实网络设备**：禁止执行任何配置变更类操作。
+4. **切换授权门禁**：跑满 72 小时且性能通过后，**必须获得 Owner 明确签字授权**，方可正式切换生产入口。
 
 ### 8.2 程序与数据分离的分级回滚矩阵
 
@@ -385,9 +359,7 @@ V2.0 切换为主监控前，必须与 V1 并行完成 ≥ 72 小时隔离影子
 | --- | --- | --- |
 | **新版本程序启动失败 / 崩溃** | 立即切回上一稳定版本二进制与服务单元。 | 原 SQLite 与配置保持只读不动。 |
 | **SQLite Migration 执行失败** | 终止启动，恢复升级前生成并校验的加密一致性 Backup。 | 零部分迁移脏状态残留。 |
-| **V1 → V2 配置转换错误** | 回退至备份的 V1 原始配置与迁移映射记录，修正转换器后重试。 | 完整保留原始配置文件。 |
 | **Prometheus 规则或抓取配置错误** | 恢复上一版本 `prometheus.yml` 与 Recording Rules 并 Reload。 | 既有 TSDB 数据不受损。 |
-| **V2 上线运行一段时间后回滚至 V1** | 切回 V1 生产服务继续值守；**同时完整封存 V2 运行期间产生的 `workspace.db`、告警记录与配置变更日志**。 | 不要求 V1 反向解析所有 V2 新字段，但**严禁静默丢弃 V2 运行期产生的事件与审计数据**，必须可离线导出查阅。 |
 
 ---
 
@@ -398,7 +370,7 @@ V2.0 切换为主监控前，必须与 V1 并行完成 ≥ 72 小时隔离影子
 3. **强制 CI 门禁体系**（按变更范围分层执行适用 CI，并通过常驻汇总门禁 `V2 CI Gate`、`Phase 0 CI Gate` 区分 `passed` / `failed` / `not applicable`；里程碑与最终发布前须手动运行 [full-qualification.yml](../../.github/workflows/full-qualification.yml) 完成全量对等验收）：
 * **V2 Go 测试、竞态、静态构建与漏洞扫描 Jobs**：保留 `go test`、`go test -race ./...`（CGO 启用，与静态构建隔离）、`govulncheck`、真实 Prometheus（安装包所带版本）+ somnus-probe、真实 SNMP 与 `amd64/arm64` 静态构建（`web/embed.go` 离线内嵌打包、loopback smoke 与 ENOSPC）。
 * **前端与离线验收 Job**：执行 `tsc --noEmit`、Playwright 核心页面 0 闪烁与断外网零外部请求断言（D/E 阶段引入）。
-* **合同与回放夹具语义回归 Jobs**：基于 `fixtures/` 自动验证 6 条 V1 业务铁律、V1→V2 Golden 对等与合同一致性；历史 V1 性能基准与已完成的 SQLite 原型测试仅在对应工具/目录变更或手动全量验收时运行。
+* **合同与回放夹具语义回归 Jobs**：基于 `fixtures/` 自动验证 6 条业务铁律、Golden 对等与合同一致性；已完成的 SQLite 原型测试仅在对应工具/目录变更或手动全量验收时运行。
 
 
 4. **独立代码与安全审查**：每个大阶段合并前必须执行独立审查，重点核查凭据防泄露、大屏只读越界、SQLite 写锁竞争与 WAL 恢复、SSE 慢客户端隔离、Goroutine 泄漏及设备负载预算。
@@ -406,7 +378,6 @@ V2.0 切换为主监控前，必须与 V1 并行完成 ≥ 72 小时隔离影子
 ## 合同入口
 
 - [UI Design System](UI-DESIGN-SYSTEM.md)与[Frontend Contract](FRONTEND-CONTRACT.md)
-- [V1 兼容矩阵](V1-COMPATIBILITY-MATRIX.md)与[遗留验收](V1-LEGACY-ACCEPTANCE.md)
 - [ADR](adr/README.md)、[数据模型](DATA-MODEL.md)与[采集合同](COLLECTION-CONTRACT.md)
 - [性能](PERFORMANCE-CONTRACT.md)、[安全](SECURITY-CONTRACT.md)与[确定性夹具](FIXTURE-CONTRACT.md)
 - [迁移回滚](MIGRATION-ROLLBACK.md)与[发布门禁](RELEASE-GATES.md)

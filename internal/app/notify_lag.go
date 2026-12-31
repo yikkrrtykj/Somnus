@@ -8,20 +8,20 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
 )
 
-// lagSignals maps the aggregates of the topology view to alerts (V1
-// interconnect_watcher.py): a problem when the aggregate or a member is
-// down, OK when all are up, unknown while a state was not read. sigs are
-// the Ping signals of the same evaluation; valid is false once the view
-// is too old to be current.
+// lagSignals maps the aggregates of the topology view to alerts: a
+// problem when the aggregate or a member is down, OK when all are up,
+// unknown while a state was not read. sigs are the Ping signals of the
+// same evaluation; valid is false once the view is too old to be
+// current.
 //
 // Port-channels are configured before the cables are in, and with more
 // members than cables: up tells which aggregates and members were ever up,
 // and only those are watched. One shut down on the switch is not either.
 //
-// Two things V1 did not need, because it only watched the core: a cable is
-// seen from both ends, so of two aggregates that face each other only the
-// end nearer the core alerts; and an aggregate to a switch that is itself
-// offline is covered by that switch's own card.
+// Two things come with watching every switch and not only the core: a
+// cable is seen from both ends, so of two aggregates that face each other
+// only the end nearer the core alerts; and an aggregate to a switch that
+// is itself offline is covered by that switch's own card.
 func lagSignals(pub *topology.Published, sigs []notify.Signal, valid bool, up lagUp) []notify.Signal {
 	offline := map[string]bool{}
 	for _, s := range sigs {

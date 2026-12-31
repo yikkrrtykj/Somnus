@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { checkSwitches, parseConfig, portRanges, type Finding } from "../src/live/switchCheck";
 
-// The rules of V1 (librenms+grafana/tests/test_bigscreen_platform.js).
+// The rules of the switch configuration check.
 const codes = (f: Finding[], level?: string) => f.filter((x) => !level || x.level === level).map((x) => x.code);
 const GLOBAL = "no vstack\nip dhcp snooping vlan 41\nip dhcp snooping\nerrdisable recovery cause bpduguard\nerrdisable recovery cause storm-control\nerrdisable recovery interval 60\n!\n";
 const port = (n: number, more = "") => `interface GigabitEthernet1/0/${n}\n description team 1-${n}\n switchport access vlan 41\n switchport mode access\n storm-control broadcast level 1.00 0.50\n storm-control action shutdown\n spanning-tree portfast edge\n${more}!\n`;

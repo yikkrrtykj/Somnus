@@ -28,7 +28,7 @@ type Neighbor struct {
 	RemotePortAlt string `json:"remote_port_alt,omitempty"`
 	// RemoteName and RemoteAddress find the device a cable leads to when no
 	// chassis MAC does: CDP, all that Cisco switches speak by default, has
-	// none (V1: generate-topology-edges.py).
+	// none.
 	RemoteName    string `json:"remote_name,omitempty"`
 	RemoteAddress string `json:"remote_address,omitempty"`
 	State         string `json:"state"`

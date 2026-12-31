@@ -1,7 +1,7 @@
 // Command fakecisco is RC.3 visual-baseline test equipment (Issue #191): a
 // simulated Cisco IOS DHCP server reachable over Telnet and SSH on the
 // loopback, answering the read-only commands the monitor's Cisco DHCP
-// source sends with the sanitized V1 C3850 recordings
+// source sends with the sanitized C3850 recordings
 // (fixtures/v2/cisco/c3850_dhcp_*_sanitized.txt).
 //
 // It is never part of the product or the release: the visual baseline
@@ -135,7 +135,7 @@ func loadOutputs(dir string) (map[string]string, error) {
 		"show ip dhcp pool":              section(string(pool), "show ip dhcp pool"),
 		"show ip dhcp conflict":          "IP address        Detection method   Detection time          VRF\n198.18.0.77       Ping               Dec 13 2026 09:40 AM\n",
 		"show ip dhcp server statistics": section(string(aux), "show ip dhcp server statistics"),
-		// The exclusions are a V1 capture; the SVIs are synthetic (no V1
+		// The exclusions are a capture; the SVIs are synthetic (no
 		// capture): those of the sanitized pools, a routed port with an
 		// address of its own, an SVI without.
 		dhcp.CiscoConfigCommand: section(string(aux), "show running-config | include ^ip dhcp excluded-address") + "\n" +

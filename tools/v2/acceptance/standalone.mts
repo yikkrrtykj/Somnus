@@ -242,7 +242,7 @@ async function kept() {
 }
 
 async function verify() {
-  // 1. Targets published by V2 and scraped (file_sd, never V1 files).
+  // 1. Targets published and scraped (file_sd).
   await waitFor("collect.prometheus_targets_up", async () => {
     const t = await (await fetch(`${PROM}/api/v1/targets?state=active`)).json();
     const ours = t.data.activeTargets.filter((x) => x.labels.workspace_id === WS);

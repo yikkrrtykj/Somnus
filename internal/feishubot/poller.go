@@ -25,7 +25,7 @@ const MaxSeen = 10000
 
 // Poller turns a group's recent messages into this Workspace's commands.
 // The first successful read only remembers what is already there, so a
-// restart never replays an old command (V1 process_polled_messages).
+// restart never replays an old command.
 type Poller struct {
 	API   API
 	Chat  string // group name or chat id

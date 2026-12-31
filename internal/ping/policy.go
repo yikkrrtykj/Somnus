@@ -4,8 +4,7 @@ import (
 	"net/netip"
 )
 
-// Address policy of custom targets (V1 custom_ping_store.BLOCKED and
-// custom_ping.BLOCKED_WRITE_NETWORKS / TargetInventory.check).
+// Address policy of custom targets.
 var (
 	alwaysBlocked = mustPrefixes("0.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "224.0.0.0/3")
 	writeBlocked  = mustPrefixes("100.64.0.0/10", "168.63.129.16/32", "192.0.0.0/24", "192.0.2.0/24",
@@ -58,10 +57,10 @@ func edgeAddress(a netip.Addr, p netip.Prefix) bool {
 	return a == netip.AddrFrom4([4]byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)})
 }
 
-// Policy errors (language neutral codes, V1 names).
+// Policy errors (language neutral codes).
 const (
 	PolicyOK             = ""
-	PolicyReserved       = "custom_ping_ip_reserved" // V1 validate_ip reserved IPv4
+	PolicyReserved       = "custom_ping_ip_reserved" // a reserved IPv4 address
 	PolicyOutsideAllowed = "custom_ping_ip_outside_allowed_cidrs"
 	PolicyDuplicate      = "custom_ping_duplicate_ip"
 )
@@ -69,7 +68,7 @@ const (
 // AddressPolicy decides whether a custom target may probe an address.
 // Taken is the set of addresses another target of the Workspace already
 // probes (infrastructure, player and other custom targets): a custom
-// target never duplicates one (V1 checks the active Prometheus targets).
+// target never duplicates one.
 type AddressPolicy struct {
 	Allowed  []netip.Prefix
 	Reserved []netip.Prefix
@@ -100,9 +99,9 @@ func (p AddressPolicy) Check(a netip.Addr) (string, string) {
 }
 
 // privateAllowed applies the per-target private CIDR rule to a resolved
-// address (V1 DNSState.apply): an RFC 1918 answer is used only when the
-// target lists a private CIDR containing it (and it is not that CIDR's
-// network or broadcast address). Public answers pass.
+// address: an RFC 1918 answer is used only when the target lists a
+// private CIDR containing it (and it is not that CIDR's network or
+// broadcast address). Public answers pass.
 func privateAllowed(a netip.Addr, private []netip.Prefix) bool {
 	if !inAny(a, rfc1918) {
 		return true

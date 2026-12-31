@@ -15,8 +15,8 @@ import (
 	"time"
 )
 
-// Telnet protocol bytes (RFC 854). The client refuses every option, as
-// V1's telnetlib does: a Cisco VTY works in the default NVT mode.
+// Telnet protocol bytes (RFC 854). The client refuses every option: a
+// Cisco VTY works in the default NVT mode.
 const (
 	tIAC  = 255
 	tDONT = 254
@@ -31,7 +31,7 @@ const (
 const (
 	// MaxCommandOutput bounds one command's output.
 	MaxCommandOutput = 4 << 20
-	// MaxPages bounds --More-- pages of one command (V1: 100).
+	// MaxPages bounds --More-- pages of one command.
 	MaxPages = 100
 )
 
@@ -360,8 +360,8 @@ func (t *telnetTransport) rawReadByte() (byte, error) {
 	return b, nil
 }
 
-// readNVTByte reads one NVT data byte, refusing every Telnet option as V1's
-// telnetlib does and skipping subnegotiations.
+// readNVTByte reads one NVT data byte, refusing every Telnet option and
+// skipping subnegotiations.
 func (t *telnetTransport) readNVTByte(deadline time.Time) (byte, error) {
 	_ = t.conn.SetReadDeadline(deadline)
 	for {
@@ -472,8 +472,7 @@ func openTelnetSession(ctx context.Context, dial Dialer, cfg Config, step time.D
 	return s, nil
 }
 
-// telnetLogin opens a privileged (or user-level) Cisco Telnet session (V1
-// _open_cisco_telnet).
+// telnetLogin opens a privileged (or user-level) Cisco Telnet session.
 func telnetLogin(s *cliSession, c Credentials) error {
 	if c.Password == "" {
 		return fail(ErrNoPassword, "")

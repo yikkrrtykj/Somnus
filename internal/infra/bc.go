@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// B/C traffic (V1 traffic_bc.py): Remote OB tunnels on firewall-snmp
-// (address in instance, 40 s max age) and business VLAN SVIs on
+// B/C traffic: Remote OB tunnels on firewall-snmp (address in
+// instance, 40 s max age) and business VLAN SVIs on
 // infra-switch-ifmib (address in target_ip, 95 s max age).
 const (
 	DomainRemoteOB     = "remote_ob"
@@ -61,7 +61,7 @@ func vlanItems(vs []VLAN) []bcItem {
 // BCQueries returns the bounded requests of one domain: counters and
 // status, the scrape up of the targets, and sysUpTime for boot-epoch
 // continuity evidence. A tunnel is matched by ifName, or by ifDescr where
-// ifName is empty (V1). The series of a switch have no names, only the
+// ifName is empty. The series of a switch have no names, only the
 // ifIndex, which the binding of a VLAN gives.
 func BCQueries(domain string, items []bcItem, bind Bindings) []Query {
 	if len(items) == 0 {
@@ -150,7 +150,7 @@ func matchesName(s Series, names []string) bool {
 	got := descr
 	if name != "" {
 		// ifName is authoritative: an old matching ifDescr never keeps a
-		// renamed or deleted interface alive (V1).
+		// renamed or deleted interface alive.
 		got = name
 	}
 	for _, n := range names {
@@ -181,7 +181,7 @@ func ComputeBC(domain string, items []bcItem, series []Series, fetchErr string, 
 	}
 	rules := RateRules{Mode: ModeStep, Lookback: 35 * time.Second, MaxAge: j.maxAge, MaxElapsed: min(j.maxAge, 45*time.Second), MaxGap: 45 * time.Second}
 	if domain == DomainRemoteOB {
-		// As the Internet lines of the same firewall. V1: no missed scrape
+		// As the Internet lines of the same firewall: no missed scrape
 		// between the two samples.
 		rules = RateRules{Mode: ModeRead, Window: time.Minute, Step: wanStep(interval), MaxGap: interval + interval/2, MaxAge: j.maxAge}
 	}

@@ -328,7 +328,8 @@ export function WanPage() {
   const mode = isObj(fw) ? str(f.ha_mode) || "none" : picked;
   const units = isObj(fw) ? arr(f.units) : mode === "none" ? [] : NEW_UNITS;
   const as = isObj(fw) ? {} : { ha_mode: mode };
-  // The entries that a V1 import writes for a firewall or line follow it.
+  // The entries that an older configuration holds for a firewall or line
+  // follow it.
   const change = (next: Obj) => set(follow(body, next));
   const lines = lineRows(body);
   const setLines = (rows: Obj[]) => set(setLineRows(body, rows));

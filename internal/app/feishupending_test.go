@@ -22,10 +22,9 @@ func infraEvent(key, group, addr string, since time.Time, phase string) notify.E
 		ProblemSince: timefmt.Format(since), Detail: map[string]string{"group": group, "address": addr}}
 }
 
-// V1 mark_pending_delete_states: only distribution and stage switches that
-// have been firing for 48 hours are marked; a kept switch waits another
-// 48 hours; a switch that is no longer firing loses its mark; the marks
-// survive a restart.
+// Only distribution and stage switches that have been firing for 48 hours
+// are marked; a kept switch waits another 48 hours; a switch that is no
+// longer firing loses its mark; the marks survive a restart.
 func TestPendingStoreScan(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feishu_pending.json")
 	s := newPendingStore(path)

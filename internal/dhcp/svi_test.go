@@ -7,7 +7,7 @@ import (
 )
 
 // RC.4 Phase C: a pool's VLAN only from SVI evidence (synthetic running
-// configuration lines; the pool output is V1's sanitized C3850 capture).
+// configuration lines; the pool output is the sanitized C3850 capture).
 const sviSample = `interface Vlan1
  no ip address
 interface Vlan10

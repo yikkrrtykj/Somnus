@@ -59,7 +59,7 @@ func TestB3PingAndPlayersRoutes(t *testing.T) {
 	id := created["id"].(string)
 	oper.do("POST", "/api/v2/workspaces/demo/ping/custom", change, 409, "X-CSRF-Token", oper.csrf)
 	bad := map[string]any{"name": "x", "group": "Remote", "kind": "ipv4", "address": "10.10.1.11", "enabled": true}
-	// A player address is taken (V1: duplicate of the player network).
+	// A player address is taken (a duplicate of the player network).
 	if m := oper.do("POST", "/api/v2/workspaces/demo/ping/custom", bad, 409, "X-CSRF-Token", oper.csrf); !strings.Contains(m["error"].(map[string]any)["message"].(string), "duplicate_ip") {
 		t.Fatalf("player address: %v", m)
 	}

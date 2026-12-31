@@ -52,7 +52,7 @@ func TestParseCiscoBindingColumns(t *testing.T) {
 	if b[3].ClientID != "0050.569a.1b2e" || b[3].MAC != "" {
 		t.Fatalf("bare octets: %+v", b[3])
 	}
-	// The V1 detail is kept for every row.
+	// The row as read is kept for every row.
 	for _, x := range b {
 		if x.Detail == "" || x.IP == "" {
 			t.Fatalf("detail lost: %+v", x)

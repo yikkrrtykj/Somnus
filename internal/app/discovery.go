@@ -217,8 +217,8 @@ func (a *App) withFoundPings(c ping.Config) ping.Config {
 }
 
 // withFoundLines returns c with the gateways of the WAN lines found on the
-// firewall as Ping targets (V1 did the same). Nobody typed them, so one
-// that never answers is not reported as down.
+// firewall as Ping targets. Nobody typed them, so one that never answers
+// is not reported as down.
 func (a *App) withFoundLines(ctx context.Context, c ping.Config) ping.Config {
 	if a.Infra == nil {
 		return c

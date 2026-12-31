@@ -45,12 +45,12 @@ func byKey(rs []Result) map[string]Result {
 	return m
 }
 
-func TestComputeUsesV1LabelsPerJob(t *testing.T) {
+func TestComputeUsesLabelsPerJob(t *testing.T) {
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	var series []infra.Series
 	// Infra: target_ip carries the address, instance the display name.
 	series = append(series, probes(map[string]string{"job": "infra-core-ping", "target_ip": "10.0.0.1", "instance": "core-1"}, now.Add(-70*time.Second), now, 2*time.Second, always(1), nil, 3)...)
-	// Player: instance is the address (V1 relabel), no target_ip.
+	// Player: instance is the address, no target_ip.
 	series = append(series, probes(map[string]string{"job": "player-ping", "instance": "10.9.1.11", "team": "1", "seat": "1"}, now.Add(-310*time.Second), now, 5*time.Second, always(1), nil, 12)...)
 	// Custom: instance is the custom id, target_ip the address. Another
 	// custom id probing the same address must not be mixed in.
@@ -75,8 +75,8 @@ func TestComputeUsesV1LabelsPerJob(t *testing.T) {
 	if r := got["infra-core-ping|10.0.0.1"]; r.State != "up" || !r.InfraCounted || len(r.Trend) == 0 {
 		t.Fatalf("core: %+v", r)
 	}
-	// F02: players default to 2 s; a stack still probing every 5 s (V1)
-	// is measured by the time its probes cover (coverage 1, loss known).
+	// F02: players default to 2 s; a stack still probing every 5 s is
+	// measured by the time its probes cover (coverage 1, loss known).
 	if r := got["player-ping|10.9.1.11"]; r.State != "up" || r.InfraCounted || r.WindowSeconds != 60 || r.IntervalSeconds != 2 || r.Coverage != 1 || r.Loss == nil {
 		t.Fatalf("player: %+v", r)
 	}

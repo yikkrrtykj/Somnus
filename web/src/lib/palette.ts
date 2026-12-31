@@ -14,7 +14,7 @@ export const STATE: Record<State, string> = {
   unconfigured: INK.quiet,
 };
 
-// The topology, as in V1: a device and a line that work are green.
+// The topology: a device and a line that work are green.
 export const TOPO: Record<State, string> = { ...STATE, normal: "#4ADE80", degraded: "#FBBF24", critical: "#F87171" };
 
 export const ACCENT = "#6FA8DC";

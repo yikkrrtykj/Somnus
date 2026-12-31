@@ -100,9 +100,8 @@ func TestOtherFirewalls(t *testing.T) {
 	}
 }
 
-// A configuration that names every device in every list (an import from V1,
-// or one made before) keeps its entries, names and keys; nothing is pinged
-// twice.
+// A configuration that names every device in every list (one made before)
+// keeps its entries, names and keys; nothing is pinged twice.
 func TestWrittenEntriesWin(t *testing.T) {
 	inf := `{"isp":{"auto_discovery":false,"discovery_targets":[],"wan_keywords":[],"lines":[{"name":"ISP-A","gateway":"203.0.113.1"}]},
 		"firewall":{"name":"FW","vip":"10.0.0.254","ha_mode":"none","units":[{"name":"FW-1","address":"10.0.0.252"}]},

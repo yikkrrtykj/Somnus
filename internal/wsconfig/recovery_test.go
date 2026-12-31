@@ -22,7 +22,7 @@ func (f *fx) failingApply(t *testing.T, key string) wsconfig.Operation {
 		}
 		return nil
 	}
-	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorV1) }))
+	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorBody) }))
 	op, _, err := f.svc.Apply(ctx, f.g(), "ev", wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: 1, RequestKey: key})
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +107,7 @@ func TestCR03RestartReloadsBeforeVerifying(t *testing.T) {
 		f.drv.verify = func(int) wsconfig.Verification {
 			return wsconfig.Verification{Loaded: wsconfig.StepDone, Published: wsconfig.StepPending, Sampled: wsconfig.StepPending}
 		}
-		d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorV1) }))
+		d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorBody) }))
 		op, _, err := f.svc.Apply(ctx, f.g(), "ev", wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: 1, RequestKey: "req-cr03-restart"})
 		if err != nil {
 			t.Fatal(err)
@@ -188,7 +188,7 @@ func TestCR03TrackerLoadTime(t *testing.T) {
 func TestCR03UndecodableRevisionIsReported(t *testing.T) {
 	ctx := context.Background()
 	f := newFx(t)
-	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorV1) }))
+	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorBody) }))
 	if _, _, err := f.svc.Apply(ctx, f.g(), "ev", wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: 1, RequestKey: "req-cr03-decode"}); err != nil {
 		t.Fatal(err)
 	}

@@ -6,8 +6,7 @@ import (
 	"strings"
 )
 
-// Optical power thresholds (V1 FIBER_WARN_DBM, FIBER_CRITICAL_DBM,
-// FIBER_NO_SIGNAL_DBM).
+// Optical power thresholds.
 const (
 	FiberWarnDBM     = -15.0
 	FiberCriticalDBM = -25.0
@@ -77,11 +76,11 @@ type fiberIssue struct {
 	dbm      float64
 }
 
-// FiberCards renders the full-network optical power inspection (V1
-// build_fiber_audit_cards): a summary card, then the sensors below
-// FiberWarnDBM, critical first, FiberPerCard to a card. Sensors with no
-// value are skipped; a sensor whose port is not up, or at or below
-// FiberNoSignalDBM, counts as not connected.
+// FiberCards renders the full-network optical power inspection: a
+// summary card, then the sensors below FiberWarnDBM, critical first,
+// FiberPerCard to a card. Sensors with no value are skipped; a sensor
+// whose port is not up, or at or below FiberNoSignalDBM, counts as not
+// connected.
 func FiberCards(devices []FiberDevice, lang, event string) []map[string]any {
 	t := pick(lang, fiberZH, fiberEN)
 	checked, inactive := 0, 0

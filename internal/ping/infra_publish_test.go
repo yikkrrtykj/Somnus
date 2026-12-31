@@ -16,10 +16,10 @@ func TestInfraTargetDirPublishAndExclusions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := ping.OpenInfraTargetDir("/librenms+grafana/targets"); err == nil {
-		t.Fatal("accepted V1 path")
+		t.Fatal("accepted reserved path")
 	}
 	if _, err := ping.OpenInfraTargetDir(filepath.Join(base, "librenms+grafana", "t")); err == nil {
-		t.Fatal("accepted nested V1 path")
+		t.Fatal("accepted nested reserved path")
 	}
 
 	dir, err := ping.OpenInfraTargetDir(sub)

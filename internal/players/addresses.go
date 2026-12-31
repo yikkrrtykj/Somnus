@@ -7,10 +7,9 @@ import (
 )
 
 // A PC that got a new address keeps the old one in the gateway's ARP for
-// minutes to hours, so its MAC shows two. V1 pinged both and kept the one
-// that answers (filter_reachable_targets); V2 does the same with the
-// player-ping probes: the seat keeps its address while that answers, and
-// only when it does not are the other addresses probed as candidates.
+// minutes to hours, so its MAC shows two. The player-ping probes decide:
+// the seat keeps its address while that answers, and only when it does
+// not are the other addresses probed as candidates.
 
 // withCandidates is every player result of v, candidates included (the
 // wireless devices without a seat are none).

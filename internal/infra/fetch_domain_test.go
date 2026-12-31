@@ -74,7 +74,7 @@ func TestBudgetExceededDomainWaitsItsCadence(t *testing.T) {
 	clock := end
 	rt := NewRuntime(Options{Reader: rd, Store: &memStore{inv: map[string]Inventory{}}, Attributor: &autoAttributor{},
 		MaxRetainedSamples: 10, MaxGlobalRetainedSamples: 10, Now: func() time.Time { return clock }})
-	cfg := Config{WorkspaceID: "ws", ICMP: ICMPConfig{Quality: v1Quality},
+	cfg := Config{WorkspaceID: "ws", ICMP: ICMPConfig{Quality: testQuality},
 		Gateways: []Gateway{{ID: "gw", Job: "infra-core-ping", Key: true, GatewayFile: GatewayFile{Name: "gw", Kind: "core", Address: "192.0.2.51"}}}}
 	rt.Apply(Plan{Workspaces: []Config{cfg}})
 	calls := []int64{}

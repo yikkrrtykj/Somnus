@@ -336,10 +336,10 @@ func TestRunDeadlineIsTimeoutNotEmpty(t *testing.T) {
 	}
 }
 
-func TestV1CiscoFixtureFragments(t *testing.T) {
-	// The de-identified V1 fixtures (fixtures/v2/cisco)
-	// are snmpwalk text. They lack ifType for the aggregates; the
-	// synthetic additions below are marked as such.
+func TestCiscoFixtureFragments(t *testing.T) {
+	// The de-identified fixtures (fixtures/v2/cisco) are snmpwalk
+	// text. They lack ifType for the aggregates; the synthetic
+	// additions below are marked as such.
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "fixtures", "v2", "cisco", "cisco-2960x.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -387,11 +387,11 @@ func TestV1CiscoFixtureFragments(t *testing.T) {
 	for _, itf := range r.Interfaces {
 		got[itf.Name] = itf.LagParent
 	}
-	// V1 lag_ownership: PAgP puts Gi1/0/2 and Gi2/0/2 under 5001, LACP
-	// puts Gi1/0/3 and Gi2/0/3 under 5002 (fixture comments in V1 tests).
+	// PAgP puts Gi1/0/2 and Gi2/0/2 under 5001, LACP puts Gi1/0/3 and
+	// Gi2/0/3 under 5002.
 	for name, want := range map[string]int{"Gi1/0/2": 5001, "Gi2/0/2": 5001, "Gi1/0/3": 5002, "Gi2/0/3": 5002} {
 		if got[name] != want {
-			t.Fatalf("V1 fixture LAG: %v", got)
+			t.Fatalf("fixture LAG: %v", got)
 		}
 	}
 }

@@ -10,9 +10,8 @@ import (
 )
 
 const (
-	// A new AP is reported soon after the controller lists it (V1 read it
-	// every 10 seconds). It costs the controller two small requests on a
-	// session that is open.
+	// A new AP is reported soon after the controller lists it. It costs
+	// the controller two small requests on a session that is open.
 	pollEvery = 5 * time.Second
 	// A refused login is tried again slowly: the account must not be locked
 	// while somebody corrects the password. New settings are tried at once.

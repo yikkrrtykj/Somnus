@@ -9,11 +9,10 @@ import (
 	"time"
 )
 
-// Inspection paging (V1 feishu_bridge/inspection_pagination.py): a
-// multi-page inspection answer is one card with previous and next buttons
-// instead of a run of cards. The pages are the rendered cards of that one
-// answer, kept in memory for PageTTL; a press only shows another stored
-// page and never reads monitoring data again.
+// Inspection paging: a multi-page inspection answer is one card with
+// previous and next buttons instead of a run of cards. The pages are the
+// rendered cards of that one answer, kept in memory for PageTTL; a press
+// only shows another stored page and never reads monitoring data again.
 
 // ActionPage is the value of a page button.
 const ActionPage = "inspection_page"

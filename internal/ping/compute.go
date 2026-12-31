@@ -282,7 +282,7 @@ type Anomaly struct {
 }
 
 // Summarize counts groups in wall order and lists anomalies (down first,
-// then degraded, stale, unknown; V1 order inside).
+// then degraded, stale, unknown; job order inside).
 func Summarize(rs []Result) ([]GroupSummary, []Anomaly) {
 	byGroup := map[string]*GroupSummary{}
 	for _, r := range rs {

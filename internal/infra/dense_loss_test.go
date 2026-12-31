@@ -39,7 +39,7 @@ func TestDenseLossIsTheFigureAndNotTheState(t *testing.T) {
 		{"no dense pings", lossy, nil, 0.3, Degraded, true},
 		{"silent", down, &fastping.Loss{Fraction: 0.6, Row: 6}, 0.6, Down, true},
 	} {
-		q := v1Quality
+		q := testQuality
 		q.Recent = func(a string) (fastping.Loss, bool) {
 			if a != coreGW.Address || c.dense == nil {
 				return fastping.Loss{}, false
@@ -50,7 +50,7 @@ func TestDenseLossIsTheFigureAndNotTheState(t *testing.T) {
 		if r.Loss == nil || math.Abs(*r.Loss-c.loss) > 1e-9 || r.State != c.state || r.Lossy != c.lossy {
 			t.Errorf("%s: loss %v state %s lossy %v", c.name, *r.Loss, r.State, r.Lossy)
 		}
-		if plain := gw(c.s, nil, v1Quality, end); plain.Reachability != r.Reachability || plain.ConsecutiveFailures != r.ConsecutiveFailures {
+		if plain := gw(c.s, nil, testQuality, end); plain.Reachability != r.Reachability || plain.ConsecutiveFailures != r.ConsecutiveFailures {
 			t.Errorf("%s: the dense pings changed what alerts are made of", c.name)
 		}
 	}
@@ -83,7 +83,7 @@ func TestLostIsNotDown(t *testing.T) {
 		{"two probes, no dense pings", lost(2), nil, true},
 		{"no answer in the window", never, &fastping.Loss{Row: 1}, true},
 	} {
-		q := v1Quality
+		q := testQuality
 		q.Recent = func(string) (fastping.Loss, bool) {
 			if c.dense == nil {
 				return fastping.Loss{}, false

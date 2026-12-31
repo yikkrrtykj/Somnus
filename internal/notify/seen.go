@@ -16,7 +16,7 @@ import (
 // while the service was restarting or being upgraded still alerts. Only a
 // short interruption counts. After a longer one (the venue was powered off
 // over night, the next event is being set up) the devices are not expected
-// to be up, and the memory starts empty as in V1.
+// to be up, and the memory starts empty.
 const (
 	seenRestartWindow = 15 * time.Minute
 	seenSaveInterval  = 5 * time.Minute

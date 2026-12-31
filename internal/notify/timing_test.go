@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func v1Rules() Rules {
+func defaultRules() Rules {
 	return Rules{Sustain: DefaultSustain, Recover: DefaultRecover, Withdraw: DefaultWithdraw, Classes: DefaultClasses(),
 		Enabled: map[string]bool{CategoryInfra: true, CategoryAPICMP: true, CategoryResource: true, CategoryISPBandwidth: true, CategoryWANData: true}}
 }
@@ -16,18 +16,18 @@ func classSig(key, cat, class string, st Status) Signal {
 	return Signal{Key: key, Category: cat, Class: class, Subject: key, Status: st}
 }
 
-// V1 timing: a device alerts after 10 s offline and recovers at once; an
-// ISP needs 10 s stable before its recovery; a stored event carries its
-// class for the card.
-func TestStepV1ClassTiming(t *testing.T) {
-	r := v1Rules()
+// Default timing: a device alerts after 10 s offline and recovers at
+// once; an ISP needs 10 s stable before its recovery; a stored event
+// carries its class for the card.
+func TestStepClassTiming(t *testing.T) {
+	r := defaultRules()
 	st, tr, at := run(nil, classSig("core", CategoryInfra, ClassDevice, StatusProblem), t0, 11, r)
 	if kinds(tr) != "firing" || tr[0].State.Detail["class"] != ClassDevice {
 		t.Fatalf("device must fire after 10 s with its class: %q %+v", kinds(tr), tr)
 	}
 	_, tr, _ = run(st, classSig("core", CategoryInfra, ClassDevice, StatusOK), at, 1, r)
 	if kinds(tr) != "resolved" {
-		t.Fatalf("device recovery is immediate in V1, got %q", kinds(tr))
+		t.Fatalf("device recovery is immediate, got %q", kinds(tr))
 	}
 	st, _, at = run(nil, classSig("isp", CategoryInfra, ClassISP, StatusProblem), t0, 11, r)
 	st, tr, at = run(st, classSig("isp", CategoryInfra, ClassISP, StatusOK), at, 10, r)
@@ -45,10 +45,10 @@ func TestStepV1ClassTiming(t *testing.T) {
 	}
 }
 
-// V1 DEVICE_DOWN_REQUIRE_SEEN_UP: a device never seen up does not alert;
-// once seen up it does; an open alert (after a restart) is never gated.
+// A device never seen up does not alert; once seen up it does; an open
+// alert (after a restart) is never gated.
 func TestGateSeen(t *testing.T) {
-	r := v1Rules()
+	r := defaultRules()
 	seen := map[string]bool{}
 	down := []Signal{classSig("sw", CategoryInfra, ClassDevice, StatusProblem), classSig("bw", CategoryISPBandwidth, ClassISPBandwidth, StatusProblem)}
 	g := GateSeen(nil, down, r, seen)
@@ -65,11 +65,11 @@ func TestGateSeen(t *testing.T) {
 	}
 }
 
-// V1 root cause: a suppressed problem never fires; when the upstream
-// recovers while it is still down it fires with its own start. Unlike V1,
-// which fired at once for devices still booting, it waits UpstreamGrace.
+// A suppressed problem never fires; when the upstream recovers while it
+// is still down it fires with its own start. It waits UpstreamGrace
+// first, for devices still booting.
 func TestStepSuppressedStaysPending(t *testing.T) {
-	r := v1Rules()
+	r := defaultRules()
 	s := classSig("acc", CategoryInfra, ClassDevice, StatusProblem)
 	s.Suppressed = true
 	st, tr, at := run(nil, s, t0, 120, r)
@@ -87,10 +87,10 @@ func TestStepSuppressedStaysPending(t *testing.T) {
 	}
 }
 
-// V1 resource hysteresis: between the recover and the alert threshold an
+// Resource hysteresis: between the recover and the alert threshold an
 // open alert stays open (recovery clock restarts) and nothing new starts.
 func TestStepHold(t *testing.T) {
-	r := v1Rules()
+	r := defaultRules()
 	h := classSig("mem", CategoryResource, ClassMemory, StatusHold)
 	if st, _, _ := run(nil, h, t0, 700, r); len(st) != 0 {
 		t.Fatal("hold started an alert")
@@ -110,7 +110,7 @@ func TestStepHold(t *testing.T) {
 	}
 }
 
-func TestCardV1Shapes(t *testing.T) {
+func TestCardShapes(t *testing.T) {
 	card := func(m Message) string {
 		raw, _ := json.Marshal(Card(m))
 		return string(raw)

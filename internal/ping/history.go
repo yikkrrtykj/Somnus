@@ -24,14 +24,14 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
-// History bounds (V1 bigscreen/ping/model.js: maxCompared 4, maxRaw
-// 3600 s, maxHistory 7 d, 240 overview buckets).
+// History bounds (4 compared at most, raw up to 3600 s, history up
+// to 7 d, 240 overview buckets).
 const (
 	MaxCompared    = 4
 	MaxRawSpan     = time.Hour
 	MaxHistorySpan = 7 * 24 * time.Hour
 	HistoryBuckets = 240
-	// maxRawSamples bounds one raw read (V1 24 000 expected probes).
+	// maxRawSamples bounds one raw read.
 	maxRawSamples = 24_000
 	// aggChunkParallel bounds the chunks of one aggregate read in flight.
 	aggChunkParallel = 3

@@ -18,7 +18,7 @@ const (
 )
 
 // OpticPort is one dBm sensor with the state of the port it belongs to
-// (matched by interface name, as V1 did).
+// (matched by interface name).
 type OpticPort struct {
 	Sensor string
 	DBm    float64
@@ -52,8 +52,8 @@ const (
 // StackStatus.Fresh): a target that stopped answering keeps its last read.
 func (s OpticsStatus) Fresh(now time.Time) bool { return fresh(s.At, s.Period, now) }
 
-// interfaceKey is V1 _interface_key: the short interface name inside a
-// sensor or interface name ("Te1/1/1 Receive Power Sensor" and
+// interfaceKey is the short interface name inside a sensor or
+// interface name ("Te1/1/1 Receive Power Sensor" and
 // "TenGigabitEthernet1/1/1" are both "te1/1/1").
 var ifShort = []struct{ full, short string }{
 	{"hundredgigabitethernet", "hu"}, {"fortygigabitethernet", "fo"}, {"twentyfivegigabitethernet", "twe"},

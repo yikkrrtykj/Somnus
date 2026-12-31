@@ -17,8 +17,8 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
-// RC.4 Phase B: the V1 red grace (PLAYER_OFFLINE_GRACE_SECONDS=300) on a
-// fixed clock, with real target files, seat views and identity endings.
+// RC.4 Phase B: the red grace (300 s) on a fixed clock, with real target
+// files, seat views and identity endings.
 
 // gracePing serves a Ping view whose player results the test sets: per
 // address the state and the times of successful probes.
@@ -394,7 +394,7 @@ func TestStaticTargetNeverRevokedByGrace(t *testing.T) {
 }
 
 // offline_grace_seconds: default 300, bounds 0..3600, 0 turns an
-// unreachable seat grey at once (V1 PLAYER_OFFLINE_GRACE_SECONDS=0).
+// unreachable seat grey at once.
 func TestOfflineGraceConfig(t *testing.T) {
 	c, err := Parse(json.RawMessage(`{"enabled":true,"layout":"match-5v5"}`))
 	if err != nil || c.OfflineGrace != 300*time.Second {

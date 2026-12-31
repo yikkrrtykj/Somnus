@@ -18,19 +18,19 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
-// V1 bounds (custom_ping_store.MAX_TARGETS / MAX_ACTIVE; private CIDRs 16).
+// Bounds of the custom targets of a Workspace.
 const (
 	MaxCustomTargets = 300
 	MaxCustomActive  = 100
 	MaxPrivateCIDRs  = 16
-	// HistoryRetention keeps ended resolution windows (V1 RETENTION 7 d).
+	// HistoryRetention keeps ended resolution windows (7 d).
 	HistoryRetention = 7 * 24 * time.Hour
-	// MaxHistorySegments bounds the resolution history of a Workspace
-	// (V1 MAX_SEGMENTS 100 000).
+	// MaxHistorySegments bounds the resolution history of a
+	// Workspace.
 	MaxHistorySegments = 100_000
 )
 
-// CustomGroups are the V1 groups of custom targets.
+// CustomGroups are the groups of custom targets.
 var CustomGroups = map[string]bool{"Remote": true, "Server": true, "Other": true}
 
 // Kinds of custom targets.
@@ -72,7 +72,7 @@ type EndpointWindow struct {
 	SampleNotBefore  time.Time
 }
 
-// DNSStatus values (V1 STATUSES; DNS_PENDING when no row exists yet).
+// DNSStatus values (DNS_PENDING when no row exists yet).
 const (
 	DNSOK            = "DNS_OK"
 	DNSError         = "DNS_ERROR"
@@ -205,7 +205,7 @@ func newUUID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
-// ValidCustomID reports a V1 custom id (UUID v4, lower case).
+// ValidCustomID reports a custom id (UUID v4, lower case).
 func ValidCustomID(s string) bool {
 	if len(s) != 36 || s[8] != '-' || s[13] != '-' || s[18] != '-' || s[23] != '-' || s[14] != '4' || !strings.ContainsRune("89ab", rune(s[19])) {
 		return false
@@ -507,7 +507,7 @@ func uniqueViolation(err error) bool {
 }
 
 // Create stores a new target in one write transaction that re-authorises
-// the actor, enforces the V1 bounds and writes the audit entry.
+// the actor, enforces the bounds and writes the audit entry.
 func (s *CustomStore) Create(ctx context.Context, g Guard, ws string, c CustomChange, check PolicyFunc) (CustomTarget, error) {
 	t, _, err := applyChange(CustomTarget{}, c, true, check)
 	if err != nil {

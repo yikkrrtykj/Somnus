@@ -12,7 +12,7 @@ import { MAP_LIMIT, activeLease, addressBlocks, addressState, comparePools, comp
 import { fmtBytes, fmtDateTime, fmtPct } from "../format";
 import { Panel } from "../ui";
 
-// V2.0-D F01: the V1 /dhcp pool view and iPerf3, on the Go runtimes (never
+// V2.0-D F01: the DHCP pool view and iPerf3, on the Go runtimes (never
 // simulated data). Pools are a metrics read; leases (addresses and MAC),
 // the login test, a forced refresh and iPerf need Admin / Operator.
 
@@ -52,8 +52,8 @@ function CapacityBar({ p }: { p: DHCPPool }) {
 }
 
 // In use is filled: green for a lease, blue for an excluded address somebody
-// has all the same (V1); in use without a lease is only outlined in green.
-// What nobody uses stays dark, excluded or not.
+// has all the same; in use without a lease is only outlined in green. What
+// nobody uses stays dark, excluded or not.
 const cellTone: Record<AddrState, string> = {
   pool: "border-bg-3 bg-bg-0 text-slate-400",
   used: "border-inuse bg-inuse/70 font-semibold text-white",
@@ -74,8 +74,8 @@ function matchesFilter(p: DHCPPool, f: PoolFilter): boolean {
   return true;
 }
 
-// The pool directory (V1 layout, left column): name, range, leased count
-// and utilisation; a search and a filter above it.
+// The pool directory (left column): name, range, leased count and
+// utilisation; a search and a filter above it.
 function PoolDirectory({ pools, selected, onSelect }: { pools: DHCPPool[]; selected: string | null; onSelect: (name: string) => void }) {
   const { t } = useTranslation();
   const [q, setQ] = useState("");
@@ -129,8 +129,8 @@ function PoolDirectory({ pools, selected, onSelect }: { pools: DHCPPool[]; selec
   );
 }
 
-// The IP address map of one pool (V1 layout): one cell per address of the
-// range, by /24, coloured by lease, ARP, exclusion and conflict evidence.
+// The IP address map of one pool: one cell per address of the range, by
+// /24, coloured by lease, ARP, exclusion and conflict evidence.
 function AddressMap({ p, leases, note }: { p: DHCPPool; leases: DHCPLeases | null; note: string }) {
   const { t } = useTranslation();
   const blocks = addressBlocks(p.range);
@@ -197,9 +197,9 @@ function AddressMap({ p, leases, note }: { p: DHCPPool; leases: DHCPLeases | nul
   );
 }
 
-// The selected pool (V1 layout, right column): capacity card, the SVI
-// evidence, excluded ranges and conflicts, the address map, then (once
-// leases were read) its leases and the ARP entries of its range.
+// The selected pool (right column): capacity card, the SVI evidence,
+// excluded ranges and conflicts, the address map, then (once leases
+// were read) its leases and the ARP entries of its range.
 function PoolDetail({ p, leases, cooling, left, note }: { p: DHCPPool; leases: DHCPLeases | null; cooling: boolean; left: number; note: string }) {
   const { t } = useTranslation();
   const b = poolBounds(p.range);
@@ -429,7 +429,7 @@ export function DHCPPanel({ ws }: { ws?: string }) {
   }, [act.leases.data]);
   // RC.4: the pool shown in the drill-down (kept across refreshes by name).
   const [pool, setPool] = useState<string | null>(null);
-  // V1: pools by first address; the first is selected by default.
+  // Pools by first address; the first is selected by default.
   const pools = [...(d?.pools ?? [])].sort(comparePools);
   const selected = pools.find((p) => p.name === pool) ?? pools[0] ?? null;
   // R02: leases join the pool picture only from the same read scope
@@ -442,8 +442,8 @@ export function DHCPPanel({ ws }: { ws?: string }) {
   const blocked = busy || cooling;
   const wait = cooling ? ` (${t("live.dhcp.waitS", { s: left })})` : "";
   const configured = !!v?.configured || rateLimited;
-  // Which addresses are in use is what the page is for, so the leases are read
-  // with the pools (V1), once for each read scope. The device may ask for a
+  // Which addresses are in use is what the page is for, so the leases are
+  // read with the pools, once for each read scope. The device may ask for a
   // pause first; a refused login is not tried again by itself.
   const asked = useRef<string>();
   const leasesRefused = act.leases.error instanceof ApiError && act.leases.error.status === 429;

@@ -1,8 +1,7 @@
 // Command v2soak is the V2.0-E E6 / E-R05 stability acceptance tool. It
 // samples a running V2 instance from outside (read-only) across process
 // identity (/proc/<pid>/stat & cmdline), /readyz, authenticated /live and
-// /stream (SSE), SQLite DB/WAL + delivery counters, loopback Prometheus, and
-// optional V1 shadow parity reports.
+// /stream (SSE), SQLite DB/WAL + delivery counters, and loopback Prometheus.
 //
 // Fail-closed: idle /readyz polling alone can NEVER produce a pass in
 // standalone or shadow modes; missing operational evidence produces
@@ -127,17 +126,12 @@ type Thresholds struct {
 
 // EvalOptions carries operational evidence metadata evaluated alongside samples.
 type EvalOptions struct {
-	Mode            string
-	ToolVersion     string
-	BinaryVersion   string
-	ConfigSHA256    string
-	V1ParityChecked bool
-	V1ParityPassed  bool
-	V1ParityError   string
-	V1ParitySHA256  string
-	V1ParitySummary string
-	BinarySHA256    string
-	BinaryPath      string
+	Mode          string
+	ToolVersion   string
+	BinaryVersion string
+	ConfigSHA256  string
+	BinarySHA256  string
+	BinaryPath    string
 }
 
 // Report is the final result.
@@ -171,9 +165,6 @@ type Report struct {
 	LiveAvailability      float64 `json:"live_availability"`
 	SSEChecksPassed       int     `json:"sse_checks_passed"`
 	PromAvailability      float64 `json:"prom_availability"`
-	V1ParityPassed        bool    `json:"v1_parity_passed"`
-	V1ParitySHA256        string  `json:"v1_parity_sha256,omitempty"`
-	V1ParitySummary       string  `json:"v1_parity_summary,omitempty"`
 	BinarySHA256          string  `json:"binary_sha256,omitempty"`
 	BinaryPath            string  `json:"binary_path,omitempty"`
 	SamplesSHA256         string  `json:"samples_sha256,omitempty"`
@@ -206,15 +197,6 @@ type Report struct {
 	Note               string     `json:"note"`
 }
 
-type v1ParityReport struct {
-	Passed          *bool  `json:"passed"`
-	V1Mutated       *bool  `json:"v1_mutated"`
-	ComparedTargets int    `json:"compared_targets"`
-	ComparedDevices int    `json:"compared_devices"`
-	TotalCompared   int    `json:"total_compared"`
-	Summary         string `json:"summary,omitempty"`
-}
-
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -233,7 +215,6 @@ func run(args []string, stdout io.Writer) error {
 	passwordFile := fs.String("password-file", "", "file holding login password")
 	passwordEnv := fs.String("password-env", "", "environment variable holding login password")
 	promURL := fs.String("prom-url", "", "loopback Prometheus base URL")
-	parityFile := fs.String("v1-parity-file", "", "shadow mode V1 read-only parity JSON file")
 	configPath := fs.String("config", "", "instance config path whose SHA-256 is bound into report")
 	binaryVer := fs.String("binary-version", "", "monitor binary version bound into report")
 	duration := fs.Duration("duration", 72*time.Hour, "how long to sample")
@@ -344,16 +325,6 @@ func run(args []string, stdout io.Writer) error {
 		ToolVersion:   toolVersion,
 		BinaryVersion: strings.TrimSpace(*binaryVer),
 		ConfigSHA256:  configSHA,
-	}
-	if *parityFile != "" {
-		evalOpts.V1ParityChecked = true
-		ok, sum, summary, perr := inspectParityFile(*parityFile)
-		evalOpts.V1ParitySHA256, evalOpts.V1ParitySummary = sum, summary
-		if perr != nil {
-			evalOpts.V1ParityError = perr.Error()
-		} else {
-			evalOpts.V1ParityPassed = ok
-		}
 	}
 	if *pid > 0 {
 		// The PID must be the monitor process now; its executable is hashed
@@ -864,35 +835,6 @@ func promTargets(ctx context.Context, c *http.Client, promBase string, now time.
 	return st, nil
 }
 
-// inspectParityFile checks the V1/V2 semantic parity report and returns its
-// SHA-256 and a summary, both bound into the soak report.
-func inspectParityFile(path string) (bool, string, string, error) {
-	raw, err := readBounded(path, 4<<20)
-	if err != nil {
-		return false, "", "", err
-	}
-	h := sha256.Sum256(raw)
-	sum := hex.EncodeToString(h[:])
-	var p v1ParityReport
-	if err := json.Unmarshal(raw, &p); err != nil {
-		return false, sum, "", fmt.Errorf("invalid parity json: %w", err)
-	}
-	summary := fmt.Sprintf("targets=%d devices=%d total=%d", p.ComparedTargets, p.ComparedDevices, p.TotalCompared)
-	if p.Summary != "" {
-		summary += " " + p.Summary
-	}
-	if p.Passed == nil || !*p.Passed {
-		return false, sum, summary, errors.New("v1 parity report did not pass")
-	}
-	if p.V1Mutated == nil || *p.V1Mutated {
-		return false, sum, summary, errors.New("v1 parity report indicates v1 mutation or missing v1_mutated=false")
-	}
-	if p.ComparedTargets <= 0 && p.ComparedDevices <= 0 && p.TotalCompared <= 0 {
-		return false, sum, summary, errors.New("v1 parity report has zero compared entities")
-	}
-	return true, sum, summary, nil
-}
-
 func fileSHA256(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -1057,13 +999,10 @@ func EvaluateWithOptions(samples []Sample, require time.Duration, th Thresholds,
 		Thresholds:         th,
 		MissingEvidence:    []string{},
 		Failures:           []string{},
-		V1ParityPassed:     opts.V1ParityPassed,
-		V1ParitySHA256:     opts.V1ParitySHA256,
-		V1ParitySummary:    opts.V1ParitySummary,
 		BinarySHA256:       opts.BinarySHA256,
 		BinaryPath:         opts.BinaryPath,
 		DegradedComponents: []string{},
-		Note:               "short runs validate the tool and isolated instance only; the 72 h shadow run, parity check, and field acceptance remain RC/production gates",
+		Note:               "short runs validate the tool and isolated instance only; the 72 h run and field acceptance remain RC/production gates",
 	}
 	if len(samples) == 0 {
 		rep.Verdict = "no_samples"
@@ -1375,11 +1314,6 @@ func EvaluateWithOptions(samples []Sample, require time.Duration, th Thresholds,
 	if promAttempted > 0 && rep.PromAvailability < th.MinAvailability {
 		rep.Failures = append(rep.Failures, fmt.Sprintf("prometheus availability %.5f < %.5f", rep.PromAvailability, th.MinAvailability))
 	}
-	if opts.V1ParityChecked && opts.V1ParityError != "" {
-		rep.Failures = append(rep.Failures, "v1 parity check failed: "+opts.V1ParityError)
-	} else if opts.V1ParityChecked && !opts.V1ParityPassed {
-		rep.Failures = append(rep.Failures, "v1 parity check failed")
-	}
 
 	if mode == "standalone" || mode == "shadow" {
 		if !hasPIDEvidence {
@@ -1396,9 +1330,6 @@ func EvaluateWithOptions(samples []Sample, require time.Duration, th Thresholds,
 		}
 		if promAttempted == 0 {
 			rep.MissingEvidence = append(rep.MissingEvidence, "prometheus")
-		}
-		if mode == "shadow" && !opts.V1ParityChecked {
-			rep.MissingEvidence = append(rep.MissingEvidence, "v1_parity")
 		}
 		if opts.BinarySHA256 == "" {
 			rep.MissingEvidence = append(rep.MissingEvidence, "binary_identity")

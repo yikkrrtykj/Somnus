@@ -1,8 +1,8 @@
-// Package filesd writes the controlled Prometheus file_sd directories of
-// Monitor V2 (custom, infra and player Ping, SNMP and AP targets). Every
-// directory is resolved once (symbolic links followed) and must not be,
-// contain or lie inside a V1 target directory; a path that exists but is not
-// a regular file is never written through or removed.
+// Package filesd writes the controlled Prometheus file_sd directories
+// (custom, infra and player Ping, SNMP and AP targets). Every directory is
+// resolved once (symbolic links followed) and must not be, contain or lie
+// inside a reserved directory; a path that exists but is not a regular file
+// is never written through or removed.
 package filesd
 
 import (
@@ -63,12 +63,12 @@ func Open(dir, label, what string, forbidden ...string) (Dir, error) {
 	if st, err := os.Stat(real); err != nil || !st.IsDir() {
 		return Dir{}, errors.New(label + " is not a directory")
 	}
-	for _, v1 := range forbidden {
-		if r, err := filepath.EvalSymlinks(v1); err == nil {
-			v1 = r
+	for _, f := range forbidden {
+		if r, err := filepath.EvalSymlinks(f); err == nil {
+			f = r
 		}
-		if Within(real, v1) || Within(v1, real) {
-			return Dir{}, errors.New(label + " must not overlap a V1 target directory")
+		if Within(real, f) || Within(f, real) {
+			return Dir{}, errors.New(label + " must not overlap a reserved target directory")
 		}
 	}
 	return Dir{path: real, what: what}, nil

@@ -71,10 +71,10 @@ type Capacity struct {
 }
 
 // Line is one ISP / WAN line of the inventory. ID (metric_target +
-// metric_ifindex) is the external, language-neutral key (V1 canonical);
-// Generation increases when the same key starts to mean another port or
-// device, and ValidFrom is when the current generation started: traffic is
-// attributed to a generation only from ValidFrom on.
+// metric_ifindex) is the external, language-neutral key; Generation
+// increases when the same key starts to mean another port or device, and
+// ValidFrom is when the current generation started: traffic is attributed
+// to a generation only from ValidFrom on.
 type Line struct {
 	ID               string   `json:"id"`
 	Generation       int      `json:"generation"`
@@ -331,8 +331,8 @@ func ReconcileWith(cfg Config, inv Inventory, resolved map[string]Seg, now time.
 		add(l)
 	}
 	// Manual metadata that bound no discovered line stays visible as an
-	// unbound line: its traffic cannot be attributed (V1 queried by label
-	// name here; V2 never matches series by a display name).
+	// unbound line: its traffic cannot be attributed (series are never
+	// matched by a display name).
 	unread := !firewallRead(cfg, inv)
 	bound := map[string]bool{}
 	for _, l := range lines {

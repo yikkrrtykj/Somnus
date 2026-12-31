@@ -118,7 +118,7 @@ func TestValidateNotificationKnownCategories(t *testing.T) {
 	}
 }
 
-// #231：网络事件规则（V1 alerts.syslog_alert_types 等）逐项校验。
+// #231：网络事件规则逐项校验。
 func TestValidateNotificationNetworkEventRules(t *testing.T) {
 	ok := wsconfig.Notification{NetworkEventKinds: &[]string{"mac_flap", "storm_control"},
 		GatewayMACs: []string{"0011.2233.4455", "aa:bb:cc:dd:ee:ff"}, GatewayUplinkPorts: []string{"Gi1/0/48", "Po1"},

@@ -118,16 +118,15 @@ type Notification struct {
 	// saved (nil: notify.LegacyCategories). A default category missing from
 	// it was added later and is on (notify.EffectiveCategories).
 	KnownCategories []string `json:"known_categories,omitempty"`
-	// SustainSeconds / RecoverSeconds override the Ping alerts (0: V1's
+	// SustainSeconds / RecoverSeconds override the Ping alerts (0: the
 	// per-class timing, notify.DefaultClasses; 10-3600). RecoverSeconds
 	// counts for the AP controller too, whose alert always waits two minutes.
 	SustainSeconds int `json:"sustain_seconds,omitempty"`
 	RecoverSeconds int `json:"recover_seconds,omitempty"`
-	// Network event rules (device syslog, #231; V1 alerts.syslog_alert_types,
-	// gateway_macs, gateway_uplink_ports, mac_flap_window_seconds,
-	// mac_flap_threshold). NetworkEventKinds nil: syslog.DefaultKinds
-	// (storm control off); an empty list turns every kind off and is kept as []
-	// when saved. MACFlapWindowSeconds / MACFlapThreshold 0: 60 s / 3.
+	// Network event rules (device syslog, #231). NetworkEventKinds nil:
+	// syslog.DefaultKinds (storm control off); an empty list turns every kind
+	// off and is kept as [] when saved. MACFlapWindowSeconds /
+	// MACFlapThreshold 0: 60 s / 3.
 	NetworkEventKinds    *[]string `json:"network_event_kinds,omitempty"`
 	GatewayMACs          []string  `json:"gateway_macs,omitempty"`
 	GatewayUplinkPorts   []string  `json:"gateway_uplink_ports,omitempty"`
@@ -138,9 +137,9 @@ type Notification struct {
 // Notifications groups the saved channels.
 type Notifications struct {
 	Feishu Notification `json:"feishu"`
-	// FeishuBot is the Feishu custom app that answers group commands (V1
-	// feishu_bridge). Absent means no bot; a pointer keeps the digest of
-	// existing aggregates unchanged.
+	// FeishuBot is the Feishu custom app that answers group commands.
+	// Absent means no bot; a pointer keeps the digest of existing
+	// aggregates unchanged.
 	FeishuBot *FeishuBot `json:"feishu_bot,omitempty"`
 }
 
@@ -148,12 +147,12 @@ type Notifications struct {
 // cards. AppSecret is a secret ({"$secret": ...}). Chat is the group's
 // oc_ id or its exact name. Lark selects the open.larksuite.com host.
 //
-// Pending deletion (V1 DEVICE_PENDING_DELETE): a switch alerting offline
-// for 48 hours is put to the group with keep/delete buttons. DeleteApply
-// false (the default) is a dry run: "确认删除" only says what would be
-// removed. DeleteApply true removes the switch from the configuration
-// with the rights of the V2 user DeleteAs, who must be allowed to write
-// the configuration; the press is audited with the Feishu operator.
+// Pending deletion: a switch alerting offline for 48 hours is put to the
+// group with keep/delete buttons. DeleteApply false (the default) is a
+// dry run: "确认删除" only says what would be removed. DeleteApply true
+// removes the switch from the configuration with the rights of the V2
+// user DeleteAs, who must be allowed to write the configuration; the
+// press is audited with the Feishu operator.
 type FeishuBot struct {
 	Enabled     bool            `json:"enabled"`
 	AppID       string          `json:"app_id,omitempty"`
@@ -165,8 +164,8 @@ type FeishuBot struct {
 }
 
 // DHCPSource is the Workspace's DHCP server for the read-only pool view
-// (V1 /dhcp; V2.0-D F01/R08). Kind "" disables it; Password and
-// EnablePassword are secrets ({"$secret": ...}).
+// (V2.0-D F01/R08). Kind "" disables it; Password and EnablePassword
+// are secrets ({"$secret": ...}).
 type DHCPSource struct {
 	Kind                string          `json:"kind"`
 	Address             string          `json:"address,omitempty"`
@@ -180,7 +179,7 @@ type DHCPSource struct {
 	RefreshSeconds      int             `json:"refresh_seconds,omitempty"`
 }
 
-// Diagnostics are the operator diagnostics of a Workspace (V1 /dhcp and
+// Diagnostics are the operator diagnostics of a Workspace (DHCP and
 // iPerf3). They run only on request; an Apply reloads nothing.
 type Diagnostics struct {
 	DHCP  DHCPSource     `json:"dhcp"`

@@ -13,10 +13,10 @@ import (
 // AP target files (B2-R05). Every Workspace publishes to its own file in
 // one controlled directory (the application's infra_ap_target_dir): the
 // file name is derived from the Workspace ID, so no configuration can
-// name another Workspace's or the V1 generator's file. The directory is
-// resolved once (symbolic links followed) and must not be, contain or
-// lie inside the V1 topology target directory, so no alias reaches a
-// file V1 owns. A path that exists but is not a regular file (a link, a
+// name another Workspace's file. The directory is resolved once
+// (symbolic links followed) and must not be, contain or lie inside a
+// reserved target directory, so no alias reaches a file of another
+// program. A path that exists but is not a regular file (a link, a
 // directory) is never written through.
 
 // TargetDir is a resolved, controlled AP target directory.
@@ -27,7 +27,7 @@ const maxTargetFileBytes = 4 << 20
 
 // OpenTargetDir resolves and checks dir.
 func OpenTargetDir(dir string) (TargetDir, error) {
-	d, err := filesd.Open(dir, "ap target dir", "ap targets", V1APTargetDir)
+	d, err := filesd.Open(dir, "ap target dir", "ap targets", ReservedAPTargetDir)
 	return TargetDir{d}, err
 }
 

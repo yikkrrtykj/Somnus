@@ -154,7 +154,7 @@ type Config struct {
 	InfraRefreshInterval Duration `json:"infra_refresh_interval"`
 	// InfraAPTargetDir is the controlled directory of the per-Workspace AP
 	// target files (empty: AP targets are never written). It must not
-	// overlap the V1 topology target directory.
+	// overlap a reserved target directory.
 	InfraAPTargetDir string `json:"infra_ap_target_dir"`
 
 	// B3 monitoring runtime (Ping, custom Ping DNS, players, topology,
@@ -167,11 +167,12 @@ type Config struct {
 	MonitorRefreshInterval Duration `json:"monitor_refresh_interval"`
 	// MonitorCustomTargetDir is the controlled directory of the
 	// per-Workspace custom Ping target files (empty: never written). It
-	// must not overlap a V1 target directory.
+	// must not overlap a reserved target directory.
 	MonitorCustomTargetDir string `json:"monitor_custom_target_dir"`
 	// MonitorPlayerTargetDir is the controlled directory of per-Workspace
-	// player-ping file_sd target files (empty: never written). Must not overlap
-	// MonitorCustomTargetDir, InfraAPTargetDir, or V1 target directories.
+	// player-ping file_sd target files (empty: never written). Must not
+	// overlap MonitorCustomTargetDir, InfraAPTargetDir, or a reserved target
+	// directory.
 	MonitorPlayerTargetDir string `json:"monitor_player_target_dir"`
 	// SSE bounds (B3-8 / B3-R05).
 	SSEMaxConnections     int      `json:"sse_max_connections"`
@@ -214,7 +215,7 @@ type Config struct {
 	AlertMaxRows int `json:"alert_max_rows"`
 	// SyslogListen is the UDP address device syslog is received on (#231).
 	// "auto" (default): 0.0.0.0:514 in standalone mode, off in shadow mode
-	// (V1's rsyslog owns the port there); "off" disables it. Only
+	// (another receiver may own the port there); "off" disables it. Only
 	// datagrams from addresses in the collection plan are accepted.
 	SyslogListen string `json:"syslog_listen"`
 	// SyslogRetention / SyslogMaxRows bound the stored device logs.
@@ -631,13 +632,14 @@ func (c Config) EffectiveDeployMode() string {
 	return "standalone"
 }
 
-// V1TargetDirs are the V1 Prometheus target locations (container path and
-// Docker volume root). V2 never writes there in shadow mode.
-var V1TargetDirs = []string{"/etc/prometheus/targets", "/var/lib/docker/volumes"}
+// ReservedTargetDirs are the default target locations of another
+// Prometheus on the host (container path and Docker volume root). Nothing
+// is written there in shadow mode.
+var ReservedTargetDirs = []string{"/etc/prometheus/targets", "/var/lib/docker/volumes"}
 
 // shadowProblems enforces the shadow-mode hard ban (Roadmap 8.1): no
-// external notification (enforced by the runtime), no write into V1
-// target locations or the V1 deployment, and no V2 SNMP collection without
+// external notification (enforced by the runtime), no write into the
+// target locations of another Prometheus, and no SNMP collection without
 // the approved scope.
 func (c Config) shadowProblems() []string {
 	if !c.ShadowMode {
@@ -654,13 +656,10 @@ func (c Config) shadowProblems() []string {
 		if d == "" {
 			continue
 		}
-		for _, v1 := range V1TargetDirs {
-			if targetDirsOverlap(d, v1) {
-				out = append(out, fmt.Sprintf("shadow_mode: %s overlaps the V1 location %s", d, v1))
+		for _, r := range ReservedTargetDirs {
+			if targetDirsOverlap(d, r) {
+				out = append(out, fmt.Sprintf("shadow_mode: %s overlaps the reserved location %s", d, r))
 			}
-		}
-		if strings.Contains(d, "librenms+grafana") {
-			out = append(out, fmt.Sprintf("shadow_mode: %s is inside the V1 deployment", d))
 		}
 	}
 	if c.CollectionEnabled && !c.ShadowCollectionApproved {

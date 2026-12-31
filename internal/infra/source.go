@@ -39,7 +39,7 @@ var allowedRawMetrics = map[string]bool{
 	"unpoller_device_info": true,
 }
 
-// trustedJobs are the V1 jobs whose labels the domain trusts.
+// trustedJobs are the jobs whose labels the domain trusts.
 var trustedJobs = map[string]bool{
 	"firewall-snmp": true, "infra-fw-snmp": true, "infra-switch-ifmib": true, "infra-fw-ha-snmp": true, WatchGuardJob: true, "infra-switch-resources": true,
 	"infra-switch-snmp": true, "infra-ap-ping": true, "unifi": true,

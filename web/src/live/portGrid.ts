@@ -1,9 +1,9 @@
 import { naturalCompare } from "./topoLayout";
 import { portStatus, type InspectorPort } from "./topology";
 
-// The ports of a device laid out as on its front (V1 port-panel.js): one
-// block per stack member, its banks by kind of port, 24 or more in two rows
-// (odd above even, or even above odd where the numbers start at 0).
+// The ports of a device laid out as on its front: one block per stack
+// member, its banks by kind of port, 24 or more in two rows (odd above
+// even, or even above odd where the numbers start at 0).
 
 export interface PortCell {
   port: InspectorPort;

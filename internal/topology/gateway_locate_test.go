@@ -12,9 +12,9 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
 )
 
-// RC.4 I (V1 parity): a configured game server sits under the switch port
-// its MAC is learned on; without unique confirmed edge evidence it has no
-// location (never an invented link).
+// RC.4 I: a configured game server sits under the switch port its MAC is
+// learned on; without unique confirmed edge evidence it has no location
+// (never an invented link).
 func TestLocateGatewaysByARPAndEdgeFDB(t *testing.T) {
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	g := NewGraph()

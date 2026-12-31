@@ -103,7 +103,7 @@ func withEvidence(i int, s *Sample) {
 func TestRuntimeEvidenceFailures(t *testing.T) {
 	long := Thresholds{MinAvailability: 0.999, MaxReadyMillis: 500, MaxRSSGrowth: 0.25, MaxFDGrowth: 64, MaxWALBytes: 256 << 20, Warmup: time.Hour,
 		ShadowNoSend: true, MaxCPUPercent: 200, MaxGoroutineGrowth: 500, MaxHeapGrowth: 1, MaxPromStale: time.Minute, MaxLiveMillis: 1000, MaxPromQueryMs: 1000}
-	opts := EvalOptions{Mode: "shadow", BinarySHA256: "ab", BinaryVersion: "v", ConfigSHA256: "cd", V1ParityChecked: true, V1ParityPassed: true}
+	opts := EvalOptions{Mode: "shadow", BinarySHA256: "ab", BinaryVersion: "v", ConfigSHA256: "cd"}
 	for name, c := range map[string]struct {
 		mut  func(i int, s *Sample)
 		want string
@@ -243,10 +243,6 @@ func TestEndToEndStandaloneAndShadowSoakRuns(t *testing.T) {
 	if err := os.WriteFile(pwFile, []byte("secret-pass\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	parityFile := filepath.Join(tmp, "parity.json")
-	if err := os.WriteFile(parityFile, []byte(`{"passed":true,"v1_mutated":false,"compared_targets":12}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
 
 	v2Srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -342,11 +338,10 @@ func TestEndToEndStandaloneAndShadowSoakRuns(t *testing.T) {
 	}
 	exe := filepath.Base(self)
 	for _, tc := range []struct {
-		mode  string
-		extra []string
+		mode string
 	}{
 		{mode: "standalone"},
-		{mode: "shadow", extra: []string{"-v1-parity-file", parityFile}},
+		{mode: "shadow"},
 	} {
 		outDir := filepath.Join(tmp, "out-"+tc.mode)
 		args := []string{
@@ -367,7 +362,6 @@ func TestEndToEndStandaloneAndShadowSoakRuns(t *testing.T) {
 			"-expect-down", "firewall-snmp/192.0.2.2",
 			"-out", outDir,
 		}
-		args = append(args, tc.extra...)
 		var outBuf strings.Builder
 		if err := run(args, &outBuf); err != nil {
 			t.Fatalf("%s soak failed: %v\nout=%s", tc.mode, err, outBuf.String())
@@ -378,9 +372,6 @@ func TestEndToEndStandaloneAndShadowSoakRuns(t *testing.T) {
 		}
 		if rep.Verdict != "short_run_passed" || len(rep.MissingEvidence) != 0 || rep.BinarySHA256 == "" || rep.SamplesSHA256 == "" || rep.GoroutinesMax != 40 || rep.LiveAvailability != 1 || rep.PromAvailability != 1 || rep.SSEChecksPassed == 0 || rep.ConfigSHA256 == "" || rep.BinaryVersion != "v2.0.0-rc" {
 			t.Fatalf("%s unexpected report: %+v", tc.mode, rep)
-		}
-		if tc.mode == "shadow" && !rep.V1ParityPassed {
-			t.Fatalf("shadow mode did not record v1_parity_passed: %+v", rep)
 		}
 		// The 600 s job scraped 290 s ago is on time; the expected down
 		// target is recorded, not hidden.
@@ -416,19 +407,6 @@ func TestEndToEndStandaloneAndShadowSoakRuns(t *testing.T) {
 	promLate.Store(false)
 	promExtraDown.Store(false)
 
-	// Bad parity file (v1_mutated=true) must fail shadow soak.
-	badParity := filepath.Join(tmp, "bad-parity.json")
-	_ = os.WriteFile(badParity, []byte(`{"passed":true,"v1_mutated":true,"compared_targets":12}`), 0o600)
-	var badOut strings.Builder
-	err = run([]string{
-		"-mode", "shadow", "-url", v2Srv.URL, "-pid", fmt.Sprint(pid), "-data-dir", dataDir,
-		"-workspace", "demo", "-username", "admin", "-password-file", pwFile,
-		"-prom-url", promSrv.URL, "-v1-parity-file", badParity, "-expect-exe", exe,
-		"-duration", "120ms", "-interval", "50ms", "-require", "100ms", "-out", filepath.Join(tmp, "out-bad-parity"),
-	}, &badOut)
-	if err == nil || !strings.Contains(badOut.String(), `"verdict": "failed"`) {
-		t.Fatalf("expected failed verdict on v1_mutated parity file, err=%v out=%s", err, badOut.String())
-	}
 }
 
 // A PID that is not the monitor executable is refused before sampling.

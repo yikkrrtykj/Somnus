@@ -5,9 +5,7 @@ import (
 	"strings"
 )
 
-// netCardText is V1's network syslog card wording
-// (alertmanager-feishu-bridge.py build_network_syslog_card,
-// network_syslog.py titles and hints, feishu_bridge/alert_reason.py).
+// netCardText is the network syslog card wording.
 type netClassText struct{ firing, resolved string }
 
 var netClasses = map[string]map[string]netClassText{
@@ -90,7 +88,7 @@ var netText = map[string]map[string]string{
 	},
 }
 
-// errDisableReason keeps the switch's raw reason and adds V1's hint.
+// errDisableReason keeps the switch's raw reason and adds a hint.
 func errDisableReason(raw, lang string) string {
 	t := netText[lang]
 	raw = strings.TrimSpace(raw)

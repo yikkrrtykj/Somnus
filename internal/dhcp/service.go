@@ -15,8 +15,8 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
-// Timing contract (V1 dhcp_runtime.py + V2.0-D D-R07): a device session at
-// most once every MinIntervalSeconds (30 s floor, even forced or across
+// Timing contract (V2.0-D D-R07): a device session at most once every
+// MinIntervalSeconds (30 s floor, even forced or across
 // Dashboard/Leases/Test/HostKeyProbe/Workspaces), with cache reuse on normal
 // reads for refresh-5 s (at least 10 s).
 const (
@@ -84,7 +84,7 @@ type deviceGuard struct {
 	lastProbe   time.Time
 	// leasesFor: the Workspace whose pools were just read. Its one lease
 	// read need not wait: the page shows both, and pools without leases say
-	// nothing about which addresses are in use (V1 read them together).
+	// nothing about which addresses are in use.
 	leasesFor string
 }
 

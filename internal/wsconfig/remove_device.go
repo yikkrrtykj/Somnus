@@ -9,15 +9,14 @@ import (
 )
 
 // RemoveDevice takes one device address out of the Workspace configuration
-// (the Feishu "确认删除" of a long-offline switch, V1 pending delete): its
-// ICMP gateways and resource collection (infra), its SNMP target
-// (collection) and its Ping target (monitor: left there, the switch would
-// go on being pinged and alerted). Like ApplyDisplay it goes through the
-// same transaction as every other change (authorisation, expected revision,
-// draft, pre-flight, idempotent Apply, revision, audit and operation),
-// composed on the server.
-// Only those four lists change; a device the configuration does not name
-// is refused, never an empty change.
+// (the Feishu "确认删除" of a long-offline switch): its ICMP gateways and
+// resource collection (infra), its SNMP target (collection) and its Ping
+// target (monitor: left there, the switch would go on being pinged and
+// alerted). Like ApplyDisplay it goes through the same transaction as every
+// other change (authorisation, expected revision, draft, pre-flight,
+// idempotent Apply, revision, audit and operation), composed on the server.
+// Only those four lists change; a device the configuration does not name is
+// refused, never an empty change.
 
 // RemoveResult is the outcome: the entries removed and the operation.
 type RemoveResult struct {

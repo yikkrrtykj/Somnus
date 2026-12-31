@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-func TestRouteFollowsV1EventScope(t *testing.T) {
+func TestRouteFollowsEventScope(t *testing.T) {
 	cases := []struct {
 		text, event, want string
 		ok                bool
@@ -42,7 +42,7 @@ func TestRouteFollowsV1EventScope(t *testing.T) {
 	}
 }
 
-func TestKindKnowsTheV1Words(t *testing.T) {
+func TestKindKnowsTheWords(t *testing.T) {
 	for in, want := range map[string]string{
 		"": KindHelp, "帮助": KindHelp, "HELP": KindHelp, "网络巡检": KindNetwork, "离线": KindNetwork,
 		"Check  Network": KindNetwork, "光功率巡检": KindFiber, "上联巡检": KindUplink, "待删除设备": KindPending,
@@ -240,7 +240,7 @@ func TestValidators(t *testing.T) {
 	}
 }
 
-func TestStackHealthFollowsV1(t *testing.T) {
+func TestStackHealthLevels(t *testing.T) {
 	ok := Stack{Name: "core", Address: "10.0.0.1", Ring: 1, Members: []StackMember{{1, 1, 4}, {2, 4, 4}, {3, 2, 4}}}
 	if !ok.IsStack() || !ok.Healthy() {
 		t.Fatal("a ready stack is healthy")

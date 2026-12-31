@@ -10,16 +10,16 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
 )
 
-var v1PlayerOverlapDirs = []string{"/etc/prometheus/targets/custom", "/etc/prometheus/targets/topology"}
+var reservedPlayerDirs = []string{"/etc/prometheus/targets/custom", "/etc/prometheus/targets/topology"}
 
 // TargetDir is a controlled per-Workspace Prometheus file_sd directory for player-ping targets only.
 type TargetDir struct{ d filesd.Dir }
 
 const playerFilePrefix = "v2-player-ping-"
 
-// OpenTargetDir resolves symlinks and validates that dir is safe and does not overlap V1 target directories.
+// OpenTargetDir resolves symlinks and validates that dir is safe and does not overlap a reserved directory.
 func OpenTargetDir(dir string) (TargetDir, error) {
-	d, err := filesd.Open(dir, "player target dir", "player targets", v1PlayerOverlapDirs...)
+	d, err := filesd.Open(dir, "player target dir", "player targets", reservedPlayerDirs...)
 	return TargetDir{d}, err
 }
 
