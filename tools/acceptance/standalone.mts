@@ -224,8 +224,10 @@ function lost(was, is, at = "") {
     return Array.isArray(is) && is.length === was.length ? was.flatMap((x, i) => lost(x, is[i], `${at}/${i}`)) : [{ at, was, is }];
   }
   if (was && typeof was === "object") return Object.keys(was).flatMap((k) => lost(was[k], is?.[k], `${at}/${k}`));
-  return was === is ? [] : [{ at, was, is }];
+  return named(was) === named(is) ? [] : [{ at, was, is }];
 }
+// Values that an upgrade from 2.3.1 or earlier writes with the name of now.
+const named = (v: Json) => typeof v === "string" ? v.replace("/etc/monitor-v2/", "/etc/somnus/").replace(/^v2-default$/, "default") : v;
 
 async function remember() {
   await applyConfig((c) => {

@@ -430,6 +430,19 @@ if [ -n "$NEXT_TGZ" ]; then
   # What the site filled in, the Feishu page included, is the same after
   # every step below.
   drv remember
+  if [ "$N" = monitor-v2 ] && [ -f "${NPKG}/deploy/systemd/somnus.service" ]; then
+    # The machine goes down while the folders are being renamed: the way back
+    # that the installer names brings everything back under the old names.
+    if SOMNUS_DEPLOY_KILL_AT=moved_etc bash "${NPKG}/deploy/upgrade.sh" >"${WORK}/cut.log" 2>&1; then rec upgrade.cut_off 0 '"went through"'; fi
+    if [ ! -d /opt/somnus ] || [ ! -d /var/lib/monitor-v2 ]; then rec upgrade.cut_off 0 "$(jstr "$(tail -3 "${WORK}/cut.log")")"; fi
+    bash "${NPKG}/deploy/rollback.sh" --level program --to "$VERSION" 2>&1 | tee "${WORK}/cut-back.log"
+    wait_ready
+    [ "$("${BIN}/${MAIN}" version)" = "$VERSION" ] || rec upgrade.cut_off_and_back 0 "$(jstr "$("${BIN}/${MAIN}" version)")"
+    drv verify
+    drv kept
+    [ "$(player_samples)" -ge "$before" ] || rec upgrade.cut_off_and_back 0 '"history lost"'
+    rec upgrade.cut_off_and_back 1 "$(jstr "$(tail -1 "${WORK}/cut-back.log")")"
+  fi
   bash "${NPKG}/deploy/upgrade.sh" 2>&1 | tee "${WORK}/upgrade.log"
   grep -q "readiness=verified" "${WORK}/upgrade.log" || rec upgrade.readiness_verified 0 "$(jstr "$(tail -3 "${WORK}/upgrade.log")")"
   units

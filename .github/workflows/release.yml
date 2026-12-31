@@ -1,6 +1,8 @@
 # Puts the packages that "Somnus" built and accepted on main into a public
-# GitHub Release, byte for byte, under names that never change, so a server
-# installs from releases/latest without a GitHub login. Nothing is built here.
+# GitHub Release, byte for byte, so a server installs from releases/latest
+# without a GitHub login. The file names carry the version; SHA256SUMS keeps its
+# name, and the commands of the README read the others from it. Nothing is
+# built here.
 # Started by hand: Actions, "发布安装包", Run workflow.
 name: 发布安装包
 
@@ -84,11 +86,11 @@ jobs:
               exit 1
             fi
             grep -q CHANGE_ME_SNMP_COMMUNITY "x-$arch/deploy/standalone/snmp-auth.yml.example"
-            cp "${files[0]}" "out/somnus-linux-$arch.tar.gz"
+            cp "${files[0]}" out/
           done
-          (cd out && sha256sum somnus-linux-*.tar.gz | tee SHA256SUMS)
-          # Same bytes as the accepted packages.
-          diff <(cut -d' ' -f1 in/SHA256SUMS-* | sort) <(cut -d' ' -f1 out/SHA256SUMS | sort)
+          (cd out && sha256sum somnus-*.tar.gz | tee SHA256SUMS)
+          # Same names and bytes as the accepted packages.
+          diff <(sort in/SHA256SUMS-*) <(sort out/SHA256SUMS)
           [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
           # A server tells releases apart by the number alone.
           if gh api "repos/$GH_REPO/git/ref/tags/v$version" >/dev/null 2>&1; then
@@ -115,8 +117,8 @@ jobs:
 
           安装和升级命令见[首页说明](https://github.com/$GH_REPO#安装)。
 
-          - \`somnus-linux-amd64.tar.gz\`：amd64 服务器
-          - \`somnus-linux-arm64.tar.gz\`：arm64 服务器
+          - \`somnus-$VERSION-linux-amd64.tar.gz\`：amd64 服务器
+          - \`somnus-$VERSION-linux-arm64.tar.gz\`：arm64 服务器
           - \`SHA256SUMS\`：校验下载是否完整
           - Source code 是源代码，不能用于安装
 
@@ -124,7 +126,7 @@ jobs:
           EOF
           { cat changes.md; echo; cat about.md; } >notes.md
           gh release create "$tag" --target "$SOURCE_SHA" --title "Somnus ${VERSION}" --notes-file notes.md --latest \
-            out/somnus-linux-amd64.tar.gz out/somnus-linux-arm64.tar.gz out/SHA256SUMS
+            "out/somnus-$VERSION-linux-amd64.tar.gz" "out/somnus-$VERSION-linux-arm64.tar.gz" out/SHA256SUMS
       - name: Download it again without a login
         shell: bash
         run: |
@@ -132,8 +134,9 @@ jobs:
           unset GH_TOKEN
           mkdir anon && cd anon
           url="https://github.com/$GH_REPO/releases/latest/download"
-          for f in SHA256SUMS somnus-linux-amd64.tar.gz somnus-linux-arm64.tar.gz; do
-            curl -fsSL --retry 5 --retry-all-errors -O "$url/$f"
-          done
+          curl -fsSL --retry 5 --retry-all-errors -O "$url/SHA256SUMS"
           diff SHA256SUMS ../out/SHA256SUMS
+          while read -r _ f; do
+            curl -fsSL --retry 5 --retry-all-errors -O "$url/$f"
+          done <SHA256SUMS
           sha256sum --strict -c SHA256SUMS

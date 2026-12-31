@@ -78,9 +78,8 @@ write memory
 以下命令下载最新安装包（约 73 MB），校验通过后开始安装。下载支持断点续传，中断后可重新执行。
 
 ```bash
-f=somnus-linux-amd64.tar.gz
 url=https://github.com/yikkrrtykj/somnus/releases/latest/download
-sum="$(curl -fsSL --retry 10 --retry-all-errors "$url/SHA256SUMS" | grep " $f\$")" &&
+sum="$(curl -fsSL --retry 10 --retry-all-errors "$url/SHA256SUMS" | grep linux-amd64)" && f="${sum##* }" &&
 dir="/opt/somnus-packages/$(echo "$sum" | cut -c1-12)" && mkdir -p "$dir" && cd "$dir" &&
 for i in $(seq 100); do
   echo "$sum" | sha256sum -c --status 2>/dev/null && break
@@ -91,10 +90,10 @@ echo "$sum" | sha256sum -c - && tar -xzf "$f" && cd somnus-*/ && ./deploy/instal
 
 **离线安装**
 
-在其他电脑上从 [Releases](https://github.com/yikkrrtykj/somnus/releases/latest) 下载 `somnus-linux-amd64.tar.gz`，上传到服务器的 `/opt` 目录，然后执行：
+在其他电脑上从 [Releases](https://github.com/yikkrrtykj/somnus/releases/latest) 下载 `somnus-<版本>-linux-amd64.tar.gz`，上传到服务器的 `/opt` 目录，然后执行（有多个版本时使用最新版本）：
 
 ```bash
-cd /opt && f=somnus-linux-amd64.tar.gz && d="$(tar -tzf "$f" | head -1)" &&
+cd /opt && f="$(ls somnus-[0-9]*-linux-amd64.tar.gz | sort -V | tail -1)" && echo "$f" && d="$(tar -tzf "$f" | head -1)" &&
 tar -xzf "$f" && chmod 755 "$d" && cd "$d" && ./deploy/install.sh
 ```
 
@@ -150,9 +149,8 @@ tar -xzf "$f" && chmod 755 "$d" && cd "$d" && ./deploy/install.sh
 **在线升级**
 
 ```bash
-f=somnus-linux-amd64.tar.gz
 url=https://github.com/yikkrrtykj/somnus/releases/latest/download
-sum="$(curl -fsSL --retry 10 --retry-all-errors "$url/SHA256SUMS" | grep " $f\$")" &&
+sum="$(curl -fsSL --retry 10 --retry-all-errors "$url/SHA256SUMS" | grep linux-amd64)" && f="${sum##* }" &&
 dir="/opt/somnus-packages/$(echo "$sum" | cut -c1-12)" && mkdir -p "$dir" && cd "$dir" &&
 for i in $(seq 100); do
   echo "$sum" | sha256sum -c --status 2>/dev/null && break
@@ -163,10 +161,10 @@ echo "$sum" | sha256sum -c - && tar -xzf "$f" && cd somnus-*/ && ./deploy/upgrad
 
 **离线升级**
 
-将新版 `somnus-linux-amd64.tar.gz` 上传到服务器的 `/opt` 目录，覆盖旧文件，然后执行：
+将新版 `somnus-<版本>-linux-amd64.tar.gz` 上传到服务器的 `/opt` 目录，然后执行（有多个版本时使用最新版本）：
 
 ```bash
-cd /opt && f=somnus-linux-amd64.tar.gz && d="$(tar -tzf "$f" | head -1)" &&
+cd /opt && f="$(ls somnus-[0-9]*-linux-amd64.tar.gz | sort -V | tail -1)" && echo "$f" && d="$(tar -tzf "$f" | head -1)" &&
 tar -xzf "$f" && chmod 755 "$d" && cd "$d" && ./deploy/upgrade.sh
 ```
 
@@ -231,7 +229,7 @@ ss -ltnp 'sport = :8088'
 安装包下载不完整或已损坏，删除后重新执行安装或升级命令：
 
 ```bash
-rm -f /opt/somnus-packages/*/somnus-linux-*.tar.gz
+rm -f /opt/somnus-packages/*/somnus-*.tar.gz
 ```
 
 ### 其他电脑无法打开网页
