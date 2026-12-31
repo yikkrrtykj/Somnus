@@ -412,7 +412,7 @@ func TestEndToEndSoakRuns(t *testing.T) {
 func TestPIDMustBeMonitor(t *testing.T) {
 	err := run([]string{"-mode", "standalone", "-url", "http://127.0.0.1:1", "-pid", fmt.Sprint(os.Getpid()),
 		"-duration", "60ms", "-interval", "50ms", "-out", filepath.Join(t.TempDir(), "o")}, &strings.Builder{})
-	if err == nil || !strings.Contains(err.Error(), "not monitor") {
+	if err == nil || !strings.Contains(err.Error(), "not somnus") {
 		t.Fatalf("want pid identity refusal, got %v", err)
 	}
 }
