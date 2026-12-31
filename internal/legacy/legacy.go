@@ -44,6 +44,13 @@ const (
 	CommunityEnvNow = "SOMNUS_SNMP_COMMUNITY"
 )
 
+// ConfigDir is where the files a configuration names were, ConfigDirNow where
+// the upgrade took them (deploy/legacy.sh).
+const (
+	ConfigDir    = "/etc/monitor-v2/"
+	ConfigDirNow = "/etc/somnus/"
+)
+
 // sources say where a configuration, or a part of it, came from.
 var sources = map[string]string{"v2-default": "default", "v1-import": "import", "v1_default": "default", "v1_port_speed": "port_speed"}
 
@@ -59,7 +66,7 @@ func Source(stored string) string {
 // are of today. The secrets in it stay as they are, sealed under the path they
 // had (SecretPaths).
 func Config(body []byte) []byte {
-	if !bytes.Contains(body, []byte(`"v1-snmp`)) && !bytes.Contains(body, []byte(CommunityEnv)) && !holdsSource(body) {
+	if !bytes.Contains(body, []byte(`"v1-snmp`)) && !bytes.Contains(body, []byte(CommunityEnv)) && !bytes.Contains(body, []byte(ConfigDir)) && !holdsSource(body) {
 		return body
 	}
 	var top map[string]any
@@ -94,7 +101,11 @@ func Config(body []byte) []byte {
 		}
 	}
 	for _, c := range held {
-		rename(object(c), "community_env", map[string]string{CommunityEnv: CommunityEnvNow})
+		c := object(c)
+		rename(c, "community_env", map[string]string{CommunityEnv: CommunityEnvNow})
+		if file, ok := c["community_file"].(string); ok && strings.HasPrefix(file, ConfigDir) {
+			c["community_file"] = ConfigDirNow + strings.TrimPrefix(file, ConfigDir)
+		}
 	}
 	if targets, ok := collection["targets"].([]any); ok {
 		for _, t := range targets {

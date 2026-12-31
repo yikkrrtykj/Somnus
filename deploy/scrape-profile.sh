@@ -18,7 +18,7 @@ run_profile() {
   action="$1"
   etc="$(p "$ETC_DIR")"
   prom_cfg="${etc}/prometheus/prometheus.yml"
-  rules_cfg="${etc}/prometheus/somnus.rules.yml"
+  rules_cfg="${etc}/prometheus/${LAYOUT}.rules.yml"
 
   [ -f "$prom_cfg" ] || die "Prometheus config missing: ${prom_cfg}"
 
@@ -56,7 +56,7 @@ run_profile() {
         return 0
       fi
       if [ "$USE_SYSTEMD" = "1" ]; then
-        systemctl_do reload somnus-prometheus.service
+        systemctl_do reload "$(unit prometheus)"
         wait_http_url "http://${prom_addr}/-/ready" 30
         record "reloaded Prometheus via systemd"
         return 0
@@ -70,6 +70,7 @@ main() {
   local action arg
 
   parse_common "$@"
+  detect_layout
   action=""
   for arg in ${REST[@]+"${REST[@]}"}; do
     case "$arg" in

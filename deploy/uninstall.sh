@@ -50,7 +50,9 @@ main() {
   done
 
   require_root
+  detect_layout
   acquire_deploy_lock
+  finish_move
 
   cfg="$(config_path)"
   data="$(p "$DATA_DIR")"
@@ -84,9 +86,9 @@ main() {
   fi
 
   remove_unit_file "$UNIT_NAME"
-  remove_unit_file "somnus-prometheus.service"
-  remove_unit_file "somnus-snmp-exporter.service"
-  remove_unit_file "somnus-snmp.service"
+  remove_unit_file "$(unit prometheus)"
+  remove_unit_file "$(unit snmp-exporter)"
+  remove_unit_file "$(unit snmp)"
   remove_unit_file "$(probe_unit)"
   systemctl_do daemon-reload || true
 
@@ -101,6 +103,8 @@ main() {
 
   if [ "$purge_data" = "1" ]; then
     release_deploy_lock
+    # The data may be on a disk of its own, which this name points to.
+    [ ! -L "$data" ] || rm -rf --one-file-system -- "$(readlink -f "$data")" || true
     rm -rf --one-file-system -- "$data" "$etc"
     log "uninstalled Somnus and purged ${data} and ${etc} (backup at ${backup_real}, keys at ${keys_copy})"
   else

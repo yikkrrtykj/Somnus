@@ -88,9 +88,9 @@ jobs:
       - name: ShellCheck of the deployment and release scripts
         run: shellcheck -x deploy/*.sh tools/build-release.sh tools/build-iperf3.sh tools/build-probe.sh tools/acceptance/standalone.sh
       - run: go vet ./...
-      - name: Fetch the Schema 17 program (main 8bfebde) for the real 17 -> 20 upgrade test
-        run: git fetch --no-tags --depth=1 origin 8bfebde20fa4bd74d62542a2694a2752887c82a0
-      - name: Go tests (the Schema 17 upgrade test must run, not skip)
+      - name: Fetch the Schema 17 program (main 8bfebde) and the published 2.3.1 for the upgrade tests
+        run: git fetch --no-tags --depth=1 origin 8bfebde20fa4bd74d62542a2694a2752887c82a0 d89df7f1cf9a53ce42ad290b261247fb0da74d0c
+      - name: Go tests (the upgrades of older releases must run, not skip)
         env:
           SOMNUS_REQUIRE_OLD: "1"
         run: |

@@ -73,13 +73,19 @@ func makePackage(t *testing.T, version string) string {
 		info, _ := d.Info()
 		return os.WriteFile(dst, raw, info.Mode().Perm())
 	}))
-	// Stand-ins for the programs that are downloaded or written in Rust.
+	addStandIns(t, pkg)
+	writeSums(t, pkg)
+	return pkg
+}
+
+// addStandIns puts stand-ins for the programs that are downloaded or written
+// in Rust into a package.
+func addStandIns(t *testing.T, pkg string) {
+	t.Helper()
 	for _, name := range []string{"prometheus", "promtool", "somnus-probe", "somnus-snmp", "snmp_exporter"} {
 		must(t, os.WriteFile(filepath.Join(pkg, "bin", name), []byte("#!/usr/bin/env bash\nexit 0\n"), 0o755))
 	}
 	must(t, os.WriteFile(filepath.Join(pkg, "deploy", "standalone", "snmp-upstream.yml"), []byte("modules:\n  if_mib:\n    walk:\n      - 1.3.6.1.2.1.2.2\n"), 0o644))
-	writeSums(t, pkg)
-	return pkg
 }
 
 func writeSums(t *testing.T, pkg string) {
@@ -819,12 +825,12 @@ func TestBlackboxGivesWayToTheProbe(t *testing.T) {
 	at := strings.TrimPrefix(srv.URL, "http://")
 
 	now := makePackage(t, "2.2.90")
-	old := clonePackage(t, now, "2.2.80")
+	old := oldRelease(t, "2.2.80", now)
 	oldUnit := "[Service]\nUser=@USER@\nExecStart=@PREFIX@/current/bin/blackbox_exporter --config.file=@ETC@/blackbox/config.yml --web.listen-address=@BLACKBOX_LISTEN@\n"
-	must(t, os.WriteFile(filepath.Join(old, "deploy/systemd/somnus-blackbox.service"), []byte(oldUnit), 0o644))
-	must(t, os.Remove(filepath.Join(old, "deploy/systemd/somnus-probe.service")))
+	must(t, os.WriteFile(filepath.Join(old, "deploy/systemd/monitor-v2-blackbox.service"), []byte(oldUnit), 0o644))
+	must(t, os.Remove(filepath.Join(old, "deploy/systemd/monitor-v2-probe.service")))
 	must(t, os.Rename(filepath.Join(old, "bin/somnus-probe"), filepath.Join(old, "bin/blackbox_exporter")))
-	must(t, os.Remove(filepath.Join(old, "deploy/systemd/somnus-snmp.service")))
+	must(t, os.Remove(filepath.Join(old, "deploy/systemd/monitor-v2-snmp.service")))
 	must(t, os.Remove(filepath.Join(old, "bin/somnus-snmp")))
 	tmpl := filepath.Join(old, "deploy/standalone/prometheus.yml.tmpl")
 	must(t, os.WriteFile(tmpl, []byte(strings.ReplaceAll(read(t, tmpl), "@PROBE_LISTEN@", "@BLACKBOX_LISTEN@")), 0o644))
@@ -836,7 +842,7 @@ func TestBlackboxGivesWayToTheProbe(t *testing.T) {
 	s := stage{t: t, root: t.TempDir()}
 	s.ok(old, "install.sh", "--mode", "standalone", "--listen", at, "--prom-listen", at, "--blackbox-listen", at, "--snmp-listen", at)
 	units := filepath.Join(s.root, "etc/systemd/system")
-	bbConfig := filepath.Join(s.root, "etc/somnus/blackbox/config.yml")
+	bbConfig := filepath.Join(s.root, "etc/monitor-v2/blackbox/config.yml")
 	must(t, os.MkdirAll(filepath.Dir(bbConfig), 0o750))
 	must(t, os.WriteFile(bbConfig, []byte("modules: {}\n"), 0o644))
 
@@ -849,28 +855,31 @@ func TestBlackboxGivesWayToTheProbe(t *testing.T) {
 		must(t, os.WriteFile(sysLog, nil, 0o644))
 		return runScriptEnv(env, filepath.Join(pkg, "deploy", name), append([]string{"--root", s.root, "--no-user"}, args...)...)
 	}
-	expect := func(release, here, gone string) {
+	expect := func(release, name, here string) {
 		t.Helper()
-		if got := s.link("current"); got != "releases/"+release {
+		gone := map[string]string{"monitor-v2": "somnus", "somnus": "monitor-v2"}[name]
+		if got, _ := os.Readlink(filepath.Join(s.root, "opt", name, "current")); got != "releases/"+release {
 			t.Fatalf("current is %s, want %s", got, release)
 		}
-		if unit := read(t, filepath.Join(units, "somnus-"+here+".service")); !strings.Contains(unit, "="+at+"\n") && !strings.Contains(unit, "--listen "+at+"\n") {
+		if unit := read(t, filepath.Join(units, name+"-"+here+".service")); !strings.Contains(unit, "="+at+"\n") && !strings.Contains(unit, "--listen "+at+"\n") {
 			t.Fatalf("%s left its address %s:\n%s", here, at, unit)
 		}
-		if _, err := os.Stat(filepath.Join(units, "somnus-"+gone+".service")); !os.IsNotExist(err) {
-			t.Fatalf("the unit of %s is still there: %v", gone, err)
+		if left, _ := filepath.Glob(filepath.Join(units, gone+"*")); len(left) > 0 {
+			t.Fatalf("still there: %v", left)
 		}
-		if prom := read(t, filepath.Join(s.root, "etc/somnus/prometheus/prometheus.yml")); !strings.Contains(prom, at) || strings.Contains(prom, "@") {
+		if prom := read(t, filepath.Join(s.root, "etc", name, "prometheus/prometheus.yml")); !strings.Contains(prom, at) || strings.Contains(prom, "@") {
 			t.Fatal("prometheus.yml does not ask at the installed address")
 		}
 		log := read(t, sysLog)
-		_, err := os.Stat(filepath.Join(units, "somnus-snmp.service"))
-		if own := here == "probe"; own != (err == nil) || own != strings.Contains(log[strings.LastIndex(log, "enable --now"):], "somnus-snmp.service") {
-			t.Fatalf("somnus-snmp with %s: %v\n%s", release, err, log)
+		on := strings.LastIndex(log, "enable --now "+name+"-"+here+".service")
+		if on < 0 || !strings.Contains(log[on:], "enable --now "+name+".service\n") {
+			t.Fatalf("%s is not enabled:\n%s", name, log)
 		}
-		off, on := strings.LastIndex(log, "disable --now somnus-"+gone+".service"), strings.LastIndex(log, "enable --now somnus-"+here+".service")
-		if off < 0 || on < off || strings.Count(log[on:], "somnus-"+gone) > 0 {
-			t.Fatalf("want %s stopped for good, then %s enabled:\n%s", gone, here, log)
+		if own := here == "probe"; own != strings.Contains(log[on:], name+"-snmp.service") {
+			t.Fatalf("somnus-snmp with %s:\n%s", release, log)
+		}
+		if off := strings.LastIndex(log, "disable --now "+gone+".service"); off < 0 || on < off || strings.Contains(log[on:], gone) {
+			t.Fatalf("want %s stopped for good, then %s enabled:\n%s", gone, name, log)
 		}
 	}
 
@@ -878,23 +887,23 @@ func TestBlackboxGivesWayToTheProbe(t *testing.T) {
 	if out, err := run(now, "upgrade.sh", "--somnus-snmp-listen", at); err == nil || !strings.Contains(out, "2.2.80 restored") {
 		t.Fatalf("an upgrade whose probe does not start: %v\n%s", err, out)
 	}
-	expect("2.2.80", "blackbox", "probe")
+	expect("2.2.80", "monitor-v2", "blackbox")
 	must(t, os.Remove(fail))
 	if out, err := run(now, "upgrade.sh", "--somnus-snmp-listen", at); err != nil {
 		t.Fatalf("upgrade: %v\n%s", err, out)
 	}
-	expect("2.2.90", "probe", "blackbox")
+	expect("2.2.90", "somnus", "probe")
 	if out, err := run(now, "rollback.sh", "--level", "program"); err != nil {
 		t.Fatalf("rollback: %v\n%s", err, out)
 	}
-	expect("2.2.80", "blackbox", "probe")
+	expect("2.2.80", "monitor-v2", "blackbox")
 	if read(t, bbConfig) != "modules: {}\n" {
 		t.Fatal("the configuration Blackbox reads is gone")
 	}
 	if out, err := run(now, "upgrade.sh", "--somnus-snmp-listen", at); err != nil {
 		t.Fatalf("second upgrade: %v\n%s", err, out)
 	}
-	expect("2.2.90", "probe", "blackbox")
+	expect("2.2.90", "somnus", "probe")
 	if out, err := run(now, "uninstall.sh"); err != nil {
 		t.Fatalf("uninstall: %v\n%s", err, out)
 	}

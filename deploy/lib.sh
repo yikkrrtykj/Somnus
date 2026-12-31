@@ -4,13 +4,15 @@
 # coreutils, flock, tar, sha256sum, curl, and optional systemd tools.
 
 ROOT="${ROOT:-}"
-PREFIX="${PREFIX:-/opt/somnus}"
-ETC_DIR="${ETC_DIR:-/etc/somnus}"
-DATA_DIR="${DATA_DIR:-/var/lib/somnus}"
+# Paths and names chosen by the operator are left alone; the others follow the
+# names of the installation (use_layout, legacy.sh).
+PREFIX_SET="${PREFIX:-}"
+ETC_SET="${ETC_DIR:-}"
+DATA_SET="${DATA_DIR:-}"
+USER_SET="${SERVICE_USER:-}"
+UNIT_SET="${UNIT_NAME:-}"
 # Where the install command of the README unpacks its downloads.
 PACKAGES_DIR="${PACKAGES_DIR:-/opt/somnus-packages}"
-SERVICE_USER="${SERVICE_USER:-_somnus}"
-UNIT_NAME="${UNIT_NAME:-somnus.service}"
 UNIT_DIR="${UNIT_DIR:-/etc/systemd/system}"
 # Web address of the console. Empty: DEFAULT_LISTEN, the venue LAN.
 LISTEN="${LISTEN:-}"
@@ -39,6 +41,11 @@ DEPLOY_LOCK_FD=9
 # shellcheck disable=SC2034
 REST=()
 TEMP_PATHS=()
+
+# shellcheck source-path=SCRIPTDIR
+# shellcheck source=legacy.sh
+source "${LIB_DIR}/legacy.sh"
+use_layout "$NEW"
 
 log() {
   printf '[somnus] %s\n' "$*" >&2
@@ -100,26 +107,31 @@ parse_common() {
       --prefix)
         [ $# -ge 2 ] || die "$1 requires a path argument"
         PREFIX="$2"
+        PREFIX_SET=1
         shift 2
         ;;
       --etc|--etc-dir)
         [ $# -ge 2 ] || die "$1 requires a path argument"
         ETC_DIR="$2"
+        ETC_SET=1
         shift 2
         ;;
       --data|--data-dir)
         [ $# -ge 2 ] || die "$1 requires a path argument"
         DATA_DIR="$2"
+        DATA_SET=1
         shift 2
         ;;
       --user|--service-user)
         [ $# -ge 2 ] || die "$1 requires a username"
         SERVICE_USER="$2"
+        USER_SET=1
         shift 2
         ;;
       --unit)
         [ $# -ge 2 ] || die "$1 requires a systemd unit name"
         UNIT_NAME="$2"
+        UNIT_SET=1
         shift 2
         ;;
       --unit-dir)
@@ -254,7 +266,12 @@ service_blocked_at() {
 }
 
 monitor_bin() {
-  printf '%s/current/bin/somnus\n' "$(p "$PREFIX")"
+  release_bin "$(p "$PREFIX")/current"
+}
+
+# unit PART names a service beside the main one.
+unit() {
+  printf '%s-%s.service\n' "$LAYOUT" "$1"
 }
 
 run_monitor_bin() {
@@ -496,7 +513,6 @@ pkg_has_asset() {
   relpath="$2"
   for candidate in \
     "${pkg}/deploy/${relpath}" \
-    "${pkg}/deploy/${relpath}" \
     "${pkg}/${relpath}"; do
     if [ -e "$candidate" ]; then
       printf '%s\n' "$candidate"
@@ -516,7 +532,7 @@ pkg_asset() {
 has_all_programs() {
   local rel_dir
   rel_dir="$1"
-  [ -x "${rel_dir}/bin/somnus" ] &&
+  [ -x "$(release_bin "$rel_dir")" ] &&
     [ -x "${rel_dir}/bin/prometheus" ] &&
     [ -x "${rel_dir}/bin/promtool" ] &&
     { [ -x "${rel_dir}/bin/somnus-probe" ] || [ -x "${rel_dir}/bin/blackbox_exporter" ]; } &&
@@ -525,63 +541,69 @@ has_all_programs() {
     pkg_has_asset "$rel_dir" "standalone/snmp-upstream.yml" >/dev/null
 }
 
+# release_unit REL PART is the unit template of a service in a release.
+release_unit() {
+  pkg_has_asset "$1" "systemd/$(release_layout "$1")-$2.service"
+}
+
 # has_somnus_snmp REL: the release has somnus-snmp (2.3.0 on).
 has_somnus_snmp() {
-  pkg_has_asset "$1" "systemd/somnus-snmp.service" >/dev/null
+  release_unit "$1" snmp >/dev/null
 }
 
 # somnus_snmp_unit prints its service when it is installed.
 somnus_snmp_unit() {
-  if [ -f "$(p "$UNIT_DIR")/somnus-snmp.service" ]; then
-    printf 'somnus-snmp.service\n'
+  if [ -f "$(p "$UNIT_DIR")/$(unit snmp)" ]; then
+    unit snmp
   fi
 }
 
-# release_probe_unit REL names the service of a release that asks the devices:
+# release_probe REL names the service of a release that asks the devices:
 # somnus-probe, and Blackbox before 2.2.9.
-release_probe_unit() {
-  if pkg_has_asset "$1" "systemd/somnus-blackbox.service" >/dev/null; then
-    printf 'somnus-blackbox.service\n'
+release_probe() {
+  if release_unit "$1" blackbox >/dev/null; then
+    printf 'blackbox\n'
   else
-    printf 'somnus-probe.service\n'
+    printf 'probe\n'
   fi
 }
 
 # probe_unit names the one that is installed.
 probe_unit() {
-  if [ -f "$(p "$UNIT_DIR")/somnus-blackbox.service" ]; then
-    printf 'somnus-blackbox.service\n'
+  if [ -f "$(p "$UNIT_DIR")/$(unit blackbox)" ]; then
+    unit blackbox
   else
-    printf 'somnus-probe.service\n'
+    unit probe
   fi
 }
 
-# write_units REL installs the service units of a release. Going from
-# 2.2.8 to 2.2.9 Blackbox leaves for somnus-probe, going back it returns.
+# write_units REL installs the service units of a release, whose names the
+# installation has by now (move_layout). Going from 2.2.8 to 2.2.9 Blackbox
+# leaves for somnus-probe, going back it returns.
 write_units() {
-  local rel_dir unit_dir name src probe history
+  local rel_dir unit_dir name probe history
   rel_dir="$1"
   unit_dir="$(p "$UNIT_DIR")"
   if [ "$DRY_RUN" = "1" ]; then
     record "dry-run: render systemd units into ${unit_dir}"
     return 0
   fi
+  [ "$(release_layout "$rel_dir")" = "$LAYOUT" ] || die "internal error: ${rel_dir} is not a release of ${LAYOUT}"
   mkdir -p "$unit_dir"
-  src="$(pkg_asset "$rel_dir" "systemd/somnus.service")"
-  render_template "$src" "${unit_dir}/${UNIT_NAME}"
+  render_template "$(pkg_asset "$rel_dir" "systemd/${LAYOUT}.service")" "${unit_dir}/${UNIT_NAME}"
   chmod 0644 "${unit_dir}/${UNIT_NAME}"
-  probe="$(release_probe_unit "$rel_dir")"
-  for name in somnus-blackbox.service somnus-probe.service; do
-    if [ "$name" != "$probe" ] && [ -f "${unit_dir}/${name}" ]; then
-      systemctl_do disable --now "$name" || true
-      rm -f -- "${unit_dir:?}/${name}"
+  probe="$(release_probe "$rel_dir")"
+  for name in blackbox probe; do
+    if [ "$name" != "$probe" ] && [ -f "${unit_dir}/$(unit "$name")" ]; then
+      systemctl_do disable --now "$(unit "$name")" || true
+      rm -f -- "${unit_dir:?}/$(unit "$name")"
     fi
   done
   # Back to a release without it: Prometheus asks the SNMP Exporter again,
   # because the prometheus.yml of that release knows nothing else.
-  if ! has_somnus_snmp "$rel_dir" && [ -f "${unit_dir}/somnus-snmp.service" ]; then
-    systemctl_do disable --now somnus-snmp.service || true
-    rm -f -- "${unit_dir:?}/somnus-snmp.service"
+  if ! has_somnus_snmp "$rel_dir" && [ -f "${unit_dir}/$(unit snmp)" ]; then
+    systemctl_do disable --now "$(unit snmp)" || true
+    rm -f -- "${unit_dir:?}/$(unit snmp)"
   fi
   # The unit may write there and does not start without it.
   history="$(release_history_dir "$rel_dir")"
@@ -591,11 +613,10 @@ write_units() {
       chown "${SERVICE_USER}:${SERVICE_USER}" "$(p "$DATA_DIR")/${history}"
     fi
   fi
-  for name in "$probe" somnus-prometheus.service somnus-snmp-exporter.service somnus-snmp.service; do
-    [ "$name" != "somnus-snmp.service" ] || has_somnus_snmp "$rel_dir" || continue
-    src="$(pkg_asset "$rel_dir" "systemd/${name}")"
-    render_template "$src" "${unit_dir}/${name}"
-    chmod 0644 "${unit_dir}/${name}"
+  for name in "$probe" prometheus snmp-exporter snmp; do
+    [ "$name" != "snmp" ] || has_somnus_snmp "$rel_dir" || continue
+    render_template "$(release_unit "$rel_dir" "$name")" "${unit_dir}/$(unit "$name")"
+    chmod 0644 "${unit_dir}/$(unit "$name")"
   done
 }
 
@@ -612,7 +633,7 @@ stop_services() {
   local own
   systemctl_do stop "$UNIT_NAME" || true
   own="$(somnus_snmp_unit)"
-  systemctl_do stop somnus-prometheus.service somnus-snmp-exporter.service ${own:+"$own"} "$(probe_unit)" || true
+  systemctl_do stop "$(unit prometheus)" "$(unit snmp-exporter)" ${own:+"$own"} "$(probe_unit)" || true
 }
 
 # start_stack starts what Somnus reads from and waits until it answers.
@@ -620,7 +641,7 @@ start_stack() {
   local own
   own="$(somnus_snmp_unit)"
   # Enabled as well: after an upgrade or a rollback the probe may be another.
-  systemctl_do enable --now "$(probe_unit)" somnus-snmp-exporter.service ${own:+"$own"} somnus-prometheus.service || return 1
+  systemctl_do enable --now "$(probe_unit)" "$(unit snmp-exporter)" ${own:+"$own"} "$(unit prometheus)" || return 1
   wait_http_url "http://${PROBE_LISTEN}/-/healthy" 30
   wait_http_url "http://${SNMP_LISTEN}/-/healthy" 30
   [ -z "$own" ] || wait_http_url "http://${SOMNUS_SNMP_LISTEN}/-/healthy" 30
@@ -630,7 +651,8 @@ start_stack() {
 start_services() {
   systemctl_do daemon-reload
   start_stack || return 1
-  systemctl_do start "$UNIT_NAME"
+  # Enabled as well: under a new name it is another service to systemd.
+  systemctl_do enable --now "$UNIT_NAME"
 }
 
 # release_history_dir REL names the folder below DATA_DIR in which the
@@ -639,10 +661,10 @@ start_services() {
 # version 3 wrote, so the folder of the older releases (prometheus) is left as
 # it was. Going back to one of them, by whichever script, finds it there.
 release_history_dir() {
-  local unit
-  unit="$(pkg_has_asset "$1" "systemd/somnus-prometheus.service" || true)"
-  [ -n "$unit" ] || return 0
-  sed -n 's|^ExecStart=.*--storage\.tsdb\.path=@DATA@/\([^[:space:]]*\).*|\1|p' "$unit" | head -n1
+  local template
+  template="$(release_unit "$1" prometheus || true)"
+  [ -n "$template" ] || return 0
+  sed -n 's|^ExecStart=.*--storage\.tsdb\.path=@DATA@/\([^[:space:]]*\).*|\1|p' "$template" | head -n1
 }
 
 # check_history_space FROM: carrying the history over takes hardly any room at
@@ -797,7 +819,7 @@ load_installed_listens() {
         fi
       fi
     fi
-    val="$(unit_listen_addr "${unit_dir}/somnus-prometheus.service" || true)"
+    val="$(unit_listen_addr "${unit_dir}/$(unit prometheus)" || true)"
     if [ -n "$val" ]; then
       PROM_LISTEN="$val"
     fi
@@ -811,14 +833,14 @@ load_installed_listens() {
   fi
 
   if [ "$SNMP_LISTEN_SET" = "0" ]; then
-    val="$(unit_listen_addr "${unit_dir}/somnus-snmp-exporter.service" || true)"
+    val="$(unit_listen_addr "${unit_dir}/$(unit snmp-exporter)" || true)"
     if [ -n "$val" ]; then
       SNMP_LISTEN="$val"
     fi
   fi
 
   if [ "$SOMNUS_SNMP_LISTEN_SET" = "0" ]; then
-    val="$(unit_listen_addr "${unit_dir}/somnus-snmp.service" || true)"
+    val="$(unit_listen_addr "${unit_dir}/$(unit snmp)" || true)"
     if [ -n "$val" ]; then
       SOMNUS_SNMP_LISTEN="$val"
     fi
@@ -1024,9 +1046,20 @@ journal_phase() {
   [ -f "$(journal_file)" ] || return 0
   printf 'phase=%s\n' "$1" >>"$(journal_file)"
   record "journal phase=$1"
-  # Fault injection for the interruption tests: the operation dies exactly
-  # as a power loss or kill -9 at this phase would leave it.
-  if [ -n "${SOMNUS_DEPLOY_KILL_AT:-}" ] && [ "${SOMNUS_DEPLOY_KILL_AT}" = "$1" ]; then
+  kill_point "$1"
+}
+
+# journal_note KEY=VALUE changes a value of the operation (journal_get reads
+# the last one).
+journal_note() {
+  [ "$DRY_RUN" = "0" ] && [ -f "$(journal_file)" ] || return 0
+  printf '%s\n' "$1" >>"$(journal_file)"
+}
+
+# kill_point NAME is the fault injection of the interruption tests: the
+# operation dies exactly as a power loss or kill -9 at this point leaves it.
+kill_point() {
+  if [ "${SOMNUS_DEPLOY_KILL_AT:-}" = "$1" ]; then
     kill -9 "$$"
   fi
 }
@@ -1058,7 +1091,7 @@ check_journal() {
   fi
   log "an earlier ${prev} was interrupted at phase=${phase}:"
   sed 's/^/[somnus]   /' "$(journal_file)" >&2
-  die "recover first: rollback.sh --level program --to <old release>, or rollback.sh --level data --backup <backup> --with-program --to <old release> (both clear the journal on success)"
+  die "recover first: sudo ${LIB_DIR}/rollback.sh --level program --to <old release>, or the same with --level data --backup <backup> --with-program --to <old release> (both clear the journal on success)"
 }
 
 registry_file() {
@@ -1094,7 +1127,7 @@ release_max_schema() {
   rel="$1"
   # Probe the program against a database path that does not exist: no file
   # is created and only binary_schema is of interest.
-  out="$(MONITOR_DATA_DIR="$(state_dir)/.probe-absent-$$" "${rel}/bin/somnus" schema-check -allow-missing 2>/dev/null || true)"
+  out="$(MONITOR_DATA_DIR="$(state_dir)/.probe-absent-$$" "$(release_bin "$rel")" schema-check -allow-missing 2>/dev/null || true)"
   v="$(json_int_from_text "$out" "binary_schema" || true)"
   if [ -z "$v" ] && [ -f "${rel}/docs/RELEASE" ]; then
     v="$(sed -n 's/^schema\(_version\)\{0,1\}=\([0-9][0-9]*\)$/\2/p' "${rel}/docs/RELEASE" | head -n1)"
@@ -1147,8 +1180,7 @@ db_schema_version() {
 
 # snapshot_etc VERSION copies the configuration a release runs with, so a
 # rollback to that release restores it (an older program may reject newer
-# config fields). SNMP credentials are not copied. v2-scrape.env is no longer
-# installed; a server that has one keeps it for the older release.
+# config fields). SNMP credentials are not copied.
 snapshot_etc() {
   local ver etc dst f
   ver="$1"
@@ -1158,8 +1190,8 @@ snapshot_etc() {
   install -d -m 0700 "$(state_dir)"
   rm -rf -- "${dst}.tmp"
   install -d -m 0700 "${dst}.tmp"
-  for f in config.json monitor.json infra.json v2-scrape.env prometheus/prometheus.yml prometheus/somnus.rules.yml \
-    blackbox/config.yml snmp/upstream.yml snmp/modules.yml; do
+  for f in config.json monitor.json infra.json prometheus/prometheus.yml "prometheus/${LAYOUT}.rules.yml" \
+    snmp/upstream.yml snmp/modules.yml "${OLD_ETC_FILES[@]}"; do
     if [ -f "${etc}/${f}" ]; then
       install -d -m 0700 "$(dirname "${dst}.tmp/${f}")"
       cp -p -- "${etc}/${f}" "${dst}.tmp/${f}"

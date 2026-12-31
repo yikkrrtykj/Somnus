@@ -170,11 +170,22 @@ main() {
   require_root
   verify_package
 
+  detect_layout
+  if [ "$LAYOUT" != "$NEW" ] && [ -z "$MOVING" ] && [ -e "$(p "$PREFIX")/current" ]; then
+    die "Somnus $(basename "$(readlink -f "$(p "$PREFIX")/current")") is already installed at $(p "$PREFIX"); to upgrade run: sudo ${LIB_DIR}/upgrade.sh"
+  fi
   refuse_trial
   has_all_programs "$PKG" || die "package missing components (prometheus, promtool, somnus-probe, somnus-snmp, snmp_exporter, snmp-upstream.yml): ${PKG}"
 
   acquire_deploy_lock
   check_journal install
+  finish_move
+  if [ "$LAYOUT" != "$NEW" ]; then
+    # What the uninstall of an older release left: configuration and data.
+    check_move "$NEW"
+    journal_begin install "version=$(package_version "$PKG")"
+    move_layout "$NEW" || die "cannot rename ${OLD} to ${NEW} (see above); run install.sh again"
+  fi
 
   # An existing configuration keeps its address unless --listen names one.
   want_listen="$LISTEN"

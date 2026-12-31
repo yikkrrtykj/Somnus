@@ -23,29 +23,34 @@ import (
 // on Schema 17 (migrations 0001-0017, unchanged since).
 const schema17Commit = "8bfebde20fa4bd74d62542a2694a2752887c82a0"
 
-// buildOldProgram builds the program from schema17Commit. Without the commit
-// in the local history the test skips, unless SOMNUS_REQUIRE_OLD=1 (CI),
-// where it fails.
-func buildOldProgram(t *testing.T) string {
+// oldSource is the tree of an earlier commit. Without the commit in the local
+// history the test skips, unless SOMNUS_REQUIRE_OLD=1 (CI), where it fails.
+func oldSource(t *testing.T, commit string) string {
 	t.Helper()
 	root := repoRoot(t)
-	if err := exec.Command("git", "-C", root, "cat-file", "-e", schema17Commit+"^{commit}").Run(); err != nil {
+	if err := exec.Command("git", "-C", root, "cat-file", "-e", commit+"^{commit}").Run(); err != nil {
 		if os.Getenv("SOMNUS_REQUIRE_OLD") == "1" {
-			t.Fatalf("commit %s not available (fetch it before running): %v", schema17Commit, err)
+			t.Fatalf("commit %s not available (fetch it before running): %v", commit, err)
 		}
-		t.Skipf("commit %s not in local history", schema17Commit)
+		t.Skipf("commit %s not in local history", commit)
 	}
 	src := t.TempDir()
-	archive := exec.Command("bash", "-c", fmt.Sprintf("git -C %q archive %s | tar -x -C %q", root, schema17Commit, src))
+	archive := exec.Command("bash", "-c", fmt.Sprintf("git -C %q archive %s | tar -x -C %q", root, commit, src))
 	if out, err := archive.CombinedOutput(); err != nil {
 		t.Fatalf("git archive: %v\n%s", err, out)
 	}
+	return src
+}
+
+// buildOld builds the program of an earlier tree.
+func buildOld(t *testing.T, src, version string) string {
+	t.Helper()
 	bin := filepath.Join(t.TempDir(), "monitor")
-	build := exec.Command("go", "build", "-trimpath", "-o", bin, "./cmd/monitor")
+	build := exec.Command("go", "build", "-trimpath", "-ldflags", "-X main.version="+version, "-o", bin, "./cmd/monitor")
 	build.Dir = src
 	build.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build %s: %v\n%s", schema17Commit, err, out)
+		t.Fatalf("build %s: %v\n%s", version, err, out)
 	}
 	return bin
 }
@@ -149,7 +154,7 @@ func TestRealSchema17ProgramUpgradeAndRollback(t *testing.T) {
 			t.Skipf("%s not available", tool)
 		}
 	}
-	oldBin := buildOldProgram(t)
+	oldBin := buildOld(t, oldSource(t, schema17Commit), "2.0.0-main17")
 	newPkg := makePackage(t, "2.0.0-rc.e17new")
 
 	// The old package: the Schema 17 program in the release layout, with the

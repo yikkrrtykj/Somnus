@@ -33,9 +33,10 @@ copy_release_dir() {
   printf '%s\n' "$rel_dir"
 }
 
-# stage_etc_files REL DIR renders the configuration the new release
-# would install (rules, SNMP modules, Prometheus config) into DIR and checks
-# it with the release's own tools, before anything is stopped.
+# stage_etc_files REL DIR renders the configuration the new release would
+# install (rules, SNMP modules, Prometheus config) into DIR, with the paths it
+# will have then, and checks it with the release's own tools, before anything
+# is stopped.
 stage_etc_files() {
   local rel_dir stage etc promtool_bin snmp_bin
   rel_dir="$1"
@@ -45,7 +46,10 @@ stage_etc_files() {
   cp "$(pkg_asset "$rel_dir" "prometheus/somnus.rules.yml")" "${stage}/prometheus/somnus.rules.yml"
   # Rendered with the real paths (it is installed as is); checked with
   # --syntax-only because the referenced rule file is the staged copy.
-  render_template "$(pkg_asset "$rel_dir" "standalone/prometheus.yml.tmpl")" "${stage}/prometheus/prometheus.yml"
+  (
+    use_layout "$NEW"
+    render_template "$(pkg_asset "$rel_dir" "standalone/prometheus.yml.tmpl")" "${stage}/prometheus/prometheus.yml"
+  )
   cp "$(pkg_asset "$rel_dir" "standalone/snmp-upstream.yml")" "${stage}/snmp/upstream.yml"
   cp "$(pkg_asset "$rel_dir" "standalone/snmp-modules.yml")" "${stage}/snmp/modules.yml"
 
@@ -122,6 +126,7 @@ clean_old() {
   list="$(sed -n 's/^.* upgrade-done version=.* backup=\(.*\)$/\1/p' "$(p "$DATA_DIR")/deploy.log" 2>/dev/null | head -n "-${KEEP_BACKUPS}")"
   real="$(readlink -f "$(p "$DATA_DIR")/backups")"
   while IFS= read -r dir; do
+    dir="$(moved_path "$dir")"
     [ -n "$dir" ] && [ -d "$dir" ] && [ ! -L "$dir" ] || continue
     [ "$(dirname "$(readlink -f "$dir")")" = "$real" ] || continue
     rm -rf -- "$dir"
@@ -147,17 +152,22 @@ clean_packages() {
   done
 }
 
-# restore_old ... returns the previous program, configuration and units and
-# starts them when the database is still within what the old program opens.
+# restore_old ... returns the previous program, configuration, names and units
+# and starts them when the database is still within what the old program opens.
 restore_old() {
-  local old_rel old_ver old_max cur_link cfg db_now
-  old_rel="$1"
-  old_ver="$2"
-  old_max="$3"
-  cfg="$(config_path)"
-  cur_link="$(p "$PREFIX")/current"
+  local old_rel old_ver old_max cfg db_now layout
+  old_ver="$1"
+  old_max="$2"
+  layout="$3"
   stop_services
-  switch_link "releases/${old_ver}" "$cur_link"
+  # Also after a rename that stopped half way.
+  if [ "$layout" != "$NEW" ] && ! move_layout "$layout"; then
+    log "ERROR: cannot return to the names of ${old_ver}; services left stopped"
+    return 1
+  fi
+  cfg="$(config_path)"
+  old_rel="$(p "$PREFIX")/releases/${old_ver}"
+  switch_link "releases/${old_ver}" "$(p "$PREFIX")/current"
   restore_etc "$old_ver"
   write_units "$old_rel"
   db_now="$(db_schema_version "$cfg" "" "${PKG}/bin/somnus" || true)"
@@ -172,7 +182,7 @@ restore_old() {
 
 main() {
   local etc cfg cur_link old_rel old_ver new_ver new_rel old_schema new_schema new_max old_max
-  local backup_json backup_dir stage want_listen bin blocked old_history new_history
+  local backup_json backup_dir stage want_listen bin blocked old_history new_history old_layout
 
   parse_common "$@"
   if [ "${#REST[@]}" -gt 0 ]; then
@@ -180,6 +190,7 @@ main() {
   fi
   require_root
   verify_package
+  detect_layout
   acquire_deploy_lock
   check_journal upgrade
 
@@ -211,6 +222,8 @@ main() {
     fi
   fi
   LISTEN="$(effective_listen)"
+  old_layout="$LAYOUT"
+  check_move "$NEW"
   has_all_programs "$PKG" || die "upgrade package missing exporters/prometheus: ${PKG}"
 
   if [ "$DRY_RUN" = "1" ]; then
@@ -221,10 +234,10 @@ main() {
   # Everything below up to stop_services only reads or adds files: a failure
   # leaves the running service untouched.
   new_max="$(release_max_schema "$PKG")" || die "cannot determine the schema of ${PKG}; service left running"
-  if ! old_schema="$(db_schema_version "$cfg" "" "${PKG}/bin/somnus" "${old_rel}/bin/somnus")"; then
+  if ! old_schema="$(db_schema_version "$cfg" "" "${PKG}/bin/somnus" "$(release_bin "$old_rel")")"; then
     # A package unpacked as root, or a folder that lost its execute bit, keeps
     # the service account out: say which folder and how to open it.
-    for bin in "${old_rel}/bin/somnus" "$(readlink -f "$PKG")/bin/somnus"; do
+    for bin in "$(release_bin "$old_rel")" "$(readlink -f "$PKG")/bin/somnus"; do
       if blocked="$(service_blocked_at "$bin")"; then
         die "the ${SERVICE_USER} account cannot open ${blocked}; run: chmod 755 ${blocked} and upgrade again; service left running"
       fi
@@ -271,13 +284,30 @@ main() {
     fi
     journal_phase history_carried
   fi
+  if [ "$old_layout" != "$NEW" ]; then
+    if ! move_layout "$NEW"; then
+      log "ERROR: cannot rename ${OLD} to ${NEW}; restoring ${old_ver}"
+      if restore_old "$old_ver" "$old_max" "$old_layout"; then
+        journal_end
+        die "cannot rename ${OLD} to ${NEW} (see above); nothing changed, ${old_ver} runs again"
+      fi
+      die "cannot rename ${OLD} to ${NEW}, and ${old_ver} did not start again; run rollback.sh --level program --to ${old_ver}"
+    fi
+    PKG="$(moved_path "$PKG")"
+    backup_dir="$(moved_path "$backup_dir")"
+    journal_note "backup=${backup_dir}"
+    cfg="$(config_path)"
+    cur_link="$(p "$PREFIX")/current"
+    old_rel="$(p "$PREFIX")/releases/${old_ver}"
+    new_rel="$(p "$PREFIX")/releases/$(basename "$new_rel")"
+  fi
   switch_link "releases/${old_ver}" "$(p "$PREFIX")/previous"
   switch_link "releases/$(basename "$new_rel")" "$cur_link"
   journal_phase switched
 
   if ! monitor_cmd migrate -config "$cfg" >/dev/null; then
     log "ERROR: migration failed; restoring ${old_ver}"
-    if restore_old "$old_rel" "$old_ver" "$old_max"; then
+    if restore_old "$old_ver" "$old_max" "$old_layout"; then
       journal_end
       record "upgrade-failed-restored version=${new_ver} restored=${old_ver} stage=migrate readiness=${READINESS} backup=${backup_dir}"
       die "upgrade failed during migration; ${old_ver} restored (backup: ${backup_dir})"
@@ -299,7 +329,7 @@ main() {
 
   if ! (start_services && wait_ready 90); then
     log "ERROR: ${new_ver} failed its readiness check; restoring ${old_ver}"
-    if restore_old "$old_rel" "$old_ver" "$old_max"; then
+    if restore_old "$old_ver" "$old_max" "$old_layout"; then
       journal_end
       record "upgrade-failed-restored version=${new_ver} restored=${old_ver} stage=readiness readiness=${READINESS} backup=${backup_dir}"
       die "upgrade failed its readiness check; ${old_ver} restored (backup: ${backup_dir})"
@@ -310,6 +340,7 @@ main() {
   journal_end
   record "upgrade-done version=${new_ver} schema=${old_schema}->${new_schema} readiness=${READINESS} backup=${backup_dir}"
   clean_old "$old_ver" "$new_ver" || log "WARNING: old files not cleaned up; the upgrade itself is complete"
+  [ "$old_layout" = "$NEW" ] || print_new_names
   print_open_hint
 }
 

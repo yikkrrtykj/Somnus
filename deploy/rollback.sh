@@ -34,7 +34,7 @@ pick_previous_release() {
   prev_link="$(p "$PREFIX")/previous"
   if [ -e "$prev_link" ]; then
     cand="$(readlink -f "$prev_link")"
-    if [ "$cand" != "$cur_real" ] && [ -x "${cand}/bin/somnus" ]; then
+    if [ "$cand" != "$cur_real" ] && [ -x "$(release_bin "$cand")" ]; then
       printf '%s\n' "$cand"
       return 0
     fi
@@ -43,7 +43,7 @@ pick_previous_release() {
   while IFS= read -r dir; do
     [ -n "$dir" ] || continue
     dir="$(readlink -f "$dir")"
-    if [ "$dir" != "$cur_real" ] && [ -x "${dir}/bin/somnus" ]; then
+    if [ "$dir" != "$cur_real" ] && [ -x "$(release_bin "$dir")" ]; then
       cand="$dir"
       break
     fi
@@ -55,7 +55,7 @@ pick_previous_release() {
 main() {
   local level to_rel backup_dir with_program i ts
   local cfg data cur_link cur_real target_rel stage_dir pre_dir db_file ext
-  local target_ver cur_ver target_max db_schema restore_cfg target_cfg
+  local target_ver cur_ver target_max db_schema restore_cfg target_cfg layout
 
   parse_common "$@"
   level=""
@@ -97,8 +97,10 @@ main() {
   esac
 
   require_root
+  detect_layout
   acquire_deploy_lock
   check_journal rollback
+  finish_move
 
   cfg="$(config_path)"
   data="$(p "$DATA_DIR")"
@@ -118,6 +120,7 @@ main() {
     fi
   else
     [ -n "$backup_dir" ] || die "--backup is required with --level data"
+    backup_dir="$(moved_path "$backup_dir")"
     [ -d "$backup_dir" ] || die "backup directory not found: ${backup_dir}"
     if [ "$with_program" = "1" ]; then
       if [ -n "$to_rel" ]; then
@@ -132,7 +135,7 @@ main() {
     fi
   fi
 
-  [ -x "${target_rel}/bin/somnus" ] || die "target release missing executable bin/somnus: ${target_rel}"
+  [ -x "$(release_bin "$target_rel")" ] || die "target release missing its program: ${target_rel}"
   has_all_programs "$target_rel" || die "rollback target missing exporters/prometheus: ${target_rel}"
   target_ver="$(basename "$target_rel")"
   cur_ver="$(basename "$cur_real")"
@@ -147,7 +150,8 @@ main() {
   # so an invalid argument, an unusable backup or an
   # incompatible schema never stops the running service.
   # The target program is run with the configuration it was released with
-  # (an older program may reject newer fields); that snapshot is restored.
+  # (an older program may reject newer fields); that snapshot is restored. It
+  # may name the folders by their other names, so the data folder is given.
   restore_cfg=0
   target_cfg="$cfg"
   if [ "$target_ver" != "$cur_ver" ]; then
@@ -160,27 +164,31 @@ main() {
       log "WARNING: no configuration snapshot of ${target_ver}; the current configuration is kept"
     fi
   fi
+  layout="$(release_layout "$target_rel")"
+  check_move "$layout"
   target_max="$(release_max_schema "$target_rel")" || \
     die "rollback refused before stop: cannot determine which schema ${target_ver} supports (no schema-check, release metadata or registry entry)"
   stage_dir=""
   ts="$(date -u +%Y%m%dT%H%M%SZ)"
   if [ "$level" = "program" ]; then
-    db_schema="$(db_schema_version "$cfg" "" "${cur_real}/bin/somnus" "${target_rel}/bin/somnus")" || \
+    db_schema="$(db_schema_version "$cfg" "" "$(release_bin "$cur_real")" "$(release_bin "$target_rel")")" || \
       die "rollback refused before stop: cannot read the database schema read-only"
     [ "$db_schema" -le "$target_max" ] || \
       die "rollback refused before stop: active DB schema ${db_schema} is newer than ${target_ver} supports (${target_max}); use --level data --backup <backup_dir> --with-program --to ${target_ver}"
   else
-    run_monitor_bin "${target_rel}/bin/somnus" "" backup-verify -config "$target_cfg" -dir "$backup_dir" >/dev/null || \
+    run_monitor_bin "$(release_bin "$target_rel")" "$data" backup-verify -config "$target_cfg" -dir "$backup_dir" >/dev/null || \
       die "rollback refused before stop: backup-verify failed for ${backup_dir}"
+    # Left by a rollback that was cut off.
+    rm -rf -- "$(p "/var/lib/${OLD}")".restore-* "$(p "/var/lib/${NEW}")".restore-* "${data}".restore-*
     stage_dir="${data}.restore-${ts}.$$"
     install -d -m 0700 "$stage_dir"
     if [ "$MANAGE_USER" = "1" ] && [ "$(id -u)" -eq 0 ] && id -u "$SERVICE_USER" >/dev/null 2>&1; then
       chown "${SERVICE_USER}:${SERVICE_USER}" "$stage_dir"
     fi
     register_temp_path "$stage_dir"
-    run_monitor_bin "${target_rel}/bin/somnus" "" backup-restore -config "$target_cfg" -dir "$backup_dir" -target "${stage_dir}/monitor.db" >/dev/null || \
+    run_monitor_bin "$(release_bin "$target_rel")" "$data" backup-restore -config "$target_cfg" -dir "$backup_dir" -target "${stage_dir}/monitor.db" >/dev/null || \
       die "rollback refused before stop: isolated backup-restore staging failed"
-    db_schema="$(db_schema_version "$cfg" "$stage_dir" "${cur_real}/bin/somnus" "${target_rel}/bin/somnus")" || \
+    db_schema="$(db_schema_version "$cfg" "$stage_dir" "$(release_bin "$cur_real")" "$(release_bin "$target_rel")")" || \
       die "rollback refused before stop: cannot read the restored backup schema"
     [ "$db_schema" -le "$target_max" ] || \
       die "rollback refused before stop: restored backup schema ${db_schema} is newer than ${target_ver} supports (${target_max})"
@@ -213,8 +221,17 @@ main() {
     journal_phase db_restored
   fi
 
+  [ "$target_rel" = "$cur_real" ] || snapshot_etc "$cur_ver"
+  if [ "$layout" != "$LAYOUT" ]; then
+    move_layout "$layout" || die "cannot rename to ${layout} (see above); services left stopped, run rollback.sh again"
+    target_rel="$(moved_path "$target_rel")"
+    cur_real="$(moved_path "$cur_real")"
+    pre_dir="${pre_dir:+$(moved_path "$pre_dir")}"
+    backup_dir="$(moved_path "$backup_dir")"
+    cur_link="$(p "$PREFIX")/current"
+    write_units "$target_rel"
+  fi
   if [ "$target_rel" != "$cur_real" ]; then
-    snapshot_etc "$cur_ver"
     if [ "$restore_cfg" = "1" ]; then
       restore_etc "$target_ver"
       journal_phase config_restored
