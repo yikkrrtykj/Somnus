@@ -55,10 +55,10 @@ async function open(browser: Browser, size: Size, lang: Lang, user = "admin", ws
   await page.goto("/#/admin");
   await page.locator('input[name="username"]').fill(user);
   await page.locator('input[name="password"]').fill(PASSWORD);
-  const prefs = page.waitForResponse((r) => r.url().endsWith("/api/v2/me/preferences") && r.request().method() === "GET");
+  const prefs = page.waitForResponse((r) => r.url().endsWith("/api/me/preferences") && r.request().method() === "GET");
   await page.getByTestId("login-submit").click();
   await prefs;
-  await page.request.put("/api/v2/me/preferences", { data: { language: lang, current_workspace: ws }, headers: { "X-CSRF-Token": await csrf(page) } });
+  await page.request.put("/api/me/preferences", { data: { language: lang, current_workspace: ws }, headers: { "X-CSRF-Token": await csrf(page) } });
   await page.reload();
   await expect(page.getByTestId("language-select")).toContainText(lang === "zh-CN" ? "中文" : "English", { timeout: 15_000 });
   return { ctx, page, size, lang, user, console: consoleErrors };
@@ -150,7 +150,7 @@ const ALL_VIEWS: [string, string][] = [
 ];
 
 async function topologyWithNode(c: Ctx, scenario: string) {
-  const live = (await (await c.page.request.get("/api/v2/workspaces/demo/live")).json()) as { data: { domains: { topology: { body: { nodes: { id: string; name: string }[] } } } } };
+  const live = (await (await c.page.request.get("/api/workspaces/demo/live")).json()) as { data: { domains: { topology: { body: { nodes: { id: string; name: string }[] } } } } };
   const core = live.data.domains.topology.body.nodes.find((n) => n.name === "core-1");
   await shot(c, scenario, "topology-node", { route: `/#/topology?node=${core?.id ?? ""}` });
 }

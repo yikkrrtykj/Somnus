@@ -114,7 +114,7 @@ func TestD1Diagnostics(t *testing.T) {
 	})
 	root, op, viewer, stranger := e.login("root"), e.login("oper"), e.login("viewer"), e.login("stranger")
 	csrf := func(c *client) []string { return []string{"X-CSRF-Token", c.csrf} }
-	base := "/api/v2/workspaces/demo/diagnostics"
+	base := "/api/workspaces/demo/diagnostics"
 
 	// Pool view: a metrics read for every role with the Workspace, but only
 	// a caller with diagnostics.run makes it read the device; a Viewer
@@ -174,7 +174,7 @@ func TestD1Diagnostics(t *testing.T) {
 	}
 	// Another Workspace: absent, or unconfigured in its own scope.
 	stranger.do("GET", base+"/dhcp", nil, 404)
-	if o := data(root.do("GET", "/api/v2/workspaces/other/diagnostics/dhcp", nil, 200)); o["state"] != "unconfigured" || o["dashboard"] != nil {
+	if o := data(root.do("GET", "/api/workspaces/other/diagnostics/dhcp", nil, 200)); o["state"] != "unconfigured" || o["dashboard"] != nil {
 		t.Fatalf("other workspace view: %v", o)
 	}
 
@@ -196,9 +196,9 @@ func TestD1Diagnostics(t *testing.T) {
 	if busy["error"].(map[string]any)["reason"] != iperf.ErrBusy {
 		t.Fatalf("second task: %v", busy)
 	}
-	root.do("GET", "/api/v2/workspaces/other/diagnostics/iperf/"+id, nil, 404)
-	root.do("POST", "/api/v2/workspaces/other/diagnostics/iperf/"+id+"/stop", nil, 404, csrf(root)...)
-	if o := data(root.do("GET", "/api/v2/workspaces/other/diagnostics/iperf", nil, 200)); o["busy_elsewhere"] != true || o["current"] != nil {
+	root.do("GET", "/api/workspaces/other/diagnostics/iperf/"+id, nil, 404)
+	root.do("POST", "/api/workspaces/other/diagnostics/iperf/"+id+"/stop", nil, 404, csrf(root)...)
+	if o := data(root.do("GET", "/api/workspaces/other/diagnostics/iperf", nil, 200)); o["busy_elsewhere"] != true || o["current"] != nil {
 		t.Fatalf("other workspace iperf view: %v", o)
 	}
 	stopped := data(op.do("POST", base+"/iperf/"+id+"/stop", nil, 200, csrf(op)...))
@@ -223,7 +223,7 @@ func TestD1Diagnostics(t *testing.T) {
 	tv.do("GET", base+"/iperf", nil, 401)
 
 	// The audit records who read leases, refresh, test and ran iPerf (no secrets).
-	audit := list(root.do("GET", "/api/v2/system/audit?limit=200", nil, 200))
+	audit := list(root.do("GET", "/api/system/audit?limit=200", nil, 200))
 	seen := map[string]bool{}
 	for _, a := range audit {
 		seen[a.(map[string]any)["action"].(string)] = true
@@ -243,8 +243,8 @@ func TestD1Diagnostics(t *testing.T) {
 func TestD1DiagnosticsDisabled(t *testing.T) {
 	e := setup(t)
 	op := e.login("oper")
-	op.do("GET", "/api/v2/workspaces/demo/diagnostics/dhcp", nil, 503)
-	op.do("GET", "/api/v2/workspaces/demo/diagnostics/iperf", nil, 503)
+	op.do("GET", "/api/workspaces/demo/diagnostics/dhcp", nil, 503)
+	op.do("GET", "/api/workspaces/demo/diagnostics/iperf", nil, 503)
 }
 
 // TestD1WANHistoryRoute: a metrics read with validated ranges; the
@@ -267,7 +267,7 @@ func TestD1WANHistoryRoute(t *testing.T) {
 		}
 	})
 	root, viewer, stranger := e.login("root"), e.login("viewer"), e.login("stranger")
-	base := "/api/v2/workspaces/demo/infra/wan/history"
+	base := "/api/workspaces/demo/infra/wan/history"
 	viewer.do("GET", base+"?line=wan:a&line=wan:b&range=6h", nil, 200)
 	// A fixed calendar date ages out of the 7-day window; stay relative.
 	from := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Minute)
@@ -400,7 +400,7 @@ func TestD1DiagnosticsSSHHostKeyProbeAndErrors(t *testing.T) {
 	})
 	op, viewer, root := e.login("oper"), e.login("viewer"), e.login("root")
 	csrf := func(c *client) []string { return []string{"X-CSRF-Token", c.csrf} }
-	base := "/api/v2/workspaces/demo/diagnostics"
+	base := "/api/workspaces/demo/diagnostics"
 
 	// RBAC & CSRF for probe endpoint (Viewer/no session/no-CSRF refused).
 	viewer.do("POST", base+"/dhcp/ssh-hostkey/probe", map[string]any{"address": host, "port": port}, 403, csrf(viewer)...)
@@ -450,7 +450,7 @@ func TestD1DiagnosticsSSHHostKeyProbeAndErrors(t *testing.T) {
 	}
 
 	// Probe endpoint recorded in audit without secrets.
-	audit := list(root.do("GET", "/api/v2/system/audit?limit=100", nil, 200))
+	audit := list(root.do("GET", "/api/system/audit?limit=100", nil, 200))
 	rawAudit, _ := json.Marshal(audit)
 	if !strings.Contains(string(rawAudit), "diagnostics.dhcp.ssh_hostkey_probe") || strings.Contains(string(rawAudit), "ssh-secret") {
 		t.Fatalf("audit check failed: %s", string(rawAudit))
@@ -520,16 +520,16 @@ func TestD1DHCPHangDoesNotBlockCoreViews(t *testing.T) {
 	doneDHCP := make(chan struct{})
 	go func() {
 		defer close(doneDHCP)
-		_ = op.do("GET", "/api/v2/workspaces/demo/diagnostics/dhcp", nil, 200)
+		_ = op.do("GET", "/api/workspaces/demo/diagnostics/dhcp", nil, 200)
 	}()
 	<-started
 
 	start := time.Now()
 	viewer.do("GET", "/healthz", nil, 200)
 	viewer.do("GET", "/readyz", nil, 200)
-	viewer.do("GET", "/api/v2/workspaces/demo/projections/bigscreen", nil, 200)
-	viewer.do("GET", "/api/v2/workspaces/demo/live", nil, 200)
-	resp, ch, stopSSE := stream(t, srv.URL+"/api/v2/workspaces/demo/stream", viewer)
+	viewer.do("GET", "/api/workspaces/demo/projections/bigscreen", nil, 200)
+	viewer.do("GET", "/api/workspaces/demo/live", nil, 200)
+	resp, ch, stopSSE := stream(t, srv.URL+"/api/workspaces/demo/stream", viewer)
 	if resp.StatusCode != 200 {
 		t.Fatalf("SSE status during DHCP hang: %d", resp.StatusCode)
 	}

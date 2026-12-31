@@ -1,4 +1,4 @@
-// Package httpapi exposes the V2 API. A route needs a session unless it is
+// Package httpapi exposes the API. A route needs a session unless it is
 // marked Open (reading what the pages show); each request is authorised on
 // the server (SECURITY-CONTRACT.md).
 package httpapi
@@ -29,6 +29,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/iperf"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/legacy"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/live"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
@@ -122,14 +123,14 @@ type Deps struct {
 	SSE  SSEOptions
 	// Topology is the published view.
 	Topology TopologyView
-	// Config is the V2.0-C configuration transaction service.
+	// Config is the 2.0-C configuration transaction service.
 	Config *wsconfig.Service
-	// DHCP, IPerf and IPerfSettings are the operator diagnostics (V2.0-D
+	// DHCP, IPerf and IPerfSettings are the operator diagnostics (2.0-D
 	// F01); nil disables them.
 	DHCP          *dhcp.Service
 	IPerf         *iperf.Runner
 	IPerfSettings func(ctx context.Context, ws string) (iperf.Settings, error)
-	// Notify is the alert / notification service (V2.0-E E3).
+	// Notify is the alert / notification service (2.0-E E3).
 	Notify *notify.Service
 	// ResumeSending confirms that an instance on restored data may send.
 	ResumeSending func(ctx context.Context) error
@@ -145,9 +146,9 @@ type Deps struct {
 	SNMPReader SNMPReaderView
 	// Incidents makes the timeline and the reports (nil without topology).
 	Incidents IncidentsView
-	// Syslog serves received switch logs (V2.1; nil disables the page).
+	// Syslog serves received switch logs (2.1; nil disables the page).
 	Syslog SyslogView
-	// WANHistory reads WAN line history (V2.0-D F01; nil disables it).
+	// WANHistory reads WAN line history (2.0-D F01; nil disables it).
 	WANHistory func(ctx context.Context, ws string, req infra.WANHistoryRequest, identityValues bool) (json.RawMessage, error)
 	// HistoryAfterReadHook is an optional test hook invoked after
 	// History.Read completes and before post-query revalidation runs.
@@ -387,8 +388,25 @@ func (s *Server) Handler() http.Handler {
 			writeError(w, requestID(r), apperr.New(apperr.CodeBadRequest, "host not allowed"))
 			return
 		}
-		s.mux.ServeHTTP(w, r)
+		s.mux.ServeHTTP(w, currentAddress(r))
 	})
+}
+
+// currentAddress takes a request to the address the API had up to 2.3.1 to
+// the one it has now: a screen that was open during the upgrade goes on.
+func currentAddress(r *http.Request) *http.Request {
+	rest, ok := strings.CutPrefix(r.URL.Path, legacy.API)
+	if !ok {
+		return r
+	}
+	u := *r.URL
+	u.Path = "/api/" + rest
+	if raw, ok := strings.CutPrefix(u.RawPath, legacy.API); ok {
+		u.RawPath = "/api/" + raw
+	}
+	moved := *r
+	moved.URL = &u
+	return &moved
 }
 
 type requestIDKey struct{}

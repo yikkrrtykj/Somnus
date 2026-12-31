@@ -22,7 +22,7 @@ const testCommunity = "b1-test-community-not-real"
 
 func fixture(t testing.TB, name string) map[string]snmptest.Value {
 	t.Helper()
-	f, err := os.Open(filepath.Join("..", "..", "..", "fixtures", "v2", "b1-snmp", name))
+	f, err := os.Open(filepath.Join("..", "..", "..", "fixtures", "b1-snmp", name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,20 +337,20 @@ func TestRunDeadlineIsTimeoutNotEmpty(t *testing.T) {
 }
 
 func TestCiscoFixtureFragments(t *testing.T) {
-	// The de-identified fixtures (fixtures/v2/cisco) are snmpwalk
+	// The de-identified fixtures (fixtures/cisco) are snmpwalk
 	// text. They lack ifType for the aggregates; the synthetic
 	// additions below are marked as such.
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "fixtures", "v2", "cisco", "cisco-2960x.json"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "fixtures", "cisco", "cisco-2960x.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var v1 map[string]string
-	if err := json.Unmarshal(raw, &v1); err != nil {
+	var first map[string]string
+	if err := json.Unmarshal(raw, &first); err != nil {
 		t.Fatal(err)
 	}
 	table := map[string]snmptest.Value{}
 	for _, k := range []string{"ifName", "ifOperStatus", "ifStack", "pagpGroupIfIndex", "lacpAttachedAggId"} {
-		part, err := snmptest.ParseWalk(v1[k])
+		part, err := snmptest.ParseWalk(first[k])
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -696,7 +696,7 @@ func TestConvertClaimsInterfacesOnlyFromCompleteSection(t *testing.T) {
 			System:     System{SysObjectID: "1.3.6.1.4.1.9.1.65535", SysName: "edge", UptimeTicks: 100, IfNumber: 2},
 			Sections:   map[string]Section{CapSystem: {Status: SectionComplete}, CapIfMIB: {Status: status, Rows: 2}},
 			Interfaces: []IfRow{{IfIndex: 1, Name: "GigabitEthernet1/0/1", Type: 6}, {IfIndex: 2, Name: "GigabitEthernet1/0/2", Type: 6}}}
-		conv := Convert("ws", "v2-snmp", TargetMeta{Address: "192.0.2.5", Kind: "switch", Role: "access"}, r, NewEpochTracker(10))
+		conv := Convert("ws", "somnus-snmp", TargetMeta{Address: "192.0.2.5", Kind: "switch", Role: "access"}, r, NewEpochTracker(10))
 		if got, want := conv.Envelope.Observation.CompleteInterfaces, status == SectionComplete; got != want {
 			t.Errorf("IF-MIB %s: complete_interfaces=%v", status, got)
 		}

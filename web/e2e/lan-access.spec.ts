@@ -47,7 +47,7 @@ test("by server IP: every page without an account, sign in at the configuration,
     await page.waitForTimeout(300);
     await expect(page.locator('input[name="password"]')).toHaveCount(0);
   }
-  expect((await page.request.get("/api/v2/workspaces/demo/config")).status()).toBe(401);
+  expect((await page.request.get("/api/workspaces/demo/config")).status()).toBe(401);
   await page.goto("/#/admin");
   await expect(page.locator('input[name="password"]')).toBeVisible();
   await page.locator('input[name="username"]').fill("admin");

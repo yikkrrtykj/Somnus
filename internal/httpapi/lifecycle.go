@@ -7,17 +7,17 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 )
 
-// lifecycleRoutes are the V2.0-C C1 Workspace lifecycle and C11 preference
+// lifecycleRoutes are the 2.0-C C1 Workspace lifecycle and C11 preference
 // endpoints.
 func lifecycleRoutes(s *Server) []Route {
 	return []Route{
-		{Method: "POST", Path: "/api/v2/workspaces", Scope: ScopeInstance, Action: auth.ActionWorkspaceCreate, Handler: s.createWorkspace},
-		{Method: "PATCH", Path: "/api/v2/workspaces/{ws}", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceManage, Handler: s.patchWorkspace},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/lifecycle", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceRead, Handler: s.getLifecycle},
-		{Method: "POST", Path: "/api/v2/workspaces/{ws}/lifecycle/transitions", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceManage, Handler: s.transitionWorkspace},
-		{Method: "GET", Path: "/api/v2/me/preferences", Scope: ScopeSession, Handler: s.getPreferences},
-		{Method: "PUT", Path: "/api/v2/me/preferences", Scope: ScopeSession, Handler: s.putPreferences},
-		{Method: "PUT", Path: "/api/v2/me/password", Scope: ScopeSession, Handler: s.putPassword},
+		{Method: "POST", Path: "/api/workspaces", Scope: ScopeInstance, Action: auth.ActionWorkspaceCreate, Handler: s.createWorkspace},
+		{Method: "PATCH", Path: "/api/workspaces/{ws}", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceManage, Handler: s.patchWorkspace},
+		{Method: "GET", Path: "/api/workspaces/{ws}/lifecycle", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceRead, Handler: s.getLifecycle},
+		{Method: "POST", Path: "/api/workspaces/{ws}/lifecycle/transitions", Scope: ScopeWorkspace, Action: auth.ActionWorkspaceManage, Handler: s.transitionWorkspace},
+		{Method: "GET", Path: "/api/me/preferences", Scope: ScopeSession, Handler: s.getPreferences},
+		{Method: "PUT", Path: "/api/me/preferences", Scope: ScopeSession, Handler: s.putPreferences},
+		{Method: "PUT", Path: "/api/me/password", Scope: ScopeSession, Handler: s.putPassword},
 	}
 }
 
@@ -28,7 +28,7 @@ type createWorkspaceRequest struct {
 	Metadata    map[string]string `json:"metadata"`
 }
 
-// createWorkspace creates a disabled Workspace with the V2 defaults (Remote
+// createWorkspace creates a disabled Workspace with the defaults (Remote
 // OB off). It runs only after a configuration has been applied and an
 // Admin enables it.
 func (s *Server) createWorkspace(w http.ResponseWriter, r *http.Request, rc *requestContext) error {

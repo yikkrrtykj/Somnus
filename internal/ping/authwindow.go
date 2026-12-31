@@ -175,7 +175,7 @@ func SyncPlayerWindows(ctx context.Context, st *storage.Store, want map[string][
 			if scope != nil && !scope[ws] {
 				continue
 			}
-			// V2.0-C C5: an old players task never re-opens a window of a
+			// 2.0-C C5: an old players task never re-opens a window of a
 			// Workspace that left active after it computed its targets.
 			var status string
 			if err := tx.QueryRowContext(ctx, `SELECT status FROM workspaces WHERE id=?`, ws).Scan(&status); err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -277,7 +277,7 @@ func hasTargetWindow(ctx context.Context, st *storage.Store, ws, key string) (st
 }
 
 // HistoryWindowBudget bounds the authorization windows read per subject
-// and holder for one history query (V2.0-C C5).
+// and holder for one history query (2.0-C C5).
 const HistoryWindowBudget = infra.MaxBindingWindows * 4
 
 // ErrHistoryWindowBudget is the explicit error of a history query whose

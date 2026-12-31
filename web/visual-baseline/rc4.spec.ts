@@ -35,10 +35,10 @@ async function open(browser: Browser, lang: Lang = "zh-CN", viewport = HD) {
   await page.goto("/#/admin");
   await page.locator('input[name="username"]').fill("admin");
   await page.locator('input[name="password"]').fill(PASSWORD);
-  const prefs = page.waitForResponse((r) => r.url().endsWith("/api/v2/me/preferences") && r.request().method() === "GET");
+  const prefs = page.waitForResponse((r) => r.url().endsWith("/api/me/preferences") && r.request().method() === "GET");
   await page.getByTestId("login-submit").click();
   await prefs;
-  await page.request.put("/api/v2/me/preferences", { data: { language: lang, current_workspace: "demo" }, headers: { "X-CSRF-Token": await csrf(page) } });
+  await page.request.put("/api/me/preferences", { data: { language: lang, current_workspace: "demo" }, headers: { "X-CSRF-Token": await csrf(page) } });
   await page.reload();
   await expect(page.getByTestId("language-select")).toContainText(lang === "zh-CN" ? "中文" : "English", { timeout: 15_000 });
   return { ctx, page, errors };
@@ -112,13 +112,13 @@ async function stage(sess: Session, st: Stage, isps: number, servers: number, ed
 }
 
 async function display(sess: Session, change: Record<string, unknown>) {
-  const active = await call("GET", "/api/v2/workspaces/demo/config", sess);
+  const active = await call("GET", "/api/workspaces/demo/config", sess);
   const rev = (active.revision as { revision: number }).revision;
-  const res = await call("POST", "/api/v2/workspaces/demo/config/display", sess, { expected_revision: rev, request_key: `rc4-vb-${Date.now()}`, ...change });
+  const res = await call("POST", "/api/workspaces/demo/config/display", sess, { expected_revision: rev, request_key: `rc4-vb-${Date.now()}`, ...change });
   const op = res.operation as { id: string } | null;
   if (!op) return;
   for (let i = 0; i < 100; i++) {
-    const o = await call("GET", `/api/v2/workspaces/demo/config/operations/${op.id}`, sess);
+    const o = await call("GET", `/api/workspaces/demo/config/operations/${op.id}`, sess);
     if (o.state === "applied") return;
     await new Promise((r) => setTimeout(r, 300));
   }
@@ -159,7 +159,7 @@ test("RC.4 event layouts, ISP lines, game servers, team names", async ({ browser
       const c = await open(browser, lang);
       await eventScreen(c.page);
       if (lang === "zh-CN") {
-        const tr = await call("GET", "/api/v2/workspaces/demo/projections/event/trend?range=15m", sess);
+        const tr = await call("GET", "/api/workspaces/demo/projections/event/trend?range=15m", sess);
         const brief = (xs: unknown) => (xs as { slot: number; status: string; points: unknown[] }[]).map((x) => `${x.slot}:${x.status}:${x.points.length}`);
         record({ file: "event-trend", step: tr.step_seconds, mode: tr.mode, lines: brief(tr.lines), servers: brief(tr.servers) });
       }
@@ -214,7 +214,7 @@ test("RC.4 event layouts, ISP lines, game servers, team names", async ({ browser
       const n = ["03-64-2layer", "04-64-233", "05-64-332"][i] as string;
       {
         // Facts: per seat the sample span and the gaps (> 3 steps) the screen draws as missing.
-        const tr = await call("GET", "/api/v2/workspaces/demo/projections/tournament/trend?range=15m", sess);
+        const tr = await call("GET", "/api/workspaces/demo/projections/tournament/trend?range=15m", sess);
         const step = Number(tr.step_seconds ?? 2);
         const seatsF = (tr.seats as { team: number; seat: number; status: string; points: [string | number, number | null, number | null][] }[]).filter((x) => x.team === 9 || x.team === 1);
         const gaps = seatsF.map((x) => {

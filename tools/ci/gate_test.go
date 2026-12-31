@@ -51,8 +51,8 @@ func TestScopeFailedOrWithoutAFlagFails(t *testing.T) {
 
 func TestSuites(t *testing.T) {
 	spec := []job{{Job: "one", Label: "One"}, {Job: "two", Label: "Two"}}
-	ok, text := suites("Full Gate", map[string]need{"one": {Result: "success"}, "two": {Result: "success"}}, spec, "milestone V2.0-C exit")
-	if !ok || !strings.Contains(text, "- Reason: `milestone V2.0-C exit`") {
+	ok, text := suites("Full Gate", map[string]need{"one": {Result: "success"}, "two": {Result: "success"}}, spec, "milestone 2.0-C exit")
+	if !ok || !strings.Contains(text, "- Reason: `milestone 2.0-C exit`") {
 		t.Error(text)
 	}
 	if ok, _ := suites("Full Gate", map[string]need{"one": {Result: "success"}, "two": {Result: "skipped"}}, spec, ""); ok {

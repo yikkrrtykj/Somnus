@@ -7,7 +7,7 @@
 //	go run ./tools/ci scope --files internal/ping/runtime.go
 //	go run ./tools/ci scope --matrix
 //	go run ./tools/ci gate --mode scoped|suites
-//	go run ./tools/ci pins .github/workflows/v2.yml ...
+//	go run ./tools/ci pins .github/workflows/ci.yml ...
 //	go run ./tools/ci docs
 package main
 

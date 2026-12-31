@@ -1,0 +1,18 @@
+{
+  "listen": "0.0.0.0:8088",
+  "data_dir": "/var/lib/somnus",
+  "prometheus_url": "http://127.0.0.1:19090",
+  "monitor_enabled": true,
+  "monitor_file": "/etc/somnus/monitor.json",
+  "infra_enabled": true,
+  "infra_file": "/etc/somnus/infra.json",
+  "collection_enabled": true,
+  "collection_file": "/etc/somnus/collection.json",
+  "monitor_refresh_interval": "1s",
+  "monitor_custom_target_dir": "/var/lib/somnus/targets/custom",
+  "monitor_player_target_dir": "/var/lib/somnus/targets/players",
+  "monitor_infra_target_dir": "/var/lib/somnus/targets/infra",
+  "infra_ap_target_dir": "/var/lib/somnus/targets/ap",
+  "infra_snmp_target_dir": "/var/lib/somnus/targets/snmp",
+  "syslog_listen": "auto"
+}

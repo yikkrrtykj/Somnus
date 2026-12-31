@@ -1,5 +1,5 @@
 // Package notify evaluates alert signals per Workspace and delivers
-// notifications to Feishu (V2.0-E E3).
+// notifications to Feishu (2.0-E E3).
 //
 // Contract:
 //   - an alert fires only after the problem persisted for the sustain

@@ -39,7 +39,7 @@ func (c *clock) add(d time.Duration) { c.t = c.t.Add(d) }
 func newCustomStore(t *testing.T) (*CustomStore, *clock) {
 	t.Helper()
 	ctx := context.Background()
-	st, err := storage.Open(ctx, filepath.Join(t.TempDir(), "v2.db"), storage.Options{})
+	st, err := storage.Open(ctx, filepath.Join(t.TempDir(), "custom.db"), storage.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

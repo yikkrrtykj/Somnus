@@ -1,5 +1,5 @@
 // Package wsconfig is the unified Workspace configuration aggregate
-// (V2.0-C C2): one versioned document per Workspace revision covering every
+// (2.0-C C2): one versioned document per Workspace revision covering every
 // configuration domain, its strict decoding, secret handling, field-level
 // redacted diff and side-effect-free pre-flight.
 //
@@ -24,7 +24,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 )
 
-// SchemaVersion is the aggregate document version. Schema 1 bodies (V2.0-A
+// SchemaVersion is the aggregate document version. Schema 1 bodies (2.0-A
 // Settings) are upgraded on read; nothing is rewritten in place.
 const SchemaVersion = 2
 
@@ -73,7 +73,7 @@ type Integration struct {
 	Password json.RawMessage `json:"password,omitempty"`
 }
 
-// Integrations groups the optional platforms. The Grafana link (V2.0-E E5)
+// Integrations groups the optional platforms. The Grafana link (2.0-E E5)
 // is retired: Somnus draws every page itself; integrations.grafana and
 // integrations.unpoller of an older document are dropped on decode
 // (dropRetiredFields).
@@ -101,7 +101,7 @@ func (u UniFi) Filled() bool {
 	return u.Enabled && (u.URL != "" || u.Username != "" || len(u.Password) > 0)
 }
 
-// Notification is the Workspace's Feishu channel and alert rules (V2.0-E
+// Notification is the Workspace's Feishu channel and alert rules (2.0-E
 // E3). Webhook (bot token or an allowed https URL) and SignSecret are
 // secrets ({"$secret": ...}). Alerts are evaluated and recorded whether or
 // not the channel is enabled; Enabled only controls delivery. Without a
@@ -165,7 +165,7 @@ type FeishuBot struct {
 }
 
 // DHCPSource is the Workspace's DHCP server for the read-only pool view
-// (V2.0-D F01/R08). Kind "" disables it; Password and EnablePassword
+// (2.0-D F01/R08). Kind "" disables it; Password and EnablePassword
 // are secrets ({"$secret": ...}).
 type DHCPSource struct {
 	Kind                string          `json:"kind"`

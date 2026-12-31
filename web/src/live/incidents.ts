@@ -133,7 +133,7 @@ export interface ReportView extends SavedReport {
 export type ReportRef = { fault: string } | { day: string } | { report: string };
 
 const iso = (s: number) => new Date(s * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
-const base = (ws?: string) => `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}`;
+const base = (ws?: string) => `/api/workspaces/${encodeURIComponent(ws ?? "")}`;
 const period = ([from, to]: [number, number]) => `start=${iso(from)}&end=${iso(to)}`;
 
 export function useTimeline(ws: string | undefined, [from, to]: [number, number]) {

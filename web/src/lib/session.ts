@@ -9,7 +9,7 @@ export function useSession() {
     queryKey: ["session"],
     queryFn: async () => {
       try {
-        return await api<Principal>("GET", "/api/v2/auth/session");
+        return await api<Principal>("GET", "/api/auth/session");
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) return null;
         throw e;
@@ -34,7 +34,7 @@ export function roleFor(p: Principal | null | undefined, ws: string | undefined)
 // The stored preference wins over the language of this browser
 // (FRONTEND-CONTRACT 4.4).
 export function usePreferences(enabled: boolean) {
-  const q = useQuery({ queryKey: ["preferences"], enabled, queryFn: () => api<Preferences>("GET", "/api/v2/me/preferences") });
+  const q = useQuery({ queryKey: ["preferences"], enabled, queryFn: () => api<Preferences>("GET", "/api/me/preferences") });
   useEffect(() => {
     if (!q.data) return;
     const lng: Language = languageAsked(window.location) ?? (isLanguage(q.data.language) ? q.data.language : startLanguage());
@@ -46,7 +46,7 @@ export function usePreferences(enabled: boolean) {
 export function useSetPreferences() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (u: Partial<Preferences>) => api<Preferences>("PUT", "/api/v2/me/preferences", u),
+    mutationFn: (u: Partial<Preferences>) => api<Preferences>("PUT", "/api/me/preferences", u),
     onSuccess: (p) => qc.setQueryData(["preferences"], p),
   });
 }
@@ -54,7 +54,7 @@ export function useSetPreferences() {
 export function useLogin() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (c: { username: string; password: string }) => api<{ principal: Principal; csrf_token: string }>("POST", "/api/v2/auth/login", c),
+    mutationFn: (c: { username: string; password: string }) => api<{ principal: Principal; csrf_token: string }>("POST", "/api/auth/login", c),
     onSuccess: (r) => {
       setCsrf(r.csrf_token);
       // A new principal never sees the previous user's cached data (the
@@ -70,7 +70,7 @@ export function useLogin() {
 export function useLogout() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => api<void>("POST", "/api/v2/auth/logout"),
+    mutationFn: () => api<void>("POST", "/api/auth/logout"),
     onSettled: async () => {
       setCsrf(null);
       // An answer from before the sign-out must not bring the user back.

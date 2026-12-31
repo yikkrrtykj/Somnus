@@ -82,7 +82,7 @@ func TestRemoveDevice(t *testing.T) {
 	}
 }
 
-// Real deletion needs the V2 account that performs it.
+// Real deletion needs the account that performs it.
 func TestFeishuBotDeleteSettings(t *testing.T) {
 	cases := []struct {
 		bot  wsconfig.FeishuBot

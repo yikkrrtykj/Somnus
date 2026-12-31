@@ -15,7 +15,7 @@ var reservedPlayerDirs = []string{"/etc/prometheus/targets/custom", "/etc/promet
 // TargetDir is a controlled per-Workspace Prometheus file_sd directory for player-ping targets only.
 type TargetDir struct{ d filesd.Dir }
 
-const playerFilePrefix = "v2-player-ping-"
+const playerFilePrefix = "somnus-player-ping-"
 
 // OpenTargetDir resolves symlinks and validates that dir is safe and does not overlap a reserved directory.
 func OpenTargetDir(dir string) (TargetDir, error) {

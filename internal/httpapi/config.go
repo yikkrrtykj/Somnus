@@ -10,7 +10,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
 )
 
-// configRoutes are the V2.0-C C2-C4 configuration transaction endpoints.
+// configRoutes are the 2.0-C C2-C4 configuration transaction endpoints.
 // Every route needs workspace.config.write (Operator / Admin): the
 // configuration names addresses and integration endpoints, and secrets are
 // always redacted. Writes are accepted while the Workspace is active or
@@ -18,7 +18,7 @@ import (
 // archived, template and deleted Workspaces are read-only.
 func configRoutes(s *Server) []Route {
 	w := auth.ActionConfigWrite
-	p := "/api/v2/workspaces/{ws}/config"
+	p := "/api/workspaces/{ws}/config"
 	return []Route{
 		{Method: "GET", Path: p, Scope: ScopeWorkspace, Action: w, Handler: withService(s.configSvc, s.configActive)},
 		{Method: "GET", Path: p + "/revisions", Scope: ScopeWorkspace, Action: w, Handler: withService(s.configSvc, s.configRevisions)},

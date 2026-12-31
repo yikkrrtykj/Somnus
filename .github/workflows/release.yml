@@ -1,14 +1,14 @@
-# Puts the packages that "Monitor V2" built and accepted on main into a public
+# Puts the packages that "Somnus" built and accepted on main into a public
 # GitHub Release, byte for byte, under names that never change, so a server
 # installs from releases/latest without a GitHub login. Nothing is built here.
-# Started by hand: Actions, "发布 V2 安装包", Run workflow.
-name: 发布 V2 安装包
+# Started by hand: Actions, "发布安装包", Run workflow.
+name: 发布安装包
 
 on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: "用哪一次 Monitor V2 检查的安装包（空着就用 main 上最新的）"
+        description: "用哪一次 Somnus 检查的安装包（空着就用 main 上最新的）"
         required: false
         type: string
 
@@ -16,12 +16,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-v2
+  group: release
   cancel-in-progress: false
 
 jobs:
   publish:
-    name: Publish the accepted V2 packages
+    name: Publish the accepted Packages
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -40,17 +40,17 @@ jobs:
           # Runs of documentation-only merges carry no package: take the
           # newest one that does.
           runs="$RUN_ID"
-          [ -n "$runs" ] || runs="$(gh api "repos/$GH_REPO/actions/workflows/v2.yml/runs?branch=main&event=push&status=success&per_page=50" --jq '.workflow_runs[].id')"
+          [ -n "$runs" ] || runs="$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=50" --jq '.workflow_runs[].id')"
           for id in $runs; do
             IFS=$'\t' read -r path branch event conclusion sha < <(gh api "repos/$GH_REPO/actions/runs/$id" --jq '[.path, .head_branch, .event, .conclusion, .head_sha] | @tsv')
-            if [ "$path" != .github/workflows/v2.yml ] || [ "$branch" != main ] || [ "$event" != push ] || [ "$conclusion" != success ]; then
-              echo "run $id is not a successful Monitor V2 run of main"
+            if [ "$path" != .github/workflows/ci.yml ] || [ "$branch" != main ] || [ "$event" != push ] || [ "$conclusion" != success ]; then
+              echo "run $id is not a successful Somnus run of main"
               exit 1
             fi
-            found="$(gh api "repos/$GH_REPO/actions/runs/$id/artifacts?per_page=100" --jq ".artifacts[] | select(.name == \"monitor-v2-rc-$sha\" and .expired == false) | .name")"
+            found="$(gh api "repos/$GH_REPO/actions/runs/$id/artifacts?per_page=100" --jq ".artifacts[] | select(.name == \"somnus-rc-$sha\" and .expired == false) | .name")"
             if [ -n "$found" ]; then
               # Pull requests run for three minutes only.
-              ran="$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" --jq '.jobs[] | select(.name == "V2 Standalone ten-minute run") | .conclusion')"
+              ran="$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" --jq '.jobs[] | select(.name == "Standalone ten-minute run") | .conclusion')"
               if [ "$ran" != success ]; then
                 echo "::error::run $id has no ten-minute run that passed"
                 exit 1
@@ -66,7 +66,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir in out
-          gh run download "$SOURCE_RUN" -n "monitor-v2-rc-$SOURCE_SHA" -D in
+          gh run download "$SOURCE_RUN" -n "somnus-rc-$SOURCE_SHA" -D in
           (cd in && sha256sum --strict -c SHA256SUMS-*)
           for arch in amd64 arm64; do
             files=(in/somnus-*-linux-"$arch".tar.gz)
@@ -92,7 +92,7 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
           # A server tells releases apart by the number alone.
           if gh api "repos/$GH_REPO/git/ref/tags/v$version" >/dev/null 2>&1; then
-            echo "::error::v$version 已经发布过，先把 deploy/v2/VERSION 加 1 合进 main"
+            echo "::error::v$version 已经发布过，先把 deploy/VERSION 加 1 合进 main"
             exit 1
           fi
           # What is new in it, from the CHANGELOG.md of the same commit.

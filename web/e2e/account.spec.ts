@@ -53,7 +53,7 @@ test("signing out: an answer from before it does not bring the user back", async
   let release = () => {};
   const held = new Promise<void>((done) => (release = done));
   const asked = new Promise<void>((done) => {
-    void page.route("**/api/v2/auth/session", async (route) => {
+    void page.route("**/api/auth/session", async (route) => {
       const response = await route.fetch();
       done();
       await held;
@@ -64,7 +64,7 @@ test("signing out: an answer from before it does not bring the user back", async
   await asked;
   await page.getByTestId("logout").click();
   await expect(page.getByTestId("login-submit")).toBeVisible();
-  const late = page.waitForResponse("**/api/v2/auth/session");
+  const late = page.waitForResponse("**/api/auth/session");
   release();
   await late;
   await page.waitForTimeout(300);

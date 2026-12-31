@@ -11,7 +11,7 @@ import (
 )
 
 func (s *Server) unifiRoutes() []Route {
-	return []Route{{Method: "POST", Path: "/api/v2/workspaces/{ws}/unifi/test", Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Timeout: unifi.ReadTimeout + 5*time.Second, Handler: s.unifiTest}}
+	return []Route{{Method: "POST", Path: "/api/workspaces/{ws}/unifi/test", Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Timeout: unifi.ReadTimeout + 5*time.Second, Handler: s.unifiTest}}
 }
 
 // UniFiTest is the answer of one test login; Error is "" when it worked.

@@ -16,7 +16,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
-// Timing contract (V2.0-D D-R07): a device session at most once every
+// Timing contract (2.0-D D-R07): a device session at most once every
 // MinIntervalSeconds (30 s floor, even forced or across
 // Dashboard/Leases/Test/HostKeyProbe/Workspaces), with cache reuse on normal
 // reads for refresh-5 s (at least 10 s).

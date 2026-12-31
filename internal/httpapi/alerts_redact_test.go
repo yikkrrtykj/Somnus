@@ -24,7 +24,7 @@ func TestAlertEventsHideMACsEverywhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := json.Marshal(e.login("viewer").do("GET", "/api/v2/workspaces/demo/alerts", nil, 200))
+	b, _ := json.Marshal(e.login("viewer").do("GET", "/api/workspaces/demo/alerts", nil, 200))
 	if strings.Contains(string(b), "aa:bb") {
 		t.Fatalf("viewer sees the MAC: %s", b)
 	}
@@ -33,11 +33,11 @@ func TestAlertEventsHideMACsEverywhere(t *testing.T) {
 	}
 	// The same without a login: which device and since when.
 	tv := &client{env: e}
-	b, _ = json.Marshal(tv.do("GET", "/api/v2/workspaces/demo/alerts", nil, 200))
+	b, _ = json.Marshal(tv.do("GET", "/api/workspaces/demo/alerts", nil, 200))
 	if !strings.Contains(string(b), `"key":"infra:infra-core-ping|192.0.2.77"`) || !strings.Contains(string(b), "2026-01-01T00:00:00Z") || strings.Contains(string(b), "aa:bb") {
 		t.Fatalf("screen alerts: %s", b)
 	}
-	b, _ = json.Marshal(e.login("root").do("GET", "/api/v2/workspaces/demo/alerts", nil, 200))
+	b, _ = json.Marshal(e.login("root").do("GET", "/api/workspaces/demo/alerts", nil, 200))
 	if !strings.Contains(string(b), "aa:bb:cc:dd:ee:77") {
 		t.Fatalf("root should see the MAC: %s", b)
 	}
@@ -51,7 +51,7 @@ func TestOnlyAnAdminResumesSending(t *testing.T) {
 		d.Notify = &notify.Service{Store: d.Store}
 		d.ResumeSending = func(context.Context) error { resumed++; return nil }
 	})
-	const path = "/api/v2/workspaces/demo/notifications/resume"
+	const path = "/api/workspaces/demo/notifications/resume"
 	oper, root := e.login("oper"), e.login("root")
 	oper.do("POST", path, nil, 403, "X-CSRF-Token", oper.csrf)
 	if resumed != 0 {

@@ -45,7 +45,7 @@ func (j *jitterProm) QueryRawSamples(_ context.Context, q string, _ time.Time) (
 	return []prom.RawSeries{{Labels: l("up"), Samples: up}, {Labels: l("probe_success"), Samples: ok}, {Labels: l("probe_icmp_duration_seconds"), Samples: rtt}}, nil
 }
 
-// TestF03DeterministicJitterAndStaleClosure (V2.0-D F03), on a
+// TestF03DeterministicJitterAndStaleClosure (2.0-D F03), on a
 // deterministic clock in 250 ms steps: Ping and Players compute every 1 s
 // (each tick jittered), scrapes every 2 s +/- 400 ms, visible after 0-700
 // ms. While the source is alive the Ping result and the topology node

@@ -26,11 +26,11 @@ type PingView interface {
 
 func pingRoutes(s *Server) []Route {
 	return []Route{
-		{Method: "POST", Path: "/api/v2/workspaces/{ws}/ping/custom", Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Handler: s.customCreate},
-		{Method: "PATCH", Path: "/api/v2/workspaces/{ws}/ping/custom/{id}", Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Handler: s.customUpdate},
-		{Method: "DELETE", Path: "/api/v2/workspaces/{ws}/ping/custom/{id}", Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Handler: s.customDelete},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/ping/history", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Costly: true, Handler: s.pingHistory},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/ping/history.csv", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Costly: true, Handler: s.pingHistoryCSV},
+		{Method: "POST", Path: "/api/workspaces/{ws}/ping/custom", Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Handler: s.customCreate},
+		{Method: "PATCH", Path: "/api/workspaces/{ws}/ping/custom/{id}", Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Handler: s.customUpdate},
+		{Method: "DELETE", Path: "/api/workspaces/{ws}/ping/custom/{id}", Scope: ScopeWorkspace, Action: auth.ActionConfigWrite, Handler: s.customDelete},
+		{Method: "GET", Path: "/api/workspaces/{ws}/ping/history", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Costly: true, Handler: s.pingHistory},
+		{Method: "GET", Path: "/api/workspaces/{ws}/ping/history.csv", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Costly: true, Handler: s.pingHistoryCSV},
 	}
 }
 
@@ -251,11 +251,11 @@ func (s *Server) readHistory(r *http.Request, rc *requestContext) (ping.HistoryR
 		}
 	}
 	if vOK {
-		if v2, ok2 := s.deps.Ping.Get(rc.ws); !ok2 || v2.ConfigGeneration != preGen {
+		if second, ok2 := s.deps.Ping.Get(rc.ws); !ok2 || second.ConfigGeneration != preGen {
 			return ping.HistoryResult{}, apperr.New(apperr.CodeConflict, "configuration changed during history read")
 		} else {
 			for k := range liveKeys {
-				if t2, ok := v2.Target(k); !ok || t2.Scope != "ok" || v2.AttributionDigest(k) != preAttrib[k] {
+				if t2, ok := second.Target(k); !ok || t2.Scope != "ok" || second.AttributionDigest(k) != preAttrib[k] {
 					return ping.HistoryResult{}, apperr.New(apperr.CodeConflict, "target attribution changed during history read")
 				}
 			}

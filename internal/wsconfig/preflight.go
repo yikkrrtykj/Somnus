@@ -504,7 +504,7 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 			add("integrations.unifi", CheckPass, "", nil)
 		}
 	}
-	// Diagnostics (V2.0-D F01/R08): read on request, validated here.
+	// Diagnostics (2.0-D F01/R08): read on request, validated here.
 	d := cand.Diagnostics.DHCP
 	if d.Kind != "" {
 		codes := dhcp.ValidateConfig(d.Config())

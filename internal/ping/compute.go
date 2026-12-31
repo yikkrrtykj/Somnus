@@ -45,7 +45,7 @@ type Target struct {
 	// its statistics. The key, history and publication stay per generation.
 	stitched []sampleSpan
 	// scopeWS restricts a history read to the series this Workspace's
-	// probes wrote (workspace_id label of the V2 publisher); set only by
+	// probes wrote (workspace_id label of the publisher); set only by
 	// ProbeTrend (RC.4 R03).
 	scopeWS string
 	// Player targets.

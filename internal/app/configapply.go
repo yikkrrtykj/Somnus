@@ -19,7 +19,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
 )
 
-// V2.0-C C4: the runtimes take each Workspace's configuration from two
+// 2.0-C C4: the runtimes take each Workspace's configuration from two
 // sources. A Workspace whose active revision manages a section (schema 2,
 // non-null section) runs that section from the database; the runtime files
 // stay authoritative for every other Workspace and section. A managed

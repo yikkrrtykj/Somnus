@@ -82,7 +82,7 @@ func TestBackupIsExactlyThePinnedSnapshot(t *testing.T) {
 	}
 }
 
-const pauseChildEnv = "MONITOR_V2_BACKUP_PAUSE_CHILD"
+const pauseChildEnv = "SOMNUS_BACKUP_PAUSE_CHILD"
 
 // TestBackupPauseChild is a helper process: it runs one backup that pauses
 // at the "staged" point (files written, not committed) until a release file
@@ -243,7 +243,7 @@ func TestBackupRefusesASnapshotThatFailsVerification(t *testing.T) {
 	}
 }
 
-const restoreChildEnv = "MONITOR_V2_RESTORE_PAUSE_CHILD"
+const restoreChildEnv = "SOMNUS_RESTORE_PAUSE_CHILD"
 
 // TestRestorePauseChild is a helper process: it restores a backup and
 // pauses after the plaintext temporary is written until a release file

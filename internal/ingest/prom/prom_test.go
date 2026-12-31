@@ -904,13 +904,13 @@ func TestResourceBudgets(t *testing.T) {
 }
 
 // Recording rules follow the naming contract and back every recorded
-// template; promtool validates the file in tools/v2/prometheus_isolated.sh.
+// template; promtool validates the file in tools/prometheus_isolated.sh.
 func TestRecordingRuleNamingContract(t *testing.T) {
-	raw, err := os.ReadFile("../../../deploy/v2/prometheus/monitor-v2.rules.yml")
+	raw, err := os.ReadFile("../../../deploy/prometheus/somnus.rules.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := regexp.MustCompile(`^monitor_v2:[a-z0-9_]+:[a-z0-9_]+$`)
+	name := regexp.MustCompile(`^somnus:[a-z0-9_]+:[a-z0-9_]+$`)
 	recorded := map[string]bool{}
 	for _, line := range strings.Split(string(raw), "\n") {
 		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "- record: "); ok {
@@ -944,7 +944,7 @@ func TestSourceWindowAttribution(t *testing.T) {
 	e.port(t, "ws-new", "a", "pa", 5, T0, nil)
 	e.device(t, "ws-x", "b", "192.0.2.95", T0.Add(118*time.Minute), ptr(T0.Add(121*time.Minute))) // B: 09:58-10:01
 	e.fake.add(map[string]string{"__name__": "up", "instance": "192.0.2.95", "job": "snmp"}, T0, e.now, time.Minute, func(time.Time) string { return "1" })
-	for _, m := range []string{"ifHCInOctets", "ifHCOutOctets", "monitor_v2:interface_in_bits:rate5m", "monitor_v2:interface_out_bits:rate5m"} {
+	for _, m := range []string{"ifHCInOctets", "ifHCOutOctets", "somnus:interface_in_bits:rate5m", "somnus:interface_out_bits:rate5m"} {
 		e.fake.add(map[string]string{"__name__": m, "instance": "192.0.2.95", "ifIndex": "5"}, T0, e.now, time.Minute, func(time.Time) string { return "1" })
 	}
 	v := e.user(t, "viewer-a", auth.RoleViewer, "ws-new")
@@ -989,8 +989,8 @@ func TestSourceWindowAttribution(t *testing.T) {
 	for _, m := range []string{"ifHCInOctets", "ifHCOutOctets"} {
 		e2.fake.add(map[string]string{"__name__": m, "instance": "192.0.2.95", "ifIndex": "5"}, T0, e2.now, time.Minute, func(time.Time) string { return "1" })
 	}
-	v2 := e2.user(t, "viewer-a", auth.RoleViewer, "ws-new")
-	r, err := e2.svc.Query(ctx, v2, "ws-new", Request{Template: "interface_traffic", PortID: "pa", Start: T0.Add(126 * time.Minute), End: T0.Add(128 * time.Minute), Step: time.Minute})
+	second := e2.user(t, "viewer-a", auth.RoleViewer, "ws-new")
+	r, err := e2.svc.Query(ctx, second, "ws-new", Request{Template: "interface_traffic", PortID: "pa", Start: T0.Add(126 * time.Minute), End: T0.Add(128 * time.Minute), Step: time.Minute})
 	if err != nil || r.Series[0].Freshness != "unknown" || r.Series[0].Quality != "unknown" || len(r.Series[0].Points) == 0 {
 		t.Fatalf("freshness probe reaching another holder: %+v %v", r, err)
 	}
@@ -1123,7 +1123,7 @@ func TestCurrentBindingWithoutAttributableData(t *testing.T) {
 		}
 		for _, ip := range addrs {
 			e.fake.add(map[string]string{"__name__": "up", "instance": ip, "job": "snmp"}, T0, e.now, time.Minute, one)
-			for _, m := range []string{"ifHCInOctets", "ifHCOutOctets", "monitor_v2:interface_in_bits:rate5m", "monitor_v2:interface_out_bits:rate5m"} {
+			for _, m := range []string{"ifHCInOctets", "ifHCOutOctets", "somnus:interface_in_bits:rate5m", "somnus:interface_out_bits:rate5m"} {
 				e.fake.add(map[string]string{"__name__": m, "instance": ip, "ifIndex": "5"}, T0, e.now, time.Minute, one)
 			}
 		}
@@ -1243,7 +1243,7 @@ func TestRecordedFreshnessChecksTheRuleSourceWindow(t *testing.T) {
 	one := func(time.Time) string { return "1" }
 	e.fake.add(map[string]string{"__name__": "ifHCInOctets", "instance": ip, "ifIndex": "5"}, T0, ref, time.Minute, one)
 	e.fake.add(map[string]string{"__name__": "ifHCOutOctets", "instance": ip, "ifIndex": "5"}, T0, ref, time.Minute, one)
-	for _, m := range []string{"monitor_v2:interface_in_bits:rate5m", "monitor_v2:interface_out_bits:rate5m"} {
+	for _, m := range []string{"somnus:interface_in_bits:rate5m", "somnus:interface_out_bits:rate5m"} {
 		e.fake.add(map[string]string{"__name__": m, "instance": ip, "ifIndex": "5"}, T0, ruleAt, time.Minute, one)
 	}
 	tpl := Templates["interface_traffic_recorded"]

@@ -104,12 +104,12 @@ type report struct {
 }
 
 func TestB0Performance(t *testing.T) {
-	out := os.Getenv("MONITOR_V2_B0_PERF_OUT")
+	out := os.Getenv("SOMNUS_B0_PERF_OUT")
 	if out == "" {
-		t.Skip("set MONITOR_V2_B0_PERF_OUT to run the B0 performance run")
+		t.Skip("set SOMNUS_B0_PERF_OUT to run the B0 performance run")
 	}
 	sizes := []int{50, 200, 1000}
-	if v := os.Getenv("MONITOR_V2_B0_PERF_SIZES"); v != "" {
+	if v := os.Getenv("SOMNUS_B0_PERF_SIZES"); v != "" {
 		sizes = nil
 		for _, f := range strings.Split(v, ",") {
 			n, _ := strconv.Atoi(f)

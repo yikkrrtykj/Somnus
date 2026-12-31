@@ -72,7 +72,7 @@ var pendingZH = pendingTexts{
 	notes: map[string]string{
 		NoteNotConfigured: "配置里已经没有这台设备，本次未修改。",
 		NoteForbidden:     "执行删除的账号没有修改这个配置的权限，本次未修改。",
-		NotePreflight:     "移除后的配置没有通过预检，本次未修改，请到 V2 查看。",
+		NotePreflight:     "移除后的配置没有通过预检，本次未修改，请到 Somnus 查看。",
 		NoteConflict:      "配置同时被修改了，本次未修改，请重试。",
 		NoteDeleteFailed:  "删除没有完成，本次未修改，请稍后再试。",
 		NoteExpired:       "本次确认信息已失效，请发「待删除设备」刷新列表后重试。",
@@ -96,7 +96,7 @@ var pendingEN = pendingTexts{
 	notes: map[string]string{
 		NoteNotConfigured: "The device is no longer in the configuration; nothing was changed.",
 		NoteForbidden:     "The account set to delete devices cannot change this configuration; nothing was changed.",
-		NotePreflight:     "The configuration check did not pass after removing the device; nothing was changed. Check it in V2.",
+		NotePreflight:     "The configuration check did not pass after removing the device; nothing was changed. Check it in Somnus.",
 		NoteConflict:      "The configuration changed at the same time; nothing was changed. Please try again.",
 		NoteDeleteFailed:  "The deletion failed; nothing was changed. Please try again later.",
 		NoteExpired:       "This confirmation has expired. Send \"pending delete\" to refresh the list and try again.",

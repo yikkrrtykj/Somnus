@@ -12,7 +12,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
 )
 
-// syslogRuntime receives switch logs (V2.1, Refs #231): the tracker turns
+// syslogRuntime receives switch logs (2.1, Refs #231): the tracker turns
 // them into network-event signals, the store keeps them for the log page.
 // The receiver exists only when a listen address is configured and the
 // collection plan can name the device a datagram came from.

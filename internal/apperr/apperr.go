@@ -1,4 +1,4 @@
-// Package apperr defines the single error model shared by every V2 module.
+// Package apperr defines the single error model shared by every module.
 //
 // Each error carries a stable machine code, an HTTP status and a message that
 // is safe to show to the caller. The wrapped cause is kept for logs only and is

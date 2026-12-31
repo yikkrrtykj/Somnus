@@ -2,7 +2,7 @@ import { expect, test, type Page } from "./test";
 import { PASSWORD } from "./server";
 import { openModule, readJSON, save } from "./config-nav";
 
-// V2.0-E E3: Feishu channel form (write-only secrets), pre-flight/apply,
+// 2.0-E E3: Feishu channel form (write-only secrets), pre-flight/apply,
 // the alerts panel and the server's own stop switch (the E2E server runs with
 // notifications_enabled false: nothing can leave the process).
 
@@ -10,7 +10,7 @@ async function signIn(page: Page) {
   await page.goto("/#/admin?mod=feishu");
   await page.locator('input[name="username"]').fill("oper");
   await page.locator('input[name="password"]').fill(PASSWORD);
-  const prefs = page.waitForResponse((r) => r.url().endsWith("/api/v2/me/preferences") && r.request().method() === "GET");
+  const prefs = page.waitForResponse((r) => r.url().endsWith("/api/me/preferences") && r.request().method() === "GET");
   await page.getByTestId("login-submit").click();
   await prefs;
   await expect(page.getByTestId("config-page")).toBeVisible();

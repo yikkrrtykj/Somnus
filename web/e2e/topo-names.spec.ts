@@ -139,8 +139,8 @@ const DOMAIN = ".test.local";
 async function withDomain(page: Page) {
   const state = { reads: 0 };
   // Refused, not cut off: the page then reads /live again and again.
-  await page.route("**/api/v2/workspaces/demo/stream*", (r) => r.fulfill({ status: 503, body: "" }));
-  await page.route("**/api/v2/workspaces/demo/live*", async (route) => {
+  await page.route("**/api/workspaces/demo/stream*", (r) => r.fulfill({ status: 503, body: "" }));
+  await page.route("**/api/workspaces/demo/live*", async (route) => {
     const r = await route.fetch();
     const j = (await r.json()) as Any;
     for (const s of Object.values(j.data.domains) as Any[]) if (s.valid_until) s.valid_until = new Date(Date.now() + 600_000).toISOString();

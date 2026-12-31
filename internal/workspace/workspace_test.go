@@ -31,7 +31,7 @@ func TestConditionalRevisionAndDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = rev
-	// Schema 2 bodies (V2.0-C aggregate) project the same settings.
+	// Schema 2 bodies (2.0-C aggregate) project the same settings.
 	got, err := workspace.DecodeSettings(2, []byte(`{"schema_version":2,"basics":{"event_name":"E"},"bigscreen":{"layout":"tournament-64-233","stage_groups":[[1]],"language":"en-US"},"remote_ob":{"enabled":true,"mappings":[],"source":"operator"},"business_vlan":{"enabled":false,"mappings":[],"source":"v2-default"}}`))
 	if err != nil || got.EventName != "E" || got.StageLayout != "tournament-64-233" || got.RemoteOB.Status() != "unconfigured" || len(got.StageGroups) != 1 {
 		t.Fatalf("schema 2 projection: %+v %v", got, err)

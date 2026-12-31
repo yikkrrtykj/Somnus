@@ -200,12 +200,12 @@ const (
 )
 
 func TestB3Performance(t *testing.T) {
-	out := os.Getenv("MONITOR_V2_B3_PERF_OUT")
+	out := os.Getenv("SOMNUS_B3_PERF_OUT")
 	if out == "" {
-		t.Skip("set MONITOR_V2_B3_PERF_OUT to run the B3 performance run")
+		t.Skip("set SOMNUS_B3_PERF_OUT to run the B3 performance run")
 	}
 	sizes := []int{50, 200, 1000}
-	if v := os.Getenv("MONITOR_V2_B3_PERF_SIZES"); v != "" {
+	if v := os.Getenv("SOMNUS_B3_PERF_SIZES"); v != "" {
 		sizes = nil
 		for _, f := range strings.Split(v, ",") {
 			n, _ := strconv.Atoi(f)
@@ -339,7 +339,7 @@ func run(t *testing.T, n int) report {
 	defer srv.Close()
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{Jar: jar, Timeout: 10 * time.Second, Transport: &http.Transport{MaxIdleConnsPerHost: 64}}
-	resp, err := client.Post(srv.URL+"/api/v2/auth/login", "application/json", strings.NewReader(`{"username":"reader","password":"correct horse battery"}`))
+	resp, err := client.Post(srv.URL+"/api/auth/login", "application/json", strings.NewReader(`{"username":"reader","password":"correct horse battery"}`))
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("login: %v", err)
 	}
@@ -406,7 +406,7 @@ func run(t *testing.T, n int) report {
 	var sseWG sync.WaitGroup
 	for _, ws := range wss {
 		for k := 0; k < 4; k++ {
-			req, _ := http.NewRequestWithContext(sseCtx, "GET", srv.URL+"/api/v2/workspaces/"+ws+"/stream", nil)
+			req, _ := http.NewRequestWithContext(sseCtx, "GET", srv.URL+"/api/workspaces/"+ws+"/stream", nil)
 			sc := &http.Client{Jar: jar}
 			r, err := sc.Do(req)
 			if err != nil || r.StatusCode != 200 {
@@ -480,7 +480,7 @@ func run(t *testing.T, n int) report {
 			rng := rand.New(rand.NewSource(int64(g)))
 			for i := 0; i < perReader; i++ {
 				ws := wss[rng.Intn(W)]
-				base := srv.URL + "/api/v2/workspaces/" + ws
+				base := srv.URL + "/api/workspaces/" + ws
 				var class, url string
 				switch rng.Intn(7) {
 				case 0:
@@ -496,7 +496,7 @@ func run(t *testing.T, n int) report {
 				case 5:
 					class, url = "live", base+"/live"
 				default:
-					class, url = "history", srv.URL+"/api/v2/workspaces/"+wss[0]+"/ping/history?range=24h&target="+strings.ReplaceAll(keys[rng.Intn(len(keys))], "|", "%7C")
+					class, url = "history", srv.URL+"/api/workspaces/"+wss[0]+"/ping/history?range=24h&target="+strings.ReplaceAll(keys[rng.Intn(len(keys))], "|", "%7C")
 				}
 				s := time.Now()
 				r, err := client.Get(url)

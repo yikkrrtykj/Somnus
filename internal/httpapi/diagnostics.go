@@ -13,7 +13,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/iperf"
 )
 
-// V2.0-D F01 operator diagnostics (DHCP and iPerf3).
+// 2.0-D F01 operator diagnostics (DHCP and iPerf3).
 //
 // Rights: the pool view is a metrics read; only a caller that also holds
 // diagnostics.run may have it refresh from the device (at most once per
@@ -27,16 +27,16 @@ func diagnosticsRoutes(s *Server) []Route {
 		device = s.deps.DHCP.TotalTimeout() + 5*time.Second
 	}
 	return []Route{
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Timeout: device, Handler: s.dhcpView},
-		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp/refresh", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Timeout: device, Handler: s.dhcpRefresh},
-		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp/leases", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Timeout: device, Handler: withService(s.dhcpService, s.dhcpLeases)},
-		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp/test", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Timeout: device, Handler: withService(s.dhcpService, s.dhcpTest)},
-		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp/ssh-hostkey/probe", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Timeout: device, Handler: withService(s.dhcpService, s.dhcpProbeHostKey)},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/diagnostics/iperf", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.iperfView},
-		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/iperf", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.iperfStart},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/diagnostics/iperf/{id}", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.iperfTask},
-		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/iperf/{id}/stop", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.iperfStop},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/infra/wan/history", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Costly: true, Handler: s.wanHistory},
+		{Method: "GET", Path: "/api/workspaces/{ws}/diagnostics/dhcp", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Timeout: device, Handler: s.dhcpView},
+		{Method: "POST", Path: "/api/workspaces/{ws}/diagnostics/dhcp/refresh", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Timeout: device, Handler: s.dhcpRefresh},
+		{Method: "POST", Path: "/api/workspaces/{ws}/diagnostics/dhcp/leases", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Timeout: device, Handler: withService(s.dhcpService, s.dhcpLeases)},
+		{Method: "POST", Path: "/api/workspaces/{ws}/diagnostics/dhcp/test", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Timeout: device, Handler: withService(s.dhcpService, s.dhcpTest)},
+		{Method: "POST", Path: "/api/workspaces/{ws}/diagnostics/dhcp/ssh-hostkey/probe", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Timeout: device, Handler: withService(s.dhcpService, s.dhcpProbeHostKey)},
+		{Method: "GET", Path: "/api/workspaces/{ws}/diagnostics/iperf", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.iperfView},
+		{Method: "POST", Path: "/api/workspaces/{ws}/diagnostics/iperf", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.iperfStart},
+		{Method: "GET", Path: "/api/workspaces/{ws}/diagnostics/iperf/{id}", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.iperfTask},
+		{Method: "POST", Path: "/api/workspaces/{ws}/diagnostics/iperf/{id}/stop", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.iperfStop},
+		{Method: "GET", Path: "/api/workspaces/{ws}/infra/wan/history", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Costly: true, Handler: s.wanHistory},
 	}
 }
 

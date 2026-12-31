@@ -1,4 +1,4 @@
-// Package web embeds the V2 frontend build (web/dist/app) into the Go
+// Package web embeds the Frontend build (web/dist/app) into the Go
 // binary. The tracked placeholder web/dist/.gitkeep keeps the embed valid
 // without a frontend build: `go build` never needs Node, and Dist reports
 // that no frontend is present instead of failing.

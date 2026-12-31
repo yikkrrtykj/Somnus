@@ -42,8 +42,8 @@ func TestB3R2ValidUntilFollowsSampleTime(t *testing.T) {
 	// A new snapshot without new samples never renews the old sample.
 	clk = now.Add(1 * time.Second)
 	rt.Refresh(context.Background(), "ws-a")
-	v2, _ := rt.Get("ws-a")
-	if v2.Version == v.Version || v2.ValidUntilTime().After(fresh) {
-		t.Fatalf("rebuilt view renewed the old sample: %s (version %d -> %d)", v2.ValidUntil, v.Version, v2.Version)
+	second, _ := rt.Get("ws-a")
+	if second.Version == v.Version || second.ValidUntilTime().After(fresh) {
+		t.Fatalf("rebuilt view renewed the old sample: %s (version %d -> %d)", second.ValidUntil, v.Version, second.Version)
 	}
 }

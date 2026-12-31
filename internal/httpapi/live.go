@@ -248,8 +248,8 @@ var domainAction = map[string]auth.Action{
 
 func liveRoutes(s *Server) []Route {
 	return []Route{
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/live", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Open: true, Handler: s.liveSnapshot},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/stream", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Open: true, Handler: s.liveStream, Stream: true},
+		{Method: "GET", Path: "/api/workspaces/{ws}/live", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Open: true, Handler: s.liveSnapshot},
+		{Method: "GET", Path: "/api/workspaces/{ws}/stream", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Open: true, Handler: s.liveStream, Stream: true},
 	}
 }
 

@@ -8,12 +8,12 @@ import (
 )
 
 // The layouts and team-order rules match the golden (made at tag
-// v2.2.5), except the Owner's later changes (layout.go): tournament-6
+// second.2.5), except the Owner's later changes (layout.go): tournament-6
 // has 3 players per team and every layout's team order can be set. The
 // golden stays as it is; the deltas are applied here explicitly and
 // tested in TestTeamOrderOnEveryLayout.
 func TestLayoutsMatchGolden(t *testing.T) {
-	raw, err := os.ReadFile("../../fixtures/v2/b3-players/layout-golden.json")
+	raw, err := os.ReadFile("../../fixtures/b3-players/layout-golden.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,8 +47,8 @@ func TestLayoutsMatchGolden(t *testing.T) {
 	for id := range conf {
 		configurable[id] = true
 	}
-	// V2 deltas (Owner 2026-12).
-	v2TeamSize := map[string]int{"tournament-6": 3}
+	// Differences from it (Owner 2026-12).
+	ownTeamSize := map[string]int{"tournament-6": 3}
 	for _, gl := range g.Layouts {
 		conf[gl.ID] = true
 	}
@@ -56,7 +56,7 @@ func TestLayoutsMatchGolden(t *testing.T) {
 	for _, gl := range g.Layouts {
 		l, ok := LayoutByID(gl.ID)
 		size := gl.TeamSize
-		if v, ok := v2TeamSize[gl.ID]; ok {
+		if v, ok := ownTeamSize[gl.ID]; ok {
 			size = v
 		}
 		if !ok || l.Kind != gl.Kind || l.TeamSize != size || !reflect.DeepEqual(l.Teams, gl.Teams) || !reflect.DeepEqual(l.Groups, gl.Template) || l.Configurable != conf[gl.ID] {

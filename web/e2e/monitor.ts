@@ -1,6 +1,6 @@
 import { BASE, PASSWORD } from "./server";
 
-// V2.0-D E2E: configures the demo Workspace monitoring (device Ping, infra,
+// 2.0-D E2E: configures the demo Workspace monitoring (device Ping, infra,
 // topology and static player discovery) through the real configuration
 // transaction (draft → pre-flight → Apply), the same path an operator uses.
 // Seats 1-1..2-3 exist in every layout, so later stage changes (match-5v5,
@@ -59,7 +59,7 @@ export async function call(method: string, path: string, sess: Session, body?: u
 }
 
 export async function signIn(username: string): Promise<Session> {
-  const login = await fetch(`${BASE}/api/v2/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password: PASSWORD }) });
+  const login = await fetch(`${BASE}/api/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password: PASSWORD }) });
   if (!login.ok) throw new Error(`login: ${login.status}`);
   const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
   const csrf = ((await login.json()) as { data: { csrf_token: string } }).data.csrf_token;
@@ -70,7 +70,7 @@ export const signInAdmin = () => signIn("admin");
 
 export type Config = Json & { bigscreen?: { layout?: string; stage_groups?: number[][] }; monitor?: Json & { players?: Json } };
 
-const BASE_PATH = "/api/v2/workspaces/demo/config";
+const BASE_PATH = "/api/workspaces/demo/config";
 
 // draft creates a draft of the demo configuration changed by edit and runs
 // its pre-flight; it returns the draft, the pre-flight and the revision.

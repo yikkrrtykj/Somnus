@@ -2,7 +2,7 @@
 
 单独的 Rust 程序，只做一件事：向指定的地址发 Ping、连 TCP 端口、请求网页，如实报告结果。2.2.9 起取代 Blackbox Exporter 和 Somnus 进程自己发的 Ping。
 
-本文是它和 Somnus 之间的约定。改任何一边都先看这里；两边的测试读同一组样例 [`fixtures/v2/probe`](../fixtures/v2/probe)，格式对不上时检查不通过。
+本文是它和 Somnus 之间的约定。改任何一边都先看这里；两边的测试读同一组样例 [`fixtures/probe`](../fixtures/probe)，格式对不上时检查不通过。
 
 ## 各管什么
 
@@ -17,7 +17,7 @@
 
 ## 运行
 
-`somnus-probe --listen 127.0.0.1:19115`，只接受回环地址；`--version` 显示版本。服务 `monitor-v2-probe` 只有 `CAP_NET_RAW` 一项权限，退出后 1 秒内自动启动，次数不限。
+`somnus-probe --listen 127.0.0.1:19115`，只接受回环地址；`--version` 显示版本。服务 `somnus-probe` 只有 `CAP_NET_RAW` 一项权限，退出后 1 秒内自动启动，次数不限。
 
 它停了，Somnus 照常运行：Prometheus 抓取失败，延迟和丢包显示无数据，不算设备掉线，不发告警。
 
@@ -37,7 +37,7 @@ Prometheus 按各 job 的间隔来问，一问一答，延迟历史、状态和�
 | `target` | `10.0.0.1`；`10.0.0.1:443`；`http://10.0.0.1:80/路径` 或 `https://…` |
 | `hostname` | 网页检测可选：请求用的域名（Host 和 TLS 名称） |
 
-回答是 Prometheus 文本格式（[Ping 样例](../fixtures/v2/probe/probe-icmp.txt)、[网页样例](../fixtures/v2/probe/probe-http.txt)）：
+回答是 Prometheus 文本格式（[Ping 样例](../fixtures/probe/probe-icmp.txt)、[网页样例](../fixtures/probe/probe-http.txt)）：
 
 | 指标 | 含义 |
 | --- | --- |
@@ -53,9 +53,9 @@ Prometheus 按各 job 的间隔来问，一问一答，延迟历史、状态和�
 
 ### `POST /v1/pings`：密集 Ping，用来算丢包
 
-Somnus 每秒发一次完整列表，每行 `地址 间隔毫秒`（100 到 10000），[样例](../fixtures/v2/probe/pings-request.txt)。有一行不对就整个拒绝（400）。30 秒没再收到列表就停止发送。
+Somnus 每秒发一次完整列表，每行 `地址 间隔毫秒`（100 到 10000），[样例](../fixtures/probe/pings-request.txt)。有一行不对就整个拒绝（400）。30 秒没再收到列表就停止发送。
 
-回答每个地址一行，用空格分开，[样例](../fixtures/v2/probe/pings-response.txt)：
+回答每个地址一行，用空格分开，[样例](../fixtures/probe/pings-response.txt)：
 
 | 字段 | 含义 |
 | --- | --- |
@@ -88,4 +88,4 @@ cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
 cargo deny --workspace check
 ```
 
-同一目录下的 [somnus-snmp](snmp/README.md) 是另一个独立程序，读 SNMP。编译器版本固定在 `rust-toolchain.toml`，库固定在 `Cargo.lock`。安装包里的程序由 `tools/v2/build-probe.sh` 编译（amd64、arm64，静态）。真实程序和 Prometheus、Go 一起的测试：`tools/v2/probe_isolated.sh`。
+同一目录下的 [somnus-snmp](snmp/README.md) 是另一个独立程序，读 SNMP。编译器版本固定在 `rust-toolchain.toml`，库固定在 `Cargo.lock`。安装包里的程序由 `tools/build-probe.sh` 编译（amd64、arm64，静态）。真实程序和 Prometheus、Go 一起的测试：`tools/probe_isolated.sh`。

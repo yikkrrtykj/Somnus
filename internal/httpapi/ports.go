@@ -207,7 +207,7 @@ type APTrendPoint struct {
 }
 
 func portRoutes(s *Server) []Route {
-	const ws = "/api/v2/workspaces/{ws}"
+	const ws = "/api/workspaces/{ws}"
 	return []Route{
 		{Method: "GET", Path: ws + "/port-lookup", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Costly: true, Handler: s.portLookup},
 		{Method: "GET", Path: ws + "/ports/{port}/history", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Costly: true, Handler: s.portHistory},

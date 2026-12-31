@@ -26,7 +26,7 @@ import (
 )
 
 // probeTSDB is a Prometheus stand-in for gateway probe history: series
-// carry the labels the V2 publisher and relabelling write (job,
+// carry the labels the publisher and relabelling write (job,
 // target_ip, workspace_id) and a query gets exactly the series its
 // matchers select, as Prometheus does. A query without a workspace_id
 // matcher therefore also gets other Workspaces' series.
@@ -199,7 +199,7 @@ func TestEventTrendProbeAttribution(t *testing.T) {
 	}
 	trend := func(c *client) []series {
 		t.Helper()
-		body := c.do("GET", "/api/v2/workspaces/demo/projections/event/trend", nil, 200)
+		body := c.do("GET", "/api/workspaces/demo/projections/event/trend", nil, 200)
 		raw, _ := json.Marshal(data(body)["servers"])
 		var out []series
 		if err := json.Unmarshal(raw, &out); err != nil {
@@ -284,7 +284,7 @@ func TestEventTrendProbeAttribution(t *testing.T) {
 
 	// Without a session: the same trend, no address and no probe key.
 	tv := &client{env: e}
-	raw, _ := json.Marshal(tv.do("GET", "/api/v2/workspaces/demo/projections/event/trend", nil, 200))
+	raw, _ := json.Marshal(tv.do("GET", "/api/workspaces/demo/projections/event/trend", nil, 200))
 	if ipv4.Match(raw) || strings.Contains(string(raw), "infra-srv-ping") {
 		t.Fatalf("screen event trend leaks identity values: %s", raw)
 	}

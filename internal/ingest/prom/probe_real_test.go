@@ -11,17 +11,17 @@ import (
 
 // TestRealProbe runs the B1 ICMP templates against a real, isolated
 // somnus-probe and Prometheus (loopback only) configured by
-// tools/v2/probe_isolated.sh from the jobs of
-// fixtures/v2/b1-blackbox/prometheus.yml with these targets:
+// tools/probe_isolated.sh from the jobs of
+// fixtures/b1-blackbox/prometheus.yml with these targets:
 //
 //	infra-core-ping 127.0.0.1  replies
 //	infra-fw-ping   192.0.2.1  TEST-NET-1, never replies (real ICMP loss)
 //	infra-srv-ping  127.0.0.2  its probe address is closed (probe down)
 //	app-http        127.0.0.3  a web check of a closed port (app failure)
 //
-// It needs MONITOR_V2_PROBE_PROM_URL; CI asserts that it PASSes.
+// It needs SOMNUS_PROBE_PROM_URL; CI asserts that it PASSes.
 func TestRealProbe(t *testing.T) {
-	base := os.Getenv("MONITOR_V2_PROBE_PROM_URL")
+	base := os.Getenv("SOMNUS_PROBE_PROM_URL")
 	if base == "" {
 		t.Skip("isolated somnus-probe/Prometheus not provided")
 	}
@@ -90,7 +90,7 @@ func TestRealProbe(t *testing.T) {
 	if n, m := values(r, "scrape"); n == 0 || m[1] != n {
 		t.Fatalf("fw scrape: %d points %v", n, m)
 	}
-	if os.Getenv("MONITOR_V2_PROBE_FAKE_ICMP") == "1" {
+	if os.Getenv("SOMNUS_PROBE_FAKE_ICMP") == "1" {
 		t.Log("ICMP LOSS CASE NOT VERIFIED: this environment answers ICMP to TEST-NET-1")
 	} else {
 		if n, m := values(r, "reply"); n == 0 || m[0] != n {

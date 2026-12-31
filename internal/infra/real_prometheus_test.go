@@ -96,13 +96,13 @@ func seedRealB0(t *testing.T) StoreAttributor {
 }
 
 // TestRealPrometheusInfra runs the B2 refresher against a real, isolated
-// Prometheus (tools/v2/infra_prometheus_isolated.sh, synthetic
-// fixtures/v2/b2-infra/metrics.om). Skipped without
-// MONITOR_V2_PROMETHEUS_URL; CI runs it for the version the package brings.
+// Prometheus (tools/infra_prometheus_isolated.sh, synthetic
+// fixtures/b2-infra/metrics.om). Skipped without
+// SOMNUS_PROMETHEUS_URL; CI runs it for the version the package brings.
 func TestRealPrometheusInfra(t *testing.T) {
-	url := os.Getenv("MONITOR_V2_PROMETHEUS_URL")
+	url := os.Getenv("SOMNUS_PROMETHEUS_URL")
 	if url == "" {
-		t.Skip("MONITOR_V2_PROMETHEUS_URL not set")
+		t.Skip("SOMNUS_PROMETHEUS_URL not set")
 	}
 	client, err := prom.NewClient(url, ClientLimits())
 	if err != nil {
@@ -165,8 +165,8 @@ func TestRealPrometheusInfra(t *testing.T) {
 	check(near(r7.In.BPS, 20e6) && r7.In.Steps["reboot"] >= 1, "after reboot: %+v", r7.In)
 	spikeAt := time.Date(2026, 11, 20, 10, 57, 30, 0, time.UTC)
 	promSpike := promRate(t, url, `ifHCInOctets{job="firewall-snmp",instance="192.0.2.7",ifIndex="1"}`, spikeAt)
-	v2Spike := pointAt(r7.In.Points, spikeAt)
-	check(promSpike != nil && *promSpike > 1e9 && (v2Spike == nil || near(v2Spike, 20e6)), "rate() spike %s / ours %s", fmtRate(promSpike), fmtRate(pointAt(r7.In.Points, spikeAt)))
+	ourSpike := pointAt(r7.In.Points, spikeAt)
+	check(promSpike != nil && *promSpike > 1e9 && (ourSpike == nil || near(ourSpike, 20e6)), "rate() spike %s / ours %s", fmtRate(promSpike), fmtRate(pointAt(r7.In.Points, spikeAt)))
 	// B2-R01: an address held by both Workspaces is attributed to neither.
 	shared := line["192.0.2.8#1"]
 	check(shared.In.BPS == nil && shared.Quality == "no_device_binding", "shared address attributed in A: %s %s", shared.Quality, fmtRate(shared.In.BPS))
@@ -183,11 +183,11 @@ func TestRealPrometheusInfra(t *testing.T) {
 		{"in_gap", `ifHCInOctets{job="firewall-snmp",instance="192.0.2.1",ifIndex="4"}`, line["192.0.2.1#4"], time.Date(2026, 11, 20, 10, 53, 0, 0, time.UTC)},
 		{"reboot_higher", `ifHCInOctets{job="firewall-snmp",instance="192.0.2.7",ifIndex="1"}`, r7, spikeAt},
 	} {
-		v2 := pointAt(c.l.In.Points, c.at)
+		second := pointAt(c.l.In.Points, c.at)
 		if c.at.Equal(at) {
-			v2 = c.l.In.BPS
+			second = c.l.In.BPS
 		}
-		t.Logf("%-14s at %s: rate([1m])*8 = %s, ours = %s", c.name, c.at.Format("15:04:05"), fmtRate(promRate(t, url, c.sel, c.at)), fmtRate(v2))
+		t.Logf("%-14s at %s: rate([1m])*8 = %s, ours = %s", c.name, c.at.Format("15:04:05"), fmtRate(promRate(t, url, c.sel, c.at)), fmtRate(second))
 	}
 	check(near(promRate(t, url, `ifHCInOctets{job="firewall-snmp",instance="192.0.2.1",ifIndex="1"}`, at), 50e6), "constant rate differs")
 	check(*l1.In.SampleAt == "2026-11-20T11:00:00.000000000Z", "sample time from the scrape, not evaluation: %v", *l1.In.SampleAt)
@@ -258,7 +258,7 @@ func TestRealPrometheusInfra(t *testing.T) {
 	red, _ := rt.Get("ws-a", false)
 	mac := regexp.MustCompile(`(?i)\b([0-9a-f]{2}:){5}[0-9a-f]{2}\b`)
 	check(red.AddressesRedacted && strings.Contains(string(red.Body), "100.64.1.1") && !mac.Match(red.Body), "without identity values: addresses shown, no MAC")
-	if out := os.Getenv("MONITOR_V2_B2_SAMPLE_OUT"); out != "" {
+	if out := os.Getenv("SOMNUS_B2_SAMPLE_OUT"); out != "" {
 		if err := os.WriteFile(out, red.Body, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -273,9 +273,9 @@ func TestRealPrometheusInfra(t *testing.T) {
 // sample to the current port; without sysUpTime the continuity is
 // "unverified"; the capacity comes from ifHighSpeed.
 func TestRealPrometheusPortMetrics(t *testing.T) {
-	url := os.Getenv("MONITOR_V2_PROMETHEUS_URL")
+	url := os.Getenv("SOMNUS_PROMETHEUS_URL")
 	if url == "" {
-		t.Skip("MONITOR_V2_PROMETHEUS_URL not set")
+		t.Skip("SOMNUS_PROMETHEUS_URL not set")
 	}
 	client, err := prom.NewClient(url, ClientLimits())
 	if err != nil {
@@ -363,9 +363,9 @@ func TestRealPrometheusPortMetrics(t *testing.T) {
 // window that rate() repairs into a value, keep the constant line, and
 // never serve an address held by two Workspaces.
 func TestRealPrometheusWANHistory(t *testing.T) {
-	url := os.Getenv("MONITOR_V2_PROMETHEUS_URL")
+	url := os.Getenv("SOMNUS_PROMETHEUS_URL")
 	if url == "" {
-		t.Skip("MONITOR_V2_PROMETHEUS_URL not set")
+		t.Skip("SOMNUS_PROMETHEUS_URL not set")
 	}
 	client, err := prom.NewClient(url, ClientLimits())
 	if err != nil {
@@ -399,7 +399,7 @@ func TestRealPrometheusWANHistory(t *testing.T) {
 		}
 	}
 	resetAt := time.Date(2026, 11, 20, 10, 55, 30, 0, time.UTC)
-	v1 := promRate(t, url, `ifHCInOctets{job="firewall-snmp",instance="192.0.2.1",ifIndex="2"}`, resetAt)
+	first := promRate(t, url, `ifHCInOctets{job="firewall-snmp",instance="192.0.2.1",ifIndex="2"}`, resetAt)
 	var atReset *float64
 	for _, p := range l2.Points {
 		if p.T == stamp(resetAt) {
@@ -409,12 +409,12 @@ func TestRealPrometheusWANHistory(t *testing.T) {
 			t.Fatalf("reset line point %s: %s", p.T, fmtRate(p.InBPS))
 		}
 	}
-	if v1 == nil || near(v1, 30e6) || atReset != nil || l2.InPoints == 0 || l2.Gaps["no_rate"] == 0 {
-		t.Fatalf("reset window: rate() %s, ours %s, in=%d gaps=%v", fmtRate(v1), fmtRate(atReset), l2.InPoints, l2.Gaps)
+	if first == nil || near(first, 30e6) || atReset != nil || l2.InPoints == 0 || l2.Gaps["no_rate"] == 0 {
+		t.Fatalf("reset window: rate() %s, ours %s, in=%d gaps=%v", fmtRate(first), fmtRate(atReset), l2.InPoints, l2.Gaps)
 	}
 	if shared.InPoints != 0 || shared.OutPoints != 0 {
 		t.Fatalf("shared address served: %+v", shared)
 	}
 	t.Logf("WAN history: step %ds window %ds; constant %d/%d points; reset rate() %s vs ours %s; shared %v",
-		res.StepSeconds, res.RateWindowSeconds, l1.InPoints, len(l1.Points), fmtRate(v1), fmtRate(atReset), shared.Gaps)
+		res.StepSeconds, res.RateWindowSeconds, l1.InPoints, len(l1.Points), fmtRate(first), fmtRate(atReset), shared.Gaps)
 }

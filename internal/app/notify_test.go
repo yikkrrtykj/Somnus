@@ -17,7 +17,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
 )
 
-// V2.0-E E3: each category comes from its own Ping group; a result past
+// 2.0-E E3: each category comes from its own Ping group; a result past
 // its valid_until, out of scope or without a verdict is unknown.
 func TestPingSignalsIsolationAndValidity(t *testing.T) {
 	now := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)

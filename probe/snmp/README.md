@@ -18,7 +18,7 @@
 
 ## 运行
 
-`somnus-snmp --listen 127.0.0.1:19117`，只接受回环地址；`--version` 显示版本。服务 `monitor-v2-snmp` 没有任何特权，退出后 1 秒内自动启动，次数不限。
+`somnus-snmp --listen 127.0.0.1:19117`，只接受回环地址；`--version` 显示版本。服务 `somnus-snmp` 没有任何特权，退出后 1 秒内自动启动，次数不限。
 
 它停了，Somnus 照常运行：Prometheus 抓取失败，流量等指标没有新数据，不算设备掉线，不发告警。
 
@@ -115,4 +115,4 @@ cd .. && SOMNUS_SNMP=$PWD/probe/target/snmp/somnus-snmp go test ./internal/inges
 
 最后一行让 Go 和 somnus-snmp 读同样的模拟设备，比对每一条请求和每一项结果；`internal/collect` 原有测试也改由 somnus-snmp 读。改了读法，两边要一起改。
 
-HTTP 部分和 [somnus-probe](../README.md) 共用 `probe/src/http.rs`。安装包里的程序由 `tools/v2/build-probe.sh` 编译。和 SNMP Exporter 的真实对比、切换和切回在安装验收里跑：`tools/v2/acceptance/standalone.sh`。
+HTTP 部分和 [somnus-probe](../README.md) 共用 `probe/src/http.rs`。安装包里的程序由 `tools/build-probe.sh` 编译。和 SNMP Exporter 的真实对比、切换和切回在安装验收里跑：`tools/acceptance/standalone.sh`。

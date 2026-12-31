@@ -361,26 +361,26 @@ func TestB3R03ProbeValidityParityPercentilesAndSingleflight(t *testing.T) {
 		}
 	}}
 	hsf := authorizedHistorian(t, sfReader, "w1", "infra-core-ping", "10.1.1.1", now.Add(-time.Hour))
-	v1 := viewOf(tgt)
-	v1.ConfigGeneration, v1.CustomRevision = 1, 1
-	v2 := viewOf(tgt)
-	v2.ConfigGeneration, v2.CustomRevision = 1, 2
+	first := viewOf(tgt)
+	first.ConfigGeneration, first.CustomRevision = 1, 1
+	second := viewOf(tgt)
+	second.ConfigGeneration, second.CustomRevision = 1, 2
 	req := HistoryRequest{Keys: []string{tgt.Key}, Start: now.Add(-10 * time.Minute), End: now}
 
 	var wg sync.WaitGroup
 	wg.Add(3)
 	go func() {
 		defer wg.Done()
-		_, _ = hsf.Read(context.Background(), "w1", v1, req, nil)
+		_, _ = hsf.Read(context.Background(), "w1", first, req, nil)
 	}()
 	<-entered
 	go func() {
 		defer wg.Done()
-		_, _ = hsf.Read(context.Background(), "w1", v1, req, nil) // merges!
+		_, _ = hsf.Read(context.Background(), "w1", first, req, nil) // merges!
 	}()
 	go func() {
 		defer wg.Done()
-		_, _ = hsf.Read(context.Background(), "w1", v2, req, nil) // separate CustomRevision -> does NOT merge!
+		_, _ = hsf.Read(context.Background(), "w1", second, req, nil) // separate CustomRevision -> does NOT merge!
 	}()
 	// Wait until waiter joins before releasing.
 	deadline := time.Now().Add(2 * time.Second)

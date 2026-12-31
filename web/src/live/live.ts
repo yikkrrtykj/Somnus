@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { ApiError, api } from "@/lib/api";
 import { onClockSet, serverNow } from "@/lib/clock";
 
-// V2.0-D D1: the unified live snapshot of a Workspace (GET /live) kept
+// 2.0-D D1: the unified live snapshot of a Workspace (GET /live) kept
 // current by its event stream (GET /stream, SSE). One store per Workspace
 // is shared by every component of the page; the stream reconnects with
 // Last-Event-ID (the browser does) or, after a refused connection, with a
@@ -153,7 +153,7 @@ function failure(e: unknown): { phase: Phase; error?: ApiError } {
 }
 
 function readLive(s: Store, signal: AbortSignal): Promise<LiveSnapshot> {
-  return api<LiveSnapshot>("GET", `/api/v2/workspaces/${encodeURIComponent(s.ws)}/live${query}`, undefined, signal);
+  return api<LiveSnapshot>("GET", `/api/workspaces/${encodeURIComponent(s.ws)}/live${query}`, undefined, signal);
 }
 
 async function load(s: Store) {
@@ -258,7 +258,7 @@ async function watch(s: Store) {
 function connect(s: Store) {
   if (s.closed || typeof EventSource === "undefined") return;
   s.heard = Date.now();
-  const es = new EventSource(`/api/v2/workspaces/${encodeURIComponent(s.ws)}/stream${query}`, { withCredentials: true });
+  const es = new EventSource(`/api/workspaces/${encodeURIComponent(s.ws)}/stream${query}`, { withCredentials: true });
   s.es = es;
   es.onopen = () => {
     s.retries = 0;

@@ -18,7 +18,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
-// V2.0-D D-R01/D-R04: the seat latency trend of the tournament screen. The
+// 2.0-D D-R01/D-R04: the seat latency trend of the tournament screen. The
 // event view, its fullscreen and the big screen read the same projection
 // (ActionProjectionRead): team/seat keyed points only — never an address,
 // MAC, port, target key or target name. The seat's target is the entry

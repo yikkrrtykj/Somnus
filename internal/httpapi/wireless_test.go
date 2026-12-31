@@ -21,7 +21,7 @@ func TestWirelessDevicesRoute(t *testing.T) {
 			return httpapi.WirelessView{Configured: true, Controller: httpapi.WirelessController{State: "ok"}, Devices: []httpapi.WirelessDevice{d}}
 		}
 	})
-	const path = "/api/v2/workspaces/demo/wireless-devices"
+	const path = "/api/workspaces/demo/wireless-devices"
 	raw, _ := json.Marshal(e.login("oper").do("GET", path, nil, 200))
 	for _, want := range []string{"10.20.0.12", "02:00:00:00:02:02", "iPhone", `"team":0`, `"signal_dbm":-60`} {
 		if !strings.Contains(string(raw), want) {

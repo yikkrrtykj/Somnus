@@ -22,15 +22,15 @@ async function csrf(page: Page): Promise<string> {
 }
 
 async function setPrefs(page: Page, prefs: Record<string, string>) {
-  const r = await page.request.put("/api/v2/me/preferences", { data: prefs, headers: { "X-CSRF-Token": await csrf(page) } });
+  const r = await page.request.put("/api/me/preferences", { data: prefs, headers: { "X-CSRF-Token": await csrf(page) } });
   expect(r.ok()).toBe(true);
 }
 
 test("UX-09 / UX-13: an unconfigured Workspace is a neutral next step; a screen link without ?ws follows the current Workspace", async ({ browser }) => {
   const { page, close } = await signedIn(browser);
-  const created = await page.request.post("/api/v2/workspaces", { data: { id: "e2e-unconf", name: "E2E Unconfigured" }, headers: { "X-CSRF-Token": await csrf(page) } });
+  const created = await page.request.post("/api/workspaces", { data: { id: "e2e-unconf", name: "E2E Unconfigured" }, headers: { "X-CSRF-Token": await csrf(page) } });
   expect([201, 409]).toContain(created.status());
-  const live = await page.request.get("/api/v2/workspaces/e2e-unconf/live");
+  const live = await page.request.get("/api/workspaces/e2e-unconf/live");
   expect(live.status()).toBe(503);
   expect((await live.json()).error.reason).toBe("workspace_unconfigured");
 
@@ -141,14 +141,14 @@ test("watching needs no account: every page and screen opens; the configuration 
     await expect(page.getByTestId("login-submit")).toBeVisible();
   }
   // The addresses of the lines are for everybody, a MAC is not; the server's word.
-  const live = JSON.stringify(await (await page.request.get("/api/v2/workspaces/demo/live")).json());
+  const live = JSON.stringify(await (await page.request.get("/api/workspaces/demo/live")).json());
   expect(live).toContain("203.0.113.1");
   expect(live).not.toMatch(/\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b/i);
   await page.goto("/#/ping");
   await expect(page.getByTestId("view-ping")).toContainText("203.0.113.1", { timeout: 15_000 });
   await page.goto("/#/diag?tool=logs");
   await expect(page.getByTestId("login-submit")).toBeVisible();
-  expect((await page.request.get("/api/v2/workspaces/demo/config")).status()).toBe(401);
+  expect((await page.request.get("/api/workspaces/demo/config")).status()).toBe(401);
 
   await page.getByTestId("top-admin").click();
   // The form of the tool before has gone, too.
@@ -257,7 +257,7 @@ test("a chosen language wins over the one the address asked for, and the account
   await setPrefs(page, { language: "zh-CN" });
   await page.goto("/#/ping/en");
   await expect(page.getByTestId("top-topology")).toHaveText("Topology");
-  expect((await (await page.request.get("/api/v2/me/preferences")).json()).data.language).toBe("zh-CN");
+  expect((await (await page.request.get("/api/me/preferences")).json()).data.language).toBe("zh-CN");
   await page.getByTestId("top-topology").click();
   await expect(page).toHaveURL(/#\/topology\?lang=en$/);
   await expect(page.getByTestId("top-topology")).toHaveText("Topology");

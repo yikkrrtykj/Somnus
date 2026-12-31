@@ -18,7 +18,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
 )
 
-// The expected verdicts are a golden made at tag v2.2.5.
+// The expected verdicts are a golden made at tag second.2.5.
 func TestClassifyMatchesGolden(t *testing.T) {
 	for _, c := range []struct {
 		id   Identity

@@ -1,4 +1,4 @@
-name: Monitor V2 Phase 0
+name: Somnus Phase 0
 
 on:
   push:
@@ -27,7 +27,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: monitor-v2-phase0-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}', github.ref, github.run_id) }}
+  group: somnus-phase0-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}', github.ref, github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

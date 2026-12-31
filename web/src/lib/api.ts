@@ -1,6 +1,6 @@
 import { heardFrom } from "./clock";
 
-// Thin client of the V2 API. Error handling uses only the stable,
+// Thin client of the API. Error handling uses only the stable,
 // language-neutral error.code / error.reason (never the English message).
 export class ApiError extends Error {
   constructor(

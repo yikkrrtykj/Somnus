@@ -40,8 +40,8 @@ func seq(from, to int) []int {
 	return out
 }
 
-// layouts mirrors pages.js (golden: fixtures/v2/b3-players/layout-golden.json)
-// with two Owner decisions (2026-12, V2.0-D, Issue #180):
+// layouts mirrors pages.js (golden: fixtures/b3-players/layout-golden.json)
+// with two Owner decisions (2026-12, 2.0-D, Issue #180):
 //   - tournament-6 is the 3-player squad event (Delta Force / Arena
 //     Breakout): 6 teams × 3;
 //   - every layout's team order can be set: the stage and the order of the

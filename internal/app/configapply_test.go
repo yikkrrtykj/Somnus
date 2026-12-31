@@ -79,7 +79,7 @@ func TestC4ManagedSectionDrivesRealRuntimes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer a.Close()
-	fixture, err := os.ReadFile(filepath.Join("..", "..", "fixtures", "v2", "demo", "workspace.json"))
+	fixture, err := os.ReadFile(filepath.Join("..", "..", "fixtures", "demo", "workspace.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +330,7 @@ func TestAppliedSwitchesReachEveryPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer a.Close()
-	fixture, err := os.ReadFile(filepath.Join("..", "..", "fixtures", "v2", "demo", "workspace.json"))
+	fixture, err := os.ReadFile(filepath.Join("..", "..", "fixtures", "demo", "workspace.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

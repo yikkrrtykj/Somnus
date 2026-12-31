@@ -86,7 +86,7 @@ func TestB3R04DynamicWiredWirelessBindingsAndTargetDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Plant an orphan managed file and ensure Apply cleans it up.
-	orphan := filepath.Join(dir, "v2-player-ping-0123456789abcdef.json")
+	orphan := filepath.Join(dir, "somnus-player-ping-0123456789abcdef.json")
 	if err := os.WriteFile(orphan, []byte("[]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

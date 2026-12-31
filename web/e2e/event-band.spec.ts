@@ -23,14 +23,14 @@ async function site(page: Page, lines: number, servers: number) {
     version: 1, computed_at: iso(now), valid_until: iso(now + 600), layout: "match-5v5", team_size: 5, rows: [[1, 2]], counts: {}, source: "ok",
     teams: [1, 2].map((team) => ({ team, seats: [1, 2, 3, 4, 5].map((seat) => ({ seat, status: "online", latency_level: "good", rtt_ms: 123.4, rtt_mean_ms: 123.4, loss: 0 })) })),
   };
-  await page.route("**/api/v2/workspaces/demo/stream*", (r) => r.abort());
-  await page.route("**/api/v2/workspaces/demo/projections/bigscreen", async (route) => {
+  await page.route("**/api/workspaces/demo/stream*", (r) => r.abort());
+  await page.route("**/api/workspaces/demo/projections/bigscreen", async (route) => {
     const r = await route.fetch();
     const j = (await r.json()) as Any;
     Object.assign(j.data, { stage_layout: "match-5v5", stage_groups: [[1, 2]], team_size: 5, team_names: {} });
     await route.fulfill({ response: r, json: j });
   });
-  await page.route("**/api/v2/workspaces/demo/live*", async (route) => {
+  await page.route("**/api/workspaces/demo/live*", async (route) => {
     const r = await route.fetch();
     const j = (await r.json()) as Any;
     j.data.domains = { ...j.data.domains, event_wan: state(wan), tournament: state(tournament) };
@@ -47,7 +47,7 @@ for (const [lines, servers] of [[2, 1], [2, 8], [4, 3], [4, 8]] as const)
   test(`event screen with ${lines} lines and ${servers} servers: every curve in its own cell, the seats fill their card`, async ({ browser }) => {
     const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
     const page = await ctx.newPage();
-    expect((await page.request.post("/api/v2/auth/login", { data: { username: "admin", password: PASSWORD } })).ok()).toBe(true);
+    expect((await page.request.post("/api/auth/login", { data: { username: "admin", password: PASSWORD } })).ok()).toBe(true);
     await site(page, lines, servers);
     await page.goto("/event?ws=demo");
     await expect(page.locator('[data-testid^="screen-wan-"] canvas')).toHaveCount(lines * 2);

@@ -107,7 +107,7 @@ func (a *App) applyMonitorFile(ctx context.Context) {
 		configured["topology"][c.WorkspaceID] = tc.Enabled
 	}
 	// Authorization windows of the configured targets are persisted before
-	// any target becomes effective (V2.0-C C5, fail-closed): when they
+	// any target becomes effective (2.0-C C5, fail-closed): when they
 	// cannot be written, no new or changed target starts; each still
 	// active Workspace keeps the targets it ran with (whose windows are
 	// unchanged) and a Workspace that left active is still removed.

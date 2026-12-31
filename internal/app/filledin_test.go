@@ -73,7 +73,7 @@ func TestFilledInOnThePagesAlone(t *testing.T) {
 	defer controller.Close()
 	prom := &pingAnswers{}
 	b := newBlankInstall(t, prom.ServeHTTP)
-	body, err := os.ReadFile("../../fixtures/v2/config/filled-in.json")
+	body, err := os.ReadFile("../../fixtures/config/filled-in.json")
 	if err != nil {
 		t.Fatal(err)
 	}

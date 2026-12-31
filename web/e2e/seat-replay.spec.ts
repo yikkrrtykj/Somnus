@@ -5,7 +5,7 @@ import { STATIC_SEATS } from "./monitor";
 import { mockReplay, replay, T0 } from "./replay-mocks";
 import { PASSWORD } from "./server";
 
-const login = (page: Page) => page.request.post("/api/v2/auth/login", { data: { username: "admin", password: PASSWORD } });
+const login = (page: Page) => page.request.post("/api/auth/login", { data: { username: "admin", password: PASSWORD } });
 
 test("a seat is looked back at: what was wrong, the way out, the phone that was there", async ({ browser }) => {
   const ctx = await browser.newContext({ locale: "zh-CN", timezoneId: "Asia/Shanghai" });
@@ -82,7 +82,7 @@ test("the server puts a seat together", async ({ browser }) => {
   const ctx = await browser.newContext({ locale: "zh-CN" });
   const page = await ctx.newPage();
   const at = Math.floor(Date.now() / 1000) - 5;
-  const ask = `/api/v2/workspaces/demo/seat-replay?team=1&seat=1&at=${new Date(at * 1000).toISOString()}`;
+  const ask = `/api/workspaces/demo/seat-replay?team=1&seat=1&at=${new Date(at * 1000).toISOString()}`;
   let r = (await (await page.request.get(ask)).json()).data;
   await expect.poll(async () => (r = (await (await page.request.get(ask)).json()).data).device?.ip, { timeout: 30_000 }).toBe(STATIC_SEATS["1-1"]);
   expect(r.logs).toBeNull();

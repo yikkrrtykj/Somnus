@@ -363,7 +363,7 @@ func TestReplaceCancelsRemovedAndChangedTasks(t *testing.T) {
 		<-started
 	}
 	b2 := b
-	b2.Version = "v2"
+	b2.Version = "second"
 	b2.Run = func(ctx context.Context, _ RunInfo) Outcome { started <- "b2"; return Outcome{Status: StatusOK} }
 	// a removed, b replaced: both running occurrences are cancelled.
 	if err := s.Replace("ws", []Task{b2}); err != nil {

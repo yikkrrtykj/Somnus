@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -24,6 +25,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/legacy"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/snapshot"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
@@ -50,7 +52,7 @@ type operation struct {
 
 func loadSpec(t *testing.T) spec {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "api", "openapi", "monitor-v2.json"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "api", "openapi", "somnus.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +285,7 @@ func setupWith(t *testing.T, adjust func(*httpapi.Deps)) *env {
 	ws := workspace.New(store)
 	a := &app.App{Store: store, Auth: authService, Workspaces: ws, Inventory: inventory.New(store),
 		Snapshots: snapshot.NewHub(snapshot.NewBuilder(store), store, 30*time.Second, nil)}
-	fixture, err := os.ReadFile(filepath.Join("..", "..", "fixtures", "v2", "demo", "workspace.json"))
+	fixture, err := os.ReadFile(filepath.Join("..", "..", "fixtures", "demo", "workspace.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +413,7 @@ func (c *client) do(method, path string, body any, wantStatus int, headers ...st
 
 func (e *env) login(name string) *client {
 	c := &client{env: e}
-	body := c.do("POST", "/api/v2/auth/login", map[string]string{"username": name, "password": "correct horse battery"}, 200)
+	body := c.do("POST", "/api/auth/login", map[string]string{"username": name, "password": "correct horse battery"}, 200)
 	c.csrf = body["data"].(map[string]any)["csrf_token"].(string)
 	return c
 }
@@ -419,37 +421,66 @@ func (e *env) login(name string) *client {
 func data(m map[string]any) map[string]any { return m["data"].(map[string]any) }
 func list(m map[string]any) []any          { return m["data"].([]any) }
 
+// A page opened before the upgrade to 2.3.2 asks at the address of then until
+// it is loaded again.
+func TestTheAddressOfOlderPagesAnswers(t *testing.T) {
+	e := setup(t)
+	get := func(path string) (int, string) {
+		t.Helper()
+		resp, err := http.Get(e.server.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, string(body)
+	}
+	for path, want := range map[string]int{"workspaces": 200, "workspaces/de%6do/projections/bigscreen": 200, "workspaces/a%2Fb/projections/bigscreen": 404, "system/audit": 401, "nothing": 404} {
+		now, body := get("/api/" + path)
+		then, old := get(legacy.API + path)
+		strip := func(s string) string {
+			return regexp.MustCompile(`"(request_id|as_of|checked_at|generated_at)": ?"[^"]*"`).ReplaceAllString(s, "")
+		}
+		if now != want || then != now || strip(old) != strip(body) {
+			t.Errorf("%s: %d %s, at the older address %d %s", path, now, body, then, old)
+		}
+	}
+}
+
 func TestUnauthenticatedAndURLCredentialsAreRejected(t *testing.T) {
 	e := setup(t)
 	anon := &client{env: e}
 	anon.do("GET", "/healthz", nil, 200)
 	anon.do("GET", "/readyz", nil, 200)
-	for _, path := range []string{"/api/v2/auth/session", "/api/v2/workspaces/demo/devices", "/api/v2/workspaces/demo/lifecycle", "/api/v2/system/audit"} {
+	for _, path := range []string{"/api/auth/session", "/api/workspaces/demo/devices", "/api/workspaces/demo/lifecycle", "/api/system/audit"} {
 		anon.do("GET", path, nil, 401)
 	}
-	anon.do("GET", "/api/v2/workspaces/demo/devices?token=abc", nil, 400)
+	anon.do("GET", "/api/workspaces/demo/devices?token=abc", nil, 400)
 	viewer := e.login("viewer")
-	viewer.do("GET", "/api/v2/workspaces/demo/devices?session=x", nil, 400)
-	anon.do("POST", "/api/v2/auth/login", map[string]string{"username": "viewer", "password": "wrong password value"}, 401)
-	anon.do("POST", "/api/v2/auth/login", map[string]any{"username": "viewer", "password": "x", "extra": 1}, 400)
+	viewer.do("GET", "/api/workspaces/demo/devices?session=x", nil, 400)
+	anon.do("POST", "/api/auth/login", map[string]string{"username": "viewer", "password": "wrong password value"}, 401)
+	anon.do("POST", "/api/auth/login", map[string]any{"username": "viewer", "password": "x", "extra": 1}, 400)
 	anon.bearer = "not-a-session"
-	anon.do("GET", "/api/v2/workspaces/demo/devices", nil, 401)
+	anon.do("GET", "/api/workspaces/demo/devices", nil, 401)
 }
 
 func TestViewerScopeAndFieldLevelAuthorisation(t *testing.T) {
 	e := setup(t)
 	viewer := e.login("viewer")
-	workspaces := list(viewer.do("GET", "/api/v2/workspaces", nil, 200))
+	workspaces := list(viewer.do("GET", "/api/workspaces", nil, 200))
 	// Every running Workspace can be watched; only its own opens further.
 	if len(workspaces) != 2 {
 		t.Fatalf("viewer sees workspaces %v", workspaces)
 	}
-	detail := data(viewer.do("GET", "/api/v2/workspaces/demo", nil, 200))
+	detail := data(viewer.do("GET", "/api/workspaces/demo", nil, 200))
 	modules := detail["modules"].(map[string]any)
 	if modules["remote_ob"].(map[string]any)["status"] != "configured" || modules["business_vlan"].(map[string]any)["status"] != "unconfigured" {
 		t.Fatalf("module states: %v", modules)
 	}
-	devices := list(viewer.do("GET", "/api/v2/workspaces/demo/devices", nil, 200))
+	devices := list(viewer.do("GET", "/api/workspaces/demo/devices", nil, 200))
 	if len(devices) != 6 {
 		t.Fatalf("devices: %d", len(devices))
 	}
@@ -461,20 +492,20 @@ func TestViewerScopeAndFieldLevelAuthorisation(t *testing.T) {
 			}
 		}
 	}
-	viewer.do("GET", "/api/v2/workspaces/demo/identity-reviews", nil, 403)
-	viewer.do("GET", "/api/v2/system/audit", nil, 403)
-	viewer.do("POST", "/api/v2/workspaces/demo/ping/custom", map[string]any{}, 403, "X-CSRF-Token", viewer.csrf)
+	viewer.do("GET", "/api/workspaces/demo/identity-reviews", nil, 403)
+	viewer.do("GET", "/api/system/audit", nil, 403)
+	viewer.do("POST", "/api/workspaces/demo/ping/custom", map[string]any{}, 403, "X-CSRF-Token", viewer.csrf)
 	// Other workspaces look absent.
-	viewer.do("GET", "/api/v2/workspaces/other", nil, 404)
-	viewer.do("GET", "/api/v2/workspaces/other/devices", nil, 404)
+	viewer.do("GET", "/api/workspaces/other", nil, 404)
+	viewer.do("GET", "/api/workspaces/other/devices", nil, 404)
 	stranger := e.login("stranger")
-	stranger.do("GET", "/api/v2/workspaces/demo/devices", nil, 404)
+	stranger.do("GET", "/api/workspaces/demo/devices", nil, 404)
 }
 
 func TestOperatorBigscreenAndCSRF(t *testing.T) {
 	e := setup(t)
 	op := e.login("oper")
-	devices := list(op.do("GET", "/api/v2/workspaces/demo/devices", nil, 200))
+	devices := list(op.do("GET", "/api/workspaces/demo/devices", nil, 200))
 	seenSerial := false
 	for _, d := range devices {
 		for _, ev := range d.(map[string]any)["evidence"].([]any) {
@@ -486,13 +517,13 @@ func TestOperatorBigscreenAndCSRF(t *testing.T) {
 	if !seenSerial {
 		t.Fatal("operator must see identity values")
 	}
-	reviews := list(op.do("GET", "/api/v2/workspaces/demo/identity-reviews", nil, 200))
+	reviews := list(op.do("GET", "/api/workspaces/demo/identity-reviews", nil, 200))
 	if len(reviews) != 1 || reviews[0].(map[string]any)["reason"] != "only weak evidence (address or hostname) matches existing devices" {
 		t.Fatalf("reviews: %v", reviews)
 	}
-	op.do("GET", "/api/v2/workspaces/other", nil, 404)
+	op.do("GET", "/api/workspaces/other", nil, 404)
 	// Cookie writes need the CSRF token and a same-origin Origin.
-	const prefs = "/api/v2/me/preferences"
+	const prefs = "/api/me/preferences"
 	zh := map[string]string{"language": "zh-CN"}
 	op.do("PUT", prefs, zh, 403)
 	op.do("PUT", prefs, zh, 403, "X-CSRF-Token", "forged")
@@ -501,7 +532,7 @@ func TestOperatorBigscreenAndCSRF(t *testing.T) {
 
 	// The big screen needs no session and shows no address or device.
 	tv := &client{env: e}
-	screen := data(tv.do("GET", "/api/v2/workspaces/demo/projections/bigscreen", nil, 200))
+	screen := data(tv.do("GET", "/api/workspaces/demo/projections/bigscreen", nil, 200))
 	raw, _ := json.Marshal(screen)
 	for _, forbidden := range []string{"192.0.2.", "FOCDEMO", "core-1", "stage-b", "02:00:5e"} {
 		if strings.Contains(string(raw), forbidden) {
@@ -511,8 +542,8 @@ func TestOperatorBigscreenAndCSRF(t *testing.T) {
 	if screen["workspace_name"] != "Synthetic Demo Event" || screen["stage_layout"] != "tournament-64-233" {
 		t.Fatalf("bigscreen: %s", raw)
 	}
-	tv.do("GET", "/api/v2/workspaces/demo/devices", nil, 401)
-	tv.do("GET", "/api/v2/workspaces/nowhere/projections/bigscreen", nil, 404)
+	tv.do("GET", "/api/workspaces/demo/devices", nil, 401)
+	tv.do("GET", "/api/workspaces/nowhere/projections/bigscreen", nil, 404)
 
 	// Bearer sessions carry no ambient credential, so no CSRF token is needed.
 	session, err := e.auth.Login(ctx, "oper", "correct horse battery", "test")
@@ -521,21 +552,21 @@ func TestOperatorBigscreenAndCSRF(t *testing.T) {
 	}
 	(&client{env: e, bearer: session.Token}).do("PUT", prefs, zh, 200)
 	// Logout revokes.
-	op.do("POST", "/api/v2/auth/logout", nil, 204, "X-CSRF-Token", op.csrf)
-	op.do("GET", "/api/v2/auth/session", nil, 401)
+	op.do("POST", "/api/auth/logout", nil, 204, "X-CSRF-Token", op.csrf)
+	op.do("GET", "/api/auth/session", nil, 401)
 }
 
 func TestAdminInstanceRoutesAndDenialAudit(t *testing.T) {
 	e := setup(t)
 	viewer := e.login("viewer")
-	viewer.do("GET", "/api/v2/workspaces/other/devices", nil, 404)
-	viewer.do("GET", "/api/v2/workspaces/demo/identity-reviews", nil, 403)
+	viewer.do("GET", "/api/workspaces/other/devices", nil, 404)
+	viewer.do("GET", "/api/workspaces/demo/identity-reviews", nil, 403)
 	admin := e.login("root")
-	if len(list(admin.do("GET", "/api/v2/workspaces", nil, 200))) != 2 {
+	if len(list(admin.do("GET", "/api/workspaces", nil, 200))) != 2 {
 		t.Fatal("admin must see every workspace")
 	}
-	admin.do("GET", "/api/v2/workspaces/other/devices", nil, 200)
-	entries := list(admin.do("GET", "/api/v2/system/audit", nil, 200))
+	admin.do("GET", "/api/workspaces/other/devices", nil, 200)
+	entries := list(admin.do("GET", "/api/system/audit", nil, 200))
 	denied := 0
 	for _, entry := range entries {
 		if entry.(map[string]any)["result"] == "denied" {

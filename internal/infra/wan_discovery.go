@@ -178,7 +178,7 @@ type ManualMetadata struct {
 	// IPs are name -> WAN IP pairs in configuration order; a later name
 	// that folds to the same key replaces an earlier one.
 	IPs [][2]string
-	// Interfaces are name -> interface label pairs (V2 only): the label is
+	// Interfaces are name -> interface label pairs: the label is
 	// looked for in place of the name.
 	Interfaces [][2]string
 }

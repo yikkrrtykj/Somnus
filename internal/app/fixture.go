@@ -13,7 +13,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 )
 
-// Fixture is a synthetic, isolated data set (fixtures/v2/demo). Times are
+// Fixture is a synthetic, isolated data set (fixtures/demo). Times are
 // offsets in seconds relative to the load time.
 type Fixture struct {
 	Quality   string `json:"quality"`

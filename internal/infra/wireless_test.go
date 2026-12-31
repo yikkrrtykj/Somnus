@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// Synthetic fixture (source: the labels of unpoller v2.15.3; no real
+// Synthetic fixture (source: the labels of unpoller second.15.3; no real
 // capture): UNVERIFIED.
 func apInfo(mac, ip, name string, at time.Time) Series {
 	return Series{Labels: map[string]string{"__name__": "unpoller_device_info", "job": WirelessJob, "instance": testWL.Controller, "type": "uap",

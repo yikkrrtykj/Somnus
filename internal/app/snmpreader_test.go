@@ -30,7 +30,7 @@ import (
 )
 
 func TestTheExportersOwnCommunity(t *testing.T) {
-	installed, err := os.ReadFile(filepath.Join("..", "..", "deploy", "v2", "standalone", "snmp-auth.yml.example"))
+	installed, err := os.ReadFile(filepath.Join("..", "..", "deploy", "standalone", "snmp-auth.yml.example"))
 	if err != nil {
 		t.Fatal(err)
 	}

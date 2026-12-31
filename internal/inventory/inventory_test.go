@@ -651,14 +651,14 @@ func TestPersistedIdentitySurvivesReopen(t *testing.T) {
 	}
 }
 
-// Frozen SNMP fixtures (fixtures/v2/cisco, sanitized-real): ifName walks
+// Frozen SNMP fixtures (fixtures/cisco, sanitized-real): ifName walks
 // use Cisco short names while LLDP reports full names; both must resolve to
 // the same stable port. The small-business alias "Ethernet 1" is
 // deliberately NOT equated with gi1.
 func TestFrozenSNMPFixturesResolveStablePorts(t *testing.T) {
 	repo, _ := setup(t)
 	line := regexp.MustCompile(`^\.1\.3\.6\.1\.2\.1\.31\.1\.1\.1\.1\.(\d+) = STRING: (.+)$`)
-	root := filepath.Join("..", "..", "fixtures", "v2", "cisco")
+	root := filepath.Join("..", "..", "fixtures", "cisco")
 	type sample struct {
 		name, ifName, lldpName string
 		lldpResolves           bool

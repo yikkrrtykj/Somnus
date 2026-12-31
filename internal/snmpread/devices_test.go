@@ -62,7 +62,7 @@ var inventory = map[string]bool{snmp.CapSystem: true, snmp.CapIfMIB: true, snmp.
 
 func newBench(t *testing.T, job string, change func(*snmp.Report)) *bench {
 	t.Helper()
-	f, err := os.Open(filepath.Join("..", "..", "fixtures", "v2", "b1-snmp", "synthetic-cisco-stack.snmprec"))
+	f, err := os.Open(filepath.Join("..", "..", "fixtures", "b1-snmp", "synthetic-cisco-stack.snmprec"))
 	if err != nil {
 		t.Fatal(err)
 	}

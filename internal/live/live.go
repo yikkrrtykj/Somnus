@@ -32,7 +32,7 @@ const (
 	DomainPlayers    = "players"
 	DomainTournament = "tournament"
 	// DomainEventWAN is the event screen's WAN panel: a projection of the infra
-	// WAN domain without addresses (V2.0-D F01).
+	// WAN domain without addresses (2.0-D F01).
 	DomainEventWAN = "event_wan"
 	// DomainStage is the event screen's display settings: layout, team
 	// positions and names, event name (no addresses; RC.4 H4).

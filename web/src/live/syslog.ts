@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
-// V2.1 switch logs (Refs #231): GET /syslog, newest first, paged by the
+// 2.1 switch logs (Refs #231): GET /syslog, newest first, paged by the
 // oldest id read. A metrics read; without identity-value rights the source
 // and addresses in the text arrive tokenised and the API refuses filtering
 // by source or searching the text, so the page offers neither.
@@ -56,7 +56,7 @@ export function syslogPath(ws: string, f: SyslogFilter, before?: number): string
   }
   if (before) p.set("before", String(before));
   p.set("limit", String(SYSLOG_PAGE));
-  return `/api/v2/workspaces/${encodeURIComponent(ws)}/syslog?${p.toString()}`;
+  return `/api/workspaces/${encodeURIComponent(ws)}/syslog?${p.toString()}`;
 }
 
 // The next page starts below the oldest id read; a short page is the end.

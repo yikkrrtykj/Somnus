@@ -12,14 +12,19 @@ import (
 	"time"
 )
 
-// allFlags are the groups of jobs, in the order they are written.
-var allFlags = []string{"v2_go", "v2_prometheus", "v2_snmp", "v2_contracts", "phase0_contracts", "phase0_sqlite"}
+// The groups of jobs, those of ci.yml and those of phase0.yml, in the order
+// they are written.
+var (
+	ciFlags     = []string{"go", "prometheus", "snmp", "contracts"}
+	phase0Flags = []string{"phase0_contracts", "phase0_sqlite"}
+	allFlags    = slices.Concat(ciFlags, phase0Flags)
+)
 
 const zeroSHA = "0000000000000000000000000000000000000000"
 
 var (
-	v2GoPrefixes = []string{"cmd/", "internal/", "api/", "deploy/v2/", "fixtures/v2/", "probe/", "tools/v2/"}
-	v2GoExact    = []string{"go.mod", "go.sum"}
+	goPrefixes = []string{"cmd/", "internal/", "api/", "deploy/", "fixtures/", "probe/", "tools/"}
+	goExact    = []string{"go.mod", "go.sum"}
 
 	knownTopLevelDirs = []string{".github", "api", "cmd", "deploy", "docs", "fixtures", "internal", "probe", "tools", "web"}
 
@@ -93,28 +98,27 @@ func classify(paths []string, reason string) scope {
 	}
 	slices.Sort(s.changed)
 	s.changed = slices.Compact(s.changed)
-	group := func(prefix string) {
-		for _, f := range allFlags {
-			if strings.HasPrefix(f, prefix) {
-				s.flags[f] = true
-			}
+	group := func(flags []string) {
+		for _, f := range flags {
+			s.flags[f] = true
 		}
 	}
 	for _, path := range s.changed {
 		// A product directory nobody listed here runs everything.
 		common := strings.HasPrefix(path, "tools/ci/") || path == ".github/workflows/full-qualification.yml" || isUnknownTopLevelDir(path)
-		if common || path == ".github/workflows/v2.yml" {
-			group("v2_")
+		if common || path == ".github/workflows/ci.yml" {
+			group(ciFlags)
 		}
 		if common || path == ".github/workflows/phase0.yml" {
-			group("phase0_")
+			group(phase0Flags)
 		}
-		if hasAnyPrefix(path, v2GoPrefixes) || slices.Contains(v2GoExact, path) || isFrontendOrPackage(path) {
-			group("v2_")
+		product := hasAnyPrefix(path, goPrefixes) && !strings.HasPrefix(path, "tools/phase0/")
+		if product || slices.Contains(goExact, path) || isFrontendOrPackage(path) {
+			group(ciFlags)
 		}
-		docs := strings.HasPrefix(path, "docs/v2/") || slices.Contains(contractDocs, path)
+		docs := strings.HasPrefix(path, "docs/") || slices.Contains(contractDocs, path)
 		if docs || (strings.HasPrefix(path, ".github/workflows/") && strings.HasSuffix(path, ".yml")) {
-			s.flags["v2_contracts"] = true
+			s.flags["contracts"] = true
 		}
 		if docs {
 			s.flags["phase0_contracts"] = true
@@ -253,24 +257,24 @@ func (s scope) summary() string {
 	return b.String()
 }
 
-// matrix is the table of docs/v2/RELEASE-GATES.md.
+// matrix is the table of docs/RELEASE-GATES.md.
 func matrix() string {
 	cases := []struct {
 		label string
 		paths []string
 	}{
 		{"仅修改 Go (`internal/ping/runtime.go`)", []string{"internal/ping/runtime.go"}},
-		{"仅修改 V2 文档 (`docs/v2/RELEASE-GATES.md`, `AGENTS.md`)", []string{"docs/v2/RELEASE-GATES.md", "AGENTS.md"}},
-		{"修改共享 V2 Golden (`fixtures/v2/b3-players/static-golden.json`)", []string{"fixtures/v2/b3-players/static-golden.json"}},
+		{"仅修改文档 (`docs/RELEASE-GATES.md`, `AGENTS.md`)", []string{"docs/RELEASE-GATES.md", "AGENTS.md"}},
+		{"修改共享 Golden (`fixtures/b3-players/static-golden.json`)", []string{"fixtures/b3-players/static-golden.json"}},
 		{"未来前端目录与包配置 (`web/src/App.tsx`, `package.json`)", []string{"web/src/App.tsx", "package.json"}},
 		{"新增未知顶层产品目录 (`frontend/src/main.tsx`)", []string{"frontend/src/main.tsx"}},
-		{"仅修改 V2 Workflow (`.github/workflows/v2.yml`)", []string{".github/workflows/v2.yml"}},
+		{"仅修改 CI Workflow (`.github/workflows/ci.yml`)", []string{".github/workflows/ci.yml"}},
 		{"仅修改完整验收入口 (`.github/workflows/full-qualification.yml`)", []string{".github/workflows/full-qualification.yml"}},
 		{"仅修改 Phase 0 SQLite (`tools/phase0/sqlite/wal_test.go`)", []string{"tools/phase0/sqlite/wal_test.go"}},
 		{"手动完整验收 (`workflow_dispatch` / `workflow_call force_all=true`)", nil},
 	}
 	var b strings.Builder
-	b.WriteString("| 场景 | V2 Go/Race/Vuln/Static | V2 Prom/SNMP | V2 Contracts/Golden | P0 Contracts | P0 SQLite |\n| --- | --- | --- | --- | --- | --- |\n")
+	b.WriteString("| 场景 | Go/Race/Vuln/Static | Prom/SNMP | Contracts/Golden | P0 Contracts | P0 SQLite |\n| --- | --- | --- | --- | --- | --- |\n")
 	for _, c := range cases {
 		s := classify(c.paths, "matrix")
 		if c.paths == nil {
@@ -283,7 +287,7 @@ func matrix() string {
 			return "skip"
 		}
 		both := "skip"
-		switch p, n := s.flags["v2_prometheus"], s.flags["v2_snmp"]; {
+		switch p, n := s.flags["prometheus"], s.flags["snmp"]; {
 		case p && n:
 			both = "RUN (all)"
 		case p:
@@ -291,7 +295,7 @@ func matrix() string {
 		case n:
 			both = "RUN (snmp)"
 		}
-		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s |\n", c.label, cell("v2_go"), both, cell("v2_contracts"), cell("phase0_contracts"), cell("phase0_sqlite"))
+		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s |\n", c.label, cell("go"), both, cell("contracts"), cell("phase0_contracts"), cell("phase0_sqlite"))
 	}
 	return b.String()
 }

@@ -3,7 +3,7 @@ import { PASSWORD } from "./server";
 
 // System Health: which program reads the switches, compared before a change.
 // The answers are made up here; the comparison itself has Go tests and runs
-// for real in the installation tests (tools/v2/acceptance).
+// for real in the installation tests (tools/acceptance).
 
 const iso = (minutes: number) => new Date(Date.UTC(2026, 11, 27, 12, minutes)).toISOString();
 const names = ["core-1", "stage-a", "stage-b"];
@@ -14,10 +14,10 @@ const status = (more: object = {}) => ({ reader: "exporter", programs: { exporte
 async function open(browser: Browser, user: string, viewport = { width: 1440, height: 900 }) {
   const ctx = await browser.newContext({ locale: "zh-CN", timezoneId: "Asia/Shanghai", viewport });
   const page = await ctx.newPage();
-  await page.request.post("/api/v2/auth/login", { data: { username: user, password: PASSWORD } });
+  await page.request.post("/api/auth/login", { data: { username: user, password: PASSWORD } });
   let now: object = status();
   const sent: { method: string; path: string; body: Record<string, unknown> }[] = [];
-  await page.route(/\/api\/v2\/system\/snmp-reader/, (r: Route) => {
+  await page.route(/\/api\/system\/snmp-reader/, (r: Route) => {
     const q = r.request();
     if (q.method() !== "GET") {
       const body = q.postDataJSON() as Record<string, unknown>;
@@ -55,9 +55,9 @@ test("the two programs are compared, then a click changes over and another one b
   await page.getByTestId("ask-yes").click();
   await expect(page.getByTestId("reader-now")).toHaveText("SNMP Exporter");
   expect(sent).toEqual([
-    { method: "POST", path: "/api/v2/system/snmp-reader/comparison", body: { running: true } },
-    { method: "PUT", path: "/api/v2/system/snmp-reader", body: { reader: "somnus", force: false } },
-    { method: "PUT", path: "/api/v2/system/snmp-reader", body: { reader: "exporter", force: false } },
+    { method: "POST", path: "/api/system/snmp-reader/comparison", body: { running: true } },
+    { method: "PUT", path: "/api/system/snmp-reader", body: { reader: "somnus", force: false } },
+    { method: "PUT", path: "/api/system/snmp-reader", body: { reader: "exporter", force: false } },
   ]);
   await ctx.close();
 });
@@ -173,7 +173,7 @@ test("only an administrator sees and asks it", async ({ browser }) => {
   // This test server runs without the packaged programs: no choice to show.
   const real = await browser.newContext({ locale: "zh-CN" });
   const p = await real.newPage();
-  await p.request.post("/api/v2/auth/login", { data: { username: "admin", password: PASSWORD } });
-  expect((await p.request.get("/api/v2/system/snmp-reader")).status()).toBe(404);
+  await p.request.post("/api/auth/login", { data: { username: "admin", password: PASSWORD } });
+  expect((await p.request.get("/api/system/snmp-reader")).status()).toBe(404);
   await real.close();
 });

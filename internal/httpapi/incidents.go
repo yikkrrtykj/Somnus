@@ -49,7 +49,7 @@ type ReportView struct {
 const reportTime = time.Minute
 
 func incidentRoutes(s *Server) []Route {
-	const ws = "/api/v2/workspaces/{ws}"
+	const ws = "/api/workspaces/{ws}"
 	long := func(r Route) Route {
 		r.Timeout = reportTime
 		return r

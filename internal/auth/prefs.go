@@ -12,7 +12,7 @@ import (
 // Languages are the supported UI languages (FRONTEND-CONTRACT 4.4).
 var Languages = map[string]bool{"zh-CN": true, "en-US": true}
 
-// Preferences are a user's persisted UI choices (V2.0-C C11). An empty
+// Preferences are a user's persisted UI choices (2.0-C C11). An empty
 // Language means the user never chose: the client initialises from the
 // browser language. CurrentWorkspace is re-authorised on every read.
 type Preferences struct {

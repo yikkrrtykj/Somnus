@@ -50,7 +50,7 @@ type File struct {
 	WiredCIDRs    []string `json:"wired_cidrs,omitempty"`
 	WirelessCIDRs []string `json:"wireless_cidrs,omitempty"`
 	// MACs binds a static IP to the MAC that proves its seat through the
-	// FDB (V2 has no ARP capability yet: IP->MAC is configuration only).
+	// FDB (there is no ARP capability yet: IP->MAC is configuration only).
 	MACs map[string]string `json:"macs,omitempty"`
 	// SeatPorts are the stage switch ports of seats (ifAlias "team X-Y").
 	SeatPorts []SeatPort `json:"seat_ports,omitempty"`
@@ -242,7 +242,7 @@ func contains(ps []netip.Prefix, a netip.Addr) bool {
 // ParseStatic parses the static entries: invalid items are skipped with a
 // warning, the network is explicit or inferred (wireless subnets first,
 // then wired, then the default). Golden:
-// fixtures/v2/b3-players/static-golden.json.
+// fixtures/b3-players/static-golden.json.
 func ParseStatic(items []string, wired, wireless []netip.Prefix, def string) ([]Entry, []string) {
 	var out []Entry
 	var warn []string

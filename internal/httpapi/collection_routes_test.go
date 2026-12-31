@@ -20,7 +20,7 @@ func (fakeDiscovery) Status(ws string) (discover.Status, bool) {
 }
 
 func TestCollectionDiscoveryRoute(t *testing.T) {
-	const path = "/api/v2/workspaces/demo/collection/discovery"
+	const path = "/api/workspaces/demo/collection/discovery"
 	if d := data(setup(t).login("oper").do("GET", path, nil, 200)); d["enabled"] != false || len(d["switches"].([]any)) != 0 {
 		t.Fatalf("disabled: %v", d)
 	}

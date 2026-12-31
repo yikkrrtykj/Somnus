@@ -3,7 +3,7 @@ import { api } from "@/lib/api";
 import type { Range } from "@/proto/time";
 import type { DeviceResources, PingResult, WanLine } from "./infra";
 
-// V2.0-D D4: the topology domain (internal/topology Published) and the
+// 2.0-D D4: the topology domain (internal/topology Published) and the
 // node Inspector (GET /topology/nodes/{id}). Edges join stable Device /
 // Port identities; the UI never joins by IP or ifIndex.
 
@@ -109,7 +109,7 @@ export function useInspector(ws: string | undefined, id: string | null | undefin
     enabled: !!ws && !!id,
     refetchInterval: 10_000,
     retry: false,
-    queryFn: ({ signal }) => api<Inspector>("GET", `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/topology/nodes/${encodeURIComponent(id ?? "")}`, undefined, signal),
+    queryFn: ({ signal }) => api<Inspector>("GET", `/api/workspaces/${encodeURIComponent(ws ?? "")}/topology/nodes/${encodeURIComponent(id ?? "")}`, undefined, signal),
   });
 }
 
@@ -191,6 +191,6 @@ export function usePortTraffic(ws: string | undefined, device: string, port: str
     enabled: !!ws,
     retry: false,
     placeholderData: (old, prev) => (prev?.queryKey[3] === port ? old : undefined),
-    queryFn: async ({ signal }) => portTraffic(await api<MetricsResult>("GET", `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/metrics/switch_port_history?${q}`, undefined, signal)),
+    queryFn: async ({ signal }) => portTraffic(await api<MetricsResult>("GET", `/api/workspaces/${encodeURIComponent(ws ?? "")}/metrics/switch_port_history?${q}`, undefined, signal)),
   });
 }

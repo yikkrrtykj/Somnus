@@ -13,7 +13,7 @@ import { domainView, useLive, useNow, useNowFrom, type DataStatus } from "@/live
 import { ONLINE_STATUSES, behind, countHealth, inStep, sameSlots, seatHealth, statusOf, unread, useEventTrend, useStage, useTrend, type EventTrendSeries, type ProjectionSeat, type SeatHealth, type TournamentProjection, type TrendSeat } from "@/live/tournament";
 import { LATENCY_BAD_MS, LATENCY_WARN_MS, PLAYER_TREND_MAX_MS, grid, meanOf, trendStep, upToNewest, type Point } from "@/live/trendAxis";
 
-// V2.0-D tournament screen on real data. D-R01: the stage (layout + team
+// 2.0-D tournament screen on real data. D-R01: the stage (layout + team
 // order) comes from one source, the big screen projection of the applied
 // configuration, for the event view, its fullscreen and the big screen alike;
 // there is no URL override (only the admin stage preview draws another

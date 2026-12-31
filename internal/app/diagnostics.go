@@ -10,7 +10,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
 )
 
-// V2.0-D F01/R08: operator diagnostics read the active configuration at
+// 2.0-D F01/R08: operator diagnostics read the active configuration at
 // request time (no runtime reload); secrets are opened server-side only.
 
 // dhcpProvider returns ws's DHCP source with its secrets opened only when ws

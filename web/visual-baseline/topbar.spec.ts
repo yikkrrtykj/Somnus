@@ -7,7 +7,7 @@ import { PASSWORD, call, signIn } from "./harness";
 test("top bar", async ({ browser }) => {
   const all: string[] = [];
   for (const language of ["zh-CN", "en-US"]) {
-    await call("PUT", "/api/v2/me/preferences", await signIn(), { language, current_workspace: "demo" });
+    await call("PUT", "/api/me/preferences", await signIn(), { language, current_workspace: "demo" });
     for (const width of [1280, 1366, 1440, 1600, 1920, 390]) {
       const ctx = await browser.newContext({ locale: language, viewport: { width, height: 900 } });
       const page = await ctx.newPage();

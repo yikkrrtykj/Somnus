@@ -119,7 +119,7 @@ func (d Dir) Write(name string, body []byte) (string, error) {
 	if st, err := os.Lstat(path); err == nil && !st.Mode().IsRegular() {
 		return NotWritten, fmt.Errorf("%s: existing path %s is not a regular file", d.what, name)
 	}
-	f, err := os.CreateTemp(d.path, ".v2-filesd-*.tmp")
+	f, err := os.CreateTemp(d.path, ".somnus-filesd-*.tmp")
 	if err != nil {
 		return NotWritten, fmt.Errorf("%s: create: %w", d.what, err)
 	}
@@ -232,8 +232,8 @@ func Joined(errs map[string]error) error {
 	return errors.Join(out...)
 }
 
-// JobFile is the file of one Prometheus job and Workspace: v2-<job>-<hash>.json.
-func JobFile(job, ws string) string { return HashName("v2-"+job+"-", ws) }
+// JobFile is the file of one Prometheus job and Workspace: somnus-<job>-<hash>.json.
+func JobFile(job, ws string) string { return HashName("somnus-"+job+"-", ws) }
 
 // SyncJobs writes JobFile(job, ws) for every Workspace and job whose render
 // returns a body, removes it where render returns none, then removes every
@@ -262,7 +262,7 @@ func (d Dir) SyncJobs(jobs, workspaces []string, render func(ws, job string) ([]
 		}
 	}
 	managed := func(name string) bool {
-		return slices.ContainsFunc(jobs, func(job string) bool { return IsHashName(name, "v2-"+job+"-") })
+		return slices.ContainsFunc(jobs, func(job string) bool { return IsHashName(name, "somnus-"+job+"-") })
 	}
 	return errors.Join(append(errs, Joined(d.RemoveOrphans(managed, keep)))...)
 }

@@ -88,7 +88,7 @@ export function CustomForm({ ws, row: opened, onClose }: { ws: string; row?: Cus
   const [busy, setBusy] = useState(false);
   const [asked, setAsked] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const base = `/api/v2/workspaces/${encodeURIComponent(ws)}/ping/custom`;
+  const base = `/api/workspaces/${encodeURIComponent(ws)}/ping/custom`;
   const send = async (f: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);

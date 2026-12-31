@@ -1,4 +1,4 @@
-// Package dhcp is the DHCP pool monitor (V2.0-D F01): read-only pool,
+// Package dhcp is the DHCP pool monitor (2.0-D F01): read-only pool,
 // lease, conflict and statistics views of a Workspace's DHCP server. Two
 // sources are supported: a Cisco IOS/IOS-XE core switch read over Telnet
 // (show ip dhcp ...), and a Kea DHCPv4 server through its Control Agent

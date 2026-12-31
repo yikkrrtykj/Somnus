@@ -20,19 +20,19 @@ test("WatchGuard", async ({ browser }) => {
     const infra = c.infra as { resources: { address: string }[] };
     c.infra = { ...infra, resources: infra.resources.filter((r) => r.address !== "192.0.2.2") };
   };
-  const nodes = async () => ((await call("GET", "/api/v2/workspaces/demo/live", sess)) as { domains: { topology: { body: { nodes: Node[] } } } }).domains.topology.body.nodes.filter((n) => n.kind === "firewall");
+  const nodes = async () => ((await call("GET", "/api/workspaces/demo/live", sess)) as { domains: { topology: { body: { nodes: Node[] } } } }).domains.topology.body.nodes.filter((n) => n.kind === "firewall");
   // The resources are read less often than the roles.
   const memory = async (address: string) => {
-    const j = (await call("GET", "/api/v2/workspaces/demo/live", sess)) as { domains: { infra: { body: { snapshot: { resources: { address: string; vendor?: string; memory_used_fraction: { state: string } }[] | null } } } } };
+    const j = (await call("GET", "/api/workspaces/demo/live", sess)) as { domains: { infra: { body: { snapshot: { resources: { address: string; vendor?: string; memory_used_fraction: { state: string } }[] | null } } } } };
     const r = j.domains.infra.body.snapshot.resources?.find((x) => x.address === address);
     return `${r?.vendor} ${r?.memory_used_fraction.state}`;
   };
   // The page of a device follows a little later.
   const page = async (id: string) => {
-    const j = (await call("GET", `/api/v2/workspaces/demo/topology/nodes/${id}`, sess)) as { infra?: { resources?: { memory_used_fraction: { state: string } } } };
+    const j = (await call("GET", `/api/workspaces/demo/topology/nodes/${id}`, sess)) as { infra?: { resources?: { memory_used_fraction: { state: string } } } };
     return j.infra?.resources?.memory_used_fraction.state;
   };
-  const ha = async () => ((await call("GET", "/api/v2/workspaces/demo/live", sess)) as { domains: { infra: { body: { snapshot: { ha: { vendor?: string; status: string } } } } } }).domains.infra.body.snapshot.ha;
+  const ha = async () => ((await call("GET", "/api/workspaces/demo/live", sess)) as { domains: { infra: { body: { snapshot: { ha: { vendor?: string; status: string } } } } } }).domains.infra.body.snapshot.ha;
   const shoot = async (shots: [string, string, (p: Page) => Promise<void>][]) => {
     for (const [size, viewport] of [["desktop", { width: 1440, height: 900 }], ["phone", { width: 390, height: 844 }]] as const) {
       const ctx = await browser.newContext({ locale: "zh-CN", viewport, deviceScaleFactor: size === "phone" ? 2 : 1, timezoneId: "Asia/Shanghai" });

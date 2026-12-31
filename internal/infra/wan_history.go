@@ -14,7 +14,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
-// WAN history (V2.0-D F01). The live view carries only the 15-minute
+// WAN history (2.0-D F01). The live view carries only the 15-minute
 // trend window; this read covers a preset or a custom range of up to 7
 // days and never presents the live window as the history.
 //

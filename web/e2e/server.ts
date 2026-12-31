@@ -23,9 +23,9 @@ function run(bin: string, args: string[], cfg: string, input?: string) {
 export function startServer(): { proc: ChildProcess; dir: string } {
   const dir = mkdtempSync(join(tmpdir(), "monitor-e2e-"));
   const bin = join(dir, "monitor");
-  execFileSync("go", ["build", "-o", bin, "./cmd/monitor"], { cwd: repo, stdio: "inherit" });
+  execFileSync("go", ["build", "-o", bin, "./cmd/somnus"], { cwd: repo, stdio: "inherit" });
   const cfg = join(dir, "config.json");
-  // V2.0-D: the monitor runtimes (Ping, players, topology, history) read a
+  // 2.0-D: the monitor runtimes (Ping, players, topology, history) read a
   // deterministic fake Prometheus (fakeprom.ts); player and custom targets
   // are published to temporary directories.
   const targets = join(dir, "targets");
@@ -53,7 +53,7 @@ export function startServer(): { proc: ChildProcess; dir: string } {
     }),
   );
   run(bin, ["migrate"], cfg);
-  run(bin, ["load-fixture", "-file", "fixtures/v2/demo/workspace.json"], cfg);
+  run(bin, ["load-fixture", "-file", "fixtures/demo/workspace.json"], cfg);
   for (const [name, role] of Object.entries(USERS)) {
     run(bin, ["user-create", "-username", name], cfg, PASSWORD + "\n");
     run(bin, ["user-grant", "-username", name, "-role", role, ...(role === "admin" ? [] : ["-workspace", "demo"])], cfg);

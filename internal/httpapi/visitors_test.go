@@ -46,16 +46,16 @@ func TestVisitorSeesRunningWorkspacesOnly(t *testing.T) {
 	e := setup(t)
 	root, anybody := e.login("root"), &client{env: e}
 	ids := func() string {
-		raw, _ := json.Marshal(anybody.do("GET", "/api/v2/workspaces", nil, 200))
+		raw, _ := json.Marshal(anybody.do("GET", "/api/workspaces", nil, 200))
 		return string(raw)
 	}
 	if got := ids(); !strings.Contains(got, `"demo"`) || !strings.Contains(got, `"other"`) {
 		t.Fatalf("workspaces: %s", got)
 	}
-	root.do("POST", "/api/v2/workspaces/other/lifecycle/transitions", map[string]any{"to": "disabled", "expected_generation": 1}, 200, "X-CSRF-Token", root.csrf)
+	root.do("POST", "/api/workspaces/other/lifecycle/transitions", map[string]any{"to": "disabled", "expected_generation": 1}, 200, "X-CSRF-Token", root.csrf)
 	if got := ids(); strings.Contains(got, `"other"`) {
 		t.Fatalf("a stopped workspace is listed: %s", got)
 	}
-	anybody.do("GET", "/api/v2/workspaces/other/projections/bigscreen", nil, 404)
-	anybody.do("GET", "/api/v2/workspaces/other/live", nil, 404)
+	anybody.do("GET", "/api/workspaces/other/projections/bigscreen", nil, 404)
+	anybody.do("GET", "/api/workspaces/other/live", nil, 404)
 }

@@ -15,7 +15,7 @@ import (
 )
 
 // B0-3: deterministic offline stack and module fixtures. Every fixture is
-// synthetic (fixtures/v2/b0-stack/README.md); the expectations are written
+// synthetic (fixtures/b0-stack/README.md); the expectations are written
 // independently of the implementation and checked against the database.
 type stackFixture struct {
 	Fixture        string            `json:"fixture"`
@@ -55,7 +55,7 @@ var capabilityValues = map[string]bool{"Supported": true, "Unsupported": true, "
 
 func loadStackFixtures(t *testing.T) []stackFixture {
 	t.Helper()
-	paths, err := filepath.Glob(filepath.Join("..", "..", "fixtures", "v2", "b0-stack", "*.json"))
+	paths, err := filepath.Glob(filepath.Join("..", "..", "fixtures", "b0-stack", "*.json"))
 	if err != nil || len(paths) < 5 {
 		t.Fatalf("stack fixtures: %v (%d files)", err, len(paths))
 	}

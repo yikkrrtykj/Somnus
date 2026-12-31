@@ -44,7 +44,7 @@ for (const k of zh.keys()) {
 }
 
 // Literal fragments that are notation, not language: revision prefix,
-// separators and check marks (docs/v2/GLOSSARY.md).
+// separators and check marks (docs/GLOSSARY.md).
 const ALLOWED_TEXT = /^[\sr·→✓—:,()\-/]*$/;
 const VISIBLE_ATTRS = new Set(["aria-label", "title", "placeholder", "alt", "label"]);
 

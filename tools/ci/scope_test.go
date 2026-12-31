@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-var v2Flags = []string{"v2_contracts", "v2_go", "v2_prometheus", "v2_snmp"}
-
 func active(s scope) []string {
 	out := []string{}
 	for f, on := range s.flags {
@@ -26,6 +24,7 @@ func everyFlag() []string { return slices.Sorted(slices.Values(allFlags)) }
 
 func wantFlags(t *testing.T, s scope, want []string) {
 	t.Helper()
+	want = slices.Sorted(slices.Values(want))
 	if got := active(s); !slices.Equal(got, want) {
 		t.Errorf("%v (%s): runs %v, want %v", s.changed, s.reason, got, want)
 	}
@@ -38,14 +37,14 @@ func TestClassify(t *testing.T) {
 		want  []string
 	}{
 		{"nothing changed", nil, []string{}},
-		{"outside the product", []string{"README.md", "tools/x.md"}, []string{}},
-		{"Go only", []string{"internal/ping/runtime.go", "cmd/monitor/main.go", "go.mod"}, v2Flags},
-		{"documents only", []string{"docs/v2/RELEASE-GATES.md", "AGENTS.md"}, []string{"phase0_contracts", "v2_contracts"}},
-		{"shared golden", []string{"fixtures/v2/b3-players/static-golden.json"}, v2Flags},
-		{"the V2 workflow", []string{".github/workflows/v2.yml"}, v2Flags},
-		{"the Phase 0 workflow", []string{".github/workflows/phase0.yml"}, []string{"phase0_contracts", "phase0_sqlite", "v2_contracts"}},
+		{"outside the product", []string{"README.md", "CHANGELOG.md"}, []string{}},
+		{"Go only", []string{"internal/ping/runtime.go", "cmd/somnus/main.go", "go.mod"}, ciFlags},
+		{"documents only", []string{"docs/RELEASE-GATES.md", "AGENTS.md"}, []string{"phase0_contracts", "contracts"}},
+		{"shared golden", []string{"fixtures/b3-players/static-golden.json"}, ciFlags},
+		{"the CI workflow", []string{".github/workflows/ci.yml"}, ciFlags},
+		{"the Phase 0 workflow", []string{".github/workflows/phase0.yml"}, []string{"phase0_contracts", "phase0_sqlite", "contracts"}},
 		{"the full qualification", []string{".github/workflows/full-qualification.yml"}, everyFlag()},
-		{"another workflow", []string{".github/workflows/release.yml"}, []string{"v2_contracts"}},
+		{"another workflow", []string{".github/workflows/release.yml"}, []string{"contracts"}},
 		{"these tools", []string{"tools/ci/scope.go"}, everyFlag()},
 		{"SQLite of Phase 0", []string{"tools/phase0/sqlite/wal_test.go"}, []string{"phase0_sqlite"}},
 	} {
@@ -53,9 +52,9 @@ func TestClassify(t *testing.T) {
 	}
 }
 
-func TestFrontendAndPackageFilesRunV2(t *testing.T) {
+func TestFrontendAndPackageFilesRunTheProductJobs(t *testing.T) {
 	for _, path := range []string{"web/src/App.tsx", "web/package.json", "package.json", "pnpm-lock.yaml", "vite.config.ts", "playwright.config.ts"} {
-		wantFlags(t, classify([]string{path}, "test"), v2Flags)
+		wantFlags(t, classify([]string{path}, "test"), ciFlags)
 	}
 }
 
@@ -66,9 +65,9 @@ func TestAnUnknownTopLevelDirectoryRunsEverything(t *testing.T) {
 }
 
 func TestLeadingDotSlashIsDroppedAndDotFilesKeepTheirName(t *testing.T) {
-	s := classify([]string{"./.github/workflows/v2.yml", "./.gitignore", ".gitignore"}, "test")
-	wantFlags(t, s, v2Flags)
-	if want := []string{".github/workflows/v2.yml", ".gitignore"}; !slices.Equal(s.changed, want) {
+	s := classify([]string{"./.github/workflows/ci.yml", "./.gitignore", ".gitignore"}, "test")
+	wantFlags(t, s, ciFlags)
+	if want := []string{".github/workflows/ci.yml", ".gitignore"}; !slices.Equal(s.changed, want) {
 		t.Errorf("changed %v, want %v", s.changed, want)
 	}
 }
@@ -124,13 +123,13 @@ func newRepo(t *testing.T) (r testRepo, base, empty, moved string) {
 	r.git("config", "user.name", "CI Test")
 	r.git("config", "user.email", "ci@example.invalid")
 	r.git("config", "commit.gpgsign", "false")
-	r.write("docs/v2/OLD.md", "# old\n")
+	r.write("docs/OLD.md", "# old\n")
 	base = r.commit("base")
 	empty = r.commit("empty", "--allow-empty")
 	if err := os.MkdirAll(filepath.Join(r.dir, "internal"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r.git("mv", "docs/v2/OLD.md", "internal/moved.go")
+	r.git("mv", "docs/OLD.md", "internal/moved.go")
 	return r, base, empty, r.commit("rename")
 }
 
@@ -142,7 +141,7 @@ func TestNothingChangedAndAMovedFile(t *testing.T) {
 		t.Errorf("changed %v", none.changed)
 	}
 	// Both ends count: the documents it left and the code it became.
-	both := []string{"phase0_contracts", "v2_contracts", "v2_go", "v2_prometheus", "v2_snmp"}
+	both := []string{"phase0_contracts", "contracts", "go", "prometheus", "snmp"}
 	wantFlags(t, from(map[string]string{"GITHUB_EVENT_NAME": "pull_request", "PR_BASE_SHA": empty, "PR_HEAD_SHA": moved}, r.dir), both)
 	wantFlags(t, from(map[string]string{"GITHUB_EVENT_NAME": "push", "PUSH_BEFORE_SHA": empty, "PUSH_AFTER_SHA": moved}, r.dir), both)
 }
@@ -152,13 +151,13 @@ var auto = map[string]string{"GITHUB_EVENT_NAME": "workflow_dispatch", "DISPATCH
 func TestAutoCountsEveryCommitSinceMain(t *testing.T) {
 	r, base, _, _ := newRepo(t)
 	r.git("update-ref", "refs/remotes/origin/main", base)
-	r.write("docs/v2/NOTE.md", "# note\n")
+	r.write("docs/NOTE.md", "# note\n")
 	r.commit("doc")
 	s := from(auto, r.dir)
 	if s.reason != "workflow_dispatch(mode=auto:origin/main...HEAD)" {
 		t.Error(s.reason)
 	}
-	wantFlags(t, s, []string{"phase0_contracts", "v2_contracts", "v2_go", "v2_prometheus", "v2_snmp"})
+	wantFlags(t, s, []string{"phase0_contracts", "contracts", "go", "prometheus", "snmp"})
 }
 
 func TestAutoOnMainRunsEverything(t *testing.T) {
@@ -199,8 +198,8 @@ func TestAnUnknownChangeRunsEverything(t *testing.T) {
 }
 
 func TestOutputsAreOneLineEach(t *testing.T) {
-	s := classify([]string{"tools/phase0/sqlite/wal_test.go"}, "a\nv2_go=true\r\nb")
-	want := "v2_go=false\nv2_prometheus=false\nv2_snmp=false\nv2_contracts=false\nphase0_contracts=false\nphase0_sqlite=true\nchanged_count=1\nscope_reason=a v2_go=true  b\n"
+	s := classify([]string{"tools/phase0/sqlite/wal_test.go"}, "a\ngo=true\r\nb")
+	want := "go=false\nprometheus=false\nsnmp=false\ncontracts=false\nphase0_contracts=false\nphase0_sqlite=true\nchanged_count=1\nscope_reason=a go=true  b\n"
 	if got := s.outputs(); got != want {
 		t.Errorf("got %q", got)
 	}
@@ -212,7 +211,7 @@ func TestScopeCommand(t *testing.T) {
 	if code := run([]string{"scope", "--github-output", out, "--summary", sum, "--files", "internal/ping/runtime.go"}); code != 0 {
 		t.Fatal(code)
 	}
-	for path, want := range map[string]string{out: "v2_go=true\n", sum: "| `phase0_sqlite` | `false` |\n"} {
+	for path, want := range map[string]string{out: "go=true\n", sum: "| `phase0_sqlite` | `false` |\n"} {
 		if text, err := os.ReadFile(path); err != nil || !strings.Contains(string(text), want) {
 			t.Errorf("%q %v", text, err)
 		}

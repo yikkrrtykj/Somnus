@@ -72,7 +72,7 @@ type PortOperational struct {
 
 // PortMetricsSource reads the current values of ports of a Workspace at a
 // topology refresh (bounded batch requests, attributed through the B0/B2
-// binding history; never at a GET). V2.0-C C9 / C-R01.
+// binding history; never at a GET). 2.0-C C9 / C-R01.
 type PortMetricsSource func(ctx context.Context, ws string, subjects []infra.PortSubject, now time.Time) (map[string]infra.PortMetrics, error)
 
 // portKey is the subject key of a port.
@@ -242,7 +242,7 @@ func metricPath(template, ws, device, port string) string {
 	if port != "" {
 		q.Set("port", port)
 	}
-	return "/api/v2/workspaces/" + url.PathEscape(ws) + "/metrics/" + template + "?" + q.Encode()
+	return "/api/workspaces/" + url.PathEscape(ws) + "/metrics/" + template + "?" + q.Encode()
 }
 
 // loadInspectorDetail fills the port and device detail of the graph nodes.

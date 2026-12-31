@@ -42,10 +42,10 @@ async function open(browser: Browser, size: Size, lang: Lang, user = "admin") {
   await page.goto("/#/admin");
   await page.locator('input[name="username"]').fill(user);
   await page.locator('input[name="password"]').fill(PASSWORD);
-  const prefs = page.waitForResponse((r) => r.url().endsWith("/api/v2/me/preferences") && r.request().method() === "GET");
+  const prefs = page.waitForResponse((r) => r.url().endsWith("/api/me/preferences") && r.request().method() === "GET");
   await page.getByTestId("login-submit").click();
   await prefs;
-  await page.request.put("/api/v2/me/preferences", { data: { language: lang, current_workspace: "demo" }, headers: { "X-CSRF-Token": await csrf(page) } });
+  await page.request.put("/api/me/preferences", { data: { language: lang, current_workspace: "demo" }, headers: { "X-CSRF-Token": await csrf(page) } });
   await page.reload();
   await expect(page.getByTestId("language-select")).toContainText(lang === "zh-CN" ? "中文" : "English", { timeout: 15_000 });
   // The unauthenticated probe before sign-in answers 401 by design.

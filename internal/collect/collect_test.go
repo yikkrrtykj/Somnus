@@ -27,7 +27,7 @@ const community = "b1-engine-test-community"
 
 func loadFixture(t testing.TB, name string) map[string]snmptest.Value {
 	t.Helper()
-	f, err := os.Open(filepath.Join("..", "..", "fixtures", "v2", "b1-snmp", name))
+	f, err := os.Open(filepath.Join("..", "..", "fixtures", "b1-snmp", name))
 	if err != nil {
 		t.Fatal(err)
 	}

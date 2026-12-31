@@ -123,8 +123,8 @@ func TestBuildSeatStatuses(t *testing.T) {
 	}
 	// The seat picks the best entry (online first, lower latency).
 	cfg2, _ := Parse(json.RawMessage(`{"layout":"match-5v5","static":["1-1=10.10.1.11:wired","1-1=10.10.9.11:wireless"]}`))
-	v2 := Build(context.Background(), "w1", cfg2, []ping.Result{res("10.10.1.11", "down", 0, 1), res("10.10.9.11", "up", 9, 0)}, nil, time.Now())
-	if s := v2.Teams[0].Seats[0]; s.Status != StatusOnline || len(s.Entries) != 2 {
+	second := Build(context.Background(), "w1", cfg2, []ping.Result{res("10.10.1.11", "down", 0, 1), res("10.10.9.11", "up", 9, 0)}, nil, time.Now())
+	if s := second.Teams[0].Seats[0]; s.Status != StatusOnline || len(s.Entries) != 2 {
 		t.Fatalf("seat choice: %+v", s)
 	}
 }

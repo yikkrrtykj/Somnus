@@ -44,7 +44,7 @@ const saved = { id: "report-01", kind: "fault", ref: "event-01", rev: 1, subject
 async function mock(page: Page) {
   const did: string[] = [];
   let action = "未记录";
-  await page.route(/\/api\/v2\/workspaces\/[^/]+\/(timeline|faults|reports|day-reports)/, async (r: Route) => {
+  await page.route(/\/api\/workspaces\/[^/]+\/(timeline|faults|reports|day-reports)/, async (r: Route) => {
     const q = r.request();
     const path = new URL(q.url()).pathname.replace(/^.*\/workspaces\/[^/]+/, "");
     const json = (data: unknown) => r.fulfill({ json: { data } });

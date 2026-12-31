@@ -17,7 +17,7 @@ type SNMPReaderView interface {
 }
 
 func snmpReaderRoutes(s *Server) []Route {
-	const path = "/api/v2/system/snmp-reader"
+	const path = "/api/system/snmp-reader"
 	return []Route{
 		{Method: "GET", Path: path, Scope: ScopeInstance, Action: auth.ActionSNMPReaderManage, Handler: s.snmpReader(nil)},
 		{Method: "POST", Path: path + "/comparison", Scope: ScopeInstance, Action: auth.ActionSNMPReaderManage, Handler: s.snmpReader(s.compareSNMPReaders)},

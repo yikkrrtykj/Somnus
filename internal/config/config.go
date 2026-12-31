@@ -1,4 +1,4 @@
-// Package config loads and validates the V2 runtime configuration.
+// Package config loads and validates the runtime configuration.
 //
 // The data directory must be an absolute local path.
 package config
@@ -167,7 +167,7 @@ type Config struct {
 	// monitor_file lists the per-Workspace Ping / player configuration.
 	MonitorEnabled bool   `json:"monitor_enabled"`
 	MonitorFile    string `json:"monitor_file"`
-	// MonitorRefreshInterval is the Ping and Players compute tick (V2.0-D
+	// MonitorRefreshInterval is the Ping and Players compute tick (2.0-D
 	// F02: 1 s, so a 1 s ISP probe is seen within one tick).
 	MonitorRefreshInterval Duration `json:"monitor_refresh_interval"`
 	// MonitorCustomTargetDir is the controlled directory of the
@@ -187,7 +187,7 @@ type Config struct {
 	SSEHeartbeat          Duration `json:"sse_heartbeat"`
 	SSERevalidateInterval Duration `json:"sse_revalidate_interval"`
 
-	// V2.0-D F01 operator diagnostics (run only on request). IPerfPath is
+	// 2.0-D F01 operator diagnostics (run only on request). IPerfPath is
 	// the iperf3 binary executed directly (no shell); empty disables
 	// iPerf on this instance. IPerfTimeout bounds one whole test.
 	// DHCPStepTimeout bounds each DHCP device step (connect, login, one

@@ -3,7 +3,7 @@ import { expect, test, type Page } from "./test";
 // The server does not send an event over its size limit, it only says so. The
 // page then reads the snapshot itself, and not once for every such event.
 
-const LIVE = "**/api/v2/workspaces/demo/live*";
+const LIVE = "**/api/workspaces/demo/live*";
 
 // A stream of this test's own in place of the browser's.
 async function ownStream(page: Page) {

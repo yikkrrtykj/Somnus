@@ -12,7 +12,7 @@ import { MAP_LIMIT, activeLease, addressBlocks, addressState, comparePools, comp
 import { fmtBytes, fmtDateTime, fmtPct } from "../format";
 import { Panel } from "../ui";
 
-// V2.0-D F01: the DHCP pool view and iPerf3, on the Go runtimes (never
+// 2.0-D F01: the DHCP pool view and iPerf3, on the Go runtimes (never
 // simulated data). Pools are a metrics read; leases (addresses and MAC),
 // the login test, a forced refresh and iPerf need Admin / Operator.
 

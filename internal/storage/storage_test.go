@@ -436,7 +436,7 @@ func TestCheckpointTruncatesWAL(t *testing.T) {
 
 // --- Gap 2 and 3: real uncommitted WAL frames across a SIGKILL ---
 
-const crashChildEnv = "MONITOR_V2_CRASH_CHILD"
+const crashChildEnv = "SOMNUS_CRASH_CHILD"
 
 func TestCrashChild(t *testing.T) {
 	spec := os.Getenv(crashChildEnv)
@@ -786,14 +786,14 @@ func TestQuotaFullKeepsCommittedRowsAfterReopen(t *testing.T) {
 	}
 }
 
-// TestFilesystemFull needs MONITOR_V2_ENOSPC_DIR on a small dedicated
+// TestFilesystemFull needs SOMNUS_ENOSPC_DIR on a small dedicated
 // filesystem (CI mounts a private 4 MiB tmpfs). CI asserts it PASSes, not skips.
 func TestFilesystemFull(t *testing.T) {
-	mount := os.Getenv("MONITOR_V2_ENOSPC_DIR")
+	mount := os.Getenv("SOMNUS_ENOSPC_DIR")
 	if mount == "" {
 		t.Skip("isolated size-limited filesystem not provided")
 	}
-	dir, err := os.MkdirTemp(mount, "v2-")
+	dir, err := os.MkdirTemp(mount, "somnus-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1055,7 +1055,7 @@ func TestDatabasesLargerThanTheDeepCheckBoundAreStillBackedUp(t *testing.T) {
 	}
 }
 
-const backupChildEnv = "MONITOR_V2_BACKUP_CHILD"
+const backupChildEnv = "SOMNUS_BACKUP_CHILD"
 
 func TestBackupKillChild(t *testing.T) {
 	spec := os.Getenv(backupChildEnv)
@@ -1206,9 +1206,9 @@ func TestRestoreAndCleanupRefuseUnsafePaths(t *testing.T) {
 }
 
 // TestBackupFilesystemFull runs a backup whose ciphertext cannot fit on the
-// small dedicated filesystem in MONITOR_V2_ENOSPC_DIR (CI asserts PASS).
+// small dedicated filesystem in SOMNUS_ENOSPC_DIR (CI asserts PASS).
 func TestBackupFilesystemFull(t *testing.T) {
-	mount := os.Getenv("MONITOR_V2_ENOSPC_DIR")
+	mount := os.Getenv("SOMNUS_ENOSPC_DIR")
 	if mount == "" {
 		t.Skip("isolated size-limited filesystem not provided")
 	}

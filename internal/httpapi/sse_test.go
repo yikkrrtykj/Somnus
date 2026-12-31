@@ -166,15 +166,15 @@ func TestB3LiveSnapshotAndSSE(t *testing.T) {
 	e2 := *e
 	e2.server = srv
 	oper, viewer := e2.login("oper"), e2.login("viewer")
-	url := srv.URL + "/api/v2/workspaces/demo/stream"
+	url := srv.URL + "/api/workspaces/demo/stream"
 
 	// Unified GET: per-domain refs; viewer redacted.
-	u := data(viewer.do("GET", "/api/v2/workspaces/demo/live", nil, 200))
+	u := data(viewer.do("GET", "/api/workspaces/demo/live", nil, 200))
 	raw, _ := json.Marshal(u)
 	if strings.Contains(string(raw), "192.0.2.7") || u["domains"].(map[string]any)["ping"].(map[string]any)["version"].(float64) != 1 {
 		t.Fatalf("viewer live: %s", raw)
 	}
-	if raw, _ := json.Marshal(oper.do("GET", "/api/v2/workspaces/demo/live", nil, 200)); !strings.Contains(string(raw), "192.0.2.7") {
+	if raw, _ := json.Marshal(oper.do("GET", "/api/workspaces/demo/live", nil, 200)); !strings.Contains(string(raw), "192.0.2.7") {
 		t.Fatal("operator live lacks identity values")
 	}
 
@@ -293,7 +293,7 @@ func TestB3LiveSnapshotAndSSE(t *testing.T) {
 	next(t, c1, "resync")
 	next(t, c1, "snapshot")
 	// Revocation: logout ends the stream within the revalidation interval.
-	oper.do("POST", "/api/v2/auth/logout", nil, 204, "X-CSRF-Token", oper.csrf)
+	oper.do("POST", "/api/auth/logout", nil, 204, "X-CSRF-Token", oper.csrf)
 	next(t, c1, "revoked")
 	leave(d1)
 	// Shutdown: Close ends open streams.
@@ -335,7 +335,7 @@ func TestB3R05SSERevocationIsolationLimitsAndSize(t *testing.T) {
 
 	// 1. Cross-workspace EventID and re-activated workspace EventID must resync, never replay.
 	demoU, _ := comp.Get("demo")
-	_, otherCh, otherDone := stream(t, srv.URL+"/api/v2/workspaces/other/stream", stranger, "Last-Event-ID", demoU.EventID)
+	_, otherCh, otherDone := stream(t, srv.URL+"/api/workspaces/other/stream", stranger, "Last-Event-ID", demoU.EventID)
 	next(t, otherCh, "resync")
 	next(t, otherCh, "snapshot")
 	otherDone()
@@ -343,13 +343,13 @@ func TestB3R05SSERevocationIsolationLimitsAndSize(t *testing.T) {
 	comp.SetWorkspaces([]string{"other"})
 	comp.SetWorkspaces([]string{"demo", "other"})
 	comp.ComposeOne("demo")
-	_, demoCh, demoDone := stream(t, srv.URL+"/api/v2/workspaces/demo/stream", viewer, "Last-Event-ID", demoU.EventID)
+	_, demoCh, demoDone := stream(t, srv.URL+"/api/workspaces/demo/stream", viewer, "Last-Event-ID", demoU.EventID)
 	next(t, demoCh, "resync")
 	next(t, demoCh, "snapshot")
 	demoDone()
 
 	// 2. Domain disappearance emits explicit available=false domain event.
-	_, ch, done := stream(t, srv.URL+"/api/v2/workspaces/demo/stream", oper)
+	_, ch, done := stream(t, srv.URL+"/api/workspaces/demo/stream", oper)
 	next(t, ch, "snapshot")
 	f.mu.Lock()
 	delete(f.v, live.DomainPlayers)
@@ -396,15 +396,15 @@ func TestB3R05SSERevocationIsolationLimitsAndSize(t *testing.T) {
 	// before the cap is measured (under -race and CPU contention the release
 	// lags the cancel; observed as a 429 on the next stream).
 	waitSSEOpen(t, api, 0)
-	vr1, vc1, vd1 := stream(t, srv.URL+"/api/v2/workspaces/demo/stream", root)
+	vr1, vc1, vd1 := stream(t, srv.URL+"/api/workspaces/demo/stream", root)
 	requireStreamOK(t, api, vr1)
 	next(t, vc1, "snapshot")
-	vr2, vc2, vd2 := stream(t, srv.URL+"/api/v2/workspaces/demo/stream", viewer)
+	vr2, vc2, vd2 := stream(t, srv.URL+"/api/workspaces/demo/stream", viewer)
 	requireStreamOK(t, api, vr2)
 	next(t, vc2, "snapshot")
 	// Use a second viewer session: MaxPerPrincipal=5 allows it, so total=3 hits MaxPerWorkspace=2.
 	viewer2 := e2.login("viewer")
-	if resp, _, vd3 := stream(t, srv.URL+"/api/v2/workspaces/demo/stream", viewer2); resp.StatusCode != 429 {
+	if resp, _, vd3 := stream(t, srv.URL+"/api/workspaces/demo/stream", viewer2); resp.StatusCode != 429 {
 		t.Fatalf("expected 429 on workspace SSE cap=2, got %d", resp.StatusCode)
 	} else {
 		vd3()
@@ -414,7 +414,7 @@ func TestB3R05SSERevocationIsolationLimitsAndSize(t *testing.T) {
 
 	// 5. MaxEventBytes triggers clean resync (event_too_large) instead of sending oversized frames.
 	waitSSEOpen(t, api, 0)
-	lr, liveCh, liveDone := stream(t, srv.URL+"/api/v2/workspaces/demo/stream", viewer)
+	lr, liveCh, liveDone := stream(t, srv.URL+"/api/workspaces/demo/stream", viewer)
 	requireStreamOK(t, api, lr)
 	next(t, liveCh, "snapshot")
 	f.mu.Lock()
@@ -428,7 +428,7 @@ func TestB3R05SSERevocationIsolationLimitsAndSize(t *testing.T) {
 	}
 	liveDone()
 
-	_, szCh, szDone := stream(t, srv.URL+"/api/v2/workspaces/demo/stream", viewer)
+	_, szCh, szDone := stream(t, srv.URL+"/api/workspaces/demo/stream", viewer)
 	resEv := next(t, szCh, "resync")
 	if !strings.Contains(resEv.data, "event_too_large") {
 		t.Fatalf("expected event_too_large resync on snapshot, got %s", resEv.data)
@@ -451,16 +451,16 @@ func TestLiveUnavailableNamesUnconfiguredWorkspace(t *testing.T) {
 	viewer := e2.login("viewer")
 	reason := func(m map[string]any) any { return m["error"].(map[string]any)["reason"] }
 
-	if r := reason(viewer.do("GET", "/api/v2/workspaces/demo/live", nil, 503)); r != httpapi.ReasonWorkspaceUnconfigured {
+	if r := reason(viewer.do("GET", "/api/workspaces/demo/live", nil, 503)); r != httpapi.ReasonWorkspaceUnconfigured {
 		t.Fatalf("unconfigured live reason = %v", r)
 	}
-	if r := reason(viewer.do("GET", "/api/v2/workspaces/demo/stream", nil, 503)); r != httpapi.ReasonWorkspaceUnconfigured {
+	if r := reason(viewer.do("GET", "/api/workspaces/demo/stream", nil, 503)); r != httpapi.ReasonWorkspaceUnconfigured {
 		t.Fatalf("unconfigured stream reason = %v", r)
 	}
 
 	// Registered for composition (published), no snapshot yet: plain.
 	comp.SetWorkspaces([]string{"demo"})
-	if r := reason(viewer.do("GET", "/api/v2/workspaces/demo/live", nil, 503)); r != nil {
+	if r := reason(viewer.do("GET", "/api/workspaces/demo/live", nil, 503)); r != nil {
 		t.Fatalf("published live reason = %v", r)
 	}
 }

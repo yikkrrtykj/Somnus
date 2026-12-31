@@ -1,0 +1,26 @@
+[Unit]
+Description=Somnus Prometheus (loopback)
+Documentation=file://@PREFIX@/current/docs/
+After=network-online.target somnus-probe.service somnus-snmp-exporter.service somnus-snmp.service
+Wants=network-online.target somnus-probe.service somnus-snmp-exporter.service somnus-snmp.service
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+ExecStart=@PREFIX@/current/bin/prometheus --config.file=@ETC@/prometheus/prometheus.yml --storage.tsdb.path=@DATA@/prometheus-v3 --storage.tsdb.retention.time=30d --storage.tsdb.retention.size=10GB --web.listen-address=@PROM_LISTEN@ --web.enable-lifecycle
+ExecReload=/bin/kill -HUP $MAINPID
+# The monitor asks it to end when the server clock was set back: it goes on
+# with the old time until it is started again.
+Restart=always
+RestartSec=5s
+LimitNOFILE=65536
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=@ETC@/prometheus @DATA@/targets
+ReadWritePaths=@DATA@/prometheus-v3
+
+[Install]
+WantedBy=multi-user.target

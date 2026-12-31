@@ -77,7 +77,7 @@ func TestTournamentTrendFailureIsCachedBriefly(t *testing.T) {
 	}
 	seat := func() string {
 		t.Helper()
-		for _, s := range data(oper.do("GET", "/api/v2/workspaces/demo/projections/tournament/trend", nil, 200))["seats"].([]any) {
+		for _, s := range data(oper.do("GET", "/api/workspaces/demo/projections/tournament/trend", nil, 200))["seats"].([]any) {
 			m := s.(map[string]any)
 			if m["team"].(float64) == 1 && m["seat"].(float64) == 1 {
 				return m["status"].(string)

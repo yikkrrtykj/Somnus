@@ -57,7 +57,7 @@ for (const c of CASES)
   test(`event screen ${c.id} with ${c.size} per team: everything fits, lines without empty steps, new every 2 s`, async ({ browser }) => {
     const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
     const page = await ctx.newPage();
-    expect((await page.request.post("/api/v2/auth/login", { data: { username: "admin", password: PASSWORD } })).ok()).toBe(true);
+    expect((await page.request.post("/api/auth/login", { data: { username: "admin", password: PASSWORD } })).ok()).toBe(true);
     const reads = await mock(page, c);
     await page.goto("/#/event");
     const teams = c.groups.flat().length;
@@ -95,7 +95,7 @@ for (const lang of ["zh-CN", "en-US"] as const)
     for (const c of CASES) {
       const ctx = await browser.newContext({ locale: lang, viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
       const page = await ctx.newPage();
-      expect((await page.request.post("/api/v2/auth/login", { data: { username: "admin", password: PASSWORD } })).ok()).toBe(true);
+      expect((await page.request.post("/api/auth/login", { data: { username: "admin", password: PASSWORD } })).ok()).toBe(true);
       const since = new Date(Date.now() - 34 * 60_000 - 25_000).toISOString();
       await mock(page, c, (t) => offline(t, since));
       await page.goto(`/#/event?lang=${lang}`);

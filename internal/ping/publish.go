@@ -17,7 +17,7 @@ var reservedTargetDirs = []string{"/etc/prometheus/targets/custom", "/etc/promet
 // TargetDir is a resolved, controlled custom Ping target directory.
 type TargetDir struct{ d filesd.Dir }
 
-const customFilePrefix = "v2-custom-ping-"
+const customFilePrefix = "somnus-custom-ping-"
 
 // OpenTargetDir resolves and checks dir.
 func OpenTargetDir(dir string) (TargetDir, error) {
@@ -53,7 +53,7 @@ func FileSD(ws string, ts []PublishTarget) ([]byte, error) {
 			"__meta_custom_ping_resolution_generation": strconv.FormatInt(t.Generation, 10),
 		}
 		// The custom-check job takes the targets with a module, custom-ping
-		// the others (deploy/v2/standalone/prometheus.yml.tmpl).
+		// the others (deploy/standalone/prometheus.yml.tmpl).
 		if t.Check.Service() {
 			labels["__meta_check_module"], labels["__meta_check_target"] = t.Check.target(t.IP)
 			if t.Host != "" && t.Check.Probe != ProbeTCP {
@@ -118,7 +118,7 @@ func (d TargetDir) Remove(ws string) (string, error) {
 	return d.d.Remove(filesd.HashName(customFilePrefix, ws))
 }
 
-// RevokeOrphans removes any managed v2-custom-ping-*.json file whose workspace
+// RevokeOrphans removes any managed somnus-custom-ping-*.json file whose workspace
 // is not in keepWS (e.g. removed before a restart), syncing the directory once.
 func (d TargetDir) RevokeOrphans(keepWS []string) map[string]error {
 	keep := make(map[string]bool, len(keepWS))

@@ -101,7 +101,7 @@ function counters(url: URL) {
 // mockReplay answers what the page asks; asked are the replays it asked for.
 export async function mockReplay(ctx: BrowserContext, answer: (q: URLSearchParams) => object = () => replay) {
   const asked: string[] = [];
-  const on = (path: string, f: (u: URL) => unknown) => ctx.route((u) => new RegExp(`^/api/v2/workspaces/[^/]+${path}$`).test(u.pathname), (r: Route) => r.fulfill({ json: { data: f(new URL(r.request().url())) } }));
+  const on = (path: string, f: (u: URL) => unknown) => ctx.route((u) => new RegExp(`^/api/workspaces/[^/]+${path}$`).test(u.pathname), (r: Route) => r.fulfill({ json: { data: f(new URL(r.request().url())) } }));
   await on("/seat-replay", (u) => {
     asked.push(u.search);
     return answer(u.searchParams);

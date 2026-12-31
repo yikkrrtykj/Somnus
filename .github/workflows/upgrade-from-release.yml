@@ -4,7 +4,7 @@ name: Upgrade from the published release
 # release, downloaded unchanged and checked against its recorded sum) is
 # installed on this blank runner with the real systemd units, upgraded to the
 # package built from the exact head commit, and rolled back. Same acceptance
-# driver as the release job (tools/v2/acceptance). Not one of the gates; run
+# driver as the release job (tools/acceptance). Not one of the gates; run
 # it before a release, or change the release below in a pull request.
 
 on:
@@ -60,9 +60,9 @@ jobs:
           (cd web && npm ci --no-audit --no-fund && npx vite build)
           # Until the number is raised for the next release, it is that of the
           # published one, which an upgrade would take for the same.
-          v="$(tr -d '[:space:]' <deploy/v2/VERSION)"
+          v="$(tr -d '[:space:]' <deploy/VERSION)"
           [ "v$v" != "$OLD_TAG" ] || v="$v.next"
-          tools/v2/build-release.sh --version "$v" --skip-web --arch amd64 --components-cache "$RUNNER_TEMP/components" --out "$RUNNER_TEMP/new"
+          tools/build-release.sh --version "$v" --skip-web --arch amd64 --components-cache "$RUNNER_TEMP/components" --out "$RUNNER_TEMP/new"
           echo "NEW_VERSION=$v" >>"$GITHUB_ENV"
       - name: Simulated devices and browser (test equipment, installed before the network is cut)
         shell: bash
@@ -80,7 +80,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo env "PATH=$PATH" "PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright" \
-            tools/v2/acceptance/standalone.sh \
+            tools/acceptance/standalone.sh \
             --package "$RUNNER_TEMP/old.tar.gz" \
             --next-package "$RUNNER_TEMP/new/somnus-${NEW_VERSION}-linux-amd64.tar.gz" \
             --snmpsim "$RUNNER_TEMP/snmpsim/bin/snmpsim-command-responder" \

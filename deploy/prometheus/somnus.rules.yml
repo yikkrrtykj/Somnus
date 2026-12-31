@@ -1,0 +1,12 @@
+# Somnus recording rules (B0-4 naming contract, COLLECTION-CONTRACT).
+# Names: somnus:<subject>_<quantity>:<operation><window>. Every rule
+# keeps the identity labels of its input (target and ifIndex); the Go core
+# reads these only through server-side templates.
+groups:
+  - name: somnus_interface
+    interval: 60s
+    rules:
+      - record: somnus:interface_in_bits:rate5m
+        expr: rate(ifHCInOctets[5m]) * 8
+      - record: somnus:interface_out_bits:rate5m
+        expr: rate(ifHCOutOctets[5m]) * 8

@@ -1,4 +1,4 @@
-// Package sched is the V2 collection scheduler (B1-2). It runs collection
+// Package sched is the collection scheduler (B1-2). It runs collection
 // tasks (one Workspace, source, target and class each) on their own
 // periods with bounded concurrency, a bounded ready queue and bounded
 // backoff, and never runs two occurrences of one task at once.

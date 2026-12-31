@@ -107,10 +107,10 @@ func timefmtEpoch() string { return stamp(epoch0) }
 // Workspace has 4 WAN lines, an HA pair, 4 tunnels and 8 SVIs. The reader
 // serves in-memory series of the size a real Prometheus would return
 // (ICMP every 2 s, resources 120 s, uptime 600 s, IF-MIB 30 s, firewall
-// 10 s) and counts requests. Run with MONITOR_V2_B2_PERF=1.
+// 10 s) and counts requests. Run with SOMNUS_B2_PERF=1.
 func TestB2Performance(t *testing.T) {
-	if os.Getenv("MONITOR_V2_B2_PERF") == "" {
-		t.Skip("MONITOR_V2_B2_PERF not set")
+	if os.Getenv("SOMNUS_B2_PERF") == "" {
+		t.Skip("SOMNUS_B2_PERF not set")
 	}
 	var report []map[string]any
 	for _, n := range []int{50, 200, 1000} {
@@ -118,7 +118,7 @@ func TestB2Performance(t *testing.T) {
 	}
 	b, _ := json.MarshalIndent(report, "", "  ")
 	t.Logf("B2 performance report:\n%s", b)
-	if p := os.Getenv("MONITOR_V2_B2_PERF_OUT"); p != "" {
+	if p := os.Getenv("SOMNUS_B2_PERF_OUT"); p != "" {
 		if err := os.WriteFile(p, b, 0o644); err != nil {
 			t.Fatal(err)
 		}

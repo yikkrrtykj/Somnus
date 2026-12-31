@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
-// V2.0-D F01 operator diagnostics: the DHCP pool view and iPerf3. GET
+// 2.0-D F01 operator diagnostics: the DHCP pool view and iPerf3. GET
 // dhcp is a metrics read (cached server-side, at most one device
 // session per 30 s); leases, the login test, a forced refresh and every
 // iPerf action need diagnostics.run (Admin / Operator).
@@ -106,7 +106,7 @@ export interface DHCPHostKeyProbe {
   trusted_fingerprint?: string;
 }
 
-const base = (ws: string) => `/api/v2/workspaces/${encodeURIComponent(ws)}/diagnostics`;
+const base = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}/diagnostics`;
 
 export function useDHCP(ws: string | undefined) {
   return useQuery<DHCPView>({

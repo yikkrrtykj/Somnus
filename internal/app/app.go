@@ -84,19 +84,19 @@ type App struct {
 	Topology *topology.Runtime
 	// Live composes the unified snapshot and feeds SSE (B3-7/8).
 	Live *live.Composer
-	// ConfigSvc and Exec are the configuration transactions (V2.0-C
+	// ConfigSvc and Exec are the configuration transactions (2.0-C
 	// C2-C4); Loaded tracks the revision each runtime module loaded.
 	ConfigSvc *wsconfig.Service
 	Exec      *wsconfig.Executor
-	// DHCP and IPerf are the operator diagnostics (V2.0-D F01; IPerf nil
+	// DHCP and IPerf are the operator diagnostics (2.0-D F01; IPerf nil
 	// when iperf_path is empty).
 	DHCP     *dhcp.Service
 	stopDHCP context.CancelFunc
 	IPerf    *iperf.Runner
-	// Notify evaluates alerts and delivers Feishu notifications (V2.0-E).
+	// Notify evaluates alerts and delivers Feishu notifications (2.0-E).
 	Notify *notify.Service
 	// Syslog receives switch logs for network-event alerts and the log
-	// page (V2.1); nil outside serve mode.
+	// page (2.1); nil outside serve mode.
 	Syslog *syslogRuntime
 	// Ports knows the switch ports and what is on them (nil without
 	// collection or topology).

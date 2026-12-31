@@ -1,4 +1,4 @@
-// Package iperf is the iPerf3 egress test (V2.0-D F01).
+// Package iperf is the iPerf3 egress test (2.0-D F01).
 //
 // A test runs only on an explicit Admin/Operator request, never on its
 // own. Safety contract:

@@ -16,7 +16,7 @@ type TopologyView interface {
 
 func topologyRoutes(s *Server) []Route {
 	return []Route{
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/topology/nodes/{id}", Scope: ScopeWorkspace, Action: auth.ActionSnapshotRead, Open: true, Handler: s.topologyInspect},
+		{Method: "GET", Path: "/api/workspaces/{ws}/topology/nodes/{id}", Scope: ScopeWorkspace, Action: auth.ActionSnapshotRead, Open: true, Handler: s.topologyInspect},
 	}
 }
 

@@ -72,13 +72,13 @@ func TestTopologyRecordReplayAndExpiry(t *testing.T) {
 	if p.Edges[1].Validity != EvidenceValid || strings.Join(p.Edges[1].Sources, ",") != "cdp,lldp" {
 		t.Fatalf("edge: %+v", p.Edges[1])
 	}
-	v1 := p.Version
+	first := p.Version
 	// Unchanged: no new changes, stable IDs.
 	clock = testutil.Clock(11)
 	if err := rt.RefreshOne(ctx, "w"); err != nil {
 		t.Fatal(err)
 	}
-	if p, _ = rt.Get("w"); p.Seq != 5 || p.Version != v1+1 {
+	if p, _ = rt.Get("w"); p.Seq != 5 || p.Version != first+1 {
 		t.Fatalf("idle refresh moved seq %d", p.Seq)
 	}
 	// Evidence expiry: the edge stays, marked expired (never valid).

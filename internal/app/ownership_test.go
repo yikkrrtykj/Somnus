@@ -22,7 +22,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
 )
 
-const ownerChildEnv = "MONITOR_V2_OWNER_CHILD"
+const ownerChildEnv = "SOMNUS_OWNER_CHILD"
 
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 

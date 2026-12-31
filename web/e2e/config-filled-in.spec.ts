@@ -62,6 +62,6 @@ const typed: Secrets = { snmp: "COMMUNITY", dhcp: "DHCP-PASSWORD", unifi: "UNIFI
 test("the document of a filled in event", () => {
   const b = filledIn();
   expect(problems(b, typed)).toEqual([]);
-  const file = new URL("../../fixtures/v2/config/filled-in.json", import.meta.url);
+  const file = new URL("../../fixtures/config/filled-in.json", import.meta.url);
   expect(JSON.parse(JSON.stringify(withSecrets(b, typed)))).toEqual(JSON.parse(readFileSync(file, "utf8")));
 });

@@ -57,7 +57,7 @@ func says(status int, body string) func() (*http.Response, error) {
 
 func shared(t *testing.T, name string) string {
 	t.Helper()
-	b, err := os.ReadFile("../../fixtures/v2/probe/" + name)
+	b, err := os.ReadFile("../../fixtures/probe/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,12 +200,12 @@ func TestNil(t *testing.T) {
 	}
 }
 
-// TestRealProbeDensePings drives the program itself: MONITOR_V2_PROBE is where it
+// TestRealProbeDensePings drives the program itself: SOMNUS_PROBE is where it
 // listens, on a machine whose loopback answers pings.
 func TestRealProbeDensePings(t *testing.T) {
-	at := os.Getenv("MONITOR_V2_PROBE")
+	at := os.Getenv("SOMNUS_PROBE")
 	if at == "" {
-		t.Skip("MONITOR_V2_PROBE is not set")
+		t.Skip("SOMNUS_PROBE is not set")
 	}
 	p := New(at, nil)
 	go p.Run(t.Context())

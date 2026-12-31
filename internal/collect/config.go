@@ -1,4 +1,4 @@
-// Package collect is the V2 collection runtime (B1): it turns the
+// Package collect is the collection runtime (B1): it turns the
 // operator's collection file into scheduled tasks, runs the SNMP
 // collector, and delivers results through B0 intake, the link intake and
 // the bounded FDB cache. Collection is off unless explicitly enabled, and
@@ -373,7 +373,7 @@ func validateWorkspace(w WorkspaceFile, env Env) (Workspace, error) {
 	return ws, nil
 }
 
-// ValidateWorkspace validates one Workspace collection section (V2.0-C
+// ValidateWorkspace validates one Workspace collection section (2.0-C
 // configuration aggregate). Credential references are resolved only to
 // check they exist; nothing is written.
 func ValidateWorkspace(w WorkspaceFile, env Env) (Workspace, error) {

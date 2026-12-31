@@ -188,7 +188,7 @@ function pingHistory(key: string, start: number, end: number) {
 export async function mockPorts(ctx: BrowserContext, ping = "192.0.2.45") {
   const now = Math.floor(Date.now() / 1000);
   const json = (data: unknown) => (r: Route) => (r.request().method() === "GET" ? r.fulfill({ json: { data } }) : r.continue());
-  const on = (path: string, f: (r: Route) => unknown) => ctx.route((u) => new RegExp(`^/api/v2/workspaces/[^/]+${path}$`).test(u.pathname), f);
+  const on = (path: string, f: (r: Route) => unknown) => ctx.route((u) => new RegExp(`^/api/workspaces/[^/]+${path}$`).test(u.pathname), f);
   const rows = [...Array(24).keys()].map((i) => i + 1).map((n) => ({ ...state(n), kind: "physical", errors: n === 12 ? 1264 : n === 7 ? 1 : 0, errors_lasting: n === 12, discards: n === 12 ? 262 : n === 1 ? 14 : 0, here: PORTS[n] ? [stay(n, now)] : [], here_more: 0, limited: n === 12 }));
   const events = [{ at: iso(bad(now)[0] + 243), port: "GigabitEthernet1/0/12", state: "down" }, { at: iso(bad(now)[0] + 291), port: "GigabitEthernet1/0/12", state: "up" }];
   await on("/port-lookup", (r) => {

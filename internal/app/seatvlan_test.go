@@ -86,7 +86,7 @@ func fdbTable(where map[byte]int, statuses bool) mibTable {
 func TestSeatsOfAPlayerVLANAreFound(t *testing.T) {
 	prom := &pingAnswers{}
 	b := newBlankInstall(t, prom.ServeHTTP)
-	raw, err := os.ReadFile("../../fixtures/v2/config/filled-in.json")
+	raw, err := os.ReadFile("../../fixtures/config/filled-in.json")
 	if err != nil {
 		t.Fatal(err)
 	}

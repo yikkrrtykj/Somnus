@@ -13,7 +13,7 @@ import (
 )
 
 // The real-agent tests run against isolated third-party agents started by
-// tools/v2/snmp_isolated.sh on loopback: snmpsim (serving the synthetic
+// tools/snmp_isolated.sh on loopback: snmpsim (serving the synthetic
 // fixtures; the community selects the fixture) and net-snmp snmpd (serving
 // its own host MIB). They never contact a field device.
 
@@ -35,7 +35,7 @@ func comparable(r Report) Report {
 // TestRealSNMPSim reads every fixture from snmpsim and from the in-process
 // agent: two independent agent implementations must give the same report.
 func TestRealSNMPSim(t *testing.T) {
-	addr := os.Getenv("MONITOR_V2_SNMPSIM_ADDR")
+	addr := os.Getenv("SOMNUS_SNMPSIM_ADDR")
 	if addr == "" {
 		t.Skip("isolated snmpsim not provided")
 	}
@@ -78,7 +78,7 @@ func TestRealSNMPSim(t *testing.T) {
 // TestRealSnmpd talks to net-snmp's snmpd: real IF-MIB, and sections the
 // host agent does not implement must come back unsupported, not empty.
 func TestRealSnmpd(t *testing.T) {
-	addr, community := os.Getenv("MONITOR_V2_SNMPD_ADDR"), os.Getenv("MONITOR_V2_SNMPD_COMMUNITY")
+	addr, community := os.Getenv("SOMNUS_SNMPD_ADDR"), os.Getenv("SOMNUS_SNMPD_COMMUNITY")
 	if addr == "" || community == "" {
 		t.Skip("isolated snmpd not provided")
 	}

@@ -67,7 +67,7 @@ func TestPortRoutes(t *testing.T) {
 		d.Ports = site
 		d.Notify = &notify.Service{Store: d.Store}
 	})
-	const ws = "/api/v2/workspaces/demo"
+	const ws = "/api/workspaces/demo"
 	now := time.Now().UTC()
 	period := "?start=" + now.Add(-time.Hour).Format(time.RFC3339) + "&end=" + now.Format(time.RFC3339)
 	visitor, viewer, oper := &client{env: e}, e.login("viewer"), e.login("oper")

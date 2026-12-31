@@ -5,7 +5,7 @@ import { topBarFaults } from "./top-bar";
 import { DEVICE_TARGETS, STATIC_SEATS, draft, setStage, signInAdmin } from "./monitor";
 import { openModule, revision, save } from "./config-nav";
 
-// V2.0-D product acceptance on the real chain: the Go binary, its SQLite
+// 2.0-D product acceptance on the real chain: the Go binary, its SQLite
 // store, the deterministic fake Prometheus (fakeprom.ts: fixed per-address
 // Ping profiles on wall-clock timestamps) and the demo SNMP inventory.
 // No fixture or scenario exists in the product; every value asserted here
@@ -41,7 +41,7 @@ const teamSize = (layout: string) => (layout === "match-5v5" ? 5 : layout === "t
 const undiscoveredSeat = (layout: string) => (teamSize(layout) >= 4 ? "1-4" : "3-1");
 
 async function nodes(page: Page): Promise<{ id: string; name: string; kind: string }[]> {
-  const live = await (await page.request.get("/api/v2/workspaces/demo/live")).json();
+  const live = await (await page.request.get("/api/workspaces/demo/live")).json();
   return live.data.domains.topology.body.nodes;
 }
 
@@ -63,7 +63,7 @@ async function open(browser: Browser, size: Size, lang: "zh-CN" | "en-US", user 
   await page.locator('input[name="password"]').fill(PASSWORD);
   // Wait for the stored preference: it can switch the language after the
   // first render (an earlier test may have stored the other language).
-  const prefs = page.waitForResponse((r) => r.url().endsWith("/api/v2/me/preferences") && r.request().method() === "GET");
+  const prefs = page.waitForResponse((r) => r.url().endsWith("/api/me/preferences") && r.request().method() === "GET");
   await page.getByTestId("login-submit").click();
   await prefs;
   await expect(page.getByTestId("logout")).toBeVisible();
@@ -193,8 +193,8 @@ for (const [lang, told] of [["zh-CN", "128天23小时"], ["en-US", "128d 23h"]] 
     for (const size of ["1080p", "mobile"] as const)
       for (const more of [0, 40]) {
         const { ctx, page } = await open(browser, size, lang);
-        await page.route("**/api/v2/workspaces/demo/stream*", (r) => r.abort());
-        await page.route("**/api/v2/workspaces/demo/live*", async (route) => {
+        await page.route("**/api/workspaces/demo/stream*", (r) => r.abort());
+        await page.route("**/api/workspaces/demo/live*", async (route) => {
           const r = await route.fetch();
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const j = (await r.json()) as any;
@@ -285,7 +285,7 @@ test("Infra on real data: configured lines without a traffic source are unknown 
     await expect(page.getByTestId(`wan-history-pick-${id}`)).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId(`wan-history-line-${id}`)).not.toHaveAttribute("data-gaps", "0");
   }
-  const hist = await page.request.get("/api/v2/workspaces/demo/infra/wan/history?line=manual:ISP-A&range=15m");
+  const hist = await page.request.get("/api/workspaces/demo/infra/wan/history?line=manual:ISP-A&range=15m");
   expect(hist.status()).toBe(200);
   const hb = (await hist.json()).data;
   expect(hb.lines[0].in_points).toBe(0);
@@ -469,7 +469,7 @@ test("Ping: a device is added, changed and deleted on the page itself", async ({
 test("tournament screens on every layout (applied, D-R01): team order, real seat states, trends, D-R02 counts, one screen at 1080p/1440p/4K", async ({ browser }) => {
   test.setTimeout(1_200_000); // twenty windows, up to 4K
   const sess = await signInAdmin();
-  const original = (await (await fetch(`${BASE}/api/v2/workspaces/demo`, { headers: { Cookie: sess.cookie } })).json()).data as { stage_layout: string; stage_groups: number[][] };
+  const original = (await (await fetch(`${BASE}/api/workspaces/demo`, { headers: { Cookie: sess.cookie } })).json()).data as { stage_layout: string; stage_groups: number[][] };
   test.info().attach("original stage", { body: JSON.stringify(original) });
   try {
     await tournamentLayouts(browser, sess);
@@ -595,7 +595,7 @@ async function tournamentLayouts(browser: Browser, sess: Awaited<ReturnType<type
   // An address on site stays refused until it is allowed.
   expect((await refused).status()).toBe(403);
   await expect(page.getByTestId("diag-iperf")).toContainText("内网地址不能测速");
-  // V2.1: device logs from V2's own syslog intake. The E2E stack sends no
+  // 2.1: device logs from its own syslog intake. The E2E stack sends no
   // switch logs: an honest empty list (or intake off), with the search an
   // Admin may use.
   await page.getByTestId("diag-tab-logs").click();
@@ -618,7 +618,7 @@ async function tournamentLayouts(browser: Browser, sess: Awaited<ReturnType<type
 
 test("event view is read-only for referees: it shows the applied layout; the big screen follows; no layout or order controls", async ({ browser }) => {
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
-  const detail = await (await page.request.get("/api/v2/workspaces/demo")).json();
+  const detail = await (await page.request.get("/api/workspaces/demo")).json();
   const configured: string = detail.data.stage_layout;
   expect(Object.keys(LAYOUTS)).toContain(configured);
   await page.goto("/#/event");
@@ -653,27 +653,27 @@ test("event view is read-only for referees: it shows the applied layout; the big
 
 test("D-R03: a draft whose seat runtime layout differs from the event layout fails pre-flight and cannot be applied", async ({ request }) => {
   const sess = await signInAdmin();
-  const current = (await (await request.get("/api/v2/workspaces/demo", { headers: { Cookie: sess.cookie } })).json()).data.stage_layout as string;
+  const current = (await (await request.get("/api/workspaces/demo", { headers: { Cookie: sess.cookie } })).json()).data.stage_layout as string;
   const other = current === "tournament-6" ? "match-5v5" : "tournament-6";
   const { draftId, preflight, revision } = await draft(sess, (c) => {
     c.bigscreen = { ...(c.bigscreen ?? {}), layout: other, stage_groups: LAYOUTS[other] };
   });
   expect(preflight.ok).toBe(false);
   expect(JSON.stringify(preflight)).toContain("players_stage_mismatch");
-  const r = await request.post("/api/v2/workspaces/demo/config/apply", {
+  const r = await request.post("/api/workspaces/demo/config/apply", {
     headers: { Cookie: sess.cookie, "X-CSRF-Token": sess.csrf },
     data: { draft_id: draftId, preflight_id: preflight.id, expected_revision: revision, request_key: `e2e-dr03-${Date.now()}` },
   });
   expect(r.ok()).toBe(false);
   // Nothing changed: the event layout is the one before.
-  const after = (await (await request.get("/api/v2/workspaces/demo", { headers: { Cookie: sess.cookie } })).json()).data.stage_layout;
+  const after = (await (await request.get("/api/workspaces/demo", { headers: { Cookie: sess.cookie } })).json()).data.stage_layout;
   expect(after).toBe(current);
 });
 
 test("event layout, positions and team names are set on the event page (all layouts, 5v5 included); event view and the big screen follow", async ({ browser }) => {
   test.setTimeout(300_000);
   const { ctx, page } = await open(browser, "1080p", "zh-CN");
-  const original = (await (await page.request.get("/api/v2/workspaces/demo")).json()).data.stage_layout as string;
+  const original = (await (await page.request.get("/api/workspaces/demo")).json()).data.stage_layout as string;
   const rowOrder = (p: Page, ri: number, scope = "") =>
     p.locator(`${scope} [data-testid=screen-row-${ri}]`).locator("[data-team]").evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-team"))));
   const order = (ri: number) => page.getByTestId(`cfg-order-${ri}`);
@@ -699,7 +699,7 @@ test("event layout, positions and team names are set on the event page (all layo
     await page.getByTestId("cfg-preview").locator("summary").click();
     await expect.poll(() => rowOrder(page, 0, "[data-testid=cfg-preview]")).toEqual([2, 1]);
   });
-  let detail = (await (await page.request.get("/api/v2/workspaces/demo")).json()).data;
+  let detail = (await (await page.request.get("/api/workspaces/demo")).json()).data;
   expect(detail.stage_layout).toBe("match-5v5");
   expect(detail.stage_groups).toEqual([[2, 1]]);
   await page.goto("/#/event");
@@ -717,7 +717,7 @@ test("event layout, positions and team names are set on the event page (all layo
     await swap(1, 4);
     await swap(11, 16);
   });
-  detail = (await (await page.request.get("/api/v2/workspaces/demo")).json()).data;
+  detail = (await (await page.request.get("/api/workspaces/demo")).json()).data;
   const want = [[16, 12, 13, 14, 15, 11], [5, 6, 7, 8, 9, 10], [4, 2, 3, 1]];
   expect(detail.stage_layout).toBe("tournament-64-233");
   expect(detail.stage_groups).toEqual(want);
@@ -746,9 +746,9 @@ test("event layout, positions and team names are set on the event page (all layo
   console.log(`team name reached the open screen in ${Date.now() - saved} ms`);
   await expect(page.getByTestId("config-status")).toHaveAttribute("data-state", "applied", { timeout: 30_000 });
   const moved = [[16, 12, 13, 14, 15, 11], [6, 5, 7, 8, 9, 10], [4, 2, 3, 1]];
-  expect((await (await page.request.get("/api/v2/workspaces/demo")).json()).data.stage_groups).toEqual(moved);
+  expect((await (await page.request.get("/api/workspaces/demo")).json()).data.stage_groups).toEqual(moved);
   await expect.poll(() => revision(page)).toBeGreaterThan(rev0);
-  expect((await (await page.request.get("/api/v2/workspaces/demo/projections/bigscreen")).json()).data.team_names).toEqual({ "16": "Alpha 战队" });
+  expect((await (await page.request.get("/api/workspaces/demo/projections/bigscreen")).json()).data.team_names).toEqual({ "16": "Alpha 战队" });
   await expect(watcher.getByTestId("team-16-number")).toBeVisible();
   await expect(watcher.getByTestId("team-12-name")).toHaveText(/TEAM 12/i);
   await expect(watcher.getByTestId("team-12-number")).toHaveCount(0);
@@ -766,7 +766,7 @@ test("event layout, positions and team names are set on the event page (all layo
   await swap(5, 6);
   await save(page);
   await expect(watcher.getByTestId("team-16-name")).toHaveText(/TEAM 16/i, { timeout: 15_000 });
-  expect((await (await page.request.get("/api/v2/workspaces/demo")).json()).data.stage_groups).toEqual(want);
+  expect((await (await page.request.get("/api/workspaces/demo")).json()).data.stage_groups).toEqual(want);
   await watcher.close();
 
   // Another layout starts from its physical order; dropping the change
@@ -884,7 +884,7 @@ test("topology on real data: URL-selected Inspector with Ping and ports, port ev
   await expect(ports).toBeVisible();
   // A port opens its evidence and live counters (no counter source in this
   // chain: unknown, not zero).
-  const live = await (await page.request.get("/api/v2/workspaces/demo/live")).json();
+  const live = await (await page.request.get("/api/workspaces/demo/live")).json();
   const edge = live.data.domains.topology.body.edges[0];
   await page.goto(`/#/topology?node=${edge.b.device_id}&port=${edge.b.port_id}`);
   await expect(page.getByTestId("inspector-port")).toBeVisible();

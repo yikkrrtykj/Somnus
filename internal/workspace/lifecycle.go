@@ -15,7 +15,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
-// Lifecycle states (V2.0-C C1). Only active Workspaces run: the runtime gate
+// Lifecycle states (2.0-C C1). Only active Workspaces run: the runtime gate
 // workspaces.status is 'active' exactly while the state is active.
 const (
 	StateActive   = "active"

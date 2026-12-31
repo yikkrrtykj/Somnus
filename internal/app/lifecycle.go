@@ -8,7 +8,7 @@ import (
 )
 
 // withdrawLifecycle runs after every committed Workspace lifecycle change
-// (V2.0-C C1), before the next change can commit: each runtime re-applies
+// (2.0-C C1), before the next change can commit: each runtime re-applies
 // its plan for the currently active Workspaces at once instead of at the
 // next reload tick. A Workspace that left active is dropped from the
 // collection, infrastructure and monitoring runtimes (which fence their

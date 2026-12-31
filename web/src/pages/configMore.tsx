@@ -179,7 +179,7 @@ const PAGE_SIZE = 8;
 export function HistoryPage({ ws, active, onRestore, busy, w }: { ws: string; active: number; onRestore: (revision: number) => void; busy: boolean; w: Words }) {
   const { t, i18n } = useTranslation();
   const [more, setMore] = useState(false);
-  const base = `/api/v2/workspaces/${encodeURIComponent(ws)}/config`;
+  const base = `/api/workspaces/${encodeURIComponent(ws)}/config`;
   const list = useQuery({ queryKey: ["revisions", ws], queryFn: ({ signal }) => api<Revision[]>("GET", `${base}/revisions?limit=20`, undefined, signal) });
   const ops = useQuery({
     queryKey: ["operations", ws],
@@ -292,7 +292,7 @@ function OperationView({ op }: { op: Operation }) {
 // ---- Workspaces ------------------------------------------------------------
 
 async function setLifecycle(ws: string, to: string, name?: string): Promise<void> {
-  const at = `/api/v2/workspaces/${encodeURIComponent(ws)}/lifecycle`;
+  const at = `/api/workspaces/${encodeURIComponent(ws)}/lifecycle`;
   const { lifecycle } = await api<{ lifecycle: { generation: number } }>("GET", at);
   await api("POST", `${at}/transitions`, { to, expected_generation: lifecycle.generation, confirm_name: name });
 }
@@ -327,7 +327,7 @@ function NewEvent({ used, onOpen }: { used: string[]; onOpen: (ws: string) => vo
       let id = newEventId(taken, new Date());
       for (;;) {
         try {
-          await api("POST", "/api/v2/workspaces", { id, name: name.trim() });
+          await api("POST", "/api/workspaces", { id, name: name.trim() });
           break;
         } catch (e) {
           if (!(e instanceof ApiError && e.status === 409) || taken.length > used.length + 50) throw e;
@@ -391,7 +391,7 @@ export function WorkspacesPage({ canManage, current, onOpen }: { canManage: bool
   const { t } = useTranslation();
   // The event whose Delete was pressed, and why it cannot be deleted.
   const [asked, setAsked] = useState<{ ws: string; why?: "active" | "last" } | null>(null);
-  const list = useQuery({ queryKey: ["workspaces"], queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/v2/workspaces", undefined, signal) });
+  const list = useQuery({ queryKey: ["workspaces"], queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/workspaces", undefined, signal) });
   const move = useLifecycle();
   const events = (list.data ?? []).filter((w) => w.lifecycle !== "template");
   const remove = (w: Workspace) =>

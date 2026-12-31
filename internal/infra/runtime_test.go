@@ -397,7 +397,7 @@ func TestRuntimeSlowWorkspaceDoesNotBlockOthers(t *testing.T) {
 	<-done
 }
 
-// V2.0-D: a refresh tick that starts a hair early (ticker jitter) still
+// 2.0-D: a refresh tick that starts a hair early (ticker jitter) still
 // refreshes a domain whose cadence equals the tick; otherwise the gateway
 // domain refreshed every other tick and its validity lapsed in between.
 func TestRuntimeCadenceToleratesTickJitter(t *testing.T) {

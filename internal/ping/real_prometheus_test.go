@@ -14,7 +14,7 @@ import (
 
 // TestRealPrometheusPing runs the Ping runtime and the history reads
 // against a real, isolated Prometheus (loopback only; synthetic data
-// backfilled with promtool). It runs only when MONITOR_V2_PROM_RELEASE
+// backfilled with promtool). It runs only when SOMNUS_PROM_RELEASE
 // names an unpacked Prometheus release directory.
 //
 // Fixture (T0 = the read time): infra-core-ping 10.0.0.1 every 2 s for
@@ -25,9 +25,9 @@ import (
 // sample falls on a bucket boundary (Prometheus 2.x ranges are closed on
 // the left, 3.x open).
 func TestRealPrometheusPing(t *testing.T) {
-	rel := os.Getenv("MONITOR_V2_PROM_RELEASE")
+	rel := os.Getenv("SOMNUS_PROM_RELEASE")
 	if rel == "" {
-		t.Skip("MONITOR_V2_PROM_RELEASE not set")
+		t.Skip("SOMNUS_PROM_RELEASE not set")
 	}
 	t0 := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	type core struct {
@@ -236,9 +236,9 @@ func TestRealPrometheusPing(t *testing.T) {
 // 6 s intervals, explicit up == 0 scrape failure vs probe failure, and
 // authorization NotBefore windowing on address reuse).
 func TestRealPrometheusDR06MixedCadence(t *testing.T) {
-	rel := os.Getenv("MONITOR_V2_PROM_RELEASE")
+	rel := os.Getenv("SOMNUS_PROM_RELEASE")
 	if rel == "" {
-		t.Skip("MONITOR_V2_PROM_RELEASE not set")
+		t.Skip("SOMNUS_PROM_RELEASE not set")
 	}
 	t0 := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
 	lines := map[string][]string{}
@@ -267,7 +267,7 @@ func TestRealPrometheusDR06MixedCadence(t *testing.T) {
 	for at := start; at.Before(t0); at = at.Add(5 * time.Second) {
 		emitProbe("10.9.2.1", at, true, true)
 	}
-	// 2. 10.9.2.2: steady V2 2 s.
+	// 2. 10.9.2.2: steady 2 s.
 	for at := start; at.Before(t0); at = at.Add(2 * time.Second) {
 		emitProbe("10.9.2.2", at, true, true)
 	}

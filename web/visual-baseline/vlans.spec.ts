@@ -11,7 +11,7 @@ test("VLAN layout", async ({ browser }) => {
     m.targets = [...m.targets, ...["OB-02", "Hall-01", "Hall-02", "Media-01", "Media-02", "OB-01"].map((name, i) => ({ job: "infra-dist-ping", address: `198.51.100.${10 + i}`, name }))];
   });
   await applyWayOut(await signIn());
-  await call("PUT", "/api/v2/me/preferences", await signIn(), { language: "zh-CN", current_workspace: "demo" });
+  await call("PUT", "/api/me/preferences", await signIn(), { language: "zh-CN", current_workspace: "demo" });
   // The console opens the event of the account.
   const login = await browser.newContext({ locale: "zh-CN" });
   const form = await login.newPage();

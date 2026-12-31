@@ -32,7 +32,7 @@ func TestSSERevocationCountsOnce(t *testing.T) {
 	e2.server = srv
 	oper := e2.login("oper")
 
-	_, ch, done := stream(t, srv.URL+"/api/v2/workspaces/demo/stream", oper)
+	_, ch, done := stream(t, srv.URL+"/api/workspaces/demo/stream", oper)
 	defer done()
 	next(t, ch, "snapshot")
 	var uid string

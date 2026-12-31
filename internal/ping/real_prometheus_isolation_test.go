@@ -126,7 +126,7 @@ func mergeSeries(parts ...[]infra.Series) []infra.Series {
 }
 
 // TestRealPrometheusB3R01 runs the B3-R01 attribution scenarios against a
-// real, isolated Prometheus (MONITOR_V2_PROM_RELEASE): the same address
+// real, isolated Prometheus (SOMNUS_PROM_RELEASE): the same address
 // held by another Workspace before the current owner, an unverified
 // device, addresses held by another Workspace (AP, ISP, extra claim),
 // custom IPv4 A->B->A with another Workspace holding A in between, DNS
@@ -134,9 +134,9 @@ func mergeSeries(parts ...[]infra.Series) []infra.Series {
 // whose address another Workspace took over. Every sample outside the
 // target's trusted windows counts as a violation.
 func TestRealPrometheusB3R01(t *testing.T) {
-	rel := os.Getenv("MONITOR_V2_PROM_RELEASE")
+	rel := os.Getenv("SOMNUS_PROM_RELEASE")
 	if rel == "" {
-		t.Skip("MONITOR_V2_PROM_RELEASE not set")
+		t.Skip("SOMNUS_PROM_RELEASE not set")
 	}
 	n := runB3R01(t, func(all []infra.Series) (infra.Reader, RangeReader) {
 		c := startRealProm(t, rel, all)

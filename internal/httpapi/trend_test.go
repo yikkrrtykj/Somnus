@@ -55,7 +55,7 @@ func (*echoReader) QueryRange(context.Context, string, time.Time, time.Time, tim
 	return nil, nil
 }
 
-// V2.0-D D-R01/D-R04: the seat trend is one projection for the event
+// 2.0-D D-R01/D-R04: the seat trend is one projection for the event
 // view, its fullscreen and the big screen: team/seat keyed points with real
 // timestamps, no address, MAC or target key; bounded parameters; shared.
 func TestTournamentTrendProjection(t *testing.T) {
@@ -86,7 +86,7 @@ func TestTournamentTrendProjection(t *testing.T) {
 	e2 := e.serve(httpapi.Deps{Ping: rt, Custom: custom, History: hist, Players: pl})
 	oper := e2.login("oper")
 	// Players not yet published: explicit unavailable, never an empty success.
-	oper.do("GET", "/api/v2/workspaces/demo/projections/tournament/trend", nil, 503)
+	oper.do("GET", "/api/workspaces/demo/projections/tournament/trend", nil, 503)
 	ctx := context.Background()
 	pl.Refresh(ctx)
 	rt.Refresh(ctx, "demo")
@@ -101,11 +101,11 @@ func TestTournamentTrendProjection(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	oper.do("GET", "/api/v2/workspaces/demo/projections/tournament/trend?range=7d", nil, 400)
-	oper.do("GET", "/api/v2/workspaces/demo/projections/tournament/trend?target=x", nil, 400)
+	oper.do("GET", "/api/workspaces/demo/projections/tournament/trend?range=7d", nil, 400)
+	oper.do("GET", "/api/workspaces/demo/projections/tournament/trend?target=x", nil, 400)
 
 	tv := &client{env: &e2}
-	body := tv.do("GET", "/api/v2/workspaces/demo/projections/tournament/trend", nil, 200)
+	body := tv.do("GET", "/api/workspaces/demo/projections/tournament/trend", nil, 200)
 	raw, _ := json.Marshal(body)
 	if ipv4.Match(raw) || macAddress.Match(raw) || strings.Contains(string(raw), "player-ping") || strings.Contains(string(raw), "key") {
 		t.Fatalf("screen trend leaks identity values: %s", raw)
@@ -144,15 +144,15 @@ func TestTournamentTrendProjection(t *testing.T) {
 	}
 	// Shared: a second screen within the TTL does not query Prometheus.
 	calls := rd.calls.Load()
-	oper.do("GET", "/api/v2/workspaces/demo/projections/tournament/trend", nil, 200)
+	oper.do("GET", "/api/workspaces/demo/projections/tournament/trend", nil, 200)
 	if rd.calls.Load() != calls {
 		t.Fatal("trend was recomputed within its TTL")
 	}
-	e2.login("stranger").do("GET", "/api/v2/workspaces/demo/projections/tournament/trend", nil, 200)
+	e2.login("stranger").do("GET", "/api/workspaces/demo/projections/tournament/trend", nil, 200)
 
 	// The last minute, asked for by 100 screens at once: one read (a read of
 	// two seats is a few queries), and none again before new readings.
-	const minute = "/api/v2/workspaces/demo/projections/tournament/trend?range=1m"
+	const minute = "/api/workspaces/demo/projections/tournament/trend?range=1m"
 	calls = rd.calls.Load()
 	if d := data(tv.do("GET", minute, nil, 200)); d["range"] != "1m" {
 		t.Fatalf("range: %v", d["range"])
@@ -254,7 +254,7 @@ func TestTrendEndsWithTheReading(t *testing.T) {
 		// The next probe is in before the screen asks.
 		ahead.Store(i + 2)
 		rd.newest.Store(i + 2)
-		d := data(tv.do("GET", "/api/v2/workspaces/demo/projections/tournament/trend?range=1m", nil, 200))
+		d := data(tv.do("GET", "/api/workspaces/demo/projections/tournament/trend?range=1m", nil, 200))
 		p := d["projection"].(map[string]any)
 		if p["version"] != d["players_version"] {
 			t.Fatalf("readings of version %v beside curves of %v", p["version"], d["players_version"])

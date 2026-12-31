@@ -15,7 +15,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
 )
 
-// Two WS-C2960X answer with one LLDP chassis ID (sharedChassis) and, in V2 up
+// Two WS-C2960X answer with one LLDP chassis ID (sharedChassis) and, in releases up
 // to 2.2.5, with no serial.
 const sharedChassis = "02:00:00:00:29:60"
 

@@ -19,7 +19,7 @@ for (const lang of ["zh-CN", "en-US"] as const) {
   test(`signed in: every layout fits every window (${lang})`, async ({ browser }) => {
     test.setTimeout(240_000);
     const ctx = await browser.newContext({ locale: lang, viewport: WINDOWS[0]!, deviceScaleFactor: 1 });
-    expect((await ctx.request.post("/api/v2/auth/login", { data: { username: "admin", password: PASSWORD } })).ok()).toBe(true);
+    expect((await ctx.request.post("/api/auth/login", { data: { username: "admin", password: PASSWORD } })).ok()).toBe(true);
     const since = new Date(Date.now() - 34 * 60_000 - 25_000).toISOString();
     const found: string[] = [];
     for (const c of CASES) {
@@ -42,7 +42,7 @@ for (const lang of ["zh-CN", "en-US"] as const) {
   test(`the preview in the configuration shows the whole screen, on every layout and in every window (${lang})`, async ({ browser }) => {
     test.setTimeout(240_000);
     const ctx = await browser.newContext({ locale: lang, viewport: WINDOWS[0]!, deviceScaleFactor: 1 });
-    expect((await ctx.request.post("/api/v2/auth/login", { data: { username: "admin", password: PASSWORD } })).ok()).toBe(true);
+    expect((await ctx.request.post("/api/auth/login", { data: { username: "admin", password: PASSWORD } })).ok()).toBe(true);
     const found: string[] = [];
     for (const c of CASES) {
       const page = await ctx.newPage();

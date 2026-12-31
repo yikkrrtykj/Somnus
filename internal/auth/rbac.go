@@ -31,7 +31,7 @@ const (
 	ActionUserManage         Action = "instance.users.manage"
 	ActionWorkspaceCreate    Action = "instance.workspace.create"
 	// ActionWorkspaceManage changes a Workspace's lifecycle state, name and
-	// metadata (V2.0-C C1); Admin only.
+	// metadata (2.0-C C1); Admin only.
 	ActionWorkspaceManage Action = "instance.workspace.manage"
 	// ActionSNMPReaderManage chooses the program that reads the devices for
 	// the whole instance, and compares the two; Admin only.

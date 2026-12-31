@@ -18,11 +18,11 @@ async function open(page: Page) {
   await page.goto("/#/admin");
   await page.locator('input[name="username"]').fill("admin");
   await page.locator('input[name="password"]').fill(PASSWORD);
-  const prefs = page.waitForResponse((r) => r.url().endsWith("/api/v2/me/preferences") && r.request().method() === "GET");
+  const prefs = page.waitForResponse((r) => r.url().endsWith("/api/me/preferences") && r.request().method() === "GET");
   await page.locator('[data-testid="login-submit"]').click();
   await prefs;
   const csrf = (await page.evaluate(() => sessionStorage.getItem("monitor.csrf"))) ?? "";
-  await page.request.put("/api/v2/me/preferences", { data: { language: "zh-CN", current_workspace: "demo" }, headers: { "X-CSRF-Token": csrf } });
+  await page.request.put("/api/me/preferences", { data: { language: "zh-CN", current_workspace: "demo" }, headers: { "X-CSRF-Token": csrf } });
   await page.reload();
 }
 

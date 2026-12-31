@@ -24,8 +24,8 @@ func TestCiscoStatisticsUnsupportedIsUnknown(t *testing.T) {
 	// Control: a supported command still yields counters.
 	f2 := &fakeCisco{password: "pw", enable: "en", outputs: ciscoOutputs(t)}
 	s2 := &Service{Provider: provider(ciscoCfg(startCisco(t, f2)), &fp), Step: time.Second, Total: 5 * time.Second}
-	if v2, err := s2.Dashboard(context.Background(), "ws", false); err != nil || v2.Dashboard.Statistics == nil {
-		t.Fatalf("control: %+v %v", v2, err)
+	if second, err := s2.Dashboard(context.Background(), "ws", false); err != nil || second.Dashboard.Statistics == nil {
+		t.Fatalf("control: %+v %v", second, err)
 	}
 }
 

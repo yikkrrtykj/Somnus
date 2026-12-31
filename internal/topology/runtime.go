@@ -284,7 +284,7 @@ func (p *Published) Inspect(id string, identityValues bool) (json.RawMessage, bo
 			t.Key = infra.RedactString(t.Key, p.redactKey)
 		}
 		in.History = append(in.History, HistoryLink{Template: "ping_history",
-			Path: "/api/v2/workspaces/" + url.PathEscape(p.Workspace) + "/ping/history?" + url.Values{"target": {t.Key}, "range": {"1h"}}.Encode()})
+			Path: "/api/workspaces/" + url.PathEscape(p.Workspace) + "/ping/history?" + url.Values{"target": {t.Key}, "range": {"1h"}}.Encode()})
 	}
 	seen := map[string]bool{}
 	for _, e := range p.Edges {
@@ -346,7 +346,7 @@ type Runtime struct {
 	RedactKey []byte
 
 	mu sync.Mutex
-	// overlays counts overlay-only republications (V2.0-D F03).
+	// overlays counts overlay-only republications (2.0-D F03).
 	overlays atomic.Int64
 	ws       map[string]*wsState
 	gen      int64
@@ -803,7 +803,7 @@ func (p *Published) overlay(pv *ping.View, now time.Time) {
 }
 
 // OverlayOne republishes the current view of ws with the node health of
-// a newer Ping version (V2.0-D F03): no database read, no change-log
+// a newer Ping version (2.0-D F03): no database read, no change-log
 // record, the structure, Seq and structural validity unchanged. It is
 // dropped when a structural refresh or a configuration change published
 // in the meantime, so an overlay never replaces a newer structure.

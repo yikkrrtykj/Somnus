@@ -66,7 +66,7 @@ func TestFirewallPairStaysOneThroughAFailover(t *testing.T) {
 	ctx := context.Background()
 	prom := &pairCounters{}
 	b := newBlankInstall(t, prom.ServeHTTP)
-	raw, err := os.ReadFile("../../fixtures/v2/config/filled-in.json")
+	raw, err := os.ReadFile("../../fixtures/config/filled-in.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestFirewallUnitsAreDevicesOfTheirOwn(t *testing.T) {
 	ctx := context.Background()
 	prom := &pairCounters{}
 	b := newBlankInstall(t, prom.ServeHTTP)
-	raw, err := os.ReadFile("../../fixtures/v2/config/filled-in.json")
+	raw, err := os.ReadFile("../../fixtures/config/filled-in.json")
 	if err != nil {
 		t.Fatal(err)
 	}

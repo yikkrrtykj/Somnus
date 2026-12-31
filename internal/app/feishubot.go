@@ -367,7 +367,7 @@ func (r *botRunner) poll(ctx context.Context, ws string, s *botState) {
 	}
 }
 
-// answer builds the cards for one command. Commands whose data V2 does not
+// answer builds the cards for one command. Commands whose data Somnus does not
 // collect yet say so instead of guessing.
 func (r *botRunner) answer(ws string, s *botState, q feishubot.Request, now time.Time) []map[string]any {
 	switch q.Kind {

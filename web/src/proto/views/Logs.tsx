@@ -12,7 +12,7 @@ import { fmtStampDateTime, localInput } from "../format";
 import { setParam, useHashRoute } from "../time";
 import { Panel } from "../ui";
 
-// V2.1 device logs (Refs #231): the switch logs received here, newest
+// 2.1 device logs (Refs #231): the switch logs received here, newest
 // first. Searching the text and filtering by device need identity-value
 // rights (Admin / Operator); a Viewer sees the logs with addresses
 // tokenised and no such filters.
@@ -182,7 +182,7 @@ export function LogsPanel({ ws }: { ws?: string }) {
   );
 }
 
-// Intake health: where V2 listens and what it could not take in.
+// Intake health: where Somnus listens and what it could not take in.
 function IntakeLine({ status }: { status: SyslogStatus }) {
   const { t } = useTranslation();
   const r = status.receiver;

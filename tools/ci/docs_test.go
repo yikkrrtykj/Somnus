@@ -21,7 +21,7 @@ func TestCheckDocsFindsWhatIsWrong(t *testing.T) {
 	root := t.TempDir()
 	write := func(name, text string) {
 		t.Helper()
-		path := filepath.Join(root, "docs", "v2", filepath.FromSlash(name))
+		path := filepath.Join(root, "docs", filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -53,7 +53,7 @@ func TestCheckDocsFindsWhatIsWrong(t *testing.T) {
 		{"MASTER-ROADMAP.md", "no table", "the requirement table must list 01-31 in order"},
 		{"MASTER-ROADMAP.md", "ECharts / uPlot\n" + table(31), "retired wording reappeared"},
 	} {
-		before, err := os.ReadFile(filepath.Join(root, "docs", "v2", c.name))
+		before, err := os.ReadFile(filepath.Join(root, "docs", c.name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -63,7 +63,7 @@ func TestCheckDocsFindsWhatIsWrong(t *testing.T) {
 		}
 		write(c.name, string(before))
 	}
-	if err := os.Remove(filepath.Join(root, "docs", "v2", "DATA-MODEL.md")); err != nil {
+	if err := os.Remove(filepath.Join(root, "docs", "DATA-MODEL.md")); err != nil {
 		t.Fatal(err)
 	}
 	if got := checkDocs(root); len(got) != 1 || got[0] != "missing DATA-MODEL.md" {

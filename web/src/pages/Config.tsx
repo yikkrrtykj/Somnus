@@ -71,7 +71,7 @@ interface Fault {
 export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: string; onDirty?: (dirty: boolean) => void; onOpenWorkspace: (ws: string, draft?: string) => void; reviews?: ReactNode }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
-  const base = `/api/v2/workspaces/${encodeURIComponent(ws)}/config`;
+  const base = `/api/workspaces/${encodeURIComponent(ws)}/config`;
   const pendingKey = `monitor.apply.${ws}`;
   const trackedKey = `monitor.op.${ws}`;
   const admin = roleFor(useSession().data, ws) === "admin";
@@ -80,8 +80,8 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
 
   const active = useQuery({ queryKey: ["config", ws], queryFn: ({ signal }) => api<Active>("GET", base, undefined, signal), refetchInterval: 30_000 });
   const drafts = useQuery({ queryKey: ["drafts", ws], queryFn: ({ signal }) => api<Draft[]>("GET", `${base}/drafts`, undefined, signal) });
-  const discovery = useQuery({ queryKey: ["collection-discovery", ws], queryFn: ({ signal }) => api<Discovery>("GET", `/api/v2/workspaces/${encodeURIComponent(ws)}/collection/discovery`, undefined, signal), refetchInterval: 10_000, retry: false });
-  const workspaces = useQuery({ queryKey: ["workspaces"], queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/v2/workspaces", undefined, signal) });
+  const discovery = useQuery({ queryKey: ["collection-discovery", ws], queryFn: ({ signal }) => api<Discovery>("GET", `/api/workspaces/${encodeURIComponent(ws)}/collection/discovery`, undefined, signal), refetchInterval: 10_000, retry: false });
+  const workspaces = useQuery({ queryKey: ["workspaces"], queryFn: ({ signal }) => api<Workspace[]>("GET", "/api/workspaces", undefined, signal) });
   const live = useLive(ws);
 
   const [edit, setEdit] = useState<Edit | null>(null);
@@ -270,8 +270,8 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
   // The event has one name: a new one is given to the Workspace too.
   const rename = async (name: string) => {
     if (!admin || !name || name === eventName(applied)) return;
-    const d = await api<{ workspace?: { name: string; lifecycle_generation: number } }>("GET", `/api/v2/workspaces/${encodeURIComponent(ws)}`);
-    if (d.workspace && d.workspace.name !== name) await api("PATCH", `/api/v2/workspaces/${encodeURIComponent(ws)}`, { expected_generation: d.workspace.lifecycle_generation, name });
+    const d = await api<{ workspace?: { name: string; lifecycle_generation: number } }>("GET", `/api/workspaces/${encodeURIComponent(ws)}`);
+    if (d.workspace && d.workspace.name !== name) await api("PATCH", `/api/workspaces/${encodeURIComponent(ws)}`, { expected_generation: d.workspace.lifecycle_generation, name });
     void qc.invalidateQueries({ queryKey: ["workspaces"] });
   };
 

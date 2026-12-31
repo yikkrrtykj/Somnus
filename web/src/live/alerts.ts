@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useSignedIn } from "@/lib/session";
 
-// V2.0-E E3: alert events and Feishu notification deliveries. Reading is a
+// 2.0-E E3: alert events and Feishu notification deliveries. Reading is a
 // metrics read; a test notification is a configuration write (Admin /
 // Operator) and is only recorded on a server that may not send.
 
@@ -84,7 +84,7 @@ export function useAlerts(ws: string | undefined, limit = 50) {
     queryFn: ({ signal }) =>
       api<AlertsResponse>(
         "GET",
-        `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/alerts?limit=${limit}`,
+        `/api/workspaces/${encodeURIComponent(ws ?? "")}/alerts?limit=${limit}`,
         undefined,
         signal,
       ),
@@ -101,7 +101,7 @@ export function useDeliveries(ws: string | undefined) {
     queryFn: ({ signal }) =>
       api<{ deliveries: NotificationDelivery[] }>(
         "GET",
-        `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/notifications/deliveries?limit=20`,
+        `/api/workspaces/${encodeURIComponent(ws ?? "")}/notifications/deliveries?limit=20`,
         undefined,
         signal,
       ),
@@ -114,7 +114,7 @@ export function useNotifyTest(ws: string | undefined) {
     mutationFn: () =>
       api<NotificationDelivery>(
         "POST",
-        `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/notifications/test`,
+        `/api/workspaces/${encodeURIComponent(ws ?? "")}/notifications/test`,
       ),
     onSuccess: () =>
       void qc.invalidateQueries({ queryKey: ["deliveries", ws] }),
@@ -128,7 +128,7 @@ export function useNotifyResume(ws: string | undefined) {
     mutationFn: () =>
       api<{ sending: string }>(
         "POST",
-        `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/notifications/resume`,
+        `/api/workspaces/${encodeURIComponent(ws ?? "")}/notifications/resume`,
       ),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["alerts", ws] }),
   });
@@ -152,7 +152,7 @@ export interface AlertHistory {
 }
 
 const iso = (s: number) => new Date(s * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
-const base = (ws?: string) => `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}`;
+const base = (ws?: string) => `/api/workspaces/${encodeURIComponent(ws ?? "")}`;
 
 // Everything in [from, to] (Unix seconds): the alerts that were open then,
 // and the other records.

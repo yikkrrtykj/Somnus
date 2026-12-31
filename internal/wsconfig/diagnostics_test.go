@@ -9,7 +9,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
 )
 
-// V2.0-D F01: the diagnostics section (DHCP source, iPerf servers) is part
+// 2.0-D F01: the diagnostics section (DHCP source, iPerf servers) is part
 // of the aggregate: secrets sealed, pre-flight validated, nothing reloaded.
 func TestDiagnosticsSectionSecretsAndPreflight(t *testing.T) {
 	f := newFx(t)

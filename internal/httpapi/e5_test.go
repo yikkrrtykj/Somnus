@@ -15,8 +15,8 @@ func TestE5ExternalLinks(t *testing.T) {
 	e := setup(t)
 	op, viewer := e.login("oper"), e.login("viewer")
 	csrf := []string{"X-CSRF-Token", op.csrf}
-	base := "/api/v2/workspaces/demo/config"
-	links := data(viewer.do("GET", "/api/v2/workspaces/demo/external-links", nil, 200))
+	base := "/api/workspaces/demo/config"
+	links := data(viewer.do("GET", "/api/workspaces/demo/external-links", nil, 200))
 	if _, ok := links["grafana"]; ok || links["unifi"] != nil {
 		t.Fatalf("links before configuration: %v", links)
 	}
@@ -41,7 +41,7 @@ func TestE5ExternalLinks(t *testing.T) {
 	op.do("POST", base+"/apply", map[string]any{"draft_id": id, "preflight_id": pf["id"], "expected_revision": rev0, "request_key": "e5-links-apply-1"}, 202, csrf...)
 	e.exec.RunDue(context.Background())
 	e.exec.RunDue(context.Background())
-	links = data(viewer.do("GET", "/api/v2/workspaces/demo/external-links", nil, 200))
+	links = data(viewer.do("GET", "/api/workspaces/demo/external-links", nil, 200))
 	lraw, _ := json.Marshal(links)
 	if _, ok := links["grafana"]; ok || links["unifi"] != "https://unifi.example:8443" || strings.Contains(string(lraw), "SECRET") || strings.Contains(string(lraw), "ro@") {
 		t.Fatalf("links: %s", lraw)

@@ -1,6 +1,6 @@
 // Package counter turns two raw counter samples into an explicitly
 // classified increment (B1-5). Prometheus rate() silently treats every
-// decrease as a reset; V2 business projections need to know whether an
+// decrease as a reset; the business projections need to know whether an
 // increment is real (normal, 32-bit wrap) or must not be computed (reset,
 // reboot, gap, undetermined), and must keep the raw value and its own
 // sample time apart from any evaluation instant.

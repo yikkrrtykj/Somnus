@@ -15,8 +15,8 @@ type PlayersView interface {
 
 func playerRoutes(s *Server) []Route {
 	return []Route{
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/projections/tournament/trend", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Open: true, Handler: s.tournamentTrend},
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/projections/event/trend", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Open: true, Handler: s.eventTrend},
+		{Method: "GET", Path: "/api/workspaces/{ws}/projections/tournament/trend", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Open: true, Handler: s.tournamentTrend},
+		{Method: "GET", Path: "/api/workspaces/{ws}/projections/event/trend", Scope: ScopeWorkspace, Action: auth.ActionProjectionRead, Open: true, Handler: s.eventTrend},
 	}
 }
 

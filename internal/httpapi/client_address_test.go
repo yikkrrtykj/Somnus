@@ -28,7 +28,7 @@ func TestClientAddressTrustsProxyHeaderOnlyFromLoopback(t *testing.T) {
 	}
 	for i, c := range cases {
 		s := &Server{deps: Deps{TrustedProxyHeader: c.header}}
-		r := httptest.NewRequest("POST", "/api/v2/session", nil)
+		r := httptest.NewRequest("POST", "/api/session", nil)
 		r.RemoteAddr = c.remote
 		for k, vs := range c.set {
 			for _, v := range vs {
