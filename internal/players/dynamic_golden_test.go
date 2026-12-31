@@ -17,7 +17,7 @@ import (
 )
 
 // Dynamic wired / wireless discovery matches the golden (made at tag
-// second.2.5) when every input is current evidence: confirmed fresh ARP,
+// v2.2.5) when every input is current evidence: confirmed fresh ARP,
 // confirmed edge FDB on the alias seat port, and link-down seat ports
 // skipped.
 func TestDynamicDiscoveryMatchesGolden(t *testing.T) {

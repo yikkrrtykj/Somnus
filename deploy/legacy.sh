@@ -263,10 +263,14 @@ move_units() {
       if [ -d "${dir}/${f}.d" ]; then
         mkdir -p -- "${dir}/${to}${s}.service.d" || return 1
         cp -a -- "${dir}/${f}.d/." "${dir}/${to}${s}.service.d/" || return 1
-        rm -rf -- "${dir:?}/${f}.d"
+        kill_point settings_copied
         for f in "${dir}/${to}${s}.service.d"/*; do
           rename_text "$f" "$from" "$to" || return 1
         done
+        kill_point settings_renamed
+        # Last: while it is there, one that was cut off does all of it again.
+        rm -rf -- "${dir:?}/${from}${s}.service.d"
+        kill_point settings_moved
         record "settings in ${from}${s}.service.d moved to ${to}${s}.service.d"
       fi
     fi

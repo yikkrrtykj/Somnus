@@ -53,7 +53,7 @@ test("what a browser remembers from 2.3.1 goes along", async ({ browser }) => {
   });
   await page.reload();
   await expect(page.getByTestId("login-submit")).toHaveText("Sign in");
-  expect(await page.evaluate(() => Object.fromEntries(Object.entries(localStorage)))).toEqual({ "somnus.language": "en-US", "somnus.inspector.portwidth": "200" });
+  expect(await page.evaluate(() => Object.fromEntries(Object.entries(localStorage)))).toEqual({ "somnus.workspace": "demo", "somnus.language": "en-US", "somnus.inspector.portwidth": "200" });
   await ctx.close();
 });
 

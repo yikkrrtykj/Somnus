@@ -122,6 +122,26 @@ func joinSamples(raw []RawSeries, group []int) (RawSeries, bool) {
 	return s, true
 }
 
+// gappy says whether an instant from first on is missing before the last one
+// raw has: there the metric may have been recorded under its older name.
+func gappy(raw []RawSeries, first time.Time, step time.Duration) bool {
+	var at []float64
+	for _, s := range raw {
+		for _, x := range s.Samples {
+			at = append(at, x.T)
+		}
+	}
+	slices.Sort(at)
+	next := float64(first.UnixMilli()) / 1000
+	for _, t := range at {
+		if t > next+step.Seconds()/2 {
+			return true
+		}
+		next = t + step.Seconds()
+	}
+	return len(at) == 0
+}
+
 // continued puts the points that a metric has under its older name before
 // those under the name of today; where both have one, that of today counts.
 func continued(was, now []RawSeries) []RawSeries {

@@ -15,7 +15,7 @@ type goldenEntry struct {
 	Network string `json:"network"`
 }
 
-// Static parsing and dedupe match the golden (made at tag second.2.5).
+// Static parsing and dedupe match the golden (made at tag v2.2.5).
 func TestStaticMatchesGolden(t *testing.T) {
 	raw, err := os.ReadFile("../../fixtures/b3-players/static-golden.json")
 	if err != nil {

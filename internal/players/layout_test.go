@@ -8,7 +8,7 @@ import (
 )
 
 // The layouts and team-order rules match the golden (made at tag
-// second.2.5), except the Owner's later changes (layout.go): tournament-6
+// v2.2.5), except the Owner's later changes (layout.go): tournament-6
 // has 3 players per team and every layout's team order can be set. The
 // golden stays as it is; the deltas are applied here explicitly and
 // tested in TestTeamOrderOnEveryLayout.

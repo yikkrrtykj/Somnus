@@ -194,27 +194,32 @@ test("a part that is gone does not come back with an older answer", async ({ pag
 });
 
 // A page whose stream went silent reads the snapshot. The computer sleeps
-// while it waits, after the right to read ended.
-test("an answer from before a sleep is not shown after the stream was revoked", async ({ page }) => {
-  await page.addInitScript(() => {
-    const now = Date.now.bind(Date);
-    const w = window as unknown as { slept: number };
-    w.slept = 0;
-    Date.now = () => now() + w.slept;
+// while it waits, after the right to read ended. It may have slept through the
+// end of the time a read has as well, so that a second one is under way.
+for (const under of [1, 2])
+  test(`an answer from before a sleep is not shown after the stream was revoked (${under} under way)`, async ({ page }) => {
+    await page.addInitScript((frozen) => {
+      const now = Date.now.bind(Date);
+      const w = window as unknown as { slept: number };
+      w.slept = 0;
+      Date.now = () => now() + w.slept;
+      if (!frozen) return;
+      const real = window.setTimeout.bind(window);
+      window.setTimeout = ((f: () => void, ms?: number) => real(f, ms === 3_500 ? 600_000 : ms)) as typeof window.setTimeout;
+    }, under > 1);
+    const sleep = () => page.evaluate(() => void ((window as unknown as { slept: number }).slept += 60_000));
+    const reads = await ownStream(page);
+    await page.goto("/event");
+    await expect(page.getByText("server-1")).toBeVisible();
+    const read = await holdReads(page);
+    await sleep();
+    await expect.poll(() => read.waiting, { timeout: 12_000, intervals: [50] }).toBe(under);
+    await say(page, "revoked", {});
+    await sleep();
+    read.answer();
+    await expect.poll(() => reads.length).toBe(1 + under);
+    await page.waitForTimeout(1_000);
+    await expect(page.getByText(/server-\d/)).toHaveCount(0);
+    // Nor is a stream opened again.
+    expect(await page.evaluate(() => (window as unknown as { stream: { readyState: number } }).stream.readyState)).toBe(2);
   });
-  const sleep = () => page.evaluate(() => void ((window as unknown as { slept: number }).slept += 60_000));
-  const reads = await ownStream(page);
-  await page.goto("/event");
-  await expect(page.getByText("server-1")).toBeVisible();
-  const read = await holdReads(page);
-  await sleep();
-  await expect.poll(() => read.waiting, { timeout: 8_000, intervals: [50] }).toBe(1);
-  await say(page, "revoked", {});
-  await sleep();
-  read.answer();
-  await expect.poll(() => reads.length).toBe(2);
-  await page.waitForTimeout(1_000);
-  await expect(page.getByText(/server-\d/)).toHaveCount(0);
-  // Nor is a stream opened again.
-  expect(await page.evaluate(() => (window as unknown as { stream: { readyState: number } }).stream.readyState)).toBe(2);
-});

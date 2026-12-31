@@ -976,7 +976,7 @@ func TestSourceWindowAttribution(t *testing.T) {
 			t.Fatalf("%s from +%dm: %+v %v", c.tpl, c.start, r, err)
 		}
 	}
-	if e.fake.queryCount()-before != 1+2+4 { // only the three allowed queries, the recorded one under both names
+	if e.fake.queryCount()-before != 1+2+2 { // only the three allowed queries
 		t.Fatalf("refused queries reached Prometheus: %d range requests", e.fake.queryCount()-before)
 	}
 	// Freshness probe with a longer lookback reaches B although the points
@@ -1293,7 +1293,9 @@ func TestRecordedHistoryOfAnOlderRelease(t *testing.T) {
 		e.fake.add(port(now), upgrade, e.now, time.Minute, func(time.Time) string { return "2" })
 	}
 	v := e.user(t, "viewer-a", auth.RoleViewer, "ws-new")
-	for _, c := range []struct{ from, to, was, now int }{{30, 90, 30, 31}, {40, 50, 11, 0}, {60, 64, 0, 5}, {70, 90, 0, 21}} {
+	// The older name is asked for only where points are missing.
+	for _, c := range []struct{ from, to, was, now, queries int }{{30, 90, 30, 31, 4}, {40, 50, 11, 0, 4}, {60, 64, 0, 5, 2}, {70, 90, 0, 21, 2}} {
+		before := e.fake.queryCount()
 		r, err := e.svc.Query(ctx, v, "ws-new", Request{Template: "interface_traffic_recorded", DeviceID: "a", PortID: "pa",
 			Start: T0.Add(time.Duration(c.from) * time.Minute), End: T0.Add(time.Duration(c.to) * time.Minute), Step: time.Minute})
 		if err != nil || len(r.Errors) != 0 {
@@ -1306,6 +1308,39 @@ func TestRecordedHistoryOfAnOlderRelease(t *testing.T) {
 			}
 			if got[1] != c.was || got[2] != c.now {
 				t.Errorf("%v %s: %v", c, s.Name, got)
+			}
+		}
+		if n := e.fake.queryCount() - before; n != c.queries {
+			t.Errorf("%v: %d queries", c, n)
+		}
+	}
+
+	// The older name cannot be read: what is there under that of today stays,
+	// and the answer says that it is not all.
+	e.fake.mu.Lock()
+	e.fake.respond = func(w http.ResponseWriter, query string) bool {
+		old := false
+		for _, was := range legacy.Recorded {
+			old = old || strings.Contains(query, was)
+		}
+		if old {
+			http.Error(w, "too much", http.StatusServiceUnavailable)
+		}
+		return old
+	}
+	e.fake.mu.Unlock()
+	for _, c := range []struct {
+		from, to, points int
+		status           string
+	}{{31, 91, 32, "partial"}, {41, 51, 0, "error"}, {71, 91, 21, "ok"}} {
+		r, err := e.svc.Query(ctx, v, "ws-new", Request{Template: "interface_traffic_recorded", DeviceID: "a", PortID: "pa",
+			Start: T0.Add(time.Duration(c.from) * time.Minute), End: T0.Add(time.Duration(c.to) * time.Minute), Step: time.Minute})
+		if err != nil || r.Status != c.status || (len(r.Errors) == 0) != (c.status == "ok") {
+			t.Fatalf("%v: %v %+v", c, err, r)
+		}
+		for _, s := range r.Series {
+			if len(s.Points) != c.points || (s.Quality == "error") != (c.points == 0) {
+				t.Errorf("%v %s: %d points, %s", c, s.Name, len(s.Points), s.Quality)
 			}
 		}
 	}

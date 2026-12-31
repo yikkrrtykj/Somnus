@@ -247,12 +247,14 @@ const WATCH_MS = 4_000;
 
 async function watch(s: Store) {
   if (Date.now() - s.heard < SILENT_MS || s.phase === "denied" || s.es?.readyState === EventSource.CLOSED) return;
+  // A computer that slept may still wait for the one before.
+  s.watching?.abort();
   const ac = new AbortController();
   s.watching = ac;
   const timeout = setTimeout(() => ac.abort(), WATCH_MS - 500);
   try {
     const snap = await readLive(s, ac.signal);
-    if (s.closed || ac.signal.aborted || Date.now() - s.heard < SILENT_MS) return;
+    if (s.closed || ac.signal.aborted || (s.phase as Phase) === "denied" || Date.now() - s.heard < SILENT_MS) return;
     setSnapshot(s, snap);
     s.es?.close();
     connect(s);

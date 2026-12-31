@@ -262,7 +262,7 @@ func TestAnInterruptedRenameIsRecovered(t *testing.T) {
 		sameTree(s.t, what, was, tree(s.t, s.root))
 		s.old("workspace-create", "-workspace", "later", "-name", "Later")
 	}
-	for _, at := range []string{"stopped", "history_carried", "moving:somnus", "moved_prefix", "moved_etc", "moved_db", "moved", "switched", "migrated", "config_applied"} {
+	for _, at := range []string{"stopped", "history_carried", "moving:somnus", "settings_copied", "settings_renamed", "settings_moved", "moved_prefix", "moved_etc", "moved_db", "moved", "switched", "migrated", "config_applied"} {
 		t.Run("upgrade "+at, func(t *testing.T) {
 			t.Parallel()
 			s := venue(t, old)
@@ -278,7 +278,7 @@ func TestAnInterruptedRenameIsRecovered(t *testing.T) {
 			s.ok(now, "upgrade.sh")
 		})
 	}
-	for _, at := range []string{"stopped", "db_restored", "moving:monitor-v2", "moved_prefix", "moved_etc", "moved_db", "moved", "config_restored", "switched"} {
+	for _, at := range []string{"stopped", "db_restored", "moving:monitor-v2", "settings_copied", "settings_renamed", "settings_moved", "moved_prefix", "moved_etc", "moved_db", "moved", "config_restored", "switched"} {
 		t.Run("rollback "+at, func(t *testing.T) {
 			t.Parallel()
 			s := venue(t, old)
@@ -459,7 +459,7 @@ func TestInstallTakesTheDataOf231(t *testing.T) {
 	}
 	now := makePackage(t, "2.9.2")
 	old := oldRelease(t, "2.3.1", "")
-	for _, at := range []string{"", "moved_etc", "moved_db"} {
+	for _, at := range []string{"", "settings_copied", "settings_renamed", "settings_moved", "moved_etc", "moved_db"} {
 		t.Run(fmt.Sprintf("cut off %q", at), func(t *testing.T) {
 			s := venue(t, old)
 			s.ok(old, "uninstall.sh")
@@ -470,6 +470,9 @@ func TestInstallTakesTheDataOf231(t *testing.T) {
 			s.absent("opt/monitor-v2", "etc/monitor-v2", "var/lib/monitor-v2", "etc/systemd/system/monitor-v2*")
 			if _, err := s.try("workspace-create", "-workspace", "before", "-name", "x"); err == nil {
 				t.Error("the data of before is not there")
+			}
+			if text := read(t, filepath.Join(s.root, "etc/systemd/system/somnus.service.d/local.conf")); !strings.Contains(text, "=/opt/somnus/current/bin/somnus serve") {
+				t.Errorf("settings of the operator:\n%s", text)
 			}
 			if got := read(t, filepath.Join(s.root, "var/lib/somnus/prometheus-v3/wal/00000001")); got != "last hours" {
 				t.Errorf("history %q", got)

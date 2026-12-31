@@ -133,7 +133,7 @@ func keywordsOf(raw string) []string {
 }
 
 // TestDiscoverWANMatchesGolden: the walks and the expected output of
-// every case are a golden made at tag second.2.5.
+// every case are a golden made at tag v2.2.5.
 func TestDiscoverWANMatchesGolden(t *testing.T) {
 	g := loadISPGolden(t)
 	if len(g.Cases) < 18 {

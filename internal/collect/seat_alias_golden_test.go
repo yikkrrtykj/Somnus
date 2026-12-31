@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// ifAlias seat parsing matches the golden (made at tag second.2.5) and
+// ifAlias seat parsing matches the golden (made at tag v2.2.5) and
 // additionally rejects team outside 1..999 and seat outside 1..99.
 func TestSeatAliasMatchesGolden(t *testing.T) {
 	raw, err := os.ReadFile("../../fixtures/b3-players/dynamic-golden.json")

@@ -17,7 +17,7 @@ import (
 // Wireless (B2-7). Two independent facts:
 //   - controller: the unpoller exporter scrape (up{job="unifi"}) and the
 //     AP identities it reports (unpoller_device_info{type="uap"} with
-//     mac, ip, name, site_name, the labels of unpoller second.15.3). No real
+//     mac, ip, name, site_name, the labels of unpoller v2.15.3). No real
 //     label capture exists in this repository: the contract is
 //     fixture-only and UNVERIFIED. unpoller's UAP uptime is not a
 //     heartbeat, so an AP's controller-side state stays Unverified.
