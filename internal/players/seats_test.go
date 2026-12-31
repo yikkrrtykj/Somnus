@@ -52,8 +52,8 @@ func TestBuildSeatStatuses(t *testing.T) {
 		// Confirmed on the seat port, plus a trunk and a LAG hit elsewhere:
 		// non-edge hits never move the seat.
 		"02:00:00:00:00:01": {loc("10.0.0.1", 49, inventory.FDBSuspected, inventory.PortRoleUplink), loc("10.0.0.5", 1, inventory.FDBConfirmed, inventory.PortRoleEdge), loc("10.0.0.2", 50, inventory.FDBSuspected, inventory.PortRoleLAG)},
-		// First hit is a trunk on another switch: V1 would take it; V2 sees
-		// only weak evidence on the seat port.
+		// First hit is a trunk on another switch: only weak evidence on the
+		// seat port.
 		"02:00:00:00:00:02": {loc("10.0.0.1", 49, inventory.FDBSuspected, inventory.PortRoleShared), loc("10.0.0.5", 2, inventory.FDBSuspected, inventory.PortRoleEdge)},
 		// Confirmed on another edge port: conflict.
 		"02:00:00:00:00:03": {loc("10.0.0.5", 3, inventory.FDBConfirmed, inventory.PortRoleEdge), loc("10.0.0.9", 7, inventory.FDBConfirmed, inventory.PortRoleEdge)},
@@ -116,12 +116,12 @@ func TestBuildSeatStatuses(t *testing.T) {
 	if v.Rows[0][0] != 9 || len(v.Teams) != 16 || len(v.Teams[0].Seats) != 4 {
 		t.Fatalf("layout: %v", v.Rows)
 	}
-	// Ping targets: V1 dedupe (the duplicate IP is not probed twice).
+	// Ping targets: deduped (the duplicate IP is not probed twice).
 	ts := Targets(cfg)
 	if len(ts) != 14 || ts[0].Key != "player-ping|10.10.1.11" || ts[0].Team != 1 {
 		t.Fatalf("targets: %d %+v", len(ts), ts[0])
 	}
-	// The seat picks the best entry like V1 (online first, lower latency).
+	// The seat picks the best entry (online first, lower latency).
 	cfg2, _ := Parse(json.RawMessage(`{"layout":"match-5v5","static":["1-1=10.10.1.11:wired","1-1=10.10.9.11:wireless"]}`))
 	v2 := Build(context.Background(), "w1", cfg2, []ping.Result{res("10.10.1.11", "down", 0, 1), res("10.10.9.11", "up", 9, 0)}, nil, time.Now())
 	if s := v2.Teams[0].Seats[0]; s.Status != StatusOnline || len(s.Entries) != 2 {

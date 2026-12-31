@@ -12,9 +12,9 @@ const (
 	UplinkUnknown  = "unknown"
 )
 
-// UplinkRow is one switch whose upstream path runs over an aggregate (V1
-// audit_uplink_redundancy). A switch with a single physical uplink and no
-// aggregate is not listed: that is a valid design, not a failure.
+// UplinkRow is one switch whose upstream path runs over an aggregate. A
+// switch with a single physical uplink and no aggregate is not listed:
+// that is a valid design, not a failure.
 type UplinkRow struct {
 	Device  string
 	Name    string

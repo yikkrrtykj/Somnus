@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Run TestRealProbe against the real somnus-probe and Prometheus on
-# loopback only. The ICMP jobs are the ones V1 wrote
-# (fixtures/v2/b1-blackbox/prometheus.yml), so job names and relabelling are
-# V1's own; only the exporter's address is pointed at loopback, and one extra
+# loopback only. The ICMP jobs, their names and their relabelling are those
+# of fixtures/v2/b1-blackbox/prometheus.yml; only the exporter's address is pointed at loopback, and one extra
 # web check is appended. Then the dense pings: the client in Go against it.
 #
 # usage: probe_isolated.sh <prometheus dir> <somnus-probe> <prom.test> <fastping.test>

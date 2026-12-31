@@ -5,7 +5,8 @@ import (
 	"testing"
 )
 
-// V1 accepted team or seat 0, so V2 keeps the entry but warns about it.
+// Older configurations hold team or seat 0: the entry is kept, with a
+// warning.
 func TestStaticZeroTeamOrSeatWarns(t *testing.T) {
 	got, warn := ParseStatic([]string{"team0-3=10.0.0.5", "team2-0=10.0.0.6", "team2-3=10.0.0.7"}, nil, nil, NetworkWired)
 	if len(got) != 3 {

@@ -15,9 +15,8 @@ type goldenEntry struct {
 	Network string `json:"network"`
 }
 
-// Static parsing and dedupe match V1 generate-player-targets.py executed by
-// python (golden made at tag v2.2.5).
-func TestStaticMatchesV1Golden(t *testing.T) {
+// Static parsing and dedupe match the golden (made at tag v2.2.5).
+func TestStaticMatchesGolden(t *testing.T) {
 	raw, err := os.ReadFile("../../fixtures/v2/b3-players/static-golden.json")
 	if err != nil {
 		t.Fatal(err)
@@ -54,11 +53,11 @@ func TestStaticMatchesV1Golden(t *testing.T) {
 	for _, c := range g.Cases {
 		parsed, _ := ParseStatic(strings.Split(c.Raw, ","), wired, wireless, c.DefaultNetwork)
 		if !same(parsed, c.Parsed) {
-			t.Errorf("%s: parsed %+v, V1 %+v", c.Name, parsed, c.Parsed)
+			t.Errorf("%s: parsed %+v, want %+v", c.Name, parsed, c.Parsed)
 		}
 		kept, dropped := Dedupe(parsed)
 		if !same(kept, c.Deduped) || len(kept)+len(dropped) != len(parsed) {
-			t.Errorf("%s: deduped %+v, V1 %+v", c.Name, kept, c.Deduped)
+			t.Errorf("%s: deduped %+v, want %+v", c.Name, kept, c.Deduped)
 		}
 	}
 }

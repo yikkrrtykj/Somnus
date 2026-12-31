@@ -29,8 +29,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
 )
 
-// Bounds of the configuration (V1 traffic_bc MAX_ITEMS = 8 for tunnels;
-// network_ha UNIT_LIMIT = 16). Events have up to 20 business VLANs; more of
+// Bounds of the configuration. Events have up to 20 business VLANs; more of
 // them read nothing more from the switch, whose whole port table is read.
 const (
 	MaxISPLines   = 16
@@ -61,9 +60,9 @@ type WorkspaceFile struct {
 	Wireless      *WirelessFile  `json:"wireless,omitempty"`
 	// ICMP configures the ICMP quality thresholds and job intervals.
 	ICMP *ICMPFile `json:"icmp,omitempty"`
-	// FirewallScrapeInterval is the firewall-snmp scrape interval (V1
-	// global scrape_interval, default 10s); SwitchIfmibInterval the
-	// infra-switch-ifmib interval (V1 default 30s).
+	// FirewallScrapeInterval is the firewall-snmp scrape interval
+	// (default 10s); SwitchIfmibInterval the infra-switch-ifmib
+	// interval (default 30s).
 	FirewallScrapeInterval config.Duration `json:"firewall_scrape_interval,omitempty"`
 	SwitchIfmibInterval    config.Duration `json:"switch_ifmib_interval,omitempty"`
 }
@@ -74,10 +73,10 @@ type ISPFile struct {
 	// targets with the wan capability; for an HA pair the VIP only).
 	AutoDiscovery    bool     `json:"auto_discovery"`
 	DiscoveryTargets []string `json:"discovery_targets"`
-	// WANKeywords is the operator-configured WAN interface filter (V1
-	// WAN_IF_FILTER, default telecom,telcom,unicom,isp,wan). It is an
-	// explicit operator statement, matched exactly as V1 does; it never
-	// creates a line without route or address evidence.
+	// WANKeywords is the operator-configured WAN interface filter
+	// (default telecom,telcom,unicom,isp,wan). It is an explicit
+	// operator statement, matched exactly; it never creates a line
+	// without route or address evidence.
 	WANKeywords []string       `json:"wan_keywords"`
 	Lines       []ISPLineFile  `json:"lines"`
 	Capacity    []CapacityFile `json:"capacity"`
@@ -92,7 +91,7 @@ type ISPFile struct {
 
 // ISPLineFile is one manual ISP line. With MetricTarget and MetricIfIndex
 // it is a fixed WAN (frozen identity); with WANIP only it is metadata bound
-// to a discovered line by stable evidence (V1 ISP_NAMES / ISP_IPS).
+// to a discovered line by stable evidence.
 type ISPLineFile struct {
 	Name          string `json:"name"`
 	MetricTarget  string `json:"metric_target,omitempty"`
@@ -108,8 +107,8 @@ type ISPLineFile struct {
 }
 
 // CapacityFile is the contracted capacity of one ISP line, by exact name
-// (case-insensitive, V1 ISP_MAX_BANDWIDTH_MBPS) or line ID. Down and Up are
-// separate: no symmetric capacity is assumed.
+// (case-insensitive) or line ID. Down and Up are separate: no symmetric
+// capacity is assumed.
 type CapacityFile struct {
 	ISP      string   `json:"isp"`
 	DownMbps *float64 `json:"down_mbps"`
@@ -133,7 +132,7 @@ type UnitFile struct {
 	Address string `json:"address"`
 }
 
-// TunnelFile is one Remote OB tunnel interface (V1 traffic.tunnels).
+// TunnelFile is one Remote OB tunnel interface.
 type TunnelFile struct {
 	Name      string `json:"name"`
 	Service   string `json:"service,omitempty"`
@@ -146,7 +145,7 @@ type TunnelFile struct {
 	RemoteTarget string `json:"remote_target,omitempty"`
 }
 
-// VLANFile is one business VLAN SVI (V1 traffic.business_vlans).
+// VLANFile is one business VLAN SVI.
 type VLANFile struct {
 	Name string `json:"name"`
 	// Purpose: player, production, media, server, ob, staff, lops (the
@@ -156,7 +155,7 @@ type VLANFile struct {
 	VLAN    int    `json:"vlan"`
 }
 
-// GatewayFile is one ICMP target. Kind selects the V1 Blackbox job.
+// GatewayFile is one ICMP target. Kind selects the probe job.
 type GatewayFile struct {
 	Name    string `json:"name"`
 	Kind    string `json:"kind"`
@@ -172,19 +171,18 @@ const VendorAuto = "auto"
 
 // ResourceFile is one device whose resources are collected
 // (infra-switch-resources and infra-switch-snmp; the values are those of
-// the Cisco MIBs, as in V1). Every switch of the collection section, and
-// every one found by address range, is added by itself.
+// the Cisco MIBs). Every switch of the collection section, and every one
+// found by address range, is added by itself.
 type ResourceFile struct {
 	Name    string `json:"name"`
 	Address string `json:"address"`
 	Vendor  string `json:"vendor"`
 }
 
-// ICMPFile configures ICMP quality (B2-R04). The thresholds mirror the
-// V1 settings BIGSCREEN_PING_QUALITY_LOSS_PCT / _RTT_MS (V1 .env.example
-// ships 5 and 50); they are never assumed: without them quality is
-// Unknown. Intervals override the V1 job intervals (ISP 1 s, AP 5 s,
-// other 2 s) when the deployment changed them.
+// ICMPFile configures ICMP quality (B2-R04). The thresholds are never
+// assumed: without them quality is Unknown. Intervals override the job
+// intervals (ISP 1 s, AP 5 s, other 2 s) when the deployment changed
+// them.
 type ICMPFile struct {
 	LossPct   *float64                   `json:"loss_pct,omitempty"`
 	RTTMs     *float64                   `json:"rtt_ms,omitempty"`
@@ -229,7 +227,7 @@ type ICMPConfig struct {
 	Intervals map[string]time.Duration
 }
 
-// Gateway kinds and their V1 ICMP jobs (prometheus-gen-config.sh).
+// Gateway kinds and their ICMP jobs.
 var gatewayJobs = map[string]string{
 	"core": "infra-core-ping", "distribution": "infra-dist-ping", "stage": "infra-dist-ping",
 	"firewall_vip": "infra-fw-ping", "firewall_unit": "infra-fw-unit-ping", "isp_gateway": "infra-isp-ping",
@@ -346,7 +344,7 @@ type Plan struct {
 	Workspaces []Config
 }
 
-// DefaultWANKeywords is the V1 WAN_IF_FILTER default.
+// DefaultWANKeywords name a WAN interface when the configuration has none.
 var DefaultWANKeywords = []string{"telecom", "telcom", "unicom", "isp", "wan"}
 
 func validName(s string) bool {
@@ -701,6 +699,6 @@ func (c *Config) validateISP(f ISPFile) error {
 	return nil
 }
 
-// lineID is the language-neutral ID of a WAN line: the V1 canonical
-// metric_target + metric_ifindex.
+// lineID is the language-neutral ID of a WAN line: metric_target +
+// metric_ifindex.
 func lineID(target string, ifIndex int) string { return fmt.Sprintf("wan:%s#%d", target, ifIndex) }

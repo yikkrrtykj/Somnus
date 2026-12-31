@@ -35,7 +35,7 @@ type Options struct {
 	// (default WireResolver).
 	NewResolver func([]netip.AddrPort) Resolver
 	// TargetDir is the controlled custom target directory; nil never
-	// writes (production default: V1 owns custom-ping until cut-over).
+	// writes.
 	TargetDir  *TargetDir
 	Players    TargetSource
 	Attributor infra.Attributor
@@ -54,7 +54,8 @@ type Options struct {
 	// live result of a non-device target reads only samples of its current
 	// window. Nil (unit tests only) keeps the unwindowed behaviour.
 	Store *storage.Store
-	// Interval is the refresh tick (default 2 s, the V1 infra interval).
+	// Interval is the refresh tick (default 2 s, the interval of the
+	// infrastructure jobs).
 	Interval       time.Duration
 	RequestTimeout time.Duration // default 5 s
 	// ValidFor is how long a published view is current (default
@@ -2018,7 +2019,7 @@ func (r *Runtime) publishOrRevokeLocked(st *wsPing, cfg Config, ws string, cview
 		pc := PromConsumedDisabled
 		ns := false
 		if hasResolved {
-			// Publication handled externally (e.g. V1 file) - do not claim file ownership.
+			// Publication handled externally - do not claim file ownership.
 			pc = PromConsumedUnknown
 			for _, cv := range cviews {
 				if cv.Key != "" {

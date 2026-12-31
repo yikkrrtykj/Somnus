@@ -17,19 +17,18 @@ import (
 // Wireless (B2-7). Two independent facts:
 //   - controller: the unpoller exporter scrape (up{job="unifi"}) and the
 //     AP identities it reports (unpoller_device_info{type="uap"} with
-//     mac, ip, name, site_name: the labels V1 ap_placement.py and
-//     network_inspector.py read from unpoller v2.15.3). No real label
-//     capture exists in this repository: the contract is fixture-only and
-//     UNVERIFIED. unpoller's UAP uptime is not a heartbeat (V1), so an
-//     AP's controller-side state stays Unverified.
-//   - AP ICMP: Blackbox infra-ap-ping (V1 job, file_sd targets) results
-//     of the published targets, computed like any ICMP target.
+//     mac, ip, name, site_name, the labels of unpoller v2.15.3). No real
+//     label capture exists in this repository: the contract is
+//     fixture-only and UNVERIFIED. unpoller's UAP uptime is not a
+//     heartbeat, so an AP's controller-side state stays Unverified.
+//   - AP ICMP: Blackbox infra-ap-ping (file_sd targets) results of the
+//     published targets, computed like any ICMP target.
 //
 // APs and players are never in the infrastructure denominator.
 const (
-	WirelessJob   = "unifi"
-	APPingJob     = "infra-ap-ping"
-	V1APTargetDir = "/etc/prometheus/targets/topology"
+	WirelessJob         = "unifi"
+	APPingJob           = "infra-ap-ping"
+	ReservedAPTargetDir = "/etc/prometheus/targets/topology"
 	// A new set losing at least half of a previous set of at least
 	// MassDropMin targets is held until a second consecutive read confirms
 	// it.
@@ -227,10 +226,10 @@ func FilterAPTargets(set APTargetSet, w Wireless, exclude func(ip string) string
 	return out, true
 }
 
-// BuildAPTargets derives the next target set from the controller series.
-// A failed read never empties a valid set (V1 published an empty list on
-// failure; labelled difference). Of several APs with one address the one in
-// use is chosen (addressHolder); when that is not certain none of them is.
+// BuildAPTargets derives the next target set from the controller series. A
+// failed read never empties a valid set. Of several APs with one address
+// the one in use is chosen (addressHolder); when that is not certain none
+// of them is.
 //
 // Only identities of the configured controller and sites with an address
 // inside the Workspace's AP ranges are trusted; exclude names a reason to
@@ -503,8 +502,7 @@ func sameTargets(a, b []APTarget) bool {
 }
 
 // FileSD renders the file_sd document: one group per AP, display_name the
-// address (V1 shape, so the existing infra-ap-ping job scrapes it with no
-// new job).
+// address (the infra-ap-ping job scrapes it).
 func FileSD(set APTargetSet) ([]byte, error) {
 	groups := make([]filesd.Group, 0, len(set.Targets))
 	for _, t := range set.Targets {
@@ -592,7 +590,7 @@ func ComputeWireless(cfg Wireless, set APTargetSet, series []Series, fetchErr st
 }
 
 // APGatewayTargets turns the published AP targets into ICMP targets of the
-// V1 infra-ap-ping job (never key infrastructure targets). A retired,
+// infra-ap-ping job (never key infrastructure targets). A retired,
 // conflicting, inactive or unverified list has none.
 func APGatewayTargets(set APTargetSet) []GatewayTarget {
 	switch set.State {

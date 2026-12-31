@@ -1,7 +1,6 @@
 package infra
 
 import (
-	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -40,18 +39,16 @@ var SNMPJobs = map[string]SNMPJob{
 	ResourceJob:   {"cisco_resources", 120 * time.Second, "target_ip"},
 }
 
-var v1SNMPOverlapDirs = []string{"/etc/prometheus/targets/custom", "/etc/prometheus/targets/topology", "/var/lib/docker/volumes"}
+var reservedSNMPDirs = []string{"/etc/prometheus/targets/custom", "/etc/prometheus/targets/topology", "/var/lib/docker/volumes"}
 
 // SNMPTargetDir is a controlled directory where Standalone Monitor V2 writes
 // per-Workspace SNMP Exporter file_sd JSON files.
 type SNMPTargetDir struct{ d filesd.Dir }
 
-// OpenSNMPTargetDir resolves symlinks and validates dir does not overlap V1 dirs.
+// OpenSNMPTargetDir resolves symlinks and validates dir does not overlap a
+// reserved directory.
 func OpenSNMPTargetDir(dir string) (SNMPTargetDir, error) {
-	if strings.Contains(dir, "librenms+grafana") {
-		return SNMPTargetDir{}, errors.New("infra snmp target dir must not be inside librenms+grafana")
-	}
-	d, err := filesd.Open(dir, "infra snmp target dir", "infra snmp targets", v1SNMPOverlapDirs...)
+	d, err := filesd.Open(dir, "infra snmp target dir", "infra snmp targets", reservedSNMPDirs...)
 	return SNMPTargetDir{d}, err
 }
 

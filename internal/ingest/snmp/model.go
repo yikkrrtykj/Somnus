@@ -10,8 +10,7 @@ import (
 	"time"
 )
 
-// The hardware model of a device, from the sources V1 had (its own
-// feishu_bridge/device_model.py, then the "hardware" of LibreNMS): the
+// The hardware model of a device, from every source that names one: the
 // chassis of the ENTITY tables, the top-level entities, what the system
 // description says and the product that sysObjectID names.
 
@@ -26,7 +25,7 @@ const (
 
 var (
 	spaces = regexp.MustCompile(`[\s\x00-\x1f]+`)
-	// noModel: V1 GENERIC_DEVICE_MODEL_RE and what clean_device_model drops.
+	// noModel: words that name no model.
 	noModel = regexp.MustCompile(`(?i)^(?:c\d+xx\s+stacking|cisco\s+ios|generic|unknown|n/?a|none|not\s+available|0x[0-9a-f]+|zeroDotZero|\d+)$`)
 	// noName: names of the first entity that say nothing of the model.
 	noName = regexp.MustCompile(`(?i)stack|switch system|midplane|^(?:chassis|switch)\b`)
@@ -43,8 +42,8 @@ func cleanModel(s string) string {
 	return s
 }
 
-// entityModel is V1 inventory_device_model: the models of the chassis (all
-// different ones of a stack), else those of the top-level entities.
+// entityModel is the models of the chassis (all different ones of a
+// stack), else those of the top-level entities.
 func entityModel(rows []EntityRow) string {
 	for _, in := range []func(EntityRow) bool{
 		func(e EntityRow) bool { return e.Class == entClassChassis },

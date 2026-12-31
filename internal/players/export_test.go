@@ -7,8 +7,8 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
 )
 
-// Targets returns the player-ping targets of a configuration (V1 dedupe:
-// static entries only, first wins).
+// Targets returns the player-ping targets of a configuration (static
+// entries only, first wins).
 func Targets(c Config) []ping.Target {
 	return TargetsFromEntries(c.Static)
 }

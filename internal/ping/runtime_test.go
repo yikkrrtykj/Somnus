@@ -126,7 +126,7 @@ func TestRuntimeViewCustomLeasesAndPublication(t *testing.T) {
 	if r, ok := v.Target("infra-core-ping|10.0.0.1"); !ok || r.State != "up" {
 		t.Fatalf("core: %+v", r)
 	}
-	// Published file: both targets, V1 labels, no V1 file touched.
+	// Published file: both targets and their labels, no other file touched.
 	body, err := os.ReadFile(td.Path("w1"))
 	if err != nil {
 		t.Fatal(err)
@@ -226,7 +226,7 @@ func TestRuntimeFenceClaimsAndErrors(t *testing.T) {
 	}
 }
 
-func TestTargetDirRefusesV1Directories(t *testing.T) {
+func TestTargetDirRefusesReservedDirectories(t *testing.T) {
 	for _, d := range []string{"/etc/prometheus/targets/custom", "relative/dir", ""} {
 		if _, err := OpenTargetDir(d); err == nil {
 			t.Errorf("%q accepted", d)
@@ -237,7 +237,7 @@ func TestTargetDirRefusesV1Directories(t *testing.T) {
 		t.Fatal(err)
 	}
 	if strings.HasSuffix(td.Path("w1"), "custom_targets.json") || td.Path("w1") == td.Path("w2") {
-		t.Fatal("file names must be per Workspace and never the V1 name")
+		t.Fatal("file names must be per Workspace")
 	}
 	// A symlink at the target path is never written through.
 	if err := os.Symlink("/dev/null", td.Path("w1")); err != nil {

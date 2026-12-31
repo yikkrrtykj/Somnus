@@ -73,8 +73,8 @@ func (m Message) Text() string {
 }
 
 // Addressed reports whether a person sent the message as text and @
-// someone in it (V1 should_handle_message: ordinary group chatter, and the
-// app's own replies, are ignored).
+// someone in it (ordinary group chatter, and the app's own replies, are
+// ignored).
 func (m Message) Addressed() bool {
 	switch strings.ToLower(m.SenderType) {
 	case "app", "bot":
@@ -88,8 +88,8 @@ var placeholder = regexp.MustCompile(`@_user_\d+`)
 // MaxCommand bounds the command text kept from a message.
 const MaxCommand = 200
 
-// Command is the text without its @ placeholders, whitespace collapsed
-// (V1 extract_command).
+// Command is the text without its @ placeholders, whitespace
+// collapsed.
 func (m Message) Command() string {
 	text := m.Text()
 	for _, x := range m.Mentions {
@@ -101,10 +101,10 @@ func (m Message) Command() string {
 	return clip(strings.Join(strings.Fields(text), " "), MaxCommand)
 }
 
-// Route strips this event's name from the front of a command (V1
-// route_event_command). The name must be the whole leading word or words,
-// followed by whitespace, one of ":", "：", "-", or right away by a command
-// word ("SG网络巡检"), so "SG" never matches "SG2". A command for another event answers ok=false. With no event name
+// Route strips this event's name from the front of a command. The name must
+// be the whole leading word or words, followed by whitespace, one of ":",
+// "：", "-", or right away by a command word ("SG网络巡检"), so "SG" never matches
+// "SG2". A command for another event answers ok=false. With no event name
 // every command is this Workspace's.
 func Route(command, event string) (string, bool) {
 	text := strings.Join(strings.Fields(command), " ")
@@ -146,7 +146,7 @@ const (
 	KindUnknown = "unknown"
 )
 
-// The V1 command words (handle_bot_query), compared case-insensitively.
+// The command words, compared case-insensitively.
 var commandWords = map[string]string{
 	"帮助": KindHelp, "help": KindHelp, "?": KindHelp, "？": KindHelp, "命令": KindHelp,
 	"网络巡检": KindNetwork, "网络状态": KindNetwork, "状态": KindNetwork, "总览": KindNetwork,

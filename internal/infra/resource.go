@@ -7,8 +7,7 @@ import (
 	"time"
 )
 
-// Device resources, only where V1 collects them (docker-compose snmp
-// modules, prometheus-gen-config.sh):
+// Device resources, only where a collection job reads them:
 //   - CPU: cpmCPUTotal5minRev (percent, 5 min average by the device),
 //     job infra-switch-resources, every 120 s; several CPUs (stack
 //     members) are reported as max and count;
@@ -20,8 +19,7 @@ import (
 //   - uptime: sysUpTime (hundredths of a second), job infra-switch-snmp,
 //     every 600 s;
 //   - errors / discards: ports of the target on infra-switch-ifmib whose
-//     ifIn/OutErrors or ifIn/OutDiscards increased in the window (V1
-//     network_ports.py reads these per port).
+//     ifIn/OutErrors or ifIn/OutDiscards increased in the window.
 //
 // A device of VendorAuto is asked for the same metrics. One that answers
 // SNMP but has none of them is unsupported, not unknown: its model gives no

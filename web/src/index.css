@@ -56,7 +56,7 @@ body {
   }
 }
 
-/* V1 Ping wall columns (librenms+grafana/bigscreen/ping/ping.css). */
+/* Ping wall columns. */
 .ping-wall {
   grid-template-columns: minmax(0, 1fr);
 }

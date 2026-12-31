@@ -5,10 +5,10 @@ import (
 	"strings"
 )
 
-// Event kinds V1 did not have: the switch's own hardware and address
-// problems. The formats are taken from published Cisco IOS / IOS XE logs
-// (2960X, 3750, 3650, 3850, 9200/9300); a format that is not listed here is
-// kept in the log table and never guessed at.
+// The switch's own hardware and address problems. The formats are taken
+// from published Cisco IOS / IOS XE logs (2960X, 3750, 3650, 3850,
+// 9200/9300); a format that is not listed here is kept in the log table and
+// never guessed at.
 const (
 	KindDuplicateIP = "duplicate_ip"
 	KindPower       = "power_supply"

@@ -9,7 +9,7 @@ This manual covers the offline packages of Somnus (`somnus-<version>-linux-<amd6
 The package is made for a blank host and needs no Docker. It brings pinned, SHA-256-verified components:
 
 - `monitor` and `v2soak` (`CGO_ENABLED=0` static Go binaries with embedded web UI)
-- Prometheus `3.17.0` (plus `promtool`, bound to loopback with `--web.enable-lifecycle` and `--web.enable-admin-api`)
+- Prometheus `3.17.0` (plus `promtool`, bound to loopback with `--web.enable-lifecycle`)
 - `somnus-probe` (pings, TCP and web checks; built from `probe/` in this repository, its service has the one privilege `CAP_NET_RAW`)
 - SNMP Exporter `0.26.0` (loads bundled `snmp/upstream.yml`, `snmp/modules.yml`, and `snmp/auth.yml`)
 - `somnus-snmp` (Somnus' own SNMP reader; built from `probe/snmp` in this repository, its service has no privileges). Installed beside SNMP Exporter; System Health chooses which one reads, see section 12

@@ -16,11 +16,11 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
 )
 
-// Dynamic wired / wireless discovery matches V1 join_gateway_arp_to_teams
-// (golden made at tag v2.2.5) when every V1 input is current
-// evidence: confirmed fresh ARP, confirmed edge FDB on the alias seat port,
-// and link-down seat ports skipped.
-func TestDynamicDiscoveryMatchesV1Golden(t *testing.T) {
+// Dynamic wired / wireless discovery matches the golden (made at tag
+// v2.2.5) when every input is current evidence: confirmed fresh ARP,
+// confirmed edge FDB on the alias seat port, and link-down seat ports
+// skipped.
+func TestDynamicDiscoveryMatchesGolden(t *testing.T) {
 	raw, err := os.ReadFile("../../fixtures/v2/b3-players/dynamic-golden.json")
 	if err != nil {
 		t.Fatal(err)
@@ -89,9 +89,9 @@ func TestDynamicDiscoveryMatchesV1Golden(t *testing.T) {
 	sort.Strings(got)
 	sort.Strings(want)
 	if fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Fatalf("V2 discovery differs from V1:\n got %v\nwant %v", got, want)
+		t.Fatalf("discovery differs from the golden:\n got %v\nwant %v", got, want)
 	}
 	if res.SkippedLinkDown != j.Stats.SkippedLinkDown {
-		t.Fatalf("skipped link down %d, V1 %d", res.SkippedLinkDown, j.Stats.SkippedLinkDown)
+		t.Fatalf("skipped link down %d, want %d", res.SkippedLinkDown, j.Stats.SkippedLinkDown)
 	}
 }

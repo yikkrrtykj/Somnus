@@ -26,7 +26,7 @@ const (
 	MaxSeat      = 99
 )
 
-// Networks of a player target (V1 VALID_NETWORKS).
+// Networks of a player target.
 const (
 	NetworkWired    = "wired"
 	NetworkWireless = "wireless"
@@ -35,17 +35,16 @@ const (
 // File is the "players" section of a Workspace in the monitor file.
 type File struct {
 	Enabled bool `json:"enabled"`
-	// Layout is a known layout (LayoutByID); TeamOrder is the V1 team order of a
-	// configurable layout (invalid orders fall back to the physical order,
-	// as in V1).
+	// Layout is a known layout (LayoutByID); TeamOrder is the team order of
+	// a layout (invalid orders fall back to the physical order).
 	Layout    string `json:"layout"`
 	TeamOrder []any  `json:"team_order,omitempty"`
 	// TeamSize is the players per team of this event (0: the layout's
 	// default; one of Layout.TeamSizes). Display metadata like the order:
 	// seats outside it are reported as extra, never dropped.
 	TeamSize int `json:"team_size,omitempty"`
-	// Static are V1 PLAYER_STATIC_TARGETS entries: team-seat=ip[:network]
-	// or team-seat@ip[:network].
+	// Static are the seats written by hand: team-seat=ip[:network] or
+	// team-seat@ip[:network].
 	Static        []string `json:"static,omitempty"`
 	StaticNetwork string   `json:"static_network,omitempty"`
 	WiredCIDRs    []string `json:"wired_cidrs,omitempty"`
@@ -53,7 +52,7 @@ type File struct {
 	// MACs binds a static IP to the MAC that proves its seat through the
 	// FDB (V2 has no ARP capability yet: IP->MAC is configuration only).
 	MACs map[string]string `json:"macs,omitempty"`
-	// SeatPorts are the stage switch ports of seats (V1 ifAlias "team X-Y").
+	// SeatPorts are the stage switch ports of seats (ifAlias "team X-Y").
 	SeatPorts []SeatPort `json:"seat_ports,omitempty"`
 	// FDBIDs limits the VLANs / FDB IDs of seat evidence (empty: any).
 	FDBIDs []int `json:"fdb_ids,omitempty"`
@@ -61,10 +60,10 @@ type File struct {
 	FDBMaxAgeSeconds int `json:"fdb_max_age_seconds,omitempty"`
 	// ARPMaxAgeSeconds: older ARP observations are ignored (default 300).
 	ARPMaxAgeSeconds int `json:"arp_max_age_seconds,omitempty"`
-	// OfflineGraceSeconds is the V1 red grace (PLAYER_OFFLINE_GRACE_SECONDS,
-	// default 300, 0..3600): a player unreachable for less than this since
-	// its last trusted successful probe stays red and probed; past it the
-	// seat turns grey. Advanced setting: absent means the default.
+	// OfflineGraceSeconds is the red grace (default 300, 0..3600): a player
+	// unreachable for less than this since its last trusted successful probe
+	// stays red and probed; past it the seat turns grey. Advanced setting:
+	// absent means the default.
 	OfflineGraceSeconds *int `json:"offline_grace_seconds,omitempty"`
 }
 
@@ -97,10 +96,10 @@ type Config struct {
 	OfflineGrace time.Duration
 }
 
-// DefaultOfflineGrace is V1 PLAYER_OFFLINE_GRACE_SECONDS=300.
+// DefaultOfflineGrace is the red grace unless configured.
 const DefaultOfflineGrace = 300 * time.Second
 
-// MaxOfflineGraceSeconds is V1's upper bound of the red grace.
+// MaxOfflineGraceSeconds is the upper bound of the red grace.
 const MaxOfflineGraceSeconds = 3600
 
 // SeatKey identifies a seat.
@@ -216,7 +215,7 @@ func prefixes(in []string) ([]netip.Prefix, error) {
 	return out, nil
 }
 
-// Entry is one player target (V1 file_sd entry of player-ping).
+// Entry is one player target.
 type Entry struct {
 	Address string `json:"address"`
 	Team    int    `json:"team"`
@@ -240,9 +239,9 @@ func contains(ps []netip.Prefix, a netip.Addr) bool {
 	return false
 }
 
-// ParseStatic is V1 parse_static_player_targets: invalid items are skipped
-// with a warning, the network is explicit or inferred (wireless subnets
-// first, then wired, then the default). Golden:
+// ParseStatic parses the static entries: invalid items are skipped with a
+// warning, the network is explicit or inferred (wireless subnets first,
+// then wired, then the default). Golden:
 // fixtures/v2/b3-players/static-golden.json.
 func ParseStatic(items []string, wired, wireless []netip.Prefix, def string) ([]Entry, []string) {
 	var out []Entry
@@ -281,7 +280,8 @@ func ParseStatic(items []string, wired, wireless []netip.Prefix, def string) ([]
 			continue
 		}
 		if team == 0 || seat == 0 {
-			// V1 accepted 0; keep the entry but tell the operator it is unusual.
+			// Older configurations hold 0: keep the entry but tell the operator
+			// it is unusual.
 			warn = append(warn, fmt.Sprintf("static[%d]: team or seat is 0", i))
 		}
 		ipPart, netPart, _ := strings.Cut(value, ":")
@@ -310,9 +310,9 @@ func ParseStatic(items []string, wired, wireless []netip.Prefix, def string) ([]
 	return out, warn
 }
 
-// Dedupe is V1 dedupe_player_targets for one priority group list: a target
-// is unique by IP and by (team, seat, network); the first wins. dropped
-// are the entries V1 would silently discard, reported in V2.
+// Dedupe removes duplicates from one priority group list: a target is
+// unique by IP and by (team, seat, network); the first wins. dropped are
+// the others, to be reported.
 func Dedupe(groups ...[]Entry) (kept, dropped []Entry) {
 	ips := map[string]bool{}
 	seats := map[[3]string]bool{}

@@ -183,7 +183,7 @@ func TestRealSchema17ProgramUpgradeAndRollback(t *testing.T) {
 		t.Fatal("old program cannot run on its install")
 	}
 
-	// Real data written by the Schema 17 program: identity, audit, V1
+	// Real data written by the Schema 17 program: identity, audit, an
 	// import (configuration, custom ping, windows) and the demo fixture
 	// (devices, links, history runs).
 	repo := repoRoot(t)

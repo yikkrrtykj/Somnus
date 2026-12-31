@@ -15,7 +15,7 @@ func cardBody(t *testing.T, m Message) (string, string, string) {
 	return h["template"].(string), title, body
 }
 
-func TestNetworkCardsUseV1Wording(t *testing.T) {
+func TestNetworkCardWording(t *testing.T) {
 	since := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
 	base := Message{Workspace: "ws", Category: CategoryNetwork, Subject: "SW-A", Since: since, At: since, Timezone: "UTC"}
 

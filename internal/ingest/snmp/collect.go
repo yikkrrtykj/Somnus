@@ -557,10 +557,10 @@ func (c Collector) ifmib(ctx context.Context, s *Session, r *Report) {
 }
 
 // lag resolves each port's aggregate from dot3ad, PAgP and ifStack. When
-// the sources name different parents the port gets none (evidence gap).
-// A member that is down is attached to nothing in those tables; the LACP
-// admin key, which is its configuration, still names its aggregate (V1
-// lag_ownership.py), so a broken member does not look like one taken out.
+// the sources name different parents the port gets none (evidence gap). A
+// member that is down is attached to nothing in those tables; the LACP
+// admin key, which is its configuration, still names its aggregate, so a
+// broken member does not look like one taken out.
 func (c Collector) lag(ctx context.Context, s *Session, r *Report) {
 	isLAG := map[int]bool{}
 	for _, itf := range r.Interfaces {

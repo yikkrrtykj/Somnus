@@ -7,10 +7,10 @@ import (
 
 // CapWAN reads the evidence of WAN discovery (B2-1): the interface owning
 // each IPv4 address (IP-MIB ipAddrTable) and the default routes with their
-// next hop and ifIndex (ipCidrRouteTable, RFC1213 ipRouteTable as the V1
-// fallback). These are the objects V1 discover-isp-targets.py reads; the
-// interface labels come from the ifmib section. The section only collects
-// evidence: which interface is a WAN line is decided by infra.DiscoverWAN.
+// next hop and ifIndex (ipCidrRouteTable, RFC1213 ipRouteTable as the
+// fallback). The interface labels come from the ifmib section. The section
+// only collects evidence: which interface is a WAN line is decided by
+// infra.DiscoverWAN.
 const CapWAN = "wan"
 
 func init() { KnownCapabilities[CapWAN] = true }
@@ -52,7 +52,7 @@ type WANEvidence struct {
 	Routes         []DefaultRoute `json:"routes,omitempty"`
 	CIDRSection    Section        `json:"cidr_section"`
 	// LegacySection is not_requested when the CIDR table already gave a
-	// default route (V1 reads the RFC1213 row only as a fallback).
+	// default route (the RFC1213 row is only a fallback).
 	LegacySection Section `json:"legacy_section"`
 }
 

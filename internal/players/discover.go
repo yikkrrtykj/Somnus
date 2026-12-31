@@ -51,7 +51,7 @@ type DiscoverResult struct {
 	// address does not answer.
 	Candidates []Entry
 	// SkippedLinkDown counts wired candidates seen only on seat ports whose
-	// link is down (V1 skipped_link_down).
+	// link is down.
 	SkippedLinkDown int
 	// DownPorts are seat ports whose collected ifOperStatus is known and
 	// not up, configured and ifAlias seat ports alike (B3-R2-1).
@@ -146,7 +146,7 @@ func discover(ctx context.Context, ws string, c Config, arp ARPLookup, seats Sea
 	}
 	portByDevIf := map[string]SeatKey{}
 	// downPorts are seat ports whose collected ifOperStatus is known and not
-	// up: like V1 (require_link_up), their stale MAC / ARP entries are skipped.
+	// up: their stale MAC / ARP entries are skipped.
 	downPorts := map[string]bool{}
 	for k, sp := range c.SeatPorts {
 		sp.Origin = SeatPortConfigured

@@ -53,6 +53,8 @@ interface Store {
   closed: boolean;
   version: number; // bumps on every change (useSyncExternalStore snapshot)
   heard: number; // when the stream last said something (Date.now)
+  readAt: number; // when the snapshot was last asked for (Date.now)
+  reread?: { timer?: ReturnType<typeof setTimeout>; abort: AbortController; again: boolean };
   watch?: ReturnType<typeof setInterval>;
 }
 
@@ -77,6 +79,7 @@ export function reconnect() {
   for (const s of stores.values()) {
     s.es?.close();
     if (s.timer) clearTimeout(s.timer);
+    stopReread(s);
     s.snap = undefined;
     s.error = undefined;
     s.phase = "loading";
@@ -103,11 +106,22 @@ export function streamOf(eventId: string | undefined): string {
   return i < 0 ? eventId : eventId.slice(0, i);
 }
 
+function newer(a: DomainState, b: DomainState | undefined): boolean {
+  if (!a.available || !b?.available) return !b;
+  return a.version > b.version || (a.version === b.version && Date.parse(a.valid_until ?? "") > Date.parse(b.valid_until ?? ""));
+}
+
 function setSnapshot(s: Store, snap: LiveSnapshot) {
   // An older snapshot never replaces a newer one of the same stream (late
-  // GET after events); a snapshot of a new stream (service restarted,
-  // Workspace recreated) always does.
-  if (s.snap && streamOf(snap.event_id) === streamOf(s.snap.event_id) && snap.seq < s.snap.seq) return;
+  // GET after events), but for a domain no event has brought since; a
+  // snapshot of a new stream (service restarted, Workspace recreated) always
+  // does.
+  if (s.snap && streamOf(snap.event_id) === streamOf(s.snap.event_id) && snap.seq < s.snap.seq) {
+    const domains = { ...s.snap.domains };
+    for (const [d, st] of Object.entries(snap.domains)) if (newer(st, domains[d])) domains[d] = st;
+    s.snap = { ...s.snap, domains };
+    return;
+  }
   s.snap = snap;
   s.phase = "ready";
   s.error = undefined;
@@ -129,12 +143,17 @@ function failure(e: unknown): { phase: Phase; error?: ApiError } {
   return { phase: "error" };
 }
 
+function readLive(s: Store, signal: AbortSignal): Promise<LiveSnapshot> {
+  return api<LiveSnapshot>("GET", `/api/v2/workspaces/${encodeURIComponent(s.ws)}/live${query}`, undefined, signal);
+}
+
 async function load(s: Store) {
   s.abort?.abort();
   const ac = new AbortController();
   s.abort = ac;
+  s.readAt = Date.now();
   try {
-    const snap = await api<LiveSnapshot>("GET", `/api/v2/workspaces/${encodeURIComponent(s.ws)}/live${query}`, undefined, ac.signal);
+    const snap = await readLive(s, ac.signal);
     if (s.closed || ac.signal.aborted) return;
     setSnapshot(s, snap);
   } catch (e) {
@@ -153,6 +172,49 @@ async function load(s: Store) {
 // How often a page without a stream reads the snapshot.
 const POLL_MS = 10_000;
 
+// The server does not send an event over its size limit, it only says so
+// (resync, event_too_large). The page then reads the snapshot itself: at once,
+// and while such events keep coming every REREAD_MS, before what it shows is no
+// longer valid.
+const REREAD_MS = 5_000;
+
+function reread(s: Store) {
+  if (s.reread) {
+    s.reread.again = true;
+    return;
+  }
+  const r: NonNullable<Store["reread"]> = { abort: new AbortController(), again: false };
+  s.reread = r;
+  r.timer = setTimeout(
+    () => {
+      s.readAt = Date.now();
+      r.again = false;
+      readLive(s, r.abort.signal)
+        .then(
+          (snap) => {
+            if (!r.abort.signal.aborted) setSnapshot(s, snap);
+          },
+          (e) => {
+            r.again = failure(e).phase !== "denied";
+          },
+        )
+        .finally(() => {
+          if (s.reread !== r) return;
+          s.reread = undefined;
+          emit(s);
+          if (r.again) reread(s);
+        });
+    },
+    Math.max(0, s.readAt + REREAD_MS - Date.now()),
+  );
+}
+
+function stopReread(s: Store) {
+  clearTimeout(s.reread?.timer);
+  s.reread?.abort.abort();
+  s.reread = undefined;
+}
+
 // A server that lost its power, a pulled cable or a laptop that slept leaves
 // a stream open that nothing will ever come through, and the browser does not
 // notice for minutes. System Health alone says something every ten seconds.
@@ -166,7 +228,7 @@ async function watch(s: Store) {
   const ac = new AbortController();
   const timeout = setTimeout(() => ac.abort(), WATCH_MS - 500);
   try {
-    const snap = await api<LiveSnapshot>("GET", `/api/v2/workspaces/${encodeURIComponent(s.ws)}/live${query}`, undefined, ac.signal);
+    const snap = await readLive(s, ac.signal);
     if (s.closed || Date.now() - s.heard < SILENT_MS) return;
     setSnapshot(s, snap);
     s.es?.close();
@@ -212,9 +274,17 @@ function connect(s: Store) {
     }
     emit(s);
   }) as EventListener);
-  // resync: a snapshot event follows on the same stream.
+  // After any other resync a snapshot event follows on the same stream.
+  es.addEventListener("resync", ((ev: MessageEvent<string>) => {
+    s.heard = Date.now();
+    if (ev.data.includes('"event_too_large"')) reread(s);
+  }) as EventListener);
   es.addEventListener("revoked", () => {
     es.close();
+    s.heard = Date.now();
+    // What was asked for before may not be shown any more.
+    s.abort?.abort();
+    stopReread(s);
     s.connected = false;
     s.phase = "denied";
     emit(s);
@@ -241,7 +311,7 @@ function connect(s: Store) {
 function acquire(ws: string): Store {
   let s = stores.get(ws);
   if (!s) {
-    s = { ws, phase: "loading", connected: false, listeners: new Set(), refs: 0, retries: 0, closed: false, version: 0, heard: Date.now() };
+    s = { ws, phase: "loading", connected: false, listeners: new Set(), refs: 0, retries: 0, closed: false, version: 0, heard: Date.now(), readAt: 0 };
     stores.set(ws, s);
     void load(s);
     connect(s);
@@ -257,6 +327,7 @@ function release(s: Store) {
   s.closed = true;
   s.es?.close();
   s.abort?.abort();
+  stopReread(s);
   if (s.timer) clearTimeout(s.timer);
   if (s.watch) clearInterval(s.watch);
   stores.delete(s.ws);

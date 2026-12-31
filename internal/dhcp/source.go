@@ -129,7 +129,7 @@ type Dashboard struct {
 	config *configRead
 }
 
-// Summary totals the pools (V1 summary).
+// Summary totals the pools.
 type Summary struct {
 	PoolCount     int     `json:"pool_count"`
 	Total         int     `json:"total"`
@@ -492,7 +492,7 @@ func (s keaSubnet) name() string {
 }
 
 // poolRange returns the range of the subnet's pools: "a - b" for one
-// pool (V1 form), the outer bounds otherwise.
+// pool, the outer bounds otherwise.
 func poolRange(s keaSubnet) string {
 	var lo, hi uint32
 	found := false

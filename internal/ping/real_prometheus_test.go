@@ -232,8 +232,8 @@ func TestRealPrometheusPing(t *testing.T) {
 }
 
 // TestRealPrometheusDR06MixedCadence verifies D-R06 against a real backfilled
-// Prometheus TSDB (V1 5 s, V2 2 s, 5 s -> 2 s, 2 s -> 5 s, missing scrapes
-// at 4 s / 6 s intervals, explicit up == 0 scrape failure vs probe failure, and
+// Prometheus TSDB (5 s, 2 s, 5 s -> 2 s, 2 s -> 5 s, missing scrapes at 4 s /
+// 6 s intervals, explicit up == 0 scrape failure vs probe failure, and
 // authorization NotBefore windowing on address reuse).
 func TestRealPrometheusDR06MixedCadence(t *testing.T) {
 	rel := os.Getenv("MONITOR_V2_PROM_RELEASE")
@@ -263,7 +263,7 @@ func TestRealPrometheusDR06MixedCadence(t *testing.T) {
 
 	start := t0.Add(-5 * time.Minute).Add(500 * time.Millisecond)
 	mid := t0.Add(-150 * time.Second).Add(500 * time.Millisecond)
-	// 1. 10.9.2.1: steady V1 5 s.
+	// 1. 10.9.2.1: steady 5 s.
 	for at := start; at.Before(t0); at = at.Add(5 * time.Second) {
 		emitProbe("10.9.2.1", at, true, true)
 	}

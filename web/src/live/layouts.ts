@@ -1,6 +1,6 @@
-// Stage layouts (V1 BIGSCREEN_PAGES ids; backend internal/players/layout.go
-// is the authority and the pre-flight checks every stored order against
-// it). Production code: no sample data here.
+// Stage layouts (backend internal/players/layout.go is the authority and
+// the pre-flight checks every stored order against it). Production code: no
+// sample data here.
 export interface Layout {
   id: string;
   kind: "match" | "tournament";
@@ -13,8 +13,8 @@ export interface Layout {
 
 export const LAYOUTS: Layout[] = [
   { id: "match-5v5", kind: "match", teamSize: 5, teamSizes: [5], groups: [[1, 2]] },
-  // tournament-6: V1 used 4 per team; the Owner uses it for 3-player squads
-  // (Delta Force / Arena Breakout), so the V2 layout is 6 teams × 3.
+  // tournament-6 is for 3-player squads (Delta Force / Arena Breakout): 6
+  // teams × 3.
   { id: "tournament-6", kind: "tournament", teamSize: 3, teamSizes: [3, 4], groups: [[1, 2, 3], [4, 5, 6]] },
   { id: "tournament-64-2layer", kind: "tournament", teamSize: 4, teamSizes: [4], groups: [[9, 10, 11, 12, 13, 14, 15, 16], [1, 2, 3, 4, 5, 6, 7, 8]] },
   { id: "tournament-64-233", kind: "tournament", teamSize: 4, teamSizes: [4], groups: [[11, 12, 13, 14, 15, 16], [5, 6, 7, 8, 9, 10], [1, 2, 3, 4]] },

@@ -4,6 +4,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -65,6 +66,9 @@ type Route struct {
 	// Stream routes (SSE) are not bounded by RequestTimeout; they bound
 	// each write instead and end on revocation or shutdown.
 	Stream bool
+	// Timeout replaces RequestTimeout where the answer takes longer by nature:
+	// the reports of a day, a login to another device.
+	Timeout time.Duration
 	// Open reads answer without a session, too (GET only). Without it a
 	// route needs one: forgetting it closes a route, never opens one.
 	Open bool
@@ -284,7 +288,18 @@ type Server struct {
 	trend     trendCache
 	visitors  *visitorGate
 	webZip    sync.Map // file of the frontend -> its compressed form
+	// stopping ends the requests that may take longer than a shutdown waits.
+	stopping context.Context
+	stop     context.CancelFunc
 }
+
+// answerTime is what is left to send an answer that took its whole Timeout:
+// the limit of the HTTP server counts from the start of the request.
+const answerTime = 30 * time.Second
+
+// Stop ends the requests with a Timeout of their own. The others are over
+// within the time a shutdown waits.
+func (s *Server) Stop() { s.stop() }
 
 type requestContext struct {
 	id        string
@@ -303,6 +318,7 @@ func New(deps Deps) *Server {
 		deps.RequestTimeout = 10 * time.Second
 	}
 	s := &Server{deps: deps, mux: http.NewServeMux(), cursors: newCursorCodec(deps.CursorKey), visitors: newVisitorGate()}
+	s.stopping, s.stop = context.WithCancel(context.Background())
 	s.routes = s.routeTable()
 	s.httpStats.routes = make(map[string]*routeMetric, len(s.routes))
 	for _, route := range s.routes {
@@ -443,11 +459,16 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, route Route) {
 	started := time.Now()
 	sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 	rc := &requestContext{id: requestID(r)}
-	ctx, cancel := context.WithTimeout(r.Context(), s.deps.RequestTimeout)
+	limit := cmp.Or(route.Timeout, s.deps.RequestTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), limit)
 	if route.Stream {
 		ctx, cancel = context.WithCancel(r.Context())
 	}
 	defer cancel()
+	if route.Timeout > 0 {
+		_ = http.NewResponseController(w).SetWriteDeadline(started.Add(limit + answerTime))
+		defer context.AfterFunc(s.stopping, cancel)()
+	}
 	r = r.WithContext(ctx)
 	defer func() {
 		if recovered := recover(); recovered != nil {

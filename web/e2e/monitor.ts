@@ -1,12 +1,11 @@
 import { BASE, PASSWORD } from "./server";
 
 // V2.0-D E2E: configures the demo Workspace monitoring (device Ping, infra,
-// topology and static player discovery) through
-// the real configuration transaction (draft → pre-flight → Apply), the
-// same path an operator uses. Seats 1-1..2-3 exist in every V1 layout, so
-// later stage changes (match-5v5, tournament-6, 64-team layouts) keep the
-// players configuration valid. Addresses map to the fake Prometheus
-// profiles (fakeprom.ts PROFILES).
+// topology and static player discovery) through the real configuration
+// transaction (draft → pre-flight → Apply), the same path an operator uses.
+// Seats 1-1..2-3 exist in every layout, so later stage changes (match-5v5,
+// tournament-6, 64-team layouts) keep the players configuration valid.
+// Addresses map to the fake Prometheus profiles (fakeprom.ts PROFILES).
 export const STATIC_SEATS: Record<string, string> = {
   "1-1": "10.99.1.1",
   "1-2": "10.99.1.2",
@@ -119,8 +118,8 @@ export async function enableMonitor(): Promise<void> {
     config.infra = INFRA;
     config.monitor = {
       ...(config.monitor ?? {}),
-      // Infra device Ping targets of the demo inventory (V1 jobs), and the
-      // backbone topology.
+      // Infra device Ping targets of the demo inventory, and the backbone
+      // topology.
       targets: DEVICE_TARGETS,
       topology: { enabled: true },
       players: {

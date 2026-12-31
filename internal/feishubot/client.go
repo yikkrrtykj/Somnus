@@ -1,6 +1,5 @@
 // Package feishubot is the Feishu self-built app that answers commands in
-// the alert group (V1 feishu-ws-client.py and the bridge's
-// handle_bot_query; #235): it reads the group's recent messages, picks the
+// the alert group (#235): it reads the group's recent messages, picks the
 // ones that @ the bot with this event's name, and replies with inspection
 // cards.
 package feishubot
@@ -255,7 +254,7 @@ func (c *Client) Chats(ctx context.Context) ([]Chat, error) {
 	return out, nil
 }
 
-// PageSize is how many recent messages one poll reads (V1: 50).
+// PageSize is how many recent messages one poll reads.
 const PageSize = 50
 
 // Messages returns the group's newest messages.

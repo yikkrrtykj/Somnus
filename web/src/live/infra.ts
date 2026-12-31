@@ -297,7 +297,7 @@ export function course(a: Rate, b: Rate): { t: number[]; values: (number | null)
   return { t: [...kept.map((i) => c.t[i] ?? 0), last], values: c.values.map((v, k) => [...kept.map((i) => v[i] ?? null), (k ? b : a).bps]) };
 }
 
-// The V1 overview device Ping groups: network devices and servers.
+// The device Ping groups of the overview: network devices and servers.
 export const DEVICE_GROUPS = ["core", "distribution", "stage", "firewall_vip", "firewall_unit", "server"];
 
 // What the reader may not see comes as a token (addr-…, mac-…) in its

@@ -137,7 +137,7 @@ func channelOf(agg wsconfig.Aggregate, ws string, sealer wsconfig.Sealer) (notif
 	rules := notify.Rules{Sustain: notify.DefaultSustain, Recover: notify.DefaultRecover, Withdraw: notify.DefaultWithdraw,
 		Classes: notify.DefaultClasses(), Enabled: map[string]bool{}}
 	// The Workspace's sustain / recover override the reachability alerts
-	// (Ping and controller); bandwidth, WAN data and resources keep V1's
+	// (Ping and controller); bandwidth, WAN data and resources keep their
 	// own windows. An AP always waits its half minute and the controller its
 	// two: a new channel, or a restart for an update, is no outage.
 	for _, c := range notify.PingClasses {
@@ -159,7 +159,7 @@ func channelOf(agg wsconfig.Aggregate, ws string, sealer wsconfig.Sealer) (notif
 	}
 	if len(f.Webhook) == 0 {
 		// Without a webhook the app that answers the commands posts the
-		// alerts too (V1 needed one app only).
+		// alerts too.
 		b := agg.Notifications.FeishuBot
 		if b == nil || !b.Enabled || len(wsconfig.ValidateFeishuBot(b)) > 0 {
 			return ch, nil
@@ -271,10 +271,9 @@ func pingSignals(v *ping.View, now time.Time) []notify.Signal {
 	viewValid := validAt(v.ValidUntil, now)
 	out := make([]notify.Signal, 0, len(v.Targets))
 	for _, r := range v.Targets {
-		// A device added on the Ping page is watched, not alerted on (V1
-		// kept custom Ping out of the device alerts). Players show on the
-		// event screen only, and many a firewall does not answer on its
-		// outside address.
+		// A device added on the Ping page is watched, not alerted on.
+		// Players show on the event screen only, and many a firewall does
+		// not answer on its outside address.
 		if r.Origin == ping.OriginCustom || r.Group == ping.GroupPlayer || r.Group == ping.GroupWAN {
 			continue
 		}
@@ -445,18 +444,17 @@ func lostSince(v *ping.View) map[string]time.Time {
 	return out
 }
 
-// suppressDownstream is V1's root cause suppression
-// (alertmanager-feishu-bridge: BFS from the core over the LLDP links): a
-// down device or AP whose path to the core crosses another down device is
-// suppressed (no card while the upstream is down), and the topmost down
-// device's card counts the devices folded under it. A device that answers
-// proves its path works, so nothing below it is blamed on a device above.
-// Followed are the valid links and, for a down device, the ones it had
-// when it was last heard of (topology.Fold): its evidence expires minutes
-// into the outage. An AP that is no inventory device hangs under the
-// switch it was last learned on. Without a core device nothing is
-// suppressed. sigs is updated in place (Detail maps are replaced, never
-// mutated).
+// suppressDownstream is the root cause suppression, a search from the
+// core over the discovered links: a down device or AP whose path to the
+// core crosses another down device is suppressed (no card while the
+// upstream is down), and the topmost down device's card counts the
+// devices folded under it. A device that answers proves its path works,
+// so nothing below it is blamed on a device above. Followed are the valid
+// links and, for a down device, the ones it had when it was last heard of
+// (topology.Fold): its evidence expires minutes into the outage. An AP
+// that is no inventory device hangs under the switch it was last learned
+// on. Without a core device nothing is suppressed. sigs is updated in
+// place (Detail maps are replaced, never mutated).
 func suppressDownstream(sigs []notify.Signal, pub *topology.Published) {
 	byDevice := map[string][]int{}
 	for i, s := range sigs {
@@ -574,7 +572,7 @@ func withDetail(d map[string]string, k, v string) map[string]string {
 	return out
 }
 
-// V1 thresholds (feishu_bridge/isp_bandwidth.py, device_resources.py).
+// Alert and recover thresholds.
 const (
 	ispBandwidthAlert = 0.90 // ISP_ALERT_UTILIZATION_PERCENT
 	ispBandwidthMax   = 5.0  // samples at or above 5x the capacity are bogus
@@ -602,9 +600,9 @@ func infraSignals(v infra.View, lines map[string]string) []notify.Signal {
 		if name == "" {
 			name = l.ID
 		}
-		// WAN data (V1 ISP_DATA_MISSING_ALERT): the line's counters stopped
-		// arriving. Lines without an identity or binding are not missing
-		// data but unconfigured, so they stay unknown.
+		// WAN data: the line's counters stopped arriving. Lines without an
+		// identity or binding are not missing data but unconfigured, so
+		// they stay unknown.
 		dst := notify.StatusUnknown
 		switch {
 		case expired["wan"]:
@@ -677,7 +675,7 @@ func infraSignals(v infra.View, lines map[string]string) []notify.Signal {
 	return out
 }
 
-// rateText is V1's format_bps.
+// rateText is a rate in bits per second, for a card.
 func rateText(bps float64) string {
 	units := []string{"bps", "Kbps", "Mbps", "Gbps", "Tbps"}
 	i := 0

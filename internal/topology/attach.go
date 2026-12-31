@@ -246,8 +246,8 @@ func locate(ctx context.Context, ws string, g Graph, addrs []string, ipToMACs ma
 
 // GatewayPort is where a configured server (infra gateway of kind server,
 // not an inventory device) is learned: a switch edge port with ARP + FDB
-// evidence (RC.4 I, V1 topology.js: FDB ownership places a server under
-// its switch). Servers without such evidence (remote, cloud) have none.
+// evidence (RC.4 I: FDB ownership places a server under its switch).
+// Servers without such evidence (remote, cloud) have none.
 type GatewayPort struct {
 	Gateway  string `json:"gateway_id"`
 	DeviceID string `json:"device_id"`

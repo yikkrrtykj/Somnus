@@ -157,9 +157,9 @@ func TestRatesInvalidDuplicateStaleInactive(t *testing.T) {
 	}
 }
 
-// The WAN definition is V1 rate(x[1m])*8 on monotonic data: the same
-// value for constant traffic, and short-interval / irregular scrapes keep
-// the true average between the real sample times.
+// The WAN definition is rate(x[1m])*8 on monotonic data: the same value
+// for constant traffic, and short-interval / irregular scrapes keep the
+// true average between the real sample times.
 func TestRatesUseRealSampleTimes(t *testing.T) {
 	raw := []Sample{{At: end.Add(-50 * time.Second), V: 0}, {At: end.Add(-37 * time.Second), V: 125000 * 13},
 		{At: end.Add(-2 * time.Second), V: 125000 * 48}}

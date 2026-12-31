@@ -19,10 +19,10 @@ import (
 // one address into three lists.
 //
 // Nothing derived is ever stored. An entry that is written out always wins
-// over the derived one of the same device: a configuration imported from V1
-// or made before this names every device in every list, and runs with the
-// same targets as before. Keys do not change either (job and address), so no
-// alert or history starts again.
+// over the derived one of the same device: a configuration made before this
+// names every device in every list, and runs with the same targets as
+// before. Keys do not change either (job and address), so no alert or
+// history starts again.
 //
 // The far end of a tunnel is a "peer": pinged like a server, but never a key
 // device, and not reported as down before it has answered once. A "remote"
@@ -328,8 +328,8 @@ func nameOf(names Names, address string) string {
 }
 
 // DeriveWireless turns the UniFi controller into the wireless part of wf:
-// its APs are read directly, and pinged when publish is set (not beside V1,
-// which pings them already). Without a controller wf stays as written.
+// its APs are read directly, and pinged when publish is set (not in shadow
+// mode). Without a controller wf stays as written.
 func DeriveWireless(wf *infra.WorkspaceFile, u UniFi, publish bool) {
 	if !u.Enabled || !unifi.ValidURL(u.URL) {
 		return

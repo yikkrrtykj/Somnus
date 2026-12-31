@@ -29,9 +29,9 @@ const (
 	// every silent address by ARP, has ten a second to do at most.
 	quickEvery = 10 * time.Second
 	quickGap   = 100 * time.Millisecond
-	// Retention keeps a confirmed switch that stopped answering (V1
-	// DEFAULT_RETENTION_SECONDS): it stays monitored, so its outage
-	// alerts, and leaves by itself once it has clearly been taken away.
+	// Retention keeps a confirmed switch that stopped answering: it
+	// stays monitored, so its outage alerts, and leaves by itself once
+	// it has clearly been taken away.
 	Retention = 24 * time.Hour
 
 	probeWorkers = 32

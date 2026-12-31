@@ -12,13 +12,12 @@ import (
 	"time"
 )
 
-// Event screen WAN projection (V2.0-D F01; V1 bigscreen WAN panel). It is the
-// only WAN data an unauthenticated event screen receives: line name, role,
-// RX/TX rate, state and the 15-minute trend. It carries no line key (the
-// key holds the firewall address), no address, MAC, device or port, no
-// capacity source, no diagnostics. The body is passed through the address
-// redaction as well, so an address typed into a line name never reaches
-// the screen.
+// Event screen WAN projection (V2.0-D F01). It is the only WAN data an
+// unauthenticated event screen receives: line name, role, RX/TX rate, state
+// and the 15-minute trend. It carries no line key (the key holds the firewall
+// address), no address, MAC, device or port, no capacity source, no
+// diagnostics. The body is passed through the address redaction as well, so
+// an address typed into a line name never reaches the screen.
 
 // EventWANLine is one line on the event screen.
 type EventWANLine struct {
@@ -71,11 +70,11 @@ func EventProbePoints(ps []Probe) []ProbePoint {
 }
 
 // EventServer is one game server on the event screen (RC.4 E3/E4: the
-// V1 SERVER_PING / infra-srv-ping targets, in configuration order). It
-// carries the configured name only: never the address. The Ping target chosen
-// for the screens follows them, with no name when it has only an address. State is the
-// gateway verdict (up, degraded, down, stale, unknown); a server that
-// stays down stays down (no player grace).
+// infra-srv-ping targets, in configuration order). It carries the configured
+// name only: never the address. The Ping target chosen for the screens
+// follows them, with no name when it has only an address. State is the
+// gateway verdict (up, degraded, down, stale, unknown); a server that stays
+// down stays down (no player grace).
 type EventServer struct {
 	Name      string   `json:"name"`
 	State     string   `json:"state"`
@@ -168,9 +167,9 @@ func eventLineState(q string) string {
 }
 
 // eventLineShown reports whether a line is on the event screen: the current
-// logical lines (V1 shows every configured line). HA member views,
-// historical, duplicate and ambiguous lines never are; an unbound line is
-// shown by name with state unknown and no rate or trend.
+// logical lines. HA member views, historical, duplicate and ambiguous lines
+// never are; an unbound line is shown by name with state unknown and no
+// rate or trend.
 func eventLineShown(l Line) bool {
 	return l.State != LineHistorical && l.Observation == ObservationLogical && l.DuplicateOf == "" && !l.Ambiguous
 }

@@ -18,8 +18,8 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
 )
 
-// The expected verdicts were produced by V1 classify_identity.
-func TestClassifyMatchesV1(t *testing.T) {
+// The expected verdicts are a golden made at tag v2.2.5.
+func TestClassifyMatchesGolden(t *testing.T) {
 	for _, c := range []struct {
 		id   Identity
 		want Verdict
@@ -44,7 +44,7 @@ func TestClassifyMatchesV1(t *testing.T) {
 		{Identity{Descr: "DELL PowerConnect 5524", ObjectID: ".1.3.6.1.4.1.674.10895", Services: 2}, Switch},
 	} {
 		if got := Classify(c.id); got != c.want {
-			t.Errorf("%+v: %s, V1 says %s", c.id, got, c.want)
+			t.Errorf("%+v: %s, want %s", c.id, got, c.want)
 		}
 	}
 }

@@ -27,7 +27,7 @@ func testSupersede(t *testing.T, spent bool) {
 	f.drv.verify = func(int) wsconfig.Verification {
 		return wsconfig.Verification{Loaded: wsconfig.StepDone, Published: wsconfig.StepDone, Sampled: wsconfig.StepPending}
 	}
-	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorV1) }))
+	d, pf := f.draftAndPreflight(t, body(t, func(m map[string]any) { m["monitor"] = json.RawMessage(monitorBody) }))
 	op, _, err := f.svc.Apply(ctx, f.g(), "ev", wsconfig.ApplyRequest{DraftID: d.ID, PreflightID: pf.ID, ExpectedRevision: 1, RequestKey: "req-unconf-1"})
 	if err != nil {
 		t.Fatal(err)
@@ -36,7 +36,7 @@ func testSupersede(t *testing.T, spent bool) {
 
 	next := func(key string) (wsconfig.Operation, error) {
 		d2, pf2 := f.draftAndPreflight(t, body(t, func(m map[string]any) {
-			m["monitor"] = json.RawMessage(monitorV1)
+			m["monitor"] = json.RawMessage(monitorBody)
 			m["basics"] = map[string]any{"event_name": "fix-" + key}
 		}))
 		o, _, err := f.svc.Apply(ctx, f.g(), "ev", wsconfig.ApplyRequest{DraftID: d2.ID, PreflightID: pf2.ID, ExpectedRevision: 2, RequestKey: key})

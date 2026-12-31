@@ -1,7 +1,7 @@
 // Package discover finds the switches of an operator's address range by
-// SNMP (V1 discover-switch-targets.py). Only a device whose SNMP identity
-// says it is a switch is admitted: an address that merely answers Ping, a
-// printer or an empty address is never listed and so never raises an alert.
+// SNMP. Only a device whose SNMP identity says it is a switch is admitted:
+// an address that merely answers Ping, a printer or an empty address is
+// never listed and so never raises an alert.
 package discover
 
 import (
@@ -35,8 +35,8 @@ var switchVendors = map[int]bool{
 	2636: true, 4526: true, 4881: true, 11863: true, 25506: true, 30065: true,
 }
 
-// switchMarkers are the V1 SWITCH_DESCR_MARKERS that the word "switch"
-// does not already cover.
+// switchMarkers are the words of a system description that name a
+// switch and that the word "switch" does not already cover.
 var switchMarkers = []string{"catalyst", "nexus", "nx-os", "procurve", "arubaos-switch", "arubaos-cx", "edgeswitch", "powerswitch", "powerconnect"}
 
 var (
@@ -52,7 +52,7 @@ const (
 	serviceInternet = 4 // routing
 )
 
-// Classify is V1 classify_identity.
+// Classify tells what kind of device an identity describes.
 func Classify(id Identity) Verdict {
 	descr := strings.TrimSpace(id.Descr)
 	switch {

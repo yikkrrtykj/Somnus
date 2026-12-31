@@ -12,8 +12,7 @@ import (
 // resolvConf names the resolvers of this host.
 var resolvConf = "/etc/resolv.conf"
 
-// hostNameservers are the IPv4 resolvers this host uses (V1 custom Ping
-// used the host resolver).
+// hostNameservers are the IPv4 resolvers this host uses.
 func hostNameservers() []netip.AddrPort {
 	raw, err := os.ReadFile(resolvConf)
 	if err != nil {

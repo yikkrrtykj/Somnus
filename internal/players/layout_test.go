@@ -7,12 +7,12 @@ import (
 	"testing"
 )
 
-// The layouts and team-order rules match V1 pages.js executed by node
-// (golden made at tag v2.2.5), except the Owner's V2 changes
-// (layout.go): tournament-6 has 3 players per team and every layout's
-// team order can be set. The golden stays V1's; the deltas are applied
-// here explicitly and tested in TestV2TeamOrderOnEveryLayout.
-func TestLayoutsMatchV1Golden(t *testing.T) {
+// The layouts and team-order rules match the golden (made at tag
+// v2.2.5), except the Owner's later changes (layout.go): tournament-6
+// has 3 players per team and every layout's team order can be set. The
+// golden stays as it is; the deltas are applied here explicitly and
+// tested in TestTeamOrderOnEveryLayout.
+func TestLayoutsMatchGolden(t *testing.T) {
 	raw, err := os.ReadFile("../../fixtures/v2/b3-players/layout-golden.json")
 	if err != nil {
 		t.Fatal(err)
@@ -37,15 +37,15 @@ func TestLayoutsMatchV1Golden(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(g.Layouts) != len(layouts) {
-		t.Fatalf("layouts: %d, V1 %d", len(layouts), len(g.Layouts))
+		t.Fatalf("layouts: %d, want %d", len(layouts), len(g.Layouts))
 	}
 	conf := map[string]bool{}
 	for _, id := range g.Configurable {
 		conf[id] = true
 	}
-	v1Configurable := map[string]bool{}
+	configurable := map[string]bool{}
 	for id := range conf {
-		v1Configurable[id] = true
+		configurable[id] = true
 	}
 	// V2 deltas (Owner 2026-12).
 	v2TeamSize := map[string]int{"tournament-6": 3}
@@ -60,20 +60,21 @@ func TestLayoutsMatchV1Golden(t *testing.T) {
 			size = v
 		}
 		if !ok || l.Kind != gl.Kind || l.TeamSize != size || !reflect.DeepEqual(l.Teams, gl.Teams) || !reflect.DeepEqual(l.Groups, gl.Template) || l.Configurable != conf[gl.ID] {
-			t.Fatalf("layout %s differs from V1: %+v", gl.ID, l)
+			t.Fatalf("layout %s differs from the golden: %+v", gl.ID, l)
 		}
-		if !v1Configurable[gl.ID] {
-			// V1 ignored any order here; V2 accepts a valid permutation
-			// (TestV2TeamOrderOnEveryLayout). Invalid inputs still fall back.
+		if !configurable[gl.ID] {
+			// The golden ignores any order here; a valid permutation is
+			// accepted (TestTeamOrderOnEveryLayout). Invalid inputs still
+			// fall back.
 			continue
 		}
 		for _, c := range gl.Cases {
 			n++
 			if got := l.TeamOrder(c.Input); !reflect.DeepEqual(got, c.Order) {
-				t.Errorf("%s/%s order %v, V1 %v", gl.ID, c.Name, got, c.Order)
+				t.Errorf("%s/%s order %v, want %v", gl.ID, c.Name, got, c.Order)
 			}
 			if got := l.Rows(c.Input); !reflect.DeepEqual(got, c.Groups) {
-				t.Errorf("%s/%s rows %v, V1 %v", gl.ID, c.Name, got, c.Groups)
+				t.Errorf("%s/%s rows %v, want %v", gl.ID, c.Name, got, c.Groups)
 			}
 		}
 	}
@@ -88,9 +89,9 @@ func TestLayoutsMatchV1Golden(t *testing.T) {
 	}
 }
 
-// Owner 2026-12: the order of the teams on the stage is decided on site,
-// on every layout; invalid orders keep V1's fallback to the physical order.
-func TestV2TeamOrderOnEveryLayout(t *testing.T) {
+// Owner 2026-12: the order of the teams on the stage is decided on site, on
+// every layout; invalid orders fall back to the physical order.
+func TestTeamOrderOnEveryLayout(t *testing.T) {
 	cases := []struct {
 		layout string
 		input  []any
@@ -123,8 +124,8 @@ func TestV2TeamOrderOnEveryLayout(t *testing.T) {
 	}
 }
 
-// V1 import decodes with UseNumber: json.Number team numbers are V1's
-// Number(team) like any other numeric value.
+// A configuration may be decoded with UseNumber: json.Number team
+// numbers count like any other numeric value.
 func TestTeamOrderAcceptsJSONNumber(t *testing.T) {
 	l, _ := LayoutByID("tournament-6")
 	got := l.TeamOrder([]any{json.Number("6"), json.Number("5"), json.Number("4"), json.Number("3"), json.Number("2"), json.Number("1")})

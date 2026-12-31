@@ -46,7 +46,7 @@ type Mapping struct {
 type Module struct {
 	Enabled  bool      `json:"enabled"`
 	Mappings []Mapping `json:"mappings"`
-	// Source records whether the state came from a V1 import or a V2 default.
+	// Source records whether the state came from an import or a default.
 	Source string `json:"source"`
 }
 

@@ -64,12 +64,12 @@ type NodeView struct {
 	// has none); never part of the change log.
 	Status string `json:"status"`
 	Degree int    `json:"degree"`
-	// RC.4 I (V1 topology parity): StackMembers is the number of active
-	// stack members of the device (inventory components, class
-	// stack_member; 0 when it is not a stack). HAUnit is the configured
-	// firewall HA unit whose address is one of the device's management
-	// addresses, HAVIP whether one of them is the configured cluster VIP.
-	// Overlays of the published view, never part of the change log.
+	// RC.4 I: StackMembers is the number of active stack members of the
+	// device (inventory components, class stack_member; 0 when it is not
+	// a stack). HAUnit is the configured firewall HA unit whose address
+	// is one of the device's management addresses, HAVIP whether one of
+	// them is the configured cluster VIP. Overlays of the published view,
+	// never part of the change log.
 	StackMembers int    `json:"stack_members,omitempty"`
 	HAUnit       string `json:"ha_unit,omitempty"`
 	HAVIP        bool   `json:"ha_vip,omitempty"`

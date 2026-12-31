@@ -73,7 +73,7 @@ func TestValidationRejectsUnsafeOrInvalidValues(t *testing.T) {
 }
 
 // Standalone serves the venue LAN by the server's IP; shadow mode, which
-// shares a host with V1, stays on loopback whichever way it is selected.
+// shares a host, stays on loopback whichever way it is selected.
 // Prometheus stays on loopback in both.
 func TestListenBeyondLoopbackIsStandaloneOnly(t *testing.T) {
 	for _, listen := range []string{"0.0.0.0:8088", "192.168.1.20:8088", "[::]:8088", "127.0.0.1:8080"} {
@@ -119,7 +119,6 @@ func TestShadowModeHardBan(t *testing.T) {
 	for name, body := range map[string]string{
 		"v1 target dir":    `{` + base + `, "monitor_player_target_dir": "/etc/prometheus/targets/v2"}`,
 		"docker volume":    `{` + base + `, "infra_ap_target_dir": "/var/lib/docker/volumes/x/_data"}`,
-		"v1 deployment":    `{` + base + `, "monitor_custom_target_dir": "/opt/monitor/librenms+grafana/targets"}`,
 		"collection scope": `{` + base + `, "collection_enabled": true, "collection_file": "/etc/monitor-v2/collection.json"}`,
 	} {
 		if _, err := Load(write(t, body), nil); err == nil || !strings.Contains(err.Error(), "shadow_mode") {

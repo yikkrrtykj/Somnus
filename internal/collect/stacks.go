@@ -9,10 +9,9 @@ import (
 )
 
 // StackStatus is the latest StackWise read of one target, for the Feishu
-// network inspection (V1 feishu_bridge stack health). Expected is the
-// largest number of ready members seen since the process started (V1's
-// learned baseline), so a stack that lost a member says so even when the
-// rest look healthy.
+// network inspection. Expected is the largest number of ready members
+// seen since the process started, so a stack that lost a member says so
+// even when the rest look healthy.
 type StackStatus struct {
 	Address  string
 	Members  []snmp.StackMember

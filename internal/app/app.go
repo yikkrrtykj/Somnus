@@ -68,8 +68,8 @@ type App struct {
 	Infra *infra.Runtime
 	// UniFi reads the controllers of the wireless page.
 	UniFi *unifi.Poller
-	// Pinger sends the dense pings the loss figures are read from (nil beside
-	// V1, whose devices are pinged enough).
+	// Pinger sends the dense pings the loss figures are read from (nil in
+	// shadow mode).
 	Pinger *fastping.Pinger
 	// Answered are the automatic Ping targets that ever answered.
 	Answered *infra.Answered
@@ -496,7 +496,7 @@ func (a *App) Serve(ctx context.Context, ready func(addr string)) error {
 			a.runFeishuBot(background)
 		}()
 	}
-	// Beside V1 (shadow mode) no unattended login to the DHCP server.
+	// In shadow mode no unattended login to the DHCP server.
 	if a.DHCP != nil && !a.Config.ShadowMode {
 		workers.Add(1)
 		go func() {
@@ -566,6 +566,7 @@ func (a *App) Serve(ctx context.Context, ready func(addr string)) error {
 		// End the event streams first: Shutdown waits for active requests.
 		a.Live.Close()
 	}
+	a.API.Stop()
 	if a.IPerf != nil {
 		a.IPerf.Shutdown() // a running test is stopped, never left behind
 	}
@@ -612,6 +613,11 @@ func (a *App) prune(ctx context.Context) {
 		a.Logger.Warn("audit retention failed", "error", err.Error())
 	} else if n > 0 {
 		a.Logger.Info("audit retention", "pruned_rows", n)
+	}
+	if n, err := a.Auth.PruneSessions(ctx); err != nil {
+		a.Logger.Warn("session retention failed", "error", err.Error())
+	} else if n > 0 {
+		a.Logger.Info("session retention", "pruned_rows", n)
 	}
 	list, err := a.Workspaces.List(ctx, nil)
 	if err != nil {

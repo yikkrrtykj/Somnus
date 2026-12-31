@@ -52,10 +52,11 @@ export function inLanguage(href: string, lang: "zh-CN" | "en-US" | null): string
   return `#${s ? `/${s.kind}/${short}` : path}${rest ? `?${rest}` : ""}`;
 }
 
-// Addresses that were handed out before: V1's pages (/tournament-64-2layer,
-// /topology …), the login-free links (/s/482613, /s/482613/ping, #kiosk=…)
-// and the screens inside the console (#/screen/infra?ws=…). Each leads to
-// what took its place; null: a current address.
+// Addresses that were handed out before: the old pages
+// (/tournament-64-2layer, /topology …), the login-free links (/s/482613,
+// /s/482613/ping, #kiosk=…) and the screens inside the console
+// (#/screen/infra?ws=…). Each leads to what took its place; null: a current
+// address.
 export function movedTo(path: string, hash: string): string | null {
   const p = clean(path);
   const inside = /^#\/screen\/([a-z]+)(\?.*)?$/.exec(hash);

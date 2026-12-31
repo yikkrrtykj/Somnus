@@ -25,14 +25,13 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
 )
 
-// Pending deletion (V1 mark_pending_delete_states / resolve_pending_delete).
-// A distribution or stage switch whose infrastructure alert has been
-// firing for feishubot.PendingAfter is marked pending with a random token
-// and put to the group once. "保留" clears it and asks again after
-// another PendingAfter; a switch that comes back clears it; "确认删除"
+// Pending deletion. A distribution or stage switch whose infrastructure
+// alert has been firing for feishubot.PendingAfter is marked pending with a
+// random token and put to the group once. "保留" clears it and asks again
+// after another PendingAfter; a switch that comes back clears it; "确认删除"
 // removes it from the configuration (or, in the default dry run, says what
-// would be removed). The marks live in a small file in the data directory
-// so a restart neither forgets a "保留" nor asks again at once.
+// would be removed). The marks live in a small file in the data directory so
+// a restart neither forgets a "保留" nor asks again at once.
 
 const (
 	pendingScanInterval = time.Minute
@@ -41,8 +40,8 @@ const (
 	pendingFileMax      = 1 << 20
 )
 
-// pendingGroups are V1 DEVICE_REENROLL_JOBS (infra-dist-ping): the
-// temporary switches of an event.
+// pendingGroups are the jobs of the temporary switches of an
+// event.
 var pendingGroups = map[string]bool{ping.GroupDistribution: true, ping.GroupStage: true}
 
 type pendingEntry struct {
@@ -494,7 +493,7 @@ func (r *botRunner) handleCard(ctx context.Context, a feishubot.CardAction) map[
 		r.warn("feishu bot: pending deletion kept", "workspace", ws, "address", p.Address, "operator", a.Operator)
 		return feishubot.PendingResponse(feishubot.OutcomeKept, device, "", lang, event, now, loc)
 	}
-	// V1: a switch that is back online is never deleted, and a real
+	// A switch that is back online is never deleted, and a real
 	// deletion needs current proof that it is still down.
 	state := pingUnknown
 	if r.pingState != nil {

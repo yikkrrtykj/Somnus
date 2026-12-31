@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
-// V2.0-D F01 operator diagnostics: the V1 /dhcp pool view and iPerf3.
-// GET dhcp is a metrics read (cached server-side, at most one device
+// V2.0-D F01 operator diagnostics: the DHCP pool view and iPerf3. GET
+// dhcp is a metrics read (cached server-side, at most one device
 // session per 30 s); leases, the login test, a forced refresh and every
 // iPerf action need diagnostics.run (Admin / Operator).
 

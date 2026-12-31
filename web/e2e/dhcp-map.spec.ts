@@ -4,8 +4,8 @@ import { MAP_LIMIT, activeLease, addressBlocks, addressState, comparePools, same
 const ALL = { leases: true, excluded: true, conflicts: true, arp: true };
 import type { DHCPPool } from "../src/live/diagnostics";
 
-// RC.4 C1 (V1 parity): the pool directory order and the IP address map.
-// Pure rules, no browser.
+// RC.4 C1: the pool directory order and the IP address map. Pure rules,
+// no browser.
 
 const pool = (name: string, range: string): DHCPPool => ({ name, range, total: 0, leased: 0, excluded: 0, available: 0, utilization: 0, level: "good", excluded_addresses: [], conflicts: [] });
 

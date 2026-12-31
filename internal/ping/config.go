@@ -24,11 +24,10 @@ const (
 	MaxNameservers       = 4
 )
 
-// V1 quality defaults (bigscreen/ping/model.js policy: loss 5 %, RTT
-// 50 ms when BIGSCREEN_PING_QUALITY_* are unset or invalid).
+// Quality defaults (loss 5 %, RTT 50 ms).
 const (
-	V1DefaultLossPct = 5.0
-	V1DefaultRTTMs   = 50.0
+	DefaultLossPct = 5.0
+	DefaultRTTMs   = 50.0
 )
 
 // MaxPingPerSecond bounds the dense pings to one target.
@@ -77,18 +76,16 @@ type TargetFile struct {
 // CustomFile configures custom Ping targets (B3-2).
 type CustomFile struct {
 	Enabled bool `json:"enabled"`
-	// AllowedCIDRs bounds every custom address (V1
-	// CUSTOM_PING_ALLOWED_CIDRS); empty allows any address outside the
-	// blocked ranges.
+	// AllowedCIDRs bounds every custom address; empty allows any
+	// address outside the blocked ranges.
 	AllowedCIDRs []string `json:"allowed_cidrs,omitempty"`
-	// ReservedCIDRs are the player networks: never a custom target (V1
-	// PLAYER_SUBNETS, reported as a duplicate of the player network).
+	// ReservedCIDRs are the player networks: never a custom target
+	// (reported as a duplicate of the player network).
 	ReservedCIDRs []string `json:"reserved_cidrs,omitempty"`
 	// Nameservers are the resolvers DNS targets use (IPv4:port). Empty
 	// disables DNS resolution (DNS targets stay pending).
 	Nameservers []string `json:"nameservers,omitempty"`
-	// Publish writes the V2 custom target file (off by default: V1 owns
-	// the production custom-ping scrape until the cut-over).
+	// Publish writes the custom target file (off by default).
 	Publish bool `json:"publish,omitempty"`
 }
 
@@ -176,7 +173,7 @@ func prefixes(in []string, field string) ([]netip.Prefix, error) {
 
 // Validate turns a Workspace section into a Config.
 func Validate(ws string, f WorkspaceFile) (Config, error) {
-	c := Config{WorkspaceID: ws, LossPct: V1DefaultLossPct, RTTMs: V1DefaultRTTMs,
+	c := Config{WorkspaceID: ws, LossPct: DefaultLossPct, RTTMs: DefaultRTTMs,
 		ThresholdSource: "v1_default", Intervals: map[string]time.Duration{}, Players: f.Players, Topology: f.Topology}
 	if len(f.Targets) > MaxConfiguredTargets {
 		return c, fmt.Errorf("at most %d ping targets", MaxConfiguredTargets)
@@ -220,9 +217,8 @@ func Validate(ws string, f WorkspaceFile) (Config, error) {
 			}
 		}
 	}
-	// V1 policy: a threshold outside its valid range falls back to the
-	// default (loss 0 < x <= 100, RTT > 0); V2 rejects it instead of
-	// silently replacing an operator value.
+	// A threshold outside its valid range (loss 0 < x <= 100, RTT > 0)
+	// is rejected, never silently replaced.
 	if f.LossPct != nil || f.RTTMs != nil {
 		if f.LossPct == nil || f.RTTMs == nil || !(*f.LossPct > 0 && *f.LossPct <= 100) || !(*f.RTTMs > 0 && *f.RTTMs < 1e6) {
 			return c, errors.New("loss_pct (0..100] and rtt_ms (> 0) must both be set")

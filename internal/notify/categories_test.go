@@ -12,8 +12,8 @@ func TestEffectiveCategories(t *testing.T) {
 		want        []string
 	}{
 		{"nothing saved: defaults", nil, nil, DefaultCategories},
-		// A list saved before the V1-parity alerts existed (no known
-		// list): the new default categories are on. player_ping no longer exists: it is
+		// A list saved before the newer alerts existed (no known list): the
+		// new default categories are on. player_ping no longer exists: it is
 		// left out of any list that still names it.
 		{"legacy list gets new defaults", []string{CategoryInfra, "player_ping"}, nil,
 			[]string{CategoryInfra, CategoryISPBandwidth, CategoryWANData, CategoryResource, CategoryPortTraffic, CategoryNetwork, CategoryArrival}},
@@ -28,8 +28,8 @@ func TestEffectiveCategories(t *testing.T) {
 		{"only the retired category was on", []string{"player_ping"}, append([]string{"player_ping"}, Categories...), []string{}},
 		{"unknown when saved", []string{}, []string{CategoryInfra}, []string{CategoryAPICMP, CategoryAPController,
 			CategoryISPBandwidth, CategoryWANData, CategoryResource, CategoryPortTraffic, CategoryNetwork, CategoryArrival}},
-		// Saved when the V1-parity categories existed but network events
-		// did not: only network events are added.
+		// Saved when all other categories existed but network events did
+		// not: only network events are added.
 		{"network events added to a list saved before them",
 			[]string{CategoryInfra, CategoryWANData},
 			[]string{CategoryInfra, "player_ping", CategoryAPICMP, CategoryAPController, CategoryISPBandwidth, CategoryWANData, CategoryResource},

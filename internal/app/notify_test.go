@@ -50,7 +50,7 @@ func TestPingSignalsIsolationAndValidity(t *testing.T) {
 			t.Fatalf("%s: got %+v want %v", k, s, w)
 		}
 	}
-	// V1: a device added on the Ping page itself raises no alert.
+	// A device added on the Ping page itself raises no alert.
 	own := res("custom:1", ping.GroupCustom, "down", "ok", &future)
 	own.Origin = ping.OriginCustom
 	// Nor the outside address of the firewall, answered before or not.
@@ -91,7 +91,7 @@ func TestChannelDefaultsAndDisabledWithoutWebhook(t *testing.T) {
 	}
 }
 
-// A category list saved before the V1-parity alerts existed still
+// A category list saved before the newer alerts existed still
 // evaluates them; one saved with every category known is taken as is.
 func TestChannelEnablesNewCategoriesForOlderSavedList(t *testing.T) {
 	agg := wsconfig.Default()

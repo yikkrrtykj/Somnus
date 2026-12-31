@@ -16,8 +16,8 @@ func devSig(key, device string, st notify.Status) notify.Signal {
 		Detail: map[string]string{"device_id": device}}
 }
 
-// V1 root cause suppression: core - dist - acc - ap. With dist, acc and
-// the AP down, only dist alerts and its card counts the two folded below.
+// Root cause suppression: core - dist - acc - ap. With dist, acc and the
+// AP down, only dist alerts and its card counts the two folded below.
 func TestSuppressDownstream(t *testing.T) {
 	edge := func(a, b, validity string) topology.Edge {
 		return topology.Edge{ID: a + b, A: topology.End{Device: a}, B: topology.End{Device: b}, Validity: validity}
@@ -61,7 +61,7 @@ func TestSuppressDownstream(t *testing.T) {
 
 func fp(v float64) *float64 { return &v }
 
-func TestInfraSignalsV1Thresholds(t *testing.T) {
+func TestInfraSignalsThresholds(t *testing.T) {
 	line := func(id, quality string, in, out *float64) infra.WANLine {
 		return infra.WANLine{Line: infra.Line{ID: id, Name: id, State: infra.LineCurrent, Observation: infra.ObservationLogical},
 			Quality: quality, InUtilization: in, OutUtilization: out}
@@ -152,7 +152,7 @@ func TestLinePortSignals(t *testing.T) {
 	}
 }
 
-func TestChannelV1TimingAndOverride(t *testing.T) {
+func TestChannelTimingAndOverride(t *testing.T) {
 	agg := wsconfig.Default()
 	ch, _ := channelOf(agg, "ws", nil)
 	for _, c := range []string{notify.CategoryISPBandwidth, notify.CategoryWANData, notify.CategoryResource} {
@@ -161,7 +161,7 @@ func TestChannelV1TimingAndOverride(t *testing.T) {
 		}
 	}
 	if d := ch.Rules.Classes[notify.ClassDevice]; d.Sustain.Seconds() != 10 || d.Recover != 0 || !d.RequireSeenOK {
-		t.Fatalf("device timing must be V1's: %+v", d)
+		t.Fatalf("device timing: %+v", d)
 	}
 	agg.Notifications.Feishu.SustainSeconds, agg.Basics.Timezone = 30, "Asia/Tbilisi"
 	ch, _ = channelOf(agg, "ws", nil)

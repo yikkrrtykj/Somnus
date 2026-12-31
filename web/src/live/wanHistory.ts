@@ -2,11 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { Range } from "@/proto/time";
 
-// D-F01 WAN RX/TX history (GET /infra/wan/history), the V1 Infra WAN
-// history panel: at most 4 lines, presets 5m–24h or a custom range within
-// the last 7 d. Every point belongs to one line generation (device + port);
-// a counter reset, a discontinuity, missing samples or a range without a
-// trusted generation is a gap (null), never interpolated or zero.
+// D-F01 WAN RX/TX history (GET /infra/wan/history): at most 4 lines,
+// presets 5m–24h or a custom range within the last 7 d. Every point belongs
+// to one line generation (device + port); a counter reset, a discontinuity,
+// missing samples or a range without a trusted generation is a gap (null),
+// never interpolated or zero.
 
 export const WAN_HISTORY_MAX_LINES = 4;
 const PRESETS: Record<number, string> = { 300: "5m", 900: "15m", 1800: "30m", 3600: "1h", 21600: "6h", 86400: "24h" };

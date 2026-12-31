@@ -1414,10 +1414,11 @@ func bothCisco(ctx context.Context, tx *sql.Tx, ws, a, b string) (bool, error) {
 }
 
 // remoteDevice finds the device a neighbour report is about: by its verified
-// chassis MAC unless several devices report that one, else by the management address it gives, else by its name with
-// and then without the domain (V1 parity). Two devices that fit, a name the
-// maker gave every switch, or the reporting device itself are no answer. A
-// firewall is never found by name: both units of a pair carry the same one.
+// chassis MAC unless several devices report that one, else by the management
+// address it gives, else by its name with and then without the domain. Two
+// devices that fit, a name the maker gave every switch, or the reporting
+// device itself are no answer. A firewall is never found by name: both units
+// of a pair carry the same one.
 func remoteDevice(ctx context.Context, tx *sql.Tx, ws string, obs LinkObservation) (string, error) {
 	one := func(query string, args ...any) (id string, many bool, err error) {
 		rows, err := tx.QueryContext(ctx, query, args...)

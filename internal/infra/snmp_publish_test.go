@@ -21,7 +21,7 @@ func TestSNMPTargetDirPublishAndCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := infra.OpenSNMPTargetDir(filepath.Join(base, "librenms+grafana", "t")); err == nil {
-		t.Fatal("accepted V1 overlap path")
+		t.Fatal("accepted reserved path")
 	}
 
 	dir, err := infra.OpenSNMPTargetDir(sub)

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Standalone blank-machine acceptance (E-R01 / E-R02): installs the offline
-# RC package with the real systemd units on a machine without V1, simulated
+# RC package with the real systemd units on a blank machine, simulated
 # SNMP devices and outbound network cut, then verifies real collection end to
 # end, restart persistence, a short v2soak run and a real upgrade/rollback.
 #

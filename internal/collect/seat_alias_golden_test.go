@@ -6,10 +6,9 @@ import (
 	"testing"
 )
 
-// ifAlias seat parsing matches V1 parse_ifalias (TEAM_RE, re.search) run by
-// V1 itself at tag v2.2.5; V2 additionally rejects team
-// outside 1..999 and seat outside 1..99.
-func TestSeatAliasMatchesV1Golden(t *testing.T) {
+// ifAlias seat parsing matches the golden (made at tag v2.2.5) and
+// additionally rejects team outside 1..999 and seat outside 1..99.
+func TestSeatAliasMatchesGolden(t *testing.T) {
 	raw, err := os.ReadFile("../../fixtures/v2/b3-players/dynamic-golden.json")
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +28,7 @@ func TestSeatAliasMatchesV1Golden(t *testing.T) {
 		switch {
 		case c.Team == nil:
 			if ok {
-				t.Errorf("%q: V1 no seat, V2 %d-%d", c.Alias, team, seat)
+				t.Errorf("%q: want no seat, got %d-%d", c.Alias, team, seat)
 			}
 		case *c.Team < 1 || *c.Team > 999 || *c.Seat < 1 || *c.Seat > 99:
 			if ok {
@@ -37,7 +36,7 @@ func TestSeatAliasMatchesV1Golden(t *testing.T) {
 			}
 		default:
 			if !ok || team != *c.Team || seat != *c.Seat {
-				t.Errorf("%q: V1 %d-%d, V2 %d-%d ok=%v", c.Alias, *c.Team, *c.Seat, team, seat, ok)
+				t.Errorf("%q: want %d-%d, got %d-%d ok=%v", c.Alias, *c.Team, *c.Seat, team, seat, ok)
 			}
 		}
 	}

@@ -14,7 +14,7 @@ func Validate(kind, address string, port int, rawURL, username string, refresh i
 }
 
 // ParseCiscoExcluded expands "ip dhcp excluded-address" lines, refusing
-// ranges wider than 65536 addresses (V1).
+// ranges wider than 65536 addresses.
 func ParseCiscoExcluded(text string) []string {
 	out, _ := parseCiscoExcluded(text)
 	return out

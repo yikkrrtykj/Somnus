@@ -19,17 +19,16 @@ import { useSignedIn } from "@/lib/session";
 import { SignIn } from "@/pages/Login";
 import { askedOf, CustomForm, EditButton, IdleCard, isService, useCanAdd, useIdleReason, type CustomRow } from "./PingCustom";
 
-// D2 Ping on the real ping domain and Ping history: V1 fixed groups and
-// the V1 responsive wall (5 / 4 / 3 / 2 / 1 columns), current reading per
-// target with its RTT + loss history (real timestamps, LIVE / HISTORY from
-// the global time context), multi-target compare (at most 4, V1
-// maxCompared and the server bound). A device can be added on the page
-// itself (PingCustom.tsx). Missing, lost, unknown and a true zero are
-// distinct readings.
+// D2 Ping on the real ping domain and Ping history: fixed groups and a
+// responsive wall (5 / 4 / 3 / 2 / 1 columns), current reading per target
+// with its RTT + loss history (real timestamps, LIVE / HISTORY from the
+// global time context), multi-target compare (at most 4, the server
+// bound). A device can be added on the page itself (PingCustom.tsx).
+// Missing, lost, unknown and a true zero are distinct readings.
 
 export const MAX_COMPARE = MAX_TARGETS;
 
-// V1 group order and their label keys; players belong to the tournament.
+// The group order and the label keys; players belong to the tournament.
 const GROUPS: [string, string][] = [
   ["core", "Core"],
   ["firewall_vip", "FW"],
@@ -47,7 +46,7 @@ const label = (g: string) => GROUPS.find(([c]) => c === g)?.[1] ?? "Custom";
 
 export type Reading = "ok" | "lost" | "missing" | "noPing" | "unknown";
 
-// VB-13: the V1 job infra-dist-ping probes distribution and access
+// VB-13: the job infra-dist-ping probes distribution and access
 // switches alike. Its targets are shown as access switches when their
 // device's own role (identity, from the topology domain) says so; the
 // Ping contract (jobs, groups, series) is unchanged.
@@ -59,7 +58,7 @@ export function displayGroup(p: PingResult, roles: Map<string, string>): string 
   return p.group;
 }
 
-// Columns of the V1 wall at the current width (the .ping-wall breakpoints).
+// Columns of the wall at the current width (the .ping-wall breakpoints).
 function useWallCols(): number {
   const of = () => {
     const w = window.innerWidth;

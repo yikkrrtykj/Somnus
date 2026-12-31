@@ -17,11 +17,10 @@ import (
 	"golang.org/x/net/websocket"
 )
 
-// The long connection (V1 feishu-ws-client.py, lark.ws.Client): Feishu
-// pushes card button callbacks over an outbound websocket, so the server
-// needs no public address. The app must choose "使用长连接接收" for events
-// and callbacks and subscribe card.action.trigger in the Feishu console,
-// as V1 required.
+// The long connection: Feishu pushes card button callbacks over an
+// outbound websocket, so the server needs no public address. The app
+// must choose "使用长连接接收" for events and callbacks and subscribe
+// card.action.trigger in the Feishu console.
 
 // CardAction is one card button press.
 type CardAction struct {

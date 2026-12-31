@@ -14,9 +14,9 @@ import (
 	"golang.org/x/net/idna"
 )
 
-// V1 resolution contract (platform_api/custom_ping_dns.py): A records only,
-// no cache, at most 64 answers, at most 8 CNAME hops, a 2 s budget per
-// resolution, at most 8 resolutions in flight.
+// Resolution contract: A records only, no cache, at most 64 answers, at
+// most 8 CNAME hops, a 2 s budget per resolution, at most 8 resolutions in
+// flight.
 const (
 	MaxAnswers     = 64
 	MaxCNAMEHops   = 8
@@ -32,7 +32,7 @@ const (
 	maxTTL         = 1<<31 - 1
 )
 
-// Resolution errors (V1 ERRORS; language neutral codes).
+// Resolution errors (language neutral codes).
 const (
 	DNSErrTimeout         = "timeout"
 	DNSErrNXDomain        = "nxdomain"
@@ -64,10 +64,10 @@ type Resolver interface {
 	ResolveA(ctx context.Context, name string) Answer
 }
 
-// ProbeHostname validates and normalises a DNS target name exactly as V1
-// (hostname + probe_hostname): IDNA to ASCII, lower case, at least two
-// labels, each label 1..63 of [a-z0-9-] not starting or ending with '-',
-// total <= 253, not all digits and dots, and not under .local / .localhost.
+// ProbeHostname validates and normalises a DNS target name: IDNA to ASCII,
+// lower case, at least two labels, each label 1..63 of [a-z0-9-] not
+// starting or ending with '-', total <= 253, not all digits and dots, and
+// not under .local / .localhost.
 func ProbeHostname(v string) (string, error) {
 	bad := errors.New("invalid DNS hostname")
 	if len(v) < 1 || len(v) > 254 || strings.TrimSpace(v) != v {
@@ -204,7 +204,7 @@ func (r WireResolver) ResolveA(ctx context.Context, name string) Answer {
 			// same name again would loop until the budget is spent.
 			return Answer{Err: DNSErrNoA, StartedAt: started}
 		}
-		// The chain left the answer: query the new name (V1 loop).
+		// The chain left the answer: query the new name.
 	}
 }
 

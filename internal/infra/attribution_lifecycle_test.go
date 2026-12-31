@@ -450,7 +450,7 @@ func TestCloseout2NewAPCandidateAttributionAndConflicts(t *testing.T) {
 		WorkspaceID: "ws-a",
 		ISP:         ISPConfig{AutoDiscovery: true, DiscoveryTargets: []string{"192.0.2.1"}, WANKeywords: []string{"wan", "telecom"}, DiscoveryMaxAge: 30 * time.Minute},
 		Wireless:    closeoutWL(true, true),
-		ICMP:        ICMPConfig{Quality: v1Quality},
+		ICMP:        ICMPConfig{Quality: testQuality},
 	}
 
 	rt := NewRuntime(Options{
@@ -1051,7 +1051,7 @@ func TestCloseout3GlobalRetainedSampleBudget(t *testing.T) {
 		return Config{
 			WorkspaceID: ws,
 			Gateways:    []Gateway{{ID: "gw:" + ip, Job: "infra-core-ping", Key: true, GatewayFile: GatewayFile{Name: ws, Kind: "core", Address: ip}}},
-			ICMP:        ICMPConfig{Quality: v1Quality},
+			ICMP:        ICMPConfig{Quality: testQuality},
 		}
 	}
 	c1, c2, c3 := mk("ws-1", "192.0.2.51"), mk("ws-2", "192.0.2.52"), mk("ws-3", "192.0.2.53")

@@ -21,9 +21,8 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
 )
 
-// Period bounds and defaults (COLLECTION-CONTRACT "采集周期分级"). V1 polls
-// sysUpTime every 600 s and LibreNMS treats FDB older than 900 s as stale;
-// inventory is not a metric and is never polled at 5 s or 15 s.
+// Period bounds and defaults (COLLECTION-CONTRACT "采集周期分级"). Inventory is
+// not a metric and is never polled at 5 s or 15 s.
 const (
 	MinPeriod              = 60 * time.Second
 	DefaultInventoryPeriod = 300 * time.Second

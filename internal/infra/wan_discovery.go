@@ -36,15 +36,13 @@ const (
 	GatewayInferred     = "subnet_first_host_inferred"
 	GatewayNone         = "none"
 	GatewayConfigured   = "configured"
-	sourceGateway       = "gateway"        // V1 discovery_source
-	sourceSubnetGateway = "subnet_gateway" // V1 discovery_source
+	sourceGateway       = "gateway"
+	sourceSubnetGateway = "subnet_gateway"
 )
 
-// DiscoveredLine is one WAN line found on one discovery target. Its V1
-// fields (Name, MetricName, Gateway, WANIP, MetricIfIndex, Source,
-// MetadataConflict) follow discover-isp-targets.py exactly; Evidence,
-// GatewayEvidence and RouteTable are the V2 explanation of the same
-// decision.
+// DiscoveredLine is one WAN line found on one discovery target.
+// Evidence, GatewayEvidence and RouteTable explain the decision behind
+// its other fields.
 type DiscoveredLine struct {
 	Name             string   `json:"name"`
 	MetricName       string   `json:"metric_name"`
@@ -62,12 +60,11 @@ type DiscoveredLine struct {
 	ManualName string `json:"manual_name,omitempty"`
 }
 
-// fold is the case folding used for name comparisons (V1 str.casefold;
-// identical for the names V1 accepts outside a few special letters).
+// fold is the case folding used for name comparisons.
 func fold(s string) string { return strings.ToLower(s) }
 
-// isWANLabel matches V1 is_wan_label: keywords ending in a digit bind on
-// a boundary so eth1 does not also claim eth10..eth15.
+// isWANLabel reports a label with a WAN keyword: keywords ending in a
+// digit bind on a boundary so eth1 does not also claim eth10..eth15.
 func isWANLabel(label string, keywords []string) bool {
 	lower := strings.ToLower(label)
 	for _, k := range keywords {
@@ -86,7 +83,7 @@ func isWANLabel(label string, keywords []string) bool {
 }
 
 // pyPrivate is CPython 3.13 ipaddress IPv4 _private_networks (minus its
-// exceptions): V1 _public_wan_address treats these as not routable.
+// exceptions): these are not routable.
 var pyPrivate = func() []netip.Prefix {
 	var out []netip.Prefix
 	for _, p := range []string{"0.0.0.0/8", "10.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24",
@@ -99,7 +96,7 @@ var pyPrivate = func() []netip.Prefix {
 
 var pyPrivateExceptions = []netip.Addr{netip.MustParseAddr("192.0.0.9"), netip.MustParseAddr("192.0.0.10")}
 
-// publicWANAddress is V1 _public_wan_address: not private, loopback,
+// publicWANAddress reports a public address: not private, loopback,
 // link-local, multicast or unspecified (CPython semantics).
 func publicWANAddress(s string) bool {
 	a, err := netip.ParseAddr(s)
@@ -138,9 +135,9 @@ func sameSubnet(a, b, mask string) bool {
 	return ok1 && ok2 && ok3 && x&m == y&m
 }
 
-// subnetGateway is V1 _subnet_gateway: the first usable host of a /30 or
-// larger static subnet, never the firewall's own address; /31, /32 and
-// malformed masks infer nothing.
+// subnetGateway is the first usable host of a /30 or larger static
+// subnet, never the firewall's own address; /31, /32 and malformed masks
+// infer nothing.
 func subnetGateway(wanIP, mask string) string {
 	ip, ok1 := ipUint(wanIP)
 	m, ok2 := ipUint(mask)
@@ -174,12 +171,12 @@ func bitsLen(x uint32) int {
 	return n
 }
 
-// ManualMetadata is V1 ISP_NAMES / ISP_IPS: display names bound to
-// discovered lines only through stable evidence.
+// ManualMetadata are display names bound to discovered lines only
+// through stable evidence.
 type ManualMetadata struct {
 	Names []string
 	// IPs are name -> WAN IP pairs in configuration order; a later name
-	// that folds to the same key replaces an earlier one (V1 dict).
+	// that folds to the same key replaces an earlier one.
 	IPs [][2]string
 	// Interfaces are name -> interface label pairs (V2 only): the label is
 	// looked for in place of the name.
@@ -255,10 +252,10 @@ func (m ManualMetadata) hasIP(address string) bool {
 }
 
 // DiscoverWAN maps one target's IF-MIB rows and WAN evidence to WAN lines
-// exactly as V1 discover_from_walks does, and explains each decision.
-// The default-route count is never the ISP count: a default route through
-// an interface without WAN evidence is not a line, repeated next hops are
-// one line, and a public address without a route is a line.
+// and explains each decision. The default-route count is never the ISP
+// count: a default route through an interface without WAN evidence is not
+// a line, repeated next hops are one line, and a public address without a
+// route is a line.
 func DiscoverWAN(ifs []snmp.IfRow, ev snmp.WANEvidence, keywords []string, manual ManualMetadata, metricTarget string) []DiscoveredLine {
 	labels := map[int]string{}
 	allLabels := map[int][]string{}
@@ -277,7 +274,7 @@ func DiscoverWAN(ifs []snmp.IfRow, ev snmp.WANEvidence, keywords []string, manua
 			labels[index] = value
 		}
 	}
-	// V1 order: every ifAlias, then every ifName, then every ifDescr.
+	// Every ifAlias, then every ifName, then every ifDescr.
 	sorted := append([]snmp.IfRow(nil), ifs...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].IfIndex < sorted[j].IfIndex })
 	for _, f := range sorted {
@@ -423,10 +420,10 @@ func DiscoverWAN(ifs []snmp.IfRow, ev snmp.WANEvidence, keywords []string, manua
 	return finalizeDiscovered(out, manual)
 }
 
-// bindManualMetadata is V1 bind_manual_metadata: a manual name is bound
-// only when every available stable evidence (unique WAN IP, unique label)
-// names the same line; ambiguity, disagreement or duplicates leave every
-// native identity untouched and mark the candidates as conflicting.
+// bindManualMetadata binds a manual name only when every available stable
+// evidence (unique WAN IP, unique label) names the same line; ambiguity,
+// disagreement or duplicates leave every native identity untouched and
+// mark the candidates as conflicting.
 func bindManualMetadata(lines []DiscoveredLine, manual ManualMetadata) {
 	var names []string
 	seenRaw := map[string]bool{}
@@ -537,9 +534,9 @@ func bindManualMetadata(lines []DiscoveredLine, manual ManualMetadata) {
 	}
 }
 
-// finalizeDiscovered is V1 finalize_discovered_results: bind manual
-// metadata, then make equal names unique with stable evidence (WAN IP or
-// gateway, never an ifIndex rank), then sort by name.
+// finalizeDiscovered binds manual metadata, then makes equal names
+// unique with stable evidence (WAN IP or gateway, never an ifIndex
+// rank), then sorts by name.
 func finalizeDiscovered(lines []DiscoveredLine, manual ManualMetadata) []DiscoveredLine {
 	bindManualMetadata(lines, manual)
 	groups := map[string][]int{}

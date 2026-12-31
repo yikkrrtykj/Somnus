@@ -165,7 +165,7 @@ func TestDeployLifecycle(t *testing.T) {
 	data := filepath.Join(s.root, "var/lib/monitor-v2")
 	cfgPath := filepath.Join(s.root, "etc/monitor-v2/config.json")
 
-	// Install: shadow mode, loopback, 1 s compute, V2 scrape profile.
+	// Install: shadow mode, loopback, 1 s compute.
 	s.ok(v1, "install.sh", "--mode", "shadow")
 	if s.link("current") != "releases/2.0.0-rc.test1" {
 		t.Fatalf("current: %q", s.link("current"))
@@ -175,9 +175,6 @@ func TestDeployLifecycle(t *testing.T) {
 		if !strings.Contains(cfg, want) {
 			t.Fatalf("config lacks %s:\n%s", want, cfg)
 		}
-	}
-	if !strings.Contains(read(t, filepath.Join(s.root, "etc/monitor-v2/v2-scrape.env")), "PLAYER_PING_SCRAPE_INTERVAL=2s") {
-		t.Fatal("scrape profile not installed")
 	}
 	if _, err := os.Stat(filepath.Join(data, "monitor.db")); err != nil {
 		t.Fatal("database not migrated")
@@ -205,34 +202,13 @@ func TestDeployLifecycle(t *testing.T) {
 
 	s.monitor("workspace-create", "-workspace", "before", "-name", "Before")
 
-	// Sampling profile: planned read-only, refused in shadow mode, applied
-	// only with the explicit cut-over flag (dry run here: no Docker).
-	v1dir := t.TempDir()
-	must(t, os.WriteFile(filepath.Join(v1dir, "docker-compose.yml"), []byte("services: {}\n"), 0o644))
-	must(t, os.WriteFile(filepath.Join(v1dir, ".env"), []byte("PLAYER_PING_SCRAPE_INTERVAL=5s\n"), 0o644))
-	plan := s.ok(v1, "scrape-profile.sh", "plan", "--v1-dir", v1dir)
-	if !strings.Contains(plan, "PLAYER_PING_SCRAPE_INTERVAL    5s           2s") {
-		t.Fatalf("plan:\n%s", plan)
-	}
-	if out, err := s.script(v1, "scrape-profile.sh", "apply", "--v1-dir", v1dir); err == nil || !strings.Contains(out, "confirm-cutover") {
-		t.Fatalf("unconfirmed apply: %v %s", err, out)
-	}
-	if out, err := s.script(v1, "scrape-profile.sh", "apply", "--v1-dir", v1dir, "--confirm-cutover"); err == nil || !strings.Contains(out, "shadow mode") {
-		t.Fatalf("apply in shadow mode: %v %s", err, out)
-	}
-	shadowOff := strings.Replace(read(t, cfgPath), `"shadow_mode": true`, `"shadow_mode": false`, 1)
-	must(t, os.WriteFile(cfgPath, []byte(shadowOff), 0o640))
-	out := s.ok(v1, "scrape-profile.sh", "apply", "--v1-dir", v1dir, "--confirm-cutover", "--dry-run")
-	if !strings.Contains(out, "--env-file "+filepath.Join(v1dir, ".env")+" --env-file "+filepath.Join(s.root, "etc/monitor-v2/v2-scrape.env")+" up -d --no-deps prometheus bigscreen") {
-		t.Fatalf("apply command:\n%s", out)
-	}
-	must(t, os.WriteFile(cfgPath, []byte(strings.Replace(shadowOff, `"shadow_mode": false`, `"shadow_mode": true`, 1)), 0o640))
-	if raw := read(t, filepath.Join(v1dir, ".env")); raw != "PLAYER_PING_SCRAPE_INTERVAL=5s\n" {
-		t.Fatal("V1 environment file changed")
+	// A shadow installation has no Prometheus of its own to reload.
+	if out, err := s.script(v1, "scrape-profile.sh", "apply"); err == nil || !strings.Contains(out, "shadow mode") {
+		t.Fatalf("scrape-profile in shadow mode: %v %s", err, out)
 	}
 
 	// Upgrade: backup first, previous kept.
-	out = s.ok(v2, "upgrade.sh")
+	out := s.ok(v2, "upgrade.sh")
 	if s.link("current") != "releases/2.0.0-rc.test2" || s.link("previous") != "releases/2.0.0-rc.test1" {
 		t.Fatalf("links after upgrade: %s %s\n%s", s.link("current"), s.link("previous"), out)
 	}
@@ -439,7 +415,7 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 	if strings.Contains(cfgText, "notifications_enabled") {
 		t.Fatalf("standalone config carries a notification switch:\n%s", cfgText)
 	}
-	// The console serves the venue LAN on V1's port; everything behind it
+	// The console serves the venue LAN on 8088; everything behind it
 	// stays on loopback.
 	if !strings.Contains(cfgText, `"listen": "0.0.0.0:8088"`) {
 		t.Fatalf("standalone install does not serve the LAN:\n%s", cfgText)
@@ -502,6 +478,11 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 		t.Fatalf("expected snmp/auth.yml mode 0600, got err=%v mode=%v", err, info.Mode())
 	}
 
+	// Nothing deletes from the stored history over HTTP.
+	if strings.Contains(read(t, filepath.Join(unitDir, "monitor-v2-prometheus.service")), "--web.enable-admin-api") {
+		t.Error("Prometheus serves its admin API")
+	}
+
 	unitNames := []string{
 		"monitor-v2.service",
 		"monitor-v2-prometheus.service",
@@ -515,17 +496,22 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 		}
 	}
 
-	// Standalone scrape-profile works without --v1-dir, reloads via HTTP, and refuses revert.
+	// scrape-profile reloads via HTTP and refuses what it does not know.
 	planOut := s.ok(standalonePkg, "scrape-profile.sh", "plan")
-	if !strings.Contains(planOut, "infra-isp-ping") || !strings.Contains(planOut, "isolated Standalone stack") {
+	if !strings.Contains(planOut, "infra-isp-ping") {
 		t.Fatalf("unexpected standalone scrape-profile plan output:\n%s", planOut)
 	}
 	s.ok(standalonePkg, "scrape-profile.sh", "apply")
 	if reloadHits.Load() != 1 {
 		t.Fatalf("expected 1 Prometheus reload hit, got %d", reloadHits.Load())
 	}
-	if out, err := s.script(standalonePkg, "scrape-profile.sh", "revert"); err == nil || !strings.Contains(out, "V1 docker-compose") {
-		t.Fatalf("expected standalone revert rejection, err=%v out=%s", err, out)
+	for _, args := range [][]string{{"revert"}, {"plan", "--v1-dir", t.TempDir()}} {
+		if out, err := s.script(standalonePkg, "scrape-profile.sh", args...); err == nil || !strings.Contains(out, "unknown argument") {
+			t.Fatalf("scrape-profile %v: err=%v out=%s", args, err, out)
+		}
+	}
+	if reloadHits.Load() != 1 {
+		t.Fatalf("a refused call reloaded Prometheus: %d", reloadHits.Load())
 	}
 
 	// Real systemd-analyze verify against rendered unit templates.

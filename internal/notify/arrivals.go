@@ -15,9 +15,8 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
-// New devices and renamed switches (V1 build_device_online_card and
-// build_sysname_change_card). They are news, not problems: one card, no
-// recovery, no alert event.
+// New devices and renamed switches. They are news, not problems: one
+// card, no recovery, no alert event.
 //
 // While a site is being set up devices appear one after another, and the
 // first scan of a range finds all of them. So a card waits until nothing
@@ -454,7 +453,7 @@ func (s *Service) reportArrivals(ctx context.Context, ws string, a *arrivals, ch
 	return nil
 }
 
-// arrivalCard is V1's card for one device, and one line each for several.
+// arrivalCard is a full card for one device, and one line each for several.
 func arrivalCard(m Message, t map[string]string) (title string, lines []string) {
 	a, c := m.Arrival, t["colon"]
 	n := len(a.Devices) + a.More

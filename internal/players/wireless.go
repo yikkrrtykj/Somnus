@@ -9,12 +9,10 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
 )
 
-// The devices in the wireless ranges. V1 scanned the ranges and gave every
-// address that answered a team and a seat by counting, which said nothing
-// about who it was. Here a device has a seat only when its MAC is the one
-// of a seat; a phone on a cable and on WiFi shows two different MACs, so it
-// stays without one. The list says which addresses are there, and the probe
-// says which of them answer.
+// The devices in the wireless ranges. A device has a seat only when its MAC
+// is the one of a seat; a phone on a cable and on WiFi shows two different
+// MACs, so it stays without one. The list says which addresses are there,
+// and the probe says which of them answer.
 
 // Guest is an address in the wireless ranges that belongs to no seat.
 type Guest struct {
@@ -24,8 +22,7 @@ type Guest struct {
 	SeenAt time.Time
 }
 
-// MaxGuests bounds the probed wireless devices of one Workspace (V1
-// PLAYER_WIRELESS_SCAN_MAX_HOSTS).
+// MaxGuests bounds the probed wireless devices of one Workspace.
 const MaxGuests = 512
 
 // sortGuests orders by address and cuts to MaxGuests, dropping the ones

@@ -84,9 +84,9 @@ type ProjectionSeat struct {
 	RTTms        *float64 `json:"rtt_ms"`
 	// RTTMeanMs: see SeatEntry.RTTMeanMs (RC.4 D3).
 	RTTMeanMs *float64 `json:"rtt_mean_ms"`
-	// Loss is the deciding entry's loss (0..1, the V1 player loss window)
-	// that decided Status (VB-02: the screen shows the loss % and the
-	// colour from one source); nil without a current sample.
+	// Loss is the deciding entry's loss (0..1, over the player loss
+	// window) that decided Status (VB-02: the screen shows the loss % and
+	// the colour from one source); nil without a current sample.
 	Loss *float64 `json:"loss"`
 	// SecondPC: another PC is on the same seat's port of a spare switch.
 	SecondPC bool `json:"second_pc,omitempty"`
@@ -102,7 +102,7 @@ func (p *Published) projection() Projection {
 		pt := ProjectionTeam{Team: t.Team}
 		for _, s := range t.Seats {
 			ps := ProjectionSeat{Seat: s.Seat, Status: s.Status, LatencyLevel: "unknown", SecondPC: s.Other != nil}
-			// The entry that decided the status (V1: one entry per seat).
+			// The entry that decided the status (one entry per seat).
 			for _, e := range s.Entries {
 				if e.Status == s.Status {
 					ps.Network, ps.LatencyLevel, ps.RTTms, ps.RTTMeanMs, ps.Loss = e.Network, e.LatencyLevel, e.RTTms, e.RTTMeanMs, e.Loss
@@ -856,7 +856,7 @@ func (f *fdbMemo) LookupFDBEvidence(ctx context.Context, ws, mac string, p inven
 }
 
 // carryDiscovered keeps players that an incomplete discovery could not
-// read, and players within the red grace (V1 PLAYER_OFFLINE_GRACE_SECONDS).
+// read, and players within the red grace.
 //
 // Incomplete discovery: a failed seat port, ARP or FDB lookup is unknown,
 // not "gone": a dynamically discovered player missing from this result

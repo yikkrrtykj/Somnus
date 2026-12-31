@@ -1,7 +1,6 @@
-// Checks a pasted Cisco "show running-config" (V1 platform.js
-// lintSwitchConfig): what the ports of the players need so that a wrong
-// cable or a private router does not take the event down. Pure rules over
-// the text; nothing is sent anywhere.
+// Checks a pasted Cisco "show running-config": what the ports of the
+// players need so that a wrong cable or a private router does not take
+// the event down. Pure rules over the text; nothing is sent anywhere.
 
 export type Level = "bad" | "warn" | "info";
 export type Source = "core" | "access" | "both";

@@ -234,7 +234,7 @@ func TestWANRebootContinuity(t *testing.T) {
 	if l.In.Steps["reboot"] != 1 || !near(l.In.BPS, 50e6) {
 		t.Fatalf("discontinuity: %+v", l.In)
 	}
-	// A failed scrape (up = 0) at a sample breaks it (V1 requires up).
+	// A failed scrape (up = 0) at a sample breaks it (up is required).
 	ev = evidenceSeries("192.0.2.1", 1, from, end, t0.Add(-time.Hour))
 	ev[0].Samples[len(ev[0].Samples)-1].V = 0
 	if l := ComputeWAN(lines, append(base, ev...), "", wanBind(lines), 10*time.Second, end, end).Lines[0]; l.In.BPS != nil {

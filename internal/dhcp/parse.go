@@ -1,13 +1,13 @@
-// Package dhcp is the V1 DHCP pool monitor migrated to Go (V2.0-D F01):
-// read-only pool, lease, conflict and statistics views of a Workspace's
-// DHCP server. Two sources are supported: the V1 Cisco IOS/IOS-XE core
-// switch read over Telnet (show ip dhcp ...), and a Kea DHCPv4 server
-// through its Control Agent (config-get, stat-lease4-get, lease4-get-all).
+// Package dhcp is the DHCP pool monitor (V2.0-D F01): read-only pool,
+// lease, conflict and statistics views of a Workspace's DHCP server. Two
+// sources are supported: a Cisco IOS/IOS-XE core switch read over Telnet
+// (show ip dhcp ...), and a Kea DHCPv4 server through its Control Agent
+// (config-get, stat-lease4-get, lease4-get-all).
 //
 // Every read is bounded (connection, per-step and total deadlines, output
 // size, page count, address expansion) and serialised per Workspace; a
 // cached result is reused for at least MinInterval so several browsers
-// cannot open more than one device session per interval (V1 contract).
+// cannot open more than one device session per interval.
 package dhcp
 
 import (
@@ -21,7 +21,7 @@ import (
 	"sync"
 )
 
-// Pool levels (V1 cisco_dhcp.py: bad >= 90 %, warn >= 80 %).
+// Pool levels (bad >= 90 %, warn >= 80 %).
 const (
 	LevelGood = "good"
 	LevelWarn = "warn"
@@ -30,10 +30,10 @@ const (
 	LevelUnknown = "unknown"
 )
 
-// MaxBindings bounds a lease or ARP table (V1: 65536).
+// MaxBindings bounds a lease or ARP table.
 const MaxBindings = 65536
 
-// maxExclusionSpan refuses pathological excluded-address ranges (V1).
+// maxExclusionSpan refuses pathological excluded-address ranges.
 const maxExclusionSpan = 65535
 
 // Pool is one address pool.
@@ -63,7 +63,7 @@ type Pool struct {
 	Unknown []string `json:"unknown,omitempty"`
 }
 
-// Statistics are the server counters V1 shows.
+// Statistics are the server counters.
 type Statistics struct {
 	AutomaticBindings int `json:"automatic_bindings"`
 	ManualBindings    int `json:"manual_bindings"`
@@ -72,9 +72,9 @@ type Statistics struct {
 }
 
 // Binding is one active lease or one observed neighbour. IP and Detail
-// (the row as read) are the V1 contract; the other fields are the row's
-// columns as parsed (UI-R2-E), empty when the device did not print them or
-// the row could not be read column by column (then only Detail is kept).
+// (the row as read) are always set; the other fields are the row's columns
+// as parsed (UI-R2-E), empty when the device did not print them or the row
+// could not be read column by column (then only Detail is kept).
 type Binding struct {
 	IP     string `json:"ip"`
 	Detail string `json:"detail"`
@@ -150,7 +150,7 @@ func normalizeMAC(s string) string {
 
 func round1(v float64) float64 { return math.Round(v*10) / 10 }
 
-// level is the V1 anomaly rule of a pool.
+// level is the anomaly rule of a pool.
 func level(util float64) string {
 	switch {
 	case util >= 90:
@@ -161,7 +161,7 @@ func level(util float64) string {
 	return LevelGood
 }
 
-// finish computes the derived fields of a pool (V1: usable = total -
+// finish computes the derived fields of a pool (usable = total -
 // excluded, available = usable - leased, utilization = leased / usable).
 func finish(p *Pool) {
 	usable := p.Total - p.Excluded
@@ -285,8 +285,8 @@ func fromU32(v uint32) netip.Addr {
 	return netip.AddrFrom4([4]byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)})
 }
 
-// parseCiscoExcluded expands "ip dhcp excluded-address" lines (V1 refuses
-// ranges wider than 65536 addresses) with a bound on the whole
+// parseCiscoExcluded expands "ip dhcp excluded-address" lines (ranges
+// wider than 65536 addresses are refused) with a bound on the whole
 // expansion: past MaxBindings addresses it stops and reports false, so a
 // few short lines cannot make every dashboard read allocate millions of
 // strings. The caller then shows the exclusions as unknown.
@@ -352,8 +352,8 @@ func parseRange(r string) (uint32, uint32, bool) {
 }
 
 // AttachPoolAddresses attaches the exclusions and conflicts that fall
-// inside each pool's range (V1 attach_dhcp_pool_exclusions; conflicts per
-// pool drive the V1 "attention" filter).
+// inside each pool's range (conflicts per pool drive the "attention"
+// filter).
 func AttachPoolAddresses(pools []Pool, excluded, conflicts []string) {
 	parse := func(list []string) []netip.Addr {
 		var out []netip.Addr

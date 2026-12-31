@@ -8,11 +8,10 @@
 | [somnus-probe](../../probe/README.md) | ICMP/TCP/HTTP 探测（2.2.8 及以前为 Blackbox Exporter，job 和指标名不变） | `probe_success` 按协议解释；应用失败率独立于 ICMP 丢包 |
 | UniFi 控制器 | AP 在线、客户端数、控制器观测（V2 直接登录读取，不需要 Unpoller） | 独立于 AP ICMP；缺样或陈旧产生 Unknown/Stale |
 | Go 专项 | 指定 GET、身份和厂商 MIB、LLDP/CDP/FDB | 限目标、轮次、并发、请求与返回规模；按源保留证据，不无限 walk。切换后由 somnus-snmp 按同样顺序问、给同样的报告；周期、上限、身份和告警判断仍在 Go |
-| LibreNMS / Grafana | 可选资产与历史 RRD / 工程师排障 | 按兼容矩阵逐步解绑；保留 authenticated Inspector 的退化语义 |
 
 指标记录源身份、采集时间、可辨别的查询成功/失败、单位及质量。Counter64 流量使用同一身份、同一 epoch 的有效样本；下降触发 reset/重基线，缺样不补 0。WAN 冻结键保持目标+ifIndex，在 V2 内部另用稳定 Port ID 映射；VIP/物理成员不能重复汇总。Tunnel 按 per-tunnel IF-MIB 来源及 SA/重协商窗口检验，SVI 明确计数方向且不与 WAN/Tunnel 相加。禁重复抓取生产目标。阶段0只审计已合入的 ISP 输入输出契约。
 
-| 设备族 | 已实现且有 V1 证据 | 待验能力 |
+| 设备族 | 已实现 | 待验能力 |
 | --- | --- | --- |
 | Cisco Catalyst（含相关 2960X/3850/C1000 夹具） | Supported：标准身份、端口与已有逐型 Inspector；两段 ifName 与聚合证据按测试处理 | 不同 IOS/IOS XE Syslog/Trap 格式、同步精度与型号负载预算 Unknown |
 | Hillstone HA | Supported：VIP 出口、成员可达/健康、指定 Tunnel/SVI 证据见 #104 | 具体固件 Trap/故障切换完整实证 Unknown |
@@ -36,13 +35,13 @@ Supported 必须按型号/固件/配置绑定可核查证据；Unsupported 需�
 
 ## 无线与 FDB
 
-先独立迁移 infra-ap-ping 目标生成，保留去重、原子发布、陈旧降级和 System Health。AP 控制器在线/ICMP 各有来源与时刻，AP 不计入原基础设施分母。退役 AP 定位及影子之前，逐项验证 Unpoller、Grafana、告警、AP 纳管、选手机位及非 AP 的 FDB 消费者。证据和处置见 [V1 兼容矩阵](V1-COMPATIBILITY-MATRIX.md)。
+infra-ap-ping 目标独立生成，去重、原子发布、陈旧降级并进 System Health。AP 控制器在线/ICMP 各有来源与时刻，AP 不计入基础设施分母。
 
 AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启动后头一次读表时，AP 名单、AP 所在 VLAN 或交换机身份可能还没读到；每 15 秒检查一次，有没查过的 AP 或 VLAN、或读表后才认出交换机，就提前读一次，同一台相隔至少 30 秒，各台错开 0.2 秒（#391）。
 
 ## Prometheus 查询底座（B0-4）
 
-- 只有服务端模板：B0 代表性模板 `interface_traffic`、`interface_errors`、`device_scrape_up`、`interface_traffic_recorded`；B1 V1 合同模板见下文“B1 采集运行时”（WAN、HA、Tunnel、SVI、DNS 与选手业务属 B2/B3）。请求只能指定模板、本 Workspace 的设备或端口、时间范围与步长；任何 PromQL、匹配器或额外参数一律拒绝。
+- 只有服务端模板：B0 代表性模板 `interface_traffic`、`interface_errors`、`device_scrape_up`、`interface_traffic_recorded`；B1 模板见下文“B1 采集运行时”（WAN、HA、Tunnel、SVI、DNS 与选手业务属 B2/B3）。请求只能指定模板、本 Workspace 的设备或端口、时间范围与步长；任何 PromQL、匹配器或额外参数一律拒绝。
 - 指标允许名单固定在代码中；选择器只用精确匹配，标签名来自合同（`prometheus_target_label`，默认 `instance`；`prometheus_ifindex_label`，默认 `ifIndex`；模板固定标签，如 `job="snmp"`），值来自已校验的地址与 ifIndex，并按 PromQL 字符串规则转义。
 - 绑定：按查询时间范围读取该设备管理地址与该端口 ifIndex 的有效窗，形成若干段，每段单独查询。每段记录真实绑定起点 `binding_from`（不随查询范围裁剪），据此判定数据归属（B0-R01）：
   - 一个求值时刻 t 的点只有在其全部源样本都属于本绑定时才返回，即 t − horizon ≥ binding_from（Prometheus 窗口与 lookback 都是左开区间）；
@@ -87,10 +86,10 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 
 **交换机负载**：每个 SNMP 请求都由交换机 CPU 处理，发给交换机自身的 Ping 也是，所以不变的内容不重复读。以下记忆按管理地址保存在内存里，身份、启动时间或接口数一变就全部作废：
 - ENTITY 表（含别名映射）：每轮只用一次 GET 核对 `entLastChangeTime` 和机箱序列号，有变化或满 1 h 才整表重读；没读全的不记。传感器表只读类型一列找出光功率传感器，随 ENTITY 一起重读；光功率读数仍每轮读。这两类表每个请求最多 10 行。
-- 设备型号（新设备上线卡片用，取值同 V1）：依次取 ENTITY 机箱型号（堆叠里不同型号用“ / ”连）、最顶层部件型号、`sysDescr`（山石、WatchGuard、华为、H3C、思科 SMB）、`sysObjectID`（CISCO-PRODUCTS-MIB）。清单采集已读到 ENTITY 的不另外请求；没有的（防火墙不读 ENTITY、没有 `entLastChangeTime`、刚开机表还没起来）在提交之后单独读类型、型号、上级三列，每次开机只问一轮，最多 6 s，不推迟卡片。读不到留空，不补发。
+- 设备型号（新设备上线卡片用）：依次取 ENTITY 机箱型号（堆叠里不同型号用“ / ”连）、最顶层部件型号、`sysDescr`（山石、WatchGuard、华为、H3C、思科 SMB）、`sysObjectID`（CISCO-PRODUCTS-MIB）。清单采集已读到 ENTITY 的不另外请求；没有的（防火墙不读 ENTITY、没有 `entLastChangeTime`、刚开机表还没起来）在提交之后单独读类型、型号、上级三列，每次开机只问一轮，最多 6 s，不推迟卡片。读不到留空，不补发。
 - 温度、风扇、电源（CISCO-ENVMON-MIB）和 PoE（POWER-ETHERNET-MIB，每口功率用 CISCO-POWER-ETHERNET-EXT-MIB）每 10 min 读一次，排在清单采集最后；有哪些部件、名称和告警温度 1 h 重读一次。48 口 PoE 交换机每次约 7 个请求，重读清单那次约 24 个。第一次读到的交换机不读，读不到就不显示。不读传感器大表（CISCO-ENTITY-SENSOR-MIB）里的温度。
 - 桥端口表 5 min 读一次；转发表里出现表中没有的端口时立即重读。只有 BRIDGE-MIB（没有 Q-BRIDGE）或只有 ipNetToMedia（没有 ipNetToPhysical）的设备，1 h 内不再问那张空表。
-- 思科 IOS 每个 VLAN 一份 BRIDGE-MIB，普通团体字只给 VLAN 1（有的型号全空）。交换机有座位端口、又没有在座位端口上读到 MAC 时，用“团体字@VLAN”读转发表和桥端口表（V1 相同做法）。只读座位端口所在的 VLAN（`vmVlan`，5 min 问一次）；交换机不答，或在那里没读到 MAC 时，读用途为“选手”的业务 VLAN。对应不上接口的桥端口跳过；从没应答过的 VLAN 当作交换机没有，5 min 再问一次；应答过又不应答的按没读到处理，不当成没人。普通转发表为空的，5 min 内不再读。每次多 2 个请求，其他厂商、没有座位的交换机、Q-BRIDGE 已读到座位的都不按 VLAN 读。
+- 思科 IOS 每个 VLAN 一份 BRIDGE-MIB，普通团体字只给 VLAN 1（有的型号全空）。交换机有座位端口、又没有在座位端口上读到 MAC 时，用“团体字@VLAN”读转发表和桥端口表。只读座位端口所在的 VLAN（`vmVlan`，5 min 问一次）；交换机不答，或在那里没读到 MAC 时，读用途为“选手”的业务 VLAN。对应不上接口的桥端口跳过；从没应答过的 VLAN 当作交换机没有，5 min 再问一次；应答过又不应答的按没读到处理，不当成没人。普通转发表为空的，5 min 内不再读。每次多 2 个请求，其他厂商、没有座位的交换机、Q-BRIDGE 已读到座位的都不按 VLAN 读。
 - 每张表记住上次行数，最后一个请求只要剩下的行，不读到后面无关的表里。CPU 和内存的抓取（`cisco_resources`）每个请求 5 行。
 - 舞台座位不减：转发表和网口状态每 15 s、ARP 每 20 s 读一次，请求之间不留空。只有座位网口速率和双工改为网口刚接通时读，之后每 60 s 一次。
 - 同一张表几列合成一个 GETBULK（RFC 3416 按行回答，每次最多 40 个值）；第一次读、答案不按行回来或报 tooBig 时逐列读，这台设备重启前不再合并。
@@ -103,22 +102,22 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 
 ## B1 采集运行时
 
-**开启与配置**：默认关闭（`infra_enabled=false`）。开启时必须给出绝对路径的 `infra_file` 与 `prometheus_url`。`infra_refresh_interval` 是调度节拍，1–30 s，默认 5 s；各域按自己的节奏刷新（网关 5 s，WAN / Remote OB 10 s，业务 VLAN / HA / 资源 / 无线 30 s），不会每个节拍都重查 15 min 趋势。`infra_ap_target_dir` 是 AP 目标文件的受控目录，必须是绝对路径，且不能与 V1 目录 `/etc/prometheus/targets/topology` 重叠（含符号链接解析后）。
+**开启与配置**：默认关闭（`infra_enabled=false`）。开启时必须给出绝对路径的 `infra_file` 与 `prometheus_url`。`infra_refresh_interval` 是调度节拍，1–30 s，默认 5 s；各域按自己的节奏刷新（网关 5 s，WAN / Remote OB 10 s，业务 VLAN / HA / 资源 / 无线 30 s），不会每个节拍都重查 15 min 趋势。`infra_ap_target_dir` 是 AP 目标文件的受控目录，必须是绝对路径，且不能与保留目录 `/etc/prometheus/targets/topology` 重叠（含符号链接解析后）。
 
 文件按 Workspace 给出以下内容：ISP 线路、HA 单元、Remote OB / 业务 VLAN 条目、网关、资源目标、`icmp` 和 `wireless`。约束如下：
 - 未知字段拒绝，文件上限 1 MiB。
 - 数量上限：ISP 16 条，隧道 8 条，业务 VLAN 32 个，单元 16，网关与资源各 256。
 - 业务 VLAN 用途：`player`、`production`、`media`、`server`、`ob`、`staff`（工作人员）、`lops`（赛事）、`other`；页面都按 VLAN 编号从小到大显示，与填写顺序无关。
 - 只对 active Workspace 生效。
-- `icmp`：`loss_pct`（0–100]、`rtt_ms`（0–60000]，对应 V1 的 `BIGSCREEN_PING_QUALITY_LOSS_PCT` / `_RTT_MS`；V1 `.env.example` 为 5 / 50。未配置时质量为 Unknown，从不假定阈值。`intervals` 可覆盖 V1 的 job 间隔（ISP 1 s、AP 5 s、其他 2 s），整秒 1 s–1 m。
+- `icmp`：`loss_pct`（0–100]、`rtt_ms`（0–60000]。未配置时质量为 Unknown，从不假定阈值。`intervals` 可覆盖 job 间隔（ISP 1 s、其他 2 s），整秒 1 s–1 m。
 - `wireless`：控制器（unifi job 的 `instance`）、1–16 个站点、1–32 个 AP 网段（IPv4，/8 或更长，主机位为 0）为必填。一个（控制器，站点）只属于一个 Workspace；冲突时两边都为 `scope_conflict`。
 - 配置中不能给出 AP 目标路径。每个 Workspace 的文件固定为 `ap-targets-<sha256(ws) 前 8 字节>.json`。
 
 **SNMP 团体字**：`credentials.<名称>` 可以用 `community`（页面填写的秘密字段，封存在配置里，只能通过配置事务写入，采集文件里不接受）、`community_env` 或 `community_file`；`community` 优先，后两者作后备。三者都没有时预检报 `snmp_community_missing`。Standalone 下，填写的团体字另写入 `DATA/snmp/auth.yml`（`0600`），每个凭据一个 auth（`<workspace>/<凭据名>`），并让 SNMP Exporter 重新读取；发布的 SNMP 目标带 `__meta_snmp_auth`，没有填写的凭据不带，仍用 `/etc` 里的 `global`。只在 infra 段出现的设备，防火墙类用防火墙的凭据，其余用找交换机的凭据。
 
-**按网段自动找交换机**（`internal/discover`，对应 V1 `SWITCH_DISCOVERY_RANGE`）：采集段的 `discovery` 给出 `ranges`、`stage_ranges`、`credential` 和可选的 `role`（`ranges` 里找到的角色：`access` 默认，或 `stage`）。`stage_ranges` 里找到的是舞台交换机；同一地址写在两处时算舞台。
+**按网段自动找交换机**（`internal/discover`）：采集段的 `discovery` 给出 `ranges`、`stage_ranges`、`credential` 和可选的 `role`（`ranges` 里找到的角色：`access` 默认，或 `stage`）。`stage_ranges` 里找到的是舞台交换机；同一地址写在两处时算舞台。
 - 两个列表的每项是单个 IPv4、末段范围（`10.20.0.10-40`）、完整范围或 CIDR，合计最多 1024 个地址。网段没有内置默认值，换场地只改这里；网段内的地址不需要再写进 `allowed_cidrs`。
-- 应用后立即查找，之后每 5 min 一轮。每个地址只发一次 SNMP 身份请求（1 s 超时，丢包重发一次，32 个并发），判断规则与 V1 `classify_identity` 相同。
+- 应用后立即查找，之后每 5 min 一轮。每个地址只发一次 SNMP 身份请求（1 s 超时，丢包重发一次，32 个并发），判断规则见 `internal/discover/classify.go`。
 - 只有确认是交换机的地址才加入监控：SNMP 采集、Ping（`infra-dist-ping`）、基础设施页的设备列表，以及 Standalone 的 Prometheus 目标。空地址、只响应 Ping 的地址和其他设备不加入，也不告警。有 SNMP 响应但不能确认的地址列在 `unconfirmed`，由操作员决定是否手动添加。
 - 找到的交换机只进入运行计划，不写配置修订。同一地址已手动填写时以手动为准，防火墙 VIP 和成员地址不查找。两个 Workspace 的网段重叠时，一台交换机只归一个 Workspace 采集。
 - 结果保存在 `discovered_switches`（迁移 0024），重启后立即继续监控。不再响应的交换机保留 24 h，期间照常报离线，之后自动移除；整个网段都没有响应时不移除（可能是监控机自己断网）。修改网段后，旧网段的交换机立即停止监控。
@@ -126,8 +125,8 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 
 **设备只填一次**（`internal/wsconfig/derive.go`）：每台设备只写在它自己的段里，其他段加载时（预检同样）自动补上，补的内容不写进配置修订。
 - 采集段的交换机（core / stage / access）进入基础设施段的 `gateways` 和监控段的 Ping 目标；角色为 stage 的归舞台分组，不看名称。
-- 填了防火墙 VIP，页面就打开 `isp.auto_discovery` 并把 VIP 写进 `discovery_targets`；线路要名称、防火墙接口（`interface`，页面从读到的接口里选）和带宽；IP、网关从防火墙读。写了接口的线路一定绑定它，防火墙没给公网地址或路由也照样有流量；没写接口的仍按 V1 的规则自动找。没绑上时线路带原因：`firewall_not_read`（SNMP 读不到防火墙）或 `no_trusted_interface_identity`（读到了，但对不上），并附防火墙的接口清单。手动关掉后不会自己打开。
-- ISP 线路的网关进入 `gateways` 和 Ping 目标；没写网关的线路，用防火墙上找到的网关做 Ping 目标（同 V1，`internal/app/discovery.go` 的 `withFoundLines`，只进运行计划）；写了的以写的为准，和找到的不同时线路标 `gateway_differs_from_discovery`；防火墙 VIP、成员和 `gateways` 里的服务器进入 Ping 目标。
+- 填了防火墙 VIP，页面就打开 `isp.auto_discovery` 并把 VIP 写进 `discovery_targets`；线路要名称、防火墙接口（`interface`，页面从读到的接口里选）和带宽；IP、网关从防火墙读。写了接口的线路一定绑定它，防火墙没给公网地址或路由也照样有流量；没写接口的按名称规则自动找。没绑上时线路带原因：`firewall_not_read`（SNMP 读不到防火墙）或 `no_trusted_interface_identity`（读到了，但对不上），并附防火墙的接口清单。手动关掉后不会自己打开。
+- ISP 线路的网关进入 `gateways` 和 Ping 目标；没写网关的线路，用防火墙上找到的网关做 Ping 目标（`internal/app/discovery.go` 的 `withFoundLines`，只进运行计划）；写了的以写的为准，和找到的不同时线路标 `gateway_differs_from_discovery`；防火墙 VIP、成员和 `gateways` 里的服务器进入 Ping 目标。
 - 核心交换机开了 `fdb` 就一定读 ARP，否则找不到有线选手的 IP。
 - 监控段的 `loss_pct` / `rtt_ms` 同时用作 `icmp` 门槛；`icmp` 自己写了的以它为准。
 - 已经写出的条目优先，键仍是 `<job>|<address>`：同一设备不会 Ping 两次。
@@ -163,7 +162,6 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 - 大于 2^53 的值、同一时刻的重复样本（两者都丢弃，并在此处断开）、不可归属或区间存在其他持有者的样本都会使序列断开。计数器下降、`ifCounterDiscontinuityTime` 变化、`sysUpTime` 推出的启动时刻变化（含重启后计数器从更高值重新开始）、无效值，所在窗口都不给速率，而不是生成尖峰。真实的 0 保留为 0。
 - 当前值在刷新时刻计算，不落在 30 s 网格上，且要求完整样本对及中间步骤均属于当前连续段。趋势固定 15 min：外网线路和 Remote OB 每次读数一个点（10 秒），其余 30 s 步长。
 - WAN 与 Tunnel/SVI 当前值、趋势和总和使用同一归属、连续性与 `sysUpTime` 启动纪元证据。`continuity`：样本处同时有 discontinuity time、`up==1` 和已知启动时刻才为 `confirmed`，否则明确为 `unverified`，并降低置信度。保留 B0 已接受的抓取间隔内重启观测延迟与 ABA 边界。
-- 与 V1 `rate([1m])*8` 的差异见 [V1 兼容矩阵](V1-COMPATIBILITY-MATRIX.md)，两者并非处处相同。
 
 **WAN 发现顺序（B2-R03）**：
 - 采集引擎在本轮身份 intake 决定之后才交付 WAN 证据。只有 intake 接受、且数据库显示 verified / 未 retired 的持有者延续本次 boot 时，报告才为 confirmed 并带上设备。
@@ -200,8 +198,8 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 - 填好并启用后，AP 自动进 Ping；`ap_ranges` 可不填，不填时控制器报的 IPv4 地址都算。AP 换了 IP 会跟着换。
 - 离线 AP（已采用待上线，或已撤走）在控制器里保留上次的 IP，该 IP 可能已分给另一台。多台 AP 同一 IP 时：只有一台在线，用在线的；都离线，保留原来在 Ping 的那台，没有则用控制器最后听到的那台；两台都在线，原来在 Ping 的那台再保留 2 分钟（刚上线的 AP 会短暂显示旧 IP），之后都不 Ping，按 IP 冲突列出（`ip_shared_by_macs`）；在线状态未知或无法区分时都不 Ping。让出 IP 的离线 AP 列为 `address_taken_over`，上线拿到自己的 IP 后照常 Ping 和报上线。
 - 发布前批量提取全部 AP 候选地址进入 B0 `Holders`、配置网关与自动发现 ISP 网关碰撞及跨 Workspace/多站点 scope 检查；任何新增候选或已发布目标在冲突（含非无线轮询周期、大量下降暂留、Workspace 移除、无线 `scope_conflict` 或重启恢复失效）时立即剔除并撤销目标文件，不残留在有效探测文件。同 MAC 多 IP 或多站点亦剔除。
-- Shadow 模式下 AP 仍由 V1 探测，V2 不发布 AP 目标（`publish_targets` 继续被预检拒绝）。
-- `unpoller_device_info`（V1 的 Prometheus 指标，按 `instance`、`site_name`、`type="uap"` 限定）只在没填 UniFi、又手写了 `infra.wireless` 时使用；`label_contract_verified` 默认关闭，未验证前置信度不高于 partial。
+- Shadow 模式不发布 AP 目标（`publish_targets` 继续被预检拒绝）。
+- `unpoller_device_info`（Unpoller 的 Prometheus 指标，按 `instance`、`site_name`、`type="uap"` 限定）只在没填 UniFi、又手写了 `infra.wireless` 时使用；`label_contract_verified` 默认关闭，未验证前置信度不高于 partial。
 - 大量下降（≥10 个目标下降 ≥50%）需要两次读到同一集合摘要才确认（暂留集同步剔除新增冲突目标）。
 - 目标文件的写入顺序：临时文件 → fsync → rename → 目录 fsync。路径必须是受控目录内的普通文件（Lstat）。结果为 done / not_written / unconfirmed。
 - 重启后从文件恢复为 stale（`recovered_after_restart`），1 h 后或未获发布授权/冲突时立即清空失效；过期或撤销的列表绝不作为当前列表。
@@ -210,7 +208,7 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 
 | 域 | 来源（job / 地址标签） | 指标与方向 | 单位 | 窗口 / 新鲜度 | 规则 |
 | --- | --- | --- | --- | --- | --- |
-| WAN（B2-1/B2-2） | `firewall-snmp` / `instance` + `ifIndex`；`infra-fw-snmp` / `target_ip`（`sysUpTime`） | `ifHCInOctets` = 下行，`ifHCOutOctets` = 上行；`ifCounterDiscontinuityTime`、`up`、`sysUpTime` 作连续性证据 | bit/s（×8） | 1 m 窗口（与 V1 `rate(...[1m])*8` 的取样区间相同，但不外推、按归属与连续性断开）；当前值 60 s 或 3 次抓取后过期 | 线路身份冻结为 metric_target + metric_ifindex，归属来自 B0；VIP / 单元视图需要证据才去重，仅 logical 计入总和；容量按方向，任一方向缺失即总利用率不显示，绝不默认 1 Gbps；不与 Tunnel / SVI 相加 |
+| WAN（B2-1/B2-2） | `firewall-snmp` / `instance` + `ifIndex`；`infra-fw-snmp` / `target_ip`（`sysUpTime`） | `ifHCInOctets` = 下行，`ifHCOutOctets` = 上行；`ifCounterDiscontinuityTime`、`up`、`sysUpTime` 作连续性证据 | bit/s（×8） | 1 m 窗口（不外推，按归属与连续性断开）；当前值 60 s 或 3 次抓取后过期 | 线路身份冻结为 metric_target + metric_ifindex，归属来自 B0；VIP / 单元视图需要证据才去重，仅 logical 计入总和；容量按方向，任一方向缺失即总利用率不显示，绝不默认 1 Gbps；不与 Tunnel / SVI 相加 |
 | HA（B2-3） | `infra-fw-ha-snmp` / `target_ip` | `sysHAStatus`（4 master、3 backup…） | 枚举 | 180 s | 角色只来自 sysHAStatus 与当前有效设备绑定；成员还没读到、没有设备身份时，只要该地址没有别的 Workspace 持有或登记，就按配置的成员地址采信；VIP 不可达单独判 Down（`vip_unreachable`）；normal / standby_faulty / dual_active_suspected / no_active / mode_mismatch / single_unit / unknown |
 | HA，WatchGuard FireCluster | `infra-fw-watchguard-snmp` / `target_ip`（VIP 和成员） | `wgFirstMemberRole`、`wgSecondMemberRole`（3 master、2 backup） | 枚举 | 180 s | 任一地址的应答都带两台成员的角色，取最新一次。MIB 只给序列号，不给管理地址；对应关系按运行时间推断：VIP 由主机应答，成员中运行时间与 VIP 相差 1 s 以内、另一台相差 5 s 以上时确定，确定后记住。推断不出时照样判断主备是否正常，成员写 FireCluster 1、2，不猜是哪台。两次读数不在同一秒，只有两台在对方之后仍各自为主才算 `dual_active_suspected`。序列号不进页面和接口 |
 | Remote OB（B2-4） | `firewall-snmp` / `instance`；`infra-fw-snmp` / `target_ip`（`sysUpTime`） | 隧道接口 In/Out、`ifOperStatus`、`ifCounterDiscontinuityTime`、`up`、`sysUpTime` | bit/s | 步进模式，回看 35 s；40 s 过期 | 接口按名称经 B0 `port_names` 绑定；完整当前段与 `sysUpTime` 连续性核验与 WAN 对齐；接口、运行状态、流量、SA、出口 ISP 五项事实分开；SA 固定 `unverified`，出口 ISP `unknown` |
@@ -220,11 +218,9 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 | 无线（B2-7） | UniFi 控制器接口（AP 每 5 s，WiFi 设备约每 10 s）；AP ICMP `infra-ap-ping` | 控制器视角与 AP ICMP 分开 | — | 控制器信息 90 s | 只用假控制器测过，真机待验；规则见上 |
 
 **WAN 清单（B2-1，迁移 0011）**：
-- 线路来源：手工固定（target + ifIndex）；自动发现（判定与 V1 `discover-isp-targets.py` 一致，附 V2 证据 `route_ifindex_wan_filter` 等；另外，名称或公网地址写在 `isp.lines` 里的接口一律算 WAN 口，不用再加关键词，如 WatchGuard 的 `eth0`）；两者合并；仅有名称的 `manual_unbound`。
+- 线路来源：手工固定（target + ifIndex）；自动发现（附证据 `route_ifindex_wan_filter` 等；另外，名称或公网地址写在 `isp.lines` 里的接口一律算 WAN 口，不用再加关键词，如 WatchGuard 的 `eth0`）；两者合并；仅有名称的 `manual_unbound`。
 - 线路状态：current；stale（目标最近一次发现不完整、失败或过旧时，保留最后已知良好）；historical（端口变更、设备替换、移除，保留至 64 条）；unbound。
 - 写入：清单只在内容变化时写入，生成号 +1；并发变化被拒绝，不覆盖。未变化的刷新只用读事务判定。
-
-**比 V1 更严格的规则（已标注）**：见 [V1 兼容矩阵](V1-COMPATIBILITY-MATRIX.md) 的 B2 对照表。
 
 ## B3 监控运行时
 
@@ -235,30 +231,30 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 | `monitor_enabled` | false | — | B3 运行时总开关；生产保持关闭或受既有显式门禁控制 |
 | `monitor_file` | — | 绝对路径 | 每个 Workspace 的 Ping / 选手 / 拓扑配置 |
 | `monitor_refresh_interval` | 1 s | 1–30 s | Ping 与 Players 计算节拍（V2.0-D F02；V2.0-C 及以前为 2 s） |
-| `monitor_custom_target_dir` | 空（从不写） | 绝对路径；不得与 V1 目标目录重叠 | V2 自定义 Ping file_sd 目录。设了就打开 Ping 页的添加，不用再在配置里打开；没设时按该 Workspace 的 `custom.enabled` / `custom.publish`。域名没有配 `custom.nameservers` 时用本机 `/etc/resolv.conf` 的 DNS |
-| `monitor_player_target_dir` | 空（从不写） | 绝对路径；不得与自定义 Ping、`infra_ap_target_dir` 或 V1 目标目录重叠 | 选手 Ping file_sd 目录（B3-R04）；只写 `player-ping` 目标（静态、有线 ARP+FDB、无线 ARP），从不写 AP 目标；无线选手不做 AP 定位，B2 无线 / AP 目标发布门禁不变 |
+| `monitor_custom_target_dir` | 空（从不写） | 绝对路径；不得与保留目录重叠 | V2 自定义 Ping file_sd 目录。设了就打开 Ping 页的添加，不用再在配置里打开；没设时按该 Workspace 的 `custom.enabled` / `custom.publish`。域名没有配 `custom.nameservers` 时用本机 `/etc/resolv.conf` 的 DNS |
+| `monitor_player_target_dir` | 空（从不写） | 绝对路径；不得与自定义 Ping、`infra_ap_target_dir` 或保留目录重叠 | 选手 Ping file_sd 目录（B3-R04）；只写 `player-ping` 目标（静态、有线 ARP+FDB、无线 ARP），从不写 AP 目标；无线选手不做 AP 定位，B2 无线 / AP 目标发布门禁不变 |
 | `sse_max_connections` | 512 | 1–10000 | 进程级 SSE 连接上限（超出 429） |
 | `sse_max_per_principal` | 128 | 1–max | 每主体 SSE 连接上限；一个大屏链接算一个主体，发给多少人都共用这个数，满了只影响后来的人（页面改为每 10 秒读一次），给其他账号和其他链接留着位置 |
 | `sse_max_per_workspace` | 320 | 1–4096 | 每 Workspace SSE 连接上限（超出 429，B3-R05） |
-| `sse_max_event_bytes` | 2 MiB | 4 KiB–16 MiB | 单个事件编码上限；超出只发 `resync`（`event_too_large`），不发截断数据 |
+| `sse_max_event_bytes` | 2 MiB | 4 KiB–16 MiB | 单个事件编码上限；超出只发 `resync`（`event_too_large`），不发截断数据，也不跟 `snapshot`；页面自己读 `/live`，持续过大时每 5 s 一次 |
 | `sse_heartbeat` | 15 s | 1 s–1 m | 心跳注释 |
 | `sse_revalidate_interval` | 5 s | 1 s–1 m | 重新校验会话与权限；登出或权限变化发送 `revoked` 并断开 |
 
 **实时节拍（V2.0-D F02 / F03 / D-R06）**：
 
-| 环节 | 默认 | 来源与 V1 隔离说明 |
+| 环节 | 默认 | 来源 |
 | --- | --- | --- |
-| ISP Ping 探测 | 1 s | Prometheus `ISP_PING_SCRAPE_INTERVAL` |
-| Infra / Custom Ping 探测 | 2 s | `INFRA_PING_SCRAPE_INTERVAL`、`custom-ping` job |
+| ISP Ping 探测 | 1 s | `infra-isp-ping` job |
+| Infra / Custom Ping 探测 | 2 s | `infra-*-ping`、`custom-ping` job |
 | Ping 页添加的 TCP、HTTP 检测 | 2 s | `custom-check` job，序列与 `custom-ping` 同名同标签，按 `custom_id` 区分；延迟是整次检测用时。约 1.3 s 内没有应答算失败；HTTP 不跟跳转，2xx、3xx、401、403 算正常，不校验证书；域名由 V2 解析，走同一套地址限制 |
-| V2 Player Ping 探测 | 2 s | V2 新部署通过 [deploy/v2/prometheus/v2-scrape.env.example](../../deploy/v2/prometheus/v2-scrape.env.example) 显式启用 `PLAYER_PING_SCRAPE_INTERVAL=2s`；**V1 栈（`librenms+grafana/`）继续默认保持 `5s`**；显式 `5s` 配置继续兼容，切换衔接移交 V2.0-E |
+| Player Ping 探测 | 2 s | `player-ping` job；5 s 的旧采样继续兼容 |
 | AP Ping 探测 | 2 s | `infra-ap-ping` job（目标来自 UniFi 控制器） |
 | Ping 计算 / Players 计算 | 1 s | `monitor_refresh_interval` |
 | 统一快照合成 | 500 ms | 只比较已发布版本 |
 | 拓扑结构 | 15 s | Workspace `topology.refresh_seconds` |
 | 拓扑节点健康 | 跟随每个 Ping 版本 | 仅叠加：结构、`seq`、`computed_at` 与变更日志不变，`version` 与 `ping_version` 递增；期间若结构已刷新或配置变化，基于旧结构的叠加被丢弃 |
 
-- 覆盖率按有效探测实际覆盖的时间计算：`MaxProbeGap` 为当前配置或默认节拍的 `1.5x`（默认 `player-ping` 2 s 与 `Infra 2 s` 均为 3 s，`AP 2 s` 同为 3 s，`ISP 1 s` 为 1.5 s，显式配置 `5 s` 为 7.5 s）。V1 5 s 与 V2 2 s 混合窗口仅当相邻连续多条（≥ 3 个间隔）稳定落在 5 s 节拍区间内时按 5 s 计算该局域段；稳定 2 s 下出现单个 4 s/6 s 或更长缺样时仅按 2 s 计数，剩余空洞、失败抓取（`up != 1`）及超过 `MaxProbeGap` 的间距均不得计入有效覆盖，也不跨空洞累计 `ConsecutiveFailures`。
+- 覆盖率按有效探测实际覆盖的时间计算：`MaxProbeGap` 为当前配置或默认节拍的 `1.5x`（默认 `player-ping` 2 s 与 `Infra 2 s` 均为 3 s，`AP 2 s` 同为 3 s，`ISP 1 s` 为 1.5 s，显式配置 `5 s` 为 7.5 s）。5 s 与 2 s 混合窗口仅当相邻连续多条（≥ 3 个间隔）稳定落在 5 s 节拍区间内时按 5 s 计算该局域段；稳定 2 s 下出现单个 4 s/6 s 或更长缺样时仅按 2 s 计数，剩余空洞、失败抓取（`up != 1`）及超过 `MaxProbeGap` 的间距均不得计入有效覆盖，也不跨空洞累计 `ConsecutiveFailures`。
 - 加速不延长任何有效期：Ping 结果有效期仍为 `max(10 s, 3 x 间隔)`，过期即 stale / expired，不靠更长的 TTL 掩盖。
 
 `monitor_file` 每个 Workspace 的段：
@@ -286,7 +282,7 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 - Apply 与最终发布同一栅栏（B3-R3）：Ping 配置应用时持有各 Workspace 的提交段；已通过栅栏的刷新先完成发布，Apply 返回后不会再有旧配置的文件或视图写入（publish 保持开启、仅阈值或策略变化时同样适用）。
 - 原始与聚合使用同一有效性定义（`up=1` 且 `probe_success∈{0,1}`；RTT 0 ms 有效）；聚合按 ≤ 15000 个探测分块读取原始样本，块边界样本只计一次；P95 需 ≥ 20 个 RTT 样本、P99 需 ≥ 100 个，否则为 N/A。相同（Workspace、配置代次、自定义修订、请求）的并发历史读取合并为一次（singleflight，等待者有上限）。
 
-**动态选手发现（B3-R04）**：仅当 B1 采集运行时开启时运行。有线：网关 IP-MIB ARP（已确认、完整、非未来、不超过 `arp_max_age_seconds`）→ MAC → FDB 证据（确认 / 疑似，按观测时刻判定身份与端口角色）→ ifAlias `team X-Y` 座位端口；同一 IP 多个 MAC、多个确认座位、同一 MAC 超过 4 个 IP 均告警且不发现；同一 MAC 有 2–4 个 IP（电脑换了地址而网关 ARP 仍留着旧的）时，座位保持原地址，只有它不通才探测其余地址，哪个通就换到哪个，探测期间其余地址不出现在 Ping 视图、统计和告警里；已知非 up 的座位端口跳过。无线：`wireless_cidrs` 内的 ARP 只与已确认座位（静态或有线确认）的 MAC 配对，位置为 `declared`，从不做 AP 定位。网段内其余的 ARP 地址（网关自己的除外，最多 512 个）只探测、不归到任何座位：不出现在 Ping 视图、赛事页、统计和告警里，只在“诊断 → WiFi 设备”（`GET …/wireless-devices`）列出。手机同时插网线和连 WiFi 时两边 MAC 不同，没有可靠办法对应，所以写“认不出是谁”，不按顺序编号（V1 的做法）。配置了 UniFi 控制器时，每 10 秒读一次设备列表（`stat/sta`），按 MAC 补上设备名、AP、SSID 和信号；账号读不到这一项时 AP 照常。静态条目优先；座位端口与静态配置冲突只告警不覆盖。座位绑定写入 `player_seat_bindings`（变化时关闭旧窗口）。视图有效期取 ARP / FDB 证据最早过期时刻。
+**动态选手发现（B3-R04）**：仅当 B1 采集运行时开启时运行。有线：网关 IP-MIB ARP（已确认、完整、非未来、不超过 `arp_max_age_seconds`）→ MAC → FDB 证据（确认 / 疑似，按观测时刻判定身份与端口角色）→ ifAlias `team X-Y` 座位端口；同一 IP 多个 MAC、多个确认座位、同一 MAC 超过 4 个 IP 均告警且不发现；同一 MAC 有 2–4 个 IP（电脑换了地址而网关 ARP 仍留着旧的）时，座位保持原地址，只有它不通才探测其余地址，哪个通就换到哪个，探测期间其余地址不出现在 Ping 视图、统计和告警里；已知非 up 的座位端口跳过。无线：`wireless_cidrs` 内的 ARP 只与已确认座位（静态或有线确认）的 MAC 配对，位置为 `declared`，从不做 AP 定位。网段内其余的 ARP 地址（网关自己的除外，最多 512 个）只探测、不归到任何座位：不出现在 Ping 视图、赛事页、统计和告警里，只在“诊断 → WiFi 设备”（`GET …/wireless-devices`）列出。手机同时插网线和连 WiFi 时两边 MAC 不同，没有可靠办法对应，所以写“认不出是谁”，不按顺序编号。配置了 UniFi 控制器时，每 10 秒读一次设备列表（`stat/sta`），按 MAC 补上设备名、AP、SSID 和信号；账号读不到这一项时 AP 照常。静态条目优先；座位端口与静态配置冲突只告警不覆盖。座位绑定写入 `player_seat_bindings`（变化时关闭旧窗口）。视图有效期取 ARP / FDB 证据最早过期时刻。
 
 **端口错包种类**：错包总数仍来自 Prometheus 的 `ifInErrors` / `ifOutErrors`；种类由采集器另读 EtherLike-MIB（`dot3Stats`：对齐、FCS、延迟冲突、冲突过多、内部收发、载波、超长、符号）。只读最近 24 小时内出过错包的物理口，每台交换机最多 8 个（最近出错的优先）：出错后 15 分钟内每分钟一次，之后每 10 分钟一次，留作下次出错的对比；每次每口一个 GET，不做 walk。种类按出错前后两次读数的增量算，计数变小视为清零重计；出错前没有读过时，只在能确定时给出种类（全部计数都是这次的，或全部计数都是同一种），否则写“类型未知”。读数存 `port_errors.json`，保留 8 天。判断“持续增加”：15 分钟分三段，至少两段有错包且合计不少于 3 个（更长时段按比例）；一次 100 个以上也标红。聚合口取成员口的读数。飞书和大屏不使用这些数据。
 

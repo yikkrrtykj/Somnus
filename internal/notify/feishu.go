@@ -77,8 +77,8 @@ const (
 	ErrSignInvalid    = "sign_secret_invalid"
 )
 
-// ParseWebhook accepts a bare bot token (V1 FEISHU_ROBOT_TOKEN) or the full
-// https URL of an allowed host.
+// ParseWebhook accepts a bare bot token or the full https URL of an allowed
+// host.
 func ParseWebhook(s string) (Endpoint, error) {
 	s = strings.TrimSpace(s)
 	if tokenPattern.MatchString(s) {
@@ -168,13 +168,13 @@ const (
 	DetailBrief     = "brief"
 )
 
-// classCard is the V1 card wording of one class (feishu_bridge/*.py).
+// classCard is the card wording of one class.
 type classCard struct {
 	firing, resolved string // header titles
 	icon, label      string // subject line
 	warn             bool   // orange header (threshold alerts) instead of red
 	down             bool   // reachability: DOWN / UP status, outage time
-	rate             bool   // V1's bandwidth card: orange, the rate itself, no limit
+	rate             bool   // the bandwidth card: orange, the rate itself, no limit
 	metric           string // label of the current value line
 	unit             string // of the value and the threshold (default %)
 	note             string // last line of a firing card
@@ -270,14 +270,14 @@ var mentionPattern = regexp.MustCompile(`^(all|ou_[A-Za-z0-9]{8,64})$`)
 // ValidMention reports whether m is "all" or a Feishu open_id.
 func ValidMention(m string) bool { return mentionPattern.MatchString(m) }
 
-// cardTime formats t as V1 does (%Y-%m-%d %H:%M:%S) in the Workspace zone.
+// cardTime formats t (%Y-%m-%d %H:%M:%S) in the Workspace zone.
 func cardTime(t time.Time, zone string) string {
 	return t.In(Location(zone)).Format("2006-01-02 15:04:05")
 }
 
-// DefaultTimezone is the zone of card times when a Workspace names none (V1
-// ran in it). Never the server's own: a fresh Linux server is often on UTC,
-// and nobody reading a card can tell.
+// DefaultTimezone is the zone of card times when a Workspace names none.
+// Never the server's own: a fresh Linux server is often on UTC, and nobody
+// reading a card can tell.
 const DefaultTimezone = "Asia/Shanghai"
 
 var defaultLocation = time.FixedZone("CST", 8*60*60)
@@ -292,7 +292,7 @@ func Location(zone string) *time.Location {
 	return defaultLocation
 }
 
-// cardDuration is V1's duration text: N 秒 / N 分 N 秒 / N 小时 N 分.
+// cardDuration is a duration as text: N 秒 / N 分 N 秒 / N 小时 N 分.
 func cardDuration(d time.Duration, t map[string]string) string {
 	if d < 0 {
 		d = 0
@@ -308,9 +308,9 @@ func cardDuration(d time.Duration, t map[string]string) string {
 	}
 }
 
-// Card builds the interactive card body in V1's shape: a coloured header
-// titled per alert class, then one markdown line per fact with V1's icons,
-// times in the Workspace's zone.
+// Card builds the interactive card body: a coloured header titled per
+// alert class, then one markdown line per fact with its icon, times in the
+// Workspace's zone.
 func Card(m Message) map[string]any {
 	lang := m.Language
 	if _, ok := cardText[lang]; !ok {

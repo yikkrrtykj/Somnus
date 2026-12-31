@@ -32,9 +32,9 @@ function ExternalLinksRow({ ws }: { ws?: string }) {
 }
 
 // D2 Infra on the real infra and ping domains: core network at a glance,
-// the V1 overview's device Ping and uptime (network devices and servers)
-// as compact tiles. WAN charts: RX/TX on one axis over the snapshot's own
-// rate points (real timestamps). Zero traffic and an invalid sample are
+// the device Ping and uptime (network devices and servers) as compact
+// tiles. WAN charts: RX/TX on one axis over the snapshot's own rate
+// points (real timestamps). Zero traffic and an invalid sample are
 // distinct; a value that is not valid is "—", never 0.
 
 function WanPanel({ line, gateway }: { line: WanLine; gateway?: Gateway }) {
@@ -115,10 +115,10 @@ function WanPanel({ line, gateway }: { line: WanLine; gateway?: Gateway }) {
   );
 }
 
-// One device as monitored: its Ping (V1 overview tiles), its SNMP
-// resources and the gateways probing its address, merged (VB-15: a device
-// is shown once). Tier from the Ping group (core, distribution, stage
-// access, servers); devices with resources but no Ping are "other".
+// One device as monitored: its Ping, its SNMP resources and the gateways
+// probing its address, merged (VB-15: a device is shown once). Tier from
+// the Ping group (core, distribution, stage access, servers); devices
+// with resources but no Ping are "other".
 export interface DeviceRow {
   key: string;
   id: string;
@@ -305,9 +305,9 @@ function BCList({ r, testId, kind }: { r: BCResult; testId: string; kind: "tunne
 }
 
 
-// D-F01 WAN history (V1 Infra history panel): RX and TX of up to four
-// lines over the global time context. Points come from one line
-// generation each; resets, discontinuities and missing samples are gaps.
+// D-F01 WAN history: RX and TX of up to four lines over the global time
+// context. Points come from one line generation each; resets,
+// discontinuities and missing samples are gaps.
 function WANHistoryPanel({ ws, lines }: { ws?: string; lines: WanLine[] }) {
   const { t } = useTranslation();
   const en = useEnum();

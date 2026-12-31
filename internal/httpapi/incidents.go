@@ -43,8 +43,17 @@ type ReportView struct {
 	Notes []incident.Note `json:"notes,omitempty"`
 }
 
+// reportTime bounds a report and an evidence package: dozens of reads of the
+// history, one after the other so that the screens go on meanwhile. A day of
+// 64 players takes about a second, on a busy server many times that.
+const reportTime = time.Minute
+
 func incidentRoutes(s *Server) []Route {
 	const ws = "/api/v2/workspaces/{ws}"
+	long := func(r Route) Route {
+		r.Timeout = reportTime
+		return r
+	}
 	read := func(path string, h func(IncidentsView, http.ResponseWriter, *http.Request, *requestContext) error) Route {
 		return Route{Method: "GET", Path: ws + path, Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Costly: true, Handler: withService(s.incidentsView, h)}
 	}
@@ -57,14 +66,14 @@ func incidentRoutes(s *Server) []Route {
 	return []Route{
 		read("/timeline", s.timeline),
 		read("/seat-replay", s.seatReplay),
-		{Method: "GET", Path: ws + "/timeline/package", Scope: ScopeWorkspace, Action: auth.ActionIdentityValuesRead, Handler: withService(s.incidentsView, s.timelinePackage)},
-		member("/faults/{id}/report", s.faultReport),
-		write("PUT", "/faults/{id}/note", s.writeFaultNote),
-		member("/day-reports/{day}", s.dayReport),
+		{Method: "GET", Path: ws + "/timeline/package", Scope: ScopeWorkspace, Action: auth.ActionIdentityValuesRead, Timeout: reportTime, Handler: withService(s.incidentsView, s.timelinePackage)},
+		long(member("/faults/{id}/report", s.faultReport)),
+		long(write("PUT", "/faults/{id}/note", s.writeFaultNote)),
+		long(member("/day-reports/{day}", s.dayReport)),
 		member("/reports", s.savedReports),
 		member("/reports/{id}", s.savedReport),
 		member("/reports/{id}/word", s.wordReport),
-		write("POST", "/reports", s.saveReport),
+		long(write("POST", "/reports", s.saveReport)),
 	}
 }
 

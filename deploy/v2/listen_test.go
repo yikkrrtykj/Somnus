@@ -139,7 +139,8 @@ func TestInstallServesTheLANByServerIP(t *testing.T) {
 	}
 }
 
-// V1 still running on 8088 would answer the readiness check in V2's place.
+// Another program still running on 8088 would answer the readiness check in
+// our place.
 func TestInstallRefusesAnOccupiedPort(t *testing.T) {
 	busy, err := net.Listen("tcp", "0.0.0.0:0")
 	must(t, err)

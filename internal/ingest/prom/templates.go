@@ -59,7 +59,7 @@ type Template struct {
 	// Recorded marks templates served from Recording Rules.
 	Recorded bool
 	// TargetLabel and IfIndexLabel override the global label contract for
-	// this template: V1 jobs do not agree on where the address is (most
+	// this template: the jobs do not agree on where the address is (most
 	// relabel it into target_ip and put the display name in instance;
 	// firewall-snmp keeps the address in instance). Only labels written by
 	// Prometheus relabelling from the scrape target are trusted.
@@ -83,9 +83,9 @@ type Template struct {
 // as display_name, team or switch.
 var trustedLabels = map[string]bool{"target_ip": true, "instance": true, "ifIndex": true}
 
-// v1ICMPJobs are the V1 Prometheus jobs whose Blackbox module is icmp
-// (prometheus-gen-config.sh write_ping_job; COLLECTION-SOURCE-MATRIX).
-var v1ICMPJobs = map[string]bool{
+// icmpJobs are the Prometheus jobs whose probe module is icmp
+// (COLLECTION-SOURCE-MATRIX).
+var icmpJobs = map[string]bool{
 	"infra-core-ping": true, "infra-dist-ping": true, "infra-fw-ping": true, "infra-fw-unit-ping": true,
 	"infra-srv-ping": true, "infra-isp-ping": true, "infra-wan-ping": true, "infra-ap-ping": true, "player-ping": true, "custom-ping": true,
 }
@@ -170,11 +170,11 @@ func portHealthExpressions() []Expression {
 	)
 }
 
-// icmpTemplate is the B1 template for one V1 ICMP job. probe_success is
-// the Blackbox verdict of one probe (1 reply, 0 no reply within the
-// module timeout); an absent sample (exporter down, scrape failed, target
-// not configured) is Unknown, never loss. scrape is the job's own up: 0
-// means the probe result is unknown, not that the device is down.
+// icmpTemplate is the B1 template for one ICMP job. probe_success is the
+// verdict of one probe (1 reply, 0 no reply within the module timeout);
+// an absent sample (exporter down, scrape failed, target not configured)
+// is Unknown, never loss. scrape is the job's own up: 0 means the probe
+// result is unknown, not that the device is down.
 func icmpTemplate(name, job, desc string) Template {
 	return Template{Name: name, Description: desc, Scope: ScopeDevice, Action: auth.ActionMetricsRead,
 		FixedLabels: map[string]string{"job": job}, TargetLabel: "target_ip", Probe: "icmp", Expressions: []Expression{
@@ -203,24 +203,24 @@ var Templates = map[string]Template{
 			{Name: "in", Metric: "monitor_v2:interface_in_bits:rate5m", Format: "monitor_v2:interface_in_bits:rate5m{%s}", Unit: "bits_per_second", Source: "ifHCInOctets"},
 			{Name: "out", Metric: "monitor_v2:interface_out_bits:rate5m", Format: "monitor_v2:interface_out_bits:rate5m{%s}", Unit: "bits_per_second", Source: "ifHCOutOctets"},
 		}},
-	// B1 V1-contract templates (COLLECTION-SOURCE-MATRIX). The job names
-	// and label positions are those prometheus-gen-config.sh writes; their
-	// presence on a real deployment is 待证 (real label verification).
-	"icmp_core":    icmpTemplate("icmp_core", "infra-core-ping", "ICMP reachability of a core switch (V1 infra-core-ping)"),
-	"icmp_dist":    icmpTemplate("icmp_dist", "infra-dist-ping", "ICMP reachability of a distribution/access switch (V1 infra-dist-ping)"),
-	"icmp_fw":      icmpTemplate("icmp_fw", "infra-fw-ping", "ICMP reachability of the firewall VIP (V1 infra-fw-ping)"),
-	"icmp_fw_unit": icmpTemplate("icmp_fw_unit", "infra-fw-unit-ping", "ICMP reachability of one firewall unit (V1 infra-fw-unit-ping)"),
-	"icmp_srv":     icmpTemplate("icmp_srv", "infra-srv-ping", "ICMP reachability of a server (V1 infra-srv-ping)"),
-	"icmp_ap":      icmpTemplate("icmp_ap", "infra-ap-ping", "ICMP reachability of an AP (V1 infra-ap-ping)"),
-	"switch_uptime_raw": {Name: "switch_uptime_raw", Description: "raw sysUpTime (TimeTicks, 1/100 s; wraps at 2^32) from V1 infra-switch-snmp",
+	// B1 templates (COLLECTION-SOURCE-MATRIX). The presence of these job
+	// names and label positions on a real deployment is 待证 (real label
+	// verification).
+	"icmp_core":    icmpTemplate("icmp_core", "infra-core-ping", "ICMP reachability of a core switch (infra-core-ping)"),
+	"icmp_dist":    icmpTemplate("icmp_dist", "infra-dist-ping", "ICMP reachability of a distribution/access switch (infra-dist-ping)"),
+	"icmp_fw":      icmpTemplate("icmp_fw", "infra-fw-ping", "ICMP reachability of the firewall VIP (infra-fw-ping)"),
+	"icmp_fw_unit": icmpTemplate("icmp_fw_unit", "infra-fw-unit-ping", "ICMP reachability of one firewall unit (infra-fw-unit-ping)"),
+	"icmp_srv":     icmpTemplate("icmp_srv", "infra-srv-ping", "ICMP reachability of a server (infra-srv-ping)"),
+	"icmp_ap":      icmpTemplate("icmp_ap", "infra-ap-ping", "ICMP reachability of an AP (infra-ap-ping)"),
+	"switch_uptime_raw": {Name: "switch_uptime_raw", Description: "raw sysUpTime (TimeTicks, 1/100 s; wraps at 2^32) from infra-switch-snmp",
 		Scope: ScopeDevice, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "infra-switch-snmp"}, TargetLabel: "target_ip",
 		Expressions: []Expression{
 			{Name: "uptime", Metric: "sysUpTime", Format: "sysUpTime{%s}", Unit: "timeticks_raw", Source: "sysUpTime"},
 		}},
-	"switch_port_traffic": {Name: "switch_port_traffic", Description: "switch port throughput (bits/s) from V1 infra-switch-ifmib (30 s scrape)",
+	"switch_port_traffic": {Name: "switch_port_traffic", Description: "switch port throughput (bits/s) from infra-switch-ifmib (30 s scrape)",
 		Scope: ScopePort, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "infra-switch-ifmib"}, TargetLabel: "target_ip",
 		Window: 2 * time.Minute, Expressions: append(trafficExpressions(), rawCounterExpressions()...)},
-	"switch_port_health": {Name: "switch_port_health", Description: "switch/SVI port raw counters, operational status, errors and discards from V1 infra-switch-ifmib",
+	"switch_port_health": {Name: "switch_port_health", Description: "switch/SVI port raw counters, operational status, errors and discards from infra-switch-ifmib",
 		Scope: ScopePort, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "infra-switch-ifmib"}, TargetLabel: "target_ip",
 		Window: 2 * time.Minute, Expressions: portHealthExpressions()},
 	// The history of one port: traffic, and the counters of errors and
@@ -273,18 +273,18 @@ var Templates = map[string]Template{
 			{Name: "buffers", Metric: "memBuffer", Format: "memBuffer{%s}", Unit: "kilobytes", Source: "memBuffer"},
 			{Name: "cached", Metric: "memCached", Format: "memCached{%s}", Unit: "kilobytes", Source: "memCached"},
 		}},
-	"firewall_interface_traffic": {Name: "firewall_interface_traffic", Description: "firewall interface throughput (bits/s) from V1 firewall-snmp (address in instance)",
+	"firewall_interface_traffic": {Name: "firewall_interface_traffic", Description: "firewall interface throughput (bits/s) from firewall-snmp (address in instance)",
 		Scope: ScopePort, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "firewall-snmp"}, TargetLabel: "instance",
 		Window: time.Minute, Expressions: trafficExpressions()},
-	"firewall_interface_raw": {Name: "firewall_interface_raw", Description: "firewall WAN/Tunnel interface raw counters, operational status, errors and discards from V1 firewall-snmp",
+	"firewall_interface_raw": {Name: "firewall_interface_raw", Description: "firewall WAN/Tunnel interface raw counters, operational status, errors and discards from firewall-snmp",
 		Scope: ScopePort, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "firewall-snmp"}, TargetLabel: "instance",
 		Window: time.Minute, Expressions: portHealthExpressions()},
-	"firewall_uptime_raw": {Name: "firewall_uptime_raw", Description: "raw sysUpTime (TimeTicks, 1/100 s) for firewall VIP from V1 infra-fw-snmp",
+	"firewall_uptime_raw": {Name: "firewall_uptime_raw", Description: "raw sysUpTime (TimeTicks, 1/100 s) for firewall VIP from infra-fw-snmp",
 		Scope: ScopeDevice, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "infra-fw-snmp"}, TargetLabel: "target_ip",
 		Expressions: []Expression{
 			{Name: "uptime", Metric: "sysUpTime", Format: "sysUpTime{%s}", Unit: "timeticks_raw", Source: "sysUpTime"},
 		}},
-	"firewall_unit_uptime_raw": {Name: "firewall_unit_uptime_raw", Description: "raw sysUpTime (TimeTicks, 1/100 s) for one firewall HA unit from V1 infra-fw-unit-snmp",
+	"firewall_unit_uptime_raw": {Name: "firewall_unit_uptime_raw", Description: "raw sysUpTime (TimeTicks, 1/100 s) for one firewall HA unit from infra-fw-unit-snmp",
 		Scope: ScopeDevice, Action: auth.ActionMetricsRead, FixedLabels: map[string]string{"job": "infra-fw-unit-snmp"}, TargetLabel: "target_ip",
 		Expressions: []Expression{
 			{Name: "uptime", Metric: "sysUpTime", Format: "sysUpTime{%s}", Unit: "timeticks_raw", Source: "sysUpTime"},
@@ -361,11 +361,11 @@ func validateTemplates() error {
 			if pct := strings.Count(e.Format, "%"); (usesRange(e) && (pct != 2 || t.Window <= 0 || t.Recorded)) || (!usesRange(e) && pct != 1) || (e.Reach > 0 && !t.CoversStep) {
 				return fmt.Errorf("template %s expression %s has an unsupported shape", name, e.Name)
 			}
-			if strings.HasPrefix(e.Metric, "probe_") && (t.Probe != "icmp" || !v1ICMPJobs[t.FixedLabels["job"]]) {
+			if strings.HasPrefix(e.Metric, "probe_") && (t.Probe != "icmp" || !icmpJobs[t.FixedLabels["job"]]) {
 				return fmt.Errorf("template %s reads probe results without a fixed ICMP job", name)
 			}
 		}
-		if t.Probe != "" && (t.Probe != "icmp" || !v1ICMPJobs[t.FixedLabels["job"]]) {
+		if t.Probe != "" && (t.Probe != "icmp" || !icmpJobs[t.FixedLabels["job"]]) {
 			return fmt.Errorf("template %s: probe template must bind a fixed ICMP job", name)
 		}
 		for _, l := range []string{t.TargetLabel, t.IfIndexLabel} {

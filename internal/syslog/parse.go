@@ -1,17 +1,16 @@
 // Package syslog receives network device syslog (UDP) and turns Cisco-style
-// security events into alert signals (V2 parity with V1's
-// librenms+grafana/network_syslog.py and the syslog watcher of
-// alertmanager-feishu-bridge.py).
+// security events into alert signals.
 //
 // Contract:
 //   - only datagrams from addresses in the collection plan are accepted;
 //     anything else is counted and dropped, never stored or evaluated;
-//   - parsing, priorities, the correlation window, the MAC flap threshold
-//     and the gateway MAC rules are V1's;
+//   - of several events on one port the one with the highest priority
+//     within the correlation window counts; a MAC flaps from a threshold
+//     on, a gateway MAC at once;
 //   - port events recover when the port comes up and stays clear for the
-//     recover period (V1 SYSLOG_RECOVER_STABLE_SECONDS); events V1 never
-//     recovered (MAC flap, storm, native VLAN mismatch) recover after a
-//     quiet period with no repeat;
+//     recover period; events with no recovery of their own (MAC flap,
+//     storm, native VLAN mismatch) recover after a quiet period with no
+//     repeat;
 //   - an address conflict recovers after a longer quiet period; power
 //     supply, fan and stack events recover when the switch logs that the
 //     part is back and it stays so for the recover period.
@@ -23,7 +22,7 @@ import (
 	"strings"
 )
 
-// Event kinds (V1 SYSLOG_ALERT_TYPES).
+// Event kinds.
 const (
 	KindNativeVLAN = "native_vlan_mismatch"
 	KindMACFlap    = "mac_flap"
@@ -34,7 +33,7 @@ const (
 )
 
 // Kinds lists every kind; DefaultKinds are evaluated when none are
-// configured (V1 default: storm control off; the kinds of hardware.go on).
+// configured (storm control off; the kinds of hardware.go on).
 var (
 	Kinds = []string{KindNativeVLAN, KindMACFlap, KindErrDisable, KindBPDUGuard, KindLoopback, KindStorm,
 		KindDuplicateIP, KindPower, KindFan, KindStack}
@@ -106,7 +105,7 @@ var (
 	linkStateRE  = regexp.MustCompile(`(?i)(?:LINK-\d+-\w+|LINEPROTO-\d+-UPDOWN):\s+(?:Line protocol on\s+)?Interface\s+(\S+),\s+changed state to\s+(administratively down|up|down)`)
 )
 
-// Event is one parsed network security event (V1 parse_network_syslog_event).
+// Event is one parsed network security event.
 type Event struct {
 	Kind string
 	Port string // the affected port (native VLAN: the local port)
@@ -233,7 +232,7 @@ func ParseLinkState(text string) (LinkState, bool) {
 }
 
 // ParseEvent parses a network security event; ok is false for any other
-// message. The match order is V1's.
+// message. The match order matters: the first kind that fits wins.
 func ParseEvent(text string) (Event, bool) {
 	if m := nativeVLANRE.FindStringSubmatch(text); m != nil {
 		return Event{Kind: KindNativeVLAN, Port: cleanIface(m[1]), LocalVLAN: m[2],
@@ -271,8 +270,8 @@ func ParseEvent(text string) (Event, bool) {
 	return parseHardwareEvent(text)
 }
 
-// priority is V1 network_event_priority: a higher event on the same port
-// within the correlation window suppresses a lower one.
+// priority orders the kinds: a higher event on the same port within the
+// correlation window suppresses a lower one.
 func priority(kind string) int {
 	switch kind {
 	case KindNativeVLAN:
@@ -286,7 +285,7 @@ func priority(kind string) int {
 }
 
 // IsBPDU reports a BPDU guard event, reported as one or as an err-disable
-// whose reason names BPDU (V1 is_bpdu_event).
+// whose reason names BPDU.
 func (e Event) IsBPDU() bool {
 	return e.Kind == KindBPDUGuard || (e.Kind == KindErrDisable && strings.Contains(strings.ToLower(e.Reason), "bpdu"))
 }
@@ -337,8 +336,8 @@ var ifacePrefixes = [][2]string{
 	{"portchannel", "po"},
 }
 
-// NormalizeIface is V1 normalize_iface_key: long and short interface names
-// compare equal (GigabitEthernet1/0/1 == Gi1/0/1).
+// NormalizeIface makes long and short interface names compare equal
+// (GigabitEthernet1/0/1 == Gi1/0/1).
 func NormalizeIface(s string) string {
 	t := strings.ReplaceAll(strings.ToLower(cleanIface(s)), " ", "")
 	for _, p := range ifacePrefixes {

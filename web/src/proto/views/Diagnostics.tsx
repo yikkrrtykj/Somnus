@@ -29,11 +29,11 @@ import { replayHref } from "@/live/seatReplay";
 import type { TopoPublished } from "@/live/topology";
 import { SwitchCheckPanel } from "./SwitchCheck";
 
-// Diagnostics: the V1 latency query (team / seat → latency and
-// disconnections over the global range) on the real Ping history of the
-// seat's deciding target (B3-3: raw probes up to 1 h, buckets beyond, real
-// timestamps; unattributed ranges are not data), the V1 DHCP pool view and
-// iPerf3 on their Go runtimes (D-F01; never simulated).
+// Diagnostics: the latency query (team / seat → latency and disconnections
+// over the global range) on the real Ping history of the seat's deciding
+// target (B3-3: raw probes up to 1 h, buckets beyond, real timestamps;
+// unattributed ranges are not data), the DHCP pool view and iPerf3 on
+// their Go runtimes (D-F01; never simulated).
 
 export function DiagnosticsView({ ws, seatOnly }: { ws?: string; seatOnly?: boolean }) {
   const { t, i18n } = useTranslation();
@@ -41,7 +41,7 @@ export function DiagnosticsView({ ws, seatOnly }: { ws?: string; seatOnly?: bool
   const now = useNow();
   const signedIn = useSignedIn();
   // team / seat come from the URL so a tournament seat links straight here
-  // (V1 /latency?team=&seat=) and the view can be shared.
+  // and the view can be shared.
   const { params } = useHashRoute();
   const stage = useStage(ws);
   const live = useLive(ws);
@@ -57,8 +57,8 @@ export function DiagnosticsView({ ws, seatOnly }: { ws?: string; seatOnly?: bool
   };
   const setTeam = (n: number) => pick("team", n);
   const setSeat = (n: number) => pick("seat", n);
-  // An address instead of a seat (V1 /latency by IP): any device that is
-  // pinged, or a player's address that was pinged in the chosen time.
+  // An address instead of a seat: any device that is pinged, or a
+  // player's address that was pinged in the chosen time.
   const ip = isAddress(params.get("ip") ?? "") ? (params.get("ip") as string) : "";
   const pings = domainView<PingBody>(live, "ping", now);
   const byIP = ip ? (pings.body?.targets ?? []).filter((p) => p.address === ip).sort((a, b) => (b.team ?? 0) - (a.team ?? 0))[0] : undefined;

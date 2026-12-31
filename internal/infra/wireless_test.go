@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// Synthetic fixture (source: V1 ap_placement.py / network_inspector.py
-// label usage of unpoller v2.15.3; no real capture): UNVERIFIED.
+// Synthetic fixture (source: the labels of unpoller v2.15.3; no real
+// capture): UNVERIFIED.
 func apInfo(mac, ip, name string, at time.Time) Series {
 	return Series{Labels: map[string]string{"__name__": "unpoller_device_info", "job": WirelessJob, "instance": testWL.Controller, "type": "uap",
 		"mac": mac, "ip": ip, "name": name, "site_name": "default"}, Samples: []Sample{{At: at, V: 1}}}
@@ -241,8 +241,8 @@ func TestAPTargetPublishAtomicAndWirelessSummary(t *testing.T) {
 	}
 }
 
-func TestTargetDirRejectsV1Overlap(t *testing.T) {
-	for _, d := range []string{V1APTargetDir, "/etc/prometheus/targets", "/etc/prometheus/targets/topology/sub", "relative"} {
+func TestTargetDirRejectsReservedOverlap(t *testing.T) {
+	for _, d := range []string{ReservedAPTargetDir, "/etc/prometheus/targets", "/etc/prometheus/targets/topology/sub", "relative"} {
 		if _, err := OpenTargetDir(d); err == nil {
 			t.Fatalf("accepted %s", d)
 		}

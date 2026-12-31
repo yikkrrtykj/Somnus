@@ -43,9 +43,9 @@ const NAME_AT: Record<NameSide, { lv: string; lh: string; lx: number; ly: number
 };
 // What is on the canvas but is no device.
 const NO_BOX = { w: 1, color: INK.faint, shape: "ellipse" };
-// A line is as good as what it leads to, as in V1: red where a port of it is
-// down, yellow while others of its cables still work. ends are the states of
-// the devices it joins; a line that several share has none.
+// A line is as good as what it leads to: red where a port of it is down,
+// yellow while others of its cables still work. ends are the states of the
+// devices it joins; a line that several share has none.
 function wireColor(e: { link?: string; ids?: string[] } | undefined, ids: string[] | undefined, valid: Set<string>, down: Set<string>, ends: State[], known: boolean): string {
   const cut = (ids ?? []).filter((id) => down.has(id)).length;
   if (cut) return cut === ids?.length ? TOPO.critical : TOPO.degraded;
@@ -528,14 +528,14 @@ export function TopologyView({ ws }: { ws?: string }) {
           style: { "curve-style": "straight", "source-endpoint": "data(sp)" as never, "target-endpoint": "data(tp)" as never, "source-text-margin-x": "data(sx)" as never, "target-text-margin-x": "data(tx)" as never },
         },
         { selector: "edge.shared", style: { events: "no" as never } },
-        // V1 parity: a port-channel or several cables between two devices
-        // is one thick line.
+        // A port-channel or several cables between two devices is one
+        // thick line.
         { selector: "edge.bonded", style: { width: 5 } },
         { selector: "edge:selected", style: { "line-color": ACCENT, width: 4 } },
         // A configured relation that discovery has not confirmed: never
         // drawn like a cable (dashed, thin, no ports).
         { selector: "edge.logical", style: { "line-style": "dashed", "line-dash-pattern": [6, 4] as never, width: 1.5 } },
-        // V1 parity: the HA relation of a firewall pair (not a cable).
+        // The HA relation of a firewall pair (not a cable).
         { selector: "edge.ha", style: { "line-style": "dotted", width: 2, label: "data(label)", "font-size": 10, color: INK.soft, "text-background-color": INK.page, "text-background-opacity": 1, "text-background-padding": "2px" } },
         { selector: "node.configured", style: { "border-style": "dashed" } },
         // Unknown is told from normal by its outline, not by the shade alone.

@@ -29,8 +29,7 @@ export function compressRanges(ips: string[]): string[] {
   return out;
 }
 
-// V1 parity (bigscreen/dhcp-panel.js): pools sort by their first address,
-// then by name.
+// Pools sort by their first address, then by name.
 export function comparePools(a: DHCPPool, b: DHCPPool): number {
   const x = poolBounds(a.range)?.[0];
   const y = poolBounds(b.range)?.[0];
@@ -40,8 +39,8 @@ export function comparePools(a: DHCPPool, b: DHCPPool): number {
   return a.name.localeCompare(b.name, "zh-CN", { numeric: true });
 }
 
-// V1 address map states, plus "arp": seen in ARP without a lease (an ARP
-// entry is never counted as a DHCP lease).
+// Address map states. "arp": seen in ARP without a lease (an ARP entry
+// is never counted as a DHCP lease).
 export type AddrState = "conflict" | "reserved-used" | "excluded" | "used" | "arp" | "inactive" | "unknown" | "pool";
 
 // What the map knows (RC.4 R02): an address is confirmed free ("pool")

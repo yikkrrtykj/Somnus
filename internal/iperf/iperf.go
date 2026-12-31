@@ -1,13 +1,13 @@
-// Package iperf is the V1 iPerf3 egress test migrated to Go (V2.0-D F01).
+// Package iperf is the iPerf3 egress test (V2.0-D F01).
 //
 // A test runs only on an explicit Admin/Operator request, never on its
-// own. Safety contract (V1 iperf.py / iperf_runtime.py, made stricter):
+// own. Safety contract:
 //   - parameters are whitelisted and bounded: ports one or a range of at
 //     most 10, duration 3–30 s, 1–20 parallel streams, direction
 //     upload/download/both;
 //   - the target is a public server, one of the Workspace's own or an
-//     address typed in for the test, as in V1; it is resolved once and
-//     every resolved address must be public unless the Workspace allows
+//     address typed in for the test; it is resolved once and every
+//     resolved address must be public unless the Workspace allows
 //     internal targets; the vetted address (not the name) is passed to
 //     iperf3, so a later DNS answer cannot redirect the test;
 //   - iperf3 is executed directly with an argument vector (no shell, no
@@ -29,7 +29,7 @@ import (
 	"strings"
 )
 
-// Bounds (V1).
+// Bounds.
 const (
 	MaxPorts     = 10
 	MinDuration  = 3
@@ -81,7 +81,7 @@ func CodeOf(err error) string {
 	return ""
 }
 
-// Server is one configured test server (V1 iperf-servers.json entry).
+// Server is one configured test server.
 type Server struct {
 	Label  string `json:"label"`
 	Server string `json:"server"`
@@ -328,7 +328,7 @@ func (s sum) endpoint() Endpoint {
 	return e
 }
 
-// Parse reads iperf3 -J output (V1 parse_iperf3_json).
+// Parse reads iperf3 -J output.
 func Parse(raw []byte) (Result, error) {
 	text := strings.TrimSpace(string(raw))
 	var payload struct {
@@ -424,7 +424,7 @@ func Parse(raw []byte) (Result, error) {
 	return res, nil
 }
 
-// summary condenses an iperf3 error to a stable short form (V1).
+// summary condenses an iperf3 error to a stable short form.
 func summary(raw string) string {
 	l := strings.ToLower(raw)
 	switch {

@@ -262,3 +262,40 @@ func TestTouchKeepsAnOpenPageSignedIn(t *testing.T) {
 		t.Fatal("Touch revived an idle-expired session")
 	}
 }
+
+// Sessions that are over go after a week; those that still open something stay,
+// however long ago they began.
+func TestPruneSessions(t *testing.T) {
+	svc, c, _ := newService(t)
+	user(t, svc, "ops", auth.RoleOperator, "ws-a")
+	login := func() auth.Session {
+		t.Helper()
+		s, err := svc.Login(ctx, "ops", "correct horse battery", "192.0.2.1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	signedOut, unused := login(), login()
+	if err := svc.Logout(ctx, signedOut.Principal); err != nil {
+		t.Fatal(err)
+	}
+	c.advance(6*24*time.Hour + 23*time.Hour)
+	if n, err := svc.PruneSessions(ctx); err != nil || n != 0 {
+		t.Fatalf("within the week: %d %v", n, err)
+	}
+	c.advance(2 * time.Hour) // both ended more than a week ago
+	kept := login()
+	if n, err := svc.PruneSessions(ctx); err != nil || n != 2 {
+		t.Fatalf("after the week: %d %v", n, err)
+	}
+	if _, err := svc.Authenticate(ctx, kept.Token); err != nil {
+		t.Errorf("the session in use: %v", err)
+	}
+	if _, err := svc.Authenticate(ctx, unused.Token); !apperr.Is(err, apperr.CodeUnauthenticated) {
+		t.Errorf("a session that ended: %v", err)
+	}
+	if n, err := svc.PruneSessions(ctx); err != nil || n != 0 {
+		t.Errorf("again: %d %v", n, err)
+	}
+}

@@ -15,7 +15,7 @@ func TestModel(t *testing.T) {
 		{want: "A / B", entities: []EntityRow{chassis(1, 0, "A"), chassis(2, 0, "B"), chassis(3, 0, "A")}},
 		// A chassis without a usable model: the top-level entities.
 		{want: "S5750C", entities: []EntityRow{chassis(2, 1, "N/A"), {Index: 1, Class: 1, Model: "S5750C"}, {Index: 3, Class: 6, ContainedIn: 1, Model: "PSU"}}},
-		// V1 cleaned these away.
+		// These name no model.
 		{entities: []EntityRow{chassis(1, 0, "C93xx Stacking"), chassis(2, 0, "unknown"), chassis(3, 0, "0x00"), chassis(4, 0, "12345")}},
 		{want: "SG-6000-E3965", oid: "1.3.6.1.4.1.28557.1.126", descr: "Hillstone Security Appliance SG-6000-E3965"},
 		{want: "M400", oid: "1.3.6.1.4.1.3097.1.5.49", descr: "M400"},

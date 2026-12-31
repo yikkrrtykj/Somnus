@@ -8,9 +8,9 @@ import (
 )
 
 // CapOptics reads transceiver optical power (dBm sensors) for the Feishu
-// optical power inspection (V1 LibreNMS dbm sensors). Cisco's
-// CISCO-ENTITY-SENSOR-MIB is read first; an agent without it falls back to
-// the standard ENTITY-SENSOR-MIB (RFC 3433).
+// optical power inspection. Cisco's CISCO-ENTITY-SENSOR-MIB is read first;
+// an agent without it falls back to the standard ENTITY-SENSOR-MIB (RFC
+// 3433).
 const CapOptics = "optics"
 
 func init() { KnownCapabilities[CapOptics] = true }

@@ -18,9 +18,9 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
 )
 
-// v1Rate evaluates the V1 bigscreen expression rate(x[1m])*8 in the
-// isolated Prometheus itself (nil when the result is empty).
-func v1Rate(t *testing.T, base, selector string, at time.Time) *float64 {
+// promRate evaluates rate(x[1m])*8 in the isolated Prometheus
+// itself (nil when the result is empty).
+func promRate(t *testing.T, base, selector string, at time.Time) *float64 {
 	t.Helper()
 	q := url.Values{"query": {"rate(" + selector + "[1m])*8"}, "time": {strconv.FormatInt(at.Unix(), 10)}}
 	resp, err := http.Get(base + "/api/v1/query?" + q.Encode())
@@ -157,20 +157,20 @@ func TestRealPrometheusInfra(t *testing.T) {
 	check(l1.Binding == BindingBound && l1.DeviceID == "fw" && l1.PortID == "fw-p1" && l1.In.Continuity == "confirmed", "attribution/continuity: %s %s %s %s",
 		l1.Binding, l1.DeviceID, l1.PortID, l1.In.Continuity)
 	// B2-R02: a fast reboot with the counter restarting higher is a break
-	// (sysUpTime), never traffic; V1 rate() reads it as a spike.
+	// (sysUpTime), never traffic; rate() reads it as a spike.
 	r7 := line["192.0.2.7#1"]
 	for _, p := range r7.In.Points {
 		check(p.BPS == nil || near(p.BPS, 20e6), "reboot spike %s %v", p.T, fmtRate(p.BPS))
 	}
 	check(near(r7.In.BPS, 20e6) && r7.In.Steps["reboot"] >= 1, "after reboot: %+v", r7.In)
 	spikeAt := time.Date(2026, 11, 20, 10, 57, 30, 0, time.UTC)
-	v1Spike := v1Rate(t, url, `ifHCInOctets{job="firewall-snmp",instance="192.0.2.7",ifIndex="1"}`, spikeAt)
+	promSpike := promRate(t, url, `ifHCInOctets{job="firewall-snmp",instance="192.0.2.7",ifIndex="1"}`, spikeAt)
 	v2Spike := pointAt(r7.In.Points, spikeAt)
-	check(v1Spike != nil && *v1Spike > 1e9 && (v2Spike == nil || near(v2Spike, 20e6)), "V1 spike %s / V2 %s", fmtRate(v1Spike), fmtRate(pointAt(r7.In.Points, spikeAt)))
+	check(promSpike != nil && *promSpike > 1e9 && (v2Spike == nil || near(v2Spike, 20e6)), "rate() spike %s / ours %s", fmtRate(promSpike), fmtRate(pointAt(r7.In.Points, spikeAt)))
 	// B2-R01: an address held by both Workspaces is attributed to neither.
 	shared := line["192.0.2.8#1"]
 	check(shared.In.BPS == nil && shared.Quality == "no_device_binding", "shared address attributed in A: %s %s", shared.Quality, fmtRate(shared.In.BPS))
-	// V1 comparison table (rate([1m])*8 evaluated by Prometheus vs V2).
+	// Comparison table (rate([1m])*8 evaluated by Prometheus vs ours).
 	for _, c := range []struct {
 		name, sel string
 		l         WANLine
@@ -187,9 +187,9 @@ func TestRealPrometheusInfra(t *testing.T) {
 		if c.at.Equal(at) {
 			v2 = c.l.In.BPS
 		}
-		t.Logf("V1-vs-V2 %-14s at %s: V1 rate([1m])*8 = %s, V2 = %s", c.name, c.at.Format("15:04:05"), fmtRate(v1Rate(t, url, c.sel, c.at)), fmtRate(v2))
+		t.Logf("%-14s at %s: rate([1m])*8 = %s, ours = %s", c.name, c.at.Format("15:04:05"), fmtRate(promRate(t, url, c.sel, c.at)), fmtRate(v2))
 	}
-	check(near(v1Rate(t, url, `ifHCInOctets{job="firewall-snmp",instance="192.0.2.1",ifIndex="1"}`, at), 50e6), "V1 constant rate differs")
+	check(near(promRate(t, url, `ifHCInOctets{job="firewall-snmp",instance="192.0.2.1",ifIndex="1"}`, at), 50e6), "constant rate differs")
 	check(*l1.In.SampleAt == "2026-11-20T11:00:00.000000000Z", "sample time from the scrape, not evaluation: %v", *l1.In.SampleAt)
 	l2 := line["192.0.2.1#2"]
 	for _, p := range l2.In.Points {
@@ -200,8 +200,8 @@ func TestRealPrometheusInfra(t *testing.T) {
 	gapNull := 0
 	for _, p := range line["192.0.2.1#4"].In.Points {
 		ts := parseStamp(p.T)
-		// Points between which no two reads lie: inside the 10:50:00..10:56:00
-		// gap (V1 rate() is empty there too).
+		// Points between which no two reads lie: inside the
+		// 10:50:00..10:56:00 gap (rate() is empty there too).
 		if !ts.Before(at.Add(-9*time.Minute)) && !ts.After(at.Add(-4*time.Minute)) {
 			check(p.BPS == nil, "gap filled at %s", p.T)
 			gapNull++
@@ -227,7 +227,7 @@ func TestRealPrometheusInfra(t *testing.T) {
 			isp = g
 		}
 	}
-	check(core.Loss != nil && math.Abs(*core.Loss-0.1) < 0.02 && core.ValidSamples == 30 && core.RTTSamples == 27 && core.RTTStddevMs == nil && core.Quality == "unknown", "core icmp (27 RTTs < V1 minimum 30: STDDEV N/A) %+v", core)
+	check(core.Loss != nil && math.Abs(*core.Loss-0.1) < 0.02 && core.ValidSamples == 30 && core.RTTSamples == 27 && core.RTTStddevMs == nil && core.Quality == "unknown", "core icmp (27 RTTs < minimum 30: STDDEV N/A) %+v", core)
 	check(isp.State == "up" && near(isp.RTTms, 5) && isp.Origin == "isp_inventory", "isp icmp %+v", isp)
 	check(a.Summary.ISPOnline == 1, "isp online %d", a.Summary.ISPOnline)
 	vb, _ := rt.Get("ws-b", true)
@@ -360,7 +360,7 @@ func TestRealPrometheusPortMetrics(t *testing.T) {
 
 // TestRealPrometheusWANHistory runs the WAN history read (D-F01) against
 // the same isolated Prometheus: the strict rate query must drop the reset
-// window that V1 rate() repairs into a value, keep the constant line, and
+// window that rate() repairs into a value, keep the constant line, and
 // never serve an address held by two Workspaces.
 func TestRealPrometheusWANHistory(t *testing.T) {
 	url := os.Getenv("MONITOR_V2_PROMETHEUS_URL")
@@ -399,7 +399,7 @@ func TestRealPrometheusWANHistory(t *testing.T) {
 		}
 	}
 	resetAt := time.Date(2026, 11, 20, 10, 55, 30, 0, time.UTC)
-	v1 := v1Rate(t, url, `ifHCInOctets{job="firewall-snmp",instance="192.0.2.1",ifIndex="2"}`, resetAt)
+	v1 := promRate(t, url, `ifHCInOctets{job="firewall-snmp",instance="192.0.2.1",ifIndex="2"}`, resetAt)
 	var atReset *float64
 	for _, p := range l2.Points {
 		if p.T == stamp(resetAt) {
@@ -410,11 +410,11 @@ func TestRealPrometheusWANHistory(t *testing.T) {
 		}
 	}
 	if v1 == nil || near(v1, 30e6) || atReset != nil || l2.InPoints == 0 || l2.Gaps["no_rate"] == 0 {
-		t.Fatalf("reset window: V1 %s, V2 %s, in=%d gaps=%v", fmtRate(v1), fmtRate(atReset), l2.InPoints, l2.Gaps)
+		t.Fatalf("reset window: rate() %s, ours %s, in=%d gaps=%v", fmtRate(v1), fmtRate(atReset), l2.InPoints, l2.Gaps)
 	}
 	if shared.InPoints != 0 || shared.OutPoints != 0 {
 		t.Fatalf("shared address served: %+v", shared)
 	}
-	t.Logf("WAN history: step %ds window %ds; constant %d/%d points; reset V1 %s vs V2 %s; shared %v",
+	t.Logf("WAN history: step %ds window %ds; constant %d/%d points; reset rate() %s vs ours %s; shared %v",
 		res.StepSeconds, res.RateWindowSeconds, l1.InPoints, len(l1.Points), fmtRate(v1), fmtRate(atReset), shared.Gaps)
 }

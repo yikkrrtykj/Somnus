@@ -10,9 +10,8 @@ import (
 )
 
 const (
-	// A new AP is reported soon after the controller lists it (V1 read it
-	// every 10 seconds). It costs the controller two small requests on a
-	// session that is open.
+	// A new AP is reported soon after the controller lists it. It costs
+	// the controller two small requests on a session that is open.
 	pollEvery = 5 * time.Second
 	// A refused login is tried again slowly: the account must not be locked
 	// while somebody corrects the password. New settings are tried at once.
@@ -124,7 +123,7 @@ func (p *Poller) Run(ctx context.Context) {
 }
 
 func (p *Poller) poll(ctx context.Context, j *job) {
-	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, ReadTimeout)
 	defer cancel()
 	aps, sites, err := j.client.Read(ctx)
 	stations, listed := j.client.Stations()

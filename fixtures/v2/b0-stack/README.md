@@ -1,6 +1,6 @@
 # B0-3 Stack 与模块身份夹具
 
-分类：**合成（synthetic）**。仓库没有 Cisco ENTITY-MIB 的 V1 或现场样本，这些文件按 ENTITY-MIB 的形状编写：保留地址段（192.0.2.0/24）、虚构序列号（`FXS…`）、虚构 sysObjectID 与相对时间。
+分类：**合成（synthetic）**。仓库没有 Cisco ENTITY-MIB 的现场样本，这些文件按 ENTITY-MIB 的形状编写：保留地址段（192.0.2.0/24）、虚构序列号（`FXS…`）、虚构 sysObjectID 与相对时间。
 
 每个文件是一组按顺序回放的观测及其预期结果，预期由规则推导手写，独立于实现。回放入口：`go test ./internal/inventory -run TestStackAndModuleFixtures`。
 

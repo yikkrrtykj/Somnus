@@ -16,9 +16,8 @@ const (
 	colorRed    = "red"
 )
 
-// card is the V1 card layout (feishu_bridge/card_presentation.make_card):
-// a schema 2.0 card with one markdown body, the title prefixed with
-// 【event】.
+// card is the card layout: a schema 2.0 card with one markdown body, the
+// title prefixed with 【event】.
 func card(event, title, color, body string) map[string]any {
 	if event != "" {
 		title = "【" + event + "】 " + title
@@ -120,8 +119,8 @@ func pick[T any](lang string, zh, en T) T {
 // Available is the order the help lists the commands in.
 var Available = []string{KindNetwork, KindFiber, KindUplink, KindPending}
 
-// HelpCard lists the commands in kinds (V1 build_bot_help_text). The
-// usage line names the event, which a shared group needs.
+// HelpCard lists the commands in kinds. The usage line names the
+// event, which a shared group needs.
 func HelpCard(lang, event string, kinds []string, lead string) map[string]any {
 	t := textsFor(lang)
 	var b strings.Builder
@@ -184,7 +183,7 @@ type Stack struct {
 
 // IsStack reports whether the table describes a stack: Cisco answers the
 // MIB on standalone switches too, so a single member is a stack only when
-// an earlier healthy read saw more (V1 evaluate_cisco_stackwise_samples).
+// an earlier healthy read saw more.
 func (s Stack) IsStack() bool { return len(s.Members) >= 2 || s.Expected >= 2 }
 
 // Healthy reports whether every member is ready with a known role, there
@@ -210,7 +209,7 @@ func (s Stack) Healthy() bool {
 	return active == 1
 }
 
-// issues names what is wrong with the stack (V1 wording).
+// issues names what is wrong with the stack.
 func (s Stack) issues(t texts) []string {
 	var out []string
 	if s.Expected >= 2 && len(s.Members) != s.Expected {
@@ -304,16 +303,15 @@ type Network struct {
 	Stacks  []Stack
 }
 
-// Inspection page bounds: V1 shows 35 lines a card; at most MaxCards cards
-// are sent for one command.
+// Inspection page bounds: 35 lines a card; at most MaxCards cards are sent
+// for one command.
 const (
 	LinesPerCard = 35
 	MaxCards     = 8
 )
 
-// NetworkCards renders the network inspection (V1
-// build_network_inspection_snapshot): a summary, the devices offline
-// first, then the stacks.
+// NetworkCards renders the network inspection: a summary, the
+// devices offline first, then the stacks.
 func NetworkCards(n Network, lang, event string, loc *time.Location) []map[string]any {
 	t := textsFor(lang)
 	devs := append([]Device(nil), n.Devices...)

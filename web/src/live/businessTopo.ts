@@ -1,21 +1,21 @@
-// RC.4 I: the business main chain of an event network (V1 topology.js):
+// RC.4 I: the business main chain of an event network:
 //
 //   ISP → Firewall / HA → Core → Aggregation / Access (by depth) → Servers, APs
 //
 // Devices and their physical links come from discovery (the topology
 // projection); ISP lines, the firewall when discovery has none, and the
 // game / infrastructure servers come from the configuration (the infra
-// snapshot). Like V1, a chain link that discovery has not confirmed is a
-// logical link (configured relation, drawn dashed): ISP → firewall,
-// firewall → core, and core → an access switch without a discovered
-// uplink. A server is never attached without evidence; devices in no chain
-// sit in a separate last row. Pure and deterministic.
+// snapshot). A chain link that discovery has not confirmed is a logical
+// link (configured relation, drawn dashed): ISP → firewall, firewall →
+// core, and core → an access switch without a discovered uplink. A server
+// is never attached without evidence; devices in no chain sit in a
+// separate last row. Pure and deterministic.
 //
-// Redundancy (V1 parity): a firewall HA pair is drawn as its configured
-// units side by side with an HA relation between them (a discovered device
-// is matched to its unit by management address, the shared VIP is never a
-// box of its own); a core stack is one logical switch drawn as one
-// node, as in V1. Neither invents a cable.
+// Redundancy: a firewall HA pair is drawn as its configured units side by
+// side with an HA relation between them (a discovered device is matched to
+// its unit by management address, the shared VIP is never a box of its
+// own); a core stack is one logical switch drawn as one node. Neither
+// invents a cable.
 
 import { shortPort } from "./ports";
 import { naturalCompare, tierOf, type LayoutEdge, type LayoutNode } from "./topoLayout";
@@ -47,9 +47,9 @@ export interface BizEdge {
   link: "physical" | "logical" | "ha";
   sl?: string;
   tl?: string;
-  // V1 parity: every discovered cable between two drawn devices is one
-  // line; a port-channel (LAG member) or more than one cable is bonded
-  // (drawn thick) and each end lists its ports.
+  // Every discovered cable between two drawn devices is one line; a
+  // port-channel (LAG member) or more than one cable is bonded (drawn
+  // thick) and each end lists its ports.
   ids?: string[];
   bonded?: boolean;
   // Each of those cables with its two ports, in the order of the ports.
@@ -183,8 +183,8 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
     nodes.push({ id: d.id, name: d.name || d.id, kind: "access", source: "discovered", status: d.status, row: accessRow(dp), depth: dp, device: d.id });
   }
   const serverRow = accessRow(Math.max(1, maxDepth)) + 1;
-  // V1 parity: a located server sits under the switch it is learned on;
-  // one without evidence (remote, cloud) has no link and sits last.
+  // A located server sits under the switch it is learned on; one
+  // without evidence (remote, cloud) has no link and sits last.
   const unlinkedRow = serverRow + 1;
   const parentOf = (s: { at?: SwitchPort }) => {
     const id = s.at ? (alias.get(s.at.device) ?? s.at.device) : undefined;
@@ -256,7 +256,7 @@ export function businessGraph(devices: BizDevice[], links: BizDeviceEdge[], cfg:
     covered.add(pair(box.id, core.id));
     cabled = true;
   }
-  // The HA relation of a configured pair (V1: an "HA" bond, not a cable).
+  // The HA relation of a configured pair (an "HA" bond, not a cable).
   if (cfg.firewalls.length >= 2) {
     const units = fwNodes.filter((n) => cfg.firewalls.some((f) => f.name === n.name));
     for (let i = 1; i < units.length; i++) {

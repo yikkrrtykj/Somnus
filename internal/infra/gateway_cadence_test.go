@@ -31,14 +31,14 @@ func dropSamples(in []Series, keep func(time.Time) bool) []Series {
 }
 
 // TestGatewayMixedCadenceCoverage (D-F02 / D-R06): coverage measures time
-// actually covered by valid probes at their active/sustained cadence.
-// Missing scrapes (4 s, 6 s, longer holes) on a 2 s stream never inherit V1's
-// 5 s MaxProbeGap (7.5 s) and never inflate into confirmed coverage.
+// actually covered by valid probes at their active/sustained cadence. Missing
+// scrapes (4 s, 6 s, longer holes) on a 2 s stream never inherit the 5 s
+// MaxProbeGap (7.5 s) and never inflate into confirmed coverage.
 func TestGatewayMixedCadenceCoverage(t *testing.T) {
 	player := GatewayTarget{ID: "p", Name: "p", Kind: "player", Address: "10.9.1.11", Job: APPingJob, Key: false}
 	at := end
 	one := func(tg GatewayTarget, s []Series, iv map[string]time.Duration) GatewayResult {
-		return ComputeGateways([]GatewayTarget{tg}, s, nil, v1Quality, iv, at)[0]
+		return ComputeGateways([]GatewayTarget{tg}, s, nil, testQuality, iv, at)[0]
 	}
 
 	if g := probeGapCap(jobInterval(APPingJob, nil)); g != 3*time.Second {
@@ -88,7 +88,7 @@ func TestGatewayMixedCadenceCoverage(t *testing.T) {
 		t.Fatalf("mixed 2 s -> 5 s: %+v", r)
 	}
 
-	// 4. V1 5 s stack with every fifth probe lost: 20 % loss measured.
+	// 4. A 5 s stack with every fifth probe lost: 20 % loss measured.
 	n := 0
 	lossy := icmp(player.Job, player.Address, at.Add(-300*time.Second), at, 5*time.Second, func(time.Time) float64 {
 		n++
@@ -154,7 +154,7 @@ func TestGatewayDR06MissingSamplesAndCounterexamples(t *testing.T) {
 	start := at.Add(-300 * time.Second)
 	full2s := icmp(player.Job, player.Address, start, at, 2*time.Second, always(1), nil, 5)
 	eval := func(tg GatewayTarget, s []Series) GatewayResult {
-		return ComputeGateways([]GatewayTarget{tg}, s, nil, v1Quality, nil, at)[0]
+		return ComputeGateways([]GatewayTarget{tg}, s, nil, testQuality, nil, at)[0]
 	}
 
 	// A. Stable 2 s with single missed scrapes (4 s and 6 s gaps): the missed time

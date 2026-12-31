@@ -21,8 +21,8 @@ function cablesOf(topo?: TopoPublished): Cable[] {
   });
 }
 
-// The switch configuration check (V1 "show run" check). A configuration
-// holds passwords: it stays in this page and goes with it.
+// The switch configuration check. A configuration holds passwords: it
+// stays in this page and goes with it.
 export function SwitchCheckPanel({ topo }: { topo?: TopoPublished }) {
   const { t } = useTranslation();
   const cables = useMemo(() => cablesOf(topo), [topo]);

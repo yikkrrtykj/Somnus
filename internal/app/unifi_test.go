@@ -146,7 +146,7 @@ func TestUniFiTestLogin(t *testing.T) {
 	}
 }
 
-// V1: an AP that stops answering Ping is not down while the controller still
+// An AP that stops answering Ping is not down while the controller still
 // hears from it (its address may just have changed).
 func TestAPHeartbeatStandsAgainstPing(t *testing.T) {
 	f := &fakeUniFi{}

@@ -213,7 +213,7 @@ func TestD1Diagnostics(t *testing.T) {
 	mu.Lock()
 	argv := strings.Join(calls[0], " ")
 	mu.Unlock()
-	if argv != "/usr/bin/iperf3 -c 23.249.58.14 -p 5201 --connect-timeout 3000 -t 3 -P 10 -J" { // V1 default: 10 streams
+	if argv != "/usr/bin/iperf3 -c 23.249.58.14 -p 5201 --connect-timeout 3000 -t 3 -P 10 -J" { // default: 10 streams
 		t.Fatalf("argv: %s", argv)
 	}
 

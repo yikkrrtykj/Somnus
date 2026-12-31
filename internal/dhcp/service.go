@@ -15,8 +15,8 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
-// Timing contract (V1 dhcp_runtime.py + V2.0-D D-R07): a device session at
-// most once every MinIntervalSeconds (30 s floor, even forced or across
+// Timing contract (V2.0-D D-R07): a device session at most once every
+// MinIntervalSeconds (30 s floor, even forced or across
 // Dashboard/Leases/Test/HostKeyProbe/Workspaces), with cache reuse on normal
 // reads for refresh-5 s (at least 10 s).
 const (
@@ -84,7 +84,7 @@ type deviceGuard struct {
 	lastProbe   time.Time
 	// leasesFor: the Workspace whose pools were just read. Its one lease
 	// read need not wait: the page shows both, and pools without leases say
-	// nothing about which addresses are in use (V1 read them together).
+	// nothing about which addresses are in use.
 	leasesFor string
 }
 
@@ -716,7 +716,7 @@ func (s *Service) Dashboard(ctx context.Context, ws string, force bool) (View, e
 }
 
 func (s *Service) read(ctx context.Context, cfg Config, fn func(Reader, context.Context) (any, error)) (any, time.Duration, error) {
-	step, total := s.stepTimeout(), s.totalTimeout()
+	step, total := s.stepTimeout(), s.TotalTimeout()
 	r, err := NewReader(cfg, s.Dial, step)
 	if err != nil {
 		return nil, 0, err
@@ -746,7 +746,8 @@ func (s *Service) stepTimeout() time.Duration {
 	return DefaultStepTimeout
 }
 
-func (s *Service) totalTimeout() time.Duration {
+// TotalTimeout bounds one device session.
+func (s *Service) TotalTimeout() time.Duration {
 	if s.Total > 0 {
 		return s.Total
 	}
@@ -943,7 +944,7 @@ func (s *Service) ProbeHostKey(ctx context.Context, ws string, req *HostKeyProbe
 	st.mu.Unlock()
 
 	// Detached like read(): a closed page must not count as a device timeout.
-	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.totalTimeout())
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.TotalTimeout())
 	res, perr := ProbeHostKey(cctx, s.Dial, probeCfg, s.stepTimeout())
 	cancel()
 	s.releaseProbe(dev, s.now())

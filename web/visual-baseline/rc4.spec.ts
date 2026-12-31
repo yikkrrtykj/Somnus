@@ -292,7 +292,7 @@ test("RC.4 console: names, order, servers, event name, DHCP, topology, Infra, Pi
     await expect(c.page.getByTestId("dhcp-detail-leases")).toBeVisible({ timeout: 30_000 });
     await c.page.waitForTimeout(800);
     const map = await c.page.getByTestId("dhcp-address-map").getAttribute("data-cells");
-    await shot(c.page, "16-dhcp-overview__zh-CN.png", { ...(await overflow(c.page)), cells: map, note: "simulated Cisco IOS output (V1 fixture), not a real switch" });
+    await shot(c.page, "16-dhcp-overview__zh-CN.png", { ...(await overflow(c.page)), cells: map, note: "simulated Cisco IOS output (fixture), not a real switch" });
     const second = c.page.locator("[data-testid^=dhcp-pool-open-]").nth(1);
     if (await second.count()) await second.click();
     await expect(c.page.getByTestId("dhcp-pool-detail")).toBeVisible();

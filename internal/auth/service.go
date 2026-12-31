@@ -436,6 +436,23 @@ func (s *Service) Logout(ctx context.Context, p Principal) error {
 	})
 }
 
+// keepSessions is how long a session that is over stays in the store.
+const keepSessions = 7 * 24 * time.Hour
+
+// PruneSessions deletes the sessions that ended (signed out, expired or
+// unused) more than a week ago. One that still opens something never did.
+func (s *Service) PruneSessions(ctx context.Context) (n int64, err error) {
+	over := stamp(s.now().Add(-keepSessions))
+	err = s.store.Write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE revoked_at<? OR idle_expires_at<? OR expires_at<?`, over, over, over)
+		if err == nil {
+			n, err = res.RowsAffected()
+		}
+		return err
+	})
+	return n, err
+}
+
 func (s *Service) loadPrincipal(ctx context.Context, id string) (Principal, error) {
 	p := Principal{ID: id, Bindings: []Binding{}}
 	var username sql.NullString

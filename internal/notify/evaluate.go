@@ -1,18 +1,18 @@
 // Package notify evaluates alert signals per Workspace and delivers
 // notifications to Feishu (V2.0-E E3).
 //
-// Contract (V1 parity, alertmanager-feishu-bridge + feishu_bridge):
+// Contract:
 //   - an alert fires only after the problem persisted for the sustain
 //     period of its class; one notification per firing episode
 //     (deduplicated by key);
 //   - a recovery is notified only after OK persisted for the recover
-//     period of its class (0: at once, as V1 devices); unknown / stale
-//     signals never count towards a recovery and never start a firing;
-//   - classes that require it (V1 DEVICE_DOWN_REQUIRE_SEEN_UP) never start
-//     an alert for a key that was never seen OK (see GateSeen);
-//   - a suppressed problem (V1 root cause: an upstream device is down too)
-//     never fires; it keeps its start so it fires with the original
-//     outage time once the upstream recovered while it is still down;
+//     period of its class (0: at once); unknown / stale signals never
+//     count towards a recovery and never start a firing;
+//   - classes that require it never start an alert for a key that was
+//     never seen OK (see GateSeen);
+//   - a suppressed problem (root cause: an upstream device is down too)
+//     never fires; it keeps its start so it fires with the original outage
+//     time once the upstream recovered while it is still down;
 //   - categories are isolated: infrastructure, AP ICMP, the AP controller,
 //     ISP bandwidth, WAN data and device resources are separate keys from
 //     separate sources;
@@ -63,9 +63,9 @@ const (
 // DefaultCategories are evaluated when a Workspace names none: all of them.
 var DefaultCategories = Categories
 
-// LegacyCategories are the categories that existed before the V1-parity
-// alerts were added. A saved category list with no known list was made
-// when only these existed.
+// LegacyCategories are the categories that existed before the
+// reachability, bandwidth and resource alerts were added. A saved
+// category list with no known list was made when only these existed.
 var LegacyCategories = []string{CategoryInfra, CategoryAPICMP, CategoryAPController}
 
 // EffectiveCategories returns the categories evaluated for a saved list.
@@ -116,7 +116,7 @@ const (
 	ClassMonitorDisk  = "monitor_disk"
 	ClassMonitorData  = "monitor_data"
 	ClassMonitorClock = "monitor_clock"
-	// Network event classes (one per V1 syslog card).
+	// Network event classes (one per card).
 	ClassNetInterconnect = "net_interconnect" // native VLAN mismatch: cross-patched access ports
 	ClassNetMACFlap      = "net_mac_flap"
 	ClassNetGatewayMAC   = "net_gateway_mac"
@@ -124,13 +124,13 @@ const (
 	ClassNetBPDU         = "net_bpdu"
 	ClassNetLoopback     = "net_loopback"
 	ClassNetStorm        = "net_storm"
-	// The switch's own problems, from its log (V1 had none of these).
+	// The switch's own problems, from its log.
 	ClassNetDuplicateIP = "net_duplicate_ip"
 	ClassNetPower       = "net_power"
 	ClassNetFan         = "net_fan"
 	ClassNetStack       = "net_stack"
 	// An aggregate (port-channel) that lost a member or went down, from the
-	// port states (V1 interconnect card).
+	// port states.
 	ClassNetLAG = "net_lag"
 )
 
@@ -143,9 +143,10 @@ const (
 	// StatusUnknown: no trusted current value (stale, expired, source
 	// error, not attributed). Never a recovery, never a firing.
 	StatusUnknown Status = "unknown"
-	// StatusHold: between the recover and the alert threshold (V1
-	// resource hysteresis). It never starts an alert and ends a pending
-	// one; an open alert stays open and its recovery clock restarts.
+	// StatusHold: between the recover and the alert threshold
+	// (hysteresis of the resources). It never starts an alert and ends
+	// a pending one; an open alert stays open and its recovery clock
+	// restarts.
 	StatusHold Status = "hold"
 	// StatusVoid: there is nothing to watch (a port-channel without a cable
 	// so far, a port shut down on purpose). It never starts an alert, and
@@ -162,7 +163,7 @@ type Signal struct {
 	// Class picks the timing (Rules.Classes) and the card; empty uses the
 	// Rules defaults.
 	Class string
-	// Suppressed: a problem caused by an upstream problem (V1 root cause
+	// Suppressed: a problem caused by an upstream problem (root cause
 	// suppression). It keeps a pending alert pending without firing.
 	Suppressed bool
 	// Proven: the source itself is sure of the problem (ProvenLosses pings
@@ -356,9 +357,8 @@ type Rules struct {
 	Enabled map[string]bool
 }
 
-// Defaults for a signal without a class rule; DefaultClasses are V1's
-// per-alert timings (alertmanager-feishu-bridge.py, feishu_bridge/*,
-// docker-compose defaults).
+// Defaults for a signal without a class rule; DefaultClasses are the
+// timings per alert.
 const (
 	DefaultSustain  = 10 * time.Second
 	DefaultRecover  = 10 * time.Second
@@ -390,19 +390,16 @@ const detailFolded = "folded_at"
 
 // APSustain is how long an AP is away before it is told. A new channel or
 // new settings take one off the network for some twenty seconds: when the
-// card is read it is back (V1 told of an AP after about forty).
+// card is read it is back.
 const APSustain = 30 * time.Second
 
-// DefaultClasses returns V1's timings: devices DEVICE_DOWN_FOR_SECONDS=10
-// and DEVICE_RECOVER_STABLE_SECONDS=0; ISP 10 / ISP_RECOVER_STABLE 10; AP
-// APSustain / RECOVER_FOR 10; ISP bandwidth
-// ISP_ALERT_FOR_SECONDS=10 / ISP_ALERT_RESOLVE_SECONDS=30; WAN data
-// ISP_DATA_MISSING_ALERT_SECONDS=120 (recovers when data returns); CPU
-// 300 s / memory 600 s with DEVICE_RESOURCE_RECOVER_SECONDS=120. Devices,
-// ISP, AP and WAN data alert only after the key was seen OK, as in V1.
-// The AP controller (no V1 alert) waits two minutes: it restarts for an
-// update in about one, and the APs work on without it. Devices alert sooner
-// than in V1 when the outage is proven; ISP lines jitter, so those wait.
+// DefaultClasses returns the timings, sustain / recover: devices 10 s / at
+// once; ISP 10 s / 10 s; AP APSustain / 10 s; ISP bandwidth 10 s / 30 s;
+// WAN data 120 s (recovers when data returns); CPU 300 s and memory 600 s /
+// 120 s. Devices, ISP, AP and WAN data alert only after the key was seen
+// OK. The AP controller waits two minutes: it restarts for an update in
+// about one, and the APs work on without it. Devices alert sooner when the
+// outage is proven; ISP lines jitter, so those wait.
 func DefaultClasses() map[string]ClassRule {
 	return map[string]ClassRule{
 		ClassDevice:       {Sustain: 10 * time.Second, Proven: true, Recover: 0, RequireSeenOK: true},
@@ -421,20 +418,21 @@ func DefaultClasses() map[string]ClassRule {
 		ClassDHCPPool:     {}, // read every five minutes: one reading decides
 		// Counters are read every 30 s: over the limit in two readings.
 		ClassPortTraffic: {Sustain: time.Minute, Recover: time.Minute},
-		// Network events: the syslog tracker applies V1's correlation and
-		// recovery windows itself, so the evaluator alerts and recovers at once.
+		// Network events: the syslog tracker applies the correlation and
+		// recovery windows itself, so the evaluator alerts and recovers at
+		// once.
 		ClassNetInterconnect: {}, ClassNetMACFlap: {}, ClassNetGatewayMAC: {}, ClassNetErrDisable: {},
 		ClassNetBPDU: {}, ClassNetLoopback: {}, ClassNetStorm: {},
 		ClassNetDuplicateIP: {}, ClassNetPower: {}, ClassNetFan: {}, ClassNetStack: {},
-		// Port states, not a log: V1 INTERCONNECT_ALERT_FOR_SECONDS=5, and
-		// it recovers as soon as every member is up again.
+		// Port states, not a log: 5 s, and it recovers as soon as every
+		// member is up again.
 		ClassNetLAG: {Sustain: 5 * time.Second},
 	}
 }
 
 // PingClasses are the classes a Workspace's sustain / recover override
 // applies to (the Ping and controller reachability alerts; the bandwidth,
-// WAN data and resource alerts keep V1's own windows).
+// WAN data and resource alerts keep their own windows).
 var PingClasses = []string{ClassDevice, ClassISP, ClassAP, ClassAPController}
 
 func (r Rules) timing(class string) (time.Duration, time.Duration) {
@@ -637,12 +635,12 @@ func foldPending(old map[string]string, sig Signal, now time.Time) (map[string]s
 	return out, true
 }
 
-// GateSeen implements V1's "seen up first" rule
-// (DEVICE_DOWN_REQUIRE_SEEN_UP): every OK signal marks its key as seen in
-// seen (updated in place); a problem of a class with RequireSeenOK whose
-// key was never seen OK and has no open state becomes unknown, so it
-// never starts an alert. A key with a state (an alert already pending or
-// open, also after a restart) is never gated. sigs is not modified.
+// GateSeen implements the "seen up first" rule: every OK signal marks its
+// key as seen in seen (updated in place); a problem of a class with
+// RequireSeenOK whose key was never seen OK and has no open state becomes
+// unknown, so it never starts an alert. A key with a state (an alert
+// already pending or open, also after a restart) is never gated. sigs is
+// not modified.
 func GateSeen(prev map[string]State, sigs []Signal, rules Rules, seen map[string]bool) []Signal {
 	out := make([]Signal, len(sigs))
 	copy(out, sigs)

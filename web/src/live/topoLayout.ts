@@ -25,10 +25,10 @@ export function tierOf(n: { kind: string; role: string }): number {
 }
 
 // Port labels sit at the two ends of a link, each right next to its own
-// device (as in V1): above a box the label touches it, below a box it
-// follows the device name. A label only moves further along its link when
-// that place is taken (parallel links, a dense fan), and never past the
-// middle, so the port of one device cannot be read as the other's.
+// device: above a box the label touches it, below a box it follows the
+// device name. A label only moves further along its link when that place
+// is taken (parallel links, a dense fan), and never past the middle, so
+// the port of one device cannot be read as the other's.
 
 export interface LabelNode {
   id: string;

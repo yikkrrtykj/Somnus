@@ -14,18 +14,17 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
-// WAN history (V2.0-D F01; V1 WAN traffic history parity). The live view
-// carries only the 15-minute trend window; this read covers a preset or a
-// custom range of up to 7 days and never presents the live window as the
-// history.
+// WAN history (V2.0-D F01). The live view carries only the 15-minute
+// trend window; this read covers a preset or a custom range of up to 7
+// days and never presents the live window as the history.
 //
-// Identity: a line key is metric_target + ifIndex (V1). Each generation of
-// a key froze its trusted (device, port) binding; a point of generation g
-// is served only while the B0 attribution segment of that address and
-// ifIndex names g's port (or, for a generation without a port, any single
-// trusted segment) for the whole rate window. History is therefore never
-// joined by today's ifIndex or address: a replaced device, a re-indexed
-// port or another holder of the address yields a gap, not borrowed data.
+// Identity: a line key is metric_target + ifIndex. Each generation of a
+// key froze its trusted (device, port) binding; a point of generation g is
+// served only while the B0 attribution segment of that address and ifIndex
+// names g's port (or, for a generation without a port, any single trusted
+// segment) for the whole rate window. History is therefore never joined by
+// today's ifIndex or address: a replaced device, a re-indexed port or
+// another holder of the address yields a gap, not borrowed data.
 //
 // Rates: ifHCIn/OutOctets x 8 between two reads in a row, and of the reads of
 // one step the highest, so that a burst of seconds is not thinned out. Where a

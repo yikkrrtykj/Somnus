@@ -8,9 +8,9 @@ import { cn } from "@/lib/utils";
 import { isAddress } from "@/pages/devices";
 import { dash } from "@/live/infra";
 
-// Devices added on the Ping page itself (V1 custom Ping): a name with an
-// address or a domain name, probed as soon as it is saved. They are not
-// part of the configuration.
+// Devices added on the Ping page itself: a name with an address or a
+// domain name, probed as soon as it is saved. They are not part of the
+// configuration.
 
 export interface CustomRow {
   id: string;

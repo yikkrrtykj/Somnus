@@ -1,10 +1,8 @@
 package ping
 
 import (
-	"errors"
 	"fmt"
 	"sort"
-	"strings"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/filesd"
 )
@@ -32,19 +30,16 @@ var standaloneInfraJobSet = func() map[string]bool {
 	return m
 }()
 
-var v1InfraOverlapDirs = []string{"/etc/prometheus/targets/custom", "/etc/prometheus/targets/topology", "/var/lib/docker/volumes"}
+var reservedInfraDirs = []string{"/etc/prometheus/targets/custom", "/etc/prometheus/targets/topology", "/var/lib/docker/volumes"}
 
 // InfraTargetDir is a controlled directory where Standalone Monitor V2 writes
 // per-Workspace infrastructure ICMP file_sd JSON files for the probes.
 type InfraTargetDir struct{ d filesd.Dir }
 
-// OpenInfraTargetDir resolves symlinks and ensures dir is safe and non-overlapping
-// with V1 target directories.
+// OpenInfraTargetDir resolves symlinks and ensures dir is safe and
+// non-overlapping with a reserved directory.
 func OpenInfraTargetDir(dir string) (InfraTargetDir, error) {
-	if strings.Contains(dir, "librenms+grafana") {
-		return InfraTargetDir{}, errors.New("infra ping target dir must not be inside librenms+grafana")
-	}
-	d, err := filesd.Open(dir, "infra ping target dir", "infra targets", v1InfraOverlapDirs...)
+	d, err := filesd.Open(dir, "infra ping target dir", "infra targets", reservedInfraDirs...)
 	return InfraTargetDir{d}, err
 }
 

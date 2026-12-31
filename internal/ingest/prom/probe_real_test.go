@@ -11,8 +11,8 @@ import (
 
 // TestRealProbe runs the B1 ICMP templates against a real, isolated
 // somnus-probe and Prometheus (loopback only) configured by
-// tools/v2/probe_isolated.sh from the jobs V1 wrote
-// (fixtures/v2/b1-blackbox/prometheus.yml) with these targets:
+// tools/v2/probe_isolated.sh from the jobs of
+// fixtures/v2/b1-blackbox/prometheus.yml with these targets:
 //
 //	infra-core-ping 127.0.0.1  replies
 //	infra-fw-ping   192.0.2.1  TEST-NET-1, never replies (real ICMP loss)
@@ -120,7 +120,7 @@ func TestRealProbe(t *testing.T) {
 		}
 	}
 	// The display name in instance is not identity: binding by instance
-	// would find nothing (V1 relabels instance to display_name).
+	// would find nothing (instance is relabelled to display_name).
 	raw, err = client.QueryInstant(ctx, `probe_success{job="infra-core-ping",instance="127.0.0.1"}`, now)
 	if err != nil || len(raw) != 0 {
 		t.Fatalf("instance must carry the display name, not the address: %v %v", raw, err)

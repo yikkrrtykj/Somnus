@@ -49,8 +49,8 @@ func (s *wanSink) last() (infra.WANReport, int) {
 
 // The B1 collector reads the WAN tables of a real UDP agent (synthetic
 // Hillstone fixture, fixtures/v2/b2-infra) and the engine hands the
-// evidence to the infra runtime inside the commit window; V1-equivalent
-// discovery finds the two public lines and not the inside interface.
+// evidence to the infra runtime inside the commit window; discovery
+// finds the two public lines and not the inside interface.
 func TestEngineWANDiscoveryEndToEnd(t *testing.T) {
 	store := testutil.Store(t)
 	testutil.Workspace(t, store, "ws-a")

@@ -62,7 +62,7 @@ function Face({ p, label, wide, line, selected, onPick }: { p: InspectorPort; la
   );
 }
 
-// The ports of a device as squares, like the front of the device (V1). A
+// The ports of a device as squares, like the front of the device. A
 // firewall's WAN lines come first, by name.
 export function PortGrid({ ports, lines, selected, onPick }: { ports: InspectorPort[]; lines?: Map<string, string>; selected: string | null; onPick: (id: string) => void }) {
   const { t } = useTranslation();

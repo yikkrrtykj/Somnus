@@ -9,10 +9,10 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/filesd"
 )
 
-// V1 owns these target directories; the V2 custom target directory never
-// is, contains or lies inside one of them, so no configuration can
-// overwrite a V1 file (custom_targets.json, the topology files).
-var v1TargetDirs = []string{"/etc/prometheus/targets/custom", "/etc/prometheus/targets/topology"}
+// reservedTargetDirs belong to another Prometheus on the host; the
+// custom target directory never is, contains or lies inside one of them,
+// so no configuration can overwrite a file there.
+var reservedTargetDirs = []string{"/etc/prometheus/targets/custom", "/etc/prometheus/targets/topology"}
 
 // TargetDir is a resolved, controlled custom Ping target directory.
 type TargetDir struct{ d filesd.Dir }
@@ -21,14 +21,14 @@ const customFilePrefix = "v2-custom-ping-"
 
 // OpenTargetDir resolves and checks dir.
 func OpenTargetDir(dir string) (TargetDir, error) {
-	d, err := filesd.Open(dir, "custom ping target dir", "custom targets", v1TargetDirs...)
+	d, err := filesd.Open(dir, "custom ping target dir", "custom targets", reservedTargetDirs...)
 	return TargetDir{d}, err
 }
 
 // Path is the Workspace's own file (name derived from the Workspace ID).
 func (d TargetDir) Path(ws string) string { return d.d.File(filesd.HashName(customFilePrefix, ws)) }
 
-// PublishTarget is one target of the file (V1 custom_targets.json shape).
+// PublishTarget is one target of the file.
 type PublishTarget struct {
 	ID, Name, Group, IP string
 	Revision            int64
@@ -38,9 +38,10 @@ type PublishTarget struct {
 	Host string
 }
 
-// FileSD renders the targets as Prometheus file_sd (V1 labels), sorted.
+// FileSD renders the targets as Prometheus file_sd, sorted.
 // __meta_workspace_id is relabelled into workspace_id by the Standalone
-// Prometheus (archive scope evidence); V1-visible labels are unchanged.
+// Prometheus (archive scope evidence); the visible labels are
+// unchanged.
 func FileSD(ws string, ts []PublishTarget) ([]byte, error) {
 	sort.Slice(ts, func(i, j int) bool { return ts[i].ID < ts[j].ID })
 	out := make([]filesd.Group, 0, len(ts))

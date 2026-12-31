@@ -13,6 +13,11 @@ import (
 // MaxDatagram bounds one received message (longer datagrams are cut).
 const MaxDatagram = 2048
 
+// receiveBuffer is what the kernel is asked to hold until a datagram is read:
+// all switches may log at the same moment. Linux gives at most
+// net.core.rmem_max.
+const receiveBuffer = 4 << 20
+
 // Receiver reads syslog datagrams. Only sources Resolve maps to a
 // Workspace are handed to Handle; the rest are counted and dropped.
 type Receiver struct {
@@ -70,6 +75,9 @@ func (r *Receiver) Listen(addr string) error {
 	if err != nil {
 		r.stats.Error = err.Error()
 		return err
+	}
+	if c, ok := conn.(*net.UDPConn); ok {
+		_ = c.SetReadBuffer(receiveBuffer) // without it as before
 	}
 	r.conn, r.stats.Listening, r.stats.Error = conn, conn.LocalAddr().String(), ""
 	return nil

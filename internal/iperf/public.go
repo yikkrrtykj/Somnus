@@ -9,11 +9,10 @@ type Region struct {
 	Servers []Server `json:"servers"`
 }
 
-// Public servers: V1's (bigscreen/iperf-servers.json) and those of the
-// public list github.com/R0GGER/public-iperf3-servers, which drops a server
-// that is up less than 90 % of a month. Every one here answered a test on
-// 2026-12-25; five of V1 no longer did and are left out. They need no
-// configuration: a test is started by hand, by an operator.
+// Public servers: a few of our own choice and those of the public list
+// github.com/R0GGER/public-iperf3-servers, which drops a server that is up
+// less than 90 % of a month. Every one here answered a test on 2026-12-25.
+// They need no configuration: a test is started by hand, by an operator.
 var publicRegions = []Region{
 	{"china", []Server{
 		{"成都 Chengdu · 116.169.118.91", "116.169.118.91", "5201-5210"},

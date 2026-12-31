@@ -111,8 +111,7 @@ func (a *App) apLists() string {
 }
 
 // apHeartbeat is how fresh the controller's last word from an AP has to be
-// to stand against a failed Ping (V1
-// UNIFI_AP_CONTROLLER_LAST_SEEN_MAX_AGE_SECONDS).
+// to stand against a failed Ping.
 const apHeartbeat = 30 * time.Second
 
 // apClockSlack is how far the controller's clock may be ahead.
@@ -120,8 +119,9 @@ const apClockSlack = 2 * time.Second
 
 // apAlive reports whether the controller heard from the AP at address just
 // now, and after its pings began to fail (lost): the last word of an AP that
-// lost power proves nothing. An AP whose address changed by DHCP stops answering at the old one
-// while its controller session goes on: V1 did not call that an outage.
+// lost power proves nothing. An AP whose address changed by DHCP stops
+// answering at the old one while its controller session goes on: that is no
+// outage.
 func (a *App) apAlive(ws, address string, lost, now time.Time) bool {
 	if a.UniFi == nil || a.Infra == nil {
 		return false
@@ -188,7 +188,8 @@ func (a *App) testUniFi(ctx context.Context, ws string, u wsconfig.UniFi, passwo
 	if !unifi.ValidURL(s.URL) || s.Username == "" {
 		return httpapi.UniFiTest{Error: "url_invalid"}, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	// As long as the monitoring itself waits: what it can read passes here.
+	ctx, cancel := context.WithTimeout(ctx, unifi.ReadTimeout)
 	defer cancel()
 	c := unifi.New(s)
 	defer c.Close()

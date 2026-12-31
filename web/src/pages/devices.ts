@@ -1,10 +1,10 @@
 // The devices of a configuration draft as the pages show them: a switch,
 // firewall or server is filled in once, in the section that owns it, and
 // the server derives the rest when it loads the draft
-// (internal/wsconfig/derive.go). A configuration made before that, or
-// imported from V1, also names its devices in the gateway and Ping lists:
-// those entries are shown with the device, and go when it is removed.
-// Pure rules over the draft body; nothing here writes to the server.
+// (internal/wsconfig/derive.go). A configuration made before that also
+// names its devices in the gateway and Ping lists: those entries are
+// shown with the device, and go when it is removed. Pure rules over the
+// draft body; nothing here writes to the server.
 
 import type { Obj } from "./json";
 
@@ -70,7 +70,8 @@ export function badEntries(role: SwitchRole, entries: string[]): string[] {
 // ---- Sections --------------------------------------------------------------
 
 export const SWITCH_CAPABILITIES = ["ifmib", "lag", "entity", "stackwise", "optics", "lldp", "cdp", "fdb"];
-// The credential of a V1 import, for a configuration that has none yet.
+// The credential for a configuration that has none yet. The name is stored in
+// existing configurations and stays.
 const DEFAULT_CREDENTIAL = "v1-snmp";
 const DEFAULT_CREDENTIAL_ENV = "MONITOR_V1_SNMP_COMMUNITY";
 
@@ -107,7 +108,7 @@ function withCollection(body: Obj, targets: Obj[], discovery: Obj | undefined): 
   for (const a of now) if (isAddress(a) && !cidrs.some((c) => inside(a, c))) cidrs = [...cidrs, `${a}/32`];
   const next: Obj = { ...old, allowed_cidrs: cidrs, credentials: isObj(old.credentials) ? old.credentials : {}, targets, discovery };
   if (!discovery) delete next.discovery;
-  // A credential that is used but not there yet is the one of a V1 import.
+  // A credential that is used but not there yet is the default one.
   for (const name of [...targets.map((t) => str(t.credential)), str(obj(discovery).credential)]) {
     if (name && !isObj(obj(next.credentials)[name])) next.credentials = { ...obj(next.credentials), [name]: { version: "2c", community_env: DEFAULT_CREDENTIAL_ENV } };
   }
@@ -390,13 +391,13 @@ export function follow(before: Obj, after: Obj): Obj {
 // ---- ISP lines -------------------------------------------------------------
 
 const sameLine = (a: unknown, b: unknown) => str(a).trim().toLowerCase() === str(b).trim().toLowerCase();
-// "*" is the bandwidth of every other line (V1), not a line.
+// "*" is the bandwidth of every other line, not a line.
 const ofLine = (c: Obj) => c.isp !== "*";
 const withoutEmpty = (o: Obj): Obj => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
 // A line and its bandwidth are one row (down_mbps, up_mbps, source beside
-// the fields of the line), also where only the bandwidth was written: a V1
-// import of a line that is found by itself.
+// the fields of the line), also where only the bandwidth was written, for
+// a line that is found by itself.
 export function lineRows(body: Obj): Obj[] {
   const isp = obj(obj(body.infra).isp);
   let left = list(isp.capacity).filter(ofLine);
@@ -424,7 +425,7 @@ export function setLineRows(body: Obj, rows: Obj[]): Obj {
   return follow(body, { ...out, infra: { ...infra, isp: next } });
 }
 
-// The V1 words of a WAN interface, when none are typed in.
+// The words of a WAN interface, when none are typed in.
 export const WAN_KEYWORDS = ["telecom", "telcom", "unicom", "isp", "wan"];
 
 interface Found {

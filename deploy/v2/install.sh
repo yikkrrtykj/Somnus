@@ -172,7 +172,7 @@ validate_standalone_stack() {
 }
 
 main() {
-  local mode ver etc data cfg prom_cfg rules_cfg snmp_mod snmp_auth scrape_env max_schema db_schema
+  local mode ver etc data cfg prom_cfg rules_cfg snmp_mod snmp_auth max_schema db_schema
   local want_listen restart_main installed history
 
   parse_common "$@"
@@ -182,7 +182,7 @@ main() {
   require_root
   verify_package
 
-  # A new install runs by itself unless --mode shadow asks for watching V1;
+  # A new install runs by itself unless --mode shadow asks for a trial;
   # running it again keeps what is installed.
   installed=""
   [ ! -f "$(config_path)" ] || installed="$(installed_deploy_mode)"
@@ -263,12 +263,6 @@ main() {
       set_config_listen "$cfg" "$want_listen"
       restart_main=1
       record "listen changed to ${want_listen}"
-    fi
-
-    scrape_env="${etc}/v2-scrape.env"
-    if [ ! -f "$scrape_env" ]; then
-      cp "$(pkg_asset "$PKG" "prometheus/v2-scrape.env.example")" "$scrape_env"
-      chmod 0644 "$scrape_env"
     fi
 
     if [ "$mode" = "standalone" ]; then
