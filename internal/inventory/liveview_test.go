@@ -183,7 +183,7 @@ func TestStrongObservationMaintainsStablePortsAndLiveView(t *testing.T) {
 
 func TestLiveViewConcurrencyRestartAndWorkspaceIsolation(t *testing.T) {
 	dir := t.TempDir()
-	path := dir + "/monitor.db"
+	path := dir + "/somnus.db"
 	s, err := storage.Open(ctx, path, storage.Options{})
 	if err != nil {
 		t.Fatal(err)

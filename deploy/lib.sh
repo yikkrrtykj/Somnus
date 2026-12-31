@@ -24,7 +24,7 @@ SNMP_LISTEN="${SNMP_LISTEN:-127.0.0.1:19116}"
 # somnus-snmp, beside the SNMP Exporter; the System health page says which of
 # the two reads.
 SOMNUS_SNMP_LISTEN="${SOMNUS_SNMP_LISTEN:-127.0.0.1:19117}"
-# Counters of the monitor's own pings, scraped by the local Prometheus.
+# Counters of the pings of Somnus, scraped by the local Prometheus.
 PING_LISTEN="${PING_LISTEN:-127.0.0.1:19120}"
 PROM_LISTEN_SET=0
 PROBE_LISTEN_SET=0
@@ -265,7 +265,7 @@ service_blocked_at() {
   return 1
 }
 
-monitor_bin() {
+somnus_bin() {
   release_bin "$(p "$PREFIX")/current"
 }
 
@@ -274,24 +274,24 @@ unit() {
   printf '%s-%s.service\n' "$LAYOUT" "$1"
 }
 
-run_monitor_bin() {
+run_somnus() {
   local bin data_override
   bin="$1"
   data_override="$2"
   shift 2
   if [ -n "$data_override" ]; then
-    as_service env "MONITOR_DATA_DIR=${data_override}" "$bin" "$@"
+    as_service env "SOMNUS_DATA_DIR=${data_override}" "${OLD_DATA_ENV}=${data_override}" "$bin" "$@"
   elif [ -n "$ROOT" ]; then
-    as_service env "MONITOR_DATA_DIR=$(p "$DATA_DIR")" "$bin" "$@"
+    as_service env "SOMNUS_DATA_DIR=$(p "$DATA_DIR")" "${OLD_DATA_ENV}=$(p "$DATA_DIR")" "$bin" "$@"
   else
     as_service "$bin" "$@"
   fi
 }
 
-monitor_cmd() {
+somnus_cmd() {
   local bin
-  bin="${MONITOR_BIN:-$(monitor_bin)}"
-  run_monitor_bin "$bin" "" "$@"
+  bin="${SOMNUS_BIN:-$(somnus_bin)}"
+  run_somnus "$bin" "" "$@"
 }
 
 listen_host() {
@@ -337,7 +337,7 @@ check_listen() {
   register_temp_path "$probe"
   printf '{"listen": "%s"}\n' "$addr" >"${probe}/config.json"
   # The database path does not exist: only the configuration is checked.
-  out="$(MONITOR_LISTEN='' MONITOR_DATA_DIR="${probe}/absent" "${PKG}/bin/somnus" schema-check -allow-missing -config "${probe}/config.json" 2>&1)" ||
+  out="$(env SOMNUS_LISTEN= "${OLD_LISTEN_ENV}=" SOMNUS_DATA_DIR="${probe}/absent" "${PKG}/bin/somnus" schema-check -allow-missing -config "${probe}/config.json" 2>&1)" ||
     die "--listen ${addr} is not usable: ${out}"
 }
 
@@ -847,7 +847,7 @@ load_installed_listens() {
   fi
 
   if [ "$PING_LISTEN_SET" = "0" ]; then
-    val="$(sed -n 's/^Environment=MONITOR_PING_LISTEN=//p' "${unit_dir}/${UNIT_NAME}" 2>/dev/null | head -n1 || true)"
+    val="$(sed -n -e 's/^Environment=SOMNUS_PING_LISTEN=//p' -e "s/^Environment=${OLD_PING_ENV}=//p" "${unit_dir}/${UNIT_NAME}" 2>/dev/null | head -n1 || true)"
     if [ -n "$val" ]; then
       PING_LISTEN="$val"
     fi
@@ -944,12 +944,12 @@ schema_check_ro() {
   cfg="$2"
   allow_missing="${3:-0}"
   data_override="${4:-}"
-  [ -x "$bin" ] || die "monitor binary missing or not executable: $bin"
+  [ -x "$bin" ] || die "somnus binary missing or not executable: $bin"
   args=(schema-check -config "$cfg")
   if [ "$allow_missing" = "1" ]; then
     args+=(-allow-missing)
   fi
-  out="$(run_monitor_bin "$bin" "$data_override" "${args[@]}" 2>&1)" || {
+  out="$(run_somnus "$bin" "$data_override" "${args[@]}" 2>&1)" || {
     log "schema-check failed for ${bin}: ${out}"
     return 1
   }
@@ -1127,7 +1127,7 @@ release_max_schema() {
   rel="$1"
   # Probe the program against a database path that does not exist: no file
   # is created and only binary_schema is of interest.
-  out="$(MONITOR_DATA_DIR="$(state_dir)/.probe-absent-$$" "$(release_bin "$rel")" schema-check -allow-missing 2>/dev/null || true)"
+  out="$(env SOMNUS_DATA_DIR="$(state_dir)/.probe-absent-$$" "${OLD_DATA_ENV}=$(state_dir)/.probe-absent-$$" "$(release_bin "$rel")" schema-check -allow-missing 2>/dev/null || true)"
   v="$(json_int_from_text "$out" "binary_schema" || true)"
   if [ -z "$v" ] && [ -f "${rel}/docs/RELEASE" ]; then
     v="$(sed -n 's/^schema\(_version\)\{0,1\}=\([0-9][0-9]*\)$/\2/p' "${rel}/docs/RELEASE" | head -n1)"
@@ -1163,7 +1163,7 @@ db_schema_version() {
   shift 2
   for bin in "$@"; do
     [ -x "$bin" ] || continue
-    out="$(run_monitor_bin "$bin" "$data_override" schema-check -config "$cfg" 2>/dev/null || true)"
+    out="$(run_somnus "$bin" "$data_override" schema-check -config "$cfg" 2>/dev/null || true)"
     v="$(json_int_from_text "$out" "schema_version" || true)"
     if [ -n "$v" ]; then
       printf '%s\n' "$v"
@@ -1171,10 +1171,11 @@ db_schema_version() {
     fi
   done
   if [ -n "$data_override" ]; then
-    dbfile="${data_override}/monitor.db"
+    dbfile="${data_override}"
   else
-    dbfile="$(p "$DATA_DIR")/monitor.db"
+    dbfile="$(p "$DATA_DIR")"
   fi
+  if [ -f "${dbfile}/${OLD_DB}" ]; then dbfile="${dbfile}/${OLD_DB}"; else dbfile="${dbfile}/${NEW_DB}"; fi
   sqlite_header_user_version "$dbfile"
 }
 
@@ -1190,7 +1191,7 @@ snapshot_etc() {
   install -d -m 0700 "$(state_dir)"
   rm -rf -- "${dst}.tmp"
   install -d -m 0700 "${dst}.tmp"
-  for f in config.json monitor.json infra.json prometheus/prometheus.yml "prometheus/${LAYOUT}.rules.yml" \
+  for f in config.json ping.json infra.json prometheus/prometheus.yml "prometheus/${LAYOUT}.rules.yml" \
     snmp/upstream.yml snmp/modules.yml "${OLD_ETC_FILES[@]}"; do
     if [ -f "${etc}/${f}" ]; then
       install -d -m 0700 "$(dirname "${dst}.tmp/${f}")"

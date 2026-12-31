@@ -373,10 +373,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          go build -mod=readonly -trimpath -ldflags "-X main.version=${GITHUB_SHA}" -o "$RUNNER_TEMP/monitor" ./cmd/somnus
-          file "$RUNNER_TEMP/monitor" | tee "$RUNNER_TEMP/monitor-elf.txt"
-          grep -F 'statically linked' "$RUNNER_TEMP/monitor-elf.txt"
-          if readelf -lW "$RUNNER_TEMP/monitor" | grep -q INTERP; then exit 1; fi
+          go build -mod=readonly -trimpath -ldflags "-X main.version=${GITHUB_SHA}" -o "$RUNNER_TEMP/somnus" ./cmd/somnus
+          file "$RUNNER_TEMP/somnus" | tee "$RUNNER_TEMP/somnus-elf.txt"
+          grep -F 'statically linked' "$RUNNER_TEMP/somnus-elf.txt"
+          if readelf -lW "$RUNNER_TEMP/somnus" | grep -q INTERP; then exit 1; fi
           go test -mod=readonly -trimpath -c -o "$RUNNER_TEMP/storage.test" ./internal/storage
       - name: Run the real binary on loopback (amd64)
         if: matrix.arch == 'amd64'
@@ -384,7 +384,7 @@ jobs:
         run: |
           set -euo pipefail
           work=$(mktemp -d)
-          bin="$RUNNER_TEMP/monitor"
+          bin="$RUNNER_TEMP/somnus"
           printf '{"data_dir":"%s/data","listen":"127.0.0.1:18391"}\n' "$work" > "$work/config.json"
           "$bin" version | grep -Fx "$GITHUB_SHA"
           "$bin" migrate -config "$work/config.json" | grep -Fx "schema_version=$(find internal/storage/migrations -name '[0-9][0-9][0-9][0-9]_*.sql' | wc -l)"
@@ -399,7 +399,7 @@ jobs:
           curl -sf http://127.0.0.1:18391/readyz | grep -F '"status":"ready"'
           # A second server on the same data directory is refused.
           if "$bin" serve -config "$work/config.json" 2> "$work/second.log"; then exit 1; fi
-          grep -F 'another monitor server is serving this data directory' "$work/second.log"
+          grep -F 'another Somnus server is serving this data directory' "$work/second.log"
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18391/api/workspaces/demo/devices)" = 401
           password=$(tr -d '\n' < "$work/pw")
           curl -sf -c "$work/jar" -H 'Content-Type: application/json' \
@@ -412,11 +412,11 @@ jobs:
           if grep -F "$password" "$work/serve.log"; then echo 'password in log'; exit 1; fi
           "$bin" backup-create -config "$work/config.json" | grep -F '"scope":"instance"'
           # Disaster recovery without an active database (R-07).
-          rm -f "$work/data/monitor.db" "$work/data/monitor.db-wal" "$work/data/monitor.db-shm"
+          rm -f "$work/data/somnus.db" "$work/data/somnus.db-wal" "$work/data/somnus.db-shm"
           backup=$(ls "$work/data/backups" | head -1)
           "$bin" backup-verify -config "$work/config.json" -dir "$work/data/backups/$backup" | grep -F '"verification":"deep_sqlite"'
           "$bin" backup-restore -config "$work/config.json" -dir "$work/data/backups/$backup" -target "$work/restored.db" | grep -F '"target"'
-          test ! -e "$work/data/monitor.db"
+          test ! -e "$work/data/somnus.db"
           test "$(grep -c '"outcome":"success"' "$work/data/recovery/recovery.log")" = 2
           # B0: intake deduplication, review decision as a named user, revocation.
           cfg=(-config "$work/config.json")
@@ -442,14 +442,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bin="$RUNNER_TEMP/monitor"
+          bin="$RUNNER_TEMP/somnus"
           work=$(mktemp -d)
-          cat > "$work/monitor.json" <<'JSON'
+          cat > "$work/ping.json" <<'JSON'
           {"workspaces":{"demo":{"targets":[{"job":"infra-core-ping","address":"192.0.2.1","name":"core"}],
            "players":{"enabled":true,"layout":"tournament-64-233","static":["1-1=10.10.1.11"]},
            "topology":{"enabled":true,"refresh_seconds":5}}}}
           JSON
-          printf '{"data_dir":"%s/data","listen":"127.0.0.1:18392","monitor_enabled":true,"monitor_file":"%s/monitor.json","prometheus_url":"http://127.0.0.1:9"}\n' "$work" "$work" > "$work/config.json"
+          printf '{"data_dir":"%s/data","listen":"127.0.0.1:18392","ping_enabled":true,"ping_file":"%s/ping.json","prometheus_url":"http://127.0.0.1:9"}\n' "$work" "$work" > "$work/config.json"
           "$bin" migrate -config "$work/config.json" | grep -Fx "schema_version=$(find internal/storage/migrations -name '[0-9][0-9][0-9][0-9]_*.sql' | wc -l)"
           printf 'ci-only-password-%s\n' "$RANDOM$RANDOM" > "$work/pw"
           "$bin" user-create -config "$work/config.json" -username admin < "$work/pw" > /dev/null

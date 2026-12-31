@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yikkrrtykj/somnus/internal/legacy"
 	"github.com/yikkrrtykj/somnus/internal/logging"
 )
 
@@ -65,7 +66,7 @@ type Config struct {
 	RetiredKioskMaxTTL     json.RawMessage `json:"kiosk_max_ttl,omitempty"`
 	RetiredKioskSessionTTL json.RawMessage `json:"kiosk_session_ttl,omitempty"`
 
-	// Retired with the trial mode beside another monitor (up to 2.3.1). What
+	// Retired with the trial mode beside another program (up to 2.3.1). What
 	// an installation has in its config.json is accepted; a file that asks for
 	// the trial, which never sent anything, is not taken for a real one.
 	RetiredDeployMode         string          `json:"deploy_mode,omitempty"`
@@ -164,21 +165,21 @@ type Config struct {
 
 	// B3 monitoring runtime (Ping, custom Ping DNS, players, topology,
 	// unified snapshot, SSE). Off unless enabled; needs prometheus_url.
-	// monitor_file lists the per-Workspace Ping / player configuration.
-	MonitorEnabled bool   `json:"monitor_enabled"`
-	MonitorFile    string `json:"monitor_file"`
-	// MonitorRefreshInterval is the Ping and Players compute tick (2.0-D
+	// ping_file lists the per-Workspace Ping / player configuration.
+	PingEnabled bool   `json:"ping_enabled"`
+	PingFile    string `json:"ping_file"`
+	// PingRefreshInterval is the Ping and Players compute tick (2.0-D
 	// F02: 1 s, so a 1 s ISP probe is seen within one tick).
-	MonitorRefreshInterval Duration `json:"monitor_refresh_interval"`
-	// MonitorCustomTargetDir is the controlled directory of the
+	PingRefreshInterval Duration `json:"ping_refresh_interval"`
+	// PingCustomTargetDir is the controlled directory of the
 	// per-Workspace custom Ping target files (empty: never written). It
 	// must not overlap a reserved target directory.
-	MonitorCustomTargetDir string `json:"monitor_custom_target_dir"`
-	// MonitorPlayerTargetDir is the controlled directory of per-Workspace
+	PingCustomTargetDir string `json:"ping_custom_target_dir"`
+	// PingPlayerTargetDir is the controlled directory of per-Workspace
 	// player-ping file_sd target files (empty: never written). Must not
-	// overlap MonitorCustomTargetDir, InfraAPTargetDir, or a reserved target
+	// overlap PingCustomTargetDir, InfraAPTargetDir, or a reserved target
 	// directory.
-	MonitorPlayerTargetDir string `json:"monitor_player_target_dir"`
+	PingPlayerTargetDir string `json:"ping_player_target_dir"`
 	// SSE bounds (B3-8 / B3-R05).
 	SSEMaxConnections     int      `json:"sse_max_connections"`
 	SSEMaxPerPrincipal    int      `json:"sse_max_per_principal"`
@@ -219,31 +220,31 @@ type Config struct {
 	// Whether a Workspace sends to Feishu is set on its page (off until
 	// ticked); "notifications_enabled": false is the server's own stop switch
 	// over all of them.
-	// MonitorInfraTargetDir and InfraSNMPTargetDir hold the file_sd target
+	// PingInfraTargetDir and InfraSNMPTargetDir hold the file_sd target
 	// lists of the Prometheus of this installation.
-	NotificationsEnabled  bool   `json:"notifications_enabled"`
-	MonitorInfraTargetDir string `json:"monitor_infra_target_dir"`
-	InfraSNMPTargetDir    string `json:"infra_snmp_target_dir"`
+	NotificationsEnabled bool   `json:"notifications_enabled"`
+	PingInfraTargetDir   string `json:"ping_infra_target_dir"`
+	InfraSNMPTargetDir   string `json:"infra_snmp_target_dir"`
 	// SNMPExporter is the loopback address of the Standalone SNMP Exporter,
 	// which reads the communities typed on the page. The service unit sets
-	// it (MONITOR_SNMP_EXPORTER), so an upgrade needs no edit here.
+	// it (SOMNUS_SNMP_EXPORTER), so an upgrade needs no edit here.
 	SNMPExporter string `json:"snmp_exporter"`
 	// SomnusSNMP is the loopback address of somnus-snmp, the other program
-	// that can read the devices (MONITOR_SOMNUS_SNMP), and SNMPAuthFile the
-	// exporter's own community file (MONITOR_SNMP_AUTH_FILE), which it needs
+	// that can read the devices (SOMNUS_SNMP), and SNMPAuthFile the
+	// exporter's own community file (SOMNUS_SNMP_AUTH_FILE), which it needs
 	// as well. Both are set by the service unit.
 	SomnusSNMP   string `json:"somnus_snmp"`
 	SNMPAuthFile string `json:"snmp_auth_file"`
 	// PingListen is the loopback address the counters of the dense pings are
-	// scraped at. The Standalone service unit sets it (MONITOR_PING_LISTEN);
+	// scraped at. The Standalone service unit sets it (SOMNUS_PING_LISTEN);
 	// empty: no dense pings, loss is that of the probes.
 	PingListen string `json:"ping_listen"`
 	// Probe is the loopback address of somnus-probe, which sends the pings.
-	// The Standalone service unit sets it (MONITOR_PROBE).
+	// The Standalone service unit sets it (SOMNUS_PROBE).
 	Probe string `json:"probe"`
 	// OwnPrometheus is the loopback address of the Prometheus that belongs to
 	// this installation and may be restarted by it. The Standalone service
-	// unit sets it (MONITOR_PROMETHEUS).
+	// unit sets it (SOMNUS_PROMETHEUS).
 	OwnPrometheus string `json:"own_prometheus"`
 }
 
@@ -295,9 +296,9 @@ func Default() Config {
 		CollectionQueueLimit:     4096,
 		CollectionReloadInterval: Duration(time.Minute),
 
-		InfraRefreshInterval:   Duration(5 * time.Second),
-		MonitorRefreshInterval: Duration(time.Second),
-		SSEMaxConnections:      512, SSEMaxPerPrincipal: 128, SSEMaxPerWorkspace: 320, SSEMaxEventBytes: 2 << 20,
+		InfraRefreshInterval: Duration(5 * time.Second),
+		PingRefreshInterval:  Duration(time.Second),
+		SSEMaxConnections:    512, SSEMaxPerPrincipal: 128, SSEMaxPerWorkspace: 320, SSEMaxEventBytes: 2 << 20,
 		SSEHeartbeat: Duration(15 * time.Second), SSERevalidateInterval: Duration(5 * time.Second),
 		IPerfPath: "iperf3", IPerfTimeout: Duration(90 * time.Second),
 		DHCPStepTimeout: Duration(8 * time.Second), DHCPTotalTimeout: Duration(45 * time.Second),
@@ -307,7 +308,7 @@ func Default() Config {
 }
 
 // Load reads a JSON configuration file (unknown fields rejected), applies
-// MONITOR_LISTEN / MONITOR_DATA_DIR overrides and validates the result.
+// SOMNUS_LISTEN / SOMNUS_DATA_DIR overrides and validates the result.
 func Load(path string, getenv func(string) string) (Config, error) {
 	cfg := Default()
 	if path != "" {
@@ -323,7 +324,7 @@ func Load(path string, getenv func(string) string) (Config, error) {
 		if len(raw) > MaxFileBytes {
 			return Config{}, errors.New("config file exceeds 1 MiB")
 		}
-		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder := json.NewDecoder(bytes.NewReader(legacy.Settings(raw)))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&cfg); err != nil {
 			return Config{}, fmt.Errorf("decode config: %w", err)
@@ -333,28 +334,28 @@ func Load(path string, getenv func(string) string) (Config, error) {
 		}
 	}
 	if getenv != nil {
-		if value := getenv("MONITOR_LISTEN"); value != "" {
+		if value := legacy.Getenv(getenv, "SOMNUS_LISTEN"); value != "" {
 			cfg.Listen = value
 		}
-		if value := getenv("MONITOR_DATA_DIR"); value != "" {
+		if value := legacy.Getenv(getenv, "SOMNUS_DATA_DIR"); value != "" {
 			cfg.DataDir = value
 		}
-		if value := getenv("MONITOR_SNMP_EXPORTER"); value != "" {
+		if value := legacy.Getenv(getenv, "SOMNUS_SNMP_EXPORTER"); value != "" {
 			cfg.SNMPExporter = value
 		}
-		if value := getenv("MONITOR_SOMNUS_SNMP"); value != "" {
+		if value := legacy.Getenv(getenv, "SOMNUS_SNMP"); value != "" {
 			cfg.SomnusSNMP = value
 		}
-		if value := getenv("MONITOR_SNMP_AUTH_FILE"); value != "" {
+		if value := legacy.Getenv(getenv, "SOMNUS_SNMP_AUTH_FILE"); value != "" {
 			cfg.SNMPAuthFile = value
 		}
-		if value := getenv("MONITOR_PING_LISTEN"); value != "" {
+		if value := legacy.Getenv(getenv, "SOMNUS_PING_LISTEN"); value != "" {
 			cfg.PingListen = value
 		}
-		if value := getenv("MONITOR_PROBE"); value != "" {
+		if value := legacy.Getenv(getenv, "SOMNUS_PROBE"); value != "" {
 			cfg.Probe = value
 		}
-		if value := getenv("MONITOR_PROMETHEUS"); value != "" {
+		if value := legacy.Getenv(getenv, "SOMNUS_PROMETHEUS"); value != "" {
 			cfg.OwnPrometheus = value
 		}
 	}
@@ -542,22 +543,22 @@ func (c Config) Validate() error {
 	if c.InfraSNMPTargetDir != "" && !filepath.IsAbs(c.InfraSNMPTargetDir) {
 		problems = append(problems, "infra_snmp_target_dir must be an absolute path")
 	}
-	if c.MonitorEnabled && (c.MonitorFile == "" || !filepath.IsAbs(c.MonitorFile) || c.PrometheusURL == "") {
-		problems = append(problems, "monitor_file must be an absolute path and prometheus_url set when monitor_enabled is true")
+	if c.PingEnabled && (c.PingFile == "" || !filepath.IsAbs(c.PingFile) || c.PrometheusURL == "") {
+		problems = append(problems, "ping_file must be an absolute path and prometheus_url set when ping_enabled is true")
 	}
-	if c.MonitorRefreshInterval.D() < time.Second || c.MonitorRefreshInterval.D() > 30*time.Second {
-		problems = append(problems, "monitor_refresh_interval must be 1s..30s")
+	if c.PingRefreshInterval.D() < time.Second || c.PingRefreshInterval.D() > 30*time.Second {
+		problems = append(problems, "ping_refresh_interval must be 1s..30s")
 	}
-	if c.MonitorCustomTargetDir != "" && !filepath.IsAbs(c.MonitorCustomTargetDir) {
-		problems = append(problems, "monitor_custom_target_dir must be an absolute path")
+	if c.PingCustomTargetDir != "" && !filepath.IsAbs(c.PingCustomTargetDir) {
+		problems = append(problems, "ping_custom_target_dir must be an absolute path")
 	}
-	if c.MonitorPlayerTargetDir != "" && !filepath.IsAbs(c.MonitorPlayerTargetDir) {
-		problems = append(problems, "monitor_player_target_dir must be an absolute path")
+	if c.PingPlayerTargetDir != "" && !filepath.IsAbs(c.PingPlayerTargetDir) {
+		problems = append(problems, "ping_player_target_dir must be an absolute path")
 	}
-	if c.MonitorInfraTargetDir != "" && !filepath.IsAbs(c.MonitorInfraTargetDir) {
-		problems = append(problems, "monitor_infra_target_dir must be an absolute path")
+	if c.PingInfraTargetDir != "" && !filepath.IsAbs(c.PingInfraTargetDir) {
+		problems = append(problems, "ping_infra_target_dir must be an absolute path")
 	}
-	targetDirs := []string{c.MonitorPlayerTargetDir, c.MonitorCustomTargetDir, c.MonitorInfraTargetDir, c.InfraAPTargetDir, c.InfraSNMPTargetDir}
+	targetDirs := []string{c.PingPlayerTargetDir, c.PingCustomTargetDir, c.PingInfraTargetDir, c.InfraAPTargetDir, c.InfraSNMPTargetDir}
 	dirOverlap := false
 	for i := 0; i < len(targetDirs) && !dirOverlap; i++ {
 		for j := i + 1; j < len(targetDirs); j++ {
@@ -611,7 +612,7 @@ func subPathOf(p, base string) bool {
 }
 
 // DatabasePath is the primary SQLite database location.
-func (c Config) DatabasePath() string { return filepath.Join(c.DataDir, "monitor.db") }
+func (c Config) DatabasePath() string { return legacy.Database(filepath.Join(c.DataDir, "somnus.db")) }
 
 // KeyDir holds backup authentication keys, separate from the database.
 func (c Config) KeyDir() string { return filepath.Join(c.DataDir, "keys") }

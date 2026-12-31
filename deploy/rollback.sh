@@ -154,6 +154,7 @@ main() {
   # may name the folders by their other names, so the data folder is given.
   restore_cfg=0
   target_cfg="$cfg"
+  layout="$(release_layout "$target_rel")"
   if [ "$target_ver" != "$cur_ver" ]; then
     if has_etc_snapshot "$target_ver"; then
       restore_cfg=1
@@ -163,8 +164,11 @@ main() {
     else
       log "WARNING: no configuration snapshot of ${target_ver}; the current configuration is kept"
     fi
+  elif [ "$layout" != "$LAYOUT" ] && has_etc_snapshot "$target_ver"; then
+    # An upgrade cut off after the rename and before the switch: the settings
+    # have names the target does not know. Renaming back undoes them.
+    target_cfg="$(state_dir)/etc-${target_ver}/config.json"
   fi
-  layout="$(release_layout "$target_rel")"
   check_move "$layout"
   target_max="$(release_max_schema "$target_rel")" || \
     die "rollback refused before stop: cannot determine which schema ${target_ver} supports (no schema-check, release metadata or registry entry)"
@@ -176,7 +180,7 @@ main() {
     [ "$db_schema" -le "$target_max" ] || \
       die "rollback refused before stop: active DB schema ${db_schema} is newer than ${target_ver} supports (${target_max}); use --level data --backup <backup_dir> --with-program --to ${target_ver}"
   else
-    run_monitor_bin "$(release_bin "$target_rel")" "$data" backup-verify -config "$target_cfg" -dir "$backup_dir" >/dev/null || \
+    run_somnus "$(release_bin "$target_rel")" "$data" backup-verify -config "$target_cfg" -dir "$backup_dir" >/dev/null || \
       die "rollback refused before stop: backup-verify failed for ${backup_dir}"
     # Left by a rollback that was cut off.
     rm -rf -- "$(p "/var/lib/${OLD}")".restore-* "$(p "/var/lib/${NEW}")".restore-* "${data}".restore-*
@@ -186,7 +190,7 @@ main() {
       chown "${SERVICE_USER}:${SERVICE_USER}" "$stage_dir"
     fi
     register_temp_path "$stage_dir"
-    run_monitor_bin "$(release_bin "$target_rel")" "$data" backup-restore -config "$target_cfg" -dir "$backup_dir" -target "${stage_dir}/monitor.db" >/dev/null || \
+    run_somnus "$(release_bin "$target_rel")" "$data" backup-restore -config "$target_cfg" -dir "$backup_dir" -target "${stage_dir}/$(db_name)" >/dev/null || \
       die "rollback refused before stop: isolated backup-restore staging failed"
     db_schema="$(db_schema_version "$cfg" "$stage_dir" "$(release_bin "$cur_real")" "$(release_bin "$target_rel")")" || \
       die "rollback refused before stop: cannot read the restored backup schema"
@@ -206,17 +210,17 @@ main() {
     pre_dir="${data}/pre-rollback-${ts}"
     install -d -m 0700 "$pre_dir"
     for ext in "" "-wal" "-shm" "-journal"; do
-      db_file="${data}/monitor.db${ext}"
+      db_file="${data}/$(db_name)${ext}"
       if [ -e "$db_file" ]; then
         mv -- "$db_file" "${pre_dir}/"
       fi
     done
     journal_phase "db_preserved:${pre_dir}"
-    mv -- "${stage_dir}/monitor.db" "${data}/monitor.db"
-    chmod 0640 "${data}/monitor.db"
+    mv -- "${stage_dir}/$(db_name)" "${data}/$(db_name)"
+    chmod 0640 "${data}/$(db_name)"
     if [ "$MANAGE_USER" = "1" ] && [ "$(id -u)" -eq 0 ] && id -u "$SERVICE_USER" >/dev/null 2>&1; then
       chown -R "${SERVICE_USER}:${SERVICE_USER}" "$pre_dir"
-      chown "${SERVICE_USER}:${SERVICE_USER}" "${data}/monitor.db"
+      chown "${SERVICE_USER}:${SERVICE_USER}" "${data}/$(db_name)"
     fi
     journal_phase db_restored
   fi

@@ -628,7 +628,7 @@ func TestBindingsKeepHistoryAndWorkspacesAreIsolated(t *testing.T) {
 
 func TestPersistedIdentitySurvivesReopen(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "monitor.db")
+	path := filepath.Join(dir, "somnus.db")
 	s, err := storage.Open(ctx, path, storage.Options{})
 	if err != nil {
 		t.Fatal(err)

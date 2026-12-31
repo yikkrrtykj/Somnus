@@ -18,7 +18,7 @@ async function signedIn(browser: Browser, viewport = { width: 1440, height: 900 
 }
 
 async function csrf(page: Page): Promise<string> {
-  return (await page.evaluate(() => sessionStorage.getItem("monitor.csrf"))) ?? "";
+  return (await page.evaluate(() => sessionStorage.getItem("somnus.csrf"))) ?? "";
 }
 
 async function setPrefs(page: Page, prefs: Record<string, string>) {

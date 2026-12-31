@@ -100,12 +100,12 @@ func newBlankInstall(t *testing.T, prom http.HandlerFunc) *blankInstall {
 	cfg.SyslogListen = "off"
 	cfg.PrometheusURL = srv.URL
 	cfg.ShutdownTimeout = config.Duration(5 * time.Second)
-	cfg.MonitorEnabled, cfg.MonitorFile = true, file("monitor.json", `{"workspaces":{}}`)
+	cfg.PingEnabled, cfg.PingFile = true, file("ping.json", `{"workspaces":{}}`)
 	cfg.InfraEnabled, cfg.InfraFile = true, file("infra.json", `{"workspaces":[]}`)
 	cfg.CollectionEnabled, cfg.CollectionFile = true, file("collection.json", `{"workspaces":[]}`)
-	cfg.MonitorRefreshInterval, cfg.InfraRefreshInterval = config.Duration(time.Second), config.Duration(time.Second)
-	cfg.MonitorCustomTargetDir, cfg.MonitorPlayerTargetDir = targets("custom"), targets("players")
-	cfg.MonitorInfraTargetDir, cfg.InfraSNMPTargetDir, cfg.InfraAPTargetDir = targets("infra"), targets("snmp"), targets("ap")
+	cfg.PingRefreshInterval, cfg.InfraRefreshInterval = config.Duration(time.Second), config.Duration(time.Second)
+	cfg.PingCustomTargetDir, cfg.PingPlayerTargetDir = targets("custom"), targets("players")
+	cfg.PingInfraTargetDir, cfg.InfraSNMPTargetDir, cfg.InfraAPTargetDir = targets("infra"), targets("snmp"), targets("ap")
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}

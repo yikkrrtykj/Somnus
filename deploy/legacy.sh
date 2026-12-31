@@ -10,6 +10,10 @@
 #   bin/monitor                      bin/somnus
 #   prometheus/monitor-v2.rules.yml  prometheus/somnus.rules.yml
 #   targets/*/v2-<job>-*.json        targets/*/somnus-<job>-*.json
+#   monitor.db (-wal, -shm)          somnus.db
+#   /etc: monitor.json               /etc: ping.json
+#   config.json: monitor_*           config.json: ping_*
+#   environment: MONITOR_*           environment: SOMNUS_*
 #
 # An installation has one set of names, LAYOUT. An upgrade over the old set
 # renames it after the services have stopped, a rollback to a release of that
@@ -19,10 +23,16 @@
 NEW=somnus
 OLD=monitor-v2
 OLD_TARGET_PREFIX=v2-
-OLD_COMMUNITY_ENV=MONITOR_V1_SNMP_COMMUNITY
-NEW_COMMUNITY_ENV=SOMNUS_SNMP_COMMUNITY
+OLD_DB=monitor.db
+NEW_DB=somnus.db
+OLD_PING_FILE=monitor.json
+NEW_PING_FILE=ping.json
+# Variables of the program an installer or a service sets.
+OLD_DATA_ENV=MONITOR_DATA_DIR
+OLD_LISTEN_ENV=MONITOR_LISTEN
+OLD_PING_ENV=MONITOR_PING_LISTEN
 # Files of a configuration only older releases read; a rollback brings them back.
-OLD_ETC_FILES=(v2-scrape.env blackbox/config.yml)
+OLD_ETC_FILES=("$OLD_PING_FILE" v2-scrape.env blackbox/config.yml)
 # Every service there was, after the name of the main one.
 UNIT_SUFFIXES=("" -prometheus -snmp-exporter -snmp -probe -blackbox)
 
@@ -49,6 +59,11 @@ release_layout() {
   fi
 }
 
+# db_name is the file of the database under the names in use.
+db_name() {
+  if [ "$LAYOUT" = "$OLD" ]; then printf '%s\n' "$OLD_DB"; else printf '%s\n' "$NEW_DB"; fi
+}
+
 # release_bin REL is its main program.
 release_bin() {
   if [ ! -x "$1/bin/somnus" ] && [ -x "$1/bin/monitor" ]; then
@@ -69,7 +84,7 @@ has_layout() {
   [ -f "$(p "$UNIT_DIR")/$1.service" ] ||
     { [ -z "$ETC_SET" ] && [ -f "$(p "/etc/$1")/config.json" ]; } ||
     { [ -z "$PREFIX_SET" ] && [ -L "$(p "/opt/$1")/current" ]; } ||
-    { [ -z "$DATA_SET" ] && [ -f "${data}/monitor.db" ] &&
+    { [ -z "$DATA_SET" ] && { [ -f "${data}/${NEW_DB}" ] || [ -f "${data}/${OLD_DB}" ]; } &&
       { [ "$1" = "$NEW" ] || ! same_place "$data" "$(p "/var/lib/${NEW}")"; }; }
 }
 
@@ -101,8 +116,16 @@ finish_move() {
 
 # check_move TO refuses before anything is stopped.
 check_move() {
-  local base dir left
+  local base dir left db ping
   [ "$LAYOUT" != "$1" ] || return 0
+  db="$NEW_DB" ping="$NEW_PING_FILE"
+  [ "$1" = "$NEW" ] || { db="$OLD_DB" ping="$OLD_PING_FILE"; }
+  for dir in "$(p "$DATA_DIR")/${db}" "$(p "$ETC_DIR")/${ping}"; do
+    [ ! -e "$dir" ] || {
+      log "已经有 ${dir}，新版要用这个文件名。先把它改个名再运行一次。"
+      die "${dir} is in the way: rename it and run this again; service left running"
+    }
+  done
   for base in "/opt:$PREFIX_SET" "/etc:$ETC_SET" "/var/lib:$DATA_SET"; do
     [ -z "${base#*:}" ] || continue
     dir="$(p "${base%%:*}/$1")"
@@ -115,14 +138,30 @@ check_move() {
   done
 }
 
-# renamed_text FROM TO <in >out: paths, services, account, main program and the
-# one environment variable, as a configuration or a drop-in names them.
+# renamed_text FROM TO <in >out: paths, services, account, main program,
+# environment variables and settings, as a configuration or a drop-in names
+# them.
 renamed_text() {
-  local from to env_from env_to paths main_from main_to
+  local from to paths main_from main_to names
   from="$1"
   to="$2"
-  env_from="$OLD_COMMUNITY_ENV" env_to="$NEW_COMMUNITY_ENV" main_from=monitor main_to=somnus
-  [ "$from" = "$OLD" ] || { env_from="$NEW_COMMUNITY_ENV" env_to="$OLD_COMMUNITY_ENV" main_from=somnus main_to=monitor; }
+  # The variables and settings that have the same name after the first word.
+  names=(
+    -e 's#\bMONITOR_V1_SNMP_COMMUNITY\b#SOMNUS_SNMP_COMMUNITY#g'
+    -e 's#\bMONITOR_SOMNUS_SNMP\b#SOMNUS_SNMP#g'
+    -e 's#\bMONITOR_(LISTEN|DATA_DIR|PING_LISTEN|PROBE|PROMETHEUS|SNMP_EXPORTER|SNMP_AUTH_FILE)\b#SOMNUS_\1#g'
+    -e 's#"monitor_(enabled|file|refresh_interval|custom_target_dir|player_target_dir|infra_target_dir)"#"ping_\1"#g'
+  )
+  main_from=monitor main_to=somnus
+  if [ "$from" != "$OLD" ]; then
+    main_from=somnus main_to=monitor
+    names=(
+      -e 's#\bSOMNUS_SNMP_COMMUNITY\b#MONITOR_V1_SNMP_COMMUNITY#g'
+      -e 's#\bSOMNUS_SNMP\b#MONITOR_SOMNUS_SNMP#g'
+      -e 's#\bSOMNUS_(LISTEN|DATA_DIR|PING_LISTEN|PROBE|PROMETHEUS|SNMP_EXPORTER|SNMP_AUTH_FILE)\b#MONITOR_\1#g'
+      -e 's#"ping_(enabled|file|refresh_interval|custom_target_dir|player_target_dir|infra_target_dir)"#"monitor_\1"#g'
+    )
+  fi
   paths=""
   [ -n "$PREFIX_SET" ] || paths="${paths}|/opt"
   [ -n "$ETC_SET" ] || paths="${paths}|/etc"
@@ -132,7 +171,7 @@ renamed_text() {
     -e "s#(/(current|previous|releases/[^/[:space:]]+)/bin)/${main_from}([^A-Za-z0-9._-]|\$)#\\1/${main_to}\\3#g" \
     -e "s#(^|[^A-Za-z0-9._/-])${from}((-[a-z-]+)?\.service)#\\1${to}\\2#g" \
     -e "s#^((User|Group)=)$(layout_account "$from")\$#\\1$(layout_account "$to")#" \
-    -e "s#\b${env_from}\b#${env_to}#g"
+    "${names[@]}"
 }
 
 rename_text() {
@@ -141,6 +180,27 @@ rename_text() {
   tmp="${file}.rename.$$"
   [ -f "$file" ] || return 0
   cp -p -- "$file" "$tmp" && renamed_text "$2" "$3" <"$file" >"$tmp" && mv -f -- "$tmp" "$file"
+}
+
+# move_files renames the database, with what SQLite keeps beside it, and the
+# list of ping targets the configuration names.
+move_files() {
+  local db_from db_to ping_from ping_to dir ext escaped tmp
+  db_from="$OLD_DB" db_to="$NEW_DB" ping_from="$OLD_PING_FILE" ping_to="$NEW_PING_FILE"
+  [ "$1" = "$NEW" ] || { db_from="$NEW_DB" db_to="$OLD_DB" ping_from="$NEW_PING_FILE" ping_to="$OLD_PING_FILE"; }
+  dir="$(p "$DATA_DIR")"
+  for ext in -wal -shm -journal ""; do
+    [ ! -e "${dir}/${db_from}${ext}" ] || mv -T -- "${dir}/${db_from}${ext}" "${dir}/${db_to}${ext}" || return 1
+  done
+  kill_point moved_db
+  dir="$(p "$ETC_DIR")"
+  [ ! -e "${dir}/${ping_from}" ] || mv -T -- "${dir}/${ping_from}" "${dir}/${ping_to}" || return 1
+  [ -f "${dir}/config.json" ] || return 0
+  escaped="$(printf '%s' "$dir" | sed 's/[][\.*^$#]/\\&/g')"
+  tmp="${dir}/config.json.rename.$$"
+  cp -p -- "${dir}/config.json" "$tmp" &&
+    sed "s#\"${escaped}/${ping_from}\"#\"${dir}/${ping_to}\"#g" <"${dir}/config.json" >"$tmp" &&
+    mv -f -- "$tmp" "${dir}/config.json"
 }
 
 move_folder() {
@@ -236,6 +296,7 @@ move_layout() {
   for f in "$(p "$ETC_DIR")"/*.json; do
     rename_text "$f" "$from" "$to" || return 1
   done
+  move_files "$to" || return 1
   f="$(p "$ETC_DIR")/prometheus"
   if [ -f "${f}/${from}.rules.yml" ]; then
     mv -f -- "${f}/${from}.rules.yml" "${f}/${to}.rules.yml" || return 1
@@ -278,7 +339,7 @@ print_new_names() {
   printf '    服务 / services   systemctl status %s，journalctl -u %s\n' "$NEW" "$NEW"
   printf '    程序 / program    %s/current\n' "$(p "$PREFIX")"
   printf '    配置 / settings   %s\n' "$(p "$ETC_DIR")"
-  printf '    数据 / data       %s\n' "$(p "$DATA_DIR")"
+  printf '    数据 / data       %s，数据库 / database %s\n' "$(p "$DATA_DIR")" "$NEW_DB"
   printf '    退回 / rollback   %s/current/deploy/rollback.sh，会自动改回旧名字 / renames back by itself\n' "$(p "$PREFIX")"
   found="$(grep -rlsF -- "$OLD" "$(p /etc/crontab)" "$(p /etc)"/cron.* "$(p /etc)"/sudoers.d "$(p /etc)"/logrotate.d "$(p /etc)"/ufw/applications.d "$(p /etc)"/profile.d "$(p "$UNIT_DIR")" 2>/dev/null || true)"
   if [ -n "$found" ]; then

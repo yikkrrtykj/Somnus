@@ -10,7 +10,7 @@ import { VB_PROM_PORT } from "./scenario-prom";
 // a PNG at device scale 2 under VB_OUT/rc4; rc4.jsonl records what each one
 // shows. Synthetic data only: no capture is evidence of a real site.
 
-const OUT = process.env.VB_OUT ?? "/tmp/monitor-visual-baseline";
+const OUT = process.env.VB_OUT ?? "/tmp/somnus-visual-baseline";
 const SHOTS = join(OUT, "rc4");
 const FACTS = join(OUT, "rc4.jsonl");
 mkdirSync(SHOTS, { recursive: true });
@@ -24,7 +24,7 @@ function record(entry: Record<string, unknown>) {
 }
 
 async function csrf(page: Page): Promise<string> {
-  return (await page.evaluate(() => sessionStorage.getItem("monitor.csrf"))) ?? "";
+  return (await page.evaluate(() => sessionStorage.getItem("somnus.csrf"))) ?? "";
 }
 
 async function open(browser: Browser, lang: Lang = "zh-CN", viewport = HD) {

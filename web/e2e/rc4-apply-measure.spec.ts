@@ -266,7 +266,7 @@ test("RC.4 H5: twelve configuration changes, measured on the real binary", async
     const { pid, dir } = server();
     process.kill(pid, "SIGKILL");
     await until(admin, async () => !alive(pid), 10_000);
-    const proc = spawn(join(dir, "monitor"), ["serve", "-config", join(dir, "config.json")], { cwd: join(process.cwd(), ".."), stdio: ["ignore", "inherit", "inherit"], detached: false });
+    const proc = spawn(join(dir, "somnus"), ["serve", "-config", join(dir, "config.json")], { cwd: join(process.cwd(), ".."), stdio: ["ignore", "inherit", "inherit"], detached: false });
     writeFileSync(STATE, JSON.stringify({ pid: proc.pid, dir }));
     const t0 = Date.now();
     for (;;) {

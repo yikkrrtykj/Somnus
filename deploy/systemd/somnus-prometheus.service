@@ -10,7 +10,7 @@ User=@USER@
 Group=@USER@
 ExecStart=@PREFIX@/current/bin/prometheus --config.file=@ETC@/prometheus/prometheus.yml --storage.tsdb.path=@DATA@/prometheus-v3 --storage.tsdb.retention.time=30d --storage.tsdb.retention.size=10GB --web.listen-address=@PROM_LISTEN@ --web.enable-lifecycle
 ExecReload=/bin/kill -HUP $MAINPID
-# The monitor asks it to end when the server clock was set back: it goes on
+# Somnus asks it to end when the server clock was set back: it goes on
 # with the old time until it is started again.
 Restart=always
 RestartSec=5s

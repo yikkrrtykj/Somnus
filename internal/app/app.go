@@ -76,7 +76,7 @@ type App struct {
 	// LAGUp are the port-channels, and their members, that were ever up.
 	LAGUp *infra.Answered
 	// Ping is the B3 Ping runtime and Custom its target store (nil unless
-	// monitor_enabled).
+	// ping_enabled).
 	Ping     *ping.Runtime
 	Custom   *ping.CustomStore
 	History  *ping.Historian
@@ -269,7 +269,7 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 				Interval: cfg.InfraRefreshInterval.D(), RedactKey: a.redactKey, Logger: logger})
 			a.UniFi.OnChange = a.Infra.Wake
 		}
-		if cfg.MonitorEnabled && mode == ModeServe {
+		if cfg.PingEnabled && mode == ModeServe {
 			if err := a.newMonitor(); err != nil {
 				closeAll()
 				return nil, err

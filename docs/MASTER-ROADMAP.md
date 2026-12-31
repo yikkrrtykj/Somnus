@@ -1,7 +1,7 @@
 # Somnus Master Roadmap（Final Revision）
 
 * **文档路径**：`docs/MASTER-ROADMAP.md`
-* **目标项目**：`monitor-autoconfig`
+* **目标项目**：`somnus`
 * **文档状态**：`OWNER-CONFIRMED ARCHITECTURE / 2.0-B EXIT APPROVED WITH DEFERRALS`（Phase 0 [#160](https://github.com/yikkrrtykj/Somnus/issues/160)；2.0-A #163 已合并；2.0-B0 #165 / B1 #168,#171 / B2 #173 / B3 #175 已合并，详见 [Release Gates](RELEASE-GATES.md)）
 * **架构基线**：Go 模块化单体 + React + TypeScript + SQLite（WAL）+ 现有 Prometheus 采集生态
 * **范围锁定**：固定 30 项总体需求，外加 Owner 于 2026-12 明确新增的第 31 项（中英文双语前端），不再新增产品功能；本文件作为后续 AI 分阶段开发、独立审查与生产验收的总合同
@@ -69,14 +69,14 @@ docs/
 | **Unpoller** | 保留 | 负责 UniFi 控制器与无线 AP 标准指标采集。 |
 | **Grafana / Loki** | 退役 | 页面全部自绘，不再保留 Grafana 外链；设备日志由 Somnus 直接接收、存储并在自有页面展示，不经 Loki。 |
 | **Go SNMP Collector** | 轻量专项模块 | **仅负责**精准单点 GET、自动设备发现、厂商特殊 MIB、FDB 转发库与拓扑邻居采集，不替代 SNMP Exporter。 |
-| **Go Monitor Core** | 核心自研运行时 | 统一调度、查询聚合、内存快照、SSE 推送、业务影响分析、异常关联、告警管理与自监控。 |
+| **Somnus Core（Go）** | 核心自研运行时 | 统一调度、查询聚合、内存快照、SSE 推送、业务影响分析、异常关联、告警管理与自监控。 |
 
 > **采集频率约束**：禁止一刀切采用 5–15 秒全局高频轮询。采集周期必须按设备型号与指标重要性分级配置，且必须在真实或同型号设备完成 CPU / SNMP Agent 负载验收后方可启用。
 
 ### 2.3 Go 工程与仓库骨架约束
 
 ```text
-monitor-autoconfig/
+somnus/
 ├── AGENTS.md
 ├── docs/
 ├── api/openapi/                 # OpenAPI 3.1 契约（仅当接口契约变化时更新）
@@ -291,7 +291,7 @@ API 响应快不等于数据实时。系统必须在自监控面板（P0）中**
 * **AI 证据驱动故障报告**：仅基于已采集证据生成中/英/飞书简报/赛事复盘报告，严禁编造根因；离线或异常时自动切换并显式标注确定性规则模板。
 * **历史网络状态与赛事回放**：基于 2.0 起落盘的真实版本化拓扑快照与归档 TSDB 数据，回看比赛任意时刻网络与业务状态。
 * **动态基线与赛事模式**：按搭建/测试/彩排/比赛/休息/收工切换基线与告警策略；数据充足后渐进引入轻量异常检测。
-* **多赛事中心联动**：对接 Unified Monitor 远端节点认证与汇总视图（按需评估 PostgreSQL 后端）。
+* **多赛事中心联动**：对接多赛事中心的远端节点认证与汇总视图（按需评估 PostgreSQL 后端）。
 
 
 
@@ -333,7 +333,7 @@ API 响应快不等于数据实时。系统必须在自监控面板（P0）中**
 | 25 | AI 证据驱动故障报告 | P2 | 2.2 | 仅分析证据，模板回退需显式标注 |
 | 26 | 历史网络状态与真实赛事回放 | P2 | 2.2 | 读取 2.0+ 落盘快照与归档 TSDB |
 | 27 | 动态基线与赛事阶段模式 | P2 | 2.2 | 按赛事六阶段切换策略，数据足后再上 ML |
-| 28 | Unified Monitor 多赛事中心联动 | P2 | 2.2 | 独立节点认证，按需评估 PostgreSQL |
+| 28 | 多赛事中心联动 | P2 | 2.2 | 独立节点认证，按需评估 PostgreSQL |
 | 29 | NetFlow / sFlow / IPFIX 流量分析 | P3 | 2.3+ | 需先完成现场硬件 Flow Export 负载评估 |
 | 30 | Rust 高性能数据引擎（按需 Sidecar） | P3 | 2.3+ | 仅凭实测瓶颈证据启动 |
 | 31 | 中英文双语前端（zh-CN / en-US，Owner 2026-12 新增） | P0 | 2.0（B0 合同 → C 基础 → D 视图 → E 发布） | 同一套前端；i18next + react-i18next；类型化 Key 与术语表；离线资源；API 语言无关；大屏独立语言；Prototype Gate 与 Playwright 双语验收 |

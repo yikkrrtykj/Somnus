@@ -85,8 +85,8 @@ jobs:
         env:
           VB_LABEL: ${{ inputs.before_ref }}
         run: |
-          (cd ../before-src && go build -o /tmp/before-monitor ./cmd/somnus)
-          VB_MONITOR_BIN=/tmp/before-monitor npx playwright test -c visual-baseline/playwright.config.ts --trace off -g "R04 metrics" || echo "::warning::before metrics failed"
+          (cd ../before-src && go build -o /tmp/before-somnus ./cmd/somnus)
+          VB_SOMNUS_BIN=/tmp/before-somnus npx playwright test -c visual-baseline/playwright.config.ts --trace off -g "R04 metrics" || echo "::warning::before metrics failed"
       - name: Screenshots (real binary, scenario Prometheus, simulated Cisco switch)
         working-directory: web
         env:

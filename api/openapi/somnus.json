@@ -3,7 +3,7 @@
   "info": {
     "title": "Somnus API",
     "version": "2.0.0-b0",
-    "description": "2.0 isolated API (A core runtime plus B0 collection-readiness endpoints). Every non-public operation is authorised on the server per request; x-monitor-action names the RBAC action (docs/SECURITY-CONTRACT.md). Credentials are never accepted in URLs. Cookie sessions must send X-CSRF-Token on unsafe methods.\n\nAll timestamps are RFC 3339 UTC with exactly nine fractional digits (2006-01-02T15:04:05.000000000Z); values written before schema 5 may appear in the trimmed form in audit entries.\n\nLanguage independence (Frontend Contract 4.4): error.code, event kinds, conflict types, decisions, template and series names and quality/freshness enums are stable, language-independent values that the zh-CN/en-US interface translates. error.message is an English diagnostic for logs and troubleshooting and must never be parsed or shown to decide business state."
+    "description": "2.0 isolated API (A core runtime plus B0 collection-readiness endpoints). Every non-public operation is authorised on the server per request; x-somnus-action names the RBAC action (docs/SECURITY-CONTRACT.md). Credentials are never accepted in URLs. Cookie sessions must send X-CSRF-Token on unsafe methods.\n\nAll timestamps are RFC 3339 UTC with exactly nine fractional digits (2006-01-02T15:04:05.000000000Z); values written before schema 5 may appear in the trimmed form in audit entries.\n\nLanguage independence (Frontend Contract 4.4): error.code, event kinds, conflict types, decisions, template and series names and quality/freshness enums are stable, language-independent values that the zh-CN/en-US interface translates. error.message is an English diagnostic for logs and troubleshooting and must never be parsed or shown to decide business state."
   },
   "servers": [
     {
@@ -60,7 +60,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {},
           {
@@ -139,7 +139,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {},
           {
@@ -220,7 +220,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "inventory.identity_values",
+        "x-somnus-action": "inventory.identity_values",
         "security": [
           {
             "cookieSession": []
@@ -298,7 +298,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {
             "cookieSession": []
@@ -368,7 +368,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -465,7 +465,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {
             "cookieSession": []
@@ -547,7 +547,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {
             "cookieSession": []
@@ -605,7 +605,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -692,7 +692,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {
             "cookieSession": []
@@ -754,7 +754,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {
             "cookieSession": []
@@ -833,7 +833,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {},
           {
@@ -901,7 +901,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {},
           {
@@ -985,7 +985,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {},
           {
@@ -1069,7 +1069,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {},
           {
@@ -1140,7 +1140,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {},
           {
@@ -1222,7 +1222,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -1315,7 +1315,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "snapshot.read",
+        "x-somnus-action": "snapshot.read",
         "security": [
           {},
           {
@@ -1374,7 +1374,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {},
           {
@@ -1462,7 +1462,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {},
           {
@@ -1519,7 +1519,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -1593,7 +1593,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -1673,7 +1673,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -2020,7 +2020,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "instance.workspace.create",
+        "x-somnus-action": "instance.workspace.create",
         "security": [
           {
             "cookieSession": []
@@ -2083,7 +2083,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.read",
+        "x-somnus-action": "workspace.read",
         "security": [
           {
             "cookieSession": []
@@ -2160,7 +2160,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "instance.workspace.manage",
+        "x-somnus-action": "instance.workspace.manage",
         "security": [
           {
             "cookieSession": []
@@ -2240,7 +2240,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "inventory.read",
+        "x-somnus-action": "inventory.read",
         "security": [
           {
             "cookieSession": []
@@ -2330,7 +2330,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "inventory.reviews.read",
+        "x-somnus-action": "inventory.reviews.read",
         "security": [
           {
             "cookieSession": []
@@ -2429,7 +2429,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "projection.bigscreen.read",
+        "x-somnus-action": "projection.bigscreen.read",
         "security": [
           {},
           {
@@ -2501,7 +2501,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "instance.audit.read",
+        "x-somnus-action": "instance.audit.read",
         "security": [
           {
             "cookieSession": []
@@ -2537,7 +2537,7 @@
     "/api/workspaces/{ws}/identity-reviews/{id}": {
       "get": {
         "operationId": "getIdentityReview",
-        "x-monitor-action": "inventory.reviews.read",
+        "x-somnus-action": "inventory.reviews.read",
         "security": [
           {
             "cookieSession": []
@@ -2608,7 +2608,7 @@
     "/api/workspaces/{ws}/identity-reviews/{id}/decisions": {
       "post": {
         "operationId": "resolveIdentityReview",
-        "x-monitor-action": "inventory.reviews.resolve",
+        "x-somnus-action": "inventory.reviews.resolve",
         "security": [
           {
             "cookieSession": []
@@ -2693,7 +2693,7 @@
     "/api/workspaces/{ws}/metrics/{template}": {
       "get": {
         "operationId": "queryMetricsTemplate",
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {},
           {
@@ -2856,7 +2856,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "inventory.identity_values",
+        "x-somnus-action": "inventory.identity_values",
         "security": [
           {
             "cookieSession": []
@@ -2925,7 +2925,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -3041,7 +3041,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -3160,7 +3160,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -3247,7 +3247,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {},
           {
@@ -3341,7 +3341,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {},
           {
@@ -3449,7 +3449,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "projection.bigscreen.read",
+        "x-somnus-action": "projection.bigscreen.read",
         "security": [
           {},
           {
@@ -3540,7 +3540,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "projection.bigscreen.read",
+        "x-somnus-action": "projection.bigscreen.read",
         "security": [
           {},
           {
@@ -3651,7 +3651,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "snapshot.read",
+        "x-somnus-action": "snapshot.read",
         "security": [
           {},
           {
@@ -3731,7 +3731,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "projection.bigscreen.read",
+        "x-somnus-action": "projection.bigscreen.read",
         "security": [
           {},
           {
@@ -3801,7 +3801,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "projection.bigscreen.read",
+        "x-somnus-action": "projection.bigscreen.read",
         "security": [
           {},
           {
@@ -3893,7 +3893,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.read",
+        "x-somnus-action": "workspace.read",
         "security": [
           {
             "cookieSession": []
@@ -3959,7 +3959,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "instance.workspace.manage",
+        "x-somnus-action": "instance.workspace.manage",
         "security": [
           {
             "cookieSession": []
@@ -4255,7 +4255,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -4324,7 +4324,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -4411,7 +4411,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -4485,7 +4485,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -4562,7 +4562,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -4626,7 +4626,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -4702,7 +4702,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -4774,7 +4774,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -4840,7 +4840,7 @@
             "description": "Deleted"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -4914,7 +4914,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -4988,7 +4988,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -5075,7 +5075,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -5240,7 +5240,7 @@
             }
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -5363,7 +5363,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -5437,7 +5437,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -5511,7 +5511,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -5612,7 +5612,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -5681,7 +5681,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {
             "cookieSession": []
@@ -5750,7 +5750,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "diagnostics.run",
+        "x-somnus-action": "diagnostics.run",
         "security": [
           {
             "cookieSession": []
@@ -5819,7 +5819,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "diagnostics.run",
+        "x-somnus-action": "diagnostics.run",
         "security": [
           {
             "cookieSession": []
@@ -5888,7 +5888,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "diagnostics.run",
+        "x-somnus-action": "diagnostics.run",
         "security": [
           {
             "cookieSession": []
@@ -5967,7 +5967,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "diagnostics.run",
+        "x-somnus-action": "diagnostics.run",
         "security": [
           {
             "cookieSession": []
@@ -6033,7 +6033,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "diagnostics.run",
+        "x-somnus-action": "diagnostics.run",
         "security": [
           {
             "cookieSession": []
@@ -6097,7 +6097,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "diagnostics.run",
+        "x-somnus-action": "diagnostics.run",
         "security": [
           {
             "cookieSession": []
@@ -6173,7 +6173,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "diagnostics.run",
+        "x-somnus-action": "diagnostics.run",
         "security": [
           {
             "cookieSession": []
@@ -6247,7 +6247,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "diagnostics.run",
+        "x-somnus-action": "diagnostics.run",
         "security": [
           {
             "cookieSession": []
@@ -6324,7 +6324,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {},
           {
@@ -6445,7 +6445,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {},
           {
@@ -6534,7 +6534,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {
             "cookieSession": []
@@ -6620,7 +6620,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "instance.workspace.manage",
+        "x-somnus-action": "instance.workspace.manage",
         "security": [
           {
             "cookieSession": []
@@ -6687,7 +6687,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -6810,7 +6810,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "workspace.config.write",
+        "x-somnus-action": "workspace.config.write",
         "security": [
           {
             "cookieSession": []
@@ -6880,7 +6880,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "snapshot.read",
+        "x-somnus-action": "snapshot.read",
         "security": [
           {},
           {
@@ -6960,7 +6960,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {
             "cookieSession": []
@@ -7052,7 +7052,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "metrics.read",
+        "x-somnus-action": "metrics.read",
         "security": [
           {
             "cookieSession": []
@@ -7175,7 +7175,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "instance.snmp_reader.manage",
+        "x-somnus-action": "instance.snmp_reader.manage",
         "security": [
           {
             "cookieSession": []
@@ -7230,7 +7230,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "instance.snmp_reader.manage",
+        "x-somnus-action": "instance.snmp_reader.manage",
         "security": [
           {
             "cookieSession": []
@@ -7313,7 +7313,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-monitor-action": "instance.snmp_reader.manage",
+        "x-somnus-action": "instance.snmp_reader.manage",
         "security": [
           {
             "cookieSession": []
@@ -13780,7 +13780,7 @@
       "cookieSession": {
         "type": "apiKey",
         "in": "cookie",
-        "name": "monitor_session"
+        "name": "somnus_session"
       },
       "bearerSession": {
         "type": "http",

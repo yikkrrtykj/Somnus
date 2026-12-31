@@ -72,9 +72,9 @@ main() {
     case "${backup_real}/" in
       "${data_real}/"*) die "the backup must be kept outside the data directory (${data})" ;;
     esac
-    [ -x "$(monitor_bin)" ] || die "the installed binary is needed to verify the backup"
+    [ -x "$(somnus_bin)" ] || die "the installed binary is needed to verify the backup"
     [ -f "$cfg" ] || die "missing configuration needed to verify backup: ${cfg}"
-    monitor_cmd backup-verify -config "$cfg" -dir "$backup_real" >/dev/null || \
+    somnus_cmd backup-verify -config "$cfg" -dir "$backup_real" >/dev/null || \
       die "backup verification failed; nothing removed"
     if [ "$DRY_RUN" = "0" ]; then
       keys_copy="${backup_real%/}.keys"

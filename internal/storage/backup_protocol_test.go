@@ -293,7 +293,7 @@ func TestRestoreResidueIsCleanedOnlyWhenAbandoned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target := filepath.Join(dir, "restore", "monitor.db")
+	target := filepath.Join(dir, "restore", "somnus.db")
 	start := func(tag string) (*exec.Cmd, string, string) {
 		ready, release := filepath.Join(dir, tag+".ready"), filepath.Join(dir, tag+".release")
 		cmd := exec.Command(os.Args[0], "-test.run", "^TestRestorePauseChild$", "-test.timeout", "2m")

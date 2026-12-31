@@ -26,7 +26,7 @@ func TestCustomPingsAreOpenWherePublished(t *testing.T) {
 	if got := a.withCustomPings(c).Custom; got.Enabled || got.Publish || len(got.Nameservers) != 0 {
 		t.Fatalf("nowhere to publish: %+v", got)
 	}
-	a.Config.MonitorCustomTargetDir = "/targets/custom"
+	a.Config.PingCustomTargetDir = "/targets/custom"
 	got := a.withCustomPings(c).Custom
 	if !got.Enabled || !got.Publish || len(got.Nameservers) != 2 || got.Nameservers[0].String() != "127.0.0.53:53" || got.Nameservers[1].String() != "10.0.0.53:53" {
 		t.Fatalf("open: %+v", got)

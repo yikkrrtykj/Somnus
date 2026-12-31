@@ -385,7 +385,7 @@ func (a *App) configDrivers() map[string]wsconfig.Driver {
 		out["infra"] = configDriver{a: a, module: "infra", apply: func(ctx context.Context) {
 			a.applyInfraFile(ctx)
 			if a.Ping != nil {
-				a.applyMonitorFile(ctx) // pings the devices of this section
+				a.applyPingFile(ctx) // pings the devices of this section
 			}
 		},
 			verify: func(ws string, _ wsconfig.Loaded) (string, string) {
@@ -395,7 +395,7 @@ func (a *App) configDrivers() map[string]wsconfig.Driver {
 	}
 	if a.Ping != nil {
 		thresholds := func(ctx context.Context) {
-			a.applyMonitorFile(ctx)
+			a.applyPingFile(ctx)
 			if a.Infra != nil {
 				a.applyInfraFile(ctx) // takes the quality thresholds of this section
 			}
@@ -422,7 +422,7 @@ func (a *App) configDrivers() map[string]wsconfig.Driver {
 			}}
 		out["ping"] = configDriver{a: a, module: "ping", apply: thresholds, verify: out["ping"].(configDriver).verify,
 			revoked: func(ws string) bool { _, ok := a.Ping.Get(ws); return !ok || a.pingOnlyFound(ws) }}
-		out["players"] = configDriver{a: a, module: "players", apply: a.applyMonitorFile,
+		out["players"] = configDriver{a: a, module: "players", apply: a.applyPingFile,
 			verify: func(ws string, l wsconfig.Loaded) (string, string) {
 				// Published: a view computed after the load, every player
 				// window written and the target file durably settled (C-R02).
@@ -437,7 +437,7 @@ func (a *App) configDrivers() map[string]wsconfig.Driver {
 			revoked: func(ws string) bool {
 				return !a.Players.Enabled(ws) && a.Players.PendingRevokes() == 0 && !a.Players.WindowSyncPending()
 			}}
-		out["topology"] = configDriver{a: a, module: "topology", apply: a.applyMonitorFile,
+		out["topology"] = configDriver{a: a, module: "topology", apply: a.applyPingFile,
 			verify: func(ws string, l wsconfig.Loaded) (string, string) {
 				p, ok := a.Topology.Get(ws)
 				pub := ok && computedSince(p.ComputedAt, l)

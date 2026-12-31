@@ -22,6 +22,7 @@ import (
 	"github.com/yikkrrtykj/somnus/internal/incident"
 	"github.com/yikkrrtykj/somnus/internal/infra"
 	"github.com/yikkrrtykj/somnus/internal/ingest/prom"
+	"github.com/yikkrrtykj/somnus/internal/legacy"
 	"github.com/yikkrrtykj/somnus/internal/notify"
 	"github.com/yikkrrtykj/somnus/internal/ping"
 	"github.com/yikkrrtykj/somnus/internal/players"
@@ -434,7 +435,7 @@ func (x *incidents) gaps(ctx context.Context, from, to time.Time) ([]incident.Ga
 	if to.Sub(from) < 2*step {
 		return []incident.Gap{}, false, nil
 	}
-	series, err := x.Reader.QueryRange(ctx, fmt.Sprintf(`sum(sum_over_time(up{job=%q}[%ds]))`, fastping.JobName, int(step/time.Second)), from.Add(step), to, step)
+	series, err := x.Reader.QueryRange(ctx, fmt.Sprintf(`sum(sum_over_time(up{job=~"%s|%s"}[%ds]))`, fastping.JobName, legacy.PingJob, int(step/time.Second)), from.Add(step), to, step)
 	if err != nil {
 		return []incident.Gap{}, false, err
 	}
@@ -865,13 +866,16 @@ func played(samples []prom.Sample) []prom.Sample {
 }
 
 // lossByMinute is one series to an address, also on the day of an update that
-// gave its counters another label. A minute with ten seconds in it that nothing
+// gave its counters another name or label. A minute with ten seconds in it that nothing
 // at all was answered in reads 1 or more: the cable was out, or the switch was
 // off, for a part of it.
 func lossByMinute(addresses []string) string {
 	over := func(window string) string {
-		match := fmt.Sprintf(`{job=%q,target_ip=~%q}[%s]`, fastping.JobName, strings.Join(addresses, "|"), window)
-		return "sum by (target_ip) (increase(" + fastping.MetricLostSeconds + match + ")) / sum by (target_ip) (increase(" + fastping.MetricSeconds + match + "))"
+		sum := func(now, old string) string {
+			return fmt.Sprintf(`sum by (target_ip) (increase({__name__=~"%s|%s",job=~"%s|%s",target_ip=~%q}[%s]))`,
+				now, old, fastping.JobName, legacy.PingJob, strings.Join(addresses, "|"), window)
+		}
+		return sum(fastping.MetricLostSeconds, legacy.PingLostSeconds) + " / " + sum(fastping.MetricSeconds, legacy.PingSeconds)
 	}
 	return over("1m") + " + (max_over_time((" + over("10s") + ")[1m:5s]) >= bool " + strconv.FormatFloat(off, 'g', -1, 64) + ")"
 }

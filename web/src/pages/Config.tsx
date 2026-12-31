@@ -72,8 +72,8 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const base = `/api/workspaces/${encodeURIComponent(ws)}/config`;
-  const pendingKey = `monitor.apply.${ws}`;
-  const trackedKey = `monitor.op.${ws}`;
+  const pendingKey = `somnus.apply.${ws}`;
+  const trackedKey = `somnus.op.${ws}`;
   const admin = roleFor(useSession().data, ws) === "admin";
   // The rules name their texts by key; TypeScript cannot follow that far.
   const w = useCallback<Words>((key, params) => (t as unknown as Words)(key.startsWith("layoutName.") ? `proto.layouts.${key.slice(11)}` : `config.${key}`, { ...params, interpolation: { escapeValue: false } }), [t]);

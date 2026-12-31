@@ -28,7 +28,7 @@ setup_first_admin() {
   local cfg out admins
   cfg="$1"
   [ "$DRY_RUN" = "0" ] || return 0
-  out="$(monitor_cmd admin-status -config "$cfg")" || {
+  out="$(somnus_cmd admin-status -config "$cfg")" || {
     log "WARNING: cannot tell whether an administrator exists; see the manual to create one"
     return 0
   }
@@ -70,7 +70,7 @@ ask_first_admin() {
         continue
       fi
     fi
-    if printf '%s\n' "$pw" | monitor_cmd first-admin -config "$cfg" -username admin >/dev/null; then
+    if printf '%s\n' "$pw" | somnus_cmd first-admin -config "$cfg" -username admin >/dev/null; then
       printf '[somnus] 管理员已创建 / Administrator created: admin\n'
       if [ "$generated" = "1" ]; then
         printf '    密码 / Password: %s\n' "$pw"
@@ -248,11 +248,11 @@ main() {
 
     # Empty file-managed plans: Workspaces are configured through the
     # configuration transaction (managed sections), never by editing these.
-    # monitor.json maps Workspace IDs (an object); infra.json and
+    # ping.json maps Workspace IDs (an object); infra.json and
     # collection.json list Workspaces (arrays).
-    if [ ! -f "${etc}/monitor.json" ]; then
-      printf '{"workspaces": {}}\n' >"${etc}/monitor.json"
-      chmod 0640 "${etc}/monitor.json"
+    if [ ! -f "${etc}/ping.json" ]; then
+      printf '{"workspaces": {}}\n' >"${etc}/ping.json"
+      chmod 0640 "${etc}/ping.json"
     fi
     if [ ! -f "${etc}/collection.json" ]; then
       printf '{"workspaces": []}\n' >"${etc}/collection.json"
@@ -300,10 +300,10 @@ main() {
     fi
 
     if ! service_active; then
-      monitor_cmd migrate -config "$cfg" >/dev/null
+      somnus_cmd migrate -config "$cfg" >/dev/null
     fi
     max_schema="$(release_max_schema "$(p "$PREFIX")/current")" || die "cannot determine the schema of release ${ver}"
-    db_schema="$(db_schema_version "$cfg" "" "$(monitor_bin)")" || die "cannot read the database schema after migration"
+    db_schema="$(db_schema_version "$cfg" "" "$(somnus_bin)")" || die "cannot read the database schema after migration"
     [ "$db_schema" = "$max_schema" ] || die "database schema ${db_schema} does not match release ${ver} (${max_schema})"
     registry_set "$ver" "$max_schema"
     snapshot_etc "$ver"

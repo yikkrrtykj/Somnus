@@ -566,9 +566,9 @@ func (a *App) computeHealth(ws string, now time.Time, sh sharedHealth) healthBod
 	}
 	hb.Capabilities["ping"] = a.Ping != nil
 	hb.Capabilities["custom_ping_dns"] = a.Custom != nil
-	hb.Capabilities["custom_ping_publication"] = a.Ping != nil && a.Config.MonitorCustomTargetDir != ""
+	hb.Capabilities["custom_ping_publication"] = a.Ping != nil && a.Config.PingCustomTargetDir != ""
 	hb.Capabilities["player_discovery"] = playerDiscovery
-	hb.Capabilities["player_target_publication"] = a.Players != nil && a.Config.MonitorPlayerTargetDir != ""
+	hb.Capabilities["player_target_publication"] = a.Players != nil && a.Config.PingPlayerTargetDir != ""
 	hb.Capabilities["arp_source"] = a.Collection != nil
 	hb.Capabilities["fdb_evidence"] = a.Collection != nil
 	hb.Capabilities["topology"] = a.Topology != nil

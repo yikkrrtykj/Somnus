@@ -124,8 +124,8 @@
 - 监听地址：
   - 网页监听局域网，新装默认 `0.0.0.0:8088`；升级不改已有地址。
   - 没登录能取得网页的静态文件、`/healthz` 与 `/readyz` 的状态词，以及上面访客能看的；其余路由一律 401。
-  - Prometheus、somnus-probe、SNMP Exporter、somnus-snmp 都只监听回环地址，Monitor 不代理它们。
-  - somnus-snmp 的团体字由 Monitor 经回环接口给出（指标用的先告诉它，读设备内容时随每次请求给），只留在内存里，不写文件、日志或指标；对比结论（`DATA/snmp/reader.json`，0600）只记每台设备读取方式的 HMAC 指纹，密钥由实例密钥派生，用来判断对比后设备或团体字有没有变；它的 systemd 单元没有任何特权。对比和切换采集程序需要 `instance.snmp_reader.manage`（管理员），切换写入审计。
+  - Prometheus、somnus-probe、SNMP Exporter、somnus-snmp 都只监听回环地址，Somnus 不代理它们。
+  - somnus-snmp 的团体字由 Somnus 经回环接口给出（指标用的先告诉它，读设备内容时随每次请求给），只留在内存里，不写文件、日志或指标；对比结论（`DATA/snmp/reader.json`，0600）只记每台设备读取方式的 HMAC 指纹，密钥由实例密钥派生，用来判断对比后设备或团体字有没有变；它的 systemd 单元没有任何特权。对比和切换采集程序需要 `instance.snmp_reader.manage`（管理员），切换写入审计。
   - 首个管理员在安装时创建：口令由操作者输入，或随机生成且只在终端显示一次。没有默认口令，口令不写入文件、日志或命令行参数。
   - 传输是明文 http：能在同一网络抓包的人可取得口令、会话和正在页面上填写的凭据。这是现场内网使用的已知边界；不得发布到公网，远程访问走 VPN，或在本机放 https 反向代理并开启 `secure_cookies`。内置 TLS/证书仍属后续批次。
   - 用 IP 走 http 打开时浏览器是非安全上下文，前端不得依赖只在安全上下文提供的接口（如 `crypto.randomUUID`、剪贴板）。

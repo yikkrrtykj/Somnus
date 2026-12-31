@@ -66,9 +66,9 @@ function vbFixture(): string {
 }
 
 export function startServer(): { procs: ChildProcess[]; dir: string; hostKey: string } {
-  const dir = mkdtempSync(join(tmpdir(), "monitor-vb-"));
-  const bin = process.env.VB_MONITOR_BIN ?? join(dir, "monitor");
-  if (!process.env.VB_MONITOR_BIN) execFileSync("go", ["build", "-o", bin, "./cmd/somnus"], { cwd: repo, stdio: "inherit" });
+  const dir = mkdtempSync(join(tmpdir(), "somnus-vb-"));
+  const bin = process.env.VB_SOMNUS_BIN ?? join(dir, "somnus");
+  if (!process.env.VB_SOMNUS_BIN) execFileSync("go", ["build", "-o", bin, "./cmd/somnus"], { cwd: repo, stdio: "inherit" });
   const cisco = join(dir, "fakecisco");
   execFileSync("go", ["build", "-o", cisco, "./tools/visual-baseline/fakecisco"], { cwd: repo, stdio: "inherit" });
   // RC.4 R04: synthetic switches over SNMP (loopback agents) so the real
@@ -99,7 +99,7 @@ export function startServer(): { procs: ChildProcess[]; dir: string; hostKey: st
   mkdirSync(join(targets, "players"), { recursive: true });
   mkdirSync(join(targets, "custom"), { recursive: true });
   writeFileSync(join(dir, "infra.json"), JSON.stringify({ workspaces: [] }));
-  writeFileSync(join(dir, "monitor.json"), JSON.stringify({ workspaces: {} }));
+  writeFileSync(join(dir, "ping.json"), JSON.stringify({ workspaces: {} }));
   writeFileSync(
     cfg,
     JSON.stringify({
@@ -109,10 +109,10 @@ export function startServer(): { procs: ChildProcess[]; dir: string; hostKey: st
       prometheus_url: `http://127.0.0.1:${VB_PROM_PORT}`,
       infra_enabled: true,
       infra_file: join(dir, "infra.json"),
-      monitor_enabled: true,
-      monitor_file: join(dir, "monitor.json"),
-      monitor_player_target_dir: join(targets, "players"),
-      monitor_custom_target_dir: join(targets, "custom"),
+      ping_enabled: true,
+      ping_file: join(dir, "ping.json"),
+      ping_player_target_dir: join(targets, "players"),
+      ping_custom_target_dir: join(targets, "custom"),
       // Test harness only: the collection scope is the two loopback
       // synthetic agents above (127.0.0.2/3), nothing else is reachable.
       collection_enabled: true,

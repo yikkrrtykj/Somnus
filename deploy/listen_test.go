@@ -61,7 +61,7 @@ func TestInstallServesTheLANByServerIP(t *testing.T) {
 	}
 
 	s := stage{t: t, root: t.TempDir()}
-	for _, bad := range []string{"8088", "monitor.local:8088", ":8088", "0.0.0.0:", "0.0.0.0:web"} {
+	for _, bad := range []string{"8088", "somnus.local:8088", ":8088", "0.0.0.0:", "0.0.0.0:web"} {
 		if out, err := s.script(pkg, "install.sh", "--mode", "standalone", "--listen", bad); err == nil || !strings.Contains(out, "IP:port") {
 			t.Fatalf("--listen %s: %v\n%s", bad, err, out)
 		}
@@ -86,7 +86,7 @@ func TestInstallServesTheLANByServerIP(t *testing.T) {
 		t.Fatalf("re-install with --listen: %s", got)
 	}
 	serve := exec.Command(filepath.Join(s.root, "opt/somnus/current/bin/somnus"), "serve", "-config", filepath.Join(s.root, "etc/somnus/config.json"))
-	serve.Env = append(os.Environ(), "MONITOR_DATA_DIR="+filepath.Join(s.root, "var/lib/somnus"))
+	serve.Env = append(os.Environ(), "SOMNUS_DATA_DIR="+filepath.Join(s.root, "var/lib/somnus"))
 	must(t, serve.Start())
 	ready := false
 	for i := 0; i < 100 && !ready; i++ {
@@ -196,7 +196,7 @@ func TestInstallCreatesTheFirstAdministrator(t *testing.T) {
 	const pw = "typed by the operator"
 	// A mismatch and a short password are asked again.
 	out := typed.installInTerminal(pkg, pw+"\nsomething else 1\nshort\nshort\n"+pw+"\n"+pw+"\n")
-	if !strings.Contains(out, "Administrator created: admin") || !strings.Contains(typed.monitor("admin-status"), `"admins":1`) {
+	if !strings.Contains(out, "Administrator created: admin") || !strings.Contains(typed.somnus("admin-status"), `"admins":1`) {
 		t.Fatalf("no administrator:\n%s", out)
 	}
 	if out = typed.installInTerminal(pkg, "\n"); strings.Contains(out, "Password") {

@@ -8,7 +8,7 @@ import { BUSINESS_VLANS, PASSWORD, STAGES, applyConfig, applyStage, applyWayOut,
 // The port, device, alert and wireless pages with a made-up site, the
 // infrastructure page, the search and the Ping form.
 // "Run workflow" with only = "monitoring pages".
-const DIR = join(process.env.VB_OUT ?? "/tmp/monitor-visual-baseline", "shots", "monitoring");
+const DIR = join(process.env.VB_OUT ?? "/tmp/somnus-visual-baseline", "shots", "monitoring");
 mkdirSync(DIR, { recursive: true });
 
 test("monitoring pages", async ({ browser }) => {

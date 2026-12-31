@@ -361,7 +361,7 @@ test("a password is sent once, kept sealed and never shown; a configuration left
   // One that was made elsewhere and not applied.
   const base = "/api/workspaces/demo/config";
   const active = (await (await page.request.get(base)).json()).data as { revision: { revision: number }; config: { collection?: Record<string, unknown> } };
-  const csrf = await page.evaluate(() => sessionStorage.getItem("monitor.csrf"));
+  const csrf = await page.evaluate(() => sessionStorage.getItem("somnus.csrf"));
   const body = { ...active.config, collection: { ...(active.config.collection ?? {}), credentials: { main: { version: "2c", community: { $secret: { value: word } } } } } };
   const made = await page.request.post(`${base}/drafts`, { data: { expected_version: 0, base_revision: active.revision.revision, body }, headers: { "X-CSRF-Token": csrf ?? "" } });
   expect(made.status()).toBe(201);

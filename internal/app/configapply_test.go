@@ -58,7 +58,7 @@ func TestC4ManagedSectionDrivesRealRuntimes(t *testing.T) {
 	}))
 	defer prom.Close()
 	dir := t.TempDir()
-	monitorFile := filepath.Join(dir, "monitor.json")
+	monitorFile := filepath.Join(dir, "ping.json")
 	if err := os.WriteFile(monitorFile, []byte(`{"workspaces":{}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -68,9 +68,9 @@ func TestC4ManagedSectionDrivesRealRuntimes(t *testing.T) {
 	cfg.Listen = "127.0.0.1:0"
 	cfg.ShutdownTimeout = config.Duration(5 * time.Second)
 	cfg.PrometheusURL = prom.URL
-	cfg.MonitorEnabled = true
-	cfg.MonitorFile = monitorFile
-	cfg.MonitorRefreshInterval = config.Duration(time.Second)
+	cfg.PingEnabled = true
+	cfg.PingFile = monitorFile
+	cfg.PingRefreshInterval = config.Duration(time.Second)
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestC4ManagedSectionDrivesRealRuntimes(t *testing.T) {
 		a.applyMu.Unlock()
 	}
 	setActive(func(context.Context, string) (bool, error) { return false, errors.New("database is locked") })
-	a.applyMonitorFile(context.Background())
+	a.applyPingFile(context.Background())
 	if pc, ok := a.Ping.Config("demo"); !ok || len(pc.Targets) != 1 || pc.Targets[0].Address != "192.0.2.1" {
 		t.Fatalf("status read failure removed the ping plan: %+v %v", pc.Targets, ok)
 	}
@@ -240,7 +240,7 @@ func TestC4ManagedSectionDrivesRealRuntimes(t *testing.T) {
 		}
 	}
 	setActive(nil)
-	a.applyMonitorFile(context.Background())
+	a.applyPingFile(context.Background())
 	if l, _ := a.Loaded.Get("ping", "demo"); l.Error != "" {
 		t.Fatalf("error kept after the status read recovered: %+v", l)
 	}
@@ -274,7 +274,7 @@ func TestC4ManagedSectionDrivesRealRuntimes(t *testing.T) {
 		}
 	}
 	execSQL(`ALTER TABLE workspace_config RENAME TO workspace_config_unreadable`)
-	a.applyMonitorFile(context.Background())
+	a.applyPingFile(context.Background())
 	if pc, _ := a.Ping.Config("demo"); len(pc.Targets) != 1 || pc.Targets[0].Address != "192.0.2.1" {
 		t.Fatalf("DB read failure fell back to the file: %+v", pc.Targets)
 	}
@@ -284,7 +284,7 @@ func TestC4ManagedSectionDrivesRealRuntimes(t *testing.T) {
 	execSQL(`ALTER TABLE workspace_config_unreadable RENAME TO workspace_config`)
 	// An undecodable active revision keeps the current plan as well.
 	execSQL(`UPDATE workspace_config SET body='{"schema_version":2,"unknown":1}' WHERE workspace_id='demo' AND revision=(SELECT config_revision FROM workspaces WHERE id='demo')`)
-	a.applyMonitorFile(context.Background())
+	a.applyPingFile(context.Background())
 	if pc, _ := a.Ping.Config("demo"); len(pc.Targets) != 1 || pc.Targets[0].Address != "192.0.2.1" {
 		t.Fatalf("undecodable revision fell back to the file: %+v", pc.Targets)
 	}
@@ -317,8 +317,8 @@ func TestAppliedSwitchesReachEveryPlan(t *testing.T) {
 	cfg.PrometheusURL = prom.URL
 	cfg.CollectionEnabled, cfg.CollectionFile = true, write("collection.json")
 	cfg.InfraEnabled, cfg.InfraFile = true, write("infra.json")
-	cfg.MonitorEnabled, cfg.MonitorFile = true, filepath.Join(dir, "monitor.json")
-	if err := os.WriteFile(cfg.MonitorFile, []byte(`{"workspaces":{}}`), 0o600); err != nil {
+	cfg.PingEnabled, cfg.PingFile = true, filepath.Join(dir, "ping.json")
+	if err := os.WriteFile(cfg.PingFile, []byte(`{"workspaces":{}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := cfg.Validate(); err != nil {

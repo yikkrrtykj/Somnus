@@ -41,7 +41,7 @@ const (
 )
 
 // ErrServerRunning reports that another server owns the data directory.
-var ErrServerRunning = errors.New("another monitor server is serving this data directory")
+var ErrServerRunning = errors.New("another Somnus server is serving this data directory")
 
 type ownership struct {
 	instance, schema, gate *flock.Lock

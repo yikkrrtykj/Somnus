@@ -5,7 +5,7 @@
 # binary and writes the offline review book to OUT_DIR/index.html.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
-out="${1:-/tmp/monitor-visual-baseline}"
+out="${1:-/tmp/somnus-visual-baseline}"
 # Only ever clear an earlier review book (or an empty directory), never an
 # arbitrary path passed by mistake.
 if [ -e "$out" ] && [ -n "$(ls -A "$out")" ] && [ ! -f "$out/manifest.jsonl" ]; then

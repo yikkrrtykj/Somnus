@@ -157,34 +157,40 @@ func TestRealSchema17ProgramUpgradeAndRollback(t *testing.T) {
 	oldBin := buildOld(t, oldSource(t, schema17Commit), "2.0.0-main17")
 	newPkg := makePackage(t, "2.0.0-rc.e17new")
 
-	// The old package: the Schema 17 program in the release layout, with the
-	// release metadata build-release.sh writes (main has no installer).
-	oldPkg := clonePackage(t, newPkg, "2.0.0-main17")
-	raw, err := os.ReadFile(oldBin)
-	must(t, err)
-	must(t, os.WriteFile(filepath.Join(oldPkg, "bin", "somnus"), raw, 0o755))
-	must(t, os.MkdirAll(filepath.Join(oldPkg, "docs"), 0o755))
+	// The old package: the Schema 17 program with the names of its time.
+	oldPkg := oldRelease(t, "2.0.0-main17", oldBin)
 	must(t, os.WriteFile(filepath.Join(oldPkg, "docs", "RELEASE"), []byte("version=2.0.0-main17\nschema_version=17\ncommit="+schema17Commit+"\n"), 0o644))
 	writeSums(t, oldPkg)
 
 	root := t.TempDir()
-	etc := filepath.Join(root, "etc/somnus")
-	data := filepath.Join(root, "var/lib/somnus")
-	dbPath := filepath.Join(data, "monitor.db")
-	cfgPath := filepath.Join(etc, "config.json")
+	// Where the old release has everything, and the new one.
+	oldData, oldDB, oldCfgPath := filepath.Join(root, "var/lib/monitor-v2"), filepath.Join(root, "var/lib/monitor-v2/monitor.db"), filepath.Join(root, "etc/monitor-v2/config.json")
+	data, dbPath, cfgPath := filepath.Join(root, "var/lib/somnus"), filepath.Join(root, "var/lib/somnus/somnus.db"), filepath.Join(root, "etc/somnus/config.json")
+	onOld := func(what string) {
+		t.Helper()
+		if link, _ := os.Readlink(filepath.Join(root, "opt/monitor-v2/current")); link != "releases/2.0.0-main17" || headerSchema(t, oldDB) != 17 {
+			t.Fatalf("%s: current=%s schema=%d", what, link, headerSchema(t, oldDB))
+		}
+	}
 	listen := freePort(t)
-	must(t, os.MkdirAll(etc, 0o750))
+	must(t, os.MkdirAll(filepath.Dir(oldCfgPath), 0o750))
 	// The Schema 17 program rejects unknown configuration fields: it gets
 	// the configuration it was released with.
-	oldCfg := `{"listen": "` + listen + `", "data_dir": "` + data + `"}` + "\n"
-	must(t, os.WriteFile(cfgPath, []byte(oldCfg), 0o640))
+	oldCfg := `{"listen": "` + listen + `", "data_dir": "` + oldData + `"}` + "\n"
+	must(t, os.WriteFile(oldCfgPath, []byte(oldCfg), 0o640))
 
 	s := stage{t: t, root: root}
 	out := s.ok(oldPkg, "install.sh")
-	if !strings.Contains(out, "readiness NOT VERIFIED") || !strings.Contains(read(t, filepath.Join(data, "deploy.log")), "readiness=not_verified") {
+	// That installer sets up the programs beside it only for a configuration
+	// this one does not read yet.
+	for _, dir := range []string{"snmp", "prometheus"} {
+		must(t, os.MkdirAll(filepath.Join(root, "etc/monitor-v2", dir), 0o750))
+	}
+	must(t, os.WriteFile(filepath.Join(root, "etc/monitor-v2/snmp/auth.yml"), []byte("auths: {}\n"), 0o600))
+	if !strings.Contains(out, "readiness NOT VERIFIED") || !strings.Contains(read(t, filepath.Join(oldData, "deploy.log")), "readiness=not_verified") {
 		t.Fatalf("--no-systemd install must record readiness as not verified:\n%s", out)
 	}
-	if v := strings.TrimSpace(s.monitorOK(t, oldBin, "wal-status")); v == "" {
+	if v := strings.TrimSpace(s.oldOK(t, oldBin, "wal-status")); v == "" {
 		t.Fatal("old program cannot run on its install")
 	}
 
@@ -192,14 +198,14 @@ func TestRealSchema17ProgramUpgradeAndRollback(t *testing.T) {
 	// import (configuration, custom ping, windows) and the demo fixture
 	// (devices, links, history runs).
 	repo := repoRoot(t)
-	s.monitorOK(t, oldBin, "user-create", "-username", "owner")
-	s.monitorOK(t, oldBin, "user-grant", "-username", "owner", "-role", "admin")
-	s.monitorOK(t, oldBin, "workspace-create", "-workspace", "old-ws", "-name", "Old WS")
-	s.monitorOK(t, oldBin, "import-v1", "-workspace", "imported", "-name", "Imported",
+	s.oldOK(t, oldBin, "user-create", "-username", "owner")
+	s.oldOK(t, oldBin, "user-grant", "-username", "owner", "-role", "admin")
+	s.oldOK(t, oldBin, "workspace-create", "-workspace", "old-ws", "-name", "Old WS")
+	s.oldOK(t, oldBin, "import-v1", "-workspace", "imported", "-name", "Imported",
 		"-event-config", filepath.Join(repo, "fixtures/upgrade-schema17/event-config.yml"),
 		"-dns-state", filepath.Join(repo, "fixtures/upgrade-schema17/custom-ping-dns.json"))
-	s.monitorOK(t, oldBin, "load-fixture", "-file", filepath.Join(repo, "fixtures/demo/workspace.json"))
-	before, cols17 := dumpTables(t, dbPath, nil)
+	s.oldOK(t, oldBin, "load-fixture", "-file", filepath.Join(repo, "fixtures/demo/workspace.json"))
+	before, cols17 := dumpTables(t, oldDB, nil)
 	nonEmpty := 0
 	for _, rows := range before {
 		if len(rows) > 0 {
@@ -210,13 +216,13 @@ func TestRealSchema17ProgramUpgradeAndRollback(t *testing.T) {
 	if rowCount(before) < 50 {
 		t.Fatalf("old program wrote too little data to prove anything: %d rows", rowCount(before))
 	}
-	if got := headerSchema(t, dbPath); got != 17 {
+	if got := headerSchema(t, oldDB); got != 17 {
 		t.Fatalf("old install schema %d", got)
 	}
 
 	// 1. A failing migration (a table in the way of 0018) restores the old
 	//    program; the database stays on 17 with every row.
-	blocker, err := sql.Open("sqlite", dbPath)
+	blocker, err := sql.Open("sqlite", oldDB)
 	must(t, err)
 	_, err = blocker.Exec(`CREATE TABLE alert_states (x INTEGER)`)
 	must(t, err)
@@ -225,18 +231,16 @@ func TestRealSchema17ProgramUpgradeAndRollback(t *testing.T) {
 	if err == nil || !strings.Contains(out, "2.0.0-main17 restored") {
 		t.Fatalf("failed migration not recovered: %v\n%s", err, out)
 	}
-	if s.link("current") != "releases/2.0.0-main17" || headerSchema(t, dbPath) != 17 {
-		t.Fatalf("after failed migration: current=%s schema=%d", s.link("current"), headerSchema(t, dbPath))
-	}
-	if _, err := os.Stat(filepath.Join(data, "deploy-state", "inflight")); !os.IsNotExist(err) {
+	onOld("after failed migration")
+	if _, err := os.Stat(filepath.Join(oldData, "deploy-state", "inflight")); !os.IsNotExist(err) {
 		t.Fatal("a completed automatic recovery must clear the journal")
 	}
-	blocker, err = sql.Open("sqlite", dbPath)
+	blocker, err = sql.Open("sqlite", oldDB)
 	must(t, err)
 	_, err = blocker.Exec(`DROP TABLE alert_states`)
 	must(t, err)
 	must(t, blocker.Close())
-	if bad := missingRows(before, mustDump(t, dbPath, cols17)); len(bad) > 0 {
+	if bad := missingRows(before, mustDump(t, oldDB, cols17)); len(bad) > 0 {
 		t.Fatalf("rows lost by the failed migration: %v", bad)
 	}
 
@@ -256,17 +260,15 @@ func TestRealSchema17ProgramUpgradeAndRollback(t *testing.T) {
 		}
 	}
 	out = s.ok(newPkg, "rollback.sh", "--level", "program", "--to", "2.0.0-main17")
-	if s.link("current") != "releases/2.0.0-main17" || headerSchema(t, dbPath) != 17 {
-		t.Fatalf("recovery: current=%s schema=%d\n%s", s.link("current"), headerSchema(t, dbPath), out)
-	}
-	if read(t, cfgPath) != oldCfg {
+	onOld("recovery\n" + out)
+	if read(t, oldCfgPath) != oldCfg {
 		t.Fatal("recovery did not restore the old configuration")
 	}
 
 	// The operator edits the configuration after the install: a rollback must
 	// bring back this version, not the one from install time.
 	oldCfg = strings.Replace(oldCfg, "{", `{"log_level": "debug", `, 1)
-	must(t, os.WriteFile(cfgPath, []byte(oldCfg), 0o640))
+	must(t, os.WriteFile(oldCfgPath, []byte(oldCfg), 0o640))
 
 	// 3. The real upgrade 17 -> 20.
 	out = s.ok(newPkg, "upgrade.sh")
@@ -292,9 +294,9 @@ func TestRealSchema17ProgramUpgradeAndRollback(t *testing.T) {
 	}
 	// The new program runs on the upgraded data and writes an increment; the
 	// operator turns on a 2.0-E setting the Schema 17 program does not know.
-	s.monitor("workspace-create", "-workspace", "post-upgrade", "-name", "Post Upgrade")
-	must(t, os.WriteFile(cfgPath, []byte(strings.Replace(oldCfg, "{", `{"deploy_mode": "standalone", "shadow_mode": false, `, 1)), 0o640))
-	s.monitor("wal-status")
+	s.somnus("workspace-create", "-workspace", "post-upgrade", "-name", "Post Upgrade")
+	must(t, os.WriteFile(cfgPath, []byte(strings.Replace(read(t, cfgPath), "{", `{"deploy_mode": "standalone", "shadow_mode": false, `, 1)), 0o640))
+	s.somnus("wal-status")
 
 	// 4. Program-level rollback is refused before anything stops: the new schema
 	//    cannot be opened by the Schema 17 program.
@@ -313,23 +315,24 @@ func TestRealSchema17ProgramUpgradeAndRollback(t *testing.T) {
 	// 5. Data-level rollback with the old program: pre-upgrade data, old
 	//    program, old configuration; the new-schema database is kept.
 	out = s.ok(newPkg, "rollback.sh", "--level", "data", "--backup", backup, "--with-program", "--to", "2.0.0-main17")
-	if s.link("current") != "releases/2.0.0-main17" || headerSchema(t, dbPath) != 17 || read(t, cfgPath) != oldCfg {
-		t.Fatalf("data rollback: current=%s schema=%d\n%s", s.link("current"), headerSchema(t, dbPath), out)
+	onOld("data rollback\n" + out)
+	if read(t, oldCfgPath) != oldCfg {
+		t.Fatalf("data rollback left the configuration of the new release:\n%s", out)
 	}
-	if bad := missingRows(before, mustDump(t, dbPath, cols17)); len(bad) > 0 {
+	if bad := missingRows(before, mustDump(t, oldDB, cols17)); len(bad) > 0 {
 		t.Fatalf("restored data lacks original rows: %v", bad)
 	}
-	kept, _ := filepath.Glob(filepath.Join(data, "pre-rollback-*", "monitor.db"))
+	kept, _ := filepath.Glob(filepath.Join(oldData, "pre-rollback-*", "somnus.db"))
 	if len(kept) != 1 {
 		t.Fatalf("replaced database not kept: %v", kept)
 	}
-	if headerSchema(t, kept[0]) != latest || !hasWorkspace(t, kept[0], "post-upgrade") || hasWorkspace(t, dbPath, "post-upgrade") {
+	if headerSchema(t, kept[0]) != latest || !hasWorkspace(t, kept[0], "post-upgrade") || hasWorkspace(t, oldDB, "post-upgrade") {
 		t.Fatal("the kept database must hold the increments written after the upgrade, the restored one must not")
 	}
 
 	// The old program actually serves the restored data.
-	serve := exec.Command(filepath.Join(root, "opt/somnus/current/bin/somnus"), "serve", "-config", cfgPath)
-	serve.Env = append(os.Environ(), "MONITOR_DATA_DIR="+data)
+	serve := exec.Command(filepath.Join(root, "opt/monitor-v2/current/bin/monitor"), "serve", "-config", oldCfgPath)
+	serve.Env = append(os.Environ(), "MONITOR_DATA_DIR="+oldData)
 	must(t, serve.Start())
 	defer func() { _ = serve.Process.Kill(); _ = serve.Wait() }()
 	deadline := time.Now().Add(20 * time.Second)
@@ -348,10 +351,10 @@ func TestRealSchema17ProgramUpgradeAndRollback(t *testing.T) {
 	}
 }
 
-func (s stage) monitorOK(t *testing.T, bin string, args ...string) string {
+func (s stage) oldOK(t *testing.T, bin string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command(bin, append([]string{args[0], "-config", filepath.Join(s.root, "etc/somnus/config.json")}, args[1:]...)...)
-	cmd.Env = append(os.Environ(), "MONITOR_DATA_DIR="+filepath.Join(s.root, "var/lib/somnus"), "MONITOR_PASSWORD=correct horse battery staple")
+	cmd := exec.Command(bin, append([]string{args[0], "-config", filepath.Join(s.root, "etc/monitor-v2/config.json")}, args[1:]...)...)
+	cmd.Env = append(os.Environ(), "MONITOR_DATA_DIR="+filepath.Join(s.root, "var/lib/monitor-v2"), "MONITOR_PASSWORD=correct horse battery staple")
 	cmd.Stdin = strings.NewReader("correct horse battery staple\ncorrect horse battery staple\n")
 	out, err := cmd.CombinedOutput()
 	if err != nil {

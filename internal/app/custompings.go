@@ -36,7 +36,7 @@ func hostNameservers() []netip.AddrPort {
 // A domain name is resolved as the host resolves it unless the
 // configuration names its own resolvers.
 func (a *App) withCustomPings(c ping.Config) ping.Config {
-	if a.Config.MonitorCustomTargetDir != "" {
+	if a.Config.PingCustomTargetDir != "" {
 		c.Custom.Enabled, c.Custom.Publish = true, true
 	}
 	if c.Custom.Enabled && len(c.Custom.Nameservers) == 0 {

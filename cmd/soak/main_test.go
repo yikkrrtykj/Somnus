@@ -226,7 +226,7 @@ func TestEndToEndSoakRuns(t *testing.T) {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("sqlite", filepath.Join(dataDir, "monitor.db"))
+	db, err := sql.Open("sqlite", filepath.Join(dataDir, "somnus.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,10 +250,10 @@ func TestEndToEndSoakRuns(t *testing.T) {
 			w.WriteHeader(200)
 			_, _ = w.Write([]byte(`{"ready":true}`))
 		case "/api/auth/login":
-			http.SetCookie(w, &http.Cookie{Name: "monitor_session", Value: "tok-1", Path: "/"})
+			http.SetCookie(w, &http.Cookie{Name: "somnus_session", Value: "tok-1", Path: "/"})
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"csrf_token": "c1"}})
 		case "/api/workspaces/demo/live":
-			c, err := r.Cookie("monitor_session")
+			c, err := r.Cookie("somnus_session")
 			if err != nil || c.Value != "tok-1" {
 				http.Error(w, "unauth", 401)
 				return
@@ -408,8 +408,8 @@ func TestEndToEndSoakRuns(t *testing.T) {
 
 }
 
-// A PID that is not the monitor executable is refused before sampling.
-func TestPIDMustBeMonitor(t *testing.T) {
+// A PID that is not the somnus executable is refused before sampling.
+func TestPIDMustBeSomnus(t *testing.T) {
 	err := run([]string{"-mode", "standalone", "-url", "http://127.0.0.1:1", "-pid", fmt.Sprint(os.Getpid()),
 		"-duration", "60ms", "-interval", "50ms", "-out", filepath.Join(t.TempDir(), "o")}, &strings.Builder{})
 	if err == nil || !strings.Contains(err.Error(), "not somnus") {

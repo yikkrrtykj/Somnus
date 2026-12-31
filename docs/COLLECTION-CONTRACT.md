@@ -175,7 +175,7 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 - 网关 ICMP：
   - 可达性由最新一次抓取决定。抓取失败为 `scrape_failed`；抓取成功但无 probe 为 `probe_missing_at_scrape`；最新 probe 为 0 为 down。
   - 质量：覆盖率 ≥0.8 才给丢包率，≥30 个 RTT 才给均值 / STDDEV（否则 N/A）。最新 RTT 必须有效。达到阈值即为 degraded。
-  - 密集 Ping（仅 Standalone）：`internal/fastping` 每秒把地址列表交给 somnus-probe，由它向每个答过 Ping 的目标发 ICMP，选手、防火墙每秒 5 个，外网、交换机、AP、服务器、自定义每秒 2 个；连续 10 个不通后降为每秒 1 个，答了立即恢复。页面上的丢包是最近 10 秒的比例，丢包历史来自计数器 `monitor_ping_seconds_total` / `monitor_ping_lost_seconds_total`（Prometheus 每 2 秒读一次）。
+  - 密集 Ping（仅 Standalone）：`internal/fastping` 每秒把地址列表交给 somnus-probe，由它向每个答过 Ping 的目标发 ICMP，选手、防火墙每秒 5 个，外网、交换机、AP、服务器、自定义每秒 2 个；连续 10 个不通后降为每秒 1 个，答了立即恢复。页面上的丢包是最近 10 秒的比例，丢包历史来自计数器 `somnus_ping_seconds_total` / `somnus_ping_lost_seconds_total`（Prometheus 每 2 秒读一次）。
   - 每个地址只有一批 Ping：Prometheus 每次探测都现发一个包，顶替密集 Ping 的下一个，两边都计入。计数器标签 `probes="in"` 表示已含探测，读历史时不再另加；2.2.8 及以前没有这个标签的计数器不含探测，仍按旧算法加上，升级前后的丢包历史可以连着看。
   - 状态与告警只看 Prometheus 按 job 间隔发起的探测，不因包多变敏感。页面上丢包和断线分开：偶尔没有应答算丢包，密集 Ping 连续 6 个没有应答（约 1.2 到 3 秒）才算断线，告警时间不变；密集 Ping 最近 10 秒没有丢包时，丢包状态提前结束。somnus-probe 超过 3 秒没有应答时，密集 Ping 没有数据；探测同时抓取失败，状态为未知，不算掉线。
   - 连续失败计数遇到空洞（或间隔超过 1.5 倍）即停止，不跨空洞累计。
@@ -223,15 +223,15 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 
 ## B3 监控运行时
 
-**开启与配置**：默认关闭（`monitor_enabled=false`）。开启时必须给出绝对路径的 `monitor_file` 与 `prometheus_url`。
+**开启与配置**：默认关闭（`ping_enabled=false`）。开启时必须给出绝对路径的 `ping_file` 与 `prometheus_url`。
 
 | 键 | 默认 | 范围 | 说明 |
 | --- | --- | --- | --- |
-| `monitor_enabled` | false | — | B3 运行时总开关；生产保持关闭或受既有显式门禁控制 |
-| `monitor_file` | — | 绝对路径 | 每个 Workspace 的 Ping / 选手 / 拓扑配置 |
-| `monitor_refresh_interval` | 1 s | 1–30 s | Ping 与 Players 计算节拍（2.0-D F02；2.0-C 及以前为 2 s） |
-| `monitor_custom_target_dir` | 空（从不写） | 绝对路径；不得与保留目录重叠 | 自定义 Ping file_sd 目录。设了就打开 Ping 页的添加，不用再在配置里打开；没设时按该 Workspace 的 `custom.enabled` / `custom.publish`。域名没有配 `custom.nameservers` 时用本机 `/etc/resolv.conf` 的 DNS |
-| `monitor_player_target_dir` | 空（从不写） | 绝对路径；不得与自定义 Ping、`infra_ap_target_dir` 或保留目录重叠 | 选手 Ping file_sd 目录（B3-R04）；只写 `player-ping` 目标（静态、有线 ARP+FDB、无线 ARP），从不写 AP 目标；无线选手不做 AP 定位，B2 无线 / AP 目标发布门禁不变 |
+| `ping_enabled` | false | — | B3 运行时总开关；生产保持关闭或受既有显式门禁控制 |
+| `ping_file` | — | 绝对路径 | 每个 Workspace 的 Ping / 选手 / 拓扑配置 |
+| `ping_refresh_interval` | 1 s | 1–30 s | Ping 与 Players 计算节拍（2.0-D F02；2.0-C 及以前为 2 s） |
+| `ping_custom_target_dir` | 空（从不写） | 绝对路径；不得与保留目录重叠 | 自定义 Ping file_sd 目录。设了就打开 Ping 页的添加，不用再在配置里打开；没设时按该 Workspace 的 `custom.enabled` / `custom.publish`。域名没有配 `custom.nameservers` 时用本机 `/etc/resolv.conf` 的 DNS |
+| `ping_player_target_dir` | 空（从不写） | 绝对路径；不得与自定义 Ping、`infra_ap_target_dir` 或保留目录重叠 | 选手 Ping file_sd 目录（B3-R04）；只写 `player-ping` 目标（静态、有线 ARP+FDB、无线 ARP），从不写 AP 目标；无线选手不做 AP 定位，B2 无线 / AP 目标发布门禁不变 |
 | `sse_max_connections` | 512 | 1–10000 | 进程级 SSE 连接上限（超出 429） |
 | `sse_max_per_principal` | 128 | 1–max | 每主体 SSE 连接上限；一个大屏链接算一个主体，发给多少人都共用这个数，满了只影响后来的人（页面改为每 10 秒读一次），给其他账号和其他链接留着位置 |
 | `sse_max_per_workspace` | 320 | 1–4096 | 每 Workspace SSE 连接上限（超出 429，B3-R05） |
@@ -248,7 +248,7 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 | Ping 页添加的 TCP、HTTP 检测 | 2 s | `custom-check` job，序列与 `custom-ping` 同名同标签，按 `custom_id` 区分；延迟是整次检测用时。约 1.3 s 内没有应答算失败；HTTP 不跟跳转，2xx、3xx、401、403 算正常，不校验证书；域名由 Somnus 解析，走同一套地址限制 |
 | Player Ping 探测 | 2 s | `player-ping` job；5 s 的旧采样继续兼容 |
 | AP Ping 探测 | 2 s | `infra-ap-ping` job（目标来自 UniFi 控制器） |
-| Ping 计算 / Players 计算 | 1 s | `monitor_refresh_interval` |
+| Ping 计算 / Players 计算 | 1 s | `ping_refresh_interval` |
 | 统一快照合成 | 500 ms | 只比较已发布版本 |
 | 拓扑结构 | 15 s | Workspace `topology.refresh_seconds` |
 | 拓扑节点健康 | 跟随每个 Ping 版本 | 仅叠加：结构、`seq`、`computed_at` 与变更日志不变，`version` 与 `ping_version` 递增；期间若结构已刷新或配置变化，基于旧结构的叠加被丢弃 |
@@ -256,7 +256,7 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 - 覆盖率按有效探测实际覆盖的时间计算：`MaxProbeGap` 为当前配置或默认节拍的 `1.5x`（默认 `player-ping` 2 s 与 `Infra 2 s` 均为 3 s，`AP 2 s` 同为 3 s，`ISP 1 s` 为 1.5 s，显式配置 `5 s` 为 7.5 s）。5 s 与 2 s 混合窗口仅当相邻连续多条（≥ 3 个间隔）稳定落在 5 s 节拍区间内时按 5 s 计算该局域段；稳定 2 s 下出现单个 4 s/6 s 或更长缺样时仅按 2 s 计数，剩余空洞、失败抓取（`up != 1`）及超过 `MaxProbeGap` 的间距均不得计入有效覆盖，也不跨空洞累计 `ConsecutiveFailures`。
 - 加速不延长任何有效期：Ping 结果有效期仍为 `max(10 s, 3 x 间隔)`，过期即 stale / expired，不靠更长的 TTL 掩盖。
 
-`monitor_file` 每个 Workspace 的段：
+`ping_file` 每个 Workspace 的段：
 - `targets`：最多 1000 个（job、地址、名称）；`stage_terms`（≤ 16）；`loss_pct` / `rtt_ms` 阈值（未配置为 Unknown）与 `intervals` 同 B2；`ping_per_second` 按类别调密集 Ping 的频率（`player`、`firewall`、`isp`、`switch`、`ap`、`server`、`custom`；0.1 到 5，0 为不发）。
 - `custom`：`enabled`、`publish`（默认 false）、`allowed_cidrs` / `reserved_cidrs`（各 ≤ 64）、`nameservers`（≤ 4）。
 - `players`：`enabled`、`layout`（默认 `tournament-64-2layer`）、`team_order`、`static`、`static_network`、`wired_cidrs` / `wireless_cidrs`、`macs`（IP→MAC）、`seat_ports`、`fdb_ids`、`fdb_max_age_seconds`（30–3600，默认 300）、`arp_max_age_seconds`（30–3600，默认 300）；静态条目最多 1024。

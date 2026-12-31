@@ -38,7 +38,7 @@ The installer:
 2. Acquires an exclusive `flock` on `/var/lib/somnus/.deploy.lock` to serialize lifecycle operations.
 3. Checks that `prometheus`, `somnus-probe`, `somnus-snmp`, and `snmp_exporter` binaries are present in the package.
 4. Creates user `_somnus` and directories `/opt/somnus/releases/<version>`, `/etc/somnus` (0750), and `/var/lib/somnus` (0700).
-5. Writes initial configuration files only when missing: `/etc/somnus/config.json` (loopback `prometheus_url: "http://127.0.0.1:19090"`, isolated target dirs under `/var/lib/somnus/targets/{custom,players,infra,snmp,ap}`); installs `monitor.json`, `infra.json`, `prometheus/prometheus.yml`, `prometheus/somnus.rules.yml`, and `snmp/{upstream.yml,modules.yml,auth.yml}` (`0600` on `auth.yml`); validates config statically with `promtool check rules/config` and `snmp_exporter --dry-run`.
+5. Writes initial configuration files only when missing: `/etc/somnus/config.json` (loopback `prometheus_url: "http://127.0.0.1:19090"`, isolated target dirs under `/var/lib/somnus/targets/{custom,players,infra,snmp,ap}`); installs `ping.json`, `infra.json`, `prometheus/prometheus.yml`, `prometheus/somnus.rules.yml`, and `snmp/{upstream.yml,modules.yml,auth.yml}` (`0600` on `auth.yml`); validates config statically with `promtool check rules/config` and `snmp_exporter --dry-run`.
 6. Migrates SQLite offline, runs read-only `somnus schema-check`, installs the 5 systemd units, waits for HTTP readiness, and logs to `/var/lib/somnus/deploy.log`.
 7. While no administrator exists, asks on the terminal for the password of `admin` (12+ characters), or generates one on Enter and shows it once; it is written to no file or log. There is no default password.
 8. Prints the address to open.
@@ -88,9 +88,9 @@ sudo /opt/somnus/current/deploy/install.sh --listen 0.0.0.0:8088
 | `notifications_enabled` | Leave it out: each Workspace's Feishu page decides, off by default. `false` is the server's stop switch: nothing is sent whatever the page says (recorded as `suppressed_disabled`), and the Feishu page says so. |
 | `internet_probe_targets` | Public `IP:port` list that tells whether the Internet is reachable, default `["223.5.5.5:53", "119.29.29.29:53"]`; Feishu and Lark themselves are always checked too. Only used when notifications are really sent. When none answers for about 15 s the site counts as offline: no cards are sent, and once the line has been stable for 20 s each Workspace gets one card (lost, back, duration, what is still down). Off when Feishu is reached through a proxy; set `[]` to disable. |
 | `prometheus_url` | Loopback Prometheus base URL. |
-| `monitor_infra_target_dir` / `infra_snmp_target_dir` | `file_sd` output directories for infrastructure ICMP and SNMP jobs; they must be disjoint. |
+| `ping_infra_target_dir` / `infra_snmp_target_dir` | `file_sd` output directories for infrastructure ICMP and SNMP jobs; they must be disjoint. |
 | `infra_ap_target_dir` | Directory of the AP Ping targets, `/var/lib/somnus/targets/ap` by default. The APs are written here once UniFi is filled in on the Wireless page. |
-| `monitor_enabled` / `infra_enabled` / `collection_enabled` | Collector and evaluator switches, all on after an install. |
+| `ping_enabled` / `infra_enabled` / `collection_enabled` | Collector and evaluator switches, all on after an install. |
 
 ### 4.1 Event Display Settings and Fast Apply
 
@@ -182,11 +182,12 @@ sudo ./deploy/upgrade.sh
    - After a rollback and a second upgrade the blocks of both are used; what the new version had not yet written to a block (the last 3 hours or so) is not.
    - The next successful upgrade removes the old folder with the old version. To free it earlier, once no rollback is wanted: `sudo find /var/lib/somnus/prometheus -mindepth 1 -delete` (empty it, keep the folder itself).
 7. From 2.3.1 or earlier, everything is renamed to `somnus`, with nothing to move by hand:
-   - After the services have stopped, these are renamed, not copied: the folders in `/opt`, `/etc` and `/var/lib`, the 5 services (start at boot and your own settings in `.service.d` go along), the account and its group (now `_somnus`; the number and so the ownership of files stay), the program `bin/somnus`, the rule file and the target files. The old services are disabled and removed; the two never run together.
+   - After the services have stopped, these are renamed, not copied: the folders in `/opt`, `/etc` and `/var/lib`, the 5 services (start at boot and your own settings in `.service.d` go along), the account and its group (now `_somnus`; the number and so the ownership of files stay), the program `bin/somnus`, the database `somnus.db` (was `monitor.db`), the rule file and the target files. The old services are disabled and removed; the two never run together.
+   - The settings follow: `ping.json` (was `monitor.json`), the `ping_*` fields of `config.json` (were `monitor_*`) and the environment variables `SOMNUS_*` (were `MONITOR_*`). An old variable set somewhere else is still read.
    - Where the folder in `/var/lib` is a disk of its own, the disk stays mounted where it is and the new name points to it; `/etc/fstab` needs no change.
    - A failure before the new version starts renames everything back by itself. After a power cut, run `rollback.sh` of the new package as the message says; it also undoes a rename that got half way.
    - At the end the upgrade prints the new names, and the files in `/etc` that still say the old one (cron, sudo, logrotate, firewall rules): change those by hand, and your own commands and scripts too.
-   - Pages and big screens open during the upgrade go on asking the old address, and the new version answers it; they need no reload.
+   - Pages and big screens open during the upgrade go on asking the old address, and the new version answers it; they need no reload. Sign-ins do not go along: the administrator signs in once more.
    - Folders chosen with `--prefix`, `--etc` or `--data` keep their names; go on giving the options.
 8. Once the new version works, old files go: `/opt/somnus/releases` keeps the running and the previous version, the backups made by upgrades keep the last 3, and old packages in `/opt/somnus-packages` are removed. Backups made by hand and anything else stay. To go back further, download that version again.
 
@@ -198,7 +199,7 @@ sudo /opt/somnus/current/deploy/rollback.sh --level data --backup <backup dir> -
 ```
 
 - `--level program` runs read-only `schema-check` with the target binary **before stopping services** and refuses if active schema exceeds target binary support.
-- `--level data` verifies the backup, stages an isolated restore in a sibling temp directory outside `DATA_DIR` on the same filesystem, and runs read-only `schema-check` on the staged copy **before stopping services**. After stopping, it preserves existing `monitor.db*` files inside `/var/lib/somnus/pre-rollback-<timestamp>/` (never deleting them) before promoting the restored DB.
+- `--level data` verifies the backup, stages an isolated restore in a sibling temp directory outside `DATA_DIR` on the same filesystem, and runs read-only `schema-check` on the staged copy **before stopping services**. After stopping, it preserves existing `somnus.db*` files inside `/var/lib/somnus/pre-rollback-<timestamp>/` (never deleting them) before promoting the restored DB.
 - From 2.3.2 back to 2.3.1 or earlier: the database has changed, so only `--level data --with-program` works. Services, folders and the account get their old names back by themselves. Configuration changed and alerts and logs recorded after the upgrade are not in the restored database (they stay in `pre-rollback-<timestamp>/`), and the curves of that time are not shown. Open pages and big screens reload by themselves.
 - Data restored from a backup sends nothing to Feishu at first: it may carry a ticked switch. It sends again after "Start sending" on the Feishu page, also over restarts.
 
@@ -223,7 +224,7 @@ sudo /opt/somnus/current/deploy/uninstall.sh --purge-data --backup <external ver
 `somnus-soak` is **fail-closed**: missing required evidence, missing auth/Prom credentials for live modes, sampling gaps, DB read errors, or unexpected process restarts yield `incomplete_evidence` or failure with a non-zero exit status.
 
 ```bash
-MONITOR_SOAK_PASS='...' /opt/somnus/current/bin/somnus-soak \
+SOMNUS_SOAK_PASS='...' /opt/somnus/current/bin/somnus-soak \
   -mode standalone \
   -url http://127.0.0.1:8088 \
   -prom-url http://127.0.0.1:19090 \
@@ -231,7 +232,7 @@ MONITOR_SOAK_PASS='...' /opt/somnus/current/bin/somnus-soak \
   -data-dir /var/lib/somnus \
   -workspace <WorkspaceID> \
   -username admin \
-  -password-env MONITOR_SOAK_PASS \
+  -password-env SOMNUS_SOAK_PASS \
   -pid "$(systemctl show -p MainPID --value somnus)" \
   -duration 72h \
   -out <new output dir>

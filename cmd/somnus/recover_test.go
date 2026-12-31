@@ -59,7 +59,7 @@ func (c *cli) backup() string {
 	return res.Path
 }
 
-func (c *cli) db() string { return filepath.Join(c.data, "monitor.db") }
+func (c *cli) db() string { return filepath.Join(c.data, "somnus.db") }
 
 // records returns the finished records (each operation also has a
 // started record) after verifying the chain.

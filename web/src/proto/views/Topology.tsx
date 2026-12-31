@@ -300,7 +300,7 @@ function NodeInspector({ ws, id, portId, unit }: { ws?: string; id: string; port
   );
 }
 
-const WIDTH_KEY = "monitor.inspector.portwidth";
+const WIDTH_KEY = "somnus.inspector.portwidth";
 const MAX_WIDTH = 1100;
 
 function readWidth(): number {

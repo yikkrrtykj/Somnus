@@ -92,7 +92,7 @@ test("Apply retries reuse the request key; the operation is restored by id after
 test("Workspace switch cancels the old scope; the stored Workspace survives a slow preference load; a new user starts clean", async ({ browser }) => {
   const { ctx, page } = await fresh(browser);
   await signIn(page, "admin");
-  const csrf = await page.evaluate(() => sessionStorage.getItem("monitor.csrf"));
+  const csrf = await page.evaluate(() => sessionStorage.getItem("somnus.csrf"));
   const created = await page.request.post("/api/workspaces", { data: { id: "e2e-b", name: "E2E B" }, headers: { "X-CSRF-Token": csrf ?? "" } });
   expect([201, 409]).toContain(created.status());
   await page.reload();

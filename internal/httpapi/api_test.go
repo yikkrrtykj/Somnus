@@ -45,7 +45,7 @@ type spec struct {
 }
 
 type operation struct {
-	Action    string                     `json:"x-monitor-action"`
+	Action    string                     `json:"x-somnus-action"`
 	Security  []map[string][]string      `json:"security"`
 	Responses map[string]json.RawMessage `json:"responses"`
 }

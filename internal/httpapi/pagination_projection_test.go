@@ -206,9 +206,9 @@ func TestHostAllowlistAndSnapshotNotReady(t *testing.T) {
 	viewer.do("GET", "/api/workspaces/demo/projections/bigscreen", nil, 200)
 
 	srv := httptest.NewServer(httpapi.New(httpapi.Deps{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		AllowedHosts: []string{"monitor.local"}}).Handler())
+		AllowedHosts: []string{"somnus.local"}}).Handler())
 	defer srv.Close()
-	for host, want := range map[string]int{"monitor.local": 200, "MONITOR.local:8080": 200, "attacker.example": 400, "127.0.0.1": 400} {
+	for host, want := range map[string]int{"somnus.local": 200, "SOMNUS.local:8080": 200, "attacker.example": 400, "127.0.0.1": 400} {
 		req, _ := http.NewRequest("GET", srv.URL+"/healthz", nil)
 		req.Host = host
 		resp, err := srv.Client().Do(req)
@@ -226,7 +226,7 @@ func TestHostAllowlistAndSnapshotNotReady(t *testing.T) {
 	open := httptest.NewServer(httpapi.New(httpapi.Deps{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}).Handler())
 	defer open.Close()
 	for host, want := range map[string]int{"127.0.0.1:8080": 200, "[::1]:8080": 200, "localhost": 200, "LocalHost:8080": 200,
-		"192.0.2.7": 200, "attacker.example": 400, "localhost.attacker.example": 400, "monitor.local": 400} {
+		"192.0.2.7": 200, "attacker.example": 400, "localhost.attacker.example": 400, "somnus.local": 400} {
 		req, _ := http.NewRequest("GET", open.URL+"/healthz", nil)
 		req.Host = host
 		resp, err := open.Client().Do(req)

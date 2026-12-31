@@ -242,10 +242,10 @@ func parse(r io.Reader) ([]figures, error) {
 
 // The totals Prometheus keeps, so the charts have the loss of any time.
 const (
-	MetricSeconds     = "monitor_ping_seconds_total"
-	MetricLostSeconds = "monitor_ping_lost_seconds_total"
+	MetricSeconds     = "somnus_ping_seconds_total"
+	MetricLostSeconds = "somnus_ping_lost_seconds_total"
 	// JobName of the scrape.
-	JobName = "monitor-ping"
+	JobName = "somnus-ping"
 	// LabelProbes is on totals that hold the pings of the probes as well.
 	// Before 2.2.9 those were sent beside the dense ones and not in them.
 	LabelProbes = "probes"

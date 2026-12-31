@@ -246,7 +246,7 @@ func BenchmarkCommit(b *testing.B) {
 }
 
 func TestIsolatedFilesystemFull(t *testing.T) {
-	mount := os.Getenv("MONITOR_PHASE0_ENOSPC_DIR")
+	mount := os.Getenv("SOMNUS_PHASE0_ENOSPC_DIR")
 	if mount == "" {
 		t.Skip("isolated size-limited filesystem not provided")
 	}

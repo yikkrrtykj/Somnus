@@ -638,7 +638,7 @@ func TestBackupRestoreAsPrimary(t *testing.T) {
 			t.Fatalf("business value readable in backup file %s", e.Name())
 		}
 	}
-	target := filepath.Join(dir, "restore", "monitor.db")
+	target := filepath.Join(dir, "restore", "somnus.db")
 	if _, err := RestoreIsolated(context.Background(), backupDir, target, keys, 0, "", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -685,9 +685,12 @@ func TestRestoreReadsBackupsWithTheOldNames(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(backupDBName, old.Bytes())
-	m.Format = legacy.BackupFormat
-	if m.DBSHA256, m.DBBytes, err = fileSHA256(filepath.Join(backupDir, backupDBName)); err != nil {
+	if err := os.Remove(filepath.Join(backupDir, backupDBName)); err != nil {
+		t.Fatal(err)
+	}
+	write(legacy.BackupDatabase, old.Bytes())
+	m.Format, m.DBFile = legacy.BackupFormat, legacy.BackupDatabase
+	if m.DBSHA256, m.DBBytes, err = fileSHA256(filepath.Join(backupDir, legacy.BackupDatabase)); err != nil {
 		t.Fatal(err)
 	}
 	raw, keyID, mac, err := signManifest(&m, keys)
@@ -696,8 +699,8 @@ func TestRestoreReadsBackupsWithTheOldNames(t *testing.T) {
 	}
 	write(backupManifestName, raw)
 	write(backupMACName, []byte(keyID+" "+mac+"\n"))
-	write(backupSumsName, []byte(m.DBSHA256+"  "+backupDBName+"\n"))
-	target := filepath.Join(dir, "restore", "monitor.db")
+	write(backupSumsName, []byte(m.DBSHA256+"  "+legacy.BackupDatabase+"\n"))
+	target := filepath.Join(dir, "restore", "somnus.db")
 	if _, err := RestoreIsolated(context.Background(), backupDir, target, keys, 0, "", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -712,7 +715,7 @@ func TestRestoreRejectsTamperingAndUntrustedKeys(t *testing.T) {
 	copyBackup := func(name string) string {
 		out := filepath.Join(dir, name)
 		os.Mkdir(out, 0o700)
-		for _, f := range []string{"monitor.db.enc", "manifest.json", "manifest.hmac", "SHA256SUMS"} {
+		for _, f := range []string{"somnus.db.enc", "manifest.json", "manifest.hmac", "SHA256SUMS"} {
 			raw, err := os.ReadFile(filepath.Join(backupDir, f))
 			if err != nil {
 				t.Fatal(err)
@@ -731,7 +734,7 @@ func TestRestoreRejectsTamperingAndUntrustedKeys(t *testing.T) {
 	}
 	// Database bytes changed: hash mismatch.
 	corrupt := copyBackup("corrupt")
-	dbPath := filepath.Join(corrupt, "monitor.db.enc")
+	dbPath := filepath.Join(corrupt, "somnus.db.enc")
 	data, _ := os.ReadFile(dbPath)
 	data[len(data)-10] ^= 0xff
 	os.WriteFile(dbPath, data, 0o600)
@@ -1003,10 +1006,10 @@ func TestBackupWritesNoPlaintextAndSurvivesConcurrentWrites(t *testing.T) {
 			t.Fatalf("%s has mode %v", e.Name(), info.Mode().Perm())
 		}
 	}
-	if strings.Join(names, ",") != "SHA256SUMS,manifest.hmac,manifest.json,monitor.db.enc" {
+	if strings.Join(names, ",") != "SHA256SUMS,manifest.hmac,manifest.json,somnus.db.enc" {
 		t.Fatalf("unexpected backup files: %v", names)
 	}
-	target := filepath.Join(dir, "restored", "monitor.db")
+	target := filepath.Join(dir, "restored", "somnus.db")
 	if _, err := RestoreIsolated(context.Background(), backupDir, target, keys, 0, "", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -1160,7 +1163,7 @@ func TestRestoreAndCleanupRefuseUnsafePaths(t *testing.T) {
 	s, keys, backupDir := backedUp(t, dir, func(s *Store) { seedBusiness(t, s) })
 	victim := filepath.Join(dir, "victim")
 	os.WriteFile(victim, []byte("keep"), 0o600)
-	target := filepath.Join(dir, "restore", "monitor.db")
+	target := filepath.Join(dir, "restore", "somnus.db")
 	os.MkdirAll(filepath.Dir(target), 0o700)
 	// A planted symlink at the target is refused; a planted link at the old
 	// fixed temporary name is irrelevant (temporary names are random and
@@ -1192,7 +1195,7 @@ func TestRestoreAndCleanupRefuseUnsafePaths(t *testing.T) {
 	os.MkdirAll(legacy, 0o700)
 	os.WriteFile(filepath.Join(legacy, ".plain.db"), []byte("SQLite format 3\x00"), 0o644)
 	os.WriteFile(filepath.Join(legacy, ".verify-1.db"), []byte("SQLite format 3\x00"), 0o600)
-	os.WriteFile(filepath.Join(legacy, "monitor.db.enc"), []byte("partial"), 0o600)
+	os.WriteFile(filepath.Join(legacy, "somnus.db.enc"), []byte("partial"), 0o600)
 	removed, err := CleanupIncompleteBackups(context.Background(), filepath.Join(dir, "backups"))
 	if err != nil {
 		t.Fatal(err)

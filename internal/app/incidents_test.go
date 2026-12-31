@@ -275,7 +275,7 @@ type lossOf struct {
 }
 
 func (r lossOf) QueryRange(ctx context.Context, q string, start, end time.Time, step time.Duration) ([]prom.RawSeries, error) {
-	if !strings.Contains(q, "monitor_ping_lost_seconds_total") {
+	if !strings.Contains(q, "somnus_ping_lost_seconds_total") {
 		return r.record.QueryRange(ctx, q, start, end, step)
 	}
 	var out []prom.RawSeries
@@ -358,8 +358,8 @@ func TestSeatsOfADayThatIsOver(t *testing.T) {
 // has two series, and one loss.
 func TestLossByMinuteIsOneSeriesToASeat(t *testing.T) {
 	q := lossByMinute([]string{`10\.0\.0\.1`, `10\.0\.0\.2`})
-	for _, m := range []string{"monitor_ping_lost_seconds_total", "monitor_ping_seconds_total"} {
-		if !strings.Contains(q, `sum by (target_ip) (increase(`+m+`{job="monitor-ping",target_ip=~"10\\.0\\.0\\.1|10\\.0\\.0\\.2"}[1m]))`) {
+	for _, m := range []string{"somnus_ping_lost_seconds_total", "somnus_ping_seconds_total"} {
+		if !strings.Contains(q, `sum by (target_ip) (increase({__name__=~"`+m+`|monitor`+strings.TrimPrefix(m, "somnus")+`",job=~"somnus-ping|monitor-ping",target_ip=~"10\\.0\\.0\\.1|10\\.0\\.0\\.2"}[1m]))`) {
 			t.Errorf("%s", q)
 		}
 	}

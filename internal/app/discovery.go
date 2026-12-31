@@ -66,7 +66,7 @@ func (a *App) applyPlans(ctx context.Context) {
 		a.applyInfraFile(ctx)
 	}
 	if a.Ping != nil {
-		a.applyMonitorFile(ctx)
+		a.applyPingFile(ctx)
 	}
 }
 

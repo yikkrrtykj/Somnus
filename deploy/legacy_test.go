@@ -3,6 +3,7 @@ package deploy
 import (
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,16 +15,13 @@ import (
 // release231 is the published 2.3.1, the last release with the old names.
 const release231 = "d89df7f1cf9a53ce42ad290b261247fb0da74d0c"
 
-// oldRelease makes a package with the scripts, templates and names of 2.3.1.
-// Its program is that of now (from, for a database both open) or, with from
-// empty, the real one.
-func oldRelease(t *testing.T, version, from string) string {
+// oldRelease makes a package with the scripts, templates and names of 2.3.1,
+// and its program, or another one.
+func oldRelease(t *testing.T, version, program string) string {
 	t.Helper()
-	src, program := oldSource(t, release231), ""
-	if from == "" {
+	src := oldSource(t, release231)
+	if program == "" {
 		program = buildOld(t, src, version)
-	} else {
-		program = filepath.Join(from, "bin/somnus")
 	}
 	pkg := filepath.Join(t.TempDir(), "somnus-"+version)
 	copyDir(t, filepath.Join(src, "deploy/v2"), filepath.Join(pkg, "deploy"))
@@ -42,7 +40,7 @@ func oldRelease(t *testing.T, version, from string) string {
 // changes by itself.
 func tree(t *testing.T, root string) map[string]string {
 	t.Helper()
-	changes := regexp.MustCompile(`/(releases|backups|keys|pre-rollback-[^/]*|deploy-state|prometheus-v3|recovery)(/|$)|/(deploy\.log|\.deploy\.lock|monitor\.db.*|\.owner.*|previous)$`)
+	changes := regexp.MustCompile(`/(releases|backups|keys|pre-rollback-[^/]*|deploy-state|prometheus-v3|recovery)(/|$)|/(deploy\.log|\.deploy\.lock|(monitor|somnus)\.db.*|\.owner.*|previous)$`)
 	out := map[string]string{}
 	must(t, filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -91,7 +89,7 @@ const operatorSettings = `# monitor-v2 stays in a remark
 [Unit]
 After=monitor-v2-prometheus.service
 [Service]
-Environment=MONITOR_V1_SNMP_COMMUNITY=word
+Environment=MONITOR_V1_SNMP_COMMUNITY=word MONITOR_LISTEN=127.0.0.1:9
 ExecStart=
 ExecStart=/opt/monitor-v2/current/bin/monitor serve -config /etc/monitor-v2/config.json
 BindReadOnlyPaths=/etc/monitor-v2/extra:/opt/monitor-v2-notes
@@ -169,7 +167,7 @@ func TestTheNamesOf231AreRenamedAndBack(t *testing.T) {
 	key := info("var/lib/monitor-v2/keys")
 
 	out := s.ok(now, "upgrade.sh")
-	s.absent("opt/monitor-v2", "etc/monitor-v2", "var/lib/monitor-v2", "etc/systemd/system/monitor-v2*", "etc/somnus/prometheus/monitor-v2*", "var/lib/somnus/targets/*/v2-*")
+	s.absent("opt/monitor-v2", "etc/monitor-v2", "var/lib/monitor-v2", "etc/systemd/system/monitor-v2*", "etc/somnus/prometheus/monitor-v2*", "var/lib/somnus/targets/*/v2-*", "var/lib/somnus/monitor.db*", "etc/somnus/monitor.json")
 	if s.link("current") != "releases/2.9.2" || s.link("previous") != "releases/2.3.1" {
 		t.Errorf("links %s, %s", s.link("current"), s.link("previous"))
 	}
@@ -180,12 +178,12 @@ func TestTheNamesOf231AreRenamedAndBack(t *testing.T) {
 		t.Errorf("target list %q", got)
 	}
 	for _, name := range []string{"config.json", "collection.json", "prometheus/prometheus.yml"} {
-		if text := read(t, filepath.Join(s.root, "etc/somnus", name)); strings.Contains(text, "monitor-v2") || !strings.Contains(text, s.root) {
+		if text := read(t, filepath.Join(s.root, "etc/somnus", name)); strings.Contains(text, "monitor") || !strings.Contains(text, s.root) {
 			t.Errorf("%s:\n%s", name, text)
 		}
 	}
 	settings := read(t, filepath.Join(s.root, "etc/systemd/system/somnus.service.d/local.conf"))
-	if want := strings.NewReplacer("After=monitor-v2", "After=somnus", "MONITOR_V1_SNMP", "SOMNUS_SNMP", "/etc/monitor-v2/", "/etc/somnus/",
+	if want := strings.NewReplacer("After=monitor-v2", "After=somnus", "MONITOR_V1_SNMP", "SOMNUS_SNMP", "MONITOR_LISTEN", "SOMNUS_LISTEN", "/etc/monitor-v2/", "/etc/somnus/",
 		"/opt/monitor-v2/current/bin/monitor", "/opt/somnus/current/bin/somnus").Replace(operatorSettings); settings != want {
 		t.Errorf("settings of the operator:\n%s", settings)
 	}
@@ -199,8 +197,8 @@ func TestTheNamesOf231AreRenamedAndBack(t *testing.T) {
 	if backup == nil || !strings.HasPrefix(backup[1], s.root+"/var/lib/somnus/backups/") {
 		t.Fatalf("deploy.log:\n%s", log)
 	}
-	s.monitor("backup-verify", "-dir", backup[1])
-	s.monitor("workspace-create", "-workspace", "after", "-name", "After")
+	s.somnus("backup-verify", "-dir", backup[1])
+	s.somnus("workspace-create", "-workspace", "after", "-name", "After")
 
 	// The scripts of 2.3.1 know nothing of it and change nothing.
 	if out, err := s.script(old, "rollback.sh", "--level", "program"); err == nil || !strings.Contains(out, "missing configuration") {
@@ -221,7 +219,7 @@ func TestTheNamesOf231AreRenamedAndBack(t *testing.T) {
 	if out := s.old("workspace-create", "-workspace", "after", "-name", "After"); !strings.Contains(out, "after") {
 		t.Errorf("a Workspace made after the backup is still there: %s", out)
 	}
-	if kept, _ := filepath.Glob(filepath.Join(s.root, "var/lib/monitor-v2/pre-rollback-*/monitor.db")); len(kept) != 1 {
+	if kept, _ := filepath.Glob(filepath.Join(s.root, "var/lib/monitor-v2/pre-rollback-*/somnus.db")); len(kept) != 1 {
 		t.Errorf("replaced database %v", kept)
 	}
 
@@ -264,7 +262,7 @@ func TestAnInterruptedRenameIsRecovered(t *testing.T) {
 		sameTree(s.t, what, was, tree(s.t, s.root))
 		s.old("workspace-create", "-workspace", "later", "-name", "Later")
 	}
-	for _, at := range []string{"stopped", "history_carried", "moving:somnus", "moved_prefix", "moved_etc", "moved", "switched", "migrated", "config_applied"} {
+	for _, at := range []string{"stopped", "history_carried", "moving:somnus", "moved_prefix", "moved_etc", "moved_db", "moved", "switched", "migrated", "config_applied"} {
 		t.Run("upgrade "+at, func(t *testing.T) {
 			t.Parallel()
 			s := venue(t, old)
@@ -280,7 +278,7 @@ func TestAnInterruptedRenameIsRecovered(t *testing.T) {
 			s.ok(now, "upgrade.sh")
 		})
 	}
-	for _, at := range []string{"stopped", "db_restored", "moving:monitor-v2", "moved_prefix", "moved_etc", "moved", "config_restored", "switched"} {
+	for _, at := range []string{"stopped", "db_restored", "moving:monitor-v2", "moved_prefix", "moved_etc", "moved_db", "moved", "config_restored", "switched"} {
 		t.Run("rollback "+at, func(t *testing.T) {
 			t.Parallel()
 			s := venue(t, old)
@@ -293,6 +291,42 @@ func TestAnInterruptedRenameIsRecovered(t *testing.T) {
 			check(s, was, "cut off at "+at)
 		})
 	}
+}
+
+// What SQLite left beside the database when the server lost power goes along,
+// and only the ping list the configuration names is renamed in it.
+func TestTheDatabaseIsRenamedWithItsLog(t *testing.T) {
+	lib, err := filepath.Abs("lib.sh")
+	must(t, err)
+	root := t.TempDir()
+	for name, body := range map[string]string{"var/monitor.db": "db", "var/monitor.db-wal": "wal", "var/monitor.db-shm": "shm", "etc/monitor.json": "{}",
+		"etc/config.json": `{"a": "` + root + `/etc/monitor.json", "b": "/srv/monitor.json"}`} {
+		must(t, os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o755))
+		must(t, os.WriteFile(filepath.Join(root, name), []byte(body), 0o600))
+	}
+	move := func(to string, want map[string]string) {
+		t.Helper()
+		// Twice: a move that was cut off is done again.
+		cmd := exec.Command("bash", "-euo", "pipefail", "-c", `ROOT="$2" ETC_DIR=/etc DATA_DIR=/var; source "$1"; move_files "$3"; move_files "$3"`, "_", lib, root, to)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		got := map[string]string{}
+		for _, dir := range []string{"var", "etc"} {
+			list, err := os.ReadDir(filepath.Join(root, dir))
+			must(t, err)
+			for _, f := range list {
+				got[dir+"/"+f.Name()] = strings.ReplaceAll(read(t, filepath.Join(root, dir, f.Name())), root, "")
+			}
+		}
+		if !maps.Equal(got, want) {
+			t.Errorf("to %s: %v", to, got)
+		}
+	}
+	move("somnus", map[string]string{"var/somnus.db": "db", "var/somnus.db-wal": "wal", "var/somnus.db-shm": "shm", "etc/ping.json": "{}",
+		"etc/config.json": `{"a": "/etc/ping.json", "b": "/srv/monitor.json"}`})
+	move("monitor-v2", map[string]string{"var/monitor.db": "db", "var/monitor.db-wal": "wal", "var/monitor.db-shm": "shm", "etc/monitor.json": "{}",
+		"etc/config.json": `{"a": "/etc/monitor.json", "b": "/srv/monitor.json"}`})
 }
 
 // What stands in the way of the new names is found before anything stops; a
@@ -322,6 +356,15 @@ func TestARenameThatCannotBeDoneChangesNothing(t *testing.T) {
 	}
 	must(t, os.RemoveAll(mine))
 	unchanged("a folder in the way")
+	for _, name := range []string{"var/lib/monitor-v2/somnus.db", "etc/monitor-v2/ping.json"} {
+		mine := filepath.Join(s.root, name)
+		must(t, os.WriteFile(mine, []byte("mine"), 0o644))
+		if out, err := s.script(now, "upgrade.sh"); err == nil || !strings.Contains(out, name+" is in the way") {
+			t.Fatalf("%s: %v\n%s", name, err, out)
+		}
+		must(t, os.Remove(mine))
+		unchanged(name)
+	}
 
 	mock := t.TempDir()
 	run := func(args ...string) (string, error) {
@@ -343,7 +386,7 @@ func TestARenameThatCannotBeDoneChangesNothing(t *testing.T) {
 	if to, err := os.Readlink(filepath.Join(s.root, "var/lib/somnus")); err != nil || to != filepath.Join(s.root, "var/lib/monitor-v2") {
 		t.Fatalf("%s %v", to, err)
 	}
-	s.monitor("workspace-create", "-workspace", "after", "-name", "After")
+	s.somnus("workspace-create", "-workspace", "after", "-name", "After")
 	backup := regexp.MustCompile(`upgrade-done .* backup=(\S+)`).FindStringSubmatch(read(t, filepath.Join(s.root, "var/lib/somnus/deploy.log")))
 	if out, err := run("rollback.sh", "--level", "data", "--with-program", "--backup", backup[1]); err != nil {
 		t.Fatalf("back on a mounted disk: %v\n%s", err, out)
@@ -416,7 +459,7 @@ func TestInstallTakesTheDataOf231(t *testing.T) {
 	}
 	now := makePackage(t, "2.9.2")
 	old := oldRelease(t, "2.3.1", "")
-	for _, at := range []string{"", "moved_etc"} {
+	for _, at := range []string{"", "moved_etc", "moved_db"} {
 		t.Run(fmt.Sprintf("cut off %q", at), func(t *testing.T) {
 			s := venue(t, old)
 			s.ok(old, "uninstall.sh")

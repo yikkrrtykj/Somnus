@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yikkrrtykj/somnus/internal/fastping"
+	"github.com/yikkrrtykj/somnus/internal/legacy"
 	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
@@ -39,7 +40,8 @@ func (h *Historian) denseLoss(ctx context.Context, seg *HistorySegment, w Window
 	if len(seg.Points) == 0 {
 		return
 	}
-	q := fmt.Sprintf(`{__name__=~"%s|%s",job=%q,target_ip=%q}[%ds]`, fastping.MetricSeconds, fastping.MetricLostSeconds, fastping.JobName, w.Address, secs+10)
+	q := fmt.Sprintf(`{__name__=~"%s|%s|%s|%s",job=~"%s|%s",target_ip=%q}[%ds]`, fastping.MetricSeconds, fastping.MetricLostSeconds, legacy.PingSeconds, legacy.PingLostSeconds,
+		fastping.JobName, legacy.PingJob, w.Address, secs+10)
 	raw, err := h.Reader.QueryRawSamples(ctx, q, w.To)
 	if err != nil || len(raw) == 0 {
 		return
@@ -55,9 +57,9 @@ func (h *Historian) denseLoss(ctx context.Context, seg *HistorySegment, w Window
 				byAt[k] = t
 			}
 			switch s.Labels["__name__"] {
-			case fastping.MetricSeconds:
+			case fastping.MetricSeconds, legacy.PingSeconds:
 				t.all, seen[k] = p.V, seen[k]|1
-			case fastping.MetricLostSeconds:
+			case fastping.MetricLostSeconds, legacy.PingLostSeconds:
 				t.lost, seen[k] = p.V, seen[k]|2
 			}
 		}

@@ -22,7 +22,7 @@ import (
 	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
-// Config is the "topology" section of a Workspace in the monitor file.
+// Config is the "topology" section of a Workspace in the ping file.
 type Config struct {
 	Enabled bool `json:"enabled"`
 	// RefreshSeconds: structural refresh period (5-300, default 15).

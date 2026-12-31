@@ -70,8 +70,8 @@ chown "$DRV_USER" "$WORK" "$REPORT"
 # are named monitor-v2 everywhere (deploy/legacy.sh); an upgrade renames them
 # and a rollback renames them back.
 names() {
-  N="$1" ACCOUNT=_somnus MAIN=somnus SOAK_BIN=somnus-soak API=/api
-  [ "$N" = somnus ] || ACCOUNT="$N" MAIN=monitor SOAK_BIN=v2soak API=/api/v2
+  N="$1" ACCOUNT=_somnus MAIN=somnus SOAK_BIN=somnus-soak API=/api DB=somnus.db PINGS=somnus
+  [ "$N" = somnus ] || ACCOUNT="$N" MAIN=monitor SOAK_BIN=v2soak API=/api/v2 DB=monitor.db PINGS=monitor
   ETC="/etc/$N"
   DATA="/var/lib/$N"
   BIN="/opt/$N/current/bin"
@@ -151,6 +151,7 @@ wait_ready() { # every unit active and every endpoint ready
   left="$(systemctl list-units --all --plain --no-legend "$other.service" "$other-*.service" | awk '$2 != "not-found"' || true)"
   for d in opt etc var/lib; do [ ! -e "/$d/$other" ] || left="$left /$d/$other"; done
   ls /etc/systemd/system/"$other"* >/dev/null 2>&1 && left="$left unit files"
+  if [ ! -s "$DATA/$DB" ] || [ "$(find "$DATA" -maxdepth 1 \( -name 'monitor.db*' -o -name 'somnus.db*' \) ! -name "$DB*" | wc -l)" != 0 ]; then left="$left databases $(cd "$DATA" && echo ./*.db*)"; fi
   [ -z "$left" ] || rec "names.$other.gone" 0 "$(jstr "$left")"
   for u in "$N-probe" "$N-blackbox"; do
     [ "$u" = "${UNITS[0]}" ] || ! systemctl is-active --quiet "$u" || rec "systemd.${u}.gone" 0 '"runs beside the other one"'
@@ -165,12 +166,12 @@ wait_ready() { # every unit active and every endpoint ready
   done
 }
 
-dense_pings() { # dense_pings CHECK: the monitor's own pings run and reach Prometheus
+dense_pings() { # dense_pings CHECK: the dense pings run and reach Prometheus
   local n
-  grep -q '^Environment=MONITOR_PING_LISTEN=' "/etc/systemd/system/$N.service" || return 0
+  grep -q "^Environment=${PINGS^^}_PING_LISTEN=" "/etc/systemd/system/$N.service" || return 0
   for _ in $(seq 1 90); do
-    n="$(curl -fsS http://127.0.0.1:19120/metrics 2>/dev/null | grep -c '^monitor_ping_seconds_total{' || true)"
-    if [ "${n:-0}" -gt 0 ] && curl -fsS -G --data-urlencode 'query=count(monitor_ping_seconds_total{job="monitor-ping"})' http://127.0.0.1:19090/api/v1/query | grep -q '"value"'; then
+    n="$(curl -fsS http://127.0.0.1:19120/metrics 2>/dev/null | grep -c "^${PINGS}_ping_seconds_total{" || true)"
+    if [ "${n:-0}" -gt 0 ] && curl -fsS -G --data-urlencode "query=count(${PINGS}_ping_seconds_total{job=\"${PINGS}-ping\"})" http://127.0.0.1:19090/api/v1/query | grep -q '"value"'; then
       rec "$1" 1 "$(jstr "${n} addresses pinged densely, counters in Prometheus")"
       return 0
     fi
@@ -300,7 +301,7 @@ else
 fi
 wait_ready
 
-# ---------------------------------------------------------------- monitor
+# ---------------------------------------------------------------- somnus
 drv unconfigured
 drv configure
 drv verify
@@ -350,8 +351,8 @@ without_probe() {
   drv verify
   dense_pings probe.dense_pings_again
   pid="$(systemctl show -p MainPID --value "$N")"
-  [ "$pid" = "$was" ] || rec probe.monitor_kept_running 0 "$(jstr "${was} -> ${pid}")"
-  rec probe.monitor_kept_running 1 "$(jstr "pid ${pid}")"
+  [ "$pid" = "$was" ] || rec probe.somnus_kept_running 0 "$(jstr "${was} -> ${pid}")"
+  rec probe.somnus_kept_running 1 "$(jstr "pid ${pid}")"
 }
 [ "$RESTARTS" = 0 ] || without_probe
 

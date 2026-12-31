@@ -136,16 +136,16 @@ func (s stage) ok(pkg, name string, args ...string) string {
 
 func (s stage) try(args ...string) (string, error) {
 	cmd := exec.Command(filepath.Join(s.root, "opt/somnus/current/bin/somnus"), append([]string{args[0], "-config", filepath.Join(s.root, "etc/somnus/config.json")}, args[1:]...)...)
-	cmd.Env = append(os.Environ(), "MONITOR_DATA_DIR="+filepath.Join(s.root, "var/lib/somnus"))
+	cmd.Env = append(os.Environ(), "SOMNUS_DATA_DIR="+filepath.Join(s.root, "var/lib/somnus"))
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
 
-func (s stage) monitor(args ...string) string {
+func (s stage) somnus(args ...string) string {
 	s.t.Helper()
 	out, err := s.try(args...)
 	if err != nil {
-		s.t.Fatalf("monitor %v: %v\n%s", args, err, out)
+		s.t.Fatalf("somnus %v: %v\n%s", args, err, out)
 	}
 	return out
 }
@@ -181,12 +181,12 @@ func TestDeployLifecycle(t *testing.T) {
 		t.Fatalf("current: %q", s.link("current"))
 	}
 	cfg := read(t, cfgPath)
-	for _, want := range []string{`"127.0.0.1:8080"`, `"monitor_refresh_interval": "1s"`} {
+	for _, want := range []string{`"127.0.0.1:8080"`, `"ping_refresh_interval": "1s"`} {
 		if !strings.Contains(cfg, want) {
 			t.Fatalf("config lacks %s:\n%s", want, cfg)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(data, "monitor.db")); err != nil {
+	if _, err := os.Stat(filepath.Join(data, "somnus.db")); err != nil {
 		t.Fatal("database not migrated")
 	}
 	if info, _ := os.Stat(data); info.Mode().Perm() != 0o700 {
@@ -210,7 +210,7 @@ func TestDeployLifecycle(t *testing.T) {
 		t.Fatalf("tampered package: %v %s", err, out)
 	}
 
-	s.monitor("workspace-create", "-workspace", "before", "-name", "Before")
+	s.somnus("workspace-create", "-workspace", "before", "-name", "Before")
 
 	// Upgrade: backup first, previous kept.
 	out := s.ok(second, "upgrade.sh")
@@ -239,16 +239,16 @@ func TestDeployLifecycle(t *testing.T) {
 
 	// Data rollback: a Workspace created after the backup disappears; the
 	// replaced database is kept aside.
-	s.monitor("workspace-create", "-workspace", "after", "-name", "After")
+	s.somnus("workspace-create", "-workspace", "after", "-name", "After")
 	s.ok(second, "rollback.sh", "--level", "data", "--backup", backup)
-	list, _ := filepath.Glob(filepath.Join(data, "pre-rollback-*", "monitor.db"))
+	list, _ := filepath.Glob(filepath.Join(data, "pre-rollback-*", "somnus.db"))
 	if len(list) != 1 {
 		t.Fatalf("previous database not kept: %v", list)
 	}
 	if _, err := s.script(second, "rollback.sh", "--level", "data", "--backup", filepath.Join(s.root, "nope")); err == nil {
 		t.Fatal("missing backup accepted")
 	}
-	if out := s.monitor("workspace-create", "-workspace", "after", "-name", "After"); !strings.Contains(out, "after") {
+	if out := s.somnus("workspace-create", "-workspace", "after", "-name", "After"); !strings.Contains(out, "after") {
 		t.Fatalf("restored database still has the later Workspace: %s", out)
 	}
 	if _, err := s.try("workspace-create", "-workspace", "before", "-name", "x"); err == nil {
@@ -263,7 +263,7 @@ func TestDeployLifecycle(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(s.root, "opt/somnus")); !os.IsNotExist(err) {
 		t.Fatal("program not removed")
 	}
-	for _, keep := range []string{cfgPath, filepath.Join(data, "monitor.db"), backup} {
+	for _, keep := range []string{cfgPath, filepath.Join(data, "somnus.db"), backup} {
 		if _, err := os.Stat(keep); err != nil {
 			t.Fatalf("uninstall removed %s", keep)
 		}
@@ -320,7 +320,7 @@ func runScriptEnv(env []string, scriptPath string, args ...string) (string, erro
 
 func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 	if testing.Short() {
-		t.Skip("builds monitor binary")
+		t.Skip("builds somnus binary")
 	}
 	if _, err := exec.LookPath("sha256sum"); err != nil {
 		t.Skip("sha256sum not available")
@@ -385,9 +385,9 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 	cfgText := read(t, filepath.Join(etc, "config.json"))
 	for _, want := range []string{
 		`"prometheus_url": "http://` + promListen + `"`,
-		`"monitor_custom_target_dir"`,
-		`"monitor_player_target_dir"`,
-		`"monitor_infra_target_dir"`,
+		`"ping_custom_target_dir"`,
+		`"ping_player_target_dir"`,
+		`"ping_infra_target_dir"`,
 		`"infra_snmp_target_dir"`,
 		`"infra_ap_target_dir": "` + data + `/targets/ap"`,
 	} {
@@ -409,14 +409,14 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 		"somnus-probe.service":         "/current/bin/somnus-probe --listen 127.0.0.1:29115\n",
 		"somnus-snmp-exporter.service": "--web.listen-address=127.0.0.1:29116",
 		"somnus-snmp.service":          "/current/bin/somnus-snmp --listen 127.0.0.1:29117\n",
-		"somnus.service":               "\nEnvironment=MONITOR_PROBE=127.0.0.1:29115\nEnvironment=MONITOR_PROMETHEUS=" + promListen + "\n",
+		"somnus.service":               "\nEnvironment=SOMNUS_PROBE=127.0.0.1:29115\nEnvironment=SOMNUS_PROMETHEUS=" + promListen + "\n",
 	} {
 		if unit := read(t, filepath.Join(unitDir, name)); !strings.Contains(unit, want) {
 			t.Fatalf("%s lacks %q:\n%s", name, want, unit)
 		}
 	}
 	// E-R01: every installed file must load with the real parsers. rc.1
-	// wrote monitor.json as {"workspaces": []}, which the monitor rejected on
+	// wrote ping.json as {"workspaces": []}, which the program rejected on
 	// every reload, and shipped without the collection runtime, so infra
 	// device Ping could never be bound to a device on a fresh install.
 	loaded, err := config.Load(filepath.Join(etc, "config.json"), func(string) string { return "" })
@@ -436,7 +436,7 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 			t.Fatalf("installed %s is rejected by its parser: %v", name, err)
 		}
 	}
-	parse("monitor.json", func(f *os.File) error { _, err := ping.ParseFile(f); return err })
+	parse("ping.json", func(f *os.File) error { _, err := ping.ParseFile(f); return err })
 	parse("infra.json", func(f *os.File) error { _, err := infra.ParseFile(f); return err })
 	parse("collection.json", func(f *os.File) error { _, err := collect.ParseFile(f, collect.OSEnv()); return err })
 
@@ -447,7 +447,7 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 		}
 	}
 	for _, reqFile := range []string{
-		filepath.Join(etc, "monitor.json"),
+		filepath.Join(etc, "ping.json"),
 		filepath.Join(etc, "infra.json"),
 		filepath.Join(etc, "prometheus/somnus.rules.yml"),
 		filepath.Join(etc, "snmp/upstream.yml"),
@@ -529,13 +529,13 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 			t.Fatalf("expected unit %s to be removed on uninstall", name)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(data, "monitor.db")); err != nil {
-		t.Fatalf("expected monitor.db preserved after non-purge uninstall: %v", err)
+	if _, err := os.Stat(filepath.Join(data, "somnus.db")); err != nil {
+		t.Fatalf("expected somnus.db preserved after non-purge uninstall: %v", err)
 	}
 
 	// Purge uninstall requires external verified backup + confirm-host and exports keys.
 	s.ok(standalonePkg, "install.sh", "--mode", "standalone")
-	backupJSON := s.monitor("backup-create")
+	backupJSON := s.somnus("backup-create")
 	var backupResp struct {
 		Path string `json:"path"`
 	}
@@ -561,7 +561,7 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 
 func TestCrossVersionUpgradeRollbackPreStopAndLock(t *testing.T) {
 	if testing.Short() {
-		t.Skip("builds monitor binary")
+		t.Skip("builds somnus binary")
 	}
 	if _, err := exec.LookPath("sha256sum"); err != nil {
 		t.Skip("sha256sum not available")
@@ -600,7 +600,7 @@ func TestCrossVersionUpgradeRollbackPreStopAndLock(t *testing.T) {
 `), 0o640))
 
 	// Seed genuine Schema 17 DB via internal/storage.CreateAtVersion and populate legacy workspace row.
-	dbPath := filepath.Join(data, "monitor.db")
+	dbPath := filepath.Join(data, "somnus.db")
 	must(t, storage.CreateAtVersion(context.Background(), dbPath, 17))
 	db, err := sql.Open("sqlite", dbPath)
 	must(t, err)
@@ -684,7 +684,7 @@ func TestCrossVersionUpgradeRollbackPreStopAndLock(t *testing.T) {
 	}
 
 	// Mutate schema version > binary (latest+1) and verify BOTH upgrade.sh and rollback.sh fail BEFORE systemctl stop.
-	s.monitor("workspace-create", "-workspace", "post-upgrade", "-name", "PostUpgrade")
+	s.somnus("workspace-create", "-workspace", "post-upgrade", "-name", "PostUpgrade")
 	db, err = sql.Open("sqlite", dbPath)
 	must(t, err)
 	_, err = db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, storage.LatestSchemaVersion()+1))
@@ -736,12 +736,12 @@ func TestCrossVersionUpgradeRollbackPreStopAndLock(t *testing.T) {
 	if s.link("current") != "releases/2.0.0-rc.e1" {
 		t.Fatalf("expected program rolled back to e1, got %s", s.link("current"))
 	}
-	preList, _ := filepath.Glob(filepath.Join(data, "pre-rollback-*", "monitor.db"))
+	preList, _ := filepath.Glob(filepath.Join(data, "pre-rollback-*", "somnus.db"))
 	if len(preList) != 1 {
 		t.Fatalf("expected 1 preserved pre-rollback DB copy, got %v", preList)
 	}
 	// post-upgrade workspace should be reverted; legacy-ws must still exist.
-	if out := s.monitor("workspace-create", "-workspace", "post-upgrade", "-name", "PostUpgrade2"); !strings.Contains(out, "post-upgrade") {
+	if out := s.somnus("workspace-create", "-workspace", "post-upgrade", "-name", "PostUpgrade2"); !strings.Contains(out, "post-upgrade") {
 		t.Fatalf("post-upgrade workspace still existed after data rollback: %s", out)
 	}
 	if _, err := s.try("workspace-create", "-workspace", "legacy-ws", "-name", "x"); err == nil {
@@ -818,14 +818,14 @@ func TestUnitPrivileges(t *testing.T) {
 // somnus-snmp, which came later still, is there with the new release only.
 func TestBlackboxGivesWayToTheProbe(t *testing.T) {
 	if testing.Short() {
-		t.Skip("builds monitor binary")
+		t.Skip("builds somnus binary")
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer srv.Close()
 	at := strings.TrimPrefix(srv.URL, "http://")
 
 	now := makePackage(t, "2.2.90")
-	old := oldRelease(t, "2.2.80", now)
+	old := oldRelease(t, "2.2.80", filepath.Join(now, "bin/somnus"))
 	oldUnit := "[Service]\nUser=@USER@\nExecStart=@PREFIX@/current/bin/blackbox_exporter --config.file=@ETC@/blackbox/config.yml --web.listen-address=@BLACKBOX_LISTEN@\n"
 	must(t, os.WriteFile(filepath.Join(old, "deploy/systemd/monitor-v2-blackbox.service"), []byte(oldUnit), 0o644))
 	must(t, os.Remove(filepath.Join(old, "deploy/systemd/monitor-v2-probe.service")))
@@ -840,6 +840,10 @@ func TestBlackboxGivesWayToTheProbe(t *testing.T) {
 	writeSums(t, old)
 
 	s := stage{t: t, root: t.TempDir()}
+	// The program is that of now, for a database both releases open: it takes
+	// the old name of one that is there.
+	must(t, os.MkdirAll(filepath.Join(s.root, "var/lib/monitor-v2"), 0o700))
+	must(t, os.WriteFile(filepath.Join(s.root, "var/lib/monitor-v2/monitor.db"), nil, 0o600))
 	s.ok(old, "install.sh", "--mode", "standalone", "--listen", at, "--prom-listen", at, "--blackbox-listen", at, "--snmp-listen", at)
 	units := filepath.Join(s.root, "etc/systemd/system")
 	bbConfig := filepath.Join(s.root, "etc/monitor-v2/blackbox/config.yml")

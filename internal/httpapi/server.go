@@ -40,7 +40,7 @@ import (
 )
 
 // SessionCookie is the session cookie name.
-const SessionCookie = "monitor_session"
+const SessionCookie = "somnus_session"
 
 // CSRFHeader carries the per-session CSRF token on unsafe requests.
 const CSRFHeader = "X-CSRF-Token"
@@ -669,7 +669,7 @@ func writeError(w http.ResponseWriter, id string, err *apperr.Error) {
 	body.Error.Code, body.Error.Message, body.Error.RequestID = err.Code, err.Message, id
 	body.Error.Reason, body.Error.Params, body.Error.Detail = err.Reason, err.Params, err.Detail
 	if err.Code == apperr.CodeUnauthenticated {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="monitor"`)
+		w.Header().Set("WWW-Authenticate", `Bearer realm="somnus"`)
 	}
 	if err.Code == apperr.CodeRateLimited {
 		switch sec := err.Params["retry_after_seconds"].(type) {

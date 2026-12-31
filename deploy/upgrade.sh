@@ -74,13 +74,13 @@ apply_etc_files() {
   local stage etc f
   stage="$1"
   etc="$(p "$ETC_DIR")"
-  # 2.0.0-rc.1 wrote monitor.json as {"workspaces": []}, which the monitor
+  # 2.0.0-rc.1 wrote ping.json as {"workspaces": []}, which the ping
   # file parser rejects (it maps Workspace IDs); repair only that exact
   # default, never an operator-edited file.
-  if [ "$(cat "${etc}/monitor.json" 2>/dev/null || true)" = '{"workspaces": []}' ]; then
-    printf '{"workspaces": {}}\n' >"${etc}/monitor.json.new.$$"
-    chmod 0640 "${etc}/monitor.json.new.$$"
-    mv -f -- "${etc}/monitor.json.new.$$" "${etc}/monitor.json"
+  if [ "$(cat "${etc}/ping.json" 2>/dev/null || true)" = '{"workspaces": []}' ]; then
+    printf '{"workspaces": {}}\n' >"${etc}/ping.json.new.$$"
+    chmod 0640 "${etc}/ping.json.new.$$"
+    mv -f -- "${etc}/ping.json.new.$$" "${etc}/ping.json"
   fi
   for f in prometheus/somnus.rules.yml prometheus/prometheus.yml snmp/modules.yml snmp/upstream.yml; do
     [ -f "${stage}/${f}" ] || continue
@@ -89,7 +89,7 @@ apply_etc_files() {
     mv -f -- "${etc}/${f}.new.$$" "${etc}/${f}"
   done
   if [ "$MANAGE_USER" = "1" ] && [ "$(id -u)" -eq 0 ] && id -u "$SERVICE_USER" >/dev/null 2>&1; then
-    chown -R "root:${SERVICE_USER}" "${etc}/prometheus" "${etc}/snmp/modules.yml" "${etc}/monitor.json"
+    chown -R "root:${SERVICE_USER}" "${etc}/prometheus" "${etc}/snmp/modules.yml" "${etc}/ping.json"
   fi
 }
 
@@ -259,10 +259,10 @@ main() {
     check_history_space "$old_history"
   fi
 
-  backup_json="$(monitor_cmd backup-create -config "$cfg")" || die "pre-stop online backup-create failed; service left running"
+  backup_json="$(somnus_cmd backup-create -config "$cfg")" || die "pre-stop online backup-create failed; service left running"
   backup_dir="$(json_str_from_text "$backup_json" "path" || true)"
   [ -n "$backup_dir" ] || die "backup-create did not return backup path: ${backup_json}"
-  monitor_cmd backup-verify -config "$cfg" -dir "$backup_dir" >/dev/null || die "pre-stop backup-verify failed for ${backup_dir}; service left running"
+  somnus_cmd backup-verify -config "$cfg" -dir "$backup_dir" >/dev/null || die "pre-stop backup-verify failed for ${backup_dir}; service left running"
 
   new_rel="$(copy_release_dir "$new_ver")"
   stage="$(mktemp -d)"
@@ -305,7 +305,7 @@ main() {
   switch_link "releases/$(basename "$new_rel")" "$cur_link"
   journal_phase switched
 
-  if ! monitor_cmd migrate -config "$cfg" >/dev/null; then
+  if ! somnus_cmd migrate -config "$cfg" >/dev/null; then
     log "ERROR: migration failed; restoring ${old_ver}"
     if restore_old "$old_ver" "$old_max" "$old_layout"; then
       journal_end
@@ -315,7 +315,7 @@ main() {
     die "upgrade failed during migration and ${old_ver} cannot open the database; run rollback.sh --level data --backup ${backup_dir} --with-program --to ${old_ver}"
   fi
   journal_phase migrated
-  new_schema="$(db_schema_version "$cfg" "" "$(monitor_bin)")" || die "cannot read schema after migration"
+  new_schema="$(db_schema_version "$cfg" "" "$(somnus_bin)")" || die "cannot read schema after migration"
 
   apply_etc_files "$stage"
   journal_phase config_applied

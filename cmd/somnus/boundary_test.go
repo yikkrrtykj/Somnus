@@ -35,8 +35,8 @@ func TestRestoreTargetsCannotReachReservedPaths(t *testing.T) {
 	os.Mkdir(nested, 0o700)
 	os.Symlink(filepath.Join(c.data, "recovery"), filepath.Join(nested, "rec"))
 	for _, target := range []string{
-		filepath.Join(alias, "monitor.db"),         // active database through a symlinked parent
-		filepath.Join(alias, "monitor.db-wal"),     // its WAL
+		filepath.Join(alias, "somnus.db"),          // active database through a symlinked parent
+		filepath.Join(alias, "somnus.db-wal"),      // its WAL
 		filepath.Join(c.data, "keys", "k9.key"),    // key directory
 		filepath.Join(c.data, "recovery", "x.db"),  // recovery log directory
 		filepath.Join(nested, "rec", "x.db"),       // recovery directory through a symlink
@@ -67,8 +67,8 @@ func TestRestoreTargetsCannotReachReservedPaths(t *testing.T) {
 	}
 }
 
-// A symlink followed by "..": lexically out/link/../monitor.db is
-// out/monitor.db, but the kernel follows link (to the key directory) and
+// A symlink followed by "..": lexically out/link/../somnus.db is
+// out/somnus.db, but the kernel follows link (to the key directory) and
 // then "..", reaching the active database path. Refused before any write,
 // in the CLI and in the library; isolated targets keep working.
 func TestRestoreTargetWithSymlinkAndDotDotIsRefused(t *testing.T) {
@@ -82,8 +82,8 @@ func TestRestoreTargetWithSymlinkAndDotDotIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, target := range []string{
-		out + "/link/../monitor.db",
-		out + "/link/../monitor.db-wal",
+		out + "/link/../somnus.db",
+		out + "/link/../somnus.db-wal",
 		out + "/link/../recovery/x.db",
 		out + "/plain/../x.db", // no symlink involved: still refused
 		out + "/..",
@@ -96,7 +96,7 @@ func TestRestoreTargetWithSymlinkAndDotDotIsRefused(t *testing.T) {
 	if _, err := os.Stat(c.db()); !os.IsNotExist(err) {
 		t.Fatal("the active database was created through link/..")
 	}
-	for _, name := range []string{"monitor.db-wal", "monitor.db-shm", "recovery/x.db"} {
+	for _, name := range []string{"somnus.db-wal", "somnus.db-shm", "recovery/x.db"} {
 		if _, err := os.Lstat(filepath.Join(c.data, name)); err == nil {
 			t.Fatalf("%s was created", name)
 		}
@@ -106,11 +106,11 @@ func TestRestoreTargetWithSymlinkAndDotDotIsRefused(t *testing.T) {
 	}
 	// Each layer refuses on its own: the CLI guard, and the library
 	// whatever the guard says.
-	if err := refuseReservedTarget(config.Config{DataDir: c.data}, backup, out+"/link/../monitor.db"); err == nil ||
+	if err := refuseReservedTarget(config.Config{DataDir: c.data}, backup, out+"/link/../somnus.db"); err == nil ||
 		!strings.Contains(err.Error(), ".. path components") {
 		t.Fatalf("CLI guard must refuse .. components: %v", err)
 	}
-	if _, err := storage.RestoreIsolated(context.Background(), backup, out+"/link/../monitor.db", nil, 0, "", nil); err == nil ||
+	if _, err := storage.RestoreIsolated(context.Background(), backup, out+"/link/../somnus.db", nil, 0, "", nil); err == nil ||
 		!strings.Contains(err.Error(), ".. path components") {
 		t.Fatalf("library must refuse .. components: %v", err)
 	}

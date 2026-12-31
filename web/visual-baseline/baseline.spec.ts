@@ -14,7 +14,7 @@ import { VB_PROM_PORT, type Mode } from "./scenario-prom";
 // (horizontal overflow, clipped text, console errors); a capture that
 // cannot be made is recorded as failed, never skipped silently.
 
-const OUT = process.env.VB_OUT ?? "/tmp/monitor-visual-baseline";
+const OUT = process.env.VB_OUT ?? "/tmp/somnus-visual-baseline";
 const SHOTS = join(OUT, "shots");
 const MANIFEST = join(OUT, "manifest.jsonl");
 mkdirSync(SHOTS, { recursive: true });
@@ -40,7 +40,7 @@ interface Ctx {
 }
 
 async function csrf(page: Page): Promise<string> {
-  return (await page.evaluate(() => sessionStorage.getItem("monitor.csrf"))) ?? "";
+  return (await page.evaluate(() => sessionStorage.getItem("somnus.csrf"))) ?? "";
 }
 
 async function open(browser: Browser, size: Size, lang: Lang, user = "admin", ws = "demo"): Promise<Ctx> {

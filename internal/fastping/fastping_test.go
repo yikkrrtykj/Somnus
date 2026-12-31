@@ -106,8 +106,8 @@ func TestSharedExamples(t *testing.T) {
 		}
 		m := metrics(p)
 		for _, want := range []string{
-			`monitor_ping_seconds_total{target_ip="10.0.0.1",probes="in"} 61.5`, `monitor_ping_lost_seconds_total{target_ip="10.0.0.1",probes="in"} 1.5`,
-			`monitor_ping_seconds_total{target_ip="10.10.1.11",probes="in"} 3600.2`, `monitor_ping_lost_seconds_total{target_ip="10.10.1.11",probes="in"} 0`} {
+			`somnus_ping_seconds_total{target_ip="10.0.0.1",probes="in"} 61.5`, `somnus_ping_lost_seconds_total{target_ip="10.0.0.1",probes="in"} 1.5`,
+			`somnus_ping_seconds_total{target_ip="10.10.1.11",probes="in"} 3600.2`, `somnus_ping_lost_seconds_total{target_ip="10.10.1.11",probes="in"} 0`} {
 			if !strings.Contains(m, want+"\n") {
 				t.Errorf("lacks %s:\n%s", want, m)
 			}
@@ -224,7 +224,7 @@ func TestRealProbeDensePings(t *testing.T) {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	if m := metrics(p); !strings.Contains(m, `monitor_ping_seconds_total{target_ip="127.0.0.31",probes="in"}`) {
+	if m := metrics(p); !strings.Contains(m, `somnus_ping_seconds_total{target_ip="127.0.0.31",probes="in"}`) {
 		t.Fatal(m)
 	}
 }

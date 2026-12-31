@@ -6,7 +6,7 @@ import { VB_PROM_PORT } from "./scenario-prom";
 
 // The pages with a WatchGuard firewall: a cluster of two, then a single one
 // that does not tell its memory. "Run workflow" with only = "WatchGuard".
-const DIR = join(process.env.VB_OUT ?? "/tmp/monitor-visual-baseline", "shots", "watchguard");
+const DIR = join(process.env.VB_OUT ?? "/tmp/somnus-visual-baseline", "shots", "watchguard");
 mkdirSync(DIR, { recursive: true });
 
 const firewall = (make: string) => fetch(`http://127.0.0.1:${VB_PROM_PORT}/__vb/firewall`, { method: "POST", body: JSON.stringify({ make }) });

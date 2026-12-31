@@ -215,7 +215,7 @@ func TestExpiredLinkHistoryIsAWatermark(t *testing.T) {
 // The watermarks live in stored history, so they hold across a restart.
 func TestHistoryWatermarksSurviveRestart(t *testing.T) {
 	dir := t.TempDir()
-	path := dir + "/monitor.db"
+	path := dir + "/somnus.db"
 	s, err := storage.Open(ctx, path, storage.Options{})
 	if err != nil {
 		t.Fatal(err)

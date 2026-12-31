@@ -38,7 +38,7 @@ sudo ./deploy/install.sh
 2. 在 `/var/lib/somnus/.deploy.lock` 上获取排他 `flock`，防止并发安装/升级/回滚冲突。
 3. 校验 Prometheus / somnus-probe / somnus-snmp / SNMP Exporter 二进制均存在（缺件即阻断）。
 4. 创建 `_somnus` 系统用户及目录：`/opt/somnus/releases/<版本>`、`/etc/somnus`（0750）、`/var/lib/somnus`（0700）。
-5. 仅当配置不存在时生成初始配置：`/etc/somnus/config.json`（回环 Prometheus `http://127.0.0.1:19090` 与独立 target 目录 `/var/lib/somnus/targets/{custom,players,infra,snmp,ap}`）；同时生成 `monitor.json`、`infra.json`、`prometheus/prometheus.yml`、`prometheus/somnus.rules.yml`、`snmp/{upstream.yml,modules.yml,auth.yml}`（`auth.yml` 权限 `0600`），并用 `promtool check rules/config`、`snmp_exporter --dry-run` 做静态校验。
+5. 仅当配置不存在时生成初始配置：`/etc/somnus/config.json`（回环 Prometheus `http://127.0.0.1:19090` 与独立 target 目录 `/var/lib/somnus/targets/{custom,players,infra,snmp,ap}`）；同时生成 `ping.json`、`infra.json`、`prometheus/prometheus.yml`、`prometheus/somnus.rules.yml`、`snmp/{upstream.yml,modules.yml,auth.yml}`（`auth.yml` 权限 `0600`），并用 `promtool check rules/config`、`snmp_exporter --dry-run` 做静态校验。
 6. 在服务停止状态下执行数据库迁移与只读 `somnus schema-check`，安装 5 个 systemd 单元，确认就绪，并记录至 `/var/lib/somnus/deploy.log`。
 7. 还没有管理员时，在终端里提示创建 `admin`：自己输密码（至少 12 位），或直接回车自动生成一个，只显示这一次，不写入任何文件或日志。没有默认密码。
 8. 打印要打开的网址。
@@ -88,9 +88,9 @@ sudo /opt/somnus/current/deploy/install.sh --listen 0.0.0.0:8088
 | `notifications_enabled` | 不写即可：发不发由每个 Workspace 的飞书页决定，默认不发。写成 `false` 是服务器急停，页面勾了也不发（投递记录为 `suppressed_disabled`），飞书页会写明。 |
 | `internet_probe_targets` | 判断外网是否断开的公网 `IP:端口` 列表，默认 `["223.5.5.5:53", "119.29.29.29:53"]`，另外总会检查飞书和 Lark 本身；只在真实发送通知时使用。全部连不上约 15 秒判为断网：期间不发卡片，恢复稳定 20 秒后每个 Workspace 只发一张汇总卡（断开、恢复、时长、还没恢复的对象）。经代理访问飞书时不启用；设为 `[]` 关闭。 |
 | `prometheus_url` | 回环地址的 Prometheus URL。 |
-| `monitor_infra_target_dir` / `infra_snmp_target_dir` | 基础设施 ICMP 与 SNMP `file_sd` 输出目录，必须互不重叠。 |
+| `ping_infra_target_dir` / `infra_snmp_target_dir` | 基础设施 ICMP 与 SNMP `file_sd` 输出目录，必须互不重叠。 |
 | `infra_ap_target_dir` | AP 的 Ping 目标目录，默认 `/var/lib/somnus/targets/ap`。页面“无线”里填好 UniFi 后，AP 自动写进这里。 |
-| `monitor_enabled` / `infra_enabled` / `collection_enabled` | 采集与计算开关，安装后默认全部开启。 |
+| `ping_enabled` / `infra_enabled` / `collection_enabled` | 采集与计算开关，安装后默认全部开启。 |
 
 ### 4.1 赛事显示设置与快速生效
 
@@ -151,9 +151,9 @@ snmpget -v2c -c '<团体字>' <防火墙IP> 1.3.6.1.4.1.3097.6.3.77.0 1.3.6.1.4.
 ## 6. 备份和删除赛事
 
 - **实例全库备份（认证+加密）**：
-  - 创建：`monitor backup-create -config ...`
-  - 校验：`monitor backup-verify -config ... -dir <目录>`
-  - 隔离恢复：`monitor backup-restore -config ... -dir <目录> -target <新路径>`
+  - 创建：`somnus backup-create -config ...`
+  - 校验：`somnus backup-verify -config ... -dir <目录>`
+  - 隔离恢复：`somnus backup-restore -config ... -dir <目录> -target <新路径>`
   - 密钥位于 `/var/lib/somnus/keys`，异机保存备份必须同时安全备份密钥目录。
 - **删除赛事**：管理员在“管理 → 赛事”先停用，再点“删除”并输入赛事名确认。确认后，配置、账号密码和团体字、飞书设置、设备和拓扑、告警和事件、流量和延迟历史在后台分小批清除，不影响其他赛事采集和告警；中途重启会继续清。不能恢复，最后一个赛事不能删。
   - 仍保留：操作记录（谁、何时删除）、赛事编号（不再使用）、已处理的设备身份确认记录，页面上都看不到。
@@ -191,11 +191,12 @@ sudo ./deploy/upgrade.sh
    - 回滚后再次升级，两边的数据块合在一起；上次新版本停止前最近约 3 小时没写成数据块的部分不带过去。
    - 下一次升级成功后，旧目录随旧版本一起删除。磁盘紧张、确定不再回滚时可以提前清空：`sudo find /var/lib/somnus/prometheus -mindepth 1 -delete`（只清空，不要删目录本身）。
 7. 从 2.3.1 及以前升级时，名字统一改成 `somnus`，不用手动搬：
-   - 停服后改名，不是复制：`/opt`、`/etc`、`/var/lib` 三个目录，5 个服务（开机启动、`.service.d` 里自己加的设置一起搬），系统账号和组（改名为 `_somnus`，编号不变，文件权限不变），主程序 `bin/somnus`，规则文件和采集目标文件。旧服务停用并删除，不会两套一起运行。
+   - 停服后改名，不是复制：`/opt`、`/etc`、`/var/lib` 三个目录，5 个服务（开机启动、`.service.d` 里自己加的设置一起搬），系统账号和组（改名为 `_somnus`，编号不变，文件权限不变），主程序 `bin/somnus`，数据库 `somnus.db`（以前 `monitor.db`），规则文件和采集目标文件。旧服务停用并删除，不会两套一起运行。
+   - 配置随之改名：`ping.json`（以前 `monitor.json`），`config.json` 里 `ping_*` 各项（以前 `monitor_*`），环境变量 `SOMNUS_*`（以前 `MONITOR_*`）。写在别处的旧环境变量仍能读到。
    - `/var/lib` 里的目录单独挂载了磁盘时，磁盘仍挂在原来的位置，新目录名指向它，`/etc/fstab` 不用改。
    - 中途断电或失败：没到启动新版本这一步就自动改回旧名字；断电后按提示运行新包里的 `rollback.sh`，改名做到一半也能改回。
    - 升级结束时列出新名字，并指出 `/etc` 里还写着旧名字的文件（定时任务、sudo、日志切割、防火墙规则等），这些要自己改。自己写的命令和脚本也要换成新名字。
-   - 升级时已经打开的页面和大屏还在用旧地址取数据，新版本照常回答，不用重新打开。
+   - 升级时已经打开的页面和大屏还在用旧地址取数据，新版本照常回答，不用重新打开。登录状态不保留，管理员需重新登录一次。
    - 自己指定过 `--prefix`、`--etc`、`--data` 时，这些目录不改名，以后的命令照旧带上。
 8. 新版本运行正常后清理旧文件：`/opt/somnus/releases` 只留当前版和上一版，升级前备份留最近 3 份，`/opt/somnus-packages` 里旧安装包删除；手动做的备份和其他文件不动。退回更早的版本需重新下载对应安装包。
 
@@ -210,7 +211,7 @@ sudo /opt/somnus/current/deploy/rollback.sh --level data --backup <备份目录>
 ```
 
 - `--level program` 在**停服前**先对现有库执行只读 `schema-check`，若当前 schema 高于目标版本则当场拒绝而不中断在服进程。
-- `--level data` 在**停服前**完成 `backup-verify`、向同文件系统兄弟临时目录隔离 `backup-restore` 以及 `schema-check`；全部通过后才停服，并将现用 `monitor.db*` 完整移入 `/var/lib/somnus/pre-rollback-<时间>/`（绝不删除）后再切换。
+- `--level data` 在**停服前**完成 `backup-verify`、向同文件系统兄弟临时目录隔离 `backup-restore` 以及 `schema-check`；全部通过后才停服，并将现用 `somnus.db*` 完整移入 `/var/lib/somnus/pre-rollback-<时间>/`（绝不删除）后再切换。
 - 从 2.3.2 退回 2.3.1 及以前：数据库结构变了，只能用 `--level data --with-program`。服务名、目录和账号自动改回旧名字。升级后改的配置、新增的告警和日志记录不在退回后的库里（留在 `pre-rollback-<时间>/`），升级后那一段曲线也不显示。已打开的页面和大屏会自动重新加载。
 - 从备份恢复的数据先不往飞书发：旧数据里可能勾着发送。到飞书页点“开始发送”后才恢复，重启不影响。
 
@@ -236,7 +237,7 @@ sudo /opt/somnus/current/deploy/uninstall.sh --purge-data --backup <数据目录
 
 ```bash
 # 口令从环境变量或文件提供，才能同时核验 /live、SSE /stream 与 Prometheus：
-MONITOR_SOAK_PASS='...' /opt/somnus/current/bin/somnus-soak \
+SOMNUS_SOAK_PASS='...' /opt/somnus/current/bin/somnus-soak \
   -mode standalone \
   -url http://127.0.0.1:8088 \
   -prom-url http://127.0.0.1:19090 \
@@ -244,7 +245,7 @@ MONITOR_SOAK_PASS='...' /opt/somnus/current/bin/somnus-soak \
   -data-dir /var/lib/somnus \
   -workspace <WorkspaceID> \
   -username admin \
-  -password-env MONITOR_SOAK_PASS \
+  -password-env SOMNUS_SOAK_PASS \
   -pid "$(systemctl show -p MainPID --value somnus)" \
   -duration 72h \
   -out <新输出目录>

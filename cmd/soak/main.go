@@ -217,7 +217,7 @@ func run(args []string, stdout io.Writer) error {
 	passwordEnv := fs.String("password-env", "", "environment variable holding login password")
 	promURL := fs.String("prom-url", "", "loopback Prometheus base URL")
 	configPath := fs.String("config", "", "instance config path whose SHA-256 is bound into report")
-	binaryVer := fs.String("binary-version", "", "monitor binary version bound into report")
+	binaryVer := fs.String("binary-version", "", "somnus binary version bound into report")
 	duration := fs.Duration("duration", 72*time.Hour, "how long to sample")
 	require := fs.Duration("require", 72*time.Hour, "duration that the full verdict requires")
 	interval := fs.Duration("interval", 10*time.Second, "sample interval")
@@ -313,7 +313,7 @@ func run(args []string, stdout io.Writer) error {
 		ConfigSHA256:  configSHA,
 	}
 	if *pid > 0 {
-		// The PID must be the monitor process now; its executable is hashed
+		// The PID must be the somnus process now; its executable is hashed
 		// and bound into the report, so evidence cannot come from another
 		// process that happens to answer on the same port.
 		exe, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", *pid))
@@ -359,7 +359,7 @@ func run(args []string, stdout io.Writer) error {
 	var db *sql.DB
 	var dbOpenErr string
 	if *dataDir != "" {
-		dbPath := filepath.Join(*dataDir, "monitor.db")
+		dbPath := filepath.Join(*dataDir, "somnus.db")
 		if _, err := os.Stat(dbPath); err != nil {
 			dbOpenErr = "missing_db"
 		} else {
@@ -476,8 +476,8 @@ func sample(ctx context.Context, c *http.Client, base string, pid int, dataDir s
 	}
 
 	if dataDir != "" {
-		s.DBBytes = size(filepath.Join(dataDir, "monitor.db"))
-		s.WALBytes = size(filepath.Join(dataDir, "monitor.db-wal"))
+		s.DBBytes = size(filepath.Join(dataDir, "somnus.db"))
+		s.WALBytes = size(filepath.Join(dataDir, "somnus.db-wal"))
 		s.DBReadAttempted = true
 		if dbOpenErr != "" {
 			s.DBReadError = dbOpenErr

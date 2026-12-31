@@ -40,6 +40,23 @@ test("first visit follows the browser language; zh* → zh-CN, en* → en-US, ot
   }
 });
 
+test("what a browser remembers from 2.3.1 goes along", async ({ browser }) => {
+  const ctx = await newContext(browser, "zh-CN");
+  const page = await ctx.newPage();
+  await page.goto("/#/admin");
+  await expect(page.getByTestId("login-submit")).toHaveText("登录");
+  await page.evaluate(() => {
+    localStorage.clear();
+    localStorage.setItem("monitor.language", "en-US");
+    localStorage.setItem("monitor.inspector.portwidth", "300");
+    localStorage.setItem("somnus.inspector.portwidth", "200");
+  });
+  await page.reload();
+  await expect(page.getByTestId("login-submit")).toHaveText("Sign in");
+  expect(await page.evaluate(() => Object.fromEntries(Object.entries(localStorage)))).toEqual({ "somnus.language": "en-US", "somnus.inspector.portwidth": "200" });
+  await ctx.close();
+});
+
 test("the language preference is stored on the server; switching keeps Workspace, page and unsaved changes", async ({ browser }) => {
   const ctx = await newContext(browser, "zh-CN");
   const page = await ctx.newPage();

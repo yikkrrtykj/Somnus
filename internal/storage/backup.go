@@ -30,7 +30,7 @@ import (
 const BackupFormat = "somnus-instance-sqlite-backup"
 
 const (
-	backupDBName       = "monitor.db.enc"
+	backupDBName       = "somnus.db.enc"
 	encryptionScheme   = "AES-256-GCM/64KiB-chunks/HKDF-SHA256"
 	backupManifestName = "manifest.json"
 	backupMACName      = "manifest.hmac"
@@ -389,20 +389,20 @@ func loadManifest(dir string, signer Signer) (BackupManifest, []byte, error) {
 	if err := decoder.Decode(&m); err != nil {
 		return BackupManifest{}, nil, apperr.Wrap(apperr.CodeIntegrity, "backup manifest malformed", err)
 	}
-	purpose := encPurpose
+	purpose, dbFile := encPurpose, backupDBName
 	if m.Format == legacy.BackupFormat {
-		purpose = legacy.BackupPurpose
+		purpose, dbFile = legacy.BackupPurpose, legacy.BackupDatabase
 	} else if m.Format != BackupFormat {
 		return BackupManifest{}, nil, apperr.New(apperr.CodeIntegrity, "unsupported backup manifest")
 	}
-	if m.FormatVersion != 1 || m.Scope != "instance" || m.DBFile != backupDBName ||
+	if m.FormatVersion != 1 || m.Scope != "instance" || m.DBFile != dbFile ||
 		m.KeyID != keyID || m.Encryption != encryptionScheme || len(m.PlainSHA256) != 64 || m.PlainBytes <= 0 {
 		return BackupManifest{}, nil, apperr.New(apperr.CodeIntegrity, "unsupported backup manifest")
 	}
 	if m.SchemaVersion < 1 || m.SchemaVersion > LatestSchemaVersion() {
 		return BackupManifest{}, nil, apperr.New(apperr.CodeSchemaTooNew, "backup schema version is not supported by this binary")
 	}
-	digest, size, err := fileSHA256(filepath.Join(dir, backupDBName))
+	digest, size, err := fileSHA256(filepath.Join(dir, dbFile))
 	if err != nil {
 		return BackupManifest{}, nil, apperr.Wrap(apperr.CodeIntegrity, "backup database unreadable", err)
 	}
@@ -419,7 +419,7 @@ func loadManifest(dir string, signer Signer) (BackupManifest, []byte, error) {
 // decryptTo streams the authenticated plaintext of the backup in dir to
 // sink and checks it against the manifest's SHA-256 and length.
 func decryptTo(dir string, m BackupManifest, key []byte, sink func([]byte) error) error {
-	file, err := os.Open(filepath.Join(dir, backupDBName))
+	file, err := os.Open(filepath.Join(dir, m.DBFile))
 	if err != nil {
 		return err
 	}

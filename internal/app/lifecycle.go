@@ -25,7 +25,7 @@ func (a *App) withdrawLifecycle(ctx context.Context, lc workspace.Lifecycle) {
 		a.applyInfraFile(ctx)
 	}
 	if a.Ping != nil {
-		a.applyMonitorFile(ctx)
+		a.applyPingFile(ctx)
 	}
 	a.forgetDHCP(lc.WorkspaceID)
 	if a.Syslog != nil && lc.State != workspace.StateActive {

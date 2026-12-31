@@ -32,7 +32,7 @@ const (
 	NetworkWireless = "wireless"
 )
 
-// File is the "players" section of a Workspace in the monitor file.
+// File is the "players" section of a Workspace in the ping file.
 type File struct {
 	Enabled bool `json:"enabled"`
 	// Layout is a known layout (LayoutByID); TeamOrder is the team order of

@@ -10,12 +10,12 @@ User=@USER@
 Group=@USER@
 # The release's own tools (bundled iperf3) come first.
 Environment=PATH=@PREFIX@/current/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-Environment=MONITOR_SNMP_EXPORTER=@SNMP_LISTEN@
-Environment=MONITOR_SOMNUS_SNMP=@SOMNUS_SNMP_LISTEN@
-Environment=MONITOR_SNMP_AUTH_FILE=@ETC@/snmp/auth.yml
-Environment=MONITOR_PING_LISTEN=@PING_LISTEN@
-Environment=MONITOR_PROBE=@PROBE_LISTEN@
-Environment=MONITOR_PROMETHEUS=@PROM_LISTEN@
+Environment=SOMNUS_SNMP_EXPORTER=@SNMP_LISTEN@
+Environment=SOMNUS_SNMP=@SOMNUS_SNMP_LISTEN@
+Environment=SOMNUS_SNMP_AUTH_FILE=@ETC@/snmp/auth.yml
+Environment=SOMNUS_PING_LISTEN=@PING_LISTEN@
+Environment=SOMNUS_PROBE=@PROBE_LISTEN@
+Environment=SOMNUS_PROMETHEUS=@PROM_LISTEN@
 ExecStart=@PREFIX@/current/bin/somnus serve -config @ETC@/config.json
 Restart=on-failure
 RestartSec=5s

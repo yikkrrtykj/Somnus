@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -31,7 +33,8 @@ func (f *rangeFake) QueryRawSamples(_ context.Context, q string, at time.Time) (
 		ok := true
 		for _, l := range []string{"job", "target_ip", "instance", "custom_id"} {
 			if v, has := s.Labels[l]; has && strings.Contains(q, l+"=") && !strings.Contains(q, l+`="`+v+`"`) {
-				ok = false
+				re := regexp.MustCompile(l + `=~"([^"]*)"`).FindStringSubmatch(q)
+				ok = ok && re != nil && slices.Contains(strings.Split(re[1], "|"), v)
 			}
 		}
 		if !ok {
