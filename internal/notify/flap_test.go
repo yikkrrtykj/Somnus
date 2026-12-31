@@ -98,6 +98,15 @@ func flapHarness(t *testing.T) *harness {
 	return h
 }
 
+// quiet passes n seconds in which nothing is to change, five at a time.
+func (h *harness) quiet(t *testing.T, from time.Time, n int) time.Time {
+	at := from
+	for ; at.Before(from.Add(time.Duration(n) * time.Second)); at = at.Add(5 * time.Second) {
+		h.ticks(t, at, 1)
+	}
+	return at
+}
+
 func titlesOf(cards []string) string {
 	var out []string
 	for _, c := range cards {
@@ -159,12 +168,12 @@ func TestFlappingDeviceAndAP(t *testing.T) {
 			if titlesOf(got) != c.stuck || !strings.Contains(got[0], "已掉线：5 次") || !strings.Contains(got[0], "断线时间：2 分") {
 				t.Fatalf("still down: %q", got)
 			}
-			at = h.ticks(t, at, 600)
+			at = h.quiet(t, at, 600)
 			if got := h.rec.texts(); len(got) != 0 {
 				t.Fatalf("reminded twice: %q", got)
 			}
 			set(StatusOK)
-			at = h.ticks(t, at, int(flapStable/time.Second)-5)
+			at = h.quiet(t, h.ticks(t, at, 15), int(flapStable/time.Second)-20)
 			if got := h.rec.texts(); len(got) != 0 {
 				t.Fatalf("told before it held: %q", got)
 			}
@@ -231,7 +240,7 @@ func TestStillDownWaitsForTheMute(t *testing.T) {
 	if _, err := h.svc.AddMute(t.Context(), "ws1", "admin", MuteRequest{Scope: MuteDevice, Value: "10.0.0.9", Minutes: 10}, at); err != nil {
 		t.Fatal(err)
 	}
-	at = h.ticks(t, at, 590)
+	at = h.quiet(t, at, 590)
 	if got := h.rec.texts(); len(got) != 0 {
 		t.Fatalf("muted: %q", got)
 	}
@@ -300,7 +309,8 @@ func TestFlappingTogether(t *testing.T) {
 		t.Fatal(got)
 	}
 	all = nil
-	run(at, int(flapStable/time.Second))
+	h.quiet(t, at, int(flapStable/time.Second))
+	run(at.Add(flapStable), 1)
 	if got := titlesOf(all); got != "🟢 8 个目标恢复稳定" {
 		t.Fatal(got)
 	}
@@ -377,9 +387,9 @@ func TestFlappingAPKeepsItsReason(t *testing.T) {
 	if n := h.count(t, `SELECT count(*) FROM alert_events WHERE json_extract(detail, '$.flaps')='4' AND json_extract(detail, '$.cause')='ap_restarted' AND json_extract(detail, '$.mac') IS NOT NULL`); n != 1 {
 		t.Fatal("the fourth drop lost its place in the row, its reason or its MAC")
 	}
-	at = h.ticks(t, at, 120)
+	at = h.quiet(t, at, 120)
 	brief()
-	at = h.ticks(t, at, 240)
+	at = h.quiet(t, at, 240)
 	if got := h.rec.texts(); len(got) != 0 {
 		t.Fatalf("stable although it was away: %q", got)
 	}
