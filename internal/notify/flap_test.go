@@ -10,6 +10,7 @@ import (
 // A line that keeps dropping: two drops are told as usual, then one card, and
 // one more once it has held. Every drop is in the history with its own times.
 func TestFlappingLine(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, false)
 	h.ch.Rules.Classes = DefaultClasses()
 	var cards []string
@@ -129,6 +130,7 @@ func TestFlappingDeviceAndAP(t *testing.T) {
 		{ClassAP, 30, "🔴 AP 掉线告警", "🟢 AP 上线恢复", "🔴 AP 反复掉线", "🔴 AP 仍未恢复", "🟢 AP 恢复稳定"},
 	} {
 		t.Run(c.class, func(t *testing.T) {
+			t.Parallel()
 			h := flapHarness(t)
 			set := func(st Status) { h.sigs = []Signal{burstSig(c.class, "X-1", st)} }
 			set(StatusOK)
@@ -194,6 +196,7 @@ func TestFlappingDeviceAndAP(t *testing.T) {
 // The third drop has a card of its own, but one that says it comes and goes:
 // when it stays away the group hears of that too. The same goes for a line.
 func TestLastDropOfARowIsToldAgain(t *testing.T) {
+	t.Parallel()
 	for class, want := range map[string]string{ClassDevice: "🔴 设备反复掉线|🔴 设备仍未恢复", ClassISP: "🔴 外网 ISP 反复断线|🔴 外网 ISP 仍未恢复"} {
 		h := flapHarness(t)
 		set := func(st Status) { h.sigs = []Signal{burstSig(class, "X-1", st)} }
@@ -224,6 +227,7 @@ func TestLastDropOfARowIsToldAgain(t *testing.T) {
 
 // A mute keeps the reminder back until it ends.
 func TestStillDownWaitsForTheMute(t *testing.T) {
+	t.Parallel()
 	h := flapHarness(t)
 	set := func(st Status) { h.sigs = []Signal{burstSig(ClassDevice, "X-1", st)} }
 	set(StatusOK)
@@ -254,6 +258,7 @@ func TestStillDownWaitsForTheMute(t *testing.T) {
 // share every card, and one device that drops on its own does not hold up
 // or join the card of others.
 func TestFlappingTogether(t *testing.T) {
+	t.Parallel()
 	h := flapHarness(t)
 	set := func(st Status) {
 		h.sigs = nil
@@ -319,6 +324,7 @@ func TestFlappingTogether(t *testing.T) {
 // A device on its fourth drop is not told, and a room that fails in the same
 // second still has its one card in time.
 func TestFoldedDropDoesNotHoldUpOthers(t *testing.T) {
+	t.Parallel()
 	h := flapHarness(t)
 	set := func(st, others Status) {
 		h.sigs = []Signal{burstSig(ClassDevice, "X-1", st)}
@@ -351,6 +357,7 @@ func TestFoldedDropDoesNotHoldUpOthers(t *testing.T) {
 // drops it belongs to stays there. An outage too short to be told is no
 // drop, but the AP has not held either.
 func TestFlappingAPKeepsItsReason(t *testing.T) {
+	t.Parallel()
 	h := flapHarness(t)
 	set := func(st Status, at time.Time) {
 		s := burstSig(ClassAP, "AP-1", st)
