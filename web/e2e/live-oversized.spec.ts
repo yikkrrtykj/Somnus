@@ -109,3 +109,75 @@ for (const ask of ["reread", "first read"] as const)
     await expect(page.getByText(/server-\d/)).toHaveCount(0);
     expect(reads.length).toBeLessThanOrEqual(2);
   });
+
+const part = (seq: number, domain: string, available: boolean) => ({ domain, seq, state: { available, version: 0, config_generation: 0, expired: false } });
+
+// The answers to what is asked from now on wait for answer().
+async function holdReads(page: Page) {
+  let answer = () => undefined as void;
+  const held = new Promise<void>((r) => (answer = r as () => void));
+  const state = { waiting: 0, answer: () => answer() };
+  await page.route(LIVE, async (route) => {
+    state.waiting++;
+    await held;
+    await route.fallback();
+  });
+  return state;
+}
+
+// Newer events of other parts arrive before the answer does: what they say
+// nothing of is taken from it, whether it was there before or not.
+test("a part that was not there yet shows once its event is too large", async ({ page }) => {
+  await ownStream(page);
+  await page.goto("/event");
+  await expect(page.getByText("server-1")).toBeVisible();
+  await say(page, "domain", part(1, "event_wan", false));
+  await expect(page.getByText(/server-\d/)).toHaveCount(0);
+  const read = await holdReads(page);
+  await say(page, "resync", { reason: "event_too_large" });
+  await expect.poll(() => read.waiting, { timeout: 8_000 }).toBe(1);
+  await say(page, "domain", part(900, "tournament", false));
+  read.answer();
+  await expect(page.getByText("server-2")).toBeVisible();
+});
+
+test("a part that is gone does not come back with an older answer", async ({ page }) => {
+  const reads = await ownStream(page);
+  await page.goto("/event");
+  await expect(page.getByText("server-1")).toBeVisible();
+  const read = await holdReads(page);
+  await say(page, "resync", { reason: "event_too_large" });
+  await expect.poll(() => read.waiting, { timeout: 8_000 }).toBe(1);
+  await say(page, "domain", part(900, "event_wan", false));
+  await expect(page.getByText(/server-\d/)).toHaveCount(0);
+  read.answer();
+  await expect.poll(() => reads.length).toBe(2);
+  await page.waitForTimeout(1_000);
+  await expect(page.getByText(/server-\d/)).toHaveCount(0);
+});
+
+// A page whose stream went silent reads the snapshot. The computer sleeps
+// while it waits, after the right to read ended.
+test("an answer from before a sleep is not shown after the stream was revoked", async ({ page }) => {
+  await page.addInitScript(() => {
+    const now = Date.now.bind(Date);
+    const w = window as unknown as { slept: number };
+    w.slept = 0;
+    Date.now = () => now() + w.slept;
+  });
+  const sleep = () => page.evaluate(() => void ((window as unknown as { slept: number }).slept += 60_000));
+  const reads = await ownStream(page);
+  await page.goto("/event");
+  await expect(page.getByText("server-1")).toBeVisible();
+  const read = await holdReads(page);
+  await sleep();
+  await expect.poll(() => read.waiting, { timeout: 8_000, intervals: [50] }).toBe(1);
+  await say(page, "revoked", {});
+  await sleep();
+  read.answer();
+  await expect.poll(() => reads.length).toBe(2);
+  await page.waitForTimeout(1_000);
+  await expect(page.getByText(/server-\d/)).toHaveCount(0);
+  // Nor is a stream opened again.
+  expect(await page.evaluate(() => (window as unknown as { stream: { readyState: number } }).stream.readyState)).toBe(2);
+});

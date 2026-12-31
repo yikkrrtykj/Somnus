@@ -56,6 +56,11 @@ interface Store {
   readAt: number; // when the snapshot was last asked for (Date.now)
   reread?: { timer?: ReturnType<typeof setTimeout>; abort: AbortController; again: boolean };
   watch?: ReturnType<typeof setInterval>;
+  watching?: AbortController;
+  // The sequence each domain is of: that of its last event, or of the last
+  // snapshot taken as a whole.
+  whole: number;
+  seqs: Record<string, number>;
 }
 
 const stores = new Map<string, Store>();
@@ -79,7 +84,7 @@ export function reconnect() {
   for (const s of stores.values()) {
     s.es?.close();
     if (s.timer) clearTimeout(s.timer);
-    stopReread(s);
+    stopReads(s);
     s.snap = undefined;
     s.error = undefined;
     s.phase = "loading";
@@ -106,10 +111,9 @@ export function streamOf(eventId: string | undefined): string {
   return i < 0 ? eventId : eventId.slice(0, i);
 }
 
-function newer(a: DomainState, b: DomainState | undefined): boolean {
-  if (!a.available || !b?.available) return !b;
-  return a.version > b.version || (a.version === b.version && Date.parse(a.valid_until ?? "") > Date.parse(b.valid_until ?? ""));
-}
+// The sequence of the stream counts every change of every domain, also that
+// one came or went, which the version of a domain does not tell.
+const seqOf = (s: Store, domain: string) => s.seqs[domain] ?? s.whole;
 
 function setSnapshot(s: Store, snap: LiveSnapshot) {
   // An older snapshot never replaces a newer one of the same stream (late
@@ -118,19 +122,24 @@ function setSnapshot(s: Store, snap: LiveSnapshot) {
   // does.
   if (s.snap && streamOf(snap.event_id) === streamOf(s.snap.event_id) && snap.seq < s.snap.seq) {
     const domains = { ...s.snap.domains };
-    for (const [d, st] of Object.entries(snap.domains)) if (newer(st, domains[d])) domains[d] = st;
+    for (const [d, st] of Object.entries(snap.domains))
+      if (snap.seq >= seqOf(s, d)) {
+        domains[d] = st;
+        s.seqs[d] = snap.seq;
+      }
     s.snap = { ...s.snap, domains };
     return;
   }
   s.snap = snap;
+  s.whole = snap.seq;
+  s.seqs = {};
   s.phase = "ready";
   s.error = undefined;
 }
 
 function patchDomain(s: Store, domain: string, seq: number, state: DomainState) {
-  if (!s.snap) return;
-  const cur = s.snap.domains[domain];
-  if (cur && cur.available && state.available && state.version < cur.version) return;
+  if (!s.snap || seq < seqOf(s, domain)) return;
+  s.seqs[domain] = seq;
   s.snap = { ...s.snap, seq: Math.max(s.snap.seq, seq), domains: { ...s.snap.domains, [domain]: state } };
 }
 
@@ -162,6 +171,7 @@ async function load(s: Store) {
     // Keep the last good snapshot through a transient failure (it turns
     // stale by its own valid_until), never blank the page.
     if (!s.snap || f.phase === "denied") {
+      if (f.phase === "denied") stopReads(s);
       s.phase = f.phase;
       s.error = f.error;
     }
@@ -209,7 +219,10 @@ function reread(s: Store) {
   );
 }
 
-function stopReread(s: Store) {
+// No answer to what was asked for so far is taken any more.
+function stopReads(s: Store) {
+  s.abort?.abort();
+  s.watching?.abort();
   clearTimeout(s.reread?.timer);
   s.reread?.abort.abort();
   s.reread = undefined;
@@ -226,10 +239,11 @@ const WATCH_MS = 4_000;
 async function watch(s: Store) {
   if (Date.now() - s.heard < SILENT_MS || s.phase === "denied" || s.es?.readyState === EventSource.CLOSED) return;
   const ac = new AbortController();
+  s.watching = ac;
   const timeout = setTimeout(() => ac.abort(), WATCH_MS - 500);
   try {
     const snap = await readLive(s, ac.signal);
-    if (s.closed || Date.now() - s.heard < SILENT_MS) return;
+    if (s.closed || ac.signal.aborted || Date.now() - s.heard < SILENT_MS) return;
     setSnapshot(s, snap);
     s.es?.close();
     connect(s);
@@ -283,8 +297,7 @@ function connect(s: Store) {
     es.close();
     s.heard = Date.now();
     // What was asked for before may not be shown any more.
-    s.abort?.abort();
-    stopReread(s);
+    stopReads(s);
     s.connected = false;
     s.phase = "denied";
     emit(s);
@@ -311,7 +324,7 @@ function connect(s: Store) {
 function acquire(ws: string): Store {
   let s = stores.get(ws);
   if (!s) {
-    s = { ws, phase: "loading", connected: false, listeners: new Set(), refs: 0, retries: 0, closed: false, version: 0, heard: Date.now(), readAt: 0 };
+    s = { ws, phase: "loading", connected: false, listeners: new Set(), refs: 0, retries: 0, closed: false, version: 0, heard: Date.now(), readAt: 0, whole: 0, seqs: {} };
     stores.set(ws, s);
     void load(s);
     connect(s);
@@ -326,8 +339,7 @@ function release(s: Store) {
   if (--s.refs > 0) return;
   s.closed = true;
   s.es?.close();
-  s.abort?.abort();
-  stopReread(s);
+  stopReads(s);
   if (s.timer) clearTimeout(s.timer);
   if (s.watch) clearInterval(s.watch);
   stores.delete(s.ws);

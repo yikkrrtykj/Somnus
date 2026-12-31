@@ -2,6 +2,7 @@ package dhcp
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -94,5 +95,51 @@ func TestKeaReadLeavesNoIdleConnection(t *testing.T) {
 	}
 	if n := open.Load(); n != 0 {
 		t.Fatalf("%d connection(s) left open after the read", n)
+	}
+}
+
+// A service that stops does not wait for a device that does not answer, and
+// what ended then says nothing about the device.
+func TestStoppingEndsTheReadsInHand(t *testing.T) {
+	asked := make(chan struct{}, 4)
+	silent := func(context.Context, string, string) (net.Conn, error) {
+		c, far := net.Pipe()
+		go io.Copy(io.Discard, far)
+		asked <- struct{}{}
+		return c, nil
+	}
+	cfg := ciscoCfg("192.0.2.1:23")
+	for name, read := range map[string]func(*Service) error{
+		"pools": func(s *Service) error {
+			v, err := s.Dashboard(context.Background(), "ws", false)
+			if v.Error != "" {
+				t.Errorf("reported as a device failure: %s", v.Error)
+			}
+			return err
+		},
+		"leases": func(s *Service) error { _, err := s.Leases(context.Background(), "ws"); return err },
+		"login":  func(s *Service) error { _, err := s.Test(context.Background(), "ws"); return err },
+		"host key": func(s *Service) error {
+			_, err := s.ProbeHostKey(context.Background(), "ws", &HostKeyProbeRequest{Address: "192.0.2.1"})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stopping, stop := context.WithCancel(context.Background())
+			defer stop()
+			fp := "s"
+			s := &Service{Provider: provider(cfg, &fp), Dial: silent, Stopping: stopping, Step: 20 * time.Second, Total: 20 * time.Second}
+			go func() {
+				<-asked
+				stop()
+			}()
+			began := time.Now()
+			if err := read(s); !errors.Is(err, context.Canceled) {
+				t.Errorf("ended with %v", err)
+			}
+			if took := time.Since(began); took > 5*time.Second {
+				t.Errorf("ended after %s", took)
+			}
+		})
 	}
 }

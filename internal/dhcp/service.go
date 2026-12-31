@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"net"
 	"net/netip"
 	"net/url"
@@ -55,6 +56,9 @@ type Service struct {
 	Step        time.Duration
 	Total       time.Duration
 	MinInterval time.Duration // floor is always MinIntervalSeconds (30 s)
+	// Stopping ends the reads in hand when it is done: a service that stops
+	// does not wait for a slow device. Nil: never.
+	Stopping context.Context
 
 	mu      sync.Mutex
 	state   map[string]*wsState
@@ -691,6 +695,9 @@ func (s *Service) Dashboard(ctx context.Context, ws string, force bool) (View, e
 	st.mu.Lock()
 	st.inflight = false
 	st.mu.Unlock()
+	if errors.Is(rerr, context.Canceled) {
+		return View{}, rerr
+	}
 
 	if scopeErr := s.verifyScopeAfterDevice(ctx, ws, st, startEpoch, fp, devKey); scopeErr != nil {
 		return View{}, scopeErr
@@ -715,9 +722,30 @@ func (s *Service) Dashboard(ctx context.Context, ws string, force bool) (View, e
 	return s.view(cfg, st, end, false, false), nil
 }
 
+// deviceContext bounds one device session. It is detached from the caller: a
+// browser that leaves or reloads the page must not cut the session short and
+// have that cancellation recorded as a device timeout (shared lastErr and the
+// 30 s device cooldown seen by everyone).
+func (s *Service) deviceContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.TotalTimeout())
+	if s.Stopping == nil {
+		return c, cancel
+	}
+	unhook := context.AfterFunc(s.Stopping, cancel)
+	return c, func() { unhook(); cancel() }
+}
+
+// stopped is the error of a device session that ended because the service
+// stops: it says nothing about the device.
+func (s *Service) stopped(err error) error {
+	if err != nil && s.Stopping != nil && s.Stopping.Err() != nil {
+		return context.Canceled
+	}
+	return err
+}
+
 func (s *Service) read(ctx context.Context, cfg Config, fn func(Reader, context.Context) (any, error)) (any, time.Duration, error) {
-	step, total := s.stepTimeout(), s.TotalTimeout()
-	r, err := NewReader(cfg, s.Dial, step)
+	r, err := NewReader(cfg, s.Dial, s.stepTimeout())
 	if err != nil {
 		return nil, 0, err
 	}
@@ -727,16 +755,11 @@ func (s *Service) read(ctx context.Context, cfg Config, fn func(Reader, context.
 	if c, ok := r.(interface{ closeIdle() }); ok {
 		defer c.closeIdle()
 	}
-	// The device read is detached from the caller: a browser that leaves
-	// or reloads the page must not cut the session short and have that
-	// cancellation recorded as a device timeout (shared lastErr and the
-	// 30 s device cooldown seen by everyone). The read stays bounded by
-	// the total timeout.
-	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), total)
+	c, cancel := s.deviceContext(ctx)
 	defer cancel()
 	start := time.Now()
 	out, err := fn(r, c)
-	return out, time.Since(start), err
+	return out, time.Since(start), s.stopped(err)
 }
 
 func (s *Service) stepTimeout() time.Duration {
@@ -943,9 +966,9 @@ func (s *Service) ProbeHostKey(ctx context.Context, ws string, req *HostKeyProbe
 	startEpoch := st.epoch
 	st.mu.Unlock()
 
-	// Detached like read(): a closed page must not count as a device timeout.
-	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.TotalTimeout())
+	cctx, cancel := s.deviceContext(ctx)
 	res, perr := ProbeHostKey(cctx, s.Dial, probeCfg, s.stepTimeout())
+	perr = s.stopped(perr)
 	cancel()
 	s.releaseProbe(dev, s.now())
 

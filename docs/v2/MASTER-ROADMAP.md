@@ -166,7 +166,7 @@ archive-<workspace_id>-<timestamp>/
 
 
 * **Prometheus Admin API 安全与单场清理规程**：
-* 调用 Prometheus `/api/v1/admin/tsdb/snapshot` 需启用 `--web.enable-admin-api`。为防止暴露删库风险，Prometheus **必须严格绑定 `127.0.0.1` 或仅内部隔离网络可达**，严禁直接暴露给场馆局域网，统一由 Go Core 鉴权后内部触发。
+* 调用 Prometheus `/api/v1/admin/tsdb/snapshot` 需启用 `--web.enable-admin-api`。归档没有做，2.3.2 起不再启用这个参数；以后要做归档，须重新评审。Prometheus **必须严格绑定 `127.0.0.1` 或仅内部隔离网络可达**，严禁直接暴露给场馆局域网。
 * 由于 TSDB Snapshot 打包当前在线实例全部 Block，已经证明确含单一 Workspace 的便携服务器切换赛事时遵循强制闭环：**单场赛事结束 → 生成 Archive 归档包 → 执行 `SHA256SUMS` 校验与隔离恢复演练 → 验证通过后才允许清理在线 TSDB 与工作库 → 开启下一场赛事**。
 
 

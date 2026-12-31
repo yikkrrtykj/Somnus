@@ -55,7 +55,9 @@ func (a *App) iperfSettings(ctx context.Context, ws string) (iperf.Settings, err
 }
 
 func (a *App) newDiagnostics() {
-	a.DHCP = &dhcp.Service{Provider: a.dhcpProvider, Step: a.Config.DHCPStepTimeout.D(), Total: a.Config.DHCPTotalTimeout.D()}
+	var stopping context.Context
+	stopping, a.stopDHCP = context.WithCancel(context.Background())
+	a.DHCP = &dhcp.Service{Provider: a.dhcpProvider, Stopping: stopping, Step: a.Config.DHCPStepTimeout.D(), Total: a.Config.DHCPTotalTimeout.D()}
 	if a.Config.IPerfPath != "" {
 		a.IPerf = &iperf.Runner{Path: a.Config.IPerfPath, Total: a.Config.IPerfTimeout.D(),
 			Audit: func(ctx context.Context, actor, ws, action, object, result string, detail map[string]any) {

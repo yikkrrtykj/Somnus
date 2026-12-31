@@ -90,8 +90,9 @@ type App struct {
 	Exec      *wsconfig.Executor
 	// DHCP and IPerf are the operator diagnostics (V2.0-D F01; IPerf nil
 	// when iperf_path is empty).
-	DHCP  *dhcp.Service
-	IPerf *iperf.Runner
+	DHCP     *dhcp.Service
+	stopDHCP context.CancelFunc
+	IPerf    *iperf.Runner
 	// Notify evaluates alerts and delivers Feishu notifications (V2.0-E).
 	Notify *notify.Service
 	// Syslog receives switch logs for network-event alerts and the log
@@ -567,6 +568,7 @@ func (a *App) Serve(ctx context.Context, ready func(addr string)) error {
 		a.Live.Close()
 	}
 	a.API.Stop()
+	a.stopDHCP()
 	if a.IPerf != nil {
 		a.IPerf.Shutdown() // a running test is stopped, never left behind
 	}
