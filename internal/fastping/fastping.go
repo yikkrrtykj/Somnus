@@ -47,6 +47,10 @@ type Loss struct {
 	Clean bool
 	// Row is how many of the newest pings were lost, up to the last answer.
 	Row int
+	// Most is the most lost in a row, of the rows that reach into those ten
+	// seconds: it stays when the answers are back. Shown only. 0 also of a
+	// program before 2.3.3, which does not tell.
+	Most int
 }
 
 // wish is what one owner asked for, last at seen.
@@ -208,9 +212,9 @@ func (p *Pinger) exchange(ctx context.Context) error {
 	return nil
 }
 
-// parse reads the answer: "ADDRESS COVERED LOST RECENT CLEAN ROW" to a line,
-// RECENT being "-" while there are too few results. Further fields are of a
-// newer program and left alone. A line that cannot be read spoils the answer:
+// parse reads the answer: "ADDRESS COVERED LOST RECENT CLEAN ROW MOST" to a
+// line, RECENT being "-" while there are too few results. A program before
+// 2.3.3 has no MOST; further fields are of a newer one and left alone. A line that cannot be read spoils the answer:
 // half of the figures would look like all of them.
 func parse(r io.Reader) ([]figures, error) {
 	var out []figures
@@ -224,7 +228,7 @@ func parse(r io.Reader) ([]figures, error) {
 			return nil, bad
 		}
 		var f figures
-		var errs [5]error
+		var errs [6]error
 		f.addr, errs[0] = netip.ParseAddr(w[0])
 		f.seconds, errs[1] = strconv.ParseFloat(w[1], 64)
 		f.lost, errs[2] = strconv.ParseFloat(w[2], 64)
@@ -233,7 +237,10 @@ func parse(r io.Reader) ([]figures, error) {
 		}
 		f.loss.Clean = w[4] == "1"
 		f.loss.Row, errs[4] = strconv.Atoi(w[5])
-		if errors.Join(errs[:]...) != nil || !(f.seconds >= 0 && f.lost >= 0 && f.loss.Fraction >= 0 && f.loss.Fraction <= 1 && f.loss.Row >= 0) {
+		if len(w) > 6 {
+			f.loss.Most, errs[5] = strconv.Atoi(w[6])
+		}
+		if errors.Join(errs[:]...) != nil || !(f.seconds >= 0 && f.lost >= 0 && f.loss.Fraction >= 0 && f.loss.Fraction <= 1 && f.loss.Row >= 0 && f.loss.Most >= 0) {
 			return nil, bad
 		}
 		out = append(out, f)

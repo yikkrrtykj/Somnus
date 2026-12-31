@@ -125,6 +125,8 @@ export interface Gateway {
   // Spread of the window's samples, shown as jitter.
   rtt_stddev_ms?: number | null;
   loss: number | null;
+  // The most pings lost in a row lately; absent for none.
+  most_lost?: number;
 }
 
 export interface InfraSnapshot {
@@ -200,6 +202,8 @@ export interface PingResult {
   // Spread of the window's samples, shown as jitter.
   rtt_stddev_ms?: number | null;
   loss: number | null;
+  // The most pings lost in a row lately; absent for none.
+  most_lost?: number;
   sample_at: string | null;
 }
 

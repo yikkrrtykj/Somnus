@@ -81,6 +81,18 @@ function reading(p: PingResult): Reading {
   return "ok";
 }
 
+// Two and more pings lost in a row lately, told on when it answers again: one
+// is what the loss says already, and a device that is down has its own word.
+export function MostLost({ p }: { p: { most_lost?: number; state: string } }) {
+  const { t } = useTranslation();
+  if (!p.most_lost || p.most_lost < 2 || !["up", "degraded"].includes(p.state)) return null;
+  return (
+    <span className="whitespace-nowrap text-state-degraded" title={t("proto.ping.mostLostHint")} data-testid="most-lost">
+      {t("proto.ping.mostLost", { n: p.most_lost })}
+    </span>
+  );
+}
+
 const troubled = (p: PingResult) => ["critical", "degraded"].includes(pingState(p.state));
 
 export function flatStats(f: Flat) {
@@ -153,6 +165,7 @@ function Card({ p, hist, range, selected, onToggle, disabled, own, onEdit }: Ite
         <span className="text-slate-400">
           {t(lost)} {fmtPct(p.loss === null ? null : p.loss * 100, 1)}
         </span>
+        <MostLost p={p} />
       </div>
       <PingChart hist={hist} window={range} height={58} compact service={isService(own)} />
     </button>
@@ -185,7 +198,12 @@ function TableRow({ p, g, hist, range, selected, onToggle, disabled, own, onEdit
         <StatePill state={state} device />
       </td>
       <td className="whitespace-nowrap text-right font-semibold tabular-nums text-slate-100">{r === "ok" ? fmtMs(p.rtt_ms) : t(`proto.ping.reading.${r}`)}</td>
-      <td className="whitespace-nowrap text-right tabular-nums text-slate-400">{fmtPct(p.loss === null ? null : p.loss * 100, 1)}</td>
+      <td className="whitespace-nowrap text-right tabular-nums text-slate-400">
+        <span className="mr-2">
+          <MostLost p={p} />
+        </span>
+        {fmtPct(p.loss === null ? null : p.loss * 100, 1)}
+      </td>
       <td className="w-[38%] min-w-[12rem] py-0.5 pr-1">
         <PingChart hist={hist} window={range} height={30} compact service={isService(own)} />
       </td>

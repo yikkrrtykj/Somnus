@@ -149,8 +149,8 @@ pub fn list(body: &[u8]) -> Result<HashMap<u32, i64>, String> {
     Ok(out)
 }
 
-/// The answer to POST /v1/pings: "ADDRESS COVERED LOST RECENT CLEAN ROW" to a
-/// line.
+/// The answer to POST /v1/pings: "ADDRESS COVERED LOST RECENT CLEAN ROW MOST"
+/// to a line.
 pub fn losses(v: &[Loss]) -> String {
     let mut s = String::with_capacity(v.len() * 40);
     for l in v {
@@ -165,7 +165,7 @@ pub fn losses(v: &[Loss]) -> String {
             Some(f) => write!(s, "{f}"),
             None => write!(s, "-"),
         };
-        let _ = writeln!(s, " {} {}", u8::from(l.clean), l.row);
+        let _ = writeln!(s, " {} {} {}", u8::from(l.clean), l.row, l.most);
     }
     s
 }
@@ -260,6 +260,7 @@ mod tests {
                 recent: Some(0.05),
                 clean: false,
                 row: 2,
+                most: 3,
             },
             Loss {
                 ip: 0x0a00_0009,
@@ -268,6 +269,7 @@ mod tests {
                 recent: None,
                 clean: false,
                 row: 0,
+                most: 0,
             },
             Loss {
                 ip: 0x0a0a_010b,
@@ -276,6 +278,7 @@ mod tests {
                 recent: Some(0.0),
                 clean: true,
                 row: 0,
+                most: 0,
             },
         ];
         assert_eq!(

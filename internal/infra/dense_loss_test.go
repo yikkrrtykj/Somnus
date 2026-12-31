@@ -33,7 +33,7 @@ func TestDenseLossIsTheFigureAndNotTheState(t *testing.T) {
 		lossy bool
 	}{
 		{"one ping lost", good, &fastping.Loss{Fraction: 0.02}, 0.02, "up", false},
-		{"a burst the probes missed", good, &fastping.Loss{Fraction: 0.3}, 0.3, "up", false},
+		{"a burst the probes missed", good, &fastping.Loss{Fraction: 0.3, Most: 5}, 0.3, "up", false},
 		{"loss a moment ago", lossy, &fastping.Loss{}, 0, Degraded, true},
 		{"none any more", lossy, &fastping.Loss{Clean: true}, 0, "up", false},
 		{"no dense pings", lossy, nil, 0.3, Degraded, true},
@@ -49,6 +49,9 @@ func TestDenseLossIsTheFigureAndNotTheState(t *testing.T) {
 		r := gw(c.s, nil, q, end)
 		if r.Loss == nil || math.Abs(*r.Loss-c.loss) > 1e-9 || r.State != c.state || r.Lossy != c.lossy {
 			t.Errorf("%s: loss %v state %s lossy %v", c.name, *r.Loss, r.State, r.Lossy)
+		}
+		if c.dense != nil && r.MostLost != c.dense.Most {
+			t.Errorf("%s: %d lost in a row", c.name, r.MostLost)
 		}
 		if plain := gw(c.s, nil, testQuality, end); plain.Reachability != r.Reachability || plain.ConsecutiveFailures != r.ConsecutiveFailures {
 			t.Errorf("%s: the dense pings changed what alerts are made of", c.name)

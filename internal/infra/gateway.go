@@ -325,11 +325,13 @@ type GatewayResult struct {
 	RTTSamples    int      `json:"rtt_samples"`
 	// Loss is a fraction (0..1), of the last ten seconds where the target is
 	// pinged densely, else of the window; nil below MinCoverage.
-	Loss                *float64 `json:"loss"`
-	Coverage            float64  `json:"coverage"`
-	ValidSamples        int      `json:"valid_samples"`
-	ScrapeFailures      int      `json:"scrape_failures"`
-	ConsecutiveFailures int      `json:"consecutive_failures"`
+	Loss *float64 `json:"loss"`
+	// MostLost is the most pings lost in a row lately (fastping.Loss.Most).
+	MostLost            int     `json:"most_lost,omitempty"`
+	Coverage            float64 `json:"coverage"`
+	ValidSamples        int     `json:"valid_samples"`
+	ScrapeFailures      int     `json:"scrape_failures"`
+	ConsecutiveFailures int     `json:"consecutive_failures"`
 	// Answered: some probe of the window succeeded.
 	Answered bool `json:"-"`
 	// Lost: the newest probe failed, but the target is not silent yet. The
@@ -557,7 +559,7 @@ func ComputeGateways(ts []GatewayTarget, series []Series, fetchErr map[string]st
 		// yellow; it ends when the loss shown is back at 0.
 		slow := r.Loss
 		if hasDense {
-			r.Loss = &dense.Fraction
+			r.Loss, r.MostLost = &dense.Fraction, dense.Most
 			if dense.Clean && slow != nil {
 				slow = new(float64)
 			}

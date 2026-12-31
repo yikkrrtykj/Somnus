@@ -95,7 +95,7 @@ func TestSharedExamples(t *testing.T) {
 		if got, _ := s.heard(); got != want {
 			t.Fatalf("asked %q, want %q", got, want)
 		}
-		if l, ok := p.Loss(sw.String()); !ok || l != (Loss{Fraction: 0.05, Row: 2}) {
+		if l, ok := p.Loss(sw.String()); !ok || l != (Loss{Fraction: 0.05, Row: 2, Most: 3}) {
 			t.Fatalf("switch: %v %v", l, ok)
 		}
 		if l, ok := p.Loss(seat.String()); !ok || l != (Loss{Clean: true}) {
@@ -153,21 +153,25 @@ func TestOwners(t *testing.T) {
 // The program stops, answers nonsense, comes back: no figure is made up, and
 // the counters are gone and not zero meanwhile.
 func TestNoAnswer(t *testing.T) {
-	good := "10.10.1.11 20 1 0.05 0 1\n"
+	good := "10.10.1.11 20 1 0.05 0 1\n" // a program before 2.3.3
 	for name, answer := range map[string]func() (*http.Response, error){
-		"stopped":       func() (*http.Response, error) { return nil, errors.New("connection refused") },
-		"refuses":       says(400, "bad line"),
-		"another":       says(200, "<html>"),
-		"half a line":   says(200, good+"10.0.0.1 20"),
-		"not a number":  says(200, "10.10.1.11 x 1 0.05 0 0\n"),
-		"NaN":           says(200, "10.10.1.11 20 1 NaN 0 0\n"),
-		"more than all": says(200, "10.10.1.11 20 1 1.5 0 0\n"),
+		"stopped":        func() (*http.Response, error) { return nil, errors.New("connection refused") },
+		"refuses":        says(400, "bad line"),
+		"another":        says(200, "<html>"),
+		"half a line":    says(200, good+"10.0.0.1 20"),
+		"not a number":   says(200, "10.10.1.11 x 1 0.05 0 0\n"),
+		"NaN":            says(200, "10.10.1.11 20 1 NaN 0 0\n"),
+		"more than all":  says(200, "10.10.1.11 20 1 1.5 0 0\n"),
+		"less than none": says(200, "10.10.1.11 20 1 0.05 0 0 -1\n"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			run(t, func(p *Pinger, s *program) {
 				s.now(says(200, good))
 				p.Want("ws", map[netip.Addr]time.Duration{seat: 200 * time.Millisecond})
 				time.Sleep(1500 * time.Millisecond)
+				if l, ok := p.Loss(seat.String()); !ok || l != (Loss{Fraction: 0.05, Row: 1}) {
+					t.Fatalf("an older program: %v %v", l, ok)
+				}
 				s.now(answer)
 				time.Sleep(time.Second)
 				if _, ok := p.Loss(seat.String()); !ok {
@@ -181,10 +185,10 @@ func TestNoAnswer(t *testing.T) {
 					t.Fatalf("counters without an answer:\n%s", m)
 				}
 				_, before := s.heard()
-				s.now(says(200, good[:len(good)-1]+" field of a newer program\n"))
+				s.now(says(200, good[:len(good)-1]+" 4 field of a newer program\n"))
 				time.Sleep(1100 * time.Millisecond)
 				_, after := s.heard()
-				if l, ok := p.Loss(seat.String()); !ok || l.Fraction != 0.05 || after == before {
+				if l, ok := p.Loss(seat.String()); !ok || l != (Loss{Fraction: 0.05, Row: 1, Most: 4}) || after == before {
 					t.Fatalf("back: %v %v", l, ok)
 				}
 			})

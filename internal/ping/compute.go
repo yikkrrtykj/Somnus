@@ -91,6 +91,7 @@ type Result struct {
 	RTTStddevMs         *float64 `json:"rtt_stddev_ms"`
 	RTTSamples          int      `json:"rtt_samples"`
 	Loss                *float64 `json:"loss"`
+	MostLost            int      `json:"most_lost,omitempty"` // infra.GatewayResult.MostLost
 	Coverage            float64  `json:"coverage"`
 	ValidSamples        int      `json:"valid_samples"`
 	ScrapeFailures      int      `json:"scrape_failures"`
@@ -162,7 +163,7 @@ func Compute(in Input, now time.Time) []Result {
 		t := in.Targets[i]
 		r := Result{Target: t, State: g.State, Reason: g.Reason, Reachability: g.Reachability, ReachabilityReason: g.ReachabilityReason,
 			Quality: g.Quality, QualityReason: g.QualityReason, RTTms: g.RTTms, RTTMeanMs: g.RTTMeanMs, RTTMedianMs: g.RTTMedianMs, RTTStddevMs: g.RTTStddevMs,
-			RTTSamples: g.RTTSamples, Loss: g.Loss, Coverage: g.Coverage, ValidSamples: g.ValidSamples, ScrapeFailures: g.ScrapeFailures,
+			RTTSamples: g.RTTSamples, Loss: g.Loss, MostLost: g.MostLost, Coverage: g.Coverage, ValidSamples: g.ValidSamples, ScrapeFailures: g.ScrapeFailures,
 			ConsecutiveFailures: g.ConsecutiveFailures, WindowSeconds: g.WindowSeconds, IntervalSeconds: g.IntervalSeconds,
 			SampleAt: g.SampleAt, Source: g.Source, InfraCounted: InfraCounted(t.Category), Answered: g.Answered, Lost: g.Lost, Lossy: g.Lossy, LossMinute: g.LossMinute}
 		if t.Scope == "ok" || t.Scope == "" {

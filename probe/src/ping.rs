@@ -74,6 +74,8 @@ struct Listed {
     /// The spacing it was sent with: the time it stands for.
     every: i64,
     state: State,
+    /// How many were lost in a row up to this one, itself included.
+    run: u32,
 }
 
 struct Target {
@@ -87,6 +89,8 @@ struct Target {
     pings: [Listed; RING],
     /// Pings lost since the last answer.
     row: u32,
+    /// The same in the order they were sent, whatever answered meanwhile.
+    run: u32,
     since: i64,
     last_lost: Option<i64>,
     covered: i64,
@@ -106,6 +110,8 @@ pub struct Loss {
     pub clean: bool,
     /// How many of the newest pings were lost, up to the last answer.
     pub row: u32,
+    /// The most lost in a row, of the rows that reach into the ten seconds.
+    pub most: u32,
 }
 
 /// A ping on its way: to whom, and its ICMP id and number.
@@ -203,28 +209,35 @@ impl Target {
     fn expire(&mut self, now: i64) {
         while self.open != self.seq.wrapping_add(1) {
             let p = &mut self.pings[usize::from(self.open) % RING];
-            if p.state == State::Waiting {
-                if now - p.sent.mono <= TIMEOUT {
-                    return;
+            match p.state {
+                State::Waiting => {
+                    if now - p.sent.mono <= TIMEOUT {
+                        return;
+                    }
+                    self.run += 1;
+                    p.state = State::Lost;
+                    p.run = self.run;
+                    self.covered += p.every;
+                    self.lost += p.every;
+                    self.last_lost = Some(p.sent.mono);
+                    self.row += 1;
                 }
-                p.state = State::Lost;
-                self.covered += p.every;
-                self.lost += p.every;
-                self.last_lost = Some(p.sent.mono);
-                self.row += 1;
+                State::Answered => self.run = 0,
+                State::None | State::Lost => {}
             }
             self.open = self.open.wrapping_add(1);
         }
     }
 
     fn loss(&self, ip: u32, now: i64) -> Loss {
-        let (mut n, mut all, mut lost) = (0, 0, 0);
+        let (mut n, mut all, mut lost, mut most) = (0, 0, 0, 0);
         for p in &self.pings {
             if matches!(p.state, State::Answered | State::Lost) && now - p.sent.mono <= WINDOW {
                 n += 1;
                 all += p.every;
                 if p.state == State::Lost {
                     lost += p.every;
+                    most = most.max(p.run);
                 }
             }
         }
@@ -236,6 +249,7 @@ impl Target {
             recent: (n >= MIN_RESULTS).then(|| lost as f64 / all as f64),
             clean: self.last_lost.is_none_or(long) && long(self.since),
             row: self.row,
+            most,
         }
     }
 }
@@ -300,6 +314,7 @@ impl<T> Pinger<T> {
                     open: 1,
                     pings: [Listed::default(); RING],
                     row: 0,
+                    run: 0,
                     since: next,
                     last_lost: None,
                     covered: 0,
@@ -352,7 +367,12 @@ impl<T> Pinger<T> {
             self.sent += 1;
             State::Waiting
         };
-        self.targets.get_mut(&ip)?.pings[usize::from(seq) % RING] = Listed { sent, every, state };
+        self.targets.get_mut(&ip)?.pings[usize::from(seq) % RING] = Listed {
+            sent,
+            every,
+            state,
+            run: 0,
+        };
         Some((seq, sent, fate))
     }
 
@@ -676,6 +696,41 @@ mod tests {
             last = now;
         }
         assert!(last == 0 && steps >= 6, "{last} {steps}");
+    }
+
+    /// Five lost in a row and one later on: the five are told until they are
+    /// ten seconds old, although answers came long before.
+    #[test]
+    fn the_most_lost_in_a_row() {
+        let mut s = Sim::new();
+        s.want(&[(SEAT, 200)]);
+        s.run(20 * SECOND);
+        assert_eq!(s.loss(SEAT).unwrap().most, 0);
+        let n = s.count(SEAT);
+        s.net.drop = Box::new(move |_, i| (n + 1..=n + 5).contains(&i) || i == n + 10);
+        s.run(3500 * MS);
+        let l = s.loss(SEAT).unwrap();
+        assert_eq!((l.row, l.most), (0, 5));
+        s.run(6 * SECOND);
+        assert_eq!(s.loss(SEAT).unwrap().most, 5);
+        s.run(1500 * MS);
+        assert_eq!(s.loss(SEAT).unwrap().most, 1);
+        s.run(2 * SECOND);
+        assert_eq!(s.loss(SEAT).unwrap().most, 0);
+        // An outage longer than the window, and than the pings that are kept.
+        s.net.drop = Box::new(|_, _| true);
+        let n = s.count(SEAT);
+        s.run(200 * SECOND);
+        s.net.drop = Box::new(|_, _| false);
+        let n = s.count(SEAT) - n;
+        s.run(4 * SECOND);
+        let l = s.loss(SEAT).unwrap();
+        assert!(
+            l.row == 0 && l.most.abs_diff(n) <= 1 && n > 190,
+            "{l:?} {n}"
+        );
+        s.run(10 * SECOND);
+        assert_eq!(s.loss(SEAT).unwrap().most, 0);
     }
 
     #[test]

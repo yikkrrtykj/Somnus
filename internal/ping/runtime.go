@@ -1176,6 +1176,7 @@ func degradeResult(res *Result, why string) {
 	res.State, res.Reachability, res.Quality = "unknown", "unknown", "unknown"
 	res.Reason, res.ReachabilityReason, res.QualityReason = why, why, why
 	res.RTTms, res.RTTMeanMs, res.RTTMedianMs, res.RTTStddevMs, res.Loss = nil, nil, nil, nil, nil
+	res.MostLost = 0
 	res.Trend = nil
 }
 
