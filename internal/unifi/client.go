@@ -140,6 +140,10 @@ type Client struct {
 // are read at the pace they always were.
 const stationsEvery = 9 * time.Second
 
+// ReadTimeout bounds one login and Read together: several requests, of which a
+// large controller may take seconds each.
+const ReadTimeout = 40 * time.Second
+
 // New returns a client; nothing is sent before Read.
 func New(s Settings) *Client {
 	jar, _ := cookiejar.New(nil)

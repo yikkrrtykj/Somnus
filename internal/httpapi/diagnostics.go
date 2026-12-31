@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
@@ -20,12 +21,17 @@ import (
 // MAC), the login test and every iPerf action need diagnostics.run
 // (Admin / Operator). Device-touching actions are POST (CSRF + Origin).
 func diagnosticsRoutes(s *Server) []Route {
+	// A read goes on when the page is left, and its answer must still go out.
+	var device time.Duration
+	if s.deps.DHCP != nil {
+		device = s.deps.DHCP.TotalTimeout() + 5*time.Second
+	}
 	return []Route{
-		{Method: "GET", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Handler: s.dhcpView},
-		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp/refresh", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.dhcpRefresh},
-		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp/leases", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: withService(s.dhcpService, s.dhcpLeases)},
-		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp/test", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: withService(s.dhcpService, s.dhcpTest)},
-		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp/ssh-hostkey/probe", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: withService(s.dhcpService, s.dhcpProbeHostKey)},
+		{Method: "GET", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Timeout: device, Handler: s.dhcpView},
+		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp/refresh", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Timeout: device, Handler: s.dhcpRefresh},
+		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp/leases", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Timeout: device, Handler: withService(s.dhcpService, s.dhcpLeases)},
+		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp/test", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Timeout: device, Handler: withService(s.dhcpService, s.dhcpTest)},
+		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/dhcp/ssh-hostkey/probe", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Timeout: device, Handler: withService(s.dhcpService, s.dhcpProbeHostKey)},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/diagnostics/iperf", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.iperfView},
 		{Method: "POST", Path: "/api/v2/workspaces/{ws}/diagnostics/iperf", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.iperfStart},
 		{Method: "GET", Path: "/api/v2/workspaces/{ws}/diagnostics/iperf/{id}", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.iperfTask},

@@ -502,6 +502,11 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 		t.Fatalf("expected snmp/auth.yml mode 0600, got err=%v mode=%v", err, info.Mode())
 	}
 
+	// Nothing deletes from the stored history over HTTP.
+	if strings.Contains(read(t, filepath.Join(unitDir, "monitor-v2-prometheus.service")), "--web.enable-admin-api") {
+		t.Error("Prometheus serves its admin API")
+	}
+
 	unitNames := []string{
 		"monitor-v2.service",
 		"monitor-v2-prometheus.service",

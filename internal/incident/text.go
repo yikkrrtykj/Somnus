@@ -210,7 +210,7 @@ var missing = map[string][2]string{
 	"switch_log_cut": {"接口记录过多，只含最近", "too many port events, the newest only"}, "topology": {"拓扑变化没读到", "topology changes not read"},
 	"topology_cut": {"拓扑变化过多，只含最近", "too many topology changes, the newest only"}, "records": {"其他事件没读到", "other events not read"}, "records_cut": {"其他事件每类只含最近 200 条", "at most 200 other events of each kind"},
 	"firewall": {"防火墙主备记录没读到", "firewall roles not read"}, "record_gaps": {"监控停机记录没读到", "gaps of the record not read"}, "probes": {"Ping 记录没读到", "ping record not read"},
-	"wan": {"外网流量没读到", "line traffic not read"}, "seats": {"选手丢包没读到", "player loss not read"}, "fault_seats": {"受影响座位没读到", "affected seats not read"}, "notes": {"处置记录没读到", "notes not read"},
+	"wan": {"外网流量没读到", "line traffic not read"}, "wan_part": {"部分时段外网流量没读到", "part of the line traffic not read"}, "seats": {"选手丢包没读到", "player loss not read"}, "fault_seats": {"受影响座位没读到", "affected seats not read"}, "notes": {"处置记录没读到", "notes not read"},
 }
 
 func (w writer) missing(list []string) string {

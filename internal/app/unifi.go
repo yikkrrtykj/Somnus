@@ -188,7 +188,8 @@ func (a *App) testUniFi(ctx context.Context, ws string, u wsconfig.UniFi, passwo
 	if !unifi.ValidURL(s.URL) || s.Username == "" {
 		return httpapi.UniFiTest{Error: "url_invalid"}, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	// As long as the monitoring itself waits: what it can read passes here.
+	ctx, cancel := context.WithTimeout(ctx, unifi.ReadTimeout)
 	defer cancel()
 	c := unifi.New(s)
 	defer c.Close()

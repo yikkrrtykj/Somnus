@@ -9,7 +9,7 @@
 安装包面向空白主机，不依赖 Docker，已内置全部固定版本、经 SHA-256 校验的组件：
 
 - `monitor`、`v2soak`（CGO_ENABLED=0 静态二进制，已内嵌前端）
-- Prometheus `3.17.0`（含 `promtool`，监听回环并启用 `--web.enable-lifecycle` 与 `--web.enable-admin-api`）
+- Prometheus `3.17.0`（含 `promtool`，监听回环并启用 `--web.enable-lifecycle`）
 - `somnus-probe`（Ping、TCP 和网页检测，本仓库 `probe/` 编译，服务只有 `CAP_NET_RAW` 一项权限）
 - SNMP Exporter `0.26.0`（加载随包附带的 `snmp/upstream.yml`、`snmp/modules.yml` 与 `snmp/auth.yml`）
 - `somnus-snmp`（自己的 SNMP 采集程序，本仓库 `probe/snmp` 编译，服务没有任何特权）；和 SNMP Exporter 一起安装，由哪个采集在系统健康页选，见第 12 节

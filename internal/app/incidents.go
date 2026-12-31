@@ -733,24 +733,31 @@ func (x *incidents) Day(ctx context.Context, ws, day string) (incident.Saved, in
 	if len(in.Events) == notify.MaxBetween {
 		miss("alerts_cut", nil)
 	}
-	if in.Gaps, in.GapsKnown, err = x.gaps(ctx, in.From, in.To); err != nil {
-		miss("record_gaps", err)
-	}
-	if in.Lines, err = x.lines(ctx, ws, in.From, in.To); err != nil {
-		miss("wan", err)
-	}
-	if in.SeatLoss, err = x.seatLoss(ctx, ws, in.From, in.To); err != nil {
-		miss("seats", err)
-	}
+	// What the database has first: it is not lost with a history that answers
+	// slowly.
 	if in.Written, err = x.Store.WithAction(ctx, ws); err != nil {
 		miss("notes", err)
 	}
 	in.Event = x.event(ctx, ws)
+	if in.Gaps, in.GapsKnown, err = x.gaps(ctx, in.From, in.To); err != nil {
+		miss("record_gaps", err)
+	}
+	if in.Lines, err = x.lines(ctx, ws, in.From, in.To); err != nil {
+		what := "wan"
+		if slices.ContainsFunc(in.Lines, func(l incident.Line) bool { return l.PeakIn != nil || l.PeakOut != nil }) {
+			what = "wan_part"
+		}
+		miss(what, err)
+	}
+	if in.SeatLoss, err = x.seatLoss(ctx, ws, in.From, in.To); err != nil {
+		miss("seats", err)
+	}
 	b, err := incident.NewBody(incident.NewDay(in), loc)
 	return incident.Saved{Kind: incident.KindDaily, Ref: day, Subject: day}, b, err
 }
 
-// lines are the Internet lines, or those of only, with their rates.
+// lines are the Internet lines, or those of only, with their rates. A part of
+// the time that could not be read is an error beside what was read.
 func (x *incidents) lines(ctx context.Context, ws string, from, to time.Time, only ...string) ([]incident.Line, error) {
 	if x.app.Infra == nil {
 		return nil, nil
@@ -773,6 +780,7 @@ func (x *incidents) lines(ctx context.Context, ws string, from, to time.Time, on
 			out[i].MeanIn, out[i].MeanOut = means[i][0].value(), means[i][1].value()
 		}
 	}()
+	var failed error
 	const part = 6 * time.Hour
 	for i := 0; i < len(ids); i += infra.WANHistoryMaxLines {
 		some := ids[i:min(len(ids), i+infra.WANHistoryMaxLines)]
@@ -787,6 +795,9 @@ func (x *incidents) lines(ctx context.Context, ws string, from, to time.Time, on
 			}
 			for k, l := range res.Lines {
 				o := &out[i+k]
+				if l.Error != "" {
+					failed = fmt.Errorf("traffic of a line: %s", l.Error)
+				}
 				o.PeakOverS = max(o.PeakOverS, res.PeakWindowSeconds)
 				for _, p := range l.Points {
 					in, sent := p.Peak()
@@ -802,7 +813,7 @@ func (x *incidents) lines(ctx context.Context, ws string, from, to time.Time, on
 			}
 		}
 	}
-	return out, nil
+	return out, failed
 }
 
 type mean struct {

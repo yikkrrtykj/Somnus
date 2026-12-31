@@ -566,6 +566,7 @@ func (a *App) Serve(ctx context.Context, ready func(addr string)) error {
 		// End the event streams first: Shutdown waits for active requests.
 		a.Live.Close()
 	}
+	a.API.Stop()
 	if a.IPerf != nil {
 		a.IPerf.Shutdown() // a running test is stopped, never left behind
 	}
@@ -612,6 +613,11 @@ func (a *App) prune(ctx context.Context) {
 		a.Logger.Warn("audit retention failed", "error", err.Error())
 	} else if n > 0 {
 		a.Logger.Info("audit retention", "pruned_rows", n)
+	}
+	if n, err := a.Auth.PruneSessions(ctx); err != nil {
+		a.Logger.Warn("session retention failed", "error", err.Error())
+	} else if n > 0 {
+		a.Logger.Info("session retention", "pruned_rows", n)
 	}
 	list, err := a.Workspaces.List(ctx, nil)
 	if err != nil {

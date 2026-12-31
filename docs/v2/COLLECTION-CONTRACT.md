@@ -240,7 +240,7 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 | `sse_max_connections` | 512 | 1–10000 | 进程级 SSE 连接上限（超出 429） |
 | `sse_max_per_principal` | 128 | 1–max | 每主体 SSE 连接上限；一个大屏链接算一个主体，发给多少人都共用这个数，满了只影响后来的人（页面改为每 10 秒读一次），给其他账号和其他链接留着位置 |
 | `sse_max_per_workspace` | 320 | 1–4096 | 每 Workspace SSE 连接上限（超出 429，B3-R05） |
-| `sse_max_event_bytes` | 2 MiB | 4 KiB–16 MiB | 单个事件编码上限；超出只发 `resync`（`event_too_large`），不发截断数据 |
+| `sse_max_event_bytes` | 2 MiB | 4 KiB–16 MiB | 单个事件编码上限；超出只发 `resync`（`event_too_large`），不发截断数据，也不跟 `snapshot`；页面自己读 `/live`，持续过大时每 5 s 一次 |
 | `sse_heartbeat` | 15 s | 1 s–1 m | 心跳注释 |
 | `sse_revalidate_interval` | 5 s | 1 s–1 m | 重新校验会话与权限；登出或权限变化发送 `revoked` 并断开 |
 
