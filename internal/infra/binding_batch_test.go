@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // refReadDeviceWindows 与 refHolders 是批量化之前的逐地址查询，

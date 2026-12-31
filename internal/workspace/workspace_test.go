@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
 )
 
 func TestConditionalRevisionAndDefaults(t *testing.T) {

@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
 )
 
 // ARPLookup reads cached SNMP ARP evidence for attaching servers to edge switch ports.

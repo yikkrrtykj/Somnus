@@ -7,7 +7,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
+	"github.com/yikkrrtykj/somnus/internal/identity"
 )
 
 // tableOf files walked columns by row index, as walkColumns does.

@@ -4,10 +4,10 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 // configRoutes are the 2.0-C C2-C4 configuration transaction endpoints.

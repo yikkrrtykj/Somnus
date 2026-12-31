@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/storage"
 )
 
 // The expected verdicts are a golden made at tag second.2.5.

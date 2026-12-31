@@ -4,8 +4,8 @@ import (
 	"math"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/counter"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/ingest/counter"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // CounterSamples is the reference reader of the raw counter templates,

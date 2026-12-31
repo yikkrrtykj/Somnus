@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
 )
 
 // Watching needs no account: the routes marked Open answer a request

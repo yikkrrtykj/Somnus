@@ -3,7 +3,7 @@ package topology
 import (
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/infra"
 )
 
 // RC.4 I: stack members and firewall HA units are read from evidence

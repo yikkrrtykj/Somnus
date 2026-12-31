@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 // RC.4 H: the display fast path goes through the whole transaction

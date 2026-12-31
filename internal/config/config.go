@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
+	"github.com/yikkrrtykj/somnus/internal/logging"
 )
 
 // MaxFileBytes bounds the configuration file size.

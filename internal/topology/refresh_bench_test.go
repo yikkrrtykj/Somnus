@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // siteSwitches is the backbone size of a large site: 1 core, 4

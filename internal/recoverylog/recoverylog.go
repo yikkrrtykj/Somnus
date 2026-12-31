@@ -25,7 +25,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/flock"
+	"github.com/yikkrrtykj/somnus/internal/flock"
 )
 
 // Genesis is the previous-hash value of the first line.

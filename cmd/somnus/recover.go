@@ -14,11 +14,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/app"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/backupkey"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/recoverylog"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/app"
+	"github.com/yikkrrtykj/somnus/internal/backupkey"
+	"github.com/yikkrrtykj/somnus/internal/config"
+	"github.com/yikkrrtykj/somnus/internal/recoverylog"
+	"github.com/yikkrrtykj/somnus/internal/storage"
 )
 
 // recoverTestHook, set only by tests, is called at "started" (after the

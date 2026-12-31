@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
 )
 
 // The other-Workspace window query runs on every refresh; it must use the

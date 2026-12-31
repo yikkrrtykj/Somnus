@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/ping"
 )
 
 // Seat statuses, most urgent first (one per seat entry).

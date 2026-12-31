@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
 )
 
 // Pagination (F-07). Every list route takes limit (default 100, max 500) and

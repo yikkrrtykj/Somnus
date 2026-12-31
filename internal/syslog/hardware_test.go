@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/notify"
 )
 
 // Lines as published for the named models (addresses are documentation

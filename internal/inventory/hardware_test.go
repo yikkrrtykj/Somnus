@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/identity"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/storage"
 )
 
 // B0-R04: missing, incomplete or contradictory hardware evidence never

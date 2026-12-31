@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	snmp "github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	snmp "github.com/yikkrrtykj/somnus/internal/ingest/snmp"
 )
 
 // BenchmarkTrackFDBMovesCoreSwitch compares a complete 50,000-entry

@@ -16,11 +16,11 @@ import (
 
 	"github.com/gosnmp/gosnmp"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp/snmptest"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/config"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp/snmptest"
+	"github.com/yikkrrtykj/somnus/internal/logging"
+	"github.com/yikkrrtykj/somnus/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
 )
 
 // box is one simulated device; entities are "index class parent model".

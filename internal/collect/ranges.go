@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
 )
 
 // Switch discovery by address range: the operator writes the management

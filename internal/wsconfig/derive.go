@@ -6,10 +6,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/unifi"
+	"github.com/yikkrrtykj/somnus/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/unifi"
 )
 
 // A device is configured once, on its own page: a switch in the collection

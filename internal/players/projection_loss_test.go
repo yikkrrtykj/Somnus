@@ -3,7 +3,7 @@ package players
 import (
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/ping"
 )
 
 // TestProjectionLossFollowsStatus (VB-02): the seat's loss on the event

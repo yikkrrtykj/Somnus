@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/ingest/prom"
 )
 
 // rangeFake serves raw reads from in-memory series by exact label match

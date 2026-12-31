@@ -26,7 +26,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
+	"github.com/yikkrrtykj/somnus/internal/config"
 )
 
 // Bounds of the configuration. Events have up to 20 business VLANs; more of

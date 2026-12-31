@@ -5,8 +5,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/counter"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/ingest/counter"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // Sample is one stored Prometheus sample with its own scrape time.

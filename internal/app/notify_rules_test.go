@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/topology"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 func devSig(key, device string, st notify.Status) notify.Signal {

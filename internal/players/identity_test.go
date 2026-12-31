@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/collect"
 )
 
 // RC.4 R01: contradicting identity evidence ends an old player binding

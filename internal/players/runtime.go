@@ -13,12 +13,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // PingSource is the published Ping state the players domain derives from.

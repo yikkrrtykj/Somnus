@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 // siteSections returns a site-sized collection (switches SNMP-polled) and

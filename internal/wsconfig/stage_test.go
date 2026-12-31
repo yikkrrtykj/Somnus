@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 // 2.0-D (Owner 2026-12): the event layout and the order of the teams on

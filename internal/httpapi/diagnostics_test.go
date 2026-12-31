@@ -17,12 +17,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/dhcp"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/iperf"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/live"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/dhcp"
+	"github.com/yikkrrtykj/somnus/internal/httpapi"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/iperf"
+	"github.com/yikkrrtykj/somnus/internal/live"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
 	"golang.org/x/crypto/ssh"
 )
 

@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
+	"github.com/yikkrrtykj/somnus/internal/players"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/topology"
 )
 
 var noon = time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)

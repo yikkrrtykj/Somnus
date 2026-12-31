@@ -4,8 +4,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/intake"
+	"github.com/yikkrrtykj/somnus/internal/identity"
+	"github.com/yikkrrtykj/somnus/internal/ingest/intake"
 )
 
 // ObservationSource is the intake source of this collector.

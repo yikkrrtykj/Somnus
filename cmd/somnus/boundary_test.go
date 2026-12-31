@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/recoverylog"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/config"
+	"github.com/yikkrrtykj/somnus/internal/recoverylog"
+	"github.com/yikkrrtykj/somnus/internal/storage"
 )
 
 // R-07: no restore target may reach a reserved path, also through

@@ -16,13 +16,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/logging"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/config"
+	"github.com/yikkrrtykj/somnus/internal/logging"
+	"github.com/yikkrrtykj/somnus/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 // TestC4ManagedSectionDrivesRealRuntimes applies a monitor section through

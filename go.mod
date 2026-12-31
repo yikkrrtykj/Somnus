@@ -1,4 +1,4 @@
-module github.com/yikkrrtykj/monitor-autoconfig
+module github.com/yikkrrtykj/somnus
 
 go 1.26.0
 

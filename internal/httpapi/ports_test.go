@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/porterrors"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/porthistory"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/syslog"
+	"github.com/yikkrrtykj/somnus/internal/httpapi"
+	"github.com/yikkrrtykj/somnus/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/porterrors"
+	"github.com/yikkrrtykj/somnus/internal/porthistory"
+	"github.com/yikkrrtykj/somnus/internal/syslog"
 )
 
 const portMAC = "a4:bb:6d:10:22:0b"

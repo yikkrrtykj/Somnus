@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
+	"github.com/yikkrrtykj/somnus/internal/identity"
 )
 
 // pingAnswers is a Prometheus whose Blackbox jobs get an answer from every

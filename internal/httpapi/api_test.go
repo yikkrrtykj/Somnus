@@ -20,17 +20,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/app"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/legacy"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/snapshot"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/app"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/httpapi"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/legacy"
+	"github.com/yikkrrtykj/somnus/internal/snapshot"
+	"github.com/yikkrrtykj/somnus/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 var ctx = context.Background()

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/infra"
 )
 
 // TestRealPrometheusPing runs the Ping runtime and the history reads

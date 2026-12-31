@@ -5,8 +5,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/ping"
 )
 
 // resolvConf names the resolvers of this host.

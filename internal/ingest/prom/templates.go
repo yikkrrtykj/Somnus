@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/auth"
 )
 
 // Scope is what a template is bound to.

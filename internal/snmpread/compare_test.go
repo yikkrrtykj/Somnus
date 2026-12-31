@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
+	"github.com/yikkrrtykj/somnus/internal/ingest/prom"
 )
 
 // unit is one second of the comparison in these tests.

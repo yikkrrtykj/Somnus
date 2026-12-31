@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"time"
 
-	snmp "github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	snmp "github.com/yikkrrtykj/somnus/internal/ingest/snmp"
 )
 
 // MAC flapping seen in the forwarding table (the second source beside the

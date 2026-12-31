@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
 )
 
 var t0 = time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)

@@ -7,14 +7,14 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/discover"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/snapshot"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/discover"
+	"github.com/yikkrrtykj/somnus/internal/ingest/prom"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/snapshot"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
 )
 
 type listMeta struct {

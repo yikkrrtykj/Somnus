@@ -15,14 +15,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/dhcp"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/iperf"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/unifi"
+	"github.com/yikkrrtykj/somnus/internal/collect"
+	"github.com/yikkrrtykj/somnus/internal/dhcp"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/iperf"
+	"github.com/yikkrrtykj/somnus/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/players"
+	"github.com/yikkrrtykj/somnus/internal/topology"
+	"github.com/yikkrrtykj/somnus/internal/unifi"
 )
 
 // Check statuses.

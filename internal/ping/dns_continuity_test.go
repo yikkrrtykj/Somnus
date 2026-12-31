@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/infra"
 )
 
 func dnsCustom(v *View, id string) CustomView {

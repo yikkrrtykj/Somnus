@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // FDB evidence classification (B3-4). A forwarding entry served from the

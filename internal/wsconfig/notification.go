@@ -5,9 +5,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/feishubot"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/syslog"
+	"github.com/yikkrrtykj/somnus/internal/feishubot"
+	"github.com/yikkrrtykj/somnus/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/syslog"
 )
 
 // Notification paths whose secret values are validated before sealing.

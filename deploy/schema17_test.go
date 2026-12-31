@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/storage"
 )
 
 // schema17Commit is main at the start of 2.0-E: the newest released program

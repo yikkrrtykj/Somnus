@@ -2,7 +2,7 @@
 
 * **文档路径**：`docs/MASTER-ROADMAP.md`
 * **目标项目**：`monitor-autoconfig`
-* **文档状态**：`OWNER-CONFIRMED ARCHITECTURE / 2.0-B EXIT APPROVED WITH DEFERRALS`（Phase 0 [#160](https://github.com/yikkrrtykj/monitor-autoconfig/issues/160)；2.0-A #163 已合并；2.0-B0 #165 / B1 #168,#171 / B2 #173 / B3 #175 已合并，详见 [Release Gates](RELEASE-GATES.md)）
+* **文档状态**：`OWNER-CONFIRMED ARCHITECTURE / 2.0-B EXIT APPROVED WITH DEFERRALS`（Phase 0 [#160](https://github.com/yikkrrtykj/Somnus/issues/160)；2.0-A #163 已合并；2.0-B0 #165 / B1 #168,#171 / B2 #173 / B3 #175 已合并，详见 [Release Gates](RELEASE-GATES.md)）
 * **架构基线**：Go 模块化单体 + React + TypeScript + SQLite（WAL）+ 现有 Prometheus 采集生态
 * **范围锁定**：固定 30 项总体需求，外加 Owner 于 2026-12 明确新增的第 31 项（中英文双语前端），不再新增产品功能；本文件作为后续 AI 分阶段开发、独立审查与生产验收的总合同
 
@@ -372,4 +372,4 @@ API 响应快不等于数据实时。系统必须在自监控面板（P0）中**
 - [ADR](adr/README.md)、[数据模型](DATA-MODEL.md)与[采集合同](COLLECTION-CONTRACT.md)
 - [性能](PERFORMANCE-CONTRACT.md)、[安全](SECURITY-CONTRACT.md)与[确定性夹具](FIXTURE-CONTRACT.md)
 - [迁移回滚](MIGRATION-ROLLBACK.md)与[发布门禁](RELEASE-GATES.md)
-- [主跟踪 #159](https://github.com/yikkrrtykj/monitor-autoconfig/issues/159) · [Phase 0 #160](https://github.com/yikkrrtykj/monitor-autoconfig/issues/160)
+- [主跟踪 #159](https://github.com/yikkrrtykj/Somnus/issues/159) · [Phase 0 #160](https://github.com/yikkrrtykj/Somnus/issues/160)

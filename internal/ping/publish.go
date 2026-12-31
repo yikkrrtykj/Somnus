@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/filesd"
+	"github.com/yikkrrtykj/somnus/internal/filesd"
 )
 
 // reservedTargetDirs belong to another Prometheus on the host; the

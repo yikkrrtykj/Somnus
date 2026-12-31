@@ -7,8 +7,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/legacy"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/legacy"
 )
 
 // purgeTables are the tables emptied of a deleted Workspace: first what

@@ -5,7 +5,7 @@ import (
 
 	"github.com/gosnmp/gosnmp"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp/snmptest"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp/snmptest"
 )
 
 func sensorRows(m map[string]snmptest.Value, base string, idx string, typ, scale, prec, val, status int) {

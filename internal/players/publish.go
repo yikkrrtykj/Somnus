@@ -4,10 +4,10 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/filesd"
+	"github.com/yikkrrtykj/somnus/internal/filesd"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/ping"
 )
 
 var reservedPlayerDirs = []string{"/etc/prometheus/targets/custom", "/etc/prometheus/targets/topology"}

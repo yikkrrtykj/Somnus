@@ -5,12 +5,12 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/porterrors"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/porthistory"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/syslog"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/porterrors"
+	"github.com/yikkrrtykj/somnus/internal/porthistory"
+	"github.com/yikkrrtykj/somnus/internal/syslog"
 )
 
 // Ports, the devices on them, their traffic limits, and what happened on

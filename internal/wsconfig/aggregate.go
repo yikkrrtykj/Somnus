@@ -19,9 +19,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/iperf"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/legacy"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/iperf"
+	"github.com/yikkrrtykj/somnus/internal/legacy"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
 )
 
 // SchemaVersion is the aggregate document version. Schema 1 bodies (2.0-A

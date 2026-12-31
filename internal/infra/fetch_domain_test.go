@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
+	"github.com/yikkrrtykj/somnus/internal/ingest/prom"
 )
 
 // failIfReader fails every request whose PromQL contains sub.

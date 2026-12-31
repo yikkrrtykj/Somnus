@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/infra"
 )
 
 func sync(dir infra.SNMPTargetDir, cfgs []infra.Config, auth infra.SNMPAuth) error {

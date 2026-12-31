@@ -13,8 +13,8 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/recoverylog"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/storage"
+	"github.com/yikkrrtykj/somnus/internal/recoverylog"
+	"github.com/yikkrrtykj/somnus/internal/storage"
 )
 
 type cli struct {

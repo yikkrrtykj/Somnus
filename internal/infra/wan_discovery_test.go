@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
 )
 
 type ispGolden struct {

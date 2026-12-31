@@ -11,8 +11,8 @@ import (
 
 	"github.com/gosnmp/gosnmp"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp/snmptest"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp/snmptest"
 )
 
 func TestMain(m *testing.M) {

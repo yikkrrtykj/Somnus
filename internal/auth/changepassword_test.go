@@ -3,8 +3,8 @@ package auth_test
 import (
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/auth"
 )
 
 func TestChangePassword(t *testing.T) {

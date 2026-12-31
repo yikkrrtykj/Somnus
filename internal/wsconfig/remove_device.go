@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
 )
 
 // RemoveDevice takes one device address out of the Workspace configuration

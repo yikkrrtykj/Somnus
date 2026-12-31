@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
 )
 
 // PortStates reads a planned device's port status with its own credential

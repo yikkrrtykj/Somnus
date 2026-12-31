@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/feishubot"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/feishubot"
+	"github.com/yikkrrtykj/somnus/internal/notify"
 )
 
 // appSender posts alert cards as the Workspace's Feishu app, for a

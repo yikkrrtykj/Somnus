@@ -8,7 +8,7 @@ import (
 
 	"github.com/gosnmp/gosnmp"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp/snmptest"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp/snmptest"
 )
 
 func strV(s string) snmptest.Value {

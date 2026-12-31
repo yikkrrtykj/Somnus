@@ -28,7 +28,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/dhcp"
+	"github.com/yikkrrtykj/somnus/internal/dhcp"
 )
 
 const (

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
 )
 
 // A line saved between two reads of the firewall is found in the last one at

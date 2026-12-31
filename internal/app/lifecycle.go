@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
 )
 
 // withdrawLifecycle runs after every committed Workspace lifecycle change

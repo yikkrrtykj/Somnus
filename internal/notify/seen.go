@@ -9,7 +9,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // The "seen OK" keys (GateSeen) survive a restart: a device that went down

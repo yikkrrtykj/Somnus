@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/discover"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
+	"github.com/yikkrrtykj/somnus/internal/discover"
+	"github.com/yikkrrtykj/somnus/internal/httpapi"
 )
 
 type fakeDiscovery struct{}

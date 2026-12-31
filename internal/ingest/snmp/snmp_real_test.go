@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/intake"
+	"github.com/yikkrrtykj/somnus/internal/ingest/intake"
 )
 
 // The real-agent tests run against isolated third-party agents started by

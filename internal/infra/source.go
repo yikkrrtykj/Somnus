@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/prom"
+	"github.com/yikkrrtykj/somnus/internal/ingest/prom"
 )
 
 // Reader is the Prometheus access of the infrastructure domain: one

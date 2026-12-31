@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
+	"github.com/yikkrrtykj/somnus/internal/config"
 )
 
 // Bounds of the Ping configuration.

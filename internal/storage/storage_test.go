@@ -19,9 +19,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/backupkey"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/legacy"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/backupkey"
+	"github.com/yikkrrtykj/somnus/internal/legacy"
 )
 
 func openStore(t testing.TB, path string, opts Options) *Store {

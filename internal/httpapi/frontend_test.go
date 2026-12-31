@@ -9,7 +9,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
+	"github.com/yikkrrtykj/somnus/internal/httpapi"
 )
 
 // TestC10EmbeddedFrontend: the SPA index answers the root and client

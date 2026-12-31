@@ -11,7 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/legacy"
+	"github.com/yikkrrtykj/somnus/internal/legacy"
 )
 
 // SecretKey is the marker key of a secret value anywhere in the aggregate:

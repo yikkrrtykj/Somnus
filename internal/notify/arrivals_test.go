@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/testutil"
+	"github.com/yikkrrtykj/somnus/internal/testutil"
 )
 
 func TestNewDeviceCards(t *testing.T) {

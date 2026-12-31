@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/notify"
 )
 
 // parts unpacks a Word file; every XML part has to be well formed, and every

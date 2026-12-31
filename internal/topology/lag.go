@@ -6,7 +6,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // lagMemory is how long a member that is down stays part of the aggregate it

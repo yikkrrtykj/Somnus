@@ -8,9 +8,9 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/feishubot"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/notify"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/feishubot"
+	"github.com/yikkrrtykj/somnus/internal/notify"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 type alertAPI struct {

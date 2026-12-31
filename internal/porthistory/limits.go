@@ -6,8 +6,8 @@ import (
 	"math"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // Limit is the traffic somebody set for a port, above which it alerts; a

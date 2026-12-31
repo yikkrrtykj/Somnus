@@ -3,8 +3,8 @@ package collect
 import (
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect/sched"
-	snmp "github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/collect/sched"
+	snmp "github.com/yikkrrtykj/somnus/internal/ingest/snmp"
 )
 
 // The identity GET answering while every requested data section times out

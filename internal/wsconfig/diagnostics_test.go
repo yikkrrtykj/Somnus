@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 // 2.0-D F01: the diagnostics section (DHCP source, iPerf servers) is part

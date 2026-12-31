@@ -13,8 +13,8 @@ import (
 
 	"github.com/gosnmp/gosnmp"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp/snmptest"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/players"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp/snmptest"
+	"github.com/yikkrrtykj/somnus/internal/players"
 )
 
 type mibTable = map[string]snmptest.Value

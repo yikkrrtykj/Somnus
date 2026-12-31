@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/topology"
+	"github.com/yikkrrtykj/somnus/internal/topology"
 )
 
 // Link is a cable from a switch towards the core.

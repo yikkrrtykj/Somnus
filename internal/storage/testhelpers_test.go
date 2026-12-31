@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
 )
 
 // Helpers only the tests use.

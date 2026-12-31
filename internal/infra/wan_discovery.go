@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
 )
 
 // Evidence of a discovered WAN line (B2-1). Every discovered line names

@@ -1,8 +1,8 @@
 package httpapi
 
 import (
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
 )
 
 // Field-level projection (F-10). Every response carrying inventory data

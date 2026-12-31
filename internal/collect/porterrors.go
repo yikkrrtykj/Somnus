@@ -3,7 +3,7 @@ package collect
 import (
 	"context"
 
-	snmp "github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	snmp "github.com/yikkrrtykj/somnus/internal/ingest/snmp"
 )
 
 // PortErrors reads the error counters of a few ports of a planned target.

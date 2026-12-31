@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/backupkey"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
+	"github.com/yikkrrtykj/somnus/internal/backupkey"
+	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
 
 // Revoking a backup key (for example after it leaked) must not make the

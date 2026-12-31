@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
+	"github.com/yikkrrtykj/somnus/internal/apperr"
 )
 
 // gatewayProbeJobs are the configured infrastructure gateway probes whose

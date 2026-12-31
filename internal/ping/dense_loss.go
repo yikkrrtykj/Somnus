@@ -7,8 +7,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/fastping"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/fastping"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // denseGap: counters further apart than this (the monitor was restarted, a

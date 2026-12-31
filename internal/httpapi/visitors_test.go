@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/httpapi"
+	"github.com/yikkrrtykj/somnus/internal/httpapi"
 )
 
 // Without a session only the routes marked Open answer, all of them reads.

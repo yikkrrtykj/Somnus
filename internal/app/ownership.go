@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/flock"
+	"github.com/yikkrrtykj/somnus/internal/flock"
 )
 
 // Mode is how a process uses the data directory (R-01). Ownership is taken

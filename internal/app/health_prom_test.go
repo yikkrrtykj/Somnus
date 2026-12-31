@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/infra"
 )
 
 // TestPrometheusComponentState (UX-04): an unreachable Prometheus is its

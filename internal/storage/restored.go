@@ -6,7 +6,7 @@ import (
 	"encoding/binary"
 	"os"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/legacy"
+	"github.com/yikkrrtykj/somnus/internal/legacy"
 )
 
 // restoredMark is the application_id a restored database starts with: the

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/fastping"
+	"github.com/yikkrrtykj/somnus/internal/fastping"
 )
 
 // The dense pings give the figure and end the state with it; a state starts

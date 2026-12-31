@@ -3,8 +3,8 @@ package inventory_test
 import (
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/identity"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/inventory"
+	"github.com/yikkrrtykj/somnus/internal/identity"
+	"github.com/yikkrrtykj/somnus/internal/inventory"
 )
 
 // An ENTITY/stack read that timed out carries no hardware at all. Like any

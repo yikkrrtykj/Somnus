@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/ping"
 )
 
 func TestInfraTargetDirPublishAndExclusions(t *testing.T) {

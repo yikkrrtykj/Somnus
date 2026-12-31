@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	"github.com/yikkrrtykj/somnus/internal/ingest/snmp"
 )
 
 func TestNearestNeighbour(t *testing.T) {

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"sort"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/somnus/internal/infra"
 )
 
 // Reasons a player target is not published (B3-R2-1).

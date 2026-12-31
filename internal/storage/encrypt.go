@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/legacy"
+	"github.com/yikkrrtykj/somnus/internal/legacy"
 )
 
 // Backups contain credential hashes, so the database copy is encrypted

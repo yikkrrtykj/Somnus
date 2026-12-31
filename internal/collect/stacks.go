@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	snmp "github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	snmp "github.com/yikkrrtykj/somnus/internal/ingest/snmp"
 )
 
 // StackStatus is the latest StackWise read of one target, for the Feishu

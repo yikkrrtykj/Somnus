@@ -3,8 +3,8 @@ package httpapi
 import (
 	"net/http"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/auth"
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
+	"github.com/yikkrrtykj/somnus/internal/auth"
+	"github.com/yikkrrtykj/somnus/internal/workspace"
 )
 
 // lifecycleRoutes are the 2.0-C C1 Workspace lifecycle and C11 preference

@@ -9,7 +9,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
+	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // Refresh timing (success refresh max(30, min(300, ttl*0.8)); failure

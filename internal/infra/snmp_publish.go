@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yikkrrtykj/monitor-autoconfig/internal/filesd"
+	"github.com/yikkrrtykj/somnus/internal/filesd"
 )
 
 // StandaloneSNMPJobs lists the Prometheus SNMP Exporter jobs published to
