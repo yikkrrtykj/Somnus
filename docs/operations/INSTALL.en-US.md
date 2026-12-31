@@ -199,7 +199,7 @@ sudo /opt/somnus/current/deploy/rollback.sh --level data --backup <backup dir> -
 
 - `--level program` runs read-only `schema-check` with the target binary **before stopping services** and refuses if active schema exceeds target binary support.
 - `--level data` verifies the backup, stages an isolated restore in a sibling temp directory outside `DATA_DIR` on the same filesystem, and runs read-only `schema-check` on the staged copy **before stopping services**. After stopping, it preserves existing `monitor.db*` files inside `/var/lib/somnus/pre-rollback-<timestamp>/` (never deleting them) before promoting the restored DB.
-- From 2.3.2 back to 2.3.1 or earlier: the database has changed, so only `--level data --with-program` works. Services, folders and the account get their old names back by themselves. Configuration changed and alerts and logs recorded after the upgrade are not in the restored database (they stay in `pre-rollback-<timestamp>/`), and the curves of that time are not shown.
+- From 2.3.2 back to 2.3.1 or earlier: the database has changed, so only `--level data --with-program` works. Services, folders and the account get their old names back by themselves. Configuration changed and alerts and logs recorded after the upgrade are not in the restored database (they stay in `pre-rollback-<timestamp>/`), and the curves of that time are not shown. Open pages and big screens reload by themselves.
 - Data restored from a backup sends nothing to Feishu at first: it may carry a ticked switch. It sends again after "Start sending" on the Feishu page, also over restarts.
 
 ### Disk and clock

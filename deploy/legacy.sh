@@ -106,7 +106,7 @@ check_move() {
   for base in "/opt:$PREFIX_SET" "/etc:$ETC_SET" "/var/lib:$DATA_SET"; do
     [ -z "${base#*:}" ] || continue
     dir="$(p "${base%%:*}/$1")"
-    [ -e "$dir" ] && ! same_place "$dir" "$(p "${base%%:*}/${LAYOUT}")" || continue
+    if [ ! -e "$dir" ] || same_place "$dir" "$(p "${base%%:*}/${LAYOUT}")"; then continue; fi
     left="$(find "$dir" -mindepth 1 ! -name .deploy.lock -print -quit 2>/dev/null || true)"
     if [ ! -d "$dir" ] || [ -n "$left" ]; then
       log "${dir} 已经有内容，新版要用这个目录。先把它改个名再运行一次。"

@@ -211,7 +211,7 @@ sudo /opt/somnus/current/deploy/rollback.sh --level data --backup <备份目录>
 
 - `--level program` 在**停服前**先对现有库执行只读 `schema-check`，若当前 schema 高于目标版本则当场拒绝而不中断在服进程。
 - `--level data` 在**停服前**完成 `backup-verify`、向同文件系统兄弟临时目录隔离 `backup-restore` 以及 `schema-check`；全部通过后才停服，并将现用 `monitor.db*` 完整移入 `/var/lib/somnus/pre-rollback-<时间>/`（绝不删除）后再切换。
-- 从 2.3.2 退回 2.3.1 及以前：数据库结构变了，只能用 `--level data --with-program`。服务名、目录和账号自动改回旧名字。升级后改的配置、新增的告警和日志记录不在退回后的库里（留在 `pre-rollback-<时间>/`），升级后那一段曲线也不显示。
+- 从 2.3.2 退回 2.3.1 及以前：数据库结构变了，只能用 `--level data --with-program`。服务名、目录和账号自动改回旧名字。升级后改的配置、新增的告警和日志记录不在退回后的库里（留在 `pre-rollback-<时间>/`），升级后那一段曲线也不显示。已打开的页面和大屏会自动重新加载。
 - 从备份恢复的数据先不往飞书发：旧数据里可能勾着发送。到飞书页点“开始发送”后才恢复，重启不影响。
 
 ### 磁盘和服务器时间
