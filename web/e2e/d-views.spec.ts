@@ -313,8 +313,11 @@ test("the console opens on the infrastructure screen under its menu, without ent
   await expect(page.getByTestId("time-picker")).toHaveCount(0);
   await noOverflow(page, false);
   await shot(page, "infra-landing-1080p-zh-CN");
-  // A gateway leads to its latency on the Ping page.
+  // A gateway is looked at beside the page; from there to its latency on the Ping page.
   await page.getByTestId("wall-gateways").locator("tbody tr[data-testid^=gw-]").first().getByTestId("way-state").click();
+  await expect(page.getByTestId("device-sheet")).toContainText("isp-a-gw");
+  await expect(page).toHaveURL(/#\/infra\?open=/);
+  await page.getByTestId("sheet-open").click();
   await expect(page.getByTestId("ping-compare-rtt")).toBeInViewport({ ratio: 0.9 });
   await expect(page.getByTestId("ping-stats").locator("tbody tr")).toHaveCount(1);
   await expect(page.getByTestId("ping-stats")).toContainText("ISP 网关");

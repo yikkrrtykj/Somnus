@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { changes, followCore, linesWithoutBandwidth, overridden, pageOf, pageOfCheck, problems, secretSet, setFirewall, setStage, setTunnelRows, setVLANs, stageOf, stopped, taken, tunnelRows, withPlayers, withSecrets, type Words } from "../src/pages/configModel";
+import { changes, followCore, linesWithoutBandwidth, overridden, pageOf, pageOfCheck, problems, secretSet, setFirewall, setStage, setTunnelRows, setVLANs, stageOf, stopped, taken, tunnelRows, unchanged, withPlayers, withSecrets, type Words } from "../src/pages/configModel";
 import { foundLines, hideFound, lineRows, serverRows, setFirewallVIP, setLineRows, setLineSearch, setServerRows, setSwitches } from "../src/pages/devices";
 import { CATEGORIES, categoriesOn } from "../src/pages/feishu";
 import { getAt, merge3, same, setAt, type Obj } from "../src/pages/json";
@@ -258,4 +258,22 @@ test("a second event for the same site: told once whose the devices are", () => 
     { ws: "a", addresses: ["10.0.0.1", "10.0.0.254"] },
     { ws: "b", addresses: ["10.0.9.1"] },
   ]);
+});
+
+test("a change taken back is none, also in a configuration that was not written on these pages", () => {
+  const base: Obj = {
+    infra: { isp: { lines: [{ name: "ISP-A" }], capacity: [{ isp: "ISP-A", down_mbps: 500 }] }, gateways: [{ name: "Core", kind: "core", address: "10.0.0.1" }], business_vlans: [{ vlan: 100, name: "Players" }] },
+    monitor: { targets: [{ job: "infra-srv-ping", address: "10.0.9.10", name: "Recorder" }, { job: "infra-core-ping", address: "10.0.0.1", name: "Core" }] },
+  };
+  const line = (mbps: number, b: Obj) => setLineRows(b, lineRows(b).map((r) => ({ ...r, down_mbps: mbps })));
+  expect(unchanged(base, line(1000, base))).toBe(false);
+  expect(unchanged(base, line(500, line(1000, base)))).toBe(true);
+  const servers = serverRows(base);
+  expect(unchanged(base, setServerRows(base, []))).toBe(false);
+  expect(unchanged(base, setServerRows(setServerRows(base, []), servers))).toBe(true);
+  const vlans = getAt(base, ["infra", "business_vlans"]) as Obj[];
+  expect(unchanged(base, setVLANs(base, []))).toBe(false);
+  expect(unchanged(base, setVLANs(setVLANs(base, []), vlans))).toBe(true);
+  // Anything else is one.
+  expect(unchanged(base, set(base, ["basics", "event_name"], "Cup"))).toBe(false);
 });

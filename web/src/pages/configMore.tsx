@@ -7,7 +7,7 @@ import { ApiError, api, type Workspace } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { fmtStampDateTime } from "@/proto/format";
 import { changes, type Change, type Words } from "./configModel";
-import { Check, Field, Box, ListAt, Row, Rows, Sec, button, useForm } from "./form";
+import { Check, Field, Box, ListAt, Row, Rows, Sec, WasAt, button, useForm } from "./form";
 import { arr, getAt, isObj, setAt, str, type Obj } from "./json";
 import { span } from "./devices";
 
@@ -35,7 +35,7 @@ export function SeatsPage() {
 // numbers: they are kept alike.
 export function LimitsPage() {
   const { t } = useTranslation();
-  const { body, set } = useForm();
+  const { body, applied, set } = useForm();
   const change = (key: "loss_pct" | "rtt_ms", v: string) => {
     const n = v === "" ? undefined : Number(v);
     let next = setAt(body, ["monitor", key], n);
@@ -45,10 +45,10 @@ export function LimitsPage() {
   return (
     <Sec title={t("config.sec.limits")} note={t("config.limitsNote")} testId="cfg-sec-limits">
       <Row>
-        <Field id="loss" label={t("config.field.loss")} w="sm:w-32" half>
+        <Field id="loss" label={t("config.field.loss")} w="sm:w-32" half after={<WasAt path={["monitor", "loss_pct"]} undo={() => change("loss_pct", str(getAt(applied, ["monitor", "loss_pct"])))} />}>
           <Box id="loss" range={[1, 100]} value={str(getAt(body, ["monitor", "loss_pct"]))} placeholder={"5"} onChange={(v) => change("loss_pct", v)} />
         </Field>
-        <Field id="rtt" label={t("config.field.rtt")} w="sm:w-32" half>
+        <Field id="rtt" label={t("config.field.rtt")} w="sm:w-32" half after={<WasAt path={["monitor", "rtt_ms"]} undo={() => change("rtt_ms", str(getAt(applied, ["monitor", "rtt_ms"])))} />}>
           <Box id="rtt" range={[1, 60000]} value={str(getAt(body, ["monitor", "rtt_ms"]))} placeholder={"50"} onChange={(v) => change("rtt_ms", v)} />
         </Field>
       </Row>
@@ -66,7 +66,7 @@ const isPrivate = (a: string) => {
 
 export function SpeedPage() {
   const { t } = useTranslation();
-  const { body, set } = useForm();
+  const { body, applied, set } = useForm();
   const at = ["diagnostics", "iperf"];
   const saved = getAt(body, at);
   const s: Obj = { enabled: false, allow_custom: false, allow_internal: false, servers: [], ...(isObj(saved) ? saved : {}) };
@@ -80,6 +80,7 @@ export function SpeedPage() {
       <Rows
         id="speed"
         rows={rows}
+        was={arr(getAt(applied, [...at, "servers"]))}
         // A server typed in here may be tested, also one on site.
         onChange={(next) => change({ servers: next.map((r) => ({ label: "", ports: "", ...r, server: str(r.server).trim() })), enabled: s.enabled === true || next.length > rows.length, allow_internal: s.allow_internal === true || next.some((r) => isPrivate(str(r.server).trim())) })}
         columns={[

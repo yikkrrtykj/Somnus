@@ -409,6 +409,14 @@ export function lineRows(body: Obj): Obj[] {
   return [...rows, ...left.map((c) => ({ name: str(c.isp), ...bandwidth(c) }))];
 }
 
+// The lines that run now, to compare with: a line read on the firewall went
+// along with a new address of it, which is no change of the line.
+export function linesBefore(applied: Obj, body: Obj): Obj[] {
+  const vip = (b: Obj) => str(obj(obj(b.infra).firewall).vip);
+  const old = vip(applied);
+  return lineRows(applied).map((l) => (old && l.metric_target === old ? { ...l, metric_target: vip(body) || undefined } : l));
+}
+
 export function setLineRows(body: Obj, rows: Obj[]): Obj {
   const out = withSections(body);
   const infra = obj(out.infra);

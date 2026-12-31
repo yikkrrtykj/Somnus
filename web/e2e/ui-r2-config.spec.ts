@@ -520,3 +520,66 @@ test("a new event: named, filled in and applied, all on the pages", async ({ bro
   await expect(page.getByTestId("cfg-event_name")).not.toHaveValue("E2E 新赛事");
   await ctx.close();
 });
+
+test("an edit shows what runs now beside it and is taken back alone", async ({ browser }) => {
+  const { page, close } = await open(browser, "limits");
+  const loss = page.getByTestId("cfg-loss");
+  const old = await loss.inputValue();
+  await loss.fill("9");
+  await openModule(page, "switches");
+  // A server renamed, one taken out and one put in.
+  const servers = page.getByTestId("cfg-sv");
+  const rows = Number(await servers.getAttribute("data-rows"));
+  const name = await page.getByTestId("cfg-sv.0.name").inputValue();
+  await page.getByTestId("cfg-sv.0.name").fill("Renamed");
+  await expect(servers.getByTestId("cfg-was")).toContainText(`原 ${name}`);
+  await servers.getByTestId("cfg-undo").click();
+  await expect(page.getByTestId("cfg-sv.0.name")).toHaveValue(name);
+  await expect(servers.getByTestId("cfg-was")).toHaveCount(0);
+  await page.getByTestId("cfg-sv.0.remove").click();
+  await expect(servers).toHaveAttribute("data-rows", String(rows - 1));
+  await expect(servers.getByTestId("cfg-gone")).toContainText(name);
+  await page.getByTestId("cfg-sv.add").click();
+  await page.getByTestId(`cfg-sv.${rows - 1}.name`).fill("New");
+  await page.getByTestId(`cfg-sv.${rows - 1}.address`).fill("198.51.100.62");
+  await expect(servers.getByTestId("cfg-new")).toHaveCount(1);
+  // The menu counts what was changed, by page and by part.
+  await expect(page.getByTestId("config-mod-switches")).toContainText("改 2");
+  await expect(page.getByTestId("config-part-servers")).toContainText("改 2");
+  await expect(page.getByTestId("config-mod-event")).not.toContainText("改");
+  // Back in its place, with its address.
+  await servers.getByTestId("cfg-gone").getByTestId("cfg-undo").click();
+  await expect(page.getByTestId("cfg-sv.0.name")).toHaveValue(name);
+  await expect(page.getByTestId("cfg-sv.0.address")).toHaveValue("192.0.2.60");
+  await page.getByTestId(`cfg-sv.${rows}.remove`).click();
+  await expect(page.getByTestId("config-mod-switches")).not.toContainText("改");
+  // The other page kept its own edit; typed back, nothing is left to apply.
+  await openModule(page, "limits");
+  await expect(loss).toHaveValue("9");
+  await loss.fill(old);
+  await expect(page.getByTestId("config-save")).toBeDisabled();
+  await close();
+});
+
+test("the menu leads to the parts of a long page and stays clear of the top bar", async ({ browser }) => {
+  const { page, close } = await open(browser, "switches");
+  // What is at the top of an element is itself, not the bar over it.
+  const clear = (id: string) =>
+    page.getByTestId(id).evaluate((e) => {
+      const b = e.getBoundingClientRect();
+      return e.contains(document.elementFromPoint(b.left + 20, b.top + 6));
+    });
+  for (const part of ["vlans", "dhcp", "core"]) {
+    await page.getByTestId(`config-part-${part}`).click();
+    await expect(page.getByTestId(`cfg-sec-${part}`)).toBeInViewport();
+    await expect.poll(() => clear(`cfg-sec-${part}`)).toBe(true);
+    await expect.poll(() => clear("config-mod-event")).toBe(true);
+  }
+  // A phone has the parts in a row under the list of pages.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId("config-parts")).toBeHidden();
+  await page.getByTestId("config-parts-row").getByRole("button").last().click();
+  await expect.poll(() => clear("cfg-sec-dhcp")).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await close();
+});

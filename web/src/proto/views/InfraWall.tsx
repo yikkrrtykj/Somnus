@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type MouseEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, type Workspace } from "@/lib/api";
 import { DOWN, UP } from "@/lib/palette";
-import { inLanguage, languageAsked } from "@/lib/screen";
 import { cn } from "@/lib/utils";
 import { useAlerts } from "@/live/alerts";
 import { bare, course, dash, neverAnswered, noRateYet, wanTop, okValue, pingState, reachState, type BCItem, type Direction, type InfraView as InfraBody, type PingResult, type PingView, type WanLine } from "@/live/infra";
@@ -19,6 +18,7 @@ import { stateDot, stateText } from "../ui";
 import { Bar, Spark } from "../parts";
 import { useScale } from "../scale";
 import { DataState, useNarrow, useViewport } from "./Bigscreen";
+import { DeviceSheet, useOpenRow } from "./DeviceSheet";
 import { deviceRows, rowState, type DeviceRow } from "./Infra";
 
 // The infrastructure screen, read from across the room with nobody at it: traffic per
@@ -27,8 +27,8 @@ import { deviceRows, rowState, type DeviceRow } from "./Infra";
 // size of its neighbours but stands first, in red, with its address and
 // since when.
 // Nothing here is clicked, searched or paged. The console opens on the same
-// screen below its top bar (framed), where a device leads to its page and
-// the rest of the way out to its latency; a phone lists the devices first.
+// screen below its top bar (framed), where a row opens beside the page
+// (DeviceSheet); a phone lists the devices first.
 
 interface Cell {
   id: string;
@@ -116,6 +116,9 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
   const scale = useScale();
   // All open alerts: the longest outage is the oldest event.
   const alerts = useAlerts(ws, 500);
+  // The console only: the row that is open beside the page.
+  const { open, pick, close } = useOpenRow();
+  const word = useStateWord();
   if (!s)
     return (
       <div className="p-2" data-testid="view-infra">
@@ -239,6 +242,9 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
   if (s.ha.state !== "unconfigured" && !["normal", "single_unit"].includes(s.ha.status)) notices.push({ id: "ha", text: `${t("proto.infra.firewall")} ${en("haStatus", s.ha.status)}`, state: s.ha.status === "no_active" ? "critical" : "degraded" });
   if (s.ha.role_switched) notices.push({ id: "ha-switched", text: `${t("proto.infra.firewall")} ${t("proto.infra.roleSwitched")}`, state: "degraded" });
 
+  const picked = framed && open ? [...switches, ...wayOut].find((r) => r.key === open) : undefined;
+  const press: Press | undefined = framed ? { on: pick, open: picked?.key } : undefined;
+
   const { rows, curves } = trafficRows((s.wan.lines ?? []).length, cells.length - (s.wan.lines ?? []).length);
   // A few switches get a row each with their own figures, many share the
   // rows. The console scrolls, the screen does not.
@@ -281,10 +287,19 @@ export function InfraWall({ ws, framed }: { ws?: string; framed?: boolean }) {
       ) : null}
       <div className="grid flex-1 gap-2 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
         <div className="min-w-0">
-          <Switches rows={switches} room={room} row={row} downSince={downSince} loaded={!!pv.body} ap={icmp && icmp.total ? { up: icmp.up + icmp.lossy, total: icmp.total, known: icmp.up + icmp.lossy + icmp.down > 0 } : null} detail={wide ? { ws, beat: pv.computedAt, uplinks: loads.data?.uplinks ?? {} } : undefined} link={!!framed} />
+          <Switches rows={switches} room={room} row={row} downSince={downSince} loaded={!!pv.body} ap={icmp && icmp.total ? { up: icmp.up + icmp.lossy, total: icmp.total, known: icmp.up + icmp.lossy + icmp.down > 0 } : null} detail={wide ? { ws, beat: pv.computedAt, uplinks: loads.data?.uplinks ?? {} } : undefined} press={press} />
         </div>
-        <div className="min-w-0">{wayOut.length ? <WayOut link={!!framed} rows={wayOut} room={room - 1} row={row} downSince={downSince} /> : null}</div>
+        <div className="min-w-0">{wayOut.length ? <WayOut press={press} rows={wayOut} room={room - 1} row={row} downSince={downSince} /> : null}</div>
       </div>
+      {picked ? (
+        <DeviceSheet
+          key={picked.key}
+          ws={ws}
+          d={{ ...picked, word: picked.state === "critical" ? <Outage since={downSince(picked.pingKey)} /> : word(picked) }}
+          uplink={picked.deviceId ? loads.data?.uplinks[picked.deviceId]?.utilization : null}
+          onClose={close}
+        />
+      ) : null}
     </div>
   );
 }
@@ -367,11 +382,27 @@ const Dot = ({ state }: { state: State }) => <span className={cn("h-2 w-2 shrink
 // on the Ping page.
 const hrefOf = (r: Row) => (r.deviceId ? deviceHref(r.deviceId) : r.pingKey ? `#/ping?sel=${encodeURIComponent(r.pingKey)}` : undefined);
 
-// A name leads there where there is somebody to click.
+// The rows of the console can be pressed: on opens one, open is the one that is.
+interface Press {
+  on: (key: string) => void;
+  open?: string;
+}
+// pressed: what a row needs for it, and the look of the open one.
+const pressed = (r: Row, press: Press | undefined) =>
+  press && hrefOf(r)
+    ? { onClick: () => press.on(r.key), className: cn("cursor-pointer hover:bg-bg-2", press.open === r.key && "bg-bg-2 shadow-[inset_2px_0_0_#6FA8DC]") }
+    : { onClick: undefined, className: "" };
+
+// A name is the link to the page of the row, for a new tab; a plain click opens
+// the row like one anywhere else on it.
 function Name({ r, link, className }: { r: Row; link: boolean; className?: string }) {
   const href = link ? hrefOf(r) : undefined;
+  const plain = (e: MouseEvent) => {
+    if (!e.metaKey && !e.ctrlKey && !e.shiftKey) e.preventDefault();
+    else e.stopPropagation();
+  };
   return href ? (
-    <a className={cn("min-w-0 truncate hover:underline", className)} href={href}>
+    <a className={cn("min-w-0 truncate hover:underline", className)} href={href} onClick={plain}>
       {r.name}
     </a>
   ) : (
@@ -405,7 +436,7 @@ function useWith<T>(read: { byKey: Map<string, T>; loading: boolean }, beat: str
 
 // The switches that answer, one per row: how the latency went, CPU, memory,
 // and how full the way to the core is.
-function SwitchTable({ ws, beat, rows, row, uplinks, link }: { ws?: string; beat?: string; rows: Row[]; row: number; uplinks: Record<string, PortState>; link: boolean }) {
+function SwitchTable({ ws, beat, rows, row, uplinks, press }: { ws?: string; beat?: string; rows: Row[]; row: number; uplinks: Record<string, PortState>; press?: Press }) {
   const { t, i18n } = useTranslation();
   // The history is read once a minute; the readings pushed since go on from it.
   const to = Math.floor(useNow(5000) / 60_000) * 60;
@@ -431,11 +462,11 @@ function SwitchTable({ ws, beat, rows, row, uplinks, link }: { ws?: string; beat
         {rows.map((r) => {
           const quiet = r.state === "unknown" || r.state === "stale";
           return (
-            <tr key={r.key} style={{ height: rem(row) }} className="border-t border-bg-3" data-testid={r.testId} data-state={r.state}>
+            <tr key={r.key} style={{ height: rem(row) }} onClick={pressed(r, press).onClick} className={cn("border-t border-bg-3", pressed(r, press).className)} data-testid={r.testId} data-state={r.state}>
               <td className="py-1 pl-2">
                 <span className="flex min-w-0 items-center gap-x-2.5">
                   <Dot state={r.state} />
-                  <Name r={r} link={link} className={r.state === "normal" ? "text-slate-200" : cn("font-semibold", stateText[r.state])} />
+                  <Name r={r} link={!!press} className={r.state === "normal" ? "text-slate-200" : cn("font-semibold", stateText[r.state])} />
                   {r.note ? <span className="shrink-0 text-xs text-state-degraded">{r.note}</span> : null}
                 </span>
               </td>
@@ -463,7 +494,7 @@ function SwitchTable({ ws, beat, rows, row, uplinks, link }: { ws?: string; beat
   );
 }
 
-function Switches({ rows, room, row, downSince, loaded, ap, detail, link }: { rows: Row[]; room: number; row: number; downSince: DownSince; loaded: boolean; ap: { up: number; total: number; known: boolean } | null; detail?: { ws?: string; beat?: string; uplinks: Record<string, PortState> }; link: boolean }) {
+function Switches({ rows, room, row, downSince, loaded, ap, detail, press }: { rows: Row[]; room: number; row: number; downSince: DownSince; loaded: boolean; ap: { up: number; total: number; known: boolean } | null; detail?: { ws?: string; beat?: string; uplinks: Record<string, PortState> }; press?: Press }) {
   const { t, i18n } = useTranslation();
   const down = rows.filter((r) => r.state === "critical");
   const slow = rows.filter((r) => r.state === "degraded").length;
@@ -501,21 +532,21 @@ function Switches({ rows, room, row, downSince, loaded, ap, detail, link }: { ro
       {down.length ? (
         <ul className="grid gap-x-8 lg:grid-cols-2" data-testid="wall-down">
           {down.map((r) => (
-            <li key={r.key} style={{ minHeight: rem(row) }} className={cn("flex min-w-0 items-center gap-x-2.5 border-t border-bg-3 bg-state-critical/15 max-md:flex-wrap px-2 py-1 font-semibold text-state-critical", listText(row))} data-testid={r.testId} data-state={r.state}>
+            <li key={r.key} style={{ minHeight: rem(row) }} onClick={pressed(r, press).onClick} className={cn("flex min-w-0 items-center gap-x-2.5 border-t border-bg-3 max-md:flex-wrap px-2 py-1 font-semibold text-state-critical", listText(row), pressed(r, press).className, "bg-state-critical/15")} data-testid={r.testId} data-state={r.state}>
               <Dot state={r.state} />
-              <Name r={r} link={link} />
+              <Name r={r} link={!!press} />
               <span className="shrink-0 font-normal tabular-nums text-slate-200">{dash(r.address)}</span>
               <span className="ml-auto shrink-0 tabular-nums"><Outage since={downSince(r.pingKey)} /></span>
             </li>
           ))}
         </ul>
       ) : null}
-      {detail && rest.length ? <SwitchTable ws={detail.ws} beat={detail.beat} rows={rest} row={row} uplinks={detail.uplinks} link={link} /> : null}
+      {detail && rest.length ? <SwitchTable ws={detail.ws} beat={detail.beat} rows={rest} row={row} uplinks={detail.uplinks} press={press} /> : null}
       {detail ? null : <ul className="grid gap-x-8 lg:grid-cols-3">
         {shown.map((r) => (
-          <li key={r.key} style={{ minHeight: rem(row) }} className={cn("flex min-w-0 items-center gap-2.5 border-t border-bg-3 px-2 py-1", listText(row))} data-testid={r.testId} data-state={r.state}>
+          <li key={r.key} style={{ minHeight: rem(row) }} onClick={pressed(r, press).onClick} className={cn("flex min-w-0 items-center gap-2.5 border-t border-bg-3 px-2 py-1", listText(row), pressed(r, press).className)} data-testid={r.testId} data-state={r.state}>
             <Dot state={r.state} />
-            <Name r={r} link={link} className={cn("flex-1", r.state === "normal" ? "text-slate-200" : cn("font-semibold", stateText[r.state]))} />
+            <Name r={r} link={!!press} className={cn("flex-1", r.state === "normal" ? "text-slate-200" : cn("font-semibold", stateText[r.state]))} />
             {r.note ? (
               <span className="shrink-0 text-xs text-state-degraded">{r.note}</span>
             ) : r.state === "normal" && r.uptime !== undefined ? (
@@ -553,7 +584,7 @@ function useStateWord() {
   };
 }
 
-function WayOut({ rows, room, row, downSince, link }: { rows: Row[]; room: number; row: number; downSince: DownSince; link: boolean }) {
+function WayOut({ rows, room, row, downSince, press }: { rows: Row[]; room: number; row: number; downSince: DownSince; press?: Press }) {
   const { t } = useTranslation();
   // As it stood at the last reading.
   const prev = useRef<string[]>([]);
@@ -587,20 +618,19 @@ function WayOut({ rows, room, row, downSince, link }: { rows: Row[]; room: numbe
             const bad = r.state !== "normal" && !r.noPing;
             const down = r.state === "critical";
             const since = down ? downSince(r.pingKey) : null;
-            const href = link ? hrefOf(r) : undefined;
             return (
               <tr
                 key={r.key}
                 style={{ height: rem(row) }}
-                onClick={href ? () => (window.location.hash = inLanguage(href, languageAsked(window.location))) : undefined}
-                className={cn("border-t border-bg-3", href && "cursor-pointer hover:bg-bg-2", down ? "bg-state-critical/15" : r.state === "degraded" ? "bg-state-degraded/10" : "", bad ? cn("font-semibold", stateText[r.state]) : r.noPing ? "text-slate-400" : "text-slate-200")}
+                onClick={pressed(r, press).onClick}
+                className={cn("border-t border-bg-3", pressed(r, press).className, down ? "bg-state-critical/15" : r.state === "degraded" ? "bg-state-degraded/10" : "", bad ? cn("font-semibold", stateText[r.state]) : r.noPing ? "text-slate-400" : "text-slate-200")}
                 data-testid={r.key === firstFirewall ? "infra-firewall" : r.testId}
                 data-state={r.state}
               >
                 <td className="py-1 pl-2">
                   <span className="flex min-w-0 items-center gap-x-2.5 max-[1399px]:gap-x-1.5 max-md:flex-wrap">
                     <Dot state={r.state} />
-                    <Name r={r} link={link} />
+                    <Name r={r} link={!!press} />
                     {r.role ? <span className="shrink-0 text-xs font-normal text-slate-400">{r.role}</span> : null}
                     {down ? <span className="shrink-0 text-xs font-normal tabular-nums text-slate-200">{dash(r.address)}</span> : null}
                     {!down && r.note ? <span className="shrink-0 text-xs font-normal text-state-degraded">{r.note}</span> : null}

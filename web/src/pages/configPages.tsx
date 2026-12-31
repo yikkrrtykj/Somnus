@@ -16,9 +16,9 @@ import { mergeTeamNames, parseTeamNames } from "@/live/teamNames";
 import { TimeProvider } from "@/proto/time";
 import { StagePreview as ScreenPreview } from "@/proto/views/Bigscreen";
 import { NEW_UNITS, cores, followCore, linesWithoutBandwidth, secretSet, setFirewall, setStage, setTunnelRows, setVLANs, stageOf, tunnelRows, withPlayers } from "./configModel";
-import { WAN_KEYWORDS, communityState, follow, foundLines, hideFound, isAddress, lineRows, listedSwitches, moreFirewalls, serverRows, setFirewallVIP, setLineRows, setLineSearch, setMoreFirewalls, setServerRows, setSwitches, span, splitAddresses, switchEntries, type SwitchRole } from "./devices";
+import { WAN_KEYWORDS, communityState, follow, foundLines, hideFound, isAddress, lineRows, linesBefore, listedSwitches, moreFirewalls, serverRows, setFirewallVIP, setLineRows, setLineSearch, setMoreFirewalls, setServerRows, setSwitches, span, splitAddresses, switchEntries, type SwitchRole } from "./devices";
 import { CATEGORIES, categoriesOn } from "./feishu";
-import { Bad, Box, Check, CheckAt, Field, Fold, ListAt, Pick, PickAt, Row, Rows, Sec, SecretBox, TextAt, button, useForm } from "./form";
+import { Bad, Box, Check, CheckAt, Field, Fold, ListAt, Pick, PickAt, Row, Rows, Sec, SecretBox, TextAt, Was, WasAt, button, useForm } from "./form";
 import { arr, getAt, isObj, same, setAt, str, words, type Obj } from "./json";
 
 // The five configuration pages. Every device is typed in once, on the page
@@ -34,7 +34,7 @@ interface Seen {
 function Devices({ devices }: { devices: Seen[] }) {
   const { t } = useTranslation();
   return (
-    <ul className="grid gap-x-8 gap-y-0.5 text-sm md:grid-cols-2">
+    <ul className="grid max-w-3xl gap-x-8 gap-y-0.5 text-sm md:grid-cols-2">
       {devices.map((d) => (
         <li key={d.address} className="flex min-w-0 items-baseline gap-3" data-testid={`sw-${d.address}`} data-silent={d.silent}>
           <span className="w-36 truncate text-slate-100" title={d.name}>
@@ -62,6 +62,7 @@ export function EventPage() {
   // The screens show the name of the Workspace; a new one is given to it
   // when it is applied.
   const edited = name !== getAt(applied, ["basics", "event_name"]);
+  const running = workspaces.data?.find((w) => w.id === ws)?.name ?? str(getAt(applied, ["basics", "event_name"]));
   const zone = str(getAt(body, ["basics", "timezone"]));
   const stage = stageOf(body);
   const players = getAt(body, ["monitor", "players", "enabled"]) === true;
@@ -69,8 +70,8 @@ export function EventPage() {
     <>
       <Sec title={t("config.sec.event")} testId="cfg-sec-event">
         <Row>
-          <Field id="event_name" label={t("config.field.eventName")} w="sm:w-72">
-            <Box id="event_name" value={edited ? str(name) : (workspaces.data?.find((w) => w.id === ws)?.name ?? str(name))} disabled={!admin} onChange={(v) => patch(["basics", "event_name"], v)} />
+          <Field id="event_name" label={t("config.field.eventName")} w="sm:w-72" after={edited ? <Was text={t("config.was", { value: running })} onUndo={() => patch(["basics", "event_name"], getAt(applied, ["basics", "event_name"]))} /> : null}>
+            <Box id="event_name" value={edited ? str(name) : running} disabled={!admin} onChange={(v) => patch(["basics", "event_name"], v)} />
             {admin ? null : <span className="block pt-1 text-xs text-slate-400">{t("config.adminOnly")}</span>}
           </Field>
           <PickAt
@@ -113,8 +114,9 @@ function PlayersCheck({ on }: { on: boolean }) {
 
 function StagePart() {
   const { t } = useTranslation();
-  const { body, set, patch } = useForm();
+  const { body, applied, set, patch } = useForm();
   const { layout, rows, size } = stageOf(body);
+  const was = stageOf(applied);
   const saved = getAt(body, ["bigscreen", "team_names"]);
   const names = (isObj(saved) ? saved : {}) as Record<string, string>;
   const [held, setHeld] = useState<number | null>(null);
@@ -136,7 +138,7 @@ function StagePart() {
   return (
     <Sec title={t("config.sec.layout")} testId="cfg-sec-layout">
       <Row>
-        <Field id="layout" label={t("config.field.layout")} w="sm:w-72">
+        <Field id="layout" label={t("config.field.layout")} w="sm:w-72" after={<WasAt path={["bigscreen", "layout"]} show={(v) => (str(v) ? t(`proto.layouts.${str(v)}` as "proto.layouts.match-5v5") : "")} undo={() => set(setStage(body, was.layout?.id ?? "", was.rows, was.size))} />}>
           <Pick
             id="layout"
             value={layout?.id ?? ""}
@@ -145,7 +147,7 @@ function StagePart() {
           />
         </Field>
         {layout && layout.teamSizes.length > 1 ? (
-          <Field id="size" label={t("config.field.teamSize")} w="sm:w-32" half>
+          <Field id="size" label={t("config.field.teamSize")} w="sm:w-32" half after={was.layout?.id === layout.id && was.size !== size ? <Was text={t("config.was", { value: t("config.players", { n: was.size }) })} onUndo={() => set(setStage(body, layout.id, rows, was.size))} /> : null}>
             <Pick id="size" value={String(size)} onChange={(v) => set(setStage(body, layout.id, rows, Number(v)))} options={layout.teamSizes.map((n): [string, string] => [String(n), t("config.players", { n })])} />
           </Field>
         ) : null}
@@ -154,7 +156,7 @@ function StagePart() {
         ? rows.map((row, ri) => (
             <div key={ri} data-testid={`cfg-order-${ri}`} data-order={row.join(",")}>
               {rows.length > 1 ? <p className="pb-1 text-sm text-slate-300">{t("config.rowN", { n: ri + 1 })}</p> : null}
-              <div className={cn("grid grid-cols-2 gap-2", COLUMNS[row.length] ?? "sm:grid-cols-4")}>
+              <div className={cn("grid max-w-5xl grid-cols-2 gap-2", COLUMNS[row.length] ?? "sm:grid-cols-4")}>
                 {row.map((n) => (
                   <div key={n} id={`f-team.${n}`} className="min-w-0" onDragOver={(e) => e.preventDefault()} onDrop={(e) => {
                     e.preventDefault();
@@ -177,6 +179,7 @@ function StagePart() {
                     </button>
                     <Box id={`team.${n}`} value={str(names[String(n)])} placeholder={teamName(n)} label={t("config.teamN", { n })} onChange={(v) => rename(n, v)} />
                     <Bad id={`team.${n}`} />
+                    <WasAt path={["bigscreen", "team_names", String(n)]} undo={() => rename(n, str(getAt(applied, ["bigscreen", "team_names", String(n)])))} />
                   </div>
                 ))}
               </div>
@@ -333,6 +336,7 @@ export function WanPage() {
   const change = (next: Obj) => set(follow(body, next));
   const lines = lineRows(body);
   const setLines = (rows: Obj[]) => set(setLineRows(body, rows));
+  const running = linesBefore(applied, body);
   const others = arr(getAt(body, ["infra", "isp", "capacity"])).findIndex((c) => c.isp === "*");
   const quiet = linesWithoutBandwidth(body);
   const unlimited = quiet.names.length ? t("config.noBandwidth", { names: quiet.names.join(t("config.listSep")) }) : quiet.found ? t("config.noBandwidthFound") : "";
@@ -343,7 +347,8 @@ export function WanPage() {
   const live = useLive(ws);
   const snapshot = domainView<InfraView>(live, "infra", useNow()).body?.snapshot;
   const found = (snapshot?.discovery ?? []).flatMap((d) => d.interfaces ?? []);
-  const savedVip = str(getAt(applied, ["infra", "firewall", "vip"])) === vip;
+  const savedVIP = str(getAt(applied, ["infra", "firewall", "vip"]));
+  const savedVip = savedVIP === vip;
   const listed = found.map((x): [string, string] => [x.name, [x.name, x.alias].filter(Boolean).join(" · ")]);
   // The interfaces of the firewall that are lines by their description and not
   // written down yet follow the lines. They are no part of the configuration
@@ -367,13 +372,13 @@ export function WanPage() {
     <>
       <Sec title={t("config.sec.firewall")} testId="cfg-sec-firewall">
         <Row>
-          <Field id="fw.name" label={t("config.field.name")}>
+          <Field id="fw.name" label={t("config.field.name")} after={<WasAt path={["infra", "firewall", "name"]} />}>
             <Box id="fw.name" value={str(f.name)} onChange={(v) => change(setFirewall(body, { ...as, name: v }))} />
           </Field>
-          <Field id="fw.vip" label={t("config.fwAddress")}>
+          <Field id="fw.vip" label={t("config.fwAddress")} after={<WasAt path={["infra", "firewall", "vip"]} undo={() => set(setFirewall(setFirewallVIP(body, savedVIP), as))} />}>
             <Box id="fw.vip" value={vip} onChange={(v) => set(setFirewall(setFirewallVIP(body, v.trim()), as))} />
           </Field>
-          <Field id="fw.mode" label={t("config.field.haMode")} w="sm:w-32" half>
+          <Field id="fw.mode" label={t("config.field.haMode")} w="sm:w-32" half after={<WasAt path={["infra", "firewall", "ha_mode"]} show={(v) => (str(v) ? t(`config.haMode.${str(v)}` as "config.haMode.none") : "")} undo={() => change(setFirewall(body, { ha_mode: getAt(applied, ["infra", "firewall", "ha_mode"]), units: getAt(applied, ["infra", "firewall", "units"]) }))} />}>
             <Pick
               id="fw.mode"
               value={mode}
@@ -395,6 +400,7 @@ export function WanPage() {
             <Rows
               id="unit"
               rows={units}
+              was={arr(getAt(applied, ["infra", "firewall", "units"]))}
               onChange={(rows) => change(setFirewall(body, { ...as, units: rows }))}
               columns={[
                 { key: "name", label: t("config.field.unit"), w: "sm:w-44", placeholder: "FW-A" },
@@ -411,6 +417,7 @@ export function WanPage() {
         <Rows
           id="fwm"
           rows={moreFirewalls(body)}
+          was={moreFirewalls(applied)}
           onChange={(rows) => set(setMoreFirewalls(body, rows))}
           columns={[
             { key: "name", label: t("config.field.name"), w: "sm:w-44", placeholder: "FW-2" },
@@ -434,6 +441,7 @@ export function WanPage() {
         <Rows
           id="line"
           rows={shown}
+          was={[...running, ...autos]}
           onChange={setShown}
           rowKey={(r, i) => (offered.current.has(str(r.interface)) && shown.findIndex((x) => x.interface === r.interface) === i ? `if:${str(r.interface)}` : i)}
           columns={[
@@ -468,6 +476,7 @@ export function WanPage() {
             <Rows
               id="line"
               rows={lines}
+              was={running}
               onChange={setLines}
               columns={[
                 { key: "line", label: t("config.field.line"), w: "sm:w-40", cell: (r) => <span className="block truncate py-1.5 text-sm text-slate-300">{str(r.name) || "—"}</span> },
@@ -489,6 +498,7 @@ export function WanPage() {
         <Rows
           id="tunnel"
           rows={tunnels}
+          was={tunnelRows(applied)}
           onChange={(rows) => set(setTunnelRows(body, rows))}
           columns={[
             { key: "name", label: t("config.field.name"), w: "sm:w-40" },
@@ -513,12 +523,14 @@ export function WanPage() {
 // moves that switch.
 function SwitchPart({ role, seen, head }: { role: SwitchRole; seen: Seen[]; head: string }) {
   const { t } = useTranslation();
-  const { body, set, bad } = useForm();
+  const { body, applied, set, bad } = useForm();
   const [edit, setEdit] = useState<{ from: Obj; text: string } | null>(null);
+  const old = switchEntries(applied, role);
   const text = edit ? edit.text : switchEntries(body, role).join(", ");
   return (
     <Sec title={t(`config.sec.${role}`)} testId={`cfg-sec-${role}`}>
       <div className="grid gap-x-8 gap-y-2 md:grid-cols-[14rem_minmax(0,1fr)]">
+        <div className="min-w-0">
         <label id={`f-sw.${role}`} className="block min-w-0 scroll-mt-24">
           <textarea
             className={cn("block w-full resize-y rounded border bg-bg-0 px-2 py-1 text-sm leading-[1.375rem] tabular-nums text-slate-100 placeholder:text-slate-500", bad.has(`sw.${role}`) ? "border-state-critical" : "border-bg-3")}
@@ -539,6 +551,8 @@ function SwitchPart({ role, seen, head }: { role: SwitchRole; seen: Seen[]; head
           />
           <Bad id={`sw.${role}`} />
         </label>
+          {!edit && !same([...old].sort(), [...switchEntries(body, role)].sort()) ? <Was text={t("config.was", { value: old.join(", ") || t("config.wasEmpty") })} onUndo={() => set(setSwitches(body, role, old))} /> : null}
+        </div>
         <div className="min-w-0">
           {head ? (
             <p className="pb-1 text-sm text-slate-300" data-testid={`cfg-sw.${role}.head`}>
@@ -630,6 +644,7 @@ export function SwitchPage() {
         <Rows
           id="sv"
           rows={servers.map((r) => ({ ...r }) as Obj)}
+          was={serverRows(applied).map((r) => ({ ...r }) as Obj)}
           onChange={(rows) => set(setServerRows(body, rows.map((r) => ({ ...(r as object), name: str(r.name), address: str(r.address).trim() }))))}
           columns={[
             { key: "name", label: t("config.field.name"), w: "sm:w-52" },
@@ -644,6 +659,7 @@ export function SwitchPage() {
         <Rows
           id="vlan"
           rows={vlans}
+          was={arr(getAt(applied, ["infra", "business_vlans"]))}
           onChange={(rows) => set(setVLANs(body, rows))}
           columns={[
             { key: "vlan", label: "VLAN", w: "sm:w-20", range: [1, 4094] },
@@ -723,6 +739,8 @@ function DHCPPart() {
   const kind = str(d.kind);
   const cisco = kind.startsWith("cisco");
   const change = (v: Obj) => patch(at, Object.fromEntries(Object.entries({ kind: "", ...d, ...v } as Obj).filter(([, x]) => x !== undefined && x !== "" && x !== false).concat([["kind", str(v.kind ?? d.kind)]])));
+  // The boxes of another way of reading start over: only the way itself is marked.
+  const was = (key: string) => (str(getAt(applied, [...at, "kind"])) === kind ? <WasAt path={[...at, key]} undo={() => change({ [key]: getAt(applied, [...at, key]) })} /> : null);
   const pick = (k: string) => {
     if (!k) set(setAt(body, at, { kind: "" }) as Obj);
     else if (k === "kea") change({ kind: k, address: undefined, port: undefined, ssh_host_key: undefined, ssh_legacy_algorithms: undefined, enable_password: undefined });
@@ -753,22 +771,22 @@ function DHCPPart() {
   return (
     <Sec title={t("config.sec.dhcp")} testId="cfg-sec-dhcp">
       <Row>
-        <Field id="dhcp.kind" label={t("config.field.dhcpKind")} w="sm:w-32" half>
+        <Field id="dhcp.kind" label={t("config.field.dhcpKind")} w="sm:w-32" half after={<WasAt path={[...at, "kind"]} show={(v) => t(`config.dhcpKind.${str(v) || "none"}` as "config.dhcpKind.none")} undo={() => patch(at, getAt(applied, at))} />}>
           <Pick id="dhcp.kind" value={kind} onChange={pick} options={[["", t("config.dhcpKind.none")], ...(["cisco_ssh", "cisco_telnet", "kea"] as const).map((k): [string, string] => [k, t(`config.dhcpKind.${k}`)])]} />
         </Field>
         {cisco ? (
-          <Field id="dhcp.address" label={t("config.field.dhcpDevice")} w="sm:w-48">
+          <Field id="dhcp.address" label={t("config.field.dhcpDevice")} w="sm:w-48" after={was("address")}>
             <CoreBox id="dhcp.address" value={str(d.address)} onChange={(v) => change({ address: v })} />
           </Field>
         ) : null}
         {kind === "kea" ? (
-          <Field id="dhcp.url" label={t("config.field.keaUrl")} w="sm:w-72">
+          <Field id="dhcp.url" label={t("config.field.keaUrl")} w="sm:w-72" after={was("url")}>
             <Box id="dhcp.url" value={str(d.url)} placeholder={"http://10.0.0.5:8000"} onChange={(v) => change({ url: v.trim() })} />
           </Field>
         ) : null}
         {kind ? (
           <>
-            <Field id="dhcp.username" label={t("config.field.username")} w="sm:w-36" half>
+            <Field id="dhcp.username" label={t("config.field.username")} w="sm:w-36" half after={was("username")}>
               <Box id="dhcp.username" value={str(d.username)} onChange={(v) => change({ username: v })} />
             </Field>
             <Field id="dhcp.password" label={t("config.field.password")} w="sm:w-36" half>
@@ -812,15 +830,15 @@ function DHCPPart() {
         <Fold title={t("config.advanced")} testId="cfg-dhcp-fold">
           <Row>
             {cisco ? (
-              <Field id="dhcp.port" label={t("config.field.port")} w="sm:w-28" half>
+              <Field id="dhcp.port" label={t("config.field.port")} w="sm:w-28" half after={was("port")}>
                 <Box id="dhcp.port" range={[1, 65535]} value={str(d.port)} placeholder={kind === "cisco_ssh" ? "22" : "23"} onChange={(v) => change({ port: v ? Number(v) : undefined })} />
               </Field>
             ) : null}
-            <Field id="dhcp.refresh" label={t("config.field.refresh")} w="sm:w-40" half>
+            <Field id="dhcp.refresh" label={t("config.field.refresh")} w="sm:w-40" half after={was("refresh_seconds")}>
               <Box id="dhcp.refresh" range={[30, 3600]} value={str(d.refresh_seconds)} placeholder={"60"} onChange={(v) => change({ refresh_seconds: v ? Number(v) : undefined })} />
             </Field>
             {kind === "cisco_ssh" ? (
-              <Field id="dhcp.key" label={t("config.field.hostKey")} w="sm:w-96">
+              <Field id="dhcp.key" label={t("config.field.hostKey")} w="sm:w-96" after={was("ssh_host_key")}>
                 <Box id="dhcp.key" value={str(d.ssh_host_key)} placeholder={"SHA256:…"} onChange={(v) => change({ ssh_host_key: v })} />
               </Field>
             ) : null}
@@ -954,6 +972,9 @@ export function FeishuPage() {
   const f: Obj = isObj(saved) ? saved : {};
   const bot = ["notifications", "feishu_bot"];
   const on = categoriesOn(f);
+  const running = getAt(applied, at);
+  const before: Obj = isObj(running) ? running : {};
+  const ran = categoriesOn(before);
   // Every category the choice was made against is kept with it, so a new
   // one that is turned off here stays off.
   const toggle = (c: string) => patch(at, { ...f, categories: on.includes(c) ? on.filter((x) => x !== c) : [...on, c], known_categories: [...CATEGORIES] });
@@ -1008,6 +1029,16 @@ export function FeishuPage() {
               </Check>
             ))}
           </div>
+          {same(on, ran) ? null : (
+            <Was
+              text={(["wasChecked", "wasUnchecked"] as const)
+                .map((k) => ({ k, names: CATEGORIES.filter((c) => on.includes(c) !== ran.includes(c) && ran.includes(c) === (k === "wasChecked")).map((c) => t(`config.category.${c}`)) }))
+                .filter((x) => x.names.length)
+                .map((x) => t(`config.${x.k}`, { names: x.names.join(t("config.listSep")) }))
+                .join(" · ")}
+              onUndo={() => patch(at, { ...f, categories: before.categories, known_categories: before.known_categories })}
+            />
+          )}
         </fieldset>
         {ready ? <FeishuTest ws={ws} /> : f.enabled === true ? <p className="text-xs text-slate-400">{t("config.feishuApplyFirst")}</p> : null}
       </Sec>
