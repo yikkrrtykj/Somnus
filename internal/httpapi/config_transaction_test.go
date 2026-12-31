@@ -26,7 +26,7 @@ func TestC2ConfigTransactionAPI(t *testing.T) {
 	cur := data(op.do("GET", base, nil, 200))
 	rev0 := int(cur["revision"].(map[string]any)["revision"].(float64))
 	cfg := cur["config"].(map[string]any)
-	if cfg["schema_version"].(float64) != 2 || cfg["remote_ob"].(map[string]any)["enabled"] != false && cfg["remote_ob"].(map[string]any)["source"] == "v2-default" {
+	if cfg["schema_version"].(float64) != 2 || cfg["remote_ob"].(map[string]any)["enabled"] != false && cfg["remote_ob"].(map[string]any)["source"] == "default" {
 		t.Fatalf("upgraded config: %v", cfg)
 	}
 	layout := cfg["bigscreen"].(map[string]any)["layout"]

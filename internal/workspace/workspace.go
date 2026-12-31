@@ -84,8 +84,8 @@ type Settings struct {
 // off by default (MIGRATION-ROLLBACK.md).
 func DefaultSettings() Settings {
 	return Settings{
-		RemoteOB:     Module{Enabled: false, Mappings: []Mapping{}, Source: "v2-default"},
-		BusinessVLAN: Module{Enabled: false, Mappings: []Mapping{}, Source: "v2-default"},
+		RemoteOB:     Module{Enabled: false, Mappings: []Mapping{}, Source: "default"},
+		BusinessVLAN: Module{Enabled: false, Mappings: []Mapping{}, Source: "default"},
 		StageGroups:  [][]int{},
 	}
 }

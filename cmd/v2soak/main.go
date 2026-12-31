@@ -4,7 +4,7 @@
 // /stream (SSE), SQLite DB/WAL + delivery counters, and loopback Prometheus.
 //
 // Fail-closed: idle /readyz polling alone can NEVER produce a pass in
-// standalone or shadow modes; missing operational evidence produces
+// standalone mode; missing operational evidence produces
 // Verdict="incomplete_evidence" and exits non-zero.
 package main
 
@@ -98,7 +98,7 @@ type Sample struct {
 	// report judges them against -expect-down.
 	PromDownList    []string `json:"prom_down_list,omitempty"`
 	PromQueryMillis float64  `json:"prom_query_ms,omitempty"`
-	// Shadow zero-send: every delivery with a send attempt counts, whatever
+	// For -no-send: every delivery with a send attempt counts, whatever
 	// its final state (sent, failed, uncertain): the request may have left.
 	SendAttempts int64 `json:"deliveries_with_attempts"`
 }
@@ -112,7 +112,7 @@ type Thresholds struct {
 	MaxWALBytes        int64         `json:"max_wal_bytes"`
 	MaxSampleGap       time.Duration `json:"max_sample_gap"`
 	Warmup             time.Duration `json:"warmup"`
-	ShadowNoSend       bool          `json:"shadow_no_send"`
+	NoSend             bool          `json:"no_send"`
 	MaxCPUPercent      float64       `json:"max_cpu_avg_percent"`
 	MaxGoroutineGrowth int           `json:"max_goroutine_growth"`
 	MaxHeapGrowth      float64       `json:"max_heap_growth_ratio"`
@@ -136,7 +136,7 @@ type EvalOptions struct {
 
 // Report is the final result.
 type Report struct {
-	// passed_72h (standalone/shadow only, >= 72 h), short_run_passed,
+	// passed_72h (standalone only, >= 72 h), short_run_passed,
 	// self_test_passed, incomplete_evidence, failed, no_samples.
 	Verdict             string  `json:"verdict"`
 	Mode                string  `json:"mode"`
@@ -206,7 +206,8 @@ func main() {
 
 func run(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("v2soak", flag.ContinueOnError)
-	mode := fs.String("mode", "self-test", "acceptance mode: self-test, standalone, or shadow")
+	var noSend bool
+	mode := fs.String("mode", "self-test", "acceptance mode: self-test or standalone")
 	base := fs.String("url", "http://127.0.0.1:8080", "V2 base URL (loopback)")
 	pid := fs.Int("pid", 0, "V2 process id")
 	dataDir := fs.String("data-dir", "", "V2 data directory (database read only)")
@@ -221,7 +222,7 @@ func run(args []string, stdout io.Writer) error {
 	require := fs.Duration("require", 72*time.Hour, "duration that the full verdict requires")
 	interval := fs.Duration("interval", 10*time.Second, "sample interval")
 	out := fs.String("out", "", "directory for samples.jsonl and report.json (must not exist)")
-	shadow := fs.Bool("shadow", true, "fail if any notification delivery was sent")
+	fs.BoolVar(&noSend, "no-send", false, "fail if any notification delivery was sent")
 	th := Thresholds{
 		MinAvailability: 0.999,
 		MaxReadyMillis:  500,
@@ -257,27 +258,12 @@ func run(args []string, stdout io.Writer) error {
 		}
 	}
 	sort.Strings(th.ExpectDown)
-	shadowSet := false
-	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "shadow" {
-			shadowSet = true
-		}
-	})
 	switch *mode {
-	case "self-test", "standalone", "shadow":
+	case "self-test", "standalone":
 	default:
-		return fmt.Errorf("invalid -mode %q (want self-test, standalone, or shadow)", *mode)
+		return fmt.Errorf("invalid -mode %q (want self-test or standalone)", *mode)
 	}
-	switch {
-	case *mode == "shadow":
-		th.ShadowNoSend = true
-	case shadowSet:
-		th.ShadowNoSend = *shadow
-	case *mode == "standalone":
-		th.ShadowNoSend = false
-	default:
-		th.ShadowNoSend = *shadow
-	}
+	th.NoSend = noSend
 	if err := validateLoopbackURL(*base); err != nil {
 		return fmt.Errorf("-url: %w", err)
 	}
@@ -983,7 +969,7 @@ func size(path string) int64 {
 
 // EvaluateWithOptions computes the acceptance report enforcing process
 // identity, DB read integrity, sample interval continuity, operational probes,
-// and missing-evidence rejection for standalone/shadow runs.
+// and missing-evidence rejection for standalone runs.
 func EvaluateWithOptions(samples []Sample, require time.Duration, th Thresholds, opts EvalOptions) Report {
 	mode := opts.Mode
 	if mode == "" {
@@ -1264,8 +1250,8 @@ func EvaluateWithOptions(samples []Sample, require time.Duration, th Thresholds,
 	if rep.DBReadErrors > 0 {
 		rep.Failures = append(rep.Failures, fmt.Sprintf("sqlite read errors: %d", rep.DBReadErrors))
 	}
-	if th.ShadowNoSend && (rep.Sent != 0 || first.Sent != 0 || rep.SendAttempts != 0) {
-		rep.Failures = append(rep.Failures, fmt.Sprintf("shadow mode: %d deliveries sent, %d with send attempts", last.Sent, rep.SendAttempts))
+	if th.NoSend && (rep.Sent != 0 || first.Sent != 0 || rep.SendAttempts != 0) {
+		rep.Failures = append(rep.Failures, fmt.Sprintf("no-send: %d deliveries sent, %d with send attempts", last.Sent, rep.SendAttempts))
 	}
 	if cpuSeen && th.MaxCPUPercent > 0 && rep.CPUAvgPercent > th.MaxCPUPercent {
 		rep.Failures = append(rep.Failures, fmt.Sprintf("average cpu %.1f%% > %.1f%%", rep.CPUAvgPercent, th.MaxCPUPercent))
@@ -1315,7 +1301,7 @@ func EvaluateWithOptions(samples []Sample, require time.Duration, th Thresholds,
 		rep.Failures = append(rep.Failures, fmt.Sprintf("prometheus availability %.5f < %.5f", rep.PromAvailability, th.MinAvailability))
 	}
 
-	if mode == "standalone" || mode == "shadow" {
+	if mode == "standalone" {
 		if !hasPIDEvidence {
 			rep.MissingEvidence = append(rep.MissingEvidence, "pid_identity")
 		}

@@ -68,8 +68,8 @@ type App struct {
 	Infra *infra.Runtime
 	// UniFi reads the controllers of the wireless page.
 	UniFi *unifi.Poller
-	// Pinger sends the dense pings the loss figures are read from (nil in
-	// shadow mode).
+	// Pinger sends the dense pings the loss figures are read from (nil
+	// without a probe).
 	Pinger *fastping.Pinger
 	// Answered are the automatic Ping targets that ever answered.
 	Answered *infra.Answered
@@ -242,7 +242,7 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 						closeAll()
 						return nil, err
 					}
-					key, err := keys.DeriveKey(keys.ActiveID(), nil, "monitor-v2 snmp comparison")
+					key, err := keys.DeriveKey(keys.ActiveID(), nil, "somnus snmp comparison")
 					if err != nil {
 						closeAll()
 						return nil, err
@@ -252,7 +252,7 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 				}
 			}
 			a.Answered = infra.NewAnswered(filepath.Join(cfg.DataDir, "ping_answered.json"))
-			if cfg.PingListen != "" && cfg.Probe != "" && !cfg.ShadowMode {
+			if cfg.PingListen != "" && cfg.Probe != "" {
 				a.Pinger = fastping.New(cfg.Probe, logger)
 			}
 			a.UniFi = unifi.NewPoller()
@@ -490,15 +490,14 @@ func (a *App) Serve(ctx context.Context, ready func(addr string)) error {
 		defer workers.Done()
 		a.runNotify(background)
 	}()
-	if !a.Config.ShadowMode && a.Config.NotificationsEnabled {
+	if a.Config.NotificationsEnabled {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
 			a.runFeishuBot(background)
 		}()
 	}
-	// In shadow mode no unattended login to the DHCP server.
-	if a.DHCP != nil && !a.Config.ShadowMode {
+	if a.DHCP != nil {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()

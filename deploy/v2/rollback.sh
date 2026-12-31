@@ -54,7 +54,7 @@ pick_previous_release() {
 
 main() {
   local level to_rel backup_dir with_program i ts
-  local cfg data cur_link cur_real target_rel mode stage_dir pre_dir db_file ext
+  local cfg data cur_link cur_real target_rel stage_dir pre_dir db_file ext
   local target_ver cur_ver target_max db_schema restore_cfg target_cfg
 
   parse_common "$@"
@@ -107,7 +107,7 @@ main() {
   [ -e "$cur_link" ] || die "missing current release link: ${cur_link}"
   cur_real="$(readlink -f "$cur_link")"
 
-  mode="$(installed_deploy_mode)"
+  refuse_trial
   load_installed_listens
 
   if [ "$level" = "program" ]; then
@@ -133,9 +133,7 @@ main() {
   fi
 
   [ -x "${target_rel}/bin/monitor" ] || die "target release missing executable bin/monitor: ${target_rel}"
-  if [ "$mode" = "standalone" ]; then
-    has_standalone_binaries "$target_rel" || die "standalone rollback target missing exporters/prometheus: ${target_rel}"
-  fi
+  has_all_programs "$target_rel" || die "rollback target missing exporters/prometheus: ${target_rel}"
   target_ver="$(basename "$target_rel")"
   cur_ver="$(basename "$cur_real")"
 
@@ -190,7 +188,7 @@ main() {
 
   # All pre-stop checks succeeded; now stop services and perform the swap.
   journal_begin rollback "level=${level}" "from=${cur_ver}" "to=${target_ver}" "backup=${backup_dir}"
-  stop_services "$mode"
+  stop_services
   journal_phase stopped
 
   pre_dir=""
@@ -223,17 +221,17 @@ main() {
     fi
     switch_link "releases/${cur_ver}" "$(p "$PREFIX")/previous"
     switch_link "releases/${target_ver}" "$cur_link"
-    write_units "$target_rel" "$mode"
+    write_units "$target_rel"
     journal_phase switched
   fi
 
-  # The Prometheus history (standalone) is never touched by a rollback: a
+  # The Prometheus history is never touched by a rollback: a
   # release that keeps it in another folder goes on with what it had there.
-  if [ "$mode" = "standalone" ] && [ "$(release_history_dir "$cur_real")" != "$(release_history_dir "$target_rel")" ]; then
+  if [ "$(release_history_dir "$cur_real")" != "$(release_history_dir "$target_rel")" ]; then
     record "history: ${target_ver} reads $(release_history_dir "$target_rel"), $(release_history_dir "$cur_real") stays"
     log "曲线接着 ${target_ver} 停下时的画，${cur_ver} 运行期间的那段不显示。"
   fi
-  start_services "$mode"
+  start_services
   wait_ready 90
   journal_end
 

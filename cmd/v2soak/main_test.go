@@ -45,7 +45,7 @@ var th = Thresholds{
 	MaxWALBytes:     256 << 20,
 	MaxSampleGap:    30 * time.Second,
 	Warmup:          10 * time.Minute,
-	ShadowNoSend:    true,
+	NoSend:          true,
 }
 
 func TestShortRunNeverClaims72h(t *testing.T) {
@@ -53,9 +53,9 @@ func TestShortRunNeverClaims72h(t *testing.T) {
 	if rep.Verdict != "self_test_passed" {
 		t.Fatalf("verdict %s", rep.Verdict)
 	}
-	long := Thresholds{MinAvailability: 0.999, MaxReadyMillis: 500, MaxRSSGrowth: 0.25, MaxFDGrowth: 64, MaxWALBytes: 256 << 20, Warmup: 10 * time.Minute, ShadowNoSend: true}
+	long := Thresholds{MinAvailability: 0.999, MaxReadyMillis: 500, MaxRSSGrowth: 0.25, MaxFDGrowth: 64, MaxWALBytes: 256 << 20, Warmup: 10 * time.Minute, NoSend: true}
 	// A self-test never yields an acceptance verdict, however long: 72 h of
-	// idle /readyz is not a shadow acceptance.
+	// idle /readyz is not an acceptance.
 	rep = EvaluateWithOptions(series(7, 12*time.Hour, nil), 72*time.Hour, long, EvalOptions{Mode: "self-test"})
 	if rep.Verdict != "self_test_passed" {
 		t.Fatalf("self-test 72h: %s %v", rep.Verdict, rep.Failures)
@@ -102,8 +102,8 @@ func withEvidence(i int, s *Sample) {
 
 func TestRuntimeEvidenceFailures(t *testing.T) {
 	long := Thresholds{MinAvailability: 0.999, MaxReadyMillis: 500, MaxRSSGrowth: 0.25, MaxFDGrowth: 64, MaxWALBytes: 256 << 20, Warmup: time.Hour,
-		ShadowNoSend: true, MaxCPUPercent: 200, MaxGoroutineGrowth: 500, MaxHeapGrowth: 1, MaxPromStale: time.Minute, MaxLiveMillis: 1000, MaxPromQueryMs: 1000}
-	opts := EvalOptions{Mode: "shadow", BinarySHA256: "ab", BinaryVersion: "v", ConfigSHA256: "cd"}
+		NoSend: true, MaxCPUPercent: 200, MaxGoroutineGrowth: 500, MaxHeapGrowth: 1, MaxPromStale: time.Minute, MaxLiveMillis: 1000, MaxPromQueryMs: 1000}
+	opts := EvalOptions{Mode: "standalone", BinarySHA256: "ab", BinaryVersion: "v", ConfigSHA256: "cd"}
 	for name, c := range map[string]struct {
 		mut  func(i int, s *Sample)
 		want string
@@ -184,7 +184,7 @@ func TestProcStatParserWithSpacesInComm(t *testing.T) {
 	}
 }
 
-func TestStandaloneAndShadowRejectIdleReadyzOnly(t *testing.T) {
+func TestStandaloneRejectsIdleReadyzOnly(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/readyz" {
 			w.WriteHeader(200)
@@ -195,7 +195,7 @@ func TestStandaloneAndShadowRejectIdleReadyzOnly(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	for _, mode := range []string{"standalone", "shadow"} {
+	for _, mode := range []string{"standalone"} {
 		outDir := filepath.Join(t.TempDir(), "soak-"+mode)
 		var outBuf strings.Builder
 		err := run([]string{
@@ -220,7 +220,7 @@ func TestStandaloneAndShadowRejectIdleReadyzOnly(t *testing.T) {
 	}
 }
 
-func TestEndToEndStandaloneAndShadowSoakRuns(t *testing.T) {
+func TestEndToEndSoakRuns(t *testing.T) {
 	tmp := t.TempDir()
 	dataDir := filepath.Join(tmp, "data")
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
@@ -236,7 +236,7 @@ func TestEndToEndStandaloneAndShadowSoakRuns(t *testing.T) {
 	_ = db.Close()
 
 	cfgFile := filepath.Join(tmp, "config.json")
-	if err := os.WriteFile(cfgFile, []byte(`{"deploy_mode":"standalone"}`), 0o600); err != nil {
+	if err := os.WriteFile(cfgFile, []byte(`{"listen":"127.0.0.1:8088"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	pwFile := filepath.Join(tmp, "pw")
@@ -341,7 +341,6 @@ func TestEndToEndStandaloneAndShadowSoakRuns(t *testing.T) {
 		mode string
 	}{
 		{mode: "standalone"},
-		{mode: "shadow"},
 	} {
 		outDir := filepath.Join(tmp, "out-"+tc.mode)
 		args := []string{
@@ -425,7 +424,7 @@ func TestPIDMustBeMonitor(t *testing.T) {
 // fill phase before the warm-up must not set the baseline.
 func TestResourceGrowthWindows(t *testing.T) {
 	th := Thresholds{MinAvailability: 0.999, MaxReadyMillis: 500, MaxRSSGrowth: 0.25, MaxFDGrowth: 64, MaxWALBytes: 256 << 20,
-		Warmup: 5 * time.Minute, ShadowNoSend: true, MaxGoroutineGrowth: 500, MaxHeapGrowth: 1, MaxLiveMillis: 1000, MaxPromQueryMs: 1000}
+		Warmup: 5 * time.Minute, NoSend: true, MaxGoroutineGrowth: 500, MaxHeapGrowth: 1, MaxLiveMillis: 1000, MaxPromQueryMs: 1000}
 	opts := EvalOptions{Mode: "standalone", BinarySHA256: "ab", BinaryVersion: "v", ConfigSHA256: "cd"}
 	const n, step = 240, 5 * time.Second                        // 20 minutes
 	saw := func(i int) uint64 { return uint64(6+(i%12)) << 20 } // 6..17 MiB, period 1 min

@@ -110,7 +110,7 @@ var unitCapabilities = []string{"ifmib"}
 
 // FirewallCredential is the credential the firewall page writes when the
 // firewall has a community of its own (web/src/pages/devices.ts).
-const FirewallCredential = "v1-snmp-firewall"
+const FirewallCredential = "snmp-firewall"
 
 func deriveUnits(wf *collect.WorkspaceFile, infraSection json.RawMessage) {
 	var in infra.WorkspaceFile
@@ -328,14 +328,13 @@ func nameOf(names Names, address string) string {
 }
 
 // DeriveWireless turns the UniFi controller into the wireless part of wf:
-// its APs are read directly, and pinged when publish is set (not in shadow
-// mode). Without a controller wf stays as written.
-func DeriveWireless(wf *infra.WorkspaceFile, u UniFi, publish bool) {
+// its APs are read directly, and pinged. Without a controller wf stays as written.
+func DeriveWireless(wf *infra.WorkspaceFile, u UniFi) {
 	if !u.Enabled || !unifi.ValidURL(u.URL) {
 		return
 	}
 	wf.Wireless = &infra.WirelessFile{Enabled: true, Direct: true, Controller: unifi.Host(u.URL), Sites: u.Sites,
-		PublishTargets: publish, LabelContractVerified: publish}
+		PublishTargets: true, LabelContractVerified: true}
 }
 
 // InfraSection is the infra section, which a UniFi controller alone needs

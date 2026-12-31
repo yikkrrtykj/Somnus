@@ -21,12 +21,13 @@ import (
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/flock"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/legacy"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
 // BackupFormat identifies an instance-level SQLite backup. It is not a
 // single-Workspace Archive and never contains TSDB data (SECURITY-CONTRACT).
-const BackupFormat = "monitor-v2-instance-sqlite-backup"
+const BackupFormat = "somnus-instance-sqlite-backup"
 
 const (
 	backupDBName       = "monitor.db.enc"
@@ -388,7 +389,13 @@ func loadManifest(dir string, signer Signer) (BackupManifest, []byte, error) {
 	if err := decoder.Decode(&m); err != nil {
 		return BackupManifest{}, nil, apperr.Wrap(apperr.CodeIntegrity, "backup manifest malformed", err)
 	}
-	if m.Format != BackupFormat || m.FormatVersion != 1 || m.Scope != "instance" || m.DBFile != backupDBName ||
+	purpose := encPurpose
+	if m.Format == legacy.BackupFormat {
+		purpose = legacy.BackupPurpose
+	} else if m.Format != BackupFormat {
+		return BackupManifest{}, nil, apperr.New(apperr.CodeIntegrity, "unsupported backup manifest")
+	}
+	if m.FormatVersion != 1 || m.Scope != "instance" || m.DBFile != backupDBName ||
 		m.KeyID != keyID || m.Encryption != encryptionScheme || len(m.PlainSHA256) != 64 || m.PlainBytes <= 0 {
 		return BackupManifest{}, nil, apperr.New(apperr.CodeIntegrity, "unsupported backup manifest")
 	}
@@ -402,7 +409,7 @@ func loadManifest(dir string, signer Signer) (BackupManifest, []byte, error) {
 	if digest != m.DBSHA256 || size != m.DBBytes {
 		return BackupManifest{}, nil, apperr.New(apperr.CodeIntegrity, "backup database does not match its manifest")
 	}
-	key, err := signer.DeriveKey(m.KeyID, []byte(m.ID), encPurpose)
+	key, err := signer.DeriveKey(m.KeyID, []byte(m.ID), purpose)
 	if err != nil {
 		return BackupManifest{}, nil, apperr.Wrap(apperr.CodeIntegrity, "backup key unavailable or revoked", err)
 	}

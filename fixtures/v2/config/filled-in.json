@@ -7,12 +7,12 @@
   "remote_ob": {
     "enabled": true,
     "mappings": [],
-    "source": "v2-default"
+    "source": "default"
   },
   "business_vlan": {
     "enabled": true,
     "mappings": [],
-    "source": "v2-default"
+    "source": "default"
   },
   "bigscreen": {
     "layout": "tournament-64-2layer",
@@ -226,9 +226,9 @@
       "192.0.2.11/32"
     ],
     "credentials": {
-      "v1-snmp": {
+      "snmp": {
         "version": "2c",
-        "community_env": "MONITOR_V1_SNMP_COMMUNITY",
+        "community_env": "SOMNUS_SNMP_COMMUNITY",
         "community": {
           "$secret": {
             "value": "COMMUNITY"
@@ -241,7 +241,7 @@
         "address": "192.0.2.254",
         "kind": "firewall",
         "role": "firewall",
-        "credential": "v1-snmp",
+        "credential": "snmp",
         "capabilities": [
           "ifmib",
           "wan"
@@ -251,7 +251,7 @@
         "address": "192.0.2.1",
         "kind": "switch",
         "role": "core",
-        "credential": "v1-snmp",
+        "credential": "snmp",
         "capabilities": [
           "ifmib",
           "lag",
@@ -268,7 +268,7 @@
         "address": "192.0.2.11",
         "kind": "switch",
         "role": "access",
-        "credential": "v1-snmp",
+        "credential": "snmp",
         "capabilities": [
           "ifmib",
           "lag",
@@ -286,7 +286,7 @@
       "stage_ranges": [
         "192.0.2.31-34"
       ],
-      "credential": "v1-snmp"
+      "credential": "snmp"
     }
   }
 }

@@ -34,31 +34,30 @@ func (s stage) listen() string {
 	return m[1]
 }
 
-// A fresh Standalone install answers on the server's own IP and says so; a
-// Shadow install refuses to. The address is changed only on request, by a
-// re-install or an upgrade, and a rollback returns to the old one.
+// A fresh install answers on the server's own IP and says so. The address is
+// changed only on request, by a re-install or an upgrade, and a rollback
+// returns to the old one.
 func TestInstallServesTheLANByServerIP(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the binary")
 	}
 	ip := lanIPv4(t)
-	pkg := makeStandaloneMockPackage(t, "2.0.0-rc.lan1")
+	pkg := makePackage(t, "2.0.0-rc.lan1")
 	next := clonePackage(t, pkg, "2.0.0-rc.lan2")
 
-	shadow := stage{t: t, root: t.TempDir()}
-	if out, err := shadow.script(pkg, "install.sh", "--mode", "shadow", "--listen", "0.0.0.0:8088"); err == nil || !strings.Contains(out, "loopback only") {
-		t.Fatalf("shadow install opened to the LAN: %v\n%s", err, out)
+	// The trial mode of releases up to 2.3.1 never watched by itself: it is
+	// told so, and nothing changes.
+	trial := stage{t: t, root: t.TempDir()}
+	trial.ok(pkg, "install.sh")
+	cfg := filepath.Join(trial.root, "etc/monitor-v2/config.json")
+	must(t, os.WriteFile(cfg, []byte(`{"deploy_mode": "shadow", "shadow_mode": true}`), 0o640))
+	for _, run := range [][]string{{pkg, "install.sh"}, {next, "upgrade.sh"}} {
+		if out, err := trial.script(run[0], run[1]); err == nil || !strings.Contains(out, "trial mode") || !strings.Contains(out, "nothing changed") {
+			t.Fatalf("%s over the trial mode: %v\n%s", run[1], err, out)
+		}
 	}
-	if _, err := os.Stat(filepath.Join(shadow.root, "opt/monitor-v2/current")); err == nil {
-		t.Fatal("a refused install left a release behind")
-	}
-	shadow.ok(pkg, "install.sh", "--mode", "shadow")
-	// Its configuration would stay a shadow one, which never sends.
-	if out, err := shadow.script(pkg, "install.sh", "--mode", "standalone"); err == nil || !strings.Contains(out, "installed in shadow mode") {
-		t.Fatalf("a shadow install turned into standalone by half: %v\n%s", err, out)
-	}
-	if got := shadow.listen(); got != "127.0.0.1:8080" {
-		t.Fatalf("shadow listen: %s", got)
+	if out, err := trial.script(pkg, "install.sh", "--mode", "shadow"); err == nil || !strings.Contains(out, "only standalone") {
+		t.Fatalf("--mode shadow: %v\n%s", err, out)
 	}
 
 	s := stage{t: t, root: t.TempDir()}
@@ -75,7 +74,7 @@ func TestInstallServesTheLANByServerIP(t *testing.T) {
 	if !strings.Contains(out, "http://"+ip+":8088\n") {
 		t.Fatalf("the install does not name the address to open (%s):\n%s", ip, out)
 	}
-	if !strings.Contains(out, "install.sh --mode standalone") || !strings.Contains(out, "No administrator yet") {
+	if !strings.Contains(out, "current/deploy/install.sh\n") || !strings.Contains(out, "No administrator yet") {
 		t.Fatalf("an unattended install does not say how to create the administrator:\n%s", out)
 	}
 
@@ -132,10 +131,6 @@ func TestInstallServesTheLANByServerIP(t *testing.T) {
 	s.ok(next, "rollback.sh", "--level", "program")
 	if got := s.listen(); got != "127.0.0.1:8080" {
 		t.Fatalf("rollback kept the new address: %s", got)
-	}
-	// A shadow instance cannot be opened by an upgrade either.
-	if out, err := shadow.script(next, "upgrade.sh", "--listen", "0.0.0.0:8088"); err == nil || !strings.Contains(out, "loopback only") {
-		t.Fatalf("shadow upgrade opened to the LAN: %v\n%s", err, out)
 	}
 }
 
@@ -195,7 +190,7 @@ func TestInstallCreatesTheFirstAdministrator(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the binary")
 	}
-	pkg := makeStandaloneMockPackage(t, "2.0.0-rc.admin1")
+	pkg := makePackage(t, "2.0.0-rc.admin1")
 
 	typed := stage{t: t, root: t.TempDir()}
 	const pw = "typed by the operator"

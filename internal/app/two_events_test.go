@@ -19,12 +19,12 @@ func TestSecondEventOnTheSameDevices(t *testing.T) {
 	b := newBlankInstall(t, nil)
 	bg := context.Background()
 	body := []byte(`{"schema_version":2,"basics":{"event_name":"A"},
-		"collection":{"allowed_cidrs":["192.0.2.0/24"],"credentials":{"v1-snmp":{"version":"2c","community":{"$secret":{"value":"word"}}}},
-			"targets":[{"address":"192.0.2.1","kind":"switch","role":"core","credential":"v1-snmp","capabilities":["ifmib"]},
-				{"address":"192.0.2.254","kind":"firewall","role":"firewall","credential":"v1-snmp","capabilities":["ifmib","wan"]}]},
+		"collection":{"allowed_cidrs":["192.0.2.0/24"],"credentials":{"snmp":{"version":"2c","community":{"$secret":{"value":"word"}}}},
+			"targets":[{"address":"192.0.2.1","kind":"switch","role":"core","credential":"snmp","capabilities":["ifmib"]},
+				{"address":"192.0.2.254","kind":"firewall","role":"firewall","credential":"snmp","capabilities":["ifmib","wan"]}]},
 		"infra":{"gateways":[{"name":"Core","kind":"core","address":"192.0.2.1"}],"resources":[],"firewall":{"name":"FW","vip":"192.0.2.254","ha_mode":"none","units":[]},
 			"isp":{"auto_discovery":true,"discovery_targets":["192.0.2.254"]}},
-		"remote_ob":{"enabled":false,"mappings":[],"source":"v2-default"},"business_vlan":{"enabled":false,"mappings":[],"source":"v2-default"},
+		"remote_ob":{"enabled":false,"mappings":[],"source":"default"},"business_vlan":{"enabled":false,"mappings":[],"source":"default"},
 		"bigscreen":{"layout":"","stage_groups":[],"language":"zh-CN"}}`)
 	b.applyBody(body, 1)
 	files := func() string {

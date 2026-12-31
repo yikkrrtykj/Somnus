@@ -16,7 +16,7 @@
 //   - categories are isolated: infrastructure, AP ICMP, the AP controller,
 //     ISP bandwidth, WAN data and device resources are separate keys from
 //     separate sources;
-//   - shadow mode never sends anything (deliveries are recorded only).
+//   - an instance that may not send only records its deliveries.
 package notify
 
 import (

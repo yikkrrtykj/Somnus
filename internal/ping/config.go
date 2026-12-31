@@ -112,7 +112,7 @@ type Config struct {
 	Targets        []TargetFile
 	StageTerms     []string
 	LossPct, RTTMs float64
-	// ThresholdSource: configured or v1_default.
+	// ThresholdSource: configured or default.
 	ThresholdSource string
 	Intervals       map[string]time.Duration
 	PingPerSecond   map[string]float64
@@ -174,7 +174,7 @@ func prefixes(in []string, field string) ([]netip.Prefix, error) {
 // Validate turns a Workspace section into a Config.
 func Validate(ws string, f WorkspaceFile) (Config, error) {
 	c := Config{WorkspaceID: ws, LossPct: DefaultLossPct, RTTMs: DefaultRTTMs,
-		ThresholdSource: "v1_default", Intervals: map[string]time.Duration{}, Players: f.Players, Topology: f.Topology}
+		ThresholdSource: "default", Intervals: map[string]time.Duration{}, Players: f.Players, Topology: f.Topology}
 	if len(f.Targets) > MaxConfiguredTargets {
 		return c, fmt.Errorf("at most %d ping targets", MaxConfiguredTargets)
 	}

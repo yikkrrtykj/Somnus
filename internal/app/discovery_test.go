@@ -51,7 +51,6 @@ func TestFoundSwitchesAreMonitored(t *testing.T) {
 	testutil.Database(t, cfg.DatabasePath())
 	cfg.Listen = "127.0.0.1:0"
 	cfg.PrometheusURL = prom.URL
-	cfg.ShadowCollectionApproved = true
 	cfg.CollectionEnabled, cfg.CollectionFile = true, write("collection.json", collection("10.20.0.10-40"))
 	cfg.InfraEnabled, cfg.InfraFile = true, write("infra.json", `{"workspaces":[{"workspace_id":"w","isp":{"auto_discovery":false,"discovery_targets":[],"wan_keywords":[],"lines":[]},
 		"gateways":[{"name":"core","kind":"core","address":"10.20.0.10"},{"name":"SW-11","kind":"stage","address":"10.20.0.99"}],"resources":[]}]}`)
@@ -175,7 +174,6 @@ func TestRangeOnlyWorkspaceIsMonitoredAndLeavesOthersDevices(t *testing.T) {
 	testutil.Database(t, cfg.DatabasePath())
 	cfg.Listen = "127.0.0.1:0"
 	cfg.PrometheusURL = prom.URL
-	cfg.ShadowCollectionApproved = true
 	cfg.CollectionEnabled, cfg.CollectionFile = true, write("collection.json", `{"workspaces":[{"workspace_id":"range","allowed_cidrs":[],
 		"credentials":{"snmp":{"version":"2c","community_env":"DISCOVERY_TEST_COMMUNITY"}},"targets":[],"discovery":{"ranges":["10.20.0.10-40"],"credential":"snmp"}}]}`)
 	cfg.InfraEnabled, cfg.InfraFile = true, write("infra.json", `{"workspaces":[{"workspace_id":"hand","isp":{"auto_discovery":false,"discovery_targets":[],"wan_keywords":[],"lines":[]},

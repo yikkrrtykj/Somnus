@@ -97,7 +97,6 @@ func newBlankInstall(t *testing.T, prom http.HandlerFunc) *blankInstall {
 	cfg.DataDir = filepath.Join(dir, "data")
 	testutil.Database(t, cfg.DatabasePath())
 	cfg.Listen = "127.0.0.1:0"
-	cfg.ShadowMode, cfg.DeployMode = false, "standalone"
 	cfg.SyslogListen = "off"
 	cfg.PrometheusURL = srv.URL
 	cfg.ShutdownTimeout = config.Duration(5 * time.Second)

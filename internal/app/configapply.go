@@ -13,6 +13,7 @@ import (
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/backupkey"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/collect"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/infra"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/legacy"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ping"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/wsconfig"
@@ -43,7 +44,16 @@ func (a *App) sealer() keyringSealer { return keyringSealer{a.Keys, a.Logger} }
 
 func (s keyringSealer) KeyID() string { return s.k.ActiveID() }
 func (s keyringSealer) Key(kid, ws string) ([]byte, error) {
-	key, revoked, err := s.k.DeriveOpenKey(kid, []byte(ws), "monitor-v2 config secret")
+	return s.key(kid, ws, "somnus config secret")
+}
+
+// LegacyKey is the key of the secrets sealed up to 2.3.1.
+func (s keyringSealer) LegacyKey(kid, ws string) ([]byte, error) {
+	return s.key(kid, ws, legacy.SecretPurpose)
+}
+
+func (s keyringSealer) key(kid, ws, purpose string) ([]byte, error) {
+	key, revoked, err := s.k.DeriveOpenKey(kid, []byte(ws), purpose)
 	if err == nil && revoked && s.log != nil {
 		if _, seen := revokedSecretWarned.LoadOrStore(ws+"\x00"+kid, true); !seen {
 			s.log.Warn("configuration secret is sealed under a revoked backup key; enter it again to re-seal it under the active key",
@@ -201,7 +211,7 @@ func (a *App) composeInfra(ctx context.Context, file infra.Plan, managed map[str
 			}
 			wf.ID = ws
 			wsconfig.DeriveInfra(&wf, managed[ws].Collection, managed[ws].Monitor, a.deviceNames(ctx, ws))
-			wsconfig.DeriveWireless(&wf, managed[ws].UniFi, !a.Config.ShadowMode)
+			wsconfig.DeriveWireless(&wf, managed[ws].UniFi)
 			return infra.Validate(wf)
 		})
 	sortInfra(out)

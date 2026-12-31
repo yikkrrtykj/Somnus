@@ -17,7 +17,7 @@ Phase 0 现场证据缺失时默认保持 PENDING。真实赛事期间可提议�
 ## V2.0 及以后
 
 1. Phase 0 Owner 授权后，六视图 [Prototype Gate](FRONTEND-CONTRACT.md) 先做交互样板、固定夹具和多分辨率截图，由 Owner 签字后再批量实现页面。设备/存储适配、共享 FDB 和 AP 目标解耦按各自验收，保留任何无线采集、告警、历史数据和其他领域依赖。
-2. V2.0 上线前通过 72h 影子运行、性能与分级回滚、双架构和独立竞态任务、离线零外部请求、台前电视墙可读性及大屏服务端权限，以及**中英文双语验收**：
+2. V2.0 上线前通过 72h 连续运行、性能与分级回滚、双架构和独立竞态任务、离线零外部请求、台前电视墙可读性及大屏服务端权限，以及**中英文双语验收**：
    * Prototype Gate 提供中英文样板；
    * Playwright 覆盖双语切换、语言持久化、大屏独立语言、翻译 Key 完整性与多分辨率布局；
    * 1080p / 1440p / 4K 大屏及移动端双语验收；
@@ -43,7 +43,7 @@ V2.0-C / V2.0-D 已合并：C（[#178](https://github.com/yikkrrtykj/monitor-aut
 - **V2.0 RC OWNER ACCEPTANCE PENDING**
 - **V2.0 PRODUCTION HOLD**
 
-保留延期：#104；Phase 0 D1–D5；真实厂商能力与赛事现场对等；真实 72 h 影子运行；共享 TSDB 范围导出；Owner 实际安装及使用验收；生产发布前的人工安全签署。V2 AP 自动目标发布与生产通知保持关闭。
+保留延期：#104；Phase 0 D1–D5；真实厂商能力与赛事现场对等；真实 72 h 连续运行；共享 TSDB 范围导出；Owner 实际安装及使用验收；生产发布前的人工安全签署。V2 AP 自动目标发布与生产通知保持关闭。
 
 ## 分层 CI 门禁与触发策略
 
@@ -104,14 +104,14 @@ E 只做发布工程，不新增产品功能、不改 V2 界面设计。开发�
 
 | 项 | 实现与隔离验证证据 | 状态 |
 | --- | --- | --- |
-| E1 安装与服务 | 支持 `--mode standalone` 与 `--mode shadow`：`install.sh` 依据 `components.env` 内置 Prometheus 3.17.0（含 `promtool`）、SNMP Exporter 0.26.0 和本仓库的 somnus-probe、somnus-snmp，生成配置（网页默认 `0.0.0.0:8088`，其余组件只监听回环）与 5 个加固 systemd 单元（`promtool` / exporter 静态校验 + `systemd-analyze verify`）；填好 UniFi 后 AP 自动 Ping（Shadow 模式不发布）；飞书外发由页面决定，默认不发 | 隔离验证（`TestStandaloneInstallScrapeProfileAndSystemdVerify`、CI） |
+| E1 安装与服务 | `install.sh` 依据 `components.env` 内置 Prometheus 3.17.0（含 `promtool`）、SNMP Exporter 0.26.0 和本仓库的 somnus-probe、somnus-snmp，生成配置（网页默认 `0.0.0.0:8088`，其余组件只监听回环）与 5 个加固 systemd 单元（`promtool` / exporter 静态校验 + `systemd-analyze verify`）；填好 UniFi 后 AP 自动 Ping；飞书外发由页面决定，默认不发 | 隔离验证（`TestStandaloneInstallScrapeProfileAndSystemdVerify`、CI） |
 | E2 升级与回滚 | 排他 `.deploy.lock`（`flock`）；停服前严格只读 `monitor schema-check`、在线 `backup-create`/`backup-verify`、同文件系统隔离预恢复校验与真实 `effective_listen` `/readyz`；Schema 17→20 迁移实测；新版 Prometheus 用自己的数据目录，旧目录留给回滚（`TestHistoryIsKeptForTheReleaseBefore`）；原库移入 `pre-rollback-<时间>/` 保留；`uninstall.sh` 默认保留数据，purge 需外置已校验备份 + 主机名确认并先导出 `.keys` | 隔离验证（`TestDeployLifecycle`、`TestCrossVersionUpgradeRollbackPreStopAndLock`） |
-| E3 告警与飞书 | 迁移 0018；四类独立告警、页面开关、`notifications_enabled: false` 急停、恢复旧数据后先停发、有界并发 + 原子 lease 认领 + 恢复；发前生命周期代数与 Webhook SHA-256 指纹双栅栏；没有回执的卡片有界重发（应用带 `uuid` 去重，自定义机器人最多 2 次后记为 `uncertain`）；影子模式无外发 | 隔离验证（`internal/notify -race`、E2E `alerts.spec.ts`）；未向真实飞书群发送 |
-| E4 Workspace 归档 | 迁移 0019；单 Workspace 加密签名归档，Standalone 下隔离提取 Prometheus `/api/v1/admin/tsdb/snapshot` 打包 `tsdb.tar.gz.enc`（`completeness=complete`，`metrics_included=1`），并在恢复演练中拉起真实 Prometheus 校验；Shadow/缺 TSDB 记为 `partial` 保持 `DeleteEligibility` 阻断；无自动/物理删除 | 隔离验证（`internal/archive -race`、`TestRealPrometheusArchiveTSDB`）；2.2.6 起已删除（#389） |
+| E3 告警与飞书 | 迁移 0018；四类独立告警、页面开关、`notifications_enabled: false` 急停、恢复旧数据后先停发、有界并发 + 原子 lease 认领 + 恢复；发前生命周期代数与 Webhook SHA-256 指纹双栅栏；没有回执的卡片有界重发（应用带 `uuid` 去重，自定义机器人最多 2 次后记为 `uncertain`） | 隔离验证（`internal/notify -race`、E2E `alerts.spec.ts`）；未向真实飞书群发送 |
+| E4 Workspace 归档 | 迁移 0019；单 Workspace 加密签名归档，Standalone 下隔离提取 Prometheus `/api/v1/admin/tsdb/snapshot` 打包 `tsdb.tar.gz.enc`（`completeness=complete`，`metrics_included=1`），并在恢复演练中拉起真实 Prometheus 校验；缺 TSDB 记为 `partial` 保持 `DeleteEligibility` 阻断；无自动/物理删除 | 隔离验证（`internal/archive -race`、`TestRealPrometheusArchiveTSDB`）；2.2.6 起已删除（#389） |
 | E5 外链 | UniFi 只读外链（Grafana 外链已退役） | 隔离验证 |
-| E6 事故导入、隔离与稳定性 | 迁移 0020 不可变事故版本；影子模式硬禁令；加固版 `v2soak`（`-mode self-test\|standalone\|shadow`、`/proc/<pid>/stat` 重启检测、采样间隔/DB 读取错误计数、认证 `/live`+`/stream`+Prom 探针，缺证直接返回非零 `incomplete_evidence`） | 72 h 现场运行未启动：**PENDING** |
+| E6 事故导入、隔离与稳定性 | 迁移 0020 不可变事故版本；加固版 `v2soak`（`-mode self-test\|standalone`、`/proc/<pid>/stat` 重启检测、采样间隔/DB 读取错误计数、认证 `/live`+`/stream`+Prom 探针，缺证直接返回非零 `incomplete_evidence`） | 72 h 现场运行未启动：**PENDING** |
 | E7 发布包 | `tools/v2/build-release.sh`：amd64 / arm64 静态、内嵌前端、绑定三大上游组件、可复现 tar.gz 与 SHA256SUMS；[中英文安装运维手册](operations/INSTALL.zh-CN.md)；CI 两次构建比对、双模式离线安装验证与 30 天 RC 制品上传 | 隔离验证 |
-| 保留延期 | #104 现场证据；真实厂商能力；D1–D5；`ap_target_publication_v2=false`；72 h 稳定性验收；现场对等与 Owner/安全签署 | OPEN |
+| 保留延期 | #104 现场证据；真实厂商能力；D1–D5；`ap_target_publication=false`；72 h 稳定性验收；现场对等与 Owner/安全签署 | OPEN |
 
 #### E-R 最终整改（独立审查 E PARTIAL PASS 之后）
 
@@ -120,7 +120,7 @@ E 只做发布工程，不新增产品功能、不改 V2 界面设计。开发�
 | E-R01 完整 Standalone | 离线包内置 Prometheus / somnus-probe / SNMP Exporter / somnus-snmp / 静态 iperf3，独立服务名、端口、目录、TSDB、file_sd 与服务账户；无设备时显示未配置；空白机验收脚本 `tools/v2/acceptance/standalone.sh` 在 CI `release` 作业以真实 systemd、断外网运行：真实 ICMP、Prometheus、SNMP IF-MIB、身份、Live/SSE、浏览器 Ping 趋势/Infra/拓扑/赛事布局、选手 2 s / ISP 1 s / Infra 2 s 实测间隔、重启与冷启动复验，SNMP Exporter 与 somnus-snmp 读数对比、切换、切回 | CI 验证（非现场） |
 | E-R02 升级回滚 | 真实 Schema 17→20 升级（`d27b91e`）、停服前预检、互斥与日志；空白机上真实 systemd 升级与程序级回滚，TSDB 样本不减少 | CI 验证 |
 | E-R03 通知 | 原子领取、代次/目标指纹栅栏、没有回执的有界重发；仅模拟接收端，未向真实飞书发送 | 隔离验证 |
-| E-R04 归档 | Standalone 独立 TSDB 快照归档为 `complete`；Shadow/共享 TSDB 记为 `partial` 并保持清理门禁；无物理删除 | 隔离验证；共享 TSDB 范围导出为生产前延期项；2.2.6 起已删除（#389） |
+| E-R04 归档 | Standalone 独立 TSDB 快照归档为 `complete`；共享 TSDB 记为 `partial` 并保持清理门禁；无物理删除 | 隔离验证；共享 TSDB 范围导出为生产前延期项；2.2.6 起已删除（#389） |
 | E-R05 v2soak | 按目标自身采集间隔判断新鲜度，`-expect-down` 逐个点名；资源增长以预热后窗口最大值比较（冷启动约 4 分钟填充）；缺证非零退出 | CI 短时真实链路 `short_run_passed`；72 h 未运行 |
 | E-R06 发布物 | 候选版本 `2.0.0-rc.3+g<commit>`（rc.1、rc.2 已交付内容不复用），amd64/arm64 两次构建一致、SHA256SUMS、组件清单；CI 上传 30 天 Workflow Artifact | CI 验证 |
 | 前端缺陷 | 单个无法归属的目标（409）不再使同批其余 Ping 趋势变空；拓扑 CSP 报错修复 | CI E2E + 空白机浏览器验证 |

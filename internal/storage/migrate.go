@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/legacy"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/timefmt"
 )
 
@@ -143,6 +144,11 @@ func applyOne(ctx context.Context, db *sql.DB, m Migration, now func() time.Time
 	if _, err := tx.ExecContext(ctx, m.SQL); err != nil {
 		return err
 	}
+	if m.Version == 32 {
+		if err := dropEmpty(ctx, tx, legacy.Tables); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)",
 		m.Version, m.Name, m.Checksum, timefmt.Format(now())); err != nil {
 		return err
@@ -151,6 +157,24 @@ func applyOne(ctx context.Context, db *sql.DB, m Migration, now func() time.Time
 		return err
 	}
 	return tx.Commit()
+}
+
+// dropEmpty drops the tables that have no rows: a table that holds something
+// is not thrown away with an upgrade.
+func dropEmpty(ctx context.Context, tx *sql.Tx, tables []string) error {
+	for _, table := range tables {
+		var holds bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM "+table+")").Scan(&holds); err != nil {
+			return err
+		}
+		if holds {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, "DROP TABLE "+table); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // CreateAtVersion creates a new database at path with migrations applied up

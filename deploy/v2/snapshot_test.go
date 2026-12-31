@@ -26,17 +26,17 @@ etc="$(p "$ETC_DIR")"
 install -d "$etc/snmp" "$(p "$DATA_DIR")"
 echo '{}' >"$etc/config.json"; echo x >"$etc/snmp/modules.yml"
 chown -R root:daemon "$etc"; chmod 0640 "$etc/config.json" "$etc/snmp/modules.yml"
-snap="$(state_dir)/etc-v1"
+snap="$(state_dir)/etc-1.0"
 check() {
   as_service cat "$snap/config.json" "$snap/snmp/modules.yml" >/dev/null
   if as_service touch "$snap/added" 2>/dev/null; then echo "the service account can write $snap"; exit 1; fi
 }
-snapshot_etc v1
+snapshot_etc 1.0
 check
 chown -R root:root "$(state_dir)"; chown root:daemon "$snap/config.json" "$snap/snmp/modules.yml"
 chmod 0700 "$(state_dir)" "$snap" "$snap/snmp"
 if as_service cat "$snap/config.json" 2>/dev/null; then echo "not the old state"; exit 1; fi
-share_etc_snapshot v1
+share_etc_snapshot 1.0
 check
 `
 	if out, err := exec.Command("bash", "-c", script, "bash", lib, root).CombinedOutput(); err != nil {

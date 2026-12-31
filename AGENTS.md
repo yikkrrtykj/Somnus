@@ -30,7 +30,7 @@
 
 ## Monitor V2 合同
 
-- 实施入口为 [V2 Master Roadmap](docs/v2/MASTER-ROADMAP.md) 和 [Release Gates](docs/v2/RELEASE-GATES.md)。Owner 授权前不得合并、启动 V2.0 或部署。V1 源码已从 main 删除（Owner 2026-12-25 同意），留在标签 `v2.2.5`；仍在用 V1 的服务器不得用 main 更新。
+- 实施入口为 [V2 Master Roadmap](docs/v2/MASTER-ROADMAP.md) 和 [Release Gates](docs/v2/RELEASE-GATES.md)。Owner 授权前不得合并、启动 V2.0 或部署。旧的 Docker 版监控只在标签 `v2.2.5`，还在用它的服务器不得用 main 更新。
 - [六视图 Prototype Gate](docs/v2/FRONTEND-CONTRACT.md) 经 Owner 确认后才可批量实施 UI；保护无线采集、独立 AP ICMP、告警、纳管和共享 FDB。
 - CI 采用按变更范围分层门禁（详见 [Release Gates](docs/v2/RELEASE-GATES.md)）：各工作流通过常驻汇总检查（`V2 CI Gate`、`Phase 0 CI Gate`）明确区分 `passed`、`failed`、`cancelled` 与 `not applicable`；**不再机械要求每个 V2 PR 运行全部 23 项检查，而是要求所有适用 CI 与汇总门禁通过**。不得降低 V2 安全与正确性门槛；C/D 新增前端目录（如 `web/`）及 package 配置等新产品目录时，须同步纳入相应 CI scope，禁止新增产品目录默认全部跳过。里程碑及最终发布前须手动触发 `Full Compatibility Qualification` 完成全量对等验收。PR 并发仅可自动取消已被新提交替代的过时运行，不得取消最终 HEAD 或 `main` 推送验证。
 

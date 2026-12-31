@@ -116,7 +116,8 @@ export function startServer(): { procs: ChildProcess[]; dir: string; hostKey: st
       // Test harness only: the collection scope is the two loopback
       // synthetic agents above (127.0.0.2/3), nothing else is reachable.
       collection_enabled: true,
-      shadow_collection_approved: true,
+      notifications_enabled: false,
+      syslog_listen: "off",
       collection_file: join(dir, "collection.json"),
     }),
   );

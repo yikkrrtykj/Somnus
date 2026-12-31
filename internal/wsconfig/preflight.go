@@ -496,7 +496,7 @@ func Preflight(ws string, base Aggregate, baseRevision int, generation int64, ca
 			bad("unifi_account_missing")
 		}
 		wf := infra.WorkspaceFile{ID: ws}
-		DeriveWireless(&wf, u, true)
+		DeriveWireless(&wf, u)
 		if _, err := infra.Validate(wf); err != nil {
 			bad("unifi_sites_invalid")
 		}

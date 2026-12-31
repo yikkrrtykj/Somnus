@@ -73,6 +73,11 @@ func makePackage(t *testing.T, version string) string {
 		info, _ := d.Info()
 		return os.WriteFile(dst, raw, info.Mode().Perm())
 	}))
+	// Stand-ins for the programs that are downloaded or written in Rust.
+	for _, name := range []string{"prometheus", "promtool", "somnus-probe", "somnus-snmp", "snmp_exporter"} {
+		must(t, os.WriteFile(filepath.Join(pkg, "bin", name), []byte("#!/usr/bin/env bash\nexit 0\n"), 0o755))
+	}
+	must(t, os.WriteFile(filepath.Join(pkg, "deploy", "standalone", "snmp-upstream.yml"), []byte("modules:\n  if_mib:\n    walk:\n      - 1.3.6.1.2.1.2.2\n"), 0o644))
 	writeSums(t, pkg)
 	return pkg
 }
@@ -160,18 +165,17 @@ func TestDeployLifecycle(t *testing.T) {
 	if _, err := exec.LookPath("sha256sum"); err != nil {
 		t.Skip("sha256sum not available")
 	}
-	v1, v2 := makePackage(t, "2.0.0-rc.test1"), makePackage(t, "2.0.0-rc.test2")
+	first, second := makePackage(t, "2.0.0-rc.test1"), makePackage(t, "2.0.0-rc.test2")
 	s := stage{t: t, root: t.TempDir()}
 	data := filepath.Join(s.root, "var/lib/monitor-v2")
 	cfgPath := filepath.Join(s.root, "etc/monitor-v2/config.json")
 
-	// Install: shadow mode, loopback, 1 s compute.
-	s.ok(v1, "install.sh", "--mode", "shadow")
+	s.ok(first, "install.sh", "--listen", "127.0.0.1:8080")
 	if s.link("current") != "releases/2.0.0-rc.test1" {
 		t.Fatalf("current: %q", s.link("current"))
 	}
 	cfg := read(t, cfgPath)
-	for _, want := range []string{`"shadow_mode": true`, `"127.0.0.1:8080"`, `"monitor_refresh_interval": "1s"`} {
+	for _, want := range []string{`"127.0.0.1:8080"`, `"monitor_refresh_interval": "1s"`} {
 		if !strings.Contains(cfg, want) {
 			t.Fatalf("config lacks %s:\n%s", want, cfg)
 		}
@@ -185,30 +189,25 @@ func TestDeployLifecycle(t *testing.T) {
 
 	// Idempotent: a re-install keeps an edited configuration.
 	must(t, os.WriteFile(cfgPath, []byte(strings.Replace(cfg, "127.0.0.1:8080", "127.0.0.1:8099", 1)), 0o640))
-	s.ok(v1, "install.sh")
+	s.ok(first, "install.sh")
 	if !strings.Contains(read(t, cfgPath), "8099") {
 		t.Fatal("re-install overwrote the configuration")
 	}
 	// A different version is an upgrade, not an install.
-	if out, err := s.script(v2, "install.sh"); err == nil || !strings.Contains(out, "upgrade.sh") {
+	if out, err := s.script(second, "install.sh"); err == nil || !strings.Contains(out, "upgrade.sh") {
 		t.Fatalf("install over another version: %v %s", err, out)
 	}
 	// A tampered package is refused before anything changes.
 	bad := makePackage(t, "2.0.0-rc.test9")
-	must(t, os.WriteFile(filepath.Join(bad, "deploy", "config.example.json"), []byte(`{"shadow_mode": false}`), 0o644))
+	must(t, os.WriteFile(filepath.Join(bad, "deploy", "config.example.json"), []byte(`{}`), 0o644))
 	if out, err := s.script(bad, "upgrade.sh"); err == nil || !strings.Contains(out, "checksum") {
 		t.Fatalf("tampered package: %v %s", err, out)
 	}
 
 	s.monitor("workspace-create", "-workspace", "before", "-name", "Before")
 
-	// A shadow installation has no Prometheus of its own to reload.
-	if out, err := s.script(v1, "scrape-profile.sh", "apply"); err == nil || !strings.Contains(out, "shadow mode") {
-		t.Fatalf("scrape-profile in shadow mode: %v %s", err, out)
-	}
-
 	// Upgrade: backup first, previous kept.
-	out := s.ok(v2, "upgrade.sh")
+	out := s.ok(second, "upgrade.sh")
 	if s.link("current") != "releases/2.0.0-rc.test2" || s.link("previous") != "releases/2.0.0-rc.test1" {
 		t.Fatalf("links after upgrade: %s %s\n%s", s.link("current"), s.link("previous"), out)
 	}
@@ -222,12 +221,12 @@ func TestDeployLifecycle(t *testing.T) {
 	if backup == "" || !strings.Contains(log, "upgrade-done") {
 		t.Fatalf("deploy log:\n%s", log)
 	}
-	if got := s.ok(v2, "upgrade.sh"); !strings.Contains(got, "nothing to do") {
+	if got := s.ok(second, "upgrade.sh"); !strings.Contains(got, "nothing to do") {
 		t.Fatalf("repeated upgrade: %s", got)
 	}
 
 	// Program rollback (same schema).
-	s.ok(v2, "rollback.sh", "--level", "program")
+	s.ok(second, "rollback.sh", "--level", "program")
 	if s.link("current") != "releases/2.0.0-rc.test1" {
 		t.Fatalf("program rollback: %s", s.link("current"))
 	}
@@ -235,12 +234,12 @@ func TestDeployLifecycle(t *testing.T) {
 	// Data rollback: a Workspace created after the backup disappears; the
 	// replaced database is kept aside.
 	s.monitor("workspace-create", "-workspace", "after", "-name", "After")
-	s.ok(v2, "rollback.sh", "--level", "data", "--backup", backup)
+	s.ok(second, "rollback.sh", "--level", "data", "--backup", backup)
 	list, _ := filepath.Glob(filepath.Join(data, "pre-rollback-*", "monitor.db"))
 	if len(list) != 1 {
 		t.Fatalf("previous database not kept: %v", list)
 	}
-	if _, err := s.script(v2, "rollback.sh", "--level", "data", "--backup", filepath.Join(s.root, "nope")); err == nil {
+	if _, err := s.script(second, "rollback.sh", "--level", "data", "--backup", filepath.Join(s.root, "nope")); err == nil {
 		t.Fatal("missing backup accepted")
 	}
 	if out := s.monitor("workspace-create", "-workspace", "after", "-name", "After"); !strings.Contains(out, "after") {
@@ -251,10 +250,10 @@ func TestDeployLifecycle(t *testing.T) {
 	}
 
 	// Uninstall keeps data and configuration; purge needs confirmation.
-	if out, err := s.script(v2, "uninstall.sh", "--purge-data"); err == nil || !strings.Contains(out, "confirm-host") {
+	if out, err := s.script(second, "uninstall.sh", "--purge-data"); err == nil || !strings.Contains(out, "confirm-host") {
 		t.Fatalf("unconfirmed purge: %v %s", err, out)
 	}
-	s.ok(v2, "uninstall.sh")
+	s.ok(second, "uninstall.sh")
 	if _, err := os.Stat(filepath.Join(s.root, "opt/monitor-v2")); !os.IsNotExist(err) {
 		t.Fatal("program not removed")
 	}
@@ -264,7 +263,7 @@ func TestDeployLifecycle(t *testing.T) {
 		}
 	}
 	// Re-install over kept data works and keeps the configuration.
-	s.ok(v1, "install.sh", "--mode", "shadow")
+	s.ok(first, "install.sh")
 	if !strings.Contains(read(t, cfgPath), "8099") {
 		t.Fatal("re-install after uninstall overwrote the configuration")
 	}
@@ -306,18 +305,6 @@ func clonePackage(t *testing.T, srcPkg, newVersion string) string {
 	return dst
 }
 
-func makeStandaloneMockPackage(t *testing.T, version string) string {
-	t.Helper()
-	pkg := makePackage(t, version)
-	mockBin := "#!/usr/bin/env bash\nexit 0\n"
-	for _, name := range []string{"prometheus", "promtool", "somnus-probe", "somnus-snmp", "snmp_exporter"} {
-		must(t, os.WriteFile(filepath.Join(pkg, "bin", name), []byte(mockBin), 0o755))
-	}
-	must(t, os.WriteFile(filepath.Join(pkg, "deploy", "standalone", "snmp-upstream.yml"), []byte("modules:\n  if_mib:\n    walk:\n      - 1.3.6.1.2.1.2.2\n"), 0o644))
-	writeSums(t, pkg)
-	return pkg
-}
-
 func runScriptEnv(env []string, scriptPath string, args ...string) (string, error) {
 	cmd := exec.Command("bash", append([]string{scriptPath}, args...)...)
 	cmd.Env = env
@@ -333,23 +320,16 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 		t.Skip("sha256sum not available")
 	}
 
-	// Missing standalone exporter binaries must fail closed in standalone mode.
-	shadowOnlyPkg := makePackage(t, "2.0.0-rc.shadowonly")
-	root := t.TempDir()
-	s := stage{t: t, root: root}
-	if out, err := s.script(shadowOnlyPkg, "install.sh", "--mode", "standalone"); err == nil || !strings.Contains(out, "missing standalone components") {
-		t.Fatalf("expected standalone install without exporters to fail closed: err=%v out=%s", err, out)
-	}
 	// E-R01 counter-examples: a package without promtool or the upstream
 	// SNMP modules used to install "validated" (checks were skipped) and
 	// SNMP Exporter then answered every scrape with "Unknown module".
-	for _, drop := range []string{"bin/promtool", "deploy/standalone/snmp-upstream.yml"} {
-		pkg := makeStandaloneMockPackage(t, "2.0.0-rc.incomplete")
+	for _, drop := range []string{"bin/promtool", "bin/snmp_exporter", "deploy/standalone/snmp-upstream.yml"} {
+		pkg := makePackage(t, "2.0.0-rc.incomplete")
 		must(t, os.Remove(filepath.Join(pkg, filepath.FromSlash(drop))))
 		writeSums(t, pkg)
-		s = stage{t: t, root: t.TempDir()}
+		s := stage{t: t, root: t.TempDir()}
 		out, err := s.script(pkg, "install.sh", "--mode", "standalone")
-		if err == nil || !strings.Contains(out, "missing standalone components") {
+		if err == nil || !strings.Contains(out, "package missing components") {
 			t.Fatalf("standalone install without %s must fail closed: err=%v out=%s", drop, err, out)
 		}
 		if _, err := os.Stat(filepath.Join(s.root, "opt", "monitor-v2", "current")); err == nil {
@@ -359,10 +339,10 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 	// An upstream file without the modules the published jobs request is
 	// rejected before any service starts.
 	{
-		pkg := makeStandaloneMockPackage(t, "2.0.0-rc.nomodule")
+		pkg := makePackage(t, "2.0.0-rc.nomodule")
 		must(t, os.WriteFile(filepath.Join(pkg, "deploy", "standalone", "snmp-upstream.yml"), []byte("modules:\n  other_mib:\n    walk: []\n"), 0o644))
 		writeSums(t, pkg)
-		s = stage{t: t, root: t.TempDir()}
+		s := stage{t: t, root: t.TempDir()}
 		out, err := s.script(pkg, "install.sh", "--mode", "standalone")
 		if err == nil || !strings.Contains(out, "SNMP module if_mib missing") {
 			t.Fatalf("standalone install without if_mib must fail: err=%v out=%s", err, out)
@@ -381,8 +361,8 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 	defer promReloadSrv.Close()
 	promListen := strings.TrimPrefix(promReloadSrv.URL, "http://")
 
-	standalonePkg := makeStandaloneMockPackage(t, "2.0.0-rc.standalone1")
-	s = stage{t: t, root: t.TempDir()}
+	standalonePkg := makePackage(t, "2.0.0-rc.standalone1")
+	s := stage{t: t, root: t.TempDir()}
 	s.ok(standalonePkg, "install.sh",
 		"--mode", "standalone",
 		"--prom-listen", promListen,
@@ -398,8 +378,6 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 
 	cfgText := read(t, filepath.Join(etc, "config.json"))
 	for _, want := range []string{
-		`"deploy_mode": "standalone"`,
-		`"shadow_mode": false`,
 		`"prometheus_url": "http://` + promListen + `"`,
 		`"monitor_custom_target_dir"`,
 		`"monitor_player_target_dir"`,
@@ -505,7 +483,7 @@ func TestStandaloneInstallScrapeProfileAndSystemdVerify(t *testing.T) {
 	if reloadHits.Load() != 1 {
 		t.Fatalf("expected 1 Prometheus reload hit, got %d", reloadHits.Load())
 	}
-	for _, args := range [][]string{{"revert"}, {"plan", "--v1-dir", t.TempDir()}} {
+	for _, args := range [][]string{{"revert"}, {"plan", "--other-dir", t.TempDir()}} {
 		if out, err := s.script(standalonePkg, "scrape-profile.sh", args...); err == nil || !strings.Contains(out, "unknown argument") {
 			t.Fatalf("scrape-profile %v: err=%v out=%s", args, err, out)
 		}
@@ -590,10 +568,7 @@ func TestCrossVersionUpgradeRollbackPreStopAndLock(t *testing.T) {
 	readySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/readyz" {
 			readyzHits.Add(1)
-			w.WriteHeader(http.StatusOK)
-			return
 		}
-		http.NotFound(w, r)
 	}))
 	defer readySrv.Close()
 	listenAddr := strings.TrimPrefix(readySrv.URL, "http://")
@@ -610,10 +585,10 @@ func TestCrossVersionUpgradeRollbackPreStopAndLock(t *testing.T) {
 
 	cfgPath := filepath.Join(etc, "config.json")
 	must(t, os.WriteFile(cfgPath, []byte(`{
-  "deploy_mode": "shadow",
+  "deploy_mode": "standalone",
   "listen": "`+listenAddr+`",
   "data_dir": "`+data+`",
-  "shadow_mode": true,
+  "shadow_mode": false,
   "notifications_enabled": false
 }
 `), 0o640))
@@ -655,7 +630,7 @@ func TestCrossVersionUpgradeRollbackPreStopAndLock(t *testing.T) {
 
 	// Install pkg1 over seeded Schema 17 DB: migrates cleanly 17 -> 20 keeping legacy-ws.
 	s := stage{t: t, root: root}
-	s.ok(pkg1, "install.sh", "--mode", "shadow")
+	s.ok(pkg1, "install.sh", "--prom-listen", listenAddr, "--probe-listen", listenAddr, "--snmp-listen", listenAddr, "--somnus-snmp-listen", listenAddr)
 
 	db, err = sql.Open("sqlite", dbPath)
 	must(t, err)
@@ -776,7 +751,7 @@ func TestCrossVersionUpgradeRollbackPreStopAndLock(t *testing.T) {
 		pkg  string
 		args []string
 	}{
-		{pkg1, []string{"install.sh", "--mode", "shadow", "--root", root, "--no-user"}},
+		{pkg1, []string{"install.sh", "--root", root, "--no-user"}},
 		{pkg3, []string{"upgrade.sh", "--root", root, "--no-user"}},
 		{pkg2, []string{"rollback.sh", "--root", root, "--no-user", "--level", "program"}},
 		{pkg2, []string{"uninstall.sh", "--root", root, "--no-user"}},
@@ -843,7 +818,7 @@ func TestBlackboxGivesWayToTheProbe(t *testing.T) {
 	defer srv.Close()
 	at := strings.TrimPrefix(srv.URL, "http://")
 
-	now := makeStandaloneMockPackage(t, "2.2.90")
+	now := makePackage(t, "2.2.90")
 	old := clonePackage(t, now, "2.2.80")
 	oldUnit := "[Service]\nUser=@USER@\nExecStart=@PREFIX@/current/bin/blackbox_exporter --config.file=@ETC@/blackbox/config.yml --web.listen-address=@BLACKBOX_LISTEN@\n"
 	must(t, os.WriteFile(filepath.Join(old, "deploy/systemd/monitor-v2-blackbox.service"), []byte(oldUnit), 0o644))

@@ -135,7 +135,6 @@ type Message struct {
 	Language  string // zh-CN (default) or en-US
 	// Timezone is the IANA zone of the card's times (empty: DefaultTimezone).
 	Timezone string
-	Shadow   bool
 	// Burst makes this a summary card of several alerts (burst.go).
 	Burst *Burst `json:",omitempty"`
 	// Internet is the content of a KindInternet card.
@@ -479,7 +478,7 @@ func escape(s string) string {
 }
 
 // Transport posts one card. The production transport is HTTPSender; tests
-// use a recorder. Shadow mode installs a transport that refuses.
+// use a recorder. An instance that may not send has one that refuses.
 type Transport interface {
 	Post(ctx context.Context, ep Endpoint, signSecret string, card map[string]any) error
 }
@@ -662,10 +661,10 @@ func ClassifyTransport(err error) error {
 	return &DeliveryError{Code: "transport_ambiguous", Uncertain: true}
 }
 
-// Refuse is the shadow-mode transport: nothing leaves the process.
+// Refuse is the transport of an instance that may not send: nothing leaves the
+// process.
 type Refuse struct{}
 
-// ErrShadow is returned by Refuse.
-var ErrShadow = &DeliveryError{Code: "shadow_mode"}
+var errRefused = &DeliveryError{Code: "notifications_disabled"}
 
-func (Refuse) Post(context.Context, Endpoint, string, map[string]any) error { return ErrShadow }
+func (Refuse) Post(context.Context, Endpoint, string, map[string]any) error { return errRefused }

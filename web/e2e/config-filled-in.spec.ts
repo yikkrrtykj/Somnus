@@ -16,8 +16,8 @@ const set = (b: Obj, path: (string | number)[], v: unknown) => setAt(b, path, v)
 const fresh: Obj = {
   schema_version: 2,
   basics: { event_name: "" },
-  remote_ob: { enabled: false, mappings: [], source: "v2-default" },
-  business_vlan: { enabled: false, mappings: [], source: "v2-default" },
+  remote_ob: { enabled: false, mappings: [], source: "default" },
+  business_vlan: { enabled: false, mappings: [], source: "default" },
   bigscreen: { layout: "", stage_groups: [], language: "zh-CN" },
   integrations: { librenms: { enabled: false }, unifi: { enabled: true } },
   notifications: { feishu: { enabled: false } },

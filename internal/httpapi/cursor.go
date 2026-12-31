@@ -43,7 +43,7 @@ type cursorPayload struct {
 
 func (c cursorCodec) mac(raw []byte) []byte {
 	m := hmac.New(sha256.New, c.key)
-	m.Write([]byte("monitor-v2 cursor\x00"))
+	m.Write([]byte("somnus cursor\x00"))
 	m.Write(raw)
 	return m.Sum(nil)[:16]
 }

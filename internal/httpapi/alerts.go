@@ -17,8 +17,8 @@ import (
 //
 // Rights: events and deliveries are a metrics read (target addresses in
 // event detail only with identity-value rights); a test notification is a
-// configuration write (Admin / Operator, CSRF + Origin) and is audited. In
-// shadow mode the test is recorded as suppressed and nothing is sent.
+// configuration write (Admin / Operator, CSRF + Origin) and is audited. On
+// an instance that may not send it is recorded as suppressed.
 // Resuming on restored data lets every Workspace of the server send again,
 // so it takes an Admin.
 func alertRoutes(s *Server) []Route {
@@ -33,9 +33,8 @@ func alertRoutes(s *Server) []Route {
 
 // AlertStatus is the instance-level notification facts shown with events.
 type AlertStatus struct {
-	ShadowMode bool `json:"shadow_mode"`
 	// Sending is "on", or why the instance sends nothing whatever its
-	// Workspaces say: shadow, disabled (config.json), held (restored data).
+	// Workspaces say: disabled (config.json), held (restored data).
 	Sending string       `json:"sending"`
 	Stats   notify.Stats `json:"stats"`
 }
@@ -65,7 +64,7 @@ func (s *Server) alertEvents(svc *notify.Service, w http.ResponseWriter, r *http
 		}
 	}
 	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{
-		"events": events, "status": AlertStatus{ShadowMode: svc.Shadow, Sending: svc.Sending(), Stats: svc.Stats()}}})
+		"events": events, "status": AlertStatus{Sending: svc.Sending(), Stats: svc.Stats()}}})
 	return nil
 }
 
@@ -118,7 +117,7 @@ func (s *Server) notifyDeliveries(svc *notify.Service, w http.ResponseWriter, r 
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{"deliveries": list, "shadow_mode": svc.Shadow}})
+	writeJSON(w, http.StatusOK, envelope{Data: map[string]any{"deliveries": list}})
 	return nil
 }
 

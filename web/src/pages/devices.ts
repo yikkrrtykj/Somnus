@@ -70,10 +70,9 @@ export function badEntries(role: SwitchRole, entries: string[]): string[] {
 // ---- Sections --------------------------------------------------------------
 
 export const SWITCH_CAPABILITIES = ["ifmib", "lag", "entity", "stackwise", "optics", "lldp", "cdp", "fdb"];
-// The credential for a configuration that has none yet. The name is stored in
-// existing configurations and stays.
-const DEFAULT_CREDENTIAL = "v1-snmp";
-const DEFAULT_CREDENTIAL_ENV = "MONITOR_V1_SNMP_COMMUNITY";
+// The credential for a configuration that has none yet.
+const DEFAULT_CREDENTIAL = "snmp";
+const DEFAULT_CREDENTIAL_ENV = "SOMNUS_SNMP_COMMUNITY";
 
 interface Parts {
   collection: Obj;
@@ -228,7 +227,7 @@ export function setSwitches(body: Obj, role: SwitchRole, typed: string[]): Obj {
 
 // ---- SNMP community --------------------------------------------------------
 
-const FIREWALL_CREDENTIAL = "v1-snmp-firewall";
+const FIREWALL_CREDENTIAL = "snmp-firewall";
 
 // The credential the switches (or the firewall) are read with. The firewall
 // follows the switches unless it was given its own, which is done in the

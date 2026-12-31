@@ -288,7 +288,7 @@ func TestRealSchema17ProgramUpgradeAndRollback(t *testing.T) {
 	// The new program runs on the upgraded data and writes an increment; the
 	// operator turns on a V2.0-E setting the Schema 17 program does not know.
 	s.monitor("workspace-create", "-workspace", "post-upgrade", "-name", "Post Upgrade")
-	must(t, os.WriteFile(cfgPath, []byte(strings.Replace(oldCfg, "{", `{"deploy_mode": "shadow", "shadow_mode": true, `, 1)), 0o640))
+	must(t, os.WriteFile(cfgPath, []byte(strings.Replace(oldCfg, "{", `{"deploy_mode": "standalone", "shadow_mode": false, `, 1)), 0o640))
 	s.monitor("wal-status")
 
 	// 4. Program-level rollback is refused before anything stops: the new schema

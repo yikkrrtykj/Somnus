@@ -1,4 +1,4 @@
-# Synthetic, redacted V1 event configuration for the C-R04 end-to-end
+# Synthetic, redacted event configuration for the C-R04 end-to-end
 # import (documentation addresses only; credential values are fixture
 # placeholders that must never leave the import).
 schema_version: 1

@@ -21,6 +21,7 @@ import (
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/apperr"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/backupkey"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/legacy"
 )
 
 func openStore(t testing.TB, path string, opts Options) *Store {
@@ -655,6 +656,53 @@ func TestBackupRestoreAsPrimary(t *testing.T) {
 	addWorkspace(t, restored, "promoted-write") // usable as a primary store
 	if _, err := RestoreIsolated(context.Background(), backupDir, target, keys, 0, "", nil); !apperr.Is(err, apperr.CodeConflict) {
 		t.Fatalf("restore must refuse an existing target, got %v", err)
+	}
+}
+
+// A backup made up to 2.3.1 has the names of then.
+func TestRestoreReadsBackupsWithTheOldNames(t *testing.T) {
+	dir := t.TempDir()
+	_, keys, backupDir := backedUp(t, dir, func(s *Store) { seedBusiness(t, s) })
+	m, key, err := loadManifest(backupDir, keys)
+	if err != nil || m.Format != BackupFormat {
+		t.Fatal(m.Format, err)
+	}
+	var plain, old bytes.Buffer
+	if err := decryptTo(backupDir, m, key, func(p []byte) error { plain.Write(p); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	oldKey, err := keys.DeriveKey("k1", []byte(m.ID), legacy.BackupPurpose)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := encryptBytes(&old, plain.Bytes(), m.ID, oldKey); err != nil {
+		t.Fatal(err)
+	}
+	copy(old.Bytes(), legacy.BackupMagic)
+	write := func(name string, body []byte) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(backupDir, name), body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(backupDBName, old.Bytes())
+	m.Format = legacy.BackupFormat
+	if m.DBSHA256, m.DBBytes, err = fileSHA256(filepath.Join(backupDir, backupDBName)); err != nil {
+		t.Fatal(err)
+	}
+	raw, keyID, mac, err := signManifest(&m, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(backupManifestName, raw)
+	write(backupMACName, []byte(keyID+" "+mac+"\n"))
+	write(backupSumsName, []byte(m.DBSHA256+"  "+backupDBName+"\n"))
+	target := filepath.Join(dir, "restore", "monitor.db")
+	if _, err := RestoreIsolated(context.Background(), backupDir, target, keys, 0, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if count(t, openStore(t, target, Options{}).Reader(), "SELECT count(*) FROM ports WHERE id='port-1'") != 1 {
+		t.Fatal("restored copy lost business records")
 	}
 }
 

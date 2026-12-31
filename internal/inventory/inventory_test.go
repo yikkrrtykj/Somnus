@@ -696,7 +696,7 @@ func TestFrozenSNMPFixturesResolveStablePorts(t *testing.T) {
 		t.Fatalf("expected 4 fixture devices, got %d", len(samples))
 	}
 	for i, smp := range samples {
-		obs := identity.Observation{ObservedAt: testutil.Clock(i), Source: "v1-fixture", ManagementAddress: "192.0.2." + strconv.Itoa(10+i),
+		obs := identity.Observation{ObservedAt: testutil.Clock(i), Source: "fixture", ManagementAddress: "192.0.2." + strconv.Itoa(10+i),
 			Hostname: "fixture-" + smp.name, BootEpoch: "b", Kind: "switch", Role: "stage", CompleteInterfaces: true}
 		want := map[string]bool{}
 		for _, row := range strings.Split(smp.ifName, "\n") {

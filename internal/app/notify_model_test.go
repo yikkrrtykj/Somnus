@@ -91,7 +91,7 @@ func TestNewDeviceCardsTellTheModel(t *testing.T) {
 	cfg := config.Default()
 	cfg.DataDir, cfg.Listen, cfg.PrometheusURL = filepath.Join(dir, "data"), "127.0.0.1:0", "http://127.0.0.1:1"
 	testutil.Database(t, cfg.DatabasePath())
-	cfg.ShadowCollectionApproved, cfg.CollectionEnabled, cfg.CollectionFile = true, true, filepath.Join(dir, "collection.json")
+	cfg.CollectionEnabled, cfg.CollectionFile = true, filepath.Join(dir, "collection.json")
 	if err := os.WriteFile(cfg.CollectionFile, file, 0o600); err != nil {
 		t.Fatal(err)
 	}

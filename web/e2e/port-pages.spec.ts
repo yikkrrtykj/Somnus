@@ -271,7 +271,7 @@ test("alerts: the period, the limits and a mute", async ({ browser }) => {
   // One that began after the list was read: the number and the list agree.
   await page.route(/\/alerts\?limit=50$/, async (r) => {
     const now = new Date().toISOString();
-    await r.fulfill({ json: { data: { events: [{ id: "ev-new", workspace_id: "w", category: "infra", subject: "stage-new", phase: "firing", problem_since: now, detail: {} }, { id: "ev-ap", workspace_id: "w", category: "ap_icmp", subject: "AP-Hall-3", phase: "resolved", problem_since: now, resolved_at: now, resolution: "recovered", detail: {} }], status: { shadow_mode: false, sending: "on", stats: { sent: 0, failed: 0, suppressed: 0, fired: 0, resolved: 0 } } } } });
+    await r.fulfill({ json: { data: { events: [{ id: "ev-new", workspace_id: "w", category: "infra", subject: "stage-new", phase: "firing", problem_since: now, detail: {} }, { id: "ev-ap", workspace_id: "w", category: "ap_icmp", subject: "AP-Hall-3", phase: "resolved", problem_since: now, resolved_at: now, resolution: "recovered", detail: {} }], status: { sending: "on", stats: { sent: 0, failed: 0, suppressed: 0, fired: 0, resolved: 0 } } } } });
   });
   await expect(page.getByTestId("alert-ev-new")).toHaveAttribute("data-open", "1", { timeout: 15_000 });
   await expect(page.getByTestId("alert-ev-ap")).toHaveAttribute("data-open", "0");

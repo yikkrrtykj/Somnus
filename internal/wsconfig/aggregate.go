@@ -20,6 +20,7 @@ import (
 	"fmt"
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/iperf"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/legacy"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/workspace"
 )
 
@@ -73,7 +74,7 @@ type Integration struct {
 }
 
 // Integrations groups the optional platforms. The Grafana link (V2.0-E E5)
-// is retired: V2 draws every page itself; integrations.grafana and
+// is retired: Somnus draws every page itself; integrations.grafana and
 // integrations.unpoller of an older document are dropped on decode
 // (dropRetiredFields).
 type Integrations struct {
@@ -150,7 +151,7 @@ type Notifications struct {
 // Pending deletion: a switch alerting offline for 48 hours is put to the
 // group with keep/delete buttons. DeleteApply false (the default) is a
 // dry run: "确认删除" only says what would be removed. DeleteApply true
-// removes the switch from the configuration with the rights of the V2
+// removes the switch from the configuration with the rights of the
 // user DeleteAs, who must be allowed to write the configuration; the
 // press is audited with the Feishu operator.
 type FeishuBot struct {
@@ -218,8 +219,8 @@ var Sections = []string{"basics", "collection", "infra", "monitor", "remote_ob",
 func Default() Aggregate {
 	return Aggregate{
 		SchemaVersion: SchemaVersion,
-		RemoteOB:      Module{Enabled: false, Mappings: []Mapping{}, Source: "v2-default"},
-		BusinessVLAN:  Module{Enabled: false, Mappings: []Mapping{}, Source: "v2-default"},
+		RemoteOB:      Module{Enabled: false, Mappings: []Mapping{}, Source: "default"},
+		BusinessVLAN:  Module{Enabled: false, Mappings: []Mapping{}, Source: "default"},
 		Bigscreen:     Bigscreen{StageGroups: [][]int{}, Language: "zh-CN"},
 		Integrations:  Integrations{UniFi: UniFi{Enabled: true}},
 	}
@@ -253,8 +254,8 @@ func normalizeModule(m Module) Module {
 	if m.Mappings == nil {
 		m.Mappings = []Mapping{}
 	}
-	if m.Source == "" {
-		m.Source = "v2-default"
+	if m.Source = legacy.Source(m.Source); m.Source == "" {
+		m.Source = "default"
 	}
 	return m
 }
@@ -265,7 +266,7 @@ func DecodeStrict(body []byte) (Aggregate, error) {
 	if len(body) > MaxBytes {
 		return Aggregate{}, errors.New("configuration exceeds 1 MiB")
 	}
-	body, err := dropRetiredFields(body)
+	body, err := dropRetiredFields(legacy.Config(body))
 	if err != nil {
 		return Aggregate{}, err
 	}
@@ -289,7 +290,7 @@ func DecodeStrict(body []byte) (Aggregate, error) {
 }
 
 // dropRetiredFields removes integrations.grafana (the retired Grafana link)
-// and integrations.unpoller (V2 signs in to the controller itself) from a
+// and integrations.unpoller (Somnus signs in to the controller itself) from a
 // document saved before it was retired, so stored versions, drafts
 // and older exports still decode strictly. Anything else is left as is.
 func dropRetiredFields(body []byte) ([]byte, error) {

@@ -80,7 +80,7 @@ export function SnmpReader() {
   const took = { onSuccess: (s: ReaderStatus) => qc.setQueryData(["snmp-reader"], s), onError: () => void qc.invalidateQueries({ queryKey: ["snmp-reader"] }) };
   const compare = useMutation({ mutationFn: (running: boolean) => api<ReaderStatus>("POST", `${PATH}/comparison`, { running }), ...took });
   const use = useMutation({ mutationFn: (b: { reader: Reader; force: boolean }) => api<ReaderStatus>("PUT", PATH, b), ...took });
-  // In shadow mode nothing is read here: there is no choice.
+  // A server without its own readers offers no choice.
   if (!admin || (q.error instanceof ApiError && q.error.status === 404)) return null;
   const s = q.data;
   if (!s) return q.error ? <Panel title={t("proto.reader.title")}><ErrorText error={q.error} /></Panel> : null;

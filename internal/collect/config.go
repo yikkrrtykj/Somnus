@@ -19,6 +19,7 @@ import (
 
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/config"
 	"github.com/yikkrrtykj/monitor-autoconfig/internal/ingest/snmp"
+	"github.com/yikkrrtykj/monitor-autoconfig/internal/legacy"
 )
 
 // Period bounds and defaults (COLLECTION-CONTRACT "采集周期分级"). Inventory is
@@ -235,7 +236,7 @@ func resolveCredential(ws, name string, ref CredentialRef, env Env) (snmp.Creden
 	case ref.CommunityEnv != "" && ref.CommunityFile != "":
 		return cred, fmt.Errorf("credential %s: set community_env or community_file, not both", name)
 	case ref.CommunityEnv != "":
-		cred.Community = env.Getenv(ref.CommunityEnv)
+		cred.Community = legacy.Getenv(env.Getenv, ref.CommunityEnv)
 		if cred.Community == "" {
 			return cred, fmt.Errorf("credential %s: %w: environment variable %s is empty", name, ErrNoCommunity, ref.CommunityEnv)
 		}

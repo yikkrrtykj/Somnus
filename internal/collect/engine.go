@@ -39,7 +39,7 @@ const (
 const SourceSNMP = "snmp"
 
 // CollectorID is the intake collector name of this runtime.
-const CollectorID = "v2-snmp"
+const CollectorID = "snmp"
 
 // WorkspaceChecker reports whether a Workspace may be collected for.
 type WorkspaceChecker func(ctx context.Context, ws string) (bool, error)

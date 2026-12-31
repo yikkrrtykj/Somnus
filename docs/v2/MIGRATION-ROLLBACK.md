@@ -1,8 +1,8 @@
-# Phase 0 迁移、影子与回滚合同
+# Phase 0 迁移与回滚合同
 
 ## 配置事务
 
-配置全部在页面上填。早先版本导入过的 Workspace 照常使用，导入记录留在库里，不再读取，也不再拦启用。
+配置全部在页面上填。早先版本导入过的 Workspace 照常使用。
 
 新 Workspace 的 Remote OB 默认关。Enabled 且没有可用映射显示 Unconfigured。禁用隐藏展示。保存模块配置和来源证据。
 

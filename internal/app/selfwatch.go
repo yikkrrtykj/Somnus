@@ -215,7 +215,7 @@ func (a *App) stopFor(ctx context.Context, now time.Time, back time.Duration) bo
 // restartPrometheus ends the Prometheus of this installation; systemd starts
 // it again.
 func (a *App) restartPrometheus(ctx context.Context) {
-	if a.Config.OwnPrometheus == "" || a.Config.ShadowMode {
+	if a.Config.OwnPrometheus == "" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)

@@ -125,8 +125,6 @@ func TestNewNotifyStandaloneOptInAndLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Default()
-	cfg.ShadowMode = false
-	cfg.DeployMode = "standalone"
 	cfg.NotificationsEnabled = false
 
 	a := &App{Config: cfg, Store: st, Logger: logging.New(io.Discard, slog.LevelInfo)}
@@ -174,7 +172,6 @@ func TestRestoredDataSendsNothingUntilConfirmed(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Default()
-	cfg.ShadowMode, cfg.DeployMode = false, "standalone"
 	posts := 0
 	start := func() *App {
 		a := &App{Config: cfg, Store: st, Logger: logging.New(io.Discard, slog.LevelInfo)}

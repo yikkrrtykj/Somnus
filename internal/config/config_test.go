@@ -39,9 +39,7 @@ func TestLoadAppliesDefaultsAndOverrides(t *testing.T) {
 
 func TestValidationRejectsUnsafeOrInvalidValues(t *testing.T) {
 	cases := map[string]string{
-		"non-loopback":     `{"data_dir": "/d", "listen": "0.0.0.0:18090"}`,
 		"hostname listen":  `{"data_dir": "/d", "listen": "localhost:18090"}`,
-		"public ip":        `{"data_dir": "/d", "listen": "192.0.2.1:18090"}`,
 		"relative dir":     `{"data_dir": "data"}`,
 		"unknown field":    `{"data_dir": "/d", "lisen": "127.0.0.1:1"}`,
 		"bad duration":     `{"data_dir": "/d", "write_timeout": 5}`,
@@ -72,32 +70,21 @@ func TestValidationRejectsUnsafeOrInvalidValues(t *testing.T) {
 	}
 }
 
-// Standalone serves the venue LAN by the server's IP; shadow mode, which
-// shares a host, stays on loopback whichever way it is selected.
-// Prometheus stays on loopback in both.
-func TestListenBeyondLoopbackIsStandaloneOnly(t *testing.T) {
+// The web page is served on the venue LAN by the server's IP; Prometheus stays
+// on loopback.
+func TestListenAddresses(t *testing.T) {
 	for _, listen := range []string{"0.0.0.0:8088", "192.168.1.20:8088", "[::]:8088", "127.0.0.1:8080"} {
-		cfg, err := Load(write(t, `{"data_dir": "/d", "deploy_mode": "standalone", "shadow_mode": false, "listen": "`+listen+`"}`), nil)
+		cfg, err := Load(write(t, `{"data_dir": "/d", "listen": "`+listen+`"}`), nil)
 		if err != nil || cfg.Listen != listen {
-			t.Errorf("standalone %s: %v", listen, err)
+			t.Errorf("%s: %v", listen, err)
 		}
 	}
 	for name, body := range map[string]string{
-		"shadow":              `{"data_dir": "/d", "deploy_mode": "shadow", "listen": "0.0.0.0:8088"}`,
-		"shadow by default":   `{"data_dir": "/d", "listen": "192.168.1.20:8088"}`,
-		"shadow, all of IPv6": `{"data_dir": "/d", "listen": "[::]:8088"}`,
-	} {
-		if _, err := Load(write(t, body), nil); err == nil || !strings.Contains(err.Error(), "shadow mode") {
-			t.Errorf("%s: %v", name, err)
-		}
-	}
-	const standalone = `"data_dir": "/d", "deploy_mode": "standalone", "shadow_mode": false`
-	for name, body := range map[string]string{
-		"host name":      `{` + standalone + `, "listen": "monitor.local:8088"}`,
-		"bad port":       `{` + standalone + `, "listen": "0.0.0.0:99999"}`,
-		"no address":     `{` + standalone + `, "listen": ":8088"}`,
-		"multicast":      `{` + standalone + `, "listen": "224.0.0.1:8088"}`,
-		"lan prometheus": `{` + standalone + `, "listen": "0.0.0.0:8088", "prometheus_url": "http://192.168.1.20:19090"}`,
+		"host name":      `{"data_dir": "/d", "listen": "monitor.local:8088"}`,
+		"bad port":       `{"data_dir": "/d", "listen": "0.0.0.0:99999"}`,
+		"no address":     `{"data_dir": "/d", "listen": ":8088"}`,
+		"multicast":      `{"data_dir": "/d", "listen": "224.0.0.1:8088"}`,
+		"lan prometheus": `{"data_dir": "/d", "listen": "0.0.0.0:8088", "prometheus_url": "http://192.168.1.20:19090"}`,
 	} {
 		if _, err := Load(write(t, body), nil); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -106,66 +93,28 @@ func TestListenBeyondLoopbackIsStandaloneOnly(t *testing.T) {
 	// The environment override goes through the same check.
 	if _, err := Load(write(t, `{"data_dir": "/d"}`), func(k string) string {
 		if k == "MONITOR_LISTEN" {
-			return "0.0.0.0:8088"
+			return "monitor.local:8088"
 		}
 		return ""
 	}); err == nil {
-		t.Error("MONITOR_LISTEN opened a shadow instance to the LAN")
+		t.Error("MONITOR_LISTEN is not checked")
 	}
 }
 
-func TestShadowModeHardBan(t *testing.T) {
-	base := `"data_dir": "/var/lib/monitor-v2", "prometheus_url": "http://127.0.0.1:9090"`
-	for name, body := range map[string]string{
-		"v1 target dir":    `{` + base + `, "monitor_player_target_dir": "/etc/prometheus/targets/v2"}`,
-		"docker volume":    `{` + base + `, "infra_ap_target_dir": "/var/lib/docker/volumes/x/_data"}`,
-		"collection scope": `{` + base + `, "collection_enabled": true, "collection_file": "/etc/monitor-v2/collection.json"}`,
-	} {
-		if _, err := Load(write(t, body), nil); err == nil || !strings.Contains(err.Error(), "shadow_mode") {
-			t.Errorf("%s: %v", name, err)
+// What an installation up to 2.3.1 wrote still loads; one that was installed
+// for a trial, which never sent anything, does not become a real one unasked.
+func TestRetiredDeployMode(t *testing.T) {
+	const dirs = `"monitor_infra_target_dir": "/d/targets/infra", "infra_snmp_target_dir": "/d/targets/snmp"`
+	cfg, err := Load(write(t, `{"data_dir": "/d", "deploy_mode": "standalone", "shadow_mode": false, "shadow_collection_approved": true, `+dirs+`}`), nil)
+	if err != nil || !cfg.NotificationsEnabled || cfg.SyslogAddress() != "0.0.0.0:514" {
+		t.Fatalf("%+v %v", cfg, err)
+	}
+	for _, body := range []string{`"shadow_mode": true`, `"deploy_mode": "shadow"`} {
+		if _, err := Load(write(t, `{"data_dir": "/d", `+body+`}`), nil); err == nil || !strings.Contains(err.Error(), "install anew") {
+			t.Errorf("%s: %v", body, err)
 		}
 	}
-	cfg, err := Load(write(t, `{`+base+`, "collection_enabled": true, "collection_file": "/etc/monitor-v2/collection.json", "shadow_collection_approved": true, "monitor_player_target_dir": "/var/lib/monitor-v2/targets/players"}`), nil)
-	if err != nil || !cfg.ShadowMode {
-		t.Fatalf("approved shadow config: %v", err)
-	}
-	// Leaving shadow mode needs the explicit flag and lifts only the ban.
-	if _, err := Load(write(t, `{`+base+`, "shadow_mode": false, "collection_enabled": true, "collection_file": "/etc/monitor-v2/collection.json"}`), nil); err != nil {
-		t.Fatalf("non-shadow config: %v", err)
-	}
-	// Shadow mode is never switched by the environment.
-	cfg, err = Load(write(t, `{`+base+`}`), func(k string) string {
-		if strings.Contains(k, "SHADOW") {
-			return "false"
-		}
-		return ""
-	})
-	if err != nil || !cfg.ShadowMode {
-		t.Fatalf("environment disabled shadow mode: %v", err)
-	}
-
-	// Whether a Workspace sends is set on its page; the file only has a stop
-	// switch, and shadow mode bans sending whatever it says.
-	if !cfg.NotificationsEnabled || cfg.EffectiveDeployMode() != "shadow" {
-		t.Fatalf("unexpected defaults: notifications_enabled=%v mode=%s", cfg.NotificationsEnabled, cfg.EffectiveDeployMode())
-	}
-	for name, body := range map[string]string{
-		"bad deploy_mode":       `{` + base + `, "deploy_mode": "prod"}`,
-		"shadow false mismatch": `{` + base + `, "deploy_mode": "shadow", "shadow_mode": false}`,
-		"standalone shadow on":  `{` + base + `, "deploy_mode": "standalone", "shadow_mode": true}`,
-		"infra dir in shadow":   `{` + base + `, "monitor_infra_target_dir": "/var/lib/monitor-v2/targets/infra"}`,
-		"snmp dir in shadow":    `{` + base + `, "infra_snmp_target_dir": "/var/lib/monitor-v2/targets/snmp"}`,
-		"overlap infra/snmp":    `{` + base + `, "deploy_mode": "standalone", "shadow_mode": false, "monitor_infra_target_dir": "/var/lib/monitor-v2/targets", "infra_snmp_target_dir": "/var/lib/monitor-v2/targets/snmp"}`,
-	} {
-		if _, err := Load(write(t, body), nil); err == nil {
-			t.Errorf("%s: unexpectedly accepted", name)
-		}
-	}
-	standalone, err := Load(write(t, `{`+base+`, "deploy_mode": "standalone", "shadow_mode": false, "monitor_infra_target_dir": "/var/lib/monitor-v2/targets/infra", "infra_snmp_target_dir": "/var/lib/monitor-v2/targets/snmp", "monitor_custom_target_dir": "/var/lib/monitor-v2/targets/custom", "monitor_player_target_dir": "/var/lib/monitor-v2/targets/players"}`), nil)
-	if err != nil {
-		t.Fatalf("standalone config rejected: %v", err)
-	}
-	if standalone.EffectiveDeployMode() != "standalone" || !standalone.NotificationsEnabled {
-		t.Fatalf("standalone defaults wrong: %+v", standalone)
+	if _, err := Load(write(t, `{"data_dir": "/d", "monitor_infra_target_dir": "/d/targets", "infra_snmp_target_dir": "/d/targets/snmp"}`), nil); err == nil {
+		t.Error("overlapping target directories accepted")
 	}
 }

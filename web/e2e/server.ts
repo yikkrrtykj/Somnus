@@ -41,6 +41,8 @@ export function startServer(): { proc: ChildProcess; dir: string } {
       data_dir: join(dir, "data"),
       listen: `127.0.0.1:${PORT}`,
       log_level: "warn",
+      notifications_enabled: false,
+      syslog_listen: "off",
       prometheus_url: `http://127.0.0.1:${FAKE_PROM_PORT}`,
       infra_enabled: true,
       infra_file: join(dir, "infra.json"),

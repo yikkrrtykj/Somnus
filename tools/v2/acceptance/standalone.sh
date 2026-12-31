@@ -226,8 +226,8 @@ mkdir -p "$X"
 tar -xzf "$PKG_TGZ" -C "$X"
 PKG="$(find "$X" -mindepth 1 -maxdepth 1 -type d | head -1)"
 VERSION="$(sed -n 's/^version=//p' "${PKG}/docs/RELEASE")"
-bash "${PKG}/deploy/install.sh" --mode standalone 2>&1 | tee "${WORK}/install.log"
-grep -q "install-done version=${VERSION} mode=standalone schema=.* readiness=verified" "${WORK}/install.log" ||
+bash "${PKG}/deploy/install.sh" 2>&1 | tee "${WORK}/install.log"
+grep -q "install-done version=${VERSION} schema=.* readiness=verified" "${WORK}/install.log" ||
   rec install.readiness_verified 0 "$(jstr "$(tail -3 "${WORK}/install.log")")"
 rec install.readiness_verified 1 "$(jstr "$(grep install-done "${WORK}/install.log")")"
 if grep -q '"listen": "127.0.0.1:' "${ETC}/config.json"; then
@@ -253,7 +253,7 @@ for u in "${UNITS[@]}"; do
   [ "$(systemctl is-enabled "$u")" = enabled ] || rec "systemd.${u}.enabled" 0 '"not enabled"'
 done
 rec systemd.units_enabled 1 "$(jstr "${UNITS[*]}")"
-if grep -q '"notifications_enabled"' "${ETC}/config.json" || ! grep -q '"shadow_mode": false' "${ETC}/config.json"; then
+if grep -q '"notifications_enabled"' "${ETC}/config.json"; then
   rec safety.notifications_on_page 0 '"config.json"'
 fi
 rec safety.notifications_on_page 1 '"config.json has no Feishu switch: the page decides"'

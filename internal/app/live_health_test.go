@@ -163,14 +163,14 @@ func TestB3R06ZeroIOHealthSourceAndAsyncRefreshHealth(t *testing.T) {
 	if ro, _ := api["routes"].(map[string]any)["GET /readyz"].(map[string]any); ro["p95_ms"] != nil {
 		t.Fatalf("a route without requests must have null percentiles: %+v", ro)
 	}
-	if hb.Capabilities["ap_target_publication_v2"] != false {
-		t.Fatalf("no AP target directory, no AP publication; got %v", hb.Capabilities["ap_target_publication_v2"])
+	if hb.Capabilities["ap_target_publication"] != false {
+		t.Fatalf("no AP target directory, no AP publication; got %v", hb.Capabilities["ap_target_publication"])
 	}
 	if hb.Capabilities["player_discovery"] != "static_only" || hb.Capabilities["arp_source"] != false {
 		t.Fatalf("expected static_only / arp_source=false without collection, got %+v", hb.Capabilities)
 	}
 
-	// Enable Collection: RefreshHealth exposes arp_cache and arp_fdb discovery while ap_target_publication_v2 stays false without its directory.
+	// Enable Collection: RefreshHealth exposes arp_cache and arp_fdb discovery while ap_target_publication stays false without its directory.
 	coll, _, err := a.newCollection()
 	if err != nil {
 		t.Fatal(err)
@@ -192,7 +192,7 @@ func TestB3R06ZeroIOHealthSourceAndAsyncRefreshHealth(t *testing.T) {
 	if sc == nil || sc["arp_cache"] == nil {
 		t.Fatalf("expected snmp_collection.arp_cache in healthBody, got %+v", hb2.Components["snmp_collection"])
 	}
-	if hb2.Capabilities["player_discovery"] != "arp_fdb" || hb2.Capabilities["arp_source"] != true || hb2.Capabilities["ap_target_publication_v2"] != false {
+	if hb2.Capabilities["player_discovery"] != "arp_fdb" || hb2.Capabilities["arp_source"] != true || hb2.Capabilities["ap_target_publication"] != false {
 		t.Fatalf("unexpected collection capabilities: %+v", hb2.Capabilities)
 	}
 

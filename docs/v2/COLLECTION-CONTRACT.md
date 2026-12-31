@@ -198,7 +198,6 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 - 填好并启用后，AP 自动进 Ping；`ap_ranges` 可不填，不填时控制器报的 IPv4 地址都算。AP 换了 IP 会跟着换。
 - 离线 AP（已采用待上线，或已撤走）在控制器里保留上次的 IP，该 IP 可能已分给另一台。多台 AP 同一 IP 时：只有一台在线，用在线的；都离线，保留原来在 Ping 的那台，没有则用控制器最后听到的那台；两台都在线，原来在 Ping 的那台再保留 2 分钟（刚上线的 AP 会短暂显示旧 IP），之后都不 Ping，按 IP 冲突列出（`ip_shared_by_macs`）；在线状态未知或无法区分时都不 Ping。让出 IP 的离线 AP 列为 `address_taken_over`，上线拿到自己的 IP 后照常 Ping 和报上线。
 - 发布前批量提取全部 AP 候选地址进入 B0 `Holders`、配置网关与自动发现 ISP 网关碰撞及跨 Workspace/多站点 scope 检查；任何新增候选或已发布目标在冲突（含非无线轮询周期、大量下降暂留、Workspace 移除、无线 `scope_conflict` 或重启恢复失效）时立即剔除并撤销目标文件，不残留在有效探测文件。同 MAC 多 IP 或多站点亦剔除。
-- Shadow 模式不发布 AP 目标（`publish_targets` 继续被预检拒绝）。
 - `unpoller_device_info`（Unpoller 的 Prometheus 指标，按 `instance`、`site_name`、`type="uap"` 限定）只在没填 UniFi、又手写了 `infra.wireless` 时使用；`label_contract_verified` 默认关闭，未验证前置信度不高于 partial。
 - 大量下降（≥10 个目标下降 ≥50%）需要两次读到同一集合摘要才确认（暂留集同步剔除新增冲突目标）。
 - 目标文件的写入顺序：临时文件 → fsync → rename → 目录 fsync。路径必须是受控目录内的普通文件（Lstat）。结果为 done / not_written / unconfirmed。
@@ -270,7 +269,7 @@ AP 所接接口按 MAC 在各交换机 FDB 里找，每 5 分钟读一次。启�
 - `GET /workspaces/{ws}/live` 为统一快照；`GET /workspaces/{ws}/stream` 为 SSE：事件 ID `<epoch>-<wsDigest8>-<wsGen>-<seq>`（进程纪元、Workspace 摘要、Workspace 生命周期代次与单调序号）；`Last-Event-ID` 仅在纪元、Workspace 与代次一致且仍在环内时按域合并重放，否则 `resync`。环按条数（1024）与负载字节（每 Workspace 32 MiB，完整 + 脱敏）双重限界，最旧事件先淘汰、最新事件始终保留。每连接有界队列（64），溢出即 resync 并以实际发送的快照序号作为 `lastSent`；每次发送前重新校验会话与权限（失败发 `revoked` 并断开）；单事件超过 `sse_max_event_bytes` 只发 `resync`（`event_too_large`）；Workspace 移出合成集合（停用或删除）或服务停止时发 `close`。除 `domains=`（只要这几个域）外拒绝任何查询参数（不接受 URL 令牌）；赛事大屏只要 `tournament`、`event_wan` 与 `stage`（V2.0-D F01：大屏 WAN 受限投影，仅计入汇总的逻辑线路名、角色、RX/TX、状态与 15 分钟趋势；不含线路键、地址、MAC、设备、端口、容量来源或诊断，正文再经地址脱敏）。域事件携带该域当前状态，客户端按 `version` 幂等处理；域消失以 `available=false` 事件告知。
 - 生命周期线性化边界（C-R02）：生命周期事务提交（DB）后、下一次变更提交前，`withdrawLifecycle` 依次对 Collection、Infra、Ping/Players/Topology 重新 Apply（运行时锁），Live 移除并重建 Workspace（新代次）。各运行时的任务在提交点检查自身配置代次：Collection/Infra/Topology 在运行时锁内比对代次；Ping 与 Custom DNS 在 `CommitWithFence` 的 DB 事务内比对代次与策略摘要；Players 在 `commit` 段内比对代次后才写窗口（DB）、提供目标、写文件（文件系统，先窗口后文件）；Live 在读取域状态前记录代次，提交时不一致即丢弃。故停用后旧任务完成、停用后重新启用、停用后他方复用地址时，旧任务不提供目标、不写文件、不重开窗口，也不把旧域恢复进新代次。Players 窗口写入失败时不提供任何新目标（静态目标同样先经占用校验和窗口写入），只保留仍被验证的旧目标，`player_window_sync_pending` 置位并每次刷新重试；撤销失败计入 `player_pending_revokes` 并重试；重启后由首次 Apply 重新推导（撤销孤儿文件、关闭遗留窗口）。
 - 拓扑：变更日志单条 ≤ 4 KiB、检查点 ≤ 8 MiB 且带 sha256；每 500 条变更或 1 h 一个检查点；保留 7 d（保留最新检查点及其覆盖的变更）；回放校验摘要与序号缺口。
-- System Health 每 10 s 在后台重算（`RefreshHealth`），读取只编码内存结果；四个时延分开：`source_lag_ms`、`compute_ms`、`publication_age_ms`、SSE 投递。能力项只报告实际具备的：B1 采集运行时开启时 `player_discovery=arp_fdb`、`arp_source=true`、`fdb_evidence=true`，否则 `static_only` / `false`；`player_target_publication` 仅在配置选手目标目录时为 true；`ap_target_publication_v2` 恒为 false。指标见下文“System Health 指标”。
+- System Health 每 10 s 在后台重算（`RefreshHealth`），读取只编码内存结果；四个时延分开：`source_lag_ms`、`compute_ms`、`publication_age_ms`、SSE 投递。能力项只报告实际具备的：B1 采集运行时开启时 `player_discovery=arp_fdb`、`arp_source=true`、`fdb_evidence=true`，否则 `static_only` / `false`；`player_target_publication` 仅在配置选手目标目录时为 true；`ap_target_publication` 恒为 false。指标见下文“System Health 指标”。
 
 **归属与有效窗口（B3-R01）**：实时与历史共用同一合同，JSON 与 CSV 相同。
 - 基础设施目标只归属到已验证、活动、地址窗口覆盖样本时刻的 B0 设备；未验证设备、被其他 Workspace 持有（含 AP / ISP / 动态声明）的地址返回 `unknown` 且不带趋势。

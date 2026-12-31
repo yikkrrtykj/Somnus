@@ -38,7 +38,7 @@ sudo ./deploy/install.sh
 2. 在 `/var/lib/monitor-v2/.deploy.lock` 上获取排他 `flock`，防止并发安装/升级/回滚冲突。
 3. 校验 Prometheus / somnus-probe / somnus-snmp / SNMP Exporter 二进制均存在（缺件即阻断）。
 4. 创建 `monitor-v2` 系统用户及目录：`/opt/monitor-v2/releases/<版本>`、`/etc/monitor-v2`（0750）、`/var/lib/monitor-v2`（0700）。
-5. 仅当配置不存在时生成初始配置：`/etc/monitor-v2/config.json`（`deploy_mode: "standalone"`, `shadow_mode: false`, 回环 Prometheus `http://127.0.0.1:19090` 与独立 target 目录 `/var/lib/monitor-v2/targets/{custom,players,infra,snmp,ap}`）；同时生成 `monitor.json`、`infra.json`、`prometheus/prometheus.yml`、`prometheus/monitor-v2.rules.yml`、`snmp/{upstream.yml,modules.yml,auth.yml}`（`auth.yml` 权限 `0600`），并用 `promtool check rules/config`、`snmp_exporter --dry-run` 做静态校验。
+5. 仅当配置不存在时生成初始配置：`/etc/monitor-v2/config.json`（回环 Prometheus `http://127.0.0.1:19090` 与独立 target 目录 `/var/lib/monitor-v2/targets/{custom,players,infra,snmp,ap}`）；同时生成 `monitor.json`、`infra.json`、`prometheus/prometheus.yml`、`prometheus/monitor-v2.rules.yml`、`snmp/{upstream.yml,modules.yml,auth.yml}`（`auth.yml` 权限 `0600`），并用 `promtool check rules/config`、`snmp_exporter --dry-run` 做静态校验。
 6. 在服务停止状态下执行数据库迁移与只读 `monitor schema-check`，安装 5 个 systemd 单元，确认就绪，并记录至 `/var/lib/monitor-v2/deploy.log`。
 7. 还没有管理员时，在终端里提示创建 `admin`：自己输密码（至少 12 位），或直接回车自动生成一个，只显示这一次，不写入任何文件或日志。没有默认密码。
 8. 打印要打开的网址。
@@ -47,7 +47,7 @@ sudo ./deploy/install.sh
 
 首次接入设备：
 
-1. SNMP 团体字：登录后在「管理 → 交换机和服务器」填一次即可，身份清点和指标采集都用它（防火墙默认用同一个；不同时在「更多 → 高级 JSON」的 `collection.credentials` 加 `v1-snmp-firewall`，并把防火墙 target 的 `credential` 改成它）。它加密保存在配置里，另写一份给 SNMP Exporter（`/var/lib/monitor-v2/snmp/auth.yml`，`0600`），somnus-snmp 由 Somnus 直接在内存里给，不写文件，都无需重启。也可以沿用文件方式，页面填了的以页面为准：把 `/etc/monitor-v2/snmp/auth.yml` 中的占位 community 改为现场值，然后 `sudo systemctl restart monitor-v2-snmp-exporter`。
+1. SNMP 团体字：登录后在「管理 → 交换机和服务器」填一次即可，身份清点和指标采集都用它（防火墙默认用同一个；不同时在「更多 → 高级 JSON」的 `collection.credentials` 加 `snmp-firewall`，并把防火墙 target 的 `credential` 改成它）。它加密保存在配置里，另写一份给 SNMP Exporter（`/var/lib/monitor-v2/snmp/auth.yml`，`0600`），somnus-snmp 由 Somnus 直接在内存里给，不写文件，都无需重启。也可以沿用文件方式，页面填了的以页面为准：把 `/etc/monitor-v2/snmp/auth.yml` 中的占位 community 改为现场值，然后 `sudo systemctl restart monitor-v2-snmp-exporter`。
 2. 设备身份清点（安装默认 `collection_enabled: true`，`/etc/monitor-v2/collection.json` 初始为空）：每个 community 写入单独文件（例如 `/etc/monitor-v2/snmp/community-core`，属主 `monitor-v2`，权限 `0600`），在 Workspace 配置的 `collection` 段引用 `community_file`。需要强身份的设备应声明 `entity` 能力（读取 ENTITY-MIB 机箱序列号）；设备首次以弱证据（provisional）入库后再出现序列号，会进入人工身份复核，不会自动合并。
 3. 浏览器登录后新建一个赛事（只填名称），在「管理」的五页里填交换机、防火墙、线路、服务器、UniFi 和飞书，点「保存并应用」就开始监控。
 4. iPerf3：发布包内置固定版本静态 `iperf3`（`/opt/monitor-v2/current/bin/iperf3`，服务 PATH 已包含），离线可用。

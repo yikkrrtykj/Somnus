@@ -103,11 +103,11 @@ func TestTypedCommunityServesCollectorAndExporter(t *testing.T) {
 func TestFirewallMembersUseTheFirewallsCommunity(t *testing.T) {
 	a := snmpAuthApp(t)
 	raw := typedCollection(t, a, "ev", `{"allowed_cidrs":["192.0.2.0/24"],
-		"credentials":{"v1-snmp":{"version":"2c","community":{"$secret":{"value":"switch-word"}}},
-			"v1-snmp-firewall":{"version":"2c","community":{"$secret":{"value":"wall-word"}}}},
-		"targets":[{"address":"192.0.2.1","kind":"switch","role":"core","credential":"v1-snmp","capabilities":["ifmib"]}]}`)
+		"credentials":{"snmp":{"version":"2c","community":{"$secret":{"value":"switch-word"}}},
+			"snmp-firewall":{"version":"2c","community":{"$secret":{"value":"wall-word"}}}},
+		"targets":[{"address":"192.0.2.1","kind":"switch","role":"core","credential":"snmp","capabilities":["ifmib"]}]}`)
 	_, byWS := a.exporterAuths(map[string]wsconfig.Managed{"ev": {Collection: raw}})
-	if fw, sw := byWS["ev"].forAddress("192.0.2.12", true), byWS["ev"].forAddress("192.0.2.31", false); fw != "ev/v1-snmp-firewall" || sw != "ev/v1-snmp" {
+	if fw, sw := byWS["ev"].forAddress("192.0.2.12", true), byWS["ev"].forAddress("192.0.2.31", false); fw != "ev/snmp-firewall" || sw != "ev/snmp" {
 		t.Fatalf("firewall %q, switch %q", fw, sw)
 	}
 }

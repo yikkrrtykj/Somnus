@@ -176,7 +176,7 @@ test("the big screens at their fixed addresses, without an account; addresses ha
     await expect(page.getByTestId("top-infra")).toHaveCount(0);
     await expect(page.locator("body")).not.toContainText(/(addr|mac)-[0-9a-f]{12}/);
   }
-  for (const [old, kind] of [["/tournament-64-2layer", "event"], ["/s/482613", "event"], ["/s/482613/ping", "ping"], ["/#/screen/infra?ws=demo", "infra"]] as const) {
+  for (const [old, kind] of [["/s/482613", "event"], ["/s/482613/ping", "ping"], ["/#/screen/infra?ws=demo", "infra"]] as const) {
     await page.goto(old);
     await expect(page.getByTestId(`screen-${kind}`)).toBeVisible();
     expect(new URL(page.url()).pathname).toBe(`/${kind}`);

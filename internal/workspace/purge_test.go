@@ -128,6 +128,13 @@ func TestPurgeRemovesOneEventOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// What was imported before Somnus 2 and stayed (migration 32) goes too.
+	if err := f.st.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`CREATE TABLE import_runs (workspace_id TEXT NOT NULL REFERENCES workspaces (id), id TEXT NOT NULL, PRIMARY KEY (workspace_id, id)) STRICT`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	tables := scoped(t, f.st)
 	fill(t, f.st, tables, "gone")
 	fill(t, f.st, tables, "stays")

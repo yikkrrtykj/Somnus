@@ -2,7 +2,7 @@
   "fixture": "cisco-c9300-stack",
   "classification": "synthetic",
   "family": "Cisco Catalyst 9300",
-  "evidence_basis": "Synthetic ENTITY-MIB-shaped evidence with reserved addresses and invented serials; no V1 or site sample exists. It verifies the B0 handling rules, not that the family reports this evidence.",
+  "evidence_basis": "Synthetic ENTITY-MIB-shaped evidence with reserved addresses and invented serials; no site sample exists. It verifies the B0 handling rules, not that the family reports this evidence.",
   "capabilities": {
     "stack_member_serial": "Unknown",
     "stack_role": "Unknown",

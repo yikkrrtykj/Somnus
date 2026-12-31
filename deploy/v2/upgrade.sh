@@ -33,10 +33,10 @@ copy_release_dir() {
   printf '%s\n' "$rel_dir"
 }
 
-# stage_standalone_etc REL DIR renders the configuration the new release
+# stage_etc_files REL DIR renders the configuration the new release
 # would install (rules, SNMP modules, Prometheus config) into DIR and checks
 # it with the release's own tools, before anything is stopped.
-stage_standalone_etc() {
+stage_etc_files() {
   local rel_dir stage etc promtool_bin snmp_bin
   rel_dir="$1"
   stage="$2"
@@ -63,10 +63,10 @@ stage_standalone_etc() {
     die "SNMP configuration rejected by the new exporter; service left running"
 }
 
-# apply_standalone_etc DIR installs the staged files (the old ones are in the
+# apply_etc_files DIR installs the staged files (the old ones are in the
 # etc snapshot). snmp/auth.yml stays as it is, and so does the Blackbox
 # configuration of a release before 2.2.9: a rollback reads it again.
-apply_standalone_etc() {
+apply_etc_files() {
   local stage etc f
   stage="$1"
   etc="$(p "$ETC_DIR")"
@@ -150,17 +150,16 @@ clean_packages() {
 # restore_old ... returns the previous program, configuration and units and
 # starts them when the database is still within what the old program opens.
 restore_old() {
-  local mode old_rel old_ver old_max cur_link cfg db_now
-  mode="$1"
-  old_rel="$2"
-  old_ver="$3"
-  old_max="$4"
+  local old_rel old_ver old_max cur_link cfg db_now
+  old_rel="$1"
+  old_ver="$2"
+  old_max="$3"
   cfg="$(config_path)"
   cur_link="$(p "$PREFIX")/current"
-  stop_services "$mode"
+  stop_services
   switch_link "releases/${old_ver}" "$cur_link"
   restore_etc "$old_ver"
-  write_units "$old_rel" "$mode"
+  write_units "$old_rel"
   db_now="$(db_schema_version "$cfg" "" "${PKG}/bin/monitor" || true)"
   if [ -z "$db_now" ] || [ "$db_now" -gt "$old_max" ]; then
     journal_phase "needs_data_rollback"
@@ -168,11 +167,11 @@ restore_old() {
     return 1
   fi
   journal_phase "restoring_old"
-  start_services "$mode" && wait_ready 90
+  start_services && wait_ready 90
 }
 
 main() {
-  local etc cfg cur_link old_rel old_ver mode new_ver new_rel old_schema new_schema new_max old_max
+  local etc cfg cur_link old_rel old_ver new_ver new_rel old_schema new_schema new_max old_max
   local backup_json backup_dir stage want_listen bin blocked old_history new_history
 
   parse_common "$@"
@@ -199,12 +198,12 @@ main() {
     return 0
   fi
 
-  mode="$(installed_deploy_mode)"
+  refuse_trial
   load_installed_listens
   # The installed address is kept unless --listen names another one.
   want_listen="$LISTEN"
   if [ -n "$want_listen" ]; then
-    check_listen "$mode" "$want_listen"
+    check_listen "$want_listen"
     if [ "$want_listen" = "$(effective_listen)" ]; then
       want_listen=""
     elif [ "$(listen_port "$want_listen")" != "$(listen_port "$(effective_listen)")" ]; then
@@ -212,12 +211,7 @@ main() {
     fi
   fi
   LISTEN="$(effective_listen)"
-  if [ -n "$DEPLOY_MODE" ] && [ "$DEPLOY_MODE" != "$mode" ]; then
-    die "installed deploy mode is ${mode}, refusing upgrade with --mode ${DEPLOY_MODE}"
-  fi
-  if [ "$mode" = "standalone" ]; then
-    has_standalone_binaries "$PKG" || die "standalone upgrade package missing exporters/prometheus: ${PKG}"
-  fi
+  has_all_programs "$PKG" || die "upgrade package missing exporters/prometheus: ${PKG}"
 
   if [ "$DRY_RUN" = "1" ]; then
     record "dry-run: pre-stop schema check, online backup-create + backup-verify, staged config validation"
@@ -244,15 +238,12 @@ main() {
   registry_set "$old_ver" "$old_max"
   registry_set "$new_ver" "$new_max"
 
-  old_history="" new_history=""
-  if [ "$mode" = "standalone" ]; then
-    old_history="$(release_history_dir "$old_rel")"
-    new_history="$(release_history_dir "$PKG")"
-    if [ "$old_history" = "$new_history" ] || [ ! -d "$(p "$DATA_DIR")/${old_history:-none}" ]; then
-      old_history=""
-    else
-      check_history_space "$old_history"
-    fi
+  old_history="$(release_history_dir "$old_rel")"
+  new_history="$(release_history_dir "$PKG")"
+  if [ "$old_history" = "$new_history" ] || [ ! -d "$(p "$DATA_DIR")/${old_history:-none}" ]; then
+    old_history=""
+  else
+    check_history_space "$old_history"
   fi
 
   backup_json="$(monitor_cmd backup-create -config "$cfg")" || die "pre-stop online backup-create failed; service left running"
@@ -261,20 +252,18 @@ main() {
   monitor_cmd backup-verify -config "$cfg" -dir "$backup_dir" >/dev/null || die "pre-stop backup-verify failed for ${backup_dir}; service left running"
 
   new_rel="$(copy_release_dir "$new_ver")"
-  if [ "$mode" = "standalone" ]; then
-    stage="$(mktemp -d)"
-    register_temp_path "$stage"
-    stage_standalone_etc "$new_rel" "$stage"
-  fi
+  stage="$(mktemp -d)"
+  register_temp_path "$stage"
+  stage_etc_files "$new_rel" "$stage"
   snapshot_etc "$old_ver"
 
-  journal_begin upgrade "old=${old_ver}" "new=${new_ver}" "backup=${backup_dir}" "old_schema=${old_schema}" "mode=${mode}"
-  stop_services "$mode"
+  journal_begin upgrade "old=${old_ver}" "new=${new_ver}" "backup=${backup_dir}" "old_schema=${old_schema}"
+  stop_services
   journal_phase stopped
   if [ -n "$old_history" ]; then
     if ! carry_history "$old_history" "$new_history"; then
       rm -rf -- "$(p "$DATA_DIR")/${new_history:?}.tmp"
-      if start_services "$mode" && wait_ready 90; then
+      if start_services && wait_ready 90; then
         journal_end
         die "cannot carry over the history (disk full?); nothing changed, ${old_ver} runs again"
       fi
@@ -288,7 +277,7 @@ main() {
 
   if ! monitor_cmd migrate -config "$cfg" >/dev/null; then
     log "ERROR: migration failed; restoring ${old_ver}"
-    if restore_old "$mode" "$old_rel" "$old_ver" "$old_max"; then
+    if restore_old "$old_rel" "$old_ver" "$old_max"; then
       journal_end
       record "upgrade-failed-restored version=${new_ver} restored=${old_ver} stage=migrate readiness=${READINESS} backup=${backup_dir}"
       die "upgrade failed during migration; ${old_ver} restored (backup: ${backup_dir})"
@@ -298,21 +287,19 @@ main() {
   journal_phase migrated
   new_schema="$(db_schema_version "$cfg" "" "$(monitor_bin)")" || die "cannot read schema after migration"
 
-  if [ "$mode" = "standalone" ]; then
-    apply_standalone_etc "$stage"
-    journal_phase config_applied
-  fi
+  apply_etc_files "$stage"
+  journal_phase config_applied
   if [ -n "$want_listen" ]; then
     # The old address is in the snapshot of ${old_ver}: a failed upgrade and
     # a rollback return to it.
     set_config_listen "$cfg" "$want_listen"
     record "listen changed to ${want_listen}"
   fi
-  write_units "$new_rel" "$mode"
+  write_units "$new_rel"
 
-  if ! (start_services "$mode" && wait_ready 90); then
+  if ! (start_services && wait_ready 90); then
     log "ERROR: ${new_ver} failed its readiness check; restoring ${old_ver}"
-    if restore_old "$mode" "$old_rel" "$old_ver" "$old_max"; then
+    if restore_old "$old_rel" "$old_ver" "$old_max"; then
       journal_end
       record "upgrade-failed-restored version=${new_ver} restored=${old_ver} stage=readiness readiness=${READINESS} backup=${backup_dir}"
       die "upgrade failed its readiness check; ${old_ver} restored (backup: ${backup_dir})"
@@ -321,7 +308,7 @@ main() {
   fi
 
   journal_end
-  record "upgrade-done version=${new_ver} mode=${mode} schema=${old_schema}->${new_schema} readiness=${READINESS} backup=${backup_dir}"
+  record "upgrade-done version=${new_ver} schema=${old_schema}->${new_schema} readiness=${READINESS} backup=${backup_dir}"
   clean_old "$old_ver" "$new_ver" || log "WARNING: old files not cleaned up; the upgrade itself is complete"
   print_open_hint
 }

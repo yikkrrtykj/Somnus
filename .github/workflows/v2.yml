@@ -611,7 +611,7 @@ jobs:
       - name: Frontend build embedded in the packages
         working-directory: web
         run: npm ci --no-audit --no-fund && npx vite build
-      - name: Offline Standalone and Shadow package
+      - name: Offline package
         shell: bash
         env:
           PACKAGE: ${{ matrix.package }}
@@ -626,11 +626,11 @@ jobs:
           tar -xzOf "$RUNNER_TEMP/built/somnus-$v-linux-$arch.tar.gz" "somnus-$v/docs/RELEASE" | tee "$RUNNER_TEMP/RELEASE"
           grep -Fx "commit=$HEAD_SHA" "$RUNNER_TEMP/RELEASE"
           [ "$PACKAGE" = amd64 ] || exit 0
-          mkdir -p "$RUNNER_TEMP/x" "$RUNNER_TEMP/root-shadow"
+          mkdir -p "$RUNNER_TEMP/x" "$RUNNER_TEMP/root"
           tar -xzf "$RUNNER_TEMP/built/somnus-$v-linux-amd64.tar.gz" -C "$RUNNER_TEMP/x"
           pkg="$RUNNER_TEMP/x/somnus-$v"
-          bash "$pkg/deploy/install.sh" --mode shadow --root "$RUNNER_TEMP/root-shadow" --no-systemd --no-user
-          test "$("$RUNNER_TEMP/root-shadow/opt/monitor-v2/current/bin/monitor" version)" = "$v"
+          bash "$pkg/deploy/install.sh" --root "$RUNNER_TEMP/root" --no-systemd --no-user
+          test "$("$RUNNER_TEMP/root/opt/monitor-v2/current/bin/monitor" version)" = "$v"
       - name: Hand it to the jobs that test it
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

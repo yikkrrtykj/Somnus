@@ -16,7 +16,7 @@ func TestHistoryIsKeptForTheReleaseBefore(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the binary")
 	}
-	now := makeStandaloneMockPackage(t, "2.9.2")
+	now := makePackage(t, "2.9.2")
 	next := clonePackage(t, now, "2.9.3")
 	old := clonePackage(t, now, "2.9.1")
 	unit := filepath.Join(old, "deploy/systemd/monitor-v2-prometheus.service")

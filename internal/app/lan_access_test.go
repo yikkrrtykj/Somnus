@@ -44,7 +44,7 @@ func TestStandaloneOnTheVenueLAN(t *testing.T) {
 	cfg := config.Default()
 	cfg.DataDir = t.TempDir()
 	testutil.Database(t, cfg.DatabasePath())
-	cfg.DeployMode, cfg.ShadowMode, cfg.SyslogListen = "standalone", false, "off"
+	cfg.SyslogListen = "off"
 	cfg.Listen = "0.0.0.0:0"
 	// A forged header from the LAN must stay ignored even when a local
 	// reverse proxy is configured.

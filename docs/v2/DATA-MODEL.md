@@ -90,7 +90,7 @@ Network Health 为 Normal、Degraded、Critical 或 Unknown；Coverage 另存必
   - 设备、证据、管理地址、端口、ifIndex 映射、端口名、LAG 成员、链路与证据。
   - 业务服务与端口绑定、待确认队列、变更日志、采集水位与目标状态、快照。
   - 主体、角色绑定、大屏凭据、会话、审计、备份登记。
-- `0002_v1_import`：DNS 探测代次历史；导入记录表只留着早先导入过的内容，程序不再读写。
+- `0002_v1_import`：DNS 探测代次历史；导入记录表由 0032 删除。
 - `0003_remediation`：
   - `workspace_state`：每个改变 Workspace 状态的写事务递增 `revision`，快照据此排序。
   - 快照的 `state_revision`、设备的 `last_seen_at`、`device_observations`。
@@ -107,6 +107,7 @@ Network Health 为 Normal、Degraded、Critical 或 Unknown；Coverage 另存必
 - `0029_port_alerts_mutes`：`port_traffic_limits` 端口流量上限，`alert_mutes` 告警静音，告警事件增加确认时间和 `port_traffic` 类别；既有告警和发送记录逐行保留。
 - `0030_ping_checks`：Ping 页添加的目标增加检测方式（`icmp`、`tcp`、`http`、`https`）、端口和路径，唯一性改按地址加检测方式；既有目标都是 `icmp`。`on_wall` 是基础设施页右侧显示的那一个，每个 Workspace 最多一个。
 - `0031_reports`：`incident_notes` 是故障报告里人工填写的原因和处置，每次修改加一行；`reports` 是保存的故障报告和日报，内容按保存时数据固定，每个 Workspace 留最近 400 份；正文是数据、图和中英文文字，网页和 Word 文件都由它生成；发送记录增加 `report` 类型，2.2.9 起报告不再发送，该类型只留给既有记录，既有记录逐行保留。
+- `0032_retired_names`：删除早先导入留下的 `import_runs`、`v1_incidents` 两张空表（有内容的服务器上保留，不丢数据）；没发出的发送记录 `suppressed_shadow` 改为 `suppressed_disabled`。
 - `0008_binding_history`（B0-R05）：管理地址与 ifIndex 历史按时间的索引（有界读取），以及地址的时间索引（排他检查）。
 - `0007_b0_readiness`：
   - 重建 `identity_reviews`（逐行原样复制）：增加 `revision` 与 Stack/组件冲突类型，0003/0005 的索引和生命周期触发器原样重建；

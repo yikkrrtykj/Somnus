@@ -439,7 +439,7 @@ const enUS: Messages = {
       section_not_managed: "Section not managed by the configuration",
       devices_over_limit: "Too many devices: the screens and alerts take {{max}}; {{over}} more are polled but not shown",
       infra_invalid: "Invalid infrastructure configuration",
-      ap_publication_gate_closed: "Shadow mode: the APs are not pinged",
+      ap_publication_gate_closed: "AP pings follow the controller on the Wireless page, not this field",
       remote_ob_unconfigured: "Remote OB not configured",
       business_vlan_unconfigured: "Business VLAN not configured",
       mapping_incomplete: "Incomplete mapping",
@@ -765,7 +765,6 @@ const enUS: Messages = {
   alerts: {
     title: "Alerts and Feishu notifications",
     test: "Send test notification",
-    shadow: "Shadow mode: alerts are evaluated and recorded, but nothing is sent to Feishu.",
     disabled: "Sending to Feishu is switched off in the server's configuration file; ticking it here has no effect.",
     held: "This data was restored from a backup, so nothing is sent to Feishu yet. Start only if this server should send.",
     resume: "Start sending",
@@ -828,7 +827,6 @@ const enUS: Messages = {
       sent: "Sent",
       failed: "Failed",
       uncertain: "Uncertain (check manually)",
-      suppressed_shadow: "Not sent (shadow mode)",
       suppressed_disabled: "Not sent (sending is off)",
       suppressed_lifecycle: "Suppressed (workspace inactive or changed)",
       suppressed_target_changed: "Suppressed (target changed)",
@@ -1004,7 +1002,7 @@ const enUS: Messages = {
     continuity: { strong: "Continuous", weak_consistent: "Weakly continuous", none: "No continuity evidence", confirmed: "Confirmed", unverified: "Unverified" },
     validity: { valid: "Valid", partial: "Partially valid", stale: "Stale", invalid: "Invalid", unknown: "Unknown", no_samples: "No samples", source_error: "Source error" },
     port: { up: "Up", down: "Down", unknown: "Unknown", testing: "Testing", dormant: "Dormant", notPresent: "Not present", lowerLayerDown: "Lower layer down" },
-    source: { operator: "Operator", recovery: "Automatic recovery", template: "Template", fixture: "Demo data", "v1-import": "Import", api: "API", ui: "UI" },
+    source: { operator: "Operator", recovery: "Automatic recovery", template: "Template", fixture: "Demo data", import: "Import", api: "API", ui: "UI" },
   },
   live: {
     unconfiguredHint: "Nothing is configured yet. Data appears here once a configuration is applied.",

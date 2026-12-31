@@ -189,7 +189,7 @@ func (rt *syslogRuntime) List(ctx context.Context, ws string, q syslog.Query) ([
 }
 
 // Status reports intake health; Listening stays empty when no port is
-// configured (shadow mode or syslog_listen "off").
+// configured (syslog_listen "off").
 func (rt *syslogRuntime) Status() syslog.Status {
 	st := syslog.Status{Store: rt.Store.Stats(), TrackerDropped: rt.Tracker.Dropped()}
 	if rt.Receiver != nil {

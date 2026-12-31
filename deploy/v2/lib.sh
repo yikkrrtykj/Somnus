@@ -12,8 +12,9 @@ PACKAGES_DIR="${PACKAGES_DIR:-/opt/somnus-packages}"
 SERVICE_USER="${SERVICE_USER:-monitor-v2}"
 UNIT_NAME="${UNIT_NAME:-monitor-v2.service}"
 UNIT_DIR="${UNIT_DIR:-/etc/systemd/system}"
-# Web address of the console. Empty: the mode's default (default_listen).
+# Web address of the console. Empty: DEFAULT_LISTEN, the venue LAN.
 LISTEN="${LISTEN:-}"
+DEFAULT_LISTEN=0.0.0.0:8088
 PROM_LISTEN="${PROM_LISTEN:-127.0.0.1:19090}"
 # somnus-probe, at the address Blackbox had before 2.2.9.
 PROBE_LISTEN="${PROBE_LISTEN:-127.0.0.1:19115}"
@@ -28,7 +29,6 @@ PROBE_LISTEN_SET=0
 SNMP_LISTEN_SET=0
 SOMNUS_SNMP_LISTEN_SET=0
 PING_LISTEN_SET=0
-DEPLOY_MODE="${DEPLOY_MODE:-}"
 USE_SYSTEMD="${USE_SYSTEMD:-1}"
 MANAGE_USER="${MANAGE_USER:-1}"
 DRY_RUN="${DRY_RUN:-0}"
@@ -163,11 +163,8 @@ parse_common() {
         shift 2
         ;;
       --mode)
-        [ $# -ge 2 ] || die "$1 requires shadow or standalone"
-        case "$2" in
-          shadow|standalone) DEPLOY_MODE="$2" ;;
-          *) die "invalid --mode: $2 (expected shadow or standalone)" ;;
-        esac
+        # The one there is, still taken from commands written down earlier.
+        [ "${2:-}" = "standalone" ] || die "invalid --mode: ${2:-} (there is only standalone)"
         shift 2
         ;;
       --no-systemd)
@@ -280,15 +277,6 @@ monitor_cmd() {
   run_monitor_bin "$bin" "" "$@"
 }
 
-# Standalone serves the venue LAN on 8088, shadow stays on loopback.
-default_listen() {
-  if [ "$1" = "standalone" ]; then
-    printf '0.0.0.0:8088\n'
-  else
-    printf '127.0.0.1:8080\n'
-  fi
-}
-
 listen_host() {
   local host
   host="${1%:*}"
@@ -307,13 +295,12 @@ is_loopback_listen() {
   esac
 }
 
-# check_listen MODE ADDR refuses an address the program would reject, before
+# check_listen ADDR refuses an address the program would reject, before
 # anything is written or stopped. The package's own program has the last word,
 # so a saved address always starts.
 check_listen() {
-  local mode addr port probe shadow out
-  mode="$1"
-  addr="$2"
+  local addr port probe out
+  addr="$1"
   port="$(listen_port "$addr")"
   case "$addr" in
     *[!0-9A-Fa-f.:]*)
@@ -329,14 +316,9 @@ check_listen() {
     ''|*[!0-9]*) die "--listen must be IP:port, for example 0.0.0.0:8088 (got ${addr})" ;;
   esac
   [ -n "$(listen_host "$addr")" ] || die "--listen must be IP:port, for example 0.0.0.0:8088 (got ${addr})"
-  if [ "$mode" != "standalone" ] && ! is_loopback_listen "$addr"; then
-    die "shadow mode listens on loopback only (got --listen ${addr}); use --mode standalone to serve the LAN"
-  fi
-  shadow=true
-  [ "$mode" != "standalone" ] || shadow=false
   probe="$(mktemp -d)"
   register_temp_path "$probe"
-  printf '{"deploy_mode": "%s", "shadow_mode": %s, "listen": "%s"}\n' "$mode" "$shadow" "$addr" >"${probe}/config.json"
+  printf '{"listen": "%s"}\n' "$addr" >"${probe}/config.json"
   # The database path does not exist: only the configuration is checked.
   out="$(MONITOR_LISTEN='' MONITOR_DATA_DIR="${probe}/absent" "${PKG}/bin/monitor" schema-check -allow-missing -config "${probe}/config.json" 2>&1)" ||
     die "--listen ${addr} is not usable: ${out}"
@@ -417,10 +399,8 @@ print_open_hint() {
   port="$(listen_port "$addr")"
   if is_loopback_listen "$addr"; then
     printf '\n[monitor-v2] 网页地址 / Open: http://%s （只有这台服务器自己能打开 / this server only）\n' "$addr"
-    if [ "$(installed_deploy_mode)" = "standalone" ]; then
-      printf '[monitor-v2] 让别的电脑也能打开 / To serve the LAN:\n'
-      printf '    sudo %s/current/deploy/install.sh --mode standalone --listen 0.0.0.0:8088\n' "$(p "$PREFIX")"
-    fi
+    printf '[monitor-v2] 让别的电脑也能打开 / To serve the LAN:\n'
+    printf '    sudo %s/current/deploy/install.sh --listen %s\n' "$(p "$PREFIX")" "$DEFAULT_LISTEN"
     return 0
   fi
   printf '\n[monitor-v2] 网页地址 / Open:\n'
@@ -533,7 +513,7 @@ pkg_asset() {
   printf '%s\n' "$found"
 }
 
-has_standalone_binaries() {
+has_all_programs() {
   local rel_dir
   rel_dir="$1"
   [ -x "${rel_dir}/bin/monitor" ] &&
@@ -576,22 +556,20 @@ probe_unit() {
   fi
 }
 
-# write_units REL MODE installs the service units of a release. Going from
+# write_units REL installs the service units of a release. Going from
 # 2.2.8 to 2.2.9 Blackbox leaves for somnus-probe, going back it returns.
 write_units() {
-  local rel_dir mode unit_dir name src probe history
+  local rel_dir unit_dir name src probe history
   rel_dir="$1"
-  mode="$2"
   unit_dir="$(p "$UNIT_DIR")"
   if [ "$DRY_RUN" = "1" ]; then
-    record "dry-run: render systemd units into ${unit_dir} (mode=${mode})"
+    record "dry-run: render systemd units into ${unit_dir}"
     return 0
   fi
   mkdir -p "$unit_dir"
   src="$(pkg_asset "$rel_dir" "systemd/monitor-v2.service")"
   render_template "$src" "${unit_dir}/${UNIT_NAME}"
   chmod 0644 "${unit_dir}/${UNIT_NAME}"
-  [ "$mode" = "standalone" ] || return 0
   probe="$(release_probe_unit "$rel_dir")"
   for name in monitor-v2-blackbox.service monitor-v2-probe.service; do
     if [ "$name" != "$probe" ] && [ -f "${unit_dir}/${name}" ]; then
@@ -633,10 +611,8 @@ check_probe() {
 stop_services() {
   local own
   systemctl_do stop "$UNIT_NAME" || true
-  if [ "$1" = "standalone" ]; then
-    own="$(somnus_snmp_unit)"
-    systemctl_do stop monitor-v2-prometheus.service monitor-v2-snmp-exporter.service ${own:+"$own"} "$(probe_unit)" || true
-  fi
+  own="$(somnus_snmp_unit)"
+  systemctl_do stop monitor-v2-prometheus.service monitor-v2-snmp-exporter.service ${own:+"$own"} "$(probe_unit)" || true
 }
 
 # start_stack starts what Somnus reads from and waits until it answers.
@@ -653,9 +629,7 @@ start_stack() {
 
 start_services() {
   systemctl_do daemon-reload
-  if [ "$1" = "standalone" ]; then
-    start_stack || return 1
-  fi
+  start_stack || return 1
   systemctl_do start "$UNIT_NAME"
 }
 
@@ -890,27 +864,14 @@ effective_prom_listen() {
   printf '%s\n' "$PROM_LISTEN"
 }
 
-installed_deploy_mode() {
-  local cfg mode shadow
+# refuse_trial stops at an installation of the trial mode releases up to 2.3.1
+# had: it never watched by itself, so there is nothing to carry on with.
+refuse_trial() {
+  local cfg
   cfg="$(config_path)"
-  if [ -f "$cfg" ]; then
-    mode="$(json_string_field "$cfg" "deploy_mode" || true)"
-    if [ "$mode" = "standalone" ] || [ "$mode" = "shadow" ]; then
-      printf '%s\n' "$mode"
-      return 0
-    fi
-    shadow="$(json_bool_field "$cfg" "shadow_mode" || true)"
-    if [ "$shadow" = "false" ]; then
-      printf 'standalone\n'
-      return 0
-    fi
-    printf 'shadow\n'
-    return 0
-  fi
-  if [ -f "$(p "$ETC_DIR")/prometheus/prometheus.yml" ] || [ -f "$(p "$UNIT_DIR")/monitor-v2-prometheus.service" ]; then
-    printf 'standalone\n'
-  else
-    printf 'shadow\n'
+  if [ "$(json_string_field "$cfg" "deploy_mode" || true)" = "shadow" ] || [ "$(json_bool_field "$cfg" "shadow_mode" || true)" = "true" ]; then
+    log "这里装的是试用模式，新版没有这个模式。先运行 uninstall.sh（数据会留着），把 $(p "$ETC_DIR") 改个名，再重新安装。"
+    die "installed in the trial mode (shadow_mode), which is gone: run uninstall.sh (data is kept), rename $(p "$ETC_DIR") and install again; nothing changed"
   fi
 }
 

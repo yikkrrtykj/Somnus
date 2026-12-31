@@ -52,11 +52,10 @@ export function inLanguage(href: string, lang: "zh-CN" | "en-US" | null): string
   return `#${s ? `/${s.kind}/${short}` : path}${rest ? `?${rest}` : ""}`;
 }
 
-// Addresses that were handed out before: the old pages
-// (/tournament-64-2layer, /topology …), the login-free links (/s/482613,
+// Addresses that were handed out before: the login-free links (/s/482613,
 // /s/482613/ping, #kiosk=…) and the screens inside the console
-// (#/screen/infra?ws=…). Each leads to what took its place; null: a current
-// address.
+// (#/screen/infra?ws=…). Each leads to what took its place, and an address
+// that is none to its screen or to the console; null: a current address.
 export function movedTo(path: string, hash: string): string | null {
   const p = clean(path);
   const inside = /^#\/screen\/([a-z]+)(\?.*)?$/.exec(hash);
@@ -65,16 +64,8 @@ export function movedTo(path: string, hash: string): string | null {
   if (p === "" || p === "/index.html" || screenAt(path)) return null;
   const code = /^\/s(?:\/[^/]*)?(?:\/([^/]*))?$/.exec(p);
   if (code) return `/${SCREENS.find((s) => s === code[1]) ?? "event"}`;
-  if (/^\/(tournament|match|event\/)/.test(p)) return "/event";
-  if (/^\/infra/.test(p)) return "/infra";
-  if (/^\/ping/.test(p)) return "/ping";
-  if (/^\/topology/.test(p)) return "/#/topology";
-  if (/^\/wireless/.test(p)) return "/#/diag?tool=wifi";
-  if (/^\/dhcp/.test(p)) return "/#/diag?tool=dhcp";
-  if (/^\/iperf/.test(p)) return "/#/diag?tool=iperf";
-  if (/^\/latency/.test(p)) return "/#/diag";
-  if (/^\/control/.test(p)) return "/#/admin";
-  return "/";
+  const near = SCREENS.find((s) => p.startsWith(`/${s}/`));
+  return near ? `/${near}` : "/";
 }
 
 // The Workspace a screen shows: ?ws, or the one this browser watched last,

@@ -1,6 +1,4 @@
-// Command monitor is the Monitor V2 modular monolith. Standalone instances
-// may listen on the venue LAN, Shadow instances only on loopback
-// (internal/config).
+// Command monitor is the Monitor V2 modular monolith.
 package main
 
 import (

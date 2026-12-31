@@ -32,7 +32,7 @@ func TestUpgradeCleansUp(t *testing.T) {
 		return out
 	}
 	first := makePackage(t, "2.0.0-rc.clean0")
-	s.ok(first, "install.sh", "--mode", "shadow")
+	s.ok(first, "install.sh")
 	s.monitor("backup-create")
 	own := names(backups)
 	must(t, os.MkdirAll(filepath.Join(packages, "my notes"), 0o755))

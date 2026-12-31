@@ -5,19 +5,7 @@ set -euo pipefail
 # shellcheck source=lib.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
-render_shadow_config() {
-  local src dst esc_data esc_listen
-  src="$1"
-  dst="$2"
-  esc_data="$(sed_escape "$(p "$DATA_DIR")")"
-  esc_listen="$(sed_escape "$LISTEN")"
-  sed \
-    -e "s|\"127.0.0.1:8080\"|\"${esc_listen}\"|g" \
-    -e "s|\"/var/lib/monitor-v2\"|\"${esc_data}\"|g" \
-    "$src" >"$dst"
-}
-
-render_standalone_config() {
+render_config() {
   local src dst esc_etc esc_data esc_listen esc_prom
   src="$1"
   dst="$2"
@@ -50,7 +38,7 @@ setup_first_admin() {
   # stdout never catches the password.
   if [ ! -t 0 ] || ! { : >/dev/tty; } 2>/dev/null; then
     printf '\n[monitor-v2] 还没有管理员。在终端里再运行一次就会提示创建 / No administrator yet, run this in a terminal to create one:\n'
-    printf '    sudo %s/current/deploy/install.sh --mode %s\n' "$(p "$PREFIX")" "$(installed_deploy_mode)"
+    printf '    sudo %s/current/deploy/install.sh\n' "$(p "$PREFIX")"
     return 0
   fi
   if ask_first_admin "$cfg" >/dev/tty; then
@@ -143,7 +131,7 @@ install_release_dir() {
   switch_link "releases/${ver}" "$cur_link"
 }
 
-validate_standalone_stack() {
+validate_stack() {
   local etc prom_cfg rules_cfg snmp_up snmp_mod snmp_auth promtool_bin snmp_bin
   etc="$(p "$ETC_DIR")"
   prom_cfg="${etc}/prometheus/prometheus.yml"
@@ -152,12 +140,12 @@ validate_standalone_stack() {
   snmp_mod="${etc}/snmp/modules.yml"
   snmp_auth="${etc}/snmp/auth.yml"
 
-  # Standalone packages are verified complete before this point
-  # (has_standalone_binaries); every check below is mandatory, so a missing
-  # tool or config can never be reported as a validated install.
+  # The package is known to be complete at this point (has_all_programs);
+  # every check below is mandatory, so a missing tool or config can never be
+  # reported as a validated install.
   promtool_bin="${PKG}/bin/promtool"
   snmp_bin="${PKG}/bin/snmp_exporter"
-  [ -f "$snmp_up" ] || die "standalone SNMP upstream modules missing: ${snmp_up}"
+  [ -f "$snmp_up" ] || die "SNMP upstream modules missing: ${snmp_up}"
   "$promtool_bin" check rules "$rules_cfg" >/dev/null || die "promtool check rules failed: ${rules_cfg}"
   "$promtool_bin" check config "$prom_cfg" >/dev/null || die "promtool check config failed: ${prom_cfg}"
   check_probe "$PKG"
@@ -172,8 +160,8 @@ validate_standalone_stack() {
 }
 
 main() {
-  local mode ver etc data cfg prom_cfg rules_cfg snmp_mod snmp_auth max_schema db_schema
-  local want_listen restart_main installed history
+  local ver etc data cfg prom_cfg rules_cfg snmp_mod snmp_auth max_schema db_schema
+  local want_listen restart_main history
 
   parse_common "$@"
   if [ "${#REST[@]}" -gt 0 ]; then
@@ -182,20 +170,8 @@ main() {
   require_root
   verify_package
 
-  # A new install runs by itself unless --mode shadow asks for a trial;
-  # running it again keeps what is installed.
-  installed=""
-  [ ! -f "$(config_path)" ] || installed="$(installed_deploy_mode)"
-  mode="${DEPLOY_MODE:-${installed:-standalone}}"
-  if [ -n "$installed" ] && [ "$mode" != "$installed" ]; then
-    # The configuration of the other mode would stay: shadow never sends to
-    # Feishu, whatever the pages say.
-    log "已经装成 ${installed} 模式，不能直接换成 ${mode}。先运行 uninstall.sh（数据会留着），把 $(p "$ETC_DIR") 改个名，再重新安装。"
-    die "installed in ${installed} mode; to change it, run uninstall.sh (data is kept), rename $(p "$ETC_DIR") and install again"
-  fi
-  if [ "$mode" = "standalone" ]; then
-    has_standalone_binaries "$PKG" || die "package missing standalone components (prometheus, promtool, somnus-probe, somnus-snmp, snmp_exporter, snmp-upstream.yml): ${PKG}"
-  fi
+  refuse_trial
+  has_all_programs "$PKG" || die "package missing components (prometheus, promtool, somnus-probe, somnus-snmp, snmp_exporter, snmp-upstream.yml): ${PKG}"
 
   acquire_deploy_lock
   check_journal install
@@ -205,13 +181,13 @@ main() {
   restart_main=0
   if [ -f "$(config_path)" ]; then
     if [ -n "$want_listen" ]; then
-      check_listen "$(installed_deploy_mode)" "$want_listen"
+      check_listen "$want_listen"
       [ "$want_listen" != "$(effective_listen)" ] || want_listen=""
     fi
     LISTEN="${want_listen:-$(effective_listen)}"
   else
-    LISTEN="${want_listen:-$(default_listen "$mode")}"
-    check_listen "$mode" "$LISTEN"
+    LISTEN="${want_listen:-$DEFAULT_LISTEN}"
+    check_listen "$LISTEN"
     want_listen=""
   fi
   if ! service_active || { [ -n "$want_listen" ] && [ "$(listen_port "$LISTEN")" != "$(listen_port "$(effective_listen)")" ]; }; then
@@ -223,7 +199,7 @@ main() {
   # install_release_dir refuses another installed version and stages the
   # release atomically, so the journal starts after it.
   install_release_dir "$ver"
-  journal_begin install "version=${ver}" "mode=${mode}"
+  journal_begin install "version=${ver}"
 
   etc="$(p "$ETC_DIR")"
   data="$(p "$DATA_DIR")"
@@ -234,30 +210,24 @@ main() {
     mkdir -p "$etc" "$data" "${data}/backups"
     chmod 0750 "$etc"
     chmod 0700 "$data" "${data}/backups"
-    if [ "$mode" = "standalone" ]; then
-      mkdir -p \
-        "${etc}/prometheus" \
-        "${etc}/snmp" \
-        "${data}/targets/custom" \
-        "${data}/targets/players" \
-        "${data}/targets/infra" \
-        "${data}/targets/snmp" \
-        "${data}/targets/ap"
-      chmod 0750 "${etc}/prometheus" "${etc}/snmp"
-      # Installed again over the data of a release that kept it elsewhere.
-      if [ -d "${data}/prometheus/wal" ] && [ ! -e "${data}/${history}" ]; then
-        check_history_space prometheus
-        carry_history prometheus "$history" || die "cannot carry over the history of ${data}/prometheus"
-      fi
-      mkdir -p "${data}/${history}"
+    mkdir -p \
+      "${etc}/prometheus" \
+      "${etc}/snmp" \
+      "${data}/targets/custom" \
+      "${data}/targets/players" \
+      "${data}/targets/infra" \
+      "${data}/targets/snmp" \
+      "${data}/targets/ap"
+    chmod 0750 "${etc}/prometheus" "${etc}/snmp"
+    # Installed again over the data of a release that kept it elsewhere.
+    if [ -d "${data}/prometheus/wal" ] && [ ! -e "${data}/${history}" ]; then
+      check_history_space prometheus
+      carry_history prometheus "$history" || die "cannot carry over the history of ${data}/prometheus"
     fi
+    mkdir -p "${data}/${history}"
 
     if [ ! -f "$cfg" ]; then
-      if [ "$mode" = "standalone" ]; then
-        render_standalone_config "$(pkg_asset "$PKG" "config.standalone.example.json")" "$cfg"
-      else
-        render_shadow_config "$(pkg_asset "$PKG" "config.example.json")" "$cfg"
-      fi
+      render_config "$(pkg_asset "$PKG" "config.example.json")" "$cfg"
       chmod 0640 "$cfg"
     elif [ -n "$want_listen" ]; then
       set_config_listen "$cfg" "$want_listen"
@@ -265,52 +235,50 @@ main() {
       record "listen changed to ${want_listen}"
     fi
 
-    if [ "$mode" = "standalone" ]; then
-      # Empty file-managed plans: Workspaces are configured through the
-      # configuration transaction (managed sections), never by editing these.
-      # monitor.json maps Workspace IDs (an object); infra.json and
-      # collection.json list Workspaces (arrays).
-      if [ ! -f "${etc}/monitor.json" ]; then
-        printf '{"workspaces": {}}\n' >"${etc}/monitor.json"
-        chmod 0640 "${etc}/monitor.json"
-      fi
-      if [ ! -f "${etc}/collection.json" ]; then
-        printf '{"workspaces": []}\n' >"${etc}/collection.json"
-        chmod 0640 "${etc}/collection.json"
-      fi
-      if [ ! -f "${etc}/infra.json" ]; then
-        printf '{"workspaces": []}\n' >"${etc}/infra.json"
-        chmod 0640 "${etc}/infra.json"
-      fi
-
-      rules_cfg="${etc}/prometheus/monitor-v2.rules.yml"
-      cp "$(pkg_asset "$PKG" "prometheus/monitor-v2.rules.yml")" "$rules_cfg"
-      chmod 0644 "$rules_cfg"
-
-      prom_cfg="${etc}/prometheus/prometheus.yml"
-      if [ ! -f "$prom_cfg" ]; then
-        render_template "$(pkg_asset "$PKG" "standalone/prometheus.yml.tmpl")" "$prom_cfg"
-        chmod 0644 "$prom_cfg"
-      fi
-
-      cp "$(pkg_asset "$PKG" "standalone/snmp-upstream.yml")" "${etc}/snmp/upstream.yml"
-      chmod 0644 "${etc}/snmp/upstream.yml"
-
-      snmp_mod="${etc}/snmp/modules.yml"
-      cp "$(pkg_asset "$PKG" "standalone/snmp-modules.yml")" "$snmp_mod"
-      chmod 0644 "$snmp_mod"
-
-      snmp_auth="${etc}/snmp/auth.yml"
-      if [ ! -f "$snmp_auth" ]; then
-        cp "$(pkg_asset "$PKG" "standalone/snmp-auth.yml.example")" "$snmp_auth"
-        chmod 0600 "$snmp_auth"
-      fi
-      if grep -q "CHANGE_ME_SNMP_COMMUNITY" "$snmp_auth"; then
-        log "WARNING: edit ${snmp_auth} to configure your real SNMP community before enabling device SNMP scrapes"
-      fi
-
-      validate_standalone_stack
+    # Empty file-managed plans: Workspaces are configured through the
+    # configuration transaction (managed sections), never by editing these.
+    # monitor.json maps Workspace IDs (an object); infra.json and
+    # collection.json list Workspaces (arrays).
+    if [ ! -f "${etc}/monitor.json" ]; then
+      printf '{"workspaces": {}}\n' >"${etc}/monitor.json"
+      chmod 0640 "${etc}/monitor.json"
     fi
+    if [ ! -f "${etc}/collection.json" ]; then
+      printf '{"workspaces": []}\n' >"${etc}/collection.json"
+      chmod 0640 "${etc}/collection.json"
+    fi
+    if [ ! -f "${etc}/infra.json" ]; then
+      printf '{"workspaces": []}\n' >"${etc}/infra.json"
+      chmod 0640 "${etc}/infra.json"
+    fi
+
+    rules_cfg="${etc}/prometheus/monitor-v2.rules.yml"
+    cp "$(pkg_asset "$PKG" "prometheus/monitor-v2.rules.yml")" "$rules_cfg"
+    chmod 0644 "$rules_cfg"
+
+    prom_cfg="${etc}/prometheus/prometheus.yml"
+    if [ ! -f "$prom_cfg" ]; then
+      render_template "$(pkg_asset "$PKG" "standalone/prometheus.yml.tmpl")" "$prom_cfg"
+      chmod 0644 "$prom_cfg"
+    fi
+
+    cp "$(pkg_asset "$PKG" "standalone/snmp-upstream.yml")" "${etc}/snmp/upstream.yml"
+    chmod 0644 "${etc}/snmp/upstream.yml"
+
+    snmp_mod="${etc}/snmp/modules.yml"
+    cp "$(pkg_asset "$PKG" "standalone/snmp-modules.yml")" "$snmp_mod"
+    chmod 0644 "$snmp_mod"
+
+    snmp_auth="${etc}/snmp/auth.yml"
+    if [ ! -f "$snmp_auth" ]; then
+      cp "$(pkg_asset "$PKG" "standalone/snmp-auth.yml.example")" "$snmp_auth"
+      chmod 0600 "$snmp_auth"
+    fi
+    if grep -q "CHANGE_ME_SNMP_COMMUNITY" "$snmp_auth"; then
+      log "WARNING: edit ${snmp_auth} to configure your real SNMP community before enabling device SNMP scrapes"
+    fi
+
+    validate_stack
 
     if [ "$MANAGE_USER" = "1" ] && [ "$(id -u)" -eq 0 ] && id -u "$SERVICE_USER" >/dev/null 2>&1; then
       chown -R "${SERVICE_USER}:${SERVICE_USER}" "$data"
@@ -330,7 +298,7 @@ main() {
     snapshot_etc "$ver"
   fi
 
-  write_units "$PKG" "$mode"
+  write_units "$PKG"
 
   if [ -x "$(p "$PREFIX")/current/bin/iperf3" ]; then
     log "iperf3: bundled $(p "$PREFIX")/current/bin/iperf3 (first on the service PATH)"
@@ -339,9 +307,7 @@ main() {
   fi
 
   systemctl_do daemon-reload
-  if [ "$mode" = "standalone" ]; then
-    start_stack
-  fi
+  start_stack
   if [ "$restart_main" = "1" ] && service_active; then
     systemctl_do restart "$UNIT_NAME"
   fi
@@ -349,7 +315,7 @@ main() {
   wait_ready 60
 
   journal_end
-  record "install-done version=${ver} mode=${mode} schema=${db_schema:-dry-run} readiness=${READINESS}"
+  record "install-done version=${ver} schema=${db_schema:-dry-run} readiness=${READINESS}"
   setup_first_admin "$cfg"
   print_open_hint
 }

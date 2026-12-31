@@ -11,13 +11,13 @@ const clone = (o: unknown) => JSON.parse(JSON.stringify(o)) as Any;
 const imported: Obj = {
   collection: {
     allowed_cidrs: ["10.0.0.0/24", "10.0.9.1/32"],
-    credentials: { "v1-snmp": { version: "2c", community_env: "X" } },
+    credentials: { "snmp": { version: "2c", community_env: "X" } },
     targets: [
-      { address: "10.0.0.1", kind: "switch", role: "core", credential: "v1-snmp", capabilities: ["ifmib", "fdb", "arp"] },
-      { address: "10.0.0.31", kind: "switch", role: "stage", credential: "v1-snmp", capabilities: ["ifmib"] },
-      { address: "10.0.9.1", kind: "firewall", role: "firewall", credential: "v1-snmp", capabilities: ["ifmib", "wan"] },
+      { address: "10.0.0.1", kind: "switch", role: "core", credential: "snmp", capabilities: ["ifmib", "fdb", "arp"] },
+      { address: "10.0.0.31", kind: "switch", role: "stage", credential: "snmp", capabilities: ["ifmib"] },
+      { address: "10.0.9.1", kind: "firewall", role: "firewall", credential: "snmp", capabilities: ["ifmib", "wan"] },
     ],
-    discovery: { ranges: ["10.0.0.10-40"], credential: "v1-snmp" },
+    discovery: { ranges: ["10.0.0.10-40"], credential: "snmp" },
   },
   infra: {
     isp: { auto_discovery: true, discovery_targets: ["10.0.9.1"], wan_keywords: [], lines: [{ name: "ISP-A", gateway: "203.0.113.1" }] },
@@ -58,12 +58,12 @@ test("switches from nothing: one box each writes a draft the server can load", (
   b = setSwitches(b, "stage", ["10.0.0.31-34"]);
   b = setSwitches(b, "access", ["10.0.0.11", "10.0.1.0/24"]);
   const c = clone(b);
-  expect(c.collection.targets.map((t: Any) => `${t.role} ${t.address} ${t.credential}`)).toEqual(["core 10.0.0.1 v1-snmp", "core 10.0.0.2 v1-snmp", "access 10.0.0.11 v1-snmp"]);
+  expect(c.collection.targets.map((t: Any) => `${t.role} ${t.address} ${t.credential}`)).toEqual(["core 10.0.0.1 snmp", "core 10.0.0.2 snmp", "access 10.0.0.11 snmp"]);
   expect(c.collection.targets[0].capabilities.includes("arp")).toBe(true);
   expect(c.collection.targets[2].capabilities.includes("arp")).toBe(false);
-  expect(c.collection.discovery).toEqual({ ranges: ["10.0.1.0/24"], stage_ranges: ["10.0.0.31-34"], credential: "v1-snmp" });
+  expect(c.collection.discovery).toEqual({ ranges: ["10.0.1.0/24"], stage_ranges: ["10.0.0.31-34"], credential: "snmp" });
   expect(c.collection.allowed_cidrs).toEqual(["10.0.0.1/32", "10.0.0.2/32", "10.0.0.11/32"]);
-  expect(Object.keys(c.collection.credentials)).toEqual(["v1-snmp"]);
+  expect(Object.keys(c.collection.credentials)).toEqual(["snmp"]);
   // Without these sections the switches would not be pinged or drawn.
   expect(c.infra.gateways).toEqual([]);
   expect(c.monitor.targets).toEqual([]);
@@ -97,7 +97,7 @@ test("an imported configuration: shown once, unchanged until edited, removed eve
   older.collection.discovery.role = "stage";
   expect(switchEntries(older, "stage")).toEqual(["10.0.0.31", "10.0.0.10-40"]);
   const split = clone(setSwitches(older, "access", ["10.0.2.0/24"]));
-  expect(split.collection.discovery).toEqual({ ranges: ["10.0.2.0/24"], stage_ranges: ["10.0.0.10-40"], credential: "v1-snmp" });
+  expect(split.collection.discovery).toEqual({ ranges: ["10.0.2.0/24"], stage_ranges: ["10.0.0.10-40"], credential: "snmp" });
 });
 
 test("servers: one list in screen order, one written only for Ping is in it, removed from both lists", () => {
@@ -142,7 +142,7 @@ test("SNMP community: one for all, unless the firewall was given its own in the 
   expect(communityState(imported, "firewall")).toBe("same");
   const one = clone(withCommunity(imported, "word"));
   // The environment named before stays as the fallback.
-  expect(one.collection.credentials).toEqual({ "v1-snmp": { version: "2c", community_env: "X", community: word } });
+  expect(one.collection.credentials).toEqual({ "snmp": { version: "2c", community_env: "X", community: word } });
   expect(one.collection.targets).toEqual((imported.collection as Any).targets);
   expect(communityState(one, "switch")).toBe("set");
   expect(communityState(one, "firewall")).toBe("same");
@@ -150,17 +150,17 @@ test("SNMP community: one for all, unless the firewall was given its own in the 
   // typed for the switches.
   const wall = { version: "2c", community: { $secret: { set: true } } };
   const own = clone(one);
-  own.collection.credentials["v1-snmp-firewall"] = wall;
-  own.collection.targets = own.collection.targets.map((t: Any) => (t.kind === "firewall" ? { ...t, credential: "v1-snmp-firewall" } : t));
+  own.collection.credentials["snmp-firewall"] = wall;
+  own.collection.targets = own.collection.targets.map((t: Any) => (t.kind === "firewall" ? { ...t, credential: "snmp-firewall" } : t));
   expect(communityState(own, "firewall")).toBe("set");
   const again = clone(withCommunity(own, "other"));
-  expect(again.collection.credentials["v1-snmp-firewall"]).toEqual(wall);
-  expect(again.collection.credentials["v1-snmp"].community).toEqual({ $secret: { value: "other" } });
+  expect(again.collection.credentials["snmp-firewall"]).toEqual(wall);
+  expect(again.collection.credentials["snmp"].community).toEqual({ $secret: { value: "other" } });
   expect(again.collection.targets).toEqual(own.collection.targets);
   // Before any switch: the ones added later are read with it.
   const first = clone(setSwitches(withCommunity({}, "word"), "core", ["10.0.0.1"]));
-  expect(first.collection.targets[0].credential).toBe("v1-snmp");
-  expect(first.collection.credentials).toEqual({ "v1-snmp": { version: "2c", community: word } });
+  expect(first.collection.targets[0].credential).toBe("snmp");
+  expect(first.collection.credentials).toEqual({ "snmp": { version: "2c", community: word } });
   expect(communityState(setSwitches({}, "core", ["10.0.0.1"]), "switch")).toBe("unset");
 });
 
@@ -209,7 +209,7 @@ test("other firewalls: each is pinged, polled and searched, beside the first", (
   // The server loads exactly this (internal/wsconfig/derive_test.go).
   expect(done.infra.gateways).toEqual([{ name: "OB", address, kind: "firewall_vip" }]);
   expect(done.infra.isp).toEqual({ auto_discovery: true, discovery_targets: ["10.0.0.2", address] });
-  expect(done.collection.targets.map((t: Obj) => [t.address, t.kind, t.credential])).toEqual([["10.0.0.2", "firewall", "v1-snmp"], [address, "firewall", "v1-snmp"]]);
+  expect(done.collection.targets.map((t: Obj) => [t.address, t.kind, t.credential])).toEqual([["10.0.0.2", "firewall", "snmp"], [address, "firewall", "snmp"]]);
   expect(done.collection.allowed_cidrs).toEqual(["10.0.0.2/32", `${address}/32`]);
   // The first one typed through the address of the other leaves it alone.
   for (const vip of ["10.0.0.25", "10.0.0.254"]) b = setFirewallVIP(b, vip);
@@ -230,15 +230,15 @@ test("ISP lines of an older configuration: bandwidth without a line is a row, th
   const v1 = clone(imported);
   v1.infra.isp.lines[0].wan_ip = "203.0.113.2";
   v1.infra.isp.capacity = [
-    { isp: "*", down_mbps: 1000, up_mbps: 1000, source: "v1_default" },
-    { isp: "isp-a", down_mbps: 300, up_mbps: 300, source: "v1_port_speed" },
-    { isp: "ISP-C", down_mbps: 50, up_mbps: 50, source: "v1_port_speed" },
+    { isp: "*", down_mbps: 1000, up_mbps: 1000, source: "default" },
+    { isp: "isp-a", down_mbps: 300, up_mbps: 300, source: "port_speed" },
+    { isp: "ISP-C", down_mbps: 50, up_mbps: 50, source: "port_speed" },
   ];
   const rows = lineRows(v1);
   expect(rows.map((r) => `${r.name} ${r.down_mbps} ${r.wan_ip ?? ""}`)).toEqual(["ISP-A 300 203.0.113.2", "ISP-C 50 "]);
   const saved = clone(setLineRows(v1, rows)).infra;
   expect(saved.isp.lines).toEqual([{ name: "ISP-A", gateway: "203.0.113.1", wan_ip: "203.0.113.2" }, { name: "ISP-C" }]);
-  expect(saved.isp.capacity.map((c: Any) => `${c.isp} ${c.down_mbps} ${c.source}`)).toEqual(["ISP-A 300 v1_port_speed", "ISP-C 50 v1_port_speed", "* 1000 v1_default"]);
+  expect(saved.isp.capacity.map((c: Any) => `${c.isp} ${c.down_mbps} ${c.source}`)).toEqual(["ISP-A 300 port_speed", "ISP-C 50 port_speed", "* 1000 default"]);
   expect(saved.gateways.length).toBe(clone(imported).infra.gateways.length);
   // Renamed: its bandwidth goes with it, the entry under the old name goes.
   const renamed = clone(setLineRows(v1, [{ ...rows[0]!, name: "ISP-B" }, rows[1]!])).infra;

@@ -6480,7 +6480,7 @@
     "/api/v2/workspaces/{ws}/notifications/deliveries": {
       "get": {
         "operationId": "listNotificationDeliveries",
-        "description": "V2.0-E E3/E-R03 notification deliveries (state pending, sending, sent, failed, uncertain, suppressed_shadow, suppressed_disabled, suppressed_lifecycle, suppressed_target_changed, suppressed_muted; last_error is a classified code only).",
+        "description": "V2.0-E E3/E-R03 notification deliveries (state pending, sending, sent, failed, uncertain, suppressed_disabled, suppressed_lifecycle, suppressed_target_changed, suppressed_muted; last_error is a classified code only).",
         "responses": {
           "200": {
             "description": "OK",
@@ -6492,8 +6492,7 @@
                     "data": {
                       "type": "object",
                       "required": [
-                        "deliveries",
-                        "shadow_mode"
+                        "deliveries"
                       ],
                       "properties": {
                         "deliveries": {
@@ -6501,9 +6500,6 @@
                           "items": {
                             "$ref": "#/components/schemas/NotificationDelivery"
                           }
-                        },
-                        "shadow_mode": {
-                          "type": "boolean"
                         }
                       }
                     }
@@ -6648,7 +6644,7 @@
     "/api/v2/workspaces/{ws}/notifications/test": {
       "post": {
         "operationId": "testNotification",
-        "description": "V2.0-E E3 records and attempts one test notification to the applied Feishu channel (audited). In shadow mode it is recorded as suppressed_shadow and never sent.",
+        "description": "V2.0-E E3 records and attempts one test notification to the applied Feishu channel (audited). On an instance that may not send it is recorded as suppressed_disabled.",
         "responses": {
           "200": {
             "description": "OK",
@@ -12555,7 +12551,6 @@
               "sent",
               "failed",
               "uncertain",
-              "suppressed_shadow",
               "suppressed_disabled",
               "suppressed_lifecycle",
               "suppressed_target_changed",
@@ -12622,11 +12617,10 @@
         "type": "string",
         "enum": [
           "on",
-          "shadow",
           "disabled",
           "held"
         ],
-        "description": "on, or why the instance sends nothing whatever its Workspaces say: shadow (config.json shadow_mode), disabled (config.json notifications_enabled false), held (restored data, not confirmed yet)"
+        "description": "on, or why the instance sends nothing whatever its Workspaces say: disabled (config.json notifications_enabled false), held (restored data, not confirmed yet)"
       },
       "WirelessView": {
         "type": "object",

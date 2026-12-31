@@ -4,7 +4,7 @@ import { useSignedIn } from "@/lib/session";
 
 // V2.0-E E3: alert events and Feishu notification deliveries. Reading is a
 // metrics read; a test notification is a configuration write (Admin /
-// Operator) and in shadow mode is recorded but never sent.
+// Operator) and is only recorded on a server that may not send.
 
 export type AlertCategory =
   | "infra"
@@ -45,7 +45,6 @@ export interface NotificationDelivery {
     | "sent"
     | "failed"
     | "uncertain"
-    | "suppressed_shadow"
     | "suppressed_disabled"
     | "suppressed_lifecycle"
     | "suppressed_target_changed"
@@ -61,9 +60,8 @@ export interface NotificationDelivery {
 export interface AlertsResponse {
   events: AlertEvent[];
   status: {
-    shadow_mode: boolean;
     // "on", or why the server sends nothing whatever the page says.
-    sending: "on" | "shadow" | "disabled" | "held";
+    sending: "on" | "disabled" | "held";
     stats: {
       sent: number;
       failed: number;
@@ -101,7 +99,7 @@ export function useDeliveries(ws: string | undefined) {
     enabled: !!ws && signedIn === true,
     refetchInterval: 5000,
     queryFn: ({ signal }) =>
-      api<{ deliveries: NotificationDelivery[]; shadow_mode: boolean }>(
+      api<{ deliveries: NotificationDelivery[] }>(
         "GET",
         `/api/v2/workspaces/${encodeURIComponent(ws ?? "")}/notifications/deliveries?limit=20`,
         undefined,

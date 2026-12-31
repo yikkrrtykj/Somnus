@@ -315,7 +315,6 @@ func TestAppliedSwitchesReachEveryPlan(t *testing.T) {
 	testutil.Database(t, cfg.DatabasePath())
 	cfg.Listen = "127.0.0.1:0"
 	cfg.PrometheusURL = prom.URL
-	cfg.ShadowCollectionApproved = true
 	cfg.CollectionEnabled, cfg.CollectionFile = true, write("collection.json")
 	cfg.InfraEnabled, cfg.InfraFile = true, write("infra.json")
 	cfg.MonitorEnabled, cfg.MonitorFile = true, filepath.Join(dir, "monitor.json")

@@ -127,7 +127,7 @@ func ComputeResources(rs []Resource, series []Series, fetchErr map[string]string
 		d := DeviceResources{ID: r.ID, Name: r.Name, Address: r.Address, Vendor: r.Vendor, Source: ResourceJob + "," + UptimeJob,
 			Stack: Value{State: "unsupported", Reason: "stack_capability_unproven"}}
 		if !r.collected() {
-			u := Value{State: "unsupported", Reason: "no_v1_resource_source_for_vendor"}
+			u := Value{State: "unsupported", Reason: "no_resource_source_for_vendor"}
 			d.CPUPercent, d.MemoryUsedFraction, d.UptimeSeconds, d.ErrorPorts, d.DiscardPorts = u, u, u, u, u
 			out = append(out, d)
 			continue
