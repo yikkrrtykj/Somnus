@@ -191,7 +191,9 @@ function reread(s: Store) {
       r.again = false;
       readLive(s, r.abort.signal)
         .then(
-          (snap) => setSnapshot(s, snap),
+          (snap) => {
+            if (!r.abort.signal.aborted) setSnapshot(s, snap);
+          },
           (e) => {
             r.again = failure(e).phase !== "denied";
           },
@@ -279,6 +281,10 @@ function connect(s: Store) {
   }) as EventListener);
   es.addEventListener("revoked", () => {
     es.close();
+    s.heard = Date.now();
+    // What was asked for before may not be shown any more.
+    s.abort?.abort();
+    stopReread(s);
     s.connected = false;
     s.phase = "denied";
     emit(s);

@@ -79,3 +79,33 @@ test("an event that is too large makes the page read the snapshot, a few times a
   expect(reads.length).toBeLessThanOrEqual(5);
   for (let i = 2; i < reads.length; i++) expect(reads[i] - reads[i - 1]).toBeGreaterThan(4_500);
 });
+
+// What was asked for before the right to read ended does not come back.
+for (const ask of ["reread", "first read"] as const)
+  test(`an answer that arrives after the stream was revoked is not shown (${ask})`, async ({ page }) => {
+    const reads = await ownStream(page);
+    let answer = () => undefined as void;
+    const held = new Promise<void>((r) => (answer = r as () => void));
+    let waiting = 0;
+    const hold = async () => {
+      await page.route(LIVE, async (route) => {
+        waiting++;
+        await held;
+        await route.fallback();
+      });
+    };
+    if (ask === "first read") await hold();
+    await page.goto("/event");
+    if (ask === "reread") {
+      await expect(page.getByText("server-1")).toBeVisible();
+      await hold();
+      await say(page, "resync", { reason: "event_too_large" });
+    }
+    await expect.poll(() => waiting, { timeout: 8_000 }).toBe(1);
+    await say(page, "revoked", {});
+    await expect(page.getByText(/server-\d/)).toHaveCount(0);
+    answer();
+    await page.waitForTimeout(1_500);
+    await expect(page.getByText(/server-\d/)).toHaveCount(0);
+    expect(reads.length).toBeLessThanOrEqual(2);
+  });
