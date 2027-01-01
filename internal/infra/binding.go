@@ -648,6 +648,22 @@ func checkPhysicalPortReplacement(ctx context.Context, tx querier, ws, device st
 	return portResult{segs: kept, others: others}, nil
 }
 
+// The windows of the ports of one device. Every restart of every switch adds
+// one for each of its ports, and a refresh asks this for each port of the
+// site: CROSS JOIN makes SQLite begin with the ports of the device and not with
+// the windows of all.
+const (
+	portsByIndex = `SELECT m.port_id, m.if_index, m.boot_epoch, m.valid_from, m.valid_to, p.kind, p.name_key, p.state
+		FROM ports p CROSS JOIN port_index_map m ON m.workspace_id = p.workspace_id AND m.port_id = p.id
+		WHERE p.workspace_id=? AND p.device_id=? AND m.if_index=? AND p.state <> 'conflict'
+		AND m.valid_from <= ? AND (m.valid_to IS NULL OR m.valid_to > ?)
+		ORDER BY m.valid_from, m.port_id LIMIT ?`
+	portsByName = `SELECT n.port_id, n.valid_from, n.valid_to, p.kind, p.name_key, p.state
+		FROM ports p CROSS JOIN port_names n ON n.workspace_id = p.workspace_id AND n.port_id = p.id
+		WHERE p.workspace_id=? AND p.device_id=? AND p.state <> 'conflict' AND lower(n.name) IN (%s)
+		AND n.valid_from <= ? AND (n.valid_to IS NULL OR n.valid_to > ?) ORDER BY n.valid_from, n.port_id LIMIT ?`
+)
+
 // portWindows returns the ifIndex windows of the subject's port on device
 // (by ifIndex, or by name intersected with the name windows).
 func portWindows(ctx context.Context, tx querier, ws, device string, s Subject, from, to time.Time) (portResult, error) {
@@ -681,12 +697,7 @@ func portWindows(ctx context.Context, tx querier, ws, device string, s Subject, 
 		return out, metas, len(out) > MaxBindingWindows, rows.Err()
 	}
 	if s.IfIndex > 0 {
-		segs, metas, tooMany, err := read(`SELECT m.port_id, m.if_index, m.boot_epoch, m.valid_from, m.valid_to, p.kind, p.name_key, p.state
-			FROM port_index_map m
-			JOIN ports p ON p.workspace_id = m.workspace_id AND p.id = m.port_id
-			WHERE m.workspace_id=? AND m.device_id=? AND m.if_index=? AND p.state <> 'conflict'
-			AND m.valid_from <= ? AND (m.valid_to IS NULL OR m.valid_to > ?)
-			ORDER BY m.valid_from LIMIT ?`, ws, device, s.IfIndex, hi, lo, MaxBindingWindows+1)
+		segs, metas, tooMany, err := read(portsByIndex, ws, device, s.IfIndex, hi, lo, MaxBindingWindows+1)
 		if err != nil {
 			return portResult{}, err
 		}
@@ -704,10 +715,7 @@ func portWindows(ctx context.Context, tx querier, ws, device string, s Subject, 
 	inClause := strings.Join(marks, ",")
 	args := append([]any{ws, device}, names...)
 	args = append(args, hi, lo, MaxBindingWindows+1)
-	nameRows, err := tx.QueryContext(ctx, `SELECT n.port_id, n.valid_from, n.valid_to, p.kind, p.name_key, p.state FROM port_names n
-		JOIN ports p ON p.workspace_id = n.workspace_id AND p.id = n.port_id
-		WHERE n.workspace_id=? AND p.device_id=? AND p.state <> 'conflict' AND lower(n.name) IN (`+inClause+`)
-		AND n.valid_from <= ? AND (n.valid_to IS NULL OR n.valid_to > ?) ORDER BY n.valid_from LIMIT ?`, args...)
+	nameRows, err := tx.QueryContext(ctx, fmt.Sprintf(portsByName, inClause), args...)
 	if err != nil {
 		return portResult{}, err
 	}

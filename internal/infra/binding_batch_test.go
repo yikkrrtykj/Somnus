@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -352,4 +353,35 @@ func BenchmarkResolve300(b *testing.B) {
 	b.Run("per-address", func(b *testing.B) {
 		run(b, func() error { _, err := refResolve(ctx, s, "ws-a", subjects, addrs, from, to); return err })
 	})
+}
+
+// Every restart of a switch leaves one window per port. What a refresh reads
+// for one port must not grow with the windows of all the other switches.
+func TestPortWindowsBeginWithTheDevice(t *testing.T) {
+	s := testutil.Store(t)
+	for _, q := range []struct {
+		query string
+		args  []any
+	}{
+		{portsByIndex, []any{"ws-a", "d1", 3, "2", "1", 9}},
+		{fmt.Sprintf(portsByName, "?"), []any{"ws-a", "d1", "tunnel1", "2", "1", 9}},
+	} {
+		rows, err := s.Reader().Query("EXPLAIN QUERY PLAN "+q.query, q.args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var plan []string
+		for rows.Next() {
+			var id, parent, unused int
+			var detail string
+			if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+				t.Fatal(err)
+			}
+			plan = append(plan, detail)
+		}
+		rows.Close()
+		if len(plan) < 2 || !strings.Contains(plan[0], "SEARCH p ") || !strings.Contains(plan[0], "device_id=?") || !strings.Contains(plan[1], "port_id=?") {
+			t.Errorf("plan: %q", plan)
+		}
+	}
 }
