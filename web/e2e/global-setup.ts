@@ -3,12 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startFakeProm } from "./fakeprom";
 import { enableMonitor } from "./monitor";
-import { BASE, startServer } from "./server";
+import { BASE, HAS_EXTERNAL_BASE, startServer } from "./server";
 
 export const STATE = join(tmpdir(), "somnus-e2e-state.json");
 
 export default async function globalSetup() {
-  if (process.env.E2E_BASE_URL) return; // an already running server
+  if (HAS_EXTERNAL_BASE) return; // an already running server
   // The fake Prometheus lives in this (runner) process for the whole run.
   (globalThis as { fakeProm?: unknown }).fakeProm = await startFakeProm();
   const { proc, dir } = startServer();
