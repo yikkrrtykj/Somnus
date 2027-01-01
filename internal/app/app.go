@@ -468,6 +468,13 @@ func (a *App) Serve(ctx context.Context, ready func(addr string)) error {
 			a.runMonitor(background)
 		}()
 	}
+	if a.Routes != nil && a.Ping != nil {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			a.runRoutes(background)
+		}()
+	}
 	if a.Syslog != nil {
 		workers.Add(1)
 		go func() {

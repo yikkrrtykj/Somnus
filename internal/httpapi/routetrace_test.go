@@ -68,8 +68,12 @@ func TestRouteTrace(t *testing.T) {
 	target := data(op.do("GET", base+"?target=infra-srv-ping%7C203.0.113.5", nil, 200))["target"].(map[string]any)
 	runs := target["runs"].([]any)
 	diff := runs[0].(map[string]any)["diff"].(map[string]any)
-	if target["normal"].(map[string]any)["id"] != run["id"] || len(runs) != 2 || diff["first"] != 3.0 || diff["slower"] != true {
+	if target["normals"].([]any)[0].(map[string]any)["id"] != run["id"] || target["auto"] != false || target["stale"] != false || runs[0].(map[string]any)["against"] != run["id"] || len(runs) != 2 || diff["first"] != 3.0 || diff["slower"] != true {
 		t.Fatalf("%v", target)
+	}
+	// Taken back, the server finds the normal way itself.
+	if v := data(op.do("PUT", base+"/normal", map[string]any{"target": ask["target"], "run": ""}, 200, csrf(op)...)); len(v["normals"].([]any)) != 0 || v["auto"] != true {
+		t.Fatalf("%v", v)
 	}
 	probe.Close()
 	now = now.Add(time.Minute)

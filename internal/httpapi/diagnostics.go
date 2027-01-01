@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/yikkrrtykj/somnus/internal/apperr"
@@ -39,7 +38,7 @@ func diagnosticsRoutes(s *Server) []Route {
 		{Method: "GET", Path: "/api/workspaces/{ws}/diagnostics/iperf/{id}", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.iperfTask},
 		{Method: "POST", Path: "/api/workspaces/{ws}/diagnostics/iperf/{id}/stop", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.iperfStop},
 		{Method: "GET", Path: "/api/workspaces/{ws}/diagnostics/route", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: withService(s.routeService, s.routeView)},
-		{Method: "POST", Path: "/api/workspaces/{ws}/diagnostics/route", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Timeout: routetrace.Longest + 5*time.Second, Handler: withService(s.routeService, s.routeTrace)},
+		{Method: "POST", Path: "/api/workspaces/{ws}/diagnostics/route", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Timeout: 2 * routetrace.Longest, Handler: withService(s.routeService, s.routeTrace)},
 		{Method: "PUT", Path: "/api/workspaces/{ws}/diagnostics/route/normal", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: withService(s.routeService, s.routeNormal)},
 		{Method: "GET", Path: "/api/workspaces/{ws}/infra/wan/history", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Costly: true, Handler: s.wanHistory},
 	}
@@ -310,8 +309,8 @@ func (s *Server) routeView(svc *routetrace.Service, w http.ResponseWriter, r *ht
 	}
 	st := routeStatus{Targets: svc.Targets(rc.ws), Lines: len(lines), Busy: svc.Busy()}
 	key := r.URL.Query().Get("target")
-	if slices.ContainsFunc(st.Targets, func(t routetrace.Target) bool { return t.Key == key }) {
-		v := svc.View(rc.ws, key)
+	if t, ok := svc.Find(rc.ws, key); ok {
+		v := svc.View(r.Context(), rc.ws, t)
 		st.Target = &v
 	}
 	writeJSON(w, http.StatusOK, envelope{Data: st})
@@ -336,7 +335,8 @@ func (s *Server) routeTrace(svc *routetrace.Service, w http.ResponseWriter, r *h
 	return nil
 }
 
-// routeNormal marks a run as the normal way to a target, "" none.
+// routeNormal marks a run as the normal way to a target; "" leaves that to
+// the server again.
 func (s *Server) routeNormal(svc *routetrace.Service, w http.ResponseWriter, r *http.Request, rc *requestContext) error {
 	var req struct {
 		Target string `json:"target"`
@@ -349,7 +349,8 @@ func (s *Server) routeNormal(svc *routetrace.Service, w http.ResponseWriter, r *
 		return routeError(err)
 	}
 	s.auditDiag(r.Context(), rc, "diagnostics.route.normal", "success", map[string]any{"target": req.Target, "run": req.Run})
-	writeJSON(w, http.StatusOK, envelope{Data: svc.View(rc.ws, req.Target)})
+	t, _ := svc.Find(rc.ws, req.Target)
+	writeJSON(w, http.StatusOK, envelope{Data: svc.View(r.Context(), rc.ws, t)})
 	return nil
 }
 

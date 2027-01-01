@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	// maxRuns are kept of a target, and the normal one beside them.
-	maxRuns = 20
+	// maxRuns are kept of a target, and its normal ways beside them.
+	maxRuns    = 20
+	maxNormals = 4
 	// maxTargets of one Workspace keep their runs, the ones traced last.
 	maxTargets  = 100
 	bookFileMax = 64 << 20
@@ -22,19 +23,27 @@ const (
 
 // Record is what is kept of a target.
 type Record struct {
-	Normal *Run `json:"normal,omitempty"`
+	// Normals are its normal ways, newest first: one marked by hand, or those
+	// the server found itself (Auto). Fastest is the latency of the fastest
+	// it ever found, in milliseconds.
+	Normals []Run   `json:"normals,omitempty"`
+	Auto    bool    `json:"auto,omitempty"`
+	Fastest float64 `json:"fastest,omitempty"`
 	// Runs are the latest, newest first.
 	Runs []Run `json:"runs"`
 }
 
+// manual: the normal way was marked by hand.
+func (r Record) manual() bool { return len(r.Normals) > 0 && !r.Auto }
+
 func (r Record) last() time.Time {
-	if len(r.Runs) > 0 {
-		return r.Runs[0].At
+	var at time.Time
+	for _, of := range [][]Run{r.Runs, r.Normals} {
+		if len(of) > 0 && of[0].At.After(at) {
+			at = of[0].At
+		}
 	}
-	if r.Normal != nil {
-		return r.Normal.At
-	}
-	return time.Time{}
+	return at
 }
 
 // Book keeps the runs across restarts, in a file beside the database: going
@@ -70,9 +79,12 @@ func (b *Book) Get(ws, key string) Record {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	r := b.all[ws][key]
-	r.Runs = slices.Clone(r.Runs)
+	r.Runs, r.Normals = slices.Clone(r.Runs), slices.Clone(r.Normals)
 	return r
 }
+
+// errUnchanged has change leave everything as it is, which is no failure.
+var errUnchanged = errors.New("unchanged")
 
 // change applies f to the record of a target and writes the file. When that
 // fails nothing was changed.
@@ -80,8 +92,10 @@ func (b *Book) change(ws, key string, f func(*Record) error) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	r := b.all[ws][key]
-	r.Runs = slices.Clone(r.Runs)
-	if err := f(&r); err != nil {
+	r.Runs, r.Normals = slices.Clone(r.Runs), slices.Clone(r.Normals)
+	if err := f(&r); err == errUnchanged {
+		return nil
+	} else if err != nil {
 		return err
 	}
 	of := maps.Clone(b.all[ws])
@@ -113,19 +127,23 @@ func (b *Book) Add(ws, key string, run Run) error {
 
 var errNoRun = errors.New("no such run")
 
-// SetNormal marks one of the runs kept as the normal one, "" none.
+// SetNormal marks one of the runs kept as the only normal one. With "" the
+// mark is taken back, and the server finds the normal ways itself again.
 func (b *Book) SetNormal(ws, key, id string) error {
 	return b.change(ws, key, func(r *Record) error {
-		if id == "" {
-			r.Normal = nil
-			return nil
-		}
-		i := slices.IndexFunc(r.Runs, func(x Run) bool { return x.ID == id })
-		if i < 0 {
+		of := slices.Concat(r.Runs, r.Normals)
+		i := slices.IndexFunc(of, func(x Run) bool { return x.ID == id })
+		switch {
+		case id != "" && i < 0:
 			return errNoRun
+		case id != "":
+			r.Normals = []Run{of[i]}
+		case r.manual():
+			r.Normals = nil
+		default:
+			return errUnchanged
 		}
-		run := r.Runs[i]
-		r.Normal = &run
+		r.Auto, r.Fastest = false, 0
 		return nil
 	})
 }

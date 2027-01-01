@@ -325,6 +325,8 @@ if [ "$SOAK" != 0 ]; then
     -out "${WORK}/soak" 2>&1 | tee "${WORK}/soak.log"
   grep -q '"verdict": *"short_run_passed"' "${WORK}/soak/report.json" || rec soak.short_run 0 "$(jstr "$(head -c 600 "${WORK}/soak/report.json")")"
   rec soak.short_run 1 "$(jstr "$(node -e 'const r=require(process.argv[1]);console.log(JSON.stringify({verdict:r.verdict,samples:r.samples??r.sample_count}))' "${WORK}/soak/report.json")")"
+  # Ten minutes of a good network are what a normal route takes to be kept.
+  [ "$SHORT" = 1 ] || drv routes
   if [ "$SHORT" = 1 ]; then
     drv agreeing
     drv somnus-force

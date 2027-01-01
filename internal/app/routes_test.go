@@ -31,3 +31,22 @@ func TestTraceable(t *testing.T) {
 		t.Fatalf("got  %+v\nwant %+v", got, want)
 	}
 }
+
+// How they answer goes by the same keys; what is not known is not "up".
+func TestRouteReadings(t *testing.T) {
+	rtt, loss := 30.0, 0.0
+	target := func(group, key, reach string) ping.Result {
+		return ping.Result{Target: ping.Target{Group: group, Key: key, Address: "203.0.113.5"}, Reachability: reach, RTTms: &rtt, Loss: &loss}
+	}
+	custom := target(ping.GroupCustom, "custom:c1:r3", "up")
+	custom.CustomID = "c1"
+	got := routeReadings([]ping.Result{custom, target(ping.GroupServer, "s", "down"), target(ping.GroupISP, "g", "stale"), target(ping.GroupCore, "core", "up")})
+	want := []routetrace.Reading{
+		{Key: "custom:c1", Address: "203.0.113.5", Up: true, RTTms: &rtt, Loss: &loss},
+		{Key: "s", Address: "203.0.113.5", RTTms: &rtt, Loss: &loss},
+		{Key: "g", Address: "203.0.113.5", RTTms: &rtt, Loss: &loss},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got  %+v\nwant %+v", got, want)
+	}
+}

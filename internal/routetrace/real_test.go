@@ -82,7 +82,7 @@ func TestRealTrace(t *testing.T) {
 	if _, err := s.Trace(t.Context(), "ws", "game"); err != nil {
 		t.Fatal(err)
 	}
-	if d := s.View("ws", "game").Runs[0].Diff; d.First != 4 || len(d.Different) != 1 || d.Unseen != 0 || d.Slower || d.OtherLine {
+	if d := s.View(t.Context(), "ws", Target{Key: "game", Address: target.String()}).Runs[0].Diff; d.First != 4 || len(d.Different) != 1 || d.Unseen != 0 || d.Slower || d.OtherLine {
 		t.Errorf("another way from hop 4 on: %+v", d)
 	}
 	// Two routers send the packets for this one to each other. They are left

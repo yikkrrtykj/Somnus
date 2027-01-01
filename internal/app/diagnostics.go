@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	"github.com/yikkrrtykj/somnus/internal/dhcp"
 	"github.com/yikkrrtykj/somnus/internal/iperf"
@@ -73,6 +74,45 @@ func (a *App) routeTargets(ws string) []routetrace.Target {
 	return []routetrace.Target{}
 }
 
+// runRoutes has the normal routes kept while the network is fine.
+func (a *App) runRoutes(ctx context.Context) {
+	a.Routes.Auto(ctx, func(ctx context.Context) map[string][]routetrace.Reading {
+		list, err := a.activeWorkspaces(ctx)
+		if err != nil {
+			return nil
+		}
+		out := map[string][]routetrace.Reading{}
+		for _, ws := range list {
+			if v, ok := a.Ping.Get(ws); ok {
+				out[ws] = routeReadings(v.Targets)
+			}
+		}
+		return out
+	}, func(ws string, err error) {
+		a.Logger.Warn("normal route not kept", "workspace", ws, "error", err.Error())
+	})
+}
+
+// routeReadings are how the targets that can be traced answer.
+func routeReadings(pinged []ping.Result) []routetrace.Reading {
+	var out []routetrace.Reading
+	for _, t := range pinged {
+		if slices.Contains(routeGroups, t.Group) && t.Address != "" {
+			out = append(out, routetrace.Reading{Key: routeKey(t), Address: t.Address, Up: t.Reachability == "up", RTTms: t.RTTms, Loss: t.Loss})
+		}
+	}
+	return out
+}
+
+// routeKey is the key of a target as it is traced: that of a custom one
+// changes with its address.
+func routeKey(t ping.Result) string {
+	if t.CustomID != "" {
+		return "custom:" + t.CustomID
+	}
+	return t.Key
+}
+
 // traceable picks them. An address in two groups stays in both: the Ping page
 // links to either.
 func traceable(pinged []ping.Result) []routetrace.Target {
@@ -82,12 +122,7 @@ func traceable(pinged []ping.Result) []routetrace.Target {
 			if t.Group != g || t.Address == "" {
 				continue
 			}
-			key := t.Key
-			if t.CustomID != "" {
-				// Its key changes with its address.
-				key = "custom:" + t.CustomID
-			}
-			out = append(out, routetrace.Target{Key: key, Name: t.Name, Group: t.Group, Address: t.Address})
+			out = append(out, routetrace.Target{Key: routeKey(t), Name: t.Name, Group: t.Group, Address: t.Address})
 		}
 	}
 	return out

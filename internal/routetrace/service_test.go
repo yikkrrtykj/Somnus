@@ -66,7 +66,11 @@ func TestTrace(t *testing.T) {
 			t.Errorf("%v: %v", x, err)
 		}
 	}
-	if v := s.View("ws", "a"); v.Normal != nil || len(v.Runs) != 1 || v.Runs[0].Diff != nil {
+	view := func() View {
+		at, _ := s.Find("ws", "a")
+		return s.View(t.Context(), "ws", at)
+	}
+	if v := view(); len(v.Normals) != 0 || !v.Auto || len(v.Runs) != 1 || v.Runs[0].Diff != nil {
 		t.Fatalf("%+v", v)
 	}
 	if err := s.SetNormal("ws", "a", "nope"); code(err) != ErrRunUnknown {
@@ -83,14 +87,14 @@ func TestTrace(t *testing.T) {
 		}
 	}
 	s.Book = NewBook(s.Book.path)
-	v := s.View("ws", "a")
-	if v.Normal == nil || v.Normal.ID != run.ID || len(v.Runs) != maxRuns || v.Runs[0].At != now.Truncate(time.Second) || v.Runs[0].Diff == nil || v.Runs[maxRuns-1].ID == run.ID {
+	v := view()
+	if len(v.Normals) != 1 || v.Normals[0].ID != run.ID || v.Auto || v.Stale || v.Runs[0].Against != run.ID || len(v.Runs) != maxRuns || v.Runs[0].At != now.Truncate(time.Second) || v.Runs[0].Diff == nil || v.Runs[maxRuns-1].ID == run.ID {
 		t.Fatalf("%+v", v)
 	}
-	if err := s.SetNormal("ws", "a", ""); err != nil || s.View("ws", "a").Normal != nil {
+	if err := s.SetNormal("ws", "a", ""); err != nil || len(view().Normals) != 0 || !view().Auto {
 		t.Fatal("the normal one is still there", err)
 	}
-	if err := s.Book.Forget("ws"); err != nil || len(s.View("ws", "a").Runs) != 0 {
+	if err := s.Book.Forget("ws"); err != nil || len(view().Runs) != 0 {
 		t.Fatal("a deleted event is still there", err)
 	}
 }
@@ -142,7 +146,7 @@ func TestProbeFails(t *testing.T) {
 	} {
 		now := time.Now()
 		s := service(t, probe(t, c.answer), &now)
-		if _, err := s.Trace(t.Context(), "ws", "a"); code(err) != c.want || len(s.View("ws", "a").Runs) != 0 {
+		if _, err := s.Trace(t.Context(), "ws", "a"); code(err) != c.want || len(s.Book.Get("ws", "a").Runs) != 0 {
 			t.Errorf("%s: %v", what, err)
 		}
 	}

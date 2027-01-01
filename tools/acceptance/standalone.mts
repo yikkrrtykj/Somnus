@@ -456,6 +456,21 @@ async function deviceReads() {
   await verify();
 }
 
+// routes: a target that has been steady has its normal route kept by the
+// server itself, and one traced now is the same.
+async function routes() {
+  const url = `/api/workspaces/${WS}/diagnostics/route`;
+  const isp = (await call("GET", url)).targets.find((t) => t.address === ISP);
+  const view = async () => (await call("GET", `${url}?target=${encodeURIComponent(isp.key)}`)).target;
+  await waitFor("routes.normal_kept", async () => {
+    const v = await view();
+    return { ok: v.auto && !v.stale && v.normals.length === 1, evidence: { runs: v.runs.length, normals: v.normals.map((n) => ({ at: n.at, line: n.line_state, hops: n.hops.length, rtt_ms: n.hops.at(-1).rtt_ms })) } };
+  }, 300_000, 5000);
+  await call("POST", url, { target: isp.key });
+  const [run] = (await view()).runs;
+  record("routes.same_as_normal", run.diff?.first === 0 && run.diff.slower === false, { at: run.at, hops: run.hops, diff: run.diff });
+}
+
 // The verdict takes up to ten minutes: some jobs are read that seldom. A short
 // run asks for less: nothing that was read so far differs, and the firewall
 // has been compared.
@@ -575,7 +590,7 @@ async function browser() {
 }
 
 const PHASE = process.argv[2];
-const phases = { unconfigured, configure, verify, browser, probeless, remember, kept, steady, compare, agreed, agreeing, reader, "device-reads": deviceReads,
+const phases = { unconfigured, configure, verify, browser, probeless, remember, kept, steady, compare, agreed, agreeing, routes, reader, "device-reads": deviceReads,
   somnus: use("somnus", false), "somnus-force": use("somnus", true), exporter: use("exporter", false) };
 if (!phases[PHASE]) {
   console.error(`usage: standalone.mts ${Object.keys(phases).join("|")}`);

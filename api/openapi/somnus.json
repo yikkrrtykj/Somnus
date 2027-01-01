@@ -14192,6 +14192,9 @@
           "line": {
             "$ref": "#/components/schemas/RouteLine"
           },
+          "against": {
+            "type": "string"
+          },
           "diff": {
             "type": [
               "object",
@@ -14249,53 +14252,17 @@
       "RouteView": {
         "type": "object",
         "properties": {
-          "normal": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "at": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "address": {
-                "type": "string"
-              },
-              "hops": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/RouteHop"
-                }
-              },
-              "line_state": {
-                "type": "string",
-                "enum": [
-                  "seen",
-                  "only",
-                  "unknown",
-                  "inside",
-                  "none"
-                ]
-              },
-              "line": {
-                "$ref": "#/components/schemas/RouteLine"
-              }
-            },
-            "additionalProperties": false,
-            "required": [
-              "id",
-              "at",
-              "name",
-              "address",
-              "hops",
-              "line_state"
-            ]
+          "normals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteRun"
+            }
+          },
+          "auto": {
+            "type": "boolean"
+          },
+          "stale": {
+            "type": "boolean"
           },
           "runs": {
             "type": "array",
@@ -14306,7 +14273,9 @@
         },
         "additionalProperties": false,
         "required": [
-          "normal",
+          "normals",
+          "auto",
+          "stale",
           "runs"
         ]
       },
@@ -14331,53 +14300,17 @@
               "null"
             ],
             "properties": {
-              "normal": {
-                "type": [
-                  "object",
-                  "null"
-                ],
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "at": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "string"
-                  },
-                  "address": {
-                    "type": "string"
-                  },
-                  "hops": {
-                    "type": "array",
-                    "items": {
-                      "$ref": "#/components/schemas/RouteHop"
-                    }
-                  },
-                  "line_state": {
-                    "type": "string",
-                    "enum": [
-                      "seen",
-                      "only",
-                      "unknown",
-                      "inside",
-                      "none"
-                    ]
-                  },
-                  "line": {
-                    "$ref": "#/components/schemas/RouteLine"
-                  }
-                },
-                "additionalProperties": false,
-                "required": [
-                  "id",
-                  "at",
-                  "name",
-                  "address",
-                  "hops",
-                  "line_state"
-                ]
+              "normals": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RouteRun"
+                }
+              },
+              "auto": {
+                "type": "boolean"
+              },
+              "stale": {
+                "type": "boolean"
               },
               "runs": {
                 "type": "array",
@@ -14388,7 +14321,9 @@
             },
             "additionalProperties": false,
             "required": [
-              "normal",
+              "normals",
+              "auto",
+              "stale",
               "runs"
             ]
           }

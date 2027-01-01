@@ -3,8 +3,9 @@ import type { TFunction } from "i18next";
 import { api } from "@/lib/api";
 import { fmtMs } from "@/proto/format";
 
-// The route to a configured target, router by router, beside the one that was
-// marked as normal. The server compares them (internal/routetrace); here the
+// The route to a configured target, router by router, beside a normal one: the
+// server keeps those itself while the network is fine, unless one was marked
+// by hand. It compares them (internal/routetrace); here the
 // result is put into words, on the page and for the carrier. It says from
 // which hop on the two differ, never whose fault that is.
 
@@ -45,10 +46,14 @@ export interface RouteDiff {
   other_line: boolean;
 }
 
-export type RouteRunView = RouteRun & { diff: RouteDiff | null };
+// against is the id of the normal one nearest to it.
+export type RouteRunView = RouteRun & { against?: string; diff: RouteDiff | null };
 
 export interface RouteView {
-  normal: RouteRun | null;
+  normals: RouteRun[];
+  auto: boolean;
+  // The address of the target or the line has changed since.
+  stale: boolean;
   runs: RouteRunView[];
 }
 
@@ -134,7 +139,8 @@ export function routeCopy(t: TFunction, name: string, r: RouteRun, normal: Route
   const comma = t("live.route.comma");
   const told = (what: string, x: RouteRun) => {
     const end = routeEnd(x);
-    return t("live.route.copyRun", { what, time: stamp(x.at), hops: t("live.route.hops", { n: routeLength(x) }), rtt: end ? fmtMs(end.rtt_ms) : t("live.route.copyNoRtt"), ...raw });
+    const said = t("live.route.copyRun", { what, time: stamp(x.at), hops: t("live.route.hops", { n: routeLength(x) }), rtt: end ? fmtMs(end.rtt_ms) : t("live.route.copyNoRtt"), ...raw });
+    return x !== r && x.line ? `${said}${comma}${x.line.name}` : said;
   };
   const cell = (h: RouteHop | undefined) => {
     if (!h) return "-";
