@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,7 +27,10 @@ func newMissedSite(t *testing.T) *missedSite {
 	st := testutil.Store(t)
 	testutil.Workspace(t, st, "ws-a")
 	x := &missedSite{t: t, now: testutil.Clock(1000), down: map[string]bool{}, token: "abcdef123456"}
+	var mu sync.Mutex // cards are sent side by side
 	tr := transportFunc(func(c map[string]any) error {
+		mu.Lock()
+		defer mu.Unlock()
 		x.tried++
 		if x.refused != "" {
 			return &DeliveryError{Code: x.refused}
