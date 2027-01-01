@@ -42,10 +42,7 @@ pub fn question(r: &Request) -> Result<Question, String> {
             .ok_or_else(|| no("an IPv4 address and port"))
     };
     match r.param("module") {
-        "icmp" => target
-            .parse::<Ipv4Addr>()
-            .map(|a| Question::Ping(a.into()))
-            .map_err(|_| no("an IPv4 address")),
+        "icmp" => self::place(target).map(Question::Ping),
         "tcp_connect" => place(target).map(Question::Tcp),
         "http_answer" => {
             let (tls, rest) = match target.split_once("://") {
@@ -74,6 +71,14 @@ pub fn question(r: &Request) -> Result<Question, String> {
         }
         other => Err(format!("unknown module {other:?}")),
     }
+}
+
+/// The address a trace goes to.
+pub fn place(target: &str) -> Result<u32, String> {
+    target
+        .parse::<Ipv4Addr>()
+        .map(Into::into)
+        .map_err(|_| format!("target {target:?} is not an IPv4 address"))
 }
 
 /// How long a question may take: what its module allows, and half a second

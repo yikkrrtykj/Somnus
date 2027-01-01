@@ -171,7 +171,7 @@ pub struct Pinger<T> {
     pub answered: u64,
 }
 
-fn checksum(b: &[u8]) -> u16 {
+pub fn checksum(b: &[u8]) -> u16 {
     let mut s: u32 = b
         .as_chunks::<2>()
         .0
@@ -186,7 +186,7 @@ fn checksum(b: &[u8]) -> u16 {
 
 /// The round trip by the kernel's time of arrival, unless the wall clock was
 /// set meanwhile: then by our own clock.
-fn round_trip(sent: Sent, stamp: i64, now: i64) -> i64 {
+pub fn round_trip(sent: Sent, stamp: i64, now: i64) -> i64 {
     let most = now - sent.mono;
     let by_kernel = stamp - sent.real;
     if stamp == 0 || by_kernel < 0 || by_kernel > most + MS {

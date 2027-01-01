@@ -3,9 +3,12 @@ package app
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 
 	"github.com/yikkrrtykj/somnus/internal/dhcp"
 	"github.com/yikkrrtykj/somnus/internal/iperf"
+	"github.com/yikkrrtykj/somnus/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/routetrace"
 	"github.com/yikkrrtykj/somnus/internal/workspace"
 	"github.com/yikkrrtykj/somnus/internal/wsconfig"
 )
@@ -54,7 +57,61 @@ func (a *App) iperfSettings(ctx context.Context, ws string) (iperf.Settings, err
 	return agg.Diagnostics.IPerf, nil
 }
 
+// routeGroups are the Ping targets that can be traced, in the order they are
+// offered: what is behind a line, and the far side of each line. The way to a
+// switch is its cable.
+var routeGroups = []string{ping.GroupServer, ping.GroupCustom, ping.GroupISP}
+
+// routeTargets are the targets of ws whose way can be traced: those that are
+// pinged.
+func (a *App) routeTargets(ws string) []routetrace.Target {
+	if a.Ping != nil {
+		if v, ok := a.Ping.Get(ws); ok {
+			return traceable(v.Targets)
+		}
+	}
+	return []routetrace.Target{}
+}
+
+// traceable picks them, each address once.
+func traceable(pinged []ping.Result) []routetrace.Target {
+	out := []routetrace.Target{}
+	seen := map[string]bool{}
+	for _, g := range routeGroups {
+		for _, t := range pinged {
+			if t.Group != g || t.Address == "" || seen[t.Address] {
+				continue
+			}
+			seen[t.Address] = true
+			key := t.Key
+			if t.CustomID != "" {
+				// Its key changes with its address.
+				key = "custom:" + t.CustomID
+			}
+			out = append(out, routetrace.Target{Key: key, Name: t.Name, Group: t.Group, Address: t.Address})
+		}
+	}
+	return out
+}
+
+// routeLines are the Internet lines of ws.
+func (a *App) routeLines(ctx context.Context, ws string) ([]routetrace.Line, error) {
+	if a.Infra == nil {
+		return nil, nil
+	}
+	found, err := a.Infra.Exits(ctx, ws)
+	out := make([]routetrace.Line, 0, len(found))
+	for _, x := range found {
+		out = append(out, routetrace.Line{Name: x.Name, Gateway: x.Gateway, Address: x.Address})
+	}
+	return out, err
+}
+
 func (a *App) newDiagnostics() {
+	if a.Config.Probe != "" {
+		a.Routes = routetrace.New(a.Config.Probe, routetrace.NewBook(filepath.Join(a.Config.DataDir, "route_traces.json")))
+		a.Routes.Targets, a.Routes.Lines = a.routeTargets, a.routeLines
+	}
 	var stopping context.Context
 	stopping, a.stopDHCP = context.WithCancel(context.Background())
 	a.DHCP = &dhcp.Service{Provider: a.dhcpProvider, Stopping: stopping, Step: a.Config.DHCPStepTimeout.D(), Total: a.Config.DHCPTotalTimeout.D()}

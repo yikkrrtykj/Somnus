@@ -34,6 +34,7 @@ import (
 	"github.com/yikkrrtykj/somnus/internal/notify"
 	"github.com/yikkrrtykj/somnus/internal/ping"
 	"github.com/yikkrrtykj/somnus/internal/players"
+	"github.com/yikkrrtykj/somnus/internal/routetrace"
 	"github.com/yikkrrtykj/somnus/internal/snapshot"
 	"github.com/yikkrrtykj/somnus/internal/storage"
 	"github.com/yikkrrtykj/somnus/internal/topology"
@@ -93,6 +94,9 @@ type App struct {
 	DHCP     *dhcp.Service
 	stopDHCP context.CancelFunc
 	IPerf    *iperf.Runner
+	// Routes traces the way to a target and compares it (nil without a
+	// probe).
+	Routes *routetrace.Service
 	// Notify evaluates alerts and delivers Feishu notifications (2.0-E).
 	Notify *notify.Service
 	// Syslog receives switch logs for network-event alerts and the log
@@ -359,7 +363,7 @@ func Open(ctx context.Context, cfg config.Config, logger *slog.Logger, mode Mode
 		Logger: logger, AllowedOrigins: cfg.AllowedOrigins, AllowedHosts: cfg.AllowedHosts, TrustedProxyHeader: cfg.TrustedProxyHeader, SecureCookies: cfg.SecureCookies,
 		Ready: a.ready, Discovery: discovery, Infra: infraView, Ping: pingView, Custom: a.Custom, History: a.History,
 		Players: playersView, Topology: topoView, Config: a.ConfigSvc,
-		DHCP: a.DHCP, IPerf: a.IPerf, IPerfSettings: a.iperfSettings, WANHistory: wanHistory, Notify: a.Notify, ResumeSending: a.resumeSending, TestUniFi: a.testUniFi, Wireless: a.wirelessDevices, Ports: portsView, Incidents: incidentsView, Syslog: syslogView,
+		DHCP: a.DHCP, IPerf: a.IPerf, IPerfSettings: a.iperfSettings, Routes: a.Routes, WANHistory: wanHistory, Notify: a.Notify, ResumeSending: a.resumeSending, TestUniFi: a.testUniFi, Wireless: a.wirelessDevices, Ports: portsView, Incidents: incidentsView, Syslog: syslogView,
 		Live: a.Live, SSE: httpapi.SSEOptions{
 			MaxConnections: cfg.SSEMaxConnections, MaxPerPrincipal: cfg.SSEMaxPerPrincipal,
 			MaxPerWorkspace: cfg.SSEMaxPerWorkspace, MaxEventBytes: cfg.SSEMaxEventBytes,

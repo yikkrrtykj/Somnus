@@ -1,6 +1,7 @@
 package infra
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -728,6 +729,48 @@ func (r *Runtime) OutsideAddresses(ctx context.Context, ws string) ([]OutsideAdd
 		add(l.Name, l.WANIP)
 	}
 	return out, nil
+}
+
+// Exit is an Internet line of ws as the packets of this server meet it: the
+// router behind it and the address the firewall has on it, "" when unknown.
+type Exit struct{ Name, Gateway, Address string }
+
+// Exits are the lines of ws, typed or found on the firewall, each once.
+func (r *Runtime) Exits(ctx context.Context, ws string) ([]Exit, error) {
+	cfg, lines, err := r.lastLines(ctx, ws)
+	if err != nil {
+		return nil, err
+	}
+	return exits(cfg, lines), nil
+}
+
+func exits(cfg Config, lines []Line) []Exit {
+	var out []Exit
+	add := func(name, gateway, address string) {
+		i := slices.IndexFunc(out, func(x Exit) bool {
+			return fold(x.Name) == fold(name) || gateway != "" && x.Gateway == gateway || address != "" && x.Address == address
+		})
+		if i < 0 {
+			out = append(out, Exit{name, gateway, address})
+			return
+		}
+		out[i].Gateway, out[i].Address = cmp.Or(out[i].Gateway, gateway), cmp.Or(out[i].Address, address)
+	}
+	for _, l := range lines {
+		if l.Counted() && (cfg.ISP.AutoDiscovery || l.Origin != OriginDiscovered) {
+			add(l.Name, l.Gateway, l.WANIP)
+		}
+	}
+	// A typed one does not wait for the firewall to be read.
+	for _, l := range cfg.ISP.Lines {
+		add(l.Name, l.Gateway, l.WANIP)
+	}
+	for _, g := range cfg.Gateways {
+		if g.Kind == "isp_gateway" {
+			add(g.Name, g.Address, "")
+		}
+	}
+	return out
 }
 
 func wantsWAN(cfg Config, target string) bool {
