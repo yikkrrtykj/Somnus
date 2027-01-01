@@ -109,5 +109,5 @@ jobs:
         with:
           name: rc3-visual-baseline-${{ env.HEAD_SHA }}
           retention-days: 90
-          if-no-files-found: error
+          if-no-files-found: ${{ inputs.only == '' && 'error' || 'warn' }}
           path: ${{ env.VB_OUT }}
