@@ -166,7 +166,7 @@ func TestOnlyTheLongRunIsPublished(t *testing.T) {
 	contains(t, soak, "name: Standalone ${{ github.event_name == 'pull_request' && 'three' || 'ten' }}-minute run", "soak")
 	contains(t, soak, "SOAK: ${{ github.event_name == 'pull_request' && '180s' || '600s' }}", "soak")
 	contains(t, soak, `--soak "$SOAK"`, "soak")
-	contains(t, soak, "SHORT: ${{ github.event_name == 'pull_request' && '--short' || '' }}", "soak")
+	contains(t, soak, "SHORT: ${{ github.event_name == 'pull_request' && '--short' || '--routes' }}", "soak")
 	release := readWorkflow(t, "release.yml").text
 	contains(t, release, `[ "$branch" != main ] || [ "$event" != push ] || [ "$conclusion" != success ]`, "release.yml")
 	contains(t, release, `select(.name == "Standalone ten-minute run") | .conclusion`, "release.yml")

@@ -855,7 +855,7 @@ jobs:
         env:
           SOAK: ${{ github.event_name == 'pull_request' && '180s' || '600s' }}
           WARMUP: ${{ github.event_name == 'pull_request' && '3m' || '5m' }}
-          SHORT: ${{ github.event_name == 'pull_request' && '--short' || '' }}
+          SHORT: ${{ github.event_name == 'pull_request' && '--short' || '--routes' }}
         run: |
           set -euo pipefail
           v="$(tr -d '[:space:]' <deploy/VERSION)"

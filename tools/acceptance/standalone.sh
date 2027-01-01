@@ -8,14 +8,16 @@
 #        --work DIR --snmpsim /path/to/snmpsim-command-responder \
 #        [--next-package somnus-<next>-linux-amd64.tar.gz] [--cut-network] \
 #        [--soak 600s] [--soak-warmup 5m] [--shots DIR] [--no-browser] \
-#        [--no-restarts] [--short] [--cut-upgrade]
+#        [--no-restarts] [--short] [--routes] [--cut-upgrade]
 #
 # --soak 0 leaves the soak run out, --no-browser the pages in a real browser,
 # --no-restarts the restart, the cold start and the end of the probe: CI runs
 # the two parts on two machines at once. --short, for a soak of minutes, does
 # not wait for the verdict of the two SNMP readers, which takes up to ten, only
-# for nothing to differ until then. --cut-upgrade kills the first upgrade once
-# the program is switched, and goes the way back that the installer names.
+# for nothing to differ until then. --routes waits for the normal route of the
+# line to be kept, which takes a good network ten minutes. --cut-upgrade
+# kills the first upgrade once the program is switched, and goes the way back
+# that the installer names.
 #
 # Runs only on a disposable machine (CI runner or lab VM): it installs into
 # /opt, /etc and /var/lib, adds iptables rules with --cut-network, and starts
@@ -26,7 +28,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "${here}/../.." && pwd)"
-PKG_TGZ="" NEXT_TGZ="" WORK="" SNMPSIM="" CUT=0 SOAK="600s" SOAK_WARMUP="5m" SHOTS="" BROWSER=1 RESTARTS=1 SHORT=0 CUT_UPGRADE=0
+PKG_TGZ="" NEXT_TGZ="" WORK="" SNMPSIM="" CUT=0 SOAK="600s" SOAK_WARMUP="5m" SHOTS="" BROWSER=1 RESTARTS=1 SHORT=0 ROUTES=0 CUT_UPGRADE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --package) PKG_TGZ="$2"; shift 2 ;;
@@ -39,6 +41,7 @@ while [ $# -gt 0 ]; do
     --shots) SHOTS="$2"; shift 2 ;;
     --no-browser) BROWSER=0; shift ;;
     --no-restarts) RESTARTS=0; shift ;;
+    --routes) ROUTES=1; shift ;;
     --short) SHORT=1; shift ;;
     --cut-upgrade) CUT_UPGRADE=1; shift ;;
     *) printf 'unknown option: %s\n' "$1" >&2; exit 2 ;;
@@ -325,8 +328,7 @@ if [ "$SOAK" != 0 ]; then
     -out "${WORK}/soak" 2>&1 | tee "${WORK}/soak.log"
   grep -q '"verdict": *"short_run_passed"' "${WORK}/soak/report.json" || rec soak.short_run 0 "$(jstr "$(head -c 600 "${WORK}/soak/report.json")")"
   rec soak.short_run 1 "$(jstr "$(node -e 'const r=require(process.argv[1]);console.log(JSON.stringify({verdict:r.verdict,samples:r.samples??r.sample_count}))' "${WORK}/soak/report.json")")"
-  # Ten minutes of a good network are what a normal route takes to be kept.
-  [ "$SHORT" = 1 ] || drv routes
+  [ "$ROUTES" = 0 ] || drv routes
   if [ "$SHORT" = 1 ]; then
     drv agreeing
     drv somnus-force
