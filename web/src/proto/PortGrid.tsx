@@ -50,7 +50,7 @@ function Face({ p, label, wide, line, selected, onPick }: { p: InspectorPort; la
       data-testid="port-face"
       data-port={p.name}
       data-look={look}
-      className={cn("relative min-w-0 border py-0.5 text-center text-xs leading-4 tabular-nums hover:border-sky-400", wide && "px-2 text-left", LOOK[look], (slow || failing(p)) && look === "up" && "border-state-degraded bg-state-degraded", selected && "outline outline-2 outline-offset-1 outline-sky-400")}
+      className={cn("relative min-w-0 rounded-sm border py-0.5 text-center text-xs leading-4 tabular-nums hover:border-sky-400", wide && "px-2 text-left", LOOK[look], (slow || failing(p)) && look === "up" && "border-state-degraded bg-state-degraded", selected && "outline outline-2 outline-offset-1 outline-sky-400")}
     >
       <span className={cn("block truncate", look === "up" && "font-semibold")}>{label}</span>
       {line ? <span className="block truncate">{line}</span> : null}

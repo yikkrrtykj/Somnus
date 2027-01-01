@@ -23,7 +23,7 @@ export function Bar({ v, warn = 0.7, bad = 0.9, className }: { v: number | null 
   const tone = v >= bad ? "critical" : v >= warn ? "degraded" : null;
   return (
     <span className={cn("inline-flex items-center gap-1.5", className)}>
-      <span className="inline-block h-2 w-14 shrink-0 bg-bg-3" aria-hidden>
+      <span className="inline-block h-2 w-14 shrink-0 overflow-hidden rounded-sm bg-bg-3" aria-hidden>
         <span className="block h-full" style={{ width: `${Math.min(100, Math.max(v > 0 ? 3 : 0, v * 100))}%`, background: tone ? STATE[tone] : ACCENT }} />
       </span>
       <span className={cn("w-9 tabular-nums", tone === "critical" ? "font-semibold text-state-critical" : tone ? "font-semibold text-state-degraded" : "text-slate-300")}>{`${Math.round(v * 100)}%`}</span>

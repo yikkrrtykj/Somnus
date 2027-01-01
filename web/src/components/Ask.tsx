@@ -42,7 +42,7 @@ export function AskHost() {
     <DialogPrimitive.Root open onOpenChange={(o) => !o && answer(false)}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/60" />
-        <DialogPrimitive.Content role="alertdialog" aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-[61] w-[min(92vw,24rem)] -translate-x-1/2 -translate-y-1/2 rounded border border-bg-3 bg-bg-2 p-5 shadow-xl" data-testid="ask">
+        <DialogPrimitive.Content role="alertdialog" aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-[61] w-[min(92vw,24rem)] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-bg-3 bg-bg-2 p-5 shadow-xl" data-testid="ask">
           <DialogPrimitive.Title className="text-base font-semibold leading-relaxed text-slate-100">{open.q.text}</DialogPrimitive.Title>
           <div className="mt-5 flex justify-end gap-2">
             <Button variant="outline" onClick={() => answer(false)} data-testid="ask-no">

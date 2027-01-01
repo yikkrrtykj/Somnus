@@ -52,7 +52,7 @@ export function Sec({ title, note, children, testId }: { title: string; note?: R
     <section className="grid scroll-mt-12 gap-x-8 gap-y-2 border-t border-bg-3 py-4 max-md:scroll-mt-24 sm:grid-cols-[13rem_minmax(0,1fr)]" data-testid={testId}>
       <div>
         <h3 className="text-sm font-semibold text-slate-100">{title}</h3>
-        {note ? <p className="pt-1 text-xs leading-snug text-slate-400">{note}</p> : null}
+        {note ? <p className="pt-1 text-[13px] leading-snug text-slate-400">{note}</p> : null}
       </div>
       <div className="min-w-0 space-y-3">{children}</div>
     </section>
@@ -104,7 +104,7 @@ export function Field({ id, label, w = "sm:w-44", half, after, children }: { id:
   return (
     <div className={cn("min-w-0", half ? "w-[calc(50%-0.375rem)]" : "w-full", w)}>
       <label id={`f-${id}`} className="block min-w-0 scroll-mb-24 scroll-mt-24">
-        <span className="block truncate pb-1 text-xs text-slate-400">{label}</span>
+        <span className="block truncate pb-1 text-[13px] text-slate-400">{label}</span>
         {children}
         <Bad id={id} />
       </label>
@@ -309,9 +309,9 @@ export function Rows({ id, rows, was, onChange, columns, add, fresh, movable, ro
   const mark = (r: Obj, i: number) => {
     if (!was) return null;
     const x = old[i];
-    if (!x) return typed.some((c) => str(r[c.key])) ? <span className="self-center text-xs text-slate-400 max-sm:order-1" data-testid="cfg-new">{t("config.isNew")}</span> : null;
+    if (!x) return typed.some((c) => str(r[c.key])) ? <span className="self-center text-xs text-slate-400 max-sm:order-1 max-sm:col-span-full" data-testid="cfg-new">{t("config.isNew")}</span> : null;
     const diff = typed.filter((c) => str(x[c.key]) !== str(r[c.key]));
-    return diff.length ? <Was className="self-center pt-0 max-sm:order-1" text={t("config.was", { value: diff.map((c) => word(c, x) || t("config.wasEmpty")).join(", ") })} onUndo={() => onChange(rows.map((y, j) => (j === i ? x : y)))} /> : null;
+    return diff.length ? <Was className="self-center pt-0 max-sm:order-1 max-sm:col-span-full" text={t("config.was", { value: diff.map((c) => word(c, x) || t("config.wasEmpty")).join(", ") })} onUndo={() => onChange(rows.map((y, j) => (j === i ? x : y)))} /> : null;
   };
   // Back to where it stood, as far as the rows around it are still there.
   const putBack = (x: Obj) => {
@@ -319,11 +319,13 @@ export function Rows({ id, rows, was, onChange, columns, add, fresh, movable, ro
     const at = Math.max(-1, ...before.map((b) => old.indexOf(b))) + 1;
     onChange([...rows.slice(0, at), x, ...rows.slice(at)]);
   };
+  // On a phone the bin stands beside the first boxes of its entry.
+  const beside = !!add && !movable;
   const icon = "rounded p-1.5 text-slate-400 hover:bg-bg-2 hover:text-slate-200 disabled:opacity-30";
   return (
     <div data-testid={`cfg-${id}`} data-rows={rows.length}>
       {rows.length ? (
-        <div className="hidden gap-2 pb-1 text-xs text-slate-400 sm:flex">
+        <div className="hidden gap-2 pb-1 text-[13px] text-slate-400 sm:flex">
           {columns.map((c) => (
             <span key={c.key} className={cn("shrink-0 truncate", c.w)}>
               {c.label}
@@ -332,12 +334,12 @@ export function Rows({ id, rows, was, onChange, columns, add, fresh, movable, ro
         </div>
       ) : null}
       {rows.map((r, i) => (
-        <div key={rowKey(r, i)} className="mb-2 grid grid-cols-2 items-start gap-2 max-sm:border-b max-sm:border-bg-3 max-sm:pb-3 sm:flex" data-testid={`cfg-${id}.${i}`}>
-          {columns.map((c) => {
+        <div key={rowKey(r, i)} className={cn("mb-2 grid items-start gap-2 max-sm:border-b max-sm:border-bg-3 max-sm:pb-3 sm:flex", beside ? "grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]" : "grid-cols-2")} data-testid={`cfg-${id}.${i}`}>
+          {columns.map((c, k) => {
             const at = `${id}.${i}.${c.key}`;
             return (
-              <label key={c.key} id={`f-${at}`} className={cn("block min-w-0 shrink-0 scroll-mt-24", c.w)}>
-                <span className="block pb-1 text-xs text-slate-400 sm:hidden">{c.label}</span>
+              <label key={c.key} id={`f-${at}`} className={cn("block min-w-0 shrink-0 scroll-mt-24", beside && (k % 2 ? "max-sm:col-start-2" : "max-sm:col-start-1"), c.w)}>
+                <span className="block truncate pb-1 text-[13px] leading-4 text-slate-400 sm:hidden">{c.label}</span>
                 {c.cell ? (
                   c.cell(r, i)
                 ) : c.options ? (
@@ -349,7 +351,7 @@ export function Rows({ id, rows, was, onChange, columns, add, fresh, movable, ro
               </label>
             );
           })}
-          <span className="flex self-end whitespace-nowrap max-sm:justify-end max-sm:order-2 max-sm:[grid-column-end:-1] sm:self-start">
+          <span className={cn("flex self-end whitespace-nowrap sm:self-start", beside ? "max-sm:col-start-3 max-sm:row-start-1 max-sm:self-start max-sm:pt-5" : "max-sm:order-2 max-sm:justify-end max-sm:[grid-column-end:-1]")}>
             {movable ? (
               <>
                 <button type="button" className={icon} disabled={i === 0} onClick={() => move(i, -1)} aria-label={t("config.moveUp")} title={t("config.moveUp")} data-testid={`cfg-${id}.${i}.up`}>

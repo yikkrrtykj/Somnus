@@ -98,7 +98,7 @@ export function DeviceSheet({ ws, d, uplink, onClose }: { ws?: string; d: Picked
     : [];
   const facts = [dash(d.address), model ?? "", up === null ? "" : `${t("proto.topo.uptime")} ${fmtDuration(up, i18n.language)}`].filter((x) => x && x !== "—");
   return (
-    <aside className="fixed bottom-0 right-0 top-[calc(2.75rem+1px)] z-20 flex w-[29rem] flex-col border-l border-bg-3 bg-bg-1 max-xl:top-[5.3125rem] max-md:left-0 max-md:w-auto max-md:border-l-0" aria-label={d.name} data-testid="device-sheet" data-row={d.key}>
+    <aside className="fixed bottom-5 right-2 top-[3.25rem] z-20 flex w-[29rem] flex-col rounded-lg border border-bg-3 bg-bg-1 shadow-xl max-xl:top-[5.75rem] max-md:bottom-0 max-md:left-0 max-md:right-0 max-md:top-[5.3125rem] max-md:w-auto max-md:rounded-none max-md:border-0" aria-label={d.name} data-testid="device-sheet" data-row={d.key}>
       <header className="flex items-center gap-3 border-b border-bg-3 px-4 py-2.5">
         <h2 className="min-w-0 truncate text-lg font-semibold text-slate-50">{d.name}</h2>
         {d.role ? <span className="shrink-0 text-xs text-slate-400">{d.role}</span> : null}

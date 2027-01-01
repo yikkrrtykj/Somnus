@@ -19,7 +19,7 @@ export const stateBorder: Record<State, string> = {
   critical: "border-state-critical/80",
   stale: "border-state-stale/60",
   unknown: "border-state-unknown/60",
-  unconfigured: "border-dashed border-state-unconfigured/40",
+  unconfigured: "rounded border-dashed border-state-unconfigured/40",
 };
 export const stateDot: Record<State, string> = {
   normal: "bg-slate-600",

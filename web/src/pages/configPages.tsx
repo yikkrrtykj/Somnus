@@ -518,6 +518,17 @@ export function WanPage() {
 
 // ---- Switches and servers --------------------------------------------------
 
+// How many lines a list of addresses takes: none is broken over two.
+const linesOf = (text: string, wide: number) =>
+  text.split("\n").reduce((n, line) => {
+    let at = 0;
+    for (const word of line.split(" ")) {
+      if (at && at + word.length > wide) [n, at] = [n + 1, 0];
+      at += word.length + 1;
+    }
+    return n + 1;
+  }, 0);
+
 // SwitchPart is the box of one kind of switch, with what was found of it.
 // While it is typed in, every keystroke is applied to the body as it was
 // before the first one: a half typed address that is another switch's never
@@ -535,7 +546,7 @@ function SwitchPart({ role, seen, head }: { role: SwitchRole; seen: Seen[]; head
         <label id={`f-sw.${role}`} className="block min-w-0 scroll-mt-24">
           <textarea
             className={cn("block w-full resize-y rounded border bg-bg-0 px-2 py-1 text-sm leading-[1.375rem] tabular-nums text-slate-100 placeholder:text-slate-500", bad.has(`sw.${role}`) ? "border-state-critical" : "border-bg-3")}
-            rows={Math.min(8, Math.max(1, Math.ceil(text.length / 26), text.split("\n").length))}
+            rows={Math.min(12, linesOf(text, 24))}
             value={text}
             placeholder={role === "core" ? "10.0.0.1" : role === "stage" ? "10.0.0.31-34" : "10.0.0.11-30"}
             spellCheck={false}

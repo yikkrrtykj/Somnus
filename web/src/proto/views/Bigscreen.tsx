@@ -321,7 +321,7 @@ function Team({ team, name, data, t: times, shape, narrow, wall, preview, ws, tr
   const title = name ? name : teamName(team);
   return (
     <section
-      className={cn("flex min-w-0 flex-col border", !narrow && "min-h-0", fontOf[density], worst === "critical" ? "border-state-critical" : worst === "degraded" ? "border-state-degraded/80" : "border-transparent border-t-bg-3")}
+      className={cn("flex min-w-0 flex-col border", !narrow && "min-h-0", fontOf[density], worst === "critical" ? "rounded border-state-critical" : worst === "degraded" ? "rounded border-state-degraded/80" : "border-transparent border-t-bg-3")}
       data-testid={`team-${team}`}
       data-team={team}
       data-state={worst}
@@ -514,7 +514,7 @@ function IspCard({ line, index, ping, chartH }: { line: EventWANLine; index: num
   return (
     <div
       ref={ref}
-      className={cn("flex min-w-0 flex-col gap-0.5 border px-2 py-1 tabular-nums", fault === "critical" ? "border-state-critical bg-state-critical/10" : fault === "degraded" ? "border-state-degraded/80" : "border-transparent border-t-bg-3")}
+      className={cn("flex min-w-0 flex-col gap-0.5 border px-2 py-1 tabular-nums", fault === "critical" ? "rounded border-state-critical bg-state-critical/10" : fault === "degraded" ? "rounded border-state-degraded/80" : "border-transparent border-t-bg-3")}
       data-testid={`screen-wan-${index}`}
       data-state={line.state}
       data-probe={probe}
@@ -830,7 +830,7 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
   const rowMin = !wall && !preview && layout && layout.kind !== "match" ? Math.round(fontPx(layout.groups.flat().length <= 6 ? "six" : "large", vp.w, vp.h) * (2 + 2.8 * layout.teamSize) + 70) : 0;
   if (!layout) {
     return (
-      <div className="flex h-full min-h-0 flex-col p-1.5" data-testid="tournament-screen" data-layout="" data-wall={wall ? "true" : "false"}>
+      <div className="flex h-full min-h-0 flex-col p-1.5" data-testid="tournament-screen" data-screen="event" data-layout="" data-wall={wall ? "true" : "false"}>
         {header}
         <DataState status="unconfigured" testId="tournament-unconfigured">
           <span className="text-xs">{t("live.stage.unconfiguredHint")}</span>
@@ -845,7 +845,7 @@ export function TournamentScreen({ ws, wall, lead, preview }: { ws?: string; wal
   return (
     <div
       className={cn("flex flex-col gap-1 p-1.5", !narrow && "h-full min-h-0")}
-      data-testid="tournament-screen"
+      data-testid="tournament-screen" data-screen="event"
       data-layout={layout.id}
       data-wall={wall ? "true" : "false"}
       data-seats={tour.status}
@@ -932,7 +932,7 @@ function SmallScreen({ stage }: { stage: PreviewStage }) {
   const [box, { w }] = useSize<HTMLDivElement>();
   const k = w / PREVIEW.w;
   return (
-    <div ref={box} className="relative w-full overflow-hidden border border-bg-3" style={{ height: Math.round(k * PREVIEW.h) }} data-testid="stage-preview">
+    <div ref={box} className="relative w-full overflow-hidden rounded border border-bg-3" style={{ height: Math.round(k * PREVIEW.h) }} data-testid="stage-preview">
       <div
         className="absolute left-0 top-0 origin-top-left"
         style={{ width: PREVIEW.w, height: PREVIEW.h, transform: `scale(${k})`, "--screen-w": `${PREVIEW.w / 100}px`, "--screen-h": `${PREVIEW.h / 100}px` } as CSSProperties}

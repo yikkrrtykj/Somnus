@@ -170,6 +170,8 @@ export function Chart({
     const onLoss = (s: ChartSeries) => !!s.bars && unit !== "count";
     const hasBars = series.some(onLoss);
     const axisPx = axisFont ? Math.round(axisFont * k) : Math.round(Math.min(28, Math.max(10, window.innerWidth * 0.0055)));
+    // The ticks are in the grey of the page they are on.
+    const tick = `rgb(${getComputedStyle(el).getPropertyValue("--grey-400")})`;
     const opts: uPlot.Options = {
       width: Math.max(el.clientWidth, least),
       height,
@@ -190,7 +192,7 @@ export function Chart({
       },
       axes: [
         {
-          stroke: INK.quiet,
+          stroke: tick,
           grid: { stroke: INK.grid, width: 1 },
           ticks: { stroke: INK.grid },
           font: `${Math.round(11 * k)}px system-ui`,
@@ -206,7 +208,7 @@ export function Chart({
         },
         compact && yAxis
           ? {
-              stroke: INK.faint,
+              stroke: `rgb(${getComputedStyle(el).getPropertyValue("--grey-500")})`,
               grid: { stroke: INK.grid, width: 1 },
               ticks: { show: false },
               font: `${axisPx}px system-ui`,
@@ -218,7 +220,7 @@ export function Chart({
               values: axisValues(unit),
             }
           : {
-              stroke: INK.quiet,
+              stroke: tick,
               grid: { stroke: INK.grid, width: 1 },
               ticks: { stroke: INK.grid },
               font: `${Math.round(11 * k)}px system-ui`,
@@ -542,6 +544,8 @@ function drawMarks(
       ctx.closePath();
       ctx.fill();
     }
+    // Beside its mark: the plot may have left another alignment.
+    ctx.textAlign = "left";
     const placed: [number, number][] = [];
     for (const p of [...peaks].sort((a, b) => b.v - a.v)) {
       const label = `${Math.round(p.v)}`;

@@ -53,11 +53,12 @@ const VIEWS: { id: View; icon: typeof Activity }[] = [
 ];
 
 // RC.4 G2: who made it, tiny, bottom right, under
-// nothing interactive (pointer events pass through). Not over a report.
+// nothing interactive (pointer events pass through). Not over a report; the
+// bar of the configuration has its own above it (Config.tsx).
 function Byline() {
   const { t } = useTranslation();
   return (
-    <span className="pointer-events-none print:hidden [body:has([data-testid=report])_&]:hidden max-md:[body:has([data-testid=seat-replay])_&]:hidden fixed bottom-0.5 right-1.5 z-50 select-none text-xs leading-none text-slate-600" data-testid="byline" aria-hidden>
+    <span className="pointer-events-none print:hidden [body:has([data-testid=report])_&]:hidden max-md:[body:has([data-testid=seat-replay])_&]:hidden fixed bottom-0.5 right-1.5 z-50 [body:has([data-testid=config-change-bar])_&]:hidden select-none text-xs leading-none text-[#6E6E6E]" data-testid="byline" aria-hidden>
       {t("common.byline")}
     </span>
   );

@@ -317,7 +317,7 @@ function TrafficCell({ c, height, small, since }: { c: Cell; height: number; sma
     </span>
   );
   return (
-    <section className={cn("flex min-w-0 flex-col border px-3 pb-1 pt-2", c.broken ? "border-state-critical" : "border-transparent border-t-bg-3")} data-testid={c.testId} data-state={c.broken ? "critical" : failed ? "unknown" : "normal"}>
+    <section className={cn("flex min-w-0 flex-col border px-3 pb-1 pt-2", c.broken ? "rounded border-state-critical" : "border-transparent border-t-bg-3")} data-testid={c.testId} data-state={c.broken ? "critical" : failed ? "unknown" : "normal"}>
       <div className="flex items-baseline gap-2">
         <h2 className="truncate text-[0.9375rem] font-semibold leading-tight text-slate-50">{c.name}</h2>
         <span className="shrink-0 text-xs text-slate-400">{c.sub}</span>
@@ -393,6 +393,12 @@ const pressed = (r: Row, press: Press | undefined) =>
     ? { onClick: () => press.on(r.key), className: cn("cursor-pointer hover:bg-bg-2", press.open === r.key && "bg-bg-2 shadow-[inset_2px_0_0_#6FA8DC]") }
     : { onClick: undefined, className: "" };
 
+// The same for the row of a table, whose cells carry the colour: a row has no
+// corners of its own.
+const ENDS = "[&>td:first-child]:rounded-l [&>td:last-child]:rounded-r";
+const pressedCells = (r: Row, press: Press | undefined) =>
+  press && hrefOf(r) ? cn("cursor-pointer hover:[&>td]:bg-bg-2", press.open === r.key && "[&>td]:bg-bg-2 [&>td:first-child]:shadow-[inset_2px_0_0_#6FA8DC]") : "";
+
 // A name is the link to the page of the row, for a new tab; a plain click opens
 // the row like one anywhere else on it.
 function Name({ r, link, className }: { r: Row; link: boolean; className?: string }) {
@@ -462,7 +468,7 @@ function SwitchTable({ ws, beat, rows, row, uplinks, press }: { ws?: string; bea
         {rows.map((r) => {
           const quiet = r.state === "unknown" || r.state === "stale";
           return (
-            <tr key={r.key} style={{ height: rem(row) }} onClick={pressed(r, press).onClick} className={cn("border-t border-bg-3", pressed(r, press).className)} data-testid={r.testId} data-state={r.state}>
+            <tr key={r.key} style={{ height: rem(row) }} onClick={pressed(r, press).onClick} className={cn("border-t border-bg-3", ENDS, pressedCells(r, press))} data-testid={r.testId} data-state={r.state}>
               <td className="py-1 pl-2">
                 <span className="flex min-w-0 items-center gap-x-2.5">
                   <Dot state={r.state} />
@@ -532,7 +538,7 @@ function Switches({ rows, room, row, downSince, loaded, ap, detail, press }: { r
       {down.length ? (
         <ul className="grid gap-x-8 lg:grid-cols-2" data-testid="wall-down">
           {down.map((r) => (
-            <li key={r.key} style={{ minHeight: rem(row) }} onClick={pressed(r, press).onClick} className={cn("flex min-w-0 items-center gap-x-2.5 border-t border-bg-3 max-md:flex-wrap px-2 py-1 font-semibold text-state-critical", listText(row), pressed(r, press).className, "bg-state-critical/15")} data-testid={r.testId} data-state={r.state}>
+            <li key={r.key} style={{ minHeight: rem(row) }} onClick={pressed(r, press).onClick} className={cn("flex min-w-0 items-center gap-x-2.5 border-t border-bg-3 rounded max-md:flex-wrap px-2 py-1 font-semibold text-state-critical", listText(row), pressed(r, press).className, "bg-state-critical/15")} data-testid={r.testId} data-state={r.state}>
               <Dot state={r.state} />
               <Name r={r} link={!!press} />
               <span className="shrink-0 font-normal tabular-nums text-slate-200">{dash(r.address)}</span>
@@ -623,14 +629,14 @@ function WayOut({ rows, room, row, downSince, press }: { rows: Row[]; room: numb
                 key={r.key}
                 style={{ height: rem(row) }}
                 onClick={pressed(r, press).onClick}
-                className={cn("border-t border-bg-3", pressed(r, press).className, down ? "bg-state-critical/15" : r.state === "degraded" ? "bg-state-degraded/10" : "", bad ? cn("font-semibold", stateText[r.state]) : r.noPing ? "text-slate-400" : "text-slate-200")}
+                className={cn("border-t border-bg-3", ENDS, pressedCells(r, press), down ? "[&>td]:bg-state-critical/15" : r.state === "degraded" ? "[&>td]:bg-state-degraded/10" : "", bad ? cn("font-semibold", stateText[r.state]) : r.noPing ? "text-slate-400" : "text-slate-200")}
                 data-testid={r.key === firstFirewall ? "infra-firewall" : r.testId}
                 data-state={r.state}
               >
                 <td className="py-1 pl-2">
                   <span className="flex min-w-0 items-center gap-x-2.5 max-[1399px]:gap-x-1.5 max-md:flex-wrap">
                     <Dot state={r.state} />
-                    <Name r={r} link={!!press} />
+                    <Name r={r} link={!!press} className="max-md:max-w-[calc(100%-1.125rem)] max-md:whitespace-normal" />
                     {r.role ? <span className="shrink-0 text-xs font-normal text-slate-400">{r.role}</span> : null}
                     {down ? <span className="shrink-0 text-xs font-normal tabular-nums text-slate-200">{dash(r.address)}</span> : null}
                     {!down && r.note ? <span className="shrink-0 text-xs font-normal text-state-degraded">{r.note}</span> : null}
