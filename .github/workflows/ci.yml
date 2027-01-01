@@ -559,6 +559,9 @@ jobs:
         working-directory: .
         run: go build ./... && go test -count=1 ./web
       - run: npm ci --no-audit --no-fund
+      - name: Packages without known vulnerabilities
+        if: matrix.shard == 1
+        run: npm audit --audit-level=moderate
       - run: npm run typecheck
         if: matrix.shard == 1
       - name: Translation keys and hardcoded UI text

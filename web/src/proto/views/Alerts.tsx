@@ -50,7 +50,7 @@ function useWords() {
   const about = (e: AlertEvent): string => {
     const d = e.detail ?? {};
     const unit = e.category === "port_traffic" ? " Mbps" : "%";
-    if (d.class === "monitor_disk") return t("alerts.free", { v: d.value, total: d.total });
+    if (d.class === "monitor_disk") return t("alerts.free", { v: d.value ?? "", total: d.total ?? "" });
     if (d.class === "monitor_clock") return d.value ? t("alerts.behind", { v: d.value }) : "";
     if (d.class === "monitor_data") return d.stopped && isStopped(d.stopped) ? t(`alerts.stopped.${d.stopped}`) : "";
     if (d.class === "isp_quality") return [d.loss ? t("alerts.loss", { v: d.loss }) : "", d.latency ? t("alerts.latency", { v: d.latency }) : ""].filter(Boolean).join(" · ");

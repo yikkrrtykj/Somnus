@@ -107,7 +107,7 @@ export function DiagnosticsView({ ws, seatOnly }: { ws?: string; seatOnly?: bool
           {entry?.address && isAddress(entry.address) ? <span data-testid="diag-address">{t("proto.diag.address", { ip: entry.address })}</span> : null}
           {lastSeg ? (
             <span data-testid="diag-resolution" data-mode={lastSeg.mode}>
-              {lastSeg.mode === "raw" ? t("live.diag.raw") : t("live.diag.perBucket", { time: (lastSeg.step_seconds ?? 60) < 60 ? t("ports.seconds", { n: lastSeg.step_seconds }) : fmtDuration(lastSeg.step_seconds, i18n.language) })}
+              {lastSeg.mode === "raw" ? t("live.diag.raw") : t("live.diag.perBucket", { time: (lastSeg.step_seconds ?? 60) < 60 ? t("ports.seconds", { n: lastSeg.step_seconds ?? 60 }) : fmtDuration(lastSeg.step_seconds, i18n.language) })}
             </span>
           ) : null}
           {stats ? (
@@ -221,7 +221,7 @@ export function DiagnosticsView({ ws, seatOnly }: { ws?: string; seatOnly?: bool
                   }}
                   data-testid={`diag-slow-${s.team}-${s.seat}`}
                 >
-                  {teamName(s.team)} · {t("proto.screen.seat", { seat: s.seat })} · {s.half ? t("proto.diag.slow.half") : t("proto.diag.slow.mbps", { n: s.mbps })}
+                  {teamName(s.team)} · {t("proto.screen.seat", { seat: s.seat })} · {s.half ? t("proto.diag.slow.half") : t("proto.diag.slow.mbps", { n: s.mbps ?? "" })}
                 </button>
               </li>
             ))}
