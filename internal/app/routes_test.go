@@ -24,6 +24,7 @@ func TestTraceable(t *testing.T) {
 	want := []routetrace.Target{
 		{Key: "infra-srv-ping|203.0.113.5", Name: "infra-srv-ping|203.0.113.5", Group: "server", Address: "203.0.113.5"},
 		{Key: "custom:c1", Name: "custom:c1:r3", Group: "custom", Address: "203.0.113.9"},
+		{Key: "custom:c2", Name: "custom:c2:r1", Group: "custom", Address: "203.0.113.5"},
 		{Key: "infra-isp-ping|198.51.100.1", Name: "infra-isp-ping|198.51.100.1", Group: "isp", Address: "198.51.100.1"},
 	}
 	if !reflect.DeepEqual(got, want) {

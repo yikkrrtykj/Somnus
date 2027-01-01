@@ -73,16 +73,15 @@ func (a *App) routeTargets(ws string) []routetrace.Target {
 	return []routetrace.Target{}
 }
 
-// traceable picks them, each address once.
+// traceable picks them. An address in two groups stays in both: the Ping page
+// links to either.
 func traceable(pinged []ping.Result) []routetrace.Target {
 	out := []routetrace.Target{}
-	seen := map[string]bool{}
 	for _, g := range routeGroups {
 		for _, t := range pinged {
-			if t.Group != g || t.Address == "" || seen[t.Address] {
+			if t.Group != g || t.Address == "" {
 				continue
 			}
-			seen[t.Address] = true
 			key := t.Key
 			if t.CustomID != "" {
 				// Its key changes with its address.

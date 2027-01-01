@@ -1143,7 +1143,7 @@ const enUS: Messages = {
     },
     route: {
       target: "Target",
-      group: { server: "Game servers", custom: "Ping page targets", isp: "WAN gateways" },
+      group: { server: "Servers", custom: "Ping page targets", isp: "WAN gateways" },
       run: "Trace route",
       running: "Tracing…",
       setNormal: "Set as normal route",
@@ -1151,7 +1151,7 @@ const enUS: Messages = {
       copy: "Copy result",
       copied: "Copied",
       operatorOnly: "Only administrators and operators can trace routes.",
-      none: "Nothing to trace: add a target on the Ping page, or a game server in the configuration.",
+      none: "Nothing to trace: add a target on the Ping page, or a server in the configuration.",
       noRuns: "Not traced yet. Trace once while the network is fine and set it as the normal route; trace again when it is slow to compare.",
       noNormal: "No normal route set, nothing to compare with.",
       normal: "Normal",

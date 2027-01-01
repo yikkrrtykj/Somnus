@@ -1143,7 +1143,7 @@ const zhCN = {
     },
     route: {
       target: "目标",
-      group: { server: "游戏服务器", custom: "Ping 页目标", isp: "外网网关" },
+      group: { server: "服务器", custom: "Ping 页目标", isp: "外网网关" },
       run: "测路由",
       running: "测试中…",
       setNormal: "设为正常路由",
@@ -1151,7 +1151,7 @@ const zhCN = {
       copy: "复制结论",
       copied: "已复制",
       operatorOnly: "测路由仅限管理员和运维。",
-      none: "无可测目标：在 Ping 页添加目标，或在配置页填写游戏服务器。",
+      none: "无可测目标：在 Ping 页添加目标，或在配置页填写服务器。",
       noRuns: "尚未测试。网络正常时先测一次，设为正常路由，变慢时再测即可对比。",
       noNormal: "未设正常路由，暂无对比。",
       normal: "正常时",
