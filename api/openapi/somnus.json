@@ -14101,6 +14101,7 @@
               "seen",
               "only",
               "unknown",
+              "inside",
               "none"
             ]
           },
@@ -14184,6 +14185,7 @@
               "seen",
               "only",
               "unknown",
+              "inside",
               "none"
             ]
           },
@@ -14277,6 +14279,7 @@
                   "seen",
                   "only",
                   "unknown",
+                  "inside",
                   "none"
                 ]
               },
@@ -14315,6 +14318,9 @@
             "items": {
               "$ref": "#/components/schemas/RouteTarget"
             }
+          },
+          "lines": {
+            "type": "integer"
           },
           "busy": {
             "type": "boolean"
@@ -14355,6 +14361,7 @@
                       "seen",
                       "only",
                       "unknown",
+                      "inside",
                       "none"
                     ]
                   },
@@ -14389,6 +14396,7 @@
         "additionalProperties": false,
         "required": [
           "targets",
+          "lines",
           "busy",
           "target"
         ]

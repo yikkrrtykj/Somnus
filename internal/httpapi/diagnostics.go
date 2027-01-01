@@ -296,12 +296,19 @@ func routeError(err error) error {
 // what is known of that one.
 type routeStatus struct {
 	Targets []routetrace.Target `json:"targets"`
-	Busy    bool                `json:"busy"`
-	Target  *routetrace.View    `json:"target"`
+	// Lines is how many Internet lines there are: with several the players
+	// may leave by another than this server.
+	Lines  int              `json:"lines"`
+	Busy   bool             `json:"busy"`
+	Target *routetrace.View `json:"target"`
 }
 
 func (s *Server) routeView(svc *routetrace.Service, w http.ResponseWriter, r *http.Request, rc *requestContext) error {
-	st := routeStatus{Targets: svc.Targets(rc.ws), Busy: svc.Busy()}
+	lines, err := svc.Lines(r.Context(), rc.ws)
+	if err != nil {
+		return err
+	}
+	st := routeStatus{Targets: svc.Targets(rc.ws), Lines: len(lines), Busy: svc.Busy()}
 	key := r.URL.Query().Get("target")
 	if slices.ContainsFunc(st.Targets, func(t routetrace.Target) bool { return t.Key == key }) {
 		v := svc.View(rc.ws, key)

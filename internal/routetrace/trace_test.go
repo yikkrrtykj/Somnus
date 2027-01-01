@@ -125,7 +125,7 @@ func TestLineOf(t *testing.T) {
 		{"no gateway answers", []Line{telecom, bare}, "203.0.113.5", hops, LineUnknown, ""},
 		{"there is one line", []Line{bare}, "203.0.113.5", hops, LineOnly, "mobile"},
 		{"no line", nil, "203.0.113.5", hops, LineNone, ""},
-		{"a server inside", []Line{bare}, "10.0.0.9", hops[:1], LineNone, ""},
+		{"a server inside", []Line{bare}, "10.0.0.9", hops[:1], LineInside, ""},
 	} {
 		state, l := lineOf(c.lines, c.address, c.hops)
 		name := ""

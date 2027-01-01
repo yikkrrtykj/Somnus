@@ -39,7 +39,8 @@ const (
 	LineSeen    = "seen"    // its gateway is on the way
 	LineOnly    = "only"    // there is no other
 	LineUnknown = "unknown" // several, and none of their gateways answered
-	LineNone    = "none"    // the target is inside, or no line is configured
+	LineInside  = "inside"  // the target is behind no line
+	LineNone    = "none"    // no line is configured
 )
 
 // Hop is one router of the way, or the target at its end.
@@ -173,10 +174,12 @@ func lineOf(lines []Line, address string, hops []Hop) (string, *Line) {
 		}
 	}
 	a, err := netip.ParseAddr(address)
-	if err != nil || a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast() || len(lines) == 0 {
+	switch {
+	case err == nil && (a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast()):
+		return LineInside, nil
+	case len(lines) == 0:
 		return LineNone, nil
-	}
-	if len(lines) == 1 {
+	case len(lines) == 1:
 		return LineOnly, &lines[0]
 	}
 	return LineUnknown, nil

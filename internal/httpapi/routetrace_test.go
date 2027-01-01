@@ -55,7 +55,7 @@ func TestRouteTrace(t *testing.T) {
 	if r := reason(op.do("POST", base, ask, 429, csrf(op)...)); r != routetrace.ErrTooSoon {
 		t.Fatal(r)
 	}
-	if st := data(op.do("GET", base, nil, 200)); len(st["targets"].([]any)) != 1 || st["target"] != nil || st["busy"] != false {
+	if st := data(op.do("GET", base, nil, 200)); len(st["targets"].([]any)) != 1 || st["target"] != nil || st["busy"] != false || st["lines"] != 1.0 {
 		t.Fatalf("%v", st)
 	}
 	if r := reason(op.do("PUT", base+"/normal", map[string]any{"target": ask["target"], "run": "nope"}, 404, csrf(op)...)); r != routetrace.ErrRunUnknown {
