@@ -114,3 +114,22 @@ test("cards that Feishu refuses are told on every page", async ({ page }) => {
   await expect(row).toContainText("签名校验失败");
   await expect(page.getByTestId("top-feishu-failed")).toBeVisible();
 });
+
+// What is typed into a page that is fine stays there while the rest loads.
+test("the sign-in form keeps what is typed while the events load", async ({ page }) => {
+  let go = () => undefined as void;
+  const held = new Promise<void>((r) => (go = r));
+  await page.route("**/api/workspaces", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.goto("/#/admin");
+  const name = page.getByTestId("sign-in").locator('input[name="username"]');
+  await name.fill("somebody");
+  const list = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/workspaces");
+  const live = page.waitForResponse((r) => r.url().includes("/live"));
+  go();
+  await list;
+  await live;
+  await expect(name).toHaveValue("somebody");
+});

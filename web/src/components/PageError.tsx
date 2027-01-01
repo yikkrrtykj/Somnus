@@ -6,11 +6,15 @@ import { reload, reloadSoon, replaced } from "@/lib/version";
 
 // PageError keeps an error in one page from leaving the window blank: it says
 // so and loads the page anew by itself, as nobody stands in front of a big
-// screen.
-export class PageError extends Component<{ children: ReactNode }, { failed: boolean }> {
+// screen. Another page (at) is tried afresh. This is no key: that would build
+// a page that is fine anew, and empty the boxes somebody is typing in.
+export class PageError extends Component<{ at?: string; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+  componentDidUpdate(was: { at?: string }) {
+    if (this.state.failed && was.at !== this.props.at) this.setState({ failed: false });
   }
   render() {
     return this.state.failed ? <Failed /> : this.props.children;

@@ -432,7 +432,7 @@ function Shell() {
         </header>
         <main className={cn("w-full min-w-0 flex-1", view === "infra" ? "flex flex-col" : view === "admin" ? "flex flex-col px-2 pt-2" : "p-2")}>
           {/* A page that fails leaves the navigation usable. */}
-          <PageError key={`${scope}|${view}`}>{body}</PageError>
+          <PageError at={`${scope}|${view}`}>{body}</PageError>
         </main>
       </div>
       </ScaleContext.Provider>
