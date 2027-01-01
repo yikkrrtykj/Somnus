@@ -1,53 +1,35 @@
 # 项目长期上下文
 
-维护日期：2026-12-27。来源：用户项目交接文本、后续服务器执行输出，以及本地 Git/目录核对。
-下述生产结论来自用户交接或执行反馈；Agent 未连接公司服务器，也未独立重新做生产验收。
+维护日期：2027-01-01。只写长期有效的约束；当前任务、TODO 和验收状态以 [开放 Issues](https://github.com/yikkrrtykj/somnus/issues) 和 PR 为准。
 
 ## 环境与协作
 
 - 仓库：`https://github.com/yikkrrtykj/somnus`（原名 `monitor-autoconfig`，旧地址由 GitHub 跳转，不要再用旧名新建仓库）。程序、服务、服务器目录和 Go module 都叫 `somnus`。
-- 公司服务器的地址和目录不写进仓库（仓库公开），需要时问用户。
-- Agent 分析、实施限定修复、审查提交，提供完整部署验收命令；服务器由用户复制命令执行。默认中文。
-- 当前代码更新使用 Issue + `codex/` 分支 + PR，详见 [Git 工作流](GIT_WORKFLOW.md)；历史直接 push main 的记录见 [原文归档 #44](https://github.com/yikkrrtykj/somnus/issues/44)。禁止 amend、rebase 和 force push。
-- 不制作 Linux 验证包或单独测试镜像；本地缺 Linux Python 3.13、Node 22 或 ShellCheck 只记录未测，不单独阻止 push。
-- 不删除、移动或提交服务器既有 untracked `.env` 备份、日志、`VERSION` 和运行目录。
-- Golden appliance 已冻结且 `.git` 已故意删除；禁止访问或修改 Golden。
+- 仓库公开。服务器和设备的实际地址、团体字、Webhook、密码和赛事内部信息不写进仓库、Issue 和 PR，需要时问用户。
+- Agent 不连接用户的服务器和设备。安装、升级和现场验收由用户执行，Agent 给出完整命令和预期结果。默认中文。
+- 代码更新使用 Issue、`codex/` 分支和 PR，见 [Git 工作流](GIT_WORKFLOW.md)。
+- 旧版（Python、LibreNMS、Docker 部署）的代码和文档只在标签 [`v2.2.5`](https://github.com/yikkrrtykj/somnus/tree/v2.2.5)，仍有服务器在用，不得用 `main` 更新。
 
-## ISP 与 Hillstone HA 冻结模型
+## 运行方式
 
-ISP 已多轮生产验证，除真实生产故障外不重新审查或重构。
+单台 Linux 服务器，systemd 管理，不用 Docker，可离线安装。组成见 [README 系统组成](../README.md#系统组成)，安装、升级、退回和备份见 [安装与运维手册](operations/INSTALL.zh-CN.md)。
 
-| 地址 | 职责 |
-|---|---|
-| 虚拟 IP | HA logical VIP；ISP/WAN authoritative inventory source；LibreNMS ping-only |
-| 两台实机各自的管理 IP | 物理 HA 单元；full SNMP / health / uptime |
+网页使用 HTTP，只在内网或 VPN 使用。监控页面和大屏免登录，MAC 地址和序列号登录后才显示；修改配置、报告、日志、测速和导出需要登录。
 
-实际地址只在服务器配置里，不写进仓库。
+## 业务约束
 
-`FIREWALL_SNMP_COMMUNITY` 的实际值保留在服务器配置，不把交接中的真实采集凭据复制进 Git。
+1. 选手 Ping 不计入基础设施健康统计，选手断线不发告警。
+2. AP 控制器在线和 AP 能否 Ping 通是两件事，分别告警。
+3. 外网线路和防火墙主备成员的流量不重复汇总；Tunnel 接口有流量不能证明 IPsec SA 正常。
+4. 未知和过期不得计为正常，也不得写成 0。
+5. 防火墙主备时，两台实机各用自己的管理地址采集，流量、Ping 和状态分开显示；虚拟地址不当作一台设备。
+6. 座位来自交换机端口描述 `team x-y`，由 ARP 和 MAC 表对应到设备。
+7. 断网期间不补发积压告警，恢复后合成一张；飞书拒收期间出现、恢复发送后仍未恢复的告警同样合成一张。
 
-- 历史生产：自动发现/普通大屏 5 个 ISP；Tournament 为 2、2、1，共 3 页。
-- Canonical telemetry identity 为 `metric_target + metric_ifindex`；`display_name` 仅显示；`metric_name` 用于原生标签、诊断和旧数据兼容。
-- `targets[]` 是可选 availability target；无 gateway 的 WAN 也必须保留 inventory。
-- Canonical AUTO flag 为 `ISP_GATEWAY_AUTO_DISCOVER`；`BIGSCREEN_ISP_AUTO_DISCOVER` 为兼容 alias，值冲突必须失败。
-- AUTO=true 时，`BIGSCREEN_ISP_NAMES` 和 `BIGSCREEN_ISP_IPS` 仅作 metadata。
+## 通知安全
 
-## 公司设备删除安全
+不为测试主动向真实飞书群发消息。测试使用模拟接收端；恢复旧备份后先停发，由用户确认后再开始。
 
-```ini
-DEVICE_PENDING_DELETE_ENABLED=true
-DEVICE_AUTO_DELETE_ENABLED=true
-DEVICE_AUTO_DELETE_DRY_RUN=true
-DEVICE_AUTO_DELETE_DRY_RUN_NOTIFY=false
-```
+## 历史资料
 
-未获用户明确批准，禁止设置 `DEVICE_AUTO_DELETE_DRY_RUN=false`。不执行真实生产设备 DELETE，不为测试主动发送飞书消息。
-部署前核对 `.env` 与 Compose 渲染值，部署后核对 Bridge 运行时值；不能只看示例配置。
-
-## 稳定的事故存储约束
-
-读取最多 `16 MiB + 1`；1000 条事故、每条 200 events、单条 64 KiB、文件 16 MiB；UTF-8 计算与实际序列化一致。损坏 JSON、UTF-8、非列表根节点和不安全历史明确失败；PATCH 状态与 event 一起成功或失败。旧超限数据不裁剪/删除，允许对应维度不增长或缩小；容量错误 HTTP 409，损坏存储 HTTP 500。mkdir/write/replace 的 OSError 转为安全错误，保留 `require_write()` 权限语义。
-
-## 历史证据与活跃任务
-
-迁移前本文件原文见 [归档 Issue #44](https://github.com/yikkrrtykj/somnus/issues/44)。历史 Batch 5.1、5.2 的验收记录分别见 [#21](https://github.com/yikkrrtykj/somnus/issues/21)、[#22](https://github.com/yikkrrtykj/somnus/issues/22)；其余迭代原文见 #18–#24。当前任务、TODO 和生产状态以 [开放 Issues](https://github.com/yikkrrtykj/somnus/issues) 为准。A-02.1 尚待生产验收，见 [#13](https://github.com/yikkrrtykj/somnus/issues/13)。
+旧上下文、TODO、STATUS 和迭代记录的原文已转存：[#16–#24](https://github.com/yikkrrtykj/somnus/issues/16)、[#44](https://github.com/yikkrrtykj/somnus/issues/44)。现场验收清单见 [#363](https://github.com/yikkrrtykj/somnus/issues/363)。
