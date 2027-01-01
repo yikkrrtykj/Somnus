@@ -20,11 +20,15 @@ function Cell({ h, end }: { h: RouteHop | undefined; end: number }) {
   if (!h.answered) return <span className="text-slate-500">{t("live.route.silent")}</span>;
   return (
     <span className="flex flex-col gap-x-3 sm:flex-row sm:items-baseline">
-      <span className="break-all text-slate-100 sm:min-w-[7.5rem]">{h.addresses.join(" / ")}</span>
-      <span className="whitespace-nowrap text-slate-400">
-        {fmtMs(h.rtt_ms)}
-        {h.answered < h.sent ? ` · ${h.answered}/${h.sent}` : ""}
-        {h.target ? ` · ${t("live.route.isTarget")}` : ""}
+      <span className="flex flex-wrap gap-x-2 text-slate-100 sm:min-w-[7.5rem]">
+        {h.addresses.map((a) => (
+          <span key={a}>{a}</span>
+        ))}
+      </span>
+      <span className="flex flex-wrap gap-x-2 text-slate-400 [&>span]:whitespace-nowrap">
+        <span>{fmtMs(h.rtt_ms)}</span>
+        {h.answered < h.sent ? <span>{t("live.route.answers", { n: h.answered, of: h.sent })}</span> : null}
+        {h.target ? <span>{t("live.route.isTarget")}</span> : null}
       </span>
     </span>
   );
@@ -82,7 +86,7 @@ function Result({ run, normal, lines }: { run: RouteRunView | (RouteRun & { diff
       <div className="space-y-0.5">
         {first ? (
           <p className={cn("text-sm font-semibold", trouble ? "text-state-degraded" : "text-slate-100")} data-testid="route-says">
-            {[first, ...rest].join(i18n.language.startsWith("zh") ? "，" : ", ")}
+            {[first, ...rest].join(t("live.route.join"))}
           </p>
         ) : null}
         <p className="flex flex-wrap gap-x-4 text-xs tabular-nums text-slate-400">

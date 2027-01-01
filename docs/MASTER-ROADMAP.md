@@ -26,7 +26,7 @@
 | 组件 | 职责 |
 | --- | --- |
 | **Prometheus** | 时序存储、抓取调度、预聚合和历史查询；只监听本机，页面不直接查询。 |
-| **somnus-probe（Rust）** | ICMP、TCP 端口和网页检测，2.2.9 起取代 Blackbox Exporter。 |
+| **somnus-probe（Rust）** | ICMP、TCP 端口和网页检测，2.2.9 起取代 Blackbox Exporter；路由对比的逐跳探测也由它发。 |
 | **somnus-snmp（Rust）** | 读交换机和防火墙的 SNMP：给 Prometheus 的指标和主程序需要的设备内容。与 SNMP Exporter 和 Go 采集并存，对比一致后由管理员切换。 |
 | **SNMP Exporter、Go SNMP 采集** | 默认采集方式；somnus-snmp 在真实设备上跑稳后删除。 |
 | **主程序（Go）** | 调度、UniFi 控制器读取、交换机日志接收、DHCP 读取、身份、快照、SSE 推送、告警、飞书和页面。 |

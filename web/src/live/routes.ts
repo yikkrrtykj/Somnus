@@ -103,8 +103,9 @@ export function routeSays(t: TFunction, r: RouteRun, normal: RouteRun | null, d:
     if (d.moved) out.push(t("live.route.moved", { was: normal.address, is: r.address, ...raw }));
     if (d.other_line) out.push(t("live.route.otherLine", { was: normal.line?.name ?? "", is: r.line?.name ?? "", ...raw }));
     if (d.first) {
-      out.push(t("live.route.from", { n: d.first }));
-      if (d.unseen) out.push(t(d.unseen === 1 ? "live.route.unseenOne" : "live.route.unseen", { a: d.first - d.unseen, b: d.first - 1 }));
+      // Silent hops right before it: it may have begun there.
+      const maybe = d.unseen ? t(d.unseen === 1 ? "live.route.unseenOne" : "live.route.unseen", { a: d.first - d.unseen, b: d.first - 1 }) : "";
+      out.push(t("live.route.from", { n: d.first }) + maybe);
     } else if (end) out.push(t("live.route.same"));
     const was = routeEnd(normal);
     if (was && end) out.push(t(d.slower_from ? "live.route.latencyFrom" : "live.route.latency", { was: fmtMs(was.rtt_ms), is: fmtMs(end.rtt_ms), n: d.slower_from }));
@@ -130,7 +131,7 @@ function stamp(iso: string): string {
 
 export function routeCopy(t: TFunction, name: string, r: RouteRun, normal: RouteRun | null, d: RouteDiff | null): string {
   const raw = { interpolation: { escapeValue: false } };
-  const comma = t("live.route.copyRun", { what: "", time: "", hops: "", rtt: "" }).replace(/^[^，,]*/, "").slice(0, 1) === "，" ? "，" : ", ";
+  const comma = t("live.route.comma");
   const told = (what: string, x: RouteRun) => {
     const end = routeEnd(x);
     return t("live.route.copyRun", { what, time: stamp(x.at), hops: t("live.route.hops", { n: routeLength(x) }), rtt: end ? fmtMs(end.rtt_ms) : t("live.route.copyNoRtt"), ...raw });
@@ -138,7 +139,7 @@ export function routeCopy(t: TFunction, name: string, r: RouteRun, normal: Route
   const cell = (h: RouteHop | undefined) => {
     if (!h) return "-";
     if (!h.answered) return t("live.route.silent");
-    return `${h.addresses.join("/")} ${fmtMs(h.rtt_ms)}${h.answered < h.sent ? ` ${h.answered}/${h.sent}` : ""}`;
+    return `${h.addresses.join("/")} ${fmtMs(h.rtt_ms)}${h.answered < h.sent ? ` ${t("live.route.answers", { n: h.answered, of: h.sent })}` : ""}`;
   };
   const against = normal && normal.id !== r.id ? normal : null;
   const last = Math.max(routeLength(r), against ? routeLength(against) : 0);
@@ -152,7 +153,7 @@ export function routeCopy(t: TFunction, name: string, r: RouteRun, normal: Route
     lineSays(t, r),
     ...(against ? [told(t("live.route.normal"), against)] : []),
     told(t("live.route.current"), r),
-    ...(against || !routeEnd(r) ? [t("live.route.copyResult", { text: routeSays(t, r, against, d).join(comma), ...raw })] : []),
+    ...(against || !routeEnd(r) ? [t("live.route.copyResult", { text: routeSays(t, r, against, d).join(t("live.route.join")), ...raw })] : []),
     "",
     against ? `${t("live.route.hop")} | ${t("live.route.normal")} | ${t("live.route.current")}` : `${t("live.route.hop")} | ${t("live.route.current")}`,
     ...rows,
