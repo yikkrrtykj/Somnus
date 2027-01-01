@@ -116,7 +116,7 @@ const pairSection = !pairs.length
 ${pairs.map((s) => `<div class="finding"><b>${esc(s.scenario)} / ${esc(s.view)}</b> <span class="muted">${esc(s.size)} · ${esc(s.lang)} · ${esc(s.user)}</span><div class="ev"><img loading="lazy" style="height:260px" src="before/${esc(s.file)}" data-full="before/${esc(s.file)}" title="修改前"><img loading="lazy" style="height:260px" src="shots/${esc(s.file)}" data-full="shots/${esc(s.file)}" title="修改后"></div></div>`).join("\n")}`;
 
 const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Somnus.0 RC.4 视觉审查册</title>
+<title>Somnus RC.4 视觉审查册</title>
 <style>
 :root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;font:14px/1.55 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#0b0f17;color:#cbd5e1}
 header{position:sticky;top:0;z-index:5;background:#0b0f17ee;border-bottom:1px solid #1e293b;padding:10px 20px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
@@ -131,7 +131,7 @@ select{background:#111827;color:#e2e8f0;border:1px solid #334155;border-radius:4
 #lb{position:fixed;inset:0;background:#000d;display:none;z-index:20;overflow:auto;cursor:zoom-out}#lb img{max-width:none;display:block;margin:20px auto}#lb p{text-align:center;color:#e2e8f0}
 code{color:#fda4af}
 </style></head><body>
-<header><b>Somnus.0 RC.4 视觉审查册</b><span class="muted">对照基线 ${esc(baseline)} · 截图提交 ${esc(head)} · 生成于 ${esc(new Date().toISOString())}</span>
+<header><b>Somnus RC.4 视觉审查册</b><span class="muted">对照基线 ${esc(baseline)} · 截图提交 ${esc(head)} · 生成于 ${esc(new Date().toISOString())}</span>
 <nav><a href="#summary">概要</a><a href="#findings">问题报告</a><a href="#coverage">覆盖与 NOT VERIFIED</a><a href="#matrix">覆盖矩阵</a><a href="#inventory">页面清单</a><a href="#gallery">截图</a>${r3.length ? `<a href="#uir3">UI-R3</a>` : ""}${r4.length ? `<a href="#rc4">RC.4</a>` : ""}${metrics.length ? `<a href="#metrics">量化</a>` : ""}${pairs.length ? `<a href="#pairs">修改前后</a>` : ""}</nav></header>
 <main>
 <h2 id="summary">概要</h2>
@@ -176,7 +176,7 @@ writeFileSync(join(out, "index.html"), html);
 const notVerified = cov.filter((c) => c.status !== "VERIFIED");
 const r4Png = r4Shots;
 const md = [
-  `# Somnus.0 RC.4 视觉审查报告`,
+  `# Somnus RC.4 视觉审查报告`,
   ``,
   `- 截图提交：${head}；对照基线：${baseline}；生成于 ${new Date().toISOString()}`,
   `- 全部截图来自真实 Go 二进制 + SQLite + 内嵌 React 构建，数据为合成数据（确定性模拟 Prometheus、模拟 Cisco IOS、回环 SNMP 合成交换机）。不是现场验收证据。`,
