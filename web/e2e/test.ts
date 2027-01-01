@@ -1,5 +1,6 @@
 import { test as base, type BrowserContext } from "@playwright/test";
 import { call, signIn, type Session } from "./monitor";
+import { resolveBase } from "./server";
 
 // The browser tests share one server and its accounts. What one test leaves
 // behind must not decide how the next one ends, on a slow computer either.
@@ -12,15 +13,17 @@ const ACCOUNTS = ["admin", "oper", "view"];
 
 // The language of an account is stored on the server and wins over the one of
 // the browser: a test that chose English would leave it to all after it.
-async function forgetLanguage(sessions: Map<string, Session>, name: string) {
+export async function forgetLanguage(sessions: Map<string, Session>, name: string, base?: string) {
+  const target = resolveBase(base);
+  const key = `${target}\0${name}`;
   const path = "/api/me/preferences";
   const once = async () => {
-    const sess = sessions.get(name) ?? (await signIn(name));
-    sessions.set(name, sess);
-    if ((await call("GET", path, sess)).language) await call("PUT", path, sess, { language: "" });
+    const sess = sessions.get(key) ?? (await signIn(name, target));
+    sessions.set(key, sess);
+    if ((await call("GET", path, sess, undefined, target)).language) await call("PUT", path, sess, { language: "" }, target);
   };
   await once().catch(() => {
-    sessions.delete(name); // expired
+    sessions.delete(key); // expired
     return once();
   });
 }
@@ -55,8 +58,9 @@ export const test = base.extend<{ browserLanguage: void }, { sessions: Map<strin
   ],
   // Every test starts in the language of its browser.
   browserLanguage: [
-    async ({ sessions }, use) => {
-      for (const name of ACCOUNTS) await forgetLanguage(sessions, name);
+    async ({ baseURL, sessions }, use) => {
+      const target = resolveBase(baseURL);
+      for (const name of ACCOUNTS) await forgetLanguage(sessions, name, target);
       await use();
     },
     { auto: true },

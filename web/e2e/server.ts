@@ -6,8 +6,13 @@ import { fileURLToPath } from "node:url";
 import { FAKE_PROM_PORT } from "./fakeprom";
 
 export const PORT = 18191;
+export function resolveBase(raw = process.env.E2E_BASE_URL): string {
+  const v = raw?.trim();
+  return (v ? v : `http://127.0.0.1:${PORT}`).replace(/\/+$/, "");
+}
+export const HAS_EXTERNAL_BASE = Boolean(process.env.E2E_BASE_URL?.trim());
 // An already running server (global-setup.ts) or the one started here.
-export const BASE = process.env.E2E_BASE_URL ?? `http://127.0.0.1:${PORT}`;
+export const BASE = resolveBase();
 export const PASSWORD = "e2e correct horse battery";
 export const USERS = { admin: "admin", oper: "operator", view: "viewer", changer: "viewer" } as const;
 

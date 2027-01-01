@@ -2,7 +2,7 @@ import { createServer, connect, type AddressInfo, type Server } from "node:net";
 import { networkInterfaces } from "node:os";
 import { expect, test } from "./test";
 import { save } from "./config-nav";
-import { PASSWORD, PORT } from "./server";
+import { HAS_EXTERNAL_BASE, PASSWORD, PORT } from "./server";
 
 // The console opened the way the venue does: http://<server IP>, not
 // localhost. Browsers treat that as an insecure context and take away part
@@ -33,7 +33,7 @@ test.afterAll(() => {
 });
 
 test("by server IP: every page without an account, sign in at the configuration, save a team name, open the big screen", async ({ browser }) => {
-  test.skip(!ip || !!process.env.E2E_BASE_URL, "needs a LAN address and the local server");
+  test.skip(!ip || HAS_EXTERNAL_BASE, "needs a LAN address and the local server");
   const ctx = await browser.newContext({ baseURL: base });
   const page = await ctx.newPage();
   const errors: string[] = [];

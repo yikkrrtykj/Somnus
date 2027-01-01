@@ -1,4 +1,4 @@
-import { BASE, PASSWORD } from "./server";
+import { BASE, PASSWORD, resolveBase } from "./server";
 
 // 2.0-D E2E: configures the demo Workspace monitoring (device Ping, infra,
 // topology and static player discovery) through the real configuration
@@ -47,8 +47,12 @@ export interface Session {
   csrf: string;
 }
 
-export async function call(method: string, path: string, sess: Session, body?: unknown): Promise<Json> {
-  const r = await fetch(`${BASE}${path}`, {
+function apiURL(base: string, path: string): string {
+  return `${resolveBase(base)}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
+export async function call(method: string, path: string, sess: Session, body?: unknown, base = BASE): Promise<Json> {
+  const r = await fetch(apiURL(base, path), {
     method,
     headers: { "Content-Type": "application/json", Accept: "application/json", Cookie: sess.cookie, "X-CSRF-Token": sess.csrf },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -58,15 +62,15 @@ export async function call(method: string, path: string, sess: Session, body?: u
   return (j.data ?? {}) as Json;
 }
 
-export async function signIn(username: string): Promise<Session> {
-  const login = await fetch(`${BASE}/api/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password: PASSWORD }) });
+export async function signIn(username: string, base = BASE): Promise<Session> {
+  const login = await fetch(apiURL(base, "/api/auth/login"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password: PASSWORD }) });
   if (!login.ok) throw new Error(`login: ${login.status}`);
   const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
   const csrf = ((await login.json()) as { data: { csrf_token: string } }).data.csrf_token;
   return { cookie, csrf };
 }
 
-export const signInAdmin = () => signIn("admin");
+export const signInAdmin = (base = BASE) => signIn("admin", base);
 
 export type Config = Json & { bigscreen?: { layout?: string; stage_groups?: number[][] }; monitor?: Json & { players?: Json } };
 
