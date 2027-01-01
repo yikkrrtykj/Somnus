@@ -40,7 +40,7 @@ func BenchmarkSSEWriteFrameSitePing(b *testing.B) {
 	b.SetBytes(int64(len(payload)))
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, err := sw.sendPreencoded("abcdef012345-1a2b3c4d-1-12345", "domain", payload); err != nil {
+		if _, err := sw.sendPreencoded("abcdef012345-1a2b3c4d-1-12345", "domain", payload, nil); err != nil {
 			b.Fatal(err)
 		}
 	}

@@ -1127,8 +1127,9 @@ func (e *Engine) PortStates(ctx context.Context, ws string, addr netip.Addr) (ma
 }
 
 // ReadSoon brings the next run of a class (ClassInventory, ClassFDB, ClassARP)
-// of a device forward to now, for a comparison that waits for it.
-func (e *Engine) ReadSoon(address netip.Addr, class string) {
+// of a device forward to now, for what waits for it. It reports whether it
+// could: not while the device is being read or does not answer.
+func (e *Engine) ReadSoon(address netip.Addr, class string) bool {
 	e.mu.Lock()
 	var in []string
 	for ws, w := range e.active {
@@ -1137,9 +1138,11 @@ func (e *Engine) ReadSoon(address netip.Addr, class string) {
 		}
 	}
 	e.mu.Unlock()
+	done := false
 	for _, ws := range in {
-		e.d.Scheduler.Sooner(sched.Key{Workspace: ws, Source: SourceSNMP, Target: address.String(), Class: class}, time.Now())
+		done = e.d.Scheduler.Sooner(sched.Key{Workspace: ws, Source: SourceSNMP, Target: address.String(), Class: class}, time.Now()) || done
 	}
+	return done
 }
 
 // Resume reads a device again now: its Ping just recovered, so nothing

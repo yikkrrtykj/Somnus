@@ -334,6 +334,7 @@ type sseWriter struct {
 	rc       *http.ResponseController
 	max      time.Duration
 	maxBytes int
+	zip      *gzipStream // nil: as it is
 }
 
 // sendRevoked tells the client its session or rights changed (the stream
@@ -350,14 +351,16 @@ func (sw sseWriter) send(id, event string, data any) error {
 			return err
 		}
 	}
-	return sw.writeFrame(id, event, b)
+	return sw.writeFrame(id, event, b, nil)
 }
 
-func (sw sseWriter) sendPreencoded(id, event string, data []byte) (oversized bool, err error) {
+// sendPreencoded sends data; packed returns pack(data) where that may be
+// there already (nil: it is not).
+func (sw sseWriter) sendPreencoded(id, event string, data []byte, packed func() []byte) (oversized bool, err error) {
 	if sw.maxBytes > 0 && len(data) > sw.maxBytes {
 		return true, nil
 	}
-	return false, sw.writeFrame(id, event, data)
+	return false, sw.writeFrame(id, event, data, packed)
 }
 
 // frameBufs holds the buffers frames are assembled in: a domain event of a
@@ -368,7 +371,7 @@ var frameBufs = sync.Pool{New: func() any { b := make([]byte, 0, 4096); return &
 // maxPooledFrame bounds the buffers kept for reuse.
 const maxPooledFrame = 4 << 20
 
-func (sw sseWriter) writeFrame(id, event string, b []byte) error {
+func (sw sseWriter) writeFrame(id, event string, b []byte, packed func() []byte) error {
 	_ = sw.rc.SetWriteDeadline(time.Now().Add(sw.max))
 	bp := frameBufs.Get().(*[]byte)
 	msg := (*bp)[:0]
@@ -378,10 +381,21 @@ func (sw sseWriter) writeFrame(id, event string, b []byte) error {
 	if event != "" {
 		msg = append(append(append(msg, "event: "...), event...), '\n')
 	}
-	if b != nil {
-		msg = append(append(append(msg, "data: "...), b...), '\n')
+	switch {
+	case b == nil:
+		msg = append(msg, '\n')
+		if sw.zip != nil {
+			msg = sw.zip.frame(nil, msg, nil, nil, nil)
+		}
+	case sw.zip != nil:
+		if packed == nil {
+			packed = func() []byte { return pack(b) }
+		}
+		head := append([]byte(nil), append(msg, "data: "...)...)
+		msg = sw.zip.frame(msg[:0], head, b, packed(), []byte("\n\n"))
+	default:
+		msg = append(append(append(msg, "data: "...), b...), '\n', '\n')
 	}
-	msg = append(msg, '\n')
 	// One write of the whole frame, as before: the same bytes reach the
 	// connection in the same writes.
 	_, err := sw.w.Write(msg)
@@ -397,10 +411,19 @@ func (sw sseWriter) writeFrame(id, event string, b []byte) error {
 
 func (sw sseWriter) comment(text string) error {
 	_ = sw.rc.SetWriteDeadline(time.Now().Add(sw.max))
-	if _, err := io.WriteString(sw.w, ": "+text+"\n\n"); err != nil {
+	if err := sw.text(": " + text + "\n\n"); err != nil {
 		return err
 	}
 	return sw.rc.Flush()
+}
+
+func (sw sseWriter) text(s string) error {
+	b := []byte(s)
+	if sw.zip != nil {
+		b = sw.zip.frame(nil, b, nil, nil, nil)
+	}
+	_, err := sw.w.Write(b)
+	return err
 }
 
 // recheckStream verifies session, role/permission validity, and active workspace
@@ -456,10 +479,21 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, rc *requestC
 	h.Set("Content-Type", "text/event-stream; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
+	h.Add("Vary", "Accept-Encoding")
 	sw := sseWriter{w: w, rc: http.NewResponseController(w), max: o.WriteTimeout, maxBytes: o.MaxEventBytes}
+	if acceptsGzip(r.Header.Values("Accept-Encoding")) {
+		h.Set("Content-Encoding", "gzip")
+		sw.zip = &gzipStream{}
+	}
+	w.WriteHeader(http.StatusOK)
+	if sw.zip != nil {
+		if _, err := w.Write(gzipHeader); err != nil {
+			return nil
+		}
+		defer func() { _, _ = w.Write(sw.zip.end()) }()
+	}
 	ctx := r.Context()
-	if _, err := io.WriteString(w, fmt.Sprintf("retry: %d\n\n", o.RetryMillis)); err != nil {
+	if err := sw.text(fmt.Sprintf("retry: %d\n\n", o.RetryMillis)); err != nil {
 		return nil
 	}
 	if !s.recheckStream(ctx, rc) {
@@ -490,9 +524,11 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, rc *requestC
 		if identity {
 			payload = e.FullData
 		}
+		packed := func() []byte { return e.Packed(identity, pack) }
 		// If pre-encoded payload missed a real-time expiration transition or is empty,
 		// re-render the single domain cleanly before checking size.
 		if len(payload) == 0 || (e.Available && !e.ValidUntil.IsZero() && !s.now().Before(e.ValidUntil)) {
+			packed = nil
 			if u, _, _, ok := s.deps.Live.SnapshotAndSeq(rc.ws); ok {
 				body := s.render(u, rc, e.Domain)
 				payload, _ = json.Marshal(map[string]any{"domain": e.Domain, "seq": u.Seq, "state": body.Domains[e.Domain]})
@@ -501,7 +537,7 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, rc *requestC
 			}
 		}
 		id := s.deps.Live.FormatWorkspaceID(rc.ws, e.WorkspaceGen, e.N)
-		oversized, err := sw.sendPreencoded(id, "domain", payload)
+		oversized, err := sw.sendPreencoded(id, "domain", payload, packed)
 		if err != nil {
 			return err
 		}
@@ -527,7 +563,7 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request, rc *requestC
 		if merr != nil {
 			return merr
 		}
-		oversized, err := sw.sendPreencoded(u.EventID, event, b)
+		oversized, err := sw.sendPreencoded(u.EventID, event, b, nil)
 		if err != nil {
 			return err
 		}

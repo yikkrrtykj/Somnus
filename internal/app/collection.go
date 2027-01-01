@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"io"
+	"net/netip"
 	"os"
 	"sync"
 	"time"
@@ -37,7 +38,8 @@ func (a *App) newCollection() (*collect.Engine, *sched.Scheduler, error) {
 		ARP:    snmp.NewARPCache(snmp.DefaultARPLimits(), 15*time.Minute),
 		Epochs: a.epochs})
 	if a.SNMPReader != nil {
-		a.SNMPReader.soon = e.ReadSoon // the jobs have the names of the classes
+		// The jobs have the names of the classes.
+		a.SNMPReader.soon = func(addr netip.Addr, job string) { e.ReadSoon(addr, job) }
 	}
 	if a.Infra != nil {
 		e.SetWANSink(a.Infra)

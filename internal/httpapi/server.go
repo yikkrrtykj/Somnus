@@ -458,6 +458,13 @@ func noteworthy(method string, status int, took time.Duration, stream bool) bool
 func (s *Server) serve(w http.ResponseWriter, r *http.Request, route Route) {
 	started := time.Now()
 	sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+	// Not the answers to a sign-in: what is secret is not compressed together
+	// with what somebody else may choose.
+	if !route.Stream && !strings.HasPrefix(route.Path, "/api/auth/") && acceptsGzip(r.Header.Values("Accept-Encoding")) {
+		zip := &zipAnswer{ResponseWriter: w}
+		defer zip.finish()
+		sw.ResponseWriter = zip
+	}
 	rc := &requestContext{id: requestID(r)}
 	limit := cmp.Or(route.Timeout, s.deps.RequestTimeout)
 	ctx, cancel := context.WithTimeout(r.Context(), limit)

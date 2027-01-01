@@ -135,6 +135,12 @@ type Service struct {
 	// burstUntil: when the hold of each Workspace and card kind ends (assess
 	// only).
 	burstUntil map[string]time.Time
+	// channels: the sendKey of each active Workspace ("": off); results: how
+	// its last card ended; missed: there may be open alerts whose card failed
+	// (missed.go).
+	channels map[string]string
+	results  map[string]sendResult
+	missed   map[string]bool
 }
 
 // off is why this instance sends nothing whatever the Workspaces say, or "".
@@ -433,6 +439,13 @@ func (s *Service) deliver(ctx context.Context, scopes []Scope, now time.Time) er
 	if offline {
 		return errors.Join(errs...)
 	}
+	for _, sc := range scopes {
+		if sc.Active && !held[sc.ID] {
+			if err := s.tellMissed(ctx, sc.ID, now); err != nil {
+				errs = append(errs, fmt.Errorf("%s: alerts whose card failed: %w", sc.ID, err))
+			}
+		}
+	}
 	if err := s.dispatch(ctx, now, held); err != nil {
 		errs = append(errs, err)
 	}
@@ -478,6 +491,11 @@ func (s *Service) Evaluate(ctx context.Context, sc Scope, now time.Time) error {
 	}
 	if sc.Active && ch.Enabled && s.sends != nil {
 		s.sends[sc.ID] = true
+	}
+	if sc.Active {
+		if err := s.noteChannel(ctx, sc.ID, ch); err != nil {
+			return err
+		}
 	}
 	var sigs []Signal
 	if sc.Active && s.Signals != nil {
@@ -915,6 +933,7 @@ func (s *Service) deliverClaimed(ctx context.Context, cfg resolvedConfig, d due,
 		default:
 			code, state = "error", DeliveryFailed
 		}
+		s.noteSend(d.ws, ch, state, code)
 	}
 
 	var lastErr any

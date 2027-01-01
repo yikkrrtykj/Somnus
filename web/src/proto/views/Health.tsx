@@ -3,6 +3,7 @@ import { domainView, useLive, useNow } from "@/live/live";
 import type { State } from "@/live/state";
 import { fmtBytes, fmtAge, fmtPct, fmtTime } from "../format";
 import { cn } from "@/lib/utils";
+import { useDeliveryError } from "@/components/FeishuSending";
 import { Panel, StatePill, stateText } from "../ui";
 import { DataState } from "./Bigscreen";
 import { SnmpReader } from "./SnmpReader";
@@ -115,9 +116,11 @@ const kindState: Record<Kind, State> = { normal: "normal", abnormal: "critical",
 // Internal reason codes as words; the raw code is their tooltip.
 function useReasonText() {
   const { t, i18n } = useTranslation();
+  const word = useDeliveryError();
   return (raw?: string): string | null => {
     if (!raw) return null;
     const [code] = raw.split(":", 1) as [string];
+    if (code === "feishu_failed" || code === "feishu_retrying") return `${t(`proto.health.code.${code}`)} (${word(raw.slice(code.length + 1))})`;
     const base = code.startsWith("wal_") && code !== "wal_status_unavailable" ? "wal_level" : code;
     const k = `proto.health.code.${base}`;
     return i18n.exists(k) ? t(k as "proto.health.code.not_yet_published") : null;
