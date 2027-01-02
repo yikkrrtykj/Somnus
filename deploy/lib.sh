@@ -608,14 +608,79 @@ check_environment_file() {
   done
 }
 
+# With --root or --no-systemd, follow systemd's unit_file_find_dropin_paths
+# for the installed (non-template) service names. Within each search path
+# try the exact name then successively shorter dash prefixes. Type-wide
+# directories come last, even when the type-wide file lives in /etc.
+offline_dropins() {
+  local service="$1" base stem dir file
+  local -a dirs=() roots=(
+    /etc/systemd/system.control /run/systemd/system.control /run/systemd/transient
+    /run/systemd/generator.early "$UNIT_DIR" /etc/systemd/system.attached
+    /run/systemd/system /run/systemd/system.attached /run/systemd/generator
+    /usr/local/lib/systemd/system /usr/lib/systemd/system /lib/systemd/system
+    /run/systemd/generator.late
+  )
+  for base in "${roots[@]}"; do
+    dirs+=("$base/$service.d")
+    stem="${service%.service}"
+    while [[ "$stem" == *-* ]]; do
+      stem="${stem%-*}"
+      dirs+=("$base/$stem-.service.d")
+    done
+  done
+  for base in "${roots[@]}"; do dirs+=("$base/service.d"); done
+  for dir in "${dirs[@]}"; do
+    dir="${ROOT%/}$dir"
+    [[ -e "$dir" || -L "$dir" ]] || continue
+    [[ -d "$dir" && -r "$dir" && -x "$dir" ]] || die "cannot inspect drop-in directory $dir"
+    [[ -z "$ROOT" || "$(realpath -e -- "$dir")" == "${stage_root%/}"/* ]] || die "drop-in directory outside staging root: $dir"
+    for file in "$dir"/*.conf; do
+      [[ "$file" != *[[:cntrl:]]* ]] || die "unsupported drop-in filename in $dir"
+      printf '%s\t%s\n' "${file##*/}" "$file"
+    done
+  done
+}
+
+# On a live host use the manager's list, including aliases and custom
+# search paths. Don't trust a stale list: start_services reloads the units.
+service_dropins() {
+  local service="$1" properties line loaded=0 current=0 listed=0
+  local -a files=()
+  if [[ -n "$ROOT" || "$USE_SYSTEMD" == 0 ]]; then
+    # Keep the first occurrence of each basename, then apply in byte order.
+    offline_dropins "$service" | LC_ALL=C sort -s -u -t $'\t' -k1,1 | cut -f2-
+    return
+  fi
+  properties="$(systemctl show --all -p LoadState -p NeedDaemonReload -p DropInPaths -- "$service")" || return 1
+  while IFS= read -r line; do
+    case "$line" in
+      LoadState=loaded) loaded=1 ;;
+      NeedDaemonReload=no) current=1 ;;
+      DropInPaths=*) read -r -a files <<< "${line#*=}"; listed=1 ;;
+      *) return 1 ;;
+    esac
+  done <<< "$properties"
+  (( loaded && current && listed )) || return 1
+  # systemctl quotes complex names. Never evaluate its output as shell code.
+  for line in "${files[@]}"; do
+    [[ "$line" == /*.conf ]] || return 1
+    printf '%s\n' "$line"
+  done
+}
+
 # Drop-ins are read in filename order. Empty assignments reset the list
 # for this unit, including entries from earlier drop-ins.
 old_unit_settings() {
-  local service="$1" dir="$2" f line section number value i directive
+  local service="$1" list f line section number value i directive
   local -a sources=() paths=() settings=() passed=()
   local word="^(\"([^\"\\\\]|\\\\.)*\"|'[^']*'|[^[:space:]]+)[[:space:]]*"
-  for f in "$dir/$service.d"/*.conf; do
-    [ -f "$f" ] || continue
+  list="$(service_dropins "$service")" || die "无法核对 $service 的附加配置，请检查文件名和读取权限。Cannot verify drop-ins for $service; check file names and permissions, run systemctl daemon-reload if stale, then retry; service left running"
+  [ -n "$list" ] || return 0
+  while IFS= read -r f; do
+    [[ -L "$f" && "$f" -ef /dev/null ]] && continue
+    [[ -f "$f" && -r "$f" ]] || die "cannot read drop-in $f; service left running"
+    [[ -z "$ROOT" || "$(realpath -e -- "$f")" == "${stage_root%/}"/* ]] || die "drop-in outside staging root: $f"
     number=0
     section=""
     while IFS= read -r line || [ -n "$line" ]; do
@@ -652,7 +717,7 @@ old_unit_settings() {
         done
       fi
     done < "$f" || die "cannot read $f; service left running"
-  done
+  done <<< "$list"
   if (( ${#settings[@]} + ${#passed[@]} )); then printf '%s\n' "${settings[@]}" "${passed[@]}"; fi
   for i in "${!paths[@]}"; do
     check_environment_file "$service" "${sources[i]}" "${paths[i]}" || return 1
@@ -663,9 +728,9 @@ old_unit_settings() {
 # of the services still have a name from before 2.3.2, which that release read
 # and this one does not.
 refuse_old_settings() {
-  local LC_ALL=C dir service found
+  local LC_ALL=C service found stage_root=""
   local old_key='MONITOR_(LISTEN|DATA_DIR|PING_LISTEN|PROBE|PROMETHEUS|SOMNUS_SNMP|SNMP_EXPORTER|SNMP_AUTH_FILE|V1_SNMP_COMMUNITY)'
-  dir="$(p "$UNIT_DIR")"
+  if [[ -n "$ROOT" ]]; then stage_root="$(realpath -e -- "$ROOT")" || die "cannot resolve staging root"; fi
   found="$(
     # Apply the same glob rules to drop-ins and environment files.
     unset GLOBIGNORE
@@ -675,7 +740,7 @@ refuse_old_settings() {
     grep -HnoE -e "\\b${old_key}\\b" -e '"monitor_(enabled|file|refresh_interval|custom_target_dir|player_target_dir|infra_target_dir)"' "$(config_path)" |
       sed -E 's/^([^:]*:[0-9]+:)/\1 /' || [ "$?" -eq 1 ] || exit 1
     for service in "$UNIT_NAME" somnus-{probe,prometheus,snmp-exporter,snmp}.service; do
-      old_unit_settings "$service" "$dir" || exit 1
+      old_unit_settings "$service" || exit 1
     done
   )" || die "cannot verify service settings; service left running"
   [ -n "$found" ] || return 0

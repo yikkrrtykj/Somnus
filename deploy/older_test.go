@@ -325,6 +325,82 @@ func TestUpgradeFrom232AndBack(t *testing.T) {
 		sameTree(t, "restored", was, tree(t, s.root, byItself))
 		holds(t, "restored", before, db(s))
 	})
+	t.Run("drop-in search", func(t *testing.T) {
+		t.Parallel()
+		s := used232(t, old)
+		const (
+			runtime = "run/systemd/system/somnus.service.d/own.conf"
+			local   = "etc/systemd/system/somnus.service.d/"
+			vendor  = "usr/lib/systemd/system/"
+			oldFile = "[Service]\nEnvironmentFile=-/etc/default/somnus-*.env\n"
+			reset   = "[Service]\nEnvironmentFile=\n"
+		)
+		s.put("etc/default/somnus-a.env", "MONITOR_LISTEN=secret-word\n")
+		check := func(wantOld bool) {
+			t.Helper()
+			out, err := s.script(now, "upgrade.sh", "--dry-run")
+			if (err != nil) != wantOld || strings.Contains(out, "somnus-a.env:1: MONITOR_LISTEN") != wantOld || strings.Contains(out, "secret-word") {
+				t.Fatalf("expected old setting %t, got %v", wantOld, err)
+			}
+		}
+		s.put(runtime, oldFile)
+		check(true)
+		s.put(local+"own.conf", "[Service]\nEnvironment=SOMNUS_LISTEN=127.0.0.1:9\n")
+		check(false)
+		// A later filename clears the list even from a lower priority directory.
+		s.put(local+"10-first.conf", oldFile)
+		s.put(vendor+"somnus.service.d/20-last.conf", reset)
+		check(false)
+		s.put(vendor+"service.d/30-shared.conf", oldFile)
+		check(true)
+		s.put("run/systemd/system/service.d/30-shared.conf", reset)
+		check(false)
+		s.put("usr/local/lib/systemd/system/somnus-.service.d/40-prefix.conf", oldFile)
+		check(true)
+		s.put("etc/systemd/system/somnus-.service.d/40-prefix.conf", reset)
+		check(false)
+		// The more specific prefix wins within the same search directory.
+		s.put("etc/systemd/system/somnus-snmp-.service.d/40-prefix.conf", oldFile)
+		check(true)
+		mask := filepath.Join(s.root, "etc/systemd/system/somnus-snmp-exporter.service.d/40-prefix.conf")
+		must(t, os.MkdirAll(filepath.Dir(mask), 0o755))
+		must(t, os.Symlink("/dev/null", mask))
+		check(false)
+		// A dangling, unmasked file cannot be checked. It must not be skipped.
+		must(t, os.Symlink("missing", filepath.Join(s.root, local+"broken.conf")))
+		if out, err := s.script(now, "upgrade.sh", "--dry-run"); err == nil || !strings.Contains(out, "broken.conf") {
+			t.Fatal("unreadable drop-in did not stop the upgrade")
+		}
+	})
+	t.Run("manager drop-ins", func(t *testing.T) {
+		t.Parallel()
+		s := used232(t, old)
+		mock := t.TempDir()
+		must(t, os.WriteFile(filepath.Join(mock, "systemctl"), []byte(`#!/bin/sh
+[ "$1" = show ] || exit 1
+[ "$STALE" != unavailable ] || exit 1
+printf 'LoadState=loaded\nNeedDaemonReload=%s\nDropInPaths=%s\n' "$STALE" "$DROPS"
+`), 0o755))
+		s.put("outside/10-alias.conf", "[Service]\nEnvironmentFile="+s.root+"/etc/default/*.env\n")
+		s.put("outside/20-clear.conf", "[Service]\nEnvironmentFile=\n")
+		s.put("etc/default/test.env", "MONITOR_LISTEN=secret-word\n")
+		first := s.root + "/outside/10-alias.conf"
+		for _, tc := range []struct{ files, stale, want string }{
+			{first, "no", "test.env:1: MONITOR_LISTEN"},
+			{first + " " + s.root + "/outside/20-clear.conf", "no", ""},
+			{"", "no", ""},
+			{"", "yes", "daemon-reload"},
+			{"", "unavailable", "Cannot verify drop-ins"},
+			{`"/ambiguous path.conf"`, "no", "Cannot verify drop-ins"},
+		} {
+			env := append(os.Environ(), "PATH="+mock+string(os.PathListSeparator)+os.Getenv("PATH"), "DROPS="+tc.files, "STALE="+tc.stale)
+			out, err := runScriptEnv(env, filepath.Join(now, "deploy/upgrade.sh"), "--dry-run", "--no-user",
+				"--prefix", s.root+"/opt/somnus", "--etc", s.root+"/etc/somnus", "--data", s.root+"/var/lib/somnus", "--unit-dir", s.root+"/etc/systemd/system")
+			if (err != nil) != (tc.want != "") || !strings.Contains(out, tc.want) || strings.Contains(out, "secret-word") {
+				t.Fatalf("expected %q, got %v", tc.want, err)
+			}
+		}
+	})
 	t.Run("EnvironmentFile glob", func(t *testing.T) {
 		t.Parallel()
 		s := used232(t, old)
