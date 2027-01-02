@@ -32,6 +32,7 @@ import (
 	"github.com/yikkrrtykj/somnus/internal/live"
 	"github.com/yikkrrtykj/somnus/internal/notify"
 	"github.com/yikkrrtykj/somnus/internal/ping"
+	"github.com/yikkrrtykj/somnus/internal/routetrace"
 	"github.com/yikkrrtykj/somnus/internal/snapshot"
 	"github.com/yikkrrtykj/somnus/internal/storage"
 	"github.com/yikkrrtykj/somnus/internal/workspace"
@@ -129,6 +130,8 @@ type Deps struct {
 	DHCP          *dhcp.Service
 	IPerf         *iperf.Runner
 	IPerfSettings func(ctx context.Context, ws string) (iperf.Settings, error)
+	// Routes traces the way to a target (nil: there is no probe).
+	Routes *routetrace.Service
 	// Notify is the alert / notification service (2.0-E E3).
 	Notify *notify.Service
 	// ResumeSending confirms that an instance on restored data may send.

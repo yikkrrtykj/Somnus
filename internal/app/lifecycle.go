@@ -49,6 +49,11 @@ func (a *App) withdrawLifecycle(ctx context.Context, lc workspace.Lifecycle) {
 				a.Logger.Warn("events of the APs of a deleted event not removed", "workspace", lc.WorkspaceID, "error", err.Error())
 			}
 		}
+		if a.Routes != nil {
+			if err := a.Routes.Book.Forget(lc.WorkspaceID); err != nil {
+				a.Logger.Warn("routes of a deleted event not removed", "workspace", lc.WorkspaceID, "error", err.Error())
+			}
+		}
 		select {
 		case a.purge <- struct{}{}:
 		default:

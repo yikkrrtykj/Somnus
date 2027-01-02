@@ -115,6 +115,7 @@ pub fn respond(out: &mut Vec<u8>, status: u16, body: &str, close: bool) {
         400 => "Bad Request",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        409 => "Conflict",
         411 => "Length Required",
         413 => "Content Too Large",
         500 => "Internal Server Error",

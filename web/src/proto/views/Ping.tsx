@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { align, flatten, smoke, useHistory, useHistoryMany, windowOf, MAX_TARGETS, type Flat, type HistorySeries, type Smoke } from "@/live/history";
 import { bare, dash, neverAnswered, pingState, type PingResult, type PingView as PingBody } from "@/live/infra";
 import { domainView, useLive, useNow } from "@/live/live";
+import { routeHref, routeKeyOf, TRACED_GROUPS } from "@/live/routes";
 import { Chart } from "../Chart";
 import { PingChart } from "../PingChart";
 import { fmtMs, fmtPct } from "../format";
@@ -245,6 +246,11 @@ function Compare({ ws, targets, gOf, ownOf }: { ws?: string; targets: PingResult
       extra={
         <>
           <span>{t(time.range.mode === "live" ? "proto.ping.modeLive" : "proto.ping.modeHistory")}</span>
+          {targets.length === 1 && targets[0] && TRACED_GROUPS.includes(targets[0].group) ? (
+            <a className="rounded border border-bg-3 px-1.5 py-0.5 text-slate-300" href={routeHref(routeKeyOf(targets[0]))} data-testid="ping-route">
+              {t("proto.ping.route")}
+            </a>
+          ) : null}
           {ws ? (
             <a className="rounded border border-bg-3 px-1.5 py-0.5 text-slate-300" href={pingCSVHref(ws, keys, time.range, time.now)} download data-testid="ping-export-csv">
               {t("proto.ping.exportCsv")}

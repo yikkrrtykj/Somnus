@@ -19,6 +19,8 @@
 
 设置 `journal_mode=WAL`，写连接池上限 1、可取消的写预算、每连接 `foreign_keys=ON`、有界 `busy_timeout`。重要配置、审计和事件默认以 `synchronous=FULL` 作为持久性验证档，`NORMAL` 对照用于评估吞吐与可接受的断电数据损失。开发入口使用本地文件系统，短读取事务，记录 WAL 体积、checkpoint 阻塞和剩余磁盘，磁盘满时明确失败并保留既有事务。迁移按 schema 版本和事务运行，未知新版本停写。备份在一个固定读快照内校验后按页流式加密写出，任何时刻磁盘和内存中都没有完整明文库；写后流式认证校验，结果持久化后才登记可用（2.0-A F-04 实际架构，详见[安全合同](SECURITY-CONTRACT.md)）。WAL 长期维护见下文“WAL 维护（B0-2）”。稳定合同与最终基准阈值分开登记。 [SQLite PRAGMA](https://sqlite.org/pragma.html)
 
+路由对比的记录是 `data_dir/route_traces.json`，不在数据库里，只退程序不受影响：每个目标保留最近 20 次手动测的记录，以及一条手动设的或最多 4 条自动存的正常路由，每个赛事最多 100 个目标；整份写好再替换，删除赛事时一起清除，备份不包含。
+
 Template 剥离历史及凭据；Backup 包含恢复所需状态并严格加密保护；Archive 的每个组件均须验证仅含授权 Workspace。单场归档保有 workspace.db、metrics/、topology/、reports/、config/、manifest.json 和 SHA256SUMS。详见[恢复与归档](MIGRATION-ROLLBACK.md)。
 
 ## Workspace、健康与配置事务补充

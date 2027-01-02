@@ -256,6 +256,11 @@ jobs:
           grep -qx -- '--- PASS: TestRealProbe ([0-9.]*s)' "$RUNNER_TEMP/probe.log"
           grep -q 'ICMP LOSS CASE VERIFIED' "$RUNNER_TEMP/probe.log"
           grep -qx -- '--- PASS: TestRealProbeDensePings ([0-9.]*s)' "$RUNNER_TEMP/probe.log"
+          # The route to a target, through routers made of network namespaces.
+          go test -mod=readonly -c -o "$RUNNER_TEMP/routetrace.test" ./internal/routetrace
+          sudo tools/trace_isolated.sh probe/target/release/somnus-probe "$RUNNER_TEMP/routetrace.test" | tee "$RUNNER_TEMP/trace.log"
+          grep -qx -- '--- PASS: TestRealTrace ([0-9.]*s)' "$RUNNER_TEMP/trace.log"
+          grep -q 'TRACE VERIFIED' "$RUNNER_TEMP/trace.log"
         env:
           ARCH: ${{ matrix.arch }}
 
@@ -850,7 +855,7 @@ jobs:
         env:
           SOAK: ${{ github.event_name == 'pull_request' && '180s' || '600s' }}
           WARMUP: ${{ github.event_name == 'pull_request' && '3m' || '5m' }}
-          SHORT: ${{ github.event_name == 'pull_request' && '--short' || '' }}
+          SHORT: ${{ github.event_name == 'pull_request' && '--short' || '--routes' }}
         run: |
           set -euo pipefail
           v="$(tr -d '[:space:]' <deploy/VERSION)"

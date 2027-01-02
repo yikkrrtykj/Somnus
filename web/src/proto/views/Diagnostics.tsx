@@ -24,6 +24,7 @@ import { WirelessPage } from "./WirelessDevices";
 import { InfraView } from "./Infra";
 import { LogsPanel } from "./Logs";
 import { PortHistory } from "./PortHistory";
+import { RoutePanel } from "./RouteCompare";
 import { SeatReplayView } from "./SeatReplay";
 import { replayHref } from "@/live/seatReplay";
 import type { TopoPublished } from "@/live/topology";
@@ -286,6 +287,8 @@ export function DiagnosticsView({ ws, seatOnly }: { ws?: string; seatOnly?: bool
         <DHCPPanel ws={ws} />
       ) : tool === "iperf" ? (
         <IPerfPanel ws={ws} />
+      ) : tool === "route" ? (
+        <RoutePanel ws={ws} />
       ) : tool === "logs" ? (
         <LogsPanel ws={ws} />
       ) : tool === "check" ? (
@@ -326,8 +329,8 @@ function AddressBox({ ip }: { ip: string }) {
   );
 }
 
-const TOOLS = ["latency", "replay", "port", "infra", "wifi", "dhcp", "iperf", "logs", "alerts", "check"] as const;
+const TOOLS = ["latency", "replay", "port", "infra", "wifi", "dhcp", "route", "iperf", "logs", "alerts", "check"] as const;
 type Tool = (typeof TOOLS)[number];
-// Who holds which address, tests that load the network, and the devices'
-// own logs need an account.
-const PRIVATE: ReadonlySet<Tool> = new Set(["dhcp", "iperf", "logs"]);
+// Who holds which address, tests that load the network, the routers on the
+// way out, and the devices' own logs need an account.
+const PRIVATE: ReadonlySet<Tool> = new Set(["dhcp", "route", "iperf", "logs"]);

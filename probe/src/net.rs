@@ -1,4 +1,4 @@
-//! The operating system: clocks, the ICMP socket and epoll. The only file
+//! The operating system: clocks, the ICMP sockets and epoll. The only file
 //! with unsafe code.
 
 use std::io;
@@ -112,35 +112,39 @@ impl Icmp {
 
     /// The next packet with its IP header, and when the kernel got it.
     pub fn recv(&mut self) -> Option<(&[u8], i64)> {
-        let mut control = [0u64; 16]; // aligned for cmsghdr
-        // SAFETY: every pointer of m is to something that outlives the call,
-        // and the control messages are walked with the macros made for it.
-        let (n, at) = unsafe {
-            let mut iov = libc::iovec {
-                iov_base: self.buf.as_mut_ptr().cast(),
-                iov_len: self.buf.len(),
-            };
-            let mut m: libc::msghdr = zeroed();
-            m.msg_iov = &raw mut iov;
-            m.msg_iovlen = 1;
-            m.msg_control = control.as_mut_ptr().cast();
-            m.msg_controllen = size_of_val(&control) as _;
-            let n = libc::recvmsg(self.fd.as_raw_fd(), &raw mut m, 0);
-            if n < 0 {
-                return None;
-            }
-            let mut at = 0;
-            let mut c = libc::CMSG_FIRSTHDR(&raw const m);
-            while !c.is_null() {
-                if (*c).cmsg_level == libc::SOL_SOCKET && (*c).cmsg_type == libc::SCM_TIMESTAMPNS {
-                    at = nanos(libc::CMSG_DATA(c).cast::<libc::timespec>().read_unaligned());
-                }
-                c = libc::CMSG_NXTHDR(&raw const m, c);
-            }
-            (n as usize, at)
-        };
-        Some((&self.buf[..n], at))
+        recv(&self.fd, &mut self.buf)
     }
+}
+
+fn recv<'a>(fd: &OwnedFd, buf: &'a mut [u8]) -> Option<(&'a [u8], i64)> {
+    let mut control = [0u64; 16]; // aligned for cmsghdr
+    // SAFETY: every pointer of m is to something that outlives the call, and
+    // the control messages are walked with the macros made for it.
+    let (n, at) = unsafe {
+        let mut iov = libc::iovec {
+            iov_base: buf.as_mut_ptr().cast(),
+            iov_len: buf.len(),
+        };
+        let mut m: libc::msghdr = zeroed();
+        m.msg_iov = &raw mut iov;
+        m.msg_iovlen = 1;
+        m.msg_control = control.as_mut_ptr().cast();
+        m.msg_controllen = size_of_val(&control) as _;
+        let n = libc::recvmsg(fd.as_raw_fd(), &raw mut m, 0);
+        if n < 0 {
+            return None;
+        }
+        let mut at = 0;
+        let mut c = libc::CMSG_FIRSTHDR(&raw const m);
+        while !c.is_null() {
+            if (*c).cmsg_level == libc::SOL_SOCKET && (*c).cmsg_type == libc::SCM_TIMESTAMPNS {
+                at = nanos(libc::CMSG_DATA(c).cast::<libc::timespec>().read_unaligned());
+            }
+            c = libc::CMSG_NXTHDR(&raw const m, c);
+        }
+        (n as usize, at)
+    };
+    Some((&buf[..n], at))
 }
 
 impl AsRawFd for Icmp {
@@ -151,33 +155,80 @@ impl AsRawFd for Icmp {
 
 impl Wire for Icmp {
     fn send(&mut self, packet: &[u8], to: u32) -> (Sent, Fate) {
-        let way = &self.out[to as usize % WAYS];
-        // SAFETY: the address and the packet outlive the call.
-        let (sent, n) = unsafe {
-            let mut a: libc::sockaddr_in = zeroed();
-            a.sin_family = libc::AF_INET as libc::sa_family_t;
-            a.sin_addr.s_addr = to.to_be();
-            // The clocks are read last, right before the packet goes.
-            let mono = mono();
-            let real = real();
-            let n = libc::sendto(
-                way.as_raw_fd(),
-                packet.as_ptr().cast(),
-                packet.len(),
-                0,
-                (&raw const a).cast(),
-                size_of::<libc::sockaddr_in>() as libc::socklen_t,
-            );
-            (Sent { real, mono }, n)
-        };
-        if n >= 0 {
-            return (sent, Fate::Gone);
-        }
-        let full = matches!(
-            io::Error::last_os_error().raw_os_error(),
-            Some(libc::EAGAIN | libc::ENOBUFS | libc::ENOMEM)
+        send(&self.out[to as usize % WAYS], packet, to)
+    }
+}
+
+fn send(fd: &OwnedFd, packet: &[u8], to: u32) -> (Sent, Fate) {
+    // SAFETY: the address and the packet outlive the call.
+    let (sent, n) = unsafe {
+        let mut a: libc::sockaddr_in = zeroed();
+        a.sin_family = libc::AF_INET as libc::sa_family_t;
+        a.sin_addr.s_addr = to.to_be();
+        // The clocks are read last, right before the packet goes.
+        let mono = mono();
+        let real = real();
+        let n = libc::sendto(
+            fd.as_raw_fd(),
+            packet.as_ptr().cast(),
+            packet.len(),
+            0,
+            (&raw const a).cast(),
+            size_of::<libc::sockaddr_in>() as libc::socklen_t,
         );
-        (sent, if full { Fate::Kept } else { Fate::Refused })
+        (Sent { real, mono }, n)
+    };
+    if n >= 0 {
+        return (sent, Fate::Gone);
+    }
+    let full = matches!(
+        io::Error::last_os_error().raw_os_error(),
+        Some(libc::EAGAIN | libc::ENOBUFS | libc::ENOMEM)
+    );
+    (sent, if full { Fate::Kept } else { Fate::Refused })
+}
+
+/// The socket of one trace: it sends packets that may only go so far, and gets
+/// the answers of the routers they end at.
+pub struct TraceSocket {
+    fd: OwnedFd,
+    buf: [u8; 1500],
+}
+
+impl TraceSocket {
+    pub fn open() -> io::Result<Self> {
+        let fd = icmp()?;
+        // Echo replies, "unreachable" and "time exceeded".
+        set(&fd, libc::SOL_RAW, ICMP_FILTER, !(1 | 1 << 3 | 1 << 11))?;
+        set(&fd, libc::SOL_SOCKET, libc::SO_TIMESTAMPNS, 1)?;
+        // The answers to all other pings come here as well.
+        set(&fd, libc::SOL_SOCKET, libc::SO_RCVBUF, 1 << 20)?;
+        Ok(Self { fd, buf: [0; 1500] })
+    }
+
+    pub fn send(&mut self, ttl: u8, packet: &[u8], to: u32) -> io::Result<Sent> {
+        set(&self.fd, libc::IPPROTO_IP, libc::IP_TTL, u32::from(ttl))?;
+        Ok(send(&self.fd, packet, to).0)
+    }
+
+    pub fn recv(&mut self) -> Option<(&[u8], i64)> {
+        recv(&self.fd, &mut self.buf)
+    }
+
+    /// Waits for a packet or until the clock says at.
+    pub fn wait(&self, at: i64) -> io::Result<()> {
+        let mut p = libc::pollfd {
+            fd: self.fd.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // Up to the next millisecond, or it would spin for the last one.
+        let ms = (at - mono()).max(0) / 1_000_000 + 1;
+        // SAFETY: p outlives the call.
+        match check(unsafe { libc::poll(&raw mut p, 1, ms as libc::c_int) }) {
+            Err(e) if e.kind() != io::ErrorKind::Interrupted => Err(e),
+            _ => Ok(()),
+        }
     }
 }
 

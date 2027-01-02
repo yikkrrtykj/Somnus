@@ -11,14 +11,15 @@ import (
 	"github.com/yikkrrtykj/somnus/internal/dhcp"
 	"github.com/yikkrrtykj/somnus/internal/infra"
 	"github.com/yikkrrtykj/somnus/internal/iperf"
+	"github.com/yikkrrtykj/somnus/internal/routetrace"
 )
 
-// 2.0-D F01 operator diagnostics (DHCP and iPerf3).
+// 2.0-D F01 operator diagnostics (DHCP, iPerf3, the route to a target).
 //
 // Rights: the pool view is a metrics read; only a caller that also holds
 // diagnostics.run may have it refresh from the device (at most once per
 // 30 s), anyone else gets the cache; a forced refresh, the lease table (addresses and
-// MAC), the login test and every iPerf action need diagnostics.run
+// MAC), the login test, every iPerf action and the routes need diagnostics.run
 // (Admin / Operator). Device-touching actions are POST (CSRF + Origin).
 func diagnosticsRoutes(s *Server) []Route {
 	// A read goes on when the page is left, and its answer must still go out.
@@ -36,6 +37,9 @@ func diagnosticsRoutes(s *Server) []Route {
 		{Method: "POST", Path: "/api/workspaces/{ws}/diagnostics/iperf", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.iperfStart},
 		{Method: "GET", Path: "/api/workspaces/{ws}/diagnostics/iperf/{id}", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.iperfTask},
 		{Method: "POST", Path: "/api/workspaces/{ws}/diagnostics/iperf/{id}/stop", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: s.iperfStop},
+		{Method: "GET", Path: "/api/workspaces/{ws}/diagnostics/route", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: withService(s.routeService, s.routeView)},
+		{Method: "POST", Path: "/api/workspaces/{ws}/diagnostics/route", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Timeout: 2 * routetrace.Longest, Handler: withService(s.routeService, s.routeTrace)},
+		{Method: "PUT", Path: "/api/workspaces/{ws}/diagnostics/route/normal", Scope: ScopeWorkspace, Action: auth.ActionDiagnosticsRun, Handler: withService(s.routeService, s.routeNormal)},
 		{Method: "GET", Path: "/api/workspaces/{ws}/infra/wan/history", Scope: ScopeWorkspace, Action: auth.ActionMetricsRead, Open: true, Costly: true, Handler: s.wanHistory},
 	}
 }
@@ -259,6 +263,94 @@ func (s *Server) iperfStop(w http.ResponseWriter, r *http.Request, rc *requestCo
 		return iperfError(err)
 	}
 	writeJSON(w, http.StatusOK, envelope{Data: t})
+	return nil
+}
+
+func (s *Server) routeService() (*routetrace.Service, error) {
+	if s.deps.Routes == nil {
+		return nil, apperr.Reasoned(apperr.CodeUnavailable, routetrace.ErrProbe, "no probe on this instance", nil)
+	}
+	return s.deps.Routes, nil
+}
+
+func routeError(err error) error {
+	var e *routetrace.Error
+	if !errors.As(err, &e) {
+		return err
+	}
+	switch e.Code {
+	case routetrace.ErrBusy:
+		return apperr.Reasoned(apperr.CodeConflict, e.Code, "another trace is running", nil)
+	case routetrace.ErrTooSoon:
+		return apperr.Reasoned(apperr.CodeRateLimited, e.Code, "traced a moment ago", map[string]any{"retry_after_seconds": e.Seconds})
+	case routetrace.ErrTargetUnknown, routetrace.ErrRunUnknown:
+		return apperr.Reasoned(apperr.CodeNotFound, e.Code, "no such target or run", nil)
+	}
+	out := apperr.Reasoned(apperr.CodeUnavailable, e.Code, "somnus-probe does not answer", nil)
+	out.Cause = e.Cause
+	return out
+}
+
+// routeStatus is the page view: what can be traced, and with ?target=<key>
+// what is known of that one.
+type routeStatus struct {
+	Targets []routetrace.Target `json:"targets"`
+	// Lines is how many Internet lines there are: with several the players
+	// may leave by another than this server.
+	Lines  int              `json:"lines"`
+	Busy   bool             `json:"busy"`
+	Target *routetrace.View `json:"target"`
+}
+
+func (s *Server) routeView(svc *routetrace.Service, w http.ResponseWriter, r *http.Request, rc *requestContext) error {
+	lines, err := svc.Lines(r.Context(), rc.ws)
+	if err != nil {
+		return err
+	}
+	st := routeStatus{Targets: svc.Targets(rc.ws), Lines: len(lines), Busy: svc.Busy()}
+	key := r.URL.Query().Get("target")
+	if t, ok := svc.Find(rc.ws, key); ok {
+		v := svc.View(r.Context(), rc.ws, t)
+		st.Target = &v
+	}
+	writeJSON(w, http.StatusOK, envelope{Data: st})
+	return nil
+}
+
+func (s *Server) routeTrace(svc *routetrace.Service, w http.ResponseWriter, r *http.Request, rc *requestContext) error {
+	var req struct {
+		Target string `json:"target"`
+	}
+	if err := decodeJSONLimit(r, w, &req, 4<<10); err != nil {
+		return err
+	}
+	run, err := svc.Trace(r.Context(), rc.ws, req.Target)
+	if err != nil {
+		err = routeError(err)
+		s.auditDiag(r.Context(), rc, "diagnostics.route.trace", "failure", map[string]any{"target": req.Target, "code": apperr.As(err).Reason})
+		return err
+	}
+	s.auditDiag(r.Context(), rc, "diagnostics.route.trace", "success", map[string]any{"target": req.Target, "address": run.Address, "hops": len(run.Hops)})
+	writeJSON(w, http.StatusOK, envelope{Data: run})
+	return nil
+}
+
+// routeNormal marks a run as the normal way to a target; "" leaves that to
+// the server again.
+func (s *Server) routeNormal(svc *routetrace.Service, w http.ResponseWriter, r *http.Request, rc *requestContext) error {
+	var req struct {
+		Target string `json:"target"`
+		Run    string `json:"run"`
+	}
+	if err := decodeJSONLimit(r, w, &req, 4<<10); err != nil {
+		return err
+	}
+	if err := svc.SetNormal(rc.ws, req.Target, req.Run); err != nil {
+		return routeError(err)
+	}
+	s.auditDiag(r.Context(), rc, "diagnostics.route.normal", "success", map[string]any{"target": req.Target, "run": req.Run})
+	t, _ := svc.Find(rc.ws, req.Target)
+	writeJSON(w, http.StatusOK, envelope{Data: svc.View(r.Context(), rc.ws, t)})
 	return nil
 }
 

@@ -6276,6 +6276,230 @@
         ]
       }
     },
+    "/api/workspaces/{ws}/diagnostics/route": {
+      "get": {
+        "operationId": "getRoutes",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RouteStatus"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-somnus-action": "diagnostics.run",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "post": {
+        "operationId": "traceRoute",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RouteRun"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-somnus-action": "diagnostics.run",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RouteTraceRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{ws}/diagnostics/route/normal": {
+      "put": {
+        "operationId": "setNormalRoute",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RouteView"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-somnus-action": "diagnostics.run",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RouteNormalRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/workspaces/{ws}/infra/wan/history": {
       "get": {
         "operationId": "getWANHistory",
@@ -13762,6 +13986,383 @@
           "reading"
         ],
         "additionalProperties": false
+      },
+      "RouteTarget": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "server",
+              "custom",
+              "isp"
+            ]
+          },
+          "address": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "name",
+          "group",
+          "address"
+        ]
+      },
+      "RouteLine": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "gateway": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ]
+      },
+      "RouteHop": {
+        "type": "object",
+        "properties": {
+          "n": {
+            "type": "integer"
+          },
+          "addresses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sent": {
+            "type": "integer"
+          },
+          "answered": {
+            "type": "integer"
+          },
+          "rtt_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "target": {
+            "type": "boolean"
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "n",
+          "addresses",
+          "sent",
+          "answered",
+          "rtt_ms"
+        ]
+      },
+      "RouteRun": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "hops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteHop"
+            }
+          },
+          "line_state": {
+            "type": "string",
+            "enum": [
+              "seen",
+              "only",
+              "unknown",
+              "inside",
+              "none"
+            ]
+          },
+          "line": {
+            "$ref": "#/components/schemas/RouteLine"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "at",
+          "name",
+          "address",
+          "hops",
+          "line_state"
+        ]
+      },
+      "RouteDiff": {
+        "type": "object",
+        "properties": {
+          "different": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "first": {
+            "type": "integer"
+          },
+          "unseen": {
+            "type": "integer"
+          },
+          "slower": {
+            "type": "boolean"
+          },
+          "slower_from": {
+            "type": "integer"
+          },
+          "moved": {
+            "type": "boolean"
+          },
+          "other_line": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "different",
+          "first",
+          "unseen",
+          "slower",
+          "slower_from",
+          "moved",
+          "other_line"
+        ]
+      },
+      "RouteRunView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "hops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteHop"
+            }
+          },
+          "line_state": {
+            "type": "string",
+            "enum": [
+              "seen",
+              "only",
+              "unknown",
+              "inside",
+              "none"
+            ]
+          },
+          "line": {
+            "$ref": "#/components/schemas/RouteLine"
+          },
+          "against": {
+            "type": "string"
+          },
+          "diff": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "different": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "first": {
+                "type": "integer"
+              },
+              "unseen": {
+                "type": "integer"
+              },
+              "slower": {
+                "type": "boolean"
+              },
+              "slower_from": {
+                "type": "integer"
+              },
+              "moved": {
+                "type": "boolean"
+              },
+              "other_line": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "different",
+              "first",
+              "unseen",
+              "slower",
+              "slower_from",
+              "moved",
+              "other_line"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "at",
+          "name",
+          "address",
+          "hops",
+          "line_state",
+          "diff"
+        ]
+      },
+      "RouteView": {
+        "type": "object",
+        "properties": {
+          "normals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteRun"
+            }
+          },
+          "auto": {
+            "type": "boolean"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteRunView"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "normals",
+          "auto",
+          "stale",
+          "runs"
+        ]
+      },
+      "RouteStatus": {
+        "type": "object",
+        "properties": {
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteTarget"
+            }
+          },
+          "lines": {
+            "type": "integer"
+          },
+          "busy": {
+            "type": "boolean"
+          },
+          "target": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "normals": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RouteRun"
+                }
+              },
+              "auto": {
+                "type": "boolean"
+              },
+              "stale": {
+                "type": "boolean"
+              },
+              "runs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RouteRunView"
+                }
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "normals",
+              "auto",
+              "stale",
+              "runs"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "targets",
+          "lines",
+          "busy",
+          "target"
+        ]
+      },
+      "RouteTraceRequest": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "target"
+        ]
+      },
+      "RouteNormalRequest": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "run": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "run"
+        ]
       }
     },
     "responses": {

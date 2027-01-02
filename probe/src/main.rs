@@ -4,7 +4,8 @@
 //! Somnus.
 //!
 //! One thread does everything but the service checks, which wait on a
-//! connection and so get a thread each.
+//! connection and so get a thread each, and the trace of a route, which has a
+//! socket of its own as well.
 
 mod api;
 mod cbc;
@@ -12,6 +13,7 @@ mod http;
 mod net;
 mod ping;
 mod service;
+mod trace;
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -24,7 +26,7 @@ use std::time::Duration;
 
 use api::{Outcome, Question};
 use http::Parsed;
-use net::{Icmp, Poller, mono};
+use net::{Icmp, Poller, TraceSocket, mono};
 use ping::{Done, Miss, Pinger, SECOND};
 
 const VERSION: &str = match option_env!("SOMNUS_VERSION") {
@@ -57,6 +59,12 @@ struct Connection {
 /// Who asked: the connection, and whether to close it after the answer.
 type Who = (u64, bool);
 
+/// What a thread comes back with.
+enum Finished {
+    Check(Outcome),
+    Trace(io::Result<String>),
+}
+
 struct Server {
     poller: Poller,
     listener: TcpListener,
@@ -64,13 +72,17 @@ struct Server {
     pinger: Pinger<Who>,
     connections: HashMap<u64, Connection>,
     next_key: u64,
-    /// Finished service checks, and the socket that wakes us for them.
-    results: Receiver<(Who, Outcome)>,
-    result: Sender<(Who, Outcome)>,
+    /// Finished service checks and traces, and the socket that wakes us for
+    /// them.
+    results: Receiver<(Who, Finished)>,
+    result: Sender<(Who, Finished)>,
     woken: UnixStream,
     wake: UnixStream,
     running: usize,
     checks: u64,
+    /// A trace is on its way: one at a time.
+    tracing: bool,
+    traces: u64,
 }
 
 impl Server {
@@ -102,6 +114,8 @@ impl Server {
             wake,
             running: 0,
             checks: 0,
+            tracing: false,
+            traces: 0,
         })
     }
 
@@ -134,9 +148,8 @@ impl Server {
                     }
                     WAKE => {
                         let _ = self.woken.read(&mut [0; 256]);
-                        while let Ok((who, o)) = self.results.try_recv() {
-                            self.running -= 1;
-                            self.answer(who, 200, &api::outcome(&o));
+                        while let Ok((who, f)) = self.results.try_recv() {
+                            self.finished(who, f);
                         }
                     }
                     key => self.serve(key),
@@ -241,12 +254,17 @@ impl Server {
                 }
                 Err(e) => self.answer(who, 400, &(e + "\n")),
             },
+            ("POST", "/v1/trace") => match api::place(r.param("target")) {
+                Ok(_) if self.tracing => self.answer(who, 409, "a trace is running\n"),
+                Ok(ip) => self.trace(who, ip),
+                Err(e) => self.answer(who, 400, &(e + "\n")),
+            },
             ("GET", "/metrics") => {
                 let s = self.own_metrics();
                 self.answer(who, 200, &s);
             }
             ("GET", "/-/healthy") => self.answer(who, 200, "ok\n"),
-            (_, "/probe" | "/v1/pings" | "/metrics" | "/-/healthy") => {
+            (_, "/probe" | "/v1/pings" | "/v1/trace" | "/metrics" | "/-/healthy") => {
                 self.answer(who, 405, "");
             }
             _ => self.answer(who, 404, ""),
@@ -277,24 +295,57 @@ impl Server {
                 status,
             }
         };
-        if self.running < MAX_CHECKS
-            && let Ok(mut wake) = self.wake.try_clone()
-        {
-            let result = self.result.clone();
-            let spawned = std::thread::Builder::new()
-                .stack_size(256 << 10)
-                .spawn(move || {
-                    if result.send((who, run())).is_ok() {
-                        let _ = wake.write(&[1]); // full: we are woken already
-                    }
-                });
-            if spawned.is_ok() {
-                self.running += 1;
-                return;
-            }
+        if self.running < MAX_CHECKS && self.spawn(who, move || Finished::Check(run())) {
+            self.running += 1;
+            return;
         }
         // Not asked is not "down": the scrape fails, and nothing is known.
         self.answer(who, 503, "too many checks at once\n");
+    }
+
+    /// Does something on a thread of its own, which wakes us with what came
+    /// out. False when there is none to be had.
+    fn spawn(&self, who: Who, run: impl FnOnce() -> Finished + Send + 'static) -> bool {
+        let Ok(mut wake) = self.wake.try_clone() else {
+            return false;
+        };
+        let result = self.result.clone();
+        std::thread::Builder::new()
+            .stack_size(256 << 10)
+            .spawn(move || {
+                if result.send((who, run())).is_ok() {
+                    let _ = wake.write(&[1]); // full: we are woken already
+                }
+            })
+            .is_ok()
+    }
+
+    fn trace(&mut self, who: Who, ip: u32) {
+        let run = move || {
+            Finished::Trace(TraceSocket::open().and_then(|net| trace::run(ip, net, net::random()?)))
+        };
+        if self.spawn(who, run) {
+            self.tracing = true;
+            self.traces += 1;
+        } else {
+            self.answer(who, 503, "no thread for it\n");
+        }
+    }
+
+    fn finished(&mut self, who: Who, f: Finished) {
+        match f {
+            Finished::Check(o) => {
+                self.running -= 1;
+                self.answer(who, 200, &api::outcome(&o));
+            }
+            Finished::Trace(t) => {
+                self.tracing = false;
+                match t {
+                    Ok(s) => self.answer(who, 200, &s),
+                    Err(e) => self.answer(who, 503, &format!("{e}\n")),
+                }
+            }
+        }
     }
 
     fn pinged(&mut self, (who, rtt): Done<Who>) {
@@ -368,6 +419,7 @@ impl Server {
             ("pings_sent_total", "counter", self.pinger.sent),
             ("pings_answered_total", "counter", self.pinger.answered),
             ("service_checks_total", "counter", self.checks),
+            ("traces_total", "counter", self.traces),
         ] {
             let _ = write!(
                 s,
