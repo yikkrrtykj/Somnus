@@ -325,6 +325,59 @@ func TestUpgradeFrom232AndBack(t *testing.T) {
 		sameTree(t, "restored", was, tree(t, s.root, byItself))
 		holds(t, "restored", before, db(s))
 	})
+	t.Run("EnvironmentFile glob", func(t *testing.T) {
+		t.Parallel()
+		s := used232(t, old)
+		const drop = "etc/systemd/system/somnus.service.d/own.conf"
+		s.put(drop, "[Service]\nEnvironmentFile=-/etc/default/somnus-*.env\n")
+		s.put("etc/default/somnus-a.env", "SOMNUS_LISTEN=127.0.0.1:8089\n")
+		s.put("etc/default/somnus-b.env", "# remark\n MONITOR_V1_SNMP_COMMUNITY =secret-word\n")
+		mock := t.TempDir()
+		must(t, os.WriteFile(filepath.Join(mock, "systemctl"), []byte("#!/bin/sh\nif [ \"$1\" = stop ]; then touch '"+mock+"/stopped'; fi\n"), 0o755))
+		was := tree(t, s.root, regexp.MustCompile(`/\.deploy\.lock$`))
+		out, err := runScriptEnv(append(os.Environ(), "PATH="+mock+string(os.PathListSeparator)+os.Getenv("PATH"), "SOMNUS_DEPLOY_KILL_AT=stopped"), filepath.Join(now, "deploy/upgrade.sh"), "--root", s.root, "--no-user")
+		if err == nil || !strings.Contains(out, "somnus-b.env:2: MONITOR_V1_SNMP_COMMUNITY") || strings.Contains(out, "secret-word") {
+			t.Fatalf("expected a refusal with only the setting name: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(mock, "stopped")); !os.IsNotExist(err) {
+			t.Fatal("called systemctl stop")
+		}
+		sameTree(t, "refused", was, tree(t, s.root, regexp.MustCompile(`/\.deploy\.lock$`)))
+
+		s.put("etc/default/somnus-b.env", "SOMNUS_SNMP_COMMUNITY=secret-word\n")
+		s.put("etc/default/old.env", "MONITOR_LISTEN=127.0.0.1:9\n")
+		s.put(`etc/default/somnus "private"/%.env`, "MONITOR_PROBE=127.0.0.1:9\n")
+		for _, path := range []string{`-/etc/default/%p "private"/%%.env`, `-/etc/default/%N "private"/?.env`, `%E/default/somnus "private"/[a-z%%].env`} {
+			s.put(drop, "[Service]\n EnvironmentFile = "+path+" \n")
+			if out, err := s.script(now, "upgrade.sh", "--dry-run"); err == nil || !strings.Contains(out, "%.env:1: MONITOR_PROBE") {
+				t.Errorf("failed to check %q", path)
+			}
+		}
+		for _, path := range []string{"/etc/default/missing-*", "-/etc/default/%H.env", `-"/etc/default/broken`, `"-/etc/default/old.env"`, `-'/etc/default/old.env'`} {
+			s.put(drop, "[Service]\nEnvironmentFile="+path+"\n")
+			if out, err := s.script(now, "upgrade.sh", "--dry-run"); err == nil || !strings.Contains(out, "own.conf:2") || !strings.Contains(out, "EnvironmentFile") || strings.Contains(out, "MONITOR_LISTEN") {
+				t.Errorf("no actionable refusal for %q", path)
+			}
+		}
+
+		s.put("etc/default/somnus-a.env", "# MONITOR_DATA_DIR=unused\n; MONITOR_LISTEN=unused\nSOMNUS_SNMP_COMMUNITY=MONITOR_LISTEN\nNOTE=$(touch "+mock+"/executed)\n")
+		s.put("etc/systemd/system/somnus.service.d/early.conf", "[Service]\nEnvironmentFile=/etc/default/old.env\nPassEnvironment=MONITOR_LISTEN\n")
+		s.put("etc/systemd/system/somnus-unrelated.service.d/own.conf", "[Service]\nEnvironmentFile=/etc/default/old.env\n")
+		s.put(drop, `[Service]
+EnvironmentFile=
+PassEnvironment=
+Environment="NOTE=ignore MONITOR_LISTEN=unused"
+EnvironmentFile=-/etc/default/missing-*
+EnvironmentFile=-/etc/default/absent
+EnvironmentFile=/etc/default/somnus-*.env
+`)
+		s.ok(now, "upgrade.sh")
+		if _, err := os.Stat(filepath.Join(mock, "executed")); !os.IsNotExist(err) {
+			t.Fatal("executed environment file contents")
+		}
+		s.ok(now, "rollback.sh", "--level", "program")
+		at(s, "2.3.2")
+	})
 	// A name from before 2.3.2 in the operator's own settings, which 2.3.2 read:
 	// it is named before anything stops.
 	t.Run("old names in the settings", func(t *testing.T) {

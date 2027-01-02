@@ -565,23 +565,119 @@ refuse_older() {
   die "Somnus 2.3.1 or earlier is on this server (${found}): upgrade to 2.3.2 first, then to this release. To start anew instead, uninstall it and rename /etc/monitor-v2 and /var/lib/monitor-v2. Nothing was changed"
 }
 
+# One EnvironmentFile= is one path, even when it contains spaces. Expand
+# only known unit specifiers, then glob without shell evaluation or splitting.
+check_environment_file() {
+  local service="$1" where="$2" path="$3" optional=0 prefix="" files file IFS=''
+  local hint="${where}: 无法核对 EnvironmentFile，请直接写可读的绝对路径或通配符，外层不加引号，可选文件前加 -。Use an absolute path or glob without wrapping quotes; service left running"
+  if [[ "$path" == -* ]]; then
+    optional=1
+    path="${path#-}"
+  fi
+  # Unlike Environment=, systemd treats quotes here as part of the name.
+  while [[ "$path" == *%* ]]; do
+    prefix+="${path%%\%*}"
+    path="${path#*%}"
+    case "$path" in
+      %*) prefix+="%" ;;
+      n*) prefix+="$service" ;;
+      N*|p*) prefix+="${service%.service}" ;;
+      E*) prefix+="/etc" ;;
+      t*) prefix+="/run" ;;
+      *) die "$hint" ;;
+    esac
+    path="${path:1}"
+  done
+  path="${prefix}${path}"
+  case "$path/" in
+    */../*|*\\*) die "$hint" ;;
+  esac
+  [[ "$path" == /* ]] || die "$hint"
+  # Keep ROOT literal. Empty IFS allows only filename expansion.
+  # shellcheck disable=SC2206
+  files=( "${ROOT%/}"$path )
+  if (( optional == 0 && ${#files[@]} == 0 )); then die "$hint"; fi
+  for file in "${files[@]}"; do
+    if [[ ! -e "$file" && "$optional" == 1 ]]; then continue; fi
+    [[ -f "$file" && -r "$file" ]] || die "$hint"
+    awk -F= -v key="$old_key" '
+      NF > 1 && $1 ~ ("^[[:space:]]*" key "[[:space:]]*$") {
+        gsub(/[[:space:]]/, "", $1)
+        print FILENAME ":" FNR ": " $1
+      }' "$file" || die "$hint"
+  done
+}
+
+# Drop-ins are read in filename order. Empty assignments reset the list
+# for this unit, including entries from earlier drop-ins.
+old_unit_settings() {
+  local service="$1" dir="$2" f line section number value i directive
+  local -a sources=() paths=() settings=() passed=()
+  local word="^(\"([^\"\\\\]|\\\\.)*\"|'[^']*'|[^[:space:]]+)[[:space:]]*"
+  for f in "$dir/$service.d"/*.conf; do
+    [ -f "$f" ] || continue
+    number=0
+    section=""
+    while IFS= read -r line || [ -n "$line" ]; do
+      ((number+=1))
+      if [[ "$line" =~ ^[[:space:]]*\[([^]]+)\] ]]; then
+        section="${BASH_REMATCH[1]}"
+        continue
+      fi
+      [[ "$section" == Service && "$line" =~ ^[[:space:]]*(EnvironmentFile|Environment|PassEnvironment)[[:space:]]*=[[:space:]]*(.*)$ ]] || continue
+      directive="${BASH_REMATCH[1]}"
+      value="${BASH_REMATCH[2]}"
+      value="${value%"${value##*[![:space:]]}"}"
+      if [ "$directive" = EnvironmentFile ]; then
+        if [ -z "$value" ]; then
+          paths=()
+          sources=()
+        else
+          paths+=("$value")
+          sources+=("$f:$number")
+        fi
+      else
+        if [ -z "$value" ]; then
+          if [ "$directive" = Environment ]; then settings=(); else passed=(); fi
+        fi
+        [[ "$value" != *\\ ]] || die "$f:$number: write $directive on one line before upgrading; service left running"
+        while [[ "$value" =~ $word ]]; do
+          line="${BASH_REMATCH[1]}"
+          value="${value:${#BASH_REMATCH[0]}}"
+          if [[ "$line" =~ ^[\"\']?($old_key)= ]]; then
+            settings+=("$f:$number: ${BASH_REMATCH[1]}")
+          elif [[ "$directive" == PassEnvironment && "$line" =~ ^[\"\']?($old_key)[\"\']?$ ]]; then
+            passed+=("$f:$number: ${BASH_REMATCH[1]}")
+          fi
+        done
+      fi
+    done < "$f" || die "cannot read $f; service left running"
+  done
+  if (( ${#settings[@]} + ${#passed[@]} )); then printf '%s\n' "${settings[@]}" "${passed[@]}"; fi
+  for i in "${!paths[@]}"; do
+    check_environment_file "$service" "${sources[i]}" "${paths[i]}" || return 1
+  done
+}
+
 # refuse_old_settings stops before an upgrade when the operator's own settings
 # of the services still have a name from before 2.3.2, which that release read
 # and this one does not.
 refuse_old_settings() {
-  local dir f named files found
+  local LC_ALL=C dir service found
+  local old_key='MONITOR_(LISTEN|DATA_DIR|PING_LISTEN|PROBE|PROMETHEUS|SOMNUS_SNMP|SNMP_EXPORTER|SNMP_AUTH_FILE|V1_SNMP_COMMUNITY)'
   dir="$(p "$UNIT_DIR")"
-  files=("$(config_path)")
-  for f in "${dir}/${UNIT_NAME}.d"/*.conf "${dir}"/somnus-*.service.d/*.conf; do
-    [ -f "$f" ] || continue
-    files+=("$f")
-    while IFS= read -r named; do
-      named="${named#-}"
-      [ ! -f "$(p "$named")" ] || files+=("$(p "$named")")
-    done < <(sed -n 's/^[[:space:]]*EnvironmentFile=//p' "$f")
-  done
-  found="$(grep -HnoE '^[^#]*\bMONITOR_(LISTEN|DATA_DIR|PING_LISTEN|PROBE|PROMETHEUS|SOMNUS_SNMP|SNMP_EXPORTER|SNMP_AUTH_FILE|V1_SNMP_COMMUNITY)\b|"monitor_(enabled|file|refresh_interval|custom_target_dir|player_target_dir|infra_target_dir)"' "${files[@]}" |
-    sed -E 's/^([^:]*:[0-9]+:).*(MONITOR_|"monitor_)/\1 \2/' || true)"
+  found="$(
+    # Apply the same glob rules to drop-ins and environment files.
+    unset GLOBIGNORE
+    set +f
+    shopt -u dotglob globstar extglob nocaseglob failglob
+    shopt -s nullglob
+    grep -HnoE -e "\\b${old_key}\\b" -e '"monitor_(enabled|file|refresh_interval|custom_target_dir|player_target_dir|infra_target_dir)"' "$(config_path)" |
+      sed -E 's/^([^:]*:[0-9]+:)/\1 /' || [ "$?" -eq 1 ] || exit 1
+    for service in "$UNIT_NAME" somnus-{probe,prometheus,snmp-exporter,snmp}.service; do
+      old_unit_settings "$service" "$dir" || exit 1
+    done
+  )" || die "cannot verify service settings; service left running"
   [ -n "$found" ] || return 0
   log "这些设置还是 2.3.1 的旧名字，这个版本不认："
   printf '%s\n' "$found" | sed 's/^/[somnus]   /' >&2
