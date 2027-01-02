@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -285,7 +286,23 @@ func (a *App) selfSignals(ws string, now time.Time) []notify.Signal {
 
 func gigabytes(n uint64) string { return strconv.FormatFloat(float64(n)/gib, 'f', 1, 64) }
 
-// selfStates are the same three on System Health.
+// sendingState is how the Feishu cards of ws fare, on System Health: with a
+// webhook that is no longer valid the group stays quiet, as if all were well.
+func sendingState(state, code string) componentState {
+	switch state {
+	case notify.DeliveringOK:
+		return componentState{State: "ok"}
+	case notify.DeliveringFailed:
+		return componentState{State: "down", Reason: "feishu_failed:" + code}
+	case notify.DeliveringRetrying:
+		return componentState{State: "degraded", Reason: "feishu_retrying:" + code}
+	case notify.DeliveringUntried:
+		return componentState{State: "unknown", Reason: "feishu_untried"}
+	}
+	return componentState{State: "disabled", Reason: cmp.Or(code, "feishu_off")}
+}
+
+// selfStates are the same three on System Health, and the Feishu cards.
 func (a *App) selfStates(ws string, now time.Time, hb *healthBody) {
 	if d, ok := diskOf(a.Config.DataDir); ok {
 		hb.Components["disk"] = d
@@ -319,4 +336,7 @@ func (a *App) selfStates(ws string, now time.Time, hb *healthBody) {
 		st = componentState{State: "degraded", Reason: "clock_set_back"}
 	}
 	hb.ComponentStates["clock"] = st
+	if a.Notify != nil {
+		hb.ComponentStates["feishu"] = sendingState(a.Notify.Delivering(ws))
+	}
 }

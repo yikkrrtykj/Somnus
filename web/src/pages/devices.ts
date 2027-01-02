@@ -409,6 +409,14 @@ export function lineRows(body: Obj): Obj[] {
   return [...rows, ...left.map((c) => ({ name: str(c.isp), ...bandwidth(c) }))];
 }
 
+// The lines that run now, to compare with: a line read on the firewall went
+// along with a new address of it, which is no change of the line.
+export function linesBefore(applied: Obj, body: Obj): Obj[] {
+  const vip = (b: Obj) => str(obj(obj(b.infra).firewall).vip);
+  const old = vip(applied);
+  return lineRows(applied).map((l) => (old && l.metric_target === old ? { ...l, metric_target: vip(body) || undefined } : l));
+}
+
 export function setLineRows(body: Obj, rows: Obj[]): Obj {
   const out = withSections(body);
   const infra = obj(out.infra);
@@ -490,6 +498,16 @@ export function hideFound(body: Obj, interfaces: string[]): Obj {
   const infra = obj(body.infra);
   const isp = obj(infra.isp);
   return { ...body, infra: { ...infra, isp: { ...isp, hidden_interfaces: [...new Set([...strings(isp.hidden_interfaces), ...interfaces])] } } };
+}
+
+// A line that is put in again is no longer one to stay away; kept: the
+// interfaces that were hidden before.
+export function showFound(body: Obj, interfaces: string[], kept: Obj): Obj {
+  const hidden = (b: Obj) => strings(obj(obj(b.infra).isp).hidden_interfaces);
+  const left = hidden(body).filter((x) => !interfaces.includes(x) || hidden(kept).includes(x));
+  if (left.length === hidden(body).length) return body;
+  const infra = obj(body.infra);
+  return { ...body, infra: { ...infra, isp: { ...obj(infra.isp), hidden_interfaces: left.length || Array.isArray(obj(obj(kept.infra).isp).hidden_interfaces) ? left : undefined } } };
 }
 
 // setLineSearch switches the search for WAN lines on the firewall.

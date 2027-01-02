@@ -13,7 +13,7 @@ export type Tone = keyof typeof tones;
 
 export function Badge({ tone = "unknown", children, testId }: { tone?: Tone; children: ReactNode; testId?: string }) {
   return (
-    <span data-testid={testId} className={cn("inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs", tones[tone])}>
+    <span data-testid={testId} className={cn("inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-xs", tones[tone])}>
       {children}
     </span>
   );

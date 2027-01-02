@@ -37,6 +37,8 @@ type Burst struct {
 	Groups []BurstGroup `json:"groups"`
 	// Downstream counts the devices already folded under the listed ones.
 	Downstream int `json:"downstream,omitempty"`
+	// Flaps counts the listed ones that keep dropping (flap.go).
+	Flaps int `json:"flaps,omitempty"`
 }
 
 // BurstGroup is one class of a summary card.
@@ -119,6 +121,18 @@ type burstRow struct {
 	msg              Message
 }
 
+// settleMerged ends the merged alerts whose summary card is settled as that
+// card did (claimDue's transaction).
+func settleMerged(ctx context.Context, tx *sql.Tx, now time.Time) error {
+	_, err := tx.ExecContext(ctx, `UPDATE notification_deliveries AS d
+		SET state=coalesce((SELECT c.state FROM notification_deliveries c WHERE c.workspace_id=d.workspace_id AND c.id=substr(d.last_error, ?)), 'failed'),
+			last_error=?, updated_at=?
+		WHERE d.state='pending' AND d.next_attempt_at IS NULL AND d.last_error LIKE ?
+			AND NOT EXISTS (SELECT 1 FROM notification_deliveries c WHERE c.workspace_id=d.workspace_id AND c.id=substr(d.last_error, ?) AND c.state IN ('pending', 'sending'))`,
+		len(mergedPrefix)+1, ErrorMerged, timefmt.Format(now), mergedPrefix+"%", len(mergedPrefix)+1)
+	return err
+}
+
 // mergeBursts joins waiting cards into summary cards (claimDue's
 // transaction, before anything is claimed).
 func (s *Service) mergeBursts(ctx context.Context, tx *sql.Tx, now time.Time) error {
@@ -126,15 +140,6 @@ func (s *Service) mergeBursts(ctx context.Context, tx *sql.Tx, now time.Time) er
 		return nil
 	}
 	nowStr := timefmt.Format(now)
-	// A merged alert ends as its summary card did.
-	if _, err := tx.ExecContext(ctx, `UPDATE notification_deliveries AS d
-		SET state=coalesce((SELECT c.state FROM notification_deliveries c WHERE c.workspace_id=d.workspace_id AND c.id=substr(d.last_error, ?)), 'failed'),
-			last_error=?, updated_at=?
-		WHERE d.state='pending' AND d.next_attempt_at IS NULL AND d.last_error LIKE ?
-			AND NOT EXISTS (SELECT 1 FROM notification_deliveries c WHERE c.workspace_id=d.workspace_id AND c.id=substr(d.last_error, ?) AND c.state IN ('pending', 'sending'))`,
-		len(mergedPrefix)+1, ErrorMerged, nowStr, mergedPrefix+"%", len(mergedPrefix)+1); err != nil {
-		return err
-	}
 	rows, err := tx.QueryContext(ctx, `SELECT workspace_id, id, kind, lifecycle_generation, target_fingerprint, next_attempt_at <= ?, created_at, payload
 		FROM notification_deliveries WHERE state='pending' AND next_attempt_at IS NOT NULL AND attempts=0 AND event_id IS NOT NULL
 		ORDER BY created_at, rowid LIMIT ?`, nowStr, burstScan)
@@ -144,6 +149,9 @@ func (s *Service) mergeBursts(ctx context.Context, tx *sql.Tx, now time.Time) er
 	type key struct {
 		ws, kind, fp string
 		gen          int64
+		// Cards of the same kind that say something else and leave at
+		// another time: still down, and holding again after a row of drops.
+		still, stable bool
 	}
 	waiting := map[key][]burstRow{}
 	var order []key
@@ -160,7 +168,7 @@ func (s *Service) mergeBursts(ctx context.Context, tx *sql.Tx, now time.Time) er
 		if r.created, err = timefmt.Parse(created); err != nil {
 			continue
 		}
-		k := key{r.ws, r.kind, r.fp, r.gen}
+		k := key{r.ws, r.kind, r.fp, r.gen, r.msg.Still, r.kind == "resolved" && r.msg.Detail[DetailFlaps] != ""}
 		if waiting[k] == nil {
 			order = append(order, k)
 		}
@@ -240,6 +248,9 @@ func burstMessage(list []burstRow) Message {
 		var n int
 		_, _ = fmt.Sscan(r.msg.Detail[DetailDownstream], &n)
 		b.Downstream += n
+		if r.msg.Detail[DetailFlaps] != "" {
+			b.Flaps++
+		}
 		if r.msg.Since.Before(m.Since) {
 			m.Since = r.msg.Since
 		}
@@ -270,12 +281,21 @@ func burstCard(m Message, lang string, t map[string]string) (title string, lines
 		}
 		lines = append(lines, fmt.Sprintf("%s %s %d%s%s", cc.icon, cc.label, g.Count, c, text))
 	}
-	if m.Kind != "firing" {
+	switch {
+	case m.Kind != "firing" && m.Burst.Flaps > 0:
+		return fmt.Sprintf(t["burst_stable"], total), lines
+	case m.Kind != "firing":
 		return fmt.Sprintf(t["burst_resolved"], total), lines
 	}
 	lines = append(lines, fmt.Sprintf("⏳ %s%s%s", t["since"], c, cardTime(m.Since, m.Timezone)))
 	if m.Burst.Downstream > 0 {
 		lines = append(lines, fmt.Sprintf(t["downstream"], fmt.Sprint(m.Burst.Downstream)))
+	}
+	if m.Still {
+		return fmt.Sprintf(t["burst_still"], total), append(lines, t["still_note"])
+	}
+	if m.Burst.Flaps > 0 {
+		lines = append(lines, fmt.Sprintf(t["burst_flaps"], m.Burst.Flaps), t["flap_note"])
 	}
 	return fmt.Sprintf(t["burst_firing"], total), append(lines, t["burst_note"])
 }

@@ -45,21 +45,6 @@ func TestInstallServesTheLANByServerIP(t *testing.T) {
 	pkg := makePackage(t, "2.0.0-rc.lan1")
 	next := clonePackage(t, pkg, "2.0.0-rc.lan2")
 
-	// The trial mode of releases up to 2.3.1 never watched by itself: it is
-	// told so, and nothing changes.
-	trial := stage{t: t, root: t.TempDir()}
-	trial.ok(pkg, "install.sh")
-	cfg := filepath.Join(trial.root, "etc/somnus/config.json")
-	must(t, os.WriteFile(cfg, []byte(`{"deploy_mode": "shadow", "shadow_mode": true}`), 0o640))
-	for _, run := range [][]string{{pkg, "install.sh"}, {next, "upgrade.sh"}} {
-		if out, err := trial.script(run[0], run[1]); err == nil || !strings.Contains(out, "trial mode") || !strings.Contains(out, "nothing changed") {
-			t.Fatalf("%s over the trial mode: %v\n%s", run[1], err, out)
-		}
-	}
-	if out, err := trial.script(pkg, "install.sh", "--mode", "shadow"); err == nil || !strings.Contains(out, "only standalone") {
-		t.Fatalf("--mode shadow: %v\n%s", err, out)
-	}
-
 	s := stage{t: t, root: t.TempDir()}
 	for _, bad := range []string{"8088", "somnus.local:8088", ":8088", "0.0.0.0:", "0.0.0.0:web"} {
 		if out, err := s.script(pkg, "install.sh", "--mode", "standalone", "--listen", bad); err == nil || !strings.Contains(out, "IP:port") {

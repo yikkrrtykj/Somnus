@@ -97,6 +97,27 @@ type Event struct {
 	FullData     json.RawMessage
 	RedactedData json.RawMessage
 	At           time.Time
+	packed       *packedEvent
+}
+
+// packedEvent holds the compressed payloads of an event: many pages read the
+// same one, so it is compressed once, when the first of them asks for it.
+type packedEvent struct {
+	once [2]sync.Once
+	data [2][]byte
+}
+
+// Packed is FullData or RedactedData after pack, which must always do the same.
+func (e Event) Packed(full bool, pack func([]byte) []byte) []byte {
+	i, b := 0, e.RedactedData
+	if full {
+		i, b = 1, e.FullData
+	}
+	if e.packed == nil {
+		return pack(b)
+	}
+	e.packed.once[i].Do(func() { e.packed.data[i] = pack(b) })
+	return e.packed.data[i]
 }
 
 // Subscriber receives the events of one Workspace through a bounded queue;
@@ -394,7 +415,7 @@ func (c *Composer) ComposeOne(ws string) bool {
 		fullJSON, redJSON := wrapDomainEvent(d, u.Seq, enc[d].full), wrapDomainEvent(d, u.Seq, enc[d].red)
 		ev := Event{
 			N: w.n, Domain: d, Version: st.Version, Available: avail, Seq: u.Seq,
-			WorkspaceGen: w.gen, ValidUntil: st.ValidUntil, FullData: fullJSON, RedactedData: redJSON, At: now,
+			WorkspaceGen: w.gen, ValidUntil: st.ValidUntil, FullData: fullJSON, RedactedData: redJSON, At: now, packed: &packedEvent{},
 		}
 		if w.first == 0 {
 			w.first = ev.N

@@ -2,7 +2,7 @@
 
 [English](INSTALL.en-US.md)
 
-本手册适用于 Somnus 离线安装包（`somnus-<版本>-linux-<amd64|arm64>.tar.gz`）。程序、服务和目录都叫 `somnus`（2.3.1 及以前叫 `monitor-v2`，升级时自动改过来，见第 8 节）。
+本手册适用于 Somnus 离线安装包（`somnus-<版本>-linux-<amd64|arm64>.tar.gz`）。程序、服务和目录都叫 `somnus`。2.3.3 及以后只能从 2.3.2 或更新版本升级（见第 8 节）。
 
 ## 1. 离线组件
 
@@ -182,23 +182,12 @@ sudo ./deploy/upgrade.sh
 1. **停服前只读校验与在线备份**：用新版二进制只读运行 `somnus schema-check` 验证可兼容（绝不提前建库、WAL 或 SHM），接着在线创建并校验加密备份。任何失败均不停止运行中的服务。
 2. 停止服务（先 Prometheus，后 Exporter），迁移数据库并校验新 schema 与规则，更新单元并按配置中真实的 `effective_listen` 轮询 `/readyz`。
 3. 升级不改网页监听地址。要一起改：`sudo ./deploy/upgrade.sh --listen 0.0.0.0:8088`。升级失败或回滚时恢复成原来的地址。
-4. 从 2.2.8 及以前升级时，Blackbox 服务停用并移除，由 `somnus-probe` 接替，地址和历史曲线不变；回滚到这些版本时换回 Blackbox。
-5. 从 2.2.9 及以前升级时，增加 `somnus-snmp` 服务（somnus-snmp），采集仍由 SNMP Exporter 做，切换由管理员在页面上决定；回滚到这些版本时自动回到 SNMP Exporter，不用先切回。
-6. 从 2.3.1 及以前升级时，Prometheus 从 2.53 换成 3.17，曲线数据改放 `/var/lib/somnus/prometheus-v3`，升级前的曲线一并带过去：
-   - 原来的 `/var/lib/somnus/prometheus` 原样保留，回滚后接着用，所以回滚后有升级前的曲线，没有升级后的那一段。Prometheus 官方不支持 2.53 读取 3.x 写过的数据。
-   - 已写完的数据块两边共用（硬链接），只复制最近几小时，停服时间增加几秒。数据目录单独挂载、不支持硬链接时整份复制，停服时间看硬盘快慢，10 GB 一般几分钟。
-   - 停服前检查剩余空间，要够再放一份现有曲线数据，不够就停在升级前，服务照常运行。停服后复制失败时自动启动旧版本。
-   - 回滚后再次升级，两边的数据块合在一起；上次新版本停止前最近约 3 小时没写成数据块的部分不带过去。
-   - 下一次升级成功后，旧目录随旧版本一起删除。磁盘紧张、确定不再回滚时可以提前清空：`sudo find /var/lib/somnus/prometheus -mindepth 1 -delete`（只清空，不要删目录本身）。
-7. 从 2.3.1 及以前升级时，名字统一改成 `somnus`，不用手动搬：
-   - 停服后改名，不是复制：`/opt`、`/etc`、`/var/lib` 三个目录，5 个服务（开机启动、`.service.d` 里自己加的设置一起搬），系统账号和组（改名为 `_somnus`，编号不变，文件权限不变），主程序 `bin/somnus`，数据库 `somnus.db`（以前 `monitor.db`），规则文件和采集目标文件。旧服务停用并删除，不会两套一起运行。
-   - 配置随之改名：`ping.json`（以前 `monitor.json`），`config.json` 里 `ping_*` 各项（以前 `monitor_*`），环境变量 `SOMNUS_*`（以前 `MONITOR_*`）。写在别处的旧环境变量仍能读到。
-   - `/var/lib` 里的目录单独挂载了磁盘时，磁盘仍挂在原来的位置，新目录名指向它，`/etc/fstab` 不用改。
-   - 中途断电或失败：没到启动新版本这一步就自动改回旧名字；断电后按提示运行新包里的 `rollback.sh`，改名做到一半也能改回。
-   - 升级结束时列出新名字，并指出 `/etc` 里还写着旧名字的文件（定时任务、sudo、日志切割、防火墙规则等），这些要自己改。自己写的命令和脚本也要换成新名字。
-   - 升级时已经打开的页面和大屏还在用旧地址取数据，新版本照常回答，不用重新打开。登录状态不保留，管理员需重新登录一次。
-   - 自己指定过 `--prefix`、`--etc`、`--data` 时，这些目录不改名，以后的命令照旧带上。
-8. 新版本运行正常后清理旧文件：`/opt/somnus/releases` 只留当前版和上一版，升级前备份留最近 3 份，`/opt/somnus-packages` 里旧安装包删除；手动做的备份和其他文件不动。退回更早的版本需重新下载对应安装包。
+4. 只能从 2.3.2 或更新版本升级。服务器上有 2.3.1 或更早版本（已安装，或卸载后留下的 `/etc/monitor-v2`、`/var/lib/monitor-v2`）时，安装、升级、回滚和卸载脚本都直接退出，不停服务、不改动任何内容：
+   - 保留数据：先用 [2.3.2 安装包](https://github.com/yikkrrtykj/somnus/releases/tag/v2.3.2) 升级，再升级到新版本，配置、数据和历史曲线都带过来。
+   - 全新安装：用旧版本自己的 `uninstall.sh` 卸载，把 `/etc/monitor-v2` 和 `/var/lib/monitor-v2` 改名，再安装。
+   - 2.3.2 升级到一半中断的，用 2.3.2 安装包里的 `rollback.sh` 恢复，再重新升级。
+5. 自己加的服务设置（`/etc/systemd/system/somnus*.service.d`，以及里面 `EnvironmentFile=` 指向的文件）还有 `MONITOR_` 开头的旧变量名时，升级在停服前退出，并列出文件和行号。改成 `SOMNUS_` 开头再升级：`MONITOR_V1_SNMP_COMMUNITY` 改成 `SOMNUS_SNMP_COMMUNITY`，`MONITOR_SOMNUS_SNMP` 改成 `SOMNUS_SNMP`，其余只换开头。
+6. 新版本运行正常后清理旧文件：`/opt/somnus/releases` 只留当前版和上一版，2.3.2 为退回 2.3.1 留的旧曲线 `/var/lib/somnus/prometheus` 删除，升级前备份留最近 3 份，`/opt/somnus-packages` 里旧安装包删除；手动做的备份和其他文件不动。退回更早的版本需重新下载对应安装包。
 
 分级回滚：
 
@@ -212,7 +201,8 @@ sudo /opt/somnus/current/deploy/rollback.sh --level data --backup <备份目录>
 
 - `--level program` 在**停服前**先对现有库执行只读 `schema-check`，若当前 schema 高于目标版本则当场拒绝而不中断在服进程。
 - `--level data` 在**停服前**完成 `backup-verify`、向同文件系统兄弟临时目录隔离 `backup-restore` 以及 `schema-check`；全部通过后才停服，并将现用 `somnus.db*` 完整移入 `/var/lib/somnus/pre-rollback-<时间>/`（绝不删除）后再切换。
-- 从 2.3.2 退回 2.3.1 及以前：数据库结构变了，只能用 `--level data --with-program`。服务名、目录和账号自动改回旧名字。升级后改的配置、新增的告警和日志记录不在退回后的库里（留在 `pre-rollback-<时间>/`），升级后那一段曲线也不显示。已打开的页面和大屏会自动重新加载。
+- 2.3.3 退回 2.3.2 用 `--level program`，升级后改的配置、告警记录和曲线都保留。不能直接退回 2.3.1 及以前。
+- 2.3.1 及以前的备份不能直接恢复，提示 `made by 2.3.1 or earlier`；要用 2.3.2 恢复，再升级。
 - 从备份恢复的数据先不往飞书发：旧数据里可能勾着发送。到飞书页点“开始发送”后才恢复，重启不影响。
 
 ### 磁盘和服务器时间
@@ -274,11 +264,11 @@ SOMNUS_SOAK_PASS='...' /opt/somnus/current/bin/somnus-soak \
 
 ## 12. SNMP 采集程序：对比、切换、切回
 
-2.3.0 起安装包带两个 SNMP 采集程序：SNMP Exporter 和自己的 somnus-snmp。升级后仍由 SNMP Exporter 采集，两个程序都在运行，没在用的那个不向设备发请求。
+安装包带两个 SNMP 采集程序：SNMP Exporter 和自己的 somnus-snmp。升级后仍由 SNMP Exporter 采集，两个程序都在运行，没在用的那个不向设备发请求。
 
-2.3.2 起 somnus-snmp 读全部内容：端口流量、CPU、内存、运行时间，以及接口、序列号、光模块、LLDP/CDP 邻居、MAC 表、ARP 表、温度、风扇、电源、PoE。没切换时后一部分由 Somnus 自己读。对比、切换、切回都是全部内容一起。
+somnus-snmp 读全部内容：端口流量、CPU、内存、运行时间，以及接口、序列号、光模块、LLDP/CDP 邻居、MAC 表、ARP 表、温度、风扇、电源、PoE。没切换时后一部分由 Somnus 自己读。对比、切换、切回都是全部内容一起。
 
-2.3.0 或 2.3.1 已切换过的，升级后端口流量等仍由 somnus-snmp 读，其余先由 Somnus 读；页面有“切换到 somnus-snmp”和“切换到 SNMP Exporter”两个按钮，再对比一次后切换。
+在 2.3.0 或 2.3.1 切换过、之后没有再对比切换的，端口流量等仍由 somnus-snmp 读，其余先由 Somnus 读；页面有“切换到 somnus-snmp”和“切换到 SNMP Exporter”两个按钮，再对比一次后切换。
 
 位置：登录后「系统健康 → SNMP 采集程序」，只有管理员能看到。
 

@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-
-	"github.com/yikkrrtykj/somnus/internal/legacy"
 )
 
 // Backups contain credential hashes, so the database copy is encrypted
@@ -135,7 +133,7 @@ func decryptStream(r io.Reader, id string, key []byte, maxPlain int64, sink func
 		return 0, err
 	}
 	magic := make([]byte, len(encMagic))
-	if _, err := io.ReadFull(r, magic); err != nil || string(magic) != encMagic && string(magic) != legacy.BackupMagic {
+	if _, err := io.ReadFull(r, magic); err != nil || string(magic) != encMagic {
 		return 0, errors.New("backup is not an encrypted Somnus backup")
 	}
 	sealed := make([]byte, maxCipherLen)

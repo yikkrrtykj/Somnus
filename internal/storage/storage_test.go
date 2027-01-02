@@ -21,7 +21,6 @@ import (
 
 	"github.com/yikkrrtykj/somnus/internal/apperr"
 	"github.com/yikkrrtykj/somnus/internal/backupkey"
-	"github.com/yikkrrtykj/somnus/internal/legacy"
 )
 
 func openStore(t testing.TB, path string, opts Options) *Store {
@@ -659,53 +658,68 @@ func TestBackupRestoreAsPrimary(t *testing.T) {
 	}
 }
 
-// A backup made up to 2.3.1 has the names of then.
-func TestRestoreReadsBackupsWithTheOldNames(t *testing.T) {
+// A backup made up to 2.3.1 is refused by name, not as a damaged one.
+func TestRestoreRefusesBackupsOfOlderReleases(t *testing.T) {
 	dir := t.TempDir()
 	_, keys, backupDir := backedUp(t, dir, func(s *Store) { seedBusiness(t, s) })
-	m, key, err := loadManifest(backupDir, keys)
-	if err != nil || m.Format != BackupFormat {
-		t.Fatal(m.Format, err)
-	}
-	var plain, old bytes.Buffer
-	if err := decryptTo(backupDir, m, key, func(p []byte) error { plain.Write(p); return nil }); err != nil {
-		t.Fatal(err)
-	}
-	oldKey, err := keys.DeriveKey("k1", []byte(m.ID), legacy.BackupPurpose)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := encryptBytes(&old, plain.Bytes(), m.ID, oldKey); err != nil {
-		t.Fatal(err)
-	}
-	copy(old.Bytes(), legacy.BackupMagic)
-	write := func(name string, body []byte) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(backupDir, name), body, 0o600); err != nil {
+	for name, change := range map[string]func(*BackupManifest){
+		"2.3.1":         func(m *BackupManifest) { m.Format, m.DBFile = olderBackupFormat, "monitor.db.enc" },
+		"not supported": func(m *BackupManifest) { m.SchemaVersion = OldestSchemaVersion - 1 },
+	} {
+		m, _, err := loadManifest(backupDir, keys)
+		if err != nil {
 			t.Fatal(err)
 		}
+		kept, _ := os.ReadFile(filepath.Join(backupDir, backupManifestName))
+		keptMAC, _ := os.ReadFile(filepath.Join(backupDir, backupMACName))
+		change(&m)
+		raw, keyID, mac, err := signManifest(&m, keys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		must := func(name string, body []byte) {
+			t.Helper()
+			if err := os.WriteFile(filepath.Join(backupDir, name), body, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		must(backupManifestName, raw)
+		must(backupMACName, []byte(keyID+" "+mac+"\n"))
+		target := filepath.Join(dir, "restore", "somnus.db")
+		if _, err := RestoreIsolated(context.Background(), backupDir, target, keys, 0, "", nil); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if _, err := os.Stat(target); !os.IsNotExist(err) {
+			t.Errorf("%s: something was restored", name)
+		}
+		must(backupManifestName, kept)
+		must(backupMACName, keptMAC)
 	}
-	if err := os.Remove(filepath.Join(backupDir, backupDBName)); err != nil {
-		t.Fatal(err)
-	}
-	write(legacy.BackupDatabase, old.Bytes())
-	m.Format, m.DBFile = legacy.BackupFormat, legacy.BackupDatabase
-	if m.DBSHA256, m.DBBytes, err = fileSHA256(filepath.Join(backupDir, legacy.BackupDatabase)); err != nil {
-		t.Fatal(err)
-	}
-	raw, keyID, mac, err := signManifest(&m, keys)
-	if err != nil {
-		t.Fatal(err)
-	}
-	write(backupManifestName, raw)
-	write(backupMACName, []byte(keyID+" "+mac+"\n"))
-	write(backupSumsName, []byte(m.DBSHA256+"  "+legacy.BackupDatabase+"\n"))
-	target := filepath.Join(dir, "restore", "somnus.db")
-	if _, err := RestoreIsolated(context.Background(), backupDir, target, keys, 0, "", nil); err != nil {
-		t.Fatal(err)
-	}
-	if count(t, openStore(t, target, Options{}).Reader(), "SELECT count(*) FROM ports WHERE id='port-1'") != 1 {
-		t.Fatal("restored copy lost business records")
+}
+
+// A database of 2.3.1 or earlier is left as it is: 2.3.2 comes first.
+func TestOpenRefusesDatabasesOfOlderReleases(t *testing.T) {
+	for _, version := range []int{1, 17, OldestSchemaVersion - 1} {
+		path := filepath.Join(t.TempDir(), "somnus.db")
+		if err := CreateAtVersion(context.Background(), path, version); err != nil {
+			t.Fatal(err)
+		}
+		before, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Open(context.Background(), path, Options{}); err == nil || !strings.Contains(err.Error(), "2.3.2 first") {
+			t.Fatalf("schema %d: %v", version, err)
+		}
+		if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+			t.Fatalf("schema %d: the file was touched: %v", version, err)
+		}
+		if left, _ := filepath.Glob(path + "-*"); len(left) != 0 {
+			t.Fatalf("schema %d: left %v", version, left)
+		}
+		if st, err := InspectSchema(context.Background(), path); err != nil || !st.SchemaTooOld || st.Compatible {
+			t.Fatalf("schema %d: %+v %v", version, st, err)
+		}
 	}
 }
 

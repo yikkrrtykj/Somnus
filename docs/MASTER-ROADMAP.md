@@ -1,44 +1,10 @@
-# Somnus Master Roadmap（Final Revision）
+# Somnus 架构与路线
 
-* **文档路径**：`docs/MASTER-ROADMAP.md`
-* **目标项目**：`somnus`
-* **文档状态**：`OWNER-CONFIRMED ARCHITECTURE / 2.0-B EXIT APPROVED WITH DEFERRALS`（Phase 0 [#160](https://github.com/yikkrrtykj/Somnus/issues/160)；2.0-A #163 已合并；2.0-B0 #165 / B1 #168,#171 / B2 #173 / B3 #175 已合并，详见 [Release Gates](RELEASE-GATES.md)）
-* **架构基线**：Go 模块化单体 + React + TypeScript + SQLite（WAL）+ 现有 Prometheus 采集生态
-* **范围锁定**：固定 30 项总体需求，外加 Owner 于 2026-12 明确新增的第 31 项（中英文双语前端），不再新增产品功能；本文件作为后续 AI 分阶段开发、独立审查与生产验收的总合同
+维护日期：2027-01-01。2.0 到 2.3 已完成并发布，各版改动见 [更新记录](../CHANGELOG.md)，分阶段验收过程见 [Release Gates](RELEASE-GATES.md) 和对应 Issue。本文件保留现行架构、约束和需求总表。
 
----
+## 一、产品定位
 
-## 一、产品定位与文档治理体系
-
-### 1.1 产品定位
-
-将现有赛事网络监控平台升级为：**电竞赛事网络可观测性、故障分析与智能运维平台**。核心目标不是重造监控开源生态，而是将自研核心运行时升级为高性能、强一致性、业务视角且支持真离线运行的赛事专用平台，覆盖未来三到五年的多场馆演进需求。
-
-### 1.2 文档目录结构与渐进冻结策略
-
-避免将全部工程规范塞入单一 `AGENTS.md`。AI 行为约束保持精简，技术合同拆分为独立文档并按阶段渐进冻结，防止前期陷入文档瘫痪：
-
-```text
-AGENTS.md                                # AI 行为规范、开发红线与禁止事项（立即冻结）
-docs/
-├── MASTER-ROADMAP.md                    # 本文档：总体目标、架构边界与版本合同（立即冻结）
-├── DATA-MODEL.md                        # 设备身份生命周期、SQLite Schema 与归档格式（立即冻结）
-├── adr/                                 # 已锁定的架构决策记录（随 Phase 0 归档）
-│   ├── 001-go-runtime.md
-│   ├── 002-react-typescript.md
-│   ├── 003-sqlite-wal.md
-│   └── 004-modular-monolith.md
-├── COLLECTION-CONTRACT.md               # 采集边界、指标分级与设备能力矩阵（Phase 0 末期冻结）
-├── PERFORMANCE-CONTRACT.md              # 四维延迟、数据新鲜度与 72h 资源预算（Phase 0 末期冻结）
-├── UI-DESIGN-SYSTEM.md / FRONTEND-CONTRACT.md # 已批准视觉、交互与六视图门禁
-├── SECURITY-CONTRACT.md                 # 认证、RBAC、大屏只读、脱敏与审计规范（2.0 启动前冻结）
-├── FIXTURE-CONTRACT.md                  # 脱敏赛事回放夹具格式与回归断言标准（Phase 0 末期冻结）
-├── MIGRATION-ROLLBACK.md                # 数据迁移与分级回滚规程（2.0 上线前冻结）
-└── RELEASE-GATES.md                     # CI 门禁、独立审查与 Owner 现场验收单（2.0 上线前冻结）
-
-```
-
----
+电竞赛事现场的网络监控与排障平台：单台服务器、单二进制主程序、可离线安装，按赛事视角显示基础设施、外网线路、选手座位和故障过程。
 
 ## 二、锁定架构决策（ADR）与采集边界
 
@@ -55,55 +21,24 @@ docs/
 | **实时状态层** | **Go 进程内存快照** | 周期性预计算与 Singleflight 重复查询合并；控制台优先读取已生成的内存快照并通过 SSE 增量更新。 |
 | **远期专项引擎** | **Rust Sidecar + ClickHouse（按需）** | 仅在 2.3+ 落地大规模 NetFlow / sFlow / IPFIX 且实测 Go 出现明确 CPU / GC 瓶颈时作为独立 Sidecar 引入，核心控制面保持纯 Go。 |
 
-### 2.2 数据采集架构边界（严禁重复造轮子）
+### 2.2 数据采集边界
 
-核心原则：**成熟采集组件负责标准采集，Go Core 负责自研业务能力与专项采集**。严禁重新开发整套标准 SNMP Exporter 或黑盒拨测系统。
+| 组件 | 职责 |
+| --- | --- |
+| **Prometheus** | 时序存储、抓取调度、预聚合和历史查询；只监听本机，页面不直接查询。 |
+| **somnus-probe（Rust）** | ICMP、TCP 端口和网页检测，2.2.9 起取代 Blackbox Exporter。 |
+| **somnus-snmp（Rust）** | 读交换机和防火墙的 SNMP：给 Prometheus 的指标和主程序需要的设备内容。与 SNMP Exporter 和 Go 采集并存，对比一致后由管理员切换。 |
+| **SNMP Exporter、Go SNMP 采集** | 默认采集方式；somnus-snmp 在真实设备上跑稳后删除。 |
+| **主程序（Go）** | 调度、UniFi 控制器读取、交换机日志接收、DHCP 读取、身份、快照、SSE 推送、告警、飞书和页面。 |
+| **iPerf3** | 随包附带的测速程序，只作客户端。 |
 
-> 2.2.9 和 2.3.0 起有两处例外，由项目所有者决定：拨测改用自己的 somnus-probe；SNMP 增加自己的 somnus-snmp，只实现 Somnus 用到的几个 module，和 SNMP Exporter 并存，对比一致后由管理员切换；2.3.2 起它也读 Go 专项采集的设备内容，默认仍由 Go 读。
-
-| 组件 | 定位与处置 | 职责边界 |
-| --- | --- | --- |
-| **Prometheus** | 保留 | 时序存储、抓取调度、Recording Rules 预聚合与历史查询引擎。 |
-| **SNMP Exporter** | 保留 | 负责标准接口流量、错包、CPU/内存等通用 SNMP 指标采集。 |
-| **Blackbox Exporter** | 保留并扩展 | 负责 ICMP / TCP / HTTP / DNS 标准主动合成探测；Go Core 消费其指标并关联至业务路径。 |
-| **Unpoller** | 保留 | 负责 UniFi 控制器与无线 AP 标准指标采集。 |
-| **Grafana / Loki** | 退役 | 页面全部自绘，不再保留 Grafana 外链；设备日志由 Somnus 直接接收、存储并在自有页面展示，不经 Loki。 |
-| **Go SNMP Collector** | 轻量专项模块 | **仅负责**精准单点 GET、自动设备发现、厂商特殊 MIB、FDB 转发库与拓扑邻居采集，不替代 SNMP Exporter。 |
-| **Somnus Core（Go）** | 核心自研运行时 | 统一调度、查询聚合、内存快照、SSE 推送、业务影响分析、异常关联、告警管理与自监控。 |
+LibreNMS、Grafana、Loki、Unpoller 和 Blackbox Exporter 都不再使用。
 
 > **采集频率约束**：禁止一刀切采用 5–15 秒全局高频轮询。采集周期必须按设备型号与指标重要性分级配置，且必须在真实或同型号设备完成 CPU / SNMP Agent 负载验收后方可启用。
 
 ### 2.3 Go 工程与仓库骨架约束
 
-```text
-somnus/
-├── AGENTS.md
-├── docs/
-├── api/openapi/                 # OpenAPI 3.1 契约（仅当接口契约变化时更新）
-├── cmd/somnus/                 # Go 单体主入口（引用 web 资源包）
-├── web/                         # React + TypeScript + Vite 前端工程
-│   ├── dist/                    # 100% 离线静态构建产物（含本地字体/图标/拓扑资源）
-│   └── embed.go                 # 独立 Go 资源包：//go:embed dist/*（规避跨目录嵌入限制）
-├── internal/
-│   ├── config/                  # 配置加载与 Schema 校验
-│   ├── workspace/               # 赛事工作空间、端口-业务映射、导入导出与归档引擎
-│   ├── ingest/
-│   │   ├── prom/                # Prometheus 查询封装、降采样与 TSDB 快照管理接口
-│   │   ├── snmp/                # 轻量专项 SNMP（精确 GET / 发现 / 特殊 MIB / FDB / 拓扑）
-│   │   ├── passive/             # 2.1：Syslog / SNMP Trap 接收、解析与限流
-│   │   └── external/            # 2.2：跨项目只读接入（srt-cam / ipsec-hub / switch-manager）
-│   ├── snapshot/                # 内存实时快照、版本号、Singleflight 与高可靠 SSE Hub
-│   ├── topology/                # 物理/逻辑/业务拓扑计算与变更记录/检查点落盘
-│   ├── incident/                # 异常关联、故障时间线、告警聚合、静默与影响分析
-│   ├── notify/                  # 飞书通知、恢复更新、本地 Ack 与独立回调适配
-│   ├── report/                  # 证据驱动 AI 报告与显式标注的确定性模板引擎
-│   ├── health/                  # P0 监控系统自身健康采集、四维延迟与资源诊断
-│   ├── auth/                    # 统一登录会话、RBAC、大屏受限只读模式与审计日志
-│   └── storage/                 # SQLite WAL（Repository 层、Migration、加密在线备份）
-├── deploy/                      # 离线安装包、Systemd / Compose、升级与分级回滚脚本
-└── fixtures/                    # 脱敏真实赛事回放夹具与黄金断言集
-
-```
+目录职责见 [工程标准](ENGINEERING.md)。
 
 * **静态资源内嵌规范**：由于 `go:embed` 不能跨目录嵌入上层路径，必须在 `web/` 目录下提供独立 Go 包（`web/embed.go`）嵌入 `dist/`，由 `cmd/somnus` 导入挂载。
 * **CI 独立构建门禁**：Linux 下 Go 官方 Race Detector 依赖 CGO，因此 **`go test -race`（CGO 启用）** 与 **静态发布二进制构建（`amd64/arm64`）** 必须拆分为两个独立 CI Job，严禁混在同一个构建环境中互相冲突。
@@ -141,36 +76,9 @@ somnus/
 | 故障关联事件与时间线 | **2.1** | 2.1 | SQLite Incident 与证据表 |
 | AI / 确定性故障报告产物 | **2.2** | 2.2 | SQLite 报告表及归档目录 |
 
-### 3.3 赛事归档包结构与 Prometheus TSDB 集成
+### 3.3 归档
 
-> 2.2.6 起不再提供单赛事归档命令：没有页面用到，赛事结束后数据不再保留（#389）。旧实现在标签 v2.2.5。
-
-赛后归档**必须同时包含 SQLite 关系数据与 Prometheus 历史时序数据**，确保 2.2 能够脱离在线库独立完成赛事复盘与历史回放。
-
-```text
-archive-<workspace_id>-<timestamp>/
-├── manifest.json                # 归档类型、格式版本、赛事身份、时间窗、源版本元数据
-├── workspace.db                 # 一致性单文件快照（生成方式须满足无明文落盘，见安全合同）
-├── metrics/                     # 通过 Prometheus TSDB Snapshot 导出的完整时序块
-├── topology/                    # 关键拓扑检查点与结构导出
-├── reports/                     # 故障报告、事件时间线与复盘产物
-├── config/                      # 脱敏后的 Workspace 配置、采集规则与指标定义
-└── SHA256SUMS                   # 全文件完整性校验清单
-
-```
-
-* **三类归档产物明确区分**：
-* **Template（复盘/复用模板）**：用于下一场赛事快速初始化，剥离全部历史数据、监控指标与明文凭据。
-* **Backup（灾难恢复备份）**：用于升级前保护与异常回滚，包含完整运行时配置与状态。
-* **Archive（赛后长期归档）**：用于赛后复盘与 2.2 历史回放，包含仅属于目标 Workspace 并验证完整的 `workspace.db` 与 `metrics/`。共享实例完整快照是受限灾备；未证明隔离范围时禁止单场导出、恢复或清理。
-
-
-* **Prometheus Admin API 安全与单场清理规程**：
-* 调用 Prometheus `/api/v1/admin/tsdb/snapshot` 需启用 `--web.enable-admin-api`。归档没有做，2.3.2 起不再启用这个参数；以后要做归档，须重新评审。Prometheus **必须严格绑定 `127.0.0.1` 或仅内部隔离网络可达**，严禁直接暴露给场馆局域网。
-* 由于 TSDB Snapshot 打包当前在线实例全部 Block，已经证明确含单一 Workspace 的便携服务器切换赛事时遵循强制闭环：**单场赛事结束 → 生成 Archive 归档包 → 执行 `SHA256SUMS` 校验与隔离恢复演练 → 验证通过后才允许清理在线 TSDB 与工作库 → 开启下一场赛事**。
-
-
-* **保留周期区分**：在线监控数据的默认保留策略可基于 30 天评估，但该策略**不等于**离线 Archive 归档包的过期时间。
+单赛事归档在 2.2.6 删除（[#389](https://github.com/yikkrrtykj/somnus/pull/389)）：没有页面用到，赛事结束后数据不再保留。升级和恢复使用整机加密备份，见 [迁移回滚合同](MIGRATION-ROLLBACK.md)。旧设计和实现在标签 `v2.2.5`。
 
 ---
 
@@ -231,78 +139,21 @@ API 响应快不等于数据实时。系统必须在自监控面板（P0）中**
 
 ---
 
-## 六、分阶段实施路线与发布门禁
+## 六、版本进展
 
-采用大阶段 Goal 交付模式：按阶段推进、每个大阶段内部保持清晰模块边界与独立验收记录，达到门禁标准后方进入下一阶段。
-
-### Phase 0：基线冻结与工程准备（Gate：`BASELINE FROZEN`）
-
-* **进入与退出核心任务**：
-1. **阻塞清单清零**：明确界定生产阻塞 Issue 清单并全部修复验收；非阻塞 Issue 允许登记延期。
-2. **合同冻结**：签字冻结 `DATA-MODEL.md`（含稳定设备身份生命周期与 6 条业务铁律）。
-3. **SQLite 驱动验证**：完成 `modernc.org/sqlite` 在 WAL 模式 + 单写连接池 + `VACUUM INTO` 场景下的单机并发写入与崩溃恢复压测。
-4. **脱敏回放夹具录制**：基于真实赛场环境录制 `fixtures/`（SNMP Walk、Prometheus 历史切片、拓扑样本、典型故障剧本及黄金断言输出），完成 `FIXTURE-CONTRACT.md`。
-5. **性能基线采样**：记录生产环境的 API 延迟、数据新鲜度、首页耗时与资源占用，完成 `COLLECTION-CONTRACT.md` 与 `PERFORMANCE-CONTRACT.md`。现场证据缺口按 [发布门禁](RELEASE-GATES.md) 单列，经 Owner 明确记录范围和补齐期限后方可临时放行隔离开发。
-
-
-
-### Milestone 2.0：全面架构重构与离线单体基座（Gate：`PERFORMANCE PASS`）
-
-* **交付目标**：核心换核版本，彻底解决查询慢、刷新闪、无自监控与历史无记录的问题。
-* **核心交付范围**：
-* Go 模块化单体运行时、SQLite WAL 持久化层、Repository 抽象。
-* 对接现有 Prometheus / SNMP Exporter / Blackbox Exporter / Unpoller，上线轻量 Go 专项 SNMP 模块。
-* 内存快照缓存、Singleflight 合并、高可靠 SSE 通道（版本号、断线重连、心跳、慢客户端隔离）与 System Health（P0，故障发现延迟归属 2.1）。
-* React + TypeScript + Vite 高密度离线前端（`web/embed.go` 内嵌）、大列表虚拟化、**全局时间选择器与多图表联动**、大屏只读模式、**简体中文 / English 双语（同一套前端，见 [Frontend Contract 4.4](FRONTEND-CONTRACT.md)）**。正式铺开前必须通过 [六视图 Prototype Gate](FRONTEND-CONTRACT.md)（中英文样板）。
-* Workspace 管理、三类归档机制（含 Prometheus TSDB Snapshot + 无明文落盘的一致性 SQLite 快照 + 完整性校验）与 **2.0 历史记录底层落盘**（设备上下线、拓扑边变化、端口绑定变更、配置版本、原始告警）。
-* 通过分级回滚演练。
-
-
-* **2.0 批次**（每批独立 Issue/PR、独立审查与 Owner 验收）：
-  * 2.0-A：核心运行时、存储、身份与清单、快照发布、认证授权、备份。
-  * 2.0-B：采集接入、ISP/WAN/HA、B/C 流量、Ping/DNS、选手。
-    * 实施批次（不新增需求、不改变冻结范围）：B1 采集接入与调度底座（运行时、真实协议适配、数据接入、设备专项采集）；B2 基础设施监控（WAN、HA、Tunnel、SVI、Gateway、无线）；B3 Ping/DNS、选手、骨干拓扑投影、快照、SSE、System Health。
-  * 2.0-B 前置门禁（启用真实采集前完成）：最小身份确认与拒绝能力、冲突处理入口、设备替换确认、防止未经授权的历史合并；F-12 WAL 维护；Stack 与模块序列号证据、同名端口模块更换；Prometheus 查询隔离合同（Recording Rules、Singleflight 与缓存授权边界）；角色撤销；F-09 真实采集接入。
-  * 2.0-C：Workspace 配置写入、**身份待确认的完整管理 API/UI**（React 管理页面、冲突证据可视化）；**首次引入 React 管理界面时建立 i18n 基础**（i18next 版本锁定、类型化 Key、术语表、硬编码文案检查）。2.0 出口前必须完成，不得延后到 2.1。
-  * 2.0-D：Prototype Gate 六视图与大屏，**六个核心视图与大屏的中英文完整覆盖**（含大屏独立语言）。
-  * 2.0-E：通知、部署升级回滚、Grafana，**双语发布、离线安装与双语回归验收**。
-  * 国际化阶段安排（第 31 项）：B0 冻结国际化合同；正式 B 保持 API 语义结构化、语言无关；C 建立 i18n 基础；D 完成六视图与大屏双语；E 完成双语发布与回归；2.1 / 2.2 的新功能继续遵循同一国际化体系。
-
-* **严禁范围（Non-Goals）**：不做 Syslog/Trap、不做复杂异常关联与故障时间线、不做 AI 报告、不做历史回放界面、不做跨项目集成、不做 NetFlow。
-
-### Milestone 2.1：赛事现场排障闭环（Gate：`SITE QUALIFICATION PASS`）
-
-* **交付目标**：建立从被动瞬时事件、主动探测到业务路径影响与故障时间线的完整赛场排障闭环。
-* **核心交付范围**：
-* **被动事件流**：Syslog / SNMP Trap 接收解析、NTP 时钟偏差监控、设备能力矩阵、风暴限流与主动轮询交叉验证。
-* **主动探测整合**：将 Blackbox Exporter 探测指标深度挂接至业务路径拓扑，严格区分应用层探测失败与 ICMP 丢包。
-* **拓扑与下钻升级**：物理 / 逻辑（VLAN/SVI/LACP/HA）/ 业务三层拓扑，链路（CRC/错包/丢弃包）与设备深度下钻。
-* **业务路径与故障影响分析**：覆盖选手网、制作网、媒体网、远端 OB、SRT 与 ISP，精准判定正常、失冗余降级或中断。
-* **异常关联与故障时间线**：将多维指标与被动事件收敛为统一 `Incident`，建立“开始 → 扩大 → 恢复”证据时间线。
-* **智能告警与值班流**：风暴聚合去重（不吞并独立故障）、搭建期按区域/设备组维护静默；**本地 Ack 作为基础能力先行验收，飞书互动卡片双向回调作为独立项单独验收**。
-
-
-
-### Milestone 2.2：智能化与跨项目生态联动（Gate：`MULTI-EVENT QUALIFICATION PASS`）
-
-* **启动前提**：2.1 至少稳定跑完 **2 场真实赛事**。
-* **核心交付范围**：
-* **跨项目只读联动**（保持各仓库独立，通过统一只读协议对接）：`srt-cam`、`event-ipsec-hub`、`install-singboxhysteria2` 及 `event-switch-manager`（配置变更审计叠加至故障时间线，严禁监控系统下发设备配置）。
-* **AI 证据驱动故障报告**：仅基于已采集证据生成中/英/飞书简报/赛事复盘报告，严禁编造根因；离线或异常时自动切换并显式标注确定性规则模板。
-* **历史网络状态与赛事回放**：基于 2.0 起落盘的真实版本化拓扑快照与归档 TSDB 数据，回看比赛任意时刻网络与业务状态。
-* **动态基线与赛事模式**：按搭建/测试/彩排/比赛/休息/收工切换基线与告警策略；数据充足后渐进引入轻量异常检测。
-* **多赛事中心联动**：对接多赛事中心的远端节点认证与汇总视图（按需评估 PostgreSQL 后端）。
-
-
-
-### Milestone 2.3+：专项高性能扩展（Gate：`DEMAND DRIVEN`）
-
-* **NetFlow / sFlow / IPFIX 流量分析**：需先在真实赛场确认网络设备开启 Flow Export 的 CPU 与资源影响。
-* **Rust Sidecar 与 ClickHouse**：仅当真实流量规模实测证明 Go 处理或现有存储遇到明确性能瓶颈时按需启动。
+| 版本 | 内容 | 状态 |
+| --- | --- | --- |
+| 2.0 | Go 单体、SQLite、快照和 SSE、中英文页面、大屏、配置事务、飞书、离线安装和分级退回 | 已发布 |
+| 2.1 | 搜索、设备页、端口页、无线页，告警历史、确认和静音，TCP 和网页检测，减少对交换机的读取 | 已发布 |
+| 2.2 | 时间线、故障报告和日报，somnus-probe，防火墙主备分开显示，公共测速地址，删除旧版代码 | 已发布 |
+| 2.3 | 座位回看、somnus-snmp、系统自身告警、反复掉线合并 | 2.3.2 已发布，2.3.3 在 PR |
+| 以后 | 路由对比；真实设备上切换到 somnus-snmp 后删除旧采集程序 | 未开始 |
 
 ---
 
 ## 七、全量需求追踪总表（30 项锁定范围 + Owner 新增第 31 项）
+
+表中是立项时的范围和写法。之后的调整以第二节、第六节为准：第 12 项单赛事归档已删除，第 16 项改用 somnus-probe，第 23 项不集成。
 
 | 编号 | 需求项 | 优先级 | 归属阶段 | 关键合同约束 |
 | --- | --- | --- | --- | --- |

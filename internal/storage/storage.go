@@ -292,6 +292,7 @@ type SchemaStatus struct {
 	Compatible     bool   `json:"compatible"`
 	NeedsMigration bool   `json:"needs_migration"`
 	SchemaTooNew   bool   `json:"schema_too_new"`
+	SchemaTooOld   bool   `json:"schema_too_old"`
 }
 
 // InspectSchema checks the database file schema version read-only. When the
@@ -326,7 +327,8 @@ func InspectSchema(ctx context.Context, path string) (SchemaStatus, error) {
 	st.SchemaVersion = v
 	st.SchemaTooNew = v > latest
 	st.NeedsMigration = v < latest
-	st.Compatible = v <= latest
+	st.SchemaTooOld = tooOld(v) != nil
+	st.Compatible = v <= latest && !st.SchemaTooOld
 	return st, nil
 }
 
@@ -351,6 +353,9 @@ func Open(ctx context.Context, path string, opts Options) (*Store, error) {
 		}
 		if version > LatestSchemaVersion() {
 			return openReadOnly(ctx, path, opts)
+		}
+		if err := tooOld(version); err != nil {
+			return nil, err
 		}
 		if opts.RequireCurrentSchema && version != LatestSchemaVersion() {
 			return nil, apperr.New(apperr.CodeUnavailable, fmt.Sprintf(

@@ -1,27 +1,13 @@
-// Package legacy holds the names Somnus had up to 2.3.1 (monitor-v2, and some
-// of the program before it) that are still needed to read what an older
-// release wrote. Nothing is written under them any more. What the installer
-// needs of them is in deploy/legacy.sh.
+// Package legacy holds the names that the data of an installation still has
+// when it began before 2.3.2: 2.3.2 renamed the program, its folders and
+// files, and reads what is stored under the old names. So does this release,
+// and nothing more: it installs over 2.3.2 or later only (deploy/lib.sh).
 package legacy
 
 import (
 	"bytes"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
-)
-
-// API is where the pages of a release up to 2.3.1 ask. A screen that stayed
-// open over an upgrade goes on with it until it loads itself anew.
-const API = "/api/v2/"
-
-// Backups made up to 2.3.1: the format in the manifest, the first bytes of the
-// encrypted database and what its key is derived for.
-const (
-	BackupFormat  = "monitor-v2-instance-sqlite-backup"
-	BackupMagic   = "MV2BENC1"
-	BackupPurpose = "monitor-v2 backup encryption"
 )
 
 // RestoredMark is the application_id of a database that a release up to 2.3.1
@@ -53,32 +39,6 @@ const (
 	CommunityEnvNow = "SOMNUS_SNMP_COMMUNITY"
 )
 
-// environment are the variables that had another name. The installer renames
-// them in the settings of the service; one that comes from elsewhere is still
-// read (Getenv).
-var environment = map[string]string{
-	CommunityEnvNow:         CommunityEnv,
-	"SOMNUS_LISTEN":         "MONITOR_LISTEN",
-	"SOMNUS_DATA_DIR":       "MONITOR_DATA_DIR",
-	"SOMNUS_PING_LISTEN":    "MONITOR_PING_LISTEN",
-	"SOMNUS_PROBE":          "MONITOR_PROBE",
-	"SOMNUS_PROMETHEUS":     "MONITOR_PROMETHEUS",
-	"SOMNUS_SNMP":           "MONITOR_SOMNUS_SNMP",
-	"SOMNUS_SNMP_EXPORTER":  "MONITOR_SNMP_EXPORTER",
-	"SOMNUS_SNMP_AUTH_FILE": "MONITOR_SNMP_AUTH_FILE",
-}
-
-// settings are the fields of config.json that had another name, by the name of
-// today.
-var settings = map[string]string{
-	"ping_enabled":           "monitor_enabled",
-	"ping_file":              "monitor_file",
-	"ping_refresh_interval":  "monitor_refresh_interval",
-	"ping_custom_target_dir": "monitor_custom_target_dir",
-	"ping_player_target_dir": "monitor_player_target_dir",
-	"ping_infra_target_dir":  "monitor_infra_target_dir",
-}
-
 // The counters of the dense pings and the job that scrapes them, up to 2.3.1:
 // the loss of before the upgrade.
 const (
@@ -87,24 +47,8 @@ const (
 	PingJob         = "monitor-ping"
 )
 
-// BackupDatabase is the file of the encrypted database in an older backup.
-const BackupDatabase = "monitor.db.enc"
-
-// Database is path, or the database under its old name beside it while there
-// is none at path: before the installer has renamed it, the new program reads
-// its schema.
-func Database(path string) string {
-	old := filepath.Join(filepath.Dir(path), "monitor.db")
-	if _, err := os.Lstat(path); os.IsNotExist(err) {
-		if _, err := os.Lstat(old); err == nil {
-			return old
-		}
-	}
-	return path
-}
-
 // ConfigDir is where the files a configuration names were, ConfigDirNow where
-// the upgrade took them (deploy/legacy.sh).
+// 2.3.2 took them.
 const (
 	ConfigDir    = "/etc/monitor-v2/"
 	ConfigDirNow = "/etc/somnus/"
@@ -112,15 +56,6 @@ const (
 
 // sources say where a configuration, or a part of it, came from.
 var sources = map[string]string{"v2-default": "default", "v1-import": "import", "v1_default": "default", "v1_port_speed": "port_speed"}
-
-// Settings gives the fields of a config.json the names of today. The installer
-// renames them; before it has, the new program reads the old file.
-func Settings(raw []byte) []byte {
-	for now, old := range settings {
-		raw = bytes.ReplaceAll(raw, []byte(`"`+old+`"`), []byte(`"`+now+`"`))
-	}
-	return raw
-}
 
 // Source is what a stored source is called now.
 func Source(stored string) string {
@@ -211,12 +146,4 @@ func SecretPaths(path string) []string {
 		}
 	}
 	return out
-}
-
-// Getenv is getenv for a variable that may be there under its old name.
-func Getenv(getenv func(string) string, name string) string {
-	if v := getenv(name); v != "" || environment[name] == "" {
-		return v
-	}
-	return getenv(environment[name])
 }

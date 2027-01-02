@@ -4,13 +4,14 @@
 # coreutils, flock, tar, sha256sum, curl, and optional systemd tools.
 
 ROOT="${ROOT:-}"
-# Paths and names chosen by the operator are left alone; the others follow the
-# names of the installation (use_layout, legacy.sh).
-PREFIX_SET="${PREFIX:-}"
-ETC_SET="${ETC_DIR:-}"
-DATA_SET="${DATA_DIR:-}"
-USER_SET="${SERVICE_USER:-}"
-UNIT_SET="${UNIT_NAME:-}"
+PREFIX="${PREFIX:-/opt/somnus}"
+ETC_DIR="${ETC_DIR:-/etc/somnus}"
+DATA_DIR="${DATA_DIR:-/var/lib/somnus}"
+UNIT_NAME="${UNIT_NAME:-somnus.service}"
+# Not somnus, which may be a person's.
+SERVICE_USER="${SERVICE_USER:-_somnus}"
+# The folder of the Prometheus history below DATA_DIR (somnus-prometheus.service).
+HISTORY_DIR=prometheus-v3
 # Where the install command of the README unpacks its downloads.
 PACKAGES_DIR="${PACKAGES_DIR:-/opt/somnus-packages}"
 UNIT_DIR="${UNIT_DIR:-/etc/systemd/system}"
@@ -18,7 +19,6 @@ UNIT_DIR="${UNIT_DIR:-/etc/systemd/system}"
 LISTEN="${LISTEN:-}"
 DEFAULT_LISTEN=0.0.0.0:8088
 PROM_LISTEN="${PROM_LISTEN:-127.0.0.1:19090}"
-# somnus-probe, at the address Blackbox had before 2.2.9.
 PROBE_LISTEN="${PROBE_LISTEN:-127.0.0.1:19115}"
 SNMP_LISTEN="${SNMP_LISTEN:-127.0.0.1:19116}"
 # somnus-snmp, beside the SNMP Exporter; the System health page says which of
@@ -41,11 +41,6 @@ DEPLOY_LOCK_FD=9
 # shellcheck disable=SC2034
 REST=()
 TEMP_PATHS=()
-
-# shellcheck source-path=SCRIPTDIR
-# shellcheck source=legacy.sh
-source "${LIB_DIR}/legacy.sh"
-use_layout "$NEW"
 
 log() {
   printf '[somnus] %s\n' "$*" >&2
@@ -107,31 +102,26 @@ parse_common() {
       --prefix)
         [ $# -ge 2 ] || die "$1 requires a path argument"
         PREFIX="$2"
-        PREFIX_SET=1
         shift 2
         ;;
       --etc|--etc-dir)
         [ $# -ge 2 ] || die "$1 requires a path argument"
         ETC_DIR="$2"
-        ETC_SET=1
         shift 2
         ;;
       --data|--data-dir)
         [ $# -ge 2 ] || die "$1 requires a path argument"
         DATA_DIR="$2"
-        DATA_SET=1
         shift 2
         ;;
       --user|--service-user)
         [ $# -ge 2 ] || die "$1 requires a username"
         SERVICE_USER="$2"
-        USER_SET=1
         shift 2
         ;;
       --unit)
         [ $# -ge 2 ] || die "$1 requires a systemd unit name"
         UNIT_NAME="$2"
-        UNIT_SET=1
         shift 2
         ;;
       --unit-dir)
@@ -150,7 +140,7 @@ parse_common() {
         PROM_LISTEN_SET=1
         shift 2
         ;;
-      --probe-listen|--blackbox-listen)
+      --probe-listen)
         [ $# -ge 2 ] || die "$1 requires host:port"
         PROBE_LISTEN="$2"
         PROBE_LISTEN_SET=1
@@ -266,12 +256,12 @@ service_blocked_at() {
 }
 
 somnus_bin() {
-  release_bin "$(p "$PREFIX")/current"
+  printf '%s/current/bin/somnus\n' "$(p "$PREFIX")"
 }
 
 # unit PART names a service beside the main one.
 unit() {
-  printf '%s-%s.service\n' "$LAYOUT" "$1"
+  printf 'somnus-%s.service\n' "$1"
 }
 
 run_somnus() {
@@ -280,9 +270,9 @@ run_somnus() {
   data_override="$2"
   shift 2
   if [ -n "$data_override" ]; then
-    as_service env "SOMNUS_DATA_DIR=${data_override}" "${OLD_DATA_ENV}=${data_override}" "$bin" "$@"
+    as_service env "SOMNUS_DATA_DIR=${data_override}" "$bin" "$@"
   elif [ -n "$ROOT" ]; then
-    as_service env "SOMNUS_DATA_DIR=$(p "$DATA_DIR")" "${OLD_DATA_ENV}=$(p "$DATA_DIR")" "$bin" "$@"
+    as_service env "SOMNUS_DATA_DIR=$(p "$DATA_DIR")" "$bin" "$@"
   else
     as_service "$bin" "$@"
   fi
@@ -337,7 +327,7 @@ check_listen() {
   register_temp_path "$probe"
   printf '{"listen": "%s"}\n' "$addr" >"${probe}/config.json"
   # The database path does not exist: only the configuration is checked.
-  out="$(env SOMNUS_LISTEN= "${OLD_LISTEN_ENV}=" SOMNUS_DATA_DIR="${probe}/absent" "${PKG}/bin/somnus" schema-check -allow-missing -config "${probe}/config.json" 2>&1)" ||
+  out="$(env SOMNUS_LISTEN= SOMNUS_DATA_DIR="${probe}/absent" "${PKG}/bin/somnus" schema-check -allow-missing -config "${probe}/config.json" 2>&1)" ||
     die "--listen ${addr} is not usable: ${out}"
 }
 
@@ -529,93 +519,259 @@ pkg_asset() {
   printf '%s\n' "$found"
 }
 
+# has_all_programs REL: complete, and of 2.3.2 or later.
 has_all_programs() {
-  local rel_dir
+  local rel_dir name
   rel_dir="$1"
-  [ -x "$(release_bin "$rel_dir")" ] &&
-    [ -x "${rel_dir}/bin/prometheus" ] &&
-    [ -x "${rel_dir}/bin/promtool" ] &&
-    { [ -x "${rel_dir}/bin/somnus-probe" ] || [ -x "${rel_dir}/bin/blackbox_exporter" ]; } &&
-    [ -x "${rel_dir}/bin/snmp_exporter" ] &&
-    { [ -x "${rel_dir}/bin/somnus-snmp" ] || ! has_somnus_snmp "$rel_dir"; } &&
-    pkg_has_asset "$rel_dir" "standalone/snmp-upstream.yml" >/dev/null
+  for name in somnus prometheus promtool somnus-probe somnus-snmp snmp_exporter; do
+    [ -x "${rel_dir}/bin/${name}" ] || return 1
+  done
+  pkg_has_asset "$rel_dir" "standalone/snmp-upstream.yml" >/dev/null
 }
 
-# release_unit REL PART is the unit template of a service in a release.
-release_unit() {
-  pkg_has_asset "$1" "systemd/$(release_layout "$1")-$2.service"
-}
-
-# has_somnus_snmp REL: the release has somnus-snmp (2.3.0 on).
-has_somnus_snmp() {
-  release_unit "$1" snmp >/dev/null
-}
-
-# somnus_snmp_unit prints its service when it is installed.
-somnus_snmp_unit() {
-  if [ -f "$(p "$UNIT_DIR")/$(unit snmp)" ]; then
-    unit snmp
-  fi
-}
-
-# release_probe REL names the service of a release that asks the devices:
-# somnus-probe, and Blackbox before 2.2.9.
-release_probe() {
-  if release_unit "$1" blackbox >/dev/null; then
-    printf 'blackbox\n'
+# older_release prints where something of 2.3.1 or earlier is on this server.
+# Those releases have other names (monitor-v2, bin/monitor, monitor.db), which
+# 2.3.2 changes and this one does not know. Where 2.3.2 kept a data disk
+# mounted under the old name, /var/lib/somnus points to it.
+older_release() {
+  local data cur old
+  data="$(p "$DATA_DIR")"
+  cur="$(p "$PREFIX")/current"
+  old="$(p /var/lib/monitor-v2)"
+  if [ -f "$(p "$UNIT_DIR")/monitor-v2.service" ]; then
+    printf '%s\n' "$(p "$UNIT_DIR")/monitor-v2.service"
+  elif [ -L "$(p /opt/monitor-v2)/current" ]; then
+    printf '%s\n' "$(p /opt/monitor-v2)"
+  elif [ -f "$(p /etc/monitor-v2)/config.json" ]; then
+    printf '%s\n' "$(p /etc/monitor-v2)"
+  elif [ -e "${old}/monitor.db" ] || { [ -e "${old}/somnus.db" ] && [ ! "$old" -ef "$data" ]; }; then
+    printf '%s\n' "$old"
+  elif [ -e "${data}/monitor.db" ]; then
+    printf '%s\n' "${data}/monitor.db"
+  elif [ -x "${cur}/bin/monitor" ] && [ ! -x "${cur}/bin/somnus" ]; then
+    readlink -f "$cur"
   else
-    printf 'probe\n'
+    return 1
   fi
 }
 
-# probe_unit names the one that is installed.
-probe_unit() {
-  if [ -f "$(p "$UNIT_DIR")/$(unit blackbox)" ]; then
-    unit blackbox
-  else
-    unit probe
-  fi
+# refuse_older stops at a server of 2.3.1 or earlier, before anything is
+# written or stopped.
+refuse_older() {
+  local found
+  found="$(older_release)" || return 0
+  log "这台服务器上有 2.3.1 或更早版本：${found}"
+  log "先用 2.3.2 的安装包升级，再升级到这个版本。不要旧数据、想全新安装，就先卸载旧版本，再把 /etc/monitor-v2 和 /var/lib/monitor-v2 改个名。"
+  die "Somnus 2.3.1 or earlier is on this server (${found}): upgrade to 2.3.2 first, then to this release. To start anew instead, uninstall it and rename /etc/monitor-v2 and /var/lib/monitor-v2. Nothing was changed"
 }
 
-# write_units REL installs the service units of a release, whose names the
-# installation has by now (move_layout). Going from 2.2.8 to 2.2.9 Blackbox
-# leaves for somnus-probe, going back it returns.
+# One EnvironmentFile= is one path, even when it contains spaces. Expand
+# only known unit specifiers, then glob without shell evaluation or splitting.
+check_environment_file() {
+  local service="$1" where="$2" path="$3" optional=0 prefix="" files file IFS=''
+  local hint="${where}: 无法核对 EnvironmentFile，请直接写可读的绝对路径或通配符，外层不加引号，可选文件前加 -。Use an absolute path or glob without wrapping quotes; service left running"
+  if [[ "$path" == -* ]]; then
+    optional=1
+    path="${path#-}"
+  fi
+  # Unlike Environment=, systemd treats quotes here as part of the name.
+  while [[ "$path" == *%* ]]; do
+    prefix+="${path%%\%*}"
+    path="${path#*%}"
+    case "$path" in
+      %*) prefix+="%" ;;
+      n*) prefix+="$service" ;;
+      N*|p*) prefix+="${service%.service}" ;;
+      E*) prefix+="/etc" ;;
+      t*) prefix+="/run" ;;
+      *) die "$hint" ;;
+    esac
+    path="${path:1}"
+  done
+  path="${prefix}${path}"
+  case "$path/" in
+    */../*|*\\*) die "$hint" ;;
+  esac
+  [[ "$path" == /* ]] || die "$hint"
+  # Keep ROOT literal. Empty IFS allows only filename expansion.
+  # shellcheck disable=SC2206
+  files=( "${ROOT%/}"$path )
+  if (( optional == 0 && ${#files[@]} == 0 )); then die "$hint"; fi
+  for file in "${files[@]}"; do
+    if [[ ! -e "$file" && "$optional" == 1 ]]; then continue; fi
+    [[ -f "$file" && -r "$file" ]] || die "$hint"
+    awk -F= -v key="$old_key" '
+      NF > 1 && $1 ~ ("^[[:space:]]*" key "[[:space:]]*$") {
+        gsub(/[[:space:]]/, "", $1)
+        print FILENAME ":" FNR ": " $1
+      }' "$file" || die "$hint"
+  done
+}
+
+# With --root or --no-systemd, follow systemd's unit_file_find_dropin_paths
+# for the installed (non-template) service names. Within each search path
+# try the exact name then successively shorter dash prefixes. Type-wide
+# directories come last, even when the type-wide file lives in /etc.
+offline_dropins() {
+  local service="$1" base stem dir file
+  local -a dirs=() roots=(
+    /etc/systemd/system.control /run/systemd/system.control /run/systemd/transient
+    /run/systemd/generator.early "$UNIT_DIR" /etc/systemd/system.attached
+    /run/systemd/system /run/systemd/system.attached /run/systemd/generator
+    /usr/local/lib/systemd/system /usr/lib/systemd/system /lib/systemd/system
+    /run/systemd/generator.late
+  )
+  for base in "${roots[@]}"; do
+    dirs+=("$base/$service.d")
+    stem="${service%.service}"
+    while [[ "$stem" == *-* ]]; do
+      stem="${stem%-*}"
+      dirs+=("$base/$stem-.service.d")
+    done
+  done
+  for base in "${roots[@]}"; do dirs+=("$base/service.d"); done
+  for dir in "${dirs[@]}"; do
+    dir="${ROOT%/}$dir"
+    [[ -e "$dir" || -L "$dir" ]] || continue
+    [[ -d "$dir" && -r "$dir" && -x "$dir" ]] || die "cannot inspect drop-in directory $dir"
+    [[ -z "$ROOT" || "$(realpath -e -- "$dir")" == "${stage_root%/}"/* ]] || die "drop-in directory outside staging root: $dir"
+    for file in "$dir"/*.conf; do
+      [[ "$file" != *[[:cntrl:]]* ]] || die "unsupported drop-in filename in $dir"
+      printf '%s\t%s\n' "${file##*/}" "$file"
+    done
+  done
+}
+
+# On a live host use the manager's list, including aliases and custom
+# search paths. Don't trust a stale list: start_services reloads the units.
+service_dropins() {
+  local service="$1" properties line loaded=0 current=0 listed=0
+  local -a files=()
+  if [[ -n "$ROOT" || "$USE_SYSTEMD" == 0 ]]; then
+    # Keep the first occurrence of each basename, then apply in byte order.
+    offline_dropins "$service" | LC_ALL=C sort -s -u -t $'\t' -k1,1 | cut -f2-
+    return
+  fi
+  properties="$(systemctl show --all -p LoadState -p NeedDaemonReload -p DropInPaths -- "$service")" || return 1
+  while IFS= read -r line; do
+    case "$line" in
+      LoadState=loaded) loaded=1 ;;
+      NeedDaemonReload=no) current=1 ;;
+      DropInPaths=*) read -r -a files <<< "${line#*=}"; listed=1 ;;
+      *) return 1 ;;
+    esac
+  done <<< "$properties"
+  (( loaded && current && listed )) || return 1
+  # systemctl quotes complex names. Never evaluate its output as shell code.
+  for line in "${files[@]}"; do
+    [[ "$line" == /*.conf ]] || return 1
+    printf '%s\n' "$line"
+  done
+}
+
+# Drop-ins are read in filename order. Empty assignments reset the list
+# for this unit, including entries from earlier drop-ins.
+old_unit_settings() {
+  local service="$1" list f line section number value i directive
+  local -a sources=() paths=() settings=() passed=()
+  local word="^(\"([^\"\\\\]|\\\\.)*\"|'[^']*'|[^[:space:]]+)[[:space:]]*"
+  list="$(service_dropins "$service")" || die "无法核对 $service 的附加配置，请检查文件名和读取权限。Cannot verify drop-ins for $service; check file names and permissions, run systemctl daemon-reload if stale, then retry; service left running"
+  [ -n "$list" ] || return 0
+  while IFS= read -r f; do
+    [[ -L "$f" && "$f" -ef /dev/null ]] && continue
+    [[ -f "$f" && -r "$f" ]] || die "cannot read drop-in $f; service left running"
+    [[ -z "$ROOT" || "$(realpath -e -- "$f")" == "${stage_root%/}"/* ]] || die "drop-in outside staging root: $f"
+    number=0
+    section=""
+    while IFS= read -r line || [ -n "$line" ]; do
+      ((number+=1))
+      if [[ "$line" =~ ^[[:space:]]*\[([^]]+)\] ]]; then
+        section="${BASH_REMATCH[1]}"
+        continue
+      fi
+      [[ "$section" == Service && "$line" =~ ^[[:space:]]*(EnvironmentFile|Environment|PassEnvironment)[[:space:]]*=[[:space:]]*(.*)$ ]] || continue
+      directive="${BASH_REMATCH[1]}"
+      value="${BASH_REMATCH[2]}"
+      value="${value%"${value##*[![:space:]]}"}"
+      if [ "$directive" = EnvironmentFile ]; then
+        if [ -z "$value" ]; then
+          paths=()
+          sources=()
+        else
+          paths+=("$value")
+          sources+=("$f:$number")
+        fi
+      else
+        if [ -z "$value" ]; then
+          if [ "$directive" = Environment ]; then settings=(); else passed=(); fi
+        fi
+        [[ "$value" != *\\ ]] || die "$f:$number: write $directive on one line before upgrading; service left running"
+        while [[ "$value" =~ $word ]]; do
+          line="${BASH_REMATCH[1]}"
+          value="${value:${#BASH_REMATCH[0]}}"
+          if [[ "$line" =~ ^[\"\']?($old_key)= ]]; then
+            settings+=("$f:$number: ${BASH_REMATCH[1]}")
+          elif [[ "$directive" == PassEnvironment && "$line" =~ ^[\"\']?($old_key)[\"\']?$ ]]; then
+            passed+=("$f:$number: ${BASH_REMATCH[1]}")
+          fi
+        done
+      fi
+    done < "$f" || die "cannot read $f; service left running"
+  done <<< "$list"
+  if (( ${#settings[@]} + ${#passed[@]} )); then printf '%s\n' "${settings[@]}" "${passed[@]}"; fi
+  for i in "${!paths[@]}"; do
+    check_environment_file "$service" "${sources[i]}" "${paths[i]}" || return 1
+  done
+}
+
+# refuse_old_settings stops before an upgrade when the operator's own settings
+# of the services still have a name from before 2.3.2, which that release read
+# and this one does not.
+refuse_old_settings() {
+  local LC_ALL=C service found stage_root=""
+  local old_key='MONITOR_(LISTEN|DATA_DIR|PING_LISTEN|PROBE|PROMETHEUS|SOMNUS_SNMP|SNMP_EXPORTER|SNMP_AUTH_FILE|V1_SNMP_COMMUNITY)'
+  if [[ -n "$ROOT" ]]; then stage_root="$(realpath -e -- "$ROOT")" || die "cannot resolve staging root"; fi
+  found="$(
+    # Apply the same glob rules to drop-ins and environment files.
+    unset GLOBIGNORE
+    set +f
+    shopt -u dotglob globstar extglob nocaseglob failglob
+    shopt -s nullglob
+    grep -HnoE -e "\\b${old_key}\\b" -e '"monitor_(enabled|file|refresh_interval|custom_target_dir|player_target_dir|infra_target_dir)"' "$(config_path)" |
+      sed -E 's/^([^:]*:[0-9]+:)/\1 /' || [ "$?" -eq 1 ] || exit 1
+    for service in "$UNIT_NAME" somnus-{probe,prometheus,snmp-exporter,snmp}.service; do
+      old_unit_settings "$service" || exit 1
+    done
+  )" || die "cannot verify service settings; service left running"
+  [ -n "$found" ] || return 0
+  log "这些设置还是 2.3.1 的旧名字，这个版本不认："
+  printf '%s\n' "$found" | sed 's/^/[somnus]   /' >&2
+  log "把 MONITOR_ 开头改成 SOMNUS_（MONITOR_V1_SNMP_COMMUNITY 改成 SOMNUS_SNMP_COMMUNITY，MONITOR_SOMNUS_SNMP 改成 SOMNUS_SNMP），monitor_ 开头改成 ping_，再升级。"
+  die "settings with names from before 2.3.2 (listed above): change MONITOR_ to SOMNUS_ (MONITOR_V1_SNMP_COMMUNITY to SOMNUS_SNMP_COMMUNITY, MONITOR_SOMNUS_SNMP to SOMNUS_SNMP) and monitor_ to ping_, then upgrade again; service left running"
+}
+
+# write_units REL installs the service units of a release.
 write_units() {
-  local rel_dir unit_dir name probe history
+  local rel_dir unit_dir name history
   rel_dir="$1"
   unit_dir="$(p "$UNIT_DIR")"
   if [ "$DRY_RUN" = "1" ]; then
     record "dry-run: render systemd units into ${unit_dir}"
     return 0
   fi
-  [ "$(release_layout "$rel_dir")" = "$LAYOUT" ] || die "internal error: ${rel_dir} is not a release of ${LAYOUT}"
   mkdir -p "$unit_dir"
-  render_template "$(pkg_asset "$rel_dir" "systemd/${LAYOUT}.service")" "${unit_dir}/${UNIT_NAME}"
+  render_template "$(pkg_asset "$rel_dir" "systemd/somnus.service")" "${unit_dir}/${UNIT_NAME}"
   chmod 0644 "${unit_dir}/${UNIT_NAME}"
-  probe="$(release_probe "$rel_dir")"
-  for name in blackbox probe; do
-    if [ "$name" != "$probe" ] && [ -f "${unit_dir}/$(unit "$name")" ]; then
-      systemctl_do disable --now "$(unit "$name")" || true
-      rm -f -- "${unit_dir:?}/$(unit "$name")"
-    fi
-  done
-  # Back to a release without it: Prometheus asks the SNMP Exporter again,
-  # because the prometheus.yml of that release knows nothing else.
-  if ! has_somnus_snmp "$rel_dir" && [ -f "${unit_dir}/$(unit snmp)" ]; then
-    systemctl_do disable --now "$(unit snmp)" || true
-    rm -f -- "${unit_dir:?}/$(unit snmp)"
-  fi
   # The unit may write there and does not start without it.
-  history="$(release_history_dir "$rel_dir")"
-  if [ -n "$history" ] && [ ! -d "$(p "$DATA_DIR")/${history}" ]; then
-    mkdir -p -- "$(p "$DATA_DIR")/${history}"
+  history="$(p "$DATA_DIR")/${HISTORY_DIR}"
+  if [ ! -d "$history" ]; then
+    mkdir -p -- "$history"
     if [ "$MANAGE_USER" = "1" ] && [ "$(id -u)" -eq 0 ] && id -u "$SERVICE_USER" >/dev/null 2>&1; then
-      chown "${SERVICE_USER}:${SERVICE_USER}" "$(p "$DATA_DIR")/${history}"
+      chown "${SERVICE_USER}:${SERVICE_USER}" "$history"
     fi
   fi
-  for name in "$probe" prometheus snmp-exporter snmp; do
-    [ "$name" != "snmp" ] || has_somnus_snmp "$rel_dir" || continue
-    render_template "$(release_unit "$rel_dir" "$name")" "${unit_dir}/$(unit "$name")"
+  for name in probe prometheus snmp-exporter snmp; do
+    render_template "$(pkg_asset "$rel_dir" "systemd/$(unit "$name")")" "${unit_dir}/$(unit "$name")"
     chmod 0644 "${unit_dir}/$(unit "$name")"
   done
 }
@@ -630,89 +786,23 @@ check_probe() {
 }
 
 stop_services() {
-  local own
   systemctl_do stop "$UNIT_NAME" || true
-  own="$(somnus_snmp_unit)"
-  systemctl_do stop "$(unit prometheus)" "$(unit snmp-exporter)" ${own:+"$own"} "$(probe_unit)" || true
+  systemctl_do stop "$(unit prometheus)" "$(unit snmp-exporter)" "$(unit snmp)" "$(unit probe)" || true
 }
 
 # start_stack starts what Somnus reads from and waits until it answers.
 start_stack() {
-  local own
-  own="$(somnus_snmp_unit)"
-  # Enabled as well: after an upgrade or a rollback the probe may be another.
-  systemctl_do enable --now "$(probe_unit)" "$(unit snmp-exporter)" ${own:+"$own"} "$(unit prometheus)" || return 1
+  systemctl_do enable --now "$(unit probe)" "$(unit snmp-exporter)" "$(unit snmp)" "$(unit prometheus)" || return 1
   wait_http_url "http://${PROBE_LISTEN}/-/healthy" 30
   wait_http_url "http://${SNMP_LISTEN}/-/healthy" 30
-  [ -z "$own" ] || wait_http_url "http://${SOMNUS_SNMP_LISTEN}/-/healthy" 30
+  wait_http_url "http://${SOMNUS_SNMP_LISTEN}/-/healthy" 30
   wait_http_url "http://${PROM_LISTEN}/-/ready" 45
 }
 
 start_services() {
   systemctl_do daemon-reload
   start_stack || return 1
-  # Enabled as well: under a new name it is another service to systemd.
   systemctl_do enable --now "$UNIT_NAME"
-}
-
-# release_history_dir REL names the folder below DATA_DIR in which the
-# Prometheus of a release keeps the history. 2.3.2 brought Prometheus 3 and a
-# folder of its own (prometheus-v3): Prometheus 2.53 is not made to read what
-# version 3 wrote, so the folder of the older releases (prometheus) is left as
-# it was. Going back to one of them, by whichever script, finds it there.
-release_history_dir() {
-  local template
-  template="$(release_unit "$1" prometheus || true)"
-  [ -n "$template" ] || return 0
-  sed -n 's|^ExecStart=.*--storage\.tsdb\.path=@DATA@/\([^[:space:]]*\).*|\1|p' "$template" | head -n1
-}
-
-# check_history_space FROM: carrying the history over takes hardly any room at
-# first, but the files the two folders share become separate ones over the
-# weeks. There has to be room for that before anything is stopped.
-check_history_space() {
-  local dir need free
-  dir="$(p "$DATA_DIR")/$1"
-  [ -d "$dir" ] || return 0
-  # Prometheus is running: a file that goes while they are counted is no error.
-  need="$(du -sk -- "${dir}/" 2>/dev/null | cut -f1 || true)"
-  need=$((${need:-0} / 1024 + 1024))
-  free=$(($(df -Pk -- "$(p "$DATA_DIR")" | awk 'NR == 2 { print $4 }') / 1024))
-  if [ "$free" -lt "$need" ]; then
-    log "历史曲线要留一份给退回用，需要 ${need} MB 空间，现在只剩 ${free} MB。先腾出空间再升级。"
-    die "not enough disk space to keep the history for a rollback: ${need} MB needed, ${free} MB free; service left running"
-  fi
-}
-
-# carry_history FROM TO gives the folder TO the history of FROM, which stays as
-# it is. Prometheus never changes a finished block, so blocks are linked, not
-# copied; the last hours (WAL and head) are copied. An earlier TO is replaced;
-# blocks only it has (from before a rollback) are kept. Prometheus is stopped.
-carry_history() {
-  local from to tmp item name
-  from="$(p "$DATA_DIR")/$1"
-  to="$(p "$DATA_DIR")/$2"
-  tmp="${to}.tmp"
-  rm -rf -- "$tmp" || return 1
-  mkdir -- "$tmp" || return 1
-  chown --reference="$from" -- "$tmp" && chmod --reference="$from" -- "$tmp" || return 1
-  for item in "$from"/* "$to"/*; do
-    name="$(basename "$item")"
-    if [ -f "${item}/meta.json" ]; then
-      [ ! -e "${tmp}/${name}" ] || continue
-      cp -al -- "$item" "${tmp}/${name}" 2>/dev/null && continue
-      # Another file system, or one without links.
-      rm -rf -- "${tmp:?}/${name}"
-    elif [ "$(dirname "$item")" != "$from" ] || [ ! -e "$item" ]; then
-      continue
-    else
-      case "$name" in lock | queries.active | *.tmp*) continue ;; esac
-    fi
-    cp -a -- "$item" "${tmp}/${name}" || return 1
-  done
-  sync -f "$tmp" || return 1
-  rm -rf -- "$to" && mv -T -- "$tmp" "$to" || return 1
-  record "history carried over from $1 to $2; $1 stays as it is for a rollback"
 }
 
 switch_link() {
@@ -826,7 +916,7 @@ load_installed_listens() {
   fi
 
   if [ "$PROBE_LISTEN_SET" = "0" ]; then
-    val="$(unit_listen_addr "${unit_dir}/$(probe_unit)" || true)"
+    val="$(unit_listen_addr "${unit_dir}/$(unit probe)" || true)"
     if [ -n "$val" ]; then
       PROBE_LISTEN="$val"
     fi
@@ -847,7 +937,7 @@ load_installed_listens() {
   fi
 
   if [ "$PING_LISTEN_SET" = "0" ]; then
-    val="$(sed -n -e 's/^Environment=SOMNUS_PING_LISTEN=//p' -e "s/^Environment=${OLD_PING_ENV}=//p" "${unit_dir}/${UNIT_NAME}" 2>/dev/null | head -n1 || true)"
+    val="$(sed -n 's/^Environment=SOMNUS_PING_LISTEN=//p' "${unit_dir}/${UNIT_NAME}" 2>/dev/null | head -n1 || true)"
     if [ -n "$val" ]; then
       PING_LISTEN="$val"
     fi
@@ -884,17 +974,6 @@ effective_prom_listen() {
     fi
   fi
   printf '%s\n' "$PROM_LISTEN"
-}
-
-# refuse_trial stops at an installation of the trial mode releases up to 2.3.1
-# had: it never watched by itself, so there is nothing to carry on with.
-refuse_trial() {
-  local cfg
-  cfg="$(config_path)"
-  if [ "$(json_string_field "$cfg" "deploy_mode" || true)" = "shadow" ] || [ "$(json_bool_field "$cfg" "shadow_mode" || true)" = "true" ]; then
-    log "这里装的是试用模式，新版没有这个模式。先运行 uninstall.sh（数据会留着），把 $(p "$ETC_DIR") 改个名，再重新安装。"
-    die "installed in the trial mode (shadow_mode), which is gone: run uninstall.sh (data is kept), rename $(p "$ETC_DIR") and install again; nothing changed"
-  fi
 }
 
 # READINESS records whether readiness was actually verified. Without systemd
@@ -1001,7 +1080,6 @@ render_template() {
     -e "s|@LISTEN@|${esc_listen}|g" \
     -e "s|@PROM_LISTEN@|${esc_prom}|g" \
     -e "s|@PROBE_LISTEN@|${esc_probe}|g" \
-    -e "s|@BLACKBOX_LISTEN@|${esc_probe}|g" \
     -e "s|@SNMP_LISTEN@|${esc_snmp}|g" \
     -e "s|@SOMNUS_SNMP_LISTEN@|${esc_own}|g" \
     -e "s|@PING_LISTEN@|${esc_ping}|g" \
@@ -1049,13 +1127,6 @@ journal_phase() {
   kill_point "$1"
 }
 
-# journal_note KEY=VALUE changes a value of the operation (journal_get reads
-# the last one).
-journal_note() {
-  [ "$DRY_RUN" = "0" ] && [ -f "$(journal_file)" ] || return 0
-  printf '%s\n' "$1" >>"$(journal_file)"
-}
-
 # kill_point NAME is the fault injection of the interruption tests: the
 # operation dies exactly as a power loss or kill -9 at this point leaves it.
 kill_point() {
@@ -1080,7 +1151,7 @@ journal_get() {
 # OP is allowed to resume it (install resumes install; rollback is the
 # recovery path for everything).
 check_journal() {
-  local op prev phase
+  local op prev phase rel script
   op="$1"
   [ -f "$(journal_file)" ] || return 0
   prev="$(journal_get op || true)"
@@ -1091,7 +1162,12 @@ check_journal() {
   fi
   log "an earlier ${prev} was interrupted at phase=${phase}:"
   sed 's/^/[somnus]   /' "$(journal_file)" >&2
-  die "recover first: sudo ${LIB_DIR}/rollback.sh --level program --to <old release>, or the same with --level data --backup <backup> --with-program --to <old release> (both clear the journal on success)"
+  # With the script of the release that was cut off: it knows what it did.
+  rel="$(journal_get new || true)"
+  [ -n "$rel" ] || rel="$(journal_get from || true)"
+  script="$(p "$PREFIX")/releases/${rel:-none}/deploy/rollback.sh"
+  [ -f "$script" ] || script="${LIB_DIR}/rollback.sh"
+  die "recover first: sudo ${script} --level program --to <old release>, or the same with --level data --backup <backup> --with-program --to <old release> (both clear the journal on success)"
 }
 
 registry_file() {
@@ -1127,7 +1203,7 @@ release_max_schema() {
   rel="$1"
   # Probe the program against a database path that does not exist: no file
   # is created and only binary_schema is of interest.
-  out="$(env SOMNUS_DATA_DIR="$(state_dir)/.probe-absent-$$" "${OLD_DATA_ENV}=$(state_dir)/.probe-absent-$$" "$(release_bin "$rel")" schema-check -allow-missing 2>/dev/null || true)"
+  out="$(env SOMNUS_DATA_DIR="$(state_dir)/.probe-absent-$$" "${rel}/bin/somnus" schema-check -allow-missing 2>/dev/null || true)"
   v="$(json_int_from_text "$out" "binary_schema" || true)"
   if [ -z "$v" ] && [ -f "${rel}/docs/RELEASE" ]; then
     v="$(sed -n 's/^schema\(_version\)\{0,1\}=\([0-9][0-9]*\)$/\2/p' "${rel}/docs/RELEASE" | head -n1)"
@@ -1175,8 +1251,7 @@ db_schema_version() {
   else
     dbfile="$(p "$DATA_DIR")"
   fi
-  if [ -f "${dbfile}/${OLD_DB}" ]; then dbfile="${dbfile}/${OLD_DB}"; else dbfile="${dbfile}/${NEW_DB}"; fi
-  sqlite_header_user_version "$dbfile"
+  sqlite_header_user_version "${dbfile}/somnus.db"
 }
 
 # snapshot_etc VERSION copies the configuration a release runs with, so a
@@ -1191,8 +1266,8 @@ snapshot_etc() {
   install -d -m 0700 "$(state_dir)"
   rm -rf -- "${dst}.tmp"
   install -d -m 0700 "${dst}.tmp"
-  for f in config.json ping.json infra.json prometheus/prometheus.yml "prometheus/${LAYOUT}.rules.yml" \
-    snmp/upstream.yml snmp/modules.yml "${OLD_ETC_FILES[@]}"; do
+  for f in config.json ping.json infra.json prometheus/prometheus.yml prometheus/somnus.rules.yml \
+    snmp/upstream.yml snmp/modules.yml; do
     if [ -f "${etc}/${f}" ]; then
       install -d -m 0700 "$(dirname "${dst}.tmp/${f}")"
       cp -p -- "${etc}/${f}" "${dst}.tmp/${f}"

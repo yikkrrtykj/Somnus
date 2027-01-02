@@ -114,39 +114,6 @@ for (const ask of ["reread", "first read"] as const)
     expect(reads.length).toBeLessThanOrEqual(2);
   });
 
-// 2.3.1 and before do not have the addresses this page asks; their own page does.
-test("the page is loaded anew once the server went back to an older release", async ({ page }) => {
-  await ownStream(page);
-  await page.goto("/event");
-  await expect(page.getByText("server-1")).toBeVisible();
-  const loads: string[] = [];
-  page.on("load", () => loads.push(page.url()));
-  const end = () =>
-    page.evaluate(() => {
-      const s = (window as unknown as { stream: { readyState: number; onerror: () => void } }).stream;
-      s.readyState = 2;
-      s.onerror();
-    });
-  // An event that is gone is no reason: the list of events still answers.
-  await page.route(LIVE, (route) => route.fulfill({ status: 404, json: { error: { code: "not_found", message: "" } } }));
-  await end();
-  await expect(page.getByText(/server-\d/)).toHaveCount(0, { timeout: 8_000 });
-  await page.waitForTimeout(1_000);
-  expect(loads).toHaveLength(0);
-  await page.unroute(LIVE);
-  await ownReads(page);
-  await page.reload();
-  await expect(page.getByText(/server-\d/)).toBeVisible();
-  loads.length = 0;
-
-  await page.route("**/api/**", (route) => route.fulfill({ status: 404, json: { error: { code: "not_found", message: "" } } }));
-  await end();
-  await expect.poll(() => loads.length, { timeout: 8_000 }).toBe(1);
-  // Once, not again and again.
-  await page.waitForTimeout(4_000);
-  expect(loads).toHaveLength(1);
-});
-
 const part = (seq: number, domain: string, available: boolean) => ({ domain, seq, state: { available, version: 0, config_generation: 0, expired: false } });
 
 // The answers to what is asked from now on wait for answer().

@@ -18,7 +18,7 @@ run_profile() {
   action="$1"
   etc="$(p "$ETC_DIR")"
   prom_cfg="${etc}/prometheus/prometheus.yml"
-  rules_cfg="${etc}/prometheus/${LAYOUT}.rules.yml"
+  rules_cfg="${etc}/prometheus/somnus.rules.yml"
 
   [ -f "$prom_cfg" ] || die "Prometheus config missing: ${prom_cfg}"
 
@@ -70,7 +70,6 @@ main() {
   local action arg
 
   parse_common "$@"
-  detect_layout
   action=""
   for arg in ${REST[@]+"${REST[@]}"}; do
     case "$arg" in
@@ -85,7 +84,7 @@ main() {
   done
   [ -n "$action" ] || usage
 
-  refuse_trial
+  refuse_older
   run_profile "$action"
 }
 

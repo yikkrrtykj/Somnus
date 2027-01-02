@@ -13,12 +13,14 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { ErrorText } from "@/components/ErrorText";
+import { FollowVersion, NewVersion, PageError, useNewVersion } from "@/components/PageError";
 import { AlertsEntry } from "@/components/TopEntries";
 import { TopSearch } from "@/components/TopSearch";
 import { SignIn } from "@/pages/Login";
 import { ScreenPage, screenDomains } from "@/pages/Screen";
 import { ask, AskHost } from "@/components/Ask";
 import { limitDomains, onRevoked, reconnect } from "@/live/live";
+import { reload, reloadSoon } from "@/lib/version";
 import { cn } from "@/lib/utils";
 import { leaveQuestion } from "@/lib/questions";
 import { consoleScale, ScaleContext, useScreenScale } from "@/proto/scale";
@@ -51,11 +53,12 @@ const VIEWS: { id: View; icon: typeof Activity }[] = [
 ];
 
 // RC.4 G2: who made it, tiny, bottom right, under
-// nothing interactive (pointer events pass through). Not over a report.
+// nothing interactive (pointer events pass through). Not over a report; the
+// bar of the configuration has its own above it (Config.tsx).
 function Byline() {
   const { t } = useTranslation();
   return (
-    <span className="pointer-events-none print:hidden [body:has([data-testid=report])_&]:hidden max-md:[body:has([data-testid=seat-replay])_&]:hidden fixed bottom-0.5 right-1.5 z-50 select-none text-xs leading-none text-slate-600" data-testid="byline" aria-hidden>
+    <span className="pointer-events-none print:hidden [body:has([data-testid=report])_&]:hidden max-md:[body:has([data-testid=seat-replay])_&]:hidden fixed bottom-0.5 right-1.5 z-50 [body:has([data-testid=config-change-bar])_&]:hidden select-none text-xs leading-none text-[#6E6E6E]" data-testid="byline" aria-hidden>
       {t("common.byline")}
     </span>
   );
@@ -101,7 +104,13 @@ function AppBody() {
     return () => window.removeEventListener("hashchange", on);
   }, []);
   if (moved) return null;
-  if (screen) return <ScreenPage kind={screen} />;
+  if (screen)
+    return (
+      <>
+        <FollowVersion />
+        <ScreenPage kind={screen} />
+      </>
+    );
   if (session.isLoading) return <p className="p-6 text-sm text-slate-400">{t("common.loading")}</p>;
   if (session.error) return (
     <div className="p-6">
@@ -226,6 +235,11 @@ function Shell() {
   const device = route.path === "/device";
   const scale = useScreenScale(route.path !== "/event" && route.path !== "/report", consoleScale);
   const view: View = device ? "topology" : ((VIEWS.find((v) => `/${v.id}` === route.path)?.id ?? "infra") as View);
+  // The pages that hang on a wall take a new version by themselves; on the
+  // others somebody may be filling something in.
+  const newVersion = useNewVersion();
+  const watched = view === "infra" || view === "event";
+  useEffect(() => (newVersion && watched ? reloadSoon() : undefined), [newVersion, watched]);
   // Permissions are enforced by the server per request (roles); a page the
   // role may not read shows its denied state, the navigation hides nothing.
   const go = (v: View) =>
@@ -414,8 +428,12 @@ function Shell() {
               {navButtons}
             </div>
           ) : null}
+          {newVersion && !watched ? <NewVersion onReload={guarded(reload)} /> : null}
         </header>
-        <main className={cn("w-full min-w-0 flex-1", view === "infra" ? "flex flex-col" : view === "admin" ? "flex flex-col px-2 pt-2" : "p-2")}>{body}</main>
+        <main className={cn("w-full min-w-0 flex-1", view === "infra" ? "flex flex-col" : view === "admin" ? "flex flex-col px-2 pt-2" : "p-2")}>
+          {/* A page that fails leaves the navigation usable. */}
+          <PageError at={`${scope}|${view}`}>{body}</PageError>
+        </main>
       </div>
       </ScaleContext.Provider>
     </TimeProvider>

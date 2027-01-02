@@ -8,6 +8,7 @@ import {
   useNotifyTest,
   type NotificationDelivery,
 } from "@/live/alerts";
+import { useLive } from "@/live/live";
 
 export const deliveryTone: Record<NotificationDelivery["state"], string> = {
   sent: "text-state-normal",
@@ -30,8 +31,16 @@ export function useDeliveryError() {
     if (i18n.exists(k)) return t(k as "alerts.error.timeout");
     // Feishu answered with an HTTP status (http_429, http_502 …).
     const http = /^http_(\d{3})$/.exec(c);
-    return http ? t("alerts.error.http", { status: http[1] }) : c;
+    return http ? t("alerts.error.http", { status: http[1] ?? "" }) : c;
   };
+}
+
+// useFeishuFailure is the error code of the last card when it did not arrive
+// (System Health, component feishu).
+export function useFeishuFailure(ws?: string): string | null {
+  const health = useLive(ws).snap?.domains.system_health?.body as { component_states?: Record<string, { state: string; reason?: string }> } | undefined;
+  const c = health?.component_states?.feishu;
+  return c?.state === "down" ? (c.reason ?? "").replace(/^feishu_failed:/, "") : null;
 }
 
 function useCanWrite(ws?: string) {
@@ -40,14 +49,22 @@ function useCanWrite(ws?: string) {
 }
 
 // FeishuNotice says when the server sends nothing whatever the page says:
-// its own stop switch, or restored data nobody confirmed.
+// its own stop switch, or restored data nobody confirmed; and when Feishu
+// refuses what is sent.
 export function FeishuNotice({ ws }: { ws?: string }) {
   const { t } = useTranslation();
   // It lets every event of this server send again: an admin's to say.
   const admin = roleFor(useSession().data, ws) === "admin";
   const sending = useAlerts(ws).data?.status.sending;
   const resume = useNotifyResume(ws);
-  if (!sending || sending === "on") return null;
+  const failure = useFeishuFailure(ws);
+  const word = useDeliveryError();
+  if (!sending || sending === "on")
+    return failure === null ? null : (
+      <p role="alert" className="rounded border border-state-critical/40 bg-state-critical/10 px-2 py-1 text-state-critical" data-testid="feishu-failed" data-code={failure}>
+        {t("alerts.refused", { reason: word(failure) })}
+      </p>
+    );
   return (
     <div
       className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded border border-state-degraded/40 bg-state-degraded/10 px-2 py-1 text-state-degraded"

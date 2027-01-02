@@ -294,7 +294,7 @@ func TestSchemaCheckReadOnlyAndVersionGates(t *testing.T) {
 		t.Fatalf("schema-check created data dir on missing DB: %v", statErr)
 	}
 
-	// 2) Schema 17 DB: compatible with migration needed, strictly read-only.
+	// 2) The database of a release before 2.3.2: refused, strictly read-only.
 	if err := os.MkdirAll(c.data, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -317,11 +317,13 @@ func TestSchemaCheckReadOnlyAndVersionGates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out = c.must("schema-check")
+	if out, err = c.run("schema-check"); err == nil {
+		t.Fatal("expected schema-check to fail on a schema before 2.3.2")
+	}
 	if err := json.Unmarshal([]byte(out), &st); err != nil {
 		t.Fatal(err)
 	}
-	if !st.Exists || st.SchemaVersion != 17 || !st.Compatible || !st.NeedsMigration || st.SchemaTooNew {
+	if !st.Exists || st.SchemaVersion != 17 || st.Compatible || !st.SchemaTooOld || st.SchemaTooNew {
 		t.Fatalf("schema 17 status: %+v", st)
 	}
 	if _, err := os.Stat(c.db() + "-wal"); !os.IsNotExist(err) {

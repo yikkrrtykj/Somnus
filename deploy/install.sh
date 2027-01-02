@@ -161,7 +161,7 @@ validate_stack() {
 
 main() {
   local ver etc data cfg prom_cfg rules_cfg snmp_mod snmp_auth max_schema db_schema
-  local want_listen restart_main history
+  local want_listen restart_main
 
   parse_common "$@"
   if [ "${#REST[@]}" -gt 0 ]; then
@@ -170,22 +170,11 @@ main() {
   require_root
   verify_package
 
-  detect_layout
-  if [ "$LAYOUT" != "$NEW" ] && [ -z "$MOVING" ] && [ -e "$(p "$PREFIX")/current" ]; then
-    die "Somnus $(basename "$(readlink -f "$(p "$PREFIX")/current")") is already installed at $(p "$PREFIX"); to upgrade run: sudo ${LIB_DIR}/upgrade.sh"
-  fi
-  refuse_trial
+  refuse_older
   has_all_programs "$PKG" || die "package missing components (prometheus, promtool, somnus-probe, somnus-snmp, snmp_exporter, snmp-upstream.yml): ${PKG}"
 
   acquire_deploy_lock
   check_journal install
-  finish_move
-  if [ "$LAYOUT" != "$NEW" ]; then
-    # What the uninstall of an older release left: configuration and data.
-    check_move "$NEW"
-    journal_begin install "version=$(package_version "$PKG")"
-    move_layout "$NEW" || die "cannot rename ${OLD} to ${NEW} (see above); run install.sh again"
-  fi
 
   # An existing configuration keeps its address unless --listen names one.
   want_listen="$LISTEN"
@@ -215,7 +204,6 @@ main() {
   etc="$(p "$ETC_DIR")"
   data="$(p "$DATA_DIR")"
   cfg="${etc}/config.json"
-  history="$(release_history_dir "$PKG")"
 
   if [ "$DRY_RUN" = "0" ]; then
     mkdir -p "$etc" "$data" "${data}/backups"
@@ -228,14 +216,9 @@ main() {
       "${data}/targets/players" \
       "${data}/targets/infra" \
       "${data}/targets/snmp" \
-      "${data}/targets/ap"
+      "${data}/targets/ap" \
+      "${data}/${HISTORY_DIR}"
     chmod 0750 "${etc}/prometheus" "${etc}/snmp"
-    # Installed again over the data of a release that kept it elsewhere.
-    if [ -d "${data}/prometheus/wal" ] && [ ! -e "${data}/${history}" ]; then
-      check_history_space prometheus
-      carry_history prometheus "$history" || die "cannot carry over the history of ${data}/prometheus"
-    fi
-    mkdir -p "${data}/${history}"
 
     if [ ! -f "$cfg" ]; then
       render_config "$(pkg_asset "$PKG" "config.example.json")" "$cfg"

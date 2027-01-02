@@ -21,9 +21,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  OLD_TAG: "v2.3.1"
-  OLD_FILE: "somnus-linux-amd64.tar.gz"
-  OLD_SHA256: "99d41bc17f23abeae0911f0c3379c996b8fc13acefddb50891cc3d275a67cc4b"
+  OLD_TAG: "v2.3.2"
+  OLD_FILE: "somnus-2.3.2-linux-amd64.tar.gz"
+  OLD_SHA256: "ddd663c2867e2ef6533afed449013f86586a7eb93a4f6311d67267719d926b03"
 
 jobs:
   upgrade:
@@ -85,7 +85,7 @@ jobs:
             --next-package "$RUNNER_TEMP/new/somnus-${NEW_VERSION}-linux-amd64.tar.gz" \
             --snmpsim "$RUNNER_TEMP/snmpsim/bin/snmpsim-command-responder" \
             --work "$RUNNER_TEMP/acceptance" --shots "$RUNNER_TEMP/acceptance/shots" \
-            --cut-network --soak 180s --soak-warmup 3m
+            --cut-network --cut-upgrade --soak 180s --soak-warmup 3m
           grep -F '"check":"acceptance.complete","ok":true' "$RUNNER_TEMP/acceptance/report.jsonl"
           grep -F '"check":"upgrade.real_systemd","ok":true' "$RUNNER_TEMP/acceptance/report.jsonl" | grep -F -- "-> ${NEW_VERSION}"
           if grep -F '"ok":false' "$RUNNER_TEMP/acceptance/report.jsonl"; then exit 1; fi

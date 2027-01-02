@@ -67,7 +67,17 @@ async function startStub(label: string): Promise<Stub> {
 }
 
 test("resolveBase normalizes empty, whitespace, and trailing slashes", () => {
-  expect(resolveBase(undefined)).toBe("http://127.0.0.1:18191");
+  // Without an address it goes by the environment, which may name a server.
+  const was = process.env.E2E_BASE_URL;
+  try {
+    delete process.env.E2E_BASE_URL;
+    expect(resolveBase(undefined)).toBe("http://127.0.0.1:18191");
+    process.env.E2E_BASE_URL = "http://127.0.0.1:28191/";
+    expect(resolveBase(undefined)).toBe("http://127.0.0.1:28191");
+  } finally {
+    if (was === undefined) delete process.env.E2E_BASE_URL;
+    else process.env.E2E_BASE_URL = was;
+  }
   expect(resolveBase("")).toBe("http://127.0.0.1:18191");
   expect(resolveBase("   ")).toBe("http://127.0.0.1:18191");
   expect(resolveBase("http://127.0.0.1:28191")).toBe("http://127.0.0.1:28191");

@@ -12,7 +12,7 @@ import type { PingView } from "@/live/infra";
 import { domainView, useLive } from "@/live/live";
 import { fmtStampDateTime } from "@/proto/format";
 import { setParam, useHashRoute } from "@/proto/time";
-import { EXTRA, MAIN, changes, hasSecrets, isTaken, overridden, pageOf, pageOfCheck, problems, secretAgain, stopped, taken, withSecrets, type Change, type ConfigPageId, type SecretId, type Secrets, type Watched, type Words } from "./configModel";
+import { EXTRA, MAIN, PARTS, changes, hasSecrets, isTaken, overridden, pageOf, pageOfCheck, problems, secretAgain, stopped, taken, unchanged, withSecrets, type Change, type ConfigPageId, type SecretId, type Secrets, type Watched, type Words } from "./configModel";
 import { HistoryPage, JsonPage, LimitsPage, SeatsPage, SpeedPage, TERMINAL, WorkspacesPage, useLifecycle, useOpError, type Operation, type Revision } from "./configMore";
 import { EventPage, FeishuPage, SwitchPage, WanPage, WirelessPage } from "./configPages";
 import { withSections } from "./devices";
@@ -149,7 +149,8 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
     const now = active.data;
     if (!now) return;
     touched();
-    setEdit((e) => ({ base: e?.base ?? now, body: next }));
+    const base = edit?.base ?? now;
+    setEdit({ base, body: page !== "json" && unchanged(base.config, next) ? base.config : next });
   };
   const form: Form | null = body
     ? {
@@ -378,6 +379,12 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
     if (id) window.setTimeout(() => document.getElementById(`f-${id}`)?.scrollIntoView({ block: "center" }), 50);
   };
   const count = (p: ConfigPageId) => faults.filter((f) => f.page === p).length;
+  const changed = edit && dirty ? changes(edit.base.config, edit.body, secrets, w) : [];
+  const edited = (p: ConfigPageId, sec?: string) => changed.filter((c) => c.page === p && (!sec || c.sec === sec)).length;
+  // A long page is gone through by its parts.
+  const parts = PARTS[page] ?? [];
+  const goPart = (sec: string) => document.querySelector(`[data-testid=cfg-sec-${sec}]`)?.scrollIntoView({ block: "start" });
+  const tally = (n: number) => (n ? <span className="ml-auto shrink-0 pl-1 text-xs font-normal tabular-nums text-sky-300">{t("config.editedN", { n })}</span> : null);
   const nav = (p: ConfigPageId, inset?: boolean) => (
     <button
       key={p}
@@ -388,10 +395,21 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
       data-testid={`config-mod-${p}`}
     >
       {t(`config.page.${p}`)}
-      {count(p) ? <span className="ml-auto text-xs font-semibold text-state-critical">{t("config.faultN", { n: count(p) })}</span> : null}
+      {count(p) ? <span className="ml-auto text-xs font-semibold text-state-critical">{t("config.faultN", { n: count(p) })}</span> : tally(edited(p))}
     </button>
   );
-  const changed = edit && dirty ? changes(edit.base.config, edit.body, secrets, w) : [];
+  const partList = (
+    <ul className="mb-1 ml-2 border-l border-bg-3" data-testid="config-parts">
+      {parts.map((s) => (
+        <li key={s}>
+          <button type="button" className="flex w-full items-center py-1 pl-3 pr-2 text-left text-xs text-slate-400 hover:text-slate-100" onClick={() => goPart(s)} data-testid={`config-part-${s}`}>
+            {w(`sec.${s}`)}
+            {tally(edited(page, s))}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
   const theirs = behind && edit && active.data ? changes(edit.base.config, active.data.config, {}, w) : [];
   const state = workspaces.data?.find((x) => x.id === ws)?.lifecycle;
   const waiting = (drafts.data ?? []).filter((d) => d.id !== from?.id && d.id !== pending?.draft_id && !step);
@@ -433,17 +451,31 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
         </div>
       ))}
       <div className="grid flex-1 content-start gap-x-6 lg:grid-cols-[10rem_minmax(0,1fr)]">
-        <nav aria-label={t("config.pages")} className="lg:sticky lg:top-2 lg:self-start" data-testid="config-modules">
+        <nav aria-label={t("config.pages")} className="lg:sticky lg:top-[3.25rem] lg:self-start" data-testid="config-modules">
           <select className="mb-3 h-9 w-full rounded border border-bg-3 bg-bg-0 px-2 text-sm text-slate-100 lg:hidden" value={page} onChange={(e) => void go(e.target.value as ConfigPageId)} aria-label={t("config.pages")} data-testid="config-module-select">
             {[...MAIN, ...extras].map((p) => (
               <option key={p} value={p}>
                 {t(`config.page.${p}`)}
-                {count(p) ? ` (${t("config.faultN", { n: count(p) })})` : ""}
+                {count(p) ? ` (${t("config.faultN", { n: count(p) })})` : edited(p) ? ` (${t("config.editedN", { n: edited(p) })})` : ""}
               </option>
             ))}
           </select>
+          {parts.length ? (
+            <div className="-mt-1 mb-3 flex flex-wrap gap-x-4 gap-y-1 text-sm lg:hidden" data-testid="config-parts-row">
+              {parts.map((s) => (
+                <button key={s} type="button" className={cn("py-1", edited(page, s) ? "text-sky-300" : "text-slate-400")} onClick={() => goPart(s)}>
+                  {w(`sec.${s}`)}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <div className="hidden border-t border-bg-3 pt-2 lg:block">
-            {MAIN.map((p) => nav(p))}
+            {MAIN.map((p) => (
+              <div key={p}>
+                {nav(p)}
+                {p === page && parts.length ? partList : null}
+              </div>
+            ))}
             <button type="button" className="mt-2 block w-full border-t border-bg-3 px-2 pb-1 pt-2 text-left text-sm text-slate-400 hover:text-slate-200" aria-expanded={moreOpen} onClick={() => setMore(!moreOpen)} data-testid="config-more">
               {moreOpen ? "▾ " : "› "}
               {t("config.more")}
@@ -473,7 +505,10 @@ export function ConfigPage({ ws, onDirty, onOpenWorkspace, reviews }: { ws: stri
         </main>
       </div>
 
-      <div className="sticky bottom-0 z-20 -mx-2 border-t border-bg-3 bg-bg-2 px-4 pb-4 pt-2.5 text-sm" data-testid="config-change-bar">
+      <div className="sticky bottom-0 z-20 -mx-2 border-t border-bg-3 bg-bg-2 px-4 py-2.5 text-sm" data-testid="config-change-bar">
+        <span className="pointer-events-none absolute bottom-full right-1.5 mb-1 select-none text-xs leading-none text-[#6E6E6E]" data-testid="config-byline" aria-hidden>
+          {t("common.byline")}
+        </span>
         {showChanges && changed.length ? <ChangeList list={changed} /> : null}
         {behind ? (
           <div className="pb-2" data-testid="config-behind">

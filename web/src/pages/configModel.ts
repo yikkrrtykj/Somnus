@@ -1,6 +1,6 @@
 import { findLayout, rowsFor, withTeamSize, type Layout } from "../live/layouts";
 import { checkTeamName } from "../live/teamNames";
-import { badEntries, communityState, firewallAddresses, isAddress, lineRows, listedSwitches, moreFirewalls, serverRows, span, switchEntries, withCommunity, withSections } from "./devices";
+import { badEntries, communityState, firewallAddresses, isAddress, lineRows, listedSwitches, moreFirewalls, serverRows, setLineRows, setServerRows, span, switchEntries, withCommunity, withSections } from "./devices";
 import { categoriesOn } from "./feishu";
 import { arr, getAt, isObj, same, setAt, str, words, type Obj, type Path } from "./json";
 
@@ -111,6 +111,26 @@ export function setVLANs(body: Obj, rows: Obj[]): Obj {
   const mapped = arr(module.mappings).length > 0;
   return setAt({ ...body, business_vlan: { ...module, mappings: module.mappings ?? [], enabled: rows.length > 0 || (mapped && module.enabled === true) } }, ["infra", "business_vlans"], rows) as Obj;
 }
+
+// The configuration as these pages write it. A change that was taken back is
+// none, also where the page wrote an entry in another way than an imported
+// configuration had it, or put a device back at the end of its list. The order
+// counts among the switches of a role, the gateways of a kind and the lines.
+const by = (key: (x: Obj) => string, list: Obj[]) => list.map((x): [string, Obj] => [key(x), x]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, x]) => x);
+function written(body: Obj): Obj {
+  let out = setVLANs(setLineRows(setServerRows(body, serverRows(body)), lineRows(body)), arr(getAt(body, ["infra", "business_vlans"])));
+  const sorted = (path: Path, key?: (x: Obj) => string) => {
+    const v = getAt(out, path);
+    if (Array.isArray(v)) out = setAt(out, path, key ? by(key, arr(v)) : words(v).sort()) as Obj;
+  };
+  sorted(["collection", "allowed_cidrs"]);
+  sorted(["infra", "isp", "discovery_targets"]);
+  sorted(["collection", "targets"], (x) => (x.kind === "switch" ? `switch ${str(x.role)}` : `${str(x.kind)} ${str(x.address)}`));
+  sorted(["infra", "gateways"], (x) => str(x.kind));
+  sorted(["monitor", "targets"], (x) => str(x.job));
+  return out;
+}
+export const unchanged = (base: Obj, next: Obj): boolean => same(written(base), written(next));
 
 // The firewall has no switch either: with every box empty there is none. A
 // new one is a pair, with a row for each of the two.
@@ -413,12 +433,23 @@ export type Words = (key: string, params?: Record<string, unknown>) => string;
 export interface Change {
   key: string;
   page: ConfigPageId;
+  // The part of the page it is in (config.sec).
+  sec: string;
   label: string;
   before: string;
   after: string;
 }
 
-type Facts = Map<string, { page: ConfigPageId; label: string; value: string }>;
+// The parts of a page with more than one, in their order; each has the test id
+// cfg-sec-<name>.
+export const PARTS: Partial<Record<ConfigPageId, readonly string[]>> = {
+  event: ["event", "layout", "players"],
+  wan: ["firewall", "moreFirewalls", "lines", "remoteOb"],
+  switches: ["community", "core", "stage", "access", "servers", "vlans", "dhcp"],
+  feishu: ["feishu", "bot"],
+};
+
+type Facts = Map<string, { page: ConfigPageId; sec: string; label: string; value: string }>;
 
 // facts lists a configuration as the pages show it, one line per setting.
 // w words a name under "config".
@@ -427,7 +458,7 @@ function facts(body: Obj, w: Words): Facts {
   let page: ConfigPageId = "event";
   const at = (path: Path) => getAt(body, path);
   const add = (key: string, sec: string, field: string | undefined, value: string, params?: Record<string, unknown>) => {
-    if (value) out.set(key, { page, label: field ? `${w(`sec.${sec}`)} ${w(`field.${field}`, params)}`.trim() : w(`sec.${sec}`), value });
+    if (value) out.set(key, { page, sec, label: field ? `${w(`sec.${sec}`)} ${w(`field.${field}`, params)}`.trim() : w(`sec.${sec}`), value });
   };
   const flag = (v: unknown) => (v === true ? w("on") : "");
   const text = (key: string, sec: string, field: string, path: Path) => add(key, sec, field, str(at(path)));
@@ -550,15 +581,15 @@ export function changes(before: Obj, after: Obj, secrets: Secrets, w: Words): Ch
     const x = a.get(key);
     const y = b.get(key);
     if (x?.value === y?.value && x?.label === y?.label) continue;
-    const { page, label } = (y ?? x) as { page: ConfigPageId; label: string };
-    out.push({ key, page, label, before: x?.value ?? "", after: y?.value ?? "" });
+    const { page, sec, label } = (y ?? x) as { page: ConfigPageId; sec: string; label: string };
+    out.push({ key, page, sec, label, before: x?.value ?? "", after: y?.value ?? "" });
   }
   // The servers are shown in their order.
   const order = (o: Obj) => serverRows(o).map((s) => s.name).join(", ");
-  if (order(before) !== order(after) && !out.some((c) => c.key.startsWith("sv."))) out.push({ key: "sv", page: "switches", label: w("sec.servers"), before: order(before), after: order(after) });
+  if (order(before) !== order(after) && !out.some((c) => c.key.startsWith("sv."))) out.push({ key: "sv", page: "switches", sec: "servers", label: w("sec.servers"), before: order(before), after: order(after) });
   for (const [id, [page, sec, field]] of Object.entries(SECRET_PAGE) as [SecretId, [ConfigPageId, string, string | undefined]][])
-    if (secrets[id]) out.push({ key: `secret.${id}`, page, label: field ? `${w(`sec.${sec}`)} ${w(`field.${field}`)}` : w(`sec.${sec}`), before: "", after: w("newSecret") });
-  if (!out.length && !same(withSections(before), withSections(after))) out.push({ key: "other", page: "json", label: w("sec.other"), before: "", after: w("changed") });
+    if (secrets[id]) out.push({ key: `secret.${id}`, page, sec, label: field ? `${w(`sec.${sec}`)} ${w(`field.${field}`)}` : w(`sec.${sec}`), before: "", after: w("newSecret") });
+  if (!out.length && !same(withSections(before), withSections(after))) out.push({ key: "other", page: "json", sec: "other", label: w("sec.other"), before: "", after: w("changed") });
   const rank = (p: ConfigPageId) => ([...MAIN, ...EXTRA] as string[]).indexOf(p);
   return out.sort((x, y) => rank(x.page) - rank(y.page));
 }

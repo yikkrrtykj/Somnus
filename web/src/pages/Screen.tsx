@@ -97,7 +97,7 @@ export function ScreenPage({ kind }: { kind: ScreenKind }) {
       </TimeProvider>
     );
   return (
-    <div className={cn("flex h-screen flex-col overflow-hidden", event ? "max-md:overflow-y-auto [@media(max-height:500px)]:overflow-y-auto" : "overflow-y-auto")} data-testid={`screen-${kind}`} data-language={i18n.language}>
+    <div className={cn("flex h-screen flex-col overflow-hidden", event ? "max-md:overflow-y-auto [@media(max-height:500px)]:overflow-y-auto" : "overflow-y-auto")} data-testid={`screen-${kind}`} data-screen={kind} data-language={i18n.language}>
       {event ? null : <FullscreenButton />}
       <div className={event ? "md:min-h-0 md:flex-1" : undefined}>
         <TimeProvider locked>

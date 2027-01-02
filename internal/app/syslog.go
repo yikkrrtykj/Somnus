@@ -27,6 +27,8 @@ type syslogRuntime struct {
 	// portCursor is where the next port-check round starts (used only by
 	// the port-check goroutine).
 	portCursor int
+	// configs: the switches that logged a change of their configuration.
+	configs configReads
 }
 
 const (
@@ -60,6 +62,9 @@ func (rt *syslogRuntime) handle(ws string, src netip.Addr, f syslog.Frame, at ti
 	host := src.String()
 	rt.Tracker.Observe(ws, host, f.Text, at)
 	rt.Store.Enqueue(ws, host, f, at)
+	if isConfigChange(f.Text) {
+		rt.configs.changed(src.Unmap(), at)
+	}
 }
 
 // run listens (a bind failure is logged and leaves logs off, never the
@@ -108,6 +113,15 @@ func (a *App) runSyslog(ctx context.Context) {
 			return
 		case now := <-tick.C:
 			rt.Tracker.Tick(now)
+			if a.Collection != nil {
+				rt.configs.run(now, func(addr netip.Addr) bool {
+					if !a.Collection.ReadSoon(addr, collect.ClassInventory) {
+						return false
+					}
+					a.Logger.Info("switch configuration changed; reading its ports now", "address", addr.String())
+					return true
+				})
+			}
 		}
 	}
 }

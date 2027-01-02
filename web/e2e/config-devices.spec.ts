@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { badEntries, communityState, follow, lineRows, listedSwitches, moreFirewalls, serverRows, setFirewallVIP, setLineRows, setLineSearch, setMoreFirewalls, setServerRows, setSwitches, splitAddresses, switchEntries, withCommunity } from "../src/pages/devices";
+import { badEntries, communityState, follow, lineRows, linesBefore, listedSwitches, moreFirewalls, serverRows, setFirewallVIP, setLineRows, setLineSearch, setMoreFirewalls, setServerRows, setSwitches, splitAddresses, switchEntries, withCommunity } from "../src/pages/devices";
 import type { Obj } from "../src/pages/json";
 
 // A device is filled in once on its page. Pure rules, no browser.
@@ -244,4 +244,11 @@ test("ISP lines of an older configuration: bandwidth without a line is a row, th
   const renamed = clone(setLineRows(v1, [{ ...rows[0]!, name: "ISP-B" }, rows[1]!])).infra;
   expect(renamed.isp.capacity[0].isp).toBe("ISP-B");
   expect(renamed.gateways.some((g: Any) => g.kind === "isp_gateway")).toBe(false);
+});
+
+test("a line that went along with the address of the firewall is not a changed one", () => {
+  const applied: Obj = { infra: { firewall: { vip: "10.0.9.1" }, isp: { lines: [{ name: "ISP-A", metric_target: "10.0.9.1" }, { name: "ISP-B", metric_target: "10.0.9.7" }] } } };
+  const moved = setFirewallVIP(applied, "10.0.9.99");
+  expect(clone(linesBefore(applied, moved))).toEqual(clone(lineRows(moved)));
+  expect(clone(linesBefore(applied, applied))).toEqual(clone(lineRows(applied)));
 });

@@ -157,18 +157,23 @@ func TestOnlineCommandsNeverMigrate(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "somnus.db")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("an online command created the database")
 	}
-	// Build a schema-2 database (an older binary's).
 	path := filepath.Join(dir, "somnus.db")
+	// The database of a release before 2.3.2: neither kind of command takes it.
 	if err := storage.CreateAtVersion(context.Background(), path, 2); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.Open(context.Background(), cfgFor(dir), quiet, app.ModeOnline); err == nil || !strings.Contains(err.Error(), "older") {
-		t.Fatalf("online command on an old schema must refuse: %v", err)
+	for _, mode := range []app.Mode{app.ModeOnline, app.ModeMigrate} {
+		if _, err := app.Open(context.Background(), cfgFor(dir), quiet, mode); err == nil || !strings.Contains(err.Error(), "2.3.2 first") {
+			t.Fatalf("an old schema must be refused: %v", err)
+		}
 	}
 	if v := schemaVersion(t, path); v != 2 {
-		t.Fatalf("online command migrated the database to %d", v)
+		t.Fatalf("the old database was migrated to %d", v)
 	}
-	// migrate upgrades it; an online command holding the schema blocks the
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	// migrate creates it; an online command holding the schema blocks the
 	// next migration.
 	m, err := app.Open(context.Background(), cfgFor(dir), quiet, app.ModeMigrate)
 	if err != nil {

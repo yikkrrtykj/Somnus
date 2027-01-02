@@ -2,7 +2,7 @@
 
 [简体中文](INSTALL.zh-CN.md)
 
-This manual covers the offline packages of Somnus (`somnus-<version>-linux-<amd64|arm64>.tar.gz`). The program, its services and directories are called `somnus` (`monitor-v2` up to 2.3.1; the upgrade renames them, see section 8).
+This manual covers the offline packages of Somnus (`somnus-<version>-linux-<amd64|arm64>.tar.gz`). The program, its services and directories are called `somnus`. From 2.3.3 on, an upgrade starts from 2.3.2 or later (see section 8).
 
 ## 1. Bundled Components
 
@@ -173,23 +173,12 @@ sudo ./deploy/upgrade.sh
 1. **Pre-stop check & online backup**: Runs read-only `somnus schema-check` with the new binary (never creating WAL/SHM/DB files), then runs online `backup-create` + `backup-verify`. Failures leave the live service running untouched.
 2. Stops unit(s), switches `previous`/`current`, migrates SQLite, refreshes rules, modules and unit files, starts unit(s), and verifies `effective_listen/readyz`.
 3. The console address is not changed. To change it in the same step: `sudo ./deploy/upgrade.sh --listen 0.0.0.0:8088`. A failed upgrade or a rollback returns to the old address.
-4. From 2.2.8 or earlier, the Blackbox service is stopped and removed and `somnus-probe` takes its place, at the same address and with the same history; a rollback to those releases brings Blackbox back.
-5. From 2.2.9 or earlier, the service `somnus-snmp` (somnus-snmp) is added. SNMP Exporter goes on reading until an administrator switches; a rollback to those releases returns to SNMP Exporter by itself.
-6. From 2.3.1 or earlier, Prometheus goes from 2.53 to 3.17 and its data to `/var/lib/somnus/prometheus-v3`, with the history up to the upgrade:
-   - `/var/lib/somnus/prometheus` stays exactly as it was and is used again after a rollback, so the curves then end at the upgrade and go on from the rollback. Prometheus does not support 2.53 reading what 3.x wrote.
-   - Finished blocks are shared (hard links) and only the last hours are copied, which adds seconds to the downtime. Where the data directory is mounted by itself or has no hard links everything is copied: usually a few minutes for 10 GB, as fast as the disk is.
-   - The free space is checked before anything stops: there has to be room for the existing history once more. If the copy fails afterwards, the old version is started again.
-   - After a rollback and a second upgrade the blocks of both are used; what the new version had not yet written to a block (the last 3 hours or so) is not.
-   - The next successful upgrade removes the old folder with the old version. To free it earlier, once no rollback is wanted: `sudo find /var/lib/somnus/prometheus -mindepth 1 -delete` (empty it, keep the folder itself).
-7. From 2.3.1 or earlier, everything is renamed to `somnus`, with nothing to move by hand:
-   - After the services have stopped, these are renamed, not copied: the folders in `/opt`, `/etc` and `/var/lib`, the 5 services (start at boot and your own settings in `.service.d` go along), the account and its group (now `_somnus`; the number and so the ownership of files stay), the program `bin/somnus`, the database `somnus.db` (was `monitor.db`), the rule file and the target files. The old services are disabled and removed; the two never run together.
-   - The settings follow: `ping.json` (was `monitor.json`), the `ping_*` fields of `config.json` (were `monitor_*`) and the environment variables `SOMNUS_*` (were `MONITOR_*`). An old variable set somewhere else is still read.
-   - Where the folder in `/var/lib` is a disk of its own, the disk stays mounted where it is and the new name points to it; `/etc/fstab` needs no change.
-   - A failure before the new version starts renames everything back by itself. After a power cut, run `rollback.sh` of the new package as the message says; it also undoes a rename that got half way.
-   - At the end the upgrade prints the new names, and the files in `/etc` that still say the old one (cron, sudo, logrotate, firewall rules): change those by hand, and your own commands and scripts too.
-   - Pages and big screens open during the upgrade go on asking the old address, and the new version answers it; they need no reload. Sign-ins do not go along: the administrator signs in once more.
-   - Folders chosen with `--prefix`, `--etc` or `--data` keep their names; go on giving the options.
-8. Once the new version works, old files go: `/opt/somnus/releases` keeps the running and the previous version, the backups made by upgrades keep the last 3, and old packages in `/opt/somnus-packages` are removed. Backups made by hand and anything else stay. To go back further, download that version again.
+4. An upgrade starts from 2.3.2 or later. Where 2.3.1 or earlier is on the server (installed, or `/etc/monitor-v2` and `/var/lib/monitor-v2` left by its uninstall), the scripts to install, upgrade, roll back and uninstall stop at once; no service stops and nothing is changed:
+   - To keep the data, upgrade with the [2.3.2 package](https://github.com/yikkrrtykj/somnus/releases/tag/v2.3.2) first, then to the new version. Configuration, data and history come along.
+   - To start anew, uninstall with the `uninstall.sh` of the old version, rename `/etc/monitor-v2` and `/var/lib/monitor-v2`, then install.
+   - An upgrade to 2.3.2 that was cut off is recovered with the `rollback.sh` of the 2.3.2 package, then done again.
+5. When your own service settings (`/etc/systemd/system/somnus*.service.d` and the files their `EnvironmentFile=` names) still have variables starting with `MONITOR_`, the upgrade stops before the services do and lists file and line. Change them to `SOMNUS_`: `MONITOR_V1_SNMP_COMMUNITY` becomes `SOMNUS_SNMP_COMMUNITY`, `MONITOR_SOMNUS_SNMP` becomes `SOMNUS_SNMP`, the others only change the first word.
+6. Once the new version works, old files go: `/opt/somnus/releases` keeps the running and the previous version, the old history that 2.3.2 kept for going back to 2.3.1 (`/var/lib/somnus/prometheus`) is removed, the backups made by upgrades keep the last 3, and old packages in `/opt/somnus-packages` are removed. Backups made by hand and anything else stay. To go back further, download that version again.
 
 Tiered rollback:
 
@@ -200,7 +189,8 @@ sudo /opt/somnus/current/deploy/rollback.sh --level data --backup <backup dir> -
 
 - `--level program` runs read-only `schema-check` with the target binary **before stopping services** and refuses if active schema exceeds target binary support.
 - `--level data` verifies the backup, stages an isolated restore in a sibling temp directory outside `DATA_DIR` on the same filesystem, and runs read-only `schema-check` on the staged copy **before stopping services**. After stopping, it preserves existing `somnus.db*` files inside `/var/lib/somnus/pre-rollback-<timestamp>/` (never deleting them) before promoting the restored DB.
-- From 2.3.2 back to 2.3.1 or earlier: the database has changed, so only `--level data --with-program` works. Services, folders and the account get their old names back by themselves. Configuration changed and alerts and logs recorded after the upgrade are not in the restored database (they stay in `pre-rollback-<timestamp>/`), and the curves of that time are not shown. Open pages and big screens reload by themselves.
+- From 2.3.3 back to 2.3.2, `--level program` is enough; configuration changed and alerts recorded since, and the curves, are kept. There is no direct way back to 2.3.1 or earlier.
+- A backup made by 2.3.1 or earlier cannot be restored directly (`made by 2.3.1 or earlier`): restore it with 2.3.2, then upgrade.
 - Data restored from a backup sends nothing to Feishu at first: it may carry a ticked switch. It sends again after "Start sending" on the Feishu page, also over restarts.
 
 ### Disk and clock
@@ -261,11 +251,11 @@ The source tree ships `tools/acceptance/standalone.sh` (the CI `release` job run
 
 ## 12. SNMP reader: compare, switch, switch back
 
-From 2.3.0 the package carries two SNMP readers: SNMP Exporter and Somnus' own somnus-snmp. After an upgrade SNMP Exporter goes on reading. Both run; the one not in use sends nothing to the devices.
+The package carries two SNMP readers: SNMP Exporter and Somnus' own somnus-snmp. After an upgrade SNMP Exporter goes on reading. Both run; the one not in use sends nothing to the devices.
 
-From 2.3.2 somnus-snmp reads everything: port traffic, CPU, memory and uptime, and also interfaces, serial numbers, transceivers, LLDP/CDP neighbours, MAC and ARP tables, temperatures, fans, power supplies and PoE. Before the switch Somnus itself reads the second part. Comparing, switching and switching back cover all of it together.
+somnus-snmp reads everything: port traffic, CPU, memory and uptime, and also interfaces, serial numbers, transceivers, LLDP/CDP neighbours, MAC and ARP tables, temperatures, fans, power supplies and PoE. Before the switch Somnus itself reads the second part. Comparing, switching and switching back cover all of it together.
 
-Where 2.3.0 or 2.3.1 was switched already, somnus-snmp goes on reading the ports after the upgrade and Somnus itself the rest; the page offers both directions, and one more comparison lets the rest switch too.
+Where it was switched on 2.3.0 or 2.3.1 and not compared again since, somnus-snmp reads the ports and Somnus itself the rest; the page offers both directions, and one more comparison lets the rest switch too.
 
 Where: sign in, System Health → SNMP reader (administrators only).
 

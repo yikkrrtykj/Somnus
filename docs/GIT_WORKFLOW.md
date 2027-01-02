@@ -20,8 +20,6 @@ git remote -v
 工作区/暂存区干净且没有本地分歧时可 `git fetch origin`，在 `main` 上执行 `git pull --ff-only origin main`；不得把新任务直接写到 main。
 现有未提交内容保留并标明归属；不自动 stash、不清理 untracked、不覆盖文件。
 
-本地主检出当前启用了非 cone 模式的 sparse-checkout。必须保留根 `AGENTS.md`、`.editorconfig` 和 `docs/`，否则后续恢复会缺少交接入口。必要时先用 `git config --get core.sparseCheckoutCone` 确认仍为 `false`，再执行 `git sparse-checkout add /AGENTS.md /.editorconfig /docs/` 追加路径；不要重置整份检出范围。
-
 ## 提交与推送
 
 1. Issue 写明目标、TODO、范围与验收条件。完成针对性验证，仅在稳定行为、安全约束或操作方式变化时更新相应文档。查看 `git diff`，确认没有真实配置、日志、缓存、临时文件或无关重排。
@@ -55,6 +53,6 @@ README 的安装和升级命令从 [Releases](https://github.com/yikkrrtykj/somn
 
 `VERSION` 为仓库已有软件版本入口，文档/测试迭代不机械改版本。正式版本策略变化另行制定。
 本地根目录跟踪的 `VERSION` 与服务器既有未跟踪 `VERSION` 必须区别对待。
-代码 SHA、CI、部署 SHA 和用户验收是独立证据；完整生产流程见 [操作手册](https://github.com/yikkrrtykj/somnus/blob/v2.2.5/docs/runbooks/company-deployment.md)。
+代码 SHA、CI、部署 SHA 和用户验收是独立证据；升级和退回步骤见 [安装与运维手册](operations/INSTALL.zh-CN.md)。
 
 提交不能可靠地在自身内容里写自己的最终 SHA。PR 自动关联提交与 CI，Issue 保存生产验收和未完成项；不要为更新 SHA 反复提交 Markdown。推送/CI 失败要在对应 Issue/PR 如实记录实际状态与下一步，远端不可用期间不得标为已发布。

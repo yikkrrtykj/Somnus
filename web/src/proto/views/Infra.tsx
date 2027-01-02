@@ -624,7 +624,7 @@ export function InfraView({ ws }: { ws?: string }) {
       ) : null}
 
       {offModules.length ? (
-        <p className="flex flex-wrap items-center gap-x-2 border border-dashed border-bg-3 px-3 py-1 text-xs text-slate-400" data-testid="infra-unconfigured">
+        <p className="flex flex-wrap items-center gap-x-2 rounded border border-dashed border-bg-3 px-3 py-1 text-xs text-slate-400" data-testid="infra-unconfigured">
           <span>{t("proto.infra.notConfigured", { list: offModules.join(" · ") })}</span>
           {s.remote_ob.state === "unconfigured" ? <span className="sr-only" data-testid="remote-ob-off">{t("proto.infra.remoteObOff")}</span> : null}
           {s.business_vlans.state === "unconfigured" ? <span className="sr-only" data-testid="vlans-off">{t("proto.infra.unconfiguredHint")}</span> : null}

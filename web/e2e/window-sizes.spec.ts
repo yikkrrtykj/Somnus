@@ -49,10 +49,11 @@ for (const [name, width, height] of [
         }));
         expect(off.wide, `${mod} ${lang} scrolls sideways`).toBeLessThanOrEqual(0);
         expect(off.cut, `${mod} ${lang}`).toEqual([]);
-        // The maker's line in the corner lies under the button, not on it.
-        const button = await page.getByTestId("config-save").boundingBox();
-        const line = await page.getByTestId("byline").boundingBox();
-        expect(button && line && button.y + button.height <= line.y + 1, `${mod} ${lang}`).toBe(true);
+        // The maker's line stands above the bar with the button, not on it.
+        await expect(page.getByTestId("byline")).toBeHidden();
+        const bar = await page.getByTestId("config-change-bar").boundingBox();
+        const line = await page.getByTestId("config-byline").boundingBox();
+        expect(bar && line && line.y + line.height <= bar.y, `${mod} ${lang}`).toBe(true);
       }
       await page.goto(`/#/infra?lang=${lang}`);
       await expect(page.getByTestId("view-infra")).toHaveAttribute("data-status", "valid");
@@ -62,6 +63,30 @@ for (const [name, width, height] of [
     }
     await ctx.close();
   });
+
+test("the corners are as round on both screens as on the pages, and grow with the display", async ({ browser }) => {
+  for (const [width, height, px] of [
+    [1920, 1080, 6],
+    [3840, 2160, 12],
+  ] as const) {
+    const ctx = await browser.newContext({ viewport: { width, height } });
+    const page = await ctx.newPage();
+    for (const path of ["/infra?ws=demo", "/event?ws=demo"]) {
+      await page.goto(path);
+      const screen = page.locator("[data-screen]").first();
+      await expect(screen).toBeVisible();
+      const round = () =>
+        screen.evaluate((e) => {
+          const box = e.appendChild(Object.assign(document.createElement("i"), { className: "rounded" }));
+          const r = parseFloat(getComputedStyle(box).borderTopLeftRadius);
+          box.remove();
+          return Math.round(r);
+        });
+      await expect.poll(round, { message: `${path} ${width}` }).toBe(px);
+    }
+    await ctx.close();
+  }
+});
 
 test("lists and boxes to tick look the same in every browser", async ({ page }) => {
   await signIn(page);

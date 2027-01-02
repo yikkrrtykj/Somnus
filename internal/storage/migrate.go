@@ -75,6 +75,19 @@ func LatestSchemaVersion() int {
 	return migrations[len(migrations)-1].Version
 }
 
+// OldestSchemaVersion is the oldest schema this binary opens: the one of
+// 2.3.2. An older database goes through 2.3.2 first.
+const OldestSchemaVersion = 32
+
+// tooOld refuses a database of 2.3.1 or earlier. Version 0 is a new one.
+func tooOld(version int) error {
+	if version <= 0 || version >= OldestSchemaVersion {
+		return nil
+	}
+	return apperr.New(apperr.CodeUnavailable, fmt.Sprintf(
+		"database schema %d was made by Somnus 2.3.1 or earlier: upgrade to 2.3.2 first; nothing was changed", version))
+}
+
 const migrationTable = `CREATE TABLE IF NOT EXISTS schema_migrations (
   version    INTEGER NOT NULL PRIMARY KEY,
   name       TEXT NOT NULL,

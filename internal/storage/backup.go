@@ -21,13 +21,15 @@ import (
 
 	"github.com/yikkrrtykj/somnus/internal/apperr"
 	"github.com/yikkrrtykj/somnus/internal/flock"
-	"github.com/yikkrrtykj/somnus/internal/legacy"
 	"github.com/yikkrrtykj/somnus/internal/timefmt"
 )
 
 // BackupFormat identifies an instance-level SQLite backup. It is not a
 // single-Workspace Archive and never contains TSDB data (SECURITY-CONTRACT).
 const BackupFormat = "somnus-instance-sqlite-backup"
+
+// olderBackupFormat is the one of releases up to 2.3.1, which 2.3.2 still reads.
+const olderBackupFormat = "monitor-v2-instance-sqlite-backup"
 
 const (
 	backupDBName       = "somnus.db.enc"
@@ -389,27 +391,27 @@ func loadManifest(dir string, signer Signer) (BackupManifest, []byte, error) {
 	if err := decoder.Decode(&m); err != nil {
 		return BackupManifest{}, nil, apperr.Wrap(apperr.CodeIntegrity, "backup manifest malformed", err)
 	}
-	purpose, dbFile := encPurpose, backupDBName
-	if m.Format == legacy.BackupFormat {
-		purpose, dbFile = legacy.BackupPurpose, legacy.BackupDatabase
-	} else if m.Format != BackupFormat {
+	if m.Format == olderBackupFormat {
+		return BackupManifest{}, nil, apperr.New(apperr.CodeIntegrity, "this backup was made by 2.3.1 or earlier: restore it with 2.3.2")
+	}
+	if m.Format != BackupFormat {
 		return BackupManifest{}, nil, apperr.New(apperr.CodeIntegrity, "unsupported backup manifest")
 	}
-	if m.FormatVersion != 1 || m.Scope != "instance" || m.DBFile != dbFile ||
+	if m.FormatVersion != 1 || m.Scope != "instance" || m.DBFile != backupDBName ||
 		m.KeyID != keyID || m.Encryption != encryptionScheme || len(m.PlainSHA256) != 64 || m.PlainBytes <= 0 {
 		return BackupManifest{}, nil, apperr.New(apperr.CodeIntegrity, "unsupported backup manifest")
 	}
-	if m.SchemaVersion < 1 || m.SchemaVersion > LatestSchemaVersion() {
+	if m.SchemaVersion < OldestSchemaVersion || m.SchemaVersion > LatestSchemaVersion() {
 		return BackupManifest{}, nil, apperr.New(apperr.CodeSchemaTooNew, "backup schema version is not supported by this binary")
 	}
-	digest, size, err := fileSHA256(filepath.Join(dir, dbFile))
+	digest, size, err := fileSHA256(filepath.Join(dir, backupDBName))
 	if err != nil {
 		return BackupManifest{}, nil, apperr.Wrap(apperr.CodeIntegrity, "backup database unreadable", err)
 	}
 	if digest != m.DBSHA256 || size != m.DBBytes {
 		return BackupManifest{}, nil, apperr.New(apperr.CodeIntegrity, "backup database does not match its manifest")
 	}
-	key, err := signer.DeriveKey(m.KeyID, []byte(m.ID), purpose)
+	key, err := signer.DeriveKey(m.KeyID, []byte(m.ID), encPurpose)
 	if err != nil {
 		return BackupManifest{}, nil, apperr.Wrap(apperr.CodeIntegrity, "backup key unavailable or revoked", err)
 	}

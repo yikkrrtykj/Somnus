@@ -62,7 +62,7 @@ func TestWriteFrameMatchesReference(t *testing.T) {
 			data = []byte(strings.Repeat(`{"k":"v\u00e9"},`, r.IntN(1<<r.IntN(16))))
 		}
 		got, want := &writeRecorder{h: http.Header{}}, &writeRecorder{h: http.Header{}}
-		if err := (sseWriter{w: got, rc: http.NewResponseController(got), max: time.Second}).writeFrame(id, event, data); err != nil {
+		if err := (sseWriter{w: got, rc: http.NewResponseController(got), max: time.Second}).writeFrame(id, event, data, nil); err != nil {
 			t.Fatal(err)
 		}
 		if err := writeFrameReference(sseWriter{w: want, rc: http.NewResponseController(want), max: time.Second}, id, event, data); err != nil {

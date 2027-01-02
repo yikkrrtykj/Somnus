@@ -3,17 +3,6 @@
 const LANGUAGE = "somnus.language";
 const WORKSPACE = "somnus.workspace";
 
-// Up to 2.3.1 what a browser remembers was called monitor.*: it goes along.
-try {
-  for (const old of Object.keys(localStorage).filter((k) => k.startsWith("monitor."))) {
-    const now = `somnus.${old.slice("monitor.".length)}`;
-    if (localStorage.getItem(now) === null) localStorage.setItem(now, localStorage.getItem(old)!);
-    localStorage.removeItem(old);
-  }
-} catch {
-  /* storage unavailable */
-}
-
 function get(key: string): string | null {
   try {
     return localStorage.getItem(key);

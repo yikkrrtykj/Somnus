@@ -60,8 +60,8 @@ export function SwitchCheckPanel({ topo }: { topo?: TopoPublished }) {
                   <span className="text-slate-400">{t(`proto.diag.check.source.${f.source}`)}</span>
                   <span className="min-w-0 text-slate-200">
                     {f.ports ? <span className="mr-2 break-all font-mono text-slate-100">{f.ports}</span> : null}
-                    {t(`proto.diag.check.found.${f.code}`, { vlans: f.vlans, other: f.other })}
-                    {(f.count ?? 0) > 1 ? <span className="ml-1 text-slate-400">{t("proto.diag.check.count", { n: f.count })}</span> : null}
+                    {t(`proto.diag.check.found.${f.code}`, { vlans: f.vlans ?? "", other: f.other ?? "" })}
+                    {(f.count ?? 0) > 1 ? <span className="ml-1 text-slate-400">{t("proto.diag.check.count", { n: f.count ?? 0 })}</span> : null}
                   </span>
                 </li>
               ))}

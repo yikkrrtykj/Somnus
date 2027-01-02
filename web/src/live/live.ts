@@ -4,7 +4,8 @@ import { onClockSet, serverNow } from "@/lib/clock";
 
 // 2.0-D D1: the unified live snapshot of a Workspace (GET /live) kept
 // current by its event stream (GET /stream, SSE). One store per Workspace
-// is shared by every component of the page; the stream reconnects with
+// is shared by every component of the page, and a page nobody sees has none
+// (park); the stream reconnects with
 // Last-Event-ID (the browser does) or, after a refused connection, with a
 // bounded back-off. Credentials are the session cookie only (never in the
 // URL). A domain the reader may not read is absent: "denied", never empty.
@@ -51,6 +52,7 @@ interface Store {
   abort?: AbortController;
   retries: number;
   closed: boolean;
+  parked: boolean; // the page is hidden: no stream
   version: number; // bumps on every change (useSyncExternalStore snapshot)
   heard: number; // when the stream last said something (Date.now)
   readAt: number; // when the snapshot was last asked for (Date.now)
@@ -76,6 +78,13 @@ export function limitDomains(domains: readonly string[]) {
 let revoked = () => undefined as void;
 export function onRevoked(f: () => void) {
   revoked = f;
+}
+
+// A new stream came after an old one: the service was started again.
+const restarted = new Set<() => void>();
+export function onNewStream(f: () => void): () => void {
+  restarted.add(f);
+  return () => restarted.delete(f);
 }
 
 // Signing in or out changes what may be read: every open page starts again
@@ -130,11 +139,13 @@ function setSnapshot(s: Store, snap: LiveSnapshot) {
     s.snap = { ...s.snap, domains };
     return;
   }
+  const other = s.snap && streamOf(snap.event_id) !== streamOf(s.snap.event_id);
   s.snap = snap;
   s.whole = snap.seq;
   s.seqs = {};
   s.phase = "ready";
   s.error = undefined;
+  if (other) for (const f of restarted) f();
 }
 
 function patchDomain(s: Store, domain: string, seq: number, state: DomainState) {
@@ -156,14 +167,6 @@ function readLive(s: Store, signal: AbortSignal): Promise<LiveSnapshot> {
   return api<LiveSnapshot>("GET", `/api/workspaces/${encodeURIComponent(s.ws)}/live${query}`, undefined, signal);
 }
 
-// Going back to a release up to 2.3.1 leaves this page asking addresses that
-// one does not have. The list of events tells: here it is never missing. The
-// page of the release that runs now shows the rest.
-async function reloadForOtherRelease() {
-  const r = await fetch("/api/workspaces").catch(() => undefined);
-  if (r?.status === 404) location.reload();
-}
-
 async function load(s: Store) {
   s.abort?.abort();
   const ac = new AbortController();
@@ -176,7 +179,6 @@ async function load(s: Store) {
   } catch (e) {
     if (s.closed || ac.signal.aborted) return;
     const f = failure(e);
-    if (s.snap && f.error?.status === 404) void reloadForOtherRelease();
     // Keep the last good snapshot through a transient failure (it turns
     // stale by its own valid_until), never blank the page.
     if (!s.snap || f.phase === "denied") {
@@ -246,7 +248,7 @@ const SILENT_MS = 20_000;
 const WATCH_MS = 4_000;
 
 async function watch(s: Store) {
-  if (Date.now() - s.heard < SILENT_MS || s.phase === "denied" || s.es?.readyState === EventSource.CLOSED) return;
+  if (s.parked || Date.now() - s.heard < SILENT_MS || s.phase === "denied" || s.es?.readyState === EventSource.CLOSED) return;
   // A computer that slept may still wait for the one before.
   s.watching?.abort();
   const ac = new AbortController();
@@ -267,7 +269,7 @@ async function watch(s: Store) {
 }
 
 function connect(s: Store) {
-  if (s.closed || typeof EventSource === "undefined") return;
+  if (s.closed || s.parked || typeof EventSource === "undefined") return;
   s.heard = Date.now();
   const es = new EventSource(`/api/workspaces/${encodeURIComponent(s.ws)}/stream${query}`, { withCredentials: true });
   s.es = es;
@@ -332,10 +334,52 @@ function connect(s: Store) {
   };
 }
 
+// A browser opens at most six connections to one address, and a stream holds
+// one of them for as long as the page is open: with six tabs open the seventh,
+// and every click in the others, would wait for ever. A page that has been
+// hidden for HIDDEN_MS gives its stream up and opens it again when it is shown.
+// An open stream also kept the session in use, which a small read does now.
+const HIDDEN_MS = 10_000;
+const KEEP_MS = 5 * 60_000;
+
+function park(s: Store) {
+  if (s.parked) return;
+  s.parked = true;
+  s.es?.close();
+  s.es = undefined;
+  clearTimeout(s.timer);
+  stopReads(s);
+  s.connected = false;
+  s.retries = 0;
+}
+
+let hiding: ReturnType<typeof setTimeout> | undefined;
+
+function onVisibility() {
+  clearTimeout(hiding);
+  if (document.visibilityState === "hidden") {
+    hiding = setTimeout(() => stores.forEach(park), HIDDEN_MS);
+    return;
+  }
+  for (const s of stores.values()) {
+    if (!s.parked) continue;
+    s.parked = false;
+    void load(s);
+    connect(s);
+  }
+}
+
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", onVisibility);
+  setInterval(() => {
+    for (const s of stores.values()) if (s.parked && s.phase !== "denied") void fetch(`/api/workspaces/${encodeURIComponent(s.ws)}/live?domains=stage`, { credentials: "same-origin" }).catch(() => undefined);
+  }, KEEP_MS);
+}
+
 function acquire(ws: string): Store {
   let s = stores.get(ws);
   if (!s) {
-    s = { ws, phase: "loading", connected: false, listeners: new Set(), refs: 0, retries: 0, closed: false, version: 0, heard: Date.now(), readAt: 0, whole: 0, seqs: {} };
+    s = { ws, phase: "loading", connected: false, listeners: new Set(), refs: 0, retries: 0, closed: false, parked: typeof document !== "undefined" && document.visibilityState === "hidden", version: 0, heard: Date.now(), readAt: 0, whole: 0, seqs: {} };
     stores.set(ws, s);
     void load(s);
     connect(s);

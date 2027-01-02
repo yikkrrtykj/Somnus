@@ -18,11 +18,11 @@
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "cytoscape": "3.30.4",
-    "i18next": "23.16.8",
+    "i18next": "26.7.2",
     "lucide-react": "0.468.0",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "react-i18next": "15.2.0",
+    "react-i18next": "17.1.13",
     "tailwind-merge": "2.5.5",
     "uplot": "1.6.31"
   },
@@ -33,9 +33,9 @@
     "@types/react-dom": "18.3.5",
     "@vitejs/plugin-react": "4.3.4",
     "autoprefixer": "10.4.20",
-    "postcss": "8.4.49",
+    "postcss": "8.5.35",
     "tailwindcss": "3.4.17",
     "typescript": "5.7.2",
-    "vite": "5.4.21"
+    "vite": "6.4.6"
   }
 }

@@ -26,6 +26,7 @@ import { setParam, useHashRoute, useTime } from "../time";
 import { StatePill } from "../ui";
 import { useEnum } from "../enum";
 import { DataState, useNarrow } from "./Bigscreen";
+import { MostLost } from "./Ping";
 
 // D4 topology + unified Inspector on the real topology domain and node
 // Inspector. The selection lives in the URL (?node= / ?port=). Port data
@@ -219,7 +220,7 @@ export function ItemInspector({ ws, id, s, ping }: { ws?: string; id: string; s:
           v={!gw ? t("proto.topo.noGateway") : silent ? t("proto.topo.gatewaySilent") : <span className="text-lg font-semibold leading-6 text-slate-50">{fmtMs(gw.rtt_ms)}</span>}
           testId="inspector-item-rtt"
         />
-        {gw && !silent ? <Row k={t("proto.ping.loss")} v={fmtPct(gw.loss === null ? null : gw.loss * 100, 1)} testId="inspector-item-loss" /> : null}
+        {gw && !silent ? <Row k={t("proto.ping.loss")} v={<>{fmtPct(gw.loss === null ? null : gw.loss * 100, 1)} <MostLost p={gw} /></>} testId="inspector-item-loss" /> : null}
         <Row k={t("proto.topo.status")} v={<StatePill state={pingState(line ? lineReach(line) : gw?.state)} text={line && byTraffic(line, gw) ? t("proto.infra.byTraffic") : undefined} device />} testId="inspector-item-state" />
         {gw ? <Row k={t(line ? "proto.infra.gateway" : "proto.topo.address")} v={dash(gw.address)} /> : null}
         {line ? (
@@ -292,7 +293,7 @@ function NodeInspector({ ws, id, portId, unit }: { ws?: string; id: string; port
         </>
       ) : null}
       {(d.ping ?? []).map((p) => (
-        <Row key={p.key} k={`Ping ${p.name}`} v={`${t(`reach.${pingState(p.state)}`)} · ${fmtMs(p.rtt_ms)} · ${t("proto.ping.loss")} ${fmtPct(p.loss === null ? null : p.loss * 100, 1)}`} />
+        <Row key={p.key} k={`Ping ${p.name}`} v={<>{`${t(`reach.${pingState(p.state)}`)} · ${fmtMs(p.rtt_ms)} · ${t("proto.ping.loss")} ${fmtPct(p.loss === null ? null : p.loss * 100, 1)}`} <MostLost p={p} /></>} />
       ))}
       {grid}
       {key ? <PingTrend ws={ws} k={key} /> : null}
