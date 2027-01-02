@@ -85,12 +85,17 @@ type readerFile struct {
 // whole reports whether one program reads everything.
 func (f readerFile) whole() bool { return f.Reader == readerExporter || f.Devices == readerSomnus }
 
+type readerStore interface {
+	snmpread.Stored
+	QueryInstant(context.Context, string, time.Time) ([]prom.RawSeries, error)
+}
+
 type snmpReader struct {
 	path     string
 	key      []byte            // of the fingerprints in Compared
 	programs map[string]string // host:port
 	authFile string            // the exporter's own auth.yml
-	stored   snmpread.Stored
+	stored   readerStore
 	logger   *slog.Logger
 	client   *http.Client
 	now      func() time.Time
@@ -117,7 +122,7 @@ type snmpReader struct {
 	cmp         *snmpread.Comparison
 }
 
-func newSNMPReader(dataDir, exporter, somnus, authFile string, key []byte, stored snmpread.Stored, logger *slog.Logger) *snmpReader {
+func newSNMPReader(dataDir, exporter, somnus, authFile string, key []byte, stored readerStore, logger *slog.Logger) *snmpReader {
 	r := &snmpReader{path: filepath.Join(dataDir, "snmp", "reader.json"), key: key, programs: map[string]string{readerExporter: exporter, readerSomnus: somnus},
 		authFile: authFile, stored: stored, logger: logger, now: time.Now, run: context.Background(),
 		dial:   map[string]snmp.Dialer{readerExporter: snmp.DialOwn, readerSomnus: snmp.NewSomnus(somnus).Dial},
@@ -598,23 +603,45 @@ func (r *snmpReader) Status(ctx context.Context) ReaderStatus {
 func (r *snmpReader) reading(ctx context.Context, targets []infra.SNMPTarget, since *time.Time) ReadingStatus {
 	out := ReadingStatus{Failing: []infra.NameAddr{}}
 	jobs := strings.Join(infra.StandaloneSNMPJobs, "|")
-	raw, err := r.stored.QueryRawSamples(ctx, `up{job=~"`+jobs+`"}[11m]`, r.now())
+	now := r.now()
+	raw, err := r.stored.QueryRawSamples(ctx, `up{job=~"`+jobs+`"}[11m]`, now)
 	if err != nil {
 		return out
 	}
-	out.Known = true
-	type key struct{ job, address string }
+	type key struct{ workspace, job, address string }
+	keyOf := func(labels map[string]string) key {
+		job := labels["job"]
+		return key{labels["workspace_id"], job, labels[infra.SNMPJobs[job].Label]}
+	}
 	last := map[key]prom.Sample{}
 	for _, s := range raw {
-		j := infra.SNMPJobs[s.Labels["job"]]
-		k := key{s.Labels["job"], s.Labels[j.Label]}
-		if n := len(s.Samples); n > 0 && s.Samples[n-1].T > last[k].T && (since == nil || s.Samples[n-1].T >= float64(since.Unix())) {
+		k := keyOf(s.Labels)
+		if n := len(s.Samples); n > 0 && s.Samples[n-1].T > last[k].T {
 			last[k] = s.Samples[n-1]
 		}
 	}
+	// up=1 only proves the scrape succeeded. For interface jobs require
+	// actual port state from that scrape. Aggregate in Prometheus so the
+	// page never pulls a series per port or polls a device.
+	ports := map[key]float64{}
+	isInterface := func(t infra.SNMPTarget) bool { return t.Job == infra.PortJob || t.Job == infra.WANJob }
+	if slices.ContainsFunc(targets, isInterface) {
+		const q = `max by (workspace_id,job,target_ip,instance) (timestamp(ifOperStatus{job=~"` + infra.PortJob + "|" + infra.WANJob + `"}))`
+		rows, err := r.stored.QueryInstant(ctx, q, now)
+		if err != nil {
+			return out
+		}
+		for _, s := range rows {
+			if len(s.Samples) == 1 {
+				k := keyOf(s.Labels)
+				ports[k] = max(ports[k], s.Samples[0].V)
+			}
+		}
+	}
+	out.Known = true
 	type device struct {
-		name          string
-		asked, failed bool
+		name                   string
+		asked, failed, missing bool
 	}
 	byAddress, order := map[string]*device{}, []string{}
 	for _, t := range targets {
@@ -624,9 +651,26 @@ func (r *snmpReader) reading(ctx context.Context, targets []infra.SNMPTarget, si
 			byAddress[t.Address] = d
 			order = append(order, t.Address)
 		}
-		if s, ok := last[key{t.Job, t.Address}]; ok {
+		k := key{t.WorkspaceID, t.Job, t.Address}
+		s, ok := last[k]
+		every := infra.SNMPJobs[t.Job].Every
+		if !ok || since != nil && s.T < float64(since.UnixMilli())/1000 {
+			// A slow job may not have run since switching readers.
+			if isInterface(t) || since == nil || now.Sub(*since) >= every {
+				d.missing = true
+			}
+			continue
+		}
+		age := float64(now.UnixMilli())/1000 - s.T
+		switch {
+		case age < 0 || age > (3*every).Seconds():
+			d.missing = true
+		case s.V != 1:
+			d.failed = true
+		case isInterface(t) && ports[k] != s.T:
+			d.missing = true
+		default:
 			d.asked = true
-			d.failed = d.failed || s.V != 1
 		}
 	}
 	out.Total = len(order)
@@ -634,7 +678,7 @@ func (r *snmpReader) reading(ctx context.Context, targets []infra.SNMPTarget, si
 		switch d := byAddress[a]; {
 		case d.failed:
 			out.Failing = append(out.Failing, infra.NameAddr{Name: d.name, Address: a})
-		case d.asked:
+		case d.asked && !d.missing:
 			out.OK++
 		}
 	}

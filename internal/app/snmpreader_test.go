@@ -99,7 +99,7 @@ func (s storedUp) QueryRawSamples(context.Context, string, time.Time) ([]prom.Ra
 
 func testReader(t *testing.T, dir string, exporter, somnus *program) (*snmpReader, *int) {
 	t.Helper()
-	r := newSNMPReader(dir, exporter.address(), somnus.address(), filepath.Join(dir, "etc-auth.yml"), []byte("key"), storedUp(nil), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	r := newSNMPReader(dir, exporter.address(), somnus.address(), filepath.Join(dir, "etc-auth.yml"), []byte("key"), readingSamples{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	published := new(int)
 	r.publish = func(context.Context) { *published++ }
 	return r, published
@@ -284,12 +284,16 @@ func TestHowTheReaderFares(t *testing.T) {
 	at := func(ago time.Duration, v float64) prom.Sample {
 		return prom.Sample{T: float64(now.Add(-ago).Unix()), V: v}
 	}
-	r.stored = storedUp{
+	up := storedUp{
 		{Labels: map[string]string{"job": infra.PortJob, "target_ip": "192.0.2.1"}, Samples: []prom.Sample{at(40*time.Second, 0), at(10*time.Second, 1)}},
 		{Labels: map[string]string{"job": infra.UptimeJob, "target_ip": "192.0.2.1"}, Samples: []prom.Sample{at(9*time.Minute, 0)}},
 		{Labels: map[string]string{"job": infra.PortJob, "target_ip": "192.0.2.2"}, Samples: []prom.Sample{at(10*time.Second, 0)}},
 		{Labels: map[string]string{"job": infra.WANJob, "instance": "192.0.2.3"}, Samples: []prom.Sample{at(time.Second, 1)}},
 	}
+	r.stored = readingSamples{storedUp: up, ports: []prom.RawSeries{
+		{Labels: up[0].Labels, Samples: []prom.Sample{{V: up[0].Samples[1].T}}},
+		{Labels: up[3].Labels, Samples: []prom.Sample{{V: up[3].Samples[0].T}}},
+	}}
 	since := now.Add(-time.Minute)
 	r.file.Since = &since
 	st := r.Status(ctx).Reading
@@ -300,6 +304,10 @@ func TestHowTheReaderFares(t *testing.T) {
 
 // uptimes are the stored reads of system_uptime for every device asked for.
 type uptimes struct{ began time.Time }
+
+func (u uptimes) QueryInstant(context.Context, string, time.Time) ([]prom.RawSeries, error) {
+	return nil, nil
+}
 
 func (u uptimes) at(t time.Time) float64 { return float64(t.Sub(u.began).Milliseconds() / 10) }
 
@@ -528,5 +536,63 @@ func TestWhatSomnusReadsItself(t *testing.T) {
 	r.file.Compared = comparedOf(all)
 	if ok, _ := r.agreed(); !ok {
 		t.Fatal("both")
+	}
+}
+
+// The instant query returns the latest interface scrape timestamp per device.
+type readingSamples struct {
+	storedUp
+	ports []prom.RawSeries
+	err   error
+}
+
+func (s readingSamples) QueryInstant(context.Context, string, time.Time) ([]prom.RawSeries, error) {
+	return s.ports, s.err
+}
+
+func TestReaderNeedsFreshInterfaceEvidence(t *testing.T) {
+	r, _ := testReader(t, t.TempDir(), newProgram(t), newProgram(t))
+	now := time.Unix(1800000000, 500000000)
+	r.now = func() time.Time { return now }
+	const addr = "192.0.2.5"
+	r.targets = []infra.SNMPTarget{
+		{Job: infra.WANJob, Address: addr, WorkspaceID: "a"},
+		{Job: infra.UptimeJob, Address: addr, WorkspaceID: "a"},
+	}
+	sec := float64(now.UnixMilli()) / 1000
+	wan := map[string]string{"job": infra.WANJob, "workspace_id": "a", "instance": addr}
+	uptime := prom.RawSeries{Labels: map[string]string{"job": infra.UptimeJob, "workspace_id": "a", "target_ip": addr}, Samples: []prom.Sample{{T: sec - 300, V: 1}}}
+	for _, tc := range []struct {
+		name             string
+		age, up, portAge float64
+		ok, failed       int
+	}{
+		{"missing job", 0, 0, 0, 0, 0},
+		{"up without ports", 5, 1, 0, 0, 0},
+		{"ports from older scrape", 5, 1, 15, 0, 0},
+		{"stale success", 120, 1, 120, 0, 0},
+		{"stale failure", 120, 0, 0, 0, 0},
+		{"future", -1, 1, -1, 0, 0},
+		{"failed scrape", 5, 0, 15, 0, 1},
+		{"recovered", 5, 1, 5, 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := readingSamples{storedUp: storedUp{uptime}}
+			if tc.age != 0 {
+				s.storedUp = append(s.storedUp, prom.RawSeries{Labels: wan, Samples: []prom.Sample{{T: sec - tc.age, V: tc.up}}})
+			}
+			if tc.portAge != 0 {
+				s.ports = []prom.RawSeries{{Labels: wan, Samples: []prom.Sample{{T: sec, V: sec - tc.portAge}}}}
+			}
+			r.stored = s
+			got := r.Status(context.Background()).Reading
+			if !got.Known || got.Total != 1 || got.OK != tc.ok || len(got.Failing) != tc.failed {
+				t.Fatalf("%+v", got)
+			}
+		})
+	}
+	r.stored = readingSamples{storedUp: storedUp{uptime}, err: errors.New("query failed")}
+	if r.Status(context.Background()).Reading.Known {
+		t.Fatal("query failure is unknown")
 	}
 }
